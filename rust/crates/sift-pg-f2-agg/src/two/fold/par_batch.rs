@@ -20,8 +20,8 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::par_reduce::{can_worker_reduce_keys, two_preagg_gran_bytes};
 use sift_f2_agg::two_preagg::worker_pool::TwoParWorkerState;
 use sift_host::SiftError;
@@ -340,13 +340,11 @@ pub(crate) fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx) -> Result<(), S
         res
     }
 }
-pub extern "C" fn sift_rs_two_preagg_batch_flush(
-    arg: Option<&mut CTwoPreaggCtx>,
-    err: Option<&mut SiftErrBuf>,
-) -> SiftStatus {
+#[unsafe(no_mangle)]
+pub extern "C" fn two_preagg_batch_flush(arg: *mut core::ffi::c_void) {
     unsafe {
-        crate::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || -> Result<(), SiftError> {
-            if let Some(arg) = arg {
+        sift_pg_base::pg::entry::run(ptr::null_mut(), || -> Result<(), sift_pg_base::pg::PgError> {
+            if let Some(arg) = arg.cast::<CTwoPreaggCtx>().as_mut() {
                 two_preagg_batch_flush_rs(arg)?;
             }
             Ok(())

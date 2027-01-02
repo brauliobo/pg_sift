@@ -7,12 +7,6 @@ use core::ptr;
 
 unsafe extern "C" {
     static sift_agg_scope_plan_methods: c_void;
-    fn sift_f2_preagg_cohort_worth_stored(
-        specs: *const *const sift_abi::handles::SiftAggSpec,
-        nspecs: i32,
-        star_sel: f64,
-        dead_probe_cost: f64,
-    ) -> bool;
     fn pdl_preagg_reloptions(opts: u64, validate: bool) -> *mut c_void;
     fn scope_options(opts: u64, validate: bool) -> *mut c_void;
     fn st_proj_options(opts: u64, validate: bool) -> *mut c_void;
@@ -49,7 +43,7 @@ pub static sift_f2_preagg_ops: SiftPreaggOps = SiftPreaggOps {
     answered: sift_pg_f2_storage::storage::store::order_preagg::sift_rs_preagg_answered,
     stored_share: sift_pg_f2_storage::storage::store::order_preagg::sift_rs_preagg_stored_share,
     stored_read_cost: Some(sift_pg_f2_storage::storage::store::order_preagg::sift_rs_preagg_stored_read_cost),
-    cohort_worth_stored: Some(sift_f2_preagg_cohort_worth_stored),
+    cohort_worth_stored: Some(crate::map::cohort_kmap::sift_f2_preagg_cohort_worth_stored),
 };
 
 #[repr(C)]
@@ -190,33 +184,6 @@ unsafe extern "C" {
     static sift_f2_zone_ops: c_void;
     static sift_f2_dict_ops: c_void;
     static sift_f2_par_ops: sift_pg_agg_exec::abi::win_topn::CSiftStoreParOps;
-    fn sift_agg_unnest_two_level(
-        outer_spec: *const sift_abi::handles::SiftAggSpec,
-        outer_group: *mut sift_abi::handles::SiftAggGroup,
-        plan: *const c_void,
-        inner_spec: *const sift_abi::handles::SiftAggSpec,
-        inner_group: *mut sift_abi::handles::SiftAggGroup,
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
-        keys: *mut sift_pg_sys::pg::ScanKeyData,
-        nkeys: i32,
-        snap: *mut sift_abi::HostSnap,
-        router: *const sift_abi::handles::SiftScopeRouter,
-        stats: *mut sift_abi::handles::SiftAggScanStats,
-        star: *mut sift_abi::handles::SiftAggStarRun,
-        used_fallback: *mut bool,
-    ) -> bool;
-    fn sift_agg_unnest_two_level_multi(
-        arms: *mut c_void,
-        narms: i32,
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
-        keys: *mut sift_pg_sys::pg::ScanKeyData,
-        nkeys: i32,
-        snap: *mut sift_abi::HostSnap,
-        router: *const sift_abi::handles::SiftScopeRouter,
-    ) -> bool;
-    fn sift_two_stream_specs(specs: *const *const sift_abi::handles::SiftAggSpec, n: i32) -> bool;
 }
 
 #[repr(C)]
@@ -249,14 +216,14 @@ pub static sift_f2_jsonb_ops: F2JsonbOpsC = F2JsonbOpsC {
         sift_pg_f2_storage::storage::store::jsonb::sift_f2_jsonb_path_declared as *const _,
         sift_pg_f2_scope::scope::unnest::run::sift_agg_unnest_run::<false> as *const _,
         sift_pg_f2_scope::scope::unnest::arms::sift_agg_unnest_run_arms::<false> as *const _,
-        sift_agg_unnest_two_level as *const _,
-        sift_agg_unnest_two_level_multi as *const _,
+        crate::two::shared::sift_agg_unnest_two_level as *const _,
+        crate::two::shared::sift_agg_unnest_two_level_multi as *const _,
         crate::two::core::comp::two_preagg_lookup_distinct_ok as *const _,
         crate::two::core::comp::two_preagg_gran_set_new as *const _,
     ],
     two_scope_eligible: Some(sift_pg_f2_scope::scope::exec::two_scope::level::sift_agg_two_scope_eligible),
     tail_fns_b: [
-        sift_two_stream_specs as *const _,
+        sift_pg_f2_scope::scope::unnest::two_plan::sift_two_stream_specs as *const _,
         sift_pg_f2_scope::scope::exec::two_scope::level::sift_agg_two_scope_level as *const _,
         (&raw const sift_pg_f2_scope::scope::unnest::run::participant::FORMAT2_PARTICIPANTS).cast(),
     ],

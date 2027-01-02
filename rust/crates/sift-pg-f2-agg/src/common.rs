@@ -73,9 +73,9 @@ pub(crate) use sift_pg_base::pg::externs::{RecoveryInProgress, bms_is_subset};
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_f2_agg_strip_relabel_node(e: *const sift_abi::PgNode) -> *const sift_abi::PgNode;
     pub(crate) fn sift_f2e_pg_pdel_idx_has(px: *const sift_abi::HostPendingIndex, tid: u64) -> bool;
-    pub(crate) fn two_preagg_batch_flush(arg: *mut c_void);
-    pub(crate) fn two_preagg_try_granule(arg: *mut c_void, o: &sift_pg_f2_storage::host::GranuleOffer<'_>) -> bool;
 }
+pub(crate) use crate::two::fold::par_batch::two_preagg_batch_flush;
+pub(crate) use crate::two::fold::try_gran_exec::two_preagg_try_granule;
 pub(crate) use sift_pg_base::pg::externs::{TransactionIdDidCommit, pfree};
 pub(crate) use sift_pg_base::pg::externs::{bms_is_member, sift_f2agg_mcxt_create};
 pub(crate) use sift_pg_col::am::tramps_b::sift_col_index_stale;

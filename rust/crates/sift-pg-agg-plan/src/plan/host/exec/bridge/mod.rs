@@ -50,9 +50,9 @@ unsafe extern "C" {
 #[repr(C)]
 #[derive(Debug, Default)]
 pub struct SiftAggJsonValue {
-    text: *const c_void,
-    tlen: u32,
-    pub(in crate::plan) value: u64,
+    pub text: *const c_void,
+    pub tlen: u32,
+    pub value: u64,
 }
 #[inline]
 pub fn text_in_fn(ty: u32) -> crate::plan::host::pg::InputFunction {

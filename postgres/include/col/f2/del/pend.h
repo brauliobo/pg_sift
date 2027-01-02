@@ -392,7 +392,7 @@ struct SiftScopeMeta
 };
 #include "core/sift.h"
 #define SIFT_SMETA_OPEN_LAZY_TOPK	1
-#define sift_scope_meta_close ((void (*)(SiftScopeMeta *m)) sift_vtbl_f2_scope_host_pg[117])
+#define sift_scope_meta_close ((void (*)(SiftScopeMeta *m)) sift_vtbl_f2_scope_host_pg[112])
 typedef struct SiftScopeNewest
 {
 	int64 time;

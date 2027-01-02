@@ -450,7 +450,7 @@ unsafe extern "C" fn op_finish_cb(ctx: *mut c_void) {
     }
 }
 unsafe extern "C" fn op_ovf_cb(_ctx: *mut c_void, _l: *const crate::shared::CParRange, _n: u32) {}
-unsafe extern "C" fn par_fold_cb(ctx: *mut c_void, row: *const c_void) {
+unsafe extern "C" fn par_fold_cb(ctx: *mut c_void, row: *const sift_pg_agg_exec::par::group_key::CSiftParGroupRow) {
     unsafe {
         let r = &*ctx.cast::<UnParState>();
         if let Some(plan) = &r.plan {

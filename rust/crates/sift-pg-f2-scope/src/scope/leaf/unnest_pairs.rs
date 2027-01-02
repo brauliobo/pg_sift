@@ -6,8 +6,104 @@ use core::ptr;
 use leaf::primitives as primitive;
 use sift_abi::{HostMemCtx, HostSlot, PgExprContext, PgList, PgTupleDesc};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_f2_storage::storage::leaf;
+struct SubplanMeta {
+    ok: bool,
+    simple: bool,
+    tag: sift_pg_sys::pg::NodeTag,
+    relid: u32,
+    indexid: u32,
+    dir: sift_pg_sys::pg::ScanDirection,
+    tlist: *mut sift_abi::PgNode,
+    qual: *mut sift_abi::PgNode,
+    idxqual: *mut sift_abi::PgNode,
+    idxqual2: *mut sift_abi::PgNode,
+    idxord: *mut sift_abi::PgNode,
+    idxordops: *mut sift_abi::PgNode,
+}
 pg_safe_fns! {
+fn subplan_meta(ast: &CSiftAggState, subplan_id: c_int) -> SubplanMeta {
+    let css = ptr::from_ref(ast).cast::<sift_pg_sys::pg::CustomScanState>();
+    let stmt = (*(*css).ss.ps.state).es_plannedstmt;
+    let subplans = (*stmt).subplans;
+    let n = sift_pg_base::pg::ast::list_len(subplans.cast()) as i32;
+    let plan = if subplan_id >= 1 && subplan_id <= n {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_pg_sys::pg::Plan>(subplans.cast())
+            .nth((subplan_id - 1) as usize)
+            .unwrap_or(ptr::null_mut())
+    } else {
+        ptr::null_mut()
+    };
+    if plan.is_null() {
+        return SubplanMeta {
+            ok: false,
+            simple: false,
+            tag: sift_pg_sys::pg::NodeTag::T_Invalid,
+            relid: 0,
+            indexid: 0,
+            dir: sift_pg_sys::pg::ScanDirection(0),
+            tlist: ptr::null_mut(),
+            qual: ptr::null_mut(),
+            idxqual: ptr::null_mut(),
+            idxqual2: ptr::null_mut(),
+            idxord: ptr::null_mut(),
+            idxordops: ptr::null_mut(),
+        };
+    }
+    let p = &*plan;
+    let tag = p.type_;
+    let simple = p.initPlan.is_null() && sift_pg_base::pg::ast::bms_is_empty(p.extParam) && !p.parallel_aware;
+    let mut relid = 0u32;
+    if matches!(
+        tag,
+        sift_pg_sys::pg::NodeTag::T_SeqScan
+            | sift_pg_sys::pg::NodeTag::T_IndexScan
+            | sift_pg_sys::pg::NodeTag::T_IndexOnlyScan
+    ) {
+        let scanrelid = (*plan.cast::<sift_pg_sys::pg::Scan>()).scanrelid as usize;
+        let rte = sift_pg_base::pg::ast::list_iter_ptr::<sift_pg_sys::pg::RangeTblEntry>((*stmt).rtable.cast())
+            .nth(scanrelid - 1)
+            .unwrap_or(ptr::null_mut());
+        if !rte.is_null() {
+            relid = (*rte).relid;
+        }
+    }
+    let (mut idxqual, mut idxqual2, mut idxord, mut idxordops) =
+        (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+    let (mut indexid, mut dir) = (0u32, sift_pg_sys::pg::ScanDirection(0));
+    if tag == sift_pg_sys::pg::NodeTag::T_IndexScan {
+        let sc = &*plan.cast::<sift_pg_sys::pg::IndexScan>();
+        idxqual = sc.indexqual.cast();
+        idxqual2 = sc.indexqualorig.cast();
+        idxord = sc.indexorderby.cast();
+        idxordops = sc.indexorderbyops.cast();
+        indexid = sc.indexid;
+        dir = sc.indexorderdir;
+    } else if tag == sift_pg_sys::pg::NodeTag::T_IndexOnlyScan {
+        let sc = &*plan.cast::<sift_pg_sys::pg::IndexOnlyScan>();
+        idxqual = sc.indexqual.cast();
+        idxqual2 = sc.recheckqual.cast();
+        idxord = sc.indexorderby.cast();
+        indexid = sc.indexid;
+        dir = sc.indexorderdir;
+    }
+    SubplanMeta {
+        ok: true,
+        simple,
+        tag,
+        relid,
+        indexid,
+        dir,
+        tlist: p.targetlist.cast(),
+        qual: p.qual.cast(),
+        idxqual,
+        idxqual2,
+        idxord,
+        idxordops,
+    }
+}
 pub(crate) fn t_pg_date_in_range(base: &u8, lo: i64, hi: i64) -> bool {
     { leaf::primitives::AggDateInRange::new(ref_raw(base), lo, hi).query() }.flag0
 }
@@ -44,34 +140,31 @@ fn t_same_lexpr(a: Option<&c_void>, b: Option<&c_void>) -> bool {
             || (t_pg_node_pred(a, None, 4) && t_pg_node_pred(b, None, 4) && t_pg_same_scan_exprs(a, b)))
 }
 fn t_same_lookup(ast: &CSiftAggState, a_id: c_int, b_id: c_int) -> bool {
-            let ast_p: *mut c_void = ref_raw(ast);
-        let la = leaf::custom_scan::ListNth::new(1, a_id, ast_p.cast()).query();
-        let ra = leaf::custom_scan::ListNth::new(1, b_id, ast_p.cast()).query();
-        if !la.flag0 || !ra.flag0 || la.oid0 != ra.oid0 || !la.flag1 || !ra.flag1 || la.oid1 == 0 || la.oid1 != ra.oid1
+    let la = subplan_meta(ast, a_id);
+    let ra = subplan_meta(ast, b_id);
+    if !la.ok || !ra.ok || la.tag != ra.tag || !la.simple || !ra.simple || la.relid == 0 || la.relid != ra.relid {
+        return false;
+    }
+    if !(t_same_lexpr(la.tlist.cast::<c_void>().as_ref(), ra.tlist.cast::<c_void>().as_ref())
+        && t_same_lexpr(la.qual.cast::<c_void>().as_ref(), ra.qual.cast::<c_void>().as_ref()))
+    {
+        return false;
+    }
+    if la.indexid != 0 || ra.indexid != 0 {
+        if la.indexid != ra.indexid || la.dir != ra.dir {
+            return false;
+        }
+        if !(t_same_lexpr(la.idxqual.cast::<c_void>().as_ref(), ra.idxqual.cast::<c_void>().as_ref())
+            && t_same_lexpr(la.idxqual2.cast::<c_void>().as_ref(), ra.idxqual2.cast::<c_void>().as_ref())
+            && t_same_lexpr(la.idxord.cast::<c_void>().as_ref(), ra.idxord.cast::<c_void>().as_ref()))
         {
             return false;
         }
-        if !(t_same_lexpr(la.arg0.as_ref(), ra.arg0.as_ref())
-            && t_same_lexpr(la.arg1.cast::<c_void>().as_ref(), ra.arg1.cast::<c_void>().as_ref()))
-        {
-            return false;
+        if !la.idxordops.is_null() || !ra.idxordops.is_null() {
+            return t_pg_node_pred(la.idxordops.cast::<c_void>().as_ref(), ra.idxordops.cast::<c_void>().as_ref(), 0);
         }
-        if la.oid2 != 0 || ra.oid2 != 0 {
-            if la.oid2 != ra.oid2 || la.oid3 != ra.oid3 {
-                return false;
-            }
-            if !(t_same_lexpr(la.arg2.cast::<c_void>().as_ref(), ra.arg2.cast::<c_void>().as_ref())
-                && t_same_lexpr(la.arg3.cast::<c_void>().as_ref(), ra.arg3.cast::<c_void>().as_ref())
-                && t_same_lexpr(la.arg4.cast::<c_void>().as_ref(), ra.arg4.cast::<c_void>().as_ref()))
-            {
-                return false;
-            }
-            if !la.arg5.is_null() || !ra.arg5.is_null() {
-                return t_pg_node_pred(la.arg5.cast::<c_void>().as_ref(), ra.arg5.cast::<c_void>().as_ref(), 0);
-            }
-        }
-        true
-
+    }
+    true
 }
 pub(crate) fn t_pg_same_expr(ast: &CSiftAggState, a0: Option<&c_void>, b0: Option<&c_void>) -> bool {
             let x = leaf::custom_scan::LeafCExprMut { index0: 1, arg0: opt_raw(a0), ..Default::default() }.query();
@@ -143,14 +236,33 @@ pub(crate) fn t_pg_arm_unwrap(
     is_unnest_out: &mut bool,
 ) -> bool {
     *sub_tl_out = ptr::null_mut();
-    let a = { leaf::custom_scan::Strcmp::new(node.as_ptr().cast()).query() };
-    if !a.flag0 {
+    let mut n = node.as_ptr().cast::<sift_pg_sys::pg::PlanState>();
+    let mut sub_tl: *mut c_void = ptr::null_mut();
+    if (*n).type_ == sift_pg_sys::pg::NodeTag::T_SubqueryScanState {
+        if !(*n).qual.is_null() {
+            return false;
+        }
+        sub_tl = (*(*n).plan).targetlist.cast();
+        n = (*n.cast::<sift_pg_sys::pg::SubqueryScanState>()).subplan;
+    }
+    if (*n).type_ != sift_pg_sys::pg::NodeTag::T_CustomScanState
+        || !(*n).qual.is_null()
+        || !(*n).chgParam.is_null()
+    {
         return false;
     }
-    *ast_out = a.arg0.cast();
-    *sub_tl_out = a.arg1.cast();
-    *node_tl_out = a.arg2.cast();
-    *is_unnest_out = a.flag1;
+    let cname = (*(*n.cast::<sift_pg_sys::pg::CustomScanState>()).methods).CustomName;
+    if sift_pg_base::cstr::cstr_bytes(cname) != b"Sift Aggregate" {
+        return false;
+    }
+    let tail = sift_pg_agg_exec::abi::state::agg_state_tail(n.cast());
+    *ast_out = n.cast();
+    *sub_tl_out = sub_tl;
+    *node_tl_out = (*(*n).plan).targetlist.cast();
+    *is_unnest_out = tail.nsources == 1
+        && !(*tail.sources).ops.is_null()
+        && !(*(*tail.sources).ops).jsonb.is_null()
+        && !(*(*(*tail.sources).ops).jsonb).unnest_two_level.is_null();
     true
 }
 pub(crate) fn t_pg_tle_expr(tl: *const c_void, att: c_int) -> *const c_void {
@@ -162,21 +274,18 @@ pub(crate) fn t_pg_unique_id(
     typid: u32,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    {
-        let att = if !sr.index.is_null() {
-            leaf::primitives::RdIndex::new(attno, sr.index.cast()).query().index1
-        } else {
-            attno
-        };
-        if att <= 0 {
-            *ok_out = false;
-            return Ok(());
-        }
-        let rm = host_call!(leaf::primitives::RelationGetDescr::new(sr.heap.cast()))?;
-        let tc = host_call!(leaf::primitives::LookupTypeCache::new(5, typid))?;
-        let uq = host_call!(leaf::custom_scan::AggUniqueColumn::new(rm.oid0, tc.oid0, att))?;
-        *ok_out = uq.flag0;
+    let att = if !sr.index.is_null() {
+        leaf::primitives::RdIndex::new(attno, sr.index.cast()).query().index1
+    } else {
+        attno
+    };
+    if att <= 0 {
+        *ok_out = false;
+        return Ok(());
     }
+    let rm = host_call!(leaf::primitives::RelationGetDescr::new(sr.heap.cast()))?;
+    let tc = host_call!(leaf::primitives::LookupTypeCache::new(5, typid))?;
+    *ok_out = pg_try_call(|| sift_pg_agg_plan::ile::unique_key::sift_agg_unique_column(rm.oid0, att as i16, tc.oid0))?;
     Ok(())
 }
 pub(crate) fn t_pg_node_natts(ps: &sift_pg_sys::pg::PlanState, td_out: Option<&mut *mut c_void>) -> c_int {
@@ -192,19 +301,21 @@ pub(crate) fn t_pg_ast_meta(
     started_out: Option<&mut bool>,
     in_keys_max_out: Option<&mut c_int>,
 ) -> *mut sift_abi::HostSnap {
-    let a = { leaf::custom_scan::Css::new(ref_raw(ast)).query() };
+    let css = ptr::from_ref(ast).cast::<sift_pg_sys::pg::CustomScanState>();
+    let estate = (*css).ss.ps.state;
+    let tail = sift_pg_agg_exec::abi::state::agg_state_tail(css.cast_mut().cast());
     if let Some(qcx) = qcx_out {
-        *qcx = a.arg1.cast();
+        *qcx = (*estate).es_query_cxt.cast();
     }
     if let Some(started) = started_out {
-        *started = a.flag0;
+        *started = tail.arm.started;
     }
     if let Some(max_out) = in_keys_max_out
         && ast.nsources > 0
     {
-        *max_out = a.index0;
+        *max_out = (*(*(*tail.sources).ops).zone).in_keys_max as c_int;
     }
-    a.arg0.cast()
+    (*estate).es_snapshot.cast()
 }
 pub(crate) fn t_pg_detoast_str(d: usize, ptr_out: &mut *const c_char, len_out: &mut u32) -> Result<(), SiftError> {
     let a = { host_call!(leaf::primitives::PgDetoastDatumPacked::new(3, d as u64)) }?;
@@ -213,7 +324,7 @@ pub(crate) fn t_pg_detoast_str(d: usize, ptr_out: &mut *const c_char, len_out: &
     Ok(())
 }
 pub(crate) fn t_pg_fold_direct_inputs(inputs: Option<&PgList>, nout: c_int) -> Result<*mut PgList, SiftError> {
-    Ok({ host_call!(leaf::custom_scan::TwoFoldDirectInputs::new(nout, opt_raw(inputs))) }?.arg0)
+    Ok(pg_try_call(|| sift_pg_agg_exec::two::direct::sift_two_fold_direct_inputs(opt_raw(inputs), nout))?.cast())
 }
 pub(crate) fn t_pg_fold_new(
     spec: &CSiftAggSpec,
@@ -222,16 +333,16 @@ pub(crate) fn t_pg_fold_new(
     pcx: Option<&HostMemCtx>,
     desc: Option<&PgTupleDesc>,
 ) -> Result<*mut c_void, SiftError> {
-    Ok({
-        host_call!(leaf::custom_scan::TwoFoldNew::new(
-            ref_raw(spec),
-            opt_raw(inputs),
-            fcx.as_ptr().cast(),
-            opt_raw(pcx),
-            opt_raw(desc),
-        ))
-    }?
-    .arg0)
+    Ok(pg_try_call(|| {
+        sift_pg_agg_exec::two::direct::sift_two_fold_new(
+            Some(&*ptr::from_ref(spec).cast()),
+            opt_raw::<PgList, PgList>(inputs).as_mut(),
+            fcx.as_ptr().as_mut(),
+            opt_raw::<HostMemCtx, HostMemCtx>(pcx).as_mut(),
+            opt_raw::<PgTupleDesc, PgTupleDesc>(desc).as_mut(),
+        )
+    })?
+    .cast())
 }
 pub(crate) fn new_probe(desc: &PgTupleDesc) -> Result<*mut HostSlot, SiftError> {
             let slot = host_call!(leaf::custom_scan::MakeSingleTupleTableSlot::new(desc.as_ptr()))?;
@@ -245,14 +356,27 @@ pub(crate) fn t_pg_genkeys_new(
     cx: &HostMemCtx,
     spec: &CSiftAggSpec,
 ) -> Result<*mut sift_abi::handles::SiftAggGenKeys, SiftError> {
-    Ok({ host_call!(leaf::custom_scan::AggGenkeysNew::new(cx.as_ptr(), ref_raw(spec))) }?.arg0.cast())
+    Ok(pg_try_call(|| {
+        sift_pg_agg_plan::plan::group::genkeys::sift_agg_genkeys_new(
+            Some(cx),
+            PgRef::from_raw(ref_raw(spec)),
+            true,
+        )
+    })?
+    .map_or(ptr::null_mut(), |p| p.as_ptr().cast()))
 }
 pub(crate) fn t_pg_genkeys_intern(
     codes: &mut sift_abi::handles::SiftAggGenKeys,
     k: c_int,
     d: usize,
 ) -> Result<i64, SiftError> {
-    Ok({ host_call!(leaf::custom_scan::AggGenkeysIntern::new(k, d as u64, codes.as_ptr())) }?.number0)
+    pg_try_call(|| {
+        sift_pg_agg_plan::plan::group::genkeys::sift_agg_genkeys_intern(
+            PgRef::from_raw(codes.as_ptr().cast()),
+            k,
+            d,
+        )
+    })
 }
 pub(crate) fn t_pg_genkeys_slice_apply(
     codes: &mut c_void,
@@ -262,27 +386,61 @@ pub(crate) fn t_pg_genkeys_slice_apply(
     keys_out: &mut *const *mut CSiftVec,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    #[repr(C, align(64))]
-    struct GenKeysBdBuf([u64; 600]);
-    let mut it_buf = [0u64; 32];
-    let mut bd_buf = GenKeysBdBuf([0u64; 600]);
-    let a = {
-        host_call!(leaf::custom_scan::BatchIterInit::new(
+    let mut it = sift_pg_agg_plan::plan::node::datum::CSiftBatchIter {
+        bs: ptr::from_ref(bs).cast(),
+        i: 0,
+        word: 0,
+        bits: if bs.has_sel || bs.all_active { 0 } else { bs.mask[0] },
+    };
+    let mut bd: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
+    let (ok, applied) = pg_try_call(|| {
+        let g = PgRef::from_raw(mut_raw(codes));
+        let bs_r = PgRef::from_raw(ref_raw(bs));
+        let keys_r = PgRef::from_raw(slice_raw(keys));
+        let ok = sift_pg_agg_plan::plan::group::genkeys::sift_agg_genkeys_slice(
+            g,
+            bs_r,
+            keys_r,
             rem,
-            mut_raw(codes),
-            ref_raw(bs),
-            slice_raw(keys),
-            it_buf.as_mut_ptr().cast(),
-            bd_buf.0.as_mut_ptr().cast(),
-        ))
-    }?;
-    *ok_out = a.flag0;
-    if a.flag0 {
-        *keys_out = a.arg0.cast();
+            PgRef::from_raw(&raw mut it),
+            PgRef::from_raw((&raw mut bd).cast()),
+        ) && bd.n_active == bs.n_active;
+        let applied = if ok {
+            sift_pg_agg_plan::plan::group::genkeys::sift_agg_genkeys_apply(g, bs_r, keys_r, true)
+                .map_or(ptr::null(), |p| p.as_ptr().cast_const().cast())
+        } else {
+            ptr::null()
+        };
+        (ok, applied)
+    })?;
+    *ok_out = ok;
+    if ok {
+        *keys_out = applied;
     }
     Ok(())
 }
 pub(crate) fn t_pg_star_open_route(ast: &mut CSiftAggState, prefer_lazy: bool) -> Result<bool, SiftError> {
-    Ok({ host_call!(leaf::custom_scan::AggStarOpen::new(mut_raw(ast), prefer_lazy)) }?.flag0)
+    pg_try_call(|| {
+        let css = ptr::from_mut(ast).cast::<sift_pg_sys::pg::CustomScanState>();
+        let estate = (*css).ss.ps.state;
+        let tail = sift_pg_agg_exec::abi::state::agg_state_tail(css.cast());
+        let ok = sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_open(
+            tail.star.cast(),
+            if prefer_lazy { 1u32 << 31 } else { 0u32 },
+            tail.nsources as u32,
+        ) == sift_pg_agg_exec::consts::SSO_SCAN as u32
+            && sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_one_pass(tail.star.cast());
+        if ok {
+            sift_pg_agg_plan::plan::scope::route_plan::sift_agg_scope_route_bind_star(
+                tail.spec.cast(),
+                tail.sources.cast(),
+                tail.nsources,
+                tail.star.cast(),
+                (*estate).es_snapshot.cast(),
+                (*estate).es_query_cxt.cast(),
+            );
+        }
+        ok
+    })
 }
 }

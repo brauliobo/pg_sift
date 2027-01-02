@@ -44,12 +44,25 @@ use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
 unsafe extern "C" {
     fn sift_agg_map_preagg_try_granule(arg: *mut c_void, o: *const sift_abi::handles::SiftF2GranOffer) -> bool;
-    pub(super) fn sift_f2_unnest_scope_sink(
-        arg: *mut c_void,
-        bs: *const crate::shared::CSiftBatchSel,
-        keys: *const *mut CSiftVec,
-        args: *const *mut CSiftVec,
-    );
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_f2_unnest_scope_sink(
+    arg: *mut c_void,
+    bs: *const crate::shared::CSiftBatchSel,
+    keys: *const *mut CSiftVec,
+    args: *const *mut CSiftVec,
+) {
+    unsafe {
+        let u = &*arg.cast::<CUnRun>();
+        sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_fold(
+            (*u.spec).scope_weights.cast(),
+            (*u.em.out.add(u.scope_col as usize)).cast(),
+            (*u.pipe).group.cast(),
+            bs.cast(),
+            keys.cast(),
+            args.cast(),
+        );
+    }
 }
 pub(super) fn elem_col_in_distinct(spec: &CSiftAggSpec, c: c_int) -> bool {
     for a in &*spec.calls {
@@ -536,7 +549,7 @@ pub(crate) fn unnest_pull_end_inner(u: &mut CUnRun) -> Result<(), SiftError> {
     Ok(())
 }
 /* ---- Public `#[unsafe(no_mangle)]` entrypoints ---- */
-pub unsafe extern "C" fn sift_rs_unnest_batch(
+pub unsafe fn sift_rs_unnest_batch(
     u: *mut sift_abi::handles::UnRun,
     b: *const sift_abi::handles::SiftF2ExtBatch,
     err: *mut SiftErrBuf,
@@ -545,11 +558,23 @@ pub unsafe extern "C" fn sift_rs_unnest_batch(
         unsafe { unnest_batch_inner(&mut *u.cast::<CUnRun>(), &*b.cast::<CSiftF2ExtBatch>()) }
     })
 }
-pub unsafe extern "C" fn sift_rs_unnest_open_run(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_f2_unnest_batch(
+    u: *mut sift_abi::handles::UnRun,
+    b: *const sift_abi::handles::SiftF2ExtBatch,
+) {
+    unsafe {
+        sift_pg_base::pg::entry::run(ptr::null_mut(), || -> Result<(), sift_pg_base::pg::PgError> {
+            Ok(unnest_batch_inner(&mut *u.cast::<CUnRun>(), &*b.cast::<CSiftF2ExtBatch>())?)
+        })
+    }
+}
+#[allow(clippy::too_many_arguments)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_f2_unnest_open(
     u: *mut sift_abi::handles::UnRun,
     spec: *const sift_abi::handles::SiftAggSpec,
     g: *mut sift_abi::handles::SiftAggGroup,
-    rows: *mut sift_abi::handles::SiftAggRows,
     heap: *mut HostRel,
     index: *mut HostRel,
     keys: *mut sift_pg_sys::pg::ScanKeyData,
@@ -557,15 +582,14 @@ pub unsafe extern "C" fn sift_rs_unnest_open_run(
     snap: *mut sift_abi::HostSnap,
     stats: *mut sift_abi::handles::SiftAggScanStats,
     star: *mut sift_abi::handles::SiftAggStarRun,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
-        unsafe {
-            unnest_open_run_inner(
+) {
+    unsafe {
+        sift_pg_base::pg::entry::run(index, || -> Result<(), sift_pg_base::pg::PgError> {
+            Ok(unnest_open_run_inner(
                 &mut *u.cast::<CUnRun>(),
                 spec.cast(),
                 g.cast(),
-                rows.cast(),
+                ptr::null_mut(),
                 heap,
                 index,
                 keys,
@@ -574,9 +598,9 @@ pub unsafe extern "C" fn sift_rs_unnest_open_run(
                 stats.cast(),
                 star.cast(),
                 false,
-            )
-        }
-    })
+            )?)
+        })
+    }
 }
 pub unsafe fn sift_rs_unnest_pull_end(u: *mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, { unsafe { unnest_pull_end_inner(&mut *u.cast::<CUnRun>()) } })

@@ -231,7 +231,7 @@ struct ScopeChunkReader
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
 	ScopeOptCache opt_cache[5];
 };
-#define sift_scope_cow_key ((void (*)(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key)) sift_vtbl_f2_scope_host_pg[114])
+#define sift_scope_cow_key ((void (*)(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key)) sift_vtbl_f2_scope_host_pg[109])
 #ifndef PGSHIM_H
 #endif
 #ifdef SIFT_TESTING
@@ -337,7 +337,7 @@ typedef struct ScopeCowDir
 	uint32		version;
 	ScopeCowSpan spans[FLEXIBLE_ARRAY_MEMBER];
 } ScopeCowDir;
-#define sift_scope_cow_size ((uint64 (*)(uint32 n)) sift_vtbl_f2_scope_host_pg[115])
+#define sift_scope_cow_size ((uint64 (*)(uint32 n)) sift_vtbl_f2_scope_host_pg[110])
 #define SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	64
 #define SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS	8
 typedef struct SiftScopePlanSynopsisHdr

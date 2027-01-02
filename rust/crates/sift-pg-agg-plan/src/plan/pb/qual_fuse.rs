@@ -248,7 +248,7 @@ pub(super) fn step_text_rs(us: i64) -> StepText {
         _ => StepText::Owned(format!(" (per {} seconds)", us / USECS_PER_SEC)),
     }
 }
-pub(super) fn json_float_int_rs(typid: u32, f: f64) -> Result<(u32, Option<u64>), SiftError> {
+pub fn json_float_int_rs(typid: u32, f: f64) -> Result<(u32, Option<u64>), SiftError> {
     if typid != INT2OID && typid != INT4OID && typid != INT8OID {
         return Err(SiftError::invalid("the float8 cast to an integer reads an integer type".to_string()));
     }

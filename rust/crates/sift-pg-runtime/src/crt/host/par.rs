@@ -122,6 +122,7 @@ pub unsafe extern "C" fn sift_morsel_init(q: *mut MorselHead, n_parts: u32, gran
 fn align_up(v: usize, align: usize) -> usize {
     (v + (align - 1)) & !(align - 1)
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_arenas_create(
     cx: *mut HostMemCtx,
     nthreads: u32,

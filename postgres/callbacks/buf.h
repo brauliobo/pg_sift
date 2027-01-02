@@ -231,7 +231,7 @@
 #define sift_scope_stamp_key_of ((bool (*)(Relation index, int ord)) sift_vtbl_col_scope[15])
 #define sift_scope_start ((void (*)(Relation heap, Relation index, bool read_after)) sift_vtbl_col_scope[16])
 #define sift_scope_vouch ((SiftConnWhy (*)(Relation index, int scope, const SiftConnStamp *stamp, Snapshot snap)) sift_vtbl_col_scope[20])
-#define sift_scube_widen ((void (*)(SiftScopeCubeAcc *a, const SiftScopeShape *to)) sift_vtbl_f2_scope_host_pg[122])
+#define sift_scube_widen ((void (*)(SiftScopeCubeAcc *a, const SiftScopeShape *to)) sift_vtbl_f2_scope_host_pg[117])
 #define sift_shm_is_exiting ((bool (*)(void)) sift_vtbl_runtime_crt_host[50])
 #define sift_spool_delete ((void (*)(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref)) sift_vtbl_core_host[99])
 #define sift_spool_open ((SiftSpool * (*)(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref)) sift_vtbl_core_host[101])

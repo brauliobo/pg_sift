@@ -95,8 +95,6 @@
 6	fn	scan_slot_raising_cb
 5	fn	schema_zone_const_col_ok
 7	fn	sf_json_array_length
-6	fn	sf_json_array_length_raise
-10	fn	sf_json_exception_raise
 3	fn	sf_json_float_int_raise
 14	fn	sift_agg_map_dim_emit_prep
 2	fn	sift_agg_map_dim_kdim_next
@@ -140,7 +138,6 @@
 3	fn	sift_pg_map_un_emit_derive_all
 7	fn	sift_pg_map_where_eq_str
 9	fn	sift_r3_pg_mcxt_create
-12	fn	sift_rs_two_preagg_try_granule
 3	fn	spec_distinct
 2	fn	spine_probe_begin
 13	fn	top_fetch_cb

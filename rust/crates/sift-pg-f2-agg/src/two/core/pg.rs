@@ -17,16 +17,8 @@ pub(crate) use crate::leaf::ops::{
     sift_f2pg_two_validation_visit, sift_f2pg_two_work_mem_budget, two_slot_begin, two_slot_end, two_slot_set_const,
     two_slot_set_datum, two_slot_set_str, two_slot_store_virtual,
 };
-pub(crate) use crate::preagg::core::source_live::sift_preagg_record_section;
-use core::ffi::c_void;
-use sift_pg_f2_storage::host::GranuleOffer;
-pub(crate) use sift_pg_f2_storage::storage::build::hooks::sift_f2d_granule_rows;
-
-sift_pg_base::pg_extern! {
-    pub(crate) fn sift_f2pg_two_shared_try_gran_cb(arg: *mut c_void, o: &GranuleOffer<'_>) -> bool;
-    pub(crate) fn sift_f2pg_two_shared_flush_all_cb(arg: *mut c_void);
-}
 pub(crate) use crate::preagg::core::source::{sift_preagg_bind_same_layout, sift_preagg_bind_save_layout};
+pub(crate) use crate::preagg::core::source_live::sift_preagg_record_section;
 pub(crate) use crate::source::totals::{sift_agg_preagg_rows_known, sift_f2e_pg_read_sec_in_cx};
 pub(crate) use sift_pg_agg_plan::plan::node::datum::sift_agg_vec_type_of;
 pub(crate) use sift_pg_agg_plan::plan::{
@@ -34,4 +26,5 @@ pub(crate) use sift_pg_agg_plan::plan::{
 };
 pub(crate) use sift_pg_f2_scope::preagg::api::am::sift_preagg_dist_values;
 pub(crate) use sift_pg_f2_scope::preagg::lookup::read_api::sift_derived_list_granule_dependent;
+pub(crate) use sift_pg_f2_storage::storage::build::hooks::sift_f2d_granule_rows;
 pub(crate) use sift_pg_f2_storage::storage::root::rel::rel::sift_f2_def_top_key;

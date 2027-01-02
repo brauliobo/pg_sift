@@ -68,36 +68,14 @@ pub(crate) fn heap_flush_inner(u: &mut CUnRun, fact: &[CSiftVec]) -> Result<(), 
 }
 crate::scope::leaf::pg_safe_fns! {
 fn heap_row_kept(u: &mut CUnRun, tid: u64, kept_out: &mut bool) -> Result<(), SiftError> {
-            let mut found = false;
-        sift_pg_base::guard::call_host(|err| {
-            sift_f2agg_unnest_qual(core::ptr::from_mut(u).cast(), tid, &mut found, kept_out, err)
-        })?;
-        if !found {
-            *kept_out = false;
-        }
-        {
-            let gr = u.source_stats().granules_read;
-            (*u.stats).heap_reread_rows += 1;
-            (*u.stats).grans_reread += u64::from(gr != u.reread_gran);
-            u.reread_gran = gr;
-        }
-        Ok(())
-
+    let (found, kept) = u_pg_unnest_qual(u, tid)?;
+    *kept_out = found && kept;
+    let gr = u.source_stats().granules_read;
+    (*u.stats).heap_reread_rows += 1;
+    (*u.stats).grans_reread += u64::from(gr != u.reread_gran);
+    u.reread_gran = gr;
+    Ok(())
 }
-}
-unsafe extern "C" fn heap_read_trampoline(u: *mut CUnRun, p: c_int, row: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, {
-        unsafe {
-            let ur = &mut *u;
-            if p < ur.ncols {
-                member_heap_col(ur, p as usize, row)
-            } else if ((ur.raised[(row >> 6) as usize] >> (row & 63)) & 1) != 0 {
-                json_raise_col(ur, (p - ur.ncols) as usize, row)
-            } else {
-                Ok(())
-            }
-        }
-    })
 }
 fn held_row_reads(
     u: &mut CUnRun,
@@ -113,10 +91,15 @@ fn held_row_reads(
         if !read_out[p % nc].is_null() {
             continue;
         }
-        let mut ed = ptr::null_mut();
-        u_pg_try_col_read(u, p as i32, row, heap_read_trampoline, &mut ed)?;
-        if !ed.is_null() {
-            read_out[p % nc] = ed;
+        let res = if p < nc {
+            member_heap_col(u, p, row)
+        } else if ((u.raised[(row >> 6) as usize] >> (row & 63)) & 1) != 0 {
+            json_raise_col(u, p - nc, row)
+        } else {
+            Ok(())
+        };
+        if let Err(err) = res {
+            read_out[p % nc] = u_pg_capture_data_exception(err)?.map_or(ptr::null_mut(), |p| p.as_ptr().cast());
             any = true;
         }
     }

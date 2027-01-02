@@ -2,7 +2,7 @@ use super::cache::{
     TwoSharedScanState, two_preagg_has_viable_stored, two_preagg_prune_stored_static, two_preagg_shared_flush_all,
     two_preagg_shared_reset_cache,
 };
-use crate::common::{call_eb, finish_out};
+use crate::common::call_eb;
 use crate::preagg::elem_month::CSiftPreaggMonthPlan;
 use crate::proj::ctx::probe_first_granule;
 use crate::sink::core::sift_r3_rs_pull_begin;
@@ -25,8 +25,8 @@ use crate::two::preagg::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_EXT_PREAGG;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::shared_coord::{
     SharedStepAction, cov_ht_next_cap, cov_insert_one, cov_rehash, decide_whole_part_step, month_plans_equal,
     months_to_day_bounds,
@@ -227,7 +227,8 @@ pub(super) fn two_preagg_pull(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_unnest_two_level(
     outer_spec: *const CSiftAggSpec,
     outer_group: *mut sift_abi::handles::SiftAggGroup,
     plan: *const CSiftTwoCellsPlan,
@@ -242,13 +243,10 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
     stats: *mut CSiftAggScanStats,
     star: *mut sift_abi::handles::SiftAggStarRun,
     used_fallback: *mut bool,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut ok = false;
+) -> bool {
     // SAFETY: C-ABI entrypoint pointers are valid for the duration of the scan.
     unsafe {
-        let st = crate::guard::run_ffi(err, || -> Result<(), SiftError> {
+        sift_pg_base::pg::entry::run(ptr::null_mut(), || -> Result<bool, sift_pg_base::pg::PgError> {
             let ext = plan
                 .cast::<CSiftTwoExtPlan>()
                 .as_ref()
@@ -278,16 +276,14 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
                 None,
             )?;
             if !init_ok {
-                return Ok(());
+                return Ok(false);
             }
             let mut fallback = false;
             let pull_res = two_preagg_pull(&mut ctx, snap.as_ref(), &mut fallback);
             write_opt(used_fallback, fallback);
             let fin_res = sift_r3_pg_two_preagg_ctx_finish(&mut ctx);
-            ok = crate::common::closed(pull_res, fin_res)?;
-            Ok(())
-        });
-        finish_out(out, st, ok)
+            Ok(crate::common::closed(pull_res, fin_res)?)
+        })
     }
 }
 pub(super) fn cov_add(

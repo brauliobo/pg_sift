@@ -1,7 +1,6 @@
 use super::derived_keys::two_preagg_derived_keys_match;
-use crate::common::{closed, finish_out};
+use crate::common::closed;
 pub(super) use crate::consts::SIFT_PART_READ_PAGE_SZ;
-use crate::guard::run_ffi;
 use crate::preagg::core::abi::CSiftPreaggCovReq;
 use crate::preagg::core::source_ledger::stored_sort;
 use crate::preagg::elem::CSiftPreaggPredBind;
@@ -22,7 +21,7 @@ use crate::two::core::pg::{
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, PgList};
 use sift_f2_agg::two_preagg::derived_bind::{derived_list_elem_leaf, derived_outputs_match};
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::views::StarDimView;
@@ -192,26 +191,28 @@ pub(crate) fn derived_list_bind_part_rs(
         Ok(None)
     }
 }
-pub unsafe extern "C" fn sift_rs_derived_list_bind_part(
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_derived_list_bind_part(
     lctx: *mut CSiftDerivedListBindCtx,
     o: &GranuleOffer<'_>,
     source: *mut sift_abi::HostRel,
     part: *const sift_abi::handles::SiftPart,
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
-    out: *mut *mut SiftDerivedListPart,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> *mut SiftDerivedListPart {
     unsafe {
-        let mut res = ptr::null_mut();
-        let st = run_ffi(err, || -> Result<(), SiftError> {
-            if !lctx.is_null() {
-                res = derived_list_bind_part_rs(&mut *lctx, o, &*source, &*part, stored.as_ref(), record.as_ref())?
-                    .map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
-            }
-            Ok(())
-        });
-        finish_out(out, st, res)
+        sift_pg_base::pg::entry::run(
+            ptr::null_mut(),
+            || -> Result<*mut SiftDerivedListPart, sift_pg_base::pg::PgError> {
+                let res = if !lctx.is_null() {
+                    derived_list_bind_part_rs(&mut *lctx, o, &*source, &*part, stored.as_ref(), record.as_ref())?
+                        .map_or(ptr::null_mut(), ptr::NonNull::as_ptr)
+                } else {
+                    ptr::null_mut()
+                };
+                Ok(res)
+            },
+        )
     }
 }
 /// Puts the stored cubes that serve the run best first.
@@ -497,23 +498,20 @@ pub(crate) fn derived_list_granule_current_rs(
         sift_f2pg_two_rdep_check(lookup, slot, cache)
     }
 }
-pub extern "C" fn sift_rs_derived_list_granule_current(
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_derived_list_granule_current(
     lctx: Option<&mut CSiftDerivedListBindCtx>,
     lookup: Option<&mut SiftDerivedListPart>,
     o: &GranuleOffer<'_>,
     record: Option<&SiftDerivedRecord>,
-    out: Option<&mut bool>,
-    err: Option<&mut SiftErrBuf>,
-) -> SiftStatus {
+) -> bool {
     unsafe {
-        let mut ok = false;
-        let st = run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || -> Result<(), SiftError> {
-            if let Some(lctx) = lctx {
-                ok = derived_list_granule_current_rs(lctx, lookup, o, record)?;
-            }
-            Ok(())
-        });
-        finish_out(out.map_or(ptr::null_mut(), ptr::from_mut), st, ok)
+        sift_pg_base::pg::entry::run(ptr::null_mut(), || -> Result<bool, sift_pg_base::pg::PgError> {
+            Ok(match lctx {
+                Some(lctx) => derived_list_granule_current_rs(lctx, lookup, o, record)?,
+                None => false,
+            })
+        })
     }
 }
 pub(crate) use super::derived_try::*;

@@ -86,8 +86,6 @@ sift_agg_scan_run_ext
 sift_agg_test_checkpoint
 sift_agg_test_item_gate
 sift_agg_test_wait
-sift_agg_unnest_two_level
-sift_agg_unnest_two_level_multi
 sift_agg_vet_end
 sift_ap_plan_methods
 sift_ap_planner_settings
@@ -298,7 +296,6 @@ sift_f2_pg_pr_init_hook
 sift_f2_pg_rel_info
 sift_f2_pg_tranche
 sift_f2_pg_xid_nonmvcc_sees
-sift_f2_preagg_cohort_worth_stored
 sift_f2_rel_hash
 sift_f2_sections
 sift_f2c_bridge_slots_finish
@@ -320,8 +317,6 @@ sift_f2d_gran_part_desc_crc
 sift_f2d_view_fail_numeric_exc
 sift_f2e_pg_collate_is_c
 sift_f2e_pg_pdel_idx_has
-sift_f2pg_two_shared_flush_all_cb
-sift_f2pg_two_shared_try_gran_cb
 sift_f2s3_chk_blocks_notice
 sift_f2s3_chk_heap_close
 sift_f2s3_hp_end
@@ -524,10 +519,6 @@ sift_tbl_ops
 sift_test_wait
 sift_tier_define_gucs
 sift_tier_pg_info
-sift_two_stream
-sift_two_stream_can_add
-sift_two_stream_cov
-sift_two_stream_specs
 sift_util_scope_longjmp
 sift_vector_arithmetic
 sift_vector_cast
@@ -539,5 +530,3 @@ table_open
 tuplesort_begin_heap
 tuplesort_gettupleslot
 tuplesort_puttupleslot
-two_preagg_batch_flush
-two_preagg_try_granule

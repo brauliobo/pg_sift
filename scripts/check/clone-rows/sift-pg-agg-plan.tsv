@@ -314,6 +314,7 @@
 9	fn	star_filters_fact_impl
 7	fn	star_hash_bytes64
 9	fn	starlazy_idx_col_fields
+8	fn	state_query
 7	fn	step
 6	fn	store_open
 8	fn	store_settings

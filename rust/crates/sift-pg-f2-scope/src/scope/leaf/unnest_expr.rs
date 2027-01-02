@@ -185,50 +185,54 @@ pub(crate) fn u_pg_json_exc(
     tout: &mut *const c_char,
     tlen: &mut u32,
 ) -> Result<(), SiftError> {
-    let payload = if pay.is_empty() { ptr::null_mut() } else { slice_raw(pay) };
-    let len = pay.len() as u32;
-    let cx_p = cx.as_ptr();
-    sift_pg_base::guard::call_host(|err| {
-        match mode {
-            1 => {
-                return scan::AggJsonExceptionRaise::new(typid, len, jcast, payload, cx_p.cast()).call(err);
-            }
-            2 => {
-                let (status, conversion) = scan::JsonFloatInt::new(typid, fin).with_status(err);
-                if status.is_ok() {
-                    *res_out = conversion.result;
-                    if conversion.result == 1 {
-                        *iout = conversion.integer;
-                    }
-                }
-                return status;
-            }
-            3 => {
-                let (status, check) = scan::JsonFloatCheck::new(typid, fin).with_status(err);
-                if status.is_ok() {
-                    *res_out = check.result;
-                }
-                return status;
-            }
-            _ => {}
+    use sift_pg_base::pg::{McxtOps as _, McxtRef};
+    let json_int = |d: u64| match typid {
+        sift_abi::pg::INT2OID => i64::from(d as i16),
+        sift_abi::pg::INT4OID => i64::from(d as i32),
+        sift_abi::pg::INT8OID => d as i64,
+        _ => i64::from((d & 0xff) != 0),
+    };
+    let json_float = |d: u64| {
+        if typid == sift_abi::pg::FLOAT4OID {
+            sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))
+        } else {
+            f64::from_bits(d)
         }
-        let (status, value) =
-            scan::ReadJson::new(payload.cast(), cx_p.cast(), typid, len, cls, jcast, fin).with_status(err);
-        if status.is_ok() {
-            *res_out = value.result;
-            if mode == 0 && value.result == 1 {
-                if cls == SAGG_C_F64 as c_int {
-                    *fout = value.float;
-                } else if cls == SAGG_C_TEXT as c_int {
-                    *tout = value.text.cast();
-                    *tlen = value.text_length;
-                } else {
-                    *iout = value.integer;
-                }
-            }
+    };
+    match mode {
+        1 => {
+            let cx_r = McxtRef::from_raw(cx.as_ptr());
+            return cx_r.switch(|| sift_pg_agg_plan::plan::host::exec::bridge::check_json_cast(pay, typid, jcast));
         }
-        status
-    })
+        2 => {
+            let (st, val) = sift_pg_agg_plan::plan::pb::qual_fuse::json_float_int_rs(typid, fin)?;
+            *res_out = st as c_int;
+            if st == 1 {
+                *iout = json_int(val.unwrap_or(0));
+            }
+            return Ok(());
+        }
+        3 => {
+            let (st, _) = sift_pg_agg_plan::plan::pb::qual_fuse::json_float_int_rs(typid, fin)?;
+            *res_out = st as c_int;
+            return Ok(());
+        }
+        _ => {}
+    }
+    let cx_r = McxtRef::from_raw(cx.as_ptr());
+    let (st, val) = cx_r.switch(|| sift_pg_agg_plan::plan::host::exec::bridge::extract_json(pay, typid, jcast))?;
+    *res_out = st as c_int;
+    if mode == 0 && st == 1 {
+        if cls == SAGG_C_F64 as c_int {
+            *fout = json_float(val.value);
+        } else if cls == SAGG_C_TEXT as c_int {
+            *tout = val.text.cast();
+            *tlen = val.tlen;
+        } else {
+            *iout = json_int(val.value);
+        }
+    }
+    Ok(())
 }
 pub(crate) fn u_pg_member_meta(
     spec: *const CSiftAggSpec,
@@ -239,29 +243,40 @@ pub(crate) fn u_pg_member_meta(
     key_out: &mut *const c_char,
     klen_out: &mut c_int,
 ) {
-            let a =
-            leaf::custom_scan::AggMemberPath { index0: jmember, arg0: spec as *mut _, ..Default::default() }.query();
-        let path = a.arg0;
-        let key: *const c_char = if length {
-            c"".as_ptr()
-        } else {
-            leaf::primitives::StrVal::new(
-                pg_list_nth(
-                    path.cast::<sift_abi::PgList>().as_ref(),
-                    pg_list_len(path.cast::<sift_abi::PgList>().as_ref()) - 1,
-                )
-                .as_ptr()
-                .cast(),
+    let m = pg_list_nth((*spec).jmembers.cast::<sift_abi::PgList>().as_ref(), jmember - 1).as_ptr();
+    let m_len = pg_list_len(m.cast::<sift_abi::PgList>().as_ref());
+    let last = if m_len > 0 { pg_list_nth(m.cast::<sift_abi::PgList>().as_ref(), m_len - 1).as_ptr() } else { ptr::null_mut() };
+    let last_is_const = !last.is_null() && (*last.cast::<sift_pg_sys::pg::Node>()).type_ == sift_pg_sys::pg::NodeTag::T_Const;
+    let nm: *const c_void = if last_is_const { last.cast() } else { ptr::null() };
+    let mut path: *mut c_void = sift_pg_sys::pg::list_copy_tail(m.cast(), 3).cast();
+    if !path.is_null() {
+        let plen = pg_list_len(path.cast::<sift_abi::PgList>().as_ref());
+        if plen > 0 {
+            let plast = pg_list_nth(path.cast::<sift_abi::PgList>().as_ref(), plen - 1).as_ptr();
+            if !plast.is_null() && (*plast.cast::<sift_pg_sys::pg::Node>()).type_ == sift_pg_sys::pg::NodeTag::T_Const {
+                path = sift_pg_sys::pg::list_truncate(path.cast(), plen - 1).cast();
+            }
+        }
+    }
+    let key: *const c_char = if length {
+        c"".as_ptr()
+    } else {
+        leaf::primitives::StrVal::new(
+            pg_list_nth(
+                path.cast::<sift_abi::PgList>().as_ref(),
+                pg_list_len(path.cast::<sift_abi::PgList>().as_ref()) - 1,
             )
-            .query()
-            .arg0
-            .cast()
-        };
-        *path_out = path;
-        *nm_out = a.arg1.cast();
-        *key_out = key;
-        *klen_out = sift_pg_base::cstr::cstr_bytes(key).len() as c_int;
-
+            .as_ptr()
+            .cast(),
+        )
+        .query()
+        .arg0
+        .cast()
+    };
+    *path_out = path;
+    *nm_out = nm;
+    *key_out = key;
+    *klen_out = sift_pg_base::cstr::cstr_bytes(key).len() as c_int;
 }
 pub(crate) fn u_pg_doc_payload(
     ur: &mut CUnRun,
@@ -328,10 +343,12 @@ pub(crate) fn u_pg_json_arr_len(
     let payload = if pay.is_empty() { ptr::null_mut() } else { slice_raw(pay) };
     let len = pay.len() as u32;
     let cx_p = cx.as_ptr();
+    if raise {
+        return sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_plan::plan::fuse::show::sift_agg_json_array_length_raise(payload, len, cx_p);
+        });
+    }
     sift_pg_base::guard::call_host(|err| {
-        if raise {
-            return scan::AggJsonArrayLengthRaise::new(len, payload, cx_p.cast()).call(err);
-        }
         let (status, array) = scan::AggJsonArrayLength::new(len, payload, cx_p.cast()).with_status(err);
         if status.is_ok() {
             *n_out = array.number0;

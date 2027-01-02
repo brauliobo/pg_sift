@@ -18,6 +18,7 @@ pub struct CSiftF2PartZone {
     pub min: i64,
     pub max: i64,
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_set_scope_router(scan: *mut c_void, router: *const c_void) {
     unsafe { scan_state(&*scan.cast()).router.set(router) };
 }

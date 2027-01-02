@@ -15,7 +15,6 @@ use crate::host::agg_col_same;
 use crate::shared::{CSiftAggExt, CSiftAggPipe, CSiftAggScopeRoute, CSiftAggSpec, CSiftClause, CSiftStarDim};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::exec::two_stream_date_bounds;
 use sift_f2_agg::unnest::stream::MAX_AGGS;
 use sift_pg_base::guard::opt_slice;
@@ -699,32 +698,27 @@ pub(crate) fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {
 
 }
 }
-pub unsafe extern "C" fn sift_rs_two_stream_specs(
-    specs: *const *const c_void,
-    n: i32,
-    ok_out: *mut bool,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_two_stream_specs(specs: *const *const c_void, n: i32) -> bool {
     unsafe {
         u_pg_phase_visit(2);
-        *ok_out = false;
         let (mut wm, mut hm, mut exact_f) = (0, 0, false);
         u_pg_globals(&mut wm, &mut hm, &mut exact_f);
         if n < 2 || n > 32 || exact_f {
-            return SiftStatus::Ok;
+            return false;
         }
         let sl = sift_pg_base::guard::opt_slice(specs.cast::<*const CSiftAggSpec>(), n as usize);
         let mut base: Option<&CSiftAggSpec> = None;
         for &sp in sl {
             let s = &*sp;
             if !stream_spec_ok(s) {
-                return SiftStatus::Ok;
+                return false;
             }
             if base.is_none_or(|b| stream_rank(s) > stream_rank(b)) {
                 base = Some(s);
             }
         }
-        let Some(bs) = base else { return SiftStatus::Ok };
+        let Some(bs) = base else { return false };
         let br = bs.route.cast::<CSiftAggScopeRoute>();
         for &sp in sl {
             let p = &*sp;
@@ -745,10 +739,9 @@ pub unsafe extern "C" fn sift_rs_two_stream_specs(
                 || p.nfcols != bs.nfcols
                 || (*p.ext).ndims > (*bs.ext).ndims
             {
-                return SiftStatus::Ok;
+                return false;
             }
         }
-        *ok_out = true;
-        SiftStatus::Ok
+        true
     }
 }

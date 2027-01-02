@@ -107,35 +107,27 @@ pub(crate) unsafe fn sf_json_exception_read(
     s_out: *mut CSiftStrView,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let mut text = ptr::null_mut();
-        let mut length = 0;
-        let mut kind = 0;
-        let mut integer = 0;
-        let mut number = 0.0;
-        let class = if typid == TEXTOID { SAGG_C_TEXT as c_int } else { cls as c_int };
-        pg_try(|eb| {
-            custom_scan::agg_json_exception_read(
-                host_arg(pay),
-                cx.cast(),
-                &mut text,
-                &mut integer,
-                typid,
-                plen,
-                &mut length,
-                &mut kind,
-                class,
-                jcast,
-                &mut number,
-                eb,
-            )
-        })?;
+        use sift_pg_base::pg::{McxtOps as _, McxtRef};
+        let payload = sift_pg_base::guard::opt_slice(pay.cast::<u8>(), plen as usize);
+        let (st, val) = McxtRef::from_raw(cx)
+            .switch(|| sift_pg_agg_plan::plan::host::exec::bridge::extract_json(payload, typid, jcast))?;
+        let kind = st as c_int;
         if kind == SAGG_JX_VALUE {
             if cls == SAGG_C_TEXT || typid == TEXTOID {
-                *s_out = sift_pg_agg_exec::expr_str::sift_vx_strview(text.cast(), length);
+                *s_out = sift_pg_agg_exec::expr_str::sift_vx_strview(val.text.cast(), val.tlen);
             } else if cls == SAGG_C_F64 {
-                *f_out = number;
+                *f_out = if typid == sift_abi::pg::FLOAT4OID {
+                    sift_pg_base::pg::float4::wide(f32::from_bits(val.value as u32))
+                } else {
+                    f64::from_bits(val.value)
+                };
             } else {
-                *i_out = integer;
+                *i_out = match typid {
+                    sift_abi::pg::INT2OID => i64::from(val.value as i16),
+                    sift_abi::pg::INT4OID => i64::from(val.value as i32),
+                    sift_abi::pg::INT8OID => val.value as i64,
+                    _ => i64::from((val.value & 0xff) != 0),
+                };
             }
         }
         Ok(kind)
@@ -150,14 +142,19 @@ pub(crate) unsafe fn sf_json_float_int(
     f_out: *mut f64,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let mut kind = 0;
-        let mut integer = 0;
-        pg_try(|eb| custom_scan::agg_json_float_int(&mut integer, typid, &mut kind, fval, eb))?;
+        let (st, val) = sift_pg_agg_plan::plan::pb::qual_fuse::json_float_int_rs(typid, fval)?;
+        let kind = st as c_int;
         if kind == SAGG_JX_VALUE {
             if cls == SAGG_C_F64 {
                 *f_out = fval;
             } else {
-                *i_out = integer;
+                let d = val.unwrap_or(0);
+                *i_out = match typid {
+                    sift_abi::pg::INT2OID => i64::from(d as i16),
+                    sift_abi::pg::INT4OID => i64::from(d as i32),
+                    sift_abi::pg::INT8OID => d as i64,
+                    _ => i64::from((d & 0xff) != 0),
+                };
             }
         }
         Ok(kind)
@@ -181,8 +178,12 @@ pub(crate) unsafe fn sf_json_exception_raise(
     plen: u32,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut a = custom_scan::AggJsonExceptionRaise::new(typid, plen, jcast, pay.cast_mut(), cx.cast());
-    pg_try(|eb| unsafe { a.call(eb) })
+    use sift_pg_base::pg::{McxtOps as _, McxtRef};
+    unsafe {
+        let payload = sift_pg_base::guard::opt_slice(pay.cast::<u8>(), plen as usize);
+        McxtRef::from_raw(cx)
+            .switch(|| sift_pg_agg_plan::plan::host::exec::bridge::check_json_cast(payload, typid, jcast))
+    }
 }
 
 pub(crate) unsafe fn sf_json_array_length_raise(
@@ -190,8 +191,11 @@ pub(crate) unsafe fn sf_json_array_length_raise(
     plen: u32,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut a = custom_scan::AggJsonArrayLengthRaise::new(plen, pay.cast_mut(), cx.cast());
-    pg_try(|eb| unsafe { a.call(eb) })
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_agg_plan::plan::fuse::show::sift_agg_json_array_length_raise(pay, plen, cx);
+        })
+    }
 }
 
 pub(crate) fn sf_json_float_int_raise(typid: u32, fval: f64) -> Result<(), SiftError> {

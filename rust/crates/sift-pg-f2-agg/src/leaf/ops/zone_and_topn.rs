@@ -109,9 +109,10 @@ pub(crate) unsafe fn src_index_par_plan(
         let scan = is.arg0;
         let mut rs = leaf::preaggregate::IndexRescan::new(scan.cast());
         pg_try(|eb| rs.call(eb))?;
-        let mut sr =
-            leaf::custom_scan::F2ScanSetScopeRouter::new(scan.cast(), ptr::null_mut::<u8>().cast(), out.cast());
-        pg_try(|eb| sr.call(eb))?;
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::scan::fetch_part::sift_f2_scan_set_scope_router(scan.cast(), ptr::null());
+            sift_pg_f2_storage::storage::root::scan::par::sift_f2_par_plan_build(scan.cast(), out.cast());
+        })?;
         let mut es = leaf::custom_scan::IndexEndscan::new(scan.cast());
         pg_try(|eb| es.call(eb))?;
         Ok(())

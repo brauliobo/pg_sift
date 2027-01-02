@@ -3414,3 +3414,4 @@ postgres/exec/buffile.c
 postgres/exec/tuplesort.c
 postgres/test/damage.c
 postgres/exec/agg/fast.c
+postgres/exec/agg/unnest.c

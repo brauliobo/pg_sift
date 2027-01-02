@@ -1,6 +1,5 @@
 use super::par::{two_preagg_batch_add, two_preagg_batch_is_sync, two_preagg_batch_sel_scratch};
 use super::par_batch::{two_preagg_batch_acquire_cx, two_preagg_batch_return_cx};
-use crate::common::finish_out;
 use crate::map::cohort_kmap::two_preagg_filter_cells;
 use crate::preagg::cells::view::PreaggCells;
 use crate::preagg::dist::{CellFilter, cell_mode, dist_zones_ok, sift_agg_preagg_elem_cal_ok};
@@ -25,7 +24,6 @@ use core::ffi::c_int;
 
 use core::ptr;
 use sift_abi::format::{SIFT_PART_EXT_PREAGG, SIFT_PCUBE_PER_FACT};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::comp_exec::STWO_AGG_BIN_COUNT;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
@@ -390,20 +388,14 @@ pub(crate) fn two_preagg_try_granule_rs(ctx: &mut CTwoPreaggCtx, o: &GranuleOffe
         Ok(ok)
     }
 }
-pub extern "C" fn sift_rs_two_preagg_try_granule(
-    arg: Option<&mut CTwoPreaggCtx>,
-    o: &GranuleOffer<'_>,
-    out: Option<&mut bool>,
-    err: Option<&mut SiftErrBuf>,
-) -> SiftStatus {
+#[unsafe(no_mangle)]
+pub extern "C" fn two_preagg_try_granule(arg: *mut core::ffi::c_void, o: &GranuleOffer<'_>) -> bool {
     unsafe {
-        let mut ok = false;
-        let st = crate::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || -> Result<(), SiftError> {
-            if let Some(arg) = arg {
-                ok = two_preagg_try_granule_rs(arg, o)?;
-            }
-            Ok(())
-        });
-        finish_out(out.map_or(ptr::null_mut(), ptr::from_mut), st, ok)
+        sift_pg_base::pg::entry::run(ptr::null_mut(), || -> Result<bool, sift_pg_base::pg::PgError> {
+            Ok(match arg.cast::<CTwoPreaggCtx>().as_mut() {
+                Some(arg) => two_preagg_try_granule_rs(arg, o)?,
+                None => false,
+            })
+        })
     }
 }

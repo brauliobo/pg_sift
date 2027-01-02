@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<123> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<118> = sift_pg_base::FnTable([
     crate::scope::exec::two_scope::level::sift_agg_two_scope_level as *const (),
     crate::preagg::lookup::deps_sec::sift_deps_sec_validate_spec as *const (),
     crate::preagg::lookup::cache::sift_derived_cache_close as *const (),
@@ -110,11 +110,6 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<123> = sift_pg_base
     crate::preagg::pdl::sift_rs_pdl_owner_cb as *const (),
     crate::preagg::pdl::derived_am::sift_rs_pdl_validate_base as *const (),
     crate::scope::exec::run::sift_rs_scope_run as *const (),
-    crate::scope::unnest::stream::sift_rs_two_stream_can_add as *const (),
-    crate::scope::unnest::stream::sift_rs_two_stream_cov as *const (),
-    crate::scope::unnest::two_plan::sift_rs_two_stream_specs as *const (),
-    crate::scope::unnest::run::sift_rs_unnest_batch as *const (),
-    crate::scope::unnest::run::sift_rs_unnest_open_run as *const (),
     crate::scope::store::chunk::cow::sift_scope_cow_key as *const (),
     crate::scope::store::chunk::cow::sift_scope_cow_size as *const (),
     crate::scope::store::hot_cache_mvcc::sift_scope_hot_cache_forget as *const (),
