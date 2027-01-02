@@ -116,37 +116,65 @@ seek_fn! {
     or_seek => CurKind::Or;
     andnot_seek => CurKind::AndNot;
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_blob_n(blob: *const u8) -> u32 {
-    cur_call(|| sift_rs_blob_n(unsafe { opt_slice(blob, 16) }).map_err(cursor_ops::damage))
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_keylist_decode(blob: *const u8, len: usize, out: *mut u64) -> u32 {
-    cur_call(|| unsafe {
-        let tids = sift_bm25::bitmap::decode_keylist_cstr(opt_slice(blob, len)).map_err(cursor_ops::damage)?;
-        sift_pg_base::guard::write_slice(out, &tids);
-        Ok(tids.len() as u32)
-    })
+crate::bm25_c_api! {
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_blob_n(blob: *const u8) -> u32 {
+        cur_call(|| sift_rs_blob_n(opt_slice(blob, 16)).map_err(cursor_ops::damage))
+    }
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_keylist_decode(blob: *const u8, len: usize, out: *mut u64) -> u32 {
+        cur_call(|| {
+            let tids = sift_bm25::bitmap::decode_keylist_cstr(opt_slice(blob, len)).map_err(cursor_ops::damage)?;
+            sift_pg_base::guard::write_slice(out, &tids);
+            Ok(tids.len() as u32)
+        })
+    }
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_cur_tids(c: &mut SiftCur<'_>, t: *const u64, n: u32, buf: *mut u8) {
+        c.buf = cursor_ops::CursorScratch::new(opt_slice_mut(buf.cast(), crate::consts::SIFT_CUR_BUF));
+        sift_rs_cur_tids_init(c, opt_slice(t, n as usize));
+    }
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_cur_blob(c: &mut SiftCur<'_>, blob: *const u8, len: usize, buf: *mut u8) {
+        cur_call(|| {
+            c.buf = cursor_ops::CursorScratch::new(opt_slice_mut(buf.cast(), crate::consts::SIFT_CUR_BUF));
+            sift_rs_cur_blob_init(c, opt_slice(blob, len)).map_err(cursor_ops::damage)
+        })
+    }
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_cur_and<'p>(c: &mut SiftCur<'p>, kid: *mut *mut SiftCur<'p>, k: c_int, buf: *mut u8) {
+        init_cur_op(
+            c,
+            opt_slice_mut(kid.cast(), k.max(0) as usize),
+            opt_slice_mut(buf.cast(), crate::consts::SIFT_CUR_BUF),
+            Op::And,
+        );
+    }
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_cur_or<'p>(c: &mut SiftCur<'p>, kid: *mut *mut SiftCur<'p>, k: c_int, buf: *mut u8) {
+        init_cur_op(
+            c,
+            opt_slice_mut(kid.cast(), k.max(0) as usize),
+            opt_slice_mut(buf.cast(), crate::consts::SIFT_CUR_BUF),
+            Op::Or,
+        );
+    }
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_cur_andnot<'p>(c: &mut SiftCur<'p>, kid: *mut *mut SiftCur<'p>, buf: *mut u8) {
+        init_cur_op(c, opt_slice_mut(kid.cast(), 2), opt_slice_mut(buf.cast(), crate::consts::SIFT_CUR_BUF), Op::AndNot);
+    }
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_tids(c: &mut SiftCur<'_>, out: *mut u64) -> usize {
+        cur_call(|| {
+            cursor_ops::tids(c, |group, at| (crate::active_kernels().tids)(group, ptr::null(), out.add(at)) as usize)
+        })
+    }
 }
 pub(crate) fn sift_cur_gids(c: &SiftCur<'_>, capacity: usize) -> Vec<u32> {
     cur_call(|| sift_rs_cur_gids(c, capacity).map_err(cursor_ops::damage))
 }
 pub(crate) fn sift_cur_gid_span(c: &SiftCur<'_>) -> (u32, u32) {
     cur_call(|| sift_rs_cur_gid_span(c).map_err(cursor_ops::damage))
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cur_tids(c: &mut SiftCur<'_>, t: *const u64, n: u32, buf: *mut u8) {
-    unsafe {
-        c.buf = cursor_ops::CursorScratch::new(opt_slice_mut(buf.cast(), crate::consts::SIFT_CUR_BUF));
-        sift_rs_cur_tids_init(c, opt_slice(t, n as usize));
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cur_blob(c: &mut SiftCur<'_>, blob: *const u8, len: usize, buf: *mut u8) {
-    cur_call(|| unsafe {
-        c.buf = cursor_ops::CursorScratch::new(opt_slice_mut(buf.cast(), crate::consts::SIFT_CUR_BUF));
-        sift_rs_cur_blob_init(c, opt_slice(blob, len)).map_err(cursor_ops::damage)
-    })
 }
 pub fn sift_cur_peek_gid(c: &mut SiftCur<'_>, target: u32) -> u32 {
     cur_call(|| cursor_ops::peek_gid(c, target))
@@ -182,40 +210,6 @@ fn init_cur_op<'p>(
     init_op(c, kids, op);
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cur_and<'p>(c: &mut SiftCur<'p>, kid: *mut *mut SiftCur<'p>, k: c_int, buf: *mut u8) {
-    unsafe {
-        init_cur_op(
-            c,
-            opt_slice_mut(kid.cast(), k.max(0) as usize),
-            opt_slice_mut(buf.cast(), crate::consts::SIFT_CUR_BUF),
-            Op::And,
-        )
-    };
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cur_or<'p>(c: &mut SiftCur<'p>, kid: *mut *mut SiftCur<'p>, k: c_int, buf: *mut u8) {
-    unsafe {
-        init_cur_op(
-            c,
-            opt_slice_mut(kid.cast(), k.max(0) as usize),
-            opt_slice_mut(buf.cast(), crate::consts::SIFT_CUR_BUF),
-            Op::Or,
-        )
-    };
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cur_andnot<'p>(c: &mut SiftCur<'p>, kid: *mut *mut SiftCur<'p>, buf: *mut u8) {
-    unsafe {
-        init_cur_op(c, opt_slice_mut(kid.cast(), 2), opt_slice_mut(buf.cast(), crate::consts::SIFT_CUR_BUF), Op::AndNot)
-    };
-}
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cur_count(c: &mut SiftCur<'_>) -> u64 {
     cur_call(|| cursor_ops::count(c))
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tids(c: &mut SiftCur<'_>, out: *mut u64) -> usize {
-    cur_call(|| unsafe {
-        cursor_ops::tids(c, |group, at| (crate::active_kernels().tids)(group, ptr::null(), out.add(at)) as usize)
-    })
 }

@@ -3,7 +3,7 @@ use crate::index_access::document::{BuildRow, Document, KeyColumns};
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgError};
 use sift_pg_base::sys::pg::{self, Datum, EState, ExprContext, IndexInfo, TupleTableSlot};
 
 /// Forms the key values of an index from a row in a slot of its table.
@@ -25,13 +25,13 @@ impl<'a> RowKeys<'a> {
         let keys = KeyColumns::open(index, cx)?;
         let (info, executor, expressions) = cx.switch(|| {
             // SAFETY: as above.
-            guard(|| unsafe {
+            crate::pg_guard! {
                 let info = pg::BuildIndexInfo(index.as_ptr().cast());
                 let executor = pg::CreateExecutorState();
                 let expressions = pg::MakePerTupleExprContext(executor);
                 (*expressions).ecxt_scantuple = slot.as_ptr();
                 (info, executor, expressions)
-            })
+            }
         })?;
         let info = unsafe { PgRef::from_raw(info) }.ok_or_else(|| SiftError::invariant("missing info"))?;
         let executor = unsafe { PgRef::from_raw(executor) }.ok_or_else(|| SiftError::invariant("missing executor"))?;
@@ -75,6 +75,6 @@ impl<'a> RowKeys<'a> {
 
     pub(crate) fn close(self) -> Result<(), PgError> {
         // SAFETY: nothing uses the executor state any more.
-        guard(|| unsafe { pg::FreeExecutorState(self.executor.as_ptr()) })
+        crate::pg_guard! { pg::FreeExecutorState(self.executor.as_ptr()) }
     }
 }

@@ -29,7 +29,7 @@ use sift_abi::{HostParallelLeader, HostRel, HostWriteTarget};
 use sift_bm25::build_plan::merge_range_bytes;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
-use sift_pg_base::pg::{McxtOps, McxtRef, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg;
 
 /// The segments of a merge that have live documents.
@@ -44,7 +44,7 @@ impl<'cx> Live<'cx> {
     fn open(index: &'cx TextIndex, inputs: &[SiftSegEntry], cx: McxtRef<'cx>) -> Result<Self, SiftError> {
         // SAFETY: the function takes no pointers.
         let ring =
-            cx.switch(|| guard(|| unsafe { pg::GetAccessStrategy(pg::BufferAccessStrategyType::BAS_BULKREAD) }))?;
+            cx.switch(|| crate::pg_guard! { pg::GetAccessStrategy(pg::BufferAccessStrategyType::BAS_BULKREAD) })?;
         let mut live = Self { segs: Vec::with_capacity(inputs.len()), docs: 0, length: 0 };
         for entry in inputs {
             let mut seg = TextSegment::open(index, entry, cx, true)?;
@@ -93,10 +93,10 @@ fn merge_runs(
         }
         let mut merged = SiftSegEntry::default();
         // SAFETY: the runs live in the context of the merge.
-        pg_try(|| unsafe {
+        crate::bm25_try! {
             let generation = sift_store_new_gen(index.as_ptr());
             sift_runs_write(core::mem::take(&mut runs), writer, generation, score, &mut merged)
-        })??;
+        }??;
         Ok(Some(merged))
     })
 }
@@ -115,10 +115,10 @@ fn merge_alone(
         }
         let mut merged = SiftSegEntry::default();
         // SAFETY: the segments are open until `live` is dropped.
-        pg_try(|| unsafe {
+        crate::bm25_try! {
             let generation = sift_store_new_gen(index.as_ptr());
             sift_segs_write(&mut segs, budget.bytes, writer, generation, score, &mut merged)
-        })??;
+        }??;
         Ok(Some(merged))
     })
 }
@@ -176,7 +176,7 @@ impl<'a> ParallelMerge<'a> {
         let entries: Vec<SiftSegEntry> = live.segs.iter().map(|seg| *seg.entry()).collect();
         let (index, writer) = (index.as_ptr(), writer.as_ptr());
         // SAFETY: the shared memory is laid out for the entries and cuts that are copied to it.
-        guard(|| unsafe {
+        crate::pg_guard! {
             pg::GetCurrentTransactionId();
             pg::PushActiveSnapshot(pg::GetTransactionSnapshot());
             let leader = sift_par_enter(false);
@@ -202,7 +202,7 @@ impl<'a> ParallelMerge<'a> {
             let generation = sift_store_new_gen(index);
             let shared = unwrap_or_raise(BuildShare::joined(shared.cast::<BuildShare>().as_ref()));
             Some(Self { leader, shared, generation, cuts: cuts.len() as c_int, workers })
-        })
+        }
         .map_err(Into::into)
     }
 
@@ -253,7 +253,7 @@ impl<'a> ParallelMerge<'a> {
 
     fn finish(self, failed: bool) -> Result<(), SiftError> {
         // SAFETY: the leader and its shared memory are live until `sift_par_end`.
-        guard(|| unsafe {
+        crate::pg_guard! {
             if failed {
                 sift_par_stop(self.leader);
             }
@@ -263,7 +263,7 @@ impl<'a> ParallelMerge<'a> {
             }
             sift_par_end(self.leader);
             pg::PopActiveSnapshot();
-        })?;
+        }?;
         Ok(())
     }
 }
@@ -359,7 +359,7 @@ pub(crate) unsafe extern "C" fn sift_rs_bm25_merge_worker(seg: *mut DsmSegment, 
             merge_as_worker(BuildShare::joined(begun.shared.cast::<BuildShare>().as_ref())?, &*begun.index, &*seg)
         }?;
         // SAFETY: the worker has begun above.
-        guard(|| unsafe { sift_par_worker_end(worker.cast()) })?;
+        crate::pg_guard! { sift_par_worker_end(worker.cast()) }?;
         Ok(())
     });
 }

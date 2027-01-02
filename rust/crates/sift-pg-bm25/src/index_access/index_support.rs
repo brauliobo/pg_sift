@@ -25,14 +25,14 @@ use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{LockMode, McxtRef, OpenRel, PgError, RelFields};
 use sift_pg_sys::pg::getTypeOutputInfo;
 pub(crate) fn type_outfn_setup_rs(typid: u32, mcxt: McxtRef<'_>) -> Result<sift_pg_sys::pg::FmgrInfo, SiftError> {
-    guarded_call(|| unsafe {
+    crate::bm25_try! {
         let (mut of, mut iv) = (0u32, false);
         getTypeOutputInfo(typid, &mut of, &mut iv);
         super::document::function(|fi| fmgr_info_cxt(of, ptr::from_mut(fi).cast(), mcxt.as_ptr().cast())).into_inner()
-    })
+    }
 }
 pub(crate) fn outfn_call_rs(finfo: &mut sift_pg_sys::pg::FmgrInfo, val: u64) -> Result<&core::ffi::CStr, SiftError> {
-    guarded_call(|| unsafe { core::ffi::CStr::from_ptr(OutputFunctionCall(ptr::from_mut(finfo).cast(), val as usize)) })
+    crate::bm25_try! { core::ffi::CStr::from_ptr(OutputFunctionCall(ptr::from_mut(finfo).cast(), val as usize)) }
 }
 /// Tells if one of the indexes answers queries of `analyzer`.
 fn serves_any(indexes: &[u32], analyzer: u32) -> Result<bool, SiftError> {
@@ -91,13 +91,13 @@ pub(crate) fn build_info_srf_rs(fcinfo: &sift_abi::HostCallInfo) -> Result<(), S
     );
     let rows: [(&CStr, *const c_char); 5] =
         [(c"version", ver), (c"postgres", pg), (c"lz4", lz4), (c"zstd", zstd), (c"assertions", asserts)];
-    guarded_call(|| unsafe {
+    crate::bm25_try! {
         for (k, v) in rows {
             let mut vs = [cstring_to_text(k.as_ptr()) as usize, cstring_to_text(v) as usize];
             let mut ns = [false, false];
             tuplestore_putvalues(res.cast(), desc.cast(), vs.as_mut_ptr(), ns.as_mut_ptr());
         }
-    })
+    }
 }
 pub(super) enum QueueEndpoint<'a> {
     Receiver { context: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::ParallelContext>, worker: c_int },
@@ -144,11 +144,10 @@ pub(super) fn attach_queue(shared: &BuildShare, endpoint: QueueEndpoint<'_>) -> 
 }
 impl RangeQueue {
     pub(super) fn detach(self) -> Result<(), SiftError> {
-        guarded_call(|| unsafe { crate::planner_maintenance::pg_syms::shm_mq_detach(self.handle.as_ptr()) })
+        crate::bm25_try! { crate::planner_maintenance::pg_syms::shm_mq_detach(self.handle.as_ptr()) }
     }
     pub(super) fn send(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
-        if guarded_call(|| unsafe { shm_mq_send(self.handle.as_ptr(), bytes.len(), bytes.as_ptr(), false, true) })? != 0
-        {
+        if crate::bm25_try! { shm_mq_send(self.handle.as_ptr(), bytes.len(), bytes.as_ptr(), false, true) }? != 0 {
             return Err(PgError::new(INTERNAL_ERROR, "posting range receiver detached").into());
         }
         Ok(())
@@ -160,7 +159,7 @@ impl RangeQueue {
             } else {
                 crate::host::check_interrupts_err()?;
                 let (mut len, mut data) = (0, ptr::null_mut());
-                if guarded_call(|| unsafe { shm_mq_receive(self.handle.as_ptr(), &mut len, &mut data, false) })? != 0 {
+                if crate::bm25_try! { shm_mq_receive(self.handle.as_ptr(), &mut len, &mut data, false) }? != 0 {
                     return Err(PgError::new(INTERNAL_ERROR, "posting range sender detached").into());
                 }
                 unsafe { crate::guard::opt_slice(data, len) }
@@ -181,16 +180,14 @@ pub(crate) fn build_wt_begin_rs<'a>(
     bulk_pages_bytes: usize,
     analyzer: &crate::SiftAnalyzerConfig,
 ) -> Result<&'a HostWriteTarget, SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let opts = requests::BuildOptions::run_checked(|r| r.index = index.as_ptr().cast()).options;
-            let wt = crate::bm25::sift_wt_begin(index.as_ptr(), if init_only { 2 } else { 0 });
-            if !init_only {
-                crate::bm25::sift_wt_bulk_pages(&*wt, bulk_pages_bytes);
-            }
-            crate::bm25::sift_store_init_meta(wt, opts.cast(), analyzer.hash, analyzer.tsconfig.as_ptr());
-            &*wt
-        })
+    crate::bm25_try! {
+        let opts = requests::BuildOptions::run_checked(|r| r.index = index.as_ptr().cast()).options;
+        let wt = crate::bm25::sift_wt_begin(index.as_ptr(), if init_only { 2 } else { 0 });
+        if !init_only {
+            crate::bm25::sift_wt_bulk_pages(&*wt, bulk_pages_bytes);
+        }
+        crate::bm25::sift_store_init_meta(wt, opts.cast(), analyzer.hash, analyzer.tsconfig.as_ptr());
+        &*wt
     }
 }
 pub(crate) fn support_make_match_idx_rs<'a>(req: PlanNode<'a>, analyzer_oid: u32) -> Result<PlanNode<'a>, SiftError> {
@@ -242,7 +239,7 @@ pub(crate) fn keyed_indexes_rs(
             continue;
         }
         // SAFETY: the index is open, and has at most as many keys as there is room for.
-        let is_key = guarded_call(|| unsafe {
+        let is_key = crate::bm25_try! {
             let mut keys = [0i32; 32];
             let expressions = requests::IndexKeys::run_checked(|r| {
                 r.index = index.as_ptr().cast();
@@ -256,7 +253,7 @@ pub(crate) fn keyed_indexes_rs(
                 relation.relid as u32,
                 expr_p,
             )
-        })?;
+        }?;
         if is_key && count < oids_out.len() {
             oids_out[count] = oid;
             count += 1;
@@ -300,45 +297,43 @@ pub(crate) fn call_quiet_check_rs<'a>(
     args: PlanList<'a>,
     query: Option<PlanQuery<'a>>,
 ) -> Result<QuietCheck<'a>, SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let a = requests::QuietCheck::run_checked(|r| {
-                r.function = u64::from(fid);
-                r.args = args.as_ptr().cast();
-                r.query = query.map_or(ptr::null_mut(), |q| q.as_ptr().cast());
-            });
-            if a.kind == 1 {
-                let (relid, inh, is_max, varno) = (a.function as u32, a.valid, a.flag, a.count);
-                let quals = a.result;
-                let functions = [a.oid as u32, a.value as u32];
-                let mut ok = true;
-                if inh {
-                    let rels = find_all_inheritors(relid, ACCESS_SHARE_LOCK, ptr::null_mut());
-                    if is_max && list_len(rels.cast()) > 1 {
-                        ok = false;
-                    }
-                    for oid in list_iter_oid(rels.cast()) {
-                        let rk = get_rel_relkind(oid) as u8;
-                        if rk != b'r' && rk != b'm' && rk != b'p' {
-                            ok = false;
-                        }
-                    }
-                } else {
-                    let rk = get_rel_relkind(relid) as u8;
+    crate::bm25_try! {
+        let a = requests::QuietCheck::run_checked(|r| {
+            r.function = u64::from(fid);
+            r.args = args.as_ptr().cast();
+            r.query = query.map_or(ptr::null_mut(), |q| q.as_ptr().cast());
+        });
+        if a.kind == 1 {
+            let (relid, inh, is_max, varno) = (a.function as u32, a.valid, a.flag, a.count);
+            let quals = a.result;
+            let functions = [a.oid as u32, a.value as u32];
+            let mut ok = true;
+            if inh {
+                let rels = find_all_inheritors(relid, ACCESS_SHARE_LOCK, ptr::null_mut());
+                if is_max && list_len(rels.cast()) > 1 {
+                    ok = false;
+                }
+                for oid in list_iter_oid(rels.cast()) {
+                    let rk = get_rel_relkind(oid) as u8;
                     if rk != b'r' && rk != b'm' && rk != b'p' {
                         ok = false;
                     }
                 }
-                return QuietCheck::Known(
-                    ok && conjunct_matches_rs(PlanNode::from_raw(quals.cast()), varno, functions),
-                );
+            } else {
+                let rk = get_rel_relkind(relid) as u8;
+                if rk != b'r' && rk != b'm' && rk != b'p' {
+                    ok = false;
+                }
             }
-            if a.kind == 2 && !a.valid {
-                let text = pg_detoast_datum_packed(sift_pg_sys::pg::DatumGetPointer(a.function as usize));
-                return QuietCheck::Query(crate::dispatch::pos_text_slice(&*text.cast()), a.oid as u32);
-            }
-            QuietCheck::Known(a.kind == 2)
-        })
+            return QuietCheck::Known(
+                ok && conjunct_matches_rs(PlanNode::from_raw(quals.cast()), varno, functions),
+            );
+        }
+        if a.kind == 2 && !a.valid {
+            let text = pg_detoast_datum_packed(sift_pg_sys::pg::DatumGetPointer(a.function as usize));
+            return QuietCheck::Query(crate::dispatch::pos_text_slice(&*text.cast()), a.oid as u32);
+        }
+        QuietCheck::Known(a.kind == 2)
     }
 }
 pub(crate) struct ParallelBuild<'a> {
@@ -355,54 +350,50 @@ pub(crate) fn build_par_enter_setup_rs<'a>(
     f21: bool,
     lay: &SiftBuildParLayoutC,
 ) -> Result<Option<ParallelBuild<'a>>, SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let concurrent = crate::index_access::host::build::bm25a_build_index_info_concurrent(info);
-            let ldr = sift_par_enter(concurrent);
-            let part_sz = unwrap_or_raise(partition_size());
-            if !sift_par_setup(
-                ldr,
-                c"sift_build_worker".as_ptr(),
-                nworkers,
-                lay.shared_size,
-                part_sz * (nworkers.max(0) as usize),
-                ptr::null_mut(),
-            ) {
-                return None;
-            }
-            let init_a = requests::InitParallel::run_checked(|r| {
-                r.heap = heap.as_ptr().cast();
-                r.index = index.as_ptr().cast();
-                r.leader = ldr.cast();
-                r.layout = core::ptr::from_ref(lay).cast_mut().cast();
-                r.budget = scan_budget as u64;
-                r.concurrent = f21;
-                r.leader_participates = concurrent;
-            });
-            sift_spool_arena_init(init_a.fileset.cast(), lay.spool_budget);
-            unwrap_or_raise(requests::ParallelScan { heap: heap.as_ptr().cast(), scan: ldr.cast() }.invoke());
-            if sift_par_launch(ldr, c"sift".as_ptr(), index.as_ptr(), nworkers, ptr::null_mut()) {
-                Some(ParallelBuild {
-                    leader: &*ldr,
-                    shared: unwrap_or_raise(BuildShare::joined(init_a.shared.cast::<BuildShare>().as_ref())),
-                    context: unwrap_or_raise(plan_live(init_a.scan)),
-                })
-            } else {
-                None
-            }
-        })
+    crate::bm25_try! {
+        let concurrent = crate::index_access::host::build::bm25a_build_index_info_concurrent(info);
+        let ldr = sift_par_enter(concurrent);
+        let part_sz = unwrap_or_raise(partition_size());
+        if !sift_par_setup(
+            ldr,
+            c"sift_build_worker".as_ptr(),
+            nworkers,
+            lay.shared_size,
+            part_sz * (nworkers.max(0) as usize),
+            ptr::null_mut(),
+        ) {
+            return None;
+        }
+        let init_a = requests::InitParallel::run_checked(|r| {
+            r.heap = heap.as_ptr().cast();
+            r.index = index.as_ptr().cast();
+            r.leader = ldr.cast();
+            r.layout = core::ptr::from_ref(lay).cast_mut().cast();
+            r.budget = scan_budget as u64;
+            r.concurrent = f21;
+            r.leader_participates = concurrent;
+        });
+        sift_spool_arena_init(init_a.fileset.cast(), lay.spool_budget);
+        unwrap_or_raise(requests::ParallelScan { heap: heap.as_ptr().cast(), scan: ldr.cast() }.invoke());
+        if sift_par_launch(ldr, c"sift".as_ptr(), index.as_ptr(), nworkers, ptr::null_mut()) {
+            Some(ParallelBuild {
+                leader: &*ldr,
+                shared: unwrap_or_raise(BuildShare::joined(init_a.shared.cast::<BuildShare>().as_ref())),
+                context: unwrap_or_raise(plan_live(init_a.scan)),
+            })
+        } else {
+            None
+        }
     }
 }
 pub(crate) fn build_par_scan_end_rs(heap: &HostRel, concurrent: bool) -> Result<(usize, usize), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let ldr = sift_par_enter(concurrent);
-            let a = requests::ParallelSize::run_checked(|r| {
-                r.heap = heap.as_ptr().cast();
-                r.leader = ldr.cast();
-            });
-            sift_par_end(ldr);
-            (a.size as usize, a.offset as usize)
-        })
+    crate::bm25_try! {
+        let ldr = sift_par_enter(concurrent);
+        let a = requests::ParallelSize::run_checked(|r| {
+            r.heap = heap.as_ptr().cast();
+            r.leader = ldr.cast();
+        });
+        sift_par_end(ldr);
+        (a.size as usize, a.offset as usize)
     }
 }

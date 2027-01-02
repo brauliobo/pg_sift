@@ -14,24 +14,24 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK, RELKIND_INDEX, SIFT_MAINT_LOCK_BLKNO};
 use sift_pg_base::pg::PgError;
 use sift_pg_base::pg::externs::sift_tbl_is_table;
-use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields, guard};
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields};
 use sift_pg_sys::pg;
 
 /// Opens the index that a function of SQL reports on. `instead` is the function for columnar indexes.
 pub(super) fn open_inspected(oid: u32, instead: Option<&str>) -> Result<OpenRel<IndexRel>, SiftError> {
     // SAFETY: the functions take no pointers.
-    guard(|| unsafe { require_inspect_access(super::pg_syms::bm25a_rel_must_exist(oid)) })?;
+    crate::pg_guard! { require_inspect_access(super::pg_syms::bm25a_rel_must_exist(oid)) }?;
     let index = OpenRel::<IndexRel>::open(oid, LockMode::ACCESS_SHARE)?;
     if TextIndex::of(&index)?.is_some() {
         // SAFETY: the index is open.
-        guard(|| unsafe {
+        crate::pg_guard! {
             sift_inspect_require_ready(index.as_ptr());
             sift_check_inspect(oid);
-        })?;
+        }?;
         return Ok(index);
     }
     // SAFETY: as above.
-    let columnar = guard(|| unsafe { sift_col_is_index(index.as_ptr()) })?;
+    let columnar = crate::pg_guard! { sift_col_is_index(index.as_ptr()) }?;
     let hint = instead.filter(|_| columnar).map(|function| format!("Use sift.{function}."));
     let what = if columnar { "is a sift_col index" } else { "is not a sift index" };
     Err(wrong_object(&index, what, hint.as_deref()))
@@ -59,17 +59,17 @@ pub(super) fn with_index<T>(
 /// Opens an index or a table of this extension, whose maintenance is reported. `None` when it was dropped.
 pub(super) fn open_maintained(oid: u32) -> Result<Option<(OpenRel, bool)>, SiftError> {
     // SAFETY: the function takes names that may be null.
-    guard(|| unsafe { sift_inspect_expect(oid, ptr::null(), ptr::null()) })?;
+    crate::pg_guard! { sift_inspect_expect(oid, ptr::null(), ptr::null()) }?;
     let Some(rel) = OpenRel::existing(oid, LockMode::ACCESS_SHARE)? else { return Ok(None) };
     let info = index_info(&rel)?;
     // SAFETY: the relation is open.
-    let known = guard(|| unsafe {
+    let known = crate::pg_guard! {
         if info.relkind == RELKIND_INDEX as u8 {
             info.is_sift_am || sift_col_is_index(rel.as_ptr())
         } else {
             sift_tbl_is_table(rel.as_ptr())
         }
-    })?;
+    }?;
     if !known {
         return Err(wrong_object(&rel, "is not a sift index", None));
     }
@@ -84,14 +84,14 @@ pub(super) fn in_recovery() -> bool {
 /// Whether another backend maintains the index now.
 pub(crate) fn maintenance_busy(index: &HostRel) -> Result<bool, SiftError> {
     // SAFETY: the index is open.
-    let free = guard(|| unsafe {
+    let free = crate::pg_guard! {
         let index = index.as_ptr().cast();
         let free = pg::ConditionalLockPage(index, SIFT_MAINT_LOCK_BLKNO, EXCLUSIVE_LOCK);
         if free {
             pg::UnlockPage(index, SIFT_MAINT_LOCK_BLKNO, EXCLUSIVE_LOCK);
         }
         free
-    })?;
+    }?;
     Ok(!free)
 }
 

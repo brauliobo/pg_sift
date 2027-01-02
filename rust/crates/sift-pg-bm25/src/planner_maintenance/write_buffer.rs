@@ -92,7 +92,7 @@ pub(super) fn open_lane(
     format: u16,
 ) -> Result<sift_f1_store::lane::OpenLanes, SiftError> {
     sift_lane_refresh(index, hash, "analyzer options", hdr_size(format), format, 0, &|| {
-        pg_try(|| unsafe { sift_maint_make_room(index.as_ptr()) })
+        crate::bm25_try! { sift_maint_make_room(index.as_ptr()) }
     })
 }
 pub(super) fn lock_tail(
@@ -100,7 +100,7 @@ pub(super) fn lock_tail(
     entry: &mut [u32; SIFT_LANES],
     generation: u64,
 ) -> Result<LockTail, SiftError> {
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let mut lane: c_int = 0;
         LockTail {
             buffer: i64::from(sift_lane_lock_tail(
@@ -112,7 +112,7 @@ pub(super) fn lock_tail(
             )),
             lane: i64::from(lane),
         }
-    })
+    }
 }
 pg_function!(end_edit(index: &TextIndex, edit: *mut c_void) -> () => sift_page_edit_end(index.as_ptr(), edit.cast(), 1));
 #[allow(clippy::too_many_arguments)]
@@ -133,7 +133,7 @@ pub(super) fn link_lane(
         Fill::Piece(p) => (bm25_wbuf_fill_piece_cb as *const u8, ptr::from_mut(p).cast()),
         Fill::Stage(s) => (bm25_wbuf_fill_stage_cb as *const u8, ptr::from_mut(s).cast()),
     };
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         LinkLane {
             buffer: i64::from(sift_lane_link(
                 index,
@@ -149,17 +149,17 @@ pub(super) fn link_lane(
             )),
             crossed,
         }
-    })
+    }
 }
 pg_function!(init_page(page: *mut c_void, size: u64) -> () => sift_lane_init_page(page.cast(), size as usize));
 pub(super) fn quarantined(index: &TextIndex) -> Result<bool, SiftError> {
     let mut output_value: bool = Default::default();
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         output_value = sift_index_quarantined(index.as_ptr());
         if output_value {
             sift_quarantine_stopped(index.as_ptr(), SIFT_SKIP_WRITE);
         }
-    })?;
+    }?;
     Ok(output_value)
 }
 pg_function!(after_seal(index: &TextIndex, force: bool) -> () => sift_maint_after_seal(index.as_ptr(), force));
@@ -204,10 +204,10 @@ fn skip_insert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
     })?;
     if indexed {
         // SAFETY: `call` holds a valid `IndexInfo` and open index.
-        pg_try(|| unsafe {
+        crate::bm25_try! {
             host::set_insert_cache(call.info, (&raw const OOS_SENTINEL).cast_mut().cast());
             sift_quarantine_stopped(call.index.as_ptr(), SIFT_SKIP_WRITE);
-        })?;
+        }?;
     }
     Ok(!indexed)
 }

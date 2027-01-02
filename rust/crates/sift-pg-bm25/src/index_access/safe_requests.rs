@@ -61,7 +61,7 @@ macro_rules! safe_request {
                 const fn is_field<T: Field>() {}
                 const { $(is_field::<$ty>();)+ }
                 // SAFETY: every field is valid for the call, and C returns its errors as the status.
-                crate::guard::call_host(|err| unsafe { $call(&mut self, err) })?;
+                crate::bm25_call_host!(err, { $call(&mut self, err) })?;
                 Ok(self)
             }
         }

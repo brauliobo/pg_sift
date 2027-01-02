@@ -24,7 +24,7 @@ use sift_bm25::facet_driver::{FacetChunkState, LiveView, ViewRef, merge_facet_di
 use sift_bm25::facet_logic::{forward_dict_threshold, qsb_lower_bound};
 use sift_host::SiftError;
 use sift_pg_base::pg::sql_call::SetRows;
-use sift_pg_base::pg::{McxtRef, PgMemCtx, RelFields, guard};
+use sift_pg_base::pg::{McxtRef, PgMemCtx, RelFields};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 
@@ -147,11 +147,11 @@ impl<'a> Segments<'a> {
     fn count_postings(&mut self, rows: &mut FacetChunkState, at: usize) -> Result<i64, SiftError> {
         let (segment, scratch) = (&mut self.open[at], self.scratch.mcxt().as_ptr());
         // SAFETY: the segment stays open, and the cursor lives until the scratch context is reset.
-        let cursor: *mut SiftCur<'_> = guard(|| unsafe {
+        let cursor: *mut SiftCur<'_> = crate::pg_guard! {
             sift_post_cursor(sift_post_open(&raw mut segment.segment.sr, &raw const segment.info, scratch))
-        })?;
+        }?;
         // SAFETY: as above, and the groups live until the cursor moves.
-        let count = guard(|| unsafe {
+        let count = crate::pg_guard! {
             let (mut count, mut i) = (0, 0);
             while let (Some(entry), Some(seek)) = (rows.qsb.get(i), (*cursor).seek) {
                 unwrap_or_raise(check_interrupts());
@@ -170,7 +170,7 @@ impl<'a> Segments<'a> {
                 i += 1;
             }
             count
-        })?;
+        }?;
         self.open[at].release();
         self.scratch.reset()?;
         Ok(count)

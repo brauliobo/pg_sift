@@ -1,4 +1,76 @@
 //! BM25 full-text engine: analysis, postings, ranking, its SIMD kernels and its PostgreSQL C-ABI.
+/// Runs a guarded PostgreSQL call block, turning any PG `ereport(ERROR)` into a `PgError`.
+#[cfg(feature = "host-pg")]
+macro_rules! pg_guard {
+    ($($body:tt)*) => {
+        sift_pg_base::pg::guard(|| unsafe { $($body)* })
+    };
+}
+#[cfg(feature = "host-pg")]
+pub(crate) use pg_guard;
+/// Runs a `host_try`-guarded block returning `Result<T, SiftError>`.
+macro_rules! bm25_try {
+    ($($body:tt)*) => {
+        $crate::dispatch::host_try(|| unsafe { $($body)* })
+    };
+}
+pub(crate) use bm25_try;
+/// Runs an FFI-guarded body inside `sift_pg_base::ffi_guard!` with an `unsafe` block.
+#[cfg(feature = "host-pg")]
+macro_rules! bm25_ffi {
+    ($err:expr, { $($body:tt)* }) => {
+        sift_pg_base::ffi_guard!($err, { unsafe { $($body)* } })
+    };
+    ($err:expr, $($body:tt)*) => {
+        sift_pg_base::ffi_guard!($err, { unsafe { $($body)* } })
+    };
+}
+#[cfg(feature = "host-pg")]
+pub(crate) use bm25_ffi;
+/// Runs a `pg_call` entry with an `unsafe` body.
+#[cfg(feature = "host-pg")]
+macro_rules! bm25_pg_call {
+    ($rel:expr, { $($body:tt)* }) => {
+        $crate::index_access::pg_call($rel, || unsafe { $($body)* })
+    };
+    ($rel:expr, $($body:tt)*) => {
+        $crate::index_access::pg_call($rel, || unsafe { $($body)* })
+    };
+}
+#[cfg(feature = "host-pg")]
+pub(crate) use bm25_pg_call;
+/// Runs `host::call_host` with an `unsafe` closure body.
+macro_rules! bm25_call_host {
+    ($eb:ident, { $($body:tt)* }) => {
+        $crate::host::call_host(|$eb| unsafe { $($body)* })
+    };
+    ($eb:ident, $($body:tt)*) => {
+        $crate::host::call_host(|$eb| unsafe { $($body)* })
+    };
+}
+pub(crate) use bm25_call_host;
+/// Runs `host::unwrap_or_raise` on an `unsafe` expression.
+macro_rules! bm25_unwrap {
+    ($($body:tt)*) => {
+        $crate::host::unwrap_or_raise(unsafe { $($body)* })
+    };
+}
+pub(crate) use bm25_unwrap;
+/// Declares one or more `unsafe extern "C"` FFI entrypoints whose bodies run inside a single `unsafe` block.
+macro_rules! bm25_c_api {
+    ($(
+        $(#[$meta:meta])*
+        $vis:vis unsafe extern "C" fn $name:ident $(<$($lt:lifetime),+ $(,)?>)? ($($arg:ident : $ty:ty),* $(,)?) $(-> $ret:ty)? {
+            $($body:tt)*
+        }
+    )+) => {$(
+        $(#[$meta])*
+        $vis unsafe extern "C" fn $name $(<$($lt),+>)? ($($arg: $ty),*) $(-> $ret)? {
+            unsafe { $($body)* }
+        }
+    )+};
+}
+pub(crate) use bm25_c_api;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::pg;
 pub(crate) use sift_pg_base::{c, guard};

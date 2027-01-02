@@ -54,10 +54,10 @@ impl<'a> VisibleRows<'a> {
         let (index, version) = directory.map_or((core::ptr::null_mut(), 0), |read| (read.index.as_ptr(), read.version));
         // SAFETY: the relations are open, a snapshot is active, and the parts are made in `cx`.
         let slot = cx.switch(|| {
-            guard(|| unsafe {
+            crate::pg_guard! {
                 sift_vis_begin(visibility.as_ptr(), table.as_ptr(), pg::GetActiveSnapshot().cast(), index, version);
                 pg::table_slot_create(table.as_ptr().cast(), core::ptr::null_mut())
-            })
+            }
         })?;
         // SAFETY: the index is open, and the slot is one of its table.
         let slot = unsafe { PgRef::from_raw(slot) }.ok_or_else(|| SiftError::invariant("missing table slot"))?;
@@ -74,7 +74,7 @@ impl<'a> VisibleRows<'a> {
         let (visibility, slot) = (self.visibility.as_ptr(), self.slot.as_ptr());
         let mut tid = item_pointer(key);
         // SAFETY: the visibility and the slot belong to the table, and no document of the last row is borrowed.
-        let found = guard(|| unsafe { sift_vis_fetch(visibility, (&raw mut tid).cast(), slot.cast()) })?;
+        let found = crate::pg_guard! { sift_vis_fetch(visibility, (&raw mut tid).cast(), slot.cast()) }?;
         Ok(found.then(|| item_key(tid)))
     }
 
@@ -97,9 +97,9 @@ impl<'a> VisibleRows<'a> {
         let (visibility, slot) = (self.visibility.as_ptr(), self.slot.as_ptr());
         self.keys.map(RowKeys::close).transpose()?;
         // SAFETY: nothing uses the parts any more.
-        guard(|| unsafe {
+        crate::pg_guard! {
             sift_vis_end(visibility);
             pg::ExecDropSingleTupleTableSlot(slot);
-        })
+        }
     }
 }

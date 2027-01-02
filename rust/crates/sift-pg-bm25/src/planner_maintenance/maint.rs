@@ -26,7 +26,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK};
 pub(crate) use sift_pg_base::abi::consts::{SIFT_GOAL_ANY, SIFT_STEP_DONE};
 use sift_pg_base::abi::engine::SIFT_WK_BM25_READ_PROMOTE;
-use sift_pg_base::pg::{LockMode, guard};
+use sift_pg_base::pg::LockMode;
 
 pub(crate) const SIFT_STEP_BUSY: i32 = 3;
 const SIFT_WK_BM25_MAINT: u32 = 0;
@@ -65,7 +65,7 @@ fn with_segment<T>(
     in_context(name, false, |cx| {
         let mut seg = TextSegment::open(index, entry, cx, true)?;
         // SAFETY: the function takes no pointers.
-        guard(|| unsafe { vacuum_delay_point(false) })?;
+        crate::pg_guard! { vacuum_delay_point(false) }?;
         work(&mut seg)
     })
 }
@@ -138,23 +138,23 @@ pub(super) fn note_walked(index: &TextIndex, seg_gen: u64, docs: u64, ndocs: u64
         return Ok(());
     }
     // SAFETY: the index is open.
-    guard(|| unsafe {
+    crate::pg_guard! {
         if !sift_index_known_out(index.as_ptr()) {
             sift_maint_register_worker(index.as_ptr(), SIFT_WK_BM25_READ_PROMOTE);
         }
-    })?;
+    }?;
     Ok(())
 }
 
 fn locked_step(index: &TextIndex, start: i64, job: Job) -> Result<i32, SiftError> {
     let began = now();
     // SAFETY: the index is open. The end of the transaction releases the locks after an error.
-    let locked = guard(|| unsafe {
+    let locked = crate::pg_guard! {
         let index = index.as_ptr();
         sift_maint_worker_options(index)
             && ConditionalLockPage(index, job.lock_block(), EXCLUSIVE_LOCK)
             && maint_lock_mode(&*index, false, ROW_EXCLUSIVE_LOCK)
-    })?;
+    }?;
     if !locked {
         return Ok(SIFT_STEP_BUSY);
     }
@@ -164,7 +164,7 @@ fn locked_step(index: &TextIndex, start: i64, job: Job) -> Result<i32, SiftError
         Job::Merge => merge_next(index, false, SIFT_GOAL_BACKGROUND, false, &mut busy),
     }?;
     // SAFETY: as above.
-    guard(|| unsafe {
+    crate::pg_guard! {
         let index = index.as_ptr();
         maint_unlock_mode(&*index, ROW_EXCLUSIVE_LOCK);
         if step == SIFT_STEP_DONE {
@@ -175,7 +175,7 @@ fn locked_step(index: &TextIndex, start: i64, job: Job) -> Result<i32, SiftError
         } else if step == SIFT_STEP_FAILED {
             sift_log_maint(index, c"maintenance worker finished".as_ptr(), start, -1, -1);
         }
-    })?;
+    }?;
     Ok(if step == SIFT_STEP_IDLE && busy != 0 { SIFT_STEP_BUSY } else { step })
 }
 
@@ -197,7 +197,7 @@ fn seal_due(oid: u32) -> Result<(), SiftError> {
         let Some(index) = text_index::try_open(oid, LockMode::ROW_EXCLUSIVE)? else { return Ok(()) };
         if let Some(text) = TextIndex::of(&index)? {
             // SAFETY: the index is open.
-            let allowed = guard(|| unsafe { sift_maint_worker_options(text.as_ptr()) })?;
+            let allowed = crate::pg_guard! { sift_maint_worker_options(text.as_ptr()) }?;
             if allowed && open_buffer_due(text, false)? {
                 wbuf_seal(text, true)?;
             }
@@ -218,6 +218,6 @@ pub(crate) fn worker_main(arg: u64, promote: bool) -> Result<(), SiftError> {
     }
     let step = if promote { bm25_promote_step_cb as *const () } else { bm25_merge_step_cb as *const () };
     // SAFETY: the worker calls a step with these arguments.
-    guard(|| unsafe { sift_maint_worker_stay(oid, worker.start, step.cast()) })?;
+    crate::pg_guard! { sift_maint_worker_stay(oid, worker.start, step.cast()) }?;
     Ok(())
 }

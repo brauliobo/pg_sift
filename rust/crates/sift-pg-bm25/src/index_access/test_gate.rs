@@ -1,4 +1,4 @@
-use sift_pg_base::pg::{PgError, guard};
+use sift_pg_base::pg::PgError;
 use sift_pg_sys::pg;
 
 unsafe extern "C-unwind" {
@@ -17,7 +17,7 @@ pub(crate) enum Gate {
 impl Gate {
     pub(crate) fn wait(self) -> Result<(), PgError> {
         // SAFETY: reads flags of this backend, and the guard catches a canceled wait.
-        guard(|| unsafe {
+        crate::pg_guard! {
             let (held, key) = match self {
                 Self::Merge => (sift_test_merge_gate, 4),
                 Self::RowTexts => (sift_test_worker_gate, 7),
@@ -25,6 +25,6 @@ impl Gate {
             if held && pg::MyBackendType == pg::BackendType::B_BG_WORKER {
                 sift_test_wait(key);
             }
-        })
+        }
     }
 }

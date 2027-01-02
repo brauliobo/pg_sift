@@ -51,7 +51,7 @@ pub(super) fn opclause_sel(
     let info = host::index_key(rt, rel, ii);
     let (rel_relid, tbl_oid, attno, opfam) =
         (info.relid as c_int, info.oid as u32, info.key as i16, info.family as u32);
-    let output_value = pg_try(|| unsafe {
+    let output_value = crate::bm25_try! {
         let (mut typid, mut coll) = (0u32, 0u32);
         let mut typmod = 0i32;
         get_atttypetypmodcoll(tbl_oid, attno, &mut typid, &mut typmod, &mut coll);
@@ -66,12 +66,12 @@ pub(super) fn opclause_sel(
         let cl = make_opclause(opno, BOOLOID, false, var.cast(), cst.cast(), 0, coll);
         set_opfuncid(cl.cast());
         clause_selectivity(rt, cl.cast(), rel_relid, pg_layout().join_inner, ptr::null_mut())
-    })?;
+    }?;
     Ok(output_value)
 }
 pub(super) fn sections_elems<'a>(args: PlanList<'a>, func: u64) -> Result<PlanList<'a>, SiftError> {
     let fid = func as u32;
-    let is_sections = pg_try(|| unsafe {
+    let is_sections = crate::bm25_try! {
         let fn_p = get_func_name(fid);
         if fn_p.is_null() {
             return false;
@@ -79,7 +79,7 @@ pub(super) fn sections_elems<'a>(args: PlanList<'a>, func: u64) -> Result<PlanLi
         let nsp = get_func_namespace(fid);
         let sift_nsp = get_namespace_oid(c"sift".as_ptr(), true);
         nsp == sift_nsp && sift_pg_base::cstr::cstr_bytes(fn_p) == b"sections"
-    })?;
+    }?;
     if is_sections {
         if args.len() == 1 {
             let a0 = node_inspect(args.get(0).as_ptr().cast::<sift_abi::PgNode>());
@@ -92,11 +92,11 @@ pub(super) fn sections_elems<'a>(args: PlanList<'a>, func: u64) -> Result<PlanLi
     if fid == F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT && args.len() >= 3 {
         let [a0, a1, a2] = [0, 1, 2].map(|i| node_inspect(args.get(i).as_ptr().cast::<sift_abi::PgNode>()));
         if a0.tag == NT_ARRAYEXPR && a1.tag == NT_CONST && a2.tag == NT_CONST && !a1.is_null && !a2.is_null {
-            let sep_ok = pg_try(|| unsafe {
+            let sep_ok = crate::bm25_try! {
                 let s1 = pg_detoast_datum_packed((a1.value as *mut u8).cast());
                 let s2 = pg_detoast_datum_packed((a2.value as *mut u8).cast());
                 pos_text_slice(&*s1.cast()) == [SIFT_FIELD_SEP] && pos_text_slice(&*s2.cast()).is_empty()
-            })?;
+            }?;
             if sep_ok {
                 return Ok(a0.child_list());
             }
@@ -148,9 +148,9 @@ pub(super) fn amcost_est(
     let idx = OpenRel::<sift_pg_base::pg::IndexRel>::open(ii_inf.oid as u32, LockMode::NO_LOCK)?;
     let (mut st, mut tot, mut sel, mut cor, mut pg) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
     // SAFETY: `idx` is open for the duration of the call.
-    let out = pg_try(|| unsafe {
+    let out = crate::bm25_try! {
         sift_quarantine_cost(idx.as_ptr(), ii_inf.pages as f64, &mut st, &mut tot, &mut sel, &mut cor, &mut pg)
-    })?;
+    }?;
     let mut other = false;
     if !out && ii_inf.nkeys > 1 {
         // SAFETY: `idx` is open.
@@ -192,7 +192,7 @@ pub(super) fn fetch_pages_cost(
     estimate: f64,
 ) -> Result<FetchPagesCost, SiftError> {
     let root_p = root.as_ptr().cast();
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let inf = host::table_stats(root_p, relation.as_ptr().cast(), index.as_ptr().cast());
         let (rel_pages, rel_tbl_oid, rel_spc, ii_pages) =
             (inf.pages as u32, inf.oid as u32, inf.tablespace as u32, inf.index_pages as f64);
@@ -212,7 +212,7 @@ pub(super) fn fetch_pages_cost(
             fetched,
             random_cost: rc,
         }
-    })
+    }
 }
 pub(super) fn gather_agg_path(
     root: PlanRoot<'_>,
@@ -222,7 +222,7 @@ pub(super) fn gather_agg_path(
 ) -> Result<(), SiftError> {
     const AGGSPLIT_INITIAL_SERIAL: c_int = 2 | 4;
     let exprs = host::rel_target(relation.as_ptr().cast()).exprs;
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let pt = create_empty_pathtarget();
         for agg in PlanList::from_raw(exprs.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
             let p = copyObjectImpl(agg);
@@ -232,7 +232,7 @@ pub(super) fn gather_agg_path(
         set_pathtarget_cost_width(root.as_ptr().cast(), pt.cast());
         let rows = (workers as f64) + 1.0;
         host::add_agg(root.as_ptr().cast(), relation.as_ptr().cast(), path.as_ptr().cast(), pt, rows);
-    })
+    }
 }
 pub(super) fn build_scan_tlist<'a>(
     relation: PlanRel<'a>,
@@ -292,7 +292,7 @@ pub(super) fn join_agg_paths(
         scored,
         aggregate,
     );
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         sift_agg_materialize_inner(root, join, outer, inner, jt, extra);
         host::semi_paths(rt, jr.cast(), ore, ire, ex.cast(), i64::from(jt));
         let jinf = host::join_paths(jr.cast(), ore, ire);
@@ -315,7 +315,7 @@ pub(super) fn join_agg_paths(
         {
             sift_agg_join_paths(root, join, outer, inner, jt, extra);
         }
-    })
+    }
 }
 pub(super) fn rel_agg_paths(
     root: PlanRoot<'_>,

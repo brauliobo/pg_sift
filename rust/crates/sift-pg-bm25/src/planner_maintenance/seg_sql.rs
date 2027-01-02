@@ -18,7 +18,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_DIR_POLICY_MAX, SIFT_SEG_TOMB, SIFT_SEG_VALRUN};
 use sift_pg_base::abi::shared_types::CSiftIndexStats;
 use sift_pg_base::guard::opt_cstr_bytes;
-use sift_pg_base::pg::{SqlState, guard};
+use sift_pg_base::pg::SqlState;
 use sift_pg_sys::pg;
 use std::ffi::CString;
 
@@ -135,10 +135,10 @@ pub(super) fn stats(index: &TextIndex, dir: &IndexDirectory) -> Result<CSiftInde
 pub(super) fn index_info(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
     with_index(call, Some("col_index_info"), |index, dir| {
         // SAFETY: the index is open.
-        let (free, blocks) = guard(|| unsafe {
+        let (free, blocks) = crate::pg_guard! {
             let free = sift_store_free_stats(index.as_ptr());
             (free, pg::RelationGetNumberOfBlocksInFork(index.as_ptr().cast(), pg::ForkNumber::MAIN_FORKNUM))
-        })?;
+        }?;
         let busy = if in_recovery() { Value::Null } else { Value::Bool(maintenance_busy(index)?) };
         result(
             call,
@@ -165,7 +165,7 @@ pub(super) fn worker_state(call: &HostCallInfo) -> Result<Option<u64>, SiftError
     let (meta, failures) = (&dir.meta, dir.failures());
     let message = dir.failure_message();
     // SAFETY: the function reads the message, and does not raise an error.
-    let readable = guard(|| unsafe { pg::pg_verifymbstr(message.as_ptr().cast(), message.len() as c_int, true) })?;
+    let readable = crate::pg_guard! { pg::pg_verifymbstr(message.as_ptr().cast(), message.len() as c_int, true) }?;
     let message = if readable { message } else { b"(unreadable)" };
     let message = CString::new(message).unwrap_or_default();
     let state = CString::new(SqlState(meta.maint_errcode as c_int).to_string()).unwrap_or_default();

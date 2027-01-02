@@ -10,19 +10,16 @@ pub struct RunFiles {
 
 impl RunFiles {
     pub(crate) fn delete(self, name: &CStr, storage: CSiftSpoolRef) -> Result<(), SiftError> {
-        unsafe {
-            host_try(|| {
-                sift_spool_delete(
-                    self.arena.map_or(core::ptr::null_mut(), NonNull::as_ptr),
-                    self.fileset.map_or(core::ptr::null_mut(), NonNull::as_ptr),
-                    name.as_ptr(),
-                    storage,
-                )
-            })
+        crate::bm25_try! {
+            sift_spool_delete(
+                self.arena.map_or(core::ptr::null_mut(), NonNull::as_ptr),
+                self.fileset.map_or(core::ptr::null_mut(), NonNull::as_ptr),
+                name.as_ptr(),
+                storage,
+            )
         }
     }
 }
-use crate::dispatch::host_try;
 use core::ffi::CStr;
 use core::ptr::NonNull;
 use sift_abi::handles::SiftSpool;
@@ -35,7 +32,7 @@ use sift_pg_core::sys::runtime::spool::{
 
 macro_rules! spool_try {
     ($body:expr) => {
-        unsafe { host_try(|| $body) }
+        crate::bm25_try! {$body}
     };
 }
 

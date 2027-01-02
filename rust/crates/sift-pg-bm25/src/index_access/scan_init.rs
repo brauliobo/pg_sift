@@ -2,9 +2,9 @@ use crate::bm25::{sift_mem_allocset_create, sift_sr_release};
 use crate::dispatch::pos_text_slice;
 use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftQuery};
 use crate::eval_api::sift_iter_begin;
+use crate::index_access::requests;
 use crate::index_access::requests::Request;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED, ScanHandles};
-use crate::index_access::{guarded_call, requests};
 use crate::liveness::seg_page_live_rs;
 use crate::planner_maintenance::pg_syms::{
     MakeSingleTupleTableSlot, MemoryContextDelete, PredicateLockRelation, TIDOID, TupleDescInitEntry, pfree,
@@ -195,91 +195,89 @@ pub(crate) fn cscan_keyed_sub_rs(
     key: u64,
     out_bool: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let h = pg_handles.0.as_ptr();
-            if op == 0 {
-                if !(*h).kcx.is_null() {
-                    let old_kcx = (*h).kcx;
-                    (*h).kcx = ptr::null_mut();
-                    MemoryContextDelete(old_kcx);
-                }
-                (*h).kcx = sift_mem_allocset_create((*h).cxt, c"sift keyed".as_ptr()).cast();
-                let _old_mcxt = crate::dispatch::switch_context((*h).kcx.as_ref());
-                let a = requests::KeyAction::run_checked(|r| {
-                    r.action = 0;
-                    r.scan = pg_handles.0.as_ptr().cast();
-                });
-                (*h).kfilter = ptr::null_mut();
-                (*h).ktie_in = ptr::null_mut();
-                let kc_ptr = crate::pg::server::MemoryContextAllocZero(
-                    crate::pg::externs::CurrentMemoryContext,
-                    core::mem::size_of::<RsKeyedPage>(),
-                )
-                .cast::<RsKeyedPage>();
-                let kc = &mut *kc_ptr;
-                kc.blk = INVALID_BLOCK_NUMBER;
-                kc.kkey = a.slot.cast();
-                kc.knull = a.key.cast();
-                kc.keyinclude = a.data.cast();
-                kc.keytype = a.output.cast();
-                if (*h).kincluded {
-                    let nk = (*h).nkeys.max(0) as usize;
-                    kc.attrs = crate::pg::server::MemoryContextAllocZero(
-                        crate::pg::externs::CurrentMemoryContext,
-                        nk * core::mem::size_of::<CSiftAttrBlock>(),
-                    )
-                    .cast();
-                    kc.rows = crate::pg::server::MemoryContextAlloc(
-                        crate::pg::externs::CurrentMemoryContext,
-                        nk * KEYED_ROW_BYTES,
-                    )
-                    .cast();
-                }
-                (*h).kcache_rs = kc_ptr.cast();
-                (*h).it = sift_iter_begin((*h).plan);
-                drop(_old_mcxt);
-            } else if op == 1 {
-                let kc = &mut *(*h).kcache_rs.cast::<RsKeyedPage>();
-                let pg = if (*h).kincluded { keyed_page_rs(&*h, kc, key) } else { -1 };
-                let off = ((key & 0xFFFF) as usize).saturating_sub(1);
-                let nk = (*h).nkeys.max(0) as usize;
-                let attrs_sl = opt_slice(kc.attrs, nk);
-                let rows_sl = opt_slice(kc.rows, nk * KEYED_ROW_BYTES);
-                let knull_sl = opt_slice_mut(kc.knull, nk);
-                let kkey_sl = opt_slice_mut(kc.kkey, nk);
-                let keytype_sl = opt_slice(kc.keytype, nk);
-                for i in 0..nk {
-                    let mut v = 0i64;
-                    let stv = if pg < 0 || rows_sl.is_empty() {
-                        SIFT_AV_UNKNOWN
-                    } else {
-                        let row = &rows_sl[i * KEYED_ROW_BYTES..(i + 1) * KEYED_ROW_BYTES];
-                        attr_get_rs(&attrs_sl[i], row, pg as usize, off, &mut v)
-                    };
-                    if stv != SIFT_AV_UNKNOWN {
-                        let isn = stv == SIFT_AV_NULL;
-                        knull_sl[i] = isn;
-                        kkey_sl[i] = if isn { 0 } else { sift_abi::datum::from_int(keytype_sl[i], v) as u64 };
-                    } else {
-                        requests::KeyAction::run_checked(|r| {
-                            r.action = 1;
-                            r.index = i as i64;
-                            r.scan = pg_handles.0.as_ptr().cast();
-                        });
-                    }
-                }
-            } else if op == 14 && (*h).kincluded && !(*h).kcache_rs.is_null() {
-                let kc = &mut *(*h).kcache_rs.cast::<RsKeyedPage>();
-                pfree(kc.attrs.cast());
-                pfree(kc.rows.cast());
-                kc.attrs = ptr::null_mut();
-                kc.rows = ptr::null_mut();
-            } else if op == 15 {
-                let mut tid = CItemPointerData::new((key >> 16) as u32, (key & 0xFFFF) as u16);
-                *out_bool = bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid);
+    crate::bm25_try! {
+        let h = pg_handles.0.as_ptr();
+        if op == 0 {
+            if !(*h).kcx.is_null() {
+                let old_kcx = (*h).kcx;
+                (*h).kcx = ptr::null_mut();
+                MemoryContextDelete(old_kcx);
             }
-        })
+            (*h).kcx = sift_mem_allocset_create((*h).cxt, c"sift keyed".as_ptr()).cast();
+            let _old_mcxt = crate::dispatch::switch_context((*h).kcx.as_ref());
+            let a = requests::KeyAction::run_checked(|r| {
+                r.action = 0;
+                r.scan = pg_handles.0.as_ptr().cast();
+            });
+            (*h).kfilter = ptr::null_mut();
+            (*h).ktie_in = ptr::null_mut();
+            let kc_ptr = crate::pg::server::MemoryContextAllocZero(
+                crate::pg::externs::CurrentMemoryContext,
+                core::mem::size_of::<RsKeyedPage>(),
+            )
+            .cast::<RsKeyedPage>();
+            let kc = &mut *kc_ptr;
+            kc.blk = INVALID_BLOCK_NUMBER;
+            kc.kkey = a.slot.cast();
+            kc.knull = a.key.cast();
+            kc.keyinclude = a.data.cast();
+            kc.keytype = a.output.cast();
+            if (*h).kincluded {
+                let nk = (*h).nkeys.max(0) as usize;
+                kc.attrs = crate::pg::server::MemoryContextAllocZero(
+                    crate::pg::externs::CurrentMemoryContext,
+                    nk * core::mem::size_of::<CSiftAttrBlock>(),
+                )
+                .cast();
+                kc.rows = crate::pg::server::MemoryContextAlloc(
+                    crate::pg::externs::CurrentMemoryContext,
+                    nk * KEYED_ROW_BYTES,
+                )
+                .cast();
+            }
+            (*h).kcache_rs = kc_ptr.cast();
+            (*h).it = sift_iter_begin((*h).plan);
+            drop(_old_mcxt);
+        } else if op == 1 {
+            let kc = &mut *(*h).kcache_rs.cast::<RsKeyedPage>();
+            let pg = if (*h).kincluded { keyed_page_rs(&*h, kc, key) } else { -1 };
+            let off = ((key & 0xFFFF) as usize).saturating_sub(1);
+            let nk = (*h).nkeys.max(0) as usize;
+            let attrs_sl = opt_slice(kc.attrs, nk);
+            let rows_sl = opt_slice(kc.rows, nk * KEYED_ROW_BYTES);
+            let knull_sl = opt_slice_mut(kc.knull, nk);
+            let kkey_sl = opt_slice_mut(kc.kkey, nk);
+            let keytype_sl = opt_slice(kc.keytype, nk);
+            for i in 0..nk {
+                let mut v = 0i64;
+                let stv = if pg < 0 || rows_sl.is_empty() {
+                    SIFT_AV_UNKNOWN
+                } else {
+                    let row = &rows_sl[i * KEYED_ROW_BYTES..(i + 1) * KEYED_ROW_BYTES];
+                    attr_get_rs(&attrs_sl[i], row, pg as usize, off, &mut v)
+                };
+                if stv != SIFT_AV_UNKNOWN {
+                    let isn = stv == SIFT_AV_NULL;
+                    knull_sl[i] = isn;
+                    kkey_sl[i] = if isn { 0 } else { sift_abi::datum::from_int(keytype_sl[i], v) as u64 };
+                } else {
+                    requests::KeyAction::run_checked(|r| {
+                        r.action = 1;
+                        r.index = i as i64;
+                        r.scan = pg_handles.0.as_ptr().cast();
+                    });
+                }
+            }
+        } else if op == 14 && (*h).kincluded && !(*h).kcache_rs.is_null() {
+            let kc = &mut *(*h).kcache_rs.cast::<RsKeyedPage>();
+            pfree(kc.attrs.cast());
+            pfree(kc.rows.cast());
+            kc.attrs = ptr::null_mut();
+            kc.rows = ptr::null_mut();
+        } else if op == 15 {
+            let mut tid = CItemPointerData::new((key >> 16) as u32, (key & 0xFFFF) as u16);
+            *out_bool = bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid);
+        }
     }
 }
 /// # Safety
@@ -290,35 +288,33 @@ pub(crate) fn fb_begin_rs(
     eflags: c_int,
 ) -> Result<(usize, bool, ScanHandles), SiftError> {
     // SAFETY: the caller supplies live PostgreSQL scan and executor pointers.
-    let (nclause, need_max, raw) = unsafe {
-        guarded_call(|| {
-            let td = sift_pg_sys::pg::tuple_desc(1, |td| {
-                TupleDescInitEntry(td.cast(), 1, c"tid".as_ptr(), TIDOID, -1, 0);
-            });
-            let a = requests::FallbackInit::run_checked(|r| {
-                r.action = 0;
-                r.scan = node.as_ptr().cast();
-                r.heap_slot = estate.as_ptr().cast();
-            });
-            let (h, heap, ttable, qcxt, snap, min_ops) =
-                (a.scan, a.heap_slot, a.load_slot, a.row_slot, a.context, a.node);
-            let heapslot = table_slot_create(heap.cast(), ttable.cast());
-            let loadslot = table_slot_create(heap.cast(), ttable.cast());
-            let rowslot = MakeSingleTupleTableSlot(td.cast(), min_ops.cast());
-            let cxt = sift_mem_allocset_create(qcxt.cast(), c"sift score scan".as_ptr());
-            requests::FallbackInit::run_checked(|r| {
-                r.action = 1;
-                r.scan = h.cast();
-                r.heap_slot = heapslot.cast();
-                r.load_slot = loadslot.cast();
-                r.row_slot = rowslot.cast();
-                r.context = cxt.cast();
-            });
-            if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
-                PredicateLockRelation(heap.cast(), snap.cast());
-            }
-            (a.count.max(0) as usize, a.valid, h.cast::<CScanHead>())
-        })
+    let (nclause, need_max, raw) = crate::bm25_try! {
+        let td = sift_pg_sys::pg::tuple_desc(1, |td| {
+            TupleDescInitEntry(td.cast(), 1, c"tid".as_ptr(), TIDOID, -1, 0);
+        });
+        let a = requests::FallbackInit::run_checked(|r| {
+            r.action = 0;
+            r.scan = node.as_ptr().cast();
+            r.heap_slot = estate.as_ptr().cast();
+        });
+        let (h, heap, ttable, qcxt, snap, min_ops) =
+            (a.scan, a.heap_slot, a.load_slot, a.row_slot, a.context, a.node);
+        let heapslot = table_slot_create(heap.cast(), ttable.cast());
+        let loadslot = table_slot_create(heap.cast(), ttable.cast());
+        let rowslot = MakeSingleTupleTableSlot(td.cast(), min_ops.cast());
+        let cxt = sift_mem_allocset_create(qcxt.cast(), c"sift score scan".as_ptr());
+        requests::FallbackInit::run_checked(|r| {
+            r.action = 1;
+            r.scan = h.cast();
+            r.heap_slot = heapslot.cast();
+            r.load_slot = loadslot.cast();
+            r.row_slot = rowslot.cast();
+            r.context = cxt.cast();
+        });
+        if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
+            PredicateLockRelation(heap.cast(), snap.cast());
+        }
+        (a.count.max(0) as usize, a.valid, h.cast::<CScanHead>())
     }?;
     let handles =
         ScanHandles(core::ptr::NonNull::new(raw).ok_or_else(|| SiftError::invariant("scan returned no handles"))?);

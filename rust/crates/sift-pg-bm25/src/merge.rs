@@ -222,15 +222,13 @@ pub unsafe extern "C" fn sift_merge_pick_dead(
     snap: *const CSiftDirSnapshot,
     sel: *mut SiftSegEntry,
 ) -> c_int {
-    unsafe {
-        unwrap_or_raise(pick_into(
-            &*index,
-            &*pol,
-            &*snap.cast(),
-            opt_slice_mut(sel, (*snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).nsegs.max(0) as usize),
-            |queue, segs, dead| Ok(queue.pick_dead(segs, dead)?.into_iter().collect()),
-        ))
-    }
+    crate::bm25_unwrap! {pick_into(
+        &*index,
+        &*pol,
+        &*snap.cast(),
+        opt_slice_mut(sel, (*snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).nsegs.max(0) as usize),
+        |queue, segs, dead| Ok(queue.pick_dead(segs, dead)?.into_iter().collect()),
+    )}
 }
 pub unsafe extern "C" fn sift_merge_pick(
     index: *mut HostRel,

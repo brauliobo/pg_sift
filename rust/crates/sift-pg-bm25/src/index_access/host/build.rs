@@ -1,4 +1,3 @@
-use crate::index_access::guarded_call;
 pub(crate) use crate::index_access::host::scan::*;
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostRel, HostWriteTarget, SiftErrBuf, SiftStatus};
@@ -60,7 +59,7 @@ pub(crate) fn bm25a_build_key_space(index: &HostRel) -> usize {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn bm25a_build_wt_finish_try(wt: &HostWriteTarget) -> Result<(), SiftError> {
-    guarded_call(|| unsafe { crate::bm25::sift_wt_finish(wt.as_ptr()) })
+    crate::bm25_try! { crate::bm25::sift_wt_finish(wt.as_ptr()) }
 }
 pub(crate) fn bm25a_build_result_alloc_try(
     cx: crate::pg::McxtRef<'_>,

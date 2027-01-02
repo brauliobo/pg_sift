@@ -10,7 +10,7 @@ use crate::eval_api::{
 use crate::host::{alloc_typed, pg_mcxt_reset, pg_pfree, unwrap_or_raise};
 use crate::index_access::host::build::Bm25aScanStats;
 use crate::index_access::requests::Request;
-use crate::index_access::{guarded_call, in_context, requests};
+use crate::index_access::{in_context, requests};
 use crate::iter::{sift_iter_end, sift_iter_ranges};
 use crate::parallel::{
     CSiftPar, sift_par_estimate, sift_par_get_bind, sift_par_init, sift_par_next_range, sift_par_reinit,
@@ -132,7 +132,7 @@ pub(crate) fn cscan_start_op_rs(
     plan_docs_out: &mut f64,
     stats_out: &mut Bm25aScanStats,
 ) -> Result<(), SiftError> {
-    guarded_call(|| unsafe {
+    crate::bm25_try! {
         let h = pg_handles.get_mut();
         if op == 0 {
             let par = (*h.par_ptr).participant();
@@ -280,7 +280,7 @@ pub(crate) fn cscan_start_op_rs(
             h.ahead_blk = 0;
             h.ahead_done = false;
         }
-    })
+    }
 }
 pub(crate) fn cscan_dsm_op_rs(
     op: c_int,
@@ -291,7 +291,7 @@ pub(crate) fn cscan_dsm_op_rs(
     mode: c_int,
     size_out: &mut usize,
 ) -> Result<(), SiftError> {
-    guarded_call(|| unsafe {
+    crate::bm25_try! {
         let h = pg_handles.get();
         if op == 0 {
             let nw = csc_op20(4, |a| {
@@ -342,7 +342,7 @@ pub(crate) fn cscan_dsm_op_rs(
             pg_pfree(data.as_mut_ptr());
             let _ = csc_op20(4, |a| a.index = 9);
         }
-    })
+    }
 }
 pub(crate) fn cscan_iter_next_rs(
     pg_handles: &ScanHandles,
@@ -350,7 +350,7 @@ pub(crate) fn cscan_iter_next_rs(
     pm_out: &mut CSiftPageMatch,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    guarded_call(|| unsafe {
+    crate::bm25_try! {
         let h = pg_handles.get_mut();
         if !need_heap || !h.heap_is_pg_heap {
             *ok_out = sift_iter_next(h.it, pm_out);
@@ -384,7 +384,7 @@ pub(crate) fn cscan_iter_next_rs(
             h.ahead_pos = ((h.ahead_pos as usize + 1) % PREFETCH_PAGES) as c_int;
             h.ahead_n -= 1;
         }
-    })
+    }
 }
 pub(crate) fn cscan_vis_filter_page_rs(
     pg_handles: &ScanHandles,
@@ -417,7 +417,7 @@ pub(crate) fn cscan_rank_next_rs(
     score_out: &mut f32,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    guarded_call(|| unsafe {
+    crate::bm25_try! {
         let rank = (*pg_handles.0.as_ptr()).rank;
         if late {
             sift_rank_feedback(&mut *rank, nread, nkept, want);
@@ -431,7 +431,7 @@ pub(crate) fn cscan_rank_next_rs(
             *off_out = tid.ip_posid;
             *score_out = sc;
         }
-    })
+    }
 }
 pub(crate) fn cscan_rank_reopen_rs(pg_handles: &ScanHandles) {
     unsafe {
@@ -446,7 +446,7 @@ pub(crate) fn cscan_count_rs(
     gcounts_out: &mut CSiftGroupCounts,
     scalar_out: &mut i64,
 ) -> Result<(), SiftError> {
-    *scalar_out = guarded_call(|| unsafe {
+    *scalar_out = crate::bm25_try! {
         let h_ptr = pg_handles.0.as_ptr();
         let h = &*h_ptr;
         if empty {
@@ -482,7 +482,7 @@ pub(crate) fn cscan_count_rs(
             next,
             par,
         )
-    })??;
+    }??;
     Ok(())
 }
 pub(crate) fn cscan_epq_eval_doc_rs(
@@ -490,19 +490,17 @@ pub(crate) fn cscan_epq_eval_doc_rs(
     score_out: &mut f32,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let h = pg_handles.0.as_ptr();
-            let (ok, sc) = McxtRef::from_raw((*h).tmpcx).switch(|| {
-                let doc = csc_op20(6, |a| a.scan = pg_handles.0.as_ptr().cast()).state;
-                let mut sc = 0.0f32;
-                let ok = !doc.is_null() && sift_plan_eval_doc(&*((*h).plan), &*doc.cast(), &mut sc);
-                (ok, sc)
-            });
-            *ok_out = ok;
-            *score_out = sc;
-            pg_mcxt_reset((*h).tmpcx.as_ref());
-        })
+    crate::bm25_try! {
+        let h = pg_handles.0.as_ptr();
+        let (ok, sc) = McxtRef::from_raw((*h).tmpcx).switch(|| {
+            let doc = csc_op20(6, |a| a.scan = pg_handles.0.as_ptr().cast()).state;
+            let mut sc = 0.0f32;
+            let ok = !doc.is_null() && sift_plan_eval_doc(&*((*h).plan), &*doc.cast(), &mut sc);
+            (ok, sc)
+        });
+        *ok_out = ok;
+        *score_out = sc;
+        pg_mcxt_reset((*h).tmpcx.as_ref());
     }
 }
 #[allow(clippy::too_many_arguments)]

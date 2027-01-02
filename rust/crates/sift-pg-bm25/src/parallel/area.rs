@@ -59,13 +59,13 @@ impl<'a> Area<'a> {
 #[cfg(feature = "host-pg")]
 mod host {
     use super::{MaybeUninit, PgDsaArea, SiftError, UnsafeCell};
-    use sift_pg_base::pg::guard;
+
     use sift_pg_sys::pg;
 
     pub(super) fn allocate(area: Option<&PgDsaArea>, bytes: usize) -> Result<u64, SiftError> {
         let area = area.ok_or_else(|| SiftError::invariant("missing parallel search area"))?;
         // SAFETY: the caller's.
-        Ok(guard(|| unsafe { pg::dsa_allocate_extended(area.as_ptr().cast(), bytes, pg::DSA_ALLOC_HUGE as _) })?)
+        Ok(crate::pg_guard! { pg::dsa_allocate_extended(area.as_ptr().cast(), bytes, pg::DSA_ALLOC_HUGE as _) }?)
     }
 
     pub(super) fn address(
@@ -75,14 +75,14 @@ mod host {
     ) -> Result<&[UnsafeCell<MaybeUninit<u8>>], SiftError> {
         let area = area.ok_or_else(|| SiftError::invariant("missing parallel search area"))?;
         // SAFETY: the caller's; the area reports an address it does not know.
-        let ptr = guard(|| unsafe { pg::dsa_get_address(area.as_ptr().cast(), at) })?;
+        let ptr = crate::pg_guard! { pg::dsa_get_address(area.as_ptr().cast(), at) }?;
         Ok(unsafe { crate::guard::opt_slice(ptr.cast(), len) })
     }
 
     pub(super) fn free(area: Option<&PgDsaArea>, at: u64) -> Result<(), SiftError> {
         let area = area.ok_or_else(|| SiftError::invariant("missing parallel search area"))?;
         // SAFETY: the caller's.
-        Ok(guard(|| unsafe { pg::dsa_free(area.as_ptr().cast(), at) })?)
+        Ok(crate::pg_guard! { pg::dsa_free(area.as_ptr().cast(), at) }?)
     }
 }
 

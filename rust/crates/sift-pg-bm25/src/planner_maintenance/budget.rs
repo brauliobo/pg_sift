@@ -46,7 +46,7 @@ impl<'cx> Budget<'cx> {
     ) -> Result<Self, SiftError> {
         let tracker = NonNull::from(tracker);
         // SAFETY: the tracker and its context both live for the borrow.
-        guard(|| unsafe { sift_mem_init_sub(tracker.as_ptr(), name.as_ptr(), cx.as_ptr(), false, bytes) })?;
+        crate::pg_guard! { sift_mem_init_sub(tracker.as_ptr(), name.as_ptr(), cx.as_ptr(), false, bytes) }?;
         Ok(Self {
             bytes,
             #[cfg(feature = "testing")]
@@ -64,14 +64,14 @@ impl<'cx> Budget<'cx> {
     fn watch(&self) -> Result<(), SiftError> {
         #[cfg(feature = "testing")]
         // SAFETY: the watch ends when the context that holds the tracker is deleted.
-        guard(|| unsafe { super::exports_plan::mem_watch_tracker(self.tracker.as_ptr()) })?;
+        crate::pg_guard! { super::exports_plan::mem_watch_tracker(self.tracker.as_ptr()) }?;
         Ok(())
     }
 
     pub(crate) fn check(&self) -> Result<(), SiftError> {
         #[cfg(feature = "testing")]
         // SAFETY: the budget borrows both the tracker and its context.
-        guard(|| unsafe { sift_mem_assert_within(self.tracker.as_ptr().cast()) })?;
+        crate::pg_guard! { sift_mem_assert_within(self.tracker.as_ptr().cast()) }?;
         Ok(())
     }
 }

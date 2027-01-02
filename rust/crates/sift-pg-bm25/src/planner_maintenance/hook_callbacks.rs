@@ -50,7 +50,7 @@ fn append_score_target_entries(
             ptr::null_mut()
         };
         // SAFETY: `tl` and `e` are live planner nodes; `ps` is null or palloc'd in the current context.
-        tl = pg_try(|| unsafe { lappend(tl, makeTargetEntry(copyObjectImpl(e).cast(), tlen, ps, true).cast()) })?;
+        tl = crate::bm25_try! { lappend(tl, makeTargetEntry(copyObjectImpl(e).cast(), tlen, ps, true).cast()) }?;
     }
     if added {
         host::set_targets(query.as_ptr().cast(), tl);
@@ -90,7 +90,7 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
     cx: *mut sift_abi::HostMemCtx,
 ) {
     crate::index_access::pg_call(None, || {
-        let err = pg_try(|| unsafe {
+        let err = crate::bm25_try! {
             let e = McxtRef::from_raw(cx).switch(|| {
                 let e = CopyErrorData();
                 FlushErrorState();
@@ -98,7 +98,7 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
             });
             AbortCurrentTransaction();
             e
-        })?;
+        }?;
         let error = NonNull::new(err).ok_or_else(|| SiftError::invariant("a worker failed without an error"))?;
         // SAFETY: the copy lives in the context of the worker, and the names as long as the call.
         unsafe { StepError::from_raw(error.cast()).report_worker(CStr::from_ptr(kind), CStr::from_ptr(name), oid) }

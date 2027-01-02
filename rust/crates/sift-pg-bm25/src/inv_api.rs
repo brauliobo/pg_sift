@@ -49,7 +49,7 @@ impl InvHost for BuildMemory<'_> {
         if bytes.checked_add(bm25a_alloc_small_max()).is_some_and(|need| need <= build_limit.saturating_sub(live)) {
             return Ok(());
         }
-        crate::host::call_host(|eb| unsafe { sift_host_postings_limit(live, bytes, build_limit, eb) })
+        crate::bm25_call_host!(eb, { sift_host_postings_limit(live, bytes, build_limit, eb) })
     }
 
     fn check_interrupts(&mut self) -> Result<(), SiftError> {

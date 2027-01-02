@@ -1,6 +1,6 @@
 use crate::SiftSegEntry;
 use crate::bm25::sift_wt_write_seghdr;
-use crate::dispatch::{bm25_leaf_try, host_try};
+use crate::dispatch::bm25_leaf_try;
 use crate::seg_abi::{CSiftSegHeaderData, CSiftStreamReader};
 use core::ffi::c_int;
 #[cfg(not(feature = "host-pg"))]
@@ -107,16 +107,14 @@ pub(crate) fn seg_sr_read(sr: &mut CSiftStreamReader, off: u64, dst: &mut [u8]) 
     use crate::bm25::{sift_sr_get as get, sift_sr_unlock as unlock};
     #[cfg(not(feature = "host-pg"))]
     use {embed_sr_get as get, embed_sr_unlock as unlock};
-    unsafe {
-        host_try(|| {
-            let sr = ptr::from_mut(sr);
-            let out = dst.as_mut_ptr();
-            let src = get(sr.cast(), off, dst.len(), out.cast()).cast::<u8>();
-            if src != out.cast_const() {
-                sift_pg_base::guard::copy_opt(src, out, dst.len());
-            }
-            unlock(sr.cast());
-        })
+    crate::bm25_try! {
+        let sr = ptr::from_mut(sr);
+        let out = dst.as_mut_ptr();
+        let src = get(sr.cast(), off, dst.len(), out.cast()).cast::<u8>();
+        if src != out.cast_const() {
+            sift_pg_base::guard::copy_opt(src, out, dst.len());
+        }
+        unlock(sr.cast());
     }
 }
 #[inline]
@@ -141,31 +139,25 @@ pub(crate) fn seg_wt_write_seghdr(
 ) -> Result<u32, SiftError> {
     let hdr = ptr::from_ref(hdr).cast();
     // SAFETY: the caller upholds the contract.
-    unsafe {
-        host_try(|| sift_wt_write_seghdr(wt.as_ptr(), hdr, ext.as_ptr().cast(), ext.len() as u32, ptr::null(), 0))
-    }
+    crate::bm25_try! {sift_wt_write_seghdr(wt.as_ptr(), hdr, ext.as_ptr().cast(), ext.len() as u32, ptr::null(), 0)}
 }
 #[inline]
 pub(crate) fn seg_sr_unlock(sr: &mut CSiftStreamReader) {
     // SAFETY: the reader is open.
-    let _ = unsafe {
-        host_try(|| {
-            #[cfg(feature = "host-pg")]
-            crate::bm25::sift_sr_unlock(ptr::from_mut(sr).cast());
-            #[cfg(not(feature = "host-pg"))]
-            embed_sr_unlock(sr);
-        })
+    let _ = crate::bm25_try! {
+        #[cfg(feature = "host-pg")]
+        crate::bm25::sift_sr_unlock(ptr::from_mut(sr).cast());
+        #[cfg(not(feature = "host-pg"))]
+        embed_sr_unlock(sr);
     };
 }
 #[inline]
 pub(crate) fn seg_sr_release(sr: &mut CSiftStreamReader) {
     // SAFETY: the reader is open.
-    let _ = unsafe {
-        host_try(|| {
-            #[cfg(feature = "host-pg")]
-            crate::bm25::sift_sr_release(ptr::from_mut(sr).cast());
-            #[cfg(not(feature = "host-pg"))]
-            embed_sr_release(sr);
-        })
+    let _ = crate::bm25_try! {
+        #[cfg(feature = "host-pg")]
+        crate::bm25::sift_sr_release(ptr::from_mut(sr).cast());
+        #[cfg(not(feature = "host-pg"))]
+        embed_sr_release(sr);
     };
 }

@@ -1,5 +1,4 @@
 pub(crate) use crate::host::pg_pfree as bm25a_pfree;
-use crate::index_access::guarded_call;
 pub(crate) use crate::index_access::host::doc::*;
 pub(crate) use crate::index_access::host::funcs::*;
 use crate::index_access::sqlstate::PROGRAM_LIMIT_EXCEEDED;
@@ -52,14 +51,14 @@ pub(crate) fn bm25a_mcxt_create_try<'a>(
     name: &'static core::ffi::CStr,
     tracked: bool,
 ) -> Result<&'a HostMemCtx, SiftError> {
-    guarded_call(|| unsafe {
+    crate::bm25_try! {
         let raw = if tracked {
             crate::bm25::sift_mem_allocset_create(parent.as_ptr(), name.as_ptr())
         } else {
             sift_pg_sys::pg::AllocSetContextCreateInternal(parent.as_ptr().cast(), name.as_ptr(), 0, 1024, 8192).cast()
         };
         &*raw
-    })
+    }
 }
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated as bm25a_mcxt_mem_allocated;
 pub(crate) use crate::pg::externs::MemoryContextSetParent as bm25a_mcxt_set_parent;
@@ -106,24 +105,24 @@ pub(crate) fn bm25a_rel_name(rel: &HostRel) -> &str {
     unsafe { sift_pg_base::guard::cstr_or_empty(crate::pg::externs::sift_r3_host_rel_name(rel.as_ptr())) }
 }
 pub(crate) fn bm25a_rel_oid_name_try<'a>(oid: u32) -> Result<Option<&'a str>, SiftError> {
-    guarded_call(|| unsafe { sift_pg_base::guard::opt_cstr(get_rel_name(oid)) })
+    crate::bm25_try! { sift_pg_base::guard::opt_cstr(get_rel_name(oid)) }
 }
 pub(crate) fn bm25a_vis_nblocks_try(heap: &HostRel, out: &mut u32) -> Result<(), SiftError> {
-    guarded_call(|| unsafe { *out = sift_vis_nblocks(heap.as_ptr()) })
+    crate::bm25_try! { *out = sift_vis_nblocks(heap.as_ptr()) }
 }
 pub(crate) fn bm25a_rel_nblocks_try(rel: &HostRel) -> Result<u32, SiftError> {
-    guarded_call(|| unsafe { RelationGetNumberOfBlocksInFork(rel.as_ptr(), 0) })
+    crate::bm25_try! { RelationGetNumberOfBlocksInFork(rel.as_ptr(), 0) }
 }
 pub(crate) fn bm25a_datum_detoast_text_try<'a>(d: u64) -> Result<&'a sift_abi::handles::Varlena, SiftError> {
-    guarded_call(|| unsafe {
+    crate::bm25_try! {
         &*crate::pg::server::pg_detoast_datum_packed(sift_pg_sys::pg::DatumGetPointer(d as usize)).cast()
-    })
+    }
 }
 pub(crate) fn bm25a_cstring_to_text_try<'a>(
     bytes: &[u8],
     _cx: crate::pg::McxtRef<'a>,
 ) -> Result<&'a sift_abi::handles::Varlena, SiftError> {
-    guarded_call(|| unsafe { &*cstring_to_text_with_len(bytes.as_ptr().cast(), bytes.len() as c_int).cast() })
+    crate::bm25_try! { &*cstring_to_text_with_len(bytes.as_ptr().cast(), bytes.len() as c_int).cast() }
 }
 pub(crate) use crate::bm25::sift_cache_room as bm25a_ts_cache_room;
 pub(crate) use crate::bm25::sift_cache_tick as bm25a_ts_cache_tick;

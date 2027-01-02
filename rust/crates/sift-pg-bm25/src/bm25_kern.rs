@@ -265,16 +265,16 @@ pub(crate) fn bm25_one(w: f32, tf: u8, knorm: f32) -> f32 {
     let tf_f = f32::from(tf);
     w * (tf_f / (tf_f + knorm))
 }
-pub(crate) unsafe extern "C" fn expand_scalar_rs(
-    out: *mut u64,
-    mask: *const u64,
-    base: *const u64,
-    rankbits: *const u64,
-    pos: u32,
-    nwords: c_int,
-) -> c_int {
-    let nw = nwords.max(0) as usize;
-    unsafe {
+crate::bm25_c_api! {
+    pub(crate) unsafe extern "C" fn expand_scalar_rs(
+        out: *mut u64,
+        mask: *const u64,
+        base: *const u64,
+        rankbits: *const u64,
+        pos: u32,
+        nwords: c_int,
+    ) -> c_int {
+        let nw = nwords.max(0) as usize;
         let base_sl = sift_pg_base::guard::opt_slice(base, nw);
         let total: u32 = base_sl.iter().map(|b| b.count_ones()).sum();
         let rb = if total == 0 { 0 } else { (pos as usize + total as usize).div_ceil(64) };
@@ -287,15 +287,13 @@ pub(crate) unsafe extern "C" fn expand_scalar_rs(
             sift_simd::bm25::expand_pdep_scalar,
         )
     }
-}
-pub(crate) unsafe extern "C" fn knorm_scalar_rs(
-    knorm: *mut f32,
-    dl: *const *const u16,
-    mask: *const u64,
-    npages: c_int,
-    bm: *const SiftBm25,
-) {
-    unsafe {
+    pub(crate) unsafe extern "C" fn knorm_scalar_rs(
+        knorm: *mut f32,
+        dl: *const *const u16,
+        mask: *const u64,
+        npages: c_int,
+        bm: *const SiftBm25,
+    ) {
         let b = &*bm;
         let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
         for w in 0..nwords {
@@ -309,30 +307,17 @@ pub(crate) unsafe extern "C" fn knorm_scalar_rs(
             }
         }
     }
-}
-#[inline(always)]
-fn for_each_mask_bit(mask: &[u64], mut f: impl FnMut(usize, usize, usize)) {
-    for (word, &bits) in mask.iter().enumerate() {
-        let mut m = bits;
-        while m != 0 {
-            let bit = m.trailing_zeros() as usize;
-            f(word, bit, word * 64 + bit);
-            m &= m - 1;
-        }
-    }
-}
-pub(crate) unsafe extern "C" fn bm25_sel_scalar_rs(
-    scores: *mut f32,
-    mask: *const u64,
-    cand: *const u64,
-    npages: c_int,
-    tf: *const u8,
-    knorm: *const f32,
-    w: f32,
-) -> c_int {
-    let mut r = 0usize;
-    let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
-    unsafe {
+    pub(crate) unsafe extern "C" fn bm25_sel_scalar_rs(
+        scores: *mut f32,
+        mask: *const u64,
+        cand: *const u64,
+        npages: c_int,
+        tf: *const u8,
+        knorm: *const f32,
+        w: f32,
+    ) -> c_int {
+        let mut r = 0usize;
+        let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
         for_each_mask_bit(sift_pg_base::guard::opt_slice(mask, nwords), |word, bit, s| {
             if ((*cand.add(word) >> bit) & 1) != 0 {
                 let t = if tf.is_null() { 1 } else { *tf.add(r) };
@@ -340,18 +325,16 @@ pub(crate) unsafe extern "C" fn bm25_sel_scalar_rs(
             }
             r += 1;
         });
+        r as i32
     }
-    r as i32
-}
-pub(crate) unsafe extern "C" fn prune_gt_scalar_rs(
-    cand: *mut u64,
-    scores: *const f32,
-    npages: c_int,
-    thr: f32,
-) -> c_int {
-    let mut n = 0i32;
-    let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
-    unsafe {
+    pub(crate) unsafe extern "C" fn prune_gt_scalar_rs(
+        cand: *mut u64,
+        scores: *const f32,
+        npages: c_int,
+        thr: f32,
+    ) -> c_int {
+        let mut n = 0i32;
+        let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
         for word in 0..nwords {
             let mut m = *cand.add(word);
             let mut keep = m;
@@ -366,35 +349,30 @@ pub(crate) unsafe extern "C" fn prune_gt_scalar_rs(
             }
             *cand.add(word) = keep;
         }
+        n
     }
-    n
-}
-pub(crate) unsafe extern "C" fn max_merge_scalar_rs(
-    scores: *mut f32,
-    other: *const f32,
-    mask: *const u64,
-    npages: c_int,
-) {
-    let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
-    unsafe {
+    pub(crate) unsafe extern "C" fn max_merge_scalar_rs(
+        scores: *mut f32,
+        other: *const f32,
+        mask: *const u64,
+        npages: c_int,
+    ) {
+        let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
         for_each_mask_bit(sift_pg_base::guard::opt_slice(mask, nwords), |_, _, s| {
             let (a, b) = (*scores.add(s), *other.add(s));
             *scores.add(s) = if a > b { a } else { b };
         });
     }
-}
-ub_accum_slot!(pub(crate) ub_accum_scalar_rs = sift_simd::bm25::ub_accum_scalar);
-pub(crate) unsafe extern "C" fn select_gt_scalar_rs(
-    slot: *mut u16,
-    vals: *mut f32,
-    scores: *const f32,
-    mask: *const u64,
-    npages: c_int,
-    theta: f32,
-) -> c_int {
-    let mut n = 0usize;
-    let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
-    unsafe {
+    pub(crate) unsafe extern "C" fn select_gt_scalar_rs(
+        slot: *mut u16,
+        vals: *mut f32,
+        scores: *const f32,
+        mask: *const u64,
+        npages: c_int,
+        theta: f32,
+    ) -> c_int {
+        let mut n = 0usize;
+        let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
         for_each_mask_bit(sift_pg_base::guard::opt_slice(mask, nwords), |_, _, s| {
             let v = *scores.add(s);
             if v > theta {
@@ -403,22 +381,20 @@ pub(crate) unsafe extern "C" fn select_gt_scalar_rs(
                 n += 1;
             }
         });
+        n as i32
     }
-    n as i32
-}
-pub(crate) unsafe extern "C" fn attr_mask_scalar_rs(
-    mask: *mut u64,
-    row: *const u8,
-    width: c_int,
-    nslots: c_int,
-    c: *const SiftAttrCodes,
-) {
-    if width <= 0 || nslots <= 0 || mask.is_null() || row.is_null() || c.is_null() {
-        return;
-    }
-    let wbits = width as u32;
-    let lim = (1u64 << wbits) - 1;
-    unsafe {
+    pub(crate) unsafe extern "C" fn attr_mask_scalar_rs(
+        mask: *mut u64,
+        row: *const u8,
+        width: c_int,
+        nslots: c_int,
+        c: *const SiftAttrCodes,
+    ) {
+        if width <= 0 || nslots <= 0 || mask.is_null() || row.is_null() || c.is_null() {
+            return;
+        }
+        let wbits = width as u32;
+        let lim = (1u64 << wbits) - 1;
         let codes = &*c;
         let len1 = codes.hi1.wrapping_sub(codes.lo1);
         let len2 = codes.hi2.wrapping_sub(codes.lo2);
@@ -442,6 +418,18 @@ pub(crate) unsafe extern "C" fn attr_mask_scalar_rs(
         }
     }
 }
+#[inline(always)]
+fn for_each_mask_bit(mask: &[u64], mut f: impl FnMut(usize, usize, usize)) {
+    for (word, &bits) in mask.iter().enumerate() {
+        let mut m = bits;
+        while m != 0 {
+            let bit = m.trailing_zeros() as usize;
+            f(word, bit, word * 64 + bit);
+            m &= m - 1;
+        }
+    }
+}
+ub_accum_slot!(pub(crate) ub_accum_scalar_rs = sift_simd::bm25::ub_accum_scalar);
 const BM25_TABLE_SCALAR: SiftBm25Kernels = SiftBm25Kernels {
     expand: expand_scalar_rs,
     tf_decode: tf_decode_scalar_rs,

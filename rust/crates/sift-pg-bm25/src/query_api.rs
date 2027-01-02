@@ -81,32 +81,15 @@ fn check_query_bytes(bytes: &[u8], max_bytes: i64) {
     }
     crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(bytes));
 }
-pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mut SiftQuery {
-    unsafe {
+crate::bm25_c_api! {
+    pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mut SiftQuery {
         let lim = read_bm25_limits();
         let bytes = crate::guard::opt_slice(src.cast(), len.max(0) as usize);
         check_query_bytes(bytes, lim.query_bytes);
         let cx = crate::query::sift_query_context();
         core::ptr::from_mut(crate::host::unwrap_or_raise(sift_rs_query_parse(cx, bytes, &lim, is_utf8())))
     }
-}
-pub fn sift_query_parse_any<'a>(sources: &[&[u8]]) -> &'a mut SiftQuery {
-    let lim = read_bm25_limits();
-    let mut total_bytes = 0i64;
-    for &bytes in sources {
-        total_bytes += bytes.len() as i64;
-        if total_bytes > lim.query_any_bytes {
-            let args = format_args!("The queries have {} bytes, the maximum is {}.", total_bytes, lim.query_any_bytes);
-            raise_query_limit("sift query array is too long", args, "Search fewer terms or split the query.");
-        }
-        check_query_bytes(bytes, lim.query_bytes);
-        crate::host::unwrap_or_raise(crate::host::check_interrupts_err());
-    }
-    let cx = crate::query::sift_query_context();
-    crate::host::unwrap_or_raise(sift_rs_query_parse_any(cx, sources, &lim, is_utf8()))
-}
-pub unsafe extern "C" fn sift_query_analyze(raw: *const SiftQuery, a: *mut RsAnalyzer) -> *mut SiftQuery {
-    unsafe {
+    pub unsafe extern "C" fn sift_query_analyze(raw: *const SiftQuery, a: *mut RsAnalyzer) -> *mut SiftQuery {
         let lim = read_bm25_limits();
         let mut q = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
@@ -128,21 +111,57 @@ pub unsafe extern "C" fn sift_query_analyze(raw: *const SiftQuery, a: *mut RsAna
         }
         q
     }
-}
-#[cfg(feature = "host-pg")]
-pub(crate) fn sift_query_weigh<'a>(raw: &'a mut SiftQuery, names: &[&[u8]], weights: &[f64]) -> &'a mut SiftQuery {
-    let lim = read_bm25_limits();
-    crate::host::unwrap_or_raise(sift_rs_query_weigh(raw, names, weights, &lim, is_utf8()));
-    raw
-}
-pub unsafe extern "C" fn sift_query_deparse(q: *const SiftQuery) -> *mut c_char {
-    unsafe {
+    pub unsafe extern "C" fn sift_query_deparse(q: *const SiftQuery) -> *mut c_char {
         let Some(query) = q.as_ref() else {
             crate::host::raise_sift_err(sift_host::SiftError::invalid("sift_query_deparse: null query"));
         };
         let bytes = crate::host::unwrap_or_raise(sift_rs_query_deparse(query, is_utf8()));
         crate::host::unwrap_or_raise(crate::abi::host_pnstrdup(&bytes)).as_mut_ptr()
     }
+    pub unsafe extern "C" fn sift_query_match_doc(
+        q: *const SiftQuery,
+        a: *mut RsAnalyzer,
+        text: *const c_char,
+        len: c_int,
+    ) -> bool {
+        let lim = read_bm25_limits();
+        let bytes = crate::guard::opt_slice(text.cast(), len.max(0) as usize);
+        let (Some(query), Some(an)) = (q.as_ref(), a.as_ref()) else {
+            crate::host::raise_sift_err(sift_host::SiftError::invalid("sift_query_match_doc: null argument"));
+        };
+        crate::host::unwrap_or_raise(sift_rs_query_match_doc(query, an, bytes, &lim))
+    }
+    pub unsafe extern "C" fn sift_query_recheck_doc(
+        q: *const SiftQuery,
+        a: *mut RsAnalyzer,
+        text: *const c_char,
+        len: c_int,
+    ) -> bool {
+        let bytes = crate::guard::opt_slice(text.cast(), len.max(0) as usize);
+        let Some(query) = q.as_ref() else { return false };
+        sift_doc_recheck(query, sift_doc_open(a.as_ref(), bytes))
+    }
+}
+pub fn sift_query_parse_any<'a>(sources: &[&[u8]]) -> &'a mut SiftQuery {
+    let lim = read_bm25_limits();
+    let mut total_bytes = 0i64;
+    for &bytes in sources {
+        total_bytes += bytes.len() as i64;
+        if total_bytes > lim.query_any_bytes {
+            let args = format_args!("The queries have {} bytes, the maximum is {}.", total_bytes, lim.query_any_bytes);
+            raise_query_limit("sift query array is too long", args, "Search fewer terms or split the query.");
+        }
+        check_query_bytes(bytes, lim.query_bytes);
+        crate::host::unwrap_or_raise(crate::host::check_interrupts_err());
+    }
+    let cx = crate::query::sift_query_context();
+    crate::host::unwrap_or_raise(sift_rs_query_parse_any(cx, sources, &lim, is_utf8()))
+}
+#[cfg(feature = "host-pg")]
+pub(crate) fn sift_query_weigh<'a>(raw: &'a mut SiftQuery, names: &[&[u8]], weights: &[f64]) -> &'a mut SiftQuery {
+    let lim = read_bm25_limits();
+    crate::host::unwrap_or_raise(sift_rs_query_weigh(raw, names, weights, &lim, is_utf8()));
+    raw
 }
 pub fn sift_query_leaf_match(leaf: &SiftQNode, term: &[u8]) -> bool {
     crate::host::unwrap_or_raise(crate::query_match::leaf_match_inner(leaf, term, is_utf8()))
@@ -167,31 +186,4 @@ pub(crate) fn sift_doc_match(d: &mut RsDoc, n: &SiftQNode) -> bool {
 }
 pub(crate) fn sift_doc_recheck(q: &SiftQuery, d: &mut RsDoc) -> bool {
     crate::host::unwrap_or_raise(sift_rs_doc_recheck(q, d, max_term_bytes()))
-}
-pub unsafe extern "C" fn sift_query_match_doc(
-    q: *const SiftQuery,
-    a: *mut RsAnalyzer,
-    text: *const c_char,
-    len: c_int,
-) -> bool {
-    unsafe {
-        let lim = read_bm25_limits();
-        let bytes = crate::guard::opt_slice(text.cast(), len.max(0) as usize);
-        let (Some(query), Some(an)) = (q.as_ref(), a.as_ref()) else {
-            crate::host::raise_sift_err(sift_host::SiftError::invalid("sift_query_match_doc: null argument"));
-        };
-        crate::host::unwrap_or_raise(sift_rs_query_match_doc(query, an, bytes, &lim))
-    }
-}
-pub unsafe extern "C" fn sift_query_recheck_doc(
-    q: *const SiftQuery,
-    a: *mut RsAnalyzer,
-    text: *const c_char,
-    len: c_int,
-) -> bool {
-    unsafe {
-        let bytes = crate::guard::opt_slice(text.cast(), len.max(0) as usize);
-        let Some(query) = q.as_ref() else { return false };
-        sift_doc_recheck(query, sift_doc_open(a.as_ref(), bytes))
-    }
 }

@@ -25,35 +25,24 @@ pub fn sift_w_for(maxoff: u32) -> u32 {
 pub extern "C" fn sift_tf_quant(tf: u32) -> u32 {
     u32::from(tf_quant(tf.min(255) as u8))
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_blob_kind(blob: *const u8) -> c_int {
-    c_int::from(unsafe { *blob } & 0x0f)
-}
-pub fn sift_rs_blob_n(blob: &[u8]) -> Result<u32, &'static core::ffi::CStr> {
-    if blob[0] as c_int & 0x0f == SIFT_GROUPED {
-        return Ok(ld32(&blob[4..]));
+crate::bm25_c_api! {
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_blob_kind(blob: *const u8) -> c_int {
+        c_int::from(*blob & 0x0f)
     }
-    get_varint_padded(&blob[2..]).map(|(n, _)| n as u32)
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_encode_bound(n: u32) -> usize {
-    40 + (n as usize) * 112
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_blob_check(blob: *const u8, len: usize) -> *const c_char {
-    let data = unsafe { crate::guard::opt_slice(blob, len) };
-    check_blob_cstr(data).map_or(ptr::null(), |m| m.as_ptr())
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_encode(
-    t: *const u64,
-    tf: *const u8,
-    ub: *const u8,
-    n: u32,
-    o: *const SiftEncOpts,
-    out: *mut u8,
-) -> usize {
-    unsafe {
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_blob_check(blob: *const u8, len: usize) -> *const c_char {
+        check_blob_cstr(crate::guard::opt_slice(blob, len)).map_or(ptr::null(), |m| m.as_ptr())
+    }
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_encode(
+        t: *const u64,
+        tf: *const u8,
+        ub: *const u8,
+        n: u32,
+        o: *const SiftEncOpts,
+        out: *mut u8,
+    ) -> usize {
         let opts = if o.is_null() { SiftEncOpts::default() } else { *o };
         let enc_opts = encode_opts_from_c(opts);
         let nu = n as usize;
@@ -67,9 +56,19 @@ pub unsafe extern "C" fn sift_encode(
         sift_pg_base::guard::opt_slice_mut(out, encoded.len()).copy_from_slice(&encoded);
         encoded.len()
     }
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_keylist_encode(t: *const u64, n: u32, out: *mut u8) -> usize {
+        let o = SiftEncOpts { kind: SIFT_LIST, ..SiftEncOpts::default() };
+        sift_encode(t, ptr::null(), ptr::null(), n, &o, out)
+    }
+}
+pub fn sift_rs_blob_n(blob: &[u8]) -> Result<u32, &'static core::ffi::CStr> {
+    if blob[0] as c_int & 0x0f == SIFT_GROUPED {
+        return Ok(ld32(&blob[4..]));
+    }
+    get_varint_padded(&blob[2..]).map(|(n, _)| n as u32)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_keylist_encode(t: *const u64, n: u32, out: *mut u8) -> usize {
-    let o = SiftEncOpts { kind: SIFT_LIST, ..SiftEncOpts::default() };
-    unsafe { sift_encode(t, ptr::null(), ptr::null(), n, &o, out) }
+pub extern "C" fn sift_encode_bound(n: u32) -> usize {
+    40 + (n as usize) * 112
 }

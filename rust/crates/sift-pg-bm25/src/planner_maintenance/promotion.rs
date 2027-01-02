@@ -29,8 +29,8 @@ use sift_bm25::wbuf_pack::pack_sorted_doc;
 use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, merge_runs};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_META_BM25_64BIT};
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::pages::Runs;
-use sift_pg_base::pg::{McxtRef, guard};
 use sift_pg_sys::pg;
 
 pub(super) fn now() -> i64 {
@@ -64,7 +64,7 @@ impl<'t> GatheredDocs<'t> {
         // SAFETY: the index is open.
         let fields = index_analyzer_config(index)?.nfields.max(0) as usize;
         // SAFETY: the index is open.
-        let large = guard(|| unsafe { sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) })?;
+        let large = crate::pg_guard! { sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) }?;
         let work = IndexWorkspace { budget, arena: None, columns: TableColumns::open(index, cx)?, progress: None };
         let attributes = work.layout();
         let spec = segment_spec(0, large, fields, attributes, positions, score.k1, score.b);
@@ -103,7 +103,7 @@ impl<'t> GatheredDocs<'t> {
             return Ok(None);
         }
         // SAFETY: the index is open.
-        let generation = guard(|| unsafe { sift_store_new_gen(index.as_ptr()) })?;
+        let generation = crate::pg_guard! { sift_store_new_gen(index.as_ptr()) }?;
         let (spec, pages) = (SegmentSpec { generation, ..self.spec }, TargetPages::new(target));
         let written = if self.runs.is_empty() {
             self.buffer.write(pages, spec, &self.work)
@@ -195,7 +195,7 @@ pub(super) fn promote(index: &TextIndex, writer: &HostWriteTarget, sealed: &Sift
         let budget = Budget::new(c"bm25_promote", cx)?;
         let entry = ptr::from_ref(sealed).cast();
         // SAFETY: the index is open, and the list of extents lives in `cx`, which is current.
-        let (extents, count, bytes) = guard(|| unsafe {
+        let (extents, count, bytes) = crate::pg_guard! {
             vacuum_delay_point(false);
             sift_lane_flag_sealed(index, &(*sealed).into(), false);
             let mut count = 0;
@@ -204,7 +204,7 @@ pub(super) fn promote(index: &TextIndex, writer: &HostWriteTarget, sealed: &Sift
             let bytes = blocks.sum::<u64>() * BLCKSZ as u64;
             sift_wt_expect(writer.as_ptr(), bytes);
             (extents, count, bytes)
-        })?;
+        }?;
         let start = now();
         let memory = sift_mem_maint_kb() as u64 * 1024;
         // SAFETY: reads a setting of this backend.
@@ -228,7 +228,7 @@ pub(super) fn promote(index: &TextIndex, writer: &HostWriteTarget, sealed: &Sift
         budget.check()?;
         drop(docs);
         // SAFETY: the new segment is complete, and nothing reads the write buffer again.
-        guard(|| unsafe {
+        crate::pg_guard! {
             sift_wt_finish(writer.as_ptr());
             sift_maint_replace(
                 index.as_ptr(),
@@ -242,7 +242,7 @@ pub(super) fn promote(index: &TextIndex, writer: &HostWriteTarget, sealed: &Sift
                 start,
                 sealed.ndocs as i64,
             );
-        })?;
+        }?;
         Ok(())
     })
 }

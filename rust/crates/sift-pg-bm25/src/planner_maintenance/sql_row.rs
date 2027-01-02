@@ -4,7 +4,6 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::guard;
 
 const MAX_COLUMNS: usize = 20;
 
@@ -94,7 +93,7 @@ pub(super) struct ResultSet<'a> {
 impl<'a> ResultSet<'a> {
     pub(super) fn begin(call: &'a HostCallInfo) -> Result<Self, SiftError> {
         // SAFETY: the call is running.
-        guard(|| unsafe { InitMaterializedSRF(call.as_ptr(), 0) })?;
+        crate::pg_guard! { InitMaterializedSRF(call.as_ptr(), 0) }?;
         Ok(Self { call })
     }
 

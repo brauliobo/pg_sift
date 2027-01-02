@@ -20,7 +20,7 @@ use sift_pg_base::sys::pg_layout;
 use sift_pg_sys::pg::{GetDefaultOpClass, get_tablespace_page_costs};
 pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftError> {
     let mut result: Strategy = Default::default();
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let oc = GetDefaultOpClass(datatype as u32, BTREE_AM_OID);
         result.valid = oc != 0;
         if result.valid {
@@ -30,7 +30,7 @@ pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftErr
             result.strategy = i64::from(st);
             result.negated = neg != 0 && get_op_opfamily_strategy(neg, fam) == BTEQUAL_STRAT;
         }
-    })?;
+    }?;
     Ok(result)
 }
 pg_function!(element_type(oid: u64) -> u64 => u64::from(get_element_type(oid as u32)));
@@ -100,7 +100,7 @@ pub(super) fn estimate_src(queries: PlanList<'_>, index: u64, tablespace: u64) -
 }
 pub(super) fn any_array(queries: PlanList<'_>) -> Result<bool, SiftError> {
     for q in queries.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
-        if pg_try(|| unsafe { get_element_type(exprType(q)) })? != 0 {
+        if crate::bm25_try! { get_element_type(exprType(q)) }? != 0 {
             return Ok(true);
         }
     }
@@ -117,20 +117,20 @@ pub(super) fn divisor(workers: i64) -> Result<f64, SiftError> {
     pg_try(|| crate::bm25::sift_par_divisor(workers as c_int))
 }
 pub(super) fn add_plan(rel: PlanRel<'_>, path: PlanNode<'_>, partial: bool) -> Result<(), SiftError> {
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         if partial {
             add_partial_path(rel.as_ptr().cast(), path.as_ptr().cast());
         } else {
             add_path(rel.as_ptr().cast(), path.as_ptr().cast());
         }
-    })
+    }
 }
 pg_function!(groups<'a>(root: PlanRoot<'a>, exprs: PlanList<'a>, rows: f64) -> f64 =>
     clamp_row_est(estimate_num_groups(root.as_ptr().cast(), exprs.as_ptr().cast(), rows, ptr::null_mut(), ptr::null_mut())));
 pg_function!(actual_clauses<'a>(clauses: PlanList<'a>) -> PlanList<'a> => PlanList::from_raw(extract_actual_clauses(clauses.as_ptr().cast(), false).cast()));
 pg_function!(sift_table(oid: u64) -> bool => bm25a_relid_is_sift_table(oid as u32));
 pub(super) fn append_target<'a>(targets: PlanList<'a>, expr: PlanNode<'a>) -> Result<PlanList<'a>, SiftError> {
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let targets_p = targets.as_ptr().cast();
         let len = targets.len();
         let out = if tlist_member(expr.as_ptr().cast(), targets_p).is_null() {
@@ -142,7 +142,7 @@ pub(super) fn append_target<'a>(targets: PlanList<'a>, expr: PlanNode<'a>) -> Re
             targets_p
         };
         PlanList::from_raw(out.cast())
-    })
+    }
 }
 pub(super) fn score_in_merge_returning() -> SiftError {
     PgError::new(SqlState::FEATURE_NOT_SUPPORTED, "sift.score() is not available in the RETURNING of MERGE")

@@ -9,7 +9,6 @@ use crate::bm25::{
 };
 use crate::runs::RunSpool;
 
-use crate::dispatch::host_try;
 use crate::host::unwrap_or_raise;
 use crate::livebounds_api::CSiftLive2BoundsHdr;
 use crate::seg_abi::{CSiftLive, CSiftLive2HeaderData, CSiftSegment, CSiftStreamReader, SIFT_MAX_FIELDS};
@@ -179,7 +178,7 @@ pub(crate) fn pg_segcache_get_sr(
     mcxt: Option<&sift_abi::HostMemCtx>,
 ) -> Result<Cached, SiftError> {
     let (mut obj, mut pin) = (ptr::null_mut(), ptr::null_mut());
-    let hit = host_try(|| unsafe {
+    let hit = crate::bm25_try! {
         #[cfg(feature = "host-pg")]
         {
             crate::entry::cache_api::sift_segcache_get(
@@ -196,7 +195,7 @@ pub(crate) fn pg_segcache_get_sr(
         {
             embed_segcache_get(sr, kind, id, size, crate::host::context_ptr(mcxt), &mut obj, &mut pin)
         }
-    })?;
+    }?;
     Ok(Cached { hit, obj, handle: core::ptr::NonNull::new(pin).map(CachePin) })
 }
 #[inline]
@@ -242,7 +241,7 @@ pub(crate) fn relation_locator(rel: &HostRel) -> Option<&CRelFileLocator> {
 }
 #[inline]
 fn cache_state() -> crate::dispatch::Bm25Cache {
-    unsafe { unwrap_or_raise(crate::dispatch::Bm25Cache::default().try_run()) }
+    crate::bm25_unwrap! {crate::dispatch::Bm25Cache::default().try_run()}
 }
 #[inline]
 pub(crate) fn pg_cache_limit_bytes() -> usize {
@@ -299,7 +298,7 @@ pub(crate) use crate::entry::misc_api::index_analyzer_config;
 pub(crate) fn index_analyzer_config(index: &HostRel) -> Result<SiftAnalyzerConfig, SiftError> {
     let mut config = SiftAnalyzerConfig::default();
     // SAFETY: the host fills in the options of its index.
-    unsafe { host_try(|| embed_analyzer_config_from_index(index.as_ptr(), &raw mut config)) }?;
+    crate::bm25_try! {embed_analyzer_config_from_index(index.as_ptr(), &raw mut config)}?;
     Ok(config)
 }
 #[inline]
@@ -330,5 +329,5 @@ pub(crate) fn pg_budget_check_label(
     what: &core::ffi::CStr,
     guc: &core::ffi::CStr,
 ) -> Result<(), SiftError> {
-    unsafe { host_try(|| bm25_budget_check(bytes, limit_kb, what.as_ptr(), guc.as_ptr(), ptr::null())) }
+    crate::bm25_try! {bm25_budget_check(bytes, limit_kb, what.as_ptr(), guc.as_ptr(), ptr::null())}
 }

@@ -187,13 +187,13 @@ impl Prober {
 impl Drop for Prober {
     fn drop(&mut self) {
         let state = &self.state;
-        let _ = guarded_call(|| unsafe {
+        let _ = crate::bm25_try! {
             if !state.fetch.is_null() {
                 sift_pg_sys::pg::table_index_fetch_end(state.fetch);
             }
             ExecDropSingleTupleTableSlot(state.slot);
             FreeExecutorState(state.estate);
-        });
+        };
     }
 }
 struct DirSnapshotInfo {
@@ -367,7 +367,7 @@ fn unique_check_impl(
     layout: u32,
 ) -> Result<bool, SiftError> {
     let (lock_blk, lock_off) = key_lock_tid(key);
-    let fetch = guarded_call(|| unsafe { sift_pg_sys::pg::table_index_fetch_begin(p.heap().as_ptr().cast()) })?;
+    let fetch = crate::bm25_try! { sift_pg_sys::pg::table_index_fetch_begin(p.heap().as_ptr().cast()) }?;
     p.state.fetch = fetch;
     let probe_res = with_current(|parent| {
         let attempt_cx = child_context(parent, c"sift unique attempt")?;
@@ -391,10 +391,10 @@ fn unique_check_impl(
         probe_locked(&mut host)
     });
     p.state.fetch = ptr::null_mut();
-    let closed = guarded_call(|| unsafe {
+    let closed = crate::bm25_try! {
         sift_pg_sys::pg::ExecClearTuple(p.state.slot.cast());
         sift_pg_sys::pg::table_index_fetch_end(fetch);
-    });
+    };
     let duplicated = probe_res?;
     closed?;
     if check == UNIQUE_CHECK_EXISTING {

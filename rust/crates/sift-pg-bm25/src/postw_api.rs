@@ -96,7 +96,7 @@ impl PostingHost<'_> {
     }
     #[inline]
     fn raw_io(&mut self, sub: i64, data: &[u8]) -> Result<(), SiftError> {
-        crate::host::call_host(|eb| unsafe {
+        crate::bm25_call_host!(eb, {
             pg_leaf!(
                 crate::dispatch::Bm25Spool;
                 i0: sub,
@@ -135,7 +135,7 @@ impl PostwHost for PostingHost<'_> {
 
     fn sw_write_spool32(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
         let spool = self.output.spool.opened(slot)?.spool().as_ptr();
-        crate::host::call_host(|eb| unsafe {
+        crate::bm25_call_host!(eb, {
             pg_leaf!(crate::dispatch::Bm25Spool; i0: 0, p0: self.output.sw, p1: spool).with_status(eb).0
         })?;
         core::mem::forget(self.output.spool.taken(slot)?);
@@ -207,7 +207,7 @@ impl PostwHost for PostingHost<'_> {
 
     fn ks_spool_gate(&mut self) -> Result<(), SiftError> {
         // SAFETY: invokes host spool gate check.
-        crate::host::call_host(|eb| unsafe { pg_leaf!(crate::dispatch::Bm25Spool; i0: 1).call(eb) })
+        crate::bm25_call_host!(eb, { pg_leaf!(crate::dispatch::Bm25Spool; i0: 1).call(eb) })
     }
 
     fn ks_read_begin(&mut self) -> Result<(), SiftError> {

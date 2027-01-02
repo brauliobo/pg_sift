@@ -1,7 +1,7 @@
 use super::directory::IndexDirectory;
 use super::host;
 use super::open_segment::TextSegment;
-use super::pg_syms::{bm25a_rel_must_exist, pg_try};
+use super::pg_syms::bm25a_rel_must_exist;
 use super::sql_open::{open_inspected, with_index};
 use super::wbuf_open::{header_payload, index_pages, read_summary_from_page, write_summary_to_page};
 use super::wread::{WbufReader, wbuf_verify};
@@ -396,13 +396,13 @@ pub(super) fn verify_index(
     heap: bool,
 ) -> Result<(), SiftError> {
     // SAFETY: the functions take no other pointers than names.
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         sift_inspect_expect(bm25a_rel_must_exist(oid), c"sift".as_ptr(), ptr::null());
         sift_check_maintain(oid);
-    })?;
+    }?;
     let index = open_inspected(oid, None)?;
     // SAFETY: the function takes no pointers.
-    pg_try(|| unsafe { sift_check_maintain(oid) })?;
+    crate::bm25_try! { sift_check_maintain(oid) }?;
     let mut seen: Option<VerifyCtx> = None;
     // SAFETY: the caller's; the index is open and the state lives as long as the call.
     unsafe {

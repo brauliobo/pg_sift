@@ -51,10 +51,10 @@ impl<'a> IndexState<'a> {
     }
 
     pub(super) fn plan(&mut self, query: &[u8]) -> Result<SearchPlan<'_>, SiftError> {
-        let plan = guard(|| unsafe {
+        let plan = crate::pg_guard! {
             let parsed = core::ptr::from_mut(self.state.query(query)).cast();
             bind_plan(self.state, &[&*parsed], 0, None, None)
-        })??;
+        }??;
         Ok(SearchPlan { plan })
     }
     pub(super) fn analyzer(&self) -> Result<ValueAnalyzer, SiftError> {
@@ -101,7 +101,7 @@ impl SearchPlan<'_> {
         let mut readable = ReadableRows::open(relations, cx)?;
         let visibility = core::ptr::from_mut(rows.visibility());
         let found = cx.switch(|| {
-            guard(|| unsafe {
+            crate::pg_guard! {
                 crate::count::pages_from(
                     self.plan,
                     &mut *visibility,
@@ -118,7 +118,7 @@ impl SearchPlan<'_> {
                         None => emit(block, mask),
                     },
                 )
-            })
+            }
         })??;
         let found = match readable {
             Some(reader) => reader.finish(emit)?,

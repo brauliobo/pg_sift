@@ -45,14 +45,14 @@ impl<'a> ByteSort<'a> {
         };
         let sort = cx.switch(|| {
             // SAFETY: the operator sorts the type, and the sort lives in the context that is current.
-            guard(|| unsafe {
+            crate::pg_guard! {
                 let coordinate = ptr::null_mut();
                 let sort = pg::tuplesort_begin_datum(BYTEAOID, BYTEA_LESS_OP, 0, false, memory_kb, coordinate, options);
                 if let Reads::First(count) = reads {
                     pg::tuplesort_set_bound(sort, count);
                 }
                 sort
-            })
+            }
         })?;
         let sort = ptr::NonNull::new(sort).ok_or_else(|| sift_host::SiftError::invariant("missing byte sort"))?;
         Ok(Self { sort, record: PgVec::new_in(cx) })
@@ -71,12 +71,12 @@ impl<'a> ByteSort<'a> {
         self.record.extend_from_slice(bytes)?;
         let record = pg::PointerGetDatum(self.record.as_ptr());
         // SAFETY: the sort copies the value, which starts at the start of an aligned chunk.
-        guard(|| unsafe { pg::tuplesort_putdatum(self.sort.as_ptr(), record, false) })
+        crate::pg_guard! { pg::tuplesort_putdatum(self.sort.as_ptr(), record, false) }
     }
 
     pub(crate) fn finish(self) -> Result<SortedBytes<'a>, PgError> {
         // SAFETY: this value owns the sort, which has not been performed yet.
-        guard(|| unsafe { pg::tuplesort_performsort(self.sort.as_ptr()) })?;
+        crate::pg_guard! { pg::tuplesort_performsort(self.sort.as_ptr()) }?;
         Ok(SortedBytes(self))
     }
 }
@@ -123,11 +123,11 @@ impl SortedBytes<'_> {
     /// Needs [`Reads::Again`].
     pub(crate) fn peek(&mut self, mut visit: impl FnMut(&[u8]) -> bool) -> Result<(), PgError> {
         // SAFETY: no record of the sort is borrowed.
-        guard(|| unsafe {
+        crate::pg_guard! {
             pg::tuplesort_markpos(self.0.sort.as_ptr());
             while self.next_record().is_some_and(&mut visit) {}
             pg::tuplesort_restorepos(self.0.sort.as_ptr());
-        })
+        }
     }
 
     /// Passes the next `limit` records to `visit`, which can raise an error.
@@ -145,7 +145,7 @@ impl SortedBytes<'_> {
     /// Makes the first record the next one again. Needs [`Reads::Again`].
     pub(crate) fn rewind(&mut self) -> Result<(), PgError> {
         // SAFETY: no record of the sort is borrowed.
-        guard(|| unsafe { pg::tuplesort_rescan(self.0.sort.as_ptr()) })
+        crate::pg_guard! { pg::tuplesort_rescan(self.0.sort.as_ptr()) }
     }
 
     pub(crate) fn space(&self) -> SortSpace {

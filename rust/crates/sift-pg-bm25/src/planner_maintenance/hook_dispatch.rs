@@ -13,7 +13,7 @@ use crate::planner_maintenance::pg_syms::{
     BufferGetBlockNumber, adjust_appendrel_attrs_multilevel, bm25_pg_tbm_calculate_entries, bms_add_member,
     bms_membership, clamp_row_est, compute_bitmap_pages, compute_parallel_worker, cost_bitmap_tree_node,
     deconstruct_array, fmgr_info, get_op_opfamily_strategy, get_opfamily_proc, get_sortgroupclause_expr,
-    get_typlenbyvalalign, lappend, list_member, pg_try,
+    get_typlenbyvalalign, lappend, list_member,
 };
 use sift_pg_base::pg::borrow::PgRefOpt;
 
@@ -61,7 +61,7 @@ fn ensure_join_sources(rt: PlanRoot<'_>) -> Result<JoinSourcesCache, SiftError> 
     {
         return Ok(cur);
     }
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let rt_info = host::root_rels(rt_p);
         let planner_cxt = rt_info.context;
         let arr_size = rt_info.size as usize;
@@ -94,7 +94,7 @@ fn ensure_join_sources(rt: PlanRoot<'_>) -> Result<JoinSourcesCache, SiftError> 
         let entry = JoinSourcesCache { root: rt_p, scored, op_rels: op_rels.cast(), aggregate };
         JS_CACHE.with(|cell| *cell.borrow_mut() = Some(entry));
         Ok(entry)
-    })?
+    }?
 }
 pub(super) struct BufferOptions {
     pub narrow: bool,
@@ -102,7 +102,7 @@ pub(super) struct BufferOptions {
     pub fields: bool,
 }
 pub(super) fn buffer_options(index: &TextIndex) -> Result<BufferOptions, SiftError> {
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let inf = host::wbuf_options(index);
         let mut pos = sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) && inf.positions;
         if pos {
@@ -113,22 +113,22 @@ pub(super) fn buffer_options(index: &TextIndex) -> Result<BufferOptions, SiftErr
             .keyword;
         }
         BufferOptions { narrow: inf.narrow, positions: pos, fields: inf.fields }
-    })
+    }
 }
 pub(super) fn release_block(buffer: i64) -> Result<u64, SiftError> {
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let buf = buffer as i32;
         let block = u64::from(BufferGetBlockNumber(buf));
         UnlockReleaseBuffer(buf);
         block
-    })
+    }
 }
 pub(super) fn index_correlation(
     root: PlanRoot<'_>,
     relation: PlanRel<'_>,
     index: PlanIndex<'_>,
 ) -> Result<f64, SiftError> {
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let inf = host::index_key(root.as_ptr().cast(), relation.as_ptr().cast(), index.as_ptr().cast());
         let ii_info = host::idx_info(index);
         let mut corr = 0.0f64;
@@ -145,7 +145,7 @@ pub(super) fn index_correlation(
             }
         }
         corr
-    })
+    }
 }
 pub(super) struct BitmapCost<'a> {
     pub pages: f64,
@@ -162,7 +162,7 @@ pub(super) fn bitmap_cost<'a>(
     relation: PlanRel<'a>,
     path: PlanNode<'a>,
 ) -> Result<BitmapCost<'a>, SiftError> {
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let (root_p, rel_p) = (root.as_ptr().cast(), relation.as_ptr().cast());
         let rinf = host::rel_stats(rel_p);
         let bmqual = host::node_info(path.as_ptr().cast()).child;
@@ -180,7 +180,7 @@ pub(super) fn bitmap_cost<'a>(
             selectivity: bsel,
             rows: clamp_row_est(bsel * rinf.tuples),
         }
-    })
+    }
 }
 #[derive(Default)]
 pub(super) struct QualRange {
@@ -192,7 +192,7 @@ pub(super) struct QualRange {
 }
 pub(super) fn qual_range(index: PlanIndex<'_>, clause: PlanNode<'_>) -> Result<QualRange, SiftError> {
     let mut result: QualRange = Default::default();
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let inf = host::qual_info(index.as_ptr().cast(), clause.as_ptr().cast());
         result.valid = false;
         if !inf.valid {
@@ -242,7 +242,7 @@ pub(super) fn qual_range(index: PlanIndex<'_>, clause: PlanNode<'_>) -> Result<Q
         result.min = mn as u64;
         result.max = mx as u64;
         result.valid = any;
-    })?;
+    }?;
     Ok(result)
 }
 pub(super) fn adjust_attrs<'a>(
@@ -250,15 +250,15 @@ pub(super) fn adjust_attrs<'a>(
     node: PlanNode<'a>,
     rel: PlanRel<'a>,
 ) -> Result<PlanNode<'a>, SiftError> {
-    let out = pg_try(|| unsafe {
+    let out = crate::bm25_try! {
         let tp = host::rel_stats(rel.as_ptr().cast()).parent;
         adjust_appendrel_attrs_multilevel(root.as_ptr().cast(), node.as_ptr().cast(), rel.as_ptr().cast(), tp.cast())
-    })?;
+    }?;
     // SAFETY: `adjust_appendrel_attrs_multilevel` returns a live adjusted node.
     unsafe { plan_live(out) }
 }
 pub(super) fn parallel_workers(rel: PlanRel<'_>, index: PlanIndex<'_>) -> Result<i64, SiftError> {
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let ii_info = host::idx_info(index);
         let guc = host::settings();
         i64::from(compute_parallel_worker(
@@ -267,23 +267,23 @@ pub(super) fn parallel_workers(rel: PlanRel<'_>, index: PlanIndex<'_>) -> Result
             ii_info.pages as f64,
             guc.max_parallel_workers_per_gather,
         ))
-    })
+    }
 }
 pub(super) fn add_target(path: PlanNode<'_>, expr: PlanNode<'_>) -> Result<(), SiftError> {
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let pt = host::inspect_target(path.as_ptr().cast(), false);
         if !list_member(pt.exprs, expr.as_ptr().cast()) {
             let target = if pt.shared { host::inspect_target(path.as_ptr().cast(), true).target } else { pt.target };
             crate::planner_maintenance::pg_syms::add_column_to_pathtarget(target.cast(), expr.as_ptr().cast(), 0);
         }
-    })
+    }
 }
 pub(super) fn rewrite_returning(plan: PlanNode<'_>) -> Result<(), SiftError> {
     let plan_p = plan.as_ptr().cast();
     let mut out = ptr::null_mut();
     for rl in host::node_info(plan_p).lists_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
         let m = host::mutate_returning(plan_p, rl)?;
-        out = pg_try(|| unsafe { lappend(out, m) })?;
+        out = crate::bm25_try! { lappend(out, m) }?;
     }
     host::set_returning(plan_p, out.cast());
     Ok(())
@@ -322,10 +322,10 @@ pub(super) fn group_keys<'a>(
 ) -> Result<RankGroupKeys<'a>, SiftError> {
     let mut result = RankGroupKeys::default();
     let info = host::agg_query(root.as_ptr().cast(), input.as_ptr().cast(), output.as_ptr().cast());
-    if !info.eligible || pg_try(|| unsafe { bms_membership(info.relids) })? != pg_layout().bms_singleton {
+    if !info.eligible || crate::bm25_try! { bms_membership(info.relids) }? != pg_layout().bms_singleton {
         return Ok(result);
     }
-    let gexprs = pg_try(|| unsafe {
+    let gexprs = crate::bm25_try! {
         let mut gexprs = ptr::null_mut();
         for sgc in PlanList::from_raw(info.group.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
             let ge = get_sortgroupclause_expr(sgc.cast(), info.targets);
@@ -335,7 +335,7 @@ pub(super) fn group_keys<'a>(
             gexprs = lappend(gexprs, ge.cast());
         }
         Some(gexprs)
-    })?;
+    }?;
     let Some(gexprs) = gexprs else {
         return Ok(result);
     };
@@ -383,7 +383,7 @@ pub(super) fn sample(
     shared: Option<&crate::index_access::shared_build::BuildShare>,
     slot: i64,
 ) -> Result<(), SiftError> {
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         let local = context.map_or(0, |cx| MemoryContextMemAllocated(cx.as_ptr().cast(), true));
         if let Some(tracker) = tracker {
             crate::bm25::sift_memtrack_note(core::ptr::from_ref(tracker).cast_mut().cast(), local);
@@ -394,7 +394,7 @@ pub(super) fn sample(
             (local.saturating_add(1023) / 1024).min(i32::MAX as usize) as u64,
             slot,
         );
-    })
+    }
 }
 /// The rows that an array of `tid` names.
 ///
@@ -416,7 +416,7 @@ pub(super) fn array_tids(array: PgRef<'_, sift_pg_sys::pg::ArrayType>) -> Result
 #[cfg(feature = "testing")]
 pub(super) fn text_datum(text: &str) -> Result<u64, SiftError> {
     // SAFETY: `text` holds `text.len()` readable UTF-8 bytes copied by `cstring_to_text_with_len`.
-    pg_try(|| unsafe {
+    crate::bm25_try! {
         crate::pg::server::cstring_to_text_with_len(text.as_ptr().cast(), text.len() as c_int) as usize as u64
-    })
+    }
 }

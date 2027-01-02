@@ -227,7 +227,7 @@ impl<'r> BuildRow<'r> {
         let limit = bm25a_max_alloc_size() - bm25a_varhdrsz();
         let mut texts = [ptr::null_mut::<varlena>(); INDEX_MAX_KEYS];
         // SAFETY: every text is a detoasted value, and the new chunk has room for all of them.
-        let joined = guard(|| unsafe {
+        let joined = crate::pg_guard! {
             let mut length = self.values.len().saturating_sub(1);
             for (text, key) in texts.iter_mut().zip(self.keys()) {
                 if let Some(key) = key {
@@ -258,7 +258,7 @@ impl<'r> BuildRow<'r> {
                 }
             }
             Ok(&*document.cast())
-        })?;
+        }?;
         joined.map_err(|length| self.too_long(length, limit))
     }
 
@@ -292,7 +292,7 @@ impl<'r> BuildRow<'r> {
 #[cold]
 fn no_hash(type_id: Oid) -> PgError {
     // SAFETY: the name is a string in the current context.
-    match guard(|| unsafe { opt_cstr_bytes(pg::format_type_be(type_id)) }) {
+    match crate::pg_guard! { opt_cstr_bytes(pg::format_type_be(type_id)) } {
         Err(error) => error,
         Ok(name) => PgError::new(
             UNDEFINED_FUNCTION,
@@ -342,10 +342,10 @@ impl<'r> IndexedValue<'r> {
         };
         // SAFETY: as in `text`.
         scratch.switch(|| {
-            guard(|| unsafe {
+            crate::pg_guard! {
                 let string = pg::OutputFunctionCall(output.get(), self.value);
                 (opt_cstr_bytes(string), pg::GetMemoryChunkSpace(string.cast()))
-            })
+            }
         })
     }
 

@@ -37,7 +37,7 @@
 5	fn	count_row
 3	fn	dl_row_bytes_pack
 4	fn	eval_index_k1_b
-16	fn	expand_pdep_avx2
+15	fn	expand_scalar_rs
 3	fn	free
 14	fn	from
 3	fn	header_add_fields
@@ -51,7 +51,7 @@
 4	fn	live_docs
 6	fn	match_text_impl
 8	fn	max_merge_avx2
-9	fn	max_merge_scalar_rs
+8	fn	max_merge_scalar_rs
 4	fn	pg_lz4_decompress
 8	fn	pg_mcxt_delete
 4	fn	progress_write
@@ -63,7 +63,6 @@
 3	fn	seg_note_stream_docs
 2	fn	shared
 6	fn	shared
-10	fn	sift_cur_or
 3	fn	sift_deadkeys_clear
 4	fn	sift_deadkeys_note
 2	fn	skip

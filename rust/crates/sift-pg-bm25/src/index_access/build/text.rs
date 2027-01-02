@@ -12,7 +12,7 @@ use sift_bm25::build_plan::{ValueHost, decode_tsvector};
 use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgError;
-use sift_pg_base::pg::{McxtOps, McxtRef, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg::{SpillFile, SpillPos};
 use sift_pg_base::sys::pg;
 
@@ -172,11 +172,11 @@ impl JsonbWalkHost for ValueText<'_, '_> {
         let bytes = unsafe { opt_slice_mut(number.as_mut_ptr().cast::<u8>(), len.max(0) as usize) };
         self.value.read_at(off, bytes)?;
         // SAFETY: the walk finds this whole numeric in a jsonb value, and the copy is aligned.
-        let digits = guard(|| unsafe {
+        let digits = crate::pg_guard! {
             let number = pg::PointerGetDatum(number.as_ptr());
             let digits = pg::DirectFunctionCall1Coll(Some(pg::numeric_out), pg::InvalidOid, number);
             opt_cstr_bytes(pg::DatumGetPointer(digits))
-        })?;
+        }?;
         let written = self.text.write(digits);
         bm25a_mem_sample();
         // SAFETY: the output function allocated the string, which nobody else has.

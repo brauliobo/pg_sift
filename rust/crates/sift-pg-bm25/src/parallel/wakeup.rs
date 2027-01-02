@@ -7,7 +7,7 @@ pub(super) use host::ThreadWakeup as Wakeup;
 mod host {
     use core::cell::UnsafeCell;
     use sift_host::SiftError;
-    use sift_pg_base::pg::guard;
+
     use sift_pg_sys::pg;
 
     /// Wakes the participants that wait for a change of the shared state.
@@ -34,7 +34,7 @@ mod host {
                 return Ok(value);
             }
             // SAFETY: the variable locks itself; an error leaves the sleep to the abort of the transaction.
-            Ok(guard(|| unsafe {
+            Ok(crate::pg_guard! {
                 pg::ConditionVariablePrepareToSleep(self.0.get());
                 loop {
                     if let Some(value) = ready() {
@@ -43,7 +43,7 @@ mod host {
                     }
                     pg::ConditionVariableSleep(self.0.get(), pg::WAIT_EVENT_PARALLEL_FINISH as _);
                 }
-            })?)
+            }?)
         }
     }
 }

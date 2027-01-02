@@ -32,12 +32,6 @@ pub fn validate_fields(names: &[u8]) -> Result<(), SiftError> {
     })
 }
 
-/// Checks the option `fields` of an index.
-pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
-    // SAFETY: the caller passes the value of the option.
-    unwrap_or_raise(validate_fields(unsafe { c_str_bytes(names) }));
-}
-
 /// The analyzer options of an index whose sections are `fields`, or those of the options.
 ///
 /// # Safety
@@ -46,10 +40,10 @@ pub(crate) fn config_of_options(
     options: Option<&sift_abi::handles::SiftOptions>,
     fields: Option<&[u8]>,
 ) -> Result<SiftAnalyzerConfig, SiftError> {
-    let opts = unsafe {
-        pg_leaf!(crate::dispatch::Bm25Encoding; i0: 5, p0: options.map_or(core::ptr::null_mut(), sift_abi::handles::SiftOptions::as_ptr)).try_run()?
+    let (opts, stemmer, own_fields) = unsafe {
+        let opts = pg_leaf!(crate::dispatch::Bm25Encoding; i0: 5, p0: options.map_or(core::ptr::null_mut(), sift_abi::handles::SiftOptions::as_ptr)).try_run()?;
+        (opts, c_str_bytes(opts.p1.cast()), c_str_bytes(opts.p2.cast()))
     };
-    let (stemmer, own_fields) = unsafe { (c_str_bytes(opts.p1.cast()), c_str_bytes(opts.p2.cast())) };
     let mut config = SiftAnalyzerConfig::new(opts.b0, opts.b1);
     config.set_stemmer(stemmer);
     if config.stemmer == SIFT_STEM_TS && !opts.b2 {
@@ -74,17 +68,57 @@ pub(crate) fn field_term(field: u8, word: &[u8]) -> Vec<u8> {
     term_encode_field_lim(field, word, is_utf8(), (max_term_bytes().max(1) as usize).min(SIFT_MAX_TERM_BYTES))
 }
 
-pub unsafe extern "C" fn sift_analyzer_config_from_options(
-    options: *const sift_abi::handles::SiftOptions,
-    config: *mut SiftAnalyzerConfig,
-) {
-    // SAFETY: the caller passes the options of an index and a place for the result.
-    unsafe { config.write(unwrap_or_raise(config_of_options(options.as_ref(), None))) };
-}
-
-unsafe extern "C" fn drop_analyzer(analyzer: *mut c_void) {
-    // SAFETY: the context calls this once, for the analyzer that `sift_analyzer_create` gave it.
-    unsafe { sift_pg_base::guard::drop_raw_box(analyzer.cast::<RsAnalyzer>()) };
+crate::bm25_c_api! {
+    /// Checks the option `fields` of an index.
+    pub unsafe extern "C" fn sift_analyze_validate_fields(names: *const c_char) {
+        unwrap_or_raise(validate_fields(c_str_bytes(names)));
+    }
+    pub unsafe extern "C" fn sift_analyzer_config_from_options(
+        options: *const sift_abi::handles::SiftOptions,
+        config: *mut SiftAnalyzerConfig,
+    ) {
+        config.write(unwrap_or_raise(config_of_options(options.as_ref(), None)));
+    }
+    unsafe extern "C" fn drop_analyzer(analyzer: *mut c_void) {
+        sift_pg_base::guard::drop_raw_box(analyzer.cast::<RsAnalyzer>());
+    }
+    pub unsafe extern "C" fn sift_analyzer_create(
+        config: *const SiftAnalyzerConfig,
+        context: *mut sift_abi::HostMemCtx,
+    ) -> *mut RsAnalyzer {
+        core::ptr::from_mut(analyzer_in(unwrap_or_raise(RsAnalyzer::open(*config)), context.as_ref()))
+    }
+    pub unsafe extern "C" fn sift_analyzer_reset(analyzer: *mut RsAnalyzer) {
+        (*analyzer).reset();
+    }
+    pub unsafe extern "C" fn sift_analyze_doc(
+        analyzer: *mut RsAnalyzer,
+        text: *const c_char,
+        length: c_int,
+        out: *mut *mut SiftTermFreq<'_>,
+        words: *mut u32,
+    ) -> c_int {
+        let text = opt_slice(text.cast(), length.max(0) as usize);
+        let Some(document) = unwrap_or_raise((*analyzer).document(text, None)) else {
+            return -1;
+        };
+        write_opt(words, document.length);
+        write_opt(out, document.terms.as_mut_ptr().cast());
+        document.terms.len() as c_int
+    }
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn sift_analyze_tokens(
+        analyzer: *mut RsAnalyzer,
+        text: *const c_char,
+        length: c_int,
+        out: *mut *mut SiftToken,
+    ) -> c_int {
+        let analyzer = &mut *analyzer;
+        let words = unwrap_or_raise(analyzer.tokens(opt_slice(text.cast(), length.max(0) as usize)));
+        let tokens = analyzer.tokens_for_c.set(words);
+        write_opt(out, tokens.as_mut_ptr());
+        tokens.len() as c_int
+    }
 }
 
 /// Moves an analyzer into `context`, for structs that C lays out.
@@ -97,38 +131,6 @@ pub(crate) fn analyzer_in<'a>(analyzer: RsAnalyzer, context: Option<&'a sift_abi
     unsafe {
         rs_register_drop(crate::host::context_ptr(context), analyzer.cast(), drop_analyzer);
         &mut *analyzer
-    }
-}
-
-pub unsafe extern "C" fn sift_analyzer_create(
-    config: *const SiftAnalyzerConfig,
-    context: *mut sift_abi::HostMemCtx,
-) -> *mut RsAnalyzer {
-    // SAFETY: the caller passes a configuration and a memory context.
-    unsafe { core::ptr::from_mut(analyzer_in(unwrap_or_raise(RsAnalyzer::open(*config)), context.as_ref())) }
-}
-
-pub unsafe extern "C" fn sift_analyzer_reset(analyzer: *mut RsAnalyzer) {
-    // SAFETY: the caller passes its analyzer, and reads none of its terms any more.
-    unsafe { (*analyzer).reset() };
-}
-
-pub unsafe extern "C" fn sift_analyze_doc(
-    analyzer: *mut RsAnalyzer,
-    text: *const c_char,
-    length: c_int,
-    out: *mut *mut SiftTermFreq<'_>,
-    words: *mut u32,
-) -> c_int {
-    // SAFETY: the caller passes its analyzer, a text, and places for the results, which it reads before the next text.
-    unsafe {
-        let text = opt_slice(text.cast(), length.max(0) as usize);
-        let Some(document) = unwrap_or_raise((*analyzer).document(text, None)) else {
-            return -1;
-        };
-        write_opt(words, document.length);
-        write_opt(out, document.terms.as_mut_ptr().cast());
-        document.terms.len() as c_int
     }
 }
 
@@ -151,22 +153,5 @@ impl TokensForC {
             end: word.end as u32,
         }));
         &mut self.tokens
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyze_tokens(
-    analyzer: *mut RsAnalyzer,
-    text: *const c_char,
-    length: c_int,
-    out: *mut *mut SiftToken,
-) -> c_int {
-    // SAFETY: as in `sift_analyze_doc`.
-    unsafe {
-        let analyzer = &mut *analyzer;
-        let words = unwrap_or_raise(analyzer.tokens(opt_slice(text.cast(), length.max(0) as usize)));
-        let tokens = analyzer.tokens_for_c.set(words);
-        write_opt(out, tokens.as_mut_ptr());
-        tokens.len() as c_int
     }
 }

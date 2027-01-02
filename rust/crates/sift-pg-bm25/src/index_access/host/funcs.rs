@@ -22,10 +22,10 @@ pub(crate) fn bm25a_query_parse_analyze_try<'a>(
     analyzer: &mut RsAnalyzer,
 ) -> Result<&'a SiftQuery, SiftError> {
     // SAFETY: the parser reads the text, and the query it returns is the one that is analyzed.
-    guarded_call(|| unsafe {
+    crate::bm25_try! {
         let raw = crate::query_api::sift_query_parse(text.as_ptr().cast(), text.len() as c_int);
         &*crate::query_api::sift_query_analyze(raw, analyzer)
-    })
+    }
 }
 pub(crate) fn bm25a_query_deparse_try(q: &SiftQuery) -> Result<Vec<u8>, SiftError> {
     // SAFETY: `q` is live; `sift_query_deparse` returns a NUL-terminated C string in the current context.
@@ -58,7 +58,7 @@ pub(crate) fn bm25a_query_match_doc_try(
 ) -> Result<bool, SiftError> {
     let (text, length) = (document.as_ptr().cast(), document.len() as c_int);
     // SAFETY: `query` is a live analyzed query.
-    guarded_call(|| unsafe { crate::query_api::sift_query_match_doc(query, analyzer, text, length) })
+    crate::bm25_try! { crate::query_api::sift_query_match_doc(query, analyzer, text, length) }
 }
 pub(crate) fn bm25a_key_equal_try(typid: u32, collation: u32, va: u64, vb: u64) -> Result<bool, SiftError> {
     let a = {

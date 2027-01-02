@@ -107,7 +107,7 @@ pub(crate) fn writers_busy(index: &TextIndex) -> Result<bool, SiftError> {
     };
     let relation = OpenRel::<TableRel>::open(table, LockMode::ACCESS_SHARE)?;
     // SAFETY: the table is open.
-    let (stages, _) = guard(|| unsafe { sift_tbl_read_rules(&relation) })?;
+    let (stages, _) = crate::pg_guard! { sift_tbl_read_rules(&relation) }?;
     drop(relation);
     Ok(stages && other_writers(table, false)?)
 }
@@ -117,7 +117,7 @@ impl Source<'_> {
     fn read(&self, key: u64, keys: Option<&mut RowKeys<'_>>) -> Result<bool, PgError> {
         let (mut tid, mut again, mut all_dead) = (item_pointer(key), false, false);
         // SAFETY: the parts of `self` belong together, and the slot keeps the row until the next one is read.
-        guard(|| unsafe {
+        crate::pg_guard! {
             let any = &raw mut pg::SnapshotAnyData;
             let found = pg::table_index_fetch_tuple(
                 self.fetch.as_ptr(),
@@ -131,7 +131,7 @@ impl Source<'_> {
                 keys.form();
             }
             found
-        })
+        }
     }
 }
 
@@ -163,14 +163,14 @@ impl<'a> RowTexts<'a> {
         let table = OpenRel::<TableRel>::open(table, LockMode::ACCESS_SHARE)?;
         // SAFETY: the table is open, and every part is made in `cx`.
         let (slot, fetch, blocks, stages, order) = cx.switch(|| {
-            guard(|| unsafe {
+            crate::pg_guard! {
                 let relation = table.as_ptr();
                 let slot = pg::table_slot_create(relation.cast(), ptr::null_mut());
                 let fetch = pg::table_index_fetch_begin(relation.cast());
                 let blocks = sift_vis_nblocks(relation);
                 let (stages, order) = sift_tbl_read_rules(&table);
                 (slot, fetch, blocks, waits_for_writers && stages, order.filter(|_| windowed))
-            })
+            }
         })?;
         // SAFETY: the slot is one of the table of the index, and is dropped after the values.
         let fetch = unsafe { PgRef::from_raw(fetch) }.ok_or_else(|| SiftError::invariant("missing fetch state"))?;
@@ -208,12 +208,12 @@ impl Rows<'_> {
         }
         let pushed = self.snapshot_left.is_some();
         // SAFETY: the snapshot on top is the one of the last documents.
-        guard(|| unsafe {
+        crate::pg_guard! {
             if pushed {
                 pg::PopActiveSnapshot();
             }
             pg::PushActiveSnapshot(pg::GetTransactionSnapshot());
-        })?;
+        }?;
         self.snapshot_left = Some(SNAPSHOT_DOCS - 1);
         Ok(())
     }
@@ -228,7 +228,7 @@ impl Rows<'_> {
         }
         other_writers(self.source.table.oid(), true)?;
         // SAFETY: the table is open.
-        self.blocks = guard(|| unsafe { sift_vis_nblocks(self.source.table.as_ptr()) })?;
+        self.blocks = crate::pg_guard! { sift_vis_nblocks(self.source.table.as_ptr()) }?;
         Ok(block < self.blocks && self.source.read(key, form.then_some(&mut self.keys))?)
     }
 
@@ -311,12 +311,12 @@ impl RowTexts<'_> {
         drop(self.window);
         self.rows.keys.close()?;
         // SAFETY: nothing uses the parts any more.
-        guard(|| unsafe {
+        crate::pg_guard! {
             pg::table_index_fetch_end(source.fetch.as_ptr());
             if pushed {
                 pg::PopActiveSnapshot();
             }
             pg::ExecDropSingleTupleTableSlot(source.slot.as_ptr());
-        })
+        }
     }
 }

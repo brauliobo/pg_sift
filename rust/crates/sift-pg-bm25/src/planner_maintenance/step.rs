@@ -36,7 +36,7 @@ use sift_abi::{HostRel, HostWriteTarget};
 use sift_bm25::wbuf_pack::{SmallestSeg, merge_hard_cap, pick_merge_byte_cap, pick_smallest_tier_segs, vacuum_round};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgError;
-use sift_pg_base::pg::{RelFields, guard};
+use sift_pg_base::pg::RelFields;
 use std::ffi::CString;
 pub(super) const MERGE_MAX_BYTES: u64 = 16u64 << 30;
 const MERGE_MAX_BYTES_F21: u64 = 256u64 << 30;
@@ -297,7 +297,7 @@ impl Merger<'_> {
                 #[cfg(feature = "testing")]
                 update_merge_work(|m| m.recycles += 1);
                 // SAFETY: the index is open.
-                guard(|| unsafe { sift_recycle(self.index.as_ptr()) })?;
+                crate::pg_guard! { sift_recycle(self.index.as_ptr()) }?;
             }
             unclaim_all(self.index, &selection.inputs)?;
             if step == SIFT_STEP_IDLE {
@@ -326,7 +326,7 @@ fn merge_segments(
         #[cfg(feature = "testing")]
         crate::index_access::test_gate::Gate::Merge.wait()?;
         // SAFETY: the index is open, and the lists of `sources` live in `cx`, which is current.
-        let sources = guard(|| unsafe {
+        let sources = crate::pg_guard! {
             let sources = sift_maint_inputs(index.as_ptr(), inputs.as_ptr().cast(), inputs.len() as c_int);
             sift_wt_expect(writer.as_ptr(), sources.bytes);
             sift_wt_pace_worker(writer.as_ptr());
@@ -335,7 +335,7 @@ fn merge_segments(
                 sift_wt_charge(writer, input.bytes / BLCKSZ as u64);
             }
             sources
-        })?;
+        }?;
         let (start, score) = (now(), score_ref(index));
         let texts = if inputs.iter().any(|s| (s.flags & SIFT_SEG_POSITIONS) == 0) {
             RowTexts::open(index, false, false, cx)?
@@ -349,7 +349,7 @@ fn merge_segments(
         budget.check()?;
         let what = CString::new(format!("merged {} segments of", inputs.len())).unwrap_or_default();
         // SAFETY: the new segment is complete, and nothing reads the inputs again.
-        guard(|| unsafe {
+        crate::pg_guard! {
             sift_wt_finish(writer.as_ptr());
             sift_maint_replace(
                 index.as_ptr(),
@@ -363,7 +363,7 @@ fn merge_segments(
                 start,
                 merged.map_or(0, |entry| entry.ndocs as i64),
             );
-        })?;
+        }?;
         #[cfg(feature = "testing")]
         update_merge_work(|m| {
             m.publications += 1;

@@ -4,7 +4,6 @@ use crate::guard::opt_slice;
 #[cfg(not(feature = "host-embed"))]
 use crate::index_access::document::{Document, KeyColumns};
 use crate::index_access::host::system::*;
-use crate::index_access::pg_call;
 use crate::index_access::safe_requests::stored_columns;
 use crate::seg_abi::SIFT_ATTR_MAXCOLS;
 use core::ptr;
@@ -86,7 +85,7 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
     isnull: *const bool,
     cx: *mut sift_abi::HostMemCtx,
 ) -> *mut sift_abi::handles::Varlena {
-    pg_call(unsafe { index.as_ref() }, || unsafe {
+    crate::bm25_pg_call!(unsafe { index.as_ref() }, {
         text_of(&*index, opt_slice(values, INDEX_MAX_KEYS), opt_slice(isnull, INDEX_MAX_KEYS), McxtRef::from_raw(cx))
             .map(|doc| doc.map_or(ptr::null_mut(), |d| d.text.as_ptr()))
     })
@@ -99,7 +98,7 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
     slot: *mut sift_abi::HostSlot,
     estate: *mut sift_abi::PgExecutorState,
 ) -> *mut sift_abi::handles::Varlena {
-    pg_call(unsafe { index.as_ref() }, || unsafe {
+    crate::bm25_pg_call!(unsafe { index.as_ref() }, {
         let mut values = [0u64; INDEX_MAX_KEYS];
         let mut isnull = [false; INDEX_MAX_KEYS];
         bm25a_doc_slot_values_try(&*heap, &*info, &*slot, &*estate, &mut values, &mut isnull)?;

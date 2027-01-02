@@ -50,7 +50,7 @@ impl IndexDirectory {
     /// The version that the index has now.
     pub(crate) fn current_version(index: &HostRel) -> Result<u32, SiftError> {
         // SAFETY: the index is open.
-        pg_try(|| unsafe { sift_dir_version(index) })
+        crate::bm25_try! { sift_dir_version(index) }
     }
 
     pub(crate) fn has(&self, seg_gen: u64, kind: u8) -> bool {

@@ -3,7 +3,7 @@ use crate::index_access::check_interrupts;
 use sift_abi::handles::Varlena;
 use sift_bm25::toast::{Compression, decode};
 use sift_host::SiftError;
-use sift_pg_base::pg::{LockMode, OpenRel, PgError, TableRel, guard};
+use sift_pg_base::pg::{LockMode, OpenRel, PgError, TableRel};
 use sift_pg_base::sys::pg::{self, Oid, ToastCompressionId, varatt_external, varatt_indirect, vartag_external};
 
 const FETCH_BYTES: usize = 8192;
@@ -179,10 +179,10 @@ impl Chunks {
         }
         let External { id, size, .. } = self.external;
         // SAFETY: the table is open, and the chunk has room for a header and a block.
-        guard(|| unsafe {
+        crate::pg_guard! {
             let (table, chunk) = (self.table.as_ptr().cast(), self.chunk.as_mut_ptr().cast());
             pg::table_relation_fetch_toast_slice(table, id, size as i32, self.fetched as i32, count as i32, chunk);
-        })?;
+        }?;
         self.fetched += count;
         (self.at, self.end) = (0, count);
         Ok(true)

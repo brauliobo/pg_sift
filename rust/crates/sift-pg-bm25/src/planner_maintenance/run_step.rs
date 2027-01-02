@@ -55,7 +55,7 @@ impl StepError {
     /// Whether it reports damage. The index that it names is then not used any more.
     fn damaged(&self) -> Result<bool, SiftError> {
         // SAFETY: the error is live.
-        Ok(guard(|| unsafe { sift_damage_caught(self.data()) })?)
+        Ok(crate::pg_guard! { sift_damage_caught(self.data()) }?)
     }
 
     fn warn(&self, kind: &CStr, name: &CStr, index: Option<&HostRel>, damaged: bool) -> Result<(), SiftError> {
@@ -71,7 +71,7 @@ impl StepError {
 
     fn free(self) -> Result<(), SiftError> {
         // SAFETY: this owner has the only copy.
-        Ok(guard(|| unsafe { pg::FreeErrorData(self.0.as_ptr().cast()) })?)
+        Ok(crate::pg_guard! { pg::FreeErrorData(self.0.as_ptr().cast()) }?)
     }
 
     /// Reports a worker that failed, in transactions of their own.
@@ -85,7 +85,7 @@ impl StepError {
             in_transaction(|| {
                 let Some(index) = text_index::try_open(oid, LockMode::ROW_EXCLUSIVE)? else { return Ok(()) };
                 // SAFETY: the index is open.
-                let format = guard(|| unsafe { crate::bm25::sift_meta_peek_format(index.as_ptr()) })?;
+                let format = crate::pg_guard! { crate::bm25::sift_meta_peek_format(index.as_ptr()) }?;
                 if format.major == SIFT_FORMAT_MAJOR {
                     self.record(&index)?;
                 }

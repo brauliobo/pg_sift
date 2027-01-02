@@ -8,7 +8,7 @@ use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_bm25::mig_heavy::facet_rls::{QueuedPage, RlsHost, decide_batch};
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtRef, PgError, guard};
+use sift_pg_base::pg::{McxtRef, PgError};
 use sift_pg_base::sys::pg::{self, Datum, ItemPointerData};
 use std::ffi::CString;
 
@@ -36,7 +36,7 @@ fn select_readable(query: &CStr, versions: &mut [u64]) -> Result<usize, PgError>
     let tids: Vec<ItemPointerData> = versions.iter().map(|&version| item_pointer(version)).collect();
     let mut values: Vec<Datum> = tids.iter().map(|tid| pg::PointerGetDatum(ptr::from_ref(tid))).collect();
     // SAFETY: the array copies the rows, and the result is read before the call that frees it.
-    guard(|| unsafe {
+    crate::pg_guard! {
         if pg::SPI_connect() != pg::SPI_OK_CONNECT as c_int {
             return Err("sift.facets: SPI_connect failed");
         }
@@ -55,7 +55,7 @@ fn select_readable(query: &CStr, versions: &mut [u64]) -> Result<usize, PgError>
         }
         pg::SPI_finish();
         Ok(count)
-    })?
+    }?
     .map_err(|message| PgError::new(INTERNAL_ERROR, message))
 }
 
@@ -78,14 +78,14 @@ impl<'a> ReadableRows<'a> {
     pub(super) fn open(relations: &'a Relations, cx: McxtRef<'a>) -> Result<Option<Self>, PgError> {
         let table = relations.table();
         // SAFETY: the table is open.
-        let name = guard(|| unsafe {
+        let name = crate::pg_guard! {
             let table = table.as_ptr().cast::<pg::RelationData>();
             let policies = pg::check_enable_rls(pg::RelationGetRelid(table), pg::InvalidOid, false);
             (policies == pg::RLS_ENABLED as c_int).then(|| {
                 let schema = pg::get_namespace_name((*(*table).rd_rel).relnamespace);
                 opt_cstr_bytes(pg::quote_qualified_identifier(schema, pg::RelationGetRelationName(table)))
             })
-        })?;
+        }?;
         let Some(name) = name else {
             return Ok(None);
         };

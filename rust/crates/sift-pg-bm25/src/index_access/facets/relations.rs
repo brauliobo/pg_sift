@@ -6,7 +6,7 @@ use crate::index_access::sqlstate::{INVALID_PARAMETER_VALUE, OBJECT_NOT_IN_PRERE
 use crate::text_index::open_named;
 use sift_abi::HostRel;
 use sift_pg_base::pg::SqlState;
-use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, PgError, RelFields, TableRel, guard};
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, PgError, RelFields, TableRel};
 use sift_pg_base::sys::pg;
 
 /// The open relations of one search for facets, which this value owns.
@@ -68,18 +68,18 @@ impl Relations {
         let (index, values) = (FacetIndex::open(index)?, FacetIndex::open(values)?);
         for index in [&index, &values] {
             // SAFETY: the index is open.
-            guard(|| unsafe { sift_quarantine_require(&*index.relation.as_ptr().cast(), c"sift.facets") })?;
+            crate::pg_guard! { sift_quarantine_require(&*index.relation.as_ptr().cast(), c"sift.facets") }?;
         }
         let table = OpenRel::<TableRel>::open(index.info.heap_relid, LockMode::ACCESS_SHARE)?;
         values.require_values_of(&index)?;
         // SAFETY: the table is open.
-        guard(|| unsafe {
+        crate::pg_guard! {
             let access = pg::pg_class_aclcheck(index.info.heap_relid, pg::GetUserId(), pg::ACL_SELECT as pg::AclMode);
             if access != pg::AclResult::ACLCHECK_OK {
                 let kind = pg::get_relkind_objtype(table.kind() as _);
                 pg::aclcheck_error(access, kind, pg::RelationGetRelationName(table.as_ptr().cast()));
             }
-        })?;
+        }?;
         Ok(Self { index: index.relation, values: values.relation, table })
     }
 
@@ -100,7 +100,7 @@ impl Relations {
     /// Tells the serializable transactions that this one reads the whole table.
     pub(super) fn lock_reads(&self) -> Result<(), PgError> {
         // SAFETY: the table is open.
-        guard(|| unsafe { pg::PredicateLockRelation(self.table.as_ptr().cast(), pg::GetActiveSnapshot()) })
+        crate::pg_guard! { pg::PredicateLockRelation(self.table.as_ptr().cast(), pg::GetActiveSnapshot()) }
     }
 
     /// Keeps the locks until the end of the transaction.

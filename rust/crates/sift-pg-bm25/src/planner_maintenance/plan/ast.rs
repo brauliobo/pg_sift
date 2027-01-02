@@ -1,6 +1,5 @@
 use crate::planner_maintenance::{host, pg_syms as pg};
 use core::ffi::c_void;
-use pg::pg_try;
 pub(crate) use sift_bm25::plan_ast_consts::*;
 use sift_host::SiftError;
 pub(crate) use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
@@ -53,10 +52,10 @@ pg_function!(safe make_float8_const(v: f64) -> *mut sift_abi::PgNode =>
 #[inline]
 pub(crate) fn strip_relabel(node: Option<PlanNode<'_>>) -> Result<Option<PlanNode<'_>>, SiftError> {
     let Some(node) = node else { return Ok(None) };
-    pg_try(|| unsafe { PlanNode::from_raw(crate::bm25::sift_strip_relabel(node.as_ptr().cast()).cast()) })
+    crate::bm25_try! { PlanNode::from_raw(crate::bm25::sift_strip_relabel(node.as_ptr().cast()).cast()) }
 }
 #[inline]
 pub(crate) fn strip_implicit(node: Option<PlanNode<'_>>) -> Result<Option<PlanNode<'_>>, SiftError> {
     let Some(node) = node else { return Ok(None) };
-    pg_try(|| unsafe { PlanNode::from_raw(pg::strip_implicit_coercions(node.as_ptr().cast()).cast()) })
+    crate::bm25_try! { PlanNode::from_raw(pg::strip_implicit_coercions(node.as_ptr().cast()).cast()) }
 }

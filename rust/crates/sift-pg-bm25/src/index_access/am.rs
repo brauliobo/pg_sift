@@ -142,11 +142,11 @@ impl<'a> SearchState<'a> {
 
     fn compile_key(&mut self, key: &ScanKeyData, columns: bool) -> Result<Option<&mut SiftQuery>, PgError> {
         // SAFETY: the operator takes a text that is not null, and the state is open.
-        guard(|| unsafe {
+        crate::pg_guard! {
             let text = pg::pg_detoast_datum_packed(pg::DatumGetPointer(key.sk_argument)).cast();
             let bytes = crate::dispatch::pos_text_slice(&*text);
             if columns { sift_am_column_query(self.0, key.sk_attno.into(), bytes) } else { Some(self.0.query(bytes)) }
-        })
+        }
     }
 
     fn add_matches(
@@ -172,7 +172,7 @@ impl<'a> SearchState<'a> {
 
     fn close(self) -> Result<(), PgError> {
         // SAFETY: the state is open, and this is its last use.
-        guard(|| unsafe { sift_state_close(self.0) })
+        crate::pg_guard! { sift_state_close(self.0) }
     }
 }
 

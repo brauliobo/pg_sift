@@ -65,17 +65,15 @@ unsafe extern "C" {
 }
 #[inline]
 pub(crate) fn eval_dir_read(index: &HostRel) -> Result<&mut SiftDirSnapshot, SiftError> {
-    unsafe {
-        host_try(|| {
-            #[cfg(feature = "host-pg")]
-            {
-                &mut *crate::bm25::sift_dir_read(index.as_ptr()).cast()
-            }
-            #[cfg(not(feature = "host-pg"))]
-            {
-                &mut *embed_dir_read(index.as_ptr()).cast()
-            }
-        })
+    crate::bm25_try! {
+        #[cfg(feature = "host-pg")]
+        {
+            &mut *crate::bm25::sift_dir_read(index.as_ptr()).cast()
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            &mut *embed_dir_read(index.as_ptr()).cast()
+        }
     }
 }
 /// The k1 and b of the index of a directory.
@@ -174,11 +172,11 @@ pub(crate) fn eval_sr_prefetch_multi(ranges: &[EvalMultiRange<'_>]) -> Result<()
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn eval_vis_sb_mask(vis: &mut CSiftVis, sb: u32, allvis: &mut PageMask) -> Result<(), SiftError> {
-    unsafe { host_try(|| crate::bm25::sift_vis_sb_mask(vis, sb, allvis.as_mut_ptr())) }
+    crate::bm25_try! {crate::bm25::sift_vis_sb_mask(vis, sb, allvis.as_mut_ptr())}
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn eval_vis_filter_page(vis: &mut CSiftVis, blk: u32, offmask: &mut OffsetMask) -> Result<c_int, SiftError> {
-    unsafe { host_try(|| crate::bm25::sift_vis_filter_page(vis, blk, offmask.as_mut_ptr())) }
+    crate::bm25_try! {crate::bm25::sift_vis_filter_page(vis, blk, offmask.as_mut_ptr())}
 }
 /* ---- Rank & Runs wrappers ---- */
 #[inline]
@@ -188,16 +186,14 @@ pub(crate) fn rank_visit_phase(kind: c_int) {
 #[inline]
 pub(crate) fn rank_budget_check(bytes: usize) -> Result<(), SiftError> {
     let wm = rank_work_mem_kb();
-    unsafe {
-        host_try(|| {
-            bm25_budget_check(
-                bytes,
-                wm,
-                c"a ranked search of the matches".as_ptr(),
-                c"work_mem".as_ptr(),
-                c"add a LIMIT that the search can take (a filter after the search keeps every match)".as_ptr(),
-            );
-        })
+    crate::bm25_try! {
+        bm25_budget_check(
+            bytes,
+            wm,
+            c"a ranked search of the matches".as_ptr(),
+            c"work_mem".as_ptr(),
+            c"add a LIMIT that the search can take (a filter after the search keeps every match)".as_ptr(),
+        );
     }
 }
 #[inline]
@@ -258,5 +254,5 @@ pub(crate) fn runs_test_merge_term(nterms: u32, df: u64) -> Result<(), SiftError
 }
 #[inline]
 pub(crate) fn runs_report_progress(cb: unsafe extern "C" fn(u64, u64), done: u64, total: u64) -> Result<(), SiftError> {
-    unsafe { host_try(|| cb(done, total)) }
+    crate::bm25_try! {cb(done, total)}
 }
