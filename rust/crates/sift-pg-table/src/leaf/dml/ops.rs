@@ -23,29 +23,30 @@ pub unsafe fn dml_complete_spec_try(
     sl: &sift_abi::HostSlot,
     ok: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let s = store_open_impl(rel)?.as_ptr();
-    let t = sl.address().to_u64();
-    let nf = sift_tbl_rowlock_spec_done(rel, t, ok)?;
-    if !ok {
-        let ts = unsafe { sift_r3_stage_get(rel, &(*s).spec) }?.as_ptr();
-        let (rid, flags) = (crate::leaf::rel_id(rel), crate::leaf::rel_flags(rel));
-        if (flags & 1) == 0 && (flags & (1 << 5)) != 0 {
-            sift_tbl_vm_orphan_note(rid);
-        }
-        let canceled = sift_r3_stage_cancel_tid(unsafe { &mut *ts }, t)?;
-        if !canceled {
-            let mut k = [0u8; SIFT_BOUND_BYTES];
-            dml_key_slot(unsafe { &*s }, sl, t, &mut k)?;
-            unsafe { sift_r3_stage_delete_spec_abort(&mut *ts, &k, t) }?;
-        }
-        pgstat_count_delete(rel)?;
-    } else {
-        if nf {
-            unsafe { sift_r3_stage_flush(rel) }?;
-            sift_tbl_rowlock_staged_flushed(rel, t)?;
-        }
-        if unsafe { sift_tbl_check_publication(rel.as_ptr()) } {
-            tbl_log_key(rel, RowChange::Insert(sl))?;
+    unsafe {
+        let s = store_open_impl(rel)?.as_ptr();
+        let t = sl.address().to_u64();
+        let nf = sift_tbl_rowlock_spec_done(rel, t, ok)?;
+        if !ok {
+            let ts = sift_r3_stage_get(rel, &(*s).spec)?.as_ptr();
+            let (rid, flags) = (crate::leaf::rel_id(rel), crate::leaf::rel_flags(rel));
+            if (flags & 1) == 0 && (flags & (1 << 5)) != 0 {
+                sift_tbl_vm_orphan_note(rid);
+            }
+            if !sift_r3_stage_cancel_tid(&mut *ts, t)? {
+                let mut k = [0u8; SIFT_BOUND_BYTES];
+                dml_key_slot(&*s, sl, t, &mut k)?;
+                sift_r3_stage_delete_spec_abort(&mut *ts, &k, t)?;
+            }
+            pgstat_count_delete(rel)?;
+        } else {
+            if nf {
+                sift_r3_stage_flush(rel)?;
+                sift_tbl_rowlock_staged_flushed(rel, t)?;
+            }
+            if sift_tbl_check_publication(rel.as_ptr()) {
+                tbl_log_key(rel, RowChange::Insert(sl))?;
+            }
         }
     }
     Ok(())

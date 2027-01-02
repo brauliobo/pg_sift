@@ -95,27 +95,25 @@ fn ft_new<'a>(
         delta: ptr::null_mut(),
         frames: core::iter::repeat_with(|| None).take(natts).collect(),
     }));
-    let mut ceb = SiftErrBuf::default();
-    let st = unsafe {
-        crate::leaf::sift_f2_pg_point(c"sift-fetch-shell-new")?;
-        sift_host_mcxt_register_cb(par_p, ft_drop_cb, rs.cast(), &mut ceb)
-    };
-    if st != SiftStatus::Ok {
-        unsafe { sift_pg_base::guard::drop_raw_box(rs) };
-        return Err(crate::guard::err_from_buf(st, &ceb));
-    }
-    let fr = unsafe { &mut *rs };
     unsafe {
+        let mut ceb = SiftErrBuf::default();
+        crate::leaf::sift_f2_pg_point(c"sift-fetch-shell-new")?;
+        let st = sift_host_mcxt_register_cb(par_p, ft_drop_cb, rs.cast(), &mut ceb);
+        if st != SiftStatus::Ok {
+            sift_pg_base::guard::drop_raw_box(rs);
+            return Err(crate::guard::err_from_buf(st, &ceb));
+        }
+        let fr = &mut *rs;
         sift_rs_col_delta_scan_begin(
             sift_pg_base::pg::held(rel_p),
             fr.vis.as_ptr().cast(),
             sift_pg_base::pg::context(par_p),
             true,
             ptr::from_mut(&mut fr.delta).cast(),
-        )
-    }?;
-    let shell = par.alloc(F2FetchShell { rel: rel_p, header_room: [0; 2], rs })?;
-    unsafe { PgRef::from_raw(shell) }.ok_or_else(|| SiftError::invariant("missing fetch shell"))
+        )?;
+        let shell = par.alloc(F2FetchShell { rel: rel_p, header_room: [0; 2], rs })?;
+        PgRef::from_raw(shell).ok_or_else(|| SiftError::invariant("missing fetch shell"))
+    }
 }
 pub(super) fn ft_snap(f: &mut FetchStateRs, s: &sift_abi::HostSnap) -> Result<(), SiftError> {
     let sio = snap_details(s, false);
@@ -435,31 +433,32 @@ pub(crate) unsafe fn fetch_one(
     snap: &sift_abi::HostSnap,
     slot: &sift_abi::HostSlot,
 ) -> Result<bool, SiftError> {
-    if f.reset {
-        let mut flushed = false;
-        unsafe { crate::leaf::slot_fetch::ft_flush_host_pending_try(&*f.rel, &mut flushed) }?;
-        if flushed {
-            unsafe { sift_col_delta_scan_reset(f.delta.cast::<SiftColDeltaScanRs>().as_mut()) };
+    unsafe {
+        if f.reset {
+            let mut flushed = false;
+            crate::leaf::slot_fetch::ft_flush_host_pending_try(&*f.rel, &mut flushed)?;
+            if flushed {
+                sift_col_delta_scan_reset(f.delta.cast::<SiftColDeltaScanRs>().as_mut());
+            }
+            f.reset = false;
         }
-        f.reset = false;
-    }
-    ft_snap(f, snap)?;
-    unsafe { crate::leaf::ser_op(&*f.rel, crate::leaf::Serializable::Page(snap, tid)) }?;
-    slot.clear()?;
-    unsafe { pg_mcxt_reset(f.rowcx) };
-    for _ in 0..crate::f2::slot_fetch::SIFT_POINT_FETCH_MAX_RETRIES {
-        let res = ft_attempt(f, tid, snap, slot, false)?;
-        if res >= 0 {
-            return Ok(res > 0);
+        ft_snap(f, snap)?;
+        crate::leaf::ser_op(&*f.rel, crate::leaf::Serializable::Page(snap, tid))?;
+        slot.clear()?;
+        pg_mcxt_reset(f.rowcx);
+        for _ in 0..crate::f2::slot_fetch::SIFT_POINT_FETCH_MAX_RETRIES {
+            let res = ft_attempt(f, tid, snap, slot, false)?;
+            if res >= 0 {
+                return Ok(res > 0);
+            }
+            sift_pg_base::pg::check_interrupts()?;
         }
-        sift_pg_base::pg::check_interrupts()?;
+        if sift_r3_stage_holds_in(&*f.rel, tid, tid)? {
+            sift_r3_stage_flush(&*f.rel)?;
+        }
+        let res = with_manifest_publish_shared(&*f.rel, || ft_attempt(f, tid, snap, slot, true))?;
+        Ok(res > 0)
     }
-    let holds = unsafe { sift_r3_stage_holds_in(&*f.rel, tid, tid) }?;
-    if holds {
-        unsafe { sift_r3_stage_flush(&*f.rel) }?;
-    }
-    let res = with_manifest_publish_shared(unsafe { &*f.rel }, || ft_attempt(f, tid, snap, slot, true))?;
-    Ok(res > 0)
 }
 pub(crate) unsafe fn ft_index_finish_try(
     rel: &sift_abi::HostRel,

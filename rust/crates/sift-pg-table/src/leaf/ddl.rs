@@ -224,32 +224,34 @@ pub fn ddl_define_leaves_try(rel: &HostRel, store: &mut CSiftF2Store) -> Result<
     Ok(())
 }
 pub fn ddl_adopt_layout_try(tr: &HostRel, to: &mut CSiftF2Store, fr: &CSiftF2Store) -> Result<(), SiftError> {
-    let cx = unsafe { sift_pg_base::pg::McxtRef::from_raw(to.cx) };
-    let copy = |p: *const c_char| {
-        let value = (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) });
-        strdup_cx(cx, value).map(|s| s.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()))
-    };
-    to.opts.preagg = copy(fr.opts.preagg)?;
-    to.opts.sketches = copy(fr.opts.sketches)?;
-    to.opts.compression = copy(fr.opts.compression)?;
-    to.opts.skip_index = copy(fr.opts.skip_index)?;
-    ddl_define_from(tr, to, fr.relid)?;
-    to.nkey = 0;
-    let fr_leaf_attno = unsafe { opt_slice(fr.leaf_attno, fr.ncols.max(0) as usize) };
-    let to_att_first = unsafe { opt_slice(to.att_first, (to.natts.max(0) as usize) + 1) };
-    for k in 0..fr.nkey.max(0) as usize {
-        let src_att = fr_leaf_attno[usize::from(fr.key_cols[k])] as usize;
-        let dst_lf = to_att_first[src_att];
-        if dst_lf < 0 {
-            break;
+    unsafe {
+        let cx = sift_pg_base::pg::McxtRef::from_raw(to.cx);
+        let copy = |p: *const c_char| {
+            let value = (!p.is_null()).then(|| CStr::from_ptr(p));
+            strdup_cx(cx, value).map(|s| s.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()))
+        };
+        to.opts.preagg = copy(fr.opts.preagg)?;
+        to.opts.sketches = copy(fr.opts.sketches)?;
+        to.opts.compression = copy(fr.opts.compression)?;
+        to.opts.skip_index = copy(fr.opts.skip_index)?;
+        ddl_define_from(tr, to, fr.relid)?;
+        to.nkey = 0;
+        let fr_leaf_attno = opt_slice(fr.leaf_attno, fr.ncols.max(0) as usize);
+        let to_att_first = opt_slice(to.att_first, (to.natts.max(0) as usize) + 1);
+        for k in 0..fr.nkey.max(0) as usize {
+            let src_att = fr_leaf_attno[usize::from(fr.key_cols[k])] as usize;
+            let dst_lf = to_att_first[src_att];
+            if dst_lf < 0 {
+                break;
+            }
+            to.spec.sort_flags[k] = fr.spec.sort_flags[k];
+            let nk = to.nkey as usize;
+            to.key_cols[nk] = dst_lf as u16;
+            to.nkey += 1;
         }
-        to.spec.sort_flags[k] = fr.spec.sort_flags[k];
-        let nk = to.nkey as usize;
-        to.key_cols[nk] = dst_lf as u16;
-        to.nkey += 1;
+        to.spec.nsort = to.nkey;
+        sift_part_spec_stamp(ptr::from_mut(&mut to.spec).cast());
     }
-    to.spec.nsort = to.nkey;
-    unsafe { sift_part_spec_stamp(ptr::from_mut(&mut to.spec).cast()) };
     Ok(())
 }
 pub unsafe fn ddl_build_col_map_try<'a>(

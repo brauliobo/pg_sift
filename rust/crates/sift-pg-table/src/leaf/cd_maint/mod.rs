@@ -208,17 +208,19 @@ pub unsafe fn cd_mc_map_with_try<'a>(
     pg: u64,
     ng: u32,
 ) -> Result<Option<PgRef<'a, CSiftColDeltaPartMap>>, sift_host::SiftError> {
-    if unsafe { sift_col_delta_collected(c.as_ptr()) } == 0 {
-        mc_map_ref(base);
-        return Ok(base);
+    unsafe {
+        if sift_col_delta_collected(c.as_ptr()) == 0 {
+            mc_map_ref(base);
+            return Ok(base);
+        }
+        let cur = sift_r3_mcxt_current();
+        let mcx = sift_col_delta_part_map_context(cur);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcx);
+        let base = base.map_or(ptr::null_mut(), |m| m.as_ptr());
+        let m = sift_col_delta_part_map_merge(base.cast(), goes, c.as_ptr().cast(), pg, ng);
+        drop(_mcxt);
+        Ok(PgRef::from_raw(sift_col_delta_part_map_share(mcx, m).cast()))
     }
-    let cur = unsafe { sift_r3_mcxt_current() };
-    let mcx = unsafe { sift_col_delta_part_map_context(cur) };
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcx) };
-    let base = base.map_or(ptr::null_mut(), |m| m.as_ptr());
-    let m = unsafe { sift_col_delta_part_map_merge(base.cast(), goes, c.as_ptr().cast(), pg, ng) };
-    drop(_mcxt);
-    Ok(unsafe { PgRef::from_raw(sift_col_delta_part_map_share(mcx, m).cast()) })
 }
 impl CdVisible for McSeen {
     fn visible(&mut self, x: u32, cid: u32) -> bool {
@@ -313,34 +315,33 @@ pub fn cdf_stage_rs(
         txn.host_holds_in = Some(sift_col_delta_stage_holds_in);
     }
     let env = crate::leaf::cd_env_io()?;
-    let it = unsafe { &mut *sift_col_delta_stage_add(cd_p, part_id, key.as_ptr(), env.subxid, record.as_ptr()) };
-    it.manifest_gen = manifest_gen;
-    it.anchor_tid = anchor_tid;
-    txn.host_pending += 1;
-    let bytes = unsafe { (*cd_p).bytes };
-    unsafe { sift_stage_host_staged(txn, bytes) };
+    unsafe {
+        let it = &mut *sift_col_delta_stage_add(cd_p, part_id, key.as_ptr(), env.subxid, record.as_ptr());
+        it.manifest_gen = manifest_gen;
+        it.anchor_tid = anchor_tid;
+        txn.host_pending += 1;
+        sift_stage_host_staged(txn, (*cd_p).bytes);
+    }
     Ok(())
 }
 pub fn cdf_subxact_rs(txn: &mut CTxnStage, sub: u32, par: u32, commit: bool) -> Result<(), SiftError> {
     crate::leaf::cd_visit_n(20, 1);
     let cd_p = txn.host_stage.cast::<CSiftColDeltaStage>();
-    if commit {
-        unsafe {
+    unsafe {
+        if commit {
             sift_col_delta_stage_promote_sub(&mut *cd_p, sub, par);
             let half_moved = &mut (*cd_p).half_moved;
             *half_moved = if *half_moved == sub { par } else { *half_moved };
-        }
-    } else {
-        let bytes = unsafe {
+        } else {
             sift_col_delta_stage_drop_sub(cd_p, sub);
             let half_moved = &mut (*cd_p).half_moved;
             *half_moved = if *half_moved >= sub { 0 } else { *half_moved };
-            (*cd_p).bytes
-        };
-        if bytes == 0 {
-            txn.host_pending = 0;
+            let bytes = (*cd_p).bytes;
+            if bytes == 0 {
+                txn.host_pending = 0;
+            }
+            sift_stage_host_dropped(txn, bytes);
         }
-        unsafe { sift_stage_host_dropped(txn, bytes) };
     }
     Ok(())
 }

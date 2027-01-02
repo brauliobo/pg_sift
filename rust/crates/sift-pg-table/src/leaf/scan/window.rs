@@ -46,12 +46,14 @@ pub(super) fn sc_restart(s: &mut ScanStateRs) {
     }
 }
 pub(super) fn sc_cap_root(s: &mut ScanStateRs) -> Result<(), SiftError> {
-    if unsafe { struct_epoch_hold(&*s.rel, &*s.cx) } {
-        unsafe { crate::leaf::scan_prune::sp_read_root_try(&*s.rel, &mut s.root) }?;
-    } else {
-        let v = unsafe { view_matching_res(&*s.rel, &*s.store, None, sift_pg_base::pg::McxtRef::from_raw(s.cx))? };
-        s.view = unsafe { sift_col_delta_scan_set_view(s.delta.cast(), v.cast()) }.cast();
-        s.root = CScanRoot { block: INVALID_BLOCK_NUMBER, level: 0, version: unsafe { (*s.view).manifest_version } };
+    unsafe {
+        if struct_epoch_hold(&*s.rel, &*s.cx) {
+            crate::leaf::scan_prune::sp_read_root_try(&*s.rel, &mut s.root)?;
+        } else {
+            let v = view_matching_res(&*s.rel, &*s.store, None, sift_pg_base::pg::McxtRef::from_raw(s.cx))?;
+            s.view = sift_col_delta_scan_set_view(s.delta.cast(), v.cast()).cast();
+            s.root = CScanRoot { block: INVALID_BLOCK_NUMBER, level: 0, version: (*s.view).manifest_version };
+        }
     }
     Ok(())
 }
@@ -134,52 +136,54 @@ fn sc_cur_take(
     c: &mut CUnitCursor,
     work: &mut CSiftScanWork,
 ) -> Result<Option<CScanPartRef>, SiftError> {
-    if s.view.is_null() {
-        if s.root.block != INVALID_BLOCK_NUMBER {
-            return sc_next_src(s, c, work);
+    unsafe {
+        if s.view.is_null() {
+            if s.root.block != INVALID_BLOCK_NUMBER {
+                return sc_next_src(s, c, work);
+            }
+            if c.frozen == (*s.par).nfrozen {
+                return Ok(None);
+            }
+            let idx = c.frozen as usize;
+            c.frozen += 1;
+            return Ok(Some(*(&raw const (*s.par).frozen).cast::<CScanPartRef>().add(idx)));
         }
-        if c.frozen == unsafe { (*s.par).nfrozen } {
+        let v = &*s.view;
+        if let Some(vp) = s.validate_parts.as_mut() {
+            if vp.next == vp.end {
+                return Ok(None);
+            }
+            let item = vp.parts[vp.next];
+            vp.next += 1;
+            return Ok(Some(CScanPartRef {
+                entry: v.partitions()[item.partition],
+                desc: item.desc,
+                tail: v.tails()[item.partition],
+                manifest_ver: v.manifest_version,
+                cd_off: 0,
+            }));
+        }
+        while (c.frozen as usize) < v.npartitions() && (c.index as usize) >= v.partition_nparts(c.frozen as usize) {
+            c.frozen += 1;
+            c.index = 0;
+        }
+        if (c.frozen as usize) >= v.npartitions() {
             return Ok(None);
         }
-        let idx = c.frozen as usize;
-        c.frozen += 1;
-        return Ok(Some(unsafe { *(&raw const (*s.par).frozen).cast::<CScanPartRef>().add(idx) }));
-    }
-    let v = unsafe { &*s.view };
-    if let Some(vp) = s.validate_parts.as_mut() {
-        if vp.next == vp.end {
+        let fz = c.frozen as usize;
+        let ix = c.index as usize;
+        c.index += 1;
+        let Some(desc) = v.part_at(&*s.rel, fz, ix)? else {
             return Ok(None);
-        }
-        let item = vp.parts[vp.next];
-        vp.next += 1;
-        return Ok(Some(CScanPartRef {
-            entry: v.partitions()[item.partition],
-            desc: item.desc,
-            tail: v.tails()[item.partition],
+        };
+        Ok(Some(CScanPartRef {
+            entry: v.partitions()[fz],
+            desc,
+            tail: v.tails()[fz],
             manifest_ver: v.manifest_version,
             cd_off: 0,
-        }));
+        }))
     }
-    while (c.frozen as usize) < v.npartitions() && (c.index as usize) >= v.partition_nparts(c.frozen as usize) {
-        c.frozen += 1;
-        c.index = 0;
-    }
-    if (c.frozen as usize) >= v.npartitions() {
-        return Ok(None);
-    }
-    let fz = c.frozen as usize;
-    let ix = c.index as usize;
-    c.index += 1;
-    let Some(desc) = v.part_at(unsafe { &*s.rel }, fz, ix)? else {
-        return Ok(None);
-    };
-    Ok(Some(CScanPartRef {
-        entry: v.partitions()[fz],
-        desc,
-        tail: v.tails()[fz],
-        manifest_ver: v.manifest_version,
-        cd_off: 0,
-    }))
 }
 fn sc_list_units(
     s: &mut ScanStateRs,

@@ -245,66 +245,66 @@ unsafe extern "C" fn sc_par_sub(e: c_int, sub: u32, par: u32, _a: *mut c_void) {
     }
 }
 pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
-    unsafe { sift_r3_stage_flush_with_deletes(rel) }?;
-    let top = crate::leaf::sift_f2_pg_top_xact_cx()?;
-    let cx = alloc_exact_mcxt(top, c"sift table parallel scan units")?;
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
-    let res = (|| -> Result<ParImage, SiftError> {
-        let store = store_open_impl(rel)?.as_ptr();
-        let mut bytes = core::mem::offset_of!(crate::leaf::scan_prune::CSiftTblF2Parallel, frozen);
-        let mut view = ptr::null();
-        let fr = unsafe { crate::leaf::scan_prune::sp_freeze_required_try(rel, &*store) }?;
-        if fr {
-            view = unsafe { sift_f2_parallel_view(rel, &*store, cx) };
-            let v = unsafe { &*view };
-            for i in 0..v.npartitions() {
-                let np = v.partition_nparts(i);
-                let ncd = v.tails()[i].ncd_entries as usize;
-                bytes = bytes
-                    .saturating_add(np.saturating_mul(size_of::<CScanPartRef>()))
-                    .saturating_add(ncd.saturating_mul(size_of::<CSiftColDeltaDirEntry>()));
+    unsafe {
+        sift_r3_stage_flush_with_deletes(rel)?;
+        let top = crate::leaf::sift_f2_pg_top_xact_cx()?;
+        let cx = alloc_exact_mcxt(top, c"sift table parallel scan units")?;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        let res = (|| -> Result<ParImage, SiftError> {
+            let store = store_open_impl(rel)?.as_ptr();
+            let mut bytes = core::mem::offset_of!(crate::leaf::scan_prune::CSiftTblF2Parallel, frozen);
+            let mut view = ptr::null();
+            if crate::leaf::scan_prune::sp_freeze_required_try(rel, &*store)? {
+                view = sift_f2_parallel_view(rel, &*store, cx);
+                let v = &*view;
+                for i in 0..v.npartitions() {
+                    let np = v.partition_nparts(i);
+                    let ncd = v.tails()[i].ncd_entries as usize;
+                    bytes = bytes
+                        .saturating_add(np.saturating_mul(size_of::<CScanPartRef>()))
+                        .saturating_add(ncd.saturating_mul(size_of::<CSiftColDeltaDirEntry>()));
+                }
             }
+            Ok(ParImage { view, cx: cx.as_ptr().cast(), bytes })
+        })();
+        drop(_old_mcxt);
+        let im = match res {
+            Ok(v) => v,
+            Err(e) => {
+                pg_mcxt_delete(cx.as_ptr().cast());
+                return Err(e);
+            }
+        };
+        let bytes = im.bytes;
+        let rid = crate::leaf::rel_id(rel);
+        let subid = sift_pg_base::pg::xact::current_subxact();
+        let _old2_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(top.as_ptr().cast());
+        sift_xact_touch();
+        if !SC_PAR_HOOKED.get() {
+            sift_xact_callback(Some(sc_par_xend), ptr::null_mut());
+            sift_subxact_callback(Some(sc_par_sub), ptr::null_mut());
+            SC_PAR_HOOKED.set(true);
         }
-        Ok(ParImage { view, cx: cx.as_ptr().cast(), bytes })
-    })();
-    drop(_old_mcxt);
-    let im = match res {
-        Ok(v) => v,
-        Err(e) => {
-            unsafe { pg_mcxt_delete(cx.as_ptr().cast()) };
-            return Err(e);
-        }
-    };
-    let bytes = im.bytes;
-    let rid = crate::leaf::rel_id(rel);
-    let subid = sift_pg_base::pg::xact::current_subxact();
-    let _old2_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(top.as_ptr().cast()) };
-    sift_xact_touch();
-    if !SC_PAR_HOOKED.get() {
-        sift_xact_callback(Some(sc_par_xend), ptr::null_mut());
-        sift_subxact_callback(Some(sc_par_sub), ptr::null_mut());
-
-        SC_PAR_HOOKED.set(true);
+        PAR_IMAGES.with(|q| q.borrow_mut().push(rid, subid, im));
+        Ok(bytes)
     }
-    PAR_IMAGES.with(|q| q.borrow_mut().push(rid, subid, im));
-    Ok(bytes)
 }
 pub unsafe fn sc_par_init_try(rel: &HostRel, pscan: PgRef<'_, CSiftTblF2Parallel>) -> Result<usize, SiftError> {
     let rid = crate::leaf::rel_id(rel);
     let Some(im) = PAR_IMAGES.with(|q| q.borrow_mut().take_rel(rid)) else {
         return Err(SiftError::invariant("sc_par_init_try: null ParImage"));
     };
-    crate::leaf::par_scan_init(rel, unsafe { &mut *pscan.as_ptr() })?;
-    if !im.view.is_null() {
-        unsafe { sp_freeze_parts(rel, pscan, &*im.view, im.bytes) }?;
-    } else {
-        let cur = unsafe { crate::host::sift_r3_mcxt_current() };
-        let _ = unsafe { struct_epoch_hold(rel, &*cur) };
-        let mut root = crate::f2::scan_prune::CScanRoot::default();
-        crate::leaf::scan_prune::sp_read_root_try(rel, &mut root)?;
-        unsafe { (*pscan.as_ptr()).lock.lock().root = root };
-    }
     unsafe {
+        crate::leaf::par_scan_init(rel, &mut *pscan.as_ptr())?;
+        if !im.view.is_null() {
+            sp_freeze_parts(rel, pscan, &*im.view, im.bytes)?;
+        } else {
+            let cur = crate::host::sift_r3_mcxt_current();
+            let _ = struct_epoch_hold(rel, &*cur);
+            let mut root = crate::f2::scan_prune::CScanRoot::default();
+            crate::leaf::scan_prune::sp_read_root_try(rel, &mut root)?;
+            (*pscan.as_ptr()).lock.lock().root = root;
+        }
         sp_reinit(&*pscan.as_ptr());
         pg_mcxt_delete(im.cx);
     }

@@ -41,26 +41,28 @@ fn xid_is_normal(xid: u32) -> bool {
 }
 #[inline]
 fn chg_vis(vr: &mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result<bool, SiftError> {
-    let stype = unsafe { snap_type_of(&*vr.snap) };
-    if !xid_is_normal(xid) {
-        return Ok(ins || stype != SNAPSHOT_ANY);
+    unsafe {
+        let stype = snap_type_of(&*vr.snap);
+        if !xid_is_normal(xid) {
+            return Ok(ins || stype != SNAPSHOT_ANY);
+        }
+        if stype != SNAPSHOT_MVCC {
+            return Ok(sift_f2_pg_xid_nonmvcc_sees(&*vr.snap.cast(), xid, ins));
+        }
+        let vis = if vr.xc.is_mvcc {
+            let status = sift_xid_cache_status(&mut vr.xc, xid);
+            status == SIFT_XSTAT_COMMITTED || (status == SIFT_XSTAT_SELF && cid < snap_curcid_of(&*vr.snap))
+        } else {
+            sift_f2_pg_xid_nonmvcc_sees(&*vr.xc.snap.cast(), xid, ins)
+        };
+        if vis {
+            return Ok(true);
+        }
+        if vr.serializable && (sift_f2_pg_xid_flags(xid) & 1) == 0 {
+            crate::leaf::ser_op(&*vr.rel, crate::leaf::Serializable::ConflictOut(&*vr.snap, xid))?;
+        }
+        Ok(false)
     }
-    if stype != SNAPSHOT_MVCC {
-        return Ok(unsafe { sift_f2_pg_xid_nonmvcc_sees(&*vr.snap.cast(), xid, ins) });
-    }
-    let vis = if vr.xc.is_mvcc {
-        let status = unsafe { sift_xid_cache_status(&mut vr.xc, xid) };
-        status == SIFT_XSTAT_COMMITTED || (status == SIFT_XSTAT_SELF && cid < unsafe { snap_curcid_of(&*vr.snap) })
-    } else {
-        unsafe { sift_f2_pg_xid_nonmvcc_sees(&*vr.xc.snap.cast(), xid, ins) }
-    };
-    if vis {
-        return Ok(true);
-    }
-    if vr.serializable && (sift_f2_pg_xid_flags(xid) & 1) == 0 {
-        unsafe { crate::leaf::ser_op(&*vr.rel, crate::leaf::Serializable::ConflictOut(&*vr.snap, xid)) }?;
-    }
-    Ok(false)
 }
 #[inline]
 fn pin_dv_granule_res<'a>(
