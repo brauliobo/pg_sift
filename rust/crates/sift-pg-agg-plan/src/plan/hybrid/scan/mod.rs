@@ -2,6 +2,7 @@
 pub mod rows;
 use crate::guard::opt_slice;
 use crate::hooks::pg_fields;
+use crate::pg::planner_node;
 use crate::plan::common::StoredHandle;
 use crate::plan::consts::{SIFT_TIDB_POINT_MAX, TAG_VAR, TEXTARRAYOID, UUID_LEN};
 use crate::plan::hybrid::bitmask::{
@@ -46,7 +47,7 @@ fn setup_columns(sh: HybShell<'_>, st: &mut RustHybState) -> Result<(), SiftErro
             st.tsch_att_first.borrow().as_ptr().cast::<sift_abi::PgNode>().cast::<c_int>(),
             st.scanrelid,
         );
-        let ncols = pg_fields::length(tlist.cast_const()) as usize;
+        let ncols = crate::pg::planner_list(&tlist.cast()).len();
         let mut cols = Vec::with_capacity(ncols);
         let mut leaves = Vec::with_capacity(ncols);
         let (mut covered, mut scored) = (true, false);
@@ -61,12 +62,14 @@ fn setup_columns(sh: HybShell<'_>, st: &mut RustHybState) -> Result<(), SiftErro
         };
         let indkey = opt_slice(indkey_p, indnatts);
         for idx in 0..ncols {
-            let te = pg_fields::nth(tlist.cast_const(), idx as i64).cast::<sift_abi::PgNode>();
-            let ex = pg_fields::target_expr(te.cast_const());
-            if pg_fields::tag(ex.cast_const()) == TAG_VAR {
-                let vp = pg_fields::var_info(ex.cast_const());
+            let te = crate::pg::opt_abi(crate::pg::planner_list(&tlist.cast()).get((idx as i64) as usize))
+                .as_ptr()
+                .cast::<sift_abi::PgNode>();
+            let ex = pg_fields::target_expr(planner_node(&te.cast())).as_ptr();
+            if pg_fields::tag(planner_node(&ex.cast())) == TAG_VAR {
+                let vp = pg_fields::var_info(planner_node(&ex.cast()));
                 let attno = ((vp >> 16) & 0xffff) as i16 as i32;
-                let typid = pg_fields::var_type(ex.cast_const()) as u32;
+                let typid = pg_fields::var_type(planner_node(&ex.cast())) as u32;
                 if attno == SELF_ITEM_POINTER_ATTNO {
                     cols.push(HybridCol { kind: HC_CTID, attno, typid, scale: 0, leaf: -1 });
                     continue;
@@ -195,9 +198,7 @@ fn keep_row(
         return Ok(());
     };
     // SAFETY: `st.chunk_cxt` is a live PostgreSQL `MemoryContext`.
-    let _mcxt = unsafe {
-        sift_pg_base::pg::PgMcxtGuard::switch(st.chunk_cxt.borrow().as_ptr().cast::<sift_abi::PgNode>().cast())
-    };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.chunk_cxt.borrow().as_ptr().cast()) };
     let mut all_ok = true;
     for c in 0..ncols {
         let col = st.cols[c];

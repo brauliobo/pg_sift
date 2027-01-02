@@ -131,7 +131,7 @@ impl<'pg> CteScopeHost for PgCteHost<'pg> {
     fn cte_ancestors(&mut self, top: NodeOpt<'pg>, q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         let lp = run_find_ancestors(self, top, q)?;
         let out = p_list_vec(lp);
-        p_list_free(lp.as_ptr());
+        p_list_free(lp);
         Ok(out)
     }
     fn readers_raise_alike_dim(
@@ -157,10 +157,10 @@ impl<'pg> CteScopeHost for PgCteHost<'pg> {
             true,
             true,
         )?;
-        p_list_free(indep_list.as_ptr());
+        p_list_free(indep_list);
         let ok = out.ok && out.fence_rtes.is_none() && out.deferred_fence_rtes.is_none();
-        p_list_free(out.fence_rtes.as_ptr());
-        p_list_free(out.deferred_fence_rtes.as_ptr());
+        p_list_free(out.fence_rtes);
+        p_list_free(out.deferred_fence_rtes);
         Ok(ok)
     }
     fn setop_is_union(&self, setop: NodeOpt<'pg>) -> bool {

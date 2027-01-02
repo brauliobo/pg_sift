@@ -28,9 +28,9 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_plan_scope_relation(p_0: *mut PgNode, p_1: *mut PgNode, p_2: *mut PgNode, p_3: &mut *mut PgNode, i_1: i64, i_2: &mut i64, i_3: &mut i64);
     pub(crate) fn sift_pg_plan_sift_jpar_build_fn(p_0: *mut PgNode, p_1: *mut PgNode, u_0: u64, u_1: &mut u64);
     pub(crate) fn sift_pg_plan_agg_agg_price(arg0: *mut PgNode, arg1: &mut *mut PgNode, value0: u64);
-    pub(crate) fn sift_pg_plan_agg_doc_chain(arg0: *mut PgNode, arg1: *mut PgNode, arg2: &mut *mut PgNode, number1: &mut i64, value0: &mut u64);
+    pub(crate) fn sift_pg_plan_agg_doc_chain(arg0: *mut PgNode, arg1: *const PgNode, arg2: &mut *mut PgNode, number1: &mut i64, value0: &mut u64);
     pub(crate) fn sift_pg_plan_agg_explain_heap_checks(arg0: *mut PgExplainState, arg1: *const u64, value0: u64, value1: u64);
-    pub(crate) fn sift_pg_plan_agg_numeric_nan(arg0: *mut PgNode, arg1: &mut *mut PgNode, arg2: &mut *mut PgNode, value0: u64, value1: u64, value2: &mut u64);
+    pub(crate) fn sift_pg_plan_agg_numeric_nan(arg0: *const PgNode, arg1: &mut *mut PgNode, arg2: &mut *mut PgNode, value0: u64, value1: u64, value2: &mut u64);
     pub(crate) fn sift_pg_plan_agg_part_prune_start_share(arg0: *mut PgNode, number1: i64, value0: &mut u64);
     pub(crate) fn sift_pg_plan_agg_rows_source_scan_price(arg0: *mut PgNode, value0: &mut u64, value1: &mut u64, value2: u64);
     pub(crate) fn sift_pg_plan_agg_scope_plan_route_share(arg0: *mut PgNode, value0: &mut u64);

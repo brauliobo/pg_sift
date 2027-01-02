@@ -370,7 +370,7 @@ pub(crate) struct ApRecordInput {
 pg_call!(record_input, sift_ap_record_input, (record: Borrowed, text: Borrowed, index:i64), ApRecordInput);
 pg_call!(record_value, sift_ap_record_value, (record: Borrowed, value:u64), ApRecordValue);
 type PipeFilter = unsafe extern "C" fn(*mut c_void, c_int) -> c_int;
-pg_call!(pipe_filter, sift_ap_pipe_filter, (pipe: Ptr, callback: PipeFilter, context: Ptr), Ptr);
+pg_call!(pipe_filter, sift_ap_pipe_filter, (pipe: ConstPtr, callback: PipeFilter, context: Ptr), Ptr);
 pg_action!(raise_error, sift_ap_raise_error, (error: Borrowed));
 pg_call!(extra_slot, sift_ap_extra_slot, (estate:Ptr, desc:Ptr), Ptr);
 unsafe extern "C" {
@@ -493,7 +493,7 @@ pg_call!(scope_count, sift_ap_scope_count, (ops: Ptr, rel: Ptr), i32);
 pg_action!(scope_topk, sift_ap_scope_topk, (ops: Ptr, root: Ptr, input_rel: Ptr, output_rel: Ptr));
 pg_action!(scope_upper, sift_ap_scope_upper, (ops: Ptr, root: Ptr, input_rel: Ptr, output_rel: Ptr, extra: Ptr));
 pg_call!(leading_attribute, sift_ap_leading_attribute, (ops: Ptr, relid: u32, is_table: bool), i32);
-pg_call!(resolve_column, sift_ap_resolve_column, (ops: Ptr, expr: Ptr, numeric: bool, column: Ptr), bool);
+pg_call!(resolve_column, sift_ap_resolve_column, (ops: ConstPtr, expr: Ptr, numeric: bool, column: Ptr), bool);
 pg_direct!(pub(crate) direct_function(function: InputFunction, datum: u64) -> u64 => sift_pg_agg_abi::externs::DirectFunctionCall1Coll(function,0,datum));
 pg_call!(parse_input, sift_ap_parse_input, (input: InputFunction, text: Ptr), ApRecordValue);
 pg_call!(session_zone, sift_ap_session_zone, (name: Ptr), Ptr);

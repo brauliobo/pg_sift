@@ -24,7 +24,7 @@ use sift_vec::VEC_LEN;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_wide_overflow() -> ! {
     let mut eb = sift_abi::SiftErrBuf::default();
-    let st = unsafe { sift_rs_acc_wide_overflow_err(&mut eb) };
+    let st = sift_rs_acc_wide_overflow_err(&mut eb);
     unsafe { sift_pg_base::pg::externs::sift_pg_raise_status(ptr::null_mut(), st, &eb) }
 }
 const CAL_MIN_TS_US: i64 = -211_813_488_000_000_000;
@@ -106,28 +106,18 @@ pub(crate) fn vcal_date_to_ts_impl(
     chk: &[u64],
 ) -> c_int {
     let count = vals.len().min(dst.len());
-    let n = count as u16;
-    unsafe {
+    {
         if !cal_cover_dates(zone.as_deref_mut(), &vals[..count], chk) {
             let (zf, zo) = zone_pieces(zone.as_deref());
-            return sift_rs_vcal_date_to_ts(
-                dst.as_mut_ptr(),
-                vals.as_ptr(),
-                n,
-                zf.as_ptr(),
-                zo.as_ptr(),
-                zf.len().min(zo.len()) as i32,
-                chk.as_ptr(),
-            );
+            return sift_rs_vcal_date_to_ts(dst, vals, zf, zo, chk);
         }
-        let mut first =
-            sift_rs_vcal_date_to_ts(dst.as_mut_ptr(), vals.as_ptr(), n, ptr::null(), ptr::null(), 0, chk.as_ptr());
+        let mut first = sift_rs_vcal_date_to_ts(dst, vals, &[], &[], chk);
         if let Some(z) = zone.as_deref_mut() {
             for (i, (slot, &av)) in dst[..count].iter_mut().zip(&vals[..count]).enumerate() {
                 if !cal_bit(chk, i) || cal_is_special_ts(*slot) || !(CAL_DATE_TS_FIRST..CAL_DATE_TS_END).contains(&av) {
                     continue;
                 }
-                let cur = *slot - zone_local_offset(z, *slot);
+                let cur = *slot - unsafe { zone_local_offset(z, *slot) };
                 *slot = cur;
                 if !cal_is_special_ts(cur) && !is_valid_timestamp(cur) && (first < 0 || (i as i32) < first) {
                     first = i as i32;

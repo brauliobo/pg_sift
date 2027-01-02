@@ -9,9 +9,9 @@ crate::agg_plan_hooks! {
     [extern "C" ] safe fn sift_xact_touch();
     [unsafe ] unsafe fn core_ereport(level: i32, code: i32, msg: &core::ffi::CStr, hint: Option<&core::ffi::CStr>, detail: Option<&core::ffi::CStr>);
     [unsafe ] unsafe fn core_ereport_err(level: i32, code: i32, msg: &core::ffi::CStr, hint: Option<&core::ffi::CStr>, detail: Option<&core::ffi::CStr>, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    [unsafe ] unsafe fn core_limits() -> [i64; 4];
+    [] safe fn core_limits() -> [i64; 4];
     [unsafe extern "C" ] unsafe fn sift_catalog() -> *const sift_pg_base::abi::sift_types::CSiftCatalog;
-    [unsafe ] unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool;
+    [] safe fn sift_errctx_scope(relid: &mut u32, diagnostic: &mut bool) -> bool;
     [unsafe extern "C" ] unsafe fn sift_mem_end(t: *mut sift_pg_base::abi::engine::CMemTracker);
     [unsafe extern "C" ] unsafe fn sift_mem_init_sub(t: *mut sift_pg_base::abi::engine::CMemTracker, name: *const core::ffi::c_char, cx: *mut sift_abi::HostMemCtx, owns_cx: bool, slice_bytes: usize);
     [extern "C" ] safe fn sift_mem_raw_bytes(cls: i32) -> usize;

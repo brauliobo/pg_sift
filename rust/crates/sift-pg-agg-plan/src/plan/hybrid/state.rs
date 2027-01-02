@@ -592,7 +592,7 @@ pub fn hyb_plan_docs(plan: NodeOpt<'_>) -> Result<f64, SiftError> {
         return Ok(0.0);
     };
     let mut io_f: [f64; 4] = [0.0; 4];
-    crate::plan::s1::hybrid::exec::plan_docs(unsafe { PgRef::from_raw(plan.as_ptr()) }, &mut io_f)?;
+    crate::plan::s1::hybrid::exec::plan_docs(Some(plan), &mut io_f)?;
     Ok(io_f[0])
 }
 #[inline]

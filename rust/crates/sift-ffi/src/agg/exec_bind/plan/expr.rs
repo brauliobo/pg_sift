@@ -34,8 +34,6 @@ pub const PLAN_EXPR: PlanExprHooks = PlanExprHooks {
     },
     vcal_extract_scale: crate::agg::plan::expr::calendar::vcal_extract_scale,
     #[cfg(feature = "host-pg")]
-    sift_agg_cmp_op_of: crate::agg::plan::expr::lower::sift_agg_cmp_op_of,
-    #[cfg(feature = "host-pg")]
     sift_agg_input_add_text: crate::agg::plan::expr::lower::sift_agg_input_add_text,
     #[cfg(feature = "host-pg")]
     sift_agg_input_add_value: crate::agg::plan::expr::lower::sift_agg_input_add_value,
@@ -57,8 +55,6 @@ pub const PLAN_EXPR: PlanExprHooks = PlanExprHooks {
     },
     #[cfg(feature = "host-pg")]
     sift_agg_vexpr_quals: crate::agg::plan::expr::lower::sift_agg_vexpr_quals,
-    #[cfg(feature = "host-pg")]
-    sift_vexpr_const_set: crate::agg::plan::expr::lower::sift_vexpr_const_set,
     #[cfg(feature = "host-pg")]
     sift_vn_prefix_of: crate::agg::plan::expr::numeric::sift_vn_prefix_of,
     #[cfg(feature = "host-pg")]

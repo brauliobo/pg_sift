@@ -51,7 +51,9 @@ fn eligible(shape: &Shape, id: i32, ri: Clause<'_>) -> Option<usize> {
     (period_mode(d.mode) != 0 && d.nkeys == 0 && clause_level_ok(ri.is_pushed_down(), d.mode)).then_some(id as usize)
 }
 fn usable(node: Node<'_>) -> Found {
-    crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), node.as_ptr().cast())
+    crate::plan::expr::compile::pgexpr_plan_ok(None, unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(node.as_ptr().cast())
+    })
 }
 fn bound_dimension(root: Root<'_>, shape: &Shape, value: Node<'_>) -> Result<Option<i32>, SiftError> {
     if let Some(var) = plain_var(value) {

@@ -11,6 +11,7 @@ use crate::ile::pg::{
 };
 use crate::ile_pg_entry;
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::abi::unnest::CLit;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -202,7 +203,7 @@ pub fn rel_par_plan_impl(
 pub fn node_hash_impl(expr: Expr<'_>) -> Result<u64, SiftError> {
     let Some(node) = expr else { return Ok(0) };
     let n = expr.as_ptr().cast::<sift_abi::PgNode>();
-    let tag = node_tag(crate::pg::planner_node(&n));
+    let tag = node_tag(planner_node(&n));
     let mut h = tag as u64;
     match tag {
         TAG_CONST => {
@@ -223,8 +224,11 @@ pub fn node_hash_impl(expr: Expr<'_>) -> Result<u64, SiftError> {
             Ok(h)
         }
         TAG_PARAM | TAG_VAR => {
-            let (packed, bits) =
-                if tag == TAG_PARAM { (native_ast::param(n.cast()), 8) } else { (pg_fields::var_info(n.cast()), 16) };
+            let (packed, bits) = if tag == TAG_PARAM {
+                (native_ast::param(n.cast()), 8)
+            } else {
+                (pg_fields::var_info(planner_node(&n.cast())), 16)
+            };
             let key = packed & ((1 << bits) - 1);
             let id = (packed >> bits) as i16 as i64 as u64;
             Ok(sift_rs_hash_combine64(sift_rs_hash_combine64(h, key), id))
@@ -291,20 +295,20 @@ fn session_value_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     if n.is_none() {
         return Ok(false);
     }
-    match node_tag(crate::pg::planner_node(&n.as_ptr())) {
+    match node_tag(planner_node(&n.as_ptr())) {
         TAG_SQL_VALUE_FUNC | TAG_NEXT_VALUE_EXPR => return Ok(true),
         TAG_COERCE_VIA_IO => {
             let w = native::coercion_raw(n.as_ptr() as *mut _)?;
-            let arg_t = expr_type(crate::pg::planner_node(&u64_ptr(w[0])))?;
+            let arg_t = expr_type(planner_node(&u64_ptr(w[0])))?;
             if !native::guc_bool(0, u64::from(arg_t))? || !native::guc_bool(1, w[1])? || !native::guc_bool(2, w[2])? {
                 return Ok(true);
             }
         }
         TAG_FUNCEXPR => {
-            let res_t = pg_fields::result_type(n.as_ptr().cast()) as u32;
+            let res_t = pg_fields::result_type(planner_node(&n.as_ptr().cast())) as u32;
             if res_t == CSTRINGOID {
-                let args = pg_fields::func_args(n.as_ptr().cast());
-                if list_len(crate::pg::planner_node(&args)) != 1 {
+                let args = pg_fields::func_args(planner_node(&n.as_ptr().cast())).as_ptr();
+                if list_len(planner_node(&args)) != 1 {
                     return Ok(true);
                 }
                 let a0_t = expr_type(list_first(crate::pg::planner_list(&args)))?;
@@ -336,16 +340,16 @@ pub(crate) fn packed_expr_matches(n: Expr<'_>, volatile_only: bool) -> Result<bo
         }
         TAG_PART_PRUNE_INFO => {
             let infos = native::partition_ptr(n, 0)?;
-            packed_expr_matches(crate::pg::planner_node(&infos), volatile_only)
+            packed_expr_matches(planner_node(&infos), volatile_only)
         }
         TAG_PART_REL_PRUNE_INFO => {
             let w = native::partition_raw(n, 1)?;
-            Ok(packed_expr_matches(crate::pg::planner_node(&u64_ptr(w[0])), volatile_only)?
-                || packed_expr_matches(crate::pg::planner_node(&u64_ptr(w[1])), volatile_only)?)
+            Ok(packed_expr_matches(planner_node(&u64_ptr(w[0])), volatile_only)?
+                || packed_expr_matches(planner_node(&u64_ptr(w[1])), volatile_only)?)
         }
         TAG_PART_PRUNE_STEP_OP => {
             let exprs = native::partition_ptr(n, 2)?;
-            packed_expr_matches(crate::pg::planner_node(&exprs), volatile_only)
+            packed_expr_matches(planner_node(&exprs), volatile_only)
         }
         TAG_VAR
         | TAG_CONST
@@ -370,10 +374,10 @@ pub(crate) fn packed_expr_matches(n: Expr<'_>, volatile_only: bool) -> Result<bo
     }
 }
 pub unsafe extern "C" fn sift_agg_session_dependent(n: *mut PgNode) -> bool {
-    ile_pg_entry!(false, { packed_expr_matches(crate::pg::planner_node(&n), false) })
+    ile_pg_entry!(false, { packed_expr_matches(planner_node(&n), false) })
 }
 pub unsafe extern "C" fn sift_agg_packed_has_volatile(n: *mut PgNode) -> bool {
-    ile_pg_entry!(false, { packed_expr_matches(crate::pg::planner_node(&n), true) })
+    ile_pg_entry!(false, { packed_expr_matches(planner_node(&n), true) })
 }
 pub(crate) fn order_callback<T>(
     relid: u32,

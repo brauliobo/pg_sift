@@ -299,7 +299,9 @@ pub(crate) fn compile_head<'a>(
         let ix = index.ok_or_else(|| SiftError::invariant("missing aggregate index"))?;
         plan.relid = ix.indexoid();
         plan.index = ix.as_ptr().cast();
-        cols_api::plan_index_rs(ptr::from_mut(plan).cast(), index_rel.as_ptr().cast())?;
+        let relation = unsafe { index_rel.as_ptr().as_ref() }
+            .ok_or_else(|| SiftError::invariant("missing aggregate index relation"))?;
+        cols_api::plan_index_rs(plan, relation)?;
     }
     let ok = !plan.ops.is_null()
         && crate::plan::rewrites::plan::compile_head_impl(plan, tagged(group.extra), group.expressions)?;

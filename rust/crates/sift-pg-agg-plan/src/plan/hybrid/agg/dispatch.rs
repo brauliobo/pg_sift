@@ -1,5 +1,5 @@
 use super::*;
-use crate::hooks::pg_fields;
+use crate::pg::{node_ptr, opt_abi, planner_list, u64_const, u64_ptr};
 use crate::plan::common::StoredHandle;
 use crate::plan::host::pg;
 use crate::plan::join::pg::u64_p;
@@ -30,8 +30,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         match entry {
             260 => {
                 let p = sh.shell_fields()?;
-                let cpriv = crate::pg::u64_ptr::<sift_abi::PgList>(p[4]);
-                let ints = pg_fields::nth(cpriv.cast_const(), 0);
+                let cpriv = u64_ptr::<sift_abi::PgList>(p[4]);
+                let ints = opt_abi(planner_list(&cpriv.cast()).get(0)).as_ptr();
                 let host = ast::list_int(PgRef::from_raw(ints), 1)? as u32;
                 let store_oid = ast::list_int(PgRef::from_raw(ints), 3)? as u32;
                 let heap_oid = if host == SIFT_HYB_HOST_TABLE {
@@ -41,12 +41,12 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 };
                 let heap = exec::table_open(heap_oid)?;
                 let heap_ref = heap.node().ok_or_else(|| SiftError::invalid("sift: null aggregate heap"))?;
-                hybrid_open(sh, PgRef::from_raw(crate::pg::node_ptr(r.input)), heap_ref)?;
-                let spec_list = pg_fields::nth(cpriv.cast_const(), 3);
-                let ng_node = pg_fields::nth(cpriv.cast_const(), 4);
+                hybrid_open(sh, PgRef::from_raw(node_ptr(r.input)), heap_ref)?;
+                let spec_list = opt_abi(planner_list(&cpriv.cast()).get(3)).as_ptr();
+                let ng_node = opt_abi(planner_list(&cpriv.cast()).get(4)).as_ptr();
                 let sp = exec::integer_value(sh, PgRef::from_raw(spec_list.cast()), PgRef::from_raw(ng_node))?;
                 let spec = sp.0;
-                let group_desc = crate::pg::node_ptr(sp.1);
+                let group_desc = node_ptr(sp.1);
                 let reads_score = (sp.2 & 1) != 0;
                 let ngroup = (sp.2 >> 32) as i32;
                 let par_workers = (sp.3 & 0xffff_ffff) as i32;
@@ -70,7 +70,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 })?;
             }
             261 => {
-                let slot = crate::pg::node_ptr(r.input);
+                let slot = node_ptr(r.input);
                 let p = sh.shell_fields()?;
                 let natts = p[17] as i32;
                 let (par_attached, par_info, ran, ngroup, spec, group_desc, tuple_cx) = sh.with_state(|st| {
@@ -134,9 +134,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let batch_cx = pg::create_context(gcx, c"sift hybrid agg heap batch".as_ptr().cast())?;
                     let _mcxt_g = sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast());
                     let group = crate::plan::group::driver::lifecycle::group_new_run(
-                        &*crate::pg::u64_const(spec),
+                        &*u64_const(spec),
                         &*gcx.cast(),
-                        PgRef::from_raw(crate::pg::node_ptr(group_desc)),
+                        PgRef::from_raw(node_ptr(group_desc)),
                         0,
                         true,
                     )?
@@ -144,7 +144,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     .cast::<sift_abi::PgNode>();
                     let fio_out = agg_fold_begin(sh, ops, spec, PgRef::from_raw(group), heap, store_index)?;
                     let fold = fio_out[0];
-                    let cols_p = crate::pg::node_ptr(fio_out[1]);
+                    let cols_p = node_ptr(fio_out[1]);
                     let ncols = fio_out[2] as usize;
                     let fcols = {
                         let ptr: *const CSiftAggFoldCol = cols_p.cast();
@@ -188,7 +188,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             262 => {
                 agg_par_shutdown(sh, true)?;
                 hybrid_finish(sh)?;
-                let cxt = sh.with_state(|st| crate::pg::node_ptr(st.cxt))?;
+                let cxt = sh.with_state(|st| node_ptr(st.cxt))?;
                 release_groups(sh)?;
                 let _ = pg::reset_context(cxt)?;
                 let _ = exec::add_scan_stats(sh, 1)?;
@@ -216,17 +216,17 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 agg_par_publish(sh)?;
                 agg_par_shutdown(sh, false)?;
                 hybrid_finish(sh)?;
-                let heap = sh.with_state(|st| crate::pg::node_ptr(st.heap))?;
+                let heap = sh.with_state(|st| node_ptr(st.heap))?;
                 release_groups(sh)?;
                 hybrid_close(sh)?;
                 let _ = exec::table_close(PgRef::from_raw(heap))?;
             }
             264 => {
-                let es = PgRef::from_raw(crate::pg::node_ptr(r.context))
+                let es = PgRef::from_raw(node_ptr(r.context))
                     .ok_or_else(|| SiftError::invalid("sift: null explain state"))?;
                 hybrid_explain_strategy(sh, r.input, es)?;
                 let wm_kb = sh.work_mem_kb()?;
-                let store_index = sh.with_state(|st| crate::pg::node_ptr(st.store_index))?;
+                let store_index = sh.with_state(|st| node_ptr(st.store_index))?;
                 if !store_index.is_null() {
                     let name = exec::scope_catalog(PgRef::from_raw(store_index))?;
                     if name.is_none() {
@@ -297,7 +297,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             }
             265 => {
-                let (pcxt, chunk) = (crate::pg::node_ptr(r.input), crate::pg::node_ptr(r.context));
+                let (pcxt, chunk) = (node_ptr(r.input), node_ptr(r.context));
                 if sh.with_state(|st| st.agg_par.is_none())? {
                     return Ok(());
                 }
@@ -307,10 +307,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             let par =
                                 st.agg_par.as_ref().ok_or_else(|| SiftError::invariant("hybrid agg_par missing"))?;
                             Ok::<_, SiftError>((
-                                crate::pg::node_ptr(st.spec),
-                                crate::pg::node_ptr(st.heap),
+                                node_ptr(st.spec),
+                                node_ptr(st.heap),
                                 st.text_index,
-                                crate::pg::node_ptr(par.mcx),
+                                node_ptr(par.mcx),
                                 par.dir_buf,
                                 par.dir_len,
                             ))
@@ -364,7 +364,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                                 PgRef::from_raw(pcxt),
                                 PgRef::from_raw(spec),
                                 io_out.3,
-                                PgRef::from_raw(crate::pg::node_ptr(dir_buf)),
+                                PgRef::from_raw(node_ptr(dir_buf)),
                                 dir_len as u64,
                                 mem::size_of::<CHybridParHdr>() as i64,
                                 &mut fio_f,
@@ -405,7 +405,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             266 => match r.mode {
                 0 => {
-                    let (group, first, n) = (crate::pg::node_ptr(r.input), r.context as u32, r.target as u32);
+                    let (group, first, n) = (node_ptr(r.input), r.context as u32, r.target as u32);
                     let wm_kb = sh.work_mem_kb()?;
                     let (
                         n_units,
@@ -457,8 +457,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             let _mcxt_g = sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast());
                             let fio_out = agg_fold_begin(sh, ops, spec, PgRef::from_raw(group), heap, store_index)?;
                             let fold = fio_out[0];
-                            let fcols =
-                                opt_slice(crate::pg::u64_const::<CSiftAggFoldCol>(fio_out[1]), fio_out[2] as usize);
+                            let fcols = opt_slice(u64_const::<CSiftAggFoldCol>(fio_out[1]), fio_out[2] as usize);
                             let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
                             sh.with_state_mut(|st| {
                                 st.fold = fold;
@@ -526,36 +525,32 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         let lo = blk_lo / SIFT_SB_PAGES;
                         let hi =
                             if blk_hi == INVALID_BLOCK_NUMBER { u32::MAX } else { (blk_hi - 1) / SIFT_SB_PAGES + 1 };
-                        ptr::write_unaligned(crate::pg::u64_ptr::<u32>(r.input), lo);
-                        ptr::write_unaligned(crate::pg::u64_ptr::<u32>(r.context), hi);
+                        ptr::write_unaligned(u64_ptr::<u32>(r.input), lo);
+                        ptr::write_unaligned(u64_ptr::<u32>(r.context), hi);
                         r.out[0] = 1;
                     }
                 }
                 2 => {
                     if let Some((k, sc)) = hyb_par_iter_hit_impl(sh)? {
-                        ptr::write_unaligned(crate::pg::u64_ptr::<u64>(r.input), k);
-                        ptr::write_unaligned(crate::pg::u64_ptr::<f32>(r.context), sc);
+                        ptr::write_unaligned(u64_ptr::<u64>(r.input), k);
+                        ptr::write_unaligned(u64_ptr::<f32>(r.context), sc);
                         r.out[0] = 1;
                     } else {
-                        ptr::write_unaligned(crate::pg::u64_ptr::<f32>(r.context), 0.0);
+                        ptr::write_unaligned(u64_ptr::<f32>(r.context), 0.0);
                         r.out[0] = 0;
                     }
                 }
                 _ => {
                     if let Some(page) = sh.next_page()? {
                         let (blk, offmask) = (page.blk, page.offmask);
-                        ptr::write_unaligned(crate::pg::u64_ptr::<u32>(r.input), blk);
-                        sift_pg_base::guard::copy_opt(
-                            offmask.as_ptr(),
-                            crate::pg::u64_ptr::<u64>(r.context),
-                            SIFT_OFFMASK_WORDS,
-                        );
+                        ptr::write_unaligned(u64_ptr::<u32>(r.input), blk);
+                        sift_pg_base::guard::copy_opt(offmask.as_ptr(), u64_ptr::<u64>(r.context), SIFT_OFFMASK_WORDS);
                         r.out[0] = 1;
                     }
                 }
             },
             267 => {
-                let b = &*crate::pg::u64_const::<CSiftHybridBatch>(r.input);
+                let b = &*u64_const::<CSiftHybridBatch>(r.input);
                 hyb_fold_sink_impl(sh, b, r.mode != 0)?;
             }
             _ => {

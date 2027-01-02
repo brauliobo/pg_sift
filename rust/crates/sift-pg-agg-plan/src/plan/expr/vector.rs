@@ -31,9 +31,8 @@ fn note_fail(f: &mut CVexprFail, row: i32, kind: u8) {
         f.kind = kind;
     }
 }
-pub unsafe fn vx_ext_load_str_col(d: *mut CSiftVec, src: *const CSiftVec, n: u16) {
+pub unsafe fn vx_ext_load_str_col(dst: &mut CSiftVec, s: &CSiftVec, n: u16) {
     unsafe {
-        let (dst, s) = (&mut *d, &*src);
         let nw = words_for_rows(n);
         let tail = tail_mask_u16(n);
         let out = {
@@ -73,9 +72,9 @@ pub unsafe fn vx_ext_load_str_col(d: *mut CSiftVec, src: *const CSiftVec, n: u16
         }
     }
 }
-pub unsafe fn vx_ext_load_str_const(d: *mut CSiftVec, sv: *const CSiftStrView, n: u16) {
+pub unsafe fn vx_ext_load_str_const(dst: &mut CSiftVec, sv: &CSiftStrView, n: u16) {
     unsafe {
-        let (dst, val) = (&mut *d, *sv);
+        let val = *sv;
         dst.clear_valid();
         let out = {
             let ptr: *mut CSiftStrView = dst.data_mut_ptr().cast();
@@ -131,85 +130,67 @@ pub unsafe fn vx_ext_arith_f32(VxExtArithF32Args { o, x, y, c, bk, code, chk, n,
         }
     }
 }
-pub unsafe fn sift_rs_vx_before_fail(out: *mut u64, m: *const u64, fail: &CVexprFail, nw: c_int) -> *const u64 {
+pub fn sift_rs_vx_before_fail<'a>(out: &'a mut [u64], mask: &'a [u64], fail: &CVexprFail) -> &'a [u64] {
     if fail.row == i32::MAX {
-        return m;
+        return mask;
     }
-    let words = nw.max(0) as usize;
-    let (dst, src) = unsafe { (opt_slice_mut(out, words), opt_slice(m, words)) };
-    mask_before_fail(dst, src, fail.row);
-    out.cast_const()
+    mask_before_fail(out, mask, fail.row);
+    out
 }
 pub unsafe fn sift_rs_vx_drop_dead(
-    d: *mut CSiftVec,
-    buf: *mut u64,
-    f: &CVexprFail,
+    dst: &mut CSiftVec,
+    output: CSiftVecParts,
+    fail: &CVexprFail,
     n: u16,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (fail, dst) = (f, &mut *d);
-        if fail.row == i32::MAX {
-            return Ok(());
-        }
-        let next = CSiftVec::from_parts(CSiftVecParts { valid: buf, all_valid: false, ..dst.parts() })?;
-        let nw = words_for_rows(n);
-        if !dst.all_valid && dst.valid_mut_ptr() == buf {
-            let tail = tail_mask_u16(n);
-            for (w, word) in opt_slice_mut(buf, nw).iter_mut().enumerate() {
-                *word &= valid_word(None, w, nw, tail) & fail_live_word(fail.row, w);
-            }
-        } else {
-            drop_dead_valid(vec_valid_opt(dst, nw), opt_slice_mut(buf, nw), fail.row, n);
-        }
-        *dst = next;
+    if fail.row == i32::MAX {
+        return Ok(());
     }
+    let next = unsafe { CSiftVec::from_parts(output)? };
+    let nw = words_for_rows(n);
+    let buf = unsafe { opt_slice_mut(output.valid, nw) };
+    if !dst.all_valid && dst.valid_mut_ptr() == output.valid {
+        let tail = tail_mask_u16(n);
+        for (w, word) in buf.iter_mut().enumerate() {
+            *word &= valid_word(None, w, nw, tail) & fail_live_word(fail.row, w);
+        }
+    } else {
+        drop_dead_valid(vec_valid_opt(dst, nw), buf, fail.row, n);
+    }
+    *dst = next;
     Ok(())
+}
+#[derive(Debug)]
+pub enum StringOperand<'a> {
+    Column(&'a CSiftVec),
+    Constant(&'a CSiftStrView),
 }
 pub unsafe fn sift_rs_vx_cmp_str_byte(
     av_v: &CSiftVec,
-    b: *const CSiftVec,
-    bc: *const CSiftStrView,
-    bk: bool,
+    rhs: StringOperand<'_>,
     cmp: u32,
-    act: *const u64,
+    act_s: &[u64],
     n: u16,
-    true_out: *mut u64,
+    out_s: &mut [u64],
 ) {
     unsafe {
         let nw = words_for_rows(n);
         let tail = tail_mask_u16(n);
-        let n_u = n as usize;
-        let (av_vec, av, a_valid, bv, b_valid, bc_bytes, act_s, out_s) = {
-            let av_s = {
-                let ptr: *const CSiftStrView = av_v.data_mut_ptr().cast();
-                opt_slice(ptr, n_u)
-            };
-            let a_val = vec_valid_opt(av_v, nw);
-            let (bv_s, b_val) = if bk {
-                (&[][..], None)
-            } else {
-                let bv_v = &*b;
-                (
-                    {
-                        let ptr: *const CSiftStrView = bv_v.data_mut_ptr().cast();
-                        opt_slice(ptr, n_u)
-                    },
-                    vec_valid_opt(bv_v, nw),
-                )
-            };
-            let bc_b = if bk { (*bc).as_bytes() } else { &[] };
-            (av_v, av_s, a_val, bv_s, b_val, bc_b, opt_slice(act, nw), opt_slice_mut(true_out, nw))
+        let views = |v: &CSiftVec| opt_slice::<CSiftStrView>(v.data_mut_ptr().cast(), n as usize);
+        let av = views(av_v);
+        let a_valid = vec_valid_opt(av_v, nw);
+        let (bv, b_valid, constant) = match rhs {
+            StringOperand::Column(v) => (views(v), vec_valid_opt(v, nw), None),
+            StringOperand::Constant(c) => (&[][..], None, Some(c.as_bytes())),
         };
-        let _ = av_vec;
         for w in 0..nw {
-            let mut rows =
-                act_s[w] & valid_word(a_valid, w, nw, tail) & if bk { !0u64 } else { valid_word(b_valid, w, nw, tail) };
+            let mut rows = act_s[w] & valid_word(a_valid, w, nw, tail) & valid_word(b_valid, w, nw, tail);
             let mut res = 0u64;
             while rows != 0 {
                 let bit = rows.trailing_zeros() as usize;
                 rows &= rows - 1;
                 let row = 64 * w + bit;
-                let (ab, bb) = (av[row].as_bytes(), if bk { bc_bytes } else { bv[row].as_bytes() });
+                let (ab, bb) = (av[row].as_bytes(), constant.unwrap_or_else(|| bv[row].as_bytes()));
                 res |= u64::from(cmp_bytes_with_op(ab, bb, cmp)) << bit;
             }
             out_s[w] = res;
@@ -217,17 +198,16 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
     }
 }
 pub unsafe fn sift_rs_vx_str_substr(
-    d: *mut CSiftVec,
+    d: &mut CSiftVec,
     a: &CSiftVec,
     start: &CSiftVec,
     cnt: &CSiftVec,
     has_cnt: bool,
-    chk: *const u64,
+    chk: &[u64],
     n: u16,
-    f: *mut CVexprFail,
+    f: &mut CVexprFail,
 ) {
     unsafe {
-        let nw = words_for_rows(n);
         let n_u = n as usize;
         let (inp, st, ln, out, chk_s, fail) = (
             {
@@ -250,8 +230,8 @@ pub unsafe fn sift_rs_vx_str_substr(
                 let ptr: *mut CSiftStrView = (*d).data_mut_ptr().cast();
                 opt_slice_mut(ptr, n_u)
             },
-            opt_slice(chk, nw),
-            &mut *f,
+            chk,
+            f,
         );
         let empty_sv = CSiftStrView::empty();
         for (w, &mask_word) in chk_s.iter().enumerate() {

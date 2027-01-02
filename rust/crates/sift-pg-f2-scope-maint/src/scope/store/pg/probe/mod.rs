@@ -80,19 +80,17 @@ pub(crate) fn index_oids(rel: &HostRel) -> Result<Vec<u32>, sift_host::SiftError
             storage::sift_f2s_pg_relation_get_index_list(rel.as_ptr(), &raw mut list, err)
         })?;
         let oids = sift_pg_base::pg::ast::list_iter_oid(list.cast()).collect();
-        p_list_free(list.cast());
+        p_list_free(sift_pg_base::pg::borrow::PgRef::from_raw(list.cast()));
         Ok(oids)
     }
 }
 /* ---- BMS to Bloom & Delta Chain Overlap ---- */
 #[inline]
-pub(crate) unsafe fn sift_pg_w5b_bms_to_bloom(attrs: *mut c_void) -> u64 {
-    let bloom = unsafe {
-        sift_pg_base::pg::borrow::PgSet::from_raw(attrs.cast())
-            .iter()
-            .fold(0, |bits, bit| bits | reads::sift_f2s_pg_cd_att_bit(i64::from(bit)))
-    };
-    p_bms_free(attrs.cast());
+pub(crate) fn sift_pg_w5b_bms_to_bloom(attrs: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>) -> u64 {
+    let bloom = sift_pg_agg_plan::plan::cte::leaf::bitmap_members(attrs).into_iter().fold(0, |bits, bit| {
+        bits | sift_f2_manifest::cd_att_bit((bit as i32 + crate::abi::consts::FIRST_LOW_INVALID_HEAP_ATT) as i16)
+    });
+    p_bms_free(attrs);
     bloom
 }
 pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(

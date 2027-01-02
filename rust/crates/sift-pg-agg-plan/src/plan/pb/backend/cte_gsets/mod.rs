@@ -183,7 +183,7 @@ pub(crate) fn init_walk<'a>(
     state.folded_cache = ptr::null_mut();
     if state.union_collapsed && !state.keep_materialized.is_null() {
         pg::free_list(state.keep_materialized)?;
-        state.keep_materialized = crate::plan::cte::exports::prepare_filters_impl(query, false)?;
+        state.keep_materialized = crate::plan::cte::exports::prepare_filters_impl(query, false)?.as_ptr();
     }
     let mut out = ptr::null_mut();
     // SAFETY: the walk was just set up for the query.

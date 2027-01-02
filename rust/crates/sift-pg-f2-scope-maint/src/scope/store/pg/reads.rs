@@ -93,7 +93,6 @@ sift_pg_base::pg_extern! {
     pub(in crate::scope::store) fn sift_f2s_pg_explain_wanted(p0: *mut sift_abi::PgExplainState) -> u64;
     pub(super) fn sift_f2s_pg_int_val(p0: *mut Integer) -> u64;
     pub(super) fn sift_f2s_pg_str_val(p0: *mut String, out_p1: *mut *mut core::ffi::c_char) -> u64;
-    pub(super) fn sift_f2s_pg_cd_att_bit(i0: i64) -> u64;
     pub(super) fn sift_f2s_pg_syscache_register();
     pub(super) fn sift_f2s_pg_xact_callback_unnamed_register();
     pub(super) fn sift_f2s_pg_xact_touch_unnamed_xact_touch();

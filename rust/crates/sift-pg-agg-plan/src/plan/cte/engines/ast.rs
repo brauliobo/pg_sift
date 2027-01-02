@@ -47,7 +47,7 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
         let query = opt_abi(pg_cte.ctequery());
         let name_eq = rte.is_some() && leaf::cstr_eq_ref(leaf::node_name(cte), leaf::node_name(rte));
         let flags = u64::from(!pg_cte.cterecursive())
-            | (u64::from(node_tags(query.as_ptr()).1 == NK_QUERY) << 1)
+            | (u64::from(node_tags(query).1 == NK_QUERY) << 1)
             | (u64::from(name_eq) << 3);
         let refcount = pg_cte.cterefcount() as u64;
         Ok(CteHead { flags, query, refcount, name: crate::plan::fields::Child::node_opt(pg_cte.ctename()) })
@@ -67,7 +67,7 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
         Ok(expressions::bitmap_next(set, member))
     }
     fn bitmap_has(&self, set: NodeOpt<'pg>, member: i32) -> Result<bool, SiftError> {
-        Ok(p_bms_member(set.as_ptr(), member))
+        Ok(p_bms_member(set, member))
     }
     fn bitmap_overlap(&self, a: NodeOpt<'pg>, b: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(expressions::bitmap_overlap(a, b)? != 0)
@@ -117,7 +117,7 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
         Ok(expressions::volatile(node)? != 0)
     }
     fn replaces(&self, node: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        planner_replaces(node.as_ptr())
+        planner_replaces(node)
     }
     fn outer_ref(&self, node: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(checks::outer_refs(node, 0)? != 0)
@@ -156,11 +156,11 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
         run_cte_inlined(&mut PgCteHost::default(), cte)
     }
     fn free_list(&self, list: NodeOpt<'pg>) -> Result<(), SiftError> {
-        p_list_free(list.as_ptr());
+        p_list_free(list);
         Ok(())
     }
     fn free_bitmap(&self, set: NodeOpt<'pg>) -> Result<(), SiftError> {
-        p_bms_free(set.as_ptr());
+        p_bms_free(set);
         Ok(())
     }
 }

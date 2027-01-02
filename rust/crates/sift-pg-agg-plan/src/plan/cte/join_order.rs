@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 use super::leaf::JoinOriginsRs;
 use crate::ile::safety::rte_raises_itself_impl;
+
 use crate::pg::{opt_abi, planner_node, required_node};
 use crate::plan::bridge::pg_ast::check_stack_and_int;
 use crate::plan::fields::{child, list_node, required, typed};
@@ -13,7 +14,7 @@ use crate::plan::cte::join_pin::scan_origin_id_rs;
 use crate::plan::cte::leaf::{
     NK_ALTSUBPLAN, NK_COALESCE, NK_CONST, NK_RELABEL, NK_SUBPLAN, NK_VAR, PG_AGG_PLAIN, PG_AGG_SORTED, PG_BTREE_AM_OID,
     PG_HEAP_AM_OID, PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_SL_ANY,
-    PG_SL_CTE, PL_FIRST_NORMAL_OID, arr_get, node_tags,
+    PG_SL_CTE, PL_FIRST_NORMAL_OID, node_tags,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_expr};
 use crate::plan::host::client::read;
@@ -48,15 +49,13 @@ fn quiet_sort_rs(plan: Node<'_>) -> Result<bool, SiftError> {
         node.cast::<sys::Sort>().ok_or_else(|| SiftError::invariant("expected sort plan"))?
     };
     let ncols = sort.num_cols() as usize;
-    let ops = sort.sort_operators().cast();
-    let idxs = sort.sort_col_idx().cast();
+    let ops = unsafe { crate::guard::opt_slice(sort.sort_operators(), ncols) };
+    let idxs = unsafe { crate::guard::opt_slice(sort.sort_col_idx(), ncols) };
     let tlist = sort.plan().targetlist().as_ptr().cast();
-    for i in 0..ncols {
-        let op = arr_get(ops, 4, i as u64, false) as u32;
+    for (&op, &col) in ops.iter().zip(idxs) {
         if op >= PL_FIRST_NORMAL_OID {
             return Ok(false);
         }
-        let col = arr_get(idxs, 2, i as u64, true) as i16;
         let te = pg::ast_tle_by_resno(tlist, i64::from(col));
         let ty = pg::expression_info(read::tle_expr(planner_node(&te)).cast())?.ty;
         if checks::user_compared(ty)? != 0 {
@@ -69,7 +68,7 @@ fn expr_nonnull_rs(n: Node<'_>, input: Node<'_>) -> Result<bool, SiftError> {
     let Some(node) = n else { return Ok(false) };
     let n = node.as_ptr();
     pg::ast_check_stack()?;
-    let (_, k, _) = node_tags(n);
+    let (_, k, _) = node_tags(Some(node));
     if k == NK_CONST {
         return Ok(read::const_isnull(planner_node(&n)) == 0);
     }
@@ -87,14 +86,13 @@ fn expr_nonnull_rs(n: Node<'_>, input: Node<'_>) -> Result<bool, SiftError> {
     if k == NK_VAR
         && let Some(ip) = input
     {
-        let input_p = ip.as_ptr();
         let att = read::var_attno(n) as i16;
         let plan = required::<sys::Plan>(input)?;
         if att > 0
             && let Some(te) =
                 crate::plan::host::cte::expressions::target_by_resno(list_node(plan.targetlist()), att as u64)?
         {
-            let input = match node_tags(input_p).2 {
+            let input = match node_tags(Some(ip)).2 {
                 5 if quiet_sort_rs(input)? => opt_abi(plan.lefttree()),
                 7 if plan.qual().is_empty() && quiet_plan_rs(input)? => child!(input, SubqueryScan, subplan),
                 _ => None,
@@ -107,8 +105,10 @@ fn expr_nonnull_rs(n: Node<'_>, input: Node<'_>) -> Result<bool, SiftError> {
 }
 fn collect_subplans_rs(expr: Node<'_>, ids: &mut BTreeSet<i32>) -> Result<(), SiftError> {
     let Some(expr) = expr else { return Ok(()) };
-    walk_expr(expr.as_ptr(), true, &mut |n| {
-        let (_, k, _) = node_tags(n);
+    walk_expr(Some(expr), true, &mut |n| {
+        let n_node = n;
+        let n = n_node.as_ptr();
+        let (_, k, _) = node_tags(n_node);
         if k == NK_SUBPLAN {
             ids.insert(required_node::<sys::SubPlan>(&n)?.plan_id());
             return Ok(WalkCtrl::Skip);
@@ -262,7 +262,7 @@ impl<'p> CteJoinOrderHost for JoinPlans<'p> {
         } else {
             let node = required::<sys::Join>(Some(join))?;
             Ok(checks::node_quiet(list_node(node.joinqual()))? != 0
-                && (node_tags(join.as_ptr()).2 != 2
+                && (node_tags(Some(join)).2 != 2
                     || checks::node_quiet(list_node(required::<sys::MergeJoin>(Some(join))?.mergeclauses()))? != 0))
         }
     }
@@ -293,9 +293,9 @@ impl<'p> CteJoinOrderHost for JoinPlans<'p> {
     }
     fn plan_subplan_ids(&mut self, plan: Node<'p>, include_initplan: bool) -> Result<Vec<i32>, SiftError> {
         let Some(plan) = plan else { return Ok(Vec::new()) };
-        let p = plan.as_ptr();
+
         let mut ids = BTreeSet::new();
-        let extra = match node_tags(p).2 {
+        let extra = match node_tags(Some(plan)).2 {
             20 => child!(Some(plan), CustomScan, custom_exprs),
             1..=3 => child!(Some(plan), Join, joinqual),
             _ => None,

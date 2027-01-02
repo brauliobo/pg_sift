@@ -168,11 +168,18 @@ fn cte_read_query(
 ) -> Result<(), SiftError> {
     let Some(query) = n.and_then(PgRef::cast::<sys::Query>) else { return Ok(()) };
     let scope = QueryLevel::new(query.rtable(), parent);
-    let n = n.as_ptr().cast::<PgNode>();
-    crate::plan::cte::tree_walk::deep_walk(n, Some(QTW_IGNORE_JOINALIASES), TAG_VAR, true, &mut |p| {
-        let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
-        cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, name, &scope, read, all)
-    })?;
+    let n = n.as_ptr().cast::<sift_abi::PgNode>();
+    crate::plan::cte::tree_walk::deep_walk(
+        unsafe { crate::pg::borrow_node(n) },
+        Some(QTW_IGNORE_JOINALIASES),
+        TAG_VAR,
+        true,
+        &mut |p| {
+            let p = PgRefOpt::as_ptr(p);
+            let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
+            cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, name, &scope, read, all)
+        },
+    )?;
     Ok(())
 }
 
@@ -206,10 +213,17 @@ fn cte_read_visit(
                 let jvars = crate::plan::host::client::ptr_list_ptrs(planner_list(&vars));
                 let idx = (i32::from(vatt) - 1) as usize;
                 let target = jvars.get(idx).copied().unwrap_or(ptr::null_mut());
-                crate::plan::cte::tree_walk::deep_walk(target, None, TAG_VAR, true, &mut |p| {
-                    let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
-                    cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, name, scope, read, all)
-                })?;
+                crate::plan::cte::tree_walk::deep_walk(
+                    unsafe { crate::pg::borrow_node(target) },
+                    None,
+                    TAG_VAR,
+                    true,
+                    &mut |p| {
+                        let p = PgRefOpt::as_ptr(p);
+                        let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
+                        cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, name, scope, read, all)
+                    },
+                )?;
             }
         } else if rk == layout.rte_cte
             && read::rte_ctelevelsup(planner_node(&rte)) == level.depth

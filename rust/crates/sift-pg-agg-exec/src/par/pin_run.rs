@@ -4,8 +4,8 @@ use crate::abi::handles::{
     sift_agg_gsink_drain, sift_agg_gsink_emit, sift_agg_gsink_full, sift_agg_gsink_new, sift_agg_gsink_records,
 };
 use crate::abi::par::{
-    PG_DEBUG1, PWT_TAG_CONST, PWT_TAG_OPEXPR, PWT_TAG_RELABEL, PWT_TAG_VAR, SCMP_EQ, SIFT_AGG_BQ_RELID,
-    SIFT_AGG_IXPR_VATT, SIFT_COLTAG_UNKNOWN, SIFT_PAR_WORD_AGGS,
+    PG_DEBUG1, PWT_TAG_CONST, PWT_TAG_OPEXPR, PWT_TAG_RELABEL, PWT_TAG_VAR, SIFT_AGG_BQ_RELID, SIFT_AGG_IXPR_VATT,
+    SIFT_COLTAG_UNKNOWN, SIFT_PAR_WORD_AGGS,
 };
 use crate::abi::pg_leaves::{
     c_try, elog_str, get_func_namespace, get_opcode, get_opname, list_iter_ptr, list_len, list_nth_ptr, mcxt_cur,
@@ -18,10 +18,10 @@ use crate::group::abi::CSiftAggGroup;
 use crate::group::cmp::CSiftArena;
 use crate::group::rec::{CSiftAggAccIn, CSiftAggStrIn, sift_agg_group_bulk_begin, sift_agg_group_bulk_end};
 use crate::host::{
-    par_arena_full, par_serial, sift_agg_cmp_op_of, sift_mem_allocset_create, sift_par_arenas_create,
-    sift_par_pool_threads, sift_pin_win_end, sift_pin_win_feed, sift_pin_win_items, sift_pin_win_new,
-    sift_pin_win_refused, sift_pin_win_release, sift_pin_win_replay, sift_pin_win_rows, sift_pin_win_slot,
-    sift_rs_par_cmp_commute, sift_rs_pin_arenas_fit, sift_rs_pin_fit_threads, sift_text_qual_holds, sift_text_qual_of,
+    par_arena_full, par_serial, sift_mem_allocset_create, sift_par_arenas_create, sift_par_pool_threads,
+    sift_pin_win_end, sift_pin_win_feed, sift_pin_win_items, sift_pin_win_new, sift_pin_win_refused,
+    sift_pin_win_release, sift_pin_win_replay, sift_pin_win_rows, sift_pin_win_slot, sift_rs_par_cmp_commute,
+    sift_rs_pin_arenas_fit, sift_rs_pin_fit_threads, sift_text_qual_holds, sift_text_qual_of,
 };
 use crate::par::derive::{CColView, CParLoad, CSiftStrRef};
 use crate::par::group::CSiftParGroupBatch as CParGroupBatch;
@@ -525,10 +525,11 @@ pub unsafe fn par_quals_of(
                     if varno != SIFT_AGG_BQ_RELID as i32 || vatt <= 0 || vatt >= SIFT_AGG_IXPR_VATT || cisnull {
                         return Ok(false);
                     }
-                    let mut cmp = SCMP_EQ;
-                    if !sift_agg_cmp_op_of(name, &raw mut cmp)
-                        || !sift_agg_exec::par::exec::par_qual_int_types_ok(vtype, ctype)
-                    {
+                    let Some(cmp) = sift_pg_base::guard::opt_cstr(name).and_then(sift_agg_vexpr::vexpr_plan::cmp_op_of)
+                    else {
+                        return Ok(false);
+                    };
+                    if !sift_agg_exec::par::exec::par_qual_int_types_ok(vtype, ctype) {
                         return Ok(false);
                     }
                     q.kind = PQK_INT;

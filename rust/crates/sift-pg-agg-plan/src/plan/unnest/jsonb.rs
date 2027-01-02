@@ -27,7 +27,6 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, VARCHAROID};
 use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
-use sift_pg_base::pg::pg_try_call;
 
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
@@ -127,10 +126,7 @@ pub fn unnest_rte_function_inner(
     }
     set_field(v, out)?;
     match call.funcid() {
-        F_JSONB_ARRAY_ELEMENTS_TEXT => {
-            // SAFETY: `rtf` and `v` are live nodes and `out` is writable for this call.
-            Ok(unsafe { pg_try_call(|| sift_agg_elems_rte(rtf, v, out)) }?)
-        }
+        F_JSONB_ARRAY_ELEMENTS_TEXT => sift_agg_elems_rte(rtf, v, out),
         F_JSONB_OBJECT_KEYS => {
             out.r#fn = SAGG_E_OBJECT_KEYS;
             Ok(vartype == JSONBOID && cols == 1)

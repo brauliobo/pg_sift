@@ -1,7 +1,7 @@
 use super::misc::{exec_begin_res, exec_rebind_vqual_res, exec_reset_res};
 use super::{SIFT_STAR_MAX_DIMS, SSO_SCAN, pg_gucs, pg_list_len, pg_mcxt_create};
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
-use crate::c::sift_host_limit_get;
+use crate::c::limit_of;
 use crate::hooks::sift_agg_rows_end;
 use crate::hooks::{sift_agg_spec_path_avgs, sift_agg_topk_run_end, sift_cache_cx_bytes, sift_mem_release_os};
 use crate::plan::consts::{SAGG_EMPTY_FIRST, SSO_DONE_INT as SSO_DONE};
@@ -88,7 +88,7 @@ fn bind_params_local(st: &SiftAggState) -> Result<(), SiftError> {
         let spec = &mut *req_spec(m.spec)?.as_ptr();
         if !spec.rows && !spec.topk_count.is_null() {
             let (_, kcount) = ca::bounds(st)?;
-            let max_k = sift_host_limit_get(c"agg_topk_k".as_ptr(), 1024) as u32;
+            let max_k = limit_of(c"agg_topk_k", 1024) as u32;
             spec.topk = effective_group_topk(spec.par_strategy, kcount, max_k);
         }
         let mut rtkeys_cx = m.context;

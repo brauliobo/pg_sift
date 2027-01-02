@@ -88,7 +88,9 @@ fn rel_key_side<'a>(
     }
     if may_raise(Some(side))?
         || planner::is_volatile(Some(side))?
-        || !pgexpr_plan_ok(root.as_ptr().cast::<sift_abi::HostPlannerInfo>(), side.as_ptr().cast())?
+        || !pgexpr_plan_ok(unsafe { PgRef::from_raw(root.as_ptr().cast::<sift_abi::HostPlannerInfo>()) }, unsafe {
+            PgRef::from_raw(side.as_ptr().cast())
+        })?
     {
         return Ok(None);
     }
@@ -173,7 +175,11 @@ fn add_rel_equi_keys<'a>(
             let probe = key.probe.as_ptr();
             let role = expr_role_impl(sh, Some(key.probe), false)?;
             let plain = key.probe.tag() == pg::NodeTag::T_Var;
-            let usable = plain || pgexpr_plan_ok(root.as_ptr().cast::<sift_abi::HostPlannerInfo>(), probe.cast())?;
+            let usable = plain
+                || pgexpr_plan_ok(
+                    unsafe { PgRef::from_raw(root.as_ptr().cast::<sift_abi::HostPlannerInfo>()) },
+                    unsafe { PgRef::from_raw(probe.cast()) },
+                )?;
             if exists_rel_probe_ok(eff_op, role, at, plain, usable)
                 && add_key_expr_mode(
                     &mut sh.dim[dim],
@@ -295,8 +301,8 @@ pub(super) fn exists_plain_rel_dim_impl<'a>(
     let perms = planner::copied_permissions(sub_home, rte)?;
     let qrte = own.into_raw().cast::<PgNode>();
     let dq = single_rel_query_impl(
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(qrte) },
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(perms.cast()) },
+        unsafe { PgRef::from_raw(qrte) },
+        unsafe { PgRef::from_raw(perms.cast()) },
         u64_p(quals.as_ptr().cast::<sift_abi::PgNode>()),
         tlist,
     )?;

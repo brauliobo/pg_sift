@@ -111,7 +111,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         let kids = expr_kids(node, true)?;
         let mut mapped = Vec::with_capacity(kids.len());
         for kid in kids {
-            mapped.push(f(unsafe { borrow_node(kid) })?.as_ptr() as u64);
+            mapped.push(f(kid)?.as_ptr() as u64);
         }
         Ok(unsafe { borrow_node(node_ptr(expr_replace_kids(node, &mut mapped)?)) })
     }
@@ -291,7 +291,7 @@ impl<'pg, 'r> DeriveHost<&'r CSiftAggResolver> for PgCteHost<'pg> {
     fn column(&self, resolver: &'r CSiftAggResolver, e: NodeOpt<'pg>) -> Result<Option<CSiftAggCol>, SiftError> {
         let mut col = zero_col();
         let read = crate::plan::host::pg::resolve_column(
-            core::ptr::from_ref(resolver).cast_mut().cast(),
+            core::ptr::from_ref(resolver).cast(),
             e.as_ptr(),
             false,
             (&raw mut col).cast(),
@@ -331,9 +331,9 @@ impl<'pg, 'r> DeriveHost<&'r CSiftAggResolver> for PgCteHost<'pg> {
         date_trunc_unit(tagged(unit))
     }
     fn date_trunc_source(&self, e: NodeOpt<'pg>) -> Result<Option<(NodeOpt<'pg>, i64)>, SiftError> {
-        let stripped = strip_zero_interval(e.as_ptr())?;
+        let stripped = strip_zero_interval(e)?;
         // SAFETY: stripping returns a part of the expression.
-        let source = date_trunc_source(unsafe { PgRef::from_raw(stripped.cast()) })?;
+        let source = date_trunc_source(tagged(stripped))?;
         Ok(source.map(|(node, stride)| (opt_abi(Some(node)), stride)))
     }
 }

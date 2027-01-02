@@ -48,30 +48,20 @@ fn field_from_c(f: c_int) -> VxField {
 pub fn vcal_extract_scale(field: c_int, is_date: bool) -> c_int {
     c_int::from(field_from_c(field).scale(is_date))
 }
-pub unsafe fn sift_rs_vcal_date_to_ts(
-    d: *mut i64,
-    a: *const i32,
-    n: u16,
-    zone_from: *const i64,
-    zone_off: *const i64,
-    zone_n: c_int,
-    chk: *const u64,
+pub fn sift_rs_vcal_date_to_ts(
+    dst: &mut [i64],
+    src: &[i32],
+    zone_from: &[i64],
+    zone_off: &[i64],
+    chk: &[u64],
 ) -> c_int {
-    unsafe {
-        let count = usize::from(n).min(VEC_LEN);
-        if count == 0 || d.is_null() || a.is_null() {
-            return -1;
-        }
-        let (src, dst) = (crate::guard::opt_slice(a, count), crate::guard::opt_slice_mut(d, count));
-        let mask = load_mask((!chk.is_null()).then(|| opt_slice(chk, vec_word_count(count as u16))));
-        let zn = zone_n.max(0) as usize;
-        let zone = if zn > 0 && !zone_from.is_null() && !zone_off.is_null() {
-            build_zone(opt_slice(zone_from, zn), opt_slice(zone_off, zn))
-        } else {
-            None
-        };
-        vcal_date_to_ts(src, count as u16, zone.as_ref(), &mask, dst).map_or(-1, |r| r as c_int)
+    let count = src.len().min(dst.len()).min(VEC_LEN);
+    if count == 0 {
+        return -1;
     }
+    let mask = load_mask(Some(&chk[..vec_word_count(count as u16)]));
+    let zone = build_zone(zone_from, zone_off);
+    vcal_date_to_ts(&src[..count], count as u16, zone.as_ref(), &mask, &mut dst[..count]).map_or(-1, |r| r as c_int)
 }
 #[derive(Debug)]
 pub struct SiftRsVcalDateTruncArgs {

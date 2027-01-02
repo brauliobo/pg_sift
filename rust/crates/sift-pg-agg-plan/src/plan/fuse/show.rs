@@ -1,4 +1,5 @@
 use crate::hooks::{sift_agg_unnest_group_of, sift_explain_wanted};
+use crate::pg::u64_const;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::CSiftAggLeaves;
 use crate::plan::bridge::support::{
@@ -41,11 +42,11 @@ pub unsafe extern "C" fn sift_agg_scope_show(
             let rel = crate::pg::node_ptr(rel_w);
             let ord = ord_w as c_int;
             let key_rel = key_rel_w != 0;
-            let key = crate::pg::u64_const::<PgNode>(key_w);
+            let key = u64_const::<PgNode>(key_w);
             let nkeys = nkeys_w as i64;
             let once = once_w != 0;
             let show_grp = show_grp_w != 0;
-            let fallback = crate::pg::u64_const::<c_char>(fallback_w);
+            let fallback = u64_const::<c_char>(fallback_w);
             let summary = if summary_oid != 0 {
                 planner::pg_try(|| {
                     sift_pg_base::pg::server::index_open(summary_oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK)
@@ -75,7 +76,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                 planner::call_host(|e| {
                     planner::sift_pg_plan_psprintf(summary.cast(), name.cast_mut(), &mut fa_out, e)
                 })?;
-                es.text(c"Scope Index", CStr::from_ptr(crate::pg::u64_const(fa_out)))?;
+                es.text(c"Scope Index", CStr::from_ptr(u64_const(fa_out)))?;
                 if key_rel {
                     es.text(c"Scope Keys From", c"Joined relations")?;
                 }
@@ -100,7 +101,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                             e,
                         )
                     })?;
-                    es.text(c"Scope Key", CStr::from_ptr(crate::pg::u64_const(da_out)))?;
+                    es.text(c"Scope Key", CStr::from_ptr(u64_const(da_out)))?;
                     if nkeys >= 0 {
                         es.integer(c"Scope Key Count", nkeys)?;
                     }
@@ -214,14 +215,7 @@ pub(crate) fn json_length_qual<'pg>(
     let farg0 = fe.args().get(0).map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     let (mut chain_p, mut att_i, mut found_v) = (ptr::null_mut(), 0, 0);
     planner::call_host(|e| unsafe {
-        planner::sift_pg_plan_agg_doc_chain(
-            farg0,
-            ptr::from_ref(rel).cast_mut().cast(),
-            &mut chain_p,
-            &mut att_i,
-            &mut found_v,
-            e,
-        )
+        planner::sift_pg_plan_agg_doc_chain(farg0, ptr::from_ref(rel).cast(), &mut chain_p, &mut att_i, &mut found_v, e)
     })?;
     if found_v == 0 {
         return Ok(None);

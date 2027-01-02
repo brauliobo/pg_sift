@@ -1,6 +1,7 @@
 use super::jsonb::{C_COLLATION_OID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JTEXT_VATT};
 use crate::guard::opt_slice;
 use crate::hooks::{pg_fields, pg_node_list};
+use crate::pg::{node_ptr, opt_abi, planner_node};
 use crate::plan::abi::rewrite::CSiftAggRel;
 use crate::plan::consts::{
     BOOL_IS_TRUE, DEFAULT_COLLATION_OID, F_JSONB_CONTAINED, F_JSONB_CONTAINS, F_JSONB_EQ, F_JSONB_OBJECT_FIELD,
@@ -67,7 +68,7 @@ impl Lower<'_> {
     fn vatt(&self, base: i32, leaf: i32, typid: u32) -> Result<PgRef<'_, PgNode>, SiftError> {
         let coll = if typid == TEXTOID { C_COLLATION_OID } else { 0 };
         unsafe {
-            PgRef::from_raw(crate::pg::node_ptr(ast::make_var(
+            PgRef::from_raw(node_ptr(ast::make_var(
                 self.relid,
                 u64::from(typid),
                 u64::from(coll),
@@ -104,8 +105,8 @@ impl Lower<'_> {
     fn compare_expr(&self, var: PgRef<'_, PgNode>, typid: u32, ne: bool, value: u64) -> Result<u64, SiftError> {
         let equals = self.equals_expr(var, typid, value)?;
         if ne {
-            let e: *mut PgNode = crate::pg::node_ptr(equals);
-            let opno = pg_fields::operator(e.cast_const()) as u32;
+            let e: *mut PgNode = node_ptr(equals);
+            let opno = pg_fields::operator(crate::pg::planner_operator(&e.cast())) as u32;
             let neg = native_ast::negator(u32::from(opno))? as u32;
             let _ = jsonb::set_op(unsafe { PgRef::from_raw(e.cast()) }, u64::from(neg))?;
         }
@@ -160,7 +161,7 @@ impl Lower<'_> {
         let leaf = self.path_leaf(path)?;
         let ri = jsonb::features(self.rel)?;
         let is_table = ((ri.0 >> 32) & 1) != 0;
-        let doc_attno = ((pg_fields::var_info(self.doc.cast_const()) >> 16) & 0xffff) as i16 as i32;
+        let doc_attno = ((pg_fields::var_info(planner_node(&self.doc.cast())) >> 16) & 0xffff) as i16 as i32;
         let vi = jsonb::json_literal(value)?;
         let kind = vi.0 as i64 as i32;
         let num_ok = (vi.1 & 1) != 0;
@@ -242,8 +243,7 @@ impl Lower<'_> {
         }
     }
     fn lower_object(&mut self, path: &[Vec<u8>], obj_ptr: u64) -> Result<bool, SiftError> {
-        let Some(mut members) = jsonb::JsonMembers::open(unsafe { PgRef::from_raw(crate::pg::node_ptr(obj_ptr)) })?
-        else {
+        let Some(mut members) = jsonb::JsonMembers::open(unsafe { PgRef::from_raw(node_ptr(obj_ptr)) })? else {
             return Ok(false);
         };
         let mut val_buf = [0u64; 8];
@@ -264,14 +264,10 @@ impl Lower<'_> {
         let Some((p, _)) = jq_run(2, 0, None, crate::pg::p2u(e.as_ptr()))? else {
             return Ok(None);
         };
-        let Some(att) = doc_of(
-            self.rel,
-            crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::pg::Node>(&crate::pg::node_ptr(p.doc.0))),
-        )?
-        else {
+        let Some(att) = doc_of(self.rel, opt_abi(planner_node::<sift_pg_sys::pg::Node>(&node_ptr(p.doc.0))))? else {
             return Ok(None);
         };
-        self.doc = crate::pg::node_ptr(p.doc.0);
+        self.doc = node_ptr(p.doc.0);
         self.att = att;
         Ok(Some(p.keys))
     }
@@ -280,7 +276,7 @@ impl Lower<'_> {
         if rc.is_none() {
             return Ok(false);
         }
-        let jb = jsonb::json_root(crate::pg::opt_abi(rc))?;
+        let jb = jsonb::json_root(opt_abi(rc))?;
         if jb.0 == 0 || jb.1 == 0 {
             return Ok(false);
         }
@@ -306,9 +302,7 @@ impl Lower<'_> {
                 return Ok(false);
             }
             let mut val_buf = [0u64; 8];
-            if jsonb::jsonb_json_root(crate::pg::opt_abi(rc), unsafe { PgRef::from_raw(val_buf.as_mut_ptr().cast()) })?
-                == 0
-            {
+            if jsonb::jsonb_json_root(opt_abi(rc), unsafe { PgRef::from_raw(val_buf.as_mut_ptr().cast()) })? == 0 {
                 return Ok(false);
             }
             let Some(path) = self.doc_path(lhs)? else {
@@ -336,16 +330,16 @@ impl Lower<'_> {
             return Ok(false);
         };
         let lhs = if fid == F_JSONB_CONTAINED {
-            pg_fields::strip(a1.as_ptr().cast()).cast::<PgNode>()
+            pg_fields::strip(planner_node(&a1.as_ptr().cast())).as_ptr().cast::<PgNode>()
         } else if fid == F_JSONB_CONTAINS {
-            pg_fields::strip(a0.as_ptr().cast()).cast::<PgNode>()
+            pg_fields::strip(planner_node(&a0.as_ptr().cast())).as_ptr().cast::<PgNode>()
         } else {
             ptr::null_mut::<PgNode>()
         };
-        if lhs.is_null() || pg_fields::tag(lhs.cast_const()) != TAG_VAR || !self.lower_none(clause)? {
+        if lhs.is_null() || pg_fields::tag(planner_node(&lhs.cast())) != TAG_VAR || !self.lower_none(clause)? {
             return Ok(false);
         }
-        let vatt = ((pg_fields::var_info(lhs.cast_const()) >> 16) & 0xffff) as i16;
+        let vatt = ((pg_fields::var_info(planner_node(&lhs.cast())) >> 16) & 0xffff) as i16;
         if jsonb::member(self.rel, i64::from(vatt))? != 0 {
             return Ok(true);
         }
@@ -373,28 +367,27 @@ impl Lower<'_> {
             return Ok(false);
         }
         let vars_arg = if nargs == 4 {
-            let s4 = pg_fields::strip(args.get(3).as_ptr().cast::<PgNode>().cast()).cast::<PgNode>();
-            if s4.is_null() || pg_fields::tag(s4.cast_const()) != TAG_CONST {
+            let s4 =
+                pg_fields::strip(planner_node(&args.get(3).as_ptr().cast::<PgNode>().cast())).as_ptr().cast::<PgNode>();
+            if s4.is_null() || pg_fields::tag(planner_node(&s4.cast())) != TAG_CONST {
                 return Ok(false);
             }
-            let ci = pg_fields::const_info(s4.cast_const());
+            let ci = pg_fields::const_info(planner_node(&s4.cast()));
             if (ci >> 32) != 0 || (ast::const_value(unsafe { PgRef::from_raw(s4.cast()) })? & 0xff) == 0 {
                 return Ok(false);
             }
-            crate::pg::opt_abi(args.get(2))
+            opt_abi(args.get(2))
         } else {
             None
         };
-        let pc = pg_fields::strip(args.get(1).as_ptr().cast::<PgNode>().cast()).cast::<PgNode>();
-        if pc.is_null()
-            || pg_fields::tag(pc.cast_const()) != TAG_CONST
-            || (pg_fields::const_info(pc.cast_const()) >> 32) != 0
-        {
+        let pc = pg_fields::strip(args.get(1));
+        let Some(constant) = crate::pg::tagged(pc).and_then(PgRef::cast::<sys::Const>) else { return Ok(false) };
+        if constant.value().is_none() {
             return Ok(false);
         }
         let mut jp_v = [0u64; 12];
         let mut jp_nx = [0u64; 12];
-        let Some(jp_vars) = jsonb::path_vars(unsafe { PgRef::from_raw(pc) }, &mut jp_v, vars_arg)? else {
+        let Some(jp_vars) = jsonb::path_vars(pc, &mut jp_v, vars_arg)? else {
             return Ok(false);
         };
         let Some(mut path) = self.doc_path(args.get(0))? else {
@@ -419,7 +412,7 @@ impl Lower<'_> {
         let lit_kind = out_jp[2] as u8;
         let num_ok = out_jp[3] != 0;
         let iv = out_jp[4] as i64;
-        let lit_s = crate::pg::node_ptr(out_jp[5]);
+        let lit_s = node_ptr(out_jp[5]);
         let lit_len = out_jp[6] as usize;
         let lit_b = out_jp[7] != 0;
         let leaf = self.path_leaf(&path)?;
@@ -450,8 +443,7 @@ impl Lower<'_> {
                 (ptr::null_mut::<PgNode>(), self.compare_expr(v, TEXTOID, ne, dv)?)
             } else {
                 let held = self.vatt(SIFT_AGG_JHELD_VATT, leaf, INT8OID)?;
-                let nt =
-                    crate::pg::node_ptr(ast::make_boolean_test(native_ast::copy(held.as_ptr())?, IS_NOT_NULL_TEST)?);
+                let nt = node_ptr(ast::make_boolean_test(native_ast::copy(held.as_ptr())?, IS_NOT_NULL_TEST)?);
                 (nt, self.compare_expr(held, INT8OID, ne, iv as u64)?)
             };
             let w_expr =
@@ -477,13 +469,13 @@ pub(crate) fn contains_quals<'pg>(
     }
     let e = clause.and_then(unrelabeled);
     let mut l = Lower { rel, relid: ri.0 & 0xffff_ffff, doc: ptr::null_mut(), att: 0, tests: Vec::new() };
-    let not_arg = jsonb::is_not(crate::pg::opt_abi(e))?;
+    let not_arg = jsonb::is_not(opt_abi(e))?;
     let ok = if !not_arg.is_none() {
-        l.lower_negated(crate::pg::planner_node(&not_arg.as_ptr().cast()))?
-    } else if pg_fields::tag(e.as_ptr().cast()) == TAG_BOOLTEST {
-        let bt = ast::booleantest_arg_fields(crate::pg::opt_abi(e))?;
-        let raw = crate::pg::node_ptr(bt.1);
-        let arg = crate::pg::planner_node(&raw);
+        l.lower_negated(planner_node(&not_arg.as_ptr().cast()))?
+    } else if pg_fields::tag(planner_node(&e.as_ptr().cast())) == TAG_BOOLTEST {
+        let bt = ast::booleantest_arg_fields(opt_abi(e))?;
+        let raw = node_ptr(bt.1);
+        let arg = planner_node(&raw);
         match bt.0 {
             BOOL_IS_TRUE => l.lower_path_exists(arg.and_then(unrelabeled))? || l.lower_positive(arg)?,
             BOOL_IS_FALSE => l.lower_negated(arg)?,
@@ -500,16 +492,16 @@ pub(crate) fn contains_quals<'pg>(
 }
 pub fn null_test_folded(rel: Option<&CSiftAggRel>, node: Expr<'_>) -> Result<u64, SiftError> {
     let n = node.as_ptr().cast::<PgNode>();
-    let tag = pg_fields::tag(n.cast_const());
+    let tag = pg_fields::tag(planner_node(&n.cast()));
     let is_nt = tag == TAG_NULLTEST;
     let is_bt = tag == TAG_BOOLTEST;
     let (mut direct_nn, mut direct_is_not_null) = (false, false);
     if is_nt {
         let nf = native_ast::null_test(n.cast_const());
         direct_is_not_null = (nf & 0xff) == IS_NOT_NULL_TEST;
-        let arg = crate::pg::node_ptr(native_ast::null_arg(n.cast_const()));
-        if ((nf >> 8) & 1) == 0 && pg_fields::tag(arg.cast_const()) == TAG_VAR {
-            let vp = pg_fields::var_info(arg.cast_const());
+        let arg = node_ptr(native_ast::null_arg(n.cast_const()));
+        if ((nf >> 8) & 1) == 0 && pg_fields::tag(planner_node(&arg.cast())) == TAG_VAR {
+            let vp = pg_fields::var_info(planner_node(&arg.cast()));
             let relid = jsonb::features(rel)?.0 & 0xffff_ffff;
             let vno = vp & 0xffff;
             let vatt = ((vp >> 16) & 0xffff) as i16;
@@ -520,15 +512,15 @@ pub fn null_test_folded(rel: Option<&CSiftAggRel>, node: Expr<'_>) -> Result<u64
     }
     let (arg, bt_t) = if is_bt {
         let bt = ast::booleantest_arg_fields(unsafe { PgRef::from_raw(n.cast()) })?;
-        (crate::pg::node_ptr(bt.1), bt.0 as i32)
+        (node_ptr(bt.1), bt.0 as i32)
     } else {
         (jsonb::is_not(unsafe { PgRef::from_raw(n.cast()) })?.as_ptr().cast::<PgNode>(), -1)
     };
     let arg_nt = !arg.is_null()
-        && pg_fields::tag(arg.cast_const()) == TAG_NULLTEST
+        && pg_fields::tag(planner_node(&arg.cast())) == TAG_NULLTEST
         && ((native_ast::null_test(arg.cast_const()) >> 8) & 1) == 0;
     let disc = if arg_nt {
-        let inner = crate::pg::node_ptr(native_ast::null_arg(arg.cast_const()));
+        let inner = node_ptr(native_ast::null_arg(arg.cast_const()));
         !(native_ast::raises(inner.cast_const())? != 0)
             && !(native_ast::volatile(inner.cast_const())? != 0)
             && !(native_ast::subplans(inner.cast_const())? != 0)
@@ -558,21 +550,21 @@ pub fn map_contains(vs: &VarsState<'_>, e: Expr<'_>) -> Result<u64, SiftError> {
     if fid != F_JSONB_CONTAINS || args.len() != 2 {
         return Ok(0);
     }
-    let doc = pg_fields::strip((args.get(0).as_ptr().cast::<PgNode>()).cast()).cast::<PgNode>();
+    let doc = pg_fields::strip(planner_node(&(args.get(0).as_ptr().cast::<PgNode>()).cast())).as_ptr().cast::<PgNode>();
     let pat = args.get(1);
-    if doc.is_null() || pg_fields::tag(doc.cast_const()) != TAG_VAR {
+    if doc.is_null() || pg_fields::tag(planner_node(&doc.cast())) != TAG_VAR {
         return Ok(0);
     }
     let pc = jsonb_const_node(pat);
     if pc.is_none() {
         return Ok(0);
     }
-    let jb = jsonb::json_root(crate::pg::opt_abi(pc))?;
+    let jb = jsonb::json_root(opt_abi(pc))?;
     if jb.0 == 0 || jb.1 == 0 || jb.2 == 0 {
         return Ok(0);
     }
     let relid = jsonb::features(vs.rel)?.0 & 0xffff_ffff;
-    let Some(mut members) = jsonb::JsonMembers::open(unsafe { PgRef::from_raw(crate::pg::node_ptr(jb.0)) })? else {
+    let Some(mut members) = jsonb::JsonMembers::open(unsafe { PgRef::from_raw(node_ptr(jb.0)) })? else {
         return Ok(0);
     };
     let mut val_buf = [0u64; 8];
@@ -610,8 +602,6 @@ fn make_varlena_const(
 ) -> Result<PgRef<'_, PgNode>, SiftError> {
     use sift_pg_base::pg::McxtOps;
     memory.switch(|| unsafe {
-        sift_pg_base::pg::planner::live(crate::pg::node_ptr(pg_make_const(
-            ty, val, -1, -1, false, false, collid, false,
-        )?))
+        sift_pg_base::pg::planner::live(node_ptr(pg_make_const(ty, val, -1, -1, false, false, collid, false)?))
     })
 }

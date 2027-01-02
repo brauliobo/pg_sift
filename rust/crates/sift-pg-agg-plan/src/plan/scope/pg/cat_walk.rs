@@ -21,11 +21,11 @@ pub enum Rewrite<'a, 'p> {
 
 impl<'p> Rewrite<'_, 'p> {
     pub fn apply(&self, expr: Expr<'p>) -> Result<Expr<'p>, SiftError> {
-        let out = crate::plan::cte::tree::mutate_expr(expr.as_ptr().cast(), &mut |raw| {
-            let Some(node) = (unsafe { PgRef::<Node>::from_raw(raw.cast()) }) else { return Ok(None) };
-            Ok(self.replace(node)?.map(|n| n.as_ptr().cast()))
+        let out = crate::plan::cte::tree::mutate(crate::pg::opt_abi(Some(expr)), None, |raw| {
+            let Some(node) = crate::pg::tagged(raw) else { return Ok(None) };
+            Ok(self.replace(node)?.map(|n| crate::pg::opt_abi(Some(n))))
         })?;
-        unsafe { planner::live(out) }
+        crate::pg::tagged(out).ok_or_else(|| SiftError::invalid("missing rewritten expression"))
     }
     fn replace(&self, expr: Expr<'p>) -> Result<Option<Expr<'p>>, SiftError> {
         if let Self::Pairs(pairs) = self {

@@ -579,7 +579,6 @@ PG_READ(uint64 sift_f2s_pg_col_plan_memo_w6a_plan_memo_ctx(uint64 *out_u1, uint6
 PG_READ(uint64 sift_f2s_pg_explain_wanted(void *p0), return sift_explain_wanted((ExplainState *) p0);)
 PG_READ(uint64 sift_f2s_pg_int_val(void *p0), return (uint64) (int64) intVal(p0);)
 PG_READ(uint64 sift_f2s_pg_str_val(void *p0, void **out_p1), return (uint64) (uintptr_t) ((*out_p1) = strVal(p0));)
-PG_READ(uint64 sift_f2s_pg_cd_att_bit(int64 i0), return sift_cd_att_bit((int) i0 + FirstLowInvalidHeapAttributeNumber);)
 PG_READ(void sift_f2s_pg_syscache_register(void), sift_syscache_register(RELOID, f2b_probe_inval_cb, (Datum) 0);)
 PG_READ(void sift_f2s_pg_xact_callback_unnamed_register(void), (sift_xact_callback(f2b_un_xact_cb, NULL), sift_subxact_callback(f2b_un_subxact_cb, NULL));)
 PG_READ(void sift_f2s_pg_xact_touch_unnamed_xact_touch(void), sift_xact_touch();)

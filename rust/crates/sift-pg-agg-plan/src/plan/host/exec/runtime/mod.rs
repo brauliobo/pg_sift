@@ -51,8 +51,13 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
         5 => {
             crate::plan::host::invoke::caught!(sift_agg_pgexpr_derive, p0.cast(), p1.cast(), p2.cast(), p3.cast())?;
         }
-        6 => a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_plan_ok(p0.cast(), p1.cast())?),
-        7 => a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_exec_ptr(p0.cast())?),
+        6 => {
+            a.u64s[0] =
+                u64::from(crate::plan::expr::compile::pgexpr_plan_ok(unsafe { PgRef::from_raw(p0.cast()) }, unsafe {
+                    PgRef::from_raw(p1.cast())
+                })?)
+        }
+        7 => a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_exec_ptr(unsafe { PgRef::from_raw(p0.cast()) })?),
         8 => {
             a.u64s[0] =
                 u64::from(caught!(sift_agg_pgexpr_vars, p0.cast(), a.u64s[0] as u32, a.i32s[1] as u32, p1.cast())?)

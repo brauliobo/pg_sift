@@ -1,9 +1,9 @@
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
-use crate::plan::expr::lower::sift_agg_cmp_op_of;
 use crate::plan::node::ca::{self, RewriteSrc};
+use sift_agg_vexpr::vexpr_plan::cmp_op_of;
 use sift_pg_base::pg::{build::PgListBuf, context};
 
-use crate::plan::node::{SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, cstring_lossy, pg_alloc_cx, pg_list_nth, rs_out, rs_void};
+use crate::plan::node::{SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, pg_alloc_cx, pg_list_nth, rs_out, rs_void};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftAggInput;
@@ -206,11 +206,7 @@ fn bound_of_op(
     let (Some(name), PG_CATALOG_NAMESPACE) = op_name_and_ns(op.opno())? else {
         return Ok(());
     };
-    let cname = cstring_lossy(&name);
-    let mut cmp = 0i32;
-    if !unsafe { sift_agg_cmp_op_of(cname.as_ptr(), &mut cmp) } {
-        return Ok(());
-    }
+    let Some(cmp) = cmp_op_of(&name) else { return Ok(()) };
     let (Some(l), Some(r)) = (args.get(0), args.get(1)) else {
         return Ok(());
     };

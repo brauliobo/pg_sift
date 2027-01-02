@@ -269,7 +269,12 @@ pub fn aggregate_checks(a1: u64) -> Result<(u64, u64, u64), SiftError> {
 }
 pub fn strip_placeholders(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = {
-        let jv = node_ptr(cols_api::plan_json_vars_or_test_rs(node_ptr(a0), a2, true, false)?);
+        let jv = node_ptr(cols_api::plan_json_vars_or_test_rs(
+            unsafe { crate::pg::borrow_node(node_ptr(a0)) },
+            a2,
+            true,
+            false,
+        )?);
         let st = placeholder_strip_strict(unsafe { crate::pg::borrow_node(jv) })?;
         fd_set_ptr(u2p(a1), FD_TARGETENTRY_EXPR, st.as_ptr());
         Ok(st.as_ptr())

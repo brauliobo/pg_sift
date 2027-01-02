@@ -74,14 +74,14 @@ pub fn force_price(target: Option<PgRef<'_, sys::Path>>) -> Result<(), SiftError
     Ok(())
 }
 pub fn vn_rewrite_tlist_opts(target: NodeOpt<'_>) -> Result<PgListRef<'_, sift_pg_sys::pg::TargetEntry>, SiftError> {
-    let list = crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(target.as_ptr().cast(), true)?;
+    let list = crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(target, true)?;
     // SAFETY: the rewritten target list lives in the planner context.
-    Ok(unsafe { PgListRef::from_raw(list.cast()) })
+    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(list.as_ptr().cast()) })
 }
 pub fn vn_rewrite_aggs_opts(target: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
-    let node = crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(target.as_ptr().cast(), true)?;
+    let node = crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(target, true)?;
     // SAFETY: the rewritten expression lives in the planner context.
-    Ok(unsafe { crate::pg::borrow_node(node) })
+    Ok(node)
 }
 pub fn scope_out_float_sum_has_nan(
     target: Option<PgRef<'_, sys::PlannerInfo>>,

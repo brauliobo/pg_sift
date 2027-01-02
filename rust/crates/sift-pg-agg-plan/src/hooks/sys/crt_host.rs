@@ -31,7 +31,7 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn mem_init(t: *mut sift_pg_base::abi::engine::CMemTracker, name: *const core::ffi::c_char, parent_cx: *mut sift_abi::HostMemCtx, create_child: bool, cls: core::ffi::c_int, np: core::ffi::c_int, no: core::ffi::c_int) -> Result<(), sift_host::SiftError>;
     [extern "C" ] safe fn sift_shm_mem_pressure(extra: usize) -> core::ffi::c_int;
     [unsafe extern "C" ] unsafe fn sift_api_check_desc(desc: *mut sift_abi::PgTupleDesc, types: *const u32, nmin: core::ffi::c_int, ncols: core::ffi::c_int);
-    [unsafe ] unsafe fn argext_aggref_dir(a: *const sift_pg_sys::pg::Aggref) -> Result<core::ffi::c_int, sift_host::SiftError>;
+    [] safe fn argext_aggref_dir(a: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Aggref>) -> Result<core::ffi::c_int, sift_host::SiftError>;
     [unsafe ] unsafe fn sift_json_build_object_calls(q: *mut sift_pg_sys::pg::Query) -> bool;
     [unsafe extern "C" ] unsafe fn sift_may_inspect_rel(rel: u32) -> bool;
     [unsafe ] unsafe fn store_bool_qual(clause: *mut PgNode) -> Result<*mut PgNode, sift_host::SiftError>;

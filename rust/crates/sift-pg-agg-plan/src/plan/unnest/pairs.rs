@@ -627,7 +627,7 @@ pub unsafe fn sift_un_late_row_gate(
         if !g.raise_groups {
             let mut ctx = PairsRaiseCtx { di, read };
             g.filter_col = crate::plan::host::pg::pipe_filter(
-                ptr::from_ref(pipe).cast_mut().cast(),
+                ptr::from_ref(pipe).cast(),
                 pairs_slot_raising_cb,
                 (&raw mut ctx).cast(),
             )?

@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks::store_table_operand_exact;
-use crate::pg::{NodeOpt, node_ptr, node_raw, opt_abi, planner_list, planner_node, planner_operator};
+use crate::pg::borrow_node;
+use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_list, planner_node, planner_operator};
 use crate::plan::abi::rewrite::{
     CAggPlan, MAX_TUPLE_ATTR_NUMBER, RELOPT_BASEREL, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_JHELD_VATT, TAG_BOOL_EXPR, TAG_OPER_EXPR,
@@ -50,7 +51,10 @@ pub fn index_complete_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
             crate::pg::u64_const::<PgList>(nodes::relation(ap.inputs().base)[3]).cast(),
         )
     } {
-        cl = node_raw(lappend(planner_list(&cl.cast()), nodes::restriction(crate::plan::join::pg::u64_p(ri))[0])?);
+        cl = PgRefOpt::as_ptr(lappend(
+            planner_list(&cl.cast()),
+            nodes::restriction(crate::plan::join::pg::u64_p(ri))[0],
+        )?);
     }
     Ok(crate::plan::host::pg::ast_implied(indpred, cl.cast(), 0)? != 0)
 }
@@ -131,10 +135,12 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let mut col = zero_col();
-        if !cols_api::plan_column_rs(p.cast(), v.cast(), false, &mut col)? || col.jmember != 0 {
+        if !cols_api::plan_column_rs(unsafe { borrow_node(p) }, unsafe { borrow_node(v) }, false, &mut col)?
+            || col.jmember != 0
+        {
             return Ok(false);
         }
-        let fam = u64::from(cols_api::plan_opfamily_rs(p.cast(), i32::from(col.attno))) as u32;
+        let fam = u64::from(cols_api::plan_opfamily_rs(unsafe { borrow_node(p) }, i32::from(col.attno))) as u32;
         let eff_op = if swapped { catalog::operator_info(u64::from(opno))?[2] as u32 } else { opno };
         let strat = if fam != 0 && eff_op != 0 {
             catalog::operator_strategy(u64::from(eff_op), u64::from(fam), 0)?.0 as i32
@@ -149,7 +155,7 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         }
         let q = copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(rf[0]))))?;
         let args = if swapped {
-            node_raw(list_make2(
+            PgRefOpt::as_ptr(list_make2(
                 copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&v.cast())))?,
                 copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&kc.cast())))?,
             )?)
@@ -165,11 +171,11 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
             u64::from(eff_op),
         );
         set::operator_function(q, catalog::operator_info(u64::from(eff_op))?[0]);
-        iqs = node_raw(lappend(planner_list(&iqs.cast()), q)?);
+        iqs = PgRefOpt::as_ptr(lappend(planner_list(&iqs.cast()), q)?);
         if !ap.index.is_null() {
             let nk = ((nodes::index(planner_node(&ap.index.cast()))[1] >> 16) & 0xFFFF) as i32;
             if col.attno >= 1 && col.attno <= nk {
-                kqs = node_raw(lappend(planner_list(&kqs.cast()), crate::plan::join::pg::u64_p(ri))?).cast();
+                kqs = PgRefOpt::as_ptr(lappend(planner_list(&kqs.cast()), crate::plan::join::pg::u64_p(ri))?).cast();
             }
         }
         fqs = (lappend(

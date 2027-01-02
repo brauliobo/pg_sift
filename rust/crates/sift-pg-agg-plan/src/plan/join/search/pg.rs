@@ -1,4 +1,4 @@
-use crate::pg::{node_ptr, node_raw, planner_list, planner_node, required_node};
+use crate::pg::{node_ptr, planner_list, planner_node, required_node};
 use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{bms_from_u32s, p_u64, pc_u64, u64_p};
@@ -87,7 +87,10 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                     .as_ptr(),
                 )
             }
-            12 => out[0] = u64_p(node_raw(crate::plan::bridge::ast_helpers::plain_var_impl(PgRef::from_raw(p_u64(a))))),
+            12 => {
+                out[0] =
+                    u64_p(PgRefOpt::as_ptr(crate::plan::bridge::ast_helpers::plain_var_impl(PgRef::from_raw(p_u64(a)))))
+            }
             13 => {
                 out[0] = u64_p(
                     crate::plan::host::inlines::sift_strip_relabel_const({ PgRef::from_raw(node_ptr(a).cast()) })
@@ -324,7 +327,12 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 };
                 out[0] = u64::from(join_side_whole(k, jt, b != 0, mso, mhi, inner_unique));
             }
-            56 => out[0] = u64::from(crate::plan::expr::compile::pgexpr_plan_ok(p_u64(a), p_u64(b))?),
+            56 => {
+                out[0] = u64::from(crate::plan::expr::compile::pgexpr_plan_ok(
+                    PgRef::from_raw(p_u64(a)),
+                    PgRef::from_raw(p_u64(b)),
+                )?)
+            }
             57 => out[0] = join_host::structs::relation_paths(PgRef::from_raw(p_u64(a)))?[3],
             58 => return join_host::structs::tail::path_params(a),
             _ => {}

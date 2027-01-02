@@ -2,13 +2,14 @@
 use crate::plan::expr::vector::{sift_rs_vx_concat_valid, sift_rs_vx_vword};
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostMemCtx, PgErrorData};
+use sift_abi::PgErrorData;
 use sift_agg_vexpr::ext::{word_rows, words_for_rows};
 use sift_col_am::vexpr_eval::has_high_byte;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::sift_row_case;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, make_strview};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtRef, borrow::PgRef};
 use sift_pg_base::pg::{palloc_in_checked, pg_try};
 use sift_vec::{STRVIEW_INLINE_MAX, VEC_WORDS};
 
@@ -23,7 +24,7 @@ unsafe fn set_view(v: &CSiftVec, row: usize, view: CSiftStrView) {
     unsafe { *v.data_mut_ptr().cast::<CSiftStrView>().add(row) = view };
 }
 /// A view of the two parts joined and passed through `edit`; bytes that do not fit the view are allocated in `cx`.
-fn join(cx: *mut HostMemCtx, [a, b]: [&[u8]; 2], edit: impl FnOnce(&mut [u8])) -> Result<CSiftStrView, SiftError> {
+fn join(cx: McxtRef<'_>, [a, b]: [&[u8]; 2], edit: impl FnOnce(&mut [u8])) -> Result<CSiftStrView, SiftError> {
     let len = a.len() + b.len();
     if len <= STRVIEW_INLINE_MAX {
         let mut buf = [0u8; STRVIEW_INLINE_MAX];
@@ -32,7 +33,7 @@ fn join(cx: *mut HostMemCtx, [a, b]: [&[u8]; 2], edit: impl FnOnce(&mut [u8])) -
         edit(&mut buf[..len]);
         return Ok(make_strview(&buf[..len]));
     }
-    let dst = palloc_in_checked(cx, len)?;
+    let dst = palloc_in_checked(cx.as_ptr(), len)?;
     // SAFETY: the new allocation has `len` bytes, which the two copies write before the slice is made.
     let bytes = unsafe {
         dst.copy_from_nonoverlapping(a.as_ptr(), a.len());
@@ -46,7 +47,7 @@ fn join(cx: *mut HostMemCtx, [a, b]: [&[u8]; 2], edit: impl FnOnce(&mut [u8])) -
 /// # Safety
 /// `a`, `b` and `d` are vectors of `n` string views, and `active` covers `n` rows.
 pub(super) unsafe fn concat(
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     d: &mut CSiftVec,
     [a, b]: [&CSiftVec; 2],
     strict: bool,
@@ -89,15 +90,15 @@ pub(super) struct CaseRule {
 /// Writes `upper(a)` or `lower(a)` to `d`. Returns the data exception of the row in `at`, or null.
 /// # Safety
 /// `a` and `d` are vectors of `n` string views, which may share their buffer, and `active` covers `n` rows.
-pub(super) unsafe fn fold_case(
-    cx: *mut HostMemCtx,
+pub(super) unsafe fn fold_case<'pg>(
+    cx: McxtRef<'pg>,
     d: &mut CSiftVec,
     a: &CSiftVec,
     rule: CaseRule,
     active: &[u64],
     n: u16,
     at: &mut c_int,
-) -> Result<*mut PgErrorData, SiftError> {
+) -> Result<Option<PgRef<'pg, PgErrorData>>, SiftError> {
     for (w, valid) in copy_valid(d, &[a], n).into_iter().enumerate().take(active.len()) {
         for row in word_rows(w, active[w] & valid) {
             *at = row as c_int;
@@ -113,7 +114,7 @@ pub(super) unsafe fn fold_case(
                 // SAFETY: the callee reads `text` and allocates its result in `cx`.
                 pg_try(|eb| unsafe {
                     sift_row_case(
-                        cx.cast(),
+                        cx.as_ptr().cast(),
                         text.as_ptr(),
                         text.len() as u32,
                         rule.collation,
@@ -125,7 +126,7 @@ pub(super) unsafe fn fold_case(
                     )
                 })?;
                 if data.is_null() || !raised.is_null() {
-                    return Ok(raised);
+                    return Ok(unsafe { PgRef::from_raw(raised) });
                 }
                 // SAFETY: the call returned `len` bytes in `cx`.
                 make_strview(unsafe { opt_slice(data, len as usize) })
@@ -134,7 +135,7 @@ pub(super) unsafe fn fold_case(
             unsafe { set_view(d, row, out) };
         }
     }
-    Ok(ptr::null_mut())
+    Ok(None)
 }
 /// Makes the rows of `d` valid where every vector of `all` is, and returns those rows.
 pub(super) fn copy_valid(d: &mut CSiftVec, all: &[&CSiftVec], n: u16) -> [u64; VEC_WORDS] {

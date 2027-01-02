@@ -1,7 +1,7 @@
 use crate::ile::{keys_src, safety};
+use crate::pg::borrow_node;
 use crate::pg::{
-    node_ptr, node_raw, opt_abi, planner_ints, planner_list, planner_node, planner_oids, planner_operator,
-    required_node,
+    node_ptr, opt_abi, planner_ints, planner_list, planner_node, planner_oids, planner_operator, required_node,
 };
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pt::*;
@@ -20,7 +20,10 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         node: u64,
         f: &mut dyn FnMut(u64) -> Result<Option<u64>, SiftError>,
     ) -> Result<u64, SiftError> {
-        tree::mutate_expr(node_ptr(node), &mut |x| Ok(f(u64_p(x))?.map(|v| node_ptr(v)))).map(|p| u64_p(p))
+        tree::mutate(unsafe { borrow_node(node_ptr(node)) }, None, |x| {
+            Ok(f(u64_p(x.as_ptr()))?.map(|v| unsafe { borrow_node(node_ptr(v)) }))
+        })
+        .map(|p| u64_p(p.as_ptr()))
     }
     fn inspect_tag(&self, a: u64, b: u64) -> Result<(u64, u64), Self::Error> {
         let raw = node_ptr(a);
@@ -53,8 +56,8 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             && throwing::is_const_list(planner_node(&ptr.cast()));
 
         let flags = if b & 1 != 0 { 0x10 } else { 0 } | if b & 2 != 0 { QTW_IGNORE_JOINALIASES } else { 0 };
-        tree::tree_children(if skip { ptr::null_mut() } else { ptr }, d == 2, d == 1, flags as u64)
-            .map(|it| it.map(|p| u64_p(p)))
+        tree::tree_children(if skip { None } else { unsafe { borrow_node(ptr) } }, d == 2, d == 1, flags as u64)
+            .map(|it| it.map(|p| u64_p(p.as_ptr())))
     }
     fn visit_children(
         &self,
@@ -592,7 +595,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         ))
     }
     fn expr_or_clause(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(node_raw(make_orclause(planner_list(&node_ptr(a).cast()))?)))
+        Ok(u64_p(PgRefOpt::as_ptr(make_orclause(planner_list(&node_ptr(a).cast()))?)))
     }
     fn expr_pull_varnos(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(

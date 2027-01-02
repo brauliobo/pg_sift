@@ -294,9 +294,9 @@ pub unsafe fn sift_json_build_object_calls(q: *mut u8) -> bool {
 pub unsafe extern "C" fn sift_json_build_object_swap(q: *mut c_void) {
     unsafe { pg_global::result(|| pg::sift_crt_pg_json_swap(q.cast())) };
 }
-pub unsafe fn argext_aggref_dir(a: *const sift_pg_sys::pg::Aggref) -> Result<c_int, SiftError> {
+pub fn argext_aggref_dir(a: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Aggref>) -> Result<c_int, SiftError> {
     unsafe {
-        let name = pg::sift_crt_pg_agg_name(a.cast())?;
+        let name = pg::sift_crt_pg_agg_name(a.as_ptr().cast())?;
         let dir = sift_rs_argext_aggref_dir(name, false, false, false, false, false);
         if !name.is_null() {
             sift_par_host_pfree(name.cast());

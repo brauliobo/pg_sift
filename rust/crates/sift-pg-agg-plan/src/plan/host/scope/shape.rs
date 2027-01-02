@@ -232,11 +232,11 @@ pub(crate) fn custom_scan_indexes<'pg>(scan: NodeOpt<'_>) -> Result<Option<PgRef
 pub(crate) fn why_text<'pg>(plan: NodeOpt<'_>) -> Result<Option<PgRef<'pg, core::ffi::c_char>>, SiftError> {
     let p = plan.as_ptr();
     // SAFETY: the refusal borrows the aggregate plan during deparsing.
-    let plan = crate::plan::host::invoke::live!(p.cast::<CAggPlan>());
-    let inputs = plan.map(CAggPlan::inputs);
+    let aggregate = crate::plan::host::invoke::live!(p.cast::<CAggPlan>());
+    let inputs = aggregate.map(CAggPlan::inputs);
     let relid_i = inputs.as_ref().and_then(|i| i.base).map_or(0, |r| u64::from(r.relid()));
     let rid = inputs.and_then(|i| i.base_entry()).map_or(0, |r| u64::from(r.relid()));
-    let wa = plan.map_or(ptr::null_mut(), |p| p.why_at);
+    let wa = aggregate.map_or(ptr::null_mut(), |p| p.why_at);
     let ex = crate::pg::node_ptr(placeholder_values_impl(plan, u64_p(wa))?.1);
     pg::ast_change_vars(ex.cast(), relid_i, 1, 0)?;
     Ok(unsafe { PgRef::from_raw((pg::deparse(ex.cast(), rid, 0, 0)?).cast()) })

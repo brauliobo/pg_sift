@@ -141,6 +141,11 @@ pub struct CAggPlan {
 }
 sift_pg_base::from_zeros!(CAggPlan);
 impl CAggPlan {
+    #[cfg(feature = "host-pg")]
+    pub(crate) fn as_node_mut(&mut self) -> NodeOpt<'_> {
+        unsafe { crate::pg::borrow_node(core::ptr::from_mut(self)) }
+    }
+
     pub fn zero() -> Self {
         FromZeros::new_zeroed()
     }
@@ -532,7 +537,7 @@ impl CAggPlan {
 
     pub(crate) fn relation_input(&self) -> Result<CSiftAggRel, SiftError> {
         let relid = self.inputs().base.map_or(0, |r| r.relid() & 0xffff);
-        let notnull = cols_api::plan_rows_notnull_rs(ptr::from_ref(self).cast_mut().cast())?;
+        let notnull = cols_api::plan_rows_notnull_rs(self)?;
         let int_casts = if !self.ops.is_null() {
             let jbits = nodes::features(live!(self.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>()))[2];
             let has_j =
@@ -548,7 +553,7 @@ impl CAggPlan {
             colrel: self.colrel,
             table: if self.is_table { &raw const self.sch } else { ptr::null() },
             ops: self.ops,
-            notnull: notnull.cast_const().cast(),
+            notnull: notnull.as_ptr().cast(),
             numeric_paths: false,
             int_casts,
         })

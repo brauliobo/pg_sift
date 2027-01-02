@@ -1,4 +1,4 @@
-use crate::c::{sift_host_interrupt_pending, sift_host_limit_get};
+use crate::c::{limit_of, sift_host_interrupt_pending};
 use crate::hooks::sift_distinct_f64_bits;
 use crate::plan::abi::star::{
     CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_NULL_KEY_HASH, SSC_F64, SSC_STR, maxalign, star_dense_shape, star_mix64,
@@ -85,7 +85,7 @@ pub fn sift_star_table_est(sh_ptr: &CSiftStarShape, nrows: f64, str_bytes: f64) 
 }
 pub fn sift_star_dense_est(sh: &CSiftStarShape, nrows: f64, span: f64, str_bytes: f64) -> f64 {
     // SAFETY: the name is a NUL-terminated string that outlives the call.
-    let limit = unsafe { sift_host_limit_get(c"lookup_dense_max".as_ptr(), i64::from(u32::MAX / 2)) };
+    let limit = limit_of(c"lookup_dense_max", i64::from(u32::MAX / 2));
     star_dense_est_calc(StarDenseEstCalcArgs {
         dense_shape: star_dense_shape(sh),
         npay: sh.npay as usize,

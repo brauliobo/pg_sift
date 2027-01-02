@@ -330,8 +330,8 @@ pub fn base_lead_att(
     join_key_share(root, base, lead as u64, opt_abi(fact), host_ref(dimension), opt_abi(distinct))
 }
 pub fn cte_fold_consts<'pg>(a: u64) -> Result<Option<PgRef<'pg, sys::Const>>, SiftError> {
-    let (ok, f) = ext::sift_cte_fold_consts(crate::plan::bridge::ir::pg_ptr(a))?;
-    if ok { Ok(typed(unsafe { PgRef::from_raw(f) })) } else { Ok(None) }
+    let (ok, f) = ext::sift_cte_fold_consts(unsafe { PgRef::from_raw(node_ptr(a)) })?;
+    if ok { Ok(typed(f)) } else { Ok(None) }
 }
 pub fn doc_present_var<'p>(a: NodeOpt<'p>, b: NodeOpt<'p>) -> Result<NodeOpt<'p>, SiftError> {
     let Some(plan) = a else { return Ok(None) };

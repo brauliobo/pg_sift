@@ -703,6 +703,8 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
     }
 }
 pub(in crate::plan::join::search) fn spec_gen_raises(sp: &CSiftAggSpec) -> Result<bool, SiftError> {
-    Ok((!sp.gen_written.is_null() && crate::plan::cte::cols_api::gen_raises_rs(sp.gen_written.cast())?)
-        || (!sp.genref.is_null() && crate::plan::cte::cols_api::gen_raises_rs(sp.genref.cast())?))
+    Ok((!sp.gen_written.is_null()
+        && crate::plan::cte::cols_api::gen_raises_rs(unsafe { crate::pg::borrow_node(sp.gen_written) })?)
+        || (!sp.genref.is_null()
+            && crate::plan::cte::cols_api::gen_raises_rs(unsafe { crate::pg::borrow_node(sp.genref) })?))
 }

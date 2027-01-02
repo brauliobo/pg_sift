@@ -51,10 +51,13 @@ pub fn compile_facts(
         if !found && !plan.spec.by_key && unnest_match_type_impl(member_type)? {
             start();
             let bound = if plan.index.is_some() {
-                cols_api::plan_index_rs(facts.cast(), irel.cast())?;
+                cols_api::plan_index_rs(
+                    &mut *facts.cast::<crate::plan::abi::rewrite::CAggPlan>(),
+                    &*irel.cast::<sift_abi::HostRel>(),
+                )?;
                 true
             } else {
-                cols_api::plan_table_rs(facts.cast(), plan.spec.relid)?
+                cols_api::plan_table_rs(&mut *facts.cast::<crate::plan::abi::rewrite::CAggPlan>(), plan.spec.relid)?
             };
             let documents = (*facts).ops.cast::<CSiftStoreOps>().as_ref().and_then(|ops| ops.jsonb.as_ref());
             found = bound

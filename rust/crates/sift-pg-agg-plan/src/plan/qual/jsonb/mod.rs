@@ -1,3 +1,4 @@
+use crate::pg::{node_ptr, planner_list, planner_node, u64_const};
 use crate::plan::abi::rewrite::CSiftAggRel;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::mcxt::with_current;
@@ -115,17 +116,17 @@ fn expr_has_jsonb_rec(mut n: u64, depth: u32) -> Result<bool, SiftError> {
         if n == 0 {
             return Ok(false);
         }
-        let tag = pg_fields::tag(n as *const _);
+        let tag = pg_fields::tag(planner_node(&node_ptr(n)));
         if tag == TAG_VAR {
-            let att = ((pg_fields::var_info(n as *const _) >> 16) & 0xffff) as i16;
-            let vt = pg_fields::var_type(n as *const _) as u32;
+            let att = ((pg_fields::var_info(planner_node(&node_ptr(n))) >> 16) & 0xffff) as i16;
+            let vt = pg_fields::var_type(planner_node(&node_ptr(n))) as u32;
             return Ok(vt == JSONBOID || att > MAX_TUPLE_ATTR || att < 0);
         } else if tag == TAG_CONST {
-            return Ok((pg_fields::const_info(n as *const _) as u32) == JSONBOID);
+            return Ok((pg_fields::const_info(planner_node(&node_ptr(n))) as u32) == JSONBOID);
         } else if tag == TAG_PARAM {
             return Ok(((native_ast::param(n as *const _) >> 32) as u32) == JSONBOID);
         } else if tag == TAG_FUNCEXPR {
-            if (pg_fields::result_type(n as *const _) as u32) == JSONBOID {
+            if (pg_fields::result_type(planner_node(&node_ptr(n))) as u32) == JSONBOID {
                 return Ok(true);
             }
         } else if tag == 54 && jsonb::subscriptingref_refcontainertype(n)? != 0 {
@@ -138,7 +139,7 @@ fn expr_has_jsonb_rec(mut n: u64, depth: u32) -> Result<bool, SiftError> {
         let mut single: u64 = 0;
         let mut count = 0u32;
         if let Some(stopped) =
-            crate::plan::host::client::try_visit_expr_children::<SiftError>(crate::pg::node_ptr(n), false, |ch| {
+            crate::plan::host::client::try_visit_expr_children::<SiftError>(node_ptr(n), false, |ch| {
                 let c = crate::plan::join::pg::u64_p(ch);
                 if count == 0 {
                     single = c;
@@ -181,16 +182,16 @@ fn expr_has_jsonb_iter(root: u64) -> Result<bool, SiftError> {
     let mut stack = sift_host::StackVec::<u64, 32>::new();
     stack.push(root);
     while let Some(n) = stack.pop() {
-        let tag = pg_fields::tag(n as *const _);
+        let tag = pg_fields::tag(planner_node(&node_ptr(n)));
         if tag == TAG_VAR {
-            let att = ((pg_fields::var_info(n as *const _) >> 16) & 0xffff) as i16;
-            let vt = pg_fields::var_type(n as *const _) as u32;
+            let att = ((pg_fields::var_info(planner_node(&node_ptr(n))) >> 16) & 0xffff) as i16;
+            let vt = pg_fields::var_type(planner_node(&node_ptr(n))) as u32;
             if vt == JSONBOID || att > MAX_TUPLE_ATTR || att < 0 {
                 return Ok(true);
             }
             continue;
         } else if tag == TAG_CONST {
-            if (pg_fields::const_info(n as *const _) as u32) == JSONBOID {
+            if (pg_fields::const_info(planner_node(&node_ptr(n))) as u32) == JSONBOID {
                 return Ok(true);
             }
             continue;
@@ -200,20 +201,16 @@ fn expr_has_jsonb_iter(root: u64) -> Result<bool, SiftError> {
             }
             continue;
         } else if tag == TAG_FUNCEXPR {
-            if (pg_fields::result_type(n as *const _) as u32) == JSONBOID {
+            if (pg_fields::result_type(planner_node(&node_ptr(n))) as u32) == JSONBOID {
                 return Ok(true);
             }
         } else if tag == 54 && jsonb::subscriptingref_refcontainertype(n)? != 0 {
             return Ok(true);
         }
-        if crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(
-            crate::pg::node_ptr(n),
-            false,
-            |ch| {
-                stack.push(crate::plan::join::pg::u64_p(ch));
-                Ok(false)
-            },
-        )
+        if crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(node_ptr(n), false, |ch| {
+            stack.push(crate::plan::join::pg::u64_p(ch));
+            Ok(false)
+        })
         .is_ok_and(|res| res.is_some())
         {
             continue;
@@ -225,16 +222,16 @@ fn expr_has_jsonb_iter(root: u64) -> Result<bool, SiftError> {
     Ok(false)
 }
 pub fn doc_of(rel: Option<&CSiftAggRel>, e: NodeOpt<'_>) -> Result<Option<c_int>, SiftError> {
-    let v = pg_fields::strip(e.as_ptr()).cast::<PgNode>();
-    if v.is_null() || pg_fields::tag(v.cast_const()) != TAG_VAR {
+    let v = pg_fields::strip(planner_node(&e.as_ptr().cast())).as_ptr().cast::<PgNode>();
+    if v.is_null() || pg_fields::tag(planner_node(&v.cast())) != TAG_VAR {
         return Ok(None);
     }
     let Some(rel) = rel else { return Ok(None) };
-    let vp = pg_fields::var_info(v.cast_const());
+    let vp = pg_fields::var_info(planner_node(&v.cast()));
     let vno = (vp & 0xffff) as u32;
     let vatt = ((vp >> 16) & 0xffff) as i16;
     let vls = (vp >> 32) & 0xffff;
-    let vt = pg_fields::var_type(v.cast_const()) as u32;
+    let vt = pg_fields::var_type(planner_node(&v.cast())) as u32;
     if vno != rel.relid || vls != 0 || vt != JSONBOID {
         return Ok(None);
     }
@@ -242,11 +239,11 @@ pub fn doc_of(rel: Option<&CSiftAggRel>, e: NodeOpt<'_>) -> Result<Option<c_int>
     let is_table = !rel.table.is_null();
     let res = unsafe {
         if is_table {
-            let nleaves = opt_slice(crate::pg::u64_const::<c_int>(att_info.0), att_info.1 as usize);
+            let nleaves = opt_slice(u64_const::<c_int>(att_info.0), att_info.1 as usize);
             jsonb_doc_att(true, c_int::from(vatt), nleaves, &[], &[])
         } else {
-            let keys = opt_slice(crate::pg::u64_const::<c_int>(att_info.0), att_info.1 as usize);
-            let jf = opt_slice(crate::pg::u64_const::<bool>(att_info.2), att_info.3 as usize);
+            let keys = opt_slice(u64_const::<c_int>(att_info.0), att_info.1 as usize);
+            let jf = opt_slice(u64_const::<bool>(att_info.2), att_info.3 as usize);
             jsonb_doc_att(false, c_int::from(vatt), &[], keys, jf)
         }
     };
@@ -265,7 +262,7 @@ struct S1JqHost<'a, 'pg> {
 }
 impl JqHost for S1JqHost<'_, '_> {
     fn inspect(&mut self, id: JqNodeId) -> Result<JqNodeView, SiftError> {
-        let e = pg_fields::strip(id.0 as *const _).cast::<PgNode>();
+        let e = pg_fields::strip(planner_node(&node_ptr(id.0))).as_ptr().cast::<PgNode>();
         let mut v = JqNodeView {
             raw: JqNodeId((e) as usize as u64),
             kind: 0,
@@ -285,23 +282,23 @@ impl JqHost for S1JqHost<'_, '_> {
         if e.is_null() {
             return Ok(v);
         }
-        match pg_fields::tag(e.cast_const()) {
+        match pg_fields::tag(planner_node(&e.cast())) {
             TAG_VAR => {
-                let vp = pg_fields::var_info(e.cast_const());
+                let vp = pg_fields::var_info(planner_node(&e.cast()));
                 v.kind = 1;
-                v.typid = pg_fields::var_type(e.cast_const()) as u32;
+                v.typid = pg_fields::var_type(planner_node(&e.cast())) as u32;
                 v.varno = (vp & 0xffff) as i32;
                 v.varattno = ((vp >> 16) & 0xffff) as i16 as i32;
             }
             TAG_CONST => {
-                let ci = pg_fields::const_info(e.cast_const());
+                let ci = pg_fields::const_info(planner_node(&e.cast()));
                 v.kind = 2;
                 v.typid = ci as u32;
                 if (ci >> 32) != 0 {
                     v.flags = 1;
                 } else if v.typid == TEXTOID {
                     let s = jsonb::text_cstring(unsafe { PgRef::from_raw(e.cast()) })?;
-                    v.text = Some(unsafe { opt_slice(crate::pg::u64_const::<u8>(s.0), s.1 as usize) }.to_vec());
+                    v.text = Some(unsafe { opt_slice(u64_const::<u8>(s.0), s.1 as usize) }.to_vec());
                 } else if v.typid == TEXTARRAYOID {
                     let a = jsonb::text_cstring(unsafe { PgRef::from_raw(e.cast()) })?;
                     v.varno = a.0 as u32 as i32;
@@ -315,24 +312,24 @@ impl JqHost for S1JqHost<'_, '_> {
                 }
             }
             TAG_OPEXPR | TAG_FUNCEXPR => {
-                let is_op = pg_fields::tag(e.cast_const()) == TAG_OPEXPR;
+                let is_op = pg_fields::tag(planner_node(&e.cast())) == TAG_OPEXPR;
                 let (fnoid, args, coll) = if is_op {
                     (
                         native_ast::opcode(e.cast_const())? as u32,
-                        pg_fields::op_args(e.cast_const()),
-                        pg_fields::op_collation(e.cast_const()) as u32,
+                        pg_fields::op_args(crate::pg::planner_operator(&e.cast())).as_ptr().cast::<sift_abi::PgList>(),
+                        pg_fields::op_collation(crate::pg::planner_operator(&e.cast())) as u32,
                     )
                 } else {
                     (
-                        pg_fields::function(e.cast_const()) as u32,
-                        pg_fields::func_args(e.cast_const()).cast::<PgList>(),
+                        pg_fields::function(planner_node(&e.cast())) as u32,
+                        pg_fields::func_args(planner_node(&e.cast())).as_ptr().cast::<PgList>(),
                         0,
                     )
                 };
                 v.kind = if is_op { 3 } else { 4 };
                 v.fn_kind = jq_fn_tag(fnoid);
                 v.typid = native_ast::expr_type(e.cast_const())? as u32;
-                v.list_len = pg_fields::length(args.cast_const()) as usize;
+                v.list_len = planner_list(&args.cast()).len();
                 if v.list_len >= 1 {
                     v.arg0 = JqNodeId(native_ast::nth(args.cast_const(), 0));
                 }
@@ -367,7 +364,7 @@ impl JqHost for S1JqHost<'_, '_> {
                 v.fn_kind = jq_fn_tag(jsonb::operator_info(u64::from(opno))? as u32);
                 let det = jsonb::coll_det(u64::from(coll))? != 0;
                 v.flags = if use_or { 4 } else { 0 } | if det { 8 } else { 0 };
-                v.list_len = pg_fields::length(args.cast_const()) as usize;
+                v.list_len = planner_list(&args.cast()).len();
                 if v.list_len >= 1 {
                     v.arg0 = JqNodeId(native_ast::nth(args.cast_const(), 0));
                 }
@@ -384,11 +381,11 @@ impl JqHost for S1JqHost<'_, '_> {
                     v.flags = if ex.3 != 0 { 32 } else { 0 };
                     v.arg0 = JqNodeId(ex.1);
                     v.list = JqNodeId(ex.2);
-                    v.list_len = pg_fields::length(ex.2 as *const _) as usize;
+                    v.list_len = planner_list(&node_ptr(ex.2)).len();
                 } else if tag == 2 {
                     v.kind = 7;
                     v.list = JqNodeId(ex.2);
-                    v.list_len = pg_fields::length(ex.2 as *const _) as usize;
+                    v.list_len = planner_list(&node_ptr(ex.2)).len();
                 }
             }
         }
@@ -398,11 +395,11 @@ impl JqHost for S1JqHost<'_, '_> {
         Ok(JqNodeId(native_ast::nth(list.0 as *const _, idx as i64)))
     }
     fn array_text(&mut self, arr: JqNodeId, idx: usize) -> Result<Option<Vec<u8>>, SiftError> {
-        let out = jsonb::const_value(unsafe { PgRef::from_raw(crate::pg::node_ptr(arr.0)) }, idx as i64)?;
+        let out = jsonb::const_value(unsafe { PgRef::from_raw(node_ptr(arr.0)) }, idx as i64)?;
         if out.0 == 0 {
             Ok(None)
         } else {
-            Ok(Some(unsafe { opt_slice(crate::pg::u64_const::<u8>(out.1), out.2 as usize) }.to_vec()))
+            Ok(Some(unsafe { opt_slice(u64_const::<u8>(out.1), out.2 as usize) }.to_vec()))
         }
     }
     fn leaf_meta(&mut self, doc: JqNodeId, keys: &[Vec<u8>], member: bool) -> Result<JqLeafMeta, SiftError> {
@@ -411,10 +408,7 @@ impl JqHost for S1JqHost<'_, '_> {
             path_nodes.push(make_pg_string(k)?);
         }
         let path = if path_nodes.is_empty() { 0 } else { pg_node_list(&path_nodes, false)? };
-        let Some(att) = doc_of(
-            self.rel,
-            crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::pg::Node>(&crate::pg::node_ptr(doc.0))),
-        )?
+        let Some(att) = doc_of(self.rel, crate::pg::opt_abi(planner_node::<sift_pg_sys::pg::Node>(&node_ptr(doc.0))))?
         else {
             return Ok(JqLeafMeta {
                 att: 0,
@@ -436,7 +430,7 @@ impl JqHost for S1JqHost<'_, '_> {
                 has_kinds: false,
             });
         };
-        let vatt = ((pg_fields::var_info(doc.0 as *const _) >> 16) & 0xffff) as i16 as i32;
+        let vatt = ((pg_fields::var_info(planner_node(&node_ptr(doc.0))) >> 16) & 0xffff) as i16 as i32;
         let out = jsonb::json_path_leaf(self.rel, path, u64::from(member), i64::from(att))?;
         let leaf = (out.0 & 0xffff_ffff) as i32;
         let b = out.1;
@@ -504,7 +498,7 @@ pub(super) fn leaf_columns(schema: &CSiftColSchema) -> &[CSiftColDef] {
 }
 pub fn rel_leaves_schema(rel: Option<&CSiftAggRel>) -> Result<Option<&CSiftColSchema>, SiftError> {
     let Some(rel) = rel else { return Ok(None) };
-    Ok(unsafe { crate::pg::u64_const::<CSiftColSchema>(jsonb::features(Some(rel))?.3).as_ref() })
+    Ok(unsafe { u64_const::<CSiftColSchema>(jsonb::features(Some(rel))?.3).as_ref() })
 }
 pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
     expr_has_jsonb_rec(root, 0)

@@ -271,7 +271,7 @@ fn agg_par_init_or_reinit(
         if !prev_buf.is_null() {
             let _ = crate::plan::host::pg::free(prev_buf)?;
         }
-        let nb = crate::plan::s1::hybrid::exec::worker_count(heap, unsafe { PgRef::from_raw(pcxt.as_ptr()) })?;
+        let nb = crate::plan::s1::hybrid::exec::worker_count(heap, Some(pcxt))?;
         let nblocks = nb.0 as u32;
         let (step, units) = hybrid_par_plan_units(nblocks, nb.1 as i32, SIFT_SB_PAGES);
         sh.with_state_mut(|st| {

@@ -36,13 +36,13 @@ pub(crate) fn replace_expr_kids<'pg>(
 #[cfg(feature = "host-pg")]
 fn replace_kids<'pg>(
     n: NodeOpt<'pg>,
-    kids: crate::plan::cte::tree::TreeChildren,
+    kids: crate::plan::cte::tree::TreeChildren<'pg>,
     f: &mut impl FnMut(NodeOpt<'pg>) -> Result<NodeOpt<'pg>, sift_host::SiftError>,
 ) -> Result<NodeOpt<'pg>, sift_host::SiftError> {
     let mut buffer = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
-        let child = f(unsafe { borrow_node(k) })?;
-        buffer.push(crate::plan::join::pg::u64_p(crate::pg::node_raw(child)));
+        let child = f(k)?;
+        buffer.push(crate::plan::join::pg::u64_p(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(child)));
     }
     let result = crate::plan::bridge::pg::expr_replace_kids(n, &mut buffer)?;
     Ok(unsafe { borrow_node(crate::pg::node_ptr(result)) })
@@ -54,7 +54,7 @@ pub(crate) fn any_expr_kid<'pg>(
     f: &mut impl FnMut(NodeOpt<'pg>) -> Result<bool, sift_host::SiftError>,
 ) -> Result<bool, sift_host::SiftError> {
     for k in crate::plan::bridge::pg::expr_kids(n, false)? {
-        if f(unsafe { borrow_node(k) })? {
+        if f(k)? {
             return Ok(true);
         }
     }

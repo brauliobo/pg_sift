@@ -27,7 +27,7 @@ impl CteWindowHost for PlannerTree<'_> {
         sift_cte_planner_replaces(Some(n))
     }
     fn replaces_targets(&mut self, list: Self::List) -> Result<bool, SiftError> {
-        super::tree::planner_replaces(list.as_ptr().cast())
+        super::tree::planner_replaces(crate::plan::fields::list_node(list))
     }
     fn sgc_expr(&mut self, sgc: Self::Node, tlist: Self::List) -> Result<Option<Self::Node>, SiftError> {
         let expr = pg::sort_expression(sgc.as_ptr(), tlist.as_ptr().cast())?;

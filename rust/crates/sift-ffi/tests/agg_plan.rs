@@ -11,9 +11,8 @@ use sift_abi::{HostBufFile, HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan::plan::common::HostBuffer;
 use sift_pg_agg_plan::plan::cost::model::{
     SiftCardEst, SiftCardMcv, SiftCardPartition, SiftCardPred, SiftCardQuery, SiftCardScopeRoot, SiftCardStatsView,
-    SiftCardZone, SiftColCardStats, SiftCostInputs, SiftRsAggChooseWorkersArgs, SiftRsAggEstimateCostArgs,
-    SiftRsInterval, SiftRsPbCostParams, SiftSampleGranule, sift_card_mean, sift_card_ndv, sift_card_ndv_multi,
-    sift_card_scope_rows, sift_rs_agg_choose_workers, sift_rs_agg_cold_share, sift_rs_agg_estimate_cost,
+    SiftCardZone, SiftColCardStats, SiftCostInputs, SiftRsInterval, SiftRsPbCostParams, SiftSampleGranule, Workers,
+    evaluate_cost, sift_card_mean, sift_card_ndv, sift_card_ndv_multi, sift_card_scope_rows, sift_rs_agg_cold_share,
     sift_rs_card_estimate, sift_rs_card_sample_kept, sift_rs_range_join_merge_intervals,
     sift_rs_range_join_sample_share,
 };
@@ -217,29 +216,18 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
     unsafe {
         assert_eq!(sift_rs_agg_cold_share(1000.0, &params), 0.0);
         let (mut st, mut tot) = (0.0, 0.0);
-        sift_rs_agg_estimate_cost(SiftRsAggEstimateCostArgs {
-            inputs: &cin,
-            params: &params,
-            selectivity: 0.5,
-            is_preagg: false,
-            is_streaming: false,
-            fixed_cost: 10.0,
-            n_workers: 0,
-            startup_out: &mut st,
-            total_out: &mut tot,
-        });
+        evaluate_cost(Workers::Fixed(0), Some(&cin), &params, 0.5, false, false, 10.0, (Some(&mut st), Some(&mut tot)));
         assert!(tot > st && st > 10.0);
-        let _w = sift_rs_agg_choose_workers(SiftRsAggChooseWorkersArgs {
-            inputs: &cin,
-            params: &params,
-            selectivity: 0.5,
-            is_preagg: false,
-            is_streaming: false,
-            fixed_cost: 10.0,
-            max_workers: 4,
-            startup_out: &mut st,
-            total_out: &mut tot,
-        });
+        let _w = evaluate_cost(
+            Workers::ChooseUpTo(4),
+            Some(&cin),
+            &params,
+            0.5,
+            false,
+            false,
+            10.0,
+            (Some(&mut st), Some(&mut tot)),
+        );
 
         // Cardinality & range-join
         let cs = SiftColCardStats {

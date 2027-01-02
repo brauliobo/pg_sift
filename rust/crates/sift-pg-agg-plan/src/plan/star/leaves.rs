@@ -1,5 +1,6 @@
 //! Full Rust implementation of star leaves, replacing
 //! `agg_plan_star_leaves.c` (586 LOC) and backed by safe `sift_cost::star_leaves`.
+use crate::pg::{borrow_node, planner_list};
 
 use crate::hooks::pg_fields;
 use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node, planner_oids};
@@ -80,40 +81,44 @@ fn ios_rw_step(n: u64, c: &mut IosRwCtx) -> Result<u64, SiftError> {
     if n == 0 || !c.ok {
         return Ok(0);
     }
-    tree::mutate_expr(node_ptr(n), &mut |x| {
+    tree::mutate(unsafe { borrow_node(node_ptr(n)) }, None, |x| {
         if !c.ok {
-            return Ok(Some(ptr::null_mut()));
+            return Ok(Some(None));
         }
-        if pg_fields::tag(x.cast_const()) == TAG_VAR {
-            let vp = pg_fields::var_info(x.cast_const());
+        if pg_fields::tag(crate::pg::tagged(x)) == TAG_VAR {
+            let vp = pg_fields::var_info(crate::plan::fields::typed(x));
             let vno = (vp & 0xffff) as u32;
             let vatt = ((vp >> 16) & 0xffff) as i16;
             let vls = ((vp >> 32) & 0xffff) as u32;
-            let itl_len = pg_fields::length(c.indextlist.cast_const()) as i32;
+            let itl_len = planner_list(&c.indextlist.cast()).len() as i32;
             let (_, _, index_v) = s1_special_vars()?;
             match leaves_ios_var_action(vno, vatt, vls, index_v & 0xffff, c.relid, itl_len) {
-                1 => return Ok(Some(node_ptr(native_ast::copy(x.cast_const())?))),
+                1 => {
+                    return Ok(Some(unsafe { borrow_node(node_ptr(native_ast::copy(x.as_ptr().cast_const())?)) }));
+                }
                 2 => {
-                    let ite = pg_fields::nth(c.indextlist.cast_const(), i64::from(vatt - 1)).cast::<PgNode>();
-                    let te = pg_fields::target_expr(ite.cast_const());
-                    if pg_fields::tag(te.cast_const()) == TAG_VAR {
-                        let tvp = pg_fields::var_info(te.cast_const());
+                    let ite = opt_abi(planner_list(&c.indextlist.cast()).get((i64::from(vatt - 1)) as usize))
+                        .as_ptr()
+                        .cast::<PgNode>();
+                    let te = pg_fields::target_expr(planner_node(&ite.cast())).as_ptr();
+                    if pg_fields::tag(planner_node(&te.cast())) == TAG_VAR {
+                        let tvp = pg_fields::var_info(planner_node(&te.cast()));
                         let tvno = (tvp & 0xffff) as u32;
                         let tvatt = ((tvp >> 16) & 0xffff) as i16;
                         let tvls = ((tvp >> 32) & 0xffff) as u32;
                         if leaves_ios_target_var_ok(tvno, tvls, tvatt, c.relid) {
-                            return Ok(Some(node_ptr(native_ast::copy(te.cast_const())?)));
+                            return Ok(Some(unsafe { borrow_node(node_ptr(native_ast::copy(te.cast_const())?)) }));
                         }
                     }
                 }
                 _ => {}
             }
             c.ok = false;
-            return Ok(Some(ptr::null_mut()));
+            return Ok(Some(None));
         }
         Ok(None)
     })
-    .map(|p| crate::plan::join::pg::u64_p(p))
+    .map(|p| crate::plan::join::pg::u64_p(p.as_ptr()))
 }
 
 fn ios_rw_list<'pg>(itl: u64, relid: u32, exprs: u64, ok: &mut bool) -> Result<Option<PgRef<'pg, PgNode>>, SiftError> {
@@ -225,7 +230,7 @@ impl LeavesHost for S1LeavesHost<'_> {
     }
 
     fn qual_probe(&mut self, idx: usize, stop_push: bool) -> Result<(bool, bool, bool), SiftError> {
-        let cl = pg_fields::nth(self.quals.cast_const(), idx as i64).cast::<PgNode>();
+        let cl = opt_abi(planner_list(&self.quals.cast()).get((idx as i64) as usize)).as_ptr().cast::<PgNode>();
         let vr = !stop_push
             && ((native_ast::volatile(cl.cast_const())? != 0) || (native_ast::raises(cl.cast_const())? != 0));
         let (mut comp, mut mok) = (false, false);
@@ -262,7 +267,7 @@ impl LeavesHost for S1LeavesHost<'_> {
             if !self.try_list.is_null() {
                 let _ = ast::free_list(unsafe { PgRef::from_raw(self.try_list) })?;
             }
-            let cl = pg_fields::nth(self.quals.cast_const(), idx as i64);
+            let cl = opt_abi(planner_list(&self.quals.cast()).get((idx as i64) as usize)).as_ptr();
             self.residual = ast::append(self.residual, cl)?;
         }
         self.try_list = ptr::null_mut();
@@ -456,7 +461,7 @@ pub(crate) unsafe fn dim_leaves_open<'pg>(
         oids[nix] = oid;
         nix += 1;
     }
-    let nquals = pg_fields::length(quals.cast()) as usize;
+    let nquals = planner_list(&quals.cast()).len();
     let estate = star_leaves::planstate_state(ps)?;
     // SAFETY: zero-init C structs inside `RustDimLeaves`.
     let mut rl = Box::new(RustDimLeaves {
@@ -528,8 +533,8 @@ pub(crate) unsafe fn dim_leaves_open<'pg>(
     l.econtext = executor::expression_context(ps)?.node().as_ptr();
     let _ = executor::set_scan_tuple(unsafe { PgRef::from_raw(l.econtext) }, unsafe { PgRef::from_raw(l.scan) });
     l.proj = {
-        let input =
-            crate::plan::host::client::fd_ptr(l.scan, crate::plan::host::fields::FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR);
+        let input = planner_node::<pg_type::TupleTableSlot>(&l.scan)
+            .map_or(core::ptr::null_mut(), |v| v.tts_tuple_descriptor());
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_sys::pg::ExecBuildProjectionInfo(
@@ -585,3 +590,5 @@ pub(crate) fn dim_leaves_reads(l: &RustDimLeaves) -> u64 {
 }
 
 sift_pg_base::from_zeros!(CStarAggBatch);
+
+use sift_pg_sys::pg as pg_type;

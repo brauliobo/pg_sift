@@ -1,7 +1,6 @@
 //! Rewrites aggregates over numeric products, CASE and null tests into forms the scan can fold.
 use crate::pg::u64_ptr as nptr;
 use crate::plan::expr::analyze::int_const;
-use crate::plan::expr::numeric::sift_rs_vn_parse_scaled;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::aggregate_nodes::{
     AggregateArgument, AggregateCopy, boolean_test, case_expression, case_when, coalesce, copy_aggregate,
@@ -10,8 +9,9 @@ use crate::plan::s1::ast;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::{pg_make_i64_const, pg_make_null_const, pg_make_op, pg_make_zero_const};
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int};
-use core::ptr;
+use core::ffi::{CStr, c_char};
+use sift_agg_vexpr::num_affine::parse_scaled_numeric;
+
 use sift_abi::pg::{BOOLOID, INT8OID, NUMERICOID};
 use sift_abi::{PgList, PgNode};
 use sift_col_am::expr_num::{
@@ -28,11 +28,11 @@ use sift_pg_base::pg::{McxtRef, borrow::PgRef};
 type Expr<'pg> = PgRef<'pg, PgNode>;
 struct CNumHost<'pg> {
     memory: McxtRef<'pg>,
-    rs: *mut u8,
+    rs: NodeOpt<'pg>,
     cols: RefCell<Vec<CSiftAggCol>>,
 }
 impl<'pg> CNumHost<'pg> {
-    fn new(memory: McxtRef<'pg>, rs: *mut u8) -> Self {
+    fn new(memory: McxtRef<'pg>, rs: NodeOpt<'pg>) -> Self {
         Self { memory, rs, cols: RefCell::new(Vec::new()) }
     }
     fn copy_expression(&self, node: u64) -> Result<Expr<'pg>, SiftError> {
@@ -217,9 +217,7 @@ impl ExprNumHost for CNumHost<'_> {
     }
     fn const_scaled_numeric(&self, k: u64) -> Result<Option<(i64, i32)>, SiftError> {
         let cstr = ast::numeric_out(self.memory, unsafe { PgRef::from_raw(nptr(k)) })?.as_ptr().cast::<c_char>();
-        let mut v = 0i64;
-        let mut sc: c_int = 0;
-        if unsafe { sift_rs_vn_parse_scaled(cstr, &mut v, &mut sc) } { Ok(Some((v, sc))) } else { Ok(None) }
+        Ok(parse_scaled_numeric(unsafe { CStr::from_ptr(cstr) }.to_bytes()))
     }
     fn resolve_num_col(&self, var_node: u64) -> Result<Option<(usize, i32)>, SiftError> {
         let mut cols = self.cols.borrow_mut();
@@ -228,7 +226,7 @@ impl ExprNumHost for CNumHost<'_> {
         }
         let mut col = CSiftAggCol::default();
         let res = ast::aggregate_final_info(
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(self.rs.cast()) },
+            self.rs,
             unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(var_node)) },
             unsafe { sift_pg_base::pg::borrow::PgRef::from_raw((&raw mut col).cast()) },
         )?;
@@ -322,7 +320,7 @@ pub fn expr_num_derive(
     max_factors: usize,
 ) -> Result<Option<(Vec<NumFactor>, Vec<CSiftAggCol>, i32)>, SiftError> {
     with_current(|memory| {
-        let host = CNumHost::new(memory, nptr(rs));
+        let host = CNumHost::new(memory, unsafe { PgRef::from_raw(nptr(rs)) });
         match match_vn_derive(&host, e, max_factors)? {
             Some((facs, scale)) => Ok(Some((facs, host.cols.into_inner(), scale))),
             None => Ok(None),
@@ -330,14 +328,14 @@ pub fn expr_num_derive(
     })
 }
 pub fn expr_filter_to_case(node: u64) -> Result<u64, SiftError> {
-    with_current(|memory| run_filter_to_case(&CNumHost::new(memory, ptr::null_mut()), node))
+    with_current(|memory| run_filter_to_case(&CNumHost::new(memory, None), node))
 }
 pub fn expr_bind_aggregate(node: u64, nonempty_groups: bool) -> Result<u64, SiftError> {
-    with_current(|memory| run_bind_agg(&CNumHost::new(memory, ptr::null_mut()), node, nonempty_groups))
+    with_current(|memory| run_bind_agg(&CNumHost::new(memory, None), node, nonempty_groups))
 }
 pub fn expr_case_aggregate(node: u64) -> Result<u64, SiftError> {
-    with_current(|memory| run_case_mut_aggref(&CNumHost::new(memory, ptr::null_mut()), node))
+    with_current(|memory| run_case_mut_aggref(&CNumHost::new(memory, None), node))
 }
 pub fn expr_null_aggregate(node: u64) -> Result<u64, SiftError> {
-    with_current(|memory| run_null_mut_aggref(&CNumHost::new(memory, ptr::null_mut()), node))
+    with_current(|memory| run_null_mut_aggref(&CNumHost::new(memory, None), node))
 }

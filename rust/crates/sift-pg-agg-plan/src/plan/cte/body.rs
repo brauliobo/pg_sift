@@ -5,7 +5,8 @@
 
 use crate::ile::bounds::Facts;
 use crate::ile::jsonb;
-use crate::pg::{NodeOpt, borrow_node, opt_abi, planner_node};
+use crate::pg::tagged;
+use crate::pg::{NodeOpt, opt_abi, planner_node};
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_equal};
 use crate::plan::consts::F_DATE_PL_INTERVAL;
 use crate::plan::cte::engines::resolve_values_rtes_rs;
@@ -23,7 +24,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{cte, pg};
-use core::ptr;
+
 use sift_abi::PgNode;
 use sift_abi::pg::{DATEOID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
@@ -84,7 +85,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
         };
         let r = checks::body_raises(p_list, q, expr, safe_queries, u64::from(skip_aggs))? != 0;
         if extra_parent.is_some() {
-            p_list_free(p_list.as_ptr());
+            p_list_free(p_list);
         }
         Ok(r)
     }
@@ -106,7 +107,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
                 opt_abi(agg.aggfilter()),
             ])?;
             let raises = checks::query_expr_raises(body, l3)? != 0;
-            p_list_free(l3.as_ptr());
+            p_list_free(l3);
             return Ok(!raises);
         }
         Ok(false)
@@ -144,21 +145,11 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
         tvars: &[u32],
         safe_queries: NodeOpt<'pg>,
     ) -> Result<bool, SiftError> {
-        let mut bms = ptr::null_mut::<PgNode>();
+        let mut bms = None;
         for &v in tvars {
             bms = p_bms_add(bms, v as i32)?;
         }
-        let ok = run_exists_same_srf(
-            self,
-            parents,
-            body,
-            clause,
-            reader_varno,
-            fn_rte,
-            depth,
-            unsafe { borrow_node(bms) },
-            safe_queries,
-        )?;
+        let ok = run_exists_same_srf(self, parents, body, clause, reader_varno, fn_rte, depth, bms, safe_queries)?;
         p_bms_free(bms);
         Ok(ok)
     }
@@ -169,13 +160,9 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
     }
 
     fn const_int8_info(&self, n: NodeOpt<'pg>) -> (bool, bool, i64) {
-        let isnull = read::const_isnull(crate::pg::tagged(n).and_then(|node| node.cast())) != 0;
-        let is_i8 = read::const_type(crate::pg::tagged(n).and_then(|node| node.cast())) as u32 == INT8OID;
-        let val = if !isnull && is_i8 {
-            read::const_value(crate::pg::tagged(n).and_then(|node| node.cast())) as i64
-        } else {
-            0
-        };
+        let isnull = read::const_isnull(tagged(n).and_then(|node| node.cast())) != 0;
+        let is_i8 = read::const_type(tagged(n).and_then(|node| node.cast())) as u32 == INT8OID;
+        let val = if !isnull && is_i8 { read::const_value(tagged(n).and_then(|node| node.cast())) as i64 } else { 0 };
         (isnull, is_i8, val)
     }
 
@@ -193,7 +180,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
 
     fn eval_col_step(&self, n: NodeOpt<'pg>, need_agg: bool, rti: u32, col: i16) -> EvalColStep<NodeOpt<'pg>> {
         let p = n.as_ptr();
-        let (_, k, _) = node_tags(p);
+        let (_, k, _) = node_tags(n);
         let step = |action, next| EvalColStep { action, next };
 
         let first_arg = |arg| {
@@ -206,10 +193,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
                 _ => step(0, None),
             },
             NK_LIST => step(3, n),
-            NK_OP => step(
-                2,
-                crate::pg::tagged(n).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args())),
-            ),
+            NK_OP => step(2, tagged(n).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args()))),
             NK_FUNC => step(2, child!(n, FuncExpr, args)),
             NK_RELABEL => step(2, child!(n, RelabelType, arg)),
             NK_CVIO => step(2, child!(n, CoerceViaIO, arg)),
@@ -241,7 +225,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
 
     fn cal_endpoint_step(&mut self, n: NodeOpt<'pg>) -> Result<CalEndpointStep<NodeOpt<'pg>>, SiftError> {
         let p = n.as_ptr();
-        let (_, k, _) = node_tags(p);
+        let (_, k, _) = node_tags(n);
         let mut out = CalEndpointStep::default();
         if k == NK_CONST {
             let ci = pg::constant_value(p, 0)?;
@@ -258,13 +242,12 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
         } else if k == NK_OP {
             let opno = read::op_no(p);
             let args = super::leaf::node_list(
-                crate::pg::tagged(n).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args())),
+                tagged(n).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args())),
             );
             if expressions::operator_function(opno)? as u32 == F_DATE_PL_INTERVAL && args.len() == 2 {
-                let a1 = args.get(1).as_ptr();
-                if node_tags(a1).1 == NK_CONST && read::const_isnull(planner_node(&a1)) == 0 {
-                    // SAFETY: the interval belongs to the query, which is live.
-                    let interval = unsafe { PgRef::from_raw(a1.cast_const().cast()) };
+                let a1 = args.get(1);
+                if node_tags(a1).1 == NK_CONST && read::const_isnull(crate::plan::fields::typed(a1)) == 0 {
+                    let interval = tagged(a1);
                     if let Some(days) = Facts::NONE.interval_days(interval)? {
                         out.kind = 3;
                         (out.val, out.val2) = (days.low, days.high);
@@ -292,7 +275,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
 
     fn sub_qual_clause_info(&self, clause: NodeOpt<'pg>) -> (bool, bool, NodeOpt<'pg>) {
         let p = clause.as_ptr();
-        let (_, k, _) = node_tags(p);
+        let (_, k, _) = node_tags(clause);
         if k == NK_CONST {
             let is_true = cte::is_true(crate::pg::planner_node(&p));
             return (is_true, false, None);
@@ -331,7 +314,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
             if groups.is_some() && checks::query_expr_raises(no_quals, groups)? != 0 {
                 lists.push(groups);
             } else if groups.is_some() {
-                p_list_free(groups.as_ptr());
+                p_list_free(groups);
             }
             Ok((true, lists))
         }
@@ -420,7 +403,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
         run_reader_conds(self, q)
     }
     fn planner_replaces(&mut self, n: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        planner_replaces(n.as_ptr().cast())
+        planner_replaces(n)
     }
     fn conds_on_folded(&mut self, conds: NodeOpt<'pg>, rti: u32, folded: NodeOpt<'pg>) -> Result<bool, SiftError> {
         run_conds_on_folded(self, conds, rti, folded)
@@ -440,12 +423,12 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
     }
 }
 pub(crate) fn take_members<'pg, C: FromIterator<T>, T>(
-    host: &impl PgAstRead<Node = sift_pg_base::pg::borrow::PgRef<'pg, PgNode>>,
+    host: &impl PgAstRead<Node = PgRef<'pg, PgNode>>,
     members: NodeOpt<'pg>,
     convert: impl Fn(u32) -> T,
 ) -> C {
     let taken = host.bms_members(members).into_iter().map(convert).collect();
-    p_bms_free(members.as_ptr());
+    p_bms_free(members);
     taken
 }
 

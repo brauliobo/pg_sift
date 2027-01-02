@@ -5,6 +5,7 @@ use crate::ile::dim_keys::{dim_keys_filter_impl, sift_agg_dim_keys_plan};
 use crate::ile::host_spec::sift_agg_ext_resolve;
 use crate::ile::lat_plan::sift_agg_lateral_adopt;
 use crate::ile::{safety, util};
+use crate::pg::tagged;
 use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_list, planner_node};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, CAggPlan, CSiftAggRel, REWRITE_TAG_AGGREF as TAG_AGGREF,
@@ -68,7 +69,7 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
                 continue;
             }
             ap.jexpr_order = group_key_resno(PgRef::from_raw(root), idx)?;
-            let (ph_ok, e, unm) = placeholder_key_impl(Some(ap), PgRef::from_raw(out_e))?;
+            let (ph_ok, e, unm) = placeholder_key_impl(ap.as_node_mut(), PgRef::from_raw(out_e))?;
             let e = e.as_ptr();
             ap.unmatched_null = unm;
             let mut key = CSiftAggCol::default();
@@ -164,14 +165,14 @@ pub fn outputs_as_written_impl(ap: &CAggPlan, having: Option<PgRef<'_, sys::Node
         Some(h) if !ap.no_rewrite => {
             let hp: *mut PgNode = h.as_ptr().cast();
             pg_equal(
-                planner_node(&crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(hp, true)?),
+                tagged(crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(unsafe { PgRef::from_raw(hp) }, true)?),
                 planner_node(&hp),
             )?
         }
         Some(_) => true,
     };
     Ok(sift_agg_const_keys_as_written(ap)?
-        && pg_equal(planner_node(&vn_rewrite_target_opts_impl(Some(target), !ap.no_rewrite)?), exprs.node())?
+        && pg_equal(tagged(vn_rewrite_target_opts_impl(Some(target), !ap.no_rewrite)?), exprs.node())?
         && having_ok)
 }
 pub fn compile_head_impl(
@@ -188,9 +189,9 @@ pub fn compile_head_impl(
         let having = if h_in.is_null() {
             ptr::null_mut()
         } else {
-            crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(h_in, !ap.no_rewrite)?
+            crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(PgRef::from_raw(h_in), !ap.no_rewrite)?.as_ptr()
         };
-        let expr_list = PgListRef::<sys::Node>::from_raw(exprs.cast());
+        let expr_list = PgListRef::<sys::Node>::from_raw(exprs.as_ptr().cast());
         let having_node = PgRef::from_raw(having.cast());
         ap.begin_compile(expr_list, having_node)?;
         let ok_aggs = compile_keys(ap, group_exprs)?
@@ -237,14 +238,14 @@ pub fn compile_on_impl(
             agg_refused_at(ap, AGG_REFUSE_WHERE, None)
         } else if crate::plan::qual::jsonb::eval::json_type_clash(&ap.spec)? {
             agg_refused_at(ap, AGG_REFUSE_JSONB, None)
-        } else if !unsafe { crate::plan::order::jsonb::json_cast_order_ok_impl(ap) }? {
+        } else if !crate::plan::order::jsonb::json_cast_order_ok_impl(ap)? {
             agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, None)
         } else {
             true
         }
     };
     if !ok {
-        cols_api::single_refused_rs(ptr::from_mut(ap).cast())?;
+        cols_api::single_refused_rs(ap.as_node_mut())?;
     }
     Ok(ok)
 }
@@ -276,9 +277,10 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 crate::plan::pb::refuse::export_arm_used(arm, q_lvl as i32)?;
                 let par_aware = ((b0[0] >> 16) & 1) != 0;
                 let par_safe = ((b0[0] >> 17) & 1) != 0;
-                let mut tl = crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(tlist, !par_aware)?;
+                let mut tl =
+                    crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(PgRef::from_raw(tlist.cast()), !par_aware)?;
                 if sp.rows {
-                    tl = rows_window_aggs_impl(PgRef::from_raw(tl))?.as_ptr();
+                    tl = rows_window_aggs_impl(tl)?;
                 }
                 let mut scan = set::ScanPlan::new(query, b2[3], par_safe)?;
                 let mut cexprs = PgListRef::NIL;
@@ -320,15 +322,16 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 )?;
                 let methods = snapshot::plan_methods();
                 let methods = if sp.rows { methods.ordered } else { methods.scan };
+                let raw = node_ptr(b2[2]);
                 let qual = crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(
-                    list_nth(planner_list(&node_ptr(b2[2])), 2).as_ptr().cast(),
+                    opt_abi(list_nth(planner_list(&raw), 2)),
                     !par_aware,
                 )?;
                 let (targets, qual) = crate::plan::pb::rules_cte::const_keys_output_rs(
                     Some(root),
-                    PgListRef::from_raw(tl.cast()),
+                    PgListRef::from_raw(tl.as_ptr().cast()),
                     PgListRef::from_raw(scan_tlist.cast()),
-                    PgRef::from_raw(qual.cast()),
+                    tagged(qual),
                 )?;
                 scan.output(
                     PgListRef::from_raw(targets.as_ptr().cast()),

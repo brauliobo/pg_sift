@@ -175,7 +175,8 @@ pub(crate) unsafe fn sift_f2s_read_bloom(
 ) -> u64 {
     let sc = sc_ptr;
     if !sc.owner.is_null() {
-        return unsafe { sift_pg_w5b_bms_to_bloom(sift_f2s_index_attrs_rs(rel, store_ptr, sc_ptr).cast()) };
+        let attrs = sift_f2s_index_attrs_rs(rel, store_ptr, sc_ptr);
+        return sift_pg_w5b_bms_to_bloom(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(attrs.cast()) });
     }
     let store = store_ptr;
     let is_tbl = unsafe { sift_pg_store_is_table(core::ptr::from_ref(store_ptr).cast()) };
@@ -252,7 +253,7 @@ pub(crate) unsafe fn sift_f2s_route_deltas_clear(
                 with_time,
             )
         });
-        let bloom = sift_pg_w5b_bms_to_bloom(bms.cast());
+        let bloom = sift_pg_w5b_bms_to_bloom(sift_pg_base::pg::borrow::PgRef::from_raw(bms.cast()));
         let mut clear = false;
         crate::pg_result(rel.as_ptr(), || sift_pg_w5b_deltas_clear_ex(Some(rel), version, bloom, true, &mut clear));
         clear

@@ -557,7 +557,7 @@ fn other_score_walk(n: NodeOpt<'_>, relid: u32, score_fn: u64, max_score_fn: u64
         score_fn: u64,
         max_score_fn: u64,
     }
-    impl crate::plan::cte::tree_walk::WalkVisitor for OtherScoreVisitor {
+    impl crate::plan::cte::tree_walk::WalkVisitor<'_> for OtherScoreVisitor {
         #[inline(always)]
         fn visit(&mut self, p: crate::pg::NodeOpt<'_>) -> Result<crate::plan::cte::tree_walk::WalkCtrl, SiftError> {
             let ast = sift_pg_sys::pg_ap_tags(crate::plan::host::client::read::node_tag(p.as_ptr()) as i32)[0];
@@ -585,7 +585,7 @@ fn other_score_walk(n: NodeOpt<'_>, relid: u32, score_fn: u64, max_score_fn: u64
         }
     }
     crate::plan::cte::tree_walk::deep_walk_with(
-        n.as_ptr(),
+        Some(n),
         None,
         0,
         true,

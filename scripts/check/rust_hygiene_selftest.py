@@ -34,6 +34,7 @@ def _run(mod):
         for d in ("rust/crates/demo-safe/src", "rust/crates/sift-abi/src", "rust/crates/sift-ffi/src", "scripts/check", "tools"):
             (tree / d).mkdir(parents=True)
         subprocess.run(["git", "init", "-q", str(tree)], check=True)
+        (tree / "scripts/check/rust-planner-helpers.baseline").write_text("# rust planner conversions baseline v1\n")
         (tree / mod.POINTER_BASELINE).write_text(mod.POINTER_VERSION + "\n", encoding="utf-8")
         baseline = tree / mod.BASELINE
         baseline.write_text(mod.BASELINE_VERSION + "\n", encoding="utf-8")
@@ -54,6 +55,12 @@ def _run(mod):
 
         ok, err = run()
         assert ok, f"selftest clean tree failed: {err}"
+        planner = "rust/crates/sift-pg-agg-plan/src/lib.rs"
+        (tree / planner).parent.mkdir(parents=True)
+        w(planner, 'use crate::pg::node_ptr as convert; // p2u\n')
+        ok, err = run()
+        assert not ok and "node_ptr grew from 0 to 1" in err and "p2u grew" not in err, err
+        (tree / planner).unlink()
         (tree / "postgres/callbacks").mkdir(parents=True)
         (tree / "include").mkdir()
         for name in ("postgres/read_01.c", "postgres/read_aux.c", "include/part1.h", "rust/crates/demo-safe/src/chunk2.rs"):

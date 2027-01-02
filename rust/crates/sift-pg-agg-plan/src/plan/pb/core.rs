@@ -1,9 +1,8 @@
 use crate::ile::safety::{query_has_rls_root_impl, rel_security_ok_impl};
 use crate::pg::{PlanRelOpt, PlanRootOpt, planner_node, required_node};
 use crate::plan::cost::model::{
-    SiftCardEst, SiftCardPred, SiftCardStatsView, SiftColCardStats, SiftCostInputs, SiftRsAggChooseWorkersArgs,
-    SiftRsAggEstimateCostArgs, SiftRsPbCostParams, SiftSampleGranule, sift_rs_agg_choose_workers,
-    sift_rs_agg_cold_share, sift_rs_agg_estimate_cost, sift_rs_card_estimate, sift_rs_card_sample_kept,
+    SiftCardEst, SiftCardPred, SiftCardStatsView, SiftColCardStats, SiftCostInputs, SiftRsPbCostParams,
+    SiftSampleGranule, Workers, evaluate_cost, sift_rs_agg_cold_share, sift_rs_card_estimate, sift_rs_card_sample_kept,
 };
 use crate::plan::host::inlines::stored_relation;
 use crate::plan::host::pg;
@@ -97,17 +96,16 @@ pub unsafe extern "C" fn sift_agg_estimate_cost(
 ) {
     let p = snapshot_cost_params();
     unsafe {
-        sift_rs_agg_estimate_cost(SiftRsAggEstimateCostArgs {
-            inputs: in_ptr,
-            params: &p,
+        evaluate_cost(
+            Workers::Fixed(n_workers),
+            in_ptr.as_ref(),
+            &p,
             selectivity,
             is_preagg,
             is_streaming,
             fixed_cost,
-            n_workers,
-            startup_out,
-            total_out,
-        });
+            (startup_out.as_mut(), total_out.as_mut()),
+        );
     }
 }
 pub unsafe extern "C" fn sift_agg_choose_workers(
@@ -122,17 +120,16 @@ pub unsafe extern "C" fn sift_agg_choose_workers(
 ) -> c_int {
     let p = snapshot_cost_params();
     unsafe {
-        sift_rs_agg_choose_workers(SiftRsAggChooseWorkersArgs {
-            inputs: in_ptr,
-            params: &p,
+        evaluate_cost(
+            Workers::ChooseUpTo(max_workers),
+            in_ptr.as_ref(),
+            &p,
             selectivity,
             is_preagg,
             is_streaming,
             fixed_cost,
-            max_workers,
-            startup_out,
-            total_out,
-        })
+            (startup_out.as_mut(), total_out.as_mut()),
+        )
     }
 }
 pub(crate) fn card_ensure_query_cols(

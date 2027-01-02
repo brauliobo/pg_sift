@@ -117,7 +117,7 @@ sift_pg_base::pg_status! {
     fn sift_entry_pg_tablespace(u32s_1: u32, b0: *mut bool, u32s_2: u32);
     fn sift_entry_pg_meta_format(p0: *mut sift_abi::HostRel, u32s_0: *mut u32, u32s_1: *mut u32, b0: *mut bool, b1: bool, u32s_2: *mut u32);
     fn sift_entry_pg_quarantine_info(b0: *mut bool, p0: *mut sift_abi::HostRel, i32s_0: *mut i32, p1: *mut c_char, u64s_0: u64);
-    fn sift_entry_pg_quarantine_mark(p0: *mut sift_abi::HostRel, i32s_1: i32, p2: *mut c_char);
+    fn sift_entry_pg_quarantine_mark(p0: *mut sift_abi::HostRel, i32s_1: i32, p2: *const c_char);
     fn sift_entry_pg_quarantine_worker(i32s_0: i32, u32s_0: *mut u32, p0: *mut *mut sift_abi::PgNode, p1: *mut *mut sift_abi::PgNode, b0: *mut bool, i32s_1: *mut i32, u64s_0: u64);
 }
 
@@ -215,7 +215,7 @@ pub(crate) fn entry_pg_quarantine_info(index: &HostRel, reason: &mut [u8]) -> Re
 }
 pub(crate) fn entry_pg_quarantine_mark(index: &HostRel, code: i32, reason: &CStr) -> Result<(), SiftError> {
     // SAFETY: `index` is an open relation; the server only reads `reason`.
-    unsafe { host_result!(sift_entry_pg_quarantine_mark(index.as_ptr(), code, reason.as_ptr().cast_mut())) }
+    unsafe { host_result!(sift_entry_pg_quarantine_mark(index.as_ptr(), code, reason.as_ptr())) }
 }
 /// # Safety
 /// The arguments fit the operation `op` of the C entry.
@@ -351,6 +351,5 @@ pub fn is_parallel_worker() -> bool {
     unsafe { ParallelWorkerNumber >= 0 }
 }
 pub fn sift_quar_entries() -> c_int {
-    // SAFETY: `core_limits()` returns a fixed 4-element copy of backend GUC limits.
-    unsafe { core_limits()[2] as i32 }
+    core_limits()[2] as i32
 }

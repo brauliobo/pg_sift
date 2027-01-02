@@ -202,7 +202,7 @@ fn agg_refuse_where(p: &mut CAggPlan) -> PlanResult<bool> {
     if p.why == AGG_REFUSE_NONE {
         p.why = AGG_REFUSE_WHERE;
         p.why_at = ptr::null_mut();
-        single_refused_rs(ptr::from_mut(p).cast())?;
+        single_refused_rs(p.as_node_mut())?;
     }
     Ok(false)
 }

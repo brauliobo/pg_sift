@@ -2,6 +2,7 @@ use crate::hooks::{
     cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes,
     cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, pg_children_iter, pg_fields,
 };
+use crate::pg::planner_node;
 use crate::plan::common::StoredHandle;
 use crate::plan::dim::cache::{SiftDimTry, dimcache_journal_try, dimcache_unstable};
 use crate::plan::dim::keyed::{KeyedExec, RsKeyedDim, shm_attach, shm_epochs};
@@ -31,7 +32,7 @@ fn custom_type_walk(node: Option<NonNull<sift_abi::PgNode>>) -> Result<bool, Sif
         if cur.is_null() {
             continue;
         }
-        let tag = pg_fields::tag(cur as *const _) as u32;
+        let tag = pg_fields::tag(planner_node(&cur.cast())) as u32;
         let is_extra = if tag == 99 {
             let ea = snapshot::expression(cur)?;
             (ea.case_or_array, ea.case_when)
@@ -156,10 +157,10 @@ fn keyed_shape<'a>(
     if lim1.option != 0 || !lim_offset.is_null() || lim_count.is_null() {
         return Ok(None);
     }
-    if pg_fields::tag(lim_count as *const _) != 2 {
+    if pg_fields::tag(planner_node(&lim_count.cast())) != 2 {
         return Ok(None);
     }
-    let cpack = pg_fields::const_info(lim_count as *const _);
+    let cpack = pg_fields::const_info(planner_node(&lim_count.cast()));
     let ctype = (cpack & 0xffff_ffff) as u32;
     let cnull = (cpack >> 32) != 0;
     let cv = snapshot::expression(lim_count)?;
@@ -176,8 +177,8 @@ fn keyed_shape<'a>(
     for p in unsafe { sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::pg::Node>::from_raw(nlp.secondary.cast()) }
         .of::<sift_pg_sys::pg::NestLoopParam>()
     {
-        let (paramno, var) = (p.paramno(), p.paramval().map_or(ptr::null_mut(), |v| v.as_ptr().cast()));
-        let vpacked = pg_fields::var_info(var as *const _);
+        let paramno = p.paramno();
+        let vpacked = pg_fields::var_info(p.paramval());
         let varno = (vpacked & 0xffff) as i32;
         let varattno = ((vpacked >> 16) & 0xffff) as i16;
         if (varno != 65534 && varno != 65001) || varattno <= 0 {

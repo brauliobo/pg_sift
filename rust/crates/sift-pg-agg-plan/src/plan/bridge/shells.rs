@@ -1,12 +1,10 @@
-use crate::guard::opt_slice;
 use crate::pg::NodeOpt;
 use crate::plan::abi::star::{CSiftStarProbe, CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_NONE};
 use crate::plan::bridge::pg::planner;
 use crate::plan::join::grace::GraceJoinHandle;
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_rs_star_dim_free_buffers};
 use crate::plan::star::intersect::{
-    CSiftStarIntersectOut, CSiftStarXDimMeta, StarIntersect, sift_rs_star_intersect_empty,
-    sift_rs_star_intersect_pushes,
+    CSiftStarIntersectOut, sift_rs_star_intersect_empty, sift_rs_star_intersect_pushes, with_intersect,
 };
 use crate::plan::star::probe_batch::sift_rs_star_probe;
 use core::ffi::{c_int, c_void};
@@ -81,41 +79,9 @@ pub unsafe extern "C" fn sift_star_probe(d: *const CSiftStarDim, p: *const CSift
     }
 }
 /// # Safety
-/// `input` holds one dimension, flag and lookup pointer for each dimension of `input.x`.
-unsafe fn with_intersect<T>(input: &CSiftStarIntersectIn, f: impl FnOnce(StarIntersect<'_>) -> T) -> T {
-    unsafe {
-        let x = &*input.x;
-        let nd = (x.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
-        let mut meta = [CSiftStarXDimMeta::default(); SIFT_STAR_MAX_DIMS];
-        for (meta, xd) in meta.iter_mut().zip(&x.dim[..nd]) {
-            let nk = (xd.nkeys as usize).min(SIFT_STAR_MAX_KEYS);
-            (meta.mode, meta.nkeys) = (xd.mode, xd.nkeys);
-            meta.kx[..nk].copy_from_slice(&xd.kx[..nk]);
-            meta.fsrc[..nk].copy_from_slice(&xd.fsrc[..nk]);
-            meta.fatt[..nk].copy_from_slice(&xd.fatt[..nk]);
-            meta.fdim[..nk].copy_from_slice(&xd.fdim[..nk]);
-            meta.fslot[..nk].copy_from_slice(&xd.fslot[..nk]);
-            meta.ftype[..nk].copy_from_slice(&xd.ftype[..nk]);
-            meta.ktype[..nk].copy_from_slice(&xd.ktype[..nk]);
-        }
-        let mut has_found = [false; SIFT_STAR_MAX_DIMS];
-        for (has, found) in has_found.iter_mut().zip(opt_slice(input.found, nd)) {
-            *has = !found.is_null();
-        }
-        f(StarIntersect {
-            xdim: &meta[..nd],
-            dim: opt_slice(input.dim, nd),
-            have: opt_slice(input.have, nd),
-            pushes: opt_slice(input.pushes, nd),
-            has_found: &has_found[..nd],
-            budget: input.budget,
-        })
-    }
-}
-/// # Safety
 /// As for `with_intersect`; the dimensions own their columns.
 pub unsafe fn sift_star_intersect_empty(input: &CSiftStarIntersectIn) -> bool {
-    unsafe { with_intersect(input, |inp| sift_rs_star_intersect_empty(inp)) }
+    unsafe { with_intersect(input, sift_rs_star_intersect_empty) }
 }
 pub unsafe fn sift_star_intersect_pushes(
     inp: &CSiftStarIntersectIn,

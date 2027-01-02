@@ -631,6 +631,6 @@ pub fn inner_id_col(
     Ok(Some(inner.keys[idx as usize]))
 }
 pub fn case_count_pred<'un>(expr: NodeOpt<'un>, is_sum: bool) -> PlanResult<Option<(NodeOpt<'un>, NodeOpt<'un>)>> {
-    let (pred, res) = compile::case_count_pred(expr.as_ptr().cast(), is_sum)?;
-    Ok((!pred.is_null()).then_some((unsafe { PgRef::from_raw(pred) }, unsafe { PgRef::from_raw(res) })))
+    let (pred, res) = compile::case_count_pred(expr, is_sum)?;
+    Ok(pred.map(|p| (Some(p), res)))
 }

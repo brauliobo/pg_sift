@@ -1,5 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
+use crate::pg::{node_ptr, required_node};
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::frame::global as pg_global;
@@ -85,8 +86,8 @@ pub fn tlist_add<'pg>(
 ) -> Result<NodeOpt<'pg>, SiftError> {
     let resno = (tlist.len() + 1) as i16;
     let te = make_tlist_entry(expr, resno, name, junk)?;
-    *tlist = unsafe { PgListRef::from_raw(crate::pg::node_raw(lappend(*tlist, te)?).cast()) };
-    Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(te)) })
+    *tlist = unsafe { PgListRef::from_raw(PgRefOpt::as_ptr(lappend(*tlist, te)?).cast()) };
+    Ok(unsafe { PgRef::from_raw(node_ptr(te)) })
 }
 #[inline]
 pub fn make_rtr(rti: u32) -> Result<u64, SiftError> {
@@ -109,8 +110,8 @@ pub fn make_alias(name: &[u8], colnames: NodeOpt<'_>) -> Result<u64, SiftError> 
 #[inline]
 pub fn make_null_test(arg: u64, is_not_null: bool, loc: i32) -> Result<u64, SiftError> {
     let nt = pg::make_or_copy(9, core::ptr::null_mut())?;
-    set::null_arg(crate::pg::required_node(&nt)?, arg);
-    set::null_test(crate::pg::required_node(&nt)?, u64::from(is_not_null), loc as i64 as u64);
+    set::null_arg(required_node(&nt)?, arg);
+    set::null_test(required_node(&nt)?, u64::from(is_not_null), loc as i64 as u64);
     Ok(nt as usize as u64)
 }
 #[inline]
@@ -120,15 +121,10 @@ pub fn cstr_eq(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
 }
 use crate::plan::cte::tree::{TreeChildren, tree_children};
 #[inline]
-pub fn expr_kids(n: NodeOpt<'_>, mutator: bool) -> Result<TreeChildren, SiftError> {
+pub fn expr_kids(n: NodeOpt<'_>, mutator: bool) -> Result<TreeChildren<'_>, SiftError> {
     use crate::plan::abi::rewrite::REWRITE_TAG_RTE;
-    let n = n.as_ptr();
-    let node = if matches!(tag_of(crate::pg::planner_node(&n)), 0 | REWRITE_TAG_RTE) {
-        core::ptr::null_mut::<PgNode>()
-    } else {
-        n.cast()
-    };
-    tree_children(node.cast(), false, mutator, 0)
+    let node = if matches!(tag_of(crate::pg::tagged(n)), 0 | REWRITE_TAG_RTE) { None } else { n };
+    tree_children(node, false, mutator, 0)
 }
 #[inline]
 pub fn make_case_when_node(cond: u64, then_e: u64, else_e: u64, typ: u32, coll: u32) -> Result<u64, SiftError> {
@@ -145,8 +141,8 @@ pub fn make_case_when_node(cond: u64, then_e: u64, else_e: u64, typ: u32, coll: 
 #[inline]
 pub fn make_sgc_node(sref: u32, ops: [u64; 4]) -> Result<u64, SiftError> {
     let sgc = pg::make_or_copy(7, core::ptr::null_mut())?;
-    set::sort_operators(crate::pg::required_node(&sgc)?, u64::from(sref), (ops[1] & 0xFFFF_FFFF) | (ops[0] << 32));
-    set::hashable(crate::pg::required_node(&sgc)?, ops[2]);
+    set::sort_operators(required_node(&sgc)?, u64::from(sref), (ops[1] & 0xFFFF_FFFF) | (ops[0] << 32));
+    set::hashable(required_node(&sgc)?, ops[2]);
     Ok(sgc as usize as u64)
 }
 #[inline]
@@ -203,7 +199,7 @@ where
     }
 }
 pub fn list_nth_oid(l: u64, idx: i32) -> Result<u32, SiftError> {
-    Ok(p_list_nth_oid(crate::pg::node_ptr(l), idx as usize))
+    Ok(p_list_nth_oid(unsafe { crate::pg::borrow_node(node_ptr(l)) }, idx as usize))
 }
 pub fn list_member_int(l: u64, v: i32) -> Result<bool, SiftError> {
     Ok(crate::plan::host::client::contains_int(crate::pg::planner_ints(&(l as *mut PgNode)), i64::from(v)) != 0)
@@ -262,15 +258,15 @@ pub fn make_opclause(opno: u32, ret: u32, l: u64, r: u64, coll: u32) -> Result<u
         u64::from(opno),
         u64::from(ret),
         0,
-        crate::pg::node_ptr(l),
-        crate::pg::node_ptr(r),
+        node_ptr(l),
+        node_ptr(r),
         0,
         u64::from(coll),
         0,
     )?) as usize as u64)
 }
 pub fn make_arg_list<'pg>(expr: u64) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(list_make1(crate::pg::node_ptr(make_tlist_entry(expr, 1, None, false)?))?) })
+    Ok(unsafe { PgRef::from_raw(list_make1(node_ptr(make_tlist_entry(expr, 1, None, false)?))?) })
 }
 pub fn make_null_const(typ: u32, typmod: i32, coll: u32) -> Result<u64, SiftError> {
     Ok((crate::plan::host::pg::null_const(u64::from(typ), typmod as i64, u64::from(coll))?) as usize as u64)
@@ -327,16 +323,11 @@ pub fn bms_add_member(b: NodeOpt<'_>, x: i32) -> Result<NodeOpt<'_>, SiftError> 
     Ok(unsafe { PgRef::from_raw(pg::bms_add_member(b.as_ptr(), i64::from(x))?) })
 }
 pub fn make_tlist_entry(expr: u64, resno: i16, name: NodeOpt<'_>, junk: bool) -> Result<u64, SiftError> {
-    Ok((crate::plan::host::pg::target_entry(
-        crate::pg::node_ptr(expr),
-        resno as i64,
-        name.as_ptr(),
-        0,
-        u64::from(junk) as i64,
-    )?) as usize as u64)
+    Ok((crate::plan::host::pg::target_entry(node_ptr(expr), resno as i64, name.as_ptr(), 0, u64::from(junk) as i64)?)
+        as usize as u64)
 }
 pub fn make_from_expr(fromlist: NodeOpt<'_>, quals: u64) -> Result<NodeOpt<'_>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(throwing::from_expr(fromlist.as_ptr(), crate::pg::node_ptr(quals))?) })
+    Ok(unsafe { PgRef::from_raw(throwing::from_expr(fromlist.as_ptr(), node_ptr(quals))?) })
 }
 pub fn make_ands_explicit(l: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok((throwing::ands_explicit(l.as_ptr())?) as usize as u64)
@@ -350,12 +341,12 @@ pub fn make_andclause(l: PgListRef<'_, sys::Node>) -> Result<u64, SiftError> {
 pub fn make_orclause(l: PgListRef<'_, sys::Node>) -> Result<NodeOpt<'_>, SiftError> {
     Ok(unsafe { PgRef::from_raw(throwing::make_or(l.as_ptr().cast())?) })
 }
-pub fn query_kids(q: NodeOpt<'_>, mutator: bool, flags: i32) -> Result<TreeChildren, SiftError> {
-    tree_children(q.as_ptr(), true, mutator, flags as u64)
+pub fn query_kids(q: NodeOpt<'_>, mutator: bool, flags: i32) -> Result<TreeChildren<'_>, SiftError> {
+    tree_children(q, true, mutator, flags as u64)
 }
 pub fn rte_kids(rte: NodeOpt<'_>, flags: i32) -> Result<impl Iterator<Item = NodeOpt<'_>>, SiftError> {
     let items = crate::hooks::pg_children_iter((rte.as_ptr()) as usize as u64, 2, flags, false)?;
-    Ok(items.map(|word| unsafe { PgRef::from_raw(crate::pg::node_ptr(word)) }))
+    Ok(items.map(|word| unsafe { PgRef::from_raw(node_ptr(word)) }))
 }
 pub fn expr_replace_kids(n: NodeOpt<'_>, vals: &mut [u64]) -> Result<u64, SiftError> {
     crate::plan::host::pg::mutate_expr_buffer(n.as_ptr(), vals.as_mut_ptr().cast(), vals.len(), true)

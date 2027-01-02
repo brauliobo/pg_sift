@@ -4,8 +4,8 @@ use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::cte::leaf::{
     ADAPTIVE_ROUTING_ACTIVE, NK_QUERY, NK_RTE, PG_BOOL_NOT, PG_RTE_CTE, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_SL_CTE,
-    QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_JOINALIASES, arr_get, arr_set, cstr_string, is_adaptive_routing_active,
-    node_tags, p_lappend, with_cstr,
+    QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_JOINALIASES, cstr_string, is_adaptive_routing_active, node_tags, p_lappend,
+    with_cstr,
 };
 use crate::plan::cte::stats_slot::{StatsSlot, probe_once_relation_stats};
 use crate::plan::cte::tree::{borrowed_children, make_int_const, make_tle, make_var};
@@ -80,9 +80,9 @@ fn unique_route_cte_name(plain_q: NodeOpt<'_>, alt_q: NodeOpt<'_>) -> Option<Str
 
 fn shift_lifted_cte_levels(node: Option<PgRef<'_, PgNode>>, lifted: &[String], depth: i32) -> Result<(), SiftError> {
     let Some(node) = node else { return Ok(()) };
-    let node_p = node.as_ptr();
+
     pg::ast_check_stack()?;
-    let (_, k, _) = node_tags(node_p);
+    let (_, k, _) = node_tags(Some(node));
     if k == NK_QUERY {
         let kids = borrowed_children(node, true, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES)?;
         for c in kids {
@@ -165,7 +165,7 @@ fn select_from<'pg>(rte: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
         query,
         Query,
         commandType = sys::CmdType::CMD_SELECT,
-        rtable = p_lappend(ptr::null_mut(), rte.as_ptr())?.cast(),
+        rtable = p_lappend(None, rte).map(PgRefOpt::as_ptr)?.cast(),
     );
     let from = expressions::append(None, expressions::range_ref(1)?)?;
     let join = expressions::from_expr(from, Default::default())?;
@@ -187,7 +187,7 @@ fn make_route_cte<'pg>(
         probe_q,
         Query,
         targetList = expressions::append(None, make_tle(c1, 1, None, false)?)?.as_ptr().cast(),
-        limitOffset = make_int_const(INT8OID, false, threshold)?.cast(),
+        limitOffset = make_int_const(INT8OID, false, threshold)?.as_ptr().cast(),
         limitOption = sys::LimitOption::LIMIT_OPTION_COUNT,
     );
     let sl_node = expressions::new_sublink()?;
@@ -260,7 +260,7 @@ fn wrap_arm_query<'pg>(
     let arm = arm_node.as_ptr();
     let rte_node = expressions::new_rte()?;
     let rte = rte_node.as_ptr();
-    let (mut colnames, mut tlist, mut attno) = (None, ptr::null_mut(), 0i16);
+    let (mut colnames, mut tlist, mut attno) = (None, None, 0i16);
     for tle_node in super::leaf::node_list(child!(inner, Query, target_list)).iter() {
         let tle = tle_node.as_ptr();
         if read::tle_resjunk(planner_node(&tle)) != 0 {
@@ -270,7 +270,7 @@ fn wrap_arm_query<'pg>(
         let rn = target_name(tle_node);
         colnames = append_column_name(colnames, rn)?;
         let ti = expressions::expression_info(child!(tle_node, TargetEntry, expr))?;
-        let out_te = column_target(attno, ti, rn)?.as_ptr();
+        let out_te = column_target(attno, ti, rn)?;
         tlist = p_lappend(tlist, out_te)?;
     }
     set_fields!(
@@ -289,10 +289,10 @@ fn wrap_arm_query<'pg>(
         Query,
         commandType = sys::CmdType::CMD_SELECT,
         hasSubLinks = true,
-        rtable = p_lappend(ptr::null_mut(), rte)?.cast(),
+        rtable = p_lappend(None, rte_node)?.as_ptr().cast(),
         jointree =
             expressions::from_expr(expressions::append(None, expressions::range_ref(1)?)?, gate_qual)?.as_ptr().cast(),
-        targetList = tlist.cast(),
+        targetList = tlist.as_ptr().cast(),
     );
     Ok(arm_node)
 }
@@ -333,14 +333,14 @@ fn build_adaptive_query<'pg>(
     let Some(route_name) = unique_route_cte_name(plain_q, alt_q) else {
         return Ok(None);
     };
-    let mut lifted_ctes = ptr::null_mut();
+    let mut lifted_ctes = None;
     let mut lifted_names = Vec::new();
     let plain = required::<sys::Query>(plain_q)?;
     let plain_ctes = super::leaf::node_list(list_node(plain.cte_list()));
     let mut key_cte = None;
     for (i, plain_cte) in plain_ctes.iter().take((key_idx + 1) as usize).enumerate() {
         let copied = expressions::copy_node(plain_cte)?;
-        let cte = copied.as_ptr();
+
         let common = required::<sys::CommonTableExpr>(copied)?;
         let rc = common.cterefcount();
         if i == key_idx as usize {
@@ -349,13 +349,11 @@ fn build_adaptive_query<'pg>(
         } else {
             write_fields!(common, cterefcount = (rc * 2).max(2));
         }
-        lifted_ctes = p_lappend(lifted_ctes, cte)?;
+        lifted_ctes = p_lappend(lifted_ctes, copied)?;
         lifted_names.push(cstr_string(super::leaf::node_name(copied)));
     }
-    lifted_ctes = p_lappend(
-        lifted_ctes,
-        make_route_cte(&route_name, key_cte, &lifted_names[key_idx as usize], threshold)?.as_ptr(),
-    )?;
+    lifted_ctes =
+        p_lappend(lifted_ctes, make_route_cte(&route_name, key_cte, &lifted_names[key_idx as usize], threshold)?)?;
     let small_q_node = expressions::copy_node(plain_q)?;
     let large_q_node = expressions::copy_node(alt_q)?;
     for query in [small_q_node, large_q_node] {
@@ -392,18 +390,18 @@ fn build_adaptive_query<'pg>(
         adaptive,
         commandType = sys::CmdType::CMD_SELECT,
         queryId = plain.query_id(),
-        cteList = lifted_ctes.cast(),
+        cteList = lifted_ctes.as_ptr().cast(),
     );
-    let r1 = make_setop_arm_rte(arm1, "*SELECT* 1")?.as_ptr();
-    let r2 = make_setop_arm_rte(arm2, "*SELECT* 2")?.as_ptr();
+    let r1 = make_setop_arm_rte(arm1, "*SELECT* 1")?;
+    let r2 = make_setop_arm_rte(arm2, "*SELECT* 2")?;
     write_fields!(
         adaptive,
-        rtable = p_lappend(p_lappend(ptr::null_mut(), r1)?, r2)?.cast(),
+        rtable = crate::plan::bridge::pg_ast::pg_list_from([r1, r2])?.as_ptr().cast(),
         jointree = expressions::from_expr(Default::default(), Default::default())?.as_ptr().cast(),
         setOperations = setop.as_ptr().cast(),
     );
     let mut cols = [None; 3];
-    let mut out_tl = ptr::null_mut();
+    let mut out_tl = None;
     let mut attno = 0i16;
     for tle in plain.target_list().of::<sys::TargetEntry>() {
         let tle_node = opt_abi(Some(tle));
@@ -412,8 +410,8 @@ fn build_adaptive_query<'pg>(
         }
         attno += 1;
         let ti = append_tle_type_info(tle_node, &mut cols)?;
-        let ote = column_target(attno, ti, target_name(tle_node))?.as_ptr();
-        set_fields!(ote, TargetEntry, ressortgroupref = tle.ressortgroupref());
+        let ote = column_target(attno, ti, target_name(tle_node))?;
+        set_fields!(ote.as_ptr(), TargetEntry, ressortgroupref = tle.ressortgroupref());
         out_tl = p_lappend(out_tl, ote)?;
     }
     write_fields!(
@@ -424,7 +422,7 @@ fn build_adaptive_query<'pg>(
     );
     write_fields!(
         adaptive,
-        targetList = out_tl.cast(),
+        targetList = out_tl.as_ptr().cast(),
         sortClause = expressions::copy_node(list_node(plain.sort_clause()))?.as_ptr().cast(),
         distinctClause = expressions::copy_node(list_node(plain.distinct_clause()))?.as_ptr().cast(),
         limitCount = expressions::copy_node(opt_abi(plain.limit_count()))?.as_ptr().cast(),
@@ -453,7 +451,7 @@ fn adaptive_ext(
                 out[0] = plan.map_or(0, |v| v.total_cost().to_bits());
                 out[1] = plan.map_or(0, |v| v.plan_rows().to_bits());
             } else {
-                let (_, _, pk) = node_tags(a.as_ptr());
+                let (_, _, pk) = node_tags(a);
                 let mut flags = 0u64;
                 if pk == 20 && (expressions::scan_flags(a.as_ptr())? & 2) != 0 {
                     flags |= 1;
@@ -652,15 +650,13 @@ fn shadow_rel_for_rs(
     let shadow = mcxt.switch(|| -> Result<_, SiftError> {
         let sh = expressions::shallow_copy(rel)?;
         set_fields!(sh, RelOptInfo, indexlist = core::ptr::null_mut());
-        let mut il = ptr::null_mut();
+        let mut il = None;
         let idxs = read::relopt_indexlist(planner_node(&rel_p));
         for &idx in crate::plan::host::client::ptr_list_ptrs(crate::pg::planner_list(&(idxs as *mut PgNode))) {
             let index = required_node::<sys::IndexOptInfo>(&idx)?;
             if index.unique() && index.nkeycolumns() as u64 == 1 && index.indpred().is_empty() {
                 let u = expressions::shallow_copy(index)?;
-                let key = expressions::alloc_zero(4)?;
-                let k0 = arr_get(index.indexkeys().cast(), 4, 0, true);
-                arr_set(key, 4, 0, k0)?;
+                let key = sift_pg_base::pg::mem::alloc_slice_current(&[unsafe { *index.indexkeys() }])?;
                 set_fields!(
                     u,
                     IndexOptInfo,
@@ -668,10 +664,10 @@ fn shadow_rel_for_rs(
                     sortopfamily = core::ptr::null_mut(),
                     hypothetical = true
                 );
-                il = p_lappend(il, u)?;
+                il = p_lappend(il, unsafe { borrow_node(u) })?;
             }
         }
-        set_fields!(sh, RelOptInfo, indexlist = il.cast());
+        set_fields!(sh, RelOptInfo, indexlist = il.as_ptr().cast());
         NonNull::new(sh.cast()).ok_or_else(|| SiftError::oom("allocating shadow relation", ""))
     })?;
     PROBE_ONCE.with(|p| {

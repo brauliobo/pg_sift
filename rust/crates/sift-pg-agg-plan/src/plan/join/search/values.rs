@@ -70,7 +70,9 @@ fn disjoint(root: Root<'_>, rti: u32, rows: List<'_>, dim: &Dim, key: PgRef<'_, 
         unsafe { (PgRef::from_raw(info.cache.cast()), PgRef::<sys::Node>::from_raw(dim.kexpr[0].cast_mut().cast())) };
     if let Some(e) = expr
         && (planner::is_volatile(Some(e))?
-            || !crate::plan::expr::compile::pgexpr_plan_ok(core::ptr::null_mut(), e.as_ptr().cast())?)
+            || !crate::plan::expr::compile::pgexpr_plan_ok(None, unsafe {
+                sift_pg_base::pg::borrow::PgRef::from_raw(e.as_ptr().cast())
+            })?)
     {
         return Ok(false);
     }

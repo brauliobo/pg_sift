@@ -12,9 +12,9 @@ use sift_pg_agg_exec::abi::agg::CSiftAggVexpr;
 use sift_pg_agg_exec::shared::f1_abi_src::{SiftAggInColC, SiftAggInputC};
 use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
 use sift_pg_agg_plan::plan::cte::tree::{WalkCtrl, walk_expr};
-use sift_pg_agg_plan::plan::expr::lower::{sift_agg_input_init_rel, sift_agg_input_init_table, sift_rs_vexpr_quals};
+use sift_pg_agg_plan::plan::expr::lower::{conv::compile_quals, sift_agg_input_init_rel, sift_agg_input_init_table};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::ast::{list_iter_ptr, list_len};
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::mcxt::{mcxt_current, pg_own_box};
 use sift_pg_base::pg::{McxtOps, McxtRef, guard};
@@ -305,16 +305,13 @@ pub(crate) unsafe fn restrict_source(u: &mut CUnRun, keys: ScanKeys, counts: boo
         let mut input = source.input;
         input.estate = estate.cast();
         let mut quals: Box<CSiftAggVexpr> = Box::new(FromZeros::new_zeroed());
-        let mut ok = false;
-        sift_rs_vexpr_quals(
-            mcxt_current(),
-            clauses,
-            list_len(clauses.cast()) as c_int,
+        let ok = compile_quals(
+            PgRef::from_raw(mcxt_current()).ok_or_else(|| SiftError::invariant("missing expression context"))?,
+            sift_pg_base::pg::borrow::PgListRef::from_raw(clauses.cast()),
             1,
             PgRef::from_raw(estate.as_ref().map_or(ptr::null_mut(), |e| e.es_param_list_info).cast()),
-            (&raw mut input).cast(),
-            PgRef::from_raw((&raw mut *quals).cast()),
-            &mut ok,
+            &mut *(&raw mut input).cast(),
+            &mut *(&raw mut *quals).cast(),
         )?;
         if ok {
             source.input = input;
@@ -330,6 +327,8 @@ unsafe fn stored_clauses(u: &CUnRun, keys: ScanKeys) -> Result<*mut PgList, Sift
         let natts = (*(*u.host.cast::<RelationData>()).rd_att).natts;
         let reads_virtual_column = |clause| {
             walk_expr(clause, false, &mut |node| {
+                let Some(node) = node else { return Ok(WalkCtrl::Recurse) };
+                let node = node.as_ptr();
                 let virtual_column = IsA::<Var>(node.cast()) && {
                     let var = &*node.cast::<Var>();
                     var.varno == INDEX_VAR && c_int::from(var.varattno) > natts
@@ -339,7 +338,7 @@ unsafe fn stored_clauses(u: &CUnRun, keys: ScanKeys) -> Result<*mut PgList, Sift
         };
         let mut stored: Vec<*mut PgNode> = Vec::new();
         for clause in list_iter_ptr::<PgNode>((*u.x).r#where.cast()) {
-            if !reads_virtual_column(clause)? {
+            if !reads_virtual_column(PgRef::from_raw(clause))? {
                 stored.push(clause);
             }
         }

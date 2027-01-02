@@ -45,7 +45,7 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lint_file_cache import apply_nice, map_files  # noqa: E402
 from rust_hygiene_macros import macro_c_functions  # noqa: E402
-from rust_hygiene_pointers import pointer_casts, temporary_output
+from rust_hygiene_pointers import check_planner_helpers, pointer_casts, temporary_output
 from rust_ratchet import over  # noqa: E402
 
 _HERE = Path(__file__).resolve().parent
@@ -926,6 +926,7 @@ def check(tree, update=False):
     files = src_sources(tree, paths)
     hygiene_ok = check_hygiene(tree, paths, files, update)
     hygiene_ok = check_pointers(tree, files, update) and hygiene_ok
+    hygiene_ok = check_planner_helpers(tree, files, update, read_baseline) and hygiene_ok
     clones = Clones(files)
     counts, path = clones.counts(), tree / BASELINE
     baseline = read_baseline(path)

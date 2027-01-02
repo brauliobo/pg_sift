@@ -2,6 +2,7 @@ use crate::hooks::{
     cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, caches_sift_cache_tick as sift_cache_tick,
     pg_children_iter, pg_fields, sift_cache_register, sift_syscache_register,
 };
+use crate::pg::{node_ptr, planner_node};
 use crate::plan::dim::keyed::{shm_bump_expr, shm_bump_type};
 use crate::plan::dim::registry::{
     bump_expr_epoch, bump_type_epoch, dimcache_evict_one_inner, dimcache_expr_changed_inner, dimcache_inval_inner,
@@ -271,12 +272,12 @@ fn has_unstable_node(node: PgRef<'_, Node>) -> Result<bool, SiftError> {
         if cur.is_null() {
             continue;
         }
-        let tag = pg_fields::tag(cur as *const _) as u32;
+        let tag = pg_fields::tag(planner_node(&cur.cast())) as u32;
         if matches!(tag, 3 | 21 | 22) {
             return Ok(true);
         }
         for ch in pg_children_iter(cur as usize as u64, 0, 0, false)? {
-            stack.push(crate::pg::node_ptr(ch));
+            stack.push(node_ptr(ch));
         }
     }
     Ok(false)
@@ -297,7 +298,7 @@ pub(super) fn dimcache_type_sensitive(node: Option<PgRef<'_, Node>>) -> Result<b
         if cur == 0 {
             continue;
         }
-        let tag = pg_fields::tag(cur as *const _) as u32;
+        let tag = pg_fields::tag(planner_node(&node_ptr(cur))) as u32;
         match tag {
             38 => {
                 for ch in pg_children_iter(cur, 0, 0, false)? {
@@ -307,7 +308,7 @@ pub(super) fn dimcache_type_sensitive(node: Option<PgRef<'_, Node>>) -> Result<b
             }
             1 | 2 => {} // T_Var | T_Const
             4 => {
-                let opno = (pg_fields::operator(cur as *const _) & 0xffff_ffff) as u32;
+                let opno = (pg_fields::operator(crate::pg::planner_operator(&node_ptr(cur))) & 0xffff_ffff) as u32;
                 if opno >= FIRST_NORMAL_OBJECT_ID {
                     return Ok(true);
                 }
@@ -425,9 +426,9 @@ pub(super) fn scan_expr(state: PgRef<'_, PlanState>, mut col: i16) -> Result<Opt
         let tle = pg_list_nth(crate::pg::planner_list(&p0.targets.cast()), (col - 1) as usize)?
             .as_ptr()
             .cast::<sift_abi::PgNode>();
-        let expr = pg_fields::target_expr(tle.cast());
-        if !expr.is_null() && pg_fields::tag(expr.cast()) == 1 {
-            let vpacked = pg_fields::var_info(expr.cast());
+        let expr = pg_fields::target_expr(planner_node(&tle.cast())).as_ptr();
+        if !expr.is_null() && pg_fields::tag(planner_node(&expr.cast())) == 1 {
+            let vpacked = pg_fields::var_info(planner_node(&expr.cast()));
             let varno = (vpacked & 0xffff) as i32;
             let att = ((vpacked >> 16) & 0xffff) as i16;
             if a.plain_gather && (varno == 65534 || varno == 65001) {
@@ -440,7 +441,7 @@ pub(super) fn scan_expr(state: PgRef<'_, PlanState>, mut col: i16) -> Result<Opt
                 let item = pg_list_nth(crate::pg::planner_list(&p1.ordering.cast()), (att - 1) as usize)?
                     .as_ptr()
                     .cast::<sift_abi::PgNode>();
-                return Ok(NonNull::new(pg_fields::target_expr(item.cast()).cast()));
+                return Ok(NonNull::new(pg_fields::target_expr(planner_node(&item.cast())).as_ptr().cast()));
             }
         }
         return Ok(NonNull::new(expr.cast()));
@@ -469,9 +470,9 @@ pub(crate) fn dimcache_whole_table(
     };
     let mut attno = 0;
     if let Some(e) = scan_expr(state, col)?
-        && pg_fields::tag(e.as_ptr().cast()) == 1
+        && pg_fields::tag(planner_node(&e.as_ptr().cast())) == 1
     {
-        let packed = pg_fields::var_info(e.as_ptr().cast());
+        let packed = pg_fields::var_info(planner_node(&e.as_ptr().cast()));
         if (packed >> 32) & 0xffff == 0 {
             attno = ((packed >> 16) & 0xffff) as i16;
         }

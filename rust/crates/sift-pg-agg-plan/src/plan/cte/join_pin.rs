@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+
 use crate::pg::{NodeOpt, opt_abi};
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile, pg_list_from};
 use crate::plan::cte::engines::{
@@ -33,7 +34,7 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
         let raises = body_may_raise(resolved)?
             && !run_values_query_quiet_direct(q, ancestors)?
             && !run_series_query_safe(self, q, anc_list)?;
-        p_list_free(anc_list.as_ptr().cast());
+        p_list_free(anc_list);
         Ok(raises)
     }
     fn union_shell_raises(&mut self, q: NodeOpt<'pg>) -> Result<bool, SiftError> {
@@ -52,7 +53,7 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
     ) -> Result<bool, SiftError> {
         let stk = pg_list_from(parents_top.iter().copied())?;
         let ok = checks::exact_bounded(top, stk, cte)? != 0;
-        p_list_free(stk.as_ptr().cast());
+        p_list_free(stk);
         Ok(ok)
     }
     fn series_nonempty(&mut self, body: NodeOpt<'pg>, outer: &[NodeOpt<'pg>]) -> Result<bool, SiftError> {
@@ -147,7 +148,7 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
         }
         let stk = pg_list_from(stack.iter().copied())?;
         let raises = checks::body_raises(stk, Default::default(), sl, Default::default(), 0)? != 0;
-        p_list_free(stk.as_ptr().cast());
+        p_list_free(stk);
         Ok(!raises)
     }
     fn rte_alias_info(&self, rte: NodeOpt<'pg>) -> PinRteAliasInfo<NodeOpt<'pg>> {

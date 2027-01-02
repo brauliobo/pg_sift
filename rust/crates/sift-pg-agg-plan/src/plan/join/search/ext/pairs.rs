@@ -1,3 +1,4 @@
+use crate::pg::borrow_node;
 use crate::pg::{node_ptr, opt_abi, planner_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::join as join_host;
@@ -26,10 +27,11 @@ type Node<'a> = PgRef<'a, sys::Node>;
 
 fn source(plan: &mut CAggPlan, n: Node<'_>) -> Result<Option<CSiftAggCol>, SiftError> {
     let mut col = CSiftAggCol::default();
-    let raw = n.as_ptr().cast();
-    let p = ptr::from_mut(plan).cast();
+    let raw = n.as_ptr();
+    let p = ptr::from_mut(plan);
     if crate::plan::tail::rows_out::ph_below_join(opt_abi(Some(n))) {
-        return Ok(crate::plan::cte::cols_api::pg_derived_col_rs(p, raw, false, &mut col)?.then_some(col));
+        return Ok(crate::plan::cte::cols_api::pg_derived_col_rs(plan, unsafe { borrow_node(raw) }, false, &mut col)?
+            .then_some(col));
     }
     let var = n.cast::<sys::Var>();
     if let Some(v) = var
@@ -51,7 +53,12 @@ fn source(plan: &mut CAggPlan, n: Node<'_>) -> Result<Option<CSiftAggCol>, SiftE
         }
         if var.is_none() {
             return Ok((inputs.base.is_some_and(|r| rels.words().eq(r.relids().words()))
-                && crate::plan::cte::cols_api::read_of_rs(p, raw, false, &mut col)?
+                && crate::plan::cte::cols_api::read_of_rs(
+                    unsafe { borrow_node(p) },
+                    unsafe { borrow_node(raw) },
+                    false,
+                    &mut col,
+                )?
                 && col.src == 0)
                 .then_some(col));
         }
@@ -59,8 +66,12 @@ fn source(plan: &mut CAggPlan, n: Node<'_>) -> Result<Option<CSiftAggCol>, SiftE
     if var.is_some_and(|v| v.varlevelsup() != 0) {
         return Ok(None);
     }
-    Ok((crate::plan::cte::cols_api::plan_read_column_rs(p, raw, true, &mut col)?
-        || crate::plan::cte::cols_api::plan_doc_column_rs(p, u64_p(raw), &mut col)?)
+    Ok((crate::plan::cte::cols_api::plan_read_column_rs(
+        unsafe { borrow_node(p) },
+        unsafe { borrow_node(raw) },
+        true,
+        &mut col,
+    )? || crate::plan::cte::cols_api::plan_doc_column_rs(unsafe { borrow_node(p) }, u64_p(raw), &mut col)?)
     .then_some(col))
 }
 pub fn cb_mutate_unnulled(n: u64) -> Result<u64, SiftError> {
@@ -148,7 +159,9 @@ impl ExprMutate for PairCtx<'_> {
         let node = unsafe { planner::live::<sys::Node, _>(p_u64::<u8>(n))? };
         let tag = node.tag();
         if tag == Tag::T_SubPlan
-            && crate::plan::expr::compile::pgexpr_plan_ok(self.plan.root.cast(), node.as_ptr().cast())?
+            && crate::plan::expr::compile::pgexpr_plan_ok(unsafe { PgRef::from_raw(self.plan.root.cast()) }, unsafe {
+                PgRef::from_raw(node.as_ptr().cast())
+            })?
         {
             self.in_sub += 1;
             let result = join_host::mutate_expr(n, self);
@@ -209,11 +222,11 @@ pub(crate) fn pair_expr<'a>(
     plan: &mut CAggPlan,
     expr: PgRef<'a, sys::Node>,
 ) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {
-    let p = ptr::from_mut(plan).cast();
+    let p = ptr::from_mut(plan);
     let e = expr.as_ptr().cast();
-    let start = if crate::plan::cte::cols::plan_unnest_keys_rs(p)? {
+    let start = if crate::plan::cte::cols::plan_unnest_keys_rs(unsafe { borrow_node(p) })? {
         // SAFETY: the plan stays live while its join expression is rewritten.
-        let plan = unsafe { crate::pg::borrow_node(p) };
+        let plan = unsafe { borrow_node(p) };
         crate::plan::cte::cols_api::json_expression(plan, opt_abi(Some(expr)), false, false)?.as_ptr()
     } else {
         e

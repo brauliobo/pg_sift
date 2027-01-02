@@ -84,30 +84,29 @@ fn empty_agg_mutator<'pg>(
     n: Option<PgRef<'pg, sys::Node>>,
     ok: &mut bool,
 ) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
-    let n = n.as_ptr().cast::<PgNode>();
-
-    if n.is_null() || !*ok {
+    if n.is_none() || !*ok {
         return Ok(None);
     }
-    tree::mutate_expr(n, &mut |x| {
+    tree::mutate(opt_abi(n), None, |x| {
         if !*ok {
-            return Ok(Some(ptr::null_mut()));
+            return Ok(Some(None));
         }
-        if tag_of(planner_node(&x)) == TAG_AGGREF {
-            let k = agg_empty_kind_rs(planner_node(&x))?;
+        if tag_of(crate::plan::fields::typed(x)) == TAG_AGGREF {
+            let k = agg_empty_kind_rs(crate::plan::fields::typed(x))?;
             if k == 1 {
-                let a0 = nodes::aggregate(planner_node(&x));
-                return Ok(Some(node_ptr(make_null_const((a0[0] >> 32) as u32, -1, a0[1] as u32)?)));
+                let a0 = nodes::aggregate(crate::plan::fields::typed(x));
+                return Ok(Some(unsafe {
+                    borrow_node(node_ptr(make_null_const((a0[0] >> 32) as u32, -1, a0[1] as u32)?))
+                }));
             }
             if k == 2 {
-                return Ok(Some(node_ptr(make_int8_const(0)?)));
+                return Ok(Some(unsafe { borrow_node(node_ptr(make_int8_const(0)?)) }));
             }
             *ok = false;
             return Ok(Some(x));
         }
         Ok(None)
     })
-    .map(|p| unsafe { borrow_node(p) })
 }
 
 fn lateral_empty_defaults<'pg>(
@@ -118,9 +117,11 @@ fn lateral_empty_defaults<'pg>(
     let mut defs = ptr::null_mut::<PgNode>();
     let mut ok = true;
     let mut any_nonnull = false;
-    for &te in leaf::p_list_slice(read::query_target_list(planner_node(&s)).cast()) {
+    for te in
+        leaf::node_list(unsafe { borrow_node(read::query_target_list(planner_node(&s))) }).iter().map(PgRefOpt::as_ptr)
+    {
         if read::tle_resjunk(planner_node(&te)) != 0 {
-            defs = leaf::p_lappend(defs, ptr::null_mut())?;
+            defs = leaf::p_lappend(unsafe { borrow_node(defs) }, None).map(PgRefOpt::as_ptr)?;
             continue;
         }
         let expr = crate::plan::host::pg::ast_copy(read::tle_expr(planner_node(&te)))?;
@@ -133,7 +134,10 @@ fn lateral_empty_defaults<'pg>(
             return Ok((None, false, false));
         }
         let isnull = ((nodes::constant(planner_node(&c))[2] >> 32) & 1) != 0;
-        defs = leaf::p_lappend(defs, if isnull { ptr::null_mut() } else { c })?;
+        defs = leaf::p_lappend(unsafe { borrow_node(defs) }, unsafe {
+            borrow_node(if isnull { ptr::null_mut() } else { c })
+        })
+        .map(PgRefOpt::as_ptr)?;
         any_nonnull |= !isnull;
     }
     Ok((unsafe { borrow_node(defs) }, true, any_nonnull))
@@ -179,7 +183,9 @@ pub fn make_join_expr<'pg>(
     set::join_type(jrte_entry, jtype_code);
     set::eref(required_node(&jrte)?, make_alias(b"unnamed_join", None)?);
     set::from_entry(jrte_entry);
-    let rt = leaf::p_lappend(read::query_rtable(planner_node(&q)).cast(), jrte.cast())?;
+    let rt =
+        leaf::p_lappend(unsafe { borrow_node(read::query_rtable(planner_node(&q))) }, unsafe { borrow_node(jrte) })
+            .map(PgRefOpt::as_ptr)?;
     set::rtable(required_node(&q)?, rt);
     let node = required_node(&j)?;
     set::join_identity(node, jtype_code, list_len(planner_node(&rt)) as u64);
@@ -217,11 +223,13 @@ fn group_by_ties<'pg>(
     let unique = unique_opt.unwrap_or(false);
     if k > 0 {
         let mut out_tl = ptr::null_mut::<PgNode>();
-        for &te in leaf::p_list_slice(read::query_target_list(query).cast()) {
+        for te in leaf::node_list(unsafe { borrow_node(read::query_target_list(query)) }).iter().map(PgRefOpt::as_ptr) {
             if read::tle_resjunk(planner_node(&te)) != 0 {
-                junk = leaf::p_lappend(junk, te)?;
+                junk =
+                    leaf::p_lappend(unsafe { borrow_node(junk) }, unsafe { borrow_node(te) }).map(PgRefOpt::as_ptr)?;
             } else {
-                out_tl = leaf::p_lappend(out_tl, te)?;
+                out_tl = leaf::p_lappend(unsafe { borrow_node(out_tl) }, unsafe { borrow_node(te) })
+                    .map(PgRefOpt::as_ptr)?;
             }
         }
         set::target_list(required_node(&g)?, out_tl.cast());
@@ -259,7 +267,7 @@ fn group_by_ties<'pg>(
         let (l, r) = if inner_left { (v, outer) } else { (outer, v) };
         on = lappend(node_list(on), make_opclause(eo[0] as u32, BOOLOID, l, r, (eo[2] >> 32) as u32)?)?;
     }
-    for &te in leaf::p_list_slice(read::query_target_list(query).cast()) {
+    for te in leaf::node_list(unsafe { borrow_node(read::query_target_list(query)) }).iter().map(PgRefOpt::as_ptr) {
         let name = read::tle_resname(planner_node(&te));
         let nm = if !name.is_null() {
             name.cast()
@@ -270,11 +278,11 @@ fn group_by_ties<'pg>(
     }
     if k > 0 {
         let mut tl = read::query_target_list(query).cast::<c_void>();
-        for &te in leaf::p_list_slice(junk.cast()) {
+        for te in leaf::node_list(unsafe { borrow_node(junk) }).iter().map(PgRefOpt::as_ptr) {
             let rn = (list_len(planner_node(&tl.cast())) + 1) as i16;
             let sref = read::tle_sortgroupref(planner_node(&te)) as u32;
             set::target_position(te as usize as u64, rn as i64 as u64, u64::from(sref));
-            tl = leaf::p_lappend(tl.cast(), te)?.cast();
+            tl = leaf::p_lappend(unsafe { borrow_node(tl) }, unsafe { borrow_node(te) }).map(PgRefOpt::as_ptr)?.cast();
         }
         set::target_list(required_node(&g)?, tl.cast());
     }
@@ -376,9 +384,10 @@ fn decor_mutator(n: Option<PgRef<'_, sys::Node>>, d: &mut DecorState<'_>) -> Res
                         read::query_target_list(planner_node(&g.cast())).cast(),
                         0,
                     )?;
-                    for &v in leaf::p_list_slice(pvc) {
+                    for v in leaf::node_list(unsafe { borrow_node(pvc) }).iter().map(PgRefOpt::as_ptr) {
                         if !list_member(unsafe { PgRef::from_raw(vars.cast()) }, unsafe { PgRef::from_raw(v) })? {
-                            vars = leaf::p_lappend(vars, v)?;
+                            vars = leaf::p_lappend(unsafe { borrow_node(vars) }, unsafe { borrow_node(v) })
+                                .map(PgRefOpt::as_ptr)?;
                         }
                     }
                     let mut targets = PgListRef::NIL;
@@ -389,7 +398,10 @@ fn decor_mutator(n: Option<PgRef<'_, sys::Node>>, d: &mut DecorState<'_>) -> Res
                     set::target_list(required_node(&g.cast())?, targets.as_ptr().cast());
                 }
                 set::alias(required_node(&rte)?, make_alias(b"sift_decor", None)?);
-                let rt = leaf::p_lappend(read::query_rtable(planner_node(&q)).cast(), rte.cast())?;
+                let rt = leaf::p_lappend(unsafe { borrow_node(read::query_rtable(planner_node(&q))) }, unsafe {
+                    borrow_node(rte)
+                })
+                .map(PgRefOpt::as_ptr)?;
                 set::rtable(required_node(&q)?, rt);
                 let fl = read::from_list(planner_node(&read::query_jointree(planner_node(&q)).cast())).cast::<c_void>();
                 let larg = if list_len(planner_node(&fl.cast())) == 1 {
@@ -743,8 +755,8 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
             let mut nkids = Vec::with_capacity(kids.len());
             let targets = unsafe { PgListRef::from_raw(saved_tl.cast()) };
             let key = planner_node(&pres_key);
-            for child in kids {
-                nkids.push(wrap_lateral_mut(child, lrti, node_list(defs), targets, key, &mut depth)?);
+            for k in kids {
+                nkids.push(wrap_lateral_mut(k, lrti, node_list(defs), targets, key, &mut depth)?);
             }
             query_replace_kids(q, &mut nkids, flags)?;
         }

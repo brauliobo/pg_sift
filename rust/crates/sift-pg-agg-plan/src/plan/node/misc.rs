@@ -2,6 +2,7 @@
 //! pg_exec lifecycle, builtin proc syscache, cube/linear/numeric-paths, and
 //! OSA mode/ship (replaces `src/host_pg/agg_exec_misc.c`).
 use crate::hooks::{agg_preagg_star_ok_inner, agg_spec_cubeable_inner, pg_fields, sift_agg_pgexpr_item};
+use crate::pg::planner_node;
 use crate::plan::node::{
     ca::{self, CustomOp, EvalOp},
     snapshot,
@@ -113,7 +114,8 @@ pub fn sift_agg_window_finish_tlist(plan: PgRef<'_, Node>) {
             let cx = context(ptr::null_mut());
             let mut out_tlist = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
             for te in orig_tlist.of::<TargetEntry>() {
-                let expr_r = PgRef::<Node>::from_raw(pg_fields::target_expr(te.as_ptr().cast()).cast());
+                let expr_r =
+                    PgRef::<Node>::from_raw(pg_fields::target_expr(planner_node(&te.as_ptr().cast())).as_ptr().cast());
                 let new_expr = if let Some(wf) = expr_r.and_then(PgRef::cast::<WindowFunc>) {
                     let mut a_args = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
                     let mut a_types = PgListBuf::<sift_pg_sys::pg::Oid>::new_in(cx);
@@ -160,7 +162,7 @@ pub fn exec_begin_res(spec: &mut CSiftAggSpec, ps: PgRef<'_, PlanState>) -> Resu
             .into_raw()
             .cast::<CSiftAggExec>();
         let pgexpr = spec.pgexpr;
-        let nitems = pg_list_len(crate::pg::planner_node(&pgexpr.cast()))?;
+        let nitems = pg_list_len(planner_node(&pgexpr.cast()))?;
         let items =
             pg_alloc_cx(cx, nitems.max(1) * size_of::<*mut PgNode>(), 8, true)?.into_raw().cast::<*mut PgNode>();
         let x_ref = &mut *x;
@@ -217,9 +219,7 @@ pub fn exec_reset_res(spec: Option<&CSiftAggSpec>) -> Result<(), SiftError> {
     unsafe {
         let reset_arr = |arr: *mut *mut PgNode, list: *const PgList| -> Result<(), SiftError> {
             if !arr.is_null() {
-                for &expr in
-                    crate::guard::opt_slice(arr, pg_list_len(crate::pg::planner_node(&list.cast_mut().cast()))?)
-                {
+                for &expr in crate::guard::opt_slice(arr, pg_list_len(planner_node(&list.cast_mut().cast()))?) {
                     snapshot::reset_expr_cache(PgRef::from_raw(expr))?;
                 }
             }
@@ -232,8 +232,7 @@ pub fn exec_reset_res(spec: Option<&CSiftAggSpec>) -> Result<(), SiftError> {
         reset_arr(x.item.cast(), spec.pgexpr.cast())?;
         if let Some(ext) = spec.ext.as_ref() {
             if !x.joined.is_null() {
-                for &key in crate::guard::opt_slice(x.joined, pg_list_len(crate::pg::planner_node(&ext.jexpr.cast()))?)
-                {
+                for &key in crate::guard::opt_slice(x.joined, pg_list_len(planner_node(&ext.jexpr.cast()))?) {
                     snapshot::reset_key(PgRef::from_raw(key.cast()))?;
                 }
             }

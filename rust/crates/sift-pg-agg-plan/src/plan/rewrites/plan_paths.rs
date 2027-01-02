@@ -7,7 +7,7 @@ use crate::hooks::{
 };
 use crate::ile::host_spec;
 use crate::ile::periodic_text::sift_agg_search_key_first;
-use crate::pg::{node_ptr, node_raw, planner_list, planner_node};
+use crate::pg::{node_ptr, planner_list, planner_node};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_COST, AGG_REFUSE_FORMAT, CAggPlan, RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL,
     SAGG_SRC_ELEM, SIFT_AGG_ARM_SINGLE, agg_ext_piped,
@@ -560,7 +560,7 @@ pub fn upper_paths_impl(
                 let top_rel = crate::plan::host::pg::base_rel(root, top_id as i64)?;
                 (crate::plan::host::pg::ast_adjust_appendrel(node_ptr(e), root, input_rel, top_rel)?) as usize as u64
             };
-            group_exprs = node_raw(lappend(planner_list(&group_exprs.cast()), adj)?).cast();
+            group_exprs = PgRefOpt::as_ptr(lappend(planner_list(&group_exprs.cast()), adj)?).cast();
         }
         let ps = read::relopt_scheme(planner_node(&input_rel));
         let inh = !ps.is_null() && root_r.rte(input_rel_r.relid()).is_some_and(|entry| entry.inh());

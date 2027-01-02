@@ -3,7 +3,7 @@ use crate::hooks::pg_fields;
 use crate::ile::native;
 use crate::pg::NodeOpt;
 use crate::plan::host::client;
-use crate::plan::host::client::{fd_ptr, fd_set_ptr};
+
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_int;
 use core::ptr;
@@ -115,7 +115,7 @@ pub(super) fn json_root(value: PgRef<'_, sys::Const>) -> Result<u32, SiftError> 
 
 pub(crate) use crate::pg::{list_first, list_len, list_nth, list_nth_int};
 pub fn node_tag(n: super::key_rels::Expr<'_>) -> i32 {
-    n.map_or(0, |n| pg_fields::tag(n.as_ptr().cast()) as i32)
+    n.map_or(0, |n| pg_fields::tag(crate::pg::planner_node(&n.as_ptr().cast())) as i32)
 }
 pub(crate) use sift_pg_base::pg::exprs::type_of as expr_type;
 #[inline]
@@ -202,7 +202,7 @@ pub unsafe fn index_opt_keys<'a>(ptr: u64, len: usize) -> &'a [i32] {
 }
 pub use crate::plan::consts::TAG_LIST_INT as TAG_LIST;
 pub use crate::plan::consts::TAG_SUBLINK_INT as TAG_SUBLINK;
-use crate::plan::host::fields::*;
+
 /// A private copy of `node` to write, when it is a column.
 pub(super) fn own_column<'a>(node: super::key_rels::Expr<'a>) -> Result<Option<PgBox<'a, sys::Var>>, SiftError> {
     node.and_then(PgRef::cast::<sys::Var>).map(PgBox::copy_of).transpose()
@@ -253,8 +253,10 @@ pub fn list_concat<'a>(
     let list = native::concat_ptr(a.as_ptr().cast(), b.as_ptr().cast())?;
     Ok(unsafe { PgListRef::from_raw(list.cast()) })
 }
-pub(super) fn set_join_quals(query: PgRef<'_, sys::Query>, quals: super::key_rels::Expr<'_>) {
-    fd_set_ptr(fd_ptr(query.as_ptr().cast(), FD_QUERY_JOINTREE), FD_FROMEXPR_QUALS, quals.as_ptr().cast::<PgNode>());
+pub(super) fn set_join_quals(query: PgRef<'_, sys::Query>, quals: super::key_rels::Expr<'_>) -> Result<(), SiftError> {
+    let tree = query.jointree().ok_or_else(|| SiftError::invariant("missing join tree"))?;
+    crate::plan::fields::write_fields!(tree, quals = quals.as_ptr().cast());
+    Ok(())
 }
 pub const TAG_VAR: i32 = sift_pg_base::abi::consts::TAG_VAR_WORD as i32;
 pub const TAG_CONST: i32 = sift_pg_base::abi::consts::TAG_CONST_WORD as i32;

@@ -4,18 +4,19 @@ use crate::ile::safety::planned_clauses_raise;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt, opt_abi, planner_ints, required_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::cte::cols_api::plan_column_rs;
+use crate::plan::fields::child;
 use crate::plan::pb::core::group_exprs_of_rs;
 use crate::plan::qual::filter::guarded_qual_impl;
 use crate::plan::qual::jsonb::eval::json_presence;
 use crate::plan::tail::rows_out::placeholder_unwrap_impl;
 use crate::plan::unnest::host::{
-    TAG_AGGREF, TAG_BOOLEANTEST, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBPLAN, TAG_VAR, cb_finish,
+    TAG_AGGREF, TAG_BOOLEANTEST, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBPLAN, TAG_VAR,
     get_commutator, get_negator, lappend, list_first, list_len, list_make2, list_member_ptr, list_nth, list_ptrs,
-    make_ands_explicit, make_ands_implicit, mutator_recurse, node_children, node_inspect, pg_copy, pg_equal,
+    make_ands_explicit, make_ands_implicit, node_children, node_inspect, pg_copy, pg_equal,
 };
 use crate::plan::unnest::host_plan::extra_having;
 use crate::plan::unnest::{NodeList, PlanResult};
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{
     borrow::{PgListRef, PgRef},
@@ -37,7 +38,7 @@ pub use crate::plan::unnest::exists::plan::{unnest_test_info_inner, unnest_test_
 use crate::plan::unnest::jsonb::unnest_exists_rte_inner;
 use crate::plan::unnest::path::{unnest_path_call_inner, unnest_path_members_inner};
 use crate::plan::unnest::test_eval::unnest_or_arms_inner;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_pg_agg_abi::agg::{
     CSiftAggXCmp, CSiftAggXTest, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS,
@@ -146,22 +147,18 @@ pub fn test_node<'un>(
     table: bool,
     negated: &mut bool,
 ) -> PlanResult<NodeOpt<'un>> {
-    let mut c = placeholder_unwrap_impl(opt_abi(root), c_in)?.as_ptr();
-    let mut cn = node_inspect(unsafe { PgRef::from_raw(c) })?;
+    let mut c = placeholder_unwrap_impl(opt_abi(root), c_in)?;
+    let mut cn = node_inspect(c)?;
     if cn.tag == TAG_BOOLEANTEST && cn.i32s[0] == IS_TRUE {
-        c = placeholder_unwrap_impl(opt_abi(root), cn.child(0))?.as_ptr();
-        cn = node_inspect(unsafe { PgRef::from_raw(c) })?;
+        c = placeholder_unwrap_impl(opt_abi(root), child!(c, BooleanTest, arg))?;
+        cn = node_inspect(c)?;
     }
     *negated = cn.tag == TAG_BOOLEXPR && cn.i32s[0] == NOT_EXPR;
     if *negated {
-        c = placeholder_unwrap_impl(opt_abi(root), list_first(cn.child(0))?)?.as_ptr();
-        cn = node_inspect(unsafe { PgRef::from_raw(c) })?;
+        c = placeholder_unwrap_impl(opt_abi(root), list_first(child!(c, BoolExpr, args))?)?;
+        cn = node_inspect(c)?;
     }
-    if cn.tag == TAG_SUBPLAN || unnest_path_call_inner(unsafe { PgRef::from_raw(c) }, table)? {
-        Ok(unsafe { PgRef::from_raw(c.cast()) })
-    } else {
-        Ok(None)
-    }
+    if cn.tag == TAG_SUBPLAN || unnest_path_call_inner(c, table)? { Ok(c) } else { Ok(None) }
 }
 
 fn cand_of(
@@ -217,46 +214,29 @@ fn cand_of(
     Ok(Some(c))
 }
 
-fn case_conds_walk<'un>(n: NodeOpt<'un>, filters: &mut NodeOpt<'un>) -> PlanResult<()> {
-    if n.is_none() {
-        return Ok(());
-    }
-    let ni = node_inspect(n)?;
-    if ni.tag == TAG_CASEEXPR {
-        for item in list_ptrs(ni.ptrs[1].cast()) {
-            let w = node_inspect(unsafe { PgRef::from_raw(item) })?;
-            *filters = unsafe { PgRef::from_raw(lappend(filters.as_ptr(), w.ptrs[0].cast())?) };
-        }
-    }
-    let kids = node_children(n)?.as_ptr();
-    for item in list_ptrs(kids.cast()) {
-        case_conds_walk(unsafe { PgRef::from_raw(item.cast()) }, filters)?;
-    }
-    Ok(())
-}
-
 fn collect_filters_walk<'un>(n: NodeOpt<'un>, filters: &mut NodeOpt<'un>) -> PlanResult<()> {
-    if n.is_none() {
-        return Ok(());
-    }
-    let ni = node_inspect(n)?;
-    if ni.tag == TAG_CASEEXPR {
-        for item in list_ptrs(ni.ptrs[1].cast()) {
-            let w = node_inspect(unsafe { PgRef::from_raw(item) })?;
-            *filters = unsafe { PgRef::from_raw(lappend(filters.as_ptr(), w.ptrs[0].cast())?) };
+    fn visit<'un>(n: NodeOpt<'un>, filters: &mut NodeOpt<'un>, aggregates: bool) -> PlanResult<()> {
+        if n.is_none() {
+            return Ok(());
         }
-    }
-    if ni.tag != TAG_AGGREF {
-        let kids = node_children(n)?.as_ptr();
-        for item in list_ptrs(kids.cast()) {
-            collect_filters_walk(unsafe { PgRef::from_raw(item.cast()) }, filters)?;
+        let ni = node_inspect(n)?;
+        if ni.tag == TAG_CASEEXPR {
+            for item in crate::plan::cte::leaf::node_list(child!(n, CaseExpr, args)).iter() {
+                *filters = crate::plan::cte::leaf::p_lappend(*filters, child!(item, CaseWhen, expr))?;
+            }
         }
-        return Ok(());
+        if aggregates && ni.tag == TAG_AGGREF {
+            if let Some(filter) = child!(n, Aggref, aggfilter) {
+                *filters = crate::plan::cte::leaf::p_lappend(*filters, Some(filter))?;
+            }
+            return visit(child!(n, Aggref, args), filters, false);
+        }
+        for item in crate::plan::cte::leaf::node_list(node_children(n)?).iter() {
+            visit(item, filters, aggregates)?;
+        }
+        Ok(())
     }
-    if !ni.ptrs[1].is_null() {
-        *filters = unsafe { PgRef::from_raw(lappend(filters.as_ptr(), ni.ptrs[1].cast())?) };
-    }
-    case_conds_walk(unsafe { PgRef::from_raw(ni.ptrs[0].cast()) }, filters)
+    visit(n, filters, true)
 }
 
 fn push_unique_cand(cands: &mut Vec<TestCand>, cand: TestCand) -> PlanResult<()> {
@@ -615,7 +595,10 @@ fn outer_cmp(
     }
     let mut col = CSiftAggCol::default();
     let value = list_nth(sp.child(2), k)?.as_ptr();
-    if !plan_column_rs(ptr::from_mut(p).cast(), value, false, &mut col)? || col.jmember > 0 || vatt_is_json(col.attno) {
+    if !plan_column_rs(p.as_node_mut(), unsafe { crate::pg::borrow_node(value) }, false, &mut col)?
+        || col.jmember > 0
+        || vatt_is_json(col.attno)
+    {
         return Ok(false);
     }
     if !sift_rs_un_exists_outer_cmp_types_ok(ln.u32s[0], col.typid) || !cmp_op_of(opno, &mut out.op)? {
@@ -675,31 +658,15 @@ unsafe fn add_or(
 }
 
 fn bind_case_node<'un>(n: NodeOpt<'un>, c: &TestCand) -> PlanResult<NodeOpt<'un>> {
-    if n.is_none() {
-        return Ok(None);
-    }
-    if pg_equal(n, node_of(c.bind))? {
-        return pg_copy(node_of(c.value));
-    }
-    mutator_recurse(n.as_ptr().cast(), bind_case_cb, ptr::from_ref(c).cast_mut().cast())
-        .map(|p| unsafe { PgRef::from_raw(p) })
-}
-
-unsafe extern "C" fn bind_case_cb(
-    n: *mut c_void,
-    ctx: *mut c_void,
-    st: *mut SiftStatus,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    // SAFETY: `bind_case_node` passes `&TestCand` as `ctx` for the mutation walk.
-    unsafe {
-        cb_finish(
-            || bind_case_node(PgRef::from_raw(n.cast()), &*ctx.cast::<TestCand>()).map(|p| p.as_ptr().cast()),
-            n,
-            PgRef::from_raw(st),
-            PgRef::from_raw(err),
-        )
-    }
+    let bind = node_of(c.bind);
+    let value = node_of(c.value);
+    crate::plan::cte::tree::mutate(
+        n,
+        None,
+        |node| {
+            if pg_equal(node, bind)? { pg_copy(value).map(Some) } else { Ok(None) }
+        },
+    )
 }
 
 pub(super) unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> PlanResult<bool> {

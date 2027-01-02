@@ -1,10 +1,11 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::borrow_node;
 use crate::pg::{NodeOpt, opt_abi, planner_node, required_node};
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
     NK_AGGREF, NK_FUNC, NK_GF, NK_PHV, NK_RTE, NK_SUBLINK, NK_VAR, PG_RTE_CTE, PG_RTE_SUBQUERY, PG_SL_ANY,
-    QTW_EXAMINE_RTES_BEFORE, node_tags, p_bms_add, p_lappend, p_list_free, p_list_len, p_list_slice, with_cstr,
+    QTW_EXAMINE_RTES_BEFORE, node_tags, p_bms_add, p_lappend, p_list_free, with_cstr,
 };
 use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, make_int_const, make_tle, make_var, stmt_walk};
 use crate::plan::fields::{child, list_node, set_fields, typed, write_fields};
@@ -38,7 +39,7 @@ fn outer_ref_walk<'pg>(
     let qf = if owner.is_some() { QTW_EXAMINE_RTES_BEFORE } else { 0 };
     crate::plan::cte::tree::walk_with_depth(node, depth, qf, &mut |current, d| {
         let n = current.as_ptr();
-        let (_, k, _) = node_tags(n.cast());
+        let (_, k, _) = node_tags(Some(current));
         if (k == NK_VAR && (read::var_levelsup(n) as i32) > d)
             || (k == NK_PHV && (required_node::<sys::PlaceHolderVar>(&n)?.phlevelsup() as i32) > d)
             || (k == NK_AGGREF && (required_node::<sys::Aggref>(&n)?.agglevelsup() as i32) > d)
@@ -70,19 +71,19 @@ pub fn wrap_rte_offset_zero_rs(rte: Option<PgRef<'_, PgNode>>) -> Result<(), Sif
             && query.limit_offset().is_none()
             && query.limit_count().is_none()
         {
-            write_fields!(query, limitOffset = make_int_const(INT8OID, false, 0)?.cast());
+            write_fields!(query, limitOffset = make_int_const(INT8OID, false, 0)?.as_ptr().cast());
         }
         return Ok(());
     }
     if rk != PG_RTE_CTE || range_entry_ref.self_reference() {
         return Ok(());
     }
-    let colnames = range_entry_ref.eref().and_then(|v| list_node(v.colnames())).as_ptr();
-    let coltypes = range_entry_ref.coltypes().as_ptr().cast::<PgNode>();
-    let coltypmods = range_entry_ref.coltypmods().as_ptr().cast::<PgNode>();
-    let colcolls = range_entry_ref.colcollations().as_ptr().cast::<PgNode>();
-    let n = p_list_len(colnames);
-    if n != p_list_len(coltypes) || n != p_list_len(coltypmods) || n != p_list_len(colcolls) {
+    let colnames = range_entry_ref.eref().map_or(sift_pg_base::pg::borrow::PgListRef::NIL, |v| v.colnames());
+    let types = range_entry_ref.coltypes();
+    let mods = range_entry_ref.coltypmods();
+    let colls = range_entry_ref.colcollations();
+    let n = colnames.len();
+    if n != types.len() || n != mods.len() || n != colls.len() {
         return Ok(());
     }
     let inner = expressions::copy_node(entry)?.as_ptr();
@@ -93,30 +94,20 @@ pub fn wrap_rte_offset_zero_rs(rte: Option<PgRef<'_, PgNode>>) -> Result<(), Sif
         alias = ptr::null_mut(),
         inFromCl = true,
     );
-    let mut tlist = ptr::null_mut();
-    let raw = coltypes as *mut PgNode;
-    let types = crate::pg::planner_oids(&raw).iter();
-    let raw = coltypmods as *mut PgNode;
-    let mods = crate::pg::planner_ints(&raw).iter();
-    let raw = colcolls as *mut PgNode;
-    let colls = crate::pg::planner_oids(&raw).iter();
-    for (i, ((&nm_node, ty), (typmod, coll))) in
-        p_list_slice(colnames).iter().zip(types).zip(mods.zip(colls)).enumerate()
+    let mut tlist = None;
+    for (i, ((nm, ty), (typmod, coll))) in
+        colnames.iter().zip(types.iter()).zip(mods.iter().zip(colls.iter())).enumerate()
     {
-        let sval_ptr = crate::pg::node_ptr(crate::plan::cte::leaf::arr_get(nm_node, 8, 1, false));
+        let name =
+            nm.and_then(PgRef::cast::<sys::String>).ok_or_else(|| SiftError::invariant("missing column name"))?;
         let v = make_var(1, (i + 1) as i16, ty, typmod, coll, 0)?;
-        let te = expressions::target_entry(
-            v,
-            (i + 1) as i16,
-            (!sval_ptr.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(sval_ptr.cast()) }),
-            false,
-        )?
-        .as_ptr();
+        let te = expressions::target_entry(v, (i + 1) as i16, name.sval(), false)?;
         tlist = p_lappend(tlist, te)?;
     }
-    let sub =
-        checks::single_rel_query(crate::pg::planner_node(&inner.cast()), None, u64_p(tlist))?.as_ptr().cast::<PgNode>();
-    set_fields!(sub, Query, limitOffset = make_int_const(INT8OID, false, 0)?.cast());
+    let sub = checks::single_rel_query(crate::pg::planner_node(&inner.cast()), None, u64_p(tlist.as_ptr()))?
+        .as_ptr()
+        .cast::<PgNode>();
+    set_fields!(sub, Query, limitOffset = make_int_const(INT8OID, false, 0)?.as_ptr().cast());
     write_fields!(
         range_entry_ref,
         rtekind = sys::RTEKind::RTE_SUBQUERY,
@@ -130,23 +121,23 @@ pub fn wrap_rte_offset_zero_rs(rte: Option<PgRef<'_, PgNode>>) -> Result<(), Sif
     );
     Ok(())
 }
-pub fn hit_deferred_fences_rs(stmt: Option<PgRef<'_, PgNode>>, n_fences: i32) -> Result<*mut PgNode, SiftError> {
-    let Some(stmt) = stmt else { return Ok(ptr::null_mut()) };
+pub fn hit_deferred_fences_rs(stmt: Option<PgRef<'_, PgNode>>, n_fences: i32) -> Result<NodeOpt<'_>, SiftError> {
+    let Some(stmt) = stmt else { return Ok(None) };
     if n_fences <= 0 {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
-    let mut hits = ptr::null_mut::<PgNode>();
+    let mut hits = None;
     stmt_walk(stmt, &mut |plan, _| {
         let p = plan.as_ptr();
-        let (_, _, pk) = node_tags(p);
+        let (_, _, pk) = node_tags(Some(plan));
         if pk == 28 {
             let fns = list_node(required_node::<sys::FunctionScan>(&p)?.functions());
             let functions = super::leaf::node_list(fns);
             if functions.len() == 1 {
-                let fe = child!(functions.get(0), RangeTblFunction, funcexpr).as_ptr();
+                let fe = child!(functions.get(0), RangeTblFunction, funcexpr);
                 if node_tags(fe).1 == NK_FUNC {
-                    let loc = required_node::<sys::FuncExpr>(&fe)?.location() as i32;
-                    let is_js = is_jsonb_srf_oid_rs(read::func_id(planner_node(&fe)) as u32)?;
+                    let loc = crate::plan::fields::required::<sys::FuncExpr>(fe)?.location() as i32;
+                    let is_js = is_jsonb_srf_oid_rs(read::func_id(crate::plan::fields::typed(fe)) as u32)?;
                     let has_vp = expressions::has_vars(fns)? != 0 || checks::exec_param(fns)? != 0;
                     if let Some(idx) = deferred_fence_hit_index(loc, n_fences, is_js, has_vp) {
                         hits = p_bms_add(hits, idx)?;
@@ -203,9 +194,9 @@ impl<'pg> CteHoistHost for PgCteHost<'pg> {
             false
         };
         pg::free(chk.cast::<PgNode>())?;
-        p_list_free(dp.as_ptr().cast());
+        p_list_free(dp);
         if da.cast::<PgNode>() != ancestors.as_ptr().cast::<PgNode>() {
-            p_list_free(da.cast());
+            p_list_free(unsafe { borrow_node(da) });
         }
         Ok((b1, b2))
     }
@@ -233,7 +224,7 @@ impl<'pg> CteHoistHost for PgCteHost<'pg> {
         let jt = expressions::from_expr(from, quals)?.as_ptr();
         set_fields!(chk, Query, jointree = jt.cast());
         let r = checks::body_raises(parents_tf, Some(chk_copy), Some(chk_copy), safe_queries, 0)? != 0;
-        p_list_free(kl.as_ptr().cast());
+        p_list_free(kl);
         pg::free(chk.cast::<PgNode>())?;
         Ok(r)
     }
@@ -267,7 +258,7 @@ impl<'pg> CteHoistHost for PgCteHost<'pg> {
         set_fields!(rte, RangeTblEntry, eref = eref.as_ptr().cast());
         let mut cnames = None;
         let (mut ctypes, mut cmods, mut ccolls) = (None, None, None);
-        let mut tlist = ptr::null_mut();
+        let mut tlist = None;
         let mut attno = 0i16;
         for tle in crate::plan::fields::required::<sys::Query>(query)?.target_list().of::<sys::TargetEntry>() {
             if tle.resjunk() {
@@ -283,7 +274,7 @@ impl<'pg> CteHoistHost for PgCteHost<'pg> {
             ccolls = expressions::append_oid(ccolls, ti[2])?;
             let v = make_var(1, attno, ti[0] as u32, ti[1] as i32, ti[2] as u32, 0)?;
             let te = make_tle(v, attno, Some(&cname), false)?;
-            tlist = p_lappend(tlist, te.as_ptr())?;
+            tlist = p_lappend(tlist, te)?;
         }
         set_fields!(
             cte,
@@ -301,7 +292,7 @@ impl<'pg> CteHoistHost for PgCteHost<'pg> {
             coltypmods = cmods.as_ptr().cast(),
             colcollations = ccolls.as_ptr().cast(),
         );
-        let wrap = checks::single_rel_query(crate::pg::planner_node(&rte.cast()), None, u64_p(tlist))?
+        let wrap = checks::single_rel_query(crate::pg::planner_node(&rte.cast()), None, u64_p(tlist.as_ptr()))?
             .as_ptr()
             .cast::<PgNode>();
         set_fields!(sl.as_ptr(), SubLink, subselect = wrap.cast());
@@ -313,23 +304,24 @@ impl<'pg> CteHoistHost for PgCteHost<'pg> {
         target: NodeOpt<'pg>,
         added: &[NodeOpt<'pg>],
     ) -> Result<(), SiftError> {
-        let mut out = ptr::null_mut();
-        for &cte in p_list_slice(child!(owner, Query, cte_list).as_ptr()) {
-            if cte == target.as_ptr() {
+        let mut out = None;
+        for cte in crate::plan::cte::leaf::node_list(child!(owner, Query, cte_list)).iter() {
+            if cte == target {
                 for &a in added {
-                    out = p_lappend(out, a.as_ptr())?;
+                    out = p_lappend(out, a)?;
                 }
             }
             out = p_lappend(out, cte)?;
         }
-        set_fields!(owner.as_ptr(), Query, cteList = out.cast());
+        set_fields!(owner.as_ptr(), Query, cteList = out.as_ptr().cast());
         Ok(())
     }
     fn rtf_jsonb_funcexpr(&mut self, rtf: NodeOpt<'pg>) -> Result<Option<(NodeOpt<'pg>, i32)>, SiftError> {
         let function = child!(rtf, RangeTblFunction, funcexpr);
-        let fe = function.as_ptr();
-        if node_tags(fe.cast()).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(planner_node(&fe)) as u32)? {
-            return Ok(Some((function, required_node::<sys::FuncExpr>(&fe)?.location() as i32)));
+        if node_tags(function).1 == NK_FUNC
+            && is_jsonb_srf_oid_rs(read::func_id(crate::plan::fields::typed(function)) as u32)?
+        {
+            return Ok(Some((function, crate::plan::fields::required::<sys::FuncExpr>(function)?.location() as i32)));
         }
         Ok(None)
     }

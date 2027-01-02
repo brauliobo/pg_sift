@@ -243,7 +243,7 @@ fn lu_ext_dispatch(
                 let l = vec_to_list(in_u64)?;
                 let l_ref = crate::plan::pb::node_list(l);
                 out[0] = if c == 2 {
-                    crate::pg::p2u(crate::pg::node_raw(make_orclause(l_ref)?)) as u64
+                    crate::pg::p2u(PgRefOpt::as_ptr(make_orclause(l_ref)?)) as u64
                 } else {
                     make_andclause(l_ref)?
                 };

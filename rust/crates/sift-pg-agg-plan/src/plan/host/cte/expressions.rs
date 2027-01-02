@@ -138,7 +138,6 @@ cte_expr_ops! {
     has_sublink(node: NodeOpt<'pg>) -> Result<u64, SiftError> => pg::ast_sublink(node.as_ptr().cast());
     is_not(node: NodeOpt<'pg>) -> Result<u64, SiftError> => Ok(pg::ast_is_not(node.as_ptr().cast()));
     strip_below_join(node: *mut PgNode) -> Result<*mut PgNode, SiftError> => Ok(PgRefOpt::as_ptr(rows_out::below_join_strip_mut(unsafe {crate::pg::borrow_node(node)})?));
-    list_slot(node: NodeOpt<'pg>, other: u64) -> Result<*mut PgNode, SiftError> => Ok(crate::plan::host::client::list_slot(crate::plan::pb::node_list(node),other as i64).as_ptr().cast());
     table_open(node: u64, lock: sift_pg_base::pg::LockMode) -> Result<*mut PgNode, SiftError> => pg::table_open(node, lock);
     relation_indexes(node: *mut PgNode) -> Result<*mut PgNode, SiftError> => pg::relation_indexes(node);
     index_open(node: u64) -> Result<*mut PgNode, SiftError> => pg::index_open(node, sift_pg_base::pg::LockMode::ACCESS_SHARE);

@@ -14,6 +14,7 @@ use crate::ile::pg::{
     TAG_SEQ_SCAN, TAG_SUBPLAN, TAG_VAR, expr_type, list_append, list_first, list_nth, node_tag, nodes_equal,
     opexpr_binary, pg_globals, u64_ptr,
 };
+use crate::pg::{planner_list, planner_node};
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
 use crate::plan::abi::star::SAGG_J_ANTI_EQUI;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
@@ -186,11 +187,12 @@ pub fn sift_agg_dim_path<'a>(
                     continue;
                 }
                 let sa_args = u64_ptr::<PgNode>(native_ast::scalar_args(sa.cast()));
-                let col = list_first(crate::pg::planner_list(&sa_args.cast())).as_ptr().cast::<sift_abi::PgNode>();
-                let arr_node =
-                    list_nth(crate::pg::planner_list(&sa_args.cast()), 1).as_ptr().cast::<sift_abi::PgNode>();
-                if pg_fields::var_type(kk.cast()) != pg_fields::var_type(col.cast())
-                    || pg_fields::var_collation(kk.cast()) != pg_fields::var_collation(col.cast())
+                let col = list_first(planner_list(&sa_args.cast())).as_ptr().cast::<sift_abi::PgNode>();
+                let arr_node = list_nth(planner_list(&sa_args.cast()), 1).as_ptr().cast::<sift_abi::PgNode>();
+                if pg_fields::var_type(planner_node(&kk.cast_mut().cast()))
+                    != pg_fields::var_type(planner_node(&col.cast()))
+                    || pg_fields::var_collation(planner_node(&kk.cast_mut().cast()))
+                        != pg_fields::var_collation(planner_node(&col.cast()))
                 {
                     continue;
                 }
@@ -198,7 +200,7 @@ pub fn sift_agg_dim_path<'a>(
                     native::expression_ptr(sift_pg_base::pg::exprs::copy(var.node())?.as_ptr().cast(), 13, arr_node)?;
                 let c = native::copy_index_ptr(sa.cast_mut(), 0, pair, ptr::null_mut(), 0)?;
                 let cond = native::change_ptr(root, 8, c, 0)?;
-                if node_tag(crate::pg::planner_node(&arr_node)) == TAG_PARAM {
+                if node_tag(planner_node(&arr_node)) == TAG_PARAM {
                     conds = list_append(conds, PgRef::from_raw(cond.cast()))?;
                     continue;
                 }
@@ -211,22 +213,19 @@ pub fn sift_agg_dim_path<'a>(
                 } else if nd == 0.0
                     && g.enable_indexscan
                     && d2[5] == 0
-                    && rel_security_ok_impl(
-                        crate::pg::required_node(&root.cast())?,
-                        crate::pg::planner_node(&dim.cast()),
-                    )?
+                    && rel_security_ok_impl(crate::pg::required_node(&root.cast())?, planner_node(&dim.cast()))?
                 {
-                    let relid = pg_fields::relid(rte.cast()) as u32;
+                    let relid = pg_fields::relid(planner_node(&rte.cast())) as u32;
                     let cutoff = sift_rs_dim_sample_cutoff(f64::from_bits(dw[4]));
                     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(dim as *mut _)?[0]);
-                    let kk_att = ((pg_fields::var_info(kk.cast()) >> 16) & 0xffff) as i16;
-                    let kk_coll = pg_fields::var_collation(kk.cast()) as u32;
+                    let kk_att = ((pg_fields::var_info(planner_node(&kk.cast_mut().cast())) >> 16) & 0xffff) as i16;
+                    let kk_coll = pg_fields::var_collation(planner_node(&kk.cast_mut().cast())) as u32;
                     let sa_opno = native_ast::scalar_op(sa.cast()) as u32;
                     let sa_coll = native_ast::scalar_collation(sa.cast()) as u32;
                     for ix in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>((ixs).cast()) {
                         let ix3 = native::index_info_raw(ix as *mut _)?;
                         let ix5 = native::index_facts_raw(ix)?;
-                        if ix3[0] != u64::from(BTREE_AM_OID) || !index_complete_impl(crate::pg::planner_node(&ix))? {
+                        if ix3[0] != u64::from(BTREE_AM_OID) || !index_complete_impl(planner_node(&ix))? {
                             continue;
                         }
                         let (ic0, opf0) = (*u64_ptr::<u32>(ix5[5]), *u64_ptr::<u32>(ix5[4]));
@@ -289,7 +288,7 @@ pub fn sift_agg_dim_path<'a>(
     }
 }
 fn foreign_walk(n: PgRef<'_, sift_pg_sys::Node>) -> Result<bool, SiftError> {
-    match node_tag(crate::pg::planner_node(&n.as_ptr().cast())) {
+    match node_tag(planner_node(&n.as_ptr().cast())) {
         TAG_PARAM => return Ok(n.cast::<sys::Param>().is_some_and(|p| p.paramkind() != sys::ParamKind::PARAM_EXTERN)),
         TAG_SUBPLAN | TAG_ALT_SUBPLAN | TAG_PLACEHOLDER_VAR => return Ok(true),
         _ => {}
@@ -383,10 +382,10 @@ pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinSh
         let from = s.dim[be].rel;
         let fk = s.dim[be].key[0];
         let dk = jd.key[0];
-        let dk_t = pg_fields::var_type(dk.cast()) as u32;
-        let dk_c = pg_fields::var_collation(dk.cast()) as u32;
-        let fk_t = pg_fields::var_type(fk.cast()) as u32;
-        let fk_c = pg_fields::var_collation(fk.cast()) as u32;
+        let dk_t = pg_fields::var_type(planner_node(&dk.cast_mut().cast())) as u32;
+        let dk_c = pg_fields::var_collation(planner_node(&dk.cast_mut().cast())) as u32;
+        let fk_t = pg_fields::var_type(planner_node(&fk.cast_mut().cast())) as u32;
+        let fk_c = pg_fields::var_collation(planner_node(&fk.cast_mut().cast())) as u32;
         let arr = native_ast::array_type(u32::from(dk_t))? as u32;
         // SAFETY: the planner state and the key are live.
         let key = unsafe { planner::live(dk)? };
@@ -419,7 +418,7 @@ pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinSh
         if !ok {
             continue;
         }
-        let fk_att = ((pg_fields::var_info(fk.cast()) >> 16) & 0xffff) as i16;
+        let fk_att = ((pg_fields::var_info(planner_node(&fk.cast_mut().cast())) >> 16) & 0xffff) as i16;
         let fk_tm = native_ast::typmod(fk.cast())?;
         let mv = native::var_ptr(1, i64::from(fk_att) as u64, u64::from(fk_t), fk_tm, u64::from(fk_c), 0)?;
         let te = native::state_ptr(mv, 8, 1, c"key".as_ptr() as *mut PgNode, 0)?;
@@ -430,12 +429,8 @@ pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinSh
             own.perminfoindex = 1;
         }
         let rte = own.into_raw().cast::<PgNode>();
-        let q = single_rel_query_impl(
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rte) },
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(perms.cast()) },
-            qn,
-            tl,
-        )?;
+        let q =
+            single_rel_query_impl(unsafe { PgRef::from_raw(rte) }, unsafe { PgRef::from_raw(perms.cast()) }, qn, tl)?;
         let sub = planner::plan_subquery(live_root, q, c"keys")?;
         let kp = planner::final_path(sub, false)?.map_or(ptr::null_mut(), |path| path.as_ptr());
         let kpw = native::path_facts_raw(kp)?;
@@ -515,7 +510,7 @@ fn push_key_to_leaves(
     let tle_ex = expr.as_ptr().cast::<sift_abi::PgNode>();
     let plan = p.as_ptr().cast();
     let (lt, rt) = (p.lefttree(), p.righttree());
-    match node_tag(crate::pg::planner_node(&plan)) {
+    match node_tag(planner_node(&plan)) {
         DIM_TAG_SUBQUERY_SCAN => {
             let sub = p.cast::<sys::SubqueryScan>().and_then(|sq| sq.subplan());
             push_key_to_leaves(sub, col_idx, fact, fatt)
@@ -540,8 +535,8 @@ fn push_key_to_leaves(
             if jt != JOIN_INNER && jt != JOIN_SEMI {
                 return Ok(false);
             }
-            if node_tag(crate::pg::planner_node(&tle_ex.cast())) == TAG_VAR {
-                let vv = pg_fields::var_info(tle_ex.cast());
+            if node_tag(planner_node(&tle_ex.cast())) == TAG_VAR {
+                let vv = pg_fields::var_info(planner_node(&tle_ex.cast()));
                 let vno = (vv & 0xffff) as u32;
                 let vatt = ((vv >> 16) & 0xffff) as i16;
                 let (inner_var, outer_var, _) = pg_special_vars();
@@ -560,19 +555,21 @@ fn push_key_to_leaves(
             Ok(false)
         }
         TAG_SEQ_SCAN | TAG_INDEX_SCAN | TAG_INDEX_ONLY_SCAN | DIM_TAG_BITMAP_HEAP_SCAN => {
-            let dt = expr_type(crate::pg::planner_node(&tle_ex.cast()))?;
+            let dt = expr_type(planner_node(&tle_ex.cast()))?;
             let dc = native_ast::collation(tle_ex.cast())? as u32;
             let mut ex: *mut PgNode = ptr::null_mut();
             let sa = fact_key_list(fact, fatt)?.as_ptr().cast::<sift_abi::PgNode>().cast_const();
             if !sa.is_null() {
                 let sa_args = u64_ptr::<PgNode>(native_ast::scalar_args(sa.cast()));
-                let a0 = list_first(crate::pg::planner_list(&sa_args.cast())).as_ptr().cast::<sift_abi::PgNode>();
-                if dt == pg_fields::var_type(a0.cast()) as u32 && dc == pg_fields::var_collation(a0.cast()) as u32 {
+                let a0 = list_first(planner_list(&sa_args.cast())).as_ptr().cast::<sift_abi::PgNode>();
+                if dt == pg_fields::var_type(planner_node(&a0.cast())) as u32
+                    && dc == pg_fields::var_collation(planner_node(&a0.cast())) as u32
+                {
                     let pair = native::expression_ptr(
                         crate::plan::pb::pg_copy_ref(expr)?.as_ptr().cast(),
                         13,
                         crate::plan::host::pg::ast_copy(
-                            list_nth(crate::pg::planner_list(&sa_args.cast()), 1).as_ptr().cast::<sift_abi::PgNode>(),
+                            list_nth(planner_list(&sa_args.cast()), 1).as_ptr().cast::<sift_abi::PgNode>(),
                         )?,
                     )?;
                     ex = native::copy_index_ptr(sa.cast_mut(), 0, pair, ptr::null_mut(), 0)?;
@@ -586,21 +583,17 @@ fn push_key_to_leaves(
                     };
                     let (l, r) = (l.as_ptr().cast(), r.as_ptr().cast());
                     let cl = item.clause().as_ptr().cast::<sift_abi::PgNode>();
-                    let (v, k) = if node_tag(crate::pg::planner_node(&l)) == TAG_VAR
-                        && node_tag(crate::pg::planner_node(&r)) == TAG_CONST
-                    {
+                    let (v, k) = if node_tag(planner_node(&l)) == TAG_VAR && node_tag(planner_node(&r)) == TAG_CONST {
                         (l, r)
-                    } else if node_tag(crate::pg::planner_node(&r)) == TAG_VAR
-                        && node_tag(crate::pg::planner_node(&l)) == TAG_CONST
-                    {
+                    } else if node_tag(planner_node(&r)) == TAG_VAR && node_tag(planner_node(&l)) == TAG_CONST {
                         (r, l)
                     } else {
                         continue;
                     };
-                    let vv = pg_fields::var_info(v.cast());
-                    let vt = pg_fields::var_type(v.cast()) as u32;
-                    let vc = pg_fields::var_collation(v.cast()) as u32;
-                    if (pg_fields::const_info(k.cast()) >> 32) != 0
+                    let vv = pg_fields::var_info(planner_node(&v.cast()));
+                    let vt = pg_fields::var_type(planner_node(&v.cast())) as u32;
+                    let vc = pg_fields::var_collation(planner_node(&v.cast())) as u32;
+                    if (pg_fields::const_info(planner_node(&k.cast())) >> 32) != 0
                         || (vv & 0xffff) as u32 != fid
                         || ((vv >> 16) & 0xffff) as i16 != fatt
                         || ((vv >> 32) & 0xffff) != 0

@@ -2,6 +2,7 @@ use super::{SAGG_COUNT_ROWS, SAGG_SRC_ATTR, cstring_lossy, pg_list_len, pg_list_
 use crate::abi::consts::RTE_SUBQUERY;
 use crate::hooks::{pg_fields, sift_agg_spec_fold_set};
 use crate::pg::planner_ints;
+use crate::pg::planner_node;
 use crate::plan::consts::{RTE_FUNCTION_ID as RTE_FUNCTION, SIFT_AGG_JTYPE_VATT_ATTNO as SIFT_AGG_JTYPE_VATT};
 use crate::plan::node::ca::{self, DeparseContext, Request, RewriteSrc};
 use crate::plan::node::snapshot;
@@ -385,7 +386,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             let (_, tlist, _) = snapshot::custom_scan(css_ref)?;
             let dpctx = ca::context(DeparseContext::Plan(es_ref, css_ref, PgListRef::from_raw(ancestors.cast())))?;
             Explain(&*es).text("Strategy", if spec.keys.is_empty() { "Plain" } else { "Hashed" })?;
-            if spec.affine || pg_list_len(crate::pg::planner_node(&tlist.cast()))? < spec.keys.len() {
+            if spec.affine || pg_list_len(planner_node(&tlist.cast()))? < spec.keys.len() {
                 return Ok(());
             }
             let oid0 = spec.source_relid(0);
@@ -393,7 +394,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             let mut keys = Vec::new();
             let targets = list_iter_ptr::<PgNode>(tlist.cast());
             for (i, (col, tle)) in spec.keys.iter().zip(targets).enumerate() {
-                let e = pg_fields::target_expr(tle as *const _);
+                let e = pg_fields::target_expr(planner_node(&tle.cast())).as_ptr();
                 let mut comp = col.derive > 0;
                 for bin in spec.bin.iter().take(spec.nbins.max(0) as usize) {
                     if !comp && bin.key == i as i32 {
@@ -401,7 +402,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
                     }
                 }
                 let e_ref = PgRef::<Node>::from_raw(e.cast());
-                let is_var = pg_fields::tag(e as *const _) == 1;
+                let is_var = pg_fields::tag(planner_node(&e.cast())) == 1;
                 let has_vars = if comp && spec.ext.is_null() && !is_var {
                     e_ref.map_or(Ok::<_, SiftError>(false), |er| Ok(ca::step(false, er)?.1.is_some()))?
                 } else {
@@ -478,7 +479,7 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
             let mut labels = PgListBuf::<PgRef<'_, c_char>>::new_in(context(ptr::null_mut()));
             for key in PgListRef::<Node>::from_raw(keys.cast()).iter().flatten() {
                 let e_ref = ca::change_var(key, varno)?;
-                let s = if pg_fields::tag(e_ref.as_ptr().cast()) == 1 {
+                let s = if pg_fields::tag(planner_node(&e_ref.as_ptr().cast())) == 1 {
                     deparse_expr(e_ref, dpctx, false, None)?
                 } else {
                     explain_computed_key(e_ref, dpctx)?
@@ -522,3 +523,5 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
         });
     }
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt as _;

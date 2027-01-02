@@ -1,6 +1,6 @@
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use crate::hooks::{sift_agg_explain_scan_stats, sift_mem_end, sift_mem_init_sub, sift_mem_used};
-use crate::pg::{node_ptr, node_raw, opt_abi, planner_list, planner_node};
+use crate::pg::{node_ptr, opt_abi, planner_list, planner_node};
 use crate::plan::abi::scope::CSiftScopeWeights;
 use crate::plan::abi::star::{SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI};
 use crate::plan::host::client;
@@ -72,7 +72,7 @@ pub fn push_plan_path<'pg>(
         let sp = &*spec_ptr;
         let mut custom_exprs = ptr::null_mut::<PgNode>();
         crate::plan::rewrites::path_build::spec_collect_params_impl(sp, &mut |v| {
-            custom_exprs = node_raw(crate::plan::bridge::pg::lappend(
+            custom_exprs = PgRefOpt::as_ptr(crate::plan::bridge::pg::lappend(
                 PgListRef::from_raw(custom_exprs.cast()),
                 u64_p(v.as_ptr()),
             )?);
@@ -290,7 +290,7 @@ fn push_scan(
             1,
         )?[0];
         let quals = crate::plan::host::pg::copy_list(spec.indexqual.cast())?;
-        spec.indexqual = crate::plan::host::pg::append(quals, crate::pg::node_ptr(q))?.cast();
+        spec.indexqual = crate::plan::host::pg::append(quals, node_ptr(q))?.cast();
     } else {
         spec.scope_weights = &weights;
     }

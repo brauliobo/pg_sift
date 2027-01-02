@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::tagged;
 use crate::pg::{NodeOpt, borrow_node, opt_abi, planner_node};
 use crate::plan::cte::leaf;
 use crate::plan::fields::{child, field, list_node, required, set_fields, set_node, typed};
@@ -99,7 +100,7 @@ pub(super) fn rewrite_tag(node: NodeOpt<'_>, strip: bool) -> Result<NodeInfo<Nod
     if expressions::is_not(current)? != 0 {
         return Ok(NodeInfo { tag: 14, node: expressions::not_arg(current)? });
     }
-    let tag = match node_tags(n).1 {
+    let tag = match node_tags(unsafe { borrow_node(n) }).1 {
         NK_QUERY => 1,
         NK_RTE => 2,
         NK_VAR => 3,
@@ -198,7 +199,7 @@ pub(super) fn var_head(var: NodeOpt<'_>) -> VarHead<NodeOpt<'_>> {
     }
 }
 pub(super) fn rewrite_operator(node: NodeOpt<'_>) -> Result<OpHead<NodeOpt<'_>>, SiftError> {
-    let args = crate::pg::tagged(node).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args()));
+    let args = tagged(node).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args()));
     let cells = node_list(args);
     let opno = read::op_no(node.as_ptr()) as u32;
     let hashjoin = cells.len() == 2 && {
@@ -247,15 +248,14 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
                 return Ok(WalkCtrl::Stop);
             }
             if k == NK_QUERY
-                || (k == NK_OP
-                    && crate::pg::tagged(n).and_then(|n| n.operator()).map(|(_, op)| op).is_some_and(|v| v.opretset()))
+                || (k == NK_OP && tagged(n).and_then(|n| n.operator()).map(|(_, op)| op).is_some_and(|v| v.opretset()))
             {
                 bad = true;
                 return Ok(WalkCtrl::Stop);
             }
             if k == NK_FUNC && field!(n, FuncExpr, funcretset) {
                 let na = node_list(child!(n, FuncExpr, args)).len();
-                let id = read::func_id(crate::pg::tagged(n).and_then(|node| node.cast())) as u32;
+                let id = read::func_id(tagged(n).and_then(|node| node.cast())) as u32;
                 let ok = (na == 2
                     && matches!(
                         id,
@@ -294,7 +294,7 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
                 return Ok(Some(None));
             }
             let a = n.as_ptr();
-            if node_tags(a).1 != NK_VAR {
+            if node_tags(n).1 != NK_VAR {
                 return Ok(None);
             }
             let att = read::var_attno(a) as i32;
@@ -352,7 +352,7 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
             return Ok((true, 1, 0));
         }
         use read::const_value;
-        let [a, b, c] = [start, stop, step].map(|n| const_value(crate::pg::tagged(n).and_then(|node| node.cast())));
+        let [a, b, c] = [start, stop, step].map(|n| const_value(tagged(n).and_then(|node| node.cast())));
         let sign = if step.is_none() { 1 } else { pg::numeric_compare(c, 0, 0)? as i32 };
         Ok((false, sign, pg::numeric_compare(a, b, 0)? as i32))
     }
@@ -403,7 +403,7 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
         rti: i32,
         keep_varno: i32,
     ) -> Result<Option<NodeOpt<'pg>>, SiftError> {
-        if target.is_none() || read::tle_resjunk(crate::pg::tagged(target).and_then(|node| node.cast())) != 0 {
+        if target.is_none() || read::tle_resjunk(tagged(target).and_then(|node| node.cast())) != 0 {
             return Ok(None);
         }
         let cells = node_list(rows);
@@ -493,7 +493,7 @@ pub fn run_series_nonempty_direct<'pg>(
 ) -> Result<bool, SiftError> {
     let outer = pg_list_from(outer.iter().copied())?;
     let ok = run_series_nonempty_ex(host, q, outer, SPINE_NONEMPTY, None)?;
-    p_list_free(outer.as_ptr());
+    p_list_free(outer);
     Ok(ok)
 }
 pub fn run_series_column_ref_rs<'pg>(

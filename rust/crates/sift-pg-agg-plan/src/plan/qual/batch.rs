@@ -1,6 +1,7 @@
 use crate::abi::consts::{SIFT_AGG_JF8_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT};
 use crate::hooks::{pg_children_iter, pg_fields, pg_list};
 use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node};
+use crate::pg::{planner_list, u64_const};
 use crate::plan::abi::unnest::CSiftAggInCol;
 pub use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
 use crate::plan::consts::SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM;
@@ -151,9 +152,8 @@ fn pgqual_open_expr<'pg>(
         };
         *slot = CSiftAggPgIn { typid: vt, scale: sc };
     }
-    let renum = pgexpr_renumber(e.as_ptr(), SIFT_AGG_BQ_RELID, 0, vars.as_ptr().cast())?;
-    unsafe { PgRef::from_raw(crate::plan::expr::compile::pgexpr_open(cx, ps, node_ptr(renum), &pin[..vars.len()])?) }
-        .ok_or_else(|| SiftError::invariant("missing batch expression"))
+    let renum = pgexpr_renumber(Some(e), SIFT_AGG_BQ_RELID, 0, vars)?;
+    crate::plan::expr::compile::pgexpr_open(cx, ps, unsafe { PgRef::from_raw(node_ptr(renum)) }, &pin[..vars.len()])
 }
 fn pgqual_conj<'a>(quals: PgListRef<'a, PgNode>) -> Result<(PgRef<'a, PgNode>, PgListRef<'a, sys::Var>), SiftError> {
     let cp = ast::copy_list(quals.as_ptr().cast())?.cast::<PgList>();
@@ -163,7 +163,7 @@ fn pgqual_conj<'a>(quals: PgListRef<'a, PgNode>) -> Result<(PgRef<'a, PgNode>, P
         return Err(SiftError::invalid("the batch quals of the aggregate scan read too many columns"));
     }
     // SAFETY: `explicit` just made the conjunction and `expr_collect_vars` the list of its `Var` nodes.
-    let (expr, vars) = unsafe { (PgRef::from_raw(node_ptr(e)), PgListRef::from_raw(crate::pg::u64_const(vars))) };
+    let (expr, vars) = unsafe { (PgRef::from_raw(node_ptr(e)), PgListRef::from_raw(u64_const(vars))) };
     Ok((expr.ok_or_else(|| SiftError::invariant("no batch qual conjunction"))?, vars))
 }
 pub fn pgqual_open<'pg>(
@@ -194,15 +194,21 @@ pub fn pgqual_filter(q: &RustPgQual<'_>, bs: &mut CSiftBatchSel, src: &[PgRef<'_
     if bs.n_active == 0 {
         return Ok(());
     }
-    let mut inputs = [ptr::null::<CSiftVec>(); MAX_COLS];
     let columns = &src[..q.input_width];
-    for (i, &sl) in q.slots.iter().enumerate() {
-        inputs[i] = columns[sl].as_ptr();
-    }
+    let mut inputs;
+    let inputs = if let Some(&first) = columns.first() {
+        inputs = [first; MAX_COLS];
+        for (i, &slot) in q.slots.iter().enumerate() {
+            inputs[i] = columns[slot];
+        }
+        &inputs[..q.slots.len()]
+    } else {
+        &[]
+    };
     // SAFETY: `q.x` is owned by `q` and `inputs` covers `q.x.nin` live vectors.
     let expr = unsafe {
         let expr = &mut *q.x.as_ptr();
-        evaluate(expr, inputs.as_ptr(), bs)?;
+        evaluate(expr, inputs, bs)?;
         expr
     };
     apply_pgqual_bool_mask(bs, &expr.isnull, &expr.vals);
@@ -221,7 +227,7 @@ pub fn pgqual_plan_ok(root: NodeOpt<'_>, inp: &CSiftAggInput, clause: u64) -> Re
     }
     let mut sc = *inp;
     // SAFETY: `expr_collect_vars` just made the list of `Var` nodes.
-    let vars: PgListRef<'_, sys::Var> = unsafe { PgListRef::from_raw(crate::pg::u64_const(vars)) };
+    let vars: PgListRef<'_, sys::Var> = unsafe { PgListRef::from_raw(u64_const(vars)) };
     for v in vars.iter().flatten() {
         if pgqual_add_col(&mut sc, v)? < 0 {
             return Ok(false);
@@ -235,8 +241,8 @@ fn tree_reads_numeric(root: u64) -> Result<bool, SiftError> {
     }
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
-        if pg_fields::tag(n as *const _) == TAG_VAR
-            && (pg_fields::var_type(n as *const _) as u32) == NUMERICOID
+        if pg_fields::tag(planner_node(&node_ptr(n))) == TAG_VAR
+            && (pg_fields::var_type(planner_node(&node_ptr(n))) as u32) == NUMERICOID
             && (native_ast::typmod(n as *const _)? as i32) >= 0
         {
             return Ok(true);
@@ -253,8 +259,8 @@ fn tree_reads_raising(root: u64) -> Result<bool, SiftError> {
     }
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
-        if pg_fields::tag(n as *const _) == TAG_VAR {
-            let att = ((pg_fields::var_info(n as *const _) >> 16) & 0xffff) as i16;
+        if pg_fields::tag(planner_node(&node_ptr(n))) == TAG_VAR {
+            let att = ((pg_fields::var_info(planner_node(&node_ptr(n))) >> 16) & 0xffff) as i16;
             if vatt_raises(i32::from(att)) {
                 return Ok(true);
             }
@@ -292,14 +298,14 @@ pub fn bq_clause_stage_impl(inp: &CSiftAggInput, clause: u64) -> Result<c_int, S
     Ok(bq_clause_stage(has_t, step_pos, has_pgx, mach))
 }
 fn null_test_arg<'a>(n: NodeOpt<'a>) -> Result<Option<(u64, NodeOpt<'a>)>, SiftError> {
-    if n.is_none() || pg_fields::tag(n.as_ptr()) != TAG_NULLTEST {
+    if n.is_none() || pg_fields::tag(planner_node(&n.as_ptr().cast())) != TAG_NULLTEST {
         return Ok(None);
     }
     let nf = native_ast::null_test(n.as_ptr());
     if ((nf >> 8) & 1) != 0 {
         return Ok(None);
     }
-    let arg = pg_fields::strip(native_ast::null_arg(n.as_ptr()) as *const _);
+    let arg = pg_fields::strip(planner_node(&node_ptr(native_ast::null_arg(n.as_ptr())))).as_ptr();
     // SAFETY: the argument is a part of the node.
     Ok(Some((nf & 0xff, unsafe { PgRef::from_raw(arg) })))
 }
@@ -308,9 +314,9 @@ pub fn eval_null_test(guard: NodeOpt<'_>, params: NodeOpt<'_>) -> Result<Option<
         return Ok(None);
     };
     let arg = arg.as_ptr().cast_const();
-    let tag = pg_fields::tag(arg);
+    let tag = pg_fields::tag(planner_node(&arg.cast_mut().cast()));
     if tag == TAG_CONST {
-        let isnull = (pg_fields::const_info(arg) >> 32) != 0;
+        let isnull = (pg_fields::const_info(planner_node(&arg.cast_mut().cast())) >> 32) != 0;
         return Ok(Some(qual_eval_null_test(tt == IS_NULL_TEST, isnull)));
     }
     if tag == TAG_PARAM && (native_ast::param(arg) & 0xff) == PARAM_EXTERN {
@@ -329,12 +335,12 @@ pub fn sq_text_clause(clause: NodeOpt<'_>, relid: u64) -> Result<bool, SiftError
     {
         return Ok(false);
     }
-    for i in 0..(pg_fields::length(vars.cast_const()) as i64) {
-        let v = pg_fields::nth(vars.cast_const(), i).cast_const();
-        let vp = pg_fields::var_info(v);
+    for i in 0..(planner_list(&vars.cast()).len() as i64) {
+        let v = opt_abi(planner_list(&vars.cast()).get((i) as usize)).as_ptr().cast_const();
+        let vp = pg_fields::var_info(planner_node(&v.cast_mut().cast()));
         let vno = vp & 0xffff;
         let vls = (vp >> 32) & 0xffff;
-        let vt = pg_fields::var_type(v) as u32;
+        let vt = pg_fields::var_type(planner_node(&v.cast_mut().cast())) as u32;
         if vno != relid || vls != 0 || (vt != TEXTOID && vt != VARCHAROID) {
             return Ok(false);
         }
@@ -427,7 +433,7 @@ pub fn bq_pg_clauses<'a>(ix: NodeOpt<'_>, vqual: PgListRef<'a, Node>) -> Result<
             pg.push(c_u);
         }
     }
-    Ok(unsafe { PgListRef::from_raw(crate::pg::u64_const(pg_list(&pg)?)) })
+    Ok(unsafe { PgListRef::from_raw(u64_const(pg_list(&pg)?)) })
 }
 pub fn bq_open_rs<'a>(
     cx: PgRef<'a, PgNode>,
@@ -499,7 +505,7 @@ pub fn qual_private_strategy_rs(opno: u32, opfamily: u32) -> Result<c_int, SiftE
 }
 pub fn qual_like_exact(pattern: PgRef<'_, PgNode>) -> Result<bool, SiftError> {
     let pat = pattern.as_ptr();
-    let ci = pg_fields::const_info(pat.cast_const());
+    let ci = pg_fields::const_info(planner_node(&pat.cast()));
     if (ci >> 32) != 0 || ast::pg_layout()? == 0 {
         return Ok(false);
     }
@@ -519,10 +525,13 @@ pub fn qual_scankeys<'a>(
     let (mut std_l, mut own_l) = (Vec::new(), Vec::new());
     for clause in quals.iter() {
         let q = clause.as_ptr().cast::<PgNode>();
-        if pg_fields::tag(q.cast_const()) == TAG_OPEXPR {
-            let opno = pg_fields::operator(q.cast_const()) as u32;
-            let a0 = pg_fields::nth(pg_fields::op_args(q.cast_const()).cast_const(), 0);
-            let vatt = ((pg_fields::var_info(a0.cast_const()) >> 16) & 0xffff) as i16;
+        if pg_fields::tag(planner_node(&q.cast())) == TAG_OPEXPR {
+            let opno = pg_fields::operator(crate::pg::planner_operator(&q.cast())) as u32;
+            let a0 = opt_abi(
+                planner_list(&pg_fields::op_args(crate::pg::planner_operator(&q.cast())).as_ptr().cast()).get(0),
+            )
+            .as_ptr();
+            let vatt = ((pg_fields::var_info(planner_node(&a0.cast())) >> 16) & 0xffff) as i16;
             if crate::plan::s1::qual::operator_strategy(index, u64::from(opno), i64::from(vatt))? == 0 {
                 own_l.push(opt_abi(clause));
                 continue;
@@ -559,12 +568,13 @@ pub fn qual_scankeys<'a>(
     Ok((keys, at, rt, nrt))
 }
 pub fn qual_optional_param<'a>(cl: NodeOpt<'a>) -> Result<(NodeOpt<'a>, NodeOpt<'a>), SiftError> {
-    if pg_fields::tag(cl.as_ptr()) != TAG_BOOLEXPR || native_ast::bool_kind(cl.as_ptr()) != OR_EXPR {
+    if pg_fields::tag(planner_node(&cl.as_ptr().cast())) != TAG_BOOLEXPR
+        || native_ast::bool_kind(cl.as_ptr()) != OR_EXPR
+    {
         return Ok((None, None));
     }
     // SAFETY: the arguments of a live `BoolExpr` are a list of its expressions.
-    let args: PgListRef<'a, PgNode> =
-        unsafe { PgListRef::from_raw(crate::pg::u64_const(native_ast::bool_args(cl.as_ptr()))) };
+    let args: PgListRef<'a, PgNode> = unsafe { PgListRef::from_raw(u64_const(native_ast::bool_args(cl.as_ptr()))) };
     if args.len() != 2 {
         return Ok((None, None));
     }
@@ -573,7 +583,7 @@ pub fn qual_optional_param<'a>(cl: NodeOpt<'a>) -> Result<(NodeOpt<'a>, NodeOpt<
         Ok(matches!(
             null_test_arg(x)?,
             Some((_, arg))
-                if pg_fields::tag(arg.as_ptr()) == TAG_PARAM
+                if pg_fields::tag(planner_node(&arg.as_ptr().cast())) == TAG_PARAM
                     && (native_ast::param(arg.as_ptr()) & 0xff) == PARAM_EXTERN
         ))
     };
@@ -634,8 +644,8 @@ pub fn split_quals_columns(in_ptr: NodeOpt<'_>, sq: NodeOpt<'_>) -> Result<(), S
     for clause in crate::plan::s1::qual::aggsplitquals_text(sq).iter().flatten() {
         let tq = clause.as_ptr();
         let vars = ast::var_clause(tq, 0)?.cast::<PgList>();
-        for j in 0..(pg_fields::length(vars.cast_const()) as i64) {
-            let v = pg_fields::nth(vars.cast_const(), j);
+        for j in 0..(planner_list(&vars.cast()).len() as i64) {
+            let v = opt_abi(planner_list(&vars.cast()).get((j) as usize)).as_ptr();
             if (crate::plan::s1::qual::input_add_text(in_ptr, unsafe { PgRef::from_raw(v) })? as i64 as i32) < 0 {
                 return Err(SiftError::invalid("the source decodes the text columns of its quals"));
             }

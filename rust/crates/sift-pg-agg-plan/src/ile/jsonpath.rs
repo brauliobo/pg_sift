@@ -48,29 +48,32 @@ impl<'p> PathItem<'p> {
     }
 
     pub(super) fn next(&self) -> Result<Option<Self>, SiftError> {
-        Self::read(|out| unsafe { sys::jspGetNext(ptr::from_ref(&self.0).cast_mut(), out) })
+        let mut item = self.0;
+        Self::read(|out| unsafe { sys::jspGetNext(&mut item, out) })
     }
 
-    fn child(&self, get: impl FnOnce(&JsonPathItem, &mut JsonPathItem)) -> Result<Self, SiftError> {
+    fn child(&self, get: impl FnOnce(&mut JsonPathItem, &mut JsonPathItem)) -> Result<Self, SiftError> {
         let mut child = Self::empty();
-        guard(|| get(&self.0, &mut child.0))?;
+        let mut item = self.0;
+        guard(|| get(&mut item, &mut child.0))?;
         Ok(child)
     }
 
     pub(super) fn arg(&self) -> Result<Self, SiftError> {
-        self.child(|parent, out| unsafe { sys::jspGetArg(ptr::from_ref(parent).cast_mut(), out) })
+        self.child(|parent, out| unsafe { sys::jspGetArg(parent, out) })
     }
 
     pub(super) fn args(&self) -> Result<(Self, Self), SiftError> {
         Ok((
-            self.child(|parent, out| unsafe { sys::jspGetLeftArg(ptr::from_ref(parent).cast_mut(), out) })?,
-            self.child(|parent, out| unsafe { sys::jspGetRightArg(ptr::from_ref(parent).cast_mut(), out) })?,
+            self.child(|parent, out| unsafe { sys::jspGetLeftArg(parent, out) })?,
+            self.child(|parent, out| unsafe { sys::jspGetRightArg(parent, out) })?,
         ))
     }
 
     pub(super) fn bytes(&self) -> Result<&[u8], SiftError> {
         let mut len = 0;
-        let value = guard(|| unsafe { sys::jspGetString(ptr::from_ref(&self.0).cast_mut(), &mut len) })?;
+        let mut item = self.0;
+        let value = guard(|| unsafe { sys::jspGetString(&mut item, &mut len) })?;
         Ok(unsafe { crate::guard::opt_slice(value.cast(), len as usize) })
     }
 }
@@ -99,7 +102,8 @@ pub(super) fn path_literal(
     if next > 0 {
         return Ok(None);
     }
-    let item = ptr::from_ref(item).cast_mut();
+    let mut input = *item;
+    let item = &mut input;
     Ok(guard(|| unsafe {
         let mut len = 0;
         match u64::from(kind) {
@@ -120,8 +124,9 @@ pub(super) fn path_literal(
 }
 
 pub(super) fn path_key(item: &JsonPathItem) -> Result<Option<PgRef<'_, c_char>>, SiftError> {
+    let mut item = *item;
     if u64::from(item.type_.0) == JPI_CURRENT
-        && let Some(key) = PathItem::read(|out| unsafe { sys::jspGetNext(ptr::from_ref(item).cast_mut(), out) })?
+        && let Some(key) = PathItem::read(|out| unsafe { sys::jspGetNext(&mut item, out) })?
         && key.kind() == JPI_KEY
         && !key.has_next()
     {

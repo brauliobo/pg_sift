@@ -14,26 +14,32 @@ pub fn sift_rs_agg_cold_share(pages: f64, params: &SiftRsPbCostParams) -> f64 {
     let p = PgCostParams::from(*params);
     cold_share(pages, &p)
 }
-fn eval_cost_or_workers(
+#[derive(Debug)]
+pub enum Workers {
+    Fixed(c_int),
+    ChooseUpTo(c_int),
+}
+pub fn evaluate_cost(
+    workers: Workers,
     inputs: Option<&SiftCostInputs>,
     params: &SiftRsPbCostParams,
     selectivity: f64,
     is_preagg: bool,
     is_streaming: bool,
     fixed_cost: f64,
-    workers_arg: c_int,
-    choose: bool,
-    startup_out: Option<&mut f64>,
-    total_out: Option<&mut f64>,
+    (startup_out, total_out): (Option<&mut f64>, Option<&mut f64>),
 ) -> c_int {
     let Some(inp) = inputs else { return 0 };
     let (ci, pp) = (CostInputs::from(*inp), PgCostParams::from(*params));
-    let (w, startup, total) = if choose {
-        let ch = choose_workers(&ci, &pp, selectivity, is_preagg, is_streaming, fixed_cost, workers_arg);
-        (ch.workers, ch.startup, ch.total)
-    } else {
-        let pair = estimate_cost(&ci, &pp, selectivity, is_preagg, is_streaming, fixed_cost, workers_arg);
-        (workers_arg, pair.startup, pair.total)
+    let (w, startup, total) = match workers {
+        Workers::ChooseUpTo(workers_arg) => {
+            let ch = choose_workers(&ci, &pp, selectivity, is_preagg, is_streaming, fixed_cost, workers_arg);
+            (ch.workers, ch.startup, ch.total)
+        }
+        Workers::Fixed(workers_arg) => {
+            let pair = estimate_cost(&ci, &pp, selectivity, is_preagg, is_streaming, fixed_cost, workers_arg);
+            (workers_arg, pair.startup, pair.total)
+        }
     };
     if let Some(out) = startup_out {
         *out = startup;
@@ -42,86 +48,6 @@ fn eval_cost_or_workers(
         *out = total;
     }
     w
-}
-#[derive(Debug)]
-pub struct SiftRsAggEstimateCostArgs<'a0> {
-    pub inputs: *const SiftCostInputs,
-    pub params: &'a0 SiftRsPbCostParams,
-    pub selectivity: f64,
-    pub is_preagg: bool,
-    pub is_streaming: bool,
-    pub fixed_cost: f64,
-    pub n_workers: c_int,
-    pub startup_out: *mut f64,
-    pub total_out: *mut f64,
-}
-pub unsafe fn sift_rs_agg_estimate_cost(
-    SiftRsAggEstimateCostArgs {
-        inputs,
-        params,
-        selectivity,
-        is_preagg,
-        is_streaming,
-        fixed_cost,
-        n_workers,
-        startup_out,
-        total_out,
-    }: SiftRsAggEstimateCostArgs<'_>,
-) {
-    let _ = unsafe {
-        eval_cost_or_workers(
-            inputs.as_ref(),
-            params,
-            selectivity,
-            is_preagg,
-            is_streaming,
-            fixed_cost,
-            n_workers,
-            false,
-            startup_out.as_mut(),
-            total_out.as_mut(),
-        )
-    };
-}
-#[derive(Debug)]
-pub struct SiftRsAggChooseWorkersArgs<'a0> {
-    pub inputs: *const SiftCostInputs,
-    pub params: &'a0 SiftRsPbCostParams,
-    pub selectivity: f64,
-    pub is_preagg: bool,
-    pub is_streaming: bool,
-    pub fixed_cost: f64,
-    pub max_workers: c_int,
-    pub startup_out: *mut f64,
-    pub total_out: *mut f64,
-}
-pub unsafe fn sift_rs_agg_choose_workers(
-    SiftRsAggChooseWorkersArgs {
-        inputs,
-        params,
-        selectivity,
-        is_preagg,
-        is_streaming,
-        fixed_cost,
-        max_workers,
-        startup_out,
-        total_out,
-    }: SiftRsAggChooseWorkersArgs<'_>,
-) -> c_int {
-    unsafe {
-        eval_cost_or_workers(
-            inputs.as_ref(),
-            params,
-            selectivity,
-            is_preagg,
-            is_streaming,
-            fixed_cost,
-            max_workers,
-            true,
-            startup_out.as_mut(),
-            total_out.as_mut(),
-        )
-    }
 }
 pub use sift_pg_col::host::types::card::SiftCardMcv;
 const _: () = assert!(size_of::<SiftCardMcv>() == 16);

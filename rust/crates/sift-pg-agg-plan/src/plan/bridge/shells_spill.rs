@@ -22,7 +22,7 @@ use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_agg_exec::spill::set::SpillPartitions;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::frame::global as pg_global;
+
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as pg_sys;
 /* ---- Grace Hash Join shells ---- */
@@ -116,31 +116,24 @@ pub unsafe fn sift_star_radix_stream_nulls(
     }
 }
 /* ---- jsonb_array_elements_text & array length AST helpers ---- */
-pub unsafe fn sift_agg_elems_rte(
+pub fn sift_agg_elems_rte(
     rtf: PgRef<'_, pg_sys::RangeTblFunction>,
     v: PgRef<'_, pg_sys::Node>,
     out: &mut CSiftAggElemRte,
-) -> bool {
-    let mut ok = false;
-    unsafe {
-        pg_global::call(|eb| {
-            let (mut n1, mut v0) = (0, 0);
-            let st = planner::sift_pg_plan_agg_unnest_array_rte(
-                v.as_ptr().cast(),
-                ptr::from_mut(out).cast(),
-                rtf.as_ptr().cast(),
-                &mut n1,
-                &mut v0,
-                eb,
-            );
-            if st.is_ok() {
-                out.r#fn = SAGG_E_ELEMS_TEXT;
-                ok = v0 as u32 == JSONBOID && n1 == 1;
-            }
-            st
-        });
-    }
-    ok
+) -> Result<bool, SiftError> {
+    let (mut n1, mut v0) = (0, 0);
+    crate::guard::call_host(|eb| unsafe {
+        planner::sift_pg_plan_agg_unnest_array_rte(
+            v.as_ptr().cast(),
+            ptr::from_mut(out).cast(),
+            rtf.as_ptr().cast(),
+            &mut n1,
+            &mut v0,
+            eb,
+        )
+    })?;
+    out.r#fn = SAGG_E_ELEMS_TEXT;
+    Ok(v0 as u32 == JSONBOID && n1 == 1)
 }
 pub unsafe fn sift_agg_elems_seed<'a>(
     leaves: &'a CSiftAggLeaves,

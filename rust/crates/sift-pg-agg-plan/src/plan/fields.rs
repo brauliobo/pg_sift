@@ -70,7 +70,7 @@ pub(crate) fn has_group_rte(query: PgRef<'_, sift_pg_sys::pg::Query>) -> bool {
 
 pub(crate) fn arraycoerce_arg(expr: NodeOpt<'_>) -> NodeOpt<'_> {
     let expr = expr?;
-    if crate::plan::cte::leaf::node_tags(expr.as_ptr()).1 != crate::plan::cte::leaf::NK_ACOERCE {
+    if crate::plan::cte::leaf::node_tags(Some(expr)).1 != crate::plan::cte::leaf::NK_ACOERCE {
         return None;
     }
     unsafe { PgRef::from_raw(sift_pg_sys::pg_arraycoerce_arg(expr.as_ptr().cast()).cast()) }
@@ -132,3 +132,13 @@ pub(crate) fn bitmap_plans(plan: PgRef<'_, sift_pg_sys::pg::Plan>) -> NodeOpt<'_
 #[cfg(feature = "testing")]
 #[path = "../../tests/plan/fields.rs"]
 mod tests;
+
+#[repr(C)]
+struct CPlannerParamItem {
+    r#type: sift_pg_sys::pg::NodeTag,
+    item: *mut sift_pg_sys::pg::Node,
+    param_id: i32,
+}
+pub(crate) fn param_id(item: PgRef<'_, sift_pg_sys::pg::Node>) -> i32 {
+    unsafe { (*item.as_ptr().cast::<CPlannerParamItem>()).param_id }
+}

@@ -376,16 +376,9 @@ pub fn exists_has_subplan_param_inner(n: Option<PgRef<'_, Node>>, params: PgIntL
             .map(|p| p.paramkind() == pg::ParamKind::PARAM_EXEC && params.iter().any(|id| id == p.paramid())))
     })
 }
-#[repr(C)]
-struct CPlannerParamItem {
-    r#type: pg::NodeTag,
-    item: *mut pg::Node,
-    param_id: i32,
-}
 fn outer_exec_param(root: PgRef<'_, pg::PlannerInfo>, id: i32) -> bool {
-    core::iter::successors(root.parent_root(), |r| r.parent_root()).any(|r| {
-        r.plan_params().iter().flatten().any(|p| unsafe { (*p.as_ptr().cast::<CPlannerParamItem>()).param_id == id })
-    })
+    core::iter::successors(root.parent_root(), |r| r.parent_root())
+        .any(|r| r.plan_params().iter().flatten().any(|p| crate::plan::fields::param_id(p) == id))
 }
 fn adopt_initplan_ok(
     root: PgRef<'_, pg::PlannerInfo>,

@@ -9,6 +9,7 @@ use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{TAG_VAR, list_first, list_len, node_tag, nodes_equal, opexpr_binary, u64_ptr};
 use crate::ile_pg_entry;
+use crate::pg::planner_node;
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
 use core::ffi::{c_int, c_void};
@@ -34,7 +35,7 @@ pub fn sift_agg_var_nonnull(root: Root<'_>, rel: Option<Rel<'_>>, var: PgRef<'_,
     }
     let rte = native::rte_ptr(root.as_ptr().cast::<sift_abi::HostPlannerInfo>().cast(), var.varno() as u64)?;
     let rfl = native_ast::rte_flags(rte.cast())?;
-    let relid = pg_fields::relid(rte.cast()) as u32;
+    let relid = pg_fields::relid(planner_node(&rte.cast())) as u32;
     if (rfl & 0xff) as u32 == RTE_RELATION
         && ((rfl >> 16) & 1) == 0
         && matches!(((rfl >> 8) & 0xff) as u32, RELKIND_RELATION | RELKIND_MATVIEW)
@@ -81,21 +82,20 @@ fn ukey_is(
     opf: u32,
     coll: u32,
 ) -> Result<bool, SiftError> {
-    let e = pg_fields::strip(key.expr.as_ptr().cast::<sift_abi::PgNode>());
+    let e = pg_fields::strip(planner_node(&key.expr.as_ptr().cast())).as_ptr();
     if e.is_null() {
         return Ok(false);
     }
     let matched = if attno != 0 {
-        if node_tag(crate::pg::planner_node(&e)) != TAG_VAR {
+        if node_tag(planner_node(&e)) != TAG_VAR {
             false
         } else {
-            let vv = pg_fields::var_info(e.cast());
+            let vv = pg_fields::var_info(planner_node(&e.cast()));
             (vv & 0xffff) as u32 == varno && ((vv >> 16) & 0xffff) as i16 == attno
         }
     } else {
-        let pe = pg_fields::strip(expr.as_ptr().cast::<sift_abi::PgNode>());
-        node_tag(crate::pg::planner_node(&e)) != TAG_VAR
-            && nodes_equal(crate::pg::planner_node(&e), crate::pg::planner_node(&pe))?
+        let pe = pg_fields::strip(planner_node(&expr.as_ptr().cast())).as_ptr();
+        node_tag(planner_node(&e)) != TAG_VAR && nodes_equal(planner_node(&e), planner_node(&pe))?
     };
     if !matched {
         return Ok(false);
@@ -344,21 +344,21 @@ pub fn query_one_row_at_most_impl(query: PgRef<'_, sys::Query>) -> Result<bool, 
     {
         return Ok(false);
     }
-    let rt = pg_fields::rtable(q.cast()).cast::<c_void>();
-    if list_len(crate::pg::planner_node(&rt.cast())) == 1 {
+    let rt = pg_fields::rtable(planner_node(&q.cast())).as_ptr().cast::<c_void>();
+    if list_len(planner_node(&rt.cast())) == 1 {
         let r0 = list_first(crate::pg::planner_list(&rt.cast())).as_ptr().cast::<sift_abi::PgNode>();
         if (native_ast::rte_flags(r0.cast())? & 0xff) as u32 == RTE_RESULT {
             return Ok(true);
         }
     }
     if ((fl >> 3) & 1) != 0 {
-        return Ok(pg_fields::groups(q.cast()).is_null());
+        return Ok(pg_fields::groups(planner_node(&q.cast())).as_ptr().cast::<sift_abi::PgList>().is_null());
     }
     let quals = u64_ptr::<PgNode>(native_ast::quals(q.cast()));
-    if !pg_fields::groups(q.cast()).is_null()
-        || !pg_fields::distinct(q.cast()).is_null()
+    if !pg_fields::groups(planner_node(&q.cast())).as_ptr().cast::<sift_abi::PgList>().is_null()
+        || !pg_fields::distinct(planner_node(&q.cast())).as_ptr().is_null()
         || ((fl >> 1) & 1) == 0
-        || list_len(crate::pg::planner_node(&rt.cast())) != 1
+        || list_len(planner_node(&rt.cast())) != 1
         || quals.is_null()
     {
         return Ok(false);
@@ -368,8 +368,8 @@ pub fn query_one_row_at_most_impl(query: PgRef<'_, sys::Query>) -> Result<bool, 
     if (rfl & 0xff) as u32 != RTE_RELATION || ((rfl >> 8) & 0xff) as u32 != RELKIND_RELATION {
         return Ok(false);
     }
-    let relid = pg_fields::relid(t.cast()) as u32;
-    let qlist = if node_tag(crate::pg::planner_node(&quals.cast())) == crate::ile::pg::TAG_LIST {
+    let relid = pg_fields::relid(planner_node(&t.cast())) as u32;
+    let qlist = if node_tag(planner_node(&quals.cast())) == crate::ile::pg::TAG_LIST {
         quals
     } else {
         u64_ptr::<PgNode>(native_ast::implicit(quals.cast())?)

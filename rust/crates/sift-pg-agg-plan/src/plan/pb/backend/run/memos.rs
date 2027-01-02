@@ -186,13 +186,22 @@ pub(crate) fn find_legs(
     generation: u64,
     legs: &mut [CSiftScopeLeg; 2],
 ) -> Result<(i32, bool), SiftError> {
-    *legs = Default::default();
-    let found = unsafe {
-        sift_pg_base::pg::pg_try_call(|| sift_scope_legs_find(index.as_ptr().cast(), scope, legs.as_mut_ptr().cast()))
-    }? as u64;
+    let (found_legs, found) = unsafe { sift_scope_legs_find(index, scope) }?;
+    *legs = found_legs.map(|leg| CSiftScopeLeg {
+        rel: leg.rel,
+        member: leg.member,
+        key: leg.key,
+        btree: leg.btree,
+        pred: leg.pred,
+        via_rel: leg.via_rel,
+        via_join: leg.via_join,
+        via_member: leg.via_member,
+        via_btree: leg.via_btree,
+        via_pred: leg.via_pred,
+    });
     let mut valid = false;
     call_host(|err| sift_ap_legs_memo_valid(generation, &mut valid, err))?;
-    Ok((found as i64 as i32, valid))
+    Ok((found, valid))
 }
 
 pub(crate) fn publish_legs(

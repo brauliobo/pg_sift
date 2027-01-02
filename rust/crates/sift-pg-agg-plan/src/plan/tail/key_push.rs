@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::u64_const;
 use crate::pg::{
     NodeOpt, borrow_node, node_ptr, opt_abi, planner_list, planner_node, planner_operator, required_node, tagged,
 };
@@ -176,7 +177,7 @@ impl<'pg> MarkHost for PgCteHost<'pg> {
         n: NodeOpt<'pg>,
         mut f: impl FnMut(&mut Self, NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError>,
     ) -> Result<NodeOpt<'pg>, SiftError> {
-        let kids = crate::plan::cte::tree::tree_children(n.as_ptr(), false, true, 0)?;
+        let kids = crate::plan::cte::tree::tree_children(n, false, true, 0)?;
         super::replace_kids(n, kids, &mut |k| f(self, k))
     }
     fn children(
@@ -185,7 +186,7 @@ impl<'pg> MarkHost for PgCteHost<'pg> {
         query: bool,
     ) -> Result<impl Iterator<Item = NodeOpt<'pg>> + use<'pg>, SiftError> {
         let skip = !query
-            && leaf::node_tags(n.as_ptr()).1 == 46
+            && leaf::node_tags(n).1 == 46
             && throwing::is_const_list(crate::pg::planner_node(&n.as_ptr().cast()));
         crate::plan::cte::tree::walk_children(if skip { None } else { n }, query, if query { 0 } else { 0x10 })
     }
@@ -271,7 +272,7 @@ fn presence_qual<'pg>(ap: &CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, Si
     let p = ptr::from_ref(ap).cast_mut();
     let is_bt = tag_of(typed(c)) == TAG_BOOL_TEST;
     let bt_type = if is_bt { read::boolean_test(typed(c)) as i32 } else { 0 };
-    let uk = cols::plan_unnest_keys_rs(p.cast())?;
+    let uk = cols::plan_unnest_keys_rs(unsafe { borrow_node(p) })?;
     let Some(has) = plan_presence_qual(!ap.xseed.is_null(), uk, is_bt, bt_type) else {
         return Ok(None);
     };
@@ -314,7 +315,7 @@ fn filter_qual<'pg>(ap: &mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, 
     if pq.is_some() {
         return Ok(pq);
     }
-    let jt = cols_api::plan_json_vars_or_test_rs(p.cast(), c.as_ptr() as usize as u64, true, true)?;
+    let jt = cols_api::plan_json_vars_or_test_rs(unsafe { borrow_node(p) }, c.as_ptr() as usize as u64, true, true)?;
     Ok(unsafe { borrow_node(index_qual_impl(ap, jt)?.as_ptr()) })
 }
 fn derived_qual<'pg>(ap: &mut CAggPlan, e: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
@@ -322,7 +323,7 @@ fn derived_qual<'pg>(ap: &mut CAggPlan, e: NodeOpt<'pg>) -> Result<NodeOpt<'pg>,
         return Ok(None);
     }
     let mut col = zero_col();
-    if !cols_api::pg_derived_col_rs(ptr::from_mut(ap).cast(), e.as_ptr(), false, &mut col)? {
+    if !cols_api::pg_derived_col_rs(ap, e, false, &mut col)? {
         return Ok(None);
     }
     let slot = upsert_fcol_rs(&mut ap.spec, &col);
@@ -350,7 +351,7 @@ fn run_filter_pt<'pg>(entry: u32, ap: &'pg mut CAggPlan, clause: u64) -> Result<
                 )?
                 .as_ptr() as usize as u64
             }
-            3 => out[0] = cols_api::plan_json_vars_or_test_rs(p.cast(), a, true, false)?,
+            3 => out[0] = cols_api::plan_json_vars_or_test_rs(ap.as_node_mut(), a, true, false)?,
             4 => {
                 out[0] = unsafe { unnest_test_qual_impl(&*p, PgRef::from_raw(node_ptr(a)))? }
                     .map_or(0, |q| q.as_ptr() as usize as u64)
@@ -412,14 +413,14 @@ pub fn tests_bool_qual_impl<'pg>(ap: &'pg mut CAggPlan, clause: u64) -> Result<c
     run_filter_pt(18, ap, clause)
 }
 pub fn compile_filter_impl(ap: &mut CAggPlan, mut filter: u64) -> Result<Option<i32>, SiftError> {
-    let (ok, nf) = placeholder_values_impl(Some(ap), filter)?;
+    let (ok, nf) = placeholder_values_impl(ap.as_node_mut(), filter)?;
     if !ok {
         return Ok(None);
     }
     filter = nf;
     let snap = CSiftAggCompileSnap::take(ap);
     let orig = filter;
-    filter = cols_api::plan_json_vars_or_test_rs(ptr::from_mut(ap).cast(), orig, false, true)?;
+    filter = cols_api::plan_json_vars_or_test_rs(ap.as_node_mut(), orig, false, true)?;
     let mut quals = run_filter_pt(19, ap, filter)?.as_ptr();
     let mut reg_res = if !quals.is_null() {
         crate::plan::host::pg::register_qual(ptr::from_mut(ap).cast(), quals)?
@@ -428,7 +429,7 @@ pub fn compile_filter_impl(ap: &mut CAggPlan, mut filter: u64) -> Result<Option<
     };
     if quals.is_null() || reg_res.ok == 0 {
         snap.restore(ap)?;
-        filter = cols_api::plan_json_vars_or_test_rs(ptr::from_mut(ap).cast(), orig, false, true)?;
+        filter = cols_api::plan_json_vars_or_test_rs(ap.as_node_mut(), orig, false, true)?;
         let filter_node = crate::pg::node_ptr(filter);
         let dq = derived_qual(ap, crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&filter_node)))?;
         quals = if dq.is_some() { list_make1(dq.as_ptr())? } else { ptr::null_mut() };
@@ -714,9 +715,9 @@ fn build_values_and_join_rs(
     let s0 = nodes::set_operation(typed(set));
     let s1 = nodes::set_columns(typed(set));
     for (c, ((col_t, col_tm), col_c)) in unsafe {
-        sift_pg_base::pg::ast::list_iter_oid(crate::pg::u64_const(s0[3]))
-            .zip(sift_pg_base::pg::ast::list_iter_int(crate::pg::u64_const(s1[0])))
-            .zip(sift_pg_base::pg::ast::list_iter_oid(crate::pg::u64_const(s1[1])))
+        sift_pg_base::pg::ast::list_iter_oid(u64_const(s0[3]))
+            .zip(sift_pg_base::pg::ast::list_iter_int(u64_const(s1[0])))
+            .zip(sift_pg_base::pg::ast::list_iter_oid(u64_const(s1[1])))
     }
     .take(ncols as usize)
     .enumerate()

@@ -45,7 +45,7 @@ rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/tail.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/leaf/lazy.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/mod.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/mod.rs	9
-rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/tail.rs	3
+rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/tail.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/host/join/mod.rs	16
 rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/mod.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/tail.rs	2
@@ -60,7 +60,7 @@ rust/crates/sift-pg-agg-plan/src/plan/host/scope/shape/checks.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/host/unnest/mod.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/hybrid/agg/dispatch.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/hybrid/bitmask.rs	2
-rust/crates/sift-pg-agg-plan/src/plan/hybrid/quals.rs	2
+rust/crates/sift-pg-agg-plan/src/plan/hybrid/quals.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/hybrid/store.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/join/batch_agg/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/join/pg.rs	1

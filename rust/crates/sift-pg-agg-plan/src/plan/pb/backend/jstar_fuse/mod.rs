@@ -173,7 +173,7 @@ pub(crate) fn semi_join(
         relids = pg::bms_copy(rids)?.cast(),
         reltarget = krt.cast()
     );
-    let sb = crate::pg::second_root(root, None)?.cast::<PgNode>();
+    let sb = crate::pg::second_root(root, None)?.as_ptr().cast::<PgNode>();
     let q = read::planner_parse(planner_node(&sb)).cast::<PgNode>();
     set_fields!(
         q,

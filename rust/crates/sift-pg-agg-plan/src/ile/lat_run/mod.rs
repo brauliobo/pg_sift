@@ -1,4 +1,5 @@
 use crate::ile::unique_key::UniqueIndexKey;
+use crate::pg::{node_ptr, planner_node, required_node};
 use crate::plan::host::pg::RelationPaths;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 mod side;
@@ -79,12 +80,12 @@ impl LatPlanHost for IleLatHost<'_> {
         if lw[3] != u64::from(RTE_SUBQUERY) || l2[5] == 0 {
             return Ok(None);
         }
-        let q = pg_fields::subquery(self.lrte.as_ptr().cast());
+        let q = pg_fields::subquery(planner_node(&self.lrte.as_ptr().cast())).as_ptr();
         let qfl = native_ast::query_flags(q.cast());
-        let rt = pg_fields::rtable(q.cast()).cast::<c_void>();
+        let rt = pg_fields::rtable(planner_node(&q.cast())).as_ptr().cast::<c_void>();
         let flist = u64_ptr::<PgNode>(native_ast::fromlist(q.cast()));
         let jquals = native_ast::quals(q.cast());
-        let rte = if list_len(crate::pg::planner_node(&rt.cast())) == 1 {
+        let rte = if list_len(planner_node(&rt.cast())) == 1 {
             list_first(crate::pg::planner_list(&rt.cast())).as_ptr().cast::<sift_abi::PgNode>()
         } else {
             core::ptr::null_mut()
@@ -103,33 +104,33 @@ impl LatPlanHost for IleLatHost<'_> {
             | (1 << 14)
             | (1 << 15);
         let basic = (qfl & (DISALLOWED | 1)) == 1
-            && pg_fields::groups(q.cast()).is_null()
-            && pg_fields::distinct(q.cast()).is_null()
+            && pg_fields::groups(planner_node(&q.cast())).as_ptr().cast::<sift_abi::PgList>().is_null()
+            && pg_fields::distinct(planner_node(&q.cast())).as_ptr().is_null()
             && !rte.is_null()
-            && list_len(crate::pg::planner_node(&flist.cast())) == 1
+            && list_len(planner_node(&flist.cast())) == 1
             && jquals != 0
             && node_tag(list_first(crate::pg::planner_list(&flist.cast()))) == TAG_RANGETBLREF;
         let subquery = self.lrte.subquery();
         let lim_c = count_of(subquery.and_then(|q| q.limit_count()))?;
         let loff = subquery.and_then(|q| q.limit_offset());
         let off_c = if loff.is_none() { 0 } else { count_of(loff)? };
-        let has_sort = !pg_fields::sort(q.cast()).is_null();
+        let has_sort = !pg_fields::sort(planner_node(&q.cast())).as_ptr().cast::<sift_abi::PgList>().is_null();
         let safe_src = if basic {
             let rfl = native_ast::rte_flags(rte.cast())?;
             let stored = (rfl & 0xff) as u32 == RTE_RELATION
                 && matches!(((rfl >> 8) & 0xff) as u32, RELKIND_RELATION | RELKIND_MATVIEW);
-            let relid = pg_fields::relid(rte.cast());
+            let relid = pg_fields::relid(planner_node(&rte.cast()));
             self.source_oid = relid as u32;
-            let tl = pg_fields::targets(q.cast()).cast::<PgNode>();
-            let jt = crate::pg::node_ptr(fields::query((q).cast())[3]);
+            let tl = pg_fields::targets(planner_node(&q.cast())).as_ptr().cast::<PgNode>();
+            let jt = node_ptr(fields::query((q).cast())[3]);
             stored
                 && ((rfl >> 18) & 1) == 0
-                && !rte_has_rls_impl(crate::pg::required_node(&q)?, crate::pg::planner_node(&rte), false)?
+                && !rte_has_rls_impl(required_node(&q)?, planner_node(&rte), false)?
                 && native::children_ptr(relid)?.is_null()
                 && native_ast::volatile(tl.cast_const())? == 0
                 && native_ast::volatile(jt.cast_const())? == 0
-                && !node_may_raise_impl(crate::pg::planner_node(&tl.cast()))?
-                && !node_may_raise_impl(crate::pg::planner_node(&jt.cast()))?
+                && !node_may_raise_impl(planner_node(&tl.cast()))?
+                && !node_may_raise_impl(planner_node(&jt.cast()))?
         } else {
             false
         };
@@ -273,18 +274,18 @@ impl LatPlanHost for IleLatHost<'_> {
     fn unread_meta(&mut self) -> Result<LatUnreadMeta, SiftError> {
         let mode = self.sh.dim[self.at].mode as i32;
         let lw = native::rel_info_raw(self.lateral.as_ptr().cast())?;
-        let lexprs = crate::pg::node_ptr(native::rel_paths_raw(self.lateral.as_ptr().cast())?[1]);
+        let lexprs = node_ptr(native::rel_paths_raw(self.lateral.as_ptr().cast())?[1]);
         let mut attrs = native::attributes_ptr(lexprs, lw[0], self.attrs.as_ptr().cast())?;
         for restriction in self.lateral.baserestrictinfo().of::<sys::RestrictInfo>() {
-            let cl = crate::pg::node_ptr(native::restriction_raw(restriction.as_ptr().cast())?[0]);
+            let cl = node_ptr(native::restriction_raw(restriction.as_ptr().cast())?[0]);
             attrs = native::attributes_ptr(cl, lw[0], attrs.cast())?;
         }
         self.attrs = unsafe { PgSet::from_raw(attrs.cast()) };
-        let subq = pg_fields::subquery(self.lrte.as_ptr().cast());
-        let stl = pg_fields::targets(subq.cast());
+        let subq = pg_fields::subquery(planner_node(&self.lrte.as_ptr().cast())).as_ptr();
+        let stl = pg_fields::targets(planner_node(&subq.cast())).as_ptr();
         let mut any_v = false;
         for item in crate::plan::host::client::list_ptrs(stl.cast()) {
-            let meta = pg_fields::target_info((item) as *const _);
+            let meta = pg_fields::target_info(planner_node(&item.cast()));
             if (meta & 1) == 0 && needed_column(self.attrs, ((meta >> 33) & 0xffff) as i16, self.fl_low) {
                 any_v = true;
             }
@@ -292,15 +293,14 @@ impl LatPlanHost for IleLatHost<'_> {
         let mut jb = false;
         for ri in self.lateral.joininfo().of::<sys::RestrictInfo>() {
             let item = ri.as_ptr().cast::<PgNode>();
-            let cl = crate::pg::node_ptr(native::restriction_raw(item)?[0]);
-            jb |= node_may_raise_impl(crate::pg::planner_node(&cl.cast()))?
-                || native_ast::volatile(cl.cast_const())? != 0;
+            let cl = node_ptr(native::restriction_raw(item)?[0]);
+            jb |= node_may_raise_impl(planner_node(&cl.cast()))? || native_ast::volatile(cl.cast_const())? != 0;
         }
         let subroot = u64_ptr::<PgNode>(fields::relation(self.lateral.as_ptr().cast())[2]);
         let sb = if !any_v && !jb && mode == (SAGG_J_LEFT_EQUI as i32) {
             native_ast::volatile(subq.cast())? != 0
-                || agg_planned_dim_may_raise(self.home, crate::pg::planner_node(&subq))
-                || (!subroot.is_null() && planned_query_may_raise_impl(crate::pg::required_node(&subroot.cast())?)?)
+                || agg_planned_dim_may_raise(self.home, planner_node(&subq))
+                || (!subroot.is_null() && planned_query_may_raise_impl(required_node(&subroot.cast())?)?)
         } else {
             false
         };
@@ -319,13 +319,11 @@ impl LatPlanHost for IleLatHost<'_> {
     }
     fn dim_probe_meta(&mut self) -> Result<LatDimProbeMeta, SiftError> {
         let sc = native_scan(self.lateral)?.map_or(ptr::null(), |p| p.as_ptr().cast::<PgNode>());
-        let sc_tag = node_tag(crate::pg::planner_node(&sc.cast_mut().cast()));
+        let sc_tag = node_tag(planner_node(&sc.cast_mut().cast()));
         let scw = native::path_info_raw(sc as *mut _)?;
         let ip = if sc_tag == TAG_INDEX_PATH {
             sc
-        } else if sc_tag == TAG_BITMAP_HEAP_PATH
-            && node_tag(crate::pg::planner_node(&u64_ptr(scw[1]))) == TAG_INDEX_PATH
-        {
+        } else if sc_tag == TAG_BITMAP_HEAP_PATH && node_tag(planner_node(&u64_ptr(scw[1]))) == TAG_INDEX_PATH {
             u64_ptr(scw[1])
         } else {
             ptr::null()
@@ -342,26 +340,26 @@ impl LatPlanHost for IleLatHost<'_> {
         let nk_keys = ks.len();
         let src_oid = self.source_oid;
         let uniq = unique_key_under(src_oid, 1, &ks, self.t.rest)?;
-        let subq = pg_fields::subquery(self.lrte.as_ptr().cast());
-        let scl = pg_fields::sort(subq.cast()).cast::<c_void>();
-        let stl = pg_fields::targets(subq.cast());
+        let subq = pg_fields::subquery(planner_node(&self.lrte.as_ptr().cast())).as_ptr();
+        let scl = pg_fields::sort(planner_node(&subq.cast())).as_ptr().cast::<c_void>();
+        let stl = pg_fields::targets(planner_node(&subq.cast())).as_ptr();
         let mut tord = false;
         if !uniq && !scl.is_null() && self.t.keys.len() <= 32 {
             let mut ok_o = true;
             let mut no = 0usize;
             for sgc in crate::plan::host::client::list_ptrs(scl.cast()) {
                 let v = u64_ptr::<PgNode>(native_ast::sort_expr(sgc.cast(), stl.cast())?);
-                if node_tag(crate::pg::planner_node(&v.cast())) != TAG_VAR || ks.len() == 32 {
+                if node_tag(planner_node(&v.cast())) != TAG_VAR || ks.len() == 32 {
                     ok_o = false;
                     break;
                 }
-                let vv = pg_fields::var_info(v.cast());
+                let vv = pg_fields::var_info(planner_node(&v.cast()));
                 if (vv & 0xffff) != 1 || ((vv >> 32) & 0xffff) != 0 || ((vv >> 16) & 0xffff) as i16 <= 0 {
                     ok_o = false;
                     break;
                 }
                 let eqop = fields::sort_group((sgc).cast())[1] as u32;
-                let vc = pg_fields::var_collation(v.cast()) as u32;
+                let vc = pg_fields::var_collation(planner_node(&v.cast())) as u32;
                 ks.push(UniqueIndexKey {
                     expr: unsafe { PgRef::from_raw(v.cast()) },
                     opno: eqop,
@@ -376,9 +374,15 @@ impl LatPlanHost for IleLatHost<'_> {
         }
         let mut rr = false;
         for te in crate::plan::host::client::list_ptrs(stl.cast()) {
-            let meta = pg_fields::target_info(te.cast());
+            let meta = pg_fields::target_info(planner_node(&te.cast()));
             if (meta & 1) == 0 && needed_column(self.attrs, ((meta >> 33) & 0xffff) as i16, self.fl_low) {
-                rr |= native::operand_bool(2, pg_fields::target_expr(te.cast()), 0, 0, ptr::null_mut())?;
+                rr |= native::operand_bool(
+                    2,
+                    pg_fields::target_expr(planner_node(&te.cast())).as_ptr(),
+                    0,
+                    0,
+                    ptr::null_mut(),
+                )?;
             }
         }
         let tie_attnos =
@@ -445,7 +449,7 @@ impl LatPlanHost for IleLatHost<'_> {
         if strat != 1 {
             if unread {
                 let f = native::operand_ptr(17, 0, 0, 0, ptr::null_mut())?;
-                set_join_quals(dq, unsafe { PgRef::from_raw(f.cast()) });
+                set_join_quals(dq, unsafe { PgRef::from_raw(f.cast()) })?;
             }
             lat_levels_query(dq, &mut r)?;
         }
@@ -481,7 +485,7 @@ impl LatPlanHost for IleLatHost<'_> {
                                 continue;
                             };
                             let sp = scan.as_ptr().cast::<PgNode>();
-                            if node_tag(crate::pg::planner_node(&sp)) != TAG_INDEX_PATH {
+                            if node_tag(planner_node(&sp)) != TAG_INDEX_PATH {
                                 continue;
                             }
                             let spw = native::path_info_raw(sp as *mut _)?;
@@ -491,11 +495,11 @@ impl LatPlanHost for IleLatHost<'_> {
                             if sp_oid == ix_oid
                                 && !p_has_param
                                 && spw[7] == FORWARD_SCAN
-                                && list_len(crate::pg::planner_node(&pks.cast())) as usize >= nk
+                                && list_len(planner_node(&pks.cast())) as usize >= nk
                             {
                                 // SAFETY: the planner state of the subquery keeps its paths and its target.
                                 plan.subpath = unsafe {
-                                    let target = planner::live(crate::pg::node_ptr(f_ut))?;
+                                    let target = planner::live(node_ptr(f_ut))?;
                                     PgRef::from_raw(planner::distinct_projection(
                                         planned, path, nk, cheap_rows, target,
                                     )?)
@@ -578,7 +582,7 @@ impl LatPlanHost for IleLatHost<'_> {
         for item in crate::plan::host::client::list_ptrs(self.sh.resid.cast()) {
             let riw = native::restriction_raw(item)?;
             if (riw[6] & 1) == 0
-                && !node_may_raise_impl(crate::pg::planner_node(&u64_ptr(riw[0])))?
+                && !node_may_raise_impl(planner_node(&u64_ptr(riw[0])))?
                 && native_ast::volatile((riw[0]) as *const _)? == 0
             {
                 kquals = unsafe { PgListRef::from_raw(native::change_ptr(kquals.as_ptr(), 7, riw[0], 0)?.cast()) };
@@ -631,7 +635,7 @@ impl LatPlanHost for IleLatHost<'_> {
     fn unkeyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(false).rel;
         let subroot = u64_ptr::<PgNode>(fields::relation((rel).cast())[2]);
-        Ok(!subroot.is_null() && planned_query_may_raise_impl(crate::pg::required_node(&subroot.cast())?)?)
+        Ok(!subroot.is_null() && planned_query_may_raise_impl(required_node(&subroot.cast())?)?)
     }
     fn gate_roles(&mut self, probed: bool) -> Result<(bool, bool, Vec<bool>, Vec<i32>), SiftError> {
         let has_gates = !self.dims[0].gates.is_null();
@@ -643,7 +647,7 @@ impl LatPlanHost for IleLatHost<'_> {
         let mut roles = vec![-2i32; n];
         if self.map.is_some() {
             for (k, r) in roles.iter_mut().enumerate() {
-                *r = expr_role_impl(self.sh, crate::pg::planner_node(&u.probe[k].cast_mut().cast()), false)?;
+                *r = expr_role_impl(self.sh, planner_node(&u.probe[k].cast_mut().cast()), false)?;
             }
         }
         Ok((true, self.map.is_some(), u.null_safe[..n].to_vec(), roles))
@@ -660,10 +664,10 @@ impl LatPlanHost for IleLatHost<'_> {
         let n = u.nkeys.clamp(0, 8) as usize;
         let (mut roles, mut iv, mut po) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
         for k in 0..n {
-            roles.push(expr_role_impl(self.sh, crate::pg::planner_node(&u.probe[k].cast_mut().cast()), false)?);
-            let is_v = node_tag(crate::pg::planner_node(&u.probe[k].cast_mut().cast())) == TAG_VAR;
+            roles.push(expr_role_impl(self.sh, planner_node(&u.probe[k].cast_mut().cast()), false)?);
+            let is_v = node_tag(planner_node(&u.probe[k].cast_mut().cast())) == TAG_VAR;
             iv.push(is_v);
-            po.push(is_v || pgexpr_plan_ok(ptr::null_mut(), u.probe[k].cast())?);
+            po.push(is_v || pgexpr_plan_ok(None, unsafe { PgRef::from_raw(u.probe[k].cast()) })?);
         }
         Ok((roles, iv, po))
     }
@@ -677,8 +681,8 @@ impl LatPlanHost for IleLatHost<'_> {
         for k in 0..(u.nkeys.clamp(0, 8) as usize) {
             if !add_key_expr_mode(
                 d,
-                crate::pg::planner_node(&u.probe[k].cast_mut().cast()),
-                crate::pg::planner_node(&u.key[k].cast_mut().cast()),
+                planner_node(&u.probe[k].cast_mut().cast()),
+                planner_node(&u.key[k].cast_mut().cast()),
                 None,
                 u.op[k],
                 u.coll[k],

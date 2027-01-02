@@ -296,10 +296,7 @@ pub(crate) fn resolve_values_rtes_rs<'a>(
                 let c = copy_node(Some(q))?;
                 let ex = pg::ast_ands_explicit(jq.as_ptr())?;
                 if let Some(cjt) = c.and_then(|c| c.jointree()) {
-                    query::node_fields::set_quals(
-                        crate::pg::required_node(&cjt.as_ptr().cast())?,
-                        crate::pg::planner_node(&ex),
-                    );
+                    query::node_fields::set_quals(crate::pg::required_node(&cjt.as_ptr().cast())?, planner_node(&ex));
                 }
                 copy = c;
             }
@@ -313,7 +310,7 @@ pub(crate) fn resolve_values_rtes_rs<'a>(
             continue;
         }
         let rte_node = opt_abi(Some(rte));
-        let Some(vals) = backend::cte_gsets::cte_dependencies::values_rows(q_node, rte_node, outer_queries) else {
+        let Some(vals) = backend::cte_gsets::cte_dependencies::values_rows(q_node, rte_node, outer_queries)? else {
             continue;
         };
         if copy.is_none() {

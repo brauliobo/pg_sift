@@ -82,7 +82,7 @@ pub unsafe extern "C" fn sift_errctx_push_diagnostic(ctx: *mut CErrCtx, relid: u
         (&mut *ctx).cb.callback = Some(errctx_callback::<true>);
     }
 }
-pub unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool {
+pub fn sift_errctx_scope(relid: &mut u32, diagnostic: &mut bool) -> bool {
     unsafe {
         let (mut found, mut diag) = (false, false);
         let mut cb_ptr = crate::crt::host::pg_syms::error_context_stack.cast::<CErrorContextCallback>();

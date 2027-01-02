@@ -1,5 +1,4 @@
-use crate::plan::host::client;
-use crate::plan::host::fields::FD_PLAN_TOTAL_COST;
+use crate::pg::{node_ptr, u64_ptr};
 use crate::plan::host::pg::RelationPaths;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
@@ -109,9 +108,9 @@ impl S1HybPlanHost<'_> {
         unsafe { sift_pg_base::pg::pg_try_call(|| crate::hooks::is_partition(self.rel.as_ptr().cast())) }
     }
     fn col_holds_var(&self, ix: u64, colrel: u64, v: PgRef<'_, PgNode>) -> Result<bool, SiftError> {
-        let vp = pg_fields::var_info(v.as_ptr().cast_const());
+        let vp = pg_fields::var_info(planner_node(&v.as_ptr().cast()));
         let attno = ((vp >> 16) & 0xffff) as i16;
-        let typid = pg_fields::var_type(v.as_ptr().cast_const()) as u32;
+        let typid = pg_fields::var_type(planner_node(&v.as_ptr().cast())) as u32;
         if ix == 0 && self.is_table {
             let bits = crate::plan::s1::hybrid::index_column_facts(
                 Some(self.scratch),
@@ -121,7 +120,7 @@ impl S1HybPlanHost<'_> {
             )?;
             return Ok(hyb_col_holds(true, attno, typid, (bits & 1) != 0, (bits & 2) != 0, false, false));
         }
-        let ixi = crate::plan::s1::hybrid::store_ops_may_own(unsafe { PgRef::from_raw(crate::pg::node_ptr(ix)) })?;
+        let ixi = crate::plan::s1::hybrid::store_ops_may_own(unsafe { PgRef::from_raw(node_ptr(ix)) })?;
         let nkey = (ixi.1 >> 32) as usize;
         let keys = unsafe { opt_slice(crate::pg::u64_const::<c_int>(ixi.2), nkey) };
         let Some(col) = keys.iter().position(|&k| k == c_int::from(attno)) else {
@@ -138,18 +137,18 @@ fn prepare_hybrid(root: PgRef<'_, sys::PlannerInfo>, rel: PgRef<'_, sys::RelOptI
         return Ok(false);
     }
     for ix in rel.indexlist().of::<sys::IndexOptInfo>() {
-        if (crate::plan::s1::hybrid::store_ops_may_own(crate::pg::opt_abi(Some(ix)))?.1 & 1) != 0 {
+        if (crate::plan::s1::hybrid::store_ops_may_own(opt_abi(Some(ix)))?.1 & 1) != 0 {
             return Ok(true);
         }
     }
     Ok(false)
 }
 fn run_hybrid_plan(r: &S1Io, for_agg: bool) -> Result<(), SiftError> {
-    let (root, rel) = (crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input));
+    let (root, rel) = (node_ptr(r.subject), node_ptr(r.input));
     let (out, rte, extra, scratch) = if for_agg {
-        (crate::pg::node_ptr(r.context), ptr::null_mut(), r.target, crate::pg::node_ptr(r.data))
+        (node_ptr(r.context), ptr::null_mut(), r.target, node_ptr(r.data))
     } else {
-        (ptr::null_mut(), crate::pg::node_ptr(r.context), 0, crate::pg::node_ptr(r.target))
+        (ptr::null_mut(), node_ptr(r.context), 0, node_ptr(r.target))
     };
     // SAFETY: S1 keeps the planner, relations, optional grouping data and scratch space live for this call.
     unsafe {
@@ -161,7 +160,7 @@ fn run_hybrid_plan(r: &S1Io, for_agg: bool) -> Result<(), SiftError> {
             }
             let rte = if for_agg { root.rte(rel.relid()) } else { query.given(rte.cast()) };
             let out = query.given(out.cast());
-            let extra = query.given(crate::pg::node_ptr(extra));
+            let extra = query.given(node_ptr(extra));
             let mut host = S1HybPlanHost {
                 root,
                 rel,
@@ -186,15 +185,15 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         212 => {
             // SAFETY: PlanCustomPath keeps its planner, relation, path, targets and restrictions live for this call.
             r.out[0] = u64_p(unsafe {
-                sift_pg_base::pg::planning::planning(crate::pg::u64_ptr(r.subject), |query| {
+                sift_pg_base::pg::planning::planning(u64_ptr(r.subject), |query| {
                     sift_pg_base::pg::mcxt::with_current(|memory| {
                         build_scan_plan(
                             memory,
                             query.root(),
-                            query.required(crate::pg::u64_ptr(r.input))?,
-                            query.given(crate::pg::node_ptr(r.context)),
-                            PgListRef::from_raw(crate::pg::u64_ptr(r.target)),
-                            PgListRef::from_raw(crate::pg::u64_ptr(r.data)),
+                            query.required(u64_ptr(r.input))?,
+                            query.given(node_ptr(r.context)),
+                            PgListRef::from_raw(u64_ptr(r.target)),
+                            PgListRef::from_raw(u64_ptr(r.data)),
                         )
                         .map(|node| node.as_ptr())
                     })
@@ -204,13 +203,13 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         213 => {
             // SAFETY: PlanCustomPath supplies both arguments for this planning call.
             r.out[0] = u64_p(unsafe {
-                sift_pg_base::pg::planning::planning(crate::pg::u64_ptr(r.subject), |query| {
+                sift_pg_base::pg::planning::planning(u64_ptr(r.subject), |query| {
                     sift_pg_base::pg::mcxt::with_current(|memory| {
                         build_agg_plan(
                             memory,
-                            crate::pg::opt_abi(Some(query.root())),
-                            query.given(crate::pg::node_ptr(r.input)),
-                            PgListRef::from_raw(crate::pg::u64_ptr(r.context)),
+                            opt_abi(Some(query.root())),
+                            query.given(node_ptr(r.input)),
+                            PgListRef::from_raw(u64_ptr(r.context)),
                         )
                         .map(|node| node.as_ptr())
                     })
@@ -219,7 +218,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         }
         214 => {
             let (parse, bound_params) = (r.subject, r.input);
-            let st = custom_scan::query_has_extern_param(unsafe { PgRef::from_raw(crate::pg::node_ptr(parse)) })?;
+            let st = custom_scan::query_has_extern_param(unsafe { PgRef::from_raw(node_ptr(parse)) })?;
             let alt = if st.0 != 0 { run_exists_as_arrays(&S1SemiHost, parse)? } else { 0 };
             r.out[0] = alt;
             r.out[1] = u64::from(alt != 0 && bound_params == 0 && st.1 != 0);
@@ -231,8 +230,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     true
                 } else {
                     let cost = |tree: u64| {
-                        let plan = crate::pg::node_ptr(tree);
-                        f64::from_bits(client::fd_get(plan, FD_PLAN_TOTAL_COST))
+                        let plan = node_ptr(tree);
+                        planner_node::<pg_type::Plan>(&plan).map_or(0.0, |v| v.total_cost())
                     };
                     cost(hyb_pt) <= cost(std_pt)
                 }
@@ -247,3 +246,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     }
     Ok(())
 }
+use crate::pg::opt_abi;
+use crate::pg::planner_node;
+
+use sift_pg_sys::pg as pg_type;

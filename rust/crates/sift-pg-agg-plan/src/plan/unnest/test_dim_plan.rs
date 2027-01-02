@@ -2,7 +2,8 @@ use crate::hooks::{
     SiftRsUnTestDimOuterHdrOkArgs, SiftRsUnTestDimOuterKeyOkArgs, sift_rs_un_test_dim_direct_key_status,
     sift_rs_un_test_dim_outer_hdr_ok, sift_rs_un_test_dim_outer_key_ok, sift_rs_un_test_dim_rcol_attr_ok,
 };
-use crate::pg::{NodeOpt, opt_abi, planner_list, planner_node};
+use crate::pg::borrow_node;
+use crate::pg::{NodeOpt, planner_list, planner_node};
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
@@ -223,8 +224,8 @@ unsafe fn res_col(c: &mut TestResCtx<'_>, n: NodeOpt<'_>) -> PlanResult<c_int> {
         let fact_id =
             crate::plan::unnest::host::rel_paths(PgRef::from_raw((*c.p.cast::<CAggPlan>()).rel.cast()))?.i32s[0] as u32;
         if varno == fact_id {
-            let ok1 = plan_read_column_rs(c.p, n.as_ptr().cast(), true, &mut col)?;
-            let ok2 = ok1 || plan_doc_column_rs(c.p, n.as_ptr() as u64, &mut col)?;
+            let ok1 = plan_read_column_rs(borrow_node(c.p), n, true, &mut col)?;
+            let ok2 = ok1 || plan_doc_column_rs(borrow_node(c.p), n.as_ptr() as u64, &mut col)?;
             if !ok2
                 || col.src != SAGG_SRC_ATTR
                 || col.derive != 0
@@ -406,8 +407,8 @@ unsafe fn compile_test_clauses<'un>(
         let mut clauses = ptr::null_mut();
         for (_, clause) in quals_in_order_inner(p.inputs().planner, rinfos)? {
             // SAFETY: the plan stays live while its restriction is rewritten.
-            let plan = unsafe { crate::pg::borrow_node(ptr::from_mut(p)) };
-            let jc = json_expression(plan, opt_abi(Some(clause)), false, true)?.as_ptr();
+            let plan = p.as_node_mut();
+            let jc = json_expression(plan, crate::pg::opt_abi(Some(clause)), false, true)?.as_ptr();
             // SAFETY: `jc` and `ctx` hold live planner state for the duration of the walk.
             let e = unsafe { run_res_mutator(PgRef::from_raw(jc), &mut ctx)?.as_ptr() };
             if !ctx.ok {

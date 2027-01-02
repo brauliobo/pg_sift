@@ -421,7 +421,7 @@ pub(super) fn clauses_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
     host_pg::ast_actual_clauses(arg0, 0)
 }
 pub(super) fn cons_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
-    Ok(crate::pg::node_raw(crate::plan::bridge::pg::lcons(
+    Ok(PgRefOpt::as_ptr(crate::plan::bridge::pg::lcons(
         unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(arg0) },
         u64_p(arg1),
     )?))

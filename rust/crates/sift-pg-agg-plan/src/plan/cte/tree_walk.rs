@@ -7,7 +7,7 @@ use crate::pg::{borrow_node, opt_abi, planner_node};
 
 use crate::plan::cte::leaf::{NK_QUERY, NK_RTE};
 use crate::plan::host::pg;
-use core::ptr;
+
 use sift_abi::PgNode;
 
 use sift_host::SiftError;
@@ -22,31 +22,31 @@ pub enum WalkCtrl {
 }
 
 /// Visitor trait for monomorphized hot tree walks (zero `&mut dyn FnMut` dispatch).
-pub(crate) trait WalkVisitor {
-    fn visit(&mut self, node: crate::pg::NodeOpt<'_>) -> Result<WalkCtrl, SiftError>;
+pub(crate) trait WalkVisitor<'pg> {
+    fn visit(&mut self, node: crate::pg::NodeOpt<'pg>) -> Result<WalkCtrl, SiftError>;
 
     #[inline(always)]
-    fn visit_tagged(&mut self, node: crate::pg::NodeOpt<'_>, _ast: u8) -> Result<WalkCtrl, SiftError> {
+    fn visit_tagged(&mut self, node: crate::pg::NodeOpt<'pg>, _ast: u8) -> Result<WalkCtrl, SiftError> {
         self.visit(node)
     }
 }
 
 struct FnVisitor<'a, F>(&'a mut F);
 
-impl<F> WalkVisitor for FnVisitor<'_, F>
+impl<'pg, F> WalkVisitor<'pg> for FnVisitor<'_, F>
 where
-    F: FnMut(*mut PgNode) -> Result<WalkCtrl, SiftError>,
+    F: FnMut(NodeOpt<'pg>) -> Result<WalkCtrl, SiftError>,
 {
     #[inline(always)]
-    fn visit(&mut self, node: crate::pg::NodeOpt<'_>) -> Result<WalkCtrl, SiftError> {
-        (self.0)(node.as_ptr())
+    fn visit(&mut self, node: crate::pg::NodeOpt<'pg>) -> Result<WalkCtrl, SiftError> {
+        (self.0)(node)
     }
 }
 
-type WalkFn<'a> = &'a mut dyn FnMut(*mut PgNode) -> Result<WalkCtrl, SiftError>;
+type WalkFn<'a, 'pg> = &'a mut dyn FnMut(NodeOpt<'pg>) -> Result<WalkCtrl, SiftError>;
 
-struct DynVisitor<'a> {
-    f: WalkFn<'a>,
+struct DynVisitor<'a, 'pg> {
+    f: WalkFn<'a, 'pg>,
     err: Option<SiftError>,
 }
 
@@ -63,8 +63,8 @@ struct DeepWalkState<V> {
 /// `cx` must be the `DynVisitor` that `deep_expr_fallback` or `deep_walk_with` handed to C.
 unsafe extern "C-unwind" fn visit_dyn(node: *mut PgNode, cx: *mut PgNode) -> u32 {
     // SAFETY: caller contract; the walker never re-enters the same `DynVisitor`.
-    let cx = unsafe { &mut *cx.cast::<DynVisitor<'_>>() };
-    match (cx.f)(node) {
+    let cx = unsafe { &mut *cx.cast::<DynVisitor<'_, '_>>() };
+    match (cx.f)(unsafe { borrow_node(node) }) {
         Ok(ctrl) => ctrl as u32,
         Err(e) => {
             cx.err = Some(e);
@@ -75,11 +75,11 @@ unsafe extern "C-unwind" fn visit_dyn(node: *mut PgNode, cx: *mut PgNode) -> u32
 
 #[cold]
 #[inline(never)]
-fn deep_expr_fallback(
-    node: NodeOpt<'_>,
+fn deep_expr_fallback<'pg>(
+    node: NodeOpt<'pg>,
     skip_const_list: bool,
     target: u64,
-    f: WalkFn<'_>,
+    f: WalkFn<'_, 'pg>,
     err: &mut Option<SiftError>,
 ) -> bool {
     let mut dcx = DynVisitor { f, err: None };
@@ -101,7 +101,7 @@ fn deep_expr_fallback(
 /// Runs `cx.v` over an expression tree directly in Rust for all common AST nodes,
 /// using `host::client::try_visit_expr_children` with no `catch_unwind`
 /// inside the recursion (the single outer `catch_unwind` lives in `deep_walk_with`).
-fn deep_walk_rs<V: WalkVisitor>(node: NodeOpt<'_>, depth: u32, cx: &mut DeepWalkState<V>) -> bool {
+fn deep_walk_rs<'pg, V: WalkVisitor<'pg>>(node: NodeOpt<'pg>, depth: u32, cx: &mut DeepWalkState<V>) -> bool {
     if node.is_none() {
         return false;
     }
@@ -142,11 +142,11 @@ fn deep_walk_rs<V: WalkVisitor>(node: NodeOpt<'_>, depth: u32, cx: &mut DeepWalk
             return hit;
         }
     }
-    let mut cb = |n: *mut PgNode| cx.v.visit(unsafe { borrow_node(n) });
+    let mut cb = |n: NodeOpt<'pg>| cx.v.visit(n);
     deep_expr_fallback(node, cx.skip_const_list, cx.target, &mut cb, &mut cx.err)
 }
 
-fn walk_query_rs<V: WalkVisitor>(q: NodeOpt<'_>, flags: i32, cx: &mut DeepWalkState<V>) -> Option<bool> {
+fn walk_query_rs<'pg, V: WalkVisitor<'pg>>(q: NodeOpt<'pg>, flags: i32, cx: &mut DeepWalkState<V>) -> Option<bool> {
     use crate::plan::consts::{
         QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT, QTW_IGNORE_JOINALIASES_INT, QTW_IGNORE_RANGE_TABLE_INT,
         QTW_IGNORE_RT_SUBQUERIES_INT,
@@ -202,7 +202,7 @@ fn walk_query_rs<V: WalkVisitor>(q: NodeOpt<'_>, flags: i32, cx: &mut DeepWalkSt
     Some(false)
 }
 
-fn visit_entry<V: WalkVisitor>(cx: &mut DeepWalkState<V>, entry: NodeOpt<'_>) -> bool {
+fn visit_entry<'pg, V: WalkVisitor<'pg>>(cx: &mut DeepWalkState<V>, entry: NodeOpt<'pg>) -> bool {
     match cx.v.visit(entry) {
         Ok(ctrl) => ctrl == WalkCtrl::Stop,
         Err(e) => {
@@ -214,12 +214,12 @@ fn visit_entry<V: WalkVisitor>(cx: &mut DeepWalkState<V>, entry: NodeOpt<'_>) ->
 
 #[cold]
 #[inline(never)]
-fn deep_query_fallback(
-    node: NodeOpt<'_>,
+fn deep_query_fallback<'pg>(
+    node: NodeOpt<'pg>,
     flags: i32,
     target: u64,
     skip_const_list: bool,
-    f: WalkFn<'_>,
+    f: WalkFn<'_, 'pg>,
 ) -> Result<bool, SiftError> {
     let mut dcx = DynVisitor { f, err: None };
     let hit = pg::deep_query(node.as_ptr(), visit_dyn, (&raw mut dcx).cast(), skip_const_list, target, flags)?;
@@ -231,17 +231,17 @@ fn deep_query_fallback(
 
 /// Runs a monomorphized `WalkVisitor` over an expression or query tree with a single
 /// outer `catch_unwind` covering any C walker fallback.
-pub(crate) fn deep_walk_with<V: WalkVisitor>(
-    node: *mut PgNode,
+pub(crate) fn deep_walk_with<'pg, V: WalkVisitor<'pg>>(
+    node: NodeOpt<'pg>,
     flags: Option<i32>,
     target: u64,
     skip_const_list: bool,
     visitor: V,
 ) -> Result<bool, SiftError> {
-    if node.is_null() {
+    if node.is_none() {
         return Ok(false);
     }
-    let node_p = unsafe { borrow_node(node) };
+    let node_p = node;
     let target_ast = match target {
         1 => 1,   // Query
         10 => 6,  // Var
@@ -272,22 +272,22 @@ pub(crate) fn deep_walk_with<V: WalkVisitor>(
             None => Ok(hit),
         };
     }
-    let mut cb = |n: *mut PgNode| cx.v.visit(unsafe { borrow_node(n) });
+    let mut cb = |n: NodeOpt<'pg>| cx.v.visit(n);
     deep_query_fallback(node_p, flags, target, skip_const_list, &mut cb)
 }
 
 /// Runs `f` over a tree: pure Rust for expression trees and SELECT queries,
 /// falling back to C `SIFT_HOST_TRY` only for DML/DDL queries or rare node tags.
 #[inline]
-pub(crate) fn deep_walk<F>(
-    node: *mut PgNode,
+pub(crate) fn deep_walk<'pg, F>(
+    node: NodeOpt<'pg>,
     flags: Option<i32>,
     target: u64,
     skip_const_list: bool,
     f: &mut F,
 ) -> Result<bool, SiftError>
 where
-    F: FnMut(*mut PgNode) -> Result<WalkCtrl, SiftError>,
+    F: FnMut(NodeOpt<'pg>) -> Result<WalkCtrl, SiftError>,
 {
     deep_walk_with(node, flags, target, skip_const_list, FnVisitor(f))
 }
@@ -299,17 +299,17 @@ struct MutVisitor<'a, F> {
 
 /// # Safety
 /// `cx` must be the `MutVisitor<F>` that `deep_mutate` handed to the C mutator.
-unsafe extern "C-unwind" fn mut_visit<F>(node: *mut PgNode, cx: *mut PgNode, repl_out: *mut *mut PgNode) -> u32
+unsafe extern "C-unwind" fn mut_visit<'pg, F>(node: *mut PgNode, cx: *mut PgNode, repl_out: *mut *mut PgNode) -> u32
 where
-    F: FnMut(*mut PgNode) -> Result<Option<*mut PgNode>, SiftError>,
+    F: FnMut(NodeOpt<'pg>) -> Result<Option<NodeOpt<'pg>>, SiftError>,
 {
     // SAFETY: caller contract; the mutator never re-enters the same `MutVisitor`.
     let cx = unsafe { &mut *cx.cast::<MutVisitor<'_, F>>() };
-    match (cx.f)(node) {
+    match (cx.f)(unsafe { borrow_node(node) }) {
         Ok(None) => 0,
         Ok(Some(r)) => {
             // SAFETY: `repl_out` is a valid stack pointer from `ap_deep_mut_cb`.
-            unsafe { *repl_out = r };
+            unsafe { *repl_out = r.as_ptr() };
             1
         }
         Err(e) => {
@@ -319,18 +319,23 @@ where
     }
 }
 
-pub(crate) fn deep_mutate<F>(node: *mut PgNode, is_query: bool, flags: i32, f: &mut F) -> Result<*mut PgNode, SiftError>
+pub(crate) fn deep_mutate<'pg, F>(
+    node: NodeOpt<'pg>,
+    is_query: bool,
+    flags: i32,
+    f: &mut F,
+) -> Result<NodeOpt<'pg>, SiftError>
 where
-    F: FnMut(*mut PgNode) -> Result<Option<*mut PgNode>, SiftError>,
+    F: FnMut(NodeOpt<'pg>) -> Result<Option<NodeOpt<'pg>>, SiftError>,
 {
-    if node.is_null() {
-        return Ok(ptr::null_mut());
+    if node.is_none() {
+        return Ok(None);
     }
     let mut cx = MutVisitor { f, err: None };
-    let out = pg::deep_mutate(node, is_query, flags, mut_visit::<F>, (&raw mut cx).cast())?;
+    let out = pg::deep_mutate(node.as_ptr(), is_query, flags, mut_visit::<F>, (&raw mut cx).cast())?;
     match cx.err {
         Some(e) => Err(e),
-        None => Ok(out),
+        None => Ok(unsafe { borrow_node(out) }),
     }
 }
 

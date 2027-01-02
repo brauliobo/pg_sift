@@ -1,4 +1,5 @@
 use crate::ile::unique_key::UniqueIndexKey;
+use crate::pg::u64_const;
 use crate::pg::{node_ptr, opt_abi, planner_node, planner_operator, required_node};
 use crate::plan::host::client;
 use sift_abi::{PgList, PgNode};
@@ -16,7 +17,6 @@ use crate::plan::join::pg::{
 use crate::plan::join::search::exports::{
     Dimension, date_ts_pair, join_dim_rel_ok, join_ec_equates, join_key_op, join_key_types_agree, join_std_ec_ops,
 };
-use core::ptr;
 use sift_cost::join_plan::{
     EcMemberIr, JoinDimIr, JoinShapeIr, ROLE_ELEM, ROLE_FACT, ROLE_NONE, RelMask, classify_other_clause,
     eval_equivalence_class, join_can_place_key, join_subqual_cost_ok, jsonb_array_key_types_ok,
@@ -189,7 +189,7 @@ fn dim_key_of<'pg>(
     }
     let d = expr_role_impl(sh, Some(e_r), false)?;
     if d < 0
-        || !crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), e)?
+        || !crate::plan::expr::compile::pgexpr_plan_ok(None, unsafe { PgRef::from_raw(e) })?
         || expr_role_impl(sh, Some(e_r), true)? != d
     {
         return Ok((ROLE_NONE, None, None));
@@ -337,7 +337,7 @@ pub fn equivalence_keys(
                     single_role: sr,
                     is_plain_var: pv.is_some(),
                     probe_pgexpr_ok: pv.is_some()
-                        || crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), mx.as_ptr().cast())?,
+                        || crate::plan::expr::compile::pgexpr_plan_ok(None, PgRef::from_raw(mx.as_ptr().cast()))?,
                     matches_probe_later: false,
                 });
             }
@@ -433,7 +433,7 @@ fn place_key(
     let (d, key, kexpr) = dim_key_of(sh, other_r)?;
     let probe_r = planner_node(&probe);
     let prole = expr_role_impl(sh, probe_r, false)?;
-    let p_ok = col.is_some() || crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), probe)?;
+    let p_ok = col.is_some() || crate::plan::expr::compile::pgexpr_plan_ok(None, unsafe { PgRef::from_raw(probe) })?;
     if !join_can_place_key(&ir, ((r0[1] >> 2) & 1) != 0, &req, &cl, &ou, prole, p_ok, d) {
         return Ok(false);
     }
@@ -470,8 +470,8 @@ fn place_jsonb_array_key(sh: &mut CSiftAggJoinShape, ri_r: PgRef<'_, sys::Restri
     let mut dt = [false; 32];
     let mut ag = [false; 32];
     for (i, (a, b)) in unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(crate::pg::u64_const::<PgList>(fa[2]).cast())
-            .zip(sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(crate::pg::u64_const::<PgList>(fb[2]).cast()))
+        sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(u64_const::<PgList>(fa[2]).cast())
+            .zip(sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(u64_const::<PgList>(fb[2]).cast()))
     }
     .take(n)
     .enumerate()
@@ -618,9 +618,7 @@ pub fn join_clauses(
                         sift_pg_base::pg::planner::live(ri)?,
                     )
                     .is_none()
-                    && PgRef::from_raw(crate::pg::u64_const::<sys::Node>(r0[0]))
-                        .and_then(join_host::ext::exists_subplan)
-                        .is_none()
+                    && PgRef::from_raw(u64_const::<sys::Node>(r0[0])).and_then(join_host::ext::exists_subplan).is_none()
                     && crate::ile::safety::planned_expr_may_raise_after_impl(
                         required_node(&root.cast())?,
                         planner_node(&node_ptr(r0[0])),

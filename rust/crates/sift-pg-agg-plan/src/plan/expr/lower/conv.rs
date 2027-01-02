@@ -1,10 +1,10 @@
-use super::string_lowering::{CSiftAggVexprFull, finish_vexpr_out, host_alloc_in, str_const_datum};
+use super::string_lowering::{CSiftAggVexprFull, finish_vexpr_out, str_const_datum};
 use super::{
     CSiftAggInCol, CSiftAggInMask, CSiftAggInput, PG_BOOLOID, PG_JSONBOID, PG_NUMERICOID, PG_TEXTOID, PG_VARCHAROID,
-    SIFT_AGG_MAX_MASKS, VxInspect, cstr_opt, input_add_inner, vx_case_when_nth, vx_input_holds, vx_inspect,
-    vx_numeric_copy, vx_numeric_scale, vx_param_eval, vx_qual_prepass, vx_text_const,
+    SIFT_AGG_MAX_MASKS, VxInspect, input_add_inner, vx_case_when_nth, vx_input_holds, vx_inspect, vx_numeric_copy,
+    vx_numeric_scale, vx_param_eval, vx_qual_prepass, vx_text_const,
 };
-use crate::c::sift_host_limit_get;
+use crate::c::limit_of;
 use crate::plan::consts::{SVX_CONST, SVX_NULL};
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
@@ -17,12 +17,12 @@ use sift_agg_vexpr::vexpr_plan::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, SIFT_VEXPR_MAX_ARGS};
-use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 use sift_pg_agg_exec::consts::{
     SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_COALESCE, SVX_COL, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_MASK_IN, SVX_NOT,
     SVX_OR,
 };
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 use sift_pg_sys::pg::Node;
 const VX_TAG_RESTRICTINFO: c_int = 1;
 const VX_TAG_VAR: c_int = 2;
@@ -40,69 +40,66 @@ const VX_TAG_CASE: c_int = 13;
 const VX_TAG_COALESCE: c_int = 14;
 #[derive(Debug)]
 pub struct ConvCtx<'a> {
-    pub cxt: PgRef<'a, HostMemCtx>,
+    cxt: McxtRef<'a>,
     pub keep: PgRef<'a, HostMemCtx>,
     pub relid: u32,
     pub params: Option<PgRef<'a, PgNode>>,
     pub input: &'a mut CSiftAggInput,
-    pub case_arg: *mut CSiftVexprNode,
-    pub zone: *mut PgNode,
+    case_arg: Option<&'a CSiftVexprNode>,
+    pub zone: crate::pg::NodeOpt<'a>,
     pub out: &'a mut CSiftAggVexprFull,
     pub has_insets: bool,
 }
 impl<'a> ConvCtx<'a> {
-    pub fn alloc_node(&mut self, kind: u32, vtype: u32) -> Result<*mut CSiftVexprNode, SiftError> {
-        let n = host_alloc_in(self.cxt, size_of::<CSiftVexprNode>(), 0, true)?.cast::<CSiftVexprNode>();
-        // SAFETY: `n` was freshly allocated in `self.cxt`.
-        let nr = unsafe { &mut *n };
-        nr.kind = kind;
-        nr.r#type = vtype;
+    pub fn alloc_node(&mut self, kind: u32, vtype: u32) -> Result<&'a mut CSiftVexprNode, SiftError> {
+        let n = self.cxt.zeroed::<CSiftVexprNode>()?.leak();
+        n.kind = kind;
+        n.r#type = vtype;
         Ok(n)
     }
     fn limit_args(&mut self) -> Result<usize, SiftError> {
         // SAFETY: reads a host integer limit.
-        let lim = unsafe { sift_host_limit_get(c"vexpr_args".as_ptr(), SIFT_VEXPR_MAX_ARGS as i64) };
+        let lim = limit_of(c"vexpr_args", SIFT_VEXPR_MAX_ARGS as i64);
         Ok((lim.max(0) as usize).min(SIFT_VEXPR_MAX_ARGS))
     }
     pub fn node_args(
         &mut self,
         kind: u32,
         vtype: u32,
-        args: &[*mut CSiftVexprNode],
-    ) -> Result<*mut CSiftVexprNode, SiftError> {
-        if args.len() > self.limit_args()? || args.iter().any(|p| p.is_null()) {
-            return Ok(ptr::null_mut());
+        args: &[Option<&'a CSiftVexprNode>],
+    ) -> Result<Option<&'a mut CSiftVexprNode>, SiftError> {
+        if args.len() > self.limit_args()? || args.iter().any(Option::is_none) {
+            return Ok(None);
         }
         let n = self.alloc_node(kind, vtype)?;
-        // SAFETY: `n` was freshly allocated by `alloc_node`.
-        let nr = unsafe { &mut *n };
+
         for (i, &arg) in args.iter().enumerate() {
-            nr.args[i] = arg.cast_const();
+            n.args[i] = arg.map_or(ptr::null(), ptr::from_ref);
         }
-        nr.nargs = args.len() as u16;
-        Ok(n)
+        n.nargs = args.len() as u16;
+        Ok(Some(n))
     }
     pub fn node_args2(
         &mut self,
         kind: u32,
         vtype: u32,
-        a: *mut CSiftVexprNode,
-        b: *mut CSiftVexprNode,
-    ) -> Result<*mut CSiftVexprNode, SiftError> {
+        a: Option<&'a CSiftVexprNode>,
+        b: Option<&'a CSiftVexprNode>,
+    ) -> Result<Option<&'a mut CSiftVexprNode>, SiftError> {
         self.node_args(kind, vtype, &[a, b])
     }
     #[inline]
     pub fn is_bool(n: Option<&CSiftVexprNode>) -> bool {
         n.is_some_and(|node| node.r#type == SVEC_BOOL)
     }
-    fn mask_node(&mut self, attno: i16, key: Option<&CStr>) -> Result<*mut CSiftVexprNode, SiftError> {
+    fn mask_node(&mut self, attno: i16, key: Option<&CStr>) -> Result<Option<&'a CSiftVexprNode>, SiftError> {
         let i = input_col(self.input.is_table, self.input.nkeys, &self.input.keys, attno);
         if i < 0 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let cls = if key.is_none() { SAGG_C_BOOL } else { SAGG_C_NONE };
         if !vx_input_holds(self.input, i + 1, cls)? {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         // SAFETY: mask keys and allocated nodes live in `self.keep`/`self.cxt`.
         unsafe {
@@ -110,50 +107,51 @@ impl<'a> ConvCtx<'a> {
             let nmasks = (self.input.nmasks.max(0) as usize).min(SIFT_AGG_MAX_MASKS);
             let mut m = nmasks;
             for (idx, entry) in self.input.mask.iter().enumerate().take(nmasks) {
-                if entry.attno == (i + 1) as i16 && cstr_opt(entry.key) == key_s {
+                if entry.attno == (i + 1) as i16 && sift_pg_base::guard::opt_cstr(entry.key) == key_s {
                     m = idx;
                     break;
                 }
             }
             if m == nmasks {
                 if m == SIFT_AGG_MAX_MASKS {
-                    return Ok(ptr::null_mut());
+                    return Ok(None);
                 }
                 let dup = match key {
                     None => ptr::null_mut(),
                     Some(cs) => {
                         let bytes = cs.to_bytes_with_nul();
-                        let dst = host_alloc_in(self.keep, bytes.len(), 0, false)?;
-                        sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst, bytes.len());
-                        dst.cast::<c_char>()
+                        McxtRef::from_raw(self.keep.as_ptr()).alloc_slice(bytes)?.as_mut_ptr().cast::<c_char>()
                     }
                 };
                 self.input.mask[m] = CSiftAggInMask { attno: (i + 1) as i16, key: dup };
                 self.input.nmasks += 1;
             }
             let n = self.alloc_node(SVX_MASK_IN, SVEC_BOOL)?;
-            (*n).aux = m as i32;
-            Ok(n)
+            n.aux = m as i32;
+            Ok(Some(n))
         }
     }
-    pub fn numeric_datum(&mut self, value: u64, isnull: bool) -> Result<*mut CSiftVexprNode, SiftError> {
+    pub fn numeric_datum(&mut self, value: u64, isnull: bool) -> Result<Option<&'a CSiftVexprNode>, SiftError> {
         let n = self.alloc_node(if isnull { SVX_NULL } else { SVX_CONST }, SVEC_DATUM)?;
         if !isnull {
             let copied = vx_numeric_copy(self.keep, value)?;
-            // SAFETY: `n` was freshly allocated by `alloc_node`.
-            unsafe { (*n).value = copied as usize };
+            n.value = copied as usize;
         }
-        Ok(n)
+        Ok(Some(n))
     }
-    fn numeric_const(&mut self, value: u64, isnull: bool, typmod: i32) -> Result<*mut CSiftVexprNode, SiftError> {
+    fn numeric_const(
+        &mut self,
+        value: u64,
+        isnull: bool,
+        typmod: i32,
+    ) -> Result<Option<&'a CSiftVexprNode>, SiftError> {
         if isnull {
             let Some((vtype, _, scale)) = agg_vec_type_decode(PG_NUMERICOID, typmod) else {
                 return self.numeric_datum(value, true);
             };
             let n = self.alloc_node(SVX_NULL, vtype)?;
-            // SAFETY: `n` was freshly allocated by `alloc_node`.
-            unsafe { (*n).scale = scale };
-            return Ok(n);
+            n.scale = scale;
+            return Ok(Some(n));
         }
         let (special, _, scale, _) = vx_numeric_scale(value, false, 0)?;
         if special {
@@ -167,11 +165,10 @@ impl<'a> ConvCtx<'a> {
             return self.numeric_datum(value, false);
         }
         let n = self.alloc_node(SVX_CONST, sift_agg_vexpr::vexpr_plan::SVEC_NUM64)?;
-        // SAFETY: `n` was freshly allocated by `alloc_node`.
-        let nr = unsafe { &mut *n };
-        nr.i64_val = scaled;
-        nr.scale = scale as i16;
-        Ok(n)
+
+        n.i64_val = scaled;
+        n.scale = scale as i16;
+        Ok(Some(n))
     }
     fn const_node(
         &mut self,
@@ -179,51 +176,50 @@ impl<'a> ConvCtx<'a> {
         typmod: i32,
         value: u64,
         isnull: bool,
-    ) -> Result<*mut CSiftVexprNode, SiftError> {
-        // SAFETY: nodes allocated via `self.alloc_node` are live in `self.cxt`.
-        unsafe {
+    ) -> Result<Option<&'a CSiftVexprNode>, SiftError> {
+        {
             if typid == PG_BOOLOID {
                 let n = self.alloc_node(SVX_BOOL_CONST, SVEC_BOOL)?;
-                let nr = &mut *n;
-                nr.aux = i32::from(isnull);
-                nr.flag = !isnull && value != 0;
-                return Ok(n);
+
+                n.aux = i32::from(isnull);
+                n.flag = !isnull && value != 0;
+                return Ok(Some(n));
             }
             if typid == PG_NUMERICOID {
                 return self.numeric_const(value, isnull, typmod);
             }
             if typid == PG_TEXTOID || typid == PG_VARCHAROID {
                 if isnull {
-                    return self.alloc_node(SVX_NULL, SVEC_STRVIEW);
+                    return Ok(Some(self.alloc_node(SVX_NULL, SVEC_STRVIEW)?));
                 }
                 let n = self.alloc_node(SVX_CONST, SVEC_STRVIEW)?;
                 let sv = str_const_datum(self.keep, value)?;
-                (*n).ext = sv.cast();
-                return Ok(n);
+                n.ext = ptr::from_ref(sv).cast();
+                return Ok(Some(n));
             }
             let Some((vtype, _, _)) = agg_vec_type_decode(typid, -1) else {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             };
             if isnull {
-                return self.alloc_node(SVX_NULL, vtype);
+                return Ok(Some(self.alloc_node(SVX_NULL, vtype)?));
             }
             let n = self.alloc_node(SVX_CONST, vtype)?;
             let (is_f64, iv, fv) = decode_const_datum(typid, value);
-            let nr = &mut *n;
+
             if is_f64 {
-                nr.f64_val = fv;
+                n.f64_val = fv;
             } else {
-                nr.i64_val = iv;
+                n.i64_val = iv;
             }
-            Ok(n)
+            Ok(Some(n))
         }
     }
-    fn param_node(&mut self, p: PgRef<'_, PgNode>, info: &VxInspect) -> Result<*mut CSiftVexprNode, SiftError> {
+    fn param_node(&mut self, p: PgRef<'_, PgNode>, info: &VxInspect) -> Result<Option<&'a CSiftVexprNode>, SiftError> {
         // SAFETY: `self.input.estate` is null or a live `EState`.
         let estate = unsafe { PgRef::from_raw(self.input.estate.cast()) };
         let (found, isnull, val) = vx_param_eval(p, self.params, estate)?;
         if !found {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         if info.base == PG_NUMERICOID {
             self.numeric_datum(val, isnull)
@@ -231,12 +227,12 @@ impl<'a> ConvCtx<'a> {
             self.const_node(info.typid, info.detail, val, isnull)
         }
     }
-    fn var_node(&mut self, info: &VxInspect) -> Result<*mut CSiftVexprNode, SiftError> {
+    fn var_node(&mut self, info: &VxInspect) -> Result<Option<&'a CSiftVexprNode>, SiftError> {
         let varno = info.result;
         let varlevelsup = info.coll;
         let varattno = info.att as i16;
         if varno != self.relid || varlevelsup != 0 || varattno <= 0 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         if info.typid == PG_BOOLOID {
             return self.mask_node(varattno, None);
@@ -291,27 +287,26 @@ impl<'a> ConvCtx<'a> {
             }
         }
         if slot < 0 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let col = self.input.col[slot as usize];
         let n = self.alloc_node(SVX_COL, col.r#type)?;
-        // SAFETY: `n` was freshly allocated by `alloc_node`.
-        let nr = unsafe { &mut *n };
-        nr.aux = slot;
-        nr.scale = col.scale;
-        nr.prec = col.prec;
-        Ok(n)
+
+        n.aux = slot;
+        n.scale = col.scale;
+        n.prec = col.prec;
+        Ok(Some(n))
     }
     pub fn jsonb_exists_node(
         &mut self,
         args: PgListRef<'_, PgNode>,
         nargs: c_int,
-    ) -> Result<*mut CSiftVexprNode, SiftError> {
+    ) -> Result<Option<&'a CSiftVexprNode>, SiftError> {
         if nargs != 2 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let (Some(doc), Some(key_node)) = (args.get(0), args.get(1)) else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         };
         let dinfo = vx_inspect(doc)?;
         if dinfo.kind != VX_TAG_VAR
@@ -320,16 +315,16 @@ impl<'a> ConvCtx<'a> {
             || dinfo.coll != 0
             || dinfo.att <= 0
         {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let Some(tk) = vx_text_const(key_node)? else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         };
         self.mask_node(dinfo.att as i16, Some(tk))
     }
-    pub fn conv(&mut self, e: Option<PgRef<'_, PgNode>>) -> Result<*mut CSiftVexprNode, SiftError> {
+    pub fn conv(&mut self, e: Option<PgRef<'_, PgNode>>) -> Result<Option<&'a CSiftVexprNode>, SiftError> {
         let Some(e_ref) = e else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         };
         let info = vx_inspect(e_ref)?;
         // SAFETY: child AST pointers come from live `e_ref` and newly allocated nodes live in `self.cxt`.
@@ -343,7 +338,7 @@ impl<'a> ConvCtx<'a> {
                     if domain_of(info.typid) == domain_of(info.base) {
                         self.conv(PgRef::from_raw(info.args))
                     } else {
-                        Ok(ptr::null_mut())
+                        Ok(None)
                     }
                 }
                 VX_TAG_CASETEST => Ok(self.case_arg),
@@ -353,45 +348,48 @@ impl<'a> ConvCtx<'a> {
                 VX_TAG_FUNC => self.func_node(e_ref, &info),
                 VX_TAG_BOOL => {
                     let args_l = PgListRef::<PgNode>::from_raw(info.args.cast());
-                    let mut acc: *mut CSiftVexprNode = ptr::null_mut();
+                    let mut acc: Option<&CSiftVexprNode> = None;
                     for i in 0..info.detail.max(0) {
                         let x = self.conv(args_l.get(i as usize))?;
-                        if !Self::is_bool(x.as_ref()) {
-                            return Ok(ptr::null_mut());
+                        if !Self::is_bool(x) {
+                            return Ok(None);
                         }
                         if info.typid == 2 {
-                            return self.node_args(SVX_NOT, SVEC_BOOL, &[x]);
+                            return Ok(self.node_args(SVX_NOT, SVEC_BOOL, &[x])?.map(|v| &*v));
                         }
-                        acc = if acc.is_null() {
+                        acc = if acc.is_none() {
                             x
                         } else {
                             self.node_args2(if info.typid == 0 { SVX_AND } else { SVX_OR }, SVEC_BOOL, acc, x)?
+                                .map(|v| &*v)
                         };
-                        if acc.is_null() {
-                            return Ok(ptr::null_mut());
+                        if acc.is_none() {
+                            return Ok(None);
                         }
                     }
                     Ok(acc)
                 }
                 VX_TAG_NULLTEST => {
                     if info.flag {
-                        return Ok(ptr::null_mut());
+                        return Ok(None);
                     }
                     let a = self.conv(PgRef::from_raw(info.args))?;
-                    if a.is_null() {
-                        return Ok(ptr::null_mut());
+                    if a.is_none() {
+                        return Ok(None);
                     }
-                    self.node_args(if info.catalog { SVX_IS_NULL } else { SVX_IS_NOT_NULL }, SVEC_BOOL, &[a])
+                    Ok(self
+                        .node_args(if info.catalog { SVX_IS_NULL } else { SVX_IS_NOT_NULL }, SVEC_BOOL, &[a])?
+                        .map(|v| &*v))
                 }
                 VX_TAG_CASE => {
                     let nwhens = info.detail;
                     let max_args = self.limit_args()?;
-                    let arg = if info.arg.is_null() { ptr::null_mut() } else { self.conv(PgRef::from_raw(info.arg))? };
-                    if (!info.arg.is_null() && arg.is_null()) || (2 * nwhens + 1) as usize > max_args {
-                        return Ok(ptr::null_mut());
+                    let arg = if info.arg.is_null() { None } else { self.conv(PgRef::from_raw(info.arg))? };
+                    if (!info.arg.is_null() && arg.is_none()) || (2 * nwhens + 1) as usize > max_args {
+                        return Ok(None);
                     }
                     let Some(when_list) = PgRef::from_raw(info.args) else {
-                        return Ok(ptr::null_mut());
+                        return Ok(None);
                     };
                     let outer = self.case_arg;
                     let mut args = Vec::with_capacity((2 * nwhens + 1) as usize);
@@ -401,8 +399,8 @@ impl<'a> ConvCtx<'a> {
                         let cond = self.conv(wcond)?;
                         self.case_arg = outer;
                         let res = self.conv(wres)?;
-                        if !Self::is_bool(cond.as_ref()) {
-                            return Ok(ptr::null_mut());
+                        if !Self::is_bool(cond) {
+                            return Ok(None);
                         }
                         args.push(cond);
                         args.push(res);
@@ -410,39 +408,37 @@ impl<'a> ConvCtx<'a> {
                     if !info.fallback.is_null() {
                         args.push(self.conv(PgRef::from_raw(info.fallback))?);
                     }
-                    let rty = if args.len() > 1 && !args[1].is_null() { (*args[1]).r#type } else { SVEC_I64 };
-                    let r = self.node_args(SVX_CASE, rty, &args)?;
+                    let rty = args.get(1).copied().flatten().map_or(SVEC_I64, |v| v.r#type);
+                    let mut r = self.node_args(SVX_CASE, rty, &args)?;
                     if let Some(rr) = r.as_mut() {
                         rr.aux = nwhens;
                         rr.flag = !info.fallback.is_null();
                     }
-                    Ok(r)
+                    Ok(r.map(|v| &*v))
                 }
                 VX_TAG_COALESCE => {
                     let n = info.detail;
                     if n < 2 || (n as usize) > self.limit_args()? {
-                        return Ok(ptr::null_mut());
+                        return Ok(None);
                     }
                     let args_l = PgListRef::<PgNode>::from_raw(info.args.cast());
                     let mut args = Vec::with_capacity(n as usize);
                     for i in 0..n {
                         args.push(self.conv(args_l.get(i as usize))?);
                     }
-                    let rty = if !args[0].is_null() { (*args[0]).r#type } else { SVEC_I64 };
-                    self.node_args(SVX_COALESCE, rty, &args)
+                    let rty = args[0].map_or(SVEC_I64, |v| v.r#type);
+                    Ok(self.node_args(SVX_COALESCE, rty, &args)?.map(|v| &*v))
                 }
-                _ => Ok(ptr::null_mut()),
+                _ => Ok(None),
             }
         }
     }
     fn finish(self, root: Option<&CSiftVexprNode>, require_bool: bool) -> Result<bool, SiftError> {
-        let ok = finish_vexpr_out(self.out, root, self.zone, self.has_insets, require_bool);
-        // SAFETY: `self.cxt` was created in `start_ctx` and is no longer referenced after `finish_vexpr_out`.
-        unsafe { sift_r3_mcxt_delete(self.cxt.as_ptr()) };
-        Ok(ok)
+        Ok(finish_vexpr_out(self.out, root, self.zone, self.has_insets, require_bool))
     }
 }
 fn start_ctx<'a>(
+    cxt: McxtRef<'a>,
     keep: PgRef<'a, HostMemCtx>,
     relid: u32,
     params: Option<PgRef<'a, PgNode>>,
@@ -450,26 +446,14 @@ fn start_ctx<'a>(
     out: &'a mut CSiftAggVexprFull,
 ) -> Result<ConvCtx<'a>, SiftError> {
     // SAFETY: `out` is valid for zeroing and `mcxt_create_small` returns a new PG memory context.
-    let cxt = unsafe {
+    unsafe {
         sift_pg_base::guard::opt_slice_mut(
             (out as *mut CSiftAggVexprFull).cast::<u8>(),
             size_of::<CSiftAggVexprFull>(),
         )
         .fill(0);
-        let cxt_p = sift_pg_base::pg::mcxt::mcxt_create_small(ptr::null_mut(), c"sift agg vexpr nodes")?;
-        PgRef::from_raw(cxt_p).ok_or_else(|| SiftError::invariant("null vexpr temp context"))?
-    };
-    Ok(ConvCtx {
-        cxt,
-        keep,
-        relid,
-        params,
-        input,
-        case_arg: ptr::null_mut(),
-        zone: ptr::null_mut(),
-        out,
-        has_insets: false,
-    })
+    }
+    Ok(ConvCtx { cxt, keep, relid, params, input, case_arg: None, zone: None, out, has_insets: false })
 }
 pub fn compile_single(
     keep: PgRef<'_, HostMemCtx>,
@@ -479,22 +463,15 @@ pub fn compile_single(
     input: &mut CSiftAggInput,
     out: &mut CSiftAggVexprFull,
 ) -> Result<bool, SiftError> {
-    let mut ctx = start_ctx(keep, relid, params, input, out)?;
-    // SAFETY: `root` lives in `ctx.cxt` until `finish` or `sift_r3_mcxt_delete` frees `ctx.cxt`.
-    unsafe {
-        match ctx.conv(expr) {
-            Ok(root) => ctx.finish(root.as_ref(), false),
-            Err(e) => {
-                sift_r3_mcxt_delete(ctx.cxt.as_ptr());
-                Err(e)
-            }
-        }
-    }
+    let scratch = PgMemCtx::small(unsafe { McxtRef::from_raw(ptr::null_mut()) }, c"sift agg vexpr nodes")?;
+    let mut ctx = start_ctx(scratch.mcxt(), keep, relid, params, input, out)?;
+    let root = ctx.conv(expr)?;
+    ctx.finish(root, false)
 }
 pub fn compile_quals(
     keep: PgRef<'_, HostMemCtx>,
     clauses: PgListRef<'_, Node>,
-    nclauses: c_int,
+
     relid: u32,
     params: Option<PgRef<'_, PgNode>>,
     input: &mut CSiftAggInput,
@@ -502,10 +479,11 @@ pub fn compile_quals(
 ) -> Result<bool, SiftError> {
     // SAFETY: `clauses` holds live PG nodes and `ctx.cxt` is owned until deleted below.
     unsafe {
-        let mut ctx = start_ctx(keep, relid, params, input, out)?;
-        let mut root: *mut CSiftVexprNode = ptr::null_mut();
+        let scratch = PgMemCtx::small(McxtRef::from_raw(ptr::null_mut()), c"sift agg vexpr nodes")?;
+        let mut ctx = start_ctx(scratch.mcxt(), keep, relid, params, input, out)?;
+        let mut root: Option<&CSiftVexprNode> = None;
         let loop_res = (|| -> Result<Option<bool>, SiftError> {
-            for clause in clauses.iter().take(nclauses.max(0) as usize).flatten() {
+            for clause in clauses.iter().flatten() {
                 let Some(cl_ref) = PgRef::from_raw(clause.as_ptr().cast()) else {
                     continue;
                 };
@@ -514,33 +492,29 @@ pub fn compile_quals(
                     continue;
                 }
                 let x = ctx.conv(Some(cl_ref))?;
-                if !ConvCtx::is_bool(x.as_ref()) {
+                if !ConvCtx::is_bool(x) {
                     ctx.has_insets = false;
                     return Ok(Some(false));
                 }
-                if root.is_null() {
+                if root.is_none() {
                     root = x;
                 } else {
-                    root = ctx.node_args2(SVX_AND, SVEC_BOOL, root, x)?;
-                    if let Some(rr) = root.as_mut() {
+                    root = ctx.node_args2(SVX_AND, SVEC_BOOL, root, x)?.map(|rr| {
                         rr.flag = true;
-                    }
+                        &*rr
+                    });
                 }
             }
             Ok(None)
         })();
         match loop_res {
-            Err(e) => {
-                sift_r3_mcxt_delete(ctx.cxt.as_ptr());
-                Err(e)
-            }
+            Err(e) => Err(e),
             Ok(Some(false)) => ctx.finish(None, true),
             Ok(_) => {
-                if root.is_null() && nclauses == 0 {
-                    sift_r3_mcxt_delete(ctx.cxt.as_ptr());
+                if root.is_none() && clauses.is_empty() {
                     return Ok(true);
                 }
-                ctx.finish(root.as_ref(), true)
+                ctx.finish(root, true)
             }
         }
     }

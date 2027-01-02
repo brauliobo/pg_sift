@@ -1,3 +1,4 @@
+use crate::pg::{planner_node, u64_const};
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -162,11 +163,13 @@ fn trace_var<'pg>(ps: NodeOpt<'pg>, stop: NodeOpt<'pg>, mut resno: i16) -> Resul
         if te.is_null() {
             return Ok(None);
         }
-        let e = pg_fields::strip((pg_fields::target_expr(te.cast_const())).cast_const()).cast::<PgNode>();
-        if e.is_null() || pg_fields::tag(e.cast_const()) != TAG_VAR {
+        let e = pg_fields::strip(planner_node(&(pg_fields::target_expr(planner_node(&te.cast())).as_ptr()).cast()))
+            .as_ptr()
+            .cast::<PgNode>();
+        if e.is_null() || pg_fields::tag(planner_node(&e.cast())) != TAG_VAR {
             return Ok(None);
         }
-        let vp = pg_fields::var_info(e.cast_const());
+        let vp = pg_fields::var_info(planner_node(&e.cast()));
         let vno = (vp & 0xffff) as u32;
         let vatt = ((vp >> 16) & 0xffff) as i16;
         let vls = (vp >> 32) & 0xffff;
@@ -236,10 +239,14 @@ fn match_ix(
                 ixe = star_lazy::index_expressions(ix)?.as_ptr().cast();
                 le = true;
             }
-            if eidx >= pg_fields::length(ixe.cast_const()) as i64 {
+            if eidx >= crate::pg::planner_list(&ixe.cast()).len() as i64 {
                 break;
             }
-            ie = unsafe { PgRef::from_raw(node_ptr(native_ast::copy(pg_fields::nth(ixe.cast_const(), eidx).cast())?)) };
+            ie = unsafe {
+                PgRef::from_raw(node_ptr(native_ast::copy(
+                    crate::pg::opt_abi(crate::pg::planner_list(&ixe.cast()).get((eidx) as usize)).as_ptr().cast(),
+                )?))
+            };
             eidx += 1;
             if srel != 1 {
                 let _ = qual::change_vars(ie, 1, u64::from(srel))?;
@@ -302,9 +309,9 @@ fn extract_tb(
     let nf_p = star_lazy::star_lazy_planstate_plan_fields_1_5(sp)?.as_ptr().cast::<bool>();
     let (cols, ops, colls, nfs) = unsafe {
         (
-            opt_slice(crate::pg::u64_const::<i16>(si.1), num_cols.max(0) as usize),
-            opt_slice(crate::pg::u64_const::<u32>(si.2), num_cols.max(0) as usize),
-            opt_slice(crate::pg::u64_const::<u32>(si.3), num_cols.max(0) as usize),
+            opt_slice(u64_const::<i16>(si.1), num_cols.max(0) as usize),
+            opt_slice(u64_const::<u32>(si.2), num_cols.max(0) as usize),
+            opt_slice(u64_const::<u32>(si.3), num_cols.max(0) as usize),
             opt_slice(nf_p, num_cols.max(0) as usize),
         )
     };
@@ -316,7 +323,7 @@ fn extract_tb(
         if v.is_null() {
             return Ok(false);
         }
-        let vp = pg_fields::var_info(v.cast_const());
+        let vp = pg_fields::var_info(planner_node(&v.cast()));
         let (vno, vatt) = ((vp & 0xffff) as u32, ((vp >> 16) & 0xffff) as i16);
         if vno != srel || vatt <= 0 {
             return Ok(false);
@@ -338,14 +345,14 @@ fn cols_match(
     nk: i32,
 ) -> Result<bool, SiftError> {
     let mut atts = [0i16; STAR_MAX_KEYS];
-    let cols = unsafe { opt_slice(crate::pg::u64_const::<i16>(cols_ptr), nk.max(0) as usize) };
+    let cols = unsafe { opt_slice(u64_const::<i16>(cols_ptr), nk.max(0) as usize) };
     for i in 0..(nk as usize) {
         let tv = trace_var(top, scp, cols[i])?;
         let v = star_lazy::star_lazy_resolve_ios_var(scp, tv)?.as_ptr().cast::<PgNode>();
         if v.is_null() {
             return Ok(false);
         }
-        let vp = pg_fields::var_info(v.cast_const());
+        let vp = pg_fields::var_info(planner_node(&v.cast()));
         if (vp & 0xffff) as u32 != srel {
             return Ok(false);
         }

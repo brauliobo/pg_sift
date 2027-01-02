@@ -115,8 +115,8 @@ pub fn slot_better(
 ) -> Result<bool, SiftError> {
     for i in 0..(spec.ntb as usize) {
         let att = spec.tb_attnum[i] as u64;
-        let a = executor::slot_value(unsafe { PgRef::from_raw(cand.as_ptr()) }, (att) as i64)?;
-        let b = executor::slot_value(unsafe { PgRef::from_raw(best.as_ptr()) }, (att) as i64)?;
+        let a = executor::slot_value(cand, (att) as i64)?;
+        let b = executor::slot_value(best, (att) as i64)?;
         let cmp = star_lazy::compare_sort_key(lz, a.0, a.1, b.0, b.1, i as u64)? as i64;
         if cmp != 0 {
             return Ok(cmp < 0);

@@ -1,4 +1,6 @@
 use super::keys::Keys;
+use super::run::CSiftStarIntersectIn;
+use crate::guard::opt_slice;
 use crate::plan::abi::star::{
     CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSC_F64, SSP_EXACT, SSP_NONE, star_anti, star_keeps_fact,
     star_mix64, star_period,
@@ -283,48 +285,81 @@ fn project_hash_col(
         true,
     )
 }
-/// The dimensions of a star join as the intersection reads them, one entry of every slice per dimension.
-#[derive(Clone, Copy, Debug)]
-pub struct StarIntersect<'a> {
-    pub xdim: &'a [CSiftStarXDimMeta],
-    pub dim: &'a [CSiftStarDim],
-    pub have: &'a [bool],
-    pub pushes: &'a [bool],
-    pub has_found: &'a [bool],
-    pub budget: u64,
-}
-pub unsafe fn sift_rs_star_intersect_empty(inp: StarIntersect<'_>) -> bool {
+/// # Safety
+/// `input` holds one dimension, flag and lookup pointer for each dimension of `input.x`, each with live columns and keys.
+pub(in crate::plan) unsafe fn with_intersect<T>(
+    input: &CSiftStarIntersectIn,
+    f: impl FnOnce(StarIntersect<'_>) -> T,
+) -> T {
     unsafe {
-        let nd = inp.dim.len();
-        if nd < 2 {
-            return false;
+        let x = &*input.x;
+        let nd = (x.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
+        let mut meta = [CSiftStarXDimMeta::default(); SIFT_STAR_MAX_DIMS];
+        for (meta, xd) in meta.iter_mut().zip(&x.dim[..nd]) {
+            let nk = (xd.nkeys as usize).min(SIFT_STAR_MAX_KEYS);
+            (meta.mode, meta.nkeys) = (xd.mode, xd.nkeys);
+            meta.kx[..nk].copy_from_slice(&xd.kx[..nk]);
+            meta.fsrc[..nk].copy_from_slice(&xd.fsrc[..nk]);
+            meta.fatt[..nk].copy_from_slice(&xd.fatt[..nk]);
+            meta.fdim[..nk].copy_from_slice(&xd.fdim[..nk]);
+            meta.fslot[..nk].copy_from_slice(&xd.fslot[..nk]);
+            meta.ftype[..nk].copy_from_slice(&xd.ftype[..nk]);
+            meta.ktype[..nk].copy_from_slice(&xd.ktype[..nk]);
         }
-        let (ctx, dominated, mut subs) = build_intersect_ctx(inp);
-        let nelig = ctx.eligible[..nd].iter().filter(|&&b| b).count();
-        if nelig < 2 {
-            return false;
+        let mut has_found = [false; SIFT_STAR_MAX_DIMS];
+        for (has, found) in has_found.iter_mut().zip(opt_slice(input.found, nd)) {
+            *has = !found.is_null();
         }
-        for d in 0..nd {
-            if !ctx.eligible[d] || dominated[d] || ctx.dim[d].shape.nkeys < 2 || ctx.dim[d].dense {
-                continue;
-            }
-            let nsubs = ctx.collect_subsets(d, &mut subs);
-            if nsubs > 0 && !dim_has_subset_survivor(&ctx, &ctx.keys[d], &subs[..nsubs]) {
-                return true;
-            }
-            for (e, &e_dom) in dominated.iter().enumerate().take(nd).skip(d + 1) {
-                if !ctx.eligible[e] || e_dom || ctx.dim[e].dense {
-                    continue;
-                }
-                if !check_partial_overlap(&ctx, d, e, None, None) {
-                    return true;
-                }
-            }
-        }
-        false
+        f(StarIntersect {
+            xdim: &meta[..nd],
+            dim: opt_slice(input.dim, nd),
+            have: opt_slice(input.have, nd),
+            pushes: opt_slice(input.pushes, nd),
+            has_found: &has_found[..nd],
+            budget: input.budget,
+        })
     }
 }
-unsafe fn build_intersect_ctx(
+/// The dimensions of a star join as the intersection reads them, one entry of every slice per dimension.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::plan) struct StarIntersect<'a> {
+    xdim: &'a [CSiftStarXDimMeta],
+    dim: &'a [CSiftStarDim],
+    have: &'a [bool],
+    pushes: &'a [bool],
+    has_found: &'a [bool],
+    budget: u64,
+}
+pub(in crate::plan) fn sift_rs_star_intersect_empty(inp: StarIntersect<'_>) -> bool {
+    let nd = inp.dim.len();
+    if nd < 2 {
+        return false;
+    }
+    let (ctx, dominated, mut subs) = build_intersect_ctx(inp);
+    let nelig = ctx.eligible[..nd].iter().filter(|&&b| b).count();
+    if nelig < 2 {
+        return false;
+    }
+    for d in 0..nd {
+        if !ctx.eligible[d] || dominated[d] || ctx.dim[d].shape.nkeys < 2 || ctx.dim[d].dense {
+            continue;
+        }
+        let nsubs = ctx.collect_subsets(d, &mut subs);
+        if nsubs > 0 && !dim_has_subset_survivor(&ctx, &ctx.keys[d], &subs[..nsubs]) {
+            return true;
+        }
+        for (e, &e_dom) in dominated.iter().enumerate().take(nd).skip(d + 1) {
+            if !ctx.eligible[e] || e_dom || ctx.dim[e].dense {
+                continue;
+            }
+            if !check_partial_overlap(&ctx, d, e, None, None) {
+                return true;
+            }
+        }
+    }
+    false
+}
+fn build_intersect_ctx(
     inp: StarIntersect<'_>,
 ) -> (IntersectCtx<'_>, [bool; SIFT_STAR_MAX_DIMS], [SubsetFilter; SIFT_STAR_MAX_DIMS]) {
     let mut ctx = IntersectCtx::new(inp.xdim, inp.dim, inp.have, inp.pushes, inp.has_found, inp.budget);
@@ -337,7 +372,7 @@ unsafe fn build_intersect_ctx(
     let subs = [SubsetFilter { dim_idx: 0, map: [0; SIFT_STAR_MAX_KEYS] }; SIFT_STAR_MAX_DIMS];
     (ctx, dominated, subs)
 }
-pub unsafe fn sift_rs_star_intersect_pushes(
+pub(in crate::plan) unsafe fn sift_rs_star_intersect_pushes(
     inp: StarIntersect<'_>,
     src: u32,
     fit: bool,

@@ -69,7 +69,8 @@ impl ScopePlan<'_> {
 
     /// Whether a worker can run the scan.
     pub fn scan_moves(&self) -> Result<bool, SiftError> {
-        Ok(self.scan_spec.ext.is_null() && spec_serial_why(self.root.as_ptr().cast(), &self.scan_spec)?.is_null())
+        Ok(self.scan_spec.ext.is_null()
+            && spec_serial_why(crate::plan::pb::host_ref(Some(self.root)), &self.scan_spec)?.is_none())
     }
 
     /// Whether the plan can run in parallel, and with how many workers of its own.

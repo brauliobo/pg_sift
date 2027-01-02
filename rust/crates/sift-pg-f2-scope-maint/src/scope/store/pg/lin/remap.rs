@@ -4,7 +4,7 @@ use crate::host::{p_list_free, p_list_len};
 use crate::scope::store::lineage::api;
 use crate::scope::store::pg::access;
 use crate::scope::store::pg::part_manifest::sift_pg_part_blocks;
-use crate::scope::store::pg::{host_try_copy, sift_scope_am_pairs};
+use crate::scope::store::pg::sift_scope_am_pairs;
 use crate::scope::store::pg::{reads, storage};
 use core::mem::size_of;
 use core::ptr;
@@ -17,21 +17,16 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
     n_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut oids: *mut u8 = ptr::null_mut();
-        crate::scope::store::pg::pg_try_copy(|| {
-            oids = crate::host::sift_preagg_stored_candidates(
-                heap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                0,
-                ptr::null(),
-            )
-            .cast();
-        })?;
-        let n = p_list_len(oids.cast());
+        let heap = heap.map_or(ptr::null_mut(), HostRel::as_ptr);
+        let oids =
+            crate::scope::store::pg::pg_try_copy(|| crate::host::sift_preagg_stored_candidates(heap, 0, ptr::null()))?;
+        let list = sift_pg_base::pg::borrow::PgRef::from_raw(oids.cast());
+        let n = p_list_len(list);
         let arr = if n > 0 {
             let p = match common::host_palloc(n * size_of::<u32>(), false) {
                 Ok(p) => p.cast::<u32>(),
                 Err(e) => {
-                    p_list_free(oids.cast());
+                    p_list_free(list);
                     return Err(e);
                 }
             };
@@ -43,7 +38,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
         } else {
             ptr::null_mut()
         };
-        p_list_free(oids.cast());
+        p_list_free(list);
         *oids_out = arr;
         *n_out = n as i32;
         Ok(())
@@ -161,14 +156,13 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     let scoped = unsafe { reads::sift_f2s_pg_f2_scoped(rel.as_ptr().cast()) != 0 };
     *is_scoped_out = scoped;
     if !scoped {
-        let mut scopes: *mut u8 = ptr::null_mut();
-        sift_pg_base::guard::call_host(|err| unsafe {
-            host_try_copy(err, || {
-                scopes = api::sift_f2s_scope_dependents(rel.as_ptr()).cast();
-            })
-        })?;
-        *has_deps_out = !scopes.is_null();
-        p_list_free(scopes.cast());
+        let scopes = unsafe {
+            crate::scope::store::pg::pg_try_copy(|| {
+                sift_pg_base::pg::borrow::PgRef::from_raw(api::sift_f2s_scope_dependents(rel.as_ptr()).cast())
+            })?
+        };
+        *has_deps_out = scopes.is_some();
+        p_list_free(scopes);
     }
     Ok(())
 }

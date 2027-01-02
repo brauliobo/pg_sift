@@ -410,10 +410,10 @@ pub fn emit_collapsed_body_impl<'pg>(
             quals = lappend(PgListRef::from_raw(quals.cast()), contains)?.as_ptr().cast();
             (lappend(PgListRef::from_raw((list_copy(first_fl.cast())?).cast()), make_rtr(vals_rti)?)?).as_ptr()
         };
-        quals = crate::pg::node_raw(lappend(PgListRef::from_raw(quals.cast()), crate::pg::p2u(range_qual.as_ptr()))?);
+        quals = PgRefOpt::as_ptr(lappend(PgListRef::from_raw(quals.cast()), crate::pg::p2u(range_qual.as_ptr()))?);
         set::jointree(
             required_node(&body)?,
-            crate::pg::node_raw(make_from_expr(
+            PgRefOpt::as_ptr(make_from_expr(
                 PgRef::from_raw(from),
                 make_ands_explicit(PgRef::from_raw(quals.cast()))?,
             )?),

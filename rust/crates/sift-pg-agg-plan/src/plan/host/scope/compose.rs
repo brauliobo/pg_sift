@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::{planner_node, required_node};
 use crate::plan::expr::compile::strip_zero_interval;
 use crate::plan::expr::lower::sift_agg_vexpr_quals;
 use crate::plan::host::client::arr_rw;
@@ -40,19 +41,19 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
         a.action = match v1 {
             32 => u64::from(sift_keymap_type(v0 as u32)),
             33 => u64::from(crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det(crate::pg::opt_abi(
-                crate::pg::planner_node::<sift_pg_sys::Node>(&p0.cast()),
+                planner_node::<sift_pg_sys::Node>(&p0.cast()),
             ))?),
             37 => u64::from(crate::ile::safety::rel_security_ok_impl(
-                crate::pg::required_node(&p0.cast())?,
-                crate::pg::planner_node(&p1.cast()),
+                required_node(&p0.cast())?,
+                planner_node(&p1.cast()),
             )?),
             40 => u64::from(crate::ile::safety::planned_dim_may_raise_impl(
-                crate::pg::required_node(&p0.cast())?,
-                crate::pg::planner_node(&p1.cast()),
+                required_node(&p0.cast())?,
+                planner_node(&p1.cast()),
             )?),
-            41 => u64::from(crate::ile::safety::planned_query_may_raise_impl(crate::pg::required_node(&p0.cast())?)?),
+            41 => u64::from(crate::ile::safety::planned_query_may_raise_impl(required_node(&p0.cast())?)?),
             45 => u64::from(crate::ile::safety::rinfos_may_raise_impl(crate::pg::planner_list(&p0.cast()))?),
-            _ => strip_zero_interval(p0.cast())? as usize as u64,
+            _ => strip_zero_interval(unsafe { PgRef::from_raw(p0.cast()) })?.as_ptr() as usize as u64,
         };
         return Ok(true);
     }
@@ -97,3 +98,4 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
     }
     Ok(false)
 }
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};

@@ -2,10 +2,10 @@
 //! Flat PostgreSQL C-API leaf wrapper + Rust-owned planner state (`FoldedCache`,
 //! `JoinOrigins`, `DeferredFence`, `ProbeOnce`, `AdaptiveRouting`) backed by
 //! `sift_pg_pl_cte_leaf` in `src/host_pg/agg_plan_pg_pl_cte.c`.
-use crate::pg::{NodeOpt, borrow_node, planner_ints, planner_list, planner_node, planner_oids};
+use crate::pg::{NodeOpt, borrow_node, planner_list, planner_node};
 pub use sift_plan_ir::cte_leaf_consts::*;
 
-use crate::plan::host::{pg, snapshot};
+use crate::plan::host::snapshot;
 use core::ffi::c_char;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::PgNode;
@@ -21,8 +21,8 @@ pub use ap_host::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 
 /// Returns `(raw_node_tag, node_kind_ext, plan_kind)`.
 #[inline]
-pub fn node_tags(n: *mut PgNode) -> (u32, u8, u8) {
-    let (raw, ast, plan, _, _) = ap_host::node_tags(n, false);
+pub fn node_tags(n: NodeOpt<'_>) -> (u32, u8, u8) {
+    let (raw, ast, plan, _, _) = ap_host::node_tags(n.as_ptr(), false);
     (raw, ast, plan)
 }
 
@@ -170,22 +170,16 @@ pub use crate::plan::consts::{
 // Sift agg virtual attribute / derive constants
 
 #[inline]
-pub fn p_list_free(l: *mut PgNode) {
-    if !l.is_null() {
-        let _ = pg::free_list(l);
+pub fn p_list_free(list: NodeOpt<'_>) {
+    if let Some(list) = list {
+        unsafe { sift_pg_base::pg::externs::list_free(list.as_ptr().cast()) };
     }
 }
-
 #[inline]
-pub fn p_bms_free(b: *mut PgNode) {
-    if !b.is_null() {
-        let _ = pg::bms_free(b);
+pub fn p_bms_free(set: NodeOpt<'_>) {
+    if let Some(set) = set {
+        unsafe { sift_pg_base::pg::externs::bms_free(set.as_ptr().cast()) };
     }
-}
-
-#[inline]
-pub fn p_list_slice<'a>(l: *const PgNode) -> &'a [*mut PgNode] {
-    ap_host::ptr_list_ptrs(unsafe { PgListRef::from_raw(l.cast()) })
 }
 
 pub use ap_host::child;
@@ -198,9 +192,7 @@ pub fn folded_cache_new<'pg>() -> Result<NodeOpt<'pg>, SiftError> {
 pub fn join_origins_new<'pg>() -> Result<NodeOpt<'pg>, SiftError> {
     own_in_pg_mcxt(JoinOriginsRs::default())
 }
-pub fn p_lappend(l: *mut PgNode, v: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::append(l, v)
-}
+pub(crate) use crate::plan::host::cte::expressions::append as p_lappend;
 pub fn p_i32s_to_bms<'pg>(xs: &[i32]) -> Result<NodeOpt<'pg>, SiftError> {
     xs.iter().try_fold(None, |bms, &x| crate::plan::host::cte::expressions::bitmap_add(bms, x as u64))
 }
@@ -208,41 +200,34 @@ pub fn pg_is_18_plus() -> bool {
     snapshot::immutable_tags().pg_version >= 180_000
 }
 pub use ap_host::fd_addr;
-pub fn arr_get(base: *mut PgNode, elem_sz: u64, idx: u64, signed: bool) -> u64 {
-    ap_host::arr_rw(base, elem_sz, idx, false, u64::from(signed))
+pub fn p_list_len(l: NodeOpt<'_>) -> usize {
+    ap_host::list_length(l.as_ptr().cast()) as usize
 }
-pub fn arr_set(base: *mut PgNode, elem_sz: u64, idx: u64, val: u64) -> Result<(), SiftError> {
-    ap_host::arr_rw(base, elem_sz, idx, true, val);
-    Ok(())
+pub fn p_list_nth(l: NodeOpt<'_>, i: usize) -> NodeOpt<'_> {
+    node_list(l).get(i)
 }
-pub fn p_list_len(l: *const PgNode) -> usize {
-    ap_host::list_length(l.cast()) as usize
-}
-pub fn p_list_nth(l: *const PgNode, i: usize) -> *mut PgNode {
-    ap_host::list_ptr(l.cast(), i as i64).cast::<PgNode>()
-}
-pub fn p_list_nth_int(l: *const PgNode, i: usize) -> i32 {
-    crate::plan::host::client::list_int(planner_ints(&(l as *mut PgNode)), i as i64) as i32
-}
-pub fn p_list_nth_oid(l: *const PgNode, i: usize) -> u32 {
-    crate::plan::host::client::list_oid(planner_oids(&(l as *mut PgNode)), i as i64) as u32
+pub fn p_list_nth_oid(l: NodeOpt<'_>, i: usize) -> u32 {
+    crate::pg::tagged(l).and_then(PgRef::cells::<u32>).and_then(|list| list.get(i)).unwrap_or_default()
 }
 pub fn p_list_member_ptr(l: NodeOpt<'_>, v: NodeOpt<'_>) -> bool {
     ap_host::contains_ptr(planner_list(&(l.as_ptr() as *mut PgNode)), planner_node(&(v.as_ptr() as *mut PgNode))) != 0
 }
-pub fn p_bms_member(b: *const PgNode, x: i32) -> bool {
-    x >= 0 && ap_host::bitmap(b.cast_mut().cast()).member(x)
+pub fn bitmap_members(b: NodeOpt<'_>) -> sift_pg_base::pg::borrow::PgSet<'_> {
+    unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(b.as_ptr().cast()) }
 }
-pub fn p_bms_empty(b: *const PgNode) -> bool {
-    b.is_null()
+pub fn p_bms_member(b: NodeOpt<'_>, x: i32) -> bool {
+    x >= 0 && bitmap_members(b).contains(x as u32)
 }
-pub fn p_bms_add(b: *mut PgNode, x: i32) -> Result<*mut PgNode, SiftError> {
-    pg::bms_add_member(b, i64::from(x))
+pub fn p_bms_empty(b: NodeOpt<'_>) -> bool {
+    b.is_none()
+}
+pub fn p_bms_add(b: NodeOpt<'_>, x: i32) -> Result<NodeOpt<'_>, SiftError> {
+    crate::plan::host::cte::expressions::bitmap_add(b, x as u64)
 }
 pub use crate::plan::bridge::pg_ast::bms_members as p_bms_members;
 pub(crate) fn node_list(node: NodeOpt<'_>) -> PgListRef<'_, PgNode> {
     if let Some(list) = node {
-        assert_eq!(node_tags(list.as_ptr()).0, sift_pg_sys::pg::NodeTag::T_List.0 as u32);
+        assert_eq!(node_tags(Some(list)).0, sift_pg_sys::pg::NodeTag::T_List.0 as u32);
     }
     unsafe { PgListRef::from_raw(node.as_ptr().cast()) }
 }

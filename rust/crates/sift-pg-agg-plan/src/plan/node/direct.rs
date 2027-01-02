@@ -60,7 +60,7 @@ pub fn alloc_context<'a>(
     name: &'static core::ffi::CStr,
 ) -> Result<sift_pg_base::pg::McxtRef<'a>, SiftError> {
     let parent = parent.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
-    let name = name.as_ptr().cast_mut();
+    let name = name.as_ptr();
     unsafe {
         let child: *mut sift_abi::HostMemCtx = match kind {
             0 => c_try(|| sift_mem_allocset_create(parent.cast(), name.cast()))?.cast(),
@@ -95,8 +95,8 @@ pub(crate) fn fn_call2_coll(finfo: Ptr, coll: u32, a: u64, b: u64) -> Result<boo
 pub(crate) fn explain_marker(marker: Ptr, route: Ptr, es: Ptr, relid: u32) -> Result<(), SiftError> {
     unsafe {
         crate::plan::pb::backend::win_scope::scope_summary::explain_scope_marker(
-            sift_pg_base::pg::borrow::PgRef::from_raw(marker.cast()),
-            sift_pg_base::pg::borrow::PgRef::from_raw(es.cast()),
+            PgRef::from_raw(marker.cast()),
+            PgRef::from_raw(es.cast()),
             relid.into(),
         )?;
         let route = route.cast::<CSiftAggScopeRoute>().as_ref();
@@ -266,7 +266,7 @@ pub(crate) fn star_set_budget_one_pass(state: Ptr, budget: Ptr) -> Result<bool, 
 pub(crate) fn star_close(state: Ptr) -> Result<(), SiftError> {
     unsafe {
         let st = agg_state_tail(state.cast());
-        c_try(|| sift_agg_star_close(st.star.cast()))
+        c_try(|| sift_agg_star_close(&mut *st.star.cast()))
     }
 }
 

@@ -6,6 +6,7 @@ use crate::ile::pg::{
 };
 use crate::ile::{leaf, native};
 use crate::ile_pg_entry;
+use crate::pg::planner_node;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
@@ -179,19 +180,19 @@ pub unsafe extern "C" fn sift_agg_inset_of(
 ) -> bool {
     unsafe {
         ile_pg_entry!(false, {
-            let sa = if node_tag(crate::pg::planner_node(&clause.cast_mut().cast())) == TAG_RESTRICTINFO {
+            let sa = if node_tag(planner_node(&clause.cast_mut().cast())) == TAG_RESTRICTINFO {
                 u64_ptr::<sift_abi::PgNode>(native::restriction_raw(clause as *mut _)?[0]).cast_const()
             } else {
                 clause.cast()
             };
-            if node_tag(crate::pg::planner_node(&sa.cast_mut().cast())) != TAG_SCALAR_ARRAY_OP {
+            if node_tag(planner_node(&sa.cast_mut().cast())) != TAG_SCALAR_ARRAY_OP {
                 return Ok(false);
             }
             let saw = native_ast::scalar_op(sa.cast());
             let opno = saw as u32;
             let use_or = (saw >> 32) != 0;
             let args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(sa.cast()));
-            if !use_or || list_len(crate::pg::planner_node(&args.cast())) != 2 {
+            if !use_or || list_len(planner_node(&args.cast())) != 2 {
                 return Ok(false);
             }
             let opname = native::opname_ptr(u64::from(opno))?.cast::<c_char>();
@@ -204,11 +205,11 @@ pub unsafe extern "C" fn sift_agg_inset_of(
                 return Ok(false);
             }
             let var = var.map_or(ptr::null_mut(), |n| n.as_ptr().cast::<sift_abi::PgNode>());
-            let vv = pg_fields::var_info(var.cast());
+            let vv = pg_fields::var_info(planner_node(&var.cast()));
             let vno = (vv & 0xffff) as u32;
             let vatt = ((vv >> 16) & 0xffff) as i16;
             let vlup = ((vv >> 32) & 0xffff) as u32;
-            let vtype = pg_fields::var_type(var.cast()) as u32;
+            let vtype = pg_fields::var_type(planner_node(&var.cast())) as u32;
             if vno != relid || vlup != 0 || vatt <= 0 {
                 return Ok(false);
             }

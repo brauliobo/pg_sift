@@ -1,6 +1,7 @@
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 use crate::hooks::pg_fields;
 use crate::ile::safety::{self, initplan_ok_impl, subplan_ok_impl};
+use crate::pg::borrow_node;
 use crate::pg::{NodeOpt, planner_list, planner_node, required_node};
 use crate::plan::abi::rewrite::{CAggPlan, CSiftAggCompileSnap, zero_col};
 use crate::plan::consts::{
@@ -9,8 +10,8 @@ use crate::plan::consts::{
 };
 use crate::plan::cte::{cols_api, tree};
 use crate::plan::expr::compile::pgexpr_plan_ok;
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, list_ptrs, list_replace, read};
-use crate::plan::host::fields::{FD_ALTERNATIVESUBPLAN_SUBPLANS, FD_VAR_VARNULLINGRELS};
+use crate::plan::host::client::{list_ptrs, list_replace, read};
+
 use crate::plan::host::{inlines, pg};
 use crate::plan::ir::shape_refuse::{sift_rs_freg_count, sift_rs_freg_truncate};
 use crate::plan::join::search::exports::{join_in_target, join_pair_expr};
@@ -72,9 +73,11 @@ impl Hoist {
         let outer = self.subparams.len();
         self.has_subplan = true;
         self.subparams.extend(ast::subplan_paramids(unsafe { PgRef::from_raw(sp) }));
-        let out = tree::mutate_expr(sp, &mut |x| if x == sp { Ok(None) } else { self.node(x) })?;
+        let out = tree::mutate(unsafe { borrow_node(sp) }, None, |x| {
+            if x.as_ptr() == sp { Ok(None) } else { Ok(self.node(x.as_ptr())?.map(|v| unsafe { borrow_node(v) })) }
+        })?;
         self.subparams.truncate(outer);
-        Ok(Some(out))
+        Ok(Some(out.as_ptr()))
     }
 
     fn param_ok(&self, n: Node) -> Result<bool, SiftError> {
@@ -89,9 +92,9 @@ impl Hoist {
         if !self.ok {
             return Ok(Some(ptr::null_mut()));
         }
-        match pg_fields::tag(n) {
+        match pg_fields::tag(planner_node(&n.cast())) {
             TAG_ALT_SUBPLAN => {
-                for sp in list_ptrs(fd_ptr(n, FD_ALTERNATIVESUBPLAN_SUBPLANS)) {
+                for sp in list_ptrs(child!(&n, AlternativeSubPlan, subplans).as_ptr()) {
                     if subplan_ok_impl(required_node(&self.root.cast())?, planner_node(&sp))? {
                         return self.subplan(pg::ast_copy(sp)?);
                     }
@@ -113,29 +116,36 @@ fn hoist(root: Node, e: Node) -> Result<Option<Node>, SiftError> {
         return Ok(None);
     }
     let mut state = Hoist { root, subparams: Vec::new(), has_subplan: false, ok: true };
-    let out = tree::mutate_expr(e, &mut |x| state.node(x))?;
-    Ok((state.ok && state.has_subplan && !out.is_null()).then_some(out))
+    let out = tree::mutate(unsafe { borrow_node(e) }, None, |x| {
+        Ok(state.node(x.as_ptr())?.map(|v| unsafe { borrow_node(v) }))
+    })?;
+    Ok((state.ok && state.has_subplan && out.is_some()).then_some(out.as_ptr()))
 }
 
 fn keep_nulling_of(e: Node, rel: Node) -> Result<Node, SiftError> {
-    tree::mutate_expr(e, &mut |x| {
-        if pg_fields::tag(x) != TAG_VAR {
+    tree::mutate(unsafe { borrow_node(e) }, None, |x| {
+        if pg_fields::tag(crate::pg::tagged(x)) != TAG_VAR {
             return Ok(None);
         }
-        let v = pg::ast_copy(x)?;
+        let v = pg::ast_copy(x.as_ptr())?;
         let nulling = pg::bms_intersect(read::var_nulling(v).cast(), read::relopt_relids(planner_node(&rel)).cast())?;
-        fd_set_ptr(v, FD_VAR_VARNULLINGRELS, nulling);
-        Ok(Some(v))
+        set_fields!(v, Var, varnullingrels = nulling.cast());
+        Ok(Some(unsafe { borrow_node(v) }))
     })
+    .map(|v| v.as_ptr())
 }
 
 fn strict_on_nulls(n: Node) -> Result<bool, SiftError> {
-    let n = pg_fields::strip(n);
-    let args = match pg_fields::tag(n) {
+    let n = pg_fields::strip(planner_node(&n.cast())).as_ptr();
+    let args = match pg_fields::tag(planner_node(&n.cast())) {
         _ if n.is_null() => return Ok(false),
         1 => return Ok(true),
-        5 if pg::function_info(read::func_id(planner_node(&n)))?.strict != 0 => pg_fields::func_args(n),
-        4 if native_ast::strict(read::op_no(n) as u32)? != 0 => pg_fields::op_args(n).cast(),
+        5 if pg::function_info(read::func_id(planner_node(&n)))?.strict != 0 => {
+            pg_fields::func_args(planner_node(&n.cast())).as_ptr()
+        }
+        4 if native_ast::strict(read::op_no(n) as u32)? != 0 => {
+            pg_fields::op_args(crate::pg::planner_operator(&n.cast())).as_ptr().cast()
+        }
         _ => return Ok(false),
     };
     for arg in list_ptrs(args) {
@@ -163,9 +173,7 @@ fn hoisted_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<
         return Ok(None);
     }
     let native = type_native(typid)?;
-    if !(native || key && type_generic(typid)? && genkey_supported(typid)?)
-        || ast::volatile(unsafe { PgRef::from_raw(e.as_ptr()) })? != 0
-    {
+    if !(native || key && type_generic(typid)? && genkey_supported(typid)?) || ast::volatile(e)? != 0 {
         return Ok(None);
     }
     let Some(resolved) = hoist(root.cast(), placeholder_above_join(e)?.as_ptr())? else {
@@ -195,7 +203,7 @@ fn hoisted_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<
     }
     let di = d as usize;
     let strict = strict_on_nulls(resolved)?;
-    let rel = pg_fields::nth(p.dim_rels, i64::from(d));
+    let rel = crate::pg::opt_abi(planner_list(&p.dim_rels.cast()).get((i64::from(d)) as usize)).as_ptr();
     let resolved = keep_nulling_of(resolved, rel)?;
     let npay = ext_mut(p).map_or(0, |x| x.dim[di].npay);
     let mut slot = -1;
@@ -256,9 +264,11 @@ pub(crate) fn joined_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Resu
     let (ok, unordered, last_order, joined_row, scale) = star_joined_col_plan(
         inlines::sift_agg_ext_piped(unsafe { PgRef::from_raw(p.spec.ext.cast()) }),
         p.derive_raises,
-        cols_api::gen_raises_rs(p.spec.gen_written.cast())?,
+        cols_api::gen_raises_rs(unsafe { borrow_node(p.spec.gen_written) })?,
         raises,
-        pgexpr_plan_ok(p.root, placeholder_above_join(e)?.as_ptr())?,
+        pgexpr_plan_ok(unsafe { PgRef::from_raw(p.root) }, unsafe {
+            PgRef::from_raw(placeholder_above_join(e)?.as_ptr())
+        })?,
         pg::ast_has_vars(e.as_ptr())? != 0,
         type_native(restype)?,
         key && type_generic(restype)? && genkey_supported(restype)?,
@@ -284,7 +294,7 @@ pub(crate) fn joined_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Resu
     col.scale = scale;
     col.src = SAGG_SRC_DIM;
     col.dim = SIFT_AGG_JOINED_DIM;
-    col.slot = pg_fields::length(x.jexpr.cast()) as i32 - 1;
+    col.slot = planner_list(&x.jexpr.cast()).len() as i32 - 1;
     col.collid = native_ast::collation(e.as_ptr())? as u32;
     Ok(Some(col))
 }
@@ -367,22 +377,22 @@ impl CSiftAggCompileSnap {
         s.nfilters = p.spec.nfilters;
         // SAFETY: `freg` is null or the plan's live filter registry.
         s.nfreg = sift_rs_freg_count(unsafe { p.freg.as_ref() });
-        s.npgexpr = pg_fields::length(p.spec.pgexpr.cast()) as i32;
-        s.njmembers = pg_fields::length(p.spec.jmembers.cast()) as i32;
+        s.npgexpr = planner_list(&p.spec.pgexpr.cast()).len() as i32;
+        s.njmembers = planner_list(&p.spec.jmembers.cast()).len() as i32;
         s.jexpr_last_order = p.jexpr_last_order;
         s.jexpr_unordered = p.jexpr_unordered;
         s.heap_rows = p.heap_rows;
         let Some(x) = seeded_ext(p) else { return s };
-        s.njexpr = pg_fields::length(x.jexpr.cast()) as i32;
+        s.njexpr = planner_list(&x.jexpr.cast()).len() as i32;
         s.jexpr_row = x.jexpr_row;
         s.nrcol = x.nrcol;
         s.elem = x.elem;
-        s.elem_nnames = pg_fields::length(x.elem_names.cast()) as i32;
+        s.elem_nnames = planner_list(&x.elem_names.cast()).len() as i32;
         s.nstreams = x.nstreams;
         let n = x.nstreams.max(0) as usize;
         s.streams[..n].copy_from_slice(&x.streams[..n]);
         for (count, names) in s.stream_nnames[..n].iter_mut().zip(list_ptrs(x.stream_names.cast())) {
-            *count = pg_fields::length(names.cast()) as i32;
+            *count = planner_list(&names.cast()).len() as i32;
         }
         let n = x.ndims.max(0) as usize;
         for (npay, dim) in s.npay.iter_mut().zip(&x.dim[..n]) {
@@ -417,8 +427,8 @@ impl CSiftAggCompileSnap {
         let n = self.nstreams.max(0) as usize;
         x.streams[..n].copy_from_slice(&self.streams[..n]);
         let names = x.stream_names.cast::<PgList>();
-        for i in 0..n.min((pg_fields::length(names.cast()) as i32).max(0) as usize) {
-            let list = pg_fields::nth(names, i as i64);
+        for i in 0..n.min((planner_list(&names.cast()).len() as i32).max(0) as usize) {
+            let list = crate::pg::opt_abi(planner_list(&names.cast()).get((i as i64) as usize)).as_ptr();
             list_replace(
                 planner_list(&names.cast()),
                 i as i64,
@@ -439,3 +449,6 @@ impl CSiftAggCompileSnap {
         Ok(())
     }
 }
+
+use crate::plan::fields::child;
+use crate::plan::fields::set_fields;

@@ -183,7 +183,7 @@ fn numeric_rejects_invalid_output() {
     sel.n_raw = 1;
     let dr = CSiftAggDerive::new_zeroed();
     // SAFETY: no active rows or operands, so no lane of the output buffer is accessed.
-    let result = unsafe { numeric::sift_rs_vn_derive(&dr, ptr::null(), ptr::null(), 0, &sel, &mut out) };
+    let result = unsafe { numeric::sift_rs_vn_derive(&dr, &[], None, 0, &sel, &mut out) };
     assert!(result.is_err());
     assert_eq!(out.vec.ty(), SVEC_I64);
 }
@@ -217,9 +217,10 @@ fn vector_rejects_invalid_bitmap() {
             ..CSiftVecParts::default()
         })
         .expect("valid source");
-        assert!(vector::sift_rs_vx_drop_dead(&mut v, buf, &fail, 0).is_err());
+        let invalid = CSiftVecParts { valid: buf, all_valid: false, ..v.parts() };
+        assert!(vector::sift_rs_vx_drop_dead(&mut v, invalid, &fail, 0).is_err());
         assert!(v.all_valid);
-        let valid = words.as_mut_ptr();
+        let valid = CSiftVecParts { valid: words.as_mut_ptr(), ..invalid };
         vector::sift_rs_vx_drop_dead(&mut v, valid, &CVexprFail { row: 1, ..fail }, 1).expect("live row");
         assert_eq!(words[0], 1);
         vector::sift_rs_vx_drop_dead(&mut v, valid, &fail, 1).expect("in-place mask");

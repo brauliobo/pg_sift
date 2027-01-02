@@ -24,7 +24,8 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource;
 use sift_pg_base::abi::agg_types::CSiftAggPart;
 use sift_pg_base::abi::counted::CountedArray;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt as _};
+use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::mcxt::with_current;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, pg_try_call, planner};
 use sift_pg_sys::pg as sys;
@@ -186,7 +187,7 @@ impl<'a> PartTree for QueryPartitions<'a> {
             return Ok(None);
         }
         let columns: Vec<i32> = keys.iter().map(|&key| i32::from(key)).collect();
-        let dst = crate::pg::node_raw(palloc(columns.len() * 4)?).cast::<i32>();
+        let dst = PgRefOpt::as_ptr(palloc(columns.len() * 4)?).cast::<i32>();
         // SAFETY: `dst` has room for the columns, and the copy is a new index in the planner context.
         unsafe {
             sift_pg_base::guard::write_slice(dst, &columns);
@@ -282,7 +283,7 @@ impl<'a, 'cx> PartTemplate for Template<'a, '_, 'cx> {
                 return Ok(None);
             }
             // SAFETY: the relation stays open while its signature is built.
-            let sig = match unsafe { PgRef::from_raw(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(rel).cast()) } {
+            let sig = match unsafe { PgRef::from_raw(PgRefOpt::as_ptr(rel).cast()) } {
                 Some(rel) => build_source_sig_rs(plan, rel)?,
                 None => Vec::new(),
             };
@@ -312,8 +313,7 @@ impl<'a, 'cx> PartTemplate for Template<'a, '_, 'cx> {
         let stmt = self.stmt;
         let plan = self.plan(slot);
         // SAFETY: the specification was filled by the compile above it.
-        let compiled =
-            stmt.compile(plan)? && (source.part_att.is_null() || unsafe { sift_agg_spec_renames(&plan.spec)? });
+        let compiled = stmt.compile(plan)? && (source.part_att.is_null() || sift_agg_spec_renames(&plan.spec)?);
         plan.spec.date_range_raises = false;
         plan.spec.fuse_paths_flags = 0;
         plan.spec.may_raise = false;
@@ -408,7 +408,7 @@ fn compile_leaves<'a>(
 
 fn rel_list<'a, T>(rels: &[Rel<'a>]) -> Result<PgListRef<'a, T>, SiftError> {
     let list = rels.iter().try_fold(ptr::null_mut::<sift_abi::PgNode>(), |list, rel| {
-        Ok::<_, SiftError>(crate::pg::node_raw(lappend(planner_list(&list.cast()), rel.as_ptr() as u64)?))
+        Ok::<_, SiftError>(PgRefOpt::as_ptr(lappend(planner_list(&list.cast()), rel.as_ptr() as u64)?))
     })?;
     // SAFETY: the new list is in the memory of the planner.
     Ok(unsafe { PgListRef::from_raw(list.cast()) })

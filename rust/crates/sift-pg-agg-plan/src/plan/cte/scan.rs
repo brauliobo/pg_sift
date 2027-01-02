@@ -4,7 +4,7 @@ use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
     NK_QUERY, NK_SUBLINK, PG_RTE_RELATION, PG_RTE_TABLEFUNC, cstr_string, folded_cache_new, node_tags, p_lappend,
-    p_list_free, p_list_slice, with_cstr,
+    p_list_free, with_cstr,
 };
 use crate::plan::cte::tree::{PlanWalkAct, body_may_raise, stmt_walk};
 use crate::plan::fields::{child, field, required, set_fields, typed};
@@ -48,7 +48,7 @@ pub fn plan_has_repeated_lateral_work_rs(
     let mut events = Vec::new();
     stmt_walk(stmt, &mut |plan, in_nl_inner| {
         let p = plan.as_ptr();
-        let (_, _, pk) = node_tags(p);
+        let (_, _, pk) = node_tags(Some(plan));
         if pk == 20 && (expressions::scan_flags(p)? & 1) != 0 {
             return Ok(PlanWalkAct::Skip);
         }
@@ -121,7 +121,7 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
             host_pg::cte_memo_tables(memo)?;
         }
         let state = unsafe { &mut *state };
-        state.with_queries = p_lappend(state.with_queries, q.as_ptr())?;
+        state.with_queries = p_lappend(unsafe { borrow_node(state.with_queries) }, q).map(PgRefOpt::as_ptr)?;
         for cte in required::<sys::Query>(q)?.cte_list().of::<sys::CommonTableExpr>() {
             let name = cte.ctename().ok_or_else(|| SiftError::invariant("missing CTE name"))?;
             run::register_cte_name(memo, q, name, cte)?;
@@ -173,7 +173,9 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
     }
     fn add_body_copies(&mut self, body_read: NodeOpt<'pg>, src_read: NodeOpt<'pg>) -> Result<(), SiftError> {
         let Some(src) = (unsafe { src_read.as_ptr().cast::<super::fields::CteRead>().as_ref() }) else { return Ok(()) };
-        for &entry in p_list_slice(src.body_copies) {
+        for entry in
+            crate::plan::cte::leaf::node_list(unsafe { borrow_node(src.body_copies) }).iter().map(PgRefOpt::as_ptr)
+        {
             let item = unsafe { &*entry.cast::<run::CteCopies>() };
             run::add_cte_copies(body_read, unsafe { borrow_node(item.read) }, i64::from(item.copies))?;
         }
@@ -185,8 +187,7 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         let lp = expressions::implicit_ands(quals)?;
         let mut out = Vec::new();
         for q_node in lp.iter() {
-            let q = q_node.as_ptr();
-            if node_tags(q).1 == NK_SUBLINK && run_sublink_hoistable(self, q_node, false, owner, cte)? {
+            if node_tags(q_node).1 == NK_SUBLINK && run_sublink_hoistable(self, q_node, false, owner, cte)? {
                 out.push(q_node);
             }
         }
@@ -216,11 +217,11 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         let rw = unsafe { walk.as_ptr().cast::<super::fields::ScanWalk>().as_ref().and_then(|w| w.rewrite.as_mut()) };
         let _proof_mcxt = rw.map(enter_proof_cx_rs).transpose()?;
         let cteq = child!(cte, CommonTableExpr, ctequery);
-        let raises = if node_tags(cteq.as_ptr()).1 == NK_QUERY {
+        let raises = if node_tags(cteq).1 == NK_QUERY {
             let parents = pg_list_from(outer.iter().rev().copied())?;
             let chk = resolve_values_rtes_rs(cteq, parents)?;
             let r = body_may_raise(chk)?;
-            p_list_free(parents.as_ptr());
+            p_list_free(parents);
             r
         } else {
             checks::query_raises(cteq)? != 0
@@ -278,7 +279,7 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
     }
     fn set_query_ctes(&mut self, q: NodeOpt<'pg>, kept: &[NodeOpt<'pg>]) -> Result<(), SiftError> {
         let nl = pg_list_from(kept.iter().copied())?.as_ptr().cast::<PgNode>();
-        p_list_free(child!(q, Query, cte_list).as_ptr());
+        p_list_free(child!(q, Query, cte_list));
         set_fields!(q.as_ptr(), Query, cteList = nl.cast());
         Ok(())
     }

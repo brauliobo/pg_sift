@@ -264,16 +264,19 @@ pub(crate) fn derive_column(
         let pgx = unsafe { &raw mut (*p.cast::<CAggPlan>()).spec.pgexpr };
         // SAFETY: `pgx` is the live `spec.pgexpr` slot and `rs` outlives the derivation.
         let (items, source) = unsafe { (&mut *pgx.cast::<*mut PgNode>(), PgRef::from_raw((&raw const rs).cast())) };
-        pgexpr_derive_of(
-            rt_p.cast(),
+        let mut list = unsafe { PgRef::from_raw(*items) };
+        let derived = pgexpr_derive_of(
+            unsafe { PgRef::from_raw(rt_p.cast()) },
             source,
             read::relopt_relid(planner_node(&rl)) as u32,
-            expr.as_ptr().cast(),
+            unsafe { PgRef::from_raw(expr.as_ptr().cast()) },
             flag,
             out,
             Some(&mut rtype),
-            items,
-        )?
+            &mut list,
+        )?;
+        *items = list.as_ptr();
+        derived
     };
     Ok(ok.then_some(rtype))
 }

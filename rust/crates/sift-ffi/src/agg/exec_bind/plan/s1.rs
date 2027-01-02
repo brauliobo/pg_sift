@@ -30,7 +30,10 @@ pub const PLAN_S1: PlanS1Hooks = {
             },
             sift_agg_pgexpr_derive_row: |a0, a1, a2, a3, a4| {
                 crate::agg::plan::s1::host::s1_pg_call((), || {
-                    crate::agg::plan::expr::eval::derive_row(&mut *a0.cast(), a1.cast(), a2, &mut *a3.cast(), &mut *a4)
+                    use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
+                    let x = &mut *a0.cast::<CSiftAggPgExpr>();
+                    let inputs = sift_pg_base::guard::opt_slice(a1.cast(), (x.nin.max(0) as usize).min(MAX_COLS));
+                    crate::agg::plan::expr::eval::derive_row(x, inputs, a2, &mut *a3.cast(), &mut *a4)
                 })
             },
             sift_agg_pgexpr_exec: exports::sift_agg_pgexpr_exec,
@@ -42,19 +45,17 @@ pub const PLAN_S1: PlanS1Hooks = {
             sift_agg_spec_expr_serial_why: |a0, a1| {
                 crate::agg::plan::s1::host::s1_pg_call(core::ptr::null(), || {
                     crate::agg::plan::expr::compile::spec_expr_serial_why(PgRef::from_raw(a0.cast()), &*a1.cast())
+                        .map(|reason| reason.map_or(core::ptr::null(), core::ffi::CStr::as_ptr))
                 })
             },
             sift_agg_spec_serial_why: exports::sift_agg_spec_serial_why,
             sift_vn_derive: |a0, a1, a2, a3, a4, a5| {
                 crate::agg::plan::s1::host::s1_pg_call((), || {
-                    crate::agg::plan::expr::numeric::sift_rs_vn_derive(
-                        a0.cast(),
-                        a1.cast(),
-                        a2.cast(),
-                        a3,
-                        a4.cast(),
-                        a5.cast(),
-                    )
+                    let dr = &*a0.cast::<sift_pg_agg_abi::core_expr_str::CSiftAggDerive>();
+                    let cond = sift_pg_base::guard::opt_slice(a1.cast(), dr.ncond.max(0) as usize);
+                    let prefix = a2.cast::<sift_pg_agg_abi::vector::CSiftVec>().as_ref();
+                    use crate::agg::plan::expr::numeric::sift_rs_vn_derive;
+                    sift_rs_vn_derive(dr, cond, prefix, a3, &*a4.cast(), &mut *a5.cast())
                 })
             },
             s1_aggregate_checks: ast::aggregate_checks,

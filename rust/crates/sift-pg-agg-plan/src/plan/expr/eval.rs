@@ -27,7 +27,7 @@ sift_pg_base::pg_status! {
 
 struct Evaluation<'a> {
     x: &'a mut CSiftAggPgExpr,
-    inputs: &'a [*const CSiftVec],
+    inputs: &'a [PgRef<'a, CSiftVec>],
     sel: Option<&'a CSiftBatchSel>,
     out: Option<&'a mut CSiftVxOut>,
     res_vec_type: u32,
@@ -38,15 +38,14 @@ impl<'a> Evaluation<'a> {
     /// `inputs` points to one live vector for each input of `x`, each with values for every row that is evaluated.
     unsafe fn new(
         x: &'a mut CSiftAggPgExpr,
-        inputs: *const *const CSiftVec,
+        inputs: &'a [PgRef<'a, CSiftVec>],
         sel: Option<&'a CSiftBatchSel>,
         out: Option<&'a mut CSiftVxOut>,
         res_vec_type: u32,
     ) -> Self {
         // SAFETY: the caller passes one vector pointer for each input, and the cache lives as long as `x`.
         let (inputs, detoasts_input) = unsafe {
-            let inputs = opt_slice(inputs, (x.nin.max(0) as usize).min(MAX_COLS));
-            let native = |v: &*const CSiftVec| matches!((**v).ty(), SVEC_STRVIEW | SVEC_DICT32);
+            let native = |v: &PgRef<'_, CSiftVec>| matches!((*v.as_ptr()).ty(), SVEC_STRVIEW | SVEC_DICT32);
             let text = x.val_cache.as_ref().is_some_and(ValueCache::is_text);
             (inputs, text && inputs.first().is_some_and(|v| !native(v)))
         };
@@ -65,7 +64,7 @@ impl<'a> Evaluation<'a> {
     }
     fn input(&self, idx: usize) -> &'a CSiftVec {
         // SAFETY: `new` requires a live vector behind every input pointer.
-        unsafe { &*self.inputs[idx] }
+        unsafe { &*self.inputs[idx].as_ptr() }
     }
     fn cache(&mut self) -> Option<&mut ValueCache<'static>> {
         // SAFETY: the cache belongs to `x`, which is borrowed mutably.
@@ -83,7 +82,7 @@ impl<'a> Evaluation<'a> {
         if self.inputs.len() as c_int != self.x.nin {
             return Err(SiftError::invariant("expression input count does not match its vectors"));
         }
-        let inputs = if self.inputs.is_empty() { ptr::null() } else { self.inputs.as_ptr() };
+        let inputs = if self.inputs.is_empty() { ptr::null() } else { self.inputs.as_ptr().cast() };
         let words = mask.len() as c_int;
         let cx_p = cx.map_or(ptr::null_mut(), PgRef::as_ptr);
         // SAFETY: `new` requires live inputs, and the mask selects rows of one batch.
@@ -107,7 +106,7 @@ impl<'a> Evaluation<'a> {
     fn first_input_datum(&self, r: u16) -> Result<(u64, bool), SiftError> {
         let inp = self.x.inputs[0];
         let (val, isnull) = executor::vector_datum(
-            unsafe { PgRef::from_raw(self.inputs[0].cast_mut().cast()) },
+            crate::pg::opt_abi(Some(self.inputs[0])),
             u64::from(r),
             u64::from(inp.typid),
             u64::from(inp.scale as u32),
@@ -117,7 +116,7 @@ impl<'a> Evaluation<'a> {
     fn native_datum(&self, idx: usize, r: u16) -> Result<u64, SiftError> {
         let inp = self.x.inputs[idx];
         executor::native_datum(
-            unsafe { PgRef::from_raw(self.inputs[idx].cast_mut().cast()) },
+            crate::pg::opt_abi(Some(self.inputs[idx])),
             u64::from(r),
             u64::from(inp.typid),
             u64::from(inp.scale as u32),
@@ -281,7 +280,7 @@ impl ExprEvalHost for Evaluation<'_> {
             && let Some(out) = self.out.as_deref_mut()
         {
             // SAFETY: the output buffer has room for the widest value of every row of a batch.
-            unsafe { copy_rows(v, take, w, out.data) };
+            unsafe { copy_rows(v, take, w, out) };
         }
         Ok(())
     }
@@ -413,18 +412,18 @@ impl ExprEvalHost for Evaluation<'_> {
 }
 /// # Safety
 /// `v` and `out` hold a value of their type for each row of word `w` selected by `take`.
-unsafe fn copy_rows(v: &CSiftVec, take: u64, w: u16, out: *mut u8) {
+unsafe fn copy_rows(v: &CSiftVec, take: u64, w: u16, out: &mut CSiftVxOut) {
     let first = usize::from(w) * 64;
     let rows = first + 64 - take.leading_zeros() as usize;
     unsafe fn copy<S: Copy, D>(
         v: &CSiftVec,
-        out: *mut u8,
+        out: &mut CSiftVxOut,
         (first, rows, take): (usize, usize, u64),
         conv: impl FnMut(S) -> D,
     ) {
         let values: *const S = v.data_mut_ptr().cast();
         // SAFETY: the caller of `copy_rows` guarantees `rows` values on both sides.
-        let (src, dst) = unsafe { (opt_slice(values, rows), opt_slice_mut(out.cast(), rows)) };
+        let (src, dst) = unsafe { (opt_slice(values, rows), opt_slice_mut(out.data.cast(), rows)) };
         scatter_masked_slice(src, dst, first, take, conv);
     }
     let rows = (first, rows, take);
@@ -477,7 +476,7 @@ pub(super) fn publish_result(
 /// Leaves the value of row `r` in `x`.
 /// # Safety
 /// `inputs` points to one live vector for each input of `x`, each with a value for row `r`.
-pub unsafe fn eval_one(x: &mut CSiftAggPgExpr, inputs: *const *const CSiftVec, r: u16) -> Result<(), SiftError> {
+pub unsafe fn eval_one(x: &mut CSiftAggPgExpr, inputs: &[PgRef<'_, CSiftVec>], r: u16) -> Result<(), SiftError> {
     // SAFETY: passed on to the caller.
     unsafe { Evaluation::new(x, inputs, None, None, SVEC_DATUM) }.eval_and_store(r)
 }
@@ -486,7 +485,7 @@ pub unsafe fn eval_one(x: &mut CSiftAggPgExpr, inputs: *const *const CSiftVec, r
 /// `inputs` points to one live vector for each input of `x`, each with values for the selected rows.
 pub unsafe fn evaluate(
     x: &mut CSiftAggPgExpr,
-    inputs: *const *const CSiftVec,
+    inputs: &[PgRef<'_, CSiftVec>],
     sel: &CSiftBatchSel,
 ) -> Result<(), SiftError> {
     let vec_type = derived_vector_type(x)?;
@@ -501,7 +500,7 @@ pub unsafe fn evaluate(
 /// As for `evaluate`, and the buffer of `out` has room for a result of every row of a batch.
 pub unsafe fn derive(
     x: &mut CSiftAggPgExpr,
-    inputs: *const *const CSiftVec,
+    inputs: &[PgRef<'_, CSiftVec>],
     sel: &CSiftBatchSel,
     out: &mut CSiftVxOut,
 ) -> Result<(), SiftError> {
@@ -517,7 +516,7 @@ pub unsafe fn derive(
 /// As for `eval_one`, and the buffer of `out` has room for a result of every row of a batch.
 pub unsafe fn derive_row(
     x: &mut CSiftAggPgExpr,
-    inputs: *const *const CSiftVec,
+    inputs: &[PgRef<'_, CSiftVec>],
     r: u16,
     out: &mut CSiftVxOut,
     all_valid: &mut bool,

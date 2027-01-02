@@ -1,12 +1,13 @@
 #![cfg(feature = "host-pg")]
 use super::leaf::node_list;
+use crate::pg::borrow_node;
 use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_node, planner_operator, required_node};
 use crate::plan::bridge::pg_ast::{node_kind, pg_contain_volatile, pg_equal};
 use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::leaf::{
     NK_BOOL, NK_BOOLTEST, NK_FUNC, NK_GF, NK_NULLTEST, NK_OP, NK_PHV, NK_QUERY, NK_RELABEL, NK_SAOP, NK_SUBLINK,
     NK_VAR, PG_BOOL_AND, PG_BOOL_OR, PG_BTEST_IS_FALSE, PG_BTEST_IS_TRUE, PG_CMD_SELECT, PG_GSET_EMPTY, PG_GSET_SETS,
-    PG_GSET_SIMPLE, PG_NTEST_IS_NOT_NULL, PG_RTE_GROUP, PG_SL_ANY, node_tags, p_bms_member, p_list_slice,
+    PG_GSET_SIMPLE, PG_NTEST_IS_NOT_NULL, PG_RTE_GROUP, PG_SL_ANY, node_tags, p_bms_member,
 };
 use crate::plan::cte::tree::{WalkCtrl, borrowed_children, postagg_raises};
 use crate::plan::fields::{child, field, list_node, required, set_fields, typed};
@@ -75,7 +76,7 @@ fn grouping_func_walk(node: Option<PgRef<'_, PgNode>>, depth: i32) -> Result<boo
     if expressions::const_list(Some(node))? != 0 {
         return Ok(false);
     }
-    let (_, k, _) = node_tags(node.as_ptr());
+    let (_, k, _) = node_tags(Some(node));
     if k == NK_GF {
         return Ok(required_node::<sys::GroupingFunc>(&node.as_ptr())?.agglevelsup() as i32 == depth);
     }
@@ -89,7 +90,7 @@ fn grouping_func_walk(node: Option<PgRef<'_, PgNode>>, depth: i32) -> Result<boo
     Ok(false)
 }
 fn strip_nulling(nr: NodeOpt<'_>, group_rti: i32) -> Result<NodeOpt<'_>, SiftError> {
-    if p_bms_member(nr.as_ptr(), group_rti) {
+    if p_bms_member(nr, group_rti) {
         expressions::bitmap_delete(expressions::bitmap_copy(nr)?, group_rti as u64)
     } else {
         Ok(nr)
@@ -99,7 +100,7 @@ fn strip_group_nulling_walk(node: Option<PgRef<'_, PgNode>>, group_rti: i32, dep
     let Some(node) = node else { return Ok(()) };
     crate::plan::cte::tree::walk_with_depth(Some(node), depth, 0, &mut |current, d| {
         let n = current.as_ptr();
-        let (_, k, _) = node_tags(n.cast());
+        let (_, k, _) = node_tags(Some(current));
         if k == NK_VAR {
             if required_node::<sys::Var>(&n)?.varlevelsup() as i32 == d {
                 let nr = strip_nulling(child!(Some(current), Var, varnullingrels), group_rti)?;
@@ -209,7 +210,7 @@ impl GsetHost for PlannerTree<'_> {
             }
             _ => {}
         }
-        let (_, k, _) = node_tags(p);
+        let (_, k, _) = node_tags(unsafe { borrow_node(p) });
 
         let node = planner_node::<sys::NullTest>(&p);
         let link = planner_node::<sys::SubLink>(&p);
@@ -363,7 +364,11 @@ impl GsetHost for PlannerTree<'_> {
         let query = crate::plan::fields::required::<sys::Query>(Some(q))?;
         crate::plan::fields::write_fields!(query, groupingSets = core::ptr::null_mut(), groupDistinct = false);
         if crate::plan::fields::has_group_rte(query) {
-            for (idx, &rte) in p_list_slice(query.rtable().as_ptr().cast()).iter().enumerate() {
+            for (idx, rte) in crate::plan::cte::leaf::node_list(crate::plan::fields::list_node(query.rtable()))
+                .iter()
+                .map(PgRefOpt::as_ptr)
+                .enumerate()
+            {
                 if read::rte_kind(planner_node(&rte)) == PG_RTE_GROUP {
                     let group_rti = (idx + 1) as i32;
                     for c in borrowed_children(q, true, 0)? {

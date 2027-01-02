@@ -17,21 +17,9 @@ pub unsafe extern "C" fn sift_scope_changed(
 ) -> core::ffi::c_int {
     unsafe { sift_pg_col::scope::tramps::sift_scope_changed(a0, a1, a2.cast(), a3, a4, a5, a6, a7, a8.cast()) }
 }
-pub use sift_pg_col::scope::tramps::{sift_scope_fact_oid, sift_scope_journal_managed};
-pub unsafe fn sift_scope_legs_find(
-    a0: *mut core::ffi::c_void,
-    a1: core::ffi::c_int,
-    a2: *mut core::ffi::c_void,
-) -> core::ffi::c_int {
-    unsafe {
-        let (legs, n) = sift_pg_col::scope::tramps::sift_scope_legs_find(&*a0.cast(), a1);
-        if n > 0 {
-            sift_pg_base::guard::copy_opt(legs.as_ptr(), a2.cast(), n as usize);
-        }
-        n
-    }
-}
 pub use sift_pg_col::scope::decl::scope_pairs_multiset;
+pub use sift_pg_col::scope::decl::sift_rs_scope_legs_find as sift_scope_legs_find;
+pub use sift_pg_col::scope::tramps::{sift_scope_fact_oid, sift_scope_journal_managed};
 pub unsafe extern "C" fn sift_scope_take(
     a0: *mut sift_abi::HostRel,
     a1: core::ffi::c_int,

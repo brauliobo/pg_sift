@@ -1,4 +1,4 @@
-use crate::c::sift_host_limit_get;
+use crate::c::limit_of;
 use crate::plan::abi::star::{
     CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_MAX_PAY, SSC_STR, star_bitmap_bytes, star_dense_has, star_dense_row,
     star_period,
@@ -172,7 +172,7 @@ pub unsafe fn sift_star_dense_reserve(d: &mut CSiftStarDim, row: &CSiftStarRow) 
         }
         let grown_arena = if strs == 0 { d.arena_cap } else { arena_grown_of(d, strs) };
         let slots = star_dense_cap_slots(npay, &shape.pcls, &shape.pwidth, shape.budget, grown_arena);
-        let cap_lim = slots.min(sift_host_limit_get(c"lookup_dense_max".as_ptr(), slots as i64) as u64);
+        let cap_lim = slots.min(limit_of(c"lookup_dense_max", slots as i64) as u64);
         let Some(plan) = star_dense_plan_reserve(StarDensePlanReserveArgs {
             nkeys: shape.nkeys as usize,
             npay,

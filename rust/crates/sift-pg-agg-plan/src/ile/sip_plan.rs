@@ -13,6 +13,7 @@ use crate::ile::pg::{
 };
 use crate::ile::safety::{rinfos_may_raise_impl, root_rte_has_rls_impl};
 use crate::ile_pg_entry;
+use crate::pg::planner_node;
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::host::client::bitmap;
 use crate::plan::host::pg::RelationPaths;
@@ -162,11 +163,11 @@ fn sip_path(
             if !cover && !rt_ptr.is_null() && heapoid != 0 {
                 let vars = native::vars_ptr(rt_exprs as *mut _)?;
                 for v in crate::plan::host::client::list_ptrs(vars.cast()) {
-                    let vv = pg_fields::var_info(v.cast());
+                    let vv = pg_fields::var_info(planner_node(&v.cast()));
                     let vno = (vv & 0xffff) as u32;
                     let vatt = ((vv >> 16) & 0xffff) as i16;
                     if vno == rel_relid && vatt > 0 {
-                        let vt = pg_fields::var_type(v.cast()) as u32;
+                        let vt = pg_fields::var_type(planner_node(&v.cast())) as u32;
                         let w = leaf::average_width(heapoid, i64::from(vatt) as u64)? as i64 as i32;
                         let typlen = native_ast::typlen(u32::from(vt))? as i64 as i32;
                         if vt == JSONBOID || (typlen == -1 && w > 128) {
@@ -196,7 +197,7 @@ fn sip_path(
     }
     let (dim_rti, dim_rows) = (j.dim.relid(), j.dim.rows());
     let dim_rte = native::rte_ptr(root as *mut _, u64::from(dim_rti))?;
-    let dim_relid = pg_fields::relid(dim_rte.cast()) as u32;
+    let dim_relid = pg_fields::relid(planner_node(&dim_rte.cast())) as u32;
     let dk_att = j.dim_key.varattno();
     let mut ints = sift_pg_base::pg::borrow::PgIntList::NIL;
     for v in [
@@ -319,7 +320,7 @@ fn sip_try_join(
     if !stored
         || inh
         || has_ts
-        || root_rte_has_rls_impl(crate::pg::planner_node(&root.cast()), crate::pg::planner_node(&rte.cast()))?
+        || root_rte_has_rls_impl(planner_node(&root.cast()), planner_node(&rte.cast()))?
         || dim.rows() > SIFT_AGG_SIP_DIM_ROWS
     {
         return Ok(false);
@@ -486,7 +487,7 @@ fn sip_scan<'a>(
             let mut params = ptr::null_mut::<PgNode>();
             for item in quals {
                 collect_params_impl(private.get(item), &mut |v| {
-                    params = crate::pg::node_raw(crate::plan::bridge::pg::lappend(
+                    params = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(crate::plan::bridge::pg::lappend(
                         sift_pg_base::pg::borrow::PgListRef::from_raw((params).cast()),
                         v.as_ptr() as u64,
                     )?);

@@ -1,6 +1,7 @@
 use crate::abi::consts::{SIFT_CLAUSE_MAX_PREDS, SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL};
 use crate::hooks::{pg_fields, sift_in_set_build, sift_like_parse};
 use crate::pg::{NodeOpt, node_ptr, planner_ints};
+use crate::pg::{opt_abi, planner_list, planner_node};
 use crate::plan::consts::{
     BOOL_IS_TRUE_ID as BOOL_IS_TRUE, IS_NULL_TEST_ID as IS_NULL_TEST, OR_EXPR_ID as OR_EXPR, SIFT_LIKE_OTHER, SPO_EQ,
     TAG_BOOLEXPR, TAG_BOOLTEST, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP, TAG_VAR,
@@ -66,9 +67,9 @@ impl FBuild<'_> {
     }
     fn fcol_idx(&mut self, var: PgRef<'_, PgNode>) -> Result<c_int, SiftError> {
         let var_p = var.as_ptr().cast_const();
-        let vp = pg_fields::var_info(var_p);
+        let vp = pg_fields::var_info(planner_node(&var_p.cast_mut().cast()));
         let varattno = ((vp >> 16) & 0xffff) as i16 as i32;
-        let vartype = pg_fields::var_type(var_p) as u32;
+        let vartype = pg_fields::var_type(planner_node(&var_p.cast_mut().cast())) as u32;
         let vartypmod = native_ast::typmod(var_p)? as i32;
         let col = ast::spec_column(self.spec.get(), vartype, vartypmod, varattno)?;
         let spec = self.spec.get();
@@ -165,7 +166,7 @@ impl FBuild<'_> {
     }
     fn param_op(&self, n: NodeOpt<'_>) -> Result<bool, SiftError> {
         let n = n.as_ptr();
-        if !self.params || pg_fields::tag(n.cast_const()) != TAG_PARAM {
+        if !self.params || pg_fields::tag(planner_node(&n.cast())) != TAG_PARAM {
             return Ok(false);
         }
         let pi = native_ast::param(n.cast_const());
@@ -190,15 +191,15 @@ impl FBuild<'_> {
             let opno = hdr as u32;
             let use_or = (hdr >> 32) != 0;
             let args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(sa_p));
-            if pg_fields::length(args.cast_const()) != 2 {
+            if (planner_list(&args.cast()).len() as u64) != 2 {
                 return Ok(false);
             }
-            let arg0 = pg_fields::nth(args.cast_const(), 0).cast::<PgNode>();
-            let arg1 = pg_fields::nth(args.cast_const(), 1).cast::<PgNode>();
+            let arg0 = opt_abi(planner_list(&args.cast()).get(0)).as_ptr().cast::<PgNode>();
+            let arg1 = opt_abi(planner_list(&args.cast()).get(1)).as_ptr().cast::<PgNode>();
             let Some(arg0_ref) = PgRef::from_raw(arg0) else {
                 return Ok(false);
             };
-            if pg_fields::tag(arg0.cast_const()) != TAG_VAR {
+            if pg_fields::tag(planner_node(&arg0.cast())) != TAG_VAR {
                 return Ok(false);
             }
             p.vec = self.fcol_idx(arg0_ref)?;
@@ -209,7 +210,7 @@ impl FBuild<'_> {
             if Self::filter_op(opno)? != Some(want_op) {
                 return Ok(false);
             }
-            let vtype = pg_fields::var_type(arg0.cast_const()) as u32;
+            let vtype = pg_fields::var_type(planner_node(&arg0.cast())) as u32;
             p.op = if use_or { SPO_IN } else { SPO_NOT_IN };
             if self.param_op(PgRef::from_raw(arg1))? {
                 let et = native_ast::element_type((native_ast::expr_type(arg1.cast_const())?) as u32)? as u32;
@@ -219,7 +220,7 @@ impl FBuild<'_> {
                 p.kind = k;
                 return Ok(true);
             }
-            let tag1 = pg_fields::tag(arg1.cast_const());
+            let tag1 = pg_fields::tag(planner_node(&arg1.cast()));
             let ad: u64;
             let df: bool;
             if self.exec_params && tag1 == TAG_PARAM {
@@ -257,7 +258,7 @@ impl FBuild<'_> {
                 ad = res.1;
                 df = true;
             } else if tag1 == TAG_CONST {
-                let ci = pg_fields::const_info(arg1.cast_const());
+                let ci = pg_fields::const_info(planner_node(&arg1.cast()));
                 let ctype = ci as u32;
                 let cnull = (ci >> 32) != 0;
                 if cnull {
@@ -360,7 +361,7 @@ impl FBuild<'_> {
         let q_p = q.as_ptr();
         // SAFETY: `self` fields and `q` are live PG nodes during `bind_clause`.
         unsafe {
-            let tag = pg_fields::tag(q_p.cast_const());
+            let tag = pg_fields::tag(planner_node(&q_p.cast()));
             if tag == TAG_BOOLEXPR {
                 if (native_ast::bool_kind(q_p.cast_const()) as u32) != OR_EXPR {
                     return Ok(false);
@@ -388,20 +389,21 @@ impl FBuild<'_> {
             pred.group = grp;
             let mut ok = false;
             if tag == TAG_OPEXPR {
-                let opno = pg_fields::operator(q_p.cast_const()) as u32;
+                let opno = pg_fields::operator(crate::pg::planner_operator(&q_p.cast())) as u32;
                 let opcode = native_ast::opcode(q_p.cast_const())? as u32;
-                let args = pg_fields::op_args(q_p.cast_const());
-                let nargs = pg_fields::length(args.cast_const());
+                let args =
+                    pg_fields::op_args(crate::pg::planner_operator(&q_p.cast())).as_ptr().cast::<sift_abi::PgList>();
+                let nargs = planner_list(&args.cast()).len() as u64;
                 if opcode == F_TEXTLIKE {
                     if nargs == 2 {
-                        let a0 = pg_fields::nth(args.cast_const(), 0).cast::<PgNode>();
-                        let a1 = pg_fields::nth(args.cast_const(), 1).cast::<PgNode>();
+                        let a0 = opt_abi(planner_list(&args.cast()).get(0)).as_ptr().cast::<PgNode>();
+                        let a1 = opt_abi(planner_list(&args.cast()).get(1)).as_ptr().cast::<PgNode>();
                         if let Some(a0_ref) = PgRef::from_raw(a0)
-                            && pg_fields::tag(a0.cast_const()) == TAG_VAR
-                            && pg_fields::tag(a1.cast_const()) == TAG_CONST
+                            && pg_fields::tag(planner_node(&a0.cast())) == TAG_VAR
+                            && pg_fields::tag(planner_node(&a1.cast())) == TAG_CONST
                         {
-                            let vtype = pg_fields::var_type(a0.cast_const()) as u32;
-                            let ci = pg_fields::const_info(a1.cast_const());
+                            let vtype = pg_fields::var_type(planner_node(&a0.cast())) as u32;
+                            let ci = pg_fields::const_info(planner_node(&a1.cast()));
                             let ctype = ci as u32;
                             let cnull = (ci >> 32) != 0;
                             if vtype == TEXTOID && !cnull && ctype == TEXTOID {
@@ -429,25 +431,25 @@ impl FBuild<'_> {
                         }
                     }
                 } else if nargs == 2 {
-                    let a0 = pg_fields::nth(args.cast_const(), 0).cast::<PgNode>();
-                    let a1 = pg_fields::nth(args.cast_const(), 1).cast::<PgNode>();
+                    let a0 = opt_abi(planner_list(&args.cast()).get(0)).as_ptr().cast::<PgNode>();
+                    let a1 = opt_abi(planner_list(&args.cast()).get(1)).as_ptr().cast::<PgNode>();
                     if let Some(a0_ref) = PgRef::from_raw(a0)
-                        && pg_fields::tag(a0.cast_const()) == TAG_VAR
+                        && pg_fields::tag(planner_node(&a0.cast())) == TAG_VAR
                     {
                         pred.vec = self.fcol_idx(a0_ref)?;
                         if pred.vec >= 0
                             && let Some(fop) = Self::filter_op(opno)?
                         {
                             pred.op = fop;
-                            let vtype = pg_fields::var_type(a0.cast_const()) as u32;
+                            let vtype = pg_fields::var_type(planner_node(&a0.cast())) as u32;
                             if self.param_op(PgRef::from_raw(a1))? {
                                 let et = native_ast::expr_type(a1.cast_const())? as u32;
                                 if let Some(pk) = Self::pred_kind(vtype, et, pred.op)? {
                                     pred.kind = pk;
                                     ok = true;
                                 }
-                            } else if pg_fields::tag(a1.cast_const()) == TAG_CONST {
-                                let ci = pg_fields::const_info(a1.cast_const());
+                            } else if pg_fields::tag(planner_node(&a1.cast())) == TAG_CONST {
+                                let ci = pg_fields::const_info(planner_node(&a1.cast()));
                                 let ctype = ci as u32;
                                 let cnull = (ci >> 32) != 0;
                                 if cnull {
@@ -474,7 +476,7 @@ impl FBuild<'_> {
                 let arg = node_ptr(native_ast::null_arg(q_p.cast_const()));
                 if !isrow
                     && let Some(arg_ref) = PgRef::from_raw(arg)
-                    && pg_fields::tag(arg.cast_const()) == TAG_VAR
+                    && pg_fields::tag(planner_node(&arg.cast())) == TAG_VAR
                 {
                     pred.vec = self.fcol_idx(arg_ref)?;
                     if pred.vec >= 0 {
@@ -486,7 +488,7 @@ impl FBuild<'_> {
                 let bi = ast::booleantest_arg_fields(PgRef::from_raw(q_p.cast()))?;
                 let btt = bi.0 as u32;
                 let arg = node_ptr(bi.1);
-                if btt == BOOL_IS_TRUE && pg_fields::tag(arg.cast_const()) == TAG_CONST {
+                if btt == BOOL_IS_TRUE && pg_fields::tag(planner_node(&arg.cast())) == TAG_CONST {
                     let cval = ast::const_value(PgRef::from_raw(arg.cast()))?;
                     let vec = (cval as i32) - 1;
                     let nf = self.spec.get().nfcols;
@@ -600,20 +602,20 @@ impl<'a> FBuild<'a> {
     }
 }
 pub fn filter_as_case<'a>(a: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-    let args = pg_fields::agg_args(a).cast::<PgList>();
+    let args = pg_fields::agg_args(crate::plan::fields::typed(a)).as_ptr().cast::<PgList>();
     let aggfilter = native_ast::agg_filter(a.as_ptr().cast_const());
     let fl = native_ast::agg_flags(a.as_ptr().cast_const());
     let is_star = ((fl >> 8) & 1) != 0;
     let has_order = ((fl >> 10) & 1) != 0;
     let has_distinct = ((fl >> 11) & 1) != 0;
-    let nargs = pg_fields::length(args.cast_const());
+    let nargs = planner_list(&args.cast()).len() as u64;
     if has_order || has_distinct || nargs > 1 || !compile::pgexpr_exec(aggfilter)? {
         return Ok(None);
     }
     let arg = if is_star {
         node_ptr(pg_make_i32_const(1)?)
     } else {
-        pg_fields::target_expr((pg_fields::nth(args.cast_const(), 0)).cast())
+        pg_fields::target_expr(planner_node(&(opt_abi(planner_list(&args.cast()).get(0)).as_ptr()).cast())).as_ptr()
     };
     let ctype = native_ast::expr_type(arg.cast_const())? as u32;
     let cmod = native_ast::typmod(arg.cast_const())? as i32;

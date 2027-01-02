@@ -1,6 +1,6 @@
 use super::pg_ast;
 use crate::pg::NodeOpt;
-use crate::plan::cte::leaf::{FD_FROM_LIST, FD_SGC_REF, FD_WC_PART, child, fd_get, node_list};
+use crate::plan::cte::leaf::node_list;
 use crate::plan::host::pg;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -49,10 +49,10 @@ impl<'p> QueryTree for PlannerTree<'p> {
     }
 
     fn sgc_ref(&self, node: Self::Node) -> u32 {
-        fd_get(node.as_ptr(), FD_SGC_REF) as u32
+        field!(&node.as_ptr(), SortGroupClause, tle_sort_group_ref) as u32
     }
     fn wc_partition(&self, node: Self::Node) -> Self::List {
-        node_list(child(Some(node), FD_WC_PART))
+        node_list(crate::plan::fields::child!(Some(node), WindowClause, partition_clause))
     }
     fn contain_volatile(&mut self, body: Self::Node) -> Result<bool, SiftError> {
         Ok(pg::ast_volatile(body.as_ptr())? != 0)
@@ -66,10 +66,11 @@ impl<'p> QueryTree for PlannerTree<'p> {
     }
 
     fn from_items(&self, from: Self::Node) -> Self::List {
-        node_list(child(Some(from), FD_FROM_LIST))
+        node_list(crate::plan::fields::child!(Some(from), FromExpr, fromlist))
     }
 
     fn collect_sublink_queries(&mut self, q: Self::Node) -> Result<Vec<Self::Node>, Self::Error> {
         Ok(pg_ast::collect_sublink_queries(Some(q))?.into_iter().flatten().collect())
     }
 }
+use crate::plan::fields::field;

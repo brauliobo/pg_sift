@@ -179,12 +179,12 @@ impl LateGateHost for PlanGates<'_> {
     type Err = SiftError;
     fn node(&mut self, n: u64) -> PlanResult<GateNode> {
         // SAFETY: `self.0` is a live `CAggPlan` and `n` is a PG node pointer from this walk.
-        let (kind, kids) = unsafe { gate_node(self.0, PgRef::from_raw(crate::pg::node_ptr(n)))? };
+        let (kind, kids) = unsafe { gate_node(self.0, PgRef::from_raw(node_ptr(n)))? };
         Ok(GateNode { kind, kids: super::host::list_ptrs(kids.as_ptr()).map(|p| crate::pg::p2u(p)).collect() })
     }
     fn reads_late(&mut self, n: u64) -> PlanResult<bool> {
         // SAFETY: `self.0` is a live `CAggPlan` and `n` is a PG node pointer from this walk.
-        unsafe { reads_late(PgRef::from_raw(crate::pg::node_ptr(n)), self.0) }
+        unsafe { reads_late(PgRef::from_raw(node_ptr(n)), self.0) }
     }
     fn reads_foreign(&mut self, n: u64) -> PlanResult<bool> {
         let mut t = ToExec {
@@ -193,7 +193,7 @@ impl LateGateHost for PlanGates<'_> {
             foreign: false,
             elem_read: false,
         };
-        to_exec(unsafe { PgRef::from_raw(crate::pg::node_ptr(n)) }, &mut t)?.as_ptr();
+        to_exec(unsafe { PgRef::from_raw(node_ptr(n)) }, &mut t)?.as_ptr();
         Ok(t.foreign)
     }
 }
@@ -202,14 +202,12 @@ fn resolve_placeholders<'un>(p: &mut CAggPlan, n: NodeOpt<'un>) -> PlanResult<No
     if n.is_none() {
         return Ok(None);
     }
-    let (unwrapped, values) = placeholder_values_impl(Some(p), n.as_ptr() as u64)?;
+    let (unwrapped, values) = placeholder_values_impl(p.as_node_mut(), n.as_ptr() as u64)?;
     if !unwrapped {
         return Ok(n);
     }
     Ok(unsafe {
-        PgRef::from_raw(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(below_join_strip_mut({
-            crate::pg::borrow_node(node_ptr(values))
-        })?))
+        PgRef::from_raw(PgRefOpt::as_ptr(below_join_strip_mut({ crate::pg::borrow_node(node_ptr(values)) })?))
     })
 }
 
@@ -283,9 +281,9 @@ pub unsafe fn late_probe_plan_inner<'un>(p: &mut CAggPlan, ok: &mut bool) -> Pla
         let exprs = vn_rewrite_target_opts_impl(PgRef::from_raw(reltarget.cast()), true)?;
         let parse = root_info(PgRef::from_raw(p.root))?.arg0;
         let having_q = node_inspect(PgRef::from_raw(parse))?.ptrs[3];
-        let having = vn_rewrite_aggs_opts_impl(having_q.cast(), true)?;
+        let having = vn_rewrite_aggs_opts_impl(PgRef::from_raw(having_q.cast()), true)?;
         let all_nodes = pull_var_clause(
-            PgRef::from_raw(list_make2(exprs, having)?),
+            PgRef::from_raw(list_make2(exprs.as_ptr(), having.as_ptr())?),
             PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS,
         )?
         .as_ptr();

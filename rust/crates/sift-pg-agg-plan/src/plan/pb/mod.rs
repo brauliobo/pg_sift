@@ -86,15 +86,15 @@ fn walk_query_tree<'a>(
         let tag = node_tag(node);
         match visit(node, tag)? {
             WalkCtrl::Recurse if tag == PB_TAG_QUERY => {
-                let hit = walk_query(node.as_ptr().cast(), flags as u64, false, &mut |child| {
-                    step(unsafe { PgRef::from_raw(child.cast()) }, flags, visit)
+                let hit = walk_query(crate::pg::opt_abi(node), flags as u64, false, &mut |child| {
+                    step(crate::pg::tagged(child), flags, visit)
                 })?;
                 Ok(if hit { WalkCtrl::Stop } else { WalkCtrl::Skip })
             }
             ctrl => Ok(ctrl),
         }
     }
-    walk_expr(node.as_ptr().cast(), false, &mut |child| step(unsafe { PgRef::from_raw(child.cast()) }, flags, visit))
+    walk_expr(crate::pg::opt_abi(node), false, &mut |child| step(crate::pg::tagged(child), flags, visit))
 }
 fn pg_expr_walk<'a>(
     node: Expr<'a>,

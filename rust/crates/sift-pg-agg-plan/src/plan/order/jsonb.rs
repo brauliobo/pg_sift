@@ -403,7 +403,7 @@ impl JsonOrderHost for OrderBridge<'_> {
         })
     }
 }
-pub(crate) unsafe fn json_cast_order_ok_impl(p: &CAggPlan) -> Result<bool, SiftError> {
+pub(crate) fn json_cast_order_ok_impl(p: &CAggPlan) -> Result<bool, SiftError> {
     let raw = u64_p(ptr::from_ref(p));
     let mut h = OrderBridge(PgAstBridge, p);
     Ok(!h.plan_has_json_work(raw)? || json_cast_order_ok(&mut h, raw)?)

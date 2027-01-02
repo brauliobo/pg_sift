@@ -374,7 +374,7 @@ pub(super) fn build_member_subquery_path<'p>(
         scan_rti as u64,
         u64::from(RTE_SUBQUERY),
         ptr_addr(outer_pt.as_ptr()),
-        unsafe { planner::live(child)? },
+        child,
         ptr_addr(proj.as_ptr()),
         proj.total_cost().to_bits(),
     )?;

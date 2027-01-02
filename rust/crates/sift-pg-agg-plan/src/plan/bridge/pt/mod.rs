@@ -1,6 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
 use crate::hooks::default_btree_opclass;
+use crate::pg::{node_ptr, planner_node, required_node};
 use crate::plan::abi::rewrite::{
     F_INT8_NUMERIC, PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_PLACEHOLDERS, PVC_INCLUDE_WINDOWFUNCS,
     PVC_RECURSE_PLACEHOLDERS, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE,
@@ -127,10 +128,10 @@ pub fn plan_bridge_dispatch(
             }
             3 => {
                 let d = in_i32.first().copied().unwrap_or(0);
-                let _ = crate::plan::host::pg::ast_increment_levels(crate::pg::node_ptr(a), c as i64, d as i64)?;
+                let _ = crate::plan::host::pg::ast_increment_levels(node_ptr(a), c as i64, d as i64)?;
             }
-            6 => out[0] = crate::plan::host::pg::ast_vars_at_level(crate::pg::node_ptr(a), c as i64)?,
-            15 => out[0] = u64_p(crate::plan::host::pg::ast_strip_relabel(crate::pg::node_ptr(a))),
+            6 => out[0] = crate::plan::host::pg::ast_vars_at_level(node_ptr(a), c as i64)?,
+            15 => out[0] = u64_p(crate::plan::host::pg::ast_strip_relabel(node_ptr(a))),
             16 => {
                 out[0] = u64_p(
                     crate::plan::host::pg::ast_negate(unsafe {
@@ -262,25 +263,25 @@ pub fn plan_bridge_dispatch(
             4 => {
                 let mut al = core::ptr::null_mut::<PgNode>();
                 for &arg in &in_u64[2..] {
-                    al = crate::pg::node_raw(lappend(crate::pg::planner_list(&al.cast()), arg)?);
+                    al = PgRefOpt::as_ptr(lappend(crate::pg::planner_list(&al.cast()), arg)?);
                 }
                 out[0] = throwing::make_func(in_u64[0], in_u64[1], crate::pg::planner_list(&al.cast()))?;
             }
             5 => {
                 let cx = crate::plan::host::pg::make_or_copy(11, core::ptr::null_mut())?;
                 set::case_type(
-                    crate::pg::required_node(&cx)?,
+                    required_node(&cx)?,
                     in_u64[0],
                     (in_u64[1] & 0xFFFF_FFFF) | (((-1i32) as u32 as u64) << 32),
                 );
-                set::case_results(crate::pg::required_node(&cx)?, 0, in_u64[2]);
+                set::case_results(required_node(&cx)?, 0, in_u64[2]);
                 let mut args = core::ptr::null_mut::<PgNode>();
                 let mut i = 3;
                 while i + 1 < in_u64.len() {
                     let w = crate::plan::host::pg::make_or_copy(12, core::ptr::null_mut())?;
                     set::when_results(crate::pg::required_node(&w)?, in_u64[i], in_u64[i + 1]);
                     set::when_location(crate::pg::required_node(&w)?, (-1i64) as u64);
-                    args = crate::pg::node_raw(lappend(crate::pg::planner_list(&args.cast()), u64_p(w))?);
+                    args = PgRefOpt::as_ptr(lappend(crate::pg::planner_list(&args.cast()), u64_p(w))?);
                     i += 2;
                 }
                 set::case_args(crate::pg::required_node(&cx)?, crate::pg::planner_list(&args.cast()));
@@ -297,11 +298,11 @@ pub fn plan_bridge_dispatch(
             _ => {}
         },
         504 if a != 0 => {
-            let t = tag_of(crate::pg::planner_node(&crate::pg::node_ptr(a)));
+            let t = tag_of(planner_node(&node_ptr(a)));
             match b {
                 0 if t == TAG_AGGREF => {
-                    let a0 = nodes::aggregate(crate::pg::planner_node(&crate::pg::node_ptr(a)));
-                    let a1 = nodes::aggregate_options(crate::pg::planner_node(&crate::pg::node_ptr(a)));
+                    let a0 = nodes::aggregate(planner_node(&node_ptr(a)));
+                    let a1 = nodes::aggregate_options(planner_node(&node_ptr(a)));
                     let fnoid = a0[0] as u32;
                     let argt = if a1[0] != 0 { list_nth_oid(a1[0], 0)? } else { 0 };
                     let fi = catalog::function_info(u64::from(fnoid))?;
@@ -318,15 +319,15 @@ pub fn plan_bridge_dispatch(
                     put_cstr(io_u8, fi.0);
                 }
                 1 if t == TAG_CASE_EXPR => {
-                    let ce = nodes::case_expr(crate::pg::planner_node(&crate::pg::node_ptr(a)));
+                    let ce = nodes::case_expr(planner_node(&node_ptr(a)));
                     out = [1, ce[0], ce[1], ce[2]];
                 }
                 2 => {
-                    let cw = nodes::case_when(crate::pg::planner_node(&crate::pg::node_ptr(a)));
+                    let cw = nodes::case_when(planner_node(&node_ptr(a)));
                     out = [cw[0], cw[1], 0, 0];
                 }
                 6 if t == TAG_CONST => {
-                    let k = nodes::constant(crate::pg::planner_node(&crate::pg::node_ptr(a)));
+                    let k = nodes::constant(planner_node(&node_ptr(a)));
                     let tx = catalog::packed_bytes(k[3])?;
                     let len = tx.1 as usize;
                     out[0] = 1;
@@ -338,7 +339,7 @@ pub fn plan_bridge_dispatch(
                 }
                 7 => {
                     if t == TAG_BOOL_EXPR {
-                        let be = nodes::boolean(crate::pg::planner_node(&crate::pg::node_ptr(a)));
+                        let be = nodes::boolean(planner_node(&node_ptr(a)));
                         out = [be[0], be[1], 0, 0];
                     } else {
                         out[0] = 99;
@@ -346,9 +347,9 @@ pub fn plan_bridge_dispatch(
                 }
                 8 if (c == 0 && t == TAG_RELABEL) || (c == 1 && t == TAG_COERCE_IO) => {
                     let r = if c == 1 {
-                        nodes::coerce_io(crate::pg::planner_node(&crate::pg::node_ptr(a)))
+                        nodes::coerce_io(planner_node(&node_ptr(a)))
                     } else {
-                        nodes::relabel(crate::pg::planner_node(&crate::pg::node_ptr(a)))
+                        nodes::relabel(planner_node(&node_ptr(a)))
                     };
                     out = [r[0], r[1], r[3], 1];
                 }

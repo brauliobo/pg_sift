@@ -80,10 +80,8 @@ impl ExprPlanHost for PgExprPlanHost {
         Ok((native_ast::coalesce_args(ce as *const _), native_ast::coalesce_type(ce as *const _) as u32))
     }
     fn relabel_info(&self, rl: u64) -> Result<(u64, u32), SiftError> {
-        Ok((
-            ast::relabel_argument(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(rl)) })?,
-            ast::relabel_type(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(rl)) })? as u32,
-        ))
+        let rl = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(rl)) };
+        Ok((ast::relabel_argument(rl)?, ast::relabel_type(rl)? as u32))
     }
     fn is_zero_interval(&self, c: u64) -> Result<bool, SiftError> {
         Ok(ast::interval_constant(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(c)) })? != 0)
@@ -102,12 +100,11 @@ impl ExprPlanHost for PgExprPlanHost {
         })? != 0)
     }
     fn subplan_param_ids(&self, sp: u64) -> Result<Vec<i32>, SiftError> {
-        let n = ast::subplan_param_count(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(sp)) })? as usize;
+        let sp = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(sp)) };
+        let n = ast::subplan_param_count(sp)? as usize;
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
-            out.push(
-                ast::subplan_param(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(sp)) }, i as i64)? as i32
-            );
+            out.push(ast::subplan_param(sp, i as i64)? as i32);
         }
         Ok(out)
     }

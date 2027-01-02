@@ -243,7 +243,8 @@ pub(crate) unsafe fn sift_pg_bms_add_member(
     x: i32,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { *out = p_bms_add(bms.cast(), x)?.cast() };
+    use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+    unsafe { *out = p_bms_add(PgRef::from_raw(bms.cast()), x)?.as_ptr().cast() };
     Ok(())
 }
 /* ---- Fast Non-Throwing Query Leaves ---- */

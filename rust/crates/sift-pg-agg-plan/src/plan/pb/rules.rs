@@ -319,8 +319,7 @@ pub fn agg_kind_rs(a: Option<PgRef<'_, sys::Aggref>>, kind_out: &mut u32) -> Res
     let distinct = !agg.aggdistinct().is_empty();
     let name_p = pg::function_info(aggfnoid)?.name.cast::<core::ffi::c_char>(); // get_func_name
     let ns = pg::function_info(aggfnoid)?.namespace as u32; // get_func_namespace
-    // SAFETY: the hook reads the live Aggref.
-    let argdir = unsafe { crate::hooks::argext_aggref_dir(agg.as_ptr().cast()) }?;
+    let argdir = crate::hooks::argext_aggref_dir(agg)?;
     if argdir >= 0 {
         *kind_out = if argdir == 1 { SAGG_ARG_MAX } else { SAGG_ARG_MIN };
         return Ok(!filtered);

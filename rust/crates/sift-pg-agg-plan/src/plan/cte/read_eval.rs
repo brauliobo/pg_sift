@@ -1,12 +1,13 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::jsonb;
-use crate::pg::{NodeOpt, borrow_node, opt_abi, planner_node, required_node};
+use crate::pg::tagged;
+use crate::pg::{NodeOpt, opt_abi, planner_node, required_node};
 use crate::plan::bridge::pg_ast::{PgCteHost, bms_members, node_kind, pg_contain_volatile};
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
-    NK_AGGREF, NK_COALESCE, NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL, NK_SUBLINK, NK_VAR,
-    PG_AGGKIND_NORMAL, PG_NTEST_IS_NOT_NULL, PG_RTE_CTE, PG_RTE_SUBQUERY, PG_SL_ALL, PG_SL_ANY, PG_SL_EXISTS,
-    PG_SL_EXPR, QTW_IGNORE_JOINALIASES, node_tags, p_bms_add, p_bms_empty, p_bms_free, p_list_free,
+    NK_AGGREF, NK_COALESCE, NK_CONST, NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL, NK_SUBLINK, NK_VAR, PG_AGGKIND_NORMAL,
+    PG_NTEST_IS_NOT_NULL, PG_RTE_CTE, PG_RTE_SUBQUERY, PG_SL_ALL, PG_SL_ANY, PG_SL_EXISTS, PG_SL_EXPR,
+    QTW_IGNORE_JOINALIASES, node_tags, p_bms_add, p_bms_empty, p_bms_free, p_list_free,
 };
 use crate::plan::cte::left::{LeftLatCx, run_rte_subquery_rs};
 use crate::plan::cte::tree::{WalkCtrl, cte_kept, mutate, planner_replaces, strip_sublinks, walk_children, walk_expr};
@@ -16,7 +17,7 @@ use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{client, cte, pg};
 use core::ptr;
-use sift_abi::PgNode;
+
 use sift_host::SiftError;
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::body_driver::{CteBodyHost, run_grouped_bounds_ok};
@@ -84,7 +85,7 @@ fn strip_safe_aggs_rs<'pg>(
 fn strip_expr_sublink_rs<'pg>(node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     mutate(node, None, |current| {
         let n = current.as_ptr();
-        let (_, k, _) = node_tags(n);
+        let (_, k, _) = node_tags(current);
         if k == NK_SUBLINK && required_node::<sys::SubLink>(&n)?.sub_link_type().0 as u64 == PG_SL_EXPR {
             let ti = expressions::expression_info(current)?;
             return Ok(Some(checks::external_param(ti[0], ti[1], ti[2])?));
@@ -110,7 +111,7 @@ fn expr_has_preagg_raise_rs<'pg>(
     if expressions::const_list(node)? != 0 {
         return Ok(false);
     }
-    let (_, k, _) = node_tags(node.as_ptr());
+    let (_, k, _) = node_tags(node);
     if let Some(agg) = typed::<sys::Aggref>(node)
         && agg.agglevelsup() == 0
     {
@@ -119,7 +120,7 @@ fn expr_has_preagg_raise_rs<'pg>(
             && agg.aggfilter().is_none()
             && agg.aggdirectargs().is_empty()
             && !pg_contain_volatile(args)?
-            && !planner_replaces(args.as_ptr())?;
+            && !planner_replaces(args)?;
         let skip_f = skip_float_agg && run_float_agg_ok(host, node, chk, quiet_args)?;
         if skip_p || skip_f {
             return Ok(false);
@@ -142,15 +143,14 @@ fn bms_set(bms: NodeOpt<'_>) -> BTreeSet<u32> {
 impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
     fn relids_overlap(&mut self, n: NodeOpt<'pg>, bms: NodeOpt<'pg>) -> Result<bool, SiftError> {
         let r_node = expressions::jointree_relids(n, 0)?;
-        let r = r_node.as_ptr();
+
         let ov = expressions::bitmap_overlap(r_node, bms)? != 0;
-        p_bms_free(r.cast());
+        p_bms_free(r_node);
         Ok(ov)
     }
     fn qual_quiet_for_full_join(&mut self, q: NodeOpt<'pg>, quals: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        let ql = quals.as_ptr();
         Ok(checks::outer_refs(quals, 0)? == 0
-            && !planner_replaces(ql.cast())?
+            && !planner_replaces(quals)?
             && !pg_contain_volatile(quals)?
             && checks::query_qual_raises(q, quals)? == 0)
     }
@@ -173,7 +173,7 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
     }
     fn qual_is_const_true_or_notnull(&self, c: NodeOpt<'pg>) -> (bool, bool, NodeOpt<'pg>) {
         let p = c.as_ptr();
-        let (_, k, _) = node_tags(p);
+        let (_, k, _) = node_tags(c);
         if k == NK_CONST {
             return (cte::is_true(crate::pg::planner_node(&p)), false, None);
         }
@@ -203,9 +203,11 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
     }
     fn cond_on_folded_ok(&mut self, cond: NodeOpt<'pg>, rti: u32, folded: NodeOpt<'pg>) -> Result<bool, SiftError> {
         let mut all = false;
-        let mut cols = ptr::null_mut::<PgNode>();
-        walk_expr(cond.as_ptr(), true, &mut |n| {
-            let (_, k, _) = node_tags(n);
+        let mut cols = None;
+        walk_expr(cond, true, &mut |n| {
+            let n_node = n;
+            let n = n_node.as_ptr();
+            let (_, k, _) = node_tags(n_node);
             if k == NK_VAR {
                 if read::var_no(n) as u32 == rti && read::var_levelsup(n) == 0 {
                     let att = read::var_attno(n) as i32;
@@ -222,10 +224,8 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
             }
             Ok(WalkCtrl::Recurse)
         })?;
-        let ok = !all
-            && !p_bms_empty(cols)
-            && expressions::bitmap_subset(unsafe { borrow_node(cols) }, folded)? != 0
-            && !planner_replaces(cond.as_ptr())?;
+        let ok =
+            !all && !p_bms_empty(cols) && expressions::bitmap_subset(cols, folded)? != 0 && !planner_replaces(cond)?;
         p_bms_free(cols);
         Ok(ok)
     }
@@ -266,15 +266,12 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
         Ok(false)
     }
     fn sgc_expr_is_col(&mut self, q: NodeOpt<'pg>, sgc: NodeOpt<'pg>, rti: u32, col: i16) -> Result<bool, SiftError> {
-        let e = expressions::sort_expression(sgc, child!(q, Query, target_list))?.as_ptr().cast::<PgNode>();
-        Ok(node_tags(e).1 == NK_VAR
-            && read::var_no(e) as u32 == rti
-            && read::var_attno(e) as i16 == col
-            && read::var_levelsup(e) == 0)
+        let e = expressions::sort_expression(sgc, child!(q, Query, target_list))?;
+        Ok(typed::<sys::Var>(e).is_some_and(|v| v.varno() as u32 == rti && v.varattno() == col && v.varlevelsup() == 0))
     }
     fn rtf_is_jsonb_srf(&mut self, rtf: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        let fe = typed::<sys::RangeTblFunction>(rtf).and_then(|v| v.funcexpr()).as_ptr().cast::<PgNode>();
-        Ok(node_tags(fe).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(planner_node(&fe)) as u32)?)
+        let Some(fe) = typed::<sys::FuncExpr>(child!(rtf, RangeTblFunction, funcexpr)) else { return Ok(false) };
+        is_jsonb_srf_oid_rs(fe.funcid())
     }
     fn rte_subquery_step(
         &mut self,
@@ -289,23 +286,23 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
         Ok(None)
     }
     fn list_free(&mut self, list: NodeOpt<'pg>) {
-        p_list_free(list.as_ptr().cast());
+        p_list_free(list);
     }
     fn expr_op_or_func_info(&mut self, n: NodeOpt<'pg>) -> Result<(u32, NodeOpt<'pg>), SiftError> {
         if client::node_tags(n.as_ptr().cast(), false).1 == NK_OP {
             pg::ast_set_op(n.as_ptr().cast())?;
             Ok((
-                crate::pg::tagged(n).and_then(|n| n.operator()).map(|(_, op)| op).map_or(0, |v| v.opfuncid() as u32),
-                crate::pg::tagged(n).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args())),
+                tagged(n).and_then(|n| n.operator()).map(|(_, op)| op).map_or(0, |v| v.opfuncid() as u32),
+                tagged(n).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args())),
             ))
         } else {
-            Ok((read::func_id(crate::pg::tagged(n).and_then(|node| node.cast())) as u32, child!(n, FuncExpr, args)))
+            Ok((read::func_id(tagged(n).and_then(|node| node.cast())) as u32, child!(n, FuncExpr, args)))
         }
     }
     fn aggref_float_info(&mut self, a: NodeOpt<'pg>) -> Result<(u32, u32, NodeOpt<'pg>), SiftError> {
         let agg = required::<sys::Aggref>(a)?;
         let args = list_node(agg.args());
-        let fid = read::agg_fnoid(crate::pg::tagged(a).and_then(|node| node.cast())) as u32;
+        let fid = read::agg_fnoid(tagged(a).and_then(|node| node.cast())) as u32;
         let flags = u32::from(u64::from(agg.aggkind() as u8) == PG_AGGKIND_NORMAL)
             | (u32::from(checks::sort_raises(list_node(agg.aggorder()), args)? != 0) << 1)
             | (u32::from(checks::sort_raises(list_node(agg.aggdistinct()), args)? != 0) << 2);
@@ -354,7 +351,7 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
         Ok(r)
     }
     fn rte_other_raises(&mut self, chk: NodeOpt<'pg>, rte: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        let rk = read::rte_kind(crate::pg::tagged(rte).and_then(|node| node.cast()));
+        let rk = read::rte_kind(tagged(rte).and_then(|node| node.cast()));
         if rk != PG_RTE_SUBQUERY && rk != PG_RTE_CTE && checks::rte_raises(rte)? != 0 {
             return Ok(true);
         }
@@ -369,7 +366,7 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
             opt_abi(entry.tablefunc()),
         ])?;
         let mut r = checks::query_expr_raises(Some(nq_copy), l4)? != 0;
-        p_list_free(l4.as_ptr());
+        p_list_free(l4);
         pg::free(nq)?;
         if !r {
             let ge = crate::plan::fields::group_expressions(rte);
@@ -382,7 +379,7 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
     fn pull_expr_varnos(&mut self, expr: NodeOpt<'pg>) -> Result<(BTreeSet<u32>, bool, bool), SiftError> {
         let bms_node = expressions::varnos(expr)?;
 
-        let pr = planner_replaces(expr.as_ptr().cast())?;
+        let pr = planner_replaces(expr)?;
         let ov = checks::outer_vars(expr, 0)? != 0;
         Ok((bms_set(bms_node), pr, ov))
     }
@@ -423,7 +420,7 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
         let mut out = TlistEntryProbe { may_raise: true, preagg_raise: pr, ..TlistEntryProbe::default() };
         if orig_expr.is_some() && (!has_aggs || pr) {
             out.vnos = bms_set(expressions::varnos(te_expr)?);
-            out.has_planner_replaces = planner_replaces(te_expr.as_ptr().cast())?;
+            out.has_planner_replaces = planner_replaces(te_expr)?;
             out.has_outer_vars = checks::outer_vars(te_expr, 0)? != 0;
             out.orig_has_lvl0_vars = expressions::vars_at_level(orig_expr, 0)? != 0;
             out.orig_bad_sublink = expr_probe_rs(orig_expr, 2, 0, 0)?;
@@ -439,7 +436,7 @@ impl<'pg> CteReadEvalHost for PgCteHost<'pg> {
         expressions::target_by_resno(tlist, attno as i64 as u64).ok().flatten()
     }
     fn te_expr_only(&self, te: NodeOpt<'pg>) -> (bool, NodeOpt<'pg>) {
-        (read::tle_resjunk(crate::pg::tagged(te).and_then(|node| node.cast())) != 0, child!(te, TargetEntry, expr))
+        (read::tle_resjunk(tagged(te).and_then(|node| node.cast())) != 0, child!(te, TargetEntry, expr))
     }
     fn has_any_sublink_in_expr(&mut self, expr: NodeOpt<'pg>) -> Result<bool, SiftError> {
         expr_probe_rs(expr, 1, 0, 0)

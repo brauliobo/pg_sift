@@ -262,7 +262,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                 }
                 VX_ACT_EXT_LOAD_STR_COL => vx_ext_load_str_col(c.reg_mut(usize::from(op.dst)), &run.src_a, n),
                 VX_ACT_EXT_LOAD_STR_CONST => {
-                    vx_ext_load_str_const(c.reg_mut(usize::from(op.dst)), op.imm.ext.cast::<CSiftStrView>(), n)
+                    vx_ext_load_str_const(c.reg_mut(usize::from(op.dst)), &*op.imm.ext.cast::<CSiftStrView>(), n)
                 }
                 VX_ACT_CALENDAR => {
                     let d = c.reg_mut(usize::from(op.dst));

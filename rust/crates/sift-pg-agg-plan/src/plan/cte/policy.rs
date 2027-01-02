@@ -1,8 +1,9 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::keys_src;
-use crate::pg::{planner_node, planner_oids, required_node};
+use crate::pg::borrow_node;
+use crate::pg::{planner_node, planner_oids};
 use crate::plan::bridge::query_tree::PlannerTree;
-use crate::plan::cte::leaf::{NK_VAR, PG_RTE_RELATION, node_tags, p_list_free, p_list_len, p_list_nth};
+use crate::plan::cte::leaf::{NK_VAR, PG_RTE_RELATION, node_tags, p_list_free};
 use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
@@ -22,11 +23,11 @@ impl CtePolicyHost for PlannerTree<'_> {
     fn collect_agg_fact_oids(&mut self, stmt: Self::Node) -> Result<Vec<u32>, SiftError> {
         let mut seen = HashSet::new();
         let mut out = Vec::new();
-        let rtable = required_node::<sys::PlannedStmt>(&stmt.as_ptr())?.rtable().as_ptr().cast();
-        let rlen = p_list_len(rtable);
+        let rtable = crate::plan::fields::required::<sys::PlannedStmt>(Some(stmt))?.rtable();
+        let rlen = rtable.len();
         stmt_walk(stmt, &mut |plan, _| {
             let p = plan.as_ptr();
-            let (_, _, pk) = node_tags(p);
+            let (_, _, pk) = node_tags(Some(plan));
             if pk == 20 {
                 let list = shape::custom_scan_indexes(Some(plan))?.as_ptr().cast::<sift_abi::PgNode>().cast::<c_void>();
                 if !list.is_null() {
@@ -35,13 +36,13 @@ impl CtePolicyHost for PlannerTree<'_> {
                             out.push(oid);
                         }
                     }
-                    p_list_free(list.cast());
+                    p_list_free(unsafe { borrow_node(list) });
                 } else {
                     let srid = planner_node::<sys::Scan>(&p).map_or(0, |v| v.scanrelid() as usize);
                     if srid > 0 && srid <= rlen && (expressions::scan_flags(p)? & 2) != 0 {
-                        let rte = p_list_nth(rtable, srid - 1).cast::<c_void>();
-                        if read::rte_kind(planner_node(&rte.cast())) == PG_RTE_RELATION {
-                            let oid = read::rte_relid(planner_node(&rte.cast())) as u32;
+                        let rte = rtable.get(srid - 1).and_then(PgRef::cast);
+                        if read::rte_kind(rte) == PG_RTE_RELATION {
+                            let oid = read::rte_relid(rte) as u32;
                             if seen.insert(oid) {
                                 out.push(oid);
                             }
@@ -72,7 +73,7 @@ impl CtePolicyHost for PlannerTree<'_> {
                     lead_attnos.push(lead);
                 }
             }
-            p_list_free(idxs);
+            p_list_free(unsafe { borrow_node(idxs) });
             Ok(RelIndexLeads { has_expr_index, lead_attnos })
         })();
         let _ = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
@@ -80,11 +81,11 @@ impl CtePolicyHost for PlannerTree<'_> {
     }
     fn collect_expr_vars(&mut self, expr: Self::Node) -> Result<Vec<PgVarInfo>, SiftError> {
         struct CollectVars<'a>(&'a mut Vec<PgVarInfo>);
-        impl crate::plan::cte::tree_walk::WalkVisitor for CollectVars<'_> {
+        impl crate::plan::cte::tree_walk::WalkVisitor<'_> for CollectVars<'_> {
             #[inline(always)]
             fn visit(&mut self, n: crate::pg::NodeOpt<'_>) -> Result<WalkCtrl, SiftError> {
                 if let Some(n) = n
-                    && node_tags(n.as_ptr()).1 == NK_VAR
+                    && node_tags(Some(n)).1 == NK_VAR
                 {
                     self.0.push(crate::plan::bridge::pg_ast::var_snapshot(n));
                     return Ok(WalkCtrl::Skip);
@@ -93,7 +94,8 @@ impl CtePolicyHost for PlannerTree<'_> {
             }
         }
         let mut vars = Vec::new();
-        crate::plan::cte::tree_walk::deep_walk_with(expr.as_ptr(), None, 0, false, CollectVars(&mut vars))?;
+        crate::plan::cte::tree_walk::deep_walk_with(Some(expr), None, 0, false, CollectVars(&mut vars))?;
         Ok(vars)
     }
 }
+use sift_pg_base::pg::borrow::PgRef;

@@ -233,7 +233,7 @@ pub fn code_id() -> CString {
 }
 
 pub(crate) fn shared_tables_limit() -> usize {
-    (unsafe { core_limits()[3] }).max(0) as usize
+    core_limits()[3].max(0) as usize
 }
 
 /// Whether this process has the segment mapped.

@@ -285,7 +285,7 @@ pub(crate) unsafe fn collect_derived_vec(rel: &HostRel, preagg: bool) -> Result<
             }
             Ok(())
         })();
-        p_list_free(oids.cast());
+        p_list_free(sift_pg_base::pg::borrow::PgRef::from_raw(oids.cast()));
         if h != rel.as_ptr().cast() {
             sift_pg_base::pg::externs::table_close(h, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
         }

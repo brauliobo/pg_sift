@@ -29,7 +29,7 @@ unsafe fn probe_numeric_wire(v: &CSiftVec, r: u32, is_nan: bool, c: &mut ProbeCe
     let (mut wire, mut data, mut len) = (ptr::null_mut(), ptr::null_mut(), 0);
     let ok = crate::guard::call_host(|eb| unsafe {
         planner::sift_pg_plan_agg_numeric_nan(
-            ptr::from_ref(v).cast_mut().cast(),
+            ptr::from_ref(v).cast(),
             &mut wire,
             &mut data,
             u64::from(r),

@@ -48,9 +48,9 @@ impl CCteWalk {
 }
 pub(crate) fn deferred_hit<'a>(query: NodeOpt<'a>, count: i32) -> Result<(NodeOpt<'a>, i32), sift_host::SiftError> {
     let h = sift_cte_hit_deferred_fences(query, count)?;
-    let n = if h.is_null() { 0 } else { crate::plan::host::client::bitmap(h.cast()).count() as i32 };
+    let n = crate::plan::host::client::bitmap(h.as_ptr().cast()).count() as i32;
     // SAFETY: `h` is null or a live bitmapset returned by `sift_cte_hit_deferred_fences`.
-    Ok((unsafe { PgRef::from_raw(h) }, n))
+    Ok((h, n))
 }
 pub(crate) fn deferred_wrap<'a>(
     fences: &[DeferredFence<crate::pg::NodeOpt<'_>>],
@@ -116,7 +116,7 @@ pub(crate) fn reader_context<'a>(parent: CxOpt<'a>, name: &'static CStr) -> Resu
 }
 pub(crate) fn prepare_filters(query: NodeOpt<'_>, state: &mut CCteWalk) -> Result<(), sift_host::SiftError> {
     let km = crate::plan::cte::exports::prepare_filters_impl(query, true)?;
-    state.keep_materialized = km;
+    state.keep_materialized = km.as_ptr();
     let (collapsed, raising_rels, exact) = crate::plan::rewrites::union_collapse::union_cte_collapse(query)?;
     state.union_raising_rels = raising_rels.as_ptr().cast();
     state.union_exact_bounded = exact;
@@ -127,10 +127,8 @@ pub(crate) fn values_rows<'a>(
     root: NodeOpt<'a>,
     relation: NodeOpt<'a>,
     values: PgListRef<'a, sys::Node>,
-) -> NodeOpt<'a> {
-    let p = crate::plan::cte::exports::sift_cte_resolve_rte_values_rows(root, relation, values, 0).ok().flatten()?;
-    // SAFETY: `p` is a live values list returned by `sift_cte_resolve_rte_values_rows`.
-    unsafe { PgRef::from_raw(p.cast()) }
+) -> Result<NodeOpt<'a>, SiftError> {
+    crate::plan::cte::exports::sift_cte_resolve_rte_values_rows(root, relation, values, 0)
 }
 pub(crate) fn values_relation(
     copy: NodeOpt<'_>,
@@ -194,7 +192,7 @@ pub(crate) fn local_walk(
         memo: memo.as_ptr().cast(),
         join_origins: origins.as_ptr(),
         share_lateral: true,
-        keep_materialized: crate::plan::cte::exports::prepare_filters_impl(query, true)?,
+        keep_materialized: crate::plan::cte::exports::prepare_filters_impl(query, true)?.as_ptr(),
         ..CCteWalk::new_zeroed()
     })
 }

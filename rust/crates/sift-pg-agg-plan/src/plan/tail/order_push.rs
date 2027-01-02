@@ -39,7 +39,7 @@ fn cte_columns(
         }
         let name = te.resname().map_or(if visible_only { b"c".as_slice() } else { b"" }, |s| s.to_bytes());
         names = lappend(planner_list(&names.cast()), crate::plan::bridge::pg::make_string_node(name)?)?.as_ptr();
-        let (ty, tm, coll) = expr_type_mod_coll(crate::pg::opt_abi(te.expr()))?;
+        let (ty, tm, coll) = expr_type_mod_coll(opt_abi(te.expr()))?;
         types = lappend_oid(types, ty)?;
         mods = lappend_int(mods, tm)?;
         collations = lappend_oid(collations, coll)?;
@@ -196,11 +196,11 @@ pub(crate) fn shared_reduce_build_impl(
             }
             set::jointree(
                 dq_query,
-                crate::pg::node_raw(make_from_expr(
+                sift_pg_base::pg::borrow::PgRefOpt::as_ptr(make_from_expr(
                     unsafe {
-                        PgRef::from_raw(list_make1(crate::pg::node_raw(crate::plan::bridge::pg::copy_node(
-                            PgRef::from_raw(bp),
-                        )?))?)
+                        PgRef::from_raw(list_make1(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(
+                            crate::plan::bridge::pg::copy_node(PgRef::from_raw(bp))?,
+                        ))?)
                     },
                     copy_object(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&cp)))?,
                 )?),

@@ -151,7 +151,7 @@ fn rows_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         ok = unsafe { crate::plan::unnest::plan::unnest_ready_inner(ap) }?;
     }
     if !ok {
-        cols_api::single_refused_rs(ptr::from_mut(ap).cast())?;
+        cols_api::single_refused_rs(ap.as_node_mut())?;
     }
     Ok(ok)
 }
@@ -263,7 +263,7 @@ pub fn rows_compile_impl(ap: &mut CAggPlan, k: u32) -> Result<bool, SiftError> {
         && rows_quiet(ap)?
         && rows_served(ap)?
         && (!crate::plan::qual::jsonb::eval::json_type_clash(&ap.spec)? || agg_refused_at(ap, AGG_REFUSE_JSONB, None))
-        && (unsafe { json_cast_order_ok_impl(ap) }? || agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, None)))
+        && (json_cast_order_ok_impl(ap)? || agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, None)))
 }
 pub fn rows_index_price_impl(
     planner: PgRef<'_, sys::PlannerInfo>,
@@ -314,7 +314,7 @@ pub fn rows_index_price_impl(
     Ok(fed)
 }
 fn rows_table_scan(ap: &mut CAggPlan, relid: u32, k: u32, scan: &mut f64) -> Result<bool, SiftError> {
-    if !cols_api::plan_table_rs(ptr::from_mut(ap).cast(), relid)? || !rows_compile_impl(ap, k)? {
+    if !cols_api::plan_table_rs(ap, relid)? || !rows_compile_impl(ap, k)? {
         return Ok(false);
     }
     let root = ap.root.cast::<c_void>();
@@ -391,7 +391,9 @@ fn rows_rel_path<'a>(
         let mut p = plan(ix_oid);
         p.index = ix.as_ptr().cast();
         let irel = crate::plan::host::pg::index_open(u64::from(ix_oid), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-        cols_api::plan_index_rs((&raw mut p).cast(), irel)?;
+        cols_api::plan_index_rs(unsafe { &mut *(&raw mut p).cast::<crate::plan::abi::rewrite::CAggPlan>() }, unsafe {
+            &*irel.cast::<sift_abi::HostRel>()
+        })?;
         let ok = rows_compile_impl(&mut p, k)?;
         let _ = crate::plan::host::pg::index_close(irel, sift_pg_base::pg::LockMode::NO_LOCK)?;
         if !ok {

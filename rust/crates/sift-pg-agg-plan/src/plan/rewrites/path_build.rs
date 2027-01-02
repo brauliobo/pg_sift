@@ -331,10 +331,10 @@ pub fn postgres_path_for<'pg>(
 pub fn postgres_join_path_impl<'pg>(ap: &'pg CAggPlan) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     let inputs = ap.inputs();
     let (Some(planner), Some(output)) = (inputs.planner, inputs.output) else { return Ok(None) };
-    let root = planner.as_ptr().cast::<c_void>();
+
     if planner.tuple_fraction() != 0.0
         || planner.parse().is_some_and(|q| q.limit_count().is_some() || q.limit_offset().is_some())
-        || unsafe { sift_pg_base::pg::pg_try_call(|| sift_cte_join_needs_deferred_fence(root.cast())) }? as u64 != 0
+        || sift_cte_join_needs_deferred_fence(crate::pg::opt_abi(Some(planner)))?
     {
         return Ok(None);
     }
@@ -540,7 +540,7 @@ pub unsafe extern "C" fn sift_agg_scan_tlist(exprs: *const PgList, relid: u32, e
             let fl = PVC_INCLUDE_AGGREGATES | PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS;
             let vs = crate::plan::host::pg::ast_var_clause(exprs as *mut PgNode, fl as i64)?;
             let (mut tlist, mut seen_vars) = (ptr::null_mut::<PgList>(), ptr::null_mut::<PgNode>());
-            for &n in leaf::p_list_slice(vs) {
+            for n in leaf::node_list(borrow_node(vs)).iter().map(PgRefOpt::as_ptr) {
                 let t = tag_of(planner_node(&n));
                 let is_var = t == TAG_VAR && {
                     let v0 = nodes::var(PgRef::from_raw(n.cast()));
@@ -555,7 +555,7 @@ pub unsafe extern "C" fn sift_agg_scan_tlist(exprs: *const PgList, relid: u32, e
                     if bms_is_member(bit, PgSet::from_raw(seen_vars.cast()))? {
                         continue;
                     }
-                    seen_vars = crate::pg::node_raw(bms_add_member(PgRef::from_raw(seen_vars.cast()), bit)?);
+                    seen_vars = PgRefOpt::as_ptr(bms_add_member(PgRef::from_raw(seen_vars.cast()), bit)?);
                 } else if !crate::plan::host::pg::target_member(n.cast(), tlist.cast())?.is_null() {
                     continue;
                 }

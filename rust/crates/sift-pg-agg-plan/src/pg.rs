@@ -25,10 +25,11 @@ pub fn node_ptr(word: u64) -> *mut sift_abi::PgNode {
 /// moves the planner arrays and appends to the range table, so it owns all of them: two states that share them free
 /// each other's.
 #[cfg(feature = "host-pg")]
-pub(crate) fn second_root(
-    root: borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+pub(crate) fn second_root<'pg>(
+    root: borrow::PgRef<'pg, sift_pg_sys::pg::PlannerInfo>,
     labels: Option<borrow::PgRef<'_, sift_pg_sys::pg::PathTarget>>,
-) -> Result<*mut sift_pg_sys::pg::PlannerInfo, sift_host::SiftError> {
+) -> Result<borrow::PgRef<'pg, sift_pg_sys::pg::PlannerInfo>, sift_host::SiftError> {
+    use borrow::PgRefOpt;
     use sift_pg_base::guard::opt_slice;
     // SAFETY: the structs are plain C data, the copies keep the pointers of live ones, and each planner array is null
     // or has `simple_rel_array_size` entries.
@@ -40,27 +41,22 @@ pub(crate) fn second_root(
         }
         let len = copy.simple_rel_array_size as usize;
         copy.parse = mem::alloc_slice_current(&[query])?;
-        copy.simple_rel_array = own_array(opt_slice(copy.simple_rel_array, len))?;
-        copy.simple_rte_array = own_array(opt_slice(copy.simple_rte_array, len))?;
-        copy.append_rel_array = own_array(opt_slice(copy.append_rel_array, len))?;
-        mem::alloc_slice_current(&[copy])
+        copy.simple_rel_array = own_array(opt_slice(copy.simple_rel_array, len))?.as_ptr();
+        copy.simple_rte_array = own_array(opt_slice(copy.simple_rte_array, len))?.as_ptr();
+        copy.append_rel_array = own_array(opt_slice(copy.append_rel_array, len))?.as_ptr();
+        planner::live(mem::alloc_slice_current(&[copy])?)
     }
 }
-/// Null for a null array, which is the slice without entries.
 #[cfg(feature = "host-pg")]
-fn own_array<T: Copy>(entries: &[T]) -> Result<*mut T, sift_host::SiftError> {
-    if entries.is_empty() { Ok(core::ptr::null_mut()) } else { mem::alloc_slice_current(entries) }
+fn own_array<T: Copy>(entries: &[T]) -> Result<Option<borrow::PgRef<'_, T>>, sift_host::SiftError> {
+    if entries.is_empty() {
+        return Ok(None);
+    }
+    let copy = mem::alloc_slice_current(entries)?;
+    Ok(unsafe { borrow::PgRef::from_raw(copy) })
 }
-
 #[cfg(feature = "host-pg")]
 pub(crate) type NodeOpt<'a> = Option<borrow::PgRef<'a, sift_abi::PgNode>>;
-#[cfg(feature = "host-pg")]
-pub(crate) fn node_raw(n: NodeOpt<'_>) -> *mut sift_abi::PgNode {
-    match n {
-        Some(n) => n.as_ptr(),
-        None => core::ptr::null_mut(),
-    }
-}
 #[cfg(feature = "host-pg")]
 pub(crate) type PlanRootOpt<'a> = Option<borrow::PgRef<'a, sift_abi::HostPlannerInfo>>;
 #[cfg(feature = "host-pg")]

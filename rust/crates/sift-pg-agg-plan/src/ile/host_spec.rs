@@ -7,8 +7,8 @@ use crate::ile::pg::{MutAction, list_append, list_copy, tree_mutate};
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::consts::SIFT_AGG_PGX_INTS_INT as SIFT_AGG_PGX_INTS;
-use crate::plan::host::client::{fd_ptr, list_length};
-use crate::plan::host::fields::FD_STRING_SVAL;
+use crate::plan::host::client::list_length;
+
 use core::ffi::c_int;
 use core::{mem, ptr};
 use sift_abi::agg::SAGG_STRING_AGG;
@@ -474,7 +474,7 @@ pub(crate) fn unpack_spec<'pg>(
         s.jmembers = l.get(11).as_ptr().cast();
         let sb_l = l.get(12).and_then(PgRef::list).unwrap_or(PgListRef::NIL);
         s.serial_because = if !sb_l.is_empty() {
-            fd_ptr(sb_l.get(0).as_ptr().cast::<sift_abi::PgNode>(), FD_STRING_SVAL).cast()
+            child!(&sb_l.get(0).as_ptr().cast::<sift_abi::PgNode>(), String, sval).as_ptr().cast()
         } else {
             ptr::null()
         };
@@ -612,7 +612,7 @@ pub unsafe extern "C" fn sift_agg_spec_of_source(spec: *const CSiftAggSpec, sour
         })
     }
 }
-pub unsafe fn sift_agg_spec_renames(spec: &CSiftAggSpec) -> Result<bool, sift_host::SiftError> {
+pub fn sift_agg_spec_renames(spec: &CSiftAggSpec) -> Result<bool, sift_host::SiftError> {
     let mut s = *spec;
     Ok(s.ext.is_null()
         && s.jsonqual.is_null()
@@ -691,4 +691,5 @@ fn ints_to_list<'pg>(buf: &[i32]) -> Result<PgIntList<'pg>, SiftError> {
     let ints = native::int_list_ptr(buf.as_ptr() as *mut PgNode, buf.len() as u64)?;
     Ok(unsafe { PgIntList::from_raw(ints.cast()) })
 }
+use crate::plan::fields::child;
 use sift_pg_base::pg::borrow::PgRefOpt;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::pg::{borrow_node, node_ptr};
 use crate::plan::fields::required;
 
 use crate::plan::bridge::ir::pg_ptr;
@@ -76,19 +77,21 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         Ok(tag_of_word(ptr)?.tag)
     }
     fn len_of(&self, list: u64) -> Result<usize, Self::Error> {
-        Ok(p_list_len(crate::pg::node_ptr(list)))
+        Ok(p_list_len(unsafe { borrow_node(node_ptr(list)) }))
     }
     fn nth_ptr(&self, list: u64, idx: usize) -> Result<u64, Self::Error> {
-        Ok(u64_p(p_list_nth(crate::pg::node_ptr(list), idx)))
+        Ok(u64_p(p_list_nth(unsafe { borrow_node(node_ptr(list)) }, idx).as_ptr()))
     }
     fn nth_oid(&self, list: u64, idx: usize) -> Result<u32, Self::Error> {
-        Ok(p_list_nth_oid(crate::pg::node_ptr(list), idx))
+        Ok(p_list_nth_oid(unsafe { borrow_node(node_ptr(list)) }, idx))
     }
     fn push_ptr(&self, list: u64, elem: u64) -> Result<u64, Self::Error> {
-        p_lappend(crate::pg::node_ptr(list), crate::pg::node_ptr(elem)).map(|p| u64_p(p))
+        p_lappend(unsafe { borrow_node(node_ptr(list)) }, unsafe { borrow_node(node_ptr(elem)) })
+            .map(PgRefOpt::as_ptr)
+            .map(|p| u64_p(p))
     }
     fn bms_member(&self, bms: u64, member: i32) -> Result<bool, Self::Error> {
-        Ok(p_bms_member(crate::pg::node_ptr(bms), member))
+        Ok(p_bms_member(unsafe { borrow_node(node_ptr(bms)) }, member))
     }
     fn bms_count(&self, bms: u64) -> Result<usize, Self::Error> {
         Ok(expressions::bitmap_count(pg_ptr(bms))? as usize)
@@ -169,13 +172,13 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
     }
     fn drop_list(&self, list: u64) -> Result<(), Self::Error> {
         {
-            p_list_free(crate::pg::node_ptr(list));
+            p_list_free(unsafe { borrow_node(node_ptr(list)) });
             Ok(())
         }
     }
     fn drop_bms(&self, bms: u64) -> Result<(), Self::Error> {
         {
-            p_bms_free(crate::pg::node_ptr(bms));
+            p_bms_free(unsafe { borrow_node(node_ptr(bms)) });
             Ok(())
         }
     }

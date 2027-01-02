@@ -14,11 +14,7 @@ use crate::ile::pg::{
 };
 use crate::pg::NodeOpt;
 use crate::plan::bridge::ast_helpers::{make_query_impl, sort_clause_impl};
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::fields::{
-    FD_QUERY_DISTINCTCLAUSE, FD_QUERY_GROUPCLAUSE, FD_QUERY_JOINTREE, FD_QUERY_RTABLE, FD_QUERY_RTEPERMINFOS,
-    FD_QUERY_SORTCLAUSE, FD_QUERY_TARGETLIST,
-};
+
 use core::ffi::{CStr, c_void};
 use core::ptr;
 use sift_abi::PgNode;
@@ -195,7 +191,7 @@ pub fn classify_expr_kind(n: NodeOpt<'_>) -> Result<u64, SiftError> {
     if n.is_none() {
         return Ok(0);
     }
-    Ok(match node_tag(crate::pg::planner_node(&n.as_ptr())) {
+    Ok(match node_tag(planner_node(&n.as_ptr())) {
         TAG_VAR => 1,
         TAG_CONST => 2,
         TAG_OPEXPR => 3,
@@ -246,7 +242,7 @@ fn keys_rte<'a>(
         }
         own.ctelevelsup += 2;
     } else if rw[0] == u64::from(RTE_SUBQUERY) {
-        let sub = pg_fields::subquery(rte.cast());
+        let sub = pg_fields::subquery(planner_node(&rte.cast())).as_ptr();
         let rfl = native_ast::rte_flags(rte.cast())?;
         let is_lat = ((rfl >> 19) & 1) != 0;
         if sub.is_null() || (rw[2] & 1) != 0 || is_lat {
@@ -276,8 +272,8 @@ fn keys_rte<'a>(
         )?;
         let mut qperms = u64_ptr::<PgNode>(fields::query((q).cast())[2]);
         qperms = crate::plan::host::pg::append(qperms, perm)?;
-        fd_set_ptr(q, FD_QUERY_RTEPERMINFOS, qperms);
-        own.perminfoindex = list_len(crate::pg::planner_node(&qperms.cast())) as u32;
+        set_fields!(q, Query, rteperminfos = qperms.cast());
+        own.perminfoindex = list_len(planner_node(&qperms.cast())) as u32;
     }
     own.securityQuals = ptr::null_mut();
     let (fns, ok) = remap_columns_impl(entry.functions().node(), map)?;
@@ -314,7 +310,7 @@ pub fn keys_query_build<'a>(
             quals = list_append(quals, Some(clause))?;
         }
     }
-    fd_set_ptr(q.as_ptr().cast(), FD_QUERY_RTABLE, rtable.as_ptr().cast::<c_void>());
+    set_fields!(q.as_ptr().cast(), Query, rtable = rtable.as_ptr().cast());
     let mut conds = PgListRef::NIL;
     for item in quals.iter() {
         let (r, ok) = remap_columns_impl(item, map)?;
@@ -328,33 +324,33 @@ pub fn keys_query_build<'a>(
         u64_ptr::<PgNode>(native_ast::explicit(conds.as_ptr().cast())?)
     };
     let jt = native::operand_ptr(19, from.as_ptr(), qn, 0, ptr::null_mut())?;
-    fd_set_ptr(q.as_ptr().cast(), FD_QUERY_JOINTREE, jt);
+    set_fields!(q.as_ptr().cast(), Query, jointree = jt.cast());
     let mut tlist = PgListRef::NIL;
     let mut dcl = PgListRef::NIL;
     for (i, cv) in cols.iter().enumerate() {
         let cv = cv.map_or(ptr::null_mut(), |n| n.as_ptr().cast::<PgNode>());
-        let vv = pg_fields::var_info(cv.cast());
+        let vv = pg_fields::var_info(planner_node(&cv.cast()));
         let vno = (vv & 0xffff) as usize;
         let vatt = ((vv >> 16) & 0xffff) as i16;
         let mapped = map.get(vno).copied().unwrap_or(0);
         let mv = native::var_ptr(
             u64::from(mapped),
             i64::from(vatt) as u64,
-            pg_fields::var_type(cv.cast()),
+            pg_fields::var_type(planner_node(&cv.cast())),
             native_ast::typmod(cv.cast())?,
-            pg_fields::var_collation(cv.cast()),
+            pg_fields::var_collation(planner_node(&cv.cast())),
             0,
         )?;
         let nm = format!("sift_col{}", i + 1);
         let te = add_named_target(&mut tlist, unsafe { PgRef::from_raw(mv.cast()) }, &nm)?;
-        fd_set_ptr(q.as_ptr().cast(), FD_QUERY_TARGETLIST, tlist.as_ptr().cast::<c_void>());
-        let sgc = sort_clause_impl(q, crate::pg::opt_abi(Some(te)))?;
+        set_fields!(q.as_ptr().cast(), Query, targetList = tlist.as_ptr().cast());
+        let sgc = sort_clause_impl(q, opt_abi(Some(te)))?;
         if sgc.is_none() {
             return Ok(None);
         }
         dcl = list_append(dcl, crate::pg::tagged(sgc))?;
     }
-    fd_set_ptr(q.as_ptr().cast(), FD_QUERY_DISTINCTCLAUSE, dcl.as_ptr().cast::<c_void>());
+    set_fields!(q.as_ptr().cast(), Query, distinctClause = dcl.as_ptr().cast());
     Ok(Some(query))
 }
 pub fn keys_order(
@@ -385,8 +381,8 @@ pub fn keys_order(
             index_opt_keys(ix5[7], nk),
         )
     };
-    let dcl = pg_fields::distinct(q.cast());
-    let mut scl = pg_fields::sort(q.cast()).cast::<c_void>();
+    let dcl = pg_fields::distinct(planner_node(&q.cast())).as_ptr();
+    let mut scl = pg_fields::sort(planner_node(&q.cast())).as_ptr().cast::<c_void>();
     for c in 0..nk {
         let mut fixed = false;
         for elem in crate::plan::host::client::list_ptrs(iclauses.cast()) {
@@ -411,7 +407,7 @@ pub fn keys_order(
                     && native_ast::strategy(u32::from(opno), (u64::from(sopfs[c])) as u32)? as i32
                         == BTEQUAL_STRATEGY_NUMBER
                     && !native::operand_bool(2, rhs, 0, 0, ptr::null_mut())?
-                    && !outer_refs_node_impl(crate::pg::planner_node(&rhs), 0)?
+                    && !outer_refs_node_impl(planner_node(&rhs), 0)?
                     && unsafe { agg_node_alone(rhs.cast()) }
                 {
                     fixed = true;
@@ -455,10 +451,9 @@ pub fn keys_order(
         }
         scl = native::change_ptr(scl, 7, sgc, 0)?.cast();
     }
-    fd_set_ptr(q, FD_QUERY_SORTCLAUSE, scl);
+    set_fields!(q, Query, sortClause = scl.cast());
     if !scl.is_null() {
-        fd_set_ptr(q, FD_QUERY_GROUPCLAUSE, dcl);
-        fd_set_ptr(q, FD_QUERY_DISTINCTCLAUSE, ptr::null_mut::<PgNode>());
+        set_fields!(q, Query, groupClause = dcl.cast(), distinctClause = core::ptr::null_mut());
     }
     Ok(())
 }
@@ -473,3 +468,6 @@ pub fn key_cols_query_impl<'a>(
 pub fn key_cols_impl<'a>(n: PgRef<'a, Node>, cols: PgListRef<'_, Node>) -> Result<Expr<'a>, SiftError> {
     mutate_key_cols(n, false, cols, 0)
 }
+use crate::pg::opt_abi;
+use crate::pg::planner_node;
+use crate::plan::fields::set_fields;

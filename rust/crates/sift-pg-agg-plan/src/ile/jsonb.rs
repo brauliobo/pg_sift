@@ -14,6 +14,7 @@ use crate::ile::pg::{
 };
 use crate::ile_pg_entry;
 use crate::pg::{NodeOpt, PlanRootOpt};
+use crate::pg::{node_ptr, planner_node};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::ast::PgAstBridge;
 
@@ -175,7 +176,7 @@ pub fn sift_agg_fact_numeric_paths(p: &CAggPlan) -> Result<PgIntList<'_>, SiftEr
     let rel = u64_ptr::<c_void>(pw[1]);
     let relid = pw[3] as u32;
     let ix = u64_ptr::<c_void>(pw[4]);
-    let ops = crate::pg::node_ptr(pw[5]);
+    let ops = node_ptr(pw[5]);
     let is_table = (pw[6] & 1) != 0;
     let rw = native::rel_info_raw(rel as *mut _)?;
     let br = u64_ptr::<c_void>(rw[6]);
@@ -186,11 +187,10 @@ pub fn sift_agg_fact_numeric_paths(p: &CAggPlan) -> Result<PgIntList<'_>, SiftEr
             continue;
         }
         let mut found = false;
-        walk_fact_numeric_paths(p, crate::pg::planner_node(&crate::pg::node_ptr(riw[0])), &mut leaves_bms, &mut found)?;
+        walk_fact_numeric_paths(p, planner_node(&node_ptr(riw[0])), &mut leaves_bms, &mut found)?;
         if found {
-            min_cast_cost = min_cast_cost.min(clause_cost(unsafe { planner::live(root)? }, unsafe {
-                planner::live(crate::pg::node_ptr(riw[0]))?
-            })?);
+            min_cast_cost = min_cast_cost
+                .min(clause_cost(unsafe { planner::live(root)? }, unsafe { planner::live(node_ptr(riw[0]))? })?);
         }
     }
     if leaves_bms.is_empty() {
@@ -214,16 +214,15 @@ pub fn sift_agg_fact_numeric_paths(p: &CAggPlan) -> Result<PgIntList<'_>, SiftEr
                         || native_ast::volatile((riw[0]) as *const _)? != 0
                         || planned_expr_may_raise_after_impl(
                             crate::pg::required_node(&root.cast())?,
-                            crate::pg::planner_node(&u64_ptr(riw[0])),
+                            planner_node(&u64_ptr(riw[0])),
                             None,
                         )?
-                        || !nodes_equal(crate::pg::planner_node(&u64_ptr(riw[0])), crate::pg::planner_node(&pred))?
+                        || !nodes_equal(planner_node(&u64_ptr(riw[0])), planner_node(&pred))?
                     {
                         continue;
                     }
-                    if clause_cost(unsafe { planner::live(root)? }, unsafe {
-                        planner::live(crate::pg::node_ptr(riw[0]))?
-                    })? < min_cast_cost
+                    if clause_cost(unsafe { planner::live(root)? }, unsafe { planner::live(node_ptr(riw[0]))? })?
+                        < min_cast_cost
                     {
                         matched = true;
                         break;
@@ -264,7 +263,7 @@ pub fn json_check_safe_impl(p: &CAggPlan, col: &CSiftAggCol) -> Result<bool, Sif
         if guarded_numeric_path(spec, col)? {
             return Ok(true);
         }
-        let schema = crate::pg::node_ptr(pw[7]);
+        let schema = node_ptr(pw[7]);
         if (col.typid != FLOAT8OID && col.typid != FLOAT4OID) || schema.is_null() {
             return Ok(false);
         }
@@ -282,7 +281,7 @@ pub fn json_check_safe_impl(p: &CAggPlan, col: &CSiftAggCol) -> Result<bool, Sif
             heap_att = if is_table {
                 col.attno as i16
             } else {
-                let iks = crate::pg::node_ptr(fields::index((ix).cast())[4]);
+                let iks = node_ptr(fields::index((ix).cast())[4]);
                 ptr::read_unaligned(iks.cast::<i32>().add((col.attno - 1) as usize)) as i16
             };
         } else if col.jleaf > 0 && !col.jtype && col.jleaf <= ncols {
@@ -292,12 +291,12 @@ pub fn json_check_safe_impl(p: &CAggPlan, col: &CSiftAggCol) -> Result<bool, Sif
             heap_att = if is_table {
                 d_att
             } else {
-                let iks = crate::pg::node_ptr(fields::index((ix).cast())[4]);
+                let iks = node_ptr(fields::index((ix).cast())[4]);
                 ptr::read_unaligned(iks.cast::<i32>().add((d_att - 1) as usize)) as i16
             };
             if let Some(ps) = crate::guard::opt_cstr(u64_ptr(dw[3])) {
                 if let Some(pos) = ps.find('.') {
-                    let s = crate::pg::node_ptr(crate::plan::bridge::pg::make_string_node(ps[pos + 1..].as_bytes())?);
+                    let s = node_ptr(crate::plan::bridge::pg::make_string_node(ps[pos + 1..].as_bytes())?);
                     path = list_append(PgListRef::NIL, PgRef::from_raw(s.cast()))?.as_ptr().cast();
                 }
             }
@@ -334,10 +333,10 @@ fn json_check_vatt_safe_impl(p: &CAggPlan, attno: i32) -> Result<bool, SiftError
     let mut c = CSiftAggCol::default();
     let p1 = native::json_raw(1, ptr::from_ref(p), 0, 0, 0, 0, 0)?;
     if attno >= SIFT_AGG_JMEMBER_VATT {
-        leaf::member_column(crate::pg::node_ptr(p1[0]), i64::from(attno) as u64, (&raw mut c).cast())?;
+        leaf::member_column(node_ptr(p1[0]), i64::from(attno) as u64, (&raw mut c).cast())?;
     } else if (SIFT_AGG_JF8_VATT..SIFT_AGG_JB_VATT).contains(&attno) {
         let leaf = (attno - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
-        let schema = crate::pg::node_ptr(native::json_raw(0, ptr::from_ref(p), 0, 0, 0, 0, 0)?[7]);
+        let schema = node_ptr(native::json_raw(0, ptr::from_ref(p), 0, 0, 0, 0, 0)?[7]);
         if schema.is_null() || leaf < 0 {
             return Ok(false);
         }
@@ -387,7 +386,8 @@ pub(crate) fn strip_safe_json_casts<'a>(p: Option<&CAggPlan>, node: Expr<'a>) ->
         tree_mutate(Some(root), false, 0, |n| {
             match node_tag(n) {
                 TAG_VAR => {
-                    let vatt = i32::from(((pg_fields::var_info(n.as_ptr().cast()) >> 16) & 0xffff) as i16);
+                    let vatt =
+                        i32::from(((pg_fields::var_info(planner_node(&n.as_ptr().cast())) >> 16) & 0xffff) as i16);
                     if (vatt >= SIFT_AGG_JMEMBER_VATT || vatt_raises(vatt)) && json_check_vatt_safe_impl(p, vatt)? {
                         return Ok(MutAction::Replace(quiet_param_impl(n)?));
                     }
@@ -402,8 +402,8 @@ pub(crate) fn strip_safe_json_casts<'a>(p: Option<&CAggPlan>, node: Expr<'a>) ->
                         return Ok(MutAction::Replace(quiet_param_impl(n)?));
                     }
                     let jv = native::json_ptr(7, ptr::from_ref(p), n.as_ptr(), 0, 0, 0, 0)?;
-                    if node_tag(crate::pg::planner_node(&jv)) == TAG_VAR {
-                        let vatt = i32::from(((pg_fields::var_info(jv.cast()) >> 16) & 0xffff) as i16);
+                    if node_tag(planner_node(&jv)) == TAG_VAR {
+                        let vatt = i32::from(((pg_fields::var_info(planner_node(&jv.cast())) >> 16) & 0xffff) as i16);
                         if json_check_vatt_safe_impl(p, vatt)? {
                             return Ok(MutAction::Replace(quiet_param_impl(n)?));
                         }

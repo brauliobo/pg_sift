@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::tagged;
 use crate::pg::{NodeOpt, opt_abi, planner_node, planner_operator, required_node};
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile, pg_list_from};
 use crate::plan::cte::fold::fold_expression;
@@ -25,7 +26,7 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
     }
     fn op_info(&mut self, expr: NodeOpt<'pg>) -> Result<BarrierOpInfo<NodeOpt<'pg>>, SiftError> {
         let p = expr.as_ptr();
-        let is_sa = node_tags(p).1 == NK_SAOP;
+        let is_sa = node_tags(expr).1 == NK_SAOP;
         let opno = if is_sa {
             required_node::<sys::ScalarArrayOpExpr>(&p)?.opno() as u32
         } else {
@@ -34,7 +35,7 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
         let args = super::leaf::node_list(if is_sa {
             child!(expr, ScalarArrayOpExpr, args)
         } else {
-            crate::pg::tagged(expr).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args()))
+            tagged(expr).and_then(|n| n.operator()).map(|(_, op)| op).and_then(|v| list_node(v.args()))
         });
         if args.len() != 2 {
             return Ok(BarrierOpInfo::default());
@@ -46,10 +47,10 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
         let t0 = expressions::expression_info(a0)?[0] as u32;
         let t1 = expressions::expression_info(a1)?[0] as u32;
         let op_fl = cte::operator_flags(u64::from(opno), u64::from(t0))?;
-        let u0_const = node_tags(u0.as_ptr().cast()).1 == NK_CONST;
-        let u1_const = node_tags(u1.as_ptr().cast()).1 == NK_CONST;
-        let u0_null = u0_const && read::const_isnull(crate::pg::tagged(u0).and_then(|node| node.cast())) != 0;
-        let u1_null = u1_const && read::const_isnull(crate::pg::tagged(u1).and_then(|node| node.cast())) != 0;
+        let u0_const = node_tags(u0).1 == NK_CONST;
+        let u1_const = node_tags(u1).1 == NK_CONST;
+        let u0_null = u0_const && read::const_isnull(tagged(u0).and_then(|node| node.cast())) != 0;
+        let u1_null = u1_const && read::const_isnull(tagged(u1).and_then(|node| node.cast())) != 0;
         let (mut rhs_elem_valid, mut same_elem_type, mut rhs_array_nonempty) = (false, false, false);
         if u1_const && !u1_null && is_sa {
             let ci = pg::constant_value(u1.as_ptr().cast(), 2)?;
@@ -70,8 +71,8 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
             same_elem_type,
             rhs_elem_valid,
             rhs_array_nonempty,
-            a0_relabel_const: node_tags(a0.as_ptr().cast()).1 == NK_RELABEL && u0_const,
-            a1_relabel_const: node_tags(a1.as_ptr().cast()).1 == NK_RELABEL && u1_const,
+            a0_relabel_const: node_tags(a0).1 == NK_RELABEL && u0_const,
+            a1_relabel_const: node_tags(a1).1 == NK_RELABEL && u1_const,
             u0_is_const: u0_const,
             u1_is_const: u1_const,
             u0_const_isnull: u0_null,
@@ -83,9 +84,9 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
         })
     }
     fn expr_flags(&mut self, expr: NodeOpt<'pg>) -> Result<u32, SiftError> {
-        let p = expr.as_ptr();
-        let has_const = walk_expr(p, false, &mut |n| {
-            Ok(if node_tags(n).1 == NK_CONST { WalkCtrl::Stop } else { WalkCtrl::Recurse })
+        let has_const = walk_expr(expr, false, &mut |n| {
+            let n_node = n;
+            Ok(if node_tags(n_node).1 == NK_CONST { WalkCtrl::Stop } else { WalkCtrl::Recurse })
         })?;
         let mut f = 0u32;
         if pg_contain_volatile(expr)? {
@@ -100,7 +101,7 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
         if checks::has_param(expr)? != 0 {
             f |= 1 << 3;
         }
-        if planner_replaces(p.cast())? {
+        if planner_replaces(expr)? {
             f |= 1 << 4;
         }
         if checks::may_raise(expr)? != 0 {
@@ -137,7 +138,7 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
     fn predicate_refuted(&mut self, mapped: NodeOpt<'pg>, filters: &[NodeOpt<'pg>]) -> Result<bool, SiftError> {
         let fl = pg_list_from(filters.iter().copied())?;
         let res = expressions::refuted(mapped, fl)? != 0;
-        p_list_free(fl.as_ptr().cast());
+        p_list_free(fl);
         Ok(res)
     }
     fn pull_varnos(&mut self, quals: NodeOpt<'pg>) -> Result<BTreeSet<u32>, SiftError> {

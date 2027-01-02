@@ -397,7 +397,7 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
     fn jointree_has_var(&mut self, jt: NodeOpt<'pg>, rti: u32, attno: i16) -> Result<bool, SiftError> {
         unsafe {
             for k in expr_kids(PgRef::from_raw((jt.as_ptr()).cast()), false)? {
-                if jt_has_var(PgRef::from_raw(k.cast()), rti, attno)? {
+                if jt_has_var(tagged(k), rti, attno)? {
                     return Ok(true);
                 }
             }

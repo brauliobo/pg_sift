@@ -285,7 +285,7 @@ pub(crate) fn query_expr_may_raise_impl<'a>(query: Query<'a>, node: Expr<'a>) ->
     RaiseWalk { quals, base_queries: 1, ..RaiseWalk::of_query(query) }.answer(node)
 }
 /// `node` is no longer computed when a plan of ours replaces the query.
-pub unsafe fn agg_query_dropped_may_raise(of: NodeOpt<'_>, node: NodeOpt<'_>) -> Found {
+pub fn agg_query_dropped_may_raise(of: NodeOpt<'_>, node: NodeOpt<'_>) -> Found {
     let flags = RaiseFlags { unrun: true, unplanned: true, ..RaiseFlags::default() };
     RaiseWalk {
         flags,

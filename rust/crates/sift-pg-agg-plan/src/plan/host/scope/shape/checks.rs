@@ -1,5 +1,6 @@
 use super::*;
 use crate::ile::safety;
+use crate::pg::tagged;
 use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_list, planner_node, required_node};
 use crate::plan::bridge::ast_helpers;
 use crate::plan::host::invoke::caught;
@@ -143,7 +144,7 @@ pub(crate) fn derives_raising(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::query_derives_raising_impl(required_node(&node.as_ptr())?)?))
 }
 pub(crate) fn dropped_raises(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(unsafe { agg_query_dropped_may_raise(node, other) }.map(u64::from)?)
+    Ok(agg_query_dropped_may_raise(node, other).map(u64::from)?)
 }
 pub(crate) fn query_outer_refs(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(safety::query_outer_refs_impl(node)?))
@@ -155,7 +156,7 @@ pub(crate) fn query_raises_except(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Resu
     Ok(u64::from(safety::cte_query_may_raise_except_impl(node, planner_list(&other.as_ptr()))?))
 }
 pub(crate) fn transition_raises(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(agg_aggref_trans_raises(crate::pg::tagged(node)).map(u64::from)?)
+    Ok(agg_aggref_trans_raises(tagged(node)).map(u64::from)?)
 }
 pub(crate) fn unplanned_raises(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(safety::unplanned_node_may_raise_impl(planner_node(&node.as_ptr()))?))
@@ -192,7 +193,7 @@ pub(crate) fn placeholder_below(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(rows_out::ph_below_join(node)))
 }
 pub(crate) fn pgexpr_exec(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::expr::compile::pgexpr_exec_ptr(node.as_ptr().cast())?))
+    Ok(u64::from(crate::plan::expr::compile::pgexpr_exec_ptr(node)?))
 }
 pub(crate) fn elem_reads<'pg>(node: NodeOpt<'pg>, other: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     unsafe {

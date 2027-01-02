@@ -10,6 +10,7 @@ use crate::ile::leaf;
 use crate::ile::pg::{TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SEQ_SCAN, list_len, node_tag, pg_globals, u64_ptr};
 use crate::ile_pg_entry;
 use crate::pg::NodeOpt;
+use crate::pg::node_ptr;
 use crate::pg::planner_node;
 use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::SIFT_OPEN_OPS;
@@ -92,7 +93,7 @@ pub fn base_rel_ok_impl(planner: Root<'_>, relation: Rel<'_>) -> Result<bool, Si
         || rw[1] != 0
         || r2[5] != 0
         || query_has_rls_root_impl(planner_node(&root.cast()))?
-        || !rel_security_ok_impl(crate::pg::required_node(&root.cast())?, crate::pg::planner_node(&rel.cast()))?
+        || !rel_security_ok_impl(crate::pg::required_node(&root.cast())?, planner_node(&rel.cast()))?
     {
         return Ok(false);
     }
@@ -119,7 +120,7 @@ fn qual_cols(rel: Rel<'_>, key: i16, filter_only: bool) -> Result<PgSet<'_>, Sif
         cols = native::attributes_ptr(clause, u64::from(rel.relid()), cols as *mut _)?;
     }
     if !filter_only {
-        let exprs = crate::pg::node_ptr(native::rel_paths_raw(rel.as_ptr().cast())?[1]);
+        let exprs = node_ptr(native::rel_paths_raw(rel.as_ptr().cast())?[1]);
         cols = native::attributes_ptr(exprs, u64::from(rel.relid()), cols)?;
     }
     Ok(unsafe { PgSet::from_raw(cols.cast()) })
@@ -282,11 +283,11 @@ pub(crate) fn rel_sources_vec(planner: Root<'_>, relation: Rel<'_>) -> Result<Ve
     let (root, rel) =
         (planner.as_ptr().cast::<sift_abi::HostPlannerInfo>(), relation.as_ptr().cast::<HostRelOptInfo>());
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-    let cap = (1 + list_len(crate::pg::planner_node(&ixs.cast()))).max(1) as usize;
+    let cap = (1 + list_len(planner_node(&ixs.cast()))).max(1) as usize;
     let mut out = Vec::with_capacity(cap);
     let rti = native::rel_info_raw(rel as *mut _)?[0] as u32;
     let rte = native::rte_ptr(root as *mut _, u64::from(rti))?;
-    let heapoid = pg_fields::relid(rte.cast()) as u32;
+    let heapoid = pg_fields::relid(planner_node(&rte.cast())) as u32;
     if rel_is_tbl(planner, relation)? {
         let heap = native::close_ptr(0, u64::from(heapoid), ACCESS_SHARE_LOCK as u64)?;
         let mut dst = CSiftAggRelSource {
@@ -428,7 +429,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan_quals(
     unsafe {
         ile_pg_entry!(false, {
             let plan = u64_ptr::<c_void>(native::state_raw(ps.cast_mut(), 2, 0, ptr::null_mut(), 0)?[0]);
-            match node_tag(crate::pg::planner_node(&plan.cast())) {
+            match node_tag(planner_node(&plan.cast())) {
                 TAG_SEQ_SCAN => {
                     let qual = u64_ptr::<c_void>(native::state_raw(plan.cast(), 0, 0, ptr::null_mut(), 0)?[3]);
                     *conds = qual.cast();
@@ -448,7 +449,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan_quals(
 }
 fn rescan_child_impl(node: PgRef<'_, PlanState>, child: PgRef<'_, PlanState>) -> Result<(), SiftError> {
     let (node, child) = (node.as_ptr().cast::<PgNode>(), child.as_ptr().cast::<PgNode>());
-    let n_chg = crate::pg::node_ptr(native::state_raw(node, 2, 0, ptr::null_mut(), 0)?[1]);
+    let n_chg = node_ptr(native::state_raw(node, 2, 0, ptr::null_mut(), 0)?[1]);
     if !n_chg.is_null() {
         leaf::change_params(child, n_chg)?;
     }

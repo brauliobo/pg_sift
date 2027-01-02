@@ -408,7 +408,7 @@ pub fn scope_upper_paths<'p>(
     extra: GroupExtra<'p>,
 ) -> Result<(), SiftError> {
     if !plan_upper_precheck(Some(query.root()), input, output)?
-        || unsafe { sift_cte_join_needs_deferred_fence(query.root().as_ptr().cast()) }
+        || sift_cte_join_needs_deferred_fence(opt_abi(Some(query.root())))?
     {
         return Ok(());
     }

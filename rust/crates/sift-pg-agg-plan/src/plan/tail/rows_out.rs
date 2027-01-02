@@ -4,6 +4,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::pg::u64_ptr;
 use crate::pg::{NodeOpt, PlanRootOpt, borrow_node, node_ptr, planner_list, planner_node, required_node, tagged};
 use crate::plan::cte::{cols_api, tree};
 use crate::plan::fields::{child, field, required, typed};
@@ -315,7 +316,8 @@ fn join_quals_for_oj(jt: NodeOpt<'_>, oj: u32) -> NodeOpt<'_> {
     }
 }
 
-fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
+fn fact_present_expr(plan: NodeOpt<'_>, oj: u32) -> Result<u64, SiftError> {
+    let Some(ap) = crate::plan::cte::cols::column_plan(plan) else { return Ok(0) };
     let r0 = nodes::relation(ap.inputs().base);
     let relid = (r0[0] & 0xFFFF) as u32;
     let root = ap.root.cast::<c_void>();
@@ -325,8 +327,7 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
         let s0 = nodes::special_join(crate::plan::join::pg::u64_p(sj));
         let sj_oj = s0[0] as u32;
         let sj_jt = s0[0] >> 32;
-        let (s2_set, s1_set) =
-            unsafe { (PgSet::from_raw(crate::pg::u64_ptr(s0[2])), PgSet::from_raw(crate::pg::u64_ptr(s0[1]))) };
+        let (s2_set, s1_set) = unsafe { (PgSet::from_raw(u64_ptr(s0[2])), PgSet::from_raw(u64_ptr(s0[1]))) };
         if sj_oj == oj && (bms_is_member(relid as i32, s2_set)? || (sj_jt == 2 && bms_is_member(relid as i32, s1_set)?))
         {
             let strict = if sj_jt == 1 {
@@ -355,7 +356,7 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
                 let v = make_var(relid, att as i16, t.0 as u32, t.1 as i64 as i32, t.2 as u32, 0)?;
                 set::var_nulling(crate::pg::required_node(&crate::pg::node_ptr(v))?, bms_make_singleton(oj as i32)?);
                 let mut col = zero_col();
-                if cols_api::read_of_rs(ptr::from_ref(ap).cast_mut().cast(), node_ptr(v), true, &mut col)? {
+                if cols_api::read_of_rs(plan, unsafe { borrow_node(node_ptr(v)) }, true, &mut col)? {
                     return Ok(v);
                 }
             }
@@ -364,7 +365,7 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
     Ok(0)
 }
 
-fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64]) -> Result<[u64; 4], SiftError> {
+fn ph_ext(plan: NodeOpt<'_>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64]) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let (ap, bp) = (node_ptr(a), node_ptr(b));
     match d {
@@ -384,7 +385,7 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
         }
         5 => out[0] = (crate::plan::host::pg::placeholder_eval(node_ptr(a), node_ptr(b))?) as usize as u64,
         6 => {
-            let Some(ap) = ap_opt else {
+            let Some(ap) = crate::plan::cte::cols::column_plan(plan) else {
                 return Ok(out);
             };
             let mut elem_oj = 0u32;
@@ -423,12 +424,10 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
             out[0] = (catalog::add_nulling(node_ptr(c), eval_at, node_ptr(in_u64[0]))?) as usize as u64;
         }
         8 => {
-            if let Some(ap) = ap_opt {
-                out[0] = fact_present_expr(ap, a as u32)?;
-            }
+            out[0] = fact_present_expr(plan, a as u32)?;
         }
         9 => {
-            if let Some(ap) = ap_opt {
+            if let Some(ap) = crate::plan::cte::cols::column_plan(plan) {
                 let erelid = (nodes::relation(ap.inputs().element)[0] & 0xFFFF) as u32;
                 out[0] = make_var(erelid, SIFT_AGG_ELEM_PRESENT, INT8OID, -1, 0, 0)?;
             }
@@ -459,20 +458,13 @@ pub(crate) fn ph_below_join(n: NodeOpt<'_>) -> bool {
         .is_some_and(|ph| bms_is_empty(nodes::placeholder(Some(ph))[2]))
 }
 pub(crate) fn below_join_strip_mut(n: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
-    let result = tree::mutate_expr(n.as_ptr(), &mut |xp| {
-        let node = unsafe { PgRef::from_raw(xp) };
+    tree::mutate(n, None, |node| {
         if ph_below_join(node) {
-            let arg = nodes::placeholder(planner_node(&xp))[0];
-            return Ok(Some(
-                below_join_strip_mut(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(
-                    &crate::pg::node_ptr(arg),
-                )))?
-                .as_ptr(),
-            ));
+            let arg = nodes::placeholder(typed(node))[0];
+            return Ok(Some(below_join_strip_mut(unsafe { PgRef::from_raw(node_ptr(arg)) })?));
         }
         Ok(None)
-    })?;
-    Ok(unsafe { PgRef::from_raw(result) })
+    })
 }
 fn nonstrict_below_join_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     if n.is_none() {
@@ -486,34 +478,34 @@ fn nonstrict_below_join_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
 }
 
 fn rewrite_placeholder<'pg>(
-    ap: Option<&CAggPlan>,
+    ap: NodeOpt<'_>,
     n: NodeOpt<'pg>,
     entry: u32,
 ) -> Result<(bool, NodeOpt<'pg>, bool), SiftError> {
-    let Some(ap) = ap.filter(|ap| ap.inputs().planner.is_some_and(|root| !root.placeholder_list().is_empty())) else {
+    if crate::plan::cte::cols::column_plan(ap)
+        .and_then(|plan| plan.inputs().planner)
+        .is_none_or(|root| root.placeholder_list().is_empty())
+    {
         return Ok((true, copy_node(n)?, false));
     };
     if n.is_none() || !has_phv_walk(n)? {
         return Ok((true, copy_node(n)?, false));
     }
-    let ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(Some(ap), a, b, c, d, u));
+    let ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(ap, a, b, c, d, u));
     let host = PtRestHost::new(&ext);
     let mut out = [0u64; 3];
     run_plan_tail_entry(entry, &host, &[u64_p(n.as_ptr())], &mut out)?;
     Ok((out[0] != 0, unsafe { PgRef::from_raw(crate::pg::node_ptr(out[1])) }, out[2] != 0))
 }
 
-pub fn placeholder_values_impl(ap: Option<&CAggPlan>, n: u64) -> Result<(bool, u64), SiftError> {
+pub fn placeholder_values_impl(ap: NodeOpt<'_>, n: u64) -> Result<(bool, u64), SiftError> {
     let node = crate::pg::node_ptr(n);
     let (ok, value, _) =
         rewrite_placeholder(ap, crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&node)), 22)?;
     Ok((ok, u64_p(value.as_ptr())))
 }
 
-pub fn placeholder_key_impl<'pg>(
-    ap: Option<&CAggPlan>,
-    n: NodeOpt<'pg>,
-) -> Result<(bool, NodeOpt<'pg>, bool), SiftError> {
+pub fn placeholder_key_impl<'pg>(ap: NodeOpt<'_>, n: NodeOpt<'pg>) -> Result<(bool, NodeOpt<'pg>, bool), SiftError> {
     rewrite_placeholder(ap, n, 23)
 }
 

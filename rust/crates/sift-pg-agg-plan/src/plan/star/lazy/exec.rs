@@ -4,13 +4,13 @@ use crate::hooks::{
     cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, pg_fields,
 };
 use crate::pg::NodeOpt;
+use crate::pg::{node_ptr, opt_abi, planner_list, planner_node, u64_ptr};
 use crate::plan::dim::cache::{
     CACHE_CX, SiftDimTry, dimcache_init, dimcache_journal_stamp, dimcache_journal_try, dimcache_readable,
     dimcache_unstable, index_loc_and_hash, rel_meta,
 };
 use crate::plan::dim::registry::{expr_epoch, type_epoch};
-use crate::plan::host::client::{fd_get, field_pointer};
-use crate::plan::host::fields::{FD_NL_NESTPARAMS, FD_PLANSTATE_PLAN};
+
 use crate::plan::node::{pg_gucs, pg_mcxt_create};
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::{star_lazy, star_leaves};
@@ -142,7 +142,7 @@ unsafe fn lazy_persist_bind<'pg>(
         sh.cx = pcx.cast();
         sh.snapshot = lz_snap.as_ptr();
         sh.spec = *lz_spec;
-        sh.spec.qual_nodes = crate::pg::node_ptr(native_ast::copy(sh.spec.qual_nodes as *const _)?).cast();
+        sh.spec.qual_nodes = node_ptr(native_ast::copy(sh.spec.qual_nodes as *const _)?).cast();
         sh.npay = npay as c_int;
         sh.pay_attnum[..npay].copy_from_slice(lz_att);
         sh.pay_cls[..npay].copy_from_slice(lz_cls);
@@ -190,7 +190,7 @@ unsafe fn finish_lazy_shared_bind(
     pay_mask: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        opt_slice_mut(crate::pg::u64_ptr::<i8>(pay_map_dst), npay).copy_from_slice(&pay_map[..npay]);
+        opt_slice_mut(u64_ptr::<i8>(pay_map_dst), npay).copy_from_slice(&pay_map[..npay]);
         let qn = lz_spec.qual_nodes;
         let qst = star_lazy::lazy_slot_state(lz)?[3];
         let _ = star_lazy::set_starlazy_spec_qual_nodes_fields(
@@ -284,7 +284,7 @@ pub unsafe fn lazy_shared_bind(
             sh.cx = qcx.as_ptr().cast();
             sh.snapshot = lz_snap;
             sh.spec = *lz_spec;
-            sh.spec.qual_nodes = crate::pg::node_ptr(native_ast::copy(sh.spec.qual_nodes as *const _)?).cast();
+            sh.spec.qual_nodes = node_ptr(native_ast::copy(sh.spec.qual_nodes as *const _)?).cast();
             sh.npay = npay as c_int;
             sh.pay_attnum[..npay].copy_from_slice(&lz_att[..npay]);
             sh.pay_cls[..npay].copy_from_slice(&lz_cls[..npay]);
@@ -321,18 +321,20 @@ pub fn lazy_trace_var_att(
     var_expr: NodeOpt<'_>,
     srel: u32,
 ) -> Result<Option<(u32, u32, i16)>, SiftError> {
-    let v = star_lazy::star_lazy_resolve_ios_var(cur, unsafe { PgRef::from_raw(var_expr.as_ptr()) })?
-        .as_ptr()
-        .cast::<PgNode>();
+    let v = star_lazy::star_lazy_resolve_ios_var(cur, var_expr)?.as_ptr().cast::<PgNode>();
     if v.is_null() {
         return Ok(None);
     }
-    let vp = pg_fields::var_info(v.cast_const());
+    let vp = pg_fields::var_info(planner_node(&v.cast()));
     let (vno, vatt) = ((vp & 0xffff) as u32, ((vp >> 16) & 0xffff) as i16);
     if vno != srel || vatt <= 0 {
         Ok(None)
     } else {
-        Ok(Some((pg_fields::var_type(v.cast_const()) as u32, pg_fields::var_collation(v.cast_const()) as u32, vatt)))
+        Ok(Some((
+            pg_fields::var_type(planner_node(&v.cast())) as u32,
+            pg_fields::var_collation(planner_node(&v.cast())) as u32,
+            vatt,
+        )))
     }
 }
 pub unsafe fn star_lazy_try(
@@ -415,15 +417,15 @@ pub unsafe fn star_lazy_try(
                 let limit_ps = pss[ch.limit_idx].as_ptr();
                 let sort_ps = if ch.sort_idx >= 0 { pss[ch.sort_idx as usize].as_ptr() } else { ptr::null_mut() };
                 let inner = pss[ch.scan_idx].as_ptr();
-                let outer_j = crate::pg::node_ptr(star_lazy::planstate_plan_fields(PgRef::from_raw(join))?.1);
+                let outer_j = node_ptr(star_lazy::planstate_plan_fields(PgRef::from_raw(join))?.1);
                 let veto = !allow_cube_outer
                     && !outer_j.is_null()
                     && star_lazy::outer_keeps_cubes(PgRef::from_raw(outer_j))? != 0;
                 if !veto {
                     let (srel, relation) = star_lazy::scan_rel_fields(PgRef::from_raw(inner));
-                    heap = crate::pg::node_ptr(relation).cast();
+                    heap = node_ptr(relation).cast();
                     let sc3 = star_lazy::star_lazy_planstate_plan_fields_1_3(PgRef::from_raw(inner))?;
-                    let pix = crate::pg::node_ptr(sc3.0);
+                    let pix = node_ptr(sc3.0);
                     spec.dir = sc3.3 as u32 as i32;
                     let (iqo, pq) = if sc3.2 != 0
                         && star_lazy::planstate_plan_fields(PgRef::from_raw(inner))?.0 & 0xff == 2
@@ -439,31 +441,39 @@ pub unsafe fn star_lazy_try(
                             })?,
                         )
                     } else {
-                        (crate::pg::u64_ptr::<PgList>(sc3.1), crate::pg::node_ptr(sc3.2))
+                        (u64_ptr::<PgList>(sc3.1), node_ptr(sc3.2))
                     };
                     let nest_params =
-                        crate::pg::u64_ptr::<PgList>(fd_get(field_pointer(join, FD_PLANSTATE_PLAN), FD_NL_NESTPARAMS));
-                    let nnp = pg_fields::length(nest_params.cast_const()) as i64;
+                        child!(child!(&join, PlanState, plan), NestLoop, nest_params).as_ptr().cast::<PgList>();
+                    let nnp = planner_list(&nest_params.cast()).len() as i64;
                     let (mut quals, mut mk) = (ptr::null_mut::<PgNode>(), 0u32);
-                    for qi in 0..(pg_fields::length(iqo.cast_const()) as i64) {
-                        let q = pg_fields::nth(iqo.cast_const(), qi).cast::<PgNode>();
+                    for qi in 0..(planner_list(&iqo.cast()).len() as i64) {
+                        let q = opt_abi(planner_list(&iqo.cast()).get((qi) as usize)).as_ptr().cast::<PgNode>();
                         let mut isk = false;
-                        if pg_fields::tag(q.cast_const()) == TAG_OPEXPR {
-                            let args = pg_fields::op_args(q.cast_const());
-                            if pg_fields::length(args.cast_const()) == 2 {
-                                let opno = pg_fields::operator(q.cast_const()) as u32;
+                        if pg_fields::tag(planner_node(&q.cast())) == TAG_OPEXPR {
+                            let args = pg_fields::op_args(crate::pg::planner_operator(&q.cast()))
+                                .as_ptr()
+                                .cast::<sift_abi::PgList>();
+                            if (planner_list(&args.cast()).len() as u64) == 2 {
+                                let opno = pg_fields::operator(crate::pg::planner_operator(&q.cast())) as u32;
                                 for side in 0..2 {
                                     if isk {
                                         break;
                                     }
-                                    let v = pg_fields::strip((pg_fields::nth(args.cast_const(), side)).cast())
-                                        .cast::<PgNode>();
-                                    let prm = pg_fields::strip((pg_fields::nth(args.cast_const(), 1 - side)).cast())
-                                        .cast::<PgNode>();
+                                    let v = pg_fields::strip(planner_node(
+                                        &(opt_abi(planner_list(&args.cast()).get((side) as usize)).as_ptr()).cast(),
+                                    ))
+                                    .as_ptr()
+                                    .cast::<PgNode>();
+                                    let prm = pg_fields::strip(planner_node(
+                                        &(opt_abi(planner_list(&args.cast()).get((1 - side) as usize)).as_ptr()).cast(),
+                                    ))
+                                    .as_ptr()
+                                    .cast::<PgNode>();
                                     if prm.is_null()
-                                        || pg_fields::tag(prm.cast_const()) != TAG_PARAM
+                                        || pg_fields::tag(planner_node(&prm.cast())) != TAG_PARAM
                                         || v.is_null()
-                                        || pg_fields::tag(v.cast_const()) != TAG_VAR
+                                        || pg_fields::tag(planner_node(&v.cast())) != TAG_VAR
                                     {
                                         continue;
                                     }
@@ -472,19 +482,18 @@ pub unsafe fn star_lazy_try(
                                         continue;
                                     }
                                     let pid = ((pp >> 8) & 0xffff) as i16 as i32;
-                                    let vp = pg_fields::var_info(v.cast_const());
+                                    let vp = pg_fields::var_info(planner_node(&v.cast()));
                                     let (vno, vatt) = ((vp & 0xffff) as u32, ((vp >> 16) & 0xffff) as i16);
-                                    let vt = pg_fields::var_type(v.cast_const()) as u32;
+                                    let vt = pg_fields::var_type(planner_node(&v.cast())) as u32;
                                     if vno != srel || vatt <= 0 || opno != star_lazy::type_cache(u64::from(vt))? as u32
                                     {
                                         continue;
                                     }
                                     let mut nlp_att = -1i16;
                                     for ni in 0..nnp {
-                                        let nli = star_lazy::var_attno(PgRef::from_raw(pg_fields::nth(
-                                            nest_params.cast_const(),
-                                            ni,
-                                        )))?;
+                                        let nli = star_lazy::var_attno(PgRef::from_raw(
+                                            opt_abi(planner_list(&nest_params.cast()).get((ni) as usize)).as_ptr(),
+                                        ))?;
                                         if nli.0 as i32 == pid {
                                             nlp_att = nli.1 as i16;
                                             break;
@@ -496,13 +505,14 @@ pub unsafe fn star_lazy_try(
                                     for k in 0..nk {
                                         let kv = trace_var(ps, PgRef::from_raw(join), xd.kcol[k])?.as_ptr();
                                         if !kv.is_null() {
-                                            let kvp = pg_fields::var_info(kv.cast_const());
+                                            let kvp = pg_fields::var_info(planner_node(&kv.cast()));
                                             if (kvp & 0xffff) as u32 == outer16
                                                 && ((kvp >> 16) & 0xffff) as i16 == nlp_att
                                             {
                                                 spec.key_attnum[k] = vatt;
                                                 spec.key_typid[k] = native_ast::base_type(u32::from(vt))? as u32;
-                                                spec.key_coll[k] = pg_fields::var_collation(v.cast_const()) as u32;
+                                                spec.key_coll[k] =
+                                                    pg_fields::var_collation(planner_node(&v.cast())) as u32;
                                                 mk |= 1u32 << k;
                                                 isk = true;
                                                 break;
@@ -520,20 +530,20 @@ pub unsafe fn star_lazy_try(
                     for k in 0..nk {
                         ok &= lazy_key_type_ok(spec.key_typid[k]);
                     }
-                    let inner_j = crate::pg::node_ptr(star_lazy::planstate_plan_fields(PgRef::from_raw(join))?.2);
+                    let inner_j = node_ptr(star_lazy::planstate_plan_fields(PgRef::from_raw(join))?.2);
                     for p in 0..(xd.npay as usize) {
                         if !ok {
                             break;
                         }
                         let v0 = trace_var(ps, PgRef::from_raw(join), xd.pcol[p])?.as_ptr();
-                        if v0.is_null() || (pg_fields::var_info(v0.cast_const()) & 0xffff) as u32 != inner16 {
+                        if v0.is_null() || (pg_fields::var_info(planner_node(&v0.cast())) & 0xffff) as u32 != inner16 {
                             ok = false;
                             break;
                         }
                         let v1 = trace_var(
                             PgRef::from_raw(inner_j),
                             PgRef::from_raw(inner),
-                            ((pg_fields::var_info(v0.cast_const()) >> 16) & 0xffff) as i16,
+                            ((pg_fields::var_info(planner_node(&v0.cast())) >> 16) & 0xffff) as i16,
                         )?;
                         if let Some((_, _, vatt)) = lazy_trace_var_att(PgRef::from_raw(inner), v1, srel)? {
                             *pay_att_p.add(p) = vatt;
@@ -637,11 +647,11 @@ pub unsafe fn star_lazy_try(
                     let cur_tag = star_lazy::planstate_plan_fields(PgRef::from_raw(cur))?.0 & 0xff;
                     let sc3 = star_lazy::star_lazy_planstate_plan_fields_1_3(PgRef::from_raw(cur))?;
                     let mut quals =
-                        ast::copy_list(crate::pg::node_ptr(star_leaves::planstate_plan_fields(PgRef::from_raw(cur))?))?;
+                        ast::copy_list(node_ptr(star_leaves::planstate_plan_fields(PgRef::from_raw(cur))?))?;
                     let mut scix = 0u32;
                     if cur_tag == 1 {
-                        quals = ast::concat(quals, ast::copy_list(crate::pg::node_ptr(sc3.1))?)?;
-                        scix = star_leaves::relation_info(PgRef::from_raw(crate::pg::node_ptr(sc3.0)))? as u32;
+                        quals = ast::concat(quals, ast::copy_list(node_ptr(sc3.1))?)?;
+                        scix = star_leaves::relation_info(PgRef::from_raw(node_ptr(sc3.0)))? as u32;
                     } else if cur_tag == 2 {
                         quals = with_current(|memory| {
                             star_lazy::star_lazy_rewrite_ios_expr(memory, (quals) as usize as u64, sc3.2)
@@ -653,11 +663,11 @@ pub unsafe fn star_lazy_try(
                                 star_lazy::star_lazy_rewrite_ios_expr(memory, sc3.1, sc3.2).map(|node| node.as_ptr())
                             })?,
                         )?;
-                        scix = star_leaves::relation_info(PgRef::from_raw(crate::pg::node_ptr(sc3.0)))? as u32;
+                        scix = star_leaves::relation_info(PgRef::from_raw(node_ptr(sc3.0)))? as u32;
                     } else if cur_tag == 4 {
-                        quals = ast::concat(quals, ast::copy_list(crate::pg::node_ptr(sc3.1))?)?;
+                        quals = ast::concat(quals, ast::copy_list(node_ptr(sc3.1))?)?;
                         if sc3.3 != 0 {
-                            scix = star_leaves::relation_info(PgRef::from_raw(crate::pg::node_ptr(sc3.3)))? as u32;
+                            scix = star_leaves::relation_info(PgRef::from_raw(node_ptr(sc3.3)))? as u32;
                         }
                     }
                     if !ups.is_null() && sps.is_null() {
@@ -673,7 +683,7 @@ pub unsafe fn star_lazy_try(
                                 None,
                                 srel,
                                 scix,
-                                PgRef::from_raw(crate::pg::node_ptr(sc3.0)),
+                                PgRef::from_raw(node_ptr(sc3.0)),
                                 false,
                                 false,
                                 PgRef::from_raw(quals.cast()),
@@ -720,7 +730,7 @@ pub unsafe fn star_lazy_try(
             indopt,
             &mut col_to_key[..nk],
         );
-        let c2k_p = crate::pg::u64_ptr::<u8>(star_lazy::starlazy_col_to_key_fields(PgRef::from_raw(lz))?.1);
+        let c2k_p = u64_ptr::<u8>(star_lazy::starlazy_col_to_key_fields(PgRef::from_raw(lz))?.1);
         opt_slice_mut(c2k_p, nk).copy_from_slice(&col_to_key[..nk]);
         if ok_r {
             let kt = spec.key_typid[lk];
@@ -794,3 +804,4 @@ pub unsafe fn sift_star_lazy_same_pay(a: NodeOpt<'_>, pa: c_int, b: NodeOpt<'_>,
         })
     }
 }
+use crate::plan::fields::child;

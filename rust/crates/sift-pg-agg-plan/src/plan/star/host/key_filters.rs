@@ -1,6 +1,7 @@
 use super::*;
 use crate::hooks::pg_fields;
 use crate::pg::NodeOpt;
+use crate::pg::planner_node;
 use crate::plan::s1::exec::star_leaves;
 use crate::plan::views::StarDimView;
 use sift_abi::PgNode;
@@ -42,10 +43,10 @@ pub fn star_try_scope_probe(r: &mut CSiftAggStarRun, d: i32, budget: u64) -> Res
     if src < 0 {
         return Ok(false);
     }
-    let kexpr = pg_fields::strip(xd.scope_keys as *const _).cast::<PgNode>();
+    let kexpr = pg_fields::strip(planner_node(&xd.scope_keys.cast())).as_ptr().cast::<PgNode>();
     if kexpr.is_null()
-        || pg_fields::tag(kexpr.cast_const()) != TAG_CONST
-        || (pg_fields::const_info(kexpr.cast_const()) >> 32) != 0
+        || pg_fields::tag(planner_node(&kexpr.cast())) != TAG_CONST
+        || (pg_fields::const_info(planner_node(&kexpr.cast())) >> 32) != 0
     {
         return Ok(false);
     }

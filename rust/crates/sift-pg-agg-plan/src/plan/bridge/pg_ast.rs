@@ -1,18 +1,19 @@
+use crate::pg::tagged;
 use crate::pg::{NodeOpt, planner_ints, planner_node, planner_oids};
-use crate::plan::cte::leaf::{self, child};
+use crate::plan::cte::leaf;
 use crate::plan::cte::leaf::{
-    FD_CTE_MAT, FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_Q_HAS_GROUP_RTE, FD_SET_COMBINE_ALL, FD_SET_COMBINE_LARG,
-    FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, FD_SGC_REF, FD_SL_SUBSELECT, FD_WC_PART, NK_FROM, NK_JOIN, NK_QUERY,
-    NK_RTR, NK_SETOP, NK_SUBLINK, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI, PG_JOIN_FULL,
-    PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN, PG_RELKIND_PARTITIONED, PG_RTE_CTE,
-    PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SET_COMBINE_UNION,
-    QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES, fd_get, node_tags,
+    NK_FROM, NK_JOIN, NK_QUERY, NK_RTR, NK_SETOP, NK_SUBLINK, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER,
+    PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN,
+    PG_RELKIND_PARTITIONED, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY,
+    PG_RTE_VALUES, PG_SET_COMBINE_UNION, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES, node_tags,
 };
 use crate::plan::cte::tree::{WalkCtrl, visit_nodes};
+use crate::plan::fields::field;
 use crate::plan::host::client::read;
 use crate::plan::host::{client, pg};
 use core::ffi::c_void;
 use sift_abi::PgNode;
+use sift_pg_sys::pg as pg_type;
 
 use crate::plan::cte::leaf::small_cstr_ref;
 use sift_host::SiftError;
@@ -50,7 +51,7 @@ pub fn query_flags(q: NodeOpt<'_>) -> u32 {
     if q.is_none() {
         return 0;
     }
-    let query = crate::pg::tagged(q).and_then(|node| node.cast());
+    let query = tagged(q).and_then(|node| node.cast());
     let b = |set: bool, bit: u32| u32::from(set) << bit;
     u32::from(read::query_command_type(query) == PG_CMD_SELECT)
         | b(read::query_has_aggs(query) != 0, 1)
@@ -60,7 +61,7 @@ pub fn query_flags(q: NodeOpt<'_>) -> u32 {
         | b(read::query_has_distinct_on(query) != 0, 5)
         | b(read::query_has_modifying_cte(query) != 0, 6)
         | b(read::query_has_row_security(query) != 0, 7)
-        | b(fd_get(q.as_ptr().cast(), FD_Q_HAS_GROUP_RTE) != 0, 8)
+        | b(query.is_some_and(crate::plan::fields::has_group_rte), 8)
         | b(!read::query_grouping_sets(query).is_null(), 9)
         | b(!read::query_group_clause(query).is_null(), 10)
         | b(!read::query_distinct_clause(query).is_null(), 11)
@@ -83,14 +84,14 @@ pub(super) fn query_fields<'p, L: Default>(
     }
     PgQueryInfo {
         flags: query_flags(q),
-        rtable: list(child(q, leaf::FD_Q_RTABLE)),
-        jointree: child(q, leaf::FD_Q_JOINTREE),
-        setops: child(q, leaf::FD_Q_SETOPS),
-        tlist: list(child(q, leaf::FD_Q_TLIST)),
-        ctes: list(child(q, leaf::FD_Q_CTES)),
-        gclause: list(child(q, leaf::FD_Q_GCLAUSE)),
-        wclause: list(child(q, leaf::FD_Q_WCLAUSE)),
-        having: child(q, leaf::FD_Q_HAVING),
+        rtable: list(crate::plan::fields::child!(q, Query, rtable)),
+        jointree: crate::plan::fields::child!(q, Query, jointree),
+        setops: crate::plan::fields::child!(q, Query, set_operations),
+        tlist: list(crate::plan::fields::child!(q, Query, target_list)),
+        ctes: list(crate::plan::fields::child!(q, Query, cte_list)),
+        gclause: list(crate::plan::fields::child!(q, Query, group_clause)),
+        wclause: list(crate::plan::fields::child!(q, Query, window_clause)),
+        having: crate::plan::fields::child!(q, Query, having_qual),
     }
 }
 pub(super) fn join_fields(node: NodeOpt<'_>) -> PgJoinInfo<NodeOpt<'_>> {
@@ -104,23 +105,23 @@ pub(super) fn join_fields(node: NodeOpt<'_>) -> PgJoinInfo<NodeOpt<'_>> {
     match k {
         NK_RTR => out.rti = read::range_index(planner_node(&p.cast())) as i32,
         NK_FROM => {
-            out.a = child(node, leaf::FD_FROM_LIST);
-            out.quals = child(node, leaf::FD_FROM_QUALS);
+            out.a = crate::plan::fields::child!(node, FromExpr, fromlist);
+            out.quals = crate::plan::fields::child!(node, FromExpr, quals);
         }
         NK_JOIN => {
             out.jtype = enc_jtype_u8(read::join_type(planner_node(&p.cast())));
             out.rti = read::join_index(planner_node(&p.cast())) as i32;
-            out.a = child(node, leaf::FD_JOIN_LARG);
-            out.b = child(node, leaf::FD_JOIN_RARG);
-            out.quals = child(node, leaf::FD_JOIN_QUALS);
+            out.a = crate::plan::fields::child!(node, JoinExpr, larg);
+            out.b = crate::plan::fields::child!(node, JoinExpr, rarg);
+            out.quals = crate::plan::fields::child!(node, JoinExpr, quals);
         }
         NK_SETOP => {
             out.jtype = u8::from(
-                fd_get(p.cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
-                    && fd_get(p.cast(), FD_SET_COMBINE_ALL) != 0,
+                field!(node, SetOperationStmt, op.0) as u64 == PG_SET_COMBINE_UNION
+                    && field!(node, SetOperationStmt, all),
             );
-            out.a = child(node, FD_SET_COMBINE_LARG);
-            out.b = child(node, FD_SET_COMBINE_RARG);
+            out.a = crate::plan::fields::child!(node, SetOperationStmt, larg);
+            out.b = crate::plan::fields::child!(node, SetOperationStmt, rarg);
         }
         _ => {}
     }
@@ -133,7 +134,7 @@ pub(super) fn rte_fields<'p, L: Default>(
     if rte.is_none() {
         return PgRteInfo::default();
     }
-    let entry = crate::pg::tagged(rte).and_then(|node| node.cast());
+    let entry = tagged(rte).and_then(|node| node.cast());
     let rk = read::rte_kind(entry);
     let rkind = if rk == PG_RTE_RELATION { read::rte_relkind(entry) } else { 0 };
     let flags = u32::from(read::rte_lateral(entry) != 0)
@@ -145,8 +146,8 @@ pub(super) fn rte_fields<'p, L: Default>(
         | (u32::from(rkind == PG_RELKIND_PARTITIONED) << 6)
         | (u32::from(rkind == PG_RELKIND_FOREIGN) << 7);
     let aux = match rk {
-        PG_RTE_JOIN => child(rte, leaf::FD_RTE_JOINALIASVARS),
-        PG_RTE_FUNCTION => child(rte, leaf::FD_RTE_FUNCS),
+        PG_RTE_JOIN => crate::plan::fields::child!(rte, RangeTblEntry, joinaliasvars),
+        PG_RTE_FUNCTION => crate::plan::fields::child!(rte, RangeTblEntry, functions),
         _ => None,
     };
     PgRteInfo {
@@ -155,7 +156,7 @@ pub(super) fn rte_fields<'p, L: Default>(
         flags,
         relid: if rk == PG_RTE_RELATION { read::rte_relid(entry) as u32 } else { 0 },
         ctelevelsup: if rk == PG_RTE_CTE { read::rte_ctelevelsup(entry) as u32 } else { 0 },
-        subquery: if rk == PG_RTE_SUBQUERY { child(rte, leaf::FD_RTE_SUBQUERY) } else { None },
+        subquery: if rk == PG_RTE_SUBQUERY { crate::plan::fields::child!(rte, RangeTblEntry, subquery) } else { None },
         aux: list(aux),
         ctename: if rk == PG_RTE_CTE { small_cstr_ref(leaf::node_name(rte)) } else { Default::default() },
     }
@@ -165,8 +166,7 @@ pub(super) fn cte_fields(cte: NodeOpt<'_>) -> PgCteInfo<NodeOpt<'_>> {
     if cte.is_none() {
         return PgCteInfo::default();
     }
-    let p = cte.as_ptr().cast::<c_void>();
-    let m = fd_get(p.cast(), FD_CTE_MAT);
+    let m = field!(cte, CommonTableExpr, ctematerialized.0) as u64;
     PgCteInfo {
         mat: if m == PG_CTE_MAT_ALWAYS {
             1
@@ -175,9 +175,9 @@ pub(super) fn cte_fields(cte: NodeOpt<'_>) -> PgCteInfo<NodeOpt<'_>> {
         } else {
             0
         },
-        recursive: fd_get(p.cast(), FD_CTE_REC) != 0,
-        refcount: fd_get(p.cast(), FD_CTE_REFCOUNT) as i32,
-        ctequery: crate::plan::cte::leaf::child(cte, FD_CTE_QUERY),
+        recursive: field!(cte, CommonTableExpr, cterecursive),
+        refcount: field!(cte, CommonTableExpr, cterefcount) as i32,
+        ctequery: crate::plan::fields::child!(cte, CommonTableExpr, ctequery),
         name: small_cstr_ref(leaf::node_name(cte)),
     }
 }
@@ -199,7 +199,7 @@ pub fn pg_list_from<'pg>(nodes: impl IntoIterator<Item = NodeOpt<'pg>>) -> Resul
 }
 pub fn collect_sublink_queries<'pg>(q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
     let mut out = Vec::new();
-    if read::query_has_sub_links(crate::pg::tagged(q).and_then(|node| node.cast())) == 0 {
+    if read::query_has_sub_links(tagged(q).and_then(|node| node.cast())) == 0 {
         return Ok(out);
     }
     visit_nodes(q, Some(QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES), |n, kind| {
@@ -207,8 +207,8 @@ pub fn collect_sublink_queries<'pg>(q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>
             return Ok(WalkCtrl::Skip);
         }
         if kind == NK_SUBLINK {
-            let sub = child(n, FD_SL_SUBSELECT);
-            if sub.is_some() && node_tags(sub.as_ptr().cast()).1 == NK_QUERY {
+            let sub = crate::plan::fields::child!(n, SubLink, subselect);
+            if sub.is_some() && node_tags(sub).1 == NK_QUERY {
                 out.push(sub);
             }
         }
@@ -277,10 +277,10 @@ impl<'pg> PgAstRead for PgCteHost<'pg> {
         bms_members(bms)
     }
     fn sgc_ref(&self, sgc: NodeOpt<'pg>) -> u32 {
-        client::fd_get(sgc.as_ptr().cast(), FD_SGC_REF) as u32
+        planner_node::<pg_type::SortGroupClause>(&sgc.as_ptr().cast()).map_or(0, |v| v.tle_sort_group_ref() as u32)
     }
     fn wc_partition(&self, wc: NodeOpt<'pg>) -> NodeOpt<'pg> {
-        crate::plan::cte::leaf::child(wc, FD_WC_PART)
+        crate::plan::fields::child!(wc, WindowClause, partition_clause)
     }
     fn check_stack_and_int(&mut self) -> Result<(), SiftError> {
         check_stack_and_int()

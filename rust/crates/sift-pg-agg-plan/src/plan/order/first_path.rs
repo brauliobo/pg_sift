@@ -1,4 +1,4 @@
-use crate::c::sift_host_limit_get;
+use crate::c::limit_of;
 use crate::hooks::pg_fields;
 use crate::pg::NodeOpt;
 use crate::plan::host::pg::{PathCandidate, RelationPaths};
@@ -207,7 +207,7 @@ fn worker_bound(q: NodeOpt<'_>, lim_cnt: NodeOpt<'_>, lim_off: NodeOpt<'_>) -> R
     let fl = native_ast::query_flags(q.as_ptr() as *const _);
     if (fl & 1) == 0
         || (fl & ((1 << 5) | (1 << 7) | (1 << 8) | (1 << 9))) != 0
-        || pg_fields::sort(q.as_ptr() as *const _).is_null()
+        || pg_fields::sort(crate::pg::planner_node(&q.as_ptr().cast())).as_ptr().cast::<sift_abi::PgList>().is_null()
     {
         return Ok(0);
     }
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
             return Ok(());
         }
         let bound = worker_bound(PgRef::from_raw(a.arg1), PgRef::from_raw(a.arg6), PgRef::from_raw(a.arg7))?;
-        let max_cols = sift_host_limit_get(c"first_cols".as_ptr(), 32).clamp(0, 32) as usize;
+        let max_cols = limit_of(c"first_cols", 32).clamp(0, 32) as usize;
         let mut lists = RelationPaths::new(out_rel);
         let mut add_final = |path: Option<PgRef<'_, Path>>| -> Result<(), SiftError> {
             if let Some(p) = path

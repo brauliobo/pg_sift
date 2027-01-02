@@ -1,4 +1,5 @@
 use super::{dense, ext::pairs, values};
+use crate::pg::opt_abi;
 use crate::plan::host::client;
 use crate::plan::{
     abi::{
@@ -33,7 +34,7 @@ fn key_type_ok(typid: u32) -> Found {
         || super::pg::image_key_type(typid)?)
 }
 fn initialize(p: &mut CAggPlan, sh: &Shape, extra: Option<Node<'_>>, allow: bool) -> Found {
-    let extra = crate::pg::opt_abi(extra);
+    let extra = opt_abi(extra);
     // SAFETY: the shape and plan borrow live planner nodes. Successful seed calls initialize xseed.
     unsafe {
         let elem = PgRef::from_raw(sh.elem.cast());
@@ -87,8 +88,8 @@ fn column(p: &mut CAggPlan, sh: &Shape, d: i32, v: Var<'_>) -> Result<Option<CSi
     if p.inputs().base.is_some_and(|r| r.relid() == id) {
         let mut col = CSiftAggCol::default();
         return Ok(crate::plan::cte::cols_api::plan_read_column_rs(
-            ptr::from_mut(p).cast(),
-            v.as_ptr().cast(),
+            unsafe { crate::pg::borrow_node(ptr::from_mut(p)) },
+            opt_abi(Some(v)),
             false,
             &mut col,
         )?
@@ -148,7 +149,7 @@ fn expression(p: &mut CAggPlan, sh: &Shape, d: usize, k: usize, probe: Node<'_>)
     // SAFETY: the fact relation is live for the entire join search.
     let fact = unsafe { planner::live::<sys::RelOptInfo, _>(sh.fact)? };
     if !fact.baserestrictinfo().is_empty() {
-        let clauses = join::actual_clauses(crate::pg::opt_abi(fact.baserestrictinfo().node()))?;
+        let clauses = join::actual_clauses(opt_abi(fact.baserestrictinfo().node()))?;
         q = pg::concat(q, p_u64(clauses))?;
     }
     let quals = if q.is_null() { ptr::null_mut() } else { pg::ast_ands_explicit(q)? };

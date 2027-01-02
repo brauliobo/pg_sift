@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_agg_clause_bind(
     }
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_exec(e: *const c_void) -> bool {
-    unsafe { s1_pg_call(false, || s1_expr::pgexpr_exec_ptr(e.cast())) }
+    unsafe { s1_pg_call(false, || s1_expr::pgexpr_exec_ptr(PgRef::from_raw(e.cast()))) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_vars(
@@ -92,9 +92,9 @@ pub unsafe extern "C" fn sift_agg_pgexpr_vars(
 ) -> bool {
     unsafe {
         s1_pg_call(false, || {
-            let (ok, v) = s1_expr::pgexpr_vars(e.cast(), relid, elem_relid)?;
+            let (ok, v) = s1_expr::pgexpr_vars(PgRef::from_raw(e.cast()), relid, elem_relid)?;
             if !vars.is_null() {
-                *vars = v;
+                *vars = v.as_ptr().cast();
             }
             Ok(ok)
         })
@@ -109,8 +109,13 @@ pub unsafe extern "C" fn sift_agg_pgexpr_renumber(
 ) -> *mut c_void {
     unsafe {
         s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
-            s1_expr::pgexpr_renumber(e as *mut PgNode, u64::from(relid), u64::from(elem_relid), vars as *mut PgNode)
-                .map(|node| crate::pg::node_ptr(node))
+            s1_expr::pgexpr_renumber(
+                PgRef::from_raw(e.cast()),
+                u64::from(relid),
+                u64::from(elem_relid),
+                sift_pg_base::pg::borrow::PgListRef::from_raw(vars.cast()),
+            )
+            .map(|node| crate::pg::node_ptr(node))
         })
         .cast()
     }
@@ -141,7 +146,12 @@ pub unsafe extern "C" fn sift_agg_spec_serial_why(
     root: *mut sift_abi::HostPlannerInfo,
     s: *const c_void,
 ) -> *const c_char {
-    unsafe { s1_pg_call(ptr::null(), || s1_expr::spec_serial_why(root, &*s.cast())) }
+    unsafe {
+        s1_pg_call(ptr::null(), || {
+            s1_expr::spec_serial_why(PgRef::from_raw(root), &*s.cast())
+                .map(|why| why.map_or(ptr::null(), core::ffi::CStr::as_ptr))
+        })
+    }
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_reset_cache(x: *mut c_void) {
     unsafe {
@@ -163,17 +173,30 @@ pub unsafe extern "C" fn sift_agg_pgexpr_open(
             let cx_r = PgRef::from_raw(cx.cast()).ok_or_else(|| SiftError::invalid("sift: null pgexpr context"))?;
             let pin_p: *const sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn = inp.cast();
             let pin = opt_slice(pin_p, (nin.max(0) as usize).min(MAX_COLS));
-            s1_expr::pgexpr_open(cx_r, PgRef::from_raw(ps.cast()), e.cast(), pin).map(|p| p.cast())
+            s1_expr::pgexpr_open(cx_r, PgRef::from_raw(ps.cast()), PgRef::from_raw(e.cast()), pin)
+                .map(|p| p.as_ptr().cast())
         })
         .cast()
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_eval_one(x: *mut PgNode, inp: *const *const PgNode, r: u16) {
-    unsafe { s1_pg_call((), || eval::eval_one(&mut *x.cast(), inp.cast(), r)) };
+    unsafe {
+        s1_pg_call((), || {
+            let x = &mut *x.cast::<sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr>();
+            let inputs = opt_slice(inp.cast(), (x.nin.max(0) as usize).min(MAX_COLS));
+            eval::eval_one(x, inputs, r)
+        })
+    };
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_eval(x: *mut c_void, inp: *const *const c_void, bs: *const c_void) {
-    unsafe { s1_pg_call((), || eval::evaluate(&mut *x.cast(), inp.cast(), &*bs.cast())) };
+    unsafe {
+        s1_pg_call((), || {
+            let x = &mut *x.cast::<sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr>();
+            let inputs = opt_slice(inp.cast(), (x.nin.max(0) as usize).min(MAX_COLS));
+            eval::evaluate(x, inputs, &*bs.cast())
+        })
+    };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_derive(
@@ -183,7 +206,11 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive(
     out: *mut c_void,
 ) {
     unsafe {
-        s1_pg_call((), || eval::derive(&mut *x.cast(), inp.cast(), &*bs.cast(), &mut *out.cast()));
+        s1_pg_call((), || {
+            let x = &mut *x.cast::<sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr>();
+            let inputs = opt_slice(inp.cast(), (x.nin.max(0) as usize).min(MAX_COLS));
+            eval::derive(x, inputs, &*bs.cast(), &mut *out.cast())
+        });
     }
 }
 pub unsafe fn sift_agg_pgexpr_derive_end(x: NodeOpt<'_>, bs: NodeOpt<'_>, all_valid: bool, out: NodeOpt<'_>) {
@@ -207,9 +234,9 @@ pub unsafe extern "C" fn sift_agg_pgexpr_bind(
     unsafe {
         s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
             let cx_r = PgRef::from_raw(cx).ok_or_else(|| SiftError::invalid("sift: null pgexpr context"))?;
-            let out_p: *mut *const sift_pg_agg_abi::vector::CSiftVec = inp.cast();
-            let in_out = opt_slice_mut(out_p, MAX_COLS);
-            s1_expr::pgexpr_bind(cx_r, &*s.cast(), &*d.cast(), col, PgRef::from_raw(arg), in_out).map(|p| p.cast())
+            let in_out = opt_slice_mut(inp.cast(), MAX_COLS);
+            s1_expr::pgexpr_bind(cx_r, &*s.cast(), &*d.cast(), col, PgRef::from_raw(arg), in_out)
+                .map(|p| p.as_ptr().cast())
         })
     }
 }
@@ -226,7 +253,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_of(
             let item = &*it.cast::<s1_expr::CSiftAggPgItem>();
             let pin_p: *const sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn = pin.cast();
             let pin_s = opt_slice(pin_p, (item.nin.max(0) as usize).min(MAX_COLS));
-            s1_expr::pgexpr_of(cx_r, &*s.cast(), &*d.cast(), item, pin_s).map(|p| p.cast())
+            s1_expr::pgexpr_of(cx_r, &*s.cast(), &*d.cast(), item, pin_s).map(|p| p.as_ptr().cast())
         })
     }
 }
@@ -234,5 +261,9 @@ pub unsafe extern "C" fn sift_agg_has_float_sum_avg(spec: *const c_void) -> bool
     unsafe { s1_pg_call(false, || s1_expr::has_float_sum_avg(&*spec.cast())) }
 }
 pub unsafe extern "C" fn sift_vn_rewrite_aggs_opts(expr: *mut PgNode, rewrite: bool) -> *mut PgNode {
-    unsafe { s1_pg_call(core::ptr::null_mut::<PgNode>(), || s1_expr::vn_rewrite_aggs_opts_impl(expr, rewrite)) }
+    unsafe {
+        s1_pg_call(core::ptr::null_mut::<PgNode>(), || {
+            s1_expr::vn_rewrite_aggs_opts_impl(PgRef::from_raw(expr), rewrite).map(|v| v.as_ptr())
+        })
+    }
 }

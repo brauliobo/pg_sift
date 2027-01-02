@@ -346,17 +346,17 @@ pub(crate) fn place_keys(
     shift: Option<PgRef<'_, sys::Node>>,
 ) -> Result<bool, SiftError> {
     use crate::plan::rewrites::plan_compile::{add_scan_var, scan_tlist_has};
-    let read = |expression| -> Result<Option<CSiftAggCol>, SiftError> {
+    let mut read = |expression: PgRef<'_, sys::Node>| -> Result<Option<CSiftAggCol>, SiftError> {
         let mut col = crate::plan::cte::cols::zero_col();
-        Ok(cols_api::read_of_rs(core::ptr::from_ref(plan).cast_mut().cast(), expression, false, &mut col)?
+        Ok(cols_api::read_of_rs(plan.as_node_mut(), crate::pg::opt_abi(Some(expression)), false, &mut col)?
             .then_some(col))
     };
-    let Some(base_col) = read(base.as_ptr().cast())? else { return Ok(false) };
+    let Some(base_col) = read(base)? else { return Ok(false) };
     if base_col.derive != 0 || base_col.typid != 1082 {
         return Ok(false);
     }
     let shift_col = if let Some(expr) = shift {
-        let Some(col) = read(expr.as_ptr().cast())? else { return Ok(false) };
+        let Some(col) = read(expr)? else { return Ok(false) };
         Some(col)
     } else {
         None
