@@ -85,11 +85,13 @@ pub fn derived_sources(scan: NodeOpt<'_>) -> Result<DerivedSourcesResult, SiftEr
     }
     if (flags & 4) != 0 && !cp.is_null() {
         let sp = host_spec::unpack_spec(crate::pg::planner_list(&cp), None)?;
-        let spec = unsafe { &*sp.as_ptr() };
-        dp = u64::from(spec.derived_preagg);
-        dl = u64::from(spec.derived_list_preagg);
-        ss = unsafe { spec.route.cast::<CSiftAggScopeRoute>().as_ref() }.map_or(0, |r| u64::from(r.summary_oid));
-        crate::plan::host::inlines::sift_agg_spec_free(unsafe { PgRef::from_raw(sp.as_ptr().cast()) })?;
+        unsafe {
+            let spec = &*sp.as_ptr();
+            dp = u64::from(spec.derived_preagg);
+            dl = u64::from(spec.derived_list_preagg);
+            ss = spec.route.cast::<CSiftAggScopeRoute>().as_ref().map_or(0, |r| u64::from(r.summary_oid));
+            crate::plan::host::inlines::sift_agg_spec_free(PgRef::from_raw(sp.as_ptr().cast()))?;
+        }
     }
     Ok(DerivedSourcesResult { summaries: so, projection: po, preagg: dp, list_preagg: dl, summary: ss })
 }
@@ -104,9 +106,12 @@ pub fn scan_fraction(scan: PgRef<'_, sys::Plan>) -> Result<f64, SiftError> {
         return Ok(-1.0);
     }
     let sp = host_spec::unpack_spec(cp, None)?;
-    let spec = unsafe { &*sp.as_ptr() };
+    let (spec, ext) = unsafe {
+        let spec = &*sp.as_ptr();
+        (spec, spec.ext.as_ref())
+    };
     let mut f = -1.0;
-    if let Some(ext) = unsafe { spec.ext.as_ref() }
+    if let Some(ext) = ext
         && ext.unnest
         && ext.elem.group_leaf >= 0
         && ext.elem.image == 0
@@ -154,33 +159,35 @@ pub struct ReadEstimateResult {
 }
 pub fn read_estimate(plan: NodeOpt<'_>, rows: f64) -> Result<ReadEstimateResult, SiftError> {
     let p = plan.as_ptr().cast::<CAggPlan>();
-    let route = unsafe { (*p).spec.route.cast::<CSiftAggScopeRoute>() };
-    let share = unsafe { route.as_ref() }.map(|r| r.share);
-    let read_share = unsafe { pg_try_call(|| sift_agg_plan_read_share(p.cast(), rows))? };
-    let plan = unsafe { &*p };
-    let reason = if let Some(share) = share {
-        let route = unsafe { &mut *route };
-        route.share = share;
-        route.why
-    } else {
-        plan.route_why
-    };
-    let inputs = plan.inputs();
-    let oid = inputs.source_index.map_or(plan.relid, |i| i.indexoid());
-    let (input_rows, granules) = inputs.price.map_or((0.0, 1.0), |price| {
-        let scan = unsafe { &*price.as_ptr() };
-        (scan.rows_in_units, scan.granule_rows)
-    });
-    Ok(ReadEstimateResult {
-        reason: reason.cast_mut().cast(),
-        has_scan: u64::from(inputs.price.is_some()),
-        oid: u64::from(oid),
-        key_runs: plan.spec.key_runs as i64,
-        read_share,
-        input_rows,
-        granules,
-        key_share: plan.spec.key_share,
-    })
+    unsafe {
+        let route = (*p).spec.route.cast::<CSiftAggScopeRoute>();
+        let share = route.as_ref().map(|r| r.share);
+        let read_share = pg_try_call(|| sift_agg_plan_read_share(p.cast(), rows))?;
+        let plan = &*p;
+        let reason = if let Some(share) = share {
+            let route = &mut *route;
+            route.share = share;
+            route.why
+        } else {
+            plan.route_why
+        };
+        let inputs = plan.inputs();
+        let oid = inputs.source_index.map_or(plan.relid, |i| i.indexoid());
+        let (input_rows, granules) = inputs.price.map_or((0.0, 1.0), |price| {
+            let scan = &*price.as_ptr();
+            (scan.rows_in_units, scan.granule_rows)
+        });
+        Ok(ReadEstimateResult {
+            reason: reason.cast_mut().cast(),
+            has_scan: u64::from(inputs.price.is_some()),
+            oid: u64::from(oid),
+            key_runs: plan.spec.key_runs as i64,
+            read_share,
+            input_rows,
+            granules,
+            key_share: plan.spec.key_share,
+        })
+    }
 }
 #[derive(Debug, Default)]
 pub struct AggregateKindResult {

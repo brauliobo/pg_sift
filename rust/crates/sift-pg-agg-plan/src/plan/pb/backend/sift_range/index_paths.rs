@@ -109,18 +109,16 @@ pub fn dimension_paths(path: NodeOpt<'_>) -> Result<DimensionPathsResult<'_>, Si
         return Ok(DimensionPathsResult::default());
     }
     let spec = host_spec::unpack_spec(crate::plan::pb::node_list(crate::pg::opt_abi(private.get(0))), None)?;
-    let s = unsafe { &*spec.as_ptr() };
-    if let Some(ext) = unsafe { s.ext.as_ref() }
-        && s.derived_list_preagg == 0
-    {
-        let count = i64::from(ext.ndims).min(children.len() as i64);
-        return Ok(DimensionPathsResult {
-            spec: Some(spec),
-            paths: unsafe { PgListRef::from_raw(children.as_ptr()) },
-            count,
-        });
+    unsafe {
+        let s = &*spec.as_ptr();
+        if let Some(ext) = s.ext.as_ref()
+            && s.derived_list_preagg == 0
+        {
+            let count = i64::from(ext.ndims).min(children.len() as i64);
+            return Ok(DimensionPathsResult { spec: Some(spec), paths: PgListRef::from_raw(children.as_ptr()), count });
+        }
+        crate::plan::host::inlines::sift_agg_spec_free(PgRef::from_raw(spec.as_ptr().cast()))?;
     }
-    crate::plan::host::inlines::sift_agg_spec_free(unsafe { PgRef::from_raw(spec.as_ptr().cast()) })?;
     Ok(DimensionPathsResult::default())
 }
 impl DimensionPathsResult<'_> {

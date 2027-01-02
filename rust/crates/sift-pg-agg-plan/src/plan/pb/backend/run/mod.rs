@@ -54,11 +54,11 @@ unsafe extern "C" {
     pub fn pg_plan_queries(qts: *mut c_void, sql: *const c_void, copts: c_int, pms: *mut c_void) -> *mut c_void;
     pub fn ExecCheckPermissions(rt: *mut c_void, pi: *mut c_void, erep: bool) -> bool;
     fn sift_ap_scope_option_error(option: *const c_char, problem: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ap_explain_parse(
-        fcinfo: *mut c_void,
+    safe fn sift_ap_explain_parse(
+        fcinfo: &sift_abi::HostCallInfo,
         raw: &mut *mut c_void,
         sql: &mut *mut c_void,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_ap_explain_prepared(
         execute: *const c_void,
@@ -377,10 +377,8 @@ fn start_result(
 /// Parses the statement that `sift.explain_why` was given and starts its result: the raw statement, its text, its
 /// node, the tuplestore and its descriptor, and the current memory.
 pub(crate) fn explain_input(fcinfo: &sift_abi::HostCallInfo) -> Result<ExplainInput<'_>, SiftError> {
-    let call = core::ptr::from_ref(fcinfo).cast_mut().cast::<PgNode>();
     let (mut raw, mut sql) = (core::ptr::null_mut::<c_void>(), core::ptr::null_mut::<c_void>());
-    // SAFETY: `fcinfo` is the live call of the function.
-    unsafe { host_result!(sift_ap_explain_parse(call.cast(), &mut raw, &mut sql)) }?;
+    sift_pg_base::guard::call_host(|err| sift_ap_explain_parse(fcinfo, &mut raw, &mut sql, err))?;
     let raw = unsafe { sift_pg_base::pg::planner::live::<sys::RawStmt, _>(raw)? };
     let rows = start_result(fcinfo, |n| {
         let types: &[u32] = match n {
@@ -437,9 +435,9 @@ pub(crate) fn replan<'a>(input: &ExplainPlan<'a>) -> Result<Option<PgRef<'a, sys
             input.types.len() as i32,
             input.params.as_ptr().cast(),
             &mut plan
-        ))
-    }?;
-    Ok(unsafe { PgRef::from_raw(plan.cast()) })
+        ))?;
+        Ok(PgRef::from_raw(plan.cast()))
+    }
 }
 pub(crate) fn array_count(value: PgRef<'_, sys::Const>) -> Result<u32, SiftError> {
     Ok(pg::array_info(value.constvalue() as u64)?.count.max(0) as u32)

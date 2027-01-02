@@ -231,7 +231,6 @@ pub(crate) fn materialize_scope(
     columns: PgListRef<'_, c_char>,
 ) -> Result<(), SiftError> {
     use sift_pg_base::pg::gateway::pstrdup_checked;
-    let all = unsafe { &mut *all.as_ptr().cast::<ScopeDeclarations>() };
     let optional = |v: Option<&ScopeRelDecl>| -> Result<_, SiftError> {
         let Some(v) = v else { return Ok(core::ptr::null_mut()) };
         let rel = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?.cast::<ScopeRelation>();
@@ -249,9 +248,12 @@ pub(crate) fn materialize_scope(
         text: pstrdup_checked(&vw.raw_text)?,
     };
     let sp = pg::alloc_zero(struct_size(SZ_SIFTSCOPESPEC))?.cast::<ScopeSpec>();
-    unsafe { *sp = spec };
-    all.items[all.n as usize] = sp;
-    all.n += 1;
+    unsafe {
+        let all = &mut *all.as_ptr().cast::<ScopeDeclarations>();
+        *sp = spec;
+        all.items[all.n as usize] = sp;
+        all.n += 1;
+    }
     Ok(())
 }
 pub(crate) fn parallel_workers(

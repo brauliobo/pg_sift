@@ -104,21 +104,23 @@ pub(crate) fn marker_keys(plan: &mut CAggPlan, f: NodeOpt<'_>, top_level: bool) 
     if !pg::scope_readable(sc_ops, ir)? {
         ord = -2;
     } else {
-        let ss = scope_specs_rs(unsafe { &*ir.cast() })?;
         let ta = pg::text_to_cstring(read::const_value(planner_node(&a1)))?;
-        let kn = unsafe { sift_pg_base::cstr::cstr_bytes(ta.cast()) };
-        let specs = unsafe { ss.as_ptr().cast::<ScopeDeclarations>().as_ref() };
-        for (o, &spec) in specs.into_iter().flat_map(|s| &s.items[..s.n as usize]).enumerate() {
-            let sn = unsafe { (*spec).key_name };
-            if !sn.is_null() && unsafe { CStr::from_ptr(sn.cast()) }.to_bytes() == kn {
-                let ly = pg::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTSCOPELAYOUT))?;
-                if crate::plan::host::pg::scope_layout(sc_ops, ir, o as i32, ly)?
-                    && i64::from(unsafe { (*ly.cast::<CSiftScopeLayout>()).member_col }) == col
-                {
-                    ord = o as i64;
+        unsafe {
+            let ss = scope_specs_rs(&*ir.cast())?;
+            let kn = sift_pg_base::cstr::cstr_bytes(ta.cast());
+            let specs = ss.as_ptr().cast::<ScopeDeclarations>().as_ref();
+            for (o, &spec) in specs.into_iter().flat_map(|s| &s.items[..s.n as usize]).enumerate() {
+                let sn = (*spec).key_name;
+                if !sn.is_null() && CStr::from_ptr(sn.cast()).to_bytes() == kn {
+                    let ly = pg::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTSCOPELAYOUT))?;
+                    if crate::plan::host::pg::scope_layout(sc_ops, ir, o as i32, ly)?
+                        && i64::from((*ly.cast::<CSiftScopeLayout>()).member_col) == col
+                    {
+                        ord = o as i64;
+                    }
+                    let _ = pg::free(ly)?;
+                    break;
                 }
-                let _ = pg::free(ly)?;
-                break;
             }
         }
     }

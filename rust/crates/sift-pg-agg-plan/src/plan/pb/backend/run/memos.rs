@@ -57,21 +57,16 @@ pub(crate) fn memo_publish(slot: NodeOpt<'_>, context: McxtRef<'_>) -> Result<bo
     let top_tx = snapshot::planner_settings().transaction_context;
     let (slot, owned) = (slot.as_ptr(), context.as_ptr());
     // SAFETY: the candidate and old slot contexts remain live until adoption and deletion, respectively.
-    let fits = unsafe {
-        pg_try_call(|| {
-            sift_cache_limit_bytes() != 0 && sift_cache_room(MemoryContextMemAllocated(owned.cast(), true) as usize)
-        })
-    }?;
-    if fits {
-        // SAFETY: as above.
-        unsafe { cache_adopt(owned.cast()) }?;
-    } else {
-        // SAFETY: as above.
-        unsafe { pg_try_call(|| sift_cache_adopt_in(owned.cast(), top_tx.cast())) }?;
-    }
-    let slot = slot.cast::<crate::plan::pb::backend::abi::ScopeMemoHeader>();
-    // SAFETY: the cache owns the previous context and the slot is writable for this publication.
     unsafe {
+        let fits = pg_try_call(|| {
+            sift_cache_limit_bytes() != 0 && sift_cache_room(MemoryContextMemAllocated(owned.cast(), true) as usize)
+        })?;
+        if fits {
+            cache_adopt(owned.cast())?;
+        } else {
+            pg_try_call(|| sift_cache_adopt_in(owned.cast(), top_tx.cast()))?;
+        }
+        let slot = slot.cast::<crate::plan::pb::backend::abi::ScopeMemoHeader>();
         pg_try_call(|| {
             let prev = (*slot).cx;
             if !prev.is_null() {
@@ -98,10 +93,10 @@ fn tick() -> Result<u64, SiftError> {
 }
 
 fn cache_context<'a>(parent: McxtRef<'a>, name: &'static core::ffi::CStr) -> Result<McxtRef<'a>, SiftError> {
-    let created =
-        unsafe { pg_try_call(|| sift_cache_create_context_in(parent.as_ptr().cast(), name.as_ptr().cast_mut())) }?;
-    unsafe { created.cast::<sift_abi::HostMemCtx>().as_ref() }
-        .ok_or_else(|| SiftError::invariant("cache context missing"))
+    unsafe {
+        let created = pg_try_call(|| sift_cache_create_context_in(parent.as_ptr().cast(), name.as_ptr().cast_mut()))?;
+        created.cast::<sift_abi::HostMemCtx>().as_ref().ok_or_else(|| SiftError::invariant("cache context missing"))
+    }
 }
 
 /// The kept specs of the relation `rel` with the option `text`, or null.
