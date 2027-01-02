@@ -145,12 +145,11 @@ macro_rules! narrow_avx512_kernels {
             pub(crate) unsafe fn and2(
                 a: &SiftGrp,
                 b: &SiftGrp,
-                m: *const u64,
+                mw: [u64; 4],
                 o: &mut core::mem::MaybeUninit<SiftGrp>,
                 buf: *mut u8,
             ) {
                 unsafe {
-                    let mw = load_mask4(m);
                     let mut d = buf;
                     let (gid, pages) = narrow_for_each_chunk(a, b, W, $ch, |j, h, ma, mb, pa, pb, out_p| {
                         let mm = <$mt as LaneMask>::from_lanes(ma & mb & (mw[j] >> h));
@@ -210,7 +209,7 @@ macro_rules! narrow_avx512_kernels {
                 }
             }
             #[inline(always)]
-            pub(crate) unsafe fn and_count(a: &SiftGrp, b: &SiftGrp) -> u64 {
+            pub(crate) fn and_count(a: &SiftGrp, b: &SiftGrp) -> u64 {
                 unsafe {
                     let mut acc = _mm512_setzero_si512();
                     let _ = narrow_for_each_chunk(a, b, W, $ch, |_, _, ma, mb, pa, pb, _| {
@@ -226,12 +225,11 @@ macro_rules! narrow_avx512_kernels {
                 }
             }
             #[inline(always)]
-            pub(crate) unsafe fn count_mask(g: &SiftGrp, m: *const u64) -> u64 {
+            pub(crate) fn count_mask(g: &SiftGrp, mw: [u64; 4]) -> u64 {
                 unsafe {
                     let mut acc = _mm512_setzero_si512();
-                    let group = g;
-                    let (g_pages, mut p) = (group.pages, group.off);
-                    for (j, &mj) in sift_pg_base::guard::opt_slice(m, 4usize).iter().enumerate() {
+                    let (g_pages, mut p) = (g.pages, g.off);
+                    for (j, mj) in mw.into_iter().enumerate() {
                         for h in (0..64u32).step_by($ch as usize) {
                             let mg = <$mt as LaneMask>::from_lanes(g_pages[j] >> h);
                             let mk = mg & <$mt as LaneMask>::from_lanes((mj >> h));
@@ -329,14 +327,13 @@ unsafe fn expand_u64_mask(p: *const u8, lm: __mmask8) -> __m512i {
 unsafe fn wide_and2_k<const K: u32>(
     a: &SiftGrp,
     b: &SiftGrp,
-    m: *const u64,
+    mw: [u64; 4],
     o: &mut core::mem::MaybeUninit<SiftGrp>,
     buf: *mut u8,
 ) {
     let step = 8 / K;
     let bytes = (K * 8) as usize;
     unsafe {
-        let mw = load_mask4(m);
         let mut d = buf;
         let (gid, pages) = narrow_for_each_chunk(a, b, bytes, step, |j, h, ma, mb, pa, pb, out_p| {
             let mm = (ma & mb & (mw[j] >> h)) as u32;
@@ -387,22 +384,22 @@ unsafe extern "C" fn bm25_and2_avx512(
     buf: *mut u8,
 ) {
     unsafe {
-        let (a, b) = (&*a, &*b);
+        let (a, b, mw) = (&*a, &*b, load_mask4(m));
         if let Some(width) = common_width(a, b) {
             let o = &mut *o.cast::<core::mem::MaybeUninit<SiftGrp>>();
-            narrow_binary!(width, and2, a, b, m, o, buf);
+            narrow_binary!(width, and2, a, b, mw, o, buf);
             match width {
-                16 => return wide_and2_k::<2>(a, b, m, o, buf),
-                24 => return wide_and2_k::<3>(a, b, m, o, buf),
-                32 => return wide_and2_k::<4>(a, b, m, o, buf),
-                40 => return wide_and2_k::<5>(a, b, m, o, buf),
-                48 => return wide_and2_k::<6>(a, b, m, o, buf),
-                56 => return wide_and2_k::<7>(a, b, m, o, buf),
-                64 => return wide_and2_k::<8>(a, b, m, o, buf),
+                16 => return wide_and2_k::<2>(a, b, mw, o, buf),
+                24 => return wide_and2_k::<3>(a, b, mw, o, buf),
+                32 => return wide_and2_k::<4>(a, b, mw, o, buf),
+                40 => return wide_and2_k::<5>(a, b, mw, o, buf),
+                48 => return wide_and2_k::<6>(a, b, mw, o, buf),
+                56 => return wide_and2_k::<7>(a, b, mw, o, buf),
+                64 => return wide_and2_k::<8>(a, b, mw, o, buf),
                 _ => {}
             }
         }
-        o.write(combine(a, b, load_mask4(m), GroupOp::And, buf, |d, x, y| and_wide_inline_avx512(d, x, y)));
+        o.write(combine(a, b, mw, GroupOp::And, buf, |d, x, y| and_wide_inline_avx512(d, x, y)));
     }
 }
 #[inline(never)]
@@ -467,16 +464,15 @@ unsafe extern "C" fn bm25_count_mask_avx512(g: *const SiftGrp, m: *const u64) ->
     unsafe {
         let group = &*g;
         if m.is_null() {
-            let p = group.pages;
-            let np = (p[0].count_ones() + p[1].count_ones() + p[2].count_ones() + p[3].count_ones()) as usize;
-            return bm25_popcount_avx512(group.off, np * (group.w as usize));
+            return sift_simd::bits::bits_count_bytes_avx512(group.view().bytes);
         }
+        let mw = load_mask4(m);
         match group.w {
-            1 => n8::count_mask(group, m),
-            2 => n16::count_mask(group, m),
-            4 => n32::count_mask(group, m),
-            8 => n64::count_mask(group, m),
-            _ => grp_count_mask_inline(group.view(), load_mask4(m), |s| sift_simd::bits::bits_count_bytes_avx512(s)),
+            1 => n8::count_mask(group, mw),
+            2 => n16::count_mask(group, mw),
+            4 => n32::count_mask(group, mw),
+            8 => n64::count_mask(group, mw),
+            _ => grp_count_mask_inline(group.view(), mw, |s| sift_simd::bits::bits_count_bytes_avx512(s)),
         }
     }
 }

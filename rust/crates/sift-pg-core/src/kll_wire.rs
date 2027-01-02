@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_kll_decode(s: *mut SiftKll, blob: *const u8, len: 
         let pre = KLL_WIRE_HDR_LEN + kll_align8(2 * nlevels as u32) as usize;
         let cap = nitems + 32;
         let alloc_bytes = (cap as usize) * core::mem::size_of::<f64>();
-        let items = kll_alloc_in(cxt, alloc_bytes, 8).cast::<f64>();
+        let items = kll_alloc_in(cxt.as_ref(), alloc_bytes, 8).cast::<f64>();
         if items.is_null() {
             return false;
         }

@@ -104,7 +104,7 @@ pub(crate) struct BitmapGroupRef<'a> {
     base: u32,
     pages: [u64; 4],
     w: u32,
-    bytes: &'a [u8],
+    pub(crate) bytes: &'a [u8],
 }
 impl SiftGrp {
     // SAFETY: off holds one initialized row per set page for this kernel call.
@@ -415,13 +415,12 @@ fn ef_rank_slice(highs: &[u8], h: u64) -> (u64, u64) {
 }
 #[inline(always)]
 pub(crate) unsafe fn ef_rank_inline(highs: *const u8, end: *const u8, h: u64, pos: *mut u64) -> u64 {
-    let bytes = unsafe {
+    unsafe {
         let len = end.offset_from(highs).max(0) as usize;
-        sift_pg_base::guard::opt_slice(highs, len)
-    };
-    let (ones, bit_pos) = ef_rank_slice(bytes, h);
-    unsafe { *pos = bit_pos };
-    ones
+        let (ones, bit_pos) = ef_rank_slice(sift_pg_base::guard::opt_slice(highs, len), h);
+        *pos = bit_pos;
+        ones
+    }
 }
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
@@ -443,39 +442,41 @@ pub(crate) unsafe fn call_vop(
         return;
     }
     let oc = o as *const u64;
-    if oc == a && oc == b {
-        if op != SIFT_VEC_PRED_AND && op != SIFT_VEC_PRED_OR {
-            unsafe { opt_slice_mut(o, n) }.fill(0);
+    unsafe {
+        if oc == a && oc == b {
+            if op != SIFT_VEC_PRED_AND && op != SIFT_VEC_PRED_OR {
+                opt_slice_mut(o, n).fill(0);
+            }
+            return;
         }
-        return;
-    }
-    if oc == a {
-        let (out, rhs) = unsafe { (opt_slice_mut(o, n), opt_slice(b, n)) };
-        match op {
-            SIFT_VEC_PRED_AND => and2(out, rhs),
-            SIFT_VEC_PRED_OR => or2(out, rhs),
-            _ => andn2(out, rhs),
+        if oc == a {
+            let (out, rhs) = (opt_slice_mut(o, n), opt_slice(b, n));
+            match op {
+                SIFT_VEC_PRED_AND => and2(out, rhs),
+                SIFT_VEC_PRED_OR => or2(out, rhs),
+                _ => andn2(out, rhs),
+            }
+            return;
         }
-        return;
-    }
-    if oc == b {
-        let (out, lhs) = unsafe { (opt_slice_mut(o, n), opt_slice(a, n)) };
-        match op {
-            SIFT_VEC_PRED_AND => and2(out, lhs),
-            SIFT_VEC_PRED_OR => or2(out, lhs),
-            _ => {
-                for (d, &av) in out.iter_mut().zip(lhs) {
-                    *d = av & !*d;
+        if oc == b {
+            let (out, lhs) = (opt_slice_mut(o, n), opt_slice(a, n));
+            match op {
+                SIFT_VEC_PRED_AND => and2(out, lhs),
+                SIFT_VEC_PRED_OR => or2(out, lhs),
+                _ => {
+                    for (d, &av) in out.iter_mut().zip(lhs) {
+                        *d = av & !*d;
+                    }
                 }
             }
+            return;
         }
-        return;
-    }
-    let (out, sa, sb) = unsafe { (opt_slice_mut(o, n), opt_slice(a, n), opt_slice(b, n)) };
-    match op {
-        SIFT_VEC_PRED_AND => and3(out, sa, sb),
-        SIFT_VEC_PRED_OR => or3(out, sa, sb),
-        _ => andn3(out, sa, sb),
+        let (out, sa, sb) = (opt_slice_mut(o, n), opt_slice(a, n), opt_slice(b, n));
+        match op {
+            SIFT_VEC_PRED_AND => and3(out, sa, sb),
+            SIFT_VEC_PRED_OR => or3(out, sa, sb),
+            _ => andn3(out, sa, sb),
+        }
     }
 }
 #[macro_export]

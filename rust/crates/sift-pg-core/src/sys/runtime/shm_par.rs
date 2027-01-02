@@ -108,18 +108,20 @@ pub unsafe extern "C" fn sift_errlatch_get(latch: *const CShmErrLatch, err: *mut
     }
 }
 pub unsafe extern "C" fn sift_err_fill(err: *mut CShmErr, code: u32, arg0: u32, arg1: u32, msg: *const c_char) {
-    let Some(err) = (unsafe { err.as_mut() }) else {
-        return;
-    };
-    *err = sift_pg_base::zero::FromZeros::new_zeroed();
-    err.code = code;
-    err.arg0 = arg0;
-    err.arg1 = arg1;
-    if !msg.is_null() {
-        let src = unsafe { sift_pg_base::guard::opt_cstr_bytes(msg) };
-        let n = src.len().min(err.msg.len() - 1);
-        err.msg[..n].copy_from_slice(&src[..n]);
-        err.msg[n] = 0;
+    unsafe {
+        let Some(err) = err.as_mut() else {
+            return;
+        };
+        *err = sift_pg_base::zero::FromZeros::new_zeroed();
+        err.code = code;
+        err.arg0 = arg0;
+        err.arg1 = arg1;
+        if !msg.is_null() {
+            let src = sift_pg_base::guard::opt_cstr_bytes(msg);
+            let n = src.len().min(err.msg.len() - 1);
+            err.msg[..n].copy_from_slice(&src[..n]);
+            err.msg[n] = 0;
+        }
     }
 }
 /// C-ABI mirror of `SiftAtomicBound` in `src/core/sift.h`.

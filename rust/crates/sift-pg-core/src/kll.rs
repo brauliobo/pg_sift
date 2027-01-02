@@ -69,14 +69,15 @@ pub struct SiftKllSpecCol {
 }
 sift_pg_base::from_zeros!(SiftKllSpecCol);
 pub(crate) use sift_sketches::kll::{fill_caps as kll_fill_caps, total_cap as kll_total_cap};
-pub(crate) unsafe fn kll_alloc_in(cxt: *mut HostMemCtx, bytes: usize, align: usize) -> *mut u8 {
+pub(crate) fn kll_alloc_in(cxt: Option<&HostMemCtx>, bytes: usize, align: usize) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
-    unsafe { sift_host_alloc(cxt, ptr::null_mut(), bytes, align, false, &mut eb) }
+    let cx = cxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
+    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, align, false, &mut eb) }
 }
 fn kll_regrow(s: &mut SiftKll, new_cap: u32) {
     unsafe {
         let bytes = (new_cap as usize) * core::mem::size_of::<f64>();
-        let p = kll_alloc_in(s.cxt, bytes, 8).cast::<f64>();
+        let p = kll_alloc_in(s.cxt.as_ref(), bytes, 8).cast::<f64>();
         if p.is_null() {
             return;
         }
@@ -102,7 +103,7 @@ fn kll_scratch(s: &mut SiftKll, n: u32) -> *mut f64 {
         if n > s.tmp_cap {
             let new_cap = n + n / 2 + 16;
             let bytes = (new_cap as usize) * core::mem::size_of::<f64>();
-            let p = kll_alloc_in(s.cxt, bytes, 8).cast::<f64>();
+            let p = kll_alloc_in(s.cxt.as_ref(), bytes, 8).cast::<f64>();
             if p.is_null() {
                 return ptr::null_mut();
             }
@@ -198,7 +199,7 @@ pub unsafe extern "C" fn sift_kll_init_seeded(s: *mut SiftKll, k: u16, seed: u64
         };
         let cap = 64u32;
         let bytes = (cap as usize) * core::mem::size_of::<f64>();
-        let items = kll_alloc_in(cxt, bytes, 8).cast::<f64>();
+        let items = kll_alloc_in(cxt.as_ref(), bytes, 8).cast::<f64>();
         if items.is_null() {
             return false;
         }
@@ -334,7 +335,7 @@ pub extern "C" fn sift_kll_merge(dst: Option<&mut SiftKll>, src: Option<&SiftKll
         let total = d.retained() + s.retained();
         let new_cap = total + 32;
         let bytes = (new_cap as usize) * core::mem::size_of::<f64>();
-        let p = kll_alloc_in(d.cxt, bytes, 8).cast::<f64>();
+        let p = kll_alloc_in(d.cxt.as_ref(), bytes, 8).cast::<f64>();
         if p.is_null() {
             return;
         }

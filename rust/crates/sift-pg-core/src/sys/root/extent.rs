@@ -48,15 +48,17 @@ impl<'a> ReleaseExtents<'a> {
         let Some(total) = old.checked_add(src.len()).and_then(|n| i32::try_from(n).ok()) else {
             return Err(SiftError::range("extent count overflow"));
         };
-        if self.cap.as_deref().is_none_or(|&cap| cap < total) {
-            let cap =
-                (total as usize + usize::from(self.cap.is_none())).max(16).next_power_of_two().min(i32::MAX as usize);
-            unsafe { HostArray::borrow(ptr::null_mut(), self.data, old) }.grow(cap)?;
-            if let Some(slot) = self.cap.as_deref_mut() {
-                *slot = cap as i32;
-            }
-        }
         unsafe {
+            if self.cap.as_deref().is_none_or(|&cap| cap < total) {
+                let cap = (total as usize + usize::from(self.cap.is_none()))
+                    .max(16)
+                    .next_power_of_two()
+                    .min(i32::MAX as usize);
+                HostArray::borrow(ptr::null_mut(), self.data, old).grow(cap)?;
+                if let Some(slot) = self.cap.as_deref_mut() {
+                    *slot = cap as i32;
+                }
+            }
             sift_pg_base::guard::opt_slice_mut(*self.data, total as usize)[old..].copy_from_slice(src);
         }
         *self.len = total;
