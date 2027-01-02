@@ -333,7 +333,8 @@ impl HybPlanHost for S1HybPlanHost<'_> {
                 }
             }
         }
-        let tx_meta = hybrid::store_ops_may_own(unsafe { PgRef::from_raw(node_ptr(text_ix.0)) })?;
+        let text_ix_ref = unsafe { PgRef::from_raw(node_ptr(text_ix.0)) };
+        let tx_meta = hybrid::store_ops_may_own(text_ix_ref)?;
         let mut sel_bm25 = 1.0f64;
         for &me in match_exprs {
             let mut sio_f: [f64; 4] = [0.0; 4];
@@ -361,7 +362,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         let qio_out = unsafe {
             hybrid::query_estimate(
                 opt_abi(Some(self.rel)),
-                PgRef::from_raw(node_ptr(text_ix.0)),
+                text_ix_ref,
                 PgRef::from_raw(node_ptr(ptrs_to_pg_list(queries)?)),
                 &mut qio_f,
             )
@@ -623,10 +624,11 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         let priv_base = pg_node_list(&[ints_to_pg_list(&ch.ints)?, qi, f64s_to_pg_list(&calc.est_consts)?], false)?;
         let pack =
             node_ptr(pg_node_list(&[priv_base, u64_p(exprs), u64_p(atlist), u64_p(PgRefOpt::as_ptr(hv))], false)?);
+        let (pack_ref, exprs_ref) = unsafe { (PgRef::from_raw(pack), PgRef::from_raw(exprs.cast())) };
         let ngroup = hybrid::custom_scan::add_aggregate_path(
             opt_abi(self.out),
             Some(self.scratch),
-            unsafe { PgRef::from_raw(pack) },
+            pack_ref,
             ch.emit_serial,
             ch.total_cost,
             ch.groups,
@@ -641,7 +643,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
             self.out,
             self.rte,
             Some(self.scratch),
-            unsafe { PgRef::from_raw(exprs.cast()) },
+            exprs_ref,
             hv,
             &mut io_f,
         )?;
@@ -673,7 +675,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
                 opt_abi(Some(self.root)),
                 opt_abi(self.out),
                 Some(self.scratch),
-                PgRef::from_raw(pack),
+                pack_ref,
                 packed,
                 &mut eio_f,
             )

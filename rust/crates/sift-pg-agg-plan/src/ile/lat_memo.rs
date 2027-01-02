@@ -133,23 +133,24 @@ fn fence_deferred_keys(query: PgRef<'_, sys::Query>) -> Result<bool, SiftError> 
     let mut sub_rtes = PgListRef::NIL;
     let mut sub_from = PgListRef::NIL;
     let mut lat_rtes = PgListRef::NIL;
-    let mut out_from = list_append(PgListRef::NIL, unsafe { PgRef::from_raw(planner::range_ref(1)?.cast()) })?;
-    for (idx, rte) in crate::plan::host::client::list_ptrs(rtable.cast()).take(n).enumerate() {
+    let mut out_from = list_append(PgListRef::NIL, crate::ile::pg::range_ref_expr(1)?)?;
+    for (idx, rte) in query.rtable().of::<sys::RangeTblEntry>().take(n).enumerate() {
         let i = idx + 1;
-        let rw = fields::rte((rte).cast());
-        let is_lat = ((native_ast::rte_flags(rte.cast())? >> 19) & 1) != 0;
+        let rte_p = rte.as_ptr().cast::<PgNode>();
+        let rw = fields::rte(rte_p.cast());
+        let is_lat = ((native_ast::rte_flags(rte_p.cast())? >> 19) & 1) != 0;
         if is_lat && rw[0] == RTE_FUNCTION {
             lat_set = native::change_ptr(lat_set, 2, i as u64, 0)?;
-            lat_rtes = list_append(lat_rtes, unsafe { PgRef::from_raw(rte.cast()) })?;
+            lat_rtes = list_append(lat_rtes, Some(rte.node()))?;
             lat_map[i] = 1 + (lat_rtes.len() as u32);
-            out_from = list_append(out_from, unsafe { PgRef::from_raw(planner::range_ref(lat_map[i])?.cast()) })?;
+            out_from = list_append(out_from, crate::ile::pg::range_ref_expr(lat_map[i])?)?;
         } else {
             if rw[0] == RTE_CTE {
-                unsafe { (*rte.cast::<sys::RangeTblEntry>()).ctelevelsup += 1 };
+                crate::plan::fields::write_fields!(rte, ctelevelsup = rte.ctelevelsup() + 1);
             }
-            sub_rtes = list_append(sub_rtes, unsafe { PgRef::from_raw(rte.cast()) })?;
+            sub_rtes = list_append(sub_rtes, Some(rte.node()))?;
             base_map[i] = sub_rtes.len() as u32;
-            sub_from = list_append(sub_from, unsafe { PgRef::from_raw(planner::range_ref(base_map[i])?.cast()) })?;
+            sub_from = list_append(sub_from, crate::ile::pg::range_ref_expr(base_map[i])?)?;
         }
     }
     if sub_rtes.is_empty() || lat_rtes.is_empty() {
@@ -234,14 +235,13 @@ fn fence_deferred_keys(query: PgRef<'_, sys::Query>) -> Result<bool, SiftError> 
                     let vtm = native_ast::typmod(cur.cast())?;
                     let vc = pg_fields::var_collation(planner_node(&cur.cast()));
                     if found_resno == 0 {
-                        let mv = native::var_ptr(u64::from(sub_vno), i64::from(vatt) as u64, vt, vtm, vc, 0)?;
+                        let mv = native::var_ref(u64::from(sub_vno), i64::from(vatt) as u64, vt, vtm, vc, 0)?;
                         let nm = format!("c{}", sub_tl.len() + 1);
-                        let te = add_named_target(&mut sub_tl, unsafe { PgRef::from_raw(mv.cast()) }, &nm)?;
+                        let te = add_named_target(&mut sub_tl, Some(mv.node()), &nm)?;
                         found_resno = te.resno();
                     }
-                    return Ok(MutAction::Replace(unsafe {
-                        PgRef::from_raw(native::var_ptr(1, i64::from(found_resno) as u64, vt, vtm, vc, 0)?.cast())
-                    }));
+                    let rv = native::var_ref(1, i64::from(found_resno) as u64, vt, vtm, vc, 0)?;
+                    return Ok(MutAction::Replace(Some(rv.node())));
                 }
             }
             Ok(MutAction::Recurse)

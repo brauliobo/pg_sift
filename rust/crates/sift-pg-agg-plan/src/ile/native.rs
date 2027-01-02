@@ -538,6 +538,31 @@ pub(super) fn current() -> Result<Ptr, SiftError> {
 pub(super) fn string_value_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
     Ok(unsafe { sys::pg_str_value(arg0.cast()).cast() })
 }
+pub(super) fn var_ref<'a>(
+    a0: impl HostWord,
+    a1: impl HostWord,
+    a2: impl HostWord,
+    a3: impl HostWord,
+    a4: impl HostWord,
+    a5: impl HostWord,
+) -> Result<sift_pg_base::pg::borrow::PgRef<'a, sys::pg::Var>, SiftError> {
+    unsafe { sift_pg_base::pg::planner::live(var_ptr(a0, a1, a2, a3, a4, a5)?) }
+}
+pub(super) fn state_target<'a>(
+    a0: Ptr,
+    a1: impl HostWord,
+    a2: impl HostWord,
+    name: &core::ffi::CStr,
+    a4: impl HostWord,
+) -> Result<sift_pg_base::pg::borrow::PgRef<'a, sys::pg::TargetEntry>, SiftError> {
+    unsafe { sift_pg_base::pg::planner::live(state_ptr(a0, a1, a2, name.as_ptr().cast_mut().cast(), a4)?) }
+}
+pub(super) fn string_expr<'a>(s: &core::ffi::CStr) -> Result<super::key_rels::Expr<'a>, SiftError> {
+    Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(string_ptr(s)?.cast()) })
+}
+pub(super) fn having_expr<'a>(a0: Ptr) -> Result<super::key_rels::Expr<'a>, SiftError> {
+    Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(having_ptr(a0)?.cast()) })
+}
 pub(super) fn clamp_rows(rows: f64) -> f64 {
     sift_pg_sys::pg::clamp_row_est(rows)
 }

@@ -13,7 +13,7 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     TryAuxCtx, bms_copy, bms_count, bms_del, bms_intersect, bms_is_member, bms_is_subset, bms_members, bms_overlap,
-    bms_union, copy_obj, lappend, list_member, list_ptrs, p2u, tag, u2p,
+    bms_union, lappend, list_member, list_ptrs, p2u, tag, u2p,
 };
 use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -255,10 +255,11 @@ fn compile(
     };
     let target = planner::empty_target()?;
     planner::add_to_target(target, cat::make_var(rel, key_type, typmod, collation, att)?)?;
-    for group in list_ptrs(side.groups) {
-        planner::add_to_target(target, unsafe { planner::live(node_ptr(copy_obj(group)?))? })?;
+    let groups = unsafe { PgListRef::from_raw(u2p(side.groups)) };
+    for group in groups.iter().flatten() {
+        planner::add_to_target(target, sift_pg_base::pg::exprs::copy(group)?)?;
     }
-    plan.key_rel_group_exprs = unsafe { PgListRef::from_raw(u2p(side.groups)) };
+    plan.key_rel_group_exprs = groups;
     plan.key_path = Some(cat::project_path(plan.root, key_rel, target)?);
     if !compile_summary(plan, extra, out_rel)? {
         return Ok(false);

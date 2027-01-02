@@ -302,13 +302,15 @@ fn agg_par_init_or_reinit(
             }
         })?;
     }
-    let mut dp = INVALID_DSA_POINTER;
+    let (mut dp, dir_ref, mcx_ref) = unsafe {
+        (
+            INVALID_DSA_POINTER,
+            PgRef::from_raw(crate::pg::node_ptr(dir_buf)),
+            if reinit { PgRef::from_raw(mcx) } else { None },
+        )
+    };
     if dir_buf != 0 && dir_len > 0 {
-        let da = crate::plan::s1::hybrid::exec::scan_quals(
-            sh,
-            unsafe { PgRef::from_raw(crate::pg::node_ptr(dir_buf)) },
-            dir_len as u64,
-        )?;
+        let da = crate::plan::s1::hybrid::exec::scan_quals(sh, dir_ref, dir_len as u64)?;
         if da.0 != INVALID_DSA_POINTER {
             dp = da.0;
             let _ = crate::plan::host::pg::free(crate::pg::node_ptr(dir_buf))?;
@@ -326,7 +328,7 @@ fn agg_par_init_or_reinit(
         Some(pcxt),
         Some(chunk),
         u64::from(n_units),
-        if reinit { unsafe { PgRef::from_raw(mcx) } } else { None },
+        mcx_ref,
         mem::size_of::<CHybridParHdr>() as i64,
     )?;
     let hdr_p = crate::pg::u64_ptr::<CHybridParHdr>(io_out.0);

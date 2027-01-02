@@ -225,14 +225,15 @@ pub fn card_scope_rows(a: NodeOpt<'_>, keys: &[i64]) -> f64 {
 }
 pub fn array_sort_keys(elem: u64, datum: u64) -> Result<sift_host::StackVec<i64, 64>, SiftError> {
     let array = pg::array_info(datum)?;
-    let data = sift_pg_base::pg::planner::deconstruct(unsafe { sift_pg_base::pg::planner::live(array.array)? })?;
-    let n = data.count as usize;
-    let nulls = unsafe { guard::opt_slice(data.nulls.cast::<bool>(), n) };
-    let mut keys = sift_host::StackVec::with_capacity(n);
-    for (i, &is_null) in nulls.iter().enumerate() {
+    let (nulls, values, data) = unsafe {
+        let data = sift_pg_base::pg::planner::deconstruct(sift_pg_base::pg::planner::live(array.array)?)?;
+        let n = data.count as usize;
+        (guard::opt_slice(data.nulls, n), guard::opt_slice(data.values, n), data)
+    };
+    let mut keys = sift_host::StackVec::with_capacity(nulls.len());
+    for (&is_null, &value) in nulls.iter().zip(values.iter()) {
         if !is_null {
-            let value = unsafe { data.values.cast::<u64>().add(i).read_unaligned() };
-            keys.push(integer_key(elem, value)? as i64);
+            keys.push(integer_key(elem, value as u64)? as i64);
         }
     }
     if !data.values.is_null() {

@@ -125,9 +125,7 @@ pub fn sift_agg_exists_in_stmt(
         return Ok(true);
     }
     let Some(extra) = extra else { return Ok(false) };
-    let having = native::having_ptr(extra.as_ptr().cast())?;
-    // SAFETY: the HAVING clause belongs to the grouping planner.
-    contains_exists(unsafe { PgRef::from_raw(having.cast()) })
+    contains_exists(native::having_expr(extra.as_ptr().cast())?)
 }
 fn collect_clause_filter_dims(
     root: Root<'_>,
@@ -192,9 +190,7 @@ pub(crate) fn exists_collect_filter_dims_impl(
     }
     filter_dim_walk(root, sh, target_exprs(Some(out)))?;
     if let Some(extra) = extra {
-        let having = native::having_ptr(extra.as_ptr().cast())?;
-        // SAFETY: the HAVING clause belongs to the grouping planner.
-        filter_dim_walk(root, sh, unsafe { PgRef::from_raw(having.cast()) })?;
+        filter_dim_walk(root, sh, native::having_expr(extra.as_ptr().cast())?)?;
     }
     Ok(())
 }

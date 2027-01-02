@@ -382,14 +382,14 @@ impl LatestHost for RsLatestHost {
         drop_bounds: bool,
         keep_quals: &[u64],
     ) -> Result<(), SiftError> {
-        let cx = unsafe { context(ptr::null_mut()) };
-        let mut keep = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
-        if drop_bounds {
-            for &kq in keep_quals {
-                keep.push(unsafe { PgRef::from_raw(node_ptr(kq).cast()) })?;
-            }
-        }
         unsafe {
+            let cx = context(ptr::null_mut());
+            let mut keep = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
+            if drop_bounds {
+                for &kq in keep_quals {
+                    keep.push(PgRef::from_raw(node_ptr(kq).cast()))?;
+                }
+            }
             let (Some(q_r), Some(rte_r), Some(sub_r)) = (
                 PgRef::<Query>::from_raw(node_ptr(q).cast()),
                 PgRef::<RangeTblEntry>::from_raw(node_ptr(rte).cast()),

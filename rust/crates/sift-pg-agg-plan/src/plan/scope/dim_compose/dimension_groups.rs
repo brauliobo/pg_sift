@@ -277,11 +277,11 @@ pub fn dim_rel_source_ok(
 ) -> Result<bool, SiftError> {
     *is_union_all_out = false;
     let dr_id = scope_pg::relation_base(typed(drel)).0 as u32;
-    let rte = sys_ref(root).and_then(|root| root.rte(dr_id));
-    if plain_table(rte) {
+    let rte_ref = sys_ref(root).and_then(|root| root.rte(dr_id));
+    if plain_table(rte_ref) {
         return Ok(true);
     }
-    let rte = opt_abi(rte).as_ptr();
+    let rte = opt_abi(rte_ref).as_ptr();
     let r0 = scope_pg::range_entry(planner_node(&rte.cast()));
     let r2 = scope_pg::range_details(planner_node(&rte.cast()));
     if (r0.0 & 0xF) == 2 && r0.1 != 0 && (r0.0 & (256 | 32)) == 0 {
@@ -350,8 +350,7 @@ pub fn dim_rel_source_ok(
         return Ok(true);
     }
     if (r0.0 & 0xF) == 3 && (r0.0 & 64) == 0 && r0.2 == 0 {
-        // SAFETY: the planner state and its range table entry are live.
-        let body = unsafe { cost::cte_root_rs(PgRef::from_raw(root.as_ptr().cast()), PgRef::from_raw(rte.cast())) };
+        let body = cost::cte_root_rs(root, rte_ref);
         let rname = unsafe { guard::cstr_or_empty(u2p::<c_char>(r2.2)) };
         let ctes = scope_pg::query_clauses(scope_pg::planner_query(crate::plan::pb::sys_ref(root)).0).1.as_ptr() as u64;
         let mut cte_q = core::ptr::null_mut::<PgNode>();

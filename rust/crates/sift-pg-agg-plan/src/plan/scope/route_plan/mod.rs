@@ -152,8 +152,9 @@ fn shared_route_lookup(
     ) {
         return Ok(hit as u64);
     }
-    let snapshot = unsafe { snap.as_ptr().cast::<sift_abi::HostSnap>().as_ref() };
-    let memory = unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr().cast()) };
+    let (snapshot, memory) = unsafe {
+        (snap.as_ptr().cast::<sift_abi::HostSnap>().as_ref(), sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr().cast()))
+    };
     let router =
         p2u(route_build_one(ops, Some(index), r.summary_oid, r.ord, by_member, ks, snapshot, memory)?.as_ptr());
     if scope_route_cache_put(
@@ -394,10 +395,11 @@ fn reads_scope_cscan(cs: PgRef<'_, CustomScan>) -> Result<bool, SiftError> {
     if is_push || flags & 4 != 0 {
         let private = cs.custom_private().map_or(ptr::null_mut(), |p| p.as_ptr().cast());
         let src = if is_push { node_ptr(list_first(p2u(private))?) } else { private };
-        let spec = crate::ile::host_spec::unpack_spec(planner_list(&src.cast()), None)?.as_ptr().cast();
-        let sp = tail::spec_route_fields(unsafe { PgRef::from_raw(spec) })?;
+        let src_node = src.cast();
+        let spec = crate::ile::host_spec::unpack_spec(planner_list(&src_node), None)?;
+        let sp = tail::spec_route_fields(crate::pg::opt_abi(Some(spec)))?;
         let ok = sp.0 != 0 && !unsafe { (*u2p::<CSiftAggScopeRoute>(sp.0)).keys }.is_null();
-        let _ = crate::plan::host::scope::summary::free_spec(unsafe { PgRef::from_raw(spec.cast()) })?;
+        let _ = crate::plan::host::scope::summary::free_spec(Some(spec))?;
         return Ok(ok || is_sc);
     }
     Ok(is_sc)
@@ -475,13 +477,11 @@ fn plan_scans_scope(statement: PgRef<'_, PlannedStmt>, rels: &[u32], root: PgRef
                 let spec = crate::ile::host_spec::unpack_spec(
                     cs.custom_private().and_then(|n| n.list()).unwrap_or_default(),
                     None,
-                )?
-                .as_ptr()
-                .cast();
-                let sp = tail::spec_route_fields(unsafe { PgRef::from_raw(spec) })?;
+                )?;
+                let sp = tail::spec_route_fields(crate::pg::opt_abi(Some(spec)))?;
                 let is_tab = (sp.2 >> 32) != 0;
                 let target_oid = if is_tab { sp.2 as u32 } else { tail::index_relation(sp.2 as u32 as u64)? as u32 };
-                let _ = crate::plan::host::scope::summary::free_spec(unsafe { PgRef::from_raw(spec.cast()) })?;
+                let _ = crate::plan::host::scope::summary::free_spec(Some(spec))?;
                 if rels.contains(&target_oid) {
                     return Ok(Some(()));
                 }

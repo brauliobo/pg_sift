@@ -354,9 +354,10 @@ pub fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinShape) ->
     for d in 0..nd {
         let jd = s.dim[d];
         let Some(probe_att) = keyed_attribute(s, &jd)? else { continue };
+        let (jd_path, jd_rel) = unsafe { (planner::live::<sys::Path, _>(jd.path)?, planner::live(jd.rel)?) };
         if crate::pg::node_ptr(native::path_facts_raw(jd.path)?[7]) != jd.rel.cast()
-            || bm25_scans_only(unsafe { planner::live(jd.path)? })?
-            || !indexed_tbl(live_root, unsafe { planner::live(jd.rel)? })
+            || bm25_scans_only(jd_path.node())?
+            || !indexed_tbl(live_root, jd_rel)
         {
             continue;
         }
@@ -408,12 +409,13 @@ pub fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinShape) ->
         for item in crate::plan::host::client::list_ptrs(fbr.cast()) {
             let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
             let c = crate::plan::host::pg::ast_copy(cl.cast())?;
-            if foreign_walk(unsafe { planner::live(c)? })? || native_ast::volatile(c.cast())? != 0 {
+            let c_ref = unsafe { planner::live(c)? };
+            if foreign_walk(c_ref)? || native_ast::volatile(c.cast())? != 0 {
                 ok = false;
                 break;
             }
             leaf::change_vars(c, fw[0], 1)?;
-            quals = list_append(quals, unsafe { PgRef::from_raw(c.cast()) })?;
+            quals = list_append(quals, Some(c_ref))?;
         }
         if !ok {
             continue;
@@ -421,9 +423,9 @@ pub fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinShape) ->
         let fk_att = ((pg_fields::var_info(planner_node(&fk.cast_mut().cast())) >> 16) & 0xffff) as i16;
         let fk_tm = native_ast::typmod(fk.cast())?;
         let mv = native::var_ptr(1, i64::from(fk_att) as u64, u64::from(fk_t), fk_tm, u64::from(fk_c), 0)?;
-        let te = native::state_ptr(mv, 8, 1, c"key".as_ptr() as *mut PgNode, 0)?;
+        let te = native::state_target(mv, 8, 1, c"key", 0)?;
         let qn = if quals.is_empty() { 0 } else { native_ast::explicit(quals.as_ptr().cast())? };
-        let tl = list_append(PgListRef::NIL, unsafe { PgRef::from_raw(te.cast()) })?;
+        let tl = list_append(PgListRef::NIL, Some(te.node()))?;
         let perms = planner::copied_permissions(live_root, own.view())?;
         if !perms.is_null() {
             own.perminfoindex = 1;
@@ -445,9 +447,9 @@ pub fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinShape) ->
         let jd_rows = f64::from_bits(native::rel_info_raw(jd.rel as *mut _)?[5]);
         let est = native::clamp_rows(jd_rows.min(kp_rows * jd_rows / ndist));
         // SAFETY: the planner state and relation copy are live.
-        let (keyed, path) = unsafe { (planner::live(rr)?, planner::live(jd.path)?) };
+        let keyed = unsafe { planner::live(rr)? };
         planner::set_rows(keyed, est);
-        cheapest_index_path(live_root, keyed, path, kp_tot, |p| {
+        cheapest_index_path(live_root, keyed, jd_path, kp_tot, |p| {
             if p.as_ptr() != jd.path.cast() {
                 planner::set_subroot(keyed, sub);
                 s.dim[d].path = p.as_ptr().cast();

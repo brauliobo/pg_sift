@@ -71,10 +71,8 @@ pub fn route_exact_share_memo(
     let exact = sift_pg_base::pg::mcxt::with_current(|parent| -> Result<f64, SiftError> {
         let rcx = sift_pg_base::pg::PgMemCtx::growing(parent, c"sift route share")?;
         let Some(snapshot) = cat::tail::watched_snapshot()? else { return Ok(1.0) };
-        let index = unsafe { rel.cast::<sift_abi::HostRel>().as_ref() };
-        let Some(router) =
-            store::build_router(ops, false, index, &summary, ord, Some(unsafe { &*snapshot.as_ptr() }), k, rcx.mcxt())?
-        else {
+        let (index, snap_ref) = unsafe { (rel.cast::<sift_abi::HostRel>().as_ref(), &*snapshot.as_ptr()) };
+        let Some(router) = store::build_router(ops, false, index, &summary, ord, Some(snap_ref), k, rcx.mcxt())? else {
             return Ok(1.0);
         };
         let store::RouterCounts { kept, total, .. } = store::router_counts(ops, unsafe { &*router.as_ptr() })?;
@@ -338,8 +336,11 @@ fn fact_att_of(is_table: bool, index: Option<PgRef<'_, IndexOptInfo>>, fatt: i16
 
 pub(crate) fn route_attach_impl(p: NodeOpt<'_>) -> Result<(), SiftError> {
     // SAFETY: `p` is a live `CAggPlan` built during planning.
-    let plan = unsafe { &mut *p.as_ptr().cast::<CAggPlan>() };
-    let fl = store::capabilities(unsafe { plan.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref() });
+    let (plan, fl) = unsafe {
+        let plan = &mut *p.as_ptr().cast::<CAggPlan>();
+        let fl = store::capabilities(plan.ops.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref());
+        (plan, fl)
+    };
     if (guc_snapshot()?.0 & 1) == 0
         || !plan.spec.route.is_null()
         || plan.spec.ext.is_null()
@@ -586,9 +587,9 @@ pub(crate) fn route_price_impl(p: NodeOpt<'_>, input_rows: f64) -> Result<(), Si
         .transpose()?;
     let js = route_price_join_share(input_rows, rel_rows, elem_tups);
     let rshare = sift_agg_scope_plan_route_share(p, js);
-    let out_rel: *mut PgNode = plan.out.cast();
-    let normal = crate::plan::pb::rules::normal_cost_rs(unsafe { PgRef::from_raw(out_rel.cast()) }, -1.0);
-    let has_scope = unsafe { PgRef::<sift_pg_sys::pg::RelOptInfo>::from_raw(out_rel.cast()) }.is_some_and(|rel| {
+    let out_ref = unsafe { PgRef::<sift_pg_sys::pg::RelOptInfo>::from_raw(plan.out.cast()) };
+    let normal = crate::plan::pb::rules::normal_cost_rs(crate::plan::pb::host_ref(out_ref), -1.0);
+    let has_scope = out_ref.is_some_and(|rel| {
         RelationPaths::new(rel)
             .paths()
             .of::<sift_pg_sys::pg::Path>()
@@ -617,8 +618,11 @@ fn route_pack_inner(rt: &CSiftAggScopeRoute) -> Result<u64, SiftError> {
 }
 
 pub extern "C" fn sift_agg_scope_route_pack(r: Option<PgRef<'_, CSiftAggScopeRoute>>) -> NodeOpt<'static> {
-    let route = unsafe { &*r?.as_ptr() };
-    unsafe { PgRef::from_raw(scope_pg_call(ptr::null_mut(), || Ok(u2p(route_pack_inner(route)?)))) }
+    let r = r?;
+    unsafe {
+        let route = &*r.as_ptr();
+        PgRef::from_raw(scope_pg_call(ptr::null_mut(), || Ok(u2p(route_pack_inner(route)?))))
+    }
 }
 
 fn route_unpack_inner(l: u64, cx: McxtRef<'_>) -> Result<Option<&mut CSiftAggScopeRoute>, SiftError> {

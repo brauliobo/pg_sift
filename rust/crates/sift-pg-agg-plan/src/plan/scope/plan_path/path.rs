@@ -32,8 +32,8 @@ pub fn scan_price(
     };
     let (psafe, pw) = pl.parallel()?;
     let fid = scope_pg::relation_base(Some(pl.fact)).0;
-    let input = unsafe { PgRef::<sys::Path>::from_raw(u2p(in_ch)) };
-    let fallback = unsafe { PgRef::<sys::Path>::from_raw(u2p(fallback)) };
+    let (input, fallback) =
+        unsafe { (PgRef::<sys::Path>::from_raw(u2p(in_ch)), PgRef::<sys::Path>::from_raw(u2p(fallback))) };
     let join_c = f64::from_bits(summary::scope_join_cost(planner_node(&node_ptr(in_ch).cast()), fid)?)
         + fallback.map_or(0.0, |p| p.total_cost())
         - input.map_or(0.0, |p| p.total_cost());
@@ -156,8 +156,11 @@ pub fn compile_scan_fact(
         let masked_target = |target: PgRef<'_, sys::PathTarget>| {
             let copy = cat::copy_target(target.as_ptr().cast())?;
             let exprs = mut_mask(p2u(target.exprs().as_ptr()))?;
-            let copy = unsafe { sift_pg_base::pg::planner::live::<sys::PathTarget, _>(copy)? };
-            unsafe { (*copy.as_ptr()).exprs = u2p(exprs) };
+            let copy = unsafe {
+                let copy = sift_pg_base::pg::planner::live::<sys::PathTarget, _>(copy)?;
+                (*copy.as_ptr()).exprs = u2p(exprs);
+                copy
+            };
             Ok::<_, SiftError>(copy)
         };
         let relation = relation.ok_or_else(|| SiftError::invariant("missing output relation"))?;

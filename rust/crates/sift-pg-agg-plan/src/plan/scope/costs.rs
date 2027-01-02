@@ -32,17 +32,14 @@ pub fn cold_share(pages: f64) -> Result<f64, SiftError> {
 
 impl ScopePlan<'_> {
     pub fn source_price(&self, groups: f64, rows: f64, folds: bool) -> Result<SourcePrice, SiftError> {
-        let (root, rel, spec) =
-            (self.root.as_ptr().cast(), self.table().as_ptr().cast(), (&raw const self.scan_spec).cast());
+        let (root, rel, spec) = (self.root.as_ptr().cast(), self.table().as_ptr(), (&raw const self.scan_spec).cast());
         let (mut open, mut scan, mut parts) = (0.0, 0.0, 0.0);
         if let Some(index) = self.leaf_index {
-            // SAFETY: the plan holds its planner state, table, index and vector quals.
-            let (planner_root, table, index, vqual) = unsafe {
-                let vqual = PgRef::from_raw(self.scan_spec.vqual.cast());
-                (PgRef::from_raw(root), PgRef::from_raw(rel), PgRef::from_raw(index.as_ptr().cast()), vqual)
-            };
+            let (planner_root, table, index) =
+                (host_ref(Some(self.root)), host_ref(Some(self.table())), host_ref(Some(index)));
+            // SAFETY: `vqual` and `index` belong to the live planner state.
+            let vqual = unsafe { PgRef::from_raw(self.scan_spec.vqual.cast()) };
             (open, scan) = scan_price_rs(planner_root, table, index, 0, vqual)?;
-            // SAFETY: `index` is a live `IndexOptInfo` from the planner.
             parts = sift_agg_index_parts(index)?;
         } else {
             let table = self.spec.relid;
@@ -53,7 +50,7 @@ impl ScopePlan<'_> {
         }
         let mut fold = 0.0;
         if folds {
-            fold = aggs_row_cost_rs(unsafe { PgRef::from_raw(root) }, &self.scan_spec)? * rows
+            fold = aggs_row_cost_rs(host_ref(Some(self.root)), &self.scan_spec)? * rows
                 + group_spill_cost_rs(&self.scan_spec, groups, rows)?.0;
         }
         Ok(SourcePrice { open, scan, fold, parts })

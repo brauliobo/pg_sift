@@ -66,9 +66,8 @@ pub fn hybrid_bind(sh: HybShell<'_>) -> Result<bool, SiftError> {
         st.started = true;
         (node_ptr(st.cxt), node_ptr(st.heap), st.dir)
     })?;
-    // SAFETY: `cxt` is the live scan memory context owned by `sh`.
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast()) };
-    let _ = exec::lock_relation_predicate(sh, unsafe { PgRef::from_raw(heap) })?;
+    let (_mcxt, heap_ref) = unsafe { (sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast()), PgRef::from_raw(heap)) };
+    let _ = exec::lock_relation_predicate(sh, heap_ref)?;
     let or_col_empty = !sh.with_state_mut(|st| eval_quals(sh, st, work_mem_kb))??;
     let empty = or_col_empty && dir != SIFT_HYB_OR;
     let (rt_ec, text_index, has_par_scan, shared_dir, adaptive, par_b_only, q_states) = sh.with_state_mut(|st| {
@@ -84,7 +83,10 @@ pub fn hybrid_bind(sh: HybShell<'_>) -> Result<bool, SiftError> {
             st.queries.clone(),
         )
     })?;
-    let rt_ec = unsafe { PgRef::from_raw(rt_ec) };
+    // SAFETY: `rt_ec`, `text_index`, `cxt`, and `shared_dir` are live scan handles owned by `sh`.
+    let (rt_ec, ti_ref, cxt_ref, sd_ref) = unsafe {
+        (PgRef::from_raw(rt_ec), PgRef::from_raw(text_index), PgRef::from_raw(cxt), PgRef::from_raw(shared_dir))
+    };
     let mut qtexts = Vec::with_capacity(q_states.len());
     for qs in q_states {
         let ev = executor::evaluate(unsafe { opt_abi(qs.borrow()) }, rt_ec)?;
@@ -102,9 +104,6 @@ pub fn hybrid_bind(sh: HybShell<'_>) -> Result<bool, SiftError> {
     } else {
         0u64
     };
-    // SAFETY: `text_index`, `cxt`, and `shared_dir` are live scan handles owned by `sh`.
-    let (ti_ref, cxt_ref, sd_ref) =
-        unsafe { (PgRef::from_raw(text_index), PgRef::from_raw(cxt), PgRef::from_raw(shared_dir)) };
     let ist = exec::index_state_open(sh, ti_ref, cxt_ref, mode, sd_ref)?;
     let mut bq = Vec::with_capacity(qtexts.len());
     for qt in qtexts {
@@ -226,21 +225,30 @@ pub fn hybrid_finish(sh: HybShell<'_>) -> Result<(), SiftError> {
     if !started {
         return Ok(());
     }
-    if !rank.is_null() {
-        let _ = exec::rank_end(unsafe { PgRef::from_raw(rank) })?;
+    // SAFETY: all handles belong to this live hybrid scan until closed below.
+    let (rank_ref, ist_ref, mit_ref, or_rows_ref) = unsafe {
+        (
+            PgRef::from_raw(rank),
+            PgRef::from_raw(ist),
+            mit.and_then(|m| PgRef::from_raw(m.as_ptr().cast())),
+            PgRef::from_raw(or_rows),
+        )
+    };
+    if rank_ref.is_some() {
+        let _ = exec::rank_end(rank_ref)?;
     }
     if vis_open {
         let _ = exec::end_visibility(sh)?;
     }
-    if !ist.is_null() {
-        let _ = exec::state_close(unsafe { PgRef::from_raw(ist) })?;
+    if ist_ref.is_some() {
+        let _ = exec::state_close(ist_ref)?;
     }
-    if let Some(mit) = mit {
-        exec::iter_end(unsafe { PgRef::from_raw(mit.as_ptr().cast()) })?;
+    if mit_ref.is_some() {
+        exec::iter_end(mit_ref)?;
     }
     sh.with_state_mut(|st| st.matches_mut().map(|mk| *mk = FromZeros::new_zeroed()))??;
-    if !or_rows.is_null() {
-        let _ = exec::or_rows_end(sh, unsafe { PgRef::from_raw(or_rows) })?;
+    if or_rows_ref.is_some() {
+        let _ = exec::or_rows_end(sh, or_rows_ref)?;
         let _ = pg::drop_slot(or_slot)?;
     }
     if run != 0 {

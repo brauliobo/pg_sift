@@ -205,17 +205,20 @@ pub fn node_hash_impl(expr: Expr<'_>) -> Result<u64, SiftError> {
     let mut h = tag as u64;
     match tag {
         TAG_CONST => {
-            let constant = unsafe { planner::live::<sift_pg_sys::pg::Const, _>(n)? };
+            let Some(constant) = node.cast::<sift_pg_sys::pg::Const>() else {
+                return Ok(h);
+            };
             h = sift_rs_hash_combine64(h, constant.consttype().into());
             if let Some(value) = constant.value() {
                 let hash = if constant.constbyval() {
                     value as u64
                 } else {
                     use sift_pg_sys::pg as sys;
-                    let size = sift_pg_base::pg::guard(|| unsafe {
-                        sys::datumGetSize(value, false, constant.constlen().into())
-                    })?;
-                    u64::from(unsafe { sys::hash_bytes(sys::DatumGetPointer(value), size as i32) })
+                    unsafe {
+                        let size =
+                            sift_pg_base::pg::guard(|| sys::datumGetSize(value, false, constant.constlen().into()))?;
+                        u64::from(sys::hash_bytes(sys::DatumGetPointer(value), size as i32))
+                    }
                 };
                 h = sift_rs_hash_combine64(h, hash);
             }

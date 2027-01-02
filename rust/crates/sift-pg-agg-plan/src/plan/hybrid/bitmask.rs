@@ -120,13 +120,14 @@ pub fn hybrid_visible_batch_impl(
     }
     let vis: *mut sift_abi::PgNode = super::state::nn_ptr!(vis);
     let mut allvis = vec![0u64; m.div_ceil(64) + 1];
-    // SAFETY: the visibility handle lives through this batch.
-    unsafe { hooks::vis_blocks_allvisible(vis.cast(), &blocks, &mut allvis) }?;
-    // SAFETY: the trust callback and its argument live through this batch.
-    if let Some(trust) = batch.vm_trusted
-        && !unsafe { sift_pg_base::pg::pg_try_call(|| trust(batch.vm_arg)) }?
-    {
-        allvis.fill(0);
+    // SAFETY: the visibility handle and trust callback live through this batch.
+    unsafe {
+        hooks::vis_blocks_allvisible(vis.cast(), &blocks, &mut allvis)?;
+        if let Some(trust) = batch.vm_trusted
+            && !sift_pg_base::pg::pg_try_call(|| trust(batch.vm_arg))?
+        {
+            allvis.fill(0);
+        }
     }
     let mut dirty: Vec<(u32, usize)> = Vec::new();
     for j in 0..m {

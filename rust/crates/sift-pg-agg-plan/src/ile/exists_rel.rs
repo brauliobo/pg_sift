@@ -92,7 +92,7 @@ fn rel_key_side<'a>(
     {
         return Ok(None);
     }
-    let var = native::var_ptr(
+    let column = native::var_ref(
         u64::from(relid),
         0,
         u64::from(exprs::type_of(Some(side))?),
@@ -100,8 +100,6 @@ fn rel_key_side<'a>(
         native_ast::collation(side.as_ptr().cast())?,
         0,
     )?;
-    // SAFETY: makeVar returns a planner-owned column for this expression.
-    let column = unsafe { planner::live(var)? };
     Ok(Some(ExistsLookupKey { column, expression: Some(side), probe, left }))
 }
 fn clause_has_later_dim(
@@ -293,12 +291,8 @@ pub(super) fn exists_plain_rel_dim_impl<'a>(
     own.perminfoindex = u32::from(rte.perminfoindex() > 0);
     let perms = planner::copied_permissions(sub_home, rte)?;
     let qrte = own.into_raw().cast::<PgNode>();
-    let dq = single_rel_query_impl(
-        unsafe { PgRef::from_raw(qrte) },
-        unsafe { PgRef::from_raw(perms.cast()) },
-        u64_p(quals.as_ptr().cast::<sift_abi::PgNode>()),
-        tlist,
-    )?;
+    let (qrte_ref, perms_ref) = unsafe { (PgRef::from_raw(qrte), PgRef::from_raw(perms.cast())) };
+    let dq = single_rel_query_impl(qrte_ref, perms_ref, u64_p(quals.as_ptr().cast::<sift_abi::PgNode>()), tlist)?;
     // SAFETY: the planner state, the new query and the entry it is named after are live.
     let planned = planner::plan_subquery(root, dq, planner::entry_name(rte)?)?;
     let sub: *mut sift_abi::PgNode = planned.as_ptr().cast();
@@ -352,9 +346,7 @@ pub(super) fn exists_plain_rel_dim_impl<'a>(
     if is_anti {
         let anti_var = if let Some(att) = first_not_null {
             let ty = native::atttype_raw(oid, att as u64)?;
-            let var = native::var_ptr(u64::from(relid), att as u64, ty[0], ty[1], ty[2], 0)?;
-            // SAFETY: makeVar allocated this column in the planner context.
-            unsafe { planner::live::<Node, _>(var)? }
+            native::var_ref(u64::from(relid), att as u64, ty[0], ty[1], ty[2], 0)?.node()
         } else if jd.nkeys > 0 && !jd.null_safe[0] && jd.kexpr[0].is_null() {
             // SAFETY: the first key is a live planner expression.
             let key = unsafe { planner::live::<Node, _>(jd.key[0])? };

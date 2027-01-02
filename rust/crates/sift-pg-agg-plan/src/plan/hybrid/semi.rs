@@ -372,19 +372,19 @@ impl SemiPlanHost for S1SemiHost {
         }
         let rest_list =
             if copied.is_empty() { ptr::null_mut::<PgNode>() } else { node_ptr(pg_node_list(&copied, false)?).cast() };
-        let te = with_current(|memory| {
-            ast::make_target(memory, unsafe { PgRef::from_raw(node_ptr(native_ast::copy(inner_var as *const _)?)) }, 1)
-                .map(|node| node.as_ptr())
-        })?;
         let lim = pg_make_const(INT8OID, i64::from(cap + 1) as u64, -1, 8, false, true, 0, false)?;
         Ok(u64_p(with_current(|memory| {
+            let (inner_ref, rest_ref) = unsafe {
+                (PgRef::from_raw(node_ptr(native_ast::copy(inner_var as *const _)?)), PgRef::from_raw(rest_list.cast()))
+            };
+            let te = ast::make_target(memory, inner_ref, 1)?;
             custom_scan::hyb_plan_copy(
                 memory,
                 opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(sub))),
                 opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(join_op))),
-                unsafe { PgRef::from_raw(te) },
+                Some(te),
                 opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(outer_var))),
-                unsafe { PgRef::from_raw(rest_list.cast()) },
+                rest_ref,
                 lim,
             )
             .map(|node| node.as_ptr())

@@ -236,6 +236,11 @@ pub(super) fn host_root(r: super::key_rels::Root<'_>) -> crate::pg::PlanRootOpt<
     // SAFETY: `PlannerInfo` and `HostPlannerInfo` refer to the same live PostgreSQL planner state.
     unsafe { PgRef::from_raw(r.as_ptr().cast()) }
 }
+#[inline]
+pub(super) fn range_ref_expr<'a>(rti: u32) -> Result<super::key_rels::Expr<'a>, SiftError> {
+    // SAFETY: `range_ref` allocates a live `RangeTblRef` in the current planner context.
+    Ok(unsafe { PgRef::from_raw(planner::range_ref(rti)?.cast()) })
+}
 pub fn list_copy<C: PgCell>(l: PgCells<'_, C>) -> Result<PgCells<'_, C>, SiftError> {
     let copy = native::copy_list_ptr(l.node_opt())?;
     Ok(unsafe { PgCells::from_raw(copy.cast()) })

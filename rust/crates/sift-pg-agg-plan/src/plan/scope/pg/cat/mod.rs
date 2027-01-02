@@ -60,20 +60,22 @@ pub fn set_plan_targetlist_fields<'p>(
     value8: u64,
 ) -> Result<PgRef<'p, sys::CustomScan>, SiftError> {
     let cs = pg::make_or_copy(22, core::ptr::null_mut())?;
-    if let Some(dest) = unsafe { cs.cast::<pg_type::CustomScan>().as_mut() } {
-        dest.scan.plan.targetlist = value0.as_ptr().cast();
-        dest.scan.scanrelid = 0;
-        dest.flags = (a & 0xFFFF_FFFF) as u32;
-        dest.scan.plan.parallel_safe = value8 != 0;
-        dest.custom_plans = value1.as_ptr().cast();
-        dest.custom_private = crate::pg::u64_ptr(value2);
-        dest.custom_scan_tlist = crate::pg::u64_ptr(value3);
-        dest.scan.plan.qual = crate::pg::u64_ptr(value4);
-        dest.custom_exprs = crate::pg::u64_ptr(value5);
-        dest.scan.plan.lefttree = crate::pg::u64_ptr(value6);
-        dest.methods = value7.as_ptr().cast();
+    unsafe {
+        if let Some(dest) = cs.cast::<pg_type::CustomScan>().as_mut() {
+            dest.scan.plan.targetlist = value0.as_ptr().cast();
+            dest.scan.scanrelid = 0;
+            dest.flags = (a & 0xFFFF_FFFF) as u32;
+            dest.scan.plan.parallel_safe = value8 != 0;
+            dest.custom_plans = value1.as_ptr().cast();
+            dest.custom_private = crate::pg::u64_ptr(value2);
+            dest.custom_scan_tlist = crate::pg::u64_ptr(value3);
+            dest.scan.plan.qual = crate::pg::u64_ptr(value4);
+            dest.custom_exprs = crate::pg::u64_ptr(value5);
+            dest.scan.plan.lefttree = crate::pg::u64_ptr(value6);
+            dest.methods = value7.as_ptr().cast();
+        }
+        planner::live(cs)
     }
-    unsafe { planner::live(cs) }
 }
 pub fn append_oid(root: PgRef<'_, sys::PlannerInfo>, oid: u64) -> Result<(), SiftError> {
     let glob = root.glob().ok_or_else(|| SiftError::invariant("missing planner global"))?;

@@ -91,8 +91,8 @@ pub fn intersect<'a>(
 }
 
 pub fn routers_equal(a: Option<&CSiftAggScanSrc>, b: Option<&CSiftAggScanSrc>) -> Result<bool, SiftError> {
-    let left = a.and_then(|s| unsafe { PgRef::from_raw(s.router) });
-    let right = b.and_then(|s| unsafe { PgRef::from_raw(s.router) });
+    let (left, right) =
+        unsafe { (a.and_then(|s| PgRef::from_raw(s.router)), b.and_then(|s| PgRef::from_raw(s.router))) };
     if left == right {
         return Ok(true);
     }

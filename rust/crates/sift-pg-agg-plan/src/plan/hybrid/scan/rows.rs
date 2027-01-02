@@ -134,9 +134,9 @@ pub fn store_row(
                     io_out
                 }
             };
-            let _ = executor::set_slot_value(unsafe { PgRef::from_raw(slot_p) }, c as u64, sd, false)?;
+            let _ = executor::set_slot_value(Some(slot), c as u64, sd, false)?;
         } else if col.kind == HC_CTID {
-            let _ = executor::set_slot_value(unsafe { PgRef::from_raw(slot_p) }, c as u64, st.out_tid_ptr, false)?;
+            let _ = executor::set_slot_value(Some(slot), c as u64, st.out_tid_ptr, false)?;
         } else if let Some(va) = val_at {
             let (d, nl) = (st.chunk_buf.vals[va + c], st.chunk_buf.nulls[va + c]);
             let _ = executor::set_slot_value(Some(slot), c as u64, d as u64, nl)?;

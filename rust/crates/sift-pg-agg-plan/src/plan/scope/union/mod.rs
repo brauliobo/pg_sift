@@ -224,10 +224,10 @@ fn depend_refs_step(drel: NodeOpt<'_>, ref_class: u64, in_list: u64, obj_class: 
 }
 pub fn union_collect_scope_ix(scope_am: u32) -> Result<Vec<u32>, SiftError> {
     let drel = OpenRel::<sift_abi::HostRel>::open(DEPEND_REL_ID as u32, PG_LOCK_ACCESS_SHARE)?;
-    let drel = drel.as_ptr().cast::<PgNode>();
-    let opfams = cat::tail::access_method_dependents(unsafe { PgRef::from_raw(drel) }, u64::from(scope_am))?;
-    let opcls = depend_refs_step(unsafe { PgRef::from_raw(drel) }, OPFAMILY_REL_ID, opfams, OPCLASS_REL_ID)?;
-    let cands = depend_refs_step(unsafe { PgRef::from_raw(drel) }, OPCLASS_REL_ID, opcls, RELATION_REL_ID)?;
+    let drel_ref = unsafe { PgRef::from_raw(drel.as_ptr().cast()) };
+    let opfams = cat::tail::access_method_dependents(drel_ref, u64::from(scope_am))?;
+    let opcls = depend_refs_step(drel_ref, OPFAMILY_REL_ID, opfams, OPCLASS_REL_ID)?;
+    let cands = depend_refs_step(drel_ref, OPCLASS_REL_ID, opcls, RELATION_REL_ID)?;
     let mut verified = Vec::new();
     for i_item in planner_oids(&node_ptr(cands)).iter() {
         let oid = i_item;

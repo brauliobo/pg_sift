@@ -42,10 +42,12 @@ const F_TO_CHAR_TIMESTAMP_TEXT: u32 = 2049;
 fn calendar_year(value: i64) -> Result<Option<i32>, SiftError> {
     let mut tm = mem::MaybeUninit::<sys::pg_tm>::uninit();
     let mut fraction = 0;
-    let status = guard(|| unsafe {
-        sys::timestamp2tm(value, ptr::null_mut(), tm.as_mut_ptr(), &mut fraction, ptr::null_mut(), ptr::null_mut())
-    })?;
-    Ok((status == 0).then(|| unsafe { (*tm.as_ptr()).tm_year }))
+    unsafe {
+        let status = guard(|| {
+            sys::timestamp2tm(value, ptr::null_mut(), tm.as_mut_ptr(), &mut fraction, ptr::null_mut(), ptr::null_mut())
+        })?;
+        Ok((status == 0).then(|| (*tm.as_ptr()).tm_year))
+    }
 }
 
 fn backward_transitions(min: i64, max: i64) -> Result<Option<Vec<i64>>, SiftError> {
@@ -94,12 +96,12 @@ impl PeriodicStep<'_> {
         let (a, b) = if result == TEXTOID { (value as usize, format) } else { (format, value as usize) };
         let actual = guard(|| unsafe { sys::OidFunctionCall2Coll(self.function.funcid(), 0, a, b) })?;
         Ok(match result {
-            TEXTOID => {
-                let (left, right) = guard(|| unsafe {
+            TEXTOID => unsafe {
+                let (left, right) = guard(|| {
                     (sys::text_to_cstring(actual as *const _), sys::text_to_cstring(self.operand as *const _))
                 })?;
-                unsafe { cstr_bytes(left).cmp(cstr_bytes(right)) as i32 }
-            }
+                cstr_bytes(left).cmp(cstr_bytes(right)) as i32
+            },
             NUMERICOID => {
                 let cmp =
                     guard(|| unsafe { sys::DirectFunctionCall2Coll(Some(sys::numeric_cmp), 0, actual, self.operand) })?;
