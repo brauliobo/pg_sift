@@ -17,7 +17,6 @@
 1	const	SMETA_CLUSTERED_11
 1	const	SMETA_CLUSTERED_PP
 1	const	TOPK_CAP
-13	fn	add
 7	fn	add_single_val
 9	fn	cmp3_i64
 6	fn	encode

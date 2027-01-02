@@ -220,7 +220,6 @@
 2	fn	decor_level_eligible
 3	fn	find_cte
 11	fn	from_has_full_join
-5	fn	inner_sources
 6	fn	is_passthrough_wrapper
 2	fn	is_subset
 14	fn	lateral_body_unsafe
@@ -233,7 +232,6 @@
 7	fn	record_refused
 8	fn	refusal_cat_name
 4	fn	reset
-6	fn	run_cte_union_all
 15	fn	run_rel_unnullable_in_from
 8	fn	scope_body_shape
 18	fn	scope_cte_refs_sublink

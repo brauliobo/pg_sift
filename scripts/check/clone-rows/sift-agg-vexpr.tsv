@@ -63,7 +63,6 @@
 5	fn	count_active
 8	fn	datebin_fixed_row
 6	fn	domain_of
-11	fn	expr_typeof_checked
 7	fn	extract_time_unit
 6	fn	fast_mod64
 13	fn	format_multi_identity_prefix
