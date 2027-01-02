@@ -76,10 +76,7 @@ impl VisMap {
     }
 
     /// Whether the snapshot sees every row of `part` from address `tid_min` to `tid_max`.
-    ///
-    /// # Safety
-    /// `heap` is null or an open relation, the same at each call.
-    pub unsafe fn sees_range(
+    pub fn sees_range(
         &mut self,
         heap: Option<&HostRel>,
         part: Option<&CSiftPartDesc>,
@@ -92,7 +89,7 @@ impl VisMap {
         }
         let (lo, hi) = ((tid_min >> 16) as u32, (tid_max >> 16) as u32);
         let clean = if self.0.sparse {
-            hi - lo <= sparse_max && unsafe { self.pages_all_visible(heap, lo, hi)? }
+            hi - lo <= sparse_max && self.pages_all_visible(heap, lo, hi)?
         } else {
             let raw = heap.map_or(ptr::null_mut(), HostRel::as_ptr);
             let mut map = leaf::preaggregate::VmDirtyBuild::new(lo, hi, ptr::from_mut(self).cast(), raw.cast());
@@ -103,14 +100,11 @@ impl VisMap {
     }
 
     /// Whether the snapshot sees every row of `part`.
-    ///
-    /// # Safety
-    /// As for [`Self::sees_range`].
-    pub unsafe fn sees_part(&mut self, heap: Option<&HostRel>, part: &CSiftPartDesc) -> Result<bool, SiftError> {
-        unsafe { self.sees_range(heap, Some(part), (part.tid_min, part.tid_max), 256) }
+    pub fn sees_part(&mut self, heap: Option<&HostRel>, part: &CSiftPartDesc) -> Result<bool, SiftError> {
+        self.sees_range(heap, Some(part), (part.tid_min, part.tid_max), 256)
     }
 
-    unsafe fn pages_all_visible(&mut self, heap: Option<&HostRel>, lo: u32, hi: u32) -> Result<bool, SiftError> {
+    fn pages_all_visible(&mut self, heap: Option<&HostRel>, lo: u32, hi: u32) -> Result<bool, SiftError> {
         let is_heap = |heap: &&HostRel| unsafe {
             (*(*heap.as_ptr().cast::<pg::RelationData>()).rd_rel).relam == pg::HEAP_TABLE_AM_OID
         };
@@ -155,19 +149,13 @@ fn is_current(guard: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
 }
 
 /// Whether the index knows of every delete that the snapshot of `vet` sees, so inserts alone decide for its parts.
-///
-/// # Safety
-/// The relations and the snapshot of `vet` are open, and `index` is an index on its heap.
-pub unsafe fn ask_index(vet: &mut CSiftAggVet, index: &HostRel) -> Result<(), SiftError> {
+pub fn ask_index(vet: &mut CSiftAggVet, index: &HostRel) -> Result<(), SiftError> {
     let mut ask = leaf::preaggregate::ColOps::new(ptr::from_mut(vet).cast(), index.as_ptr().cast());
     pg_try(|eb| unsafe { ask.call(eb) })
 }
 
 /// As [`ask_index`], with the version of the manifest that the answer is for.
-///
-/// # Safety
-/// As for [`ask_index`].
-pub unsafe fn ask_index_ver(vet: &mut CSiftAggVet, index: &HostRel) -> Result<u64, SiftError> {
+pub fn ask_index_ver(vet: &mut CSiftAggVet, index: &HostRel) -> Result<u64, SiftError> {
     let (readiness, version) = unsafe { track_readiness(index, &*vet.heap, vet.snap.as_ref())? };
     if readiness == SIFT_SCOPE_READY {
         vet.heard_xmin = unsafe { sift_vis_snap_xmin(vet.snap) };
@@ -289,10 +277,7 @@ pub unsafe extern "C" fn sift_agg_vis_free(m: *mut AggVisMap) {
 }
 
 /// Whether the snapshot of `vet` sees every row of `part`.
-///
-/// # Safety
-/// The heap of `vet` is open.
-pub unsafe fn part_visible(
+pub fn part_visible(
     map: &mut VisMap,
     vet: &CSiftAggVet,
     part: Option<&CSiftPartDesc>,
@@ -300,5 +285,5 @@ pub unsafe fn part_visible(
     let Some(part) = part else {
         return Ok(false);
     };
-    Ok(part_settled(vet, Some(part)) || unsafe { map.sees_part(vet.heap.as_ref(), part)? })
+    Ok(part_settled(vet, Some(part)) || map.sees_part(unsafe { vet.heap.as_ref() }, part)?)
 }

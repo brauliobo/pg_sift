@@ -66,25 +66,10 @@ pub struct CSynBuiltView {
     pub scratch: *mut c_void,
     pub old_cx: *mut sift_abi::HostMemCtx,
 }
+sift_pg_base::from_zeros!(CSynBuiltView);
 impl Default for CSynBuiltView {
     fn default() -> Self {
-        Self {
-            ok: false,
-            all_parts: false,
-            ncols: 0,
-            nfiles: 0,
-            n_joints: 0,
-            total_live_rows: 0,
-            total_granules: 0,
-            total_bytes: 0,
-            plan_total_bytes: 0,
-            manifest_version: 0,
-            schema_hash: 0,
-            cols: ptr::null(),
-            joints: ptr::null(),
-            scratch: ptr::null_mut(),
-            old_cx: ptr::null_mut(),
-        }
+        sift_pg_base::zero::FromZeros::new_zeroed()
     }
 }
 use sift_pg_base::pg::externs::sift_crc32c;
@@ -111,55 +96,51 @@ fn frac_rows(frac: f32, total: u64) -> u64 {
     }
     (((frac as f64) * (total as f64) + 0.5) as u64).min(total)
 }
-unsafe fn decode_with_meta(
+fn decode_with_meta(
     mi: &CSynMetaInfo,
-    tail: *const CSiftColPlanSynopsisHdr,
-    tail_len: usize,
+    tail: &[u8],
     schema_hash: u32,
     ncols: u32,
     out: &mut CSiftColPlanSynopsis,
 ) -> bool {
+    *out = CSiftColPlanSynopsis::default();
+    if (mi.compat_flags & SIFT_F25_COL_SYNOPSIS) == 0 || tail.len() < size_of::<CSiftColPlanSynopsisHdr>() {
+        return false;
+    }
+    let hdr = unsafe { ptr::read_unaligned(tail.as_ptr().cast::<CSiftColPlanSynopsisHdr>()) };
+    if hdr.magic != SIFT_COL_SYNOPSIS_MAGIC
+        || hdr.version != SIFT_COL_SYNOPSIS_VERSION
+        || hdr.ncols == 0
+        || (hdr.ncols as usize) > SIFT_COL_SYNOPSIS_MAX_COLS
+        || (hdr.njoints as usize) > SIFT_CARD_JOINT_MAX
+        || hdr.manifest_version == 0
+        || hdr.manifest_version > mi.manifest_version
+        || (schema_hash != 0 && hdr.schema_hash != schema_hash)
+        || (ncols != 0 && u32::from(hdr.ncols) != ncols)
+    {
+        return false;
+    }
+    let expected = synopsis_bytes(hdr.ncols, hdr.njoints);
+    if tail.len() != expected {
+        return false;
+    }
+    let crc_from = offset_of!(CSiftColPlanSynopsisHdr, manifest_version);
+    let crc = unsafe { sift_crc32c(tail[crc_from..].as_ptr().cast(), tail.len() - crc_from) };
+    if crc != hdr.crc32c {
+        return false;
+    }
+    out.hdr = hdr;
+    let col_bytes = (hdr.ncols as usize) * size_of::<CSiftColPlanSynopsisCol>();
+    let mut off = size_of::<CSiftColPlanSynopsisHdr>();
     unsafe {
-        *out = CSiftColPlanSynopsis::default();
-        if (mi.compat_flags & SIFT_F25_COL_SYNOPSIS) == 0
-            || tail.is_null()
-            || tail_len < size_of::<CSiftColPlanSynopsisHdr>()
-        {
-            return false;
-        }
-        let hdr = ptr::read_unaligned(tail);
-        if hdr.magic != SIFT_COL_SYNOPSIS_MAGIC
-            || hdr.version != SIFT_COL_SYNOPSIS_VERSION
-            || hdr.ncols == 0
-            || (hdr.ncols as usize) > SIFT_COL_SYNOPSIS_MAX_COLS
-            || (hdr.njoints as usize) > SIFT_CARD_JOINT_MAX
-            || hdr.manifest_version == 0
-            || hdr.manifest_version > mi.manifest_version
-            || (schema_hash != 0 && hdr.schema_hash != schema_hash)
-            || (ncols != 0 && u32::from(hdr.ncols) != ncols)
-        {
-            return false;
-        }
-        let expected = synopsis_bytes(hdr.ncols, hdr.njoints);
-        if tail_len != expected {
-            return false;
-        }
-        let crc_from = offset_of!(CSiftColPlanSynopsisHdr, manifest_version);
-        let crc = sift_crc32c(tail.byte_add(crc_from).cast(), tail_len - crc_from);
-        if crc != hdr.crc32c {
-            return false;
-        }
-        out.hdr = hdr;
-        let mut p = tail.cast::<u8>().add(size_of::<CSiftColPlanSynopsisHdr>());
-        let col_bytes = (hdr.ncols as usize) * size_of::<CSiftColPlanSynopsisCol>();
-        sift_pg_base::guard::copy_opt(p, out.cols.as_mut_ptr().cast::<u8>(), col_bytes);
-        p = p.add(col_bytes);
+        sift_pg_base::guard::copy_opt(tail[off..].as_ptr(), out.cols.as_mut_ptr().cast::<u8>(), col_bytes);
+        off += col_bytes;
         if hdr.njoints > 0 {
             let j_bytes = (hdr.njoints as usize) * size_of::<CSiftCardJoint>();
-            sift_pg_base::guard::copy_opt(p, out.joints.as_mut_ptr().cast::<u8>(), j_bytes);
+            sift_pg_base::guard::copy_opt(tail[off..].as_ptr(), out.joints.as_mut_ptr().cast::<u8>(), j_bytes);
         }
-        true
     }
+    true
 }
 unsafe fn materialize_synopsis_view(
     rel: &HostRel,
@@ -228,7 +209,7 @@ struct InlineSynopsis {
     has_l0: bool,
     live: u64,
 }
-unsafe fn load_inline_col_synopsis(
+fn load_inline_col_synopsis(
     rel: &HostRel,
     schema_hash: u32,
     ncols: u32,
@@ -241,7 +222,7 @@ unsafe fn load_inline_col_synopsis(
         let (mut ents, nents, tlen, mi) = sift_f2e_pg_syn_read_tail_inline(rel.as_ptr(), raw.as_mut_ptr(), raw.len())?;
         let live = mi.total_rows.saturating_sub(mi.total_dead);
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
-        let decoded = tlen > 0 && decode_with_meta(&mi, raw.as_ptr().cast(), tlen, schema_hash, ncols, &mut syn);
+        let decoded = tlen > 0 && tlen <= raw.len() && decode_with_meta(&mi, &raw[..tlen], schema_hash, ncols, &mut syn);
         if nents <= 0
             || ents.is_null()
             || (require_zero_dead && mi.total_dead != 0)
@@ -270,7 +251,7 @@ unsafe fn load_inline_col_synopsis(
         Ok(Some(InlineSynopsis { syn, ents, nents, total_parts, has_l0, live }))
     }
 }
-pub(crate) unsafe fn synopsis_load_meta_view_impl(
+pub(crate) fn synopsis_load_meta_view_impl(
     rel: &HostRel,
     schema_hash: u32,
     ncols: u32,
@@ -314,7 +295,8 @@ unsafe fn load_synopsis_tail(
         let (tlen, mi) = sift_f2e_pg_syn_read_tail(rel.as_ptr(), raw.as_mut_ptr(), raw.len())?;
         let pi = sift_f2e_pg_syn_plan_info(plan);
         let live = pi.total_rows.saturating_sub(pi.total_dead);
-        let decoded = tlen > 0 && decode_with_meta(&mi, raw.as_ptr().cast(), tlen, schema_hash, ncols, &mut *syn);
+        let decoded =
+            tlen > 0 && tlen <= raw.len() && decode_with_meta(&mi, &raw[..tlen], schema_hash, ncols, &mut *syn);
         Ok(decoded.then_some((syn, mi, pi, live)))
     }
 }
@@ -356,7 +338,7 @@ pub(crate) unsafe fn synopsis_load_view_impl(
         )
     }
 }
-pub unsafe fn sift_col_plan_synopsis_stats(rel: &HostRel, live_rows_out: *mut u64) -> bool {
+pub fn sift_col_plan_synopsis_stats(rel: &HostRel, live_rows_out: &mut u64) -> bool {
     unsafe {
         crate::preagg::core::host::run_pg_res(false, || {
             let Some(inl) = load_inline_col_synopsis(rel, 0, 0, true, true, false)? else {
@@ -401,7 +383,7 @@ pub unsafe fn sift_col_plan_synopsis_has_preagg(
         })
     }
 }
-unsafe fn build_col_synopsis(
+fn build_col_synopsis(
     rel: &HostRel,
     is_table: bool,
     single_part: bool,

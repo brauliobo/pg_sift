@@ -79,7 +79,6 @@
 9	fn	cost_facts
 14	fn	cube_info
 4	fn	day_is_month_end
-11	fn	default
 5	fn	distinct_f64_bits
 2	fn	dvd_part_takes
 11	fn	empty

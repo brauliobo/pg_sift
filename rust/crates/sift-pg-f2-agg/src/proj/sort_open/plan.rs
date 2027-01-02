@@ -158,7 +158,7 @@ fn limit_rows(root: PgRef<'_, PlannerInfo>) -> Result<i32, SiftError> {
     let offset = estimate(query.limit_offset(), 0)?;
     Ok(sift_f2_agg::proj::limit_rows(count, offset))
 }
-unsafe fn limit_ok(root: PgRef<'_, PlannerInfo>, sh: &CPgSortShape) -> Result<bool, SiftError> {
+fn limit_ok(root: PgRef<'_, PlannerInfo>, sh: &CPgSortShape) -> Result<bool, SiftError> {
     if !sh.has_limit || !sh.limit_opt_count {
         return Ok(false);
     }
@@ -210,7 +210,7 @@ pub(super) struct SortPlanCtx<'p> {
     pub(super) base_rows: f64,
 }
 impl SortPlanCtx<'_> {
-    pub(super) unsafe fn store_att(&self, attno: i16) -> c_int {
+    pub(super) fn store_att(&self, attno: i16) -> c_int {
         let (natts, _, _, _) = unsafe { store_fields(self.store) };
         let keys =
             if self.ix.is_null() { &[][..] } else { unsafe { opt_slice(self.ix_keys, self.ix_ncols.max(0) as usize) } };
@@ -249,7 +249,7 @@ impl SortPlanCtx<'_> {
             Ok(ok.sortop != 0)
         }
     }
-    unsafe fn compile_on(&mut self) -> Result<bool, SiftError> {
+    fn compile_on(&mut self) -> Result<bool, SiftError> {
         unsafe {
             let lookup = !self.sh.has_pkeys && !self.sh.has_limit && !self.sh.has_offset;
             let ulim = !lookup && !self.sh.has_pkeys;
@@ -308,7 +308,7 @@ impl SortPlanCtx<'_> {
             Ok(self.pick_projection(preds))
         }
     }
-    unsafe fn add_sort_path(&mut self) -> Result<(), SiftError> {
+    fn add_sort_path(&mut self) -> Result<(), SiftError> {
         unsafe {
             let clamp_row = |x: f64| -> f64 { if x <= 1.0 { 1.0 } else { x.round() } };
             let only_stored = self.spec.stored.is_some();

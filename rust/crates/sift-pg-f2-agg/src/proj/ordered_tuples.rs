@@ -289,7 +289,7 @@ pub(crate) unsafe fn sift_f2as_pg_scan_sort_put_row(
     }
 }
 /* ---- Call sink, col_keys, lead_range, amcanreturn, returned_tuple ---- */
-unsafe fn call_sink(s: &sift_abi::HostF2Scan, sink: impl FnOnce()) {
+fn call_sink(s: &sift_abi::HostF2Scan, sink: impl FnOnce()) {
     unsafe {
         let caller_cx = ScanState::of(s).caller_cx.get();
         let _mcxt = (!caller_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(caller_cx));
@@ -417,7 +417,7 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
         out
     }
 }
-pub(crate) unsafe fn f2_amcanreturn_err(index: &HostRel, attno: c_int) -> Result<bool, SiftError> {
+pub(crate) fn f2_amcanreturn_err(index: &HostRel, attno: c_int) -> Result<bool, SiftError> {
     unsafe {
         if sift_index_known_out(index.as_ptr()) {
             return Ok(false);
@@ -483,7 +483,7 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(
         res.cast()
     }
 }
-unsafe fn private_relation(index: &HostRel) -> Result<Option<*mut c_void>, SiftError> {
+fn private_relation(index: &HostRel) -> Result<Option<*mut c_void>, SiftError> {
     let mut result = core::ptr::null_mut();
     pg_try(|err| unsafe {
         scan::sift_pg_f2scan_col_rel_private(index.as_ptr().cast(), &mut result, core::ptr::null_mut(), false, err)

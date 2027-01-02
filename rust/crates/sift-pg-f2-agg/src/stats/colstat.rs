@@ -192,7 +192,7 @@ pub(crate) unsafe fn colstat_begin_impl(
         Ok(cs)
     }
 }
-unsafe fn fold_totals(cs: &AggColStat, nrows: u64, tots: &[ColTotals]) {
+fn fold_totals(cs: &AggColStat, nrows: u64, tots: &[ColTotals]) {
     unsafe {
         let naggs = cs.naggs.max(0) as usize;
         let (kinds, ats) =
@@ -241,7 +241,7 @@ fn keep_part(cs: &mut AggColStat) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) unsafe fn colstat_offer_impl(
+pub(crate) fn colstat_offer_impl(
     cs: &mut AggColStat,
     pd: &sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc,
     whole: bool,
@@ -295,7 +295,7 @@ pub(crate) unsafe fn colstat_offer_impl(
         Ok(false)
     }
 }
-pub(crate) unsafe fn sift_agg_colstat_note(cs: &mut AggColStat, b: &CF2Batch) -> u64 {
+pub(crate) fn sift_agg_colstat_note(cs: &mut AggColStat, b: &CF2Batch) -> u64 {
     unsafe {
         if !cs.whole {
             return u64::MAX;

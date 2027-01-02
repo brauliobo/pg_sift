@@ -129,7 +129,7 @@ fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) -> Result<(), S
     };
     Ok(())
 }
-pub(crate) unsafe fn sift_r3_rs_proj_ctx_open(
+pub(crate) fn sift_r3_rs_proj_ctx_open(
     ctx: &mut CSiftAggProjCtx,
     h: &CSiftAggProjHost,
     flush: bool,
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
         ch
     }
 }
-pub(crate) unsafe fn sift_r3_rs_proj_rest_size(
+pub(crate) fn sift_r3_rs_proj_rest_size(
     ctx: &CSiftAggProjCtx,
     src: &CSiftAggProjSource,
 ) -> Result<(f64, f64), SiftError> {

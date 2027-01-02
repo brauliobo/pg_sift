@@ -41,7 +41,7 @@ fn col_leaf(p: &CardPart, ncols: usize, col: u16) -> c_int {
     }
     -1
 }
-pub(super) unsafe fn sample_unheld(
+pub(super) fn sample_unheld(
     index: &HostRel,
     parts: &[CardPart],
     at: &[CardSample],
@@ -223,7 +223,7 @@ impl LeafFold {
         }
     }
 }
-unsafe fn fold_leaf(
+fn fold_leaf(
     index: &HostRel,
     locator: CRelFileLocator,
     parts: &[CF2CardPart],
@@ -319,7 +319,7 @@ fn fill_leaf(cs: &mut F2ColCardStats, lf: &LeafFold, zf: &ZoneFold, all_parts: b
     }
     cs.avg_dec_bytes_row = cs.avg_comp_bytes_row.max(8.0);
 }
-pub(super) unsafe fn copy_chosen_parts(
+pub(super) fn copy_chosen_parts(
     fv: &mut CF2CardView,
     chosen: &[CardPart],
     ncols: usize,
@@ -345,7 +345,7 @@ pub(super) unsafe fn copy_chosen_parts(
         granules
     })
 }
-unsafe fn hydrate_chosen(rel: &HostRel, fv: &mut CF2CardView, work: &HostMemCtx) -> Result<(), sift_host::SiftError> {
+fn hydrate_chosen(rel: &HostRel, fv: &mut CF2CardView, work: &HostMemCtx) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut pc = leaf::preaggregate::PlanCacheGet {
             arg0: rel.as_ptr().cast(),

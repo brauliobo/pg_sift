@@ -24,7 +24,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_f2_storage::storage::leaf;
 #[inline]
-pub(super) unsafe fn rel_descr(rel: &HostRel) -> Result<*const c_void, SiftError> {
+pub(super) fn rel_descr(rel: &HostRel) -> Result<*const c_void, SiftError> {
     Ok(unsafe { pp_relation_get_descr(rel.as_ptr().cast()) }?.cast())
 }
 #[inline]
@@ -157,7 +157,7 @@ unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const 
     }
 }
 impl SortPlanCtx<'_> {
-    pub(super) unsafe fn compile_quals(&mut self) -> Result<bool, SiftError> {
+    pub(super) fn compile_quals(&mut self) -> Result<bool, SiftError> {
         unsafe {
             let (_, att_first, _, _) = store_fields(self.store);
             let owner_td = rel_descr(&*self.owner.cast())?;
@@ -220,7 +220,7 @@ impl SortPlanCtx<'_> {
         }
     }
     /// The stored columns of the result, if the projection has all of them.
-    pub(super) unsafe fn compile_ios(&self) -> Result<Option<Vec<StoredColumn>>, SiftError> {
+    pub(super) fn compile_ios(&self) -> Result<Option<Vec<StoredColumn>>, SiftError> {
         if self.spec.residual {
             return Ok(None);
         }

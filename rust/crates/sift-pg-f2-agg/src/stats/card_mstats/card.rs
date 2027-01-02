@@ -174,7 +174,7 @@ unsafe fn card_view_alloc(
         (fv_ptr, cols, parts, sample)
     })
 }
-pub(super) unsafe fn card_open_part(
+pub(super) fn card_open_part(
     rel: &HostRel,
     locator: CRelFileLocator,
     d: &CSiftPartDesc,
@@ -326,7 +326,7 @@ fn column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 {
     }
     if bytes > 0.0 { ((plan.total_bytes as f64) * (1.0 - (cubes / bytes).min(1.0))) as u64 } else { plan.total_bytes }
 }
-unsafe fn build_view(
+fn build_view(
     index: &HostRel,
     meta: &CF2ScanRelMeta,
     plan: &CSiftPlanSnapshot,

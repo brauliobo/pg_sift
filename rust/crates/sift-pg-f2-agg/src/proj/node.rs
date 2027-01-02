@@ -190,7 +190,7 @@ impl ProjectionScan {
         let memory = node.executor()?.memory().child(c"sift proj sort scan")?;
         memory.switch(|| {
             // SAFETY: the node keeps the table and its snapshot, and the context lives until `Pass::end`.
-            let mut heap = unsafe { HeapRows::begin(node, memory, !self.index.is_null())? };
+            let mut heap = HeapRows::begin(node, memory, !self.index.is_null())?;
             // SAFETY: the plan keeps the values, and the node its expression context.
             let (keys, never) = unsafe { self.spec.scan_keys(expressions)? };
             // SAFETY: as above.

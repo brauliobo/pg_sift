@@ -131,17 +131,17 @@ pub(crate) unsafe fn f2as_proj_src_cb_rs(arg: *mut F2AsProjSrcCtx) {
 use crate::common::call_eb;
 use sift_host::SiftError;
 use sift_pg_base::pg::{error::pg_try, mem::alloc_typed, try_call::pg_try_call};
-unsafe fn planner_relation(rel: &HostRel) -> Result<expr::F2AsRelInfo, SiftError> {
+fn planner_relation(rel: &HostRel) -> Result<expr::F2AsRelInfo, SiftError> {
     let mut info = expr::F2AsRelInfo { relation: rel.as_ptr(), ..Default::default() };
     pg_try(|eb| unsafe { crate::leaf::pg_req::sift_f2as_rel_info(&mut info, eb) })?;
     Ok(info)
 }
-unsafe fn planner_index(index: &HostRel) -> Result<expr::F2AsIndexInfo, SiftError> {
+fn planner_index(index: &HostRel) -> Result<expr::F2AsIndexInfo, SiftError> {
     let mut info = expr::F2AsIndexInfo { index: index.as_ptr(), ..Default::default() };
     pg_try(|eb| unsafe { crate::leaf::pg_req::sift_f2as_index_info(&mut info, eb) })?;
     Ok(info)
 }
-pub unsafe fn sift_r3_pg_proj_am_indexes(rel: &sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
+pub fn sift_r3_pg_proj_am_indexes(rel: &sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
     unsafe {
         let mut idxs = ptr::null_mut();
         let am = (*(crate::host().sift_catalog)()).proj_am;
@@ -242,7 +242,7 @@ pub unsafe fn sift_r3_pg_proj_am_pick(
         )? && ctx.matched)
     }
 }
-pub(crate) unsafe fn open_projection_source(
+pub(crate) fn open_projection_source(
     proj_ctx: &mut crate::proj::ctx_key::CSiftAggProjCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -342,7 +342,7 @@ pub(crate) unsafe fn open_projection_source(
         Ok(true)
     }
 }
-pub unsafe fn sift_agg_proj_am_explain(idx: &HostRel, es: &sift_abi::PgExplainState, mut used: c_int) {
+pub fn sift_agg_proj_am_explain(idx: &HostRel, es: &sift_abi::PgExplainState, mut used: c_int) {
     unsafe {
         pg_global::call(|eb| {
             if used < 0 {

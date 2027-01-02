@@ -247,7 +247,7 @@ fn query_with_preds(hv: &CProjHostView, rq: &CSiftAggProjQuery) -> CSiftAggProjQ
     }
     q
 }
-unsafe fn compute_first_key_bounds(
+fn compute_first_key_bounds(
     first_kind: u32,
     spec: &CSiftProjSpec,
     preds: &[CSiftProjPred],
@@ -332,7 +332,7 @@ impl SortScan {
         }
     }
 
-    unsafe fn prepare(
+    fn prepare(
         host: &CSiftAggProjHost,
         wanted: &CSiftAggProjQuery,
         test_all: bool,
@@ -379,7 +379,7 @@ impl SortScan {
     ///
     /// # Safety
     /// `host` must be complete and outlive the scan.
-    pub(crate) unsafe fn open(
+    pub(crate) fn open(
         host: &CSiftAggProjHost,
         wanted: &CSiftAggProjQuery,
         test_all: bool,
@@ -388,12 +388,10 @@ impl SortScan {
     ) -> Result<Option<Self>, SiftError> {
         let memory = memory.child(c"sift projection streams")?;
         let opened = memory.switch(|| {
-            // SAFETY: the caller upholds it.
-            let Some((mut scan, query)) = (unsafe { Self::prepare(host, wanted, test_all, memory)? }) else {
+            let Some((mut scan, query)) = Self::prepare(host, wanted, test_all, memory)? else {
                 return Ok(None);
             };
-            // SAFETY: as above.
-            if unsafe { scan.open_streams(&query, heap)? } {
+            if scan.open_streams(&query, heap)? {
                 return Ok(Some(scan));
             }
             scan.close().map(|()| None)

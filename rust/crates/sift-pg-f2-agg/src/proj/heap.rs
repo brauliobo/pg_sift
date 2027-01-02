@@ -33,7 +33,7 @@ pub(crate) struct HeapRows {
 impl HeapRows {
     /// # Safety
     /// The node must scan a table, and `memory` must live until `end`.
-    pub(crate) unsafe fn begin(node: &PgCustomScanState, memory: McxtRef<'_>, by_index: bool) -> Result<Self, PgError> {
+    pub(crate) fn begin(node: &PgCustomScanState, memory: McxtRef<'_>, by_index: bool) -> Result<Self, PgError> {
         let (table, snapshot) = (super::node::table_of(node)?, super::node::snapshot_of(node)?);
         // SAFETY: the node holds the table open, and the guard catches an error.
         let (fetch, slot, kept_slot) = memory.switch(|| {
@@ -81,7 +81,7 @@ impl HeapRows {
     ///
     /// # Safety
     /// Call it in a guard, when the slot holds a row.
-    pub(crate) unsafe fn passes(&self) -> bool {
+    pub(crate) fn passes(&self) -> bool {
         // SAFETY: the node is live as long as this value, and the caller upholds the rest.
         unsafe {
             let scan = &(*self.node).ss;

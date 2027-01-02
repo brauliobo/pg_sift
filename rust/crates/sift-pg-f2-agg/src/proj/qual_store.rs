@@ -608,7 +608,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_stats(
             }
             let mut synr_value0: u64 = 0;
             let (st, syn_out) = crate::leaf::pg_req::try_pg_err(eb, || {
-                crate::stats::synopsis::sift_col_plan_synopsis_stats(&*rel, &raw mut synr_value0)
+                crate::stats::synopsis::sift_col_plan_synopsis_stats(&*rel, &mut synr_value0)
             });
             let (SiftStatus::Ok, Some(synr_flag0)) = (st, syn_out) else {
                 return sift_abi::SiftStatus::from_u32(eb.status);

@@ -20,7 +20,7 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 /* ---- proj/ctx.c + proj/key.c ---- */
-pub(crate) unsafe fn sift_r3_pg_proj_ctx_open_parts(
+pub(crate) fn sift_r3_pg_proj_ctx_open_parts(
     c: &mut crate::proj::ctx_key::CSiftAggProjCtx,
     h: &CSiftAggProjHost,
     flush: bool,
@@ -68,7 +68,7 @@ pub(crate) unsafe fn sift_r3_pg_proj_ctx_open_parts(
         crate::proj::am::open_projection_source(c)
     }
 }
-pub(crate) unsafe fn sift_r3_pg_proj_ctx_choose_env(
+pub(crate) fn sift_r3_pg_proj_ctx_choose_env(
     c: &crate::proj::ctx_key::CSiftAggProjCtx,
     cost_out: &mut sift_pg_agg_exec::f2_proj::CSiftAggProjCost,
     base_order_out: &mut sift_pg_agg_exec::f2_proj::CSiftProjSpec,
@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_r3_pg_proj_ctx_choose_env(
         Ok(store.ncols)
     }
 }
-pub(crate) unsafe fn sift_r3_pg_proj_rest_stage_and_slabs(
+pub(crate) fn sift_r3_pg_proj_rest_stage_and_slabs(
     c: &crate::proj::ctx_key::CSiftAggProjCtx,
     rows_io: &mut f64,
     bytes_io: &mut f64,
@@ -237,7 +237,7 @@ fn f2as_excl_int_val(t: u32, d: u64) -> i64 {
         _ => d as i64,
     }
 }
-unsafe fn f2as_excl_bytes_val(kc: u32, d: u64) -> Result<CSiftProjConst, SiftError> {
+fn f2as_excl_bytes_val(kc: u32, d: u64) -> Result<CSiftProjConst, SiftError> {
     unsafe {
         let mut out = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
         if kc == 6 {

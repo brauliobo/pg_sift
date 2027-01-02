@@ -57,7 +57,7 @@ unsafe fn scan_rest_into_topk(
         None => Ok(!sink.scan.rest_over),
     }
 }
-unsafe fn drain_parts_topk(
+fn drain_parts_topk(
     s: &mut SortScan,
     heap: &mut HeapRows,
     q: &CSiftAggProjQuery,
@@ -189,7 +189,7 @@ unsafe fn drain_parts_topk(
         Ok(ok)
     }
 }
-unsafe fn open_part_streams(
+fn open_part_streams(
     s: &mut SortScan,
     heap: &mut HeapRows,
     i: i32,
@@ -253,16 +253,16 @@ impl SortScan {
         Ok(())
     }
 
-    pub(crate) unsafe fn open_streams(
+    pub(crate) fn open_streams(
         &mut self,
         q: &CSiftAggProjQuery,
         heap: &mut HeapRows,
     ) -> Result<bool, SiftError> {
         // SAFETY: the caller prepared the scan.
-        unsafe { open_streams(self, q, heap) }
+        open_streams(self, q, heap)
     }
 }
-unsafe fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapRows) -> Result<bool, SiftError> {
+fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapRows) -> Result<bool, SiftError> {
     unsafe {
         sift_r3_pg_phase_open_streams();
         let spec = &*s.sv.spec;

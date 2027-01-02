@@ -478,7 +478,7 @@ pub unsafe extern "C" fn sift_f2_view_datum(
         ok
     }
 }
-pub(crate) unsafe fn f2_sort_tupdesc_err(
+pub(crate) fn f2_sort_tupdesc_err(
     state: &ScanState,
     ordered: Option<&OrderedScan>,
     fwd: bool,

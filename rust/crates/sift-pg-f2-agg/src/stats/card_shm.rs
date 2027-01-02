@@ -102,30 +102,10 @@ pub struct CCardShmViewExport {
     pub col_loaded: *const u8,
     pub col_zones: *const *const CSiftCardZone,
 }
+sift_pg_base::from_zeros!(CCardShmViewExport);
 impl Default for CCardShmViewExport {
     fn default() -> Self {
-        Self {
-            total_live_rows: 0,
-            total_granules: 0,
-            total_bytes: 0,
-            represented_rows: 0,
-            ncols: 0,
-            nparts: 0,
-            nfiles: 0,
-            n_sample: 0,
-            nchosen: 0,
-            granules: 0,
-            stride: 0,
-            all_parts: false,
-            n_joints: 0,
-            shm_key: CCardShmKey::default(),
-            cols: ptr::null(),
-            parts: ptr::null(),
-            sample: ptr::null(),
-            joints: ptr::null(),
-            col_loaded: ptr::null(),
-            col_zones: ptr::null(),
-        }
+        sift_pg_base::zero::FromZeros::new_zeroed()
     }
 }
 #[repr(C)]
@@ -139,22 +119,15 @@ pub struct CCardShmViewImport {
     pub col_loaded: *mut u8,
     pub col_zones: *mut *const CSiftCardZone,
 }
+sift_pg_base::from_zeros!(CCardShmViewImport);
 impl Default for CCardShmViewImport {
     fn default() -> Self {
-        Self {
-            view: ptr::null_mut(),
-            cols: ptr::null_mut(),
-            parts: ptr::null_mut(),
-            sample: ptr::null_mut(),
-            joints: ptr::null_mut(),
-            col_loaded: ptr::null_mut(),
-            col_zones: ptr::null_mut(),
-        }
+        sift_pg_base::zero::FromZeros::new_zeroed()
     }
 }
 static CARD_SHM_PTR: AtomicPtr<CardShm> = AtomicPtr::new(ptr::null_mut());
 static CARD_SHM_FAILED: AtomicBool = AtomicBool::new(false);
-unsafe fn card_shm_get(rel: &HostRel) -> Result<*mut CardShm, SiftError> {
+fn card_shm_get(rel: &HostRel) -> Result<*mut CardShm, SiftError> {
     let p = CARD_SHM_PTR.load(Ordering::Relaxed);
     if !p.is_null() {
         return Ok(p);
@@ -173,21 +146,7 @@ unsafe fn card_shm_get(rel: &HostRel) -> Result<*mut CardShm, SiftError> {
     Ok(attached)
 }
 fn card_shm_key_eq(a: &CCardShmKey, b: &CCardShmKey) -> bool {
-    a.locator.spc_oid == b.locator.spc_oid
-        && a.locator.db_oid == b.locator.db_oid
-        && a.locator.rel_number == b.locator.rel_number
-        && a.manifest_version == b.manifest_version
-        && a.total_rows == b.total_rows
-        && a.total_dead == b.total_dead
-        && a.total_bytes == b.total_bytes
-        && a.first_part_gen == b.first_part_gen
-        && a.first_header_blk == b.first_header_blk
-        && a.schema_hash == b.schema_hash
-        && a.npartitions == b.npartitions
-        && a.total_parts == b.total_parts
-        && a.is_table == b.is_table
-        && a.timed == b.timed
-        && a.has_l0 == b.has_l0
+    CCardShmKey { pad: 0, ..*a } == CCardShmKey { pad: 0, ..*b }
 }
 fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_int {
     let mut empty: c_int = -1;
@@ -277,7 +236,7 @@ pub(crate) unsafe fn card_shm_make_key_impl(
         Ok(true)
     }
 }
-pub(crate) unsafe fn card_shm_load_impl(
+pub(crate) fn card_shm_load_impl(
     rel: &HostRel,
     key_ref: &CCardShmKey,
     card_cx: &sift_abi::HostMemCtx,
