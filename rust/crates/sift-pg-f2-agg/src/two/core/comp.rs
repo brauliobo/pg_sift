@@ -54,7 +54,7 @@ pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_
     });
     out
 }
-pub(crate) unsafe fn gran_set_contains(s: Option<&TwoGranSetBox>, o: &GranuleOffer<'_>) -> bool {
+pub(crate) fn gran_set_contains(s: Option<&TwoGranSetBox>, o: &GranuleOffer<'_>) -> bool {
     unsafe {
         let (Some(gs), Some(offer)) = (s, Some(o)) else {
             return false;
@@ -66,7 +66,7 @@ pub(crate) unsafe fn gran_set_contains(s: Option<&TwoGranSetBox>, o: &GranuleOff
         gs.inner.contains(relid, desc.part_gen, offer.gd().is_none(), offer.g())
     }
 }
-pub(crate) unsafe fn two_preagg_gran_set_add(s: Option<&mut TwoGranSetBox>, o: &GranuleOffer<'_>) {
+pub(crate) fn two_preagg_gran_set_add(s: Option<&mut TwoGranSetBox>, o: &GranuleOffer<'_>) {
     unsafe {
         let (Some(gs), Some(offer)) = (s, Some(o)) else {
             return;
@@ -79,11 +79,11 @@ pub(crate) unsafe fn two_preagg_gran_set_add(s: Option<&mut TwoGranSetBox>, o: &
         gs.inner.add(relid, desc.part_gen, g);
     }
 }
-pub(crate) unsafe fn two_preagg_pair_gran_ok(ctx: &CTwoPreaggCtx, o: &GranuleOffer<'_>) -> bool {
+pub(crate) fn two_preagg_pair_gran_ok(ctx: &CTwoPreaggCtx, o: &GranuleOffer<'_>) -> bool {
     let s = unsafe { ctx.ext.as_ref().map_or(ptr::null(), |e| e.pair_check_grans as *const u8) };
     s.is_null() || unsafe { gran_set_contains(s.cast::<TwoGranSetBox>().as_ref(), o) }
 }
-pub(crate) unsafe fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: &GranuleOffer<'_>) {
+pub(crate) fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: &GranuleOffer<'_>) {
     unsafe {
         two_preagg_gran_set_add(ctx.served.cast::<crate::two::core::comp::TwoGranSetBox>().as_mut(), o);
         if let Some(ext) = ctx.ext.as_ref() {
@@ -102,7 +102,7 @@ pub unsafe extern "C" fn sift_two_payload_equal(
 ) -> bool {
     unsafe { dim.as_ref() }.is_some_and(|dim| StarDimView::new(dim).same_payload(pay_mask, left, right))
 }
-unsafe fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u32) -> bool {
+fn lookup_common_distinct_dim(dim: &CSiftStarDim, group_pay: u32, common_pay: u32) -> bool {
     let rows = unsafe { dim.rows() };
     lookup_common_distinct(dim.unique_keys, group_pay, common_pay, rows.heads(), rows.links(), |a, b, mask| {
         rows.same_payload(a as usize, b as usize, mask)
@@ -152,7 +152,7 @@ pub unsafe extern "C" fn two_preagg_lookup_distinct_ok(
 pub(crate) fn has_nn_enum(pb: &CTwoPartBind, cd: &CSiftPreaggCubeDesc) -> bool {
     pb.nn_meas >= 0 && c_int::from(cd.bin_meas) == pb.nn_meas + 1 && (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0
 }
-unsafe fn bind_attr_key(
+fn bind_attr_key(
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     raw_leaf: c_int,
@@ -234,7 +234,7 @@ fn match_companion_cube(
         true
     }
 }
-pub(crate) unsafe fn two_preagg_bind_ext_part(
+pub(crate) fn two_preagg_bind_ext_part(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,

@@ -26,7 +26,7 @@ const _: () = {
     assert!(size_of::<CSiftTidIndexEntry>() == 24);
 };
 use crate::common::sift_f2e_pg_pdel_idx_has;
-pub unsafe fn sift_f2_scan_part_skip(s: &HostF2Scan, has_col_delta: bool, d: &CSiftPartDesc) -> bool {
+pub fn sift_f2_scan_part_skip(s: &HostF2Scan, has_col_delta: bool, d: &CSiftPartDesc) -> bool {
     unsafe {
         let state = ScanState::of(s);
         let bridge = state.bridge.get();
@@ -39,7 +39,7 @@ pub unsafe fn sift_f2_scan_part_skip(s: &HostF2Scan, has_col_delta: bool, d: &CS
         tid_range_excludes_bounds(state, has_col_delta, d.tid_min, d.tid_max)
     }
 }
-pub unsafe fn sift_f2_scan_bridge_granule_miss(s: &HostF2Scan, remapped: bool, te: &CTidIndexEntry) -> bool {
+pub fn sift_f2_scan_bridge_granule_miss(s: &HostF2Scan, remapped: bool, te: &CTidIndexEntry) -> bool {
     unsafe {
         let state = ScanState::of(s);
         if !sift_f2_bridge_granule_excluded(state.bridge.get(), remapped, te.tid_min, te.tid_max, te.blk_bloom) {
@@ -58,8 +58,8 @@ fn tid_range_excludes_bounds(state: &ScanState, remapped: bool, tid_min: u64, ti
     state.tid_range.get()
         && sift_f2_tid_range_excludes(state.tid_lo.get(), state.tid_hi.get(), remapped, tid_min, tid_max)
 }
-pub unsafe fn sift_f2_scan_tid_granule_miss(s: &HostF2Scan, remapped: bool, te: &CTidIndexEntry) -> bool {
-    tid_range_excludes_bounds(unsafe { ScanState::of(s) }, remapped, te.tid_min, te.tid_max)
+pub fn sift_f2_scan_tid_granule_miss(s: &HostF2Scan, remapped: bool, te: &CTidIndexEntry) -> bool {
+    tid_range_excludes_bounds({ ScanState::of(s) }, remapped, te.tid_min, te.tid_max)
 }
 #[derive(Debug)]
 pub struct SiftF2ScanBridgeProbeArgs {
@@ -164,7 +164,7 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         Ok(kept)
     }
 }
-pub unsafe fn sift_f2_scan_slab_bridge(s: &HostF2Scan, tids: &[u64]) -> Result<Option<ptr::NonNull<u64>>, SiftError> {
+pub fn sift_f2_scan_slab_bridge(s: &HostF2Scan, tids: &[u64]) -> Result<Option<ptr::NonNull<u64>>, SiftError> {
     unsafe {
         let state = ScanState::of(s);
         let bridge = state.bridge.get();

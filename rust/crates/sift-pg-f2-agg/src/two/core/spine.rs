@@ -54,7 +54,7 @@ fn agg_key_bin(spec: &CSiftAggSpec, key: c_int) -> Option<&CSiftAggBin> {
     }
     None
 }
-pub unsafe fn sift_rs_two_preagg_alloc_key_vec(cr: &mut CTwoPreaggCtx, iu: usize, typid: u32) -> Result<(), SiftError> {
+pub fn sift_rs_two_preagg_alloc_key_vec(cr: &mut CTwoPreaggCtx, iu: usize, typid: u32) -> Result<(), SiftError> {
     unsafe {
         if iu >= TWO_MAX_KEYS {
             return Ok(());
@@ -94,7 +94,7 @@ fn plan_mult_invariant(pl: &CSiftTwoCellsPlan) -> bool {
     }
     two_plan_mult_invariant(&srcs[..na])
 }
-pub(crate) unsafe fn two_preagg_joins_ok(
+pub(crate) fn two_preagg_joins_ok(
     cr: &mut CTwoPreaggCtx,
     ur: &CTwoUnRun,
     plan: &CSiftTwoCellsPlan,
@@ -168,7 +168,7 @@ pub(crate) unsafe fn two_preagg_joins_ok(
         Ok(true)
     }
 }
-pub(crate) unsafe fn two_preagg_find_month_leaf(ur: &CTwoUnRun, ext: Option<&CSiftTwoExtPlan>) -> c_int {
+pub(crate) fn two_preagg_find_month_leaf(ur: &CTwoUnRun, ext: Option<&CSiftTwoExtPlan>) -> c_int {
     unsafe {
         let spec = &*ur.spec;
         let ucols = opt_slice(ur.cols, ur.ncols.max(0) as usize);
@@ -249,7 +249,7 @@ fn bind_two_jexpr_in(
         true
     }
 }
-unsafe fn init_one_two_jexpr(ctx: &mut CTwoPreaggCtx, kp: &CSiftTwoKeyPlan) -> Result<c_int, SiftError> {
+fn init_one_two_jexpr(ctx: &mut CTwoPreaggCtx, kp: &CSiftTwoKeyPlan) -> Result<c_int, SiftError> {
     unsafe {
         let is_jx = kp.kind == TWO_KEY_JEXPR;
         for j in 0..(ctx.sp.njexpr.max(0) as usize) {
@@ -322,7 +322,7 @@ unsafe fn init_one_two_jexpr(ctx: &mut CTwoPreaggCtx, kp: &CSiftTwoKeyPlan) -> R
     }
 }
 /// Prepares the keys of the outer rows, or returns false when the stored cubes cannot give them.
-pub(crate) unsafe fn spine_init(cr: &mut CTwoPreaggCtx) -> Result<bool, SiftError> {
+pub(crate) fn spine_init(cr: &mut CTwoPreaggCtx) -> Result<bool, SiftError> {
     unsafe {
         cr.sp.key_jexpr = [-1; TWO_MAX_KEYS];
         cr.sp.spine_jexpr = [-1; TWO_STAR_MAX_KEYS];
@@ -475,7 +475,7 @@ pub(crate) unsafe fn spine_init(cr: &mut CTwoPreaggCtx) -> Result<bool, SiftErro
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_two_preagg_spine_close(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
+pub fn sift_rs_two_preagg_spine_close(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
     unsafe {
         let mut res = Ok(());
         for j in 0..(cr.sp.njexpr.max(0) as usize) {
@@ -494,7 +494,7 @@ pub unsafe fn sift_rs_two_preagg_spine_close(cr: &mut CTwoPreaggCtx) -> Result<(
         res
     }
 }
-pub(super) unsafe fn alloc_probe_cache(
+pub(super) fn alloc_probe_cache(
     cx: Option<&sift_abi::HostMemCtx>,
 ) -> Result<core::ptr::NonNull<CTwoSpineProbeEntry>, SiftError> {
     unsafe { sift_f2pg_two_mcxt_alloc(cx, TWO_SPINE_CACHE_SLOTS * size_of::<CTwoSpineProbeEntry>(), 16, true) }

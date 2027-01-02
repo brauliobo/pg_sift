@@ -66,11 +66,7 @@ fn alloc_ge_le_preds(leaf: c_int, lo: i64, hi: i64) -> Result<ptr::NonNull<SiftC
         Ok(ptr::NonNull::from(&mut *preds))
     }
 }
-unsafe fn range_test(
-    in_r: &CSiftAggInput,
-    first: &[c_int],
-    r: &CSiftAggRange,
-) -> Result<Option<CSiftColPrune>, SiftError> {
+fn range_test(in_r: &CSiftAggInput, first: &[c_int], r: &CSiftAggRange) -> Result<Option<CSiftColPrune>, SiftError> {
     unsafe {
         let nb = r.nbounds.max(0) as usize;
         let preds = alloc_typed::<SiftColPred>(3 * nb, false)?;
@@ -89,7 +85,7 @@ unsafe fn range_test(
         Ok((n > 0).then_some(z))
     }
 }
-unsafe fn net_ways(
+fn net_ways(
     index: &HostRel,
     cr: &CSiftColRel,
     in_r: &CSiftAggInput,
@@ -154,7 +150,7 @@ unsafe fn net_ways(
         Ok(true)
     }
 }
-unsafe fn net_test(
+fn net_test(
     index: &HostRel,
     cr: &CSiftColRel,
     in_r: &CSiftAggInput,
@@ -174,7 +170,7 @@ unsafe fn net_test(
         Ok(Some(z))
     }
 }
-unsafe fn star_zone_tests_impl(
+fn star_zone_tests_impl(
     star: &SiftAggStarRun,
     schema: &SiftColSchema,
     first: &[c_int],
@@ -256,7 +252,7 @@ unsafe fn star_zone_tests_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn zone_tests_impl<'a>(
+pub(crate) fn zone_tests_impl<'a>(
     spec: &'a CSiftAggSpec,
     host: &HostRel,
     star: Option<&SiftAggStarRun>,

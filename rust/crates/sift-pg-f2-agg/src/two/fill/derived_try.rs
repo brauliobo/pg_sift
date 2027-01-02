@@ -42,7 +42,7 @@ use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 use sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_release;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::{PreaggSection, open_preagg};
-unsafe fn bind_payload(
+fn bind_payload(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     store: Option<ptr::NonNull<CSiftPreaggStored>>,
@@ -239,7 +239,7 @@ unsafe fn bind_payload(
     }
 }
 type TryGranFn = unsafe fn(&mut CTwoPreaggCtx, &GranuleOffer<'_>) -> Result<bool, SiftError>;
-unsafe fn bind_payload_cb(
+fn bind_payload_cb(
     ctx: &mut CTwoPreaggCtx,
     try_fn: Option<TryGranFn>,
     o: &GranuleOffer<'_>,
@@ -371,7 +371,7 @@ fn filter_month_day_spans_by_zone(
     }
     kept
 }
-unsafe fn two_try_combine_month_day(
+fn two_try_combine_month_day(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     try_fn: Option<TryGranFn>,
@@ -489,7 +489,7 @@ unsafe fn two_try_combine_month_day(
         res
     }
 }
-unsafe fn try_stored_elem(
+fn try_stored_elem(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     try_fn: Option<TryGranFn>,
@@ -524,7 +524,7 @@ unsafe fn try_stored_elem(
         Ok(false)
     }
 }
-pub(crate) unsafe fn two_preagg_bind_or_try_granule(
+pub(crate) fn two_preagg_bind_or_try_granule(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     try_fn: Option<TryGranFn>,
@@ -569,7 +569,7 @@ pub(crate) unsafe fn two_preagg_bind_or_try_granule(
         }
     }
 }
-pub(crate) unsafe fn two_preagg_bind_granule(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> Result<(), SiftError> {
-    let _ = unsafe { two_preagg_bind_or_try_granule(ctx, o, None)? };
+pub(crate) fn two_preagg_bind_granule(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> Result<(), SiftError> {
+    let _ = { two_preagg_bind_or_try_granule(ctx, o, None)? };
     Ok(())
 }

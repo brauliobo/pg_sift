@@ -23,7 +23,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_LEN;
-pub(crate) unsafe fn setup_derived(sr: &mut CAggScan<'_>, headerless: bool) -> Result<(), SiftError> {
+pub(crate) fn setup_derived(sr: &mut CAggScan<'_>, headerless: bool) -> Result<(), SiftError> {
     unsafe {
         let spec = &*sr.spec;
         let nd = spec.nderive.max(0) as usize;
@@ -80,7 +80,7 @@ pub(crate) unsafe fn setup_derived(sr: &mut CAggScan<'_>, headerless: bool) -> R
         Ok(())
     }
 }
-pub(crate) unsafe fn setup_pipe(sr: &mut CAggScan<'_>, headerless: bool) -> Result<(), SiftError> {
+pub(crate) fn setup_pipe(sr: &mut CAggScan<'_>, headerless: bool) -> Result<(), SiftError> {
     unsafe {
         let spec = &*sr.spec;
         let x = &*spec.ext;
@@ -163,7 +163,7 @@ pub(crate) unsafe fn setup_pipe(sr: &mut CAggScan<'_>, headerless: bool) -> Resu
         Ok(())
     }
 }
-pub(crate) unsafe fn planned_col_slots(s: &CAggScan<'_>) -> Result<c_int, SiftError> {
+pub(crate) fn planned_col_slots(s: &CAggScan<'_>) -> Result<c_int, SiftError> {
     unsafe {
         let spec = &*s.spec;
         let x = spec.ext;

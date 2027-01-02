@@ -41,10 +41,7 @@ const fn is_int_type(t: u32) -> bool {
 }
 use crate::preagg::core::pred::{vatt_is_json, vatt_is_member, vatt_leaf};
 #[inline]
-unsafe fn eval_const_pg(
-    spec: &CSiftAggSpec,
-    node: Option<&sift_abi::PgNode>,
-) -> Result<Option<(u64, bool)>, SiftError> {
+fn eval_const_pg(spec: &CSiftAggSpec, node: Option<&sift_abi::PgNode>) -> Result<Option<(u64, bool)>, SiftError> {
     let mut a = leaf::preaggregate::F2AggEvalConstOrRuntime::new(
         crate::common::host_arg(spec),
         node.map_or(ptr::null_mut(), |node| node.as_ptr()),
@@ -53,13 +50,13 @@ unsafe fn eval_const_pg(
     Ok(a.flag0.then_some((a.value0, a.flag1)))
 }
 #[inline]
-unsafe fn text_datum_pg(d: u64, check: bool) -> Result<(ptr::NonNull<c_char>, u32, bool), SiftError> {
+fn text_datum_pg(d: u64, check: bool) -> Result<(ptr::NonNull<c_char>, u32, bool), SiftError> {
     let mut a = leaf::primitives::AggJsonTextUnambiguous::new(4, d, check);
     pg_try(|eb| unsafe { a.call(eb) })?;
     let text = ptr::NonNull::new(a.arg0.cast()).ok_or_else(|| SiftError::invariant("missing text datum"))?;
     Ok((text, a.oid0, a.flag1))
 }
-unsafe fn lower_value(d: u64, dst: &mut SiftColValue) -> Result<Option<bool>, SiftError> {
+fn lower_value(d: u64, dst: &mut SiftColValue) -> Result<Option<bool>, SiftError> {
     unsafe {
         let (text, len, _) = text_datum_pg(d, false)?;
         let bytes = crate::guard::opt_slice(text.as_ptr().cast::<u8>(), len as usize);
@@ -78,13 +75,13 @@ unsafe fn lower_value(d: u64, dst: &mut SiftColValue) -> Result<Option<bool>, Si
     }
 }
 #[inline]
-unsafe fn collation_eq_ok(collid: u32) -> Result<bool, SiftError> {
+fn collation_eq_ok(collid: u32) -> Result<bool, SiftError> {
     let mut a = leaf::primitives::TextBytesEqual { oid1: collid, ..Default::default() };
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
 }
 #[inline]
-unsafe fn lookup_btree_op(typid: u32, opno: u32, allow_ne: bool) -> Result<Option<(c_int, u32, u32)>, SiftError> {
+fn lookup_btree_op(typid: u32, opno: u32, allow_ne: bool) -> Result<Option<(c_int, u32, u32)>, SiftError> {
     let mut a = leaf::primitives::AggQualPrivateStrategy3011::new(11, typid, opno, allow_ne);
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0.then_some((a.index0, a.oid0, a.oid1)))
@@ -101,7 +98,7 @@ fn rel_att(input: Option<&CSiftAggInput>, natts: c_int, varno: u32, varattno: i1
     if col < 0 { 0 } else { col + 1 }
 }
 #[inline]
-unsafe fn scalar_att_leaf(schema: &ScanSchema<'_>, att: c_int) -> c_int {
+fn scalar_att_leaf(schema: &ScanSchema<'_>, att: c_int) -> c_int {
     let Some(leaf) = schema.first_leaf(att) else { return -1 };
     let Some(d) = schema.def(leaf) else { return -1 };
     if d.lane != 0 || d.parent >= 0 || !unsafe { d.path_bytes() }.is_empty() || col_def_is_wide(d) { -1 } else { leaf }
@@ -124,7 +121,7 @@ fn json_leaf_def(cols: &[SiftColDef], attno: i16) -> Option<(c_int, &SiftColDef)
     let d = cols.get(leaf as usize)?;
     (d.parent < 0 && d.lane == 0 && !col_def_is_wide(d)).then_some((leaf, d))
 }
-unsafe fn extract_arr_pred<F>(
+fn extract_arr_pred<F>(
     d: u64,
     leaf: c_int,
     op: u32,
@@ -156,7 +153,7 @@ where
         Ok(Some(SiftColPred { col: leaf, op, nvals: m, vals, collid, exc_pass }))
     }
 }
-unsafe fn extract_iin_pred(
+fn extract_iin_pred(
     spec: &CSiftAggSpec,
     schema: &ScanSchema<'_>,
     in_p: Option<&CSiftAggInput>,
@@ -220,7 +217,7 @@ unsafe fn extract_iin_pred(
         }))
     }
 }
-unsafe fn extract_column_pred(
+fn extract_column_pred(
     spec: &CSiftAggSpec,
     schema: &ScanSchema<'_>,
     in_p: Option<&CSiftAggInput>,
@@ -307,7 +304,7 @@ unsafe fn extract_column_pred(
         Ok(Some(pred))
     }
 }
-unsafe fn json_leaf_value(
+fn json_leaf_value(
     d: &SiftColDef,
     base: c_int,
     vartype: u32,
@@ -347,7 +344,7 @@ unsafe fn json_leaf_value(
         Ok(false)
     }
 }
-unsafe fn extract_json_leaf_pred(
+fn extract_json_leaf_pred(
     spec: &CSiftAggSpec,
     schema: &SiftColSchema,
     ci: &CF2ZoneClauseInfo,
@@ -460,7 +457,7 @@ unsafe fn extract_json_leaf_pred(
         })
     }
 }
-pub(crate) unsafe fn agg_ext_preds<'a>(
+pub(crate) fn agg_ext_preds<'a>(
     spec: &'a CSiftAggSpec,
     rel: &HostRel,
     in_p: Option<&CSiftAggInput>,
@@ -495,7 +492,7 @@ pub(crate) unsafe fn agg_ext_preds<'a>(
         Ok(crate::guard::opt_slice(preds, n as usize))
     }
 }
-pub(crate) unsafe fn scan_set_ext_impl(
+pub(crate) fn scan_set_ext_impl(
     scan: &sift_abi::HostIndexScan,
     spec: &CSiftAggSpec,
     index: &HostRel,

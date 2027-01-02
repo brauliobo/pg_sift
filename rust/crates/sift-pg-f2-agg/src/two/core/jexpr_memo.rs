@@ -35,7 +35,7 @@ impl LookupDedupTable {
         Self { dim_ptr, pay_mask, done: vec![0u8; len], dedup_next: vec![0u32; len], dedup_mult: vec![0u32; len] }
     }
 
-    unsafe fn ensure_chain(&mut self, dim: &CSiftStarDim, head: u32) {
+    fn ensure_chain(&mut self, dim: &CSiftStarDim, head: u32) {
         let h = head as usize;
         if h == 0 || h >= self.done.len() || self.done[h] != 0 {
             return;
@@ -98,7 +98,7 @@ impl CtxJexprMemo {
         }
     }
 
-    unsafe fn ensure_lookup_dim(
+    fn ensure_lookup_dim(
         &mut self,
         d: usize,
         dim: &CSiftStarDim,
@@ -118,7 +118,9 @@ impl CtxJexprMemo {
             self.lookup_dedup[d] = Some(LookupDedupTable::new(dim_ptr, pay_mask, nrows));
         }
         let tbl = self.lookup_dedup[d].as_mut()?;
-        unsafe { tbl.ensure_chain(dim, head) };
+        {
+            tbl.ensure_chain(dim, head)
+        };
         Some(tbl)
     }
 }
@@ -213,7 +215,7 @@ fn jexpr_single_lookup_row(ctx: &CTwoPreaggCtx, jidx: usize) -> Option<usize> {
 }
 
 #[inline(always)]
-pub(crate) unsafe fn write_key_val(v: &mut CSiftVec, n: u32, val: &CTwoKeyValue) -> Result<(), SiftError> {
+pub(crate) fn write_key_val(v: &mut CSiftVec, n: u32, val: &CTwoKeyValue) -> Result<(), SiftError> {
     unsafe {
         let nu = n as usize;
         let vr = &mut *v;
@@ -234,7 +236,7 @@ pub(crate) struct EvalTwoJexprMemoArgs<'a0, 'a1, 'a2> {
     pub(crate) typid: u32,
 }
 
-pub(crate) unsafe fn eval_two_jexpr_memo_in(
+pub(crate) fn eval_two_jexpr_memo_in(
     memo: &mut CtxJexprMemo,
     EvalTwoJexprMemoArgs { ctx, o, grp, key_idx, jidx, v, n, typid }: EvalTwoJexprMemoArgs<'_, '_, '_>,
 ) -> Result<(), SiftError> {
@@ -283,7 +285,7 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
     }
 }
 
-pub(crate) unsafe fn lookup_init_mult_cached(
+pub(crate) fn lookup_init_mult_cached(
     memo: &mut CtxJexprMemo,
     ctx: &mut CTwoPreaggCtx,
     first: &[u32; TWO_STAR_MAX_DIMS],
@@ -397,7 +399,7 @@ impl PeriodRowCache {
         Self { rpay_mask: 0, cached_row: u32::MAX, valid: 0, vals: [CTwoKeyValue::default(); TWO_MAX_KEYS] }
     }
 
-    pub(crate) unsafe fn new(ctx: &CTwoPreaggCtx) -> Self {
+    pub(crate) fn new(ctx: &CTwoPreaggCtx) -> Self {
         let mut rpay_mask = 0u32;
         if ctx.range_dim >= 0 {
             let nkeys = unsafe { (&*ctx.outer_spec).keys.len() };
@@ -415,7 +417,7 @@ impl PeriodRowCache {
         self.rpay_mask != 0
     }
 
-    pub(crate) unsafe fn write_row(&mut self, ctx: &mut CTwoPreaggCtx, n: u32) -> Result<(), SiftError> {
+    pub(crate) fn write_row(&mut self, ctx: &mut CTwoPreaggCtx, n: u32) -> Result<(), SiftError> {
         if !ctx.has_period_row || self.rpay_mask == 0 {
             return Ok(());
         }

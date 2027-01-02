@@ -31,7 +31,7 @@ fn elem_or<T: Copy>(p: &[T], d: T) -> T {
     p.last().copied().unwrap_or(d)
 }
 #[inline]
-unsafe fn join_src_ncols(s: &JoinSrc) -> usize {
+fn join_src_ncols(s: &JoinSrc) -> usize {
     if !s.store.is_null() {
         unsafe { (*s.store).ncols.max(0) as usize }
     } else {
@@ -45,7 +45,7 @@ unsafe fn join_src_ncols(s: &JoinSrc) -> usize {
         }
     }
 }
-unsafe fn vet_row(v: &mut HeapVet, c: &mut Cursor) -> Result<bool, SiftError> {
+fn vet_row(v: &mut HeapVet, c: &mut Cursor) -> Result<bool, SiftError> {
     unsafe {
         let bv = crate::views::ScanBatchView::from_ref(&c.b, 0);
         let addr = bv.tid(c.row as usize).unwrap_or(0);
@@ -57,7 +57,7 @@ unsafe fn vet_row(v: &mut HeapVet, c: &mut Cursor) -> Result<bool, SiftError> {
         crate::stats::vis::vet_row(&mut v.vet, &mut c.guard, page, addr)
     }
 }
-unsafe fn cursor_advance(c: &mut Cursor) -> Result<bool, SiftError> {
+fn cursor_advance(c: &mut Cursor) -> Result<bool, SiftError> {
     unsafe {
         loop {
             let bv = crate::views::ScanBatchView::from_ref(&c.b, 0);
@@ -107,7 +107,7 @@ fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
         compare_sort_keys(&st.spec.sort_flags[..nk], &an[..nk], &av[..nk], &bn[..nk], &bv[..nk]) < 0
     }
 }
-unsafe fn cursor_start(s: &mut JoinSrc, part: ptr::NonNull<sift_abi::handles::SiftPart>) -> Result<(), SiftError> {
+fn cursor_start(s: &mut JoinSrc, part: ptr::NonNull<sift_abi::handles::SiftPart>) -> Result<(), SiftError> {
     unsafe {
         let c_ptr = alloc_typed_in::<Cursor>(s.run_cx, 1, true)?;
 
@@ -126,7 +126,7 @@ unsafe fn cursor_start(s: &mut JoinSrc, part: ptr::NonNull<sift_abi::handles::Si
         Ok(())
     }
 }
-unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
+fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
     unsafe {
         let cur_len = pg_list_len(s.run.cast::<sift_abi::PgList>().as_ref());
         if s.next_part == cur_len {
@@ -163,7 +163,7 @@ unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-unsafe fn merge_top(s: &mut JoinSrc) -> Result<Option<ptr::NonNull<Cursor>>, SiftError> {
+fn merge_top(s: &mut JoinSrc) -> Result<Option<ptr::NonNull<Cursor>>, SiftError> {
     unsafe {
         while s.nheap == 0 {
             if !run_refill(s)? {
@@ -173,7 +173,7 @@ unsafe fn merge_top(s: &mut JoinSrc) -> Result<Option<ptr::NonNull<Cursor>>, Sif
         ptr::NonNull::new(*s.heap_of).map(Some).ok_or_else(|| SiftError::invariant("missing scan heap head"))
     }
 }
-unsafe fn merge_pop(s: &mut JoinSrc) -> Result<(), SiftError> {
+fn merge_pop(s: &mut JoinSrc) -> Result<(), SiftError> {
     unsafe {
         let heap = opt_slice_mut(s.heap_of, s.nheap as usize);
         let Some(&top) = heap.first() else {
@@ -187,7 +187,7 @@ unsafe fn merge_pop(s: &mut JoinSrc) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn put_col(
+fn put_col(
     s: &JoinSrc,
     o: &mut SrcCols,
     i: usize,
@@ -273,7 +273,7 @@ unsafe fn put_col(
         Ok(())
     }
 }
-unsafe fn put_mask(o: &mut SrcCols, m: usize, cv: &CColView, r: usize, n: usize) {
+fn put_mask(o: &mut SrcCols, m: usize, cv: &CColView, r: usize, n: usize) {
     unsafe {
         if !elem_or(sift_pg_base::guard::opt_slice(cv.isnull, r + 1), true) {
             set_bit(opt_slice_mut(o.mvalid[m], o.words), n, true);
@@ -283,7 +283,7 @@ unsafe fn put_mask(o: &mut SrcCols, m: usize, cv: &CColView, r: usize, n: usize)
         }
     }
 }
-unsafe fn put_row_cols(
+fn put_row_cols(
     s: &JoinSrc,
     dst: &mut SrcCols,
     views: crate::views::ColumnViews<'_>,
@@ -304,7 +304,7 @@ unsafe fn put_row_cols(
         Ok(())
     }
 }
-unsafe fn batch_start(s: &mut JoinSrc) -> Result<(), SiftError> {
+fn batch_start(s: &mut JoinSrc) -> Result<(), SiftError> {
     unsafe {
         host_mcxt_reset(s.out.cx)?;
         for i in 0..(s.in_r.ncols.max(0) as usize) {
@@ -337,7 +337,7 @@ fn finish_out_vec(s: &mut JoinSrc, i: usize, n: usize) -> Result<(), SiftError> 
     s.vec[i] = unsafe { sift_pg_agg_exec::CSiftVec::from_parts(parts) }?;
     Ok(())
 }
-pub(super) unsafe fn batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
+pub(super) fn batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
     unsafe {
         let mut n = 0usize;
         batch_start(s)?;
@@ -366,7 +366,7 @@ pub(super) unsafe fn batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
         Ok(n as c_int)
     }
 }
-unsafe fn fill_granule(s: &mut JoinSrc, b: &sift_pg_f2_storage::host::CF2Batch) -> Result<(), SiftError> {
+fn fill_granule(s: &mut JoinSrc, b: &sift_pg_f2_storage::host::CF2Batch) -> Result<(), SiftError> {
     unsafe {
         let bv = crate::views::ScanBatchView::from_cf2(b, join_src_ncols(s));
         let bn = bv.n();
@@ -404,7 +404,7 @@ unsafe fn fill_granule(s: &mut JoinSrc, b: &sift_pg_f2_storage::host::CF2Batch) 
         Ok(())
     }
 }
-pub(super) unsafe fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
+pub(super) fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
     unsafe {
         while s.par_pos >= s.par_nrows {
             let Some((pref, g)) = morsel_next_impl(&mut s.par_cur, &*s.par) else { return Ok(0) };

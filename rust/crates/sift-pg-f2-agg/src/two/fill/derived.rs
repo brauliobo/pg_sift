@@ -36,7 +36,7 @@ pub(super) fn two_part_bind_worse(a: &CTwoPartBind, b: &CTwoPartBind) -> bool {
     a.cov_miss > b.cov_miss || (a.cov_miss == b.cov_miss && a.score >= b.score)
 }
 #[inline]
-pub(crate) unsafe fn two_preagg_read_rel<'a>(pb: &CTwoPartBind, o: &GranuleOffer<'a>) -> &'a HostRel {
+pub(crate) fn two_preagg_read_rel<'a>(pb: &CTwoPartBind, o: &GranuleOffer<'a>) -> &'a HostRel {
     unsafe {
         if let Some(part) = pb.derived.as_ref() {
             &*part.source.cast()
@@ -74,7 +74,7 @@ fn outputs_match(u: &CTwoUnRun, ext: &CSiftTwoExtPlan, o: &GranuleOffer<'_>, h: 
         )
     }
 }
-unsafe fn quals_match(
+fn quals_match(
     lctx: &mut CSiftDerivedListBindCtx,
     index: &HostRel,
     dlp: &SiftDerivedListPart,
@@ -127,7 +127,7 @@ unsafe fn quals_match(
         Ok(matched)
     }
 }
-pub(crate) unsafe fn derived_list_matches_lctx(
+pub(crate) fn derived_list_matches_lctx(
     lctx: &mut CSiftDerivedListBindCtx,
     o: &GranuleOffer<'_>,
     source: &HostRel,
@@ -151,7 +151,7 @@ pub(crate) unsafe fn derived_list_matches_lctx(
             && quals_match(lctx, source, dlp, ext.dead_lookup.plan.static_quals.cast::<PgList>().as_ref())?)
     }
 }
-pub(crate) unsafe fn derived_list_bind_part_rs(
+pub(crate) fn derived_list_bind_part_rs(
     lctx: &mut CSiftDerivedListBindCtx,
     o: &GranuleOffer<'_>,
     source: &HostRel,
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_rs_derived_list_bind_part(
     }
 }
 /// Puts the stored cubes that serve the run best first.
-pub(crate) unsafe fn sort_stored(cr: &CTwoPreaggCtx) -> Result<(), SiftError> {
+pub(crate) fn sort_stored(cr: &CTwoPreaggCtx) -> Result<(), SiftError> {
     unsafe {
         let (u, outer, spec, is_text) =
             (&*cr.u, &*cr.outer_spec, &*cr.inner_spec, |typid| agg_class(typid) == TWO_SAGG_C_TEXT);
@@ -265,7 +265,7 @@ pub(crate) unsafe fn sort_stored(cr: &CTwoPreaggCtx) -> Result<(), SiftError> {
         )
     }
 }
-pub(crate) unsafe fn open_stored(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
+pub(crate) fn open_stored(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
     unsafe {
         let ur = &*cr.u;
         let gleaf = (&*ur.x).elem.group_leaf;
@@ -311,7 +311,7 @@ pub(crate) unsafe fn open_stored(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError
         sort_stored(cr)
     }
 }
-pub(crate) unsafe fn close_validations_rs(validations: Option<&PgList>) -> Result<(), SiftError> {
+pub(crate) fn close_validations_rs(validations: Option<&PgList>) -> Result<(), SiftError> {
     let Some(validations) = validations else { return Ok(()) };
     unsafe {
         for vp in sift_pg_base::pg::ast::list_iter_ptr::<CTwoLookupValidation>(ptr::from_ref(validations).cast()) {
@@ -321,7 +321,7 @@ pub(crate) unsafe fn close_validations_rs(validations: Option<&PgList>) -> Resul
         Ok(())
     }
 }
-pub(super) unsafe fn detach_derived_cubes(ctx: &mut CTwoPreaggCtx, clear_list: bool) -> Result<(), SiftError> {
+pub(super) fn detach_derived_cubes(ctx: &mut CTwoPreaggCtx, clear_list: bool) -> Result<(), SiftError> {
     unsafe {
         let mut release_res = Ok(());
         if !ctx.derived_cubes.is_null() {
@@ -348,7 +348,7 @@ pub(super) unsafe fn detach_derived_cubes(ctx: &mut CTwoPreaggCtx, clear_list: b
         release_res
     }
 }
-pub(crate) unsafe fn close_stored(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
+pub(crate) fn close_stored(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
     unsafe {
         let mut res = match cr.list_bind.as_ref() {
             Some(lb) => close_validations_rs(lb.validations.as_ref()),
@@ -372,7 +372,7 @@ pub(crate) unsafe fn close_stored(cr: &mut CTwoPreaggCtx) -> Result<(), SiftErro
         res
     }
 }
-pub(crate) unsafe fn sift_derived_list_elem_leaf(
+pub(crate) fn sift_derived_list_elem_leaf(
     u: Option<&CTwoUnRun>,
     ext_r: Option<&CSiftTwoExtPlan>,
     o: &GranuleOffer<'_>,
@@ -437,7 +437,7 @@ pub unsafe extern "C" fn sift_derived_list_gran_ok(
         true
     }
 }
-pub(crate) unsafe fn derived_list_granule_current_rs(
+pub(crate) fn derived_list_granule_current_rs(
     lctx: &mut CSiftDerivedListBindCtx,
     lookup: Option<&mut SiftDerivedListPart>,
     o: &GranuleOffer<'_>,

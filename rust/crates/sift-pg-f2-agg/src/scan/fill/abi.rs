@@ -133,7 +133,7 @@ pub struct F2ScanBatch {
     pub load_ctx: *mut c_void,
 }
 impl F2ScanBatch {
-    pub(crate) unsafe fn columns(&self, ncols: usize) -> ColumnViews<'_> {
+    pub(crate) fn columns(&self, ncols: usize) -> ColumnViews<'_> {
         unsafe { sift_pg_base::guard::opt_slice(self.views.cast(), ncols) }
     }
 }
@@ -178,7 +178,7 @@ impl<'a> ScanSchema<'a> {
     pub fn new(schema: Option<&'a SiftColSchema>, first: &'a [c_int]) -> Self {
         Self { schema, first: Some(first) }
     }
-    pub(crate) unsafe fn from_store(store: &sift_pg_table::types::CSiftF2Store) -> Self {
+    pub(crate) fn from_store(store: &sift_pg_table::types::CSiftF2Store) -> Self {
         unsafe {
             Self::new(
                 store.schema.cast::<SiftColSchema>().as_ref(),
@@ -186,7 +186,7 @@ impl<'a> ScanSchema<'a> {
             )
         }
     }
-    pub(crate) unsafe fn from_meta(meta: &super::pg_scan::CF2ScanRelMeta) -> Self {
+    pub(crate) fn from_meta(meta: &super::pg_scan::CF2ScanRelMeta) -> Self {
         unsafe { Self::new(meta.schema.as_ref(), sift_pg_base::guard::opt_slice(meta.first.add(1), meta.natts)) }
     }
     pub fn first_leaf(&self, attno: c_int) -> Option<c_int> {
@@ -294,7 +294,7 @@ impl<'a> CAggScan<'a> {
 
     /// # Safety
     /// The statistics belong to this scan and stay writable throughout its lifetime.
-    pub unsafe fn init_at<'m>(
+    pub fn init_at<'m>(
         slot: &'m mut core::mem::MaybeUninit<Self>,
         spec: &'a CSiftAggSpec,
         stats: Option<NonNull<CSiftAggScanStats>>,
@@ -313,7 +313,7 @@ impl<'a> CAggScan<'a> {
     ///
     /// # Safety
     /// The current memory context outlives the reads of the new spec.
-    pub(crate) unsafe fn drop_scope_weights(&mut self) -> Result<&'a CSiftAggSpec, sift_host::SiftError> {
+    pub(crate) fn drop_scope_weights(&mut self) -> Result<&'a CSiftAggSpec, sift_host::SiftError> {
         let mut unit = *self.spec;
         unit.scope_weights = core::ptr::null();
         let copy = sift_pg_base::pg::mem::alloc_typed::<CSiftAggSpec>(1, false)?;
@@ -382,7 +382,7 @@ pub(crate) fn mark_raise_bit(raises: &mut RaiseMask, i: usize) {
     mask[i >> 6] |= 1u64 << (i & 63);
 }
 #[inline]
-pub(crate) unsafe fn fill_scan_tidvec(
+pub(crate) fn fill_scan_tidvec(
     s: &mut CAggScan<'_>,
     tid: &[u64],
     off: usize,

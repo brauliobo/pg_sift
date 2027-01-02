@@ -21,12 +21,12 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_WORDS;
 #[inline]
-unsafe fn bq_filter_batch(bq: &sift_abi::handles::SiftAggBoolQual, s: &mut CAggScan<'_>) -> Result<(), SiftError> {
+fn bq_filter_batch(bq: &sift_abi::handles::SiftAggBoolQual, s: &mut CAggScan<'_>) -> Result<(), SiftError> {
     sift_pg_base::pg::error::pg_try(|eb| unsafe {
         leaf::preaggregate::agg_bq_filter(bq.as_ptr().cast(), (&raw mut s.bs).cast(), eb)
     })
 }
-unsafe fn fill_stage_cols(
+fn fill_stage_cols(
     sr: &mut CAggScan<'_>,
     stage: u8,
     views: ColumnViews<'_>,
@@ -62,7 +62,7 @@ unsafe fn fill_stage_cols(
         Ok(())
     }
 }
-unsafe fn gate_raises_impl(sr: &mut CAggScan<'_>, raises: &mut [super::RaiseMask]) -> Result<(), SiftError> {
+fn gate_raises_impl(sr: &mut CAggScan<'_>, raises: &mut [super::RaiseMask]) -> Result<(), SiftError> {
     unsafe {
         let all = sr.bs;
         let res = (|| -> Result<(), SiftError> {
@@ -104,7 +104,7 @@ unsafe fn gate_raises_impl(sr: &mut CAggScan<'_>, raises: &mut [super::RaiseMask
         res
     }
 }
-pub(crate) unsafe fn pipe_raises_impl(
+pub(crate) fn pipe_raises_impl(
     sr: &mut CAggScan<'_>,
     views: ColumnViews<'_>,
     tid: &[u64],
@@ -115,7 +115,7 @@ pub(crate) unsafe fn pipe_raises_impl(
     if n < 0 {
         return Ok(());
     }
-    unsafe {
+    {
         let all = sr.bs;
         let mut gone = [0u64; VEC_WORDS];
         let nw = (n as usize).div_ceil(64).min(VEC_WORDS);
@@ -141,7 +141,7 @@ pub(crate) unsafe fn pipe_raises_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn fold_prepare_impl(
+pub(crate) fn fold_prepare_impl(
     sr: &mut CAggScan<'_>,
     views: ColumnViews<'_>,
     score: &[f32],
@@ -334,7 +334,7 @@ pub(crate) unsafe fn fold_prepare_impl(
         Ok(sr.bs.n_active > 0)
     }
 }
-pub(crate) unsafe fn refuse_nans_impl(sr: &CAggScan<'_>) -> Result<(), SiftError> {
+pub(crate) fn refuse_nans_impl(sr: &CAggScan<'_>) -> Result<(), SiftError> {
     unsafe {
         for c in &*sr.cols {
             if !c.lane

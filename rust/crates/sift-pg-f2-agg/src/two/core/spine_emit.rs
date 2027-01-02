@@ -38,14 +38,14 @@ use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 #[inline]
-pub(crate) unsafe fn set_valid_bit(v: &mut CSiftVec, row: u32) {
+pub(crate) fn set_valid_bit(v: &mut CSiftVec, row: u32) {
     let valid = v.valid_mut_ptr();
     let wi = (row as usize) >> 6;
     if let Some(w) = unsafe { opt_slice_mut(valid, wi + 1) }.get_mut(wi) {
         *w |= 1u64 << (row & 63);
     }
 }
-pub(crate) unsafe fn sift_two_put_int(v: Option<&mut CSiftVec>, n: u32, x: i64) -> Result<(), SiftError> {
+pub(crate) fn sift_two_put_int(v: Option<&mut CSiftVec>, n: u32, x: i64) -> Result<(), SiftError> {
     let Some(vr) = v else {
         return Ok(());
     };
@@ -56,7 +56,7 @@ pub(crate) unsafe fn sift_two_put_int(v: Option<&mut CSiftVec>, n: u32, x: i64) 
     }
     Ok(())
 }
-pub(crate) unsafe fn two_preagg_put_attr_val(
+pub(crate) fn two_preagg_put_attr_val(
     o: &GranuleOffer<'_>,
     pb: &CTwoPartBind,
     grp: &CSiftPreaggGroupHdr,
@@ -92,7 +92,7 @@ pub(crate) unsafe fn two_preagg_put_attr_val(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_two_put_payload(
+pub(crate) fn sift_two_put_payload(
     dim: Option<StarDimView<'_>>,
     row1: u32,
     pay: c_int,
@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_two_put_payload(
         Ok(())
     }
 }
-pub(crate) unsafe fn two_preagg_bind_jexpr_part(
+pub(crate) fn two_preagg_bind_jexpr_part(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -161,7 +161,7 @@ pub(crate) unsafe fn two_preagg_bind_jexpr_part(
         Ok(true)
     }
 }
-pub(crate) unsafe fn two_preagg_verify_jexpr_gran(
+pub(crate) fn two_preagg_verify_jexpr_gran(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
 ) -> Result<bool, sift_host::SiftError> {
@@ -194,7 +194,7 @@ pub(crate) unsafe fn two_preagg_verify_jexpr_gran(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn eval_two_jexpr(
+pub(super) fn eval_two_jexpr(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     grp: &CSiftPreaggGroupHdr,
@@ -262,7 +262,7 @@ pub(super) unsafe fn eval_two_jexpr(
         )
     }
 }
-pub(crate) unsafe fn two_preagg_put_month_key(
+pub(crate) fn two_preagg_put_month_key(
     ctx: &CTwoPreaggCtx,
     grp: &CSiftPreaggGroupHdr,
     v: Option<&mut CSiftVec>,
@@ -300,7 +300,7 @@ pub(crate) unsafe fn two_preagg_put_month_key(
         sift_two_put_int(v, n, val)
     }
 }
-pub unsafe fn sift_rs_two_preagg_const_keys(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
+pub fn sift_rs_two_preagg_const_keys(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
     unsafe {
         let ext_p = cr.ext;
         let Some(ext) = ext_p.as_ref() else {
@@ -341,7 +341,7 @@ pub unsafe fn sift_rs_two_preagg_const_keys(cr: &mut CTwoPreaggCtx) -> Result<()
         Ok(())
     }
 }
-pub(crate) unsafe fn two_preagg_put_ext_keys(
+pub(crate) fn two_preagg_put_ext_keys(
     ctx: &mut CTwoPreaggCtx,
     memo: &mut CtxJexprMemo,
     o: &GranuleOffer<'_>,
@@ -510,7 +510,7 @@ fn extract_spine_key(
         }
     }
 }
-pub(crate) unsafe fn two_preagg_probe_spine(
+pub(crate) fn two_preagg_probe_spine(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     grp: &CSiftPreaggGroupHdr,
@@ -580,7 +580,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
         body_res.and(end_res)
     }
 }
-pub(crate) unsafe fn two_preagg_probe_spine_cached(
+pub(crate) fn two_preagg_probe_spine_cached(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     grp: &CSiftPreaggGroupHdr,

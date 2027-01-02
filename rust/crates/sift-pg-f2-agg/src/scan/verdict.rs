@@ -14,7 +14,7 @@ pub struct CSiftF2RowWin {
     pub fwd: bool,
     pub end: u16,
 }
-pub unsafe fn sift_f2_row_verdict(
+pub fn sift_f2_row_verdict(
     schema: &SiftColSchema,
     s: &sift_abi::HostF2Scan,
     views: &[CColView],
@@ -42,11 +42,11 @@ pub unsafe fn sift_f2_row_verdict(
         all
     })
 }
-pub unsafe fn sift_f2_scan_window(s: &sift_abi::HostF2Scan, rows: &mut [u64]) -> u32 {
+pub fn sift_f2_scan_window(s: &sift_abi::HostF2Scan, rows: &mut [u64]) -> u32 {
     if rows.is_empty() {
         return 0;
     }
-    let window = unsafe { &ScanState::of(s).rowwin };
+    let window = { &ScanState::of(s).rowwin };
     let CSiftF2RowWin { lo, hi, keep, fwd, .. } = window.get();
     let cut = RowWindow { lo, hi, keep, forward: fwd }.narrow(rows);
     window.set(CSiftF2RowWin { end: cut.end, ..window.get() });

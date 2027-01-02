@@ -30,7 +30,7 @@ use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
 ///
 /// # Safety
 /// `cr` is a prepared run and `list` lives as long as it.
-unsafe fn in_values(cr: &mut CTwoPreaggCtx, k: usize, list: &[SiftColValue]) -> Result<Option<CTwoStarIn>, SiftError> {
+fn in_values(cr: &mut CTwoPreaggCtx, k: usize, list: &[SiftColValue]) -> Result<Option<CTwoStarIn>, SiftError> {
     unsafe {
         if cr.star_in.is_null() {
             let npred = (&*cr.u).ps.npred.max(1) as usize;
@@ -98,11 +98,7 @@ fn mark_dim(mask: &mut u16, d: c_int, ndims: usize) {
         *mask |= 1u16 << (d as u32);
     }
 }
-pub(crate) unsafe fn compute_arm_proj_masks(
-    ctx: &CTwoPreaggCtx,
-    cd: &CSiftPreaggCubeDesc,
-    rows_pass: bool,
-) -> ProjMasks {
+pub(crate) fn compute_arm_proj_masks(ctx: &CTwoPreaggCtx, cd: &CSiftPreaggCubeDesc, rows_pass: bool) -> ProjMasks {
     unsafe {
         let ndims = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let nmeas = usize::from(cd.nmeasures).min(16);
@@ -211,7 +207,7 @@ pub(crate) unsafe fn compute_arm_proj_masks(
         m
     }
 }
-pub(crate) unsafe fn merge_shared_proj_masks(
+pub(crate) fn merge_shared_proj_masks(
     ctx: &CTwoPreaggCtx,
 
     target_cube: c_int,
@@ -240,7 +236,7 @@ pub(crate) unsafe fn merge_shared_proj_masks(
         }
     }
 }
-unsafe fn apply_range_dim_spans(
+fn apply_range_dim_spans(
     ctx: &CTwoPreaggCtx,
     cd: &CSiftPreaggCubeDesc,
     spec: &mut SiftPreaggReadSpec,
@@ -363,7 +359,7 @@ pub(crate) fn spec_key(cd: &CSiftPreaggCubeDesc, spec: &SiftPreaggReadSpec) -> u
         h | 1
     }
 }
-pub(crate) unsafe fn two_preagg_star_read_spec(
+pub(crate) fn two_preagg_star_read_spec(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cdr: &CSiftPreaggCubeDesc,

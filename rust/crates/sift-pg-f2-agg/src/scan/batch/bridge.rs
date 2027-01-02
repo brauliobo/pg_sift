@@ -248,7 +248,7 @@ pub(crate) fn agg_in_vec_parts(
     }
     parts
 }
-pub(crate) unsafe fn morsel_next_impl<'a>(
+pub(crate) fn morsel_next_impl<'a>(
     c: &mut CF2MorselCursor,
     par: &'a CSiftSourceParState,
 ) -> Option<(&'a CSiftParPartRef, u32)> {
@@ -298,7 +298,7 @@ fn alloc_bm(cx: &HostMemCtx) -> Result<ptr::NonNull<u64>, SiftError> {
     )
     .ok_or_else(|| SiftError::invariant("missing batch bitmap"))
 }
-pub(super) unsafe fn load_run_zones(s: &CF2Src, r: &mut F2Run, owner: &HostMemCtx) -> Result<(), SiftError> {
+pub(super) fn load_run_zones(s: &CF2Src, r: &mut F2Run, owner: &HostMemCtx) -> Result<(), SiftError> {
     unsafe {
         let nb = s.quals.nbounds.max(0) as usize;
         r.zones = alloc_typed_in::<*mut SiftZone>(owner.as_ptr(), nb.max(1), true)?.cast();
@@ -313,7 +313,7 @@ pub(super) unsafe fn load_run_zones(s: &CF2Src, r: &mut F2Run, owner: &HostMemCt
         Ok(())
     }
 }
-pub(super) unsafe fn granule_skipped(s: &CF2Src, r: &F2Run, g: u32) -> bool {
+pub(super) fn granule_skipped(s: &CF2Src, r: &F2Run, g: u32) -> bool {
     unsafe {
         let part = &*r.part;
         let gu = g as usize;
@@ -336,7 +336,7 @@ pub(super) unsafe fn granule_skipped(s: &CF2Src, r: &F2Run, g: u32) -> bool {
         })
     }
 }
-unsafe fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
+fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
     unsafe {
         let c = &*s.c;
         let (f, schema) = (&*c.f, &*c.schema);
@@ -396,13 +396,13 @@ unsafe fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
         res.map(|_| ())
     }
 }
-pub(crate) unsafe fn eval_entry_meets_keys(s: &CF2Src, e: &CSiftPartitionEntry) -> bool {
+pub(crate) fn eval_entry_meets_keys(s: &CF2Src, e: &CSiftPartitionEntry) -> bool {
     unsafe { s.possible && sift_f2_entry_overlaps(e, &*s.keys.as_ptr().cast()) }
 }
-pub(crate) unsafe fn eval_part_meets_keys(s: &CF2Src, d: &CSiftPartDesc) -> bool {
+pub(crate) fn eval_part_meets_keys(s: &CF2Src, d: &CSiftPartDesc) -> bool {
     unsafe { s.possible && sift_f2_part_overlaps(ptr::from_ref(d).cast(), s.keys.as_ptr().cast()) }
 }
-pub(crate) unsafe fn eval_slab_wanted(s: &CF2Src, tv: &CSiftPartTailView) -> bool {
+pub(crate) fn eval_slab_wanted(s: &CF2Src, tv: &CSiftPartTailView) -> bool {
     unsafe {
         if !s.possible {
             return false;
@@ -414,7 +414,7 @@ pub(crate) unsafe fn eval_slab_wanted(s: &CF2Src, tv: &CSiftPartTailView) -> boo
     }
 }
 
-unsafe fn leaves_of(s: &mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
+fn leaves_of(s: &mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
     unsafe {
         let schema = &*r.schema;
         let defs = schema.cols();
@@ -458,7 +458,7 @@ unsafe fn leaves_of(s: &mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
         };
     }
 }
-unsafe fn time_window_init(s: &mut CF2Src) {
+fn time_window_init(s: &mut CF2Src) {
     unsafe {
         let f = &*(&*s.c).f;
         for b in 0..(s.quals.nbounds.max(0) as usize) {
@@ -478,7 +478,7 @@ unsafe fn time_window_init(s: &mut CF2Src) {
         }
     }
 }
-pub(crate) unsafe fn eval_new_impl<'a>(
+pub(crate) fn eval_new_impl<'a>(
     cx: &'a HostMemCtx,
     c: &mut CF2AggCtx,
     in_p: &CSiftAggInput,
@@ -526,13 +526,8 @@ pub(crate) unsafe fn eval_new_impl<'a>(
         Ok(s)
     }
 }
-pub(crate) unsafe fn eval_rows_impl(
-    s: &mut CF2Src,
-    g: &CF2AggGran,
-    cand: &[u64],
-    pass: &mut [u64],
-) -> Result<u32, SiftError> {
-    unsafe {
+pub(crate) fn eval_rows_impl(s: &mut CF2Src, g: &CF2AggGran, cand: &[u64], pass: &mut [u64]) -> Result<u32, SiftError> {
+    {
         let mut total = 0u32;
         let cand_s = cand;
         let pass_s = &mut *pass;

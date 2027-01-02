@@ -9,7 +9,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr;
 use sift_pg_f2_storage::host::GranuleOffer;
-unsafe fn entity_scan_pk_eq(
+fn entity_scan_pk_eq(
     mut ps: Option<core::ptr::NonNull<sift_pg_sys::pg::PlanState>>,
     mut pslot: i16,
     h: &SiftDerivedListHdr,
@@ -61,7 +61,7 @@ unsafe fn entity_scan_pk_eq(
         Ok(false)
     }
 }
-unsafe fn base_pair_matches(
+fn base_pair_matches(
     ps: Option<core::ptr::NonNull<sift_pg_sys::pg::PlanState>>,
     kslot: i16,
     pslot: i16,
@@ -110,7 +110,7 @@ unsafe fn base_pair_matches(
         }
     }
 }
-unsafe fn entity_key_matches(
+fn entity_key_matches(
     u: &CTwoUnRun,
     ext: &CSiftTwoExtPlan,
     o: &GranuleOffer<'_>,
@@ -188,7 +188,7 @@ unsafe fn entity_key_matches(
         Ok(false)
     }
 }
-pub(crate) unsafe fn two_preagg_derived_keys_match(
+pub(crate) fn two_preagg_derived_keys_match(
     u: &CTwoUnRun,
     ext: &CSiftTwoExtPlan,
     o: &GranuleOffer<'_>,

@@ -53,7 +53,7 @@ impl crate::two::core::abi::CTwoPullSpec {
             coverage.map_or((ptr::null(), 0, ptr::null()), |c| (c.skip.as_ptr(), c.count, c.plan.as_ptr().cast()));
     }
 }
-pub(crate) unsafe fn sift_r3_pg_preagg_cover_parts(
+pub(crate) fn sift_r3_pg_preagg_cover_parts(
     heap: Option<&HostRel>,
     base: &HostRel,
     snap: Option<&sift_abi::HostSnap>,
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut HostRel) ->
 fn agg_class_i32(typid: u32) -> bool {
     matches!(typid, 21 | 23 | 1082) // INT2OID, INT4OID, DATEOID
 }
-pub(crate) unsafe fn sift_r3_pg_two_preagg_ctx_init(
+pub(crate) fn sift_r3_pg_two_preagg_ctx_init(
     state: &mut CTwoPreaggCtx,
     run: &mut CTwoUnRun,
     outer: &CSiftAggSpec,
@@ -571,7 +571,7 @@ pub(crate) unsafe fn sift_r3_pg_two_preagg_ctx_init(
         Ok(true)
     }
 }
-pub unsafe fn sift_r3_pg_two_preagg_ctx_finish(state: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
+pub fn sift_r3_pg_two_preagg_ctx_finish(state: &mut CTwoPreaggCtx) -> Result<(), SiftError> {
     unsafe {
         crate::two::core::jexpr_memo::two_preagg_jexpr_memo_clear(state);
         let mut result = close_stored(state);
@@ -585,7 +585,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_finish(state: &mut CTwoPreaggCtx) -> Res
     }
 }
 /* ---- C -> Rust callback handlers routed from sift_r3_rs_cb_dispatch ---- */
-pub(crate) unsafe fn f2as_ord_release_rs(arg: &mut OrderedScan) {
+pub(crate) fn f2as_ord_release_rs(arg: &mut OrderedScan) {
     unsafe {
         let os = &mut *arg;
         os.mat_valid = false;
@@ -598,7 +598,7 @@ pub(crate) unsafe fn f2as_ord_release_rs(arg: &mut OrderedScan) {
         os.ncur = 0;
     }
 }
-pub(crate) unsafe fn f2as_pin_slot_release_rs(arg: &mut CF2AggPart) {
+pub(crate) fn f2as_pin_slot_release_rs(arg: &mut CF2AggPart) {
     unsafe {
         let part = &mut *arg;
         let pin = part.pin;
@@ -607,7 +607,7 @@ pub(crate) unsafe fn f2as_pin_slot_release_rs(arg: &mut CF2AggPart) {
         }
     }
 }
-pub(crate) unsafe fn f2as_sort_put_key_rs(scan_state: &ScanState, key: u64) {
+pub(crate) fn f2as_sort_put_key_rs(scan_state: &ScanState, key: u64) {
     unsafe {
         let (put, sort) = (scan_state.put.get(), scan_state.sort.get());
         pg_global::result(|| {

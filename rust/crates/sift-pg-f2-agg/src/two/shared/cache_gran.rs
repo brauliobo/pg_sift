@@ -26,7 +26,7 @@ use std::rc::Rc;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-pub(crate) unsafe fn two_preagg_shared_sel_get(
+pub(crate) fn two_preagg_shared_sel_get(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -79,7 +79,7 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
         Ok(Some(s))
     }
 }
-pub(crate) unsafe fn two_preagg_shared_comp_get(
+pub(crate) fn two_preagg_shared_comp_get(
     ctx: &CTwoPreaggCtx,
     _o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -142,7 +142,7 @@ pub(crate) unsafe fn two_preagg_shared_comp_get(
         Ok(Some(sc))
     }
 }
-unsafe fn two_preagg_shared_dim_get(
+fn two_preagg_shared_dim_get(
     ctx: &CTwoPreaggCtx,
     cd: &CSiftPreaggCubeDesc,
     gran: &CPreaggGran,
@@ -240,7 +240,7 @@ unsafe fn two_preagg_shared_dim_get(
         Some(sd)
     }
 }
-pub(crate) unsafe fn two_preagg_shared_dist_get(
+pub(crate) fn two_preagg_shared_dist_get(
     ctx: &CTwoPreaggCtx,
     cd: &CSiftPreaggCubeDesc,
     gran: &CPreaggGran,
@@ -329,7 +329,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         Ok(Some(sd))
     }
 }
-pub(crate) unsafe fn two_preagg_shared_attach_dims(
+pub(crate) fn two_preagg_shared_attach_dims(
     ctx: &CTwoPreaggCtx,
     f: &mut TwoFoldGran,
     cd: &CSiftPreaggCubeDesc,
@@ -419,7 +419,7 @@ fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPreaggStore
         false
     }
 }
-pub(crate) unsafe fn two_preagg_prune_stored_static(ctx: &mut CTwoPreaggCtx, host: Option<&sift_abi::HostRel>) -> bool {
+pub(crate) fn two_preagg_prune_stored_static(ctx: &mut CTwoPreaggCtx, host: Option<&sift_abi::HostRel>) -> bool {
     if ctx.stored.is_null() {
         return true;
     }

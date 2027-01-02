@@ -33,7 +33,7 @@ use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-unsafe fn zone_key_ok(
+fn zone_key_ok(
     bind: &crate::preagg::elem::CSiftPreaggPredBind,
     o: &GranuleOffer<'_>,
     phys: c_int,
@@ -74,7 +74,7 @@ unsafe fn zone_key_ok(
         Ok(false)
     }
 }
-pub(crate) unsafe fn two_preagg_build_comp_index(
+pub(crate) fn two_preagg_build_comp_index(
     pb: &CTwoPartBind,
     cd: &CSiftPreaggCubeDesc,
     comp_gran: &CPreaggGran,
@@ -97,7 +97,7 @@ pub(crate) unsafe fn two_preagg_build_comp_index(
     }
     Ok(())
 }
-unsafe fn cell_shift_safe(
+fn cell_shift_safe(
     ctx: &mut CTwoPreaggCtx,
     cd: &CSiftPreaggCubeDesc,
     grp: &CSiftPreaggGroupHdr,
@@ -135,7 +135,7 @@ unsafe fn cell_shift_safe(
         true
     }
 }
-pub(crate) unsafe fn two_preagg_verify_ext_gran(
+pub(crate) fn two_preagg_verify_ext_gran(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -324,7 +324,7 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
         Ok(true)
     }
 }
-unsafe fn lookup_head(
+fn lookup_head(
     dim: &CSiftStarDim,
     bind: &CTwoLookupKey,
     o: &GranuleOffer<'_>,
@@ -354,7 +354,7 @@ unsafe fn lookup_head(
         sift_star_probe_i64(dim, key, valid)
     }
 }
-pub(crate) unsafe fn two_preagg_entity_gran_ok(
+pub(crate) fn two_preagg_entity_gran_ok(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
 ) -> Result<bool, sift_host::SiftError> {
@@ -398,7 +398,7 @@ pub(crate) fn two_preagg_lookup_rows(
         true
     }
 }
-unsafe fn lookup_row_mult_dim(dim: &CSiftStarDim, r: u32, pay_mask: u32) -> u32 {
+fn lookup_row_mult_dim(dim: &CSiftStarDim, r: u32, pay_mask: u32) -> u32 {
     let rows = unsafe { dim.rows() };
     lookup_row_mult(dim.unique_keys, rows.links(), r, pay_mask, |a, b, mask| {
         rows.same_payload(a as usize, b as usize, mask)
@@ -453,7 +453,7 @@ pub(crate) fn two_preagg_lookup_next(ctx: &mut CTwoPreaggCtx, first: &[u32; TWO_
         }
     }
 }
-pub(crate) unsafe fn two_preagg_comp_count(
+pub(crate) fn two_preagg_comp_count(
     pb: &CTwoPartBind,
     ix: &CTwoCompIndex,
     stored: crate::preagg::cells::view::StoredCell<'_>,
@@ -494,7 +494,7 @@ pub(crate) fn two_preagg_compile_bin_mask(cd: &CSiftPreaggCubeDesc, bp: &CSiftTw
     let want = if bp.want_nonnull { 31 } else { 63 };
     unsafe { sift_f2_unnest_bin_mask(cd.bin_cut.as_ptr(), bp as *const CSiftTwoBinPred, want, mask_out) }
 }
-pub(crate) unsafe fn two_preagg_verify_month_unit(
+pub(crate) fn two_preagg_verify_month_unit(
     ctx: &mut CTwoPreaggCtx,
     cd: &CSiftPreaggCubeDesc,
     gran: &CPreaggGran,

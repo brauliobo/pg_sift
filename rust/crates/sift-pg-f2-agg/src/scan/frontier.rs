@@ -29,7 +29,7 @@ use sift_pg_f2_storage::storage::meta::key_marks::HeldKeyMarks;
 use sift_pg_f2_storage::storage::meta::key_plan_probe::sift_key_plan_overlaps;
 use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 use sift_pg_f2_storage::storage::part::prune::sift_f2_time_window_leaf;
-pub(crate) unsafe fn frontier_bound(state: &ScanState) -> (Option<ptr::NonNull<CSiftF2Bound>>, c_int) {
+pub(crate) fn frontier_bound(state: &ScanState) -> (Option<ptr::NonNull<CSiftF2Bound>>, c_int) {
     unsafe {
         let leaf = if state.sink_leaves.get().is_null() {
             -1
@@ -115,7 +115,7 @@ fn bound_lead_int(packed: &[u8], flags: u32) -> Option<i64> {
     Some(if (flags & SIFT_KEY_DESC) != 0 { !stored } else { stored })
 }
 #[inline]
-pub(crate) unsafe fn frontier_note_pruned(state: &ScanState, n: u32) {
+pub(crate) fn frontier_note_pruned(state: &ScanState, n: u32) {
     unsafe {
         sift_f2as_pg_stat_add(0, u64::from(n));
         if let Some(grans) = state.grans.get().as_mut() {
@@ -132,7 +132,7 @@ pub fn note_pruned_parts(
     }
     Ok(())
 }
-pub unsafe fn scan_stride_begin(
+pub fn scan_stride_begin(
     rel: &HostRel,
     scan: &sift_abi::HostF2Scan,
     pin: &mut CSiftF2PartPin,
@@ -206,7 +206,7 @@ pub unsafe fn scan_stride_begin(
         Ok(())
     }
 }
-pub unsafe fn scan_stride_mask(
+pub fn scan_stride_mask(
     rel: &HostRel,
     part: &sift_pg_f2_storage::storage::abi::structs::CSiftPart,
     pp: &CPartPreds,
@@ -312,7 +312,7 @@ pub unsafe fn scan_stride_mask(
         Ok(())
     }
 }
-pub unsafe fn scan_point(
+pub fn scan_point(
     rel: &HostRel,
     scan: &sift_abi::HostF2Scan,
     schema: &CSiftColSchema,
@@ -383,7 +383,7 @@ fn part_desc_bound(
     }
     None
 }
-pub unsafe fn walk_units_frontier(
+pub fn walk_units_frontier(
     rel: &HostRel,
     scan: &sift_abi::HostF2Scan,
     plan: &sift_pg_table::types::CPlanSnapshot,

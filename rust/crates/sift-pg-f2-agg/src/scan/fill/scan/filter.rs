@@ -38,7 +38,7 @@ use sift_vec::VEC_WORDS;
 const fn xdim_key_is_col(xd: &CSiftAggXDim, k: usize) -> bool {
     xd.kx[k] == 0
 }
-unsafe fn pred_zone_all_true(
+fn pred_zone_all_true(
     s: &CAggScan<'_>,
     batch: &crate::views::ScanBatchView<'_>,
     pred: &CSiftPred,
@@ -60,7 +60,7 @@ unsafe fn pred_zone_all_true(
         Ok(sift_agg_filter_pred_zone_match(&defs[leaf as usize], leaf, pred, &z, nrows, true))
     }
 }
-unsafe fn clause_zone_all_true(
+fn clause_zone_all_true(
     s: &CAggScan<'_>,
     batch: &crate::views::ScanBatchView<'_>,
     cl: &CSiftClause,
@@ -73,11 +73,11 @@ unsafe fn clause_zone_all_true(
     let mut ok = [false; SIFT_CLAUSE_MAX_PREDS];
     for p in 0..n {
         groups[p] = cl.pred[p].group;
-        ok[p] = unsafe { pred_zone_all_true(s, batch, &cl.pred[p])? };
+        ok[p] = pred_zone_all_true(s, batch, &cl.pred[p])?;
     }
     Ok(clause_groups_all_true(&groups[..n], &ok[..n]))
 }
-pub(crate) unsafe fn filter_proof_setup_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
+pub(crate) fn filter_proof_setup_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
     unsafe {
         let spec = &*sr.spec;
         let fvec = spec.filter_vec();
@@ -175,7 +175,7 @@ impl CAggScan<'_> {
             let f = rem.trailing_zeros() as usize;
             rem &= rem - 1;
             if let Some(cl) = self.gate_clause.get(f)
-                && unsafe { clause_zone_all_true(self, batch, cl)? }
+                && { clause_zone_all_true(self, batch, cl)? }
             {
                 mask |= 1u64 << f;
             }
@@ -237,8 +237,8 @@ unsafe extern "C" fn raise_late_row_cb(arg: *const c_void, k: c_int) {
         pg_global::result(|| raise_row_impl(&mut *lr.s, k as usize, lr.views, lr.tid, lr.off + lr.i));
     }
 }
-unsafe fn vec_raising(sr: &CAggScan<'_>, rr: &CAggRaises, addr: usize, i: c_int) -> c_int {
-    unsafe {
+fn vec_raising(sr: &CAggScan<'_>, rr: &CAggRaises, addr: usize, i: c_int) -> c_int {
+    {
         for (k, c) in sr.cols.iter().enumerate() {
             if ptr::addr_of!(c.vec).addr() == addr {
                 return if col_raises_impl(sr, rr, k as c_int, i) { k as c_int } else { -1 };
@@ -252,7 +252,7 @@ unsafe fn vec_raising(sr: &CAggScan<'_>, rr: &CAggRaises, addr: usize, i: c_int)
         -1
     }
 }
-unsafe fn derived_raising(sr: &CAggScan<'_>, rr: &CAggRaises, dvr: &CAggDerived, i: c_int) -> c_int {
+fn derived_raising(sr: &CAggScan<'_>, rr: &CAggRaises, dvr: &CAggDerived, i: c_int) -> c_int {
     unsafe {
         let mut k = vec_raising(sr, rr, dvr.src.addr(), i);
         if k < 0
@@ -280,15 +280,15 @@ unsafe fn derived_raising(sr: &CAggScan<'_>, rr: &CAggRaises, dvr: &CAggDerived,
     }
 }
 #[inline]
-unsafe fn slot_raising(sr: &CAggScan<'_>, rr: &CAggRaises, slot: c_int, i: c_int) -> c_int {
-    unsafe {
+fn slot_raising(sr: &CAggScan<'_>, rr: &CAggRaises, slot: c_int, i: c_int) -> c_int {
+    {
         match usize::try_from(slot).ok().and_then(|slot| sr.fact.get(slot)) {
             Some(&vector) => vec_raising(sr, rr, vector.addr(), i),
             None => -1,
         }
     }
 }
-unsafe fn conds_raising(
+fn conds_raising(
     sr: &CAggScan<'_>,
     rr: &CAggRaises,
     conds: Option<&sift_abi::PgNode>,
@@ -379,7 +379,7 @@ fn join_derive(s: &CAggScan<'_>, joined: &mut [bool], slot: c_int) {
         }
     }
 }
-unsafe fn derive_joined(sr: &mut CAggScan<'_>, rr: &CAggRaises, i: c_int) -> Result<(), SiftError> {
+fn derive_joined(sr: &mut CAggScan<'_>, rr: &CAggRaises, i: c_int) -> Result<(), SiftError> {
     unsafe {
         let (nd, mut none, joined) = {
             let spec = &*sr.spec;
@@ -416,7 +416,7 @@ unsafe fn derive_joined(sr: &mut CAggScan<'_>, rr: &CAggRaises, i: c_int) -> Res
         bin_keys_impl(sr, &none)
     }
 }
-pub(crate) unsafe fn pipe_raise_row_impl(
+pub(crate) fn pipe_raise_row_impl(
     sr: &mut CAggScan<'_>,
     views: ColumnViews<'_>,
     tid: &[u64],
@@ -575,7 +575,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         Ok(g.raise_groups)
     }
 }
-pub(crate) unsafe fn cut_equi_filter_impl(sr: &mut CAggScan<'_>, n: c_int) -> Result<bool, SiftError> {
+pub(crate) fn cut_equi_filter_impl(sr: &mut CAggScan<'_>, n: c_int) -> Result<bool, SiftError> {
     unsafe {
         let p = &mut *sr.pipe.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr);
         let spec = &*sr.spec;

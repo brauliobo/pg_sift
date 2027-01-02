@@ -325,7 +325,7 @@ pub fn reads_for_aggs(
     reads
 }
 #[inline]
-pub unsafe fn resolve_key_kind(ctx: &CTwoPreaggCtx, i: usize) -> (Option<&CSiftTwoKeyPlan>, u8) {
+pub fn resolve_key_kind(ctx: &CTwoPreaggCtx, i: usize) -> (Option<&CSiftTwoKeyPlan>, u8) {
     unsafe {
         let key = ctx.ext.as_ref().map(|e| &e.keys[i]);
         let kind = match key {
@@ -341,7 +341,7 @@ pub unsafe fn resolve_key_kind(ctx: &CTwoPreaggCtx, i: usize) -> (Option<&CSiftT
         (key, kind)
     }
 }
-unsafe fn two_used_dim_mask(ctx: &CTwoPreaggCtx) -> u32 {
+fn two_used_dim_mask(ctx: &CTwoPreaggCtx) -> u32 {
     unsafe {
         let pb = &ctx.pb;
         let u = &*ctx.u;
@@ -383,7 +383,7 @@ unsafe fn two_used_dim_mask(ctx: &CTwoPreaggCtx) -> u32 {
         dmask
     }
 }
-unsafe fn two_cd_filter_rs(
+fn two_cd_filter_rs(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cdr: &CSiftPreaggCubeDesc,
@@ -466,7 +466,7 @@ unsafe fn two_cd_filter_rs(
         Ok((bloom, ptr::NonNull::new(inputs.cast_mut())))
     }
 }
-pub unsafe fn call_elem_live_subtract(
+pub fn call_elem_live_subtract(
     ctx: &mut CTwoPreaggCtx,
     rollup_dicts: Option<&mut [CSiftKeyDict]>,
     o: &GranuleOffer<'_>,
@@ -503,7 +503,7 @@ pub(crate) fn apply_dlp_lookup_cert(
 ) {
     apply_lookup_cert(stored.map(|s| &s.ledger), record, &mut dlp.hdr.entity_stamp, &mut dlp.hdr.lookup_stamp);
 }
-pub unsafe fn check_derived_mvcc(
+pub fn check_derived_mvcc(
     mvcc_cache: &mut Option<ptr::NonNull<sift_abi::PgList>>,
     cache_cx: Option<&sift_abi::HostMemCtx>,
     dlp: &mut SiftDerivedListPart,

@@ -34,7 +34,7 @@ use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
-unsafe fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind) -> Result<(), SiftError> {
+fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind) -> Result<(), SiftError> {
     unsafe {
         let bind = sift_f2pg_two_mcxt_alloc(None, size_of::<CTwoPartBind>(), 0, false)?
             .into_raw()
@@ -60,7 +60,7 @@ unsafe fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind) -> Resu
         Ok(())
     }
 }
-unsafe fn bind_dims(
+fn bind_dims(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     pp: &CPreaggPart,
@@ -138,7 +138,7 @@ unsafe fn bind_dims(
         pb.pbind.nf_dim < 0 || pb.pbind.nf_want != 2
     }
 }
-unsafe fn bind_aggs(
+fn bind_aggs(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     dict: &GranuleOffer<'_>,
@@ -232,7 +232,7 @@ unsafe fn bind_aggs(
         Ok(true)
     }
 }
-pub(super) unsafe fn bind_cubes(
+pub(super) fn bind_cubes(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     dict: &GranuleOffer<'_>,

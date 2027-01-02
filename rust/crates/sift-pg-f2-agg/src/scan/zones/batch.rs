@@ -11,7 +11,7 @@ use sift_pg_col::host::types::CSiftPart;
 use sift_pg_f2_storage::storage::abi::base::{CGranuleDesc, CSecDirEntry};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use sift_pg_table::col::api::SiftColSchema;
-pub unsafe fn sift_f2_prune_preload_zones(
+pub fn sift_f2_prune_preload_zones(
     rel: &HostRel,
     zones: &[CSiftColPrune],
     part: &CSiftPart,
@@ -51,7 +51,7 @@ pub unsafe fn sift_f2_prune_preload_zones(
         Ok(Some(zbl))
     }
 }
-pub unsafe fn sift_f2_prune_exclude_part(
+pub fn sift_f2_prune_exclude_part(
     rel: &HostRel,
     zones: &[CSiftColPrune],
     schema: &SiftColSchema,
@@ -63,9 +63,9 @@ pub unsafe fn sift_f2_prune_exclude_part(
     exc: &[CVariantExcSummary],
 ) -> Result<bool, SiftError> {
     let src = ZoneSrc { rel, pin: None, part: Some(part), section: zs.is_some(), zone_by_leaf };
-    unsafe { any_zone_excludes(&src, schema, zones, g, nrows, exc) }
+    any_zone_excludes(&src, schema, zones, g, nrows, exc)
 }
-pub unsafe fn sift_f2_zones_exclude_part(
+pub fn sift_f2_zones_exclude_part(
     rel: &HostRel,
     s: &HostF2Scan,
     schema: &SiftColSchema,
@@ -124,7 +124,7 @@ fn zone_pred_int_bounds(p: &SiftColPred) -> Option<(i64, i64, bool)> {
         _ => None,
     }
 }
-pub unsafe fn sift_f2_zones_filter_batch(
+pub fn sift_f2_zones_filter_batch(
     rel: &HostRel,
     s: &HostF2Scan,
     schema: &SiftColSchema,
@@ -218,7 +218,7 @@ pub unsafe fn sift_f2_zones_filter_batch(
         Ok(excl_sl)
     }
 }
-pub unsafe fn sift_f2_sparse_preload_zones(
+pub fn sift_f2_sparse_preload_zones(
     rel: &HostRel,
     part: &CSiftPart,
     zs: Option<&CSecDirEntry>,

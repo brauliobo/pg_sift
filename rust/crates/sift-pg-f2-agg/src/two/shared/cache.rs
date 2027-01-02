@@ -100,7 +100,7 @@ pub(crate) fn two_preagg_dist_cap(pb: &CTwoPartBind, j: usize) -> u32 {
 pub(crate) fn two_preagg_dist_capacity(dref: &SiftPreaggDistRef) -> u32 {
     dist_ref_capacity(dref.mode, dref.len, dref.count)
 }
-pub(crate) unsafe fn decode_dist_ref_set(
+pub(crate) fn decode_dist_ref_set(
     dref: &SiftPreaggDistRef,
     base_bytes: &[u8],
     base_off: u64,
@@ -136,7 +136,7 @@ pub(crate) unsafe fn decode_dist_ref_set(
 ///
 /// # Safety
 /// `pb` is bound to an open part.
-pub(crate) unsafe fn two_preagg_month_matches(
+pub(crate) fn two_preagg_month_matches(
     dim: Option<StarDimView<'_>>,
     pays: &[c_int],
     pb: &CTwoPartBind,
@@ -193,7 +193,7 @@ pub(crate) fn two_preagg_init_dist(f: &mut TwoFoldGran, cd: &CSiftPreaggCubeDesc
         }
     }
 }
-pub(crate) unsafe fn two_preagg_read_dist(
+pub(crate) fn two_preagg_read_dist(
     f: &mut TwoFoldGran,
     cd: &CSiftPreaggCubeDesc,
     budget: u64,
@@ -234,7 +234,7 @@ pub(crate) unsafe fn two_preagg_read_dist(
         Ok(span)
     }
 }
-pub(crate) unsafe fn two_preagg_bind_part(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> Result<(), SiftError> {
+pub(crate) fn two_preagg_bind_part(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> Result<(), SiftError> {
     unsafe {
         if !ctx.shared.is_null() {
             two_preagg_shared_flush_all(ctx.shared.cast::<TwoSharedScanState>().as_ref())?;
@@ -259,7 +259,7 @@ pub(crate) unsafe fn two_preagg_bind_part(ctx: &mut CTwoPreaggCtx, o: &GranuleOf
         Ok(())
     }
 }
-pub(crate) unsafe fn two_preagg_shared_open_part(
+pub(crate) fn two_preagg_shared_open_part(
     sh: &mut TwoSharedScanState,
     rel: &HostRel,
     o: &GranuleOffer<'_>,
@@ -315,7 +315,7 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
         Ok(Some(value))
     }
 }
-pub(crate) unsafe fn two_preagg_shared_read_gran(
+pub(crate) fn two_preagg_shared_read_gran(
     sh: &mut TwoSharedScanState,
     rel: &HostRel,
     part_gen: u64,
@@ -375,7 +375,7 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
     }
     Ok(())
 }
-pub(crate) unsafe fn two_preagg_shared_reset_cache(sh: &mut TwoSharedScanState) -> Result<(), SiftError> {
+pub(crate) fn two_preagg_shared_reset_cache(sh: &mut TwoSharedScanState) -> Result<(), SiftError> {
     unsafe {
         sh.caches.reset_granule_caches(|p| {
             if let Some(g) = (p as *const CPreaggGran).as_ref() {
@@ -385,7 +385,7 @@ pub(crate) unsafe fn two_preagg_shared_reset_cache(sh: &mut TwoSharedScanState) 
         host_mcxt_reset(sh.cache_cx)
     }
 }
-pub(crate) unsafe fn two_preagg_shared_flush_all(shared_p: Option<&TwoSharedScanState>) -> Result<(), SiftError> {
+pub(crate) fn two_preagg_shared_flush_all(shared_p: Option<&TwoSharedScanState>) -> Result<(), SiftError> {
     let Some(sh) = shared_p else {
         return Ok(());
     };

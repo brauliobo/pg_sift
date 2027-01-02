@@ -23,8 +23,6 @@ fn stored_codes_resolve_only_inside_the_dictionary() {
 fn zone_attribute_without_dictionary_only_projects_scalar_values() {
     use sift_f2_agg::two_abi_consts::{TWO_SVEC_I32, TWO_SVEC_STRVIEW};
     use sift_pg_f2_agg::two::fold::native_attr;
-    unsafe {
-        assert_eq!(native_attr(TWO_SVEC_I32, None, 42).unwrap().words, [42, 0]);
-        assert!(native_attr(TWO_SVEC_STRVIEW, None, 0).is_none());
-    }
+    assert_eq!(native_attr(TWO_SVEC_I32, None, 42).unwrap().words, [42, 0]);
+    assert!(native_attr(TWO_SVEC_STRVIEW, None, 0).is_none());
 }

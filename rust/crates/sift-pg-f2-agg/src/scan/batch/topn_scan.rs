@@ -39,7 +39,7 @@ const _: () = {
     assert!(size_of::<CF2AggGranState>() == 224);
     assert!(offset_of!(CF2AggGranState, gran) == 192);
 };
-unsafe fn stats(t: &CSiftTournament) -> Result<ptr::NonNull<SiftTournStats>, SiftError> {
+fn stats(t: &CSiftTournament) -> Result<ptr::NonNull<SiftTournStats>, SiftError> {
     unsafe { pg_tourn::sift_tourn_stats(t) }
         .and_then(|st| ptr::NonNull::new(st.as_ptr()))
         .ok_or_else(|| SiftError::invariant("missing tournament statistics"))
@@ -108,12 +108,7 @@ pub(super) unsafe extern "C" fn top_frontier_next_cb(src: *mut c_void, t: *mut c
         });
     }
 }
-unsafe fn drop_worse_than_theta(
-    s: &TopSrc,
-    t: &CSiftTournament,
-    g: &CF2AggGran,
-    cand: &mut [u64],
-) -> Result<u32, SiftError> {
+fn drop_worse_than_theta(s: &TopSrc, t: &CSiftTournament, g: &CF2AggGran, cand: &mut [u64]) -> Result<u32, SiftError> {
     unsafe {
         let (mut th, mut th_null) = (0i64, false);
         if !sift_tourn_theta(t, &mut th, &mut th_null) {
@@ -136,7 +131,7 @@ unsafe fn drop_worse_than_theta(
         Ok(pruned)
     }
 }
-unsafe fn vet_granule(c: &mut CF2AggCtx, p: &CF2AggPart, tid: &[u64], mask: &mut [u64]) -> Result<u32, SiftError> {
+fn vet_granule(c: &mut CF2AggCtx, p: &CF2AggPart, tid: &[u64], mask: &mut [u64]) -> Result<u32, SiftError> {
     unsafe {
         let why = f2agg_part_why(c, Some(p));
         let mut total = 0u32;
@@ -151,7 +146,7 @@ unsafe fn vet_granule(c: &mut CF2AggCtx, p: &CF2AggPart, tid: &[u64], mask: &mut
         Ok(total)
     }
 }
-unsafe fn offer_rows(
+fn offer_rows(
     s: &TopSrc,
     t: &CSiftTournament,
     g: &CF2AggGran,

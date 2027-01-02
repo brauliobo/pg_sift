@@ -26,7 +26,7 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter;
 use sift_pg_f2_storage::storage::leaf;
-unsafe fn agg_preagg_star_ok_flag(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
+fn agg_preagg_star_ok_flag(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
     let mut matched = false;
     unsafe {
         pg_try(|eb| {
@@ -35,7 +35,7 @@ unsafe fn agg_preagg_star_ok_flag(spec: &CSiftAggSpec) -> Result<bool, SiftError
     }
     Ok(matched)
 }
-unsafe fn scan_pass<'a>(
+fn scan_pass<'a>(
     sr: &mut CAggScan<'a>,
     heap: &'a HostRel,
     index: &'a HostRel,
@@ -176,7 +176,7 @@ unsafe fn scan_pass<'a>(
         pg_try(|eb| leaf::custom_scan::index_endscan(scan.cast(), eb))
     }
 }
-pub(crate) unsafe fn scan_run<'a>(
+pub(crate) fn scan_run<'a>(
     sr: &mut CAggScan<'a>,
     heap: &'a HostRel,
     index: &'a HostRel,

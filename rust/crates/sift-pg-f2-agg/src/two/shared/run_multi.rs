@@ -195,7 +195,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
 pub unsafe extern "C" fn sift_rs_two_shared_flush_all_cb(arg: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || two_preagg_shared_flush_all(arg.cast::<TwoSharedScanState>().as_ref())) }
 }
-unsafe fn probe_arms(
+fn probe_arms(
     sh: &mut TwoSharedScanState,
     arms: &mut [CSiftTwoSharedArm],
     o: &GranuleOffer<'_>,
@@ -234,7 +234,7 @@ unsafe fn probe_arms(
         Ok(())
     }
 }
-unsafe fn begin_and_pull_next(
+fn begin_and_pull_next(
     ur: &mut CTwoUnRun,
     snap: Option<&HostSnap>,
     ps: &crate::two::core::abi::CTwoPullSpec,

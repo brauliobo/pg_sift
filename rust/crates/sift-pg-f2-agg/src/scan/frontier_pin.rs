@@ -9,7 +9,7 @@ use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema as SiftColSchema;
 use sift_pg_f2_storage::storage::build::scan::types::CPartPreds;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-pub unsafe fn scan_pinned_frontier(
+pub fn scan_pinned_frontier(
     rel: &HostRel,
     scan: &sift_abi::HostF2Scan,
     schema: &SiftColSchema,

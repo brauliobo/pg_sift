@@ -75,7 +75,7 @@ pub(crate) fn spec_distinct(spec: &CSiftAggSpec) -> bool {
     (&*spec.calls).iter().any(|a| a.kind == SAGG_COUNT_DISTINCT)
 }
 #[inline]
-unsafe fn sourceless(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<bool, SiftError> {
+fn sourceless(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<bool, SiftError> {
     if c.derive <= 0 {
         return Ok(false);
     }
@@ -147,12 +147,7 @@ fn lane_cols(sr: &mut CAggScan<'_>, head: c_int, headerless: bool) -> Result<(),
     }
     Ok(())
 }
-unsafe fn member_cols(
-    sr: &mut CAggScan<'_>,
-    col_idx: usize,
-    c: &CSiftAggCol,
-    headerless: bool,
-) -> Result<(), SiftError> {
+fn member_cols(sr: &mut CAggScan<'_>, col_idx: usize, c: &CSiftAggCol, headerless: bool) -> Result<(), SiftError> {
     unsafe {
         let m_ptr = member_new_impl(sr, &*c)?;
         let m = m_ptr.as_ref();
@@ -186,7 +181,7 @@ fn init_member_lane_col(
     }
     Ok(())
 }
-pub(crate) unsafe fn col_for(
+pub(crate) fn col_for(
     sr: &mut CAggScan<'_>,
     mut c: CSiftAggCol,
     key: bool,
@@ -260,7 +255,7 @@ pub(crate) unsafe fn col_for(
         Ok(idx)
     }
 }
-pub(crate) unsafe fn slot_of(
+pub(crate) fn slot_of(
     sr: &mut CAggScan<'_>,
     c: &CSiftAggCol,
     takes_nan: bool,
@@ -284,11 +279,7 @@ struct BqColsCtx<'a> {
     headerless: bool,
     err: Option<SiftError>,
 }
-unsafe fn input_col_cb(
-    b: &mut BqColsCtx<'_>,
-    c: &CSiftAggInCol,
-    takes_nan: bool,
-) -> Option<core::ptr::NonNull<CSiftVec>> {
+fn input_col_cb(b: &mut BqColsCtx<'_>, c: &CSiftAggInCol, takes_nan: bool) -> Option<core::ptr::NonNull<CSiftVec>> {
     unsafe {
         if b.err.is_some() {
             return None;
@@ -322,10 +313,7 @@ unsafe extern "C" fn pg_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
     unsafe { input_col_cb(&mut *arg.cast::<BqColsCtx<'_>>(), &*c, true).map_or(ptr::null(), |p| p.as_ptr()) }
 }
 type Qualifier<'a> = Option<&'a sift_abi::handles::SiftAggBoolQual>;
-unsafe fn scan_open_bq<'a>(
-    sr: &mut CAggScan<'a>,
-    headerless: bool,
-) -> Result<(Qualifier<'a>, Qualifier<'a>), SiftError> {
+fn scan_open_bq<'a>(sr: &mut CAggScan<'a>, headerless: bool) -> Result<(Qualifier<'a>, Qualifier<'a>), SiftError> {
     let spec = sr.spec;
     if spec.vqual.is_null() {
         return Ok((None, None));
@@ -371,7 +359,7 @@ unsafe fn scan_open_bq<'a>(
         Ok((qualified, uncast))
     }
 }
-unsafe fn setup_spec(sr: &mut CAggScan<'_>, headerless: bool) -> Result<(), SiftError> {
+fn setup_spec(sr: &mut CAggScan<'_>, headerless: bool) -> Result<(), SiftError> {
     unsafe {
         let spec_ptr = sr.spec;
         let spec = &*spec_ptr;
@@ -494,8 +482,8 @@ unsafe fn setup_spec(sr: &mut CAggScan<'_>, headerless: bool) -> Result<(), Sift
         Ok(())
     }
 }
-pub(crate) unsafe fn col_slots(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<c_int, SiftError> {
-    unsafe {
+pub(crate) fn col_slots(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<c_int, SiftError> {
+    {
         if !reads_fact(c) || sourceless(s, c)? {
             return Ok(0);
         }
@@ -514,7 +502,7 @@ pub(crate) unsafe fn col_slots(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<c_in
         Ok(1)
     }
 }
-pub(crate) unsafe fn scan_setup_impl<'a>(
+pub(crate) fn scan_setup_impl<'a>(
     sr: &mut CAggScan<'a>,
     schema: ScanSchema<'a>,
     star: Option<&'a sift_abi::handles::SiftAggStarRun>,
@@ -555,8 +543,8 @@ pub(crate) unsafe fn scan_setup_impl<'a>(
         filter_proof_setup_impl(sr)
     }
 }
-pub(crate) unsafe fn scan_end_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
-    unsafe {
+pub(crate) fn scan_end_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
+    {
         member_end_impl(sr)?;
         sr.map_lay_cx = None;
         sr.batch_cx = None;
@@ -564,7 +552,7 @@ pub(crate) unsafe fn scan_end_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftErro
         Ok(())
     }
 }
-pub unsafe fn sift_f2_agg_scan_end(s: Option<&mut CAggScan<'_>>) {
+pub fn sift_f2_agg_scan_end(s: Option<&mut CAggScan<'_>>) {
     unsafe {
         if let Some(sr) = s {
             pg_global::result(|| scan_end_impl(sr));

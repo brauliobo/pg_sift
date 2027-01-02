@@ -54,7 +54,7 @@ const EMPTY_AGG_DESC: sift_f2_agg::two_preagg::fold_engine::TwoAggDesc =
     };
 use crate::two::core::spine::set_valid_bit;
 #[inline]
-unsafe fn set_argvec(ctx: &CTwoPreaggCtx, aggs: &[i32], val: Option<ptr::NonNull<sift_pg_agg_exec::CSiftVec>>) {
+fn set_argvec(ctx: &CTwoPreaggCtx, aggs: &[i32], val: Option<ptr::NonNull<sift_pg_agg_exec::CSiftVec>>) {
     let av_len = unsafe { (*ctx.outer_spec).vectors() }.max(1);
     let av = unsafe { opt_slice_mut(ctx.argvec, av_len) };
     for &a in aggs {
@@ -92,7 +92,7 @@ pub(super) struct RsTwoFoldHost<'a> {
     period_cache: PeriodRowCache,
 }
 impl RsTwoFoldHost<'_> {
-    pub(super) unsafe fn batch_reset_impl(&mut self) -> Result<(), SiftError> {
+    pub(super) fn batch_reset_impl(&mut self) -> Result<(), SiftError> {
         unsafe {
             if !self.ctx.sp.batch_cx.is_null() {
                 sift_pg_base::pg::mcxt::host_mcxt_reset(self.ctx.sp.batch_cx)?;
@@ -115,7 +115,7 @@ impl RsTwoFoldHost<'_> {
         }
         Ok(())
     }
-    unsafe fn prep_batch_sel(&mut self, n: u32, bs: &mut CSiftBatchSel) -> Result<(), SiftError> {
+    fn prep_batch_sel(&mut self, n: u32, bs: &mut CSiftBatchSel) -> Result<(), SiftError> {
         unsafe {
             for c in 0..((&*self.ctx.u).nel.max(0) as usize) {
                 set_batch_rows(&mut self.ctx.ev[c], n)?;
@@ -131,7 +131,7 @@ impl RsTwoFoldHost<'_> {
             Ok(())
         }
     }
-    pub(super) unsafe fn cell_dims(
+    pub(super) fn cell_dims(
         &mut self,
         grp: &CSiftPreaggGroupHdr,
         cell: u32,
@@ -257,7 +257,7 @@ impl RsTwoFoldHost<'_> {
         }
     }
     #[inline]
-    pub(super) unsafe fn slot_for(&self, sp_idx: u32) -> Option<ptr::NonNull<sift_abi::HostSlot>> {
+    pub(super) fn slot_for(&self, sp_idx: u32) -> Option<ptr::NonNull<sift_abi::HostSlot>> {
         if sp_idx != u32::MAX {
             unsafe {
                 let row = *self.ctx.sp.probe_rows.add((self.sp_offset + sp_idx) as usize);
@@ -270,7 +270,7 @@ impl RsTwoFoldHost<'_> {
 }
 impl TwoFoldHost for RsTwoFoldHost<'_> {
     fn batch_reset(&mut self) -> Result<(), SiftError> {
-        unsafe { self.batch_reset_impl() }
+        self.batch_reset_impl()
     }
     fn emit_cells(&mut self, n: u32) -> Result<(), SiftError> {
         unsafe {
@@ -712,20 +712,20 @@ impl<'a> RsTwoFoldHost<'a> {
         let naggs = unsafe { (&*ctx.outer_spec).calls.count().clamp(0, TWO_MAX_AGGS as i32) as usize };
         let mut agg_descs = [EMPTY_AGG_DESC; TWO_MAX_AGGS];
         for (j, slot) in agg_descs.iter_mut().enumerate().take(naggs) {
-            *slot = unsafe { two_agg_desc_at(ctx, Some(&ctx.pb), j) };
+            *slot = two_agg_desc_at(ctx, Some(&ctx.pb), j);
         }
         let mut memo = TwoJexprMemoGuard::take(ctx);
         let (fused_dist, fused_dist_aggs) = if fuse_scalar_dist {
             let m = memo.get_mut();
             let mut pool = core::mem::take(&mut m.fused_dist_pool);
             let mut aggs = core::mem::take(&mut m.fused_dist_aggs);
-            let groups = unsafe { build_fused_dist_groups(ctx, o, &mut pool, &mut aggs) }?;
+            let groups = { build_fused_dist_groups(ctx, o, &mut pool, &mut aggs) }?;
             m.fused_dist_pool = pool;
             (groups, aggs)
         } else {
             (Vec::new(), Vec::new())
         };
-        let period_cache = unsafe { PeriodRowCache::new(ctx) };
+        let period_cache = { PeriodRowCache::new(ctx) };
         let (need_elem_mask, shared_dim_mask) = unsafe {
             let nkeys = (&*ctx.outer_spec).keys.len();
             let nel = (&*ctx.u).nel.max(0) as usize;
@@ -801,7 +801,7 @@ impl Drop for RsTwoFoldHost<'_> {
         }
     }
 }
-pub(crate) unsafe fn two_preagg_fold_cells(
+pub(crate) fn two_preagg_fold_cells(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -818,7 +818,7 @@ pub(crate) unsafe fn two_preagg_fold_cells(
     }
     Ok(())
 }
-pub(crate) unsafe fn two_preagg_fold_dist(
+pub(crate) fn two_preagg_fold_dist(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,

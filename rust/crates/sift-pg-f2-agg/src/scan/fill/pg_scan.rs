@@ -91,7 +91,7 @@ impl ScanRelation {
     }
 }
 #[inline]
-pub(crate) unsafe fn pg_estate_info(
+pub(crate) fn pg_estate_info(
     estate: &sift_abi::PgExecutorState,
 ) -> Result<(&HostMemCtx, Option<&HostSnap>), sift_host::SiftError> {
     let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::EsQueryCxt::new(estate.as_ptr().cast());

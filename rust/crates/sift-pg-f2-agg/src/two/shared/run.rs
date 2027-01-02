@@ -43,7 +43,7 @@ use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::leaf::custom_scan::{agg_star_attach, agg_star_next_raw, agg_star_open_raw};
 use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 #[inline]
-unsafe fn note_data_bailed(ext: Option<&CSiftTwoExtPlan>) {
+fn note_data_bailed(ext: Option<&CSiftTwoExtPlan>) {
     if let Some(e) = ext {
         unsafe { write_opt(e.data_bailed, true) };
     }
@@ -96,7 +96,7 @@ pub(super) fn shared_can_bail(
     }
     ctx_sl.iter().zip(active).all(|(c, &act)| !act || pull_untouched(c))
 }
-pub(super) unsafe fn probe_one(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, no_emb: bool) -> Result<(), SiftError> {
+pub(super) fn probe_one(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, no_emb: bool) -> Result<(), SiftError> {
     unsafe {
         let Some(desc) = o.desc() else {
             ctx.bound = false;
@@ -117,7 +117,7 @@ pub(super) unsafe fn probe_one(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, no
         res
     }
 }
-pub(super) unsafe fn two_preagg_pull(
+pub(super) fn two_preagg_pull(
     ctx: &mut CTwoPreaggCtx,
     snap: Option<&sift_abi::HostSnap>,
     used_fallback: &mut bool,
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
     };
     unsafe { finish_out(out, st, ok) }
 }
-pub(super) unsafe fn cov_add(
+pub(super) fn cov_add(
     cov_p: Option<&mut CSiftTwoCoverage>,
     part_gen: u64,
     granule: u32,
@@ -428,7 +428,7 @@ pub(super) fn fill_pair_ptrs(sh: &mut TwoSharedScanState) {
         }
     }
 }
-pub(super) unsafe fn shared_record_cov(
+pub(super) fn shared_record_cov(
     sh: &mut TwoSharedScanState,
     part_gen: u64,
     granule: u32,
@@ -455,7 +455,7 @@ pub(super) unsafe fn shared_record_cov(
         Ok(())
     }
 }
-pub(super) unsafe fn try_whole(sh: &mut TwoSharedScanState, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
+pub(super) fn try_whole(sh: &mut TwoSharedScanState, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         if sh.bailed_all {
             return Ok(false);

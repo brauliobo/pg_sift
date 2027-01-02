@@ -80,7 +80,7 @@ impl FusedDistGroup {
         }
     }
 
-    pub(super) unsafe fn push_row(&mut self, n: u32) -> Result<(), SiftError> {
+    pub(super) fn push_row(&mut self, n: u32) -> Result<(), SiftError> {
         if !self.cur_valid {
             return Ok(());
         }
@@ -98,7 +98,7 @@ impl FusedDistGroup {
     }
 }
 
-pub(super) unsafe fn build_fused_dist_groups(
+pub(super) fn build_fused_dist_groups(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     pool: &mut Vec<FusedDistGroup>,

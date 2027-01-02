@@ -451,10 +451,10 @@ impl CTwoPreaggCtx {
     ///
     /// # Safety
     /// The run is open, and its range table stays as it is for `'a`.
-    pub(crate) unsafe fn range_table<'a>(&self) -> Option<StarDimView<'a>> {
-        unsafe { self.dimension(usize::try_from(self.range_dim).ok()?) }
+    pub(crate) fn range_table<'a>(&self) -> Option<StarDimView<'a>> {
+        self.dimension(usize::try_from(self.range_dim).ok()?)
     }
-    pub(crate) unsafe fn dimension<'a>(&self, d: usize) -> Option<StarDimView<'a>> {
+    pub(crate) fn dimension<'a>(&self, d: usize) -> Option<StarDimView<'a>> {
         // SAFETY: the caller promises an open run, whose pipe has valid or null dimensions.
         unsafe { (&(*(*self.u).pipe).dim)[d].as_ref().map(StarDimView::new) }
     }

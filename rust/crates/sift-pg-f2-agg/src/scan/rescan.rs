@@ -85,7 +85,7 @@ use crate::leaf::pg_context::{
     sift_r3_pg_mcxt_bytes, sift_r3_pg_mcxt_parent,
 };
 use sift_pg_f2_storage::storage::root::plan::cost::sift_f2_integer_leaf;
-unsafe fn rescan_part_drop(mut pin: PartPin) -> Result<(), SiftError> {
+fn rescan_part_drop(mut pin: PartPin) -> Result<(), SiftError> {
     unsafe {
         let rp = pin.as_ref().rescan.cast::<SiftRescanPart>();
         if let Some(rpr) = rp.as_ref() {
@@ -128,7 +128,7 @@ fn bound_upper(sc: &mut SiftRescanScan, v: i64, incl: bool) {
     dst.tighten(false, v, incl);
     sc.nonnull = true;
 }
-unsafe fn bound_pred(sc: &mut SiftRescanScan, cols: &[SiftColDef], p: &SiftColPred) {
+fn bound_pred(sc: &mut SiftRescanScan, cols: &[SiftColDef], p: &SiftColPred) {
     unsafe {
         if p.col != sc.key0 {
             return;
@@ -158,7 +158,7 @@ unsafe fn bound_pred(sc: &mut SiftRescanScan, cols: &[SiftColDef], p: &SiftColPr
         }
     }
 }
-unsafe fn keep_wide_or_narrow<W: Copy, N: Copy>(
+fn keep_wide_or_narrow<W: Copy, N: Copy>(
     cx: &HostMemCtx,
     wide: bool,
     src: &[W],
@@ -179,7 +179,7 @@ unsafe fn keep_wide_or_narrow<W: Copy, N: Copy>(
         ptr::NonNull::new(data).ok_or_else(|| SiftError::oom("cannot allocate rescan values", ""))
     }
 }
-unsafe fn col_keep(cx: &HostMemCtx, c: &mut RcCol, iv: &[i64], nl: &[bool]) -> Result<(), SiftError> {
+fn col_keep(cx: &HostMemCtx, c: &mut RcCol, iv: &[i64], nl: &[bool]) -> Result<(), SiftError> {
     unsafe {
         let n = iv.len();
         let mut lo = i64::MAX;
@@ -205,7 +205,7 @@ unsafe fn col_keep(cx: &HostMemCtx, c: &mut RcCol, iv: &[i64], nl: &[bool]) -> R
         Ok(())
     }
 }
-unsafe fn tids_keep(cx: &HostMemCtx, gr: &mut RcGranule, tv: &[u64]) -> Result<(), SiftError> {
+fn tids_keep(cx: &HostMemCtx, gr: &mut RcGranule, tv: &[u64]) -> Result<(), SiftError> {
     let mut lo = u64::MAX;
     let mut hi = 0u64;
     for &t in tv {
@@ -214,10 +214,10 @@ unsafe fn tids_keep(cx: &HostMemCtx, gr: &mut RcGranule, tv: &[u64]) -> Result<(
     }
     gr.tid_base = lo;
     gr.tid_wide = hi.saturating_sub(lo) > u64::from(u32::MAX);
-    gr.tid = unsafe { keep_wide_or_narrow(cx, gr.tid_wide, tv, |t| (t - lo) as u32) }?.as_ptr().cast();
+    gr.tid = { keep_wide_or_narrow(cx, gr.tid_wide, tv, |t| (t - lo) as u32) }?.as_ptr().cast();
     Ok(())
 }
-pub(crate) unsafe fn rescan_begin_impl(
+pub(crate) fn rescan_begin_impl(
     state: &ScanState,
     f: &CSiftF2Rel,
     schema: Option<&SiftColSchema>,
@@ -321,7 +321,7 @@ pub(crate) unsafe fn rescan_begin_impl(
         Ok(ptr::NonNull::new(sc_ptr))
     }
 }
-pub(crate) unsafe fn rescan_end_impl(state: &ScanState) -> Result<(), SiftError> {
+pub(crate) fn rescan_end_impl(state: &ScanState) -> Result<(), SiftError> {
     unsafe {
         if let Some(sc) = state.rescan.get().as_ref() {
             host_mcxt_delete(sc.cx)?;
@@ -330,7 +330,7 @@ pub(crate) unsafe fn rescan_end_impl(state: &ScanState) -> Result<(), SiftError>
     }
     Ok(())
 }
-pub(crate) unsafe fn rescan_part_ok_impl(
+pub(crate) fn rescan_part_ok_impl(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     tv: Option<&CSiftPartTailView>,
@@ -421,7 +421,7 @@ pub(crate) unsafe fn rescan_part_ok_impl(
         Ok(nexc == 0)
     }
 }
-unsafe fn slot_for(rp: &mut SiftRescanPart, g: u32, leaves: Option<&sift_abi::PgBitmapset>) -> (usize, bool) {
+fn slot_for(rp: &mut SiftRescanPart, g: u32, leaves: Option<&sift_abi::PgBitmapset>) -> (usize, bool) {
     let mut victim = 0usize;
     for i in 0..RC_SLOTS {
         let gr = &rp.slot[i];
@@ -437,7 +437,7 @@ unsafe fn slot_for(rp: &mut SiftRescanPart, g: u32, leaves: Option<&sift_abi::Pg
     }
     (victim, false)
 }
-unsafe fn fill_granule(
+fn fill_granule(
     rel: &HostRel,
     sc: &SiftRescanScan,
     pin: PartPin,
@@ -494,7 +494,7 @@ unsafe fn fill_granule(
         Ok(gr)
     }
 }
-pub(crate) unsafe fn rescan_granule_impl(
+pub(crate) fn rescan_granule_impl(
     rel: &HostRel,
     s: &sift_abi::HostF2Scan,
     sc: &mut SiftRescanScan,

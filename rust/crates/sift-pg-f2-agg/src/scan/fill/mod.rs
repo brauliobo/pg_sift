@@ -46,7 +46,7 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 const TRUE_BYTES: &[u8] = b"true";
 const FALSE_BYTES: &[u8] = b"false";
 #[inline]
-unsafe fn fill_typed_vec<T: Copy>(
+fn fill_typed_vec<T: Copy>(
     cx: &sift_abi::HostMemCtx,
     cr: &mut CAggCol,
     src: &[core::mem::MaybeUninit<T>],
@@ -120,7 +120,7 @@ fn is_exception(cv: &CColView, r: usize) -> bool {
                 .is_some_and(|t| (SIFT_COLTAG_STRING..=SIFT_COLTAG_ARRAY).contains(&t))
     }
 }
-unsafe fn fill_exceptions_impl(
+fn fill_exceptions_impl(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     cv: &CColView,
@@ -198,7 +198,7 @@ unsafe fn fill_exceptions_impl(
         Ok(raises)
     }
 }
-pub(crate) unsafe fn raise_row_impl(
+pub(crate) fn raise_row_impl(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,
@@ -225,7 +225,7 @@ pub(crate) unsafe fn raise_row_impl(
         )
     }
 }
-unsafe fn fill_col_impl(
+fn fill_col_impl(
     cx: &sift_abi::HostMemCtx,
     cr: &mut CAggCol,
     cv: &CColView,
@@ -410,7 +410,7 @@ pub(crate) fn col_raises_impl(sr: &CAggScan<'_>, rr: &CAggRaises, k: c_int, i: c
     let cw = col_mask.get(w).copied().unwrap_or(0);
     (((cw & cm) >> ((i as usize) & 63)) & 1) != 0
 }
-pub(crate) unsafe fn raise_at_impl(
+pub(crate) fn raise_at_impl(
     sr: &mut CAggScan<'_>,
     views: ColumnViews<'_>,
     tid: &[u64],
@@ -439,7 +439,7 @@ pub(crate) unsafe fn raise_at_impl(
 ///
 /// # Safety
 /// The records of `derived` must point to values that are still readable.
-pub(crate) unsafe fn visit_source_columns(
+pub(crate) fn visit_source_columns(
     cols: &mut [CAggCol],
     derived: &[CAggDerived],
     vector_addr: usize,
@@ -464,7 +464,7 @@ pub(crate) unsafe fn visit_source_columns(
         }
     }
 }
-pub(crate) unsafe fn cols_setup_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
+pub(crate) fn cols_setup_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
     unsafe {
         let spec = &*sr.spec;
         let filters = sr.argvec.iter().skip(spec.filter_vec());
@@ -500,7 +500,7 @@ pub(crate) unsafe fn cols_setup_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftEr
         Ok(())
     }
 }
-pub(crate) unsafe fn ensure_col_leaves_impl(
+pub(crate) fn ensure_col_leaves_impl(
     sr: &CAggScan<'_>,
     i: c_int,
     mask: &[u64],
@@ -570,7 +570,7 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn fill_one_col_impl(
+pub(crate) fn fill_one_col_impl(
     sr: &mut CAggScan<'_>,
     i: c_int,
     views: ColumnViews<'_>,

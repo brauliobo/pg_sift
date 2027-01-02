@@ -95,7 +95,7 @@ const fn order_match(p_desc: bool, p_nf: bool, w_desc: bool, w_nf: bool) -> u32 
         SF2_ORDER_NONE
     }
 }
-unsafe fn time_flags(s: &TopSrc, e: &CSiftPartitionEntry) -> Result<u32, SiftError> {
+fn time_flags(s: &TopSrc, e: &CSiftPartitionEntry) -> Result<u32, SiftError> {
     let both = sift_pg_table::types::CF2TimeWin { ruse: [true, true], _pad: [0; 6], lo: [0; 2], hi: [0; 2] };
     let clean = unsafe { sift_r3_rs_f2agg_time_window(&*s.c, e, &both)? };
     Ok((if clean.ruse[0] { SIFT_PART_FLAG_HAS_TIME0 } else { 0 })
@@ -123,10 +123,7 @@ fn lead_bound(s: &TopSrc, key: usize, lo: &[u8; 40], hi: &[u8; 40]) -> SiftTourn
         UNKNOWN_BOUND
     }
 }
-pub(super) unsafe fn pending(
-    s: &TopSrc,
-    pi: usize,
-) -> Result<Option<ptr::NonNull<sift_abi::HostPendingIndex>>, SiftError> {
+pub(super) fn pending(s: &TopSrc, pi: usize) -> Result<Option<ptr::NonNull<sift_abi::HostPendingIndex>>, SiftError> {
     unsafe {
         let c = &*s.c;
         let Some(plan) = crate::views::PlanView::from_optional(c.plan.as_ref()) else {
@@ -140,7 +137,7 @@ pub(super) unsafe fn pending(
         Ok(ptr::NonNull::new(px.cast_mut()))
     }
 }
-pub(super) unsafe fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<(), SiftError> {
+pub(super) fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<(), SiftError> {
     unsafe {
         let _ = sift_pg_topn_phase_and_cap(1);
         let c = &*s.c;
@@ -183,7 +180,7 @@ pub(super) unsafe fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<(), Sif
         Ok(())
     }
 }
-pub(super) unsafe fn part_close(s: &mut TopSrc, stats: &mut SiftTournStats) -> Result<(), SiftError> {
+pub(super) fn part_close(s: &mut TopSrc, stats: &mut SiftTournStats) -> Result<(), SiftError> {
     unsafe {
         let pcx_sz = mcxt_allocated(&*s.pcx);
         let cx_sz = mcxt_allocated(&*s.cx);
@@ -196,10 +193,10 @@ pub(super) unsafe fn part_close(s: &mut TopSrc, stats: &mut SiftTournStats) -> R
     }
 }
 #[inline]
-pub(super) unsafe fn tourn_run(t: &CSiftTournament, src: &mut TopSrc) -> Result<(), SiftError> {
+pub(super) fn tourn_run(t: &CSiftTournament, src: &mut TopSrc) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| pg_tourn::sift_tourn_run(t, &TOP_OPS, ptr::from_mut(src).cast())) }
 }
-unsafe fn tourn_push(
+fn tourn_push(
     t: &CSiftTournament,
     kind: c_int,
     slot: u32,
@@ -210,7 +207,7 @@ unsafe fn tourn_push(
 ) -> Result<bool, SiftError> {
     unsafe { pg_try_call(|| pg_tourn::sift_tourn_push(t, kind as u32, slot, g, idx, k0, k1)) }
 }
-pub(super) unsafe fn push_granule(
+pub(super) fn push_granule(
     s: &TopSrc,
     t: &CSiftTournament,
     kind: c_int,
@@ -238,7 +235,7 @@ pub(super) unsafe fn push_granule(
         Ok(())
     }
 }
-unsafe fn offer_device(s: &mut TopSrc, t: &CSiftTournament) -> Result<(), SiftError> {
+fn offer_device(s: &mut TopSrc, t: &CSiftTournament) -> Result<(), SiftError> {
     unsafe {
         let ncand = s.dev.ncand as usize;
         if ncand == 0 {
@@ -405,7 +402,7 @@ fn part_k0(s: &TopSrc, d: &CSiftPartDesc, clean: u32) -> SiftTournBound {
     }
     k0
 }
-pub(super) unsafe fn expand_partition(s: &mut TopSrc, t: &CSiftTournament, pi: u32) -> Result<(), SiftError> {
+pub(super) fn expand_partition(s: &mut TopSrc, t: &CSiftTournament, pi: u32) -> Result<(), SiftError> {
     unsafe {
         let _ = sift_pg_topn_phase_and_cap(2);
         let Some(plan) = crate::views::PlanView::from_optional((&*s.c).plan.as_ref()) else {

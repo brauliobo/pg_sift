@@ -33,7 +33,7 @@ const _: () = {
     assert!(size_of::<CSiftGranuleDict>() == 40);
 };
 use sift_pg_base::guard::opt_slice as view;
-pub(crate) unsafe fn source_fill_col_rust(
+pub(crate) fn source_fill_col_rust(
     v: &CColView,
     r0: c_int,
     n: c_int,
@@ -76,7 +76,7 @@ pub(crate) unsafe fn source_fill_col_rust(
     }
     Ok(true)
 }
-pub(crate) unsafe fn source_fill_mask_rust(
+pub(crate) fn source_fill_mask_rust(
     v: &CColView,
     r0: c_int,
     n: c_int,
@@ -166,14 +166,14 @@ pub(crate) fn bound_preds_rust(
     }
     n
 }
-pub(crate) unsafe fn dict_code_rust(d: &CSiftGranuleDict, name: &[u8]) -> u32 {
+pub(crate) fn dict_code_rust(d: &CSiftGranuleDict, name: &[u8]) -> u32 {
     unsafe {
         let off = view(d.off, d.n as usize + 1);
         let bytes = view(d.bytes.cast::<u8>(), off[d.n as usize] as usize);
         dict_code(off, bytes, name).unwrap_or(NO_ELEM)
     }
 }
-pub(crate) unsafe fn member_match_rust(
+pub(crate) fn member_match_rust(
     parent_null: &[bool],
     offsets: &[u32],
     keys: &CColView,

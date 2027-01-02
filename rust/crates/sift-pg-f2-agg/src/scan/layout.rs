@@ -192,7 +192,7 @@ impl ScanState {
     /// # Safety
     /// `s` is the state of an open scan.
     #[inline]
-    pub(crate) unsafe fn of(s: &sift_abi::HostF2Scan) -> &Self {
+    pub(crate) fn of(s: &sift_abi::HostF2Scan) -> &Self {
         unsafe { &*s.as_ptr().cast::<Self>() }
     }
 

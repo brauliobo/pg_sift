@@ -100,7 +100,7 @@ fn str_view_eq(v: &CSiftStrView, name: &[u8]) -> bool {
 pub(super) fn tests_key(c: &CAggCol) -> bool {
     unsafe { (*c.member).group >= 0 && !(*c.member).key_datum.is_null() }
 }
-pub(crate) unsafe fn member_new_impl(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<NonNull<CAggMember>, SiftError> {
+pub(crate) fn member_new_impl(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<NonNull<CAggMember>, SiftError> {
     unsafe {
         let meta = sift_pg_scan_rel_meta(s.host.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(), s.is_table)?;
         let m = alloc_typed::<CAggMember>(1, true)?;
@@ -133,7 +133,7 @@ pub(crate) unsafe fn member_new_impl(s: &CAggScan<'_>, c: &CSiftAggCol) -> Resul
         Ok(NonNull::from(mr))
     }
 }
-pub(crate) unsafe fn member_end_impl(s: &mut CAggScan<'_>) -> Result<(), SiftError> {
+pub(crate) fn member_end_impl(s: &mut CAggScan<'_>) -> Result<(), SiftError> {
     unsafe {
         if !s.reread.heap.is_null() {
             call_eb(|eb| leaf::preaggregate::agg_vet_end((&raw mut s.reread).cast(), eb))?;
@@ -142,7 +142,7 @@ pub(crate) unsafe fn member_end_impl(s: &mut CAggScan<'_>) -> Result<(), SiftErr
     }
 }
 impl super::DocCache {
-    unsafe fn get(
+    fn get(
         &mut self,
         vet: NonNull<SiftAggVet>,
         stats: Option<NonNull<CSiftAggScanStats>>,
@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
         })
     }
 }
-pub unsafe fn sift_f2_agg_dict_resolve_cached(
+pub fn sift_f2_agg_dict_resolve_cached(
     cache_dict: &mut usize,
     cache_gen: &mut u64,
     cache_code: &mut u32,
@@ -237,7 +237,7 @@ pub unsafe fn sift_f2_agg_dict_resolve_cached(
     gen_id: u64,
     name: &[u8],
 ) -> u32 {
-    unsafe {
+    {
         let addr = ptr::from_ref(dict).addr();
         if *cache_dict == addr && *cache_gen == gen_id {
             return *cache_code;
@@ -250,11 +250,7 @@ pub unsafe fn sift_f2_agg_dict_resolve_cached(
         code
     }
 }
-unsafe fn row_doc(
-    s: &mut CAggScan<'_>,
-    doc_att: i16,
-    tid: u64,
-) -> Result<Option<NonNull<sift_pg_sys::pg::Jsonb>>, SiftError> {
+fn row_doc(s: &mut CAggScan<'_>, doc_att: i16, tid: u64) -> Result<Option<NonNull<sift_pg_sys::pg::Jsonb>>, SiftError> {
     unsafe {
         if s.reread.heap.is_null() {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(
@@ -274,7 +270,7 @@ unsafe fn row_doc(
         s.doc_cache.get(NonNull::from(&mut s.reread).cast(), Some(s.stats), cx, doc_att, tid)
     }
 }
-pub(super) unsafe fn row_cell(s: &mut CAggScan<'_>, col_idx: usize, tid: u64) -> Result<Cell, SiftError> {
+pub(super) fn row_cell(s: &mut CAggScan<'_>, col_idx: usize, tid: u64) -> Result<Cell, SiftError> {
     unsafe {
         let doc_att = (*s.cols[col_idx].member).doc_att;
         let Some(doc) = row_doc(s, doc_att, tid)? else { return Ok(Cell::NULL) };
@@ -306,7 +302,7 @@ pub(super) unsafe fn row_cell(s: &mut CAggScan<'_>, col_idx: usize, tid: u64) ->
         }
     }
 }
-pub(super) unsafe fn cut_cell(
+pub(super) fn cut_cell(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     g: &CColView,
@@ -348,17 +344,11 @@ pub(super) fn leaf_cell(s: &CAggScan<'_>, v: &CColView, i: usize) -> Cell {
         }
     }
 }
-unsafe fn not_array_cell(batch_cx: &HostMemCtx, tag: u8) -> Result<Cell, SiftError> {
+fn not_array_cell(batch_cx: &HostMemCtx, tag: u8) -> Result<Cell, SiftError> {
     let (pay_out, plen_out) = unsafe { mem_jb_not_array_payload(tag == SIFT_COLTAG_OBJECT, batch_cx.as_ptr()) }?;
     Ok(Cell::jsonb(unsafe { crate::guard::opt_slice(pay_out, plen_out as usize) }))
 }
-unsafe fn length_cell(
-    s: &mut CAggScan<'_>,
-    col_idx: usize,
-    g: &CColView,
-    r: usize,
-    tid: u64,
-) -> Result<Cell, SiftError> {
+fn length_cell(s: &mut CAggScan<'_>, col_idx: usize, g: &CColView, r: usize, tid: u64) -> Result<Cell, SiftError> {
     unsafe {
         let tag = if g.tag.is_null() { SIFT_COLTAG_UNKNOWN } else { *g.tag.add(r) };
         if !*g.isnull.add(r) {
@@ -380,7 +370,7 @@ unsafe fn length_cell(
         }
     }
 }
-unsafe fn leaves_cell(
+fn leaves_cell(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,
@@ -436,12 +426,7 @@ unsafe fn leaves_cell(
         }
     }
 }
-pub(super) unsafe fn finish_member_cell(
-    s: &mut CAggScan<'_>,
-    col_idx: usize,
-    m: Cell,
-    tid: u64,
-) -> Result<Cell, SiftError> {
+pub(super) fn finish_member_cell(s: &mut CAggScan<'_>, col_idx: usize, m: Cell, tid: u64) -> Result<Cell, SiftError> {
     unsafe {
         let (has_num_match, typid, cls, jsonb_cast) = {
             let c = &s.cols[col_idx];
@@ -481,7 +466,7 @@ pub(super) unsafe fn finish_member_cell(
         Ok(m)
     }
 }
-pub(super) unsafe fn member_cell(
+pub(super) fn member_cell(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,
@@ -490,12 +475,12 @@ pub(super) unsafe fn member_cell(
     n: u32,
     tid: u64,
 ) -> Result<Cell, SiftError> {
-    unsafe {
+    {
         let cell = leaves_cell(s, col_idx, views, r, first, n, tid)?;
         finish_member_cell(s, col_idx, cell, tid)
     }
 }
-pub(super) unsafe fn put_cell(cx: &HostMemCtx, c: &mut CAggCol, i: usize, m: &Cell) -> Result<bool, SiftError> {
+pub(super) fn put_cell(cx: &HostMemCtx, c: &mut CAggCol, i: usize, m: &Cell) -> Result<bool, SiftError> {
     unsafe {
         let set_valid = |col: &mut CAggCol, idx: usize| {
             col.valid[idx >> 6] |= 1u64 << (idx & 63);

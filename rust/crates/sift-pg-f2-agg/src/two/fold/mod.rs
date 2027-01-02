@@ -11,7 +11,7 @@ use crate::two::core::abi::{CTwoKeyValue, TWO_SVEC_BOOL, TWO_SVEC_I32, TWO_SVEC_
 
 /// # Safety
 /// A supplied dictionary owns its offsets and bytes through the last use of the key.
-pub unsafe fn native_attr(ty: u32, dict: Option<&CSiftKeyDict>, value: i64) -> Option<CTwoKeyValue> {
+pub fn native_attr(ty: u32, dict: Option<&CSiftKeyDict>, value: i64) -> Option<CTwoKeyValue> {
     let word = match ty {
         TWO_SVEC_STRVIEW => {
             let d = &dict?.d;

@@ -87,7 +87,7 @@ fn add_sum_or_count(
 /// `dst` accumulators, avoiding intermediate `Acc` construction and
 /// double-splitting `fsum` limbs for hot measure/count/bin aggs.
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn accumulate_cell_direct(
+pub(super) fn accumulate_cell_direct(
     ctx: &CTwoPreaggCtx,
     pb: &CTwoPartBind,
     comp: &CTwoCompIndex,

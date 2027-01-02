@@ -59,7 +59,7 @@ impl PreReduceLookupCache {
         }
     }
 
-    unsafe fn probe_rows(
+    fn probe_rows(
         &mut self,
         ctx: &CTwoPreaggCtx,
         pb: &CTwoPartBind,
@@ -207,7 +207,7 @@ fn collect_ext_key_dims(
     }
 }
 
-unsafe fn build_pre_reduce_plan(host: &mut RsTwoFoldHost<'_>, nsel: usize, has_period: bool) -> Option<PreReducePlan> {
+fn build_pre_reduce_plan(host: &mut RsTwoFoldHost<'_>, nsel: usize, has_period: bool) -> Option<PreReducePlan> {
     if nsel < MIN_PRE_REDUCE_CELLS || host.fused_dist.len() > 32 {
         return None;
     }
@@ -507,18 +507,18 @@ pub(super) fn try_pre_reduce_fold_cells(
     sel: &[u32],
     has_period: bool,
 ) -> Result<bool, SiftError> {
-    let Some(plan) = (unsafe { build_pre_reduce_plan(host, sel.len(), has_period) }) else {
+    let Some(plan) = ({ build_pre_reduce_plan(host, sel.len(), has_period) }) else {
         return Ok(false);
     };
     let est = (sel.len() / 4).clamp(32, 2048);
     let mut tbl = core::mem::take(&mut host.memo.get_mut().pre_reduce_tbl);
     tbl.reset(plan.key_words, host.naggs, est);
-    let res = unsafe { run_pre_reduce_with_table(host, &plan, sel, has_period, &mut tbl) };
+    let res = { run_pre_reduce_with_table(host, &plan, sel, has_period, &mut tbl) };
     host.memo.get_mut().pre_reduce_tbl = tbl;
     res
 }
 
-unsafe fn run_pre_reduce_with_table(
+fn run_pre_reduce_with_table(
     host: &mut RsTwoFoldHost<'_>,
     plan: &PreReducePlan,
     sel: &[u32],
@@ -797,7 +797,7 @@ unsafe fn run_pre_reduce_with_table(
 
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-unsafe fn emit_reduced_row(
+fn emit_reduced_row(
     host: &mut RsTwoFoldHost<'_>,
     grp: &CSiftPreaggGroupHdr,
     c: u32,

@@ -129,7 +129,7 @@ pub(super) unsafe extern "C" fn two_batch_gone(arg: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(arg.cast::<TwoPreaggBatchBox>()) };
 }
 #[inline(always)]
-pub(crate) unsafe fn two_agg_desc_at(ctx: &CTwoPreaggCtx, pb: Option<&CTwoPartBind>, j: usize) -> TwoAggDesc {
+pub(crate) fn two_agg_desc_at(ctx: &CTwoPreaggCtx, pb: Option<&CTwoPartBind>, j: usize) -> TwoAggDesc {
     unsafe {
         let pl = &*ctx.plan;
         let am = &pl.agg[j];
@@ -162,7 +162,7 @@ pub(super) fn group_acc_of_f64_sum_finite(hi: f64, lo: f64, n: i64, exact_float:
     }
 }
 
-pub(super) unsafe fn two_try_meas_acc(
+pub(super) fn two_try_meas_acc(
     ctx: &CTwoPreaggCtx,
     j: usize,
     desc: &TwoAggDesc,
@@ -232,7 +232,7 @@ pub(super) fn cell_bin_count_sum(
     two_bin_count_sum(bins.get_or_insert_with(|| stored.aggregate_bins(pb.is_list)), bin_mask, fcnt)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
+pub(crate) fn two_preagg_cell_accs_with_descs(
     ctx: &CTwoPreaggCtx,
     pb: &CTwoPartBind,
     comp: &CTwoCompIndex,
@@ -245,7 +245,7 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
     descs: &[TwoAggDesc],
     outs: &mut [Acc],
 ) -> bool {
-    unsafe {
+    {
         let grpr = stored.header();
         let fcnt = two_preagg_cell_fcnt(pb, stored);
 
@@ -333,7 +333,7 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
         true
     }
 }
-pub(crate) unsafe fn two_preagg_scale_accs(ctx: &CTwoPreaggCtx, ac: &mut [Acc], mult: u64) -> Result<(), SiftError> {
+pub(crate) fn two_preagg_scale_accs(ctx: &CTwoPreaggCtx, ac: &mut [Acc], mult: u64) -> Result<(), SiftError> {
     unsafe {
         let na = (&*ctx.outer_spec).calls.count().clamp(0, TWO_MAX_AGGS as i32) as usize;
         let mut descs = [core::mem::MaybeUninit::<TwoAggDesc>::uninit(); TWO_MAX_AGGS];
@@ -383,7 +383,7 @@ pub(super) fn native_keys(ctx: &CTwoPreaggCtx) -> u32 {
         )
     }
 }
-pub(crate) unsafe fn two_preagg_cal_key(
+pub(crate) fn two_preagg_cal_key(
     pb: &CTwoPartBind,
     grp: &CSiftPreaggGroupHdr,
     ext: Option<&CSiftTwoExtPlan>,
@@ -545,7 +545,7 @@ fn project_native(ctx: &CTwoPreaggCtx, f: &TwoFoldGran, grp: &CSiftPreaggGroupHd
         Ok(true)
     }
 }
-pub(super) unsafe fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran) -> Result<(), SiftError> {
+pub(super) fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran) -> Result<(), SiftError> {
     unsafe {
         let cd = &(&*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
         let o = GranuleOffer::of_granule(f.g, &f.gd);

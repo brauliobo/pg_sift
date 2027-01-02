@@ -36,11 +36,11 @@ const _: () = {
     assert!(size_of::<COrdMark>() == 24);
 };
 #[inline]
-unsafe fn ord_row_at(cursor: &OrderedCursor, stride: usize, idx: c_int) -> ptr::NonNull<COrdRow> {
+fn ord_row_at(cursor: &OrderedCursor, stride: usize, idx: c_int) -> ptr::NonNull<COrdRow> {
     unsafe { ptr::NonNull::new_unchecked(cursor.rows.add(idx as usize * stride).cast()) }
 }
 #[inline]
-unsafe fn heap_before(ordered: &OrderedScan, a: i32, b: i32) -> bool {
+fn heap_before(ordered: &OrderedScan, a: i32, b: i32) -> bool {
     let cursors = ordered.cursors();
     let (ca, cb) = (&cursors[a as usize], &cursors[b as usize]);
     let mut c = unsafe {
@@ -53,7 +53,7 @@ unsafe fn heap_before(ordered: &OrderedScan, a: i32, b: i32) -> bool {
     }
     c < 0 || (c == 0 && a < b)
 }
-unsafe fn heap_prime(ordered: &mut OrderedScan) -> Result<(), SiftError> {
+fn heap_prime(ordered: &mut OrderedScan) -> Result<(), SiftError> {
     unsafe {
         let (ncur, fwd, heap_ptr) = (ordered.ncur, ordered.fwd, ordered.heap);
         let mut nheap = 0usize;
@@ -70,7 +70,7 @@ unsafe fn heap_prime(ordered: &mut OrderedScan) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn ord_fill(ordered: &mut OrderedScan) -> Result<bool, SiftError> {
+fn ord_fill(ordered: &mut OrderedScan) -> Result<bool, SiftError> {
     unsafe {
         loop {
             if ordered.nheap != 0 {
@@ -89,7 +89,7 @@ unsafe fn ord_fill(ordered: &mut OrderedScan) -> Result<bool, SiftError> {
         }
     }
 }
-unsafe fn ord_next(scan: &HostF2Scan, ordered: &mut OrderedScan) -> Result<bool, SiftError> {
+fn ord_next(scan: &HostF2Scan, ordered: &mut OrderedScan) -> Result<bool, SiftError> {
     unsafe {
         if ordered.ended || !ord_fill(ordered)? {
             return Ok(false);
@@ -123,8 +123,8 @@ unsafe fn ord_next(scan: &HostF2Scan, ordered: &mut OrderedScan) -> Result<bool,
         Ok(true)
     }
 }
-unsafe fn ord_flip(ordered: &mut OrderedScan, fwd: bool) -> Result<(), SiftError> {
-    unsafe {
+fn ord_flip(ordered: &mut OrderedScan, fwd: bool) -> Result<(), SiftError> {
+    {
         if ordered.ended {
             ordered.nheap = 0;
         } else {
@@ -142,7 +142,7 @@ unsafe fn ord_flip(ordered: &mut OrderedScan, fwd: bool) -> Result<(), SiftError
         Ok(())
     }
 }
-unsafe fn order_inputs(ordered: &mut OrderedScan) -> Result<(), SiftError> {
+fn order_inputs(ordered: &mut OrderedScan) -> Result<(), SiftError> {
     unsafe {
         sift_f2as_pg_phase(7);
         let work_mem_kb = sift_f2as_pg_work_mem_kb();
@@ -176,11 +176,7 @@ unsafe fn order_inputs(ordered: &mut OrderedScan) -> Result<(), SiftError> {
         call_eb(|eb| sift_f2as_pg_tuplesort_op(state.sort.get(), 0, eb))
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2_ord_gettuple(
-    scan: &HostF2Scan,
-    state: &ScanState,
-    dir: c_int,
-) -> Result<bool, SiftError> {
+pub(crate) fn sift_r3_rs_f2_ord_gettuple(scan: &HostF2Scan, state: &ScanState, dir: c_int) -> Result<bool, SiftError> {
     unsafe {
         if state.ord.get().is_null() && !state.ord_off.get() {
             let matches = call_eb(|eb| sift_f2as_pg_ord_native_order_matches(scan.as_ptr().cast(), eb))?;
@@ -215,7 +211,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_gettuple(
         res
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2_ord_markpos(state: &ScanState) -> Result<(), SiftError> {
+pub(crate) fn sift_r3_rs_f2_ord_markpos(state: &ScanState) -> Result<(), SiftError> {
     unsafe {
         let os = state.ord.get();
         if os.is_null() {
@@ -270,7 +266,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_markpos(state: &ScanState) -> Result<(), 
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2_ord_restrpos(scan: &HostF2Scan, state: &ScanState) -> Result<(), SiftError> {
+pub(crate) fn sift_r3_rs_f2_ord_restrpos(scan: &HostF2Scan, state: &ScanState) -> Result<(), SiftError> {
     unsafe {
         let os = state.ord.get();
         if !os.is_null() && !state.sort.get().is_null() {

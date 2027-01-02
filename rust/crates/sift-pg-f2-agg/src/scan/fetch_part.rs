@@ -24,16 +24,11 @@ pub unsafe extern "C" fn sift_f2_scan_set_scope_router(scan: *mut c_void, router
 pub unsafe extern "C" fn sift_f2_scan_set_plan(scan: *mut c_void, plan: *const c_void) {
     unsafe { scan_state(&*scan.cast()).pinned_plan.set(plan) };
 }
-pub unsafe fn sift_f2_scan_used_cols(s: &HostF2Scan, schema: &SiftColSchema, used: &mut [bool]) -> usize {
-    unsafe { ScanState::of(s).used_cols(schema, used, false) }
+pub fn sift_f2_scan_used_cols(s: &HostF2Scan, schema: &SiftColSchema, used: &mut [bool]) -> usize {
+    ScanState::of(s).used_cols(schema, used, false)
 }
 impl ScanState {
-    pub(crate) unsafe fn used_cols(
-        &self,
-        schema: &SiftColSchema,
-        used_sl: &mut [bool],
-        predicates_only: bool,
-    ) -> usize {
+    pub(crate) fn used_cols(&self, schema: &SiftColSchema, used_sl: &mut [bool], predicates_only: bool) -> usize {
         unsafe {
             let base = self;
             let (preds, npreds, sink, nret, sink_leaves, nsink_leaves) = (
@@ -88,7 +83,7 @@ impl ScanState {
     }
 }
 /* ---- Guarded Rust workers for `am.c`, `fetch.c`, `part_answer.c` ---- */
-pub(crate) unsafe fn pa_zones_answer_impl(
+pub(crate) fn pa_zones_answer_impl(
     rel: &HostRel,
     base: &ScanState,
     pin: PartPin,

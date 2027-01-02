@@ -25,7 +25,7 @@ use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 use sift_pg_f2_storage::storage::granule::vec::layout::sift_array_layout_runs;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const SIFT_EL_MAP_ELEM_VALUE_DECODES: c_int = 5;
-unsafe fn map_layout_for(
+fn map_layout_for(
     s: &mut CAggScan<'_>,
     views: ColumnViews<'_>,
     group_leaf: c_int,
@@ -77,7 +77,7 @@ unsafe fn map_layout_for(
     }
 }
 #[inline]
-unsafe fn load_elems_batch(b: &F2ScanBatch, elems: &mut [u16], leaf: c_int) -> Result<(), SiftError> {
+fn load_elems_batch(b: &F2ScanBatch, elems: &mut [u16], leaf: c_int) -> Result<(), SiftError> {
     unsafe {
         match b.load_elems {
             Some(f) => sift_pg_base::pg::pg_try_call(|| f(b.load_ctx, leaf, elems.as_ptr(), elems.len() as c_int)),
@@ -85,7 +85,7 @@ unsafe fn load_elems_batch(b: &F2ScanBatch, elems: &mut [u16], leaf: c_int) -> R
         }
     }
 }
-unsafe fn ensure_deferred_leaf(b: Option<&F2ScanBatch>, views: ColumnViews<'_>, leaf: c_int) -> Result<(), SiftError> {
+fn ensure_deferred_leaf(b: Option<&F2ScanBatch>, views: ColumnViews<'_>, leaf: c_int) -> Result<(), SiftError> {
     unsafe {
         if views[leaf as usize].get().isnull.is_null()
             && let Some(batch) = b
@@ -96,7 +96,7 @@ unsafe fn ensure_deferred_leaf(b: Option<&F2ScanBatch>, views: ColumnViews<'_>, 
         Ok(())
     }
 }
-unsafe fn ensure_map_key_elems(
+fn ensure_map_key_elems(
     s: &CAggScan<'_>,
     b: Option<&F2ScanBatch>,
     views: ColumnViews<'_>,
@@ -104,7 +104,7 @@ unsafe fn ensure_map_key_elems(
     key_leaf: c_int,
     runs: &[[u32; 2]],
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let kv = &views[key_leaf as usize].get();
         if !kv.dcode.is_null() {
             return Ok(());
@@ -138,7 +138,7 @@ unsafe fn ensure_map_key_elems(
     }
 }
 #[inline]
-unsafe fn put_cell_or_raise(
+fn put_cell_or_raise(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     i: usize,
@@ -153,7 +153,7 @@ unsafe fn put_cell_or_raise(
         Ok(())
     }
 }
-unsafe fn fill_map_member(
+fn fill_map_member(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,
@@ -267,21 +267,21 @@ unsafe fn fill_map_member(
     }
 }
 #[inline]
-unsafe fn row_members(c: &CAggCol, views: ColumnViews<'_>, r: usize) -> u32 {
+fn row_members(c: &CAggCol, views: ColumnViews<'_>, r: usize) -> u32 {
     unsafe {
         let grp = (*c.member).group;
         if grp < 0 || *views[grp as usize].get().isnull.add(r) { 0 } else { *views[grp as usize].get().i.add(r) as u32 }
     }
 }
 #[inline]
-unsafe fn members_before(c: &CAggCol, views: ColumnViews<'_>, r: usize) -> u32 {
+fn members_before(c: &CAggCol, views: ColumnViews<'_>, r: usize) -> u32 {
     let mut e = 0u32;
     for i in 0..r {
-        e += unsafe { row_members(c, views, i) };
+        e += row_members(c, views, i);
     }
     e
 }
-pub(crate) unsafe fn fill_member_impl(
+pub(crate) fn fill_member_impl(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,
@@ -346,14 +346,14 @@ pub(crate) unsafe fn fill_member_impl(
         Ok(raises)
     }
 }
-unsafe fn member_cell_at_row(
+fn member_cell_at_row(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,
     tid: &[u64],
     r: c_int,
 ) -> Result<Cell, SiftError> {
-    unsafe {
+    {
         let ru = r as usize;
         let row_tid = tid.get(ru).copied().unwrap_or(0);
         let (first, n) = {
@@ -363,7 +363,7 @@ unsafe fn member_cell_at_row(
         member_cell(s, col_idx, views, ru, first, n, row_tid)
     }
 }
-pub(crate) unsafe fn member_raise_impl(
+pub(crate) fn member_raise_impl(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,
@@ -392,7 +392,7 @@ pub(crate) unsafe fn member_raise_impl(
         }
     }
 }
-pub(crate) unsafe fn member_raise_expr_impl(
+pub(crate) fn member_raise_expr_impl(
     s: &mut CAggScan<'_>,
     col_idx: usize,
     views: ColumnViews<'_>,

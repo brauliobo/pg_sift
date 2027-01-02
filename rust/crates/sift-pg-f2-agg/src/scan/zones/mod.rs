@@ -35,7 +35,7 @@ pub(crate) struct ZoneSrc<'a> {
     zone_by_leaf: &'a [Option<core::ptr::NonNull<SiftZone>>],
 }
 #[inline]
-unsafe fn sift_f2_exc_blocks_pred(
+fn sift_f2_exc_blocks_pred(
     src: &ZoneSrc<'_>,
     def: &SiftColDef,
     p: &SiftColPred,
@@ -76,7 +76,7 @@ use crate::preagg::elem::def_has_kinds;
 fn physical_leaf(phys: &[i16], col: c_int) -> c_int {
     if phys.is_empty() { col } else { i32::from(phys[col as usize]) }
 }
-unsafe fn table_range_admits(
+fn table_range_admits(
     src: &ZoneSrc<'_>,
     pin: PartPin,
     z: &CSiftColPrune,
@@ -170,7 +170,7 @@ fn read_zone(src: &ZoneSrc<'_>, leaf: c_int, g: u32, out: &mut SiftZone) -> Resu
         Ok(true)
     }
 }
-unsafe fn zone_admits(
+fn zone_admits(
     src: &ZoneSrc<'_>,
     schema: &SiftColSchema,
     z: &CSiftColPrune,
@@ -263,7 +263,7 @@ unsafe fn zone_admits(
         Ok(!z.any || z.nkids == 0)
     }
 }
-pub unsafe fn sift_f2_zone_admits(
+pub fn sift_f2_zone_admits(
     rel: &HostRel,
     schema: &SiftColSchema,
     pin: &mut CSiftF2PartPin,
@@ -273,9 +273,9 @@ pub unsafe fn sift_f2_zone_admits(
     exc: &[CVariantExcSummary],
     phys: &[i16],
 ) -> Result<bool, SiftError> {
-    unsafe { zone_admits(&zone_src_pinned(rel, pin), schema, z, g, nrows, exc, phys) }
+    zone_admits(&zone_src_pinned(rel, pin), schema, z, g, nrows, exc, phys)
 }
-unsafe fn tree_leaves(z: &CSiftColPrune, leaves: &mut [bool]) {
+fn tree_leaves(z: &CSiftColPrune, leaves: &mut [bool]) {
     unsafe {
         if z.has_safe_guard && z.safe_col >= 0 {
             leaves[z.safe_col as usize] = true;
@@ -298,18 +298,20 @@ unsafe fn tree_leaves(z: &CSiftColPrune, leaves: &mut [bool]) {
         }
     }
 }
-pub unsafe fn sift_f2_prune_leaves(zones: &[CSiftColPrune], leaves: &mut [bool]) {
+pub fn sift_f2_prune_leaves(zones: &[CSiftColPrune], leaves: &mut [bool]) {
     for zone in zones {
-        unsafe { tree_leaves(zone, leaves) };
+        {
+            tree_leaves(zone, leaves)
+        };
     }
 }
-pub unsafe fn sift_f2_zones_leaves(s: &sift_abi::HostF2Scan, leaves: &mut [bool]) {
+pub fn sift_f2_zones_leaves(s: &sift_abi::HostF2Scan, leaves: &mut [bool]) {
     unsafe {
         let s = ScanState::of(s);
         sift_f2_prune_leaves(opt_slice(s.zones.get(), s.nzones.get().max(0) as usize), leaves);
     }
 }
-unsafe fn any_zone_excludes(
+fn any_zone_excludes(
     src: &ZoneSrc<'_>,
     schema: &SiftColSchema,
     zones: &[CSiftColPrune],
@@ -317,7 +319,7 @@ unsafe fn any_zone_excludes(
     nrows: u32,
     exc: &[CVariantExcSummary],
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         for zone in zones {
             if !zone_admits(src, schema, zone, g, nrows, exc, &[])? {
                 return Ok(true);
@@ -328,7 +330,7 @@ unsafe fn any_zone_excludes(
 }
 
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
-pub unsafe fn sift_f2_zones_exclude(
+pub fn sift_f2_zones_exclude(
     rel: &HostRel,
     s: &sift_abi::HostF2Scan,
     schema: &SiftColSchema,

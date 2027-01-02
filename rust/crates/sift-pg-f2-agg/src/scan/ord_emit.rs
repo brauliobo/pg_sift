@@ -17,7 +17,7 @@ use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_f2_storage::storage::root::view::{decode_column, sift_f2_decode_payloads};
 use sift_pg_sys::pg::IndexScanDescData;
-pub(crate) unsafe fn ord_emit_row_impl(
+pub(crate) fn ord_emit_row_impl(
     scan: &HostF2Scan,
     ordered: &mut OrderedScan,
     idx: usize,
@@ -164,7 +164,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
         )
     }
 }
-pub(crate) unsafe fn scan_sort_end_impl(state: &ScanState) -> Result<(), SiftError> {
+pub(crate) fn scan_sort_end_impl(state: &ScanState) -> Result<(), SiftError> {
     unsafe {
         if let Some(ordered) = state.ord.get().cast::<OrderedScan>().as_mut() {
             ord_end_slabs_impl(ordered)?;
@@ -175,7 +175,7 @@ pub(crate) unsafe fn scan_sort_end_impl(state: &ScanState) -> Result<(), SiftErr
         Ok(())
     }
 }
-pub(crate) unsafe fn scan_sort_put_impl(
+pub(crate) fn scan_sort_put_impl(
     state: &ScanState,
     schema: &sift_pg_f2_storage::storage::abi::structs::CSiftColSchema,
     tid: u64,
@@ -197,7 +197,7 @@ pub(crate) unsafe fn scan_sort_put_impl(
         sift_f2as_pg_scan_sort_put_row(state, schema, key, views.map_or(ptr::null(), <[_]>::as_ptr), r)
     }
 }
-pub(crate) unsafe fn ord_sorted_gettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool, SiftError> {
+pub(crate) fn ord_sorted_gettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool, SiftError> {
     unsafe {
         let state = scan_state(&*scan.as_ptr().cast());
         let fwd = (dir > 0) == (*state.ord.get().cast::<OrderedScan>()).sort_forward;

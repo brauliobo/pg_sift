@@ -58,7 +58,7 @@ pub fn same_key(a: &ScanKeyData, b: &ScanKeyData) -> bool {
                 && a.sk_func.fn_oid == b.sk_func.fn_oid
                 && a.sk_func.fn_expr == b.sk_func.fn_expr))
 }
-unsafe fn rescan_replay_impl(
+fn rescan_replay_impl(
     scan: &sift_abi::HostIndexScan,
     state: &ScanState,
     keys: Option<&[ScanKeyData]>,
@@ -123,7 +123,7 @@ unsafe fn rescan_replay_impl(
         Ok(true)
     }
 }
-pub(crate) unsafe fn scan_amrescan_impl(
+pub(crate) fn scan_amrescan_impl(
     scan: &sift_abi::HostIndexScan,
     keys: Option<&[ScanKeyData]>,
     norderbys: c_int,
@@ -161,7 +161,7 @@ pub(crate) unsafe fn scan_amrescan_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn scan_sink_run_impl(
+pub(crate) fn scan_sink_run_impl(
     scan: &HostF2Scan,
     callback: ScanCallback<'_, Option<NonNull<c_void>>>,
     leaves: Option<&[c_int]>,
@@ -197,10 +197,7 @@ pub(crate) unsafe fn scan_sink_run_impl(
         res
     }
 }
-pub(crate) unsafe fn scan_collected(
-    scan: &HostF2Scan,
-    tbm: Option<NonNull<TIDBitmap>>,
-) -> Result<&ScanState, SiftError> {
+pub(crate) fn scan_collected(scan: &HostF2Scan, tbm: Option<NonNull<TIDBitmap>>) -> Result<&ScanState, SiftError> {
     unsafe {
         let state = scan_state(&*scan.as_ptr().cast());
         let mut ctx = [0u64; 32];
@@ -231,7 +228,7 @@ pub(crate) unsafe fn scan_collected(
         res.map(|()| state)
     }
 }
-pub(crate) unsafe fn scan_amgettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool, SiftError> {
+pub(crate) fn scan_amgettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool, SiftError> {
     unsafe {
         let state = scan_collected(scan, None)?;
         let mut t = 0u64;
@@ -251,7 +248,7 @@ pub(crate) unsafe fn scan_amgettuple_impl(scan: &HostF2Scan, dir: c_int) -> Resu
         Ok(true)
     }
 }
-pub(crate) unsafe fn scan_amendscan_impl(scan: &sift_abi::HostIndexScan) -> Result<(), SiftError> {
+pub(crate) fn scan_amendscan_impl(scan: &sift_abi::HostIndexScan) -> Result<(), SiftError> {
     unsafe {
         let state = scan_state(&*scan.as_ptr().cast());
         if state.dirty_rows.get() > 0 && state.grans.get().is_null() {
@@ -262,10 +259,7 @@ pub(crate) unsafe fn scan_amendscan_impl(scan: &sift_abi::HostIndexScan) -> Resu
         call_eb(|eb| sift_f2as_pg_am_endscan_free(state.host().as_ptr().cast(), state.cx.get(), eb))
     }
 }
-pub unsafe fn pa_deferred_leaf_zone_impl(
-    load: &F2DeferredLoadCtx,
-    leaf: i32,
-) -> Result<Option<(SiftZone, u32)>, SiftError> {
+pub fn pa_deferred_leaf_zone_impl(load: &F2DeferredLoadCtx, leaf: i32) -> Result<Option<(SiftZone, u32)>, SiftError> {
     if load.has_cdi || leaf < 0 {
         return Ok(None);
     }
@@ -285,11 +279,7 @@ pub unsafe fn pa_deferred_leaf_zone_impl(
         Ok(crate::abi_readers::read_zone_at(&*load.rel, section, leaf, load.g)?.map(|zone| (zone, load.n as u32)))
     }
 }
-pub unsafe fn pa_deferred_load_elems_impl(
-    ctx: &mut F2DeferredLoadCtx,
-    leaf: c_int,
-    elems: &[u16],
-) -> Result<(), SiftError> {
+pub fn pa_deferred_load_elems_impl(ctx: &mut F2DeferredLoadCtx, leaf: c_int, elems: &[u16]) -> Result<(), SiftError> {
     unsafe {
         if leaf < 0 || elems.is_empty() {
             return Ok(());
@@ -308,7 +298,7 @@ pub unsafe fn pa_deferred_load_elems_impl(
         Ok(())
     }
 }
-pub unsafe fn pa_prefetch_window_impl(
+pub fn pa_prefetch_window_impl(
     PrefetchWindow {
         rel,
         scan,
@@ -473,7 +463,7 @@ pub unsafe fn pa_prefetch_window_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn pa_part_dicts_answer_impl(
+pub(crate) fn pa_part_dicts_answer_impl(
     rel: &HostRel,
     state: &ScanState,
     has_col_delta: bool,

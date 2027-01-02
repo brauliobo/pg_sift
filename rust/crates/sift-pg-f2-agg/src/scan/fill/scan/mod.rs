@@ -61,7 +61,7 @@ pub(crate) const fn part_whole(s: &CAggScan<'_>) -> bool {
     let spec = s.spec;
     s.scope_member_col.is_none() && s.router.is_none() && spec.cpu_rows.is_null() && !spec.tid_range
 }
-pub(crate) unsafe fn derive_columns_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
+pub(crate) fn derive_columns_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
     unsafe {
         let g = if sr.pipe.is_some() {
             ptr::null_mut()
@@ -95,7 +95,7 @@ pub(crate) unsafe fn derive_columns_impl(sr: &mut CAggScan<'_>) -> Result<(), Si
         Ok(())
     }
 }
-pub(crate) unsafe fn bin_keys_impl(sr: &mut CAggScan<'_>, bsr: &CSiftBatchSel) -> Result<(), SiftError> {
+pub(crate) fn bin_keys_impl(sr: &mut CAggScan<'_>, bsr: &CSiftBatchSel) -> Result<(), SiftError> {
     unsafe {
         let bs = ptr::from_ref(bsr);
         for b in &mut *sr.bins {
@@ -307,7 +307,7 @@ unsafe extern "C" fn zone_offer_cb(arg: *mut c_void, d: *const CSiftPartDesc, zo
     handled
 }
 impl CAggScan<'_> {
-    pub(crate) unsafe fn consume_arm(&mut self, batch: &ScanBatchView<'_>, off: i32, n: i32) -> Result<(), SiftError> {
+    pub(crate) fn consume_arm(&mut self, batch: &ScanBatchView<'_>, off: i32, n: i32) -> Result<(), SiftError> {
         unsafe {
             if !fold_prepare_impl(self, batch.views(), &[], batch.tids(), batch.part_gen(), off, n)? {
                 return Ok(());
@@ -488,7 +488,7 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
     }
     handled
 }
-pub(crate) unsafe fn sift_f2_agg_rows_bound_leaf(sr: &CAggScan<'_>) -> c_int {
+pub(crate) fn sift_f2_agg_rows_bound_leaf(sr: &CAggScan<'_>) -> c_int {
     unsafe {
         if sr.rows.is_none()
             || sr.group.is_some()
@@ -520,7 +520,7 @@ pub(crate) unsafe extern "C" fn par_part_ok_cb(arg: *mut c_void, d: *const CSift
         sr.visible_generation(dr.part_gen)
     }
 }
-pub(crate) unsafe fn pin_begin_impl<'a>(
+pub(crate) fn pin_begin_impl<'a>(
     sr: &mut CAggScan<'a>,
     index: &HostRel,
     meta: &super::pg_scan::CF2ScanRelMeta,
@@ -559,10 +559,7 @@ pub(crate) unsafe fn pin_begin_impl<'a>(
         Ok(pin.cast::<sift_abi::handles::SiftAggPinRun>().as_ref())
     }
 }
-pub(crate) unsafe fn attach_preagg_gran_sink(
-    sr: &CAggScan<'_>,
-    scan: &sift_abi::HostIndexScan,
-) -> Result<(), SiftError> {
+pub(crate) fn attach_preagg_gran_sink(sr: &CAggScan<'_>, scan: &sift_abi::HostIndexScan) -> Result<(), SiftError> {
     unsafe {
         if sr.preagg.is_some() {
             let mut gran_fn = ptr::null_mut();
@@ -574,7 +571,7 @@ pub(crate) unsafe fn attach_preagg_gran_sink(
         Ok(())
     }
 }
-pub(crate) unsafe fn configure_scan_impl(
+pub(crate) fn configure_scan_impl(
     sr: &mut CAggScan<'_>,
     scan: &sift_abi::HostIndexScan,
     index: &HostRel,

@@ -38,7 +38,7 @@ use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-unsafe fn prep_partial_months(
+fn prep_partial_months(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -75,7 +75,7 @@ unsafe fn prep_partial_months(
         Ok(true)
     }
 }
-unsafe fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry_run: bool) -> Result<bool, SiftError> {
+fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry_run: bool) -> Result<bool, SiftError> {
     unsafe {
         let allow_partial =
             ctx.allow_partial_month && !(!ctx.pb.derived.is_null() && (*ctx.pb.derived).lookup_stale.get());
@@ -322,11 +322,7 @@ unsafe fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry
         Ok(done)
     }
 }
-unsafe fn two_preagg_try_bound_ex(
-    ctx: &mut CTwoPreaggCtx,
-    o: &GranuleOffer<'_>,
-    dry_run: bool,
-) -> Result<bool, SiftError> {
+fn two_preagg_try_bound_ex(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry_run: bool) -> Result<bool, SiftError> {
     unsafe {
         if o.has_patch() && ctx.pb.stored.is_null() {
             return Ok(false);
@@ -355,19 +351,13 @@ unsafe fn two_preagg_try_bound_ex(
         Ok(false)
     }
 }
-pub(crate) unsafe fn two_preagg_validate_bound(
-    ctx: &mut CTwoPreaggCtx,
-    o: &GranuleOffer<'_>,
-) -> Result<bool, SiftError> {
-    unsafe { two_preagg_try_bound_ex(ctx, o, true) }
+pub(crate) fn two_preagg_validate_bound(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
+    two_preagg_try_bound_ex(ctx, o, true)
 }
-unsafe fn two_preagg_try_bound(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
-    unsafe { two_preagg_try_bound_ex(ctx, o, false) }
+fn two_preagg_try_bound(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
+    two_preagg_try_bound_ex(ctx, o, false)
 }
-pub(crate) unsafe fn two_preagg_try_granule_rs(
-    ctx: &mut CTwoPreaggCtx,
-    o: &GranuleOffer<'_>,
-) -> Result<bool, SiftError> {
+pub(crate) fn two_preagg_try_granule_rs(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         if !sift_agg_group_takes_cells(ctx.outer_group.cast()) || !two_preagg_pair_gran_ok(ctx, o) {
             return Ok(false);
