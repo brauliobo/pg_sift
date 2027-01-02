@@ -443,25 +443,19 @@ pub extern "C" fn sift_scope_keystore_needs(
     member: i16,
     key: i16,
 ) -> crate::pg::NodeOpt<'static> {
-    let mut keys = keys.as_ptr().cast::<c_void>();
+    let mut keys = unsafe { PgListRef::<pg_sys::Node>::from_raw(keys.as_ptr().cast()) };
     if let Some(rel) = rel {
         crate::plan::bridge::support::pg_call(|| {
             let rel_ref = unsafe { &*rel.as_ptr() };
             for att in [member, key] {
                 if column_is_keymap_type(rel_ref, att) {
-                    keys = planner::keystore_need(
-                        unsafe { PgListRef::<pg_sys::Node>::from_raw(keys.cast()) },
-                        rel_ref,
-                        att,
-                    )?
-                    .as_ptr()
-                    .cast();
+                    keys = planner::keystore_need(keys, rel_ref, att)?;
                 }
             }
             Ok(())
         });
     }
-    unsafe { PgRef::from_raw(keys.cast()) }
+    unsafe { PgRef::from_raw(keys.as_ptr().cast()) }
 }
 pub extern "C" fn sift_scope_keystores(
     heap: Option<PgRef<'_, sift_abi::HostRel>>,
@@ -473,7 +467,7 @@ pub extern "C" fn sift_scope_keystores(
         let specs = crate::plan::pb::core::scope_specs_rs(unsafe { &*index })?
             .map_or(ptr::null_mut(), |v| v.as_ptr().cast::<c_int>());
         let n = if specs.is_null() { 0 } else { unsafe { *specs } };
-        let mut keys: *mut sift_abi::PgList = ptr::null_mut();
+        let mut keys = PgListRef::<pg_sys::Node>::NIL;
         let mut opened: Vec<*mut PgNode> = Vec::with_capacity(n.max(0) as usize);
         for i in 0..n {
             let (mut rel, mut member, mut key) = (ptr::null_mut(), 0i64, 0i64);
@@ -485,23 +479,21 @@ pub extern "C" fn sift_scope_keystores(
             let rel_ref = unsafe { &*rel.cast::<HostRel>() };
             for att in [member, key] {
                 if column_is_keymap_type(rel_ref, att) {
-                    keys = planner::keystore_need(
-                        unsafe { PgListRef::<pg_sys::Node>::from_raw(keys.cast()) },
-                        rel_ref,
-                        att,
-                    )?
-                    .as_ptr()
-                    .cast();
+                    keys = planner::keystore_need(keys, rel_ref, att)?;
                 }
             }
             opened.push(rel);
         }
-        let ensure_res =
-            planner::pg_try(|| unsafe { sift_pg_col::ks_catalog::sift_keystore_ensure_all(keys.cast(), index.cast()) });
-        for r in opened {
-            unsafe { sift_pg_base::pg::externs::table_close(r.cast(), 0) };
+        let keys_ptr = keys.as_ptr();
+        let ensure_res = planner::pg_try(|| unsafe {
+            sift_pg_col::ks_catalog::sift_keystore_ensure_all(keys_ptr.cast(), index.cast())
+        });
+        unsafe {
+            for r in opened {
+                sift_pg_base::pg::externs::table_close(r.cast(), 0);
+            }
+            sift_pg_base::pg::externs::list_free_deep(keys_ptr);
         }
-        unsafe { sift_pg_base::pg::externs::list_free_deep(keys.cast()) };
         ensure_res
     });
 }

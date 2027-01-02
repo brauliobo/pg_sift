@@ -164,7 +164,7 @@ impl ColViews<'_> {
             .ok_or_else(|| SiftError::invariant("hybrid cell outside its batch"))?;
         let io_out = crate::plan::s1::hybrid::exec::view_value_datum(
             sh,
-            unsafe { PgRef::from_raw(cv.as_ptr().cast_mut().cast()) },
+            crate::plan::hybrid::state::ref_node(cv),
             r as u64,
             u64::from(col.typid),
             i64::from(col.scale),
@@ -370,14 +370,7 @@ fn fill_chunk(sh: HybShell<'_>, ranked: bool) -> Result<(), SiftError> {
     let rows_budget = (wm * 1024 / 2).max(64 * 1024);
     let (chunk_cxt, run, plan, scored, rank, k) = sh.with_state_mut(|st| {
         st.chunk_buf.reset(rows_budget, false);
-        (
-            unsafe { st.chunk_cxt.borrow() }.as_ptr().cast::<sift_abi::PgNode>(),
-            st.run,
-            st.plan,
-            st.scored,
-            st.rank,
-            st.k,
-        )
+        (crate::plan::hybrid::state::nn_ptr!(st.chunk_cxt), st.run, st.plan, st.scored, st.rank, st.k)
     })?;
     let _ = crate::plan::host::pg::reset_context(chunk_cxt)?;
     loop {

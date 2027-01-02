@@ -108,7 +108,10 @@ pub fn base_rel_ok_impl(planner: Root<'_>, relation: Rel<'_>) -> Result<bool, Si
 }
 pub unsafe extern "C" fn sift_agg_base_rel_ok(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> bool {
     // SAFETY: C caller provides the live planner and relation.
-    ile_pg_entry!(false, { base_rel_ok_impl(unsafe { planner::live(root)? }, unsafe { planner::live(rel)? }) })
+    ile_pg_entry!(false, {
+        let (root_ref, rel_ref) = unsafe { (planner::live(root)?, planner::live(rel)?) };
+        base_rel_ok_impl(root_ref, rel_ref)
+    })
 }
 
 fn qual_cols(rel: Rel<'_>, key: i16, filter_only: bool) -> Result<PgSet<'_>, SiftError> {
@@ -464,7 +467,10 @@ pub unsafe extern "C" fn sift_agg_rescan_child(
     child: *mut sift_pg_sys::pg::PlanState,
 ) {
     // SAFETY: C caller provides two live plan states.
-    ile_pg_entry!((), { rescan_child_impl(unsafe { planner::live(node)? }, unsafe { planner::live(child)? }) })
+    ile_pg_entry!((), {
+        let (node_ref, child_ref) = unsafe { (planner::live(node)?, planner::live(child)?) };
+        rescan_child_impl(node_ref, child_ref)
+    })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_rescan_propagate(node: crate::pg::NodeOpt<'_>) {
@@ -474,7 +480,8 @@ pub extern "C" fn sift_agg_rescan_propagate(node: crate::pg::NodeOpt<'_>) {
         let cps = u64_ptr::<c_void>(w.get(1).copied().unwrap_or(0));
         for item in crate::plan::host::client::list_ptrs(cps.cast()) {
             // SAFETY: the parent state and its children are live plan states.
-            rescan_child_impl(unsafe { planner::live(ps)? }, unsafe { planner::live(item)? })?;
+            let (ps_ref, item_ref) = unsafe { (planner::live(ps)?, planner::live(item)?) };
+            rescan_child_impl(ps_ref, item_ref)?;
         }
         Ok(())
     })

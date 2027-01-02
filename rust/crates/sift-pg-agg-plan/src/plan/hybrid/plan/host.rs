@@ -82,8 +82,12 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         clause: HybPtr,
         text_ix: HybPtr,
     ) -> Result<Option<(HybPtr, bool, bool, bool)>, SiftError> {
-        let (Some(node), Some(index)) = (unsafe { PgRef::from_raw(crate::pg::node_ptr(clause.0).cast()) }, unsafe {
-            PgRef::from_raw(crate::pg::node_ptr(text_ix.0).cast())
+        // SAFETY: `clause` and `text_ix` are live planner nodes for this planning call.
+        let (Some(node), Some(index)) = (unsafe {
+            (
+                PgRef::from_raw(crate::pg::node_ptr(clause.0).cast()),
+                PgRef::from_raw(crate::pg::node_ptr(text_ix.0).cast()),
+            )
         }) else {
             return Ok(None);
         };
@@ -211,23 +215,18 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         }
     }
     fn key_set_cap(&mut self, saop: HybPtr) -> Result<i32, SiftError> {
-        let param = if saop.0 != 0 {
-            opt_abi(planner_list(&node_ptr(native_ast::scalar_args(saop.0 as *const _))).get(1)).as_ptr()
+        let limit = if saop.0 != 0 {
+            let args = node_ptr(native_ast::scalar_args(saop.0 as *const _));
+            initplan_info(self.root, planner_list(&args).get(1)).and_then(|info| info.0)
         } else {
-            ptr::null_mut()
+            None
         };
-        // SAFETY: the scalar array expression holds the parameter throughout planning.
-        let limit = initplan_info(self.root, unsafe { PgRef::from_raw(param.cast()) }).and_then(|info| info.0);
         let wm = hybrid::planner_settings(&mut [0.0; 4])?.0 as i64;
         Ok(hyb_key_set_cap(limit.is_some(), limit.unwrap_or_default(), wm))
     }
     fn has_score_exprs(&mut self) -> Result<bool, SiftError> {
         Ok((unsafe {
-            hybrid::hyb_plan_hyb_scratch_ptrs(
-                opt_abi(Some(self.root)),
-                opt_abi(Some(self.rel)),
-                PgRef::from_raw(self.scratch.as_ptr()),
-            )
+            hybrid::hyb_plan_hyb_scratch_ptrs(opt_abi(Some(self.root)), opt_abi(Some(self.rel)), Some(self.scratch))
         }?
         .0 & 2)
             != 0)
@@ -238,11 +237,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         has_residual: bool,
     ) -> Result<(bool, bool, i64, bool), SiftError> {
         let r = unsafe {
-            hybrid::hyb_plan_hyb_scratch_ptrs(
-                opt_abi(Some(self.root)),
-                opt_abi(Some(self.rel)),
-                PgRef::from_raw(self.scratch.as_ptr()),
-            )
+            hybrid::hyb_plan_hyb_scratch_ptrs(opt_abi(Some(self.root)), opt_abi(Some(self.rel)), Some(self.scratch))
         }?;
         let sbs = (r.0 & 1) != 0;
         let single = self.single_relation();
@@ -309,11 +304,8 @@ impl HybPlanHost for S1HybPlanHost<'_> {
             }
         }
         let kinit = if first_keyset_saop.0 != 0 {
-            let sp_arg =
-                opt_abi(planner_list(&node_ptr(native_ast::scalar_args(first_keyset_saop.0 as *const _))).get(1))
-                    .as_ptr();
-            // SAFETY: the argument belongs to the scalar array expression.
-            initplan_info(self.root, unsafe { PgRef::from_raw(sp_arg.cast()) }).map_or(0.0, |info| info.1)
+            let args = node_ptr(native_ast::scalar_args(first_keyset_saop.0 as *const _));
+            initplan_info(self.root, planner_list(&args).get(1)).map_or(0.0, |info| info.1)
         } else {
             0.0
         };
@@ -327,7 +319,9 @@ impl HybPlanHost for S1HybPlanHost<'_> {
             let col = pg_fields::strip(planner_node(&(opt_abi(planner_list(&sa_args.cast()).get(0)).as_ptr()).cast()))
                 .as_ptr()
                 .cast::<PgNode>();
-            let set = opt_abi(planner_list(&sa_args.cast()).get(1)).as_ptr().cast::<PgNode>();
+            let sa_args_node = sa_args.cast::<PgNode>();
+            let set_ref = planner_list(&sa_args_node).get(1);
+            let set = opt_abi(set_ref).as_ptr().cast::<PgNode>();
             if pg_fields::tag(planner_node(&col.cast())) == TAG_VAR
                 && pg_fields::tag(planner_node(&set.cast())) == TAG_PARAM
             {
@@ -335,9 +329,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
                 for ix in self.rel.indexlist().of::<sys::IndexOptInfo>() {
                     let ir = hybrid::store_ops_may_own(opt_abi(Some(ix)))?;
                     if (ir.1 & 4) != 0 && (ir.1 >> 32) > 0 && unsafe { *u64_const::<c_int>(ir.2) } == catt {
-                        // SAFETY: the key set is a parameter of the current clause.
-                        prows =
-                            initplan_info(self.root, unsafe { PgRef::from_raw(set.cast()) }).map_or(0.0, |info| info.1);
+                        prows = initplan_info(self.root, set_ref).map_or(0.0, |info| info.1);
                         break;
                     }
                 }
@@ -516,14 +508,8 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         )?);
         let fl = i64::from(ranked) | (i64::from(par_safe) << 1) | (i64::from(ch.add_partial) << 2);
         let mut io_f: [f64; 4] = [ch.startup_cost, ch.total_cost, ch.path_rows, 0.0];
-        hybrid::add_scan_path(
-            opt_abi(Some(self.rel)),
-            Some(self.scratch),
-            unsafe { PgRef::from_raw(node_ptr(text_ix.0)) },
-            unsafe { PgRef::from_raw(priv_l) },
-            fl,
-            &mut io_f,
-        )?;
+        let (text_ref, priv_ref) = unsafe { (PgRef::from_raw(node_ptr(text_ix.0)), PgRef::from_raw(priv_l)) };
+        hybrid::add_scan_path(opt_abi(Some(self.rel)), Some(self.scratch), text_ref, priv_ref, fl, &mut io_f)?;
         Ok(())
     }
     fn compile_agg(
@@ -559,7 +545,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
             self.scan_tlist = PgListRef::from_raw(r.2.as_ptr().cast());
             &*r.1.as_ptr().cast::<CSiftAggSpec>()
         };
-        let targets = unsafe { PgRef::from_raw(self.root.processed_tlist().as_ptr().cast()) };
+        let targets = crate::pg::tagged(crate::plan::fields::list_node(self.root.processed_tlist()));
         let sc_out = score_outside(targets, self.relid)? || (!disjunct && score_outside(self.having(), self.relid)?);
         let mut or_ok = true;
         if disjunct && !reads_score {
@@ -626,17 +612,13 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         let mut atlist = ast::copy_list(self.scan_tlist.as_ptr().cast())?;
         let vars = ast::var_clause(exprs, PVC_RECURSE_PLACEHOLDERS)?;
         for v in crate::plan::host::client::list_ptrs(vars.cast()) {
-            if (pg_fields::var_info(planner_node(&v.cast())) & 0xffff) == self.relid
-                && hybrid::custom_scan::target_member(unsafe { PgRef::from_raw(atlist) }, unsafe {
-                    PgRef::from_raw(v.cast())
-                })? == 0
-            {
-                atlist = with_current(|memory| {
-                    hybrid::custom_scan::copy(memory, unsafe { PgRef::from_raw(atlist) }, unsafe {
-                        PgRef::from_raw(v.cast())
-                    })
-                    .map(|node| node.as_ptr())
-                })?;
+            if (pg_fields::var_info(planner_node(&v.cast())) & 0xffff) == self.relid {
+                let (atlist_ref, v_ref) = unsafe { (PgRef::from_raw(atlist), PgRef::from_raw(v.cast())) };
+                if hybrid::custom_scan::target_member(atlist_ref, v_ref)? == 0 {
+                    atlist = with_current(|memory| {
+                        hybrid::custom_scan::copy(memory, atlist_ref, v_ref).map(|node| node.as_ptr())
+                    })?;
+                }
             }
         }
         let hv = self.having();
@@ -676,13 +658,8 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         }
         let cand_nw = hybrid_par_nworkers(force, max_par, calc.heap_blocks);
         let mut fio_f: [f64; 4] = [0.0; 4];
-        let fio_out = unsafe {
-            custom_scan::hyb_plan_hyb_scratch_ptrs(
-                PgRef::from_raw(self.scratch.as_ptr()),
-                cand_nw as u32 as u64,
-                &mut fio_f,
-            )
-        }?;
+        let fio_out =
+            unsafe { custom_scan::hyb_plan_hyb_scratch_ptrs(Some(self.scratch), cand_nw as u32 as u64, &mut fio_f) }?;
         let nworkers = fio_out.0 as i32;
         if nworkers == 0 {
             return Ok(());
@@ -697,8 +674,8 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         unsafe {
             custom_scan::add_parallel_path(
                 opt_abi(Some(self.root)),
-                PgRef::from_raw(PgRefOpt::as_ptr(self.out).cast::<PgNode>()),
-                PgRef::from_raw(self.scratch.as_ptr()),
+                opt_abi(self.out),
+                Some(self.scratch),
                 PgRef::from_raw(pack),
                 packed,
                 &mut eio_f,

@@ -234,7 +234,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     }
                     hyb_explain_cstr(es, c"Index", core::ffi::CStr::from_ptr(name.as_ptr().cast()))?;
                 }
-                let fl = exec::explainstate_analyze_fields(PgRef::from_raw(es.as_ptr()))?;
+                let fl = exec::explainstate_analyze_fields(Some(es))?;
                 if (fl & 1) == 0 {
                     return Ok(());
                 }

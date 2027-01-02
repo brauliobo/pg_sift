@@ -139,10 +139,10 @@ pub fn store_row(
             let _ = executor::set_slot_value(unsafe { PgRef::from_raw(slot_p) }, c as u64, st.out_tid_ptr, false)?;
         } else if let Some(va) = val_at {
             let (d, nl) = (st.chunk_buf.vals[va + c], st.chunk_buf.nulls[va + c]);
-            let _ = executor::set_slot_value(unsafe { PgRef::from_raw(slot_p) }, c as u64, d as u64, nl)?;
+            let _ = executor::set_slot_value(Some(slot), c as u64, d as u64, nl)?;
         } else {
             let got = executor::slot_value(unsafe { crate::pg::opt_abi(st.heapslot.borrow()) }, i64::from(col.attno))?;
-            let _ = executor::set_slot_value(unsafe { PgRef::from_raw(slot_p) }, c as u64, got.0, got.1 != 0)?;
+            let _ = executor::set_slot_value(Some(slot), c as u64, got.0, got.1 != 0)?;
         }
     }
     let _ = pg::store_virtual(slot_p)?;
@@ -183,8 +183,8 @@ pub fn hybrid_next<'pg>(sh: HybShell<'_>, slot: PgRef<'pg, PgNode>) -> Result<cr
             st.point,
             st.ranked,
             st.or_matches,
-            unsafe { st.or_rows.borrow() }.as_ptr().cast::<sift_abi::PgNode>(),
-            unsafe { st.or_slot.borrow() }.as_ptr().cast::<sift_abi::PgNode>(),
+            crate::plan::hybrid::state::nn_ptr!(st.or_rows),
+            crate::plan::hybrid::state::nn_ptr!(st.or_slot),
         )
     })?;
     if empty {
@@ -192,7 +192,9 @@ pub fn hybrid_next<'pg>(sh: HybShell<'_>, slot: PgRef<'pg, PgNode>) -> Result<cr
     }
     if dir == SIFT_HYB_OR {
         if !or_matches {
-            if exec::or_rows_next(sh, unsafe { PgRef::from_raw(or_rows) }, unsafe { PgRef::from_raw(or_slot) })? != 0 {
+            // SAFETY: `or_rows` and `or_slot` belong to the live scan state.
+            let (or_rows_ref, or_slot_ref) = unsafe { (PgRef::from_raw(or_rows), PgRef::from_raw(or_slot)) };
+            if exec::or_rows_next(sh, or_rows_ref, or_slot_ref)? != 0 {
                 return Ok(unsafe { crate::pg::borrow_node(pg::copy_slot(slot_p, or_slot)?) });
             }
             sh.with_state_mut(|st| st.or_matches = true)?;
@@ -340,7 +342,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let es = PgRef::from_raw(crate::pg::node_ptr(r.context))
                     .ok_or_else(|| SiftError::invalid("sift: null explain state"))?;
                 hybrid_explain_strategy(sh, r.input, es)?;
-                let fl = exec::explainstate_analyze_fields(PgRef::from_raw(es.as_ptr()))?;
+                let fl = exec::explainstate_analyze_fields(Some(es))?;
                 if (fl & 1) == 0 {
                     return Ok(());
                 }

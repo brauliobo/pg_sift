@@ -88,9 +88,7 @@ fn rel_key_side<'a>(
     }
     if may_raise(Some(side))?
         || planner::is_volatile(Some(side))?
-        || !pgexpr_plan_ok(unsafe { PgRef::from_raw(root.as_ptr().cast::<sift_abi::HostPlannerInfo>()) }, unsafe {
-            PgRef::from_raw(side.as_ptr().cast())
-        })?
+        || !pgexpr_plan_ok(crate::ile::pg::host_root(root), crate::pg::opt_abi(Some(side)))?
     {
         return Ok(None);
     }
@@ -172,14 +170,9 @@ fn add_rel_equi_keys<'a>(
         if matches!(action, EXISTS_REL_ACT_EQUI_A | EXISTS_REL_ACT_EQUI_B) {
             let key = key.ok_or_else(|| SiftError::invariant("missing equality key"))?;
             let eff_op = if key.left { opno } else { native_ast::commutator(opno)? as u32 };
-            let probe = key.probe.as_ptr();
             let role = expr_role_impl(sh, Some(key.probe), false)?;
             let plain = key.probe.tag() == pg::NodeTag::T_Var;
-            let usable = plain
-                || pgexpr_plan_ok(
-                    unsafe { PgRef::from_raw(root.as_ptr().cast::<sift_abi::HostPlannerInfo>()) },
-                    unsafe { PgRef::from_raw(probe.cast()) },
-                )?;
+            let usable = plain || pgexpr_plan_ok(crate::ile::pg::host_root(root), crate::pg::opt_abi(Some(key.probe)))?;
             if exists_rel_probe_ok(eff_op, role, at, plain, usable)
                 && add_key_expr_mode(
                     &mut sh.dim[dim],

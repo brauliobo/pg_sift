@@ -82,7 +82,7 @@ pub fn compile_facts(
             mapped.parts = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&part)?.into_raw();
             let atts = columns.as_deref().unwrap_or_default();
             mapped.part_atts = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(atts)?.into_raw();
-            plan.scan_spec = *guard(|| crate::ile::host_spec::sift_agg_spec_of_source(&raw const mapped, 0))?.cast();
+            plan.scan_spec = *guard(|| crate::ile::host_spec::sift_agg_spec_of_source(Some(&mapped), 0))?.cast();
             plan.scan_spec.parts = CountedArray::default();
             plan.scan_spec.part_atts = CountedArray::default();
         }

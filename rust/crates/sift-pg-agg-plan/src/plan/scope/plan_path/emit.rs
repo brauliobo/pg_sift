@@ -314,8 +314,7 @@ pub(crate) fn parts_kept<'a>(
     flags: c_int,
 ) -> Result<sift_pg_base::pg::borrow::PgSet<'a>, SiftError> {
     let private = unsafe { PgListRef::<Node>::from_raw(plan.custom_private) };
-    let count =
-        private.get(0).map_or(0, |scopes| unsafe { PgListRef::<Node>::from_raw(scopes.as_ptr().cast()).len() as i32 });
+    let count = private.get(0).and_then(PgRef::list).map_or(0, |l| l.len() as i32);
     if count > 1 {
         let packed = private.get(private.len() - 1).map_or(ptr::null_mut(), |item| item.as_ptr().cast());
         let packed = unsafe { PgListRef::from_raw(packed) };

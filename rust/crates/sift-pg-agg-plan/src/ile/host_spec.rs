@@ -559,13 +559,16 @@ fn visit_spec_cols_mut(
     }
     all
 }
-pub unsafe extern "C" fn sift_agg_spec_of_source(spec: *const CSiftAggSpec, source: c_int) -> *const CSiftAggSpec {
+pub extern "C" fn sift_agg_spec_of_source(spec: Option<&CSiftAggSpec>, source: c_int) -> *const CSiftAggSpec {
+    let Some(sp) = spec else {
+        return ptr::null();
+    };
+    let spec_ptr = ptr::from_ref(sp);
     unsafe {
-        ile_pg_entry!(spec, {
-            let sp = &*spec;
+        ile_pg_entry!(spec_ptr, {
             let table = sp.parts.get(source as usize).is_some_and(|part| part.is_table);
             if sp.parts.is_empty() || (sp.vqual.is_null() && sp.fact_quals.is_null() && !table) {
-                return Ok(spec);
+                return Ok(spec_ptr);
             }
             let index_var = native::constants_raw()?[1] as u32;
             let own_p = sift_pg_base::pg::alloc_typed::<CSiftAggSpec>(1, false)?;

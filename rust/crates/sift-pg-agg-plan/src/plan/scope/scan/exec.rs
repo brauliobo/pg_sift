@@ -213,9 +213,8 @@ impl ScopeScanSource {
         if found != 0 && distinct > 0.0 {
             return Ok(distinct);
         }
-        let heap = u64::from(unsafe { &*self.scan.heap }.oid());
-        let (known, distinct, table_rows) =
-            tail::column_statistics(heap, heap_column as u64, unsafe { PgRef::from_raw(self.scan.heap.cast()) })?;
+        let (heap, heap_ref) = unsafe { (u64::from((&*self.scan.heap).oid()), PgRef::from_raw(self.scan.heap.cast())) };
+        let (known, distinct, table_rows) = tail::column_statistics(heap, heap_column as u64, heap_ref)?;
         if known == 0 {
             return Ok(0.0);
         }
@@ -381,8 +380,8 @@ impl ScopeScan {
             return Ok(vec![value]);
         }
         let key_type = u64::from(self.key_type);
-        let data = unsafe { sift_pg_base::pg::planner::array_values(value as usize)? };
         let (values, nulls) = unsafe {
+            let data = sift_pg_base::pg::planner::array_values(value as usize)?;
             (
                 crate::guard::opt_slice(data.values, data.count as usize),
                 crate::guard::opt_slice(data.nulls, data.count as usize),
@@ -534,8 +533,10 @@ impl ScopeScan {
         let columns = exec::slot_desc(node.slot()?)?;
         for at in 0..ngroups {
             // SAFETY: the plan of the first source lives in the memory of the query, and the group in that of the run.
-            let group = unsafe { group_new_run(&*self.first.scan.as_ptr().cast(), memory, columns, 0, true) }?;
-            let group = NonNull::from_mut(unsafe { &mut *group.as_ptr() });
+            let group = unsafe {
+                let group = group_new_run(&*self.first.scan.as_ptr().cast(), memory, columns, 0, true)?;
+                NonNull::from_mut(&mut *group.as_ptr())
+            };
             run.groups.push(group);
             for (source, members) in self.sources.iter().zip(members.iter().skip(at).step_by(ngroups)) {
                 if members.arrays.n > 0 {
@@ -583,8 +584,9 @@ impl ScopeScan {
             })?
             .cast();
             weights.mask = (slots - 1) as u32;
-            let entries = unsafe { sift_pg_base::guard::opt_slice_mut(weights.entries, slots) };
-            let hash = unsafe { PgRef::from_raw(weights.hash.cast()) };
+            let (entries, hash) = unsafe {
+                (sift_pg_base::guard::opt_slice_mut(weights.entries, slots), PgRef::from_raw(weights.hash.cast()))
+            };
             let counts = members.weights().filter(|_| !spec.once);
             for (at, &value) in members.values().iter().enumerate() {
                 let count = counts.map_or(1, |counts| counts[at]);

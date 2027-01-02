@@ -189,8 +189,8 @@ pub fn sift_agg_fact_numeric_paths(p: &CAggPlan) -> Result<PgIntList<'_>, SiftEr
         let mut found = false;
         walk_fact_numeric_paths(p, planner_node(&node_ptr(riw[0])), &mut leaves_bms, &mut found)?;
         if found {
-            min_cast_cost = min_cast_cost
-                .min(clause_cost(unsafe { planner::live(root)? }, unsafe { planner::live(node_ptr(riw[0]))? })?);
+            let (live_root, live_clause) = unsafe { (planner::live(root)?, planner::live(node_ptr(riw[0]))?) };
+            min_cast_cost = min_cast_cost.min(clause_cost(live_root, live_clause)?);
         }
     }
     if leaves_bms.is_empty() {
@@ -221,9 +221,8 @@ pub fn sift_agg_fact_numeric_paths(p: &CAggPlan) -> Result<PgIntList<'_>, SiftEr
                     {
                         continue;
                     }
-                    if clause_cost(unsafe { planner::live(root)? }, unsafe { planner::live(node_ptr(riw[0]))? })?
-                        < min_cast_cost
-                    {
+                    let (live_root, live_clause) = unsafe { (planner::live(root)?, planner::live(node_ptr(riw[0]))?) };
+                    if clause_cost(live_root, live_clause)? < min_cast_cost {
                         matched = true;
                         break;
                     }

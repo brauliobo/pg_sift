@@ -236,7 +236,7 @@ fn index_exact_and_bounded(
     if !ok {
         return Ok(false);
     }
-    let (Some(ops), Some(cs)) = (unsafe { PgRef::from_raw(ops.cast()) }, unsafe { PgRef::from_raw(cs.cast()) }) else {
+    let (Some(ops), Some(cs)) = (unsafe { (PgRef::from_raw(ops.cast()), PgRef::from_raw(cs.cast())) }) else {
         return Ok(false);
     };
     let mut cx =
@@ -381,9 +381,8 @@ fn open_exact_host(p: &CAggPlan) -> Result<Option<PgRef<'_, HostRel>>, SiftError
         let parse = node_ptr(fields::planner(crate::pg::u64_const::<PgNode>(pw[0]).cast())[1]);
         let actual = native::clauses_ptr((rw[6]) as *mut _)?;
         let quals = u64_ptr::<PgNode>(native_ast::explicit(actual.cast())?);
-        if !indpred_checked_before(host, rw[0] as u32, unsafe { PgRef::from_raw(parse) }, unsafe {
-            PgRef::from_raw(quals)
-        })? {
+        let (parse_ref, quals_ref) = unsafe { (PgRef::from_raw(parse), PgRef::from_raw(quals)) };
+        if !indpred_checked_before(host, rw[0] as u32, parse_ref, quals_ref)? {
             leaf::unlock_relation(host.as_ptr().cast(), NO_LOCK as u64)?;
             return Ok(None);
         }

@@ -459,7 +459,7 @@ impl<'pg> HybShell<'pg> {
 
     pub fn shell_fields(self) -> Result<[u64; 24], SiftError> {
         let mut fields = [0u64; 24];
-        crate::plan::s1::hybrid::exec::shell_pointers(&self, unsafe { PgRef::from_raw(fields.as_mut_ptr().cast()) })?;
+        crate::plan::s1::hybrid::exec::shell_pointers(&self, ref_node_mut(&mut fields))?;
         Ok(fields)
     }
     pub fn work_mem_kb(self) -> Result<i64, SiftError> {
@@ -467,9 +467,7 @@ impl<'pg> HybShell<'pg> {
     }
     fn state(self) -> Result<Rc<HybridScanState>, SiftError> {
         let mut fields = [0u64; 24];
-        let rs = crate::plan::s1::hybrid::exec::shell_pointers(&self, unsafe {
-            PgRef::from_raw(fields.as_mut_ptr().cast())
-        })?;
+        let rs = crate::plan::s1::hybrid::exec::shell_pointers(&self, ref_node_mut(&mut fields))?;
         // SAFETY: clone the registered owner before any call that can close the scan.
         unsafe { rs.as_ptr().cast::<Rc<HybridScanState>>().as_ref() }
             .cloned()
@@ -564,16 +562,41 @@ pub fn hyb_plan_recheck_needed(plan: u64) -> bool {
     // SAFETY: `plan` is a live BM25 plan handle from `HybShell` state.
     unsafe { hooks::sift_plan_recheck_needed(crate::pg::u64_const(plan)) }
 }
+macro_rules! nn_ptr {
+    ($p:expr) => {
+        ($p).map_or(core::ptr::null_mut(), |p| p.as_ptr().cast())
+    };
+    ($p:expr, $ty:ty) => {
+        ($p).map_or(core::ptr::null_mut::<$ty>(), |p| p.as_ptr().cast::<$ty>())
+    };
+}
+pub(super) use nn_ptr;
+#[inline]
+pub(super) fn ref_node<T>(r: &T) -> NodeOpt<'_> {
+    // SAFETY: `r` is a valid live reference for `'_`; `PgNode` is an opaque handle.
+    Some(unsafe { PgRef::from_non_null(NonNull::from(r).cast()) })
+}
+#[inline]
+pub(super) fn ref_node_mut<T>(r: &mut T) -> NodeOpt<'_> {
+    // SAFETY: `r` is a valid live mutable reference for `'_`; `PgNode` is an opaque handle.
+    Some(unsafe { PgRef::from_non_null(NonNull::from(r).cast()) })
+}
+#[inline]
+pub(super) fn slice_node<T>(s: &[T]) -> NodeOpt<'_> {
+    // SAFETY: a non-empty slice pointer is valid and live for `'_`; empty maps to `None`.
+    if s.is_empty() { None } else { unsafe { PgRef::from_raw(s.as_ptr().cast()) } }
+}
+#[inline]
+pub(super) fn cstr_node(s: &core::ffi::CStr) -> NodeOpt<'_> {
+    // SAFETY: a `&CStr` pointer is non-null and NUL-terminated for `'_`.
+    unsafe { PgRef::from_raw(s.as_ptr().cast_mut().cast()) }
+}
 pub fn hyb_explain_cstr(
     es: PgRef<'_, PgNode>,
     label: &core::ffi::CStr,
     val: &core::ffi::CStr,
 ) -> Result<(), SiftError> {
-    crate::plan::s1::hybrid::exec::explain_text(
-        Some(es),
-        unsafe { PgRef::from_raw(label.as_ptr().cast_mut().cast()) },
-        unsafe { PgRef::from_raw(val.as_ptr().cast_mut().cast()) },
-    )
+    crate::plan::s1::hybrid::exec::explain_text(Some(es), cstr_node(label), cstr_node(val))
 }
 pub fn hyb_explain_int(
     es: PgRef<'_, PgNode>,

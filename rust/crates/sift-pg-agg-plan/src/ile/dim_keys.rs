@@ -429,8 +429,8 @@ pub fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinShape) ->
             own.perminfoindex = 1;
         }
         let rte = own.into_raw().cast::<PgNode>();
-        let q =
-            single_rel_query_impl(unsafe { PgRef::from_raw(rte) }, unsafe { PgRef::from_raw(perms.cast()) }, qn, tl)?;
+        let (rte_ref, perms_ref) = unsafe { (PgRef::from_raw(rte), PgRef::from_raw(perms.cast())) };
+        let q = single_rel_query_impl(rte_ref, perms_ref, qn, tl)?;
         let sub = planner::plan_subquery(live_root, q, c"keys")?;
         let kp = planner::final_path(sub, false)?.map_or(ptr::null_mut(), |path| path.as_ptr());
         let kpw = native::path_facts_raw(kp)?;

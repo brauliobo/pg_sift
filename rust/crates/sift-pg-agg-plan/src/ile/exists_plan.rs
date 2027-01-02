@@ -495,10 +495,7 @@ impl ExistsPlanHost for IleExHost<'_> {
         let usable = |expr: PgRef<'_, Node>| -> Result<bool, SiftError> {
             Ok(!node_may_raise_impl(Some(expr))?
                 && !planner::is_volatile(Some(expr))?
-                && pgexpr_plan_ok(
-                    unsafe { PgRef::from_raw(self.root.as_ptr().cast::<sift_abi::HostPlannerInfo>()) },
-                    unsafe { PgRef::from_raw(expr.as_ptr().cast()) },
-                )?)
+                && pgexpr_plan_ok(crate::ile::pg::host_root(self.root), crate::pg::opt_abi(Some(expr)))?)
         };
         let td_dim = td.dim;
         let ndims = td.ndims.clamp(0, 16) as usize;
@@ -542,10 +539,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                     } else {
                         let ok = !native::operand_bool(3, expr.as_ptr(), 0, 0, ptr::null_mut())?
                             && !native::operand_bool(4, expr.as_ptr(), 0, 0, ptr::null_mut())?
-                            && pgexpr_plan_ok(
-                                unsafe { PgRef::from_raw(self.root.as_ptr().cast::<sift_abi::HostPlannerInfo>()) },
-                                unsafe { PgRef::from_raw(expr.as_ptr().cast()) },
-                            )?;
+                            && pgexpr_plan_ok(crate::ile::pg::host_root(self.root), crate::pg::opt_abi(Some(expr)))?;
                         for var in planner::vars(expr)?.of::<sys::Var>() {
                             record(var)?;
                         }

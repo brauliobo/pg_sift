@@ -80,19 +80,20 @@ pub fn is_exists_clause(mut n: u64) -> Result<bool, SiftError> {
     }
 }
 pub(super) fn hybrid_key_set(clause: Option<PgRef<'_, sys::Node>>) -> Result<Option<PgRef<'_, PgNode>>, SiftError> {
-    let Some(clause) = clause else { return Ok(None) };
-    let clause = clause.as_ptr().cast::<PgNode>();
+    let Some(clause_ref) = clause else { return Ok(None) };
+    let clause = clause_ref.as_ptr().cast::<PgNode>();
     if custom_scan::path_settings()?.2 == 0 {
         return Ok(None);
     }
     if pg_fields::tag(planner_node(&clause.cast())) != TAG_BOOLTEST {
         return Ok(None);
     }
-    let bti = custom_scan::booleantest_location_fields(unsafe { PgRef::from_raw(clause.cast()) })?;
+    let clause_abi = opt_abi(Some(clause_ref));
+    let bti = custom_scan::booleantest_location_fields(clause_abi)?;
     if bti.0 != BOOL_IS_NOT_UNKNOWN || (bti.1 as i64) != KEYSET_LOC {
         return Ok(None);
     }
-    let arg = node_ptr(ast::booleantest_arg_fields(unsafe { PgRef::from_raw(clause.cast()) })?.1);
+    let arg = node_ptr(ast::booleantest_arg_fields(clause_abi)?.1);
     if arg.is_null() || pg_fields::tag(planner_node(&arg.cast())) != TAG_SAOP {
         return Ok(None);
     }
@@ -113,7 +114,7 @@ fn commuted_op(expr: PgRef<'_, sys::Node>) -> Result<u64, SiftError> {
     if !is_column(a0) && is_column(a1) {
         let comm = native_ast::commutator(call.opno())? as u32;
         if let Some((a0, a1)) = a0.zip(a1).filter(|_| comm != 0) {
-            jsonb::set_op(unsafe { PgRef::from_raw(ptr::from_mut(&mut *own).cast()) }, u64::from(comm))?;
+            jsonb::set_op(crate::plan::hybrid::state::ref_node(&*own), u64::from(comm))?;
             own.args = exprs::list_of(&[a1, a0])?.as_ptr().cast();
         }
     }

@@ -237,7 +237,7 @@ fn sip_path(
     }
     let dim_cost = read::rel_read_cost_rs(j.dim)?;
     let total = scan + dim_cost + g.cpu_operator_cost * rel_rows;
-    let mut private = list_append(PgListRef::NIL, unsafe { PgRef::from_raw(ints.as_ptr().cast()) })?;
+    let mut private = list_append(PgListRef::NIL, crate::pg::tagged(crate::plan::fields::list_node(ints)))?;
     private = list_append(private, pushed.node())?;
     private = list_append(private, dcl.node())?;
     let methods = unsafe { PgRef::from_raw((&raw const sift_agg_sip_path_methods).cast()) };

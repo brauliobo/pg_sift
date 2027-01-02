@@ -2,6 +2,7 @@ use crate::guard::run_ffi;
 use crate::hooks::pg_fields;
 use crate::ile::native;
 use crate::pg::NodeOpt;
+use crate::plan::fields::Child as _;
 use crate::plan::host::client;
 
 use crate::plan::join::pg::u64_p;
@@ -232,8 +233,13 @@ pub(super) fn reset_subquery(rte: &mut sys::RangeTblEntry) {
 pub fn list_nth_oid(l: PgOidList<'_>, idx: i32) -> u32 {
     client::list_oid(crate::pg::planner_oids(&(l.as_ptr() as *mut sift_abi::PgNode)), i64::from(idx)) as u32
 }
+#[inline]
+pub(super) fn host_root(r: super::key_rels::Root<'_>) -> crate::pg::PlanRootOpt<'_> {
+    // SAFETY: `PlannerInfo` and `HostPlannerInfo` refer to the same live PostgreSQL planner state.
+    unsafe { PgRef::from_raw(r.as_ptr().cast()) }
+}
 pub fn list_copy<C: PgCell>(l: PgCells<'_, C>) -> Result<PgCells<'_, C>, SiftError> {
-    let copy = native::copy_list_ptr(unsafe { PgRef::from_raw(l.as_ptr().cast()) })?;
+    let copy = native::copy_list_ptr(l.node_opt())?;
     Ok(unsafe { PgCells::from_raw(copy.cast()) })
 }
 
@@ -243,7 +249,7 @@ pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
 }
 pub(crate) use crate::plan::pb::pg_lappend_ref as list_append;
 pub fn list_append_int(l: PgIntList<'_>, v: i32) -> Result<PgIntList<'_>, SiftError> {
-    let next = native::append_int_ptr(unsafe { PgRef::from_raw(l.as_ptr().cast()) }, v as i64 as u64)?;
+    let next = native::append_int_ptr(l.node_opt(), v as i64 as u64)?;
     Ok(unsafe { PgIntList::from_raw(next.cast()) })
 }
 pub fn list_concat<'a>(
