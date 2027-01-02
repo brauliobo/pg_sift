@@ -291,7 +291,6 @@
 1	const	ZONE_KEY_ALL_PRESENT
 1	const	ZONE_NONE
 5	enum	Verdict
-15	fn	active_elem_span
 4	fn	agg_class_vec_type
 2	fn	bits
 5	fn	complement_cmp_op

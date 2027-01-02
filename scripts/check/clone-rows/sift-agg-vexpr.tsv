@@ -71,7 +71,6 @@
 4	fn	is_float_widen_cast
 4	fn	lookup_extract_field
 2	fn	needs_rollup_advice
-10	fn	record_index_advice
 3	fn	row_wanted
 24	fn	srf_arg_checked_for
 7	fn	var_rte
