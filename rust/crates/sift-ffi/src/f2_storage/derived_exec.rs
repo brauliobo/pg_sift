@@ -151,7 +151,7 @@ sift_pg_base::pg_try_status_fns! {
             w_1,
             None,
             p_1.as_ref(),
-            p_2.cast().as_mut(),
+            (!p_2.is_null()).then(|| &mut *p_2.cast()),
         );
     };
     sift_pg_f2exec_agg_input_attno(p_0: *mut SiftAggInput, s_1: *mut i32) => {
