@@ -331,12 +331,7 @@ pub(crate) fn open_index_for_rollup(
         Ok((index, db, hc, relid))
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_b3_rollup_counters_sql(
-    fcinfo: &HostCallInfo,
-    out_datum: &mut usize,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+pub fn sift_rs_b3_rollup_counters_sql(fcinfo: &HostCallInfo, out_datum: &mut usize, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
             let db = pg::worker_env().0 as u32;
@@ -361,8 +356,7 @@ pub extern "C" fn sift_rs_b3_rollup_counters_sql(
         })
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_b3_rollup_queue_sql(fcinfo: &HostCallInfo, eb: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_rs_b3_rollup_queue_sql(fcinfo: &HostCallInfo, eb: &mut SiftErrBuf) -> SiftStatus {
     sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
         unsafe {
             crate::guard::run_ffi(eb, || {
@@ -397,12 +391,7 @@ pub extern "C" fn sift_rs_b3_rollup_queue_sql(fcinfo: &HostCallInfo, eb: &mut Si
         }
     })
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_b3_arena_status_sql(
-    fcinfo: &HostCallInfo,
-    out_datum: &mut usize,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+pub fn sift_rs_b3_arena_status_sql(fcinfo: &HostCallInfo, out_datum: &mut usize, eb: &mut SiftErrBuf) -> SiftStatus {
     sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
         unsafe {
             crate::guard::run_ffi(eb, || {

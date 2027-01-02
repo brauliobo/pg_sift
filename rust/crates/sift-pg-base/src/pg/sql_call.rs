@@ -183,6 +183,13 @@ impl<'a> SqlCall<'a> {
         ptr::from_ref(self.0).cast_mut().cast()
     }
 
+    /// Borrowed call handle for crates bridging legacy `HostCallInfo` SQL helpers.
+    #[inline]
+    pub const fn host_call(&self) -> &HostCallInfo {
+        // SAFETY: `HostCallInfo` is an opaque handle to `FunctionCallInfoBaseData`.
+        unsafe { &*ptr::from_ref(self.0).cast::<HostCallInfo>() }
+    }
+
     /// Argument `index` of a type that the caller knows from the SQL declaration.
     pub(super) fn datum(&self, index: usize) -> Option<sift_pg_sys::pg::Datum> {
         self.arg::<i64>(index).map(|value| value as sift_pg_sys::pg::Datum)

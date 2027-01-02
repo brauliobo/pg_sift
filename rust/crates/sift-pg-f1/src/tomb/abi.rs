@@ -46,7 +46,7 @@ pub struct CSiftTombLog {
     pub(super) ents: TombArray,
     pub(super) recent: TombArray,
     pub(super) dvecs: u64,
-    pub(super) dv_oldest: u32,
+    pub(crate) dv_oldest: u32,
     pub(super) _pad4: u32,
     pub(super) foldable: u64,
     pub(super) foldable_dv: u64,

@@ -221,22 +221,22 @@ pub fn cm_peek_format(idx: &HostRel) -> Result<(u64, u16, u64), SiftError> {
     let (c_u0, c_u1, c_u2) = crate::leaves::safe::peek_format(idx)?;
     Ok((c_u0, c_u1 as u16, c_u2))
 }
+sift_pg_base::pg_try_status_fns! {
+    pub sift_r3_col_aminsert_run_try(index: *mut HostRel, values: *mut u64, isnull: *mut bool, heap_tid: *mut sift_abi::ffi::CItemPointerData, heap: *mut HostRel, check_unique: c_int, index_unchanged: bool, index_info: *mut sift_abi::PgIndexInfo, out_inserted: *mut bool) => *out_inserted = ((*crate::am::index_api::sift_col_ops(index.as_ref()).cast::<crate::am::relation_access::ColFormatOpsVtbl>()).aminsert)(index, values, isnull, heap_tid, heap, check_unique, index_unchanged, index_info);
+    pub sift_r3_col_ambulkdelete_run_try(info: *mut IndexVacuumInfo, stats: *mut IndexBulkDeleteResult, cb: *mut c_void, cb_state: *mut c_void, out: *mut *mut IndexBulkDeleteResult) => *out = ((*crate::am::index_api::sift_col_ops((*info).index.cast::<HostRel>().as_ref()).cast::<crate::am::relation_access::ColFormatOpsVtbl>()).ambulkdelete)(info, stats, cb.cast(), cb_state.cast());
+    pub sift_r3_col_amvacuumcleanup_run_try(info: *mut IndexVacuumInfo, stats: *mut IndexBulkDeleteResult, out: *mut *mut IndexBulkDeleteResult) => *out = ((*crate::am::index_api::sift_col_ops((*info).index.cast::<HostRel>().as_ref()).cast::<crate::am::relation_access::ColFormatOpsVtbl>()).amvacuumcleanup)(info, stats);
+    pub sift_r3_col_default_opclass_present_try(out: *mut bool) => *out = sift_pg_sys::pg::GetDefaultOpClass(sift_pg_sys::pg::ANYELEMENTOID, sift_pg_sys::pg::get_index_am_oid(c"sift_col".as_ptr(), true)) != 0;
+    pub sift_r3_col_ops_buildphasename_try(ops: *const SiftColFormatOps, phase: i64, out: *mut *mut c_char) => *out = ((*ops.cast::<crate::am::relation_access::ColFormatOpsVtbl>()).ambuildphasename)(phase);
+    pub sift_r3_lock_child_relid_try(stmt: *const IndexStmt, mode: c_int, out_oid: *mut u32) => *out_oid = sift_pg_sys::pg::RangeVarGetRelidExtended((*stmt).relation, mode, 1, Some(sift_pg_sys::pg::RangeVarCallbackOwnsRelation), ptr::null_mut());
+}
 sift_pg_base::pg_status! {
-    pub fn sift_r3_col_aminsert_run_try(index: *mut HostRel, values: *mut u64, isnull: *mut bool, heap_tid: *mut sift_abi::ffi::CItemPointerData, heap: *mut HostRel, check_unique: c_int, index_unchanged: bool, index_info: *mut sift_abi::PgIndexInfo, out_inserted: *mut bool);
-    pub fn sift_r3_col_ambulkdelete_run_try(info: *mut IndexVacuumInfo, stats: *mut IndexBulkDeleteResult, cb: *mut c_void, cb_state: *mut c_void, out: *mut *mut IndexBulkDeleteResult);
-    pub fn sift_r3_col_amvacuumcleanup_run_try(info: *mut IndexVacuumInfo, stats: *mut IndexBulkDeleteResult, out: *mut *mut IndexBulkDeleteResult);
     pub fn sift_r3_col_ambeginscan_run_try(index: *mut HostRel, nkeys: c_int, norderbys: c_int, quar_flag: u32, out: *mut *mut sift_abi::HostIndexScan);
     pub fn sift_r3_col_amcanreturn_run_try(index: *mut HostRel, attno: c_int, out: *mut bool);
-    pub fn sift_r3_col_default_opclass_present_try(out: *mut bool);
+    pub fn sift_r3_lock_log_waiting_try(relid: u32, count: c_int, detail: *const c_char);
     pub fn sift_r3_lock_db_has_extension_try(out: *mut bool);
     pub fn sift_r3_lock_build_option_try(stmt: *const IndexStmt, name: *const c_char, out: *mut *const c_char);
     pub fn sift_r3_lock_conditional_oid_try(oid: u32, mode: c_int, out_ok: *mut bool);
-    pub fn sift_r3_lock_log_waiting_try(relid: u32, count: c_int, detail: *const c_char);
     pub fn sift_r3_lock_wait_for_lockers_try(relid: u32, mode: c_int);
-}
-sift_pg_base::pg_status! {
-    pub fn sift_r3_col_ops_buildphasename_try(ops: *const SiftColFormatOps, phase: i64, out: *mut *mut c_char);
-    pub fn sift_r3_lock_child_relid_try(stmt: *const IndexStmt, mode: c_int, out_oid: *mut u32);
     pub fn sift_r3_lock_is_plain_heap_try(oid: u32, out_plain: *mut bool);
 }
 

@@ -15,7 +15,7 @@ use core::ffi::{CStr, c_int};
 use core::ptr;
 use core::ptr::NonNull;
 use sift_abi::bytes::PageBytes;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::{LockMode, OpenRel};
@@ -252,13 +252,11 @@ pub(crate) fn ts_diff_exceeds(start: i64, stop: i64, ms: i64) -> bool {
     TimestampDifferenceExceeds(start, stop, ms as i32)
 }
 pub(crate) fn shm_log_grow_refused() {
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { pg::raw::arena_failure(&mut eb).0 };
+    let _ = pg::arena_failure();
 }
 pub(crate) fn arena_slot_alive_try(indexoid: u32, relnum: u32, seg_gen: u64) -> Result<bool, SiftError> {
     // SAFETY: opens index relation if still present and scans its directory snapshot.
-    let c = pg::arena_relation(u64::from(indexoid), u64::from(relnum))?;
-    let raw = core::ptr::with_exposed_provenance_mut(c as usize);
+    let raw = pg::arena_relation(u64::from(indexoid), u64::from(relnum))?;
     let Some(index) = (unsafe { OpenRel::from_raw(raw, LockMode::ACCESS_SHARE) }) else {
         return Ok(false);
     };

@@ -307,7 +307,7 @@ pub fn sift_rs_col_open<'cx>(
     mut keys: Option<&SiftKeyRangeC>,
 ) -> Result<&'cx mut SiftColSourceC, sift_host::SiftError> {
     unsafe {
-        let schema: *mut SiftColSchema = pg::run(|eb| pg::raw::buffer_schema(index, eb))?.cast();
+        let schema: *mut SiftColSchema = pg::buffer_schema(index)?.cast();
         let _mcxt = crate::common::switch_mcxt(mcxt);
         let src = SiftColSourceC::allocate(heap, index, &*schema, mcxt, flags)?;
         let tq = pg::isolation_flags();

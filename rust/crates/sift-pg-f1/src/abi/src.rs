@@ -195,6 +195,29 @@ impl<'a> SiftF1SrcC<'a> {
     pub(crate) fn set_member(&mut self, i: usize, member: &'a mut SiftF1MemberC<'a>) {
         self.col_mem[i] = Some(NonNull::from(member));
     }
+    pub(crate) fn set_agg_in_vec(&mut self, i: usize, n: u16) {
+        let ic = &self.r#in.col[i];
+        let datum = ic.r#type as u32 == sift_abi::agg::SVEC_DATUM;
+        self.vec[i] = SiftVecC {
+            data: self.data[i].map_or(core::ptr::null_mut(), |p| p.as_ptr().cast()),
+            valid: self.valid[i].map_or(core::ptr::null_mut(), |v| v.as_ptr().cast_mut().cast()),
+            sel: core::ptr::null_mut(),
+            len: n,
+            all_valid: false,
+            dense: true,
+            r#type: ic.r#type,
+            scale: ic.scale,
+            dict: core::ptr::null(),
+            nan: if self.has_nan[i] {
+                self.nan[i].map_or(core::ptr::null(), |v| v.as_ptr().cast())
+            } else {
+                core::ptr::null()
+            },
+            typid: if datum { ic.typid } else { 0 },
+            typlen: if datum { self.typlen[i] } else { 0 },
+            typbyval: datum && self.typbyval[i],
+        };
+    }
     pub(crate) fn allocate_source(
         cx: McxtRef<'a>,
         reader: crate::store_run::F1Reader,

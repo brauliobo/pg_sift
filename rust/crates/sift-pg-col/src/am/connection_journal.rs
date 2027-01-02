@@ -351,9 +351,11 @@ pub fn sift_r3_conn_route_format1_precheck_try(heap: &HostRel, index: &HostRel) 
 
 sift_pg_base::pg_status! {
     pub fn sift_r3_conn_jrnl_on_try(index: *mut HostRel, out: *mut bool);
-    pub fn sift_r3_conn_jrnl_inserted_rows_try(heap: *mut HostRel, index: *mut HostRel, from: *const SiftConnStampC, out_rows: *mut u64);
-    pub fn sift_r3_conn_journal_alter_try(heap: *mut HostRel, index: *mut HostRel);
-    pub fn sift_r3_conn_jrnl_take_try(heap: *mut HostRel, index: *mut HostRel, snap: *mut HostSnap, stamp: *mut SiftConnStampC, out_why: *mut c_int);
-    pub fn sift_r3_conn_jrnl_vouches_try(heap: *mut HostRel, index: *mut HostRel, stamp: *const SiftConnStampC, snap: *mut HostSnap, out_why: *mut c_int);
     pub fn sift_r3_conn_specs_try(index: *mut HostRel, out_specs: *mut *mut CSiftConnSpecs);
+}
+sift_pg_base::pg_try_status_fns! {
+    pub sift_r3_conn_jrnl_inserted_rows_try(heap: *mut HostRel, index: *mut HostRel, from: *const SiftConnStampC, out_rows: *mut u64) => *out_rows = ((*(*crate::am::index_api::sift_col_ops(index.as_ref()).cast::<crate::am::relation_access::ColFormatOpsVtbl>()).journal).inserted_rows)(heap, index, from);
+    pub sift_r3_conn_journal_alter_try(heap: *mut HostRel, index: *mut HostRel) => ((*(*crate::am::index_api::sift_col_ops(index.as_ref()).cast::<crate::am::relation_access::ColFormatOpsVtbl>()).journal).alter)(heap, index);
+    pub sift_r3_conn_jrnl_take_try(heap: *mut HostRel, index: *mut HostRel, snap: *mut HostSnap, stamp: *mut SiftConnStampC, out_why: *mut c_int) => *out_why = ((*(*crate::am::index_api::sift_col_ops(index.as_ref()).cast::<crate::am::relation_access::ColFormatOpsVtbl>()).journal).take)(heap, index, snap, stamp);
+    pub sift_r3_conn_jrnl_vouches_try(heap: *mut HostRel, index: *mut HostRel, stamp: *const SiftConnStampC, snap: *mut HostSnap, out_why: *mut c_int) => *out_why = ((*(*crate::am::index_api::sift_col_ops(index.as_ref()).cast::<crate::am::relation_access::ColFormatOpsVtbl>()).journal).vouches)(heap, index, stamp, snap);
 }

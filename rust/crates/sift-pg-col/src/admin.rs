@@ -22,18 +22,18 @@ pub struct CR3ShmNote {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftIxScan {
-    rel: *mut HostRel,
+    pub(crate) rel: *mut HostRel,
     pub(crate) ix: *mut sift_abi::HostRel,
-    snap: *mut sift_abi::HostSnap,
+    pub(crate) snap: *mut sift_abi::HostSnap,
     pub(crate) nkeys: c_int,
-    natts: c_int,
-    att: [i16; SIFT_IXSCAN_ATTS],
-    pos: [c_int; SIFT_IXSCAN_ATTS],
-    ios: bool,
-    scan: *mut sift_abi::HostIndexScan,
-    slot: *mut sift_abi::HostSlot,
-    islot: *mut sift_abi::HostSlot,
-    vmbuf: c_int,
+    pub(crate) natts: c_int,
+    pub(crate) att: [i16; SIFT_IXSCAN_ATTS],
+    pub(crate) pos: [c_int; SIFT_IXSCAN_ATTS],
+    pub(crate) ios: bool,
+    pub(crate) scan: *mut sift_abi::HostIndexScan,
+    pub(crate) slot: *mut sift_abi::HostSlot,
+    pub(crate) islot: *mut sift_abi::HostSlot,
+    pub(crate) vmbuf: c_int,
 }
 const _: () = assert!(core::mem::size_of::<CSiftIxScan>() == 80);
 use crate::am::relation_access::{

@@ -88,3 +88,19 @@ fn text_index_validate(_operator_class: u32) -> Result<bool, PgError> {
 fn text_index_strategy(comparison: CompareType, _family: u32) -> Result<StrategyNumber, PgError> {
     Ok(if comparison == CompareType::COMPARE_EQ { STRATEGY_KEY_EQUAL } else { InvalidStrategy })
 }
+#[pg_entry(sql)]
+pub fn sift_col_rollup_refresh(call: SqlCall<'_>) -> Result<i32, PgError> {
+    Ok(sift_pg_f1::leaf::pg_direct::col_rollup_refresh_sql(&call)?)
+}
+#[pg_entry(sql)]
+pub fn sift_col_rollup_counters(call: SqlCall<'_>) -> Result<i64, PgError> {
+    Ok(sift_pg_f1::leaf::pg_direct::col_rollup_counters_sql(&call)?)
+}
+#[pg_entry(sql)]
+pub fn sift_col_rollup_queue(call: SqlCall<'_>) -> Result<(), PgError> {
+    Ok(sift_pg_f1::leaf::pg_direct::col_rollup_queue_sql(&call)?)
+}
+#[pg_entry(sql)]
+pub fn sift_col_arena_status(call: SqlCall<'_>) -> Result<i64, PgError> {
+    Ok(sift_pg_f1::leaf::pg_direct::col_arena_status_sql(&call)?)
+}

@@ -148,8 +148,16 @@ pub fn sift_r3_rel_present_layouts_try(index: &HostRel) -> [u32; 3] {
         ]
     }
 }
+sift_pg_base::pg_try_status_fns! {
+    pub sift_r3_pred_coll_deterministic_try(collid: u32, out_det: *mut bool) => *out_det = sift_pg_sys::pg::get_collation_isdeterministic(collid);
+    pub sift_r3_pred_eq_info_try(eq: *const OpExpr, out_collid: *mut u32, out_basetype: *mut u32, out_typmod: *mut i32, out_val: *mut usize) => {
+        if let Some(k) = sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::pg::Const>::from_raw((*eq).args).iter().nth(1).flatten() {
+            let kr = &*k.as_ptr();
+            (*out_collid, *out_basetype, *out_typmod, *out_val) = ((*eq).inputcollid, sift_pg_sys::pg::getBaseType(kr.consttype), kr.consttypmod, kr.constvalue);
+        }
+    };
+}
 sift_pg_base::pg_status! {
-    pub fn sift_r3_pred_coll_deterministic_try(collid: u32, out_det: *mut bool);
     pub fn sift_r3_pred_extract_scankey_try(keys: *const ScanKeyData, idx: c_int, idesc: *mut sift_abi::PgTupleDesc, out: *mut CScanKeyView);
 }
 sift_pg_base::pg_extern! {
@@ -166,5 +174,4 @@ sift_pg_base::pg_status! {
     pub fn sift_r3_pred_tz_to_date_try(d: usize, out_day: *mut i32, out_valid_neighbors: *mut bool);
     pub fn sift_r3_pred_deconstruct_array_try(arr_datum: usize, out_elemtype: *mut u32, out_elems: *mut *mut usize, out_nulls: *mut *mut bool, out_n: *mut c_int);
     pub fn sift_r3_pred_handed_sel_try(root: *mut sift_abi::HostPlannerInfo, path: *const IndexPath, infix: bool, out_sel: *mut f64);
-    pub fn sift_r3_pred_eq_info_try(eq: *const OpExpr, out_collid: *mut u32, out_basetype: *mut u32, out_typmod: *mut i32, out_val: *mut usize);
 }

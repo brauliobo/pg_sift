@@ -267,4 +267,115 @@ pub(crate) fn query_info(planner: &HostPlannerInfo) -> F1PlannerInfo<'_> {
 }
 sift_pg_base::pg_try_res_fns! {
     pub(crate) get_base_type(typid: u64) -> u64 => u64::from(sift_pg_agg_exec::abi::pg_sys::getBaseType(typid as u32));
+    pub(crate) buffer_schema(index: &HostRel) -> *mut sift_abi::handles::SiftColSchema => (*sift_pg_col::am::index_api::sift_col_rel(index.as_ptr()).cast::<sift_pg_col::am::index_options::CSiftColRel>()).schema.cast();
+    pub(crate) sort_datum_put(len: u64, rec: *const core::ffi::c_void, ts: *mut sift_pg_sys::pg::Tuplesortstate) -> () => {
+        let (n, hdr) = (len as usize, sift_pg_sys::pg::VARHDRSZ as usize);
+        let d = sift_pg_sys::pg::palloc(hdr + n);
+        sift_pg_sys::pg::SET_VARSIZE(d, hdr + n);
+        if n > 0 && !rec.is_null() { sift_pg_base::guard::copy_opt(rec.cast::<u8>(), d.cast::<u8>().add(hdr), n); }
+        sift_pg_sys::pg::tuplesort_putdatum(ts, d as usize, false);
+        sift_pg_sys::pg::pfree(d);
+    };
+    pub(crate) tuplesort_getdatum(ts: *mut sift_pg_sys::pg::Tuplesortstate) -> (u64, *mut u8, u64) => {
+        let (mut d, mut isnull) = (0usize, false);
+        if sift_pg_sys::pg::tuplesort_getdatum(ts, true, true, &mut d, &mut isnull, ptr::null_mut()) {
+            let rec = d as *mut u8;
+            let l = sift_pg_sys::pg::VARSIZE_ANY_EXHDR(rec.cast());
+            let copy = sift_pg_sys::pg::palloc(l.max(1)).cast::<u8>();
+            if l > 0 { sift_pg_base::guard::copy_opt(sift_pg_sys::pg::VARDATA_ANY(rec.cast()).cast::<u8>(), copy, l); }
+            sift_pg_sys::pg::pfree(rec.cast());
+            (1, copy, l as u64)
+        } else { (0, ptr::null_mut(), 0) }
+    };
+    pub(crate) tuplesort_rescan(ts: *mut sift_pg_sys::pg::Tuplesortstate) -> () => sift_pg_sys::pg::tuplesort_rescan(ts);
+    pub(crate) cbatch_create(cx: &sift_abi::HostMemCtx, schema: *const sift_abi::handles::SiftColSchema) -> *mut sift_abi::handles::SiftColBatch => crate::core::batch::sift_cbatch_create(cx.as_ptr(), schema.cast()).cast();
+    pub(crate) cbatch_reset(ptr: *mut sift_abi::handles::SiftColBatch, sb: u64) -> () => crate::core::batch::sift_cbatch_reset(ptr.cast(), sb as u32);
+    pub(crate) cbatch_mark_dead(ptr: *mut sift_abi::handles::SiftColBatch, keys: *const u64, num: i64) -> () => crate::core::batch_dead::sift_cbatch_mark_dead(ptr.cast::<sift_pg_col::host::types::SiftColBatchC>().as_mut(), keys.as_ref(), num as c_int);
+    pub(crate) test_gate() -> () => {
+        #[cfg(feature = "testing")]
+        { unsafe extern "C" { static sift_test_rebuild_gate: bool; fn sift_test_wait(key: c_int); } if sift_test_rebuild_gate { sift_test_wait(11); } }
+    };
+    pub(crate) check_pending_slots(_idx: *mut core::ffi::c_void, _records: *const core::ffi::c_void, _length: u64) -> () => ();
+}
+
+#[repr(C)]
+struct SiftColF1RelC {
+    nconn: c_int,
+    conn_found: [c_int; crate::abi::bm::SIFT_CONN_MAX_CONNECTIONS],
+    policy: *mut sift_abi::handles::SiftCcPolicy,
+    pagg: sift_pg_col::host::types::SiftCPaggSpecC,
+    hint: sift_pg_col::host::types::SiftCWbufHintC,
+    cut: [c_int; crate::abi::bm::SIFT_COL_CUT_MAX],
+    ncut: c_int,
+    journal_tagatt: u16,
+}
+#[repr(C)]
+struct SiftColOptionsHeadC {
+    vl_len_: i32,
+    enabled: bool,
+    delay: c_int,
+    wal_rate: c_int,
+    compact_l0_threshold: c_int,
+    dead_scale_factor: f64,
+    write_buffer_limit: c_int,
+}
+unsafe extern "C" {
+    fn sift_cache_commit() -> bool;
+}
+
+sift_pg_base::pg_try_res_fns! {
+    pub(crate) safe cache_commit() -> u64 => u64::from(sift_cache_commit());
+    pub(crate) safe generation_context_create() -> *mut sift_abi::HostMemCtx => sift_pg_sys::pg::GenerationContextCreate(pg_externs::CurrentMemoryContext.cast(), c"sift col write buffer records".as_ptr(), 8192, 65536, 1_048_576).cast();
+    pub(crate) safe relid_by_number(spc: u64, relnum: u64) -> u64 => u64::from(sift_pg_sys::pg::RelidByRelfilenumber(spc as u32, relnum as u32));
+    pub(crate) safe arena_relation(indexoid: u64, relnum: u64) -> *mut HostRel => {
+        let tup = sift_pg_sys::pg::SearchSysCache1(sift_pg_sys::pg::SysCacheIdentifier::RELOID, indexoid as usize);
+        let open = !tup.is_null() && {
+            let cls = sift_pg_sys::pg::GETSTRUCT::<sift_pg_sys::pg::FormData_pg_class>(tup);
+            let ok = (*cls).relpersistence != b't' as core::ffi::c_char && (*cls).relfilenode == relnum as u32;
+            sift_pg_sys::pg::ReleaseSysCache(tup);
+            ok
+        };
+        if !open { ptr::null_mut() } else {
+            let idx = sift_pg_sys::pg::try_relation_open(indexoid as u32, sift_pg_sys::pg::AccessShareLock as c_int);
+            if idx.is_null() { ptr::null_mut() } else if (*idx).rd_locator.relNumber != relnum as u32 { sift_pg_sys::pg::relation_close(idx, sift_pg_sys::pg::AccessShareLock as c_int); ptr::null_mut() } else { idx.cast() }
+        }
+    };
+    pub(crate) safe arena_try_open(indexoid: u64) -> () => {
+        let lock = sift_pg_sys::pg::RowExclusiveLock as c_int;
+        let index = sift_pg_sys::pg::try_relation_open(indexoid as u32, lock);
+        if !index.is_null() {
+            let heapoid = (*(*index).rd_index).indrelid;
+            if sift_pg_sys::pg::ConditionalLockRelationOid(heapoid, lock) { crate::maint::maintenance_exports::sift_col_maint_after_seal(&*index.cast::<HostRel>()); sift_pg_sys::pg::UnlockRelationOid(heapoid, lock); }
+            sift_pg_sys::pg::relation_close(index, lock);
+        }
+    };
+    pub(crate) safe arena_failure() -> () => {
+        let why_c = std::ffi::CString::new(crate::host::sift_dsm_why().into_bytes().into_iter().take(199).collect::<Vec<_>>()).unwrap_or_default();
+        if pg_externs::sift_shm_first(c"sift_col_wbuf_arena_4_seg".as_ptr(), why_c.as_ptr()) {
+            let _ = sift_pg_sys::pg::errstart(sift_pg_sys::pg::LOG, ptr::null());
+            let _ = sift_pg_sys::pg::errmsg_internal(c"sift: the pool of the write buffer references takes no more memory: %s".as_ptr(), why_c.as_ptr());
+            sift_pg_sys::pg::errfinish(c"pg_direct.rs".as_ptr(), line!() as i32, c"arena_failure".as_ptr());
+        }
+    };
+}
+
+sift_pg_base::pg_plain_fns! {
+    pub(crate) cbatch_add(ptr: *mut sift_abi::handles::SiftColBatch, row: *const sift_abi::handles::SiftColRow) -> Result<(), SiftError> => sift_pg_base::guard::call_host(|eb| crate::core::batch_copy::sift_rs_cbatch_add_ver(ptr.cast(), row.cast(), 0, 0, eb));
+    pub(crate) agg_in_vec(ptr: *mut sift_abi::handles::SiftF1Src, num: i64, value: u64) -> () => (*ptr.cast::<crate::abi::src::SiftF1SrcC<'_>>()).set_agg_in_vec(num as usize, value as u16);
+    pub(crate) str_val(path: *const sift_abi::PgList) -> *mut core::ffi::c_char => PgListRef::<sift_pg_sys::pg::String>::from_raw(path.cast_mut().cast()).iter().last().flatten().map_or(ptr::null_mut(), |l| (*l.as_ptr()).sval);
+    pub(crate) reader_col_rel(ptr: &HostRel, attno: i64) -> u64 => i64::from(*(*sift_pg_col::am::index_api::sift_col_rel(ptr.as_ptr()).cast::<sift_pg_col::am::index_options::CSiftColRel>()).first.offset(attno as isize)) as u64;
+    pub(crate) ecxt_estate(ptr: *mut sift_abi::handles::SiftStoreQuals, ec: *mut sift_abi::PgExprContext) -> () => (*ptr.cast::<crate::engine::pg::gorder::SiftStoreQualsC>()).estate = core::ptr::NonNull::new((*ec.cast::<sift_pg_sys::pg::ExprContext>()).ecxt_estate.cast());
+    pub(crate) estate(ptr2: *const sift_abi::handles::SiftStoreQuals) -> (u64, *mut sift_abi::PgList, *mut sift_abi::PgExecutorState) => {
+        let q = &*ptr2.cast::<crate::engine::pg::gorder::SiftStoreQualsC>();
+        (0, q.clauses.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), q.estate.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr))
+    };
+    pub(crate) reader_parent(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx => sift_pg_sys::pg::MemoryContextGetParent(cx.cast()).cast();
+    pub(crate) dv_oldest(src: *mut HostF1Log) -> u32 => (*src.cast::<crate::tomb::abi::CSiftTombLog>()).dv_oldest;
+    pub(crate) write_buffer_limit(ptr: &HostRel) -> u64 => (*sift_pg_col::am::relation_access::sift_col_options(ptr.as_ptr()).cast::<SiftColOptionsHeadC>()).write_buffer_limit as u64;
+    pub(crate) set_buffer_hint(ptr: &HostRel, ptr2: *const sift_abi::handles::SiftCWbufHint) -> () => (*(*sift_pg_col::am::index_api::sift_col_rel(ptr.as_ptr()).cast::<sift_pg_col::am::index_options::CSiftColRel>()).f1.cast::<SiftColF1RelC>()).hint = *ptr2.cast::<sift_pg_col::host::types::SiftCWbufHintC>();
+    pub(crate) safe collate_is_c(collid: u64) -> u64 => u64::from(sift_pg_agg_exec::abi::inline::sift_collate_is_c(collid as u32));
+    pub safe col_rollup_refresh_sql(call: &sift_pg_base::pg::SqlCall<'_>) -> Result<i32, SiftError> => { let mut n = 0i32; sift_pg_base::guard::call_host(|eb| crate::root::rollup_driver::sift_rs_col_rollup_refresh(call.value::<u32>(0), &mut n, eb))?; Ok(n) };
+    pub safe col_rollup_counters_sql(call: &sift_pg_base::pg::SqlCall<'_>) -> Result<i64, SiftError> => { let mut out = 0usize; sift_pg_base::guard::call_host(|eb| crate::leaf::rollup_callbacks::sift_rs_b3_rollup_counters_sql(call.host_call(), &mut out, &mut *eb))?; Ok(out as i64) };
+    pub safe col_rollup_queue_sql(call: &sift_pg_base::pg::SqlCall<'_>) -> Result<(), SiftError> => sift_pg_base::guard::call_host(|eb| crate::leaf::rollup_callbacks::sift_rs_b3_rollup_queue_sql(call.host_call(), &mut *eb));
+    pub safe col_arena_status_sql(call: &sift_pg_base::pg::SqlCall<'_>) -> Result<i64, SiftError> => { let mut out = 0usize; sift_pg_base::guard::call_host(|eb| crate::leaf::rollup_callbacks::sift_rs_b3_arena_status_sql(call.host_call(), &mut out, &mut *eb))?; Ok(out as i64) };
 }

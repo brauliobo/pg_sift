@@ -63,10 +63,9 @@ postgres/am/table/keystore.c	write	sift_ks_drop_file_write_try sift_table_pg_xlo
 postgres/am/col/names.c	allocate loop	sift_cm_names_spi_oids
 postgres/am/col/names.c	loop	sift_cm_names_parse_options
 postgres/am/col/names.c	read	sift_cm_root_tuples
-postgres/am/col/ixscan.c	loop	sift_cm_foreign_key sift_r3_ixscan_fetch_heap sift_r3_ixscan_index_row
-postgres/am/table/catalog.c	allocate loop	sift_root_pg_query
-postgres/am/table/catalog.c	allocate*3	sift_root_pg_column
-postgres/am/table/catalog.c	allocate*3 loop	sift_root_pg_owner
+postgres/am/table/page.c	allocate loop	sift_root_pg_query
+postgres/am/table/page.c	allocate*3	sift_root_pg_column
+postgres/am/table/page.c	allocate*3 loop	sift_root_pg_owner
 postgres/ast/walk.c	loop*3	sift_pgexpr_eval_mask
 postgres/ast/node.c		sift_tourn_note_add sift_tourn_note_frontier sift_tourn_note_push sift_tourn_note_tokens sift_tourn_note_winners
 postgres/ast/alloc_fast.c	allocate*2	sift_ap_make_or_copy

@@ -232,12 +232,137 @@ pub fn sift_r3_col_reset_test_workers() {
 pub fn sift_r3_col_quarantine_skips_try(index: &HostRel, skip_kind: c_int, out_skip: &mut bool) {
     *out_skip = crate::leaves::safe::quarantine_skips(index, skip_kind as u32);
 }
+#[repr(C)]
+pub(crate) struct ColFormatOpsVtbl {
+    pub major: u16,
+    pub name: *const c_char,
+    pub first_build_phase: i64,
+    pub max_leaves: sift_pg_base::host_type!(c_unsafe, (), c_int),
+    pub infer_paths: bool,
+    pub derived_leaves: Option<
+        sift_pg_base::host_type!(
+            c_unsafe,
+            (*mut HostRel, *mut sift_abi::handles::SiftColRel, *mut sift_abi::ffi::CSiftColDef, c_int, c_int),
+            c_int
+        ),
+    >,
+    pub init_rel: sift_pg_base::host_type!(
+        c_unsafe,
+        (*mut HostRel, *mut sift_abi::handles::SiftColRel, *const sift_abi::ffi::CSiftColDef, *mut *mut c_char),
+        ()
+    ),
+    pub stored_layout: sift_pg_base::host_type!(c_unsafe, (*mut HostRel, *mut u32, *mut u32), bool),
+    pub rekey_layout: sift_pg_base::host_type!(
+        c_unsafe,
+        (*mut HostRel, *const sift_abi::handles::SiftColSchema, u32, c_int, *const c_char, *const c_char),
+        bool
+    ),
+    pub take_leaves: Option<sift_pg_base::host_type!(c_unsafe, (*mut HostRel), bool)>,
+    pub alter_check: sift_pg_base::host_type!(c_unsafe, (*mut HostRel, usize), ()),
+    pub check_build_features: Option<sift_pg_base::host_type!(c_unsafe, (*mut HostRel, *mut HostRel), ())>,
+    pub ambuild: sift_pg_base::host_type!(
+        c_unsafe,
+        (*mut HostRel, *mut HostRel, *mut sift_abi::PgIndexInfo),
+        *mut IndexBuildResult
+    ),
+    pub ambuildempty: sift_pg_base::host_type!(c_unsafe, (*mut HostRel), ()),
+    pub ambuildphasename: sift_pg_base::host_type!(c_unsafe, (i64), *mut c_char),
+    pub aminsert: sift_pg_base::host_type!(
+        c_unsafe,
+        (
+            *mut HostRel,
+            *mut u64,
+            *mut bool,
+            *mut sift_abi::ffi::CItemPointerData,
+            *mut HostRel,
+            c_int,
+            bool,
+            *mut sift_abi::PgIndexInfo
+        ),
+        bool
+    ),
+    pub ambulkdelete: sift_pg_base::host_type!(
+        c_unsafe,
+        (*mut sift_pg_sys::pg::IndexVacuumInfo, *mut sift_pg_sys::pg::IndexBulkDeleteResult, *mut u8, *mut u8),
+        *mut sift_pg_sys::pg::IndexBulkDeleteResult
+    ),
+    pub amvacuumcleanup: sift_pg_base::host_type!(
+        c_unsafe,
+        (*mut sift_pg_sys::pg::IndexVacuumInfo, *mut sift_pg_sys::pg::IndexBulkDeleteResult),
+        *mut sift_pg_sys::pg::IndexBulkDeleteResult
+    ),
+    pub amcostestimate: sift_pg_base::host_type!(
+        c_unsafe,
+        (
+            *mut sift_abi::HostPlannerInfo,
+            *mut sift_pg_sys::pg::IndexPath,
+            f64,
+            *mut f64,
+            *mut f64,
+            *mut f64,
+            *mut f64,
+            *mut f64
+        ),
+        ()
+    ),
+    pub ambeginscan: sift_pg_base::host_type!(c_unsafe, (*mut HostRel, c_int, c_int), *mut sift_abi::HostIndexScan),
+    pub amrescan: *const u8,
+    pub amgetbitmap: *const u8,
+    pub amgettuple: *const u8,
+    pub amendscan: *const u8,
+    pub amcanreturn: sift_pg_base::host_type!(c_unsafe, (*mut HostRel, c_int), bool),
+    pub ammarkpos: *const u8,
+    pub amrestrpos: *const u8,
+    pub flush_held: sift_pg_base::host_type!(c_unsafe, (), ()),
+    pub track_trigger: sift_pg_base::host_type!(c_unsafe, (*mut HostCallInfo), u64),
+    pub track_reconcile: sift_pg_base::host_type!(c_unsafe, (*mut HostRel), ()),
+    pub tracks_addresses: bool,
+    pub deletes_heard: *const u8,
+    pub sql: *const u8,
+    pub journal: *const crate::scope::journal::SiftColJournalOps,
+    pub check: *const u8,
+}
+#[cfg(feature = "testing")]
 unsafe extern "C" {
-    pub(crate) fn sift_cm_reset_workers();
+    static mut sift_test_col_workers: c_int;
+}
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_cm_reset_workers() -> () => { #[cfg(feature = "testing")] { sift_test_col_workers = 0; } };
+}
+sift_pg_base::pg_try_status_fns! {
+    pub sift_r3_ixscan_next_non_ios(s: *mut CSiftIxScan, slot_out: *mut *mut HostSlot) => {
+        let sc = &mut *s;
+        *slot_out = if sift_pg_sys::pg::index_getnext_slot(sc.scan.cast(), sift_pg_sys::pg::ScanDirection::ForwardScanDirection, sc.slot.cast()) { sc.slot } else { ptr::null_mut() };
+    };
+    pub sift_r3_ixscan_next_tid(s: *mut CSiftIxScan, has_tid_out: *mut bool, blk_out: *mut u32) => {
+        let tid = sift_pg_sys::pg::index_getnext_tid((*s).scan.cast(), sift_pg_sys::pg::ScanDirection::ForwardScanDirection).cast::<sift_abi::ffi::CItemPointerData>();
+        (*has_tid_out, *blk_out) = (!tid.is_null(), if tid.is_null() { u32::MAX } else { (*tid).block() });
+    };
+    pub sift_r3_ixscan_vm_all_visible(s: *mut CSiftIxScan, blk: u32, vis_out: *mut bool) => {
+        let sc = &mut *s;
+        *vis_out = (sift_pg_sys::pg::visibilitymap_get_status(sc.rel.cast(), blk, &mut sc.vmbuf) & (sift_pg_sys::pg::VISIBILITYMAP_ALL_VISIBLE as u8)) != 0;
+    };
+    pub sift_r3_ixscan_slot_pair(slot: *mut HostSlot, att0: i16, att1: i16, a: *mut usize, na: *mut bool, b: *mut usize, nb: *mut bool) => {
+        *a = sift_pg_sys::pg::slot_getattr(slot.cast(), c_int::from(att0), &mut *na);
+        *b = sift_pg_sys::pg::slot_getattr(slot.cast(), c_int::from(att1), &mut *nb);
+    };
+    pub sift_r3_ixscan_end_pg(s: *mut CSiftIxScan) => {
+        let sc = &mut *s;
+        if sc.vmbuf != 0 { sift_pg_sys::pg::ReleaseBuffer(sc.vmbuf); }
+        if !sc.islot.is_null() { sift_pg_sys::pg::ExecDropSingleTupleTableSlot(sc.islot.cast()); }
+        if !sc.slot.is_null() { sift_pg_sys::pg::ExecDropSingleTupleTableSlot(sc.slot.cast()); }
+        if !sc.scan.is_null() { sift_pg_sys::pg::index_endscan(sc.scan.cast()); }
+    };
+    pub sift_r3_col_ops_flush_held_try(ops: *const SiftColFormatOps) => ((*ops.cast::<ColFormatOpsVtbl>()).flush_held)();
+    pub sift_r3_col_ops_check_build_try(ops: *const SiftColFormatOps, heap: *mut HostRel, index: *mut HostRel) => {
+        if let Some(f) = (*ops.cast::<ColFormatOpsVtbl>()).check_build_features { f(heap, index); }
+    };
+    pub sift_r3_col_ambuildempty_run_try(ops: *const SiftColFormatOps, index: *mut HostRel) => ((*ops.cast::<ColFormatOpsVtbl>()).ambuildempty)(index);
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_require_stats_reader(what: *const c_char);
     pub fn sift_r3_proj_validate_stmt(sql: *const c_char, nleaves: c_int, with: bool, filtered: bool);
+    pub fn sift_r3_col_ambuild_run_try(ops: *const SiftColFormatOps, heap: *mut HostRel, index: *mut HostRel, info: *mut sift_abi::PgIndexInfo, out_res: *mut *mut IndexBuildResult);
 }
 unsafe extern "C" {
     pub fn sift_r3_shm_notes_copy(copy: *mut CR3ShmNote) -> c_int;
@@ -245,15 +370,6 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_ixscan_open_and_rescan(s: *mut CSiftIxScan, keys: *mut ScanKeyData);
-    pub fn sift_r3_ixscan_next_non_ios(s: *mut CSiftIxScan, slot_out: *mut *mut HostSlot);
-    pub fn sift_r3_ixscan_next_tid(s: *mut CSiftIxScan, has_tid_out: *mut bool, blk_out: *mut u32);
-    pub fn sift_r3_ixscan_vm_all_visible(s: *mut CSiftIxScan, blk: u32, vis_out: *mut bool);
     pub fn sift_r3_ixscan_index_row(s: *mut CSiftIxScan, blk: u32, slot_out: *mut *mut HostSlot);
     pub fn sift_r3_ixscan_fetch_heap(s: *mut CSiftIxScan, found_out: *mut bool);
-    pub fn sift_r3_ixscan_slot_pair(slot: *mut HostSlot, att0: i16, att1: i16, a: *mut usize, na: *mut bool, b: *mut usize, nb: *mut bool);
-    pub fn sift_r3_ixscan_end_pg(s: *mut CSiftIxScan);
-    pub fn sift_r3_col_ops_flush_held_try(ops: *const SiftColFormatOps);
-    pub fn sift_r3_col_ops_check_build_try(ops: *const SiftColFormatOps, heap: *mut HostRel, index: *mut HostRel);
-    pub fn sift_r3_col_ambuild_run_try(ops: *const SiftColFormatOps, heap: *mut HostRel, index: *mut HostRel, info: *mut sift_abi::PgIndexInfo, out_res: *mut *mut IndexBuildResult);
-    pub fn sift_r3_col_ambuildempty_run_try(ops: *const SiftColFormatOps, index: *mut HostRel);
 }

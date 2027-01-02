@@ -5,22 +5,30 @@ use sift_abi::handles::{
     SiftSrcConst, SiftSrcPrune, SiftSrcZoneTests, SiftTblRel, SiftTombAppend, SiftTombLog,
 };
 use sift_pg_base::sys::pg::ErrorContextCallback;
+sift_pg_base::pg_plain_fns! {
+    pub sift_table_pg_write_expect(writetarget: *mut sift_abi::HostWriteTarget, in_amount: u64) -> () => sift_pg_col::pg_prim::sift_cpg_wt_expect(writetarget.cast(), in_amount);
+}
 pub fn maint_lock(in_relation: &sift_abi::HostRel, in_bool: bool) -> Result<bool, SiftError> {
-    let mut out = false;
-    unsafe { sift_pg_base::host_result!(sift_table_pg_maint_lock(in_relation.as_ptr(), in_bool, &mut out)) }?;
-    Ok(out)
+    sift_pg_base::guard::host_out(false, |out, eb| unsafe {
+        sift_pg_col::pg_prim::sift_cpg_maint_lock(in_relation, in_bool, &mut *out, eb)
+    })
 }
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_maint_unlock(relation: *mut sift_abi::HostRel);
     pub fn sift_table_pg_err_segment(in_errctx: *mut SiftErrCtx, in_amount: u64);
-    pub fn sift_table_pg_write_expect(writetarget: *mut sift_abi::HostWriteTarget, in_amount: u64);
     pub fn sift_table_pg_unit_sb(colsegment: *mut SiftColSegment, in_number: u32, out_value: *mut u32);
-}
-sift_pg_base::pg_status! {
-    pub fn sift_table_pg_maint_lock(in_relation: *mut sift_abi::HostRel, in_bool: bool, out_value: *mut bool);
 }
 pg_call!(dir_copy(siftdirsnapshot: *mut SiftDirSnapshot) -> *mut SiftDirSnapshot => sift_table_pg_dir_copy);
 pg_call!(dir_update(in_relation: *mut sift_abi::HostRel, siftdirchange: *mut SiftDirChange) => sift_table_pg_dir_update);
+pg_call!(check_inspect(in_oid: u32) => sift_table_pg_check_inspect);
+pg_call!(batch_add(colbatch: *mut SiftColBatch, siftcolrow: *mut SiftColRow) => sift_table_pg_batch_add);
+pg_call!(batch_version(colbatch: *mut SiftColBatch, siftcolrow: *mut SiftColRow, in_xid: u32, commandid: u32) => sift_table_pg_batch_version);
+pg_call!(batch_create(in_parent: *mut sift_abi::HostMemCtx, siftcolschema: *mut SiftColSchema) -> *mut SiftColBatch => sift_table_pg_batch_create);
+sift_pg_base::pg_plain_fns! {
+    pub safe tomb_append(in_relation: *mut sift_abi::HostRel, tomblog: *mut SiftTombLog, in_amount: u64, in_xid: u32, commandid: u32, in_uint16: u16, in_amount2: u64, tombkind: i32) -> Result<(), SiftError> => sift_pg_base::guard::call_host(|eb| sift_pg_col::pg_prim::sift_cpg_tomb_append(&*in_relation, &mut *tomblog, in_amount, in_xid, commandid, tombkind as u8, in_uint16, in_amount2 as u32, eb));
+    pub safe write_begin(in_relation: *mut sift_abi::HostRel, writemode: i32) -> Result<*mut sift_abi::HostWriteTarget, SiftError> => { let mut out = core::ptr::null_mut(); sift_pg_base::guard::call_host(|eb| sift_pg_col::pg_prim::sift_cpg_wt_begin(&*in_relation, writemode, &mut out, eb))?; Ok(out.cast()) };
+    pub safe write_finish(writetarget: *mut sift_abi::HostWriteTarget) -> Result<(), SiftError> => sift_pg_base::guard::call_host(|eb| sift_pg_col::pg_prim::sift_cpg_wt_finish(writetarget.cast(), eb));
+}
 pg_call!(lane_grow(
     in_relation: *mut sift_abi::HostRel,
     tablelinkfn: *mut c_void,
@@ -40,16 +48,6 @@ pg_call!(read_locked(
     in_block: u32,
     in_number: i32
 ) -> i32 => sift_table_pg_read_locked);
-pg_call!(tomb_append(
-    in_relation: *mut sift_abi::HostRel,
-    tomblog: *mut SiftTombLog,
-    in_amount: u64,
-    in_xid: u32,
-    commandid: u32,
-    in_uint16: u16,
-    in_amount2: u64,
-    tombkind: i32
-) => sift_table_pg_tomb_append);
 pg_call!(tomb_edit(
     sifttombappend: *mut SiftTombAppend,
     sifttomb: *mut sift_abi::ffi::CSiftTomb,
@@ -125,7 +123,6 @@ pg_call!(lane_extents(
     in_relation: *mut sift_abi::HostRel,
     siftsegentry: *mut SiftSegEntry
 ) -> LaneExtents { extents: *mut sift_abi::ffi::CSiftExtent, count: i32 } => sift_table_pg_lane_extents);
-pg_call!(check_inspect(in_oid: u32) => sift_table_pg_check_inspect);
 pg_call!(tomb_rewrite(
     in_relation: *mut sift_abi::HostRel,
     tomblog: *mut SiftTombLog,
@@ -143,19 +140,10 @@ pg_call!(schema_create(
     siftcoldef: *mut sift_abi::ffi::CSiftColDef,
     in_number: i32
 ) -> *mut SiftColSchema => sift_table_pg_schema_create);
-pg_call!(batch_add(colbatch: *mut SiftColBatch, siftcolrow: *mut SiftColRow) => sift_table_pg_batch_add);
-pg_call!(batch_version(
-    colbatch: *mut SiftColBatch,
-    siftcolrow: *mut SiftColRow,
-    in_xid: u32,
-    commandid: u32
-) => sift_table_pg_batch_version);
-pg_call!(write_begin(in_relation: *mut sift_abi::HostRel, writemode: i32) -> *mut sift_abi::HostWriteTarget => sift_table_pg_write_begin);
 #[inline]
 pub fn write_expect(writetarget: &mut sift_abi::HostWriteTarget, in_amount: u64) {
     unsafe { sift_table_pg_write_expect(writetarget, in_amount) };
 }
-pg_call!(write_finish(writetarget: *mut sift_abi::HostWriteTarget) => sift_table_pg_write_finish);
 pg_call!(segment_dirty(colsegment: *mut SiftColSegment, in_number: u32) -> bool => sift_table_pg_segment_dirty);
 #[inline]
 pub fn unit_sb(colsegment: &SiftColSegment, in_number: u32) -> u32 {
@@ -169,10 +157,6 @@ pg_call!(shred_create(
     in_str: *mut core::ffi::c_char,
     in_number: i32
 ) -> *mut SiftColShredAdapter => sift_table_pg_shred_create);
-pg_call!(batch_create(
-    in_parent: *mut sift_abi::HostMemCtx,
-    siftcolschema: *mut SiftColSchema
-) -> *mut SiftColBatch => sift_table_pg_batch_create);
 pg_call!(zone_preds(
     srczonetests: *mut SiftSrcZoneTests,
     in_parent: *mut sift_abi::HostMemCtx,

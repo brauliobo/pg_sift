@@ -110,39 +110,47 @@ macro_rules! pg_try_eb_pair_fns {
     };
 }
 
-/// Generates compact `unsafe fn name(args...) -> Result<Ret, SiftError>` wrappers
-/// backed by [`pg_try_call`].
+/// Generates compact `unsafe fn name(args...) -> Result<Ret, SiftError>` (or safe `fn` with `safe`)
+/// wrappers backed by [`pg_try_call`].
 #[macro_export]
 macro_rules! pg_try_res_fns {
-    ($(
-        $(#[$meta:meta])*
-        $vis:vis $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr;
-    )*) => {
-        $(
-            $(#[$meta])*
-            #[inline]
-            #[allow(unused_braces)]
-            $vis unsafe fn $name($($arg: $ty),*) -> Result<$ret, sift_host::SiftError> {
-                unsafe { $crate::pg::pg_try_call(|| $body) }
-            }
-        )*
+    (@one [$($unsafety:tt)?] $(#[$meta:meta])* $vis:vis $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr;) => {
+        $(#[$meta])*
+        #[inline]
+        #[allow(unused_braces)]
+        $vis $($unsafety)? fn $name($($arg: $ty),*) -> Result<$ret, sift_host::SiftError> {
+            unsafe { $crate::pg::pg_try_call(|| $body) }
+        }
+    };
+    () => {};
+    ($(#[$meta:meta])* $vis:vis safe $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr; $($rest:tt)*) => {
+        $crate::pg_try_res_fns!(@one [] $(#[$meta])* $vis $name($($arg: $ty),*) -> $ret => $body;);
+        $crate::pg_try_res_fns!($($rest)*);
+    };
+    ($(#[$meta:meta])* $vis:vis $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr; $($rest:tt)*) => {
+        $crate::pg_try_res_fns!(@one [unsafe] $(#[$meta])* $vis $name($($arg: $ty),*) -> $ret => $body;);
+        $crate::pg_try_res_fns!($($rest)*);
     };
 }
 
-/// Generates compact non-throwing `unsafe fn name(args...) -> Ret` wrappers.
+/// Generates compact non-throwing `unsafe fn name(args...) -> Ret` (or safe `fn` with `safe`) wrappers.
 #[macro_export]
 macro_rules! pg_plain_fns {
-    ($(
-        $(#[$meta:meta])*
-        $vis:vis $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr;
-    )*) => {
-        $(
-            $(#[$meta])*
-            #[inline]
-            #[allow(unused_braces)]
-            $vis unsafe fn $name($($arg: $ty),*) -> $ret {
-                unsafe { $body }
-            }
-        )*
+    (@one [$($unsafety:tt)?] $(#[$meta:meta])* $vis:vis $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr;) => {
+        $(#[$meta])*
+        #[inline]
+        #[allow(unused_braces)]
+        $vis $($unsafety)? fn $name($($arg: $ty),*) -> $ret {
+            unsafe { $body }
+        }
+    };
+    () => {};
+    ($(#[$meta:meta])* $vis:vis safe $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr; $($rest:tt)*) => {
+        $crate::pg_plain_fns!(@one [] $(#[$meta])* $vis $name($($arg: $ty),*) -> $ret => $body;);
+        $crate::pg_plain_fns!($($rest)*);
+    };
+    ($(#[$meta:meta])* $vis:vis $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr; $($rest:tt)*) => {
+        $crate::pg_plain_fns!(@one [unsafe] $(#[$meta])* $vis $name($($arg: $ty),*) -> $ret => $body;);
+        $crate::pg_plain_fns!($($rest)*);
     };
 }

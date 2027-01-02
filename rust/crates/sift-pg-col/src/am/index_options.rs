@@ -289,8 +289,15 @@ pub fn sift_r3_opt_alias_notice_try(old_name: &CStr, new_name: &CStr) -> Result<
 pub fn sift_r3_opt_removed_notice_try(name: &CStr) -> Result<(), SiftError> {
     crate::leaves::safe::option_notice(None, name)
 }
+sift_pg_base::pg_try_status_fns! {
+    pub sift_r3_opt_check_alter_gate_try(validate: bool) => {
+        #[cfg(feature = "testing")]
+        { unsafe extern "C" { static sift_test_alter_gate: bool; fn sift_test_wait(key: c_int); } if validate && sift_test_alter_gate { sift_test_wait(14); } }
+        #[cfg(not(feature = "testing"))]
+        let _ = validate;
+    };
+}
 sift_pg_base::pg_status! {
-    pub fn sift_r3_opt_check_alter_gate_try(validate: bool);
     pub fn sift_r3_opt_build_reloptions_try(reloptions: usize, validate: bool, out: *mut *mut c_void);
 }
 sift_pg_base::pg_extern! {
