@@ -1,6 +1,7 @@
 use super::*;
 use crate::storage::granule::ScopeSlice;
 use sift_pg_base::colz;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::zero::FromZeros;
 pub(super) fn build_str_codec(
     sc: &mut CBuildSharedCodecs,
@@ -12,6 +13,13 @@ pub(super) fn build_str_codec(
 ) -> Result<(), SiftError> {
     unsafe {
         let pc = &mut *sc.codecs;
+        let nc = pc.ncols.max(0) as usize;
+        let (fsst_sl, cdict_sl, raw_sl, rawlen_sl) = (
+            opt_slice_mut(pc.fsst, nc),
+            opt_slice_mut(pc.cdict, nc),
+            opt_slice_mut(pc.raw, nc),
+            opt_slice_mut(pc.rawlen, nc),
+        );
         if m.str_p.len() < 64 || m.total_str_bytes < 4096 || m.non_null_count < 64 {
             return Ok(());
         }
@@ -45,9 +53,9 @@ pub(super) fn build_str_codec(
             }
             fsst_est = (table.len as u64) + m.total_str_bytes * coded / sample_bytes;
             if coded * 100 <= sample_bytes * 82 && fsst_est < m.total_str_bytes * 88 / 100 {
-                *pc.fsst.add(c) = t.cast();
-                *pc.raw.add(c) = table.data.cast::<u8>();
-                *pc.rawlen.add(c) = table.len as u32;
+                fsst_sl[c] = t.cast();
+                raw_sl[c] = table.data.cast::<u8>();
+                rawlen_sl[c] = table.len as u32;
             } else {
                 sb_free(&mut table);
                 scope_free(t.cast());
@@ -101,10 +109,10 @@ pub(super) fn build_str_codec(
                         && with_d * 100 <= plain * 92
                         && (fsst_est == u64::MAX || est_d * 100 < fsst_est * 90)
                     {
-                        *pc.fsst.add(c) = ptr::null_mut();
-                        *pc.cdict.add(c) = cdict;
-                        *pc.raw.add(c) = dict;
-                        *pc.rawlen.add(c) = zlen as u32;
+                        fsst_sl[c] = ptr::null_mut();
+                        cdict_sl[c] = cdict;
+                        raw_sl[c] = dict;
+                        rawlen_sl[c] = zlen as u32;
                         pc.nentries += 1;
                         return Ok(());
                     }
@@ -113,7 +121,7 @@ pub(super) fn build_str_codec(
             }
             scope_free(dict.cast());
         }
-        if !(*pc.raw.add(c)).is_null() {
+        if !raw_sl[c].is_null() {
             pc.nentries += 1;
         }
         Ok(())
@@ -132,20 +140,22 @@ pub(crate) fn sift_r3_p1_build_shared_codecs<'a>(
         let tmp = tmp.into_raw();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
         let res: Result<crate::storage::codec::p1::CodecOwner<CBuildSharedCodecs>, SiftError> = (|| {
-            let nc = (f.ncols as usize).max(1);
+            let (nc, f_ncols) = ((f.ncols as usize).max(1), f.ncols.max(0) as usize);
+            let (f_hints, f_kinds, f_parents, f_skip_decl) = (
+                opt_slice(f.spec.hints, f_ncols),
+                opt_slice(f.kinds, f_ncols),
+                opt_slice(f.parent, f_ncols),
+                opt_slice(f.spec.skip_decl, f_ncols),
+            );
             let mut mc: Vec<MergeColState> = (0..nc)
                 .map(|c| {
                     let mut acc: CP1ColSummary = FromZeros::new_zeroed();
                     acc.dict_max = SIFT_P1_GLOBAL_DICT_CAP as u32;
                     acc.dict_bytes_max = SIFT_P1_GLOBAL_BYTES_CAP as u32;
-                    let (kind, hint, group1, astext) = if c < f.ncols as usize {
-                        let h = if !f.spec.hints.is_null() { *f.spec.hints.add(c) } else { SIFT_CHINT_AUTO };
-                        let kind = (*f.kinds.add(c)) as u8;
-                        let group1 = if !f.parent.is_null() && *f.parent.add(c) >= 0 {
-                            ((*f.parent.add(c)) + 1) as u8
-                        } else {
-                            0
-                        };
+                    let (kind, hint, group1, astext) = if c < f_ncols {
+                        let h = f_hints.get(c).copied().unwrap_or(SIFT_CHINT_AUTO);
+                        let kind = f_kinds[c] as u8;
+                        let group1 = f_parents.get(c).copied().filter(|&p| p >= 0).map_or(0, |p| (p + 1) as u8);
                         (kind, h & !SIFT_CHINT_ASTEXT, group1, (h & SIFT_CHINT_ASTEXT) != 0)
                     } else {
                         (0, 0, 0, false)
@@ -222,8 +232,16 @@ pub(crate) fn sift_r3_p1_build_shared_codecs<'a>(
             sc.non_null = ScopeSlice::zeroed(nc)?.leak().as_mut_ptr();
             sc.scope_cols = scope_alloc(nc * core::mem::size_of::<CP1ScopeCol>(), true)?.leak().as_mut_ptr().cast();
             let point_pct = limit_of(c"point_distinct_pct", 25) as u64;
-            for (c, m) in mc.iter().enumerate().take(f.ncols as usize) {
-                let scol = &mut *sc.scope_cols.add(c);
+            let (scope_cols_sl, int_card_sl, non_null_sl, dicts_sl, promos_sl, dict_hash_sl) = (
+                opt_slice_mut(sc.scope_cols, f_ncols),
+                opt_slice_mut(sc.int_card, f_ncols),
+                opt_slice_mut(sc.non_null, f_ncols),
+                opt_slice_mut(sc.dicts, f_ncols),
+                opt_slice_mut(sc.promos, f_ncols),
+                opt_slice_mut(sc.dict_hash, f_ncols),
+            );
+            for (c, m) in mc.iter().enumerate().take(f_ncols) {
+                let scol = &mut scope_cols_sl[c];
                 let ndv = sift_f2_l0::p1_observe::hll_estimate(&m.hll);
                 if m.kind == (SIFT_CELL_INT as u8) && m.group1 == 0 {
                     let ic = if m.int_overflow {
@@ -231,9 +249,9 @@ pub(crate) fn sift_r3_p1_build_shared_codecs<'a>(
                     } else {
                         m.int_ndist
                     };
-                    *sc.int_card.add(c) = ic;
+                    int_card_sl[c] = ic;
                 }
-                *sc.non_null.add(c) = m.non_null_count;
+                non_null_sl[c] = m.non_null_count;
                 scol.dict_overflow = m.dict_overflow || (m.kind == (SIFT_CELL_STR as u8) && m.hint != SIFT_CHINT_AUTO);
                 scol.has_exc = m.has_exc;
                 scol.any_key_present = m.any_key_present;
@@ -248,63 +266,48 @@ pub(crate) fn sift_r3_p1_build_shared_codecs<'a>(
                 }
                 if m.kind == (SIFT_CELL_STR as u8) && m.hint == SIFT_CHINT_AUTO {
                     if let Some(dict) = build_shared_dict(&*sc_cx, m, scol)? {
-                        *sc.dicts.add(c) = dict.into_raw();
+                        dicts_sl[c] = dict.into_raw();
                     }
                 }
-                let dptr = *sc.dicts.add(c);
+                let dptr = dicts_sl[c];
                 let skip_promo = !dptr.is_null() && {
                     let nd = (&*dptr).n;
-                    crate::f2::storage::part::skip_build::needs_dict_bitset(
-                        (!f.spec.skip_decl.is_null()).then(|| &*f.spec.skip_decl.add(c)),
-                        nd,
-                    ) || (nd <= SIFT_PAG_DIST_BM_BITS as u32
-                        && (crate::host::bindings().preagg.sift_preagg_decl_distinct)(
-                            f.spec.preagg_decl.cast(),
-                            c as i32,
-                        ))
+                    crate::f2::storage::part::skip_build::needs_dict_bitset(f_skip_decl.get(c), nd)
+                        || (nd <= SIFT_PAG_DIST_BM_BITS as u32
+                            && (crate::host::bindings().preagg.sift_preagg_decl_distinct)(
+                                f.spec.preagg_decl.cast(),
+                                c as i32,
+                            ))
                 };
                 if m.kind == (SIFT_CELL_STR as u8) && m.astext && m.str_p.len() >= 64 && !skip_promo {
                     let col_in = CColIn {
                         kind: SIFT_CELL_STR as i32,
-                        _pad0: 0,
-                        i: ptr::null(),
-                        f: ptr::null(),
                         s: m.str_p.as_ptr(),
                         slen: m.str_len.as_ptr(),
-                        isnull: ptr::null(),
                         tag: m.str_tag.as_ptr(),
                         hint: m.hint,
-                        _pad1: 0,
-                        scale: 0,
-                        _pad2: 0,
                         group1: m.group1 as u16,
-                        _pad3: 0,
-                        eoff: ptr::null(),
-                        _res0: ptr::null(),
-                        _res1: ptr::null(),
-                        dcode: ptr::null(),
-                        pdict: ptr::null(),
                         astext: true,
-                        _tail: [0; 15],
+                        ..FromZeros::new_zeroed()
                     };
                     if crate::storage::granule::promo::sift_promo_infer(
                         &col_in,
                         m.str_p.len() as i32,
                         ptr::null(),
-                        sc.promos.add(c).cast(),
+                        ptr::from_mut(&mut promos_sl[c]).cast(),
                     ) {
-                        (*sc.promos.add(c)).col = c as u16;
-                        *sc.dicts.add(c) = ptr::null_mut();
+                        promos_sl[c].col = c as u16;
+                        dicts_sl[c] = ptr::null_mut();
                         sc.npromo += 1;
                     }
                 }
-                let dptr2 = *sc.dicts.add(c);
+                let dptr2 = dicts_sl[c];
                 if !dptr2.is_null() {
-                    build_dict_lookup(&*dptr2, &mut *sc.dict_hash.add(c))?;
+                    build_dict_lookup(&*dptr2, &mut dict_hash_sl[c])?;
                 }
                 if m.kind == (SIFT_CELL_STR as u8)
                     && dptr2.is_null()
-                    && (*sc.promos.add(c)).kind == SIFT_PROMO_NONE
+                    && promos_sl[c].kind == SIFT_PROMO_NONE
                     && (m.hint == SIFT_CHINT_AUTO || m.astext)
                 {
                     let framed = f.spec.ncol_ids > 0 && tier_is_cold(tier);

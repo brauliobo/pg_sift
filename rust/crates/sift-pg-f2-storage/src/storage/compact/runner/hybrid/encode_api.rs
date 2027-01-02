@@ -26,7 +26,7 @@ use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::mem::alloc_typed;
 
 pub(crate) use sift_abi::hash::tid_block_bit;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::CGranuleIn;
@@ -48,20 +48,27 @@ const _: () = assert!(size_of::<CSiftAuxBudget>() == 48);
 use crate::host::sift_granule_encode_buf;
 pub fn sift_hybrid_row_key_bytes(h: &CSiftHybridCtx<'_>, rbr: &CSiftRowBuf, r: c_int, out: &mut [u8]) -> bool {
     unsafe {
-        let km_ncols = usize::from(h.km.ncols);
+        let (km_ncols, ru, ncols) = (usize::from(h.km.ncols), r as usize, rbr.ncols.max(0) as usize);
         let mut vals: [SiftKeyValC; SIFT_KEY_COLS_MAX] = FromZeros::new_zeroed();
-        let ru = r as usize;
-        for (k, v) in vals.iter_mut().enumerate().take(km_ncols) {
-            let col = usize::from(*h.spec.sort_cols.add(k));
-            if *(*rbr.isnull.add(col)).add(ru) {
+        let (isnulls, kinds, is, fs, ss, slens) = (
+            opt_slice(rbr.isnull, ncols),
+            opt_slice(rbr.kinds, ncols),
+            opt_slice(rbr.i, ncols),
+            opt_slice(rbr.f, ncols),
+            opt_slice(rbr.s, ncols),
+            opt_slice(rbr.slen, ncols),
+        );
+        for (v, &col_u16) in vals.iter_mut().zip(opt_slice(h.spec.sort_cols, km_ncols)) {
+            let col = usize::from(col_u16);
+            if opt_slice(isnulls[col], ru + 1)[ru] {
                 v.isnull = true;
-            } else if *rbr.kinds.add(col) == (SIFT_CELL_INT as i32) {
-                v.i = *(*rbr.i.add(col)).add(ru);
-            } else if *rbr.kinds.add(col) == (SIFT_CELL_F8 as i32) {
-                v.f = *(*rbr.f.add(col)).add(ru);
+            } else if kinds[col] == (SIFT_CELL_INT as i32) {
+                v.i = opt_slice(is[col], ru + 1)[ru];
+            } else if kinds[col] == (SIFT_CELL_F8 as i32) {
+                v.f = opt_slice(fs[col], ru + 1)[ru];
             } else {
-                v.p = (*(*rbr.s.add(col)).add(ru)).cast();
-                v.len = *(*rbr.slen.add(col)).add(ru);
+                v.p = opt_slice(ss[col], ru + 1)[ru].cast();
+                v.len = opt_slice(slens[col], ru + 1)[ru];
             }
         }
         let mut cut = false;
@@ -100,13 +107,18 @@ pub fn sift_hybrid_encode_slice(
             (&raw mut rows).cast::<u8>(),
             size_of::<CSiftRows>(),
         );
-        let dcodes = callback_result(alloc_typed::<*mut u32>(nc_u, true));
-        let encs = callback_result(alloc_typed::<u16>(nc_u, true));
-        for c in 0..nc.max(0) as usize {
-            let rc = &*rows.cols.add(c).cast::<CColIn>();
+        let (dcodes, encs, nc_n) = (
+            callback_result(alloc_typed::<*mut u32>(nc_u, true)),
+            callback_result(alloc_typed::<u16>(nc_u, true)),
+            nc.max(0) as usize,
+        );
+        let (rcols, gcols_sl, dcodes_sl) =
+            (opt_slice(rows.cols.cast::<CColIn>(), nc_n), opt_slice_mut(gcols, nc_n), opt_slice_mut(dcodes, nc_n));
+        for c in 0..nc_n {
+            let rc = &rcols[c];
             let sl_from = if rc.group1 > 0 {
-                let gcol = &*rows.cols.add(usize::from(rc.group1) - 1).cast::<CColIn>();
-                *gcol.eoff.add(from as usize) as i32
+                let gcol = &rcols[usize::from(rc.group1) - 1];
+                opt_slice(gcol.eoff, from as usize + 1)[from as usize] as i32
             } else {
                 from
             };
@@ -115,8 +127,9 @@ pub fn sift_hybrid_encode_slice(
                 && sl.dcode.is_null()
             {
                 let nv = if sl.group1 > 0 {
-                    let gcol = &*rows.cols.add(usize::from(sl.group1) - 1).cast::<CColIn>();
-                    (*gcol.eoff.add(to as usize) - *gcol.eoff.add(from as usize)) as i32
+                    let gcol = &rcols[usize::from(sl.group1) - 1];
+                    let eoff = opt_slice(gcol.eoff, to as usize + 1);
+                    (eoff[to as usize] - eoff[from as usize]) as i32
                 } else {
                     cnt
                 };
@@ -124,12 +137,12 @@ pub fn sift_hybrid_encode_slice(
                     Ok(sift_hybrid_encode_col_dcodes(&*ddict, &sl, nv as usize)?)
                 }) {
                     let dc = codes.into_raw().cast();
-                    *dcodes.add(c) = dc;
+                    dcodes_sl[c] = dc;
                     sl.dcode = dc;
                     sl.pdict = ddict;
                 }
             }
-            *gcols.add(c) = sl;
+            gcols_sl[c] = sl;
         }
         let mut ogr: CSiftHybridOutGran = FromZeros::new_zeroed();
         ogr.epoch_id = epoch_id;
@@ -185,12 +198,13 @@ pub fn sift_hybrid_encode_slice(
         ogr.tix[1] = ogr.gd.tid_max;
         let tid_chunk = &*gbuf.data.add(16).cast::<crate::storage::abi::granule::CChunkRef>();
         ogr.tid_end = tid_chunk.off.wrapping_add(tid_chunk.len);
-        for r in 0..cnt.max(0) as usize {
-            ogr.tix[2] |= tid_block_bit(*tids_p.add(r));
+        for &t in opt_slice(tids_p, cnt.max(0) as usize) {
+            ogr.tix[2] |= tid_block_bit(t);
         }
-        let chunks_base = gbuf.data.add(16);
-        for c in 0..nc.max(0) as usize {
-            *encs.add(c) = chunks_base.add((c + 1) * 16 + 8).cast::<u16>().read_unaligned();
+        let chunks_base = opt_slice(gbuf.data.add(16), (nc_n + 1) * 16);
+        for (c, slot) in opt_slice_mut(encs, nc_n).iter_mut().enumerate() {
+            let off = (c + 1) * 16 + 8;
+            *slot = u16::from_ne_bytes([chunks_base[off], chunks_base[off + 1]]);
         }
         pg_result(h.rel.as_ptr(), || {
             sift_rs_hyb_encode_zones_and_strides(
@@ -220,17 +234,17 @@ pub fn sift_hybrid_encode_slice(
             ogr.nrz = (rzb.len as usize / 48) as i32;
         }
         let mut exb: CPartBuf = FromZeros::new_zeroed();
-        for c in 0..nc.max(0) as usize {
-            let gc = &*gcols.add(c);
+        for (c, gc) in gcols_sl.iter().enumerate() {
             if !gc.tag.is_null() {
                 let mut es = CVariantExcSummary { granule: 0, col: c as u16, class_flags: 0, n_entries: 0, _pad: 0 };
                 let nv = if gc.group1 > 0 {
-                    let parent = &*gcols.add(usize::from(gc.group1) - 1);
-                    (*parent.eoff.add(cnt as usize) - *parent.eoff) as i32
+                    let parent = &gcols_sl[usize::from(gc.group1) - 1];
+                    let peoff = opt_slice(parent.eoff, cnt as usize + 1);
+                    (peoff[cnt as usize] - peoff[0]) as i32
                 } else {
                     cnt
                 };
-                es.class_flags = sift_exc_classify_col(&*gc, nv, &mut es.n_entries);
+                es.class_flags = sift_exc_classify_col(gc, nv, &mut es.n_entries);
                 if es.n_entries > 0 {
                     pg_result(h.rel.as_ptr(), || {
                         sift_f2d_part_buf_append_try(
@@ -264,16 +278,8 @@ pub fn sift_hybrid_encode_slice(
             ogr.gd.flags |= SIFT_GDESC_HAS_PREAGG;
             ogr.rew_pa_sec = sift_preagg_v2_finish(pa.cast(), &mut ogr.rew_pa_len);
         }
-        let mut want_skip = false;
-        if !sp.skip_decl.is_null() {
-            for c in 0..nc.max(0) as usize {
-                if *sp.skip_decl.add(c) != 0 {
-                    want_skip = true;
-                    break;
-                }
-            }
-        }
-        want_skip |= h.in_parts.iter().any(|input| !input.skip_blob.is_empty());
+        let want_skip = opt_slice(sp.skip_decl, nc_n).iter().any(|&v| v != 0)
+            || h.in_parts.iter().any(|input| !input.skip_blob.is_empty());
         if want_skip {
             let mut grows = rows;
             grows.cols = gcols.cast();
@@ -305,10 +311,8 @@ pub fn sift_hybrid_encode_slice(
             }
         }
         sift_hybrid_lookup_encode(h, opt_slice(gcols, nc as usize), &mut ogr);
-        for c in 0..nc.max(0) as usize {
-            if !(*dcodes.add(c)).is_null() {
-                pg_free(*dcodes.add(c));
-            }
+        for &dc in dcodes_sl.iter().filter(|dc| !dc.is_null()) {
+            pg_free(dc);
         }
         pg_free(dcodes);
         pg_free(cols);

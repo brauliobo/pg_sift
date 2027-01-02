@@ -88,14 +88,13 @@ fn merge_int_stats(m: &mut MergeColState, has_range: bool, imin: i64, imax: i64,
     }
 }
 fn merge_hll(dst: &mut [u64; 64], src: &[u64; 64]) {
-    let d = dst.as_mut_ptr().cast::<u8>();
-    let s = src.as_ptr().cast::<u8>();
-    for i in 0..P1_HLL_REGS {
-        unsafe {
-            if *s.add(i) > *d.add(i) {
-                *d.add(i) = *s.add(i);
-            }
+    const { assert!(64 * 8 == P1_HLL_REGS) };
+    for (dw, &sw) in dst.iter_mut().zip(src) {
+        let mut db = dw.to_ne_bytes();
+        for (d, s) in db.iter_mut().zip(sw.to_ne_bytes()) {
+            *d = (*d).max(s);
         }
+        *dw = u64::from_ne_bytes(db);
     }
 }
 use sift_pg_base::pg::{McxtOps, PgBox, context};
@@ -113,8 +112,8 @@ fn merge_from_local(
     f8_cap: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        for (c, m) in mc.iter_mut().enumerate().take(sum.ncols as usize) {
-            let cs = &*sum.cols.add(c);
+        let cols = opt_slice(sum.cols, sum.ncols.max(0) as usize);
+        for (m, cs) in mc.iter_mut().zip(cols) {
             m.non_null_count += cs.non_null_count;
             m.total_str_bytes += cs.total_str_bytes;
             m.has_exc |= cs.has_exc;
@@ -127,37 +126,42 @@ fn merge_from_local(
                 m.dict_acc.dict_overflow = true;
                 p1_dict_set_free_impl(&mut m.dict_acc);
             } else if !m.dict_overflow && cs.dict_n > 0 {
-                for i in 0..cs.dict_n as usize {
+                let dn = cs.dict_n as usize;
+                let d_offs = opt_slice(cs.dict_off, dn);
+                let d_lens = opt_slice(cs.dict_len, dn);
+                let d_freqs = opt_slice(cs.dict_freq, dn);
+                let d_buf = opt_slice(cs.dict_bytes.data.cast::<u8>(), cs.dict_bytes.len.max(0) as usize);
+                for i in 0..dn {
                     if m.dict_acc.dict_overflow {
                         break;
                     }
-                    let p = cs.dict_bytes.data.add(*cs.dict_off.add(i) as usize);
-                    let (len, freq) = (*cs.dict_len.add(i), *cs.dict_freq.add(i));
-                    let word = opt_slice(p.cast::<u8>(), len as usize);
+                    let off = d_offs[i] as usize;
+                    let len = d_lens[i] as usize;
+                    let word = &d_buf[off..off + len];
                     let h = hash_bytes(word);
-                    let _ = dict_set_insert_id(&mut m.dict_acc, word, h, freq, None)?;
+                    let _ = dict_set_insert_id(&mut m.dict_acc, word, h, d_freqs[i], None)?;
                 }
                 m.dict_overflow = m.dict_acc.dict_overflow;
             }
             if cs.kind == (SIFT_CELL_STR as u8) {
-                for (i, &len) in opt_slice(cs.str_samp_len, cs.nsamples as usize).iter().enumerate() {
+                let ns = cs.nsamples as usize;
+                let samps = opt_slice(cs.str_samp, ns);
+                let tags = opt_slice(cs.str_samp_tag, ns);
+                for (i, &len) in opt_slice(cs.str_samp_len, ns).iter().enumerate() {
                     if m.str_p.len() >= str_cap || m.str_bytes + (len as u64) > SIFT_P1_STR_SAMPLE_BYTES as u64 {
                         break;
                     }
-                    let word = opt_slice((*cs.str_samp.add(i)).cast::<u8>(), len as usize);
+                    let word = opt_slice(samps[i].cast::<u8>(), len as usize);
                     let sp = copy_sample_str(cx, word)?.as_ptr().cast();
                     m.str_p.push(sp);
                     m.str_len.push(len);
-                    m.str_tag.push(*cs.str_samp_tag.add(i));
+                    m.str_tag.push(tags[i]);
                     m.str_bytes += len as u64;
                 }
             } else if cs.kind == (SIFT_CELL_F8 as u8) {
-                for i in 0..cs.nsamples as usize {
-                    if m.f8.len() >= f8_cap {
-                        break;
-                    }
-                    m.f8.push(*cs.f8_samp.add(i));
-                }
+                let f8s = opt_slice(cs.f8_samp, cs.nsamples as usize);
+                let take = f8_cap.saturating_sub(m.f8.len()).min(f8s.len());
+                m.f8.extend_from_slice(&f8s[..take]);
             }
         }
         Ok(())
