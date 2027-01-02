@@ -7,7 +7,6 @@ use crate::plan::cte::cols_api::plan_column_rs;
 use crate::plan::pb::core::group_exprs_of_rs;
 use crate::plan::qual::filter::guarded_qual_impl;
 use crate::plan::qual::jsonb::eval::json_presence;
-use crate::plan::rewrites::plan_compile::plan_rel_impl;
 use crate::plan::tail::rows_out::placeholder_unwrap_impl;
 use crate::plan::unnest::host::{
     TAG_AGGREF, TAG_BOOLEANTEST, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBPLAN, TAG_VAR, cb_finish,
@@ -16,7 +15,7 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host_plan::extra_having;
 use crate::plan::unnest::{NodeList, PlanResult};
-use sift_abi::{HostPlannerInfo, HostRel, PgList, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{
     borrow::{PgListRef, PgRef},
@@ -48,44 +47,49 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 pub const EXISTS_ROW_OPERATORS: f64 = 50.0;
 pub const VECTOR_TEST_ROW_OPERATORS: f64 = 8.0;
 
-#[derive(Copy, Clone, Debug)]
-pub struct TestCand {
-    pub node: *const PgNode,
-    pub negated: bool,
-    pub r#where: *const sift_pg_sys::pg::RestrictInfo,
-    pub sp: *const sift_pg_sys::pg::SubPlan,
-    pub sub: *const HostPlannerInfo,
-    pub td: *const CSiftAggExistsTestDim,
-    pub bind: *const sift_pg_sys::pg::CaseExpr,
-    pub value: *const sift_pg_sys::pg::Const,
-}
-
-impl Default for TestCand {
-    fn default() -> Self {
-        Self {
-            node: ptr::null(),
-            negated: false,
-            r#where: ptr::null(),
-            sp: ptr::null(),
-            sub: ptr::null(),
-            td: ptr::null(),
-            bind: ptr::null(),
-            value: ptr::null(),
-        }
-    }
+#[derive(Copy, Clone, Debug, Default)]
+pub(super) struct TestCand {
+    pub(super) node: NodeOpt<'static>,
+    pub(super) negated: bool,
+    pub(super) r#where: Option<PgRef<'static, sift_pg_sys::pg::RestrictInfo>>,
+    pub(super) sp: Option<PgRef<'static, sift_pg_sys::pg::SubPlan>>,
+    pub(super) sub: Option<PgRef<'static, sift_pg_sys::pg::PlannerInfo>>,
+    pub(super) td: Option<PgRef<'static, CSiftAggExistsTestDim>>,
+    pub(super) bind: Option<PgRef<'static, sift_pg_sys::pg::CaseExpr>>,
+    pub(super) value: Option<PgRef<'static, sift_pg_sys::pg::Const>>,
 }
 
 #[derive(Debug)]
-pub struct TestBuilt {
-    pub cand: TestCand,
-    pub index: c_int,
-    pub test: CSiftAggXTest,
-    pub quals: *mut PgList,
-    pub ors: *mut PgList,
-    pub parts: *mut PgList,
-    pub heap: *mut HostRel,
-    pub map: [c_int; SIFT_AGG_XELEM_COLS],
-    pub elem_rel: *mut sift_abi::HostRelOptInfo,
+pub(super) struct TestBuilt {
+    pub(super) cand: TestCand,
+    pub(super) index: c_int,
+    pub(super) test: CSiftAggXTest,
+    pub(super) quals: NodeOpt<'static>,
+    pub(super) ors: NodeOpt<'static>,
+    pub(super) parts: NodeList<'static>,
+    pub(super) heap: NodeOpt<'static>,
+    pub(super) map: [c_int; SIFT_AGG_XELEM_COLS],
+    pub(super) elem_rel: Option<PgRef<'static, pg::RelOptInfo>>,
+}
+
+/// Extends a planner-context `PgRef` to `'static` for storage inside `PgOwned<Vec<TestBuilt>>`,
+/// which lives in the same PostgreSQL planner memory context.
+#[inline]
+pub(super) fn keep_ref<T>(r: Option<PgRef<'_, T>>) -> Option<PgRef<'static, T>> {
+    // SAFETY: `r` is already a live planner-context `PgRef`; `TestBuilt` is owned by the same context.
+    r.and_then(|r| unsafe { PgRef::from_raw(r.as_ptr()) })
+}
+
+#[inline]
+pub(super) fn keep_list<T>(l: PgListRef<'_, T>) -> PgListRef<'static, T> {
+    // SAFETY: `l` is a live planner-context `PgListRef`; `TestBuilt` is owned by the same context.
+    unsafe { PgListRef::from_raw(l.as_ptr()) }
+}
+
+#[inline]
+pub(super) fn node_of<T>(r: Option<PgRef<'_, T>>) -> NodeOpt<'_> {
+    // SAFETY: `r` is a live PostgreSQL node handle.
+    r.and_then(|r| unsafe { PgRef::from_raw(r.as_ptr().cast()) })
 }
 
 #[derive(Debug)]
@@ -160,28 +164,26 @@ pub fn test_node<'un>(
     }
 }
 
-unsafe fn cand_of(
+fn cand_of(
     root: PlanRootOpt<'_>,
     clause: NodeOpt<'_>,
     table: bool,
     r#where: Option<PgRef<'_, sift_pg_sys::pg::RestrictInfo>>,
-    aggplan_for_pres: Option<PgRef<'_, sift_abi::handles::SiftAggRel>>,
+    pres_rel: Option<&crate::plan::abi::rewrite::CSiftAggRel>,
     test_dims: NodeList<'_>,
 ) -> PlanResult<Option<TestCand>> {
-    let mut c = TestCand { r#where: r#where.as_ptr().cast(), ..Default::default() };
+    let mut c = TestCand { r#where: keep_ref(r#where), ..Default::default() };
     let node = test_node(root, clause, table, &mut c.negated)?;
-    c.node = node.as_ptr().cast();
+    c.node = keep_ref(node);
+    // SAFETY: `test_dims` is a live PG list of `CSiftAggExistsTestDim`.
     let tests = unsafe { PgListRef::from_raw(test_dims.as_ptr()) };
     let td = if let Some(clause) = r#where {
         exists_test_dim_of_impl(tests, clause)
     } else {
         crate::pg::tagged(node).and_then(|n| n.cast()).and_then(|plan| test_dim_of_sp_impl(tests, plan))
-    }
-    .as_ptr()
-    .cast_const();
-    c.td = td;
-    // SAFETY: `td` returned by the dim lookup points to a live `CSiftAggExistsTestDim` in `test_dims`.
-    if let Some(td_ref) = unsafe { td.as_ref() } {
+    };
+    c.td = keep_ref(td);
+    if let Some(td_ref) = td.map(|r| unsafe { &*r.as_ptr() }) {
         let ri = td_ref.ri;
         let bad_ri = if !ri.is_null() {
             let rin = node_inspect(unsafe { PgRef::from_raw(ri.cast()) })?;
@@ -189,29 +191,28 @@ unsafe fn cand_of(
         } else {
             false
         };
-        if bad_ri || c.node.is_null() || node_inspect(unsafe { PgRef::from_raw(c.node.cast()) })?.tag != TAG_SUBPLAN {
+        if bad_ri || c.node.is_none() || node_inspect(c.node)?.tag != TAG_SUBPLAN {
             return Ok(None);
         }
-        c.sp = td_ref.sp;
-        c.sub = td_ref.sub;
+        c.sp = unsafe { PgRef::from_raw(td_ref.sp.cast()) };
+        c.sub = unsafe { PgRef::from_raw(td_ref.sub.cast()) };
         return Ok(Some(c));
     }
-    if c.node.is_null() {
+    if c.node.is_none() {
         return Ok(None);
     }
-    if node_inspect(unsafe { PgRef::from_raw(c.node.cast()) })?.tag == TAG_SUBPLAN {
-        // SAFETY: the node was checked as a SubPlan of this planner.
-        let (root, sp) = unsafe { (planner::live(root.as_ptr().cast_const())?, planner::live(c.node)?) };
+    if node_inspect(c.node)?.tag == TAG_SUBPLAN {
+        // SAFETY: `root` and `c.node` (checked as TAG_SUBPLAN) are live PG nodes.
+        let (root, sp) = unsafe { (planner::live(root.as_ptr().cast_const())?, planner::live(c.node.as_ptr())?) };
         let Some(sub) = exists_subplan(root, sp) else { return Ok(None) };
-        c.sp = sp.as_ptr();
-        c.sub = sub.as_ptr().cast();
+        c.sp = keep_ref(Some(sp));
+        c.sub = keep_ref(Some(sub));
     }
-    if !aggplan_for_pres.as_ptr().is_null() && c.sp.is_null() {
-        // SAFETY: `aggplan_for_pres` is the live plan being compiled.
-        let rel = plan_rel_impl(unsafe { &*aggplan_for_pres.as_ptr().cast_const().cast::<CAggPlan>() })?;
-        if json_presence(Some(&rel), unsafe { PgRef::from_raw(c.node.cast()) })? != 0 {
-            return Ok(None);
-        }
+    if let Some(rel) = pres_rel
+        && c.sp.is_none()
+        && json_presence(Some(rel), c.node)? != 0
+    {
+        return Ok(None);
     }
     Ok(Some(c))
 }
@@ -260,10 +261,7 @@ fn collect_filters_walk<'un>(n: NodeOpt<'un>, filters: &mut NodeOpt<'un>) -> Pla
 
 fn push_unique_cand(cands: &mut Vec<TestCand>, cand: TestCand) -> PlanResult<()> {
     for o in cands.iter() {
-        if o.r#where.is_null()
-            && o.bind.is_null()
-            && pg_equal(unsafe { PgRef::from_raw(o.node.cast()) }, unsafe { PgRef::from_raw(cand.node.cast()) })?
-        {
+        if o.r#where.is_none() && o.bind.is_none() && pg_equal(o.node, cand.node)? {
             return Ok(());
         }
     }
@@ -271,59 +269,58 @@ fn push_unique_cand(cands: &mut Vec<TestCand>, cand: TestCand) -> PlanResult<()>
     Ok(())
 }
 
-unsafe fn filter_cands(
+fn filter_cands(
     root: PlanRootOpt<'_>,
     clause: NodeOpt<'_>,
     table: bool,
     cands: &mut Vec<TestCand>,
-    aggplan_for_pres: Option<PgRef<'_, sift_abi::handles::SiftAggRel>>,
+    pres_rel: Option<&crate::plan::abi::rewrite::CSiftAggRel>,
     test_dims: NodeList<'_>,
 ) -> PlanResult<()> {
     let conjs = make_ands_implicit(clause)?.as_ptr();
-    // SAFETY: caller provides live PG planner handles (`root`, `test_dims`, `aggplan_for_pres`).
+    // SAFETY: `conjs` is a freshly built PG list of conjunct nodes.
     unsafe {
         for conj in list_ptrs(conjs.cast()) {
             let cn = node_inspect(PgRef::from_raw(conj))?;
             if cn.tag == TAG_BOOLEXPR && cn.i32s[0] == OR_EXPR {
                 for ai_item in list_ptrs(cn.ptrs[0].cast()) {
-                    filter_cands(root, PgRef::from_raw(ai_item.cast()), table, cands, aggplan_for_pres, test_dims)?;
+                    filter_cands(root, PgRef::from_raw(ai_item.cast()), table, cands, pres_rel, test_dims)?;
                 }
                 continue;
             }
-            if let Some(cand) = cand_of(root, PgRef::from_raw(conj.cast()), table, None, aggplan_for_pres, test_dims)? {
+            if let Some(cand) = cand_of(root, PgRef::from_raw(conj.cast()), table, None, pres_rel, test_dims)? {
                 push_unique_cand(cands, cand)?;
             } else {
-                member_cands(root, PgRef::from_raw(conj.cast()), table, cands, aggplan_for_pres, test_dims)?;
+                member_cands(root, PgRef::from_raw(conj.cast()), table, cands, pres_rel, test_dims)?;
             }
         }
     }
     Ok(())
 }
 
-unsafe fn where_or_cands(
+fn where_or_cands(
     root: PlanRootOpt<'_>,
     clause: NodeOpt<'_>,
     table: bool,
     cands: &mut Vec<TestCand>,
-    aggplan_for_pres: Option<PgRef<'_, sift_abi::handles::SiftAggRel>>,
+    pres_rel: Option<&crate::plan::abi::rewrite::CSiftAggRel>,
 ) -> PlanResult<()> {
     let mut sub = Vec::new();
-    // SAFETY: `root` and `aggplan_for_pres` are live planner handles.
-    unsafe { filter_cands(root, clause, table, &mut sub, aggplan_for_pres, PgListRef::NIL)? };
+    filter_cands(root, clause, table, &mut sub, pres_rel, PgListRef::NIL)?;
     for c in sub {
-        if c.sp.is_null() {
+        if c.sp.is_none() {
             push_unique_cand(cands, c)?;
         }
     }
     Ok(())
 }
 
-unsafe fn member_cands(
+fn member_cands(
     root: PlanRootOpt<'_>,
     n: NodeOpt<'_>,
     table: bool,
     cands: &mut Vec<TestCand>,
-    aggplan_for_pres: Option<PgRef<'_, sift_abi::handles::SiftAggRel>>,
+    pres_rel: Option<&crate::plan::abi::rewrite::CSiftAggRel>,
     test_dims: NodeList<'_>,
 ) -> PlanResult<()> {
     if n.is_none() {
@@ -331,7 +328,7 @@ unsafe fn member_cands(
     }
     let mut rest = None;
     let members = unnest_path_members_inner(n, &mut rest)?.as_ptr();
-    // SAFETY: caller provides live PG planner handles (`root`, `test_dims`, `aggplan_for_pres`).
+    // SAFETY: `members` and `node_children(n)` are live PG node lists.
     unsafe {
         if !members.is_null() {
             return filter_cands(
@@ -339,39 +336,37 @@ unsafe fn member_cands(
                 PgRef::from_raw(make_ands_explicit(members.cast())?.cast()),
                 table,
                 cands,
-                aggplan_for_pres,
+                pres_rel,
                 test_dims,
             );
         }
         let kids = node_children(n)?.as_ptr();
         for item in list_ptrs(kids.cast()) {
-            member_cands(root, PgRef::from_raw(item.cast()), table, cands, aggplan_for_pres, test_dims)?;
+            member_cands(root, PgRef::from_raw(item.cast()), table, cands, pres_rel, test_dims)?;
         }
     }
     Ok(())
 }
 
-unsafe fn split_cands(
+fn split_cands(
     root: PlanRootOpt<'_>,
-    splits: PgListRef<'_, Node>,
+    splits: PgListRef<'_, CSiftAggExistsSplit>,
     table: bool,
     cands: &mut Vec<TestCand>,
-    aggplan_for_pres: Option<PgRef<'_, sift_abi::handles::SiftAggRel>>,
+    pres_rel: Option<&crate::plan::abi::rewrite::CSiftAggRel>,
 ) -> PlanResult<bool> {
-    // SAFETY: `splits` elements are live `CSiftAggExistsSplit` structs; `root` is live.
+    // SAFETY: `splits` is a typed PG list of live `CSiftAggExistsSplit` structs.
     unsafe {
-        for item in list_ptrs(splits.as_ptr().cast()) {
-            let sx_ptr = item.cast::<CSiftAggExistsSplit>();
-            let sx = &*sx_ptr;
+        for sx_ref in splits.iter().flatten() {
+            let sx = &*sx_ref.as_ptr();
             let vals = sift_agg_exists_split_values(sx)?;
             for value in vals.iter() {
-                let Some(mut c) =
-                    cand_of(root, PgRef::from_raw(sx.sp.cast()), table, None, aggplan_for_pres, PgListRef::NIL)?
+                let Some(mut c) = cand_of(root, PgRef::from_raw(sx.sp.cast()), table, None, pres_rel, PgListRef::NIL)?
                 else {
                     return Ok(false);
                 };
-                c.bind = sx.inner;
-                c.value = value.as_ptr().cast();
+                c.bind = PgRef::from_raw(sx.inner.cast());
+                c.value = PgRef::from_raw(value.as_ptr().cast());
                 cands.push(c);
             }
         }
@@ -379,7 +374,7 @@ unsafe fn split_cands(
     Ok(true)
 }
 
-unsafe fn exists_unnest(
+fn exists_unnest(
     root: PlanRootOpt<'_>,
     n_in: NodeOpt<'_>,
     test_dims: NodeList<'_>,
@@ -414,7 +409,7 @@ unsafe fn exists_unnest(
     unnest_exists_rte_inner(rte, sp, one)
 }
 
-unsafe fn test_first(root: PlanRootOpt<'_>, f: NodeOpt<'_>, test_dims: NodeList<'_>) -> PlanResult<bool> {
+fn test_first(root: PlanRootOpt<'_>, f: NodeOpt<'_>, test_dims: NodeList<'_>) -> PlanResult<bool> {
     let fn_node = node_inspect(f)?;
     let args = if fn_node.tag == TAG_BOOLEXPR
         && (fn_node.i32s[0] == crate::plan::abi::unnest::AND_EXPR || fn_node.i32s[0] == OR_EXPR)
@@ -425,7 +420,7 @@ unsafe fn test_first(root: PlanRootOpt<'_>, f: NodeOpt<'_>, test_dims: NodeList<
     };
     let mut first = CSiftAggElemRte::default();
     let mut raises = false;
-    // SAFETY: `root` and `test_dims` are live planner handles.
+    // SAFETY: `root`, `args`, and `test_dims` are live planner handles.
     unsafe {
         let unnest = !args.is_null()
             && exists_unnest(root, list_first(PgRef::from_raw(args.cast()))?, test_dims, &mut first, &mut raises)?;
@@ -452,7 +447,7 @@ unsafe fn test_first(root: PlanRootOpt<'_>, f: NodeOpt<'_>, test_dims: NodeList<
     }
 }
 
-unsafe fn filter_exists_ordered(
+fn filter_exists_ordered(
     root: PlanRootOpt<'_>,
     filters: NodeList<'_>,
     exprs: NodeOpt<'_>,
@@ -463,29 +458,29 @@ unsafe fn filter_exists_ordered(
         sift_agg_exists_filters_late(unsafe { PgRef::from_raw(filters.as_ptr().cast()) }, crate::pg::tagged(exprs))?;
     let mut ordered = !late;
     for f in list_ptrs(filters.as_ptr().cast()) {
-        // SAFETY: `root` and `test_dims` are live planner handles.
-        ordered &= !crate::plan::unnest::host::contain_subplans(unsafe { PgRef::from_raw(f.cast()) })?
-            || unsafe { test_first(root, PgRef::from_raw(f.cast()), test_dims)? };
+        // SAFETY: `f` is an element of the live PG list `filters`.
+        let node = unsafe { PgRef::from_raw(f.cast()) };
+        ordered &= !crate::plan::unnest::host::contain_subplans(node)? || test_first(root, node, test_dims)?;
     }
     Ok(ordered)
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn collect_cands(
+pub(super) fn collect_cands(
     root: PlanRootOpt<'_>,
     rel: Option<PgRef<'_, sift_abi::HostRel>>,
     out: PlanRelOpt<'_>,
     extra: NodeOpt<'_>,
     or_arms: bool,
     table: bool,
-    splits: NodeList<'_>,
-    aggplan_for_pres: Option<PgRef<'_, sift_abi::handles::SiftAggRel>>,
+    splits: PgListRef<'_, CSiftAggExistsSplit>,
+    pres_rel: Option<&crate::plan::abi::rewrite::CSiftAggRel>,
     test_dims: NodeList<'_>,
 ) -> PlanResult<Vec<TestCand>> {
     let mut cands = Vec::new();
     let mut filters = None;
     let br = crate::plan::unnest::host::rel_paths(unsafe { PgRef::from_raw(rel.as_ptr().cast()) })?.arg3;
-    // SAFETY: caller provides live PG planner handles (`root`, `rel.as_ptr()`, `out`, `splits`, `test_dims`).
+    // SAFETY: `root`, `rel`, `out`, `splits`, `test_dims` are live PG planner handles.
     unsafe {
         for ri_ptr in list_ptrs(br.cast()) {
             let ri = node_inspect(PgRef::from_raw(ri_ptr))?;
@@ -498,23 +493,16 @@ pub unsafe fn collect_cands(
                     PgRef::from_raw(ri_ptr.cast()),
                 )?
                 .as_ptr();
-                cand_of(
-                    root,
-                    PgRef::from_raw(gq.cast()),
-                    table,
-                    PgRef::from_raw(ri_ptr.cast()),
-                    aggplan_for_pres,
-                    test_dims,
-                )?
+                cand_of(root, PgRef::from_raw(gq.cast()), table, PgRef::from_raw(ri_ptr.cast()), pres_rel, test_dims)?
             };
             if let Some(cand) = c {
                 cands.push(cand);
             } else if or_arms && ri.i32s[0] == 0 {
                 let cln = node_inspect(ri.child(0))?;
                 if cln.tag == TAG_BOOLEXPR && cln.i32s[0] == OR_EXPR {
-                    where_or_cands(root, ri.child(0), table, &mut cands, aggplan_for_pres)?;
+                    where_or_cands(root, ri.child(0), table, &mut cands, pres_rel)?;
                 }
-                member_cands(root, ri.child(0), table, &mut cands, aggplan_for_pres, test_dims)?;
+                member_cands(root, ri.child(0), table, &mut cands, pres_rel, test_dims)?;
             }
         }
         for item in list_ptrs(test_dims.as_ptr().cast()) {
@@ -537,7 +525,7 @@ pub unsafe fn collect_cands(
                         PgRef::from_raw(gq.cast()),
                         table,
                         PgRef::from_raw(td.ri.cast()),
-                        aggplan_for_pres,
+                        pres_rel,
                         test_dims,
                     )? {
                         cands.push(cand);
@@ -556,12 +544,10 @@ pub unsafe fn collect_cands(
             collect_filters_walk(PgRef::from_raw(having.cast()), &mut filters)?;
         }
         for f in list_ptrs(filters.as_ptr().cast()) {
-            filter_cands(root, PgRef::from_raw(f.cast()), table, &mut cands, aggplan_for_pres, test_dims)?;
-            member_cands(root, PgRef::from_raw(f.cast()), table, &mut cands, aggplan_for_pres, test_dims)?;
+            filter_cands(root, PgRef::from_raw(f.cast()), table, &mut cands, pres_rel, test_dims)?;
+            member_cands(root, PgRef::from_raw(f.cast()), table, &mut cands, pres_rel, test_dims)?;
         }
-        if !splits.is_empty()
-            && !split_cands(root, PgListRef::from_raw(splits.as_ptr().cast()), table, &mut cands, aggplan_for_pres)?
-        {
+        if !splits.is_empty() && !split_cands(root, splits, table, &mut cands, pres_rel)? {
             return Ok(Vec::new());
         }
         if filter_exists_ordered(
@@ -569,7 +555,7 @@ pub unsafe fn collect_cands(
             PgListRef::from_raw(filters.as_ptr().cast()),
             PgRef::from_raw(list_make2(out_exprs, having)?.cast()),
             test_dims,
-        )? && (aggplan_for_pres.as_ptr().is_null() || cands.len() <= SIFT_AGG_XTESTS)
+        )? && (pres_rel.is_none() || cands.len() <= SIFT_AGG_XTESTS)
         {
             Ok(cands)
         } else {
@@ -604,7 +590,7 @@ fn outer_cmp(
     op_node: &crate::plan::unnest::host::SiftUnPgNode,
     out: &mut CSiftAggXCmp,
 ) -> PlanResult<bool> {
-    let sp = node_inspect(unsafe { PgRef::from_raw(b.cand.sp.cast()) })?;
+    let sp = node_inspect(node_of(b.cand.sp))?;
     let mut l = list_first(op_node.child(0))?.as_ptr();
     let mut r = list_nth(op_node.child(0), 1)?.as_ptr();
     let mut opno = op_node.u32s[0];
@@ -615,7 +601,7 @@ fn outer_cmp(
         opno = get_commutator(opno)?;
     }
     let (ln, rn) = (node_inspect(unsafe { PgRef::from_raw(l) })?, node_inspect(unsafe { PgRef::from_raw(r) })?);
-    let elem_relid = crate::plan::unnest::host::rel_paths(unsafe { PgRef::from_raw(b.elem_rel.cast()) })?.i32s[0];
+    let elem_relid = b.elem_rel.map_or(0, |r| r.relid() as i32);
     if opno == 0
         || ln.tag != TAG_VAR
         || rn.tag != TAG_PARAM
@@ -667,7 +653,7 @@ unsafe fn add_or(
     or_args: PgListRef<'_, Node>,
     inits: &mut InitPlans<'_>,
 ) -> PlanResult<bool> {
-    let group = list_len(unsafe { PgRef::from_raw(b.ors.cast()) })? + 1;
+    let group = list_len(b.ors)? + 1;
     let mut arms = ptr::null_mut();
     // SAFETY: the plan and OR arms are live throughout qualification.
     unsafe {
@@ -683,7 +669,7 @@ unsafe fn add_or(
                 arms = lappend(arms, q)?;
             }
         }
-        b.ors = lappend(b.ors.cast(), arms)?.cast();
+        b.ors = PgRef::from_raw(lappend(b.ors.as_ptr(), arms)?);
         Ok(arms.is_null()
             || elem_clause_ok(PgRef::from_raw(
                 unnest_or_arms_inner(PgListRef::from_raw(arms.cast()))?.as_ptr().cast(),
@@ -695,8 +681,8 @@ fn bind_case_node<'un>(n: NodeOpt<'un>, c: &TestCand) -> PlanResult<NodeOpt<'un>
     if n.is_none() {
         return Ok(None);
     }
-    if pg_equal(n, unsafe { PgRef::from_raw(c.bind.cast()) })? {
-        return pg_copy(unsafe { PgRef::from_raw(c.value.cast()) });
+    if pg_equal(n, node_of(c.bind))? {
+        return pg_copy(node_of(c.value));
     }
     mutator_recurse(n.as_ptr().cast(), bind_case_cb, ptr::from_ref(c).cast_mut().cast())
         .map(|p| unsafe { PgRef::from_raw(p) })
@@ -719,24 +705,26 @@ unsafe extern "C" fn bind_case_cb(
     }
 }
 
-pub unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> PlanResult<bool> {
+pub(super) unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> PlanResult<bool> {
     // SAFETY: `p.xseed` and `b.elem_rel` are live PG planner handles.
     unsafe {
         let cand = b.cand;
+        let Some(sub) = cand.sub else { return Ok(false) };
+        let Some(sp) = cand.sp else { return Ok(false) };
+        let Some(rel) = b.elem_rel else { return Ok(false) };
         let existing = PgListRef::<Node>::from_raw((*p.xseed).test_inits.cast());
         let mut inits = InitPlans {
             root: planner::live(p.root)?,
-            sub: planner::live(cand.sub)?,
-            params: planner::live::<pg::SubPlan, _>(cand.sp)?.par_param(),
+            sub,
+            params: sp.par_param(),
             plans: existing.of::<pg::SubPlan>().collect(),
         };
-        let rel = planner::live::<pg::RelOptInfo, _>(b.elem_rel)?;
         for ri in rel.baserestrictinfo().of::<pg::RestrictInfo>() {
             if ri.pseudoconstant() {
                 return Ok(false);
             }
             let Some(mut clause) = ri.clause() else { return Ok(false) };
-            if !cand.bind.is_null() {
+            if cand.bind.is_some() {
                 clause = planner::live(bind_case_node(PgRef::from_raw(clause.as_ptr().cast()), &cand)?.as_ptr())?
             }
             if exists_has_subplan_param_inner(Some(clause), inits.params)? {
@@ -759,7 +747,7 @@ pub unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> PlanResult<bo
             if q.is_null() || !elem_clause_ok(PgRef::from_raw(q.cast()))? {
                 return Ok(false);
             }
-            b.quals = lappend(b.quals.cast(), q)?.cast();
+            b.quals = PgRef::from_raw(lappend(b.quals.as_ptr(), q)?);
         }
         if inits.plans.len() != existing.len() {
             let items: Vec<_> = inits.plans.into_iter().map(PgRef::node).collect();
