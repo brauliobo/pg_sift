@@ -193,15 +193,25 @@ fn key_native_code(g: &mut RsAggGenKeys, k: usize, v: &CSiftVec, r: u16, insert:
     }
 }
 fn key_row_code(g: &mut RsAggGenKeys, k: usize, v: &CSiftVec, r: u16, insert: bool) -> Result<u32, SiftError> {
-    if vec_nan_at(v, usize::from(r)) {
+    let idx = usize::from(r);
+    let (is_nan, dict_code) = unsafe {
+        (
+            vec_nan_at(v, idx),
+            if v.ty() == SVEC_DICT32 {
+                Some(ptr::read_unaligned(v.data_mut_ptr().cast::<u32>().add(idx)) as usize)
+            } else {
+                None
+            },
+        )
+    };
+    if is_nan {
         if insert && g.nan_code[k] == 0 {
             let nan = datum_numeric_nan_res()?;
             g.nan_code[k] = g.key_mut(k)?.intern(nan)?;
         }
         return Ok(g.nan_code[k]);
     }
-    if v.ty() == SVEC_DICT32 {
-        let c = unsafe { ptr::read_unaligned(v.data_mut_ptr().cast::<u32>().add(usize::from(r))) } as usize;
+    if let Some(c) = dict_code {
         if g.dict_seen[c] != g.epoch {
             g.dict_code[c] = key_native_code(g, k, v, r, insert)?;
             g.dict_seen[c] = g.epoch;
@@ -402,13 +412,13 @@ pub fn sift_agg_genkeys_vec_hash(g: &RsAggGenKeys, k: c_int, v: &CSiftVec, r: u1
     if ki >= g.nkeys || idx >= usize::from(v.len()) {
         return 0;
     }
-    if vec_nan_at(v, idx) {
+    let (is_nan, code) = unsafe { (vec_nan_at(v, idx), *g.codes[ki].add(idx)) };
+    if is_nan {
         if g.nan_code[ki] != 0 {
             return rs_out(|| Ok(g.key(ki)?.table().code_hash(g.nan_code[ki])));
         }
         return with_scratch(g.scratch_ctx(), || datum_numeric_nan_res().and_then(|d| g.key(ki)?.value_hash(d)));
     }
-    let code = unsafe { *g.codes[ki].add(idx) };
     if code != 0 {
         return rs_out(|| Ok(g.key(ki)?.table().code_hash(code as u32)));
     }
