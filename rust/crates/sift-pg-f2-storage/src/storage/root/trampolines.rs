@@ -38,7 +38,7 @@ pub fn sift_part_inserts_visible(rel: &HostRel, part: &SiftPart, snap: Option<&s
     pg_try_out(rel, false, || unsafe { sift_rs_part_inserts_visible(rel, &*part.as_ptr().cast(), snap) })
 }
 pub fn sift_part_try_seal(rel: &HostRel, part_id: u32, d: &mut CPartDesc, hc: &mut SiftXidHorizonCache) -> bool {
-    pg_try_out(rel, false, || unsafe { sift_rs_part_try_seal(rel, part_id, d, Some(hc)) })
+    pg_try_out(rel, false, || sift_rs_part_try_seal(rel, part_id, d, Some(hc)))
 }
 pub unsafe extern "C" fn sift_f2_scan_pin(rel: *mut HostRel, d: *const CPartDesc, part_id: u32) -> *mut SiftF2PartPin {
     pg_try_out(unsafe { &*rel }, ptr::null_mut(), || unsafe {

@@ -1,11 +1,16 @@
 #![cfg(feature = "host-pg")]
 
-use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::storage::root::F2StoreExt;
 use sift_pg_table::types::CSiftF2Store;
+
+fn zeroed_store() -> CSiftF2Store {
+    // SAFETY: `CSiftF2Store` is a `#[repr(C)]` struct whose zero bit-pattern is valid (null pointers, zero counts).
+    unsafe { core::mem::zeroed() }
+}
 
 #[test]
 fn zeroed_store_returns_empty_slices_and_none_refs() {
-    let mut store: CSiftF2Store = FromZeros::new_zeroed();
+    let mut store = zeroed_store();
     assert_eq!(store.ncols_usize(), 0);
     assert_eq!(store.natts_usize(), 0);
     assert_eq!(store.nkey_usize(), 0);
@@ -57,7 +62,7 @@ fn populated_store_borrows_exact_slices_and_clamps_key_cols() {
     let mut opfamily = [100u32, 200, 300];
     let mut eq_opno = [101u32, 201, 301];
 
-    let mut store: CSiftF2Store = FromZeros::new_zeroed();
+    let mut store = zeroed_store();
     store.ncols = 3;
     store.natts = 2;
     store.nkey = 2;

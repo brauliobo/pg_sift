@@ -309,19 +309,19 @@ pub unsafe extern "C" fn sift_col_meta_init(
         crate::f2::storage::root::rel::meta_ops::meta_init_inner(unsafe { &*rel }, &a)
     });
 }
-unsafe fn write_meta_pages(
-    rel: *mut HostRel,
-    srel: *mut c_void,
+fn write_meta_pages(
+    rel: Option<&HostRel>,
+    srel: Option<&mut SMgrRelationData>,
     fork: c_int,
     use_wal: bool,
-    am: i32,
-    compat_flags: u64,
-    schema_hash: u32,
-    state_flags: u32,
+    a: &BuildPagesArg,
 ) {
-    let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { leaf::f2r_write_pages(rel, srel, fork, use_wal, build_pages_cb, (&raw const a).cast(), &mut eb) };
+    let rel_p = rel.map_or(core::ptr::null_mut(), HostRel::as_ptr);
+    let srel_p = srel.map_or(core::ptr::null_mut(), |s| core::ptr::from_mut(s).cast());
+    let st = unsafe {
+        leaf::f2r_write_pages(rel_p, srel_p, fork, use_wal, build_pages_cb, core::ptr::from_ref(a).cast(), &mut eb)
+    };
     check_pg(st, &eb);
 }
 pub unsafe extern "C" fn sift_col_meta_init_fork(
@@ -331,7 +331,8 @@ pub unsafe extern "C" fn sift_col_meta_init_fork(
     schema_hash: u32,
     state_flags: u32,
 ) {
-    unsafe { write_meta_pages(rel, core::ptr::null_mut(), 0, true, am, compat_flags, schema_hash, state_flags) };
+    let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
+    write_meta_pages(unsafe { rel.as_ref() }, None, 0, true, &a);
 }
 pub unsafe extern "C" fn sift_col_meta_init_smgr(
     srel: *mut SMgrRelationData,
@@ -342,7 +343,6 @@ pub unsafe extern "C" fn sift_col_meta_init_smgr(
     schema_hash: u32,
     state_flags: u32,
 ) {
-    unsafe {
-        write_meta_pages(core::ptr::null_mut(), srel.cast(), fork, use_wal, am, compat_flags, schema_hash, state_flags)
-    };
+    let a = prepare_build_arg(am, compat_flags, schema_hash, state_flags);
+    write_meta_pages(None, unsafe { srel.as_mut() }, fork, use_wal, &a);
 }

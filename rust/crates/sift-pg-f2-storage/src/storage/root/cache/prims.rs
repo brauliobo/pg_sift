@@ -181,10 +181,10 @@ pub(super) fn sift_f2s3_cache_preagg_put_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cube_sz = leaf::f2r_cube_size();
-        let old = sr.preagg_ptr().cast::<PlanPreaggHdr>();
+        let old = sr.preagg.cast::<PlanPreaggHdr>();
         let nc = ncubes.clamp(0, SIFT_PREAGG_MAX_CUBES as c_int);
         let total = size_of::<PlanPreaggHdr>() + (nc as usize) * cube_sz;
-        let raw = sift_pg_base::pg::mcxt::pg_alloc_in(sr.cx().cast(), total, true)?.cast::<core::ffi::c_void>();
+        let raw = sift_pg_base::pg::mcxt::pg_alloc_in(sr.cx.cast(), total, true)?.cast::<core::ffi::c_void>();
         let pa = &mut *raw.cast::<PlanPreaggHdr>();
         pa.part_gen = part_gen;
         pa.header_blk = header_blk;
@@ -201,12 +201,12 @@ pub(super) fn sift_f2s3_cache_preagg_put_try(
             pa.cov = *c;
         }
         if !phys.is_empty() {
-            let prow = alloc_typed_in::<i16>(sr.cx().cast(), phys.len(), false).inspect_err(|_| pg_free(raw))?;
+            let prow = alloc_typed_in::<i16>(sr.cx.cast(), phys.len(), false).inspect_err(|_| pg_free(raw))?;
             sift_pg_base::guard::copy_opt(phys.as_ptr(), prow.cast::<i16>(), phys.len());
             pa.nphys = phys.len() as c_int;
             pa.phys = prow.cast();
         }
-        sr.set_preagg_ptr(raw);
+        sr.preagg = raw;
         if let Some(old_ref) = old.as_mut() {
             sift_f2s3_cache_preagg_free(old_ref);
         }

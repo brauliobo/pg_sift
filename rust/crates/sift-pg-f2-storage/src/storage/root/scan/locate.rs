@@ -29,7 +29,7 @@ impl LocateLocKey {
         Self(l.spc_oid, l.db_oid, l.rel_number)
     }
 }
-use crate::storage::root::cache::{CacheEntry, lru_touch, lru_unlink, lru_victim_ptr};
+use crate::storage::root::cache::{CacheEntry, LruMap, victim};
 pub(crate) use sift_pg_table::types::{SlabAddresses, SlabEnv, TidIndex};
 fn free_cached_index(ix: &mut TidIndex) {
     unsafe {
@@ -63,10 +63,14 @@ impl TidCache {
         forgot
     }
     fn touch(&mut self, ix: &TidIndex) {
-        lru_touch(&mut self.lru, ptr::from_ref(ix).cast_mut());
+        let mut map = LruMap { by_loc: core::mem::take(&mut self.by_loc), lru: core::mem::take(&mut self.lru) };
+        map.touch(ix);
+        (self.by_loc, self.lru) = (map.by_loc, map.lru);
     }
     fn remove_entry(&mut self, ix: &mut TidIndex) {
-        lru_unlink(&mut self.lru, &mut self.by_loc, LocateLocKey::of(ix.locator), ptr::from_mut(ix));
+        let mut map = LruMap { by_loc: core::mem::take(&mut self.by_loc), lru: core::mem::take(&mut self.lru) };
+        map.unlink(LocateLocKey::of(ix.locator), ix);
+        (self.by_loc, self.lru) = (map.by_loc, map.lru);
     }
 }
 fn evict_index(ix: &mut TidIndex) {
@@ -129,7 +133,10 @@ impl CacheEntry for TidIndex {
 /// Runs `f` on the index that goes next.
 fn with_victim<R>(force: bool, f: impl FnOnce(&mut TidIndex) -> R) -> Option<R> {
     let stress = unsafe { sift_f2s3_loc_stress() };
-    let found = TIDS.with_data(|st| lru_victim_ptr(&st.lru, force, stress));
+    let found = TIDS.with_data(|st| {
+        // SAFETY: the cache lists only live indexes.
+        victim(st.lru.iter().map(|&p| unsafe { &*p }), force, stress).map(|idx| st.lru[idx])
+    });
     // SAFETY: an index that nobody visits has no other borrow.
     found.map(|p| f(unsafe { &mut *p }))
 }

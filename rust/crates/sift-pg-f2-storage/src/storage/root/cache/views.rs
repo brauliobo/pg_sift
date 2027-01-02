@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
     unsafe {
         leaf::f2r_visit_plan_scope_map_get();
         let s = &*snap;
-        if s.scope_maps_ptr().is_null() {
+        if s.scope_maps.is_null() {
             return false;
         }
         let i = scope_position(s, ord);
@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
             return false;
         }
         let elem_sz = f2r_scope_map_size();
-        let m = crate::guard::opt_slice(s.scope_maps_ptr().cast::<u8>().add((i as usize) * elem_sz), elem_sz);
+        let m = crate::guard::opt_slice(s.scope_maps.cast::<u8>().add((i as usize) * elem_sz), elem_sz);
         sift_f2s3_cache_scope_map_read(
             m,
             ord,
@@ -116,18 +116,17 @@ pub unsafe fn sift_plan_scope_map_put(
             return;
         }
         let elem_sz = f2r_scope_map_size();
-        if sr.scope_maps_ptr().is_null() {
+        if sr.scope_maps.is_null() {
             crate::storage::root::root_global_call(|| {
-                let ptr = sift_pg_base::pg::mcxt::pg_alloc_in(sr.cx().cast(), n as usize * elem_sz, true)?.cast();
-                sr.set_scope_maps(ptr, n);
+                sr.scope_maps = sift_pg_base::pg::mcxt::pg_alloc_in(sr.cx.cast(), n as usize * elem_sz, true)?.cast();
+                sr.nscope_maps = n;
                 Ok(())
             });
             sift_plan_snapshot_account(sr);
         }
         let i = scope_position(sr, ord);
         if i >= 0 {
-            let dst =
-                crate::guard::opt_slice_mut(sr.scope_maps_ptr().cast::<u8>().add((i as usize) * elem_sz), elem_sz);
+            let dst = crate::guard::opt_slice_mut(sr.scope_maps.cast::<u8>().add((i as usize) * elem_sz), elem_sz);
             sift_f2s3_cache_scope_map_write(
                 dst,
                 ord,
@@ -149,7 +148,7 @@ pub fn sift_plan_preagg_get<'a>(
     schema_hash: u32,
     nphys: c_int,
 ) -> Option<PlanPreaggView<'a>> {
-    let hdr = unsafe { snap.preagg_ptr().cast::<super::prims::PlanPreaggHdr>().as_ref() };
+    let hdr = unsafe { snap.preagg.cast::<super::prims::PlanPreaggHdr>().as_ref() };
     sift_f2s3_cache_preagg_get(hdr, part_gen, header_blk, schema_hash, nphys)
 }
 
@@ -179,6 +178,6 @@ pub fn sift_plan_preagg_set_cov(
     cube: c_int,
     cov: f64,
 ) {
-    let hdr = unsafe { sr.preagg_ptr().cast::<super::prims::PlanPreaggHdr>().as_mut() };
+    let hdr = unsafe { sr.preagg.cast::<super::prims::PlanPreaggHdr>().as_mut() };
     sift_f2s3_cache_preagg_set_cov(hdr, part_gen, header_blk, schema_hash, cube, cov);
 }

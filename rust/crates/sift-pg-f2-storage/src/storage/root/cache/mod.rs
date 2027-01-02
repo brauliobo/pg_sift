@@ -86,26 +86,29 @@ pub(crate) struct RootCacheState {
     pub(crate) meta_stamp: (u64, u32, u64, u32),
     pub(crate) meta_memo: HashMap<LocKey, PlanMetaEntry>,
 }
-pub(crate) fn lru_touch<T>(lru: &mut Vec<*mut T>, p: *mut T) {
-    if lru.last() == Some(&p) {
-        return;
-    }
-    if let Some(pos) = lru.iter().position(|&q| q == p) {
-        lru.remove(pos);
-    }
-    lru.push(p);
+pub(crate) struct LruMap<K, T> {
+    pub(crate) by_loc: HashMap<K, *mut T>,
+    pub(crate) lru: Vec<*mut T>,
 }
-pub(crate) fn lru_unlink<K: Eq + core::hash::Hash, T>(
-    lru: &mut Vec<*mut T>,
-    by_loc: &mut HashMap<K, *mut T>,
-    key: K,
-    p: *mut T,
-) {
-    if let Some(pos) = lru.iter().position(|&q| q == p) {
-        lru.remove(pos);
+impl<K: Eq + core::hash::Hash, T> LruMap<K, T> {
+    pub(crate) fn touch(&mut self, item: &T) {
+        let p = ptr::from_ref(item).cast_mut();
+        if self.lru.last() == Some(&p) {
+            return;
+        }
+        if let Some(pos) = self.lru.iter().position(|&q| q == p) {
+            self.lru.remove(pos);
+        }
+        self.lru.push(p);
     }
-    if by_loc.get(&key).copied() == Some(p) {
-        by_loc.remove(&key);
+    pub(crate) fn unlink(&mut self, key: K, item: &T) {
+        let p = ptr::from_ref(item).cast_mut();
+        if let Some(pos) = self.lru.iter().position(|&q| q == p) {
+            self.lru.remove(pos);
+        }
+        if self.by_loc.get(&key).copied() == Some(p) {
+            self.by_loc.remove(&key);
+        }
     }
 }
 impl RootCacheState {
@@ -121,10 +124,14 @@ impl RootCacheState {
         }
     }
     fn touch(&mut self, s: &CSiftPlanSnapshot) {
-        lru_touch(&mut self.lru, ptr::from_ref(s).cast_mut());
+        let mut map = LruMap { by_loc: core::mem::take(&mut self.by_loc), lru: core::mem::take(&mut self.lru) };
+        map.touch(s);
+        (self.by_loc, self.lru) = (map.by_loc, map.lru);
     }
     pub(crate) fn unlink(&mut self, s: &CSiftPlanSnapshot) {
-        lru_unlink(&mut self.lru, &mut self.by_loc, LocKey::of(s.locator), ptr::from_ref(s).cast_mut());
+        let mut map = LruMap { by_loc: core::mem::take(&mut self.by_loc), lru: core::mem::take(&mut self.lru) };
+        map.unlink(LocKey::of(s.locator), s);
+        (self.by_loc, self.lru) = (map.by_loc, map.lru);
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -141,7 +148,7 @@ use self::prims::{
 pub(crate) fn ensure_lifecycle(sr: &mut CSiftPlanSnapshot) -> u64 {
     unsafe {
         if sr.lifecycle_id == 0 {
-            let cx = if !sr.cx().is_null() { sr.cx() } else { ptr::from_mut(sr).cast() };
+            let cx = if !sr.cx.is_null() { sr.cx } else { ptr::from_mut(sr).cast() };
             sr.lifecycle_id = sift_rs_plan_cache_register(&*cx.cast());
         }
         sr.lifecycle_id
@@ -149,7 +156,10 @@ pub(crate) fn ensure_lifecycle(sr: &mut CSiftPlanSnapshot) -> u64 {
 }
 #[inline]
 fn sync_lifecycle(sr: &mut CSiftPlanSnapshot, st: &CPlanViewState) {
-    sr.set_lifecycle_state(st.pins as i32, st.retired, st.card_cx, st.first_retired_card.cast());
+    sr.pins = st.pins as i32;
+    sr.retired = st.retired;
+    sr.card_cx = st.card_cx;
+    sr.card_old = st.first_retired_card.cast();
 }
 fn run_plan_actions(acts: &[CPlanCtxAction]) {
     for a in acts {
@@ -265,14 +275,12 @@ impl CacheEntry for CSiftPlanSnapshot {
         self.size
     }
 }
-/// Picks the next eviction candidate pointer from an LRU vector of live entries.
-pub(crate) fn lru_victim_ptr<T: CacheEntry>(lru: &[*mut T], force: bool, stress: bool) -> Option<*mut T> {
-    // SAFETY: the cache lists only live entries.
-    victim(lru.iter().map(|&p| unsafe { &*p }), force, stress).map(|idx| lru[idx])
-}
 /// Runs `f` on the snapshot that goes next.
 pub(crate) fn with_victim<R>(force: bool, stress: bool, f: impl FnOnce(&mut CSiftPlanSnapshot) -> R) -> Option<R> {
-    let found = CACHE.with_data(|st| lru_victim_ptr(&st.lru, force, stress));
+    let found = CACHE.with_data(|st| {
+        // SAFETY: the cache lists only live snapshots.
+        victim(st.lru.iter().map(|&s| unsafe { &*s }), force, stress).map(|idx| st.lru[idx])
+    });
     // SAFETY: an unpinned snapshot has no other borrow.
     found.map(|s| f(unsafe { &mut *s }))
 }
@@ -611,7 +619,7 @@ pub fn sift_plan_cache_get_plan<'a>(rel: &HostRel) -> Option<&'a CSiftPlanSnapsh
 pub fn sift_plan_snapshot_account(sr: &mut CSiftPlanSnapshot) {
     unsafe {
         let id = ensure_lifecycle(sr);
-        let cx = sr.cx();
+        let cx = sr.cx;
         let sz = sift_f2s3_tail_mcxt_bytes(cx.cast(), true);
         {
             sr.size = sz;
