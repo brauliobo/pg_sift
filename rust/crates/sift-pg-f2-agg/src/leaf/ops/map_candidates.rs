@@ -2,6 +2,7 @@ use crate::consts::{
     FIRST_LOW_INVALID_HEAP_ATTNUM, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT, SIFT_AM_PREAGG, SIFT_DICT_KIND_STR, SPK_STR,
     SPO_EQ,
 };
+use crate::leaf::preaggregate;
 use crate::preagg::core::abi::CSiftPreaggIndexSpec;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
@@ -22,7 +23,7 @@ use sift_pg_base::pg::pg_special_vars;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-use sift_pg_f2_storage::storage::leaf::{custom_scan, preaggregate, primitives};
+use sift_pg_f2_storage::storage::leaf::{custom_scan, primitives};
 use sift_pg_f2_storage::storage::leaf::{node_view, pg_bms_free, pg_list_free, pg_list_len, pg_list_nth};
 use sift_pg_f2_storage::storage::store::types_scan::CSiftPartDict;
 pub(crate) fn sift_pg_map_veto_has_cost_exceeds(veto_list: Option<&PgList>) -> bool {

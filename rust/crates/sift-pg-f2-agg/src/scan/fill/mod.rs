@@ -3,7 +3,7 @@ use crate::views::ColumnViews;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_col::shred::exports::{kept_jsonb_int, kept_jsonb_len};
-mod abi;
+pub(crate) mod abi;
 pub(crate) mod array;
 pub mod member;
 mod member_map;

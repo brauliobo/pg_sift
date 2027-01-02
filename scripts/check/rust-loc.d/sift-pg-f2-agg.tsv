@@ -1,4 +1,4 @@
-89861
+90688
 +4	bug fix: collation errors reach the caller as errors
 +22	bug fix: count days once when stored months and days are combined
 +187	col: vec: encapsulate CSiftVec buffer, length, and type fields behind from_parts
@@ -12,3 +12,4 @@
 +79	agg: f2-agg: type 61 helpers in {source,map,leaf} and remove 19 unsafe blocks
 +121	postgres: exec/scan: port 21 column.c leaf wrappers to Rust
 +137	postgres: exec/scan: port column.c to Rust and delete C file
++827	postgres: exec/store: port filter.c leaves to Rust and delete C file

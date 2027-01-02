@@ -1,3 +1,4 @@
+use crate::leaf::preaggregate;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use sift_abi::PgList;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -11,7 +12,7 @@ use sift_pg_base::abi::consts::SIFT_BUDGET_WORK_MEM;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::shared::CSiftPreaggStored;
-use sift_pg_f2_storage::storage::leaf::{preaggregate, primitives};
+use sift_pg_f2_storage::storage::leaf::primitives;
 pub(crate) fn sift_pg_map_pgexpr_vars(
     expr: Option<&sift_abi::PgNode>,
     vars_out: &mut *mut PgList,

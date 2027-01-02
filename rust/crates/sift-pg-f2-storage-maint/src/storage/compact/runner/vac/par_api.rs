@@ -84,6 +84,7 @@ pub extern "C" fn sift_vm_dirty_capture(
         u64::from(nblocks).min(u64::from(nvm) * u64::from(SIFT_VM_BLOCKS_PER_PAGE)) as u32
     }
 }
+#[unsafe(no_mangle)]
 pub extern "C" fn sift_vm_dirty_build(ds: Option<&mut sift_abi::handles::SiftVmDirtySet>, heap: Option<&HostRel>) {
     let _ = sift_vm_dirty_capture(ds, heap, VISIBILITYMAP_ALL_VISIBLE, PG_MAX_BLOCK_NUMBER);
 }

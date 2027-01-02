@@ -1,6 +1,6 @@
 pub(crate) use crate::leaf::ops::sift_f2e_pg_granule_cell_inputs;
 pub(crate) mod card;
-mod card_abi;
+pub(crate) mod card_abi;
 mod card_leaf;
 pub use card::*;
 pub use card_leaf::*;

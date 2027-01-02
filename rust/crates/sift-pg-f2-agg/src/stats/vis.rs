@@ -99,7 +99,7 @@ impl VisMap {
             hi - lo <= sparse_max && self.pages_all_visible(heap, lo, hi)?
         } else {
             let raw = heap.map_or(ptr::null_mut(), HostRel::as_ptr);
-            let mut map = leaf::preaggregate::VmDirtyBuild::new(lo, hi, ptr::from_mut(self).cast(), raw.cast());
+            let mut map = crate::leaf::preaggregate::VmDirtyBuild::new(lo, hi, ptr::from_mut(self).cast(), raw.cast());
             pg_try(|eb| unsafe { map.call(eb) })?;
             map.flag0
         };
@@ -161,7 +161,7 @@ fn is_current(guard: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
 crate::scan::pg_safe_fns! {
     /// Whether the index knows of every delete that the snapshot of `vet` sees, so inserts alone decide for its parts.
     pub ask_index(vet: &mut CSiftAggVet, index: &HostRel) -> Result<(), SiftError> => {
-    let mut ask = leaf::preaggregate::ColOps::new(ptr::from_mut(vet).cast(), index.as_ptr().cast());
+    let mut ask = crate::leaf::preaggregate::ColOps::new(ptr::from_mut(vet).cast(), index.as_ptr().cast());
     pg_try(|eb| { ask.call(eb) })
     };
 }
@@ -217,7 +217,7 @@ crate::scan::pg_safe_fns! {
         if *page.visible {
             return Ok(true);
         }
-        let mut fetch = leaf::preaggregate::AggVetFetch::new(addr, ptr::from_mut(vet).cast());
+        let mut fetch = crate::leaf::preaggregate::AggVetFetch::new(addr, ptr::from_mut(vet).cast());
         pg_try(|eb| fetch.call(eb))?;
         Ok(fetch.flag0)
     }

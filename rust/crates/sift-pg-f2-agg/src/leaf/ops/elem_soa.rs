@@ -1,4 +1,5 @@
 use crate::consts::{SIFT_CARD_MAX_PREDS, SIFT_CSTAT_HAS_NDV};
+use crate::leaf::preaggregate;
 
 use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats};
 
@@ -15,7 +16,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-use sift_pg_f2_storage::storage::leaf::{preaggregate, primitives};
+use sift_pg_f2_storage::storage::leaf::primitives;
 pub(super) fn all_rows_sel(n: u16) -> CSiftBatchSel {
     let mut bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
     bs.n_raw = n;

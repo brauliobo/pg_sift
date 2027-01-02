@@ -650,6 +650,10 @@ impl CSiftF2PartPin {
         self.part
     }
 
+    pub const fn gdir_ptr(&self) -> *mut CGranuleDesc {
+        self.gdir
+    }
+
     #[inline]
     fn metadata(&self) -> PinMetadata<'_> {
         // SAFETY: set_part publishes the immutable header and matching directory together.

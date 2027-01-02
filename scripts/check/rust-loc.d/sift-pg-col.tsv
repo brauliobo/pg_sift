@@ -1,4 +1,4 @@
-22694
+22703
 +70	unsafe removal, pass A
 +35	col: shred: replace raw JSONB walker and shredder pointers with safe handles
 +2	test hook for a stop during a unit read
@@ -8,3 +8,4 @@
 +3	dropped-errors-3: propagate cluster row, KLL section, and scope catalog errors
 +6	storage: write/maintain: speed up relation cache, quarantine, rowbuf and preagg hot paths
 +183	ported postgres/am/col C files to Rust
++9	postgres: exec/store: port filter.c leaves to Rust and delete C file

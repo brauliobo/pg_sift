@@ -1,4 +1,4 @@
-84878
+85025
 +28	account for non-deferred star-dimension child path costs in two_arm_cost
 +17	agg: parallel: scatter records through one checked radix writer
 +10	unsafe removal: one declaration of AllocSetContextCreateInternal
@@ -14,3 +14,4 @@
 +494	postgres: ast: port json and equal leaves to Rust and delete C files
 +47	agg-exec: cross-subdir: lift 33 unsafe fns and consolidate 28 unsafe blocks across 9 subdirs
 +284	postgres: exec: port sql/spi.c stats and stream leaves to Rust and delete spi.c
++147	postgres: exec/store: port filter.c leaves to Rust and delete C file

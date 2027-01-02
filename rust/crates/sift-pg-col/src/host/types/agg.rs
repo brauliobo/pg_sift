@@ -233,6 +233,12 @@ impl CSiftVec {
     }
 
     #[inline]
+    pub unsafe fn set_i64_data(&mut self, data: *const i64, vtype: u32) {
+        self.data = data.cast_mut().cast();
+        self.r#type = vtype;
+    }
+
+    #[inline]
     pub fn clear_sel(&mut self) {
         self.sel = ptr::null_mut();
     }

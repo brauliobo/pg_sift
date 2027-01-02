@@ -1,3 +1,4 @@
+use crate::leaf::preaggregate;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::stats::card_shm::{CCardShmKey, CCardShmViewExport, CCardShmViewImport};
 use core::ffi::{c_int, c_void};
@@ -8,7 +9,7 @@ use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
-use sift_pg_f2_storage::storage::leaf::{preaggregate, primitives};
+use sift_pg_f2_storage::storage::leaf::primitives;
 
 pub(crate) fn sift_f2e_pg_card_shm_attach(rel: &HostRel, bytes: usize) -> Result<(*mut c_void, bool), SiftError> {
     let mut a = preaggregate::DsmAttach::new(rel.as_ptr().cast(), bytes as u64);

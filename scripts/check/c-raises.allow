@@ -357,14 +357,6 @@ sift_ks_cache_register
 sift_ks_cache_resync_commit
 sift_ks_drop_page_events
 sift_ks_register_callbacks
-sift_leaf_bytes
-sift_leaf_first_free
-sift_leaf_hash_slot
-sift_leaf_int_key
-sift_leaf_needs_check
-sift_leaf_reset_row
-sift_leaf_source_close
-sift_leaf_store
 sift_maint_par_commit_lock
 sift_manifest_new_gen
 sift_manifest_publish_lock

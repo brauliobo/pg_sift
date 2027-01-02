@@ -1,3 +1,4 @@
+use crate::leaf::preaggregate;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, PgBitmapset, PgList};
@@ -10,7 +11,7 @@ use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::host::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::l0::zone_verdict::ZoneVerdict;
 use sift_pg_f2_storage::storage::leaf::node_view;
-use sift_pg_f2_storage::storage::leaf::{preaggregate, primitives};
+use sift_pg_f2_storage::storage::leaf::primitives;
 pub(crate) fn sift_pg_map_my_pid() -> u32 {
     unsafe { primitives::Catalog230::default().query() }.oid5
 }

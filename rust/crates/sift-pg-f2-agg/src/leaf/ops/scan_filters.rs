@@ -1,5 +1,6 @@
 use crate::common::host_arg;
 use crate::consts::{F_JSONB_ARRAY_LENGTH, SAGG_JX_VALUE};
+use crate::leaf::preaggregate;
 use crate::scan::fill::array::ScanArray;
 use crate::scan::fill::pg_scan::CF2ScanRelMeta;
 use crate::scan::fill::{CAggCol, CAggMember, CAggScan};
@@ -18,7 +19,7 @@ use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard};
-use sift_pg_f2_storage::storage::leaf::{custom_scan, preaggregate, primitives};
+use sift_pg_f2_storage::storage::leaf::{custom_scan, primitives};
 use sift_pg_f2_storage::storage::leaf::{node_view, pg_list_len, pg_list_nth, pg_mcxt_alloc};
 
 pub(crate) unsafe fn sift_pg_scan_rel_meta(rel: *mut HostRel, is_table: bool) -> Result<CF2ScanRelMeta, SiftError> {

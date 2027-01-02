@@ -1,11 +1,12 @@
 use crate::common::host_arg;
+use crate::leaf::preaggregate;
 use crate::preagg::core::abi::{CSiftDerivedBase, CSiftDerivedPredicate};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::error::pg_try;
-use sift_pg_f2_storage::storage::leaf::{self, custom_scan, preaggregate, primitives};
+use sift_pg_f2_storage::storage::leaf::{self, custom_scan, primitives};
 
 #[inline]
 fn rel_out_ptr(

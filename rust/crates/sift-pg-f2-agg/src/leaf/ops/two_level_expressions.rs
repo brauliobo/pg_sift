@@ -1,4 +1,5 @@
 use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_MEM_MAX_BLOCK};
+use crate::leaf::preaggregate;
 use crate::map::cohort_kmap::{bounds_date_range, sift_rs_two_whole_month_days};
 use crate::two::core::abi::{CSiftAggBound, CSiftAggPgIn, CSiftAggPgItem, CSiftDerivedListBindCtx, CTwoPreaggCtx};
 use core::ffi::{c_char, c_int, c_void};
@@ -17,7 +18,7 @@ use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::host::GranuleOffer;
-use sift_pg_f2_storage::storage::leaf::{custom_scan, preaggregate, primitives};
+use sift_pg_f2_storage::storage::leaf::{custom_scan, primitives};
 use sift_pg_f2_storage::storage::leaf::{node_view, pg_list_free, pg_list_nth, pg_mcxt_current, pg_pfree};
 fn hist_span_days(heap_oid: u32, attno: i16) -> Result<f64, SiftError> {
     let mut a = primitives::SearchSysCache3::new(heap_oid, i32::from(attno));

@@ -14,7 +14,7 @@ use core::ffi::c_char;
 use core::ptr;
 crate::pg_safe_fns! {
 #[inline]
-    set_bytes(set: &CAggSet) -> u64 => {
+    pub(crate) set_bytes(set: &CAggSet) -> u64 => {
     let tlht: *const CSiftTwoLevelHT = set.tlht.cast::<CSiftTwoLevelHT>();
     if !tlht.is_null() { { sift_tlht_bytes(tlht) } } else { set.ht.bytes() }
 };

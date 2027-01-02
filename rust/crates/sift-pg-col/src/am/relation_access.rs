@@ -233,7 +233,8 @@ pub fn sift_r3_col_quarantine_skips_try(index: &HostRel, skip_kind: c_int, out_s
     *out_skip = crate::leaves::safe::quarantine_skips(index, skip_kind as u32);
 }
 #[repr(C)]
-pub(crate) struct ColFormatOpsVtbl {
+#[derive(Debug)]
+pub struct ColFormatOpsVtbl {
     pub major: u16,
     pub name: *const c_char,
     pub first_build_phase: i64,
