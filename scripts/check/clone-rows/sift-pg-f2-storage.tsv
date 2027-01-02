@@ -297,7 +297,6 @@
 5	fn	pg_sqlstate_err
 3	fn	pg_synopsis_may_have_key
 2	fn	pin
-18	fn	pin_predicates
 3	fn	plannable
 7	fn	point_decode_scalar
 6	fn	policy_row_by_id
@@ -331,7 +330,6 @@
 3	fn	rust_out_to_c
 11	fn	rust_src_to_c
 5	fn	scan_init_read_page
-8	fn	scan_lazy_granule_load
 22	fn	scan_part_dicts_answer
 8	fn	scan_seed_filter
 15	fn	scan_zones_exclude

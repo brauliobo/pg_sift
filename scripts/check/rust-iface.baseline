@@ -124,7 +124,7 @@ sift-pg-f2-storage rust_raw 137
 sift-pg-f2-storage-maint extern_c 69
 sift-pg-f2-storage-maint many_args 13
 sift-pg-f2-storage-maint out_param 9
-sift-pg-f2-storage-maint raw_ptr 49
+sift-pg-f2-storage-maint raw_ptr 47
 sift-pg-runtime extern_c 646
 sift-pg-runtime many_args 11
 sift-pg-runtime out_param 57

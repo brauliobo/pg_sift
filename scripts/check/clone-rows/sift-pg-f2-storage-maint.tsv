@@ -27,6 +27,7 @@
 4	fn	datum_bytea
 3	fn	default
 3	fn	del
+5	fn	delta_work_remains
 5	fn	elem_size
 14	fn	entry_to_info
 12	fn	fold_high_cd
@@ -35,11 +36,10 @@
 5	fn	lock_compact
 2	fn	maint_stage_scan
 3	fn	maint_stage_write
+5	fn	merge_neighbours
 2	fn	pacer_note_lock_yield
-8	fn	pack_tails
 4	fn	partition_dead_due
 4	fn	pend_del_ready
-9	fn	planned_groups
 9	fn	put
 4	fn	quota_set
 1	fn	quota_total
