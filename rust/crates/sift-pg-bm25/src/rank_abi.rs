@@ -303,12 +303,7 @@ pub(crate) fn rank_theta_rs(r: &Ranker<'_>, tk: &SiftTopK) -> f32 {
     }
 }
 #[inline]
-pub fn rank_bridge_block_mask(
-    br: &CSiftTidBridge,
-    bsb: &CSiftTidBridgeSB,
-    b: c_int,
-    out: &mut BlockMask,
-) -> u64 {
+pub fn rank_bridge_block_mask(br: &CSiftTidBridge, bsb: &CSiftTidBridgeSB, b: c_int, out: &mut BlockMask) -> u64 {
     unsafe {
         sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_block_mask(
             core::ptr::from_ref(br).cast(),

@@ -295,7 +295,7 @@ impl<'a> Searcher<'a> {
     ///
     /// # Safety
     /// Nobody uses this search any more.
-    unsafe fn free(&self) -> Result<(), SiftError> {
+    fn free(&self) -> Result<(), SiftError> {
         let board = self.board();
         // SAFETY: the caller's; each value has room of its own.
         unsafe {

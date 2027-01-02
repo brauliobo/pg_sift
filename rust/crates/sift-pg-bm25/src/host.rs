@@ -173,11 +173,7 @@ pub(crate) unsafe fn host_alloc_zero_checked<T>(mcxt: Option<&HostMemCtx>) -> &m
     unwrap_or_raise(unsafe { alloc_typed::<T>(mcxt, 1, true, false) })
 }
 #[inline]
-pub(crate) unsafe fn host_in_temp_mcxt<R>(
-    name: &'static core::ffi::CStr,
-    small: bool,
-    f: impl FnOnce(&HostMemCtx) -> R,
-) -> R {
+pub(crate) fn host_in_temp_mcxt<R>(name: &'static core::ffi::CStr, small: bool, f: impl FnOnce(&HostMemCtx) -> R) -> R {
     unsafe {
         let cxt = host_mcxt_create_checked(pg_mcxt_current().as_ref(), name, small);
         let _old_mcxt = crate::dispatch::switch_context(Some(cxt));

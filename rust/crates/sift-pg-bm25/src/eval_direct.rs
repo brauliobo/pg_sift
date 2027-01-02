@@ -33,11 +33,7 @@ impl CSiftIndexState {
     }
 }
 /// The term of `word` in the section `field`, in the context of the plan.
-pub(crate) fn field_term_in<'a>(
-    cx: Option<&'a HostMemCtx>,
-    field: u8,
-    word: &[u8],
-) -> Result<&'a mut [u8], SiftError> {
+pub(crate) fn field_term_in<'a>(cx: Option<&'a HostMemCtx>, field: u8, word: &[u8]) -> Result<&'a mut [u8], SiftError> {
     let term = field_term(field, word);
     // SAFETY: the allocation holds the whole term.
     unsafe {
@@ -59,10 +55,7 @@ pub(crate) fn eval_post_open_blob_or_seg<'a>(
         })
     }
 }
-pub(crate) fn eval_post_bounds_span(
-    seg: &mut CSiftSegment,
-    term: &CLeafTerm,
-) -> Result<Option<(u32, u32)>, SiftError> {
+pub(crate) fn eval_post_bounds_span(seg: &mut CSiftSegment, term: &CLeafTerm) -> Result<Option<(u32, u32)>, SiftError> {
     unsafe {
         let tcxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift conj sb", false)?;
         let mut pc = term

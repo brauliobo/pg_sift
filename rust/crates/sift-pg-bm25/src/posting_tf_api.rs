@@ -305,12 +305,7 @@ pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor<'_>, tf: 
         decode_frequencies(&mut *c, n, 0, n, output, false);
     }
 }
-pub(crate) fn sift_post_block_tf(
-    c: &mut CSiftPostingCursor<'_>,
-    rank: u32,
-    cnt: u32,
-    tf: &mut [MaybeUninit<u8>],
-) {
+pub(crate) fn sift_post_block_tf(c: &mut CSiftPostingCursor<'_>, rank: u32, cnt: u32, tf: &mut [MaybeUninit<u8>]) {
     if cnt == 0 {
         return;
     }

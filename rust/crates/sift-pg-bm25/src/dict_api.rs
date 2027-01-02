@@ -71,10 +71,7 @@ fn c_info_to_meta(info: &SiftTermInfo) -> DecodedTermMeta {
 pub(crate) fn dict_block_bytes_limit() -> u32 {
     unsafe { sift_host_limit_get(c"dict_block_bytes".as_ptr(), SIFT_DICT_BLOCK_MAX_BYTES) as u32 }
 }
-fn alloc_dict_spool(
-    pool: &mut CSiftSpoolPool,
-    arena: Option<NonNull<SiftSpoolArena>>,
-) -> Result<RunSpool, SiftError> {
+fn alloc_dict_spool(pool: &mut CSiftSpoolPool, arena: Option<NonNull<SiftSpoolArena>>) -> Result<RunSpool, SiftError> {
     unsafe {
         match arena {
             Some(arena) => RunSpool::in_arena(arena),
@@ -120,11 +117,7 @@ impl TermDictionaryWriter {
         let limit = pg_dict_max(self.state.fmt64);
         self.state.add(&mut self.output, term, &c_info_to_meta(info), positions, limit, dict_block_bytes_limit())
     }
-    pub(crate) fn finish(
-        mut self,
-        sw: &mut CStreamWriter,
-        hdr: &mut CSiftSegHeaderData,
-    ) -> Result<u32, SiftError> {
+    pub(crate) fn finish(mut self, sw: &mut CStreamWriter, hdr: &mut CSiftSegHeaderData) -> Result<u32, SiftError> {
         self.state.flush_block(&mut self.output, dict_block_bytes_limit())?;
         let DictionaryOutput { entries, index, fst } = self.output;
         let state = self.state;

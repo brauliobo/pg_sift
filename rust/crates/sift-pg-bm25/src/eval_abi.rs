@@ -83,7 +83,7 @@ impl CLeafTerm {
     pub(crate) fn resident(&self) -> bool {
         self.blob.is_some()
     }
-    pub(crate) unsafe fn open_resident<'p>(
+    pub(crate) fn open_resident<'p>(
         &self,
         cx: Option<&'p sift_abi::HostMemCtx>,
     ) -> Option<crate::posting_api::RankPosting<'p>> {
@@ -96,7 +96,7 @@ impl CLeafTerm {
             crate::posting_api::RankPosting::bind(&mut *pc)
         })
     }
-    pub(crate) unsafe fn release_blob(&mut self) {
+    pub(crate) fn release_blob(&mut self) {
         if let Some(blob) = self.blob.take()
             && !self.blob_pinned
         {
@@ -147,11 +147,11 @@ sift_pg_base::from_zeros!(CWbufTermEnt);
 
 type WbufTerms = std::collections::HashMap<[u8; SIFT_MAX_TERM_BYTES + 1], CWbufTermEnt>;
 impl CEvalLeaf {
-    pub(crate) unsafe fn wbuf_terms(&self) -> Option<&WbufTerms> {
+    pub(crate) fn wbuf_terms(&self) -> Option<&WbufTerms> {
         self.mtab.map(|table| unsafe { table.as_ref() })
     }
 
-    pub(crate) unsafe fn wbuf_term(
+    pub(crate) fn wbuf_term(
         &mut self,
         context: Option<&sift_abi::HostMemCtx>,
         term: [u8; SIFT_MAX_TERM_BYTES + 1],
@@ -261,9 +261,7 @@ impl PlanSegments {
         self.slots_mut().iter_mut().map(|slot| unsafe { slot.0.as_mut() })
     }
     /// Each directory entry has a separate segment. Plans bound to one state must run sequentially.
-    pub(crate) unsafe fn bind(
-        st: &mut CSiftIndexState,
-    ) -> Result<(Self, crate::host::CxSlice<i32>), sift_host::SiftError> {
+    pub(crate) fn bind(st: &mut CSiftIndexState) -> Result<(Self, crate::host::CxSlice<i32>), sift_host::SiftError> {
         unsafe {
             let entries = crate::dispatch::live::pg_dir_segs(&*st.dir);
             let n = entries.len().max(1);

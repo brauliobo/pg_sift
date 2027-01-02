@@ -107,10 +107,7 @@ pub(crate) fn uncached_blob_range(sr: &CSiftStreamReader, info: &SiftTermInfo) -
     }
     Some((info.post_off, len as u64))
 }
-fn cursor_buf_alloc<'a>(
-    mcxt: Option<&'a HostMemCtx>,
-    info: &SiftTermInfo,
-) -> crate::cursor_ops::CursorScratch<'a> {
+fn cursor_buf_alloc<'a>(mcxt: Option<&'a HostMemCtx>, info: &SiftTermInfo) -> crate::cursor_ops::CursorScratch<'a> {
     unsafe {
         let size = sift_bm25::posting::tf::post_cursor_buf_size(info.flags, info.df);
         pg_post_stat(0, 1);

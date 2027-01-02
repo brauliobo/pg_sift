@@ -46,7 +46,7 @@ use crate::dispatch::pos_text_slice;
 use crate::posting_api::{CSiftPostingCursor, RankPosting};
 use crate::wbind::scoring::leaf_weighed;
 #[inline]
-pub(crate) unsafe fn posctx_group<'p>(c: &mut CPosCtx<'p>, leaf: c_int, pc: RankPosting<'p>, g: &SiftGrp) {
+pub(crate) fn posctx_group<'p>(c: &mut CPosCtx<'p>, leaf: c_int, pc: RankPosting<'p>, g: &SiftGrp) {
     let i = leaf as usize;
     unsafe {
         let n = (&*c.plan).nleaves.max(1) as usize;
@@ -57,7 +57,7 @@ pub(crate) unsafe fn posctx_group<'p>(c: &mut CPosCtx<'p>, leaf: c_int, pc: Rank
         opt_slice_mut(c.wrank, n)[i] = 0;
     }
 }
-pub(crate) unsafe fn posctx_create<'cx>(p_ref: &mut CSiftPlan) -> &'cx mut CPosCtx<'cx> {
+pub(crate) fn posctx_create<'cx>(p_ref: &mut CSiftPlan) -> &'cx mut CPosCtx<'cx> {
     unsafe {
         let (mcxt, n) = (p_ref.mcxt.as_ref(), p_ref.nleaves.max(1) as usize);
         let c_ptr = host_alloc_arr_checked::<CPosCtx<'_>>(mcxt, 1, true, false).as_mut_ptr().cast::<CPosCtx<'_>>();
@@ -111,7 +111,7 @@ fn phrase_match_rs(c: &mut CPosCtx<'_>, ph: &CPhraseCheck) -> Result<bool, sift_
         )
     }
 }
-pub(crate) unsafe fn phrases_hold(c: &mut CPosCtx<'_>, s: c_int, page: c_int, off: c_int) -> bool {
+pub(crate) fn phrases_hold(c: &mut CPosCtx<'_>, s: c_int, page: c_int, off: c_int) -> bool {
     unsafe {
         let c = &mut *c;
         let p = &*c.plan;
@@ -131,7 +131,7 @@ pub(crate) unsafe fn phrases_hold(c: &mut CPosCtx<'_>, s: c_int, page: c_int, of
     }
     true
 }
-pub(crate) unsafe fn bind_leaf<'p>(
+pub(crate) fn bind_leaf<'p>(
     ctx: &mut CPosCtx<'p>,
     leaf: c_int,
     pc: &mut CSiftPostingCursor<'p>,
@@ -204,7 +204,7 @@ unsafe extern "C" fn phrase_seek(c: *mut SiftCur<'_>, mut target: u32) -> *const
         }
     })
 }
-pub(crate) unsafe fn phrase_cursor<'a>(
+pub(crate) fn phrase_cursor<'a>(
     p: &CSiftPlan,
     s: c_int,
     ph: c_int,
@@ -308,7 +308,7 @@ pub(crate) fn doc_pass(p: &CSiftPlan, doc: &sift_abi::handles::Varlena, score: O
     }
     true
 }
-pub unsafe fn sift_plan_eval_doc(p: &CSiftPlan, doc: &sift_abi::handles::Varlena, score: &mut f32) -> bool {
+pub fn sift_plan_eval_doc(p: &CSiftPlan, doc: &sift_abi::handles::Varlena, score: &mut f32) -> bool {
     unsafe {
         let bytes = pos_text_slice(&*doc);
         let d = sift_doc_open(Some((&*p.st).analyzer()), bytes);

@@ -75,7 +75,7 @@ impl PostingStream {
         self.host().read_bytes(self.state.groups + off, &mut bytes)?;
         Ok(core::array::from_fn(|i| sift_abi::bytes::u64_at(&bytes, i * 8)))
     }
-    pub(super) unsafe fn seek_list(&mut self, cur: &mut SiftCur<'_>, target: u32) -> Result<bool, SiftError> {
+    pub(super) fn seek_list(&mut self, cur: &mut SiftCur<'_>, target: u32) -> Result<bool, SiftError> {
         let (st, mut host) = self.parts();
         let host = &mut host;
         unsafe {

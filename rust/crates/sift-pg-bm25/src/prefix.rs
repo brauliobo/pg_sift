@@ -93,10 +93,7 @@ impl UnionCtx<'_> {
         let off = (key & 0xFFFF) as u32;
         if gid < sb_lo || gid > sb_hi || off == 0 || off > SLOT_OFFS {
             return Err(unsafe {
-                seg_corrupt_err(
-                    self.seg,
-                    c"a posting lies outside the segment's superblocks or has no offset",
-                )
+                seg_corrupt_err(self.seg, c"a posting lies outside the segment's superblocks or has no offset")
             });
         }
         Ok(())

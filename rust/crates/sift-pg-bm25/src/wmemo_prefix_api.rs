@@ -36,13 +36,11 @@ struct MemoPart {
  * 3. bm25/wmemo.h
  * ========================================================================= */
 fn memo_eligible(p: &CSiftPlan, l: &CEvalLeaf) -> bool {
-    unsafe {
-        pg_cache_limit_bytes() > 0
-            && l.deferred
-            && !l.wide_key.is_null()
-            && p.segments.len() > 0
-            && l.wbuf_terms().is_none_or(std::collections::HashMap::is_empty)
-    }
+    pg_cache_limit_bytes() > 0
+        && l.deferred
+        && !l.wide_key.is_null()
+        && p.segments.len() > 0
+        && l.wbuf_terms().is_none_or(std::collections::HashMap::is_empty)
 }
 fn memo_name_key<'a>(p: &'a mut CSiftPlan, key: &[u8]) -> Result<&'a mut [u8], SiftError> {
     unsafe {
@@ -120,15 +118,7 @@ pub(crate) fn sift_wide_memo_store(p: &mut CSiftPlan, l: &CEvalLeaf, df_blend: f
             Some(sift_rs_wmemo_evict_all),
             Some(sift_rs_wmemo_bytes),
         );
-        sift_rs_wmemo_store(
-            name,
-            df_blend,
-            all_mb,
-            nterms,
-            pg_cache_limit_bytes(),
-            pg_cache_tick(),
-            pg_cache_stress(),
-        );
+        sift_rs_wmemo_store(name, df_blend, all_mb, nterms, pg_cache_limit_bytes(), pg_cache_tick(), pg_cache_stress());
         pg_cache_unlock();
     });
 }

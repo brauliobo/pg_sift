@@ -234,10 +234,11 @@ pub unsafe extern "C" fn sift_plan_docs(p: *const CSiftPlan) -> f64 {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_est_postings(plan: &CSiftPlan) -> f64 {
+pub unsafe extern "C" fn sift_plan_est_postings(plan: *const CSiftPlan) -> f64 {
     let mut e = CEstimate { postings: 0.0, terms: 0.0, range_terms: 0.0 };
     unsafe {
-        let _ = node_prob(&crate::views::Bm25PlanView::from_ref(plan), &*plan.root, &mut e);
+        let p = &*plan;
+        let _ = node_prob(&crate::views::Bm25PlanView::from_ref(p), &*p.root, &mut e);
     }
     e.postings
 }

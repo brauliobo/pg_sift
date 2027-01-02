@@ -238,13 +238,7 @@ fn term_win_max_bound(t: &RkTerm<'_>, wi: u32) -> c_int {
     }
     if (wi as usize) < t.win_max.len() { c_int::from(t.win_max[wi as usize]) } else { -1 }
 }
-fn lbcur_skip_windows(
-    c: &mut LeafBoundCur,
-    terms: &[RkTerm<'_>],
-    other_max: f64,
-    slack: f64,
-    theta: f32,
-) -> bool {
+fn lbcur_skip_windows(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], other_max: f64, slack: f64, theta: f32) -> bool {
     if theta == f32::NEG_INFINITY || c.cur_gid == u32::MAX {
         return false;
     }
@@ -312,12 +306,7 @@ fn stream_aligned_gid(st: &mut UnitStream, terms: &[RkTerm<'_>], nleaves: c_int,
         }
     }
 }
-fn stream_union_gid(
-    st: &mut UnitStream,
-    terms: &[RkTerm<'_>],
-    nleaves: c_int,
-    theta: f32,
-) -> Result<u32, SiftError> {
+fn stream_union_gid(st: &mut UnitStream, terms: &[RkTerm<'_>], nleaves: c_int, theta: f32) -> Result<u32, SiftError> {
     let slack = sum_ub_slack(nleaves);
     if st.pivot > 0 && st.below * slack > f64::from(theta) {
         return Err(SiftError::invariant("sift: threshold of a search fell below pivot"));
@@ -345,7 +334,7 @@ fn stream_union_gid(
         }
     }
 }
-pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker<'_>) -> Vec<CUnit> {
+pub(crate) fn rank_seed_units_rs(r: &mut Ranker<'_>) -> Vec<CUnit> {
     unsafe {
         let p = &mut *r.plan;
         let (nl, ns) = (p.nleaves as usize, p.segments.len());
@@ -543,13 +532,7 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker<'_>) -> Vec<CUnit> {
         out
     }
 }
-pub(crate) unsafe fn unit_stream_open_range_rs(
-    r: &mut Ranker<'_>,
-    s: usize,
-    sb_lo: u32,
-    sb_hi: u32,
-    seed: &[CUnit],
-) -> bool {
+pub(crate) fn unit_stream_open_range_rs(r: &mut Ranker<'_>, s: usize, sb_lo: u32, sb_hi: u32, seed: &[CUnit]) -> bool {
     if r.seg[s].root.get().is_none() {
         return false;
     }
@@ -581,11 +564,7 @@ pub(crate) unsafe fn unit_stream_open_range_rs(
         ok
     }
 }
-pub(crate) unsafe fn unit_stream_next_theta_rs(
-    r: &mut Ranker<'_>,
-    s: usize,
-    theta: f32,
-) -> Result<Option<CUnit>, SiftError> {
+pub(crate) fn unit_stream_next_theta_rs(r: &mut Ranker<'_>, s: usize, theta: f32) -> Result<Option<CUnit>, SiftError> {
     unsafe {
         let Some(mut st) = r.seg[s].stream.take() else {
             return Ok(None);
@@ -671,7 +650,7 @@ pub(crate) unsafe fn unit_stream_next_theta_rs(
         res
     }
 }
-pub(crate) unsafe fn unit_stream_batch_rs(
+pub(crate) fn unit_stream_batch_rs(
     r: &mut Ranker<'_>,
     s: usize,
     tk: &SiftTopK,
