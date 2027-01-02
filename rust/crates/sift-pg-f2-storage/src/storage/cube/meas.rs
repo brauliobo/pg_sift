@@ -66,10 +66,8 @@ pub(crate) fn sift_rs_scope_map_meas_write(maps: Option<&CMapMeasures>) -> Resul
     let rust_maps = maps_from_c(maps);
     encode_map_meas(&rust_maps)
 }
-pub fn scope_map_meas_read(dst: &mut CMapMeasures, bytes: &[u8]) -> bool {
-    let Ok(decoded) = decode_map_meas(bytes) else {
-        return false;
-    };
+pub fn scope_map_meas_read(dst: &mut CMapMeasures, bytes: &[u8]) -> Result<(), sift_host::SiftError> {
+    let decoded = decode_map_meas(bytes)?;
     dst.n = decoded.entries.len() as u16;
     dst.built_n = decoded.built_n;
     for (i, e) in decoded.entries.iter().enumerate() {
@@ -88,7 +86,7 @@ pub fn scope_map_meas_read(dst: &mut CMapMeasures, bytes: &[u8]) -> bool {
         };
         dst.slot_cut[usize::from(e.slot)] = e.bin_cut;
     }
-    true
+    Ok(())
 }
 pub fn sift_scope_base_bins_of(
     bin_meas: CMeasMask,
@@ -105,16 +103,17 @@ pub(crate) fn sift_rs_scope_base_bins_write(bins: Option<&CBaseBins>) -> Vec<u8>
     let rust_bins = SiftScopeBaseBins { bin_meas: SiftMeasMask::from(b.bin_meas), bin_cut: b.bin_cut };
     encode_base_bins(&rust_bins)
 }
-pub fn scope_base_bins_read(bins: &mut CBaseBins, maps: &mut CMapMeasures, bytes: &[u8]) -> bool {
+pub fn scope_base_bins_read(
+    bins: &mut CBaseBins,
+    maps: &mut CMapMeasures,
+    bytes: &[u8],
+) -> Result<(), sift_host::SiftError> {
     let mut rust_maps = maps_from_c(maps);
-    let Ok(decoded) = decode_base_bins(bytes, Some(&mut rust_maps)) else {
-        bins.bin_meas = CMeasMask::default();
-        return false;
-    };
+    let decoded = decode_base_bins(bytes, Some(&mut rust_maps))?;
     bins.bin_meas = CMeasMask::from(decoded.bin_meas);
     bins.bin_cut = decoded.bin_cut;
     maps.slot_cut = rust_maps.slot_cut;
-    true
+    Ok(())
 }
 pub(crate) fn sift_rs_scope_list_meas_write(lists: &CListMeasures) -> Vec<u8> {
     let l = lists;

@@ -86,18 +86,15 @@ fn ensure_exit_hook() {
         unsafe { pg_global::result(|| pg_leaf!(TestMemory; n1: 1, n0: 0).try_call()) };
     }
 }
-fn walk_kinds_rs(cx: Option<&HostMemCtx>, k: &mut MemKinds) {
-    let Ok((mut child, _, name, _, alloc_self, _)) = mcxt_info(cx, false) else {
-        return;
-    };
+fn walk_kinds_rs(cx: Option<&HostMemCtx>, k: &mut MemKinds) -> CtResult<()> {
+    let (mut child, _, name, _, alloc_self, _) = mcxt_info(cx, false)?;
     k.add(&name, alloc_self);
     while let Some(cur) = child {
-        walk_kinds_rs(Some(cur), k);
-        let Ok((_, next, _, _, _, _)) = mcxt_info(Some(cur), false) else {
-            break;
-        };
+        walk_kinds_rs(Some(cur), k)?;
+        let (_, next, _, _, _, _) = mcxt_info(Some(cur), false)?;
         child = next;
     }
+    Ok(())
 }
 fn phase_gate_val() -> i32 {
     unsafe { sift_core_test_guc_var(84).cast::<i32>().read_unaligned() }
@@ -150,12 +147,12 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool) -> CtResult<()> {
     unsafe { wa.try_call() }
 }
 fn note_tree_rs(name: Option<&CStr>, root_cx: Option<&HostMemCtx>, used: usize, budget: usize, census_only: bool) {
-    let kinds_on = unsafe { *sift_core_test_guc_var(47).cast::<bool>() };
-    let trace_on = unsafe { *sift_core_test_guc_var(48).cast::<bool>() };
+    let (kinds_on, trace_on) =
+        unsafe { (*sift_core_test_guc_var(47).cast::<bool>(), *sift_core_test_guc_var(48).cast::<bool>()) };
     ensure_exit_hook();
     let mut kinds = (kinds_on || trace_on).then(MemKinds::default);
     if let Some(k) = &mut kinds {
-        walk_kinds_rs(root_cx, k);
+        unsafe { pg_global::result(|| walk_kinds_rs(root_cx, k)) };
     }
     let name = name.and_then(|s| s.to_str().ok()).unwrap_or_default();
     sift_rs_memt_note(name, used as u64, budget as u64, kinds.as_ref(), kinds_on, trace_on, census_only);
@@ -204,7 +201,7 @@ pub extern "C" fn sift_mem_assert_sample(t_ptr: Option<&HostMemTracker>) {
             let limit = assert_limit_bytes(tname, t.budget as u64, scale) as usize;
             if used > limit {
                 let mut kinds = MemKinds::default();
-                walk_kinds_rs(t.root_cx.as_ref(), &mut kinds);
+                walk_kinds_rs(t.root_cx.as_ref(), &mut kinds)?;
                 let top = kinds.format_top();
                 let top_s = String::from_utf8_lossy(&top.as_bytes()[..top.len().min(511)]);
                 let msg = format!("sift memory budget exceeded: {tname}: {used} > {limit} bytes");

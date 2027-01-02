@@ -79,10 +79,8 @@ pub(crate) fn sift_preagg_quantile_granules(
     ngranules: u32,
     first: &mut u32,
     end: &mut u32,
-) -> bool {
-    let Ok(record) = decode_record(&*record) else {
-        return false;
-    };
+) -> Result<bool, sift_host::SiftError> {
+    let record = decode_record(record)?;
     let (g0, g1) = if record.is_slice() {
         let g0 = record.slice_offset();
         (g0, g0.saturating_add(record.granule_span()))
@@ -91,7 +89,7 @@ pub(crate) fn sift_preagg_quantile_granules(
     };
     *first = g0;
     *end = g1;
-    g1 <= ngranules
+    Ok(g1 <= ngranules)
 }
 pub(crate) fn sift_preagg_quantile_record(
     record: Option<&SiftDerivedRecord>,

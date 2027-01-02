@@ -102,7 +102,7 @@ pub fn sift_r3_dvd_deserialize_packed(
         for (dst, chunk) in grows.iter_mut().zip(bytes[h.stream_len as usize..][..tail as usize].chunks_exact(2)) {
             *dst = u16::from_ne_bytes([chunk[0], chunk[1]]);
         }
-    } else if bare && !bare_rows(h, &bytes[..h.stream_len as usize], grow, nrows, &mut grows[..ng]) {
+    } else if bare && !bare_rows(h, &bytes[..h.stream_len as usize], grow, nrows, &mut grows[..ng])? {
         return Ok(Err(ERR_PACKED_ROWS));
     }
     let mut rows = 0u64;

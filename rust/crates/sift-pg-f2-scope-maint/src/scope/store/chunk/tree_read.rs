@@ -494,7 +494,7 @@ pub(crate) fn read_em_ranges(r: &mut CScopeChunkReader, mut off: u64, mut dst: &
                         r.em_entries,
                         s.raw_len as usize / size_of::<CSiftScopeEntityMonthEntry>(),
                     );
-                    if !decode_entries(&s, &encoded, entries) {
+                    if !decode_entries(&s, &encoded, entries)? {
                         return seg_corrupt(r, c"Invalid entity-month chunk entries.");
                     }
                     r.em_cached = i as u32;

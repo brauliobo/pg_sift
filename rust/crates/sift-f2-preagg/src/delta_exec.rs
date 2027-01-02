@@ -438,7 +438,7 @@ pub fn subtract_granule_cells<F>(
     reads: &SubtractReads,
     out_dist_base: u32,
     mut read_dist_bytes: F,
-) -> Option<Vec<u8>>
+) -> Result<Option<Vec<u8>>, sift_host::SiftError>
 where
     F: FnMut(PreaggDistRef) -> Option<Vec<u8>>,
 {
@@ -448,7 +448,7 @@ where
 
     let mut index: HashMap<Vec<DimValKey<'_>>, usize> = HashMap::with_capacity(cells.len());
     for (cidx, c) in cells.iter().enumerate() {
-        let k = cell_key(cd, c, rv)?;
+        let Some(k) = cell_key(cd, c, rv) else { return Ok(None) };
         index.insert(k, cidx);
     }
 
@@ -458,10 +458,10 @@ where
     for (i, &r) in rows.iter().enumerate() {
         if !elements {
             let di = [i; SIFT_PREAGG_MAX_DIMS];
-            let k = row_key(cd, rv, &di, 0)?;
-            let &cidx = index.get(&k)?;
+            let Some(k) = row_key(cd, rv, &di, 0) else { return Ok(None) };
+            let Some(&cidx) = index.get(&k) else { return Ok(None) };
             if !subtract_entry(cd, &mut cells[cidx], cidx, rv, reads, emeas, edist, eenum, &mut dw, None, i, i) {
-                return None;
+                return Ok(None);
             }
             continue;
         }
@@ -474,10 +474,10 @@ where
                     fnull |= 1u32 << d;
                 }
             }
-            let k = row_key(cd, rv, &di, fnull)?;
-            let &cidx = index.get(&k)?;
+            let Some(k) = row_key(cd, rv, &di, fnull) else { return Ok(None) };
+            let Some(&cidx) = index.get(&k) else { return Ok(None) };
             if cells[cidx].hdr.row_count == 0 {
-                return None;
+                return Ok(None);
             }
             cells[cidx].hdr.row_count -= 1;
         }
@@ -491,8 +491,8 @@ where
                 for d in 0..usize::from(cd.ndims) {
                     di[d] = if edim[d] { e_i } else { i };
                 }
-                let k = row_key(cd, rv, &di, 0)?;
-                let &cidx = index.get(&k)?;
+                let Some(k) = row_key(cd, rv, &di, 0) else { return Ok(None) };
+                let Some(&cidx) = index.get(&k) else { return Ok(None) };
                 let sf = if per_fact {
                     let slot = *sf_map.entry(cidx).or_insert_with(|| {
                         let p = sfa.len();
@@ -504,12 +504,12 @@ where
                     None
                 };
                 if !subtract_entry(cd, &mut cells[cidx], cidx, rv, reads, emeas, edist, eenum, &mut dw, sf, i, e_i) {
-                    return None;
+                    return Ok(None);
                 }
                 e_i += 1;
             }
             if per_fact && !sfa.is_empty() && !flush_sub_facts(cd, cells, reads, &sfa) {
-                return None;
+                return Ok(None);
             }
         }
     }
@@ -520,9 +520,14 @@ where
     for ((cidx, dslot), mut taken) in work_items {
         taken.sort_unstable();
         let dref = cells[cidx].dists[dslot];
-        let raw_bytes = if dref.len > 0 { read_dist_bytes(dref)? } else { Vec::new() };
+        let raw_bytes = if dref.len > 0 {
+            let Some(b) = read_dist_bytes(dref) else { return Ok(None) };
+            b
+        } else {
+            Vec::new()
+        };
         let mut tmp_out = Vec::new();
-        let (mut kept, sat) = retract_int_distinct(&mut tmp_out, &dref, &raw_bytes, &taken).ok()?;
+        let (mut kept, sat) = retract_int_distinct(&mut tmp_out, &dref, &raw_bytes, &taken)?;
         if kept.len > 0 {
             kept.off = out_dist_base.wrapping_add(out_dist.len() as u32);
             out_dist.extend_from_slice(&tmp_out);
@@ -533,7 +538,7 @@ where
         }
         cells[cidx].dists[dslot] = kept;
     }
-    Some(out_dist)
+    Ok(Some(out_dist))
 }
 
 /// Applies integer measure repatching on decoded cells (`sift_preagg_v2_repatch` in `delta.c`).

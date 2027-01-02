@@ -32,28 +32,31 @@ const _: () = assert!(size_of::<SiftPreaggSketchSpec>() == 8);
 pub use sift_pg_f2_storage::host::SiftPreaggSecHdr;
 const _: () = assert!(size_of::<SiftPreaggSecHdr>() == 32);
 use crate::host::{maxalign as align8, pad8 as pad8_vec};
-fn decode_c_aos_cells_into(c_cd: &SiftPreaggCubeDesc, bytes: &[u8], ncells: usize, out: &mut Vec<PreaggCell>) -> bool {
+fn decode_c_aos_cells_into(
+    c_cd: &SiftPreaggCubeDesc,
+    bytes: &[u8],
+    ncells: usize,
+    out: &mut Vec<PreaggCell>,
+) -> Result<bool, sift_host::SiftError> {
     out.clear();
     if ncells == 0 {
-        return true;
+        return Ok(true);
     }
     let csize = c_cd.cell_size();
     let Some(total) = ncells.checked_mul(csize) else {
-        return false;
+        return Ok(false);
     };
     if bytes.len() < total {
-        return false;
+        return Ok(false);
     }
     if out.capacity() < ncells {
         out.reserve(ncells - out.capacity());
     }
     for i in 0..ncells {
-        let Ok(cell) = PreaggCell::decode_aos(c_cd, WireLayout::Compact, &bytes[i * csize..(i + 1) * csize]) else {
-            return false;
-        };
+        let cell = PreaggCell::decode_aos(c_cd, WireLayout::Compact, &bytes[i * csize..(i + 1) * csize])?;
         out.push(cell);
     }
-    true
+    Ok(true)
 }
 pub unsafe fn sift_preagg_soa_should_use(ncubes: c_int, ng: u32, first: *const *mut u32) -> bool {
     unsafe {
@@ -85,7 +88,14 @@ fn soa_gran_pack_with_scratch(
     parsed: &mut Vec<PreaggCell>,
     buf: &mut Vec<u8>,
 ) {
-    if ncells == 0 || !decode_c_aos_cells_into(c_cd, cells, ncells, parsed) {
+    if ncells == 0
+        || !unsafe {
+            sift_pg_base::pg::frame::global::result_out(false, |ok| {
+                *ok = decode_c_aos_cells_into(c_cd, cells, ncells, parsed)?;
+                Ok(())
+            })
+        }
+    {
         return;
     }
     buf.clear();
@@ -219,7 +229,10 @@ fn compact_cube_pack(
             let n = first[g + 1].saturating_sub(first[g]) as usize;
             if n > 0 && !cells.data.is_null() {
                 let bytes = sift_pg_base::guard::opt_slice(cells.data.add(start * csize), n * csize);
-                if decode_c_aos_cells_into(c_cd, bytes, n, &mut parsed) {
+                if sift_pg_base::pg::frame::global::result_out(false, |ok| {
+                    *ok = decode_c_aos_cells_into(c_cd, bytes, n, &mut parsed)?;
+                    Ok(())
+                }) {
                     tmp.clear();
                     pack_granule(c_cd, &parsed, &mut tmp);
                     if !tmp.is_empty() {

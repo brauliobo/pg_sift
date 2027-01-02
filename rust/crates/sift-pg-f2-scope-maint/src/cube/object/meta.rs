@@ -14,9 +14,11 @@ pub(in crate::cube) fn sift_rs_f2a_scope_meta_ensure_topk(m: &SiftScopeMetaC) ->
     m.topk_packed.set(!ok);
     Ok(ok)
 }
-fn section_find<'a>(body: Section<'a>, dir: &[SiftScopeSecEntryC], tag: u16) -> Option<Section<'a>> {
-    let d = dir.iter().find(|d| d.tag == tag)?;
-    body.range(d.off, d.len).ok()
+fn section_find<'a>(body: Section<'a>, dir: &[SiftScopeSecEntryC], tag: u16) -> Result<Option<Section<'a>>, SiftError> {
+    let Some(d) = dir.iter().find(|d| d.tag == tag) else {
+        return Ok(None);
+    };
+    body.range(d.off, d.len).map(Some)
 }
 fn dayindex_valid(sec: Section<'_>, nnodes: u32, lazy: bool) -> Result<bool, SiftError> {
     use sift_f2_cube::l1_dayindex::{L1_DAYINDEX_HDR_LEN, decode_l1_dayindex_hdr, l1_dayindex_byte_len};
@@ -78,7 +80,7 @@ fn open_range(mr: &mut SiftScopeMetaC, obj: Section<'_>, lazy_topk: bool) -> Res
     let dir = &dir[..nsec];
     let body = obj.range(0, tr.dir_off)?;
     let hdr_sz = size_of::<SiftScopeMetaHeaderC>() as u64;
-    let Some(hdr_sec) = section_find(body, dir, SEC_SCOPE_HDR).filter(|s| s.len() >= hdr_sz) else {
+    let Some(hdr_sec) = section_find(body, dir, SEC_SCOPE_HDR)?.filter(|s| s.len() >= hdr_sz) else {
         return Ok(false);
     };
     mr.hdr = hdr_sec.read(0)?;
@@ -104,22 +106,18 @@ fn open_range(mr: &mut SiftScopeMetaC, obj: Section<'_>, lazy_topk: bool) -> Res
     }
     unsafe {
         if (hflags & SIFT_SMETA_MAP_MEAS) != 0 {
-            let Some(maps) = section_find(body, dir, SEC_SCOPE_MAP_MEAS) else {
+            let Some(maps) = section_find(body, dir, SEC_SCOPE_MAP_MEAS)? else {
                 return Ok(false);
             };
-            if !scope_map_meas_read(&mut mr.map_meas, &maps.view(0, maps.len())?) {
-                return Ok(false);
-            }
+            scope_map_meas_read(&mut mr.map_meas, &maps.view(0, maps.len())?)?;
         }
-        if let Some(bins) = section_find(body, dir, SEC_SCOPE_BASE_BINS) {
+        if let Some(bins) = section_find(body, dir, SEC_SCOPE_BASE_BINS)? {
             let bins = bins.view(0, bins.len())?;
-            if !scope_base_bins_read(&mut *mr.base_bins.as_mut_ptr().cast(), &mut mr.map_meas, &bins) {
-                return Ok(false);
-            }
+            scope_base_bins_read(&mut *mr.base_bins.as_mut_ptr().cast(), &mut mr.map_meas, &bins)?;
             mr.has_base_bins = true;
         }
         if (hflags & SIFT_SMETA_LIST_MEAS) != 0 {
-            let Some(lists) = section_find(body, dir, SEC_SCOPE_LIST_MEAS) else {
+            let Some(lists) = section_find(body, dir, SEC_SCOPE_LIST_MEAS)? else {
                 return Ok(false);
             };
             let lists = lists.view(0, lists.len())?;
@@ -131,7 +129,9 @@ fn open_range(mr: &mut SiftScopeMetaC, obj: Section<'_>, lazy_topk: bool) -> Res
         mr.len = obj.len();
         mr.partmap.set(partmap);
         mr.parts = table_at(partmap, 0);
-        let find = |tag, dst: &SiftScopeSectionC| section_find(body, dir, tag).inspect(|s| dst.set(*s)).is_some();
+        let find = |tag, dst: &SiftScopeSectionC| -> Result<bool, SiftError> {
+            Ok(section_find(body, dir, tag)?.inspect(|s| dst.set(*s)).is_some())
+        };
         for (tag, dst) in [
             (SEC_SCOPE_L0_SLICE, &mr.l0),
             (SEC_SCOPE_L1, &mr.l1),
@@ -141,7 +141,7 @@ fn open_range(mr: &mut SiftScopeMetaC, obj: Section<'_>, lazy_topk: bool) -> Res
             (SEC_SCOPE_KEYDIR, &mr.keydir),
             (SEC_SCOPE_DICT, &mr.dict),
         ] {
-            if !find(tag, dst) {
+            if !find(tag, dst)? {
                 return Ok(false);
             }
         }
@@ -154,7 +154,7 @@ fn open_range(mr: &mut SiftScopeMetaC, obj: Section<'_>, lazy_topk: bool) -> Res
             (SEC_SCOPE_MEMBER_POSTINGS, &mr.member_postings, true, SIFT_MEMBER_POST_HDR_SIZE, sift_rs_f2a_mpost_check),
         ];
         for (tag, dst, allowed, min_len, check) in checked {
-            if find(tag, dst) && !(allowed && if lazy { dst.len() >= min_len } else { check(dst.get())? }) {
+            if find(tag, dst)? && !(allowed && if lazy { dst.len() >= min_len } else { check(dst.get())? }) {
                 return Ok(false);
             }
         }
@@ -170,27 +170,27 @@ fn open_range(mr: &mut SiftScopeMetaC, obj: Section<'_>, lazy_topk: bool) -> Res
             (SEC_SCOPE_LIST_CUBE, &mr.list_cube),
             (SEC_SCOPE_MEMBER_LIST_CUBE, &mr.member_list_cube),
         ] {
-            find(tag, dst);
+            find(tag, dst)?;
         }
-        if find(crate::f2::consts::SEC_SCOPE_L1_DAYINDEX, &mr.l1_dayindex)
+        if find(crate::f2::consts::SEC_SCOPE_L1_DAYINDEX, &mr.l1_dayindex)?
             && !dayindex_valid(mr.l1_dayindex.get(), mr.hdr.nl1_nodes, lazy)?
         {
             return Ok(false);
         }
         if is_v3 {
-            find(SEC_SCOPE_PART_CUBES, &mr.part_cubes);
-            find(SEC_SCOPE_KEY_PART_ROUTE, &mr.key_part_route);
-            if !find(SEC_SCOPE_PART_DIR, &mr.part_dir) || !sift_rs_f2a_v3_meta_open(mr, lazy)? {
+            find(SEC_SCOPE_PART_CUBES, &mr.part_cubes)?;
+            find(SEC_SCOPE_KEY_PART_ROUTE, &mr.key_part_route)?;
+            if !find(SEC_SCOPE_PART_DIR, &mr.part_dir)? || !sift_rs_f2a_v3_meta_open(mr, lazy)? {
                 return Ok(false);
             }
         } else {
-            if find(SEC_SCOPE_PART_OWNER, &mr.part_owner) && mr.part_owner.len() != u64::from(mr.hdr.nparts) * 8 {
+            if find(SEC_SCOPE_PART_OWNER, &mr.part_owner)? && mr.part_owner.len() != u64::from(mr.hdr.nparts) * 8 {
                 return Ok(false);
             }
-            find(SEC_SCOPE_PART_CONTRIB, &mr.part_contrib);
+            find(SEC_SCOPE_PART_CONTRIB, &mr.part_contrib)?;
         }
-        if find(SEC_SCOPE_DIMS_META, &mr.dims_meta)
-            && let Some(dims) = section_find(body, dir, SEC_SCOPE_DIMS_META)
+        if find(SEC_SCOPE_DIMS_META, &mr.dims_meta)?
+            && let Some(dims) = section_find(body, dir, SEC_SCOPE_DIMS_META)?
             && !read_dims_meta(mr, dims)?
         {
             return Ok(false);

@@ -296,8 +296,9 @@ impl<'r> DvWalk<'r> {
     }
 
     /// The directory entry of the granule of the last step, when the base has one.
-    pub(crate) fn entry(&self) -> Option<&CDvGranuleEntry> {
-        self.entry.and_then(|i| self.entries().ok()?.get(i))
+    pub(crate) fn entry(&self) -> Result<Option<&CDvGranuleEntry>, SiftError> {
+        let Some(i) = self.entry else { return Ok(None) };
+        Ok(self.entries()?.get(i))
     }
 
     /// The most granules the walk can name.

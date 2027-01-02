@@ -164,7 +164,7 @@ pub(crate) fn subtract_cells(
     if let Some(err) = failed {
         return Err(err);
     }
-    let Some(new_dist) = new_dist else {
+    let Some(new_dist) = new_dist? else {
         return Ok(false);
     };
     Ok(unsafe { pg_try_call(|| part_buf_append(patch_dist, &new_dist)) }? && encode_aos_cells(cd, &cells, raw_cells))

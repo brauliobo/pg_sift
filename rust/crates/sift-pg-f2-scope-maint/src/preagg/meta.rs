@@ -113,7 +113,12 @@ pub(crate) fn sift_preagg_cell_counts_serialize(pag_sec: &[u8], len_out: &mut u6
         let dir_bytes = (ng + 1) * 4;
         for k in 0..nc {
             let off = (hdr.cubes_off as usize) + k * cd_size;
-            let Ok(r_cd) = PreaggCubeDesc::decode(layout, &raw[off..off + cd_size]) else {
+            let mut r_cd = None;
+            sift_pg_base::pg::frame::global::result(|| {
+                r_cd = Some(PreaggCubeDesc::decode(layout, &raw[off..off + cd_size])?);
+                Ok(())
+            });
+            let Some(r_cd) = r_cd else {
                 return ptr::null_mut();
             };
             let gd = r_cd.gran_dir_off as usize;
@@ -124,7 +129,12 @@ pub(crate) fn sift_preagg_cell_counts_serialize(pag_sec: &[u8], len_out: &mut u6
                 let p0 = gd + g * 4;
                 let s0 = u32::from_le_bytes([raw[p0], raw[p0 + 1], raw[p0 + 2], raw[p0 + 3]]);
                 let s1 = u32::from_le_bytes([raw[p0 + 4], raw[p0 + 5], raw[p0 + 6], raw[p0 + 7]]);
-                let Ok(gc) = gran_cell_count(&r_cd, layout, raw, [s0, s1]) else {
+                let mut gc = None;
+                sift_pg_base::pg::frame::global::result(|| {
+                    gc = Some(gran_cell_count(&r_cd, layout, raw, [s0, s1])?);
+                    Ok(())
+                });
+                let Some(gc) = gc else {
                     return ptr::null_mut();
                 };
                 let c_gc = SiftPreaggGranCount {
@@ -276,7 +286,12 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
             if cd_off + cd_size > len {
                 return ptr::null_mut();
             }
-            let Ok(rcd) = PreaggCubeDesc::decode(layout, &raw[cd_off..cd_off + cd_size]) else {
+            let mut rcd = None;
+            sift_pg_base::pg::frame::global::result(|| {
+                rcd = Some(PreaggCubeDesc::decode(layout, &raw[cd_off..cd_off + cd_size])?);
+                Ok(())
+            });
+            let Some(rcd) = rcd else {
                 return ptr::null_mut();
             };
             if rcd.ndistinct > 0 || rcd.nsketches > 0 {

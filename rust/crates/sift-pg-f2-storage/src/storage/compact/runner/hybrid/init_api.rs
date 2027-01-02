@@ -252,7 +252,8 @@ pub(crate) fn init_inputs<'a>(
             };
             let key = &*(&raw const h.km).cast();
             let marks = read(SEC_KEY_MARKS)?
-                .and_then(|b| HeldKeyMarks::open(b, key, ng).ok())
+                .map(|b| HeldKeyMarks::open(b, key, ng))
+                .transpose()?
                 .filter(|m| m.get().is_some_and(|m| m.has_hi()))
                 .unwrap_or_else(HeldKeyMarks::new_zeroed);
             let tix = indexed(SEC_TID_INDEX, ng as usize * 24)?;

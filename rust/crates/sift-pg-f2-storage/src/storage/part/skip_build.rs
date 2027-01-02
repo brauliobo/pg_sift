@@ -191,23 +191,23 @@ fn bloom_granule(
     n: usize,
     bpk: u32,
     is_explicit: bool,
-) {
+) -> Result<(), sift_host::SiftError> {
     if !is_explicit && n < SKIP_FILTER_MIN_ROWS {
-        return;
+        return Ok(());
     }
     let nd = distinct_hashes(b, c, from, n, TAB_N);
     if nd == 0 {
-        return;
+        return Ok(());
     }
     let nb = sbbf_nblocks(nd as u32, bpk);
-    if let Ok(mut sbbf) = Sbbf::new(nb) {
-        for &h in &b.tab {
-            if h != 0 {
-                sbbf.insert_hash(h);
-            }
+    let mut sbbf = Sbbf::new(nb)?;
+    for &h in &b.tab {
+        if h != 0 {
+            sbbf.insert_hash(h);
         }
-        put_unsaturated(s, g, &sbbf.encode());
     }
+    put_unsaturated(s, g, &sbbf.encode());
+    Ok(())
 }
 fn distinct_trigrams(
     b: &mut Builder,
@@ -284,12 +284,11 @@ fn trigram_granule(
         return Ok(());
     }
     let nb = sbbf_nblocks(nt as u32, bpk).min(SKIP_TRIGRAM_MAX_BLOCKS);
-    if let Ok(mut sbbf) = Sbbf::new(nb) {
-        for &tri in &b.tris[..nt] {
-            sbbf.insert_hash(skip_hash_trigram(tri));
-        }
-        put_unsaturated(s, g, &sbbf.encode());
+    let mut sbbf = Sbbf::new(nb)?;
+    for &tri in &b.tris[..nt] {
+        sbbf.insert_hash(skip_hash_trigram(tri));
     }
+    put_unsaturated(s, g, &sbbf.encode());
     Ok(())
 }
 fn filter_build(
@@ -308,7 +307,7 @@ fn filter_build(
         let from = gstart[g] as usize;
         let n = (gstart[g + 1] - gstart[g]) as usize;
         if cd.kind == SkipKind::BloomSb {
-            bloom_granule(b, &mut s, g, col, from, n, bpk, cd.is_explicit);
+            bloom_granule(b, &mut s, g, col, from, n, bpk, cd.is_explicit)?;
         } else {
             trigram_granule(b, &mut s, g, col, from, n, bpk, cd.is_explicit)?;
         }

@@ -88,7 +88,7 @@ pub fn with_dv_image<T>(
         let mut g = <CDvGran as FromZeros>::new_zeroed();
         while w.next(&mut g)? {
             let dropped = gran_unabort(&mut g, &mut hc)?;
-            let whole = w.entry().filter(|_| !w.patched() && !dropped).copied();
+            let whole = w.entry()?.filter(|_| !w.patched() && !dropped).copied();
             unaborted |= dropped;
             if g.ndead > 0 {
                 slots[count].write(whole.map_or(ImageGran::Patch(g), ImageGran::Base));

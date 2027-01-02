@@ -341,17 +341,17 @@ fn decode_sparse_day_id(c: &mut crate::f2::cube::wire::WireCursor<'_>, first: bo
     i32::try_from(next).ok()
 }
 
-fn scan_l1_live_day_mask(bytes: &[u8], node_min_day: i32) -> u64 {
+fn scan_l1_live_day_mask(bytes: &[u8], node_min_day: i32) -> Result<u64, sift_host::SiftError> {
     use crate::f2::cube::abi::SiftScopeShapeC;
     use crate::f2::cube::dayblock_sparse::{read_day_block, sparse_read_day_inner, sparse_read_header_inner};
     use crate::f2::cube::wire::{WireCursor, wire_unzig};
     use sift_f2_cube::l1_dayindex::L1_DAYINDEX_SPAN_BITS;
 
     if bytes.is_empty() {
-        return 0;
+        return Ok(0);
     }
-    let Ok(Some((raw, is_sparse))) = read_day_block(bytes, true) else {
-        return u64::MAX;
+    let Some((raw, is_sparse)) = read_day_block(bytes, true)? else {
+        return Ok(u64::MAX);
     };
     let mask = {
         let mut c = WireCursor::new(&raw);
@@ -375,7 +375,7 @@ fn scan_l1_live_day_mask(bytes: &[u8], node_min_day: i32) -> u64 {
                         break;
                     }
                     acc |= 1u64 << (delta as u32);
-                    if !sparse_read_day_inner(&mut c, &sh, vf, day32, None).unwrap_or(false) {
+                    if !sparse_read_day_inner(&mut c, &sh, vf, day32, None)? {
                         acc = u64::MAX;
                         break;
                     }
@@ -405,19 +405,19 @@ fn scan_l1_live_day_mask(bytes: &[u8], node_min_day: i32) -> u64 {
         }
         acc
     };
-    mask
+    Ok(mask)
 }
 
-fn scan_l1_excl_day_bounds(bytes: &[u8]) -> (i32, i32) {
+fn scan_l1_excl_day_bounds(bytes: &[u8]) -> Result<(i32, i32), sift_host::SiftError> {
     use crate::f2::cube::dayblock_sparse::read_day_block;
     use crate::f2::cube::wire::{WireCursor, wire_unzig};
     use sift_f2_cube::l1_dayindex::{L1_DAYINDEX_EMPTY_EXCL_MAX, L1_DAYINDEX_EMPTY_EXCL_MIN};
 
     if bytes.is_empty() {
-        return (L1_DAYINDEX_EMPTY_EXCL_MIN, L1_DAYINDEX_EMPTY_EXCL_MAX);
+        return Ok((L1_DAYINDEX_EMPTY_EXCL_MIN, L1_DAYINDEX_EMPTY_EXCL_MAX));
     }
-    let Ok(Some((raw, _))) = read_day_block(bytes, false) else {
-        return (i32::MIN, i32::MAX);
+    let Some((raw, _)) = read_day_block(bytes, false)? else {
+        return Ok((i32::MIN, i32::MAX));
     };
     let bounds = {
         let mut c = WireCursor::new(&raw);
@@ -471,7 +471,7 @@ fn scan_l1_excl_day_bounds(bytes: &[u8]) -> (i32, i32) {
             }
         }
     };
-    bounds
+    Ok(bounds)
 }
 
 pub(in crate::cube) fn compute_l1_dayindex_entry(
@@ -506,7 +506,7 @@ pub(in crate::cube) fn compute_l1_dayindex_entry(
                 scan_l1_live_day_mask(
                     sift_pg_base::guard::opt_slice(day_ptr.cast(), d.day_len as usize),
                     sift_scope_day_of(d.time_min),
-                )
+                )?
             }
         };
         let (excl_day_min, excl_day_max) = if !has_excl {
@@ -515,7 +515,7 @@ pub(in crate::cube) fn compute_l1_dayindex_entry(
             (i32::MIN, i32::MAX)
         } else {
             let excl_ptr = unsafe { nr.block.add((d.excl_off - old_base) as usize) };
-            unsafe { scan_l1_excl_day_bounds(sift_pg_base::guard::opt_slice(excl_ptr.cast(), d.excl_len as usize)) }
+            unsafe { scan_l1_excl_day_bounds(sift_pg_base::guard::opt_slice(excl_ptr.cast(), d.excl_len as usize))? }
         };
         return Ok(L1DayIndexEntry { excl_day_min, excl_day_max, day_bits });
     }

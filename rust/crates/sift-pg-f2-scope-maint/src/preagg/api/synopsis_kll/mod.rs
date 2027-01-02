@@ -573,7 +573,12 @@ fn kll_fold_part(
         let at = sift_preagg_quantile_sketch_column(&pp_ref.cube[0], &pp_ref.sketches[0], leaf);
         let mut g0 = 0u32;
         let mut g1 = 0u32;
-        if at < 0 || !sift_preagg_quantile_granules(record, pp_ref.hdr.ngranules, &mut g0, &mut g1) {
+        if at < 0
+            || !sift_pg_base::pg::frame::global::result_out(false, |ok| {
+                *ok = sift_preagg_quantile_granules(record, pp_ref.hdr.ngranules, &mut g0, &mut g1)?;
+                Ok(())
+            })
+        {
             return false;
         }
         let cd = &pp_ref.cube[0];

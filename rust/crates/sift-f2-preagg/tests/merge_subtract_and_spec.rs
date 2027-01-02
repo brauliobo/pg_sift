@@ -70,7 +70,7 @@ fn subtract_per_fact_overflowing_float_mean() {
         0,
         |_| None,
     );
-    assert!(res.is_some(), "subtracting [1.5e308 x3] must not overflow");
+    assert!(res.expect("subtract_granule_cells ok").is_some(), "subtracting [1.5e308 x3] must not overflow");
     assert_eq!(cells[0].fact_count, 0);
     assert_eq!(cells[0].hdr.row_count, 0);
 }

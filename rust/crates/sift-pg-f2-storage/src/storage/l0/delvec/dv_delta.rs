@@ -309,14 +309,22 @@ fn bare_need(bytes: &[u8], kind: u16, ndead: u16, off: usize) -> u32 {
         _ => 0,
     }
 }
-pub(super) fn bare_rows(h: &CDvHeaderData, bytes: &[u8], grow: u32, nrows: u64, grows: &mut [u16]) -> bool {
+pub(super) fn bare_rows(
+    h: &CDvHeaderData,
+    bytes: &[u8],
+    grow: u32,
+    nrows: u64,
+    grows: &mut [u16],
+) -> Result<bool, SiftError> {
     let ng = grows.len();
     if h.ndirty_granules > h.ngranules {
-        return false;
+        return Ok(false);
     }
-    let Ok(off) = dv_entries_off(h, bytes) else { return false };
+    let off = dv_entries_off(h, bytes)?;
     let size = size_of::<CDvGranuleEntry>();
-    let Some(entries) = bytes.get(off..off + h.ndirty_granules as usize * size) else { return false };
+    let Some(entries) = bytes.get(off..off + h.ndirty_granules as usize * size) else {
+        return Ok(false);
+    };
     let needs = || {
         let mut previous = None;
         entries.chunks_exact(size).map(move |chunk| {
@@ -349,17 +357,17 @@ pub(super) fn bare_rows(h: &CDvHeaderData, bytes: &[u8], grow: u32, nrows: u64, 
             need == 0 || (need <= u32::from(grows[id]) && (!all || need == u32::from(grows[id])))
         })
     {
-        return true;
+        return Ok(true);
     }
     if !(1..=SIFT_GRANULE_ROWS as u32).contains(&grow) || nrows < ng as u64 || nrows > ng as u64 * grow as u64 {
-        return false;
+        return Ok(false);
     }
     let mut room = vec![1u8; ng];
     grows.fill(1);
     let mut sum = ng as u64;
     for (id, need, all) in needs() {
         if need == 0 || need > grow {
-            return false;
+            return Ok(false);
         }
         if all {
             room[id] = 0;
@@ -369,7 +377,7 @@ pub(super) fn bare_rows(h: &CDvHeaderData, bytes: &[u8], grow: u32, nrows: u64, 
             grows[id] = need as u16;
         }
         if sum > nrows {
-            return false;
+            return Ok(false);
         }
     }
     for g in 0..ng {
@@ -382,7 +390,7 @@ pub(super) fn bare_rows(h: &CDvHeaderData, bytes: &[u8], grow: u32, nrows: u64, 
             sum += add as u64;
         }
     }
-    sum == nrows
+    Ok(sum == nrows)
 }
 pub(super) fn dv_head_page(
     rel: &HostRel,

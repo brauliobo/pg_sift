@@ -352,7 +352,11 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
         Ok(total)
     }
 }
-pub(super) fn decode_entries(cs: &CScopeEmSpan, encoded: &[u8], entries: &mut [CSiftScopeEntityMonthEntry]) -> bool {
+pub(super) fn decode_entries(
+    cs: &CScopeEmSpan,
+    encoded: &[u8],
+    entries: &mut [CSiftScopeEntityMonthEntry],
+) -> Result<bool, sift_host::SiftError> {
     let span = ScopeEmSpan {
         raw_off: cs.raw_off,
         blob_off: cs.blob_off,
@@ -362,11 +366,9 @@ pub(super) fn decode_entries(cs: &CScopeEmSpan, encoded: &[u8], entries: &mut [C
         encoded_len: cs.encoded_len,
         entries: cs.entries,
     };
-    let Ok(decoded) = decode_em_span(&span, encoded) else {
-        return false;
-    };
+    let decoded = decode_em_span(&span, encoded)?;
     if entries.len() != decoded.len() {
-        return false;
+        return Ok(false);
     }
     for (entry, e) in entries.iter_mut().zip(decoded) {
         *entry = CSiftScopeEntityMonthEntry {
@@ -380,5 +382,5 @@ pub(super) fn decode_entries(cs: &CScopeEmSpan, encoded: &[u8], entries: &mut [C
             part_slot: e.part_slot,
         };
     }
-    true
+    Ok(true)
 }

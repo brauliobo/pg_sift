@@ -353,10 +353,10 @@ fn dv_fold_prepare<'a>(
                     if !w.next(&mut g)? {
                         break;
                     }
-                    let step = match w.entry().filter(|_| !w.patched()) {
+                    let step = w.entry().and_then(|e| match e.filter(|_| !w.patched()) {
                         Some(entry) => dvb_raw_impl(&mut builder, entry, w.base()),
                         None => dvb_gran_impl(&mut builder, &g),
-                    };
+                    });
 
                     sift_dv_gran_free(&mut g);
                     step?;
