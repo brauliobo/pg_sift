@@ -118,7 +118,11 @@ crate::scope::store::pg::pg_safe_fns! {
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_seg_corrupt(rel: *mut HostRel, part_gen: u64, msg: *const c_char) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::access::sift_f2s_pg_error_seg_corrupt(rel, msg.cast(), part_gen, err,));
     pub(crate) sift_pg_corrupt(rel: *mut HostRel, msg: *const c_char) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| crate::scope::store::pg::access::sift_f2s_pg_error_corrupt(rel, msg.cast(), err,));
-    pub(crate) sift_pg_damage_other_data(msg: *const c_char, hint: *const c_char) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::access::sift_f2s_pg_error_damage_other_data(msg.cast(), hint.cast(), err,));
+    pub(crate) sift_pg_damage_other_data(msg: *const c_char, hint: *const c_char) -> Result<(), sift_host::SiftError> => {
+        let m = if msg.is_null() { "" } else { unsafe { core::ffi::CStr::from_ptr(msg) }.to_str().unwrap_or("") };
+        let h = if hint.is_null() { "" } else { unsafe { core::ffi::CStr::from_ptr(hint) }.to_str().unwrap_or("") };
+        Err(if h.is_empty() { sift_host::SiftError::corrupt_other_data(m) } else { sift_host::SiftError::corrupt_other_data(m).with_hint(h) })
+    };
     pub(crate) sift_pg_invariant_fail(msg: *const c_char) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::access::sift_f2s_pg_error_invariant_fail(msg.cast(), err,));
     pub(crate) sift_pg_bad_opt_err(opt: *const c_char, val: *const c_char) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::access::sift_f2s_pg_error_bad_opt_err(opt.cast(), val.cast(), err,));
     pub(crate) sift_pg_unsupported_member_err(key_name: *const c_char, is_table: bool, rel: *mut HostRel) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::access::sift_f2s_pg_error_unsupported_member_err(key_name.cast(), rel, u64::from(is_table), err,));

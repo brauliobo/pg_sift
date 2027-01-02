@@ -54,7 +54,7 @@
 1	postgres/buf/page/track.c	RootTakeTid	1a70c8677141	C mirror
 1	postgres/buf/page/track.c	RootTrackTarget	fd76f5c2c693	C mirror
 1	postgres/buf/page/track.c	RootTrigger	13e326516e2c	C mirror
-1	postgres/buf/scope/options.c	CScopeReloptions	efaa0623b6a8	C mirror
+1	postgres/buf/derived/pack.c	CScopeReloptions	efaa0623b6a8	C mirror
 1	postgres/buf/wal/redo.c	CF2StatusFill	b9d6d4a28fcc	C mirror
 1	postgres/buf/tier/compact.c	CMaintQueue	dd7aa484394c	C mirror
 1	postgres/buf/tier/compact.c	CSiftCurl	9446f4110558	C mirror

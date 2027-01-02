@@ -219,7 +219,7 @@ enum Phase {
 }
 impl Phase {
     fn visit(self) {
-        unsafe { crate::scope::store::pg::sift_f2s_phase_visit(self as u32) }
+        crate::scope::store::pg::sift_f2s_phase_visit(self as u32)
     }
 }
 #[unsafe(no_mangle)]

@@ -2,10 +2,18 @@ use core::ffi::c_void;
 use sift_abi::handles::{SiftManifestRead, SiftPartReadPage, SiftPartitionEntry, SiftSecInput, SiftSpool};
 use sift_abi::{HostMemCtx, PgSharedFileSet, SiftErrBuf, SiftStatus};
 use sift_pg_sys::pg::FileSet;
+sift_pg_base::pg_try_status_fns! {
+    pub(super) sift_f2s_pg_gate_scope() => { #[cfg(feature = "testing")] sift_pg_base::pg::externs::sift_test_phase_wait(13); };
+    pub(super) sift_f2s_pg_gate_scope_lookup() => { #[cfg(feature = "testing")] sift_pg_base::pg::externs::sift_test_phase_wait(66); };
+    pub(super) sift_f2s_pg_gate_scope_handoff() => { #[cfg(feature = "testing")] sift_pg_base::pg::externs::sift_test_phase_wait(81); };
+    pub(super) sift_f2s_pg_gate_scope_handoff_end() => { #[cfg(feature = "testing")] sift_pg_base::pg::externs::sift_test_phase_wait(110); };
+    pub(super) sift_f2s_pg_gate_scope_next() => { #[cfg(feature = "testing")] sift_pg_base::pg::externs::sift_test_phase_wait(23); };
+    pub(super) sift_f2s_pg_gate_build_scan() => { #[cfg(feature = "testing")] sift_pg_base::pg::externs::sift_test_phase_wait(2); };
+    pub(super) sift_f2s_pg_gate_scope_deltas() => { #[cfg(feature = "testing")] sift_pg_base::pg::externs::sift_test_phase_wait(43); };
+}
 sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_error_seg_corrupt(p0: *mut sift_abi::HostRel, p1: *const core::ffi::c_char, u1: u64);
     pub(super) fn sift_f2s_pg_error_corrupt(p0: *mut sift_abi::HostRel, p1: *const core::ffi::c_char);
-    pub(super) fn sift_f2s_pg_error_damage_other_data(p0: *const core::ffi::c_char, p1: *const core::ffi::c_char);
     pub(super) fn sift_f2s_pg_error_invariant_fail(p0: *const core::ffi::c_char);
     pub(super) fn sift_f2s_pg_error_bad_opt_err(p0: *const core::ffi::c_char, p1: *const core::ffi::c_char);
     pub(super) fn sift_f2s_pg_error_unsupported_member_err(p0: *const core::ffi::c_char, p1: *mut sift_abi::HostRel, u1: u64);
@@ -18,13 +26,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_error_fileset_open_files(p0: *const core::ffi::c_char);
     pub(super) fn sift_f2s_pg_error_w5a_batch_alloc(u1: u64);
     pub(super) fn sift_f2s_pg_error_flip_page();
-    pub(super) fn sift_f2s_pg_gate_scope();
-    pub(super) fn sift_f2s_pg_gate_scope_lookup();
-    pub(super) fn sift_f2s_pg_gate_scope_handoff();
-    pub(super) fn sift_f2s_pg_gate_scope_handoff_end();
-    pub(super) fn sift_f2s_pg_gate_scope_next();
-    pub(super) fn sift_f2s_pg_gate_build_scan();
-    pub(super) fn sift_f2s_pg_gate_scope_deltas();
     pub(super) fn sift_f2s_pg_alloc_set_context_create_internal(p0: *mut HostMemCtx, p1: *const core::ffi::c_char, u1: u64, out_p2: *mut *mut HostMemCtx);
     pub(super) fn sift_f2s_pg_mem_allocset_exact_create(p0: *mut HostMemCtx, p1: *const core::ffi::c_char, out_p2: *mut *mut HostMemCtx);
     pub(super) fn sift_f2s_pg_cache_create_context_in(p0: *const core::ffi::c_char, out_p2: *mut *mut sift_abi::HostMemCtx);
