@@ -279,16 +279,15 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: &sift_abi::HostRel) {
                 return Ok(());
             }
             sift_pg_vml_ensure_hooks_try()?;
-            loop {
+            // sys_rel_gone can invalidate every lease again. Leave those notifications for the next open.
+            let pending = VM_LEASES.with(|cell| cell.borrow().stale.len());
+            for _ in 0..pending {
                 let stale = VM_LEASES.with(|cell| {
                     let mut st = cell.borrow_mut();
-                    while let Some(k) = st.stale.pop_front() {
-                        if let Some(l) = st.map.get_mut(&k) {
-                            l.stale = false;
-                            return Some((l.relid, l.loc));
-                        }
-                    }
-                    None
+                    let k = st.stale.pop_front()?;
+                    let l = st.map.get_mut(&k)?;
+                    l.stale = false;
+                    Some((l.relid, l.loc))
                 });
                 let Some((s_relid, s_loc)) = stale else {
                     break;
