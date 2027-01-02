@@ -20,7 +20,9 @@ use crate::preagg::source_preds::PlanPredQuery;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::PgList;
 use sift_f2_agg::map_preagg::contract_emit::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND};
+use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
@@ -91,7 +93,7 @@ pub(super) fn preopen_prep_rs(
         if cer.part_gen_cached != dgen {
             part_cache_drop_derived_rs(cer);
             sift_pg_map_mcxt_reset(cer.cx.cast::<sift_abi::HostMemCtx>().as_mut(), false);
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cer.cx.cast());
+            let _old_mcxt = PgMcxtGuard::switch(cer.cx.cast());
             let part =
                 sift_pg_map_part_open_desc(&*stored.index, &*ptr::addr_of!(rec.part).cast::<sift_abi::PgTupleDesc>())?;
             let counts = sift_pg_map_cell_counts_read(&*stored.index, &*part.cast::<sift_abi::handles::SiftPart>())?;
@@ -212,7 +214,7 @@ pub(crate) fn map_part_cache_at_rs(
         let ce = mr.part_cache.add(idx as usize);
         let cer = &mut *ce;
         if cer.cx.is_null() {
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mr.pcx.cast());
+            let _old_mcxt = PgMcxtGuard::switch(mr.pcx.cast());
             cer.stored = stored;
             cer.rej_cube = -1;
             cer.cx =
@@ -269,19 +271,13 @@ pub(crate) fn map_sort_stored_rs(
             cal_date_source: mr.cal_date_source,
             _pad2: [0; 7],
         };
-        stored_sort(
-            mr.stored.cast::<sift_abi::PgList>().as_mut(),
-            map_preagg_preferred(mr.run.spec()),
-            Some(heap),
-            base,
-            &req,
-        )
+        stored_sort(mr.stored.cast::<PgList>().as_mut(), map_preagg_preferred(mr.run.spec()), Some(heap), base, &req)
     }
 }
 pub(crate) fn map_bind_part_rs(mr: &mut CMapPreagg<'_>, o: &GranuleOffer<'_>) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let nstored = sift_pg_map_list_len(mr.stored.cast::<sift_abi::PgList>().as_ref())
-            + sift_pg_map_list_len(mr.lazy_stored.cast::<sift_abi::PgList>().as_ref());
+        let nstored = sift_pg_map_list_len(mr.stored.cast::<PgList>().as_ref())
+            + sift_pg_map_list_len(mr.lazy_stored.cast::<PgList>().as_ref());
         sift_pg_map_mcxt_reset(mr.pcx.cast::<sift_abi::HostMemCtx>().as_mut(), true);
         sift_pg_map_mcxt_reset(mr.bcx.cast::<sift_abi::HostMemCtx>().as_mut(), false);
         if nstored > 0 {
@@ -318,16 +314,14 @@ pub(crate) fn map_note_miss_rs(mr: &mut CMapPreagg<'_>, or: &GranuleOffer<'_>, m
         let no_stored = mr.stored.is_null() && mr.lazy_stored.is_null();
         let miss = miss.unwrap_or_else(|| {
             let veto = spec.derived_list_veto;
-            let slug = if no_stored
-                && !veto.is_null()
-                && sift_pg_map_veto_has_cost_exceeds(veto.cast::<sift_abi::PgList>().as_ref())
-            {
-                SLUG_COST_EXCEEDS
-            } else if patched {
-                SLUG_COL_DELTA
-            } else {
-                SLUG_NO_MATCHING_CUBE
-            };
+            let slug =
+                if no_stored && !veto.is_null() && sift_pg_map_veto_has_cost_exceeds(veto.cast::<PgList>().as_ref()) {
+                    SLUG_COST_EXCEEDS
+                } else if patched {
+                    SLUG_COL_DELTA
+                } else {
+                    SLUG_NO_MATCHING_CUBE
+                };
             Miss { slug, fixable: !patched }
         });
         mr.misses.note(or.rel(), miss);

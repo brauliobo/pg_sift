@@ -1,6 +1,8 @@
 use crate::leaf::ops::{sift_pg_map_inline_ok, sift_pg_map_rel_has_embedded_preagg};
 pub(crate) use crate::preagg::core::misses::Miss;
 use sift_abi::HostRel;
+use sift_abi::PgList;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -38,7 +40,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColValue;
 pub(super) const COST_MISS: Miss = Miss::lasting(SLUG_COST_EXCEEDS);
 fn has_viable_stored(m: &CMapPreagg<'_>, rej_mask: u64) -> bool {
     unsafe {
-        for (idx, st_ptr) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(m.stored.cast()).enumerate() {
+        for (idx, st_ptr) in list_iter_ptr::<CSiftPreaggStored>(m.stored.cast()).enumerate() {
             let st = &*st_ptr;
             if !st.rejected && (idx >= 64 || ((rej_mask >> (idx as u32)) & 1) == 0) {
                 return true;
@@ -294,9 +296,9 @@ fn bind_granule_rs(
             let mut fast_stored = None;
             if let Some(stored) = NonNull::new(mr.pb.stored) {
                 let fast_rej = if mr.pb.stored_idx >= 0
-                    && mr.pb.stored_idx < sift_pg_map_list_len(mr.stored.cast::<sift_abi::PgList>().as_ref())
+                    && mr.pb.stored_idx < sift_pg_map_list_len(mr.stored.cast::<PgList>().as_ref())
                 {
-                    (*sift_pg_map_list_nth(mr.stored.cast::<sift_abi::PgList>().as_ref(), mr.pb.stored_idx)
+                    (*sift_pg_map_list_nth(mr.stored.cast::<PgList>().as_ref(), mr.pb.stored_idx)
                         .as_ptr()
                         .cast::<CSiftPreaggStored>())
                     .rejected
@@ -325,16 +327,14 @@ fn bind_granule_rs(
                     *miss = Some(COST_MISS);
                 } else if brc == 1
                     && bind_payload_cb_rs(mr, or, Some(fast_stored.as_mut()), fast_idx, rec.as_ref(), None)?
-                    && map_try_bound_rs(mr, or, ptr::null_mut(), miss)?
+                    && map_try_bound_rs(mr, or, None, miss)?
                 {
                     return Ok(true);
                 }
             }
             let pass_start = if prefer_month { 0 } else { 1 };
             for pass in pass_start..2 {
-                for (cur_idx, st) in
-                    sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(mr.stored.cast()).enumerate()
-                {
+                for (cur_idx, st) in list_iter_ptr::<CSiftPreaggStored>(mr.stored.cast()).enumerate() {
                     let Some(mut st) = NonNull::new(st) else { continue };
                     let rej = st.as_ref().rejected;
                     let is_month =
@@ -379,7 +379,7 @@ fn bind_granule_rs(
                         Some(&mut incompat),
                     )?;
                     if bound_ok {
-                        if map_try_bound_rs(mr, or, ptr::null_mut(), miss)? {
+                        if map_try_bound_rs(mr, or, None, miss)? {
                             return Ok(true);
                         }
                         continue;
@@ -407,7 +407,7 @@ fn bind_granule_rs(
             let no_emb = or.desc().is_some_and(|d| d.level > 0)
                 || !sift_pg_map_rel_has_embedded_preagg(or.record().rel.as_ref());
             if map_bind_payload_rs(mr, or, ptr::null_mut(), -1, None, &mut emb_incompat)? {
-                return map_try_bound_rs(mr, or, ptr::null_mut(), miss);
+                return map_try_bound_rs(mr, or, None, miss);
             }
             if emb_incompat || (mr.pb.pp.is_null() && no_emb) {
                 mr.emb_checked = true;
@@ -422,7 +422,7 @@ fn bind_granule_rs(
             return Ok(false);
         }
         if map_bind_payload_rs(mr, or, ptr::null_mut(), -1, None, ptr::null_mut())? {
-            return map_try_bound_rs(mr, or, ptr::null_mut(), miss);
+            return map_try_bound_rs(mr, or, None, miss);
         }
         Ok(false)
     }
@@ -442,7 +442,7 @@ fn try_granule(mr: &mut CMapPreagg<'_>, o: &GranuleOffer<'_>) -> Result<bool, si
             mr.misses.note(o.rel(), Miss::fixable(SLUG_NO_MATCHING_CUBE));
             return Ok(false);
         }
-        let has_lazy = sift_pg_base::pg::ast::list_iter_ptr::<CMapLazyStored>(mr.lazy_stored.cast()).any(|cand_ptr| {
+        let has_lazy = list_iter_ptr::<CMapLazyStored>(mr.lazy_stored.cast()).any(|cand_ptr| {
             let cand = &*cand_ptr;
             !cand.opened && cand.rej_part_gen != part_gen
         });
@@ -453,9 +453,7 @@ fn try_granule(mr: &mut CMapPreagg<'_>, o: &GranuleOffer<'_>) -> Result<bool, si
             && ((ext_flags & SIFT_PART_EXT_PREAGG) == 0 || o.gd().is_none() || (gflags & SIFT_GDESC_HAS_PREAGG) == 0)
         {
             if !mr.run.spec().derived_list_veto.is_null()
-                && sift_pg_map_veto_has_cost_exceeds(
-                    mr.run.spec().derived_list_veto.cast::<sift_abi::PgList>().as_ref(),
-                )
+                && sift_pg_map_veto_has_cost_exceeds(mr.run.spec().derived_list_veto.cast::<PgList>().as_ref())
             {
                 mr.run.note_reason(SLUG_COST_EXCEEDS);
             }
@@ -468,7 +466,7 @@ fn try_granule(mr: &mut CMapPreagg<'_>, o: &GranuleOffer<'_>) -> Result<bool, si
             ok = bind_granule_rs(mr, o, &mut miss)?;
         } else {
             mr.preds_checked = false;
-            ok = map_try_bound_rs(mr, o, ptr::null_mut(), &mut miss)?;
+            ok = map_try_bound_rs(mr, o, None, &mut miss)?;
         }
         if !ok {
             map_note_miss_rs(mr, o, miss);
@@ -511,7 +509,7 @@ pub unsafe fn sift_rs_map_preagg_cover(
             &*u.host().cast(),
             snap.as_ref(),
             (*u.raw()).ps.router.cast::<sift_abi::handles::SiftScopeRouter>().as_ref(),
-            mr.stored.cast::<sift_abi::PgList>().as_ref(),
+            mr.stored.cast::<PgList>().as_ref(),
             |offer| try_granule(mr, offer),
         )
         .map(|coverage| coverage.map_or(empty, |c| (c.skip.as_ptr().cast_const(), c.count, c.plan.as_ptr().cast())))

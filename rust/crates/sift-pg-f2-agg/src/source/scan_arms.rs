@@ -25,6 +25,7 @@ use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseCohort;
 use sift_pg_agg_plan::plan::consts::SIFT_CLAUSE_MAX_PREDS;
 use sift_pg_base::abi::consts::{SPO_GT, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL};
 use sift_pg_base::abi::consts_shared::SPK_INT;
+use sift_pg_base::guard::copy_opt;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::gateway::palloc_aligned_in_checked;
 use sift_pg_base::pg::mem::alloc_typed;
@@ -84,7 +85,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
             let a = &*(ctx.cast::<ArmsCtx<'_>>());
             let scan = &mut *a.s.add(arm as usize);
             let Some(gate) = scan.gate else {
-                sift_pg_base::guard::copy_opt(live, out, VEC_WORDS);
+                copy_opt(live, out, VEC_WORDS);
                 return Ok(a.n_live);
             };
             let spec = &*scan.spec;
@@ -206,7 +207,7 @@ fn gate_pred_to_col(
         let Some(leaf) = crate::preagg::filter::zone::filter_pred_leaf(
             &*ptr::from_ref(spec).cast(),
             |att| first.get(att as usize).copied(),
-            crate::leaf::ops::schema_defs(ptr::from_ref(schema).cast()),
+            crate::leaf::ops::schema_defs(&*ptr::from_ref(schema).cast()),
             pred,
         ) else {
             return Ok(false);
@@ -295,7 +296,7 @@ fn arms_zones(
                     let grp = pred.group;
                     if grp == 0 {
                         let mut cp = CColPred::default();
-                        if gate_pred_to_col(&*core::ptr::from_ref(si.spec).cast(), first, schema, pred, &mut cp)? {
+                        if gate_pred_to_col(&*ptr::from_ref(si.spec).cast(), first, schema, pred, &mut cp)? {
                             pbuf.push(cp);
                         }
                         continue;
@@ -309,7 +310,7 @@ fn arms_zones(
                     for qp in preds {
                         if qp.group == grp {
                             let mut cp = CColPred::default();
-                            if gate_pred_to_col(&*core::ptr::from_ref(si.spec).cast(), first, schema, qp, &mut cp)? {
+                            if gate_pred_to_col(&*ptr::from_ref(si.spec).cast(), first, schema, qp, &mut cp)? {
                                 gbuf.push(cp);
                             } else {
                                 ok = false;
@@ -321,7 +322,7 @@ fn arms_zones(
                         let m = gbuf.len();
                         let gp = alloc_typed::<CColPred>(m, false)?;
                         let kids = alloc_typed::<CSiftColPrune>(m, true)?;
-                        sift_pg_base::guard::copy_opt(gbuf.as_ptr(), gp, m);
+                        copy_opt(gbuf.as_ptr(), gp, m);
                         for k in 0..m {
                             (*kids.add(k)).preds = gp.add(k);
                             (*kids.add(k)).npreds = 1;
@@ -338,7 +339,7 @@ fn arms_zones(
             }
             if np > 0 {
                 let ap = alloc_typed::<CColPred>(np, false)?;
-                sift_pg_base::guard::copy_opt(pbuf.as_ptr(), ap, np);
+                copy_opt(pbuf.as_ptr(), ap, np);
                 prune.preds = ap;
                 prune.npreds = np as c_int;
             }
@@ -346,10 +347,10 @@ fn arms_zones(
             if ntot > 0 {
                 let ak = alloc_typed::<CSiftColPrune>(ntot, false)?;
                 if nz > 0 {
-                    sift_pg_base::guard::copy_opt(az.as_ptr(), ak, nz);
+                    copy_opt(az.as_ptr(), ak, nz);
                 }
                 if nk > 0 {
-                    sift_pg_base::guard::copy_opt(kbuf.as_ptr(), ak.add(nz), nk);
+                    copy_opt(kbuf.as_ptr(), ak.add(nz), nk);
                 }
                 prune.kids = ak;
                 prune.nkids = ntot as c_int;
@@ -372,7 +373,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
     nkeys: c_int,
     snap: Option<&sift_abi::HostSnap>,
 ) -> Result<(), SiftError> {
-    let snapshot = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
+    let snapshot = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
     let agg_scan_arm = arms.cast::<CSiftAggScanArm>();
     unsafe {
         let heap = rows_rel.map_or(ptr::null_mut(), HostRel::as_ptr);
@@ -393,12 +394,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
         let mut total_cols = 0usize;
         for i in 0..narms {
             let arm_i = &*agg_scan_arm.add(i);
-            let state = CAggScan::init_at(
-                &mut *scans.add(i).cast(),
-                &*arm_i.spec.cast(),
-                core::ptr::NonNull::new(arm_i.stats),
-            )?;
-            state.group = core::ptr::NonNull::new(arm_i.group.cast());
+            let state =
+                CAggScan::init_at(&mut *scans.add(i).cast(), &*arm_i.spec.cast(), ptr::NonNull::new(arm_i.stats))?;
+            state.group = ptr::NonNull::new(arm_i.group.cast());
             state.gate = arm_i.gate.cast::<CSiftClause>().as_ref();
             state.shared_batch = narms > 1;
             state.is_table = is_table;
@@ -502,19 +500,18 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             let zones = arms_zones(&a, arms_slice, host, &*schema, first, &mut nzones)?;
             call_eb(|eb| {
                 sift_f2as_pg_agg_arms_scan_run(
-                    lead.cast(),
-                    cohort.cast(),
-                    heap,
-                    index,
-                    keys,
+                    &mut *lead,
+                    &*cohort.cast(),
+                    rows_rel,
+                    &*index,
+                    keys.as_mut(),
                     nkeys,
-                    snapshot,
-                    zones,
-                    nzones,
-                    dict_leaves.as_ptr(),
+                    snap,
+                    sift_pg_base::guard::opt_slice(zones, nzones.max(0) as usize),
+                    dict_leaves.first(),
                     &leaves,
                     nleaves,
-                    ptr::from_mut(&mut a).cast(),
+                    &mut a,
                     eb,
                 );
             })?;

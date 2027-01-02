@@ -2,6 +2,7 @@ use crate::consts::{F_LOWER_TEXT, NOT_EXPR};
 use crate::scan::fill::CAggScan;
 use crate::scan::fill::pg_scan::CF2ZoneClauseInfo;
 use core::ffi::{c_int, c_void};
+use sift_abi::PgNode;
 use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::pg::error::pg_try;
@@ -50,7 +51,7 @@ pub(crate) unsafe fn sift_pg_scan_prefetch_open(
     Ok((a.arg4.cast(), a.arg5.cast()))
 }
 
-fn fill_zvar(n: Option<&sift_abi::PgNode>, out: &mut CF2ZoneClauseInfo, idx: usize) {
+fn fill_zvar(n: Option<&PgNode>, out: &mut CF2ZoneClauseInfo, idx: usize) {
     let a = node_view(n, true);
     if a.kind == 1 {
         out.v_is[idx] = true;
@@ -61,9 +62,7 @@ fn fill_zvar(n: Option<&sift_abi::PgNode>, out: &mut CF2ZoneClauseInfo, idx: usi
     }
 }
 
-pub(crate) unsafe fn sift_pg_zones_unpack_clause(
-    clause: *const sift_abi::PgNode,
-) -> Result<CF2ZoneClauseInfo, SiftError> {
+pub(crate) unsafe fn sift_pg_zones_unpack_clause(clause: *const PgNode) -> Result<CF2ZoneClauseInfo, SiftError> {
     unsafe {
         let mut out = CF2ZoneClauseInfo::default();
         if clause.is_null() {
@@ -103,15 +102,15 @@ pub(crate) unsafe fn sift_pg_zones_unpack_clause(
                     pg_try(|eb| ge.call(eb))?;
                     ov.rhs_elem_type = ge.oid0;
                 }
-                fill_zvar(ov.lhs.cast::<sift_abi::PgNode>().as_ref(), ov, 0);
-                fill_zvar(ov.rhs.cast::<sift_abi::PgNode>().as_ref(), ov, 1);
+                fill_zvar(ov.lhs.cast::<PgNode>().as_ref(), ov, 0);
+                fill_zvar(ov.rhs.cast::<PgNode>().as_ref(), ov, 1);
                 for s in 0..if arr { 1 } else { 2 } {
                     let side = if s == 0 { ov.lhs } else { ov.rhs };
-                    let fu = node_view(side.cast::<sift_abi::PgNode>().as_ref(), false);
+                    let fu = node_view(side.cast::<PgNode>().as_ref(), false);
                     if fu.kind == 4 && fu.function_id == F_LOWER_TEXT && fu.count == 1 {
                         ov.lower_side = s + 1;
                         ov.lower_collid = fu.collation;
-                        fill_zvar(fu.first.cast::<sift_abi::PgNode>().as_ref(), ov, 0);
+                        fill_zvar(fu.first.cast::<PgNode>().as_ref(), ov, 0);
                         break;
                     }
                 }
@@ -119,10 +118,10 @@ pub(crate) unsafe fn sift_pg_zones_unpack_clause(
         } else if a.kind == 5 && !a.row_test {
             ov.kind = 3;
             ov.is_not_null = a.test_kind == 1;
-            fill_zvar(a.args.cast::<sift_abi::PgNode>().as_ref(), ov, 0);
+            fill_zvar(a.args.cast::<PgNode>().as_ref(), ov, 0);
         } else if a.kind == 6 && a.bool_op == NOT_EXPR && a.count == 1 {
             ov.kind = 4;
-            fill_zvar(a.first.cast::<sift_abi::PgNode>().as_ref(), ov, 0);
+            fill_zvar(a.first.cast::<PgNode>().as_ref(), ov, 0);
         } else {
             fill_zvar(clause.as_ref(), ov, 0);
             if ov.v_is[0] {

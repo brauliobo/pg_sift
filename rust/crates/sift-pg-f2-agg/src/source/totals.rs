@@ -15,6 +15,7 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_exec::group::cells::sift_rs_cells_update;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_col::host::types::CVariantExcSummary;
@@ -158,7 +159,7 @@ pub(crate) fn sift_agg_totals_begin(
                 if lf < 0 {
                     return Ok(false);
                 }
-                let k = sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf.max(0) as usize)
+                let k = opt_slice(tr.leaf, tr.nleaf.max(0) as usize)
                     .iter()
                     .position(|&x| x == lf)
                     .unwrap_or(tr.nleaf as usize);
@@ -221,7 +222,7 @@ fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool, SiftE
             .map(|section| (section, len))
         };
         let (sec, sec_len_v) = read_section(SEC_AGG_TOTALS)?;
-        let sec_bytes = sift_pg_base::guard::opt_slice(sec.cast::<u8>(), sec_len_v as usize);
+        let sec_bytes = opt_slice(sec.cast::<u8>(), sec_len_v as usize);
         let Some((hdr, cols)) = (!sec.is_null())
             .then(|| sift_pg_f2_storage::storage::part::agg_totals::sift_agg_totals_validate(sec_bytes, ng))
             .flatten()
@@ -333,7 +334,7 @@ pub fn sift_agg_totals_try_granule(t: Option<&mut SiftAggTotals>, o: &GranuleOff
         if or.has_patch() && tr.nleaf > 0 {
             let patch_bloom = or.patch_attnum_bloom();
             let mut agg_bloom = 0u64;
-            for &lf in sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf as usize) {
+            for &lf in opt_slice(tr.leaf, tr.nleaf as usize) {
                 if lf < 0 {
                     return Ok(false);
                 }
@@ -369,7 +370,7 @@ pub fn sift_agg_totals_try_granule(t: Option<&mut SiftAggTotals>, o: &GranuleOff
             return Ok(false);
         }
         let nrows = or.granule_rows();
-        for b in sift_pg_base::guard::opt_slice(tr.bind, tr.nleaf.max(0) as usize) {
+        for b in opt_slice(tr.bind, tr.nleaf.max(0) as usize) {
             let z = &*b.zones.add(or.g() as usize);
             if tr.nexc > 0 {
                 if sift_f2_exc_has(tr.exc.cast(), tr.nexc, or.g(), c_int::from(b.phys)) {
@@ -380,7 +381,7 @@ pub fn sift_agg_totals_try_granule(t: Option<&mut SiftAggTotals>, o: &GranuleOff
                 return Ok(false);
             }
         }
-        for (j, &kind) in sift_pg_base::guard::opt_slice(tr.agg_kinds, tr.naggs.max(0) as usize).iter().enumerate() {
+        for (j, &kind) in opt_slice(tr.agg_kinds, tr.naggs.max(0) as usize).iter().enumerate() {
             let mut acc = Acc::default();
             if kind == SAGG_COUNT_STAR {
                 acc.n = i64::from(nrows);

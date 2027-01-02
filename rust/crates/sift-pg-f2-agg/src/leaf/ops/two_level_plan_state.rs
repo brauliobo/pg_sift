@@ -1,8 +1,11 @@
 use crate::two::core::abi::CTwoPsStep;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgList;
+use sift_abi::PgNode;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::pg_special_vars;
 use sift_pg_f2_storage::storage::abi::consts::BTEQUAL_STRATEGY;
@@ -27,17 +30,15 @@ struct BVar {
     attno: i16,
     vartype: u32,
 }
-fn two_bvar(tl: Option<&sift_abi::PgList>, slot: i16) -> Result<Option<BVar>, SiftError> {
+fn two_bvar(tl: Option<&PgList>, slot: i16) -> Result<Option<BVar>, SiftError> {
     unsafe {
-        let mut te = leaf::primitives::GetTleByResno::new(
-            i32::from(slot),
-            tl.map_or(ptr::null_mut(), sift_abi::PgList::as_ptr).cast(),
-        );
+        let mut te =
+            leaf::primitives::GetTleByResno::new(i32::from(slot), tl.map_or(ptr::null_mut(), PgList::as_ptr).cast());
         pg_try(|eb| te.call(eb))?;
         if te.arg0.is_null() {
             return Ok(None);
         }
-        let nu = node_view(te.arg0.cast::<sift_abi::PgNode>().as_ref(), false);
+        let nu = node_view(te.arg0.cast::<PgNode>().as_ref(), false);
         Ok(if nu.kind == 1 && nu.levels_up == 0 && nu.unextended {
             Some(BVar { varno: nu.varno, attno: nu.attno as i16, vartype: nu.type_id })
         } else {
@@ -47,12 +48,12 @@ fn two_bvar(tl: Option<&sift_abi::PgList>, slot: i16) -> Result<Option<BVar>, Si
 }
 fn two_op_pk(
     opno: u32,
-    l: &sift_abi::PgNode,
-    r: &sift_abi::PgNode,
+    l: &PgNode,
+    r: &PgNode,
     relid: i32,
     pk: i16,
     pl_kind: u32,
-    indextlist: Option<&sift_abi::PgList>,
+    indextlist: Option<&PgList>,
     pli: Option<&sift_pg_sys::pg::ParamListInfoData>,
     paramno: c_int,
     val_out: &mut i64,
@@ -105,23 +106,23 @@ fn two_op_pk(
     }
 }
 fn two_quals_pk(
-    quals: Option<&sift_abi::PgList>,
+    quals: Option<&PgList>,
     relid: i32,
     pk: i16,
     pl_kind: u32,
-    indextlist: Option<&sift_abi::PgList>,
+    indextlist: Option<&PgList>,
     pli: Option<&sift_pg_sys::pg::ParamListInfoData>,
     paramno: c_int,
     val_out: &mut i64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let q_ptr = quals.map_or(ptr::null_mut(), sift_abi::PgList::as_ptr);
-        for qual in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(q_ptr.cast()) {
-            let qu = node_view(qual.cast::<sift_abi::PgNode>().as_ref(), false);
+        let q_ptr = quals.map_or(ptr::null_mut(), PgList::as_ptr);
+        for qual in list_iter_ptr::<c_void>(q_ptr.cast()) {
+            let qu = node_view(qual.cast::<PgNode>().as_ref(), false);
             if qu.kind == 3
                 && qu.count == 2
                 && let (Some(first), Some(second)) =
-                    (qu.first.cast::<sift_abi::PgNode>().as_ref(), qu.second.cast::<sift_abi::PgNode>().as_ref())
+                    (qu.first.cast::<PgNode>().as_ref(), qu.second.cast::<PgNode>().as_ref())
                 && (two_op_pk(qu.operator_id, first, second, relid, pk, pl_kind, indextlist, pli, paramno, val_out)?
                     || two_op_pk(qu.operator_id, second, first, relid, pk, pl_kind, indextlist, pli, paramno, val_out)?)
             {
@@ -162,14 +163,14 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             ov.nplans = nplans;
             return Ok(());
         }
-        let mut p = match two_bvar(tlist.cast::<sift_abi::PgList>().as_ref(), pslot)? {
+        let mut p = match two_bvar(tlist.cast::<PgList>().as_ref(), pslot)? {
             Some(v) => v,
             None => return Ok(()),
         };
         let mut k = if pk_mode {
             p
         } else {
-            match two_bvar(tlist.cast::<sift_abi::PgList>().as_ref(), kslot)? {
+            match two_bvar(tlist.cast::<PgList>().as_ref(), kslot)? {
                 Some(v) => v,
                 None => return Ok(()),
             }
@@ -186,7 +187,7 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
                 ov.kind = 3;
                 ov.child = inner_ps.cast();
                 ov.next_p = p.attno;
-                for extra in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(extra_list.cast()) {
+                for extra in list_iter_ptr::<c_void>(extra_list.cast()) {
                     let mut nl = leaf::custom_scan::Paramno::new(2, extra.cast());
                     pg_try(|eb| nl.call(eb))?;
                     if nl.flag0 && nl.index1 == outer_var && nl.index2 == i32::from(k.attno) && ov.nparams < 16 {
@@ -197,13 +198,13 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             } else if (k.varno == outer_var && p.varno == inner_var) || (k.varno == inner_var && p.varno == outer_var) {
                 let pc = if p.varno == outer_var { outer_ps } else { inner_ps };
                 if !pc.is_null() && pl_kind == 2 {
-                    for extra in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(extra_list.cast()) {
-                        let qu = node_view(extra.cast::<sift_abi::PgNode>().as_ref(), false);
+                    for extra in list_iter_ptr::<c_void>(extra_list.cast()) {
+                        let qu = node_view(extra.cast::<PgNode>().as_ref(), false);
                         if qu.kind != 3 || qu.count != 2 {
                             continue;
                         }
-                        let va = node_view(qu.first.cast::<sift_abi::PgNode>().as_ref(), true);
-                        let vb = node_view(qu.second.cast::<sift_abi::PgNode>().as_ref(), true);
+                        let va = node_view(qu.first.cast::<PgNode>().as_ref(), true);
+                        let vb = node_view(qu.second.cast::<PgNode>().as_ref(), true);
                         if va.kind != 1
                             || vb.kind != 1
                             || va.levels_up != 0
@@ -245,14 +246,14 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             return Ok(());
         }
         if ps_kind == 3 && p.varno == index_var {
-            let pv = match two_bvar(extra_list.cast::<sift_abi::PgList>().as_ref(), p.attno)? {
+            let pv = match two_bvar(extra_list.cast::<PgList>().as_ref(), p.attno)? {
                 Some(v) => v,
                 None => return Ok(()),
             };
             let kv = if pk_mode {
                 pv
             } else {
-                match two_bvar(extra_list.cast::<sift_abi::PgList>().as_ref(), k.attno)? {
+                match two_bvar(extra_list.cast::<PgList>().as_ref(), k.attno)? {
                     Some(v) => v,
                     None => return Ok(()),
                 }
@@ -275,14 +276,14 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             p = pv;
         }
         if ps_kind == 4 && p.varno == index_var {
-            p = match two_bvar(extra_list.cast::<sift_abi::PgList>().as_ref(), p.attno)? {
+            p = match two_bvar(extra_list.cast::<PgList>().as_ref(), p.attno)? {
                 Some(v) => v,
                 None => return Ok(()),
             };
             k = if pk_mode {
                 p
             } else {
-                match two_bvar(extra_list.cast::<sift_abi::PgList>().as_ref(), k.attno)? {
+                match two_bvar(extra_list.cast::<PgList>().as_ref(), k.attno)? {
                     Some(v) => v,
                     None => return Ok(()),
                 }
@@ -305,14 +306,14 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             }
             return Ok(());
         }
-        let indextl = (pl_kind == 4).then(|| extra_list.cast::<sift_abi::PgList>().as_ref()).flatten();
+        let indextl = (pl_kind == 4).then(|| extra_list.cast::<PgList>().as_ref()).flatten();
         let pli_ref = pli.cast::<sift_pg_sys::pg::ParamListInfoData>().as_ref();
         let mut pk_val = 0i64;
         let lists = [Some(qual), matches!(pl_kind, 3 | 4 | 5).then_some(scan_q1), (pl_kind == 4).then_some(scan_q2)];
         let mut hit = false;
         for q in lists.into_iter().flatten() {
             if two_quals_pk(
-                q.cast::<sift_abi::PgList>().as_ref(),
+                q.cast::<PgList>().as_ref(),
                 p.varno,
                 entity_pk_attnum,
                 pl_kind,

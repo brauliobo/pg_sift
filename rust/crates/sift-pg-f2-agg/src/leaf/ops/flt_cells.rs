@@ -77,8 +77,8 @@ pub(crate) fn sift_f2e_pg_fcols_alloc_init(
 ///
 /// # Safety
 /// `schema` is valid for `'a`.
-pub(crate) unsafe fn schema_defs<'a>(schema: *const SiftColSchema) -> &'a [SiftColDef] {
-    unsafe { &*schema }.cols()
+pub(crate) fn schema_defs<'a>(schema: &'a SiftColSchema) -> &'a [SiftColDef] {
+    schema.cols()
 }
 
 pub(crate) fn sift_f2e_pg_col_def_flags(d: &SiftColDef, is_wide_out: &mut bool, has_path_out: &mut bool) {
@@ -189,7 +189,7 @@ pub(crate) fn sift_f2e_pg_residual_sample_frac(
             ) {
                 let mut sm = primitives::F2StoreOpen { flag0: true, arg0: base.cast(), ..Default::default() };
                 pg_try(|eb| sm.call(eb))?;
-                let defs = schema_defs(sm.arg1.cast());
+                let defs = schema_defs(&*sm.arg1.cast());
                 let store_m = ptr::from_ref(store).cast_mut();
                 for (p, part_e) in plan.partitions().iter().enumerate() {
                     if sampled >= 64 {

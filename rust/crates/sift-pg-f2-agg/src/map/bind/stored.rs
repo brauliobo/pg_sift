@@ -19,6 +19,7 @@ use crate::preagg::source_preds::PlanPredQuery;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::agg::SAGG_COUNT;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
@@ -30,6 +31,7 @@ use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::consts::{SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART};
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
@@ -74,11 +76,11 @@ fn open_and_append_stored(
             heap,
             base,
             oid,
-            mr.run.spec().fact_quals.cast::<sift_abi::PgList>().as_ref(),
+            mr.run.spec().fact_quals.cast::<PgList>().as_ref(),
             group_leaf,
         )?;
         if opened {
-            mr.stored = sift_pg_map_list_append(mr.stored.cast(), st_p.cast())?.cast();
+            mr.stored = sift_pg_map_list_append(mr.stored.cast::<PgList>().as_mut(), &mut *st_p)?.cast();
         } else {
             crate::common::host_free_ptr(st_p);
         }
@@ -126,7 +128,7 @@ fn cached_map_preagg_spec_rs(
     heap: &HostRel,
     base: &sift_abi::HostRel,
     oid: u32,
-    fact_quals: Option<&sift_abi::PgList>,
+    fact_quals: Option<&PgList>,
     schema: Option<&CSiftColSchema>,
     preds: &[SiftColPred],
     group_leaf_out: &mut c_int,
@@ -134,71 +136,65 @@ fn cached_map_preagg_spec_rs(
     layout_out: &mut CSiftPreaggBindLayout,
     implied_out: &mut *mut sift_abi::PgBitmapset,
 ) -> Result<bool, sift_host::SiftError> {
-    let fact_quals = fact_quals.map_or(ptr::null(), ptr::from_ref).cast::<c_void>();
-    let npred = preds.len() as c_int;
-    let preds = if preds.is_empty() { ptr::null() } else { preds.as_ptr() };
-    unsafe {
-        *implied_out = ptr::null_mut();
-        let mut base_oid = 0u32;
-        let mut inval = 0u64;
-        let mut cid = 0u32;
-        sift_pg_map_spec_probe_meta(base, &mut base_oid, &mut inval, &mut cid);
-        let mut gran_u = SIFT_PREAGG_PART;
-        let hit = spec_ring_get_rs(oid, base_oid, inval, cid, group_leaf_out, &mut gran_u, Some(layout_out));
-        if hit != 0 {
-            if hit > 0 {
-                *gran_out = gran_u;
-            }
-            return Ok(hit > 0);
+    *implied_out = ptr::null_mut();
+    let mut base_oid = 0u32;
+    let mut inval = 0u64;
+    let mut cid = 0u32;
+    sift_pg_map_spec_probe_meta(base, &mut base_oid, &mut inval, &mut cid);
+    let mut gran_u = SIFT_PREAGG_PART;
+    let hit = spec_ring_get_rs(oid, base_oid, inval, cid, group_leaf_out, &mut gran_u, Some(layout_out));
+    if hit != 0 {
+        if hit > 0 {
+            *gran_out = gran_u;
         }
-        let mut busy = false;
-        let mut has_pred = false;
-        let mut group_leaf = -1;
-        let mut layout: CSiftPreaggBindLayout = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut implied = ptr::null_mut();
-        let ok = sift_pg_map_probe_preagg_index(
-            heap.as_ptr().cast(),
-            base.as_ptr().cast(),
-            oid,
-            base_oid,
-            fact_quals,
-            schema.map_or(ptr::null(), ptr::from_ref),
-            preds,
-            npred,
-            &mut busy,
-            &mut has_pred,
-            &mut group_leaf,
-            &mut gran_u,
-            &mut layout,
-            &mut implied,
-        )?;
-        if busy {
-            return Ok(false);
-        }
-        if !has_pred {
-            spec_ring_put_rs(oid, base_oid, inval, cid, ok, group_leaf, gran_u, Some(&layout));
-        }
-        if !ok {
-            return Ok(false);
-        }
-        *group_leaf_out = group_leaf;
-        *gran_out = gran_u;
-        *layout_out = layout;
-        *implied_out = implied;
-        Ok(true)
+        return Ok(hit > 0);
     }
+    let mut busy = false;
+    let mut has_pred = false;
+    let mut group_leaf = -1;
+    let mut layout: CSiftPreaggBindLayout = FromZeros::new_zeroed();
+    let mut implied = ptr::null_mut();
+    let ok = sift_pg_map_probe_preagg_index(
+        heap,
+        base,
+        oid,
+        base_oid,
+        fact_quals,
+        schema,
+        preds,
+        &mut busy,
+        &mut has_pred,
+        &mut group_leaf,
+        &mut gran_u,
+        &mut layout,
+        &mut implied,
+    )?;
+    if busy {
+        return Ok(false);
+    }
+    if !has_pred {
+        spec_ring_put_rs(oid, base_oid, inval, cid, ok, group_leaf, gran_u, Some(&layout));
+    }
+    if !ok {
+        return Ok(false);
+    }
+    *group_leaf_out = group_leaf;
+    *gran_out = gran_u;
+    *layout_out = layout;
+    *implied_out = implied;
+    Ok(true)
 }
 pub(crate) fn map_preagg_oid_matches_group_leaf(
     heap: &HostRel,
     base: &sift_abi::HostRel,
     oid: u32,
-    fact_quals: Option<&sift_abi::PgList>,
+    fact_quals: Option<&PgList>,
     schema: &CSiftColSchema,
     want_group_leaf: c_int,
 ) -> Result<bool, sift_host::SiftError> {
     let mut cand_group_leaf = -1;
     let mut gran = SIFT_PREAGG_PART;
-    let mut layout: CSiftPreaggBindLayout = sift_pg_base::zero::FromZeros::new_zeroed();
+    let mut layout: CSiftPreaggBindLayout = FromZeros::new_zeroed();
     let mut implied = ptr::null_mut();
     let ok = cached_map_preagg_spec_rs(
         heap,
@@ -227,7 +223,7 @@ pub(crate) fn map_open_stored_rs(mr: &mut CMapPreagg<'_>) -> Result<(), sift_hos
         let noids = sift_pg_map_stored_candidates(
             &*heap,
             map_preagg_preferred(mr.run.spec()),
-            mr.run.spec().derived_list_veto.cast::<sift_abi::PgList>().as_ref(),
+            mr.run.spec().derived_list_veto.cast::<PgList>().as_ref(),
             &mut oids,
         )?;
         if noids <= 0 {
@@ -236,13 +232,13 @@ pub(crate) fn map_open_stored_rs(mr: &mut CMapPreagg<'_>) -> Result<(), sift_hos
         for &oid in &oids[..noids as usize] {
             let mut cand_group_leaf = -1;
             let mut gran = SIFT_PREAGG_PART;
-            let mut layout: CSiftPreaggBindLayout = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut layout: CSiftPreaggBindLayout = FromZeros::new_zeroed();
             let mut implied = ptr::null_mut();
             if !cached_map_preagg_spec_rs(
                 &*heap.cast(),
                 &*base.cast(),
                 oid,
-                mr.run.spec().fact_quals.cast::<sift_abi::PgList>().as_ref(),
+                mr.run.spec().fact_quals.cast::<PgList>().as_ref(),
                 schema.as_ref(),
                 u.preds(),
                 &mut cand_group_leaf,
@@ -253,7 +249,7 @@ pub(crate) fn map_open_stored_rs(mr: &mut CMapPreagg<'_>) -> Result<(), sift_hos
                 continue;
             }
             if (group_leaf >= 0 && cand_group_leaf != group_leaf)
-                || !map_layout_req_dims_ok_rs(mr.run.spec(), base.cast(), schema.as_ref(), &layout)?
+                || !map_layout_req_dims_ok_rs(Some(mr.run.spec()), &*base, schema.as_ref(), &layout)?
             {
                 sift_pg_map_bms_free(implied);
                 continue;
@@ -267,7 +263,7 @@ pub(crate) fn map_open_stored_rs(mr: &mut CMapPreagg<'_>) -> Result<(), sift_hos
                 (*cand).oid = oid;
                 (*cand).plan_layout = layout;
                 (*cand).implied = implied;
-                mr.lazy_stored = sift_pg_map_list_append(mr.lazy_stored.cast(), cand.cast())?.cast();
+                mr.lazy_stored = sift_pg_map_list_append(mr.lazy_stored.cast::<PgList>().as_mut(), &mut *cand)?.cast();
                 mr.stored_granules = true;
                 continue;
             }
@@ -354,11 +350,11 @@ pub(crate) fn map_list_lookup_init_rs(
                 return Ok(false);
             }
         }
-        let mut ext: CSiftTwoExtPlan = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut ext: CSiftTwoExtPlan = FromZeros::new_zeroed();
         ext.dead_left_dim = -1;
         ext.mapping_entity_dim = -1;
         ext.mapped_raw_leaf = -1;
-        ext.njexpr = sift_pg_map_list_len(xr.jexpr.cast::<sift_abi::PgList>().as_ref());
+        ext.njexpr = sift_pg_map_list_len(xr.jexpr.cast::<PgList>().as_ref());
         if ext.njexpr > SIFT_AGG_MAX_KEYS as c_int {
             return Ok(false);
         }

@@ -2,6 +2,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::leaf;
 pub unsafe fn sift_rs_map_month_day_pair(
@@ -44,7 +45,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
         let group_leaf = (&*spec_ref.ext).elem.group_leaf;
         let mut month_oid = 0u32;
         let mut day_oid = 0u32;
-        for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(indexes.cast()) {
+        for ix in list_iter_ptr::<c_void>(indexes.cast()) {
             if month_oid != 0 && day_oid != 0 {
                 break;
             }
@@ -88,12 +89,9 @@ pub unsafe fn sift_rs_map_month_day_pair(
                 }
             }
             let mut kept: *mut c_void = ptr::null_mut();
-            for entry in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vl.cast()) {
+            for entry in list_iter_ptr::<c_void>(vl.cast()) {
                 let mut iv = leaf::primitives::IntVal::new(
-                    (sift_pg_base::pg::ast::list_iter_ptr::<c_void>(entry.cast()))
-                        .next()
-                        .unwrap_or(ptr::null_mut())
-                        .cast(),
+                    (list_iter_ptr::<c_void>(entry.cast())).next().unwrap_or(ptr::null_mut()).cast(),
                 );
                 pg_try(|eb| iv.call(eb))?;
                 let oid = iv.index0 as u32;

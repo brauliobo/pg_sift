@@ -499,13 +499,21 @@ pub unsafe extern "C" fn sift_r3_rs_cb_dispatch(
         }
     }
 }
-pub(crate) unsafe fn staged_deletions(
-    rel: *mut sift_abi::HostRel,
-    snap: *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+pub(crate) fn staged_deletions(
+    rel: &sift_abi::HostRel,
+    snap: Option<&sift_abi::HostSnap>,
+    err: &mut SiftErrBuf,
 ) -> Option<(i32, *mut c_void)> {
     let mut rows = ptr::null_mut();
     let mut count = 0;
-    let status = unsafe { crate::leaf::pg_req::scan::sift_pg_f2scan_stage_dead(rel, &mut rows, snap, &mut count, err) };
+    let status = unsafe {
+        crate::leaf::pg_req::scan::sift_pg_f2scan_stage_dead(
+            rel.as_ptr(),
+            &mut rows,
+            snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+            &mut count,
+            err,
+        )
+    };
     (status == SiftStatus::Ok).then_some((count, rows.cast()))
 }

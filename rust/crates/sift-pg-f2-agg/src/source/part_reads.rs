@@ -11,6 +11,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_exec::scan::vet::{SIFT_VET_L0_SLAB, SIFT_VET_UNSETTLED};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_f2_storage::storage::abi::granule::CZone;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartitionEntry};
@@ -84,7 +85,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
         let words = rn.div_ceil(64) + 1;
         let live = alloc_typed::<u64>(words, false)?;
         read_live_rows_impl(
-            sift_pg_base::guard::opt_slice_mut(live, ((r.n).max(0) as usize).div_ceil(64)),
+            opt_slice_mut(live, ((r.n).max(0) as usize).div_ceil(64)),
             r.n,
             None,
             px.as_ref(),
@@ -134,7 +135,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_vet(
                 &mut c.vet,
                 sift_pg_base::guard::opt_slice(tid, n_u),
                 why,
-                sift_pg_base::guard::opt_slice_mut(mask, n_u.div_ceil(64)),
+                opt_slice_mut(mask, n_u.div_ceil(64)),
                 eb,
             )
         })
@@ -167,8 +168,8 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_fetch(
                 &mut *(&raw mut c.vet).cast(),
                 addr,
                 sift_pg_base::guard::opt_slice(attnos, n_u),
-                sift_pg_base::guard::opt_slice_mut(values, n_u),
-                sift_pg_base::guard::opt_slice_mut(isnull, n_u),
+                opt_slice_mut(values, n_u),
+                opt_slice_mut(isnull, n_u),
                 eb,
             )
         })

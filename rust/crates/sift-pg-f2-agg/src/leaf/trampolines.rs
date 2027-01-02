@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
                 groups,
                 input_rows,
                 &mut *path.cast(),
-                scale_out,
+                scale_out.as_mut(),
             )
         })
     }
@@ -61,12 +61,12 @@ pub unsafe extern "C" fn sift_agg_preagg_map_injective(
         pg_global::result(|| {
             r = sift_r3_rs_agg_preagg_map_injective(
                 &*spec.cast(),
-                em.cast(),
-                eev.cast(),
-                pipe.cast(),
+                &mut *em,
+                eev.as_mut(),
+                &*pipe,
                 &*dict,
                 pcx.as_ref(),
-                keep,
+                sift_pg_base::guard::opt_slice_mut(keep, sift_vec::VEC_WORDS + 1),
             )?;
             Ok(())
         });

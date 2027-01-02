@@ -79,7 +79,7 @@ pub unsafe fn sift_r3_pg_mcxt_create(
     name: *const c_char,
     err: &mut SiftErrBuf,
 ) -> *mut HostMemCtx {
-    let mut r_ptr2 = core::ptr::null_mut();
+    let mut r_ptr2 = ptr::null_mut();
     let _ = unsafe { scan::sift_pg_f2scan_mem_allocset_create(parent.cast(), host_arg(name), &raw mut r_ptr2, err) };
     r_ptr2.cast()
 }
@@ -149,7 +149,7 @@ pub unsafe fn sift_f2as_pg_pfree(ptr_v: *mut c_void) {
 }
 /* ---- Core rel/store/stage/pin/cdi/granule/slab/scan leaves ---- */
 pub unsafe fn sift_f2as_pg_f2_rel(rel: *mut HostRel, err: *mut SiftErrBuf) -> *const CSiftF2Rel {
-    let mut r_ptr1 = core::ptr::null_mut();
+    let mut r_ptr1 = ptr::null_mut();
     let _ = unsafe { scan::sift_pg_f2scan_f2_rel(rel.cast(), &raw mut r_ptr1, err) };
     r_ptr1.cast()
 }
@@ -159,12 +159,12 @@ pub unsafe fn sift_f2as_pg_col_rel(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> *const c_void {
-    let mut r_ptr1 = core::ptr::null_mut();
+    let mut r_ptr1 = ptr::null_mut();
     let _ = unsafe { scan::sift_pg_f2scan_col_rel_private(rel.cast(), &raw mut r_ptr1, cx.cast(), priv_copy, err) };
     r_ptr1.cast()
 }
 pub unsafe fn sift_f2as_pg_store_open(rel: *mut HostRel, err: *mut SiftErrBuf) -> *mut CSiftF2Store {
-    let mut r_ptr1 = core::ptr::null_mut();
+    let mut r_ptr1 = ptr::null_mut();
     let _ = unsafe { scan::sift_pg_f2scan_f2_store_open(rel.cast(), &raw mut r_ptr1, err) };
     r_ptr1.cast()
 }
@@ -200,10 +200,10 @@ pub unsafe fn sift_f2as_pg_stage_plan_init(
         if scan::sift_pg_f2scan_stage_flush(rel.cast(), err) != SiftStatus::Ok {
             return;
         }
-        let Some((nstaged, staged)) = crate::leaf::pg_req::staged_deletions(rel.cast(), snap.cast(), err) else {
+        let Some((nstaged, staged)) = crate::leaf::pg_req::staged_deletions(&*rel, snap.as_ref(), &mut *err) else {
             return;
         };
-        let mut sr_ptr1 = core::ptr::null_mut();
+        let mut sr_ptr1 = ptr::null_mut();
         if scan::sift_pg_f2scan_f2_staged_index(staged.cast(), &raw mut sr_ptr1, nstaged, err) != SiftStatus::Ok {
             return;
         }
@@ -227,7 +227,7 @@ pub unsafe fn sift_f2as_pg_pending_head(
     staged: *const c_void,
     err: *mut SiftErrBuf,
 ) -> *mut sift_abi::HostPendingIndex {
-    let mut r_ptr3 = core::ptr::null_mut();
+    let mut r_ptr3 = ptr::null_mut();
     let _ = unsafe {
         scan::sift_pg_f2scan_tbl_f2_pending_index_head(
             rel.cast(),
@@ -250,7 +250,7 @@ pub unsafe fn sift_f2as_pg_pin_open(
     hold: bool,
     err: *mut SiftErrBuf,
 ) -> *mut CSiftF2PartPin {
-    let mut r_ptr3 = core::ptr::null_mut();
+    let mut r_ptr3 = ptr::null_mut();
     let _ = unsafe {
         scan::sift_pg_f2scan_f2_scan_pin(
             rel.cast(),
@@ -287,9 +287,9 @@ pub fn sift_f2as_pg_f2agg_pin_attach<P>(
         {
             return;
         }
-        let cb = &raw mut part.pin_cb;
+        let cb = &mut part.pin_cb;
         init_scan_callback(cb, cbs_main()[7], ptr::from_mut(p).cast());
-        sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(cx, cb.cast());
+        sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(cx, ptr::from_mut(cb).cast());
     }
 }
 pub unsafe fn sift_f2as_pg_pin_aux(
@@ -301,15 +301,15 @@ pub unsafe fn sift_f2as_pg_pin_aux(
 ) -> *const c_void {
     unsafe {
         try_pg_or(err, ptr::null(), || match kind {
-            0 => sift_f2_pin_dv(&*rel, &*pin.cast()).map_or(core::ptr::null(), |dv| core::ptr::from_ref(dv).cast()),
+            0 => sift_f2_pin_dv(&*rel, &*pin.cast()).map_or(ptr::null(), |dv| ptr::from_ref(dv).cast()),
             1 => sift_f2_pin_dv_granule(rel, pin.cast(), arg).cast(),
             2 => sift_f2_pin_tidx(rel, pin.cast()).cast(),
-            4 => sift_f2_pin_daymask(&*rel, &*pin.cast()).map_or(core::ptr::null(), core::ptr::from_ref).cast(),
-            5 => sift_f2_pin_point(&*rel, &*pin.cast()).map_or(core::ptr::null(), core::ptr::from_ref).cast(),
+            4 => sift_f2_pin_daymask(&*rel, &*pin.cast()).map_or(ptr::null(), ptr::from_ref).cast(),
+            5 => sift_f2_pin_point(&*rel, &*pin.cast()).map_or(ptr::null(), ptr::from_ref).cast(),
             6 => sift_f2_pin_exc(rel, pin.cast(), &mut 0).cast(),
-            _ => sift_f2_pin_zones(&*rel, &*pin.cast(), arg as c_int)
-                .map_or(core::ptr::null(), |zones| zones.as_ptr())
-                .cast(),
+            _ => {
+                sift_f2_pin_zones(&*rel, &*pin.cast(), arg as c_int).map_or(ptr::null(), |zones| zones.as_ptr()).cast()
+            }
         })
     }
 }
@@ -339,7 +339,7 @@ pub unsafe fn sift_f2as_pg_cdi_snapshot_map(
     xc: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> *mut CSiftColDeltaPartMap {
-    let mut r_ptr5 = core::ptr::null_mut();
+    let mut r_ptr5 = ptr::null_mut();
     let _ = unsafe {
         scan::sift_pg_f2scan_cdi_snapshot_map(
             rel.cast(),
@@ -369,22 +369,22 @@ pub unsafe fn sift_f2as_pg_cdi_remap_tids(
         })
     };
 }
-pub unsafe fn sift_f2as_pg_cdi_patch_granule(
-    gm: *const CSiftColDeltaGranMap,
-    ncols: c_int,
+pub fn sift_f2as_pg_cdi_patch_granule(
+    gm: &CSiftColDeltaGranMap,
+    _ncols: c_int,
     parent: Option<&[i16]>,
-    views: *mut CColView,
-    tid: *mut u64,
+    views: &mut [CColView],
+    tid: &mut [u64],
     n: c_int,
     err: &mut SiftErrBuf,
 ) {
     let _ = unsafe {
         try_pg_err(err, || {
             sift_cdi_patch_granule(
-                gm.as_ref(),
+                Some(gm),
                 parent,
-                sift_pg_base::guard::opt_slice_mut(views.cast(), ncols as usize),
-                (!tid.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(tid, n as usize)),
+                sift_pg_base::guard::opt_slice_mut(views.as_mut_ptr().cast(), views.len()),
+                (!tid.is_empty()).then_some(tid),
                 n,
                 &*sift_pg_base::pg::xact::current_context(),
             );
@@ -482,7 +482,7 @@ pub unsafe fn sift_f2as_pg_dv_mask64(
     unsafe { try_pg_or(err, 0, || c_int::from(sift_dv_mask64(dg.cast(), snap, dead.as_mut_ptr()))) }
 }
 pub unsafe fn sift_f2as_pg_dv_granule(dv: *const c_void, g: u32) -> *const c_void {
-    unsafe { sift_dv_granule(&*dv.cast(), g).map_or(core::ptr::null(), |dg| core::ptr::from_ref(dg).cast()) }
+    unsafe { sift_dv_granule(&*dv.cast(), g).map_or(ptr::null(), |dg| ptr::from_ref(dg).cast()) }
 }
 pub unsafe fn sift_f2as_pg_vec_cursor_open(
     gv: *const c_void,
@@ -513,7 +513,7 @@ pub unsafe fn sift_f2as_pg_vec_cursor_decode(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let mut r_ptr2 = core::ptr::null_mut();
+        let mut r_ptr2 = ptr::null_mut();
         let mut r_flag0: bool = Default::default();
         if scan::sift_pg_f2scan_vec_cursor_decode(
             cur.cast(),
@@ -740,12 +740,11 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
 }
 
 pub(super) unsafe fn init_scan_callback(
-    cb: *mut sift_pg_f2_storage::storage::store::types_scan::CMemCtxCallback,
+    cbr: &mut sift_pg_f2_storage::storage::store::types_scan::CMemCtxCallback,
     func: *mut c_void,
     arg: *mut c_void,
 ) {
     unsafe {
-        let cbr = &mut *cb;
         (&raw mut cbr.func).cast::<*mut c_void>().write(func);
         cbr.arg = arg;
         cbr.next = ptr::null_mut();

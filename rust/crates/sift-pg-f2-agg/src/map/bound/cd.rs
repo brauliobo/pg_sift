@@ -100,43 +100,42 @@ pub(crate) fn mark_cube(used: &mut [u64], store: &CSiftF2Store, cd: &CSiftPreagg
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn cd_mark_quals_and_filter(
+pub(crate) fn cd_mark_quals_and_filter(
     index: &sift_abi::HostRel,
-    fact_quals: *mut sift_abi::PgList,
-    stored_inputs: *const sift_abi::PgBitmapset,
+    fact_quals: Option<&sift_abi::PgList>,
+    stored_inputs: Option<&sift_abi::PgBitmapset>,
     stored_att_bloom: u64,
-    binding_leaf: *const i16,
+    binding_leaf: Option<&i16>,
     store: &CSiftF2Store,
     used: &mut [u64],
     att_bloom_out: &mut u64,
     inputs_out: &mut *const sift_abi::PgBitmapset,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut attnos = [0i32; 256];
-        let natt = sift_pg_map_pull_quals_attnos(index, fact_quals.cast::<sift_abi::PgList>().as_ref(), &mut attnos)?;
-        if natt < 0 {
+    let Some(stored_inputs) = stored_inputs else { return Ok(()) };
+    let mut attnos = [0i32; 256];
+    let natt = sift_pg_map_pull_quals_attnos(index, fact_quals, &mut attnos)?;
+    if natt < 0 {
+        return Ok(());
+    }
+    if natt > 0 {
+        let Some(binding_leaf) = binding_leaf.map(ptr::from_ref) else {
             return Ok(());
-        }
-        if natt > 0 {
-            if binding_leaf.is_null() {
+        };
+        for &att in &attnos[..natt as usize] {
+            if att <= 0 {
                 return Ok(());
             }
-            for &att in &attnos[..natt as usize] {
-                if att <= 0 {
-                    return Ok(());
-                }
-                let lf = c_int::from(*binding_leaf.add(att as usize));
-                if lf >= 0 {
-                    mark_leaf(used, store, lf);
-                }
+            let lf = c_int::from(unsafe { *binding_leaf.add(att as usize) });
+            if lf >= 0 {
+                mark_leaf(used, store, lf);
             }
         }
-        let mut new_bloom = stored_att_bloom;
-        let filtered = sift_pg_map_filter_inputs_bms(&*stored_inputs, store, used, &mut new_bloom)?;
-        *att_bloom_out = new_bloom;
-        *inputs_out = filtered;
-        Ok(())
     }
+    let mut new_bloom = stored_att_bloom;
+    let filtered = sift_pg_map_filter_inputs_bms(stored_inputs, store, used, &mut new_bloom)?;
+    *att_bloom_out = new_bloom;
+    *inputs_out = filtered;
+    Ok(())
 }
 pub(crate) fn mark_vq_leaves(
     used: &mut [u64],
@@ -164,12 +163,12 @@ pub(crate) fn mark_used_dims(used: &mut [u64], store: &CSiftF2Store, cdr: &CSift
 
 pub(crate) fn cd_filter_with_leaves(
     st: &CSiftPreaggStored,
-    fact_quals: Option<core::ptr::NonNull<sift_abi::PgList>>,
+    fact_quals: Option<ptr::NonNull<sift_abi::PgList>>,
     cubes: &[CSiftPreaggCubeDesc],
     mark_extra: impl FnOnce(&mut [u64], &CSiftF2Store),
-) -> Result<(u64, Option<core::ptr::NonNull<sift_abi::PgBitmapset>>), sift_host::SiftError> {
+) -> Result<(u64, Option<ptr::NonNull<sift_abi::PgBitmapset>>), sift_host::SiftError> {
     unsafe {
-        let unfiltered = (st.att_bloom, core::ptr::NonNull::new(st.inputs.cast_mut()));
+        let unfiltered = (st.att_bloom, ptr::NonNull::new(st.inputs.cast_mut()));
         let store = &*st.binding.store.cast::<CSiftF2Store>();
         if store.ncols <= 0 {
             return Ok(unfiltered);
@@ -189,16 +188,16 @@ pub(crate) fn cd_filter_with_leaves(
         let (mut att_bloom, mut inputs) = (st.att_bloom, st.inputs);
         cd_mark_quals_and_filter(
             &*st.index,
-            fact_quals.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr),
-            st.inputs,
+            fact_quals.map(|p| p.as_ref()),
+            st.inputs.as_ref(),
             st.att_bloom,
-            st.binding.leaf,
+            st.binding.leaf.as_ref(),
             store,
             &mut used,
             &mut att_bloom,
             &mut inputs,
         )?;
-        Ok((att_bloom, core::ptr::NonNull::new(inputs.cast_mut())))
+        Ok((att_bloom, ptr::NonNull::new(inputs.cast_mut())))
     }
 }
 
@@ -224,11 +223,8 @@ pub(crate) fn map_cd_filter_rs(
             Some((cd, _)) => core::slice::from_ref(cd),
             None => &st.plan_layout.cube[..(st.plan_layout.ncubes.clamp(0, 48) as usize)],
         };
-        let (bloom, inputs) = cd_filter_with_leaves(
-            st,
-            core::ptr::NonNull::new(mr.run.spec().fact_quals.cast()),
-            cubes,
-            |used, store| {
+        let (bloom, inputs) =
+            cd_filter_with_leaves(st, ptr::NonNull::new(mr.run.spec().fact_quals.cast()), cubes, |used, store| {
                 for col in u.cols() {
                     mark_leaf(used, store, col.leaf);
                 }
@@ -262,8 +258,7 @@ pub(crate) fn map_cd_filter_rs(
                     }
                     mark_used_dims(used, store, cdr, dmask);
                 }
-            },
-        )?;
-        Ok((bloom, inputs.map_or(core::ptr::null(), |p| p.as_ptr().cast_const())))
+            })?;
+        Ok((bloom, inputs.map_or(ptr::null(), |p| p.as_ptr().cast_const())))
     }
 }

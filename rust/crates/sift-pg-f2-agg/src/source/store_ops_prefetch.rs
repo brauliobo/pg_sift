@@ -26,6 +26,7 @@ use sift_pg_agg_exec::abi::win_topn::{PageFn, StagedDeadFn};
 use sift_pg_agg_exec::shared::f2::scan_unit_zones::CSiftUnitZone;
 use sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput;
 use sift_pg_agg_exec::store_scan::{ParUnit, ScanArgs, ScanCallback, StoreScan, StoreScans, UnitZones};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_f2_scope::shared::CSiftStoreQuals;
@@ -220,13 +221,18 @@ fn prefetch_ready<'a>(
     if sp.r.is_null() || sp.pin.is_null() {
         return None;
     }
-    let r = unsafe { &mut *sp.r };
-    if (require_unordered && !r.order.is_null()) || unsafe { (*sp.s).replaying } || r.has_cands {
-        return None;
+    unsafe {
+        let r = &mut *sp.r;
+        if (require_unordered && !r.order.is_null()) || (*sp.s).replaying || r.has_cands {
+            return None;
+        }
+        let win = if !(*(*sp.pin).part_ptr()).remote.is_null() {
+            SIFT_TIER_PF_WINDOW_GRANULES
+        } else {
+            SIFT_PF_WINDOW_GRANULES
+        };
+        Some((r, win))
     }
-    let is_remote = unsafe { !(*(*sp.pin).part_ptr()).remote.is_null() };
-    let win = if is_remote { SIFT_TIER_PF_WINDOW_GRANULES } else { SIFT_PF_WINDOW_GRANULES };
-    Some((r, win))
 }
 pub(crate) fn sift_r3_rs_store_prefetch_window(p: Option<&mut CSiftStorePart>, cur_g: u32) -> Result<(), SiftError> {
     let Some(p) = p else { return Ok(()) };
@@ -347,7 +353,7 @@ impl UnitZones for CAggScan<'_> {
 
 impl CAggScan<'_> {
     fn prepare_index_plan(&mut self, router: Option<&SiftScopeRouter>) {
-        let raw = router.map_or(core::ptr::null_mut(), |h| h.as_ptr());
+        let raw = router.map_or(ptr::null_mut(), |h| h.as_ptr());
         unsafe {
             crate::scan::fill::scan::run::set_router_visibility(
                 self,
@@ -384,7 +390,7 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
                 Ok(())
             } else {
                 crate::source::store_plan::sift_r3_pg_store_par_plan(
-                    &mut *self.store_scan.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
+                    &mut *self.store_scan.map_or(ptr::null_mut(), |h| h.as_ptr()).cast(),
                     ptr::from_mut(out).cast(),
                 )
             }
@@ -421,7 +427,7 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
             if self.scan.is_some() {
                 let n = u32::try_from(staged.len()).map_err(|_| SiftError::invariant("too many staged rows"))?;
                 let dead = if staged.is_empty() { ptr::null() } else { staged.as_ptr() };
-                call_eb(|eb| begin_index_morsel(self, dead, n, ptr::null(), ptr::null_mut(), eb))
+                call_eb(|eb| begin_index_morsel(self, opt_slice(dead, n as usize), None, None, eb))
             } else {
                 let scan = self.store_scan.ok_or_else(|| SiftError::invariant("missing store scan"))?;
                 pg_try_call(|| table::sift_f2_store_scan_morsel_begin(&mut *scan.as_ptr().cast(), staged))
@@ -429,14 +435,14 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
         }
     }
     fn unit_begin_stream(&mut self, dead: Option<ScanCallback<'a, StagedDeadFn>>) -> Result<(), SiftError> {
-        let (lookup, arg) = dead.map_or((ptr::null(), ptr::null_mut()), |cb| {
+        let (lookup, arg) = dead.map_or((ptr::null::<c_void>(), ptr::null_mut()), |cb| {
             let (lookup, arg) = cb.parts();
             ((lookup as *const ()).cast(), arg)
         });
         unsafe {
             sift_f2as_pg_phase(1);
             if self.scan.is_some() {
-                call_eb(|eb| begin_index_morsel(self, ptr::null(), 0, lookup, arg, eb))
+                call_eb(|eb| begin_index_morsel(self, &[], lookup.cast::<c_void>().as_ref(), arg.as_mut(), eb))
             } else {
                 let store =
                     self.store_scan.ok_or_else(|| SiftError::invariant("missing store for aggregate stream"))?;
@@ -475,7 +481,7 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_agg_exec::pipe::exec::sift_agg_pipe_finish(
-                    self.pipe.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr),
+                    self.pipe.map_or(ptr::null_mut(), ptr::NonNull::as_ptr),
                 )
             })
         }
@@ -506,7 +512,7 @@ unsafe extern "C" fn sift_agg_scan_begin(
                 spec: &*spec,
                 heap: heap.as_ref(),
                 index: index.as_ref(),
-                keys: sift_pg_base::guard::opt_slice(keys, nkeys.max(0) as usize),
+                keys: opt_slice(keys, nkeys.max(0) as usize),
                 quals: quals.as_ref(),
                 snap: snap.as_ref(),
                 stats,
@@ -577,9 +583,7 @@ unsafe extern "C" fn sift_agg_scan_plan_stream(
     }
 }
 unsafe extern "C" fn sift_agg_scan_morsel_begin(s: *mut SiftAggScan, ids: *const u64, n: u32) {
-    unsafe {
-        pg_global::result(|| (*s.cast::<CAggScan<'_>>()).unit_begin(sift_pg_base::guard::opt_slice(ids, n as usize)))
-    }
+    unsafe { pg_global::result(|| (*s.cast::<CAggScan<'_>>()).unit_begin(opt_slice(ids, n as usize))) }
 }
 unsafe extern "C" fn sift_agg_scan_morsel_stream(s: *mut SiftAggScan, lookup: Option<StagedDeadFn>, arg: *mut c_void) {
     unsafe {

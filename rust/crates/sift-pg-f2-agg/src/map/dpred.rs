@@ -21,6 +21,7 @@ use crate::preagg::elem_month::pay_str;
 use crate::two::core::abi_ops::cell_day;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::agg::SVEC_DATUM;
 use sift_abi::calendar::month_first_day;
 use sift_abi::col::{
@@ -193,7 +194,7 @@ pub(crate) unsafe fn map_dim_open_pgexpr(
     unsafe {
         let exec = (*spec).exec.cast::<CSiftAggExec>();
         let ps = if exec.is_null() { ptr::null_mut() } else { (*exec).ps };
-        let restype = expr_base_type(&*e.cast::<sift_abi::PgNode>())?;
+        let restype = expr_base_type(&*e.cast::<PgNode>())?;
         let open = |cx: *mut sift_abi::HostMemCtx, ps: *mut sift_pg_sys::pg::PlanState| {
             let mut opened = ptr::null_mut();
             let nin = pin.len() as c_int;
@@ -225,7 +226,7 @@ pub(crate) unsafe fn map_dim_open_pgexpr(
         Ok(((*cached).cast(), false))
     }
 }
-fn expr_base_type(e: &sift_abi::PgNode) -> Result<u32, sift_host::SiftError> {
+fn expr_base_type(e: &PgNode) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let mut of_expr = expr::F2AsTypeOid { kind: 1, node: ptr::from_ref(e).cast_mut().cast(), ..Default::default() };
         pg_try(|eb| sift_f2as_type_oid(&mut of_expr, eb))?;
@@ -246,11 +247,11 @@ pub(crate) fn map_dim_init_resid(state: &mut CMapPreagg<'_>) -> Result<bool, sif
         let nquals = quals.len() as c_int;
         for (i, qual) in quals.enumerate() {
             let slot = state.dim_ctx.nresid as usize;
-            if slot >= SIFT_AGG_MAX_KEYS || expr_base_type(&*qual.cast::<sift_abi::PgNode>())? != BOOLOID {
+            if slot >= SIFT_AGG_MAX_KEYS || expr_base_type(&*qual.cast::<PgNode>())? != BOOLOID {
                 return Ok(false);
             }
             let mut vars = ptr::null_mut();
-            if !sift_pg_map_pgexpr_vars(qual.cast::<sift_abi::PgNode>().as_ref(), &mut vars)? {
+            if !sift_pg_map_pgexpr_vars(qual.cast::<PgNode>().as_ref(), &mut vars)? {
                 return Ok(false);
             }
             let Some(opened) = open_rcol_expr(state, qual, vars, cache_slot, nquals, i as c_int)? else {

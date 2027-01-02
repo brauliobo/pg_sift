@@ -1,5 +1,6 @@
 pub(crate) use crate::leaf::ops::{sift_pg_map_bind_filter_clause, sift_pg_map_where_bin_mask};
 use crate::two::core::abi::CTwoUnRun;
+use sift_pg_base::guard::copy_opt;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::GranuleOffer;
 pub(crate) mod payload;
@@ -77,10 +78,10 @@ pub(crate) unsafe extern "C" fn bin_pred_mask_cb(pred: *const u8, ctx: *const c_
         }
         unsafe {
             let cd = &*ctx.cast::<CSiftPreaggCubeDesc>();
-            let op = core::ptr::read_unaligned(pred.cast::<u32>());
-            let kind = core::ptr::read_unaligned(pred.add(4).cast::<u32>());
-            let pi = core::ptr::read_unaligned(pred.add(16).cast::<i64>());
-            let pf = core::ptr::read_unaligned(pred.add(24).cast::<f64>());
+            let op = ptr::read_unaligned(pred.cast::<u32>());
+            let kind = ptr::read_unaligned(pred.add(4).cast::<u32>());
+            let pi = ptr::read_unaligned(pred.add(16).cast::<i64>());
+            let pf = ptr::read_unaligned(pred.add(24).cast::<f64>());
             let is_f = cd.bin_meas > 0 && cd.meas_kind[(cd.bin_meas - 1) as usize] >= SIFT_PMEAS_F4;
             if let Some(m) = bin_pred_mask(op, kind, pi, pf, is_f, cd.bin_cut) {
                 *mask_out = m;
@@ -231,7 +232,7 @@ pub(crate) fn bind_dims_rs(
         } else if mr.dim_ctx.kdim >= 0 {
             return Ok(None);
         }
-        if !sift_agg_map_dim_bind_cube(mr, o, cdr, ptr::addr_of_mut!(pb.db), &mut bound_mask, &mut dim_score) {
+        if !sift_agg_map_dim_bind_cube(mr, o, cdr, &mut pb.db, &mut bound_mask, &mut dim_score) {
             return Ok(None);
         }
         for d in 0..(cdr.ndims as usize) {
@@ -382,9 +383,7 @@ pub(crate) fn spec_ring_get_rs<L>(
         *group_leaf_out = e.group_leaf;
         *gran_out = e.gran;
         if let Some(out) = layout_out {
-            unsafe {
-                sift_pg_base::guard::copy_opt(e.layout.as_ptr(), ptr::from_mut(out).cast::<u8>(), BIND_LAYOUT_BYTES)
-            };
+            unsafe { copy_opt(e.layout.as_ptr(), ptr::from_mut(out).cast::<u8>(), BIND_LAYOUT_BYTES) };
         }
         return 1;
     }
@@ -402,13 +401,7 @@ pub(crate) fn spec_ring_put_rs<L>(
 ) {
     let mut buf = [0u8; BIND_LAYOUT_BYTES];
     if let Some(lay) = layout {
-        unsafe {
-            sift_pg_base::guard::copy_opt(
-                ptr::from_ref(lay).cast::<u8>(),
-                buf.as_mut_ptr(),
-                size_of::<[u8; BIND_LAYOUT_BYTES]>(),
-            )
-        };
+        unsafe { copy_opt(ptr::from_ref(lay).cast::<u8>(), buf.as_mut_ptr(), size_of::<[u8; BIND_LAYOUT_BYTES]>()) };
     }
     if let Ok(mut guard) = SPEC_RING.lock() {
         let cache = guard.get_or_insert_with(|| MapSpecRingCache::new(MAP_SPEC_CACHE_SIZE));

@@ -5,6 +5,7 @@ use crate::leaf::ops::{
 pub(crate) use crate::preagg::cells::view::PreaggCells;
 use crate::two::core::abi_ops::{preagg_span_ref, preagg_span_unref};
 use sift_pg_base::pg::McxtOps;
+use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
@@ -167,7 +168,7 @@ fn read_gran_rs(
     gran_out: &mut CPreaggGran,
     need_live_out: &mut bool,
     whole_out: &mut bool,
-    old_cx_out: &mut Option<sift_pg_base::pg::PgMcxtGuard>,
+    old_cx_out: &mut Option<PgMcxtGuard>,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let need_live = map_gran_live_dirty_or_err(&mr.pb, o)?;
@@ -181,7 +182,7 @@ fn read_gran_rs(
         if !sp_mode {
             sift_pg_map_mcxt_reset(mr.gcx.cast::<sift_abi::HostMemCtx>().as_mut(), false);
         }
-        let guard = sift_pg_base::pg::PgMcxtGuard::switch(mr.gcx.cast());
+        let guard = PgMcxtGuard::switch(mr.gcx.cast());
         if !need_live && (*mr.pb.pp).wire_layout == SIFT_PAG_WIRE_SOA {
             if !map_read_soa_gran_rs(mr, o, cd, gran_out)? {
                 return Ok(1);
@@ -232,7 +233,7 @@ fn fold_with_ctx_rs(
     switch_gcx: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _mcxt = switch_gcx.then(|| sift_pg_base::pg::PgMcxtGuard::switch(mr.gcx.cast()));
+        let _mcxt = switch_gcx.then(|| PgMcxtGuard::switch(mr.gcx.cast()));
         if mr.range_dim < 0 || mr.use_month_cells {
             crate::map::fold::map_fold_cells_rs(mr, cells, plan)?;
             if mr.pb.has_dist {
@@ -291,12 +292,13 @@ pub(crate) fn map_apply_bound_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn map_try_bound_rs(
+pub(crate) fn map_try_bound_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
-    sp: *mut CMapCombineSpan,
+    sp: Option<&mut CMapCombineSpan>,
     miss: &mut Option<Miss>,
 ) -> Result<bool, sift_host::SiftError> {
+    let sp = sp.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let mut done = false;
 

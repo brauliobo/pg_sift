@@ -11,6 +11,7 @@ use crate::preagg::dist::verify::CellFilter;
 use crate::preagg::elem::dicts::put_dict_vals;
 use crate::preagg::elem_month::{SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS};
 use sift_pg_agg_plan::plan::scope::scan_weights::exact_float_guc;
+use sift_pg_base::guard::copy_opt;
 use sift_pg_base::pg::gateway::repalloc_checked;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::distinct_values_batch;
@@ -228,11 +229,7 @@ pub(crate) fn map_build_cell_plan_rs(
                     .cast::<u32>();
                 }
                 moff_sl[kept] = mlen;
-                sift_pg_base::guard::copy_opt(
-                    mr.match_rows.first(cmatch).as_ptr(),
-                    pl.mrows.add(mlen as usize),
-                    cmatch as usize,
-                );
+                copy_opt(mr.match_rows.first(cmatch).as_ptr(), pl.mrows.add(mlen as usize), cmatch as usize);
                 mlen += cmatch;
             }
             let idx = kept;
@@ -288,11 +285,7 @@ pub(super) fn cell_rows(mr: &mut CMapPreagg<'_>, pl: &CMapCellPlan, ncells: u32,
             let moff = opt_slice(pl.moff, ci + 2);
             let start = moff[ci];
             let count = moff[ci + 1] - start;
-            sift_pg_base::guard::copy_opt(
-                pl.mrows.add(start as usize),
-                mr.match_rows.slots().as_mut_ptr(),
-                count as usize,
-            );
+            copy_opt(pl.mrows.add(start as usize), mr.match_rows.slots().as_mut_ptr(), count as usize);
             count
         };
         CellRows { ldim, kdim, periods }
@@ -400,40 +393,38 @@ pub(super) fn cell_passes_bin_mask(cell: StoredCell<'_>, where_bin_mask: u8, bm:
         .is_some_and(|(counts, _)| map_bin_mask_sum(&counts, bm) > 0)
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn push_dist_bin(
+fn push_dist_bin(
     mr: &mut CMapPreagg<'_>,
     cell: StoredCell<'_>,
-    dict: *const CSiftKeyDict,
+    dict: Option<&CSiftKeyDict>,
     values: &[i64],
     bin: c_int,
     ndist: c_int,
     rows: CellRows,
     mut n: u32,
 ) -> Result<u32, SiftError> {
-    unsafe {
-        for_each_cell_row(mr, rows, |mr| {
-            let mut rest = values;
-            while !rest.is_empty() {
-                let (vals, tail) = rest.split_at(rest.len().min(VEC_LEN - n as usize));
-                let end = n + vals.len() as u32;
-                for r in n..end {
-                    crate::map_helpers::map_cell_dims_rs(mr, cell, r)?;
-                }
-                if bin >= 0 {
-                    crate::map_helpers::map_bin_value_range(mr, cell.cube(), bin, n as usize..end as usize)?;
-                }
-                put_dict_vals(&mr.dv, dict.as_ref(), vals, n as usize)?;
-                (n, rest) = (end, tail);
-                if (n as usize) == VEC_LEN {
-                    emit_cells_impl(mr, ndist, n)?;
-                    batch_reset_impl(mr);
-                    n = 0;
-                }
+    for_each_cell_row(mr, rows, |mr| {
+        let mut rest = values;
+        while !rest.is_empty() {
+            let (vals, tail) = rest.split_at(rest.len().min(VEC_LEN - n as usize));
+            let end = n + vals.len() as u32;
+            for r in n..end {
+                crate::map_helpers::map_cell_dims_rs(mr, cell, r)?;
             }
-            Ok(true)
-        })?;
-        Ok(n)
-    }
+            if bin >= 0 {
+                crate::map_helpers::map_bin_value_range(mr, cell.cube(), bin, n as usize..end as usize)?;
+            }
+            put_dict_vals(&mr.dv, dict, vals, n as usize)?;
+            (n, rest) = (end, tail);
+            if (n as usize) == VEC_LEN {
+                emit_cells_impl(mr, ndist, n)?;
+                batch_reset_impl(mr);
+                n = 0;
+            }
+        }
+        Ok(true)
+    })?;
+    Ok(n)
 }
 pub(crate) fn sift_rs_map_fold_dist_cells(
     mr: &mut CMapPreagg<'_>,
@@ -487,7 +478,7 @@ pub(crate) fn sift_rs_map_fold_dist_cells(
                             };
                             if cell_passes_bin_mask(cell, where_bm, bm) {
                                 let cm = cell_rows(mr, pl, gr.ncells, ci);
-                                n = push_dist_bin(mr, cell, dict, &[value], -1, sub_ndist as i32, cm, n)?;
+                                n = push_dist_bin(mr, cell, dict.as_ref(), &[value], -1, sub_ndist as i32, cm, n)?;
                             }
                         }
                         if n > 0 {
@@ -522,7 +513,7 @@ pub(crate) fn sift_rs_map_fold_dist_cells(
                         n = push_dist_bin(
                             mr,
                             cell,
-                            dict,
+                            dict.as_ref(),
                             opt_slice(mr.dvals.0, nv as usize),
                             -1,
                             sub_ndist as i32,
@@ -549,7 +540,7 @@ pub(crate) fn sift_rs_map_fold_dist_cells(
                         continue;
                     };
                     if bcol_id < 0 {
-                        n = push_dist_bin(mr, cell, dict, &[value], -1, ndist as i32, cm, n)?;
+                        n = push_dist_bin(mr, cell, dict.as_ref(), &[value], -1, ndist as i32, cm, n)?;
                     } else {
                         let bins = cell.bins();
                         let mut left = cell.row_count;
@@ -559,7 +550,7 @@ pub(crate) fn sift_rs_map_fold_dist_cells(
                                 left = left.wrapping_sub(cnt);
                             }
                             if cnt > 0 {
-                                n = push_dist_bin(mr, cell, dict, &[value], b as i32, ndist as i32, cm, n)?;
+                                n = push_dist_bin(mr, cell, dict.as_ref(), &[value], b as i32, ndist as i32, cm, n)?;
                             }
                         }
                     }
@@ -573,7 +564,16 @@ pub(crate) fn sift_rs_map_fold_dist_cells(
                     let nv =
                         dist_read_one_rs(gr, &*rref, sift_pg_base::guard::opt_slice_mut(mr.dvals.0, cap as usize))?;
                     let bcol = if bcol_id >= 0 { b as i32 } else { -1 };
-                    n = push_dist_bin(mr, cell, dict, opt_slice(mr.dvals.0, nv as usize), bcol, ndist as i32, cm, n)?;
+                    n = push_dist_bin(
+                        mr,
+                        cell,
+                        dict.as_ref(),
+                        opt_slice(mr.dvals.0, nv as usize),
+                        bcol,
+                        ndist as i32,
+                        cm,
+                        n,
+                    )?;
                 }
             }
             if n > 0 {

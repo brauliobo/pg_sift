@@ -26,6 +26,7 @@ use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 use sift_f2_agg::bound_agg::{BoundAgg, dist_score};
 use sift_f2_agg::map_preagg::contract_emit::{SIFT_PDIM_DICT32, map_key_eq_dict_bound};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
@@ -294,7 +295,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             && !cer.part.is_null()
             && cer.part_gen_cached == dgen
         {
-            _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pay_cx.cast());
+            _mcxt = PgMcxtGuard::switch(pay_cx.cast());
             part = cer.part;
             part_cache_drop_derived_rs(&mut *ce);
         } else {
@@ -312,7 +313,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 cer.usable = false;
                 cer.pb.pp = ptr::null();
             }
-            _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pay_cx.cast());
+            _mcxt = PgMcxtGuard::switch(pay_cx.cast());
             part = if let Some(rec) = record {
                 sift_pg_map_part_open_desc(&*rel, &*ptr::addr_of!(rec.part).cast::<sift_abi::PgTupleDesc>())?
             } else {
@@ -356,7 +357,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 mr.pb.aggs = BoundAggs::EMPTY;
             }
             map_ensure_part_exc(mr, or)?;
-            let mut _bind_old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(bind_cx.cast()));
+            let mut _bind_old_mcxt = Some(PgMcxtGuard::switch(bind_cx.cast()));
             mr.pb = FromZeros::new_zeroed();
             mr.pb.stored = stored;
             mr.pb.stored_idx = stored_idx;

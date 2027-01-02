@@ -214,48 +214,42 @@ pub(crate) fn map_select_in_pred_rs(mr: &mut CMapPreagg<'_>, cols: &[CColDef]) -
         best.pred_idx
     }
 }
-pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
+pub(crate) fn sift_agg_map_dim_bind_cube(
     mr: &CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
-    db: *mut CMapDimBind,
+    dbr: &mut CMapDimBind,
     bound_mask: &mut u32,
     score_io: &mut c_int,
 ) -> bool {
-    if db.is_null() {
-        return false;
-    }
-    unsafe {
-        let dc = &mr.dim_ctx;
-        let dbr = &mut *db;
-        for i in 0..(dc.nreq.max(0) as usize) {
-            let raw = dc.req[i].raw_leaf;
-            let phys = or.leaf(raw);
-            let want = if dc.req[i].is_str { u32::from(SIFT_PDIM_DICT32) } else { u32::from(SIFT_PDIM_INT64) };
-            let mut d = sift_agg_preagg_find_dim_kind(&*cd, phys, want);
-            let mut is_month = false;
-            let col_ty = if raw >= 0 { or.columns()[raw as usize].col_type } else { 0 };
-            if d < 0 && !dc.req[i].is_str && raw >= 0 {
-                let day_kind = crate::map_helpers::preagg_day_dim_for_col(col_ty);
-                if day_kind != 0 {
-                    d = sift_agg_preagg_find_dim_kind(&*cd, phys, day_kind);
-                }
-            }
-            if d < 0 && dc.req[i].month_inv {
-                d = sift_agg_preagg_find_cal_dim(or, cd, raw, phys, SIFT_DATEBIN_MONTH, 0, true);
-                is_month = d >= 0 && raw >= 0 && crate::map_helpers::preagg_is_date_month_dim(cd.dim_kind[d as usize]);
-            }
-            dbr.req[i] = CMapReqBind { dim: d, phys_leaf: phys, is_month };
-            if d >= 0 {
-                *bound_mask |= 1u32 << (d as u32);
-            } else if !dc.req[i].is_str && sift_agg_preagg_zone_const_col_ok(or, raw, phys) {
-                *score_io += 50;
-            } else {
-                return false;
+    let dc = &mr.dim_ctx;
+    for i in 0..(dc.nreq.max(0) as usize) {
+        let raw = dc.req[i].raw_leaf;
+        let phys = or.leaf(raw);
+        let want = if dc.req[i].is_str { u32::from(SIFT_PDIM_DICT32) } else { u32::from(SIFT_PDIM_INT64) };
+        let mut d = sift_agg_preagg_find_dim_kind(cd, phys, want);
+        let mut is_month = false;
+        let col_ty = if raw >= 0 { or.columns()[raw as usize].col_type } else { 0 };
+        if d < 0 && !dc.req[i].is_str && raw >= 0 {
+            let day_kind = crate::map_helpers::preagg_day_dim_for_col(col_ty);
+            if day_kind != 0 {
+                d = sift_agg_preagg_find_dim_kind(cd, phys, day_kind);
             }
         }
-        true
+        if d < 0 && dc.req[i].month_inv {
+            d = sift_agg_preagg_find_cal_dim(or, cd, raw, phys, SIFT_DATEBIN_MONTH, 0, true);
+            is_month = d >= 0 && raw >= 0 && crate::map_helpers::preagg_is_date_month_dim(cd.dim_kind[d as usize]);
+        }
+        dbr.req[i] = CMapReqBind { dim: d, phys_leaf: phys, is_month };
+        if d >= 0 {
+            *bound_mask |= 1u32 << (d as u32);
+        } else if !dc.req[i].is_str && sift_agg_preagg_zone_const_col_ok(or, raw, phys) {
+            *score_io += 50;
+        } else {
+            return false;
+        }
     }
+    true
 }
 pub(crate) fn map_dim_gran_ok_rs(
     mr: &mut CMapPreagg<'_>,

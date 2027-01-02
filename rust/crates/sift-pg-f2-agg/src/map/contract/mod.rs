@@ -57,7 +57,7 @@ fn load_enum_dict<'a>(
         Ok(Some((offs, opt_slice(dict.bytes.cast(), blen), dict)))
     }
 }
-unsafe fn map_plan_match_cubes_rs(
+fn map_plan_match_cubes_rs(
     actx: &PlanAstCtx<'_>,
     cubes: &[CSiftPreaggCubeDesc],
     ncubes: c_int,
@@ -68,55 +68,55 @@ unsafe fn map_plan_match_cubes_rs(
     fonly: u64,
     nn_col: c_int,
     plan_aggs: &[PlanMapAgg],
-    matched_cube: *mut c_int,
-    cov_out: *mut CMapCubeCoverage,
+    matched_cube: Option<&mut c_int>,
+    cov_out: Option<&mut CMapCubeCoverage>,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let nc = (ncubes.max(0) as usize).min(cubes.len());
-        let ne = (nelem.max(0) as usize).min(elem_leaves.len());
-        let (cs, eleaves) = (&cubes[..nc], &elem_leaves[..ne]);
-        let is_map = want_kind == SIFT_PCUBE_ELEMENTS;
-        let mut matched = vec![false; nc];
-        let mut refuses = vec![AGG_REFUSE_DERIVED_SHAPE; nc];
-        let mut dim_directs = vec![true; nc];
-        let mut grains = vec![255u8; nc];
-        let mut costs = vec![f64::MAX; nc];
-        for (k, cd) in cs.iter().enumerate() {
-            if (cd.flags & SIFT_PCUBE_KIND) != want_kind || (is_map && cd.ndims < 1) {
-                refuses[k] = AGG_REFUSE_DERIVED_SHAPE;
-                continue;
-            }
-            let mut dd = true;
-            if !plan_cube_ast_ok_rs(actx, cd, is_map, &mut dd)? {
-                refuses[k] = AGG_REFUSE_DERIVED_SHAPE;
-                continue;
-            }
-            refuses[k] = AGG_REFUSE_NO_MATCHING_CUBE;
-            if !plan_cube_matches_map_core(&cube_info(cd), want_kind, eleaves, dims, fonly, nn_col, plan_aggs) {
-                continue;
-            }
-            matched[k] = true;
-            dim_directs[k] = dd;
-            let (gr, co) = plan_cube_score_rs(actx, k, cd);
-            grains[k] = gr;
-            costs[k] = co;
+    let nc = (ncubes.max(0) as usize).min(cubes.len());
+    let ne = (nelem.max(0) as usize).min(elem_leaves.len());
+    let (cs, eleaves) = (&cubes[..nc], &elem_leaves[..ne]);
+    let is_map = want_kind == SIFT_PCUBE_ELEMENTS;
+    let mut matched = vec![false; nc];
+    let mut refuses = vec![AGG_REFUSE_DERIVED_SHAPE; nc];
+    let mut dim_directs = vec![true; nc];
+    let mut grains = vec![255u8; nc];
+    let mut costs = vec![f64::MAX; nc];
+    for (k, cd) in cs.iter().enumerate() {
+        if (cd.flags & SIFT_PCUBE_KIND) != want_kind || (is_map && cd.ndims < 1) {
+            refuses[k] = AGG_REFUSE_DERIVED_SHAPE;
+            continue;
         }
-        Ok(match select_best_plan_cube(&matched, &refuses, &grains, &costs) {
-            Ok(best) => {
-                sift_pg_base::guard::write_opt(matched_cube, best as i32);
-                if !cov_out.is_null() {
-                    *cov_out = CMapCubeCoverage { dim_direct: dim_directs[best], cal_aligned: true, refuse: 0 };
-                }
-                true
-            }
-            Err(refuse) => {
-                if !cov_out.is_null() {
-                    (*cov_out).refuse = refuse;
-                }
-                false
-            }
-        })
+        let mut dd = true;
+        if !plan_cube_ast_ok_rs(actx, cd, is_map, &mut dd)? {
+            refuses[k] = AGG_REFUSE_DERIVED_SHAPE;
+            continue;
+        }
+        refuses[k] = AGG_REFUSE_NO_MATCHING_CUBE;
+        if !plan_cube_matches_map_core(&cube_info(cd), want_kind, eleaves, dims, fonly, nn_col, plan_aggs) {
+            continue;
+        }
+        matched[k] = true;
+        dim_directs[k] = dd;
+        let (gr, co) = plan_cube_score_rs(actx, k, cd);
+        grains[k] = gr;
+        costs[k] = co;
     }
+    Ok(match select_best_plan_cube(&matched, &refuses, &grains, &costs) {
+        Ok(best) => {
+            if let Some(m) = matched_cube {
+                *m = best as i32;
+            }
+            if let Some(cov) = cov_out {
+                *cov = CMapCubeCoverage { dim_direct: dim_directs[best], cal_aligned: true, refuse: 0 };
+            }
+            true
+        }
+        Err(refuse) => {
+            if let Some(cov) = cov_out {
+                cov.refuse = refuse;
+            }
+            false
+        }
+    })
 }
 enum SoaBudgetPrep {
     NoWork,
@@ -498,7 +498,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         );
         sift_pg_base::pg::error::pg_try(|eb| td.call(eb))?;
         let pred = unnest_cmp_pred_inner(0, TEXTOID, SCMP_EQ, td.value0)?;
-        let elem_where = crate::leaf::ops::sift_pg_map_list_append(ptr::null_mut(), pred.as_ptr().cast())?;
+        let elem_where = crate::leaf::ops::sift_pg_map_list_append(None, &mut *pred.as_ptr())?;
         if elem_where.is_null() {
             return Ok(ptr::null());
         }

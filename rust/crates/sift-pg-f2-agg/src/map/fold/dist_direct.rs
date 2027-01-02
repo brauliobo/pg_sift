@@ -8,6 +8,8 @@ use super::{
 use crate::map::abi::{CMapCellPlan, CMapPreagg};
 use crate::preagg::cells::view::{PreaggCells, StoredCell};
 use crate::preagg::elem::dicts::put_dict_vals;
+use sift_pg_base::guard::copy_opt;
+use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::distinct_values_batch;
 
@@ -86,7 +88,7 @@ fn resolve_batch_slots(
             }
             return Ok(true);
         }
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
+        let _mcxt = PgMcxtGuard::switch(ptr::null_mut());
         let keys = opt_slice(mr.keyvec.cast(), (&*g.spec).keys.len());
         let keyvec = sift_r3_cells_enter_pg(g, bsr, keys, &[], 0)?;
         g.filters_active = false;
@@ -127,7 +129,7 @@ fn push_active_slots(
         let row_cap = usize::from(group_batch_chunk_cap(g)).max(1);
         for chunk_rows in active_rows[..n_act].chunks(row_cap) {
             let chunk = chunk_rows.len();
-            sift_pg_base::guard::copy_opt(chunk_rows.as_ptr(), g.sel.as_mut_ptr(), chunk);
+            copy_opt(chunk_rows.as_ptr(), g.sel.as_mut_ptr(), chunk);
             sift_r3_cells_grouped_slots(g, set0, chunk as u16, keyvec)?;
             for k in 0..chunk {
                 let r = usize::from(g.sel[k]);
@@ -368,19 +370,21 @@ fn single_fused_group(g: &CSiftAggGroup, aggs: &[i32]) -> Option<(i32, u64)> {
     if aggs.is_empty() || !group_dist_tiers(g) {
         return None;
     }
-    let f0 = unsafe { *g.dfused.add(*g.dslot.add(aggs[0] as usize) as usize) };
-    if f0 < 0 {
-        return None;
-    }
-    let mut arms = 0u64;
-    for &a in aggs {
-        let ds = unsafe { *g.dslot.add(a as usize) } as usize;
-        if unsafe { *g.dfused.add(ds) } != f0 {
+    unsafe {
+        let f0 = *g.dfused.add(*g.dslot.add(aggs[0] as usize) as usize);
+        if f0 < 0 {
             return None;
         }
-        arms |= 1u64 << (unsafe { *g.dfused_arm.add(ds) } as u32);
+        let mut arms = 0u64;
+        for &a in aggs {
+            let ds = *g.dslot.add(a as usize) as usize;
+            if *g.dfused.add(ds) != f0 {
+                return None;
+            }
+            arms |= 1u64 << (*g.dfused_arm.add(ds) as u32);
+        }
+        (arms != 0).then_some((f0, arms))
     }
-    (arms != 0).then_some((f0, arms))
 }
 
 struct DistDirectCtx<'a, 'r> {
@@ -468,7 +472,7 @@ impl<'a> DistDirectCtx<'a, '_> {
                                     *dst = i64::from(v as i32) as u64;
                                 }
                             } else {
-                                sift_pg_base::guard::copy_opt(
+                                copy_opt(
                                     chunk.as_ptr().cast::<u64>(),
                                     self.fused_buf.vals.as_mut_ptr().add(dst0),
                                     take,
@@ -564,7 +568,7 @@ pub(super) fn try_fold_dist_cells_direct_rs(
         let aggs = bound.as_slice();
         let nb = if cells.cube().bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 };
         opt_slice_mut(mr.dist_seen, aggs.len()).fill(false);
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g_cx.cast());
+        let _mcxt = PgMcxtGuard::switch(g_cx.cast());
         {
             let gr = &mut *g;
             gr.filters_active = false;

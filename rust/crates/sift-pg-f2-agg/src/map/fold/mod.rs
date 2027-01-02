@@ -136,8 +136,9 @@ fn cell_acc_impl(
     n: u64,
     nv: u64,
     whole: bool,
-    out: *mut Acc,
+    out: &mut Acc,
 ) -> Result<(), sift_host::SiftError> {
+    let out = ptr::from_mut(out);
     unsafe {
         let meas = bound.meas;
         let ar = &mut *out;
@@ -207,7 +208,7 @@ fn acc_cell_row(
     for (j, agg) in aggs.enumerate() {
         unsafe {
             let dst = acc.add((n as usize) * naggs + j);
-            cell_acc_impl(mr, cell, agg, cnt, nn, whole, dst)?;
+            cell_acc_impl(mr, cell, agg, cnt, nn, whole, &mut *dst)?;
         }
     }
     batch_push_impl(mr, n)
@@ -321,9 +322,9 @@ pub(crate) fn fold_cell_one_impl(
                     let dst = acc.add((n as usize) * naggs + j);
                     if agg.0.fclause > 0 {
                         let cnt = map_bin_mask_sum(&bcnt, agg.1.bin_mask);
-                        cell_acc_impl(map, cell, agg, cnt, cnt, false, dst)?;
+                        cell_acc_impl(map, cell, agg, cnt, cnt, false, &mut *dst)?;
                     } else if pb_where_bm != 0x3F {
-                        cell_acc_impl(map, cell, agg, wcnt, wcnt, false, dst)?;
+                        cell_acc_impl(map, cell, agg, wcnt, wcnt, false, &mut *dst)?;
                     } else {
                         cell_acc_impl(
                             map,
@@ -332,7 +333,7 @@ pub(crate) fn fold_cell_one_impl(
                             cell.row_count,
                             cell.row_count.wrapping_sub(bcnt[SIFT_PAG_NBINS]),
                             true,
-                            dst,
+                            &mut *dst,
                         )?;
                     }
                 }
@@ -352,7 +353,7 @@ pub(crate) fn fold_cell_one_impl(
                         cnt,
                         if pb_enum_direct { cnt } else { 0 },
                         !pb_enum_direct || fc == 0,
-                        dst,
+                        &mut *dst,
                     )?;
                 }
             }

@@ -449,7 +449,7 @@ pub(super) fn resolve_ambiguous_null_sub_cells(
                     let mut attr_len: u32 = 0;
                     if has_derived_dims && !bypass && lk_relid != 0 && !fk_null[row] {
                         if lookup_cache.is_null() {
-                            lookup_cache = get_or_open_lookup_cache(list_bind, dlp, offer)?;
+                            lookup_cache = get_or_open_lookup_cache(list_bind.as_mut(), dlp.as_ref(), offer)?;
                             if lookup_cache.is_null() {
                                 return Ok(false);
                             }
@@ -492,7 +492,7 @@ pub(super) fn resolve_ambiguous_null_sub_cells(
                                 }
                             } else if !attr_p.is_null() && !r0.isnull && (lk_key1 == 0 || !r1.isnull) {
                                 if lookup_cache.is_null() {
-                                    lookup_cache = get_or_open_lookup_cache(list_bind, dlp, offer)?;
+                                    lookup_cache = get_or_open_lookup_cache(list_bind.as_mut(), dlp.as_ref(), offer)?;
                                     if lookup_cache.is_null() {
                                         return Ok(false);
                                     }

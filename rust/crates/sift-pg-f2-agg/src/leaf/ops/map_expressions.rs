@@ -1,4 +1,5 @@
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
+use sift_abi::PgList;
 use sift_pg_f2_storage::host::GranuleOffer;
 
 use core::ffi::{c_int, c_void};
@@ -13,7 +14,7 @@ use sift_pg_f2_scope::shared::CSiftPreaggStored;
 use sift_pg_f2_storage::storage::leaf::{preaggregate, primitives};
 pub(crate) fn sift_pg_map_pgexpr_vars(
     expr: Option<&sift_abi::PgNode>,
-    vars_out: &mut *mut sift_abi::PgList,
+    vars_out: &mut *mut PgList,
 ) -> Result<bool, SiftError> {
     let mut a = preaggregate::AggPgexprVars::new(expr.map_or(ptr::null_mut(), |e| ptr::from_ref(e).cast_mut()).cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
@@ -89,7 +90,7 @@ pub(crate) fn sift_pg_map_elem_cells_ok_f2(
     Ok(a.flag0)
 }
 pub(crate) fn sift_pg_map_elem_eval_open(
-    quals: Option<&mut sift_abi::PgList>,
+    quals: Option<&mut PgList>,
 ) -> Result<*mut sift_abi::handles::SiftAggElemEval, SiftError> {
     let mut a = preaggregate::AggElemEvalOpen::new(quals.map_or(ptr::null_mut(), ptr::from_mut).cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
@@ -132,7 +133,7 @@ pub(crate) fn sift_pg_map_vqual_bind<E, S, C>(
     rdim: Option<&sift_pg_agg_plan::plan::abi::star::CSiftStarDim>,
     rl: c_int,
     np: c_int,
-    vqe: Option<&mut sift_abi::PgList>,
+    vqe: Option<&mut PgList>,
     bcx: Option<&mut C>,
 ) -> Result<bool, SiftError> {
     let mut a = preaggregate::AggPreaggMapVqualBind {
@@ -175,7 +176,7 @@ pub(crate) fn sift_pg_map_stored_open(
     heap: &HostRel,
     base: &HostRel,
     oid: u32,
-    fq: Option<&sift_abi::PgList>,
+    fq: Option<&PgList>,
     gl: c_int,
 ) -> Result<bool, SiftError> {
     let mut a = preaggregate::PreaggStoredOpen::new(

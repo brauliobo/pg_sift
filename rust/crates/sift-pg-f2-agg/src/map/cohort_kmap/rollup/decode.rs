@@ -204,16 +204,15 @@ pub(super) fn col_matches(col: &DecodedCol, idx: usize, target: &TargetVal<'_>) 
     }
 }
 
-pub(super) unsafe fn get_or_open_lookup_cache(
-    list_bind: *mut CSiftDerivedListBindCtx,
-    derived: *const sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart,
+pub(super) fn get_or_open_lookup_cache(
+    list_bind: Option<&mut CSiftDerivedListBindCtx>,
+    derived: Option<&sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart>,
     offer: &GranuleOffer<'_>,
 ) -> Result<*mut HostLookupCache, sift_host::SiftError> {
+    let (Some(lctx), Some(derived)) = (list_bind, derived) else {
+        return Ok(ptr::null_mut());
+    };
     unsafe {
-        if list_bind.is_null() || derived.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let lctx = &mut *list_bind;
         let src_rel = (*derived).source;
         let oid = sift_f2pg_two_rel_id(src_rel.cast::<sift_abi::HostRel>().as_ref());
         for ep in sift_pg_base::pg::ast::list_iter_ptr::<CTwoLookupValidation>(lctx.validations.cast()) {

@@ -28,6 +28,7 @@ use sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_bound;
 use sift_pg_agg_plan::plan::consts::SIFT_AGG_SCORE_ATTNO;
 use sift_pg_base::abi::agg_types::CSiftScanRowMask;
 use sift_pg_base::abi::agg_types::CSiftScopeWeights;
+use sift_pg_base::guard::copy_opt;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::gateway::palloc_aligned_in_checked;
 use sift_pg_base::pg::mem::alloc_typed;
@@ -88,9 +89,9 @@ fn table_merge_ext(spec: AggSpecView<'_>, rel: &HostRel, o: &mut CSiftStoreScanO
         let total = (o.npreds + next) as usize;
         let all = alloc_typed::<CColPred>(total, false)?;
         if o.npreds > 0 {
-            sift_pg_base::guard::copy_opt(o.preds, all, o.npreds as usize);
+            copy_opt(o.preds, all, o.npreds as usize);
         }
-        sift_pg_base::guard::copy_opt(ext.as_ptr().cast(), all.add(o.npreds as usize), ext.len());
+        copy_opt(ext.as_ptr().cast(), all.add(o.npreds as usize), ext.len());
         o.preds = all;
         o.npreds += next;
         o.ext_recheck = true;
@@ -101,9 +102,9 @@ pub(crate) fn scan_rows_bound(s: &CAggScan<'_>) -> Option<(usize, *const c_void)
     unsafe {
         let col = crate::scan::fill::scan::sift_f2_agg_rows_bound_leaf(s);
         (col >= 0).then(|| {
-            let rows = s.rows.map_or(core::ptr::null_mut(), |h| h.as_ptr());
+            let rows = s.rows.map_or(ptr::null_mut(), |h| h.as_ptr());
             let bound = sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(rows.cast()))
-                .map_or(core::ptr::null(), |b| b.as_ptr().cast());
+                .map_or(ptr::null(), |b| b.as_ptr().cast());
             (col as usize, bound)
         })
     }
@@ -167,7 +168,7 @@ fn scope_table_unit_quals<'a>(
         let qn = quals_out.npreds.max(0) as usize;
         let preds = alloc_typed::<CColPred>(qn + 1, true)?;
         if qn > 0 {
-            sift_pg_base::guard::copy_opt(quals_out.preds.cast::<CColPred>(), preds, qn);
+            copy_opt(quals_out.preds.cast::<CColPred>(), preds, qn);
         }
         let pred = &mut *preds.add(qn);
         pred.col = leaf;
@@ -231,8 +232,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels<'a>(
     snap: Option<&'a sift_abi::HostSnap>,
     star: *mut c_void,
 ) -> Result<(), SiftError> {
-    let s: *mut c_void = core::ptr::from_mut(s).cast();
-    let snapshot = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
+    let s: *mut c_void = ptr::from_mut(s).cast();
+    let snapshot = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
     unsafe {
         let agg_scan = &mut *s.cast::<CAggScan<'_>>();
         let store = call_eb(|eb| sift_f2as_pg_store_open(rel.as_ptr(), eb))?;
@@ -251,7 +252,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels<'a>(
         )?;
         agg_scan.leaves = sift_f2_agg_scan_leaves(
             agg_scan,
-            McxtRef::from_raw(agg_scan.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr())),
+            McxtRef::from_raw(agg_scan.cx.as_ref().map_or(ptr::null_mut(), |c| c.mcxt().as_ptr())),
         )?;
         let spec = agg_scan.spec;
         let stats = agg_scan.stats.as_ptr();
@@ -266,7 +267,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels<'a>(
         (o.leaves, o.nleaves) = (agg_scan.leaves.as_ptr().cast_mut(), agg_scan.leaves.count());
         o.nan_leaves = nan_leaves;
         o.dict_leaves = dict_leaves;
-        o.router = agg_scan.router.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast();
+        o.router = agg_scan.router.map_or(ptr::null_mut(), |h| h.as_ptr()).cast();
         o.grans = &raw mut agg_scan.grans;
         o.tids_unneeded = agg_scan.rows.is_none() && !agg_scan.members && !tid_range;
         o.deferred_leaves = true;
@@ -274,35 +275,32 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels<'a>(
         table_set_bound(AggScanRef::new(agg_scan), o);
         scan_prune_inputs(
             o,
-            &*core::ptr::from_ref(spec).cast(),
+            &*ptr::from_ref(spec).cast(),
             rel,
             star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
             stats.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats>().as_mut(),
         )?;
-        let preagg = if agg_scan.emit.is_some()
-            && !tid_range
-            && !sift_f2as_pg_agg_spec_distinct(&*core::ptr::from_ref(spec).cast())
-        {
-            let (mut sk, mut nsk, mut pl) = (ptr::null(), 0i32, ptr::null());
-            call_eb(|eb| {
-                sift_f2as_pg_agg_preagg_setup(
-                    s.cast(),
-                    ptr::null_mut(),
-                    snapshot,
-                    store_ref.att_first,
-                    ptr::null_mut(),
-                    false,
-                    ptr::null(),
-                    0,
-                    &mut sk,
-                    &mut nsk,
-                    &mut pl,
-                    eb,
-                )
-            })?
-        } else {
-            ptr::null_mut()
-        };
+        let preagg =
+            if agg_scan.emit.is_some() && !tid_range && !sift_f2as_pg_agg_spec_distinct(&*ptr::from_ref(spec).cast()) {
+                let (mut sk, mut nsk, mut pl) = (ptr::null(), 0i32, ptr::null());
+                call_eb(|eb| {
+                    sift_f2as_pg_agg_preagg_setup(
+                        agg_scan,
+                        None,
+                        snap,
+                        store_ref.att_first.as_ref(),
+                        None,
+                        false,
+                        &[],
+                        &mut sk,
+                        &mut nsk,
+                        &mut pl,
+                        eb,
+                    )
+                })?
+            } else {
+                ptr::null_mut()
+            };
         agg_scan.preagg = preagg.cast::<sift_abi::handles::SiftAggPreagg>().as_ref();
         o.gran_sink = if !preagg.is_null() { sift_f2as_pg_preagg_try_granule_fn().cast_mut() } else { ptr::null_mut() };
         o.gran_arg = preagg;
@@ -323,8 +321,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
     next_chunk: *const c_void,
     chunk_arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    let s: *mut c_void = core::ptr::from_mut(s).cast();
-    let snapshot = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
+    let s: *mut c_void = ptr::from_mut(s).cast();
+    let snapshot = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
     unsafe {
         let mut original = None;
         let scan = s.cast::<CAggScan<'_>>();
@@ -364,7 +362,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
                 nskip_gens: nskip,
                 row_mask: spec.cpu_rows,
                 plan: spec.cpu_rows.cast::<CSiftScanRowMask>().as_ref().map_or(ptr::null(), |left| left.plan.cast()),
-                router: agg_scan.router.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
+                router: agg_scan.router.map_or(ptr::null_mut(), |h| h.as_ptr()).cast(),
                 grans: &raw mut agg_scan.grans,
                 tid_range,
                 tid_lo: spec.tid_lo,
@@ -378,17 +376,16 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
                 snap,
                 star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
             )?;
-            let pipe =
-                agg_scan.pipe.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast::<core::ffi::c_void>();
+            let pipe = agg_scan.pipe.map_or(ptr::null_mut(), ptr::NonNull::as_ptr).cast::<core::ffi::c_void>();
             let reads = use_q.possible && (pipe.is_null() || !sift_f2as_pg_agg_star_joins_none(star.as_ref()));
             agg_scan.leaves = sift_f2_agg_scan_leaves(
                 agg_scan,
-                McxtRef::from_raw(agg_scan.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr())),
+                McxtRef::from_raw(agg_scan.cx.as_ref().map_or(ptr::null_mut(), |c| c.mcxt().as_ptr())),
             )?;
             (o.leaves, o.nleaves) = (agg_scan.leaves.as_ptr().cast_mut(), agg_scan.leaves.count());
             scan_prune_inputs(
                 &mut o,
-                &*core::ptr::from_ref(agg_scan.spec).cast(),
+                &*ptr::from_ref(agg_scan.spec).cast(),
                 rel,
                 star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref(),
                 stats.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats>().as_mut(),
@@ -405,20 +402,22 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
             let want_cover = reads && next_chunk.is_null() && o.ndyn_preds == 0 && o.row_mask.is_null();
             if want_preagg {
                 let pa = call_eb(|eb| {
-                    sift_f2as_pg_agg_preagg_setup(
-                        s.cast(),
-                        rel.as_ptr(),
-                        snapshot,
-                        store_ref.att_first,
-                        star.cast(),
+                    let mut plan_p = o.plan.cast();
+                    let p = sift_f2as_pg_agg_preagg_setup(
+                        agg_scan,
+                        Some(rel),
+                        snap,
+                        store_ref.att_first.as_ref(),
+                        star.cast::<sift_abi::handles::SiftAggStarRun>().as_mut(),
                         want_cover,
-                        o.preds,
-                        o.npreds,
+                        sift_pg_base::guard::opt_slice(o.preds, o.npreds.max(0) as usize),
                         &mut o.skip_gens,
                         &mut o.nskip_gens,
-                        (&raw mut o.plan).cast(),
+                        &mut plan_p,
                         eb,
-                    )
+                    );
+                    o.plan = plan_p.cast();
+                    p
                 })?;
                 agg_scan.preagg = pa.cast::<sift_abi::handles::SiftAggPreagg>().as_ref();
                 if !pa.is_null() {
@@ -505,8 +504,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table(
     unsafe {
         let router = call_eb(|eb| sift_f2as_pg_agg_scope_router(&*spec, eb))?;
         let mut slot = Box::<CAggScan<'_>>::new_uninit();
-        let s_buf = CAggScan::init_at(&mut slot, &*spec.cast(), core::ptr::NonNull::new(stats.cast()))?;
-        s_buf.group = core::ptr::NonNull::new(g.cast());
+        let s_buf = CAggScan::init_at(&mut slot, &*spec.cast(), ptr::NonNull::new(stats.cast()))?;
+        s_buf.group = ptr::NonNull::new(g.cast());
         s_buf.router = router.cast::<sift_abi::handles::SiftScopeRouter>().as_ref();
         sift_r3_rs_agg_scan_table_run(s_buf, rel, quals, snap, skip, nskip, star, next_chunk, chunk_arg)
     }
@@ -521,15 +520,15 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_begin<'a>(
     recheck: sift_pg_agg_exec::abi::spec::HybridRecheck,
     recheck_arg: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let snapshot = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
+    let snapshot = snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr);
     unsafe {
         let s = palloc_aligned_in_checked(ptr::null_mut(), size_of::<CAggScan<'_>>(), 64, true)?;
-        let agg_scan = CAggScan::init_at(&mut *s.cast(), &*spec.cast(), core::ptr::NonNull::new(stats.cast()))?;
+        let agg_scan = CAggScan::init_at(&mut *s.cast(), &*spec.cast(), ptr::NonNull::new(stats.cast()))?;
         let rows_rel = heap;
         let heap = heap.map_or(ptr::null_mut(), HostRel::as_ptr);
         let is_table = index.is_null();
         let host = if is_table { heap } else { index };
-        agg_scan.group = core::ptr::NonNull::new(g.cast());
+        agg_scan.group = ptr::NonNull::new(g.cast());
         agg_scan.recheck = recheck;
         agg_scan.recheck_arg = recheck_arg;
         agg_scan.host = host.cast::<sift_abi::HostRel>().as_ref();
@@ -559,7 +558,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_begin<'a>(
         })?;
         let cols = &*agg_scan.cols;
         let mut fold = ScanArray::with_capacity_in(
-            McxtRef::from_raw(agg_scan.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr())),
+            McxtRef::from_raw(agg_scan.cx.as_ref().map_or(ptr::null_mut(), |c| c.mcxt().as_ptr())),
             cols.len(),
         )?;
         for col in cols.iter().filter(|col| col.attno != SIFT_AGG_SCORE_ATTNO) {

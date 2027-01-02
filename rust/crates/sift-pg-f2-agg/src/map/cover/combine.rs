@@ -25,8 +25,10 @@ use crate::preagg::elem_month::{
 };
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgList;
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
@@ -55,7 +57,7 @@ pub(super) fn stored_is_day_for_leaf_rs(stored: Option<&CSiftPreaggStored>, date
 fn mark_stored_part_rejected(m: &mut CMapPreagg<'_>, stored: Option<&CSiftPreaggStored>) {
     let Some(stored) = stored.map(ptr::from_ref) else { return };
     unsafe {
-        for (idx, st) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(m.stored.cast()).enumerate() {
+        for (idx, st) in list_iter_ptr::<CSiftPreaggStored>(m.stored.cast()).enumerate() {
             if st.cast_const() == stored {
                 if idx < 64 {
                     m.part_rejected_mask |= 1u64 << (idx as u32);
@@ -149,15 +151,15 @@ fn lazy_open_stored_rs(
             &*u.heap(),
             &*u.host(),
             cand.oid,
-            m.run.spec().fact_quals.cast::<sift_abi::PgList>().as_ref(),
+            m.run.spec().fact_quals.cast::<PgList>().as_ref(),
             u.ext().elem.group_leaf,
         )?;
         if !opened {
             crate::common::host_free_ptr(st);
             return Ok(ptr::null_mut());
         }
-        *idx_out = sift_pg_map_list_len(m.stored.cast::<sift_abi::PgList>().as_ref());
-        m.stored = sift_pg_map_list_append(m.stored.cast(), st.cast())?.cast();
+        *idx_out = sift_pg_map_list_len(m.stored.cast::<PgList>().as_ref());
+        m.stored = sift_pg_map_list_append(m.stored.cast::<PgList>().as_mut(), &mut *st)?.cast();
         Ok(st)
     }
 }
@@ -216,7 +218,7 @@ pub(super) fn open_month_day_recs_rs(
         let mut ms: *mut CSiftPreaggStored = ptr::null_mut();
         let mut ds: *mut CSiftPreaggStored = ptr::null_mut();
         let (mut mi, mut di) = (-1, -1);
-        for (cur, st) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(mr.stored.cast()).enumerate() {
+        for (cur, st) in list_iter_ptr::<CSiftPreaggStored>(mr.stored.cast()).enumerate() {
             if (*st).rejected {
                 continue;
             }
@@ -229,7 +231,7 @@ pub(super) fn open_month_day_recs_rs(
             }
         }
         if (ms.is_null() || ds.is_null()) && !mr.lazy_stored.is_null() {
-            for cand in sift_pg_base::pg::ast::list_iter_ptr::<CMapLazyStored>(mr.lazy_stored.cast()) {
+            for cand in list_iter_ptr::<CMapLazyStored>(mr.lazy_stored.cast()) {
                 let cand = &mut *cand;
                 if cand.opened || cand.plan_layout.ncubes <= 0 {
                     continue;
@@ -292,7 +294,7 @@ pub(super) fn try_bound_with(
     span: &mut CMapCombineSpan,
     miss: &mut Option<Miss>,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(bind_payload_cb_rs(mr, o, stored, stored_idx, rec, None)? && unsafe { map_try_bound_rs(mr, o, span, miss)? })
+    Ok(bind_payload_cb_rs(mr, o, stored, stored_idx, rec, None)? && map_try_bound_rs(mr, o, Some(span), miss)?)
 }
 fn try_combine_range_month_day_rs(
     mr: &mut CMapPreagg<'_>,
@@ -451,8 +453,8 @@ pub(super) fn date_classify_rs(
         let mr_u = mr.run;
         let (mut span_lo, mut span_hi, mut span_leaf) = (-1, -1, -1);
         let mut span_split = CSiftPreaggMonthDaySplit::default();
-        let total_stored = sift_pg_map_list_len(mr.stored.cast::<sift_abi::PgList>().as_ref())
-            + sift_pg_map_list_len(mr.lazy_stored.cast::<sift_abi::PgList>().as_ref());
+        let total_stored = sift_pg_map_list_len(mr.stored.cast::<PgList>().as_ref())
+            + sift_pg_map_list_len(mr.lazy_stored.cast::<PgList>().as_ref());
         let unaligned = if mr.range_dim < 0 && total_stored >= 2 {
             sift_agg_preagg_find_date_span(
                 mr_u.preds(),

@@ -17,6 +17,8 @@ use sift_pg_agg_exec::{
 use sift_pg_agg_exec::{abi::spec::CSiftAggSpec, shared::exec_vexpr_expr_str::CSiftAggCol};
 use sift_pg_agg_plan::plan::consts::{SAGG_SRC_ELEM, SVD_PG_EXPR};
 use sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_cols;
+use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
@@ -48,17 +50,17 @@ fn mark_slot0_derives(
             return Ok(());
         }
         need[k] = true;
-        let drv = &(*core::ptr::from_ref(spec).cast::<CSiftAggSpec>()).derive[k];
+        let drv = &(*ptr::from_ref(spec).cast::<CSiftAggSpec>()).derive[k];
         if drv.kind != SVD_PG_EXPR {
             for i in 0..drv.ncond as usize {
                 mark_slot0_derives(spec, &*(&raw const drv.cond[i]).cast(), need)?;
             }
             mark_slot0_derives(spec, &*(&raw const drv.src).cast(), need)
         } else {
-            let mut buf: [CSiftAggCol; 32] = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut buf: [CSiftAggCol; 32] = FromZeros::new_zeroed();
             let mut nin = 0;
             call_eb(|eb| {
-                let bytes = sift_pg_base::guard::opt_slice_mut(buf.as_mut_ptr().cast::<u8>(), size_of_val(&buf));
+                let bytes = opt_slice_mut(buf.as_mut_ptr().cast::<u8>(), size_of_val(&buf));
                 sift_f2as_pg_inj_pgexpr_inputs(&*spec, drv, bytes, &mut nin, eb);
             })?;
             for i in 0..nin as usize {
@@ -68,17 +70,21 @@ fn mark_slot0_derives(
         }
     }
 }
-pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
+pub(crate) fn sift_r3_rs_agg_preagg_map_injective<E, V, P>(
     spec: &sift_abi::handles::SiftAggSpec,
-    em: *mut c_void,
-    eev: *mut c_void,
-    pipe: *const c_void,
+    em: &mut E,
+    eev: Option<&mut V>,
+    pipe: &P,
     dict_ptr: &CSiftGranuleDict,
     pcx: Option<&HostMemCtx>,
-    keep: *mut u64,
+    keep: &mut [u64],
 ) -> Result<bool, SiftError> {
+    let em = ptr::from_mut(em).cast::<c_void>();
+    let eev = eev.map_or(ptr::null_mut(), ptr::from_mut).cast::<c_void>();
+    let pipe = ptr::from_ref(pipe).cast::<c_void>();
+    let keep = keep.as_mut_ptr();
     unsafe {
-        let agg_spec = &*core::ptr::from_ref(spec).cast::<CSiftAggSpec>();
+        let agg_spec = &*ptr::from_ref(spec).cast::<CSiftAggSpec>();
         let nsets = agg_spec.sets.count();
         let common_mask = if nsets > 0 {
             let masks = &agg_spec.sets[..nsets as usize];
@@ -136,9 +142,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                 let cnt_u = cnt as usize;
                 let sv0 = sift_pg_base::guard::opt_slice(out_data_arr, slot0 + 1)[slot0].cast::<CSiftStrView>();
                 let valid0 = sift_pg_base::guard::opt_slice(out_valid_arr, slot0 + 1)[slot0];
-                sift_pg_base::guard::opt_slice_mut(out_arr, slot0 + 1)[slot0] = outv_arr.add(slot0);
-                sift_pg_base::guard::opt_slice_mut(valid0, VEC_WORDS).fill(u64::MAX);
-                let sv0_sl = sift_pg_base::guard::opt_slice_mut(sv0, cnt_u);
+                opt_slice_mut(out_arr, slot0 + 1)[slot0] = outv_arr.add(slot0);
+                opt_slice_mut(valid0, VEC_WORDS).fill(u64::MAX);
+                let sv0_sl = opt_slice_mut(sv0, cnt_u);
                 for (r, slot) in sv0_sl.iter_mut().enumerate() {
                     let idx = base as usize + r;
                     let off0 = dict_offs[idx];
@@ -156,7 +162,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                     ..Default::default()
                 })?;
                 ptr::write(outv_arr.add(slot0), v0);
-                let keep_sl = sift_pg_base::guard::opt_slice_mut(keep, VEC_WORDS + 1);
+                let keep_sl = opt_slice_mut(keep, VEC_WORDS + 1);
                 keep_sl.fill(0);
                 if filter_dict {
                     call_eb(|eb| {
@@ -176,7 +182,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                 let nwords = cnt_u.div_ceil(64);
                 let mut nact = 0u32;
                 let bsr = &mut *bs;
-                *bsr = sift_pg_base::zero::FromZeros::new_zeroed();
+                *bsr = FromZeros::new_zeroed();
                 bsr.n_raw = cnt as u16;
                 for (w, &kw) in keep_sl.iter().take(nwords).enumerate() {
                     bsr.mask[w] = kw;
@@ -233,16 +239,13 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                                     row_cells.push(InjKeyCell::Bytes(sv.as_bytes().to_vec()));
                                 } else {
                                     let val = if v.ty() == SVEC_F64 {
-                                        distinct_f64_bits(core::ptr::read_unaligned(
-                                            v.data_mut_ptr().cast::<u64>().add(r),
-                                        ))
+                                        distinct_f64_bits(ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r)))
                                     } else if v.ty() == SVEC_I32 {
-                                        i64::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r)))
-                                            as u64
+                                        i64::from(ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r))) as u64
                                     } else if v.ty() == SVEC_BOOL {
                                         u64::from(*v.data_mut_ptr().cast::<u8>().add(r))
                                     } else {
-                                        core::ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r))
+                                        ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r))
                                     };
                                     row_cells.push(InjKeyCell::Scalar(val));
                                 }

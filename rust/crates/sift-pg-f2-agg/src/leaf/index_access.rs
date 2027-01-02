@@ -239,7 +239,8 @@ pub unsafe fn sift_f2as_pg_row_mask_empty(
         }
         let mask = r.result.cast::<u64>();
         *has_mask_out = !mask.is_null();
-        !mask.is_null() && (sift_scan_mask_empty(mask, nrows))
+        !mask.is_null()
+            && sift_scan_mask_empty(sift_pg_base::guard::opt_slice(mask, (nrows.max(0) as usize).div_ceil(64)))
     }
 }
 pub unsafe fn sift_f2as_pg_part_dict_load(
@@ -254,23 +255,20 @@ pub unsafe fn sift_f2as_pg_part_dict_load(
         unsafe { scan::sift_pg_f2scan_part_dict_load(rel.cast(), host_arg(part), (&raw mut r_ptr2).cast(), leaf, err) };
 }
 unsafe fn pa_call_sink_at(
-    s: *mut HostF2Scan,
+    scan_state: &ScanState,
     fn_p: *const c_void,
     d: *const c_void,
     payload: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let scan_state = ScanState::of(&*s.cast());
         let caller_cx: *mut HostMemCtx = scan_state.caller_cx.get();
-        let fn_p = fn_p.cast_mut();
-        let arg = scan_state.sink_arg.get();
         let _mcxt = (!caller_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(caller_cx));
         let mut r = expr::F2AsCompare {
-            callback: (fn_p).cast(),
-            context: (arg).cast(),
+            callback: fn_p.cast_mut().cast(),
+            context: scan_state.sink_arg.get().cast(),
             left: host_arg(d),
-            right: (payload).cast(),
+            right: payload.cast(),
             ..Default::default()
         };
         sift_f2as_compare(&mut r, err) == SiftStatus::Ok && r.matched
@@ -282,7 +280,10 @@ pub unsafe fn sift_f2as_pg_pa_call_part_dict_sink(
     dicts: &[CSiftGranuleDict],
     err: *mut SiftErrBuf,
 ) -> bool {
-    unsafe { pa_call_sink_at(s, ScanState::of(&*s.cast()).part_dict_sink.get(), d, host_arg(dicts.as_ptr()), err) }
+    unsafe {
+        let ss = ScanState::of(&*s.cast());
+        pa_call_sink_at(ss, ss.part_dict_sink.get(), d, host_arg(dicts.as_ptr()), &mut *err)
+    }
 }
 pub unsafe fn sift_f2as_pg_pa_call_zone_sink(
     s: *mut HostF2Scan,
@@ -290,7 +291,10 @@ pub unsafe fn sift_f2as_pg_pa_call_zone_sink(
     zone: *const c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    unsafe { pa_call_sink_at(s, ScanState::of(&*s.cast()).zone_sink.get(), d, host_arg(zone), err) }
+    unsafe {
+        let ss = ScanState::of(&*s.cast());
+        pa_call_sink_at(ss, ss.zone_sink.get(), d, host_arg(zone), &mut *err)
+    }
 }
 pub fn sift_f2as_pg_work_mem_kb() -> usize {
     cbs_ext().work_mem as usize
@@ -372,7 +376,7 @@ pub unsafe fn sift_f2as_pg_ord_reg_release(pcx: *mut HostMemCtx, os: *mut c_void
             return;
         }
 
-        super::pg_context::init_scan_callback(cb, cbs_main()[6], os);
+        super::pg_context::init_scan_callback(&mut *cb, cbs_main()[6], os);
         sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(pcx, cb.cast());
     }
 }

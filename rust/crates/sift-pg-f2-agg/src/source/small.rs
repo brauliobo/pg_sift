@@ -1,5 +1,6 @@
 use crate::common::call_eb;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_scope::preagg::pdl::abi::CPdlDerivedListHdr;
 use sift_pg_f2_storage::host::SiftDerivedListPart;
@@ -101,11 +102,11 @@ fn read_dlp_mvcc_info(dlp: &SiftDerivedListPart, snap: &sift_abi::HostSnap) -> D
 }
 pub fn sift_agg_preagg_open_cost(rel: Option<&sift_abi::HostRelOptInfo>, open_cost: f64) -> f64 {
     let cpu_op = sift_f2as_pg_cpu_operator_cost();
-    let rows = rel.map_or(0.0, |r| unsafe { sift_pg_sys::pg_relopt_rows(core::ptr::from_ref(r).cast()) });
+    let rows = rel.map_or(0.0, |r| unsafe { sift_pg_sys::pg_relopt_rows(ptr::from_ref(r).cast()) });
     let extra = if open_cost > SIFT_CACHED_OPEN_OPS * cpu_op && rows < 256.0 { open_cost } else { 0.0 };
     PART_OPEN_COST * cpu_op + extra
 }
-pub(crate) unsafe fn sift_r3_rs_agg_price_preagg(
+pub(crate) fn sift_r3_rs_agg_price_preagg(
     root: &mut sift_abi::HostPlannerInfo,
     rel: &mut sift_abi::HostRelOptInfo,
     base: u32,
@@ -114,21 +115,24 @@ pub(crate) unsafe fn sift_r3_rs_agg_price_preagg(
     groups: f64,
     input_rows: f64,
     path: &mut sift_pg_sys::pg::Path,
-    scale_out: *mut f64,
+    scale_out: Option<&mut f64>,
 ) -> Result<f64, SiftError> {
+    let mut scale_out = scale_out;
+    if let Some(out) = scale_out.as_deref_mut() {
+        *out = 1.0;
+    }
     unsafe {
-        sift_pg_base::guard::write_opt(scale_out, 1.0);
         let (mut rows, mut scan_rows, mut has_derived) = (0.0f64, 1.0f64, false);
         let (mut open_cost, mut startup, mut emit) = (0.0f64, 0.0f64, 0.0f64);
         call_eb(|eb| {
             sift_f2as_pg_price_preagg_setup(
-                core::ptr::from_mut(root).cast(),
-                core::ptr::from_mut(rel).cast(),
+                &mut *ptr::from_mut(root).cast(),
+                &mut *ptr::from_mut(rel).cast(),
                 base,
-                core::ptr::from_mut(spec).cast(),
-                scan.map_or(ptr::null(), core::ptr::from_ref).cast(),
+                &mut *ptr::from_mut(spec).cast(),
+                scan.map(|s| &*ptr::from_ref(s).cast()),
                 groups,
-                core::ptr::from_mut(path).cast(),
+                &mut *ptr::from_mut(path).cast(),
                 &mut rows,
                 &mut scan_rows,
                 &mut has_derived,
@@ -145,8 +149,10 @@ pub(crate) unsafe fn sift_r3_rs_agg_price_preagg(
         let scan_work = (startup - open_cost).max(0.0);
         let new_startup = sift_agg_preagg_open_cost(Some(rel), open_cost) + scan_work * scale;
         let new_total = new_startup + emit;
-        sift_pg_sys::pg_path_set_costs(core::ptr::from_mut(path).cast(), new_startup, new_total);
-        sift_pg_base::guard::write_opt(scale_out, scale);
+        sift_pg_sys::pg_path_set_costs(ptr::from_mut(path).cast(), new_startup, new_total);
+        if let Some(out) = scale_out {
+            *out = scale;
+        }
         Ok(input_rows.min(rows).min((input_rows * scale).max(groups)))
     }
 }
@@ -184,22 +190,16 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
         }
         let mut col_keys: Vec<SlabPullColKey> = Vec::with_capacity(max_cols);
         let mut mask_leaves: Vec<i32> = Vec::with_capacity(max_masks);
-        if let Some(p) = widen_pull_array(
-            cx,
-            sift_pg_base::guard::opt_slice(lps.col, lps.ncols.max(0) as usize),
-            max_cols,
-            &mut col_keys,
-            |c| c.key(),
-        )? {
+        if let Some(p) =
+            widen_pull_array(cx, opt_slice(lps.col, lps.ncols.max(0) as usize), max_cols, &mut col_keys, |c| c.key())?
+        {
             lps.col = p;
         }
-        if let Some(p) = widen_pull_array(
-            cx,
-            sift_pg_base::guard::opt_slice(lps.mask, lps.nmasks.max(0) as usize),
-            max_masks,
-            &mut mask_leaves,
-            |m| m.leaf,
-        )? {
+        if let Some(p) =
+            widen_pull_array(cx, opt_slice(lps.mask, lps.nmasks.max(0) as usize), max_masks, &mut mask_leaves, |m| {
+                m.leaf
+            })?
+        {
             lps.mask = p;
         }
         for i in 0..narms.max(0) {
@@ -214,7 +214,7 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
             if hdr.ncols > 0 {
                 let nc = hdr.ncols as usize;
                 (am.col_idx, am.col) = slab_arm_buffers(cx, nc)?;
-                for (j, &col) in sift_pg_base::guard::opt_slice(hdr.col, nc).iter().enumerate() {
+                for (j, &col) in opt_slice(hdr.col, nc).iter().enumerate() {
                     let idx = if let Some(pos) = find_slab_pull_col(&col_keys, col.key()) {
                         pos
                     } else {
@@ -230,7 +230,7 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
             if hdr.nmasks > 0 {
                 let nm = hdr.nmasks as usize;
                 (am.mask_idx, am.masks) = slab_arm_buffers(cx, nm)?;
-                for (k, &m) in sift_pg_base::guard::opt_slice(hdr.mask, nm).iter().enumerate() {
+                for (k, &m) in opt_slice(hdr.mask, nm).iter().enumerate() {
                     let idx = if let Some(pos) = find_slab_pull_mask(&mask_leaves, m.leaf) {
                         pos
                     } else {

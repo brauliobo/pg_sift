@@ -21,8 +21,8 @@ pub fn sift_pg_map_granule_rows() -> u32 {
 pub(crate) use sift_pg_f2_storage::storage::leaf::{
     pg_chunk_cx as sift_pg_map_chunk_cx, pg_list_len as sift_pg_map_list_len, pg_list_nth as sift_pg_map_list_nth,
 };
-pub(crate) unsafe fn sift_pg_map_list_append(l: *mut PgList, item: *mut c_void) -> Result<*mut PgList, SiftError> {
-    let mut a = primitives::Lappend::new(l.cast(), item);
+pub(crate) fn sift_pg_map_list_append<T>(l: Option<&mut PgList>, item: &mut T) -> Result<*mut PgList, SiftError> {
+    let mut a = primitives::Lappend::new(l.map_or(ptr::null_mut(), ptr::from_mut).cast(), ptr::from_mut(item).cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.arg0.cast())
 }

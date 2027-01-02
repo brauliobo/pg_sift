@@ -19,6 +19,7 @@ use crate::source::table_arms::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftF2PartPin, CSiftPartDesc, CSiftPartitionEntry};
 /* ---- AM / scan_fetch_part / scan_ord_stream / agg_qual_dim ---- */
@@ -41,8 +42,7 @@ pub unsafe extern "C" fn sift_f2_amrescan(
     norderbys: c_int,
 ) {
     unsafe {
-        let keys = (nscankeys == 0 || !scankey.is_null())
-            .then(|| sift_pg_base::guard::opt_slice(scankey.cast(), nscankeys.max(0) as usize));
+        let keys = (nscankeys == 0 || !scankey.is_null()).then(|| opt_slice(scankey.cast(), nscankeys.max(0) as usize));
         pg_global::result(|| scan_amrescan_impl(&*scan.cast(), keys, norderbys));
     }
 }
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_f2_scan_sink(
             scan_sink_run_impl(
                 &*scan,
                 sift_pg_agg_exec::store_scan::ScanCallback::new(ptr::NonNull::new(sink.cast_mut()), arg),
-                (!leaves.is_null()).then(|| sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize)),
+                (!leaves.is_null()).then(|| opt_slice(leaves, nleaves.max(0) as usize)),
                 false,
             )
         });
@@ -76,7 +76,7 @@ pub unsafe fn sift_f2_scan_sink_maybe(
             scan_sink_run_impl(
                 &*scan,
                 sift_pg_agg_exec::store_scan::ScanCallback::new(ptr::NonNull::new(sink.cast_mut()), arg),
-                (!leaves.is_null()).then(|| sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize)),
+                (!leaves.is_null()).then(|| opt_slice(leaves, nleaves.max(0) as usize)),
                 true,
             )
         });
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn sift_f2_scan_sort_put(
 ) {
     unsafe {
         let schema = &*sc;
-        let views = (!v.is_null()).then(|| sift_pg_base::guard::opt_slice(v, schema.ncols_raw().max(0) as usize));
+        let views = (!v.is_null()).then(|| opt_slice(v, schema.ncols_raw().max(0) as usize));
         pg_global::result(|| {
             crate::scan::ord_exec::scan_sort_put_impl(ScanState::of(&*s.cast()), schema, tid, maybe, views, r)
         });
@@ -333,7 +333,7 @@ pub extern "C" fn sift_f2_ops_leaf_holds(r: u32, t: bool, a: c_int, c: c_int) ->
 pub unsafe extern "C" fn sift_f2_ops_sorted_by(r: u32, t: bool, a: *const c_int, n: c_int) -> bool {
     unsafe {
         crate::preagg::core::host::run_pg_res(false, || {
-            let atts = sift_pg_base::guard::opt_slice(a, n.max(0) as usize);
+            let atts = opt_slice(a, n.max(0) as usize);
             sift_r3_rs_ops_sorted_by(r, t, atts)
         })
     }

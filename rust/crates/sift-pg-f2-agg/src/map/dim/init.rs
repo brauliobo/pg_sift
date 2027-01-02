@@ -39,7 +39,7 @@ use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_f2_storage::storage::abi::views::ColSchemaRef;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-use sift_pg_f2_storage::storage::store::op_dispatch_scan::list_free;
+pub(crate) use sift_pg_f2_storage::storage::store::op_dispatch_scan::list_free as sift_pg_map_list_free;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 pub(crate) fn sift_pg_map_cells_attr_input_ok(col: &CSiftAggCol) -> bool {
@@ -49,10 +49,7 @@ pub(crate) fn sift_pg_map_cells_attr_input_ok(col: &CSiftAggCol) -> bool {
 pub(crate) fn sift_pg_map_cells_month_key_ok(spec: &CSiftAggSpec, idx: c_int) -> bool {
     sift_agg_cells_month_key_ok(spec, idx)
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_map_list_free(list: *mut sift_abi::PgList) {
-    unsafe { list_free(list) };
-}
+
 pub(crate) fn map_notnull_col_rs(sr: &CSiftAggSpec) -> c_int {
     unsafe {
         let x = &*sr.ext;

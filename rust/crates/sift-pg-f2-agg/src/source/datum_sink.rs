@@ -18,6 +18,7 @@ use sift_host::SiftError;
 pub use sift_pg_agg_exec::abi::spec::CSiftHybridOps;
 use sift_pg_agg_exec::compat::execution_kernels::group_dist::group_dist_dict_only;
 use sift_pg_agg_exec::{SVEC_DATUM, SVEC_NUM64, SVEC_UUID};
+use sift_pg_base::guard::copy_opt;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_f2_storage::consts::SC_DICT_COLS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
@@ -100,8 +101,8 @@ fn fill_native_key(
                 let sp = (*head.s.add(r)).cast::<u8>();
                 let mut hi_b = [0u8; 8];
                 let mut lo_b = [0u8; 8];
-                sift_pg_base::guard::copy_opt(sp, hi_b.as_mut_ptr(), 8);
-                sift_pg_base::guard::copy_opt(sp.add(8), lo_b.as_mut_ptr(), 8);
+                copy_opt(sp, hi_b.as_mut_ptr(), 8);
+                copy_opt(sp.add(8), lo_b.as_mut_ptr(), 8);
                 *v.data_mut_ptr().cast::<[u64; 2]>().add(i) = [u64::from_be_bytes(hi_b), u64::from_be_bytes(lo_b)];
             }
             if !isnull {

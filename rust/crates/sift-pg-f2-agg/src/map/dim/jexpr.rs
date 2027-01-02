@@ -19,6 +19,7 @@ use sift_abi::pg::{DATEOID, TEXTOID};
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
+use sift_pg_base::zero::FromZeros;
 pub(super) fn add_attr_slot_ex(mr: &mut CMapPreagg<'_>, slot: c_int, typid: u32, month_inv: bool) -> bool {
     let u = mr.run;
     let dc = &mut mr.dim_ctx;
@@ -87,7 +88,7 @@ pub(crate) unsafe fn open_rcol_expr(
 ) -> Result<Option<CMapResidExpr>, sift_host::SiftError> {
     unsafe {
         let (rcol, rslot) = (&mr.run.ext().rcol, (*mr.run.pipe()).rslot);
-        let mut opened: CMapResidExpr = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut opened: CMapResidExpr = FromZeros::new_zeroed();
         let mut pin = [CMapAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
         let vars_iter = sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(vars.cast());
         let nin = vars_iter.len();
@@ -157,7 +158,7 @@ pub(super) fn init_jexpr(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::Sif
             {
                 continue;
             }
-            let mut it: CSiftAggPgItem = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
             sift_agg_pgexpr_item(mr.run.spec(), &spec.derive[k], &mut it);
             let aux = spec.derive[k].aux as usize;
             if sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_exec(it.expr.cast())

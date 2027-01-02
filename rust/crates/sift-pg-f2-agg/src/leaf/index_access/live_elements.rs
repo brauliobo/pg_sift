@@ -1,4 +1,5 @@
 use super::*;
+use crate::common::host_arg;
 use crate::leaf::pg_req::scan;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
@@ -22,14 +23,7 @@ pub unsafe fn sift_r3_pg_live_elem_walk_group(
     ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
-    let _ = unsafe {
-        scan::sift_pg_f2scan_cdi_walk_group(
-            crate::common::host_arg(p),
-            crate::common::host_arg(cb as *const ()),
-            ctx.cast(),
-            err,
-        )
-    };
+    let _ = unsafe { scan::sift_pg_f2scan_cdi_walk_group(host_arg(p), host_arg(cb as *const ()), ctx.cast(), err) };
 }
 pub unsafe fn sift_r3_pg_live_elem_walk_row_patches(
     o: &GranuleOffer<'_>,
@@ -42,9 +36,9 @@ pub unsafe fn sift_r3_pg_live_elem_walk_row_patches(
     let _ = unsafe {
         scan::sift_pg_f2scan_col_delta_patches_all(
             o.record().patch.cast::<c_void>().cast_mut().cast(),
-            crate::common::host_arg(o),
-            crate::common::host_arg(cd),
-            crate::common::host_arg(cb as *const ()),
+            host_arg(o),
+            host_arg(cd),
+            host_arg(cb as *const ()),
             ctx.cast(),
             u32::from(row),
             err,
@@ -58,9 +52,7 @@ pub unsafe fn sift_r3_pg_live_elem_point_str(
     out: *mut CSiftStrCell,
     err: *mut SiftErrBuf,
 ) {
-    let _ = unsafe {
-        scan::sift_pg_f2scan_granule_point_strs(crate::common::host_arg(v), out.cast(), u32::from(row), leaf, err)
-    };
+    let _ = unsafe { scan::sift_pg_f2scan_granule_point_strs(host_arg(v), out.cast(), u32::from(row), leaf, err) };
 }
 pub unsafe fn sift_r3_pg_live_elem_point_int(
     v: *const c_void,
@@ -72,7 +64,7 @@ pub unsafe fn sift_r3_pg_live_elem_point_int(
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_granule_point_ints(
-            crate::common::host_arg(v),
+            host_arg(v),
             val_out.cast(),
             isnull_out.cast(),
             u32::from(row),

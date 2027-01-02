@@ -24,6 +24,7 @@ use sift_f2_agg::two_preagg::cohort::{
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_base::pg::pg_special_vars;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedLinkHeader;
 #[inline]
 fn datum_day_i64(typid: u32, v: i64) -> Option<f64> {
@@ -80,39 +81,47 @@ pub unsafe extern "C" fn sift_preagg_plan_is_month_only(definition: *const CSift
     }
     plan_kinds_month_only(&kinds[..nk])
 }
-pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    spec: *const CSiftAggSpec,
-    full_days: *mut f64,
-    window_days: *mut f64,
-    span_days: *mut f64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_agg_spec_range_days(
+    root: Option<&mut sift_abi::HostPlannerInfo>,
+    rel: Option<&mut sift_abi::HostRelOptInfo>,
+    heap: Option<&mut HostRel>,
+    index: Option<&mut HostRel>,
+    spec: Option<&CSiftAggSpec>,
+    full_days: Option<&mut f64>,
+    window_days: Option<&mut f64>,
+    span_days: Option<&mut f64>,
+    out: Option<&mut bool>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let err = err.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         run_ffi(err, || {
-            let days = match spec.as_ref() {
-                Some(sp) => spec_range_days(root, rel, &*heap, index.as_ref(), sp, full_days, window_days, span_days)?,
-                None => false,
+            let days = match (heap, spec, full_days, window_days, span_days) {
+                (Some(heap), Some(sp), Some(fd), Some(wd), Some(sd)) => {
+                    spec_range_days(root, rel, heap, index.as_deref(), sp, fd, wd, sd)?
+                }
+                _ => false,
             };
-            sift_pg_base::guard::write_opt(out, days);
+            if let Some(out) = out {
+                *out = days;
+            }
             Ok(())
         })
     }
 }
-unsafe fn spec_range_days(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+fn spec_range_days(
+    root: Option<&mut sift_abi::HostPlannerInfo>,
+    rel: Option<&mut sift_abi::HostRelOptInfo>,
     heap: &HostRel,
     index: Option<&HostRel>,
     sp: &CSiftAggSpec,
-    full_days: *mut f64,
-    window_days: *mut f64,
-    span_days: *mut f64,
+    full_days: &mut f64,
+    window_days: &mut f64,
+    span_days: &mut f64,
 ) -> Result<bool, sift_host::SiftError> {
+    let root = root.map_or(ptr::null_mut(), |r| r.as_ptr());
+    let rel = rel.map_or(ptr::null_mut(), |r| r.as_ptr());
+    let (fd, wd, sd) = (ptr::from_mut(full_days), ptr::from_mut(window_days), ptr::from_mut(span_days));
     unsafe {
         let (_, _, index_var) = pg_special_vars();
         let index = index.map_or(ptr::null_mut(), HostRel::as_ptr);
@@ -125,9 +134,9 @@ unsafe fn spec_range_days(
             ptr::null(),
             sp.fact_quals.cast_const().cast(),
             1,
-            full_days,
-            window_days,
-            span_days,
+            fd,
+            wd,
+            sd,
         )? || sift_f2pg_two_qual_range_days(
             ptr::null_mut(),
             ptr::null_mut(),
@@ -136,9 +145,9 @@ unsafe fn spec_range_days(
             ptr::null(),
             sp.indexqual.cast_const().cast(),
             index_var,
-            full_days,
-            window_days,
-            span_days,
+            fd,
+            wd,
+            sd,
         )? || (!sp.ext.is_null()
             && sift_f2pg_two_qual_range_days(
                 ptr::null_mut(),
@@ -148,26 +157,15 @@ unsafe fn spec_range_days(
                 ptr::null(),
                 (&*sp.ext).r#where.cast_const().cast(),
                 index_var,
-                full_days,
-                window_days,
-                span_days,
+                fd,
+                wd,
+                sd,
             )?)
-            || sift_f2pg_two_qual_range_days(
-                root,
-                rel,
-                heap.as_ptr(),
-                index,
-                sp,
-                ptr::null(),
-                0,
-                full_days,
-                window_days,
-                span_days,
-            )?)
+            || sift_f2pg_two_qual_range_days(root, rel, heap.as_ptr(), index, sp, ptr::null(), 0, fd, wd, sd)?)
     }
 }
-unsafe fn arm_best_stored_candidate(
-    drel: *mut c_void,
+fn arm_best_stored_candidate(
+    drel: &HostRel,
     star_sel: f64,
     month_share: f64,
     range_share: f64,
@@ -176,13 +174,14 @@ unsafe fn arm_best_stored_candidate(
     arm_pages: &mut f64,
     arm_month_only: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut meta: crate::preagg::core::abi::CSiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut syn: sift_pg_f2_scope::preagg::corr::SiftPreaggCostSynopsisC = sift_pg_base::zero::FromZeros::new_zeroed();
+    let mut meta: crate::preagg::core::abi::CSiftColMetaPageData = FromZeros::new_zeroed();
+    let mut syn: sift_pg_f2_scope::preagg::corr::SiftPreaggCostSynopsisC = FromZeros::new_zeroed();
     let (mut has_syn, mut guarded, mut total_blocks) = (false, false, 0.0);
     let (mut meta_slab_end, mut compat_flags) = (0.0, 0u64);
+    let drel_p: *mut c_void = drel.as_ptr().cast();
     unsafe {
         sift_f2pg_two_derived_meta(
-            drel,
+            drel_p,
             ptr::from_mut(&mut meta).cast(),
             ptr::from_mut(&mut syn).cast::<c_void>(),
             &mut has_syn,
@@ -192,14 +191,13 @@ unsafe fn arm_best_stored_candidate(
             &mut compat_flags,
         )?;
         let mut header = SiftDerivedLinkHeader::default();
-        let mut cubes: CPreaggCubeStatsCache = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut cubes: CPreaggCubeStatsCache = FromZeros::new_zeroed();
         let mut month_only = false;
         let res = (|| -> Result<(), sift_host::SiftError> {
-            sift_rs_agg_preagg_cached_header(&*drel.cast(), &meta, has_syn.then_some(&syn), &mut header, &mut cubes)?;
+            sift_rs_agg_preagg_cached_header(drel, &meta, has_syn.then_some(&syn), &mut header, &mut cubes)?;
             if (compat_flags & TWO_F24_CUBE_FAMILY_META) != 0 {
-                let mut fm: sift_pg_f2_scope::preagg::meta::SiftPreaggFamilyMeta =
-                    sift_pg_base::zero::FromZeros::new_zeroed();
-                if sift_rs_agg_preagg_cached_family_meta(&*drel.cast(), &meta, false, &mut fm)? {
+                let mut fm: sift_pg_f2_scope::preagg::meta::SiftPreaggFamilyMeta = FromZeros::new_zeroed();
+                if sift_rs_agg_preagg_cached_family_meta(drel, &meta, false, &mut fm)? {
                     let (mut saw_m, mut has_d) = (false, false);
                     let nc = usize::from(fm.hdr.ncubes).min(TWO_MAX_CUBES);
                     for k in 0..nc {
@@ -216,7 +214,7 @@ unsafe fn arm_best_stored_candidate(
             }
             Ok(())
         })();
-        (crate::host().sift_horizon_read_unguard)(drel.cast(), guarded);
+        (crate::host().sift_horizon_read_unguard)(drel.as_ptr(), guarded);
         res?;
         if !cubes.valid || cubes.sample_part_bytes == 0 {
             return Ok(false);
@@ -244,9 +242,9 @@ unsafe fn arm_best_stored_candidate(
         Ok(improved)
     }
 }
-unsafe fn cohort_eval_arm(
+fn cohort_eval_arm(
     heap: &HostRel,
-    base: *mut u8,
+    base: &HostRel,
     sp: &CSiftAggSpec,
     star_sel: f64,
     month_share: f64,
@@ -280,17 +278,17 @@ unsafe fn cohort_eval_arm(
         let mut arm_best = -1.0f64;
         for derived in oids {
             let drel = sift_f2pg_two_rel_open(derived)?;
-            if !drel.is_null() {
+            if let Some(drel_r) = drel.as_ref() {
                 let res = (|| -> Result<(), sift_host::SiftError> {
                     if sift_f2pg_two_stored_can_open(
                         heap.as_ptr().cast(),
-                        base.cast(),
+                        base.as_ptr().cast(),
                         drel.cast(),
                         sp.fact_quals,
                         group_leaf,
                     )? {
                         let _ = arm_best_stored_candidate(
-                            drel.cast(),
+                            drel_r,
                             star_sel,
                             month_share,
                             range_share,
@@ -302,7 +300,7 @@ unsafe fn cohort_eval_arm(
                     }
                     Ok(())
                 })();
-                let close_res = sift_f2pg_two_rel_close(&*drel);
+                let close_res = sift_f2pg_two_rel_close(drel_r);
                 res?;
                 close_res?;
             }
@@ -346,8 +344,8 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                     let base_rows = sift_f2pg_two_rel_tuples(&*heap).max(1.0);
                     let (mut full_days, mut window_days, mut span_days) = (0.0, 0.0, 0.0);
                     let has_range = spec_range_days(
-                        ptr::null_mut(),
-                        ptr::null_mut(),
+                        None,
+                        None,
                         &*heap,
                         index,
                         s0,
@@ -374,7 +372,7 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                         let mut arm_month_only = false;
                         if cohort_eval_arm(
                             &*heap,
-                            base.cast(),
+                            &*base,
                             &*sp_ptr,
                             stream_star_sel,
                             month_share,
@@ -401,8 +399,7 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                         if route_share > 0.0 && route_share < 1.0 { range_share.max(route_share) } else { range_share };
                     let mut stream_blocks = (sift_f2pg_two_rel_nblocks(&*base)? * block_share).max(1.0);
                     if let Some(index) = index {
-                        let mut meta: crate::preagg::core::abi::CSiftColMetaPageData =
-                            sift_pg_base::zero::FromZeros::new_zeroed();
+                        let mut meta: crate::preagg::core::abi::CSiftColMetaPageData = FromZeros::new_zeroed();
                         let (mut btotal, mut slab_end) = (0.0f64, 0.0f64);
                         sift_f2pg_two_derived_meta(
                             index.as_ptr().cast(),
