@@ -38,8 +38,9 @@ pub unsafe extern "C" fn sift_bound_unpack(input: *const u8, b: *mut SiftBound) 
 pub unsafe extern "C" fn sift_bound_cmp(a: *const SiftBound, b: *const SiftBound) -> c_int {
     unsafe { (&*a).cmp_bytes(&*b) }
 }
-pub unsafe extern "C" fn sift_bound_depth(a: *const SiftBound, b: *const SiftBound) -> u32 {
-    unsafe { (&*a).common_depth(&*b) }
+pub extern "C" fn sift_bound_depth(a: Option<&SiftBound>, b: Option<&SiftBound>) -> u32 {
+    let (Some(a), Some(b)) = (a, b) else { return 0 };
+    a.common_depth(b)
 }
 fn bound_prefix_next(src: SiftBound) -> Option<SiftBound> {
     let b = sift_f1_store::bound::SiftBound { len: src.len, ncomp: src.ncomp, bytes: src.bytes };
@@ -59,11 +60,13 @@ pub unsafe extern "C" fn sift_bound_prefix_next(p: *const SiftBound, out: *mut S
         }
     }
 }
-pub unsafe extern "C" fn sift_range_overlap(a: *const SiftRange, b: *const SiftRange) -> bool {
-    unsafe { (&*a).overlaps(&*b) }
+pub extern "C" fn sift_range_overlap(a: Option<&SiftRange>, b: Option<&SiftRange>) -> bool {
+    let (Some(a), Some(b)) = (a, b) else { return false };
+    a.overlaps(b)
 }
-pub unsafe extern "C" fn sift_range_contains(r: *const SiftRange, key: *const SiftBound) -> bool {
-    unsafe { (&*r).contains(&*key) }
+pub extern "C" fn sift_range_contains(r: Option<&SiftRange>, key: Option<&SiftBound>) -> bool {
+    let (Some(r), Some(key)) = (r, key) else { return false };
+    r.contains(key)
 }
 pub unsafe extern "C" fn sift_prefix_range(prefix: *const SiftBound, ncomp: u32, out: *mut SiftRange) {
     unsafe {

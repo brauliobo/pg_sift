@@ -195,8 +195,8 @@ fn kll_ffi_roundtrip_merge_section_and_spec() {
             assert!(sift_kll_add(a_ptr, f64::from(i)));
             assert!(sift_kll_add(b_ptr, f64::from(i + 500)));
         }
-        assert_eq!(sift_kll_weight(a_ptr), 500);
-        assert!(sift_kll_size(a_ptr) > 0);
+        assert_eq!(sift_kll_weight(a_ptr.as_ref()), 500);
+        assert!(sift_kll_size(a_ptr.as_ref()) > 0);
         assert!(sift_kll_dirty_ok(1000, 10, 10_000));
         assert!(!sift_kll_dirty_ok(1000, 11, 10_000));
 
@@ -207,11 +207,11 @@ fn kll_ffi_roundtrip_merge_section_and_spec() {
 
         let mut decoded = MaybeUninit::<SiftKll>::uninit();
         assert!(sift_kll_decode(decoded.as_mut_ptr(), wire.as_ptr(), wlen, ptr::null_mut()));
-        assert_eq!(sift_kll_weight(decoded.as_ptr()), 500);
+        assert_eq!(sift_kll_weight(decoded.as_ptr().as_ref()), 500);
         sift_kll_free(decoded.as_mut_ptr());
 
         assert!(sift_kll_merge_wire(a_ptr.as_mut(), &wire));
-        assert_eq!(sift_kll_weight(a_ptr), 1000);
+        assert_eq!(sift_kll_weight(a_ptr.as_ref()), 1000);
 
         let ps = [0.0, 0.5, 1.0];
         let mut q = [0.0f64; 3];
@@ -228,8 +228,8 @@ fn kll_ffi_roundtrip_merge_section_and_spec() {
 
         let mut merged = MaybeUninit::<SiftKll>::uninit();
         assert!(sift_kll_init(merged.as_mut_ptr(), 100, ptr::null_mut()));
-        sift_kll_merge(merged.as_mut_ptr(), a_ptr);
-        assert_eq!(sift_kll_weight(merged.as_ptr()), 1000);
+        sift_kll_merge(merged.as_mut_ptr().as_mut(), a_ptr.as_ref());
+        assert_eq!(sift_kll_weight(merged.as_ptr().as_ref()), 1000);
         sift_kll_free(merged.as_mut_ptr());
         sift_kll_free(a_ptr);
         sift_kll_free(b_ptr);

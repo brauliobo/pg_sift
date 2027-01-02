@@ -157,7 +157,7 @@ fn policy_and_shred_dec_ffi_roundtrip() {
         let err = sift_cc_policy_parse(c"delta+rle+zstd:5".as_ptr(), pol.as_mut_ptr());
         assert!(err.is_null());
         let p = pol.assume_init();
-        let name_ptr = sift_cc_policy_name(&p);
+        let name_ptr = sift_cc_policy_name(Some(&p));
         assert!(!name_ptr.is_null());
         assert_eq!(CStr::from_ptr(name_ptr).to_str().unwrap(), "delta+rle+zstd:5");
         sift_host_free(name_ptr.cast());

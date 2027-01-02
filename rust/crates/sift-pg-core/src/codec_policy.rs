@@ -158,9 +158,9 @@ pub unsafe extern "C" fn sift_cc_policy_for_column(
 ) -> *const c_char {
     unsafe { sift_cc_policy_for_columns(spec, &colname, 1, p, ptr::null_mut()) }
 }
-pub unsafe extern "C" fn sift_cc_policy_name(p: *const SiftCcPolicy) -> *mut c_char {
+pub extern "C" fn sift_cc_policy_name(p: Option<&SiftCcPolicy>) -> *mut c_char {
     unsafe {
-        let pol = if p.is_null() { CcPolicy::auto() } else { CcPolicy::from(*p) };
+        let pol = p.map_or_else(CcPolicy::auto, |p| CcPolicy::from(*p));
         let name = pol.canonical_name();
         let bytes = name.as_bytes();
         let mut eb = SiftErrBuf::default();

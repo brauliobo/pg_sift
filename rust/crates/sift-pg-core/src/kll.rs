@@ -244,17 +244,13 @@ pub unsafe extern "C" fn sift_kll_free(s: *mut SiftKll) {
         sk.tmp_cap = 0;
     }
 }
-pub unsafe extern "C" fn sift_kll_size(s: *const SiftKll) -> u32 {
-    if s.is_null() {
-        return 0;
-    }
-    unsafe { (*s).retained() }
+pub extern "C" fn sift_kll_size(s: Option<&SiftKll>) -> u32 {
+    s.map_or(0, SiftKll::retained)
 }
-pub unsafe extern "C" fn sift_kll_weight(s: *const SiftKll) -> u64 {
-    if s.is_null() {
+pub extern "C" fn sift_kll_weight(s: Option<&SiftKll>) -> u64 {
+    let Some(sk) = s else {
         return 0;
-    }
-    let sk = unsafe { &*s };
+    };
     let mut w = 0u64;
     for h in (1..=usize::from(sk.nlevels)).rev() {
         w = 2 * w + u64::from(sk.lvl[h] - sk.lvl[h - 1]);
@@ -321,12 +317,11 @@ fn merge_levels(a: KllLevels<'_>, b: KllLevels<'_>, lvl: &mut [u32], dst: &mut [
     }
     a.sketch.l0_sorted && b.sketch.l0_sorted && a.level(0).last().zip(b.level(0).first()).is_none_or(|(x, y)| x <= y)
 }
-pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) {
+pub extern "C" fn sift_kll_merge(dst: Option<&mut SiftKll>, src: Option<&SiftKll>) {
+    let (Some(d), Some(s)) = (dst, src) else {
+        return;
+    };
     unsafe {
-        if dst.is_null() || src.is_null() {
-            return;
-        }
-        let (d, s) = (&mut *dst, &*src);
         if s.n == 0 {
             return;
         }
@@ -374,7 +369,7 @@ pub unsafe fn sift_kll_merge_wire(dst: Option<&mut SiftKll>, blob: &[u8]) -> boo
         if !sift_kll_decode(tmp.as_mut_ptr(), blob.as_ptr(), len, cxt) {
             return false;
         }
-        sift_kll_merge(dst, tmp.as_ptr());
+        sift_kll_merge(Some(dst), tmp.as_ptr().as_ref());
         sift_kll_free(tmp.as_mut_ptr());
     }
     true

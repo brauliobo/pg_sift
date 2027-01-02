@@ -260,7 +260,7 @@ fn range_bounds_and_weighted_interval_scheduling() {
         sift_bound_pack(&a, packed.as_mut_ptr());
         assert!(sift_bound_unpack(packed.as_ptr(), &mut b));
         assert_eq!(sift_bound_cmp(&a, &b), 0);
-        assert_eq!(sift_bound_depth(&a, &b), 2);
+        assert_eq!(sift_bound_depth(Some(&a), Some(&b)), 2);
 
         assert_eq!(b.comp(0), (SiftComp::Value, -5));
         assert_eq!(b.comp(1).0, SiftComp::Null);
@@ -276,8 +276,8 @@ fn range_bounds_and_weighted_interval_scheduling() {
         assert!(sift_bound_push_key_i64(&mut p2, 10, SIFT_KEY_DESC));
         let mut pr = SiftRange { lo: p2, hi: p2 };
         sift_prefix_range(&p2, 2, &mut pr);
-        assert!(sift_range_contains(&pr, &pr.lo));
-        assert!(sift_range_overlap(&pr, &pr));
+        assert!(sift_range_contains(Some(&pr), Some(&pr.lo)));
+        assert!(sift_range_overlap(Some(&pr), Some(&pr)));
     }
 
     let make_b = |v: i64| {
