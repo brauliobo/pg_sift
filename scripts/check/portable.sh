@@ -60,7 +60,7 @@ if command -v "${CC:-cc}" >/dev/null; then
 			load_args=(-l "$load")
 		fi
 		LC_ALL=C nice -n 10 make -s -j"$pjobs" ${load_args[@]+"${load_args[@]}"} -C "$ROOT/sqlite" CC="$make_cc" B="$b" OPT="-O0 -g0" \
-			EXTRA="-Wl,--no-undefined" all "$b/col-smoke" >"$b/make.log" 2>&1 \
+			EXTRA="-Wl,--no-undefined" all >"$b/make.log" 2>&1 \
 			|| { grep -E "undefined|error" "$b/make.log" | head -n 15; echo "the SQLite build does not compile or link without undefined symbols: a portable file needs a PostgreSQL-only symbol or a function the SQLite host does not have"; exit 1; }
 		built_by_make=1
 	fi

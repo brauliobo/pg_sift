@@ -125,3 +125,79 @@ impl<T: RankSpill> TopK<T> {
         Ok((self.hits, complete, None))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct SplitMix(u64);
+    impl SplitMix {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+    }
+
+    fn run_pass(scores: &[f32], floor: f32, k: usize) -> (Vec<Hit>, f32) {
+        let mut tk = TopK::<Infallible>::new(k, false, None).unwrap();
+        for (i, &score) in scores.iter().enumerate() {
+            let cand = Hit { score, key: i as u64, visible: i as u64 };
+            let bound = tk.theta_bound().max(floor);
+            if score > 0.0 && score > bound && tk.admits_or_tie(&cand) {
+                tk.push(cand).unwrap();
+            }
+        }
+        let theta = tk.theta_bound();
+        let (hits, _, _) = tk.finish().unwrap();
+        (hits, theta)
+    }
+
+    #[test]
+    fn theta_bound_steps_down_for_ties() {
+        let mut tk = TopK::<Infallible>::new(4, false, None).unwrap();
+        assert_eq!(tk.theta_bound(), f32::NEG_INFINITY);
+        for i in 0..4u64 {
+            tk.push(Hit { score: 1.0 + i as f32, key: i, visible: i + 1 }).unwrap();
+        }
+        assert_eq!(tk.theta_bound(), 1.0);
+        assert!(!tk.admits_or_tie(&Hit { score: 0.5, key: 10, visible: 10 }));
+        assert!(tk.admits_or_tie(&Hit { score: 1.0, key: 0, visible: 0 }));
+
+        let mut tk_ties = TopK::<Infallible>::new(4, true, None).unwrap();
+        for i in 0..4u64 {
+            tk_ties.push(Hit { score: 1.0 + i as f32, key: i, visible: i + 1 }).unwrap();
+        }
+        assert_eq!(tk_ties.theta_bound(), 1.0f32.next_down());
+    }
+
+    #[test]
+    fn floor_from_partial_pass_preserves_full_topk_with_ties() {
+        let mut rng = SplitMix(88_172_645_463_325_252);
+        const N: usize = 1000;
+        let mut s1 = [0.0f32; N];
+        let mut s2 = [0.0f32; N];
+        for _ in 0..100 {
+            let k = 1 + (rng.next() as usize % 40);
+            let mut read = 0;
+            for i in 0..N {
+                s1[i] = if rng.next() % 5 == 0 { (1 + (rng.next() % 24)) as f32 / 8.0 } else { 0.0 };
+                s2[i] = s1[i] + if rng.next() % 3 == 0 { (1 + (rng.next() % 24)) as f32 / 8.0 } else { 0.0 };
+                if s1[i] > 0.0 {
+                    read += 1;
+                }
+            }
+            let (p1, floor) = run_pass(&s1, f32::NEG_INFINITY, k);
+            let use_floor = if p1.len() == k { floor } else { f32::NEG_INFINITY };
+            assert!(read < k || use_floor > f32::NEG_INFINITY);
+            let (full, _) = run_pass(&s2, f32::NEG_INFINITY, k);
+            let (floored, _) = run_pass(&s2, use_floor, k);
+            assert_eq!(full, floored);
+            if use_floor > f32::NEG_INFINITY && full.len() == k {
+                assert!(use_floor < full[k - 1].score);
+            }
+        }
+    }
+}

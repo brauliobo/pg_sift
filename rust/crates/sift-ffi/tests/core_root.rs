@@ -193,15 +193,37 @@ fn format_ux_quantities_and_lines() {
         assert_eq!(cbuf_str(&buf), "512 B");
         sift_fmt_bytes(buf.as_mut_ptr(), buf.len(), 64 * 1024);
         assert_eq!(cbuf_str(&buf), "64.0 KB");
+        sift_fmt_bytes(buf.as_mut_ptr(), buf.len(), 0);
+        assert_eq!(cbuf_str(&buf), "0 B");
+        sift_fmt_bytes(buf.as_mut_ptr(), buf.len(), 1023);
+        assert_eq!(cbuf_str(&buf), "1023 B");
+        sift_fmt_bytes(buf.as_mut_ptr(), buf.len(), 1024);
+        assert_eq!(cbuf_str(&buf), "1.0 KB");
+        sift_fmt_bytes(buf.as_mut_ptr(), buf.len(), u64::MAX);
+        assert_eq!(cbuf_str(&buf), "17179869184.00 GB");
         sift_fmt_count(buf.as_mut_ptr(), buf.len(), 1_000_000);
         assert_eq!(cbuf_str(&buf), "1,000,000");
+        sift_fmt_count(buf.as_mut_ptr(), 8, 1_234_567_890);
+        assert_eq!(cbuf_str(&buf[..8]), "1,234,5");
+        sift_fmt_bytes(buf.as_mut_ptr(), 1, 5);
+        assert_eq!(buf[0], 0);
         sift_fmt_ratio(buf.as_mut_ptr(), buf.len(), 128 * 1024, 32 * 1024);
         assert_eq!(cbuf_str(&buf), "4.0x vs heap");
+        sift_fmt_ratio(buf.as_mut_ptr(), buf.len(), 4096, 100);
+        assert_eq!(cbuf_str(&buf), "");
+        sift_fmt_ratio(buf.as_mut_ptr(), buf.len(), 1 << 30, 0);
+        assert_eq!(cbuf_str(&buf), "");
         sift_fmt_size_summary(buf.as_mut_ptr(), buf.len(), 1024, 100, 0);
         assert_eq!(cbuf_str(&buf), "1.0 KB, 10.2 B/row");
+        sift_fmt_size_summary(buf.as_mut_ptr(), buf.len(), 8192, 0, 0);
+        assert_eq!(cbuf_str(&buf), "8.0 KB");
     }
     assert!(sift_ux_should_emit_build(2_000_000, 1, false, false));
+    assert!(sift_ux_should_emit_build(4_000, 10_000, false, false));
+    assert!(sift_ux_should_emit_build(4_000, 10, true, false));
+    assert!(sift_ux_should_emit_build(4_000, 10, false, true));
     assert!(!sift_ux_should_emit_build(100, 10, false, false));
+    assert!(!sift_ux_should_emit_timing(99_999));
     assert!(sift_ux_should_emit_timing(1_000_000));
 
     let op = SiftUxOp {

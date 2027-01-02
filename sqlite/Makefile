@@ -1,15 +1,13 @@
 # SQLite loadable extension around the portable pg_sift sources.
 #   nice make -j4                builds build/sift.so (load with .load build/sift); SIFT_VERSION=x.y.z overrides the version in VERSION
 #   make test                    ./test.sh
-#   make col-smoke              compiles src/portable-col.list (the column engine) on this host, links it with the portable core and runs
-#                               tests/col_smoke.c: unit encode/parse round trip. The column engine is not in sift.so yet (docs/COL-PORTS.md)
+#   make col-smoke              runs the Rust codec round-trip tests (sift-codec chunk_codec)
 #   make isa-check               no POPCNT or vector instruction outside the AVX2/AVX-512 objects (the baseline runs on any x86-64)
 #   make SIMD=none B=build-scalar   no vector code at all (the vector levels dispatch to the scalar tables): the compile-time scalar build
-#   make asan | tsan | tsan-run  sanitizer builds (build-asan/, build-tsan/); tsan-run also runs the C stress test on the TSan build
-#   make span-test               the unit and adversarial tests of src/core/span.h (docs/SAFETY.md); make span-test-asan under ASan+UBSan;
-#                                make SIMD=none B=build-scalar span-test with the vector-free flags
-#   make hybrid-test             the hybrid search choice and verify rules (tests/hybrid.c); make hybrid-test-asan under ASan+UBSan
-#   make topk-floor-test         the floor of the top-k of the ranked search (tests/topk_floor.c); make topk-floor-test-asan under ASan+UBSan
+#   make asan | tsan | tsan-run  sanitizer builds (build-asan/, build-tsan/); tsan-run also runs tests/stress.py on the TSan build
+#   make span-test               the safe Rust span/varint tests (sift-sqlite --test span); span-test-asan runs the same
+#   make hybrid-test             the safe Rust hybrid chooser tests (sift-cost --test cost_engine_behavior)
+#   make topk-floor-test         the safe Rust top-k floor tests (sift-bm25 --lib topk)
 #   make cross-aarch64           compiles everything for aarch64 with clang (no execution)
 SIFT_ROOT := ..
 INC := ../include
@@ -85,78 +83,37 @@ check test: all
 isa-check: all
 	@sh ../scripts/build/port-isa.sh $(B)/sift.so $$(find $(B) -path $(B)/cargo -prune -o -name '*.o' -print)
 
-# The C stress test: N threads, each with a connection, querying while one writes. The extension is linked in and
-# registered with sqlite3_auto_extension.
-$(B)/stress: tests/stress.c $(OBJS) $(SIFT_RS_LIB) | $(B)
-	$(CC) $(CFLAGS) -o $@ tests/stress.c $(OBJS) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS) -lsqlite3
+CARGO_TEST := $(CARGO) test --manifest-path $(SIFT_RUST_DIR)/Cargo.toml --target-dir $(SIFT_CARGO_TARGET) --locked
 
-TEST_HOST := $(addprefix $(B)/host/,core.o container.o spool.o rs.o core_util.o)
-TEST_LIB := $(SIFT_CARGO_OUT)/libsift_rs.a
+col-smoke:
+	$(CARGO_TEST) -p sift-codec --test chunk_codec
 
-ifneq ($(SIFT_RUST_CRATE),sift-ffi)
-$(TEST_LIB): FORCE
-	$(MAKE) SIFT_RUST_CRATE=sift-ffi SIFT_RUST_ARCHIVE=libsift_rs.a SIFT_RUST_HOST_FEATURE=host-embed \
-		SIFT_RS_FLAGS_STAMP=$(SIFT_RS_FLAGS_STAMP)-embed SIFT_RS_PREBUILT= $@
-endif
+span-test span-test-asan:
+	$(CARGO_TEST) -p sift-sqlite --test span
 
-$(B)/col-smoke: tests/col_smoke.c $(TEST_HOST) $(TEST_LIB) | $(B)
-	$(CC) $(CFLAGS) -o $@ $< $(TEST_HOST) $(TEST_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS)
+hash-test limit-test:
+	$(CARGO_TEST) -p sift-sqlite --test core_checks
 
-col-smoke: $(B)/col-smoke
-	$(B)/col-smoke
+hybrid-test hybrid-test-asan:
+	$(CARGO_TEST) -p sift-cost --test cost_engine_behavior
 
-# the checked reader of the portable core: C library only, no host, no database
-$(B)/span_test: tests/span.c $(INC)/core/span.h | $(B)
-	$(CC) $(CFLAGS) -Wextra -Wno-sign-compare -Wno-unused-parameter -o $@ tests/span.c
+topk-floor-test topk-floor-test-asan:
+	$(CARGO_TEST) -p sift-bm25 --lib topk
 
-span-test: $(B)/span_test
-	$(B)/span_test
-
-# the multiply-fold mixers: their outputs are pinned (group output order depends on them)
-$(B)/hash_test: tests/hash.c $(INC)/core/cpu.h | $(B)
-	$(CC) $(CFLAGS) -Wextra -Wno-unused-parameter -o $@ tests/hash.c
-
-hash-test: $(B)/hash_test
-	$(B)/hash_test
-
-# the rows a ranked scan produces for LIMIT and OFFSET, over the real cursor.c (tests/limit.c)
-$(B)/limit_test: tests/limit.c $(OBJS) $(SIFT_RS_LIB) | $(B)
-	$(CC) $(CFLAGS) -Wextra -Wno-sign-compare -Wno-unused-parameter -o $@ $< $(OBJS) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS)
-
-limit-test: $(B)/limit_test
-	$(B)/limit_test
-
-# the floor of the top-k of bm25/kernels (tests/topk_floor.c)
-$(B)/topk_floor_test: tests/topk_floor.c $(TEST_HOST) $(TEST_LIB) | $(B)
-	$(CC) $(CFLAGS) -Wextra -Wno-sign-compare -Wno-unused-parameter -o $@ $< $(TEST_HOST) $(TEST_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS)
-
-topk-floor-test: $(B)/topk_floor_test
-	$(B)/topk_floor_test
-
-topk-floor-test-asan:
-	$(MAKE) B=$(B)-asan EXTRA="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all" OPT=-O1 $(B)-asan/topk_floor_test
-	$(B)-asan/topk_floor_test
-
-hybrid-test-asan:
-	$(MAKE) B=$(B)-asan EXTRA="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all" OPT=-O1 $(B)-asan/hybrid_test
-	$(B)-asan/hybrid_test
-
-span-test-asan:
-	$(MAKE) B=$(B)-asan EXTRA="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all" OPT=-O1 $(B)-asan/span_test
-	$(B)-asan/span_test
+tidbridge-test:
+	$(CARGO_TEST) -p sift-col-am --test core_algorithms
 
 asan:
-	$(MAKE) B=build-asan EXTRA="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined -fno-sanitize=nonnull-attribute" OPT=-O1 build-asan/sift.so build-asan/stress
+	$(MAKE) B=build-asan EXTRA="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined -fno-sanitize=nonnull-attribute" OPT=-O1 build-asan/sift.so
 
 tsan:
-	$(MAKE) B=build-tsan SIFT_RUST_TSAN=1 EXTRA="-fsanitize=thread -fno-omit-frame-pointer" OPT=-O1 build-tsan/stress
+	$(MAKE) B=build-tsan SIFT_RUST_TSAN=1 EXTRA="-fsanitize=thread -fno-omit-frame-pointer" OPT=-O1 build-tsan/sift.so
 
 # the stress test on the TSan build: separate connections, one shared connection, with and without parallel scans (2 at a time)
 tsan-run: tsan
-	@tsan_run() { TSAN_OPTIONS="exitcode=66" build-tsan/stress -s 10 $$1; }; \
-	tsan_run "-m multi -r 4" & p1=$$!; tsan_run "-m serialized -r 4" & p2=$$!; wait $$p1 && wait $$p2 || exit 1; \
-	tsan_run "-c -r 4" & p1=$$!; tsan_run "-m multi -r 3 -p 3" & p2=$$!; wait $$p1 && wait $$p2 || exit 1; \
-	tsan_run "-c -r 3 -p 3"
+	@tsan_run() { TSAN_OPTIONS="exitcode=66" LD_PRELOAD="$$($(CC) -print-file-name=libtsan.so)" SIFT_EXT="$$PWD/build-tsan/sift" python3 -I tests/stress.py -s 10 $$1; }; \
+	tsan_run "-r 4" & p1=$$!; tsan_run "-c -r 4" & p2=$$!; wait $$p1 && wait $$p2 || exit 1; \
+	tsan_run "-r 3 -p 3" & p1=$$!; tsan_run "-c -r 3 -p 3" & p2=$$!; wait $$p1 && wait $$p2
 
 # Without an aarch64 sysroot the build machine's x86-64 glibc headers stand in: bits/floatn.h is skipped and bits/wordsize.h and bits/pthreadtypes-arch.h are
 # replaced by LP64 ones (generated), so only the types and the code are checked, nothing is linked or run.
@@ -173,4 +130,4 @@ clean:
 
 -include $(wildcard $(B)/*.d $(B)/*/*.d $(B)/*/*/*.d $(B)/*/*/*/*.d)
 
-.PHONY: FORCE all check test col-smoke isa-check clean asan tsan tsan-run cross-aarch64 cross-objs span-test span-test-asan hash-test hybrid-test hybrid-test-asan topk-floor-test topk-floor-test-asan limit-test
+.PHONY: FORCE all check test col-smoke isa-check clean asan tsan tsan-run cross-aarch64 cross-objs span-test span-test-asan hash-test hybrid-test hybrid-test-asan topk-floor-test topk-floor-test-asan limit-test tidbridge-test

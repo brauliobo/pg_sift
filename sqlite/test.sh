@@ -52,9 +52,9 @@ if [ -n "$SIFT_SANITIZE" ]; then
 	for t in sift features port2; do
 		SIFT_EXT="$PWD/build-asan/sift" LD_PRELOAD="$(cc -print-file-name=libasan.so) $(cc -print-file-name=libubsan.so)" python3 -I tests/$t.py
 	done
-	build-asan/stress -s 8 -m multi -r 3 -p 3 &
+	SIFT_EXT="$PWD/build-asan/sift" LD_PRELOAD="$(cc -print-file-name=libasan.so) $(cc -print-file-name=libubsan.so)" python3 -I tests/stress.py -s 8 -r 3 -p 3 &
 	s1=$!
-	build-asan/stress -s 8 -c -r 3 -p 4 &
+	SIFT_EXT="$PWD/build-asan/sift" LD_PRELOAD="$(cc -print-file-name=libasan.so) $(cc -print-file-name=libubsan.so)" python3 -I tests/stress.py -s 8 -c -r 3 -p 4 &
 	s2=$!
 	wait "$s1" && wait "$s2" && wait "$tsan_build"
 	nice make -j4 tsan-run

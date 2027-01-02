@@ -127,3 +127,110 @@ fn skew_spill_equiv_cost_range_join_star_and_hybrid_flip() {
     assert_eq!(hybrid_choose(&standard_wins).dir, HybridDir::None);
     assert!(hybrid_or_cost(&bm25_first_est) > 0.0);
 }
+
+#[test]
+fn hybrid_chooser_gates_budgets_probe_and_host() {
+    use sift_cost::{HybridCosts, HybridHost, hybrid_beats};
+
+    let base = |sel_col, sel_bm25, col_granules, limit, has_col_quals, covered, heap_fetch| HybridEst {
+        host: HybridHost::Col,
+        rows: 1e7,
+        granules: 1220.0,
+        col_granules,
+        heap_fetch,
+        row_fetch: heap_fetch,
+        sel_col,
+        sel_bm25,
+        postings: 0.0,
+        limit,
+        hit_budget: 0.0,
+        ranked: limit > 0.0,
+        has_col_quals,
+        covered,
+        sel_acl: 1.0,
+        has_residual: false,
+        agg_mode: false,
+        reads_score: false,
+        probeable: false,
+        probe_rows: 0.0,
+        bm25_dict_cost: 0.0,
+        allvisfrac: 1.0,
+        heap_blocks: 0.0,
+        wide_scan: false,
+    };
+
+    let d = hybrid_choose(&base(1e-4, 0.3, 12.0, 10.0, true, true, 1.0));
+    assert_eq!(d.dir, HybridDir::ColToBm25);
+    assert!(d.costs.col_to_bm25 < d.costs.bm25_to_col && d.costs.col_to_bm25 < d.costs.standard);
+
+    let d = hybrid_choose(&base(0.2, 1e-4, 1220.0, 0.0, true, true, 64.0));
+    assert_eq!(d.dir, HybridDir::Bm25ToCol);
+    assert!(d.costs.bm25_to_col < d.costs.col_to_bm25 && d.costs.bm25_to_col < d.costs.standard);
+
+    let d = hybrid_choose(&base(1.0, 1e-5, 1220.0, 0.0, false, true, 0.01));
+    assert_eq!(d.dir, HybridDir::None);
+    assert_eq!(d.costs.col_to_bm25, f64::MAX);
+    assert!(d.costs.bm25_to_col >= d.costs.standard);
+
+    let d = hybrid_choose(&base(1.0, 1e-3, 1220.0, 0.0, false, false, 1.0));
+    assert_eq!(d.dir, HybridDir::None);
+    assert_eq!((d.costs.col_to_bm25, d.costs.bm25_to_col), (f64::MAX, f64::MAX));
+
+    let mut e = base(1.0, 1e-3, 1220.0, 0.0, false, true, 16.0);
+    assert_eq!(hybrid_choose(&e).dir, HybridDir::None);
+    e.agg_mode = true;
+    e.allvisfrac = 1.0;
+    e.reads_score = true;
+    let d = hybrid_choose(&e);
+    assert_eq!(d.dir, HybridDir::Bm25ToCol);
+    assert_eq!(d.costs.col_to_bm25, f64::MAX);
+    e.hit_budget = 1e4 * 64.0 - 1.0;
+    assert_eq!(hybrid_choose(&e).costs.bm25_to_col, f64::MAX);
+
+    let mut e = base(0.2, 1e-4, 1220.0, 0.0, true, true, 64.0);
+    e.reads_score = true;
+    e.hit_budget = 1e3 * 64.0 - 1.0;
+    let d = hybrid_choose(&e);
+    assert_ne!(d.dir, HybridDir::Bm25ToCol);
+    assert_eq!(d.costs.bm25_to_col, f64::MAX);
+    e.limit = 10.0;
+    e.ranked = true;
+    let d = hybrid_choose(&e);
+    assert!(d.dir != HybridDir::None || d.costs.bm25_to_col < f64::MAX);
+
+    let mut e = base(0.1, 0.05, 25.0, 0.0, true, true, 0.135);
+    e.rows = 2e5;
+    e.granules = 25.0;
+    e.reads_score = true;
+    e.hit_budget = 262_144.0;
+    let d = hybrid_choose(&e);
+    assert_eq!(d.dir, HybridDir::ColToBm25);
+    assert_eq!(d.costs.bm25_to_col, f64::MAX);
+    e.hit_budget = 0.0;
+    let d = hybrid_choose(&e);
+    assert!(d.dir != HybridDir::None && d.costs.bm25_to_col < f64::MAX);
+
+    let mut e = base(2e-5, 0.5, 2.0, 10.0, true, true, 1.0);
+    e.host = HybridHost::Table;
+    let d = hybrid_choose(&e);
+    assert_eq!(d.dir, HybridDir::ColToBm25);
+    assert!(d.costs.col_to_bm25 < d.costs.bm25_to_col);
+
+    let mut e = base(4e-6, 0.5, 3.0, 0.0, true, true, 0.01);
+    e.agg_mode = true;
+    e.reads_score = true;
+    assert_eq!(hybrid_choose(&e).dir, HybridDir::ColToBm25);
+    e.probeable = true;
+    e.probe_rows = 40.0;
+    let d = hybrid_choose(&e);
+    assert_eq!(d.dir, HybridDir::None);
+    assert!(d.costs.standard < 100.0 && d.costs.standard < d.costs.col_to_bm25 + 8.0);
+    e.probe_rows = 1e6;
+    let d = hybrid_choose(&e);
+    assert_eq!(d.dir, HybridDir::ColToBm25);
+    assert!(d.costs.standard > d.costs.col_to_bm25);
+
+    assert!(hybrid_beats(0.0, &HybridCosts { col_to_bm25: f64::MAX, bm25_to_col: f64::MAX, standard: 100.0 }));
+    assert!(hybrid_beats(3.5, &HybridCosts { col_to_bm25: f64::MAX, bm25_to_col: f64::MAX, standard: 4.0 }));
+    assert!(!hybrid_beats(3.7, &HybridCosts { col_to_bm25: f64::MAX, bm25_to_col: f64::MAX, standard: 4.0 }));
+}
