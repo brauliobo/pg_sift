@@ -393,8 +393,9 @@ pub fn open_scan_run_inner(
                 }
                 load_scan_vectors(&vectors[..ncols], sift_pg_base::guard::opt_slice(batch.col, ncols));
                 bs.n_raw = batch.n;
-                bs.n_active =
-                    sift_rs_build_batch_sel_mask(batch.mask, batch.n, bs.mask.as_mut_ptr(), &mut bs.all_active);
+                let words = usize::from(batch.n).div_ceil(64).min(sift_vec::VEC_WORDS);
+                let src_mask = (!batch.mask.is_null()).then(|| sift_pg_base::guard::opt_slice(batch.mask, words));
+                (bs.n_active, bs.all_active) = sift_rs_build_batch_sel_mask(src_mask, batch.n, &mut bs.mask);
                 bs.has_sel = false;
                 if let Some(bq_ref) = bq {
                     open_scan_filter(bq_ref, &mut bs)?;

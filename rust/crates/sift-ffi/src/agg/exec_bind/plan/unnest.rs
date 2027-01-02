@@ -23,7 +23,7 @@ pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_unnest_done: |input, cur| unsafe { cursor::sift_unnest_done(&*input, &*cur) },
+    sift_unnest_done: cursor::sift_unnest_done,
     #[cfg(feature = "host-pg")]
     sift_unnest_expand: |input, cur, parents, elems, cap, fb| unsafe {
         let words = (*(*input).lay).n_parents.div_ceil(64) as usize;
@@ -42,7 +42,7 @@ pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
         crate::agg::plan::unnest::pairs::un_pairs_emit(&mut *pairs.cast(), fact, elems, parents, elements)
     },
     #[cfg(feature = "host-pg")]
-    sift_rs_un_bs_set_all: |b, m| unsafe { crate::agg::plan::unnest::pairs_api::sift_rs_un_bs_set_all(&mut *b, m) },
+    sift_rs_un_bs_set_all: crate::agg::plan::unnest::pairs_api::sift_rs_un_bs_set_all,
     #[cfg(feature = "host-pg")]
     sift_rs_un_emit_row_numbers: |a0, a1, a2, a3, a4| unsafe {
         crate::agg::plan::unnest::pairs_api::sift_rs_un_emit_row_numbers(

@@ -86,8 +86,9 @@ pub unsafe fn sift_agg_group_spill_stats(g: &CSiftAggGroup, puts: *mut u64, byte
             }
             let sp = set.spill.cast_const();
             if !sp.is_null() {
-                p += u64::from(sift_gspill_puts(sp.cast()));
-                b += sift_gspill_bytes(sp.cast());
+                let sp = &*sp.cast::<sift_abi::handles::SiftGroupSpill>();
+                p += u64::from(sift_gspill_puts(sp));
+                b += sift_gspill_bytes(sp);
             }
         }
         *puts = p;
@@ -103,7 +104,7 @@ pub fn sift_agg_group_spill_parts(g: &CSiftAggGroup) -> u64 {
                 parts += u64::from(dist.counter().stats().passes);
             }
             let sp = set.spill.cast_const();
-            if !sp.is_null() && sift_gspill_puts(sp.cast()) > 0 {
+            if !sp.is_null() && sift_gspill_puts(&*sp.cast()) > 0 {
                 parts += u64::from(sift_gspill_nparts(sp.cast()));
             }
         }

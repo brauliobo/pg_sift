@@ -242,7 +242,7 @@ fn spill_bucket(
     unsafe {
         let bucket = &raw mut tl.buckets[b as usize];
         if (*bucket).count() > 0 {
-            c_try(|| crate::host::sift_gspill_put_bucket_ht(sp.as_ptr(), b, bucket))?;
+            c_try(|| crate::host::sift_gspill_put_bucket_ht(&mut *sp.as_ptr(), b, &*bucket))?;
         }
         sift_rs_tlht_finish_evict_bucket(tl, b, eviction);
     }

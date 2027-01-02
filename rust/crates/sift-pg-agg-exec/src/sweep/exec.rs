@@ -77,7 +77,7 @@ unsafe fn merge_accumulators(group: *mut CSiftAggGroup, dst: *mut Acc, src: *con
     unsafe {
         let calls = &(&*(*group).spec).calls[..];
         for (j, call) in calls.iter().enumerate() {
-            c_try(|| group_merge_acc(group, call, dst.add(j), src.add(j)))?;
+            c_try(|| group_merge_acc(&mut *group, &*call, &mut *dst.add(j), &*src.add(j)))?;
         }
     }
     Ok(())

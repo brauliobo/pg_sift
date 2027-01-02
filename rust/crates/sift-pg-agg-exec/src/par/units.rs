@@ -484,22 +484,21 @@ pub fn par_unit_excluded(
     b: Option<&CSiftF2Bound>,
     stop: &mut bool,
 ) -> bool {
-    unsafe {
-        let (Some(u), Some(r), Some(b)) = (Units::of(h), r, b) else {
-            *stop = false;
-            return false;
-        };
-        sift_rs_par_unit_excluded(
-            b.active,
-            r.rec.known != 0,
-            b.worst_null,
-            b.nulls_first,
-            b.ties,
-            b.desc,
-            r.rec.best_val,
-            b.value,
-            u.zone_ordered,
-            stop,
-        )
-    }
+    let (Some(u), Some(r), Some(b)) = (Units::of(h), r, b) else {
+        *stop = false;
+        return false;
+    };
+    let (excluded, st) = sift_rs_par_unit_excluded(
+        b.active,
+        r.rec.known != 0,
+        b.worst_null,
+        b.nulls_first,
+        b.ties,
+        b.desc,
+        r.rec.best_val,
+        b.value,
+        u.zone_ordered,
+    );
+    *stop = st;
+    excluded
 }

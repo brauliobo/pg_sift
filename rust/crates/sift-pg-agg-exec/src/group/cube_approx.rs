@@ -39,7 +39,12 @@ unsafe extern "C" {
     fn sift_host_approx_arg0_typid(ga: *const sift_abi::handles::AggGenAgg) -> u32;
 }
 pub unsafe extern "C" fn sift_stats_index_advice(rel: u32, slug: *const c_char, units: i64, ddl: *const c_char) {
-    unsafe { crate::host::sift_rs_stats_index_advice(rel, slug, units, ddl) };
+    if let (Some(slug), Some(ddl)) = (
+        (!slug.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(slug) }).and_then(|s| s.to_str().ok()),
+        (!ddl.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(ddl) }).and_then(|s| s.to_str().ok()),
+    ) {
+        crate::host::sift_rs_stats_index_advice(rel, slug, units, ddl);
+    }
 }
 #[inline]
 const fn agg_class(typid: u32) -> u32 {

@@ -117,14 +117,20 @@ impl<'a> P2<'a> {
                 if n.is_null() {
                     return false;
                 }
-                sift_du64g_rehash(n.cast(), ncap, self.pairs.cast(), self.cap);
+                sift_du64g_rehash(
+                    crate::guard::opt_slice_mut(n.cast(), ncap as usize),
+                    crate::guard::opt_slice(self.pairs.cast(), self.cap as usize),
+                );
                 self.pairs = n;
             } else {
                 let n = (*self.work).alloc((ncap as usize) * size_of::<u64>(), SIFT_ARENA_ALIGN, true).cast::<u64>();
                 if n.is_null() {
                     return false;
                 }
-                sift_du64_rehash(n, ncap, self.flat, self.cap);
+                sift_du64_rehash(
+                    crate::guard::opt_slice_mut(n, ncap as usize),
+                    crate::guard::opt_slice(self.flat, self.cap as usize),
+                );
                 self.flat = n;
             }
         }
@@ -151,7 +157,7 @@ fn flat_chunk<'a>(p: &mut P2<'a>, _src: &'a DistScan, chunk: &[u64]) -> bool {
                 return false;
             }
             p.zero = p.zero || vals.contains(&0);
-            p.count += u64::from(sift_du64_dedup_slice(p.flat, p.cap, vals.as_ptr(), vals.len() as u32));
+            p.count += u64::from(sift_du64_dedup_slice(crate::guard::opt_slice_mut(p.flat, p.cap as usize), vals));
         }
         true
     }
@@ -232,7 +238,10 @@ fn pair_chunk<'a>(p: &mut P2<'a>, src: &'a DistScan, chunk: &[u64]) -> bool {
                     *dst_p = CSiftDuPair { val: v, gid1: g + 1, h32: du64_pair_hash(v, g) as u32 };
                 }
             }
-            let fresh = sift_du64g_dedup_bucket(p.pairs.cast(), p.cap, tile.as_mut_ptr().cast(), m as u32);
+            let fresh = sift_du64g_dedup_bucket(
+                crate::guard::opt_slice_mut(p.pairs.cast(), p.cap as usize),
+                crate::guard::opt_slice_mut(tile.as_mut_ptr().cast(), m),
+            );
             for item in tile.iter().take(fresh as usize) {
                 let idx = (item.gid1 - 1) as usize * step;
                 *distinct.add(idx) += 1;

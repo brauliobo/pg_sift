@@ -48,7 +48,7 @@ pub(super) const AGG_HOST: AggHost = AggHost {
             cells: c_slice_mut(cells, groups.saturating_mul(stride)),
         });
     },
-    sift_unnest_done: PLAN_UNNEST.sift_unnest_done,
+    sift_unnest_done: |input, cur| unsafe { cursor::sift_unnest_done(&*input, &*cur) },
     sift_unnest_elem_mask: |input, out, lo, hi| unsafe {
         let lay = &*(*input).lay;
         let words = lay.n_elems.max(*lay.offsets.add(lay.n_parents as usize)).div_ceil(64) as usize;

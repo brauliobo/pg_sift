@@ -325,7 +325,7 @@ pub fn sift_rs_un_pairs_gather(
                 )?;
             }
         }
-        sift_rs_un_bs_set_all(bs, m);
+        sift_rs_un_bs_set_all(&mut *bs, m);
     }
     Ok(())
 }

@@ -76,7 +76,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                 res?;
             }
             group_sets_settle(&mut *g_ptr)?;
-            if sift_agg_group_may_overflow(g_ptr) {
+            if sift_agg_group_may_overflow(g_ptr.as_ref()) {
                 (*(*e_ptr).hdr).overflow_risk.store(1, Ordering::Release);
             }
             if (*l_ptr).scanning && (*e_ptr).lean {

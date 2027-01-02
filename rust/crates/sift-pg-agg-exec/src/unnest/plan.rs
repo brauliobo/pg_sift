@@ -91,7 +91,7 @@ pub fn sift_un_emit_row_numbers(e: &CSiftUnEmit, m: u32) {
 fn gather_fact(e: &CSiftUnEmit, facts: &[CSiftVec], m: u32) -> Result<(), sift_host::SiftError> {
     let nc = e.ncols.max(0) as usize;
     unsafe {
-        sift_rs_un_bs_set_all(e.obs, m);
+        sift_rs_un_bs_set_all(&mut *e.obs, m);
         let (outs, valids, datas, nans, refused) = (
             opt_slice(e.out, nc),
             opt_slice(e.out_valid, nc),

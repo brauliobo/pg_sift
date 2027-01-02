@@ -94,18 +94,15 @@ fn shape_of(
     }
 }
 fn fit_threads(sh: &CParShape, ge: u32, rows: u64, mt: c_int) -> Option<(c_int, CParSizes, usize)> {
-    unsafe {
-        let sizes_fn = sh.kind?.sizes?;
-        let mut sz = CParSizes::default();
-        let mut st = 0usize;
-        for n in (2..=mt).rev() {
-            sizes_fn(sh, ge, rows, n, &mut sz);
-            if sift_rs_par_arenas_size(n, &raw const sz, &raw mut st) {
-                return Some((n, sz, st));
-            }
+    let sizes_fn = sh.kind?.sizes?;
+    let mut sz = CParSizes::default();
+    for n in (2..=mt).rev() {
+        unsafe { sizes_fn(sh, ge, rows, n, &mut sz) };
+        if let Some(st) = sift_rs_par_arenas_size(n, &sz) {
+            return Some((n, sz, st));
         }
-        None
     }
+    None
 }
 pub fn sift_agg_par_wanted(sp: &CSiftAggSpec) -> bool {
     let mut base: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -507,21 +504,18 @@ fn grp_sizes(sh: &CParShape, ge: u32, rows: u64, nt: c_int, sz: &mut CParSizes) 
     let gs = &sh.gs;
     let rec_sz = pgk_word_rec_size(gs, false) as u64;
     let slot_w = cmp_slot_words(u32::from(gs.nk) + (sh.nsum as u32) + 1);
-    unsafe {
-        sift_rs_par_group_sizes(
-            u32::from(gs.nk),
-            sh.nsum as u32,
-            u64::from(gs.strs),
-            sh.nleaves,
-            u32::from(gs.topk),
-            rec_sz,
-            slot_w,
-            ge,
-            rows,
-            nt,
-            sz,
-        );
-    }
+    *sz = sift_rs_par_group_sizes(
+        u32::from(gs.nk),
+        sh.nsum as u32,
+        u64::from(gs.strs),
+        sh.nleaves,
+        u32::from(gs.topk),
+        rec_sz,
+        slot_w,
+        ge,
+        rows,
+        nt,
+    );
 }
 unsafe extern "C" fn grp_fill(
     arg: *mut c_void,

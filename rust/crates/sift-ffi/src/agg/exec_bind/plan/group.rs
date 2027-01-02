@@ -1,7 +1,7 @@
 #[cfg(feature = "host-pg")]
 use crate::agg::plan::group::root;
 use crate::agg::plan::{
-    common::{c_slice, c_slice_mut, req_mut},
+    common::{c_slice, c_slice_mut},
     group::{distinct_tiered as tiered, distinct_u64 as distinct, du64_grouped as grouped},
 };
 #[cfg(feature = "host-pg")]
@@ -14,45 +14,27 @@ use sift_pg_agg_exec::host::PlanGroupHooks;
 use sift_pg_base::pg::borrow::PgRef;
 pub const PLAN_GROUP: PlanGroupHooks = unsafe {
     PlanGroupHooks {
-        sift_rs_tiered_add_slow: |ts, flat, budget, acc, gid, val, stats| {
-            acc.as_mut()
-                .map_or(0, |a| tiered::add_slow(ts.as_mut(), flat.as_mut(), budget, a, gid, val, stats.as_mut()))
-        },
-        sift_rs_tiered_bytes: |set| set.as_ref().map_or(0, |s| s.0.bytes()),
+        sift_rs_tiered_add_slow: tiered::add_slow,
+        sift_rs_tiered_bytes: |set| set.map_or(0, |s| s.0.bytes()),
         sift_rs_tiered_create: |budget| Box::into_raw(tiered::sift_rs_tiered_create(budget)),
-        sift_rs_tiered_drain_collect: |ts, acc, out, n| {
-            acc.as_mut().map_or(0, |a| tiered::drain_collect(ts.as_mut(), a, c_slice_mut(out, n as usize)))
-        },
+        sift_rs_tiered_drain_collect: tiered::drain_collect,
         sift_rs_tiered_drop: crate::agg::plan::group::distinct_tiered::sift_rs_tiered_drop,
         sift_tiered_finalize: |acc| {
-            if let Some(a) = acc.as_mut() {
+            if let Some(a) = acc {
                 tiered::tiered_finalize(a)
             }
         },
-        sift_du64_dedup_slice: |dst, cap, src, n| {
-            distinct::sift_du64_dedup_slice(c_slice_mut(dst, cap as usize), c_slice(src, n as usize))
-        },
-        sift_du64_rehash: |dst, cap, src, n| {
-            distinct::sift_du64_rehash(c_slice_mut(dst, cap as usize), c_slice(src, n as usize))
-        },
-        sift_du64g_dedup_bucket: |dst, cap, src, n| {
-            distinct::sift_du64g_dedup_bucket(c_slice_mut(dst, cap as usize), c_slice_mut(src, n as usize))
-        },
-        sift_du64g_rehash: |dst, cap, src, n| {
-            distinct::sift_du64g_rehash(c_slice_mut(dst, cap as usize), c_slice(src, n as usize))
-        },
-        sift_rs_du64_add: |d, values, n| d.as_mut().map_or(0, |set| set.0.add_batch(c_slice(values, n as usize))),
-        sift_rs_du64_bytes: |set| set.as_ref().map_or(0, |s| s.0.bytes()),
-        sift_rs_du64_bytes_after: |d, n| d.as_ref().map_or(0, |set| set.0.bytes_after(n)),
-        sift_rs_du64_count: |set| set.as_ref().map_or(0, |s| s.0.count()),
+        sift_du64_dedup_slice: distinct::sift_du64_dedup_slice,
+        sift_du64_rehash: distinct::sift_du64_rehash,
+        sift_du64g_dedup_bucket: distinct::sift_du64g_dedup_bucket,
+        sift_du64g_rehash: distinct::sift_du64g_rehash,
+        sift_rs_du64_add: |d, values| d.map_or(0, |set| set.0.add_batch(values)),
+        sift_rs_du64_bytes: |set| set.map_or(0, |s| s.0.bytes()),
+        sift_rs_du64_bytes_after: |d, n| d.map_or(0, |set| set.0.bytes_after(n)),
+        sift_rs_du64_count: |set| set.map_or(0, |s| s.0.count()),
         sift_rs_du64_create: |budget| Box::into_raw(distinct::sift_rs_du64_create(budget)),
         sift_rs_du64_drop: crate::agg::plan::group::distinct_u64::sift_rs_du64_drop,
-        sift_rs_du64_iter_next: |d, cursor, out| {
-            let (Some(d), Some(cursor), Some(out)) = (d.as_ref(), cursor.as_mut(), out.as_mut()) else { return false };
-            let Some(value) = d.0.iter_next(cursor) else { return false };
-            *out = value;
-            true
-        },
+        sift_rs_du64_iter_next: |d, cursor| d.and_then(|d| d.0.iter_next(cursor)),
         #[cfg(feature = "host-pg")]
         group_group_hash: |a0, a1, a2, a3| {
             let Some(set) = a0.as_ref() else { return 0 };
@@ -90,41 +72,16 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
                 )
             })
         },
-        sift_rs_du64g_add_batch: |d, g, v, n, st, out| {
-            let set = req_mut(d.as_mut(), "sift_rs_du64g_add_batch")?;
-            let done = req_mut(out.as_mut(), "sift_rs_du64g_add_batch: done_out")?;
-            *done = if g.is_null() || v.is_null() {
-                0
-            } else {
-                grouped::add_batch(set, c_slice(g, n as usize), c_slice(v, n as usize), st.as_mut())?
-            };
-            Ok(())
-        },
-        sift_rs_du64g_bytes: |set| set.as_ref().map_or(0, |s| s.0.bytes()),
+        sift_rs_du64g_add_batch: grouped::add_batch,
+        sift_rs_du64g_bytes: |set| set.map_or(0, |s| s.0.bytes()),
         sift_rs_du64g_create: |budget, cap| Box::into_raw(grouped::sift_rs_du64g_create(budget, cap)),
         sift_rs_du64g_drop: crate::agg::plan::group::du64_grouped::sift_rs_du64g_drop,
-        sift_rs_du64g_groups_next: |set, cursor, gid, value| {
-            grouped::cursor_next_pair(set.as_ref(), cursor.as_mut(), gid.as_mut(), value.as_mut(), |d, c| {
-                d.groups_next(c)
-            })
-        },
-        sift_rs_du64g_groups_prepare: |set, limit, stats, err| {
-            sift_pg_base::guard::run_ffi(err, || {
-                grouped::prepare_groups(req_mut(set.as_mut(), "sift_rs_du64g_groups_prepare")?, limit, stats.as_mut())
-            })
-        },
-        sift_rs_du64g_pairs_next: |set, cursor, gid, value| {
-            grouped::cursor_next_pair(set.as_ref(), cursor.as_mut(), gid.as_mut(), value.as_mut(), |d, c| {
-                d.pairs_next(c)
-            })
-        },
-        sift_rs_du64g_pairs_prepare: |set, limit, stats, err| {
-            sift_pg_base::guard::run_ffi(err, || {
-                grouped::prepare_pairs(req_mut(set.as_mut(), "sift_rs_du64g_pairs_prepare")?, limit, stats.as_mut())
-            })
-        },
+        sift_rs_du64g_groups_next: |set, cursor| set.and_then(|d| d.0.groups_next(cursor)),
+        sift_rs_du64g_groups_prepare: grouped::prepare_groups,
+        sift_rs_du64g_pairs_next: |set, cursor| set.and_then(|d| d.0.pairs_next(cursor)),
+        sift_rs_du64g_pairs_prepare: grouped::prepare_pairs,
         sift_rs_du64g_set_budget: |d, n| {
-            if let Some(d) = d.as_mut() {
+            if let Some(d) = d {
                 d.0.set_budget(n)
             }
         },
@@ -185,15 +142,15 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
             })
         },
         #[cfg(feature = "host-pg")]
-        group_merge_acc: |g, a, d, b| rs_void(|| driver::group_merge_acc_run(&mut *g, &*a, &mut *d, &*b)),
+        group_merge_acc: |g, a, d, b| rs_void(|| driver::group_merge_acc_run(g, a, d, b)),
         #[cfg(feature = "host-pg")]
-        group_presize_set: |g, set| rs_void(|| driver::batch::presize_set_inner(&*g, &mut *set)),
+        group_presize_set: |g, set| rs_void(|| driver::batch::presize_set_inner(g, set)),
         #[cfg(feature = "host-pg")]
         sift_agg_group_finish: crate::agg::plan::group::node::sift_agg_group_finish,
         #[cfg(feature = "host-pg")]
         sift_agg_group_free: crate::agg::plan::group::node::sift_agg_group_free,
         #[cfg(feature = "host-pg")]
-        sift_agg_group_may_overflow: |g| rs_out(|| driver::lifecycle::group_may_overflow_run(g.as_ref())),
+        sift_agg_group_may_overflow: |g| rs_out(|| driver::lifecycle::group_may_overflow_run(g)),
         #[cfg(feature = "host-pg")]
         sift_agg_group_new: crate::agg::plan::group::node::sift_agg_group_new,
         #[cfg(feature = "host-pg")]
@@ -207,25 +164,9 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
         #[cfg(feature = "host-pg")]
         sift_agg_group_update: crate::agg::plan::group::node::sift_agg_group_update,
         #[cfg(feature = "host-pg")]
-        sift_rs_build_batch_sel_mask: |src, n, dst, all| {
-            let words = usize::from(n).div_ceil(64).min(root::VEC_WORDS);
-            let mut mask = [0; root::VEC_WORDS];
-            let (active, full) =
-                root::build_batch_sel_mask((!src.is_null()).then(|| c_slice(src, words)), n, &mut mask);
-            if let Some(out) = dst.cast::<[u64; root::VEC_WORDS]>().as_mut() {
-                *out = mask
-            }
-            if let Some(out) = all.as_mut() {
-                *out = full
-            }
-            active
-        },
+        sift_rs_build_batch_sel_mask: root::build_batch_sel_mask,
         #[cfg(feature = "host-pg")]
-        sift_rs_stats_index_advice: |rel, slug, units, ddl| {
-            if let (Some(s), Some(d)) = (root::cstr_opt(slug), root::cstr_opt(ddl)) {
-                root::sift_rs_stats_index_advice(rel, s, units, d)
-            }
-        },
+        sift_rs_stats_index_advice: root::sift_rs_stats_index_advice,
         #[cfg(feature = "host-pg")]
         sift_rs_stats_miss_get: |idx,
                                  rel_out,
@@ -263,10 +204,6 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
             root::sift_rs_stats_misses_sorted_order(c_slice_mut(out, n.max(0) as usize))
         },
         #[cfg(feature = "host-pg")]
-        sift_rs_stats_rollup_miss: |rel, slug, fixable, scans, units| {
-            if let Some(s) = root::cstr_opt(slug) {
-                root::sift_rs_stats_rollup_miss(rel, s, fixable, scans, units)
-            }
-        },
+        sift_rs_stats_rollup_miss: root::sift_rs_stats_rollup_miss,
     }
 };

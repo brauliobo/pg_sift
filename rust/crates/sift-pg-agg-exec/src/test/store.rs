@@ -466,9 +466,7 @@ fn filter_ids(
                 };
                 valid[r / 64] |= 1 << (r % 64);
                 let value = match col.r#type {
-                    SVEC_F64 if col.typid == FLOAT4OID => {
-                        unsafe { crate::host::sift_f4_datum_wide(d as usize) }.to_bits()
-                    }
+                    SVEC_F64 if col.typid == FLOAT4OID => crate::host::sift_f4_datum_wide(d as usize).to_bits(),
                     SVEC_NUM64 => crate::win::winx_glue::numeric_scaled(d, col.scale.into())?
                         .ok_or_else(|| pg_raise(0, "invalid scaled numeric"))? as u64,
                     _ if col.typid == INT2OID => d as i16 as u64,

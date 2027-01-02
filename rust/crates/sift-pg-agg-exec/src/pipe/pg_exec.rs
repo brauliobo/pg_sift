@@ -301,22 +301,21 @@ pub fn sift_du64_create(cx: McxtRef<'_>, budget_bytes: u64) -> Result<PgRef<'_, 
     }
 }
 pub fn sift_du64_add(d: &mut CSiftDistinctU64, vals: &[u64]) -> u32 {
-    unsafe { sift_rs_du64_add(d.rs, vals.as_ptr(), vals.len() as u32) }
+    sift_rs_du64_add(unsafe { d.rs.as_mut() }, vals)
 }
 pub fn sift_du64_count(d: &CSiftDistinctU64) -> u64 {
-    unsafe { sift_rs_du64_count(d.rs) }
+    sift_rs_du64_count(unsafe { d.rs.as_ref() })
 }
 pub fn sift_du64_bytes(d: &CSiftDistinctU64) -> u64 {
-    unsafe { sift_rs_du64_bytes(d.rs) }
+    sift_rs_du64_bytes(unsafe { d.rs.as_ref() })
 }
 pub fn sift_du64_bytes_after(d: &CSiftDistinctU64, more: u32) -> u64 {
-    unsafe { sift_rs_du64_bytes_after(d.rs, more) }
+    sift_rs_du64_bytes_after(unsafe { d.rs.as_ref() }, more)
 }
 pub fn sift_du64_each(d: &CSiftDistinctU64, mut emit: impl FnMut(u64)) {
     pg_run_void(|| unsafe {
         let mut cursor = 0u64;
-        let mut val = 0u64;
-        while sift_rs_du64_iter_next(d.rs, &mut cursor, &mut val) {
+        while let Some(val) = sift_rs_du64_iter_next(d.rs.as_ref(), &mut cursor) {
             c_try(|| emit(val))?;
         }
         Ok(())
@@ -329,40 +328,37 @@ pub fn sift_du64g_create(cx: McxtRef<'_>, budget_bytes: u64) -> Result<PgRef<'_,
     }
 }
 pub fn sift_du64g_set_budget(d: &mut CSiftDu64G, budget_bytes: u64) {
-    unsafe { sift_rs_du64g_set_budget(d.rs, budget_bytes) };
+    sift_rs_du64g_set_budget(unsafe { d.rs.as_mut() }, budget_bytes);
 }
 pub fn sift_du64g_bytes(d: &CSiftDu64G) -> u64 {
-    unsafe { sift_rs_du64g_bytes(d.rs) }
+    sift_rs_du64g_bytes(unsafe { d.rs.as_ref() })
 }
 pub fn sift_du64g_add_batch(d: &mut CSiftDu64G, gids: &[u32], vals: &[u64]) -> u32 {
     assert_eq!(gids.len(), vals.len());
-    let mut done = 0u32;
-    let stats = du_stats_ptr();
+    let stats = du_stats_ptr().cast::<sift_planner::distinct_u64::SiftDuStats>();
     unsafe {
-        pg_global::result(|| {
-            sift_rs_du64g_add_batch(d.rs, gids.as_ptr(), vals.as_ptr(), vals.len() as u32, stats.cast(), &mut done)
-        });
+        let Some(rs) = d.rs.as_mut() else { return 0 };
+        pg_global::result_out(0, |done| {
+            *done = sift_rs_du64g_add_batch(rs, gids, vals, stats.as_mut())?;
+            Ok(())
+        })
     }
-    done
 }
 fn du64g_emit_u32_u64(d: &mut CSiftDu64G, mut emit: impl FnMut(u32, u64), pairs: bool) {
     let lim = host_limit(c"dist_final_scratch", i64::from(u32::MAX)) as u64;
-    let stats = du_stats_ptr();
+    let stats = du_stats_ptr().cast::<sift_planner::distinct_u64::SiftDuStats>();
     pg_run_void(|| unsafe {
-        crate::guard::call_host(|err| {
-            if pairs {
-                sift_rs_du64g_pairs_prepare(d.rs, lim, stats.cast(), err)
-            } else {
-                sift_rs_du64g_groups_prepare(d.rs, lim, stats.cast(), err)
-            }
-        })?;
-        let mut cursor = 0u64;
-        let mut gid = 0u32;
-        let mut val = 0u64;
-        while if pairs {
-            sift_rs_du64g_pairs_next(d.rs, &mut cursor, &mut gid, &mut val)
+        let Some(rs) = d.rs.as_mut() else { return Ok(()) };
+        if pairs {
+            sift_rs_du64g_pairs_prepare(rs, lim, stats.as_mut())?;
         } else {
-            sift_rs_du64g_groups_next(d.rs, &mut cursor, &mut gid, &mut val)
+            sift_rs_du64g_groups_prepare(rs, lim, stats.as_mut())?;
+        }
+        let mut cursor = 0u64;
+        while let Some((gid, val)) = if pairs {
+            sift_rs_du64g_pairs_next(Some(rs), &mut cursor)
+        } else {
+            sift_rs_du64g_groups_next(Some(rs), &mut cursor)
         } {
             c_try(|| emit(gid, val))?;
         }
@@ -376,7 +372,7 @@ pub fn sift_du64g_pairs(d: &mut CSiftDu64G, emit: impl FnMut(u32, u64)) {
     du64g_emit_u32_u64(d, emit, true);
 }
 pub fn sift_tiered_bytes(ts: Option<&CSiftTieredSet>) -> u64 {
-    ts.map_or(0, |ts| unsafe { sift_rs_tiered_bytes(ts.rs) })
+    ts.map_or(0, |ts| sift_rs_tiered_bytes(unsafe { ts.rs.as_ref() }))
 }
 pub fn sift_tiered_add_slow<'a>(
     cx: McxtRef<'a>,
@@ -389,7 +385,7 @@ pub fn sift_tiered_add_slow<'a>(
 ) -> Result<bool, SiftError> {
     unsafe {
         let tag = (acc.n as u64 & SIFT_TIER_TAG_MASK) as u32;
-        let stats = du_stats_ptr();
+        let stats = du_stats_ptr().cast::<sift_planner::distinct_u64::SiftDuStats>();
         if tag != SIFT_TIER_SPILLABLE && tiered.is_none() {
             let gflat_b = grouped.map_or(0, |g| sift_du64g_bytes(&*g.as_ptr()));
             let rs = sift_rs_tiered_create(budget.saturating_sub(gflat_b));
@@ -397,7 +393,7 @@ pub fn sift_tiered_add_slow<'a>(
         }
         let ts_rs = tiered.map_or(ptr::null_mut(), |ts| (*ts.as_ptr()).rs);
         let gf_rs = grouped.map_or(ptr::null_mut(), |g| (*g.as_ptr()).rs);
-        let mut rc = sift_rs_tiered_add_slow(ts_rs, gf_rs, budget, acc, gid, val, stats.cast());
+        let mut rc = sift_rs_tiered_add_slow(ts_rs.as_mut(), gf_rs.as_mut(), budget, acc, gid, val, stats.as_mut());
         if rc == -1 {
             let ts_b = sift_tiered_bytes(tiered.map(|ts| &*ts.as_ptr()));
             let gb = budget.saturating_sub(ts_b);
@@ -406,7 +402,15 @@ pub fn sift_tiered_add_slow<'a>(
             }
             let g = sift_du64g_create(cx, gb)?;
             *grouped = Some(g);
-            rc = sift_rs_tiered_add_slow(ts_rs, (*g.as_ptr()).rs, budget, acc, gid, val, stats.cast());
+            rc = sift_rs_tiered_add_slow(
+                ts_rs.as_mut(),
+                (*g.as_ptr()).rs.as_mut(),
+                budget,
+                acc,
+                gid,
+                val,
+                stats.as_mut(),
+            );
         }
         Ok(rc > 0)
     }
@@ -414,8 +418,8 @@ pub fn sift_tiered_add_slow<'a>(
 pub fn sift_tiered_drain_acc(ts: Option<&mut CSiftTieredSet>, acc: &mut sift_abi::acc::Acc, mut emit: impl FnMut(u64)) {
     pg_run_void(|| unsafe {
         let mut buf = vec![0u64; SIFT_TIER2_MAX_BITS];
-        let ts_rs = ts.map_or(ptr::null_mut(), |ts| ts.rs);
-        let n = sift_rs_tiered_drain_collect(ts_rs, acc, buf.as_mut_ptr(), SIFT_TIER2_MAX_BITS as u32) as usize;
+        let ts_rs = ts.and_then(|ts| ts.rs.as_mut());
+        let n = sift_rs_tiered_drain_collect(ts_rs, acc, &mut buf) as usize;
         for &v in buf.iter().take(n) {
             c_try(|| emit(v))?;
         }

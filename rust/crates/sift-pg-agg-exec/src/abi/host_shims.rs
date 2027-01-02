@@ -29,10 +29,8 @@ pub fn sift_pwt_guard_hook(cb: Option<unsafe extern "C" fn()>) {
     let addr = cb.map_or(0, |f| f as usize);
     PWT_GUARD_ABORT_FN.store(addr, Ordering::Release);
     if !PWT_GUARD_HOOKED.swap(true, Ordering::AcqRel) {
-        unsafe {
-            crate::host::sift_shm_register_before_exit(pwt_guard_exit, 0);
-            let _ = crate::host::sift_xact_callback(Some(pwt_guard_xact), ptr::null_mut());
-        }
+        crate::host::sift_shm_register_before_exit(pwt_guard_exit, 0);
+        let _ = crate::host::sift_xact_callback(Some(pwt_guard_xact), ptr::null_mut());
     }
     crate::host::sift_xact_touch();
 }

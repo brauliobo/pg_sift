@@ -46,8 +46,8 @@ fn read_local(cell: &RefCell<Vec<i64>>, idx: usize) -> i64 {
     cell.borrow().get(idx).copied().unwrap_or(0)
 }
 pub fn sift_stats_rollup_miss(rel: u32, slug: Option<&CStr>, fixable: bool, scans: i64, units: i64) {
-    if let Some(slug) = slug {
-        unsafe { sift_rs_stats_rollup_miss(rel, slug.as_ptr(), fixable, scans, units) };
+    if let Some(slug) = slug.and_then(|s| s.to_str().ok()) {
+        sift_rs_stats_rollup_miss(rel, slug, fixable, scans, units);
     }
 }
 pub extern "C" fn sift_stats_share(s: c_int, n: i64) {

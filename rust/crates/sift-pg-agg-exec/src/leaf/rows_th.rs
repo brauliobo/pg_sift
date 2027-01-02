@@ -148,7 +148,7 @@ pub fn sift_r3_rows_int_key_datum(typid: u32, val: i64) -> u64 {
     unsafe { super::direct::sift_leaf_int_key(typid, val) }
 }
 pub fn sift_r3_rows_datum_f4_wide(d: u64) -> f64 {
-    unsafe { crate::host::sift_f4_datum_wide(d as usize) }
+    crate::host::sift_f4_datum_wide(d as usize)
 }
 pub(crate) use super::direct::sift_leaf_text as sift_r3_rows_text_worst_bytes;
 unsafe extern "C" {

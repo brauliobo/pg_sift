@@ -234,18 +234,21 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                             sift_pin_win_refused((*r).win.cast())
                         ),
                     )?;
-                } else if nt < 2
-                    || !sift_rs_pin_arenas_fit(
+                } else if nt < 2 || {
+                    if let Some((st, sk)) = sift_rs_pin_arenas_fit(
                         (*r).d.gs.strs != 0,
                         u32::from((*r).d.gs.nk) + u32::from((*r).d.gs.nsum),
                         sift_pin_win_rows(&*(*r).win.cast()),
                         sift_agg_gsink_record_bytes(&(*r).d.gs),
                         scratch_bytes,
                         nt,
-                        &raw mut state,
-                        &raw mut sink,
-                    )
-                {
+                    ) {
+                        (state, sink) = (st, sk);
+                        false
+                    } else {
+                        true
+                    }
+                } {
                     elog_str(
                         PG_DEBUG1,
                         &format!(

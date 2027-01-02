@@ -234,6 +234,6 @@ pub fn sift_tgv_gpu_worker_main() -> Result<(), PgError> {
     let Some(shared) = gpu_shared(true)? else { return Ok(()) };
     let Some(want) = shared.enter() else { return Ok(()) };
     // SAFETY: the callback stays as long as the process.
-    unsafe { sift_shm_register_before_exit(at_exit, 0) };
+    sift_shm_register_before_exit(at_exit, 0);
     if shared.settle(device::follow(&want)) { Ok(serve_all(shared)?) } else { Ok(()) }
 }

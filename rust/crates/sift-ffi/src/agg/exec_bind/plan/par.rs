@@ -15,16 +15,12 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_par_affine_holds: crate::agg::plan::par::compute::sift_rs_par_affine_holds,
     #[cfg(feature = "host-pg")]
-    sift_rs_par_arenas_size: |n, s, out| unsafe {
-        let Some(size) = crate::agg::plan::par::compute::sift_rs_par_arenas_size(n, &*s) else { return false };
-        *out = size;
-        true
-    },
+    sift_rs_par_arenas_size: crate::agg::plan::par::compute::sift_rs_par_arenas_size,
     #[cfg(feature = "host-pg")]
     sift_rs_par_cmp_commute: crate::agg::plan::par::compute::sift_rs_par_cmp_commute,
     #[cfg(feature = "host-pg")]
-    sift_rs_par_distinct_sizes: |kw_raw, kstr, vstr, nsum, nmm, groups_est, rows, nthreads, sz| unsafe {
-        *sz = crate::agg::plan::par::compute::sift_rs_par_distinct_sizes(
+    sift_rs_par_distinct_sizes: |kw_raw, kstr, vstr, nsum, nmm, groups_est, rows, nthreads| {
+        crate::agg::plan::par::compute::sift_rs_par_distinct_sizes(
             crate::agg::plan::par::compute::SiftRsParDistinctSizesArgs {
                 kw_raw,
                 kstr,
@@ -35,7 +31,7 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                 rows,
                 nthreads,
             },
-        );
+        )
     },
     #[cfg(feature = "host-pg")]
     sift_rs_par_group_sizes: |nk,
@@ -47,9 +43,8 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                               slot_words,
                               groups_est,
                               rows,
-                              nthreads,
-                              sz| unsafe {
-        *sz = crate::agg::plan::par::compute::sift_rs_par_group_sizes(
+                              nthreads| {
+        crate::agg::plan::par::compute::sift_rs_par_group_sizes(
             crate::agg::plan::par::compute::SiftRsParGroupSizesArgs {
                 nk,
                 nsum,
@@ -62,32 +57,16 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                 rows,
                 nthreads,
             },
-        );
+        )
     },
     #[cfg(feature = "host-pg")]
-    sift_rs_par_rows_sizes: |k, w, n, out| unsafe {
-        *out = crate::agg::plan::par::compute::sift_rs_par_rows_sizes(k, w, n)
-    },
+    sift_rs_par_rows_sizes: crate::agg::plan::par::compute::sift_rs_par_rows_sizes,
     #[cfg(feature = "host-pg")]
     sift_rs_par_star_sel: crate::agg::plan::par::compute::sift_rs_par_star_sel,
     #[cfg(feature = "host-pg")]
     sift_rs_par_star_slice: crate::agg::plan::par::compute::sift_rs_par_star_slice,
     #[cfg(feature = "host-pg")]
-    sift_rs_pin_arenas_fit: |has_strs, words, rows, out_rec, scratch_bytes, nthreads, state_out, sink_out| unsafe {
-        let Some((state, sink)) = crate::agg::plan::par::compute::sift_rs_pin_arenas_fit(
-            has_strs,
-            words,
-            rows,
-            out_rec,
-            scratch_bytes,
-            nthreads,
-        ) else {
-            return false;
-        };
-        *state_out = state;
-        *sink_out = sink;
-        true
-    },
+    sift_rs_pin_arenas_fit: crate::agg::plan::par::compute::sift_rs_pin_arenas_fit,
     #[cfg(feature = "host-pg")]
     sift_rs_pin_fit_threads: crate::agg::plan::par::compute::sift_rs_pin_fit_threads,
     #[cfg(feature = "host-pg")]
@@ -143,9 +122,8 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                                 desc,
                                 best_val,
                                 bound_val,
-                                zone_ordered,
-                                stop_out| unsafe {
-        let (excluded, stop) = crate::agg::plan::par::coord::sift_rs_par_unit_excluded(
+                                zone_ordered| {
+        crate::agg::plan::par::coord::sift_rs_par_unit_excluded(
             crate::agg::plan::par::coord::SiftRsParUnitExcludedArgs {
                 active,
                 known,
@@ -157,9 +135,7 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
                 bound_val,
                 zone_ordered,
             },
-        );
-        *stop_out = stop;
-        excluded
+        )
     },
     #[cfg(feature = "host-pg")]
     sift_rs_par_zone_bound_type: crate::agg::plan::par::coord::sift_rs_par_zone_bound_type,

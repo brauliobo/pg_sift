@@ -41,6 +41,13 @@ macro_rules! agg_exec_hook {
             ($crate::host::host().$group.$name)($($arg),*)
         }
     };
+    (safe_raw [$($qual:tt)*] $group:ident $(#[$meta:meta])* $name:ident $(<$lt:lifetime>)? ($($arg:ident: $ty:ty),*) $(-> $ret:ty)?) => {
+        $(#[$meta])*
+        #[inline]
+        pub fn $name $(<$lt>)? ($($arg: $ty),*) $(-> $ret)? {
+            unsafe { ($crate::host::host().$group.$name)($($arg),*) }
+        }
+    };
 }
 mod agg;
 mod f1;

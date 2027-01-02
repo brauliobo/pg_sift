@@ -57,7 +57,7 @@ pub(crate) fn sets_fold_spill_rs(g: &mut CSiftAggGroup, set: SetIndex) -> Result
         let spill = set.get(g).spill;
         if !spill.is_null() {
             return crate::leaf::direct::try_pg(|| {
-                crate::host::sift_gspill_flush(spill.cast());
+                crate::host::sift_gspill_flush(&mut *spill.cast());
             });
         }
         Ok(())

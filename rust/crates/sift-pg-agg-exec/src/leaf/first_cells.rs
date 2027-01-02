@@ -263,7 +263,7 @@ pub(crate) fn sift_r3_cells_table_only_pg(g: &mut CSiftAggGroup, set: SetIndex) 
         let set = g.set_ptr(set.ordinal() as usize);
         if (*set).tlht.is_null() && (*set).ht.count() == 0 && !g.spilled {
             return crate::leaf::direct::try_pg(|| {
-                crate::host::group_presize_set(g, set);
+                crate::host::group_presize_set(g, &mut *set);
             });
         }
         Ok(())

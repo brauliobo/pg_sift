@@ -409,7 +409,7 @@ pub(crate) fn group_dist_tiered_finish(g: &mut CSiftAggGroup, set_index: SetInde
                     let table = &mut (*set).ht;
                     for at in 0..table.capacity() {
                         if let Some(state) = table.state_mut(at) {
-                            crate::host::sift_tiered_finalize(state[agg_off..].as_mut_ptr().cast());
+                            crate::host::sift_tiered_finalize(state[agg_off..].as_mut_ptr().cast::<Acc>().as_mut());
                         }
                     }
                 }

@@ -20,7 +20,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_vn_prefix_of(a: *const crate::vexpr::expr_str::CSiftAggDerive, b: *const crate::vexpr::expr_str::CSiftAggDerive) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn vx_ext_arith_f32(o: *mut f64, x: *const f64, y: *const f64, c: f64, bk: bool, code: u32, chk: *const u64, n: u16, f: *mut crate::vexpr::kern::CVexprFail);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn vx_ext_arith_i16(o: *mut i32, x: *const i32, y: *const i32, c: i32, bk: bool, code: u32, chk: *const u64, n: u16, f: *mut crate::vexpr::kern::CVexprFail);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn vx_ext_load_str_col(d: &mut crate::shared::exec_abi_vec::CSiftVec, src: &crate::shared::exec_abi_vec::CSiftVec, n: u16);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn vx_ext_load_str_const(d: &mut crate::shared::exec_abi_vec::CSiftVec, sv: &crate::abi::vec::CSiftStrView, n: u16);
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_numeric_from_i128(v: sift_abi::ffi::CSiftI128, scale: core::ffi::c_int) -> usize;
+    #[cfg(feature = "host-pg")] [unsafe ] safe_raw fn vx_ext_load_str_col(d: &mut crate::shared::exec_abi_vec::CSiftVec, src: &crate::shared::exec_abi_vec::CSiftVec, n: u16);
+    #[cfg(feature = "host-pg")] [unsafe ] safe_raw fn vx_ext_load_str_const(d: &mut crate::shared::exec_abi_vec::CSiftVec, sv: &crate::abi::vec::CSiftStrView, n: u16);
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] safe_raw fn sift_agg_numeric_from_i128(v: sift_abi::ffi::CSiftI128, scale: core::ffi::c_int) -> usize;
 }

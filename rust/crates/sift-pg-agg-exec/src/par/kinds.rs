@@ -103,19 +103,16 @@ unsafe fn sift_agg_rows_put_raw(
 /* ---- 3. PAR_KIND_DISTINCT ---- */
 fn dist_sizes(sh: &CParShape, ge: u32, rows: u64, nt: c_int, sz: &mut CParSizes) {
     let ds = &sh.ds;
-    unsafe {
-        sift_rs_par_distinct_sizes(
-            u32::from(ds.kw),
-            ds.kstr,
-            ds.vstr,
-            u32::from(ds.nsum),
-            u32::from(ds.nmm),
-            ge,
-            rows,
-            nt,
-            sz,
-        );
-    }
+    *sz = sift_rs_par_distinct_sizes(
+        u32::from(ds.kw),
+        ds.kstr,
+        ds.vstr,
+        u32::from(ds.nsum),
+        u32::from(ds.nmm),
+        ge,
+        rows,
+        nt,
+    );
 }
 unsafe fn dist_fill(
     arg: *mut c_void,
@@ -322,7 +319,7 @@ fn rows_shape(spec: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, sh: &mut CPar
     }
 }
 fn rows_sizes(sh: &CParShape, _ge: u32, _rows: u64, nt: c_int, sz: &mut CParSizes) {
-    unsafe { sift_rs_par_rows_sizes(u32::from(sh.rs.k), work_mem as u64, nt, sz) };
+    *sz = sift_rs_par_rows_sizes(u32::from(sh.rs.k), unsafe { work_mem } as u64, nt);
 }
 fn rows_setup(p: &mut CSiftAggParScan) {
     unsafe {
