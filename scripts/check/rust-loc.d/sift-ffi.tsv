@@ -1,4 +1,4 @@
-7918
+7924
 +19	bug fix: a panic in a callback that yields rows fails the query
 +55	bug fix: a panic of a pool worker stops the job and becomes an error
 +14	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -13,3 +13,4 @@
 +9	storage: buf_page_pg: port and delete postgres/buf/page/pin.c
 +7	postgres: am/text: port build.c to Rust pg_am and delete C file
 +79	postgres: buf/derived: port and delete deps.c into Rust
++6	storage-maint: buf_tier_pg: port and delete postgres/buf/tier/compact.c

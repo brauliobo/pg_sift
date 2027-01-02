@@ -155,4 +155,10 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_check_inspect: sift_pg_runtime::crt::host::sql_inspect::sift_check_inspect,
     sift_inspect_require_ready: sift_pg_runtime::crt::host::sql_inspect::sift_inspect_require_ready,
     sift_new_relation_format_minor: sift_pg_runtime::crt::meta_peek::sift_new_relation_format_minor,
+    sift_open_target: crate::sys::crt::host::sql_inspect::sift_open_target,
+    sift_try_open_listed: crate::sys::crt::host::sql_inspect::sift_try_open_listed,
+    sift_require_writable: crate::sys::crt::host::sql_inspect::sift_require_writable,
+    sift_meta_resolve_major: crate::sys::crt::host::io_meta::sift_meta_resolve_major,
+    #[cfg(feature = "testing")]
+    sift_crash_point: crate::sys::crt::test::root::sift_crash_point,
 };

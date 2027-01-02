@@ -20,6 +20,10 @@ pub const IndexIndrelidIndexId: Oid = 2678;
 pub const RelationRelationId: Oid = 1259;
 pub const ERRCODE_WARNING: c_int = 64;
 pub const ERRCODE_OUT_OF_MEMORY: c_int = 8389;
+pub const ERRCODE_NULL_VALUE_NOT_ALLOWED: c_int = 0x0400_0082;
+pub const SPI_OK_INSERT: c_int = 7;
+pub const SPI_OK_DELETE: c_int = 8;
+pub const SPI_OK_UPDATE: c_int = 9;
 pub const LOCKTAG_RELATION: i32 = 0;
 pub const ROLE_PG_MONITOR: Oid = 3373;
 pub const PANIC: c_int = if cfg!(feature = "pg19") { 24 } else { 23 };
@@ -92,6 +96,15 @@ unsafe extern "C-unwind" {
     #[cfg(not(feature = "pg17"))]
     pub static pgaio_my_backend: *mut PgAioBackend;
     pub static mut debug_query_string: *const c_char;
+    pub static mut GUC_check_errdetail_string: *mut c_char;
+
+    pub fn pre_format_elog_string(errnumber: c_int, domain: *const c_char);
+    pub fn format_elog_string(fmt: *const c_char, ...) -> *mut c_char;
+    pub fn errmsg(fmt: *const c_char, ...) -> c_int;
+    pub fn XLogGetReplicationSlotMinimumLSN() -> XLogRecPtr;
+    pub fn MakePGDirectory(directoryName: *const c_char) -> c_int;
+    pub fn PreventInTransactionBlock(isTopLevel: bool, stmtType: *const c_char);
+    pub fn SearchSysCacheExists(cacheId: c_int, key1: Datum, key2: Datum, key3: Datum, key4: Datum) -> bool;
 
     pub fn BackendPidGetProcWithLock(pid: c_int) -> *mut PGPROC;
     pub fn GetUserIdAndSecContext(userid: *mut Oid, sec_context: *mut c_int);

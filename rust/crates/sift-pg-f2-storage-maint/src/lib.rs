@@ -6,6 +6,8 @@ use sift_pg_base::{abi, c};
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 use sift_pg_core::{codec, codec_policy};
 #[cfg(feature = "host-pg")]
+pub mod buf_tier_pg;
+#[cfg(feature = "host-pg")]
 pub use sift_pg_f2_storage::{consts, host, manifest};
 #[cfg(feature = "host-pg")]
 mod guard {

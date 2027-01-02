@@ -259,10 +259,6 @@ sift_crt_pg_deterministic
 sift_crt_pg_limits_check
 sift_crt_pg_session_check
 sift_cte_scan_memo_table
-sift_curl_c_ctl
-sift_curl_c_grow_buf
-sift_curl_c_guarded
-sift_curl_c_setopt
 sift_distinct_decimal
 sift_distinct_varlena
 sift_distinct_wire
@@ -280,16 +276,6 @@ sift_f2_pg_tranche
 sift_f2_pg_xid_nonmvcc_sees
 sift_f2_rel_hash
 sift_f2_sections
-sift_f2c_bridge_slots_finish
-sift_f2c_compact_note
-sift_f2c_gate_compact
-sift_f2c_gate_parallel
-sift_f2c_gate_release
-sift_f2c_gate_rows
-sift_f2c_gate_vacuum
-sift_f2c_par_fileset_init
-sift_f2c_par_finish_workers
-sift_f2c_test_delete_aborted_subxact
 sift_f2d_arena_try_call
 sift_f2d_gran_cc_min_max
 sift_f2d_gran_double_shortest
@@ -337,9 +323,6 @@ sift_f2s_pg_xact_callback_bridge_register_cbs
 sift_f2s_pg_xact_callback_unnamed_register
 sift_f2s_pg_xact_touch_unnamed_xact_touch
 sift_f2s_pg_xact_touch_w6a_bridge_register_xact
-sift_f2v_par_queue_init
-sift_f2v_tail_tier
-sift_f2v_vm_read_page
 sift_ffi_frame_run
 sift_flip7_types_classify_extra
 sift_host_approx_ensure_acc
@@ -455,8 +438,6 @@ sift_tbl_init
 sift_tbl_leaf_q
 sift_tbl_ops
 sift_test_wait
-sift_tier_define_gucs
-sift_tier_pg_info
 sift_util_scope_longjmp
 sift_vector_arithmetic
 sift_vector_cast

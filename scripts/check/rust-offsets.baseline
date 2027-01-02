@@ -53,8 +53,6 @@
 1	postgres/buf/page/track.c	RootTrigger	13e326516e2c	C mirror
 1	postgres/buf/derived/pack.c	CScopeReloptions	efaa0623b6a8	C mirror
 1	postgres/buf/wal/redo.c	CF2StatusFill	b9d6d4a28fcc	C mirror
-1	postgres/buf/tier/compact.c	CMaintQueue	dd7aa484394c	C mirror
-1	postgres/buf/tier/compact.c	CSiftCurl	9446f4110558	C mirror
 1	postgres/buf/wal/journal.c	CJrnlColRelCache	b4d885db25c5	C mirror
 1	postgres/buf/wal/journal.c	CJrnlRelMeta	1d27be3aac88	C mirror
 1	postgres/buf/wal/journal.c	CJrnlXactInfo	0ebaa4191fd6	C mirror

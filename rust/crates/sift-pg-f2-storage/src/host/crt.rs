@@ -250,4 +250,10 @@ pub struct CrtHost {
     pub sift_check_inspect: sift_pg_base::host_type!(c_safe, (u32), ()),
     pub sift_inspect_require_ready: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), ()),
     pub sift_new_relation_format_minor: sift_pg_base::host_type!(c_safe, (), u16),
+    pub sift_open_target: sift_pg_base::host_type!(c_safe, (u32, c_int, u32), *mut c_void),
+    pub sift_try_open_listed: sift_pg_base::host_type!(c_safe, (u32, c_int, Option<&mut bool>), *mut c_void),
+    pub sift_require_writable: sift_pg_base::host_type!(c_unsafe, (*const c_char), ()),
+    pub sift_meta_resolve_major: sift_pg_base::host_type!(c_safe, (Option<&sift_abi::HostRel>), u16),
+    #[cfg(feature = "testing")]
+    pub sift_crash_point: sift_pg_base::host_type!(c_safe, (i32), ()),
 }

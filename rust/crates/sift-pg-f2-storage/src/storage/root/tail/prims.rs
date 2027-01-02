@@ -122,12 +122,12 @@ pub struct CTail {
     pub(in crate::storage::root) cx: *mut sift_abi::HostMemCtx,
     pub(in crate::storage::root) scan: *mut sift_abi::HostMemCtx,
     pub(in crate::storage::root) high_water: u32,
-    pub(in crate::storage::root) slab_lo: u32,
-    pub(in crate::storage::root) slab_pins: bool,
-    pub(in crate::storage::root) span: *mut Span,
+    pub slab_lo: u32,
+    pub slab_pins: bool,
+    pub span: *mut Span,
     pub(in crate::storage::root) item: *mut CTailItem,
-    pub(in crate::storage::root) part: *mut CTailPart,
-    pub(in crate::storage::root) n: c_int,
+    pub part: *mut CTailPart,
+    pub n: c_int,
     pub(in crate::storage::root) cap: c_int,
 }
 sift_pg_base::from_zeros!(CTail);
