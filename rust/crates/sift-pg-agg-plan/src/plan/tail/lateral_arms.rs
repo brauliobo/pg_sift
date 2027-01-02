@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::pg::{NodeOpt, borrow_node, node_ptr, planner_list, planner_node, planner_operator, required_node};
+use crate::pg::{NodeOpt, borrow_node, node_ptr, opt_abi, planner_list, planner_node, planner_operator, required_node};
 use crate::plan::abi::rewrite::{
     AGG_CMP_NE, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_ARRAY_EXPR as TAG_ARRAY_EXPR,
     REWRITE_TAG_BOOL_TEST as TAG_BOOL_TEST, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
@@ -162,8 +162,8 @@ fn lu_ext_dispatch(
             let want_all = ((s0[0] >> 8) & 1) != 0;
             let mut refs = PgListRef::NIL;
             let mut ok = collect_union_arms_impl(
-                unsafe { PgRef::from_raw(a) },
-                unsafe { PgRef::from_raw(read::query_set_operations(planner_node(&a)).cast()) },
+                a_opt,
+                opt_abi(typed::<sift_pg_sys::pg::Query>(a_opt).and_then(|q| q.set_operations())),
                 want_all,
                 c,
                 &mut refs,
@@ -304,12 +304,12 @@ fn lu_ext_dispatch(
             }
             let nq = single_rel_query_impl(unsafe { PgRef::from_raw(vals) }, None, in_u64[0], planner_list(&tl))?;
             if c == 0 {
-                set::source(nq, nodes::statement(unsafe { PgRef::from_raw(a.cast()) })[0]);
+                set::source(nq, nodes::statement(typed(a_opt))[0]);
             }
             out[0] = crate::pg::p2u(nq.as_ptr());
         }
         206 => {
-            let entry = unsafe { PgRef::from_raw(a.cast()) };
+            let entry = typed(a_opt);
             let r0 = nodes::rte(entry)[0];
             let funcs = node_ptr(nodes::rte_join(entry)[1]);
             let cn = nodes::column_names(entry);
@@ -343,14 +343,12 @@ fn lu_ext_dispatch(
             }
         }
         207 => {
-            let mut r = ptr::null_mut::<PgNode>();
+            let mut r = None;
             for &m in in_i32 {
-                r = bms_add_member(unsafe { PgRef::from_raw(r.cast()) }, m)?.as_ptr().cast();
+                r = bms_add_member(r, m)?;
             }
-            // SAFETY: `r` is a freshly built live `Bitmapset`.
-            out[0] =
-                u64::from(sift_agg_lateral_raising_ok(a_opt, (c as u32 as u64) as u32, unsafe { PgRef::from_raw(r) })?);
-            bms_free(unsafe { PgRef::from_raw(r.cast()) })?;
+            out[0] = u64::from(sift_agg_lateral_raising_ok(a_opt, (c as u32 as u64) as u32, r)?);
+            bms_free(r)?;
         }
         208 => {
             let a_entry = required_node(&a)?;

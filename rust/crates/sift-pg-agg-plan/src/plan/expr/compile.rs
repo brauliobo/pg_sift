@@ -153,8 +153,9 @@ fn pgexpr_open_pg(
     })?
     .cast();
     let slot = crate::plan::host::pg::single_slot(desc, 0)?;
-    let ec = executor::expression_context(ps)?.node().as_ptr().cast::<sift_abi::PgExprContext>();
-    executor::set_scan_tuple(unsafe { PgRef::from_raw(ec.cast()) }, unsafe { PgRef::from_raw(slot) });
+    let ec_ref = executor::expression_context(ps)?;
+    let ec = ec_ref.node().as_ptr().cast::<sift_abi::PgExprContext>();
+    executor::set_scan_tuple(ec_ref.node(), unsafe { PgRef::from_raw(slot) });
     let state = crate::plan::host::pg::init_expr(e.as_ptr(), ps.as_ptr())?;
     let ety = native_ast::expr_type(e.as_ptr().cast_const())?;
     let tb = ast::type_layout(ety)?;
@@ -290,16 +291,16 @@ pub fn spec_expr_serial_why(root: NodeOpt<'_>, s: &CSiftAggSpec) -> Result<Optio
             return Ok(Some(WHY_COND_UNSAFE));
         }
     }
-    if !s.ext.is_null() {
-        // SAFETY: `s.ext` is valid when non-null.
-        let ext = unsafe { &*s.ext };
-        if !ext.test_inits.is_null() || leader_only(root_u, unsafe { PgRef::from_raw(node_ptr(ext_exprs(ext)?)) })? {
+    // SAFETY: `s.ext`, when non-null, and `s.indexqual` are live planner nodes.
+    unsafe {
+        if let Some(ext) = s.ext.as_ref()
+            && (!ext.test_inits.is_null() || leader_only(root_u, PgRef::from_raw(node_ptr(ext_exprs(ext)?)))?)
+        {
             return Ok(Some(WHY_COND_UNSAFE));
         }
-    }
-    let ps_io = ast::parallel_safe(root, unsafe { PgRef::from_raw(s.indexqual.cast()) })?;
-    if ps_io == 0 {
-        return Ok(Some(WHY_COND_UNSAFE));
+        if ast::parallel_safe(root, PgRef::from_raw(s.indexqual.cast()))? == 0 {
+            return Ok(Some(WHY_COND_UNSAFE));
+        }
     }
     for expr in [s.topk_count, s.skip] {
         if leader_only(root_u, unsafe { PgRef::from_raw(expr.cast()) })? {

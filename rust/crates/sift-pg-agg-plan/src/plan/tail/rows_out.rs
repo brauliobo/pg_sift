@@ -5,7 +5,9 @@
 #![cfg(feature = "host-pg")]
 
 use crate::pg::u64_ptr;
-use crate::pg::{NodeOpt, PlanRootOpt, borrow_node, node_ptr, planner_list, planner_node, required_node, tagged};
+use crate::pg::{
+    NodeOpt, PlanRootOpt, borrow_node, node_ptr, opt_abi, planner_list, planner_node, required_node, tagged,
+};
 use crate::plan::cte::{cols_api, tree};
 use crate::plan::fields::{child, field, required, typed};
 use crate::plan::host::rewrite::{catalog, set, throwing};
@@ -177,9 +179,8 @@ fn rows_out_ext(
                     AGG_REFUSE_TOPN_SHAPE,
                 );
             }
-            let ag = window_aggref(a)?.as_ptr();
-            let (expr, root) =
-                unsafe { (PgRef::from_raw(ag.cast()), PgRef::<sift_pg_sys::PlannerInfo>::from_raw(ap.root.cast())) };
+            let ag = window_aggref(a)?;
+            let expr = typed(ag);
             if !expr.map_or(Ok(false), |ar| compile_agg_native_impl(ap, ar))? {
                 return topn_refused(
                     unsafe {
@@ -190,6 +191,8 @@ fn rows_out_ext(
                     AGG_REFUSE_AGGREGATE,
                 );
             }
+            let ag = ag.as_ptr();
+            let root = ap.inputs().planner;
             let rel0 = nodes::relation(ap.inputs().base);
             let relid = crate::plan::host::join::complex::tail::planner_entry(root, rel0[0] & 0xFFFF)
                 .map_or(0, |r| u64::from(r.relid()));
@@ -512,11 +515,7 @@ pub fn placeholder_key_impl<'pg>(ap: NodeOpt<'_>, n: NodeOpt<'pg>) -> Result<(bo
 // ---- Exported C-ABI entrypoints ----
 
 pub fn sift_agg_nulled_placeholder(n: NodeOpt<'_>, root: PlanRootOpt<'_>) -> Result<bool, sift_host::SiftError> {
-    if n.is_none()
-        || root.is_none()
-        || unsafe { PgRef::<sift_pg_sys::pg::PlannerInfo>::from_raw(root.as_ptr().cast()) }
-            .is_none_or(|r| r.placeholder_list().is_empty())
-    {
+    if n.is_none() || typed::<sys::PlannerInfo>(opt_abi(root)).is_none_or(|r| r.placeholder_list().is_empty()) {
         return Ok(false);
     }
     let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(None, a, b, c, d, u));
@@ -529,19 +528,15 @@ pub(crate) fn placeholder_unwrap_impl<'pg>(
     root: crate::pg::NodeOpt<'pg>,
     n: crate::pg::NodeOpt<'pg>,
 ) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
-    let root = root.as_ptr();
-    let n = n.as_ptr();
-    if n.is_null()
-        || root.is_null()
-        || unsafe { PgRef::<sift_pg_sys::pg::PlannerInfo>::from_raw(root.cast()) }
-            .is_none_or(|r| r.placeholder_list().is_empty())
-        || tag_of(planner_node(&n)) != TAG_PHV
+    if n.is_none()
+        || typed::<sys::PlannerInfo>(root).is_none_or(|r| r.placeholder_list().is_empty())
+        || tag_of(typed(n)) != TAG_PHV
     {
-        return Ok(unsafe { borrow_node(n) });
+        return Ok(n);
     }
     let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(None, a, b, c, d, u));
     let mut out = [0u64; 2];
-    run_plan_tail_entry(21, &host, &[(root) as usize as u64, (n) as usize as u64], &mut out)?;
+    run_plan_tail_entry(21, &host, &[(root.as_ptr()) as usize as u64, (n.as_ptr()) as usize as u64], &mut out)?;
     Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(out[0])) })
 }
 

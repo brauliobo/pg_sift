@@ -39,8 +39,7 @@ impl<'pg> CNumHost<'pg> {
         unsafe { sift_pg_base::pg::planner::live(crate::pg::node_ptr(native_ast::copy(nptr(node))?)) }
     }
     fn copy(&self, aggregate: u64, change: AggregateCopy<'pg>) -> Result<Expr<'pg>, SiftError> {
-        let original = unsafe { PgRef::from_raw(nptr(aggregate)) };
-        copy_aggregate(self.memory, original, change)
+        copy_aggregate(self.memory, super::analyze::nref(aggregate), change)
     }
     fn count_star_of(&self, a: u64, filter: Option<NodeOpt<'pg>>) -> Result<Expr<'pg>, SiftError> {
         self.copy(
@@ -105,7 +104,7 @@ impl<'pg> CNumHost<'pg> {
             rt: INT8OID,
         })?;
         let ty = native_ast::expr_type(inner.as_ptr())? as u32;
-        let condition = unsafe { PgRef::from_raw(nptr(test)) };
+        let condition = super::analyze::nref(test);
         Ok(u64_p(self.case(condition, when, Some(inner), ty, 0)?.as_ptr()))
     }
     fn coalesce_zero(&self, ty: u32, expr: Expr<'pg>) -> Result<Expr<'pg>, SiftError> {
@@ -113,7 +112,7 @@ impl<'pg> CNumHost<'pg> {
         coalesce(self.memory, ty, unsafe { PgRef::from_raw(args) })
     }
     fn null(&self, ty: u32, typmod: i32, coll: u32) -> Result<NodeOpt<'pg>, SiftError> {
-        Ok(unsafe { PgRef::from_raw(nptr(pg_make_null_const(ty, typmod, coll)?)) })
+        Ok(super::analyze::nref(pg_make_null_const(ty, typmod, coll)?))
     }
 }
 impl ExprNumHost for CNumHost<'_> {
@@ -216,7 +215,7 @@ impl ExprNumHost for CNumHost<'_> {
         Ok(int_const(k))
     }
     fn const_scaled_numeric(&self, k: u64) -> Result<Option<(i64, i32)>, SiftError> {
-        let cstr = ast::numeric_out(self.memory, unsafe { PgRef::from_raw(nptr(k)) })?.as_ptr().cast::<c_char>();
+        let cstr = ast::numeric_out(self.memory, super::analyze::nref(k))?.as_ptr().cast::<c_char>();
         Ok(parse_scaled_numeric(unsafe { CStr::from_ptr(cstr) }.to_bytes()))
     }
     fn resolve_num_col(&self, var_node: u64) -> Result<Option<(usize, i32)>, SiftError> {
@@ -225,11 +224,9 @@ impl ExprNumHost for CNumHost<'_> {
             return Ok(None);
         }
         let mut col = CSiftAggCol::default();
-        let res = ast::aggregate_final_info(
-            self.rs,
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nptr(var_node)) },
-            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw((&raw mut col).cast()) },
-        )?;
+        let res = ast::aggregate_final_info(self.rs, super::analyze::nref(var_node), unsafe {
+            sift_pg_base::pg::borrow::PgRef::from_raw((&raw mut col).cast())
+        })?;
         if res != 0 && col.typid == NUMERICOID && col.scale <= 18 {
             let idx = cols.len();
             let scale = col.scale;
@@ -259,11 +256,11 @@ impl ExprNumHost for CNumHost<'_> {
         Ok(u64_p(self.count_star_of(a, None)?.as_ptr()))
     }
     fn build_count_arg(&self, a: u64, arg: u64, filter: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(self.count_arg_of(a, arg, unsafe { PgRef::from_raw(nptr(filter)) })?.as_ptr()))
+        Ok(u64_p(self.count_arg_of(a, arg, super::analyze::nref(filter))?.as_ptr()))
     }
     fn build_copy_with_filter(&self, a: u64, filter: u64) -> Result<u64, SiftError> {
         let star = (native_ast::agg_flags(nptr(a)) >> 8) & 1 != 0;
-        let filter = Some(unsafe { PgRef::from_raw(nptr(filter)) });
+        let filter = Some(super::analyze::nref(filter));
         Ok(u64_p(self.copy(a, AggregateCopy { star, filter, ..Default::default() })?.as_ptr()))
     }
     fn build_case_sum1_else0(&self, a: u64, cond: u64) -> Result<u64, SiftError> {
@@ -278,7 +275,7 @@ impl ExprNumHost for CNumHost<'_> {
         self.unless_none(count, Some(self.filtered_of(a, cond, val, false)?), zero)
     }
     fn build_count_null_diff(&self, a: u64, v: u64, rest: u64) -> Result<u64, SiftError> {
-        let filter = unsafe { PgRef::from_raw(nptr(rest)) };
+        let filter = super::analyze::nref(rest);
         let count = self.count_star_of(a, Some(filter))?;
         let values = self.count_arg_of(a, v, filter.map(|_| self.copy_expression(rest)).transpose()?)?;
         pg_make_op(crate::plan::s1::host::PgMakeOpArgs {
@@ -320,7 +317,7 @@ pub fn expr_num_derive(
     max_factors: usize,
 ) -> Result<Option<(Vec<NumFactor>, Vec<CSiftAggCol>, i32)>, SiftError> {
     with_current(|memory| {
-        let host = CNumHost::new(memory, unsafe { PgRef::from_raw(nptr(rs)) });
+        let host = CNumHost::new(memory, super::analyze::nref(rs));
         match match_vn_derive(&host, e, max_factors)? {
             Some((facs, scale)) => Ok(Some((facs, host.cols.into_inner(), scale))),
             None => Ok(None),

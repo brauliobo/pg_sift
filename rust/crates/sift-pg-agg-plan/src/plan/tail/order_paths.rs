@@ -497,20 +497,20 @@ pub fn sift_agg_order_push_paths(root: PlanRootOpt<'_>, cp: &PathCandidate<'_>) 
     run_order_entry(26, &[u64_p(root.as_ptr()), u64_p(cp.path().as_ptr())])?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+pub extern "C" fn sift_rs_pl_rest_order_pathlist(
+    root: Option<PgRef<'_, sift_abi::HostPlannerInfo>>,
+    rel: Option<PgRef<'_, sift_abi::HostRelOptInfo>>,
     rti: u32,
-    rte: *mut sys::RangeTblEntry,
-    err: *mut SiftErrBuf,
+    rte: Option<PgRef<'_, sys::RangeTblEntry>>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     // SAFETY: PostgreSQL owns the root, relation and range entry until this hook returns.
     unsafe {
-        guard::run_ffi(err, || {
-            sift_pg_base::pg::planning::planning(root.cast(), |query| {
+        guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || {
+            sift_pg_base::pg::planning::planning(root.as_ptr().cast(), |query| {
                 let root = query.root();
-                let rel = query.required(rel.cast::<sys::RelOptInfo>())?;
-                let rte = query.required(rte.cast::<sys::RangeTblEntry>())?;
+                let rel = query.required(rel.as_ptr().cast::<sys::RelOptInfo>())?;
+                let rte = query.required(rte.as_ptr().cast::<sys::RangeTblEntry>())?;
                 let keys = root.query_pathkeys();
                 if snapshot::planner_settings().flags & 1 == 0
                     || rte.rtekind() != sys::RTEKind::RTE_SUBQUERY

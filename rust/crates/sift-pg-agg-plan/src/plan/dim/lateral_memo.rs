@@ -13,13 +13,9 @@ pub(crate) unsafe extern "C-unwind" fn sift_rs_lat_memo_gone(glob: *mut c_void) 
 pub fn sift_agg_lateral_memo_note_dim_plan() {
     LAT_MEMO.with(|m| m.note_dim_plan());
 }
-pub unsafe extern "C" fn sift_rs_lat_memo_take_stats(reset: bool, out: *mut i64) {
+pub extern "C" fn sift_rs_lat_memo_take_stats(reset: bool, out: Option<&mut [i64; 4]>) {
     let (a, b, c, d) = LAT_MEMO.with(|m| m.take_stats(reset));
-    let dst = unsafe { crate::guard::opt_slice_mut(out, 4) };
-    if dst.len() == 4 {
-        dst[0] = a;
-        dst[1] = b;
-        dst[2] = c;
-        dst[3] = d;
+    if let Some(dst) = out {
+        *dst = [a, b, c, d];
     }
 }

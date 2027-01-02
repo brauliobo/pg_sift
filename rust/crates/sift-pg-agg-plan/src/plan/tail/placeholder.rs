@@ -83,7 +83,7 @@ fn collect_plain_arms(s: NodeOpt<'_>) -> Result<(bool, u64), SiftError> {
     let mut refs = PgListRef::NIL;
     if !collect_union_arms_impl(
         s,
-        unsafe { PgRef::from_raw(read::query_set_operations(typed(s)).cast()) },
+        crate::pg::opt_abi(typed::<sift_pg_sys::pg::Query>(s).and_then(|q| q.set_operations())),
         true,
         0,
         &mut refs,

@@ -495,10 +495,10 @@ pub fn add_rows_paths_impl(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_agg_rows_explain(es: *mut sift_abi::PgExplainState, spec: *const CSiftAggSpec) {
+pub extern "C" fn sift_agg_rows_explain(es: Option<&mut sift_abi::PgExplainState>, spec: Option<&CSiftAggSpec>) {
     unsafe {
         run_pg((), || {
-            let sp = &*spec;
+            let (Some(es), Some(sp)) = (es, spec) else { return Ok(()) };
             let bound = if !sp.topk_count.is_null() {
                 let tc = sp.topk_count;
                 ({
@@ -512,7 +512,7 @@ pub unsafe extern "C" fn sift_agg_rows_explain(es: *mut sift_abi::PgExplainState
                 i64::from(sp.topk)
             };
             sift_agg_topn_explain(
-                &*es,
+                es,
                 PgListRef::from_raw(sp.topn_desc.cast()),
                 bound as i64,
                 sp.topk_ties,
@@ -529,7 +529,7 @@ pub unsafe extern "C" fn sift_agg_rows_explain(es: *mut sift_abi::PgExplainState
             }
             if !aggs.is_null() {
                 let _ = crate::plan::host::pg::explain_list(
-                    es.cast(),
+                    ptr::from_mut(es).cast(),
                     b"Aggregates\0".as_ptr() as *mut PgNode,
                     aggs.cast(),
                 )?;
@@ -539,41 +539,43 @@ pub unsafe extern "C" fn sift_agg_rows_explain(es: *mut sift_abi::PgExplainState
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_rows_source_scan_price(
-    root: *mut HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    s: *const PgNode,
-    spec: *const CSiftAggSpec,
-    open: *mut f64,
-    total: *mut f64,
+pub extern "C" fn sift_agg_rows_source_scan_price(
+    root: Option<PgRef<'_, HostPlannerInfo>>,
+    rel: Option<PgRef<'_, sys::RelOptInfo>>,
+    s: Option<&crate::ile::keys_src::CSiftAggRelSource>,
+    spec: Option<&CSiftAggSpec>,
+    open: Option<&mut f64>,
+    total: Option<&mut f64>,
 ) {
     unsafe {
         run_pg((), || {
-            let scan_rel = crate::plan::host::pg::make_or_copy(26, rel.cast())?;
-            if let Some(sp) = spec.as_ref().filter(|sp| sp.rows) {
-                let Some(base) = PgRef::from_raw(rel.cast()) else { return Ok(()) };
-                let ix = node_ptr(nodes::relation_source(PgRef::from_raw(s as *mut PgNode))[2]);
+            let (Some(s), Some(open), Some(total)) = (s, open, total) else { return Ok(()) };
+            let scan_rel = crate::plan::host::pg::make_or_copy(26, rel.as_ptr().cast())?;
+            if let Some(sp) = spec.filter(|sp| sp.rows) {
+                let Some(base) = rel else { return Ok(()) };
+                let ix = node_ptr(nodes::relation_source(PgRef::from_raw(ptr::from_ref(s).cast_mut().cast()))[2]);
                 set::rel_target(required_node(&scan_rel)?, rows_scan_target(base, PgRef::from_raw(ix.cast()), sp)?);
             }
-            let (root, scan_rel) = (sift_pg_base::pg::planner::live(root)?, sift_pg_base::pg::planner::live(scan_rel)?);
-            (*open, *total) = source_price(root, scan_rel, &*s.cast(), 0, false)?;
+            let (root, scan_rel) =
+                (sift_pg_base::pg::planner::live(root.as_ptr())?, sift_pg_base::pg::planner::live(scan_rel)?);
+            (*open, *total) = source_price(root, scan_rel, s, 0, false)?;
             Ok(())
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_rows_index_price(
-    root: *mut HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    ix: *mut sift_pg_sys::pg::IndexOptInfo,
-    spec: *const CSiftAggSpec,
-    open: *mut f64,
-    scan: *mut f64,
-    walks: *mut bool,
+pub extern "C" fn sift_agg_rows_index_price(
+    root: Option<PgRef<'_, sys::PlannerInfo>>,
+    rel: Option<PgRef<'_, sys::RelOptInfo>>,
+    ix: Option<PgRef<'_, sift_pg_sys::pg::IndexOptInfo>>,
+    spec: Option<&CSiftAggSpec>,
+    open: Option<&mut f64>,
+    scan: Option<&mut f64>,
+    walks: Option<&mut bool>,
 ) -> f64 {
     unsafe {
         run_pg(0.0, || {
-            let (Some(planner), Some(base), Some(index), Some(sp)) =
-                (PgRef::from_raw(root.cast()), PgRef::from_raw(rel.cast()), PgRef::from_raw(ix.cast()), spec.as_ref())
+            let (Some(planner), Some(base), Some(index), Some(sp), Some(open), Some(scan)) =
+                (root, rel, ix, spec, open, scan)
             else {
                 return Ok(0.0);
             };
@@ -581,18 +583,20 @@ pub unsafe extern "C" fn sift_agg_rows_index_price(
             let fed = rows_index_price_impl(planner, base, index, sp, &mut o, &mut sc, &mut w)?;
             *open = o;
             *scan = sc;
-            guard::write_opt(walks, w);
+            if let Some(walks) = walks {
+                *walks = w;
+            }
             Ok(fed)
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_rows_store_path(
-    root: *mut HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+pub extern "C" fn sift_agg_rows_store_path(
+    root: Option<PgRef<'_, HostPlannerInfo>>,
+    rel: Option<PgRef<'_, sift_abi::HostRelOptInfo>>,
 ) -> *mut sift_pg_sys::pg::Path {
     unsafe {
         run_pg(ptr::null_mut(), || {
-            let (ru, relu) = (root, rel);
+            let (ru, relu) = (root.as_ptr(), rel.as_ptr());
             let parse = read::planner_parse(planner_node(&ru.cast())).cast::<c_void>();
             let f = nodes::query(PgRef::from_raw(parse.cast()))[0];
             let b = |bit: u32| ((f >> bit) & 1) != 0;

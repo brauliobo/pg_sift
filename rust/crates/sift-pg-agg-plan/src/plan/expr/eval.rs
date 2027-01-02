@@ -21,8 +21,16 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::borrow::PgRef;
 
-sift_pg_base::pg_status! {
-    fn sift_pgexpr_eval_mask(x: *mut CSiftAggPgExpr, inputs: *const *const CSiftVec, result: *mut sift_abi::HostMemCtx, mask: *const u64, first: c_int, nw: c_int);
+unsafe extern "C" {
+    safe fn sift_pgexpr_eval_mask(
+        x: &mut CSiftAggPgExpr,
+        inputs: *const *const CSiftVec,
+        result: Option<PgRef<'_, sift_abi::HostMemCtx>>,
+        mask: *const u64,
+        first: c_int,
+        nw: c_int,
+        err: &mut SiftErrBuf,
+    ) -> SiftStatus;
 }
 
 struct Evaluation<'a> {
@@ -43,13 +51,11 @@ impl<'a> Evaluation<'a> {
         out: Option<&'a mut CSiftVxOut>,
         res_vec_type: u32,
     ) -> Self {
-        // SAFETY: the caller passes one vector pointer for each input, and the cache lives as long as `x`.
-        let (inputs, detoasts_input) = unsafe {
-            let native = |v: &PgRef<'_, CSiftVec>| matches!((*v.as_ptr()).ty(), SVEC_STRVIEW | SVEC_DICT32);
-            let text = x.val_cache.as_ref().is_some_and(ValueCache::is_text);
-            (inputs, text && inputs.first().is_some_and(|v| !native(v)))
-        };
-        Self { x, inputs, sel, out, res_vec_type, detoasts_input }
+        let mut this = Self { x, inputs, sel, out, res_vec_type, detoasts_input: false };
+        let text = this.cache_ref().is_some_and(ValueCache::is_text);
+        this.detoasts_input =
+            text && !this.inputs.is_empty() && !matches!(this.input(0).ty(), SVEC_STRVIEW | SVEC_DICT32);
+        this
     }
     fn coalesce_args(&self) -> Vec<CoalArgSpec> {
         let plan = &self.x.coal;
@@ -66,9 +72,23 @@ impl<'a> Evaluation<'a> {
         // SAFETY: `new` requires a live vector behind every input pointer.
         unsafe { &*self.inputs[idx].as_ptr() }
     }
+    fn cache_ref(&self) -> Option<&ValueCache<'static>> {
+        // SAFETY: the cache belongs to `x`.
+        unsafe { self.x.val_cache.as_ref() }
+    }
     fn cache(&mut self) -> Option<&mut ValueCache<'static>> {
         // SAFETY: the cache belongs to `x`, which is borrowed mutably.
         unsafe { self.x.val_cache.as_mut() }
+    }
+    fn eval_result_mask(&mut self, mask: &[u64], first: u16) -> Result<(), SiftError> {
+        // SAFETY: `self.x.result_cx` is null or a live PostgreSQL `MemoryContext`.
+        let cx = unsafe { PgRef::from_raw(self.x.result_cx) };
+        self.eval_mask(mask, first, cx)
+    }
+    fn with_result_cx<R>(&self, f: impl FnOnce() -> R) -> R {
+        // SAFETY: the result context lives as long as the expression.
+        let _mcxt = unsafe { PgMcxtGuard::switch(self.x.result_cx.cast()) };
+        f()
     }
     fn typlen(&self) -> i64 {
         i64::from(self.x.eval_typlen)
@@ -84,16 +104,12 @@ impl<'a> Evaluation<'a> {
         }
         let inputs = if self.inputs.is_empty() { ptr::null() } else { self.inputs.as_ptr().cast() };
         let words = mask.len() as c_int;
-        let cx_p = cx.map_or(ptr::null_mut(), PgRef::as_ptr);
-        // SAFETY: `new` requires live inputs, and the mask selects rows of one batch.
-        sift_pg_base::pg::pg_try(|eb| unsafe {
-            sift_pgexpr_eval_mask(self.x, inputs, cx_p, mask.as_ptr(), first.into(), words, eb)
+        sift_pg_base::guard::call_host(|eb| {
+            sift_pgexpr_eval_mask(self.x, inputs, cx, mask.as_ptr(), first.into(), words, eb)
         })
     }
     fn eval_and_store(&mut self, r: u16) -> Result<(), SiftError> {
-        // SAFETY: `self.x.result_cx` is null or a live PostgreSQL `MemoryContext`.
-        let cx = unsafe { PgRef::from_raw(self.x.result_cx) };
-        self.eval_mask(&[1], r, cx)
+        self.eval_result_mask(&[1], r)
     }
     fn eval_for_cache(&mut self, r: u16) -> Result<(u64, bool, usize), SiftError> {
         // SAFETY: the cache context is live for the lifetime of `self.x`.
@@ -177,13 +193,9 @@ impl<'a> Evaluation<'a> {
         };
         if self.x.res_native {
             let expr = ptr::from_mut::<CSiftAggPgExpr>(self.x).cast();
-            return executor::put_result(
-                self.x.restype.into(),
-                unsafe { PgRef::from_raw(out.data.cast()) },
-                r.into(),
-                val,
-                unsafe { PgRef::from_raw(expr) },
-            );
+            // SAFETY: `out.data` and `self.x` are live for this batch evaluation.
+            let (data, expr) = unsafe { (PgRef::from_raw(out.data.cast()), PgRef::from_raw(expr)) };
+            return executor::put_result(self.x.restype.into(), data, r.into(), val, expr);
         }
         // SAFETY: the output buffer holds a datum for every row of a batch.
         unsafe { out.data.cast::<usize>().add(usize::from(r)).write(val as usize) };
@@ -211,18 +223,14 @@ impl ExprEvalHost for Evaluation<'_> {
         Ok((self.eval_row_val(r), self.eval_row_is_null(r), 0))
     }
     fn eval_rows_mask(&mut self, mask: &[u64], nw: usize) -> Result<(), SiftError> {
-        // SAFETY: `self.x.result_cx` is null or a live PostgreSQL `MemoryContext`.
-        let cx = unsafe { PgRef::from_raw(self.x.result_cx) };
-        self.eval_mask(&mask[..nw], 0, cx)
+        self.eval_result_mask(&mask[..nw], 0)
     }
     fn set_eval_row(&mut self, r: u16, val: u64, isnull: bool) {
         self.x.vals[usize::from(r)] = val as usize;
         self.x.isnull[usize::from(r)] = isnull;
     }
     fn copy_eval_datum(&mut self, val: u64) -> Result<u64, SiftError> {
-        // SAFETY: the result context lives as long as the expression.
-        let _mcxt = unsafe { PgMcxtGuard::switch(self.x.result_cx.cast()) };
-        executor::copy_datum(val, 0, self.typlen())
+        self.with_result_cx(|| executor::copy_datum(val, 0, self.typlen()))
     }
     fn vec_valid_at(&self, in_idx: usize, r: u16) -> bool {
         let v = self.input(in_idx);
@@ -246,13 +254,13 @@ impl ExprEvalHost for Evaluation<'_> {
         if self.x.eval_byval {
             return self.native_datum(in_idx, r);
         }
-        // SAFETY: the result context lives as long as the expression.
-        let _mcxt = unsafe { PgMcxtGuard::switch(self.x.result_cx.cast()) };
-        let val = if nan { executor::numeric_nan()? } else { self.native_datum(in_idx, r)? };
-        if self.input(in_idx).ty() == SVEC_DATUM {
-            return executor::copy_datum(val, 0, self.typlen());
-        }
-        Ok(val)
+        self.with_result_cx(|| {
+            let val = if nan { executor::numeric_nan()? } else { self.native_datum(in_idx, r)? };
+            if self.input(in_idx).ty() == SVEC_DATUM {
+                return executor::copy_datum(val, 0, self.typlen());
+            }
+            Ok(val)
+        })
     }
     fn coal_can_put_vec(&self, in_idx: usize) -> bool {
         let v = self.input(in_idx);
@@ -321,8 +329,7 @@ impl ExprEvalHost for Evaluation<'_> {
         !self.x.val_cache.is_null()
     }
     fn val_cache_disabled(&self) -> bool {
-        // SAFETY: the cache belongs to `x`.
-        unsafe { self.x.val_cache.as_ref() }.is_some_and(ValueCache::is_disabled)
+        self.cache_ref().is_some_and(ValueCache::is_disabled)
     }
     fn teardown_val_cache(&mut self) -> Result<(), SiftError> {
         if let Some(cx) = self.cache().map(|c| c.context().as_ptr()) {

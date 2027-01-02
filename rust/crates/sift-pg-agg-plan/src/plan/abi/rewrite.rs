@@ -142,6 +142,11 @@ pub struct CAggPlan {
 sift_pg_base::from_zeros!(CAggPlan);
 impl CAggPlan {
     #[cfg(feature = "host-pg")]
+    pub(crate) fn as_node(&self) -> NodeOpt<'_> {
+        unsafe { crate::pg::borrow_node(core::ptr::from_ref(self).cast_mut()) }
+    }
+
+    #[cfg(feature = "host-pg")]
     pub(crate) fn as_node_mut(&mut self) -> NodeOpt<'_> {
         unsafe { crate::pg::borrow_node(core::ptr::from_mut(self)) }
     }
