@@ -33,15 +33,18 @@ type FillFn = unsafe fn(
     err: *mut CSiftErr,
 ) -> bool;
 type EmitFn = unsafe fn(arg: *mut c_void, row: *const CSiftParRowsRow);
-pub(crate) unsafe fn par_run_ring<T>(
+pub(crate) fn par_run_ring<T>(
     nthreads: u32,
     ring_slots: u32,
     ops: &CParOps,
-    ctx: *mut T,
-    arenas: *mut CParArenas,
-    rel: *mut HostRel,
+    ctx: &mut T,
+    arenas: &mut CParArenas,
+    rel: Option<&mut HostRel>,
 ) -> Result<bool, SiftError> {
     let cfg = CParCfg { mode: SIFT_PAR_RING, nthreads, items: 0, ring_slots };
+    let ctx = ptr::from_mut(ctx);
+    let arenas = ptr::from_mut(arenas);
+    let rel = rel.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe { c_try(|| sift_par_run(&cfg, ops, ctx.cast(), arenas, rel)) }
 }
 /// C-ABI mirror of `SiftParRowsSpec` (`src/agg/par/ffi.h`, size 40).
@@ -121,15 +124,15 @@ struct BatchRow<'b> {
 }
 impl<'b> BatchRow<'b> {
     fn read(sp: &CSiftParRowsSpec, b: &'b CSiftParRowsBatch, i: usize) -> Self {
-        let mut row = Self {
-            tid: unsafe { *b.tid.add(i) },
-            words: [0; SIFT_PAR_ROWS_MAX_KEYS + 1],
-            texts: [None; SIFT_PAR_ROWS_MAX_KEYS],
-        };
-        let nkeys = usize::from(sp.nkeys);
-        for j in 0..nkeys {
-            let is_null = unsafe {
-                if sp.is_str[j] {
+        unsafe {
+            let mut row = Self {
+                tid: *b.tid.add(i),
+                words: [0; SIFT_PAR_ROWS_MAX_KEYS + 1],
+                texts: [None; SIFT_PAR_ROWS_MAX_KEYS],
+            };
+            let nkeys = usize::from(sp.nkeys);
+            for j in 0..nkeys {
+                let is_null = if sp.is_str[j] {
                     let text = *b.str_vals[j].add(i);
                     row.texts[j] =
                         (text.len != SIFT_STR_NULL).then(|| crate::guard::opt_slice(text.p, text.len as usize));
@@ -137,11 +140,11 @@ impl<'b> BatchRow<'b> {
                 } else {
                     row.words[j] = *b.key[j].add(i) as u64;
                     !b.isnull[j].is_null() && *b.isnull[j].add(i) != 0
-                }
-            };
-            row.words[nkeys] |= u64::from(is_null) << j;
+                };
+                row.words[nkeys] |= u64::from(is_null) << j;
+            }
+            row
         }
-        row
     }
 }
 impl Row for BatchRow<'_> {
@@ -160,11 +163,12 @@ fn beaten(sp: &CSiftParRowsSpec, bound: u64, b: &CSiftParRowsBatch, i: usize) ->
     if sp.is_str[0] || bound == 0 {
         return false;
     }
-    if !b.isnull[0].is_null() && unsafe { *b.isnull[0].add(i) } != 0 {
-        return !sp.nulls_first[0];
+    unsafe {
+        if !b.isnull[0].is_null() && *b.isnull[0].add(i) != 0 {
+            return !sp.nulls_first[0];
+        }
+        sift_bound_key_i64(*b.key[0].add(i), sp.desc[0]) < bound
     }
-    let k0 = unsafe { *b.key[0].add(i) };
-    sift_bound_key_i64(k0, sp.desc[0]) < bound
 }
 unsafe extern "C" fn rows_phase1(
     vr: *mut c_void,

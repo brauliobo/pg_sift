@@ -1,4 +1,4 @@
-84320
+84367
 +28	account for non-deferred star-dimension child path costs in two_arm_cost
 +17	agg: parallel: scatter records through one checked radix writer
 +10	unsafe removal: one declaration of AllocSetContextCreateInternal
@@ -12,3 +12,4 @@
 +9	agg: exec: clear 52 unsafe fns and 12 unsafe blocks across eight two/ modules
 +311	postgres: plan: port partition pruning to Rust and delete qual/prune.c
 +494	postgres: ast: port json and equal leaves to Rust and delete C files
++47	agg-exec: cross-subdir: lift 33 unsafe fns and consolidate 28 unsafe blocks across 9 subdirs

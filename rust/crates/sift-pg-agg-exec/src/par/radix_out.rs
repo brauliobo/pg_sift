@@ -204,11 +204,12 @@ impl RadixOut {
     /// only after the writer called [`publish`].
     pub fn chunks(&self, part: usize) -> impl Iterator<Item = &[u64]> {
         // SAFETY: the blocks live as long as the arena, and `put` initialized the words up to `used`.
-        let next = |block: &&Block| unsafe { block.next.as_ref() };
-        let blocks = core::iter::successors(unsafe { self.streams[part].head.as_ref() }, next).map(|block| unsafe {
-            opt_slice(Block::words(ptr::from_ref(block).cast_mut()), block.used as usize / WORD)
-        });
-        blocks.chain([&self.lines[part].0[..self.fill[part].into()]]).filter(|chunk| !chunk.is_empty())
+        unsafe {
+            let next = |block: &&Block| block.next.as_ref();
+            let blocks = core::iter::successors(self.streams[part].head.as_ref(), next)
+                .map(|block| opt_slice(Block::words(ptr::from_ref(block).cast_mut()), block.used as usize / WORD));
+            blocks.chain([&self.lines[part].0[..self.fill[part].into()]]).filter(|chunk| !chunk.is_empty())
+        }
     }
     /// Runs `write` and takes back all its records when it returns `false`.
     pub fn all_or_nothing(&mut self, write: impl FnOnce(&mut Self) -> bool) -> bool {

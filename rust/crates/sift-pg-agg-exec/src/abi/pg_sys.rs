@@ -214,8 +214,8 @@ pub unsafe fn repalloc_huge_try(p: *mut u8, sz: usize) -> Result<*mut u8, sift_h
     unsafe { super::pg_leaves::c_try(|| repalloc_huge(p, sz)) }
 }
 #[inline]
-pub unsafe fn string_to_node_try(s: *const c_char) -> Result<*mut PgNode, sift_host::SiftError> {
-    unsafe { super::pg_leaves::c_try(|| stringToNode(s)) }
+pub fn string_to_node_try(s: &core::ffi::CStr) -> Result<*mut PgNode, sift_host::SiftError> {
+    unsafe { super::pg_leaves::c_try(|| stringToNode(s.as_ptr())) }
 }
 #[inline]
 pub fn datum_copy_try(val: u64, byval: bool, len: c_int) -> Result<u64, sift_host::SiftError> {

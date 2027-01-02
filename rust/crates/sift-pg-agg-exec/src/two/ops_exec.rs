@@ -183,12 +183,11 @@ pub(super) fn preaggregate(
                         }
                         c_try(|| {
                             sift_two_run_raw(
-                                ist_p.cast(),
-                                core::ptr::from_mut(src).cast(),
-                                ig.cast(),
-                                keys.cast(),
-                                nk,
-                                snap.cast(),
+                                &mut *ist_p.cast(),
+                                src,
+                                &mut *ig,
+                                sift_pg_base::guard::opt_slice_mut(keys.cast(), nk.max(0) as usize),
+                                &*snap.cast(),
                             );
                         })?;
                         uf = true;

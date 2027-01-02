@@ -41,30 +41,11 @@ pub fn sift_rs_win_validate_rolling_frame(f: CSiftWinFrame, limit: i32) -> Optio
     };
     validate_rolling_frame(desc, limit)
 }
-pub unsafe fn sift_rs_win_spill_cmp_fixed(
-    a: *const u8,
-    alen: u32,
-    ak0: u64,
-    b: *const u8,
-    blen: u32,
-    bk0: u64,
-    n_ord: c_int,
-    is_float: *const bool,
-    desc: *const bool,
-) -> c_int {
-    if n_ord <= 0 || a.is_null() || b.is_null() || is_float.is_null() || desc.is_null() {
+pub fn sift_rs_win_spill_cmp_fixed(a: &[u8], ak0: u64, b: &[u8], bk0: u64, is_float: &[bool], desc: &[bool]) -> c_int {
+    if is_float.is_empty() || desc.is_empty() || a.is_empty() || b.is_empty() {
         return i32::from(ak0 > bk0) - i32::from(ak0 < bk0);
     }
-    let n = n_ord as usize;
-    let (sa, sb, sf, sd) = unsafe {
-        (
-            crate::guard::opt_slice(a, alen as usize),
-            crate::guard::opt_slice(b, blen as usize),
-            crate::guard::opt_slice(is_float, n),
-            crate::guard::opt_slice(desc, n),
-        )
-    };
-    spill_compare_fixed_rows(sa, ak0, sb, bk0, sf, sd)
+    spill_compare_fixed_rows(a, ak0, b, bk0, is_float, desc)
 }
 pub fn sift_rs_topn_sort_win_ord(items: &mut [WinOrdItem]) {
     sort_win_ord(items);

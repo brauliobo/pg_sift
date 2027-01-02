@@ -83,7 +83,7 @@ unsafe fn coord_init<'a>(
     let n_participants = (n_workers + 1) as u32;
     let chunk_pool_off = coord_hdr + morsel_span;
     let stage_cap = sift_rs_par_stage_cap(hash_memory_limit(), n_participants, n_parts);
-    let coord = unsafe {
+    unsafe {
         c.write_bytes(0, 1);
         (&raw mut (*c).n_participants).write(n_participants);
         (&raw mut (*c).n_parts).write(n_parts);
@@ -99,12 +99,12 @@ unsafe fn coord_init<'a>(
         for part in &mut parts[..n_parts as usize] {
             sift_pg_base::pg::shmem::SpinLock::init(&raw mut part.rollover, |_| {});
         }
-        ParCoord::from_raw(c)
-    };
-    morsels_init(coord, 1)?;
-    coord_reset_parts(coord)?;
-    unsafe { c_try(|| SharedFileSetInit(coord.files().cast(), seg.cast())) }?;
-    Ok(coord)
+        let coord = ParCoord::from_raw(c);
+        morsels_init(coord, 1)?;
+        coord_reset_parts(coord)?;
+        c_try(|| SharedFileSetInit(coord.files().cast(), seg.cast()))?;
+        Ok(coord)
+    }
 }
 pub unsafe extern "C" fn sift_par_coord_init(
     raw: *mut c_void,

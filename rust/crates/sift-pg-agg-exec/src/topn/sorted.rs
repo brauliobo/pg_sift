@@ -164,32 +164,32 @@ impl SortKeyReader {
             });
         }
         let mut read = 0..columns.len();
-        for at in 0..attnos.len() {
-            let expr = spec.keyexpr[at];
-            keys.push(if expr.is_null() {
-                Key::SortColumn(read.next().ok_or_else(|| SiftError::invariant("a Top-N key has no column"))?)
-            } else {
-                let place = place_column as *const ();
-                // SAFETY: the plan keeps the expression, and `columns` is not used elsewhere during the call.
-                Key::Computed(
-                    NonNull::new(guard(|| unsafe {
-                        let expr = sift_plan_row(expr.cast(), place.cast_mut().cast(), (&raw mut columns).cast());
-                        pg::ExecInitExpr(expr.cast(), ptr::null_mut())
-                    })?)
-                    .ok_or_else(|| SiftError::invariant("a Top-N sort has no key expression"))?,
-                )
-            });
+        unsafe {
+            for at in 0..attnos.len() {
+                let expr = spec.keyexpr[at];
+                keys.push(if expr.is_null() {
+                    Key::SortColumn(read.next().ok_or_else(|| SiftError::invariant("a Top-N key has no column"))?)
+                } else {
+                    let place = place_column as *const ();
+                    Key::Computed(
+                        NonNull::new(guard(|| {
+                            let expr = sift_plan_row(expr.cast(), place.cast_mut().cast(), (&raw mut columns).cast());
+                            pg::ExecInitExpr(expr.cast(), ptr::null_mut())
+                        })?)
+                        .ok_or_else(|| SiftError::invariant("a Top-N sort has no key expression"))?,
+                    )
+                });
+            }
+            let slot = slot_of(memory, describe(&columns)?, SlotKind::Virtual)?;
+            let scope = {
+                let scope =
+                    NonNull::new(guard(|| pg::CreateExprContext(executor.as_ptr().cast()))?.cast::<PgExprContext>())
+                        .ok_or_else(|| SiftError::invariant("a Top-N sort has no expression memory"))?;
+                scope.as_ref().set_scan_row(&slot);
+                scope
+            };
+            Ok(Self { columns: columns.into_iter().map(|column| column.attno).collect(), slot, keys, scope })
         }
-        let slot = slot_of(memory, describe(&columns)?, SlotKind::Virtual)?;
-        // SAFETY: the query is live, and the slot lives in this value until `end` frees the context.
-        let scope = unsafe {
-            let scope =
-                NonNull::new(guard(|| pg::CreateExprContext(executor.as_ptr().cast()))?.cast::<PgExprContext>())
-                    .ok_or_else(|| SiftError::invariant("a Top-N sort has no expression memory"))?;
-            scope.as_ref().set_scan_row(&slot);
-            scope
-        };
-        Ok(Self { columns: columns.into_iter().map(|column| column.attno).collect(), slot, keys, scope })
     }
 
     /// The keys of the row, which live until the next call, or `None` when the row does not exist any more.
@@ -399,12 +399,12 @@ impl SortedRows {
 
     fn fill(&mut self, input: &HostSlot) -> Result<(), SiftError> {
         let mut addresses = Vec::new();
-        while self.relation.next(&mut addresses)? {
-            check_interrupts()?;
-            for &address in &addresses {
-                let Some(keys) = self.keys.read(&self.relation, address)? else { continue };
-                // SAFETY: the slot has a column for each key, and one for the address when a column is fetched.
-                unsafe {
+        // SAFETY: `input` has a column per key (plus address when fetching) and `self.sort` is live.
+        unsafe {
+            while self.relation.next(&mut addresses)? {
+                check_interrupts()?;
+                for &address in &addresses {
+                    let Some(keys) = self.keys.read(&self.relation, address)? else { continue };
                     input.store(|values, nulls| {
                         let columns = keys.iter().copied().chain([Some(address as Datum)]);
                         for ((value, null), column) in values.iter().zip(nulls).zip(columns) {
@@ -412,13 +412,11 @@ impl SortedRows {
                             null.set(column.is_none());
                         }
                     })?;
+                    guard(|| sift_bsort_put_slot(self.sort.as_ptr(), input.as_ptr()))?;
                 }
-                // SAFETY: the sort is live and copies the row.
-                guard(|| unsafe { sift_bsort_put_slot(self.sort.as_ptr(), input.as_ptr()) })?;
             }
+            Ok(guard(|| sift_bsort_finish(self.sort.as_ptr()))?)
         }
-        // SAFETY: the sort is live.
-        Ok(guard(|| unsafe { sift_bsort_finish(self.sort.as_ptr()) })?)
     }
 
     pub(super) fn rescan(&mut self) -> Result<(), SiftError> {

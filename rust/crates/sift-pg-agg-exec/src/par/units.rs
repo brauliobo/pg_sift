@@ -292,7 +292,14 @@ pub fn sift_agg_par_stream_units(pn: &mut CSiftAggParNode, budget: usize) -> u64
                 let ops = sift_agg_src_par(src)?;
                 let stream_fn = sift_pg_base::guard::require_cb(ops.plan_stream, "plan_stream")?;
                 let end_fn = sift_pg_base::guard::require_cb(ops.end, "end")?;
-                let sc = par_src_begin(ops, src, pn.snap, &raw mut st, pn.star, ptr::null_mut())?;
+                let sc = par_src_begin(
+                    ops,
+                    src,
+                    &mut *pn.snap,
+                    &mut st,
+                    pn.star.cast::<sift_abi::handles::SiftAggStarRun>().as_mut(),
+                    None,
+                )?;
                 let sz = if zord { spec_zord(&*src.spec)? } else { None };
                 w.child = k as u16;
                 w.ops = ops;
@@ -305,9 +312,9 @@ pub fn sift_agg_par_stream_units(pn: &mut CSiftAggParNode, budget: usize) -> u64
             }
             let total_grans = {
                 let u_r = &mut *u;
-                u_r.refs = c_try(|| sift_spool_export(w.refs.cast()))?;
-                u_r.dead = c_try(|| sift_spool_export(w.dead.cast()))?;
-                u_r.cdview = c_try(|| sift_spool_export(w.cdview.cast()))?;
+                u_r.refs = c_try(|| sift_spool_export(&mut *w.refs))?;
+                u_r.dead = c_try(|| sift_spool_export(&mut *w.dead))?;
+                u_r.cdview = c_try(|| sift_spool_export(&mut *w.cdview))?;
                 if zord && u_r.nrefs > 1 && u_r.refs.mem >= u_r.refs.len {
                     let stride = size_of::<UnitRecHdr>() + u_r.width;
                     let tot = u_r.refs.len as usize;
@@ -324,7 +331,7 @@ pub fn sift_agg_par_stream_units(pn: &mut CSiftAggParNode, budget: usize) -> u64
                         sift_spool_delete(ar, fs.cast(), c"refs".as_ptr(), rref);
                         let out = sift_spool_shared(ar, fs.cast(), c"refs".as_ptr());
                         sift_spool_write(out, sorted.as_ptr().cast(), tot);
-                        u_r.refs = sift_spool_export(out.cast());
+                        u_r.refs = sift_spool_export(&mut *out);
                     })?;
                     u_r.zone_ordered = true;
                 }
@@ -356,18 +363,18 @@ pub fn par_stream_rebalance(h: ParHdr<'_>, q: MorselQueue<'_>) -> Result<(), Sif
     }
     let refs = u.open(c"refs", u.refs)?;
     let mut pl = MorselLanePlan::new(q.n_lanes() as usize, q.total(), u.total_work);
-    for i in 0..u.nrefs {
-        let mut ph = CSiftParPartHdr::default();
-        let pos = i * u.stride() + (size_of::<UnitRecHdr>() as u64);
-        unsafe {
+    unsafe {
+        for i in 0..u.nrefs {
+            let mut ph = CSiftParPartHdr::default();
+            let pos = i * u.stride() + (size_of::<UnitRecHdr>() as u64);
             c_try(|| {
                 sift_spool_seek(&mut *refs.cast(), pos);
                 sift_spool_read(refs, (&raw mut ph).cast(), size_of::<CSiftParPartHdr>());
-            })
-        }?;
-        pl.add(ph.ngranules, ph.est_work);
+            })?;
+            pl.add(ph.ngranules, ph.est_work);
+        }
+        c_try(|| sift_spool_close(refs))?;
     }
-    unsafe { c_try(|| sift_spool_close(refs)) }?;
     q.set_lanes(pl.finish());
     Ok(())
 }

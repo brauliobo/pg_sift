@@ -46,12 +46,14 @@ pub fn sift_win_carry_take(c: &mut CSiftWinCarry, tag: u64, values: &mut [u64], 
         })
     }
 }
-pub unsafe fn sift_win_carry_free(c: *mut CSiftWinCarry) {
+pub fn sift_win_carry_free(c: &mut CSiftWinCarry) {
+    let c_p = ptr::from_mut(c);
+    let own = c.own;
     unsafe {
         pwt_pg_entry(|| {
             c_try(|| {
-                sift_rs_owned_drop((*c).own.cast());
-                pfree(c.cast());
+                sift_rs_owned_drop(own.cast());
+                pfree(c_p.cast());
             })
         });
     }
@@ -142,8 +144,8 @@ pub unsafe fn sift_agg_gsink_emit(k: *mut CSiftAggGSink, worker: c_int, row: &CS
 pub unsafe extern "C" fn sift_agg_gsink_full(k: *const CSiftAggGSink) -> bool {
     unsafe { (*k).full.load(Ordering::Relaxed) }
 }
-pub unsafe fn sift_agg_gsink_records(k: *const CSiftAggGSink) -> u64 {
-    unsafe { (&(*k).s)[..(*k).nthreads as usize].iter().map(|&out| (*out).records(0)).sum() }
+pub fn sift_agg_gsink_records(k: &CSiftAggGSink) -> u64 {
+    unsafe { k.s[..k.nthreads as usize].iter().map(|&out| (*out).records(0)).sum() }
 }
 type GSinkFoldFn = unsafe extern "C" fn(*mut c_void, *const CSiftParGroupRow);
 pub unsafe extern "C" fn sift_agg_gsink_drain(k: *mut CSiftAggGSink, fold: Option<GSinkFoldFn>, arg: *mut c_void) {
@@ -280,27 +282,26 @@ pub unsafe fn sift_agg_pipe_cells(
 ) {
     pwt_pg_entry(|| unsafe { pipe_cells(p, fact, bs, acc) });
 }
-pub unsafe fn sift_win_carry_open(
-    cx: *mut HostMemCtx,
-    in_p: *mut crate::shared::plan::expr_lower::CSiftAggInput,
-    vars: *const *const sift_abi::PgList,
-    nvars: c_int,
+pub fn sift_win_carry_open(
+    cx: &mut HostMemCtx,
+    in_p: &mut crate::shared::plan::expr_lower::CSiftAggInput,
+    vars: &[*const sift_abi::PgList],
     max_bytes: u64,
 ) -> *mut CSiftWinCarry {
     use crate::abi::pg_leaves::node_fields;
     use crate::host::{sift_agg_input_add_var, sift_agg_vec_type};
     use crate::shared::plan::abi_unnest::CSiftAggInCol;
-    use crate::shared::plan::expr_lower::CSiftAggInput;
-    if nvars == 0 {
+    if vars.is_empty() {
         return ptr::null_mut();
     }
+    let cx_p = ptr::from_mut(cx);
     unsafe {
         pwt_pg_entry(|| {
-            let nv = nvars as usize;
-            let slots = mcxt_alloc(&*cx.cast(), nv * size_of::<c_int>())?.cast::<c_int>();
-            let typids = mcxt_alloc(&*cx.cast(), nv * size_of::<u32>())?.cast::<u32>();
-            let mut cand: CSiftAggInput = ptr::read(in_p);
-            for (i, &v) in sift_pg_base::guard::opt_slice(vars, nv).iter().enumerate() {
+            let nv = vars.len();
+            let slots = mcxt_alloc(&*cx_p.cast(), nv * size_of::<c_int>())?.cast::<c_int>();
+            let typids = mcxt_alloc(&*cx_p.cast(), nv * size_of::<u32>())?.cast::<u32>();
+            let mut cand = *in_p;
+            for (i, &v) in vars.iter().enumerate() {
                 let f = node_fields::var(live(v)?);
                 let vtype = f[3] as u32;
                 let vtypmod = f[4] as i32;
@@ -316,11 +317,11 @@ pub unsafe fn sift_win_carry_open(
                 *slots.add(i) = sl;
                 *typids.add(i) = vtype;
             }
-            ptr::write(in_p, cand);
-            let cs = CSiftWinCarrySpec { nvars, slot: slots, typid: typids, max_bytes };
-            let c = mcxt_alloc(&*cx.cast(), size_of::<CSiftWinCarry>())?.cast::<CSiftWinCarry>();
+            *in_p = cand;
+            let cs = CSiftWinCarrySpec { nvars: nv as c_int, slot: slots, typid: typids, max_bytes };
+            let c = mcxt_alloc(&*cx_p.cast(), size_of::<CSiftWinCarry>())?.cast::<CSiftWinCarry>();
             let c = &mut *c;
-            let (rs, own) = pg_own_box(cx, sift_rs_win_carry_create(&cs))?;
+            let (rs, own) = pg_own_box(cx_p, sift_rs_win_carry_create(&cs))?;
             c.rs = rs.cast();
             c.own = own.cast();
             Ok(c)

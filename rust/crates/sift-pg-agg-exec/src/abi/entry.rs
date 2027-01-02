@@ -327,23 +327,22 @@ pub extern "C" fn sift_two_fold_outer_spec(
     }
     out.cast()
 }
-pub unsafe fn sift_two_run_raw(
-    ist: *mut c_void,
-    sr: *mut c_void,
-    g: *mut c_void,
-    keys: *mut c_void,
-    nkeys: c_int,
-    snap: *mut sift_abi::HostSnap,
+pub fn sift_two_run_raw(
+    ist: &mut sift_abi::handles::SiftAggState,
+    sr: &crate::abi::win_topn::CSiftAggScanSrc,
+    g: &mut crate::group::abi::CSiftAggGroup,
+    keys: &mut [sift_pg_base::sys::pg::ScanKeyData],
+    snap: &sift_abi::HostSnap,
 ) {
     unsafe {
         pg_global::call(|eb| {
             crate::common::status(
                 crate::leaf::sift_r3_tf_run_raw(
-                    crate::abi::state::agg_state_tail(ist),
-                    &*sr.cast(),
-                    &mut *g.cast(),
-                    sift_pg_base::guard::opt_slice_mut(keys.cast(), nkeys as usize),
-                    &*snap,
+                    crate::abi::state::agg_state_tail(ptr::from_mut(ist).cast()),
+                    sr,
+                    g,
+                    keys,
+                    snap,
                 ),
                 eb,
             )
@@ -380,10 +379,10 @@ pub extern "C" fn sift_stream_add_source(
         unsafe { pg_global::result(|| sift_rs_stream_add_source(se, StreamSource { next: nx, src: opt_mut!(sr) })) };
     }
 }
-pub unsafe fn sift_stream_step(se: *mut CSiftStreamExec) -> bool {
+pub fn sift_stream_step(se: &mut CSiftStreamExec) -> bool {
     unsafe {
         pg_global::result_out(false, |more| {
-            *more = sift_rs_stream_step(&mut *se)?;
+            *more = sift_rs_stream_step(se)?;
             Ok(())
         })
     }

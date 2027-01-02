@@ -64,7 +64,14 @@ pub(crate) fn group_dist_put_slot_prefix<'a>(
                 &mut nulls,
             );
             g.kbuf.len = 0;
-            let hash = group_keys_put(g.gkeys, set, keys.as_ptr(), str_in.as_ptr(), nulls, &mut g.kbuf)?;
+            let hash = group_keys_put(
+                g.gkeys.cast::<sift_abi::handles::SiftAggGenKeys>().as_mut(),
+                set,
+                &keys,
+                &str_in,
+                nulls,
+                &mut g.kbuf,
+            )?;
             let plen = (2 * size_of::<u64>() + g.kbuf.len) as u32;
             let key = scratch.unwrap_or(&mut g.dkey);
             sift_dkey_reset(key);

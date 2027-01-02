@@ -274,26 +274,26 @@ fn proj_match_sort(p: &CSiftProjSpec, cols: &CSiftProjColumns, q: &CSiftAggProjQ
     let nread = q.nread.clamp(0, (SIFT_PROJ_MAX_COLS * 2) as i32) as usize;
     let nkeys = p.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
     let ninc = p.ninclude.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
-    for &leaf in &q.read[..nread] {
-        let mut kept = p.all_columns
-            && leaf >= 0
-            && c_int::from(leaf) < cols.n
-            && !cols.col.is_null()
-            // SAFETY: `leaf < cols.n` within `cols.col`.
-            && unsafe { (*cols.col.add(leaf as usize)).usable };
-        for k in 0..nkeys {
-            kept |= p.key[k].leaf == leaf;
+    unsafe {
+        for &leaf in &q.read[..nread] {
+            let mut kept = p.all_columns
+                && leaf >= 0
+                && c_int::from(leaf) < cols.n
+                && !cols.col.is_null()
+                && (*cols.col.add(leaf as usize)).usable;
+            for k in 0..nkeys {
+                kept |= p.key[k].leaf == leaf;
+            }
+            for k in 0..ninc {
+                kept |= p.include[k] == leaf;
+            }
+            if !kept {
+                return None;
+            }
         }
-        for k in 0..ninc {
-            kept |= p.include[k] == leaf;
-        }
-        if !kept {
-            return None;
-        }
+        let use_info = sift_agg_sort_use(p, q);
+        if use_info.prefix > 0 || use_info.order { Some(use_info) } else { None }
     }
-    // SAFETY: `p` and `q` are valid references.
-    let use_info = unsafe { sift_agg_sort_use(p, q) };
-    if use_info.prefix > 0 || use_info.order { Some(use_info) } else { None }
 }
 
 /// Picks the best sort projection among `spec[0..n]` (`sift_agg_proj_pick_sort`).

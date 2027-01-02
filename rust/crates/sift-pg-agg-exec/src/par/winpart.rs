@@ -254,10 +254,12 @@ impl Part<'_> {
             s.count += 1;
             return Ok(());
         }
-        if unsafe { *(*self.it.arg_null.add(f)).add(row) } != 0 {
-            return Ok(());
-        }
-        let raw = unsafe { *(*self.it.arg.add(f)).add(row) };
+        let raw = unsafe {
+            if *(*self.it.arg_null.add(f)).add(row) != 0 {
+                return Ok(());
+            }
+            *(*self.it.arg.add(f)).add(row)
+        };
         let flt = fm.arg_type == SVEC_F64;
         if fm.kind == SWIN_SUM || fm.kind == SWIN_AVG {
             if flt {

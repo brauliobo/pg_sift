@@ -177,7 +177,7 @@ fn par_launched_inner(o: &mut CSiftAggParOwner, cx: &mut HostMemCtx, b: &CSiftPa
         let pinfo = fast_workers(&*o.launch.cast());
         let c = (pinfo[1] as u32) + 1;
         let fx = b.reserved_bytes.load(Ordering::Relaxed) as usize;
-        let ok = c_try(|| sift_par_budget_close(ptr::from_ref(b).cast_mut().cast(), c))?;
+        let ok = c_try(|| sift_par_budget_close(b, c))?;
         invariant_check(ok, "the launch covers every claimed slot")?;
         let grant = o.grant.as_mut_ptr().cast();
         let total = fx + (c as usize) * (b.slot_bytes as usize);
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
             }
             let gen_v = h.mem_budget.generation.load(Ordering::Relaxed);
             par_launched_inner(&mut pn.owner, &mut *pn.mcx, &h.mem_budget)?;
-            let joined = c_try(|| sift_par_budget_join(h.budget(), gen_v))?;
+            let joined = c_try(|| sift_par_budget_join(&h.mem_budget, gen_v))?;
             invariant_check(joined, "a parallel row scan takes an unclaimed slot")?;
             let body_res = (|| -> Result<(), SiftError> {
                 phase_visit(5);
@@ -290,7 +290,14 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                             continue;
                         }
                         if sc[k].is_null() {
-                            let sck = par_src_begin(ops, src, pn.snap, st_r, pn.star, rows)?;
+                            let sck = par_src_begin(
+                                ops,
+                                src,
+                                &mut *pn.snap,
+                                &mut *st_r,
+                                pn.star.cast::<sift_abi::handles::SiftAggStarRun>().as_mut(),
+                                rows.as_mut(),
+                            )?;
                             sc[k] = sck;
                             par_begin_unit(h, rd.as_ref(), ops, &mut *sck, k)?;
                         }
@@ -321,7 +328,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                 }
                 par_reader_close(rd)
             })();
-            let rel = c_try(|| sift_par_budget_leave(h.budget(), gen_v))?;
+            let rel = c_try(|| sift_par_budget_leave(&h.mem_budget, gen_v))?;
             invariant_check(rel, "row scan releases the slot it acquired")?;
             body_res
         });

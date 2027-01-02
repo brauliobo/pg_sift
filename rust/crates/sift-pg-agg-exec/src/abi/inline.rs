@@ -15,7 +15,7 @@ use crate::pg::externs::{MemoryContextAllocExtended, pfree, work_mem};
 use crate::pipe::pg_exec::sift_agg_wide_overflow;
 use crate::vexpr::host::sift_ht_init_ex;
 use crate::win::partsort::CSiftAggSource;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -76,9 +76,8 @@ fn with_budget_lock<R>(
     }
 }
 #[inline]
-pub unsafe fn sift_par_budget_join(b: *mut c_void, gen_v: u32) -> bool {
-    // SAFETY: caller provides a valid `CSiftParMemBudget` pointer.
-    with_budget_lock(unsafe { &*b.cast() }, |budget| {
+pub fn sift_par_budget_join(budget: &crate::abi::par::CSiftParMemBudget, gen_v: u32) -> bool {
+    with_budget_lock(budget, |budget| {
         let active = budget.active_workers.load(Ordering::Relaxed);
         let claimed = budget.claimed.load(Ordering::Relaxed);
         let slots = budget.slots.load(Ordering::Relaxed);
@@ -95,9 +94,8 @@ pub unsafe fn sift_par_budget_join(b: *mut c_void, gen_v: u32) -> bool {
     })
 }
 #[inline]
-pub unsafe fn sift_par_budget_leave(b: *mut c_void, gen_v: u32) -> bool {
-    // SAFETY: caller provides a valid `CSiftParMemBudget` pointer.
-    with_budget_lock(unsafe { &*b.cast() }, |budget| {
+pub fn sift_par_budget_leave(budget: &crate::abi::par::CSiftParMemBudget, gen_v: u32) -> bool {
+    with_budget_lock(budget, |budget| {
         let active = budget.active_workers.load(Ordering::Relaxed);
         let ok = gen_v == budget.generation.load(Ordering::Relaxed) && active > 0;
         if ok {
@@ -107,9 +105,8 @@ pub unsafe fn sift_par_budget_leave(b: *mut c_void, gen_v: u32) -> bool {
     })
 }
 #[inline]
-pub unsafe fn sift_par_budget_close(b: *mut c_void, consumers: u32) -> bool {
-    // SAFETY: caller provides a valid `CSiftParMemBudget` pointer.
-    with_budget_lock(unsafe { &*b.cast() }, |budget| {
+pub fn sift_par_budget_close(budget: &crate::abi::par::CSiftParMemBudget, consumers: u32) -> bool {
+    with_budget_lock(budget, |budget| {
         let claimed = budget.claimed.load(Ordering::Relaxed);
         let slots = budget.slots.load(Ordering::Relaxed);
         let ok = consumers >= claimed && consumers <= slots;
@@ -247,33 +244,31 @@ pub unsafe fn sift_tslot_bytes(ts: *const CSiftTextSlot, len: *mut u32) -> *cons
     }
 }
 #[repr(C)]
-struct DistCacheEntry {
+#[derive(Debug)]
+pub struct DistCacheEntry {
     hash: u64,
     tag: u32,
     len1: u32,
     bytes: [u8; SIFT_DIST_CACHE_BYTES],
 }
 #[inline]
-pub unsafe fn sift_dist_cache_seen(cache: *mut c_void, hash: u64, tag: u32, bytes: *const c_void, len: u32) -> bool {
-    let n = len as usize;
+pub fn sift_dist_cache_seen(cache: &mut [DistCacheEntry], hash: u64, tag: u32, inp: &[u8]) -> bool {
+    let n = inp.len();
     if n > SIFT_DIST_CACHE_BYTES {
         return false;
     }
-    unsafe {
-        let idx = (hash as usize) & (SIFT_DIST_CACHE_SLOTS - 1);
-        let e = &mut *cache.cast::<DistCacheEntry>().add(idx);
-        let inp = if n == 0 { &[] } else { crate::guard::opt_slice(bytes.cast::<u8>(), n) };
-        if e.len1 == len + 1 && e.hash == hash && e.tag == tag && e.bytes[..n] == *inp {
-            return true;
-        }
-        e.hash = hash;
-        e.tag = tag;
-        e.len1 = len + 1;
-        if n != 0 {
-            e.bytes[..n].copy_from_slice(inp);
-        }
-        false
+    let idx = (hash as usize) & (SIFT_DIST_CACHE_SLOTS - 1);
+    let e = &mut cache[idx];
+    if e.len1 == (n as u32) + 1 && e.hash == hash && e.tag == tag && e.bytes[..n] == *inp {
+        return true;
     }
+    e.hash = hash;
+    e.tag = tag;
+    e.len1 = (n as u32) + 1;
+    if n != 0 {
+        e.bytes[..n].copy_from_slice(inp);
+    }
+    false
 }
 #[inline]
 pub fn sift_rec_table_init(ht: &mut CSiftSaltedHT, slots: u32, s: &CSiftRadixShape) {
@@ -403,18 +398,16 @@ pub fn sift_agg_ext_piped(ext: Option<&CSiftAggExt>) -> bool {
     ext.is_some_and(|x| x.ndims > 0 || x.series.lo > 0)
 }
 #[inline]
-pub unsafe fn sift_agg_release_src_cx(src: *mut *mut CSiftAggSource, cx: *mut *mut HostMemCtx) {
+pub fn sift_agg_release_src_cx(src: &mut *mut CSiftAggSource, cx: &mut *mut HostMemCtx) {
     unsafe {
-        if !(*src).is_null() {
-            let s = *src;
-            *src = ptr::null_mut();
+        let s = core::mem::replace(src, ptr::null_mut());
+        if !s.is_null() {
             if let Some(close_fn) = (*s).close {
                 close_fn(s);
             }
         }
-        if !(*cx).is_null() {
-            let c = *cx;
-            *cx = ptr::null_mut();
+        let c = core::mem::replace(cx, ptr::null_mut());
+        if !c.is_null() {
             MemoryContextDelete(c);
         }
     }

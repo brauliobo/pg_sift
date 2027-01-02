@@ -121,7 +121,11 @@ unsafe extern "C" fn row_sink(arg: *mut c_void, si: u32, slot: u32, bytes: *cons
             let o = &mut *arg.cast::<CSiftAggParDistOut>();
             let b = bytes.cast::<u8>();
             let h0 = sift_aggk_hash_bytes(bytes, len);
-            if sift_dist_cache_seen(o.cache.cast(), h0, slot, bytes.cast(), len) {
+            let cache = sift_pg_base::guard::opt_slice_mut(
+                o.cache.cast::<crate::abi::inline::DistCacheEntry>(),
+                SIFT_DIST_CACHE_SLOTS,
+            );
+            if sift_dist_cache_seen(cache, h0, slot, opt_slice(b, len as usize)) {
                 return Ok(());
             }
             let (mut pl, mut val) = (0u32, 0i64);
@@ -206,12 +210,13 @@ unsafe extern "C" fn plain_sink(arg: *mut c_void, _si: u32, slot: u32, bytes: *c
         });
     }
 }
-pub unsafe fn sift_agg_par_dist_out_new(
+pub fn sift_agg_par_dist_out_new<T>(
     g: &mut CSiftAggGroup,
     share: u64,
     put: SiftAggRecPutFn,
-    arg: *mut c_void,
+    arg: &mut T,
 ) -> *mut CSiftAggParDistOut {
+    let arg = ptr::from_mut(arg).cast();
     unsafe {
         pwt_pg_entry(|| {
             phase_visit(14);

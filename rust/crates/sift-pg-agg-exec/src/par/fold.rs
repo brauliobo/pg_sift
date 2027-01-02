@@ -223,7 +223,11 @@ pub(super) fn park_dist(l: &mut CParLocal, g: &CSiftAggGroup, si: u32, slot: u32
         let id = (si << 16) | slot;
         let set = &*g.set_ptr(si as usize);
         let h0 = sift_aggk_hash_bytes(bytes, len);
-        if sift_dist_cache_seen(l.seen.cast(), h0, id, bytes.cast(), len) {
+        let cache = sift_pg_base::guard::opt_slice_mut(
+            l.seen.cast::<crate::abi::inline::DistCacheEntry>(),
+            SIFT_DIST_CACHE_SLOTS,
+        );
+        if sift_dist_cache_seen(cache, h0, id, key) {
             return Ok(());
         }
         let h = if set.nk == 0 {
@@ -407,7 +411,7 @@ pub fn scan_into_inner(l: &mut CParLocal) -> Result<(), SiftError> {
             (*l).scanning = true;
             let res = if (*e).lean {
                 let share = sift_agg_par_share((*e).hdr);
-                c_try(|| sift_agg_par_dist_out_new(&mut *(*l).g, share, dist_flush_put_cb, l.cast()))
+                c_try(|| sift_agg_par_dist_out_new(&mut *(*l).g, share, dist_flush_put_cb, &mut *l))
                     .map(|p| (*l).dist_out = p.cast())
             } else {
                 let r = if (*(*l).g).ndist() > 0 {

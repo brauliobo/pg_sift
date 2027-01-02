@@ -139,18 +139,20 @@ fn put_spill_row<'a>(
 }
 
 fn put_batch_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
-    let tag = if !ps.ib.tag.is_null() { unsafe { *ps.ib.tag.add(r) } } else { 0 };
-    put_spill_row(ps, tag, |ps, c| unsafe {
-        let v = &*ps.ib.col.add(c);
-        let st = vec_state_at(&VecView::with_len(v, r + 1), r);
-        let bytes = if st == SIFT_CELL_STATE_VALUE {
-            let width = ps.col[c].esz;
-            sift_pg_base::guard::opt_slice(v.data_mut_ptr().cast::<u8>().add(r * width), width)
-        } else {
-            &[]
-        };
-        (st, bytes)
-    })
+    unsafe {
+        let tag = if !ps.ib.tag.is_null() { *ps.ib.tag.add(r) } else { 0 };
+        put_spill_row(ps, tag, |ps, c| {
+            let v = &*ps.ib.col.add(c);
+            let st = vec_state_at(&VecView::with_len(v, r + 1), r);
+            let bytes = if st == SIFT_CELL_STATE_VALUE {
+                let width = ps.col[c].esz;
+                sift_pg_base::guard::opt_slice(v.data_mut_ptr().cast::<u8>().add(r * width), width)
+            } else {
+                &[]
+            };
+            (st, bytes)
+        })
+    }
 }
 
 fn put_held_row(ps: &mut CPartSort, i: usize) -> Result<(), SiftError> {

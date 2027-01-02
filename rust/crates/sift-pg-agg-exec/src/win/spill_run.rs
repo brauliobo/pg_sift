@@ -70,15 +70,12 @@ unsafe extern "C" fn compare_fixed_row_cb(
     unsafe {
         let codec = &*arg.cast::<WinSpillCodec>();
         sift_rs_win_spill_cmp_fixed(
-            a,
-            alen,
+            opt_slice(a, alen as usize),
             ak0,
-            b,
-            blen,
+            opt_slice(b, blen as usize),
             bk0,
-            codec.ord.len() as i32,
-            codec.ord_is_float.as_ptr(),
-            codec.ord_desc.as_ptr(),
+            &codec.ord_is_float,
+            &codec.ord_desc,
         )
     }
 }
@@ -362,26 +359,26 @@ impl<'a> SpillRowOut<'a> {
     }
     fn decode(&mut self, codec: &WinSpillCodec, payload: &[u8]) -> Result<(), SiftError> {
         let (mut states, cx) = ([0u8; SIFT_AGG_MAX_COLS], self.cx);
-        *self.tag = codec.decode_payload(
-            payload,
-            &mut states[..codec.ncols],
-            &mut self.cells,
-            |_, rem| unsafe {
-                let (mut isnull, start) = (false, rem.as_ptr().cast::<c_char>());
-                let mut at = start.cast_mut();
-                let _old = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-                let datum = c_try(|| datumRestore(&raw mut at, &raw mut isnull));
-                drop(_old);
-                Ok((datum?, at.offset_from(start) as usize))
-            },
-            |_, bytes| -> Result<u64, SiftError> {
-                unsafe {
+        unsafe {
+            *self.tag = codec.decode_payload(
+                payload,
+                &mut states[..codec.ncols],
+                &mut self.cells,
+                |_, rem| {
+                    let (mut isnull, start) = (false, rem.as_ptr().cast::<c_char>());
+                    let mut at = start.cast_mut();
+                    let _old = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+                    let datum = c_try(|| datumRestore(&raw mut at, &raw mut isnull));
+                    drop(_old);
+                    Ok((datum?, at.offset_from(start) as usize))
+                },
+                |_, bytes| -> Result<u64, SiftError> {
                     let dst = mcxt_alloc(&*cx, bytes.len())?.cast::<u8>();
                     copy_opt(bytes.as_ptr(), dst, bytes.len());
                     Ok(p_u64(dst))
-                }
-            },
-        )?;
+                },
+            )?;
+        }
         for (dst, st) in self.states.iter_mut().zip(states) {
             **dst = st;
         }

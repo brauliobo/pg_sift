@@ -161,7 +161,7 @@ pub fn par_attach_inner(r: &mut CSiftAggParRun) -> Result<i32, SiftError> {
             "parallel aggregate participant index fits the shared block",
         )?;
         r.generation = h.mem_budget.generation.load(Ordering::Relaxed);
-        r.admitted = c_try(|| sift_par_budget_join(h.budget(), r.generation))?;
+        r.admitted = c_try(|| sift_par_budget_join(&h.mem_budget, r.generation))?;
         invariant_check(r.admitted, "a parallel aggregate participant takes an unclaimed reservation")?;
         let phase = c_try(|| BarrierAttach(h.barrier()))?;
         r.attached = true;
@@ -183,7 +183,7 @@ pub fn par_leave_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
 pub fn release_slot_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         if r.admitted {
-            let rel = c_try(|| sift_par_budget_leave(r.header().budget(), r.generation))?;
+            let rel = c_try(|| sift_par_budget_leave(&r.header().mem_budget, r.generation))?;
             invariant_check(rel, "the participant releases its reservation in the same generation")?;
             r.admitted = false;
         }
@@ -252,10 +252,7 @@ unsafe extern "C" fn room_record_cb(arg: *mut c_void, hash: u64, len: u32) -> *m
         })
     }
 }
-pub unsafe fn par_scan_inner(
-    r: &mut CSiftAggParRun,
-    relief: unsafe extern "C" fn(*mut c_void),
-) -> Result<(), SiftError> {
+pub fn par_scan_inner(r: &mut CSiftAggParRun, relief: unsafe extern "C" fn(*mut c_void)) -> Result<(), SiftError> {
     unsafe {
         let r_ptr = ptr::from_mut(r);
         let h = (*r_ptr).header();
@@ -307,8 +304,8 @@ pub unsafe fn par_scan_inner(
     }
     Ok(())
 }
-pub unsafe fn sift_agg_par_scan(r: &mut CSiftAggParRun, relief: unsafe extern "C" fn(*mut c_void)) {
-    unsafe { pwt_pg_entry(|| par_scan_inner(r, relief)) };
+pub fn sift_agg_par_scan(r: &mut CSiftAggParRun, relief: unsafe extern "C" fn(*mut c_void)) {
+    pwt_pg_entry(|| par_scan_inner(r, relief));
 }
 pub fn par_export_inner(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
@@ -460,7 +457,7 @@ pub unsafe extern "C" fn sift_agg_par_run_end(r: *mut CSiftAggParRun) {
             if !r.spill_reader.is_null() {
                 let sr = r.spill_reader.cast::<CSiftRadixSpillReader>();
                 r.spill_reader = ptr::null_mut();
-                c_try(|| sift_radix_spill_reader_free(sr))?;
+                c_try(|| sift_radix_spill_reader_free(sr.as_mut()))?;
             }
             if r.attached {
                 r.header().abort();
@@ -472,8 +469,8 @@ pub unsafe extern "C" fn sift_agg_par_run_end(r: *mut CSiftAggParRun) {
                     c_try(|| free_fn(loc))?;
                 }
             }
-            if !r.rl.is_null() {
-                c_try(|| sift_radix_local_abort(r.rl.cast::<CSiftRadixLocal<'_>>()))?;
+            if let Some(rl) = r.rl.cast::<CSiftRadixLocal<'_>>().as_mut() {
+                c_try(|| sift_radix_local_abort(rl))?;
             }
             release_slot_inner(r)?;
             par_run_publish_inner(r);

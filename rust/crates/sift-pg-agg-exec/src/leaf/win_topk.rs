@@ -62,24 +62,26 @@ pub(crate) fn eval_fold_expr(
 ) -> Result<(usize, bool), sift_host::SiftError> {
     let ec = econtext.as_ptr().cast::<pg::ExprContext>();
     let state = ptr::from_mut(expr);
-    let eval = sift_pg_base::guard::require_cb(unsafe { (*state).evalfunc }, "evalfunc")?;
-    Ok(guard(|| unsafe {
-        if let Some(scan) = scantuple {
-            (*ec).ecxt_scantuple = scan.as_ptr().cast();
-        }
-        if outertuple.is_some() || scantuple.is_some() {
-            (*ec).ecxt_outertuple = outertuple.map_or(ptr::null_mut(), |slot| slot.as_ptr().cast());
-        }
-        let mut nl = false;
-        let datum = eval(state, ec, &mut nl);
-        if reset_after {
-            crate::pg::externs::MemoryContextReset((*ec).ecxt_per_tuple_memory.cast());
-        }
-        (datum as usize, nl)
-    })?)
+    unsafe {
+        let eval = sift_pg_base::guard::require_cb((*state).evalfunc, "evalfunc")?;
+        Ok(guard(|| {
+            if let Some(scan) = scantuple {
+                (*ec).ecxt_scantuple = scan.as_ptr().cast();
+            }
+            if outertuple.is_some() || scantuple.is_some() {
+                (*ec).ecxt_outertuple = outertuple.map_or(ptr::null_mut(), |slot| slot.as_ptr().cast());
+            }
+            let mut nl = false;
+            let datum = eval(state, ec, &mut nl);
+            if reset_after {
+                crate::pg::externs::MemoryContextReset((*ec).ecxt_per_tuple_memory.cast());
+            }
+            (datum as usize, nl)
+        })?)
+    }
 }
 pub fn sift_r3_tf_slot_getattr(slot: &HostSlot, attno: c_int) -> Result<(usize, bool), sift_host::SiftError> {
-    let val = unsafe { &*slot.as_ptr() }.value((attno - 1) as usize)?;
+    let val = slot.value((attno - 1) as usize)?;
     Ok(match val {
         Some(v) => (v as usize, false),
         None => (0, true),
@@ -356,9 +358,11 @@ pub fn sift_r3_topk_run_init_pg(
     cx: &HostMemCtx,
     desc: &sift_abi::PgTupleDesc,
 ) -> Result<(i32, ptr::NonNull<HostMemCtx>), SiftError> {
-    let natts = unsafe { sift_pg_base::sys::pg_tupdesc_natts(desc.as_ptr().cast()) };
-    let tmp = guard(|| unsafe { crate::host::sift_mem_allocset_create(cx.as_ptr(), c"sift agg top k".as_ptr()) })?;
-    Ok((natts, ptr::NonNull::new(tmp).ok_or_else(|| SiftError::invariant("missing top-k context"))?))
+    unsafe {
+        let natts = sift_pg_base::sys::pg_tupdesc_natts(desc.as_ptr().cast());
+        let tmp = guard(|| crate::host::sift_mem_allocset_create(cx.as_ptr(), c"sift agg top k".as_ptr()))?;
+        Ok((natts, ptr::NonNull::new(tmp).ok_or_else(|| SiftError::invariant("missing top-k context"))?))
+    }
 }
 pub fn sift_r3_topk_tmp_release(tmp: &HostMemCtx, uses: &mut u32) {
     unsafe {

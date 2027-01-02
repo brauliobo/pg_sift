@@ -177,10 +177,10 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                             );
                             c_try(|| sift_hbytes_reset(&mut (*l_ptr).keys))?;
                             h.hash64 = group_keys_put(
-                                (*g_ptr).gkeys,
+                                (*g_ptr).gkeys.cast::<sift_abi::handles::SiftAggGenKeys>().as_mut(),
                                 &*set_ptr,
-                                ky.as_ptr(),
-                                st.as_ptr(),
+                                &ky,
+                                &st,
                                 nl,
                                 &mut (*l_ptr).keys,
                             )?;

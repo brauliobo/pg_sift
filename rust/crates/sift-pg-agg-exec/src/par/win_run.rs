@@ -90,8 +90,8 @@ fn spill_col(
 pub fn sift_par_win_spill_open(
     cx: &HostMemCtx,
     ws: &CSiftParWinSpec,
-    ord_slots: &[c_int],
-    arg_slots: &[c_int],
+    ord_slot: &[c_int],
+    arg_slot: &[c_int],
     max_bytes: u64,
 ) -> *mut CSiftParWinSpill {
     let cx: *mut HostMemCtx = ptr::from_ref(cx).cast_mut();
@@ -136,7 +136,7 @@ pub fn sift_par_win_spill_open(
             let arg_cols = opt_slice_mut(s.arg_col, nfuncs_u);
             let ws_funcs = opt_slice(ws.func, nfuncs_u);
             for f in 0..nfuncs_u {
-                let aslot = arg_slots[f];
+                let aslot = arg_slot[f];
                 arg_cols[f] = if aslot < 0 {
                     -1
                 } else {
@@ -149,7 +149,7 @@ pub fn sift_par_win_spill_open(
             let ps_ords = opt_slice_mut(ps_ord, n_ord_u);
             for k in 0..n_ord_u {
                 let ord_k = &ws_ords[k];
-                let col = spill_col(s, &mut cols, ord_slots[k], if ord_k.f64_key { SVEC_F64 } else { SVEC_I64 })?;
+                let col = spill_col(s, &mut cols, ord_slot[k], if ord_k.f64_key { SVEC_F64 } else { SVEC_I64 })?;
                 ord_cols[k] = col;
                 ps_ords[k] = CSiftWinPsKey {
                     slot: col,
@@ -277,30 +277,31 @@ unsafe extern "C" fn spill_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> b
         })
     }
 }
-pub fn sift_par_win_spill_start(
+pub fn sift_par_win_spill_start<T>(
     s: &mut CSiftParWinSpill,
     max_bytes: u64,
     emit: unsafe extern "C" fn(*mut c_void, *const u8),
-    arg: *mut c_void,
+    arg: &mut T,
 ) {
-    let s: *mut CSiftParWinSpill = s;
+    let s_p = ptr::from_mut(s);
+    let arg_p = ptr::from_mut(arg).cast();
     unsafe {
         pwt_pg_entry(|| {
-            c_try(|| sift_win_spill_sort(&mut *(*s).sp))?;
+            c_try(|| sift_win_spill_sort(&mut *(*s_p).sp))?;
             let engine = c_try(|| {
                 sift_window_create(
-                    (*s).cx,
-                    &raw const (*s).win,
+                    (*s_p).cx,
+                    &raw const (*s_p).win,
                     max_bytes,
                     Some(spill_next_cb),
                     None,
-                    s.cast(),
+                    s_p.cast(),
                     Some(emit),
-                    arg,
+                    arg_p,
                 )
             })?
             .cast();
-            (*s).engine = engine;
+            (*s_p).engine = engine;
             Ok(())
         });
     }
@@ -308,20 +309,18 @@ pub fn sift_par_win_spill_start(
 pub fn sift_par_win_spill_step(s: &mut CSiftParWinSpill) -> bool {
     unsafe { pwt_pg_entry(|| crate::win::stream_step::sift_rs_window_step(&mut *s.engine.cast())) }
 }
-pub unsafe fn sift_par_win_spill_close(s: *mut CSiftParWinSpill) {
+pub fn sift_par_win_spill_close(s: &mut CSiftParWinSpill) {
+    let s_p = ptr::from_mut(s);
     unsafe {
         pwt_pg_entry(|| {
-            let (engine, sp, cx) = {
-                let r = &*s;
-                (r.engine, r.sp, r.cx)
-            };
+            let (engine, sp, cx) = (s.engine, s.sp, s.cx);
             if let Some(engine) = sift_pg_base::pg::PgBox::from_raw(engine.cast()) {
                 sift_window_free(engine);
             }
             c_try(|| {
                 sift_win_spill_end(sift_pg_base::pg::PgBox::from_raw(sp));
                 MemoryContextDelete(cx);
-                pfree(s.cast());
+                pfree(s_p.cast());
             })
         });
     }
@@ -374,9 +373,8 @@ pub struct CSiftAggParWinRun {
     inflight_bytes: u64,
     stats: CSiftWinStats,
 }
-pub unsafe fn sift_agg_par_win_wanted(spec: *const CSiftAggWindowSpec, inp: *const CSiftAggInput) -> bool {
+pub fn sift_agg_par_win_wanted(spec: &CSiftAggWindowSpec, inp: &CSiftAggInput) -> bool {
     unsafe {
-        let (spec, inp) = (&*spec, &*inp);
         let win = &spec.win;
         if !spec.winx.is_null()
             || !spec.partsort
@@ -459,25 +457,24 @@ fn read_row_vals(w: &CSiftAggParWinRun, r: u32) -> WinRow<'_> {
     }
 }
 fn next_batch(w: &mut CSiftAggParWinRun) -> Result<bool, SiftError> {
-    let w: *mut CSiftAggParWinRun = w;
     unsafe {
-        if (*w).src_done {
+        if w.src_done {
             return Ok(false);
         }
         check_interrupts()?;
-        let src = (*w).src;
+        let src = w.src;
         let next_fn = sift_pg_base::guard::require_cb((*src).next, "next")?;
-        if !c_try(|| next_fn(src, &raw mut (*w).cur))? {
-            (*w).src_done = true;
+        if !c_try(|| next_fn(src, &raw mut w.cur))? {
+            w.src_done = true;
             return Ok(false);
         }
-        invariant_check(!(*w).cur.tag.is_null(), "the rows of a window have no tag")?;
-        if !(*w).carry.is_null() {
-            let bp: *const u8 = (&raw const (*w).cur).cast();
-            c_try(|| sift_win_carry_put((*w).carry.cast(), bp.cast()))?;
+        invariant_check(!w.cur.tag.is_null(), "the rows of a window have no tag")?;
+        if !w.carry.is_null() {
+            let bp: *const u8 = (&raw const w.cur).cast();
+            c_try(|| sift_win_carry_put(w.carry.cast(), bp.cast()))?;
         }
-        (*w).cur_live = true;
-        (*w).cpos = 0;
+        w.cur_live = true;
+        w.cpos = 0;
         Ok(true)
     }
 }
@@ -594,18 +591,21 @@ static WIN_OPS: CParOps = CParOps {
     finish: None,
     overflow_drain: None,
 };
-pub unsafe fn sift_agg_par_win_open(
-    cx: *mut HostMemCtx,
-    spec: *const CSiftAggWindowSpec,
-    inp: *const CSiftAggInput,
-    src: *mut CSiftAggSource,
-    carry: *mut c_void,
+pub fn sift_agg_par_win_open<T>(
+    cx: &mut HostMemCtx,
+    spec: &CSiftAggWindowSpec,
+    inp: &CSiftAggInput,
+    src: &mut CSiftAggSource,
+    carry: Option<&mut crate::abi::handles::CSiftWinCarry>,
     emit: SiftAggParWinEmitFn,
-    arg: *mut c_void,
+    arg: &mut T,
 ) -> *mut CSiftAggParWinRun {
+    let cx = ptr::from_mut(cx);
+    let src = ptr::from_mut(src);
+    let carry = carry.map_or(ptr::null_mut(), |c| ptr::from_mut(c).cast());
+    let arg = ptr::from_mut(arg).cast();
     unsafe {
         pwt_pg_entry(|| {
-            let (spec, inp) = (&*spec, &*inp);
             let nt = sift_par_pool_threads();
             let win = &spec.win;
             let pcx = c_try(|| sift_mem_allocset_create(cx, c"sift agg window threads".as_ptr()))?;
@@ -684,7 +684,8 @@ pub unsafe fn sift_agg_par_win_open(
         })
     }
 }
-pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
+pub fn sift_agg_par_win_step(w: &mut CSiftAggParWinRun) -> bool {
+    let w = ptr::from_mut(w);
     unsafe {
         pwt_pg_entry(|| {
             loop {
@@ -697,7 +698,7 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
                     (*w).inflight_bytes = 0;
                     (*w).has_spill = false;
                     let (nt, nslots, ar) = ((*w).nthreads as u32, (*w).nslots, (*w).arenas);
-                    let _ = par_run_ring(nt, nslots, &WIN_OPS, w, ar, ptr::null_mut())?;
+                    let _ = par_run_ring(nt, nslots, &WIN_OPS, &mut *w, &mut *ar, None)?;
                     if (*w).ready == 0 {
                         return Ok(false);
                     }
@@ -738,7 +739,7 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
                             (*w).cur_live = false;
                         }
                         let (sp, max_b) = ((*s).spill, (*w).max_part_bytes);
-                        c_try(|| sift_par_win_spill_start(&mut *sp, max_b, spill_emit_cb, w.cast()))?;
+                        c_try(|| sift_par_win_spill_start(&mut *sp, max_b, spill_emit_cb, &mut *w))?;
                         (*w).spill_started = true;
                     }
                     let sp = (*s).spill;
@@ -746,7 +747,7 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
                         (*w).stats.rows_out += 1;
                         return Ok(true);
                     }
-                    c_try(|| sift_par_win_spill_close(sp))?;
+                    c_try(|| sift_par_win_spill_close(&mut *sp))?;
                     (*s).spill = ptr::null_mut();
                     (*w).spill_started = false;
                 }
@@ -757,19 +758,18 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
         })
     }
 }
-pub unsafe fn sift_agg_par_win_stats(w: *const CSiftAggParWinRun) -> *const CSiftWinStats {
-    unsafe { &raw const (*w).stats }
+pub fn sift_agg_par_win_stats(w: &CSiftAggParWinRun) -> &CSiftWinStats {
+    &w.stats
 }
 pub fn sift_agg_par_win_threads(w: &CSiftAggParWinRun) -> c_int {
     w.nthreads
 }
-pub unsafe fn sift_agg_par_win_close(w: *mut CSiftAggParWinRun) {
+pub fn sift_agg_par_win_close(w: &mut CSiftAggParWinRun) {
     unsafe {
         pwt_pg_entry(|| {
-            let w = &*w;
             for slot in opt_slice(w.slot, w.nslots as usize) {
                 if !slot.spill.is_null() {
-                    c_try(|| sift_par_win_spill_close(slot.spill))?;
+                    c_try(|| sift_par_win_spill_close(&mut *slot.spill))?;
                 }
             }
             let (own, cx) = (w.ring_own, w.cx);

@@ -53,38 +53,39 @@ fn explain_tournament(out: &PgExplainState, rows: u64, won: &WonRows, verbose: b
     let es = out.as_ptr();
     let stats = won.stats()?;
     let skips = won.source().skip_stats();
-    let count = |label: &CStr, value: u64| -> Result<(), SiftError> {
-        // SAFETY: `es` is live and `label` is a static C string.
-        Ok(guard(|| unsafe { sift_agg_explain_count(es, label.as_ptr(), value as i64) })?)
-    };
-    if verbose && stats.frontier_capacity != 0 {
-        if stats.unsorted_granules != 0 {
-            // SAFETY: `es` is live.
-            guard(|| unsafe { sift_explain_resource(es, fast_phase(17) as i32) })?;
+    // SAFETY: `es` is live and all labels are static C strings.
+    unsafe {
+        let count = |label: &CStr, value: u64| -> Result<(), SiftError> {
+            Ok(guard(|| sift_agg_explain_count(es, label.as_ptr(), value as i64))?)
+        };
+        if verbose && stats.frontier_capacity != 0 {
+            if stats.unsorted_granules != 0 {
+                guard(|| sift_explain_resource(es, fast_phase(17) as i32))?;
+            }
+            count(c"Frontier Tokens", u64::from(stats.frontier_tokens))?;
+            count(c"Frontier Capacity", u64::from(stats.frontier_capacity))?;
+            count(c"Frontier Pushes", stats.frontier_pushes)?;
+            count(c"Frontier Pops", stats.frontier_pops)?;
+            count(c"Frontier Comparisons", stats.frontier_comparisons)?;
+            count(c"Frontier Bytes", stats.frontier_bytes as u64)?;
+            count(c"Source Metadata Bytes", stats.source_bytes as u64)?;
+            count(c"Source Live Bytes", stats.source_live as u64)?;
+            count(c"Tie Buffer Bytes", stats.tie_bytes as u64)?;
+            count(c"Unsorted Granules", stats.unsorted_granules)?;
+            count(c"Key Rows", stats.key_rows)?;
+            if stats.simd_pruned_rows > 0 {
+                count(c"Top-N SIMD Pruned Rows", stats.simd_pruned_rows)?;
+            }
+            if stats.secondary_rows_decoded > 0 {
+                count(c"Secondary Key Rows Decoded", stats.secondary_rows_decoded)?;
+            }
         }
-        count(c"Frontier Tokens", u64::from(stats.frontier_tokens))?;
-        count(c"Frontier Capacity", u64::from(stats.frontier_capacity))?;
-        count(c"Frontier Pushes", stats.frontier_pushes)?;
-        count(c"Frontier Pops", stats.frontier_pops)?;
-        count(c"Frontier Comparisons", stats.frontier_comparisons)?;
-        count(c"Frontier Bytes", stats.frontier_bytes as u64)?;
-        count(c"Source Metadata Bytes", stats.source_bytes as u64)?;
-        count(c"Source Live Bytes", stats.source_live as u64)?;
-        count(c"Tie Buffer Bytes", stats.tie_bytes as u64)?;
-        count(c"Unsorted Granules", stats.unsorted_granules)?;
-        count(c"Key Rows", stats.key_rows)?;
-        if stats.simd_pruned_rows > 0 {
-            count(c"Top-N SIMD Pruned Rows", stats.simd_pruned_rows)?;
-        }
-        if stats.secondary_rows_decoded > 0 {
-            count(c"Secondary Key Rows Decoded", stats.secondary_rows_decoded)?;
-        }
+        count(c"Top-N Candidate Rows", rows)?;
+        count(c"Partitions Skipped", stats.partitions_pruned + skips.partitions)?;
+        count(c"Storage Parts Skipped", stats.parts_pruned + skips.parts)?;
+        count(c"Granules Scanned", stats.granules_scanned)?;
+        count(c"Granules Pruned", stats.granules_pruned + skips.granules)
     }
-    count(c"Top-N Candidate Rows", rows)?;
-    count(c"Partitions Skipped", stats.partitions_pruned + skips.partitions)?;
-    count(c"Storage Parts Skipped", stats.parts_pruned + skips.parts)?;
-    count(c"Granules Scanned", stats.granules_scanned)?;
-    count(c"Granules Pruned", stats.granules_pruned + skips.granules)
 }
 
 pub fn sift_agg_topn_explain_fetches(es: &PgExplainState, n: u64) -> Result<(), SiftError> {

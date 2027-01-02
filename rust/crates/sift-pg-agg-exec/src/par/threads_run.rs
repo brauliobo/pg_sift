@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     if kind.ops.prepare.is_none() {
                         ops.prepare = None;
                     }
-                    par_run_ring(nt as u32, (2 * nt) as u32, &ops, p, ar, (*p).index)
+                    par_run_ring(nt as u32, (2 * nt) as u32, &ops, &mut *p, &mut *ar, (*p).index.as_mut())
                 })();
                 drop(_old_mcxt);
                 let done = match exec_res {

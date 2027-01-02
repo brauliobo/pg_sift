@@ -114,11 +114,11 @@ fn wts_size(entries: &[CSiftScopeMemberWeight], byval: bool, typlen: i16) -> Res
     }
     Ok(b)
 }
-unsafe fn rtk_size(rt: *mut u8, nrt: i32) -> Result<usize, SiftError> {
+fn rtk_size(rt: &[sift_pg_base::sys::pg::IndexRuntimeKeyInfo]) -> Result<usize, SiftError> {
     unsafe {
         let mut b = size_of::<i32>();
-        for i in 0..nrt {
-            let r = pwt_key_read(sift_pg_base::guard::opt_slice(rt.cast(), nrt as usize), i as usize)?;
+        for i in 0..rt.len() {
+            let r = pwt_key_read(rt, i)?;
             let arg = r[0];
             let isnull = r[1] != 0;
             let bv = r[2] != 0;
@@ -161,7 +161,10 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             let snap_raw = c_try(|| shm_toc_lookup(toc, 4, false))?;
             let snap = c_try(|| RegisterSnapshot(RestoreSnapshot(snap_raw.cast()).cast()))?;
             let spec_str = inp.cast::<c_char>().add(offset_of!(ScopeInHdr, spec));
-            let spec_node = string_to_node_try(spec_str)?;
+            let spec_cstr = (!spec_str.is_null())
+                .then(|| core::ffi::CStr::from_ptr(spec_str))
+                .ok_or_else(|| SiftError::invariant("missing scope spec"))?;
+            let spec_node = string_to_node_try(spec_cstr)?;
             let sp = c_try(|| sift_agg_spec_unpack(spec_node.cast(), ptr::null_mut()))?;
             let sp_r = &mut *sp;
             if let Some(wt_r) = wt.as_ref() {
@@ -350,7 +353,7 @@ pub unsafe fn sift_agg_par_run(
                     let ub = (pinfo[0] as usize) * usage_sz;
                     let wt = (*src_r.spec).scope_weights;
                     let psrc = &*(*pn).sources;
-                    let rtk_sz = rtk_size(psrc.rtkeys.cast(), psrc.nrt)?;
+                    let rtk_sz = rtk_size(opt_slice(psrc.rtkeys.cast(), psrc.nrt.max(0) as usize))?;
                     let snap_sz = c_try(|| EstimateSnapshotSpace((*pn).snap))?;
                     c_try(|| sift_pwt_chunk(pcxt, rs))?;
                     c_try(|| sift_pwt_chunk(pcxt, offset_of!(ScopeInHdr, spec) + sl))?;

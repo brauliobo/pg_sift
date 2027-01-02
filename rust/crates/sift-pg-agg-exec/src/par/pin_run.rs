@@ -287,7 +287,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                         if (*r).grp.is_null() {
                             return Ok(false);
                         }
-                        par_run_ring(nt as u32, (2 * nt) as u32, &PIN_OPS, r, ar, (*r).index)
+                        par_run_ring(nt as u32, (2 * nt) as u32, &PIN_OPS, &mut *r, &mut *ar, (*r).index.as_mut())
                     })();
                     drop(_old_mcxt);
                     match setup_res {
@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                                     && !r_ref.d.bulk.is_null()
                                     && sift_agg_group_bulk_begin(
                                         &mut *r_ref.d.bulk.cast(),
-                                        sift_agg_gsink_records(r_ref.sink.cast()),
+                                        sift_agg_gsink_records(&*r_ref.sink.cast()),
                                     );
                                 c_try(|| sift_agg_gsink_drain(r_ref.sink.cast(), r_ref.d.fold, r_ref.d.arg))?;
                                 if bulk {

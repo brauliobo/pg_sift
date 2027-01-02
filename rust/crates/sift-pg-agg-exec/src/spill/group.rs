@@ -215,15 +215,16 @@ pub(crate) unsafe fn group_slot_of(
         Ok(g.slots[0])
     }
 }
-pub(crate) unsafe fn group_keys_put(
-    gkeys: *mut c_void,
+pub(crate) fn group_keys_put(
+    gkeys: Option<&mut sift_abi::handles::SiftAggGenKeys>,
     set: &CAggSet,
-    key: *const i64,
-    str_in: *const crate::group::rec::CSiftAggStrIn,
+    key: &[i64],
+    str_in: &[crate::group::rec::CSiftAggStrIn],
     nulls: u64,
     out: &mut CSiftHugeBytes,
 ) -> Result<u64, sift_host::SiftError> {
     use crate::leaf::append_bytes;
+    let gkeys: *mut c_void = gkeys.map_or(ptr::null_mut(), |g| ptr::from_mut(g).cast());
     unsafe {
         let mut hash = aggk_hash1(nulls);
         for (i, &k) in set.kidx[..set.nk as usize].iter().enumerate() {
@@ -231,14 +232,14 @@ pub(crate) unsafe fn group_keys_put(
                 continue;
             }
             let kh = if !gkeys.is_null() && sift_agg_genkeys_is(gkeys.cast(), k) {
-                let code = *key.add(k as usize);
+                let code = key[k as usize];
                 let kh = u64::from(sift_agg_genkeys_hash(gkeys, k, code));
                 crate::abi::pg_leaves::c_try(|| crate::host::sift_agg_genkeys_put(gkeys, k, code, out))?;
                 kh
             } else {
-                let s = &*str_in.add(k as usize);
+                let s = &str_in[k as usize];
                 if s.p.is_null() {
-                    let v = *key.add(k as usize);
+                    let v = key[k as usize];
                     append_bytes(&mut *out, &v.to_ne_bytes())?;
                     aggk_hash1(v as u64)
                 } else {
@@ -317,8 +318,10 @@ fn record_text_offset(g: &CSiftAggGroup, states: &[u8], i: i32) -> usize {
         off
     }
 }
-fn set_from_shape(shape: &c_void) -> *mut CAggSet {
-    unsafe { ptr::from_ref(shape).byte_sub(core::mem::offset_of!(CAggSet, shape)).cast::<CAggSet>().cast_mut() }
+fn set_from_shape(shape: &crate::abi::vec::CSiftRadixShape) -> *mut CAggSet {
+    unsafe {
+        ptr::from_ref(shape).cast::<u8>().byte_sub(core::mem::offset_of!(CAggSet, shape)).cast::<CAggSet>().cast_mut()
+    }
 }
 pub unsafe extern "C" fn sift_rs_group_own_flush(
     sh: *const c_void,
@@ -332,7 +335,7 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
             crate::abi::pg_leaves::fn_ptr(put_fn.cast());
         let ht = ht.cast::<CSiftSaltedHT>();
         let res = (|| -> Result<(), SiftError> {
-            let set = &*set_from_shape(&*sh);
+            let set = &*set_from_shape(&*sh.cast());
             let owner = set.owner;
             let owner_r = &*owner;
             let (spec, stride) = (&*owner_r.spec, owner_r.stride);
@@ -353,7 +356,14 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                 let body = opt_slice(ext.cast::<core::mem::MaybeUninit<u8>>(), stride as usize);
                 c_try(|| crate::abi::inline::sift_hbytes_room(out_r, body.len()).copy_from_slice(body))?;
                 out_r.len += body.len();
-                let hash = group_keys_put(owner_r.gkeys, set, key.as_ptr(), str_in.as_ptr().cast(), nulls, out_r)?;
+                let hash = group_keys_put(
+                    owner_r.gkeys.cast::<sift_abi::handles::SiftAggGenKeys>().as_mut(),
+                    set,
+                    &key,
+                    opt_slice(str_in.as_ptr().cast(), str_in.len()),
+                    nulls,
+                    out_r,
+                )?;
                 for (j, call) in calls_s.iter().enumerate() {
                     if !is_text_slot(call) {
                         continue;
@@ -409,7 +419,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let set = &*set_from_shape(&*sh);
+            let set = &*set_from_shape(&*sh.cast());
             let owner = set.owner;
             let owner_r = &*owner;
             let (stride, agen) = (owner_r.stride, owner_r.r#gen);
@@ -571,14 +581,14 @@ pub extern "C" fn sift_rs_group_own_begin(
 ) -> SiftStatus {
     let (Some(sh), Some(err)) = (sh, err) else { return SiftStatus::Ok };
     unsafe {
-        let set = set_from_shape(&*ptr::from_ref(sh).cast());
+        let set = set_from_shape(sh);
         crate::common::status(native_values_reset(&mut *(*set).owner), err)
     }
 }
 pub extern "C" fn sift_rs_group_own_held(sh: Option<&crate::abi::vec::CSiftRadixShape>) -> u64 {
     let Some(sh) = sh else { return 0 };
     unsafe {
-        let set = set_from_shape(&*ptr::from_ref(sh).cast());
+        let set = set_from_shape(sh);
         values_held(&*(*set).owner)
     }
 }

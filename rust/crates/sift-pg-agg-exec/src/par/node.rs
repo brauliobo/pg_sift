@@ -282,14 +282,18 @@ pub fn sift_agg_par_leader_bytes(pn: &CSiftAggParNode) -> usize {
         b
     }
 }
-pub unsafe fn par_src_begin(
+pub fn par_src_begin(
     ops: &CSiftStoreParOps,
     src: &CSiftAggScanSrc,
-    snap: *mut HostSnap,
-    st: *mut CSiftAggScanStats,
-    star: *mut c_void,
-    rows: *mut sift_abi::handles::SiftAggRows,
+    snap: &mut HostSnap,
+    st: &mut CSiftAggScanStats,
+    star: Option<&mut SiftAggStarRun>,
+    rows: Option<&mut sift_abi::handles::SiftAggRows>,
 ) -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
+    let snap = ptr::from_mut(snap);
+    let st = ptr::from_mut(st);
+    let star = star.map_or(ptr::null_mut(), ptr::from_mut);
+    let rows = rows.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let begin_fn = sift_pg_base::guard::require_cb(ops.begin, "begin")?;
         c_try(|| {
@@ -362,7 +366,7 @@ pub fn list_units(pn: &mut CSiftAggParNode) -> Result<u64, SiftError> {
             let src = &sources[k];
             let ops = sift_agg_src_par(src)?;
             let plan_fn = sift_pg_base::guard::require_cb(ops.plan, "plan")?;
-            sc[k] = par_src_begin(ops, src, pn.snap, &raw mut st, pn.star, ptr::null_mut())?;
+            sc[k] = par_src_begin(ops, src, &mut *pn.snap, &mut st, pn.star.cast::<SiftAggStarRun>().as_mut(), None)?;
             let sck = sc[k];
             let ep = &raw mut each[k];
             c_try(|| plan_fn(sck, src.router, ep))?;

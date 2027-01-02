@@ -181,17 +181,13 @@ fn window_release(st: &mut WindowState) -> Result<(), SiftError> {
         if let Some(run) = st.winx.take() {
             run.close()?;
         }
-        let parallel = core::mem::replace(&mut st.parallel, ptr::null_mut());
-        if !parallel.is_null() {
+        if let Some(parallel) = core::mem::replace(&mut st.parallel, ptr::null_mut()).as_mut() {
             c_try(|| sift_agg_par_win_close(parallel))?;
         }
-        let carry = core::mem::replace(&mut st.carry, ptr::null_mut());
-        if !carry.is_null() {
+        if let Some(carry) = core::mem::replace(&mut st.carry, ptr::null_mut()).as_mut() {
             c_try(|| sift_win_carry_free(carry))?;
         }
-        let sp = &raw mut st.src;
-        let cp = &raw mut st.cx;
-        c_try(|| sift_agg_release_src_cx(sp, cp))?;
+        c_try(|| sift_agg_release_src_cx(&mut st.src, &mut st.cx))?;
         st.started = false;
         st.done = false;
         st.stats = CSiftWinStats::default();
@@ -268,8 +264,8 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
             } else {
                 let cx = st.cx;
                 let bgt = sift_work_budget() / 4;
-                let (av, na) = (st.attvar.as_ptr(), st.attvar.len() as i32);
-                c_try(|| sift_win_carry_open(cx, (&raw mut inp).cast(), av.cast(), na, bgt))?
+                let av = opt_slice(st.attvar.as_ptr().cast(), st.attvar.len());
+                c_try(|| sift_win_carry_open(&mut *cx, &mut inp, av, bgt))?
             };
             let mut open_in = inp;
             c_try(|| sift_agg_split_quals_columns((&raw mut open_in).cast(), (&raw const quals).cast()))?;
@@ -289,10 +285,18 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
             }
             cx
         };
-        if sift_agg_par_win_wanted(st.spec, &raw const inp) {
+        if sift_agg_par_win_wanted(&*st.spec, &inp) {
             let (src, sp, ca) = (st.src, st.spec, st.carry);
             st.parallel = c_try(|| {
-                sift_agg_par_win_open(cx, sp, &raw const inp, src, ca.cast(), window_emit_vals_cb, st_ptr.cast())
+                sift_agg_par_win_open(
+                    &mut *cx,
+                    &*sp,
+                    &inp,
+                    &mut *src,
+                    ca.cast::<crate::abi::handles::CSiftWinCarry>().as_mut(),
+                    window_emit_vals_cb,
+                    &mut *st_ptr,
+                )
             })?;
             return Ok(());
         }
@@ -429,8 +433,7 @@ pub extern "C" fn sift_rs_pwt_win_next(
                 } else {
                     false
                 }
-            } else if !st.parallel.is_null() {
-                let pw = st.parallel;
+            } else if let Some(pw) = st.parallel.as_mut() {
                 c_try(|| sift_agg_par_win_step(pw))?
             } else {
                 let run = st.run.as_ref().ok_or_else(|| SiftError::invariant("missing window executor"))?;
@@ -489,8 +492,8 @@ pub extern "C" fn sift_rs_pwt_win_explain(
             let st = &*u64_p::<WindowState>(fast_state(&*node.cast()));
             let s = if let Some(run) = &st.run {
                 run.stats()
-            } else if !st.parallel.is_null() {
-                &*sift_agg_par_win_stats(st.parallel)
+            } else if let Some(pw) = st.parallel.as_ref() {
+                sift_agg_par_win_stats(pw)
             } else {
                 &st.stats
             };
