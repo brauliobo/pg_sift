@@ -81,7 +81,7 @@
 8	fn	avail_dist_budget
 3	fn	batch_active
 3	fn	bound_type
-12	fn	buckets_reduce
+10	fn	buckets_reduce
 5	fn	cached_wait_event
 3	fn	cal_bit
 2	fn	call_fusable

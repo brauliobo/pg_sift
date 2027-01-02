@@ -56,7 +56,6 @@ postgres/am/table/f1_store.c	allocate*3	sift_root_pg_column
 postgres/am/table/f1_store.c	allocate*3 loop	sift_root_pg_owner
 postgres/ast/walk.c	loop*3	sift_pgexpr_eval_mask
 postgres/ast/node.c		sift_tourn_note_add sift_tourn_note_frontier sift_tourn_note_push sift_tourn_note_tokens sift_tourn_note_winners
-postgres/ast/alloc_fast.c	allocate*2	sift_ap_make_or_copy
 postgres/ast/node.c	loop	sift_ap_method_flags
 postgres/ast/rank.c		sift_ord_phase_visit
 postgres/ast/rank.c	allocate	sift_pg_ps_init_datum_col
@@ -69,7 +68,6 @@ postgres/ast/rank.c	loop*3	sift_pg_rows_init
 postgres/ast/copy.c	allocate	sift_row_regex
 postgres/ast/inspect.c		sift_ca_phase
 postgres/ast/inspect.c	allocate*2 loop	sift_ca_numeric
-postgres/ast/alloc_fast.c	loop	sift_ap_walk_expr_children
 postgres/ast/inspect.c	loop	sift_ca_stats sift_vx_constant sift_vx_index
 postgres/ast/inspect.c	loop*5	sift_vx_literal
 postgres/ast/equal.c	allocate*18 loop	sift_pg_th_init

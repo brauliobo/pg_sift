@@ -153,7 +153,7 @@
 1	const	SVD_URL_HOST
 1	const	TIER_MAX_CHUNK
 1	const	TOURN_MAX_KEYS
-5	fn	admit
+4	fn	admit
 8	fn	arith_div
 10	fn	bagg_fill_count_filt
 5	fn	block_slice_mut

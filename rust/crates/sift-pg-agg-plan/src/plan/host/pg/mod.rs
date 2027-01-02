@@ -132,17 +132,17 @@ pg_direct!(pub(crate) int_list(index: i64) -> Ptr => server::lappend_int(ptr::nu
 pg_direct!(pub(crate) oid_list(oid: u64) -> Ptr => server::lappend_oid(ptr::null_mut(), oid as u32).cast());
 pg_direct!(pub(crate) copy_list(list: Ptr) -> Ptr => if list.is_null() { ptr::null_mut() } else { server::list_copy(list.cast()).cast() });
 pg_direct!(pub(crate) copy_head(list: Ptr, index: i64) -> Ptr => if list.is_null() || index <= 0 { ptr::null_mut() } else { server::list_copy_head(list.cast(), index as c_int).cast() });
-pg_call!(copy_tail, sift_ap_copy_tail, (list: Ptr, index: i64), Ptr);
+pg_direct!(pub(crate) copy_tail(list: Ptr, index: i64) -> Ptr => if list.is_null() { ptr::null_mut() } else { sift_pg_sys::pg::list_copy_tail(list.cast(), index as c_int).cast() });
 pg_direct!(pub(crate) concat(list: Ptr, other: Ptr) -> Ptr => server::list_concat(list.cast(), other.cast()).cast());
 pg_direct!(pub(crate) concat_copy(list: Ptr, other: Ptr) -> Ptr => server::list_concat_copy(list.cast(), other.cast()).cast());
 pg_direct!(pub(crate) concat_unique(list: Ptr, other: Ptr) -> Ptr => list_concat_unique_ptr(list.cast(), other.cast()).cast());
 pg_direct!(pub(crate) unique_ptr(list: Ptr, item: Ptr) -> Ptr => list_append_unique_ptr(list.cast(), item.cast()).cast());
 pg_direct!(pub(crate) unique_oid(list: Ptr, oid: u64) -> Ptr => externs::list_append_unique_oid(list.cast(), oid as u32).cast());
 pg_call!(insert, sift_ap_insert, (list: Ptr, index: i64, item: Ptr), Ptr);
-pg_call!(delete_ptr, sift_ap_delete_ptr, (list: Ptr, item: Ptr), Ptr);
+pg_nothrow!(pub(crate) delete_ptr(list: Ptr, item: Ptr) -> Ptr => sift_pg_sys::pg::list_delete_ptr(list.cast(), item.cast()).cast());
 pg_nothrow!(pub(crate) delete_last(list: Ptr) -> Ptr => list_delete_last(list.cast()).cast());
 pg_call!(difference, sift_ap_difference, (list: Ptr, other: Ptr), Ptr);
-pg_call!(truncate, sift_ap_truncate, (list: Ptr, index: i64), Ptr);
+pg_nothrow!(pub(crate) truncate(list: Ptr, index: i64) -> Ptr => sift_pg_sys::pg::list_truncate(list.cast(), index as c_int).cast());
 pg_nothrow!(pub(crate) free_list(list: Ptr) -> Ptr => { if !list.is_null() { externs::list_free(list.cast()); } list });
 pg_nothrow!(pub(crate) free_deep(list: Ptr) -> Ptr => { if !list.is_null() { externs::list_free_deep(list.cast()); } list });
 pg_direct!(pub(crate) list_member(list: Ptr, item: Ptr) -> u64 => if list.is_null() { 0 } else { u64::from(server::list_member(list.cast(), item.cast())) });
@@ -232,7 +232,78 @@ pub(crate) fn chunk_context(p: Ptr) -> Ptr {
 pg_call!(collate_is_c, sift_ap_collate_is_c, (oid: u32), bool);
 pg_call!(ctype_is_c, sift_ap_ctype_is_c, (oid: u32), bool);
 pg_call!(relid_is_sift_table, sift_ap_relid_is_sift_table, (oid: u32), bool);
-pg_call!(make_or_copy, sift_ap_make_or_copy, (kind: u64, src: Ptr), Ptr);
+pg_call!(make_node_special, sift_ap_make_node_special, (kind: u64), Ptr);
+fn node_size_tag(kind: u64) -> Option<(usize, sys::pg::NodeTag)> {
+    use core::mem::size_of;
+    use sys::pg::{self, NodeTag};
+    Some(match kind {
+        1 => (size_of::<pg::Query>(), NodeTag::T_Query),
+        2 => (size_of::<pg::RangeTblEntry>(), NodeTag::T_RangeTblEntry),
+        3 => (size_of::<pg::RangeTblRef>(), NodeTag::T_RangeTblRef),
+        4 => (size_of::<pg::FromExpr>(), NodeTag::T_FromExpr),
+        5 => (size_of::<pg::JoinExpr>(), NodeTag::T_JoinExpr),
+        6 => (size_of::<pg::CommonTableExpr>(), NodeTag::T_CommonTableExpr),
+        7 => (size_of::<pg::SortGroupClause>(), NodeTag::T_SortGroupClause),
+        8 => (size_of::<pg::Param>(), NodeTag::T_Param),
+        9 => (size_of::<pg::NullTest>(), NodeTag::T_NullTest),
+        10 => (size_of::<pg::BooleanTest>(), NodeTag::T_BooleanTest),
+        11 => (size_of::<pg::CaseExpr>(), NodeTag::T_CaseExpr),
+        12 => (size_of::<pg::CaseWhen>(), NodeTag::T_CaseWhen),
+        13 => (size_of::<pg::CoalesceExpr>(), NodeTag::T_CoalesceExpr),
+        14 => (size_of::<pg::BoolExpr>(), NodeTag::T_BoolExpr),
+        15 => (size_of::<pg::RowCompareExpr>(), NodeTag::T_RowCompareExpr),
+        16 => (size_of::<pg::JsonExpr>(), NodeTag::T_JsonExpr),
+        18 => (size_of::<pg::ScalarArrayOpExpr>(), NodeTag::T_ScalarArrayOpExpr),
+        19 => (size_of::<pg::SubLink>(), NodeTag::T_SubLink),
+        20 => (size_of::<pg::Aggref>(), NodeTag::T_Aggref),
+        21 => (size_of::<pg::CustomPath>(), NodeTag::T_CustomPath),
+        22 => (size_of::<pg::CustomScan>(), NodeTag::T_CustomScan),
+        23 => (size_of::<pg::WindowAggPath>(), NodeTag::T_WindowAggPath),
+        24 => (size_of::<pg::SubqueryScanPath>(), NodeTag::T_SubqueryScanPath),
+        25 => (size_of::<pg::IndexOptInfo>(), NodeTag::T_IndexOptInfo),
+        26 => (size_of::<pg::RelOptInfo>(), NodeTag::T_RelOptInfo),
+        27 => (size_of::<pg::AggPath>(), NodeTag::T_AggPath),
+        28 => (size_of::<pg::GroupPath>(), NodeTag::T_GroupPath),
+        29 => (size_of::<pg::GroupingSetsPath>(), NodeTag::T_GroupingSetsPath),
+        30 => (size_of::<pg::ProjectionPath>(), NodeTag::T_ProjectionPath),
+        31 => (size_of::<pg::PathTarget>(), NodeTag::T_PathTarget),
+        32 => (size_of::<pg::SetOperationStmt>(), NodeTag::T_SetOperationStmt),
+        33 => (size_of::<pg::CaseTestExpr>(), NodeTag::T_CaseTestExpr),
+        34 => (size_of::<pg::CoerceViaIO>(), NodeTag::T_CoerceViaIO),
+        35 => (size_of::<pg::PlannerInfo>(), NodeTag::T_PlannerInfo),
+        36 => (size_of::<pg::RelabelType>(), NodeTag::T_RelabelType),
+        37 => (size_of::<pg::RestrictInfo>(), NodeTag::T_RestrictInfo),
+        38 => (size_of::<pg::GroupingFunc>(), NodeTag::T_GroupingFunc),
+        39 => (size_of::<pg::PlannerGlobal>(), NodeTag::T_PlannerGlobal),
+        40 => (size_of::<pg::JoinDomain>(), NodeTag::T_JoinDomain),
+        _ => return None,
+    })
+}
+pg_direct!(make_or_copy_known(sz: usize, tag: sys::pg::NodeTag, src: Ptr) -> Ptr => {
+    let cx = mcxt::mcxt_current();
+    if !src.is_null() {
+        let dst = server::MemoryContextAlloc(cx, sz);
+        sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst, sz);
+        dst.cast()
+    } else {
+        let dst = server::MemoryContextAllocZero(cx, sz);
+        (*dst.cast::<sys::pg::Node>()).type_ = tag;
+        dst.cast()
+    }
+});
+pg_direct!(copy_object_raw(src: Ptr) -> Ptr => server::copyObjectImpl(src));
+pub(crate) fn make_or_copy(kind: u64, src: Ptr) -> Result<Ptr, SiftError> {
+    if let Some((sz, tag)) = node_size_tag(kind) {
+        return make_or_copy_known(sz, tag, src);
+    }
+    if src.is_null() && (kind == 17 || kind == 41) {
+        return make_node_special(kind);
+    }
+    if src.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    copy_object_raw(src)
+}
 pub(crate) fn make_node<'pg, T: sift_pg_base::pg::nodes::PgNodeType>(
     kind: u64,
 ) -> Result<sift_pg_base::pg::borrow::PgRef<'pg, T>, SiftError> {
@@ -319,7 +390,7 @@ pg_call!(ast_leader_only, sift_ap_ast_leader_only, (n: Ptr), u64);
 pg_direct!(pub(crate) ast_copy(n: Ptr) -> Ptr => if n.is_null() { ptr::null_mut() } else { ast::copy_node(n) });
 pg_direct!(pub(crate) ast_negate(n: NodeOpt<'_>) -> NodeOpt<'_> => crate::pg::borrow_node(negate_clause(n.as_ptr())));
 pg_direct!(pub(crate) ast_eval_const(n: Ptr, other: Ptr) -> Ptr => externs::eval_const_expressions(other.cast(), n.cast()).cast());
-pg_call!(ast_ands_implicit, sift_ap_ast_ands_implicit, (n: Ptr), Ptr);
+pg_direct!(pub(crate) ast_ands_implicit(n: Ptr) -> Ptr => if n.is_null() { ptr::null_mut() } else { sift_pg_sys::pg::make_ands_implicit(n.cast()).cast() });
 pg_direct!(pub(crate) ast_ands_explicit(n: Ptr) -> Ptr => crate::plan::host::exec::hybrid::make_ands_explicit(n.cast()).cast());
 pg_direct!(pub(crate) ast_make_and(n: Ptr) -> Ptr => externs::make_andclause(n.cast()).cast());
 pg_direct!(pub(crate) ast_make_or(n: Ptr) -> Ptr => externs::make_orclause(n.cast()).cast());
@@ -388,7 +459,26 @@ pg_call!(quote_name, sift_ap_quote_name, (name: Ptr), Ptr);
 pg_call!(format_string, sift_ap_format_string, (fmt: Ptr, value: Ptr), Ptr);
 pg_action!(report_error, sift_ap_report_error, (code: i32, msg: Ptr));
 pg_call!(mutate_expr_buffer, sift_ap_mutate_expr_buffer, (node: Ptr, buffer: Ptr, capacity: usize, apply: bool), u64);
-pg_call!(walk_expr_children, sift_ap_walk_expr_children, (node: Ptr), Ptr);
+pub(crate) fn walk_expr_children(node: Ptr) -> Result<Ptr, SiftError> {
+    let Some(node) = (unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()) }) else {
+        return Ok(ptr::null_mut());
+    };
+    let mut items = Vec::new();
+    sift_pg_base::pg::tree::any_child(node, |child| {
+        items.push(Some(child));
+        Ok(false)
+    })?;
+    if items.is_empty() {
+        return Ok(ptr::null_mut());
+    }
+    Ok(mcxt::with_current(|cx| {
+        Ok::<_, sift_pg_base::pg::PgError>(
+            sift_pg_base::pg::build::PgListBuf::<sift_pg_base::pg::borrow::PgRef<'_, sys::Node>>::list_in(cx, &items)?
+                .as_ptr()
+                .cast(),
+        )
+    })?)
+}
 pg_call!(walk_expr, sift_ap_walk_expr, (node: Ptr, callback: Walk, context: Ptr), u64);
 pg_call!(mutate_expr, sift_ap_mutate_expr, (node: Ptr, callback: Mutate, context: Ptr), Ptr);
 pg_call!(deep_expr_children, sift_ap_deep_expr_children, (node: Ptr, callback: Visitor, context: Ptr, skip: bool, target: u64), u64);

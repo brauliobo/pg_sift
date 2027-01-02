@@ -305,8 +305,7 @@ static Node * ap_mut_buf_cb(Node *n, ApTreeBuf *m) {
 static Node * ap_cb_mut(Node *n, ApCbCtx *mc) { return mc->st != SIFT_STATUS_OK ? n : (Node *) mc->mutate(n, mc->ctx, &mc->st, mc->err); }
 static bool ap_cb_walk(Node *n, ApCbCtx *wc) { return wc->st != SIFT_STATUS_OK ? true : wc->walk(n, wc->ctx, &wc->st, wc->err); }
 
-/* `sift_ap_make_or_copy`, `sift_ap_copy_tail`, `sift_ap_delete_ptr`, `sift_ap_truncate`,
- * and `sift_ap_ast_ands_implicit` live in `postgres/ast/alloc_fast.c`. */
+AP_PG_CALL(sift_ap_make_node_special, (uint64 kind, void **out, SiftErrBuf *err), *out = kind == 17 ? (void *) makeNode(JsonBehavior) : (void *) makeNode(AggState))
 AP_PG_CALL(sift_ap_insert, (List *list, int64 index, void *item, List **out, SiftErrBuf *err), *out = list_insert_nth(list,(int)index,item))
 AP_PG_CALL(sift_ap_difference, (List *list, List *other, List **out, SiftErrBuf *err), *out = list_difference_ptr(list,other))
 #define AP_PG_NULL_CALL(fn, args, ret0, body) \
@@ -425,7 +424,6 @@ SiftStatus sift_ap_mutate_expr_buffer(Node *node, uint64 *buffer, size_t capacit
 	
 	);
 }
-/* `sift_ap_walk_expr_children` lives in `postgres/ast/alloc_fast.c`. */
 extern bool sift_ap_walk_expr_fast(Node *node, bool (*cb) (Node *, void *), void *ctx, bool *out);
 
 SiftStatus

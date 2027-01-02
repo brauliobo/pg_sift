@@ -218,7 +218,6 @@ extern SiftStatus sift_ap_budget_check(Size bytes, int limit_kb, const char * wh
 extern void sift_ap_stat_add(SiftStat stat, int64 n);
 extern SiftStatus sift_ap_relid_is_sift_table(Oid relid, bool *out, SiftErrBuf *err);
 extern uint64 sift_ap_merge_outer_presorted(const MergePath * m);
-extern SiftStatus sift_ap_make_or_copy(uint64 kind, const void *src, void **out, SiftErrBuf *err);
 typedef struct ApExpandedRte
 {
 	List *names;
@@ -233,7 +232,6 @@ extern SiftStatus sift_ap_ast_leaked_vars(Node *n, uint64 *out, SiftErrBuf *err)
 extern SiftStatus sift_ap_ast_implied(Node *n, void *other, uint64 first, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_refuted(Node *n, void *other, uint64 first, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_leader_only(Node *n, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_ast_ands_implicit(Node *n, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_set_op(Node *n, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_varattnos(Node *n, uint64 first, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_ast_combine_tables(Query *query, const Query *source, SiftErrBuf *err);
@@ -256,7 +254,6 @@ extern SiftStatus sift_ap_quote_name(const char *name, char **out, SiftErrBuf *e
 extern SiftStatus sift_ap_format_string(const char *fmt, const char *value, char **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_report_error(int code, const char *msg, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_expr_buffer(Node *node, uint64 *buffer, size_t capacity, bool apply, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf *err);
 typedef bool (*ApWalk) (void *, void *, SiftStatus *, SiftErrBuf *);
 typedef void *(*ApMutate) (void *, void *, SiftStatus *, SiftErrBuf *);
 extern SiftStatus sift_ap_walk_expr(Node *node, ApWalk callback, void *context, uint64 *out, SiftErrBuf *err);
@@ -282,11 +279,8 @@ extern SiftStatus sift_ap_make_integer(int64 value, void **out, SiftErrBuf *err)
 extern SiftStatus sift_ap_make_alias(void *name, uint64 duplicate, void *columns, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_grouping_set(int64 kind, void *content, int64 location, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_copy_entry(void *entry, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_copy_tail(List *list, int64 index, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_insert(List *list, int64 index, void *item, List **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_delete_ptr(List *list, void *item, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_difference(List *list, List *other, List **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_truncate(List *list, int64 index, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_sort_paths(List *list, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_append_unique(List *list, void *item, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_bms_add_range(Bitmapset *set, int64 member, int64 last, Bitmapset **out, SiftErrBuf *err);
