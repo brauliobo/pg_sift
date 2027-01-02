@@ -6,7 +6,7 @@ use crate::root::pg_callbacks::xid_op;
 use crate::root::relation_access::{aminsert_exec_rs, load_in_copy_rs, stmt_note_pg_rs};
 use crate::root::supersede::{tombs_discard_impl, tombs_end_impl, tombs_flush_impl};
 use crate::track::INVALID_OID;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_host::SiftError;
 use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::pg::borrow::PgRef;
@@ -277,23 +277,26 @@ pub extern "C" fn sift_col_stmt_loaded() {
         });
     }
 }
-pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut sift_pg_base::sys::pg::QueryDesc) {
+pub extern "C" fn sift_col_stmt_start(qd: Option<PgRef<'_, sift_pg_base::sys::pg::QueryDesc>>) {
     unsafe {
         pg_global::result(|| {
-            let Some(qd) = PgRef::from_raw(qd.cast()) else {
+            let Some(qd) = qd.and_then(|p| PgRef::from_raw(p.as_ptr().cast())) else {
                 return Ok(());
             };
             stmt_note_pg_rs(qd, false)
         });
     }
 }
-pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut sift_pg_base::sys::pg::QueryDesc) {
+pub extern "C" fn sift_col_stmt_finish(qd: Option<PgRef<'_, sift_pg_base::sys::pg::QueryDesc>>) {
     unsafe {
         pg_global::result(|| {
-            let Some(qd_ref) = PgRef::from_raw(qd.cast()) else {
+            let Some(qd) = qd else {
                 return Ok(());
             };
-            let r_qd = pg_leaf!(RootQuery; i32s_0: 0, p0: qd).try_run()?;
+            let Some(qd_ref) = PgRef::from_raw(qd.as_ptr().cast()) else {
+                return Ok(());
+            };
+            let r_qd = pg_leaf!(RootQuery; i32s_0: 0, p0: qd.as_ptr()).try_run()?;
             if r_qd.b0 && !stmt_is_open_impl(PgRef::from_raw(r_qd.p1.cast())) {
                 stmt_note_pg_rs(qd_ref, true)?;
             }
@@ -326,21 +329,21 @@ pub fn sift_col_writing() -> bool {
 pub extern "C" fn sift_col_updates_supersede() -> bool {
     unsafe { (*BATCH.as_ptr()).updates > 0 }
 }
-pub unsafe extern "C" fn sift_col_aminsert(
-    index: *mut sift_abi::HostRel,
-    values: *mut usize,
-    isnull: *mut bool,
-    heap_tid: *mut c_void,
-    heap: *mut sift_abi::HostRel,
+pub extern "C" fn sift_col_aminsert(
+    index: &sift_abi::HostRel,
+    values: Option<PgRef<'_, usize>>,
+    isnull: Option<PgRef<'_, bool>>,
+    heap_tid: &sift_pg_base::abi::CItemPointerData,
+    heap: &sift_abi::HostRel,
     _check_unique: c_int,
     _index_unchanged: bool,
-    _index_info: *mut sift_abi::PgIndexInfo,
+    _index_info: Option<&sift_abi::PgIndexInfo>,
 ) -> bool {
     unsafe {
         pg_global::result(|| {
-            let values = PgRef::from_raw(values).ok_or_else(|| SiftError::invariant("missing aminsert values"))?;
-            let isnull = PgRef::from_raw(isnull).ok_or_else(|| SiftError::invariant("missing aminsert isnull"))?;
-            aminsert_impl(&*index, values, isnull, &*heap_tid.cast(), &*heap)
+            let values = values.ok_or_else(|| SiftError::invariant("missing aminsert values"))?;
+            let isnull = isnull.ok_or_else(|| SiftError::invariant("missing aminsert isnull"))?;
+            aminsert_impl(index, values, isnull, heap_tid, heap)
         });
     }
     false

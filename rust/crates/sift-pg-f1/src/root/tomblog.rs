@@ -69,7 +69,7 @@ fn with_log_state<R>(f: impl FnOnce(&mut LogCacheState) -> R) -> R {
 }
 fn drop_entry(e: LogEntry) {
     unsafe {
-        crate::tomb::runtime::sift_tomb_forget(e.log.as_ptr().cast());
+        crate::tomb::runtime::sift_tomb_forget(e.log.as_ptr().cast::<crate::tomb::abi::CSiftTombLog>().as_mut());
         crate::host::sift_cache_delete_context(e.cxt.as_ptr());
     }
 }
@@ -296,11 +296,7 @@ fn log_ent_prepare(index: &HostRel) -> Result<u32, SiftError> {
         Ok(relid)
     }
 }
-fn check_seg_fmt(
-    index: &HostRel,
-    dir_slot: PgRef<'_, c_void>,
-    max_read: c_int,
-) -> Result<Option<u64>, SiftError> {
+fn check_seg_fmt(index: &HostRel, dir_slot: PgRef<'_, c_void>, max_read: c_int) -> Result<Option<u64>, SiftError> {
     let dir = unsafe { *(dir_slot.as_ptr().cast::<*const c_void>()) };
     let seg = unsafe { crate::tomb::runtime::sift_tomb_find_seg(dir.cast()) };
     if seg.is_null() {
@@ -481,38 +477,38 @@ pub fn sift_rs_col_log_cache_stats() -> (i64, i64) {
     (cxts.len() as i64, bytes)
 }
 /* ---- Direct PostgreSQL C-ABI entrypoints ---- */
-pub unsafe extern "C" fn sift_col_log_appender(index: *mut HostRel) -> *mut SiftTombLog {
+pub extern "C" fn sift_col_log_appender(index: &HostRel) -> *mut SiftTombLog {
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            out = col_log_appender_impl(&*index)?.as_ptr();
+            out = col_log_appender_impl(index)?.as_ptr();
             Ok(())
         });
     }
     out.cast()
 }
-pub unsafe extern "C" fn maint_bulkdelete_tomb(
-    index: *mut HostRel,
-    _e: *const sift_abi::handles::SiftSegEntry,
-    cb: *const c_void,
-    cb_state: *mut c_void,
-    stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult,
+pub extern "C" fn maint_bulkdelete_tomb(
+    index: &HostRel,
+    _e: Option<&sift_abi::handles::SiftSegEntry>,
+    cb: Option<PgRef<'_, c_void>>,
+    cb_state: Option<PgRef<'_, c_void>>,
+    stats: Option<&mut sift_pg_base::sys::pg::IndexBulkDeleteResult>,
 ) {
     unsafe {
         pg_global::result(|| {
             maint_bulkdelete_tomb_impl(
-                &*index,
-                PgRef::from_raw(cb.cast_mut()),
-                PgRef::from_raw(cb_state),
-                stats.cast::<sift_abi::handles::SiftAggScanStats>().as_mut(),
+                index,
+                cb,
+                cb_state,
+                stats.map(|s| &mut *ptr::from_mut(s).cast::<sift_abi::handles::SiftAggScanStats>()),
             )
         });
     }
 }
-pub unsafe extern "C" fn maint_vacuum_log(info: *mut sift_pg_base::sys::pg::IndexVacuumInfo) {
+pub extern "C" fn maint_vacuum_log(info: &sift_pg_base::sys::pg::IndexVacuumInfo) {
     unsafe {
         pg_global::result(|| {
-            let r_v = pg_leaf!(RootCache; i32s_0: 4, p0: info).try_run()?;
+            let r_v = pg_leaf!(RootCache; i32s_0: 4, p0: ptr::from_ref(info).cast_mut()).try_run()?;
             maint_bulkdelete_tomb_impl(&*r_v.p1.cast(), None, None, None)
         });
     }

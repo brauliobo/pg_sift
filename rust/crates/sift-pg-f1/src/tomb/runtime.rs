@@ -77,8 +77,8 @@ pub(crate) fn tomb_reset(log: &mut CSiftTombLog, entry: Option<&CSiftSegEntry>) 
     log.foldable_dv = 0;
     log.fold_due = false;
 }
-pub unsafe extern "C" fn sift_tomb_forget(t: *mut CSiftTombLog) {
-    if let Some(log) = unsafe { t.as_mut() } {
+pub extern "C" fn sift_tomb_forget(t: Option<&mut CSiftTombLog>) {
+    if let Some(log) = t {
         tomb_reset(log, None);
     }
 }

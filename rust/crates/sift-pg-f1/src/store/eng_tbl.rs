@@ -155,9 +155,8 @@ pub fn wbuf_xst_of(x: u32) -> u8 {
 pub extern "C" fn sift_col_track_made(index: u32) {
     sift_rs_f1_track_made_push(index, unsafe { GetCurrentCommandId(false) });
 }
-pub unsafe extern "C" fn sift_col_track_made_before(index: u32, snap: *const sift_abi::HostSnap) -> bool {
-    // SAFETY: C passes a live snapshot.
-    sift_rs_f1_track_made_before(index, crate::xact::command(unsafe { &*snap }))
+pub extern "C" fn sift_col_track_made_before(index: u32, snap: &sift_abi::HostSnap) -> bool {
+    sift_rs_f1_track_made_before(index, crate::xact::command(snap))
 }
 pub extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
     unsafe {
@@ -191,19 +190,21 @@ pub extern "C" fn sift_col_maint_tick(indexoid: u32, dirty_rows: i64) {
         });
     }
 }
-pub unsafe extern "C" fn sift_col_key_range(
-    index: *mut sift_abi::HostRel,
-    preds: *const u8,
+pub extern "C" fn sift_col_key_range(
+    index: &sift_abi::HostRel,
+    preds: Option<sift_pg_base::pg::borrow::PgRef<'_, u8>>,
     npreds: c_int,
-    out: *mut SiftKeyRange,
+    out: Option<&mut SiftKeyRange>,
 ) -> bool {
-    if out.is_null() {
+    let Some(out) = out else {
         return false;
-    }
+    };
     unsafe {
-        let preds =
-            sift_pg_base::guard::opt_slice(preds.cast::<crate::core::ctest::SiftColPredC>(), npreds.max(0) as usize);
-        let (keys, columns) = crate::store::host::col_rel_key_info(&*index);
+        let preds = sift_pg_base::guard::opt_slice(
+            preds.map_or(ptr::null(), |p| p.as_ptr().cast_const()).cast::<crate::core::ctest::SiftColPredC>(),
+            npreds.max(0) as usize,
+        );
+        let (keys, columns) = crate::store::host::col_rel_key_info(index);
         let (range, bounded) = sift_rs_f1_key_range_build(keys, |leaf| {
             let def = &columns[leaf as usize];
             let (mut lo, mut hi, mut null_out) = (i64::MIN, i64::MAX, false);
@@ -222,7 +223,7 @@ pub unsafe extern "C" fn sift_col_key_range(
             }
             found.then_some((lo, hi, null_out))
         });
-        out.cast::<sift_abi::range::SiftKeyRange>().write(range);
+        ptr::from_mut(out).cast::<sift_abi::range::SiftKeyRange>().write(range);
         bounded
     }
 }

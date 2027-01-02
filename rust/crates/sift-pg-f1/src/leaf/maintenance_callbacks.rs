@@ -304,7 +304,11 @@ pub extern "C" fn sift_rs_b2_mops_rewrite_due(index: Option<&HostRel>) -> *const
     }
 }
 pub extern "C" fn sift_rs_b2_mops_rewrite_all(why: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> bool {
-    unsafe { crate::maint::sift_rs_maint_rewrite_all(why.map(|w| core::ffi::CStr::from_ptr(w.as_ptr()))) }
+    unsafe {
+        crate::maint::sift_rs_maint_rewrite_all(why.and_then(|w| {
+            core::ffi::CStr::from_bytes_with_nul(sift_pg_base::cstr::cstr_bytes_with_nul(w.as_ptr().cast_const())).ok()
+        }))
+    }
 }
 pub extern "C" fn sift_rs_b2_mops_vac_done(index: Option<&HostRel>) {
     let Some(index) = index else { return };

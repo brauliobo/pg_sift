@@ -56,17 +56,17 @@ pub unsafe extern "C" fn sift_recycle(index: *mut HostRel) -> c_int {
         })
     }
 }
-pub unsafe extern "C" fn sift_dirchain_read(
-    index: *mut HostRel,
+pub extern "C" fn sift_dirchain_read(
+    index: &HostRel,
     root: u32,
     version: u64,
     room: c_int,
-    segs: *mut *mut CSiftSegEntry,
-    chain: *mut CSiftDirChain,
+    segs: &mut *mut CSiftSegEntry,
+    chain: &mut CSiftDirChain,
 ) -> c_int {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, 0, |n| {
-            let read = read_directory_chain(&*index, root, version, None)?;
+        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0, |n| {
+            let read = read_directory_chain(index, root, version, None)?;
             let cx = sift_pg_base::pg::McxtRef::from_raw(sift_pg_base::pg::mcxt_current());
             let (entries, output) = fill_c_chain_outputs(cx, root, room, &read)?;
             *n = entries.len() as i32;
@@ -76,13 +76,11 @@ pub unsafe extern "C" fn sift_dirchain_read(
         })
     }
 }
-pub unsafe extern "C" fn sift_dirchain_parts(chain: *const CSiftDirChain, parts: *mut *mut CSiftDirPart) -> c_int {
-    if chain.is_null() || parts.is_null() {
+pub extern "C" fn sift_dirchain_parts(chain: Option<&CSiftDirChain>, parts: Option<&mut *mut CSiftDirPart>) -> c_int {
+    let (Some(c), Some(parts)) = (chain, parts) else {
         return 0;
-    }
-    // SAFETY: caller passes a live `CSiftDirChain` and writable `parts` output pointer.
+    };
     unsafe {
-        let c = &*chain;
         let leaves = sift_pg_base::guard::opt_slice(c.leaf.map_or(ptr::null(), |p| p.as_ptr()), c.nleaves as usize);
         let entries = sift_rs_f1_dirchain_parts(leaves);
         let bytes = entries.len().max(1) * core::mem::size_of::<CSiftDirPart>();

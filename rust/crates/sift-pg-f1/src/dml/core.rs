@@ -78,12 +78,7 @@ extern "C" fn link_wb_cb(c: &PageBytes, n: &mut PageBytes, h: &mut PageBytes, l:
     l.vblock = l.header.push(h, u32_at(c, SIFT_PAGE_DATA_OFFSET));
     init_data_page_rs(n, l.vblock, l.flags);
 }
-extern "C" fn link_tail_cb(
-    _c: Option<&PageBytes>,
-    n: &mut PageBytes,
-    _h: Option<&PageBytes>,
-    _arg: Option<&WbLink>,
-) {
+extern "C" fn link_tail_cb(_c: Option<&PageBytes>, n: &mut PageBytes, _h: Option<&PageBytes>, _arg: Option<&WbLink>) {
     init_data_page_rs(n, 0, SIFT_TBL_PAGE_OVFDATA | SIFT_TBL_PAGE_TAIL);
 }
 #[inline]
@@ -93,8 +88,8 @@ pub(crate) fn dir_pressure_rs(st: &F1TblRel) -> bool {
 pub(crate) fn ensure_init_rs(rel: &HostRel) -> Result<(), SiftError> {
     let rel_ptr = rel.as_ptr();
     let st = tbl_rel(rel)?;
-    // SAFETY: `st.dir` points to a live directory snapshot.
-    if st.initialized.get() && !unsafe { sift_tomb_find_seg(st.directory().as_ptr().cast()) }.is_null() {
+    let has_tomb = |st: &F1TblRel| !unsafe { sift_tomb_find_seg(st.directory().as_ptr().cast()) }.is_null();
+    if st.initialized.get() && has_tomb(st) {
         return Ok(());
     }
     if (crate::table::f2::pg::blocks(rel_ptr)? as u64) <= u64::from(SIFT_DIRECTORY_BLKNO) {
@@ -113,14 +108,14 @@ pub(crate) fn ensure_init_rs(rel: &HostRel) -> Result<(), SiftError> {
     }
     refresh(rel, st)?;
     // SAFETY: `st.dir` is live after `refresh`.
-    if unsafe { sift_tomb_find_seg(st.directory().as_ptr().cast()) }.is_null() {
+    if !has_tomb(st) {
         #[cfg(feature = "testing")]
         crate::table::f2::pg::test_gate(sift_tbl_init_gate)?;
         crate::table::f2::pg::lock_page(rel_ptr, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
         let res = (|| -> Result<(), SiftError> {
             st.reload_dir(rel);
             // SAFETY: `st.dir` is live after `reload_dir`.
-            if unsafe { sift_tomb_find_seg(st.directory().as_ptr().cast()) }.is_null() {
+            if !has_tomb(st) {
                 let mut tb = CSiftSegEntry::default();
                 crate::table::f2::pg::tomb_segment(rel_ptr, (&raw mut tb).cast(), 0, SIFT_SEG_WBUF_OPEN as i32)?;
                 update_dir(rel, 1, |dir| {

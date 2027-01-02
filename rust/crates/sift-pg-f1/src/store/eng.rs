@@ -469,7 +469,7 @@ pub extern "C" fn sift_f1_rel_open(relid: u32, is_table: bool) -> SiftF1RelC {
         })
     }
 }
-pub unsafe extern "C" fn sift_f1_rel_close(r: *const SiftF1RelC) {
+pub extern "C" fn sift_f1_rel_close(r: &SiftF1RelC) {
     unsafe {
         let pair = *r;
         if pair.heap != pair.rel {

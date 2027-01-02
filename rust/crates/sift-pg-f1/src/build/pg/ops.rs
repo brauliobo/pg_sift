@@ -354,20 +354,19 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
 pub extern "C" fn sift_col_ambuildphasename(phase: i64) -> *mut c_char {
     sift_rs_col_ambuildphasename(phase).map_or(ptr::null_mut(), |name| name.as_ptr().cast_mut())
 }
-pub unsafe extern "C" fn sift_col_ambuild(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+pub extern "C" fn sift_col_ambuild(
+    heap: &HostRel,
+    index: &HostRel,
+    info: &sift_abi::PgIndexInfo,
 ) -> *mut IndexBuildResult {
     let mut out = ptr::null_mut();
     unsafe {
         let outer = build_env_info().col_building;
         pg_global::result(|| {
             use sift_pg_base::pg::RelFields;
-            let index = &*index;
             pg::col_ambuild(index.oid());
             let result =
-                sift_pg_base::pg::pg_try_call(|| crate::build::driver::ambuild_impl(&*heap, index, &*info)).flatten();
+                sift_pg_base::pg::pg_try_call(|| crate::build::driver::ambuild_impl(heap, index, info)).flatten();
             pg::col_ambuild(outer);
             out = result?.as_ptr();
             Ok(())
@@ -375,11 +374,11 @@ pub unsafe extern "C" fn sift_col_ambuild(
     }
     out.cast()
 }
-pub unsafe extern "C" fn sift_col_ambuildempty(index: *mut HostRel) {
-    unsafe { pg_global::result(|| sift_r3_bld_init_meta(&*index, true)) };
+pub extern "C" fn sift_col_ambuildempty(index: &HostRel) {
+    unsafe { pg_global::result(|| sift_r3_bld_init_meta(index, true)) };
 }
-pub unsafe extern "C" fn sift_scope_refuse(
-    what: *const c_char,
+pub extern "C" fn sift_scope_refuse(
+    what: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
     limit: f64,
     entries: u64,
     rows: u64,
@@ -390,7 +389,7 @@ pub unsafe extern "C" fn sift_scope_refuse(
     unsafe {
         pg_global::result(|| {
             sift_rs_scope_refuse(
-                sift_pg_base::guard::cstr_or_empty(what),
+                sift_pg_base::guard::cstr_or_empty(what.map_or(ptr::null(), |p| p.as_ptr().cast_const())),
                 limit,
                 entries,
                 rows,

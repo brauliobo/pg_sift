@@ -582,8 +582,10 @@ pub extern "C" fn sift_col_f1_verify(fcinfo: &sift_abi::HostCallInfo) -> u64 {
     }
     0
 }
-pub unsafe extern "C" fn sift_col_f1_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
+pub extern "C" fn sift_col_f1_check(ck: Option<PgRef<'_, c_void>>, indexoid: u32, heapallindexed: bool) {
     unsafe {
-        pg_global::result(|| verify_open_and_run(PgRef::from_raw(ck.cast()), indexoid, heapallindexed));
+        pg_global::result(|| {
+            verify_open_and_run(ck.and_then(|p| PgRef::from_raw(p.as_ptr().cast())), indexoid, heapallindexed)
+        });
     }
 }

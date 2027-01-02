@@ -114,10 +114,10 @@ pub(crate) fn scan_begin_pg_try(scan: &HostIndexScan, so: &mut AmScan, lazy: boo
         let mut keys = SiftKeyRangeC::new_zeroed();
         let bounded = sat
             && sift_col_key_range(
-                idx.as_ptr(),
-                so.preds.as_mut_ptr().cast(),
+                idx,
+                sift_pg_base::pg::borrow::PgRef::from_raw(so.preds.as_mut_ptr().cast()),
                 so.preds.len() as c_int,
-                (&raw mut keys).cast(),
+                Some(&mut *(&raw mut keys).cast()),
             );
         am_scan_source(so, idx, snap, flags, bounded.then_some(&keys))?;
         if sat {

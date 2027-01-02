@@ -92,16 +92,17 @@ fn rewrite_dv_inner(
         return drain_and_publish(rel, t, &old2, &fresh, &built, kept);
     }
 }
-pub unsafe extern "C" fn sift_tomb_rewrite_dv(
-    rel: *mut sift_abi::HostRel,
-    t: *mut CSiftTombLog,
+pub extern "C" fn sift_tomb_rewrite_dv(
+    rel: &sift_abi::HostRel,
+    t: &mut CSiftTombLog,
     keep: TombKeepFn,
     keep_dv: Option<TombKeepDvFn>,
-    arg: *mut c_void,
+    arg: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) -> u64 {
+    let arg = arg.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
     unsafe {
-        pg_result_out(rel, 0, |out| {
-            *out = rewrite_dv_inner(&*rel, &mut *t, |record| {
+        pg_result_out(rel.as_ptr(), 0, |out| {
+            *out = rewrite_dv_inner(rel, t, |record| {
                 let a = pg_leaf!(StoreCallback;
                     n0: 8, n1: record.len() as u32, p0: keep as *mut u8,
                     p1: keep_dv.map_or(ptr::null_mut(), |f| f as *mut u8), p2: record.as_mut_ptr(), p3: arg
@@ -113,11 +114,11 @@ pub unsafe extern "C" fn sift_tomb_rewrite_dv(
         })
     }
 }
-pub unsafe extern "C" fn sift_tomb_rewrite(
-    rel: *mut sift_abi::HostRel,
-    t: *mut CSiftTombLog,
+pub extern "C" fn sift_tomb_rewrite(
+    rel: &sift_abi::HostRel,
+    t: &mut CSiftTombLog,
     keep: TombKeepFn,
-    arg: *mut c_void,
+    arg: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) -> u64 {
-    unsafe { sift_tomb_rewrite_dv(rel, t, keep, None, arg) }
+    sift_tomb_rewrite_dv(rel, t, keep, None, arg)
 }

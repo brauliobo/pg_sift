@@ -605,9 +605,10 @@ pub(super) fn read_directory(index: &HostRel, col_dir: bool) -> Result<WorkerDir
         let mq = pg::maint_requested_at(snap.cast());
         let (hw, sb_blk, last_sh) = (mq.1 as u32, mq.2 as u32, mq.3);
         let sbc = sift_pg_core::sys::crt::misc::sift_shrink_block_name(sb_blk);
+        let blocked_name = if sbc.is_null() { c"" } else { CStr::from_ptr(sbc) };
         Ok(WorkerDirectory {
             snapshot,
-            blocked_name: CStr::from_ptr(sbc),
+            blocked_name,
             schema: ptr::NonNull::new(sc_ptr),
             nsegs,
             nblocks: i64::from(nblocks),

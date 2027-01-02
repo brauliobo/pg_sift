@@ -78,10 +78,7 @@ pub fn col_pre_stats_impl(index: &HostRel, scope: bool) -> Result<&SiftColPreSta
         Ok(pre_ptr.as_ref())
     }
 }
-fn col_index_meta_impl(
-    index: &HostRel,
-    memo: Option<&mut SiftColLeafMemoC>,
-) -> Result<MetaMemoEntry, SiftError> {
+fn col_index_meta_impl(index: &HostRel, memo: Option<&mut SiftColLeafMemoC>) -> Result<MetaMemoEntry, SiftError> {
     let mut plan = 0;
     let cx =
         NonNull::new(unsafe { crate::col::am::tramps_c::sift_col_plan_memo(&mut plan).cast::<sift_abi::HostMemCtx>() });
@@ -120,24 +117,20 @@ fn col_index_meta_impl(
     }
     Ok(entry)
 }
-pub unsafe extern "C" fn sift_col_leaf_stats(index: *mut HostRel, scope: bool) -> *const SiftColLeafStatsC {
+pub extern "C" fn sift_col_leaf_stats(index: &HostRel, scope: bool) -> *const SiftColLeafStatsC {
     cache_value(|| {
-        let (ls0, _, ls1, _) = leaf_cache_entry(unsafe { &*index }, None)?;
+        let (ls0, _, ls1, _) = leaf_cache_entry(index, None)?;
         Ok(if scope { ls1 } else { ls0 })
     })
 }
-pub unsafe extern "C" fn sift_col_zones(index: *mut HostRel, scope: bool) -> *const c_void {
+pub extern "C" fn sift_col_zones(index: &HostRel, scope: bool) -> *const c_void {
     cache_value(|| {
-        let (_, z0, _, z1) = leaf_cache_entry(unsafe { &*index }, None)?;
+        let (_, z0, _, z1) = leaf_cache_entry(index, None)?;
         Ok(if scope { z1 } else { z0 })
     })
 }
-pub unsafe extern "C" fn sift_col_index_meta(index: *mut HostRel, memo: *mut SiftColLeafMemoC) -> *mut c_void {
-    unsafe {
-        cache_value(|| {
-            col_index_meta_impl(&*index, memo.as_mut()).map(|p| p.meta.map_or(ptr::null_mut(), NonNull::as_ptr))
-        })
-    }
+pub extern "C" fn sift_col_index_meta(index: &HostRel, memo: Option<&mut SiftColLeafMemoC>) -> *mut c_void {
+    cache_value(|| col_index_meta_impl(index, memo).map(|p| p.meta.map_or(ptr::null_mut(), NonNull::as_ptr)))
 }
 #[cfg(feature = "testing")]
 pub fn col_leaf_fold_check_impl(index: &HostRel) -> Result<(c_int, c_int, bool), SiftError> {

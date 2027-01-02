@@ -63,8 +63,8 @@ pub fn sift_col_heap_sbs(src: &SiftColSourceC) -> u32 {
     src.heap_sbs
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_source_meta(src: *const SiftColSourceC) -> *const SiftMetaPageData {
-    unsafe { (&raw const (*(*src).dir).meta).cast() }
+pub extern "C" fn sift_col_source_meta(src: &SiftColSourceC) -> *const SiftMetaPageData {
+    unsafe { (&raw const (*src.dir).meta).cast() }
 }
 pub fn sift_col_counters(src: &sift_abi::HostColSource) -> SiftColCountersC {
     let mut counters = unsafe { (*ptr::from_ref(src).cast::<SiftColSourceC>()).cnt };

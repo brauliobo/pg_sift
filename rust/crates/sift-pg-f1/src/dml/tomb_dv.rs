@@ -129,10 +129,14 @@ pub fn sift_dv_rekey_slots(slots: &mut [CSiftTomb], generation: u64, part: u32) 
         }
     }
 }
-pub unsafe extern "C" fn sift_dv_decode(e: *const CSiftTomb, nslots: u32, r: *mut CSiftDvRec) {
-    // SAFETY: the caller passes `nslots` slots and room for one record, or null.
-    let (slots, out) = unsafe { (crate::guard::opt_slice(e, nslots as usize), r.as_mut()) };
-    if let Some(out) = out {
+pub extern "C" fn sift_dv_decode(
+    e: Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftTomb>>,
+    nslots: u32,
+    r: Option<&mut CSiftDvRec>,
+) {
+    let slots =
+        unsafe { crate::guard::opt_slice(e.map_or(core::ptr::null(), |p| p.as_ptr().cast_const()), nslots as usize) };
+    if let Some(out) = r {
         dv_decode_slots(slots, out);
     }
 }

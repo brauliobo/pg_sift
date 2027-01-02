@@ -13,6 +13,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftIndexStats;
 use sift_abi::{HostCallInfo, HostRel};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::sys::pg::IndexBulkDeleteResult;
@@ -57,14 +58,14 @@ pub extern "C" fn sift_col_fold_tick(index: &HostRel) -> bool {
 pub extern "C" fn sift_col_ambulkdelete(
     info: &mut sift_pg_base::sys::pg::IndexVacuumInfo,
     stats: Option<&mut IndexBulkDeleteResult>,
-    cb: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
-    st: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+    cb: Option<PgRef<'_, c_void>>,
+    st: Option<PgRef<'_, c_void>>,
 ) -> *mut IndexBulkDeleteResult {
     unsafe {
         let info = ptr::from_mut(info);
         let stats = stats.map_or(ptr::null_mut(), ptr::from_mut);
-        let cb = cb.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
-        let st = st.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+        let cb = cb.map_or(ptr::null_mut(), PgRef::as_ptr);
+        let st = st.map_or(ptr::null_mut(), PgRef::as_ptr);
         pg_global::result_out(ptr::null_mut(), |out| {
             let index = *info.cast::<*mut c_void>();
             if sift_pg_base::sys::pg_ivinfo_report_progress(info.cast()) {

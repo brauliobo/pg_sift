@@ -7,11 +7,7 @@ use crate::store::ops::{
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::pg_entry;
 use sift_pg_base::pg_leaf;
-pub fn sift_dir_publish(
-    index: &sift_abi::HostRel,
-    chg: &CSiftDirChange,
-    wt: Option<&sift_abi::HostWriteTarget>,
-) {
+pub fn sift_dir_publish(index: &sift_abi::HostRel, chg: &CSiftDirChange, wt: Option<&sift_abi::HostWriteTarget>) {
     unsafe { pg_result(index.as_ptr(), || crate::store::upd_run::try_store_update(index, chg, None, true, wt)) };
 }
 #[unsafe(no_mangle)]
@@ -107,16 +103,18 @@ pub unsafe extern "C" fn sift_dir_free(snap: *mut CSiftDirSnapshot) {
         }
     }
 }
-pub unsafe extern "C" fn sift_freelist_walk(
-    index: *mut sift_abi::HostRel,
+pub extern "C" fn sift_freelist_walk(
+    index: &sift_abi::HostRel,
     metabuf: i32,
-    visit: *const c_void,
-    arg: *mut c_void,
+    visit: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+    arg: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) {
     unsafe {
-        pg_result(index, || {
-            try_freelist_walk(&*index, metabuf, |blk, fl, _| {
-                Ok(pg_leaf!(StoreCallback; n0: 12, n1: blk, p0: visit.cast_mut(), p1: fl.as_ptr().cast_mut(), p2: arg)
+        let visit = visit.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+        let arg = arg.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+        pg_result(index.as_ptr(), || {
+            try_freelist_walk(index, metabuf, |blk, fl, _| {
+                Ok(pg_leaf!(StoreCallback; n0: 12, n1: blk, p0: visit, p1: fl.as_ptr().cast_mut(), p2: arg)
                     .try_run()?
                     .b0)
             })

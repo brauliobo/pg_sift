@@ -8,11 +8,12 @@ use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
 use sift_abi::handles::SiftDirSnapshot;
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub extern "C" fn sift_tomb_init(
     t: &mut CSiftTombLog,
-    cxt: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>>,
-    dir: Option<sift_pg_base::pg::borrow::PgRef<'_, *mut SiftDirSnapshot>>,
+    cxt: Option<PgRef<'_, sift_abi::HostMemCtx>>,
+    dir: Option<PgRef<'_, *mut SiftDirSnapshot>>,
 ) {
     t.cxt = cxt.and_then(|p| core::ptr::NonNull::new(p.as_ptr()));
     t.dir = dir.and_then(|p| core::ptr::NonNull::new(p.as_ptr().cast()));
@@ -142,7 +143,7 @@ pub extern "C" fn sift_tomb_new_segment(rel: &sift_abi::HostRel, kind: u32, form
 }
 pub extern "C" fn sift_tomb_edit(
     a: &CSiftTombAppend,
-    ents: sift_pg_base::pg::borrow::PgRef<'_, CSiftTomb>,
+    ents: PgRef<'_, CSiftTomb>,
     ed: &mut sift_abi::handles::SiftPageEdit,
 ) {
     unsafe {
@@ -197,17 +198,14 @@ pub extern "C" fn sift_tomb_release_update(rel: &sift_abi::HostRel, a: &CSiftTom
 pub extern "C" fn sift_tomb_append_many(
     rel: &sift_abi::HostRel,
     tl: &mut CSiftTombLog,
-    ents: Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftTomb>>,
+    ents: Option<PgRef<'_, CSiftTomb>>,
     n: c_int,
 ) {
     unsafe {
         pg_result(rel.as_ptr(), || {
             let seg = tomb_lock_seg_rs(rel, tl)?;
             let hint = if tl.append_gen == seg.generation { tl.append_tail } else { INVALID_BLOCK_NUMBER };
-            let entries = crate::guard::opt_slice(
-                ents.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr).cast_const(),
-                n as usize,
-            );
+            let entries = crate::guard::opt_slice(ents.map_or(ptr::null_mut(), PgRef::as_ptr).cast_const(), n as usize);
             let res = tomb_append_seg_rs(rel, Some(tl), &seg, hint, entries);
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             tl.append_tail = res?;
@@ -228,5 +226,5 @@ pub extern "C" fn sift_tomb_append(
     succ: u64,
 ) {
     let e = CSiftTomb { key, succ, xid, cid, kind: kind as u16, flags, seq: 0 };
-    sift_tomb_append_many(rel, t, unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(&e) }, 1);
+    sift_tomb_append_many(rel, t, unsafe { PgRef::from_raw(&e) }, 1);
 }
