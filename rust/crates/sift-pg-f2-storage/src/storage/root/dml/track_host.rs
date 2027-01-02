@@ -384,6 +384,7 @@ pub(super) unsafe fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result
             BusyGuard { ctx: ctx_ptr, entry, mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(cur_cx.cast())) };
         let ctx = &mut *ctx_ptr;
         if ctx.generation == 0 {
+            crate::f2::manifest::core_f2_wrap::sift_f2_pg_point(c"sift-col-track-origin")?;
             let lc = sift_pg_base::guard::host_out(leaf::RootLiveTarget::default(), |output, eb| {
                 leaf::f2r_live_target(entry_index, output, eb)
             })?;

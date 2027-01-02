@@ -252,13 +252,17 @@ typedef struct RootCopyTarget {
 	bool	 copy;
 	bool	 skip;
 } RootCopyTarget;
+/*
+ * No validity test: a writer that resolved its trigger to the origin may look here before or after the swap of REINDEX
+ * CONCURRENTLY flipped indisvalid. The live, ready index with the trigger's copy mark is the copy before the swap, the promoted
+ * index after it (so the swap must not clear the mark), or a retired one, which PostgreSQL itself still inserts into.
+ */
 SiftStatus f2r_copy_target(Oid oid, RootCopyTarget *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if (!get_index_isvalid(oid) && get_rel_relam(oid) == sift_catalog()->col_am && sift_col_track_index_live(oid)) {
+		if (get_rel_relam(oid) == sift_catalog()->col_am && sift_col_track_index_live(oid)) {
 			Relation cr = try_relation_open(oid, RowExclusiveLock);
 			if (cr) {
 				out->idx = cr;
-				out->copy = cr->rd_index->indislive && cr->rd_index->indisready &&
-							!cr->rd_index->indisvalid;
+				out->copy = cr->rd_index->indislive && cr->rd_index->indisready;
 				out->skip = sift_quarantine_skips(cr, SIFT_SKIP_WRITE);
 			}
 		}

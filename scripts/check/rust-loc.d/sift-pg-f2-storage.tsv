@@ -1,4 +1,4 @@
-165353
+165365
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -26,3 +26,4 @@
 +9	bug fix: empty sections and a missing chunk reference no longer stop the process
 +1	bug fix: avoid repeated schema walks for groups that fit
 +1	bug fix: read granule limits once per part during builds
++12	col: check: report rows the index shows and the table does not have

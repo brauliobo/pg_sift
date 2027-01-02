@@ -212,6 +212,9 @@ pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
             reclaim_rel(index, false, false)?;
         }
         tail_shrink(index, false)?;
+        if info.ii_Concurrent {
+            crate::f2::manifest::core_f2_wrap::sift_f2_pg_point(c"sift-col-index-build-done")?;
+        }
         finish_index(heap, index, info.ii_Concurrent, res_in, start, choices)?;
         if !info.ii_Concurrent {
             request_derived(index, BaseChange::REBUILT)?;

@@ -386,6 +386,7 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
+            crate::f2::manifest::core_f2_wrap::sift_f2_pg_point(c"sift-col-validate")?;
             let before = sift_r3_val_snapshot_usage();
             let budget = sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 1, 1);
             let reference = sift_r3_val_est_snap_space(snapshot);
@@ -465,6 +466,7 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
             }
             scope_free(plan_ptr.cast());
             sift_r3_val_ins_end(ins)?;
+            crate::f2::manifest::core_f2_wrap::sift_f2_pg_point(c"sift-col-validate-done")?;
             *out_blocks = worker_blocks;
             Ok(())
         })
