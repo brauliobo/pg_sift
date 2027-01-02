@@ -118,7 +118,7 @@ fn find_our_errctx<T>(mut visit: impl FnMut(&mut CErrCtx) -> Option<T>) -> Optio
         None
     }
 }
-pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
+pub extern "C" fn sift_errctx_freeze(owner: *const c_void) {
     find_our_errctx::<()>(|ctx| {
         if ctx.name[0] == 0 {
             ctx.what = describe_into(ctx.relid, &mut ctx.name).as_ptr();
@@ -131,7 +131,7 @@ pub extern "C" fn sift_errctx_frozen_name(relid: u32) -> *const c_char {
     find_our_errctx(|ctx| (ctx.name[0] != 0 && ctx.relid == relid).then(|| ctx.name.as_ptr()))
         .unwrap_or(core::ptr::null())
 }
-pub unsafe extern "C" fn sift_errctx_thaw(owner: *const c_void) {
+pub extern "C" fn sift_errctx_thaw(owner: *const c_void) {
     find_our_errctx::<()>(|ctx| {
         if ctx.owner == owner {
             ctx.name[0] = 0;
@@ -158,10 +158,8 @@ fn extension_of(rel: &HostRel) -> HeavyLock {
     HeavyLock::extension(rel.lock_id())
 }
 pub(crate) fn sift_rs_r3_extension_prepare(rel: &HostRel) -> Result<(), SiftError> {
-    unsafe {
-        sift_errctx_freeze(rel.as_ptr().cast_const().cast());
-        sift_r3_host_catalog_prime()
-    }
+    sift_errctx_freeze(rel.as_ptr().cast_const().cast());
+    sift_r3_host_catalog_prime()
 }
 pub unsafe fn sift_rs_r3_extension_lock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     let res: Result<(), SiftError> = (|| {

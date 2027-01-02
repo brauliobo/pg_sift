@@ -324,17 +324,17 @@ pub unsafe extern "C" fn sift_cc_close(c: *mut SiftCc) {
         sift_host_free(c);
     }
 }
-pub unsafe extern "C" fn sift_cc_kind(c: *const SiftCc) -> i32 {
-    unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.kind() as i32) }
+pub extern "C" fn sift_cc_kind(c: Option<&SiftCc>) -> i32 {
+    property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.kind() as i32)
 }
-pub unsafe extern "C" fn sift_cc_nrows(c: *const SiftCc) -> u32 {
-    unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.nrows()) }
+pub extern "C" fn sift_cc_nrows(c: Option<&SiftCc>) -> u32 {
+    property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.nrows())
 }
-pub unsafe extern "C" fn sift_cc_min(c: *const SiftCc) -> i64 {
-    unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.min()) }
+pub extern "C" fn sift_cc_min(c: Option<&SiftCc>) -> i64 {
+    property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.min())
 }
-pub unsafe extern "C" fn sift_cc_max(c: *const SiftCc) -> i64 {
-    unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.max()) }
+pub extern "C" fn sift_cc_max(c: Option<&SiftCc>) -> i64 {
+    property(c.map(|c| unsafe { &*ptr::from_ref(c).cast::<CSiftCc>() }), |h| h.chunk.max())
 }
 pub unsafe extern "C" fn sift_cc_tag(c: *const SiftCc) -> u8 {
     unsafe { property(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.tag() as u8) }

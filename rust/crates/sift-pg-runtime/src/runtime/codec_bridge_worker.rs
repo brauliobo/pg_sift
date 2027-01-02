@@ -110,15 +110,19 @@ pub unsafe extern "C" fn sift_cc_decode_sel_a(
         output(sift_pg_base::view::counted_mut(dst.cast(), m as usize)),
     ))
 }
-pub unsafe extern "C" fn sift_cc_get_a(
-    a: *mut CShmArena,
-    err: *mut CShmErr,
-    c: *const SiftCc,
+pub extern "C" fn sift_cc_get_a(
+    a: Option<&mut CShmArena>,
+    err: Option<&mut CShmErr>,
+    c: Option<&SiftCc>,
     row: u32,
-    key: *mut i64,
+    key: Option<&mut i64>,
 ) -> bool {
-    cc_in_worker!(a, err, c, |h| {
-        sift_pg_base::guard::write_opt(key, h.chunk.get(row)?);
+    let (Some(a), Some(err)) = (a, err) else { return false };
+    let chunk = c.map(|c| unsafe { &*core::ptr::from_ref(c).cast::<CSiftCc>() });
+    decode_in_worker(a, err, chunk, |h| {
+        if let Some(key) = key {
+            *key = h.chunk.get(row)?;
+        }
         Ok(())
     })
 }

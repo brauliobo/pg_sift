@@ -188,7 +188,9 @@ pub unsafe fn sift_memtrack_note(t_ptr: *mut c_void, used: usize) {
     let name = (!t.name.is_null()).then(|| unsafe { CStr::from_ptr(t.name) });
     note_tree_rs(name, unsafe { t.root_cx.as_ref() }, used, t.budget, false);
 }
-pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
+pub extern "C" fn sift_mem_assert_sample(t_ptr: Option<&HostMemTracker>) {
+    let Some(t_ptr) = t_ptr else { return };
+    let t_raw = core::ptr::from_ref(t_ptr).cast_mut();
     let check_on = unsafe { *sift_core_test_guc_var(49).cast::<bool>() };
     if !check_on {
         return;
@@ -196,8 +198,8 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
     let scale = unsafe { sift_core_test_guc_var(118).cast::<f64>().read_unaligned() };
     unsafe {
         pg_global::result(|| {
-            let used = sift_mem_used(t_ptr.cast());
-            let t = &*t_ptr.cast::<CMemTracker>();
+            let used = sift_mem_used(t_raw.cast());
+            let t = &*t_raw.cast::<CMemTracker>();
             let tname = sift_pg_base::guard::cstr_or_empty(t.name);
             let limit = assert_limit_bytes(tname, t.budget as u64, scale) as usize;
             if used > limit {
@@ -230,7 +232,7 @@ pub unsafe extern "C" fn sift_mem_assert_within(t_ptr: *mut HostMemTracker) {
             }
             Ok(())
         });
-        sift_mem_assert_sample(t_ptr);
+        sift_mem_assert_sample(t_ptr.as_ref());
     }
 }
 pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {

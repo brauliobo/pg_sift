@@ -214,9 +214,9 @@ unsafe extern "C" fn release_grant_cb(arg: *mut c_void) {
         grant.held = 0;
     }
 }
-pub(crate) unsafe fn sift_rs_r3_mem_commit(
-    grant: *mut CMemGrant,
-    cx: *mut sift_abi::HostMemCtx,
+pub(crate) fn sift_rs_r3_mem_commit(
+    g: &mut CMemGrant,
+    cx: Option<&sift_abi::HostMemCtx>,
     bytes: usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -225,11 +225,12 @@ pub(crate) unsafe fn sift_rs_r3_mem_commit(
         if max_srv == 0 {
             return SiftStatus::Ok;
         }
-        let g = &mut *grant;
+        let cx_ptr = cx.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
         if g.cleanup.func.is_none() {
+            let grant_ptr = core::ptr::from_mut(g).cast();
             g.cleanup =
-                CMemContextCallback { func: Some(release_grant_cb), arg: grant.cast(), next: core::ptr::null_mut() };
-            crate::crt::host::pg_syms::MemoryContextRegisterResetCallback(cx, (&raw mut g.cleanup).cast());
+                CMemContextCallback { func: Some(release_grant_cb), arg: grant_ptr, next: core::ptr::null_mut() };
+            crate::crt::host::pg_syms::MemoryContextRegisterResetCallback(cx_ptr, (&raw mut g.cleanup).cast());
         }
         if bytes < g.held {
             sift_shm_mem_release(g.held - bytes);

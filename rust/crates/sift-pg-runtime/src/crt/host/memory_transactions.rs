@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_mem_init(
     }
 }
 pub unsafe extern "C" fn sift_mem_commit(grant: *mut CMemGrant, cx: *mut HostMemCtx, bytes: usize) {
-    unsafe { pg_global::call(|eb| sift_rs_r3_mem_commit(grant, cx, bytes, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_r3_mem_commit(&mut *grant, cx.as_ref(), bytes, eb)) };
 }
 pub unsafe extern "C" fn sift_mem_alloc(
     t: *mut CMemTracker,
@@ -195,10 +195,11 @@ pub unsafe extern "C" fn sift_extend_zeroed_to_bas(rel: *mut HostRel, nblocks: u
         })
     }
 }
-pub unsafe extern "C" fn sift_extend_zeroed_to(rel: *mut HostRel, nblocks: u32) -> c_int {
+pub extern "C" fn sift_extend_zeroed_to(rel: Option<&HostRel>, nblocks: u32) -> c_int {
+    let Some(rel) = rel else { return 0 };
     unsafe {
-        pg_result_out(rel, 0, |out| {
-            *out = sift_rs_r3_extend_zeroed_to(&*rel, nblocks)?;
+        pg_result_out(rel.as_ptr(), 0, |out| {
+            *out = sift_rs_r3_extend_zeroed_to(rel, nblocks)?;
             Ok(())
         })
     }

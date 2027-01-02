@@ -89,20 +89,18 @@ fn rescan_one(relid: u32, is_derived: &mut bool) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(crate) unsafe extern "C" fn sift_crt_rescan_relation(
+pub(crate) extern "C" fn sift_crt_rescan_relation(
     relid: u32,
-    is_derived: *mut bool,
-    err: *mut SiftErrBuf,
+    is_derived: Option<&mut bool>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     let mut derived = false;
     let res = rescan_one(relid, &mut derived);
-    // SAFETY: C passes no flag or a writable one, and a writable error buffer.
-    unsafe {
-        if derived {
-            sift_pg_base::guard::write_opt(is_derived, true);
-        }
-        super::write_res(err, res)
+    if derived && let Some(flag) = is_derived {
+        *flag = true;
     }
+    let err_ptr = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
+    unsafe { super::write_res(err_ptr, res) }
 }
 pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
     candidate: *mut c_void,

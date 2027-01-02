@@ -84,10 +84,11 @@ pub(crate) fn sift_crt_struct_epoch_leave_loc(loc: &RelFileLocator) {
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_struct_epoch_release_hold(loc: *const RelFileLocator) {
-    if mapped_epoch_table().is_some_and(|table| table.active_count() != 0) {
-        // SAFETY: caller passes a live locator.
-        sift_crt_struct_epoch_leave_loc(unsafe { &*loc });
+pub(crate) extern "C" fn sift_crt_struct_epoch_release_hold(loc: Option<&RelFileLocator>) {
+    if let Some(loc) = loc
+        && mapped_epoch_table().is_some_and(|table| table.active_count() != 0)
+    {
+        sift_crt_struct_epoch_leave_loc(loc);
     }
 }
 

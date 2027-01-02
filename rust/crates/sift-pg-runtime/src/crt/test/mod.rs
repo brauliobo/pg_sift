@@ -248,13 +248,12 @@ pub unsafe extern "C" fn sift_rs_core_test_am_build(
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_core_test_am_buildempty(index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: AM buildempty entry passes live `index` and `err`.
-    unsafe {
-        match test::f1_dir::run_test_ambuildempty(&*index) {
-            Ok(()) => SiftStatus::Ok,
-            Err(e) => write_error(err, &e),
-        }
+pub extern "C" fn sift_rs_core_test_am_buildempty(index: Option<&HostRel>, err: Option<&mut SiftErrBuf>) -> SiftStatus {
+    let Some(index) = index else { return SiftStatus::Ok };
+    let err_ptr = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
+    match test::f1_dir::run_test_ambuildempty(index) {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { write_error(err_ptr, &e) },
     }
 }
 #[unsafe(no_mangle)]

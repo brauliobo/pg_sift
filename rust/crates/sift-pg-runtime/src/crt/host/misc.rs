@@ -128,16 +128,17 @@ pub(crate) fn sift_r3_host_census_log(line: &CStr) {
     unsafe { pg::sift_crt_pg_log_server(line.as_ptr().cast()) };
 }
 
-pub(crate) unsafe extern "C" fn sift_resource_identity(
+pub(crate) extern "C" fn sift_resource_identity(
     id: c_int,
-    schema: *mut usize,
-    identity: *mut usize,
+    schema: Option<&mut [usize; 2]>,
+    identity: Option<&mut [usize; 4]>,
 ) -> *const CSiftPhase {
+    let (Some(schema), Some(identity)) = (schema, identity) else { return ptr::null() };
     unsafe {
         pg_global::result_out(ptr::null(), |out| {
             let (version, named, phase) = resource_identity_inner(id)?;
-            schema.cast::<[usize; 2]>().write(version);
-            identity.cast::<[usize; 4]>().write(named);
+            *schema = version;
+            *identity = named;
             *out = ptr::from_ref(phase);
             Ok(())
         })
@@ -195,17 +196,20 @@ pub(crate) fn sift_crt_explain_print_refusals(es: &PgExplainState) -> Result<(),
             if es.is_text() {
                 for note in notes {
                     let mut line: [c_char; 512] = [0; 512];
+                    let opt_str = |p: *const c_char| (!p.is_null()).then(|| sift_pg_base::guard::cstr_or_empty(p));
                     sift_rs_r3_explain_format_refusal(
-                        note.candidate_oid != 0,
-                        note.candidate,
-                        note.candidate_name,
-                        note.candidate_am,
-                        note.cube_ordinal,
-                        note.coverage,
-                        note.linked_ratio,
-                        note.scan_cost,
-                        note.slug,
-                        note.reason,
+                        sift_maint::explain::FormatExplainRefusalArgs {
+                            has_oid: note.candidate_oid != 0,
+                            cand: sift_pg_base::guard::cstr_or_empty(note.candidate),
+                            candidate_name: opt_str(note.candidate_name),
+                            candidate_am: opt_str(note.candidate_am),
+                            cube_ordinal: note.cube_ordinal,
+                            coverage: note.coverage,
+                            linked_ratio: note.linked_ratio,
+                            scan_cost: note.scan_cost,
+                            slug: sift_pg_base::guard::cstr_or_empty(note.slug),
+                            reason: sift_pg_base::guard::cstr_or_empty(note.reason),
+                        },
                         &mut line,
                     );
                     es.text(c"Sift Refusal", CStr::from_ptr(line.as_ptr()))?;

@@ -299,10 +299,11 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         _ => Err(ct_err("unknown f1_store test id")),
     }
 }
-pub unsafe extern "C" fn sift_maint_relocate_test(rel: *mut sift_abi::HostRel, recut: u64) -> bool {
+pub extern "C" fn sift_maint_relocate_test(rel: Option<&sift_abi::HostRel>, recut: u64) -> bool {
+    let Some(rel) = rel else { return false };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |moved| {
-            *moved = crate::f1::store::space::relocate_test(&*rel, recut)?;
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |moved| {
+            *moved = crate::f1::store::space::relocate_test(rel, recut)?;
             Ok(())
         })
     }
