@@ -36,7 +36,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_par_worker(
     dsa: *mut sift_abi::PgDsaArea,
 ) {
     unsafe {
-        crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_fuse_par_worker(fuse_shm.cast(), &mut *sfs, dsa.cast()));
+        crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_fuse_par_worker(&mut *fuse_shm.cast(), &mut *sfs, dsa.cast()));
     }
 }
 pub unsafe extern "C" fn sift_f2_scope_fuse_par_cleanup(fuse_shm: *mut c_void, dsa: *mut sift_abi::PgDsaArea) {

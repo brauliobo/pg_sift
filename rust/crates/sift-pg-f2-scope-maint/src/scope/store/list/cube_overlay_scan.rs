@@ -6,6 +6,7 @@ use crate::scope::store::cfg::structs::{
 };
 use crate::scope::store::list::cube::{CSiftScopeListCubeGroup, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 use crate::scope::store::maps_rt::scale_time;
+use crate::scope::store::over::rowset::RowBufExt as _;
 use crate::scope::store::slot_abi::CGranViewWrap;
 use crate::scope::store::slot_meta_rt::sift_f2s_granule_gone;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
@@ -35,7 +36,7 @@ pub(super) fn mark_leaf(
 }
 
 crate::scope::store::pg::pg_safe_fns! {
-    pub(super) replacement_touches_list_cube(p: &CScopeParts, cfg: &CScopeCfgFull, grp: &CSiftScopeListCubeGroup,) -> bool => { if !p.has_replacements.get() { return false; } if p.patched_leaves.get().is_null() || !p.predicate.is_null() { return true; } let ncols = p.store().ncols; let is_patched = |leaf: i32| -> bool { leaf >= 0 && leaf < ncols && { *p.patched_leaves.get().add(leaf as usize) } }; is_patched(cfg.member_leaf) || is_patched(cfg.time_leaf) || is_patched(p.excl_leaf) || is_patched(i32::from(grp.parent_leaf)) || grp.str_leaf[..usize::from(grp.nstr)].iter().any(|&lf| is_patched(i32::from(lf))) || grp.val_leaf[..usize::from(grp.nval)].iter().any(|&lf| is_patched(i32::from(lf))) };
+    pub(super) replacement_touches_list_cube(p: &CScopeParts, cfg: &CScopeCfgFull, grp: &CSiftScopeListCubeGroup,) -> bool => { if !p.has_replacements.get() { return false; } if p.patched_leaves.get().is_null() || !p.predicate.is_null() { return true; } let patched = sift_pg_base::guard::opt_slice(p.patched_leaves.get(), p.store().ncols.max(0) as usize); let is_patched = |leaf: i32| -> bool { leaf >= 0 && patched.get(leaf as usize).copied().unwrap_or(false) }; is_patched(cfg.member_leaf) || is_patched(cfg.time_leaf) || is_patched(p.excl_leaf) || is_patched(i32::from(grp.parent_leaf)) || grp.str_leaf[..usize::from(grp.nstr)].iter().any(|&lf| is_patched(i32::from(lf))) || grp.val_leaf[..usize::from(grp.nval)].iter().any(|&lf| is_patched(i32::from(lf))) };
 }
 
 struct OpenedGranule {
@@ -335,10 +336,11 @@ impl<'a> GranScanCtx<'a> {
                     }
 
                     let dead_sl = sift_f2s_granule_gone(&*self.p_ptr, s, g);
+                    let excl = sift_pg_base::guard::opt_slice(og.rows.excluded, og.nr);
                     for r in 0..og.nr {
                         if og.mn[r]
                             || og.tn[r]
-                            || (!og.rows.excluded.is_null() && *og.rows.excluded.add(r) != 0)
+                            || (!excl.is_empty() && excl[r] != 0)
                             || (!dead_sl.is_empty() && dead_sl.binary_search(&(r as u16)).is_ok())
                             || probe_mems.binary_search(&og.mem[r]).is_err()
                         {
@@ -364,70 +366,54 @@ impl<'a> GranScanCtx<'a> {
     }
 }
 
-crate::scope::store::pg::pg_safe_fns! {
-    rowbuf_leaf_tagged(rb: &CRowBuf, leaf: usize, idx: usize) -> bool => { if rb.tag.is_null() { return false; } let tp = *rb.tag.add(leaf); !tp.is_null() && *tp.add(idx) != 0 };
-    rowbuf_leaf_is_null(rb: &CRowBuf, leaf: usize, idx: usize) -> bool => { let nl = *rb.isnull.add(leaf); !nl.is_null() && *nl.add(idx) };
-}
-
 pub(super) fn extract_rowbuf_fact<'a>(
-    rb_ptr: &CRowBuf,
+    rb: &'a CRowBuf,
     r: usize,
     grp: &CSiftScopeListCubeGroup,
     elem_strs: &mut Vec<[Option<&'a [u8]>; SIFT_SLC_MAX_STR]>,
     elem_vals: &mut Vec<[Option<f64>; SIFT_SLC_MAX_VAL]>,
 ) -> bool {
-    unsafe {
-        let rb = &*rb_ptr;
-        if r >= rb.n as usize {
-            return false;
-        }
-        let pl = usize::from(grp.parent_leaf);
-        if !sift_pg_rowbuf_is_group(core::ptr::from_ref(rb_ptr).cast(), pl as i32) || rowbuf_leaf_tagged(rb, pl, r) {
-            return false;
-        }
-        let es = *rb.estart.add(pl);
-        if es.is_null() {
-            return false;
-        }
-        let (e0, e1) = ((*es.add(r)) as usize, (*es.add(r + 1)) as usize);
-        elem_strs.clear();
-        elem_vals.clear();
-        for e in e0..e1 {
-            let mut s_row: [Option<&'a [u8]>; SIFT_SLC_MAX_STR] = [None; SIFT_SLC_MAX_STR];
-            for j in 0..usize::from(grp.nstr) {
-                let sl = usize::from(grp.str_leaf[j]);
-                if rowbuf_leaf_tagged(rb, sl, e) {
-                    return false;
-                }
-                if !rowbuf_leaf_is_null(rb, sl, e) {
-                    let len = *(*rb.slen.add(sl)).add(e) as usize;
-                    let ptr_b = *(*rb.s.add(sl)).add(e);
-                    s_row[j] = Some(if len == 0 || ptr_b.is_null() {
-                        &[][..]
-                    } else {
-                        sift_pg_base::guard::opt_slice(ptr_b.cast::<u8>(), len)
-                    });
-                }
-            }
-            let mut v_row: [Option<f64>; SIFT_SLC_MAX_VAL] = [None; SIFT_SLC_MAX_VAL];
-            for j in 0..usize::from(grp.nval) {
-                let vl = usize::from(grp.val_leaf[j]);
-                if rowbuf_leaf_tagged(rb, vl, e) {
-                    return false;
-                }
-                if !rowbuf_leaf_is_null(rb, vl, e) {
-                    v_row[j] = Some(if grp.val_is_float[j] != 0 {
-                        *(*rb.f.add(vl)).add(e)
-                    } else {
-                        *(*rb.i.add(vl)).add(e) as f64
-                    });
-                }
-            }
-            elem_strs.push(s_row);
-            elem_vals.push(v_row);
-        }
-        true
+    if r >= rb.n as usize {
+        return false;
     }
+    let pl = usize::from(grp.parent_leaf);
+    if !unsafe { sift_pg_rowbuf_is_group(core::ptr::from_ref(rb).cast(), pl as i32) }
+        || rb.col_tag_at(pl, r).is_some_and(|t| t != 0)
+    {
+        return false;
+    }
+    let es = rb.col_estart(pl);
+    if es.is_empty() {
+        return false;
+    }
+    let (e0, e1) = (es[r] as usize, es[r + 1] as usize);
+    elem_strs.clear();
+    elem_vals.clear();
+    for e in e0..e1 {
+        let mut s_row: [Option<&'a [u8]>; SIFT_SLC_MAX_STR] = [None; SIFT_SLC_MAX_STR];
+        for j in 0..usize::from(grp.nstr) {
+            let sl = usize::from(grp.str_leaf[j]);
+            if rb.col_tag_at(sl, e).is_some_and(|t| t != 0) {
+                return false;
+            }
+            if !rb.col_null_at(sl, e) {
+                s_row[j] = Some(rb.col_str_at(sl, e));
+            }
+        }
+        let mut v_row: [Option<f64>; SIFT_SLC_MAX_VAL] = [None; SIFT_SLC_MAX_VAL];
+        for j in 0..usize::from(grp.nval) {
+            let vl = usize::from(grp.val_leaf[j]);
+            if rb.col_tag_at(vl, e).is_some_and(|t| t != 0) {
+                return false;
+            }
+            if !rb.col_null_at(vl, e) {
+                v_row[j] = Some(if grp.val_is_float[j] != 0 { rb.col_f_at(vl, e) } else { rb.col_i_at(vl, e) as f64 });
+            }
+        }
+        elem_strs.push(s_row);
+        elem_vals.push(v_row);
+    }
+    true
 }
 
 crate::scope::store::pg::pg_safe_fns! {

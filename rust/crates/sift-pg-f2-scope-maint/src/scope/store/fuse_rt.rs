@@ -54,113 +54,108 @@ crate::scope::store::pg::pg_safe_fns! {
 pub(super) fn scope_file_name(ord: i32, who: i32) -> std::ffi::CString {
     sift_pg_base::cstr::cstring_lossy(format!("fscope.{ord}.{who}"))
 }
-pub(crate) unsafe fn open_sources(
+pub(crate) fn open_sources(
     h: &CFuseHdr,
     s: i32,
     files: Option<FileSetRef<'_>>,
-    local: *mut Option<SpillFile>,
+    mut local: Option<&mut [Option<SpillFile>]>,
     parts: &FuseParts<'_>,
     out: &mut CFuseParSrcs,
 ) -> Result<(), sift_host::SiftError> {
     let np = h.nparticipants.max(0) as usize;
     let st_p = h.max_participants as usize;
-    let lens = fuse_lens_ptr(h);
+    let nscopes = h.nscopes.max(0) as usize;
     *out = sift_pg_base::zero::FromZeros::new_zeroed();
     out.readers = host_palloc(np * size_of::<Spill>(), true)?.cast();
     out.metas = host_palloc(np * size_of::<SiftScopeMetaC>(), true)?.cast();
     out.src = host_palloc(np * size_of::<SiftScopeMergeSrcC>(), true)?.cast();
     out.meta_open = host_palloc(np, true)?.cast();
     unsafe {
-        let scope_ord = (*fuse_scopes_ptr(h).add(s as usize)).ord;
+        let scopes = sift_pg_base::guard::opt_slice(fuse_scopes_ptr(h), nscopes);
+        let lens = sift_pg_base::guard::opt_slice(fuse_lens_ptr(h), nscopes * st_p);
+        let readers = sift_pg_base::guard::opt_slice_mut(out.readers, np);
+        let metas = sift_pg_base::guard::opt_slice_mut(out.metas, np);
+        let srcs = sift_pg_base::guard::opt_slice_mut(out.src, np);
+        let meta_open = sift_pg_base::guard::opt_slice_mut(out.meta_open, np);
+        let scope_ord = scopes[s as usize].ord;
         for w in 0..np {
-            let dl = *lens.add((s as usize) * st_p + w);
+            let slot = (s as usize) * st_p + w;
+            let dl = lens[slot];
             if dl == 0 {
                 continue;
             }
             let i = out.nsrc as usize;
             let file = match files {
                 Some(files) => Some(SpillFile::open_in(files, &scope_file_name(scope_ord, w as i32))?),
-                None => (*local.add((s as usize) * st_p + w)).take(),
+                None => local.as_deref_mut().and_then(|l| l[slot].take()),
             };
             let file =
                 file.ok_or_else(|| sift_host::SiftError::invariant("scope fused build: a participant without a file"))?;
-            let reader = out.readers.add(i);
-            reader.write(Spill::for_file(
-                file,
-                sift_pg_base::pg::context(sift_pg_base::pg::externs::CurrentMemoryContext),
-            ));
+            ptr::write(
+                &mut readers[i],
+                Spill::for_file(file, sift_pg_base::pg::context(sift_pg_base::pg::externs::CurrentMemoryContext)),
+            );
             out.nsrc = (i + 1) as i32;
-            let reader = &mut *reader;
+            let reader = &mut readers[i];
             reader.open_finished(dl)?;
             let sec = Section::shared(reader, reader.raw_len());
-            if !sift_rs_f2a_scope_meta_open_range(out.metas.add(i), sec, 0)? {
+            if !sift_rs_f2a_scope_meta_open_range(&mut metas[i], sec, 0)? {
                 return sift_pg_invariant_fail(c"scope fused build: participant object does not open".as_ptr());
             }
-            *out.meta_open.add(i) = true;
-            parts.build_source(&*out.metas.add(i), &mut *out.src.add(i))?;
+            meta_open[i] = true;
+            parts.build_source(&metas[i], &mut srcs[i])?;
         }
     }
     Ok(())
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) close_sources(srcs: &mut CFuseParSrcs) -> Result<(), sift_host::SiftError> => { let mut res = Ok(()); for i in 0..srcs.nsrc.max(0) as usize { let source = &mut *srcs.src.add(i); sift_host_free(core::mem::replace(&mut source.part_gidx_map, ptr::null()).cast_mut()); if core::mem::take(&mut *srcs.meta_open.add(i)) { res = res.and(sift_rs_f2a_scope_meta_close(&mut *srcs.metas.add(i))); } (*srcs.readers.add(i)).close(); } srcs.nsrc = 0; res };
+    pub(crate) close_sources(srcs: &mut CFuseParSrcs) -> Result<(), sift_host::SiftError> => { let n = srcs.nsrc.max(0) as usize; let src_s = sift_pg_base::guard::opt_slice_mut(srcs.src, n); let open_s = sift_pg_base::guard::opt_slice_mut(srcs.meta_open, n); let metas_s = sift_pg_base::guard::opt_slice_mut(srcs.metas, n); let readers_s = sift_pg_base::guard::opt_slice_mut(srcs.readers, n); let mut res = Ok(()); for i in 0..n { sift_host_free(core::mem::replace(&mut src_s[i].part_gidx_map, ptr::null()).cast_mut()); if core::mem::take(&mut open_s[i]) { res = res.and(sift_rs_f2a_scope_meta_close(&mut metas_s[i])); } readers_s[i].close(); } srcs.nsrc = 0; res };
     fuse_finish_cx(srcs: &mut CFuseParSrcs, prev: sift_pg_base::pg::PgMcxtGuard, scx: &HostMemCtx, release_os: bool,) -> Result<(), sift_host::SiftError> => { let close_r = close_sources(srcs); drop(prev); let del_r = if release_os { sift_pg_mem_delete_release(scx.as_ptr()) } else { host_mcxt_delete(scx.as_ptr()) }; close_r.and(del_r) };
 }
-unsafe fn fuse_run_scopes(
-    h_ptr: *mut CFuseHdr,
-    sfs: &mut PgSharedFileSet,
-    dsa: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+fn fuse_run_scopes(h: &mut CFuseHdr, sfs: &mut PgSharedFileSet, dsa: *mut c_void) -> Result<(), sift_host::SiftError> {
+    let h_ptr = ptr::from_mut(h);
     unsafe {
-        let h = { &*h_ptr };
         if !h.phase3_ready || h.merge_nparts == 0 || h.merge_parts_dp == INVALID_DSA_POINTER {
             return Ok(());
         }
-        let (pcx, old) = match { enter_temp_mcxt(c"sift scope fused par run".as_ptr()) } {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
-        let pts = { sift_pg_dsa_get_addr(dsa.cast(), h.merge_parts_dp) }.cast::<CSiftScopePartMapEntry>();
-
-        let parts = { FuseParts::new(sift_pg_base::guard::opt_slice(pts.cast(), h.merge_nparts as usize)) };
+        let (pcx, old) = enter_temp_mcxt(c"sift scope fused par run".as_ptr())?;
+        let pts = sift_pg_dsa_get_addr(dsa.cast(), h.merge_parts_dp).cast::<CSiftScopePartMapEntry>();
+        let parts = FuseParts::new(sift_pg_base::guard::opt_slice(pts.cast(), h.merge_nparts as usize));
         let status = parts.and_then(|parts| {
             let mut status = Ok(());
-            for s in 0..h.nscopes.max(0) {
+            let scopes = sift_pg_base::guard::opt_slice_mut(fuse_scopes_ptr(h), h.nscopes.max(0) as usize);
+            for (s, fs) in scopes.iter_mut().enumerate() {
+                let s = s as i32;
                 if status.is_err() {
                     break;
                 }
-                let fs = { &mut *fuse_scopes_ptr(&mut *h_ptr).add(s as usize) };
                 if !fs.merge_active {
                     continue;
                 }
                 let mut scx = ptr::null_mut();
-                status = {
-                    sift_pg_mcxt_create_exact(
-                        sift_pg_base::pg::context(pcx.cast()),
-                        c"sift scope fused par worker".as_ptr(),
-                        &mut scx,
-                    )
-                };
+                status = sift_pg_mcxt_create_exact(
+                    sift_pg_base::pg::context(pcx.cast()),
+                    c"sift scope fused par worker".as_ptr(),
+                    &mut scx,
+                );
                 if status.is_err() {
                     break;
                 }
-                let prev = { sift_pg_base::pg::PgMcxtGuard::switch(scx) };
+                let prev = sift_pg_base::pg::PgMcxtGuard::switch(scx);
                 let mut srcs = CFuseParSrcs::default();
                 let mut pk = 0u64;
                 let mut spec = fs.spec;
                 let mut pm = SiftScopePairMapC::default();
-                status = { sift_pg_fuse_pm_view(h_ptr.cast(), fs) }.map(|view| pm = view);
+                status = sift_pg_fuse_pm_view(h_ptr.cast(), fs).map(|view| pm = view);
                 if status.is_ok() {
-                    status = {
-                        open_sources(
-                            h,
-                            s,
-                            Some(FileSetRef::from_raw(ptr::NonNull::from(&mut *sfs).cast())),
-                            ptr::null_mut(),
-                            &parts,
-                            &mut srcs,
-                        )
-                    };
+                    status = open_sources(
+                        h,
+                        s,
+                        Some(FileSetRef::from_raw(ptr::NonNull::from(&mut *sfs).cast())),
+                        None,
+                        &parts,
+                        &mut srcs,
+                    );
                 }
                 if status.is_ok() {
                     let mut pb = SiftScopePoolBudgetC { limit: h.mem_budget, live_cx: scx, ..Default::default() };
@@ -287,35 +282,34 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
 
                     h.merge_nparts = npl;
                     let parts = { FuseParts::new(sift_pg_base::guard::opt_slice(pl.cast(), npl as usize)) }?;
-                    let lens = { fuse_lens_ptr(h) };
-                    for s in 0..h.nscopes {
-                        let fs = { &mut *fuse_scopes_ptr(&mut *fz.h).add(s as usize) };
+                    let nscopes = h.nscopes.max(0) as usize;
+                    let lens =
+                        sift_pg_base::guard::opt_slice(fuse_lens_ptr(h), nscopes * (h.max_participants as usize));
+                    let scopes = sift_pg_base::guard::opt_slice_mut(fuse_scopes_ptr(h), nscopes);
+                    for (s_idx, fs) in scopes.iter_mut().enumerate() {
+                        let s = s_idx as i32;
                         let ne: i32 = (0..h.nparticipants)
-                            .filter(|&w| {
-                                ({ *lens.add((s as usize) * (h.max_participants as usize) + (w as usize)) }) > 0
-                            })
+                            .filter(|&w| lens[s_idx * (h.max_participants as usize) + (w as usize)] > 0)
                             .count() as i32;
                         fs.merge_active = false;
                         if (held & (1u32 << s)) == 0 || ne == 0 || ne > SIFT_SCOPE_PAR_MERGE_MAX_SRC as i32 {
                             continue;
                         }
-                        let (scx, prev) = { enter_temp_mcxt(c"sift scope fused par plan one".as_ptr()) }?;
+                        let (scx, prev) = enter_temp_mcxt(c"sift scope fused par plan one".as_ptr())?;
                         let mut srcs = CFuseParSrcs::default();
                         let mut spec = fs.spec;
                         let mut pm = SiftScopePairMapC::default();
                         let one_res: Result<(), sift_host::SiftError> = (|| {
-                            pm = { sift_pg_fuse_pm_view(fz.h.cast(), fs) }?;
+                            pm = sift_pg_fuse_pm_view(fz.h.cast(), fs)?;
                             pm.from_btree &= !conc;
-                            {
-                                open_sources(
-                                    h,
-                                    s,
-                                    Some(FileSetRef::from_raw(ptr::NonNull::from(&mut *sfs).cast())),
-                                    ptr::null_mut(),
-                                    &parts,
-                                    &mut srcs,
-                                )
-                            }?;
+                            open_sources(
+                                h,
+                                s,
+                                Some(FileSetRef::from_raw(ptr::NonNull::from(&mut *sfs).cast())),
+                                None,
+                                &parts,
+                                &mut srcs,
+                            )?;
                             spec.map_meas = &raw const fs.maps;
                             spec.list_meas = ptr::null();
                             let job = SiftScopeMergeJobC {
@@ -372,7 +366,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
             res = step_barrier(2);
         }
         if res.is_ok() {
-            res = fuse_run_scopes(fz.h, sfs, dsa);
+            res = fuse_run_scopes(&mut *fz.h, sfs, dsa);
         }
         if res.is_ok() {
             res = step_barrier(2);
@@ -384,13 +378,12 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
         res
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_fuse_par_worker_run(
-    shm: *mut CFuseHdr,
+pub(crate) fn sift_f2b_hook_fuse_par_worker_run(
+    h: &mut CFuseHdr,
     sfs: &mut PgSharedFileSet,
     dsa: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let h = &mut *shm;
         if h.nparticipants < 2 || h.nscopes <= 0 {
             return Ok(());
         }
@@ -404,7 +397,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_worker_run(
                 status = sift_pg_par_barrier_step(p3_p, 6, 0, ptr::null_mut(), &mut ok2);
             }
             if status.is_ok() && ok1 && ok2 {
-                status = fuse_run_scopes(shm, sfs, dsa);
+                status = fuse_run_scopes(h, sfs, dsa);
                 if status.is_ok() {
                     let mut _ok3 = false;
                     status = sift_pg_par_barrier_step(p3_p, 6, 0, ptr::null_mut(), &mut _ok3);

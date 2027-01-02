@@ -95,45 +95,32 @@ crate::scope::store::pg::pg_safe_fns! {
             return s.px.get();
         }
         let p = p_ptr;
-        let px_part = p_ptr.px_part;
-        let px_built = p_ptr.px_built;
-        for (k, entry) in { p.mr.entries() }.iter().enumerate() {
+        let entries = p.mr.entries();
+        let px_part = sift_pg_base::guard::opt_slice_mut(p_ptr.px_part, entries.len());
+        let px_built = sift_pg_base::guard::opt_slice_mut(p_ptr.px_built, entries.len());
+        let tails = opt_slice(p.tails, entries.len());
+        for (k, entry) in entries.iter().enumerate() {
             if entry.part_id != s.part_id {
                 continue;
             }
-            if !{ *px_built.add(k) } {
+            if !px_built[k] {
                 let (mut dead, mut ndead) = (ptr::null_mut::<u64>(), 0i32);
                 let mut idx = ptr::null();
-                {
-                    crate::pg_try_fn(p.relation().as_ptr(), || {
-                        sift_pg_w5a_pending_dead_head(
-                            p.relation().as_ptr(),
-                            s.part_id,
-                            (*p.tails.add(k)).pd_head,
-                            p.snap,
-                            &mut dead,
-                            &mut ndead,
-                        )?;
-                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p_ptr.cx);
-                        let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx);
-                        drop(_mcxt);
-                        sift_pg_base::guard::free_opt(dead);
-                        rs
-                    });
-                    *px_part.add(k) = idx;
-                    *px_built.add(k) = true;
-                }
+                crate::pg_try_fn(p.relation().as_ptr(), || {
+                    sift_pg_w5a_pending_dead_head(p.relation().as_ptr(), s.part_id, tails[k].pd_head, p.snap, &mut dead, &mut ndead)?;
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p_ptr.cx);
+                    let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx);
+                    drop(_mcxt);
+                    sift_pg_base::guard::free_opt(dead);
+                    rs
+                });
+                px_part[k] = idx;
+                px_built[k] = true;
             }
             s.px.set(
-                {
-                    crate::pg_result_val(p_ptr.base_relation(), || {
-                        sift_rs_f2b_slot_pending(
-                            p_ptr,
-                            s,
-                            (*px_part.add(k)).cast::<crate::shared::CSiftPendDelIndex>().as_ref(),
-                        )
-                    })
-                }
+                crate::pg_result_val(p_ptr.base_relation(), || {
+                    sift_rs_f2b_slot_pending(p_ptr, s, px_part[k].cast::<crate::shared::CSiftPendDelIndex>().as_ref())
+                })
                 .cast(),
             );
         }
@@ -336,7 +323,7 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_rowset_member_sink(a: &CScopeRowSet, member: i64, span: CSiftScopeSpan, k: &mut CSiftF2sSink) => { if a.nruns == 0 || a.member.is_null() { return; } if let Some(run) = sift_f2_scope_store::over_exec::find_member_run( opt_slice(a.member, a.n as usize), opt_slice(a.run_first, a.nruns as usize + 1), member, ) { sift_pg_base::pg::frame::global::result(|| sift_rs_f2b_rowset_run_sink(a, run, span, k)); } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) key_runs(p: &CScopeParts, a: &CScopeRowSet, key: i64) -> Result<Vec<u32>, sift_host::SiftError> => { let nkr = if a.nkeys > 0 && !a.key_off.is_null() { *a.key_off.add(a.nkeys as usize) } else { 0 }; select_key_runs( opt_slice(a.key_val, a.nkeys as usize), opt_slice(a.key_off, if a.nkeys == 0 { 0 } else { a.nkeys as usize + 1 }), opt_slice(a.key_run, nkr as usize), opt_slice(a.member, a.n as usize), opt_slice(a.run_first, if a.nruns == 0 { 0 } else { a.nruns as usize + 1 }), &*p.pair_changed, key, |member| crate::scope::store::entity::ScopeEntity::new(p).owns(member, key), ) };
+    pub(crate) key_runs(p: &CScopeParts, a: &CScopeRowSet, key: i64) -> Result<Vec<u32>, sift_host::SiftError> => { let key_off = opt_slice(a.key_off, if a.nkeys == 0 { 0 } else { a.nkeys as usize + 1 }); let nkr = key_off.last().copied().unwrap_or(0); select_key_runs( opt_slice(a.key_val, a.nkeys as usize), key_off, opt_slice(a.key_run, nkr as usize), opt_slice(a.member, a.n as usize), opt_slice(a.run_first, if a.nruns == 0 { 0 } else { a.nruns as usize + 1 }), &*p.pair_changed, key, |member| crate::scope::store::entity::ScopeEntity::new(p).owns(member, key), ) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_added_cube(p: &CScopeParts, scope_key: i64, span: CSiftScopeSpan, out: &mut SiftScopeCubeAccC,) -> bool => { crate::pg_result(p.relation().as_ptr(), || { let mut k = CSiftF2sSink::single(out, p.cfg())?; sift_rs_f2b_rowset_sink(p, &*p.added.get().cast(), scope_key, span, &mut k) }); if (*out).row_count > 0 { return true; } sift_scube_free(out); false };

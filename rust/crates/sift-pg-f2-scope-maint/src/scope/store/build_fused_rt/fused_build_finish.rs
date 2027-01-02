@@ -409,7 +409,9 @@ crate::scope::store::pg::pg_safe_fns! {
             spec.output = OutRef::new(&mut out.pool);
             Phase::MergeScope.visit();
             let indexed = FuseParts::new(&parts)?;
-            open_sources(&*fz.h, s, shared_files(fz), fz.local.cast(), &indexed, &mut srcs)?;
+            let nloc = ((*fz.h).nscopes.max(0) as usize) * ((*fz.h).max_participants as usize);
+            let local_sl = (!fz.local.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(fz.local.cast(), nloc));
+            open_sources(&*fz.h, s, shared_files(fz), local_sl, &indexed, &mut srcs)?;
             out.init(crate::scope::store::cow::root::sift_f2s_obj_limit())?;
             let use_pids =
                 parts_allow_part_align(&parts[..(pn as u32) as usize], &part_ids[..(pn as u32) as usize], pn as u32);

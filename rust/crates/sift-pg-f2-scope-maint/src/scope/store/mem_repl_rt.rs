@@ -7,6 +7,7 @@ use crate::scope::store::absorb_delta_rt::granule_counted;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_is_mem_leaf;
 use crate::scope::store::cfg::rt::col_meta;
 use crate::scope::store::cfg::structs::{CColDef, CF2Store, CRowBuf, CScopeCfgFull};
+use crate::scope::store::over::rowset::RowBufExt as _;
 use crate::scope::store::pg::{
     count_replace_updates, count_replaced_pages, count_replaced_partitions, raise_replace_peak,
     record_replace_fallback, sift_pg_mem_bytes_raw, sift_pg_mem_code_lookup_raw, sift_pg_mem_open_rel,
@@ -54,8 +55,8 @@ crate::scope::store::pg::pg_safe_fns! {
         *ok = false;
         let sc = sc_ptr;
         if let Some(st) = store {
-            let col = { (*st.schema).cols.add(sc.member_leaf as usize) };
-            if !{ sift_f2b_hook_mem_leaf(&*col) } {
+            let col = &opt_slice((*st.schema).cols, st.ncols.max(0) as usize)[sc.member_leaf as usize];
+            if !sift_f2b_hook_mem_leaf(col) {
                 return Ok(());
             }
         }
@@ -67,7 +68,7 @@ crate::scope::store::pg::pg_safe_fns! {
     };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_f2b_hook_mem_slab_cell(sc_ptr: &CScopeCfgFull, rb_ptr: &CRowBuf, r: i32, nl: &mut bool, iv: &mut i64, sp: &mut *const c_char, sl: &mut u32, mem: &mut *mut CSiftF2Mem,) => { let (sc, rb) = (&*sc_ptr, &*rb_ptr); let ml = sc.member_leaf as usize; let is_null = { *(*rb.isnull.add(ml)).add(r as usize) }; *nl = is_null; *mem = sc.mem.cast(); *iv = 0; *sp = ptr::null(); *sl = 0; if !is_null { if sc.mem.is_null() { *iv = *(*rb.i.add(ml)).add(r as usize); } else { *sp = *(*rb.s.add(ml)).add(r as usize); *sl = *(*rb.slen.add(ml)).add(r as usize); } } };
+    pub(crate) sift_f2b_hook_mem_slab_cell(sc: &CScopeCfgFull, rb: &CRowBuf, r: i32, nl: &mut bool, iv: &mut i64, sp: &mut *const c_char, sl: &mut u32, mem: &mut *mut CSiftF2Mem,) => { let (ml, ru) = (sc.member_leaf as usize, r as usize); let is_null = rb.col_null(ml)[ru]; *nl = is_null; *mem = sc.mem.cast(); *iv = 0; *sp = ptr::null(); *sl = 0; if !is_null { if sc.mem.is_null() { *iv = rb.col_i(ml)[ru]; } else { let b = rb.col_str_at(ml, ru); *sp = b.as_ptr().cast(); *sl = b.len() as u32; } } };
 }
 use crate::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_MEM_HARD};
 use crate::f2::consts::SIFT_F2S_SRC_PART;
@@ -116,11 +117,15 @@ crate::scope::store::pg::pg_safe_fns! {
         }
         let inserted: Option<Vec<bool>> = (!vers.is_null()).then(|| {
             let xc = p_ptr.xc.as_ptr().cast();
-            let versions = rows.iter().map(|&r| *vers.add(usize::from(r)));
-            versions.map(|v| super::slot_abi::sift_pg_w5a_vis_inserted_cached(xc, v[0], v[1])).collect()
+            let vers_s = opt_slice(vers, usize::from(gd.nrows));
+            rows.iter().map(|&r| {
+                let v = vers_s[usize::from(r)];
+                super::slot_abi::sift_pg_w5a_vis_inserted_cached(xc, v[0], v[1])
+            }).collect()
         });
         let (encoded, live) = filter_live_replaced_rows(g, rows, &dead[..nd as usize], inserted.as_deref());
-        opt_slice_mut(s.replaced.get().add(s.nreplaced.get() as usize), encoded.len()).copy_from_slice(&encoded);
+        let at = s.nreplaced.get() as usize;
+        opt_slice_mut(s.replaced.get(), at + encoded.len())[at..].copy_from_slice(&encoded);
         s.nreplaced.set(s.nreplaced.get() + (n));
         let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(owner.as_ptr());
         if p.added.get().is_null() {
@@ -153,13 +158,14 @@ crate::scope::store::pg::pg_safe_fns! {
         sift_mem_init((&raw mut mt).cast(), c"scope column delta".as_ptr(), owner, false, 0, 1, 1);
         crate::host::sift_mem_rebase(&mut mt);
         let total_slots = (p.n.get() + p.nadd).max(0) as usize;
+        let tails = opt_slice(p.tails, p.mr.n.max(0) as usize);
         for i in 0..total_slots {
             if !ok {
                 break;
             }
             let s = &p.slots()[i];
             let k = s.partition.get();
-            if k < 0 || s.pruned.get() || s.part_gen == 0 || !(*p.tails.add(k as usize)).has_col_delta {
+            if k < 0 || s.pruned.get() || s.part_gen == 0 || !tails[k as usize].has_col_delta {
                 continue;
             }
             let patched_slot = p.patched_leaves.as_ptr();
@@ -183,7 +189,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 let sc = p.cfg();
                 let part = super::slot_abi::slot_part_open(p, s);
                 let wex = if sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
-                let cd_flags = (*p.tails.add(k as usize)).col_delta.flags;
+                let cd_flags = tails[k as usize].col_delta.flags;
                 let td = sc.time_leaf >= 0
                     && if !crate::scope::store::cfg::structs::sift_pg_rel_is_index(p.relation().as_ptr()) {
                         (cd_flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1)) != 0
@@ -202,7 +208,7 @@ crate::scope::store::pg::pg_safe_fns! {
                     sift_pg_base::pg::context(cd_cx),
                     p.relation(),
                     &p.mr.entries()[k as usize],
-                    p.tails.add(k as usize).as_ref(),
+                    tails.get(k as usize),
                     p.mr.version,
                     &*part,
                     &mut *p.xc.as_ptr().cast(),

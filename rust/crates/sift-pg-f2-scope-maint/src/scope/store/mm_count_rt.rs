@@ -202,7 +202,10 @@ pub(crate) fn sift_f2b_hook_mm_from_p1(
             *ok_out = false;
             return Ok(());
         }
-        let cols = (*st.schema).cols;
+        let ncols = st.ncols.max(0) as usize;
+        let cols = opt_slice((*st.schema).cols, ncols);
+        let scols = opt_slice(cd.scope_cols, ncols);
+        let dicts = opt_slice(cd.dicts, ncols);
         let mut im: Vec<CSiftScopeMapMeasure> = Vec::with_capacity(64);
         let mut ic: Vec<u64> = Vec::with_capacity(64);
         let mut pre: Vec<u16> = Vec::new();
@@ -212,26 +215,25 @@ pub(crate) fn sift_f2b_hook_mm_from_p1(
             if key < 0 || !sift_f2b_hook_cfg_map_selected(st, &*core::ptr::from_mut(c_ptr).cast(), v) {
                 continue;
             }
-            let par = i32::from((*cols.add(v as usize)).parent);
-            let kc = &*cd.scope_cols.add(key as usize);
+            let par = i32::from(cols[v as usize].parent);
+            let kc = &scols[key as usize];
             if kc.dict_overflow {
                 ok = false;
                 break;
             }
-            if (*cd.scope_cols.add(v as usize)).has_exc
-                || kc.has_exc
-                || (par >= 0 && (*cd.scope_cols.add(par as usize)).has_exc)
-            {
+            if scols[v as usize].has_exc || kc.has_exc || (par >= 0 && scols[par as usize].has_exc) {
                 pre.push(v as u16);
             }
-            if (*cd.dicts.add(key as usize)).is_null() {
+            if dicts[key as usize].is_null() {
                 continue;
             }
+            let dlen_s = opt_slice(kc.dict_len, kc.dict_n as usize);
+            let dstr_s = opt_slice(kc.dict_str, kc.dict_n as usize);
             for (x, &freq) in opt_slice(kc.dict_freq, kc.dict_n as usize).iter().enumerate() {
                 if freq == 0 {
                     continue;
                 }
-                let (dlen, dstr) = (*kc.dict_len.add(x), *kc.dict_str.add(x));
+                let (dlen, dstr) = (dlen_s[x], dstr_s[x]);
                 let dbytes = opt_slice(dstr.cast::<u8>(), dlen as usize);
                 if dlen == 0
                     || (dlen as usize) >= SIFT_SCOPE_MAP_KEY_BYTES
