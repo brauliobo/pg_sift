@@ -35,7 +35,6 @@
 1	const	XSTAT_NOT_SEEN
 2	fn	alloc
 6	fn	cat_lookup_oid
-8	fn	core_ereport
 6	fn	detach_tracked_entry
 3	fn	emit_each_f8
 2	fn	free_entry_slot
@@ -86,8 +85,6 @@
 15	fn	sift_depend_expr
 5	fn	sift_dsm_test_register
 1	fn	sift_dsm_why
-10	fn	sift_errctx_frozen_name
-8	fn	sift_errctx_thaw
 8	fn	sift_extend_zeroed_to_bas
 4	fn	sift_f2_pace_advance_wal
 7	fn	sift_f2_pace_fg_leave
@@ -127,7 +124,6 @@
 12	fn	sift_undepend
 4	fn	sift_verify
 3	fn	table_const_type
-10	fn	with_scan_leader
 5	fn	write_out_res
 1	sql	Drop it with RESET (%) in an ALTER INDEX statement of the in
 6	struct	CApiRel

@@ -225,17 +225,7 @@ pub unsafe extern "C" fn sift_progress_build(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_build_inputs(published: u64, remaining: u64) {
-    if !sift_progress_in_build() {
-        return;
-    }
-    let ok = PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let Some(idx) = st.active_idx() else {
-            return false;
-        };
-        let Some(f) = st.frames.get_mut(idx) else {
-            return false;
-        };
+    with_active_build_checkpoint(|f| {
         if f.ordinal != 0 {
             return false;
         }
@@ -244,9 +234,6 @@ pub extern "C" fn sift_progress_build_inputs(published: u64, remaining: u64) {
         f.row.inputs_recorded = true;
         true
     });
-    if ok {
-        sift_progress_checkpoint();
-    }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_build_rows(rows: u32) {
@@ -273,24 +260,13 @@ pub extern "C" fn sift_progress_build_rows(rows: u32) {
     }
 }
 fn with_scan_leader(f: impl FnOnce(&mut Frame)) {
-    if !sift_progress_in_build() {
-        return;
-    }
-    let ok = PROG.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let Some(idx) = st.active_idx() else {
-            return false;
-        };
-        let frame = &mut st.frames[idx];
+    with_active_build_checkpoint(|frame| {
         if frame.ordinal != 0 || unsafe { cstr_or_empty(frame.row.label.as_ptr()) } != "scan" {
             return false;
         }
         f(frame);
         true
     });
-    if ok {
-        sift_progress_checkpoint();
-    }
 }
 fn with_active_build_checkpoint(f: impl FnOnce(&mut Frame) -> bool) {
     if !sift_progress_in_build() {

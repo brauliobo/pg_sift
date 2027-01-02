@@ -178,13 +178,7 @@ use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_simd_init;
 pub(super) use sift_pg_f2_scope::preagg::pdl::derived_bind::sift_am_oid_is_derived;
 use sift_pg_f2_storage::manifest::core_f2_dsm_rt::sift_mf_combine_init;
 pub unsafe fn core_ereport(level: i32, code: i32, msg: &CStr, hint: Option<&CStr>, detail: Option<&CStr>) {
-    let mut r = EntryReport::default();
-    r.i32s_0 = level;
-    r.i32s_1 = code;
-    r.p0 = crate::ffi_ptr(msg.as_ptr());
-    r.p1 = hint.map_or(ptr::null_mut(), |s| crate::ffi_ptr(s.as_ptr()));
-    r.p2 = detail.map_or(ptr::null_mut(), |s| crate::ffi_ptr(s.as_ptr()));
-    unsafe { pg_global::call(|err| r.call(err)) };
+    unsafe { pg_global::call(|err| core_ereport_err(level, code, msg, hint, detail, err)) };
 }
 pub unsafe fn core_ereport_err(
     level: i32,

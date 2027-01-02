@@ -93,15 +93,17 @@ pub(crate) fn sql_api_open(relid: u32, lock: c_int) -> Result<CApiRel, SiftError
             return Err(SiftError::corrupt_other_data(msg));
         }
         let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, api_am == 2);
-        let peek = crate::csys::sql_api::CMetaPeek {
-            status: peek.status,
-            major: peek.major,
-            minor: peek.minor,
-            flags: peek.flags,
-            magic: peek.magic,
-            used: peek.used,
-        };
-        Ok(CApiRel { rel: open.into_raw(), am: api_am, peek, inspect: inspect.cast() })
+        Ok(CApiRel { rel: open.into_raw(), am: api_am, peek: to_c_meta_peek(peek), inspect: inspect.cast() })
+    }
+}
+fn to_c_meta_peek(peek: crate::crt::meta_peek::CMetaPeek) -> crate::csys::sql_api::CMetaPeek {
+    crate::csys::sql_api::CMetaPeek {
+        status: peek.status,
+        major: peek.major,
+        minor: peek.minor,
+        flags: peek.flags,
+        magic: peek.magic,
+        used: peek.used,
     }
 }
 pub(crate) fn sql_maint_f2_probe(a_u0: u64) -> Result<bool, SiftError> {
@@ -135,14 +137,7 @@ pub(crate) fn sql_status_peek_ops<'a>(r: &mut CApiRel, _open: &'a HostRel) -> St
         pg::sift_crt_pg_locator(r.rel.cast(), o.as_mut_ptr().cast());
         let is_idx = (o[4] & 0xFF) as u8 == b'i';
         let peek = crate::crt::host::io_meta::sift_meta_peek_format(r.rel);
-        r.peek = crate::csys::sql_api::CMetaPeek {
-            status: peek.status,
-            major: peek.major,
-            minor: peek.minor,
-            flags: peek.flags,
-            magic: peek.magic,
-            used: peek.used,
-        };
+        r.peek = to_c_meta_peek(peek);
         r.inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, r.am == 2).cast();
         let compat = crate::crt::meta_peek::sift_meta_inspect_compatible(peek, r.am as i32);
         let quar_flag = is_idx && sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined(r.rel);
