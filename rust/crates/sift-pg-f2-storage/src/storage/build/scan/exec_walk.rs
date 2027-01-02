@@ -189,7 +189,7 @@ fn scan_part(
     let _mcxt_guard = if use_part_cx && let Some(pcx) = part_cx {
         unsafe {
             pg_mcxt_reset(pcx.as_ptr());
-            Some(sift_pg_base::pg::PgMcxtGuard::switch(pcx.as_ptr()))
+            Some(sift_pg_base::pg::PgMcxtGuard::switch_to(pcx))
         }
     } else {
         None
@@ -224,7 +224,7 @@ pub(crate) fn scan_slab_impl(
         let nused = (crate::host::bindings().agg.sift_f2_scan_used_cols)(s, &*from_ref(schema).cast(), used);
         let cols = (nused != nc).then_some(&*used);
         let rows = {
-            let _mg = sift_pg_base::pg::PgMcxtGuard::switch(slab_cx.as_ptr());
+            let _mg = sift_pg_base::pg::PgMcxtGuard::switch_to(slab_cx.as_mcxt());
             super::op_dispatch_ops::scan_slab_rows(rel, f, e, l0_head, snap, cols)?
         };
         for col in (0..rows.cols.len()).filter(|&col| cols.is_none_or(|cols| cols[col])) {

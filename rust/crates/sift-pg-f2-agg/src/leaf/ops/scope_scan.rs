@@ -228,7 +228,7 @@ unsafe extern "C" fn scope_next_cb(ss: *mut c_void) -> *mut c_void {
 }
 fn join_next(plans: Option<&PgList>, slot: &sift_abi::HostSlot) -> *mut c_void {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, err| {
+        sift_pg_base::pg::frame::global::call_out(ptr::null_mut(), |out, err| {
             let mut next = custom_scan::ExecProcNode::new(pg_list_nth(plans, 0).as_ptr().cast());
             let status = next.call(err);
             if status != sift_abi::SiftStatus::Ok || next.flag0 {
@@ -270,7 +270,7 @@ pub extern "C" fn sift_rs_scope_exec(node: Option<&mut sift_abi::PgCustomScanSta
                 host_arg(join_next_cb as *const ())
             };
 
-            sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |err| es.call(err));
+            sift_pg_base::pg::frame::global::call(|err| es.call(err));
             es.arg0
         };
 

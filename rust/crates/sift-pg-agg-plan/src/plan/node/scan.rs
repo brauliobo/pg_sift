@@ -130,7 +130,7 @@ pub fn exec_begin_init<'a>(
 pub fn exec_run_prep<'a>(st: &'a SiftAggState, estate: &PgExecutorState) -> Result<RunPrep<'a>, SiftError> {
     unsafe {
         let info = ca::keys(st)?;
-        let qcx_guard = PgMcxtGuard::switch(info.query_context.as_ptr());
+        let qcx_guard = sift_pg_base::pg::PgMcxtGuard::switch_to(info.query_context);
         bind_params_local(st)?;
         ca::enter_source(false, st, Some(estate))?;
         let snap = ca::execution(st)?;
@@ -143,7 +143,7 @@ pub fn exec_run_prep<'a>(st: &'a SiftAggState, estate: &PgExecutorState) -> Resu
         let gcx = pg_mcxt_create(0, Some(rcx), c"sift agg groups")?;
         ca::mark_ran(st, rcx, gcx)?;
         drop(qcx_guard);
-        let rcx_guard = PgMcxtGuard::switch(rcx.as_ptr());
+        let rcx_guard = sift_pg_base::pg::PgMcxtGuard::switch_to(rcx);
         let spec = &*req_spec(snap.spec)?.as_ptr();
         let lead = if !spec.rows && snap.owned { ca::fuse_lead(st, estate)? } else { None };
         Ok(RunPrep { _rcx: Some(rcx_guard), fallback: false, rows: spec.rows, lead })

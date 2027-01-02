@@ -386,7 +386,7 @@ pub(crate) fn maint_scope_run_write<'a>(
     unsafe {
         let mut n = 0i32;
         let step = {
-            let _old_mcxt = PgMcxtGuard::switch(spec.cx.as_ptr());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(spec.cx);
             (|| -> Result<(), SiftError> {
                 for (s, rb) in rep.enumerate() {
                     if rb.nrows == 0 {
@@ -518,7 +518,7 @@ pub(crate) fn maint_scope_refill_pass(
                             let nulls_p = fk.nulls.words(nrows).map(|words| &words[(fr / 64) as usize..]);
                             let mut nn = 0u32;
                             {
-                                let _o2 = PgMcxtGuard::switch(spec.slice_cx.as_ptr());
+                                let _o2 = sift_pg_base::pg::PgMcxtGuard::switch_to(spec.slice_cx);
                                 sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
                                     st: ScopeFillState::borrow_mut(&mut *spec.sf.as_ptr().cast()),
                                     scope: s as i32,

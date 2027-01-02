@@ -139,7 +139,7 @@ fn gone_xact_impl(event: c_int) -> Result<(), SiftError> {
     drop_cci()
 }
 pub extern "C" fn sift_rs_col_track_gone_xact(event: c_int, eb: Option<&mut SiftErrBuf>) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(eb.map_or(core::ptr::null_mut(), core::ptr::from_mut), || gone_xact_impl(event)) }
+    sift_pg_base::guard::run_ffi_opt(eb, || gone_xact_impl(event))
 }
 pub fn sift_rs_col_track_init() -> Result<(), SiftError> {
     let (in_xact, stmt_ts) = drop_init_callbacks()?;
@@ -221,13 +221,11 @@ pub extern "C" fn sift_rs_col_track_convert(
     out_n: Option<&mut core::mem::MaybeUninit<c_int>>,
     eb: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(eb.map_or(core::ptr::null_mut(), core::ptr::from_mut), || {
-            let count = drop_convert_impl()?;
-            if let Some(out) = out_n {
-                out.write(count);
-            }
-            Ok(())
-        })
-    }
+    sift_pg_base::guard::run_ffi_opt(eb, || {
+        let count = drop_convert_impl()?;
+        if let Some(out) = out_n {
+            out.write(count);
+        }
+        Ok(())
+    })
 }

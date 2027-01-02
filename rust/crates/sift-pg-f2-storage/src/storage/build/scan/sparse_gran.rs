@@ -200,7 +200,7 @@ pub(crate) fn scan_run_granule_impl(
             } else {
                 V_MAYBE as c_int
             };
-            let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer_cx.as_ptr());
+            let _outer = sift_pg_base::pg::PgMcxtGuard::switch_to(outer_cx);
             if info.flag(FLG_HAS_SINK) {
                 if hv == V_MAYBE as i32 && !info.flag(FLG_SINK_MAYBE) {
                     super::op_dispatch_ops::scan_sink_verdict(s, V_MAYBE as i32, &mut sink_live, &mut sink_maybe, 0)?;
@@ -244,7 +244,7 @@ pub(crate) fn scan_run_granule_impl(
         if all_decided {
             let payload_tids = need_tids && tids.is_null();
             pend_hit |= run_payload(lg, &v, &active[..nwords], live, &mut arows, views, payload_tids, &mut tids)?;
-            let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer_cx.as_ptr());
+            let _outer = sift_pg_base::pg::PgMcxtGuard::switch_to(outer_cx);
             if info.flag(FLG_HAS_SINK) {
                 sink_live[..nwords].copy_from_slice(&active[..nwords]);
                 if pend_hit
@@ -306,7 +306,7 @@ pub(crate) fn scan_run_granule_impl(
         }
         let payload_tids = (need_tids || pend_hit || has_maybe) && tids.is_null();
         pend_hit |= run_payload(lg, &v, &res_active[..nwords], res_n, &mut arows, views, payload_tids, &mut tids)?;
-        let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer_cx.as_ptr());
+        let _outer = sift_pg_base::pg::PgMcxtGuard::switch_to(outer_cx);
         if pend_hit
             && !dv_done
             && let Some(px_ref) = px

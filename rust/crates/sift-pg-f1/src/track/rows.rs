@@ -8,7 +8,6 @@ use crate::abi::consts::ROW_EXCLUSIVE_LOCK;
 use crate::root::am::sift_col_ends_rows;
 use crate::track::{INVALID_OID, TrackTriggerEventC, oid_is_valid};
 use core::cell::RefCell;
-use core::ptr;
 use sift_abi::HostCallInfo;
 use sift_host::SiftError;
 struct RowMemoState {
@@ -120,9 +119,7 @@ fn track_old_rows_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
 pub extern "C" fn sift_col_f1_track_old_rows(fcinfo: &HostCallInfo) -> u64 {
     unsafe {
         let ev = TrackTriggerEventC::unpack(fcinfo);
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            crate::guard::run_ffi(eb, || track_old_rows_impl(&ev))
-        });
+        sift_pg_base::pg::frame::global::call(|eb| crate::guard::run_ffi(eb, || track_old_rows_impl(&ev)));
     }
     0
 }

@@ -24,7 +24,7 @@ use sift_pg_base::pg_leaf;
 pub(super) const SIFT_TOMB_DELETES: i32 = 1;
 #[inline]
 pub fn status_from_res(res: Result<(), SiftError>, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || res) }
+    sift_pg_base::guard::run_ffi_ref(err, || res)
 }
 #[inline]
 pub(super) fn inv_err(msg: &str) -> SiftError {

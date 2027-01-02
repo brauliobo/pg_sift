@@ -602,7 +602,7 @@ pub(super) fn next_row(state: super::abi::TwoState<'_>) -> Result<*mut u8, SiftE
         let slot = &*sl.cast::<sift_abi::HostSlot>();
         slot.clear()?;
         let context = (&*u64_p::<sift_abi::PgExprContext>(css[3])).row_memory();
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(context.as_ptr());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(context);
         let got = if st.sorted.is_null() {
             let mut at = st.arm_group_at;
             let got = next_group(st, slot, &mut at)?;

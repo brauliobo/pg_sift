@@ -115,7 +115,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
     nslots: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(mcxt);
         *pr = sift_pg_base::zero::FromZeros::new_zeroed();
         pr.mcxt = mcxt.as_ptr();
         pr.limit = scpool_clamp_inline_limit(limit);

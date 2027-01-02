@@ -563,7 +563,7 @@ pub(crate) fn memory_context_switch_to(
     // SAFETY: `cx` is a live memory context and `si` is a writable StringInfoData.
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let _g = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+            let _g = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
             sift_pg_sys::pg::initStringInfo(ptr::from_mut(si).cast());
         })
     }
@@ -618,7 +618,7 @@ sift_pg_base::pg_try_res_fns! {
         i64::from(sift_pg_table::col_am::preds::sift_col_shape_op(ptr::from_ref(def).cast(), strat)) as u64
     };
     pub(crate) safe bitmap_insert(cx: &sift_abi::HostMemCtx, ptr: Option<&mut sift_abi::PgBitmapset>, num: i64) -> *mut sift_abi::PgBitmapset => {
-        let _g = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        let _g = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
         sift_pg_sys::pg::bms_add_member(ptr.map_or(ptr::null_mut(), ptr::from_mut).cast(), num as c_int).cast()
     };
     pub(crate) safe tuplesort_begin_datum(budget_kb: i64) -> *mut sift_pg_sys::pg::Tuplesortstate =>

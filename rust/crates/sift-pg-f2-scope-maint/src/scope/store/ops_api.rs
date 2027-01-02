@@ -15,6 +15,6 @@ pub unsafe extern "C" fn sift_f2_scope_request_refresh(rel: *mut sift_abi::HostR
     asked
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_f2s_mem_open(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, store: *const sift_pg_table::types::CSiftF2Store, sc: &CScopeCfgFull, write: bool,) -> *mut CSiftF2Mem => { let mut ret_val = ptr::null_mut(); { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || { sift_rs_f2b_mem_open(heap, index, store.as_ref(), sc, write, &mut ret_val) }); } ret_val };
+    pub(crate) sift_f2s_mem_open(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, store: *const sift_pg_table::types::CSiftF2Store, sc: &CScopeCfgFull, write: bool,) -> *mut CSiftF2Mem => { let mut ret_val = ptr::null_mut(); { sift_pg_base::pg::frame::pg_result_on(Some(index), || { sift_rs_f2b_mem_open(heap, index, store.as_ref(), sc, write, &mut ret_val) }); } ret_val };
     pub(crate) sift_f2s_absorbed_verify(index: &sift_abi::HostRel, base: &sift_abi::HostRel, m: *const c_void) -> () => { crate::pg_try_fn(index.as_ptr(), || sift_rs_f2b_absorbed_verify(index, base, &*m.cast())); };
 }

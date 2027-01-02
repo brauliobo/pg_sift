@@ -201,7 +201,7 @@ fn itemptr_decode(tid: &mut ItemPointerData, encoded: i64) {
 }
 
 sift_pg_base::pg_plain_fns! {
-    pub(super) reraise_err(e: SiftError) -> () => { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || Err(e)); };
+    pub(super) reraise_err(e: SiftError) -> () => { sift_pg_base::pg::frame::global::result(|| Err(e)); };
     pub(super) scope_memo_gen(ring: i32) -> u64 => {
         let (xid, inval) = (GetTopTransactionIdIfAny(), SharedInvalidMessageCounter);
         let (sub, cid) = if xid != 0 { (GetCurrentSubTransactionId(), GetCurrentCommandId(false)) } else { (0, 0) };
@@ -524,7 +524,7 @@ sift_pg_base::pg_plain_fns! {
         counted
     };
     groups_fill_body(t: *mut SiftConnTagsC, arg: *mut RawVoid) -> () => {
-        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| sift_pg_col::scope::journal::sift_rs_sj_groups_fill(t.cast::<RawVoid>().as_mut(), arg.as_ref(), Some(eb)));
+        sift_pg_base::pg::frame::global::call(|eb| sift_pg_col::scope::journal::sift_rs_sj_groups_fill(t.cast::<RawVoid>().as_mut(), arg.as_ref(), Some(eb)));
     };
     jphase_ctx_body(arg: *mut RawVoid) -> () => {
         let p = &*arg.cast::<JournalPhase>();

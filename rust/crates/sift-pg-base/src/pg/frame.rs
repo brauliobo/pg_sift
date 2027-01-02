@@ -125,6 +125,42 @@ pub unsafe fn pg_result_out<T, F: FnOnce(&mut T) -> Result<(), sift_host::SiftEr
     unsafe { entry::run(rel, body) }
 }
 
+/// Runs fallible Rust work inside the PostgreSQL error frame for an optional relation.
+#[inline]
+pub fn pg_result_on<F: FnOnce() -> Result<(), sift_host::SiftError>>(rel: Option<&HostRel>, f: F) {
+    // SAFETY: `rel` is None or a live open relation.
+    unsafe { pg_result(rel.map_or(ptr::null_mut(), HostRel::as_ptr), f) }
+}
+
+/// Runs fallible Rust work returning `T` inside the PostgreSQL error frame for an optional relation.
+#[inline]
+pub fn pg_result_out_on<T, F: FnOnce(&mut T) -> Result<(), sift_host::SiftError>>(
+    rel: Option<&HostRel>,
+    out: T,
+    f: F,
+) -> T {
+    // SAFETY: `rel` is None or a live open relation.
+    unsafe { pg_result_out(rel.map_or(ptr::null_mut(), HostRel::as_ptr), out, f) }
+}
+
+/// Runs status-returning Rust work inside the PostgreSQL error frame for an optional relation.
+#[inline]
+pub fn pg_rs_call_on<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: Option<&HostRel>, f: F) {
+    // SAFETY: `rel` is None or a live open relation.
+    unsafe { pg_rs_call(rel.map_or(ptr::null_mut(), HostRel::as_ptr), f) }
+}
+
+/// Runs status-returning Rust work returning `T` inside the PostgreSQL error frame for an optional relation.
+#[inline]
+pub fn pg_rs_call_out_on<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus>(
+    rel: Option<&HostRel>,
+    out: T,
+    f: F,
+) -> T {
+    // SAFETY: `rel` is None or a live open relation.
+    unsafe { pg_rs_call_out(rel.map_or(ptr::null_mut(), HostRel::as_ptr), out, f) }
+}
+
 /// Backend operations without a relation to attach to a PostgreSQL error.
 pub mod global {
     use super::{SiftErrBuf, SiftStatus, ptr};

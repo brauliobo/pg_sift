@@ -1,7 +1,7 @@
 use super::common::*;
 pub use crate::f2::storage::abi::consts::{F2_NCOLS, F2T_PART_COMPACT, F2T_SPLIT_LOCK_BLKNO};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::test_sql::host::{RelGuard, arg_array_copy, arg_raw, err_msg, err_null};
 use core::ffi::c_int;
 use core::ptr;
@@ -94,7 +94,7 @@ pub extern "C" fn f2t_find_parts(
 ) -> *mut CSiftPartDesc {
     let (Some(rel), Some(fcinfo), Some(n), Some(entry)) = (rel, fcinfo, n, entry) else { return ptr::null_mut() };
     unsafe {
-        pg_rs_call_out(rel.as_ptr(), ptr::null_mut(), |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(rel), ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 let (e, parts) = find_parts_rs(rel, fcinfo, idarg, loarg)?;
                 (*entry, *n) = (e, parts.len() as i32);
@@ -136,12 +136,10 @@ pub extern "C" fn f2t_find_gen(
     }
 }
 pub fn f2t_dir_rows(rel: &sift_abi::HostRel, part: &CSiftPart) -> Vec<u16> {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), Vec::new(), |rows| {
-            *rows = dir_rows_vec(rel, &part)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), Vec::new(), |rows| {
+        *rows = dir_rows_vec(rel, &part)?;
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn f2t_check_compact_locks(rel: *mut sift_abi::HostRel, part_id: u64) {
     unsafe {

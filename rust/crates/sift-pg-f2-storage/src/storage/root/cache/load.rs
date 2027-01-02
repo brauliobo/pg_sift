@@ -105,7 +105,7 @@ fn load_snap(
             let room_ok = (crate::host::bindings().crt.sift_cache_room)(dir_bytes as usize);
             let admitted = (dir_bytes as usize) <= (crate::host::bindings().crt.sift_cache_limit_bytes)() && room_ok;
             let scx = McxtRef::from_raw(sr.cx.cast());
-            let _scx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.as_ptr());
+            let _scx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(scx);
             let lists = alloc_typed_in::<CPlanPartList>(scx.as_ptr(), nn.max(1), true)?;
             let lists_sl = sift_pg_base::guard::opt_slice_mut(lists, nn);
             let mut reused = vec![false; sn.max(1)];
@@ -401,7 +401,7 @@ pub(super) fn build_snap<'a>(
             leaf::f2r_count_refreshes();
             sr
         } else {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(mcxt);
             let mut cx = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
             let cst = sift_f2s3_chk_mcxt_create_try(c"sift cache plan snapshot".as_ptr(), &mut cx, &mut eb);

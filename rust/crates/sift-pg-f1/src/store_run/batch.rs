@@ -573,7 +573,7 @@ pub extern "C" fn sift_rs_f1_next(
                 return Ok(());
             }
         };
-        sift_pg_base::guard::run_ffi(err, _f)
+        sift_pg_base::guard::run_ffi_ref(err, _f)
     }
 }
 pub(crate) fn sift_rs_f1_granules(sp: &SiftF1SrcC<'_>, o: &mut SiftAggGranCountsC) -> Result<(), SiftError> {

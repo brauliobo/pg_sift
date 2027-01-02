@@ -331,7 +331,7 @@ pub(crate) fn seg_set_xstamp_entry(e: &mut SiftSegEntry, st: SiftXStampC) {
 }
 pub fn sift_rs_col_stamps_sql(fcinfo: &sift_abi::HostCallInfo, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
+        sift_pg_base::guard::run_ffi_ref(err, || {
             let rsi = init_srf(fcinfo)?;
             let relid = fcinfo.args().value::<u32>(0);
             let index = crate::root::pg_callbacks::col_open_inspect(relid)?;

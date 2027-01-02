@@ -239,5 +239,5 @@ pub extern "C" fn sift_f2_track_state(index: &HostRel, triggers: &mut bool, hear
     });
 }
 pub extern "C" fn sift_f2_track_reconcile(index: &HostRel) {
-    unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || trk_reconcile(index)) };
+    sift_pg_base::pg::frame::pg_result_on(Some(index), || trk_reconcile(index));
 }

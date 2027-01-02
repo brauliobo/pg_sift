@@ -19,7 +19,7 @@ use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::externs::table_close;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::server::table_open;
 use sift_pg_sys::pg::pfree;
@@ -153,7 +153,7 @@ pub extern "C" fn sift_col_hear_read(
     let (Some(index), Some(h)) = (index, h) else { return };
     let trigs = trigs.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        pg_result(index.as_ptr(), || {
+        sift_pg_base::pg::frame::pg_result_on(Some(index), || {
             let values: Vec<_> = sift_pg_base::pg::list_iter::<CHearTrig>(trigs).map(|t| *t).collect();
             *h = sift_rs_col_hear_read(heapoid, index, &values)?;
             Ok(())
@@ -192,7 +192,7 @@ pub extern "C" fn sift_col_hear_plan(
     let (Some(heap), Some(index)) = (heap, index) else { return CHearPlan::default() };
     let trigs = trigs.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        pg_result_out(index.as_ptr(), CHearPlan::default(), |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(index), CHearPlan::default(), |out| {
             let values: Vec<_> = sift_pg_base::pg::list_iter::<CHearTrig>(trigs).map(|t| *t).collect();
             let plan = sift_rs_col_hear_plan(heap, index, &values)?;
             out.bad = plan.bad;
@@ -219,7 +219,7 @@ pub extern "C" fn sift_col_hear_apply(
 ) -> bool {
     let (Some(heap), Some(index), Some(p)) = (heap, index, plan) else { return false };
     unsafe {
-        pg_result_out(index.as_ptr(), false, |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(index), false, |out| {
             let actions = HearPlan {
                 make: sift_pg_base::pg::list_iter::<CHearWant>(p.make).map(|w| *w).collect(),
                 enable: sift_pg_base::pg::list_iter::<CHearTrig>(p.enable).map(|t| *t).collect(),

@@ -244,7 +244,7 @@ pub(crate) fn sift_r3_scope_probe_key(
     keys: &mut Vec<i64>,
 ) -> Result<(), sift_host::SiftError> {
     let mut collect = |slot: &mut sift_pg_sys::pg::TupleTableSlot| {
-        keys.extend(conn_slot_code_rs(unsafe { TableRow::new(slot) }, out_att, km)?);
+        keys.extend(conn_slot_code_rs(TableRow::new(slot), out_att, km)?);
         Ok(true)
     };
     conn_probe_key_rs(probe, run, val, &mut collect)

@@ -2,7 +2,7 @@ use super::loc::slab_may_hold;
 use super::locate::*;
 use super::slab_view::sift_f2_slab_locate_tid;
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{corrupt_data_err, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
+use crate::f2::storage::common::{corrupt_data_err, pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::root::cache::{CSiftPlanSnapshot, sift_f2_manifest_meta, sift_plan_cache_get};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
@@ -320,16 +320,14 @@ pub fn sift_f2_locate_ordinal(
     row: u16,
     loc: &mut CSiftF2Loc,
 ) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |out| {
-            *out = sift_f2s3_loc_ordinal_try(rel, store, entry, desc, granule, row, loc)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), false, |out| {
+        *out = sift_f2s3_loc_ordinal_try(rel, store, entry, desc, granule, row, loc)?;
+        Ok(())
+    })
 }
 pub fn sift_f2_locate_order(rel: &HostRel, store: &CSiftF2Store, tid: u64) -> u64 {
     unsafe {
-        pg_rs_call_out(rel.as_ptr(), u64::MAX, |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(rel), u64::MAX, |out, eb| {
             run_ffi(eb, || {
                 let mut pins = ptr::null_mut();
                 sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins))?;
@@ -496,7 +494,7 @@ pub(super) fn sift_f2s3_loc_indexed_probe_rs(
 }
 pub fn sift_f2_locate_published_if(rel: &HostRel, store: &CSiftF2Store, tid: u64, loc: &mut CSiftF2Loc) -> bool {
     unsafe {
-        pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(rel), false, |out, eb| {
             run_ffi(eb, || {
                 *out = locate_published(None, rel, store, tid, None, None, loc)?;
                 Ok(())

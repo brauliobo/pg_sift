@@ -96,7 +96,7 @@ pub fn sift_r3_gpu_key_prune_begin<'a>(
     plan_cx: &'a HostMemCtx,
 ) -> Result<(&'a mut KeyPrune, bool, bool, c_int), SiftError> {
     unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx.as_ptr());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(plan_cx);
         let rel = q.rel.as_ptr();
         let store = store_open_impl(sift_pg_base::pg::held(rel))?.as_ptr();
         let s0 = &*store;

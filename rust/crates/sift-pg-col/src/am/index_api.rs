@@ -116,7 +116,7 @@ pub extern "C" fn sift_col_index_stale(oid: u32) -> bool {
 }
 pub fn sift_col_rel_file_view(idx: &HostRel, loc: &sift_abi::ffi::CRelFileLocator) -> *mut sift_abi::HostRel {
     unsafe {
-        pg_rs_call_out(idx.as_ptr(), ptr::null_mut(), |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(idx), ptr::null_mut(), |out, eb| {
             let mut c_res = ptr::null_mut();
             let st = access::sift_cm_file_view(idx.as_ptr().cast(), loc, &mut c_res, eb);
             if st == SiftStatus::Ok {
@@ -213,7 +213,7 @@ pub fn sift_col_att_expr(idx: &HostRel, attno: c_int) -> *mut sift_abi::PgNode {
             (false, k, 0, 0, 0, idx.as_ptr().cast())
         };
         let mut c_res = ptr::null_mut();
-        pg_rs_call_out(idx.as_ptr(), ptr::null_mut(), |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(idx), ptr::null_mut(), |out, eb| {
             let st = access::sift_cm_attribute_expr(c_b0, c_i1, c_aq, c_i2, c_u1, c_idx, &mut c_res, eb);
             if st == SiftStatus::Ok {
                 *out = c_res.cast();
@@ -296,7 +296,7 @@ pub unsafe extern "C" fn scan_preds(
     }
 }
 pub fn sift_jrnl_on(idx: &HostRel) -> bool {
-    unsafe { sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), false, |out| sift_rs_jrnl_on(idx, out)) }
+    unsafe { sift_pg_base::pg::frame::pg_result_out_on(Some(idx), false, |out| sift_rs_jrnl_on(idx, out)) }
 }
 pub unsafe extern "C" fn sift_jrnl_covers_rows(h: *mut sift_abi::HostRel, idx: *mut HostRel) -> bool {
     unsafe {
@@ -311,14 +311,14 @@ pub extern "C" fn sift_jrnl_take(
 ) -> c_int {
     let (Some(h), Some(idx), Some(st)) = (h, idx, st) else { return 0 };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), 0, |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(idx), 0, |out| {
             sift_rs_jrnl_take(h, idx, s, ptr::from_mut(st).cast(), out)
         })
     }
 }
 pub fn sift_jrnl_vouches(h: &HostRel, idx: &HostRel, st: Option<&CSiftConnStamp>, s: Option<&HostSnap>) -> c_int {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), 0, |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(idx), 0, |out| {
             sift_rs_jrnl_vouches(h, idx, st.map_or(ptr::null(), ptr::from_ref), s, out)
         })
     }
@@ -330,14 +330,14 @@ pub extern "C" fn sift_scope_journal_read_stamp(
 ) -> SiftConnStampC {
     let (Some(rel), Some(st)) = (rel, st) else { return SiftConnStampC::default() };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), SiftConnStampC::default(), |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(rel), SiftConnStampC::default(), |out| {
             sift_rs_scope_journal_read_stamp(rel, ptr::from_ref(st).cast(), s, ptr::from_mut(out).cast())
         })
     }
 }
 pub fn sift_jrnl_inserted_rows(h: &HostRel, idx: &HostRel, st: Option<&CSiftConnStamp>, s: Option<&HostSnap>) -> u64 {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), 0, |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(idx), 0, |out| {
             sift_rs_jrnl_inserted_rows(h, idx, st.map_or(ptr::null(), ptr::from_ref), s, out)
         })
     }
@@ -352,7 +352,7 @@ pub fn sift_jrnl_changed(
     keys: Option<&mut core::mem::MaybeUninit<SiftConnKeysC>>,
 ) -> c_int {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), 0, |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(idx), 0, |out| {
             sift_rs_jrnl_changed(
                 h,
                 idx,
@@ -399,7 +399,7 @@ pub extern "C" fn sift_conn_route_serving(
 ) -> u32 {
     let (Some(h), Some(idx), Some(s), Some(p)) = (h, idx, s, p) else { return 0 };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), 0, |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(idx), 0, |out| {
             sift_rs_conn_route_serving(h, idx, ptr::from_ref(s), ptr::from_mut(p).cast(), out)
         })
     }

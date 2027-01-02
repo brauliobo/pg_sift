@@ -273,7 +273,7 @@ pub extern "C" fn sift_rs_col_offers_order(
     err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || {
+        sift_pg_base::guard::run_ffi_opt(err, || {
             let Some(out) = out else { return Ok(()) };
             if creating_extension {
                 *out = false;

@@ -253,7 +253,7 @@ pub fn sl_store_source_try(
     let si = slot_inspect(slot);
     unsafe {
         if !si.is_f2 {
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rcx.as_ptr());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(rcx);
             let rp = if let Some(block) = sift_pg_base::pg::borrow::PgRef::from_raw(blk.cast()) {
                 sift_rs_row_pack_row(rcx, crate::row::pack_read::RowPackBlock::cached(block), br)?.into_raw().cast()
             } else {

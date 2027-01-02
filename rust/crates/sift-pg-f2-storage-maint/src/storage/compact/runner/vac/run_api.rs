@@ -30,7 +30,6 @@ use sift_f2_compact::vac::orch::VacCompactPartCtx;
 use sift_pg_base::abi::engine::CErrCtx;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::error::callback_result;
-use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_sys::pg::GetCurrentTimestamp;
 use sift_pg_sys::pg::IndexVacuumInfo;
@@ -320,7 +319,7 @@ pub fn sift_f2_vac_compact_partition(
         let plan_budget = if spent > 0 { full_budget.min(rewrite_output_budget(spent)) } else { full_budget };
         let descriptors = owned.as_deref().unwrap_or_default();
         let groups = if all {
-            sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), ptr::null_mut(), |out| {
+            sift_pg_base::pg::frame::pg_result_out_on(Some(rel), ptr::null_mut(), |out| {
                 let planned = sift_compact_plan_all_cut(
                     sift_pg_base::pg::context(sift_pg_base::pg::mcxt_current()),
                     descriptors,
@@ -393,7 +392,7 @@ pub fn sift_f2_vac_compact_partition(
             paced: paced_ref.is_some(),
             is_autovac: sift_f2v_is_autovac(),
         };
-        pg_result_out(rel.as_ptr(), SIFT_MSTEP_DONE, |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(rel), SIFT_MSTEP_DONE, |out| {
             *out = run_compact_part_host(
                 &mut hctx,
                 &pctx,

@@ -198,7 +198,7 @@ pub extern "C" fn sift_vis_f2_part(g: &mut CSiftVisF2Guard, e: &SiftPartitionEnt
 }
 pub extern "C" fn sift_vis_f2_manifest_now(index: &HostRel) -> u64 {
     let mut v = 0u64;
-    unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || sift_rs_vis_f2_manifest_now(index, &mut v)) };
+    sift_pg_base::pg::frame::pg_result_on(Some(index), || sift_rs_vis_f2_manifest_now(index, &mut v));
     v
 }
 pub fn sift_vis_f2_desc(g: &mut CSiftVisF2Guard, d: Option<&SiftPartDesc>) {

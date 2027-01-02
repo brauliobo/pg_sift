@@ -56,13 +56,13 @@ pub(super) fn peek_merge_step(
     snap: &RustRefreshJob<'_>,
     key_cx: &HostMemCtx,
 ) -> Result<(bool, PeekStep), sift_host::SiftError> {
-    unsafe {
+    {
         let current = meta.filter(|m| idx < m.hdr.nkeys);
         let has = current.is_some();
         if let Some(meta) = current {
             *buf = root_at(meta, idx)?;
         }
-        let prev_cx = sift_pg_base::pg::PgMcxtGuard::switch(key_cx.as_ptr());
+        let prev_cx = sift_pg_base::pg::PgMcxtGuard::switch_to(key_cx);
         let res = sift_pg_base::pg::check_interrupts();
         let take_left = ip >= snap.nplans || (has && { buf.scope_key < snap.plans()[ip as usize].key });
         Ok((has, PeekStep { prev_cx, res, take_left }))

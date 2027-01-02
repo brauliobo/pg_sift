@@ -344,7 +344,7 @@ pub extern "C" fn sift_tbl_cd_fo_gran_state(
     nc: Option<&mut u32>,
 ) -> bool {
     let Some(f) = fold else { return false };
-    unsafe {
+    {
         sift_pg_cd_phase_visit(5);
         let digest = if sift_tbl_cd_fo_folds_part(Some(f), pg) {
             let gm = fo_gran_map(f, pg, gid, false);
@@ -364,7 +364,7 @@ pub extern "C" fn sift_tbl_cd_fo_gran_state(
                 *co = if d.cols.is_empty() {
                     ptr::null_mut()
                 } else {
-                    sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), move |out| {
+                    sift_pg_base::pg::frame::global::result_out(ptr::null_mut(), move |out| {
                         *out = sift_pg_base::pg::mem::alloc_slice_current(&d.cols)?.cast();
                         Ok(())
                     })

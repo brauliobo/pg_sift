@@ -114,7 +114,7 @@ impl ScanMcxt {
         unsafe { self.0.as_ref() }
     }
     pub(crate) fn switch(&self) -> PgMcxtGuard {
-        unsafe { PgMcxtGuard::switch(self.0.as_ptr()) }
+        sift_pg_base::pg::PgMcxtGuard::switch_to(self.mcxt())
     }
     pub(crate) fn delete(self) -> Result<(), SiftError> {
         unsafe { c_try(|| MemoryContextDelete(self.0.as_ptr())) }

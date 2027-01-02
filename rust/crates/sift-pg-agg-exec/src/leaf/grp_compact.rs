@@ -124,8 +124,8 @@ fn in_group_context(
     cx: &sift_abi::HostMemCtx,
     run: impl FnOnce() -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+    {
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
         let result = run();
         drop(_old_mcxt);
         result

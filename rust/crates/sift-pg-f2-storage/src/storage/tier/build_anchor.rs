@@ -6,7 +6,6 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_base::pg::frame::pg_result;
 
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
 use crate::f2::storage::build::hooks::sift_f2d_mf_read_parts_try;
@@ -22,7 +21,7 @@ fn tier_is_damage(st: c_int) -> bool {
     st == SIFT_TIER_E_NOT_FOUND || st == SIFT_TIER_E_MISMATCH || st == SIFT_TIER_E_CORRUPT
 }
 pub extern "C" fn sift_tier_check_remote(p_0: &HostRel) {
-    unsafe { pg_result(p_0.as_ptr(), || sift_rs_tier_check_remote(p_0)) };
+    sift_pg_base::pg::frame::pg_result_on(Some(p_0), || sift_rs_tier_check_remote(p_0));
 }
 pub fn sift_rs_tier_check_remote(rel: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -73,19 +72,17 @@ pub extern "C" fn sift_tier_host_open(
     p_3: &mut u32,
     p_4: &mut *mut sift_abi::handles::SiftTierRemote,
 ) {
-    unsafe {
-        pg_result(p_0.as_ptr(), || {
-            let (image, remote, _) = sift_r3_pf_tier_host_open_try(p_0, p_1.part_gen)?;
-            *p_2 = image.as_ptr().cast_mut().cast();
-            *p_3 = image.len() as u32;
-            *p_4 = remote.as_ptr();
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_on(Some(p_0), || {
+        let (image, remote, _) = sift_r3_pf_tier_host_open_try(p_0, p_1.part_gen)?;
+        *p_2 = image.as_ptr().cast_mut().cast();
+        *p_3 = image.len() as u32;
+        *p_4 = remote.as_ptr();
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_tier_host_prime(p_0: &HostRel, p_1: *const *const CSiftPartDesc, p_2: c_int) {
     unsafe {
-        pg_result(p_0.as_ptr(), || {
+        sift_pg_base::pg::frame::pg_result_on(Some(p_0), || {
             use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
             let n = p_2;
             if n < 0 || n as usize > SIFT_TIER_FETCH_BATCH {
@@ -113,7 +110,7 @@ pub unsafe extern "C" fn sift_tier_host_read(
     p_4: *mut c_void,
 ) {
     unsafe {
-        pg_result(p_0.as_ptr(), || {
+        sift_pg_base::pg::frame::pg_result_on(Some(p_0), || {
             sift_f2d_tier_host_read_try(p_0, p_1, p_2, sift_pg_base::guard::opt_slice_mut(p_4.cast(), p_3 as usize))
         })
     }

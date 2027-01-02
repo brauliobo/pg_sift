@@ -27,7 +27,6 @@ use crate::f2::storage::root::journal::host::collect_index_oids;
 use crate::f2::storage::root::journal::lookup::journal_ended_inner;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::meta_ops::{meta_copies_trigger_inner, read_meta_inner};
-use crate::guard::run_ffi;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 struct TrackTargetRs {
@@ -457,7 +456,7 @@ pub fn sift_f2r_sql_rs(
         let _ = fcinfo;
         *out = 0;
         *isnull = false;
-        run_ffi(err, || {
+        sift_pg_base::guard::run_ffi_ref(err, || {
             match id {
                 #[cfg(feature = "testing")]
                 2 => {

@@ -83,7 +83,7 @@ impl ScanUnit<'_, '_> {
             let def = &(*schema).cols()[p.col as usize];
             let nulltest = (p.op as u32) == SIFT_COL_CMP_ISNULL || (p.op as u32) == SIFT_COL_CMP_NOTNULL;
             let inl = !nulltest && self.is_inline(p.col)?;
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.arena.as_ptr());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(self.arena);
             let body = (|| -> Result<bool, SiftError> {
                 let mut t = <SiftCTestC as FromZeros>::new_zeroed();
                 if inl {

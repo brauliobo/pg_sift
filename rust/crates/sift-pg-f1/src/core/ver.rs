@@ -9,7 +9,7 @@ pub extern "C" fn sift_rs_cver_encode(
 ) -> SiftStatus {
     unsafe {
         let v = v.map_or(core::ptr::null(), core::ptr::from_ref);
-        crate::guard::run_ffi(err, || {
+        sift_pg_base::guard::run_ffi_ref(err, || {
             si_append(core::ptr::from_mut(out).cast(), &sift_cver_encode(crate::guard::opt_slice(v, n as usize)))
         })
     }

@@ -410,13 +410,11 @@ pub extern "C" fn sift_lane_grow(
 ) -> i32 {
     let fill = fill.map_or(ptr::null(), |p| p.as_ptr().cast_const());
     let arg = arg.map_or(ptr::null_mut(), PgRef::as_ptr);
-    unsafe {
-        pg_result_out(index.as_ptr(), INVALID_BUFFER, |out| {
-            let at = LaneGrow { generation, hdr_blk, lane, cur, hdrsize, limit };
-            (*out, *crossed) = lane_grow_rs(index, at, LaneFill { call: fill, arg })?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(index), INVALID_BUFFER, |out| {
+        let at = LaneGrow { generation, hdr_blk, lane, cur, hdrsize, limit };
+        (*out, *crossed) = lane_grow_rs(index, at, LaneFill { call: fill, arg })?;
+        Ok(())
+    })
 }
 #[derive(Debug)]
 pub struct SiftLaneLinkArgs<'a> {
@@ -437,7 +435,7 @@ pub fn sift_lane_link(
     >,
 ) -> i32 {
     unsafe {
-        pg_result_out(index.as_ptr(), INVALID_BUFFER, |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(index), INVALID_BUFFER, |out| {
             let at = LaneGrow { generation, hdr_blk, lane, cur, hdrsize, limit };
             (*out, *crossed) = lane_link_rs(index, at, LaneFill { call: fill, arg })?;
             Ok(())

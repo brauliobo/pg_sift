@@ -27,7 +27,6 @@ use sift_pg_base::pg::mem::alloc_typed;
 
 pub(crate) use sift_abi::hash::tid_block_bit;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::CGranuleIn;
 /// C-ABI mirror of `SiftAuxBudget` (`src/col/f2/portable.h`, 48 bytes).
@@ -206,7 +205,7 @@ pub fn sift_hybrid_encode_slice(
             let off = (c + 1) * 16 + 8;
             *slot = u16::from_ne_bytes([chunks_base[off], chunks_base[off + 1]]);
         }
-        pg_result(h.rel.as_ptr(), || {
+        sift_pg_base::pg::frame::pg_result_on(Some(h.rel), || {
             sift_rs_hyb_encode_zones_and_strides(
                 opt_slice(gcols, nc.max(0) as usize),
                 cnt,
@@ -246,7 +245,7 @@ pub fn sift_hybrid_encode_slice(
                 };
                 es.class_flags = sift_exc_classify_col(gc, nv, &mut es.n_entries);
                 if es.n_entries > 0 {
-                    pg_result(h.rel.as_ptr(), || {
+                    sift_pg_base::pg::frame::pg_result_on(Some(h.rel), || {
                         sift_f2d_part_buf_append_try(
                             &mut exb,
                             core::slice::from_raw_parts((&raw const es).cast(), size_of::<CVariantExcSummary>()),

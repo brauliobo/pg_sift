@@ -8,7 +8,6 @@ use crate::storage::meta::stats::{
     SiftColStatsBuilder, sift_col_stats_ndv, sift_col_stats_set_ndv_exact, sift_ndv_add_i64,
 };
 use sift_abi::handles::SiftMStatsBuilder;
-use sift_pg_base::pg::frame::pg_result;
 #[inline]
 fn same_key_val(kind: i32, a: &CKeyVal, b: &CKeyVal) -> bool {
     if kind == (SIFT_CELL_STR as i32) {
@@ -382,6 +381,8 @@ pub fn sift_f2_seed_filter(
     af: &mut SiftAdaptiveFilter,
 ) {
     unsafe {
-        pg_result(rel.as_ptr(), || sift_f2d_seed_filter_apply_try(rel, part, &*ptr::from_ref(d).cast(), preds, af))
+        sift_pg_base::pg::frame::pg_result_on(Some(rel), || {
+            sift_f2d_seed_filter_apply_try(rel, part, &*ptr::from_ref(d).cast(), preds, af)
+        })
     };
 }

@@ -2,7 +2,6 @@ use super::{
     HostCallback,
     par_host::{CPlanStream, CSiftParPartRef},
 };
-use crate::f2::storage::common::pg_rs_call_out;
 use crate::guard::run_ffi;
 use crate::storage::root::scan::prims::{
     sift_f2s3_par_morsel_begin_try, sift_f2s3_par_morsel_run_try, sift_f2s3_par_plan_build_try,
@@ -36,7 +35,7 @@ pub fn sift_f2_stream_parts(
 ) -> usize {
     let min_bytes = sift_f2_plan_window();
     unsafe {
-        pg_rs_call_out(rel.as_ptr(), 0usize, |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(rel), 0usize, |out, eb| {
             run_ffi(eb, || {
                 *out = sift_f2s3_par_stream_parts_try(rel, snap, bytes, min_bytes, emit, visit)?;
                 Ok(())

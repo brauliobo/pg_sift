@@ -9,7 +9,7 @@ use sift_pg_base::pg::pages::PgPages;
 /// The pages of a Format 1 relation. A page that a standby recycled during a scan asks for a retry.
 pub(crate) fn f1_pages(rel: &HostRel) -> PgPages<'_> {
     // SAFETY: the caller keeps the promises of `new`.
-    unsafe { PgPages::new(RelHandle::from_raw(rel.as_ptr()), refuse_page) }
+    PgPages::new(RelHandle::from_raw(rel.as_ptr()), refuse_page)
 }
 /// The pages of an open index.
 pub fn sift_index_pages(index: &HostRel) -> PgPages<'_> {

@@ -262,7 +262,7 @@ pub(crate) fn sift_r3_pg_proj_key_fill_vals(
     cx: &HostMemCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
         let sk_arg: u64 = sk.sk_argument as u64;
         let res = (|| -> Result<bool, SiftError> {
             if is_array {

@@ -452,7 +452,7 @@ pub extern "C" fn sift_rs_cdict_serialize(
     err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err.map_or(core::ptr::null_mut(), core::ptr::from_mut), || {
+        sift_pg_base::guard::run_ffi_opt(err, || {
             let (Some(d), Some(out)) = (d, out.and_then(|o| core::ptr::from_mut(o).cast::<StringInfoDataC>().as_mut()))
             else {
                 return Ok(());

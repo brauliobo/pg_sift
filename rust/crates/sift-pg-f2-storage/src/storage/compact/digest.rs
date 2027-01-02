@@ -9,7 +9,6 @@ use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_compact::digest::CompactLineageGran;
 use sift_f2_compact::hybrid::HybClassItem;
 use sift_f2_compact::xform::CachedFoldedGs;
-use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_GSTATE_HASH_SEED0: u64 = 0x9E37_79B9_7F4A_7C15;
 const SIFT_GSTATE_HASH_SEED1: u64 = 0xBF58_476D_1CE4_E5B9;
 const SIFT_TRANSFORM_VERSION_V2: u16 = 2;
@@ -102,13 +101,11 @@ fn digest_one_col(col: &CColIn, nrows: c_int, attnum: i16) -> Option<CTransformC
     }
 }
 pub fn sift_col_lineage_write_allowed(rel: &HostRel) -> bool {
-    unsafe {
-        sift_f2d_f24_ext_write_allowed()
-            && pg_result_out(rel.as_ptr(), false, |ok| {
-                *ok = sift_f2d_meta_resolve_minor_try(rel)? >= SIFT_F2_FMT_2_4;
-                Ok(())
-            })
-    }
+    sift_f2d_f24_ext_write_allowed()
+        && sift_pg_base::pg::frame::pg_result_out_on(Some(rel), false, |ok| {
+            *ok = sift_f2d_meta_resolve_minor_try(rel)? >= SIFT_F2_FMT_2_4;
+            Ok(())
+        })
 }
 pub fn sift_col_digest_cols(
     rel: &HostRel,

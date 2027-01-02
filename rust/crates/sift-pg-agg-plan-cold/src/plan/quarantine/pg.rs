@@ -243,7 +243,7 @@ pub fn quarantine_main_rs(main_arg: u64) {
                 name_buf[..name_len].copy_from_slice(&name_bytes[..name_len]);
                 if let Err(e) = flag_index_core(rel) {
                     if !sift_rs_quar_consume_damage(e.sqlstate().0) {
-                        pg_result(rel.as_ptr(), || Err(e));
+                        sift_pg_base::pg::frame::pg_result_on(Some(rel), || Err(e));
                         return;
                     }
                     let mut eb = sift_abi::SiftErrBuf::default();

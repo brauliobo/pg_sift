@@ -36,7 +36,6 @@ use sift_pg_f2_storage::manifest::core_ext_vis::sift_vis_f2_begin;
 use sift_pg_f2_storage::manifest::fm_entry::sift_vis_f2_desc;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPart, CSiftPartDesc};
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_vis_class;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_ndead;
 use sift_pg_f2_storage::storage::part::vis::{sift_vis_part_class, sift_vis_part_inserts_settled, sift_vis_snap_xmin};
@@ -465,7 +464,7 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *const 
                     tid,
                     row: row_sl.as_mut_ptr().cast(),
                 };
-                pg_rs_call(ptr::null_mut(), |eb| sift_f2as_row(&mut cr, eb));
+                sift_pg_base::pg::frame::global::call(|eb| sift_f2as_row(&mut cr, eb));
             }
         }
     }

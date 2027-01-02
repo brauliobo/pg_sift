@@ -25,7 +25,6 @@ use sift_abi::col::{SIFT_COLT_NUMERIC, SIFT_COLT_VARLENA, SIFT_COLTAG_JNULL, SIF
 use sift_abi::pg::FLOAT4OID;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_f2_storage::storage::abi::base::CColDef;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_table::types::CSiftF2Store;
 #[inline]
 pub(crate) fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
@@ -310,13 +309,13 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                 let q = &*q.cast::<CSiftStoreQuals>();
                 let mut store = ptr::null_mut();
 
-                pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_f2_store_open(heap, &mut store, eb));
+                sift_pg_base::pg::frame::global::call(|eb| scan::sift_pg_f2scan_f2_store_open(heap, &mut store, eb));
                 let store = store.cast::<CSiftF2Store>();
                 let store_ref = &*store;
                 let ncols = store_ref.ncols;
                 let mut nan_leaves = ptr::null_mut();
 
-                pg_rs_call(ptr::null_mut(), |eb| {
+                sift_pg_base::pg::frame::global::call(|eb| {
                     nan_leaves = f2_palloc_in(ptr::null_mut(), (ncols.max(1)) as usize, true, eb);
                     sift_abi::SiftStatus::from_u32(eb.status)
                 });
@@ -328,7 +327,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                 if q.recheck {
                     let mut er = expr::F2AsInvariant { ..Default::default() };
                     er.message = c"sift: hybrid scan of table with undecidable qual".as_ptr().cast_mut();
-                    pg_rs_call(ptr::null_mut(), |eb| sift_f2as_invariant(&mut er, eb));
+                    sift_pg_base::pg::frame::global::call(|eb| sift_f2as_invariant(&mut er, eb));
                     return;
                 }
                 if q.possible {
@@ -364,7 +363,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
             {
                 a.vis = VisMap::new(f2_cur_mcxt().as_ref());
                 let mut mr_value0: u64 = Default::default();
-                pg_rs_call(ptr::null_mut(), |eb| {
+                sift_pg_base::pg::frame::global::call(|eb| {
                     scan::sift_pg_f2scan_f2_manifest_meta(index.cast(), false, &raw mut mr_value0, eb)
                 });
                 a.vis.fence(&*index, snap.as_ref(), mr_value0);
@@ -382,7 +381,9 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                     state.heap_decide.set(state.heap_decide.get() | heap_decide);
                 }
                 sift_f2_scan_sink_maybe(scan.as_ptr().cast(), hybrid_cb, (&raw mut a).cast(), leaves, nleaves);
-                pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_endscan(scan.as_ptr().cast(), eb));
+                sift_pg_base::pg::frame::global::call(|eb| {
+                    scan::sift_pg_f2scan_index_endscan(scan.as_ptr().cast(), eb)
+                });
                 crate::preagg::core::host::run_pg_res((), || a.vis.close());
             }
         }
@@ -400,7 +401,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const CSiftHybrid
                 state.bridge_parts_skipped.set(ptr::null_mut());
             }
             let n = sift_f2_scan_survey(scan.as_ptr().cast::<sift_abi::HostF2Scan>().as_mut());
-            pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_endscan(scan.as_ptr().cast(), eb));
+            sift_pg_base::pg::frame::global::call(|eb| scan::sift_pg_f2scan_index_endscan(scan.as_ptr().cast(), eb));
             n
         }
     }
@@ -414,11 +415,11 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_zone_compile_quals_tramp(
     let mut q = ptr::null_mut();
     let mut sr_ptr1: *mut u8 = core::ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::global::call(|eb| {
             q = f2_palloc_in(cx, 56, true, eb);
             sift_abi::SiftStatus::from_u32(eb.status)
         });
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::global::call(|eb| {
             scan::sift_pg_f2scan_f2_store_open(heap.cast(), (&raw mut sr_ptr1).cast(), eb)
         });
         sift_f2_store_compile_quals(heap.cast(), sr_ptr1.cast(), indexqual.cast(), jsonqual.cast(), cx, q.cast());
@@ -432,7 +433,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_zone_bind_quals_tramp(
 ) {
     let mut sr_ptr1: *mut u8 = core::ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::global::call(|eb| {
             scan::sift_pg_f2scan_f2_store_open(heap.cast(), (&raw mut sr_ptr1).cast(), eb)
         });
         sift_f2_store_bind_quals(
@@ -448,10 +449,10 @@ fn begin_index_scan<'a>(s: HybridScanRef<'a>) -> &'a sift_abi::HostIndexScan {
     let s = s.0;
     let mut scan = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::global::call(|eb| {
             scan::sift_pg_f2scan_index_beginscan(s.heap.cast(), s.index.cast(), s.snap.cast(), &mut scan, s.nkeys, eb)
         });
-        pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_rescan(scan, s.keys, s.nkeys, eb));
+        sift_pg_base::pg::frame::global::call(|eb| scan::sift_pg_f2scan_index_rescan(scan, s.keys, s.nkeys, eb));
         &*scan
     }
 }

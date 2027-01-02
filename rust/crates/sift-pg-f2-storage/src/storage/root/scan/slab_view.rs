@@ -1,6 +1,5 @@
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::l0::ops::stage::flush_rows::ScratchTopCx;
 use crate::f2::storage::root::cache::{CPlanPartList, CSiftPlanSnapshot};
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
@@ -134,7 +133,7 @@ pub fn sift_f2_slab_desc_read(
     mcxt: McxtRef<'_>,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(rel.as_ptr(), false, |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(rel), false, |out, eb| {
             run_ffi(eb, || {
                 *out = slab_desc_read_impl(rel, store, e, l0_head, d, mcxt)?;
                 Ok(())
@@ -153,12 +152,10 @@ pub fn sift_f2_slab_locate_tid(
     if l0_head == INVALID_BLOCK_NUMBER {
         return false;
     }
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |out| {
-            *out = sift_f2s3_slab_locate_try(rel, store, e, l0_head, tid, loc)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), false, |out| {
+        *out = sift_f2s3_slab_locate_try(rel, store, e, l0_head, tid, loc)?;
+        Ok(())
+    })
 }
 fn slab_view_impl<'a>(
     rel: &HostRel,
@@ -215,7 +212,7 @@ pub fn sift_f2_slab_view<'a>(
     mcxt: McxtRef<'a>,
 ) -> Option<&'a CSiftPlanSnapshot> {
     unsafe {
-        pg_rs_call_out(rel.as_ptr(), ptr::from_ref(snap), |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(rel), ptr::from_ref(snap), |out, eb| {
             run_ffi(eb, || {
                 *out = ptr::from_ref(slab_view_impl(rel, store, snap, mcxt)?);
                 Ok(())
@@ -230,9 +227,9 @@ pub fn view_matching_res<'a>(
     keys: Option<&CF2KeySet>,
     mcxt: McxtRef<'a>,
 ) -> Result<&'a CSiftPlanSnapshot, SiftError> {
-    unsafe {
+    {
         let snap = sift_f2s3_slab_hydrated_try(rel, mcxt, keys, true)?;
-        let _mcxt_caller = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
+        let _mcxt_caller = sift_pg_base::pg::PgMcxtGuard::switch_to(mcxt);
         let vres = slab_view_impl(rel, store, snap, mcxt);
         drop(_mcxt_caller);
         vres
@@ -243,12 +240,10 @@ pub fn sift_f2_view<'a>(
     store: &sift_pg_table::types::CSiftF2Store,
     mcxt: McxtRef<'a>,
 ) -> Option<&'a CSiftPlanSnapshot> {
-    unsafe {
-        pg_result_out(rel.as_ptr(), None, |out| {
-            *out = Some(view_matching_res(rel, store, None, mcxt)?);
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), None, |out| {
+        *out = Some(view_matching_res(rel, store, None, mcxt)?);
+        Ok(())
+    })
 }
 pub fn sift_f2_parallel_view<'a>(
     rel: &HostRel,
@@ -259,7 +254,7 @@ pub fn sift_f2_parallel_view<'a>(
         if sift_r3_host_recovery_in_progress() {
             return sift_f2_view(rel, store, mcxt);
         }
-        pg_rs_call_out(rel.as_ptr(), None, |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(rel), None, |out, eb| {
             run_ffi(eb, || {
                 let snap = sift_f2s3_slab_hydrated_try(rel, mcxt, None, true)?;
                 let sr = snap;

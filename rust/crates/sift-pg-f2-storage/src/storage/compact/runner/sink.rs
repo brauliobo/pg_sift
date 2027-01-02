@@ -35,7 +35,6 @@ use sift_pg_base::pg::mem::alloc_typed;
 
 use sift_f2_compact::sink::{FlushAt, GranuleHost, OutStat, RowsStat, SinkHost};
 use sift_host::SiftError;
-use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_core::sys::root::extent::SiftExtVec;
 
 impl CompactJob<'_> {
@@ -158,7 +157,7 @@ impl CompactJob<'_> {
             );
             let desc: CSiftPartDesc = core::ptr::read((&raw const raw_desc).cast());
             if let Some(draft) = draft.as_deref_mut().filter(|d| traced && !d.populated) {
-                let _cx = PgMcxtGuard::switch(cx.as_ptr());
+                let _cx = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
                 sift_transform_draft_capture_full(
                     draft,
                     rel,
@@ -170,7 +169,7 @@ impl CompactJob<'_> {
                     &desc,
                     nrows,
                 );
-                sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || sift_corr_row_attach_draft(draft, corr_buf));
+                sift_pg_base::pg::frame::pg_result_on(Some(rel), || sift_corr_row_attach_draft(draft, corr_buf));
             }
             desc
         })?;
@@ -392,7 +391,7 @@ impl GranuleHost for PgCompact<'_> {
             let (view, versions) = (granule.view(), granule.versions());
             sift_rowbuf_add_granule_mapped(&mut *rb, view, versions, spec, maps, remap, r0, r1);
             if let Some(remap) = remap {
-                sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
+                sift_pg_base::pg::frame::pg_result_on(Some(rel), || {
                     sift_f2d_compact_drop_cols_wide_try(rel, view, remap, r0, r1, released)
                 });
             }

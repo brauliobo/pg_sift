@@ -235,7 +235,7 @@ pub fn col_unit_src_presence(
             *out = false;
             return Ok(());
         };
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(mcxt);
         let presence = seg_checked(Segment::from_ref(seg), |seg| unit_presence(seg, col, u));
         drop(_old_mcxt);
         let presence = presence?;

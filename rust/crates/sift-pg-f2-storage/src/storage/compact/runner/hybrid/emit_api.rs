@@ -42,7 +42,6 @@ use sift_abi::format::{
 use sift_f2_compact::hybrid_ops::EmitDirLayout;
 use sift_f2_wire::transform_log::SIFT_XFORM_F_COL_LINEAGE;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
 fn emit_subpart(
     h: &CSiftHybridCtx<'_>,
@@ -232,7 +231,7 @@ fn emit_subpart(
             }
         }
         let fixed_inline = part_inline_sec_bytes(&secs[..nsec as usize]);
-        pg_result(h.rel.as_ptr(), || {
+        sift_pg_base::pg::frame::pg_result_on(Some(h.rel), || {
             sift_rs_hyb_emit_aux_secs(
                 h,
                 grans,
@@ -264,13 +263,13 @@ fn emit_subpart(
             let mut tmp_d: CSiftPartDesc = FromZeros::new_zeroed();
             tmp_d.part_gen = gen_val;
             tmp_d.ngranules = ng;
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(h.out_cx.as_ptr());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(h.out_cx);
             sift_transform_draft_capture_hybrid(&mut *draft_p, h, grans, nrows, all_concat, res, &tmp_d);
             drop(_mcxt);
             let ev = sift_transform_encode_inline(&mut *draft_p, ng);
             if !ev.is_empty() {
                 if ((*draft_p).flags & SIFT_XFORM_F_COL_LINEAGE) != 0 {
-                    sift_pg_base::pg::frame::pg_result(h.rel.as_ptr(), || {
+                    sift_pg_base::pg::frame::pg_result_on(Some(h.rel), || {
                         sift_f2d_meta_upgrade_minor_try(h.rel, SIFT_F2_FMT_2_4, SIFT_F25_COL_LINEAGE_DIGEST)
                     });
                 }
@@ -361,9 +360,11 @@ fn emit_subpart(
         d.time_max = tmax;
         (d.key_lo, d.key_hi) = part_key_bounds(h, grans);
         if let Some(draft_p) = draft.filter(|d| h.single_out && !d.populated) {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(h.out_cx.as_ptr());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(h.out_cx);
             sift_transform_draft_capture_hybrid(&mut *draft_p, h, grans, nrows, all_concat, res, &d);
-            pg_result(h.rel.as_ptr(), || sift_corr_row_attach_draft(&mut *draft_p, &h.corr_buf));
+            sift_pg_base::pg::frame::pg_result_on(Some(h.rel), || {
+                sift_corr_row_attach_draft(&mut *draft_p, &h.corr_buf)
+            });
             drop(_mcxt);
         }
 

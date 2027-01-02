@@ -127,7 +127,7 @@ crate::scope::store::pg::pg_safe_fns! {
         let at = s.nreplaced.get() as usize;
         opt_slice_mut(s.replaced.get(), at + encoded.len())[at..].copy_from_slice(&encoded);
         s.nreplaced.set(s.nreplaced.get() + (n));
-        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(owner.as_ptr());
+        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch_to(owner);
         if p.added.get().is_null() {
             p.added.set(crate::scope::store::over::rt::sift_f2s_rowset_new(p_ptr, true).cast());
         }

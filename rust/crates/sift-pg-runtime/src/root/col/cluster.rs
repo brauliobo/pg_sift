@@ -48,9 +48,7 @@ pub extern "C" fn sift_col_emit_clustering_row(
     scored: bool,
 ) {
     let (Some(rsi), Some(index), Some(def)) = (rsi, index, def) else { return };
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(index.as_ptr(), || {
-            sift_flip7_col_emit_cluster_row(rsi, index, c, def, units, scored.then_some(lc).flatten())
-        });
-    }
+    sift_pg_base::pg::frame::pg_result_on(Some(index), || {
+        sift_flip7_col_emit_cluster_row(rsi, index, c, def, units, scored.then_some(lc).flatten())
+    });
 }

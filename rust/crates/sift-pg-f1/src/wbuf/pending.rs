@@ -389,5 +389,5 @@ pub fn sift_rs_cwbuf_seal_vacuum(index: &HostRel) -> Result<u64, SiftError> {
     Ok(seg_gen)
 }
 pub fn sift_rs_cwbuf_flag_sealed(index: &HostRel, entry: &SiftSegEntryC, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || lane_flag_sealed_try(index, entry)) }
+    sift_pg_base::guard::run_ffi_ref(err, || lane_flag_sealed_try(index, entry))
 }

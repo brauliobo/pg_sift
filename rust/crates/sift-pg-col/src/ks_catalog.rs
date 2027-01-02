@@ -373,7 +373,7 @@ pub fn sift_keystore_need(
 ) -> *mut sift_abi::PgList {
     // SAFETY: caller guarantees `needs` is null or a valid `List *` with no `Drop` frames on the stack.
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(heap.as_ptr(), ptr::null_mut(), |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(heap), ptr::null_mut(), |out| {
             let p = McxtRef::from_raw(ptr::null_mut()).alloc(CKeystoreNeed {
                 heap: heap.as_ptr(),
                 relid: heap.oid(),

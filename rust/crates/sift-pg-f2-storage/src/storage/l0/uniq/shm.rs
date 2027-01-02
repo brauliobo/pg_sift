@@ -372,18 +372,14 @@ pub(crate) fn uniq_shm_reserve(k: &CUniqKey, xid: u32, tid: CItemPointerData) ->
     Ok(true)
 }
 pub extern "C" fn sift_r3_uniq_shm_test_active(out: &mut i64, err: Option<&mut SiftErrBuf>) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || {
-            *out = registry()?.slot.iter().filter(|e| e.active()).count() as i64;
-            Ok(())
-        })
-    }
+    sift_pg_base::guard::run_ffi_opt(err, || {
+        *out = registry()?.slot.iter().filter(|e| e.active()).count() as i64;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_r3_uniq_shm_test_sweep(stripe: c_int, err: Option<&mut SiftErrBuf>) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || {
-            registry()?.sweep_ended(stripe as usize)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::guard::run_ffi_opt(err, || {
+        registry()?.sweep_ended(stripe as usize)?;
+        Ok(())
+    })
 }

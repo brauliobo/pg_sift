@@ -351,7 +351,7 @@ fn scan_granules(
             let mask = row_mask_for_granule(s, has_rm, g, nr);
             if g == win.end && info.preloaded.is_null() {
                 {
-                    let _mg = sift_pg_base::pg::PgMcxtGuard::switch(gcx.as_ptr());
+                    let _mg = sift_pg_base::pg::PgMcxtGuard::switch_to(gcx.as_mcxt());
                     let wn =
                         (if g == g0 { SIFT_PF_FIRST_GRANULES } else { SIFT_PF_WINDOW_GRANULES as u32 }).min(g1 - g);
                     win.base = g;
@@ -431,7 +431,7 @@ fn scan_granules(
             }
             let outer_cx = McxtRef::from_raw(cur_mcxt());
             {
-                let _mg = sift_pg_base::pg::PgMcxtGuard::switch(gcx.as_ptr());
+                let _mg = sift_pg_base::pg::PgMcxtGuard::switch_to(gcx.as_mcxt());
                 super::op_dispatch_ops::scan_cfstr_memo_open(gcx.as_mcxt())?;
                 if !info.preloaded.is_null() && !(*info.preloaded).decided.is_null() {
                     dec_buf.copy_from_slice(opt_slice((*info.preloaded).decided, np));

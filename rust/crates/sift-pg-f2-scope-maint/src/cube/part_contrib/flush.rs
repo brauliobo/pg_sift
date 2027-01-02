@@ -93,7 +93,7 @@ fn pcw_merge_group(
     out_entry: &mut SiftScopePartContribEntryC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(merge_cx.as_ptr());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(merge_cx);
         let first = pcw_sorted_at(sorted, g_lo)?;
         let off = (*dst).len;
         let mut all: SiftScopeCubeAccC = FromZeros::new_zeroed();

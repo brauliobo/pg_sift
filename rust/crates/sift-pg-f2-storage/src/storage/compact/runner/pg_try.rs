@@ -10,7 +10,6 @@ use core::mem::needs_drop;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::xact;
 use sift_pg_base::zero::FromZeros;
 pub const SIFT_F2_LINEAGE_LOCK_BLKNO: u32 = 4_294_965_253;
@@ -260,12 +259,10 @@ pub fn run_pg_call_out<R, F: FnOnce() -> Result<R, SiftError>>(rel: &HostRel, de
     const {
         assert!(!needs_drop::<R>());
     }
-    unsafe {
-        pg_result_out(rel.as_ptr(), default, |out| {
-            *out = f()?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), default, |out| {
+        *out = f()?;
+        Ok(())
+    })
 }
 #[inline]
 pub fn run_pg_global_out<R, F: FnOnce() -> Result<R, SiftError>>(default: R, f: F) -> R {

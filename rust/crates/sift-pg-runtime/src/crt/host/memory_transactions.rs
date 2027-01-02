@@ -9,13 +9,12 @@ use crate::crt::host::leaf::op_rt;
 use crate::crt::memtrack::{
     CMemGrant, CMemTracker, SiftRsR3MemInitArgs, sift_rs_r3_mem_alloc, sift_rs_r3_mem_commit, sift_rs_r3_mem_init,
 };
-use crate::crt::pg_rs_call;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgErrorData, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
-use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
+use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_pg_sys::pg::{ProcDiePending, QueryCancelPending};
 super::host_fns! { safe
     pub fn sift_r3_host_maint_is_autovacuum() -> bool => is_autovacuum_with_own_memory();
@@ -222,11 +221,11 @@ pub fn sift_r3_host_maint_ring() -> sift_pg_sys::pg::BufferAccessStrategy {
 }
 pub extern "C" fn sift_extension_prepare(rel: Option<&HostRel>) {
     let Some(rel) = rel else { return };
-    unsafe { pg_result(rel.as_ptr(), || sift_rs_r3_extension_prepare(rel)) };
+    sift_pg_base::pg::frame::pg_result_on(Some(rel), || sift_rs_r3_extension_prepare(rel));
 }
 pub extern "C" fn sift_extension_lock(rel: Option<&HostRel>) {
     let Some(rel) = rel else { return };
-    unsafe { pg_rs_call(rel.as_ptr(), |eb| sift_rs_r3_extension_lock(rel.as_ptr(), eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_rs_call_on(Some(rel), |eb| sift_rs_r3_extension_lock(rel.as_ptr(), eb)) };
 }
 pub extern "C" fn sift_extend_zeroed_to_bas(
     rel: Option<&HostRel>,
@@ -235,30 +234,24 @@ pub extern "C" fn sift_extend_zeroed_to_bas(
 ) -> c_int {
     let Some(rel) = rel else { return 0 };
     let bas = bas.map_or(ptr::null_mut(), ptr::from_mut);
-    unsafe {
-        pg_result_out(rel.as_ptr(), 0, |out| {
-            *out = sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, bas)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), 0, |out| {
+        *out = sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, bas)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_extend_zeroed_to(rel: Option<&HostRel>, nblocks: u32) -> c_int {
     let Some(rel) = rel else { return 0 };
-    unsafe {
-        pg_result_out(rel.as_ptr(), 0, |out| {
-            *out = sift_rs_r3_extend_zeroed_to(rel, nblocks)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), 0, |out| {
+        *out = sift_rs_r3_extend_zeroed_to(rel, nblocks)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_extend_zeroed_locked_to(rel: Option<&HostRel>, eof: u32, nblocks: u32) -> u32 {
     let Some(rel) = rel else { return eof };
-    unsafe {
-        pg_result_out(rel.as_ptr(), eof, |out| {
-            *out = sift_rs_r3_extend_zeroed_locked_to(rel, eof, nblocks)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), eof, |out| {
+        *out = sift_rs_r3_extend_zeroed_locked_to(rel, eof, nblocks)?;
+        Ok(())
+    })
 }
 pub(crate) fn sift_r3_host_check_is_problem(sqlerrcode: i32) -> bool {
     [b"XX001", b"XX002"].into_iter().any(|state| sqlerrcode == crate::crt::host::pg_sqlstate(state) as c_int)

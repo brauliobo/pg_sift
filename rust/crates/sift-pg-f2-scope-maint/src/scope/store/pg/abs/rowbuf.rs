@@ -132,7 +132,7 @@ crate::scope::store::pg::pg_safe_fns! {
 }
 impl crate::scope::store::map_cells::CellBatch<'_> {
     crate::scope::store::pg::pg_safe_methods! {
-        pub(crate) copy_row(&mut self, rb: &CRowBuf, row: u32, index: usize) -> Result<(), sift_host::SiftError> => { let start = index * self.leaves.len(); let dst = &mut self.cells[start..start + self.leaves.len()]; { let _guard = sift_pg_base::pg::PgMcxtGuard::switch(self.out.as_ptr()); for (&leaf, cell) in self.leaves.iter().zip(dst) { crate::call_host_ptr(|err| { crate::scope::store::pg::storage::sift_f2s_pg_rowbuf_cell( i64::from(leaf), i64::from(row), core::ptr::from_ref(rb).cast(), core::ptr::from_mut(cell).cast(), err, ) })?; } } Ok(()) };
+        pub(crate) copy_row(&mut self, rb: &CRowBuf, row: u32, index: usize) -> Result<(), sift_host::SiftError> => { let start = index * self.leaves.len(); let dst = &mut self.cells[start..start + self.leaves.len()]; { let _guard = sift_pg_base::pg::PgMcxtGuard::switch_to(self.out); for (&leaf, cell) in self.leaves.iter().zip(dst) { crate::call_host_ptr(|err| { crate::scope::store::pg::storage::sift_f2s_pg_rowbuf_cell( i64::from(leaf), i64::from(row), core::ptr::from_ref(rb).cast(), core::ptr::from_mut(cell).cast(), err, ) })?; } } Ok(()) };
     }
 }
 crate::scope::store::pg::pg_safe_fns! {

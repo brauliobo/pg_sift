@@ -213,7 +213,7 @@ impl<'a> Evaluation<'a> {
                 }
                 _ => {
                     let cx = executor::tuple_memory(PgRef::from_raw(self.x.econtext.cast()));
-                    let _mcxt = PgMcxtGuard::switch(cx.as_ptr());
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
                     let (val, isnull) = self.first_input_datum(r)?;
                     if isnull {
                         return Ok(None);

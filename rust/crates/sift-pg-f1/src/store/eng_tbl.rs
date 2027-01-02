@@ -83,7 +83,7 @@ pub fn sift_tbl_net_refresh(rel: &sift_abi::HostRel, st_rel: &mut SiftTblRel) ->
 /* ---- 5. `f1_pg_eng.c` wrappers ---- */
 pub extern "C" fn sift_f1_idx_preagg(index: &sift_abi::HostRel, pa: PgRef<'_, c_void>) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(index.as_ptr(), || {
+        sift_pg_base::pg::frame::pg_result_on(Some(index), || {
             let spec = crate::engine::pg::pagg_rc::index_preagg(index)?;
             sift_src_preagg_spec(&spec, &mut *pa.as_ptr().cast());
             Ok(())

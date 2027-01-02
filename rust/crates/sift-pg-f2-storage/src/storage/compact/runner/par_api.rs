@@ -242,7 +242,7 @@ fn join_share_outputs(
         };
         for bucket in group_par_join_buckets(&nrows, &epochs, by_ep) {
             pg_try_void(|| {
-                sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
+                sift_pg_base::pg::frame::pg_result_on(Some(rel), || {
                     crate::storage::build::delta_hooks::sift_f2d_compact_join_outputs_try(
                         rel,
                         part_id,

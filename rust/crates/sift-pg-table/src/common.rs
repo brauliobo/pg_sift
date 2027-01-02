@@ -415,17 +415,13 @@ unsafe extern "C" {
 #[cfg(feature = "host-pg")]
 pub unsafe fn sift_col_delta_part_map_free(map: *mut SiftColDeltaPartMap) {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
-            crate::host::sift_rs_col_delta_part_map_free(map.cast(), eb)
-        });
+        sift_pg_base::pg::frame::global::call(|eb| crate::host::sift_rs_col_delta_part_map_free(map.cast(), eb));
     }
 }
 #[cfg(feature = "host-pg")]
 pub unsafe fn sift_col_delta_part_map_unref(map: *mut SiftColDeltaPartMap) {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
-            crate::host::sift_rs_col_delta_part_map_unref(map.cast(), eb)
-        });
+        sift_pg_base::pg::frame::global::call(|eb| crate::host::sift_rs_col_delta_part_map_unref(map.cast(), eb));
     }
 }
 #[cfg(feature = "host-pg")]

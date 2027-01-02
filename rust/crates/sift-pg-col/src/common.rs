@@ -56,7 +56,7 @@ pub(crate) fn rel_entry_write<'a, T>(
 ) -> T {
     let Some(rel) = rel else { return default };
     // SAFETY: caller enters from a PostgreSQL backend with a live relation handle.
-    unsafe { sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), default, |out| f(rel, out)) }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), default, |out| f(rel, out))
 }
 
 /// Runs a fallible relation-scoped entrypoint returning `()`, no-op if `rel` is `None`.
@@ -65,7 +65,7 @@ pub(crate) fn rel_entry_write<'a, T>(
 pub(crate) fn rel_entry(rel: Option<&sift_abi::HostRel>, f: impl FnOnce(&sift_abi::HostRel) -> Result<(), SiftError>) {
     let Some(rel) = rel else { return };
     // SAFETY: caller enters from a PostgreSQL backend with a live relation handle.
-    unsafe { sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || f(rel)) };
+    sift_pg_base::pg::frame::pg_result_on(Some(rel), || f(rel));
 }
 
 /// Runs a fallible relation-independent entrypoint returning `()`.

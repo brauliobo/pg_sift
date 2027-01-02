@@ -29,7 +29,6 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgList, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::error::pg_try;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::leaf;
 pub(crate) use sift_pg_f2_storage::storage::leaf::{pg_list_free, pg_list_len, pg_list_nth};
 use sift_pg_table::col::api::SiftColSchema;
@@ -280,12 +279,10 @@ pub(crate) fn derived_base_of_store(
 #[inline]
 pub(crate) fn run_pg_ret<T, F: FnOnce(&mut SiftErrBuf) -> T>(default: T, f: F) -> T {
     let mut out = default;
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            out = f(eb);
-            sift_abi::SiftStatus::from_u32(eb.status)
-        });
-    }
+    sift_pg_base::pg::frame::global::call(|eb| {
+        out = f(eb);
+        sift_abi::SiftStatus::from_u32(eb.status)
+    });
     out
 }
 #[inline]

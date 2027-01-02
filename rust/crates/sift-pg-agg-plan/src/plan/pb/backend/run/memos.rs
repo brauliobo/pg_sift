@@ -196,7 +196,7 @@ pub(crate) fn publish_legs(
         let slot = hyb::legs_memo().cast::<LegsMemoSlot>().wrapping_add(slot as usize);
         let (context, switched) = {
             let context = cache_context(sift_pg_base::pg::context(ptr::null_mut()), c"sift cache scope legs")?;
-            let switched = sift_pg_base::pg::PgMcxtGuard::switch(context.as_ptr());
+            let switched = sift_pg_base::pg::PgMcxtGuard::switch_to(context);
             (context, switched)
         };
         let mut copies = *legs;

@@ -487,7 +487,7 @@ pub(crate) fn eval_new_impl<'a>(
     sorted: bool,
 ) -> Result<&'a mut CF2Src, SiftError> {
     unsafe {
-        let _old_mcxt = PgMcxtGuard::switch(cx.as_ptr());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
         let s_ptr = alloc_typed_in::<CF2Src>(cx.as_ptr(), 1, true)?;
 
         let (s, in_r) = (&mut *s_ptr, in_p);

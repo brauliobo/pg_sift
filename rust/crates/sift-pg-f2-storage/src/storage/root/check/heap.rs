@@ -81,7 +81,7 @@ fn check_key_batch(
         if units.is_empty() {
             return Ok(());
         }
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx.as_ptr());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(batch_cx);
         let res = (|| -> Result<(), SiftError> {
             let mut ran = false;
             if parallel && units.len() > 1 && max_workers > 0 {

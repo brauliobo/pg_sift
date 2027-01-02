@@ -561,7 +561,7 @@ impl RsAggGenKeys {
 fn with_scratch<T: Copy + Default>(scratch: McxtRef<'_>, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     rs_out(|| unsafe {
         let res = {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.as_ptr());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(scratch);
             f()
         };
         sift_r3_mcxt_reset(scratch.as_ptr());

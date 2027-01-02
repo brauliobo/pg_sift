@@ -347,45 +347,42 @@ pub(super) fn sift_rs_test_dyn_jsonb_roundtrip<'a>(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (max_subcols, gran_rows) = limits;
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            let mut rows = DynBuilder::new(DynConfig {
-                max_subcols: u32::try_from(max_subcols).unwrap_or(0),
-                granule_rows: u32::try_from(gran_rows).ok().filter(|&rows| rows > 0).unwrap_or(64),
-                ..DynConfig::default()
-            });
-            for row in batch.clone() {
-                rows.add_jsonb(row.map(JsonbContainer::parse).transpose()?.as_ref())?;
-            }
-            let wire = rows.finish().serialize_with_host(&CAbiHost);
-            let part = DynPart::deserialize_with_host(&wire, &CAbiHost)?;
-            let st = part.stats();
-            let mut reconstructed_ok = true;
-            for (i, original) in batch.enumerate().filter_map(|(i, row)| Some((i, row?))) {
-                reconstructed_ok &= part.reconstruct_jsonb(i as u32)?.is_some_and(|got| equal(original, &got));
-            }
-            let (mut zone_pruned, mut skip_pruned) = (0usize, 0usize);
-            let subcol = part.find_subcol(probe.key);
-            for zone in (0..st.ngranules).filter_map(|g| part.subcol_zone(subcol?, g)) {
-                zone_pruned += usize::from(!zone.may_hold_range(probe.lo, probe.hi));
-                let skipped =
-                    !zone.may_hold_i64(probe.val) || (!probe.text.is_empty() && !zone.may_hold_str(probe.text));
-                skip_pruned += usize::from(skipped);
-            }
-            let vals = [
-                st.n_distinct_keys as usize,
-                st.n_subcols as usize,
-                st.mixed_type_subcols as usize,
-                st.blob_values as usize,
-                st.raw_input_bytes as usize,
-                st.subcol_bytes as usize,
-                st.residual_bytes as usize,
-                wire.len(),
-                usize::from(reconstructed_ok),
-                zone_pruned,
-                skip_pruned,
-            ];
-            crate::pg_prim::srf_put(rsi, &vals, &[false; 11])
-        })
-    }
+    sift_pg_base::guard::run_ffi_ref(err, || {
+        let mut rows = DynBuilder::new(DynConfig {
+            max_subcols: u32::try_from(max_subcols).unwrap_or(0),
+            granule_rows: u32::try_from(gran_rows).ok().filter(|&rows| rows > 0).unwrap_or(64),
+            ..DynConfig::default()
+        });
+        for row in batch.clone() {
+            rows.add_jsonb(row.map(JsonbContainer::parse).transpose()?.as_ref())?;
+        }
+        let wire = rows.finish().serialize_with_host(&CAbiHost);
+        let part = DynPart::deserialize_with_host(&wire, &CAbiHost)?;
+        let st = part.stats();
+        let mut reconstructed_ok = true;
+        for (i, original) in batch.enumerate().filter_map(|(i, row)| Some((i, row?))) {
+            reconstructed_ok &= part.reconstruct_jsonb(i as u32)?.is_some_and(|got| equal(original, &got));
+        }
+        let (mut zone_pruned, mut skip_pruned) = (0usize, 0usize);
+        let subcol = part.find_subcol(probe.key);
+        for zone in (0..st.ngranules).filter_map(|g| part.subcol_zone(subcol?, g)) {
+            zone_pruned += usize::from(!zone.may_hold_range(probe.lo, probe.hi));
+            let skipped = !zone.may_hold_i64(probe.val) || (!probe.text.is_empty() && !zone.may_hold_str(probe.text));
+            skip_pruned += usize::from(skipped);
+        }
+        let vals = [
+            st.n_distinct_keys as usize,
+            st.n_subcols as usize,
+            st.mixed_type_subcols as usize,
+            st.blob_values as usize,
+            st.raw_input_bytes as usize,
+            st.subcol_bytes as usize,
+            st.residual_bytes as usize,
+            wire.len(),
+            usize::from(reconstructed_ok),
+            zone_pruned,
+            skip_pruned,
+        ];
+        crate::pg_prim::srf_put(rsi, &vals, &[false; 11])
+    })
 }

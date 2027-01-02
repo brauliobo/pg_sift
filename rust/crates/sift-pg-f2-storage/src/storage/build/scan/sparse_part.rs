@@ -199,7 +199,7 @@ pub(crate) fn sparse_part_scan_impl(
             return Ok(false);
         };
         pg_mcxt_reset(part_cx.as_ptr());
-        let _mg = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.as_ptr());
+        let _mg = sift_pg_base::pg::PgMcxtGuard::switch_to(part_cx);
         let part = super::op_dispatch_ops::scan_part_open_desc(rel, d, e.part_id as u32, part_cx)?;
         scan_init_read_page(part);
         let part: &CSiftPart = part;
@@ -563,7 +563,7 @@ pub(crate) fn sparse_part_scan_impl(
                     .then(|| &pred_z[i * np + stride_pred as usize]);
             let gold = McxtRef::from_raw(cur_mcxt());
             {
-                let _mg = sift_pg_base::pg::PgMcxtGuard::switch(gcx.as_ptr());
+                let _mg = sift_pg_base::pg::PgMcxtGuard::switch_to(gcx.as_mcxt());
                 super::op_dispatch_ops::scan_cfstr_memo_open(gcx.as_mcxt())?;
                 gdec.copy_from_slice(&decided[i * np..(i + 1) * np]);
                 sift_scan_pg_stat(STAT_READ, 1);

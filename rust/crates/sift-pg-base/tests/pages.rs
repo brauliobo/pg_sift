@@ -179,7 +179,7 @@ extern "C-unwind" fn GenericXLogAbort(_: *mut c_void) {
 
 fn pages() -> PgPages<'static> {
     // SAFETY: the stubs never read the relation.
-    unsafe { PgPages::new(RelHandle::from_raw(ptr::dangling_mut()), |_, _, _, found| found) }
+    PgPages::new(RelHandle::from_raw(ptr::dangling_mut()), |_, _, _, found| found)
 }
 
 fn blocks(list: &[u32]) -> impl Iterator<Item = BlockNo> {
@@ -252,7 +252,7 @@ fn the_owner_of_the_pages_names_the_error() {
         sift_host::SiftError::invalid(format!("block {} is not {:?}", at.block.as_u32(), id.map(|id| id.kind)))
     };
     // SAFETY: the stubs never read the relation.
-    let pages = unsafe { PgPages::new(RelHandle::from_raw(ptr::dangling_mut()), refuse) };
+    let pages = PgPages::new(RelHandle::from_raw(ptr::dangling_mut()), refuse);
     let found = pages.copy_page(PageAt::main(1), PageId::new(4, 1), &mut [0; _]).unwrap_err();
     assert!(format!("{found:?}").contains("block 1 is not Some(4)"));
     let found = pages.pin(PageAt::main(u32::MAX)).unwrap_err();

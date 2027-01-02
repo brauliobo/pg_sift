@@ -539,8 +539,8 @@ pub fn sift_lookup_raw_open<'a>(
     cx: McxtRef<'a>,
 ) -> Option<&'a mut CLookupRawCubePart> {
     unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), None, |out| {
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
+        sift_pg_base::pg::frame::pg_result_out_on(Some(rel), None, |out| {
             let Some(data) = part_section(rel, part, SEC_LOOKUP_RAW_CUBE)? else { return Ok(()) };
             #[cfg(feature = "testing")]
             {

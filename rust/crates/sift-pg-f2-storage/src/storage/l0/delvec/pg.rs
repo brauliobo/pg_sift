@@ -322,7 +322,7 @@ fn dv_fold_prepare<'a>(
     stamp: CChainStamp,
 ) -> Result<DvFold<'a>, SiftError> {
     unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.as_ptr());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(scratch);
         let res = (|| -> Result<DvFold<'a>, SiftError> {
             let part = sift_r3_part_open_desc(rel, &*ptr::from_ref(d).cast(), part_id as u32)?.into_raw();
             let dir = { WriteDeletes::granule_directory(rel, part.cast()) }?;
@@ -356,7 +356,7 @@ fn dv_fold_prepare<'a>(
 
             drop(w);
             walk_res?;
-            let _held_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(held.as_ptr());
+            let _held_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(held);
             let stream = CDvStream::from_bytes(dv_gen, dvb_finish_impl(&mut builder, &[])?);
             Ok(DvFold { part: d, stream, stamp })
         })();

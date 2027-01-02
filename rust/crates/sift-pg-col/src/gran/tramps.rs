@@ -170,7 +170,7 @@ pub extern "C" fn sift_lazy_granule_open(
 ) {
     let (Some(r), Some(p), Some(lg)) = (r, p, lg) else { return };
     unsafe {
-        sift_pg_base::pg::frame::pg_result(r.as_ptr(), || {
+        sift_pg_base::pg::frame::pg_result_on(Some(r), || {
             let reader = crate::host::types::PartReader::borrow(r, ptr::from_ref(p).cast())?;
             let d = sift_r3_part_read_gdesc(reader.rel, reader.part, g)?;
             sift_r3_lazy_granule_open_desc(reader, g, &d, &mut *ptr::from_mut(lg).cast())

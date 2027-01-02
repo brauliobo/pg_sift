@@ -80,27 +80,25 @@ pub extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
     if test_guc_i32(84) == 0 {
         return;
     }
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            let mut a = pg_leaf!(TestMaintenance; n0: 7);
-            if kind == SIFT_MK_SLAB_FLUSH as i32 {
-                a.n1 = 0;
-                a.try_call()?;
+    sift_pg_base::pg::frame::global::result(|| {
+        let mut a = pg_leaf!(TestMaintenance; n0: 7);
+        if kind == SIFT_MK_SLAB_FLUSH as i32 {
+            a.n1 = 0;
+            a.try_call()?;
+            a.n1 = 1;
+            a.i0 = SIFT_TEST_PHASE_MAINT_SLAB_SNAPSHOT;
+            a.try_call()?;
+        } else if kind == SIFT_MK_QUARANTINE_MARK as i32 {
+            a.n1 = 2;
+            a.try_call()?;
+            if !a.b0 {
                 a.n1 = 1;
-                a.i0 = SIFT_TEST_PHASE_MAINT_SLAB_SNAPSHOT;
+                a.i0 = SIFT_TEST_PHASE_QUARANTINE_NO_SNAPSHOT;
                 a.try_call()?;
-            } else if kind == SIFT_MK_QUARANTINE_MARK as i32 {
-                a.n1 = 2;
-                a.try_call()?;
-                if !a.b0 {
-                    a.n1 = 1;
-                    a.i0 = SIFT_TEST_PHASE_QUARANTINE_NO_SNAPSHOT;
-                    a.try_call()?;
-                }
             }
-            Ok(())
-        });
-    }
+        }
+        Ok(())
+    });
 }
 pub(crate) fn run_pg_worker_main(main_arg: u64) -> CtResult<()> {
     test_maint_op(9, 3, 0, 0, main_arg, false).map(drop)

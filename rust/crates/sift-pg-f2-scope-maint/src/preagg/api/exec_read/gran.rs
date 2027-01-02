@@ -363,7 +363,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             }
             cd_digests_s[g as usize] =
                 cd_granule_digest_exec(gm.as_ref(), att_bloom, input_leaves, base_ref.store.as_ref());
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.as_ptr());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(gran_cx);
             let rb = sift_rowbuf_new(layout);
             let gd = &opt_slice(dir, ng as usize)[g as usize];
             let bytes = callback_result(alloc_typed::<c_char>(gd.data_len.max(1) as usize, false));

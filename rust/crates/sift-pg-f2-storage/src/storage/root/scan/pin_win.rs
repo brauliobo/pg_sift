@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
-use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::{err_from_buf, pg_rs_call_out};
 use crate::guard::{opt_slice, run_ffi};
 use crate::storage::abi::base::CColPred;
 use crate::storage::build::scan::types::CPartPreds;
@@ -103,7 +103,7 @@ pub unsafe extern "C" fn sift_pin_win_new(
     part_arg: *mut c_void,
 ) -> *mut PinWin<'_> {
     unsafe {
-        pg_rs_call_out(rel.as_ptr(), ptr::null_mut(), |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(rel), ptr::null_mut(), |out, eb| {
             run_ffi(eb, || {
                 let nl = usize::try_from(nleaves).unwrap_or(0);
                 let lsl = opt_slice(leaves, nl);
@@ -352,7 +352,7 @@ pub unsafe extern "C" fn sift_pin_win_table_preds(
     unsafe {
         let wr = &mut *w;
         wr.tpreds = opt_slice(preds.cast(), npreds as usize);
-        pg_rs_call(wr.rel.as_ptr(), |eb| {
+        sift_pg_base::pg::frame::pg_rs_call_on(Some(wr.rel), |eb| {
             sift_f2s3_pin_win_table_preds_try(
                 wr.cx,
                 schema.cast(),
@@ -427,7 +427,7 @@ pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin<'_>, item: u32, jobno:
         if (jobno as usize) >= wr.jobs.len() {
             return false;
         }
-        pg_rs_call_out(wr.rel.as_ptr(), false, |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(wr.rel), false, |out, eb| {
             run_ffi(eb, || {
                 let job = &wr.jobs[jobno as usize];
                 let pt = &wr.parts[job.part as usize];

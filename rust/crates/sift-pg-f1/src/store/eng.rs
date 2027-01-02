@@ -215,7 +215,7 @@ pub extern "C" fn sift_dir_parts_read(
             *segs = s.segs_ptr().cast_mut();
             return 0;
         }
-        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0, |n| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(index), 0, |n| {
             let read = read_directory_chain(index, *s.chain, u64::from(s.version), None)?;
             let memory = McxtRef::from_raw(ptr::null_mut());
             *segs = memory.alloc_slice(&read.segs)?.as_mut_ptr();

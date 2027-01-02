@@ -10,7 +10,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::{HostRel, HostSnap};
-use sift_pg_base::pg::frame::{global as pg_global, pg_result};
+use sift_pg_base::pg::frame::global as pg_global;
 super::host_fns! { safe
     pub fn sift_r3_host_snap_is_mvcc(snap: &HostSnap) -> bool => pg::sift_crt_pg_mvcc(snap.as_ptr().cast()) != 0;
 }
@@ -163,7 +163,9 @@ pub extern "C" fn sift_reads_flush(
     mut scans: Option<&mut MaybeUninit<CMetaReads>>,
 ) {
     let Some(index) = index else { return };
-    unsafe { pg_result(index.as_ptr(), || sift_rs_r3_reads_flush(index, wbuf_met, marks_met, scans.as_deref_mut())) };
+    sift_pg_base::pg::frame::pg_result_on(Some(index), || {
+        sift_rs_r3_reads_flush(index, wbuf_met, marks_met, scans.as_deref_mut())
+    });
 }
 pub(crate) fn sift_r3_host_reads_meta_update(
     index: &HostRel,

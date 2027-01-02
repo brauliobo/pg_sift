@@ -385,7 +385,7 @@ sift_pg_base::pg_try_status_fns! {
                 let chg = &*a.p1.cast::<SiftDirChangeHead>();
                 let res = sift_pg_base::pg::pg_try_call(|| (chg.func)(a.p2.cast(), a.p3.cast(), a.p4.cast(), chg.arg));
                 sift_pg_f1::core::dirpart::sift_rs_dirpart_set_cur(None);
-                if let Err(e) = res { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || Err(e)); }
+                if let Err(e) = res { sift_pg_base::pg::frame::global::result(|| Err(e)); }
             }
             12 => a.b0 = fn_from_ptr::<extern "C-unwind" fn(u32, *const u8, *mut u8) -> bool>(a.p0.cast())(a.n1, a.p1.cast(), a.p2.cast()),
             13 => {

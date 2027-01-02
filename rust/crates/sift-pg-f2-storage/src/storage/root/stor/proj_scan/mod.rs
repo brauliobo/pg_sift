@@ -77,8 +77,8 @@ impl ProjIo {
     }
 }
 fn rowbuf_new_in_cx(gcx: &sift_abi::HostMemCtx, spec: &CSiftPartSpec) -> Result<RowBufGuard, SiftError> {
-    unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx.as_ptr());
+    {
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(gcx);
         RowBufGuard::new(spec, c"sift f2 rowbuf")
     }
 }
@@ -397,7 +397,7 @@ pub(crate) fn sift_r3_proj_open_granule_try(
         let gd = &*read.dir.add(g as usize);
         reset_mcxt(Some(gcx));
         io.rec = ptr::null_mut();
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx.as_ptr());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(gcx);
         let r = (|| -> Result<(), SiftError> {
             let rec =
                 sift_f2d_alloc_huge(Some(gcx), gd.data_len as usize, false)?.into_raw().cast::<core::ffi::c_void>();

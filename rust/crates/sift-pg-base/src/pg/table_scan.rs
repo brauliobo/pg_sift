@@ -122,7 +122,7 @@ impl<'r> TableRow<'r> {
     /// # Safety
     /// The slot must hold a row for `'r`.
     #[inline]
-    pub const unsafe fn new(slot: &'r mut TupleTableSlot) -> Self {
+    pub const fn new(slot: &'r mut TupleTableSlot) -> Self {
         Self { slot, borrow: PhantomData }
     }
 

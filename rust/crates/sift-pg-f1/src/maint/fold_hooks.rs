@@ -32,7 +32,6 @@ use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::externs::BufFileClose;
 use sift_pg_base::pg::externs::table_close;
-use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::server::BufFileCreateTemp;
 use sift_pg_base::pg::server::BufFileReadExact;
@@ -346,7 +345,7 @@ pub extern "C" fn sift_col_dv_settle_end(st: Option<sift_pg_base::pg::borrow::Pg
         else {
             return;
         };
-        pg_result(state.rs.segments.index.as_ptr(), || dv_settle_end_rs(state));
+        sift_pg_base::pg::frame::pg_result_on(Some(state.rs.segments.index), || dv_settle_end_rs(state));
     }
 }
 fn decode_dv<'a, 'b>(
@@ -381,7 +380,7 @@ pub extern "C" fn sift_col_dv_record_keys(
     unsafe {
         let (index, segments, rec) = decode_dv(st, opt_slice(slots_ptr, n as usize));
         let count = rec.desc.count as usize;
-        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0u32, |written| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(index), 0u32, |written| {
             *keys = crate::common::pg_alloc_aligned(None, count.max(1) * 8, 8, true)?.as_mut_ptr().cast();
             *written = segments.keys(rec, opt_slice_mut(*keys, count))? as u32;
             Ok(())

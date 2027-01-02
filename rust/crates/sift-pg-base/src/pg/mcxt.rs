@@ -42,6 +42,12 @@ impl PgMcxtGuard {
         let prev = unsafe { mcxt_switch(new_cx) };
         Self { prev }
     }
+
+    #[inline]
+    pub fn switch_to(new_cx: &HostMemCtx) -> Self {
+        // SAFETY: `new_cx` is a live `HostMemCtx`.
+        unsafe { Self::switch(new_cx.as_ptr()) }
+    }
 }
 impl Drop for PgMcxtGuard {
     #[inline]

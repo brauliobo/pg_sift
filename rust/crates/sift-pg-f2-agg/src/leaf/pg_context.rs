@@ -603,7 +603,7 @@ pub fn sift_f2as_pg_l0_slab_read(
                 ok = show_slab(rel, pid, l0_head, spec, snap, Some(want), sort_rb, &mut *(*rb).cast())?;
                 Ok(())
             };
-            if sift_pg_base::guard::run_ffi(err, read) != SiftStatus::Ok {
+            if sift_pg_base::guard::run_ffi_ref(err, read) != SiftStatus::Ok {
                 return false;
             }
         }

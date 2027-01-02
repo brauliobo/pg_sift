@@ -17,7 +17,7 @@ use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtOps;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::pg_entry;
 /* ---- F1 Store & Freelist entrypoints ---- */
 #[pg_entry(abi = "C", relation = index)]
@@ -63,7 +63,7 @@ pub extern "C" fn sift_dirchain_read(
     chain: &mut CSiftDirChain,
 ) -> c_int {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0, |n| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(index), 0, |n| {
             let read = read_directory_chain(index, root, version, None)?;
             let cx = sift_pg_base::pg::McxtRef::from_raw(sift_pg_base::pg::mcxt_current());
             let (entries, output) = fill_c_chain_outputs(cx, root, room, &read)?;
@@ -134,7 +134,7 @@ pub fn sift_maint_orphan_sweep(index: &HostRel) -> Result<i64, SiftError> {
     sift_rs_f1_orphan_sweep(index)
 }
 pub fn sift_maint_report_fallback(index: &HostRel, elevel: c_int, moved: u64, freed: u32) {
-    unsafe { pg_result(index.as_ptr(), || sift_rs_f1_report_fallback(index, elevel, moved, freed)) };
+    sift_pg_base::pg::frame::pg_result_on(Some(index), || sift_rs_f1_report_fallback(index, elevel, moved, freed));
 }
 #[pg_entry(abi = "C", relation = rel)]
 pub fn sift_maint_buffer_above_shrink(rel: &HostRel) -> Result<bool, SiftError> {
@@ -149,12 +149,10 @@ pub fn sift_maint_space_budget(rel: &HostRel, elevel: c_int, budget: u64) -> Res
     sift_rs_f1_space_budget(rel, elevel, budget)
 }
 pub fn sift_maint_cut_released(rel: &HostRel, elevel: c_int) -> u32 {
-    unsafe {
-        pg_result_out(rel.as_ptr(), 0, |f| {
-            *f = sift_rs_f1_cut_released(rel, elevel)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), 0, |f| {
+        *f = sift_rs_f1_cut_released(rel, elevel)?;
+        Ok(())
+    })
 }
 #[pg_entry(abi = "C", relation = rel)]
 pub fn sift_maint_space_rounds(rel: &HostRel, elevel: c_int, budget: u64) -> Result<(), SiftError> {

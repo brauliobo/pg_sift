@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_promo_literal(zf: u32, s: *const c_char, l: u32, v
 }
 pub fn sift_part_dicts<'a>(r: &sift_abi::HostRel, p: &'a CSiftPart) -> Option<&'a CPartDicts> {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(r.as_ptr(), ptr::null(), |o| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(r), ptr::null(), |o| {
             *o = sift_r3_part_dicts(r, crate::host::types::OpenPart::borrow(p)?)?;
             Ok(())
         })
@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_part_read_tids(
 }
 pub fn sift_part_dicts_verify(r: &sift_abi::HostRel, p: &CSiftPart) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result(r.as_ptr(), || {
+        sift_pg_base::pg::frame::pg_result_on(Some(r), || {
             sift_r3_part_dicts_verify(r, crate::host::types::OpenPart::borrow(p)?)
         })
     }

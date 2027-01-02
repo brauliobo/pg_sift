@@ -24,7 +24,6 @@ use sift_f2_part::point_dir::SIFT_POINT_ROW_BITS;
 use sift_f2_part::point_dir::{point_hash_bytes, point_hash_combine, point_hash_i64};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::PartReader;
 fn build_point_rew_dicts(h: &CSiftHybridCtx<'_>, pd: &CPointDir, cx: &HostMemCtx) -> Result<Vec<CPartDict>, SiftError> {
@@ -39,7 +38,7 @@ fn build_point_rew_dicts(h: &CSiftHybridCtx<'_>, pd: &CPointDir, cx: &HostMemCtx
                 }
             }
         }
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
         let mut entries = Vec::new();
         for (c, used) in seen.into_iter().enumerate() {
             if !used || *h.spec.kinds.add(c) != sift_abi::agg::SIFT_CELL_STR as i32 {
@@ -77,7 +76,7 @@ pub(crate) fn hyb_point_col_collect_try(
         hashes.clear();
         refs.clear();
         for (g, og) in grans.iter().enumerate() {
-            let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx.as_ptr());
+            let mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(pcx);
             {
                 let record;
                 let view = if let Some(rec_bytes) = og.rec_bytes() {
@@ -143,7 +142,7 @@ pub fn sift_hybrid_rebuild_point_dir(
         let pcx = sift_mem_allocset_create(sift_pg_base::pg::context(cur), c"sift hybrid point gran").as_ptr();
         let mut body: CStringInfoData = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_f2c_stringinfo_init(&mut body);
-        let ok = pg_result_out(h.rel.as_ptr(), false, |ok_out| {
+        let ok = sift_pg_base::pg::frame::pg_result_out_on(Some(h.rel), false, |ok_out| {
             let mut entries = build_point_rew_dicts(h, &pd, sift_pg_base::pg::context(dcx))?;
             let dicts =
                 CSiftPartDicts { n: entries.len() as c_int, _pad: 0, d: entries.as_mut_ptr(), dir: ptr::null_mut() };

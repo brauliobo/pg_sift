@@ -71,7 +71,7 @@ pub(crate) fn sift_compact_filter_row(one: &mut CSiftRowBuf, r: c_int, f: &mut C
                 SIFT_LINEAGE_ROW_DEL,
             );
         }
-        sift_pg_base::pg::frame::pg_result(f.rel.as_ptr(), || {
+        sift_pg_base::pg::frame::pg_result_on(Some(f.rel), || {
             sift_f2d_compact_drop_row_wide_try(f.rel, one, r, f.wide)
         });
         true

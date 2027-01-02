@@ -265,7 +265,7 @@ impl SiftRsFoldIdx {
                     Ok(ptr::NonNull::from(&*window.into_raw()))
                 })
             });
-            let _guard = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+            let _guard = sift_pg_base::pg::PgMcxtGuard::switch_to(cx.as_ref());
             let map = crate::am::pg_val(None, || {
                 use crate::host::{sift_col_delta_collector_free, sift_rs_col_delta_collector_new};
                 let part_gen = self.inner.part_gen(gen_idx as usize);

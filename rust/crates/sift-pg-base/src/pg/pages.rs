@@ -169,7 +169,7 @@ impl PgPages<'_> {
     /// # Safety
     /// Call on the backend thread. `rel` is open and stays so for the lifetime, and the pins are
     /// dropped before the resource owner that is current when they are taken.
-    pub const unsafe fn new(rel: RelHandle, refuse: Refuse) -> Self {
+    pub const fn new(rel: RelHandle, refuse: Refuse) -> Self {
         Self { rel, refuse, runs: Runs::Query, open: PhantomData }
     }
 

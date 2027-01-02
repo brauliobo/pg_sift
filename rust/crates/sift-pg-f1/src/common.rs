@@ -46,7 +46,7 @@ pub(crate) fn rel_result_out<T>(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn switch_mcxt(cx: &HostMemCtx) -> sift_pg_base::pg::PgMcxtGuard {
-    unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) }
+    sift_pg_base::pg::PgMcxtGuard::switch_to(cx)
 }
 
 #[cfg(feature = "host-pg")]

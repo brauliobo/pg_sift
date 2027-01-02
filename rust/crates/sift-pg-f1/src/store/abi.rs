@@ -285,7 +285,7 @@ pub extern "C" fn sift_dir_read_range(
     keys: Option<&sift_abi::handles::SiftKeyRange>,
 ) -> *mut CSiftDirSnapshot {
     unsafe {
-        pg_result_out(index.as_ptr(), ptr::null_mut(), |s| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(index), ptr::null_mut(), |s| {
             let keys = keys.map(|k| &*ptr::from_ref(k).cast::<SiftKeyRange>());
             *s = core::mem::ManuallyDrop::new(try_dir_read(index, true, keys)?).0.as_ptr();
             Ok(())

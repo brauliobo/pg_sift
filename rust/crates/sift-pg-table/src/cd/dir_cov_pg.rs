@@ -101,7 +101,7 @@ pub fn sift_cddir_entry_wanted(ent: &CSiftColDeltaDirEntry, prune: Option<&CSift
 pub fn sift_cddir_entry_of_page(blk: u32, page: &[u8; BLCKSZ]) -> CSiftColDeltaDirEntry {
     let mut seen = crate::cd::compact::CSiftColDeltaBatch::default();
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::global::call(|eb| {
             crate::host::sift_rs_col_delta_page_summary(page.as_ptr().cast(), &mut seen, eb)
         });
     }

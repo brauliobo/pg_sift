@@ -123,7 +123,7 @@ pub extern "C" fn sift_scope_vouch(
         return SIFT_CONN_NO_JOURNAL;
     };
     unsafe {
-        pg_result_out(index.as_ptr(), SIFT_CONN_NO_JOURNAL, |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(index), SIFT_CONN_NO_JOURNAL, |out| {
             sift_rs_scope_vouch(index, scope, &ptr::from_ref(stamp).cast::<ScopeStamps>().read_unaligned(), snap, out)
         })
     }
@@ -184,7 +184,7 @@ pub extern "C" fn sift_scope_journals_validate() {
 }
 pub unsafe extern "C" fn sift_scope_time_leaf(d: *const sift_abi::ffi::CSiftColDef, n: c_int) -> c_int {
     unsafe {
-        pg_result_out(ptr::null_mut(), -1, |o| {
+        sift_pg_base::pg::frame::global::result_out(-1, |o| {
             *o = super::decl::time_leaf(sift_pg_base::view::slice_i32(d.cast(), n));
             Ok(())
         })

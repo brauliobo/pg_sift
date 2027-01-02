@@ -377,12 +377,10 @@ pub fn sift_transform_collect_inline_inputs<'a>(
     sift_xform_pg_visit(15);
     let mut rv = read_root(rel);
     let out_idx = rv.as_ref().map_or(&[][..], CSiftTransformRootView::out_entries);
-    let n = unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), Vec::new(), |out| {
-            *out = sift_rs_xform_collect_inline_inputs(rel, inputs, out_idx)?;
-            Ok(())
-        })
-    };
+    let n = sift_pg_base::pg::frame::pg_result_out_on(Some(rel), Vec::new(), |out| {
+        *out = sift_rs_xform_collect_inline_inputs(rel, inputs, out_idx)?;
+        Ok(())
+    });
     if let Some(rv) = &mut rv {
         free_root_view(rv);
     }

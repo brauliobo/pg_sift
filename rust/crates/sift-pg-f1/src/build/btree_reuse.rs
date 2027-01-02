@@ -153,7 +153,7 @@ pub(super) fn colb_old_build(
             c"sift_col from-index",
         )?;
         let cx_r = cx.mcxt();
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx_r.as_ptr());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(cx_r);
         let mut mt = SiftMemTrackerC::default();
         pg_mem_init_sub(&mut mt, c"col_from_index", cx_r, pg_mem_budget(1)?)?;
         let cr = col_rel_info(index, Some(cx_r))?;

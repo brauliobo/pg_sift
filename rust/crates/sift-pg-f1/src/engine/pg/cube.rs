@@ -121,7 +121,7 @@ pub(crate) fn bind_cube(
                 (key_leaf[i], key_text[i]) = (l.id, text);
             }
         }
-        let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
         let binder =
             AggregateBinder { a: raw, spec, lay, stored: &stored, key_leaf: key_leaf[0], calendar: cal_key.is_some() };
         let (mut aggs, mut distinct) = (Vec::with_capacity(spec.calls.len()), None::<GlobalDistinct>);
@@ -330,7 +330,7 @@ pub(crate) fn bind_dict_count(
         {
             return Ok(None);
         }
-        let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
         let mut clauses = count_clauses(a);
         let Some(Some(first)) = clauses.next() else { return Ok(None) };
         let lay = layout_of(a)?;

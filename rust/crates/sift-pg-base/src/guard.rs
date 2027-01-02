@@ -128,6 +128,20 @@ where
     unsafe { run_ffi_raw(err_out, (&raw mut f).cast::<u8>(), invoke::<F>) }
 }
 
+/// Safe [`run_ffi`] taking an optional `&mut SiftErrBuf`.
+#[inline]
+pub fn run_ffi_opt<F: FnOnce() -> Result<(), SiftError>>(err_out: Option<&mut SiftErrBuf>, f: F) -> SiftStatus {
+    // SAFETY: `err_out` is None (null) or a valid writable `SiftErrBuf`.
+    unsafe { run_ffi(err_out.map_or(core::ptr::null_mut(), core::ptr::from_mut), f) }
+}
+
+/// Safe [`run_ffi`] taking a `&mut SiftErrBuf`.
+#[inline]
+pub fn run_ffi_ref<F: FnOnce() -> Result<(), SiftError>>(err_out: &mut SiftErrBuf, f: F) -> SiftStatus {
+    // SAFETY: `err_out` is a valid writable `SiftErrBuf`.
+    unsafe { run_ffi(core::ptr::from_mut(err_out), f) }
+}
+
 /// C function that calls `tramp(arg)` inside a `PG_TRY()` frame and stores a PostgreSQL error in `err`.
 pub type TryEntry = unsafe extern "C" fn(tramp: HostCallback, arg: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 

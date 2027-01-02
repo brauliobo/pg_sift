@@ -26,7 +26,7 @@ pub(crate) mod prelude {
     };
     pub(crate) use sift_f1_store::live_audit::{live_start, live_total_bytes_of};
     pub(crate) use sift_host::SiftError;
-    pub(crate) use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+    pub(crate) use sift_pg_base::pg::frame::pg_result;
 }
 use self::prelude::*;
 pub(crate) use crate::bm25::consts::SIFT_SEG_DIRTY;

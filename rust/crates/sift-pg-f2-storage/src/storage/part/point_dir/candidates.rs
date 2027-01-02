@@ -1,6 +1,5 @@
 use super::*;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::mem::{alloc_typed_in, context_ptr};
 pub fn sift_point_dir_open<'a>(
     rel: &'a sift_abi::HostRel,
@@ -8,7 +7,7 @@ pub fn sift_point_dir_open<'a>(
     cx: Option<&HostMemCtx>,
 ) -> Option<sift_pg_base::pg::PgBox<'a, CPointDir>> {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), None, |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(rel), None, |out| {
             *out = sift_rs_point_dir_open(sift_pg_col::host::types::PartReader::borrow(rel, part)?, cx)?;
             Ok(())
         })
@@ -151,7 +150,7 @@ pub fn sift_point_dir_cands(
 ) -> bool {
     let part = ptr::from_ref(part);
     unsafe {
-        pg_result_out(rel.as_ptr(), false, |found_out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(rel), false, |found_out| {
             *found_out = false;
             let Some(first) = pslice.first() else { return Ok(()) };
             let mut best_col: Option<&CPointCol> = None;

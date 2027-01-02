@@ -22,7 +22,7 @@ use sift_host::{RelHandle, SiftError};
 use sift_page::page::{SiftPageOpaque, page_layout_ok};
 use sift_page::{PageAt, PageSource, PinnedPage};
 use sift_pg_base::abi::engine::CSiftDirSnapshot;
-use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
+use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_pg_base::pg::pages::PgPages;
 use sift_pg_f2_storage::manifest::legacy_fsm::mf_rt_read;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
@@ -165,7 +165,7 @@ pub(crate) fn palloc_extents(extents: &[CExtent], spare: usize) -> Result<*mut C
     }
 }
 pub(crate) fn sift_r3_host_verify_page_in_flight(index: &HostRel, blk: u32) -> Result<Option<(u16, u64)>, SiftError> {
-    let pages = unsafe { PgPages::new(RelHandle::from_raw(index.as_ptr()), |_, _, _, found| found) };
+    let pages = PgPages::new(RelHandle::from_raw(index.as_ptr()), |_, _, _, found| found);
     let pin = pages.pin(PageAt::main(blk))?;
     let page = pin.read()?;
     let id = SiftPageOpaque::decode(&page);
@@ -283,30 +283,30 @@ super::host_fns! { safe
 pub unsafe extern "C" fn sift_meta_peek_format(rel: *mut HostRel) -> CMetaPeek {
     let empty = CMetaPeek { status: SIFT_FMT_EMPTY, ..Default::default() };
     let Some(rel) = (unsafe { rel.as_ref() }) else { return empty };
-    unsafe { pg_result_out(rel.as_ptr(), empty, |out| Ok(*out = sift_r3_host_meta_peek_block0(rel)?)) }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), empty, |out| Ok(*out = sift_r3_host_meta_peek_block0(rel)?))
 }
 pub unsafe extern "C" fn sift_meta_is_f2(rel: *mut HostRel) -> bool {
     unsafe { sift_meta_peek_format(rel).major == SIFT_FORMAT2_MAJOR }
 }
 pub extern "C" fn sift_meta_resolve_major(rel: Option<&HostRel>) -> u16 {
     let Some(rel) = rel else { return 0 };
-    unsafe { pg_result_out(rel.as_ptr(), 0u16, |out| Ok(*out = resolve_version(rel)?.0)) }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), 0u16, |out| Ok(*out = resolve_version(rel)?.0))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_meta_resolve_minor(rel: *mut HostRel) -> u16 {
     let Some(rel) = (unsafe { rel.as_ref() }) else { return 0 };
-    unsafe { pg_result_out(rel.as_ptr(), 0u16, |out| Ok(*out = resolve_version(rel)?.1)) }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), 0u16, |out| Ok(*out = resolve_version(rel)?.1))
 }
 super::host_fns! { safe
     pub fn sift_maint_storage_failed(rel: &HostRel, ed: &PgErrorData) => {
-        pg_result(rel.as_ptr(), || sift_rs_r3_maint_storage_failed(rel, ed));
+        sift_pg_base::pg::frame::pg_result_on(Some(rel), || sift_rs_r3_maint_storage_failed(rel, ed));
     };
 }
 pub fn sift_maint_storage_step(rel: &HostRel, claim: &SiftMaintClaim) -> c_int {
     // SAFETY: the relation is open, and the claim lives through the step.
     unsafe {
         let is_ts = pg::sift_crt_pg_track_seal(ptr::from_ref(claim).cast_mut().cast());
-        pg_result_out(rel.as_ptr(), 0, |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(rel), 0, |out| {
             *out = sift_rs_r3_maint_storage_step(rel, claim, is_ts)?;
             Ok(())
         })
@@ -360,7 +360,7 @@ pub extern "C" fn sift_maint_rescan_db() {
 }
 pub fn sift_meta_restart_maintenance(index: &HostRel, col: bool) {
     unsafe {
-        pg_result(index.as_ptr(), || {
+        sift_pg_base::pg::frame::pg_result_on(Some(index), || {
             let is_der = super::pg_syms::sift_am_oid_is_derived(crate::crt::host::leaf::q_sql::sql_rel_am(index));
             if is_der {
                 let mut wants = false;

@@ -121,7 +121,7 @@ pub extern "C" fn sift_rs_col_like_handed_pattern(
     err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || {
+        sift_pg_base::guard::run_ffi_opt(err, || {
             let (Some(out_pat), Some(out_kind)) = (out_pat, out_kind) else { return Ok(()) };
             let pat_bytes = match pat {
                 Some(p) if len > 0 => sift_pg_base::guard::opt_slice(p.as_ptr().cast::<u8>(), len.max(0) as usize),

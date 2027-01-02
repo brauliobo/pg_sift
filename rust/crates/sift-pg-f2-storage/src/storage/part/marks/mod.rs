@@ -442,12 +442,10 @@ pub fn sift_part_key_marks<'a>(
     part: &'a sift_pg_col::host::types::CSiftPart,
     f: &CSiftF2Rel,
 ) -> Option<&'a HeldKeyMarks> {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), None, |out| {
-            *out = sift_rs_part_key_marks(rel, part, f)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), None, |out| {
+        *out = sift_rs_part_key_marks(rel, part, f)?;
+        Ok(())
+    })
 }
 /// The key marks of a part, which live as long as the part.
 pub fn sift_rs_part_key_marks<'p>(

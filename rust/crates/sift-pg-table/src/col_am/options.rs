@@ -230,14 +230,12 @@ fn check_opt_syntax_err(syn_err: Option<&CStr>, opt_name: &str, val_str: &str) -
     Ok(())
 }
 pub extern "C" fn sift_rs_col_init_relopts(kind: u32, err: Option<&mut SiftErrBuf>) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || {
-            for spec in COL_RELOPTS {
-                sift_r3_opt_register_one_try(kind, &relopt_to_c(*spec))?;
-            }
-            Ok(())
-        })
-    }
+    sift_pg_base::guard::run_ffi_opt(err, || {
+        for spec in COL_RELOPTS {
+            sift_r3_opt_register_one_try(kind, &relopt_to_c(*spec))?;
+        }
+        Ok(())
+    })
 }
 fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::SiftError> {
     unsafe {

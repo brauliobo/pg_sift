@@ -163,11 +163,9 @@ pub fn sift_plan_preagg_put(
     cov_loaded: u64,
     cov: Option<&[f64; SIFT_PREAGG_MAX_CUBES]>,
 ) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            sift_f2s3_cache_preagg_put_try(sr, part_gen, header_blk, schema_hash, ncubes, cubes, phys, cov_loaded, cov)
-        });
-    }
+    sift_pg_base::pg::frame::global::result(|| {
+        sift_f2s3_cache_preagg_put_try(sr, part_gen, header_blk, schema_hash, ncubes, cubes, phys, cov_loaded, cov)
+    });
     sift_plan_snapshot_account(sr);
 }
 pub fn sift_plan_preagg_set_cov(

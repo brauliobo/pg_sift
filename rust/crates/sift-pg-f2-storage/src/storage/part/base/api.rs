@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_part_read_ranges(
 }
 pub fn sift_part_section_length(rel: &HostRel, part: &CSiftPart, tag: u16) -> u64 {
     unsafe {
-        pg_result_out(rel.as_ptr(), 0u64, |len| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(rel), 0u64, |len| {
             *len = section_of(
                 sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?,
                 tag,
@@ -122,7 +122,7 @@ pub fn sift_part_view_section<'a>(rel: &HostRel, part: &'a CSiftPart, tag: u16) 
 }
 pub fn sift_part_read_section_prefix(rel: &HostRel, part: &CSiftPart, sec: &CSecDirEntry, dst: &mut [u8]) {
     unsafe {
-        pg_result(rel.as_ptr(), || {
+        sift_pg_base::pg::frame::pg_result_on(Some(rel), || {
             section_of(
                 sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?,
                 sec.tag,
@@ -218,12 +218,10 @@ pub fn sift_part_move_tail_guarded(
     to: &[CExtent],
     guard: Option<&mut sift_abi::HostBuildGuard>,
 ) -> super::format_abi::CPartMove {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), FromZeros::new_zeroed(), |mv| {
-            *mv = super::sift_r3_part_move_tail_guarded(rel, part, cut, to, guard)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), FromZeros::new_zeroed(), |mv| {
+        *mv = super::sift_r3_part_move_tail_guarded(rel, part, cut, to, guard)?;
+        Ok(())
+    })
 }
 pub fn sift_part_move_tail(
     rel: &sift_abi::HostRel,

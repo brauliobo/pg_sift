@@ -465,5 +465,5 @@ pub(crate) fn sift_f2s_owns_any(p: &CScopeParts, member: i64) -> bool {
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    mark_all_excluded(rel: &HostRel, n: usize, r: &mut SiftScopeRowsFullC) => { pg_rs_call(rel.as_ptr(), |eb| { let ex = super::common::host_alloc_cur(n.max(1), false, eb).cast::<u8>(); if ex.is_null() { return SiftStatus::ErrOom; } sift_pg_base::guard::opt_slice_mut(ex.cast::<u8>(), n).fill(1); r.excluded = ex; SiftStatus::Ok }); };
+    mark_all_excluded(rel: &HostRel, n: usize, r: &mut SiftScopeRowsFullC) => { sift_pg_base::pg::frame::pg_rs_call_on(Some(rel), |eb| { let ex = super::common::host_alloc_cur(n.max(1), false, eb).cast::<u8>(); if ex.is_null() { return SiftStatus::ErrOom; } sift_pg_base::guard::opt_slice_mut(ex.cast::<u8>(), n).fill(1); r.excluded = ex; SiftStatus::Ok }); };
 }

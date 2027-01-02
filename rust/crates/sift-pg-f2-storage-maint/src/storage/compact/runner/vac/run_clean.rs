@@ -25,7 +25,6 @@ use sift_f2_compact::vac::orch::{CleanStampCheck, clean_stamp_matches};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
 
-use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
 pub(crate) fn settle_due(rel: &HostRel, spec: &CSiftPartSpec, horizon: u64, backpressure: bool) {
@@ -297,7 +296,7 @@ pub(crate) fn hand_off_entries(
         let mut hctx = RunHostCtx::base(rel, spec, horizon, cut);
         hctx.mr = *mr;
         hctx.backpressure = backpressure;
-        pg_result_out(rel.as_ptr(), false, |ok_out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(rel), false, |ok_out| {
             *ok_out = run_hand_off_host(&mut hctx, opt_slice(mr.entries, mr.n.max(0) as usize), backpressure)?;
             Ok(())
         })
@@ -336,7 +335,7 @@ pub fn sift_f2_vac_fold_high_cd(
         hctx.fold_gens = gens;
         hctx.keep_dead = keep_dead;
         hctx.scoped = n > 0 && (crate::host::bindings().scope.sift_f2s_bridge_needed)(rel.as_ptr());
-        let step = pg_result_out(rel.as_ptr(), SIFT_MSTEP_DONE, |out| {
+        let step = sift_pg_base::pg::frame::pg_result_out_on(Some(rel), SIFT_MSTEP_DONE, |out| {
             *out = run_fold_high_cd_host(
                 &mut hctx,
                 n.max(0) as usize,

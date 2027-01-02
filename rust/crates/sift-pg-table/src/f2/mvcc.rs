@@ -49,7 +49,7 @@ impl SiftTblPagePdelRs {
                 return Ok(index.as_ref());
             }
             let index = {
-                let _cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+                let _cx = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
                 pending_index_head_res(&*vis.rel, part_id, pd_head, &*vis.snap)?
                     .map_or(core::ptr::null_mut(), |p| p.as_ptr())
             };

@@ -1,6 +1,5 @@
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_free};
 use crate::f2::storage::root::journal::prims::{jrnl_visit, sift_f2s3_jrnl_test_add};
-use crate::guard::run_ffi;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::mem::size_of;
@@ -264,7 +263,7 @@ pub fn sift_f2s3_jrnl_consumer_key_try(
 }
 pub fn sift_f2s3_jrnl_check_drop_nn_try(heap_oid: u32, att: i16, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        run_ffi(err, || {
+        sift_pg_base::guard::run_ffi_ref(err, || {
             let mut heap = ptr::null_mut();
             sift_pg_base::host_result!(sift_jrnl_heap_open(heap_oid, &mut heap))?;
             let res: Result<(), sift_host::SiftError> = (|| {

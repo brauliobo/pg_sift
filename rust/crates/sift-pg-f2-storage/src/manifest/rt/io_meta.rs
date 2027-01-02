@@ -389,7 +389,7 @@ fn recycled_err(rel: &HostRel, blk: u32, ptype: u16, generation: u64, snap_manif
 /// The pages of a Format 2 relation. A page that a standby recycled during a scan asks for a retry.
 pub fn f2_pages<'r>(rel: &'r HostRel) -> PgPages<'r> {
     // SAFETY: `rel` stays open for `'r`.
-    unsafe { PgPages::new(RelHandle::from_raw(rel.as_ptr()), refuse_page) }
+    PgPages::new(RelHandle::from_raw(rel.as_ptr()), refuse_page)
 }
 
 fn refuse_page(pages: &PgPages<'_>, at: PageAt, expected: Option<PageId>, found: SiftError) -> SiftError {

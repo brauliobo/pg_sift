@@ -59,7 +59,7 @@ pub(crate) fn inspect_require_ready_inner(index: &HostRel) -> Result<(), SiftErr
 }
 pub unsafe extern "C" fn sift_inspect_require_ready(index: *mut HostRel) {
     let Some(index) = (unsafe { index.as_ref() }) else { return };
-    unsafe { pg_result(index.as_ptr(), || inspect_require_ready_inner(index)) };
+    sift_pg_base::pg::frame::pg_result_on(Some(index), || inspect_require_ready_inner(index));
 }
 pub extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
     pg_global::result_out(false, |out| {

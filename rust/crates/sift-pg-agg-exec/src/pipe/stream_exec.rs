@@ -334,7 +334,7 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         let (cx, estate) = stream_open_context(node, &mut in_data, oid, is_tbl)?;
         st.cx = cx.as_ptr();
         let old_mcxt = McxtRef::from_raw(sift_pg_base::pg::mcxt_current());
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
         sift_agg_input_bind(&mut in_data, estate.as_ptr());
         let private = PgListRef::from_raw(st.priv_list.cast());
         if !build_stream_spec(private, &mut in_data, &mut st.spec)? {

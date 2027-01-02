@@ -306,15 +306,13 @@ pub fn sift_f2_pending_dead_head<'a>(
     cx: sift_pg_base::pg::McxtRef<'a>,
 ) -> Option<sift_pg_base::pg::PgSlice<'a, u64>> {
     use sift_pg_base::pg::McxtOps;
-    unsafe {
-        pg_result_out(rel.as_ptr(), None, |out| {
-            if let Some(mut dead) = collect_unsorted_pending_dead(rel, part_id, head, snap)? {
-                dead.sort_unstable();
-                *out = Some(cx.copy_slice(&dead)?);
-            }
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), None, |out| {
+        if let Some(mut dead) = collect_unsorted_pending_dead(rel, part_id, head, snap)? {
+            dead.sort_unstable();
+            *out = Some(cx.copy_slice(&dead)?);
+        }
+        Ok(())
+    })
 }
 pub fn sift_rs_f2_pending_dead(
     rel: &HostRel,

@@ -1,7 +1,6 @@
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
-use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::root::pg_prims::{sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_mf_read_range_try};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -108,7 +107,7 @@ pub unsafe extern "C" fn sift_f2_aminsert(
     index_info: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(index.as_ptr(), false, |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(index), false, |out, eb| {
             sift_f2s3_wr_aminsert_try(
                 index.as_ptr(),
                 values.cast(),
@@ -196,12 +195,10 @@ pub fn sift_f2_try_settled_manifest(
     spec: &sift_pg_base::abi::CSiftPartSpec,
     budget: u64,
 ) -> Option<CSiftManifestRead> {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), None, |res| {
-            *res = try_settled_manifest_impl(rel, spec, budget)?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), None, |res| {
+        *res = try_settled_manifest_impl(rel, spec, budget)?;
+        Ok(())
+    })
 }
 pub fn sift_f2_settled_manifest(rel: &HostRel, spec: &sift_pg_base::abi::CSiftPartSpec) -> CSiftManifestRead {
     sift_f2_try_settled_manifest(rel, spec, u64::MAX).unwrap_or_else(sift_pg_base::zero::FromZeros::new_zeroed)

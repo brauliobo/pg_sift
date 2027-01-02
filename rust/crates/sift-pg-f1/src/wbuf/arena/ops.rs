@@ -106,29 +106,27 @@ pub fn sift_rs_cwbuf_arena_drop(index: &HostRel, seg_gen: u64) -> Result<(), Sif
     Ok(())
 }
 pub fn sift_rs_cwbuf_arena_forget(indexoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let Some(a) = arena_get()? else {
-                return Ok(());
-            };
-            let mydb = my_database_id();
-            let freed = {
-                let mut guard = a.lock();
-                let mut any = false;
-                for i in 0..ARENA_SLOTS {
-                    if guard.slot[i].used && guard.slot[i].db == mydb && guard.slot[i].indexoid == indexoid {
-                        slot_release(&mut guard, i);
-                        any = true;
-                    }
+    sift_pg_base::guard::run_ffi_ref(err, || {
+        let Some(a) = arena_get()? else {
+            return Ok(());
+        };
+        let mydb = my_database_id();
+        let freed = {
+            let mut guard = a.lock();
+            let mut any = false;
+            for i in 0..ARENA_SLOTS {
+                if guard.slot[i].used && guard.slot[i].db == mydb && guard.slot[i].indexoid == indexoid {
+                    slot_release(&mut guard, i);
+                    any = true;
                 }
-                any
-            };
-            if freed {
-                arena_trim(a);
             }
-            Ok(())
-        })
-    }
+            any
+        };
+        if freed {
+            arena_trim(a);
+        }
+        Ok(())
+    })
 }
 pub(crate) fn wbuf_arena_read_impl(
     index: &HostRel,
@@ -323,31 +321,29 @@ pub fn sift_rs_cwbuf_arena_gc() -> Result<(), SiftError> {
     Ok(())
 }
 pub fn sift_rs_col_arena_status_vals(out: &mut [i64; 9], err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let Some(a) = arena_get()? else {
-                let why = crate::host::sift_dsm_why();
-                return Err(limit_err(format!("sift: the references of the write buffers are not shared: {why}")));
-            };
-            let guard = a.lock();
-            let (mut used, mut bytes) = (0i64, 0u64);
-            for s in &guard.slot {
-                used += i64::from(s.used);
-                bytes += s.bytes as u64;
-            }
-            out[0] = used;
-            out[1] = ARENA_SLOTS as i64;
-            out[2] = bytes as i64;
-            out[3] = guard.rows_stored as i64;
-            out[4] = guard.rows_not_stored as i64;
-            out[5] = guard.seals_forced as i64;
-            out[6] = guard.rows_rebuilt as i64;
-            out[7] = i64::from(guard.nsegs);
-            out[8] = ((i64::from(guard.nsegs) * (ARENA_SEG_PAGES as i64)) - i64::from(guard.pages_free))
-                * (ARENA_PAGE as i64);
-            Ok(())
-        })
-    }
+    sift_pg_base::guard::run_ffi_ref(err, || {
+        let Some(a) = arena_get()? else {
+            let why = crate::host::sift_dsm_why();
+            return Err(limit_err(format!("sift: the references of the write buffers are not shared: {why}")));
+        };
+        let guard = a.lock();
+        let (mut used, mut bytes) = (0i64, 0u64);
+        for s in &guard.slot {
+            used += i64::from(s.used);
+            bytes += s.bytes as u64;
+        }
+        out[0] = used;
+        out[1] = ARENA_SLOTS as i64;
+        out[2] = bytes as i64;
+        out[3] = guard.rows_stored as i64;
+        out[4] = guard.rows_not_stored as i64;
+        out[5] = guard.seals_forced as i64;
+        out[6] = guard.rows_rebuilt as i64;
+        out[7] = i64::from(guard.nsegs);
+        out[8] =
+            ((i64::from(guard.nsegs) * (ARENA_SEG_PAGES as i64)) - i64::from(guard.pages_free)) * (ARENA_PAGE as i64);
+        Ok(())
+    })
 }
 pub fn sift_rs_wbuf_arena_test_slots(n: c_int) -> Result<(), SiftError> {
     if let Some(a) = arena_get()? {

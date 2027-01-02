@@ -105,7 +105,7 @@ unsafe extern "C" fn delta_changes(source: *const c_void, unit: u32) -> *const c
 unsafe extern "C" fn delta_close(r: *mut CSiftDeltaReader) {
     (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_PATCH_CLOSE);
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::global::call(|eb| {
             crate::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_free((*r).source.cast(), eb)
         });
     }

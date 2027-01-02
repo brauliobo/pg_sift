@@ -298,7 +298,7 @@ pub fn sift_rs_ks_layout_xact(event: i32, err: &mut SiftErrBuf) -> SiftStatus {
             }
             Ok(())
         };
-        sift_pg_base::guard::run_ffi(err, _f)
+        sift_pg_base::guard::run_ffi_ref(err, _f)
     }
 }
 pub fn sift_keystore_init() {
@@ -360,7 +360,7 @@ pub fn sift_rs_ks_finish_drops() -> Result<bool, sift_host::SiftError> {
     Ok(deleted)
 }
 pub fn sift_rs_ks_drop_unused(err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
+    {
         let _f = || {
             let heaps = host_out(Vec::new(), sift_ks_collect_all_drop_heaps_try)?;
             if heaps.is_empty() {
@@ -373,7 +373,7 @@ pub fn sift_rs_ks_drop_unused(err: &mut SiftErrBuf) -> SiftStatus {
             let _ = clean_heaps(&mut set)?;
             Ok(())
         };
-        sift_pg_base::guard::run_ffi(err, _f)
+        sift_pg_base::guard::run_ffi_ref(err, _f)
     }
 }
 pub fn sift_rs_ks_follow_owner(heapoid: u32) -> Result<(), sift_host::SiftError> {

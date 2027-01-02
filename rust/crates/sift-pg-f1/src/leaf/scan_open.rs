@@ -56,10 +56,10 @@ pub(crate) fn cseg_decode_unit_leaves_try(
     }
 }
 pub(crate) fn gkept_fail_hook_try(err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, pg::test_order_fail) }
+    sift_pg_base::guard::run_ffi_ref(err, pg::test_order_fail)
 }
 pub(crate) fn check_access_try(heap: &HostRel, flags: u32, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || pg::pg_class_aclcheck(heap, u64::from(flags))) }
+    sift_pg_base::guard::run_ffi_ref(err, || pg::pg_class_aclcheck(heap, u64::from(flags)))
 }
 pub(crate) fn apply_deletions(seg: Segment<'_>, u: u32, live: Option<&mut [u64]>) -> bool {
     unsafe {
@@ -160,7 +160,7 @@ pub(crate) fn apply_deletions(seg: Segment<'_>, u: u32, live: Option<&mut [u64]>
 }
 pub(crate) fn dvec_open_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || {
+        sift_pg_base::guard::run_ffi_ref(err, || {
             let Some(log_raw) = src.hf_log().map(sift_pg_base::pg::borrow::PgRef::as_ptr) else { return Ok(()) };
             let log = sift_pg_base::pg::borrow::PgRef::from_raw(log_raw).unwrap_unchecked();
             if !(*log_raw.cast::<crate::tomb::abi::CSiftTombLog>()).has_deletions() || hf_ignore_tombs() {
@@ -251,7 +251,7 @@ pub(crate) fn open_table_pg_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || {
+        sift_pg_base::guard::run_ffi_ref(err, || {
             let src =
                 SiftColSourceC::allocate(rel, rel, schema, mcxt, SIFT_COLO_NOWBUF | SIFT_COLO_NOCHECKS | COLO_TABLE)?;
             let _mcxt = crate::common::switch_mcxt(mcxt);
@@ -370,7 +370,7 @@ pub fn sift_rs_col_open<'cx>(
 }
 pub(crate) fn close_pg_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || {
+        sift_pg_base::guard::run_ffi_ref(err, || {
             for cur in &src.cursors {
                 cseg_close_impl(cur.segment())?;
             }

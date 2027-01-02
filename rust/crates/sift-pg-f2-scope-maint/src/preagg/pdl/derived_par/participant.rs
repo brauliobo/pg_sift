@@ -16,7 +16,7 @@ use core::slice;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::abi::counted::CountedArray;
-use sift_pg_base::pg::{PgMcxtGuard, pg_try_call};
+use sift_pg_base::pg::pg_try_call;
 
 /// The index build a participant works for.
 #[derive(Copy, Clone)]
@@ -71,7 +71,7 @@ impl<'a> Participant<'a> {
             run_unit(&self, cx: &HostMemCtx, unit: impl FnOnce() -> Result<(), SiftError>) -> Result<(), SiftError> => {
     // SAFETY: `cx` is live, and the units keep only plain values across PostgreSQL calls.
             {
-                let entered = PgMcxtGuard::switch(cx.as_ptr());
+                let entered = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
                 let ran = pg_try_call(unit);
                 drop(entered);
                 ran??;

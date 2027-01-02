@@ -245,7 +245,7 @@ pub fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
         sift_r3_stage_flush_with_deletes(rel)?;
         let top = crate::leaf::sift_f2_pg_top_xact_cx()?;
         let cx = alloc_exact_mcxt(top, c"sift table parallel scan units")?;
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
         let res = (|| -> Result<ParImage, SiftError> {
             let store = store_open_impl(rel)?.as_ptr();
             let mut bytes = core::mem::offset_of!(crate::leaf::scan_prune::CSiftTblF2Parallel, frozen);

@@ -261,7 +261,7 @@ pub fn sift_r3_first_copy_min_tup(
     slot: &HostSlot,
 ) -> Result<NonNull<sift_pg_base::sys::pg::MinimalTupleData>, sift_host::SiftError> {
     let res = unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
         crate::abi::pg_leaves::c_try(|| crate::abi::pg_leaves::sift_pwt_minimal(slot.as_ptr()))
     };
     NonNull::new(res?).ok_or_else(|| sift_host::SiftError::invariant("missing minimal tuple"))

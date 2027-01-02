@@ -119,7 +119,7 @@ impl CalendarKey {
         spec: &CSiftAggSpec,
         lay: &SiftSrcLayoutC,
     ) -> Result<Option<(Self, c_int)>, SiftError> {
-        unsafe {
+        {
             let spec_p = ptr::from_ref(spec);
             let key = &spec.keys[0];
             let bin = sift_agg_key_bin(spec, 0);
@@ -157,7 +157,7 @@ impl CalendarKey {
                 lp
             };
             let Some(lr) = l.filter(|l| leaf_int(l) && cells != 0) else { return Ok(None) };
-            let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+            let _in_cx = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
             let mut bin_data = [0u64; 8];
             if let Some(bin) = bin {
                 pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: ptr::from_ref(bin).cast_mut(), p1: bin_data.as_mut_ptr(), b0: true).try_run()?;

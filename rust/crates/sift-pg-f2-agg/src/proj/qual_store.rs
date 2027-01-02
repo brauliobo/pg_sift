@@ -57,7 +57,6 @@ use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::root::rel::rel::column_encoding;
 use sift_pg_f2_storage::storage::store::sift_f2_leaf_is_path;
 use sift_pg_table::am::router::sift_tbl_is_f2_oid;
@@ -66,7 +65,7 @@ use std::ffi::CString;
 /* ---- store/schema.c direct PG functions ---- */
 pub extern "C" fn sift_f2_num64_cell(d: usize, sc: u8, cx: Option<&HostMemCtx>, cell: &mut CSiftCell) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::global::call(|eb| {
             let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_base::pg::mem::context_ptr(cx)));
             let mut nr = expr::F2AsNumericDatum { datum: d as u64 };
             if sift_f2as_numeric_datum(&mut nr, eb) != SiftStatus::Ok {
@@ -428,7 +427,9 @@ pub extern "C" fn sift_r3_rs_f2_owns_rel(relid: u32, is_table: bool) -> bool {
                 && sift_tbl_is_f2_oid(relid)
         } else if rk == RELKIND_INDEX as core::ffi::c_char {
             let mut r_index1: i32 = Default::default();
-            pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_col_index_oid_engine(relid, &raw mut r_index1, eb));
+            sift_pg_base::pg::frame::global::call(|eb| {
+                scan::sift_pg_f2scan_col_index_oid_engine(relid, &raw mut r_index1, eb)
+            });
             r_index1 == SIFT_FORMAT2_MAJOR && !sift_col_index_stale(relid)
         } else {
             false
@@ -443,7 +444,7 @@ pub extern "C" fn sift_r3_rs_f2_schema(
     let Some(out) = out else { return false };
     let out = ptr::from_mut(out);
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::global::call(|eb| {
             let Some((rel, st)) =
                 crate::leaf::pg_req::f2_open_relation_with(relid, scan::sift_pg_f2scan_f2_store_open, eb)
             else {
@@ -530,7 +531,7 @@ pub extern "C" fn sift_r3_rs_f2_schema(
 pub extern "C" fn sift_r3_rs_f2_card_leaf(relid: u32, col: c_int) -> c_int {
     let mut lf = -1;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::global::call(|eb| {
             let mut mr_oid0: u32 = relid;
             if scan::sift_pg_f2scan_rel_must_exist(&raw mut mr_oid0, eb) != SiftStatus::Ok {
                 return sift_abi::SiftStatus::from_u32(eb.status);
@@ -578,7 +579,7 @@ pub extern "C" fn sift_r3_rs_f2_stats(
     let Some(out) = out else { return false };
     let out = ptr::from_mut(out);
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::global::call(|eb| {
             let mut hr_ptr0: *mut u8 = core::ptr::null_mut();
             let mut hr_ptr1: *mut u8 = core::ptr::null_mut();
             if scan::sift_pg_f2scan_col_plan_memo(
@@ -718,7 +719,7 @@ pub extern "C" fn sift_r3_rs_f2_open(
     // SAFETY: `in_p`, `es`, and `q` are valid PG handles passed from C.
     unsafe {
         let is_table = (*in_p.cast::<sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput>()).is_table;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::global::call(|eb| {
             scan::sift_pg_f2scan_value_11_13(
                 es.cast(),
                 crate::common::host_arg(in_p),
@@ -735,7 +736,7 @@ pub extern "C" fn sift_r3_rs_f2_open(
 pub extern "C" fn sift_r3_rs_f2_cached_open(relid: u32) -> bool {
     let mut c = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::global::call(|eb| {
             let rel = f2_rel_open(0, relid, 1, eb);
             if rel.is_null() {
                 return sift_abi::SiftStatus::from_u32(eb.status);

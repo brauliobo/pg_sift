@@ -341,7 +341,7 @@ pub extern "C" fn sift_rs_f1_source_open(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_ffi(err, || {
+        sift_pg_base::guard::run_ffi_ref(err, || {
             let s = f1_source_open_impl(
                 McxtRef::from_raw(parent.as_ptr()),
                 snap,
@@ -378,6 +378,6 @@ pub extern "C" fn sift_rs_f1_open(
             *out = s.into_raw().cast();
             Ok(())
         };
-        crate::guard::run_ffi(err, _f)
+        sift_pg_base::guard::run_ffi_ref(err, _f)
     }
 }

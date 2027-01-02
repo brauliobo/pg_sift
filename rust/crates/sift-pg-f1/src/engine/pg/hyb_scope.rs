@@ -31,7 +31,7 @@ use sift_pg_base::abi::consts::RELKIND_INDEX;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_vec;
 #[repr(C)]
@@ -339,7 +339,7 @@ pub extern "C" fn sift_rs_f1_hyb_survey_entry(s: Option<&HybridScan>) -> u64 {
     let Some(s) = s else { return 1 };
     let mut out = 1u64;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        sift_pg_base::pg::frame::global::result(|| {
             let is_t = s.index.is_null();
             let host = if is_t { s.heap } else { s.index };
             let hm = rel_meta_info(&*host)?;
@@ -369,7 +369,7 @@ pub extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
 ) -> *mut sift_abi::handles::SiftAggScan {
     let recheck_arg = recheck_arg.map_or(ptr::null_mut(), PgRef::as_ptr);
     unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+        sift_pg_base::pg::frame::global::result_out(ptr::null_mut(), |out| {
             let check = recheck.map(|f| Box::new(move |tag| f(recheck_arg, tag)) as Box<dyn FnMut(u64) -> bool>);
             let state = sift_rs_f1_hyb_fold_begin(
                 sift_pg_base::pg::context(crate::pg::mcxt_current()),
@@ -400,7 +400,7 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_batch_entry(
         let state = &mut *f.cast::<HybFoldState<'_>>();
         let n = total.max(0) as usize;
         let words = n.div_ceil(64);
-        pg_result(ptr::null_mut(), || {
+        sift_pg_base::pg::frame::global::result(|| {
             state.batch(
                 opt_slice(tid, n),
                 opt_slice(live, words),
@@ -448,23 +448,21 @@ pub(crate) fn scope_key_pairs<'a>(
 pub extern "C" fn sift_rs_f1_scp_readable(rel: Option<&HostRel>) -> bool {
     let Some(rel) = rel else { return false };
     let mut out = false;
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            let rm = rel_meta_info(rel)?;
-            if rm.relkind as u32 == RELKIND_INDEX {
-                let rsp = pg::scan_scope_specs(rel)?;
-                out = !rsp.is_null();
-            }
-            Ok(())
-        });
-    }
+    sift_pg_base::pg::frame::global::result(|| {
+        let rm = rel_meta_info(rel)?;
+        if rm.relkind as u32 == RELKIND_INDEX {
+            let rsp = pg::scan_scope_specs(rel)?;
+            out = !rsp.is_null();
+        }
+        Ok(())
+    });
     out
 }
 pub extern "C" fn sift_rs_f1_scp_count(rel: Option<&HostRel>) -> c_int {
     let Some(rel) = rel else { return 0 };
     let mut out = 0;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        sift_pg_base::pg::frame::global::result(|| {
             let rsp = pg::scan_scope_specs(rel)?;
             out = (*rsp.cast::<SiftScopeSpecsHeadC>()).n;
             Ok(())
@@ -479,7 +477,7 @@ pub extern "C" fn f1_scope_layout(rel: Option<&HostRel>, ord: c_int, out: Option
     let (Some(rel), Some(out)) = (rel, out) else { return false };
     let mut col = 0;
     unsafe {
-        pg_result(ptr::null_mut(), || {
+        sift_pg_base::pg::frame::global::result(|| {
             let rm = rel_meta_info(rel)?;
             let rsp = pg::scan_scope_specs(rel)?;
             let sp = &*rsp.cast::<SiftScopeSpecsHeadC>();

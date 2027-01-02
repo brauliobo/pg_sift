@@ -7,7 +7,7 @@ use core::ffi::{c_int, c_void};
 use sift_abi::HostRel;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::{global as pg_global, pg_result};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_sys::pg::XIDOID;
 pub(super) const MAINTAIN_TYPES: [u32; 7] = [BOOLOID, INT8OID, INT4OID, INT4OID, INT8OID, INT8OID, TEXTOID];
 pub(super) const PART_TYPES: [u32; 14] = [
@@ -190,6 +190,6 @@ pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int)
 }
 pub extern "C" fn sift_inspect_maintain_table_acl(rel: Option<&HostRel>) {
     let Some(rel) = rel else { return };
-    unsafe { pg_result(rel.as_ptr(), || op_sql::sql_maint_tbl_acl(rel)) };
+    sift_pg_base::pg::frame::pg_result_on(Some(rel), || op_sql::sql_maint_tbl_acl(rel));
 }
 use crate::abi::consts::REGCLASSOID;

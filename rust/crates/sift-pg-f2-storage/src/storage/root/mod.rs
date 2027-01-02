@@ -45,7 +45,7 @@ pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<14> = sift_p
 ]);
 
 pub(crate) fn root_call(rel: &sift_abi::HostRel, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
-    unsafe { sift_pg_base::pg::frame::pg_result(rel.as_ptr(), f) };
+    sift_pg_base::pg::frame::pg_result_on(Some(rel), f);
 }
 
 pub(crate) fn root_call_out<T>(
@@ -53,12 +53,10 @@ pub(crate) fn root_call_out<T>(
     default: T,
     f: impl FnOnce() -> Result<T, sift_host::SiftError>,
 ) -> T {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), default, |out| {
-            *out = f()?;
-            Ok(())
-        })
-    }
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), default, |out| {
+        *out = f()?;
+        Ok(())
+    })
 }
 
 pub(crate) fn root_global_call(f: impl FnOnce() -> Result<(), sift_host::SiftError>) {

@@ -74,13 +74,11 @@ pub fn sift_f2d_part_pd_head_try(
 ) -> SiftStatus {
     *head_out = sift_abi::pg::INVALID_BLOCK_NUMBER;
     let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, entry, &mut tv)?;
-            *head_out = tv.pd_head();
-            Ok(())
-        })
-    }
+    sift_pg_base::guard::run_ffi_ref(err, || {
+        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(rel, entry, &mut tv)?;
+        *head_out = tv.pd_head();
+        Ok(())
+    })
 }
 pub fn sift_f2d_check_l0_try(
     rel: &HostRel,

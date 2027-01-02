@@ -39,8 +39,8 @@ pub use sift_f2_scope_store::scope_open::OpenRequest;
 use sift_f2_scope_store::scope_open::{Opened, Stale, open_scope};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
+use sift_pg_base::pg::OpenRel;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
-use sift_pg_base::pg::{OpenRel, PgMcxtGuard};
 /// The codes of keys that no stored key has, of an execution that keeps them for `'a`.
 #[derive(Copy, Clone, Debug)]
 pub struct KeyCodes<'a>(ptr::NonNull<CSiftKeyMap>, PhantomData<&'a CSiftKeyMap>);
@@ -206,7 +206,7 @@ impl<'r, 'cx> Opener<'r, 'cx> {
         unsafe {
             let cx = sift_pg_base::pg::context(mcxt_create_child(c"sift scope reader", false)?);
             sift_pg_w5b_plan_get(read.base, cx, true, &mut plan)?;
-            let _cx = PgMcxtGuard::switch(cx.as_ptr());
+            let _cx = sift_pg_base::pg::PgMcxtGuard::switch_to(cx);
             let sc = &mut *host_palloc(size_of::<ScopeHandle>(), true)?.cast::<ScopeHandle>();
             let cfg = &mut *host_palloc(size_of::<CScopeCfgFull>(), false)?.cast::<CScopeCfgFull>();
             let plan = &*plan.cast::<CPlanSnapshot>();
@@ -221,8 +221,8 @@ impl<'r, 'cx> Opener<'r, 'cx> {
     }
     fn run(&mut self) -> Result<Opened, SiftError> {
         // SAFETY: `new` created `cx`.
-        unsafe {
-            let _cx = PgMcxtGuard::switch(self.cx.as_ptr());
+        {
+            let _cx = sift_pg_base::pg::PgMcxtGuard::switch_to(self.cx);
             open_scope(self, &self.read.request)
         }
     }

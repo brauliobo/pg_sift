@@ -20,7 +20,7 @@ use sift_abi::ffi::CByteRange;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_base::pg::frame::{global as pg_global, pg_result};
+use sift_pg_base::pg::frame::global as pg_global;
 #[derive(Debug)]
 pub struct SiftTierPfTableStepArgs<'a> {
     pub rel: &'a HostRel,
@@ -32,9 +32,7 @@ pub struct SiftTierPfTableStepArgs<'a> {
     pub cb_armed: &'a mut bool,
 }
 pub fn sift_tier_pf_table_step(args: SiftTierPfTableStepArgs<'_>, wanted: impl Fn(u32) -> bool) {
-    unsafe {
-        pg_result(args.rel.as_ptr(), || sift_rs_tier_pf_table_step(args, wanted));
-    }
+    sift_pg_base::pg::frame::pg_result_on(Some(args.rel), || sift_rs_tier_pf_table_step(args, wanted));
 }
 
 pub extern "C" fn sift_tier_check_object(

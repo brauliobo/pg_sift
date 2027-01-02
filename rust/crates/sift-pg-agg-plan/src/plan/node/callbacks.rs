@@ -62,7 +62,7 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut HostSlot {
             }
             sift_pg_base::pg::executor::Slot::clear(slot)?;
             let ptm = sift_pg_base::pg::executor::ExprScope::row_memory(&*n0.context.cast::<sift_abi::PgExprContext>());
-            let _mcxt = PgMcxtGuard::switch(ptm.as_ptr());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(ptm);
             let got = if let Some(rows) = rm.rows {
                 if rm.batched {
                     ca::next_row_op(false, false, st, Some(slot))?

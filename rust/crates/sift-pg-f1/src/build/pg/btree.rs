@@ -267,7 +267,7 @@ pub(crate) fn colb_btree_best(
                             }
                             let sr =
                                 sim.finish(bt_blks, f64::from(participants), price.cost.seq_us, price.cost.random_us);
-                            let _plan_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx.as_ptr());
+                            let _plan_mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(plan_cx);
                             let nm_copy = btm.name.to_str().unwrap_or("").to_owned();
                             let mut out_bounds = Vec::with_capacity(bound.len());
                             for bd in &bound {

@@ -819,9 +819,5 @@ pub(crate) fn du_op_vis(r: &mut WriteDeletes, err: Option<&mut SiftErrBuf>) -> S
 }
 
 pub(crate) fn du_op_del(which: u8, r: &mut WriteDeletes, err: Option<&mut SiftErrBuf>) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || {
-            if which == 1 { du_op_del1_inner(r) } else { du_op_del2_inner(r) }
-        })
-    }
+    sift_pg_base::guard::run_ffi_opt(err, || if which == 1 { du_op_del1_inner(r) } else { du_op_del2_inner(r) })
 }

@@ -1,5 +1,5 @@
 use super::pin_win::*;
-use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::granule::filter::sift_granule_filter_compressed_live_a;
 use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_create_try;
 use crate::guard::run_ffi;
@@ -12,7 +12,7 @@ pub fn sift_pin_win_tid(wr: &mut sift_abi::handles::SiftPinWin, jobno: u32, row:
     unsafe {
         let wr = &mut *core::ptr::from_mut(wr).cast::<PinWin<'_>>();
         if wr.tid_job != jobno {
-            pg_rs_call(wr.rel.as_ptr(), |eb| {
+            sift_pg_base::pg::frame::pg_rs_call_on(Some(wr.rel), |eb| {
                 run_ffi(eb, || {
                     if wr.tids.len() < SIFT_GRANULE_ROWS {
                         wr.tids.resize(SIFT_GRANULE_ROWS, 0);
@@ -38,7 +38,7 @@ pub fn sift_pin_win_replay(wr: &sift_abi::handles::SiftPinWin, jobno: u32) {
         let wr = &*wr.as_ptr().cast::<PinWin<'_>>();
         let job = &wr.jobs[jobno as usize];
         let pt = &wr.parts[job.part as usize];
-        pg_rs_call(wr.rel.as_ptr(), |eb| {
+        sift_pg_base::pg::frame::pg_rs_call_on(Some(wr.rel), |eb| {
             sift_f2s3_pin_win_replay_try(
                 wr.rel.as_ptr(),
                 wr.snap,
@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_pin_win_json(
 pub fn sift_pin_win_drain(wr: &PinWin<'_>, granules: &mut u64, parts: &mut u64, batches: &mut u64) {
     unsafe {
         let (njobs, nparts, cx) = (wr.jobs.len() as u64, wr.parts.len() as u64, wr.cx);
-        pg_rs_call(wr.rel.as_ptr(), |eb| {
+        sift_pg_base::pg::frame::pg_rs_call_on(Some(wr.rel), |eb| {
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::default();
                 let _top_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);

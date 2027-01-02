@@ -23,7 +23,6 @@ use sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_pg_base::abi::agg_types::CSiftScanRowMask;
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
-use sift_pg_base::guard::run_ffi;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_f2_storage::storage::abi::structs::{
@@ -192,7 +191,7 @@ pub unsafe fn sift_f2as_pg_tuplesort_get_tid(
             *t_out = slot.value(0)?.unwrap_or(0) as u64;
             Ok(())
         };
-        run_ffi(err, read) == SiftStatus::Ok
+        sift_pg_base::guard::run_ffi(err, read) == SiftStatus::Ok
     }
 }
 pub unsafe fn sift_f2as_pg_tuplesort_op(sort: *mut c_void, op: c_int, err: *mut SiftErrBuf) {

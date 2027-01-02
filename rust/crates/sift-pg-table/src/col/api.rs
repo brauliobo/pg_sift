@@ -366,7 +366,7 @@ pub extern "C" fn sift_rs_cschema_serialize(
     err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_base::guard::run_ffi(err.map_or(ptr::null_mut(), ptr::from_mut), || {
+        sift_pg_base::guard::run_ffi_opt(err, || {
             si_append(out.map_or(ptr::null_mut(), ptr::from_mut).cast(), &cschema_serialize_vec(s))
         })
     }

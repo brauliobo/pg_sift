@@ -1,4 +1,3 @@
-use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::guard::opt_slice;
 use core::cell::RefCell;
@@ -439,7 +438,7 @@ impl Drop for HeapVisibilityProbe<'_> {
 }
 pub fn sift_heap_probe_ended(heap: &HostRel, tid: u64, xmin: &mut u32, cmin: &mut u32, del: &mut PendDelRecC) -> bool {
     unsafe {
-        pg_rs_call_out(heap.as_ptr(), false, |out, eb| {
+        sift_pg_base::pg::frame::pg_rs_call_out_on(Some(heap), false, |out, eb| {
             sift_f2s3_hp_ended_try(heap.as_ptr(), tid, xmin, cmin, del, out, eb)
         })
     }

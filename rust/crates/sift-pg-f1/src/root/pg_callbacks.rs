@@ -341,6 +341,6 @@ pub extern "C" fn sift_rs_f1a3_cb_try(
             sift_pg_base::guard::write_opt(out, val);
             Ok(())
         };
-        crate::guard::run_ffi(err, _f)
+        sift_pg_base::guard::run_ffi_ref(err, _f)
     }
 }

@@ -372,7 +372,7 @@ pub(crate) fn close_idx_op(idx: &HostRel, lock: i64) -> Result<(), SiftError> {
 }
 pub(crate) fn col_rel_key_info(index: &HostRel) -> (&[c_int], &[crate::table::col::api::SiftColDef]) {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), (&[][..], &[][..]), |out| {
+        sift_pg_base::pg::frame::pg_result_out_on(Some(index), (&[][..], &[][..]), |out| {
             let rel = crate::build::pg::ops::col_rel_info(index, None)?;
             *out = (
                 sift_pg_base::guard::opt_slice(rel.cut.as_ptr(), rel.ncut.max(0) as usize),
