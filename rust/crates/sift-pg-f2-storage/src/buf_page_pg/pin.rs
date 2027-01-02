@@ -255,7 +255,7 @@ pub fn sift_test_f2_track_xid(call: sift_pg_base::pg::SqlCall<'_>) -> Result<Opt
 
 #[inline]
 const fn am_is_derived(am: c_int) -> bool {
-    am == 0 || am == 1 || am == 4
+    matches!(am, 5 | 6 | 7)
 }
 
 unsafe fn meta_validate(rel: *mut HostRel, page: *mut u8, for_write: bool) {
@@ -1044,10 +1044,12 @@ pub(crate) unsafe fn f2r_write_pages(
         unsafe {
             let (smgr_rel, forknum) = if !rel.is_null() {
                 let pg_rel = rel.cast::<pg::RelationData>();
-                if (*pg_rel).rd_smgr.is_null() {
-                    pg::RelationOpenSmgr(pg_rel);
-                }
-                ((*pg_rel).rd_smgr, pg::ForkNumber::INIT_FORKNUM)
+                let smgr_ptr = if (*pg_rel).rd_smgr.is_null() {
+                    pg::smgropen((*pg_rel).rd_locator, (*pg_rel).rd_backend)
+                } else {
+                    (*pg_rel).rd_smgr
+                };
+                (smgr_ptr, pg::ForkNumber::INIT_FORKNUM)
             } else {
                 (smgr.cast::<pg::SMgrRelationData>(), pg::ForkNumber(fork as _))
             };
