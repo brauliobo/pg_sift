@@ -13,11 +13,11 @@ pub(crate) enum OrdSource<'a> {
     Mem(&'a ::core::cell::RefCell<ColGOrdMemC>),
 }
 /// The slot of the order of `col` in a segment of `src`.
-pub(super) fn slot_of(src: &SiftColSourceC, seg: Segment<'_>, col: c_int) -> c_int {
+pub(super) fn slot_of(src: &SiftColSourceC, seg: Segment<'_>, col: c_int) -> Result<c_int, SiftError> {
     if src.galeaf1 > 0 {
         return cseg_gorder_slot(seg, src.galeaf1 - 1, true);
     }
-    if src.gpin_leaf >= 0 { cseg_gorder_slot(seg, col, true) } else { col }
+    if src.gpin_leaf >= 0 { cseg_gorder_slot(seg, col, true) } else { Ok(col) }
 }
 impl<'a> OrdSource<'a> {
     pub(crate) fn of(src: &'a SiftColSourceC, i: c_int, col: c_int) -> Result<Self, SiftError> {
@@ -25,7 +25,7 @@ impl<'a> OrdSource<'a> {
         if j < src.cursors.len() as c_int {
             let cur = &src.cursors[j as usize];
             let seg = cur.segment();
-            return Ok(Self::Seg { seg, slot: slot_of(src, seg, col), cur, pin: src.gpin_vals[v] });
+            return Ok(Self::Seg { seg, slot: slot_of(src, seg, col)?, cur, pin: src.gpin_vals[v] });
         }
         let orders = if src.gfsrc && j == src.cursors.len() as c_int { &src.gfmem } else { &src.gmem };
         orders[v].as_deref().map(Self::Mem).ok_or_else(|| SiftError::invariant("missing scan order"))

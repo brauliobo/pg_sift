@@ -398,7 +398,7 @@ pub fn sift_agg_unnest_cardinality(lens: &[u32], valid: Option<&[u64]>, values: 
         *dst = src as i64;
     }
     unsafe {
-        CSiftVec::from_parts(CSiftVecParts {
+        sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
             r#type: SVEC_I64,
             len: lens.len() as u16,
             data: values.as_mut_ptr().cast(),
@@ -406,8 +406,7 @@ pub fn sift_agg_unnest_cardinality(lens: &[u32], valid: Option<&[u64]>, values: 
             all_valid: valid.is_none(),
             dense: true,
             ..Default::default()
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64))
+        }))
     }
 }
 /* ---- 2. Direct exports for late.c, month_shift.c, elem_quals.c, cells_two_dead.c ---- */

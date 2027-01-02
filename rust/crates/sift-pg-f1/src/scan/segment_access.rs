@@ -6,12 +6,12 @@ use crate::seg::sets::SETS;
 use sift_host::SiftError;
 
 #[inline]
-pub(crate) fn cseg_gorder_group(seg: Segment<'_>, slot: c_int) -> c_int {
-    crate::seg::gorder::core_exports::gorder_group(seg, slot).unwrap_or(-1)
+pub(crate) fn cseg_gorder_group(seg: Segment<'_>, slot: c_int) -> Result<c_int, SiftError> {
+    seg_checked(seg, |seg| crate::seg::gorder::core_exports::gorder_group(seg, slot))
 }
 #[inline]
-pub(crate) fn cseg_gorder_slot(seg: Segment<'_>, col: c_int, grouped: bool) -> c_int {
-    crate::seg::gorder::core::gorder_slot(seg, col, grouped).unwrap_or(-1)
+pub(crate) fn cseg_gorder_slot(seg: Segment<'_>, col: c_int, grouped: bool) -> Result<c_int, SiftError> {
+    seg_checked(seg, |seg| crate::seg::gorder::core::gorder_slot(seg, col, grouped))
 }
 
 /// Defines functions that report damage of the segment to the backend.

@@ -443,11 +443,12 @@ unsafe fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool {
             return false;
         }
         let mut compatible = false;
-        let ok = crate::guard::call_host(|eb| {
-            pg::sift_two_pg_same_dim(&mut compatible, i64::from(d), i64::from(j), c.estate.cast(), c.pa, c.pb, eb)
-        })
-        .is_ok();
-        ok && compatible
+        sift_pg_base::pg::frame::global::result(|| {
+            crate::guard::call_host(|eb| {
+                pg::sift_two_pg_same_dim(&mut compatible, i64::from(d), i64::from(j), c.estate.cast(), c.pa, c.pb, eb)
+            })
+        });
+        compatible
     }
 }
 unsafe fn arms_scan_compatible(
@@ -472,31 +473,32 @@ unsafe fn arms_scan_compatible(
         let mut relation_ids = 0;
         let mut index_ids = 0;
         let mut dimensions = 0;
-        let failed = crate::guard::call_host(|_| {
-            pg::sift_two_pg_pair_source(
-                &mut available,
-                &mut same_quals,
-                &mut sources_a,
-                &mut sources_b,
-                &mut keys_a,
-                &mut keys_b,
-                &mut estate_addr,
-                a,
-                b,
-                &mut plan_a,
-                &mut plan_b,
-                &mut paths_a,
-                &mut paths_b,
-                &mut f,
-                &mut summaries,
-                &mut ordinals,
-                &mut relation_ids,
-                &mut index_ids,
-                &mut dimensions,
-            )
-        })
-        .is_err();
-        if failed || !available {
+        sift_pg_base::pg::frame::global::result(|| {
+            crate::guard::call_host(|_| {
+                pg::sift_two_pg_pair_source(
+                    &mut available,
+                    &mut same_quals,
+                    &mut sources_a,
+                    &mut sources_b,
+                    &mut keys_a,
+                    &mut keys_b,
+                    &mut estate_addr,
+                    a,
+                    b,
+                    &mut plan_a,
+                    &mut plan_b,
+                    &mut paths_a,
+                    &mut paths_b,
+                    &mut f,
+                    &mut summaries,
+                    &mut ordinals,
+                    &mut relation_ids,
+                    &mut index_ids,
+                    &mut dimensions,
+                )
+            })
+        });
+        if !available {
             return false;
         }
         if !sift_agg_two::exec_plan::arms_scan_meta_compat(

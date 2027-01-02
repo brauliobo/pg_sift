@@ -84,10 +84,10 @@ fn open_unit_view(seg: Segment<'_>, u: u32) -> Result<UnitView<'_>, SiftError> {
 pub(crate) fn seg_gorder_covers_all(
     seg: Segment<'_>,
     col: c_int,
-    check_group: impl FnOnce(c_int) -> bool,
+    check_group: impl FnOnce(c_int) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    let slot = cseg_gorder_slot(seg, col, true);
-    if slot < 0 || !check_group(slot) {
+    let slot = cseg_gorder_slot(seg, col, true)?;
+    if slot < 0 || !check_group(slot)? {
         return Ok(false);
     }
     let info = crate::seg::seg_checked(seg, |seg| crate::seg::gorder::core_exports::gorder_info(seg, slot))?;
@@ -365,7 +365,7 @@ pub(crate) fn sift_rs_col_gorder_groups_open<'a>(
                 freerows += (*seg).entry.ndocs;
                 continue;
             }
-            if !seg_gorder_covers_all(seg, kcol, |slot| cseg_gorder_group(seg, slot) == gcol)? {
+            if !seg_gorder_covers_all(seg, kcol, |slot| Ok(cseg_gorder_group(seg, slot)? == gcol))? {
                 return Ok(None);
             }
         }
@@ -395,7 +395,7 @@ pub(crate) fn sift_rs_col_gorder_groups_open<'a>(
         for cur in &src.cursors {
             let seg = cur.segment();
             if cseg_gorder_has(seg, kcol) {
-                let slot = cseg_gorder_slot(seg, kcol, true);
+                let slot = cseg_gorder_slot(seg, kcol, true)?;
                 let ngroups = cseg_gorder_ngroups(seg, slot);
                 let at = if desc { i64::from(ngroups) - 1 } else { 0 };
                 segs.push(GroupSeg { segment: cur.segment, slot, ngroups, at, head: 0, ok: false })?;

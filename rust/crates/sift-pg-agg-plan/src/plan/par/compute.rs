@@ -44,7 +44,7 @@ pub fn sift_rs_par_star_slice(
             let valid_slice = &mut valids[i * VEC_WORDS..(i + 1) * VEC_WORDS];
             let nulls = pack_valid_from_isnull(src_null, valid_slice);
             let valid = if nulls { valid_slice.as_mut_ptr() } else { ptr::null_mut() };
-            vecs[i] = CSiftVec::from_parts(CSiftVecParts {
+            vecs[i] = sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
                 data: dsts[i].as_ptr().cast(),
                 valid,
                 len: c as u16,
@@ -52,8 +52,7 @@ pub fn sift_rs_par_star_slice(
                 r#type: SVEC_I64,
                 dense: true,
                 ..Default::default()
-            })
-            .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64));
+            }));
         }
     }
 }

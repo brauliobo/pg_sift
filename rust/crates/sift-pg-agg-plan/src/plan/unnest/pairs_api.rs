@@ -39,15 +39,14 @@ pub fn sift_rs_un_gather_dict_strview(
                 dst[i] = CSiftStrView::empty();
             }
         }
-        *out = CSiftVec::from_parts(CSiftVecParts {
+        *out = sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
             data: out_data.as_ptr().cast(),
             valid: out_valid.as_mut_ptr(),
             len: idx.len() as u16,
             r#type: SVEC_STRVIEW,
             dense: true,
             ..Default::default()
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_STRVIEW));
+        }));
     }
 }
 pub fn sift_rs_un_emit_row_numbers(pidx: &[u32], out_data: NodeOpt<'_>, out_valid: &mut [u64], outv: &mut CSiftVec) {
@@ -57,7 +56,7 @@ pub fn sift_rs_un_emit_row_numbers(pidx: &[u32], out_data: NodeOpt<'_>, out_vali
             *row = i64::from(idx);
         }
         out_valid.fill(u64::MAX);
-        *outv = CSiftVec::from_parts(CSiftVecParts {
+        *outv = sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
             data: out_data.as_ptr().cast(),
             valid: out_valid.as_mut_ptr(),
             len: pidx.len() as u16,
@@ -65,7 +64,6 @@ pub fn sift_rs_un_emit_row_numbers(pidx: &[u32], out_data: NodeOpt<'_>, out_vali
             r#type: SVEC_I64,
             dense: true,
             ..Default::default()
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64));
+        }));
     }
 }

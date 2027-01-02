@@ -360,9 +360,9 @@ pub fn sift_rs_f2_marks_join(
             if sections.len() == nu && nu > 0 {
                 let blobs: Vec<&[u8]> = sections.iter().map(|b| &**b).collect();
                 let joined = match tag {
-                    SEC_KEY_MARKS => sift_key_marks_concat(&blobs),
+                    SEC_KEY_MARKS => Some(sift_key_marks_concat(&blobs)?),
                     SEC_COL_STATS => sift_col_stats_merge_with_mstats(&blobs, &mblobs),
-                    SEC_TIME_DAYMASK => sift_daymask_concat(&blobs),
+                    SEC_TIME_DAYMASK => Some(sift_daymask_concat(&blobs)?),
                     _ => None,
                 };
                 if let Some(bytes) = joined {

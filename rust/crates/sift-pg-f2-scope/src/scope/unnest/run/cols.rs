@@ -55,15 +55,14 @@ pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
         }
         {
             let fv = &mut opt_slice_mut(u.fv, nc)[i];
-            *fv = CSiftVec::from_parts(CSiftVecParts {
+            *fv = sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
                 data: dst.cast(),
                 len: b.n,
                 all_valid: true,
                 dense: true,
                 r#type: SVEC_I64,
                 ..Default::default()
-            })
-            .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64));
+            }));
         }
     }
 }

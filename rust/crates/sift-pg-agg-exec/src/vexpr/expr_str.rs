@@ -68,7 +68,7 @@ fn make_out_vec(o: &mut CSiftVxOut, n_raw: u16, all_valid: bool, vtype: u32) {
     let valid_ptr = o.valid.as_mut_ptr();
     // SAFETY: `o.data` and `o.valid` are initialized for `n_raw` lanes by `sift_vx_out_init_sized`.
     o.vec = unsafe {
-        CSiftVec::from_parts(CSiftVecParts {
+        sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
             data: o.data,
             valid: valid_ptr,
             len: n_raw,
@@ -76,8 +76,7 @@ fn make_out_vec(o: &mut CSiftVxOut, n_raw: u16, all_valid: bool, vtype: u32) {
             r#type: vtype,
             dense: true,
             ..Default::default()
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(vtype))
+        }))
     };
 }
 macro_rules! with_int_col {

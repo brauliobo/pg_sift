@@ -681,11 +681,15 @@ pub(crate) unsafe fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d:
             let mut active = [0u64; VEC_WORDS];
             let mut match_buf = [0u32; VEC_LEN];
             sift_f2_agg::unnest::two_stream_exec::fill_dense_mask(&mut active, cnt);
-            let kvec =
-                build_dim_key_vec(dd, dict_sv_s, kexpr_valid_s, batch, &mut key_sv, &mut key_buf, Some(&mut key_valid))
-                    .unwrap_or_else(|_| {
-                        CSiftVec::empty_typed(if dd.dim_kexpr.is_null() { SVEC_STRVIEW } else { dd.dim_ktype })
-                    });
+            let kvec = sift_pg_base::pg::error::callback_result(build_dim_key_vec(
+                dd,
+                dict_sv_s,
+                kexpr_valid_s,
+                batch,
+                &mut key_sv,
+                &mut key_buf,
+                Some(&mut key_valid),
+            ));
             let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
             pr.n = cnt as u16;
             pr.active = active.as_ptr();

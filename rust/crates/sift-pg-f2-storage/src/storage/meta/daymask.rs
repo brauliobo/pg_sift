@@ -182,8 +182,8 @@ pub fn sift_daymask_open(bytes: &[u8], ngranules: u32) -> Result<SiftDaymaskC, &
 pub fn sift_daymask_verify(bytes: &[u8], ngranules: u32) -> Result<(), &'static CStr> {
     Daymask::verify(bytes, ngranules).map(|_| ()).map_err(|e| daymask_err_cstr(&e.damage_text()))
 }
-pub fn sift_daymask_concat(blobs: &[&[u8]]) -> Option<HostBytes> {
-    HostBytes::copy(&concat_daymasks(blobs).ok()?).ok()
+pub fn sift_daymask_concat(blobs: &[&[u8]]) -> Result<HostBytes, sift_host::SiftError> {
+    HostBytes::copy(&concat_daymasks(blobs)?)
 }
 pub fn sift_daymask_overlaps(dm: Option<&SiftDaymaskC>, g: u32, lo_val: i64, hi_val: i64) -> bool {
     unsafe {

@@ -130,7 +130,7 @@ fn gorder_all(
     let mut vals = Vec::new();
     for c in src.cursors.iter().filter(|c| !c.gfree) {
         let seg = c.segment();
-        let slot = cseg_gorder_slot(seg, col, grouped);
+        let slot = cseg_gorder_slot(seg, col, grouped)?;
         if slot < 0 {
             return Ok(None);
         }
@@ -141,7 +141,7 @@ fn gorder_all(
         if !has || cseg_gorder_collation(seg, slot) != collid {
             return Ok(None);
         }
-        let gc = cseg_gorder_group(seg, slot);
+        let gc = cseg_gorder_group(seg, slot)?;
         if gc >= 0 {
             if gleaf >= 0 && gleaf != gc {
                 return Ok(None);
@@ -172,7 +172,7 @@ fn gorder_by_group(src: &SiftColSourceC, col: c_int) -> Result<c_int, SiftError>
             if !cseg_gorder_has(seg, a) {
                 continue;
             }
-            all = super::ggroups_gfree::seg_gorder_covers_all(seg, a, |_| cseg_gorder_grouped_by(seg, a, col))?;
+            all = super::ggroups_gfree::seg_gorder_covers_all(seg, a, |_| Ok(cseg_gorder_grouped_by(seg, a, col)))?;
             if !all {
                 break;
             }
@@ -234,7 +234,7 @@ pub(crate) fn sift_rs_col_gorder_open(
         for i in 0..src.cursors.len() {
             let cursor = &src.cursors[i];
             if !cursor.gfree {
-                let slot = slot_of(src, cursor.segment(), col);
+                let slot = slot_of(src, cursor.segment(), col)?;
                 if !gorder_view(&mut src.cursors[i], slot, want)? {
                     return Ok(None);
                 }

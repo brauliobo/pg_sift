@@ -384,7 +384,7 @@ fn finish_probe_vec(w: &mut UnParWorker, k: usize, is_str: bool, m: usize, all_v
     let data = if is_str { w.dkey_s[k].as_mut_ptr().cast() } else { w.dkey_i[k].as_mut_ptr().cast() };
     // SAFETY: `w.dkey_s[k]` / `w.dkey_i[k]` and `w.dkey_valid[k]` live inside `w` for `m` lanes.
     w.dkey_v[k] = unsafe {
-        CSiftVec::from_parts(CSiftVecParts {
+        sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
             data,
             valid: w.dkey_valid[k].as_mut_ptr(),
             len: m as u16,
@@ -392,8 +392,7 @@ fn finish_probe_vec(w: &mut UnParWorker, k: usize, is_str: bool, m: usize, all_v
             r#type: ty,
             dense: true,
             ..Default::default()
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(ty))
+        }))
     };
     true
 }

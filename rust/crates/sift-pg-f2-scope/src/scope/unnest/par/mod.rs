@@ -63,7 +63,7 @@ impl UnParState {
             }
             // SAFETY: `es.child_data[c]` and `es.child_valid[c]` belong to the live batch; `len = 0`.
             let v = unsafe {
-                CSiftVec::from_parts(CSiftVecParts {
+                sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
                     data: es.child_data[c] as *mut _,
                     valid: es.child_valid[c].cast_mut(),
                     sel: ptr::null_mut(),
@@ -77,8 +77,7 @@ impl UnParState {
                     typid: 0,
                     typlen: 0,
                     typbyval: false,
-                })
-                .unwrap_or_else(|_| CSiftVec::empty_typed(self.types[self.ncols + c]))
+                }))
             };
             bytes += string_bytes(&v, elem);
         }
@@ -211,7 +210,7 @@ impl UnParState {
                     sl.base.data[i].cast::<u8>(),
                     (n as usize) * w,
                 );
-                sl.base.col[i] = CSiftVec::from_parts(CSiftVecParts {
+                sl.base.col[i] = sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(CSiftVecParts {
                     data: sl.base.data[i].cast(),
                     valid: sl.base.valid[i],
                     sel: ptr::null_mut(),
@@ -225,8 +224,7 @@ impl UnParState {
                     typid: 0,
                     typlen: 0,
                     typbyval: false,
-                })
-                .unwrap_or_else(|_| CSiftVec::empty_typed(self.types[i]));
+                }));
                 let dst_words = (n as usize).div_ceil(64) + 1;
                 let dst_sl = sift_pg_base::guard::opt_slice_mut(sl.base.valid[i], dst_words);
                 let src_sl = if src_col.valid_mut_ptr().is_null() {

@@ -195,7 +195,7 @@ pub(crate) fn sift_rs_col_unit_seg_range(
         let (src, cu) = ur.parts_mut();
         let Some(seg) = cu.seg.filter(|_| src.flags & COLO_TABLE == 0) else { return Ok(None) };
         if seg_checked(seg, |s| crate::seg::gorder::core_exports::gorder_info(s, col))?.is_none()
-            || cseg_gorder_group(seg, col) >= 0
+            || cseg_gorder_group(seg, col)? >= 0
         {
             return Ok(None);
         }

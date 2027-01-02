@@ -636,7 +636,7 @@ pub extern "C" fn sift_agg_row_tests_eval_mask(
                 if !parts.valid.is_null() {
                     parts.valid = parts.valid.add((base / 64) as usize);
                 }
-                *dst = CSiftVec::from_parts(parts).unwrap_or(*st_in.ev.add(e));
+                *dst = sift_pg_base::pg::error::callback_result(CSiftVec::from_parts(parts));
             }
             if (xt.ncmps > 0 || xt.dim >= 0) && par_of != xt.stream {
                 t.scratch.fill_parents(&offsets[..np_plus1]);

@@ -256,9 +256,9 @@ pub fn sift_key_marks_verify(bytes: &[u8], spec: &SiftKeySpec, ngranules: u32) -
     KeyMarks::verify(bytes, spec, ngranules).map(|_| ()).map_err(|error| key_marks_err_cstr(&error.damage_text()))
 }
 #[cfg(feature = "host-pg")]
-pub(crate) fn sift_key_marks_concat(blobs: &[&[u8]]) -> Option<HostBytes> {
-    let out_vec = concat_key_marks(blobs).ok()?;
-    let hdr = SiftKeyMarksHdr::decode(&out_vec).ok()?;
+pub(crate) fn sift_key_marks_concat(blobs: &[&[u8]]) -> Result<HostBytes, sift_host::SiftError> {
+    let out_vec = concat_key_marks(blobs)?;
+    let hdr = SiftKeyMarksHdr::decode(&out_vec)?;
     let mut dummy = SiftKeySpec {
         ncols: hdr.nkey_cols,
         key_bytes: hdr.key_bytes,
@@ -267,6 +267,6 @@ pub(crate) fn sift_key_marks_concat(blobs: &[&[u8]]) -> Option<HostBytes> {
     for i in 0..usize::from(hdr.nkey_cols).min(SIFT_KEY_COLS_MAX) {
         dummy.cols[i].kind = SiftKeyKind::Int8 as u8;
     }
-    KeyMarks::verify(&out_vec, &dummy, hdr.ngranules).ok()?;
-    HostBytes::copy(&out_vec).ok()
+    KeyMarks::verify(&out_vec, &dummy, hdr.ngranules)?;
+    HostBytes::copy(&out_vec)
 }

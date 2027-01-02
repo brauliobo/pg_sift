@@ -102,9 +102,7 @@ impl MergeGroupsState {
 
         for i in 0..ncells {
             let slice = &cells_raw[i * cell_size..(i + 1) * cell_size];
-            let Ok(mut cell) = PreaggCell::decode_aos(&self.cd, WireLayout::Compact, slice) else {
-                return Ok(false);
-            };
+            let mut cell = PreaggCell::decode_aos(&self.cd, WireLayout::Compact, slice)?;
             let mut key = cell.hdr.keys;
             for (d, kslot) in key.iter_mut().enumerate().take(SIFT_PREAGG_MAX_DIMS) {
                 if d >= ndims || (cell.hdr.dim_null_mask & (1u16 << d)) != 0 {
@@ -346,9 +344,7 @@ pub fn pack_subtracted_cells(
 
     for i in 0..ncells {
         let slice = &cells_raw[i * cell_size..(i + 1) * cell_size];
-        let Ok(mut cell) = PreaggCell::decode_aos(cd, WireLayout::Compact, slice) else {
-            return Ok(None);
-        };
+        let mut cell = PreaggCell::decode_aos(cd, WireLayout::Compact, slice)?;
         if cell.hdr.row_count == 0 {
             continue;
         }
