@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_scope_ring_excl_mask(
         rs_out(0u64, |o| crate::f2::cube::object_excl::sift_rs_f2a_scope_ring_excl_mask(m, &*r.cast(), ring, &mut *o))
     }
 }
-pub(crate) unsafe fn sift_scope_rmask_build(
+pub(crate) fn sift_scope_rmask_build(
     m: &crate::cube::abi::SiftScopeMetaC,
     keys: &[i64],
     changes: Option<(&[i64], &crate::cube::abi::SiftScopeGranSourceC)>,

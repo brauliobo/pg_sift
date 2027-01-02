@@ -126,7 +126,7 @@ impl Resolver<'_> {
     }
     fn read_mask(&self) -> Result<Option<SiftScopeReadMaskC>, SiftError> {
         // SAFETY: `p` is live; the mask is built in the current memory context.
-        unsafe {
+        {
             let p = &*self.p;
             if p.added_span.all || self.time_dirty() {
                 return Ok(None);

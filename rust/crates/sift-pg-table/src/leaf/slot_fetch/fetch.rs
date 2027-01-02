@@ -390,7 +390,7 @@ pub fn ft_flush_host_pending_try(rel: &sift_abi::HostRel, any: &mut bool) -> Res
         sift_r3_stage_flush_host_pending(rel)
     }
 }
-pub(crate) unsafe fn ft_index_begin_try(rel: &sift_abi::HostRel) -> Result<PgRef<'_, F2FetchShell>, SiftError> {
+pub(crate) fn ft_index_begin_try(rel: &sift_abi::HostRel) -> Result<PgRef<'_, F2FetchShell>, SiftError> {
     unsafe { sift_r3_stage_flush_host_pending(rel) }?;
     let cur = unsafe { &*sift_r3_mcxt_current() };
     let cx = crate::leaf::alloc_mcxt(cur, c"sift f2 fetch")?;
@@ -403,13 +403,13 @@ pub(crate) fn ft_index_reset_try(d: &mut F2FetchShell) -> Result<(), sift_host::
     f.reset = true;
     Ok(())
 }
-pub(crate) unsafe fn ft_index_end(mut d: F2FetchShell) {
+pub(crate) fn ft_index_end(mut d: F2FetchShell) {
     let f = d.state();
     let cx = f.cx;
     f.drop_gb();
     unsafe { pg_mcxt_delete(cx) };
 }
-pub(crate) unsafe fn ft_filter_page_try(
+pub(crate) fn ft_filter_page_try(
     f: &mut FetchStateRs,
     snap: &sift_abi::HostSnap,
     vb: u32,
@@ -427,7 +427,7 @@ pub(crate) unsafe fn ft_filter_page_try(
     }
     Ok(m.iter().map(|w| w.count_ones() as c_int).sum())
 }
-pub(crate) unsafe fn fetch_one(
+pub(crate) fn fetch_one(
     f: &mut FetchStateRs,
     tid: u64,
     snap: &sift_abi::HostSnap,
@@ -460,7 +460,7 @@ pub(crate) unsafe fn fetch_one(
         Ok(res > 0)
     }
 }
-pub(crate) unsafe fn ft_index_finish_try(
+pub(crate) fn ft_index_finish_try(
     rel: &sift_abi::HostRel,
     tid: u64,
     snap: &sift_abi::HostSnap,
@@ -482,11 +482,11 @@ pub(crate) unsafe fn ft_index_finish_try(
     }
     Ok(())
 }
-pub(crate) unsafe fn ft_fetch_order_try(rel: &HostRel, tid: u64) -> Result<u64, SiftError> {
+pub(crate) fn ft_fetch_order_try(rel: &HostRel, tid: u64) -> Result<u64, SiftError> {
     let store = store_open_impl(rel)?.as_ptr();
     Ok(unsafe { sift_f2_locate_order(rel, &*store, tid) })
 }
-pub(crate) unsafe fn with_tx_fetch<T>(
+pub(crate) fn with_tx_fetch<T>(
     rel: &sift_abi::HostRel,
     run: impl FnOnce(&mut FetchStateRs) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {

@@ -91,7 +91,7 @@ pub(crate) fn put_option(
     }
     crate::f2::pg::put_values(ptr::from_ref(fc).cast_mut(), values.as_mut_ptr().cast(), nulls.as_mut_ptr())
 }
-pub(crate) unsafe fn delete_build(build: crate::f2::pg::ValidationBuild) -> Result<(), SiftError> {
+pub(crate) fn delete_build(build: crate::f2::pg::ValidationBuild) -> Result<(), SiftError> {
     unsafe {
         let parent = pg_mcxt_parent(build.context);
         let mut held = sift_pg_base::abi::engine::CMemTracker::default();

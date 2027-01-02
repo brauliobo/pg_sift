@@ -121,7 +121,7 @@ pub(crate) struct ColDeltaLogRs {
 impl PendDelLogRs {
     fn chains(&self) -> sift_table_f2::row_index::RowChains<'_, CPendDelRec> {
         let records = unsafe { sift_pg_base::guard::opt_slice(self.deletes, self.n as usize) };
-        unsafe { self.ix.chains(records, |d| d.tid) }
+        self.ix.chains(records, |d| d.tid)
     }
 }
 impl ColDeltaLogRs {
@@ -137,20 +137,20 @@ impl ColDeltaLogRs {
             }
         }
         self.headers.slots()[self.n].write(header);
-        unsafe { self.ix.add(header.tid(), index) };
+        self.ix.add(header.tid(), index);
         self.n += 1;
         Ok(())
     }
 
     fn chains(&self) -> sift_table_f2::row_index::RowChains<'_, CSiftColDeltaEntryHdr> {
-        let records = unsafe { self.headers.prefix(self.n) };
-        unsafe { self.ix.chains(records, CSiftColDeltaEntryHdr::tid) }
+        let records = self.headers.prefix(self.n);
+        self.ix.chains(records, CSiftColDeltaEntryHdr::tid)
     }
 }
 fn report_chain_corruption(rel: &HostRel, message: &core::ffi::CStr) -> Result<(), sift_host::SiftError> {
     crate::leaf::cd_report_err(crate::leaf::CdError::Corrupt(rel), message)
 }
-pub(crate) unsafe fn find_pending_delete(
+pub(crate) fn find_pending_delete(
     log: Option<&mut PendDelLogRs>,
     tid: u64,
     mut accept: impl FnMut(u32, u32) -> Result<bool, SiftError>,
@@ -360,7 +360,7 @@ pub struct CcRawRelInfo {
     pub tail_or_pd: u32,
     pub appends: u64,
 }
-pub(crate) unsafe fn cc_rel_info(rel: &HostRel, e: &CSiftPartitionEntry) -> CcRawRelInfo {
+pub(crate) fn cc_rel_info(rel: &HostRel, e: &CSiftPartitionEntry) -> CcRawRelInfo {
     unsafe {
         let crate::leaf::HostRelFacts { loc: cloc, relhash, flags, .. } = rel_info(rel);
         let recovery = (flags & (1 << 1)) != 0;
@@ -377,11 +377,7 @@ pub(crate) unsafe fn cc_rel_info(rel: &HostRel, e: &CSiftPartitionEntry) -> CcRa
         }
     }
 }
-pub(crate) unsafe fn cc_read_pd_head_try(
-    rel: &HostRel,
-    entry: &CSiftPartitionEntry,
-    ver: u64,
-) -> Result<u32, SiftError> {
+pub(crate) fn cc_read_pd_head_try(rel: &HostRel, entry: &CSiftPartitionEntry, ver: u64) -> Result<u32, SiftError> {
     let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
     let ent = unsafe { &*ptr::from_ref(entry).cast::<SiftPartitionEntry>() };
     if ver != 0 {
@@ -391,7 +387,7 @@ pub(crate) unsafe fn cc_read_pd_head_try(
     }
     Ok(tv.pd_head)
 }
-pub(crate) unsafe fn cc_stamp_read_try(rel: &HostRel, blk: u32) -> Result<CPageStamp, SiftError> {
+pub(crate) fn cc_stamp_read_try(rel: &HostRel, blk: u32) -> Result<CPageStamp, SiftError> {
     unsafe {
         let (mut buf, mut page) = (0i32, ptr::null_mut());
         sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page)?;
@@ -413,7 +409,7 @@ pub struct CcPdLoaded {
     pub is_probe: bool,
     pub stable: bool,
 }
-pub(crate) unsafe fn cc_pd_load_try(
+pub(crate) fn cc_pd_load_try(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     head: u32,
@@ -569,7 +565,7 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(arg: *mut c_void, _blk: u32, page: *const c
         true
     }
 }
-pub(crate) unsafe fn cc_cd_follow_try(
+pub(crate) fn cc_cd_follow_try(
     rel: &HostRel,
     e: &CSiftPartitionEntry,
     t: &CSiftPartTailView,

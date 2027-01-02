@@ -89,7 +89,7 @@ pub(crate) struct TidAllocator<'a> {
     flags: u8,
 }
 impl<'a> TidAllocator<'a> {
-    pub(crate) unsafe fn new(rel: &'a HostRel, store: &'a CSiftF2Store) -> Result<Self, SiftError> {
+    pub(crate) fn new(rel: &'a HostRel, store: &'a CSiftF2Store) -> Result<Self, SiftError> {
         let (relid, flags) = (crate::leaf::rel_id(rel), crate::leaf::rel_flags(rel));
         let (_, sub, _) = cur_xid_sub_trigs(None)?;
         Ok(Self { rel, store, relid, sub, flags })
@@ -430,7 +430,7 @@ fn dml_cc_fails(rel: &HostRel, pk: u64, cc: Option<&sift_abi::HostSnap>) -> Resu
         return Ok(false);
     };
     let sl = make_single_slot(rel, false)?;
-    let r = unsafe { sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, cc, &sl) };
+    let r = sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, cc, &sl);
     Ok(!r?)
 }
 struct RowScopeGuard {

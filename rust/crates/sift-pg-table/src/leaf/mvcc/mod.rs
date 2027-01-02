@@ -189,7 +189,7 @@ pub(crate) enum RowDeletes<'a> {
     Pending(Option<&'a CSiftPendDelIndex>),
     Entry(&'a CSiftPartitionEntry, u64),
 }
-pub(crate) unsafe fn row_vis_res(
+pub(crate) fn row_vis_res(
     v: &mut CSiftTblVis,
     g: &CSiftF2GranuleBuf,
     r: u16,

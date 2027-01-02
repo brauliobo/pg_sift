@@ -180,44 +180,42 @@ pub(in crate::cube) fn sift_opt_get_one_dset(
     d: u32,
     signed64: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let n = cr.get_var();
-        if cr.bad {
+    let n = cr.get_var();
+    if cr.bad {
+        return Ok(false);
+    }
+    if n == u64::MAX {
+        a.append_dset(d as usize, None)?;
+        return Ok(true);
+    }
+    if n > u64::from(SIFT_SCOPE_DSET_CAP) || n > cr.avail() as u64 {
+        return Ok(false);
+    }
+    let mut ids = Vec::with_capacity(n as usize);
+    let mut prev = 0i64;
+    for i in 0..n {
+        let v = cr.get_var();
+        if cr.bad || (i > 0 && v == 0) {
             return Ok(false);
         }
-        if n == u64::MAX {
-            a.append_dset(d as usize, None)?;
-            return Ok(true);
-        }
-        if n > u64::from(SIFT_SCOPE_DSET_CAP) || n > cr.avail() as u64 {
-            return Ok(false);
-        }
-        let mut ids = Vec::with_capacity(n as usize);
-        let mut prev = 0i64;
-        for i in 0..n {
-            let v = cr.get_var();
-            if cr.bad || (i > 0 && v == 0) {
+        if signed64 {
+            let next = if i == 0 { wire_unzig(v) } else { (prev as u64).wrapping_add(v) as i64 };
+            if i > 0 && next <= prev {
                 return Ok(false);
             }
-            if signed64 {
-                let next = if i == 0 { wire_unzig(v) } else { (prev as u64).wrapping_add(v) as i64 };
-                if i > 0 && next <= prev {
-                    return Ok(false);
-                }
-                prev = next;
-                ids.push(next);
-            } else {
-                let next = if i == 0 { v } else { (prev as u64).wrapping_add(v) };
-                if next > u64::from(u32::MAX) {
-                    return Ok(false);
-                }
-                prev = next as i64;
-                ids.push(prev);
+            prev = next;
+            ids.push(next);
+        } else {
+            let next = if i == 0 { v } else { (prev as u64).wrapping_add(v) };
+            if next > u64::from(u32::MAX) {
+                return Ok(false);
             }
+            prev = next as i64;
+            ids.push(prev);
         }
-        a.append_dset(d as usize, Some(&ids))?;
-        Ok(true)
     }
+    a.append_dset(d as usize, Some(&ids))?;
+    Ok(true)
 }
 pub(super) fn read_sub_lens(c: &mut WireCursor<'_>, mask: u16, n: u32, sub_len: &mut [u64]) -> bool {
     let mut nsub = 0usize;

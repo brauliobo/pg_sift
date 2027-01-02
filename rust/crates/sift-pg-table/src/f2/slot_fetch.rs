@@ -85,19 +85,17 @@ pub fn sift_rs_f2_slot_store_packed(
         })
     }
 }
-pub(crate) unsafe fn sift_rs_tbl_f2_tuple_fetch_row_version(
+pub(crate) fn sift_rs_tbl_f2_tuple_fetch_row_version(
     rel: &HostRel,
     packed: u64,
     snap: &HostSnap,
     slot: &HostSlot,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let found = with_tx_fetch(rel, |f| fetch_one(f, packed, snap, slot))?;
-        if found {
-            slot.materialize()?;
-        }
-        Ok(found)
+    let found = with_tx_fetch(rel, |f| fetch_one(f, packed, snap, slot))?;
+    if found {
+        slot.materialize()?;
     }
+    Ok(found)
 }
 pub(crate) fn sift_rs_tbl_f2_store_locked_row(
     rel: &HostRel,

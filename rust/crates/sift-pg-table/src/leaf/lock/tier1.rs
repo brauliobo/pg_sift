@@ -45,7 +45,7 @@ pub fn lrow_state_and_res_try(
     cid: u32,
     tmfd: &mut TM_FailureData,
 ) -> Result<(u64, c_int), sift_host::SiftError> {
-    let rs = unsafe { row_state_at_inner(rel, tid, initial) }?;
+    let rs = row_state_at_inner(rel, tid, initial)?;
     let result = sift_row_state_result(&rs, cid, tmfd, tid);
     sift_f2_pg_point(c"sift-lock-row-read")?;
     Ok((rs.part_id, result))
@@ -114,7 +114,7 @@ pub fn lrow_fetch_and_ack_try(
 ) -> Result<(), sift_host::SiftError> {
     let pk = cur.to_u64();
     let snap_any = snapshot_any()?;
-    let found = unsafe { sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, snap_any, slot) }?;
+    let found = sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, snap_any, slot)?;
     if !found {
         return Err(SiftError::invariant("a locked row of table is gone"));
     }

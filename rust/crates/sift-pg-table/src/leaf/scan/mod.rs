@@ -138,7 +138,7 @@ pub(super) struct F2ScanPin {
     raw: *mut CSiftF2PartPin,
 }
 impl F2ScanPin {
-    pub(super) unsafe fn open(
+    pub(super) fn open(
         rel: &HostRel,
         store: &CSiftF2Store,
         desc: &CSiftPartDesc,
@@ -369,7 +369,7 @@ pub fn sc_validate_window_try(
 pub(crate) fn scan_page(sc: &mut sift_abi::HostScan) -> Option<&mut SiftTblF2PageRs> {
     scan_rs_mut(sc).page.as_deref_mut()
 }
-pub(crate) unsafe fn sc_page_try(
+pub(crate) fn sc_page_try(
     sc: &mut sift_abi::HostScan,
 ) -> Result<(&mut SiftTblF2PageRs, &RefCell<CSiftTblVis>), SiftError> {
     let s = scan_rs_mut(sc);

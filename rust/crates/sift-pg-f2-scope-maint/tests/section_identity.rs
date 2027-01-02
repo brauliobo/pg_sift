@@ -205,15 +205,15 @@ fn failed_distinct_growth_preserves_ids_and_capacity() {
     let ids = [3, 1, 3, 2];
     for allowed in [0, 1] {
         ALLOCATIONS.set(allowed);
-        let error = unsafe { acc.append_dset(0, Some(&ids)) }.unwrap_err();
+        let error = acc.append_dset(0, Some(&ids)).unwrap_err();
         assert_eq!(error.status(), sift_abi::SiftStatus::ErrOom);
     }
     ALLOCATIONS.set(1);
-    unsafe { acc.append_dset(0, Some(&ids)) }.unwrap();
+    acc.append_dset(0, Some(&ids)).unwrap();
     let set = unsafe { &mut *acc.dset[0] };
     let bytes = set.bytes();
     assert_eq!(set.normalized(), &[1, 2, 3]);
-    let error = unsafe { acc.append_dset(0, Some(&[7; 14])) }.unwrap_err();
+    let error = { acc.append_dset(0, Some(&[7; 14])) }.unwrap_err();
     assert_eq!(error.status(), sift_abi::SiftStatus::ErrOom);
     let set = unsafe { &mut *acc.dset[0] };
     assert_eq!(set.bytes(), bytes);

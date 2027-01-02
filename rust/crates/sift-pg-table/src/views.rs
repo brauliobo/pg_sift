@@ -254,7 +254,7 @@ impl<'a> TableScanView<'a> {
     /// # Safety
     /// If `self.col_s[phys]` is non-null, it must be valid for `self.nrows` elements for `'a`.
     #[inline]
-    pub unsafe fn col_str(&self, phys: usize) -> Option<&'a [CSiftStrCell]> {
+    pub fn col_str(&self, phys: usize) -> Option<&'a [CSiftStrCell]> {
         let p = *self.col_s.get(phys)?;
         if p.is_null() {
             None
@@ -269,7 +269,7 @@ impl<'a> TableScanView<'a> {
     /// # Safety
     /// If `self.col_isnull[phys]` is non-null, it must be valid for `self.nrows` elements for `'a`.
     #[inline]
-    pub unsafe fn col_isnull_slice(&self, phys: usize) -> Option<&'a [bool]> {
+    pub fn col_isnull_slice(&self, phys: usize) -> Option<&'a [bool]> {
         let p = *self.col_isnull.get(phys)?;
         if p.is_null() {
             None

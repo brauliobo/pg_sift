@@ -66,7 +66,7 @@ pub fn sift_r3_pred_key_value_try(argtype: u32, typmod: i32, d: usize) -> Result
         Ok(v)
     }
 }
-pub unsafe fn sift_r3_pred_numeric_fits_try(scale: c_int, val: usize) -> Result<bool, SiftError> {
+pub fn sift_r3_pred_numeric_fits_try(scale: c_int, val: usize) -> Result<bool, SiftError> {
     crate::leaves::safe::numeric_fits(val, scale)
 }
 pub fn sift_r3_pred_numeric_key_try(scale: c_int, val: usize, round: c_int) -> Result<i64, SiftError> {

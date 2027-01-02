@@ -50,7 +50,7 @@ pub fn dml_fetch_row_scoped_try(
     sl: &sift_abi::HostSlot,
 ) -> Result<bool, SiftError> {
     let _sc = RowScopeGuard::enter(c"sift f2 fetch row")?;
-    unsafe { sift_rs_tbl_f2_tuple_fetch_row_version(rel, tid.to_u64(), sn, sl) }
+    sift_rs_tbl_f2_tuple_fetch_row_version(rel, tid.to_u64(), sn, sl)
 }
 pub fn dml_tuple_delete_try(
     rel: &sift_abi::HostRel,

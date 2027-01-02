@@ -181,7 +181,7 @@ fn strs_view(
         }
     }
 }
-unsafe fn sparse_codes(
+fn sparse_codes(
     v: &CGranuleView,
     c: c_int,
     n: c_int,

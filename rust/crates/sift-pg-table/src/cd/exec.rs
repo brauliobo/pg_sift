@@ -106,7 +106,7 @@ pub struct CVisitPageStats {
     pub batches_skipped: u64,
     pub granule_records: u64,
 }
-pub(crate) unsafe fn sift_rs_cdp_visit_page(
+pub(crate) fn sift_rs_cdp_visit_page(
     page: &crate::cd::decoded::PageCopy,
     rev: bool,
     target: &mut CSiftColDeltaTarget,

@@ -234,7 +234,7 @@ pub(super) enum BoundsSource<'a> {
     Index(IndexValues<'a>),
     Heap(&'a HostRel, &'a sift_pg_sys::pg::HeapTupleData),
 }
-pub(crate) unsafe fn rel_make_row(
+pub(crate) fn rel_make_row(
     index: &HostRel,
     f: &CSiftF2Rel,
     rowcxt: Option<&sift_abi::HostMemCtx>,

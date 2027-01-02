@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
 /// # Safety
 /// The input is open, `columns` are those that its predicate reads and where they are stored, and `desc` is the
 /// granule. Nobody else uses `scratch`, which ends empty. It raises errors.
-pub(super) unsafe fn retain_passing_rows(
+pub(super) fn retain_passing_rows(
     input: &CPreaggPartInput,
     (wanted, stored): (*const bool, *const bool),
     granule: u32,

@@ -311,7 +311,7 @@ impl<'a> GranuleOffer<'a> {
         ((zone.flags & SIFT_ZONE_NONE) == 0 && !excepted).then_some(zone)
     }
 
-    pub unsafe fn pred_set(&self, k: usize) -> Option<&mut CSiftPredSet> {
+    pub fn pred_set(&self, k: usize) -> Option<&mut CSiftPredSet> {
         unsafe { sift_pg_base::guard::opt_slice_mut(self.0.psets, self.npreds()).get_mut(k) }
     }
 

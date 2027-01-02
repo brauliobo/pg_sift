@@ -50,24 +50,24 @@ fn page_clear_rows(pg: &mut SiftTblF2PageRs) {
         pg_mcxt_reset(pg.patch_cx);
     }
 }
-pub(crate) unsafe fn sift_rs_tbl_f2_page_end(mut pg: Box<SiftTblF2PageRs>) {
+pub(crate) fn sift_rs_tbl_f2_page_end(mut pg: Box<SiftTblF2PageRs>) {
     page_clear_rows(&mut pg);
     let owner = pg.owner;
     drop(pg);
     unsafe { pg_mcxt_delete(owner.cast()) };
 }
-pub(crate) unsafe fn page_load_impl(
+pub(crate) fn page_load_impl(
     pg: &mut SiftTblF2PageRs,
     vis: &core::cell::RefCell<crate::types::CSiftTblVis>,
     vblock: u32,
     offsets: Option<&[u16]>,
 ) -> Result<(), sift_host::SiftError> {
     page_clear_rows(pg);
-    unsafe { pg_load_visit_try(pg, vis, vblock, offsets) }?;
+    pg_load_visit_try(pg, vis, vblock, offsets)?;
     pg.rows.sort_by_offset(|r| r.off);
     Ok(())
 }
-pub(crate) unsafe fn page_emit_impl(
+pub(crate) fn page_emit_impl(
     pg: Option<&mut SiftTblF2PageRs>,
     slot: &sift_abi::HostSlot,
 ) -> Result<bool, sift_host::SiftError> {
@@ -133,63 +133,59 @@ pub fn sift_rs_tbl_f2_scan_sample_next_block(
     scan: &mut sift_abi::HostScan,
     scanstate: &mut sift_pg_sys::pg::SampleScanState,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let (pg, vis) = sc_page_try(scan)?;
-        let sm = match pg.sample.as_mut() {
-            Some(sm) => sm,
-            None => {
-                let mut sm = Box::new(SiftTblF2SampleRs::default());
-                sample_init_rs(pg, &mut sm)?;
-                pg.sample.insert(sm)
-            }
-        };
-        if sm.map.nblocks == 0 {
-            sm.blk = SAMPLE_INVALID_BLOCK;
-            return Ok(false);
+    let (pg, vis) = sc_page_try(scan)?;
+    let sm = match pg.sample.as_mut() {
+        Some(sm) => sm,
+        None => {
+            let mut sm = Box::new(SiftTblF2SampleRs::default());
+            sample_init_rs(pg, &mut sm)?;
+            pg.sample.insert(sm)
         }
-        let pos = smp_next_block_try(scanstate, sm.map.nblocks)?.unwrap_or_else(|| {
-            let pos = sm.pos;
-            if pos < sm.map.nblocks {
-                sm.pos += 1;
-            }
-            pos
-        });
-        if pos == SAMPLE_INVALID_BLOCK || pos >= sm.map.nblocks {
-            sm.blk = SAMPLE_INVALID_BLOCK;
-            return Ok(false);
-        }
-        let blk = sm.map.vblock_at(pos);
-        sm.blk = blk;
-        page_load_impl(pg, vis, blk, None)?;
-        let max_off = pg.rows.max_offset(|r| r.off);
-        if let Some(sm) = pg.sample.as_mut() {
-            sm.max = max_off;
-        }
-        Ok(true)
+    };
+    if sm.map.nblocks == 0 {
+        sm.blk = SAMPLE_INVALID_BLOCK;
+        return Ok(false);
     }
+    let pos = smp_next_block_try(scanstate, sm.map.nblocks)?.unwrap_or_else(|| {
+        let pos = sm.pos;
+        if pos < sm.map.nblocks {
+            sm.pos += 1;
+        }
+        pos
+    });
+    if pos == SAMPLE_INVALID_BLOCK || pos >= sm.map.nblocks {
+        sm.blk = SAMPLE_INVALID_BLOCK;
+        return Ok(false);
+    }
+    let blk = sm.map.vblock_at(pos);
+    sm.blk = blk;
+    page_load_impl(pg, vis, blk, None)?;
+    let max_off = pg.rows.max_offset(|r| r.off);
+    if let Some(sm) = pg.sample.as_mut() {
+        sm.max = max_off;
+    }
+    Ok(true)
 }
 pub fn sift_rs_tbl_f2_scan_sample_next_tuple(
     scan: &mut sift_abi::HostScan,
     scanstate: &mut sift_pg_sys::pg::SampleScanState,
     slot: &sift_abi::HostSlot,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let (pg, _) = sc_page_try(scan)?;
-        let Some(sm) = pg.sample.as_ref() else {
-            return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::InvalidParam {
-                msg: "sample state not initialized".to_owned(),
-            }));
-        };
-        let (blk, max_off) = (sm.blk, sm.max);
-        loop {
-            let off = smp_next_tuple_try(scanstate, blk, max_off)?;
-            if off == SAMPLE_INVALID_OFFSET {
-                return Ok(false);
-            }
-            sift_pg_base::pg::check_interrupts()?;
-            if pg.rows.seek_offset(off, |r| r.off) {
-                return page_emit_impl(Some(pg), slot);
-            }
+    let (pg, _) = sc_page_try(scan)?;
+    let Some(sm) = pg.sample.as_ref() else {
+        return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::InvalidParam {
+            msg: "sample state not initialized".to_owned(),
+        }));
+    };
+    let (blk, max_off) = (sm.blk, sm.max);
+    loop {
+        let off = smp_next_tuple_try(scanstate, blk, max_off)?;
+        if off == SAMPLE_INVALID_OFFSET {
+            return Ok(false);
+        }
+        sift_pg_base::pg::check_interrupts()?;
+        if pg.rows.seek_offset(off, |r| r.off) {
+            return page_emit_impl(Some(pg), slot);
         }
     }
 }

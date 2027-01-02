@@ -111,13 +111,13 @@ pub(super) use crate::leaf::cache::{gc_g_release_hold, gc_g_set_idle_cb, gc_g_tr
 #[inline]
 pub(super) fn drop_g_slot(slot: Option<HostGSlot>) {
     if let Some(s) = slot {
-        unsafe { gc_g_drop_entry(s) };
+        gc_g_drop_entry(s);
     }
 }
 #[inline]
 pub(super) fn drop_f_slot(slot: Option<HostFSlot>) {
     if let Some(s) = slot {
-        unsafe { gc_f_free_bufs(s) };
+        gc_f_free_bufs(s);
     }
 }
 #[inline]

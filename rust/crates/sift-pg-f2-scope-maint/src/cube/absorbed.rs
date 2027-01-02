@@ -17,7 +17,7 @@ use sift_f2_cube::absorbed_alg::{
     absorbed_cells_digest, absorbed_granule_cell_range, absorbed_span_rows, delta_lower_bound, ent_cmp,
     ent_lower_bound, merge_sorted_u16_rows, validate_absorbed_deltas, validate_absorbed_rows,
 };
-unsafe fn alloc_read_pair<A: Record, B: Record>(
+fn alloc_read_pair<A: Record, B: Record>(
     sec: Section<'_>,
     off: u64,
     (n_a, n_b): (u64, u64),
@@ -37,7 +37,7 @@ unsafe fn alloc_read_pair<A: Record, B: Record>(
     }
     Ok(())
 }
-unsafe fn read_and_validate_pair<A: Record, B: Record>(
+fn read_and_validate_pair<A: Record, B: Record>(
     sec: Section<'_>,
     off: u64,
     counts: (u64, u64),
@@ -64,41 +64,36 @@ fn write_hdr_and_pair<H: Record, A: Record, B: Record>(
     out.put_all(b)
 }
 fn read_deltas(sec: Section<'_>, slen: u64, at: u64, out: &mut SiftScopeAbsorbedC) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut h = SiftScopeAbsorbedDeltasHdrC::default();
-        let hdr_sz = size_of::<SiftScopeAbsorbedDeltasHdrC>() as u64;
-        let parts_at = at + hdr_sz;
-        sift_f2a_phase_visit_row_delta(15);
-        if slen >= parts_at {
-            h = sec.read(at)?;
-        }
-        let delta_bytes = u64::from(h.nparts) * (size_of::<SiftScopeAbsorbedDeltaC>() as u64);
-        let cell_bytes = h.ncells.saturating_mul(size_of::<SiftScopeAbsorbedCellC>() as u64);
-        if h.magic != SIFT_SCOPE_ABSORBED_DELTAS_MAGIC
-            || h.seen == 0
-            || h.ncells > slen
-            || slen != parts_at.saturating_add(delta_bytes).saturating_add(cell_bytes)
-        {
-            return Err(crate::err_of(
-                SiftStatus::ErrCorruptIndex,
-                "corrupt scope object: absorbed column deltas section",
-            ));
-        }
-        out.seen = h.seen;
-        out.ndeltas = h.nparts;
-        out.ncells = h.ncells;
-        read_and_validate_pair(
-            sec,
-            parts_at,
-            (u64::from(h.nparts), h.ncells),
-            (&mut out.deltas, &mut out.cells),
-            |deltas_sl, cells_sl| {
-                validate_absorbed_deltas(deltas_sl, cells_sl, || {
-                    sift_f2a_phase_visit_row_delta(14);
-                })
-            },
-        )
+    let mut h = SiftScopeAbsorbedDeltasHdrC::default();
+    let hdr_sz = size_of::<SiftScopeAbsorbedDeltasHdrC>() as u64;
+    let parts_at = at + hdr_sz;
+    sift_f2a_phase_visit_row_delta(15);
+    if slen >= parts_at {
+        h = sec.read(at)?;
     }
+    let delta_bytes = u64::from(h.nparts) * (size_of::<SiftScopeAbsorbedDeltaC>() as u64);
+    let cell_bytes = h.ncells.saturating_mul(size_of::<SiftScopeAbsorbedCellC>() as u64);
+    if h.magic != SIFT_SCOPE_ABSORBED_DELTAS_MAGIC
+        || h.seen == 0
+        || h.ncells > slen
+        || slen != parts_at.saturating_add(delta_bytes).saturating_add(cell_bytes)
+    {
+        return Err(crate::err_of(SiftStatus::ErrCorruptIndex, "corrupt scope object: absorbed column deltas section"));
+    }
+    out.seen = h.seen;
+    out.ndeltas = h.nparts;
+    out.ncells = h.ncells;
+    read_and_validate_pair(
+        sec,
+        parts_at,
+        (u64::from(h.nparts), h.ncells),
+        (&mut out.deltas, &mut out.cells),
+        |deltas_sl, cells_sl| {
+            validate_absorbed_deltas(deltas_sl, cells_sl, || {
+                sift_f2a_phase_visit_row_delta(14);
+            })
+        },
+    )
 }
 fn compact_kept<E: Copy, V: Copy>(
     entries: &mut [E],

@@ -100,7 +100,7 @@ impl SiftDerivedLedger {
     ///
     /// # Safety
     /// The build owns the in-memory records and no reader retains a reference to them.
-    pub unsafe fn reset_scope_records(&mut self) {
+    pub fn reset_scope_records(&mut self) {
         // SAFETY: the build is the sole owner of the array.
         unsafe { self.records.free() };
         self.n = 0;

@@ -61,7 +61,7 @@ type Newest = Vec<(i64, u32, u32)>;
 impl GranuleSearch<'_> {
     /// # Safety
     /// `rows` holds what a decode of the granule filled, and `vals` and `nulls` are columns of it.
-    unsafe fn newest(
+    fn newest(
         &self,
         rows: &SiftScopeRowsFullC,
         (vals, nulls): (*const i64, *const u8),
@@ -361,7 +361,7 @@ impl<'a> ScopeEntity<'a> {
         key: i64,
         out: &mut [SiftScopeNewestC],
     ) -> Result<u32, SiftError> {
-        self.read(|parts| unsafe {
+        self.read(|parts| {
             let (s, g) = parts.require_granule(gidx);
             let searched = GranuleSearch { key, parts, gone: sift_f2s_granule_excl(parts, s, g) };
             let r = stride_rows(parts, s, g)?;
@@ -391,7 +391,7 @@ impl<'a> ScopeEntity<'a> {
         (lo, hi): (i64, i64),
         out: &mut [SiftScopeNewestC],
     ) -> Result<u32, SiftError> {
-        self.read(|parts| unsafe {
+        self.read(|parts| {
             let at = (ring - 1) as usize;
             let (s, g) = parts.require_granule(gidx);
             let searched = GranuleSearch { key, parts, gone: sift_f2s_granule_excl(parts, s, g) };

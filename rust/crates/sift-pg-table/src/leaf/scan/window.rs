@@ -29,7 +29,7 @@ pub(super) fn sc_release(s: &mut ScanStateRs) {
     sc_drop_gb(s);
     sc_drop_pin(s);
     if let Some(page) = s.page.take() {
-        unsafe { sift_rs_tbl_f2_page_end(page) };
+        sift_rs_tbl_f2_page_end(page);
     }
 }
 pub(super) fn sc_restart(s: &mut ScanStateRs) {

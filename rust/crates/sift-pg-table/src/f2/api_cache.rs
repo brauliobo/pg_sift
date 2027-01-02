@@ -33,7 +33,7 @@ pub fn sift_tbl_f2_vis_row(
     row: u16,
     pdel: Option<&crate::types::CSiftPendDelIndex>,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe { row_vis_res(vis, gb, row, RowDeletes::Pending(pdel)) }
+    row_vis_res(vis, gb, row, RowDeletes::Pending(pdel))
 }
 pub use crate::f2::mvcc::sift_rs_tbl_f2_vis_granule as sift_tbl_f2_vis_granule;
 pub use crate::leaf::mvcc::predicate_scan_try as sift_tbl_f2_predicate_scan;

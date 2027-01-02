@@ -129,7 +129,7 @@ pub(crate) fn batch_reset_impl(mr: &mut CMapPreagg<'_>) {
     }
 }
 #[inline]
-unsafe fn cell_acc_impl(
+fn cell_acc_impl(
     mr: &mut CMapPreagg<'_>,
     cell: StoredCell<'_>,
     (agg, bound): (&CSiftAggCall, &BoundAgg),

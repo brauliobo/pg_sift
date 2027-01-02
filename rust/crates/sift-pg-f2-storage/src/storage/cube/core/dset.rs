@@ -106,7 +106,7 @@ impl SiftScopeDSetC {
 impl SiftScopeCubeAccC {
     /// # Safety
     /// The cube owns its sets in a live memory context. The input does not alias the destination.
-    pub unsafe fn append_dset(&mut self, d: usize, ids: Option<&[i64]>) -> Result<(), SiftError> {
+    pub fn append_dset(&mut self, d: usize, ids: Option<&[i64]>) -> Result<(), SiftError> {
         if matches!(ids, Some([])) {
             return Ok(());
         }

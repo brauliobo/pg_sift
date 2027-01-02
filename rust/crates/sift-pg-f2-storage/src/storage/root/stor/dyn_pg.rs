@@ -211,7 +211,7 @@ fn parse_stored(bytes: &[u8]) -> Option<Stored<'_>> {
 ///
 /// # Safety
 /// `value` is a value in memory that lives for `'a`.
-unsafe fn varlena_bytes<'a>(datum: sift_pg_base::pg::borrow::PgRef<'a, u8>) -> &'a [u8] {
+fn varlena_bytes<'a>(datum: sift_pg_base::pg::borrow::PgRef<'a, u8>) -> &'a [u8] {
     let value = datum.as_ptr().cast::<u8>();
     unsafe {
         let size = match *value {
@@ -423,7 +423,7 @@ fn add_index_rows(
 ///
 /// # Safety
 /// `rel` and the store of `probe` are open.
-unsafe fn wide_document<'a>(
+fn wide_document<'a>(
     rel: &HostRel,
     probe: &CDynProbe,
     cx: McxtRef<'a>,
@@ -452,7 +452,7 @@ unsafe fn wide_document<'a>(
 ///
 /// # Safety
 /// `rel` and the store of `probe` are open.
-unsafe fn add_table_rows(
+fn add_table_rows(
     rel: &HostRel,
     columns: &DynColumns<'_>,
     probe: &CDynProbe,
@@ -468,7 +468,7 @@ unsafe fn add_table_rows(
                 if reference.is_empty() {
                     return Ok(None);
                 }
-                let document = unsafe { wide_document(rel, probe, columns.cx, reference)? };
+                let document = wide_document(rel, probe, columns.cx, reference)?;
                 add_document(columns.cx, document, rows).map(Some)
             })?
         } else {

@@ -16,7 +16,7 @@ pub fn slot_get_all_attrs(slot: &HostSlot, natts: i32) -> Result<SlotInfo, SiftE
     Ok(info)
 }
 impl SlotInfo {
-    pub(crate) unsafe fn datum(&self, index: usize) -> Option<usize> {
+    pub(crate) fn datum(&self, index: usize) -> Option<usize> {
         assert!(index < self.natts as usize);
         unsafe { (!*self.isnull.add(index)).then(|| *self.values.add(index)) }
     }

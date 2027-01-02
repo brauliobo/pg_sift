@@ -167,35 +167,33 @@ fn fill_cell_cube(
     has_time: bool,
     dset_filter_meas: i32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let sh = ar.shape;
-        sift_scube_clear(ar);
-        ar.row_count = cell.row_count;
-        if has_time && cell.has_time {
-            sift_scube_set_time(ar, cell.time, cell.time, cell.row_count, cell.row_count, cell.row_count);
+    let sh = ar.shape;
+    sift_scube_clear(ar);
+    ar.row_count = cell.row_count;
+    if has_time && cell.has_time {
+        sift_scube_set_time(ar, cell.time, cell.time, cell.row_count, cell.row_count, cell.row_count);
+    }
+    let n = sh.nmeas as usize;
+    crate::cube::views::CubeAccViewMut::new(ar).measures_mut()[..n].copy_from_slice(&cell.leaf[..n]);
+    if sh.ndsets >= 1 {
+        ar.append_dset(0, Some(&[cell.member]))?;
+    }
+    if sh.ndsets >= 2
+        && dset_filter_meas >= 0
+        && (dset_filter_meas as u32) < u32::from(sh.nmeas)
+        && cell.row_count > cell.leaf[dset_filter_meas as usize].nnull
+    {
+        ar.append_dset(1, Some(&[cell.member]))?;
+    }
+    for d in 0..(sh.ndims as usize) {
+        fill_cell_group(&sh, &mut ar.dim[d], &cell.dim[d..=d], cell)?;
+    }
+    for r in 0..(sh.nrollups as usize) {
+        let mut rkey = [0i64; SIFT_SCOPE_RDIMS_CAP];
+        for (j, slot) in rkey.iter_mut().enumerate().take(sh.rollup[r].nd as usize) {
+            *slot = cell.dim[sh.rollup[r].dim[j] as usize];
         }
-        let n = sh.nmeas as usize;
-        crate::cube::views::CubeAccViewMut::new(ar).measures_mut()[..n].copy_from_slice(&cell.leaf[..n]);
-        if sh.ndsets >= 1 {
-            ar.append_dset(0, Some(&[cell.member]))?;
-        }
-        if sh.ndsets >= 2
-            && dset_filter_meas >= 0
-            && (dset_filter_meas as u32) < u32::from(sh.nmeas)
-            && cell.row_count > cell.leaf[dset_filter_meas as usize].nnull
-        {
-            ar.append_dset(1, Some(&[cell.member]))?;
-        }
-        for d in 0..(sh.ndims as usize) {
-            fill_cell_group(&sh, &mut ar.dim[d], &cell.dim[d..=d], cell)?;
-        }
-        for r in 0..(sh.nrollups as usize) {
-            let mut rkey = [0i64; SIFT_SCOPE_RDIMS_CAP];
-            for (j, slot) in rkey.iter_mut().enumerate().take(sh.rollup[r].nd as usize) {
-                *slot = cell.dim[sh.rollup[r].dim[j] as usize];
-            }
-            fill_cell_group(&sh, &mut ar.rollup[r], &rkey[..sh.rollup[r].nd as usize], cell)?;
-        }
+        fill_cell_group(&sh, &mut ar.rollup[r], &rkey[..sh.rollup[r].nd as usize], cell)?;
     }
     Ok(())
 }

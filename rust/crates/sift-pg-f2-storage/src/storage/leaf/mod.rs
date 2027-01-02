@@ -16,7 +16,7 @@ impl LeafOut for Result<(), sift_host::SiftError> {
 macro_rules! leaf_try {
     ($name:ident, |$r:ident| $body:expr) => {
         impl super::$name {
-            pub(super) unsafe fn run(mut self, err: Option<&mut SiftErrBuf>) -> (SiftStatus, Self) {
+            pub(super) fn run(mut self, err: Option<&mut SiftErrBuf>) -> (SiftStatus, Self) {
                 let $r = &mut self;
                 let mut out = None;
                 let err_p = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
@@ -44,7 +44,7 @@ macro_rules! leaf_try {
 macro_rules! leaf_plain {
     ($name:ident, |$r:ident| $body:expr) => {
         impl super::$name {
-            pub(super) unsafe fn run(mut self, _: Option<&mut SiftErrBuf>) -> (SiftStatus, Self) {
+            pub(super) fn run(mut self, _: Option<&mut SiftErrBuf>) -> (SiftStatus, Self) {
                 let $r = &mut self;
                 (unsafe { $body }, self)
             }
@@ -66,7 +66,7 @@ macro_rules! leaf_request {
     (@err ffi $err:ident) => { $err };
     (@run rust, $($args:tt)*) => {};
     (@run $kind:ident $function:ident, $($mode:ident $field:ident: $ty:ty),*) => {
-        unsafe fn run(mut self, err: Option<&mut SiftErrBuf>) -> (SiftStatus, Self) {
+        fn run(mut self, err: Option<&mut SiftErrBuf>) -> (SiftStatus, Self) {
             leaf_request!(@declare $kind $function, $($mode $field: $ty),*);
             let _args = &mut self;
             let status = unsafe {
@@ -94,18 +94,18 @@ macro_rules! leaf_request {
             leaf_request!(@run $kind $($function)?, $($mode $field: $ty),*);
             #[inline]
             pub unsafe fn query(self) -> Self {
-                unsafe { self.run(None) }.1
+                self.run(None).1
             }
             #[inline]
             pub unsafe fn with_status(self, err: &mut SiftErrBuf) -> (SiftStatus, Self) {
-                unsafe { self.run(Some(err)) }
+                self.run(Some(err))
             }
             #[inline]
             pub unsafe fn call(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
                 unsafe { self.invoke(Some(err)) }
             }
             pub unsafe fn invoke(&mut self, err: Option<&mut SiftErrBuf>) -> SiftStatus {
-                let (status, result) = unsafe { self.run(err) };
+                let (status, result) = self.run(err);
                 *self = result;
                 status
             }

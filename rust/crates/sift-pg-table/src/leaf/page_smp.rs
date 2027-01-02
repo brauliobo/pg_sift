@@ -45,7 +45,7 @@ unsafe extern "C" fn blob_reclaim_cb(
         false
     }
 }
-pub(crate) unsafe fn blob_reclaim_visit_try(
+pub(crate) fn blob_reclaim_visit_try(
     rel: &HostRel,
     v: &sift_pg_col::host::types::CGranuleView,
     mask: &[u64],
@@ -124,7 +124,7 @@ fn pg_visit_cb(
         Ok(())
     }
 }
-pub(crate) unsafe fn pg_load_visit_try(
+pub(crate) fn pg_load_visit_try(
     pg: &mut SiftTblF2PageRs,
     vis: &core::cell::RefCell<CSiftTblVis>,
     vb: u32,
@@ -151,7 +151,7 @@ pub fn pg_emit_try(target: SlotStoreTarget<'_>, delta: SlotDeltaCtx, row: u16) -
 pub(crate) fn virtual_blocks(rel: &HostRel) -> Result<u64, SiftError> {
     Ok(crate::leaf::read_col_meta(rel)?.next_vblock)
 }
-pub(crate) unsafe fn smp_sparse_part_try(
+pub(crate) fn smp_sparse_part_try(
     rel: &HostRel,
     store: &crate::types::CSiftF2Store,
     pid: u32,
@@ -159,7 +159,7 @@ pub(crate) unsafe fn smp_sparse_part_try(
     (flo, fhi): (u32, u32),
     col: &mut sift_table_am::page_sample::SampleSpanCollector,
 ) -> Result<(), SiftError> {
-    let held = unsafe { crate::leaf::scan::F2ScanPin::open(rel, store, d, pid, true)? };
+    let held = crate::leaf::scan::F2ScanPin::open(rel, store, d, pid, true)?;
     let pin = held.data();
     let tidx = unsafe { sift_r3_pin_tidx(crate::host::PinnedRead { rel, pin }) }?;
     let gdir = held.data().granules();
@@ -218,7 +218,7 @@ pub fn smp_bitmap_next_try(
 ) -> Result<bool, SiftError> {
     let mut offs = [0u16; 291];
     loop {
-        if unsafe { page_emit_impl(scan_page(scan), slot) }? {
+        if page_emit_impl(scan_page(scan), slot)? {
             return Ok(true);
         }
         let page_io = crate::f2::pg::bitmap_page(scan.as_ptr().cast(), offs.as_mut_ptr())?;
@@ -226,10 +226,10 @@ pub fn smp_bitmap_next_try(
             return Ok(false);
         }
         crate::leaf::check_interrupts()?;
-        let (page, vis) = unsafe { sc_page_try(scan) }?;
+        let (page, vis) = sc_page_try(scan)?;
         let (wanted, count) =
             if page_io.lossy { (None, &mut *lossy) } else { (Some(&offs[..page_io.count as usize]), &mut *exact) };
-        unsafe { page_load_impl(page, vis, page_io.block, wanted) }?;
+        page_load_impl(page, vis, page_io.block, wanted)?;
         *count += 1;
         recheck.write(page_io.recheck);
     }

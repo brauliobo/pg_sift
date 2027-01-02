@@ -9,12 +9,7 @@ impl CSiftColDeltaPageReader {
     ///
     /// # Safety
     /// The callbacks and the context of the reader are live.
-    pub unsafe fn read_page(
-        &self,
-        directory: bool,
-        blk: u32,
-        page: &mut [u8],
-    ) -> Result<Option<&'static CStr>, SiftError> {
+    pub fn read_page(&self, directory: bool, blk: u32, page: &mut [u8]) -> Result<Option<&'static CStr>, SiftError> {
         assert!(page.len() >= BLCKSZ, "a delta page does not fit the buffer");
         let read = if directory { self.read_dir } else { self.read };
         let why = crate::f2::pg::cd_read_page(read, self.ctx, blk, page.as_mut_ptr().cast())?;

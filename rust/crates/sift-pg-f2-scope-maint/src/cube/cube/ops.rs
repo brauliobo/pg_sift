@@ -7,7 +7,7 @@ pub(in crate::cube) fn dset_fold(
 ) -> Result<(), SiftError> {
     if let Some(set) = unsafe { src.dset[d].as_mut() } {
         let ids = if set.overflow { None } else { Some(set.normalized()) };
-        unsafe { dst.append_dset(d, ids) }?;
+        dst.append_dset(d, ids)?;
     }
     Ok(())
 }

@@ -291,9 +291,11 @@ impl RustScopeBuild {
             Ok(KeyId(idx))
         }
     }
-    pub(crate) unsafe fn key_ptr(&self, id: KeyId) -> core::ptr::NonNull<KeyAccC> {
-        let keys = unsafe { sift_pg_base::guard::opt_slice(self.keys, self.nactive as usize) };
-        keys[id.0 as usize]
+    pub(crate) fn key_ptr(&self, id: KeyId) -> core::ptr::NonNull<KeyAccC> {
+        unsafe {
+            let keys = sift_pg_base::guard::opt_slice(self.keys, self.nactive as usize);
+            keys[id.0 as usize]
+        }
     }
 }
 fn new_key(

@@ -12,7 +12,6 @@ use sift_pg_base::guard::opt_slice_mut;
 #[derive(Debug, Default)]
 pub(crate) struct OwnedCube(pub(super) SiftScopeCubeAccC);
 
-crate::scope::leaf::pg_safe_impl! {
 impl OwnedCube {
     /// A cube of `row_count` rows with these measures and without groups.
     pub(crate) fn with_leaves(
@@ -22,7 +21,7 @@ impl OwnedCube {
     ) -> Result<Self, SiftError> {
         let mut cube = Self::default();
         // SAFETY: initializes an empty cube in place; its measures are then as many as the shape says, or null.
-        let own = {
+        let own = unsafe {
             scube_init(&mut cube.0, shape)?;
             opt_slice_mut(cube.0.leaf, usize::from(shape.nmeas))
         };
@@ -45,14 +44,13 @@ impl OwnedCube {
     /// Adds the distinct values of set `d`, or `None` when there are too many to keep.
     pub(crate) fn add_dset(&mut self, d: usize, ids: Option<&[i64]>) -> Result<(), SiftError> {
         // SAFETY: the cube owns its sets.
-        { self.0.append_dset(d, ids) }
+        self.0.append_dset(d, ids)
     }
 
     pub(crate) fn merge(&mut self, other: &Self) -> Result<(), SiftError> {
         // SAFETY: both cubes are initialized, and they are distinct.
         scube_merge(&mut self.0, &other.0)
     }
-}
 }
 
 impl core::ops::Deref for OwnedCube {
@@ -71,40 +69,39 @@ impl Drop for OwnedCube {
     }
 }
 
-crate::scope::leaf::pg_safe_fns! {
+#[inline]
 pub fn scube_init(dst: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
-    { crate::f2::cube::cube::sift_rs_f2a_scube_init(dst, *&raw const shape) }
+    unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_init(dst, *&raw const shape) }
 }
 
+#[inline]
 pub fn scube_free(c: &mut SiftScopeCubeAccC) {
-    { crate::f2::cube::cube::sift_scube_free(c) };
-}
+    crate::f2::cube::cube::sift_scube_free(c);
 }
 
 pub(crate) use crate::f2::cube::cube::sift_scube_copy as scube_copy;
 
-crate::scope::leaf::pg_safe_fns! {
+#[inline]
 pub fn scube_merge(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) -> Result<(), SiftError> {
-    { crate::f2::cube::cube::sift_rs_f2a_scube_merge(dst, src) }
+    crate::f2::cube::cube::sift_rs_f2a_scube_merge(dst, src)
 }
 
+#[inline]
 pub fn scube_flatten_leaves(c: &mut SiftScopeCubeAccC) {
-    { crate::f2::cube::dayblock::sift_scube_flatten_leaves(c) };
-}
+    crate::f2::cube::dayblock::sift_scube_flatten_leaves(c);
 }
 
 pub(crate) use crate::f2::cube::cube::sift_scube_distinct as scube_distinct;
 pub(crate) use crate::f2::cube::cube::sift_scube_dset_ids as scube_dset_ids;
 pub(crate) use crate::f2::cube::cube::sift_scube_none as scube_none;
 
-crate::scope::leaf::pg_safe_fns! {
 pub fn scube_take_out(
     acc: &mut SiftScopeCubeAccC,
     sub: &SiftScopeCubeAccC,
     q: &CSiftScopeQueryNeeds,
 ) -> Result<bool, SiftError> {
     let mut tok = false;
-    { crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out(acc, sub, &*ptr::from_ref(q).cast(), &mut tok) }?;
+    unsafe { crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out(acc, sub, &*ptr::from_ref(q).cast(), &mut tok) }?;
     Ok(tok)
 }
 
@@ -117,7 +114,7 @@ pub fn smonth_add_row(
     cut: Option<&[f64; 2]>,
 ) -> Result<(), SiftError> {
     let cut_p = cut.map_or(ptr::null(), ptr::from_ref);
-    {
+    unsafe {
         let cube = crate::f2::cube::cube::sift_rs_f2a_smonth_get(mt, mo, sh)?;
         crate::f2::cube::cube::sift_rs_f2a_scube_add_row(cube, rows, idx, cut_p)
     }
@@ -130,7 +127,7 @@ pub fn scube_add_row_checked(
     cut: Option<&[f64; 2]>,
 ) -> Result<(), SiftError> {
     let cut_p = cut.map_or(ptr::null(), ptr::from_ref);
-    { crate::f2::cube::cube::sift_rs_f2a_scube_add_row(dst, rows, idx, cut_p) }
+    unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_add_row(dst, rows, idx, cut_p) }
 }
 
 pub fn scope_months_live_vec(
@@ -138,11 +135,12 @@ pub fn scope_months_live_vec(
     root: &SiftScopeL2RootC,
     entity: crate::f2::scope::store::entity::ScopeEntity<'_>,
 ) -> Result<Vec<i32>, SiftError> {
-            let (mut m_ptr, mut nm) = (ptr::null_mut::<i32>(), 0u32);
+    unsafe {
+        let (mut m_ptr, mut nm) = (ptr::null_mut::<i32>(), 0u32);
         crate::f2::cube::delta::sift_rs_f2a_scope_months_live(meta, root, entity, &mut m_ptr, &mut nm)?;
         let _guard = PfreeGuard(m_ptr);
         Ok(crate::guard::opt_slice(m_ptr, nm as usize).to_vec())
-
+    }
 }
 
 pub fn scope_overlay_classify_checked(
@@ -155,7 +153,7 @@ pub fn scope_overlay_classify_checked(
     let root_p = root.map_or(ptr::null(), ptr::from_ref);
     let changed_p = if changed.is_empty() { ptr::null() } else { changed.as_ptr() };
     let mut ed = SiftScopeEditC::default();
-    {
+    unsafe {
         crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
             meta,
             root_p.as_ref(),
@@ -169,7 +167,6 @@ pub fn scope_overlay_classify_checked(
     }
     Ok(ed)
 }
-}
 
 pub fn scope_root_ordinal_checked(meta: &SiftScopeMetaC, root: Option<&SiftScopeL2RootC>) -> Result<u32, SiftError> {
     let Some(root) = root else {
@@ -178,7 +175,6 @@ pub fn scope_root_ordinal_checked(meta: &SiftScopeMetaC, root: Option<&SiftScope
     crate::f2::cube::object::sift_rs_f2a_scope_root_ordinal(meta, root)
 }
 
-crate::scope::leaf::pg_safe_fns! {
 pub fn scope_excl_cube_checked(
     meta: &SiftScopeMetaC,
     key_ord: u32,
@@ -198,7 +194,6 @@ pub fn scope_excl_cube_checked(
     }
     Ok(got)
 }
-}
 
 pub fn scope_dict_text(meta: &SiftScopeMetaC, code: u32) -> Result<Option<Datum>, SiftError> {
     let text = crate::f2::cube::sdict::sift_rs_f2a_scope_dict_get(meta, code)?;
@@ -214,7 +209,6 @@ pub fn scope_dict_count(meta: &SiftScopeMetaC) -> Result<u32, SiftError> {
     crate::f2::cube::sdict::sift_rs_f2a_scope_dict_count(meta)
 }
 
-crate::scope::leaf::pg_safe_fns! {
 pub fn scope_entity_month_cube(
     meta: &SiftScopeMetaC,
     eid: i64,
@@ -226,7 +220,7 @@ pub fn scope_entity_month_cube(
     out: &mut SiftScopeCubeAccC,
 ) -> Result<bool, SiftError> {
     let mut got = false;
-    {
+    unsafe {
         crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_cube(
             &*meta,
             eid,
@@ -245,7 +239,7 @@ pub fn scope_entity_month_cube(
 pub fn scope_entity_months_vec(meta: &SiftScopeMetaC, eid: i64, incl_excl: bool) -> Result<Vec<i32>, SiftError> {
     let mut mbuf = [0i32; 512];
     let mut ngot = 0u32;
-    {
+    unsafe {
         crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_months(
             meta,
             eid,
@@ -272,7 +266,6 @@ pub fn scope_entity_months_vec(meta: &SiftScopeMetaC, eid: i64, incl_excl: bool)
         big.truncate(g2 as usize);
         Ok(big)
     }
-}
 }
 
 pub fn scope_l2_find(meta: &SiftScopeMetaC, key: i64) -> Result<Option<SiftScopeL2RootC>, SiftError> {

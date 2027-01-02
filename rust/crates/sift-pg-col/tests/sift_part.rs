@@ -92,7 +92,7 @@ fn pin_checks_directory_length_before_exposing_granules() {
     assert!(pin.exceptions().is_none());
     assert!(pin.range_zones().is_none());
     // SAFETY: the directory and part outlive the pin and remain unchanged.
-    unsafe {
+    {
         assert!(pin.set_part(&mut part, &directory[..1]).is_err());
         assert!(pin.header().is_none());
         pin.set_part(&mut part, &directory).unwrap();

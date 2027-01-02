@@ -159,7 +159,7 @@ impl Lookup<'_> {
         sift_pg_base::pg::check_interrupts()?;
         if let Some(collector) = self.collector.as_deref_mut() {
             let cursor = self.pages.checked(blk, depth)?;
-            unsafe { cdp_visit_page_try(&self.pages.page, self.reverse, self.target, self.ops, collector) }?;
+            cdp_visit_page_try(&self.pages.page, self.reverse, self.target, self.ops, collector)?;
             return Ok(cursor);
         }
         let (cursor, page) = self.pages.decoded(blk, depth)?;

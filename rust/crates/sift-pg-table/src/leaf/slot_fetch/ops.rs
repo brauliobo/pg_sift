@@ -341,7 +341,7 @@ fn try_store_delta_point(
         Ok(ok)
     }
 }
-pub(crate) unsafe fn ft_store_locked_step_try(
+pub(crate) fn ft_store_locked_step_try(
     f: &mut FetchStateRs,
     rel: &sift_abi::HostRel,
     store: sift_pg_base::pg::borrow::PgRef<'_, CSiftF2Store>,

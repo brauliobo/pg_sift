@@ -201,7 +201,7 @@ fn locate_checked_rs(
         Ok(ok.then(|| LocatedRow(loc)))
     }
 }
-pub(crate) unsafe fn row_state_at_inner(
+pub(crate) fn row_state_at_inner(
     rel: &HostRel,
     tid: u64,
     initial: Option<&CSiftF2Loc>,

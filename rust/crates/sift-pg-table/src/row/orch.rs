@@ -175,10 +175,10 @@ pub fn row_pack_check_rs(
 /* ---- F2 Row State direct exports & orchestration ---- */
 pub(crate) use crate::row::leaf::row_state_at_inner;
 pub fn sift_row_state_at(rel: &sift_abi::HostRel, tid: u64, loc: &crate::types::CSiftF2Loc) -> SiftRowStateC {
-    unsafe { crate::am::pg_val(Some(rel), || row_state_at_inner(rel, tid, Some(loc))) }
+    crate::am::pg_val(Some(rel), || row_state_at_inner(rel, tid, Some(loc)))
 }
 pub fn read_row_state_inner(rel: &sift_abi::HostRel, tid: u64) -> Result<SiftRowStateC, SiftError> {
-    unsafe { row_state_at_inner(rel, tid, None) }
+    row_state_at_inner(rel, tid, None)
 }
 pub fn sift_row_sysattr_read(rel: &sift_abi::HostRel, tid: u64, snap: &sift_abi::HostSnap) -> SiftRowStateC {
     crate::am::pg_val(Some(rel), || {

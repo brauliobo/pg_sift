@@ -203,7 +203,7 @@ pub fn cdp_page_link_try(rel: &HostRel, blk: u32, depth: u32, page: &PageCopy) -
 pub(crate) fn cdp_visible_try(ops: &CSiftColDeltaOps, xmin: u32, cid: u32) -> Result<bool, SiftError> {
     crate::f2::pg::cd_visible(ops.visible, ops.ctx, xmin, cid)
 }
-pub(crate) unsafe fn cdp_visit_page_try(
+pub(crate) fn cdp_visit_page_try(
     page: &PageCopy,
     rev: bool,
     target: &mut CSiftColDeltaTarget,
@@ -211,7 +211,7 @@ pub(crate) unsafe fn cdp_visit_page_try(
     collector: &mut crate::types::CSiftColDeltaCollector,
 ) -> Result<(), SiftError> {
     crate::leaf::cd_visit_id(14);
-    let res = unsafe { sift_rs_cdp_visit_page(page, rev, target, collector, |x, cid| cdp_visible_try(ops, x, cid)) };
+    let res = sift_rs_cdp_visit_page(page, rev, target, collector, |x, cid| cdp_visible_try(ops, x, cid));
     if let Ok(stats) = &res {
         crate::leaf::cd_visit_n(15, u64::from(stats.records));
         crate::leaf::cd_visit_n(16, u64::from(stats.batches_skipped));

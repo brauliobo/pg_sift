@@ -20,12 +20,7 @@ impl<T: Copy> ChainArray<T> {
     pub(super) fn capacity(&self) -> usize {
         self.capacity
     }
-    pub(super) unsafe fn reserve(
-        &mut self,
-        cx: McxtRef<'_>,
-        initialized: usize,
-        count: usize,
-    ) -> Result<(), SiftError> {
+    pub(super) fn reserve(&mut self, cx: McxtRef<'_>, initialized: usize, count: usize) -> Result<(), SiftError> {
         if count <= self.capacity {
             return Ok(());
         }
@@ -57,7 +52,7 @@ impl<T: Copy> ChainArray<T> {
     pub(super) fn slots(&mut self) -> &mut [MaybeUninit<T>] {
         unsafe { sift_pg_base::guard::opt_slice_mut(self.data, self.capacity) }
     }
-    pub(super) unsafe fn prefix(&self, len: usize) -> &[T] {
+    pub(super) fn prefix(&self, len: usize) -> &[T] {
         assert!(len <= self.capacity);
         unsafe { sift_pg_base::guard::opt_slice(self.data.cast(), len) }
     }
@@ -81,14 +76,14 @@ impl PgRowIndex {
         Self { newest: ChainArray::empty(), prev: ChainArray::empty() }
     }
 
-    pub(super) unsafe fn reserve(
+    pub(super) fn reserve(
         &mut self,
         cx: McxtRef<'_>,
         room: usize,
         tids: impl Iterator<Item = Option<u64>>,
     ) -> Result<(), SiftError> {
         let cap = room.max(16).next_power_of_two();
-        unsafe {
+        {
             self.prev.reserve(cx, 0, room)?;
             self.newest.reserve(cx, 0, cap)?;
         }
@@ -101,16 +96,16 @@ impl PgRowIndex {
         Ok(())
     }
 
-    pub(super) unsafe fn add(&mut self, tid: u64, rec: i32) {
+    pub(super) fn add(&mut self, tid: u64, rec: i32) {
         let heads = self.newest.heads();
         let older = link(heads, rec, Some(tid));
         self.prev.slots()[rec as usize].write(older);
     }
 
-    pub(super) unsafe fn chains<'a, T>(&'a self, records: &'a [T], tid: fn(&T) -> u64) -> RowChains<'a, T> {
+    pub(super) fn chains<'a, T>(&'a self, records: &'a [T], tid: fn(&T) -> u64) -> RowChains<'a, T> {
         RowChains {
-            heads: unsafe { self.newest.prefix(self.newest.capacity()) },
-            prev: unsafe { self.prev.prefix(records.len()) },
+            heads: self.newest.prefix(self.newest.capacity()),
+            prev: self.prev.prefix(records.len()),
             records,
             tid,
         }

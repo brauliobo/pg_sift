@@ -194,70 +194,58 @@ pub(crate) fn col_delta_log_fits(
     entry: &CSiftPartitionEntry,
     a: &CSiftColDeltaAnchor,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let budget = (sift_cache_limit_bytes() as u64) / 4;
-        let fits = match eval_chain_fits_fast(a.npages, a.flags, budget) {
-            ChainFitsFast::TooLarge => false,
-            ChainFitsFast::Fits => true,
-            ChainFitsFast::NeedRowCount => {
-                let info = cc_rel_info(rel, entry);
-                let loc = to_cache_loc(info.loc);
-                if let Some(f) = cc_memo_get(info.recovery, |st| {
-                    st.fits_memo_lookup(
-                        loc,
-                        info.part_id,
-                        a.delta_head_blkno,
-                        u32::from(a.npages),
-                        info.appends,
-                        budget,
-                    )
-                }) {
-                    f
-                } else {
-                    let rows = cc_cd_fits_read_try(rel, entry, a)?;
-                    let res = rows.is_some_and(|n| eval_chain_fits_rows(a.npages, n, budget));
-                    if rows.is_some() {
-                        cc_memo_put(info.recovery, |st| {
-                            st.fits_memo_store(FitsMemo {
-                                loc,
-                                part_id: info.part_id,
-                                head_blk: a.delta_head_blkno,
-                                npages: u32::from(a.npages),
-                                appends: info.appends,
-                                budget,
-                                fits: res,
-                                valid: true,
-                            });
+    let budget = (sift_cache_limit_bytes() as u64) / 4;
+    let fits = match eval_chain_fits_fast(a.npages, a.flags, budget) {
+        ChainFitsFast::TooLarge => false,
+        ChainFitsFast::Fits => true,
+        ChainFitsFast::NeedRowCount => {
+            let info = cc_rel_info(rel, entry);
+            let loc = to_cache_loc(info.loc);
+            if let Some(f) = cc_memo_get(info.recovery, |st| {
+                st.fits_memo_lookup(loc, info.part_id, a.delta_head_blkno, u32::from(a.npages), info.appends, budget)
+            }) {
+                f
+            } else {
+                let rows = cc_cd_fits_read_try(rel, entry, a)?;
+                let res = rows.is_some_and(|n| eval_chain_fits_rows(a.npages, n, budget));
+                if rows.is_some() {
+                    cc_memo_put(info.recovery, |st| {
+                        st.fits_memo_store(FitsMemo {
+                            loc,
+                            part_id: info.part_id,
+                            head_blk: a.delta_head_blkno,
+                            npages: u32::from(a.npages),
+                            appends: info.appends,
+                            budget,
+                            fits: res,
+                            valid: true,
                         });
-                    }
-                    res
+                    });
                 }
-            }
-        };
-        if !fits {
-            let has_any = CC.with(|c| {
-                let st = c.borrow();
-                !st.is_empty() || st.uncached_cd.is_some()
-            });
-            if has_any {
-                let info = cc_rel_info(rel, entry);
-                let key = ChainKey { part_id: info.part_id, loc: to_cache_loc(info.loc), head: CHAIN_INVALID_BLOCK };
-                let (d1, d2) = CC.with(|c| {
-                    let mut st = c.borrow_mut();
-                    let d1 = st.remove_slot(&key);
-                    let d2 = if st.uncached_cd.as_ref().is_some_and(|u| u.key == key) {
-                        st.take_uncached(true)
-                    } else {
-                        None
-                    };
-                    (d1, d2)
-                });
-                delete_slot_cx(d1);
-                delete_slot_cx(d2);
+                res
             }
         }
-        Ok(fits)
+    };
+    if !fits {
+        let has_any = CC.with(|c| {
+            let st = c.borrow();
+            !st.is_empty() || st.uncached_cd.is_some()
+        });
+        if has_any {
+            let info = cc_rel_info(rel, entry);
+            let key = ChainKey { part_id: info.part_id, loc: to_cache_loc(info.loc), head: CHAIN_INVALID_BLOCK };
+            let (d1, d2) = CC.with(|c| {
+                let mut st = c.borrow_mut();
+                let d1 = st.remove_slot(&key);
+                let d2 =
+                    if st.uncached_cd.as_ref().is_some_and(|u| u.key == key) { st.take_uncached(true) } else { None };
+                (d1, d2)
+            });
+            delete_slot_cx(d1);
+            delete_slot_cx(d2);
+        }
     }
+    Ok(fits)
 }
 pub(crate) fn with_delta_log(
     rel: &HostRel,
