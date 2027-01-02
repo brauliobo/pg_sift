@@ -20,6 +20,7 @@ use sift_pg_agg_exec::shared::plan::s1::S1Io;
 use sift_pg_agg_exec::unnest::leaf::sift_agg_elem_vatt_col;
 use sift_pg_agg_exec::win::partsort::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_base::abi::agg_types::CSiftAggCol;
+use sift_pg_base::abi::consts::vatt_is_json;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::mcxt_switch;
 use sift_pg_col::am::index_options::CSiftColRel;
@@ -28,8 +29,6 @@ use sift_pg_sys::pg::{self as sys, NodeTag};
 
 const SIFT_COLT_NUMERIC: u8 = 7;
 const SIFT_AGG_BQ_RELID: sys::Index = 1;
-const SIFT_AGG_VATT_BASE: i16 = 20_000;
-pub(super) const SIFT_AGG_ELEM_VATT: i16 = 25_000;
 
 #[repr(C)]
 struct ApS1MutCtx {
@@ -128,11 +127,6 @@ unsafe fn hyb_num_stored(ix: sys::Relation, d: &SiftColDef) -> bool {
         let ops = crate::hooks::sift_store_ops_require((*ix).rd_id, false).cast::<CSiftStoreOps>();
         !ops.is_null() && !(*ops).hybrid.is_null() && (*(*ops).hybrid).numeric_keys
     }
-}
-
-#[inline]
-fn vatt_is_json(att: i16) -> bool {
-    (SIFT_AGG_VATT_BASE..SIFT_AGG_ELEM_VATT).contains(&att)
 }
 
 #[inline(never)]
@@ -269,7 +263,7 @@ unsafe fn star_plan_inner(a: &mut ApStarPlan) {
                 a.action =
                     u64::from(sift_agg_vexpr_filter(p0.cast(), p1.cast(), ptr::from_ref(&b).cast(), a.relation.cast()));
             } else {
-                let mut col = if vatt_is_json(a.attribute as i16) {
+                let mut col = if vatt_is_json(a.attribute as c_int) {
                     super::spec_vatt_col(p0.cast(), a.attribute as c_int, a.value as u32, 0)
                 } else {
                     sift_agg_elem_vatt_col(a.attribute as c_int, a.value as u32)

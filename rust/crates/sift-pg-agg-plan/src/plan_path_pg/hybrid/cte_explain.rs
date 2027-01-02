@@ -16,8 +16,7 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::mcxt_switch;
 use sift_pg_sys::pg::{self as sys, NodeTag};
 
-const SAGG_SRC_ELEM: u32 = 3;
-use super::star_plan::SIFT_AGG_ELEM_VATT;
+use sift_pg_base::abi::consts::{SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT};
 const NAMEDATALEN: usize = 64;
 
 #[repr(C)]
@@ -122,6 +121,7 @@ struct SiftStoreAtt {
     scale: i16,
     prec: u8,
     is_jsonb: bool,
+    is_wide: bool,
 }
 
 type PlanHook18 =
@@ -180,7 +180,7 @@ unsafe extern "C" fn ap_unnest_elem_mut(n: *mut PgNode, ctx: *mut PgNode) -> *mu
             let relid = (*(*c.p).elem_rel.cast::<sys::RelOptInfo>()).relid;
             return sys::makeVar(
                 relid as c_int,
-                SIFT_AGG_ELEM_VATT + col.slot as i16,
+                SIFT_AGG_ELEM_VATT as i16 + col.slot as i16,
                 col.typid,
                 -1,
                 sys::exprCollation(n),

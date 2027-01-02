@@ -304,7 +304,7 @@ pub(crate) unsafe fn spec_vatt_col(
     scale: c_int,
 ) -> sift_pg_base::abi::agg_types::CSiftAggCol {
     let base = crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
-    if attno >= base && attno < 25_000 {
+    if attno >= base {
         unsafe { spec_member_col(s, attno) }
     } else {
         crate::plan::abi::unnest::vatt_col(attno, attno, typid, scale)

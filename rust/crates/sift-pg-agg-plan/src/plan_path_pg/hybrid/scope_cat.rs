@@ -16,14 +16,16 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg::{self as sys, NodeTag};
 
-const TYPECACHE_EQ_OPR_FINFO: c_int = 0x0008;
+const TYPECACHE_EQ_OPR_FINFO: c_int = 0x00020;
 const F_OIDEQ: u32 = 184;
 const CONSTRAINT_FOREIGN: c_char = b'f' as c_char;
 
 #[repr(C)]
 struct SiftCatalog {
+    am: u32,
     col_am: u32,
-    bm25_am: u32,
+    proj_am: u32,
+    preagg_am: u32,
     scope_am: u32,
     tbl_am: u32,
 }
@@ -359,7 +361,7 @@ unsafe fn scope_cat_inner(a: &mut ApScopeCatalog) {
                         if name.is_null() {
                             let msg = std::ffi::CString::new(format!("function with OID {} does not exist", x0 as u32))
                                 .unwrap_or_default();
-                            super::pg_ereport_err(0x0000_0000 | 0x0041_1200, &msg, None, None);
+                            super::pg_ereport_err(sys::ERRCODE_UNDEFINED_FUNCTION as c_int, &msg, None, None);
                         }
                         name as usize as u64
                     }
