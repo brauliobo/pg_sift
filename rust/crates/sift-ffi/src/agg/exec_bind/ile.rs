@@ -37,18 +37,8 @@ pub const ILE: IleHooks = IleHooks {
         }
     },
     #[cfg(feature = "host-pg")]
-    sift_agg_text_open: |spec, heap, snap, parent| unsafe {
-        use sift_pg_base::pg::{McxtOps, McxtRef, planner};
-        sift_pg_base::pg::frame::global::result_out(core::ptr::null_mut(), |out| {
-            *out = sift_pg_agg_plan::ile::periodic_text::sift_agg_text_open(
-                &*spec,
-                planner::live(heap)?,
-                planner::live(snap)?,
-                McxtRef::from_raw(parent),
-            )?
-            .as_opaque();
-            Ok(())
-        })
+    sift_agg_text_open: |spec, heap, snap, parent| {
+        Ok(sift_pg_agg_plan::ile::periodic_text::sift_agg_text_open(spec, heap, snap, parent)?.as_opaque())
     },
     #[cfg(feature = "host-pg")]
     agg_planned_qual_may_raise: sift_pg_agg_plan::ile::safety::agg_planned_qual_may_raise,
@@ -71,17 +61,9 @@ pub const ILE: IleHooks = IleHooks {
     #[cfg(feature = "host-pg")]
     agg_planned_expr_may_raise: sift_pg_agg_plan::ile::safety::agg_planned_expr_may_raise,
     #[cfg(feature = "host-pg")]
-    sift_agg_var_nonnull: |root, rel, var| unsafe {
-        use sift_pg_base::pg::{borrow::PgRef, planner};
-        let Some(var) = PgRef::from_raw(var) else { return false };
-        sift_pg_base::pg::frame::global::result_out(false, |out| {
-            *out = sift_pg_agg_plan::ile::unique_key::sift_agg_var_nonnull(
-                planner::live(root)?,
-                PgRef::from_raw(rel.cast()),
-                var,
-            )?;
-            Ok(())
-        })
+    sift_agg_var_nonnull: |root, rel, var| {
+        let Some(var) = var else { return Ok(false) };
+        sift_pg_agg_plan::ile::unique_key::sift_agg_var_nonnull(root, rel, var)
     },
     #[cfg(feature = "host-pg")]
     sift_agg_force_price: sift_pg_agg_plan::ile::util::sift_agg_force_price,

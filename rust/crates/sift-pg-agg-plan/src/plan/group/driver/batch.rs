@@ -197,7 +197,7 @@ pg_safe_fns! {
         if st.frozen {
             n = sift_rs_group_rows_split(grp, st, raw_keyvec.as_ptr().cast(), argvec.as_ptr().cast(), hashes, n)?;
         } else if set_locked(st) {
-            n = sift_lock_compact(grp.sel.as_mut_ptr(), grp.slots.as_mut_ptr(), n);
+            n = sift_lock_compact(&mut grp.sel[..n as usize], &mut grp.slots[..n as usize]);
         }
         let index = sift_pg_agg_exec::spill::group::SetIndex::of(grp, st);
         let tiers = group_dist_tiers(grp);
@@ -231,7 +231,7 @@ pg_safe_fns! {
             return Ok(mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw));
         }
         let mut hit = [0u64; VEC_WORDS];
-        sift_lock_set_rows(&set.lock, k0, bs.mask.as_ptr(), bs.n_raw, hit.as_mut_ptr());
+        sift_lock_set_rows(&set.lock, k0, &bs.mask, bs.n_raw, &mut hit);
         Ok(mask_to_sel16(&mut g.sel, &hit, bs.n_raw))
     };
     fn grouped_batch_inner(

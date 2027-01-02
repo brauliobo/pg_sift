@@ -40,7 +40,7 @@ fn push_derive_cols(bc: &mut BatchColSet, s: &CSiftAggSpec, d: &CSiftAggDerive) 
         return;
     }
     let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
-    unsafe { sift_agg_pgexpr_item(s, d, &mut it) };
+    sift_agg_pgexpr_item(s, d, &mut it);
     for i in 0..(it.nin.max(0) as usize).min(SIFT_AGG_MAX_COLS) {
         push_batch_col(bc, s, it.col[i]);
     }

@@ -2,21 +2,21 @@ use sift_pg_agg_exec::host::PlanExprHooks;
 pub const PLAN_EXPR: PlanExprHooks = PlanExprHooks {
     sift_rs_acc_wide_overflow_err: crate::agg::plan::expr::acc_wide::sift_rs_acc_wide_overflow_err,
     sift_rs_vcal_date_to_ts: crate::agg::plan::expr::calendar::sift_rs_vcal_date_to_ts,
-    sift_rs_vcal_date_trunc: |d, a, n, unit, zone_from, zone_off, zone_n, chk| {
+    sift_rs_vcal_date_trunc: |d, a, n, unit, zone_from, zone_off, chk| {
         crate::agg::plan::expr::calendar::sift_rs_vcal_date_trunc(
             crate::agg::plan::expr::calendar::SiftRsVcalDateTruncArgs {
-                d,
-                a,
+                d: d.as_mut_ptr(),
+                a: a.as_ptr(),
                 n,
                 unit,
-                zone_from,
-                zone_off,
-                zone_n,
-                chk,
+                zone_from: if zone_from.is_empty() { core::ptr::null() } else { zone_from.as_ptr() },
+                zone_off: if zone_off.is_empty() { core::ptr::null() } else { zone_off.as_ptr() },
+                zone_n: zone_from.len().min(zone_off.len()) as i32,
+                chk: chk.as_ptr(),
             },
         )
     },
-    sift_rs_vcal_extract: |out, a, is_date, n, field, zone_from, zone_off, zone_n, chk, special| {
+    sift_rs_vcal_extract: |out, a, is_date, n, field, zone_from, zone_off, chk, special| {
         crate::agg::plan::expr::calendar::sift_rs_vcal_extract(
             crate::agg::plan::expr::calendar::SiftRsVcalExtractArgs {
                 out: out.cast(),
@@ -24,11 +24,11 @@ pub const PLAN_EXPR: PlanExprHooks = PlanExprHooks {
                 is_date,
                 n,
                 field,
-                zone_from,
-                zone_off,
-                zone_n,
-                chk,
-                special,
+                zone_from: if zone_from.is_empty() { core::ptr::null() } else { zone_from.as_ptr() },
+                zone_off: if zone_off.is_empty() { core::ptr::null() } else { zone_off.as_ptr() },
+                zone_n: zone_from.len().min(zone_off.len()) as i32,
+                chk: chk.as_ptr(),
+                special: special.as_mut_ptr(),
             },
         )
     },
@@ -66,7 +66,7 @@ pub const PLAN_EXPR: PlanExprHooks = PlanExprHooks {
             c,
             bk,
             code,
-            chk,
+            chk: chk.as_ptr(),
             n,
             f,
         })
@@ -80,7 +80,7 @@ pub const PLAN_EXPR: PlanExprHooks = PlanExprHooks {
             c,
             bk,
             code,
-            chk,
+            chk: chk.as_ptr(),
             n,
             f,
         })

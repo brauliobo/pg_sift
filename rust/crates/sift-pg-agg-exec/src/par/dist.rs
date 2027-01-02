@@ -96,20 +96,20 @@ unsafe extern "C" fn fused_sink(arg: *mut c_void, si: u32, fidx: u32, s: *const 
             let set = (*o.g).set_ptr(si as usize);
             let fl = AGGREC_DIST_INT | AGGREC_DIST_FUSED;
             let mut pl = 0u32;
-            let h = if (*set).nk == 0 {
-                sift_aggk_hash1(val)
+            let (h, pref): (u64, &[u8]) = if (*set).nk == 0 {
+                (sift_aggk_hash1(val), &[])
             } else {
                 let g = o.g;
                 let g = &mut *g;
                 group_dist_put_slot_prefix(g, &*set, None, &(*s).key)?;
                 pl = g.dkey.len - 4;
-                pref_hash(&*set, opt_slice(g.dkey.buf.add(4), pl as usize))
+                let p = opt_slice(g.dkey.buf.add(4), pl as usize);
+                (pref_hash(&*set, p), p)
             };
             let sz = maxalign((sift_rs_dist_value_head(fl, pl) + pl) as usize);
             check_record_size(sz)?;
             let room = c_try(|| sift_bytes_room(&mut o.recs, sz))?;
-            let pref = if pl != 0 { (*o.g).dkey.buf.add(4) } else { ptr::null() };
-            sift_rs_dist_fill_value(room.as_mut_ptr().cast(), sz as u32, fl, fidx, h, val, mask, pref, pl);
+            sift_rs_dist_fill_value(room, fl, fidx, h, val, mask, pref);
             let (put, pa, buf) = (o.put, o.put_arg, o.recs.buf);
             c_try(|| put(pa, buf, sz as u32))
         });
@@ -134,18 +134,9 @@ unsafe extern "C" fn row_sink(arg: *mut c_void, si: u32, slot: u32, bytes: *cons
             let sz = maxalign((sift_rs_dist_value_head(AGGREC_DIST_INT, pl) + pl) as usize);
             check_record_size(sz)?;
             let room = c_try(|| sift_bytes_room(&mut o.recs, sz))?;
-            let h = pref_hash(&*(*o.g).set_ptr(si as usize), opt_slice(b.add(4), pl as usize));
-            sift_rs_dist_fill_value(
-                room.as_mut_ptr().cast(),
-                sz as u32,
-                AGGREC_DIST_INT,
-                slot,
-                h,
-                val as u64,
-                0,
-                b.add(4),
-                pl,
-            );
+            let pref = opt_slice(b.add(4), pl as usize);
+            let h = pref_hash(&*(*o.g).set_ptr(si as usize), pref);
+            sift_rs_dist_fill_value(room, AGGREC_DIST_INT, slot, h, val as u64, 0, pref);
             let (put, pa, buf) = (o.put, o.put_arg, o.recs.buf);
             c_try(|| put(pa, buf, sz as u32))
         });
@@ -158,19 +149,9 @@ struct PlainSink {
 }
 fn put_plain(t: &PlainSink, v: u64) {
     unsafe {
-        let mut rec = [0u8; size_of::<CSiftAggDistRec>()];
-        sift_rs_dist_fill_value(
-            rec.as_mut_ptr(),
-            rec.len() as u32,
-            AGGREC_DIST_INT,
-            t.slot,
-            sift_aggk_hash1(v),
-            v,
-            0,
-            ptr::null(),
-            0,
-        );
-        (t.put)(t.arg, rec.as_ptr(), rec.len() as u32);
+        let mut rec = [core::mem::MaybeUninit::uninit(); size_of::<CSiftAggDistRec>()];
+        sift_rs_dist_fill_value(&mut rec, AGGREC_DIST_INT, t.slot, sift_aggk_hash1(v), v, 0, &[]);
+        (t.put)(t.arg, rec.as_ptr().cast(), rec.len() as u32);
     }
 }
 fn flush_plain(o: &mut CSiftAggParDistOut, s: &PlainSink) -> Result<(), SiftError> {
@@ -229,10 +210,18 @@ pub fn sift_agg_par_dist_out_new<T>(
             (*o_ptr).recs = sift_bytes_init(&*cx);
             if (*(*g).set_ptr(0)).nk > 0 {
                 (*o_ptr).cache = mcxt_alloc0(&*cx, SIFT_DIST_CACHE_SLOTS * SIFT_DIST_CACHE_ENTRY_BYTES)?.cast();
-                c_try(|| sift_agg_group_scan_sink(g, row_sink, o_ptr.cast()))?;
+                c_try(|| {
+                    sift_agg_group_scan_sink(&mut *g, row_sink, sift_pg_base::pg::borrow::PgRef::from_raw(o_ptr.cast()))
+                })?;
             } else {
                 (*o_ptr).flat = mcxt_alloc0(&*cx, size_of::<*mut c_void>() * ((*g).ndist() as usize))?.cast();
-                c_try(|| sift_agg_group_scan_sink(g, plain_sink, o_ptr.cast()))?;
+                c_try(|| {
+                    sift_agg_group_scan_sink(
+                        &mut *g,
+                        plain_sink,
+                        sift_pg_base::pg::borrow::PgRef::from_raw(o_ptr.cast()),
+                    )
+                })?;
             }
             (*g).dist_fused_put = Some(fused_sink);
             Ok(o_ptr)

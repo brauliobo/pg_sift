@@ -163,58 +163,38 @@ pub(crate) fn vcal_date_trunc_impl(
     };
     let count = vals.len().min(dst.len()).min(VEC_LEN);
     let n = count as u16;
-    unsafe {
-        if !cal_cover_ts(zone.as_deref_mut(), &vals[..count], chk, pad_back, 2 * USECS_PER_DAY) {
-            let (zf, zo) = zone_pieces(zone.as_deref());
-            return sift_rs_vcal_date_trunc(
-                dst.as_mut_ptr(),
-                vals.as_ptr(),
-                n,
-                unit,
-                zf.as_ptr(),
-                zo.as_ptr(),
-                zf.len().min(zo.len()) as i32,
-                chk.as_ptr(),
-            );
-        }
-        let mut offs = [0i64; VEC_LEN];
-        let mut local_in = [0i64; VEC_LEN];
-        if let Some(z) = zone.as_deref_mut() {
-            for (i, &av) in vals[..count].iter().enumerate() {
-                if cal_bit(chk, i) && !cal_is_special_ts(av) {
-                    offs[i] = zone_offset_at(Some(z), av);
-                    local_in[i] = av + offs[i];
-                } else {
-                    local_in[i] = av;
-                }
-            }
-            let _ = sift_rs_vcal_date_trunc(
-                dst.as_mut_ptr(),
-                local_in.as_ptr(),
-                n,
-                unit,
-                ptr::null(),
-                ptr::null(),
-                0,
-                chk.as_ptr(),
-            );
-            let mut first = -1;
-            for (i, (slot, &off_i)) in dst[..count].iter_mut().zip(&offs[..count]).enumerate() {
-                let dv = *slot;
-                if cal_is_special_ts(dv) || !cal_bit(chk, i) {
-                    continue;
-                }
-                let back = if unit >= SVU_DAY { zone_local_offset(Some(z), dv) } else { off_i };
-                let res = dv - back;
-                *slot = res;
-                if res < CAL_MIN_TS_US && first < 0 {
-                    first = i as i32;
-                }
-            }
-            return first;
-        }
-        -1
+    if !cal_cover_ts(zone.as_deref_mut(), &vals[..count], chk, pad_back, 2 * USECS_PER_DAY) {
+        let (zf, zo) = zone_pieces(zone.as_deref());
+        return sift_rs_vcal_date_trunc(dst, vals, n, unit, zf, zo, chk);
     }
+    let mut offs = [0i64; VEC_LEN];
+    let mut local_in = [0i64; VEC_LEN];
+    if let Some(z) = zone.as_deref_mut() {
+        for (i, &av) in vals[..count].iter().enumerate() {
+            if cal_bit(chk, i) && !cal_is_special_ts(av) {
+                offs[i] = zone_offset_at(Some(z), av);
+                local_in[i] = av + offs[i];
+            } else {
+                local_in[i] = av;
+            }
+        }
+        let _ = sift_rs_vcal_date_trunc(dst, &local_in, n, unit, &[], &[], chk);
+        let mut first = -1;
+        for (i, (slot, &off_i)) in dst[..count].iter_mut().zip(&offs[..count]).enumerate() {
+            let dv = *slot;
+            if cal_is_special_ts(dv) || !cal_bit(chk, i) {
+                continue;
+            }
+            let back = if unit >= SVU_DAY { zone_local_offset(Some(z), dv) } else { off_i };
+            let res = dv - back;
+            *slot = res;
+            if res < CAL_MIN_TS_US && first < 0 {
+                first = i as i32;
+            }
+        }
+        return first;
+    }
+    -1
 }
 pub(crate) fn vcal_extract_impl(
     out: &mut CSiftVec,
@@ -224,65 +204,47 @@ pub(crate) fn vcal_extract_impl(
     chk: &[u64],
     special: &mut [u64],
 ) {
-    unsafe {
-        match src {
-            CalExtractSrc::Ts(ts_s) => {
-                let count = ts_s.len().min(VEC_LEN);
-                let n = count as u16;
-                if cal_cover_ts(zone.as_deref_mut(), &ts_s[..count], chk, 0, 0) && field != SVF_EPOCH {
-                    if let Some(z) = zone.as_deref_mut() {
-                        let mut local_in = [0i64; VEC_LEN];
-                        for (i, (slot, &v)) in local_in.iter_mut().zip(&ts_s[..count]).enumerate() {
-                            *slot = if cal_bit(chk, i) && !cal_is_special_ts(v) {
-                                v + zone_offset_at(Some(z), v)
-                            } else {
-                                v
-                            };
-                        }
-                        sift_rs_vcal_extract(
-                            out.data_mut_ptr().cast(),
-                            local_in.as_ptr().cast(),
-                            false,
-                            n,
-                            field,
-                            ptr::null(),
-                            ptr::null(),
-                            0,
-                            chk.as_ptr(),
-                            special.as_mut_ptr(),
-                        );
-                        return;
+    match src {
+        CalExtractSrc::Ts(ts_s) => {
+            let count = ts_s.len().min(VEC_LEN);
+            let n = count as u16;
+            if cal_cover_ts(zone.as_deref_mut(), &ts_s[..count], chk, 0, 0) && field != SVF_EPOCH {
+                if let Some(z) = zone.as_deref_mut() {
+                    let mut local_in = [0i64; VEC_LEN];
+                    for (i, (slot, &v)) in local_in.iter_mut().zip(&ts_s[..count]).enumerate() {
+                        *slot =
+                            if cal_bit(chk, i) && !cal_is_special_ts(v) { v + zone_offset_at(Some(z), v) } else { v };
                     }
+                    sift_rs_vcal_extract(
+                        out.data_mut_ptr().cast(),
+                        local_in.as_ptr().cast(),
+                        false,
+                        n,
+                        field,
+                        &[],
+                        &[],
+                        chk,
+                        special,
+                    );
+                    return;
                 }
-                let (zf, zo) = zone_pieces(zone.as_deref());
-                sift_rs_vcal_extract(
-                    out.data_mut_ptr().cast(),
-                    ts_s.as_ptr().cast(),
-                    false,
-                    n,
-                    field,
-                    zf.as_ptr(),
-                    zo.as_ptr(),
-                    zf.len().min(zo.len()) as i32,
-                    chk.as_ptr(),
-                    special.as_mut_ptr(),
-                );
             }
-            CalExtractSrc::Date(ds) => {
-                let n = ds.len().min(VEC_LEN) as u16;
-                sift_rs_vcal_extract(
-                    out.data_mut_ptr().cast(),
-                    ds.as_ptr().cast(),
-                    true,
-                    n,
-                    field,
-                    ptr::null(),
-                    ptr::null(),
-                    0,
-                    chk.as_ptr(),
-                    special.as_mut_ptr(),
-                );
-            }
+            let (zf, zo) = zone_pieces(zone.as_deref());
+            sift_rs_vcal_extract(
+                out.data_mut_ptr().cast(),
+                ts_s.as_ptr().cast(),
+                false,
+                n,
+                field,
+                zf,
+                zo,
+                chk,
+                special,
+            );
+        }
+        CalExtractSrc::Date(ds) => {
+            let n = ds.len().min(VEC_LEN) as u16;
+            sift_rs_vcal_extract(out.data_mut_ptr().cast(), ds.as_ptr().cast(), true, n, field, &[], &[], chk, special);
         }
     }
 }

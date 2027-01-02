@@ -31,18 +31,16 @@ pub fn sift_two_note_inner_group(st_ptr: super::abi::TwoState<'_>, g: Option<&cr
     let Some(g_r) = g else {
         return;
     };
-    unsafe {
-        let st = state_tail(st_ptr);
-        let mut puts = 0u64;
-        let mut bytes = 0u64;
+    let st = state_tail(st_ptr);
+    let mut puts = 0u64;
+    let mut bytes = 0u64;
 
-        sift_agg_group_spill_stats(g_r, &mut puts, &mut bytes);
-        st.inner_spill_count += puts;
-        st.inner_spill_bytes += bytes;
-        st.inner_spill_parts += sift_agg_group_spill_parts(g_r);
-        st.inner_peak_bytes = st.inner_peak_bytes.max(sift_agg_group_bytes(g_r));
-        st.inner_budget_bytes = st.inner_budget_bytes.max(sift_agg_group_budget(g_r));
-    }
+    sift_agg_group_spill_stats(g_r, &mut puts, &mut bytes);
+    st.inner_spill_count += puts;
+    st.inner_spill_bytes += bytes;
+    st.inner_spill_parts += sift_agg_group_spill_parts(g_r);
+    st.inner_peak_bytes = st.inner_peak_bytes.max(sift_agg_group_bytes(g_r));
+    st.inner_budget_bytes = st.inner_budget_bytes.max(sift_agg_group_budget(g_r));
 }
 pub fn sift_two_drop_fold(st_ptr: super::abi::TwoState<'_>) -> Result<(), SiftError> {
     unsafe {

@@ -1,6 +1,4 @@
 #[cfg(feature = "host-pg")]
-use crate::agg::plan::common::c_slice;
-#[cfg(feature = "host-pg")]
 use crate::agg::plan::group::root;
 use crate::agg::plan::group::{distinct_tiered as tiered, distinct_u64 as distinct, du64_grouped as grouped};
 #[cfg(feature = "host-pg")]
@@ -9,8 +7,6 @@ use crate::agg::plan::{
     node::{rs_out, rs_void},
 };
 use sift_pg_agg_exec::host::PlanGroupHooks;
-#[cfg(feature = "host-pg")]
-use sift_pg_base::pg::borrow::PgRef;
 #[cfg_attr(not(feature = "host-pg"), allow(unused_unsafe))]
 pub const PLAN_GROUP: PlanGroupHooks = unsafe {
     PlanGroupHooks {
@@ -44,18 +40,7 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
         #[cfg(feature = "host-pg")]
         sift_rs_group_merge_acc: driver::group_merge_acc_run,
         #[cfg(feature = "host-pg")]
-        sift_rs_group_update_set: |g, only, bs, keys, args, err| {
-            sift_pg_base::guard::run_ffi(err, || {
-                let spec = &*(*g).spec;
-                driver::group_update_set_run(
-                    &mut *g,
-                    only,
-                    &*bs,
-                    c_slice(keys.cast(), spec.keys.len()),
-                    c_slice(args.cast(), spec.vectors()),
-                )
-            })
-        },
+        sift_rs_group_update_set: driver::group_update_set_run,
         sift_rs_du64g_add_batch: grouped::add_batch,
         sift_rs_du64g_bytes: |set| set.map_or(0, |s| s.0.bytes()),
         sift_rs_du64g_create: |budget, cap| Box::into_raw(grouped::sift_rs_du64g_create(budget, cap)),
@@ -125,10 +110,9 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
         group_grouped_slots: |g, set, n, keys| {
             rs_out(|| {
                 use sift_pg_agg_exec::spill::rows::GroupHashes;
-                let keys = c_slice(keys.cast(), (&*(*g).spec).keys.len());
-                Ok(match driver::batch::grouped_slots_inner(&mut *g, &mut *set, n, keys)? {
-                    GroupHashes::Inline => (*g).hash.as_ptr(),
-                    GroupHashes::Wide => (*g).wb.hash,
+                Ok(match driver::batch::grouped_slots_inner(g, set, n, keys)? {
+                    GroupHashes::Inline => g.hash.as_ptr(),
+                    GroupHashes::Wide => g.wb.hash,
                 })
             })
         },
@@ -149,9 +133,7 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
         #[cfg(feature = "host-pg")]
         sift_agg_group_next: crate::agg::plan::group::node::sift_agg_group_next,
         #[cfg(feature = "host-pg")]
-        sift_agg_group_scan_sink: |a0, a1, a2| {
-            rs_void(|| driver::group_scan_sink_run(&mut *a0, a1, PgRef::from_raw(a2.cast())))
-        },
+        sift_agg_group_scan_sink: |a0, a1, a2| rs_void(|| driver::group_scan_sink_run(a0, a1, a2)),
         #[cfg(feature = "host-pg")]
         sift_agg_group_update: crate::agg::plan::group::node::sift_agg_group_update,
         #[cfg(feature = "host-pg")]

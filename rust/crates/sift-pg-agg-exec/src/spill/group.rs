@@ -514,7 +514,7 @@ pub(crate) fn recycle_sets(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftE
             if set.nk == 0 {
                 opt_slice_mut(set.plain.cast::<u8>(), (naggs.max(1) as usize) * SIZEOF_AGG_ACC).fill(0);
             } else {
-                crate::hash::table::sift_ht_clear(&raw mut set.ht);
+                crate::hash::table::sift_ht_clear(&mut set.ht);
             }
             set.plain_row = false;
             set.emitted = false;

@@ -75,26 +75,24 @@ crate::pg_safe_fns! {
         budget_update(eb, SIFT_AMEM_DIST, &mut g.tracked_dist, cur);
     };
 }
-pub unsafe fn sift_agg_group_spill_stats(g: &CSiftAggGroup, puts: *mut u64, bytes: *mut u64) {
-    unsafe {
-        let (mut p, mut b) = (g.dist_spill_puts, g.dist_spill_bytes);
-        for set in g.sets() {
-            if let Some(dist) = &set.dstate.dist {
-                let st = dist.counter().stats();
-                p += st.spilled_records;
-                b += st.spilled_bytes;
-            }
-            let sp = set.spill.cast_const();
-            if !sp.is_null() {
-                let sp = &*sp.cast::<sift_abi::handles::SiftGroupSpill>();
-                p += u64::from(sift_gspill_puts(sp));
-                b += sift_gspill_bytes(sp);
-            }
+pub fn sift_agg_group_spill_stats(g: &CSiftAggGroup, puts: &mut u64, bytes: &mut u64) {
+    let (mut p, mut b) = (g.dist_spill_puts, g.dist_spill_bytes);
+    for set in g.sets() {
+        if let Some(dist) = &set.dstate.dist {
+            let st = dist.counter().stats();
+            p += st.spilled_records;
+            b += st.spilled_bytes;
         }
-        *puts = p;
-        *bytes = b;
-        group_rows_stats(g, &mut *puts, &mut *bytes);
+        let sp = set.spill.cast_const();
+        if !sp.is_null() {
+            let sp = unsafe { &*sp.cast::<sift_abi::handles::SiftGroupSpill>() };
+            p += u64::from(sift_gspill_puts(sp));
+            b += sift_gspill_bytes(sp);
+        }
     }
+    *puts = p;
+    *bytes = b;
+    group_rows_stats(g, puts, bytes);
 }
 crate::pg_safe_fns! {
     pub sift_agg_group_spill_parts(g: &CSiftAggGroup) -> u64 => {

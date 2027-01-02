@@ -319,8 +319,8 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
     }
 }
 #[inline]
-unsafe fn set_adapt_op_disabled(op: *mut CSiftAdaptOp, disabled: bool) {
-    if let Some(o) = unsafe { op.as_mut() } {
+fn set_adapt_op_disabled(op: Option<&mut CSiftAdaptOp>, disabled: bool) {
+    if let Some(o) = op {
         o.disabled = disabled;
     }
 }
@@ -359,7 +359,7 @@ pub unsafe extern "C" fn sift_sip_probe_vec_adapt(
             warmup_batches: SIP_ADAPT_WARMUP_BATCHES,
             disable_hit_rate: SIP_DISABLE_HIT_RATE,
         }) {
-            set_adapt_op_disabled(st.op, true);
+            set_adapt_op_disabled(st.op.as_mut(), true);
         }
         left
     }
@@ -379,6 +379,6 @@ pub unsafe extern "C" fn sift_sip_adapt_granule_end(ps: *mut CSiftSipProbeState)
         reenable_hit_rate: SIP_REENABLE_HIT_RATE,
         reprobe_granules: SIP_REPROBE_GRANULES,
     }) {
-        unsafe { set_adapt_op_disabled(st.op, false) };
+        set_adapt_op_disabled(unsafe { st.op.as_mut() }, false);
     }
 }

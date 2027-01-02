@@ -479,15 +479,12 @@ pub unsafe extern "C" fn sift_ht_destroy(ht: *mut CSiftSaltedHT) {
         crate::host::sift_mem_release_os(bytes as usize);
     }
 }
-pub unsafe fn sift_ht_clear(ht: *mut CSiftSaltedHT) {
-    unsafe {
-        let t = &mut *ht;
-        ht_free_sets(t);
-        ht_new_gen(t);
-        t.ctrl_mut().fill(0);
-        (t.count, t.ext_used) = (0, 0);
-        ht_arena_clear(t);
-    }
+pub fn sift_ht_clear(t: &mut CSiftSaltedHT) {
+    ht_free_sets(t);
+    ht_new_gen(t);
+    t.ctrl_mut().fill(0);
+    (t.count, t.ext_used) = (0, 0);
+    ht_arena_clear(t);
 }
 crate::pg_safe_fns! {
     pub(crate) shrink_to(t: &mut CSiftSaltedHT, min_slots: u32) -> Result<(), SiftError> => {

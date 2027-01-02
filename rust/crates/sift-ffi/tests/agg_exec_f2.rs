@@ -385,7 +385,7 @@ fn group_lock_rows_and_compact() {
     let mask = [0b1111u64];
     let mut out = [0u64];
     // SAFETY: valid pointers.
-    let kept = unsafe { sift_lock_set_rows(&ls, &k0, mask.as_ptr(), 4, out.as_mut_ptr()) };
+    let kept = sift_lock_set_rows(&ls, &k0, &mask, 4, &mut out);
     assert_eq!(kept, 2);
     assert_eq!(out[0], 0b1010);
 
@@ -393,7 +393,7 @@ fn group_lock_rows_and_compact() {
     let mut sel = [0u16, 1, 2, 3];
     let mut slots = [ptr::null_mut(), &mut dummy, ptr::null_mut(), &mut dummy];
     // SAFETY: valid slices of length 4.
-    let m = unsafe { sift_lock_compact(sel.as_mut_ptr(), slots.as_mut_ptr(), 4) };
+    let m = sift_lock_compact(&mut sel, &mut slots);
     assert_eq!(m, 2);
     assert_eq!(&sel[..2], &[1, 3]);
 }
@@ -405,7 +405,7 @@ fn ht_fused_radix_dedup_and_drain() {
     assert!(!fd.is_null());
     // SAFETY: `fd` is valid.
     unsafe {
-        assert!(sift_fused_bytes(fd) > 0);
+        assert!(sift_fused_bytes(fd.as_ref()) > 0);
         assert!(sift_fused_add(fd, 1, 100, 0b01).unwrap());
         assert!(sift_fused_add(fd, 1, 100, 0b10).unwrap());
         let gids = [1u32, 2, 2];

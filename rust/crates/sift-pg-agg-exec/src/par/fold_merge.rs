@@ -238,7 +238,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                             }
                         }
                     }
-                    sift_ht_clear(&raw mut (*set_ptr).ht);
+                    sift_ht_clear(&mut (*set_ptr).ht);
                     if ((*set_ptr).ht.bytes() as u64) >= sift_agg_par_share((*e_ptr).hdr)
                         && (*set_ptr).ht.capacity() > SIFT_HT_MIN_SLOTS
                     {

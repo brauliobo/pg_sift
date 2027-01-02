@@ -138,7 +138,8 @@ pub fn par_keys_of(spec: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, sh: &mut
 }
 pub fn par_nonnull_flags(l: &CParLoad, cv: &CColView, sc: &mut CSiftArena, err: &mut CSiftErr) -> *mut u64 {
     unsafe {
-        let fl = par_rows_array(sc, l.nact, 8, err).cast::<u64>();
+        let fl =
+            par_rows_array(sc, l.nact, 8, sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_mut(err))).cast::<u64>();
         if !fl.is_null() {
             let nw = (l.n as usize).div_ceil(64);
             let act = crate::guard::opt_slice(l.active, nw);
@@ -226,8 +227,9 @@ pub fn par_fill_sum_pair(
 ) -> Option<(*mut u64, *mut u64)> {
     unsafe {
         let nact = ld.nact;
-        let sm = par_rows_array(sc, nact, 8, err).cast::<u64>();
-        let ct = par_rows_array(sc, nact, 8, err).cast::<u64>();
+        let err_ref = sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_mut(err));
+        let sm = par_rows_array(sc, nact, 8, err_ref).cast::<u64>();
+        let ct = par_rows_array(sc, nact, 8, err_ref).cast::<u64>();
         if sm.is_null() || ct.is_null() {
             return None;
         }

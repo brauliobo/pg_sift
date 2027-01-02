@@ -155,8 +155,11 @@ impl<'a> AggScanRun<'a> {
             let st = agg_state_tail(self.0.as_ptr().cast());
             if (*st.spec).text_indexoid != 0 {
                 let snap = u64_p::<c_void>(css_info(self.0)[6]);
+                let heap = sift_pg_base::pg::planner::live((*st.sources).heap)?;
+                let snap = sift_pg_base::pg::planner::live(snap.cast::<sift_abi::HostSnap>())?;
                 Ok(PgRef::from_raw(
-                    c_try(|| sift_agg_text_open(st.spec, (*st.sources).heap, snap.cast(), mcxt_cur().cast()))?.cast(),
+                    sift_agg_text_open(&*st.spec, heap, snap, sift_pg_base::pg::McxtRef::from_raw(mcxt_cur().cast()))?
+                        .cast(),
                 ))
             } else {
                 Ok(None)

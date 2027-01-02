@@ -126,12 +126,11 @@ pub unsafe extern "C" fn sift_agg_inset_filter(
     };
     inset_filter_bitmap(set.vmin, set.vmax, set.has_empty, vals, bloom, table, valid, d32, d64, out_s, left)
 }
-pub unsafe fn sift_rs_agg_inset_sort_dedup(vals: *mut i64, len: i32) -> i32 {
-    if len <= 1 || vals.is_null() {
-        return len.max(0);
+pub fn sift_rs_agg_inset_sort_dedup(vals: &mut [i64]) -> i32 {
+    if vals.len() <= 1 {
+        return vals.len() as i32;
     }
-    let s = unsafe { crate::guard::opt_slice_mut(vals, len.max(0) as usize) };
-    inset_sort_dedup(s) as i32
+    inset_sort_dedup(vals) as i32
 }
 pub fn sift_rs_agg_inset_types_ok(arr_elem: u32, vartype: u32) -> bool {
     inset_types_ok(arr_elem, vartype)

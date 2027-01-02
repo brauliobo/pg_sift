@@ -439,7 +439,7 @@ crate::pg_safe_fns! {
                     }));
                     break 'done;
                 }
-                let avail = avail_dist_budget(g, sift_fused_bytes(fd.cast()));
+                let avail = avail_dist_budget(g, sift_fused_bytes(fd.cast::<crate::hash::fused::CSiftFusedDistinct>().as_ref()));
                 if let Err(e) =
                     crate::leaf::dist_tiered::dt_fused_finish_one(g, set_index, f as i32, &mut by_gid, avail)
                 {
@@ -521,7 +521,7 @@ pub fn group_dist_tiered_live_bytes(g: &CSiftAggGroup, set: &CAggSet) -> u64 {
         let ds = &set.dstate;
         crate::group::dist_ops::sum_ptr_table_bytes(ds.tiered.cast(), nd, sift_tiered_bytes) + {
             unsafe fn fused_bytes_void(p: *const c_void) -> u64 {
-                unsafe { sift_fused_bytes(p.cast()) }
+                sift_fused_bytes(unsafe { p.cast::<crate::hash::fused::CSiftFusedDistinct>().as_ref() })
             }
             crate::group::dist_ops::sum_ptr_table_bytes(ds.fused.cast(), nf, fused_bytes_void)
         }

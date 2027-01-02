@@ -254,7 +254,7 @@ pub unsafe fn sift_radix_local_dist_add(l: &mut CSiftRadixLocal<'_>, s: *mut CSi
                 drop(_old_mcxt);
                 *setp = r?.cast();
             }
-            let added = c_try(|| sift_dist_add((*setp).cast(), v))?;
+            let added = c_try(|| sift_dist_add(&mut *(*setp).cast(), v))?;
             l.dist_elems = l.dist_elems.wrapping_add(u32::from(added));
             Ok(())
         });

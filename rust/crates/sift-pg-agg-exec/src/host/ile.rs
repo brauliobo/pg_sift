@@ -26,7 +26,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_index_col(ii: *const sift_abi::HostIndexOptInfo, a: i16) -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_text_chunk(arg: *mut core::ffi::c_void, bridge: *mut *const sift_abi::handles::SiftTidBridge) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_text_open(spec: *const crate::abi::spec::CSiftAggSpec, heap: *mut sift_abi::HostRel, snap: *mut sift_abi::HostSnap, parent: *mut sift_abi::HostMemCtx) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_text_open(spec: &crate::abi::spec::CSiftAggSpec, heap: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostRel>, snap: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostSnap>, parent: sift_pg_base::pg::McxtRef<'_>) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_planned_qual_may_raise(root: *mut sift_abi::HostPlannerInfo, n: *mut sift_abi::PgNode) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_node_alone(n: *mut sift_abi::PgNode) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_node_has_exec_param(n: *const sift_abi::PgNode) -> bool;
@@ -34,7 +34,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_node_may_raise(n: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::Node>>) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_node_quiet(n: *mut sift_abi::PgNode) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_planned_expr_may_raise(root: *mut sift_abi::HostPlannerInfo, n: *mut sift_abi::PgNode) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_var_nonnull(root: *mut sift_abi::HostPlannerInfo, rel: *const sift_abi::HostRel, v: *const sift_pg_base::sys::pg::Var) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_var_nonnull(root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>, rel: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>>, v: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::Var>>) -> Result<bool, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_force_price(p: *mut Path);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_input_holds(inp: *const crate::shared::f1_abi_src::SiftAggInputC, att: core::ffi::c_int, cls: u32) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] safe_raw fn sift_agg_rel_card_view(reloid: u32, is_table: bool) -> *const SiftCardStatsView;

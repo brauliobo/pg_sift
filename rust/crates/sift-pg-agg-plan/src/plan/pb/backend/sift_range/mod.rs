@@ -211,7 +211,7 @@ pub fn type_features(expr: NodeOpt<'_>, type_id: u64) -> Result<TypeFeaturesResu
     let dk = u64::from(sift_dkey_datum_type(ty as u32));
     let av = u64::from(crate::plan::host::inlines::sift_agg_arg_val_type(ty));
     let pa = match expr {
-        Some(expr) => u64::from(unsafe { sift_agg_path_avg_needs_check(expr.as_ptr().cast()) }),
+        Some(expr) => u64::from(sift_agg_path_avg_needs_check(Some(unsafe { &*expr.as_ptr().cast() }))),
         None => 0,
     };
     Ok(TypeFeaturesResult { class: cls, flags: dk | (av << 1) | (pa << 2) })

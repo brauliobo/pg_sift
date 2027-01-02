@@ -16,6 +16,7 @@ use sift_abi::agg::SIFT_STR_NULL;
 use sift_agg_exec::par::threads_pack::{
     pack_dist_i64_active, pack_fsum_active, pack_minmax_active, pack_rows_i64_key, pack_rows_tids, pack_wide_sum_hi,
 };
+use sift_pg_base::pg::borrow::PgRef;
 const PAR_SIGN_FLIP: u64 = 1u64 << 63;
 use crate::host::sift_pin_slot_job;
 #[inline]
@@ -36,7 +37,7 @@ fn load_granule_knulls(
         }
         let mut kn = ptr::null_mut();
         if want_knulls {
-            kn = par_rows_array(sc, ld.nact, 8, err).cast::<u64>();
+            kn = par_rows_array(&mut *sc, ld.nact, 8, PgRef::from_raw(err)).cast::<u64>();
             if kn.is_null() {
                 return None;
             }
@@ -132,14 +133,15 @@ pub fn sift_rs_par_grp_fill(
         }
         for j in 0..(shape.nk.max(0) as usize) {
             if ((shape.gs.strs >> j) & 1) != 0 {
-                let s = par_rows_array(sc, nact, size_of::<CSiftStrRef>(), err).cast::<CSiftStrRef>();
+                let s = par_rows_array(&mut *sc, nact, size_of::<CSiftStrRef>(), PgRef::from_raw(err))
+                    .cast::<CSiftStrRef>();
                 if s.is_null() {
                     return false;
                 }
                 fill_strs_impl(&shape.key_src[j], &ld, crate::guard::opt_slice_mut(s.cast(), nact as usize), true);
                 o.str_vals[j] = s;
             } else {
-                let k = par_rows_array(sc, nact, 8, err).cast::<u64>();
+                let k = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast::<u64>();
                 if k.is_null() {
                     return false;
                 }
@@ -154,7 +156,7 @@ pub fn sift_rs_par_grp_fill(
                 )
                 .is_none()
                 {
-                    return par_serial(sift_pg_base::pg::borrow::PgRef::from_raw(err), c"a key with no value");
+                    return par_serial(PgRef::from_raw(err), c"a key with no value");
                 }
                 o.key[j] = k;
             }
@@ -170,10 +172,7 @@ pub fn sift_rs_par_grp_fill(
                 (!kn.is_null()).then(|| crate::guard::opt_slice(kn, nact as usize)),
             )
         {
-            return par_serial(
-                sift_pg_base::pg::borrow::PgRef::from_raw(err),
-                c"a first key out of the range of the keys elided",
-            );
+            return par_serial(PgRef::from_raw(err), c"a first key out of the range of the keys elided");
         }
         let aggs = &*spec.calls;
         let nw = (ld.n as usize).div_ceil(64);
@@ -193,7 +192,7 @@ pub fn sift_rs_par_grp_fill(
                 let cv = &*ld.cv.add(shape.sum_src[m].at as usize);
                 let mut ws = [ptr::null_mut::<u64>(); 4];
                 for (k, wslot) in ws.iter_mut().enumerate() {
-                    *wslot = par_rows_array(sc, nact, 8, err).cast::<u64>();
+                    *wslot = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast::<u64>();
                     if wslot.is_null() {
                         return false;
                     }
@@ -217,7 +216,7 @@ pub fn sift_rs_par_grp_fill(
                 };
                 o.arg[m] = sm;
                 if ((shape.gs.wide_sums >> m) & 1) != 0 {
-                    let hi = par_rows_array(sc, nact, 8, err).cast::<u64>();
+                    let hi = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast::<u64>();
                     if hi.is_null() {
                         return false;
                     }
@@ -234,8 +233,8 @@ pub fn sift_rs_par_grp_fill(
                 }
             } else {
                 let cv = &*ld.cv.add(shape.sum_src[m].at as usize);
-                let hs = par_rows_array(sc, nact, 8, err).cast::<u64>();
-                let vl = par_rows_array(sc, nact, 8, err).cast::<u64>();
+                let hs = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast::<u64>();
+                let vl = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast::<u64>();
                 if hs.is_null() || vl.is_null() {
                     return false;
                 }
@@ -279,7 +278,7 @@ pub fn sift_rs_par_dist_fill(
         let mut wd = 0usize;
         for i in 0..(shape.nk.max(0) as usize) {
             let elem_sz = if shape.ktext[i] { size_of::<CSiftStrRef>() } else { 8 };
-            let buf = par_rows_array(sc, nact, elem_sz, err);
+            let buf = par_rows_array(&mut *sc, nact, elem_sz, PgRef::from_raw(err));
             if buf.is_null() {
                 return false;
             }
@@ -296,16 +295,10 @@ pub fn sift_rs_par_dist_fill(
                     i as u32,
                     None,
                 ) else {
-                    return par_serial(
-                        sift_pg_base::pg::borrow::PgRef::from_raw(err),
-                        c"a timestamp with no field to extract",
-                    );
+                    return par_serial(PgRef::from_raw(err), c"a timestamp with no field to extract");
                 };
                 if sn && kn.is_null() {
-                    return par_serial(
-                        sift_pg_base::pg::borrow::PgRef::from_raw(err),
-                        c"a NULL integer key when max key slots are full",
-                    );
+                    return par_serial(PgRef::from_raw(err), c"a NULL integer key when max key slots are full");
                 }
                 out.key[wd] = buf.cast();
                 wd += 1;
@@ -336,7 +329,8 @@ pub fn sift_rs_par_dist_fill(
         }
         for k in 0..(shape.ds.nmm as usize) {
             let cv = &*ld.cv.add(shape.mm_at[k] as usize);
-            let s = par_rows_array(sc, nact, size_of::<CSiftStrRef>(), err).cast::<CSiftStrRef>();
+            let s =
+                par_rows_array(&mut *sc, nact, size_of::<CSiftStrRef>(), PgRef::from_raw(err)).cast::<CSiftStrRef>();
             if s.is_null() {
                 return false;
             }
@@ -346,15 +340,16 @@ pub fn sift_rs_par_dist_fill(
         if !shape.ds.novalue {
             let cv = &*ld.cv.add(shape.val_at as usize);
             if shape.ds.vstr {
-                let s = par_rows_array(sc, nact, size_of::<CSiftStrRef>(), err).cast::<CSiftStrRef>();
+                let s = par_rows_array(&mut *sc, nact, size_of::<CSiftStrRef>(), PgRef::from_raw(err))
+                    .cast::<CSiftStrRef>();
                 if s.is_null() {
                     return false;
                 }
                 pack_active_str_col(&ld, cv, sift_pg_base::guard::opt_slice_mut(s, nact as usize));
                 out.vstr = s;
             } else {
-                let v = par_rows_array(sc, nact, 8, err).cast::<u64>();
-                let nl = par_rows_array(sc, nact, 1, err).cast::<u8>();
+                let v = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast::<u64>();
+                let nl = par_rows_array(&mut *sc, nact, 1, PgRef::from_raw(err)).cast::<u8>();
                 if v.is_null() || nl.is_null() {
                     return false;
                 }
@@ -394,7 +389,7 @@ pub fn sift_rs_par_rows_fill(
             return true;
         }
         let nact = ld.nact;
-        let tid = par_rows_array(sc, nact, 8, err).cast::<u64>();
+        let tid = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast::<u64>();
         if tid.is_null() {
             return false;
         }
@@ -403,13 +398,13 @@ pub fn sift_rs_par_rows_fill(
         let mut str_ptrs = [ptr::null_mut::<CSiftStrRef>(); SIFT_PAR_ROWS_MAX_KEYS];
         for j in 0..nk {
             if shape.rs.is_str[j] {
-                str_ptrs[j] = par_rows_array(sc, nact, size_of::<CSiftStrRef>(), err).cast();
+                str_ptrs[j] = par_rows_array(&mut *sc, nact, size_of::<CSiftStrRef>(), PgRef::from_raw(err)).cast();
                 if str_ptrs[j].is_null() {
                     return false;
                 }
             } else {
-                key_ptrs[j] = par_rows_array(sc, nact, 8, err).cast();
-                nul_ptrs[j] = par_rows_array(sc, nact, 1, err).cast();
+                key_ptrs[j] = par_rows_array(&mut *sc, nact, 8, PgRef::from_raw(err)).cast();
+                nul_ptrs[j] = par_rows_array(&mut *sc, nact, 1, PgRef::from_raw(err)).cast();
                 if key_ptrs[j].is_null() || nul_ptrs[j].is_null() {
                     return false;
                 }

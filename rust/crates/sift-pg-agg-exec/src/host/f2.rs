@@ -2,7 +2,7 @@
 use sift_abi::handles::{SiftArena, SiftErr, SiftPinSlot, SiftPinWin, SiftStrMemo};
 crate::agg_exec_hooks! {
     f2: F2Hooks;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_pgexpr_item(s: *const crate::abi::spec::CSiftAggSpec, d: *const crate::vexpr::expr_str::CSiftAggDerive, out: *mut crate::shared::f2::preagg::CSiftAggPgItem);
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_pgexpr_item(s: &crate::abi::spec::CSiftAggSpec, d: &crate::vexpr::expr_str::CSiftAggDerive, out: &mut crate::shared::f2::preagg::CSiftAggPgItem);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_pg_map_single_key_bridge_spec(spec: *const crate::abi::spec::CSiftAggSpec, heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel) -> Result<*const crate::abi::spec::CSiftAggSpec, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe] safe_raw fn sift_pin_slot_view_a(sl: &SiftPinSlot, a: &SiftArena, err: &SiftErr, memo: &SiftStrMemo, leaf: core::ffi::c_int, codes: bool, rows: Option<&[u16]>, out: &mut core::mem::MaybeUninit<crate::par::derive::CColView>) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_pin_slot_filter_a(sl: *const SiftPinSlot, a: *mut SiftArena, err: *mut SiftErr, memo: *mut SiftStrMemo, active: *mut u64, nactive: *mut u32) -> bool;

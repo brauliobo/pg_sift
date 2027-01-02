@@ -229,13 +229,13 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
                 let (rti, cx) = ((*st.spec).rti, st.cx);
                 if !c_try(|| {
                     sift_agg_split_quals(
-                        cx.cast(),
-                        ptr::null_mut(),
-                        st.quals,
+                        PgRef::from_raw(cx.cast()),
+                        None,
+                        PgListRef::from_raw(st.quals.cast()),
                         rti,
-                        params.cast(),
-                        (&raw mut inp).cast(),
-                        (&raw mut quals).cast(),
+                        PgRef::from_raw(params.cast()),
+                        PgRef::from_raw((&raw mut inp).cast()),
+                        PgRef::from_raw((&raw mut quals).cast()),
                     )
                 })? {
                     return Ok(false);
@@ -283,7 +283,12 @@ fn window_start(st: &mut WindowState, estate: PgRef<'_, PgExecutorState>) -> Res
             let raw_src = c_try(|| sift_agg_rel_open(estate.as_ptr(), (&raw const open_in).cast(), qm.cast(), sorted))?;
             let cx = st.cx;
             st.src = c_try(|| {
-                sift_agg_source_over_quals(cx.cast(), raw_src, (&raw const open_in).cast(), (&raw const quals).cast())
+                sift_agg_source_over_quals(
+                    PgRef::from_raw(cx.cast()),
+                    PgRef::from_raw(raw_src.cast()),
+                    &*(&raw const open_in).cast(),
+                    PgRef::from_raw((&raw const quals).cast()),
+                )
             })?
             .cast();
             if (*st.spec).regroup {

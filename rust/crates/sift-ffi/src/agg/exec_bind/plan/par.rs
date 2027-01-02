@@ -1,13 +1,11 @@
 use sift_pg_agg_exec::host::PlanParHooks;
 #[cfg(feature = "host-pg")]
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRefOpt;
 pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     par_arena_full: crate::agg::plan::par::compute::par_arena_full,
     #[cfg(feature = "host-pg")]
-    par_rows_array: |a0, a1, a2, a3| unsafe {
-        crate::agg::plan::par::compute::par_rows_array(&mut *a0, a1, a2, PgRef::from_raw(a3)).as_ptr().cast()
-    },
+    par_rows_array: |a0, a1, a2, a3| crate::agg::plan::par::compute::par_rows_array(a0, a1, a2, a3).as_ptr().cast(),
     #[cfg(feature = "host-pg")]
     par_serial: crate::agg::plan::par::compute::par_serial,
     #[cfg(feature = "host-pg")]
@@ -198,17 +196,17 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_par_total_cost: crate::agg::plan::par::path_cost::sift_rs_par_total_cost,
     #[cfg(feature = "host-pg")]
-    sift_rs_dist_fill_value: |rec, rlen, flags, slot, hash, value, mask, prefix, plen| {
+    sift_rs_dist_fill_value: |rec, flags, slot, hash, value, mask, prefix| {
         crate::agg::plan::par::radix::sift_rs_dist_fill_value(crate::agg::plan::par::radix::SiftRsDistFillValueArgs {
-            rec,
-            rlen,
+            rec: rec.as_mut_ptr().cast(),
+            rlen: rec.len() as u32,
             flags,
             slot,
             hash,
             value,
             mask,
-            prefix,
-            plen,
+            prefix: if prefix.is_empty() { core::ptr::null() } else { prefix.as_ptr() },
+            plen: prefix.len() as u32,
         })
     },
     #[cfg(feature = "host-pg")]

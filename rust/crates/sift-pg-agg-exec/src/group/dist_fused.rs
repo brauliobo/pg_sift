@@ -63,7 +63,7 @@ crate::pg_safe_fns! {
         let ds = &(*set).dstate;
         let fd_slot = ds.fused.add(f as usize);
         let moved = ds.fused_moved.add(f as usize);
-        let self_bytes = if !(*fd_slot).is_null() { sift_fused_bytes((*fd_slot).cast()) } else { 0 };
+        let self_bytes = sift_fused_bytes((*fd_slot).cast::<crate::hash::fused::CSiftFusedDistinct>().as_ref());
         let avail = avail_dist_budget(g, self_bytes);
         if (*fd_slot).is_null() {
             if avail < 4096 {
