@@ -270,14 +270,16 @@ pub(in crate::cube) fn sift_f2a_refresh_compact_rebuild(
         if !mat.is_null() {
             st = st.and(crate::f2::cube::pairmap::sift_rs_f2a_spm_free(mat));
         }
+        #[cfg(feature = "testing")]
         if st.is_ok() {
-            {
-                crate::f2::cube::abi::pg::cube_reads::sift_pg_cube_read_internal_rebuild(
-                    stats.map_or(ptr::null_mut(), |s| ptr::from_mut(s).cast()),
-                    reason.as_ptr().cast_mut().cast(),
-                )
-            };
+            if let Some(s) = stats {
+                let s = &mut *ptr::from_mut(s).cast::<crate::scope::store::stats_test::CScopeBuildStatsIn>();
+                s.internal_full_rebuilds += 1;
+                s.internal_rebuild_reason = reason.as_ptr();
+            }
         }
+        #[cfg(not(feature = "testing"))]
+        let _ = (stats, reason);
         st
     }
 }

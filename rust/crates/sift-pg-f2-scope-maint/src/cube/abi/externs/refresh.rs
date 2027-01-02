@@ -4,7 +4,6 @@ use core::ptr;
 use sift_pg_base::pg::{McxtOps, McxtRef, xact};
 
 use crate::cube::abi::*;
-use crate::f2::cube::abi::pg::cube_reads;
 use crate::host::{
     sift_mem_end, sift_mem_init_sub, sift_mem_shared_pressure, sift_mem_used, sift_progress_build_phase,
     sift_progress_build_rows,
@@ -180,10 +179,12 @@ pub fn sift_f2a_bld_progress_rows(rows: u64) {
 
 #[inline]
 pub fn sift_f2a_bld_scope_pool_inline_limit() -> u64 {
+    // SAFETY: `sift_host_limit_get` reads a testing override or returns the default.
     unsafe {
-        let mut a_value0: u64 = Default::default();
-        cube_reads::sift_pg_cube_read_limit(&raw mut a_value0);
-        a_value0
+        sift_pg_base::c::sift_host_limit_get(
+            c"scope_pool_inline".as_ptr(),
+            crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE as i64,
+        ) as u64
     }
 }
 #[inline]

@@ -322,18 +322,6 @@ typedef struct SiftScopeProjEmTestStats
 } SiftScopeProjEmTestStats;
 extern SiftScopeProjEmTestStats sift_f2_scope_proj_em_stats;
 #endif
-#define SIFT_EM_MIN_BUDGET ((Size) (64 * 1024))
-#ifdef SIFT_TESTING
-static inline void
-sift_scope_internal_rebuild(SiftScopeBuildStats *stats, const char *reason)
-{
-	if (stats)
-	{
-		stats->internal_full_rebuilds++;
-		stats->internal_rebuild_reason = reason;
-	}
-}
-#endif
 typedef struct EmKey
 {
 	int64		entity_id;

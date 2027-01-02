@@ -2,7 +2,6 @@ use super::evict::spill_codec;
 use super::{palloc_in, pfree};
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::cube::abi::SectionRead;
-use crate::cube::abi::pg::cube_reads;
 use crate::cube::abi::sift_f2a_phase_visit_spill;
 use crate::cube::out::ScopeOut;
 use crate::f2::consts::SIFT_SCOPE_SPILL_SLOTS;
@@ -177,9 +176,12 @@ impl<F: Borrow<SpillFile>> Spill<F> {
     /// # Safety
     /// `mcxt` outlives the spill.
     pub(crate) fn for_file(file: F, mcxt: &HostMemCtx) -> Self {
-        let mut block = 0;
+        // SAFETY: `sift_host_limit_get` reads a testing override or returns the default; `mcxt` outlives the spill.
         unsafe {
-            cube_reads::sift_pg_cube_read_spill_block(&raw mut block);
+            let block = sift_pg_base::c::sift_host_limit_get(
+                c"scope_spill_blk".as_ptr(),
+                crate::f2::consts::SIFT_SCOPE_SPILL_BLK as i64,
+            ) as u32;
             Self::new(Some(file), mcxt.as_ptr(), c"scope summary", block, 2)
         }
     }

@@ -235,12 +235,6 @@ typedef struct SiftMemTracker
 } SiftMemTracker;
 extern Size sift_mem_par_budget(SiftBudgetClass cls, int nparticipants, int noperators);
 extern Size sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators);
-static inline Size
-sift_mem_pool_cap(Size budget, uint32 nshares)
-{
-	const Size	share = budget / Max(nshares, 1U);
-	return Max((Size) BLCKSZ, Min(share, SIFT_MEM_POOL_MAX_INLINE));
-}
 extern void sift_mem_init_sub(SiftMemTracker *t, const char *name, MemoryContext cx, bool owns_cx, Size slice_bytes);
 extern void sift_mem_rebase(SiftMemTracker *t);
 extern void sift_mem_end(SiftMemTracker *t);

@@ -110,6 +110,16 @@ pub extern "C" fn sift_api_close(r: Option<&mut CApiRel>, lock: c_int) {
         q_sql::sql_api_close(r, lock);
     }
 }
+pub fn with_api_rel(
+    relid: u32,
+    lock: c_int,
+    f: &mut dyn FnMut(&HostRel, u32, u16) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    let mut r = op_sql::sql_api_open(relid, lock)?;
+    let res = f(r.relation(), r.am, r.peek.major);
+    q_sql::sql_api_close(&mut r, lock);
+    res
+}
 pub(super) fn check_desc_inner(
     desc: &sift_abi::PgTupleDesc,
     types: &[u32],

@@ -65,9 +65,6 @@ extern "C" fn sift_host_codec_context() -> *mut HostMemCtx {
     core::ptr::null_mut()
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn sift_pg_cube_read_f2a_phase_visit(_phase: u32) {}
-
 struct Stored<'a>(Vec<u8>, &'a Cell<u32>);
 
 impl SectionRead for Stored<'_> {

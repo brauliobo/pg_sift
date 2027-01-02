@@ -90,6 +90,20 @@ fn record_phase_visit(which: usize) {
         out
     });
     if let Some(&rid) = map.get(which).filter(|&&rid| rid < 4096) {
+        inc_resource_visit(rid);
+    }
+}
+#[cfg(feature = "testing")]
+pub fn resolve_resource_id(phase: &[u8], id: &[u8]) -> Option<usize> {
+    let ps = phases();
+    resources().iter().position(|r| {
+        r.id.get().is_some_and(|rid| rid.to_bytes() == id)
+            && ps.get(r.phase as usize).and_then(|p| p.id.get()).is_some_and(|pid| pid.to_bytes() == phase)
+    })
+}
+#[cfg(feature = "testing")]
+pub fn inc_resource_visit(rid: usize) {
+    if rid < 4096 {
         // SAFETY: only this backend counts its visits.
         unsafe {
             let visits = &mut crate::crt::host::pg_syms::sift_backend_visits[rid];

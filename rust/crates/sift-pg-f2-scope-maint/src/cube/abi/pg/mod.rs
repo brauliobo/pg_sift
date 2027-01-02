@@ -1,6 +1,3 @@
-use crate::cube::views::PartMap;
-pub(crate) mod cube;
-pub(crate) mod cube_reads;
 use crate::cube::abi::{
     KeyAccC, NodeRecC, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SiftBuildSpecSnapC,
     SiftCubeKeyPlanC, SiftEntityMonthAccC, SiftHomeSetC, SiftMaxHeapC, SiftMpostAccC, SiftPartContribWriterC,
@@ -10,6 +7,7 @@ use crate::cube::abi::{
 };
 use crate::cube::out::OutRef;
 use crate::cube::out::ScopeOut;
+use crate::cube::views::PartMap;
 use crate::f2::cube::palloc;
 use crate::host::sift_mem_budget_bytes;
 use core::ffi::{c_char, c_void};

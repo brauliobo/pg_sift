@@ -1,7 +1,6 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use crate::cube::abi::*;
 use crate::cube::out::ScopeOut;
-use crate::f2::cube::abi::pg::{cube, cube_reads};
 #[inline]
 pub fn sift_f2a_mpost_close_files(a: &mut SiftMpostAccC) {
     unsafe { super::cube_bld::close_sort_files(&mut *((&raw mut (*a).recs).cast())) };
@@ -63,10 +62,16 @@ pub fn sift_f2a_em_test_note_slot_cache_hit() {
 }
 #[inline]
 pub fn sift_f2a_em_default_pool_limit() -> u64 {
+    // SAFETY: `temp_file_limit` is a PostgreSQL GUC global; `sift_mem_par_budget` is safe.
     unsafe {
-        let mut a_value0: u64 = Default::default();
-        cube_reads::sift_pg_cube_read_scope_inline_pool_cap(&raw mut a_value0);
-        a_value0
+        if sift_pg_sys::pg::temp_file_limit == 0 {
+            crate::f2::consts::SIFT_MEM_POOL_MAX_INLINE
+        } else {
+            let pb = crate::host::sift_mem_par_budget(1, 1, 1) as u64;
+            let cap = (pb / 8).min(crate::f2::consts::SIFT_MEM_POOL_MAX_INLINE).max(sift_abi::pg::BLCKSZ as u64);
+            crate::cube::api_build::sift_scope_inline_pool_cap(cap)
+                .min(crate::f2::cube::common::SIFT_EMIT_STREAM_POOL_CAP)
+        }
     }
 }
 pub unsafe fn sift_f2a_scope_meta_fit(
@@ -99,14 +104,22 @@ pub unsafe fn sift_f2a_scope_meta_fit(
 }
 #[inline]
 pub fn sift_f2a_em_budget_limit(budget: usize) -> usize {
+    // SAFETY: `sift_host_limit_get` reads a testing override or returns the derived default.
     unsafe {
-        let mut a_value0: u64 = budget as u64;
-        cube_reads::sift_pg_cube_read_limit_or(&raw mut a_value0);
-        a_value0 as usize
+        sift_pg_base::c::sift_host_limit_get(c"scope_em_budget".as_ptr(), (budget.max(64 * 1024)) as i64) as usize
     }
 }
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_em_gate() -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_sift_f2_gate(err) });
+#[cfg(feature = "testing")]
+unsafe extern "C" {
+    fn sift_table_pg_gate(in_phase: i32, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+}
+pub fn sift_f2a_em_gate() -> Result<(), sift_host::SiftError> {
+    #[cfg(feature = "testing")]
+    {
+        // SAFETY: `sift_table_pg_gate` wraps `sift_test_phase_wait_id` in `SIFT_LEAF_TRY`.
+        crate::call_host_ptr(|err| unsafe { sift_table_pg_gate(24, err) })?;
+    }
+    Ok(())
 }
 #[inline]
 #[cfg(feature = "testing")]

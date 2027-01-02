@@ -347,9 +347,16 @@ c_safe fn sift_f2_pace_pay();
 rs_unsafe fn sift_f2_pull_stats(p: *const c_void) -> *const c_void;
 c_safe fn sift_f2_step_budget() -> u64;
 c_unsafe fn sift_f2_store_attr_leaves(s: *const c_void, att: c_int) -> c_int;
+rs_safe fn sift_with_api_rel(relid: u32, lock: c_int, f: &mut dyn FnMut(&HostRel, u32, u16) -> Result<(), sift_host::SiftError>) -> Result<(), sift_host::SiftError>;
+c_unsafe fn sift_api_check_desc(desc: *mut sift_abi::PgTupleDesc, types: *const u32, nmin: c_int, ncols: c_int);
 c_unsafe fn sift_horizon_read_guard(index: *mut HostRel) -> bool;
 c_unsafe fn sift_horizon_read_unguard(index: *mut HostRel, guarded: bool);
+c_unsafe fn sift_horizon_vacuum_read_begin(index: *mut HostRel);
 c_unsafe fn sift_horizon_vacuum_read_end(index: *mut HostRel);
+#[cfg(feature = "testing")]
+rs_safe fn sift_resolve_resource_id(phase: &[u8], id: &[u8]) -> Option<usize>;
+#[cfg(feature = "testing")]
+rs_safe fn sift_inc_resource_visit(rid: usize);
 rs_unsafe fn sift_horizon_vacuum_reading(index: &HostRel) -> Result<bool, sift_host::SiftError>;
 c_safe fn sift_maint_aux_workers(change: c_int);
 c_safe fn sift_maint_clear_job_err(rel: u32, kind: u32);

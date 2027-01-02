@@ -1,39 +1,76 @@
 use super::abi::SiftScopeMetaC;
-use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
-use crate::f2::cube::abi::pg::cube;
+use crate::f2::consts::{SIFT_SCOPEREF_ACTIVE, SIFT_SMETA_CLUSTERED, SIFT_SMETA_OPEN_LAZY_TOPK};
+use crate::scope::store::chunk::tree_types::CScopeChunkReader;
+use core::ffi::{CStr, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, TEXTOID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftManifestScopeRef;
-unsafe fn inspect_row(
-    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
-    rel: Option<&HostRel>,
-    base: *mut u8,
+use sift_host::SiftError;
+use sift_pg_base::pg::guard;
+use sift_pg_sys::pg::{
+    IndexGetRelation, Int16GetDatum, Int32GetDatum, PointerGetDatum, RelationGetRelationName, RelationGetRelid,
+    ReleaseSysCache, ReturnSetInfo, SearchSysCache1, SysCacheIdentifier, cstring_to_text, table_close, table_open,
+    tuplestore_putvalues,
+};
+
+const ACCESS_SHARE_LOCK: c_int = 1;
+const SIFT_API_BM25: u32 = 0;
+const SIFT_API_SCOPE: u32 = 5;
+const SIFT_API_PROJ: u32 = 3;
+const SIFT_API_PREAGG: u32 = 4;
+const SIFT_FORMAT2_MAJOR: u16 = 2;
+
+fn inspect_row(
+    rsi: &mut ReturnSetInfo,
+    rel: &HostRel,
+    base: Option<&HostRel>,
     sref: &SiftManifestScopeRef,
     section_sizes: bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
+    let mut m = MaybeUninit::<SiftScopeMetaC>::zeroed();
+    // SAFETY: `rel`, `rsi`, and `sref` are valid PostgreSQL values; `sift_scope_meta_close` runs on all paths.
     unsafe {
-        let mut m = MaybeUninit::<SiftScopeMetaC>::zeroed();
-        let mut a_value0: u64 = Default::default();
-        let mut a_value1: u64 = Default::default();
-        let mut a_value2: u64 = Default::default();
-        let mut a_flag0: bool = Default::default();
-        crate::call_host_ptr(|err| {
-            cube::sift_pg_cube_part_open(
-                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-                core::ptr::from_ref(sref).cast::<sift_abi::ffi::CSiftManifestScopeRef>().cast_mut(),
+        let (bytes, mm_blob_len, em_len, mm_null, opened) = guard(|| {
+            let part = crate::host::sift_part_open(rel.as_ptr(), sref.header_blk, sref.meta_gen, 0);
+            let ok = crate::scope::store::cow::api::sift_f2_scope_open_part(
+                rel.as_ptr(),
+                part.cast(),
                 m.as_mut_ptr().cast(),
-                &raw mut a_value0,
-                &raw mut a_value1,
-                &raw mut a_value2,
-                &raw mut a_flag0,
-                err,
-            )
+                SIFT_SMETA_OPEN_LAZY_TOPK,
+            );
+            if !ok {
+                return (0u64, 0u64, 0u64, false, false);
+            }
+            let meta = &*m.as_ptr();
+            let mut total = (*part).hdr().stream_bytes;
+            let (mut mm_blob, mut em_l, mut mm_n) = (0u64, 0u64, false);
+            if !meta.chunk_reader.is_null() {
+                let pk = &*meta.chunk_reader.cast::<CScopeChunkReader>();
+                mm_blob = pk.monthmap.blob_len;
+                em_l = pk.em_len;
+                mm_n = pk.cow.is_null() && meta.monthmap.len() > 0;
+                total = if !pk.cow.is_null() {
+                    (*pk.cow).len
+                } else if pk.nextents > 0 {
+                    (*pk.sec.cast::<crate::cube::abi::SiftScopeSectionC>()).len()
+                } else {
+                    total
+                };
+                for ext in sift_pg_base::guard::opt_slice(pk.extents, pk.nextents as usize) {
+                    total += ext.len;
+                }
+            }
+            (total, mm_blob, em_l, mm_n, true)
         })?;
-        let bytes = a_value0;
-        let mm_blob_len = a_value1;
-        let em_len = a_value2;
-        let mm_null = a_flag0;
+        if !opened {
+            let rname = CStr::from_ptr(RelationGetRelationName(rel.as_ptr().cast())).to_string_lossy();
+            return Err(SiftError::corrupt_index(format!(
+                "the summary of scope {} of \"{rname}\" is not readable",
+                sref.scope_ord
+            )));
+        }
         let mut topk_keys = 0i32;
         if !section_sizes {
             if let Err(e) = super::delta::patch::sift_rs_f2a_inspect_roots_with_ring(&*m.as_ptr(), &mut topk_keys) {
@@ -41,24 +78,169 @@ unsafe fn inspect_row(
                 return Err(e);
             }
         }
-        crate::call_host_ptr(|err| {
-            cube::sift_pg_cube_scope_specs(
-                rsi.cast(),
-                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-                base.cast(),
-                core::ptr::from_ref(sref).cast::<sift_abi::ffi::CSiftManifestScopeRef>().cast_mut(),
-                m.as_mut_ptr().cast(),
-                i64::from(topk_keys),
-                bytes,
-                mm_blob_len,
-                em_len,
-                section_sizes,
-                mm_null,
-                err,
-            )
-        })
+        Ok(guard(|| {
+            let meta = &*m.as_ptr();
+            if section_sizes {
+                let mut vals = [
+                    Int16GetDatum(sref.scope_ord as i16),
+                    meta.monthmap.len() as usize,
+                    mm_blob_len as usize,
+                    meta.entity_month.len() as usize,
+                    em_len as usize,
+                ];
+                let mut nulls = [false, false, mm_null, false, false];
+                tuplestore_putvalues(rsi.setResult, rsi.setDesc, vals.as_mut_ptr(), nulls.as_mut_ptr());
+            } else {
+                let specs = sift_pg_agg_plan::plan::pb::exports::sift_scope_specs(rel)
+                    .cast::<sift_pg_agg_plan::plan::fuse::scope::CScopeSpecsHead>();
+                let no_name = specs.is_null() || c_int::from(sref.scope_ord) >= (*specs).n;
+                let no_cur = match base {
+                    Some(b) => {
+                        !crate::scope::store::am_rt::sift_scope_am_current(b.as_ptr(), rel.as_ptr(), m.as_ptr().cast())
+                    }
+                    None => !crate::scope::store::cur_rt::pair_currency::sift_f2_scope_current(
+                        rel.as_ptr(),
+                        c_int::from(sref.scope_ord),
+                    ),
+                };
+                let name_datum = if no_name {
+                    0
+                } else {
+                    PointerGetDatum(cstring_to_text((*(*specs).s[usize::from(sref.scope_ord)]).key_name))
+                };
+                let mut vals = [
+                    Int16GetDatum(sref.scope_ord as i16),
+                    name_datum,
+                    sref.header_blk as usize,
+                    sref.meta_gen as usize,
+                    meta.hdr.nkeys as usize,
+                    Int32GetDatum(meta.hdr.nl0_slices as i32),
+                    Int32GetDatum(meta.hdr.nl1_nodes as i32),
+                    Int32GetDatum(meta.hdr.nkeys as i32),
+                    Int32GetDatum(topk_keys),
+                    bytes as usize,
+                    Int32GetDatum(0),
+                    usize::from((meta.hdr.flags & SIFT_SMETA_CLUSTERED) != 0),
+                ];
+                let mut nulls = [false, no_name, false, false, false, false, false, false, false, false, no_cur, false];
+                tuplestore_putvalues(rsi.setResult, rsi.setDesc, vals.as_mut_ptr(), nulls.as_mut_ptr());
+            }
+            super::route_api::object::sift_scope_meta_close(m.as_mut_ptr());
+        })?)
     }
 }
+
+pub fn scope_inspect(
+    relid: u32,
+    rows: &mut sift_pg_base::pg::sql_call::SetRows<'_>,
+    section_sizes: bool,
+) -> Result<(), SiftError> {
+    const STYPES: [u32; 12] =
+        [INT2OID, TEXTOID, INT8OID, INT8OID, INT8OID, INT4OID, INT4OID, INT4OID, INT4OID, INT8OID, INT4OID, BOOLOID];
+    const ZTYPES: [u32; 5] = [INT2OID, INT8OID, INT8OID, INT8OID, INT8OID];
+    let rsi = rows.as_ptr();
+    // SAFETY: `rsi` is a live `ReturnSetInfo` initialized by `SqlCall::rows()`.
+    guard(|| unsafe {
+        let types = if section_sizes { ZTYPES.as_slice() } else { STYPES.as_slice() };
+        crate::host::sift_api_check_desc(
+            (*rsi).setDesc.cast(),
+            types.as_ptr(),
+            types.len() as c_int,
+            types.len() as c_int,
+        );
+    })?;
+    crate::host::sift_with_api_rel(relid, ACCESS_SHARE_LOCK, &mut |rel, am, major| {
+        let rel_ptr = rel.as_ptr();
+        let mut derived_base = [0u64; 8];
+        let mut heap: *mut HostRel = ptr::null_mut();
+        let mut vac_began = false;
+        // SAFETY: `rel` is an open PostgreSQL relation held for the duration of `sift_with_api_rel`.
+        unsafe {
+            let res = (|| -> Result<(), SiftError> {
+                if am == SIFT_API_BM25 {
+                    let rname = CStr::from_ptr(RelationGetRelationName(rel_ptr.cast())).to_string_lossy();
+                    return Err(SiftError::host_sqlstate(
+                        sift_host::pg_consts::ERRCODE_WRONG_OBJECT_TYPE,
+                        format!("\"{rname}\" is a sift index, which has no scopes"),
+                    ));
+                }
+                let is_derived = matches!(am, SIFT_API_PROJ | SIFT_API_PREAGG | SIFT_API_SCOPE);
+                let kind = if am == SIFT_API_SCOPE && major == SIFT_FORMAT2_MAJOR {
+                    1
+                } else if !is_derived && major == SIFT_FORMAT2_MAJOR {
+                    2
+                } else {
+                    0
+                };
+                if kind == 1 {
+                    let mut sref = SiftManifestScopeRef::default();
+                    let (h, base_rel, has_ref) = guard(|| {
+                        let heap_oid = IndexGetRelation(RelationGetRelid(rel_ptr.cast()), false);
+                        let tup = SearchSysCache1(SysCacheIdentifier::RELOID, heap_oid as usize);
+                        if tup.is_null() {
+                            return (ptr::null_mut(), ptr::null_mut(), false);
+                        }
+                        ReleaseSysCache(tup);
+                        let h = table_open(heap_oid, 0).cast::<HostRel>();
+                        let b = crate::preagg::pdl::derived_bind::sift_derived_bind(h, rel_ptr);
+                        derived_base.as_mut_ptr().cast::<sift_pg_f2_storage::host::CDerivedBase>().write(b);
+                        let mut got = false;
+                        if !b.rel.is_null() {
+                            crate::host::sift_horizon_vacuum_read_begin(rel_ptr);
+                            let storage = crate::scope::store::types::CScopeStorageFull {
+                                base: b.rel.cast(),
+                                summaries: rel_ptr.cast(),
+                                summary_gen: 0,
+                                publication_cost: 0,
+                                build: ptr::null_mut(),
+                            };
+                            got = crate::scope::store::am_rt::sift_scope_am_ref(&storage, (&raw mut sref).cast());
+                        }
+                        (h, b.rel, got)
+                    })?;
+                    if h.is_null() {
+                        return Err(SiftError::host_sqlstate(
+                            sift_host::pg_consts::ERRCODE_UNDEFINED_TABLE,
+                            "relation does not exist",
+                        ));
+                    }
+                    heap = h;
+                    vac_began = !base_rel.is_null();
+                    if has_ref {
+                        inspect_row(&mut *rsi, rel, base_rel.as_ref(), &sref, section_sizes)?;
+                    }
+                } else if kind == 2 {
+                    let (refs, nref) = guard(|| {
+                        let meta = crate::host::sift_col_meta_read(rel_ptr);
+                        let mut nref: c_int = 0;
+                        let refs = crate::host::sift_manifest_read_scopes(rel_ptr, &meta, &mut nref);
+                        (refs, nref)
+                    })?;
+                    let refs_ptr: *const SiftManifestScopeRef = refs.cast();
+                    for &sref in sift_pg_base::guard::opt_slice(refs_ptr, nref.max(0) as usize) {
+                        if (sref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
+                            inspect_row(&mut *rsi, rel, None, &sref, section_sizes)?;
+                        }
+                    }
+                }
+                Ok(())
+            })();
+            let close_res = guard(|| {
+                if vac_began {
+                    crate::host::sift_horizon_vacuum_read_end(rel_ptr);
+                }
+                if !heap.is_null() {
+                    crate::preagg::pdl::derived_bind::sift_derived_base_close(derived_base.as_mut_ptr().cast(), heap);
+                    table_close(heap.cast(), 0);
+                }
+            });
+            res?;
+            close_res?;
+            Ok(())
+        }
+    })
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -66,93 +248,11 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
+        // SAFETY: `fcinfo` is a live `FunctionCallInfo` with an OID argument at index 0.
         unsafe {
-            let mut api_rel = [0u64; 8];
-            let mut kind = 0;
-            let mut rsi = ptr::null_mut();
-            let mut rel = ptr::null_mut();
-            crate::call_host_ptr(|eb| {
-                cube::sift_pg_cube_api_check_desc(
-                    fcinfo.cast(),
-                    api_rel.as_mut_ptr().cast(),
-                    &mut rsi,
-                    &mut rel,
-                    &mut kind,
-                    section_sizes,
-                    eb,
-                )
-            })?;
-            let mut derived_base = [0u64; 8];
-            let mut heap: *mut HostRel = ptr::null_mut();
-            let mut vac_began = false;
-            let mut res: Result<(), sift_host::SiftError> = Ok(());
-            if kind == 1 {
-                let mut sref = SiftManifestScopeRef::default();
-                let mut ba_ptr2: *mut u8 = core::ptr::null_mut();
-                let mut ba_ptr3: *mut u8 = core::ptr::null_mut();
-                let mut ba_flag0: bool = Default::default();
-                res = crate::call_host_ptr(|eb| {
-                    cube::sift_pg_cube_rel_must_exist(
-                        api_rel.as_mut_ptr().cast(),
-                        derived_base.as_mut_ptr().cast(),
-                        (&raw mut ba_ptr2).cast(),
-                        (&raw mut ba_ptr3).cast(),
-                        (&raw mut sref).cast(),
-                        &raw mut ba_flag0,
-                        eb,
-                    )
-                });
-                heap = ba_ptr2.cast();
-                let base_rel = ba_ptr3;
-                vac_began = !base_rel.is_null();
-                if res.is_ok() && ba_flag0 {
-                    res = inspect_row(
-                        rsi.cast(),
-                        rel.cast::<sift_abi::HostRel>().as_ref(),
-                        base_rel.cast(),
-                        &sref,
-                        section_sizes,
-                    );
-                }
-            } else if kind == 2 {
-                let mut ra_ptr1: *mut u8 = core::ptr::null_mut();
-                let mut ra_number1: u32 = Default::default();
-                res = crate::call_host_ptr(|eb| {
-                    cube::sift_pg_cube_col_meta_read(
-                        api_rel.as_mut_ptr().cast(),
-                        (&raw mut ra_ptr1).cast(),
-                        &raw mut ra_number1,
-                        eb,
-                    )
-                });
-                if res.is_ok() {
-                    let refs = ra_ptr1.cast::<SiftManifestScopeRef>();
-                    let nref = ra_number1 as usize;
-                    for &sref in sift_pg_base::guard::opt_slice(refs, nref) {
-                        if (sref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
-                            res = inspect_row(
-                                rsi.cast(),
-                                rel.cast::<sift_abi::HostRel>().as_ref(),
-                                ptr::null_mut(),
-                                &sref,
-                                section_sizes,
-                            );
-                            if res.is_err() {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            let mut ig = SiftErrBuf::zero();
-            let _ = cube::sift_pg_cube_horizon_vacuum_read_end(
-                api_rel.as_mut_ptr().cast(),
-                if heap.is_null() { ptr::null_mut() } else { derived_base.as_mut_ptr().cast() },
-                heap.cast(),
-                vac_began,
-                &mut ig,
-            );
-            res
+            let call = sift_pg_base::pg::CallArgs::args(&*fcinfo);
+            let mut rows = call.rows()?;
+            scope_inspect(call.value::<u32>(0), &mut rows, section_sizes)
         }
     })
 }

@@ -559,6 +559,44 @@ fn spill_copy_budget(t: &mut TCheck) -> Result<(), sift_host::SiftError> {
     Ok(())
 }
 
+pub fn test_scope_summary(scenario: &str, seed: i64) -> Result<String, sift_host::SiftError> {
+    let mut t = TCheck::new(seed);
+    let matched = match scenario {
+        "ceilings" => {
+            scenario_ceilings(&mut t);
+            true
+        }
+        "probed" => {
+            scenario_probed(&mut t);
+            true
+        }
+        "cube" => {
+            scenario_cube(&mut t, false);
+            true
+        }
+        "cubewire" => {
+            scenario_cube(&mut t, true);
+            true
+        }
+        "lookup" | "spill" | "evict" | "spans" | "delta" | "merge" | "refresh" | "compact_em" | "stream_merge" => {
+            if scenario == "spill" {
+                spill_copy_budget(&mut t)?;
+            }
+            world::run_world_scenario(scenario, &mut t);
+            true
+        }
+        _ => false,
+    };
+    if !matched {
+        return Err(crate::err_of(
+            SiftStatus::ErrInvalidParam,
+            &format!("no scope summary scenario named \"{scenario}\""),
+        ));
+    }
+    let _ = write!(t.out, "failures={}", t.failures);
+    Ok(t.out)
+}
+
 pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
     name: *const c_char,
     seed: i64,
@@ -571,42 +609,8 @@ pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
             let Some(scenario) = sift_pg_base::guard::opt_cstr(name) else {
                 return Err(crate::err_of(SiftStatus::ErrInvalidParam, "invalid scenario UTF-8"));
             };
-            let mut t = TCheck::new(seed);
-            let matched = match scenario {
-                "ceilings" => {
-                    scenario_ceilings(&mut t);
-                    true
-                }
-                "probed" => {
-                    scenario_probed(&mut t);
-                    true
-                }
-                "cube" => {
-                    scenario_cube(&mut t, false);
-                    true
-                }
-                "cubewire" => {
-                    scenario_cube(&mut t, true);
-                    true
-                }
-                "lookup" | "spill" | "evict" | "spans" | "delta" | "merge" | "refresh" | "compact_em"
-                | "stream_merge" => {
-                    if scenario == "spill" {
-                        spill_copy_budget(&mut t)?;
-                    }
-                    world::run_world_scenario(scenario, &mut t);
-                    true
-                }
-                _ => false,
-            };
-            if !matched {
-                return Err(crate::err_of(
-                    SiftStatus::ErrInvalidParam,
-                    &format!("no scope summary scenario named \"{scenario}\""),
-                ));
-            }
-            let _ = write!(t.out, "failures={}", t.failures);
-            let bytes = t.out.as_bytes();
+            let out = test_scope_summary(scenario, seed)?;
+            let bytes = out.as_bytes();
             let dst = palloc(bytes.len() + 1, false);
             if dst.is_null() {
                 return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));

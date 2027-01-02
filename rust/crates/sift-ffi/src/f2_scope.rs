@@ -24,9 +24,16 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_f2_pull_stats: crate::f2::agg::sink::core::sift_f2_pull_stats,
     sift_f2_step_budget: sift_pg_runtime::maint::pace_crash::sift_f2_step_budget,
     sift_f2_store_attr_leaves: crate::f2::agg::source::store_schema::sift_f2_store_attr_leaves,
+    sift_with_api_rel: sift_pg_runtime::crt::host::sql::with_api_rel,
+    sift_api_check_desc: sift_pg_runtime::crt::host::sql::sift_api_check_desc,
     sift_horizon_read_guard: sift_pg_runtime::crt::horizon::sift_horizon_read_guard,
     sift_horizon_read_unguard: sift_pg_runtime::crt::horizon::sift_horizon_read_unguard,
+    sift_horizon_vacuum_read_begin: sift_pg_runtime::crt::horizon::sift_horizon_vacuum_read_begin,
     sift_horizon_vacuum_read_end: sift_pg_runtime::crt::horizon::sift_horizon_vacuum_read_end,
+    #[cfg(feature = "testing")]
+    sift_resolve_resource_id: sift_pg_runtime::crt::host::cache_prog::resolve_resource_id,
+    #[cfg(feature = "testing")]
+    sift_inc_resource_visit: sift_pg_runtime::crt::host::cache_prog::inc_resource_visit,
     sift_horizon_vacuum_reading: |index| unsafe {
         sift_pg_runtime::crt::horizon::sift_horizon_vacuum_reading(index.as_ptr())
     },

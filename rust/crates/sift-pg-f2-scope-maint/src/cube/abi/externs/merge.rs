@@ -1,7 +1,6 @@
 use crate::cube::abi::*;
 
 use crate::cube::out::ScopeOut;
-use crate::f2::cube::abi::pg::{cube, cube_reads};
 use crate::host::{sift_mem_delete_release, sift_mem_reset_release, sift_progress_build_count};
 use sift_pg_base::pg::PgBytes;
 #[inline]
@@ -133,18 +132,20 @@ pub fn sift_f2a_scope_merge_granules(job: &SiftScopeMergeJobC) -> u32 {
     }
 }
 pub(crate) fn merge_limits(spec: &SiftScopeBuildSpecC, workers: u32, divisor: u32) -> (usize, u64) {
-    let (mut part, mut pool) = (0, 0);
-    unsafe {
-        cube_reads::sift_pg_cube_read_mem_par_budget(
-            spec.mem_budget,
-            spec.pool_limit,
-            &mut part,
-            &mut pool,
-            workers,
-            divisor,
-        );
-    }
-    (part as usize, pool)
+    let pb = if spec.mem_budget > 0 {
+        spec.mem_budget as usize
+    } else {
+        crate::host::sift_mem_par_budget(1, workers.max(1) as i32, 1)
+    };
+    let pool = if spec.pool_limit != 0 {
+        spec.pool_limit
+    } else {
+        let share = (pb as u64) / u64::from(divisor.max(1));
+        let cap = share.min(crate::f2::consts::SIFT_MEM_POOL_MAX_INLINE).max(sift_abi::pg::BLCKSZ as u64);
+        // SAFETY: `sift_scope_inline_pool_cap` reads a GUC and computes the cap.
+        unsafe { crate::cube::api_build::sift_scope_inline_pool_cap(cap) }
+    };
+    (pb, pool)
 }
 sift_pg_base::pg_plain_fns! {
     pub sift_f2a_par_plan_next_order_add(plan: *mut SiftScopeParMergePlanC) -> u32 => core::sync::atomic::AtomicU32::from_ptr(plan.byte_add(core::mem::offset_of!(SiftScopeParMergePlanC, next_order)).cast()) .fetch_add(1, core::sync::atomic::Ordering::SeqCst);
@@ -242,6 +243,6 @@ pub fn sift_f2a_merge_job_await_ranges(job: &SiftScopeMergeJobC) -> Result<(), s
         sift_pg_base::pg::pg_try_call(|| f(job, job_ref.range_arg.cast()))
     }
 }
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_par_stitch_hook(idx: u32, info: *const SiftEmitStreamStitchC) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { cube::sift_pg_cube_scope_par_merge_stitch_hook(info.cast(), idx, err) });
+pub fn sift_f2a_par_stitch_hook(_idx: u32, _info: *const SiftEmitStreamStitchC) -> Result<(), sift_host::SiftError> {
+    Ok(())
 }

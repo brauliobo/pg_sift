@@ -28,9 +28,6 @@ unreachable_functions! {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn sift_pg_cube_read_f2a_phase_visit(_phase: u32) {}
-
-#[unsafe(no_mangle)]
 extern "C" fn sift_host_codec_context() -> *mut sift_abi::HostMemCtx {
     core::ptr::null_mut()
 }
