@@ -47,10 +47,6 @@
 #include "storage/lmgr.h"
 #include "postgres/callbacks/am.h"
 static inline void sift_errctx_whole(SiftErrCtx *ctx) { ctx->segmented = false; }
-typedef struct HotLink {
-	uint64		succ;
-	uint64		pred;
-} HotLink;
 void		sift_r3_seg_note_corrupt_rel(const SiftColSegment *seg);
 void sift_r3_seg_note_corrupt_rel(const SiftColSegment *seg) {
 	if (sift_ffi_top != NULL && sift_ffi_top->rel == NULL && seg != NULL)

@@ -81,10 +81,6 @@ static inline void sift_rec_table_init(SiftSaltedHT *ht, uint32 slots, const Sif
 	sift_ht_init_ex(ht, slots, shape->wide_key, shape->ext_stride, shape->ext_dist_off);
 	ht->inline_ext = shape->inline_ext;
 }
-typedef struct FirstWrapState {
-	CustomScanState css;
-	void *rs;
-} FirstWrapState;
 bool sift_agg_defer_route_init = false;
 #define sift_ca_shape_merge ((void (*)(const SiftRadixShape *sh, SiftAggSlot64 *d, uint8 *de, const SiftAggSlot64 *s, const uint8 *se)) sift_vtbl_agg_plan_host_pg[294])
 extern Plan *sift_ca_first_plan_path(PlannerInfo *r, RelOptInfo *l, CustomPath *b, List *t, List *c, List *p);
@@ -144,14 +140,6 @@ extern Datum sift_approx_trans(PG_FUNCTION_ARGS);
 extern const CustomScanMethods sift_agg_rank_plan_methods, sift_agg_two_plan_methods,
 	sift_agg_sip_plan_methods, sift_agg_col_scan_plan_methods, sift_agg_stream_plan_methods,
 	sift_agg_window_plan_methods;
-typedef struct RankPgState {
-	CustomScanState css;
-	void *rs;
-	SiftRsOwned *owned;
-	MemoryContext cxt, tupcxt, rowcxt;
-	SortSupportData *ssup;
-	int nkeys;
-} RankPgState;
 PGDLLEXPORT void sift_agg_scope_worker(dsm_segment *seg, shm_toc *toc) { SIFT_RS_CALL(NULL, sift_rs_pwt_scope_worker(seg, toc, &_sift_eb)); }
 PGDLLEXPORT void sift_gpu_worker_main(pg_attribute_unused() Datum main_arg) { sift_tgv_gpu_worker_main(); }
 #define AE_PWT_CSCAN(p, rs, nm, ops, path_sym, plan_sym)                                                     \
@@ -359,9 +347,7 @@ SiftStatus sift_ca_ownership(bool *flag0, bool *flag1, PlannerInfo *arg0, int32 
 	); }
 
 SiftStatus sift_ca_path_target(bool *flag0, bool *flag1, double *cost0, double *cost1, int64 *num0, void **arg0, void **arg1, void **arg2, int32 *index0, int32 *index1, void *input_p3, void *input_p4, SiftErrBuf *err) {
-	SiftStatus status;
-	SIFT_HOST_TRY(err, status)
-	{
+	SIFT_LEAF_TRY(
 		const Path *ch = (const Path *)(*arg0);
 		((*arg0) = NULL, (*arg1) = ch ? ch->pathtarget : NULL, (*arg2) = ch ? ch->pathtarget->exprs : NIL,
 		 (*num0) = input_p3 ? sift_agg_topn_bound((Node *)input_p3, (Node *)input_p4) : 0,
@@ -369,9 +355,8 @@ SiftStatus sift_ca_path_target(bool *flag0, bool *flag1, double *cost0, double *
 		 (*cost0) = ch ? ch->rows : 0, (*cost1) = ch ? ch->total_cost : 0,
 		 (*flag0) = ch && !ch->param_info && !contain_volatile_functions((Node *)ch->pathtarget->exprs),
 		 (*flag1) = ch && ch->parallel_safe);
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 SiftStatus sift_ca_first_path(bool flag0, double cost0, double cost1, PlannerInfo *arg0, RelOptInfo *arg1, Path *arg2, void **arg3, void *arg4, int32 index1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		CustomPath *cp = (CustomPath *)sift_agg_make_path(

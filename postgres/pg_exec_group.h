@@ -559,4 +559,20 @@ typedef struct ColumnProjection
 } ColumnProjection;
 
 
+typedef struct FirstWrapState {
+	CustomScanState css;
+	void *rs;
+} FirstWrapState;
+typedef struct SiftRsScanState {
+	CustomScanState css;
+	void *rs;
+} SiftRsScanState;
+typedef struct RankPgState {
+	CustomScanState css;
+	void *rs;
+	SiftRsOwned *owned;
+	MemoryContext cxt, tupcxt, rowcxt;
+	SortSupportData *ssup;
+	int nkeys;
+} RankPgState;
 #endif /* SIFT_AGG_EXEC_PG_GROUP_H */

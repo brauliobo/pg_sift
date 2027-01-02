@@ -49,10 +49,6 @@ StaticAssertDecl(jpiNull == 0 && jpiEqual == 8 && jpiNotEqual == 9 && jpiLess ==
 					 jpiFilter == 29 && jpiExists == 30 && jpiType == 31 && jpiStartsWith == 41 &&
 					 sizeof(JsonPathItem) <= 64,
 				 "JsonPathItem ABI");
-typedef struct SiftRsScanState {
-	CustomScanState css;
-	void *rs;
-} SiftRsScanState;
 typedef SiftStatus (*IleMutCb)(void *node, void *ctx, void **res_out, bool *recurse_out, SiftErrBuf *err);
 typedef struct ChildBuf {
 	uint64 *out;
@@ -215,19 +211,17 @@ SiftStatus sift_ile_tree_mutate(void *node, bool is_query, int flags, IleMutCb c
 }
 SiftStatus sift_agg_node_list(const uint64 *nodes, int count, bool conjunction, uint64 *out, SiftErrBuf *err)
 {
-	SiftStatus st;
 	if (count <= 0) {
 		*out = 0;
 		return SIFT_STATUS_OK;
 	}
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY(
 		List *list = NIL;
 		for (int i = 0; i < count; i++)
 			list = lappend(list, P(void, nodes[i]));
 		*out = conjunction && list ? U(make_ands_explicit(list)) : U(list);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 static const SiftResourceId pwt_phase_res[18] = {
 	sift_resource_id(agg_parallel_fold, batch_growth_visits, count),

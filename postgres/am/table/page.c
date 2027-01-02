@@ -81,10 +81,6 @@ static inline bool sift_tbl_seg_unfrozen(const SiftSegEntry *e) {
 	return e->kind == SIFT_SEG_IMMUTABLE && ((e->flags & SIFT_SEG_VERS) || (e->format < SIFT_COL_FORMAT_VERS && e->reserved != 0));
 }
 #define EDIT_FRAGS 11
-typedef struct HotLink {
-	uint64		succ;
-	uint64		pred;
-} HotLink;
 extern int sift_rs_f1_edit_regions(const uint8 *page, const uint8 *before, size_t headlen, uint16 old_lower, uint16 new_lower, size_t extra_off, size_t extra_len, const uint8 *extra, uint16 (*frag_out)[2]);
 extern uint64 sift_rs_f1_dirchain_memo_oldest(void);
 extern bool sift_rs_f1_dirchain_memo_evict(void);

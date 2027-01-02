@@ -583,14 +583,6 @@ typedef struct CRankKeyInit {
 	bool byval;
 	void *ssup;
 } CRankKeyInit;
-typedef struct RankPgState {
-	CustomScanState css;
-	void *rs;
-	SiftRsOwned *owned;
-	MemoryContext cxt, tupcxt, rowcxt;
-	SortSupportData *ssup;
-	int nkeys;
-} RankPgState;
 typedef struct RankInputs {
     MemoryContext parent;
     MemoryContext context;

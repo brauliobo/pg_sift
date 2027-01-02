@@ -192,4 +192,8 @@ typedef struct SiftDvRec
 } SiftDvRec;
 #define sift_dv_slots_of ((uint32 (*)(const SiftTomb *e, uint32 avail)) sift_vtbl_f1_host[18])
 #define sift_dv_decode ((void (*)(const SiftTomb *e, uint32 nslots, SiftDvRec *r)) sift_vtbl_f1_host[17])
+typedef struct HotLink {
+	uint64		succ;
+	uint64		pred;
+} HotLink;
 #endif	/* SIFT_CORE_TOMB_H */

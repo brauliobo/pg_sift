@@ -331,10 +331,6 @@ SiftStatus sift_pg_f2store_open(void *p_0, void *p_1, void *p_2, void *p_3, void
 														  (const SiftPartTailView *) p_3, u_0,
 														  (const SiftPart *) (uintptr_t) u_1, (*p_4)}));
 }
-typedef struct SiftRsScanState {
-	CustomScanState css;
-	void *rs;
-} SiftRsScanState;
 static inline uint64 ile_stmt(int k, void *p) {
 	if (k == 0)
 		pgstat_count_index_scan((Relation)p);

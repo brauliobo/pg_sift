@@ -47,10 +47,6 @@
 #include "postgres/ffi.h"
 #include "postgres/pg_exec_group.h"
 #include "postgres/callbacks/exec.h"
-typedef struct FirstWrapState {
-	CustomScanState css;
-	void *rs;
-} FirstWrapState;
 extern Datum sift_approx_trans(PG_FUNCTION_ARGS);
 extern const CustomScanMethods sift_agg_stream_plan_methods;
 extern const CustomPathMethods sift_agg_stream_path_methods;
