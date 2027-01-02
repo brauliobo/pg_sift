@@ -13,6 +13,7 @@ pub mod core;
 pub mod core_ext_vis;
 pub mod core_f2;
 pub mod core_f2_dsm_rt;
+pub mod core_f2_leaves;
 pub mod core_f2_wrap;
 pub mod core_f2_wrap_f2i;
 pub mod core_f2_wrap_f2r;

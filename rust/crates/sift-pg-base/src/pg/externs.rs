@@ -164,7 +164,7 @@ unsafe extern "C" {
     pub static mut CacheMemoryContext: *mut HostMemCtx;
     pub static mut error_context_stack: *mut sift_pg_sys::pg::ErrorContextCallback;
     pub static mut pg_global_prng_state: [u64; 2];
-    pub(crate) static sift_maint_ring: *mut BufferAccessStrategyData;
+    pub static sift_maint_ring: *mut BufferAccessStrategyData;
 }
 #[cfg(feature = "testing")]
 std::thread_local! {

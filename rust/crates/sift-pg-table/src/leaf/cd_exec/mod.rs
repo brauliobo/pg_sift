@@ -3,6 +3,7 @@ use sift_pg_base::guard::opt_slice;
 
 mod ops;
 mod stage;
+pub use self::stage::sift_col_delta_disk_reader;
 use crate::cd::api_io::{
     CSiftColDeltaDiskReader, MapcacheGetReq, sift_col_delta_head_mask, sift_col_delta_mapcache_get,
 };

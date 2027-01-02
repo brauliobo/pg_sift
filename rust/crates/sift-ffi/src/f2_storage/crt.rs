@@ -130,5 +130,21 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_xid_cache_init: crate::sys::crt::xid_cache::sift_xid_cache_init,
     sift_xid_cache_status: crate::sys::crt::xid_cache::sift_xid_cache_status,
     sift_xid_horizon_init: crate::sys::crt::xid_cache::sift_xid_horizon_init,
+    sift_part_stripes: crate::sys::crt::host::runtime::sift_part_stripes,
+    sift_quarantine_skips: sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_skips,
+    sift_fsm_struct_reuse_log: crate::sys::crt::host::sql_inspect::sift_fsm_struct_reuse_log,
+    #[cfg(feature = "testing")]
+    sift_shm_manifest_test_postwal_fault: crate::sys::crt::host::shm::sift_shm_manifest_test_postwal_fault,
+    sift_extend_zeroed_to: crate::sys::crt::host::memory_transactions::sift_extend_zeroed_to,
+    sift_log_pages: crate::sys::crt::host::misc::sift_log_pages,
+    #[cfg(feature = "testing")]
+    sift_test_check_disk_full: crate::sys::crt::host::memory_transactions::sift_test_check_disk_full,
+    sift_extension_prepare: crate::sys::crt::host::memory_transactions::sift_extension_prepare,
+    sift_check_maintain: crate::sys::crt::host::worker_par::sift_check_maintain,
+    sift_inspect_maintain_table_acl: crate::sys::crt::host::sql::sift_inspect_maintain_table_acl,
+    #[cfg(feature = "testing")]
+    sift_resolve_resource_id: crate::sys::crt::host::cache_prog::resolve_resource_id,
+    #[cfg(feature = "testing")]
+    sift_inc_resource_visit: crate::sys::crt::host::cache_prog::inc_resource_visit,
     sift_xid_horizon_status: crate::sys::crt::xid_cache::sift_xid_horizon_status,
 };

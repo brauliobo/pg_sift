@@ -70,13 +70,12 @@ pub(crate) fn try_realloc<T>(
     len: usize,
     huge: bool,
 ) -> Result<PgSlice<'_, MaybeUninit<T>>, SiftError> {
-    use super::core_f2::Cf2Resize;
     let bytes = len.checked_mul(size_of::<T>()).ok_or_else(oom_err)?;
-    let mut a = sift_pg_base::pg_leaf!(Cf2Resize; p0: old.as_mut_ptr().cast::<u8>(), u0: bytes.max(1) as u64, b0: huge);
-    unsafe {
-        sift_pg_base::guard::call_host(|err| a.call(err))?;
-        PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(a.p1.cast(), len)).ok_or_else(oom_err)
-    }
+    let ptr = sift_pg_base::pg::guard(|| unsafe {
+        let p = old.as_mut_ptr().cast();
+        if huge { sift_pg_sys::pg::repalloc_huge(p, bytes.max(1)) } else { sift_pg_sys::pg::repalloc(p, bytes.max(1)) }
+    })?;
+    unsafe { PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(ptr.cast(), len)) }.ok_or_else(oom_err)
 }
 pub use crate::abi::consts::{ACCESS_EXCLUSIVE_LOCK, EXCLUSIVE_LOCK, MAX_ALLOC_SIZE, SHARE_LOCK};
 pub use crate::abi::consts::{

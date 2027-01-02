@@ -14,6 +14,20 @@ pub struct ScopeHost {
         i32
     ),
     pub sift_f2s_bridge_finish: sift_pg_base::host_type!(c_unsafe, (i32, bool), ()),
+    pub sift_f2s_bridge_fence: sift_pg_base::host_type!(c_safe, (Option<&sift_abi::HostRel>, u32, u32, u64), bool),
+    pub sift_scope_part_blocks: sift_pg_base::host_type!(
+        c_safe,
+        (
+            Option<&sift_abi::HostRel>,
+            Option<&sift_pg_col::host::types::CSiftPart>,
+            Option<&sift_pg_col::host::types::CSiftPart>,
+            bool,
+            Option<&mut i32>
+        ),
+        *mut sift_abi::ffi::CSiftExtent
+    ),
+    pub sift_f2_scope_current_nowait:
+        sift_pg_base::host_type!(c_safe, (Option<&sift_abi::HostRel>, i32, Option<&mut bool>), bool),
     pub sift_f2s_bridge_needed: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), bool),
     pub sift_f2s_bridge_prune: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel), ()),
     pub sift_f2s_lineage_has_consumers: sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel), bool),

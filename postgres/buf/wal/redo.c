@@ -1,11 +1,18 @@
 #include "core/host.h"
+#include "datatype/timestamp.h"
 #include "executor/instrument.h"
 #include "storage/lock.h"
 #include "storage/proc.h"
+#include "utils/wait_event.h"
 #include "access/bufmask.h"
 #include "access/xlog_internal.h"
 #include "access/xlogutils.h"
+#include "catalog/storage.h"
+#include "catalog/storage_xlog.h"
 #include "storage/buf_internals.h"
+#include "storage/bulk_write.h"
+#include "col/f2/ffi.h"
+#include "col/f2/cube/int.h"
 #include "core/ffi.h"
 #include "core/f2/ffi.h"
 #include "core/pg.h"
@@ -285,3 +292,198 @@ CF2_TEST_FN(sift_test_f2_swept_current, 4, 0, PG_RETURN_BOOL(v != 0))
 PG_FUNCTION_INFO_V1(sift_test_f2_plan_tail_hydrations);
 Datum sift_test_f2_plan_tail_hydrations(PG_FUNCTION_ARGS) { PG_RETURN_INT64(plan_tail_hydrations); }
 #endif
+static inline BlockNumber sift_main_nblocks(Relation rel) { return smgrnblocks(RelationGetSmgr(rel), MAIN_FORKNUM); }
+#ifdef SIFT_TESTING
+#define IO_STREAM_ON sift_test_io_read_stream
+#else
+#define IO_STREAM_ON true
+#endif
+#define SIFT_IOS_RING_KB 2048
+typedef struct CF2StatusFill {
+	int64		data_bytes, meta_bytes, scope_bytes, skip_bytes, slack_bytes, used_bytes, size;
+	int32		partitions, slabs, l0_parts, l1_parts, l2_parts, hot_parts, cold_parts;
+	int64		granules, dirty_rows;
+	int16		scopes;
+	const char *due_name;
+	int32		maint_failures;
+	TimestampTz last_maint_at;
+	int64		dirty_granules;
+	int16		stale_scopes;
+	int64		struct_pending_blocks;
+} CF2StatusFill;
+#define sift_rs_f2_preagg_bytes ((uint64 (*)(const SiftSecDirEntry *secs, int32 nsec)) sift_vtbl_f2_storage_host_pg[235])
+#define sift_rs_ios_next_block_cb ((BlockNumber (*)(void *ios, SiftIoBufMeta *meta)) sift_vtbl_f2_storage_host_pg[236])
+static BlockNumber ios_stream_cb(ReadStream *s pg_attribute_unused(), void *priv, void *pb) { return sift_rs_ios_next_block_cb(priv, pb); }
+static void emit_part_row(Relation rel, uint64 part_id, const SiftPartDesc *d, void *arg) {
+	PartRow    *row = arg;
+	SiftPart   *part = sift_part_open_desc(rel, d, (uint32) part_id);
+	const char *kind = sift_part_section(part, SEC_SCOPE_COW_EM) != NULL ? "scope_entity_month"
+		: sift_part_section(part, SEC_SCOPE_COW_MM) != NULL ? "scope_monthmap" : sift_part_section(part, SEC_SCOPE_COW_CHUNK) != NULL ? "scope_chunk" : "immutable";
+	static const int cols[] = {PC_PART_ID, PC_PART_GEN, PC_LEVEL, PC_ROWS, PC_DEAD_ROWS, PC_BYTES, PC_GRANULES, PC_EXTENTS, PC_HAS_DV, PC_UNFROZEN, PC_MIN_XID, PC_MAX_XID, PC_PREAGG_BYTES};
+	Datum vals[] = {Int64GetDatum((int64) part_id), Int64GetDatum((int64) d->part_gen), Int16GetDatum((int16) d->level),
+					Int64GetDatum((int64) d->nrows), Int64GetDatum((int64) sift_dv_part_ndead(rel, d)), Int64GetDatum((int64) d->nbytes),
+					Int32GetDatum((int32) part->hdr.ngranules), Int32GetDatum((int32) part->hdr.total_extents), BoolGetDatum(d->dv_blk != InvalidBlockNumber),
+					BoolGetDatum((d->flags & SIFT_PART_FLAG_UNFROZEN) != 0), TransactionIdGetDatum(XidFromFullTransactionId(d->min_xid)),
+					TransactionIdGetDatum(XidFromFullTransactionId(d->max_xid)), Int64GetDatum((int64) sift_rs_f2_preagg_bytes(part->secdir, (int32) part->hdr.nsec))};
+	part_row_begin(row, kind);
+	for (int i = 0; i < (int) lengthof(cols); i++)
+		part_row_set(row, cols[i], vals[i]);
+	part_row_emit(row);
+}
+SIFT_PG_LEAF(sift_cf2_pg_meta_page, (void **arg_p1, int64 *arg_i1, void *arg_p0, int64 arg_i0, SiftErrBuf *err)) {
+	(*arg_p1) = BufferGetPage((Buffer) ((*arg_i1) = sift_col_meta_lock(arg_p0, (int) arg_i0)));
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_publish, (void **arg_p1, void *arg_p0, bool arg_b0, SiftErrBuf *err)) {
+	*(SiftManifestPublish *) (*arg_p1) = sift_manifest_publish_lock(arg_p0, arg_b0 ? LW_EXCLUSIVE : LW_SHARED);
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_lease, (uint64 *arg_u0, void *arg_p0, uint32 arg_n0, void *arg_p1, SiftErrBuf *err)) {
+	uint64 got = 0;
+	(*arg_u0) = sift_lease_take(SIFT_LEASE_GEN, &((Relation) arg_p0)->rd_locator, arg_n0, arg_n0, arg_p1, arg_p0, &got);
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_combine, (bool arg_b0, void *arg_p0, void *arg_p1, void *arg_p2, void *arg_p3, void *arg_p4, uint64 *arg_u0, SiftErrBuf *err)) {
+	if (arg_b0) sift_comb_submit(arg_p0, arg_p1, arg_p2, arg_p3, arg_p4, (Size) (*arg_u0));
+	else (*arg_u0) = sift_mc_commit(arg_p0, arg_p1, arg_p2, arg_p3, arg_p4);
+} SIFT_PG_END
+typedef struct ScopeCowDeadAcc { bool done; uint64 dead_bytes, total_bytes; } ScopeCowDeadAcc;
+static void scope_cow_dead_visit(Relation rel, uint64 id pg_attribute_unused(), const SiftPartDesc *part, void *arg) {
+	ScopeCowDeadAcc *acc = arg;
+	if (!acc->done) { acc->done = true; sift_scope_cow_dead_bytes(rel, part, &acc->dead_bytes, &acc->total_bytes); }
+}
+SIFT_PG_LEAF(sift_cf2_pg_inspect_dead, (int64 *arg_i0, void *arg_p0, void *arg_p1, bool arg_b0, uint64 *arg_u0, SiftErrBuf *err)) {
+	ScopeCowDeadAcc cow = {0};
+	(*arg_i0) = sift_derived_inspect_parts(arg_p0, arg_p1, arg_b0 ? scope_cow_dead_visit : NULL, &cow);
+	(*arg_u0) = cow.dead_bytes;
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_wal_finish, (void *arg_p0, SiftErrBuf *err)) { sift_xlog_finish(arg_p0); } SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_blocks, (uint32 *arg_n0, bool arg_b0, void *arg_p0, SiftErrBuf *err)) {
+	(*arg_n0) = (arg_b0 || ((Relation) arg_p0)->rd_rel->relkind == 0) ? sift_main_nblocks(arg_p0) : RelationGetNumberOfBlocks(arg_p0);
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_point, (void *arg_p0, SiftErrBuf *err)) { SIFT_POINT(arg_p0); } SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_wait_tail, (bool arg_b0, SiftErrBuf *err)) {
+	SIFT_TAIL_WAIT_GATE();
+	CHECK_FOR_INTERRUPTS();
+	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, arg_b0 ? 1 : SIFT_TAIL_SHRINK_WAIT_MS + (pg_prng_uint32(&pg_global_prng_state) % SIFT_TAIL_SHRINK_WAIT_MS), WAIT_EVENT_VACUUM_TRUNCATE);
+	ResetLatch(MyLatch);
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_invalidate_blocks, (void *arg_p0, uint32 *arg_n0, bool *arg_b0, SiftErrBuf *err)) {
+	Relation	rel = arg_p0;
+	SMgrRelation reln = RelationGetSmgr(rel);
+	ForkNumber	fork = MAIN_FORKNUM;
+	BlockNumber old;
+	reln->smgr_targblock = InvalidBlockNumber;
+	for (int i = 0; i <= MAX_FORKNUM; i++)
+		reln->smgr_cached_nblocks[i] = InvalidBlockNumber;
+	old = smgrnblocks(reln, MAIN_FORKNUM);
+	SIFT_F2_GATE(SIFT_F2_GATE_TRUNCATE);
+	if (!sift_maint_standby_blocks_tail()) {
+		RelationPreTruncate(rel);
+		MyProc->delayChkptFlags |= DELAY_CHKPT_START | DELAY_CHKPT_COMPLETE;
+		START_CRIT_SECTION();
+		if (RelationNeedsWAL(rel)) {
+			xl_smgr_truncate xlrec = {.blkno = (*arg_n0), .rlocator = rel->rd_locator, .flags = SMGR_TRUNCATE_HEAP};
+			XLogBeginInsert();
+			XLogRegisterData((char *) &xlrec, sizeof(xlrec));
+			XLogFlush(XLogInsert(RM_SMGR_ID, XLOG_SMGR_TRUNCATE | XLR_SPECIAL_REL_UPDATE));
+		}
+		sift_smgrtruncate(RelationGetSmgr(rel), &fork, 1, &old, &(*arg_n0));
+		END_CRIT_SECTION();
+		MyProc->delayChkptFlags &= ~(DELAY_CHKPT_START | DELAY_CHKPT_COMPLETE);
+		(*arg_b0) = true;
+	}
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_smgr, (void *arg_p0, uint32 arg_n3, uint32 *arg_n2, uint32 arg_n0, uint32 arg_n1, SiftErrBuf *err)) {
+	SMgrRelation smgr = RelationGetSmgr((Relation) arg_p0);
+	if (arg_n3 == 0) {
+		sift_extension_lock(arg_p0);
+		(*arg_n2) = smgrnblocks(smgr, MAIN_FORKNUM);
+	} else if (arg_n3 == 1)
+		smgrzeroextend(smgr, MAIN_FORKNUM, arg_n0, arg_n1, false);
+	else if (arg_n3 == 2)
+		(*arg_n2) = sift_extend_zeroed_locked_to(arg_p0, smgrnblocks(smgr, MAIN_FORKNUM), arg_n0);
+	else {
+		smgr->smgr_targblock = InvalidBlockNumber;
+		for (int i = 0; i <= MAX_FORKNUM; i++)
+			smgr->smgr_cached_nblocks[i] = InvalidBlockNumber;
+		(*arg_n2) = smgrnblocks(smgr, MAIN_FORKNUM);
+	}
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_bulk_write, (void *arg_p0, uint32 arg_n0, void *arg_p1, SiftErrBuf *err)) {
+	smgr_bulk_write(arg_p0, arg_n0, arg_p1, true); /* STOR[STOR-WAL-01] */
+	sift_progress_build_pages(1);
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_stream_begin, (uint32 arg_n1, void **arg_p2, void **arg_p3, uint32 arg_n0, void *arg_p0, void *arg_p1, SiftErrBuf *err)) {
+	static const int ft[4] = {READ_STREAM_DEFAULT, READ_STREAM_FULL | READ_STREAM_SEQUENTIAL, READ_STREAM_FULL | READ_STREAM_MAINTENANCE | READ_STREAM_SEQUENTIAL, READ_STREAM_FULL};
+	BufferAccessStrategy bas = sift_maint_ring != NULL ? sift_maint_ring : arg_n1 == 1 ? GetAccessStrategyWithSize(BAS_BULKREAD, SIFT_IOS_RING_KB) : arg_n1 == 2 ? GetAccessStrategy(BAS_VACUUM) : NULL;
+	(*arg_p2) = bas;
+	if (IO_STREAM_ON)
+		(*arg_p3) = read_stream_begin_relation(ft[arg_n0 & 3] | SIFT_READ_STREAM_BATCHING, bas, arg_p0, MAIN_FORKNUM, ios_stream_cb, arg_p1, sizeof(SiftIoBufMeta));
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_inspect_parts, (uint32 arg_n0, void *arg_p0, void *arg_p1, void *arg_p2, uint64 arg_u0, SiftErrBuf *err)) {
+	if (arg_n0 == 0)
+		sift_derived_inspect_parts(arg_p0, arg_p1, emit_part_row, arg_p2);
+	else if (arg_n0 == 1)
+		emit_part_row(arg_p0, arg_u0, arg_p1, arg_p2);
+	else {
+		part_row_begin(arg_p0, "buffer");
+		part_row_set(arg_p0, PC_PART_ID, Int64GetDatum((int64) arg_u0));
+		part_row_set(arg_p0, PC_PART_GEN, Int64GetDatum(0));
+		part_row_set(arg_p0, PC_LEVEL, Int16GetDatum(0));
+		part_row_emit(arg_p0);
+	}
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_status, (void *arg_p0, void *arg_p1, SiftErrBuf *err)) {
+	StatusRow  *r = arg_p0;
+	const CF2StatusFill *f = arg_p1;
+	static const int c64[] = {ST_DATA_BYTES, ST_META_BYTES, ST_SCOPE_BYTES, ST_SKIP_BYTES, ST_SLACK_BYTES, ST_GRANULES, ST_DIRTY_ROWS, ST_SHM_MANIFEST_BYTES, ST_DIRTY_GRANULES, ST_STRUCT_PENDING_BLOCKS};
+	static const int c32[] = {ST_PARTITIONS, ST_L0_SLABS, ST_L0_PARTS, ST_L1_PARTS, ST_L2_PARTS, ST_HOT_PARTS, ST_COLD_PARTS, ST_MAINT_FAILURES};
+	int64		v64[] = {f->data_bytes, f->meta_bytes, f->scope_bytes, f->skip_bytes, f->slack_bytes, f->granules, f->dirty_rows, 0, f->dirty_granules, f->struct_pending_blocks};
+	int32		v32[] = {f->partitions, f->slabs, f->l0_parts, f->l1_parts, f->l2_parts, f->hot_parts, f->cold_parts, f->maint_failures};
+	for (int i = 0; i < (int) lengthof(c64); i++) put_i64(r, c64[i], v64[i]);
+	for (int i = 0; i < (int) lengthof(c32); i++) put_i32(r, c32[i], v32[i]);
+	put_percent(r, ST_UTIL_PCT, f->used_bytes, f->size);
+	put(r, ST_SCOPES, Int16GetDatum(f->scopes));
+	put(r, ST_STALE_SCOPES, Int16GetDatum(f->stale_scopes));
+	if (f->due_name != NULL) put_text(r, ST_MAINT_DUE, f->due_name);
+	put_ts(r, ST_LAST_MAINT_AT, f->last_maint_at);
+	put_bool(r, ST_SHM_MANIFEST_CACHED, false);
+} SIFT_PG_END
+SIFT_PG_LEAF(sift_cf2_pg_vacuum, (bool arg_b0, void *arg_p0, bool arg_b1, uint32 *arg_n0, SiftErrBuf *err)) {
+	if (arg_b0) {
+		IndexVacuumInfo info = {.index = arg_p0};
+		SiftMaintStep step = SIFT_MSTEP_DONE;
+		(void) sift_f2_vacuum_run_step(&info, NULL, arg_b1 ? SIFT_F2_VACUUM_MERGE_ALL : SIFT_F2_VACUUM_MAINTAIN, &step);
+		(*arg_n0) = (uint32) step;
+	} else
+		sift_tbl_f2_vacuum(arg_p0, &(VacuumParams){.options = VACOPT_VACUUM | (arg_b1 ? VACOPT_FREEZE | VACOPT_DISABLE_PAGE_SKIPPING : 0),
+			.freeze_min_age = arg_b1 ? 0 : -1, .freeze_table_age = arg_b1 ? 0 : -1, .multixact_freeze_min_age = arg_b1 ? 0 : -1,
+			.multixact_freeze_table_age = arg_b1 ? 0 : -1, .SIFT_VACPARAM_LOG_MIN_DURATION = -1, .index_cleanup = VACOPTVALUE_ENABLED,
+			.truncate = VACOPTVALUE_ENABLED}, GetAccessStrategy(BAS_VACUUM), true);
+} SIFT_PG_END
+SIFT_PG_ACCESSOR(sift_peek_pg_environment, (uint32 *arg_n0, int64 *arg_i0, int64 *arg_i1, uint32 *arg_n1)) {
+	(*arg_n0) = ((!AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL) ? 1U : 0U) | (((MyProc->statusFlags & PROC_IN_VACUUM) != 0) ? 2U : 0U)
+		| (message_level_is_interesting(NOTICE) ? 4U : 0U) | (sift_async_maintenance ? 8U : 0U) | (SIFT_COL_DELTA_ENABLED() ? 16U : 0U)
+		| (sift_standby_conflicts ? 32U : 0U) | (IsParallelWorker() ? 64U : 0U) | (sift_f24_ext_write_allowed() ? 128U : 0U);
+	(*arg_i0) = sift_format_version;
+	(*arg_i1) = sift_log_min_duration;
+	(*arg_n1) = MyDatabaseId;
+}
+SIFT_PG_ACCESSOR(sift_peek_pg_report, (uint32 arg_n0, void *arg_p0, void *arg_p1, void *arg_p2)) {
+	int lvl = arg_n0 == 0 ? DEBUG1 : arg_n0 == 1 ? LOG : arg_n0 == 2 ? LOG_SERVER_ONLY : arg_n0 == 3 ? INFO : NOTICE;
+	ereport(lvl, (errmsg("%s", (const char *) arg_p0), arg_p1 != NULL ? errdetail("%s", (const char *) arg_p1) : 0, arg_p2 != NULL ? errhint("%s", (const char *) arg_p2) : 0));
+}
+SIFT_PG_ACCESSOR(sift_peek_pg_runtime, (uint32 arg_n0, int64 arg_i0, void *arg_p0)) {
+	switch (arg_n0) {
+		case 2: SIFT_NOTE_BLOCK0_X((int) arg_i0); break;
+		case 3: sift_struct_epoch_stats.reader_blocked++; break;
+		case 4: sift_struct_epoch_stats.replay_blocked++; break;
+		case 5: sift_struct_epoch_stats.meta_locks++; break;
+		case 6: sift_lru_hold(arg_p0); break;
+		case 7: sift_lru_release(arg_p0); break;
+	}
+}
+SIFT_PG_ACCESSOR(sift_peek_pg_phase_log, (bool arg_b0)) {
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		elog(DEBUG1, "sift scope directory: guarded=%d", arg_b0);
+#endif
+}
