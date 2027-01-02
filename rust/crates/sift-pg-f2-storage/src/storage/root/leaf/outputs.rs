@@ -1,11 +1,11 @@
 use core::ffi::c_void;
 pub use sift_f2_wire::root_outputs::{
     RootArrayValues, RootAutoPaths, RootBeginMemo, RootCardRange, RootChainTid, RootCompareShape, RootCompareTypes,
-    RootErrorNote, RootExtractKey, RootFlushDelete, RootHearInfo, RootHearState, RootHookRelops, RootIndexSize,
-    RootJournalInfo, RootNativeOrder, RootNewFormat, RootNoteTid, RootOriginEvidence, RootPhysicalIndex,
-    RootReadScopeMap, RootReadiness, RootRefreshInfo, RootRelIds, RootRelLocator, RootRelSizes, RootRenameHash,
-    RootSchemaHash, RootScopeMapKey, RootSealEligibility, RootSnapshotInfo, RootTakeTid, RootTimeValue,
-    RootTryMetaLock, RootUpgradeInfo, RootXidBounds,
+    RootErrorNote, RootExtractKey, RootHearInfo, RootHearState, RootHookRelops, RootIndexSize, RootJournalInfo,
+    RootNativeOrder, RootNewFormat, RootNoteTid, RootOriginEvidence, RootPhysicalIndex, RootReadScopeMap,
+    RootReadiness, RootRefreshInfo, RootRelIds, RootRelLocator, RootRelSizes, RootRenameHash, RootSchemaHash,
+    RootScopeMapKey, RootSealEligibility, RootSnapshotInfo, RootTakeTid, RootTimeValue, RootTryMetaLock,
+    RootUpgradeInfo, RootXidBounds,
 };
 #[repr(C)]
 #[derive(Default)]

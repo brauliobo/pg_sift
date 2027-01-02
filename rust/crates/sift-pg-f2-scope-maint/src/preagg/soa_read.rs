@@ -11,6 +11,11 @@ use sift_pg_base::pg::mem::alloc_typed;
 thread_local! {
     static SOA_SCRATCH: RefCell<PreaggSoaGran> = RefCell::new(PreaggSoaGran::default());
 }
+pub(crate) fn release_soa_scratch() {
+    SOA_SCRATCH.with(|cell| {
+        *cell.borrow_mut() = PreaggSoaGran::default();
+    });
+}
 #[cfg(feature = "testing")]
 use super::{F2C_PV_SOA_GET_MEAS_HEAD, F2C_PV_SOA_UNPACK_BINS, F2C_PV_SOA_UNPACK_FACT, f2c_phase_visit};
 #[cfg(feature = "testing")]

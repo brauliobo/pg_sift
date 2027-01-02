@@ -149,6 +149,7 @@ pub(crate) struct CColValueWire {
     tag: u8,
 }
 sift_pg_base::from_zeros!(CColValueWire);
+#[inline]
 pub(super) fn rel_val_info(vr: &CColValueWire, kind: i32) -> CSiftCell {
     use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
     use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};

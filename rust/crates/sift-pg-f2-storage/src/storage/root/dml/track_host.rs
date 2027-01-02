@@ -75,6 +75,7 @@ impl TrackTargetRs {
 }
 struct TrackCtxRs {
     cid: u32,
+    xid: u32,
     generation: u64,
     epoch: u64,
     cx: *mut sift_abi::HostMemCtx,
@@ -90,6 +91,7 @@ impl TrackCtxRs {
     fn new(recursive: bool) -> Box<Self> {
         Box::new(Self {
             cid: 0,
+            xid: 0,
             generation: 0,
             epoch: 0,
             cx: ptr::null_mut(),
@@ -197,6 +199,7 @@ fn stage_for_target(
     diff_cx: Option<&sift_abi::HostMemCtx>,
     trigger: &leaf::RootTrigger,
     tid: &sift_abi::ffi::CItemPointerData,
+    cached_xid: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let diff_cx = sift_pg_base::pg::mem::context_ptr(diff_cx);
     use crate::f2::storage::l0::ops::stage::updates::take_update;
@@ -286,10 +289,15 @@ fn stage_for_target(
             leaf::f2r_reset_diff(t.slot, diff_cx.cast());
         }
         if !staged && held {
-            let mut fc = leaf::RootFlushDelete::default();
-            sift_pg_base::host_result!(leaf::f2r_flush_delete(idx.cast(), t.stage.cast(), tid_u64, &mut fc))?;
-            let cur_xid = fc.xid;
-            let sub_id = fc.subid;
+            crate::storage::col_delta::srv_stage::flush_remapped_delete_inner(&*idx.cast(), &mut *t.stage, tid_u64)?;
+            let cur_xid = if *cached_xid != 0 {
+                *cached_xid
+            } else {
+                let x = sift_pg_base::pg::xact::current_xid()?;
+                *cached_xid = x;
+                x
+            };
+            let sub_id = sift_pg_sys::pg::GetCurrentSubTransactionId();
             let by = CStageBy { xid: cur_xid, cid: cmax, sub: sub_id, ..CStageBy::default() };
             sift_r3_stage_delete(&mut *t.stage, &key, tid_u64, by)?;
         }
@@ -429,8 +437,9 @@ pub(super) fn trk_trigger_rust(fcinfo: &sift_abi::HostCallInfo) -> Result<(), si
             })?;
             if !tc.heap_only {
                 let tid = sift_abi::ffi::CItemPointerData { bi_hi: tc.hi, bi_lo: tc.lo, ip_posid: tc.offset };
+                let cached_xid = &mut ctx.xid;
                 for target in targets {
-                    stage_for_target(target, ctx.diff_cx.as_ref(), &h, &tid)?;
+                    stage_for_target(target, ctx.diff_cx.as_ref(), &h, &tid, cached_xid)?;
                 }
             }
         }

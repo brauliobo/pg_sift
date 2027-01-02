@@ -554,6 +554,7 @@ pub(super) fn key_bound_err() -> SiftError {
 }
 
 /// The key of a row: the bound of its leading integer key columns and, when these are all, of its address.
+#[inline]
 pub(crate) fn pack_row_key(spec: &CSiftPartSpec, cells: &[CSiftCell], tid: Option<u64>) -> Result<Key, SiftError> {
     let mut key = [0; SIFT_BOUND_BYTES];
     if spec.nsort == 0 {

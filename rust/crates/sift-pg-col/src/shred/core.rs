@@ -163,6 +163,7 @@ impl CSiftShred {
         self.keep_payloads = true;
     }
     #[cfg(feature = "host-pg")]
+    #[inline]
     pub fn with_recheck_limits<R>(
         &mut self,
         active: bool,

@@ -160,6 +160,8 @@ pub(crate) fn sift_host_derived_maint_skip_snapshot() {
 pub(crate) use crate::host::sift_f2_pace_pay as sift_host_derived_vac_pace_pay;
 #[inline]
 pub(crate) fn sift_host_derived_trim_part_scratch() {
+    crate::preagg::fold::release_fold_scratch();
+    crate::preagg::soa_read::release_soa_scratch();
     sift_colz_cctx_release();
     sift_mem_trim_os();
 }

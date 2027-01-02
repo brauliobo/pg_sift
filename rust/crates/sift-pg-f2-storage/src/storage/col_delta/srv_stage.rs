@@ -234,14 +234,16 @@ pub fn sift_cdi_locate_published(
         locate_published_impl(index, store, tid, loc, tail, range, pins)
     })
 }
+#[inline]
+pub(crate) fn flush_remapped_delete_inner(open: &HostRel, st: &mut CTxnStage, tid: u64) -> Result<(), SiftError> {
+    if staged_move_find(st, tid)?.is_none() {
+        return Ok(());
+    }
+    stage_event(open, st, SIFT_STAGE_FLUSH)
+}
 pub extern "C" fn sift_cdi_flush_remapped_delete(index: Option<&HostRel>, st: Option<&mut CTxnStage>, tid: u64) {
     let (Some(open), Some(st)) = (index, st) else { return };
-    run_pg(Some(open), || {
-        if staged_move_find(st, tid)?.is_none() {
-            return Ok(());
-        }
-        stage_event(open, st, SIFT_STAGE_FLUSH)
-    });
+    run_pg(Some(open), || flush_remapped_delete_inner(open, st, tid));
 }
 use sift_table_f2::col_delta::chain::index_max_pages;
 fn stage_event(index: &HostRel, st: &mut CTxnStage, event: u64) -> Result<(), SiftError> {

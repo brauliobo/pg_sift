@@ -27,15 +27,15 @@ use sift_pg_sys::pg;
 
 use crate::f2::storage::abi::consts::SIFT_AUX_SKIP_AGG_CAP;
 use crate::f2::storage::build::stream::SIFT_AUX_EXPLICIT_SKIP_CAP;
-use crate::f2::storage::col_delta::srv_stage::{sift_cdi_flush_remapped_delete, sift_cdi_stage_update};
+use crate::f2::storage::col_delta::srv_stage::sift_cdi_stage_update;
 use crate::f2::storage::l0::ops::CL0Bounds;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_epoch;
 use crate::f2::storage::meta::aux_budget::sift_aux_skip_budget;
 use crate::f2::storage::root::journal::identity::sift_f2_journal_key;
 use crate::f2::storage::root::journal::ops::sift_f2_journal_on;
 use crate::f2::storage::root::leaf::{
-    RootBeginMemo, RootChainTid, RootCopyTarget, RootExtractKey, RootFlushDelete, RootLiveTarget, RootNoteTid,
-    RootPrepareTrack, RootRecursiveTrack, RootStageOpen, RootTakeTid, RootTrackTarget, RootTrigger,
+    RootBeginMemo, RootChainTid, RootCopyTarget, RootExtractKey, RootLiveTarget, RootNoteTid, RootPrepareTrack,
+    RootRecursiveTrack, RootStageOpen, RootTakeTid, RootTrackTarget, RootTrigger,
 };
 use crate::f2::storage::root::rel::rel::{
     sift_f2_href_row_bounds, sift_f2_href_tuple_bounds, sift_f2_key_of, sift_f2_rel,
@@ -665,28 +665,6 @@ pub(crate) unsafe fn f2r_stage_close(rel: *mut HostRel, ctx: *mut SiftErrCtx) {
         pg::index_close(rel.cast(), sift_pg_base::abi::consts::NO_LOCK);
         (crate::host::bindings().crt.sift_errctx_pop)(ctx.cast());
     }
-}
-
-/// # Safety
-/// `rel`, `stage`, and `out` must be valid pointers; `err` valid or null.
-pub(crate) unsafe fn f2r_flush_delete(
-    rel: *mut HostRel,
-    stage: *mut SiftTxnStage,
-    tid: u64,
-    out: *mut RootFlushDelete,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = guard(|| {
-        // SAFETY: flushes a remapped delete and records current transaction/subtransaction IDs.
-        unsafe {
-            sift_cdi_flush_remapped_delete(rel.as_ref(), stage.cast::<sift_pg_table::types::CTxnStage>().as_mut(), tid);
-            (*out).xid = pg::GetCurrentTransactionId();
-            (*out).subid = pg::GetCurrentSubTransactionId();
-        }
-    })
-    .map_err(SiftError::from);
-    // SAFETY: caller guarantees `err` is valid or null.
-    super::write_status(unsafe { err.as_mut() }, res)
 }
 
 /// # Safety

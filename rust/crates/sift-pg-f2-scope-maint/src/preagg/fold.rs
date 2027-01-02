@@ -59,6 +59,12 @@ sift_pg_base::pg_backend_local! {
     static FOLD_SCRATCH: RefCell<FoldScratch> = const { RefCell::new(FoldScratch::new()) };
 }
 
+pub(crate) fn release_fold_scratch() {
+    FOLD_SCRATCH.with(|cell| {
+        *cell.borrow_mut() = FoldScratch::new();
+    });
+}
+
 /// For which columns the folds of some cubes read strings, and not codes alone.
 struct Needs {
     dict_entries: Vec<bool>,
@@ -406,10 +412,10 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
         };
         FOLD_SCRATCH.with(|cell| {
             let mut sc = cell.borrow_mut();
-            if cells_bytes.capacity() <= (1 << 20) {
+            if cells_bytes.capacity() <= (64 << 10) {
                 sc.cells = cells_bytes;
             }
-            if dist_bytes.capacity() <= (1 << 20) {
+            if dist_bytes.capacity() <= (64 << 10) {
                 sc.dist = dist_bytes;
             }
         });

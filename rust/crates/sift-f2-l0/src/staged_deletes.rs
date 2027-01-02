@@ -65,6 +65,7 @@ impl StagedDeletes {
         (self.dels.len() + 1) * 4 > self.places.len() * 3
     }
 
+    #[inline]
     pub fn push(&mut self, del: StagedDelete) -> Result<(), Full> {
         let rebuild = self.is_index_full();
         self.disordered |= self.dels.last().is_some_and(|before| del.subxid < before.subxid);

@@ -172,15 +172,11 @@ pub struct RelationColumns<'a> {
 }
 
 #[cfg(feature = "host-pg")]
-struct ColumnView<'a> {
-    kinds: &'a [i32],
-    hints: &'a [u8],
-    scales: &'a [u8],
-    parent: &'a [i16],
-    key_leaf: &'a [bool],
-    key_attno: &'a [i16],
-    key_len: &'a [u16],
-    key: &'a [*const c_char],
+macro_rules! rel_col_slice {
+    ($self:expr, $field:ident) => {{
+        // SAFETY: set_arrays and from_store provide self.ncols immutable entries per present array.
+        unsafe { sift_pg_base::view::slice_i32($self.$field, $self.ncols) }
+    }};
 }
 
 #[cfg(feature = "host-pg")]
@@ -224,68 +220,48 @@ impl CSiftF2Rel {
     }
 
     #[inline]
-    fn columns(&self) -> ColumnView<'_> {
-        use sift_pg_base::view::slice_i32;
-        let n = self.ncols;
-        // SAFETY: set_arrays and from_store provide n immutable entries per present array.
-        unsafe {
-            ColumnView {
-                kinds: slice_i32(self.kinds, n),
-                hints: slice_i32(self.hints, n),
-                scales: slice_i32(self.scales, n),
-                parent: slice_i32(self.parent, n),
-                key_leaf: slice_i32(self.key_leaf, n),
-                key_attno: slice_i32(self.key_attno, n),
-                key_len: slice_i32(self.key_len, n),
-                key: slice_i32(self.key, n),
-            }
-        }
-    }
-
-    #[inline]
     pub fn kinds(&self) -> &[i32] {
-        self.columns().kinds
+        rel_col_slice!(self, kinds)
     }
 
     #[inline]
     pub fn hints(&self) -> &[u8] {
-        self.columns().hints
+        rel_col_slice!(self, hints)
     }
 
     #[inline]
     pub fn scales(&self) -> &[u8] {
-        self.columns().scales
+        rel_col_slice!(self, scales)
     }
 
     #[inline]
     pub fn parent(&self) -> &[i16] {
-        self.columns().parent
+        rel_col_slice!(self, parent)
     }
 
     #[inline]
     pub fn key_leaf(&self) -> &[bool] {
-        self.columns().key_leaf
+        rel_col_slice!(self, key_leaf)
     }
 
     #[inline]
     pub fn key_attno(&self) -> &[i16] {
-        self.columns().key_attno
+        rel_col_slice!(self, key_attno)
     }
 
     #[inline]
     pub fn key_len(&self) -> &[u16] {
-        self.columns().key_len
+        rel_col_slice!(self, key_len)
     }
 
     #[inline]
     pub fn key_leaf_entry(&self, col: usize) -> Option<(i16, &[u8])> {
-        let columns = self.columns();
-        if !columns.key_leaf.get(col).copied().unwrap_or(false) {
+        if !self.key_leaf().get(col).copied().unwrap_or(false) {
             return None;
         }
-        let attno = *columns.key_attno.get(col)?;
-        let klen = usize::from(*columns.key_len.get(col)?);
-        let key_ptr = *columns.key.get(col)?;
+        let attno = *self.key_attno().get(col)?;
+        let klen = usize::from(*self.key_len().get(col)?);
+        let key_ptr = *rel_col_slice!(self, key).get(col)?;
         // SAFETY: `key_ptr` holds `klen` bytes of the column's JSON path.
         let bytes = unsafe { sift_pg_base::guard::opt_slice(key_ptr.cast::<u8>(), klen) };
         Some((attno, bytes))

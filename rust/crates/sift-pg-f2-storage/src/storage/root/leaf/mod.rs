@@ -22,10 +22,10 @@ pub(super) use crate::buf_page_pg::relops::{
     f2r_schema_def_info, f2r_schema_hash, f2r_scope_order, f2r_stage_row, f2r_time_value,
 };
 pub(super) use crate::buf_page_pg::track::{
-    f2r_begin_memo, f2r_chain_tid, f2r_copy_target, f2r_diff_context, f2r_extract_key, f2r_flush_delete,
-    f2r_live_target, f2r_memo_valid, f2r_mute_track, f2r_note_tid, f2r_prepare_track, f2r_publish_track,
-    f2r_recursive_track, f2r_register_track, f2r_reset_diff, f2r_reset_track, f2r_stage_close, f2r_stage_open,
-    f2r_stage_update, f2r_take_tid, f2r_track_target, f2r_trigger,
+    f2r_begin_memo, f2r_chain_tid, f2r_copy_target, f2r_diff_context, f2r_extract_key, f2r_live_target, f2r_memo_valid,
+    f2r_mute_track, f2r_note_tid, f2r_prepare_track, f2r_publish_track, f2r_recursive_track, f2r_register_track,
+    f2r_reset_diff, f2r_reset_track, f2r_stage_close, f2r_stage_open, f2r_stage_update, f2r_take_tid, f2r_track_target,
+    f2r_trigger,
 };
 pub(crate) use outputs::*;
 unsafe extern "C" {
