@@ -1,3 +1,4 @@
+use crate::plan::fields::pg_safe_fns;
 use crate::plan::node::{BITOID, CASHOID, VARBITOID, ca, pg_alloc_cx, pg_mcxt_create, rs_out, rs_void};
 use crate::plan::spill::iter::RsGroupSpillIter;
 use crate::plan::spill::set::RsGroupSpill;
@@ -111,24 +112,25 @@ impl<'a> RsGenKey<'a> {
         if found != 0 {
             return Ok(found);
         }
-        // SAFETY: `self.vcx` is the live value memory context owned by `self`.
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.vcx.as_ptr()) };
-        let cpres = crate::plan::node::direct::datum_copy(value as u64, self.typbyval, self.typlen);
-        drop(_old_mcxt);
-        let copied = cpres? as usize;
-        let val_bytes = if self.typbyval {
-            0
-        } else {
-            crate::plan::node::direct::datum_size(copied as u64, self.typbyval, self.typlen)?
-        };
-        // SAFETY: `self.rs` is exclusively accessed through `&mut self`.
-        let Some(code) = unsafe { self.rs.as_mut() }.insert(at, hash, copied, val_bytes) else {
-            return Err(SiftError::limit(
-                "an aggregate key column has more distinct values than one interner holds",
-                "Group by fewer keys, or run the statement with sift.enable_agg = off.",
-            ));
-        };
-        Ok(code)
+        // SAFETY: `self.vcx` is the live value context and `self.rs` is exclusively accessed through `&mut self`.
+        unsafe {
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.vcx.as_ptr());
+            let cpres = crate::plan::node::direct::datum_copy(value as u64, self.typbyval, self.typlen);
+            drop(_old_mcxt);
+            let copied = cpres? as usize;
+            let val_bytes = if self.typbyval {
+                0
+            } else {
+                crate::plan::node::direct::datum_size(copied as u64, self.typbyval, self.typlen)?
+            };
+            let Some(code) = self.rs.as_mut().insert(at, hash, copied, val_bytes) else {
+                return Err(SiftError::limit(
+                    "an aggregate key column has more distinct values than one interner holds",
+                    "Group by fewer keys, or run the statement with sift.enable_agg = off.",
+                ));
+            };
+            Ok(code)
+        }
     }
 
     pub(crate) fn reset(&mut self) {
@@ -209,13 +211,16 @@ pub fn rec_table_init(ht: &mut CSiftSaltedHT, slots: u32, shape: &CSiftRadixShap
 pub fn rec_merge(m: &mut CSiftRecMerge, rec: &[u8]) -> Result<(), SiftError> {
     crate::plan::node::direct::rec_merge((m as *mut CSiftRecMerge).cast(), rec.as_ptr().cast_mut().cast())
 }
-pub fn rec_merge_state<'a>(
-    m: &'a mut CSiftRecMerge,
-    rec: &[u8],
-) -> Result<Option<PgRef<'a, CSiftAggSlot64>>, SiftError> {
-    let slot =
-        crate::plan::node::direct::rec_merge_state(core::ptr::from_mut(m).cast(), rec.as_ptr().cast_mut().cast())?;
-    Ok(unsafe { PgRef::from_raw(slot.cast()) })
+pg_safe_fns! {
+    pub fn rec_merge_state<'a>(
+        m: &'a mut CSiftRecMerge,
+        rec: &[u8],
+    ) -> Result<Option<PgRef<'a, CSiftAggSlot64>>, SiftError> => {
+        let slot = crate::plan::node::direct::rec_merge_state(core::ptr::from_mut(m).cast(), rec.as_ptr().cast_mut().cast())?;
+        Ok(PgRef::from_raw(slot.cast()))
+    };
+    fn switch_spill_cx(cxt: SpillContext<'_>) -> sift_pg_base::pg::PgMcxtGuard =>
+        sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr());
 }
 pub fn rec_distinct_count(m: &mut CSiftRecMerge, slot: &mut CSiftAggSlot64, count: u64) -> Result<(), SiftError> {
     crate::plan::node::direct::rec_distinct_count(
@@ -276,11 +281,6 @@ pub unsafe extern "C" fn sift_gspill_put_ht(sp: *mut sift_abi::handles::SiftGrou
             res
         });
     }
-}
-#[inline]
-fn switch_spill_cx(cxt: SpillContext<'_>) -> sift_pg_base::pg::PgMcxtGuard {
-    // SAFETY: the spill owns its context until it is closed.
-    unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr()) }
 }
 pub fn sift_gspill_put_bucket_ht(s: &mut RsGroupSpill<'_>, bucket: u32, ht: &CSiftSaltedHT) {
     rs_void(|| {

@@ -5,6 +5,7 @@ use crate::plan::bridge::pg::planner_reads;
 pub use crate::plan::cte::exports::{
     sift_cte_plan_has_repeated_lateral_work, sift_cte_probe_once_begin, sift_cte_probe_once_end,
 };
+use crate::plan::fields::pg_safe_fns;
 pub use crate::plan::pb::exports::card::cte_runs_agg_scan;
 pub use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use core::ffi::{CStr, c_int, c_void};
@@ -58,16 +59,44 @@ pub fn sift_plan_disabled_rs(plan: PgRef<'_, pg_sys::Plan>) -> (i32, f64) {
 pub fn sift_agg_key_bin(spec: &CSiftAggSpec, key_idx: c_int) -> Option<(i32, i64, bool)> {
     bin_fields(spec, key_idx)
 }
-#[inline]
-pub fn sift_agg_spec_part_info(spec: &CSiftAggSpec, k: c_int) -> (u32, bool) {
-    let v = unsafe { planner_reads::sift_pg_plan_read_spec_part_info(ptr::from_ref(spec).cast(), k) };
-    ((v >> 1) as u32, (v & 1) != 0)
-}
-#[inline]
-pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
-    unsafe {
-        pg_global::result(f);
-    }
+pg_safe_fns! {
+    pub fn sift_agg_spec_part_info(spec: &CSiftAggSpec, k: c_int) -> (u32, bool) => {
+        let v = planner_reads::sift_pg_plan_read_spec_part_info(ptr::from_ref(spec).cast(), k);
+        ((v >> 1) as u32, (v & 1) != 0)
+    };
+    pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) => { pg_global::result(f); };
+    pub fn leaf_btree_opf(typid: u32) -> Result<u32, SiftError> => {
+        let mut v = u64::from(typid);
+        crate::plan::bridge::pg::planner::call_host(|e| {
+            crate::plan::bridge::pg::planner::sift_pg_plan_lookup_type_cache(&mut v, e)
+        })?;
+        Ok(v as u32)
+    };
+    pub fn walk_ast_sub<T>(sub: i64, node: PgRef<'_, pg_sys::Node>, ctx: &mut T) -> Result<bool, SiftError> => {
+        let mut v = 0;
+        crate::plan::bridge::pg::planner::call_host(|e| match sub {
+            0 => crate::plan::bridge::pg::planner::sift_pg_plan_expression_tree_walker(
+                node.as_ptr().cast(),
+                ptr::from_mut(ctx).cast(),
+                &mut v,
+                e,
+            ),
+            2 => crate::plan::bridge::pg::planner::sift_pg_plan_query_tree_walker(
+                node.as_ptr().cast(),
+                ptr::from_mut(ctx).cast(),
+                &mut v,
+                e,
+            ),
+            _ => sift_abi::SiftStatus::ErrInvalidParam,
+        })?;
+        Ok(v != 0)
+    };
+    pub fn cur_mcxt() -> sift_pg_base::pg::McxtRef<'static> =>
+        <sift_pg_base::pg::McxtRef<'static> as sift_pg_base::pg::McxtOps>::from_raw(crate::pg::u64_ptr::<HostMemCtx>(
+            current_context(),
+        ));
+    pub fn sift_agg_scope_route_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool =>
+        crate::plan::scope::route_plan::sift_agg_scope_route_same(a.as_ptr().cast(), b.as_ptr().cast());
 }
 pub(crate) use planner_reads::{
     SiftColSchemaRef, SiftJoinParDsm, SiftScopeShow, add_statistic, agg_gucs, agg_plan_fields, agg_plan_seed_fields,
@@ -106,36 +135,6 @@ pub fn text_const_datum(node: PgRef<'_, pg_sys::Node>) -> Option<u64> {
 pub fn leaf_expr_type(node: PgRef<'_, pg_sys::Node>) -> Result<u32, SiftError> {
     node.expr_type().map_err(Into::into)
 }
-#[inline]
-pub fn leaf_btree_opf(typid: u32) -> Result<u32, SiftError> {
-    let mut v = u64::from(typid);
-    crate::plan::bridge::pg::planner::call_host(|e| unsafe {
-        crate::plan::bridge::pg::planner::sift_pg_plan_lookup_type_cache(&mut v, e)
-    })?;
-    Ok(v as u32)
-}
-#[inline]
-pub fn walk_ast_sub<T>(sub: i64, node: PgRef<'_, pg_sys::Node>, ctx: &mut T) -> Result<bool, SiftError> {
-    let mut v = 0;
-    crate::plan::bridge::pg::planner::call_host(|e| unsafe {
-        match sub {
-            0 => crate::plan::bridge::pg::planner::sift_pg_plan_expression_tree_walker(
-                node.as_ptr().cast(),
-                ptr::from_mut(ctx).cast(),
-                &mut v,
-                e,
-            ),
-            2 => crate::plan::bridge::pg::planner::sift_pg_plan_query_tree_walker(
-                node.as_ptr().cast(),
-                ptr::from_mut(ctx).cast(),
-                &mut v,
-                e,
-            ),
-            _ => sift_abi::SiftStatus::ErrInvalidParam,
-        }
-    })?;
-    Ok(v != 0)
-}
 #[derive(Debug, Clone, Copy)]
 pub struct BinaryOperator<'a> {
     pub opno: u32,
@@ -165,13 +164,6 @@ pub fn sift_star_chunks(mode: u32, on_pairs: bool) -> bool {
         && mode != SAGG_J_RANGE_LEFT
         && !(on_pairs && (star_filters(mode) || star_keeps_fact(mode)))
 }
-pub fn cur_mcxt() -> sift_pg_base::pg::McxtRef<'static> {
-    unsafe {
-        <sift_pg_base::pg::McxtRef<'static> as sift_pg_base::pg::McxtOps>::from_raw(crate::pg::u64_ptr::<HostMemCtx>(
-            current_context(),
-        ))
-    }
-}
 pub fn list_len(l: PgListRef<'_, pg_sys::Node>) -> c_int {
     l.len() as c_int
 }
@@ -186,7 +178,4 @@ pub fn err_internal(msg: &str) -> SiftError {
 }
 pub fn err_sqlstate(code: &[u8; 5], msg: String, detail: &str, hint: &str) -> SiftError {
     SiftError::host_sqlstate(pg_sqlstate(code), msg).with_detail(detail).with_hint(hint)
-}
-pub fn sift_agg_scope_route_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
-    unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.as_ptr().cast(), b.as_ptr().cast()) }
 }

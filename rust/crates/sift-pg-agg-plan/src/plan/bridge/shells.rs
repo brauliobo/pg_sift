@@ -1,6 +1,7 @@
 use crate::pg::NodeOpt;
 use crate::plan::abi::star::{CSiftStarProbe, CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_NONE};
 use crate::plan::bridge::pg::planner;
+use crate::plan::fields::pg_safe_fns;
 use crate::plan::join::grace::GraceJoinHandle;
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_rs_star_dim_free_buffers};
 use crate::plan::star::intersect::{
@@ -38,68 +39,30 @@ pub(crate) type GjBits = Box<sift_pg_agg_exec::group::gj_bits::RsGjBits>;
 pub fn gj_bits_open(cx: McxtRef<'_>) -> Result<PgOwned<'_, GjBits>, SiftError> {
     cx.switch(|| cx.own(crate::hooks::sift_rs_gj_bits_open()?))
 }
-pub fn gj_bits_get(b: NodeOpt<'_>, ord: u64) -> Result<bool, SiftError> {
-    // SAFETY: the frame keeps the owner live and serializes access to it.
-    let mut owned = unsafe { PgOwned::<GjBits>::from_opaque(b.as_ptr().cast()) }?;
-    owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?.get(ord)
-}
-pub fn gj_bits_set(b: NodeOpt<'_>, ord: u64) -> Result<(), SiftError> {
-    // SAFETY: the frame keeps the owner live and serializes access to it.
-    let mut owned = unsafe { PgOwned::<GjBits>::from_opaque(b.as_ptr().cast()) }?;
-    owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?.set(ord)
-}
-pub fn gj_bits_close(b: PgOwned<'_, GjBits>) {
-    // SAFETY: the frame releases the owner once, after the final probe.
-    drop(b.take());
-}
-/* ---- Star join engine shells ---- */
-pub unsafe extern "C" fn sift_star_dim_finish(d: *mut CSiftStarDim) {
-    unsafe { pg_global::result(|| sift_rs_star_dim_finish(&mut *d)) };
-}
-pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
-    unsafe {
-        let lazy = (&*d).lazy;
-        if !lazy.is_null() {
-            crate::plan::star::lazy::exec::sift_star_lazy_close(lazy.cast());
-            (&mut *d).lazy = ptr::null_mut();
-        }
-        sift_rs_star_dim_free_buffers(&mut *d);
-    }
-}
-pub unsafe extern "C" fn sift_star_probe(d: *const CSiftStarDim, p: *const CSiftStarProbe, match_out: *mut u32) -> u32 {
-    unsafe {
-        if !(&*d).lazy.is_null() {
-            return crate::plan::star::host::sift_star_lazy_probe(
-                &mut *d.cast_mut(),
-                &*p,
-                crate::guard::opt_slice_mut(match_out.cast(), usize::from((*p).n)),
-            );
-        }
-        sift_rs_star_probe(&*d, &*p, crate::guard::opt_slice_mut(match_out.cast(), usize::from((*p).n)))
-    }
-}
-/// # Safety
-/// As for `with_intersect`; the dimensions own their columns.
-pub fn sift_star_intersect_empty(input: &CSiftStarIntersectIn) -> bool {
-    with_intersect(input, sift_rs_star_intersect_empty)
-}
-pub fn sift_star_intersect_pushes(
-    inp: &CSiftStarIntersectIn,
-    src: u32,
-    fit: bool,
-    slot: NodeOpt<'_>,
-    xdim: NodeOpt<'_>,
-    dim: NodeOpt<'_>,
-    key: NodeOpt<'_>,
-    push: NodeOpt<'_>,
-) -> c_int {
-    unsafe {
+pg_safe_fns! {
+    pub fn gj_bits_get(b: NodeOpt<'_>, ord: u64) -> Result<bool, SiftError> => {
+        let mut owned = PgOwned::<GjBits>::from_opaque(b.as_ptr().cast())?;
+        owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?.get(ord)
+    };
+    pub fn gj_bits_set(b: NodeOpt<'_>, ord: u64) -> Result<(), SiftError> => {
+        let mut owned = PgOwned::<GjBits>::from_opaque(b.as_ptr().cast())?;
+        owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?.set(ord)
+    };
+    pub fn sift_star_intersect_pushes(
+        inp: &CSiftStarIntersectIn,
+        src: u32,
+        fit: bool,
+        slot: NodeOpt<'_>,
+        xdim: NodeOpt<'_>,
+        dim: NodeOpt<'_>,
+        key: NodeOpt<'_>,
+        push: NodeOpt<'_>,
+    ) -> c_int => {
         let mut count = 0;
         crate::plan::bridge::support::pg_call(|| {
             let mut raw: [CSiftStarIntersectOut; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS] = FromZeros::new_zeroed();
             let nraw = with_intersect(inp, |input| sift_rs_star_intersect_pushes(input, src, fit, &mut raw));
             let capacity = nraw.max(0) as usize;
-
             let mut n = 0usize;
             for item in raw.iter().take(capacity) {
                 let di = item.dim_idx as usize;
@@ -153,6 +116,41 @@ pub fn sift_star_intersect_pushes(
             Ok(())
         });
         count
+    };
+}
+pub fn gj_bits_close(b: PgOwned<'_, GjBits>) {
+    // SAFETY: the frame releases the owner once, after the final probe.
+    drop(b.take());
+}
+/* ---- Star join engine shells ---- */
+pub unsafe extern "C" fn sift_star_dim_finish(d: *mut CSiftStarDim) {
+    unsafe { pg_global::result(|| sift_rs_star_dim_finish(&mut *d)) };
+}
+pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
+    unsafe {
+        let lazy = (&*d).lazy;
+        if !lazy.is_null() {
+            crate::plan::star::lazy::exec::sift_star_lazy_close(lazy.cast());
+            (&mut *d).lazy = ptr::null_mut();
+        }
+        sift_rs_star_dim_free_buffers(&mut *d);
     }
+}
+pub unsafe extern "C" fn sift_star_probe(d: *const CSiftStarDim, p: *const CSiftStarProbe, match_out: *mut u32) -> u32 {
+    unsafe {
+        if !(&*d).lazy.is_null() {
+            return crate::plan::star::host::sift_star_lazy_probe(
+                &mut *d.cast_mut(),
+                &*p,
+                crate::guard::opt_slice_mut(match_out.cast(), usize::from((*p).n)),
+            );
+        }
+        sift_rs_star_probe(&*d, &*p, crate::guard::opt_slice_mut(match_out.cast(), usize::from((*p).n)))
+    }
+}
+/// # Safety
+/// As for `with_intersect`; the dimensions own their columns.
+pub fn sift_star_intersect_empty(input: &CSiftStarIntersectIn) -> bool {
+    with_intersect(input, sift_rs_star_intersect_empty)
 }
 pub use crate::plan::bridge::shells_spill::*;

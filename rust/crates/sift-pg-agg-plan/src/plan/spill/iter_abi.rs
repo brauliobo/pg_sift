@@ -85,16 +85,17 @@ impl<'a, 'shape> RsGroupSpillIter<'a, 'shape> {
         Ok(None)
     }
     pub fn close(&mut self) {
-        if self.live {
-            // SAFETY: `self.ht` is live.
-            unsafe { sift_ht_destroy(&mut self.ht) };
-            self.live = false;
-        }
-        self.sort_end();
-        if !self.rec_c.p.is_null() {
-            // SAFETY: `self.rec_c.p` was allocated by the host spill buffer.
-            unsafe { sift_host_free(self.rec_c.p) };
-            self.rec_c.p = ptr::null_mut();
+        // SAFETY: `self.ht` is live when `self.live` and `self.rec_c.p` was allocated by the host spill buffer.
+        unsafe {
+            if self.live {
+                sift_ht_destroy(&mut self.ht);
+                self.live = false;
+            }
+            self.sort_end();
+            if !self.rec_c.p.is_null() {
+                sift_host_free(self.rec_c.p);
+                self.rec_c.p = ptr::null_mut();
+            }
         }
     }
 }

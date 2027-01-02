@@ -15,6 +15,7 @@ use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::guard::opt_slice;
 
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
+use crate::plan::fields::pg_safe_methods;
 use sift_cost::star::dim_cost::star_dense_next_slot;
 use sift_pg_base::abi::consts_shared::{SSC_F64, SSC_STR};
 use sift_planner::agg2::star_closed_period_range;
@@ -37,30 +38,6 @@ impl<'a> UnnestPipeView<'a> {
     }
 
     #[inline]
-    pub fn spec(&self) -> Option<&'a CSiftAggSpec> {
-        // SAFETY: `CSiftUnEmit::spec` is null or points to a live `CSiftAggSpec` for `'a`.
-        unsafe { self.em.spec.as_ref() }
-    }
-
-    #[inline]
-    pub fn ext(&self) -> Option<&'a CSiftAggExt> {
-        // SAFETY: `CSiftUnEmit::x` and `CSiftAggSpec::ext` are null or valid for `'a`.
-        unsafe { self.em.x.as_ref().or_else(|| self.em.spec.as_ref().and_then(|s| s.ext.as_ref())) }
-    }
-
-    #[inline]
-    pub fn pipe(&self) -> Option<&'a CSiftAggPipe> {
-        // SAFETY: `CSiftUnEmit::pipe` is null or points to a live `CSiftAggPipe` for `'a`.
-        unsafe { self.em.pipe.cast::<CSiftAggPipe>().as_ref() }
-    }
-
-    #[inline]
-    pub fn eused(&self) -> &'a [bool] {
-        // SAFETY: `eused` holds `nel` entries when non-null.
-        unsafe { opt_slice(self.em.eused, self.em.nel.max(0) as usize) }
-    }
-
-    #[inline]
     pub fn nslots(&self) -> usize {
         let nd = self.spec().map_or(0, |s| s.nderive);
         let semi = i32::from(self.ext().is_some_and(|x| x.elem.semi));
@@ -68,55 +45,22 @@ impl<'a> UnnestPipeView<'a> {
         (self.em.ncols + self.em.nel + nd + self.em.ntests + semi + rows).max(0) as usize
     }
 
-    #[inline]
-    pub fn flag_used(&self) -> &'a [bool] {
-        // SAFETY: `flag_used` holds `ntests` entries when non-null.
-        unsafe { opt_slice(self.em.flag_used, self.em.ntests.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn nan_refused(&self) -> &'a [bool] {
-        // SAFETY: `nan_refused` holds `ncols` entries when non-null.
-        unsafe { opt_slice(self.em.nan_refused, self.em.ncols.max(0) as usize) }
-    }
-
-    #[inline]
-    pub fn out(
-        &self,
-        nslots: usize,
-    ) -> &'a [Option<sift_pg_base::pg::borrow::PgRef<'a, core::mem::MaybeUninit<CSiftVec>>>] {
-        // SAFETY: `out` holds `nslots` vector pointers when non-null.
-        unsafe { opt_slice(self.em.out.cast(), nslots) }
-    }
-
-    #[inline]
-    pub fn out_valid(
-        &self,
-        nslots: usize,
-    ) -> &'a [Option<sift_pg_base::pg::borrow::PgRef<'a, [u64; sift_vec::VEC_WORDS]>>] {
-        // SAFETY: `out_valid` holds `nslots` bitmap pointers when non-null.
-        unsafe { opt_slice(self.em.out_valid.cast(), nslots) }
-    }
-
-    #[inline]
-    pub fn out_data(
-        &self,
-        nslots: usize,
-    ) -> &'a [Option<sift_pg_base::pg::borrow::PgRef<'a, core::mem::MaybeUninit<u8>>>] {
-        // SAFETY: `out_data` holds `nslots` buffer pointers when non-null.
-        unsafe { opt_slice(self.em.out_data.cast(), nslots) }
-    }
-
-    #[inline]
-    pub fn pidx(&self, len: usize) -> &'a [u32] {
-        // SAFETY: `pidx` holds at least `len` entries when non-null.
-        unsafe { opt_slice(self.em.pidx, len) }
-    }
-
-    #[inline]
-    pub fn eidx(&self, len: usize) -> &'a [u32] {
-        // SAFETY: `eidx` holds at least `len` entries when non-null.
-        unsafe { opt_slice(self.em.eidx, len) }
+    pg_safe_methods! {
+        pub fn spec(&self) -> Option<&'a CSiftAggSpec> => self.em.spec.as_ref();
+        pub fn ext(&self) -> Option<&'a CSiftAggExt> =>
+            self.em.x.as_ref().or_else(|| self.em.spec.as_ref().and_then(|s| s.ext.as_ref()));
+        pub fn pipe(&self) -> Option<&'a CSiftAggPipe> => self.em.pipe.cast::<CSiftAggPipe>().as_ref();
+        pub fn eused(&self) -> &'a [bool] => opt_slice(self.em.eused, self.em.nel.max(0) as usize);
+        pub fn flag_used(&self) -> &'a [bool] => opt_slice(self.em.flag_used, self.em.ntests.max(0) as usize);
+        pub fn nan_refused(&self) -> &'a [bool] => opt_slice(self.em.nan_refused, self.em.ncols.max(0) as usize);
+        pub fn out(&self, nslots: usize) -> &'a [Option<sift_pg_base::pg::borrow::PgRef<'a, core::mem::MaybeUninit<CSiftVec>>>] =>
+            opt_slice(self.em.out.cast(), nslots);
+        pub fn out_valid(&self, nslots: usize) -> &'a [Option<sift_pg_base::pg::borrow::PgRef<'a, [u64; sift_vec::VEC_WORDS]>>] =>
+            opt_slice(self.em.out_valid.cast(), nslots);
+        pub fn out_data(&self, nslots: usize) -> &'a [Option<sift_pg_base::pg::borrow::PgRef<'a, core::mem::MaybeUninit<u8>>>] =>
+            opt_slice(self.em.out_data.cast(), nslots);
+        pub fn pidx(&self, len: usize) -> &'a [u32] => opt_slice(self.em.pidx, len);
+        pub fn eidx(&self, len: usize) -> &'a [u32] => opt_slice(self.em.eidx, len);
     }
 }
 
@@ -138,24 +82,19 @@ impl<'a> UnnestLeavesView<'a> {
     }
 
     #[inline]
-    pub fn schema(&self) -> Option<&'a CSiftColSchema> {
-        // SAFETY: `CSiftAggLeaves::schema` is null or points to a live `CSiftColSchema` for `'a`.
-        unsafe { self.leaves.schema.as_ref() }
-    }
-
-    #[inline]
     pub fn cols(&self) -> &'a [CSiftColDef] {
         self.schema().map_or(&[], CSiftColSchema::cols)
     }
 
-    #[inline]
-    pub fn is_json(&self, att: c_int) -> bool {
-        if att < 0 {
-            return false;
-        }
-        let idx = att as usize;
-        // SAFETY: `json` is indexed by 1-based attribute number up to `idx` when non-null.
-        unsafe { opt_slice(self.leaves.json, idx.saturating_add(1)) }.get(idx).copied().unwrap_or(false)
+    pg_safe_methods! {
+        pub fn schema(&self) -> Option<&'a CSiftColSchema> => self.leaves.schema.as_ref();
+        pub fn is_json(&self, att: c_int) -> bool => {
+            if att < 0 {
+                return false;
+            }
+            let idx = att as usize;
+            opt_slice(self.leaves.json, idx.saturating_add(1)).get(idx).copied().unwrap_or(false)
+        };
     }
 }
 
@@ -215,113 +154,33 @@ impl<'a> StarDimView<'a> {
         if self.dim.shape.npay > 0 { self.dim.shape.npay as usize } else { 0 }
     }
 
-    #[inline]
-    pub fn cols(&self, col: usize) -> &'a [u64] {
-        if col >= SIFT_STAR_COLS {
-            return &[];
-        }
-        // SAFETY: `col[col]` holds `nrows` entries when non-null.
-        unsafe { opt_slice(self.dim.col[col], self.dim.nrows as usize) }
-    }
-
-    #[inline]
-    pub fn nulls(&self, col: usize) -> &'a [u8] {
-        if col >= SIFT_STAR_COLS {
-            return &[];
-        }
-        // SAFETY: `null[col]` holds `nrows` entries when non-null.
-        unsafe { opt_slice(self.dim.null[col], self.dim.nrows as usize) }
-    }
-
-    #[inline]
-    pub fn lens(&self, col: usize) -> &'a [u32] {
-        if col >= SIFT_STAR_COLS {
-            return &[];
-        }
-        // SAFETY: `len[col]` holds `nrows` entries when non-null.
-        unsafe { opt_slice(self.dim.len[col], self.dim.nrows as usize) }
-    }
-
-    #[inline]
-    pub fn arena(&self) -> &'a [u8] {
-        // SAFETY: `arena` holds `arena_used` readable bytes when non-null.
-        unsafe { opt_slice(self.dim.arena.cast::<u8>(), self.dim.arena_used as usize) }
-    }
-
-    #[inline]
-    pub fn head(&self) -> &'a [u32] {
-        // SAFETY: `head` holds `ht_cap` buckets when non-null.
-        unsafe { opt_slice(self.dim.head, self.dim.ht_cap as usize) }
-    }
-
-    #[inline]
-    pub fn next(&self) -> &'a [u32] {
-        // SAFETY: `next` holds `nrows` chain links when non-null.
-        unsafe { opt_slice(self.dim.next, self.dim.nrows as usize) }
-    }
-
-    #[inline]
-    pub fn rng_lo(&self) -> &'a [i64] {
-        // SAFETY: `rng_lo` holds `nrng` entries when non-null.
-        unsafe { opt_slice(self.dim.rng_lo, self.dim.nrng as usize) }
-    }
-
-    #[inline]
-    pub fn rng_hi(&self) -> &'a [i64] {
-        // SAFETY: `rng_hi` holds `nrng` entries when non-null.
-        unsafe { opt_slice(self.dim.rng_hi, self.dim.nrng as usize) }
-    }
-
-    #[inline]
-    pub fn rng_ord(&self) -> &'a [u32] {
-        // SAFETY: `rng_ord` holds `nrng` entries when non-null.
-        unsafe { opt_slice(self.dim.rng_ord, self.dim.nrng as usize) }
-    }
-
-    #[inline]
-    pub fn rng_max(&self) -> &'a [i64] {
-        // SAFETY: `rng_max` holds `2 * rng_size` segment-tree nodes when non-null.
-        unsafe { opt_slice(self.dim.rng_max, (self.dim.rng_size as usize) * 2) }
-    }
-
-    #[inline]
-    pub fn exact(&self) -> &'a [i64] {
-        // SAFETY: `exact` holds `nexact` keys when non-null.
-        unsafe { opt_slice(self.dim.exact, self.dim.nexact as usize) }
-    }
-
-    #[inline]
-    pub fn dhas(&self) -> &'a [u64] {
-        // SAFETY: `dhas` holds `ceil(dcap / 64)` bitmap words when non-null.
-        unsafe { opt_slice(self.dim.dhas, (self.dim.dcap as usize).div_ceil(64)) }
-    }
-
-    #[inline]
-    pub fn dnull(&self, pay: usize) -> &'a [u64] {
-        if pay >= SIFT_STAR_MAX_PAY {
-            return &[];
-        }
-        // SAFETY: `dnull[pay]` holds `ceil(dcap / 64)` bitmap words when non-null.
-        unsafe { opt_slice(self.dim.dnull[pay], (self.dim.dcap as usize).div_ceil(64)) }
-    }
-
-    #[inline]
-    pub fn dlen(&self, pay: usize) -> &'a [u32] {
-        if pay >= SIFT_STAR_MAX_PAY {
-            return &[];
-        }
-        // SAFETY: `dlen[pay]` holds `dcap` entries when non-null.
-        unsafe { opt_slice(self.dim.dlen[pay], self.dim.dcap as usize) }
-    }
-
-    #[inline]
-    pub fn dpay_bytes(&self, pay: usize) -> &'a [u8] {
-        if pay >= SIFT_STAR_MAX_PAY {
-            return &[];
-        }
-        let width = self.dim.shape.pay_width(pay) as usize;
-        // SAFETY: `dpay[pay]` holds `dcap * width` bytes when non-null.
-        unsafe { opt_slice(self.dim.dpay[pay], (self.dim.dcap as usize) * width) }
+    pg_safe_methods! {
+        pub fn cols(&self, col: usize) -> &'a [u64] =>
+            if col >= SIFT_STAR_COLS { &[] } else { opt_slice(self.dim.col[col], self.dim.nrows as usize) };
+        pub fn nulls(&self, col: usize) -> &'a [u8] =>
+            if col >= SIFT_STAR_COLS { &[] } else { opt_slice(self.dim.null[col], self.dim.nrows as usize) };
+        pub fn lens(&self, col: usize) -> &'a [u32] =>
+            if col >= SIFT_STAR_COLS { &[] } else { opt_slice(self.dim.len[col], self.dim.nrows as usize) };
+        pub fn arena(&self) -> &'a [u8] => opt_slice(self.dim.arena.cast::<u8>(), self.dim.arena_used as usize);
+        pub fn head(&self) -> &'a [u32] => opt_slice(self.dim.head, self.dim.ht_cap as usize);
+        pub fn next(&self) -> &'a [u32] => opt_slice(self.dim.next, self.dim.nrows as usize);
+        pub fn rng_lo(&self) -> &'a [i64] => opt_slice(self.dim.rng_lo, self.dim.nrng as usize);
+        pub fn rng_hi(&self) -> &'a [i64] => opt_slice(self.dim.rng_hi, self.dim.nrng as usize);
+        pub fn rng_ord(&self) -> &'a [u32] => opt_slice(self.dim.rng_ord, self.dim.nrng as usize);
+        pub fn rng_max(&self) -> &'a [i64] => opt_slice(self.dim.rng_max, (self.dim.rng_size as usize) * 2);
+        pub fn exact(&self) -> &'a [i64] => opt_slice(self.dim.exact, self.dim.nexact as usize);
+        pub fn dhas(&self) -> &'a [u64] => opt_slice(self.dim.dhas, (self.dim.dcap as usize).div_ceil(64));
+        pub fn dnull(&self, pay: usize) -> &'a [u64] =>
+            if pay >= SIFT_STAR_MAX_PAY { &[] } else { opt_slice(self.dim.dnull[pay], (self.dim.dcap as usize).div_ceil(64)) };
+        pub fn dlen(&self, pay: usize) -> &'a [u32] =>
+            if pay >= SIFT_STAR_MAX_PAY { &[] } else { opt_slice(self.dim.dlen[pay], self.dim.dcap as usize) };
+        pub fn dpay_bytes(&self, pay: usize) -> &'a [u8] => {
+            if pay >= SIFT_STAR_MAX_PAY {
+                return &[];
+            }
+            let width = self.dim.shape.pay_width(pay) as usize;
+            opt_slice(self.dim.dpay[pay], (self.dim.dcap as usize) * width)
+        };
     }
 
     #[inline]

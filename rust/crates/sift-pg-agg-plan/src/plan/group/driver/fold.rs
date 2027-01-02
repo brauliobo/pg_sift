@@ -5,6 +5,7 @@ use crate::hooks::{fold_ext_row, group_sum_f64_batch, sift_rs_group_ext_plain};
 use crate::hooks::{
     group_dist_tiers, group_filter_take, sift_rs_group_dist_fused_plain, sift_rs_group_dist_plain, vec_int_at,
 };
+use crate::plan::fields::pg_safe_fns;
 use crate::plan::node::ca;
 use core::ptr;
 use sift_abi::acc::{Acc, FoldErr};
@@ -24,48 +25,31 @@ use sift_pg_agg_exec::generic::eval::CAggGen;
 use sift_simd::agg::{minmax_f64, minmax_i32, minmax_i64, sum_i32, sum_i64};
 use sift_simd::bits::mask_and;
 use sift_vec::VEC_WORDS;
-pub fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
-    if v.all_valid {
-        return true;
-    }
-    if r >= usize::from(v.len()) {
-        return false;
-    }
-    let nw = (r >> 6) + 1;
-    let bits = unsafe { opt_slice(v.valid_mut_ptr(), nw) };
-    row_is_valid(false, Some(bits), r)
-}
-#[inline]
-fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
-    if v.nan_ptr().is_null() {
-        return false;
-    }
-    let nw = (r >> 6) + 1;
-    let bits = unsafe { opt_slice(v.nan_ptr(), nw) };
-    row_is_valid(false, Some(bits), r)
-}
-#[inline]
-fn argext_cmp_key(cmp: &CSiftVec, r: usize) -> u64 {
-    unsafe {
-        match cmp.ty() {
-            SVEC_BOOL => ord_u64_of_i64(i64::from(*cmp.data_mut_ptr().cast::<u8>().add(r) != 0)),
-            SVEC_I32 => {
-                let v = core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<i32>().add(r));
-                ord_u64_of_i64(i64::from(v))
-            }
-            SVEC_F64 => {
-                let v = core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<f64>().add(r));
-                ord_u64_of_f64(v)
-            }
-            _ => {
-                let v = core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<i64>().add(r));
-                ord_u64_of_i64(v)
-            }
+pg_safe_fns! {
+    pub fn vec_valid_at(v: &CSiftVec, r: usize) -> bool => {
+        if v.all_valid {
+            return true;
         }
-    }
-}
-fn wide_row_inner(acc: &mut Acc, v: &CSiftVec, r: usize) -> Result<(), SiftError> {
-    unsafe {
+        if r >= usize::from(v.len()) {
+            return false;
+        }
+        let nw = (r >> 6) + 1;
+        row_is_valid(false, Some(opt_slice(v.valid_mut_ptr(), nw)), r)
+    };
+    fn vec_nan_at(v: &CSiftVec, r: usize) -> bool => {
+        if v.nan_ptr().is_null() {
+            return false;
+        }
+        let nw = (r >> 6) + 1;
+        row_is_valid(false, Some(opt_slice(v.nan_ptr(), nw)), r)
+    };
+    fn argext_cmp_key(cmp: &CSiftVec, r: usize) -> u64 => match cmp.ty() {
+        SVEC_BOOL => ord_u64_of_i64(i64::from(*cmp.data_mut_ptr().cast::<u8>().add(r) != 0)),
+        SVEC_I32 => ord_u64_of_i64(i64::from(core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<i32>().add(r)))),
+        SVEC_F64 => ord_u64_of_f64(core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<f64>().add(r))),
+        _ => ord_u64_of_i64(core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<i64>().add(r))),
+    };
+    fn wide_row_inner(acc: &mut Acc, v: &CSiftVec, r: usize) -> Result<(), SiftError> => {
         let res = match v.ty() {
             SVEC_NUM256 => {
                 let limbs = &*v.data_mut_ptr().cast::<[u64; 4]>().add(r);
@@ -78,37 +62,15 @@ fn wide_row_inner(acc: &mut Acc, v: &CSiftVec, r: usize) -> Result<(), SiftError
             _ => acc.add_wide_int(i128::from(vec_int_at(v, r))),
         };
         res.or_else(raise_fold_err)
-    }
-}
-#[inline]
-fn for_each_set_row(
-    mks: &[u64],
-    n_raw: u16,
-    mut f: impl FnMut(usize) -> Result<(), SiftError>,
-) -> Result<(), SiftError> {
-    for (w, &mw) in mks.iter().enumerate() {
-        let mut bits = mw;
-        let rem = (n_raw as usize).saturating_sub(w << 6);
-        if rem < 64 {
-            bits &= (1u64 << rem) - 1;
-        }
-        while bits != 0 {
-            let r = (w << 6) + bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            f(r)?;
-        }
-    }
-    Ok(())
-}
-pub fn fold_row_inner(
-    g: &mut CSiftAggGroup,
-    call: &CSiftAggCall,
-    acc: &mut Acc,
-    vector: Option<&CSiftVec>,
-    other: Option<&CSiftVec>,
-    r: u16,
-) -> Result<(), SiftError> {
-    unsafe {
+    };
+    pub fn fold_row_inner(
+        g: &mut CSiftAggGroup,
+        call: &CSiftAggCall,
+        acc: &mut Acc,
+        vector: Option<&CSiftVec>,
+        other: Option<&CSiftVec>,
+        r: u16,
+    ) -> Result<(), SiftError> => {
         let r_u = r as usize;
         if call.kind == SAGG_COUNT_STAR {
             acc.n += 1;
@@ -168,15 +130,13 @@ pub fn fold_row_inner(
             _ => {}
         }
         Ok(())
-    }
-}
-pub fn plain_batch_inner(
-    grp: &mut CSiftAggGroup,
-    set: &mut CAggSet,
-    bsel: &CSiftBatchSel,
-    args: &[Option<&CSiftVec>],
-) -> Result<(), SiftError> {
-    unsafe {
+    };
+    pub fn plain_batch_inner(
+        grp: &mut CSiftAggGroup,
+        set: &mut CAggSet,
+        bsel: &CSiftBatchSel,
+        args: &[Option<&CSiftVec>],
+    ) -> Result<(), SiftError> => {
         let argvec = args.as_ptr().cast::<*mut CSiftVec>();
         let index = sift_pg_agg_exec::spill::group::SetIndex::of(grp, set);
         let plain = (*set).plain;
@@ -331,5 +291,25 @@ pub fn plain_batch_inner(
             }
         }
         Ok(())
+    };
+}
+#[inline]
+fn for_each_set_row(
+    mks: &[u64],
+    n_raw: u16,
+    mut f: impl FnMut(usize) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    for (w, &mw) in mks.iter().enumerate() {
+        let mut bits = mw;
+        let rem = (n_raw as usize).saturating_sub(w << 6);
+        if rem < 64 {
+            bits &= (1u64 << rem) - 1;
+        }
+        while bits != 0 {
+            let r = (w << 6) + bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            f(r)?;
+        }
     }
+    Ok(())
 }

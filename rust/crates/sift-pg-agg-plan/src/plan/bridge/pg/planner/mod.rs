@@ -1,6 +1,7 @@
 pub(crate) use crate::guard::call_host;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::pg::planner_reads::SiftJoinParDsm;
+use crate::plan::fields::pg_safe_fns;
 use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::handles::SiftKeyStore;
@@ -81,114 +82,65 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_pg_plan_text_datum_get_cstring_7_0(arg0: &mut *mut PgNode, value0: u64);
     pub(crate) fn sift_pg_plan_xtime_bound(number1: &mut i64, number2: &mut i64, number3: &mut i64, value0: u64, value1: u64, value2: u64);
 }
-pub(crate) fn hash_part(part: &mut [u64; 3], seed: u64) -> Result<(), SiftError> {
-    part[0] = unsafe { sift_pg_sys::pg::hash_bytes_extended(part.as_ptr().cast(), 16, seed) };
-    Ok(())
-}
-
-pub(crate) fn get_commutator(op: u32) -> Result<u32, SiftError> {
-    unsafe { pg_try_call(|| server::get_commutator(op)) }
-}
-pub(crate) fn get_op_opfamily_strategy(op: u32, opf: u32) -> Result<i32, SiftError> {
-    unsafe { pg_try_call(|| externs::get_op_opfamily_strategy(op, opf)) }
-}
-pub(crate) fn hash_destroy(ht: PgRef<'_, sys::HTAB>) {
-    unsafe { externs::hash_destroy(ht.as_ptr().cast()) }
-}
-pub(crate) fn mem_allocset_create<'a>(parent: McxtRef<'a>, name: &'static CStr) -> Result<McxtRef<'a>, SiftError> {
-    unsafe {
+pg_safe_fns! {
+    pub(crate) fn hash_part(part: &mut [u64; 3], seed: u64) -> Result<(), SiftError> => {
+        part[0] = sift_pg_sys::pg::hash_bytes_extended(part.as_ptr().cast(), 16, seed);
+        Ok(())
+    };
+    pub(crate) fn get_commutator(op: u32) -> Result<u32, SiftError> => pg_try_call(|| server::get_commutator(op));
+    pub(crate) fn get_op_opfamily_strategy(op: u32, opf: u32) -> Result<i32, SiftError> =>
+        pg_try_call(|| externs::get_op_opfamily_strategy(op, opf));
+    pub(crate) fn hash_destroy(ht: PgRef<'_, sys::HTAB>) => externs::hash_destroy(ht.as_ptr().cast());
+    pub(crate) fn mem_allocset_create<'a>(parent: McxtRef<'a>, name: &'static CStr) -> Result<McxtRef<'a>, SiftError> => {
         let cx = pg_try_call(|| crate::hooks::sift_mem_allocset_create_export(parent.as_ptr(), name.as_ptr()))?;
         Ok(McxtRef::from_raw(cx))
-    }
-}
-
-pub(crate) fn lappend_str<'a>(list: PgListRef<'a, sys::Node>, s: &CStr) -> Result<PgListRef<'a, sys::Node>, SiftError> {
-    unsafe {
+    };
+    pub(crate) fn lappend_str<'a>(list: PgListRef<'a, sys::Node>, s: &CStr) -> Result<PgListRef<'a, sys::Node>, SiftError> =>
         pg_try_call(|| {
             let dup = externs::MemoryContextStrdup(externs::CurrentMemoryContext, s.as_ptr());
             PgListRef::from_raw(
                 server::lappend(list.as_ptr().cast(), sift_pg_agg_exec::abi::pg_sys::makeString(dup).cast()).cast(),
             )
-        })
-    }
-}
-pub(crate) fn keystore_close(vs: PgRef<'_, SiftKeyStore>) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_close(vs.as_ptr())) }
-}
-pub(crate) fn keystore_refresh(vs: PgRef<'_, SiftKeyStore>) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_refresh(vs.as_ptr())) }
-}
-pub(crate) fn keystore_find_code(vs: PgRef<'_, SiftKeyStore>, s: &[u8]) -> Result<i64, SiftError> {
-    unsafe {
-        pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_find_code(vs.as_ptr(), s.as_ptr().cast(), s.len() as u32))
-    }
-}
-pub(crate) fn with_keystore_bytes<T>(
-    vs: PgRef<'_, SiftKeyStore>,
-    code: u32,
-    read: impl FnOnce(&[u8]) -> Result<T, SiftError>,
-) -> Result<T, SiftError> {
-    let mut len = 0;
-    unsafe {
+        });
+    pub(crate) fn keystore_close(vs: PgRef<'_, SiftKeyStore>) -> Result<(), SiftError> =>
+        pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_close(vs.as_ptr()));
+    pub(crate) fn keystore_refresh(vs: PgRef<'_, SiftKeyStore>) -> Result<(), SiftError> =>
+        pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_refresh(vs.as_ptr()));
+    pub(crate) fn keystore_find_code(vs: PgRef<'_, SiftKeyStore>, s: &[u8]) -> Result<i64, SiftError> =>
+        pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_find_code(vs.as_ptr(), s.as_ptr().cast(), s.len() as u32));
+    pub(crate) fn with_keystore_bytes<T>(
+        vs: PgRef<'_, SiftKeyStore>,
+        code: u32,
+        read: impl FnOnce(&[u8]) -> Result<T, SiftError>,
+    ) -> Result<T, SiftError> => {
+        let mut len = 0;
         let data = pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_string(vs.as_ptr(), code, &mut len))?;
         read(crate::guard::opt_slice(data.cast(), len as usize))
-    }
-}
-pub(crate) fn keystore_need<'a>(
-    keys: PgListRef<'a, sys::Node>,
-    rel: &HostRel,
-    att: i16,
-) -> Result<PgListRef<'a, sys::Node>, SiftError> {
-    unsafe { pg_try_call(|| PgListRef::from_raw(sift_pg_col::ks_catalog::sift_keystore_need(keys, rel, att).cast())) }
-}
-pub(crate) fn pg_try<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> {
-    unsafe { pg_try_call(f) }
-}
-
-pub(crate) fn jpar_build_fn(
-    f: PgRef<'_, sys::Node>,
-    arg: PgRef<'_, sys::Node>,
-    shared: bool,
-) -> Result<bool, SiftError> {
-    let mut ok = 0u64;
-    call_host(|e| unsafe {
-        sift_pg_plan_sift_jpar_build_fn(f.as_ptr().cast(), arg.as_ptr().cast(), u64::from(shared), &mut ok, e)
-    })?;
-    Ok(ok != 0)
-}
-pub(crate) fn barrier_detach(dsm: PgRef<'_, SiftJoinParDsm>) -> Result<(), SiftError> {
-    call_host(|e| unsafe { sift_pg_plan_barrier_detach(dsm.as_ptr().cast(), e) })
-}
-pub(crate) fn keystore_find(
-    rel: &HostRel,
-    att: i16,
-    find_store: bool,
-) -> Result<(&CStr, &CStr, u32, u32, u32), SiftError> {
-    let (mut p1, mut p2, mut u0, mut u1, mut u2) = (core::ptr::null_mut(), core::ptr::null_mut(), 0, 0, 0);
-    unsafe {
+    };
+    pub(crate) fn keystore_need<'a>(keys: PgListRef<'a, sys::Node>, rel: &HostRel, att: i16) -> Result<PgListRef<'a, sys::Node>, SiftError> =>
+        pg_try_call(|| PgListRef::from_raw(sift_pg_col::ks_catalog::sift_keystore_need(keys, rel, att).cast()));
+    pub(crate) fn pg_try<T>(f: impl FnOnce() -> T) -> Result<T, SiftError> => pg_try_call(f);
+    pub(crate) fn jpar_build_fn(f: PgRef<'_, sys::Node>, arg: PgRef<'_, sys::Node>, shared: bool) -> Result<bool, SiftError> => {
+        let mut ok = 0u64;
+        call_host(|e| sift_pg_plan_sift_jpar_build_fn(f.as_ptr().cast(), arg.as_ptr().cast(), u64::from(shared), &mut ok, e))?;
+        Ok(ok != 0)
+    };
+    pub(crate) fn barrier_detach(dsm: PgRef<'_, SiftJoinParDsm>) -> Result<(), SiftError> =>
+        call_host(|e| sift_pg_plan_barrier_detach(dsm.as_ptr().cast(), e));
+    pub(crate) fn keystore_find(rel: &HostRel, att: i16, find_store: bool) -> Result<(&CStr, &CStr, u32, u32, u32), SiftError> => {
+        let (mut p1, mut p2, mut u0, mut u1, mut u2) = (core::ptr::null_mut(), core::ptr::null_mut(), 0, 0, 0);
         call_host(|e| {
-            sift_pg_plan_keystore_find(
-                rel.as_ptr().cast(),
-                &mut p1,
-                &mut p2,
-                i64::from(att),
-                &mut u0,
-                &mut u1,
-                &mut u2,
-                u64::from(find_store),
-                e,
-            )
+            sift_pg_plan_keystore_find(rel.as_ptr().cast(), &mut p1, &mut p2, i64::from(att), &mut u0, &mut u1, &mut u2, u64::from(find_store), e)
         })?;
         Ok((CStr::from_ptr(p1.cast()), CStr::from_ptr(p2.cast()), u0 as u32, u1 as u32, u2 as u32))
-    }
-}
-pub(crate) fn date_to_ts(n0: i64, mut mode: u64) -> Result<(i64, i64, u64), SiftError> {
-    let (mut n1, mut n2) = (0, 0);
-    call_host(|e| unsafe { sift_pg_plan_date_to_ts(n0, &mut n1, &mut n2, &mut mode, e) })?;
-    Ok((n1, n2, mode))
-}
-pub(crate) fn with_text_datum<T>(mut datum: u64, read: impl FnOnce(&CStr) -> T) -> Result<T, SiftError> {
-    unsafe {
+    };
+    pub(crate) fn date_to_ts(n0: i64, mode: u64) -> Result<(i64, i64, u64), SiftError> => {
+        let (mut n1, mut n2, mut mode) = (0, 0, mode);
+        call_host(|e| sift_pg_plan_date_to_ts(n0, &mut n1, &mut n2, &mut mode, e))?;
+        Ok((n1, n2, mode))
+    };
+    pub(crate) fn with_text_datum<T>(datum: u64, read: impl FnOnce(&CStr) -> T) -> Result<T, SiftError> => {
+        let mut datum = datum;
         call_host(|e| sift_pg_plan_text_datum_get_cstring(&mut datum, e))?;
         let text = crate::pg::u64_ptr::<c_char>(datum);
         if text.is_null() {
@@ -197,41 +149,28 @@ pub(crate) fn with_text_datum<T>(mut datum: u64, read: impl FnOnce(&CStr) -> T) 
         let value = read(CStr::from_ptr(text));
         crate::c::sift_host_free(text);
         Ok(value)
-    }
-}
-pub(crate) fn datum_get_interval(v: u64) -> Result<Option<(i32, i32, i64)>, SiftError> {
-    let (mut m, mut d, mut t, mut ok) = (0, 0, 0, 0);
-    call_host(|e| unsafe { sift_pg_plan_datum_get_interval_p(&mut m, &mut d, &mut t, v, &mut ok, e) })?;
-    Ok((ok != 0).then_some((m as i32, d as i32, t)))
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn datum_get_timestamp(
-    mut n0: i64,
-    mut n1: i64,
-    n2: i64,
-    n3: i64,
-    v0: u64,
-    v1: u64,
-    v2: u64,
-    v3: u64,
-) -> Result<(i64, i64), SiftError> {
-    call_host(|e| unsafe { sift_pg_plan_datum_get_timestamp(&mut n0, &mut n1, n2, n3, v0, v1, v2, v3, e) })?;
-    Ok((n0, n1))
-}
-pub(crate) fn agg_rows_source_scan_price(p: &mut CAggPlan, mut v0: u64, v2: u64) -> Result<(f64, f64), SiftError> {
-    let mut v1 = 0;
-    call_host(|e| unsafe {
-        sift_pg_plan_agg_rows_source_scan_price(ptr::from_mut(p).cast(), &mut v0, &mut v1, v2, e)
-    })?;
-    Ok((f64::from_bits(v0), f64::from_bits(v1)))
-}
-pub(crate) fn json_build_object_swap(parse: PgRef<'_, sys::Query>) -> Result<(), SiftError> {
-    call_host(|e| unsafe { sift_pg_plan_json_build_object_swap(parse.as_ptr().cast(), e) })
-}
-pub(crate) fn expr_tree_walker_23_1<T>(n: PgRef<'_, sys::Node>, ctx: &mut T) -> Result<bool, SiftError> {
-    let mut out = 0;
-    call_host(|e| unsafe {
-        sift_pg_plan_expression_tree_walker_23_1(n.as_ptr().cast(), ptr::from_mut(ctx).cast(), &mut out, e)
-    })?;
-    Ok(out != 0)
+    };
+    pub(crate) fn datum_get_interval(v: u64) -> Result<Option<(i32, i32, i64)>, SiftError> => {
+        let (mut m, mut d, mut t, mut ok) = (0, 0, 0, 0);
+        call_host(|e| sift_pg_plan_datum_get_interval_p(&mut m, &mut d, &mut t, v, &mut ok, e))?;
+        Ok((ok != 0).then_some((m as i32, d as i32, t)))
+    };
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn datum_get_timestamp(n0: i64, n1: i64, n2: i64, n3: i64, v0: u64, v1: u64, v2: u64, v3: u64) -> Result<(i64, i64), SiftError> => {
+        let (mut n0, mut n1) = (n0, n1);
+        call_host(|e| sift_pg_plan_datum_get_timestamp(&mut n0, &mut n1, n2, n3, v0, v1, v2, v3, e))?;
+        Ok((n0, n1))
+    };
+    pub(crate) fn agg_rows_source_scan_price(p: &mut CAggPlan, v0: u64, v2: u64) -> Result<(f64, f64), SiftError> => {
+        let (mut v0, mut v1) = (v0, 0);
+        call_host(|e| sift_pg_plan_agg_rows_source_scan_price(ptr::from_mut(p).cast(), &mut v0, &mut v1, v2, e))?;
+        Ok((f64::from_bits(v0), f64::from_bits(v1)))
+    };
+    pub(crate) fn json_build_object_swap(parse: PgRef<'_, sys::Query>) -> Result<(), SiftError> =>
+        call_host(|e| sift_pg_plan_json_build_object_swap(parse.as_ptr().cast(), e));
+    pub(crate) fn expr_tree_walker_23_1<T>(n: PgRef<'_, sys::Node>, ctx: &mut T) -> Result<bool, SiftError> => {
+        let mut out = 0;
+        call_host(|e| sift_pg_plan_expression_tree_walker_23_1(n.as_ptr().cast(), ptr::from_mut(ctx).cast(), &mut out, e))?;
+        Ok(out != 0)
+    };
 }

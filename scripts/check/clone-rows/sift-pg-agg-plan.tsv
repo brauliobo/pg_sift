@@ -148,7 +148,6 @@
 16	fn	dimension_cache_find
 9	fn	dir_to_u32
 10	fn	dist_notnull_elem_inner
-4	fn	dlen
 4	fn	drop_restated
 6	fn	equivalence_class
 4	fn	evaluate
@@ -189,7 +188,6 @@
 2	fn	iter_begin
 11	fn	jo_jtype
 6	fn	join_alias_vars
-11	fn	jpar_build_fn
 2	fn	jsonb_json_root
 11	fn	jt_has_var
 9	fn	key_slot
@@ -197,7 +195,6 @@
 8	fn	keyed_shm_find
 2	fn	lazy_loc_eq
 4	fn	lc_where_str_mask
-5	fn	lens
 3	fn	local_column
 4	fn	make_boolean_test
 12	fn	make_case

@@ -9,6 +9,7 @@ use crate::plan::bridge::shells::*;
 use crate::plan::bridge::support::{
     SiftColSchemaRef, agg_plan_seed_fields, column_has_array_length, const_int_value, err_limit, sift_rs_owned_drop,
 };
+use crate::plan::fields::pg_safe_fns;
 use crate::plan::join::grace::{sift_rs_gjoin_create, sift_rs_gjoin_drop};
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_star_dim_add, sift_star_dim_init};
 use crate::plan::star::radix::decode_row;
@@ -25,15 +26,14 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as pg_sys;
-/* ---- Grace Hash Join shells ---- */
-pub fn sift_gjoin_create(
-    cx: McxtRef<'_>,
-    jtype: u32,
-    hash_mem_bytes: u64,
-    est_build_bytes: u64,
-) -> Result<PgRef<'_, CSiftGraceJoin>, SiftError> {
-    let j = pg_alloc_in(cx.as_ptr().cast(), size_of::<CSiftGraceJoin>(), true)?.cast::<CSiftGraceJoin>();
-    unsafe {
+pg_safe_fns! {
+    pub fn sift_gjoin_create(
+        cx: McxtRef<'_>,
+        jtype: u32,
+        hash_mem_bytes: u64,
+        est_build_bytes: u64,
+    ) -> Result<PgRef<'_, CSiftGraceJoin>, SiftError> => {
+        let j = pg_alloc_in(cx.as_ptr().cast(), size_of::<CSiftGraceJoin>(), true)?.cast::<CSiftGraceJoin>();
         let rs =
             Box::into_raw(sift_rs_gjoin_create(PgRef::from_raw(cx.as_ptr()), jtype, hash_mem_bytes, est_build_bytes));
         let owned = sift_pg_base::pg::pg_try_call(|| {
@@ -42,29 +42,24 @@ pub fn sift_gjoin_create(
         (*j).rs = rs;
         (*j).owned = owned;
         sift_pg_base::pg::planner::live(j)
-    }
-}
-pub fn sift_gjoin_free(j: Option<PgRef<'_, CSiftGraceJoin>>) {
-    let Some(j) = j else { return };
-    let j = j.as_ptr();
-    unsafe {
+    };
+    pub fn sift_gjoin_free(j: Option<PgRef<'_, CSiftGraceJoin>>) => {
+        let Some(j) = j else { return };
+        let j = j.as_ptr();
         let owned = (&*j).owned;
         sift_rs_owned_drop(owned.cast());
         let join = &mut *j;
         join.rs = ptr::null_mut();
         join.owned = ptr::null_mut();
         sift_host_free(j);
-    }
-}
-/* ---- Star Radix Store shells ---- */
-pub fn sift_star_radix_stream_nulls(
-    nulls: &mut SpillPartitions,
-    cx: McxtRef<'_>,
-    sh: &CSiftStarShape,
-    d: c_int,
-    ctx: NodeOpt<'_>,
-) -> Result<(), SiftError> {
-    unsafe {
+    };
+    pub fn sift_star_radix_stream_nulls(
+        nulls: &mut SpillPartitions,
+        cx: McxtRef<'_>,
+        sh: &CSiftStarShape,
+        d: c_int,
+        ctx: NodeOpt<'_>,
+    ) -> Result<(), SiftError> => {
         let cx = planner::mem_allocset_create(cx, c"sift agg star NULL keys")?.as_ptr();
         let outer = sift_pg_base::pg::mcxt_current();
         let res = (|| -> Result<(), SiftError> {
@@ -109,35 +104,32 @@ pub fn sift_star_radix_stream_nulls(
         })();
         pg_mcxt_delete(cx.cast());
         res
-    }
-}
-/* ---- jsonb_array_elements_text & array length AST helpers ---- */
-pub fn sift_agg_elems_rte(
-    rtf: PgRef<'_, pg_sys::RangeTblFunction>,
-    v: PgRef<'_, pg_sys::Node>,
-    out: &mut CSiftAggElemRte,
-) -> Result<bool, SiftError> {
-    let (mut n1, mut v0) = (0, 0);
-    crate::guard::call_host(|eb| unsafe {
-        planner::sift_pg_plan_agg_unnest_array_rte(
-            v.as_ptr().cast(),
-            ptr::from_mut(out).cast(),
-            rtf.as_ptr().cast(),
-            &mut n1,
-            &mut v0,
-            eb,
-        )
-    })?;
-    out.r#fn = SAGG_E_ELEMS_TEXT;
-    Ok(v0 as u32 == JSONBOID && n1 == 1)
-}
-pub fn sift_agg_elems_seed<'a>(
-    leaves: &'a CSiftAggLeaves,
-    elem: &mut CSiftAggXElem,
-    key: Option<&CStr>,
-    att: c_int,
-) -> Result<Option<PgListRef<'a, pg_sys::Node>>, SiftError> {
-    unsafe {
+    };
+    pub fn sift_agg_elems_rte(
+        rtf: PgRef<'_, pg_sys::RangeTblFunction>,
+        v: PgRef<'_, pg_sys::Node>,
+        out: &mut CSiftAggElemRte,
+    ) -> Result<bool, SiftError> => {
+        let (mut n1, mut v0) = (0, 0);
+        crate::guard::call_host(|eb| {
+            planner::sift_pg_plan_agg_unnest_array_rte(
+                v.as_ptr().cast(),
+                ptr::from_mut(out).cast(),
+                rtf.as_ptr().cast(),
+                &mut n1,
+                &mut v0,
+                eb,
+            )
+        })?;
+        out.r#fn = SAGG_E_ELEMS_TEXT;
+        Ok(v0 as u32 == JSONBOID && n1 == 1)
+    };
+    pub fn sift_agg_elems_seed<'a>(
+        leaves: &'a CSiftAggLeaves,
+        elem: &mut CSiftAggXElem,
+        key: Option<&CStr>,
+        att: c_int,
+    ) -> Result<Option<PgListRef<'a, pg_sys::Node>>, SiftError> => {
         let index = att as usize;
         if !crate::guard::opt_slice(leaves.json, index + 1)[index] {
             return Ok(None);
@@ -168,7 +160,14 @@ pub fn sift_agg_elems_seed<'a>(
         let a = planner::lappend_str(PgListRef::NIL, c"value")?;
         elem.ncols = 1;
         Ok(Some(a))
-    }
+    };
+    pub fn sift_agg_unnest_length_vars<'a>(p: &mut CAggPlan, qual: NodeOpt<'a>) -> NodeOpt<'a> => {
+        let pi = agg_plan_seed_fields(p);
+        if pi[0] == 0 || (pi[1] as u32) != SAGG_E_UNNEST || (pi[2] as i64) < 0 {
+            return qual;
+        }
+        PgRef::from_raw(sift_rs_plan_length_vars_node(crate::pg::tagged(qual), Some(p)).cast())
+    };
 }
 fn length_lane(funcid: u32, args: PgListRef<'_, pg_sys::Node>) -> c_int {
     if funcid == F_CARDINALITY {
@@ -251,11 +250,4 @@ pub extern "C" fn sift_rs_plan_length_vars_node(
         Ok(())
     });
     out.cast()
-}
-pub fn sift_agg_unnest_length_vars<'a>(p: &mut CAggPlan, qual: NodeOpt<'a>) -> NodeOpt<'a> {
-    let pi = agg_plan_seed_fields(p);
-    if pi[0] == 0 || (pi[1] as u32) != SAGG_E_UNNEST || (pi[2] as i64) < 0 {
-        return qual;
-    }
-    unsafe { PgRef::from_raw(sift_rs_plan_length_vars_node(crate::pg::tagged(qual), Some(p)).cast()) }
 }

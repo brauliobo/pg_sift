@@ -1,13 +1,10 @@
 use crate::pg::NodeOpt;
+use crate::plan::fields::pg_safe_fns;
 pub use sift_pg_agg_exec::compat::execution_kernels::explain_stats::sift_agg_explain_scan_stats;
+pub use sift_pg_agg_exec::compat::execution_kernels::handles::{
+    group_int_datum, sift_agg_par_admit, sift_agg_pipe_cells,
+};
 pub use sift_pg_agg_exec::compat::execution_kernels::make_strview;
-pub unsafe extern "C" fn sift_agg_par_admit(
-    a0: *mut sift_pg_agg_abi::pwt_abi_par::CSiftAggParShape,
-    a1: usize,
-) -> usize {
-    unsafe { sift_pg_agg_exec::compat::execution_kernels::handles::sift_agg_par_admit(a0.cast(), a1) }
-}
-pub use sift_pg_agg_exec::compat::execution_kernels::handles::{group_int_datum, sift_agg_pipe_cells};
 const _: extern "C" fn(sift_pg_agg_abi::exec_window::CWinI128, core::ffi::c_int) -> u64 =
     sift_agg_scaled_numeric_export;
 pub extern "C" fn sift_agg_scaled_numeric_export(
@@ -34,15 +31,16 @@ pub use sift_pg_agg_exec::compat::execution_kernels::two_plan_ffi::{
 pub use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::{
     sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok,
 };
-pub fn sift_agg_rows_end(a0: NodeOpt<'_>) {
-    if let Some(rows) = a0 {
-        unsafe { sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_end(&mut *rows.as_ptr().cast()) }
-    }
-}
-pub fn sift_agg_topk_run_end(a0: NodeOpt<'_>) {
-    if let Some(run) = a0 {
-        unsafe {
-            sift_pg_agg_exec::compat::execution_kernels::topn_topk_run::sift_agg_topk_run_end(&mut *run.as_ptr().cast())
+
+pg_safe_fns! {
+    pub fn sift_agg_rows_end(a0: NodeOpt<'_>) => {
+        if let Some(rows) = a0 {
+            sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_end(&mut *rows.as_ptr().cast());
         }
-    }
+    };
+    pub fn sift_agg_topk_run_end(a0: NodeOpt<'_>) => {
+        if let Some(run) = a0 {
+            sift_pg_agg_exec::compat::execution_kernels::topn_topk_run::sift_agg_topk_run_end(&mut *run.as_ptr().cast());
+        }
+    };
 }

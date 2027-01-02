@@ -19,8 +19,6 @@ pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells_ext::{agg_osa_takes, si
 pub unsafe extern "C" fn sift_vexpr_ctx_new(a0: *mut sift_abi::HostMemCtx) -> *mut SiftVexprCtx {
     unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::shells_vexpr::sift_vexpr_ctx_new(a0).cast() }
 }
-pub use sift_pg_agg_exec::compat::agg_core_b_ffi::sql_exec::{sift_approx_vec_ok, sift_stats_refusal};
-pub unsafe extern "C" fn sift_ht_presize(a0: *mut sift_pg_agg_abi::vector::CSiftSaltedHT, a1: u32) {
-    unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_presize(a0, a1) }
-}
+pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_presize;
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_upsert_batch;
+pub use sift_pg_agg_exec::compat::agg_core_b_ffi::sql_exec::{sift_approx_vec_ok, sift_stats_refusal};

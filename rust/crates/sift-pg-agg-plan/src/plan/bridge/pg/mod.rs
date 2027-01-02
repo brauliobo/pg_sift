@@ -8,6 +8,7 @@ pub(crate) mod planner;
 pub(crate) mod planner_reads;
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::cte::leaf::p_list_nth_oid;
+use crate::plan::fields::pg_safe_fns;
 use crate::plan::host::rewrite::{set, throwing};
 use crate::plan::host::{client as ap_host, pg};
 use core::ffi::CStr;
@@ -67,10 +68,74 @@ fn terminated(s: &[u8]) -> Vec<u8> {
     }
     bytes
 }
-#[inline]
-pub fn pstrdup_bytes<'pg>(s: &[u8]) -> Result<NodeOpt<'pg>, SiftError> {
-    let v = terminated(s);
-    Ok(unsafe { PgRef::from_raw(pg::duplicate(v.as_ptr().cast())?) })
+pg_safe_fns! {
+    pub fn pstrdup_bytes<'pg>(s: &[u8]) -> Result<NodeOpt<'pg>, SiftError> => {
+        let v = terminated(s);
+        Ok(PgRef::from_raw(pg::duplicate(v.as_ptr().cast())?))
+    };
+    pub fn tlist_add<'pg>(
+        tlist: &mut PgListRef<'pg, sys::Node>,
+        expr: u64,
+        name: NodeOpt<'_>,
+        junk: bool,
+    ) -> Result<NodeOpt<'pg>, SiftError> => {
+        let resno = (tlist.len() + 1) as i16;
+        let te = make_tlist_entry(expr, resno, name, junk)?;
+        *tlist = PgListRef::from_raw(PgRefOpt::as_ptr(lappend(*tlist, te)?).cast());
+        Ok(PgRef::from_raw(node_ptr(te)))
+    };
+    pub fn make_string_node(s: &[u8]) -> Result<u64, SiftError> => {
+        let ps = pstrdup_bytes(s)?;
+        Ok(throwing::make_string(PgRef::from_raw(ps.as_ptr().cast()))?)
+    };
+    pub fn make_alias(name: &[u8], colnames: NodeOpt<'_>) -> Result<u64, SiftError> => {
+        let v = terminated(name);
+        Ok(throwing::make_alias(
+            PgRef::from_raw((v.as_ptr() as *mut PgNode).cast()),
+            crate::pg::planner_list(&colnames.as_ptr().cast()),
+        )?)
+    };
+    pub fn cstr_eq(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool => {
+        let (Some(a), Some(b)) = (a, b) else { return false };
+        CStr::from_ptr(a.as_ptr().cast()).to_bytes() == CStr::from_ptr(b.as_ptr().cast()).to_bytes()
+    };
+    pub fn vec_to_list<'pg>(v: &[u64]) -> Result<NodeOpt<'pg>, SiftError> => {
+        let mut l: NodeOpt<'_> = None;
+        for &x in v {
+            l = lappend(PgListRef::from_raw(l.as_ptr().cast()), x)?;
+        }
+        Ok(l)
+    };
+    pub fn list_nth_oid(l: u64, idx: i32) -> Result<u32, SiftError> =>
+        Ok(p_list_nth_oid(crate::pg::borrow_node(node_ptr(l)), idx as usize));
+    pub fn list_make2<'pg>(a: u64, b: u64) -> Result<NodeOpt<'pg>, SiftError> =>
+        Ok(PgRef::from_raw(pg::list2(a as *mut _, b as *mut _)?));
+    pub fn bms_make_singleton<'pg>(x: i32) -> Result<NodeOpt<'pg>, SiftError> =>
+        Ok(PgRef::from_raw(pg::bms_singleton(i64::from(x))?));
+    pub fn bms_copy<'pg>(b: u64) -> Result<NodeOpt<'pg>, SiftError> =>
+        Ok(PgRef::from_raw(pg::bms_copy(u2p(b))?));
+    pub fn palloc<'pg>(sz: usize) -> Result<NodeOpt<'pg>, SiftError> =>
+        Ok(PgRef::from_raw(pg::alloc(sz as u64)?));
+    pub fn make_arg_list<'pg>(expr: u64) -> Result<NodeOpt<'pg>, SiftError> =>
+        Ok(PgRef::from_raw(list_make1(node_ptr(make_tlist_entry(expr, 1, None, false)?))?));
+    pub fn lappend(l: PgListRef<'_, sys::Node>, elem: u64) -> Result<NodeOpt<'_>, SiftError> =>
+        Ok(PgRef::from_raw(pg::append(l.as_ptr().cast(), elem as *mut _)?));
+    pub fn lcons(elem: NodeOpt<'_>, l: u64) -> Result<NodeOpt<'_>, SiftError> =>
+        Ok(PgRef::from_raw(pg::prepend(l as *mut _, elem.as_ptr())?));
+    pub fn list_copy_head(l: NodeOpt<'_>, n: i32) -> Result<NodeOpt<'_>, SiftError> =>
+        Ok(PgRef::from_raw(pg::copy_head(l.as_ptr(), i64::from(n))?));
+    pub fn bms_add_member(b: NodeOpt<'_>, x: i32) -> Result<NodeOpt<'_>, SiftError> =>
+        Ok(PgRef::from_raw(pg::bms_add_member(b.as_ptr(), i64::from(x))?));
+    pub fn make_from_expr(fromlist: NodeOpt<'_>, quals: u64) -> Result<NodeOpt<'_>, SiftError> =>
+        Ok(PgRef::from_raw(throwing::from_expr(fromlist.as_ptr(), node_ptr(quals))?));
+    pub fn make_orclause(l: PgListRef<'_, sys::Node>) -> Result<NodeOpt<'_>, SiftError> =>
+        Ok(PgRef::from_raw(throwing::make_or(l.as_ptr().cast())?));
+    pub(crate) fn copy_node(n: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> => {
+        if n.is_none() {
+            return Ok(None);
+        }
+        Ok(PgRef::from_raw(throwing::copy(n.as_ptr())?))
+    };
 }
 #[inline]
 pub fn make_var(varno: u32, attno: i16, typ: u32, typmod: i32, coll: u32, lvl: u32) -> Result<u64, SiftError> {
@@ -78,34 +143,9 @@ pub fn make_var(varno: u32, attno: i16, typ: u32, typmod: i32, coll: u32, lvl: u
     Ok(result.map_or(0, |node| crate::pg::p2u(node.as_ptr())))
 }
 #[inline]
-pub fn tlist_add<'pg>(
-    tlist: &mut PgListRef<'pg, sys::Node>,
-    expr: u64,
-    name: NodeOpt<'_>,
-    junk: bool,
-) -> Result<NodeOpt<'pg>, SiftError> {
-    let resno = (tlist.len() + 1) as i16;
-    let te = make_tlist_entry(expr, resno, name, junk)?;
-    *tlist = unsafe { PgListRef::from_raw(PgRefOpt::as_ptr(lappend(*tlist, te)?).cast()) };
-    Ok(unsafe { PgRef::from_raw(node_ptr(te)) })
-}
-#[inline]
 pub fn make_rtr(rti: u32) -> Result<u64, SiftError> {
     let result = crate::plan::host::cte::expressions::range_ref(rti)?;
     Ok(result.map_or(0, |node| crate::pg::p2u(node.as_ptr())))
-}
-#[inline]
-pub fn make_string_node(s: &[u8]) -> Result<u64, SiftError> {
-    let ps = pstrdup_bytes(s)?;
-    Ok(throwing::make_string(unsafe { PgRef::from_raw(ps.as_ptr().cast()) })?)
-}
-#[inline]
-pub fn make_alias(name: &[u8], colnames: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let v = terminated(name);
-    Ok(throwing::make_alias(
-        unsafe { PgRef::from_raw((v.as_ptr() as *mut PgNode).cast()) },
-        crate::pg::planner_list(&colnames.as_ptr().cast()),
-    )?)
 }
 #[inline]
 pub fn make_null_test(arg: u64, is_not_null: bool, loc: i32) -> Result<u64, SiftError> {
@@ -113,11 +153,6 @@ pub fn make_null_test(arg: u64, is_not_null: bool, loc: i32) -> Result<u64, Sift
     set::null_arg(required_node(&nt)?, arg);
     set::null_test(required_node(&nt)?, u64::from(is_not_null), loc as i64 as u64);
     Ok(nt as usize as u64)
-}
-#[inline]
-pub fn cstr_eq(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
-    let (Some(a), Some(b)) = (a, b) else { return false };
-    unsafe { CStr::from_ptr(a.as_ptr().cast()).to_bytes() == CStr::from_ptr(b.as_ptr().cast()).to_bytes() }
 }
 use crate::plan::cte::tree::{TreeChildren, tree_children};
 #[inline]
@@ -173,13 +208,6 @@ pub fn make_saop_node(opno: u32, coll: u32, lhs: u64, rhs: u64) -> Result<u64, S
     set::array_args(crate::pg::required_node(&saop)?, crate::pg::planner_list(&(list_make2(lhs, rhs)?).as_ptr()));
     Ok(saop as usize as u64)
 }
-pub fn vec_to_list<'pg>(v: &[u64]) -> Result<NodeOpt<'pg>, SiftError> {
-    let mut l: NodeOpt<'_> = None;
-    for &x in v {
-        l = lappend(unsafe { PgListRef::from_raw(l.as_ptr().cast()) }, x)?;
-    }
-    Ok(l)
-}
 #[inline]
 pub fn run_pg<T: Copy, F>(default: T, f: F) -> T
 where
@@ -198,17 +226,11 @@ where
         out
     }
 }
-pub fn list_nth_oid(l: u64, idx: i32) -> Result<u32, SiftError> {
-    Ok(p_list_nth_oid(unsafe { crate::pg::borrow_node(node_ptr(l)) }, idx as usize))
-}
 pub fn list_member_int(l: u64, v: i32) -> Result<bool, SiftError> {
     Ok(crate::plan::host::client::contains_int(crate::pg::planner_ints(&(l as *mut PgNode)), i64::from(v)) != 0)
 }
 pub fn lappend_oid(l: u64, oid: u32) -> Result<u64, SiftError> {
     Ok((pg::append_oid(l as *mut _, u64::from(oid))?) as usize as u64)
-}
-pub fn list_make2<'pg>(a: u64, b: u64) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(pg::list2(a as *mut _, b as *mut _)?) })
 }
 pub fn list_make1_oid(oid: u32) -> Result<u64, SiftError> {
     Ok((pg::oid_list(u64::from(oid))?) as usize as u64)
@@ -221,15 +243,6 @@ pub fn bms_is_empty(b: u64) -> bool {
 }
 pub fn bms_equal(a: u64, b: u64) -> Result<bool, SiftError> {
     Ok(ap_host::bitmap(u2p(a)).equals(ap_host::bitmap(u2p(b))))
-}
-pub fn bms_make_singleton<'pg>(x: i32) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(pg::bms_singleton(i64::from(x))?) })
-}
-pub fn bms_copy<'pg>(b: u64) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(pg::bms_copy(u2p(b))?) })
-}
-pub fn palloc<'pg>(sz: usize) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(pg::alloc(sz as u64)?) })
 }
 pub fn palloc0(sz: usize) -> Result<u64, SiftError> {
     Ok((pg::alloc_zero(sz as u64)?) as usize as u64)
@@ -265,9 +278,6 @@ pub fn make_opclause(opno: u32, ret: u32, l: u64, r: u64, coll: u32) -> Result<u
         0,
     )?) as usize as u64)
 }
-pub fn make_arg_list<'pg>(expr: u64) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(list_make1(node_ptr(make_tlist_entry(expr, 1, None, false)?))?) })
-}
 pub fn make_null_const(typ: u32, typmod: i32, coll: u32) -> Result<u64, SiftError> {
     Ok((crate::plan::host::pg::null_const(u64::from(typ), typmod as i64, u64::from(coll))?) as usize as u64)
 }
@@ -288,21 +298,12 @@ pub fn list_member(l: NodeOpt<'_>, elem: NodeOpt<'_>) -> Result<bool, SiftError>
 pub fn list_member_oid(l: PgOidList<'_>, oid: u32) -> bool {
     l.iter().any(|value| value == oid)
 }
-pub fn lappend(l: PgListRef<'_, sys::Node>, elem: u64) -> Result<NodeOpt<'_>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(pg::append(l.as_ptr().cast(), elem as *mut _)?) })
-}
 pub use crate::ile::pg::list_append_int as lappend_int;
-pub fn lcons(elem: NodeOpt<'_>, l: u64) -> Result<NodeOpt<'_>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(pg::prepend(l as *mut _, elem.as_ptr())?) })
-}
 pub(crate) use pg::{
     bms_union, concat as list_concat, concat_copy as list_concat_copy, copy_list as list_copy, list1 as list_make1,
     list3 as list_make3,
 };
 pub(crate) use throwing::ands_implicit as make_ands_implicit;
-pub fn list_copy_head(l: NodeOpt<'_>, n: i32) -> Result<NodeOpt<'_>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(pg::copy_head(l.as_ptr(), i64::from(n))?) })
-}
 pub fn rt_fetch(rti: u32, rtable: PgListRef<'_, sys::Node>) -> Option<PgRef<'_, sys::RangeTblEntry>> {
     rtable.get((rti as usize).checked_sub(1)?).and_then(PgRef::cast)
 }
@@ -319,15 +320,9 @@ pub fn bms_is_member(x: i32, b: PgSet<'_>) -> Result<bool, SiftError> {
 pub fn bms_is_subset(a: PgSet<'_>, b: PgSet<'_>) -> Result<bool, SiftError> {
     Ok(ap_host::bitmap(a.as_ptr().cast()).subset(ap_host::bitmap(b.as_ptr().cast())))
 }
-pub fn bms_add_member(b: NodeOpt<'_>, x: i32) -> Result<NodeOpt<'_>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(pg::bms_add_member(b.as_ptr(), i64::from(x))?) })
-}
 pub fn make_tlist_entry(expr: u64, resno: i16, name: NodeOpt<'_>, junk: bool) -> Result<u64, SiftError> {
     Ok((crate::plan::host::pg::target_entry(node_ptr(expr), resno as i64, name.as_ptr(), 0, u64::from(junk) as i64)?)
         as usize as u64)
-}
-pub fn make_from_expr(fromlist: NodeOpt<'_>, quals: u64) -> Result<NodeOpt<'_>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(throwing::from_expr(fromlist.as_ptr(), node_ptr(quals))?) })
 }
 pub fn make_ands_explicit(l: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok((throwing::ands_explicit(l.as_ptr())?) as usize as u64)
@@ -337,9 +332,6 @@ pub fn make_and_qual(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<u64, SiftError> {
 }
 pub fn make_andclause(l: PgListRef<'_, sys::Node>) -> Result<u64, SiftError> {
     Ok((throwing::make_and(l.as_ptr().cast())?) as usize as u64)
-}
-pub fn make_orclause(l: PgListRef<'_, sys::Node>) -> Result<NodeOpt<'_>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(throwing::make_or(l.as_ptr().cast())?) })
 }
 pub fn query_kids(q: NodeOpt<'_>, mutator: bool, flags: i32) -> Result<TreeChildren<'_>, SiftError> {
     tree_children(q, true, mutator, flags as u64)
@@ -353,13 +345,6 @@ pub fn expr_replace_kids(n: NodeOpt<'_>, vals: &mut [u64]) -> Result<u64, SiftEr
 }
 pub fn query_replace_kids(q: NodeOpt<'_>, vals: &mut [u64], flags: i32) -> Result<u64, SiftError> {
     crate::plan::host::pg::mutate_query_buffer(q.as_ptr(), vals.as_mut_ptr().cast(), vals.len(), true, flags)
-}
-#[inline]
-pub(crate) fn copy_node(n: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
-    if n.is_none() {
-        return Ok(None);
-    }
-    Ok(unsafe { PgRef::from_raw(throwing::copy(n.as_ptr())?) })
 }
 pub(crate) use crate::plan::host::client::list_ptrs;
 pub fn list_to_vec(l: PgListRef<'_, sys::Node>) -> Result<sift_host::StackVec<u64, 16>, SiftError> {

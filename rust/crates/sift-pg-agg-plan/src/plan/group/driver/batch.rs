@@ -8,6 +8,7 @@ use crate::hooks::{
     sift_rs_group_rows_split, sift_rs_group_wide_row_bytes, sift_str_batch_upsert, sift_tlht_bytes,
     sift_tlht_upsert_batch, sift_wide_batch_init, vec_int_at,
 };
+use crate::plan::fields::pg_safe_fns;
 use crate::plan::group::genkeys::genkeys_apply_res;
 use crate::plan::node::{ca, pg_alloc_cx, reset_expr};
 use core::ffi::c_int;
@@ -32,19 +33,10 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_simd::agg::hash1;
 use sift_simd::bits::mask_to_sel16;
 use sift_vec::{VEC_LEN, VEC_WORDS};
-#[inline]
-fn set_ht_bytes(set: &CAggSet) -> u64 {
-    if !set.tlht.is_null() { unsafe { sift_tlht_bytes(set.tlht.cast::<CSiftTwoLevelHT>()) } } else { set.ht.bytes() }
-}
-#[inline]
-fn set_needs_check(g: &CSiftAggGroup, set: &CAggSet, ht_bytes: u64, was_near: bool, chunk_cap: u16) -> bool {
-    let near = !set.frozen
-        && !set_locked(set)
-        && u64::from(set.ht.count()) + u64::from(chunk_cap) > u64::from(set.ht.grow_at());
-    set_ht_bytes(set) != ht_bytes || (!was_near && near) || (g.spilled && near)
-}
-fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSiftVec, n: u16) -> Result<(), SiftError> {
-    unsafe {
+pg_safe_fns! {
+    fn set_ht_bytes(set: &CAggSet) -> u64 =>
+        if !set.tlht.is_null() { sift_tlht_bytes(set.tlht.cast::<CSiftTwoLevelHT>()) } else { set.ht.bytes() };
+    fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSiftVec, n: u16) -> Result<(), SiftError> => {
         let d = &*kv.dict_ptr().cast::<CSiftGranuleDict>();
         let ncodes = d.n + 1;
         c_try(|| sift_ht_reserve_batch(&mut set.ht, u32::from(n).min(ncodes)))?;
@@ -107,21 +99,18 @@ fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSiftVec, n
                 slots.add(ci).write(CAggCodeSlot { slot, hash });
                 epochs[ci] = new_epoch;
             }
-            // An epoch is published only after the slot is initialized.
             let cs = &*slots.add(ci);
             grp.slots[k] = cs.slot;
             grp.hash[k] = cs.hash;
         }
         Ok(())
-    }
-}
-pub fn grouped_slots_inner(
-    grp: &mut CSiftAggGroup,
-    st: &mut CAggSet,
-    n: u16,
-    keys: &[Option<&CSiftVec>],
-) -> Result<GroupHashes, SiftError> {
-    unsafe {
+    };
+    pub fn grouped_slots_inner(
+        grp: &mut CSiftAggGroup,
+        st: &mut CAggSet,
+        n: u16,
+        keys: &[Option<&CSiftVec>],
+    ) -> Result<GroupHashes, SiftError> => {
         let k0 = keys[st.kidx[0] as usize].ok_or_else(|| SiftError::invalid("missing first grouping key"))?;
         let keys = crate::guard::opt_slice(keys.as_ptr().cast(), keys.len());
         if st.wide && st.nk == 1 && k0.ty() == SVEC_DICT32 {
@@ -187,25 +176,23 @@ pub fn grouped_slots_inner(
             }
         })?;
         Ok(GroupHashes::Inline)
-    }
-}
-fn grouped_slice_inner(
-    grp: &mut CSiftAggGroup,
-    st: &mut CAggSet,
-    mut n: u16,
-    keyvec: &[Option<&CSiftVec>],
-    raw_keyvec: &[Option<&CSiftVec>],
-    argvec: &[Option<&CSiftVec>],
-) -> Result<(), SiftError> {
-    unsafe {
+    };
+    fn grouped_slice_inner(
+        grp: &mut CSiftAggGroup,
+        st: &mut CAggSet,
+        n: u16,
+        keyvec: &[Option<&CSiftVec>],
+        raw_keyvec: &[Option<&CSiftVec>],
+        argvec: &[Option<&CSiftVec>],
+    ) -> Result<(), SiftError> => {
+        let mut n = n;
         let hashes = if st.frozen && st.ht.count() == 0 {
             for slot in grp.slots.iter_mut().take(n as usize) {
                 *slot = ptr::null_mut();
             }
             None
         } else {
-            let keys = keyvec;
-            Some(grouped_slots_inner(grp, st, n, keys)?)
+            Some(grouped_slots_inner(grp, st, n, keyvec)?)
         };
         if st.frozen {
             n = sift_rs_group_rows_split(grp, st, raw_keyvec.as_ptr().cast(), argvec.as_ptr().cast(), hashes, n)?;
@@ -225,17 +212,14 @@ fn grouped_slice_inner(
                 host_result!(sift_rs_group_dist_fused_group(grp, index, f, argvec.as_ptr().cast(), n))?;
             }
         }
-        let args = argvec;
-        sift_rs_group_gid_fold_slice_run(grp, st, n, args)
-    }
-}
-fn batch_rows_inner(
-    g: &mut CSiftAggGroup,
-    set: &mut CAggSet,
-    bs: &CSiftBatchSel,
-    keyvec: &[Option<&CSiftVec>],
-) -> Result<u16, SiftError> {
-    unsafe {
+        sift_rs_group_gid_fold_slice_run(grp, st, n, argvec)
+    };
+    fn batch_rows_inner(
+        g: &mut CSiftAggGroup,
+        set: &mut CAggSet,
+        bs: &CSiftBatchSel,
+        keyvec: &[Option<&CSiftVec>],
+    ) -> Result<u16, SiftError> => {
         let k0 = keyvec[set.kidx[0] as usize].ok_or_else(|| SiftError::invalid("missing first grouping key"))?;
         if !set_locked(set) {
             return Ok(mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw));
@@ -249,17 +233,15 @@ fn batch_rows_inner(
         let mut hit = [0u64; VEC_WORDS];
         sift_lock_set_rows(&set.lock, k0, bs.mask.as_ptr(), bs.n_raw, hit.as_mut_ptr());
         Ok(mask_to_sel16(&mut g.sel, &hit, bs.n_raw))
-    }
-}
-fn grouped_batch_inner(
-    grp: &mut CSiftAggGroup,
-    st: &mut CAggSet,
-    bs: &CSiftBatchSel,
-    keyvec: &[Option<&CSiftVec>],
-    raw_keyvec: &[Option<&CSiftVec>],
-    argvec: &[Option<&CSiftVec>],
-) -> Result<(), SiftError> {
-    unsafe {
+    };
+    fn grouped_batch_inner(
+        grp: &mut CSiftAggGroup,
+        st: &mut CAggSet,
+        bs: &CSiftBatchSel,
+        keyvec: &[Option<&CSiftVec>],
+        raw_keyvec: &[Option<&CSiftVec>],
+        argvec: &[Option<&CSiftVec>],
+    ) -> Result<(), SiftError> => {
         let bsel = bs;
         let row_cap = if !st.frozen && !set_locked(st) { sift_rs_group_batch_chunk_cap(grp) } else { VEC_LEN as u16 };
         let index = sift_pg_agg_exec::spill::group::SetIndex::of(grp, st);
@@ -331,16 +313,15 @@ fn grouped_batch_inner(
             }
         }
         Ok(())
-    }
-}
-pub fn update_slice_inner(
-    grp: &mut CSiftAggGroup,
-    mut only: c_int,
-    bs: &CSiftBatchSel,
-    keyvec: &[Option<&CSiftVec>],
-    argvec: &[Option<&CSiftVec>],
-) -> Result<(), SiftError> {
-    unsafe {
+    };
+    pub fn update_slice_inner(
+        grp: &mut CSiftAggGroup,
+        only: c_int,
+        bs: &CSiftBatchSel,
+        keyvec: &[Option<&CSiftVec>],
+        argvec: &[Option<&CSiftVec>],
+    ) -> Result<(), SiftError> => {
+        let mut only = only;
         let arena_cap = grp.tx.cap;
         let chunk_cap = sift_rs_group_batch_chunk_cap(grp);
         let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(grp.cx);
@@ -393,7 +374,29 @@ pub fn update_slice_inner(
         })();
         drop(_old_cx_mcxt);
         res
-    }
+    };
+    pub fn presize_set_inner(grp: &CSiftAggGroup, st: &mut CAggSet) -> Result<(), SiftError> => {
+        let spec = &*grp.spec;
+        let filtered = !spec.indexqual.is_null() || !spec.vqual.is_null() || !spec.jsonqual.is_null();
+        let max_presize = if filtered {
+            sift_agg_vexpr::group::SET_FILTERED_PRESIZE_MAX
+        } else {
+            sift_agg_vexpr::group::SET_PRESIZE_MAX
+        };
+        let room = sift_rs_group_presize_room(grp, st, max_presize);
+        let target = presize_target(spec.groups_est, grp.nsets(), filtered, room, st.nk);
+        if target > 0 {
+            c_try(|| sift_ht_presize(&raw mut st.ht, target))?;
+        }
+        Ok(())
+    };
+}
+#[inline]
+fn set_needs_check(g: &CSiftAggGroup, set: &CAggSet, ht_bytes: u64, was_near: bool, chunk_cap: u16) -> bool {
+    let near = !set.frozen
+        && !set_locked(set)
+        && u64::from(set.ht.count()) + u64::from(chunk_cap) > u64::from(set.ht.grow_at());
+    set_ht_bytes(set) != ht_bytes || (!was_near && near) || (g.spilled && near)
 }
 pub fn pack_plan_set(spec: &CSiftAggSpec, set: &mut CAggSet) -> bool {
     let nk = set.nk as usize;
@@ -408,23 +411,6 @@ pub fn pack_plan_set(spec: &CSiftAggSpec, set: &mut CAggSet) -> bool {
     let Some(pack) = CSiftPackSpec::plan(&width[..nk], &sign[..nk]) else { return false };
     set.pack = pack;
     true
-}
-pub fn presize_set_inner(grp: &CSiftAggGroup, st: &mut CAggSet) -> Result<(), SiftError> {
-    unsafe {
-        let spec = &*grp.spec;
-        let filtered = !spec.indexqual.is_null() || !spec.vqual.is_null() || !spec.jsonqual.is_null();
-        let max_presize = if filtered {
-            sift_agg_vexpr::group::SET_FILTERED_PRESIZE_MAX
-        } else {
-            sift_agg_vexpr::group::SET_PRESIZE_MAX
-        };
-        let room = sift_rs_group_presize_room(grp, st, max_presize);
-        let target = presize_target(spec.groups_est, grp.nsets(), filtered, room, st.nk);
-        if target > 0 {
-            c_try(|| sift_ht_presize(&raw mut st.ht, target))?;
-        }
-        Ok(())
-    }
 }
 fn set_locked(set: &CAggSet) -> bool {
     set.ht.lock_at() != 0 && !set.frozen && set.ht.count() >= set.ht.lock_at()
