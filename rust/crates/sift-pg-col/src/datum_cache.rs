@@ -282,14 +282,7 @@ pub struct SiftFlip7ShapeRangeDeserArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
 pub fn sift_flip7_shape_range_deser(
     SiftFlip7ShapeRangeDeserArgs { d, empty, lo_inf, lo_inc, lo_val, hi_inf, hi_inc, hi_val }: SiftFlip7ShapeRangeDeserArgs<'_, '_, '_, '_, '_, '_, '_>,
 ) -> Result<(), SiftError> {
-    let (mut c_b0, mut c_b1, mut c_b2, mut c_b3) = (false, false, false, false);
-    let (mut c_i1, mut c_i2, mut c_i3) = (0i64, 0i64, 0i64);
-    // SAFETY: caller guarantees `d` is a valid range datum.
-    call_host(|eb| unsafe {
-        values::sift_cm_shape_range_deser(
-            d as u64, &mut c_b0, &mut c_b1, &mut c_b2, &mut c_b3, &mut c_i3, &mut c_i1, &mut c_i2, eb,
-        )
-    })?;
+    let (c_b0, c_b1, c_b2, c_b3, c_i3, c_i1, c_i2) = crate::leaves::safe::shape_range_deser(d)?;
     (*empty, *lo_inf, *lo_inc, *hi_inf, *hi_inc, *lo_val, *hi_val) = (c_b0, c_b1, c_b2, c_b3, c_i3 != 0, c_i1, c_i2);
     Ok(())
 }
@@ -300,9 +293,7 @@ pub fn sift_flip7_shape_inet_info(
     bits: &mut c_int,
     prefix: &mut u64,
 ) -> Result<(), SiftError> {
-    let (mut c_b0, mut c_i1, mut c_u1) = (false, 0i64, 0u64);
-    // SAFETY: caller guarantees `d` is a valid inet/cidr datum.
-    call_host(|eb| unsafe { values::sift_cm_shape_inet_info(d as u64, &mut c_b0, &mut c_i1, &mut c_u1, eb) })?;
+    let (c_b0, c_i1, c_u1) = crate::leaves::safe::shape_inet_info(d)?;
     let a = c_u1.to_ne_bytes();
     *is_v4 = c_b0;
     *bits = c_i1 as i32;
@@ -311,8 +302,7 @@ pub fn sift_flip7_shape_inet_info(
 }
 
 pub fn sift_flip7_shape_elem_key(typid: u32, operand: usize) -> Result<i64, SiftError> {
-    // SAFETY: caller guarantees `operand` is a valid datum for `typid`.
-    host_out(0i64, |o, eb| unsafe { values::sift_cm_shape_elem_key(u64::from(typid), operand as u64, o, eb) })
+    crate::leaves::safe::shape_elem_key(typid, operand)
 }
 
 pub fn sift_flip7_shape_fmgr_init(op: c_int, mcxt: McxtRef<'_>) -> Result<PgRef<'_, FmgrInfo>, SiftError> {
@@ -334,21 +324,7 @@ pub fn sift_flip7_shape_decide(
     negate: bool,
     rows: &mut SiftColSel,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `rows`, `unit`, `fn_info`, and `operand` are valid.
-    unsafe {
-        call_host(|eb| {
-            values::sift_cm_shape_decide(
-                ptr::from_mut(rows).cast(),
-                ptr::from_ref(unit).cast_mut().cast(),
-                i64::from(col),
-                unary,
-                fn_info.as_ptr().cast(),
-                operand as u64,
-                negate,
-                eb,
-            )
-        })
-    }
+    crate::leaves::safe::shape_decide(unit, col, fn_info, operand, unary, negate, rows)
 }
 
 sift_pg_base::pg_extern! {

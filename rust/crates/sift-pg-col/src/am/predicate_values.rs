@@ -1,9 +1,8 @@
 use crate::am::index_options::{SIFT_COL_PRESENT_ALL, SIFT_COL_PRESENT_NULLABLE};
 use crate::am::relation_access::{attribute_info, sift_cpg_mcxt_current, sift_r3_raise_err_try};
 use crate::host::agg::sift_rs_col_bpchar_pad_spaces;
-use crate::host::sys::sift_col_present_attrs;
 use crate::host::types::CScanKeyView;
-use crate::leaves::{access, values};
+use crate::leaves::access;
 use crate::pg_prim::sift_cpg_palloc;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -68,18 +67,13 @@ pub fn sift_r3_pred_key_value_try(argtype: u32, typmod: i32, d: usize) -> Result
     }
 }
 pub unsafe fn sift_r3_pred_numeric_fits_try(scale: c_int, val: usize) -> Result<bool, SiftError> {
-    host_out(false, |o, eb| unsafe { values::sift_cm_types_numeric_fits(val as u64, i64::from(scale), o, eb) })
+    crate::leaves::safe::numeric_fits(val, scale)
 }
 pub fn sift_r3_pred_numeric_key_try(scale: c_int, val: usize, round: c_int) -> Result<i64, SiftError> {
-    unsafe {
-        let exact = (round == 0).then(|| crate::host::sys::sift_col_numeric_key_exact(scale, val)).flatten();
-        if let Some(key) = exact {
-            return Ok(key);
-        }
-        host_out(0i64, |o, eb| {
-            values::sift_cm_types_numeric_key_slow(val as u64, i64::from(scale), i64::from(round), o, eb)
-        })
+    if let Some(key) = (round == 0).then(|| crate::host::sys::sift_col_numeric_key_exact(scale, val)).flatten() {
+        return Ok(key);
     }
+    crate::leaves::safe::numeric_key_slow(val, scale, round)
 }
 pub fn sift_r3_pred_shape_test_try(
     def: &SiftColDef,
@@ -140,13 +134,11 @@ pub fn sift_r3_rel_desc_attname(desc: &sift_abi::PgTupleDesc, attno: c_int) -> &
     }
 }
 pub fn sift_r3_rel_present_layouts_try(index: &HostRel) -> [u32; 3] {
-    unsafe {
-        [
-            sift_col_present_attrs(index.as_ptr().cast(), SIFT_COL_PRESENT_NULLABLE),
-            0,
-            sift_col_present_attrs(index.as_ptr().cast(), SIFT_COL_PRESENT_ALL),
-        ]
-    }
+    [
+        crate::leaves::safe::present_attrs(index, SIFT_COL_PRESENT_NULLABLE),
+        0,
+        crate::leaves::safe::present_attrs(index, SIFT_COL_PRESENT_ALL),
+    ]
 }
 sift_pg_base::pg_try_status_fns! {
     pub sift_r3_pred_coll_deterministic_try(collid: u32, out_det: *mut bool) => *out_det = sift_pg_sys::pg::get_collation_isdeterministic(collid);

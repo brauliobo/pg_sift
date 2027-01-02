@@ -80,27 +80,19 @@ pub fn sift_flip7_types_varlena_payload(d: &sift_abi::handles::Varlena) -> Optio
 }
 
 pub fn sift_flip7_types_numeric_fits(scale: c_int, value: usize) -> Result<bool, SiftError> {
-    // SAFETY: caller guarantees `value` is a valid PostgreSQL `Numeric` datum.
-    host_out(false, |o, eb| unsafe { values::sift_cm_types_numeric_fits(value as u64, i64::from(scale), o, eb) })
+    crate::leaves::safe::numeric_fits(value, scale)
 }
 
 pub fn sift_flip7_types_numeric_is_nan(value: usize) -> Result<bool, SiftError> {
-    // SAFETY: caller guarantees `value` is a valid PostgreSQL `Numeric` datum.
-    host_out(false, |o, eb| unsafe { values::sift_cm_types_numeric_is_nan(value as u64, o, eb) })
+    crate::leaves::safe::numeric_is_nan(value)
 }
 
 pub fn sift_flip7_types_numeric_is_special_or_scale(value: usize, expected_scale: c_int) -> Result<bool, SiftError> {
-    // SAFETY: caller guarantees `value` is a valid PostgreSQL `Numeric` datum.
-    host_out(false, |o, eb| unsafe {
-        values::sift_cm_types_numeric_is_special_or_scale(value as u64, i64::from(expected_scale), o, eb)
-    })
+    crate::leaves::safe::numeric_is_special_or_scale(value, expected_scale)
 }
 
 pub fn sift_flip7_types_numeric_key_slow(scale: c_int, value: usize, round: c_int) -> Result<i64, SiftError> {
-    // SAFETY: caller guarantees `value` is a valid PostgreSQL `Numeric` datum.
-    host_out(0i64, |o, eb| unsafe {
-        values::sift_cm_types_numeric_key_slow(value as u64, i64::from(scale), i64::from(round), o, eb)
-    })
+    crate::leaves::safe::numeric_key_slow(value, scale, round)
 }
 
 pub fn sift_flip7_types_key_numeric(scale: c_int, key: i64) -> Result<usize, SiftError> {

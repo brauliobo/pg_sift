@@ -39,7 +39,6 @@ use sift_pg_base::pg::server::table_open;
 use sift_pg_base::sys::pg_fcinfo_nargs;
 use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_pg_sys::pg::GetTransactionSnapshot;
-use sift_pg_sys::pg::LockPage;
 use sift_pg_sys::pg::get_attnum;
 use sift_scope_plan::legs::scope_preagg_kept;
 const ROW_EXCL_I: c_int = 3;
@@ -584,7 +583,7 @@ pub(super) fn dispatch_wbuf_prepare(fcinfo: &HostCallInfo) -> Result<usize, Sift
     Ok(c_res as usize)
 }
 pub(super) fn lock_maint_for_wbuf_del(index: &HostRel) -> Result<(), SiftError> {
-    Ok(unsafe { guard(|| LockPage(index.as_ptr().cast(), SIFT_MAINT_LOCK_BLKNO, EXCL_LOCK_I)) }?)
+    crate::leaves::safe::lock_page(index, SIFT_MAINT_LOCK_BLKNO, EXCL_LOCK_I)
 }
 pub(super) fn unlock_maint_after_wbuf_del(index: &HostRel, removed: i64) -> Result<(), SiftError> {
     unsafe {

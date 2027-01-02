@@ -14,8 +14,7 @@ pub fn checked_scope(text: Option<&CStr>, err: &mut SiftErrBuf) -> Option<Vec<Sc
         parsed = Some(parse_scope(text)?);
         Ok(())
     };
-    // SAFETY: err is exclusively borrowed for the whole error frame.
-    match unsafe { crate::guard::run_ffi(err, parse) } {
+    match crate::common::run_err(err, parse) {
         SiftStatus::Ok => parsed,
         _ => None,
     }

@@ -41,13 +41,13 @@
 15	fn	sift_lazy_granule_load_framed
 6	fn	sift_part_read_tids
 14	fn	sift_part_write_rows
-5	fn	sift_r3_pred_numeric_key_try
 6	fn	sift_r3_rel_create_cache_memo_try
 10	fn	sift_rs_scope_take
 2	fn	sift_rs_sj_groups_oldest
 3	fn	sift_shred_key
 7	fn	sift_srcfold_heap_quals
 11	fn	sift_srcfold_scankey_quals
+3	fn	step_err
 6	fn	string
 9	fn	to_cr3
 1	sql	CREATE INDEX CONCURRENTLY a new index like this one, then DR

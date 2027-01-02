@@ -1,4 +1,4 @@
-use crate::am::relation_access::{EXCLUSIVE_LOCK, sift_r3_raise_err_try};
+use crate::am::relation_access::EXCLUSIVE_LOCK;
 use crate::host::f1::sift_rs_ks_finish_layout;
 use crate::host::types::{CDICT_HEADER_U32S, CDictInfo, CKeystoreNeed, CSiftSegEntry, VRUN_HEAD_SIZE};
 pub use crate::ks_catalog::{
@@ -7,7 +7,6 @@ pub use crate::ks_catalog::{
     sift_ks_init_store_if_exists_try,
 };
 use crate::pg_prim::sift_cpg_dir_free;
-use crate::pg_rs_call;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CSiftExtent;
@@ -16,7 +15,6 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
-use sift_pg_base::pg::externs::UnlockPage;
 use sift_pg_base::pg::{RelFields, guard};
 use sift_pg_sys::pg::GetCurrentTransactionId;
 use sift_pg_sys::pg::pfree;
@@ -315,8 +313,7 @@ pub fn write_run(
 }
 
 pub fn sift_ks_unlock_merge_lock(rel: &HostRel) {
-    // SAFETY: `rel` is a valid open relation.
-    unsafe { UnlockPage(rel.as_ptr(), SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK) };
+    crate::leaves::safe::unlock_page(rel, SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK);
 }
 sift_pg_base::pg_plain_fns! {
     pub sift_ks_drop_file_close(fd: i32) -> () => sift_pg_sys::pg::FileClose(fd);
@@ -343,15 +340,12 @@ sift_pg_base::pg_try_status_fns! {
 }
 
 pub(super) fn vs_refuse_rel(rel: &HostRel) {
-    // SAFETY: called only from PostgreSQL table AM callbacks with no Rust `Drop` frames on the stack.
-    unsafe {
-        pg_rs_call(rel.as_ptr(), |eb| {
-            let nm = rel.name();
-            let msg = sift_pg_base::cstr::cstring_lossy(std::format!("\"{nm}\" is a scope key store, managed by sift"));
-            let hint = c"Create or drop the scope indexes of its table instead.";
-            sift_r3_raise_err_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb)
-        });
-    }
+    crate::common::rel_entry(Some(rel), |rel| {
+        let nm = rel.name();
+        let msg = sift_pg_base::cstr::cstring_lossy(std::format!("\"{nm}\" is a scope key store, managed by sift"));
+        let hint = c"Create or drop the scope indexes of its table instead.";
+        crate::leaves::safe::raise_err_cstr(2, &msg, None, Some(hint))
+    });
 }
 
 sift_pg_base::pg_extern! {

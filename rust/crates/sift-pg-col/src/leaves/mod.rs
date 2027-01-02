@@ -135,5 +135,24 @@ pub(crate) mod safe {
         pub(crate) fn ix_rel_can_ios(rel: &HostRel, snap: &HostSnap) -> bool => plain crate::am::relation_access::sift_r3_ix_rel_can_ios(rel.as_ptr(), snap.as_ptr());
         #[cfg(feature = "testing")]
         pub(crate) fn test_numeric_input(s: &CStr) -> Result<u64, SiftError> => out(0u64) |o, eb| super::testing::sift_cm_test_numeric_input(s.as_ptr().cast_mut().cast(), o, eb);
+        pub(crate) fn numeric_fits(val: usize, scale: c_int) -> Result<bool, SiftError> => out(false) |o, eb| values::sift_cm_types_numeric_fits(val as u64, i64::from(scale), o, eb);
+        pub(crate) fn numeric_is_nan(val: usize) -> Result<bool, SiftError> => out(false) |o, eb| values::sift_cm_types_numeric_is_nan(val as u64, o, eb);
+        pub(crate) fn numeric_is_special_or_scale(val: usize, expected_scale: c_int) -> Result<bool, SiftError> => out(false) |o, eb| values::sift_cm_types_numeric_is_special_or_scale(val as u64, i64::from(expected_scale), o, eb);
+        pub(crate) fn numeric_key_slow(val: usize, scale: c_int, round: c_int) -> Result<i64, SiftError> => out(0i64) |o, eb| values::sift_cm_types_numeric_key_slow(val as u64, i64::from(scale), i64::from(round), o, eb);
+        pub(crate) fn shape_range_deser(d: usize) -> Result<(bool, bool, bool, bool, i64, i64, i64), SiftError> => out((false, false, false, false, 0i64, 0i64, 0i64)) |o, eb| values::sift_cm_shape_range_deser(d as u64, &mut o.0, &mut o.1, &mut o.2, &mut o.3, &mut o.4, &mut o.5, &mut o.6, eb);
+        pub(crate) fn shape_inet_info(d: usize) -> Result<(bool, i64, u64), SiftError> => out((false, 0i64, 0u64)) |o, eb| values::sift_cm_shape_inet_info(d as u64, &mut o.0, &mut o.1, &mut o.2, eb);
+        pub(crate) fn shape_elem_key(typid: u32, operand: usize) -> Result<i64, SiftError> => out(0i64) |o, eb| values::sift_cm_shape_elem_key(u64::from(typid), operand as u64, o, eb);
+        pub(crate) fn shape_decide(unit: &sift_abi::handles::SiftColUnit, col: c_int, fn_info: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::FmgrInfo>, operand: usize, unary: bool, negate: bool, rows: &mut sift_pg_core::sys::root::col::abi::SiftColSel) -> Result<(), SiftError> => status values::sift_cm_shape_decide(ptr::from_mut(rows).cast(), ptr::from_ref(unit).cast_mut().cast(), i64::from(col), unary, fn_info.as_ptr().cast(), operand as u64, negate);
+        pub(crate) fn present_attrs(index: &HostRel, which: c_int) -> u32 => plain crate::host::sys::sift_col_present_attrs(index.as_ptr().cast(), which);
+        pub(crate) fn require_stats_reader(what: &CStr) -> Result<(), SiftError> => status crate::am::relation_access::sift_r3_require_stats_reader(what.as_ptr());
+        pub(crate) fn kll_free(sketch: &mut sift_pg_core::kll::SiftKll) -> () => plain sift_pg_core::kll::sift_kll_free(sketch);
+        pub(crate) fn kll_merge_wire(dst: &mut sift_pg_core::kll::SiftKll, blob: &[u8]) -> bool => plain sift_pg_core::kll::sift_kll_merge_wire(Some(dst), blob);
+        pub(crate) fn unlock_page(rel: &HostRel, blkno: u32, mode: c_int) -> () => plain sift_pg_base::pg::externs::UnlockPage(rel.as_ptr(), blkno, mode);
+        pub(crate) fn lock_page(rel: &HostRel, blkno: u32, mode: c_int) -> Result<(), SiftError> => plain sift_pg_base::pg::guard(|| sift_pg_sys::pg::LockPage(rel.as_ptr().cast(), blkno, mode)).map_err(Into::into);
+        pub(crate) fn init_strinfo() -> Result<sift_pg_core::abi::CStringInfoData, SiftError> => plain {
+            let mut s = sift_pg_core::abi::CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
+            sift_pg_base::pg::guard(|| sift_pg_base::pg::externs::initStringInfo((&raw mut s).cast()))?;
+            Ok(s)
+        };
     }
 }

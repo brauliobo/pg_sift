@@ -1,5 +1,5 @@
 use crate::am::relation_access::{
-    NO_LOCK, sift_cpg_rel_must_exist, sift_r3_proj_quote_ident, sift_r3_proj_source_qualname, sift_r3_raise_err_try,
+    NO_LOCK, sift_cpg_rel_must_exist, sift_r3_proj_quote_ident, sift_r3_proj_source_qualname,
 };
 use crate::common::raise_err_with_hint;
 use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
@@ -278,8 +278,7 @@ fn require_names_args(fcinfo: &HostCallInfo, function: &str, args: &[(i32, &str)
     for &(i, name) in args {
         if fcinfo.args().is_null(i as usize) {
             let msg = sift_pg_base::cstr::cstring_lossy(format!("{function}: the argument {name} must not be NULL"));
-            // SAFETY: `msg` is a valid NUL-terminated C string.
-            unsafe { host_result!(sift_r3_raise_err_try(20, msg.as_ptr(), ptr::null(), ptr::null()))? };
+            crate::leaves::safe::raise_err_cstr(20, &msg, None, None)?;
         }
     }
     Ok(())
@@ -287,8 +286,7 @@ fn require_names_args(fcinfo: &HostCallInfo, function: &str, args: &[(i32, &str)
 
 fn raise_err_msg(code: c_int, msg: &str) -> Result<(), SiftError> {
     let msg = sift_pg_base::cstr::cstring_lossy(msg);
-    // SAFETY: `msg` is a valid NUL-terminated C string.
-    unsafe { host_result!(sift_r3_raise_err_try(code, msg.as_ptr(), ptr::null(), ptr::null())) }
+    crate::leaves::safe::raise_err_cstr(code, &msg, None, None)
 }
 
 pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnull: &mut bool) -> Result<(), SiftError> {

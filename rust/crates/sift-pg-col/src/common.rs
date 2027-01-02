@@ -8,10 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::CallArgs;
-#[cfg(feature = "host-pg")]
-use sift_pg_base::pg::{externs::initStringInfo, guard};
 
-#[cfg(feature = "host-pg")]
 use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::guard::host_out;
@@ -104,10 +101,7 @@ pub(crate) fn global_entry_out<T>(default: T, f: impl FnOnce() -> Result<T, Sift
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn init_strinfo() -> Result<sift_pg_core::abi::CStringInfoData, SiftError> {
-    let mut s = sift_pg_core::abi::CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
-    // SAFETY: `s` is valid writable storage for `StringInfoData`.
-    unsafe { guard(|| initStringInfo((&raw mut s).cast()))? };
-    Ok(s)
+    crate::leaves::safe::init_strinfo()
 }
 
 /// Allocates an array of `count` `T` values in `CurrentMemoryContext`.
@@ -203,7 +197,6 @@ pub fn raise_col_err(tag: c_int, msg: &str) -> Result<(), SiftError> {
 pub(crate) use sift_pg_base::cstr::cstr_lossy;
 
 /// Runs `f` inside `catch_unwind`, writing any error into `err`.
-#[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn run_err(
     err: &mut sift_abi::SiftErrBuf,

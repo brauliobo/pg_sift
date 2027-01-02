@@ -3,7 +3,7 @@ use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR,
     cm_in_service_major, cm_peek_format, sift_cpg_arg_cstr, sift_cpg_result_row, sift_r3_conn_specs_try,
     sift_r3_lock_conditional_oid_try, sift_r3_lock_unlock_oid_try, sift_r3_proj_filter_served_pg,
-    sift_r3_raise_err_try, sift_r3_require_stats_reader,
+    sift_r3_raise_err_try,
 };
 use crate::am::tramps::col_track_entry_try;
 use crate::host::f1::sift_conn_why_name;
@@ -375,83 +375,80 @@ pub extern "C" fn sift_rs_col_am_sql_dispatch(
     isnull: Option<&mut bool>,
     err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
-    let err = err.map_or(ptr::null_mut(), ptr::from_mut);
-    let (Some(fcinfo), Some(out), Some(isnull)) = (fcinfo, out, isnull) else {
-        return unsafe { crate::guard::run_ffi(err, || Err(SiftError::invalid("missing sql dispatch argument"))) };
+    let Some(err) = err else {
+        return SiftStatus::ErrInvalidParam;
     };
-    let (fcinfo, out, isnull) = (ptr::from_mut(fcinfo), ptr::from_mut(out), ptr::from_mut(isnull));
-    unsafe {
-        *out = 0;
-        *isnull = false;
-        if (40..=46).contains(&id) {
-            return crate::guard::run_ffi(err, || {
-                crate::names::names_sql_dispatch(id, &*fcinfo, &mut *out, &mut *isnull)
-            });
-        }
-        if id == 7 {
-            *isnull = true;
-            return sift_rs_col_build_lock(fcinfo, err);
-        }
-        crate::guard::run_ffi(err, || {
-            let stored = |kind| -> Result<(), SiftError> {
-                match sql_dispatch_stored(kind, &*fcinfo)? {
-                    Some(value) => *out = value,
-                    None => *isnull = true,
-                }
-                Ok(())
-            };
-            match id {
-                1 => {
-                    let scope = sift_cpg_arg_cstr(&*fcinfo, 0)?;
-                    sift_rs_cache_stats(&*fcinfo, &scope.to_string_lossy())?;
-                }
-                2 => sift_rs_shared_memory(&*fcinfo)?,
-                3 => {
-                    host_result!(sift_r3_require_stats_reader(c"sift.shared_memory_pools()".as_ptr()))?;
-                    crate::pg_prim::init_srf(&*fcinfo)?;
-                }
-                4 => {
-                    crate::pg_prim::init_srf(&*fcinfo)?;
-                }
-                5 => {
-                    let flt = crate::common::arg_cstr_opt(&*fcinfo, 1)?;
-                    *out = sift_r3_proj_filter_served_pg(
-                        (*fcinfo).args().value::<u32>(0),
-                        flt.as_deref(),
-                        (*fcinfo).args().value::<u32>(2),
-                    )? as usize;
-                }
-                6 => *out = sql_proj_index_sql(&*fcinfo)?,
-                8 => *out = sql_conn_state(&*fcinfo)?,
-                9 => *out = sql_conn_fill(&*fcinfo)?,
-                10 => *out = sql_conn_list(&*fcinfo)?,
-                21 => {
-                    if (*fcinfo).args().is_null(0) {
-                        *isnull = true;
-                    } else {
-                        *out = sql_dispatch(COL_SQL_REFRESH, &*fcinfo)?;
-                    }
-                }
-                23 => stored(COL_SQL_CHOICES)?,
-                24 => *out = sql_track_old_rows(&*fcinfo)?,
-                26 => {
-                    if (*fcinfo).args().is_null(0) || (*fcinfo).args().value::<u32>(0) == 0 {
-                        *isnull = true;
-                    } else if sql_derived_am((*fcinfo).args().value::<u32>(0))? {
-                        stored(COL_SQL_WORKER_STATE)?;
-                    } else {
-                        *out = sql_dispatch(COL_SQL_WORKER_STATE, &*fcinfo)?;
-                    }
-                }
-                37 => stored(COL_SQL_WORKER_HISTORY)?,
-                _ => {
-                    let Some(sql_fn) = dispatch_sql_fn(id) else {
-                        return Err(SiftError::invalid("unknown sift_col sql dispatch id"));
-                    };
-                    *out = sql_dispatch(sql_fn, &*fcinfo)?;
-                }
+    let (Some(fcinfo), Some(out), Some(isnull)) = (fcinfo, out, isnull) else {
+        return crate::common::run_err(err, || Err(SiftError::invalid("missing sql dispatch argument")));
+    };
+    *out = 0;
+    *isnull = false;
+    if (40..=46).contains(&id) {
+        return crate::common::run_err(err, || crate::names::names_sql_dispatch(id, fcinfo, out, isnull));
+    }
+    if id == 7 {
+        *isnull = true;
+        return unsafe { sift_rs_col_build_lock(ptr::from_mut(fcinfo), ptr::from_mut(err)) };
+    }
+    crate::common::run_err(err, || {
+        let stored = |kind, out: &mut usize, isnull: &mut bool| -> Result<(), SiftError> {
+            match sql_dispatch_stored(kind, fcinfo)? {
+                Some(value) => *out = value,
+                None => *isnull = true,
             }
             Ok(())
-        })
-    }
+        };
+        match id {
+            1 => {
+                let scope = sift_cpg_arg_cstr(fcinfo, 0)?;
+                sift_rs_cache_stats(fcinfo, &scope.to_string_lossy())?;
+            }
+            2 => sift_rs_shared_memory(fcinfo)?,
+            3 => {
+                crate::leaves::safe::require_stats_reader(c"sift.shared_memory_pools()")?;
+                crate::pg_prim::init_srf(fcinfo)?;
+            }
+            4 => {
+                crate::pg_prim::init_srf(fcinfo)?;
+            }
+            5 => {
+                let flt = crate::common::arg_cstr_opt(fcinfo, 1)?;
+                *out = sift_r3_proj_filter_served_pg(
+                    fcinfo.args().value::<u32>(0),
+                    flt.as_deref(),
+                    fcinfo.args().value::<u32>(2),
+                )? as usize;
+            }
+            6 => *out = sql_proj_index_sql(fcinfo)?,
+            8 => *out = sql_conn_state(fcinfo)?,
+            9 => *out = sql_conn_fill(fcinfo)?,
+            10 => *out = sql_conn_list(fcinfo)?,
+            21 => {
+                if fcinfo.args().is_null(0) {
+                    *isnull = true;
+                } else {
+                    *out = sql_dispatch(COL_SQL_REFRESH, fcinfo)?;
+                }
+            }
+            23 => stored(COL_SQL_CHOICES, out, isnull)?,
+            24 => *out = sql_track_old_rows(fcinfo)?,
+            26 => {
+                if fcinfo.args().is_null(0) || fcinfo.args().value::<u32>(0) == 0 {
+                    *isnull = true;
+                } else if sql_derived_am(fcinfo.args().value::<u32>(0))? {
+                    stored(COL_SQL_WORKER_STATE, out, isnull)?;
+                } else {
+                    *out = sql_dispatch(COL_SQL_WORKER_STATE, fcinfo)?;
+                }
+            }
+            37 => stored(COL_SQL_WORKER_HISTORY, out, isnull)?,
+            _ => {
+                let Some(sql_fn) = dispatch_sql_fn(id) else {
+                    return Err(SiftError::invalid("unknown sift_col sql dispatch id"));
+                };
+                *out = sql_dispatch(sql_fn, fcinfo)?;
+            }
+        }
+        Ok(())
+    })
 }

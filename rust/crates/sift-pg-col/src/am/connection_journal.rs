@@ -282,13 +282,12 @@ pub fn sift_r3_conn_resolve_parent_rel_try(
 }
 
 pub fn sift_r3_conn_major_of_try(indexoid: u32) -> Result<u16, SiftError> {
-    unsafe {
-        let idx = guard(|| index_open(indexoid, ACCESS_SHARE_LOCK))?;
-        let res = cm_peek_format(&*idx);
-        index_close(idx, ACCESS_SHARE_LOCK);
-        let (status, major, _) = res?;
-        Ok(if status == SIFT_FMT_KNOWN as u64 { major } else { 0 })
-    }
+    let idx = sift_pg_base::pg::OpenRel::<sift_pg_base::pg::IndexRel>::open(
+        indexoid,
+        sift_pg_base::pg::LockMode::ACCESS_SHARE,
+    )?;
+    let (status, major, _) = cm_peek_format(&idx)?;
+    Ok(if status == SIFT_FMT_KNOWN as u64 { major } else { 0 })
 }
 
 pub fn sift_r3_conn_rel_name_try(oid: u32) -> Result<*mut c_char, SiftError> {

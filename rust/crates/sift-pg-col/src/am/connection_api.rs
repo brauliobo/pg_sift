@@ -182,16 +182,7 @@ pub fn sift_col_track_reconcile(index: &HostRel) {
     }
 }
 pub extern "C" fn sift_col_track_index_live(indexoid: u32) -> bool {
-    unsafe {
-        pg_global::call_out(false, |out, eb| {
-            let mut flags = access::CmIndexFlags::default();
-            let st = access::sift_cm_index_flags(indexoid, 0, &mut flags, eb);
-            if st == SiftStatus::Ok {
-                *out = flags.live;
-            }
-            st
-        })
-    }
+    crate::common::global_entry_out(false, || Ok(crate::leaves::safe::index_flags(indexoid, 0)?.live))
 }
 pub fn col_track_entry_try(trigger: u32) -> Result<*mut CColTrackEntry, SiftError> {
     unsafe {
