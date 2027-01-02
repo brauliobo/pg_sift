@@ -77,6 +77,7 @@ unsafe extern "C" fn gq_decode_scalar(
             return false;
         }
         let nmb = (m as usize).div_ceil(SIFT_GQ_MB);
+        let kmin_s = sift_pg_base::guard::opt_slice_mut(kmin, m as usize);
         let (mut p, mut q) = (1usize, 0u32);
         for j in 0..nmb {
             let Some((w, used)) = gq_mb(bytes, p) else {
@@ -91,8 +92,7 @@ unsafe extern "C" fn gq_decode_scalar(
             }
             for (i, &di) in d.iter().take(m as usize - j * SIFT_GQ_MB).enumerate() {
                 q = q.wrapping_add(di);
-                let val = (first as u64).wrapping_add(u64::from(q) << sh) as i64;
-                kmin.add(j * SIFT_GQ_MB + i).write(val);
+                kmin_s[j * SIFT_GQ_MB + i] = (first as u64).wrapping_add(u64::from(q) << sh) as i64;
             }
             p += used;
         }
@@ -204,10 +204,10 @@ unsafe extern "C" fn gq_decode_avx2(
                 let sf = _mm256_load_si256(GQ_IDX.0[w_us].as_ptr().cast::<__m256i>());
                 let sv = _mm256_load_si256(GQ_SHIFT.0[w_us].as_ptr().cast::<__m256i>());
                 for g in 0..4usize {
-                    let raw = _mm_loadu_si128(b.add(p + 1 + g * w_us).cast::<__m128i>());
+                    let raw = _mm_loadu_si128(bytes[p + 1 + g * w_us..].as_ptr().cast::<__m128i>());
                     let x = _mm256_broadcastsi128_si256(raw);
                     let x = _mm256_and_si256(_mm256_srlv_epi32(_mm256_shuffle_epi8(x, sf), sv), msk);
-                    _mm256_store_si256(d_buf.0.as_mut_ptr().add(g * 8).cast::<__m256i>(), x);
+                    _mm256_store_si256(d_buf.0[g * 8..].as_mut_ptr().cast::<__m256i>(), x);
                 }
             }
             if (bytes[p] & 0x80) != 0 {
@@ -215,8 +215,9 @@ unsafe extern "C" fn gq_decode_avx2(
                     return false;
                 }
             }
+            let kmin_s = sift_pg_base::guard::opt_slice_mut(kmin, m as usize);
             for g in 0..4usize {
-                let mut x = _mm256_load_si256(d_buf.0.as_ptr().add(g * 8).cast::<__m256i>());
+                let mut x = _mm256_load_si256(d_buf.0[g * 8..].as_ptr().cast::<__m256i>());
                 x = _mm256_add_epi32(x, _mm256_slli_si256::<4>(x));
                 x = _mm256_add_epi32(x, _mm256_slli_si256::<8>(x));
                 let t = _mm256_shuffle_epi32::<0xFF>(x);
@@ -231,13 +232,14 @@ unsafe extern "C" fn gq_decode_avx2(
                 );
                 let idx = j * SIFT_GQ_MB + g * 8;
                 if idx + 8 <= m as usize {
-                    _mm256_storeu_si256(kmin.add(idx).cast(), lo);
-                    _mm256_storeu_si256(kmin.add(idx + 4).cast(), hi);
+                    _mm256_storeu_si256(kmin_s[idx..].as_mut_ptr().cast(), lo);
+                    _mm256_storeu_si256(kmin_s[idx + 4..].as_mut_ptr().cast(), hi);
                 } else if idx < m as usize {
                     let mut tail = [0i64; 8];
                     _mm256_storeu_si256(tail.as_mut_ptr().cast(), lo);
-                    _mm256_storeu_si256(tail.as_mut_ptr().add(4).cast(), hi);
-                    sift_pg_base::guard::write_slice(kmin.add(idx), &tail[..m as usize - idx]);
+                    _mm256_storeu_si256(tail[4..].as_mut_ptr().cast(), hi);
+                    let rem = m as usize - idx;
+                    kmin_s[idx..idx + rem].copy_from_slice(&tail[..rem]);
                 }
             }
             p += used;

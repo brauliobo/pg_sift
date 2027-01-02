@@ -180,7 +180,7 @@ pub fn pth_ready_try(rel: &HostRel, store: &CSiftF2Store) -> Result<bool, SiftEr
                     let part = sift_r3_part_open_desc(rel, *ptr::from_ref(d).cast(), pid)?;
                     let Some(map) = ddl_build_col_map_try(store, rel, &part, tmp.mcxt())? else { return Ok(true) };
                     let m = &*map.as_ptr();
-                    Ok(!paths_missing(store, opt_slice(m.phys_col, usize::from(m.cur_ncols))))
+                    Ok(!paths_missing(store, m.slices().phys_col))
                 })?;
                 if !ready {
                     return Ok(false);
@@ -221,7 +221,8 @@ pub fn blob_read_extents_try(
                     sift_f2_pg_buf_unlock_release(buf);
                     return Err(e);
                 }
-                let pd_lower = page.add(12).cast::<u16>().read_unaligned();
+                let page_bytes = &*page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
+                let pd_lower = u16::from_ne_bytes([page_bytes[12], page_bytes[13]]);
                 let used = usize::from(pd_lower.saturating_sub(SIFT_PAGE_HDR_SIZE as u16));
                 if used < n {
                     sift_f2_pg_buf_unlock_release(buf);
@@ -230,7 +231,7 @@ pub fn blob_read_extents_try(
                         .unwrap_or_default();
                     crate::leaf::cd_report_err(crate::leaf::CdError::Damage, &msg)?;
                 }
-                dst[done..done + n].copy_from_slice(opt_slice(page.add(SIFT_PAGE_HDR_SIZE), n));
+                dst[done..done + n].copy_from_slice(&page_bytes[SIFT_PAGE_HDR_SIZE..SIFT_PAGE_HDR_SIZE + n]);
                 sift_f2_pg_buf_unlock_release(buf);
                 done += n;
             }

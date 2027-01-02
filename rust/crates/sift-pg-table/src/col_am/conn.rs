@@ -384,9 +384,7 @@ pub unsafe fn sift_rs_conn_parents(
             }
         }
         sift_host::sort::sort_by(&mut refs[..], &mut |a, b| a.table.cmp(&b.table).then_with(|| a.index.cmp(&b.index)));
-        for (i, item) in refs.iter().enumerate() {
-            out.add(i).write(*item);
-        }
+        sift_pg_base::guard::write_slice(out, &refs);
         *out_n = refs.len() as i32;
         Ok(())
     }

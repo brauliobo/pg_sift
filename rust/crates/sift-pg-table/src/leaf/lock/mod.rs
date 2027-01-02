@@ -252,9 +252,11 @@ pub fn mx_read_try(m: &mut CSiftMxMembers, mx: u32) -> Result<(), SiftError> {
                 return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
             }
             m.running = raw.cast();
-            for i in 0..m.n as usize {
-                let xid = m.members.cast::<u32>().add(i * 2).read_unaligned();
-                *m.running.add(i) = (sift_f2_pg_xid_flags(xid) & 2) != 0;
+            let n = m.n as usize;
+            let running = sift_pg_base::guard::opt_slice_mut(m.running, n);
+            let members = sift_pg_base::guard::opt_slice(m.members.cast::<[u32; 2]>(), n);
+            for (slot, &[xid, _]) in running.iter_mut().zip(members) {
+                *slot = (sift_f2_pg_xid_flags(xid) & 2) != 0;
             }
         }
         Ok(())

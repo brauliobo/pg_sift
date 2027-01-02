@@ -129,10 +129,9 @@ pub fn cd_test_classify_bytes(
         let mut pass = sift_col_delta_pass_begin(&live, &live, &hz, u32::MAX);
         for j in 0..trail.npages {
             let (mut seq, mut left, page) = cd_trail_page(trail, j)?;
-            let pg = page.as_ptr();
-            let used = usize::from(sift_pg_base::pg::buf::page_lower(pg.cast())).saturating_sub(SIFT_PAGE_HDR_SIZE);
-            let first = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 64);
-            let end = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + used);
+            let used =
+                usize::from(sift_pg_base::pg::buf::page_lower(page.as_ptr().cast())).saturating_sub(SIFT_PAGE_HDR_SIZE);
+            let (first, end) = (page[SIFT_PAGE_HDR_SIZE + 64..].as_ptr(), page[SIFT_PAGE_HDR_SIZE + used..].as_ptr());
             let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
             let mut h = CSiftColDeltaEntryHdr::default();
             let mut rec = ptr::null();

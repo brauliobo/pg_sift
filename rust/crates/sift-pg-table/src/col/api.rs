@@ -262,9 +262,10 @@ fn schema_build_c(mcxt: Option<&HostMemCtx>, defs: &[SiftColDef]) -> *mut SiftCo
         if cols.is_null() {
             return ptr::null_mut();
         }
+        let cols_s = sift_pg_base::guard::opt_slice_mut(cols, defs.len());
         let mut ngroups = 0i32;
         let mut flags = sift_pg_base::abi::shared_types::ColSchemaFlags::default();
-        for (i, d) in defs.iter().enumerate() {
+        for (slot, d) in cols_s.iter_mut().zip(defs.iter()) {
             let mut copy = *d;
             copy.set_path(core::ptr::NonNull::new(host_strdup_bytes(mcxt, d.path_bytes())));
             copy.set_name(if d.has_name() {
@@ -272,7 +273,7 @@ fn schema_build_c(mcxt: Option<&HostMemCtx>, defs: &[SiftColDef]) -> *mut SiftCo
             } else {
                 None
             });
-            cols.add(i).write(copy);
+            *slot = copy;
             if d.kind == SIFT_COLK_GROUP {
                 ngroups += 1;
             }

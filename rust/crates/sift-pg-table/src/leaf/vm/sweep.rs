@@ -45,7 +45,8 @@ fn vm_cd_newest(rel: &HostRel, ent: &SiftPartitionEntry) -> Result<Option<u64>, 
                     ok = false;
                     break;
                 }
-                let dh = page.as_ptr().add(SIFT_PAGE_HEADER_SIZE).cast::<CSiftColDeltaDirHdr>().read_unaligned();
+                let dh: CSiftColDeltaDirHdr =
+                    page[SIFT_PAGE_HEADER_SIZE..].as_ptr().cast::<CSiftColDeltaDirHdr>().read_unaligned();
                 hi = hi.max(dh.max_xid);
                 blk = dh.next_dir_blk;
                 seen += 1;
@@ -59,7 +60,8 @@ fn vm_cd_newest(rel: &HostRel, ent: &SiftPartitionEntry) -> Result<Option<u64>, 
                     ok = false;
                     break;
                 }
-                let ph = page.as_ptr().add(SIFT_PAGE_HEADER_SIZE).cast::<CSiftColDeltaPageData>().read_unaligned();
+                let ph: CSiftColDeltaPageData =
+                    page[SIFT_PAGE_HEADER_SIZE..].as_ptr().cast::<CSiftColDeltaPageData>().read_unaligned();
                 hi = hi.max(ph.max_xid);
                 blk = ph.prev_blk;
             }
@@ -214,8 +216,11 @@ pub(crate) fn vm_read_page(
     let page = crate::f2::pg::vm_page(rel.as_ptr(), base as u32)?;
     let mut vb = page.buffer;
     if page.ok {
-        let words =
-            unsafe { &*page.page.cast::<u8>().add(SIFT_PAGE_HEADER_SIZE).cast::<[u64; SIFT_VM_WORDS_PER_PAGE]>() };
+        let words = unsafe {
+            &*(&*page.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>())[SIFT_PAGE_HEADER_SIZE..]
+                .as_ptr()
+                .cast::<[u64; SIFT_VM_WORDS_PER_PAGE]>()
+        };
         const EVEN_MASK: u64 = 0x5555_5555_5555_5555;
         for (w, &word) in words.iter().enumerate() {
             vi[w] = word & EVEN_MASK;

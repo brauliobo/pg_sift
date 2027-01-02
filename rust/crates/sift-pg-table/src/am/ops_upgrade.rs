@@ -33,11 +33,11 @@ pub fn sift_rs_tbl_f2_key_leaf(store: &CSiftF2Store, att: c_int, key: &[u8]) -> 
         return -1;
     }
     let sl = store.slices();
+    let first = sl.path_first[att as usize];
+    if first < 0 {
+        return -1;
+    }
     unsafe {
-        let first = *store.path_first.add(att as usize);
-        if first < 0 {
-            return -1;
-        }
         for leaf in first..store.ncols {
             let lu = leaf as usize;
             if i32::from(sl.leaf_attno[lu]) != att {

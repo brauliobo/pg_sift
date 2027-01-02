@@ -216,6 +216,17 @@ pub struct CSiftColDeltaStage {
     pub half_moved: u32,
 }
 sift_pg_base::from_zeros!(CSiftColDeltaStage);
+#[cfg(feature = "host-pg")]
+impl CSiftColDeltaStage {
+    #[inline]
+    pub fn items_slice(&self) -> &[crate::types::CSiftStageColDelta] {
+        unsafe { sift_pg_base::guard::opt_slice(self.items, self.n.max(0) as usize) }
+    }
+    #[inline]
+    pub fn items_slice_mut(&mut self) -> &mut [crate::types::CSiftStageColDelta] {
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.items, self.n.max(0) as usize) }
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStageColDelta {

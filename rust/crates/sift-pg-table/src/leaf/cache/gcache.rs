@@ -320,7 +320,7 @@ pub(crate) fn gc_f_inflate_try(
                 let (o, b, nstr_i) = sift_rs_granule_frame_str(&gb.view, col as i32, fr)?;
                 (off, bytes) = (o, b);
                 let n = nstr_i as u32;
-                let total_bytes = (*off.add(n as usize)) as usize;
+                let total_bytes = sift_pg_base::guard::opt_slice(off, n as usize + 1)[n as usize] as usize;
                 nstr = n;
                 entry_bytes = 96 + (n as usize + 1) * 4 + total_bytes;
             }

@@ -176,7 +176,8 @@ fn parse_blocks<'a>(
                 };
                 if ok && pos + sum <= nbytes as usize {
                     if sum > 0 {
-                        sift_pg_base::guard::write_slice(dict.0.bytes.add(pos), payload);
+                        sift_pg_base::guard::opt_slice_mut(dict.0.bytes, nbytes as usize)[pos..pos + sum]
+                            .copy_from_slice(payload);
                     }
                     pos += sum;
                 } else {
@@ -198,29 +199,21 @@ fn parse_blocks<'a>(
         if d.sorted.is_null() {
             return Ok(None);
         }
-        if packed {
-            let bits = perm_bits(n);
-            let bperm = perm_bytes(n, bits) as usize;
-            let start = (perm_end as usize) - bperm;
-            let perm_slice = &p[start..start + bperm];
-            for i in 0..(n as usize) {
-                let code = unpack_u32_bit(perm_slice, (i as u64) * u64::from(bits), bits);
-                if code >= n {
-                    return Ok(None);
-                }
-                *d.sorted.add(i) = code;
+        let sorted = sift_pg_base::guard::opt_slice_mut(d.sorted, n as usize);
+        let bits = perm_bits(n);
+        let bperm = if packed { perm_bytes(n, bits) as usize } else { (n as usize) * 4 };
+        let perm_slice = &p[(perm_end as usize) - bperm..perm_end as usize];
+        for (i, slot) in sorted.iter_mut().enumerate() {
+            let code = if packed {
+                unpack_u32_bit(perm_slice, (i as u64) * u64::from(bits), bits)
+            } else {
+                let o = i * 4;
+                u32::from_le_bytes([perm_slice[o], perm_slice[o + 1], perm_slice[o + 2], perm_slice[o + 3]])
+            };
+            if code >= n {
+                return Ok(None);
             }
-        } else {
-            let bperm = (n as usize) * 4;
-            let start = (perm_end as usize) - bperm;
-            for i in 0..(n as usize) {
-                let o = start + i * 4;
-                let code = u32::from_le_bytes([p[o], p[o + 1], p[o + 2], p[o + 3]]);
-                if code >= n {
-                    return Ok(None);
-                }
-                *d.sorted.add(i) = code;
-            }
+            *slot = code;
         }
         Ok(Some((dict, total as usize)))
     }

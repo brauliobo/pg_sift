@@ -112,11 +112,7 @@ fn pr_kp(p: &PruneStateRs, d: &CSiftPartDesc) -> bool {
 fn cmap_direct(map: Option<&CSiftF2ColMapPrefix>, lf: usize) -> c_int {
     let Some(m) = map else { return lf as c_int };
     unsafe {
-        if sift_pg_base::guard::opt_slice(m.mode, lf + 1)[lf] == 0 {
-            c_int::from(sift_pg_base::guard::opt_slice(m.phys_col, lf + 1)[lf])
-        } else {
-            -1
-        }
+        if sift_pg_base::guard::opt_slice(m.mode, lf + 1)[lf] == 0 { c_int::from(m.slices().phys_col[lf]) } else { -1 }
     }
 }
 pub(crate) fn pr_part(p: &PruneStateRs, d: &CSiftPartDesc) -> bool {
@@ -297,8 +293,7 @@ pub(crate) fn pr_rows_try(
             let ph = cmap_direct(map, lf);
             let kd = st_kinds[lf] as u32;
             let nleaves = crate::host::sift_f2_pred_nleaves(schema_cols.as_ptr().cast(), ptr::from_ref(pr).cast());
-            let kind_mismatch =
-                map.is_some_and(|m| u32::from(sift_pg_base::guard::opt_slice(m.phys_kind, lf + 1)[lf]) != kd);
+            let kind_mismatch = map.is_some_and(|m| u32::from(m.slices().phys_kind[lf]) != kd);
             if att_first[at] != lf as c_int
                 || ph < 0
                 || (kd != SIFT_CELL_INT && kd != SIFT_CELL_F8 && kd != SIFT_CELL_STR)

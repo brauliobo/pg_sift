@@ -173,12 +173,10 @@ fn fill_att(
         let lfu = lf as usize;
         let pin = &*src.pin;
         let map = sift_pg_base::view::opt_ref(pin.col_map.cast::<CSiftF2ColMapPrefix>());
-        let ph = match map {
-            Some(m) => c_int::from(sift_pg_base::guard::opt_slice(m.phys_col, lfu + 1)[lfu]),
-            None => lf,
-        };
+        let msl = map.map(CSiftF2ColMapPrefix::slices);
+        let ph = msl.map_or(lf, |m| c_int::from(m.phys_col[lfu]));
         let store_kind = sl.kinds[lfu];
-        let map_kind = map.map(|m| sift_pg_base::guard::opt_slice(m.phys_kind, lfu + 1)[lfu]);
+        let map_kind = msl.map(|m| m.phys_kind[lfu]);
         if gm.is_none()
             && let Some(gb) = sift_pg_base::view::opt_ref(*src.gb)
             && !(ph >= 0 && map_kind.is_none_or(|mk| i32::from(mk) == store_kind))
@@ -191,10 +189,7 @@ fn fill_att(
                 let isnull = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
                 nulls[au] = isnull;
                 if !isnull {
-                    let sc = match map {
-                        Some(m) => sift_pg_base::guard::opt_slice(m.old_scale, lfu + 1)[lfu],
-                        None => sl.scales[lfu],
-                    };
+                    let sc = msl.map_or_else(|| sl.scales[lfu], |m| m.old_scale[lfu]);
                     let k = c_int::from((pr.flags & 0x06) >> 1);
                     let dv = patch_datum(store, crate::leaf::slot_attribute(slot, a as u32)?, k, sc, pr, cx)?;
                     vals[au] = dv;
@@ -269,7 +264,7 @@ fn fill_att(
             numeric_exception(granule_exc_payload(&**src.gb, ph, i32::from(src.row))?, cx)?
         } else if k == SIFT_CELL_INT {
             let sc = match map {
-                Some(m) => sift_pg_base::guard::opt_slice(m.old_scale, lfu + 1)[lfu],
+                Some(m) => m.slices().old_scale[lfu],
                 None => sl.scales[lfu],
             };
             datum_from_int(crate::leaf::slot_attribute(slot, a as u32)?, cell.i, sc)?

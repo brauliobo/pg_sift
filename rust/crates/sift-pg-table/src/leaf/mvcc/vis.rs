@@ -7,11 +7,12 @@ pub fn vis_failed_inserts(g: &CSiftF2GranuleBuf, sel: &[u64; SIFT_DV_MASK_WORDS]
     let mut last = 0u32;
     let mut lf = false;
     let mut n = 0u16;
-    for r in 0..usize::from(g.nrows) {
+    let vers = unsafe { crate::views::TableScanView::from_ref(g).vers };
+    for (r, rv) in vers.iter().enumerate() {
         if (sel[r / 64] & (1u64 << (r % 64))) != 0 {
             continue;
         }
-        let xm = unsafe { (*g.vers.add(r)).xmin };
+        let xm = rv.xmin;
         if xm != last {
             last = xm;
             lf = ins_failed(last);

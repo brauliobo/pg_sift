@@ -48,8 +48,7 @@ fn decode_checked_ref(
         }
         exts.reserve(usize::from(hdr.nextents));
         for _ in 0..hdr.nextents {
-            let mut ext = CSiftExtent::default();
-            sift_pg_base::guard::copy_opt(bytes.as_ptr().add(off), (&raw mut ext).cast::<u8>(), ext_sz);
+            let ext: CSiftExtent = core::ptr::read_unaligned(bytes[off..].as_ptr().cast());
             exts.push(ext);
             off += ext_sz;
         }

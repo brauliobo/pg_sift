@@ -40,7 +40,7 @@ fn cdf_relocate_stale(
             for k in lo..hi {
                 crate::leaf::check_interrupts()?;
                 let oi = ord[k as usize];
-                let it = &mut *cd.items.add(oi as usize);
+                let it = &mut cd.items_slice_mut()[oi as usize];
                 let mut h: CSiftColDeltaEntryHdr = core::ptr::read_unaligned(it.rec.cast());
                 if sift_rs_all_gens_present_sorted(core::slice::from_ref(&h.part_gen), &live) {
                     it.manifest_gen = mgen;
@@ -157,7 +157,7 @@ fn cdf_table_fallback(
         let store_ref = sift_pg_base::pg::borrow::PgRef::from_raw(store_p)
             .ok_or_else(|| SiftError::invariant("missing TID store"))?;
         let allocator = TidAllocator::new(rel, store)?;
-        let items = opt_slice(cd.items, cd.n.max(0) as usize);
+        let items = cd.items_slice();
         let sort_cols = opt_slice(store.spec.sort_cols, (store.spec.nsort.max(0) as usize).min(SIFT_BOUND_COMPS));
         let (leaf_attnos, att_first, scales) =
             (store.slices().leaf_attno, store.slices().att_first, store.slices().scales);
@@ -312,7 +312,7 @@ pub fn cdf_flush_part_try(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut lo = 0i32;
-        let first_it = &*cd.items.add(ord[0] as usize);
+        let first_it = cd.items_slice()[ord[0] as usize];
         let pid = first_it.part_id;
         let klo = first_it.key_lo;
         let mut anchor = CSiftColDeltaAnchor::default();
@@ -420,7 +420,7 @@ pub fn cdf_flush_part_try(
                 if let Some(sp) = fallback_lo {
                     lo = sp;
                     let run = &ord[lo as usize..];
-                    cd.half_moved = outermost_sub(run.iter().map(|&at| &*cd.items.add(at as usize)));
+                    cd.half_moved = outermost_sub(run.iter().map(|&at| &cd.items_slice()[at as usize]));
                     if is_idx {
                         sift_cdi_fallback(rel, ts.as_mut(), cd, run)?;
                     } else {

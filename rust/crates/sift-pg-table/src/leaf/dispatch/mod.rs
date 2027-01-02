@@ -64,7 +64,11 @@ where
     unsafe {
         let (mut buf, mut page) = (0i32, ptr::null_mut());
         sift_f2_pg_col_meta_lock_try(rel, i32::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE), &mut buf, &mut page)?;
-        let mut cur = ptr::read(page.add(usize::from(SIFT_PAGE_DATA_OFFSET)).cast::<SiftColMetaPageData>());
+        let mut cur = ptr::read(
+            (&*page.cast::<[u8; BLCKSZ]>())[usize::from(SIFT_PAGE_DATA_OFFSET)..]
+                .as_ptr()
+                .cast::<SiftColMetaPageData>(),
+        );
         if !f(&mut cur) {
             sift_f2_pg_buf_unlock_release(buf);
             return Ok(());
@@ -74,10 +78,10 @@ where
             sift_f2_pg_xlog_start_try(Some(rel), &mut x)?;
             let mut p0 = ptr::null_mut();
             sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0)?;
-            let m = &mut *p0.add(usize::from(SIFT_PAGE_DATA_OFFSET)).cast::<SiftColMetaPageData>();
-            *m = cur;
-            let sz = m.common.struct_size as usize;
-            meta_seal_buf(&mut *p0.cast::<[u8; BLCKSZ]>(), sz);
+            let p0_buf = &mut *p0.cast::<[u8; BLCKSZ]>();
+            let sz = cur.common.struct_size as usize;
+            *p0_buf[usize::from(SIFT_PAGE_DATA_OFFSET)..].as_mut_ptr().cast::<SiftColMetaPageData>() = cur;
+            meta_seal_buf(p0_buf, sz);
             xlog_done_inner(&mut x)
         })();
         if r.is_err() && x.n == 0 {

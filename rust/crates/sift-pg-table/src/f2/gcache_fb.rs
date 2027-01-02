@@ -89,11 +89,12 @@ pub(crate) fn frame_cell(
         let row = usize::from(within);
         let read = |slot: &HostFSlot| {
             if float {
-                FrameCell::Float(*slot.f8.add(row))
+                FrameCell::Float(sift_pg_base::guard::opt_slice(slot.f8, row + 1)[row])
             } else {
                 let offsets = sift_pg_base::guard::opt_slice(slot.off, slot.nstr as usize + 1);
                 let (start, end) = (offsets[row], offsets[row + 1]);
-                FrameCell::Text(CStrCell { p: slot.bytes_buf.add(start as usize), len: end - start, isnull: false })
+                let bytes = sift_pg_base::guard::opt_slice(slot.bytes_buf, end as usize);
+                FrameCell::Text(CStrCell { p: bytes[start as usize..].as_ptr(), len: end - start, isnull: false })
             }
         };
         if let Some(keep) = keep {

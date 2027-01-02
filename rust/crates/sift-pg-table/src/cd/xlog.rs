@@ -214,7 +214,7 @@ pub fn sift_rs_cddir_xlog_append(
         let (loc, flags) = (crate::leaf::file_locator(rel), crate::leaf::rel_flags(rel));
         let is_new = (rec.flags & SIFT_XL_CDDIR_NEW_PAGE) != 0;
         let has_tail = (rec.flags & SIFT_XL_CDDIR_HAS_TAIL) != 0;
-        let pid = if has_tail { sift_f2_pg_buf_page(tbuf).add(8180).cast::<u32>().read_unaligned() } else { 0 };
+        let pid: u32 = if has_tail { crate::types::rd_at(sift_f2_pg_buf_page(tbuf), 8180) } else { 0 };
         if sift_f2_pg_rel_needs_wal(rel) && (flags & 32) == 0 {
             let dblk = sift_f2_pg_buf_blkno(dbuf);
             let mut x = crate::types::CSiftXlog::default();

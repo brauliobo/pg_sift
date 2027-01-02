@@ -33,9 +33,9 @@ pub fn sift_rs_col_delta_flush_stage_loop(
         let mut lo = 0usize;
         while let Some(&first) = ord.get(lo) {
             sift_pg_base::pg::check_interrupts()?;
-            let part_id = (*cd.items.add(first as usize)).part_id;
-            let hi =
-                (lo..ord.len()).find(|&i| (*cd.items.add(ord[i] as usize)).part_id != part_id).unwrap_or(ord.len());
+            let items = cd.items_slice();
+            let part_id = items[first as usize].part_id;
+            let hi = (lo..ord.len()).find(|&i| items[ord[i] as usize].part_id != part_id).unwrap_or(ord.len());
             let mut moved = 0;
             let mut reenc = 0u64;
             let mut preads = 0u64;

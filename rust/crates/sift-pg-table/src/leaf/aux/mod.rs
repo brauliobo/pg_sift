@@ -271,13 +271,14 @@ pub fn def_build_col_remap_try<'a>(
             }
             let defaults = Defaults(&mut *pd);
             let entries = sift_pg_base::guard::opt_slice_mut(defaults.0.e, defaults.0.n.max(0) as usize);
+            let msl = m.slices();
+            let sl = store.slices();
             for e in entries {
-                let sl = store.slices();
                 let lf = sl.att_first.get(e.attnum as usize).copied().unwrap_or(-1);
                 if e.isnull
                     || lf < 0
-                    || *m.phys_col.add(lf as usize) < 0
-                    || *m.phys_kind.add(lf as usize) != SIFT_CELL_INT as u8
+                    || msl.phys_col[lf as usize] < 0
+                    || msl.phys_kind[lf as usize] != SIFT_CELL_INT as u8
                     || sl.kinds[lf as usize] != SIFT_CELL_STR as i32
                     || (e.kind != SIFT_DEFAULT_INT
                         && (e.kind != SIFT_DEFAULT_STR
@@ -287,7 +288,7 @@ pub fn def_build_col_remap_try<'a>(
                 }
                 let mut cell: CSiftCell = FromZeros::new_zeroed();
                 let num_d = if e.kind == SIFT_DEFAULT_INT {
-                    sift_r3_rs_num64_datum(e.i, *m.old_scale.add(lf as usize))?
+                    sift_r3_rs_num64_datum(e.i, msl.old_scale[lf as usize])?
                 } else {
                     sift_r3_rs_num64_exc_datum(e.s.cast(), e.slen, sift_r3_mcxt_current())?
                 };
@@ -308,13 +309,9 @@ pub fn def_build_col_remap_try<'a>(
                 *e = CSiftDefaultVal {
                     attnum: e.attnum,
                     kind: SIFT_DEFAULT_STR,
-                    isnull: false,
-                    _pad0: 0,
-                    i: 0,
-                    f: 0.0,
                     s: cp.cast(),
                     slen: cell.slen,
-                    _pad1: 0,
+                    ..FromZeros::new_zeroed()
                 };
                 if cell.s.cast() != num_ptr && !cell.s.is_null() {
                     sift_host_free(cell.s.cast_mut());
@@ -335,13 +332,12 @@ pub fn def_build_col_remap_try<'a>(
             }
         }
         let cur_n = usize::from(m.cur_ncols);
-        let phys = sift_pg_base::guard::opt_slice(m.phys_col, cur_n);
-        let kinds = sift_pg_base::guard::opt_slice(m.phys_kind, cur_n);
+        let msl = m.slices();
         let current = &store.slices().kinds[..cur_n];
         let mut scales: Option<&mut [i16]> = None;
 
-        for (c, &column) in phys.iter().enumerate() {
-            if column >= 0 && kinds[c] == SIFT_CELL_INT as u8 && current[c] == SIFT_CELL_STR as i32 {
+        for (c, &column) in msl.phys_col.iter().enumerate() {
+            if column >= 0 && msl.phys_kind[c] == SIFT_CELL_INT as u8 && current[c] == SIFT_CELL_STR as i32 {
                 let values = match &mut scales {
                     Some(values) => values,
                     None => {
@@ -350,7 +346,7 @@ pub fn def_build_col_remap_try<'a>(
                         scales.insert(values)
                     }
                 };
-                values[c] = i16::from(*m.old_scale.add(c));
+                values[c] = i16::from(msl.old_scale[c]);
             }
         }
         Ok(Some(cx.alloc(CSiftColRemap {
@@ -359,7 +355,7 @@ pub fn def_build_col_remap_try<'a>(
             phys: m.phys_col,
             missing: m.missing_cell.cast(),
             num64_scale: scales.as_deref().map_or(ptr::null(), <[i16]>::as_ptr),
-            incomplete: paths_missing(store, phys),
+            incomplete: paths_missing(store, msl.phys_col),
             _pad1: [0; 7],
         })?))
     }

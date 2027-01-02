@@ -542,14 +542,14 @@ pub(crate) fn cc_cd_watch_matches(
 unsafe extern "C" fn cc_cd_idx_pg_cb(arg: *mut c_void, _blk: u32, page: *const c_char, from: u32) -> bool {
     unsafe {
         let l = &mut *arg.cast::<ColDeltaLogRs>();
-        let p_bytes = page.cast::<u8>();
-        let used = page_used(&*p_bytes.cast::<[u8; BLCKSZ]>());
-        let start = if from != 0 {
-            p_bytes.add(SIFT_PAGE_HDR_SIZE + from as usize)
+        let p_bytes = &*page.cast::<[u8; BLCKSZ]>();
+        let used = page_used(p_bytes);
+        let start_off = if from != 0 {
+            SIFT_PAGE_HDR_SIZE + from as usize
         } else {
-            p_bytes.add(SIFT_PAGE_HDR_SIZE + size_of::<crate::types::CSiftColDeltaPageData>())
+            SIFT_PAGE_HDR_SIZE + size_of::<crate::types::CSiftColDeltaPageData>()
         };
-        let end = p_bytes.add(SIFT_PAGE_HDR_SIZE + used);
+        let (start, end) = (p_bytes[start_off..].as_ptr(), p_bytes[SIFT_PAGE_HDR_SIZE + used..].as_ptr());
         let mut recs: CSiftColDeltaRecs = FromZeros::new_zeroed();
         let mut rec_ptr = ptr::null();
         let mut h = CSiftColDeltaEntryHdr::default();

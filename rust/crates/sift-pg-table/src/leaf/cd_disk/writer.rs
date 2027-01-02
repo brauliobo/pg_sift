@@ -117,8 +117,8 @@ pub(crate) fn append_in_place_rs(
         let mut batch: *const CSiftColDeltaBatch = b_ptr;
         let res = (|| -> Result<bool, SiftError> {
             let used = expect_cd_page(rel, &*page.cast(), head, SIFT_PT_COL_DELTA, pid, "column delta chain")?;
-            let h_flags = page.add(SIFT_PAGE_HDR_SIZE + 4).cast::<u16>().read_unaligned();
-            let h_mask = page.add(SIFT_PAGE_HDR_SIZE + 20).cast::<u32>().read_unaligned();
+            let h_flags: u16 = crate::types::rd_at(page, SIFT_PAGE_HDR_SIZE + 4);
+            let h_mask: u32 = crate::types::rd_at(page, SIFT_PAGE_HDR_SIZE + 20);
             d.chain_mask = if (h_flags & SIFT_CDPG_CHAIN_MASK) != 0 { h_mask } else { u32::MAX };
             let room = sift_rs_cd_page_append_room(h_flags, used);
             let nbytes = (*b_ptr).nbytes;

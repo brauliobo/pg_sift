@@ -220,7 +220,7 @@ pub fn sl_getattr_single_try(slot: &sift_abi::HostSlot, a: c_int) -> Result<(usi
             ss.decoded_ahead[au / 64] |= 1u64 << (au % 64);
             ss.decoded_any = true;
         }
-        Ok((si.values.add(au).read_unaligned(), *si.isnull.add(au)))
+        Ok(si.datum(au).map_or((0, true), |v| (v, false)))
     }
 }
 pub(crate) fn granule_tid(gb: &CSiftF2GranuleBuf, row: u16) -> Result<u64, SiftError> {

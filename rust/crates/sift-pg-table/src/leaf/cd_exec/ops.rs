@@ -169,7 +169,7 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
         let lfu = leaf as usize;
         let sl = store.slices();
         let store_kind = sl.kinds[lfu];
-        if map.is_some_and(|m| c_int::from(sift_pg_base::guard::opt_slice(m.phys_kind, lfu + 1)[lfu]) != store_kind) {
+        if map.is_some_and(|m| c_int::from(m.slices().phys_kind[lfu]) != store_kind) {
             return;
         }
         let phu = phys as usize;
@@ -318,8 +318,7 @@ pub fn sift_col_delta_protected_attrs<'a>(
         if has_connect {
             atts.extend_from_slice(sl.leaf_attno);
         } else {
-            for i in 0..s.nscopes.max(0) as usize {
-                let d = &*s.scopes.cast::<CScopeDecl>().add(i);
+            for d in sift_pg_base::guard::opt_slice(s.scopes.cast::<CScopeDecl>(), s.nscopes.max(0) as usize) {
                 atts.push(sl.leaf_attno[d.member_leaf as usize]);
                 if d.time_leaf >= 0 {
                     atts.push(sl.leaf_attno[d.time_leaf as usize]);

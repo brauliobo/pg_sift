@@ -119,7 +119,7 @@ fn cd_fo_leaf(s: &crate::types::CSiftF2Store, a: i16) -> c_int {
             return -1;
         }
         let host_kind = *s.host.cast::<c_int>();
-        if host_kind == SIFT_F2_HOST_INDEX { c_int::from(a) - 1 } else { *s.att_first.add(a as usize) }
+        if host_kind == SIFT_F2_HOST_INDEX { c_int::from(a) - 1 } else { s.slices().att_first[a as usize] }
     }
 }
 unsafe extern "C" fn cd_fo_grp_cb(

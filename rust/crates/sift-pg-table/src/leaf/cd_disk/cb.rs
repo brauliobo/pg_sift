@@ -133,17 +133,20 @@ unsafe extern "C" fn disk_new_page_cb(
             }
             let page: *mut u8 = crate::host::newlog_page_inner(&mut d.new_pages, blk)?;
             sift_col_delta_page_init(page, gen_id, pid, prev, depth);
-            let h_flags = page.add(SIFT_PAGE_HDR_SIZE + 4).cast::<u16>();
-            let h_mask = page.add(SIFT_PAGE_HDR_SIZE + 20).cast::<u32>();
-            *h_flags |= SIFT_CDPG_CHAIN_MASK;
-            *h_mask = if depth == 1 { 0 } else { d.chain_mask };
+            let (flags_off, mask_off) = (SIFT_PAGE_HDR_SIZE + 4, SIFT_PAGE_HDR_SIZE + 20);
+            crate::types::wr_at(page, flags_off, crate::types::rd_at::<u16>(page, flags_off) | SIFT_CDPG_CHAIN_MASK);
+            crate::types::wr_at(page, mask_off, if depth == 1 { 0u32 } else { d.chain_mask });
             if !sift_col_delta_page_append(page, b) {
                 return Err(SiftError::invariant("a column delta batch of one page did not fit an empty page"));
             }
-            d.chain_mask = *h_mask;
+            d.chain_mask = crate::types::rd_at(page, mask_off);
             if crate::leaf::cd_test_flag(c"legacy_delta_header") {
-                *h_flags &= !SIFT_CDPG_CHAIN_MASK;
-                *h_mask = 0;
+                crate::types::wr_at(
+                    page,
+                    flags_off,
+                    crate::types::rd_at::<u16>(page, flags_off) & !SIFT_CDPG_CHAIN_MASK,
+                );
+                crate::types::wr_at(page, mask_off, 0u32);
                 sift_f2_wire::page::page_seal(&mut *page.cast());
             }
             Ok(blk)

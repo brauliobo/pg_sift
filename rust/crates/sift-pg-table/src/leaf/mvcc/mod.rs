@@ -116,7 +116,7 @@ fn row_ins_res(v: &mut CSiftTblVis, g: &CSiftF2GranuleBuf, r: u16) -> Result<boo
         if g.is_single_xact {
             return chg_vis(v, g.single_xmin, g.single_cmin, true);
         }
-        let rv = *g.vers.add(usize::from(r));
+        let rv = crate::views::TableScanView::from_ref(g).vers[usize::from(r)];
         chg_vis(v, rv.xmin, rv.cmin, true)
     }
 }

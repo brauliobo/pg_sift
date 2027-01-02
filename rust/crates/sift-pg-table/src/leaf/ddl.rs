@@ -186,7 +186,7 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
                 path_hash16: 0,
             };
             if leaf_is_path(st, c) {
-                (cid.flags, cid.path_hash16) = sift_rs_tbl_f2_path_identity(&*st.path_def.add(c));
+                (cid.flags, cid.path_hash16) = sift_rs_tbl_f2_path_identity(&st.slices().path_def[c]);
             }
             ids.push(cid);
         }

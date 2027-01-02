@@ -379,6 +379,7 @@ pub struct CSiftF2Store {
 #[derive(Copy, Clone, Debug)]
 pub struct StoreSlices<'a> {
     pub att_first: &'a [c_int],
+    pub path_first: &'a [c_int],
     pub leaf_attno: &'a [i16],
     pub kinds: &'a [i32],
     pub hints: &'a [u8],
@@ -389,10 +390,11 @@ pub struct StoreSlices<'a> {
 impl CSiftF2Store {
     #[inline]
     pub fn slices(&self) -> StoreSlices<'_> {
-        let ncols = self.ncols.max(0) as usize;
+        let (ncols, natts1) = (self.ncols.max(0) as usize, (self.natts.max(0) as usize) + 1);
         unsafe {
             StoreSlices {
-                att_first: sift_pg_base::guard::opt_slice(self.att_first, (self.natts.max(0) as usize) + 1),
+                att_first: sift_pg_base::guard::opt_slice(self.att_first, natts1),
+                path_first: sift_pg_base::guard::opt_slice(self.path_first, natts1),
                 leaf_attno: sift_pg_base::guard::opt_slice(self.leaf_attno, ncols),
                 kinds: sift_pg_base::guard::opt_slice(self.kinds, ncols),
                 hints: sift_pg_base::guard::opt_slice(self.hints, ncols),

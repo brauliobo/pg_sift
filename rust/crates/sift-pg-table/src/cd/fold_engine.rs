@@ -113,7 +113,7 @@ pub fn sift_rs_fold_open_scan(
                 sess.note_fold_cut(cd_record_cut(page_bytes, end_off));
                 let gidx = sess.gen_index(h.part_gen) as i32;
                 sift_rs_fold_idx_add(idx.as_deref_mut(), gidx, i, seq, h.part_gen, h.granule_id, h.ncols);
-                let mut p = rec.as_ptr().add(size_of::<SiftColDeltaEntryHdr>());
+                let mut p = rec[size_of::<SiftColDeltaEntryHdr>()..].as_ptr();
 
                 for _ in 0..h.ncols {
                     let mut pt = sift_pg_base::abi::sift_types::CSiftColDeltaPatch::default();

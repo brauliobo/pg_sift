@@ -405,6 +405,27 @@ pub struct CSiftF2ColMap {
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CSiftF2ColMap);
 #[cfg(feature = "host-pg")]
+#[derive(Copy, Clone, Debug)]
+pub struct ColMapSlices<'a> {
+    pub phys_col: &'a [i16],
+    pub phys_kind: &'a [u8],
+    pub old_scale: &'a [u8],
+}
+#[cfg(feature = "host-pg")]
+impl CSiftF2ColMap {
+    #[inline]
+    pub fn slices(&self) -> ColMapSlices<'_> {
+        let n = usize::from(self.cur_ncols);
+        unsafe {
+            ColMapSlices {
+                phys_col: sift_pg_base::guard::opt_slice(self.phys_col, n),
+                phys_kind: sift_pg_base::guard::opt_slice(self.phys_kind, n),
+                old_scale: sift_pg_base::guard::opt_slice(self.old_scale, n),
+            }
+        }
+    }
+}
+#[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::sift_types::CSiftF2Spans;
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {

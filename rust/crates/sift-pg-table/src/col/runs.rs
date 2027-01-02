@@ -104,7 +104,7 @@ where
                     return Err(String::from_utf8_lossy(cstr_bytes(bad)).into_owned());
                 }
                 if !leaf.is_null() {
-                    leaf.add(c).write(true);
+                    sift_pg_base::guard::opt_slice_mut(leaf, sr.ncols())[c] = true;
                 }
             }
             Ok(())

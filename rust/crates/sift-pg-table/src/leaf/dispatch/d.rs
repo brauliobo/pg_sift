@@ -16,16 +16,19 @@ pub fn slot_get_all_attrs(slot: &HostSlot, natts: i32) -> Result<SlotInfo, SiftE
     Ok(info)
 }
 impl SlotInfo {
+    fn slices_mut(&self) -> (&mut [usize], &mut [bool]) {
+        let n = self.natts as usize;
+        unsafe {
+            (sift_pg_base::guard::opt_slice_mut(self.values, n), sift_pg_base::guard::opt_slice_mut(self.isnull, n))
+        }
+    }
     pub(crate) fn datum(&self, index: usize) -> Option<usize> {
-        assert!(index < self.natts as usize);
-        unsafe { (!*self.isnull.add(index)).then(|| *self.values.add(index)) }
+        let (values, isnull) = self.slices_mut();
+        (!isnull[index]).then(|| values[index])
     }
     pub(crate) fn set_datum(&self, index: usize, value: Option<usize>) {
-        assert!(index < self.natts as usize);
-        unsafe {
-            self.values.add(index).write(value.unwrap_or_default());
-            self.isnull.add(index).write(value.is_none());
-        }
+        let (values, isnull) = self.slices_mut();
+        (values[index], isnull[index]) = (value.unwrap_or_default(), value.is_none());
     }
 }
 pub fn slot_set_tid(slot: &HostSlot, tid: u64, table_oid: u32) {
@@ -180,11 +183,12 @@ pub fn fill_slot_missing_attrs(
     }
     let lim = (chk.natts as i32).min(store.natts);
     let att_first = store.slices().att_first;
+    let phys_col = map.slices().phys_col;
     unsafe {
         for a in 1..=lim {
             let lf = att_first[a as usize];
             if lf >= 0
-                && *map.phys_col.add(lf as usize) < 0
+                && phys_col[lf as usize] < 0
                 && sift_col_delta_find_row(gm.map_or(ptr::null(), ptr::from_ref), a as i16, row).is_null()
                 && crate::f2::pg::has_missing(slot_p, a)?
             {
@@ -494,7 +498,7 @@ crate::pg_safe_fns! {
     pub snap_is_mvcc(snap: &sift_abi::HostSnap) -> bool => sift_r3_host_snap_is_mvcc(snap);
     pub host_now_us() -> i64 => sift_r3_host_now_us();
     pub struct_epoch_hold(rel: &HostRel, mcxt: McxtRef<'_>) -> bool => sift_struct_epoch_hold(rel.as_ptr(), mcxt.as_ptr());
-    attribute_length(att: &FormDataPgAttribute) -> i16 => att.as_ptr().byte_add(pg_layout().att_len).cast::<i16>().read_unaligned();
+    attribute_length(att: &FormDataPgAttribute) -> i16 => rd_at(att.as_ptr(), pg_layout().att_len);
     pub snap_type_of(snap: &HostSnap) -> c_int => rd_at(snap.as_ptr(), pg_layout().snap_type);
     pub snap_curcid_of(snap: &HostSnap) -> u32 => rd_at(snap.as_ptr(), pg_layout().snap_cid);
     pub snap_xmin(snap: &HostSnap) -> u32 => rd_at(snap.as_ptr(), pg_layout().snap_xmin);

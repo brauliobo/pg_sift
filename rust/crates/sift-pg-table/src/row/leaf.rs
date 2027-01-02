@@ -22,6 +22,7 @@ use crate::leaf::mvcc::delta_visible;
 use crate::lock::api::sift_tbl_rowlock_peek;
 use crate::row::orch::{CRowOp, sift_row_dead_to_all, sift_row_state_result};
 use crate::row::state::SiftRowStateC;
+use crate::types::CSiftColDeltaVerdict as CColDeltaVerdict;
 use crate::types::{CSiftF2GranuleBuf, CSiftF2Loc, CSiftPart};
 #[cfg(feature = "testing")]
 use core::ffi::c_char;
@@ -42,13 +43,6 @@ use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{TransactionIdDidCommit, TransactionIdIsInProgress};
 use sift_shm::RelFileLocator;
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct CRowVerEntry {
-    xmin: u32,
-    cmin: u32,
-}
-use crate::types::CSiftColDeltaVerdict as CColDeltaVerdict;
 #[cfg(feature = "testing")]
 const SIFT_F2_GATE_ROW_STATE: i32 = 35;
 #[inline]
@@ -74,7 +68,7 @@ fn read_state_inner(rel: &HostRel, tid: u64, loc: &CSiftF2Loc, rs: &mut SiftRowS
         } else if is_single {
             (rs.xmin, rs.cmin) = (gb.single_xmin, gb.single_cmin);
         } else {
-            let v = *gb.vers.cast::<CRowVerEntry>().add(usize::from(loc.row));
+            let v = crate::views::TableScanView::from_ref(gb).vers[usize::from(loc.row)];
             (rs.xmin, rs.cmin) = (v.xmin, v.cmin);
         }
         let pin = gb.pin;

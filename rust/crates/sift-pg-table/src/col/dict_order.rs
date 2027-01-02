@@ -87,7 +87,7 @@ fn sift_csorted_range(s: &SiftCSortedC, op: c_int, c: &SiftColValueC) -> core::o
 unsafe extern "C" fn mem_str(ctx: *const c_void, pos: u32, len: *mut u32) -> *const c_char {
     unsafe {
         let d = &*ctx.cast::<SiftCDictC>();
-        let code = *d.sorted.add(pos as usize);
+        let code = CDictView::from_ref(d).sorted[pos as usize];
         sift_cdict_str(d, code, len)
     }
 }

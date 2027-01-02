@@ -99,17 +99,18 @@ fn cdict_ready(d: &mut SiftCDictC) {
         if d.slots.is_null() {
             return;
         }
+        let slots = slots_mut(d);
         if !old.is_null() {
             for &u in opt_slice(old, nold as usize) {
                 if u != 0 {
-                    cdict_put(opt_slice_mut(d.slots, d.nslots as usize), u);
+                    cdict_put(slots, u);
                 }
             }
             host_free(old);
         } else {
             for c in 0..d.n {
                 let h = cdict_hash(cdict_slice(d, c));
-                cdict_put(opt_slice_mut(d.slots, d.nslots as usize), (u64::from(h) << 32) | u64::from(c + 1));
+                cdict_put(slots, (u64::from(h) << 32) | u64::from(c + 1));
             }
         }
         if let Some(cb) = d.built {
@@ -125,13 +126,15 @@ pub unsafe extern "C" fn sift_cdict_create(mcxt: *mut HostMemCtx) -> *mut SiftCD
             return ptr::null_mut();
         }
         let d = &mut *d_ptr;
-        d.mcxt = mcxt;
-        d.cap = DICT_MINCAP;
+        (d.mcxt, d.cap, d.bytescap) = (mcxt, DICT_MINCAP, 256);
         d.off = host_alloc(mcxt, (d.cap as usize + 1) * 4, 4, true).cast::<u32>();
-        d.bytescap = 256;
         d.bytes = host_alloc(mcxt, d.bytescap, 1, false).cast::<u8>();
         d_ptr
     }
+}
+#[inline]
+fn slots_mut<'a>(d: &SiftCDictC) -> &'a mut [u64] {
+    unsafe { opt_slice_mut(d.slots, d.nslots as usize) }
 }
 pub fn cdict_reset(dr: &mut SiftCDictC) {
     unsafe {
@@ -141,7 +144,7 @@ pub fn cdict_reset(dr: &mut SiftCDictC) {
             *dr.off = 0;
         }
         if !dr.slots.is_null() && dr.nslots > 0 {
-            sift_pg_base::guard::opt_slice_mut(dr.slots, dr.nslots as usize).fill(0);
+            slots_mut(dr).fill(0);
         }
     }
 }
@@ -233,7 +236,7 @@ fn cdict_intern(dr: &mut SiftCDictC, slice: &[u8], max_value: u64) -> Option<u32
         }
         dr.nbytes += slice.len();
         *dr.off.add(dr.n as usize + 1) = dr.nbytes as u32;
-        let slots = opt_slice_mut(dr.slots, dr.nslots as usize);
+        let slots = slots_mut(dr);
         slots[index] = (u64::from(hash) << 32) | u64::from(dr.n + 1);
         let code = dr.n;
         dr.n += 1;
@@ -283,7 +286,8 @@ pub fn sift_cdict_plain_begin(mcxt: &HostMemCtx, n: u32) -> Option<&mut SiftCDic
 }
 pub fn sift_cdict_plain_bytes(dr: &mut SiftCDictC, room: u64) -> bool {
     unsafe {
-        let (o0, on) = (*dr.off, *dr.off.add(dr.n as usize));
+        let offs = crate::views::CDictView::from_ref(dr).off;
+        let (o0, on) = (offs[0], offs[dr.n as usize]);
         if o0 != 0 || u64::from(on) > room {
             return false;
         }
