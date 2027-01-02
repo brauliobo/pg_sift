@@ -192,7 +192,7 @@ impl CSiftSegCursor<'_> {
                 if c.w as usize == STREAM_SLICES {
                     c.group_rank += c.rank;
                     check_interrupts_err()?;
-                    let cur = crate::posting_api::sift_post_cursor(c.pc);
+                    let cur = crate::posting_api::sift_post_cursor(&mut *c.pc);
                     let Some(group) = cur_next(&mut *cur) else {
                         term_close(c);
                         return Ok(None);
@@ -219,7 +219,7 @@ impl CSiftSegCursor<'_> {
             let ri = c.ri as usize - 1;
             if (c.found.flags & SIFT_TERM_POS) != 0 {
                 if c.pr.is_null() {
-                    c.pr = sift_post_pos_reader(c.pc.cast(), sw.tcxt.as_ptr());
+                    c.pr = sift_post_pos_reader(&mut *c.pc, Some(sw.tcxt));
                 }
                 sift_post_pos_record(&mut *c.pr, sw.plen[ri])
             } else {

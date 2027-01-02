@@ -159,9 +159,16 @@ pub fn hyb_plan_hyb_scratch_ptrs(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'
     let [_, _, pk_ptr, _, _] = hyb_scratch_ptrs(a2)?;
     let (ok, limit, se) = unsafe {
         (
-            u64::from(pg_try_call(|| sorted_by_score(a0.as_ptr().cast(), a1.as_ptr().cast(), pk_ptr.as_ptr().cast()))?),
-            pg_try_call(|| scan_limit(a0.as_ptr().cast(), true))? as i64 as u64,
-            pg_try_call(|| score_exprs(a0.as_ptr().cast(), a1.as_ptr().cast()))?.cast::<PgNode>(),
+            u64::from(pg_try_call(|| {
+                sorted_by_score(
+                    crate::hooks::opt_ref(a0.as_ptr()),
+                    crate::hooks::opt_ref(a1.as_ptr()),
+                    &mut *pk_ptr.as_ptr().cast(),
+                )
+            })?),
+            pg_try_call(|| scan_limit(crate::hooks::opt_ref(a0.as_ptr()), true))? as i64 as u64,
+            pg_try_call(|| score_exprs(crate::hooks::opt_ref(a0.as_ptr()), crate::hooks::opt_ref(a1.as_ptr())))?
+                .cast::<PgNode>(),
         )
     };
     Ok((ok | (u64::from(!se.is_null()) << 1), limit))
@@ -292,11 +299,11 @@ pub fn query_estimate(
     let ok = u64::from(unsafe {
         pg_try_call(|| {
             sift_query_estimate(
-                a1.as_ptr().cast(),
-                a2.as_ptr().cast(),
-                (&raw mut docs).cast(),
-                (&raw mut posts).cast(),
-                (&raw mut dict).cast(),
+                crate::hooks::opt_ref(a1.as_ptr()),
+                crate::hooks::opt_ref(a2.as_ptr()),
+                &mut docs,
+                &mut posts,
+                &mut dict,
             )
         })
     }?);

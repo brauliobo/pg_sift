@@ -444,10 +444,15 @@ pub(crate) fn secured(
     root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
     rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
 ) -> Result<bool, SiftError> {
-    Ok(unsafe { pg_try_call(|| u64::from(rel_secured(root.as_ptr().cast(), rel.as_ptr().cast()))) }? != 0)
+    Ok(unsafe {
+        pg_try_call(|| rel_secured(crate::hooks::opt_ref(root.as_ptr()), crate::hooks::opt_ref(rel.as_ptr())))
+    }?)
 }
 pub(crate) fn has_score(root: NodeOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, SiftError> {
-    Ok(!unsafe { pg_try_call(|| (score_exprs(root.as_ptr().cast(), rel.as_ptr().cast())).cast::<PgNode>()) }?.is_null())
+    Ok(!unsafe {
+        pg_try_call(|| score_exprs(crate::hooks::opt_ref(root.as_ptr()), crate::hooks::opt_ref(rel.as_ptr())))
+    }?
+    .is_null())
 }
 pub(crate) fn in_date_range(
     date: Expr<'_>,

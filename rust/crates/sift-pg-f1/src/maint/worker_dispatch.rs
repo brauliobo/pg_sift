@@ -194,7 +194,9 @@ impl InspectedIndex {
             } else {
                 Some(
                     sift_pg_base::pg::pg_try_call(|| {
-                        u64::from(sift_pg_bm25::planner_maintenance::exports_plan::sift_maintenance_busy(index.cast()))
+                        u64::from(sift_pg_bm25::planner_maintenance::exports_plan::sift_maintenance_busy(
+                            &*index.cast(),
+                        ))
                     })? != 0,
                 )
             };

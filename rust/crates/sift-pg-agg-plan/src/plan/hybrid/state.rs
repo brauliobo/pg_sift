@@ -560,7 +560,7 @@ pub fn hyb_plan_recheck_needed(plan: u64) -> bool {
         return false;
     }
     // SAFETY: `plan` is a live BM25 plan handle from `HybShell` state.
-    unsafe { hooks::sift_plan_recheck_needed(crate::pg::u64_const(plan)) }
+    unsafe { hooks::sift_plan_recheck_needed(&*crate::pg::u64_const(plan)) }
 }
 macro_rules! nn_ptr {
     ($p:expr) => {

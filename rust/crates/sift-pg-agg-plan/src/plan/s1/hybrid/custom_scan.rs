@@ -14,8 +14,9 @@ use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as pg_type;
 pub fn is_score_expr(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {
     let mut im = false;
-    let ok =
-        u64::from(unsafe { pg_try_call(|| sift_is_score_expr(a0.as_ptr().cast(), a1 as u32, (&raw mut im).cast())) }?);
+    let ok = u64::from(unsafe {
+        pg_try_call(|| sift_is_score_expr(crate::hooks::opt_ref(a0.as_ptr()), a1 as u32, Some(&mut im)))
+    }?);
     Ok(ok | (u64::from(im) << 1))
 }
 pub fn target_member(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {

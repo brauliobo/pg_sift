@@ -25,18 +25,14 @@ fn abi_struct_layouts_match_c() {
 #[test]
 fn bm25_init_bound_and_ub_weight() {
     let mut bm = SiftBm25 { k1: 0.0, b: 0.0, avgdl: 0.0, c0: 0.0, c1: 0.0 };
-    // SAFETY: `bm` is valid.
-    unsafe { sift_kern_bm25_init(&raw mut bm, 1.2, 0.75, 100.0) };
+    sift_kern_bm25_init(&mut bm, 1.2, 0.75, 100.0);
     assert!((bm.k1 - 1.2).abs() < 1e-6);
     assert!((bm.c0 - 0.3).abs() < 1e-6);
     assert!((bm.c1 - 0.009).abs() < 1e-6);
 
-    // SAFETY: `bm` is valid.
-    let b_short = unsafe { sift_kern_bound_u8(&raw const bm, 1, 10) };
-    // SAFETY: `bm` is valid.
-    let b_long = unsafe { sift_kern_bound_u8(&raw const bm, 1, 500) };
-    // SAFETY: `bm` is valid.
-    let b_high_tf = unsafe { sift_kern_bound_u8(&raw const bm, 20, 10) };
+    let b_short = sift_kern_bound_u8(&bm, 1, 10);
+    let b_long = sift_kern_bound_u8(&bm, 1, 500);
+    let b_high_tf = sift_kern_bound_u8(&bm, 20, 10);
     assert!(b_short > b_long);
     assert!(b_high_tf >= b_short);
 
@@ -62,24 +58,21 @@ fn topk_heap_eviction_and_tie_order() {
         lazycap: 0,
         floor: f32::NEG_INFINITY,
     };
-    // SAFETY: `tk` and `buf` are valid.
-    unsafe {
-        sift_kern_topk_init(&raw mut tk, buf.as_mut_ptr(), 4, 3);
-        assert_eq!(sift_kern_topk_theta(&raw const tk), f32::NEG_INFINITY);
+    sift_kern_topk_init(&mut tk, buf.as_mut_ptr(), 4, 3);
+    assert_eq!(sift_kern_topk_theta(&tk), f32::NEG_INFINITY);
 
-        sift_kern_topk_push(&raw mut tk, 1.5, 30);
-        sift_kern_topk_push(&raw mut tk, 2.0, 10);
-        sift_kern_topk_push(&raw mut tk, 2.0, 20);
-        // `sift_kern_topk_theta` steps down by 1 ULP (`nextafterf`) so ties admit.
-        assert_eq!(sift_kern_topk_theta(&raw const tk), 1.5f32.next_down());
+    sift_kern_topk_push(&mut tk, 1.5, 30);
+    sift_kern_topk_push(&mut tk, 2.0, 10);
+    sift_kern_topk_push(&mut tk, 2.0, 20);
+    // `sift_kern_topk_theta` steps down by 1 ULP (`nextafterf`) so ties admit.
+    assert_eq!(sift_kern_topk_theta(&tk), 1.5f32.next_down());
 
-        // Worse than threshold is ignored; better replaces key=30 score=1.5.
-        sift_kern_topk_push(&raw mut tk, 1.0, 40);
-        sift_kern_topk_push(&raw mut tk, 2.0, 5);
-        assert_eq!(sift_kern_topk_theta(&raw const tk), 2.0f32.next_down());
+    // Worse than threshold is ignored; better replaces key=30 score=1.5.
+    sift_kern_topk_push(&mut tk, 1.0, 40);
+    sift_kern_topk_push(&mut tk, 2.0, 5);
+    assert_eq!(sift_kern_topk_theta(&tk), 2.0f32.next_down());
 
-        sift_kern_topk_sort(&raw mut tk);
-    }
+    sift_kern_topk_sort(&mut tk);
     assert_eq!(tk.n, 3);
     // Equal scores break ties by ascending key.
     assert_eq!([buf[0].key, buf[1].key, buf[2].key], [5, 10, 20]);

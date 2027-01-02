@@ -366,9 +366,9 @@ pub fn score_column(
         && unsafe {
             pg_try_call(|| {
                 sift_is_score_expr(
-                    expr.as_ptr().cast(),
+                    crate::hooks::opt_ref(expr.as_ptr()),
                     plan.inputs().base.map_or(0, |r| r.relid()),
-                    (&raw mut mx).cast(),
+                    Some(&mut mx),
                 )
             })?
         }
@@ -396,9 +396,7 @@ pub(crate) fn can_raise(query: NodeOpt<'_>, aggregate: NodeOpt<'_>, args: NodeOp
         )?)
 }
 pub(crate) fn is_score(expr: NodeOpt<'_>, relation: u64) -> Result<bool, SiftError> {
-    Ok(unsafe {
-        pg_try_call(|| u64::from(sift_is_score_expr(expr.as_ptr().cast(), relation as u32, ptr::null_mut())))
-    }? != 0)
+    Ok(unsafe { pg_try_call(|| sift_is_score_expr(crate::hooks::opt_ref(expr.as_ptr()), relation as u32, None)) }?)
 }
 
 use crate::plan::fields::set_fields;

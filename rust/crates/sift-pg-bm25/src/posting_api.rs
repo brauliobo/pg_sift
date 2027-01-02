@@ -226,7 +226,7 @@ fn post_attach<'a>(
             let keys = &info.inline_keys[..(info.df as usize).min(info.inline_keys.len())];
             let kept = crate::host::host_alloc_arr_checked::<u64>(mcxt, keys.len(), false, false);
             c.inline = crate::posting::PostingSlice::new(kept[..keys.len()].write_copy_of_slice(keys));
-            sift_post_rewind(c_ptr);
+            sift_post_rewind(&mut *c_ptr);
             return &mut *c_ptr;
         };
         c.sr = sr.map_or(ptr::null_mut(), ptr::from_mut);
@@ -244,7 +244,7 @@ fn post_attach<'a>(
         c.ng = resident.score_count() as u32;
         c.nbmw = (resident.bmw.len() / core::mem::size_of::<crate::SiftBmw128>()) as u32;
         c.resident = resident;
-        sift_post_rewind(c_ptr);
+        sift_post_rewind(&mut *c_ptr);
         &mut *c_ptr
     }
 }
@@ -309,18 +309,15 @@ fn post_open_mode<'a>(
         c
     }
 }
-pub unsafe extern "C" fn sift_post_open<'a>(
-    sr: *mut CSiftStreamReader,
-    info: *const SiftTermInfo,
-    mcxt: *mut HostMemCtx,
+pub extern "C" fn sift_post_open<'a>(
+    sr: &mut CSiftStreamReader,
+    info: &SiftTermInfo,
+    mcxt: Option<&'a HostMemCtx>,
 ) -> *mut CSiftPostingCursor<'a> {
-    unsafe {
-        let info_ref = &*info;
-        if (info_ref.flags & SIFT_TERM_INLINE) == 0 && post_stream_preferred(info_ref, blob_len_checked(info_ref)) {
-            return sift_post_open_stream(&mut *sr, info_ref, mcxt.as_ref());
-        }
-        post_open_mode(&mut *sr, info_ref, mcxt.as_ref(), PostOpenMode::Cached)
+    if (info.flags & SIFT_TERM_INLINE) == 0 && post_stream_preferred(info, blob_len_checked(info)) {
+        return sift_post_open_stream(sr, info, mcxt);
     }
+    post_open_mode(sr, info, mcxt, PostOpenMode::Cached)
 }
 pub fn sift_post_open_uncached<'a>(
     sr: &mut CSiftStreamReader,
@@ -336,12 +333,12 @@ pub fn sift_post_open_blob<'a>(
 ) -> &'a mut CSiftPostingCursor<'a> {
     post_attach(info, mcxt, Some(blob), None, false)
 }
-pub unsafe extern "C" fn sift_post_open_verified<'a>(
-    sr: *mut CSiftStreamReader,
-    info: *const SiftTermInfo,
-    mcxt: *mut HostMemCtx,
+pub extern "C" fn sift_post_open_verified<'a>(
+    sr: &mut CSiftStreamReader,
+    info: &SiftTermInfo,
+    mcxt: Option<&'a HostMemCtx>,
 ) -> *mut CSiftPostingCursor<'a> {
-    unsafe { post_open_mode(&mut *sr, &*info, mcxt.as_ref(), PostOpenMode::Verified) }
+    post_open_mode(sr, info, mcxt, PostOpenMode::Verified)
 }
 pub(super) fn sift_post_window_bound<'c>(c: &'c mut CSiftPostingCursor<'_>, i: u32) -> &'c CGroupBounds {
     unwrap_or_raise(c.cur.stream.required().and_then(|s| s.bound(i)))
@@ -413,7 +410,7 @@ pub fn sift_post_open_stream<'a>(
         c.nbmw = meta.nbmw;
         c.poslen = meta.poslen;
         c.nck = meta.nck;
-        sift_post_rewind(c_ptr);
+        sift_post_rewind(&mut *c_ptr);
         &mut *c_ptr
     }
 }
@@ -457,8 +454,8 @@ impl<'p> RankPosting<'p> {
         }
     }
 }
-pub unsafe extern "C" fn sift_post_cursor<'p>(c: *mut CSiftPostingCursor<'p>) -> *mut SiftCur<'p> {
-    unsafe { &raw mut (&mut *c).cur }
+pub extern "C" fn sift_post_cursor<'p>(c: &mut CSiftPostingCursor<'p>) -> *mut SiftCur<'p> {
+    &raw mut c.cur
 }
 pub(crate) fn sift_post_has_bmw128(c: &CSiftPostingCursor<'_>) -> bool {
     (c).nbmw > 0

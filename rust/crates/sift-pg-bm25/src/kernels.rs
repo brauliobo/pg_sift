@@ -70,18 +70,6 @@ crate::bm25_c_api! {
         let chosen = if tbl.is_null() { &raw const sift_kernels_scalar } else { tbl };
         sift_kern.store(chosen.cast_mut(), Ordering::Release);
     }
-    pub unsafe extern "C" fn sift_kern_bm25_init(bm: *mut SiftBm25, k1: f32, b: f32, avgdl: f32) {
-        (*bm).k1 = k1;
-        (*bm).b = b;
-        (*bm).avgdl = avgdl;
-        (*bm).c0 = k1 * (1.0f32 - b);
-        (*bm).c1 = (k1 * b) / avgdl;
-    }
-    pub unsafe extern "C" fn sift_kern_bound_u8(ref_bm: *const SiftBm25, tf: u32, dl: u32) -> u8 {
-        let r = &*ref_bm;
-        let params = Bm25Params { k1: r.k1, b: r.b, avgdl: r.avgdl, c0: r.c0, c1: r.c1 };
-        bound_u8(&params, tf, dl)
-    }
     pub unsafe extern "C" fn sift_kern_tf_encode(
         l1: *mut u8,
         nib: *mut u8,
@@ -104,46 +92,56 @@ crate::bm25_c_api! {
         );
         tf_encode_slice(l1_s, nib_s, esc_s, &mut p.rank, &mut p.nib, &mut p.esc, tf_s);
     }
-    pub unsafe extern "C" fn sift_kern_topk_init(t: *mut SiftTopK, buf: *mut SiftHit, cap: i64, k: i64) {
-        (*t).hit = buf;
-        (*t).cap = cap;
-        (*t).k = k;
-        (*t).n = 0;
-        (*t).tie = ptr::null_mut();
-        (*t).ntie = 0;
-        (*t).tiecap = 0;
-        (*t).lazy = ptr::null_mut();
-        (*t).nlazy = 0;
-        (*t).lazycap = 0;
-        (*t).floor = f32::NEG_INFINITY;
+}
+pub extern "C" fn sift_kern_bm25_init(bm: &mut SiftBm25, k1: f32, b: f32, avgdl: f32) {
+    bm.k1 = k1;
+    bm.b = b;
+    bm.avgdl = avgdl;
+    bm.c0 = k1 * (1.0f32 - b);
+    bm.c1 = (k1 * b) / avgdl;
+}
+pub extern "C" fn sift_kern_bound_u8(r: &SiftBm25, tf: u32, dl: u32) -> u8 {
+    let params = Bm25Params { k1: r.k1, b: r.b, avgdl: r.avgdl, c0: r.c0, c1: r.c1 };
+    bound_u8(&params, tf, dl)
+}
+pub extern "C" fn sift_kern_topk_init(t: &mut SiftTopK, buf: *mut SiftHit, cap: i64, k: i64) {
+    *t = SiftTopK {
+        hit: buf,
+        k,
+        n: 0,
+        cap,
+        tie: ptr::null_mut(),
+        ntie: 0,
+        tiecap: 0,
+        lazy: ptr::null_mut(),
+        nlazy: 0,
+        lazycap: 0,
+        floor: f32::NEG_INFINITY,
+    };
+}
+pub extern "C" fn sift_kern_topk_theta(tk: &SiftTopK) -> f32 {
+    if tk.n < tk.k {
+        tk.floor
+    } else {
+        let root_down = unsafe { (*tk.hit).score }.next_down();
+        if tk.floor > root_down { tk.floor } else { root_down }
     }
-    pub unsafe extern "C" fn sift_kern_topk_theta(t: *const SiftTopK) -> f32 {
-        let tk = &*t;
-        if tk.n < tk.k {
-            tk.floor
-        } else {
-            let root_down = (*tk.hit).score.next_down();
-            if tk.floor > root_down { tk.floor } else { root_down }
-        }
+}
+pub extern "C" fn sift_kern_topk_push(tk: &mut SiftTopK, s: f32, key: u64) {
+    let k = tk.k.max(0) as usize;
+    let mut n = tk.n.max(0) as usize;
+    let slice = unsafe { sift_pg_base::guard::opt_slice_mut(tk.hit, k.min(n + 1)) };
+    topk_push_by(slice, &mut n, k, SiftHit { key, score: s }, hit_better);
+    tk.n = n as i64;
+}
+pub extern "C" fn sift_kern_topk_sort(tk: &mut SiftTopK) -> i64 {
+    let n = tk.n.max(0) as usize;
+    if n <= 1 || tk.hit.is_null() {
+        return tk.n;
     }
-    pub unsafe extern "C" fn sift_kern_topk_push(t: *mut SiftTopK, s: f32, key: u64) {
-        let tk = &mut *t;
-        let k = tk.k.max(0) as usize;
-        let mut n = tk.n.max(0) as usize;
-        let slice = sift_pg_base::guard::opt_slice_mut(tk.hit, k.min(n + 1));
-        topk_push_by(slice, &mut n, k, SiftHit { key, score: s }, hit_better);
-        tk.n = n as i64;
-    }
-    pub unsafe extern "C" fn sift_kern_topk_sort(t: *mut SiftTopK) -> i64 {
-        let tk = &mut *t;
-        let n = tk.n.max(0) as usize;
-        if n <= 1 || tk.hit.is_null() {
-            return tk.n;
-        }
-        let slice = sift_pg_base::guard::opt_slice_mut(tk.hit, n);
-        topk_sort_by(slice, hit_better);
-        tk.n
-    }
+    let slice = unsafe { sift_pg_base::guard::opt_slice_mut(tk.hit, n) };
+    topk_sort_by(slice, hit_better);
+    tk.n
 }
 pub extern "C" fn sift_kernels_for(level: u32) -> *const SiftBm25Kernels {
     let detected = sift_cpu.detected.load(Ordering::Relaxed);

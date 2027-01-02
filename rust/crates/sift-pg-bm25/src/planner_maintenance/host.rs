@@ -174,8 +174,7 @@ pub(crate) fn range_bytes() -> i64 {
 }
 #[cfg(feature = "testing")]
 pub(crate) fn watch_memory(context: pg::McxtRef<'_>) -> Result<(), SiftError> {
-    // SAFETY: the context lives until it takes itself out of the watch.
-    pg::guard(|| unsafe { super::exports_plan::mem_watch(context.as_ptr()) })?;
+    pg::guard(|| super::exports_plan::mem_watch(&context))?;
     Ok(())
 }
 record!(WorkerBegin, shared: *mut c_void, index: *mut HostRel);

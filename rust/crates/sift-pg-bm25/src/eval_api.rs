@@ -24,48 +24,44 @@ pub(crate) enum QuerySource<'a> {
 }
 use crate::dispatch::io::pg_dir_version;
 /* ---- Eval public C-ABI entrypoints ---- */
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_iter_begin<'a>(plan: &mut CSiftPlan) -> *mut CSiftMatchIter<'a> {
+    unwrap_or_raise(iter_begin_rs(plan, false)) as *mut CSiftMatchIter<'a>
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_iter_next(it: &mut CSiftMatchIter<'_>, out: &mut CSiftPageMatch) -> bool {
+    unwrap_or_raise(iter_next_rs(it, out))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_state_open_dir(
+    index: &HostRel,
+    mcxt: Option<&HostMemCtx>,
+    dir: Option<&SiftDirSnapshot>,
+) -> *mut CSiftIndexState {
+    unwrap_or_raise::<&mut CSiftIndexState, _>(crate::dispatch::eval::eval_state_open_dir(index, mcxt, dir))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_state_open(index: &HostRel, mcxt: Option<&HostMemCtx>) -> *mut CSiftIndexState {
+    sift_state_open_dir(index, mcxt, None)
+}
 crate::bm25_c_api! {
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn sift_iter_begin<'a>(plan: *mut CSiftPlan) -> *mut CSiftMatchIter<'a> {
-        unwrap_or_raise(iter_begin_rs(&mut *plan, false)) as *mut CSiftMatchIter<'a>
-    }
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn sift_iter_next(it: *mut CSiftMatchIter<'_>, out: *mut CSiftPageMatch) -> bool {
-        unwrap_or_raise(iter_next_rs(&mut *it, &mut *out))
-    }
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn sift_state_open_dir(
-        index: *mut HostRel,
-        mcxt: *mut HostMemCtx,
-        dir: *const SiftDirSnapshot,
-    ) -> *mut CSiftIndexState {
-        unwrap_or_raise::<&mut CSiftIndexState, _>(crate::dispatch::eval::eval_state_open_dir(
-            &*index,
-            mcxt.as_ref(),
-            dir.as_ref(),
-        ))
-    }
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn sift_state_open(index: *mut HostRel, mcxt: *mut HostMemCtx) -> *mut CSiftIndexState {
-        sift_state_open_dir(index, mcxt, ptr::null())
-    }
-    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_state_query(
-        st_in: *mut CSiftIndexState,
+        st_in: &mut CSiftIndexState,
         q: *const c_char,
         len: c_int,
     ) -> *mut CSiftQuery {
-        ptr::from_mut((*st_in).query(opt_slice(q.cast(), len.max(0) as usize))).cast()
+        ptr::from_mut(st_in.query(opt_slice(q.cast(), len.max(0) as usize))).cast()
     }
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn sift_plan_bind(
-        st_in: *mut CSiftIndexState,
+        st_in: &mut CSiftIndexState,
         queries: *mut *mut CSiftQuery,
         nqueries: c_int,
         flags: c_int,
     ) -> *mut CSiftPlan {
         unwrap_or_raise::<&mut CSiftPlan, _>(bind_plan(
-            &mut *st_in,
+            st_in,
             opt_slice(queries.cast(), nqueries.max(0) as usize),
             flags,
             None,
@@ -87,27 +83,25 @@ crate::bm25_c_api! {
             None,
         ))
     }
-    pub unsafe extern "C" fn sift_plan_export(p: *const CSiftPlan, len: *mut usize) -> *mut c_void {
-        let data = unwrap_or_raise(export_bind(&*(*(*p).st).dir, Some(&*p), &*crate::host::pg_mcxt_current()));
-        *len = data.len();
-        data.as_mut_ptr().cast()
-    }
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn sift_plan_dir_version(p: *const CSiftPlan) -> u32 {
-        pg_dir_version(&*(*(*p).st).dir)
-    }
-    pub unsafe extern "C" fn sift_plan_docs(p: *const CSiftPlan) -> f64 {
-        let mut e = CEstimate { postings: 0.0, terms: 0.0, range_terms: 0.0 };
-        let p = &*p;
-        node_prob(&crate::views::Bm25PlanView::from_ref(p), &*p.root, &mut e) * p.stats.ndocs
-    }
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn sift_plan_est_postings(plan: *const CSiftPlan) -> f64 {
-        let mut e = CEstimate { postings: 0.0, terms: 0.0, range_terms: 0.0 };
-        let p = &*plan;
-        let _ = node_prob(&crate::views::Bm25PlanView::from_ref(p), &*p.root, &mut e);
-        e.postings
-    }
+}
+pub extern "C" fn sift_plan_export(p: &CSiftPlan, len: &mut usize) -> *mut c_void {
+    let data = unwrap_or_raise(unsafe { export_bind(&*(*p.st).dir, Some(p), &*crate::host::pg_mcxt_current()) });
+    *len = data.len();
+    data.as_mut_ptr().cast()
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_plan_dir_version(p: &CSiftPlan) -> u32 {
+    unsafe { pg_dir_version(&*(*p.st).dir) }
+}
+pub fn sift_plan_docs(p: &CSiftPlan) -> f64 {
+    let mut e = CEstimate { postings: 0.0, terms: 0.0, range_terms: 0.0 };
+    unsafe { node_prob(&crate::views::Bm25PlanView::from_ref(p), &*p.root, &mut e) * p.stats.ndocs }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_plan_est_postings(p: &CSiftPlan) -> f64 {
+    let mut e = CEstimate { postings: 0.0, terms: 0.0, range_terms: 0.0 };
+    let _ = unsafe { node_prob(&crate::views::Bm25PlanView::from_ref(p), &*p.root, &mut e) };
+    e.postings
 }
 pub fn sift_plan_bind_bridge<'a>(
     state: &'a mut CSiftIndexState,
@@ -138,7 +132,7 @@ pub fn sift_state_open_shared<'a>(
     mcxt: Option<&'a HostMemCtx>,
     shared: Option<&CSharedBind>,
 ) -> &'a mut CSiftIndexState {
-        let dir = shared.map(|header| &*sift_shared_dir(ptr::from_ref(header).cast()));
+        let dir = shared.map(|header| &*sift_shared_dir(header));
         unwrap_or_raise(crate::dispatch::eval::eval_state_open_dir(index, mcxt, dir))
     }
 }
@@ -179,7 +173,7 @@ pub fn bind_field_params(p: &mut CSiftPlan, k1: f32, b: f32) {
     p.fscored = scored;
     for (f, &avg) in avgs.iter().enumerate().take(p.nfields as usize) {
         if ((p.fmask >> f) & 1) != 0 {
-            unsafe { sift_kern_bm25_init(&raw mut p.bmf[f], k1, b, avg) };
+            sift_kern_bm25_init(&mut p.bmf[f], k1, b, avg);
         }
     }
 }
@@ -236,14 +230,14 @@ pub(crate) fn sift_eval_estimate_src(
     use sift_pg_base::guard::opt_slice_mut;
     unsafe {
         host_in_temp_mcxt(c"sift estimate", false, |cx| {
-            let st = sift_state_open(index.as_ptr(), cx.as_ptr());
+            let st = &mut *sift_state_open(index, Some(cx));
             let q = host_alloc_arr_checked::<*mut CSiftQuery>(Some(cx), sources.len(), false, false)
                 .as_mut_ptr()
                 .cast::<*mut CSiftQuery>();
             for (slot, src) in opt_slice_mut(q, sources.len()).iter_mut().zip(sources) {
                 *slot = match src {
-                    QuerySource::Any(texts) => ptr::from_mut((*st).query_any(texts)).cast(),
-                    QuerySource::One(text) => ptr::from_mut((*st).query(text)).cast(),
+                    QuerySource::Any(texts) => ptr::from_mut(st.query_any(texts)).cast(),
+                    QuerySource::One(text) => ptr::from_mut(st.query(text)).cast(),
                 };
             }
             let p = &*sift_plan_bind(st, q, sources.len() as c_int, SIFT_BIND_CAPPED);

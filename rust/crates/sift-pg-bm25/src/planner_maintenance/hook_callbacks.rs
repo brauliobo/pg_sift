@@ -158,14 +158,15 @@ pub extern "C" fn sift_rs_bm25_stage_event(kind: c_int, speculating: Option<&mut
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
-    parse: *mut sift_pg_base::sys::pg::Query,
+pub extern "C" fn sift_rs_bm25_score_planner_prep(
+    parse: &mut sift_pg_base::sys::pg::Query,
     enable_scan: bool,
     has_am: bool,
 ) {
     if !has_am {
         return;
     }
+    let parse = ptr::from_mut(parse);
     crate::index_access::pg_call(None, || unsafe {
         let q = host::query_info(parse.cast());
         let cmd = q.command;
@@ -220,15 +221,21 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
-    r: *mut sift_abi::HostPlannerInfo,
+pub extern "C" fn sift_rs_bm25_upper_paths(
+    r: Option<&sift_abi::HostPlannerInfo>,
     st: c_int,
-    in_rel: *mut sift_abi::HostRelOptInfo,
-    out_rel: *mut sift_abi::HostRelOptInfo,
-    ex: *mut c_void,
+    in_rel: Option<&sift_abi::HostRelOptInfo>,
+    out_rel: Option<&sift_abi::HostRelOptInfo>,
+    ex: Option<&sift_abi::PgNode>,
     qlevel: c_int,
     is_base_rel: bool,
 ) {
+    let (r, in_rel, out_rel, ex) = (
+        r.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()),
+        in_rel.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()),
+        out_rel.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()),
+        ex.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()),
+    );
     struct UpperCtx<'p> {
         root: PlanRoot<'p>,
         stage: c_int,

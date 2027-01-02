@@ -111,7 +111,7 @@ unsafe extern "C-unwind" fn score_tree_walker(node: *mut Node, ctx: *mut c_void)
             let fid = (*node.cast::<FuncExpr>()).funcid;
             if fid == cat.score_func || fid == cat.max_score_func {
                 if w.by_rel {
-                    if sift_is_score_expr(node.cast(), w.relid, ptr::null_mut()) {
+                    if sift_is_score_expr(node.cast::<sift_abi::PgNode>().as_ref(), w.relid, None) {
                         w.found = pg::list_append_unique(w.found, node.cast());
                         return false;
                     }

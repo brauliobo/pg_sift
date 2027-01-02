@@ -40,8 +40,7 @@ fn scan_seg_candidates(
     };
     unsafe {
         let (cur, mut sb) = guarded_call(|| {
-            let sr = &raw mut seg.sr;
-            let pc = crate::posting_api::sift_post_open(sr, &info, cx.as_ptr());
+            let pc = &mut *crate::posting_api::sift_post_open(&mut seg.sr, &info, cx.as_ptr().as_ref());
             (crate::posting_api::sift_post_cursor(pc), seg.header().sb_lo)
         })?;
         loop {

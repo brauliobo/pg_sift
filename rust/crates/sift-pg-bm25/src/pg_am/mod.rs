@@ -405,7 +405,7 @@ bm25_helpers! {
                     }
                 }
                 NodeTag::T_Aggref => c.kind = BM25_COL_COUNT,
-                _ if sift_is_score_expr(e.cast(), cs.scan.scanrelid, &raw mut is_max) => {
+                _ if sift_is_score_expr(e.cast::<sift_abi::PgNode>().as_ref(), cs.scan.scanrelid, Some(&mut is_max)) => {
                     c.kind = if is_max { BM25_COL_MAX_SCORE } else { BM25_COL_SCORE };
                 }
                 _ => {}
@@ -454,7 +454,7 @@ bm25_helpers! {
             return true;
         }
         if ad && !h.hd.rank.is_null() {
-            sift_rank_dead_tid(h.hd.rank, tid);
+            sift_rank_dead_tid(&mut *h.hd.rank, &*tid);
         }
         false
     };

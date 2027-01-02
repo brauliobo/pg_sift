@@ -80,10 +80,10 @@ sift-pg-base many_args 3
 sift-pg-base out_param 13
 sift-pg-base raw_ptr 489
 sift-pg-base rust_raw 207
-sift-pg-bm25 extern_c 212
+sift-pg-bm25 extern_c 210
 sift-pg-bm25 many_args 44
-sift-pg-bm25 out_param 82
-sift-pg-bm25 raw_ptr 398
+sift-pg-bm25 out_param 81
+sift-pg-bm25 raw_ptr 345
 sift-pg-col extern_c 253
 sift-pg-col many_args 26
 sift-pg-col out_param 184

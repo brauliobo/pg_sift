@@ -1,5 +1,4 @@
 use crate::SIFT_BLKS_PER_SB;
-use crate::varint::fnv1a_32;
 
 /// Persisted dirty-block bound override entry (`SiftLive2BoundEntry`),
 /// sorted strictly by `(post_off, sb)`.
@@ -38,9 +37,7 @@ impl Live2BoundEntry {
 /// Computes the exact FNV-1a 32-bit checksum over serialized `Live2BoundEntry` bytes
 /// (`sift_live2_bounds_checksum`).
 pub fn live2_bounds_checksum(entries: &[Live2BoundEntry]) -> u32 {
-    let mut raw = Vec::with_capacity(entries.len() * Live2BoundEntry::WIRE_SIZE);
-    for e in entries {
-        raw.extend_from_slice(&e.to_le_bytes());
-    }
-    fnv1a_32(&raw)
+    entries.iter().fold(2_166_136_261u32, |h, e| {
+        e.to_le_bytes().iter().fold(h, |h, &b| (h ^ u32::from(b)).wrapping_mul(16_777_619))
+    })
 }

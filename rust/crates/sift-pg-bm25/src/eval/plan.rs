@@ -256,9 +256,8 @@ fn phrase_prepare(p: &mut CSiftPlan) -> Result<(), SiftError> {
 }
 /* ---- Direct infallible C-ABI exports ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_state_close(st: *mut CSiftIndexState) {
+pub extern "C" fn sift_state_close(st: &CSiftIndexState) {
     unsafe {
-        let st = &*st;
         let n = crate::dispatch::live::pg_dir_segs(&*st.dir).len();
         for &seg in opt_slice(st.priv_segs, n) {
             if let Some(seg) = seg.as_mut() {

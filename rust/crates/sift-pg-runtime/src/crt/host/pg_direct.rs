@@ -109,7 +109,7 @@ sift_pg_base::pg_try_res_fns! {
         }
         cp
     };
-    pub(crate) sift_crt_pg_bm25_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_stats(p0, p1.cast());
+    pub(crate) sift_crt_pg_bm25_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_stats(&*p0, &mut *p1.cast());
     pub(crate) sift_crt_pg_end_scan_tx() -> () => { sift_pg_sys::pg::PopActiveSnapshot(); sift_pg_sys::pg::CommitTransactionCommand(); };
     pub(crate) sift_crt_pg_lwlock_acquire(p0: *mut sift_pg_sys::pg::LWLock, i1: i64) -> () => externs::sift_shm_host_lwlock_acq(p0.cast(), i1 == 0);
     pub(crate) sift_crt_pg_must_exist(u0: u64) -> u32 => bm25_pg::bm25a_rel_must_exist(u0 as u32);
@@ -131,7 +131,7 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_init_catalog() -> () => { let _ = crate::crt::catalog_callbacks::sift_catalog(); };
     pub(crate) sift_crt_pg_check_table(p0: *mut SiftCheck, u0: u64) -> () => sift_pg_table::am::router::sift_tbl_check(p0.as_ref(), u0 as u32);
     pub(crate) sift_crt_pg_check_col(p0: *mut SiftCheck, u0: u64, u1: u64) -> () => sift_pg_col::am::connection_api::sift_col_check(p0.as_mut(), u0 as u32, u1 != 0);
-    pub(crate) sift_crt_pg_check_bm25(p0: *mut SiftCheck, u0: u64, u1: u64) -> () => sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_check(p0, u0 as u32, u1 != 0);
+    pub(crate) sift_crt_pg_check_bm25(p0: *mut SiftCheck, u0: u64, u1: u64) -> () => sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_check(p0.as_ref(), u0 as u32, u1 != 0);
     pub(crate) sift_crt_pg_publish_dir(p0: *mut HostWriteTarget, p1: *mut SiftDirChange) -> () => sift_pg_f1::store::directory_exports::sift_dir_publish(&*(*p0.cast::<super::pg_syms::CSiftWriteTarget>()).index, &*p1.cast(), p0.as_ref());
     pub(crate) sift_crt_pg_pace_pay() -> () => crate::maint::pace_crash::sift_f2_pace_pay();
     pub(crate) sift_crt_pg_par_rethrow(p0: *mut HostRel, p1: *mut SiftErr) -> () => sift_pg_core::sys::runtime::arena::sift_err_rethrow(p0, p1.cast());

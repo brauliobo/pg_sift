@@ -288,7 +288,7 @@ pub(crate) fn fb_bind_clause_rs<'a>(
             bv = kb.b as f32;
             index_close(ix, ACCESS_SHARE_LOCK);
         }
-        let an = sift_analyzer_create(&cfg, cxt.cast());
+        let an = sift_analyzer_create(&cfg, cxt.cast::<sift_abi::HostMemCtx>().as_ref());
         let raw = if !is_any {
             let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(datum as usize));
             let bytes = pos_text_slice(&*t.cast());
@@ -297,7 +297,7 @@ pub(crate) fn fb_bind_clause_rs<'a>(
             let texts = super::scan_init::query_array(datum);
             if texts.is_empty() { ptr::null_mut() } else { core::ptr::from_mut(sift_query_parse_any(texts)) }
         };
-        let q = if !raw.is_null() { sift_query_analyze(raw, an) } else { ptr::null_mut() };
+        let q = if let Some(r) = raw.as_ref() { sift_query_analyze(Some(r), an.as_ref()) } else { ptr::null_mut() };
         requests::BindClause::run_checked(|r| {
             r.action = -2;
             r.index = i64::from(idx);
@@ -500,7 +500,7 @@ pub(crate) fn cscan_unordered_fetch_rs(
                         r.action = 6;
                         r.scan = pg_handles.0.as_ptr().cast();
                     });
-                    !dcall.state.is_null() && sift_plan_recheck((*h).plan, dcall.state.cast())
+                    !dcall.state.is_null() && sift_plan_recheck(&*(*h).plan, &*dcall.state.cast())
                 });
                 pg_mcxt_reset((*h).tmpcx.as_ref());
             }

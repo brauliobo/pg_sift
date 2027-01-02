@@ -320,12 +320,12 @@ pub fn sift_plan_eval_doc(p: &CSiftPlan, doc: &sift_abi::handles::Varlena, score
     eval_doc_queries(p, doc, false, Some(score))
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_recheck(plan: *mut CSiftPlan, doc: *mut sift_abi::handles::Varlena) -> bool {
-    unsafe { doc_pass(&*plan, &*doc, None) }
+pub extern "C" fn sift_plan_recheck(plan: &CSiftPlan, doc: &sift_abi::handles::Varlena) -> bool {
+    doc_pass(plan, doc, None)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_recheck_needed(plan: *const CSiftPlan) -> bool {
-    unsafe { (&*plan).heap }
+pub extern "C" fn sift_plan_recheck_needed(plan: &CSiftPlan) -> bool {
+    plan.heap
 }
 pub fn sift_plan_recheck_possible(plan: &CSiftPlan) -> bool {
     plan.nphr > 0 || plan.recheck

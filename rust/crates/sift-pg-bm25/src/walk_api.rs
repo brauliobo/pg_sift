@@ -238,25 +238,24 @@ fn walk_term(
                 walk_corrupt_fmt(seg, format_args!("Term \"{tstr}\" has slot {}, expected {expected}.", info_ref.slot));
             }
         }
-        let c = if w.verify {
-            sift_post_open_verified(&raw mut seg.sr, info, w.tcxt)
+        let c = &mut *if w.verify {
+            sift_post_open_verified(&mut seg.sr, info_ref, w.tcxt.as_ref())
         } else {
-            sift_post_open(&raw mut seg.sr, info, w.tcxt)
+            sift_post_open(&mut seg.sr, info_ref, w.tcxt.as_ref())
         };
         if w.verify {
             sift_post_check(c);
         }
         let pr = if w.verify && (info_ref.flags & SIFT_TERM_POS) != 0 {
-            sift_post_pos_reader(c.cast(), w.tcxt)
+            sift_post_pos_reader(c, w.tcxt.as_ref())
         } else {
             ptr::null_mut()
         };
         let mut nb: c_int = 0;
         let b = sift_post_bounds(c, &mut nb);
         let (ng, nrows, poff64, fmt11_bytes) = {
-            let c_ref = &*c;
-            let (ng, nrows, poff64) = sift_post_group_stats(c_ref);
-            (ng, nrows, poff64, sift_post_fmt11_bytes(c_ref))
+            let (ng, nrows, poff64) = sift_post_group_stats(c);
+            (ng, nrows, poff64, sift_post_fmt11_bytes(c))
         };
         sift_rs_walk_account_term(SiftRsWalkAccountTermArgs {
             ps: &mut (*w.st).parts,

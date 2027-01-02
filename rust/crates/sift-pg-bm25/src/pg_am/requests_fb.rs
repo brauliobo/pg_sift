@@ -139,7 +139,7 @@ bm25_req_exports! {
             if n < cap {
                 *a.security_levels.cast::<pg::Index>().add(n) = (*ri).security_level;
                 *a.pseudo.cast::<bool>().add(n) = (*ri).pseudoconstant;
-                *a.reads_score.cast::<bool>().add(n) = reads_score_of((*ri).clause.cast(), rel.relid);
+                *a.reads_score.cast::<bool>().add(n) = reads_score_of((*ri).clause.cast::<sift_abi::PgNode>().as_ref(), rel.relid);
             }
             n += 1;
         }
@@ -176,7 +176,7 @@ bm25_req_exports! {
             let cap = pg::list_length(rel.indexlist);
             (os, fs) = (pg_alloc_arr!(pg::Oid, cap), pg_alloc_arr!(bool, cap));
             for ii in pg::foreach::<IndexOptInfo>(rel.indexlist) {
-                if !(*ii).hypothetical && ((*ii).indpred.is_null() || (*ii).predOK) && sift_index_matches_key(ii.cast(), doc.cast()) {
+                if !(*ii).hypothetical && ((*ii).indpred.is_null() || (*ii).predOK) && sift_index_matches_key(ii.cast::<sift_abi::HostIndexOptInfo>().as_ref(), doc.cast::<sift_abi::PgNode>().as_ref()) {
                     (*os.add(k as usize), *fs.add(k as usize)) = ((*ii).indexoid, (*ii).indpred.is_null());
                     k += 1;
                 }
@@ -186,13 +186,13 @@ bm25_req_exports! {
     };
     bm25_pg_score_references(a: &mut ScoreReferences) => {
         let rel = &*a.relation.cast::<RelOptInfo>();
-        let mut refs = CScoreRefs { relid: rel.relid, found: score_exprs(a.root, a.relation.cast()) };
-        score_walker(a.node, &raw mut refs);
+        let mut refs = CScoreRefs { relid: rel.relid, found: score_exprs(a.root.as_ref(), a.relation.cast::<sift_abi::HostRelOptInfo>().as_ref()) };
+        score_walker(a.node.as_ref(), &mut refs);
         *a = ScoreReferences { root: ptr::null_mut(), relation: ptr::null_mut(), target: ptr::null_mut(), expressions: ptr::null_mut(), refs: (*rel.reltarget).exprs.cast(), output: refs.found.cast(), count: i64::from(rel.relid), node: ptr::null_mut() };
     };
     bm25_pg_make_scan(a: &mut MakeScan) => {
         let cs = pg::newNode::<CustomScan>(NodeTag::T_CustomScan);
-        (*cs).scan.plan.targetlist = score_outputs(a.root, a.relation.cast(), a.clauses.cast()).cast();
+        (*cs).scan.plan.targetlist = score_outputs(a.root.as_ref(), a.relation.cast::<sift_abi::HostRelOptInfo>().as_ref(), a.clauses.cast::<sift_abi::PgList>().as_ref()).cast();
         ((*cs).scan.scanrelid, (*cs).flags, (*cs).custom_scan_tlist, (*cs).methods) = ((*a.relation.cast::<RelOptInfo>()).relid, (*a.target.cast::<CustomPath>()).flags, a.expressions.cast(), &sift_fallback_plan_methods.0);
         (*cs).custom_private = pg::list_make2_impl(NodeTag::T_List, pg::ListCell { ptr_value: a.scan.cast() }, pg::ListCell { ptr_value: a.output.cast() });
         a.root = (&raw mut (*cs).scan.plan).cast();

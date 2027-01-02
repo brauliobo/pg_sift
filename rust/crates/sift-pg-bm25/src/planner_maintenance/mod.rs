@@ -94,19 +94,16 @@ fn test_function(id: i32, call: &HostCallInfo) -> Result<Option<u64>, SiftError>
     }
 }
 
-/// # Safety
-/// `call` must be the running call, and the other pointers valid.
-pub unsafe extern "C" fn sift_rs_bm25_sql_entry(
+pub extern "C" fn sift_rs_bm25_sql_entry(
     id: i32,
-    call: *mut HostCallInfo,
-    out: *mut u64,
-    isnull: *mut bool,
-    err: *mut SiftErrBuf,
+    call: &HostCallInfo,
+    out: &mut u64,
+    isnull: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: the caller's.
     unsafe {
         crate::guard::run_ffi(err, || {
-            let returned = sql_function(id, &*call)?;
+            let returned = sql_function(id, call)?;
             (*out, *isnull) = (returned.unwrap_or(0), returned.is_none());
             Ok(())
         })

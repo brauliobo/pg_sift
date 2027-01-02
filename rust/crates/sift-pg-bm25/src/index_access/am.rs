@@ -115,7 +115,7 @@ impl<'a> SearchState<'a> {
         unsafe {
             guard_with(|pg| {
                 scan.count_search(pg);
-                let state = sift_state_open(index, work);
+                let state = sift_state_open(&*index, work.as_ref());
                 let flags = IndexFlags::run_checked(|request| request.state = state.cast()).flags;
                 crate::bm25::sift_quarantine_net(index, flags as u32);
                 Self(&mut *state)
@@ -161,10 +161,10 @@ impl<'a> SearchState<'a> {
         unsafe {
             let added = guard_with(|pg| {
                 let plan = sift_plan_bind(self.0, queries.as_mut_ptr().cast(), queries.len() as i32, 0);
-                matches = sift_iter_begin(plan);
+                matches = sift_iter_begin(&mut *plan);
                 add_pages(pg, &mut *matches, recheck, bitmap)
             });
-            let ended = if matches.is_null() { Ok(()) } else { guard(|| sift_iter_end(matches)) };
+            let ended = if let Some(m) = matches.as_mut() { guard(|| sift_iter_end(m)) } else { Ok(()) };
             let added = added??;
             ended.map(|()| added)
         }

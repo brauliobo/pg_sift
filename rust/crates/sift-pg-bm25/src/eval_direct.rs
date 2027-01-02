@@ -19,14 +19,11 @@ impl CSiftIndexState {
     crate::pg_safe_methods! {
     pub(crate) fn query(&mut self, q: &[u8]) -> &mut crate::SiftQuery {
             let parsed = sift_query_parse(q.as_ptr().cast(), q.len() as c_int);
-            &mut *sift_query_analyze(parsed, core::ptr::from_ref(self.analyzer()).cast_mut())
+            &mut *sift_query_analyze(parsed.as_ref(), Some(self.analyzer()))
         }
     #[cfg(feature = "host-pg")]
     pub(crate) fn query_any(&mut self, texts: &[&[u8]]) -> &mut crate::SiftQuery {
-            &mut *sift_query_analyze(
-                core::ptr::from_ref(crate::query_api::sift_query_parse_any(texts)),
-                core::ptr::from_ref(self.analyzer()).cast_mut(),
-            )
+            &mut *sift_query_analyze(Some(crate::query_api::sift_query_parse_any(texts)), Some(self.analyzer()))
         }
     }
 }
@@ -48,7 +45,7 @@ pub(crate) fn eval_post_open_blob_or_seg<'a>(
     cx: Option<&'a HostMemCtx>,
 ) -> RankPosting<'a> {
         term.open_resident(cx).unwrap_or_else(|| {
-            let pc = sift_post_open(&raw mut seg.sr, &term.info, crate::host::context_ptr(cx));
+            let pc = sift_post_open(&mut seg.sr, &term.info, cx);
             RankPosting::bind(&mut *pc)
         })
     }

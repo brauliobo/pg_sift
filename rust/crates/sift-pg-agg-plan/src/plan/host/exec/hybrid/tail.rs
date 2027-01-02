@@ -135,7 +135,7 @@ fn handle_rank_and_par(a: &mut ApStarExec) -> Result<bool, SiftError> {
                     &mut d,
                     core::ptr::null_mut(),
                     a.state.cast(),
-                )? && invoke::caught!(sift_plan_recheck, p3.cast(), d.cast())?;
+                )? && invoke::caught!(sift_plan_recheck, &*p3.cast(), &*d.cast())?;
                 drop(_mcxt);
                 caught!(MemoryContextReset, p2.cast())?;
                 a.action = u64::from(ok);
@@ -156,19 +156,20 @@ fn handle_rank_and_par(a: &mut ApStarExec) -> Result<bool, SiftError> {
             let hp = a.hybrid_fields();
             a.state = if a.flags == 1 {
                 let mut bl: usize = 0;
-                let bind = invoke::caught!(sift_par_get_bind, hp.par.as_ptr().cast(), &raw mut bl,)?;
-                let sd = (caught!(sift_shared_dir, bind.cast())?).cast::<PgNode>();
-                invoke::caught!(sift_state_open_dir, p1.cast(), p2.cast(), sd.cast())?.cast()
+                let bind = invoke::caught!(sift_par_get_bind, &*hp.par.as_ptr().cast(), &mut bl,)?;
+                let sd = (caught!(sift_shared_dir, &*bind.cast())?).cast::<PgNode>();
+                invoke::caught!(sift_state_open_dir, &*p1.cast(), crate::hooks::opt_ref(p2), crate::hooks::opt_ref(sd))?
+                    .cast()
             } else if a.flags == 2 {
                 invoke::caught!(sift_state_open_shared, p1.cast(), p2.cast(), p3.cast())?.cast()
             } else {
-                invoke::caught!(sift_state_open, p1.cast(), p2.cast())?.cast()
+                invoke::caught!(sift_state_open, &*p1.cast(), crate::hooks::opt_ref(p2))?.cast()
             };
             Ok(true)
         }
         3 => {
             let ver = Some(hyb_ver(a.flags as u32));
-            let rk = invoke::caught!(sift_rank_begin, p1.cast(), a.index, ver, p0.cast())?;
+            let rk = invoke::caught!(sift_rank_begin, &mut *p1.cast(), a.index, ver, p0.cast())?;
             if a.count != 0 {
                 invoke::caught!(sift_rank_ties, rk)?;
             }
@@ -176,16 +177,16 @@ fn handle_rank_and_par(a: &mut ApStarExec) -> Result<bool, SiftError> {
             Ok(true)
         }
         4 => {
-            let it = invoke::caught!(sift_iter_begin, p1.cast())?;
+            let it = invoke::caught!(sift_iter_begin, &mut *p1.cast())?;
             if a.flags == 1 {
                 invoke::caught!(
                     sift_iter_ranges,
-                    it.cast(),
+                    &mut *it.cast(),
                     Some(sift_pg_bm25::parallel::sift_par_next_range),
                     a.hybrid_fields().par.as_ptr().cast(),
                 )?;
             } else if a.flags != 0 {
-                invoke::caught!(sift_iter_ranges, it.cast(), Some(invoke::raw!(sift_ap_hyb_par_sb)), p0.cast(),)?;
+                invoke::caught!(sift_iter_ranges, &mut *it.cast(), Some(invoke::raw!(sift_ap_hyb_par_sb)), p0.cast(),)?;
             }
             a.state = it.cast();
             Ok(true)
@@ -432,8 +433,12 @@ fn handle_state_flags_low(a: &mut ApStarExec) -> Result<bool, SiftError> {
                     *a = ApStarExec::default().with_u(&[ok, key_of_tid(t)]);
                 } else if a.size == 1 {
                     let mut sc = 0.0f32;
-                    a.action =
-                        u64::from(invoke::caught!(sift_rank_next, p1.cast(), t.as_mut_ptr().cast(), &raw mut sc,)?);
+                    a.action = u64::from(invoke::caught!(
+                        sift_rank_next,
+                        &mut *p1.cast(),
+                        &mut *t.as_mut_ptr().cast(),
+                        &mut sc,
+                    )?);
                     a.value = key_of_tid(t);
                     a.rows = f64::from(sc);
                 } else {

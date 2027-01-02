@@ -110,7 +110,7 @@ bm25_req_exports! {
             let cap = a.capacity as usize;
             let out = a.output.cast::<pg::Oid>();
             for ii in pg::foreach::<IndexOptInfo>(rel.indexlist) {
-                if (*ii).indpred.is_null() && !(*ii).hypothetical && sift_index_matches_key(ii.cast(), a.indexes.cast()) && n < cap {
+                if (*ii).indpred.is_null() && !(*ii).hypothetical && sift_index_matches_key(ii.cast::<sift_abi::HostIndexOptInfo>().as_ref(), a.indexes.cast::<sift_abi::PgNode>().as_ref()) && n < cap {
                     *out.add(n) = (*ii).indexoid;
                     n += 1;
                 }

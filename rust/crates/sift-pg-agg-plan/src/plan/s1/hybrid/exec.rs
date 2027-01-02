@@ -348,8 +348,8 @@ pub fn attach_state(
     Ok(())
 }
 pub fn plan_docs(a2: NodeOpt<'_>, f: &mut [f64; 4]) -> Result<(), SiftError> {
-    f[0] = invoke::caught!(sift_plan_docs, a2.as_ptr().cast())?;
-    f[1] = invoke::caught!(sift_plan_est_postings, a2.as_ptr().cast())?;
+    f[0] = invoke::caught!(sift_plan_docs, &*a2.as_ptr().cast())?;
+    f[1] = invoke::caught!(sift_plan_est_postings, &*a2.as_ptr().cast())?;
     Ok(())
 }
 pub fn scan_store_quals(a0: HybShell<'_>, a4: u64) -> Result<(), SiftError> {
@@ -418,10 +418,10 @@ pub fn scan_store(
     Ok(())
 }
 pub fn iter_next(a2: u64, a3: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(invoke::caught!(sift_iter_next, node_ptr(a2).cast(), node_ptr(a3).cast(),)?))
+    Ok(u64::from(invoke::caught!(sift_iter_next, &mut *node_ptr(a2).cast(), &mut *node_ptr(a3).cast(),)?))
 }
 pub fn plan_dir_version(a2: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(invoke::caught!(sift_plan_dir_version, node_ptr(a2).cast())?))
+    Ok(u64::from(invoke::caught!(sift_plan_dir_version, &*node_ptr(a2).cast())?))
 }
 pub fn ctype_is_c(a2: u64) -> Result<u64, SiftError> {
     Ok(u64::from(!crate::plan::host::inlines::sift_ctype_is_c(a2)?))
@@ -438,7 +438,7 @@ pub fn table_close(a1: NodeOpt<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn iter_end(a2: NodeOpt<'_>) -> Result<(), SiftError> {
-    invoke::caught!(sift_iter_end, a2.as_ptr().cast())?;
+    invoke::caught!(sift_iter_end, &mut *a2.as_ptr().cast())?;
     Ok(())
 }
 pub fn accepts_key(trusted: sift_pg_agg_exec::abi::spec::HybridTrusted, arg: NodeOpt<'_>) -> Result<u64, SiftError> {

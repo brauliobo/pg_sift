@@ -382,14 +382,10 @@ pub unsafe extern "C" fn sift_par_set_bind(sh: *mut SiftParShared, area: *mut Pg
     unwrap_or_raise(search.map_or(Ok(()), |search| search.set_bind(data)));
 }
 
-/// # Safety
-/// As for `CSiftPar::participant`; `len` is writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_get_bind(par: *const CSiftPar, len: *mut usize) -> *const c_void {
-    // SAFETY: the caller's.
-    let bind = unwrap_or_raise(unsafe { (*par).participant() }.map_or(Ok(&[][..]), |search| search.bind()));
-    // SAFETY: the caller's.
-    unsafe { *len = bind.len() };
+pub extern "C" fn sift_par_get_bind(par: &CSiftPar, len: &mut usize) -> *const c_void {
+    let bind = unwrap_or_raise(par.participant().map_or(Ok(&[][..]), |search| search.bind()));
+    *len = bind.len();
     bind.as_ptr().cast()
 }
 

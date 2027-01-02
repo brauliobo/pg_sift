@@ -436,7 +436,7 @@ bm25_req_exports! {
             }
             11 => {
                 let (mut tid, mut sc) = (CItemPointerData::default(), 0.0f32);
-                a.flag = sift_rank_next(h.hd.rank, &raw mut tid, &raw mut sc);
+                a.flag = sift_rank_next(&mut *h.hd.rank, &mut tid, &mut sc);
                 if a.flag { (a.value, a.score) = (sift_key_from_tid(tid), f64::from(sc)); }
             }
             _ => {}

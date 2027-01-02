@@ -105,7 +105,9 @@ impl S1HybPlanHost<'_> {
     }
     fn is_partition(&self) -> Result<bool, SiftError> {
         // SAFETY: the relation remains live for this hook.
-        unsafe { sift_pg_base::pg::pg_try_call(|| crate::hooks::is_partition(self.rel.as_ptr().cast())) }
+        unsafe {
+            sift_pg_base::pg::pg_try_call(|| crate::hooks::is_partition(crate::hooks::opt_ref(self.rel.as_ptr())))
+        }
     }
     fn col_holds_var(&self, ix: u64, colrel: u64, v: PgRef<'_, PgNode>) -> Result<bool, SiftError> {
         let vp = pg_fields::var_info(planner_node(&v.as_ptr().cast()));

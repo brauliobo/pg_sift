@@ -19,6 +19,10 @@ pub use sift_pg_bm25::phrase_api::{sift_plan_recheck, sift_plan_recheck_needed};
 pub use sift_pg_bm25::rank_api::{sift_rank_begin, sift_rank_end, sift_rank_feedback, sift_rank_next};
 pub use sift_pg_bm25::wbind::scoring::sift_shared_dir;
 
+#[inline]
+pub(crate) unsafe fn opt_ref<'a, T, U>(p: *const T) -> Option<&'a U> {
+    unsafe { p.cast::<U>().as_ref() }
+}
 pub unsafe extern "C" fn sift_state_open_shared(
     a0: *mut core::ffi::c_void,
     a1: *mut sift_abi::HostMemCtx,

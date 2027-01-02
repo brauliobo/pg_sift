@@ -231,7 +231,7 @@ pub(crate) fn cscan_keyed_sub_rs(
                 .cast();
             }
             (*h).kcache_rs = kc_ptr.cast();
-            (*h).it = sift_iter_begin((*h).plan);
+            (*h).it = sift_iter_begin(&mut *(*h).plan);
             drop(_old_mcxt);
         } else if op == 1 {
             let kc = &mut *(*h).kcache_rs.cast::<RsKeyedPage>();

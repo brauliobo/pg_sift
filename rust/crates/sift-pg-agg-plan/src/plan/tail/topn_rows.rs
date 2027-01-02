@@ -177,7 +177,9 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
                 7 if c == 1 => {
                     let mut is_max = false;
                     let ok = unsafe {
-                        pg_try_call(|| sift_is_score_expr(node_ptr(a).cast(), b as u32, (&raw mut is_max).cast()))
+                        pg_try_call(|| {
+                            sift_is_score_expr(crate::hooks::opt_ref(node_ptr(a)), b as u32, Some(&mut is_max))
+                        })
                     }?;
                     out[0] = u64::from(ok && !is_max);
                 }

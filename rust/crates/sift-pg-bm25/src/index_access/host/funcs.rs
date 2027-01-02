@@ -24,12 +24,12 @@ pub(crate) fn bm25a_query_parse_analyze_try<'a>(
     // SAFETY: the parser reads the text, and the query it returns is the one that is analyzed.
     crate::bm25_try! {
         let raw = crate::query_api::sift_query_parse(text.as_ptr().cast(), text.len() as c_int);
-        &*crate::query_api::sift_query_analyze(raw, analyzer)
+        &*crate::query_api::sift_query_analyze(raw.as_ref(), Some(analyzer))
     }
 }
 crate::pg_safe_fns! {
 pub(crate) fn bm25a_query_deparse_try(q: &SiftQuery) -> Result<Vec<u8>, SiftError> {
-        let dep = guarded_call(|| crate::query_api::sift_query_deparse(q))?;
+        let dep = guarded_call(|| crate::query_api::sift_query_deparse(Some(q)))?;
         Ok(sift_pg_base::cstr::cstr_bytes(dep).to_vec())
     }
 }
@@ -45,7 +45,7 @@ pub(crate) fn bm25a_query_weigh_try(
             let raw = crate::query_api::sift_query_parse(text.as_ptr().cast(), text.len() as c_int);
             let field_names: Vec<&[u8]> = names[..n].iter().map(|s| s.as_bytes()).collect();
             let w = crate::query_api::sift_query_weigh(&mut *raw, &field_names, &weights[..n]);
-            crate::query_api::sift_query_deparse(core::ptr::from_ref(w))
+            crate::query_api::sift_query_deparse(Some(w))
         })?;
         Ok(sift_pg_base::cstr::cstr_bytes(dep).to_vec())
     }
@@ -57,7 +57,7 @@ pub(crate) fn bm25a_query_match_doc_try(
 ) -> Result<bool, SiftError> {
     let (text, length) = (document.as_ptr().cast(), document.len() as c_int);
     // SAFETY: `query` is a live analyzed query.
-    crate::bm25_try! { crate::query_api::sift_query_match_doc(query, analyzer, text, length) }
+    crate::bm25_try! { crate::query_api::sift_query_match_doc(Some(query), Some(analyzer), text, length) }
 }
 pub(crate) fn bm25a_key_equal_try(typid: u32, collation: u32, va: u64, vb: u64) -> Result<bool, SiftError> {
     let a = {

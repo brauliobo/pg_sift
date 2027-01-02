@@ -390,7 +390,7 @@ sift_pg_base::pg_try_status_fns! {
             12 => a.b0 = fn_from_ptr::<extern "C-unwind" fn(u32, *const u8, *mut u8) -> bool>(a.p0.cast())(a.n1, a.p1.cast(), a.p2.cast()),
             13 => {
                 let fns: [*mut u8; 4] = [space_move_tramp as *mut u8, space_shift_tramp as *mut u8, space_shrink_tramp as *mut u8, space_chain_tramp as *mut u8];
-                a.b0 = sift_pg_bm25::planner_maintenance::exports::bm25_run_step(a.p0.cast(), false, fn_from_ptr(fns[(a.n1 & 3) as usize]), a.p1) == SIFT_STEP_DONE;
+                a.b0 = sift_pg_bm25::planner_maintenance::exports::bm25_run_step(&*a.p0.cast(), false, fn_from_ptr(fns[(a.n1 & 3) as usize]), a.p1) == SIFT_STEP_DONE;
             }
             _ => {}
         }
@@ -466,8 +466,8 @@ sift_pg_base::pg_try_status_fns! {
             3 => sift_pg_f1::leaf::segment_exports::sift_cseg_zone(a.p0.cast::<SiftColSegmentC>().as_ref(), a.i0 as c_int, a.n1, a.p1.cast::<SiftCZone>().as_mut()),
             4 => a.p2 = sift_pg_f1::leaf::segment_exports::sift_cseg_open(a.p0.cast::<HostRel>().as_ref(), a.p1.cast::<SiftSegEntry>().as_ref(), a.p3.cast::<HostMemCtx>().as_ref()).cast(),
             5 => sift_pg_f1::leaf::write_buffer_exports::sift_cwbuf_summary(&*a.p0.cast::<HostRel>(), &*a.p1.cast(), Some(&mut a.u0), Some(&mut a.u1)),
-            6 => if a.b0 { sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_stats_snap(a.p0.cast(), a.p1.cast::<SiftDirSnapshot>(), a.p2.cast()); }
-                else if a.b1 { sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_stats(a.p0.cast(), a.p2.cast()); }
+            6 => if a.b0 { sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_stats_snap(&*a.p0.cast(), &*a.p1.cast::<SiftDirSnapshot>(), &mut *a.p2.cast()); }
+                else if a.b1 { sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_stats(&*a.p0.cast(), &mut *a.p2.cast()); }
                 else { sift_pg_f1::maint::maintenance_exports::sift_col_stats(a.p0.cast(), a.p2.cast()); },
             7 => sift_pg_f1::dml::core_fetch::sift_tbl_refresh(&*a.p0.cast(), &*a.p1.cast()),
             8 => sift_pg_f1::dml::core_fetch::sift_tbl_refresh_full(&*a.p0.cast(), &*a.p1.cast()),

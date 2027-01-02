@@ -77,7 +77,7 @@ impl Job {
         }
     }
 
-    unsafe fn postings(&self, pc: *mut CSiftPostingCursor<'_>, df: u32, mut hash: u64) -> u64 {
+    unsafe fn postings(&self, pc: &mut CSiftPostingCursor<'_>, df: u32, mut hash: u64) -> u64 {
         unsafe {
             let cur = sift_post_cursor(pc);
             sift_post_bounds(pc, &mut 0);
@@ -91,18 +91,18 @@ impl Job {
                 for &value in &tf[..n] {
                     hash = mix(hash, value as u64);
                 }
-                if sift_post_has_positions(pc.cast()) {
+                if sift_post_has_positions(pc) {
                     for i in 0..n.min(3) {
                         let mut buf = SiftPosBuf { v: ptr::null_mut(), n: 0, cap: 0, mcxt: self.mcxt };
-                        sift_post_positions(pc.cast(), (g.base as u32).wrapping_add(i as u32), &mut buf);
+                        sift_post_positions(pc, (g.base as u32).wrapping_add(i as u32), &mut buf);
                         for k in 0..buf.n as usize {
                             hash = mix(hash, *buf.v.add(k) as u64);
                         }
                     }
                 }
             }
-            if sift_post_has_positions(pc.cast()) {
-                let reader = sift_post_pos_reader(pc.cast(), self.mcxt);
+            if sift_post_has_positions(pc) {
+                let reader = &mut *sift_post_pos_reader(pc, self.mcxt.as_ref());
                 for _ in 0..df.min(64) {
                     let mut len = 0;
                     let byte = *sift_post_pos_next(reader, &mut len);
@@ -138,13 +138,13 @@ impl Job {
             info.pos_len = stream.len().min(info.pos_len as usize) as u64;
         }
         unsafe {
-            let sr = stream.as_ptr().cast_mut().cast();
-            let pc = sift_post_open(sr, &info, self.mcxt);
+            let sr = &mut *stream.as_ptr().cast_mut().cast();
+            let pc = &mut *sift_post_open(sr, &info, self.mcxt.as_ref());
             let hash = self.postings(pc, info.df, 0);
             if inline {
                 return hash;
             }
-            let pc = sift_post_open_verified(sr, &info, self.mcxt);
+            let pc = &mut *sift_post_open_verified(sr, &info, self.mcxt.as_ref());
             self.postings(pc, info.df, hash)
         }
     }

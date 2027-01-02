@@ -64,8 +64,7 @@ impl<'a> IndexState<'a> {
 
 impl Drop for IndexState<'_> {
     fn drop(&mut self) {
-        // SAFETY: this value owns the state, and no plan or segment borrows it any more.
-        unsafe { sift_state_close(self.state) };
+        sift_state_close(self.state);
     }
 }
 
@@ -94,8 +93,7 @@ impl SearchPlan<'_> {
         emit: &mut dyn FnMut(u32, &PageRows) -> Result<bool, SiftError>,
     ) -> Result<i64, SiftError> {
         let (index, table) = (relations.index(), relations.table());
-        // SAFETY: this value keeps the plan.
-        let directory = ReadDirectory { index, version: unsafe { sift_plan_dir_version(self.plan) } };
+        let directory = ReadDirectory { index, version: sift_plan_dir_version(self.plan) };
         let mut rows = VisibleRows::open(table, Some(index), Some(directory), cx)?;
         let mut readable = ReadableRows::open(relations, cx)?;
         let visibility = core::ptr::from_mut(rows.visibility());

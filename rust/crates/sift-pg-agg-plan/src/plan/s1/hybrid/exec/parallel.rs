@@ -161,7 +161,7 @@ pub fn state_query<'pg>(
 ) -> Result<Option<PgRef<'pg, sift_abi::handles::SiftQuery>>, SiftError> {
     unsafe {
         pg_try_call(|| {
-            PgRef::from_raw(sift_state_query(state.as_ptr().cast(), text.as_ptr().cast(), len as i32).cast())
+            PgRef::from_raw(sift_state_query(&mut *state.as_ptr().cast(), text.as_ptr().cast(), len as i32).cast())
         })
     }
 }
@@ -174,7 +174,7 @@ pub fn plan_bind<'pg>(
     unsafe {
         pg_try_call(|| {
             PgRef::from_raw(
-                sift_plan_bind(state.as_ptr().cast(), queries.as_ptr().cast(), count as i32, flags as i32).cast(),
+                sift_plan_bind(&mut *state.as_ptr().cast(), queries.as_ptr().cast(), count as i32, flags as i32).cast(),
             )
         })
     }
@@ -217,10 +217,10 @@ impl BoundQueries {
     }
 }
 pub fn rank_end(a2: NodeOpt<'_>) -> Result<(), SiftError> {
-    invoke::caught!(sift_rank_end, a2.as_ptr().cast())?;
+    invoke::caught!(sift_rank_end, &mut *a2.as_ptr().cast())?;
     Ok(())
 }
 pub fn state_close(a2: NodeOpt<'_>) -> Result<(), SiftError> {
-    invoke::caught!(sift_state_close, a2.as_ptr().cast())?;
+    invoke::caught!(sift_state_close, &*a2.as_ptr().cast())?;
     Ok(())
 }

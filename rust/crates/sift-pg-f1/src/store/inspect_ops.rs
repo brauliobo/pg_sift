@@ -254,7 +254,7 @@ pub(crate) fn insp_space_dir_rs(r: &InspectRelation<'_>, s: &mut CApiSpace) -> R
         s.last_shrink = i64::from_ne_bytes(sn.meta[680..688].try_into().unwrap_or([0; 8]));
         let sb = u16::from_ne_bytes(sn.meta[698..700].try_into().unwrap_or([0; 2]));
         s.shrink_blocked_by = sift_api_shrink_blocked_by(sb).map_or(ptr::null(), CStr::as_ptr);
-        sift_inspect_set_busy(s, sift_maintenance_busy(rel));
+        sift_inspect_set_busy(s, sift_maintenance_busy(&*rel));
     }
     Ok(())
 }

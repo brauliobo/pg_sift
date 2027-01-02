@@ -178,24 +178,16 @@ pub(crate) fn pg_segcache_get_sr(
     mcxt: Option<&sift_abi::HostMemCtx>,
 ) -> Result<Cached, SiftError> {
     let (mut obj, mut pin) = (ptr::null_mut(), ptr::null_mut());
-    let hit = crate::bm25_try! {
+    let hit = crate::dispatch::host_try(|| {
         #[cfg(feature = "host-pg")]
         {
-            crate::entry::cache_api::sift_segcache_get(
-                sr,
-                kind,
-                id,
-                size,
-                crate::host::context_ptr(mcxt),
-                &mut obj,
-                &mut pin,
-            )
+            crate::entry::cache_api::sift_segcache_get(sr, kind, id, size, mcxt, &mut obj, &mut pin)
         }
         #[cfg(not(feature = "host-pg"))]
-        {
+        unsafe {
             embed_segcache_get(sr, kind, id, size, crate::host::context_ptr(mcxt), &mut obj, &mut pin)
         }
-    }?;
+    })?;
     Ok(Cached { hit, obj, handle: core::ptr::NonNull::new(pin).map(CachePin) })
 }
 crate::pg_safe_fns! {

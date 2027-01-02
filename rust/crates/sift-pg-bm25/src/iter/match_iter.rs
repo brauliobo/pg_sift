@@ -39,23 +39,20 @@ pub fn filter_page_mask(f: Option<&CSiftFilter>, fs_ref: &CSiftFilterSB, page: c
         fv.apply_page_mask(fs_ref, page as usize, mask)
     }
 }
-pub unsafe extern "C" fn sift_iter_ranges(
-    it: *mut CSiftMatchIter<'_>,
+pub fn sift_iter_ranges(
+    it: &mut CSiftMatchIter<'_>,
     next: Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool>,
     arg: *mut c_void,
 ) {
-    unsafe {
-        let it = &mut *it;
-        it.next_range = next;
-        it.range_arg = arg;
-        it.sb_end = it.next_sb;
-    }
+    it.next_range = next;
+    it.range_arg = arg;
+    it.sb_end = it.next_sb;
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_iter_end(it: *mut CSiftMatchIter<'_>) {
-    // SAFETY: caller guarantees `it` and its `plan` and segment list are valid.
+pub extern "C" fn sift_iter_end(it: &mut CSiftMatchIter<'_>) {
+    // SAFETY: caller guarantees `it.plan` and its segment list are valid.
     unsafe {
-        for segment in (&mut *(*it).plan).segments.iter_mut() {
+        for segment in (&mut *it.plan).segments.iter_mut() {
             seg_sr_release(&mut segment.sr);
         }
     }

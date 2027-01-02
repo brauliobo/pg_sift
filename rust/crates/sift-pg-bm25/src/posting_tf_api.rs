@@ -73,8 +73,8 @@ pub(super) fn post_rewind(c: &mut CSiftPostingCursor<'_>) {
         c.next = CTfPos { rank: 0, nib: 0, esc: 0 };
     }
 }
-pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor<'_>) {
-    unsafe { post_rewind(&mut *c) }
+pub extern "C" fn sift_post_rewind(c: &mut CSiftPostingCursor<'_>) {
+    post_rewind(c)
 }
 crate::pg_safe_fns! {
 fn uniform_bounds(c: &mut CSiftPostingCursor<'_>, gids: Option<&[u32]>, lo: u32, count: usize) {
@@ -85,18 +85,15 @@ fn uniform_bounds(c: &mut CSiftPostingCursor<'_>, gids: Option<&[u32]>, lo: u32,
         c.bounds = PostingSlice::new(bounds);
     }
 }
-pub unsafe extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor<'_>, n: *mut c_int) -> *const CGroupBounds {
-    unsafe {
-        let c = &mut *c;
-        match post_bounds(c) {
-            Some(bounds) => {
-                *n = bounds.len() as i32;
-                bounds.as_ptr()
-            }
-            None => {
-                *n = c.ng as i32;
-                ptr::null()
-            }
+pub extern "C" fn sift_post_bounds(c: &mut CSiftPostingCursor<'_>, n: &mut c_int) -> *const CGroupBounds {
+    match post_bounds(c) {
+        Some(bounds) => {
+            *n = bounds.len() as i32;
+            bounds.as_ptr()
+        }
+        None => {
+            *n = c.ng as i32;
+            ptr::null()
         }
     }
 }
@@ -311,11 +308,8 @@ pub(crate) fn sift_post_block_tf(c: &mut CSiftPostingCursor<'_>, rank: u32, cnt:
         decode_frequencies(c, n, rank, cnt, &mut tf[..(cnt as usize).next_multiple_of(TF_BLOCK)], true);
     }
 }
-pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor<'_>) {
-    unsafe {
-        let c = &*c;
-        if !c.resident.check(&c.info) {
-            raise_corrupt_blob(&c.info);
-        }
+pub extern "C" fn sift_post_check(c: &CSiftPostingCursor<'_>) {
+    if !c.resident.check(&c.info) {
+        raise_corrupt_blob(&c.info);
     }
 }

@@ -40,7 +40,7 @@ pub(crate) fn seg_post_open_local<'a>(
         if seg.uncached {
             sift_post_open_uncached(&mut seg.sr, info, mcxt)
         } else {
-            &mut *sift_post_open(&mut seg.sr, info, crate::host::context_ptr(mcxt))
+            &mut *sift_post_open(&mut seg.sr, info, mcxt)
         }
     }
 }

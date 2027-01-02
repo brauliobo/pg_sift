@@ -364,7 +364,7 @@ pub fn handle(a: &mut ApStarExec) -> Result<bool, SiftError> {
                 let nsb = (nblk + sbp - 1) / sbp;
                 let tmp = hybrid_context(c"sift hybrid par dir")?.as_ptr().cast::<PgNode>();
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
-                let ist = invoke::caught!(sift_state_open, a.slot.cast(), tmp.cast())?;
+                let ist = invoke::caught!(sift_state_open, &*a.slot.cast(), crate::hooks::opt_ref(tmp))?;
                 let dir = (*ist.cast::<sift_pg_bm25::dispatch::eval::CSiftIndexState>()).dir;
                 let blob = sift_dir_export(&*dir.cast(), &*tmp.cast())?;
                 let sh_p = if a.flags == 2 { par.sh } else { p2.cast() };
@@ -380,7 +380,7 @@ pub fn handle(a: &mut ApStarExec) -> Result<bool, SiftError> {
                         sift_par_init(sh_p.cast(), nw as i32, nsb as u32);
                     }
                     sift_par_set_bind(sh_p.cast(), dsa.cast(), blob.as_ptr().cast(), blob.len());
-                    sift_state_close(ist.cast());
+                    sift_state_close(&*ist);
                 })?;
                 drop(_mcxt);
                 pg::delete_context(tmp.cast())?;

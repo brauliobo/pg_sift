@@ -10,7 +10,6 @@ use crate::posblk_api::sift_posbuf_grow;
 use crate::posting_api::CSiftPostingCursor;
 use core::ffi::c_void;
 use sift_abi::HostMemCtx;
-use sift_abi::handles::SiftPostingCursor;
 use sift_bm25::posting::pos_driver::{PosIoHost, PosMeta};
 use sift_host::SiftError;
 
@@ -47,38 +46,39 @@ impl CSiftPostingCursor<'_> {
     }
 }
 
-crate::bm25_c_api! {
-    pub unsafe extern "C" fn sift_post_has_positions(c: *const SiftPostingCursor) -> bool {
-        (*c.cast::<CSiftPostingCursor<'_>>()).poslen > 0
-    }
-    unsafe extern "C" fn pos_cache_drop_void(p: *mut c_void) {
-        sift_pg_base::guard::drop_raw_box(p.cast::<RsPosCache>());
-    }
-    unsafe extern "C" fn pr_drop_void(p: *mut c_void) {
-        sift_pg_base::guard::drop_raw_box(p.cast::<RsPosReader>());
-    }
-    pub unsafe extern "C" fn sift_post_positions(c: *mut SiftPostingCursor, rank: u32, out: *mut SiftPosBuf) {
-        unwrap_or_raise(post_positions_rs(&mut *c.cast::<CSiftPostingCursor<'_>>(), rank, &mut *out));
-    }
-    pub unsafe extern "C" fn sift_post_pos_reader(c: *mut SiftPostingCursor, mcxt: *mut HostMemCtx) -> *mut CSiftPosReader {
-        let r_ptr = unwrap_or_raise(alloc_typed::<CSiftPosReader>(mcxt.as_ref(), 1, true, false))
-            .as_mut_ptr()
-            .cast::<CSiftPosReader>();
+pub extern "C" fn sift_post_has_positions(c: &CSiftPostingCursor<'_>) -> bool {
+    c.poslen > 0
+}
+unsafe extern "C" fn pos_cache_drop_void(p: *mut c_void) {
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsPosCache>()) };
+}
+unsafe extern "C" fn pr_drop_void(p: *mut c_void) {
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsPosReader>()) };
+}
+pub extern "C" fn sift_post_positions(c: &mut CSiftPostingCursor<'_>, rank: u32, out: &mut SiftPosBuf) {
+    unwrap_or_raise(post_positions_rs(c, rank, out));
+}
+pub extern "C" fn sift_post_pos_reader(
+    cursor: &mut CSiftPostingCursor<'_>,
+    mcxt: Option<&HostMemCtx>,
+) -> *mut CSiftPosReader {
+    let r_ptr =
+        unwrap_or_raise(alloc_typed::<CSiftPosReader>(mcxt, 1, true, false)).as_mut_ptr().cast::<CSiftPosReader>();
+    unsafe {
         let r = &mut *r_ptr;
-        let cursor = &*c.cast::<CSiftPostingCursor<'_>>();
-        r.c = c.cast();
+        r.c = core::ptr::from_mut(cursor).cast();
         let inline = (!cursor.info.inline_pos.is_null())
             .then(|| crate::guard::opt_slice(cursor.info.inline_pos, cursor.info.pos_len as usize));
         let rs = Box::into_raw(sift_rs_pr_open(cursor.position_meta(), inline));
         r.rs = rs;
-        rs_register_drop(mcxt, rs.cast(), pr_drop_void);
-        r_ptr
+        rs_register_drop(crate::host::context_ptr(mcxt), rs.cast(), pr_drop_void);
     }
-    pub unsafe extern "C" fn sift_post_pos_next(r: *mut CSiftPosReader, len: *mut u32) -> *const u8 {
-        let bytes = unwrap_or_raise(next_record(&mut *r));
-        *len = bytes.len() as u32;
-        bytes.as_ptr()
-    }
+    r_ptr
+}
+pub extern "C" fn sift_post_pos_next(r: &mut CSiftPosReader, len: &mut u32) -> *const u8 {
+    let bytes = unwrap_or_raise(next_record(r));
+    *len = bytes.len() as u32;
+    bytes.as_ptr()
 }
 
 crate::pg_safe_fns! {

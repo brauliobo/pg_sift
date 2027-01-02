@@ -61,7 +61,7 @@ impl TopKStorage {
             lazycap: 0,
             floor,
         };
-        unsafe { sift_kern_topk_init(&raw mut tk, hits.as_mut_ptr(), cap as i64, k) };
+        sift_kern_topk_init(&mut tk, hits.as_mut_ptr(), cap as i64, k);
         tk.floor = floor;
         Self { tk, hits, ties: Vec::new(), lazy: Vec::new() }
     }
@@ -249,7 +249,7 @@ fn rank_candidate(
                 stg.hits.resize(ncap as usize, SiftHit { key: 0, score: 0.0 });
                 stg.sync_ptrs();
             }
-            sift_kern_topk_push(&raw mut stg.tk, score, vis);
+            sift_kern_topk_push(&mut stg.tk, score, vis);
             if r.ties && full && stg.hits[0].score == evicted.score {
                 let root = hot_take(r, evicted.key);
                 if tie_add(r, stg, evicted.key, root, evicted.score)? && root != evicted.key {
@@ -481,7 +481,7 @@ pub(super) fn rank_unit_stg(r: &mut Ranker<'_>, u: &CUnit, stg: &mut TopKStorage
                     rank_candidate(r, stg, key, val, u.seg)?;
                 }
                 if let Some(par) = r.par.filter(|_| r.par_active) {
-                    par.board().raise_theta(sift_kern_topk_theta(&raw const stg.tk));
+                    par.board().raise_theta(sift_kern_topk_theta(&stg.tk));
                 }
             }
             Ok(())
@@ -508,7 +508,7 @@ pub(super) fn rank_wbuf_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<
 crate::pg_safe_fns! {
 pub(super) fn rank_zero_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {
         let p = &*r.plan;
-        if !p.score_root.is_null() && sift_kern_topk_theta(&raw const stg.tk) > 0.0 {
+        if !p.score_root.is_null() && sift_kern_topk_theta(&stg.tk) > 0.0 {
             return Ok(());
         }
         let it = iter_begin_rs(&mut *r.plan, !p.score_root.is_null())?;
@@ -546,7 +546,7 @@ pub(super) fn rank_zero_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<
 pub(super) fn rank_ready_unit(r: &mut Ranker<'_>, stg: &mut TopKStorage, u: &CUnit) -> Result<(), SiftError> {
     check_interrupts_err()?;
     unsafe {
-        if u.maxub > sift_kern_topk_theta(&raw const stg.tk) {
+        if u.maxub > sift_kern_topk_theta(&stg.tk) {
             rank_unit_stg(r, u, stg)?;
         } else {
             (*r.plan).stats.blocks_skipped += i64::from(u.nblk);
@@ -568,7 +568,7 @@ pub(super) fn rank_units_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result
             let (nunit, mut u, mut size) = (r.units().len(), 0usize, RANK_FIRST_BATCH);
             if u < nunit {
                 let u0 = r.units()[u];
-                if u0.maxub > sift_kern_topk_theta(&raw const stg.tk) {
+                if u0.maxub > sift_kern_topk_theta(&stg.tk) {
                     u += 1;
                     rank_ready_unit(r, stg, &u0)?;
                 }
@@ -577,7 +577,7 @@ pub(super) fn rank_units_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result
                 if u >= nunit {
                     break;
                 }
-                let theta = sift_kern_topk_theta(&raw const stg.tk);
+                let theta = sift_kern_topk_theta(&stg.tk);
                 if r.units()[u].maxub <= theta {
                     break;
                 }
@@ -585,7 +585,7 @@ pub(super) fn rank_units_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result
                 let mut batch: Vec<CUnit> = Vec::with_capacity(end - u);
                 for idx in u..end {
                     let cur = r.units()[idx];
-                    if cur.maxub > sift_kern_topk_theta(&raw const stg.tk) {
+                    if cur.maxub > sift_kern_topk_theta(&stg.tk) {
                         batch.push(cur);
                     } else {
                         (*r.plan).stats.blocks_skipped += i64::from(cur.nblk);

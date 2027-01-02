@@ -80,6 +80,37 @@ fn check_query_bytes(bytes: &[u8], max_bytes: i64) {
     }
     crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(bytes));
 }
+pub extern "C" fn sift_query_analyze(raw: Option<&SiftQuery>, a: Option<&RsAnalyzer>) -> *mut SiftQuery {
+    let lim = read_bm25_limits();
+    let mut q = ptr::null_mut();
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe {
+        crate::guard::run_ffi(&mut eb, || {
+            let (Some(raw_q), Some(an)) = (raw, a) else {
+                return Err(sift_host::SiftError::invalid("sift_query_analyze: null input"));
+            };
+            let cx = crate::query::sift_query_context();
+            q = core::ptr::from_mut(sift_rs_query_analyze(cx, raw_q, an, &lim)?);
+            Ok(())
+        })
+    };
+    if st != SiftStatus::Ok {
+        let [message, _, _] = eb.text_bytes();
+        if st == SiftStatus::ErrSyntax && message.starts_with(b"sift query: unknown field ") {
+            let hint = "Fields come from the fields option of the sift index; a literal colon is written \\:.";
+            eb.set_hint(hint.as_bytes());
+        }
+        check_r3(st, &eb);
+    }
+    q
+}
+pub extern "C" fn sift_query_deparse(q: Option<&SiftQuery>) -> *mut c_char {
+    let Some(query) = q else {
+        crate::host::raise_sift_err(sift_host::SiftError::invalid("sift_query_deparse: null query"));
+    };
+    let bytes = crate::host::unwrap_or_raise(sift_rs_query_deparse(query, is_utf8()));
+    crate::host::unwrap_or_raise(crate::abi::host_pnstrdup(&bytes)).as_mut_ptr()
+}
 crate::bm25_c_api! {
     pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mut SiftQuery {
         let lim = read_bm25_limits();
@@ -88,57 +119,28 @@ crate::bm25_c_api! {
         let cx = crate::query::sift_query_context();
         core::ptr::from_mut(crate::host::unwrap_or_raise(sift_rs_query_parse(cx, bytes, &lim, is_utf8())))
     }
-    pub unsafe extern "C" fn sift_query_analyze(raw: *const SiftQuery, a: *mut RsAnalyzer) -> *mut SiftQuery {
-        let lim = read_bm25_limits();
-        let mut q = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = crate::guard::run_ffi(&mut eb, || {
-            let (Some(raw_q), Some(an)) = (raw.as_ref(), a.as_ref()) else {
-                return Err(sift_host::SiftError::invalid("sift_query_analyze: null input"));
-            };
-            let cx = crate::query::sift_query_context();
-            q = core::ptr::from_mut(sift_rs_query_analyze(cx, raw_q, an, &lim)?);
-            Ok(())
-        });
-        if st != SiftStatus::Ok {
-            let [message, _, _] = eb.text_bytes();
-            if st == SiftStatus::ErrSyntax && message.starts_with(b"sift query: unknown field ") {
-                let hint = "Fields come from the fields option of the sift index; a literal colon is written \\:.";
-                eb.set_hint(hint.as_bytes());
-            }
-            pg_raise_err(st, &eb);
-        }
-        q
-    }
-    pub unsafe extern "C" fn sift_query_deparse(q: *const SiftQuery) -> *mut c_char {
-        let Some(query) = q.as_ref() else {
-            crate::host::raise_sift_err(sift_host::SiftError::invalid("sift_query_deparse: null query"));
-        };
-        let bytes = crate::host::unwrap_or_raise(sift_rs_query_deparse(query, is_utf8()));
-        crate::host::unwrap_or_raise(crate::abi::host_pnstrdup(&bytes)).as_mut_ptr()
-    }
     pub unsafe extern "C" fn sift_query_match_doc(
-        q: *const SiftQuery,
-        a: *mut RsAnalyzer,
+        q: Option<&SiftQuery>,
+        a: Option<&RsAnalyzer>,
         text: *const c_char,
         len: c_int,
     ) -> bool {
         let lim = read_bm25_limits();
         let bytes = crate::guard::opt_slice(text.cast(), len.max(0) as usize);
-        let (Some(query), Some(an)) = (q.as_ref(), a.as_ref()) else {
+        let (Some(query), Some(an)) = (q, a) else {
             crate::host::raise_sift_err(sift_host::SiftError::invalid("sift_query_match_doc: null argument"));
         };
         crate::host::unwrap_or_raise(sift_rs_query_match_doc(query, an, bytes, &lim))
     }
     pub unsafe extern "C" fn sift_query_recheck_doc(
-        q: *const SiftQuery,
-        a: *mut RsAnalyzer,
+        q: Option<&SiftQuery>,
+        a: Option<&RsAnalyzer>,
         text: *const c_char,
         len: c_int,
     ) -> bool {
         let bytes = crate::guard::opt_slice(text.cast(), len.max(0) as usize);
-        let Some(query) = q.as_ref() else { return false };
-        sift_doc_recheck(query, sift_doc_open(a.as_ref(), bytes))
+        let Some(query) = q else { return false };
+        sift_doc_recheck(query, sift_doc_open(a, bytes))
     }
 }
 pub fn sift_query_parse_any<'a>(sources: &[&[u8]]) -> &'a mut SiftQuery {

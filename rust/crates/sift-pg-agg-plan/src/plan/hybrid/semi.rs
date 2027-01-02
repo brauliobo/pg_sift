@@ -502,8 +502,9 @@ pub(super) fn score_list<'p>(
 ) -> Result<PgListRef<'p, PgNode>, SiftError> {
     // SAFETY: score expressions are allocated in the current planner context.
     unsafe {
-        let list =
-            sift_pg_base::pg::pg_try_call(|| crate::hooks::score_exprs(root.as_ptr().cast(), rel.as_ptr().cast()))?;
+        let list = sift_pg_base::pg::pg_try_call(|| {
+            crate::hooks::score_exprs(crate::hooks::opt_ref(root.as_ptr()), crate::hooks::opt_ref(rel.as_ptr()))
+        })?;
         Ok(PgListRef::from_raw(list.cast()))
     }
 }
@@ -550,7 +551,11 @@ pub(super) fn build_scan_plan<'pg>(
     }
     let out_tl = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            crate::hooks::score_outputs(root.as_ptr().cast(), rel.as_ptr().cast(), tlist.as_ptr().cast())
+            crate::hooks::score_outputs(
+                crate::hooks::opt_ref(root.as_ptr()),
+                crate::hooks::opt_ref(rel.as_ptr()),
+                crate::hooks::opt_ref(tlist.as_ptr()),
+            )
         })
     }?;
     let priv_l =

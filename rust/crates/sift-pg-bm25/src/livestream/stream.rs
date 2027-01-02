@@ -242,7 +242,7 @@ fn stream_term(
         let mut live = *info;
         let haspos = (live.flags & SIFT_TERM_POS) != 0;
         let buffered = s.dirty && !haspos && live.df <= STREAM_POSTINGS;
-        let mut pr = haspos.then(|| &mut *sift_post_pos_reader(core::ptr::from_mut(pc).cast(), sw.tcxt.as_ptr()));
+        let mut pr = haspos.then(|| &mut *sift_post_pos_reader(pc, Some(sw.tcxt)));
         s.field = if sink.field_posting_dl() && sift_field_term(tbytes[0], s.nf.max(0) as usize) {
             c_int::from(tbytes[0] - SIFT_FIELD_BASE)
         } else {

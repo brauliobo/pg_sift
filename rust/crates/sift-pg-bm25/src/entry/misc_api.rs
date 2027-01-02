@@ -147,7 +147,7 @@ pub(crate) fn sift_am_column_query<'a>(
         config.clear_fields();
         let parsed = sift_query_parse(q.as_ptr().cast(), q.len() as c_int);
         let analyzer = analyzer_in(unwrap_or_raise(RsAnalyzer::open(config)), pg_mcxt_current().as_ref());
-        let query = sift_query_analyze(parsed, core::ptr::from_mut(analyzer));
+        let query = sift_query_analyze(parsed.as_ref(), Some(analyzer));
         let query = &mut *query;
         scope_to_field(query.root_mut(), attno as u8).then_some(query)
     }

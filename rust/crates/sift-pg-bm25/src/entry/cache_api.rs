@@ -246,17 +246,16 @@ fn seg_key(file: RelFileLocator, sr: &CSiftStreamReader, kind: c_int, id: u64, s
     SegKey { file, generation: sr.seg_gen, id, size, kind }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segcache_get(
-    sr: *const CSiftStreamReader,
+pub extern "C" fn sift_segcache_get(
+    sr: &CSiftStreamReader,
     kind: c_int,
     id: u64,
     size: usize,
-    mcxt: *mut sift_abi::HostMemCtx,
-    obj: *mut *mut c_void,
-    handle: *mut *mut c_void,
+    mcxt: Option<&sift_abi::HostMemCtx>,
+    obj: &mut *mut c_void,
+    handle: &mut *mut c_void,
 ) -> bool {
     unsafe {
-        let sr = &*sr;
         *handle = ptr::null_mut();
         if sift_segcache_can_keep(size) {
             let mut scx = SEGCACHE_CX.load(Ordering::Relaxed);
@@ -280,7 +279,7 @@ pub unsafe extern "C" fn sift_segcache_get(
             }
             if let Some(pinned) = pinned {
                 let at = core::ptr::with_exposed_provenance_mut(pinned.handle as usize);
-                rs_register_drop(mcxt, at, seg_unpin_void);
+                rs_register_drop(crate::host::context_ptr(mcxt), at, seg_unpin_void);
                 *obj = SEGMENTS
                     .with(|cache| cache.borrow().object(pinned).map_or(ptr::null_mut(), |s| s.0.as_ptr().cast()));
                 *handle = at;
@@ -288,16 +287,14 @@ pub unsafe extern "C" fn sift_segcache_get(
             }
         }
         pg_misc_stat_inc(2);
-        let raw =
-            unwrap_or_raise(alloc_aligned::<u8>(mcxt.as_ref(), size, SIFT_SIMD_ALIGN, false)).as_mut_ptr().cast::<u8>();
+        let raw = unwrap_or_raise(alloc_aligned::<u8>(mcxt, size, SIFT_SIMD_ALIGN, false)).as_mut_ptr().cast::<u8>();
         *obj = raw.cast();
         false
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
+pub extern "C" fn sift_segcache_has(sr: &CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
     unsafe {
-        let sr = &*sr;
         SEGMENTS.with(|cache| {
             cache.borrow().has(&seg_key(*core::ptr::from_ref(pg_rel_locator(&*sr.index)).cast(), sr, kind, id, size))
         })

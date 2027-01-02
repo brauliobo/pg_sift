@@ -5,8 +5,8 @@ use crate::host::alloc_typed;
 use crate::kernels::{sift_kern_bm25_init, sift_kern_idf, sift_kern_term_weight};
 use crate::tail::{tail_top_install_rs, tail_wbuf_terms_rs, tail_weigh_top_rs, tail_wide_blended_df_rs};
 use crate::views::{Bm25PlanView, EvalLeafView, WbufTfsView, leaf_term_bytes};
+use core::ffi::c_char;
 use core::ffi::c_int;
-use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
@@ -117,7 +117,7 @@ pub(crate) fn bind_scoring_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
     unsafe {
         let (k1, b) = eval_index_k1_b(&*((*p.st).index));
         let avgdl = if p.stats.avgdl > 0.0 { p.stats.avgdl as f32 } else { 1.0f32 };
-        sift_kern_bm25_init(&raw mut p.bm, k1, b, avgdl);
+        sift_kern_bm25_init(&mut p.bm, k1, b, avgdl);
         crate::eval_api::bind_field_params(p, k1, b);
         for i in 0..(p.nleaves.max(0) as usize) {
             if p.leaves()[i].scoring {
@@ -152,8 +152,8 @@ pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
     }
 }
 /* ---- Direct infallible C-ABI exports ---- */
-pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const SiftDirSnapshot {
-    unsafe { shared.byte_add(size_of::<CSharedBind>()).cast() }
+pub extern "C" fn sift_shared_dir(shared: &CSharedBind) -> *const SiftDirSnapshot {
+    ptr::from_ref(shared).wrapping_add(1).cast()
 }
 crate::pg_safe_fns! {
 pub fn leaf_weighed<'a>(leaf: &'a CEvalLeaf, term: &[c_char]) -> Option<&'a CLeafTerm> {
