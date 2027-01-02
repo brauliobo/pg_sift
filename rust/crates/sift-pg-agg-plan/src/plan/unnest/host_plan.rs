@@ -1,6 +1,6 @@
 use crate::ile::keys_src::{plan_bind_impl, rel_sources};
 use crate::ile::unique_key::{UniqueIndexKey, rel_unique_on_impl};
-use crate::plan::unnest::host::{TAG_LIST, list_first, list_len, list_ptrs, mcxt_pfree, node_inspect, requests};
+use crate::plan::unnest::host::{TAG_LIST, list_first, list_len, list_ref_nodes, mcxt_pfree, node_inspect, requests};
 use crate::plan::unnest::{NodeList, PlanResult};
 use sift_host::SiftError;
 
@@ -148,13 +148,9 @@ where
 }
 pub(crate) use crate::ile::safety::node_may_raise_impl as agg_node_may_raise;
 pub fn elem_where_may_raise(ew: PgListRef<'_, sift_pg_sys::pg::Node>) -> PlanResult<bool> {
-    for q in list_ptrs(ew.as_ptr().cast()) {
-        let target = if node_inspect(unsafe { PgRef::from_raw(q) })?.tag == TAG_LIST {
-            list_first(unsafe { PgRef::from_raw(q.cast()) })?.as_ptr()
-        } else {
-            q
-        };
-        if agg_node_may_raise(planner_node(&target.cast()))? {
+    for q in list_ref_nodes(ew) {
+        let target = if node_inspect(q)?.tag == TAG_LIST { list_first(q)? } else { q };
+        if agg_node_may_raise(planner_node(&target.as_ptr().cast()))? {
             return Ok(true);
         }
     }

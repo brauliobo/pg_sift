@@ -23,8 +23,8 @@ use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::elements_quals::unnest_elem_quals_inner;
 use crate::plan::unnest::exists::plan::unnest_test_ri_inner;
 use crate::plan::unnest::host::{
-    TAG_VAR, expr_type, get_base_type, lappend, list_first, list_free, list_len, list_make2, list_nth, list_ptrs,
-    make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause,
+    TAG_VAR, expr_type, get_base_type, lappend, list_first, list_free, list_len, list_make2, list_nodes, list_nth,
+    list_ptrs, make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::pgexpr_item;
 use crate::plan::unnest::late::{late_joined_inner, late_probe_plan_inner};
@@ -284,8 +284,8 @@ fn vquals_native(p: &CAggPlan) -> PlanResult<bool> {
     unsafe {
         let vars = pull_var_clause(PgRef::from_raw(p.spec.vqual.cast()), PVC_RECURSE_PLACEHOLDERS)?;
         let mut ok = true;
-        for item in list_ptrs(vars.as_ptr().cast()) {
-            let vn = node_inspect(PgRef::from_raw(item))?;
+        for item in list_nodes(vars) {
+            let vn = node_inspect(item)?;
             if vatt_is_json(vn.i32s[1]) {
                 continue;
             }

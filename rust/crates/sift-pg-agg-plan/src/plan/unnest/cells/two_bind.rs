@@ -11,8 +11,8 @@ use crate::plan::pb::card::const_array_len_rs;
 use crate::plan::unnest::cells::two_dead::coll_det;
 use crate::plan::unnest::host::{
     SiftUnPgNode, TAG_ALTSUBPLAN, TAG_CASEEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP,
-    TAG_SUBPLAN, TAG_VAR, get_tle_by_resno, lappend, lappend_int, list_first, list_len, list_member, list_nth,
-    list_ptrs, node_children, node_inspect, pg_copy, strip_relabel, text_bytes_equal,
+    TAG_SUBPLAN, TAG_VAR, get_tle_by_resno, lappend, lappend_int, list_first, list_len, list_member, list_nodes,
+    list_nth, list_ptrs, node_children, node_inspect, pg_copy, strip_relabel, text_bytes_equal,
 };
 use crate::plan::unnest::{NodeList, PlanResult};
 use core::ffi::c_int;
@@ -87,9 +87,8 @@ fn foreign_qual(expr: NodeOpt<'_>, rel: u32) -> PlanResult<bool> {
     if matches!(ni.tag, TAG_PARAM | TAG_SUBPLAN | TAG_ALTSUBPLAN) {
         return Ok(true);
     }
-    let kids = node_children(expr)?.as_ptr();
-    for item in list_ptrs(kids.cast()) {
-        if foreign_qual(unsafe { PgRef::from_raw(item.cast()) }, rel)? {
+    for item in list_nodes(node_children(expr)?) {
+        if foreign_qual(item, rel)? {
             return Ok(true);
         }
     }
@@ -118,8 +117,8 @@ fn key_param(
     if p.tag != TAG_PARAM || p.i32s[0] != PARAM_EXEC {
         return Ok(None);
     }
-    for item in list_ptrs(nest_params.as_ptr().cast()) {
-        let nlp = node_inspect(unsafe { PgRef::from_raw(item) })?;
+    for item in list_nodes(nest_params) {
+        let nlp = node_inspect(item)?;
         if nlp.i32s[0] == p.i32s[1] {
             return Ok(Some(nlp));
         }
@@ -203,7 +202,7 @@ fn inspect_dead_dim_plan(
     let mut inner = dim_ps.as_ptr();
     let (ips, pl) = loop {
         let ips = node_inspect_hint(unsafe { PgRef::from_raw(inner.cast()) }, 2)?;
-        let pl = node_inspect_hint(unsafe { PgRef::from_raw((ips.ptrs[0].cast_const()).cast()) }, 1)?;
+        let pl = node_inspect_hint(ips.child(0), 1)?;
         path.push(pl);
         if matches!(pl.i32s[0], 1..=4) {
             break (ips, pl);
@@ -309,10 +308,9 @@ fn inspect_dead_dim_plan(
             return Ok(false);
         }
     }
-    let dim_tlist = path[0].ptrs[0];
     let mut npay = 0usize;
-    for item in list_ptrs(dim_tlist.cast()) {
-        let te = node_inspect(unsafe { PgRef::from_raw(item) })?;
+    for item in path[0].child_list(0) {
+        let te = node_inspect(item)?;
         let mut v = lookup_var(&path[..join.unwrap_or(path.len())], te.i32s[0])?;
         if let Some(start) = join {
             if let Some(ref vn) = v

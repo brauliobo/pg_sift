@@ -16,7 +16,7 @@ use crate::plan::unnest::elements::{col_late, elem_var};
 use crate::plan::unnest::host::{
     TAG_BOOLEXPR, TAG_CONST, TAG_DISTINCTEXPR, TAG_FUNCEXPR, TAG_LIST, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_SAOP,
     TAG_VAR, agg_type_native, expr_type, get_commutator, get_opcode, lappend, lappend_int, list_first, list_len,
-    list_make1, list_make2, list_nth, list_ptrs, make_var, mcxt_current, node_inspect, pg_copy, requests,
+    list_make1, list_make2, list_nodes, list_nth, make_var, mcxt_current, node_inspect, pg_copy, requests,
     text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{pgexpr_renumber, pgexpr_vars};
@@ -127,8 +127,8 @@ pub fn elem_qual_inner<'un>(p: &mut CAggPlan, clause: NodeOpt<'un>, allow_param:
         if cn.tag == TAG_BOOLEXPR {
             let q = pg_copy(clause)?.as_ptr();
             let mut args = ptr::null_mut();
-            for item in list_ptrs(cn.ptrs[0].cast()) {
-                let t = elem_qual_inner(p, PgRef::from_raw(item.cast()), allow_param)?.as_ptr();
+            for item in cn.child_list(0) {
+                let t = elem_qual_inner(p, item, allow_param)?.as_ptr();
                 if t.is_null() {
                     return Ok(None);
                 }
@@ -241,16 +241,15 @@ fn elem_pg_step<'un>(p: &mut CAggPlan, clause: NodeOpt<'un>) -> PlanResult<NodeO
             return Ok(None);
         }
         let mut ints = ptr::null_mut();
-        for v_ptr in list_ptrs(vars.as_ptr().cast()) {
-            let vn = node_inspect(PgRef::from_raw(v_ptr))?;
+        for v_node in list_nodes(vars) {
+            let vn = node_inspect(v_node)?;
             let e_node = if vn.i32s[1] >= SIFT_AGG_ELEM_VATT {
                 vn
             } else {
-                let ev = elem_var(p, PgRef::from_raw(v_ptr.cast()), false)?.as_ptr();
-                if ev.is_null() {
+                let Some(ev) = elem_var(p, v_node, false)? else {
                     return Ok(None);
-                }
-                node_inspect(PgRef::from_raw(ev.cast()))?
+                };
+                node_inspect(crate::pg::opt_abi(Some(ev)))?
             };
             if !agg_type_native(vn.u32s[0])? {
                 return Ok(None);

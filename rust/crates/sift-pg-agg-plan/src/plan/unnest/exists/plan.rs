@@ -16,8 +16,8 @@ use crate::plan::unnest::exists::{
 };
 use crate::plan::unnest::host::{
     TAG_AGGREF, TAG_CASEEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_PHV, TAG_RESTRICTINFO, TAG_SUBPLAN, TAG_SUBSCRIPTING,
-    TAG_TARGETENTRY, TAG_VAR, lappend, list_copy, list_len, list_make1, list_make3, list_ptrs, make_bool_const,
-    make_opclause, make_var, node_children, node_inspect, pg_copy, pg_equal, pg_globals,
+    TAG_TARGETENTRY, TAG_VAR, lappend, list_copy, list_len, list_make1, list_make3, list_nodes, list_ptrs,
+    make_bool_const, make_opclause, make_var, node_children, node_inspect, pg_copy, pg_equal, pg_globals,
 };
 use crate::plan::unnest::host_plan::{extra_having, fact_ok, for_each_source_plan, plan_add_path, root_info};
 use crate::plan::unnest::jsonb::{
@@ -619,9 +619,8 @@ fn unnest_cand_hint_walk(n: NodeOpt<'_>) -> PlanResult<bool> {
         TAG_AGGREF => Ok(!ni.ptrs[1].is_null() || unnest_cand_hint_walk(ni.child(0))?),
         TAG_SUBPLAN | TAG_FUNCEXPR | TAG_CASEEXPR | TAG_PHV | TAG_SUBSCRIPTING => Ok(true),
         _ => {
-            let kids = node_children(n)?.as_ptr();
-            for item in list_ptrs(kids.cast()) {
-                if unnest_cand_hint_walk(unsafe { PgRef::from_raw(item.cast()) })? {
+            for item in list_nodes(node_children(n)?) {
+                if unnest_cand_hint_walk(item)? {
                     return Ok(true);
                 }
             }

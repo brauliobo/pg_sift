@@ -11,8 +11,8 @@ use crate::plan::qual::jsonb::eval::json_presence;
 use crate::plan::tail::rows_out::placeholder_unwrap_impl;
 use crate::plan::unnest::host::{
     TAG_AGGREF, TAG_BOOLEANTEST, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBPLAN, TAG_VAR,
-    get_commutator, get_negator, lappend, list_first, list_len, list_make2, list_member_ptr, list_nth, list_ptrs,
-    make_ands_explicit, make_ands_implicit, node_children, node_inspect, pg_copy, pg_equal,
+    get_commutator, get_negator, lappend, list_first, list_len, list_make2, list_member_ptr, list_nodes, list_nth,
+    list_ptrs, make_ands_explicit, make_ands_implicit, node_children, node_inspect, pg_copy, pg_equal,
 };
 use crate::plan::unnest::host_plan::extra_having;
 use crate::plan::unnest::{NodeList, PlanResult};
@@ -257,22 +257,19 @@ fn filter_cands(
     pres_rel: Option<&crate::plan::abi::rewrite::CSiftAggRel>,
     test_dims: NodeList<'_>,
 ) -> PlanResult<()> {
-    let conjs = make_ands_implicit(clause)?.as_ptr();
-    // SAFETY: `conjs` is a freshly built PG list of conjunct nodes.
-    unsafe {
-        for conj in list_ptrs(conjs.cast()) {
-            let cn = node_inspect(PgRef::from_raw(conj))?;
-            if cn.tag == TAG_BOOLEXPR && cn.i32s[0] == OR_EXPR {
-                for ai_item in list_ptrs(cn.ptrs[0].cast()) {
-                    filter_cands(root, PgRef::from_raw(ai_item.cast()), table, cands, pres_rel, test_dims)?;
-                }
-                continue;
+    let conjs = make_ands_implicit(clause)?;
+    for conj in list_nodes(conjs) {
+        let cn = node_inspect(conj)?;
+        if cn.tag == TAG_BOOLEXPR && cn.i32s[0] == OR_EXPR {
+            for ai_item in cn.child_list(0) {
+                filter_cands(root, ai_item, table, cands, pres_rel, test_dims)?;
             }
-            if let Some(cand) = cand_of(root, PgRef::from_raw(conj.cast()), table, None, pres_rel, test_dims)? {
-                push_unique_cand(cands, cand)?;
-            } else {
-                member_cands(root, PgRef::from_raw(conj.cast()), table, cands, pres_rel, test_dims)?;
-            }
+            continue;
+        }
+        if let Some(cand) = cand_of(root, conj, table, None, pres_rel, test_dims)? {
+            push_unique_cand(cands, cand)?;
+        } else {
+            member_cands(root, conj, table, cands, pres_rel, test_dims)?;
         }
     }
     Ok(())
@@ -307,23 +304,19 @@ fn member_cands(
         return Ok(());
     }
     let mut rest = None;
-    let members = unnest_path_members_inner(n, &mut rest)?.as_ptr();
-    // SAFETY: `members` and `node_children(n)` are live PG node lists.
-    unsafe {
-        if !members.is_null() {
-            return filter_cands(
-                root,
-                PgRef::from_raw(make_ands_explicit(members.cast())?.cast()),
-                table,
-                cands,
-                pres_rel,
-                test_dims,
-            );
-        }
-        let kids = node_children(n)?.as_ptr();
-        for item in list_ptrs(kids.cast()) {
-            member_cands(root, PgRef::from_raw(item.cast()), table, cands, pres_rel, test_dims)?;
-        }
+    let members = unnest_path_members_inner(n, &mut rest)?;
+    if let Some(members) = members {
+        return filter_cands(
+            root,
+            unsafe { PgRef::from_raw(make_ands_explicit(members.as_ptr().cast())?.cast()) },
+            table,
+            cands,
+            pres_rel,
+            test_dims,
+        );
+    }
+    for item in list_nodes(node_children(n)?) {
+        member_cands(root, item, table, cands, pres_rel, test_dims)?;
     }
     Ok(())
 }

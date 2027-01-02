@@ -299,15 +299,19 @@ struct LatePair {
     member: u32,
     err: *mut sift_abi::PgErrorData,
 }
-unsafe extern "C" fn reach_late_cb(
-    arg: *mut c_void,
-    bs: *const CSiftBatchSel,
-    keyvec: *const *mut CSiftVec,
-    argvec: *const *mut CSiftVec,
+extern "C" fn reach_late_cb(
+    arg: Option<&LatePair>,
+    bs: Option<&CSiftBatchSel>,
+    keyvec: Option<&*mut CSiftVec>,
+    argvec: Option<&*mut CSiftVec>,
 ) {
+    let (Some(lp), Some(bs)) = (arg, bs) else {
+        return;
+    };
+    let keyvec_p = keyvec.map_or(ptr::null(), ptr::from_ref);
+    let argvec_p = argvec.map_or(ptr::null(), ptr::from_ref);
     pg_call(|| unsafe {
-        let lp = &*arg.cast::<LatePair>();
-        if (*bs).n_active == 0 {
+        if bs.n_active == 0 {
             return Ok(());
         }
         let em = &*lp.em;
@@ -321,17 +325,17 @@ unsafe extern "C" fn reach_late_cb(
         if !pipe.sink.is_null() {
             pg::pipe_sink(
                 core::ptr::from_ref(pipe).cast_mut().cast(),
-                bs as *mut PgNode,
-                keyvec as *mut PgNode,
-                argvec as *mut PgNode,
+                core::ptr::from_ref(bs) as *mut PgNode,
+                keyvec_p as *mut PgNode,
+                argvec_p as *mut PgNode,
             )?;
         } else {
             let mut r = requests::PipeExec::default();
             r.i32s[0] = 7;
             r.arg0 = pipe.group.cast();
-            r.arg1 = bs as *mut PgNode;
-            r.arg2 = keyvec as *mut PgNode;
-            r.arg3 = argvec as *mut PgNode;
+            r.arg1 = core::ptr::from_ref(bs) as *mut PgNode;
+            r.arg2 = keyvec_p as *mut PgNode;
+            r.arg3 = argvec_p as *mut PgNode;
             r.execute()?;
         }
         Ok(())

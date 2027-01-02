@@ -22,7 +22,8 @@ use crate::plan::unnest::elements::elem_null_cast_raises_inner;
 use crate::plan::unnest::host::{
     TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_LIST, TAG_NULLTEST, TAG_OPEXPR, TAG_VAR, agg_key_generic,
     agg_type_native, bms_add_member, contain_subplans, contain_volatile, expr_type, get_tle_by_resno, list_first,
-    list_len, list_nth, list_ptrs, node_children, node_inspect, pull_var_clause, strip_relabel, text_bytes_equal,
+    list_len, list_nodes, list_nth, list_ptrs, list_ref_nodes, node_children, node_inspect, pull_var_clause,
+    strip_relabel, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item};
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
@@ -57,7 +58,7 @@ fn target_expr<'pg>(list: NodeList<'pg>, attno: i32) -> PlanResult<NodeOpt<'pg>>
         return Ok(None);
     };
     let node = node_inspect(Some(entry))?;
-    strip_relabel(unsafe { PgRef::from_raw(node.ptrs[0].cast()) })
+    strip_relabel(node.child(0))
 }
 pub fn resolve_const<'un>(
     n: NodeOpt<'un>,
@@ -120,9 +121,8 @@ fn elem_var_cols_walk(n: NodeOpt<'_>, cols: &mut u64) -> PlanResult<()> {
         }
         return Ok(());
     }
-    let kids = node_children(n)?.as_ptr();
-    for item in list_ptrs(kids.cast()) {
-        elem_var_cols_walk(unsafe { PgRef::from_raw(item.cast()) }, cols)?;
+    for item in list_nodes(node_children(n)?) {
+        elem_var_cols_walk(item, cols)?;
     }
     Ok(())
 }
@@ -130,8 +130,8 @@ fn two_elem_where_cols(elem_where: PgListRef<'_, sift_pg_sys::pg::Node>) -> Plan
     let mut other_cols = 0u64;
     let mut notnull_cols = 0u64;
     let mut single_cols = 0u64;
-    for q in list_ptrs(elem_where.as_ptr().cast()) {
-        let s = strip_relabel(unsafe { PgRef::from_raw(q.cast()) })?;
+    for q in list_ref_nodes(elem_where) {
+        let s = strip_relabel(q)?;
         let sn = node_inspect(s)?;
         if sn.tag == TAG_NULLTEST && sn.i32s[1] == 0 && sn.i32s[0] == IS_NOT_NULL {
             let arg = node_inspect(strip_relabel(sn.child(0))?)?;
@@ -144,15 +144,15 @@ fn two_elem_where_cols(elem_where: PgListRef<'_, sift_pg_sys::pg::Node>) -> Plan
                 continue;
             }
         }
-        if node_inspect(unsafe { PgRef::from_raw(q) })?.tag == TAG_LIST {
-            let ints = list_nth(unsafe { PgRef::from_raw(q.cast()) }, 1)?.as_ptr();
+        if node_inspect(q)?.tag == TAG_LIST {
+            let ints = list_nth(q, 1)?.as_ptr();
             for c in planner_ints(&(ints as *mut PgNode)).iter().step_by(2) {
                 if c >= 0 && (c as usize) < SIFT_AGG_XELEM_COLS {
                     other_cols |= 1u64 << (c as u32);
                 }
             }
         } else {
-            elem_var_cols_walk(unsafe { PgRef::from_raw(q.cast()) }, &mut other_cols)?;
+            elem_var_cols_walk(q, &mut other_cols)?;
             let slot = elem_single_eq_slot_inner(s)?;
             if slot >= 0 {
                 single_cols |= 1u64 << (slot as u32);

@@ -24,7 +24,7 @@ use crate::plan::pb::refuse;
 use crate::plan::rewrites::plan::compile_on;
 use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::exists::plan::unnest_tests_beside_inner;
-use crate::plan::unnest::host::{TAG_SAOP, lappend, list_member_ptr, list_ptrs, node_inspect, pg_globals};
+use crate::plan::unnest::host::{TAG_SAOP, lappend, list_member_ptr, list_nodes, list_ptrs, node_inspect, pg_globals};
 use crate::plan::unnest::host_plan::{extra_having, fact_ok, for_each_source_plan, plan_add_path};
 use crate::plan::unnest::jsonb::unnest_rte_joined_inner;
 use crate::plan::unnest::jsonb_seed::unnest_seed_inner;
@@ -41,10 +41,10 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt, PgSet};
 use sift_pg_sys::pg as sys;
 fn quals_of<'un>(quals: NodeOpt<'un>, params: bool) -> PlanResult<NodeOpt<'un>> {
     let mut out = ptr::null_mut();
-    for ri_ptr in list_ptrs(quals.as_ptr()) {
-        let ri = node_inspect(unsafe { PgRef::from_raw(ri_ptr) })?;
+    for ri_node in list_nodes(quals) {
+        let ri = node_inspect(ri_node)?;
         if node_has_extern_param_impl(crate::pg::planner_node(&ri.ptrs[0].cast()))? == params {
-            out = lappend(out, ri_ptr)?;
+            out = lappend(out, ri_node.as_ptr())?;
         }
     }
     Ok(unsafe { PgRef::from_raw(out) })

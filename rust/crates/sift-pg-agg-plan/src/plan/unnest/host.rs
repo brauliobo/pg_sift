@@ -42,8 +42,11 @@ pub struct SiftUnPgNode {
     pub _pad: [u16; 3],
 }
 impl SiftUnPgNode {
-    pub(super) fn child(&self, index: usize) -> NodeOpt<'_> {
+    pub(super) fn child<'un>(&self, index: usize) -> NodeOpt<'un> {
         unsafe { PgRef::from_raw(self.ptrs[index].cast()) }
+    }
+    pub(super) fn child_list<'un>(&self, index: usize) -> impl Iterator<Item = NodeOpt<'un>> {
+        list_nodes(self.child(index))
     }
 }
 pub(crate) mod requests {
@@ -62,6 +65,14 @@ pub(crate) mod requests {
 }
 /* ---- List & Bitmapset convenience wrappers ---- */
 pub(crate) use crate::plan::host::client::list_ptrs;
+pub(crate) fn list_nodes<'pg>(l: NodeOpt<'pg>) -> impl Iterator<Item = NodeOpt<'pg>> {
+    list_ptrs(l.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
+}
+pub(crate) fn list_ref_nodes<'pg>(
+    l: sift_pg_base::pg::borrow::PgListRef<'pg, sift_pg_sys::pg::Node>,
+) -> impl Iterator<Item = NodeOpt<'pg>> {
+    list_ptrs(l.as_ptr().cast()).map(|p| unsafe { PgRef::from_raw(p) })
+}
 pub(crate) use pg::append as lappend;
 pub(crate) use pg::{list1 as list_make1, list2 as list_make2, list3 as list_make3};
 #[inline]
@@ -145,9 +156,14 @@ pub(crate) fn jb_iter_next(it: NodeOpt<'_>, out_jbv: NodeOpt<'_>, skip_nested: b
     let (token, kind, len, flags) = (v.token as i32, v.kind as i32, v.len as i32, v.flags as u32);
     Ok(JsonStep { iterator: v.iterator, data: v.data, token, kind, len, flags })
 }
+macro_rules! map_node {
+    ($expr:expr) => {
+        ($expr).map(|p| unsafe { PgRef::from_raw(p) })
+    };
+}
 pub fn mcxt_alloc<'un>(cx: Option<sift_pg_base::pg::McxtRef<'un>>, sz: usize, zero: bool) -> PlanResult<NodeOpt<'un>> {
     let alloc = if zero { pg::context_zero } else { pg::context_alloc };
-    alloc(cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast()), sz as u64).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(alloc(cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast()), sz as u64))
 }
 pub fn alloc_if<'cx, T>(
     cx: sift_pg_base::pg::McxtRef<'cx>,
@@ -166,8 +182,7 @@ pub fn mcxt_alloc_aligned<'un>(
     align: usize,
     flags: i32,
 ) -> PlanResult<NodeOpt<'un>> {
-    pg::aligned(cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast()), sz as u64, align as u64, flags.into())
-        .map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::aligned(cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast()), sz as u64, align as u64, flags.into()))
 }
 pub unsafe fn mcxt_pfree(ptr: NodeOpt<'_>) -> PlanResult<()> {
     if ptr.is_none() {
@@ -215,10 +230,10 @@ pub fn list_nth_oid(l: NodeOpt<'_>, i: i32) -> PlanResult<u32> {
     Ok(crate::plan::host::client::list_oid(planner_oids(&(l.as_ptr() as *mut PgNode)), i.into()) as u32)
 }
 pub fn list_copy<'un>(l: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    pg::copy_list(l.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::copy_list(l.as_ptr()))
 }
 pub fn list_concat_copy<'un>(a: NodeOpt<'un>, b: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    pg::concat_copy(a.as_ptr(), b.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::concat_copy(a.as_ptr(), b.as_ptr()))
 }
 pub fn list_member(l: NodeOpt<'_>, x: NodeOpt<'_>) -> PlanResult<bool> {
     Ok(pg::list_member(l.as_ptr(), x.as_ptr())? != 0)
@@ -236,7 +251,7 @@ pub fn pg_equal(a: NodeOpt<'_>, b: NodeOpt<'_>) -> PlanResult<bool> {
     Ok(pg::ast_equal(a.as_ptr(), b.as_ptr())? != 0)
 }
 pub fn pg_copy<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    pg::ast_copy(n.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::ast_copy(n.as_ptr()))
 }
 pub fn expr_type(n: NodeOpt<'_>) -> PlanResult<u32> {
     Ok(pg::expression_info(n.as_ptr())?.ty as u32)
@@ -262,8 +277,7 @@ pub fn make_var<'un>(
     collid: u32,
     levelsup: u32,
 ) -> PlanResult<NodeOpt<'un>> {
-    pg::make_var(varno.into(), attno.into(), vartype.into(), typmod.into(), collid.into(), levelsup.into())
-        .map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::make_var(varno.into(), attno.into(), vartype.into(), typmod.into(), collid.into(), levelsup.into()))
 }
 pub fn make_const<'un>(
     typid: u32,
@@ -274,23 +288,30 @@ pub fn make_const<'un>(
     isnull: bool,
     byval: bool,
 ) -> PlanResult<NodeOpt<'un>> {
-    pg::make_const(typid.into(), typmod.into(), collid.into(), len.into(), val, u64::from(isnull), u64::from(byval))
-        .map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::make_const(
+        typid.into(),
+        typmod.into(),
+        collid.into(),
+        len.into(),
+        val,
+        u64::from(isnull),
+        u64::from(byval),
+    ))
 }
 pub fn make_bool_const<'un>(val: bool, isnull: bool) -> PlanResult<NodeOpt<'un>> {
-    pg::bool_const(u64::from(val), u64::from(isnull)).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::bool_const(u64::from(val), u64::from(isnull)))
 }
 pub fn make_null_const<'un>(typid: u32, typmod: i32, collid: u32) -> PlanResult<NodeOpt<'un>> {
-    pg::null_const(typid.into(), typmod.into(), collid.into()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::null_const(typid.into(), typmod.into(), collid.into()))
 }
 pub fn make_ands_implicit<'un>(e: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    pg::ast_ands_implicit(e.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::ast_ands_implicit(e.as_ptr()))
 }
 pub fn make_string_cstr<'un>(s: &CStr) -> PlanResult<NodeOpt<'un>> {
-    pg::make_string(s.as_ptr().cast_mut().cast(), 1).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::make_string(s.as_ptr().cast_mut().cast(), 1))
 }
 pub fn pull_var_clause<'un>(n: NodeOpt<'un>, flags: i32) -> PlanResult<NodeOpt<'un>> {
-    pg::ast_var_clause(n.as_ptr(), flags.into()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::ast_var_clause(n.as_ptr(), flags.into()))
 }
 pub fn get_tle_by_resno<'un>(tlist: NodeOpt<'un>, resno: i32) -> PlanResult<NodeOpt<'un>> {
     Ok(unsafe { PgRef::from_raw(pg::ast_tle_by_resno(tlist.as_ptr(), resno.into())) })
@@ -302,7 +323,7 @@ pub fn contain_subplans(n: NodeOpt<'_>) -> PlanResult<bool> {
     Ok(pg::ast_subplans(n.as_ptr())? != 0)
 }
 pub fn node_children<'un>(n: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    pg::walk_expr_children(n.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::walk_expr_children(n.as_ptr()))
 }
 pub fn check_stack_and_interrupts() -> PlanResult<()> {
     pg::ast_check_stack()
@@ -331,23 +352,23 @@ pub fn list_set_nth(l: NodeOpt<'_>, i: i32, val: NodeOpt<'_>) -> PlanResult<()> 
     Ok(())
 }
 pub fn lappend_int<'un>(l: NodeOpt<'un>, x: i32) -> PlanResult<NodeOpt<'un>> {
-    pg::append_int(l.as_ptr(), x.into()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::append_int(l.as_ptr(), x.into()))
 }
 pub fn lappend_oid<'un>(l: NodeOpt<'un>, x: u32) -> PlanResult<NodeOpt<'un>> {
-    pg::append_oid(l.as_ptr(), x.into()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::append_oid(l.as_ptr(), x.into()))
 }
 pub fn list_concat<'un>(a: NodeOpt<'un>, b: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    pg::concat(a.as_ptr(), b.as_ptr()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::concat(a.as_ptr(), b.as_ptr()))
 }
 pub fn list_free(l: NodeOpt<'_>) -> PlanResult<()> {
     pg::free_list(l.as_ptr())?;
     Ok(())
 }
 pub fn bms_add_member<'un>(a: NodeOpt<'un>, x: i32) -> PlanResult<NodeOpt<'un>> {
-    pg::bms_add_member(a.as_ptr(), x.into()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::bms_add_member(a.as_ptr(), x.into()))
 }
 pub fn make_bool_expr<'un>(boolop: i32, args: NodeOpt<'un>, loc: i32) -> PlanResult<NodeOpt<'un>> {
-    pg::bool_expr(boolop.into(), args.as_ptr(), loc.into()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::bool_expr(boolop.into(), args.as_ptr(), loc.into()))
 }
 pub fn make_opclause<'un>(
     opno: u32,
@@ -359,7 +380,7 @@ pub fn make_opclause<'un>(
     inputcollid: u32,
     set_funcid: bool,
 ) -> PlanResult<NodeOpt<'un>> {
-    pg::make_op(
+    map_node!(pg::make_op(
         opno.into(),
         resulttype.into(),
         u64::from(retset),
@@ -368,11 +389,10 @@ pub fn make_opclause<'un>(
         opcollid.into(),
         inputcollid.into(),
         i64::from(set_funcid),
-    )
-    .map(|p| unsafe { PgRef::from_raw(p) })
+    ))
 }
 pub fn pull_varnos_of_level<'un>(root: PlanRootOpt<'un>, n: NodeOpt<'un>, level: i32) -> PlanResult<NodeOpt<'un>> {
-    pg::ast_varnos_at_level(n.as_ptr(), root.as_ptr().cast(), level.into()).map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::ast_varnos_at_level(n.as_ptr(), root.as_ptr().cast(), level.into()))
 }
 type MutStep<'un, C> = fn(NodeOpt<'un>, &mut C) -> PlanResult<NodeOpt<'un>>;
 struct MutatorRun<'un, C> {
@@ -411,8 +431,7 @@ pub(super) fn mutate_with_fault<'un, C>(
     step: MutStep<'un, C>,
 ) -> PlanResult<NodeOpt<'un>> {
     let mut run = MutatorRun { ctx: ptr::from_mut(ctx), step, fault };
-    mutator_recurse(n.as_ptr().cast(), mutator_run_cb::<C>, ptr::from_mut(&mut run).cast())
-        .map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(mutator_recurse(n.as_ptr().cast(), mutator_run_cb::<C>, ptr::from_mut(&mut run).cast()))
 }
 pub(super) fn mutate_query_with_fault<'un, C>(
     n: NodeOpt<'un>,
@@ -422,8 +441,7 @@ pub(super) fn mutate_query_with_fault<'un, C>(
     step: MutStep<'un, C>,
 ) -> PlanResult<NodeOpt<'un>> {
     let mut run = MutatorRun { ctx: ptr::from_mut(ctx), step, fault };
-    pg::mutate_query(n.as_ptr().cast(), mutator_run_cb::<C>, ptr::from_mut(&mut run).cast(), flags)
-        .map(|p| unsafe { PgRef::from_raw(p) })
+    map_node!(pg::mutate_query(n.as_ptr().cast(), mutator_run_cb::<C>, ptr::from_mut(&mut run).cast(), flags))
 }
 pub(super) fn short_mutate_with<'un, C>(
     n: NodeOpt<'un>,
@@ -435,12 +453,11 @@ pub(super) fn short_mutate_with<'un, C>(
     let ctx_ptr = ptr::from_mut(ctx);
     let in_short = ctx_ptr.wrapping_byte_add(in_short_off);
     let mut run = MutatorRun { ctx: ctx_ptr, step, fault: "" };
-    pg::short_mutate(
+    map_node!(pg::short_mutate(
         n.as_ptr().cast(),
         mutator_run_cb::<C>,
         ptr::from_mut(&mut run).cast(),
         root.as_ptr().cast(),
         in_short.cast(),
-    )
-    .map(|p| unsafe { PgRef::from_raw(p) })
+    ))
 }

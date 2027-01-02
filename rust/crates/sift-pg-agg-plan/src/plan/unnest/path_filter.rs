@@ -19,8 +19,9 @@ use crate::plan::qual::exports::sift_agg_json_text_unambiguous;
 use crate::plan::unnest::elements::{array_test_call_inner, array_test_parts_inner};
 use crate::plan::unnest::host::{
     TAG_CONST, TAG_OPEXPR, TAG_VAR, check_stack_and_interrupts, func_args, get_negator, get_typlenbyvalalign,
-    jb_iter_init, jb_iter_next, jb_lit, lappend, list_first, list_len, list_make1, list_member, list_nth, list_ptrs,
-    make_bool_expr, make_const, make_opclause, make_var, mcxt_alloc, node_children, node_inspect, strip_relabel,
+    jb_iter_init, jb_iter_next, jb_lit, lappend, list_first, list_len, list_make1, list_member, list_nodes, list_nth,
+    list_ptrs, make_bool_expr, make_const, make_opclause, make_var, mcxt_alloc, node_children, node_inspect,
+    strip_relabel,
 };
 use crate::plan::unnest::jsonb::unnest_rte_col_inner;
 use crate::plan::unnest::jsonb_seed::unnest_member_type_inner;
@@ -557,9 +558,8 @@ fn collect_path_bound<'un>(expr: NodeOpt<'un>, stream: c_int, bounds: &mut NodeO
             *bounds = unsafe { PgRef::from_raw(lappend(bounds.as_ptr(), b.cast())?) };
         }
     }
-    let kids = node_children(expr)?.as_ptr();
-    for item in list_ptrs(kids.cast()) {
-        collect_path_bound(unsafe { PgRef::from_raw(item.cast()) }, stream, bounds)?;
+    for item in list_nodes(node_children(expr)?) {
+        collect_path_bound(item, stream, bounds)?;
     }
     Ok(())
 }

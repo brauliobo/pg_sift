@@ -18,8 +18,8 @@ pub use crate::plan::unnest::elements_quals::{
 use crate::plan::unnest::host::{
     TAG_AGGREF, TAG_COERCEVIAIO, TAG_CONST, TAG_NULLTEST, TAG_OPEXPR, TAG_SAOP, TAG_VAR, expr_collation,
     expr_input_collation, expr_type, expr_typmod, get_element_type, get_opcode, get_typlenbyvalalign, lappend,
-    list_first, list_len, list_make1, list_nth, list_ptrs, make_const, make_string_cstr, make_var, mcxt_alloc_aligned,
-    node_children, node_inspect, pg_equal, pg_globals, strip_relabel, text_datum_to_cstr,
+    list_first, list_len, list_make1, list_nodes, list_nth, list_ptrs, make_const, make_string_cstr, make_var,
+    mcxt_alloc_aligned, node_children, node_inspect, pg_equal, pg_globals, strip_relabel, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::agg_node_may_raise;
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -49,7 +49,7 @@ fn call_sides<'un>(e: NodeOpt<'un>) -> PlanResult<Option<(NodeOpt<'un>, NodeOpt<
     if list_len(en.child(0))? != 2 {
         return Ok(None);
     }
-    let args = unsafe { PgRef::from_raw(en.ptrs[0].cast()) };
+    let args = en.child(0);
     let l = strip_relabel(list_first(args)?)?;
     let r = strip_relabel(list_nth(args, 1)?)?;
     if l.is_none() {
@@ -224,9 +224,8 @@ fn null_reads_walk(n: NodeOpt<'_>, e: NodeOpt<'_>, nulls: &mut i32, values: &mut
     if ni.tag == TAG_COERCEVIAIO && sift_rs_un_members_cast_type_ok(ni.u32s[0]) && pg_equal(ni.child(0), e)? {
         return Ok(false);
     }
-    let kids = node_children(n)?.as_ptr();
-    for item in list_ptrs(kids.cast()) {
-        if null_reads_walk(unsafe { PgRef::from_raw(item.cast()) }, e, nulls, values)? {
+    for item in list_nodes(node_children(n)?) {
+        if null_reads_walk(item, e, nulls, values)? {
             return Ok(true);
         }
     }

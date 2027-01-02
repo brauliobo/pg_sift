@@ -14,8 +14,8 @@ use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::host::{
     TAG_AGGREF, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_COALESCE, TAG_JSONEXPR, TAG_MINMAX, TAG_PARAM, TAG_PHV, TAG_ROWCOMPARE,
     TAG_SUBLINK, TAG_SUBPLAN, TAG_VAR, lappend, list_concat, list_concat_copy, list_copy, list_first, list_len,
-    list_make1, list_make2, list_nth, list_ptrs, make_bool_const, mcxt_alloc, node_children, node_inspect, pg_copy,
-    pull_var_clause,
+    list_make1, list_make2, list_nodes, list_nth, list_ptrs, make_bool_const, mcxt_alloc, node_children, node_inspect,
+    pg_copy, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{root_info, throw_errdata};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -71,9 +71,8 @@ fn reads_late(n: NodeOpt<'_>, p: &mut CAggPlan) -> PlanResult<bool> {
     if ni.tag == TAG_VAR {
         return Ok(p.inputs().element.is_some_and(|r| ni.i32s[0] == r.relid() as i32));
     }
-    let kids = node_children(n)?.as_ptr();
-    for item in list_ptrs(kids) {
-        if reads_late(unsafe { PgRef::from_raw(item) }, p)? {
+    for item in list_nodes(node_children(n)?) {
+        if reads_late(item, p)? {
             return Ok(true);
         }
     }
@@ -95,9 +94,9 @@ pub fn late_joined_inner(x: &CSiftAggExt) -> PlanResult<bool> {
             }
         }
     }
-    let vars = pull_var_clause(unsafe { PgRef::from_raw(conds) }, PVC_RECURSE_PLACEHOLDERS)?.as_ptr();
-    for item in list_ptrs(vars) {
-        let vn = node_inspect(unsafe { PgRef::from_raw(item) })?;
+    let vars = pull_var_clause(unsafe { PgRef::from_raw(conds) }, PVC_RECURSE_PLACEHOLDERS)?;
+    for item in list_nodes(vars) {
+        let vn = node_inspect(item)?;
         let rc = &x.rcol[(vn.i32s[1] - 1) as usize];
         if sift_agg_late_col(x, rc.src, rc.slot) {
             return Ok(true);

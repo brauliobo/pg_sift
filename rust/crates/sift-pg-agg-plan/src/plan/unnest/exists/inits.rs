@@ -21,8 +21,8 @@ use crate::plan::unnest::exists::lookup::{
 };
 use crate::plan::unnest::host::{
     TAG_VAR, check_stack_and_interrupts, contain_volatile, get_commutator, lappend, list_concat, list_make1,
-    list_make2, list_ptrs, list_set_nth, make_ands_explicit, make_ands_implicit, make_const, node_inspect, pg_copy,
-    pull_var_clause, pull_varnos_of_level, text_bytes_equal,
+    list_make2, list_nodes, list_ptrs, list_set_nth, make_ands_explicit, make_ands_implicit, make_const, node_inspect,
+    pg_copy, pull_var_clause, pull_varnos_of_level, text_bytes_equal,
 };
 use core::ptr;
 use sift_abi::PgNode;
@@ -218,10 +218,9 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
     let vars = pull_var_clause(
         unsafe { PgRef::from_raw(list_make2(q.target_list().as_ptr().cast(), filter)?.cast()) },
         PVC_RECURSE_PLACEHOLDERS,
-    )?
-    .as_ptr();
-    for item in list_ptrs(vars.cast()) {
-        let vn = node_inspect(unsafe { PgRef::from_raw(item) })?;
+    )?;
+    for item in list_nodes(vars) {
+        let vn = node_inspect(item)?;
         if vn.i32s[0] as u32 == lookup && vn.i32s[1] <= 0 {
             return Ok(false);
         }

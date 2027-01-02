@@ -66,14 +66,14 @@ fn expr_true_when_mapped(n: NodeOpt<'_>, x: &CSiftAggExt, mapped_rcol_io: &mut c
         return Ok(true);
     }
     if ni.tag == TAG_BOOLEXPR && ni.i32s[0] == AND_EXPR {
-        let args = list_ptrs(ni.ptrs[0].cast());
-        let alen = args.len();
-        for arg in args {
-            if !unsafe { expr_true_when_mapped(PgRef::from_raw(arg.cast()), x, mapped_rcol_io)? } {
+        let mut any = false;
+        for arg in ni.child_list(0) {
+            any = true;
+            if !expr_true_when_mapped(arg, x, mapped_rcol_io)? {
                 return Ok(false);
             }
         }
-        return Ok(alen > 0);
+        return Ok(any);
     }
     Ok(false)
 }
@@ -83,30 +83,28 @@ fn expr_false_when_mapped(
     mapped_rcol_io: &mut c_int,
     exact: bool,
 ) -> PlanResult<bool> {
-    unsafe {
-        let s = strip_bool_is_true(n)?;
-        if s.is_none() {
+    let s = strip_bool_is_true(n)?;
+    if s.is_none() {
+        return Ok(false);
+    }
+    let ni = node_inspect(s)?;
+    if ni.tag == TAG_BOOLEXPR && ni.i32s[0] == NOT_EXPR && list_len(ni.child(0))? > 0 {
+        return expr_true_when_mapped(list_first(ni.child(0))?, x, mapped_rcol_io);
+    }
+    if ni.tag == TAG_BOOLEANTEST && ni.i32s[0] == IS_FALSE {
+        return expr_true_when_mapped(ni.child(0), x, mapped_rcol_io);
+    }
+    if !exact && ni.tag == TAG_BOOLEXPR && ni.i32s[0] == AND_EXPR {
+        if agg_node_may_raise(planner_node(&s.as_ptr().cast()))? || contain_volatile(s)? {
             return Ok(false);
         }
-        let ni = node_inspect(s)?;
-        if ni.tag == TAG_BOOLEXPR && ni.i32s[0] == NOT_EXPR && list_len(ni.child(0))? > 0 {
-            return expr_true_when_mapped(list_first(ni.child(0))?, x, mapped_rcol_io);
-        }
-        if ni.tag == TAG_BOOLEANTEST && ni.i32s[0] == IS_FALSE {
-            return expr_true_when_mapped(ni.child(0), x, mapped_rcol_io);
-        }
-        if !exact && ni.tag == TAG_BOOLEXPR && ni.i32s[0] == AND_EXPR {
-            if agg_node_may_raise(planner_node(&s.as_ptr().cast()))? || contain_volatile(s)? {
-                return Ok(false);
-            }
-            for item in list_ptrs(ni.ptrs[0].cast()) {
-                if expr_false_when_mapped(PgRef::from_raw(item.cast()), x, mapped_rcol_io, false)? {
-                    return Ok(true);
-                }
+        for item in ni.child_list(0) {
+            if expr_false_when_mapped(item, x, mapped_rcol_io, false)? {
+                return Ok(true);
             }
         }
-        Ok(false)
     }
+    Ok(false)
 }
 fn direct_col<'a>(x: &'a CSiftAggExt, expr: NodeOpt<'_>) -> PlanResult<Option<&'a CSiftAggCol>> {
     let vn = node_inspect(strip_relabel(expr)?)?;
@@ -136,11 +134,7 @@ fn gated_key<'un>(
         return Ok(None);
     }
     let w = node_inspect(list_first(ce.child(1))?)?;
-    if expr_false_when_mapped(w.child(0), x, mapped_rcol, exact)? {
-        Ok(unsafe { PgRef::from_raw(w.ptrs[1].cast()) })
-    } else {
-        Ok(None)
-    }
+    if expr_false_when_mapped(w.child(0), x, mapped_rcol, exact)? { Ok(w.child(1)) } else { Ok(None) }
 }
 fn dead_left_ok(x: &CSiftAggExt, d: usize, mapped_rcol_io: &mut c_int) -> PlanResult<bool> {
     let xd = &x.dim[d];
@@ -247,10 +241,10 @@ fn mapped_elem<'un, 'a>(
     let mut mr1 = mapped_rcol;
     let mut mr2 = mapped_rcol;
     let branch = if expr_true_when_mapped(w.child(0), x, &mut mr1)? {
-        *other = unsafe { PgRef::from_raw(ce.ptrs[2].cast()) };
+        *other = ce.child(2);
         w.ptrs[1]
     } else if expr_false_when_mapped(w.child(0), x, &mut mr2, exact)? {
-        *other = unsafe { PgRef::from_raw(w.ptrs[1].cast()) };
+        *other = w.child(1);
         ce.ptrs[2]
     } else {
         return Ok(None);
@@ -272,7 +266,7 @@ fn resid_arg<'un>(q_raw: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
     let q = strip_relabel(q_raw)?;
     let qn = node_inspect(q)?;
     if qn.tag == TAG_NULLTEST && qn.i32s[1] == 0 && (qn.i32s[0] == IS_NOT_NULL || qn.i32s[0] == IS_NULL) {
-        return Ok(unsafe { PgRef::from_raw(qn.ptrs[0].cast()) });
+        return Ok(qn.child(0));
     }
     if qn.tag == TAG_OPEXPR
         && list_len(qn.child(0))? == 2
@@ -281,7 +275,7 @@ fn resid_arg<'un>(q_raw: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
         && coll_det(qn.u32s[3])?
         && node_inspect(list_nth(qn.child(0), 1)?)?.tag == TAG_CONST
     {
-        return list_first(unsafe { PgRef::from_raw(qn.ptrs[0].cast()) });
+        return list_first(qn.child(0));
     }
     if qn.tag == TAG_SAOP
         && qn.i32s[0] != 0
@@ -291,7 +285,7 @@ fn resid_arg<'un>(q_raw: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
         && coll_det(qn.u32s[2])?
         && node_inspect(list_nth(qn.child(0), 1)?)?.tag == TAG_CONST
     {
-        return list_first(unsafe { PgRef::from_raw(qn.ptrs[0].cast()) });
+        return list_first(qn.child(0));
     }
     Ok(None)
 }

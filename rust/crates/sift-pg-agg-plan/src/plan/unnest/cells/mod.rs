@@ -1,8 +1,8 @@
 use crate::plan::unnest::PlanResult;
 use crate::plan::unnest::host::{
     TAG_ALTSUBPLAN, TAG_PARAM, TAG_SUBLINK, TAG_SUBPLAN, agg_type_native, contain_volatile, get_base_type,
-    list_concat_copy, list_free, list_member_int, list_nth, list_ptrs, make_bool_const, node_children, node_inspect,
-    pull_var_clause, requests,
+    list_concat_copy, list_free, list_member_int, list_nodes, list_nth, list_ptrs, make_bool_const, node_children,
+    node_inspect, pull_var_clause, requests,
 };
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 pub mod two;
@@ -153,9 +153,8 @@ fn safe_subplan_walk(n: NodeOpt<'_>, own_params: NodeOpt<'_>, bad: &mut bool) ->
         }
         return Ok(false);
     }
-    let kids = node_children(n)?.as_ptr();
-    for item in list_ptrs(kids.cast()) {
-        if safe_subplan_walk(unsafe { PgRef::from_raw(item.cast()) }, own_params, bad)? {
+    for item in list_nodes(node_children(n)?) {
+        if safe_subplan_walk(item, own_params, bad)? {
             return Ok(true);
         }
     }
@@ -200,8 +199,8 @@ fn check_rcol_vars(
     mut check: impl FnMut(&CSiftAggCol) -> PlanResult<bool>,
 ) -> PlanResult<bool> {
     let mut ok = true;
-    for item in list_ptrs(vars.as_ptr().cast()) {
-        let vn = node_inspect(unsafe { PgRef::from_raw(item) })?;
+    for item in list_nodes(vars) {
+        let vn = node_inspect(item)?;
         if vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID
             || vn.i32s[2] != 0
             || vn.i32s[1] < 1
