@@ -609,6 +609,19 @@ typedef struct IleTypeCache
 } IleTypeCache;
 static IleTypeCache ile_type_cache[256];
 
+static inline uint64
+ile_type_cache_get(const IleTypeCache *c, uint64 arg0)
+{
+	return arg0 == 0 ? c->typtype
+		: arg0 == 1 ? c->range_sub
+		: arg0 == 2 ? c->multirange
+		: arg0 == 3 ? ((c->flags >> 0) & 1)
+		: arg0 == 4 ? ((c->flags >> 1) & 1)
+		: arg0 == 5 ? ((c->flags >> 2) & 1)
+		: arg0 == 6 ? c->subscript
+		: c->base_type;
+}
+
 SiftStatus
 sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 {
@@ -625,14 +638,7 @@ sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 
 		if (c->oid == oid)
 		{
-			out[0] = arg0 == 0 ? c->typtype
-				: arg0 == 1 ? c->range_sub
-				: arg0 == 2 ? c->multirange
-				: arg0 == 3 ? ((c->flags >> 0) & 1)
-				: arg0 == 4 ? ((c->flags >> 1) & 1)
-				: arg0 == 5 ? ((c->flags >> 2) & 1)
-				: arg0 == 6 ? c->subscript
-				: c->base_type;
+			out[0] = ile_type_cache_get(c, arg0);
 			return SIFT_STATUS_OK;
 		}
 		SIFT_LEAF_TRY(
@@ -647,15 +653,7 @@ sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 			c->subscript = get_typsubscript(oid, &elem);
 			c->base_type = getBaseType(oid);
 			c->oid = oid;
-			out[0] = arg0 == 0 ? c->typtype
-				: arg0 == 1 ? c->range_sub
-				: arg0 == 2 ? c->multirange
-				: arg0 == 3 ? ((c->flags >> 0) & 1)
-				: arg0 == 4 ? ((c->flags >> 1) & 1)
-				: arg0 == 5 ? ((c->flags >> 2) & 1)
-				: arg0 == 6 ? c->subscript
-				: c->base_type;
-		
+			out[0] = ile_type_cache_get(c, arg0);
 		);
 	}
 	SIFT_LEAF_TRY(
