@@ -1,5 +1,4 @@
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::call_host;
+use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 mod exists;
 mod unnest;
@@ -82,9 +81,6 @@ pub use crate::plan::unnest::exists::plan::sift_agg_unnest_test_ri;
 pub use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
 pub use crate::plan::unnest::plan::sift_agg_quals_in_order;
 
-unsafe extern "C" {
-    safe fn sift_ap_join_catalog(out: &mut [u64; 4], err: &mut SiftErrBuf) -> SiftStatus;
-}
 pub fn aggregate_class(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
     if c == 0 {
         return Ok([
@@ -104,9 +100,15 @@ pub fn aggregate_class(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
 }
 /// The access methods and functions of the extension, and whether the database has it.
 pub fn catalog() -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    call_host(|err| sift_ap_join_catalog(&mut out, err))?;
-    Ok(out)
+    crate::plan::host::pg::try_pg(|| unsafe {
+        let cat = &*sift_pg_base::pg::externs::sift_catalog();
+        [
+            u64::from(cat.am),
+            u64::from(cat.preagg_am),
+            u64::from(cat.json_build_object_func),
+            u64::from(sift_pg_table::f2::leaf::sift_db_has_extension()),
+        ]
+    })
 }
 pub fn budgets(a: u64) -> Result<[u64; 4], SiftError> {
     return Ok([

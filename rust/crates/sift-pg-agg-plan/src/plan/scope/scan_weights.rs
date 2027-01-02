@@ -14,22 +14,14 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_agg_exec::abi::inline::{fold_error, group_acc_op, sift_agg_acc_combine, sift_agg_nan_op};
 use sift_pg_agg_exec::abi::win_topn::ScanEmit;
 use sift_pg_agg_exec::views::{SelView, VecView};
-use sift_pg_base::guard::call_host;
 use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::scan::{
     ScanWeightMode, build_extra_sel, decrement_weights, fold_agg_plan, scan_weight_mode, sorted_member_contains,
 };
 use sift_vec::VEC_LEN;
-unsafe extern "C" {
-    safe fn sift_ap_acc_combine(
-        call: &CSiftAggCall,
-        into: &mut Acc,
-        from: &Acc,
-        err: &mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-}
 #[inline]
 pub fn exact_float_guc() -> Result<bool, SiftError> {
     Ok((guc_snapshot()?.0 & 16) != 0)
@@ -57,7 +49,8 @@ pub fn sift_agg_scope_scale_acc(call: &CSiftAggCall, ac: &mut Acc, mult: u32) ->
         if ac.n == 0 && ac.aux == 0 {
             return Ok(true);
         }
-        let combine = |into: &mut Acc, from: &Acc| call_host(|err| sift_ap_acc_combine(call, into, from, err));
+        let (op, nan) = (group_acc_op(call), sift_agg_nan_op(call));
+        let combine = |into: &mut Acc, from: &Acc| sift_agg_acc_combine(op, nan, into, from).map_err(fold_error);
         let mut res = Acc::default();
         let (mut step, mut m) = (*ac, mult);
         while m != 0 {
