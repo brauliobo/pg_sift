@@ -73,12 +73,16 @@ pub(crate) fn deparse_quals<'a>(
     let mut eb = SiftErrBuf::default();
     let (dp, vn) = unsafe {
         let an = advice_qual_mut(exp.cast(), (&raw mut cx).cast(), &mut st, &mut eb);
-        let dp =
-            if cx.valid && (remap || pg_try_call(|| u64::from(sift_derived_predicate_ok(quals.cast(), true)))? != 0) {
-                pg_try_call(|| (deparse_expression(an.cast(), context.cast(), false, false)).cast::<PgNode>())?
-            } else {
-                ptr::null_mut()
-            };
+        let dp = if cx.valid
+            && (remap
+                || pg_try_call(|| {
+                    u64::from(sift_derived_predicate_ok(sift_pg_base::pg::borrow::PgRef::from_raw(quals.cast()), true))
+                })? != 0)
+        {
+            pg_try_call(|| (deparse_expression(an.cast(), context.cast(), false, false)).cast::<PgNode>())?
+        } else {
+            ptr::null_mut()
+        };
         let mut vn = ptr::null_mut();
         if !remap && !dp.is_null() {
             let vs = crate::plan::host::pg::ast_var_clause(quals, i64::from(0))?;

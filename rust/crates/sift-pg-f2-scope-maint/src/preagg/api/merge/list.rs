@@ -333,7 +333,9 @@ impl<'c> ListGranuleReader<'c> {
     fn open<'a: 'c>(job: &PreaggMergeJob<'a>, cx: McxtRef<'c>) -> Result<Self, SiftError> {
         let (heap, spec) = (job.cubes.heap, job.cubes.spec);
         // SAFETY: the caller has the relations open.
-        let predicate = guard(|| unsafe { sift_derived_predicate_begin(heap, spec.predicate) })?;
+        let predicate = guard(|| unsafe {
+            sift_derived_predicate_begin(&*heap, sift_pg_base::pg::borrow::PgRef::from_raw(spec.predicate))
+        })?;
         let input = CPreaggPartInput {
             base: job.cubes.base,
             part: job.part,

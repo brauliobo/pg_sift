@@ -21,19 +21,19 @@ host_group! { f2: F2Host {
         len: u32
     ) -> bool;
     #[cfg(feature = "host-pg")]
-    raw_c sift_preagg_buckets_parse(
-        opt: *const c_char,
-        schema: *const crate::host::types::SiftColSchema,
+    safe_c sift_preagg_buckets_parse(
+        opt: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+        schema: Option<&crate::host::types::SiftColSchema>,
         strict: bool,
-        decl: *mut crate::host::types::SiftPreaggDecl
+        decl: &mut crate::host::types::SiftPreaggDecl
     ) -> *const c_char;
     #[cfg(feature = "host-pg")]
-    raw_c sift_preagg_decl_parse(
-        opt: *const c_char,
-        schema: *const crate::host::types::SiftColSchema,
+    safe_c sift_preagg_decl_parse(
+        opt: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+        schema: Option<&crate::host::types::SiftColSchema>,
         strict: bool,
-        decl: *mut crate::host::types::SiftPreaggDecl,
-        off: *mut bool
+        decl: &mut crate::host::types::SiftPreaggDecl,
+        off: &mut bool
     ) -> *const c_char;
     #[cfg(feature = "host-pg")]
     safe sift_rs_f2b_btree_memo_get(index_oid: u32, rel_oid: u32, member: i16, key: i16) -> u32;

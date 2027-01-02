@@ -118,7 +118,7 @@ crate::scope::store::pg::pg_safe_fns! {
 }
 crate::scope::store::pg::pg_safe_fns! {
     #[inline]
-    pub(crate) sift_host_derived_is_preagg_global(index: &sift_abi::HostRel) -> bool => { { sift_preagg_index_granularity(index.as_ptr()) == SIFT_PREAGG_GLOBAL } };
+    pub(crate) sift_host_derived_is_preagg_global(index: &sift_abi::HostRel) -> bool => { { sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_backpressure(index: &sift_abi::HostRel) -> bool {

@@ -87,7 +87,7 @@ impl<'a> SourceCheck<'a> {
         // SAFETY: `new` promises that the store and its host are valid.
         Ok(guard(|| unsafe {
             self.base.store.as_ref().is_some_and(|store| (*store.host).host_kind == SIFT_F2_HOST_TABLE)
-                && sift_preagg_index_granularity(self.index.as_ptr()) == SIFT_PREAGG_GLOBAL
+                && sift_preagg_index_granularity(self.index) == SIFT_PREAGG_GLOBAL
         })?)
     }
 

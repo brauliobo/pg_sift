@@ -209,10 +209,10 @@ crate::scope::store::pg::pg_safe_fns! {
 }
 /// Whether the lookup rows that the granule was built from are the current ones. `route_changed` says whether one of
 /// them now has a map key that the granule does not list.
-pub unsafe fn sift_derived_list_refs_match(
+pub fn sift_derived_list_refs_match(
     list: &SiftDerivedListPart,
     g: u32,
-    cache: *mut sift_abi::HostLookupCache,
+    cache: &sift_abi::HostLookupCache,
     mut route_changed: Option<&mut bool>,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_LIST_REFS_MATCH);
@@ -227,7 +227,7 @@ pub unsafe fn sift_derived_list_refs_match(
             return false;
         }
         let dh = &list.hdr;
-        let dirty = sift_derived_list_dirty_view(cache, dh).as_ref();
+        let dirty = sift_derived_list_dirty_view(cache.as_ptr(), dh).as_ref();
         let Some(granule) = GranuleReads::of(list, g) else { refs_corrupt(list) };
         if granule.is_untouched(dirty) {
             return true;
@@ -235,7 +235,7 @@ pub unsafe fn sift_derived_list_refs_match(
         let only_fks = dirty.filter(|dirty| dirty.lookup_unchanged && dirty.entity_exact);
         let only_maps = dirty.filter(|dirty| dirty.entity_unchanged && dirty.lookup_exact);
         let spec_sig = sift_lookup_spec_sig(dh.lk_attr_attnum, dh.lk_key_attnum[0], dh.lk_key_attnum[1]);
-        prefetch_entities(list, &*cache, granule.refs(dh.n_out), only_fks);
+        prefetch_entities(list, cache, granule.refs(dh.n_out), only_fks);
         for row in counted_refs(granule.refs(dh.n_out)) {
             let Ok(row) = row else { refs_corrupt(list) };
             if row.keys[0].is_none() || row.keys[1].is_none() != (dh.lk_key_attnum[1] == 0) {
@@ -248,7 +248,7 @@ pub unsafe fn sift_derived_list_refs_match(
                 continue;
             }
             let mut attr: *const DerivedStrHdr = ptr::null();
-            if !sift_derived_cache_entity(cache, row.fk, (&raw mut attr).cast()) {
+            if !sift_derived_cache_entity(cache.as_ptr(), row.fk, (&raw mut attr).cast()) {
                 return false;
             }
             let mut scratch = CDerivedLookupEntry::default();
@@ -272,7 +272,7 @@ pub unsafe fn sift_derived_list_refs_match(
                     }
                     map_hash = Some(hash);
                 }
-                entry = sift_derived_cache_probe(cache, &key, &raw mut scratch);
+                entry = sift_derived_cache_probe(cache.as_ptr(), &key, &raw mut scratch);
                 if !entry.is_null() && (*entry).invalid {
                     return false;
                 }

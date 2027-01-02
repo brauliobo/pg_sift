@@ -306,10 +306,7 @@ pub fn sift_rs_preagg_v2_join<'a>(
                                 )
                             };
                             let elements = (cd[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
-                            let exempt = (crate::host::bindings().preagg.sift_preagg_cube_declared)(
-                                decl.map_or(ptr::null(), ptr::from_ref),
-                                &cd[k],
-                            );
+                            let exempt = (crate::host::bindings().preagg.sift_preagg_cube_declared)(decl, &cd[k]);
                             let csize = cd[k].cell_size() as u64;
                             let at = cells[k].len;
                             let dat = dist.len;

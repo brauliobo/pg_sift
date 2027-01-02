@@ -112,7 +112,7 @@ pub fn sift_r3_bs_preagg_begin_try(
         let extrema = guard(|| sift_col_meta_preagg_extrema(rel.as_ptr()))?;
         let mut p = *plan;
         p.extrema_counts = extrema;
-        Ok((crate::host::bindings().preagg.sift_preagg_v2_begin)(&p, pa_cap, ptr::null_mut()).cast())
+        Ok((crate::host::bindings().preagg.sift_preagg_v2_begin)(&p, pa_cap, None).cast())
     }
 }
 pub fn sift_r3_bs_preagg_add_granule_try(

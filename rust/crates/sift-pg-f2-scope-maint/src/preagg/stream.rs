@@ -53,7 +53,7 @@ impl StreamGroups<'_> {
         let most = counts.iter().copied().max().unwrap_or_default();
         // SAFETY: the build is made for these cubes and one granule, and `cx` outlives it.
         Ok(cx.guarded(|| unsafe {
-            let build = &mut *sift_preagg_v2_begin(*plan, 1, budget);
+            let build = &mut *sift_preagg_v2_begin(*plan, 1, Some(budget));
             build.member_rows = state.member_rows;
             for (k, cells) in cells.iter().enumerate() {
                 if !part_buf_append(&mut build.cells[k], cells) {

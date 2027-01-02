@@ -272,7 +272,7 @@ pub fn sift_derived_list_begin_on_view<'a>(
             }
         }
         b.budget = CPreaggBudget::capped(0);
-        b.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&definition, ng, &raw mut b.budget);
+        b.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&definition, ng, Some(&mut b.budget));
         sift_preagg_v2_stage_granules(&mut *b.pa);
         drop(_mcxt_old2);
         b
@@ -297,7 +297,7 @@ pub fn sift_derived_list_use_cubes(b: Option<&mut SiftDerivedListBuild>, pp: &CP
         }
         let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(b.cx);
         b.budget.slack = DERIVED_ROW_SLACK;
-        b.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&plan, 1, &raw mut b.budget);
+        b.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&plan, 1, Some(&mut b.budget));
         drop(_mcxt_old);
     }
 }

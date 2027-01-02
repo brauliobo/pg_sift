@@ -400,79 +400,72 @@ pub unsafe extern "C" fn sift_preagg_family_meta_decode(
         true
     }
 }
-pub unsafe fn sift_preagg_family_meta_synth(
-    pp: *const SiftPreaggPartView,
+pub fn sift_preagg_family_meta_synth(
+    pp: Option<&SiftPreaggPartView>,
     grain: u8,
     dict_domains: u16,
     predicate_hash: u64,
-    out: *mut SiftPreaggFamilyMeta,
+    out: Option<&mut SiftPreaggFamilyMeta>,
 ) {
-    unsafe {
-        if out.is_null() {
-            return;
-        }
-        *out = sift_pg_base::zero::FromZeros::new_zeroed();
-        let Some(p) = pp.as_ref() else {
-            return;
+    let Some(dst) = out else {
+        return;
+    };
+    *dst = sift_pg_base::zero::FromZeros::new_zeroed();
+    let Some(p) = pp else {
+        return;
+    };
+    let ncubes = p.hdr.ncubes;
+    if ncubes < 1 || usize::from(ncubes) > SIFT_PREAGG_MAX_CUBES {
+        return;
+    }
+    let layout = c_layout_to_rust(p.wire_layout).unwrap_or(WireLayout::Compact);
+    dst.hdr = SiftPreaggFamilyMetaHdr {
+        magic: SIFT_PAG_FAMILY_META_MAGIC,
+        version: SIFT_PAG_FAMILY_META_VERSION,
+        ncubes,
+        grain,
+        pad0: 0,
+        ncond_preds: 0,
+        flags: p.hdr.flags,
+        predicate_hash,
+        total_stream_bytes: p.sec_len,
+    };
+    for k in 0..usize::from(ncubes) {
+        let cd = &p.cube[k];
+        let next_off = if k + 1 < usize::from(ncubes) {
+            u64::from(p.cube[k + 1].gran_dir_off)
+        } else if p.hdr.dist_off > 0 {
+            p.hdr.dist_off
+        } else {
+            p.sec_len
         };
-        let ncubes = p.hdr.ncubes;
-        if ncubes < 1 || usize::from(ncubes) > SIFT_PREAGG_MAX_CUBES {
-            return;
-        }
-        let layout = c_layout_to_rust(p.wire_layout).unwrap_or(WireLayout::Compact);
-        let dst = &mut *out;
-        dst.hdr = SiftPreaggFamilyMetaHdr {
-            magic: SIFT_PAG_FAMILY_META_MAGIC,
-            version: SIFT_PAG_FAMILY_META_VERSION,
-            ncubes,
-            grain,
-            pad0: 0,
-            ncond_preds: 0,
-            flags: p.hdr.flags,
+        let stream_bytes = next_off.saturating_sub(u64::from(cd.gran_dir_off));
+        let cells_bytes = next_off.saturating_sub(cd.cells_off);
+        let wsize = cd.wire_cell_size(layout) as u64;
+        let cells = cells_bytes.checked_div(wsize).unwrap_or(0);
+        let cal_transforms = sift_preagg_cube_cal_transforms(Some(cd));
+        let state_caps = sift_preagg_cube_state_caps(Some(cd), p.hdr.flags, 0);
+        let dims_hash = sift_preagg_cube_dims_hash(Some(cd));
+        dst.cube[k] = SiftPreaggCubeMeta {
+            cube_idx: k as u8,
+            ndims: cd.ndims,
+            nmeasures: cd.nmeasures,
+            ndistinct: cd.ndistinct,
+            nsketches: cd.nsketches,
+            cube_flags: cd.flags,
+            cal_transforms,
+            dict_domains: cube_dict_domains(cd, dict_domains),
+            ncond_streams: 0,
+            state_caps,
+            dims_hash,
             predicate_hash,
-            total_stream_bytes: p.sec_len,
+            cell_count: cells,
+            stream_bytes,
+            block_count: stream_bytes.div_ceil(BLCKSZ as u64) as u32,
+            avg_cells_per_gran: if p.hdr.ngranules > 0 { cells.div_ceil(u64::from(p.hdr.ngranules)) as u32 } else { 0 },
+            elem_count: 0,
+            member_row_count: 0,
         };
-        for k in 0..usize::from(ncubes) {
-            let cd = &p.cube[k];
-            let next_off = if k + 1 < usize::from(ncubes) {
-                u64::from(p.cube[k + 1].gran_dir_off)
-            } else if p.hdr.dist_off > 0 {
-                p.hdr.dist_off
-            } else {
-                p.sec_len
-            };
-            let stream_bytes = next_off.saturating_sub(u64::from(cd.gran_dir_off));
-            let cells_bytes = next_off.saturating_sub(cd.cells_off);
-            let wsize = cd.wire_cell_size(layout) as u64;
-            let cells = cells_bytes.checked_div(wsize).unwrap_or(0);
-            let cal_transforms = sift_preagg_cube_cal_transforms(Some(cd));
-            let state_caps = sift_preagg_cube_state_caps(Some(cd), p.hdr.flags, 0);
-            let dims_hash = sift_preagg_cube_dims_hash(Some(cd));
-            dst.cube[k] = SiftPreaggCubeMeta {
-                cube_idx: k as u8,
-                ndims: cd.ndims,
-                nmeasures: cd.nmeasures,
-                ndistinct: cd.ndistinct,
-                nsketches: cd.nsketches,
-                cube_flags: cd.flags,
-                cal_transforms,
-                dict_domains: cube_dict_domains(cd, dict_domains),
-                ncond_streams: 0,
-                state_caps,
-                dims_hash,
-                predicate_hash,
-                cell_count: cells,
-                stream_bytes,
-                block_count: stream_bytes.div_ceil(BLCKSZ as u64) as u32,
-                avg_cells_per_gran: if p.hdr.ngranules > 0 {
-                    cells.div_ceil(u64::from(p.hdr.ngranules)) as u32
-                } else {
-                    0
-                },
-                elem_count: 0,
-                member_row_count: 0,
-            };
-        }
     }
 }
 pub extern "C" fn sift_preagg_family_meta_accum(

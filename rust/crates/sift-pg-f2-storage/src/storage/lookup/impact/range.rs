@@ -83,7 +83,7 @@ pub(super) fn plan_payload_range(
                     || (crate::host::bindings().preagg.sift_derived_list_refs_match)(
                         list,
                         pslot,
-                        core::ptr::from_ref(cache).cast_mut(),
+                        cache,
                         Some(&mut route_changed),
                     );
                 if list.stores_refs() {

@@ -243,7 +243,7 @@ pub(crate) fn sift_lookup_raw_begin<'a>(
             rc.dict[i] = d;
         }
         rc.budget = CPreaggBudget::capped(cap);
-        rc.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&raw const rc.raw_plan, ng, &raw mut rc.budget);
+        rc.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&rc.raw_plan, ng, Some(&mut rc.budget));
         drop(_mcxt);
         Some(rc)
     }

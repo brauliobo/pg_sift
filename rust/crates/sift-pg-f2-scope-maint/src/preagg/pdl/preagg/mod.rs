@@ -228,13 +228,10 @@ crate::scope::store::pg::pg_safe_fns! {
 }
 /* ---- C-ABI Exports & Rust-internal Bridge Helpers ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pdl_preagg_hash(
-    index: *mut sift_abi::HostRel,
-    out: *mut sift_abi::ffi::CStringInfoData,
-) {
+pub extern "C" fn sift_rs_pdl_preagg_hash(index: &sift_abi::HostRel, out: &mut sift_abi::ffi::CStringInfoData) {
     pg_call(|| {
-        let mut s = format!(" {}", preagg_index_granularity_rs(unsafe { &*index.cast::<sift_abi::HostRel>() }));
-        let opts = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>();
+        let mut s = format!(" {}", preagg_index_granularity_rs(index));
+        let opts = rel_options(index.as_ptr().cast()).cast::<CPdlPreaggIndexOptions>();
         if !opts.is_null() {
             let o = unsafe { &*opts };
             let fields = [
@@ -256,15 +253,15 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_hash(
             }
         }
         let cs = CString::new(s).unwrap_or_default();
-        sift_pdl_pg_append_string_info_string(out.cast(), cs.as_ptr().cast())
+        sift_pdl_pg_append_string_info_string(ptr::from_mut(out).cast(), cs.as_ptr().cast())
     });
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pdl_preagg_col_delta_bloom(spec: *const sift_abi::handles::SiftAggSpec) -> u64 {
-    unsafe { (*spec.cast::<CPreaggIndexSpec>()).att_bloom }
+pub extern "C" fn sift_rs_pdl_preagg_col_delta_bloom(spec: &sift_abi::handles::SiftAggSpec) -> u64 {
+    unsafe { (*ptr::from_ref(spec).cast::<CPreaggIndexSpec>()).att_bloom }
 }
-pub unsafe extern "C" fn sift_preagg_index_granularity(index: *mut sift_abi::HostRel) -> c_int {
-    preagg_index_granularity_rs(unsafe { &*index.cast::<sift_abi::HostRel>() })
+pub extern "C" fn sift_preagg_index_granularity(index: &sift_abi::HostRel) -> c_int {
+    preagg_index_granularity_rs(index)
 }
 pub(crate) fn sift_host_preagg_verdict_cert_get(
     verdict: Option<&SiftJournalVerdict>,

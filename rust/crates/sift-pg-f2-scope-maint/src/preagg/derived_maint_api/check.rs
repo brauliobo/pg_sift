@@ -261,7 +261,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         MemoryContextDelete(part_cx.cast());
         if let Some(mut base) = dv_base {
             sift_horizon_read_unguard(base.rel, base_guarded);
-            crate::preagg::pdl::derived_bind::sift_derived_base_close(&mut base, ctx.heap);
+            crate::preagg::pdl::derived_bind::sift_derived_base_close(&mut base, ctx.heap.as_ref());
         }
         let scope_base_rows = (totals.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0;
         if !ledger_totals_agree(&ledger, totals.total_rows, totals.total_bytes, scope_base_rows) {

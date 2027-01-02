@@ -38,13 +38,13 @@ rs_unsafe fn sift_f2_undecided(
 rs_unsafe fn sift_f2s_kept(store: *const crate::types::CSiftF2Store, sp: *const c_void, leaf: i32) -> bool;
 rs_unsafe fn sift_f2s_lineage_has_consumers(base: &sift_abi::HostRel) -> bool;
 rs_safe fn sift_f2s_pair_types(member: u32, key: u32) -> bool;
-c_unsafe fn sift_preagg_decl_any(decl: *const SiftPreaggDecl) -> bool;
-c_unsafe fn sift_preagg_decl_parse(
-    opt: *const c_char,
-    schema: *const crate::col::api::SiftColSchema,
+c_safe fn sift_preagg_decl_any(decl: &SiftPreaggDecl) -> bool;
+c_safe fn sift_preagg_decl_parse(
+    opt: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+    schema: Option<&crate::col::api::SiftColSchema>,
     strict: bool,
-    decl: *mut SiftPreaggDecl,
-    off: *mut bool,
+    decl: &mut SiftPreaggDecl,
+    off: &mut bool,
 ) -> *const c_char;
 rs_safe fn sift_r3_rs_num64_datum(key: i64, scale: u8) -> Result<u64, SiftError>;
 rs_unsafe fn sift_r3_rs_num64_exc_datum_inner(p: *const c_char, len: u32, cx: *mut HostMemCtx) -> Result<u64, SiftError>;

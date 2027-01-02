@@ -74,7 +74,7 @@ crate::scope::store::pg::pg_safe_fns! {
             return false;
         }
         sift_derived_ledger_read(index.as_ptr(), (&raw const meta).cast(), ledger, header_only);
-        let identity = sift_derived_identity(base, index.as_ptr());
+        let identity = sift_derived_identity(&*base, index);
         ledger.header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&identity, &ledger.header)
     })?;
     Ok(ready)

@@ -176,8 +176,13 @@ let &CubeJob { heap, index, base, spec, part, record, .. } = job;
     if let (0, Some(ledger), Some((at, old))) = (first, previous, &old) {
         let carries = unsettled && !patched && unsettled_carry_ok(ledger, part.part_gen, granule_links)?;
         // SAFETY: as above.
-        let is_current = |verdict| {
-            sift_preagg_index_source_current(index.as_ptr(), ptr::from_ref(base).cast(), old, verdict)
+        let is_current = |verdict: *mut sift_abi::handles::SiftJournalVerdict| {
+            sift_preagg_index_source_current(
+                index,
+                Some(unsafe { &*ptr::from_ref(base).cast() }),
+                old,
+                unsafe { verdict.as_mut() },
+            )
         };
         if carries && guard(|| is_current(ledger.verdict.cast()))? {
             return link_unsettled(job, ledger, *at, granule_links, build);

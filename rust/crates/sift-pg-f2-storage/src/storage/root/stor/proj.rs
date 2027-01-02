@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_rs_proj_validate(
 ) -> bool {
     unsafe {
         let base = &*base_ptr;
-        let cols = (crate::host::bindings().preagg.sift_proj_columns_of_store)(base.rel, base.store.cast());
+        let cols = (crate::host::bindings().preagg.sift_proj_columns_of_store)(&*base.rel, &*base.store.cast());
         let mut spec = <CSiftProjSpec as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_derived_proj_spec(index, base_ptr.cast(), (&raw const cols).cast(), (&raw mut spec).cast(), creating)
     }
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
 ) -> *mut c_void {
     unsafe {
         let base = &*base_ptr;
-        let cols = (crate::host::bindings().preagg.sift_proj_columns_of_store)(base.rel, base.store.cast());
+        let cols = (crate::host::bindings().preagg.sift_proj_columns_of_store)(&*base.rel, &*base.store.cast());
         let Ok(p_raw) = scope_alloc(size_of::<ProjBuildSpec>(), true)
             .map(|buf| buf.leak().as_mut_ptr().cast::<core::ffi::c_void>())
         else {
@@ -211,10 +211,10 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
         }
         {
             (crate::host::bindings().preagg.sift_proj_part_spec)(
-                base.store.cast(),
-                ptr::addr_of!((*p).spec).cast(),
-                (&raw const cols).cast(),
-                ptr::addr_of_mut!((*p).layout).cast(),
+                &*base.store.cast(),
+                &*ptr::addr_of!((*p).spec).cast(),
+                &*(&raw const cols).cast(),
+                &mut *ptr::addr_of_mut!((*p).layout).cast(),
             );
         }
         let s0 = &*base.store.cast::<sift_pg_table::types::CSiftF2Store>();

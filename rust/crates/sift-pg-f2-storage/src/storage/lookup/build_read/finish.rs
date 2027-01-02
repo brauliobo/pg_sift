@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
             ) {
                 let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cx);
                 b.budget.slack = DERIVED_ROW_SLACK;
-                b.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&plan, 1, &raw mut b.budget);
+                b.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&plan, 1, Some(&mut b.budget));
                 drop(_cx_mcxt);
             }
         }

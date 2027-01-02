@@ -29,7 +29,7 @@ impl RowFilter<'_> {
     // SAFETY: the caller upholds the same contract.
             let cx = { McxtRef::from_raw(ptr::null_mut()) };
             // SAFETY: as above.
-            let predicate = cx.alloc(guard(|| { sift_derived_predicate_begin(heap, spec.predicate) })?)?;
+            let predicate = cx.alloc(guard(|| { sift_derived_predicate_begin(&*heap, sift_pg_base::pg::borrow::PgRef::from_raw(spec.predicate)) })?)?;
             let (dv, cd_map, local_dicts) = (ptr::null(), ptr::null_mut(), ptr::null_mut());
             let input = CPreaggPartInput { base, part, remap, predicate, dv, cd_map, local_dicts };
             let wanted_slice = cx.alloc_zeroed_slice(spec.plan.ncols.max(1) as usize)?;

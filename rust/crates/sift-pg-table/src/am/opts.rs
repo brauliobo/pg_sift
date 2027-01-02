@@ -232,7 +232,13 @@ pub unsafe extern "C" fn sift_tbl_f2_option_check_set(
                 7 => {
                     let st = store_open_impl(rel)?.as_ptr();
                     let mut decl: SiftPreaggDecl = FromZeros::new_zeroed();
-                    why = sift_preagg_decl_parse(value.as_ptr(), (*st).schema.cast(), true, &mut decl, &mut false);
+                    why = sift_preagg_decl_parse(
+                        sift_pg_base::pg::borrow::PgRef::from_raw(value.as_ptr().cast_mut()),
+                        (*st).schema.cast::<crate::col::api::SiftColSchema>().as_ref(),
+                        true,
+                        &mut decl,
+                        &mut false,
+                    );
                 }
                 8 => {
                     sift_rs_f2_kll_validate(Some(value))?;

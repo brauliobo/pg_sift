@@ -1,37 +1,31 @@
 use crate::preagg::pdl::derived_bind::*;
-pub unsafe extern "C" fn sift_derived_base_close(base: *mut CDerivedBase, heap: *mut sift_abi::HostRel) {
-    pg_call(|| derived_base_close_rs(unsafe { &mut *base }, heap));
+pub extern "C" fn sift_derived_base_close(base: &mut CDerivedBase, heap: Option<&sift_abi::HostRel>) {
+    pg_call(|| derived_base_close_rs(base, heap.map_or(ptr::null_mut(), |r| r.as_ptr())));
 }
-pub unsafe extern "C" fn sift_derived_identity(
-    base: *const CDerivedBase,
-    index: *mut sift_abi::HostRel,
-) -> SiftDerivedLinkHeader {
-    unsafe {
-        pg_call_val(|| {
-            let ops = derived_ops_rs(index.cast::<sift_abi::HostRel>().as_ref())?;
-            let sh = sift_pdl_pg_describe_columns(index.cast(), ptr::from_ref(ops).cast())?;
-            let mut h = SiftDerivedLinkHeader {
-                spec_hash: sh as u32,
-                link_mode: PDL_DERIVED_PART_1TO1,
-                ..SiftDerivedLinkHeader::default()
-            };
-            if derived_kind_rs(rel_am(index.cast())) == PDL_AM_PREAGG
-                && (preagg_index_granularity_rs(&*index.cast::<sift_abi::HostRel>()) == PDL_PREAGG_GRANULE
-                    || !list_lookup_option_ptr(&*index.cast::<sift_abi::HostRel>()).is_null()
-                    || preagg_index_uses_part_partials_rs(base.as_ref(), &*index)?)
-            {
-                h.link_mode = PDL_DERIVED_GRANULE_LINKS;
-            }
-            let base = &*base;
-            let brel = base.rel;
-            if !brel.is_null() {
-                h.base_relnumber = sift_pdl_rel_number(brel.cast());
-                h.base_spc_oid = sift_pdl_tablespace(brel.cast());
-                h.base_schema_hash = sift_pdl_schema_hash(base.store.cast());
-            }
-            Ok(h)
-        })
-    }
+pub extern "C" fn sift_derived_identity(base: &CDerivedBase, index: &sift_abi::HostRel) -> SiftDerivedLinkHeader {
+    pg_call_val(|| {
+        let ops = derived_ops_rs(Some(index))?;
+        let sh = sift_pdl_pg_describe_columns(index.as_ptr().cast(), ptr::from_ref(ops).cast())?;
+        let mut h = SiftDerivedLinkHeader {
+            spec_hash: sh as u32,
+            link_mode: PDL_DERIVED_PART_1TO1,
+            ..SiftDerivedLinkHeader::default()
+        };
+        if derived_kind_rs(rel_am(index.as_ptr().cast())) == PDL_AM_PREAGG
+            && (preagg_index_granularity_rs(index) == PDL_PREAGG_GRANULE
+                || !list_lookup_option_ptr(index).is_null()
+                || preagg_index_uses_part_partials_rs(Some(base), index)?)
+        {
+            h.link_mode = PDL_DERIVED_GRANULE_LINKS;
+        }
+        let brel = base.rel;
+        if !brel.is_null() {
+            h.base_relnumber = sift_pdl_rel_number(brel.cast());
+            h.base_spc_oid = sift_pdl_tablespace(brel.cast());
+            h.base_schema_hash = sift_pdl_schema_hash(base.store.cast());
+        }
+        Ok(h)
+    })
 }
 pub extern "C" fn sift_derived_set_options(
     index: &sift_abi::HostRel,

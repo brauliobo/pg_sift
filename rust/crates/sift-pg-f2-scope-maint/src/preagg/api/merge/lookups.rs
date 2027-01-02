@@ -190,7 +190,7 @@ impl<'a> LookupCheck<'a> {
                 return Ok(LookupState::Current);
             }
             let mut route_changed = false;
-            let same = sift_derived_list_refs_match(&*list, slot, cache, Some(&mut route_changed));
+            let same = sift_derived_list_refs_match(&*list, slot, &*cache, Some(&mut route_changed));
             sift_host_lookup_cache_reset_scratch(cache);
             Ok(match (same, route_changed) {
                 (true, false) => current(true),

@@ -348,13 +348,13 @@ pub(crate) fn sift_derived_ledger_write_below(
     }
     sift_host_derived_ledger_write_below_pg(index, ledger, previous, parts, below, reuse_syn);
 }
-pub unsafe extern "C" fn sift_derived_ledger_write(
-    index: *mut sift_abi::HostRel,
-    ledger: *const SiftDerivedLedger,
-    previous: *const SiftDerivedLedger,
+pub extern "C" fn sift_derived_ledger_write(
+    index: &sift_abi::HostRel,
+    ledger: &SiftDerivedLedger,
+    previous: Option<&SiftDerivedLedger>,
     parts: &mut UncommittedGuard,
 ) {
-    unsafe { sift_derived_ledger_write_below(&*index, &*ledger, previous.as_ref(), parts, INVALID_BLOCK_NUMBER) };
+    sift_derived_ledger_write_below(index, ledger, previous, parts, INVALID_BLOCK_NUMBER);
 }
 pub(crate) unsafe fn sift_derived_dir_write(
     index: *mut sift_abi::HostRel,

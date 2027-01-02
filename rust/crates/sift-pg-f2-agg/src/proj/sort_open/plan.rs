@@ -254,7 +254,7 @@ impl SortPlanCtx<'_> {
             if self.store.is_null() {
                 return Ok(false);
             }
-            let cols_raw = sift_proj_columns_of_store(self.owner.cast(), self.store.cast());
+            let cols_raw = sift_proj_columns_of_store(&*self.owner.cast(), &*self.store.cast());
             self.cols = CSiftProjColumns { n: cols_raw.n, col: cols_raw.col.cast() };
             self.limit = if unbounded { -1 } else { limit_rows(self.root)? };
             let derived = rel_info(self.derived.cast::<sift_abi::HostRel>().as_ref(), false)?.oid;

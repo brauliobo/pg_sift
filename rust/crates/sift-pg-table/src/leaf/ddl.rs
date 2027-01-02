@@ -193,7 +193,13 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
         crate::host::sift_r3_rs_store_hydrate_inner(rel, ptr::from_mut(st).cast())?;
         let pd = cx.alloc_zeroed_slice::<u8>(1024)?.as_mut_ptr();
         let mut off = false;
-        let bad = sift_preagg_decl_parse(st.opts.preagg, st.schema.cast(), false, pd.cast(), &mut off);
+        let bad = sift_preagg_decl_parse(
+            sift_pg_base::pg::borrow::PgRef::from_raw(st.opts.preagg),
+            st.schema.cast::<crate::col::api::SiftColSchema>().as_ref(),
+            false,
+            &mut *pd.cast(),
+            &mut off,
+        );
         if !bad.is_null() {
             let (rname, bmsg) = (cstr_str(sift_r3_host_rel_name(rel.as_ptr())), cstr_str(bad));
             return Err(raise_pg_err(
@@ -204,7 +210,7 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
             ));
         }
         st.spec.preagg = !off;
-        st.spec.preagg_decl = if sift_preagg_decl_any(pd.cast()) { pd.cast() } else { ptr::null_mut() };
+        st.spec.preagg_decl = if sift_preagg_decl_any(&*pd.cast()) { pd.cast() } else { ptr::null_mut() };
         def_attach_scan_try(rel, st)?;
         sift_part_spec_stamp(ptr::from_mut(&mut st.spec).cast());
         crate::leaf::dispatch::define_index_attrs(rel, st)?;

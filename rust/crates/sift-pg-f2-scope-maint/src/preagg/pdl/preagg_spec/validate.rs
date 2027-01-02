@@ -28,7 +28,7 @@ pub(super) fn preagg_spec(
         d.paths.measures = d.measures.as_ptr();
         d.paths.dims = d.dims.as_ptr();
         let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
-        if !sift_derived_predicate_ok(pr.cast(), true) {
+        if !sift_derived_predicate_ok(sift_pg_base::pg::borrow::PgRef::from_raw(pr.cast()), true) {
             return Ok(Some("A preaggregate predicate must use immutable, leakproof built-in functions.".to_owned()));
         }
         let mut paths = <CPdlPaths as FromZeros>::new_zeroed();
@@ -203,10 +203,8 @@ pub(super) fn preagg_spec(
             &*((&raw const d.paths).cast()),
             &*((&raw const paths).cast()),
             measures.is_some(),
-            include_leaves.as_ptr(),
-            ninclude as i32,
-            elem_dims.as_ptr(),
-            nelem_dims as i32,
+            &include_leaves[..ninclude],
+            &elem_dims[..nelem_dims],
         );
         if !fin_why.is_null() {
             return Ok(Some(cstr_to_str(fin_why).to_owned()));
@@ -257,10 +255,10 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) preagg_index_uses_part_partials_rs(base: Option<&CDerivedBase>, index: &sift_abi::HostRel,) -> Result<bool, SiftError> => { { let index = index.as_ptr(); if preagg_index_granularity_rs(&*index.cast::<sift_abi::HostRel>()) != PDL_PREAGG_PART { return Ok(false); } if base.is_some_and(|base| !base.rel.is_null() && rel_kind(base.rel.cast()) == PDL_RELKIND_RELATION) { return Ok(true); } let Some(opt) = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>().as_ref() else { return Ok(false); }; let mut d = PreaggDecl::default(); if read_decl(Some(opt), &mut d)?.is_some() { return Ok(false); } if !d.paths.list_lookup.is_null() || (!d.paths.unnest.is_null() && (!d.paths.element_enum.is_null() || d.paths.per_fact)) { return Ok(true); } for m in 0..(d.paths.nmeasures as usize) { if d.measures[m].func == SPM_MIN || d.measures[m].func == SPM_MAX { return Ok(true); } } Ok(false) } };
 }
 /* ---- C-ABI Exports ---- */
-pub unsafe extern "C" fn sift_preagg_validate_measures(value: *const c_char) {
+pub extern "C" fn sift_preagg_validate_measures(value: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) {
     pg_call(|| {
         let mut decl = PreaggDecl::default();
-        if !read_measures(&mut decl, unsafe { opt_c_str(value) })? {
+        if !read_measures(&mut decl, unsafe { opt_c_str(value.map_or(ptr::null(), |p| p.as_ptr().cast_const())) })? {
             ereport_err(
                 PDL_ERR_INVALID_PARAM,
                 "invalid preaggregate measures",
@@ -271,33 +269,33 @@ pub unsafe extern "C" fn sift_preagg_validate_measures(value: *const c_char) {
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_preagg_validate_dims(value: *const c_char) {
+pub extern "C" fn sift_preagg_validate_dims(value: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) {
     pg_call(|| {
-        let _ = dimension_names(unsafe { opt_c_str(value) })?;
+        let _ = dimension_names(unsafe { opt_c_str(value.map_or(ptr::null(), |p| p.as_ptr().cast_const())) })?;
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_preagg_validate_unnest(value: *const c_char) {
-    if !value.is_null() && unsafe { cstr_to_str(value) }.trim().is_empty() {
+pub extern "C" fn sift_preagg_validate_unnest(value: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) {
+    if let Some(value) = value
+        && unsafe { cstr_to_str(value.as_ptr().cast_const()) }.trim().is_empty()
+    {
         pg_call(|| ereport_err(PDL_ERR_INVALID_PARAM, "empty preaggregate unnest path", None, None));
     }
 }
-pub unsafe extern "C" fn sift_preagg_validate_grouping_sets(value: *const c_char) {
-    unsafe {
-        if value.is_null() {
-            return;
-        }
-        pg_call(|| {
-            if let Err(why) = parse_grouping_sets(sift_pg_base::guard::cstr_or_empty(value)) {
-                ereport_err(PDL_ERR_INVALID_PARAM, "invalid preaggregate grouping_sets", Some(&why), None)?;
-            }
-            Ok(())
-        });
-    }
-}
-pub unsafe extern "C" fn sift_preagg_validate_sketches(value: *const c_char) {
+pub extern "C" fn sift_preagg_validate_grouping_sets(value: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) {
+    let Some(value) = value else { return };
     pg_call(|| {
-        let items = option_items(unsafe { opt_c_str(value) })?;
+        if let Err(why) =
+            parse_grouping_sets(unsafe { sift_pg_base::guard::cstr_or_empty(value.as_ptr().cast_const()) })
+        {
+            ereport_err(PDL_ERR_INVALID_PARAM, "invalid preaggregate grouping_sets", Some(&why), None)?;
+        }
+        Ok(())
+    });
+}
+pub extern "C" fn sift_preagg_validate_sketches(value: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) {
+    pg_call(|| {
+        let items = option_items(unsafe { opt_c_str(value.map_or(ptr::null(), |p| p.as_ptr().cast_const())) })?;
         let it = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(items.as_ptr().cast()) };
         let n = it.len();
         for item in it {
@@ -314,29 +312,29 @@ pub unsafe extern "C" fn sift_preagg_validate_sketches(value: *const c_char) {
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_preagg_index_base_error(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const CDerivedBase,
+pub extern "C" fn sift_preagg_index_base_error(
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
+    base: &CDerivedBase,
 ) -> *const c_char {
     pg_call_val(|| {
         let mut spec = <CPreaggIndexSpec as FromZeros>::new_zeroed();
-        match preagg_spec(unsafe { &*heap }, unsafe { &*index }, unsafe { &*base }, &mut spec)? {
+        match preagg_spec(heap, index, base, &mut spec)? {
             Some(why) => Ok(pstrdup_str(&why)?.cast_const()),
             None => Ok(ptr::null()),
         }
     })
 }
-pub unsafe extern "C" fn sift_preagg_index_prepare(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const CDerivedBase,
+pub extern "C" fn sift_preagg_index_prepare(
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
+    base: &CDerivedBase,
     creating: bool,
 ) -> *mut c_void {
     unsafe {
         pg_call_val(|| {
             let s = palloc_pg(size_of::<CPreaggIndexSpec>(), true)?.cast::<CPreaggIndexSpec>();
-            if let Some(why) = preagg_spec(&*heap, &*index, &*base, &mut *s)? {
+            if let Some(why) = preagg_spec(heap, index, base, &mut *s)? {
                 if creating {
                     ereport_err(PDL_ERR_INVALID_OBJ_DEF, "unsupported sift_preagg index definition", Some(&why), None)?;
                 }
@@ -345,13 +343,8 @@ pub unsafe extern "C" fn sift_preagg_index_prepare(
             if creating && !sift_pg_sys::pg::IsInParallelMode() {
                 sift_list_lookup_ddl(&(*s).lookup);
             }
-            let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
-            sift_rs_preagg_spec_prepare_finish(
-                s,
-                base,
-                preagg_index_granularity_rs(&*index.cast::<sift_abi::HostRel>()),
-                pr.cast(),
-            );
+            let pr = sift_pdl_pg_relation_get_index_predicate(index.as_ptr().cast())?;
+            sift_rs_preagg_spec_prepare_finish(s, base, preagg_index_granularity_rs(index), pr.cast());
             Ok(s.cast())
         })
     }

@@ -117,7 +117,10 @@ fn part_promos(
             let dict = dicts.get(c).copied().flatten().as_ptr();
             if let Some(encoder) = dict.as_ref() {
                 let skip_dist = encoder.n <= SIFT_PAG_DIST_BM_BITS as u32
-                    && (crate::host::bindings().preagg.sift_preagg_decl_distinct)(decl.cast(), c as i32);
+                    && (crate::host::bindings().preagg.sift_preagg_decl_distinct)(
+                        decl.cast::<sift_pg_table::types::SiftPreaggDecl>().as_ref(),
+                        c as i32,
+                    );
                 let skip_dim = (crate::host::bindings().preagg.sift_preagg_decl_dim)(decl.cast(), c as i32);
                 let skip_index = crate::f2::storage::part::skip_build::needs_dict_bitset(
                     (!rows.skip_decl.is_null()).then(|| &*rows.skip_decl.add(c)),

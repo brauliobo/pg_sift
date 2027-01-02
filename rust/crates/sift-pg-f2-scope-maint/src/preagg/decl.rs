@@ -107,82 +107,71 @@ fn copy_slice_to_arr(src: &[i32], dst: &mut [c_int], count_out: &mut c_int) {
     dst[..n].copy_from_slice(&src[..n]);
     *count_out = n as i32;
 }
-pub unsafe extern "C" fn sift_preagg_decl_disabled(opt: *const c_char) -> bool {
-    if opt.is_null() {
-        return false;
-    }
-    decl_disabled(unsafe { cstr_bytes(opt) })
+pub extern "C" fn sift_preagg_decl_disabled(opt: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> bool {
+    opt.is_some_and(|p| decl_disabled(unsafe { cstr_bytes(p.as_ptr().cast_const()) }))
 }
-pub unsafe extern "C" fn sift_preagg_decl_parse(
-    opt: *const c_char,
-    schema: *const SiftColSchema,
+pub extern "C" fn sift_preagg_decl_parse(
+    opt: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+    schema: Option<&SiftColSchema>,
     strict: bool,
-    decl: *mut SiftPreaggDecl,
-    off: *mut bool,
+    decl: &mut SiftPreaggDecl,
+    off: &mut bool,
 ) -> *const c_char {
-    unsafe {
-        let (bytes, safe_schema, limits) = {
-            *decl = sift_pg_base::zero::FromZeros::new_zeroed();
-            *off = false;
-            let b = cstr_bytes(opt);
-            let sc = c_schema_to_safe(schema.as_ref());
-            let lim = DeclLimits {
-                max_dims: sift_f2c_limit_preagg_dims().max(0) as usize,
-                max_meas: sift_f2c_limit_preagg_meas().max(0) as usize,
-                max_rleaves: sift_f2c_limit_preagg_rleaves().max(0) as usize,
-            };
-            (b, sc, lim)
-        };
-        match parse_decl(bytes, safe_schema.as_ref(), strict, limits) {
-            Ok((parsed, is_off)) => {
-                let (d, o) = (&mut *decl, &mut *off);
-                *o = is_off;
-                copy_slice_to_arr(&parsed.dims, &mut d.dim, &mut d.ndims);
-                copy_slice_to_arr(&parsed.meas, &mut d.meas, &mut d.nmeas);
-                copy_slice_to_arr(&parsed.dist, &mut d.dist, &mut d.ndist);
-                copy_slice_to_arr(&parsed.rdims, &mut d.rdim, &mut d.nrdims);
-                copy_slice_to_arr(&parsed.rmeas, &mut d.rmeas, &mut d.nrmeas);
-                ptr::null()
-            }
-            Err(msg) => host_alloc_cstr(&msg),
-        }
-    }
-}
-crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_preagg_bucket_check(d: *const SiftColDef, name: *const c_char, cut: *const f64,) -> *const c_char => { let (col, nm, cuts) = { (c_col_to_safe(&*d), cstr_str(name), [*cut, *cut.add(1)]) }; match bucket_check(&col, nm, cuts) { Ok(()) => ptr::null(), Err(e) => host_alloc_cstr(&e.to_string()), } };
-}
-pub unsafe extern "C" fn sift_preagg_buckets_parse(
-    opt: *const c_char,
-    schema: *const SiftColSchema,
-    strict: bool,
-    decl: *mut SiftPreaggDecl,
-) -> *const c_char {
-    let (decl_ref, bytes, safe_schema, max_rl) = unsafe {
-        let d = &mut *decl;
-        d.nbuckets = 0;
-        if opt.is_null() {
-            return ptr::null();
-        }
-        (d, cstr_bytes(opt), c_schema_to_safe(schema.as_ref()), sift_f2c_limit_preagg_rleaves().max(0) as usize)
+    *decl = sift_pg_base::zero::FromZeros::new_zeroed();
+    *off = false;
+    let bytes = opt.map_or(&[][..], |p| unsafe { cstr_bytes(p.as_ptr().cast_const()) });
+    let safe_schema = c_schema_to_safe(schema);
+    let limits = DeclLimits {
+        max_dims: sift_f2c_limit_preagg_dims().max(0) as usize,
+        max_meas: sift_f2c_limit_preagg_meas().max(0) as usize,
+        max_rleaves: sift_f2c_limit_preagg_rleaves().max(0) as usize,
     };
-    match parse_buckets(bytes, safe_schema.as_ref(), strict, max_rl) {
-        Ok((bleaf, bcut)) => {
-            let n = bleaf.len().min(SIFT_PREAGG_MAX_RLEAVES);
-            decl_ref.bleaf[..n].copy_from_slice(&bleaf[..n]);
-            decl_ref.bcut[..n].copy_from_slice(&bcut[..n]);
-            decl_ref.nbuckets = n as i32;
+    match parse_decl(bytes, safe_schema.as_ref(), strict, limits) {
+        Ok((parsed, is_off)) => {
+            *off = is_off;
+            copy_slice_to_arr(&parsed.dims, &mut decl.dim, &mut decl.ndims);
+            copy_slice_to_arr(&parsed.meas, &mut decl.meas, &mut decl.nmeas);
+            copy_slice_to_arr(&parsed.dist, &mut decl.dist, &mut decl.ndist);
+            copy_slice_to_arr(&parsed.rdims, &mut decl.rdim, &mut decl.nrdims);
+            copy_slice_to_arr(&parsed.rmeas, &mut decl.rmeas, &mut decl.nrmeas);
             ptr::null()
         }
         Err(msg) => host_alloc_cstr(&msg),
     }
 }
-pub unsafe extern "C" fn sift_preagg_decl_any(decl: *const SiftPreaggDecl) -> bool {
-    let d = unsafe { &*decl };
-    d.ndims > 0 || d.ndist > 0 || d.nrdims > 0 || d.nbuckets > 0
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_preagg_bucket_check(d: *const SiftColDef, name: *const c_char, cut: *const f64,) -> *const c_char => { let (col, nm, cuts) = { (c_col_to_safe(&*d), cstr_str(name), [*cut, *cut.add(1)]) }; match bucket_check(&col, nm, cuts) { Ok(()) => ptr::null(), Err(e) => host_alloc_cstr(&e.to_string()), } };
+}
+pub extern "C" fn sift_preagg_buckets_parse(
+    opt: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+    schema: Option<&SiftColSchema>,
+    strict: bool,
+    decl: &mut SiftPreaggDecl,
+) -> *const c_char {
+    decl.nbuckets = 0;
+    let Some(opt) = opt else {
+        return ptr::null();
+    };
+    let bytes = unsafe { cstr_bytes(opt.as_ptr().cast_const()) };
+    let safe_schema = c_schema_to_safe(schema);
+    let max_rl = sift_f2c_limit_preagg_rleaves().max(0) as usize;
+    match parse_buckets(bytes, safe_schema.as_ref(), strict, max_rl) {
+        Ok((bleaf, bcut)) => {
+            let n = bleaf.len().min(SIFT_PREAGG_MAX_RLEAVES);
+            decl.bleaf[..n].copy_from_slice(&bleaf[..n]);
+            decl.bcut[..n].copy_from_slice(&bcut[..n]);
+            decl.nbuckets = n as i32;
+            ptr::null()
+        }
+        Err(msg) => host_alloc_cstr(&msg),
+    }
+}
+pub extern "C" fn sift_preagg_decl_any(decl: &SiftPreaggDecl) -> bool {
+    decl.ndims > 0 || decl.ndist > 0 || decl.nrdims > 0 || decl.nbuckets > 0
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_preagg_decl_distinct(decl: *const SiftPreaggDecl, leaf: c_int) -> bool {
-    let Some(d) = (unsafe { decl.as_ref() }) else {
+pub extern "C" fn sift_preagg_decl_distinct(decl: Option<&SiftPreaggDecl>, leaf: c_int) -> bool {
+    let Some(d) = decl else {
         return false;
     };
     let n = (d.ndist.max(0) as usize).min(d.dist.len());
@@ -191,13 +180,11 @@ pub unsafe extern "C" fn sift_preagg_decl_distinct(decl: *const SiftPreaggDecl, 
 crate::scope::store::pg::pg_safe_fns! {
     pub sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf: c_int) -> bool => { let Some(d) = ({ decl.as_ref() }) else { return false; }; let nd = (d.ndims.max(0) as usize).min(d.dim.len()); let nr = (d.nrdims.max(0) as usize).min(d.rdim.len()); d.dim[..nd].contains(&leaf) || d.rdim[..nr].contains(&leaf) };
 }
-pub unsafe extern "C" fn sift_preagg_cube_declared(decl: *const SiftPreaggDecl, cd: *const SiftPreaggCubeDesc) -> bool {
-    unsafe {
-        let (Some(d), c) = (decl.as_ref(), &*cd) else {
-            return false;
-        };
-        let nr = (d.nrdims.max(0) as usize).min(d.rdim.len());
-        let nd = usize::from(c.ndims).min(c.dim_leaf.len());
-        is_cube_declared(d.ndims, d.ndist, &d.rdim[..nr], d.nbuckets, c.flags, c.bin_meas, &c.dim_leaf[..nd])
-    }
+pub extern "C" fn sift_preagg_cube_declared(decl: Option<&SiftPreaggDecl>, cd: &SiftPreaggCubeDesc) -> bool {
+    let Some(d) = decl else {
+        return false;
+    };
+    let nr = (d.nrdims.max(0) as usize).min(d.rdim.len());
+    let nd = usize::from(cd.ndims).min(cd.dim_leaf.len());
+    is_cube_declared(d.ndims, d.ndist, &d.rdim[..nr], d.nbuckets, cd.flags, cd.bin_meas, &cd.dim_leaf[..nd])
 }

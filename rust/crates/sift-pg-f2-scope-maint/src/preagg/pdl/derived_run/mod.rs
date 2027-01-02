@@ -92,9 +92,9 @@ pub unsafe extern "C" fn sift_derived_scalar_datum(
         Ok(a)
     })
 }
-pub unsafe extern "C" fn sift_derived_predicate_begin(
-    heap: *mut sift_abi::HostRel,
-    quals: *mut sift_abi::PgList,
+pub extern "C" fn sift_derived_predicate_begin(
+    heap: &sift_abi::HostRel,
+    quals: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgList>>,
 ) -> CDerivedPredicate {
     let mut p = CDerivedPredicate {
         estate: ptr::null_mut(),
@@ -103,27 +103,45 @@ pub unsafe extern "C" fn sift_derived_predicate_begin(
         slot: ptr::null_mut(),
         attrs: ptr::null_mut(),
     };
-    pg_call(|| sift_pdl_pg_predicate_init(heap.cast(), quals.cast(), (&raw mut p).cast()));
+    pg_call(|| {
+        sift_pdl_pg_predicate_init(
+            heap.as_ptr().cast(),
+            quals.map_or(ptr::null_mut(), |q| q.as_ptr()).cast(),
+            (&raw mut p).cast(),
+        )
+    });
     p
 }
-pub unsafe extern "C" fn sift_derived_predicate_pass(
-    p: *const CDerivedPredicate,
-    base: *const CDerivedBase,
-    rows: *const sift_abi::HostRowBuf,
+pub extern "C" fn sift_derived_predicate_pass(
+    p: &CDerivedPredicate,
+    base: &CDerivedBase,
+    rows: &sift_abi::HostRowBuf,
     r: c_int,
-    unknown: *mut bool,
+    unknown: &mut bool,
 ) -> bool {
-    if unsafe { (*p).qual }.is_null() {
+    if p.qual.is_null() {
         return true;
     }
     pg_call_val(|| {
-        let a = sift_pdl_pg_predicate_eval(i64::from(r), p.cast(), base.cast(), rows.cast(), unknown.cast())?;
+        let a = sift_pdl_pg_predicate_eval(
+            i64::from(r),
+            ptr::from_ref(p).cast(),
+            ptr::from_ref(base).cast(),
+            ptr::from_ref(rows).cast(),
+            ptr::from_mut(unknown).cast(),
+        )?;
         Ok(a != 0)
     })
 }
-pub unsafe extern "C" fn sift_derived_predicate_ok(predicate: *mut sift_abi::PgList, require_leakproof: bool) -> bool {
+pub extern "C" fn sift_derived_predicate_ok(
+    predicate: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgList>>,
+    require_leakproof: bool,
+) -> bool {
     pg_call_val(|| {
-        let a = sift_pdl_pg_pdl_bad_pred_walk(predicate.cast(), u64::from(require_leakproof))?;
+        let a = sift_pdl_pg_pdl_bad_pred_walk(
+            predicate.map_or(ptr::null_mut(), |p| p.as_ptr()).cast(),
+            u64::from(require_leakproof),
+        )?;
         Ok(a != 0)
     })
 }

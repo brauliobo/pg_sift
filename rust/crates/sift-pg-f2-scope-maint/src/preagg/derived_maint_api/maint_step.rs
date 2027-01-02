@@ -164,23 +164,21 @@ fn derived_needs_refresh_impl(index: &sift_abi::HostRel, heap: &sift_abi::HostRe
     }
 }
 pub unsafe extern "C" fn sift_derived_wants_restart(index: *mut sift_abi::HostRel) -> bool {
-    unsafe {
-        let index = &*index;
-        crate::pg_result_val(Some(index), || {
-            let oid = sift_host_derived_index_heap_oid(index);
-            let mut heap_lock = InputLocks::default();
-            if !heap_lock.add(oid)? {
-                return Ok(false);
-            }
-            let Some(heap) = OpenRel::existing(oid, LockMode::NO_LOCK)? else {
-                return Ok(false);
-            };
-            let Some(_inputs) = InputLocks::of_derived(&heap, index)? else {
-                return Ok(false);
-            };
-            Ok(derived_needs_refresh_impl(index, &heap, true))
-        })
-    }
+    let index = unsafe { &*index };
+    crate::pg_result_val(Some(index), || {
+        let oid = sift_host_derived_index_heap_oid(index);
+        let mut heap_lock = InputLocks::default();
+        if !heap_lock.add(oid)? {
+            return Ok(false);
+        }
+        let Some(heap) = OpenRel::existing(oid, LockMode::NO_LOCK)? else {
+            return Ok(false);
+        };
+        let Some(_inputs) = InputLocks::of_derived(&heap, index)? else {
+            return Ok(false);
+        };
+        Ok(derived_needs_refresh_impl(index, &heap, true))
+    })
 }
 pub(crate) fn sift_derived_needs_refresh(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> bool {
     derived_needs_refresh_impl(index, heap, false)
@@ -322,23 +320,20 @@ fn derived_step_impl(indexoid: u32, mut res: Option<&mut CManifestMaintainResult
 pub extern "C" fn sift_derived_step(indexoid: u32) -> c_int {
     derived_step_impl(indexoid, None)
 }
-pub unsafe extern "C" fn sift_derived_maintain(indexoid: u32, res: *mut CManifestMaintainResult) {
-    unsafe {
-        let heap = sift_host_derived_maintain_open(indexoid);
-        let mut blocks_before = i64::from(INVALID_BLOCK_NUMBER);
-        loop {
-            sift_host_derived_check_interrupts();
-            (*res).step = (derived_step_impl(indexoid, res.as_mut())) as u32;
-            if blocks_before == i64::from(INVALID_BLOCK_NUMBER) {
-                blocks_before = (*res).blocks_before;
-            }
-            if (*res).step != SIFT_MSTEP_MORE as u32 || sift_maint_step_active() {
-                break;
-            }
+pub extern "C" fn sift_derived_maintain(indexoid: u32, res: &mut CManifestMaintainResult) {
+    let heap = sift_host_derived_maintain_open(indexoid);
+    let mut blocks_before = i64::from(INVALID_BLOCK_NUMBER);
+    loop {
+        sift_host_derived_check_interrupts();
+        res.step = derived_step_impl(indexoid, Some(res)) as u32;
+        if blocks_before == i64::from(INVALID_BLOCK_NUMBER) {
+            blocks_before = res.blocks_before;
         }
-        let res_ref = &mut *res;
-        res_ref.blocks_before = blocks_before;
-        res_ref.busy = res_ref.step == SIFT_MSTEP_BUSY as u32;
-        sift_host_derived_maintain_close(heap.cast::<sift_abi::HostRel>().as_ref());
+        if res.step != SIFT_MSTEP_MORE as u32 || sift_maint_step_active() {
+            break;
+        }
     }
+    res.blocks_before = blocks_before;
+    res.busy = res.step == SIFT_MSTEP_BUSY as u32;
+    sift_host_derived_maintain_close(unsafe { heap.cast::<sift_abi::HostRel>().as_ref() });
 }

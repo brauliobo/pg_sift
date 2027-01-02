@@ -127,11 +127,11 @@ pub(crate) fn sift_host_derived_base_has_rel(base: Option<&CDerivedBase>) -> boo
 }
 crate::scope::store::pg::pg_safe_fns! {
     #[inline]
-    pub(crate) sift_host_derived_identity(base: &CDerivedBase, index: Option<&sift_abi::HostRel>, out: &mut SiftDerivedLinkHeader,) => { { *out = sift_derived_identity(base, index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())) } };
+    pub(crate) sift_host_derived_identity(base: &CDerivedBase, index: Option<&sift_abi::HostRel>, out: &mut SiftDerivedLinkHeader,) => { { if let Some(index) = index { *out = sift_derived_identity(base, index); } } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     #[inline]
-    pub(crate) sift_host_derived_bind_cleanup(heap: &sift_abi::HostRel, base_buf: &mut CDerivedBase) => { { sift_derived_base_close(base_buf, heap.as_ptr()); let b = &*base_buf; sift_pg_base::guard::free_opt(b.leaf); bms_free(b.required.cast()); } };
+    pub(crate) sift_host_derived_bind_cleanup(heap: &sift_abi::HostRel, base_buf: &mut CDerivedBase) => { { sift_derived_base_close(base_buf, Some(heap)); let b = &*base_buf; sift_pg_base::guard::free_opt(b.leaf); bms_free(b.required.cast()); } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_maint_budget_div(div: c_int) -> usize {

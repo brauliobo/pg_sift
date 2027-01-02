@@ -147,7 +147,15 @@ pub fn sift_r3_opt_check_syntax_try(validator_id: c_int, text: Option<&CStr>) ->
             3 => {
                 let mut decl = <SiftPreaggDecl as FromZeros>::new_zeroed();
                 let mut off = false;
-                if !sift_preagg_decl_parse(v, ptr::null(), false, &mut decl, &mut off).is_null() {
+                if !sift_preagg_decl_parse(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(v.cast_mut()),
+                    None,
+                    false,
+                    &mut decl,
+                    &mut off,
+                )
+                .is_null()
+                {
                     e = syntax(sift_cpagg_syntax(sift_pg_base::guard::opt_cstr(v)))?;
                 }
             }
@@ -194,7 +202,12 @@ pub fn sift_r3_opt_check_syntax_try(validator_id: c_int, text: Option<&CStr>) ->
             16 => e = sift_epoch_parse(v, ptr::null_mut(), ptr::null_mut()),
             17 => {
                 let mut decl = <SiftPreaggDecl as FromZeros>::new_zeroed();
-                e = sift_preagg_buckets_parse(v, ptr::null(), false, &mut decl);
+                e = sift_preagg_buckets_parse(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(v.cast_mut()),
+                    None,
+                    false,
+                    &mut decl,
+                );
             }
             18 | 19 => e = sift_cpoint_syntax(v),
             21 => {

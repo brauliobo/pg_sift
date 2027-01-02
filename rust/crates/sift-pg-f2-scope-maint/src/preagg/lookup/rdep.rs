@@ -152,7 +152,7 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
                     opt_slice_mut(callback_result(alloc_typed::<u8>(bytes, true)), bytes),
                 )
             });
-            is_unmarked(changed, g) || sift_derived_list_refs_match(list, g, cache, None)
+            is_unmarked(changed, g) || sift_derived_list_refs_match(list, g, &*cache, None)
         };
         let current = is_current();
         if current {
@@ -162,7 +162,7 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    rdep_slot_current(list: &SiftDerivedListPart, g: u32, cache: Option<&sift_abi::HostLookupCache>, require_same_route: bool, changed: Option<&[u8]>,) -> bool => { { if is_unmarked(changed, g) { count_exact_match(); return true; } let mut route_changed = false; let current = !sift_derived_list_granule_dependent(list, g) || sift_derived_list_refs_match( list, g, cache.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), require_same_route.then_some(&mut route_changed), ); let current = current && !route_changed; if current { count_exact_match(); } sift_host_lookup_cache_reset_scratch(cache.map_or(::core::ptr::null_mut(), |r| r.as_ptr())); current } };
+    rdep_slot_current(list: &SiftDerivedListPart, g: u32, cache: Option<&sift_abi::HostLookupCache>, require_same_route: bool, changed: Option<&[u8]>,) -> bool => { { if is_unmarked(changed, g) { count_exact_match(); return true; } let mut route_changed = false; let current = !sift_derived_list_granule_dependent(list, g) || cache.is_some_and(|cache| sift_derived_list_refs_match(list, g, cache, require_same_route.then_some(&mut route_changed))); let current = current && !route_changed; if current { count_exact_match(); } sift_host_lookup_cache_reset_scratch(cache.map_or(::core::ptr::null_mut(), |r| r.as_ptr())); current } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_derived_list_refs_current(list: &SiftDerivedListPart, first_slot: u32, nslots: u32, cache: &sift_abi::HostLookupCache, require_same_route: bool,) -> bool => { { let ng = (*list.part).hdr().ngranules; if u64::from(first_slot) + u64::from(nslots) > u64::from(ng) { return false; } let mut bits = vec![0; ng.div_ceil(8) as usize]; let changed = find_changed(list, Some(cache), ng, &mut bits); (first_slot..first_slot + nslots).all(|g| rdep_slot_current(list, g, Some(cache), require_same_route, changed)) } };

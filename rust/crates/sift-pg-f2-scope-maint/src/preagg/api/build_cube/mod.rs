@@ -235,7 +235,8 @@ fn open_input<'a>(
     // SAFETY: the caller has the relations open, and a plan of a refresh is a snapshot of the base.
     let ((part, granules, remap), predicate, dv, cd_map) = unsafe {
         let opened = job.open_part(outer)?;
-        let predicate = guard(|| sift_derived_predicate_begin(heap, spec.predicate))?;
+        let predicate =
+            guard(|| sift_derived_predicate_begin(&*heap, sift_pg_base::pg::borrow::PgRef::from_raw(spec.predicate)))?;
         let snapshot = build.plan;
         let (dv, count) = (job.settled_deletes(opened.1)?, opened.1.len() as u32);
         let cd_map = load_column_deltas(&*base.rel, snapshot, part_id, desc.part_gen, count, spec.att_bloom)?;
@@ -285,9 +286,9 @@ impl<'a> CubeBuilder<'a> {
             let keeps_deletes = SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_DV;
             if let Some(record) = old.filter(|old| old.link.derived_gen != 0 && old.link.flags & keeps_deletes == 0) {
                 if by_granule {
-                    let (stored, granules) = (open_payload(index, &record.part)?, granules.as_ptr());
+                    let stored = open_payload(index, &record.part)?;
                     let raw: *const sift_pg_f2_storage::storage::l0::delvec::CDv = guard(|| {
-                        sift_preagg_packed_dv(index.as_ptr(), &record, stored, hdr.ngranules, hdr.nrows, granules)
+                        sift_preagg_packed_dv(index, &record, &*stored, hdr.ngranules, hdr.nrows, granules.first())
                     })?
                     .cast_const()
                     .cast();
@@ -453,7 +454,7 @@ impl<'a> CubeBuilder<'a> {
                 batch.stream = Some(CubeStream::begin(cx, &spec.plan, cap, opener)?);
             } else {
                 let room = if layout.batch { count.min(16) } else { count };
-                batch.cubes = sift_preagg_v2_begin(&spec.plan, room, cx.alloc(CPreaggBudget::capped(cap))?);
+                batch.cubes = sift_preagg_v2_begin(&spec.plan, room, Some(cx.alloc(CPreaggBudget::capped(cap))?));
                 if layout.batch && !batch.cubes.is_null() {
                     sift_preagg_v2_stage_granules(&mut *batch.cubes);
                 }

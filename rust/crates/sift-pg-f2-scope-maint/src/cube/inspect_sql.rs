@@ -235,7 +235,10 @@ pub fn scope_inspect(
                     crate::host::sift_horizon_vacuum_read_end(rel_ptr);
                 }
                 if !heap.is_null() {
-                    crate::preagg::pdl::derived_bind::sift_derived_base_close(derived_base.as_mut_ptr().cast(), heap);
+                    crate::preagg::pdl::derived_bind::sift_derived_base_close(
+                        &mut *derived_base.as_mut_ptr().cast(),
+                        heap.as_ref(),
+                    );
                     table_close(heap.cast(), 0);
                 }
             });

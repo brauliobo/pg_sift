@@ -223,7 +223,7 @@ fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
                     has_contrib_nodes: (c.meta.compat_flags & SIFT_F24_CONTRIB_TREE) != 0,
                     ..Default::default()
                 };
-                sift_derived_ledger_write(c.index, &validated, c.previous, &mut build.guard);
+                sift_derived_ledger_write(&*c.index, &validated, Some(c.previous), &mut build.guard);
                 c.changed = true;
             } else {
                 build.guard.disarm();
@@ -415,7 +415,7 @@ fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
             if records_same && prev.keyed && prev.input.is_some() {
                 build.ledger.input = prev.input;
             }
-            sift_derived_ledger_write(c.index, &build.ledger, c.previous, &mut build.guard);
+            sift_derived_ledger_write(&*c.index, &build.ledger, Some(c.previous), &mut build.guard);
             if has_superseded {
                 sift_host_derived_scope_post_publish(&*c.index, &superseded, build);
             }

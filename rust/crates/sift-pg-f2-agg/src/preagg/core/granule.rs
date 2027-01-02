@@ -255,7 +255,13 @@ pub(crate) fn preagg_bind_part_inner(
                 }
                 let fm_ok = pp_preagg_family_meta_read(&*pb.rel, &*pb.part, &mut pb.family_meta)?;
                 if !fm_ok {
-                    sift_preagg_family_meta_synth(pb.pp.cast(), 0, 0, 0, &mut pb.family_meta);
+                    sift_preagg_family_meta_synth(
+                        pb.pp.cast::<sift_pg_f2_scope::preagg::meta::SiftPreaggPartView>().as_ref(),
+                        0,
+                        0,
+                        0,
+                        Some(&mut pb.family_meta),
+                    );
                 }
             }
             let mut best: c_int = -1;

@@ -58,8 +58,8 @@ pub struct PreaggHost {
         bool
     ),
     pub sift_preagg_v2_begin: sift_pg_base::host_type!(
-        c_unsafe,
-        (*const SiftPreaggPlan, u32, *mut crate::f2::storage::preagg::v2_stage::CPreaggBudget),
+        c_safe,
+        (&SiftPreaggPlan, u32, Option<&mut crate::f2::storage::preagg::v2_stage::CPreaggBudget>),
         *mut crate::f2::storage::preagg::v2_stage::CPreaggBuild
     ),
     pub sift_preagg_v2_cube_granule: sift_pg_base::host_type!(
@@ -89,12 +89,12 @@ pub struct PreaggHost {
         *mut core::ffi::c_void
     ),
     pub sift_preagg_cube_declared: sift_pg_base::host_type!(
-        c_unsafe,
-        (*const SiftPreaggDecl, *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc),
+        c_safe,
+        (Option<&SiftPreaggDecl>, &crate::f2::storage::preagg::types::SiftPreaggCubeDesc),
         bool
     ),
     pub sift_preagg_decl_dim: sift_pg_base::host_type!(rs_unsafe, (*const SiftPreaggDecl, c_int), bool),
-    pub sift_preagg_decl_distinct: sift_pg_base::host_type!(c_unsafe, (*const SiftPreaggDecl, c_int), bool),
+    pub sift_preagg_decl_distinct: sift_pg_base::host_type!(c_safe, (Option<&SiftPreaggDecl>, c_int), bool),
     pub sift_progress_build_reused: sift_pg_base::host_type!(rs_safe, (u64, u64), ()),
     pub sift_derived_sort_put: sift_pg_base::host_type!(rs_unsafe, (NonNull<SiftBlockSort>, &SiftDerivedRecord), Result<(), SiftError>),
     pub sift_preagg_distinct_unpack: sift_pg_base::host_type!(
@@ -219,8 +219,8 @@ pub struct PreaggHost {
         *mut crate::f2::storage::lookup::codecs::CLookupRawCubePart
     ),
     pub sift_derived_list_refs_match: sift_pg_base::host_type!(
-        rs_unsafe,
-        (&SiftDerivedListPart, u32, *mut sift_abi::HostLookupCache, Option<&mut bool>),
+        rs_safe,
+        (&SiftDerivedListPart, u32, &sift_abi::HostLookupCache, Option<&mut bool>),
         bool
     ),
     pub sift_lookup_route_validate_header: sift_pg_base::host_type!(rs_unsafe, (*const c_void, u64), *const c_char),
@@ -265,27 +265,27 @@ pub struct PreaggHost {
     pub sift_list_lookup_journal_alter: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, u64), ()),
     pub sift_list_lookup_reset: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, u64), ()),
     pub sift_preagg_decl_parse: sift_pg_base::host_type!(
-        c_unsafe,
+        c_safe,
         (
-            *const c_char,
-            *const sift_pg_base::abi::shared_types::CSiftColSchema<sift_pg_base::abi::sift_types::SiftColDef>,
+            Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+            Option<&sift_pg_base::abi::shared_types::CSiftColSchema<sift_pg_base::abi::sift_types::SiftColDef>>,
             bool,
-            *mut SiftPreaggDecl,
-            *mut bool
+            &mut SiftPreaggDecl,
+            &mut bool
         ),
         *const c_char
     ),
     pub sift_preagg_buckets_parse: sift_pg_base::host_type!(
-        c_unsafe,
+        c_safe,
         (
-            *const c_char,
-            *const sift_pg_base::abi::shared_types::CSiftColSchema<sift_pg_base::abi::sift_types::SiftColDef>,
+            Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+            Option<&sift_pg_base::abi::shared_types::CSiftColSchema<sift_pg_base::abi::sift_types::SiftColDef>>,
             bool,
-            *mut SiftPreaggDecl
+            &mut SiftPreaggDecl
         ),
         *const c_char
     ),
-    pub sift_preagg_decl_any: sift_pg_base::host_type!(c_unsafe, (*const SiftPreaggDecl), bool),
+    pub sift_preagg_decl_any: sift_pg_base::host_type!(c_safe, (&SiftPreaggDecl), bool),
     pub sift_derived_cache_probe: sift_pg_base::host_type!(
         rs_unsafe,
         (*mut CDerivedListCache, *const CPdlLookupKey, *mut CPdlLookupEntry),
@@ -302,7 +302,7 @@ pub struct PreaggHost {
         (*mut SiftJournalVerdict, *const SiftDerivedListPart, *mut sift_abi::HostSnap),
         bool
     ),
-    pub sift_preagg_index_granularity: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), c_int),
+    pub sift_preagg_index_granularity: sift_pg_base::host_type!(c_safe, (&sift_abi::HostRel), c_int),
     #[cfg(feature = "testing")]
     pub sift_test_lookup_reverse_cubes: sift_pg_base::host_type!(rs_unsafe, (*mut c_void, u32), ()),
     pub sift_preagg_basic_plan: sift_pg_base::host_type!(rs_unsafe, (c_int, *mut SiftPreaggPlan), ()),
@@ -312,7 +312,7 @@ pub struct PreaggHost {
         bool
     ),
     pub sift_proj_columns_of_store:
-        sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, *const SiftF2Store), SiftProjColumnsC),
+        sift_pg_base::host_type!(c_safe, (&sift_abi::HostRel, &SiftF2Store), SiftProjColumnsC),
     pub sift_proj_layout_width: sift_pg_base::host_type!(
         rs_unsafe,
         (
@@ -322,12 +322,12 @@ pub struct PreaggHost {
         c_int
     ),
     pub sift_proj_part_spec: sift_pg_base::host_type!(
-        c_unsafe,
+        c_safe,
         (
-            *const SiftF2Store,
-            *const crate::f2::storage::derived::core::SiftProjSpec,
-            *const crate::f2::storage::derived::core::SiftProjColumns,
-            *mut SiftProjPartSpec
+            &SiftF2Store,
+            &crate::f2::storage::derived::core::SiftProjSpec,
+            &crate::f2::storage::derived::core::SiftProjColumns,
+            &mut SiftProjPartSpec
         ),
         ()
     ),

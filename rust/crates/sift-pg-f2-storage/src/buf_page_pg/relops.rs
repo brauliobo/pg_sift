@@ -143,8 +143,8 @@ pub(crate) unsafe fn f2r_parse_options(
             let mut decl = SiftPreaggDecl::new_zeroed();
             let mut off = false;
             let bad = (crate::host::bindings().preagg.sift_preagg_decl_parse)(
-                pa,
-                col_rel.schema.cast::<CSiftColSchema<SiftColDef>>(),
+                sift_pg_base::pg::borrow::PgRef::from_raw(pa.cast_mut()),
+                col_rel.schema.cast::<CSiftColSchema<SiftColDef>>().as_ref(),
                 true,
                 &mut decl,
                 &mut off,
@@ -381,10 +381,10 @@ pub(crate) unsafe fn f2r_build_rel(
                 let pa = sift_pg_col::am::connection_api::sift_col_options_preagg(rel);
                 let preagg = &crate::host::bindings().preagg;
                 let bad = (preagg.sift_preagg_decl_parse)(
-                    pa,
-                    (*r).schema.cast::<CSiftColSchema<SiftColDef>>(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(pa.cast_mut()),
+                    (*r).schema.cast::<CSiftColSchema<SiftColDef>>().as_ref(),
                     false,
-                    decl,
+                    &mut *decl,
                     &mut off,
                 );
                 if !bad.is_null() {
@@ -392,15 +392,15 @@ pub(crate) unsafe fn f2r_build_rel(
                 }
                 let buckets = sift_pg_col::am::tramps::sift_col_options_buckets(rel.as_ref());
                 let bad = (preagg.sift_preagg_buckets_parse)(
-                    buckets,
-                    (*r).schema.cast::<CSiftColSchema<SiftColDef>>(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(buckets.cast_mut()),
+                    (*r).schema.cast::<CSiftColSchema<SiftColDef>>().as_ref(),
                     false,
-                    decl,
+                    &mut *decl,
                 );
                 if !bad.is_null() {
                     sift_pg_col::am::tramps::sift_col_option_error(c"buckets".as_ptr(), buckets, bad);
                 }
-                let has_decl = (preagg.sift_preagg_decl_any)(decl);
+                let has_decl = (preagg.sift_preagg_decl_any)(&*decl);
                 ctx.preagg = !off && (has_decl || !(preagg.sift_list_lookup_option)(&*rel).is_null());
                 ctx.preagg_decl = if has_decl { decl.cast() } else { ptr::null() };
                 let mut kll = CSiftF2KllCols::default();

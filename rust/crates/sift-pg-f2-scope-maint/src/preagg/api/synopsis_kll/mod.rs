@@ -96,8 +96,8 @@ pub unsafe extern "C" fn sift_preagg_summary_open(
         let mut hdr = <CDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_part_read_section_bytes(rel, part, sec, 0, size_of::<CDerivedListHdr>() as u64, (&raw mut hdr).cast());
         sift_preagg_part_open_embedded(
-            rel,
-            part,
+            &*rel,
+            &*part,
             sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16,
             u64::from(hdr.preagg_off),
             u64::from(hdr.preagg_len),
@@ -389,8 +389,7 @@ pub(crate) fn sift_preagg_cost_synopsis_build(
                     }
                 }
                 let mut pm = <SiftPreaggFamilyMeta as sift_pg_base::zero::FromZeros>::new_zeroed();
-                let mut got_pm =
-                    sift_preagg_family_meta_read(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), part, &mut pm);
+                let mut got_pm = index.is_some_and(|r| sift_preagg_family_meta_read(r, part.as_ref(), &mut pm));
                 if !got_pm && is_global {
                     let mut pag_len = 0u64;
                     let pag_raw = sift_part_read_section(
@@ -519,7 +518,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_to_family_meta(
 }
 /* ---- 2. Quantile KLL sketch folding replacing col/f2/preagg/quantile.c ---- */
 crate::scope::store::pg::pg_safe_fns! {
-    kll_fold_part(index: &sift_abi::HostRel, record: &SiftDerivedRecord, leaf: c_int, mut sketch: Option<&mut sift_pg_core::kll::SiftKll>,) -> bool => { { let record_ref = &*record; let part = sift_part_open_desc(index.as_ptr(), &record_ref.part, SIFT_DERIVED_PART_ID); let sliced = (*record).is_slice(); let tag = if sliced && (record_ref.link.flags & SIFT_DERIVED_PART_PARTIALS) != 0 { sift_f2_wire::tags::SiftSectionTag::SecPreaggRollup as u16 } else { sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16 }; let pp = sift_preagg_part_open_section(Some(index), part, tag); if pp.is_null() { return false; } let pp_ref = &*pp; let at = sift_preagg_quantile_sketch_column(&pp_ref.cube[0], &pp_ref.sketches[0], leaf); let mut g0 = 0u32; let mut g1 = 0u32; if at < 0 || !sift_pg_base::pg::frame::global::result_out(false, |ok| { *ok = sift_preagg_quantile_granules(record, pp_ref.hdr.ngranules, &mut g0, &mut g1)?; Ok(()) }) { return false; } let cd = &pp_ref.cube[0]; let csz = cd.cell_size(); let sk_base = cd.refs_offset(); for g in g0..g1 { let mut gran = <CPreaggGran as sift_pg_base::zero::FromZeros>::new_zeroed(); sift_host_preagg_check_interrupts(); sift_preagg_gran_read(index.as_ptr(), pp, 0, g, &mut gran); for c in 0..gran.ncells { let grp = gran.cells.cast::<u8>().add((c as usize) * csz); let sref = grp.add(sk_base + (at as usize) * 8).cast::<u32>(); let off = *sref; let slen = *sref.add(1); if slen != 0 { let blob = sift_preagg_dist_span_read(index.as_ptr(), pp, u64::from(off), u64::from(slen)); let ok = sift_kll_merge_wire(sketch.as_deref_mut(), sift_pg_base::guard::opt_slice(blob, slen as usize)); sift_host_free(blob); if !ok { sift_host_free(gran.cells); return false; } } } sift_pg_base::guard::free_opt(gran.cells); } true } };
+    kll_fold_part(index: &sift_abi::HostRel, record: &SiftDerivedRecord, leaf: c_int, mut sketch: Option<&mut sift_pg_core::kll::SiftKll>,) -> bool => { { let record_ref = &*record; let part = sift_part_open_desc(index.as_ptr(), &record_ref.part, SIFT_DERIVED_PART_ID); let sliced = (*record).is_slice(); let tag = if sliced && (record_ref.link.flags & SIFT_DERIVED_PART_PARTIALS) != 0 { sift_f2_wire::tags::SiftSectionTag::SecPreaggRollup as u16 } else { sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16 }; let pp = sift_preagg_part_open_section(Some(index), part, tag); if pp.is_null() { return false; } let pp_ref = &*pp; let at = sift_preagg_quantile_sketch_column(&pp_ref.cube[0], &pp_ref.sketches[0], leaf); let mut g0 = 0u32; let mut g1 = 0u32; if at < 0 || !sift_pg_base::pg::frame::global::result_out(false, |ok| { *ok = sift_preagg_quantile_granules(record, pp_ref.hdr.ngranules, &mut g0, &mut g1)?; Ok(()) }) { return false; } let cd = &pp_ref.cube[0]; let csz = cd.cell_size(); let sk_base = cd.refs_offset(); for g in g0..g1 { let mut gran = <CPreaggGran as sift_pg_base::zero::FromZeros>::new_zeroed(); sift_host_preagg_check_interrupts(); sift_preagg_gran_read(index.as_ptr(), pp, 0, g, &mut gran); for c in 0..gran.ncells { let grp = gran.cells.cast::<u8>().add((c as usize) * csz); let sref = grp.add(sk_base + (at as usize) * 8).cast::<u32>(); let off = *sref; let slen = *sref.add(1); if slen != 0 { let blob = sift_preagg_dist_span_read(Some(index), Some(pp_ref), u64::from(off), u64::from(slen)); let ok = sift_kll_merge_wire(sketch.as_deref_mut(), sift_pg_base::guard::opt_slice(blob, slen as usize)); sift_host_free(blob); if !ok { sift_host_free(gran.cells); return false; } } } sift_pg_base::guard::free_opt(gran.cells); } true } };
 }
 fn fold_quantile(
     heap: &sift_abi::HostRel,
@@ -546,7 +545,7 @@ fn fold_quantile(
             ) {
                 break 'done;
             }
-            let identity = sift_derived_identity(base, index.as_ptr());
+            let identity = sift_derived_identity(base, index);
             let meta = sift_col_meta_read(index);
             let (visible, _) = crate::pg_result_val(Some(index), || {
                 crate::host::sift_agg_preagg_visible_parts(

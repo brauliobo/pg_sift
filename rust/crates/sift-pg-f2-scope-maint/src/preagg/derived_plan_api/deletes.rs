@@ -195,7 +195,7 @@ impl<'a> Compared<'a> {
         // SAFETY: as above, and both parts are open.
         let raw: *const sift_pg_f2_storage::storage::l0::delvec::CDv = guard(|| unsafe {
             let base = (*diff.part).hdr();
-            sift_preagg_packed_dv(index, first, payload, base.ngranules, base.nrows, granules.as_ptr())
+            sift_preagg_packed_dv(&*index, first, &*payload, base.ngranules, base.nrows, granules.first())
         })?
         .cast_const()
         .cast();
@@ -255,7 +255,7 @@ impl<'a> Compared<'a> {
         // SAFETY: the index and the payload are open.
         let raw: *const sift_pg_f2_storage::storage::l0::delvec::CDv = guard(|| unsafe {
             let part = (*payload.part).hdr();
-            sift_preagg_packed_dv(index, record, payload.part, part.ngranules, part.nrows, granules.as_ptr())
+            sift_preagg_packed_dv(&*index, record, &*payload.part, part.ngranules, part.nrows, granules.first())
         })?
         .cast_const()
         .cast();

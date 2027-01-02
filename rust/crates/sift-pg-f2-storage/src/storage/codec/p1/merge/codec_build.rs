@@ -275,7 +275,7 @@ pub(crate) fn sift_r3_p1_build_shared_codecs<'a>(
                     crate::f2::storage::part::skip_build::needs_dict_bitset(f_skip_decl.get(c), nd)
                         || (nd <= SIFT_PAG_DIST_BM_BITS as u32
                             && (crate::host::bindings().preagg.sift_preagg_decl_distinct)(
-                                f.spec.preagg_decl.cast(),
+                                f.spec.preagg_decl.cast::<sift_pg_table::types::SiftPreaggDecl>().as_ref(),
                                 c as i32,
                             ))
                 };

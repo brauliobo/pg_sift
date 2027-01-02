@@ -261,9 +261,9 @@ pub fn sift_hybrid_encode_slice(
             let mut pab: CPreaggBudget = FromZeros::new_zeroed();
             pab.slack = h.slack;
             let pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(
-                ptr::from_ref(&h.pa_plan).cast(),
+                &*ptr::from_ref(&h.pa_plan).cast(),
                 1,
-                ptr::from_mut(&mut pab).cast(),
+                Some(&mut pab),
             );
             if !(crate::host::bindings().preagg.sift_preagg_v2_add_granule)(
                 pa.cast(),

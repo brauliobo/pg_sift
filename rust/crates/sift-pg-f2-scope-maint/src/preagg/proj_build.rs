@@ -31,18 +31,20 @@ crate::scope::store::pg::pg_safe_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_proj_layout(spec: &SiftProjSpec, cdesc: &SiftProjColumns, out: &mut [SiftProjLayoutCol]) -> c_int => { let cslice = if cdesc.n <= 0 || cdesc.col.is_null() { &[] } else { { sift_pg_base::guard::opt_slice(cdesc.col, cdesc.n.max(0) as usize) } }; let mut n = 0usize; for i in 0..(spec.nkeys.max(0) as usize) { let leaf = spec.key[i].leaf; out[n] = SiftProjLayoutCol { role: SPR_KEY, kind: cslice[leaf as usize].kind, leaf }; n += 1; } for c in 0..cslice.len() { if sort_keeps(spec, cslice, c) { out[n] = SiftProjLayoutCol { role: SPR_INCLUDE, kind: cslice[c].kind, leaf: c as i16 }; n += 1; } } n as i32 };
 }
-pub unsafe extern "C" fn sift_proj_part_spec(
-    store: *const sift_abi::handles::SiftF2Store,
-    s: *const SiftProjSpec,
-    cols: *const SiftProjColumns,
-    out: *mut sift_abi::handles::SiftProjPartSpec,
+use core::ptr;
+pub extern "C" fn sift_proj_part_spec(
+    store: &sift_abi::handles::SiftF2Store,
+    s: &SiftProjSpec,
+    cols: &SiftProjColumns,
+    out: &mut sift_abi::handles::SiftProjPartSpec,
 ) {
     unsafe {
-        let base = out.cast::<u8>();
+        let store = ptr::from_ref(store);
+        let base = ptr::from_mut(out).cast::<u8>();
         sift_pg_base::guard::opt_slice_mut(base, PROJ_PARTSPEC_SIZE).fill(0);
         let lay_ptr = base.add(PROJ_PARTSPEC_OFF_LAY).cast::<SiftProjLayoutCol>();
         let cap = (PROJ_PARTSPEC_SIZE - PROJ_PARTSPEC_OFF_LAY) / size_of::<SiftProjLayoutCol>();
-        let nlay = sift_proj_layout(&*s, &*cols, sift_pg_base::guard::opt_slice_mut(lay_ptr, cap));
+        let nlay = sift_proj_layout(s, cols, sift_pg_base::guard::opt_slice_mut(lay_ptr, cap));
         base.add(PROJ_PARTSPEC_OFF_NLAY).cast::<c_int>().write(nlay);
         let (store_hints, store_scales) = (
             store.byte_add(STORE_OFF_HINTS).cast::<*const u8>().read(),
@@ -60,7 +62,7 @@ pub unsafe extern "C" fn sift_proj_part_spec(
             *hints_ptr.add(i) = *store_hints.add(leaf);
             *scales_ptr.add(i) = *store_scales.add(leaf);
         }
-        let spec = &*s;
+        let spec = s;
         base.add(PARTSPEC_OFF_NCOLS).cast::<c_int>().write(nlay);
         base.add(PARTSPEC_OFF_KINDS).cast::<*mut u32>().write(kinds_ptr);
         base.add(PARTSPEC_OFF_HINTS).cast::<*mut u8>().write(hints_ptr);
@@ -85,17 +87,17 @@ pub unsafe extern "C" fn sift_proj_part_spec(
 }
 use crate::host::sift_proj_host_fill_col;
 pub use sift_pg_f2_storage::host::{SiftProjColumnC, SiftProjColumnsC};
-pub unsafe extern "C" fn sift_proj_columns_of_store(
-    rel: *mut sift_abi::HostRel,
-    store: *const sift_abi::handles::SiftF2Store,
+pub extern "C" fn sift_proj_columns_of_store(
+    rel: &sift_abi::HostRel,
+    store: &sift_abi::handles::SiftF2Store,
 ) -> SiftProjColumnsC {
     unsafe {
-        let store = &*store.cast::<sift_pg_table::types::CSiftF2Store>();
+        let store = &*ptr::from_ref(store).cast::<sift_pg_table::types::CSiftF2Store>();
         let ncols = store.ncols;
         let alloc_n = ncols.max(1) as usize;
         let cols = host_alloc_array::<SiftProjColumnC>(alloc_n, true);
         for l in 0..ncols {
-            cols.add(l as usize).write(sift_proj_host_fill_col(&*rel, store, l));
+            cols.add(l as usize).write(sift_proj_host_fill_col(rel, store, l));
         }
         SiftProjColumnsC { n: ncols, _pad0: 0, col: cols }
     }

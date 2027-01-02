@@ -213,7 +213,7 @@ pub fn sift_transform_preagg_caps(rel: &HostRel) -> PreaggCaps {
                 continue;
             }
             found = true;
-            if (crate::host::bindings().preagg.sift_preagg_index_granularity)(idx.cast()) != 1 {
+            if (crate::host::bindings().preagg.sift_preagg_index_granularity)(&*idx) != 1 {
                 gonly = false;
             }
             if !needs {

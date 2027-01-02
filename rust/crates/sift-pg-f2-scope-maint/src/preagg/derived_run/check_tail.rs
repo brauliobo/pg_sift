@@ -85,7 +85,7 @@ crate::scope::store::pg::pg_safe_fns! {
 }
 crate::scope::store::pg::pg_safe_fns! {
     #[inline]
-    pub(crate) sift_host_derived_check_packed_dv(index: &sift_abi::HostRel, rec: &SiftDerivedRecord, part: &mut sift_pg_col::host::types::CSiftPart, ngranules: u32, nrows: u64, dir: Option<&CSiftGranuleDesc>,) => { { let _ = sift_preagg_packed_dv(index.as_ptr(), rec, part, ngranules, nrows, dir.map_or(ptr::null(), ptr::from_ref)); } };
+    pub(crate) sift_host_derived_check_packed_dv(index: &sift_abi::HostRel, rec: &SiftDerivedRecord, part: &mut sift_pg_col::host::types::CSiftPart, ngranules: u32, nrows: u64, dir: Option<&CSiftGranuleDesc>,) => { { let _ = sift_preagg_packed_dv(index, rec, part, ngranules, nrows, dir); } };
 }
 unsafe extern "C" fn collect_base_part_cb(base: *mut c_void, entry: *const CPartEntry, arg: *mut c_void) -> bool {
     unsafe {

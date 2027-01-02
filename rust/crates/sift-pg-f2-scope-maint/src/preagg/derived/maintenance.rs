@@ -71,7 +71,7 @@ crate::scope::store::pg::pg_safe_fns! {
     pub sift_host_derived_reclaim_pending(index: &sift_abi::HostRel) -> u64 => { { if !sift_maint_standby_streams() && !sift_fsm_scanned_here(index.as_ptr()) && ConditionalLockRelation(index.as_ptr(), ACCESS_EXCLUSIVE_LOCK) { let reading = sift_pg_base::pg::entry::run(index.as_ptr(), || Ok(sift_horizon_vacuum_reading(index)?)); if !reading && !sift_maint_standby_streams() { let _ = sift_fsm_reclaim_exclusive(&*index.as_ptr(), true); } UnlockRelation(index.as_ptr(), ACCESS_EXCLUSIVE_LOCK); } else { sift_fsm_reclaim_maintenance(&*index.as_ptr()); } sift_fsm_reusable_blocks(&*index.as_ptr()) } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub sift_host_derived_try_move_tail_loop(index: &sift_abi::HostRel, previous: &SiftDerivedLedger, next: &mut SiftDerivedLedger, parts: &mut [*const sift_pg_col::host::types::CSiftPart], cut: u32, span_cut: u32, hw: u32, max_dir: u32, reusable: u64, guard: &mut UncommittedGuard,) -> bool => { { let prev_meta = sift_fsm_meta_move_set(Some(index)); let mut state = (false, guard, next, parts); run_with_try_with( &mut state, |(moved, guard, next, parts)| { *moved = sift_rs_derived_move_tail_attempts( index.as_ptr(), previous, next, parts.as_mut_ptr(), parts.len() as c_int, cut, span_cut, hw, max_dir, reusable, guard, ); }, |_| { prev_meta.restore(); }, ); prev_meta.restore(); state.0 } };
+    pub sift_host_derived_try_move_tail_loop(index: &sift_abi::HostRel, previous: &SiftDerivedLedger, next: &mut SiftDerivedLedger, parts: &mut [*const sift_pg_col::host::types::CSiftPart], cut: u32, span_cut: u32, hw: u32, max_dir: u32, reusable: u64, guard: &mut UncommittedGuard,) -> bool => { { let prev_meta = sift_fsm_meta_move_set(Some(index)); let mut state = (false, guard, next, parts); run_with_try_with( &mut state, |(moved, guard, next, parts)| { *moved = sift_rs_derived_move_tail_attempts( index, previous, next, parts, cut, span_cut, hw, max_dir, reusable, guard, ); }, |_| { prev_meta.restore(); }, ); prev_meta.restore(); state.0 } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub sift_host_derived_move_ready_tail(index: &sift_abi::HostRel, skip_gen_from: u64, has_relocate_out: &mut bool,) -> bool => { { let ops = sift_derived_ops(Some(index)); let relocate = ops.relocate_tail; *has_relocate_out = relocate.is_some(); let Some(relocate_fn) = relocate else { return false; }; let meta = sift_col_meta_read(index.as_ptr()); let mut previous = SiftDerivedLedger::default(); sift_derived_previous(Some(index), &meta, &mut previous); let mut moved = false; if previous.header.derived_state == SIFT_DERIVED_READY { let mut state = (false, UncommittedGuard::new(index)); run_with_try_with( &mut state, |(moved, guard)| *moved = relocate_fn(index.as_ptr().cast(), &previous, guard, skip_gen_from), |(_, guard)| guard.finish(false), ); moved = state.0; if !moved { state.1.abort(); } } if let Some(input) = previous.input { input.close(); } moved } };
@@ -80,10 +80,10 @@ crate::scope::store::pg::pg_safe_fns! {
     pub sift_host_derived_rehome_meta_slabs_pg(index: &sift_abi::HostRel, cut: u32, _hw: u32, pinned: bool) -> bool => { { let used = sift_fsm_meta_used_from(&*index.as_ptr(), cut); let mut shortage = sift_fsm_meta_short_below(&*index.as_ptr(), cut, true); let (mut adopted, mut moved) = (false, 0u32); if (shortage == 0 && used == 0) || pinned { return false; } while shortage > 0 { let _ = sift_fsm_slab_room_below(&*index.as_ptr(), cut); let left = sift_fsm_meta_short_below(&*index.as_ptr(), cut, true); if left >= shortage { if sift_fsm_meta_short_below(&*index.as_ptr(), cut, false) > 0 { return adopted; } break; } adopted = true; shortage = left; } if used > 0 { let prev_meta = sift_fsm_meta_move_set(Some(index)); run_with_try_with( &mut moved, |m| *m = sift_fsm_rehome_lists(&*index.as_ptr(), cut), |_| { prev_meta.restore(); }, ); prev_meta.restore(); } adopted || moved > 0 } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub sift_host_derived_check_proj_begin(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, layout_out: &mut *mut c_void,) => { { let mut base = sift_derived_bind(&*heap, &*index); if base.rel.is_null() { sift_host_derived_corrupt( index.as_ptr(), c"The derived projection has no covering base relation.".as_ptr(), ); } let cols = sift_proj_columns_of_store(base.rel, base.store.cast()); let mut spec = [0u32; PROJ_SPEC_BYTES / 4]; let layout = callback_result(alloc_typed::<u8>(PROJ_PART_SPEC_BYTES, true)); if !sift_derived_proj_spec( index.as_ptr(), (&raw const base).cast(), (&raw const cols).cast(), spec.as_mut_ptr().cast(), false, ) { sift_derived_base_close(&mut base, heap.as_ptr()); sift_host_derived_corrupt( index.as_ptr(), c"The derived projection definition does not match its base relation.".as_ptr(), ); } sift_proj_part_spec(base.store.cast(), spec.as_ptr().cast(), (&raw const cols).cast(), layout.cast()); sift_derived_base_close(&mut base, heap.as_ptr()); *layout_out = layout.cast(); } };
+    pub sift_host_derived_check_proj_begin(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, layout_out: &mut *mut c_void,) => { { let mut base = sift_derived_bind(&*heap, &*index); if base.rel.is_null() { sift_host_derived_corrupt( index.as_ptr(), c"The derived projection has no covering base relation.".as_ptr(), ); } let cols = sift_proj_columns_of_store(&*base.rel, &*base.store.cast()); let mut spec = [0u32; PROJ_SPEC_BYTES / 4]; let layout = callback_result(alloc_typed::<u8>(PROJ_PART_SPEC_BYTES, true)); if !sift_derived_proj_spec( index.as_ptr(), (&raw const base).cast(), (&raw const cols).cast(), spec.as_mut_ptr().cast(), false, ) { sift_derived_base_close(&mut base, Some(heap)); sift_host_derived_corrupt( index.as_ptr(), c"The derived projection definition does not match its base relation.".as_ptr(), ); } sift_proj_part_spec(&*base.store.cast(), &*spec.as_ptr().cast(), &*(&raw const cols).cast(), &mut *layout.cast()); sift_derived_base_close(&mut base, Some(heap)); *layout_out = layout.cast(); } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub sift_host_derived_check_scope_part(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, part: &mut sift_pg_col::host::types::CSiftPart,) => { { let scope = callback_result(alloc_typed::<u8>(SCOPE_META_BYTES, true)); if !sift_f2_scope_open_part(index.as_ptr(), part, scope.cast(), OPEN_CHECK_EM) { sift_host_free(scope); sift_host_derived_corrupt(index.as_ptr(), c"The scope summary of the derived index is damaged.".as_ptr()); } let absorbed_len = core::ptr::read_unaligned(scope.byte_add(SCOPE_META_ABSORBED_LEN_OFF).cast::<u64>()); if absorbed_len > 0 { let mut base = sift_derived_bind(&*heap, &*index); let Some(base_rel) = base.rel.as_ref() else { sift_host_free(scope); sift_host_derived_corrupt( index.as_ptr(), c"The scope summary leaves out deleted rows of a base relation it has no more.".as_ptr(), ); }; sift_f2s_absorbed_verify(index, base_rel, scope.cast()); sift_derived_base_close(&mut base, heap.as_ptr()); } sift_scope_meta_close(scope.cast()); sift_host_free(scope); } };
+    pub sift_host_derived_check_scope_part(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, part: &mut sift_pg_col::host::types::CSiftPart,) => { { let scope = callback_result(alloc_typed::<u8>(SCOPE_META_BYTES, true)); if !sift_f2_scope_open_part(index.as_ptr(), part, scope.cast(), OPEN_CHECK_EM) { sift_host_free(scope); sift_host_derived_corrupt(index.as_ptr(), c"The scope summary of the derived index is damaged.".as_ptr()); } let absorbed_len = core::ptr::read_unaligned(scope.byte_add(SCOPE_META_ABSORBED_LEN_OFF).cast::<u64>()); if absorbed_len > 0 { let mut base = sift_derived_bind(&*heap, &*index); let Some(base_rel) = base.rel.as_ref() else { sift_host_free(scope); sift_host_derived_corrupt( index.as_ptr(), c"The scope summary leaves out deleted rows of a base relation it has no more.".as_ptr(), ); }; sift_f2s_absorbed_verify(index, base_rel, scope.cast()); sift_derived_base_close(&mut base, Some(heap)); } sift_scope_meta_close(scope.cast()); sift_host_free(scope); } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub sift_host_derived_inspect_meta_info(index: &sift_abi::HostRel, meta: &CColMetaPageData, b: &CDerivedBase, ledger: &SiftDerivedLedger, state: u8, out: &mut CInspectMetaInfo,) => { { *out = sift_pg_base::zero::FromZeros::new_zeroed(); let m = &*meta; let o = &mut *out; o.derived_links = m.nderived_links; o.is_scope = sift_host_derived_check_kind(Some(index)) == SIFT_AM_SCOPE; o.granule_rows = sift_f2_granule_rows().max(1) as u64; o.has_lookup_opt = sift_host_derived_index_has_lookup(Some(index)); if !b.rel.is_null() { let bmeta = sift_col_meta_read(b.rel); let guarded = sift_horizon_read_guard(b.rel); let plan = &*(sift_plan_cache_get::<CPlanSnapshotPrefix>(b.rel, sift_f2c_current_mem_ctx())); o.base_npartitions = bmeta.npartitions; o.base_total_rows = bmeta.total_rows; o.base_manifest_ver = bmeta.manifest_version; if state == SIFT_DERIVED_READY && ledger.header.synced_base_manifest_version > 0 && ledger.resume.src_gen == 0 { o.obs_synced_ver = sift_maint_rel_obs_synced_ver( sift_host_derived_my_db_id(), sift_host_derived_rel_oid(Some(index)), sift_host_derived_rel_relnumber(Some(index)), sift_host_derived_rel_relnumber(b.rel.cast::<sift_abi::HostRel>().as_ref()), ); } let partitions_s = plan.partitions(); for i in 0..(plan.npartitions()) { if (partitions_s[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 { o.has_base_col_delta = true; break; } } sift_horizon_read_unguard(b.rel, guarded); } } };
@@ -95,68 +95,66 @@ crate::scope::store::pg::pg_safe_fns! {
     pub sift_host_derived_refresh_finish_obs(index: Option<&sift_abi::HostRel>, base_rel: Option<&sift_abi::HostRel>, populate: bool, changed: bool, is_scope: bool, step_done: bool, step_active_run: bool, derived_state: u8, synced_ver: u64, written_bytes: u64, reused_batches: u64, rebuilt_batches: u64, eff_trigger: c_int, start_ts: i64, bridge_pin: c_int, has_io: bool, io_snap: &[u64; 32],) => { { sift_host_derived_log_io_debug(has_io, io_snap); sift_f2s_bridge_build_end( bridge_pin, changed && !sift_index_ready(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())), ); if changed && is_scope && let Some(base_rel) = base_rel { sift_f2s_bridge_prune_shm(base_rel); } let db = sift_host_derived_my_db_id(); let idx_oid = sift_host_derived_rel_oid(index); if populate && !base_rel.is_none() && derived_state == SIFT_DERIVED_READY && synced_ver > 0 && step_done { sift_maint_rel_obs_note_synced( db, idx_oid, sift_host_derived_rel_relnumber(index), sift_host_derived_rel_relnumber(base_rel), synced_ver, ); } if step_active_run { let now = sift_host_derived_now_and_io(None); let ms = ((now - start_ts) / 1000).max(0) as u64; sift_maint_rel_obs_note_run( db, idx_oid, written_bytes, ms, reused_batches, rebuilt_batches, eff_trigger as u32, ); } } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub sift_host_derived_step_close(o: CStepOpen, base_buf: &mut CDerivedBase, step: c_int, start_ts: i64, wal_before: u64, fresh_tail: bool, meta_after: Option<CColMetaPageData>, blocks_after_out: &mut u32,) => { { let blocks_after = sift_host_derived_rel_nblocks(o.index.cast::<sift_abi::HostRel>().as_ref()); let m_after = meta_after.unwrap_or_else(|| sift_col_meta_read(o.index)); let shrink_blocked = if fresh_tail && m_after.shrink_blocked == 0 { 0u16 } else { sift_fsm_shrink_block(&*o.index, m_after.shrink_blocked) as u16 }; *blocks_after_out = blocks_after; let wal_now = sift_host_derived_wal_bytes(); let wal_delta = wal_now.saturating_sub(wal_before) as i64; let trig = if !sift_maint_step_active() { SIFT_DTRIG_MANUAL } else { NO_DERIVED_TRIGGER }; sift_maint_history_note_step(SiftMaintHistoryNoteStepArgs { db: sift_host_derived_my_db_id(), rel: sift_host_derived_rel_oid(o.index.cast::<sift_abi::HostRel>().as_ref()), kind: DERIVED_REFRESH_KIND as u32, tier: SIFT_TIER_P2 as u32, step: step as u32, trigger: trig as u32, flags: HISTORY_HAS_BLOCKS as u8, started_at: start_ts, bytes_written: 0, wal_bytes: wal_delta, blocks_before: i64::from(o.blocks_before), blocks_after: i64::from(blocks_after), shrink_blocked, sqlstate: 0, }); index_close(o.index, SHARE_UPDATE_EXCLUSIVE_LOCK); sift_derived_base_close(base_buf, o.heap); drop(o.locks); table_close(o.heap, ACCESS_SHARE_LOCK); } };
+    pub sift_host_derived_step_close(o: CStepOpen, base_buf: &mut CDerivedBase, step: c_int, start_ts: i64, wal_before: u64, fresh_tail: bool, meta_after: Option<CColMetaPageData>, blocks_after_out: &mut u32,) => { { let blocks_after = sift_host_derived_rel_nblocks(o.index.cast::<sift_abi::HostRel>().as_ref()); let m_after = meta_after.unwrap_or_else(|| sift_col_meta_read(o.index)); let shrink_blocked = if fresh_tail && m_after.shrink_blocked == 0 { 0u16 } else { sift_fsm_shrink_block(&*o.index, m_after.shrink_blocked) as u16 }; *blocks_after_out = blocks_after; let wal_now = sift_host_derived_wal_bytes(); let wal_delta = wal_now.saturating_sub(wal_before) as i64; let trig = if !sift_maint_step_active() { SIFT_DTRIG_MANUAL } else { NO_DERIVED_TRIGGER }; sift_maint_history_note_step(SiftMaintHistoryNoteStepArgs { db: sift_host_derived_my_db_id(), rel: sift_host_derived_rel_oid(o.index.cast::<sift_abi::HostRel>().as_ref()), kind: DERIVED_REFRESH_KIND as u32, tier: SIFT_TIER_P2 as u32, step: step as u32, trigger: trig as u32, flags: HISTORY_HAS_BLOCKS as u8, started_at: start_ts, bytes_written: 0, wal_bytes: wal_delta, blocks_before: i64::from(o.blocks_before), blocks_after: i64::from(blocks_after), shrink_blocked, sqlstate: 0, }); index_close(o.index, SHARE_UPDATE_EXCLUSIVE_LOCK); sift_derived_base_close(base_buf, o.heap.as_ref()); drop(o.locks); table_close(o.heap, ACCESS_SHARE_LOCK); } };
 }
-pub unsafe extern "C" fn sift_derived_capture_identity(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base_schema_hash: *mut u32,
-    spec_hash: *mut u32,
+pub extern "C" fn sift_derived_capture_identity(
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
+    base_schema_hash: &mut u32,
+    spec_hash: &mut u32,
 ) -> bool {
-    unsafe {
-        if !sift_host_derived_rel_is_index(&*index) {
-            return false;
-        }
-        let mut base = sift_derived_bind(&*heap, &*index);
-        if base.rel.is_null() {
-            return false;
-        }
-        let id = sift_derived_identity(&base, index);
-        sift_derived_base_close(&mut base, heap);
-        *base_schema_hash = id.base_schema_hash;
-        *spec_hash = id.spec_hash;
-        true
+    if !sift_host_derived_rel_is_index(index) {
+        return false;
     }
+    let mut base = sift_derived_bind(heap, index);
+    if base.rel.is_null() {
+        return false;
+    }
+    let id = sift_derived_identity(&base, index);
+    sift_derived_base_close(&mut base, Some(heap));
+    *base_schema_hash = id.base_schema_hash;
+    *spec_hash = id.spec_hash;
+    true
 }
-pub unsafe extern "C" fn sift_derived_rekey(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+pub extern "C" fn sift_derived_rekey(
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     old_base_schema_hash: u32,
     old_spec_hash: u32,
 ) {
+    if !sift_host_derived_rel_is_index(index) {
+        return;
+    }
+    let mut base = sift_derived_bind(heap, index);
+    if base.rel.is_null() {
+        return;
+    }
+    let new_id = sift_derived_identity(&base, index);
+    sift_derived_base_close(&mut base, Some(heap));
+    if new_id.base_schema_hash == old_base_schema_hash && new_id.spec_hash == old_spec_hash {
+        return;
+    }
+    let mut old_id = new_id;
+    old_id.base_schema_hash = old_base_schema_hash;
+    old_id.spec_hash = old_spec_hash;
+    let meta = sift_col_meta_read(index.as_ptr());
+    if meta.derived_link_blk == INVALID_BLOCK_NUMBER {
+        return;
+    }
+    let mut prev = SiftDerivedLedger::default();
     unsafe {
-        if !sift_host_derived_rel_is_index(&*index) {
-            return;
-        }
-        let mut base = sift_derived_bind(&*heap, &*index);
-        if base.rel.is_null() {
-            return;
-        }
-        let new_id = sift_derived_identity(&base, index);
-        sift_derived_base_close(&mut base, heap);
-        if new_id.base_schema_hash == old_base_schema_hash && new_id.spec_hash == old_spec_hash {
-            return;
-        }
-        let mut old_id = new_id;
-        old_id.base_schema_hash = old_base_schema_hash;
-        old_id.spec_hash = old_spec_hash;
-        let meta = sift_col_meta_read(index);
-        if meta.derived_link_blk == INVALID_BLOCK_NUMBER {
-            return;
-        }
-        let mut prev = SiftDerivedLedger::default();
-        sift_derived_ledger_read(index, (&raw const meta).cast(), &mut prev, false);
+        sift_derived_ledger_read(index.as_ptr(), (&raw const meta).cast(), &mut prev, false);
         if prev.header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&prev.header, &old_id) {
             let mut next = prev.clone();
             next.header.base_schema_hash = new_id.base_schema_hash;
             next.header.spec_hash = new_id.spec_hash;
-            let mut guard = UncommittedGuard::new(&*index);
-            sift_derived_ledger_write(index, &next, &prev, &mut guard);
+            let mut guard = UncommittedGuard::new(index);
+            sift_derived_ledger_write(index, &next, Some(&prev), &mut guard);
             guard.finish(false);
         }
         prev.records.free();
         prev.blocks.free();
         prev.epochs.free();
-        let _ = size_of::<CColMetaPageData>();
     }
+    let _ = size_of::<CColMetaPageData>();
 }

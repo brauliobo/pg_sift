@@ -73,19 +73,15 @@ pub(crate) fn compute_plan_flags(plan: &SiftPreaggPlan) -> u32 {
     flags
 }
 /* ---- 1. Direct exports replacing pg_engine_bridge.c (32 functions) ---- */
-pub unsafe extern "C" fn sift_preagg_part_open_embedded(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
+pub extern "C" fn sift_preagg_part_open_embedded(
+    rel: &sift_abi::HostRel,
+    part: &sift_pg_col::host::types::CSiftPart,
     tag: u16,
     off: u64,
     len: u64,
     nvirtual: c_int,
 ) -> *mut CPreaggPart {
-    unsafe {
-        crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
-            section::open_within(sift_pg_base::pg::held(rel), &*part, tag, off, len, nvirtual).map(ptr::from_mut)
-        })
-    }
+    crate::pg_result_val(Some(rel), || section::open_within(rel, part, tag, off, len, nvirtual).map(ptr::from_mut))
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub sift_preagg_part_open_section(rel: Option<&sift_abi::HostRel>, part: *const sift_pg_col::host::types::CSiftPart, tag: u16,) -> *mut CPreaggPart => { { crate::pg_result_val(rel, || { section::open_section( rel.ok_or_else(|| sift_host::SiftError::invariant("missing preaggregate relation"))?, &*part, tag, ) .map(|p| p.map_or(ptr::null_mut(), ptr::from_mut)) }) } };
@@ -120,53 +116,49 @@ pub unsafe extern "C" fn sift_preagg_gran_read(
 ) {
     unsafe { *out = read_preagg(rel.as_ref(), pp.as_ref(), |section| section.granule(cube, g, false, None)) }
 }
-pub unsafe extern "C" fn sift_preagg_gran_read_view(
-    rel: *mut sift_abi::HostRel,
-    pp: *const CPreaggPart,
+pub extern "C" fn sift_preagg_gran_read_view(
+    rel: Option<&sift_abi::HostRel>,
+    pp: Option<&CPreaggPart>,
     cube: c_int,
     g: u32,
-    out: *mut CPreaggGran,
+    out: &mut CPreaggGran,
 ) {
-    unsafe { *out = read_preagg(rel.as_ref(), pp.as_ref(), |section| section.granule(cube, g, true, None)) }
+    *out = read_preagg(rel, pp, |section| section.granule(cube, g, true, None));
 }
-pub unsafe extern "C" fn sift_preagg_dist_span_read(
-    rel: *mut sift_abi::HostRel,
-    pp: *const CPreaggPart,
+pub extern "C" fn sift_preagg_dist_span_read(
+    rel: Option<&sift_abi::HostRel>,
+    pp: Option<&CPreaggPart>,
     off: u64,
     len: u64,
 ) -> *mut u8 {
-    unsafe {
-        read_preagg(rel.as_ref(), pp.as_ref(), |section| {
-            section.values(off, len).map(|data| data.map_or(ptr::null_mut(), |s| s.leak().as_mut_ptr()))
-        })
-    }
+    read_preagg(rel, pp, |section| {
+        section.values(off, len).map(|data| data.map_or(ptr::null_mut(), |s| unsafe { s.leak() }.as_mut_ptr()))
+    })
 }
-pub unsafe extern "C" fn sift_preagg_dist_read(
-    rel: *mut sift_abi::HostRel,
-    pp: *const CPreaggPart,
-    dref: *const crate::shared::SiftPreaggDistRef,
+pub extern "C" fn sift_preagg_dist_read(
+    rel: Option<&sift_abi::HostRel>,
+    pp: Option<&CPreaggPart>,
+    dref: &crate::shared::SiftPreaggDistRef,
 ) -> *mut u8 {
-    unsafe { sift_preagg_dist_span_read(rel, pp, u64::from((*dref).off), u64::from((*dref).len)) }
+    sift_preagg_dist_span_read(rel, pp, u64::from(dref.off), u64::from(dref.len))
 }
-pub unsafe extern "C" fn sift_preagg_gran_dist_read(
-    rel: *mut sift_abi::HostRel,
-    gran: *const CPreaggGran,
-    dref: *const crate::shared::SiftPreaggDistRef,
+pub extern "C" fn sift_preagg_gran_dist_read(
+    rel: Option<&sift_abi::HostRel>,
+    gran: &CPreaggGran,
+    dref: &crate::shared::SiftPreaggDistRef,
 ) -> *mut u8 {
-    unsafe {
-        crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
-            section::distinct_values(&*gran, &*dref).map(|values| match values {
-                section::DistinctValues::Patched(s) => {
-                    if s.is_empty() {
-                        ptr::null_mut()
-                    } else {
-                        s.as_ptr().cast_mut()
-                    }
+    crate::pg_result_val(rel, || {
+        section::distinct_values(gran, dref).map(|values| match values {
+            section::DistinctValues::Patched(s) => {
+                if s.is_empty() {
+                    ptr::null_mut()
+                } else {
+                    s.as_ptr().cast_mut()
                 }
-                section::DistinctValues::Stored(s) => s.leak().as_mut_ptr(),
-            })
+            }
+            section::DistinctValues::Stored(s) => unsafe { s.leak() }.as_mut_ptr(),
         })
-    }
+    })
 }
 /// Makes the section of the first `ng` granules of a build. Returns `None` if it is too large.
 ///
@@ -227,24 +219,24 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_preagg_v2_remap_images(b: &mut CPreaggBuild, ng: u32, dicts: &[*const SiftDictEnc]) -> bool => { let mut fits = false; { pg_global::result(|| { sift_rs_preagg_v2_remap_images(b, ng, opt_slice(dicts.as_ptr().cast(), dicts.len()), &mut fits) }); } fits };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_preagg_v2_begin(
-    plan: *const SiftPreaggPlan,
+pub extern "C" fn sift_preagg_v2_begin(
+    plan: &SiftPreaggPlan,
     ngranules: u32,
-    budget: *mut CPreaggBudget,
+    budget: Option<&mut CPreaggBudget>,
 ) -> *mut CPreaggBuild {
     unsafe {
         let b = host_alloc_array::<CPreaggBuild>(1, true);
         let cur_cx = sift_f2c_current_mem_ctx().cast::<u8>();
         let b_ref = &mut *b;
         b_ref.own.slack = SIFT_PAG_BUDGET_SLACK;
-        b_ref.budget = if !budget.is_null() { budget } else { &raw mut b_ref.own };
+        b_ref.budget = budget.map_or(&raw mut b_ref.own, ptr::from_mut);
         b_ref.cx = cur_cx.cast();
         b_ref.gcx = sift_mem_allocset_create(cur_cx.cast(), c"sift preagg v2 granule".as_ptr()).cast();
         b_ref.plan = *plan;
         b_ref.ng = ngranules;
         sift_part_buf_reserve(&mut b_ref.dist, 1024);
-        b_ref.flags = compute_plan_flags(&*plan);
-        let nc = ((*plan).ncubes.max(0) as usize).min(b_ref.first.len()).min(b_ref.cells.len());
+        b_ref.flags = compute_plan_flags(plan);
+        let nc = (plan.ncubes.max(0) as usize).min(b_ref.first.len()).min(b_ref.cells.len());
         for (first_slot, cell_slot) in b_ref.first.iter_mut().zip(b_ref.cells.iter_mut()).take(nc) {
             *first_slot = callback_result(alloc_typed::<u32>(ngranules as usize + 1, true));
             sift_part_buf_reserve(&mut *cell_slot, 1024);

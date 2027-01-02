@@ -106,7 +106,7 @@ pub fn sift_rs_preagg_spec_add_measure(s: &mut CPreaggIndexSpec, leaf: c_int, ki
 crate::scope::store::pg::pg_safe_fns! {
     add_distinct(s: &mut CPreaggIndexSpec, schema_v: crate::f2::preagg::views::PreaggSchemaView<'_>, leaf: c_int,) -> bool => { { let kind = schema_v.col_i32(leaf).map_or(0, |col| sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as u8); let c = &mut s.plan.cube[0]; let mut present = false; for d in 0..usize::from(c.ndims) { if c.dim_leaf[d] == leaf as u16 && c.dim_kind[d] == kind { present = true; break; } } if !present { for d in 0..usize::from(c.ndistinct) { if c.dist_leaf[d] == leaf as u16 { present = true; break; } } } if !present { if usize::from(c.ndistinct) == SIFT_PREAGG_MAX_DIST || kind == 0 { return false; } let idx = usize::from(c.ndistinct); c.dist_leaf[idx] = leaf as u16; c.ndistinct += 1; } note_dict_leaf(s, leaf, kind); true } };
 }
-pub unsafe fn sift_rs_preagg_spec_finalize_body(
+pub fn sift_rs_preagg_spec_finalize_body(
     s: &mut CPreaggIndexSpec,
     index: &sift_abi::HostRel,
     base: &CDerivedBase,
@@ -114,14 +114,11 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
     d_paths: &CPreaggPathSpec,
     paths: &CPreaggPaths,
     has_measures_opt: bool,
-    include_leaves: *const c_int,
-    ninclude: c_int,
-    elem_dims: *const c_int,
-    nelem_dims: c_int,
+    include_leaves: &[c_int],
+    elem_dims: &[c_int],
 ) -> *const c_char {
     unsafe {
-        let s = &mut *s;
-        let (base, schema, dp, p) = (&*base, &*schema, &*d_paths, &*paths);
+        let (dp, p) = (d_paths, paths);
         let schema_v = crate::f2::preagg::views::PreaggSchemaView::new(schema);
         let dp_measures = opt_slice(dp.measures, dp.nmeasures.max(0) as usize);
         let p_measures = opt_slice(p.measure, dp.nmeasures.max(0) as usize);
@@ -148,7 +145,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
             }
         }
         if !has_measures_opt {
-            for &leaf in opt_slice(include_leaves, ninclude.max(0) as usize) {
+            for &leaf in include_leaves {
                 let kind = schema_v.col_i32(leaf).map_or(0, |col| sift_rs_preagg_spec_measure_kind(col));
                 if !sift_rs_preagg_spec_add_measure(s, leaf, kind, 0) {
                     return c"INCLUDE columns must be supported numeric measures.".as_ptr();
@@ -192,7 +189,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
                 }
             }
             let c = &mut s.plan.cube[0];
-            if nelem_dims == 0 && c.nmeasures == 0 && c.ndims == npre_map {
+            if elem_dims.is_empty() && c.nmeasures == 0 && c.ndims == npre_map {
                 return c"UNNEST requires an element dimension or measure.".as_ptr();
             }
             c.flags = SIFT_PCUBE_ELEMENTS;
@@ -221,7 +218,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
                 }
             }
         }
-        let elem_slice = opt_slice(elem_dims, nelem_dims.max(0) as usize);
+        let elem_slice = elem_dims;
         if !dp.list_lookup.is_null() {
             s.lookup = CListLookupSource {
                 index: index.as_ptr(),

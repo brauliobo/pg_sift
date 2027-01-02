@@ -8,7 +8,7 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn sift_agg_preagg_granule_cells(view: Option<&sift_abi::handles::SiftCardStatsView>, ix: Option<&sift_abi::HostIndexOptInfo>, spec: &sift_abi::handles::SiftAggSpec, g_rows: f64) -> Result<f64, sift_host::SiftError>;
     [unsafe extern "C" ] unsafe fn sift_agg_preagg_has_elem_distinct(rel: *mut sift_abi::HostRel) -> bool;
     [extern "C" ] safe fn sift_derived_plan_base_oid(heap: &sift_abi::HostRel, indexoid: u32) -> u32;
-    [unsafe extern "C" ] unsafe fn sift_derived_predicate_ok(predicate: *mut sift_abi::PgList, require_leakproof: bool) -> bool;
+    [extern "C" ] safe fn sift_derived_predicate_ok(predicate: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgList>>, require_leakproof: bool) -> bool;
     [] safe fn scope_spec_ints(s: &crate::plan::abi::scope::CScopeSpec) -> Vec<i32>;
     [] safe fn scope_spec_extra_ints(s: &crate::plan::abi::scope::CScopeSpec) -> Vec<i32>;
     [unsafe ] unsafe fn sift_rs_scope_spec_unpack_extra_body(ints: *const i32, n_ints: core::ffi::c_int, quals_len: core::ffi::c_int, s: *mut core::ffi::c_void, kr_buf: *mut core::ffi::c_void, td_buf: *mut core::ffi::c_void, ps_buf: *mut core::ffi::c_void, lk_buf: *mut core::ffi::c_void, lg_buf: *mut core::ffi::c_void);

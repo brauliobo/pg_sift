@@ -382,9 +382,9 @@ impl<'a> CubeBuilder<'a> {
         }
         let granules = &self.source.granules[(record.granule - record.slice_offset()) as usize..];
         unsafe {
-            let (index, hdr) = (self.job.index.as_ptr(), (*ptr::from_ref(part).cast::<CPart>()).hdr());
+            let hdr = (*ptr::from_ref(part).cast::<CPart>()).hdr();
             let raw: *const sift_pg_f2_storage::storage::l0::delvec::CDv =
-                sift_preagg_packed_dv(index, record, part, hdr.ngranules, hdr.nrows, granules.as_ptr())
+                sift_preagg_packed_dv(self.job.index, record, part, hdr.ngranules, hdr.nrows, granules.first())
                     .cast_const()
                     .cast();
             raw.as_ref().map(|dv| Deletes::from_ref(dv))
