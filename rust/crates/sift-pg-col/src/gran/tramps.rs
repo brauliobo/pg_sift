@@ -264,8 +264,10 @@ gran_tramps! {
     pub unsafe extern "C" fn sift_granule_array_layout_valid(v: *const SiftGranuleView, c: c_int, o: *mut sift_abi::ffi::CSiftArrayLayout, dv: *mut u64) -> bool => result_out(None, false, |go| { let view=&*v.cast::<crate::host::types::CGranuleView>();let mask=(!dv.is_null()).then(||sift_pg_base::view::counted_mut(dv,usize::from((*view.hdr).nrows).div_ceil(64)));*go=sift_r3_granule_array_layout_valid(view,c,&mut *o.cast(),mask)?;Ok(()) });
     pub unsafe extern "C" fn sift_dict_pred_prepare(p: *const SiftColPred, n: u32, off: *const u32, b: *const c_char) -> *mut SiftDictPredCache => result_out(None, ptr::null_mut(), |go| { *go = sift_r3_dict_pred_prepare(&*p.cast(), crate::host::types::part::StrDict::borrow(n, off, b)).map(|cache| cache.cast())?; Ok(()) });
     pub unsafe extern "C" fn sift_cfilt_compile(cp: *mut SiftCfiltPred, def: *const sift_abi::ffi::CSiftColDef, p: *const SiftColPred) -> bool => result_out(None, false, |go| { *go = sift_r3_cfilt_compile(&mut *cp.cast(), &*def.cast(), &*p.cast())?; Ok(()) });
-    pub unsafe extern "C" fn sift_granule_encode(o: *mut c_void, in_: *const c_void) -> CGranuleDesc => result_out(None, CGranuleDesc::default(), |go| { *go = sift_rs_granule_encode(&mut *o.cast(), &*in_.cast())?; Ok(()) });
     pub unsafe extern "C" fn sift_put_cc_ints(s: *mut sift_abi::ffi::CStringInfoData, v: *const i64, n: c_int, opt: *const SiftChunkOpts) -> c_int => result_out(None, 0, |go| { *go = sift_r3_put_cc_ints(&mut *s.cast(), sift_pg_base::view::slice_i32(v, n), &*opt.cast())?; Ok(()) });
+}
+gran_tramps! {
+    pub extern "C" fn sift_granule_encode(o: Option<&mut sift_abi::ffi::CStringInfoData>, in_: Option<&crate::host::types::CGranuleIn>) -> CGranuleDesc => safe_result_out(None, CGranuleDesc::default(), |go| { if let (Some(o), Some(in_)) = (o, in_) { *go = sift_rs_granule_encode(o, in_)?; } Ok(()) });
 }
 gran_tramps! {
     pub unsafe extern "C" fn sift_cfstr_bits_live_in(m: *mut SiftStrMemo, cp: *const SiftCfiltPred, c: *const SiftChunk, dl: *const u64, ln: u32, d: *mut u64) -> bool => safe_ret(None, false, |go, eb| { sift_r3_cfstr_bits_live_in(m.cast(), cp.cast(), c.cast(), dl, ln, d, go, eb) });

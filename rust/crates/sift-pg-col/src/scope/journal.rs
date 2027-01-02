@@ -292,14 +292,16 @@ fn groups_memo_usable(g: &GroupTagsCtx<'_>) -> bool {
         && g.keys.len() <= GROUPS_MEMO_KEYS
         && (g.km.is_none() || g.keys.iter().all(|&key| key >= 0))
 }
-pub unsafe extern "C" fn sift_rs_sj_groups_fill(
-    tags: *mut c_void,
-    arg: *mut c_void,
-    eb: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_sj_groups_fill(
+    tags: Option<&mut c_void>,
+    arg: Option<&c_void>,
+    eb: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let (tags, eb) = (tags.map_or(ptr::null_mut(), ptr::from_mut), eb.map_or(ptr::null_mut(), ptr::from_mut));
+    let Some(arg) = arg else { return SiftStatus::ErrInvalidParam };
     unsafe {
         let _f = || {
-            let g = &*arg.cast::<GroupTagsCtx<'_>>();
+            let g = &*ptr::from_ref(arg).cast::<GroupTagsCtx<'_>>();
             let gen_val = catmemo_begin(1)?;
             let idx_oid = g.j.index.oid();
             let stamp = *g.stamp;

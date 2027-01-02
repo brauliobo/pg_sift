@@ -202,9 +202,9 @@ pub struct ShredColView<'a> {
 #[derive(Debug)]
 pub struct OwnedShred<'a>(NonNull<CSiftShred>, core::marker::PhantomData<&'a CSiftShredSpec>);
 
-pub unsafe extern "C" fn sift_shred_free(sh: *mut CSiftShred) {
-    if let Some(ptr) = NonNull::new(sh) {
-        drop(OwnedShred(ptr, core::marker::PhantomData));
+pub extern "C" fn sift_shred_free(sh: Option<&mut CSiftShred>) {
+    if let Some(sh) = sh {
+        drop(OwnedShred(NonNull::from(sh), core::marker::PhantomData));
     }
 }
 

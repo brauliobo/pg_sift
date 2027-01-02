@@ -128,8 +128,8 @@ pub fn pg_hash_combine64(a: u64, b: u64) -> u64 {
     a ^ b.wrapping_add(0x49a0_f4dd_15e5_a8e3).wrapping_add(a << 54).wrapping_add(a >> 7)
 }
 /// The text of a reason that C or the storage gave, if any.
-pub(crate) unsafe fn reason(msg: *const c_char) -> Option<String> {
-    (!msg.is_null()).then(|| unsafe { CStr::from_ptr(msg) }.to_string_lossy().into_owned())
+pub(crate) fn reason(msg: Option<&c_char>) -> Option<String> {
+    msg.map(|p| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())
 }
 fn fold_zone(p: &mut GpuPlanView, c: usize, z: &CZone, nrows: u32, kind: u32, seen: &mut [bool; SIFT_VK_MAXCOLS]) {
     if kind == SIFT_CELL_F8 {
@@ -316,7 +316,7 @@ pub(crate) fn plan_granules(
                                     walk, pi, desc, cls, xmin, plan_cx, &mut adm, &mut why, &mut ok,
                                 )?;
                                 if !ok {
-                                    p.why = reason(why).unwrap_or_default();
+                                    p.why = reason(why.as_ref()).unwrap_or_default();
                                     p.cpu_rest = true;
                                     continue;
                                 }

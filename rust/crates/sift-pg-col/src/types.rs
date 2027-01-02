@@ -242,11 +242,12 @@ pub unsafe extern "C" fn sift_col_image_numeric(img: *const u8, len: u32, dscale
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_dict_cached(
-    seg: *mut c_void,
+pub extern "C" fn sift_cseg_dict_cached(
+    seg: Option<&mut c_void>,
     col: c_int,
     load: unsafe extern "C" fn(*mut c_void, c_int, *mut HostMemCtx) -> *mut c_void,
 ) -> *mut c_void {
+    let seg = seg.map_or(ptr::null_mut(), ptr::from_mut);
     // SAFETY: C caller guarantees `seg` and `load` are valid with no Rust `Drop` frames on the stack.
     unsafe {
         let d = sift_cseg_dict_peek(seg.cast(), col);

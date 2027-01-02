@@ -13,7 +13,7 @@ use sift_col_am::src_fold::{FoldRaiseKind, SrcFoldState, VEC_WORDS};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::root::col::sift_rs_srcfold_and_gate;
 pub type SiftSrcOpen = unsafe extern "C" fn(
@@ -280,52 +280,44 @@ fn srcfold_drain_driver(f: &SiftSrcFold, src: &SiftAggSource) -> Result<(), sift
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_srcfold_new(
-    a: *const sift_abi::handles::SiftSrcFoldArgs,
-    cx: *mut sift_abi::HostMemCtx,
+pub extern "C" fn sift_srcfold_new(
+    a: Option<&sift_abi::handles::SiftSrcFoldArgs>,
+    cx: Option<&sift_abi::HostMemCtx>,
 ) -> *mut SiftSrcFold {
-    unsafe {
-        pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
-            *o = srcfold_new_driver(&*a, McxtRef::from_raw(cx))?;
-            Ok(())
-        })
-    }
+    let Some(a) = a else { return ptr::null_mut() };
+    let cx = cx.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
+    crate::common::global_entry_out(ptr::null_mut(), || srcfold_new_driver(a, unsafe { McxtRef::from_raw(cx) }))
 }
 pub extern "C" fn sift_srcfold_batch(f: Option<&SiftSrcFold>, b: Option<&sift_abi::handles::SiftAggBatch>) {
     let (Some(f), Some(b)) = (f, b) else { return };
     crate::common::global_entry(|| srcfold_batch_driver(f, b));
 }
-pub unsafe extern "C" fn sift_srcfold_open(
-    f: *mut SiftSrcFold,
+pub extern "C" fn sift_srcfold_open(
+    f: Option<&SiftSrcFold>,
     open: SiftSrcOpen,
-    open_arg: *mut SiftSrcOpenArg,
+    open_arg: Option<&SiftSrcOpenArg>,
 ) -> *mut SiftAggSource {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |o| {
-            *o = srcfold_open_driver(&*f, open, open_arg.as_ref())?;
-            Ok(())
-        })
-    }
+    let Some(f) = f else { return ptr::null_mut() };
+    crate::common::global_entry_out(ptr::null_mut(), || srcfold_open_driver(f, open, open_arg))
 }
 pub extern "C" fn sift_srcfold_drain(f: Option<&SiftSrcFold>, src: Option<&SiftAggSource>) {
     let (Some(f), Some(src)) = (f, src) else { return };
-    unsafe {
-        if sift_srcfold_joins_none(f) {
-            return;
-        }
-        pg_global::result(|| {
-            host_result!(granules::sift_cm_fold_drain(f.as_ptr(), src.as_ptr()))?;
-            srcfold_drain_driver(f, src)
-        })
+    if unsafe { sift_srcfold_joins_none(f) } {
+        return;
     }
+    crate::common::global_entry(|| {
+        unsafe { host_result!(granules::sift_cm_fold_drain(f.as_ptr(), src.as_ptr()))? };
+        srcfold_drain_driver(f, src)
+    });
 }
-pub unsafe extern "C" fn sift_srcfold_run(f: *mut SiftSrcFold, open: SiftSrcOpen, open_arg: *mut SiftSrcOpenArg) {
+pub extern "C" fn sift_srcfold_run(f: Option<&SiftSrcFold>, open: SiftSrcOpen, open_arg: Option<&SiftSrcOpenArg>) {
+    let Some(f) = f else { return };
     unsafe {
         if sift_srcfold_joins_none(f) {
             return;
         }
-        let src = sift_srcfold_open(f, open, open_arg);
-        sift_srcfold_drain(f.as_ref(), src.as_ref());
+        let src = sift_srcfold_open(Some(f), open, open_arg);
+        sift_srcfold_drain(Some(f), src.as_ref());
         pg_global::call(|eb| granules::sift_cm_fold_close(src, eb))
     }
 }
@@ -339,21 +331,25 @@ pub extern "C" fn sift_srcfold_unmatched(f: Option<&SiftSrcFold>) {
         crate::common::global_entry(|| crate::leaves::safe::fold_finish(f));
     }
 }
-pub unsafe extern "C" fn sift_srcfold_arms(
-    cohort: *mut sift_abi::handles::SiftAggFuseCohort,
-    arms: *const sift_abi::handles::SiftAggScanArm,
-    common: *const sift_abi::handles::SiftSrcFoldArgs,
+pub extern "C" fn sift_srcfold_arms(
+    cohort: Option<&mut sift_abi::handles::SiftAggFuseCohort>,
+    arms: Option<&sift_abi::handles::SiftAggScanArm>,
+    common: Option<&sift_abi::handles::SiftSrcFoldArgs>,
     open: SiftSrcOpen,
-    open_arg: *mut SiftSrcOpenArg,
+    open_arg: Option<&mut SiftSrcOpenArg>,
 ) {
-    unsafe {
-        pg_global::result(|| {
-            for i in 0..granules::sift_cm_fold_arm_count(cohort) {
-                host_result!(granules::sift_cm_fold_arm(arms, i, common, open, open_arg))?;
-            }
-            Ok(())
-        })
-    }
+    crate::common::global_entry(|| unsafe {
+        let (c, a, cm, arg) = (
+            cohort.map_or(ptr::null_mut(), |p| p.as_ptr()),
+            arms.map_or(ptr::null(), |p| p.as_ptr().cast_const()),
+            common.map_or(ptr::null(), |p| p.as_ptr().cast_const()),
+            open_arg.map_or(ptr::null_mut(), |p| p.as_ptr()),
+        );
+        for i in 0..granules::sift_cm_fold_arm_count(c) {
+            host_result!(granules::sift_cm_fold_arm(a, i, cm, open, arg))?;
+        }
+        Ok(())
+    });
 }
 pub extern "C" fn sift_srcfold_count_chunk(
     stats: Option<&mut sift_abi::handles::SiftAggScanStats>,
