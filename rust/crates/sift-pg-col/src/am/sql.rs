@@ -387,13 +387,18 @@ fn dispatch_sql_fn(id: i32) -> Option<c_int> {
     })
 }
 
-pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
+pub extern "C" fn sift_rs_col_am_sql_dispatch(
     id: i32,
-    fcinfo: *mut HostCallInfo,
-    out: *mut usize,
-    isnull: *mut bool,
-    err: *mut SiftErrBuf,
+    fcinfo: Option<&mut HostCallInfo>,
+    out: Option<&mut usize>,
+    isnull: Option<&mut bool>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let err = err.map_or(ptr::null_mut(), ptr::from_mut);
+    let (Some(fcinfo), Some(out), Some(isnull)) = (fcinfo, out, isnull) else {
+        return unsafe { crate::guard::run_ffi(err, || Err(SiftError::invalid("missing sql dispatch argument"))) };
+    };
+    let (fcinfo, out, isnull) = (ptr::from_mut(fcinfo), ptr::from_mut(out), ptr::from_mut(isnull));
     unsafe {
         *out = 0;
         *isnull = false;

@@ -175,23 +175,27 @@ fn run_section_damage(fcinfo: &HostCallInfo, which: c_int) -> Result<usize, Sift
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_test_sql(
+pub extern "C" fn sift_rs_f1_test_sql(
     id: i32,
-    fcinfo: *mut HostCallInfo,
-    out_d: *mut usize,
-    out_isnull: *mut bool,
-    eb: *mut SiftErrBuf,
+    fcinfo: Option<&mut HostCallInfo>,
+    out_d: Option<&mut usize>,
+    out_isnull: Option<&mut bool>,
+    eb: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let eb = eb.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let _f = || {
+            let (Some(fcinfo), Some(out_d), Some(out_isnull)) = (fcinfo, out_d, out_isnull) else {
+                return Err(SiftError::invalid("missing f1 test sql argument"));
+            };
             *out_d = 0;
             *out_isnull = false;
             let d = if id >= 141 {
-                dispatch_extra_test(id, &*fcinfo, &mut *out_isnull)?
+                dispatch_extra_test(id, fcinfo, out_isnull)?
             } else if id >= 80 {
-                dispatch_scope(id, &*fcinfo, &mut *out_isnull)?
+                dispatch_scope(id, fcinfo, out_isnull)?
             } else {
-                dispatch_store(id, &*fcinfo, &mut *out_isnull)?
+                dispatch_store(id, fcinfo, out_isnull)?
             };
             *out_d = d;
             Ok(())

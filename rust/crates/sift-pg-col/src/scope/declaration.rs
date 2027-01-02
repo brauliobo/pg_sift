@@ -398,17 +398,22 @@ pub fn scope_relation_rs(
         Ok((rel, member, scope_key))
     }
 }
-pub unsafe extern "C" fn sift_scope_relation(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    s: *const sift_abi::handles::SiftScopeSpec,
-    rel: *mut *mut HostRel,
-    member: *mut i16,
-    scope_key: *mut i16,
+pub extern "C" fn sift_scope_relation(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    s: Option<&sift_abi::handles::SiftScopeSpec>,
+    rel: Option<&mut *mut HostRel>,
+    member: Option<&mut i16>,
+    scope_key: Option<&mut i16>,
 ) {
+    let (Some(heap), Some(index), Some(s), Some(rel), Some(member), Some(scope_key)) =
+        (heap, index, s, rel, member, scope_key)
+    else {
+        return;
+    };
     unsafe {
-        sift_pg_base::pg::frame::pg_result(index, || {
-            let (r, m, k) = scope_relation_rs(&*heap, &*index, &*s)?;
+        sift_pg_base::pg::frame::pg_result(index.as_ptr(), || {
+            let (r, m, k) = scope_relation_rs(heap, index, s)?;
             *rel = r.into_raw();
             *member = m;
             *scope_key = k;
