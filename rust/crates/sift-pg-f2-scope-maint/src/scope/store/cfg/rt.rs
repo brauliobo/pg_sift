@@ -499,7 +499,7 @@ pub(crate) fn sift_f2b_hook_cfg_attrs_run(
     let add_leaf_att = |bms_ref: &mut *mut sift_abi::PgBitmapset, leaf: i32| -> Result<(), sift_host::SiftError> {
         let m =
             i32::from(unsafe { sift_pg_f2_delta_attnum(ptr::from_ref(st).cast(), leaf) }) - FIRST_LOW_INVALID_HEAP_ATT;
-        unsafe { sift_pg_bms_add_member((*bms_ref).cast(), m, ptr::from_mut(bms_ref).cast()) }
+        sift_pg_bms_add_member(bms_ref, m)
     };
     if !c.predicate.is_null() {
         for att in unsafe { clause_columns(c.predicate) }? {

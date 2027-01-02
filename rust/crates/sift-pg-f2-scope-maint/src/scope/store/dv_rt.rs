@@ -126,7 +126,7 @@ pub(crate) fn sift_f2b_hook_dv_apply_granule(
         if !missing.is_empty() {
             let gcx = p.granule_cx()?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
-            let st = sift_pg_over_decode_rows(p, s, g, missing.as_ptr(), missing.len() as u32, &mut r);
+            let st = sift_pg_over_decode_rows(p, s, g, &missing, &mut r);
             drop(_mcxt);
             st?;
         }
@@ -276,12 +276,12 @@ pub(crate) fn materialize_gone(
                 let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                 let (mut saved_rp, mut saved_mask) = (ptr::null_mut(), 0u8);
                 sift_pg_part_swap_read_page(part, page.cast(), 0, &mut saved_rp, &mut saved_mask);
-                let st = sift_pg_over_decode_rows(p, s, g, rows.as_ptr(), n, &mut r);
+                let st = sift_pg_over_decode_rows(p, s, g, &rows[..n as usize], &mut r);
                 let (mut dummy_rp, mut dummy_m) = (ptr::null_mut(), 0u8);
                 sift_pg_part_swap_read_page(part, saved_rp, saved_mask, &mut dummy_rp, &mut dummy_m);
                 drop(_g_mcxt);
                 st?;
-                sift_pg_over_rowset_append_rows(p, rowset, &r, rows.as_ptr(), n)
+                sift_pg_over_rowset_append_rows(p, &mut *rowset.cast(), &r, &rows[..n as usize])
             });
             sift_host_free(page);
             if let Err(e) = result {

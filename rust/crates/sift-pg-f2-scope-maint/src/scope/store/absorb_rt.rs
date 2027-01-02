@@ -302,7 +302,7 @@ fn decode_and_add_hits(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: decodes rows for granule `g` via `SIFT_HOST_TRY` and records non-null member hits.
     let mut r = SiftScopeRowsFullC::default();
-    unsafe { sift_pg_decode_rows_abs(p_ptr, s, g, rows.as_ptr(), rows.len() as u32, (&raw mut r).cast()) }?;
+    sift_pg_decode_rows_abs(p_ptr, s, g, rows, &mut r)?;
     for k in 0..(r.n as usize) {
         if r.member_null.is_null() || unsafe { *r.member_null.add(k) } == 0 {
             crate::call_host_ptr(|err| unsafe {

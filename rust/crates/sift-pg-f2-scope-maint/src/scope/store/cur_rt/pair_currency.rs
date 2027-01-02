@@ -358,18 +358,7 @@ impl PairJournal<'_> {
             };
             let mut probe = SiftConnKeysC::default();
             let mut why = 0;
-            sift_pg_w5b_scope_changed(
-                &*owner,
-                ord,
-                st.as_flattened().as_ptr(),
-                &*snap,
-                1,
-                ptr::null(),
-                0,
-                ptr::null_mut(),
-                &mut probe,
-                &mut why,
-            )?;
+            sift_pg_w5b_scope_changed(&*owner, ord, st.as_flattened(), &*snap, 1, None, None, &mut probe, &mut why)?;
             let unchanged = why == SIFT_CONN_OK && probe.n == 0;
             sift_conn_keys_free(&mut probe);
             if !unchanged {

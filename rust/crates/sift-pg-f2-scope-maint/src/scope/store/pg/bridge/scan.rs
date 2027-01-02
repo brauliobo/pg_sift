@@ -22,11 +22,11 @@ pub(crate) fn sift_pg_scan_granule_done(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_scan_sibling_preagg_open(
+pub(crate) fn sift_pg_scan_sibling_preagg_open(
     heap: &HostRel,
     rel: &HostRel,
-    store: *mut sift_pg_table::types::CSiftF2Store,
-    cfg: *const crate::scope::store::cfg::structs::CScopeCfgFull,
+    store: &mut sift_pg_table::types::CSiftF2Store,
+    cfg: &crate::scope::store::cfg::structs::CScopeCfgFull,
     excl_leaf: i32,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -36,8 +36,8 @@ pub(crate) unsafe fn sift_pg_scan_sibling_preagg_open(
             *out = crate::scope::store::sibling_preagg_rt::sift_f2s_sibling_preagg_open(
                 Some(heap),
                 Some(rel),
-                store.cast(),
-                cfg.cast(),
+                ptr::from_mut(store).cast(),
+                ptr::from_ref(cfg).cast(),
                 excl_leaf,
             )
             .cast()
@@ -99,11 +99,10 @@ pub(crate) unsafe fn sift_pg_w4_build_seed_strs(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_scope_dirty_fast(
-    meta: *const c_void,
-    edits: *mut SiftScopePairMapC,
-    members: *const i64,
-    nm: u32,
+pub(crate) fn sift_pg_scope_dirty_fast(
+    meta: &crate::f2::cube::abi::SiftScopeMetaC,
+    edits: &mut SiftScopePairMapC,
+    members: &[i64],
     dirty_out: &mut *mut SiftScopeDirtyC,
     nd_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -111,7 +110,13 @@ pub(crate) unsafe fn sift_pg_scope_dirty_fast(
         *dirty_out = ptr::null_mut();
         *nd_out = 0;
         crate::scope::store::pg::pg_try_copy(|| {
-            *nd_out = crate::f2::cube::api_io::sift_scope_dirty_fast(&*meta.cast(), edits, members, nm, dirty_out)
+            *nd_out = crate::f2::cube::api_io::sift_scope_dirty_fast(
+                meta,
+                edits,
+                members.as_ptr(),
+                members.len() as u32,
+                dirty_out,
+            )
         })
     }
 }

@@ -69,12 +69,7 @@ fn capture_entry(
         Phase::CaptureEntry.visit();
         sift_pg_source_begin(c_buf.as_mut_ptr().cast(), entry);
         loop {
-            let has = sift_pg_source_next(
-                scan.rel.cast::<sift_abi::HostRel>().as_ref(),
-                entry,
-                c_buf.as_mut_ptr().cast(),
-                &mut pg,
-            )?;
+            let has = sift_pg_source_next(scan.rel.cast::<sift_abi::HostRel>().as_ref(), entry, &mut c_buf, &mut pg)?;
             if !has {
                 break;
             }
@@ -295,8 +290,8 @@ impl CScopeCursor {
             sift_pg_scan_sibling_preagg_open(
                 sift_pg_base::pg::held(scan.heap),
                 sift_pg_base::pg::held(scan.rel),
-                scan.store,
-                scan.cfg.cast(),
+                &mut *scan.store,
+                &*scan.cfg,
                 excl_leaf,
                 &mut sp,
             )
@@ -304,7 +299,7 @@ impl CScopeCursor {
         #[cfg(feature = "testing")]
         {
             scan.granule_visits = 0;
-            unsafe { sift_pg_scan_pair_fold(scan.pm.cast(), true) };
+            unsafe { sift_pg_scan_pair_fold(scan.pm.as_ref(), true) };
         }
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         let mut g = first;
@@ -414,7 +409,7 @@ impl CScopeCursor {
         }
         #[cfg(feature = "testing")]
         unsafe {
-            sift_pg_scan_pair_fold(scan.pm.cast(), false);
+            sift_pg_scan_pair_fold(scan.pm.as_ref(), false);
         }
         { scan.close() }?;
         #[cfg(feature = "testing")]

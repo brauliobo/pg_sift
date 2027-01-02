@@ -238,7 +238,12 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
                     continue;
                 }
                 let (dlen, dstr) = (*kc.dict_len.add(x), *kc.dict_str.add(x));
-                if dlen == 0 || (dlen as usize) >= SIFT_SCOPE_MAP_KEY_BYTES || !sift_pg_utf8_valid(dstr, dlen) {
+                let dbytes = opt_slice(dstr.cast::<u8>(), dlen as usize);
+                if dlen == 0
+                    || (dlen as usize) >= SIFT_SCOPE_MAP_KEY_BYTES
+                    || dstr.is_null()
+                    || !sift_pg_utf8_valid(dbytes)
+                {
                     pre.push(v as u16);
                     continue;
                 }

@@ -157,8 +157,9 @@ pub(crate) fn sift_pg_w5a_note_decoded(part_id: u64, n: u32) {
         let _ = (part_id, n);
     }
 }
-pub(crate) unsafe fn sift_pg_w5a_note_window(scan: *mut c_void) {
-    let _ = unsafe { reads::sift_f2s_pg_f2s_note_window(scan.cast()) };
+pub(crate) fn sift_pg_w5a_note_window<T>(scan: Option<&mut T>) {
+    let p = scan.map_or(ptr::null_mut(), |s| ptr::from_mut(s).cast());
+    let _ = unsafe { reads::sift_f2s_pg_f2s_note_window(p) };
 }
 #[cfg(feature = "testing")]
 pub(crate) fn sift_pg_w5a_inc_gdir_loads() {
@@ -174,8 +175,9 @@ test_counters! {
 }
 
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn sift_pg_scan_pair_fold(pm: *const c_void, begin: bool) {
-    let _ = unsafe { reads::sift_f2s_pg_f2s_pair_fold(pm.cast(), u64::from(begin)) };
+pub(crate) fn sift_pg_scan_pair_fold(pm: Option<&crate::f2::cube::abi::SiftScopePairMapC>, begin: bool) {
+    let p = pm.map_or(ptr::null(), |m| ptr::from_ref(m).cast());
+    let _ = unsafe { reads::sift_f2s_pg_f2s_pair_fold(p, u64::from(begin)) };
 }
 macro_rules! test_records {
     ($($name:ident($($arg:ident: $ty:ty),*) $record:block)*) => {$(
@@ -221,30 +223,17 @@ pub(crate) fn sift_pg_w6b_build_stats_ptr() -> *mut sift_abi::HostScopeBuildStat
 /* ---- Pure Rust CRC32C / UTF8 / List / BMS Helpers ---- */
 
 #[inline]
-pub(crate) unsafe fn sift_pg_utf8_valid(s: *const c_char, len: u32) -> bool {
-    unsafe {
-        if len == 0 {
-            return true;
-        }
-        if s.is_null() {
-            return false;
-        }
-        let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
-        !bytes.contains(&0) && core::str::from_utf8(bytes).is_ok()
-    }
+pub(crate) fn sift_pg_utf8_valid(bytes: &[u8]) -> bool {
+    !bytes.contains(&0) && core::str::from_utf8(bytes).is_ok()
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_list_len(list: *const PgList) -> i32 => sift_pg_sys::pg_list_len(list.cast()) as i32;
     pub(crate) sift_pg_list_has_int(list: *const c_void, val: i32) -> bool => sift_pg_base::pg::externs::list_member_int(list.cast(), val);
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_bms_add_member(
-    bms: *mut c_void,
-    x: i32,
-    out: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_pg_bms_add_member<T>(bms: &mut *mut T, x: i32) -> Result<(), sift_host::SiftError> {
     use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-    unsafe { *out = p_bms_add(PgRef::from_raw(bms.cast()), x)?.as_ptr().cast() };
+    unsafe { *bms = p_bms_add(PgRef::from_raw((*bms).cast()), x)?.as_ptr().cast() };
     Ok(())
 }
 /* ---- Fast Non-Throwing Query Leaves ---- */
@@ -415,12 +404,12 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_batch_room(mem: *mut sift_pg_base::abi::engine::CMemTracker, base_room: usize) -> usize => reads::sift_f2s_pg_mem_used_w5a_batch_room(mem, base_room as u64) as usize;
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5a_rowbuf_reparent(
-    rb: *mut crate::scope::store::cfg::structs::CRowBuf,
+pub(crate) fn sift_pg_w5a_rowbuf_reparent(
+    rb: &mut crate::scope::store::cfg::structs::CRowBuf,
     cx: &sift_abi::HostMemCtx,
 ) {
     unsafe {
-        reads::sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(rb.cast(), cx.as_ptr());
+        reads::sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(ptr::from_mut(rb).cast(), cx.as_ptr());
     }
 }
 sift_pg_base::pg_plain_fns! {
@@ -470,9 +459,9 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_syn_page_meta_ok(page: *const c_void) -> bool => reads::sift_f2s_pg_f24_ext_write_allowed_syn_page_meta_ok(page.cast()) != 0;
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_page_col_meta(page: *const c_void) -> *const SiftColMetaPageData {
+pub(crate) fn sift_pg_page_col_meta(page: &[u8]) -> *const SiftColMetaPageData {
     let mut meta = core::ptr::null_mut();
-    unsafe { reads::sift_f2s_pg_col_meta(page.cast(), &raw mut meta) };
+    unsafe { reads::sift_f2s_pg_col_meta(page.as_ptr().cast(), &raw mut meta) };
     meta.cast()
 }
 sift_pg_base::pg_plain_fns! {
@@ -481,18 +470,18 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_col_meta_high_water(rel: *mut HostRel) -> u32 => reads::sift_f2s_pg_col_meta_read_col_meta_high_water(rel.cast()) as u32;
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5a_store_f2_rel(store: *const CF2Store, out: *mut c_void) {
+pub(crate) fn sift_pg_w5a_store_f2_rel(store: &CF2Store, out: &mut [u64; 39]) {
     unsafe {
-        reads::sift_f2s_pg_f2_store_rel(store.cast(), out.cast());
+        reads::sift_f2s_pg_f2_store_rel(ptr::from_ref(store).cast(), out.as_mut_ptr().cast());
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_f2_rel_key_info(f: *const c_void, nkey_out: &mut i32, key_col0_out: &mut i32) {
+pub(crate) fn sift_pg_f2_rel_key_info(f: &[u64; 39], nkey_out: &mut i32, key_col0_out: &mut i32) {
     unsafe {
         let mut a_i0: i64 = 0;
         let mut a_i1: i64 = 0;
 
-        reads::sift_f2s_pg_f2_rel_key_info(f.cast(), &raw mut a_i0, &raw mut a_i1);
+        reads::sift_f2s_pg_f2_rel_key_info(f.as_ptr().cast(), &raw mut a_i0, &raw mut a_i1);
         *nkey_out = a_i0 as i32;
         *key_col0_out = a_i1 as i32;
     }

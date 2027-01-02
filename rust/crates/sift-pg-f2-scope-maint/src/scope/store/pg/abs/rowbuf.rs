@@ -405,7 +405,7 @@ pub(crate) unsafe fn sift_pg_mc_key_plan(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
-        crate::scope::store::pg::phase_stats::sift_pg_w5a_store_f2_rel(store, f_out);
+        crate::scope::store::pg::phase_stats::sift_pg_w5a_store_f2_rel(&*store, &mut *f_out.cast());
         sift_pg_f2_key_set_in(rel, f_out, col, vals, n, keys_out, ok_out)?;
         if !*ok_out {
             return Ok(());

@@ -121,7 +121,7 @@ pub(crate) fn sift_f2b_hook_delta_key_cube_unchanged(
             let is_exact = !dstats.aborted;
             *ex = is_exact;
             if is_exact && (dstats.node_descents > 0 || dstats.granule_scans > 0 || dstats.surgical > 0) {
-                let store_p = if hv { (&raw const *out).cast() } else { ptr::null() };
+                let store_p = if hv { Some(&*out) } else { None };
                 sift_pg_over_live_cube_store(mp, key, qq.month, qq.unfiltered_excl, qq.distinct, store_p)?;
             }
         }

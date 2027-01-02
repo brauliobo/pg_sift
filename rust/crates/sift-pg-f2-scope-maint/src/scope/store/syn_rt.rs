@@ -303,7 +303,8 @@ pub(crate) fn syn_apply(
                 )
             };
         }
-        let (m, mut out) = (&*sift_pg_page_col_meta(page.cast_const().cast()), *syn);
+        let (m, mut out) =
+            (&*sift_pg_page_col_meta(sift_pg_base::guard::opt_slice(page.cast_const().cast(), 8192)), *syn);
         out.hdr.derived_link_gen = m.derived_link_gen;
         out.hdr.derived_link_blk = m.derived_link_blk;
         out.hdr.nderived_links = m.nderived_links;
@@ -372,7 +373,7 @@ pub(crate) fn syn_fill_layout_apply(
         out.topk = i32::from(syn.hdr.topk);
         let add_ring = |rings: &mut *mut PgBitmapset, lf: i32| -> Result<(), sift_host::SiftError> {
             let attno = i32::from(cols[lf as usize].attno);
-            sift_pg_bms_add_member((*rings).cast(), attno, ptr::from_mut(rings).cast())
+            sift_pg_bms_add_member(rings, attno)
         };
         if syn.hdr.nrings > 0 && time_leaf >= 0 && time_leaf < ncols {
             add_ring(&mut out.rings, time_leaf)?;

@@ -220,7 +220,8 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
                 si_append(&mut d, &buf);
             }
         }
-        crate::pg_try_fn(core::ptr::null_mut(), || sift_pg_w6a_md5_hex(d.data, d.len as usize, hex_out));
+        let bytes = sift_pg_base::guard::opt_slice(d.data.cast::<u8>(), d.len as usize);
+        crate::pg_try_fn(core::ptr::null_mut(), || sift_pg_w6a_md5_hex(bytes, &mut *hex_out.cast::<[c_char; 33]>()));
     }
 }
 pub(crate) fn sift_rs_f2b_test_info_fmt(sc: &ScopeHandle, out: &mut StringInfoDataC) {

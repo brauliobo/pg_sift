@@ -75,7 +75,7 @@ fn gone_open(p: &crate::scope::store::structs::CScopeParts) -> Result<(), sift_h
             }
             if i % SIFT_TIER_FETCH_BATCH as i32 == 0 {
                 let end = nparts.min(i + SIFT_TIER_FETCH_BATCH as i32);
-                sift_f2b_hook_gone_prime_batch(p, i, end, (&raw const mask).cast())?;
+                sift_f2b_hook_gone_prime_batch(p, i, end, &mask)?;
             }
             let slot_ptr = &p.slots()[i as usize];
             for g in sift_f2b_hook_gone_slot_granules(p, i, &mask)? {

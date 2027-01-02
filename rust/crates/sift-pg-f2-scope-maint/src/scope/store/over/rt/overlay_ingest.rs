@@ -192,7 +192,7 @@ fn overlay_open_inner(
         let xmin = sift_pg_vis_snap_xmin(p.snap);
         let [tc0, tc1] = p.store().spec.time_cols;
         let mut f_buf = [0u64; 39];
-        sift_pg_w5a_store_f2_rel(p.store_ptr().cast(), f_buf.as_mut_ptr().cast());
+        sift_pg_w5a_store_f2_rel(&*p.store_ptr().cast(), &mut f_buf);
         let mut ks: sift_pg_table::types::CF2KeySet = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ks_empty = false;
         let use_ks = sift_rs_f2b_added_keyset(p, &mr, &f_buf, &mut ks, &mut ks_empty)?;

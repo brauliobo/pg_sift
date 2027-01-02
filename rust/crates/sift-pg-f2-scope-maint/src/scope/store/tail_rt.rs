@@ -385,7 +385,7 @@ unsafe fn relocate_tail_exec(
                 nx.count_payload(r);
             }
         }
-        sift_pg_derived_ledger_write_below(ix, nx, prev, guard, cut)?;
+        sift_pg_derived_ledger_write_below(ix, nx, Some(prev), &mut *guard, cut)?;
         let hz = sift_pg_read_next_fxid();
         for c in ch.iter() {
             sift_pg_fsm_release(ix, sift_pg_base::guard::opt_slice(c.mv.freed, c.mv.nfreed as usize), hz)?;

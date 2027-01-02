@@ -48,7 +48,7 @@ unsafe fn plan_base_impact(
             (*out).delta_only_exempt = true;
             return Ok(());
         }
-        sift_pg_plan_ensure_inputs(base.cast(), &mut plan_ptr)?;
+        sift_pg_plan_ensure_inputs(&*base.cast::<sift_abi::HostRel>(), &mut plan_ptr)?;
         let plan = &*plan_ptr;
         let mr = CManifestRead {
             entries: plan.raw_partitions(),
@@ -234,10 +234,9 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                             let nm = sift_f2s_sorted_members(opt_slice_mut(keys_ptr, nkeys as usize), nkeys);
                             let (mut dirty, mut nd) = (ptr::null_mut(), 0u32);
                             let dirty_res = sift_pg_scope_dirty_fast(
-                                (&raw const meta).cast(),
-                                edits,
-                                keys_ptr,
-                                nm,
+                                &meta,
+                                &mut *edits,
+                                sift_pg_base::guard::opt_slice(keys_ptr, nm as usize),
                                 &mut dirty,
                                 &mut nd,
                             );

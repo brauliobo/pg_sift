@@ -33,7 +33,7 @@ pub(crate) fn sift_rs_f2b_added_keyset(
     unsafe {
         *empty = false;
         let (mut nkey, mut key_col0) = (0, -1);
-        sift_pg_f2_rel_key_info(f.as_ptr().cast(), &mut nkey, &mut key_col0);
+        sift_pg_f2_rel_key_info(f, &mut nkey, &mut key_col0);
         let sc = p.cfg();
         let (time_leaf, time_unit, member_leaf, added_span) =
             (sc.time_leaf, sc.time_unit, sc.member_leaf, p.added_span);
@@ -106,7 +106,7 @@ pub(crate) fn sift_rs_f2b_added_keyset(
                 let owns = {
                     let mut __ho_val = false;
                     let output = &mut __ho_val;
-                    (sift_f2b_hook_owns_any_fkeys(p, m, output)).map(|()| __ho_val)
+                    (sift_f2b_hook_owns_any_fkeys(p, m, &mut *output)).map(|()| __ho_val)
                 }?;
                 if !owns {
                     continue;

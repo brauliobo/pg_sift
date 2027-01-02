@@ -266,7 +266,7 @@ pub(crate) fn sift_f2s_delta_only(
         crate::pg_result_val(Some(base), || {
             sift_pg_f2_store_open(Some(base), &mut store_raw)?;
             let snap = RegisteredSnap::fresh()?;
-            sift_pg_w5b_plan_ensure_inputs(base.as_ptr(), &mut plan)?;
+            sift_pg_w5b_plan_ensure_inputs(base, &mut plan)?;
             Ok(snap)
         })
     };
@@ -348,12 +348,11 @@ impl<'a> PairJournal<'a> {
                 sift_pg_w5b_scope_changed(
                     &*rel,
                     ord,
-                    stamp.as_flattened().as_ptr(),
+                    stamp.as_flattened(),
                     &*snap,
                     cap,
-                    if !keys.is_empty() && tags { keys.as_ptr() } else { ptr::null() },
-                    keys.len() as u32,
-                    km.map_or(ptr::null_mut(), |map| ptr::from_mut(map)),
+                    (!keys.is_empty() && tags).then_some(keys),
+                    km,
                     changed,
                     &mut why,
                 )
@@ -462,12 +461,11 @@ pub unsafe fn sift_f2s_pairs_unchanged_stamps(
             sift_pg_w5b_scope_changed(
                 &*rel,
                 ord,
-                stamp.as_flattened().as_ptr(),
+                stamp.as_flattened(),
                 &*snap,
                 SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
-                ptr::null(),
-                0,
-                ptr::null_mut(),
+                None,
+                None,
                 &mut ch,
                 &mut why,
             )

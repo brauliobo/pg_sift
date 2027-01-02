@@ -591,7 +591,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                 sift_pg_w5a_rowbuf_free(core::ptr::NonNull::new(rb));
                 return true;
             }
-            sift_pg_w5a_rowbuf_reparent(rb, cx);
+            sift_pg_w5a_rowbuf_reparent(&mut *rb, cx);
             *a.bufs.add(a.nbufs as usize) = rb;
             a.nbufs += 1;
         }

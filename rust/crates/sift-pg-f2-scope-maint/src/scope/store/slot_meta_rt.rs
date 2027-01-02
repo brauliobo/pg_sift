@@ -263,7 +263,7 @@ pub(crate) fn sift_f2s_slot_gdir(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const 
             let mcxt = p_ptr.cx;
             crate::pg_result(rel, || {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-                sift_pg_w5a_part_granule_dir(sift_pg_base::pg::held(rel), part, &mut gd)
+                sift_pg_w5a_part_granule_dir(sift_pg_base::pg::held(rel), &mut *part, &mut gd)
             });
             s.gdir.set(gd.cast_mut());
         }
@@ -300,7 +300,7 @@ pub(crate) unsafe fn granule_window<'a>(p_ptr: &CScopeParts, s: &'a CScopeSlot, 
                     );
                 }
                 if s.count.get() != 0 {
-                    sift_pg_w5a_note_window(s.scan.cast());
+                    sift_pg_w5a_note_window(s.scan.as_mut());
                 }
                 host_mcxt_reset(s.window)?;
                 s.zones.set(ptr::null_mut());

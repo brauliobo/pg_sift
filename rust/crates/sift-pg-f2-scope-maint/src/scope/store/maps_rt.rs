@@ -481,7 +481,7 @@ pub(crate) fn sift_f2b_hook_span_rows_decode_time(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut t = SiftScopeRowsFullC::default();
-        sift_pg_decode_cols(p_ptr, s, g, ptr::null(), 0, SIFT_F2S_NEED_TIME, (&raw mut t).cast())?;
+        sift_pg_decode_cols(p_ptr, s, g, None, SIFT_F2S_NEED_TIME, &mut t)?;
         let r = &*r_ptr;
         *sp_out = *(r.span.cast::<CSiftScopeSpan>());
         *tn = t.n;
@@ -503,7 +503,8 @@ pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_rest(
     let r = unsafe { &mut *r_ptr };
     r.n = 0;
     if n > 0 {
-        unsafe { sift_pg_decode_cols(p_ptr, s, g, at, n, SIFT_F2S_NEED_ALL & !SIFT_F2S_NEED_TIME, r_ptr.cast()) }?;
+        let rows = unsafe { sift_pg_base::guard::opt_slice(at, n as usize) };
+        sift_pg_decode_cols(p_ptr, s, g, Some(rows), SIFT_F2S_NEED_ALL & !SIFT_F2S_NEED_TIME, r)?;
         r.time = time;
         r.time_null = time_null;
     }

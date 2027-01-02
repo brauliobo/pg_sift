@@ -242,7 +242,7 @@ pub(super) fn summary_reference(
         let mut store = ptr::null_mut();
         unsafe {
             sift_pg_f2_store_open(Some(base), &mut store)?;
-            sift_pg_w6a_derived_note_unusable(summary, base, store, &entry.header)?;
+            sift_pg_w6a_derived_note_unusable(summary, base, store.as_mut(), &entry.header)?;
         }
     }
     Ok(entry.reference)

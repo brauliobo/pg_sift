@@ -421,8 +421,9 @@ impl LayoutReader<'_> {
             sift_f2_scope_open_ref(self.owner, sref, &mut meta, SIFT_SMETA_OPEN_LAZY_TOPK);
             let read = self.read_meta(&meta, sref.meta_gen).and_then(|()| {
                 let (s, hash) = (&self.stored, meta.hdr.schema_hash as u32);
-                let maps = (&raw const meta.map_meas).cast();
-                let (plan, bins) = (owner_plan.cast(), &s.base_bins);
+                let maps: &CScopeMapMeasures = &*(&raw const meta.map_meas).cast();
+                let plan: &sift_pg_sys::pg::Plan = &*owner_plan.cast();
+                let bins = Some(&s.base_bins);
                 let summary_gen = sref.meta_gen;
                 let (has_bins, ord) = (s.has_base_bins, self.ord);
                 sift_pg_w4_plan_map_put(plan, ord, summary_gen, hash, maps, &s.dims, has_bins, bins)
@@ -463,7 +464,7 @@ impl LayoutReader<'_> {
         for leaf in leaves.take(self.cfg.nrings.max(0) as usize) {
             unsafe {
                 let attno = (*(*self.store.schema).cols.add(leaf as usize)).attno;
-                sift_pg_bms_add_member((*rings).cast(), attno.into(), ptr::from_mut(rings).cast())?;
+                sift_pg_bms_add_member(rings, attno.into())?;
             }
         }
         self.stored.dims.ring_cols = (*rings).cast();

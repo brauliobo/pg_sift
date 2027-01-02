@@ -236,7 +236,8 @@ pub(crate) unsafe fn put_key_to_sink(
     cnt: u64,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        if l == 0 || (l as usize) >= SIFT_SCOPE_MAP_KEY_BYTES || !sift_pg_utf8_valid(k, l) {
+        let kbytes = sift_pg_base::guard::opt_slice(k.cast::<u8>(), l as usize);
+        if l == 0 || (l as usize) >= SIFT_SCOPE_MAP_KEY_BYTES || k.is_null() || !sift_pg_utf8_valid(kbytes) {
             return Ok(false);
         }
         let mut e = *m;

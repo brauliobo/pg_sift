@@ -29,7 +29,7 @@ unsafe fn emit_cube_row<const N: usize>(
 pub(super) fn test_scope_totals(fcinfo: &HostCallInfo) -> usize {
     let fcinfo = fcinfo.as_ptr();
     unsafe {
-        let base = open_column_index(fcinfo, 0);
+        let base = open_column_index(&*fcinfo, 0);
         let soid = rel_must_exist(arg_oid(fcinfo, 1));
         let mut summary = ptr::null_mut();
         crate::pg_result(base.cast(), || {
@@ -243,7 +243,7 @@ pub(super) fn test_scope_storage(fcinfo: &HostCallInfo) -> usize {
 pub(super) fn test_scope_keys(fcinfo: &HostCallInfo) -> usize {
     let fcinfo = fcinfo.as_ptr();
     unsafe {
-        let rel = test_open_scoped_rel(fcinfo);
+        let rel = test_open_scoped_rel(&*fcinfo);
         let rsi = sql_try(rel.cast::<sift_abi::HostRel>().as_ref(), || f2t_srf_begin(fcinfo));
         let ord = arg_int32(fcinfo, 1);
         let sc = open_test_scope(&*rel.cast::<sift_abi::HostRel>(), ord);
@@ -302,7 +302,7 @@ pub(super) fn test_scope_keys(fcinfo: &HostCallInfo) -> usize {
 pub(super) fn test_scope_latest(fcinfo: &HostCallInfo) -> usize {
     let fcinfo = fcinfo.as_ptr();
     unsafe {
-        let rel = test_open_scoped_rel(fcinfo);
+        let rel = test_open_scoped_rel(&*fcinfo);
         let ord = arg_int32(fcinfo, 1);
         let mut sc = open_test_scope(sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()), ord);
         let key = arg_int64(fcinfo, 2);
@@ -356,7 +356,7 @@ pub(super) fn test_scope_latest(fcinfo: &HostCallInfo) -> usize {
 pub(super) fn test_scope_info(fcinfo: &HostCallInfo) -> usize {
     let fcinfo = fcinfo.as_ptr();
     unsafe {
-        let rel = test_open_scoped_rel(fcinfo);
+        let rel = test_open_scoped_rel(&*fcinfo);
         let ord = arg_int32(fcinfo, 1);
         let sc = open_test_scope(sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()), ord);
         let mut buf: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -373,7 +373,7 @@ pub(super) fn test_scope_info(fcinfo: &HostCallInfo) -> usize {
 pub(super) fn test_scope_map_keys(fcinfo: &HostCallInfo) -> usize {
     let fcinfo = fcinfo.as_ptr();
     unsafe {
-        let rel = test_open_scoped_rel(fcinfo);
+        let rel = test_open_scoped_rel(&*fcinfo);
         let ord = arg_int32(fcinfo, 1);
         let sc = open_test_scope(sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()), ord);
         let sc_ref = &sc;
