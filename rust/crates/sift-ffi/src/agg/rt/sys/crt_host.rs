@@ -63,7 +63,12 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     sift_may_inspect_rel: crate::sys::crt::host::sql_inspect::sift_may_inspect_rel,
     store_bool_qual: crate::sys::crt::host::store::store_bool_qual,
     store_caps_intersect: |a, b, cx| unsafe {
-        Ok(crate::sys::csys::store::sift_rs_store_caps_intersect(a.cast(), b.cast(), cx)?.cast())
+        Ok(crate::sys::csys::store::sift_rs_store_caps_intersect(
+            (!a.is_null()).then(|| &*a.cast()),
+            (!b.is_null()).then(|| &*b.cast()),
+            cx,
+        )?
+        .cast())
     },
     store_ops_for_oid: guarded!(
         |oid, is_table| crate::sys::crt::host::store::sift_store_ops_for_oid(oid, is_table).cast()

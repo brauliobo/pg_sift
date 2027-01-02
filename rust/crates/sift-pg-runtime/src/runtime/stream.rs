@@ -137,24 +137,23 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
         }
         let mut page = AlignedPage::zero();
         let gen_id = ptr::read_unaligned(h.cast::<u64>());
-
         page_init_seghdr(&mut page, gen_id);
-        let hdr = page.0.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET);
-        sift_pg_base::guard::copy_opt(h.cast::<u8>(), hdr, SIFT_SEGHDR_EXTENTS_OFF);
-        ptr::write_unaligned(hdr.add(SIFT_SEGHDR_NEXTENTS_OFF).cast::<u32>(), n);
+        let hdr = &mut page.0[SIFT_PAGE_DATA_OFFSET..];
+        sift_pg_base::guard::copy_opt(h.cast::<u8>(), hdr.as_mut_ptr(), SIFT_SEGHDR_EXTENTS_OFF);
+        hdr[SIFT_SEGHDR_NEXTENTS_OFF..SIFT_SEGHDR_NEXTENTS_OFF + 4].copy_from_slice(&n.to_ne_bytes());
         let ext_bytes = (n as usize) * SIFT_EXTENT_SIZE;
         if ext_bytes > 0 {
-            sift_pg_base::guard::copy_opt(ext.cast::<u8>(), hdr.add(SIFT_SEGHDR_EXTENTS_OFF), ext_bytes);
+            sift_pg_base::guard::copy_opt(ext.cast::<u8>(), hdr[SIFT_SEGHDR_EXTENTS_OFF..].as_mut_ptr(), ext_bytes);
         }
         if extralen > 0 {
             sift_pg_base::guard::copy_opt(
                 extra.cast::<u8>(),
-                hdr.add(SIFT_SEGHDR_EXTENTS_OFF + ext_bytes),
+                hdr[SIFT_SEGHDR_EXTENTS_OFF + ext_bytes..].as_mut_ptr(),
                 extralen as usize,
             );
         }
         let pd_lower = (SIFT_PAGE_DATA_OFFSET + (used as usize)) as u16;
-        ptr::write_unaligned(page.0.as_mut_ptr().add(PG_PD_LOWER_OFF).cast::<u16>(), pd_lower);
+        page.0[PG_PD_LOWER_OFF..PG_PD_LOWER_OFF + 2].copy_from_slice(&pd_lower.to_ne_bytes());
 
         match wt_write_page_impl(&mut *wt, &mut page) {
             Ok(blk) => blk,
@@ -251,8 +250,8 @@ pub unsafe extern "C" fn sift_sw_write_spool(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     sp: *mut sift_abi::handles::SiftSpool,
 ) {
-    // SAFETY: `sw_write_spool_inner` drops its `Vec<u8>` buffer before returning `Err`.
-    if let Err(e) = unsafe { sw_write_spool_inner(&mut *sw, &mut *sp) } {
+    let (Some(sw), Some(sp)) = (unsafe { sw.as_mut() }, unsafe { sp.as_mut() }) else { return };
+    if let Err(e) = sw_write_spool_inner(sw, sp) {
         raise_sift_err(e);
     }
 }
@@ -264,18 +263,15 @@ fn sw_write_spool32_inner(
     // SAFETY: `sp` is a valid borrowed `SiftSpool`.
     unsafe {
         let sp_ptr = sp as *mut sift_abi::handles::SiftSpool;
-        let mut wide = [0u64; 256];
+        let mut wide = [[0u8; 8]; 256];
         let mut narrow = [[0u8; 4]; 256];
         spool_rewind_try(&mut *sp_ptr.cast())?;
         let mut left = sift_spool_len(sp_ptr.cast()) / 8;
         while left > 0 {
             let k = left.min(wide.len() as u64) as usize;
-            spool_read_try(
-                &mut *sp_ptr.cast(),
-                sift_pg_base::guard::opt_slice_mut(wide.as_mut_ptr().cast::<u8>(), k * 8),
-            )?;
+            spool_read_try(&mut *sp_ptr.cast(), wide[..k].as_flattened_mut())?;
             for (bytes, &word) in narrow.iter_mut().zip(&wide[..k]) {
-                *bytes = (word as u32).to_ne_bytes();
+                *bytes = (u64::from_ne_bytes(word) as u32).to_ne_bytes();
             }
             sw_write_try(sw, narrow[..k].as_flattened())?;
             left -= k as u64;

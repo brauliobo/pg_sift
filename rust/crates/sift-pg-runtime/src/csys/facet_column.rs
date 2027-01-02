@@ -28,9 +28,8 @@ fn facet_ops(relation: u32, is_table: bool) -> Option<&'static CSiftStoreOps> {
     }
 }
 
-unsafe fn holds_text(schema: *const SiftColSchema, leaf: c_int) -> bool {
-    // SAFETY: the caller passes a column of the schema.
-    unsafe { (*schema).col(leaf as usize).is_some_and(|c| c.store == SIFT_COLS_STR) }
+fn holds_text(schema: Option<&SiftColSchema>, leaf: c_int) -> bool {
+    schema.and_then(|s| s.col(leaf as usize)).is_some_and(|c| c.store == SIFT_COLS_STR)
 }
 
 /// The column of a table that stores the texts of `attribute`. Its predicates go to `cx`.
@@ -51,8 +50,8 @@ pub fn sift_facet_column_of_table(table: &HostRel, attribute: i16, cx: McxtRef<'
         if !ops.schema?(id, true, &raw mut schema) || c_int::from(attribute) > schema.natts {
             return None;
         }
-        let leaf = *schema.att_first.add(attribute as usize);
-        if leaf < 0 || !holds_text(schema.leaves.cast(), leaf) {
+        let leaf = *some_slice(schema.att_first, schema.natts.max(0) as usize + 1)?.get(attribute as usize)?;
+        if leaf < 0 || !holds_text(schema.leaves.cast::<SiftColSchema>().as_ref(), leaf) {
             return None;
         }
         let quals = compile(table.cast(), ptr::null_mut(), ptr::null_mut(), cx.as_ptr());
@@ -82,12 +81,15 @@ pub fn sift_facet_column_of_index(index: &IndexRel, attribute: i16) -> Option<Fa
             return None;
         }
         let ops = facet_ops((*relation).rd_id, false)?;
-        let keys = (&raw const (*form).indkey.values).cast::<i16>();
+        let natts = (*form).indnatts.max(0) as usize;
+        let keys = some_slice((&raw const (*form).indkey.values).cast::<i16>(), natts)?;
         let columns = sift_col_rel(index).cast::<CSiftColRel>();
-        (0..(*form).indnatts as usize)
-            .map(|at| (*keys.add(at), *(*columns).first.add(at + 1)))
-            .find(|&(key, leaf)| key == attribute && holds_text((*columns).schema, leaf))
-            .map(|(_, leaf)| FacetStore { ops: ptr::from_ref(ops).cast(), quals: ptr::null_mut(), leaf })
+        let first = some_slice((*columns).first, natts + 1)?;
+        let schema = (*columns).schema.as_ref();
+        keys.iter()
+            .zip(&first[1..])
+            .find(|&(&key, &leaf)| key == attribute && holds_text(schema, leaf))
+            .map(|(_, &leaf)| FacetStore { ops: ptr::from_ref(ops).cast(), quals: ptr::null_mut(), leaf })
     }
 }
 
@@ -100,7 +102,10 @@ unsafe extern "C" fn visit_batch(visit: *mut c_void, batch: *const CSiftHybridBa
     // SAFETY: the scan passes what it got, and a batch whose columns live for the call.
     unsafe {
         let (visit, batch) = (&mut *visit.cast::<Visit<'_, '_>>(), &*batch);
-        let column = &*batch.cols.cast::<CColView>().add(visit.leaf);
+        let Some(column) = some_slice(batch.cols.cast::<CColView>(), visit.leaf + 1).and_then(|c| c.get(visit.leaf))
+        else {
+            return;
+        };
         let rows = some_slice(batch.tid, batch.n.max(0) as usize).unwrap_or_default();
         let live = some_slice(batch.live, rows.len().div_ceil(64));
         (visit.visit)(&FacetBatch { rows, live, column });

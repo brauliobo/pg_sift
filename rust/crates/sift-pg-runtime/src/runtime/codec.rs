@@ -220,9 +220,10 @@ fn append_in_scope(scope: &CSiftScope, out: &mut CStringInfoData, bytes: &[u8]) 
             out.data = grown.cast::<c_char>();
             out.maxlen = cap as i32;
         }
-        sift_pg_base::guard::copy_opt(bytes.as_ptr(), out.data.cast::<u8>().add(len), bytes.len());
+        let dst = sift_pg_base::guard::opt_slice_mut(out.data.cast::<u8>(), out.maxlen.max(0) as usize);
+        dst[len..len + bytes.len()].copy_from_slice(bytes);
+        dst[len + bytes.len()] = 0;
         out.len = (len + bytes.len()) as i32;
-        *out.data.add(len + bytes.len()) = 0;
     }
     true
 }

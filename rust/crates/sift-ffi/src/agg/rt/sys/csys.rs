@@ -25,19 +25,19 @@ pub const SYS_CSYS: SysCsysHooks = SysCsysHooks {
         schema, attno
     )),
     vis_end: |v| unsafe {
-        let Some(mut v) = Visibility::of(v.cast()) else { return Ok(()) };
+        let Some(mut v) = Visibility::of((!v.is_null()).then(|| &mut *v.cast())) else { return Ok(()) };
         v.end().on_relation(&*v.heap())
     },
     vis_begin: |v, heap, snapshot, index, dir_version| unsafe {
-        vis::begin(v.cast(), heap, snapshot, index, dir_version).on_relation(&*heap)
+        vis::begin(&mut *v.cast(), &*heap, snapshot.as_ref(), index.as_ref(), dir_version).on_relation(&*heap)
     },
     vis_blocks_allvisible: |v, blocks, bits| unsafe {
-        let Some(mut v) = Visibility::of(v.cast()) else { return Ok(()) };
+        let Some(mut v) = Visibility::of((!v.is_null()).then(|| &mut *v.cast())) else { return Ok(()) };
         v.visible_blocks(blocks, bits).on_relation(&*v.heap())
     },
     sift_vis_fetch: |v, tid, slot| unsafe { crate::sys::csys::vis_entry::sift_vis_fetch(v.cast(), tid, slot) },
     vis_filter_page: |v, blk, rows| unsafe {
-        let Some(mut v) = Visibility::of(v.cast()) else { return Ok(()) };
+        let Some(mut v) = Visibility::of((!v.is_null()).then(|| &mut *v.cast())) else { return Ok(()) };
         v.filter_page(blk, rows).map(drop).on_relation(&*v.heap())
     },
 };

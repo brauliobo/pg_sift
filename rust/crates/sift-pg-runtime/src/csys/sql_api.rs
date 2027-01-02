@@ -108,24 +108,17 @@ pub extern "C" fn sift_api_am_name(am: u32) -> *const c_char {
     am_name(am).as_ptr()
 }
 /// Finds the access method `amoid` of pg_sift.
-///
-/// # Safety
-/// `am_out` must be writable.
-pub unsafe extern "C" fn sift_api_am_by_oid(amoid: u32, am_out: *mut u32) -> bool {
+pub extern "C" fn sift_api_am_by_oid(amoid: u32, am_out: Option<&mut u32>) -> bool {
     let name = if amoid == 0 { ptr::null() } else { unsafe { sift_pg_sys::pg::get_am_name(amoid) } };
     // SAFETY: the name is null or a C string.
     let known = unsafe { opt_cstr(name) }.and_then(|name| AM_NAMES.iter().position(|&known| known == name));
-    if let Some(am) = known {
-        // SAFETY: as the caller promises.
-        unsafe { *am_out = am as u32 };
+    if let (Some(am), Some(out)) = (known, am_out) {
+        *out = am as u32;
     }
     known.is_some()
 }
-/// # Safety
-/// `rel` must be null or an open relation, and `am_out` writable.
 pub unsafe extern "C" fn sift_api_am_of(rel: *mut HostRel, am_out: *mut u32) -> bool {
-    // SAFETY: as the caller promises.
-    unsafe { !rel.is_null() && sift_api_am_by_oid(q_sql::sql_rel_am(&*rel), am_out) }
+    unsafe { rel.as_ref().is_some_and(|rel| sift_api_am_by_oid(q_sql::sql_rel_am(rel), am_out.as_mut())) }
 }
 /// `numerator / denominator` rounded to hundredths.
 fn hundredths(numerator: i128, denominator: u64) -> CString {

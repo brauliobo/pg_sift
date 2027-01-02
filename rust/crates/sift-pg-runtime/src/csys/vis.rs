@@ -94,12 +94,13 @@ fn map_page<'a>(heap: &HostRel, mapblk: u32) -> Result<(i32, &'a [u8]), SiftErro
 ///
 /// # Safety
 /// `heap` must be an open relation.
-pub unsafe fn count(heap: *mut HostRel, nblocks: u32) -> Result<(u32, u32), SiftError> {
+pub fn count(heap: &HostRel, nblocks: u32) -> Result<(u32, u32), SiftError> {
     #[repr(align(8))]
     struct NoMap([u8; VM_MAPSIZE]);
     static NO_MAP: NoMap = NoMap([0; VM_MAPSIZE]);
-    // SAFETY: as the caller promises.
-    let relid = unsafe { host::sift_vis_host_relid(heap) };
+    let heap_p = heap.as_ptr();
+    // SAFETY: `heap` is an open relation.
+    let relid = unsafe { host::sift_vis_host_relid(heap_p) };
     let known = VM_MEMO.with_borrow(|memo| {
         let entries = memo.entries.iter().take(memo.len).filter(|_| memo.on);
         entries.clone().find(|e| e.relid == relid && e.nblocks == nblocks).map(|e| (e.visible, e.clean))
@@ -107,13 +108,11 @@ pub unsafe fn count(heap: *mut HostRel, nblocks: u32) -> Result<(u32, u32), Sift
     if let Some(known) = known {
         return Ok(known);
     }
-    // SAFETY: as the caller promises.
-    let map_pages = host_out(0, |out, eb| unsafe { host::sift_vis_host_vm_nblocks(heap, out, eb) })?;
+    let map_pages = host_out(0, |out, eb| unsafe { host::sift_vis_host_vm_nblocks(heap_p, out, eb) })?;
     let nbytes = (nblocks as usize).div_ceil(4);
     let mut pass = VmPass::new();
     for (mapblk, from) in (0..nbytes).step_by(VM_MAPSIZE).enumerate() {
-        // SAFETY: as the caller promises, and the map has the page.
-        let page = if (mapblk as u32) < map_pages { Some(unsafe { map_page(&*heap, mapblk as u32) }?) } else { None };
+        let page = if (mapblk as u32) < map_pages { Some(map_page(heap, mapblk as u32)?) } else { None };
         let (_pin, bytes) = page.map_or((None, &NO_MAP.0[..]), |(buffer, bytes)| (VisBufPin::new(buffer), bytes));
         let bytes = &bytes[..(nbytes - from).min(VM_MAPSIZE)];
         let is_last = from + bytes.len() == nbytes;
@@ -142,28 +141,30 @@ pub unsafe fn count(heap: *mut HostRel, nblocks: u32) -> Result<(u32, u32), Sift
 ///
 /// # Safety
 /// `v` must be writable, and the relations and the snapshot must stay valid until [`Visibility::end`].
-pub unsafe fn begin(
-    v: *mut CSiftVis,
-    heap: *mut HostRel,
-    snapshot: *mut HostSnap,
-    index: *mut HostRel,
+pub fn begin(
+    v: &mut CSiftVis,
+    heap: &HostRel,
+    snapshot: Option<&HostSnap>,
+    index: Option<&HostRel>,
     dir_version: u32,
 ) -> Result<(), SiftError> {
-    // SAFETY: as the caller promises. All zero is a valid record.
+    let heap_p = heap.as_ptr();
+    let snap_p = snapshot.map_or(ptr::null_mut(), HostSnap::as_ptr);
+    let idx_p = index.map_or(ptr::null_mut(), HostRel::as_ptr);
+    // SAFETY: `v` is writable and `heap`/`snapshot`/`index` are live PostgreSQL handles.
     unsafe {
-        sift_pg_base::zero::zero_slice(v, 1);
-        let v = &mut *v;
+        sift_pg_base::zero::zero_slice(ptr::from_mut(v), 1);
         let mut fetch = ptr::null_mut();
         host_result!(host::sift_vis_host_begin(
-            heap,
-            snapshot,
+            heap_p,
+            snap_p,
             &mut v.use_vm,
             &mut v.mcxt,
             &mut fetch,
             &mut v.heap_nblocks,
             &mut v.vm_nblocks
         ))?;
-        (v.heap, v.snapshot, v.index, v.dir_version, v.fetch) = (heap, snapshot, index, dir_version, fetch);
+        (v.heap, v.snapshot, v.index, v.dir_version, v.fetch) = (heap_p, snap_p, idx_p, dir_version, fetch);
         (v.vmbuf, v.dirbuf) = (INVALID_BUFFER, INVALID_BUFFER);
     }
     Ok(())
@@ -174,12 +175,8 @@ pub unsafe fn begin(
 pub struct Visibility<'a>(&'a mut CSiftVis);
 
 impl<'a> Visibility<'a> {
-    /// # Safety
-    /// `v` must be null or point to a record that [`begin`] filled and that nobody else uses for `'a`. Its relations
-    /// and its snapshot must still be valid, and only this module may have changed it.
-    pub unsafe fn of(v: *mut CSiftVis) -> Option<Self> {
-        // SAFETY: as the caller promises.
-        unsafe { v.as_mut() }.map(Self)
+    pub fn of(v: Option<&'a mut CSiftVis>) -> Option<Self> {
+        v.map(Self)
     }
 
     pub fn heap(&self) -> *mut HostRel {
@@ -450,38 +447,28 @@ impl<'a> Visibility<'a> {
     }
 
     /// Whether the snapshot sees the row at `tid`, which then is in `slot`.
-    ///
-    /// # Safety
-    /// `tid` must point to a row pointer, and `slot` to a slot for rows of the heap.
-    pub unsafe fn fetch(&mut self, tid: *mut c_void, slot: *mut HostSlot) -> Result<bool, SiftError> {
+    pub fn fetch(&mut self, tid: &sift_abi::ffi::CItemPointerData, slot: &mut HostSlot) -> Result<bool, SiftError> {
         self.0.heap_checks += 1;
         let (fetch, snapshot) = (self.0.fetch, self.0.snapshot);
-        // SAFETY: as the caller promises.
         host_out(false, |out, eb| unsafe {
-            host::sift_vis_host_fetch_tuple(fetch, tid.cast(), snapshot, slot, out, eb)
+            host::sift_vis_host_fetch_tuple(fetch, ptr::from_ref(tid).cast_mut(), snapshot, slot.as_ptr(), out, eb)
         })
     }
 }
 
 /// The callback of the read stream.
-///
-/// # Safety
-/// `v` must be the record that began the stream, and the other pointers must be writable.
-pub unsafe extern "C" fn sift_rs_vis_stream_next(
-    v: *mut CSiftVis,
-    out_blk: *mut u32,
-    out_seq: *mut u64,
-    err: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_vis_stream_next(
+    v: Option<&mut CSiftVis>,
+    out_blk: Option<&mut u32>,
+    out_seq: Option<&mut u64>,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
-    // SAFETY: as the caller promises.
-    unsafe {
-        *out_blk = INVALID_BLOCK_NUMBER;
-        let next = Visibility::of(v).map_or(Ok(None), |mut v| v.next_page());
-        match next {
-            Ok(Some((blk, number))) => (*out_blk, *out_seq) = (blk, number),
-            Ok(None) => (),
-            Err(error) => return write_error(err, &error),
-        }
+    let (Some(out_blk), Some(out_seq)) = (out_blk, out_seq) else { return SiftStatus::Ok };
+    *out_blk = INVALID_BLOCK_NUMBER;
+    match Visibility::of(v).map_or(Ok(None), |mut v| v.next_page()) {
+        Ok(Some((blk, number))) => (*out_blk, *out_seq) = (blk, number),
+        Ok(None) => (),
+        Err(error) => return unsafe { write_error(err.map_or(ptr::null_mut(), ptr::from_mut), &error) },
     }
     SiftStatus::Ok
 }

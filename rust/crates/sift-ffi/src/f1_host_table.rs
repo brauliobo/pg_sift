@@ -224,7 +224,7 @@ pg_services! {
         (!why.is_null()).then(|| core::ffi::CStr::from_ptr(why))
     },
     sift_inspect_set_busy: |space, busy| sql_api::sift_inspect_set_busy(space, busy),
-    vis_begin: |v, heap, snapshot, index, dir_version| vis_entry::vis_begin(v, heap.as_ptr(), snapshot.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr), index.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr), dir_version),
+    vis_begin: |v, heap, snapshot, index, dir_version| vis_entry::vis_begin(v, heap, snapshot, index, dir_version),
     vis_visible_blocks: |v, blocks, bits| vis_entry::vis_visible_blocks(v, blocks, bits),
     vis_range_visible: |v, lo, hi| vis_entry::vis_range_visible(v, lo, hi),
     sift_maint_standby_info: || pace_crash::sift_maint_standby_info(ptr::null_mut(), ptr::null_mut()),

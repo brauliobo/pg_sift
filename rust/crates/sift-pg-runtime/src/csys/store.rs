@@ -211,19 +211,15 @@ fn hybrid(a: &CHybridOps, b: &CHybridOps) -> CHybridOps {
         open_hybrid batch_scores)
 }
 /// `a` when both are the same, null when one is null, and else what `both` makes of them, in `cx`.
-///
-/// # Safety
-/// `a` and `b` must be null or valid.
-unsafe fn in_context<T>(
-    a: *const T,
-    b: *const T,
+fn in_context<T>(
+    a: Option<&T>,
+    b: Option<&T>,
     cx: *mut HostMemCtx,
     both: impl FnOnce(&T, &T) -> Result<T, SiftError>,
 ) -> Result<*const T, SiftError> {
-    // SAFETY: as the caller promises.
-    let (Some(first), Some(second)) = (unsafe { a.as_ref() }, unsafe { b.as_ref() }) else { return Ok(ptr::null()) };
-    if a == b {
-        return Ok(a);
+    let (Some(first), Some(second)) = (a, b) else { return Ok(ptr::null()) };
+    if ptr::eq(first, second) {
+        return Ok(ptr::from_ref(first));
     }
     let common = both(first, second)?;
     let at = pg_alloc_in(cx, size_of::<T>(), false)?.cast::<T>();
@@ -232,26 +228,20 @@ unsafe fn in_context<T>(
     Ok(at)
 }
 /// A store that can do what `a` and `b` can both do, allocated in `cx`.
-///
-/// # Safety
-/// `a` and `b` must be null or stores.
-pub unsafe fn sift_rs_store_caps_intersect(
-    a: *const CStoreOps,
-    b: *const CStoreOps,
+pub fn sift_rs_store_caps_intersect(
+    a: Option<&CStoreOps>,
+    b: Option<&CStoreOps>,
     cx: *mut HostMemCtx,
 ) -> Result<*const CStoreOps, SiftError> {
-    // SAFETY: as the caller promises, and a store names null or its own operations.
-    unsafe {
-        in_context(a, b, cx, |a, b| {
-            Ok(CStoreOps {
-                order: in_context(a.order, b.order, cx, |a, b| Ok(order(a, b)))?,
-                zone: in_context(a.zone, b.zone, cx, |a, b| Ok(zone(a, b)))?,
-                jsonb: in_context(a.jsonb, b.jsonb, cx, |a, b| Ok(jsonb(a, b)))?,
-                scope: in_context(a.scope, b.scope, cx, |a, b| Ok(scope(a, b)))?,
-                hybrid: in_context(a.hybrid, b.hybrid, cx, |a, b| Ok(hybrid(a, b)))?,
-                gpu: a.gpu && b.gpu,
-                ..common!(CStoreOps, a, b: preagg dict par conn)
-            })
+    in_context(a, b, cx, |a, b| unsafe {
+        Ok(CStoreOps {
+            order: in_context(a.order.as_ref(), b.order.as_ref(), cx, |a, b| Ok(order(a, b)))?,
+            zone: in_context(a.zone.as_ref(), b.zone.as_ref(), cx, |a, b| Ok(zone(a, b)))?,
+            jsonb: in_context(a.jsonb.as_ref(), b.jsonb.as_ref(), cx, |a, b| Ok(jsonb(a, b)))?,
+            scope: in_context(a.scope.as_ref(), b.scope.as_ref(), cx, |a, b| Ok(scope(a, b)))?,
+            hybrid: in_context(a.hybrid.as_ref(), b.hybrid.as_ref(), cx, |a, b| Ok(hybrid(a, b)))?,
+            gpu: a.gpu && b.gpu,
+            ..common!(CStoreOps, a, b: preagg dict par conn)
         })
-    }
+    })
 }
