@@ -20,7 +20,7 @@ use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecParts};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::pg::{
-    McxtOps, McxtRef,
+    McxtRef,
     borrow::{PgRef, PgRefOpt},
 };
 use sift_pg_base::zero::FromZeros;
@@ -292,12 +292,13 @@ pub fn genkeys_new_res<'pg>(
         Ok(PgRef::from_raw(raw))
     }
 }
-pub unsafe extern "C" fn sift_agg_genkeys_new(
-    cx: *mut sift_abi::HostMemCtx,
-    spec: *const CSiftAggSpec,
+pub extern "C" fn sift_agg_genkeys_new(
+    cx: Option<McxtRef<'_>>,
+    spec: Option<PgRef<'_, CSiftAggSpec>>,
     code_text: bool,
-) -> *mut RsAggGenKeys {
-    rs_out(|| unsafe { Ok(genkeys_new_res(McxtRef::from_raw(cx), &*spec, code_text)?.as_ptr()) })
+) -> Option<PgRef<'static, RsAggGenKeys>> {
+    let (cx, spec) = (cx?, spec?);
+    unsafe { PgRef::from_raw(rs_out(|| Ok(genkeys_new_res(cx, &*spec.as_ptr(), code_text)?.as_ptr()))) }
 }
 pub(super) fn genkeys_presize_res(g: &mut RsAggGenKeys, est: u64, budget: u64) {
     let keys = &mut g.agen[..g.nkeys];
@@ -380,16 +381,18 @@ pub fn genkeys_apply_res<'a>(
         Ok(crate::guard::opt_slice(g.out.as_ptr().cast(), g.nkeys))
     }
 }
-pub unsafe extern "C" fn sift_agg_genkeys_apply(
-    g: *mut RsAggGenKeys,
-    bs: *const CSiftBatchSel,
-    keyvec: *const *const CSiftVec,
+pub extern "C" fn sift_agg_genkeys_apply(
+    g: Option<PgRef<'_, RsAggGenKeys>>,
+    bs: Option<PgRef<'_, CSiftBatchSel>>,
+    keyvec: Option<PgRef<'_, Option<PgRef<'_, CSiftVec>>>>,
     insert: bool,
-) -> *const *const CSiftVec {
-    rs_out(|| unsafe {
-        let keys = crate::guard::opt_slice(keyvec.cast(), (*g).nkeys);
-        Ok(genkeys_apply_res(&mut *g, &*bs, keys, insert)?.as_ptr().cast())
-    })
+) -> Option<PgRef<'static, Option<PgRef<'static, CSiftVec>>>> {
+    let (Some(g), Some(bs)) = (g, bs) else { return None };
+    let raw = rs_out(|| unsafe {
+        let keys = crate::guard::opt_slice(keyvec.as_ptr().cast(), (*g.as_ptr()).nkeys);
+        Ok(genkeys_apply_res(&mut *g.as_ptr(), &*bs.as_ptr(), keys, insert)?.as_ptr().cast::<*const CSiftVec>())
+    });
+    unsafe { PgRef::from_raw(raw.cast()) }
 }
 pub unsafe fn sift_agg_genkeys_vec_hash(g: &RsAggGenKeys, k: c_int, v: &CSiftVec, r: u16) -> u32 {
     unsafe {
@@ -419,10 +422,11 @@ pub unsafe fn sift_agg_genkeys_vec_hash(g: &RsAggGenKeys, k: c_int, v: &CSiftVec
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_genkeys_intern(g: *mut RsAggGenKeys, k: c_int, d: usize) -> i64 {
+pub extern "C" fn sift_agg_genkeys_intern(g: Option<PgRef<'_, RsAggGenKeys>>, k: c_int, d: usize) -> i64 {
+    let Some(g) = g else { return 0 };
     rs_out(|| {
         // SAFETY: caller passes a live `RsAggGenKeys` with an initialized `RsGenKey` at `k`.
-        let gk = unsafe { &mut *g }.key_mut(k as usize)?;
+        let gk = unsafe { &mut *g.as_ptr() }.key_mut(k as usize)?;
         Ok(i64::from(gk.intern(d)?))
     })
 }
@@ -515,16 +519,18 @@ pub fn genkeys_slice_res(
         Ok(out.n_active > 0)
     }
 }
-pub unsafe extern "C" fn sift_agg_genkeys_slice(
-    g: *const RsAggGenKeys,
-    bs: *const CSiftBatchSel,
-    keyvec: *const *const CSiftVec,
+pub extern "C" fn sift_agg_genkeys_slice(
+    g: Option<PgRef<'_, RsAggGenKeys>>,
+    bs: Option<PgRef<'_, CSiftBatchSel>>,
+    keyvec: Option<PgRef<'_, Option<PgRef<'_, CSiftVec>>>>,
     cap: u64,
-    it: *mut CSiftBatchIter,
-    out: *mut CSiftBatchSel,
+    it: Option<PgRef<'_, CSiftBatchIter>>,
+    out: Option<PgRef<'_, CSiftBatchSel>>,
 ) -> bool {
+    let (Some(g), Some(bs), Some(it), Some(out)) = (g, bs, it, out) else { return false };
     rs_out(|| unsafe {
-        genkeys_slice_res(&*g, &*bs, crate::guard::opt_slice(keyvec.cast(), (*g).nkeys), cap, &mut *it, &mut *out)
+        let keys = crate::guard::opt_slice(keyvec.as_ptr().cast(), (*g.as_ptr()).nkeys);
+        genkeys_slice_res(&*g.as_ptr(), &*bs.as_ptr(), keys, cap, &mut *it.as_ptr(), &mut *out.as_ptr())
     })
 }
 pub fn sift_agg_genkeys_bytes(g: &RsAggGenKeys) -> u64 {
@@ -542,8 +548,8 @@ pub fn sift_agg_genkeys_bytes(g: &RsAggGenKeys) -> u64 {
 pub unsafe extern "C" fn sift_agg_genkeys_is(g: *const RsAggGenKeys, k: c_int) -> bool {
     unsafe { !(&*g).agen[k as usize].is_null() }
 }
-pub unsafe extern "C" fn sift_agg_genkeys_typid(g: *const RsAggGenKeys, k: c_int) -> u32 {
-    unsafe { (&*g).typid[k as usize] }
+pub extern "C" fn sift_agg_genkeys_typid(g: Option<PgRef<'_, RsAggGenKeys>>, k: c_int) -> u32 {
+    g.map_or(0, |g| unsafe { (&*g.as_ptr()).typid[k as usize] })
 }
 /// # Safety
 /// The output buffer and its allocation context must be live for the append.

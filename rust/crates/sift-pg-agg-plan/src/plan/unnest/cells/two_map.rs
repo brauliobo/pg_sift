@@ -420,20 +420,27 @@ fn spine_key_in_outer(
     }
     Ok(-1)
 }
-pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
-    outer_ptr: *const CSiftAggSpec,
-    outer_inputs: *const PgList,
-    inner_ptr: *const CSiftAggSpec,
-    sub_tlist: *const PgList,
-    inner_tlist: *const PgList,
+pub extern "C" fn sift_agg_two_ext_plan_f2(
+    outer_ptr: Option<PgRef<'_, CSiftAggSpec>>,
+    outer_inputs: Option<PgRef<'_, PgList>>,
+    inner_ptr: Option<PgRef<'_, CSiftAggSpec>>,
+    sub_tlist: Option<PgRef<'_, PgList>>,
+    inner_tlist: Option<PgRef<'_, PgList>>,
     id_attno: c_int,
     unused_left_dim: c_int,
     allow_vqual: bool,
     allow_month: bool,
-    spine_cell_keys: *const PgList,
-    spine_join_keys: *const PgList,
-    ext_out: *mut CSiftTwoExtPlan,
+    spine_cell_keys: Option<PgRef<'_, PgList>>,
+    spine_join_keys: Option<PgRef<'_, PgList>>,
+    ext_out: Option<PgRef<'_, CSiftTwoExtPlan>>,
 ) -> bool {
+    let (Some(outer_ptr), Some(inner_ptr), Some(ext_out)) = (outer_ptr, inner_ptr, ext_out) else { return false };
+    let (outer_ptr, inner_ptr, ext_out) =
+        (outer_ptr.as_ptr().cast_const(), inner_ptr.as_ptr().cast_const(), ext_out.as_ptr());
+    let (outer_inputs, sub_tlist, inner_tlist) =
+        (outer_inputs.as_ptr().cast_const(), sub_tlist.as_ptr().cast_const(), inner_tlist.as_ptr().cast_const());
+    let (spine_cell_keys, spine_join_keys) =
+        (spine_cell_keys.as_ptr().cast_const(), spine_join_keys.as_ptr().cast_const());
     pg_call_ret(false, || unsafe {
         sift_pg_base::guard::opt_slice_mut(ext_out.cast::<u8>(), core::mem::size_of::<CSiftTwoExtPlan>()).fill(0);
         let ext = &mut *ext_out;

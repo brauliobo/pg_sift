@@ -327,12 +327,15 @@ pub(crate) unsafe fn parts_kept<'a>(
     Ok(unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(all.cast()) })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_scope_parts_kept(
-    cs: *const CustomScan,
-    ps: *mut PlanState,
+pub extern "C" fn sift_agg_scope_parts_kept(
+    cs: Option<PgRef<'_, CustomScan>>,
+    ps: Option<PgRef<'_, PlanState>>,
     eflags: c_int,
-) -> *mut sift_abi::PgBitmapset {
-    unsafe { scope_pg_call(ptr::null_mut(), || Ok(parts_kept(&*cs, PgRef::from_raw(ps), eflags)?.as_ptr().cast())) }
+) -> Option<PgRef<'static, sift_abi::PgBitmapset>> {
+    let cs = cs?;
+    unsafe {
+        PgRef::from_raw(scope_pg_call(ptr::null_mut(), || Ok(parts_kept(&*cs.as_ptr(), ps, eflags)?.as_ptr().cast())))
+    }
 }
 pub fn add_path_parts(
     parts: &mut [ScopePlan<'_>],
@@ -539,16 +542,18 @@ pub fn add_path_parts(
         custom.publish(&mut lists)
     }
 }
-pub unsafe extern "C" fn sift_rs_scope_plan_path(
-    root: *mut sift_abi::HostPlannerInfo,
-    _rel: *mut c_void,
-    best: *mut c_void,
-    tlist: *mut PgList,
-    _clauses: *mut c_void,
-    custom_plans: *mut PgList,
-    out_plan: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_scope_plan_path(
+    root: Option<PgRef<'_, sift_abi::HostPlannerInfo>>,
+    _rel: crate::pg::NodeOpt<'_>,
+    best: crate::pg::NodeOpt<'_>,
+    tlist: Option<PgRef<'_, PgList>>,
+    _clauses: crate::pg::NodeOpt<'_>,
+    custom_plans: Option<PgRef<'_, PgList>>,
+    out_plan: Option<PgRef<'_, crate::pg::NodeOpt<'_>>>,
+    err: Option<PgRef<'_, SiftErrBuf>>,
 ) -> SiftStatus {
+    let (root, best, tlist) = (root.as_ptr(), best.as_ptr().cast::<c_void>(), tlist.as_ptr());
+    let (custom_plans, out_plan, err) = (custom_plans.as_ptr(), out_plan.as_ptr().cast::<*mut c_void>(), err.as_ptr());
     unsafe {
         let _f = || {
             let path = sift_pg_base::pg::planner::live::<sys::Path, _>(best)?;

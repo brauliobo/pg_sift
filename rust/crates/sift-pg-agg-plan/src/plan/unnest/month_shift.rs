@@ -177,23 +177,40 @@ pub(super) unsafe fn month_expr_derive_inner(
     };
     Ok(Some(MonthExpr { unit: date.unit, column: it.col[date.index], pay: -1, interval }))
 }
-pub unsafe extern "C" fn sift_agg_month_expr_derive(
-    spec: *const CSiftAggSpec,
+fn write_month<T>(
+    month: Option<MonthExpr<T>>,
+    unit_out: Option<&mut u32>,
+    col_out: Option<&mut T>,
+    iv_pay_out: Option<&mut c_int>,
+    const_iv_out: Option<&mut CPgInterval>,
+) -> bool {
+    let Some(m) = month else { return false };
+    if let Some(o) = unit_out {
+        *o = m.unit;
+    }
+    if let Some(o) = col_out {
+        *o = m.column;
+    }
+    if let Some(o) = iv_pay_out {
+        *o = m.pay;
+    }
+    if let Some(o) = const_iv_out {
+        *o = m.interval;
+    }
+    true
+}
+pub extern "C" fn sift_agg_month_expr_derive(
+    spec: Option<PgRef<'_, CSiftAggSpec>>,
     derive_idx: c_int,
     _rdim: c_int,
-    unit_out: *mut u32,
-    date_col_out: *mut CSiftAggCol,
-    iv_pay_out: *mut c_int,
-    const_iv_out: *mut CPgInterval,
+    unit_out: Option<&mut u32>,
+    date_col_out: Option<&mut CSiftAggCol>,
+    iv_pay_out: Option<&mut c_int>,
+    const_iv_out: Option<&mut CPgInterval>,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        let Some(spec) = spec.as_ref() else { return Ok(false) };
-        let Some(month) = month_expr_derive_inner(spec, derive_idx)? else { return Ok(false) };
-        sift_pg_base::guard::write_opt(unit_out, month.unit);
-        sift_pg_base::guard::write_opt(date_col_out, month.column);
-        sift_pg_base::guard::write_opt(iv_pay_out, month.pay);
-        sift_pg_base::guard::write_opt(const_iv_out, month.interval);
-        Ok(true)
+        let m = spec.map(|s| month_expr_derive_inner(&*s.as_ptr(), derive_idx)).transpose()?.flatten();
+        Ok(write_month(m, unit_out, date_col_out, iv_pay_out, const_iv_out))
     })
 }
 pub(super) unsafe fn month_expr_jexpr_inner(
@@ -223,24 +240,20 @@ pub(super) unsafe fn month_expr_jexpr_inner(
     };
     Ok(Some(MonthExpr { unit: m.date.unit, column: m.date.index as c_int, pay, interval: m.interval }))
 }
-pub unsafe extern "C" fn sift_agg_month_expr_jexpr(
-    spec: *const CSiftAggSpec,
+pub extern "C" fn sift_agg_month_expr_jexpr(
+    spec: Option<PgRef<'_, CSiftAggSpec>>,
     jexpr_idx: c_int,
     rdim: c_int,
     check_iv_bound: bool,
-    unit_out: *mut u32,
-    date_rcol_out: *mut c_int,
-    iv_pay_out: *mut c_int,
-    const_iv_out: *mut CPgInterval,
+    unit_out: Option<&mut u32>,
+    date_rcol_out: Option<&mut c_int>,
+    iv_pay_out: Option<&mut c_int>,
+    const_iv_out: Option<&mut CPgInterval>,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        let Some(spec) = spec.as_ref() else { return Ok(false) };
-        let Some(month) = month_expr_jexpr_inner(spec, jexpr_idx, rdim, check_iv_bound)? else { return Ok(false) };
-        sift_pg_base::guard::write_opt(unit_out, month.unit);
-        sift_pg_base::guard::write_opt(date_rcol_out, month.column);
-        sift_pg_base::guard::write_opt(iv_pay_out, month.pay);
-        sift_pg_base::guard::write_opt(const_iv_out, month.interval);
-        Ok(true)
+        let m =
+            spec.map(|s| month_expr_jexpr_inner(&*s.as_ptr(), jexpr_idx, rdim, check_iv_bound)).transpose()?.flatten();
+        Ok(write_month(m, unit_out, date_rcol_out, iv_pay_out, const_iv_out))
     })
 }
 fn extract_unit_month_inv(unit_node: Expr<'_>) -> PlanResult<bool> {
@@ -371,11 +384,8 @@ pub unsafe fn month_invariant_derive_inner(spec: &CSiftAggSpec, derive_idx: c_in
         Ok(date_attno != 0 && month_inv_node(PgRef::from_raw(it.expr.cast()), &it.col[..it.nin as usize], date_attno)?)
     }
 }
-pub unsafe extern "C" fn sift_agg_month_invariant_derive(spec: *const CSiftAggSpec, derive_idx: c_int) -> bool {
+pub extern "C" fn sift_agg_month_invariant_derive(spec: Option<PgRef<'_, CSiftAggSpec>>, derive_idx: c_int) -> bool {
     pg_call_ret(false, || unsafe {
-        Ok(match spec.as_ref() {
-            Some(spec) => month_invariant_derive_inner(spec, derive_idx)?,
-            None => false,
-        })
+        Ok(spec.map(|s| month_invariant_derive_inner(&*s.as_ptr(), derive_idx)).transpose()?.unwrap_or(false))
     })
 }

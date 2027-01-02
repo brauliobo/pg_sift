@@ -113,21 +113,23 @@ fn month_buffer(months: &mut Option<UnMonths>, ncols: usize, i: usize) -> PlanRe
     Ok(())
 }
 
-pub unsafe extern "C" fn sift_un_month_column(
-    em: *mut CSiftUnEmit,
+pub extern "C" fn sift_un_month_column(
+    em: Option<PgRef<'_, CSiftUnEmit>>,
     i: c_int,
-    src: *const CSiftVec,
+    src: Option<PgRef<'_, CSiftVec>>,
     n: c_int,
-    mask: *const u64,
-    cx: *mut sift_abi::HostMemCtx,
+    mask: Option<PgRef<'_, u64>>,
+    cx: Option<McxtRef<'_>>,
 ) -> CSiftVec {
     let empty = CSiftVec::empty_typed(SVEC_I64);
+    let (Some(em), Some(src), Some(cx)) = (em, src, cx) else { return empty };
+    let (em, src, mask) = (em.as_ptr(), src.as_ptr().cast_const(), mask.as_ptr().cast_const());
     pg_call_ret(empty, || unsafe {
         let mut owned = PgOwned::<UnMonths>::from_opaque((*em).months.cast())?;
         let m = owned.get().ok_or_else(|| SiftError::invariant("month cache already dropped"))?;
         let v = m.cols[i as usize];
         let src = &*src;
-        McxtRef::from_raw(cx).switch(|| -> PlanResult<CSiftVec> {
+        cx.switch(|| -> PlanResult<CSiftVec> {
             let valid = crate::guard::opt_slice_mut(v.valid, SIFT_VEC_WORDS);
             valid.fill(0);
             let data = crate::guard::opt_slice_mut(v.data, n as usize);
@@ -196,12 +198,15 @@ unsafe fn un_slot_of(em: &CSiftUnEmit, layout: &CSiftUnLayout, c: &CSiftAggCol, 
     }
 }
 
-pub unsafe extern "C" fn sift_un_setup(
-    em_ptr: *mut CSiftUnEmit,
-    layout_ptr: *const CSiftUnLayout,
-    group: *mut SiftAggGroup,
-    star: *const SiftAggStarRun,
+pub extern "C" fn sift_un_setup(
+    em_ptr: Option<PgRef<'_, CSiftUnEmit>>,
+    layout_ptr: Option<PgRef<'_, CSiftUnLayout>>,
+    group: Option<PgRef<'_, SiftAggGroup>>,
+    star: Option<PgRef<'_, SiftAggStarRun>>,
 ) {
+    let (Some(em_ptr), Some(layout_ptr)) = (em_ptr, layout_ptr) else { return };
+    let (em_ptr, layout_ptr) = (em_ptr.as_ptr(), layout_ptr.as_ptr().cast_const());
+    let (group, star) = (group.as_ptr(), star.as_ptr().cast_const());
     pg_call(|| unsafe {
         let em = &mut *em_ptr;
         let (layout, spec) = (&*layout_ptr, &*em.spec);

@@ -5,19 +5,21 @@ use crate::plan::node::{rs_out, rs_void};
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftBatchSel, CSiftRadixShape, CSiftVec};
-pub unsafe extern "C" fn sift_ca_shape_merge(
-    sh: *const CSiftRadixShape,
-    _dst: *mut CSiftAggSlot64,
-    dst_ext: *mut u8,
-    _src: *const CSiftAggSlot64,
-    src_ext: *const u8,
+pub extern "C" fn sift_ca_shape_merge(
+    sh: Option<PgRef<'_, CSiftRadixShape>>,
+    _dst: Option<PgRef<'_, CSiftAggSlot64>>,
+    dst_ext: Option<PgRef<'_, u8>>,
+    _src: Option<PgRef<'_, CSiftAggSlot64>>,
+    src_ext: Option<PgRef<'_, u8>>,
 ) {
+    let Some(sh) = sh else { return };
+    let (sh, dst_ext, src_ext) = (sh.as_ptr().cast_const(), dst_ext.as_ptr(), src_ext.as_ptr().cast_const());
     unsafe {
         rs_void(|| {
             let g = (&*sh).ctx as *mut CSiftAggGroup;
@@ -82,14 +84,19 @@ pub unsafe extern "C" fn sift_agg_group_next(g: *mut CSiftAggGroup, values: *mut
         group_next_run(&mut *g, opt_slice_mut(values.cast(), n), opt_slice_mut(isnull, n))
     })
 }
-pub unsafe extern "C" fn group_tables_next(g: *mut CSiftAggGroup, values: *mut usize, isnull: *mut bool) -> bool {
+pub extern "C" fn group_tables_next(
+    g: Option<PgRef<'_, CSiftAggGroup>>,
+    values: Option<PgRef<'_, usize>>,
+    isnull: Option<PgRef<'_, bool>>,
+) -> bool {
+    let Some(g) = g else { return false };
     rs_out(|| unsafe {
-        let spec = &*(*g).spec;
+        let spec = &*(*g.as_ptr()).spec;
         let n = spec.keys.len() + spec.calls.len();
         crate::plan::group::driver::lifecycle::tables_next_inner(
-            &mut *g,
-            opt_slice_mut(values.cast(), n),
-            opt_slice_mut(isnull, n),
+            &mut *g.as_ptr(),
+            opt_slice_mut(values.as_ptr().cast(), n),
+            opt_slice_mut(isnull.as_ptr(), n),
         )
     })
 }

@@ -455,13 +455,16 @@ pub unsafe fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResul
         Ok(Some(crate::plan::unnest::host::elem_col(el.attno, en.u32s[0], slot)))
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_column(
-    p: *mut CAggPlan,
-    e: *const sift_pg_sys::pg::Expr,
-    out: *mut CSiftAggCol,
+pub extern "C" fn sift_agg_unnest_column(
+    p: Option<PgRef<'_, CAggPlan>>,
+    e: Option<PgRef<'_, sift_pg_sys::pg::Expr>>,
+    out: Option<&mut CSiftAggCol>,
 ) -> bool {
+    let (Some(p), Some(out)) = (p, out) else { return false };
     pg_call_ret(false, || unsafe {
-        let Some(col) = unnest_column_inner(&mut *p, PgRef::from_raw(e.cast()))? else { return Ok(false) };
+        let Some(col) = unnest_column_inner(&mut *p.as_ptr(), PgRef::from_raw(e.as_ptr().cast()))? else {
+            return Ok(false);
+        };
         *out = col;
         Ok(true)
     })

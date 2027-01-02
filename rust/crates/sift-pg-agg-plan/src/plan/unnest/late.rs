@@ -336,39 +336,36 @@ pub struct SiftAggLateProbe {
     r#where: *mut sys::ExprState,
 }
 
-pub unsafe extern "C" fn sift_agg_late_probe_open(
-    items: *const c_void,
-    r#where: *const c_void,
-    estate: *mut sift_abi::PgExecutorState,
-    rec: *const c_void,
-) -> *mut c_void {
-    pg_call_ret(ptr::null_mut(), || unsafe {
-        let estate = estate.cast::<sys::EState>();
+pub extern "C" fn sift_agg_late_probe_open(
+    items: NodeOpt<'_>,
+    r#where: NodeOpt<'_>,
+    estate: Option<PgRef<'_, sift_abi::PgExecutorState>>,
+    rec: NodeOpt<'_>,
+) -> NodeOpt<'static> {
+    let estate = estate?.as_ptr().cast::<sys::EState>();
+    pg_call_ret(None, || unsafe {
         let qcx_ref = McxtRef::from_raw((*estate).es_query_cxt.cast());
-        qcx_ref.switch(|| -> PlanResult<*mut c_void> {
-            let rv = Record::new(PgRef::from_raw(rec.cast()))?;
+        qcx_ref.switch(|| -> PlanResult<NodeOpt<'static>> {
+            let rv = Record::new(PgRef::from_raw(rec.as_ptr().cast()))?;
             let member = pg::extra_slot(estate.cast(), rv.desc().as_ptr())?.cast();
-            let where_state = if r#where.is_null() {
-                ptr::null_mut()
-            } else {
-                pg_try_call(|| sys::ExecPrepareQual(r#where.cast_mut().cast(), estate))?
-            };
-            let items_iter = list_ptrs(items.cast());
+            let where_state = r#where
+                .map(|w| pg_try_call(|| sys::ExecPrepareQual(w.as_ptr().cast(), estate)))
+                .transpose()?
+                .unwrap_or(ptr::null_mut());
+            let items_iter = list_ptrs(items.as_ptr().cast());
             let mut built = Vec::with_capacity(items_iter.len());
             for it in items_iter {
                 let it_len = list_len(PgRef::from_raw(it))?;
                 let args_node = if it_len == 2 { list_nth(PgRef::from_raw(it), 1)?.as_ptr() } else { ptr::null_mut() };
                 let quals = list_make1(list_first(PgRef::from_raw(it))?.as_ptr())?;
                 let filter = pg_try_call(|| sys::ExecPrepareQual(quals.cast(), estate))?;
-                let args_iter = list_ptrs(args_node);
-                let mut args = Vec::with_capacity(args_iter.len());
-                for arg in args_iter {
-                    args.push(pg_try_call(|| sys::ExecPrepareExpr(arg.cast(), estate))?);
-                }
+                let args = list_ptrs(args_node)
+                    .map(|arg| pg_try_call(|| sys::ExecPrepareExpr(arg.cast(), estate)))
+                    .collect::<PlanResult<Vec<_>>>()?;
                 built.push(LateItem { filter, raises: it_len == 1, args });
             }
-            let lp = SiftAggLateProbe { items: built, rec: rec.cast(), member, r#where: where_state };
-            Ok(qcx_ref.own(lp)?.as_opaque())
+            let lp = SiftAggLateProbe { items: built, rec: rec.as_ptr().cast(), member, r#where: where_state };
+            Ok(PgRef::from_raw(qcx_ref.own(lp)?.as_opaque().cast()))
         })
     })
 }
@@ -423,18 +420,21 @@ pub unsafe fn late_probe_check_inner(
     }
 }
 
-pub unsafe extern "C" fn sift_agg_late_keep(
-    lp_ptr: *mut c_void,
-    ee: *mut c_void,
-    rec: *mut c_void,
-    econtext: *mut PgExprContext,
-    cx: *mut sift_abi::HostMemCtx,
-    ev: *mut CSiftVec,
+pub extern "C" fn sift_agg_late_keep(
+    lp_ptr: NodeOpt<'_>,
+    ee: NodeOpt<'_>,
+    rec: NodeOpt<'_>,
+    econtext: Option<PgRef<'_, PgExprContext>>,
+    cx: Option<McxtRef<'_>>,
+    ev: Option<PgRef<'_, CSiftVec>>,
     nel: u32,
-    late_out: *mut *mut *mut c_void,
-) -> *mut u64 {
-    pg_call_ret(ptr::null_mut(), || unsafe {
-        let econtext = PgRef::from_raw(econtext);
+    late_out: Option<PgRef<'_, NodeOpt<'_>>>,
+) -> Option<PgRef<'static, u64>> {
+    let (lp_ptr, ee, rec) =
+        (lp_ptr.as_ptr().cast::<c_void>(), ee.as_ptr().cast::<c_void>(), rec.as_ptr().cast::<c_void>());
+    let cx = cx.map_or(ptr::null_mut(), |c| ptr::from_ref(c).cast_mut());
+    let (ev, late_out) = (ev.as_ptr(), late_out.as_ptr().cast::<*mut *mut c_void>());
+    let raw = pg_call_ret(ptr::null_mut(), || unsafe {
         let mut owned_lp =
             if lp_ptr.is_null() { None } else { Some(PgOwned::<SiftAggLateProbe>::from_opaque(lp_ptr)?) };
         let lp = owned_lp.as_mut().and_then(PgOwned::get);
@@ -509,5 +509,6 @@ pub unsafe extern "C" fn sift_agg_late_keep(
             }
         }
         Ok(keep)
-    })
+    });
+    unsafe { PgRef::from_raw(raw) }
 }

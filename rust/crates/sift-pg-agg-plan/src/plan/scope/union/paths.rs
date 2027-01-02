@@ -317,14 +317,17 @@ fn add_probe_path(plan: Planning<'_>, join: &Join<'_>) -> Result<(), SiftError> 
 
 /// # Safety
 /// The planner calls this for a join, with the objects of the join.
-pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
-    root: *mut HostPlannerInfo,
-    rel: *mut HostRelOptInfo,
-    outer: *mut HostRelOptInfo,
-    inner: *mut HostRelOptInfo,
+pub extern "C" fn sift_agg_union_semi_probe_paths(
+    root: Option<PgRef<'_, HostPlannerInfo>>,
+    rel: Option<PgRef<'_, HostRelOptInfo>>,
+    outer: Option<PgRef<'_, HostRelOptInfo>>,
+    inner: Option<PgRef<'_, HostRelOptInfo>>,
     kind: c_int,
-    extra: *mut c_void,
+    extra: crate::pg::NodeOpt<'_>,
 ) {
+    let (Some(root), Some(extra)) = (root, extra) else { return };
+    let (root, extra) = (root.as_ptr(), extra.as_ptr().cast::<c_void>());
+    let [rel, outer, inner] = [rel, outer, inner].map(|r| r.map_or(core::ptr::null_mut(), PgRef::as_ptr));
     // SAFETY: the planner gave the objects of the join, which live until the hook returns.
     unsafe {
         scope_pg_call((), || {

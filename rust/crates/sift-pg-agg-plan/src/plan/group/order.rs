@@ -249,14 +249,17 @@ pub unsafe extern "C" fn sift_agg_order_end(o: *mut SiftAggOrder) {
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_order_sweep(
-    spec: *const CSiftAggSpec,
-    src: *const u8,
+pub extern "C" fn sift_agg_order_sweep(
+    spec: Option<PgRef<'_, CSiftAggSpec>>,
+    src: Option<PgRef<'_, u8>>,
     nsources: c_int,
-    snap: *mut sift_abi::HostSnap,
-    stats: *mut sift_abi::handles::SiftAggScanStats,
-    desc: *mut sift_abi::PgTupleDesc,
-) -> *mut sift_abi::handles::SiftAggSweep {
+    snap: Option<PgRef<'_, sift_abi::HostSnap>>,
+    stats: Option<PgRef<'_, sift_abi::handles::SiftAggScanStats>>,
+    desc: Option<PgRef<'_, sift_abi::PgTupleDesc>>,
+) -> Option<PgRef<'static, sift_abi::handles::SiftAggSweep>> {
+    let Some(spec) = spec else { return None };
+    let (spec, src, snap, stats, desc) =
+        (spec.as_ptr().cast_const(), src.as_ptr().cast_const(), snap.as_ptr(), stats.as_ptr(), desc.as_ptr());
     let mut out: *mut PgNode = ptr::null_mut();
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
@@ -326,7 +329,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
             SiftStatus::Ok
         });
     }
-    out.cast()
+    unsafe { PgRef::from_raw(out.cast()) }
 }
 fn explain_groups_inner(
     spec: Option<&CSiftAggSpec>,

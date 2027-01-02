@@ -127,8 +127,9 @@ pub unsafe fn emit_derive_pairs_inner(em: &CSiftUnEmit, m: u32) -> PlanResult<()
         res
     }
 }
-pub unsafe extern "C" fn sift_un_emit_derive_pairs(em: *const CSiftUnEmit, m: u32) {
-    pg_call(|| unsafe { emit_derive_pairs_inner(&*em, m) });
+pub extern "C" fn sift_un_emit_derive_pairs(em: Option<PgRef<'_, CSiftUnEmit>>, m: u32) {
+    let Some(em) = em else { return };
+    pg_call(|| unsafe { emit_derive_pairs_inner(&*em.as_ptr(), m) });
 }
 pub unsafe fn emit_pairs_inner(
     em: &CSiftUnEmit,
@@ -148,21 +149,29 @@ pub unsafe fn emit_pairs_inner(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_un_emit_pairs(
-    em: *const CSiftUnEmit,
-    fact: *const CSiftVec,
-    elems: *const CSiftVec,
+pub extern "C" fn sift_un_emit_pairs(
+    em: Option<PgRef<'_, CSiftUnEmit>>,
+    fact: Option<PgRef<'_, CSiftVec>>,
+    elems: Option<PgRef<'_, CSiftVec>>,
     m: u32,
 ) {
-    pg_call(|| unsafe { emit_pairs_inner(&*em, PgRef::from_raw(fact), PgRef::from_raw(elems), m) });
+    let Some(em) = em else { return };
+    pg_call(|| unsafe { emit_pairs_inner(&*em.as_ptr(), fact, elems, m) });
 }
-pub unsafe extern "C" fn sift_un_emit_cells(
-    em_ptr: *const CSiftUnEmit,
-    ev: *const CSiftVec,
-    keep: *const u64,
-    acc: *const c_void,
+pub extern "C" fn sift_un_emit_cells(
+    em_ptr: Option<PgRef<'_, CSiftUnEmit>>,
+    ev: Option<PgRef<'_, CSiftVec>>,
+    keep: Option<PgRef<'_, u64>>,
+    acc: NodeOpt<'_>,
     m: u32,
 ) {
+    let Some(em_ptr) = em_ptr else { return };
+    let (em_ptr, ev, keep, acc) = (
+        em_ptr.as_ptr().cast_const(),
+        ev.as_ptr().cast_const(),
+        keep.as_ptr().cast_const(),
+        acc.as_ptr().cast_const().cast::<c_void>(),
+    );
     pg_call(|| unsafe {
         let em = &*em_ptr;
         let view = UnnestPipeView::new(em);
@@ -211,19 +220,23 @@ struct GatedPair {
 unsafe extern "C" fn gated_pair_cb(arg: *mut c_void) {
     unsafe {
         let gp = &*arg.cast::<GatedPair>();
-        sift_un_emit_pairs(gp.em, gp.fact, gp.ev, 1);
+        sift_un_emit_pairs(PgRef::from_raw(gp.em), PgRef::from_raw(gp.fact), PgRef::from_raw(gp.ev), 1);
     }
 }
-pub unsafe extern "C" fn sift_un_emit_late_row_stage(
-    em_ptr: *const CSiftUnEmit,
-    fact: *const CSiftVec,
-    ev: *const CSiftVec,
+pub extern "C" fn sift_un_emit_late_row_stage(
+    em_ptr: Option<PgRef<'_, CSiftUnEmit>>,
+    fact: Option<PgRef<'_, CSiftVec>>,
+    ev: Option<PgRef<'_, CSiftVec>>,
     row: u32,
-    read: *const *mut sift_abi::PgErrorData,
-    err: *mut sift_abi::PgErrorData,
+    read: Option<PgRef<'_, NodeOpt<'_>>>,
+    err: Option<PgRef<'_, sift_abi::PgErrorData>>,
     at: u32,
     stage: c_int,
 ) {
+    let Some(em_ptr) = em_ptr else { return };
+    let (em_ptr, fact, ev, err) =
+        (em_ptr.as_ptr().cast_const(), fact.as_ptr().cast_const(), ev.as_ptr().cast_const(), err.as_ptr());
+    let read = read.as_ptr().cast_const().cast::<*mut sift_abi::PgErrorData>();
     pg_call(|| unsafe {
         let em = &*em_ptr;
         let Some(x) = UnnestPipeView::new(em).ext() else { return Ok(()) };
@@ -277,16 +290,16 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
         pipe_gated(PgRef::from_raw(em.pipe.cast()), &g, gated_pair_cb, PgRef::from_raw((&raw mut gp).cast()))
     });
 }
-pub unsafe extern "C" fn sift_un_emit_late_row(
-    em: *const CSiftUnEmit,
-    fact: *const CSiftVec,
-    ev: *const CSiftVec,
+pub extern "C" fn sift_un_emit_late_row(
+    em: Option<PgRef<'_, CSiftUnEmit>>,
+    fact: Option<PgRef<'_, CSiftVec>>,
+    ev: Option<PgRef<'_, CSiftVec>>,
     row: u32,
-    read: *const *mut sift_abi::PgErrorData,
-    err: *mut sift_abi::PgErrorData,
+    read: Option<PgRef<'_, NodeOpt<'_>>>,
+    err: Option<PgRef<'_, sift_abi::PgErrorData>>,
     at: u32,
 ) {
-    unsafe { sift_un_emit_late_row_stage(em, fact, ev, row, read, err, at, -1) };
+    sift_un_emit_late_row_stage(em, fact, ev, row, read, err, at, -1);
 }
 #[repr(C)]
 struct LatePair {
@@ -396,19 +409,20 @@ unsafe fn emit_late_pair_inner(
         pipe_gated(PgRef::from_raw(em.pipe.cast()), &g, gated_pair_cb, PgRef::from_raw((&raw mut gp).cast()))
     }
 }
-pub unsafe extern "C" fn sift_un_emit_chunk(
-    em: *const CSiftUnEmit,
-    fact: *const CSiftVec,
-    ev: *const CSiftVec,
-    keep: *const u64,
+pub extern "C" fn sift_un_emit_chunk(
+    em: Option<PgRef<'_, CSiftUnEmit>>,
+    fact: Option<PgRef<'_, CSiftVec>>,
+    ev: Option<PgRef<'_, CSiftVec>>,
+    keep: Option<PgRef<'_, u64>>,
     nel: u32,
     row: u32,
-    late: *const *mut sift_abi::PgErrorData,
+    late: Option<PgRef<'_, NodeOpt<'_>>>,
 ) -> u32 {
+    let Some(em) = em else { return 0 };
     pg_call_ret(0, || unsafe {
-        let n = nel as usize;
-        let keep = (!keep.is_null()).then(|| opt_slice(keep, n.div_ceil(64)));
-        let late = opt_slice(late, n);
+        let (em, n) = (&*em.as_ptr(), nel as usize);
+        let keep = keep.map(|k| opt_slice(k.as_ptr(), n.div_ceil(64)));
+        let late = opt_slice(late.as_ptr().cast::<*mut sift_abi::PgErrorData>(), n);
         drive_unnest_chunk(
             n,
             row,
@@ -416,18 +430,13 @@ pub unsafe extern "C" fn sift_un_emit_chunk(
             |k| late.get(k).is_some_and(|p| !p.is_null()),
             |step| match step {
                 ChunkStep::FlushPairs(parents, elements) => {
-                    crate::guard::copy_opt(parents.as_ptr(), (*em).pidx, parents.len());
-                    crate::guard::copy_opt(elements.as_ptr(), (*em).eidx, elements.len());
-                    emit_pairs_inner(&*em, PgRef::from_raw(fact), PgRef::from_raw(ev), parents.len() as u32)
+                    crate::guard::copy_opt(parents.as_ptr(), em.pidx, parents.len());
+                    crate::guard::copy_opt(elements.as_ptr(), em.eidx, elements.len());
+                    emit_pairs_inner(em, fact, ev, parents.len() as u32)
                 }
-                ChunkStep::LatePair(k) => emit_late_pair_inner(
-                    &*em,
-                    PgRef::from_raw(fact),
-                    PgRef::from_raw(ev),
-                    row,
-                    k,
-                    PgRef::from_raw(late[k as usize].cast()),
-                ),
+                ChunkStep::LatePair(k) => {
+                    emit_late_pair_inner(em, fact, ev, row, k, PgRef::from_raw(late[k as usize].cast()))
+                }
             },
         )
     })
@@ -530,51 +539,47 @@ unsafe fn emit_buffered(
         Ok(0)
     }
 }
-pub unsafe extern "C" fn sift_un_pair_buf_flush(
-    buf: *mut CSiftUnPairBuf,
-    em: *const CSiftUnEmit,
-    fact: *const CSiftVec,
+pub extern "C" fn sift_un_pair_buf_flush(
+    buf: Option<PgRef<'_, CSiftUnPairBuf>>,
+    em: Option<PgRef<'_, CSiftUnEmit>>,
+    fact: Option<PgRef<'_, CSiftVec>>,
 ) {
+    let (Some(buf), Some(em)) = (buf, em) else { return };
     pg_call(|| unsafe {
-        if (*buf).rs.is_null() {
-            return Ok(());
+        if !(*buf.as_ptr()).rs.is_null() {
+            emit_buffered(&mut *buf.as_ptr(), &*em.as_ptr(), fact, None, 0, PairAction::Flush)?;
         }
-        emit_buffered(&mut *buf, &*em, PgRef::from_raw(fact), None, 0, PairAction::Flush).map(drop)
+        Ok(())
     });
 }
-pub unsafe extern "C" fn sift_un_pair_buf_push(
-    buf: *mut CSiftUnPairBuf,
-    em: *const CSiftUnEmit,
-    fact: *const CSiftVec,
-    ev: *const CSiftVec,
+pub extern "C" fn sift_un_pair_buf_push(
+    buf: Option<PgRef<'_, CSiftUnPairBuf>>,
+    em: Option<PgRef<'_, CSiftUnEmit>>,
+    fact: Option<PgRef<'_, CSiftVec>>,
+    ev: Option<PgRef<'_, CSiftVec>>,
     row: u32,
     k: u32,
 ) {
+    let (Some(buf), Some(em)) = (buf, em) else { return };
     pg_call(|| unsafe {
-        emit_buffered(&mut *buf, &*em, PgRef::from_raw(fact), PgRef::from_raw(ev), row, PairAction::Push(k)).map(drop)
+        emit_buffered(&mut *buf.as_ptr(), &*em.as_ptr(), fact, ev, row, PairAction::Push(k)).map(drop)
     });
 }
-pub unsafe extern "C" fn sift_un_emit_chunk_batched(
-    buf: *mut CSiftUnPairBuf,
-    em: *const CSiftUnEmit,
-    fact: *const CSiftVec,
-    ev: *const CSiftVec,
-    keep: *const u64,
+pub extern "C" fn sift_un_emit_chunk_batched(
+    buf: Option<PgRef<'_, CSiftUnPairBuf>>,
+    em: Option<PgRef<'_, CSiftUnEmit>>,
+    fact: Option<PgRef<'_, CSiftVec>>,
+    ev: Option<PgRef<'_, CSiftVec>>,
+    keep: Option<PgRef<'_, u64>>,
     nel: u32,
     row: u32,
-    late: *const *mut sift_abi::PgErrorData,
+    late: Option<PgRef<'_, NodeOpt<'_>>>,
 ) -> u32 {
+    let (Some(buf), Some(em)) = (buf, em) else { return 0 };
     pg_call_ret(0, || unsafe {
         let count = nel as usize;
-        let keep = (!keep.is_null()).then(|| opt_slice(keep, count.div_ceil(64)));
-        let late = opt_slice(late, count);
-        emit_buffered(
-            &mut *buf,
-            &*em,
-            PgRef::from_raw(fact),
-            PgRef::from_raw(ev),
-            row,
-            PairAction::Chunk { count, keep, late },
-        )
+        let keep = keep.map(|k| opt_slice(k.as_ptr(), count.div_ceil(64)));
+        let late = opt_slice(late.as_ptr().cast::<*mut sift_abi::PgErrorData>(), count);
+        emit_buffered(&mut *buf.as_ptr(), &*em.as_ptr(), fact, ev, row, PairAction::Chunk { count, keep, late })
     })
 }

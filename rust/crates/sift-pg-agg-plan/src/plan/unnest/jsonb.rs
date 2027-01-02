@@ -104,8 +104,9 @@ pub fn unnest_array_rte_inner(input: Option<PgRef<'_, Node>>, out: &mut CSiftAgg
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_agg_unnest_array_rte(array: *const Expr, out: *mut CSiftAggElemRte) {
-    pg_call(|| unsafe { unnest_array_rte_inner(PgRef::from_raw(array.cast()), &mut *out) });
+pub extern "C" fn sift_agg_unnest_array_rte(array: Option<PgRef<'_, Expr>>, out: Option<&mut CSiftAggElemRte>) {
+    let Some(out) = out else { return };
+    pg_call(|| unnest_array_rte_inner(array.map(PgRef::node), out));
 }
 pub fn unnest_rte_function_inner(
     rtf: PgRef<'_, pg::RangeTblFunction>,

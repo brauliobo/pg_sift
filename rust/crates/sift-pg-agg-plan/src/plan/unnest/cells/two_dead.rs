@@ -197,7 +197,12 @@ pub unsafe extern "C" fn sift_agg_two_dead_left_dim(x_ptr: *const CSiftAggExt) -
     // SAFETY: C caller passes null or a live `CSiftAggExt`.
     pg_call_ret(-1, || two_dead_left_dim_impl(unsafe { x_ptr.as_ref() }))
 }
-pub unsafe extern "C" fn sift_two_unused_left_dim(x_ptr: *const CSiftAggExt, states: *const PgList) -> c_int {
+pub extern "C" fn sift_two_unused_left_dim(
+    x_ptr: Option<PgRef<'_, CSiftAggExt>>,
+    states: Option<PgRef<'_, PgList>>,
+) -> c_int {
+    let Some(x_ptr) = x_ptr else { return -1 };
+    let (x_ptr, states) = (x_ptr.as_ptr().cast_const(), states.as_ptr().cast_const());
     pg_call_ret(-1, || unsafe {
         let x = &*x_ptr;
         let nd = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
@@ -227,8 +232,10 @@ pub fn classify_mapping_dim_inner(ext: &mut CSiftTwoExtPlan, key_lookup_dims: u3
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_two_classify_mapping_dim(ext: *mut CSiftTwoExtPlan, key_lookup_dims: u32) {
-    unsafe { classify_mapping_dim_inner(&mut *ext, key_lookup_dims) };
+pub extern "C" fn sift_agg_two_classify_mapping_dim(ext: Option<PgRef<'_, CSiftTwoExtPlan>>, key_lookup_dims: u32) {
+    if let Some(ext) = ext {
+        unsafe { classify_mapping_dim_inner(&mut *ext.as_ptr(), key_lookup_dims) };
+    }
 }
 unsafe fn mapped_elem<'un, 'a>(
     x: &'a CSiftAggExt,

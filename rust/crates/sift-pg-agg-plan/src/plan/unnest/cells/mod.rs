@@ -25,7 +25,7 @@ use crate::plan::unnest::month_shift::month_invariant_derive_inner;
 use crate::plan::unnest::test_eval::elem_eval_cols_inner;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::agg_tail::two_key_input_dim_ok;
 use sift_agg_exec::unnest::plan::cells_attr_col_ok;
 use sift_agg_exec::unnest::plan_exec::cells_f2_input_ok;
@@ -207,8 +207,8 @@ pub fn cells_pgexpr_ok_inner(e: NodeOpt<'_>) -> PlanResult<bool> {
     let stripped = strip_subplans_node(e)?.as_ptr();
     Ok(!agg_node_may_raise(crate::pg::planner_node(&stripped.cast()))?)
 }
-pub unsafe extern "C" fn sift_agg_cells_pgexpr_ok(e: *const PgNode) -> bool {
-    pg_call_ret(false, || cells_pgexpr_ok_inner(unsafe { PgRef::from_raw(e.cast()) }))
+pub extern "C" fn sift_agg_cells_pgexpr_ok(e: NodeOpt<'_>) -> bool {
+    pg_call_ret(false, || cells_pgexpr_ok_inner(e))
 }
 pub unsafe fn cells_jexpr_inputs_ok_inner(
     spec: &CSiftAggSpec,

@@ -102,8 +102,8 @@ pub fn vqual_absent_leaf_inner(clause: NodeOpt<'_>) -> PlanResult<c_int> {
         Ok(-1)
     }
 }
-pub unsafe extern "C" fn sift_agg_cells_vqual_absent_leaf(clause: *const PgNode) -> c_int {
-    pg_call_ret(-1, || vqual_absent_leaf_inner(unsafe { PgRef::from_raw(clause) }))
+pub extern "C" fn sift_agg_cells_vqual_absent_leaf(clause: NodeOpt<'_>) -> c_int {
+    pg_call_ret(-1, || vqual_absent_leaf_inner(clause))
 }
 fn vqual_array_var_ok(
     v_node: &crate::plan::unnest::host::SiftUnPgNode,
@@ -463,13 +463,14 @@ pub unsafe extern "C" fn sift_agg_elem_cells_ok_f2(
         elem_cells_ok_f2_inner(&*spec, PgRef::from_raw(ee.cast()), &mut *dims, allow_vqual, allow_month)
     })
 }
-pub unsafe extern "C" fn sift_agg_elem_cells_ok(
-    spec: *const CSiftAggSpec,
-    ee: *const SiftAggElemEval,
-    dims: *mut u64,
+pub extern "C" fn sift_agg_elem_cells_ok(
+    spec: Option<PgRef<'_, CSiftAggSpec>>,
+    ee: Option<PgRef<'_, SiftAggElemEval>>,
+    dims: Option<&mut u64>,
 ) -> bool {
+    let (Some(spec), Some(dims)) = (spec, dims) else { return false };
     pg_call_ret(false, || unsafe {
-        elem_cells_ok_f2_inner(&*spec, PgRef::from_raw(ee.cast()), &mut *dims, false, false)
+        elem_cells_ok_f2_inner(&*spec.as_ptr(), PgRef::from_raw(ee.as_ptr().cast()), dims, false, false)
     })
 }
 pub unsafe fn sift_agg_cells_vqual_ok(spec: &CSiftAggSpec, rdim: c_int) -> bool {

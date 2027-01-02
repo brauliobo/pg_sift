@@ -294,15 +294,16 @@ pub fn input_layout(s: &CScopeSpec, n_ps: i32, n_exprs: i32) -> Result<CSiftScop
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_scope_input_layout(
-    sp: *const CScopeSpec,
+pub extern "C" fn sift_agg_scope_input_layout(
+    sp: Option<PgRef<'_, CScopeSpec>>,
     n_ps: c_int,
     n_exprs: c_int,
-    out: *mut CSiftScopeInputLayout,
+    out: Option<&mut CSiftScopeInputLayout>,
 ) {
+    let (Some(sp), Some(out)) = (sp, out) else { return };
     unsafe {
         scope_pg_call((), || {
-            *out = input_layout(&*sp, n_ps, n_exprs)?;
+            *out = input_layout(&*sp.as_ptr(), n_ps, n_exprs)?;
             Ok(())
         })
     }

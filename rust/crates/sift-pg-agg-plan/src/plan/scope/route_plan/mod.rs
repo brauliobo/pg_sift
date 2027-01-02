@@ -170,7 +170,8 @@ fn shared_route_lookup(
     }
     Ok(router)
 }
-pub unsafe extern "C" fn sift_agg_scope_route_begin(spec: *mut c_void, ps: *mut c_void, eflags: c_int) {
+pub extern "C" fn sift_agg_scope_route_begin(spec: NodeOpt<'_>, ps: NodeOpt<'_>, eflags: c_int) {
+    let (spec, ps) = (spec.as_ptr().cast::<c_void>(), ps.as_ptr().cast::<c_void>());
     unsafe {
         scope_pg_call((), || {
             let sp = tail::spec_route_fields(PgRef::from_raw(spec.cast()))?;

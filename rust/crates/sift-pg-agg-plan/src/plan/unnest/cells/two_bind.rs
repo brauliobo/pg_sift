@@ -358,13 +358,16 @@ fn inspect_dead_dim_plan(
         crate::plan::host::inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(ips.ptrs[4])? }).oid as u32;
     Ok(true)
 }
-pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
-    dim_ptr: *const CSiftAggXDim,
-    ps: *mut PlanState,
-    fact: *const SiftAggScanSrc,
-    lookup_ptr: *mut CSiftTwoDeadLookup,
-    cx: *mut sift_abi::HostMemCtx,
+pub extern "C" fn sift_two_bind_dead_lookup_plan(
+    dim_ptr: Option<PgRef<'_, CSiftAggXDim>>,
+    ps: Option<PgRef<'_, PlanState>>,
+    fact: Option<PgRef<'_, SiftAggScanSrc>>,
+    lookup_ptr: Option<PgRef<'_, CSiftTwoDeadLookup>>,
+    cx: Option<sift_pg_base::pg::McxtRef<'_>>,
 ) {
+    let (Some(dim_ptr), Some(lookup_ptr), Some(cx)) = (dim_ptr, lookup_ptr, cx) else { return };
+    let (dim_ptr, ps, fact) = (dim_ptr.as_ptr().cast_const(), ps.as_ptr(), fact.as_ptr().cast_const());
+    let (lookup_ptr, cx) = (lookup_ptr.as_ptr(), ptr::from_ref(cx).cast_mut());
     pg_call(|| unsafe {
         let dim = &*dim_ptr;
         let lookup = &mut *lookup_ptr;

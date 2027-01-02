@@ -70,7 +70,7 @@ pub fn jpar_barrier_event() -> Result<u32, SiftError> {
     JPAR_GUARDS.with(|g| g.borrow_mut().ev = ev);
     Ok(ev)
 }
-pub unsafe extern "C" fn sift_rs_plan_jpar_guard_exit() {
+pub extern "C" fn sift_rs_plan_jpar_guard_exit() {
     unsafe {
         loop {
             let top = JPAR_GUARDS.with(|g| {

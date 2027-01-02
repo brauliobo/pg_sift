@@ -259,20 +259,14 @@ fn recfn_open_inner(rv: Record<'_>, doc: u64, cx: McxtRef<'_>, err: Option<&mut 
         )
     }
 }
-pub unsafe extern "C" fn sift_agg_recfn_open(
-    f: *mut SiftAggRecFn,
+pub extern "C" fn sift_agg_recfn_open(
+    f: Option<PgRef<'_, SiftAggRecFn>>,
     doc: u64,
-    cx: *mut sift_abi::HostMemCtx,
-    err: *mut *mut sift_abi::PgErrorData,
+    cx: Option<McxtRef<'_>>,
+    err: Option<&mut NodeOpt<'_>>,
 ) {
-    pg_call(|| unsafe {
-        recfn_open_inner(
-            Record::new(PgRef::from_raw(f))?,
-            doc,
-            McxtRef::from_raw(cx),
-            err.cast::<NodeOpt<'_>>().as_mut(),
-        )
-    });
+    let Some(cx) = cx else { return };
+    pg_call(|| recfn_open_inner(Record::new(f)?, doc, cx, err));
 }
 unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: &mut [CSiftVec], max: u32) -> PlanResult<u32> {
     check_stack_and_interrupts()?;
@@ -461,28 +455,30 @@ unsafe fn recfn_next_inner(rv: Record<'_>, cx: McxtRef<'_>, ev: &mut [CSiftVec],
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_recfn_next(
-    f: *mut SiftAggRecFn,
-    cx: *mut sift_abi::HostMemCtx,
-    ev: *mut CSiftVec,
+pub extern "C" fn sift_agg_recfn_next(
+    f: Option<PgRef<'_, SiftAggRecFn>>,
+    cx: Option<McxtRef<'_>>,
+    ev: Option<PgRef<'_, CSiftVec>>,
     max: u32,
 ) -> u32 {
+    let Some(cx) = cx else { return 0 };
     pg_call_ret(0, || unsafe {
-        let rv = Record::new(PgRef::from_raw(f))?;
-        recfn_next_inner(rv, McxtRef::from_raw(cx), crate::guard::opt_slice_mut(ev, rv.ncols()), max)
+        let rv = Record::new(f)?;
+        recfn_next_inner(rv, cx, crate::guard::opt_slice_mut(ev.as_ptr(), rv.ncols()), max)
     })
 }
-pub unsafe extern "C" fn sift_agg_recfn_call(
-    f: *mut SiftAggRecFn,
+pub extern "C" fn sift_agg_recfn_call(
+    f: Option<PgRef<'_, SiftAggRecFn>>,
     doc: u64,
-    cx: *mut sift_abi::HostMemCtx,
-    ev: *mut CSiftVec,
-    err: *mut *mut sift_abi::PgErrorData,
+    cx: Option<McxtRef<'_>>,
+    ev: Option<PgRef<'_, CSiftVec>>,
+    err: Option<&mut NodeOpt<'_>>,
 ) -> u32 {
+    let Some(cx) = cx else { return 0 };
+    let ev = ev.as_ptr();
     pg_call_ret(0, || unsafe {
-        let rv = Record::new(PgRef::from_raw(f))?;
-        let cx = McxtRef::from_raw(cx);
-        recfn_open_inner(rv, doc, cx, err.cast::<NodeOpt<'_>>().as_mut())?;
+        let rv = Record::new(f)?;
+        recfn_open_inner(rv, doc, cx, err)?;
         let max = if (*rv.0.as_ptr()).r#fn == SAGG_E_MEMBERS {
             (*rv.0.as_ptr()).jrem
         } else {
@@ -491,14 +487,13 @@ pub unsafe extern "C" fn sift_agg_recfn_call(
         recfn_next_inner(rv, cx, crate::guard::opt_slice_mut(ev, rv.ncols()), max)
     })
 }
-pub unsafe extern "C" fn sift_agg_recfn_free(f: *mut SiftAggRecFn) {
+pub extern "C" fn sift_agg_recfn_free(f: Option<PgRef<'_, SiftAggRecFn>>) {
     pg_call(|| unsafe {
-        let rv = Record::new(PgRef::from_raw(f))?;
+        let rv = Record::new(f)?;
         rv.reset_json();
-        let ec = (*rv.0.as_ptr()).econtext;
-        let slot = (*rv.0.as_ptr()).slot;
-        pg_try_call(|| sys::FreeExprContext(ec, true))?;
-        pg_try_call(|| sys::ExecDropSingleTupleTableSlot(slot))
+        let r = &*rv.0.as_ptr();
+        pg_try_call(|| sys::FreeExprContext(r.econtext, true))?;
+        pg_try_call(|| sys::ExecDropSingleTupleTableSlot(r.slot))
     });
 }
 
@@ -696,22 +691,23 @@ pub(super) unsafe fn recfn_values_inner<'un>(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_recfn_values(
-    f: *mut SiftAggRecFn,
-    keep: *const u64,
-    cx: *mut sift_abi::HostMemCtx,
-    ev: *mut CSiftVec,
+pub extern "C" fn sift_agg_recfn_values(
+    f: Option<PgRef<'_, SiftAggRecFn>>,
+    keep: Option<PgRef<'_, u64>>,
+    cx: Option<McxtRef<'_>>,
+    ev: Option<PgRef<'_, CSiftVec>>,
     n: u32,
-    late: *mut *mut sift_abi::PgErrorData,
+    late: Option<PgRef<'_, NodeOpt<'_>>>,
 ) {
+    let Some(cx) = cx else { return };
     pg_call(|| unsafe {
-        let rv = Record::new(PgRef::from_raw(f))?;
+        let rv = Record::new(f)?;
         recfn_values_inner(
             rv,
-            (!keep.is_null()).then(|| crate::guard::opt_slice(keep, n.div_ceil(64) as usize)),
-            McxtRef::from_raw(cx),
-            crate::guard::opt_slice_mut(ev, rv.ncols()),
-            crate::guard::opt_slice_mut(late.cast(), n as usize),
+            keep.map(|k| crate::guard::opt_slice(k.as_ptr(), n.div_ceil(64) as usize)),
+            cx,
+            crate::guard::opt_slice_mut(ev.as_ptr(), rv.ncols()),
+            crate::guard::opt_slice_mut(late.as_ptr().cast(), n as usize),
         )
     });
 }

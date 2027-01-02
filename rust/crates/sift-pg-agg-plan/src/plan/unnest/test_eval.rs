@@ -276,15 +276,15 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
     })
 }
 
-pub unsafe extern "C" fn sift_agg_elem_eval_where_eq_str(
-    ee_ptr: *const SiftAggElemEval,
+pub extern "C" fn sift_agg_elem_eval_where_eq_str(
+    ee_ptr: Option<PgRef<'_, SiftAggElemEval>>,
     col: c_int,
-    val_out: *mut *const c_char,
-    len_out: *mut u32,
+    val_out: Option<&mut Option<PgRef<'static, c_char>>>,
+    len_out: Option<&mut u32>,
 ) -> bool {
-    if ee_ptr.is_null() {
-        return false;
-    }
+    let (Some(ee_ptr), Some(val_out), Some(len_out)) = (ee_ptr, val_out, len_out) else { return false };
+    let (ee_ptr, val_out, len_out) =
+        (ee_ptr.as_ptr().cast_const(), ptr::from_mut(val_out).cast::<*const c_char>(), ptr::from_mut(len_out));
     // SAFETY: `ee_ptr` is a live `PgOwned<SiftAggElemEval>`; `val_out` and `len_out` are writable.
     unsafe {
         let Ok(mut owned) = PgOwned::<SiftAggElemEval>::from_opaque(ee_ptr.cast_mut().cast()) else { return false };
@@ -387,31 +387,27 @@ pub unsafe fn elem_eval_inner(
     }
 }
 
-pub unsafe extern "C" fn sift_agg_elem_eval(
-    ee: *mut SiftAggElemEval,
-    ev: *const CSiftVec,
+pub extern "C" fn sift_agg_elem_eval(
+    ee: Option<PgRef<'_, SiftAggElemEval>>,
+    ev: Option<PgRef<'_, CSiftVec>>,
     lo: u32,
     hi: u32,
-    rows: *const CSiftUnnestIn,
-    keep: *mut u64,
+    rows: Option<PgRef<'_, CSiftUnnestIn>>,
+    keep: Option<PgRef<'_, u64>>,
 ) {
     pg_call(|| unsafe {
-        elem_eval_inner(
-            PgRef::from_raw(ee.cast()),
-            PgRef::from_raw(ev),
-            lo,
-            hi,
-            rows.as_ref(),
-            (!keep.is_null()).then(|| crate::guard::opt_slice_mut(keep, hi.div_ceil(64) as usize)),
-        )
+        let keep = keep.map(|k| crate::guard::opt_slice_mut(k.as_ptr(), hi.div_ceil(64) as usize));
+        elem_eval_inner(ee, ev, lo, hi, rows.map(|r| &*r.as_ptr()), keep)
     });
 }
 
-pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
-    cx: *mut sift_abi::HostMemCtx,
-    spec: *const CSiftAggSpec,
-) -> *mut SiftAggRowTests {
-    pg_call_ret(ptr::null_mut(), || unsafe {
+pub extern "C" fn sift_agg_row_tests_open_exec(
+    cx: Option<McxtRef<'_>>,
+    spec: Option<PgRef<'_, CSiftAggSpec>>,
+) -> Option<PgRef<'static, SiftAggRowTests>> {
+    let (cx_ref, spec) = (cx?, spec?);
+    let (cx, spec) = (ptr::from_ref(cx_ref).cast_mut(), spec.as_ptr().cast_const());
+    let raw = pg_call_ret(ptr::null_mut(), || unsafe {
         let exec = (*spec).exec.cast::<crate::plan::node::misc::CSiftAggExec>().as_ref();
         let estate = exec.and_then(|exec| exec.ps.as_ref()).and_then(|ps| PgRef::from_raw(ps.state));
         let params = estate.and_then(|es| PgRef::from_raw((*es.as_ptr()).es_param_list_info));
@@ -431,49 +427,41 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
         for (k, tq) in list_ptrs(ext.test_quals.cast()).enumerate() {
             let parts = list_first(PgRef::from_raw(tq.cast()))?.as_ptr();
             for quals in list_ptrs(parts.cast()) {
-                let eval = if !quals.is_null() {
-                    Some(elem_eval_open_exec(McxtRef::from_raw(cx), PgListRef::from_raw(quals.cast()), params, estate)?)
-                } else {
-                    None
-                };
+                let eval = (!quals.is_null())
+                    .then(|| elem_eval_open_exec(cx_ref, PgListRef::from_raw(quals.cast()), params, estate))
+                    .transpose()?;
                 t.ee[k].push(eval);
             }
             let or_list = list_nth(PgRef::from_raw(tq.cast()), 2)?.as_ptr();
             for arms in list_ptrs(or_list.cast()) {
-                let eval = if !arms.is_null() {
-                    Some(elem_eval_open_exec(
-                        McxtRef::from_raw(cx),
-                        PgListRef::from_raw(
-                            list_make1(unnest_or_arms_inner(PgListRef::from_raw(arms.cast()))?.as_ptr())?.cast(),
-                        ),
-                        params,
-                        estate,
-                    )?)
-                } else {
-                    None
-                };
+                let eval = (!arms.is_null())
+                    .then(|| -> PlanResult<_> {
+                        let list = list_make1(unnest_or_arms_inner(PgListRef::from_raw(arms.cast()))?.as_ptr())?;
+                        elem_eval_open_exec(cx_ref, PgListRef::from_raw(list.cast()), params, estate)
+                    })
+                    .transpose()?;
                 t.ors[k].push(eval);
             }
             let tq_len = list_len(PgRef::from_raw(tq.cast()))?;
-            if tq_len > 3 {
-                let fourth = list_nth(PgRef::from_raw(tq.cast()), 3)?;
-                if fourth.is_some() {
-                    let fifth =
-                        if tq_len > 4 { list_nth(PgRef::from_raw(tq.cast()), 4)?.as_ptr() } else { ptr::null_mut() };
-                    t.dim_res[k] = Some(dim_test_open_inner(
-                        McxtRef::from_raw(cx),
-                        ext,
-                        ext.test[k].dim,
-                        ext.test[k].ndims,
-                        fourth,
-                        PgListRef::from_raw(fifth.cast()),
-                        params.and_then(|p| PgRef::from_raw(p.as_ptr().cast())),
-                    )?);
-                }
+            if tq_len > 3
+                && let Some(fourth) = list_nth(PgRef::from_raw(tq.cast()), 3)?
+            {
+                let fifth =
+                    if tq_len > 4 { list_nth(PgRef::from_raw(tq.cast()), 4)?.as_ptr() } else { ptr::null_mut() };
+                t.dim_res[k] = Some(dim_test_open_inner(
+                    cx_ref,
+                    ext,
+                    ext.test[k].dim,
+                    ext.test[k].ndims,
+                    Some(fourth),
+                    PgListRef::from_raw(fifth.cast()),
+                    params.and_then(|p| PgRef::from_raw(p.as_ptr().cast())),
+                )?);
             }
         }
-        Ok(McxtRef::from_raw(cx).own(t)?.as_opaque().cast())
-    })
+        Ok(cx_ref.own(t)?.as_opaque().cast())
+    });
+    unsafe { PgRef::from_raw(raw) }
 }
 
 pub unsafe extern "C" fn sift_agg_row_tests_bind_dims(
@@ -570,16 +558,20 @@ impl SiftAggRowTests {
     }
 }
 
-pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
-    t_ptr: *mut SiftAggRowTests,
-    input: *const CSiftAggStreamIn,
-    col: *const CSiftVec,
-    outer: *const c_int,
-    rows: *const u64,
+pub extern "C" fn sift_agg_row_tests_eval_mask(
+    t_ptr: Option<PgRef<'_, SiftAggRowTests>>,
+    input: Option<PgRef<'_, CSiftAggStreamIn>>,
+    col: Option<PgRef<'_, CSiftVec>>,
+    outer: Option<PgRef<'_, c_int>>,
+    rows: Option<PgRef<'_, u64>>,
     test_mask: u32,
-    yes: *mut [u64; SIFT_VEC_WORDS],
-    known: *mut [u64; SIFT_VEC_WORDS],
+    yes: Option<PgRef<'_, [u64; SIFT_VEC_WORDS]>>,
+    known: Option<PgRef<'_, [u64; SIFT_VEC_WORDS]>>,
 ) {
+    let Some(t_ptr) = t_ptr else { return };
+    let (t_ptr, input, col, outer) =
+        (t_ptr.as_ptr(), input.as_ptr().cast_const(), col.as_ptr().cast_const(), outer.as_ptr().cast_const());
+    let (rows, yes, known) = (rows.as_ptr().cast_const(), yes.as_ptr(), known.as_ptr());
     pg_call(|| unsafe {
         let mut owned = PgOwned::<SiftAggRowTests>::from_opaque(t_ptr.cast())?;
         let t = owned.get().ok_or_else(|| SiftError::invariant("row tests already dropped"))?;
@@ -656,29 +648,36 @@ pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
     });
 }
 
-pub unsafe extern "C" fn sift_agg_row_tests_eval(
-    t: *mut SiftAggRowTests,
-    input: *const CSiftAggStreamIn,
-    col: *const CSiftVec,
-    outer: *const c_int,
-    rows: *const u64,
-    yes: *mut [u64; SIFT_VEC_WORDS],
-    known: *mut [u64; SIFT_VEC_WORDS],
+pub extern "C" fn sift_agg_row_tests_eval(
+    t: Option<PgRef<'_, SiftAggRowTests>>,
+    input: Option<PgRef<'_, CSiftAggStreamIn>>,
+    col: Option<PgRef<'_, CSiftVec>>,
+    outer: Option<PgRef<'_, c_int>>,
+    rows: Option<PgRef<'_, u64>>,
+    yes: Option<PgRef<'_, [u64; SIFT_VEC_WORDS]>>,
+    known: Option<PgRef<'_, [u64; SIFT_VEC_WORDS]>>,
 ) {
-    unsafe { sift_agg_row_tests_eval_mask(t, input, col, outer, rows, !0u32, yes, known) };
+    sift_agg_row_tests_eval_mask(t, input, col, outer, rows, !0u32, yes, known);
 }
 
-pub unsafe extern "C" fn sift_agg_row_test_one(
-    t_ptr: *mut SiftAggRowTests,
+pub extern "C" fn sift_agg_row_test_one(
+    t_ptr: Option<PgRef<'_, SiftAggRowTests>>,
     k: c_int,
-    ev: *const CSiftVec,
+    ev: Option<PgRef<'_, CSiftVec>>,
     nel: u32,
-    outer: *const CSiftVec,
-    col: *const CSiftVec,
+    outer: Option<PgRef<'_, CSiftVec>>,
+    col: Option<PgRef<'_, CSiftVec>>,
     row: u32,
-    late: *const *mut sift_abi::PgErrorData,
-    err_out: *mut *mut sift_abi::PgErrorData,
+    late: Option<PgRef<'_, NodeOpt<'_>>>,
+    err_out: Option<PgRef<'_, NodeOpt<'_>>>,
 ) -> bool {
+    let Some(t_ptr) = t_ptr else { return false };
+    let (t_ptr, ev, outer, col) =
+        (t_ptr.as_ptr(), ev.as_ptr().cast_const(), outer.as_ptr().cast_const(), col.as_ptr().cast_const());
+    let (late, err_out) = (
+        late.as_ptr().cast_const().cast::<*mut sift_abi::PgErrorData>(),
+        err_out.as_ptr().cast::<*mut sift_abi::PgErrorData>(),
+    );
     pg_call_ret(false, || unsafe {
         let mut owned = PgOwned::<SiftAggRowTests>::from_opaque(t_ptr.cast())?;
         let t = owned.get().ok_or_else(|| SiftError::invariant("row tests already dropped"))?;
