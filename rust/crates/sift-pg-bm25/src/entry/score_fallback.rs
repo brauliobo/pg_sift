@@ -61,10 +61,10 @@ impl FbDocHost for DocAdapter<'_> {
         sift_rs_doc_term_tf(self.doc, term, self.max_term_bytes)
     }
     fn leaf_tf(&mut self, node_id: usize) -> Result<i32, SiftError> {
-        unsafe { sift_rs_doc_leaf_tf(self.doc, self.nodes[node_id], self.max_term_bytes) }
+        sift_rs_doc_leaf_tf(self.doc, self.nodes[node_id], self.max_term_bytes)
     }
     fn node_match(&mut self, gate_id: usize) -> Result<bool, SiftError> {
-        unsafe { sift_rs_doc_match(self.doc, self.nodes[gate_id], self.max_term_bytes) }
+        sift_rs_doc_match(self.doc, self.nodes[gate_id], self.max_term_bytes)
     }
 }
 pub(crate) fn fb_clause_new_rs(

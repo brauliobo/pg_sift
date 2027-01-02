@@ -102,7 +102,7 @@ pub fn sift_query_parse_any<'a>(sources: &[&[u8]]) -> &'a mut SiftQuery {
         check_query_bytes(bytes, lim.query_bytes);
         crate::host::unwrap_or_raise(crate::host::check_interrupts_err());
     }
-    let cx = unsafe { crate::query::sift_query_context() };
+    let cx = crate::query::sift_query_context();
     crate::host::unwrap_or_raise(sift_rs_query_parse_any(cx, sources, &lim, is_utf8()))
 }
 pub unsafe extern "C" fn sift_query_analyze(raw: *const SiftQuery, a: *mut RsAnalyzer) -> *mut SiftQuery {
@@ -160,10 +160,10 @@ pub(crate) fn sift_doc_term_tf(d: &mut RsDoc, term: &[u8]) -> c_int {
     sift_rs_doc_term_tf(d, term, max_term_bytes())
 }
 pub(crate) fn sift_doc_leaf_tf(d: &mut RsDoc, leaf: &SiftQNode) -> c_int {
-    crate::host::unwrap_or_raise(unsafe { sift_rs_doc_leaf_tf(d, leaf, max_term_bytes()) })
+    crate::host::unwrap_or_raise(sift_rs_doc_leaf_tf(d, leaf, max_term_bytes()))
 }
 pub(crate) fn sift_doc_match(d: &mut RsDoc, n: &SiftQNode) -> bool {
-    crate::host::unwrap_or_raise(unsafe { sift_rs_doc_match(d, n, max_term_bytes()) })
+    crate::host::unwrap_or_raise(sift_rs_doc_match(d, n, max_term_bytes()))
 }
 pub(crate) fn sift_doc_recheck(q: &SiftQuery, d: &mut RsDoc) -> bool {
     crate::host::unwrap_or_raise(sift_rs_doc_recheck(q, d, max_term_bytes()))

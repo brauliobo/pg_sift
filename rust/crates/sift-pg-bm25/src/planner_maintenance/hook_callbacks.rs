@@ -172,10 +172,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
                 || cmd == i64::from(pg_layout().cmd_merge)
                 || q.rowmarks)
         {
-            for rte in unsafe { PlanList::from_raw(q.rtable.cast()) }
-                .iter()
-                .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-            {
+            for rte in q.rtable_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
                 pg_try(|| {
                     let subq = host::score_subquery(rte);
                     if subq.found {
@@ -184,9 +181,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
                     }
                 })?;
             }
-            for cte in
-                unsafe { PlanList::from_raw(q.ctes.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-            {
+            for cte in q.ctes_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
                 host::materialize_score(cte)?;
             }
             if cmd == i64::from(pg_layout().cmd_merge) {
@@ -220,9 +215,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
         };
         // SAFETY: `parse` is the live query passed by PostgreSQL.
         add_ret(unsafe { plan_live(parse)? })?;
-        for cte in
-            unsafe { PlanList::from_raw(q.ctes.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-        {
+        for cte in q.ctes_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
             let cq = host::cte_query(cte);
             // SAFETY: each CTE query lives with `parse`.
             if let Some(cq) = unsafe { PlanQuery::from_raw(cq.cast()) } {

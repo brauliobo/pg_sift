@@ -177,6 +177,14 @@ impl Ranker<'_> {
             None => &[],
         }
     }
+    #[inline]
+    pub(crate) fn plan_ref(&self) -> &CSiftPlan {
+        unsafe { &*self.plan }
+    }
+    #[inline]
+    pub(crate) fn plan_mut(&mut self) -> &mut CSiftPlan {
+        unsafe { &mut *self.plan }
+    }
 }
 #[derive(Debug)]
 pub struct Ranker<'p> {

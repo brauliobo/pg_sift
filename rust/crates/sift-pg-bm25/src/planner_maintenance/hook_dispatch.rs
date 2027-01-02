@@ -281,10 +281,7 @@ pub(super) fn add_target(path: PlanNode<'_>, expr: PlanNode<'_>) -> Result<(), S
 pub(super) fn rewrite_returning(plan: PlanNode<'_>) -> Result<(), SiftError> {
     let plan_p = plan.as_ptr().cast();
     let mut out = ptr::null_mut();
-    for rl in unsafe { PlanList::from_raw(host::node_info(plan_p).lists.cast()) }
-        .iter()
-        .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-    {
+    for rl in host::node_info(plan_p).lists_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
         let m = host::mutate_returning(plan_p, rl)?;
         out = pg_try(|| unsafe { lappend(out, m) })?;
     }

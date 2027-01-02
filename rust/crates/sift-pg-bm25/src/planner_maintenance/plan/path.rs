@@ -125,19 +125,15 @@ pub(crate) fn query_estimate(
 fn qual_query_exprs<'a>(path: PlanNode<'a>) -> Result<PlanList<'a>, SiftError> {
     let pi = node_inspect(path.as_ptr().cast());
     let mut queries = ptr::null_mut();
-    for item in
-        unsafe { PlanList::from_raw(pi.detail.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-    {
+    for item in pi.detail_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
         let ic = crate::planner_maintenance::plan::ast::index_clause_info(item);
-        for q in
-            unsafe { PlanList::from_raw(ic.quals.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-        {
+        for q in ic.quals_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
             let clause = node_inspect(q).child;
             let ci = node_inspect(clause);
             if ci.tag != NT_OPEXPR {
                 return Ok(PlanList::NIL);
             }
-            queries = list_append(queries, unsafe { PlanList::from_raw(ci.child.cast()) }.get(1).as_ptr().cast())?;
+            queries = list_append(queries, ci.child_list().get(1).as_ptr().cast())?;
         }
     }
     // SAFETY: `queries` is NIL or a live list built in the planner context.
@@ -146,7 +142,7 @@ fn qual_query_exprs<'a>(path: PlanNode<'a>) -> Result<PlanList<'a>, SiftError> {
 pub(crate) fn amcostestimate(root: PlanRoot<'_>, path: PlanNode<'_>, loop_count: f64) -> Result<[f64; 5], SiftError> {
     let pi = node_inspect(path.as_ptr().cast());
     // SAFETY: `IndexPath.indexinfo` is a live `IndexOptInfo`.
-    let ii_ref: PlanIndex<'_> = unsafe { plan_live(pi.child)? };
+    let ii_ref: PlanIndex<'_> = pi.child_index_live()?;
     let idx = crate::planner_maintenance::plan::ast::idx_info(ii_ref);
     let pre = planner_costs::amcost_est(root, path, ii_ref, loop_count)?;
     if pre.quarantine {
@@ -406,12 +402,7 @@ pub(crate) fn cheaper(a: PlanNode<'_>, b: Option<PlanNode<'_>>) -> Result<bool, 
     let g = planner_globals();
     let cost_of = |p: PlanNode<'_>| -> Result<f64, SiftError> {
         let pi = node_inspect(p.as_ptr().cast());
-        let k_c = node_inspect(
-            unsafe { PlanList::from_raw(pi.detail.cast()) }
-                .get(SIFT_PRIV_K as usize)
-                .as_ptr()
-                .cast::<sift_abi::PgNode>(),
-        );
+        let k_c = node_inspect(pi.detail_list().get(SIFT_PRIV_K as usize).as_ptr().cast::<sift_abi::PgNode>());
         let hinted = (k_c.value as i64) > 0;
         Ok(if hinted && pi.number == 0 { pi.startup + pi.rows * g.cpu_tuple_cost } else { pi.total })
     };

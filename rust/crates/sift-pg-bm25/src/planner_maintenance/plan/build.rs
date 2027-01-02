@@ -33,7 +33,7 @@ pub(crate) fn plan_scan<'a>(
 ) -> Result<PlanNode<'a>, SiftError> {
     let root_p = root.as_ptr().cast();
     let bpi = node_inspect(best.as_ptr().cast());
-    let bpriv = unsafe { PlanList::from_raw(bpi.detail.cast()) };
+    let bpriv = bpi.detail_list();
     let idx_oid = node_inspect(bpriv.get(0).as_ptr().cast::<sift_abi::PgNode>()).value as u32;
     let ri = host::rel_info(rel);
     let relid = ri.relid;
@@ -112,7 +112,7 @@ pub(crate) fn plan_count<'a>(
     tlist: PlanList<'a>,
 ) -> Result<PlanNode<'a>, SiftError> {
     let bpi = node_inspect(best.as_ptr().cast());
-    let bpriv = unsafe { PlanList::from_raw(bpi.detail.cast()) };
+    let bpriv = bpi.detail_list();
     let idx_oid = node_inspect(bpriv.get(0).as_ptr().cast::<sift_abi::PgNode>()).value as u32;
     let mut cpriv = list_copy_head(bpriv.as_ptr().cast(), SIFT_NPRIV as usize)?;
     cpriv = list_append(cpriv, copy_object(bpriv.get((SIFT_NPRIV + 3) as usize).as_ptr().cast::<sift_abi::PgNode>())?)?;

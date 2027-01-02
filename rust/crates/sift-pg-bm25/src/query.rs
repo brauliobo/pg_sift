@@ -241,7 +241,7 @@ impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
     }
 }
 /// The memory context that owns queries allocated by the parse helpers.
-pub unsafe fn sift_query_context<'a>() -> &'a HostMemCtx {
+pub fn sift_query_context<'a>() -> &'a HostMemCtx {
     unsafe { &*crate::host::pg_mcxt_current() }
 }
 pub fn sift_rs_query_parse<'a>(

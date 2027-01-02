@@ -240,165 +240,161 @@ fn wbuf_phrase_holds(
     }
 }
 pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
-    let nl = p.nleaves.max(0) as usize;
-    let tab = wbuf_tab_build(p);
-    let mut hit = vec![false; nl];
-    let mut frequencies = vec![0u32; nl];
-    let mut best = vec![0u8; nl];
-    let mut touched: Vec<i32> = Vec::with_capacity(nl);
-    let mut pos_at = vec![0..0; nl];
-    let nphr = p.nphr.max(0) as usize;
-    let mut ph_ok = vec![false; nphr];
-    let max_pterms = unsafe { opt_slice(p.phr, nphr) }.iter().fold(0usize, |m, ph| m.max(ph.nterms as usize));
-    let mut pbs: Vec<Vec<u32>> = (0..max_pterms).map(|_| Vec::new()).collect();
-    let mut hits: Vec<CWbufHit> = Vec::new();
-    let (mut ndocs, mut sum_dl, mut dead_docs, mut dead_dl) = (0u64, 0u64, 0u64, 0u64);
-    // SAFETY: `p.st` and its directory/index outlive the plan.
-    let (entries, index) = unsafe { (crate::dispatch::live::pg_dir_segs(&*(*p.st).dir), (*p.st).index) };
-    let fields = p.scoring && p.fmask != 0;
+    unsafe {
+        let nl = p.nleaves.max(0) as usize;
+        let tab = wbuf_tab_build(p);
+        let mut hit = vec![false; nl];
+        let mut frequencies = vec![0u32; nl];
+        let mut best = vec![0u8; nl];
+        let mut touched: Vec<i32> = Vec::with_capacity(nl);
+        let mut pos_at = vec![0..0; nl];
+        let nphr = p.nphr.max(0) as usize;
+        let mut ph_ok = vec![false; nphr];
+        let max_pterms = opt_slice(p.phr, nphr).iter().fold(0usize, |m, ph| m.max(ph.nterms as usize));
+        let mut pbs: Vec<Vec<u32>> = (0..max_pterms).map(|_| Vec::new()).collect();
+        let mut hits: Vec<CWbufHit> = Vec::new();
+        let (mut ndocs, mut sum_dl, mut dead_docs, mut dead_dl) = (0u64, 0u64, 0u64, 0u64);
+        let (entries, index) = (crate::dispatch::live::pg_dir_segs(&*(*p.st).dir), (*p.st).index);
+        let fields = p.scoring && p.fmask != 0;
 
-    for &wi in p.wbufno.iter() {
-        if p.capped {
-            break;
-        }
-        let entry = &entries[wi as usize];
-        let filtered = !fields || u16::from(entry.format) >= SIFT_WBUF_FORMAT_FIELDS;
-        let mut docs = WbufReader::open(TextIndex::from_rel(unsafe { &*index }), entry, p.nphr > 0)?;
-        let mut seen = 0u64;
-        loop {
-            let Some(doc) = docs.next_in(&mut |bloom| !filtered || page_wanted(p, bloom))? else {
+        for &wi in p.wbufno.iter() {
+            if p.capped {
                 break;
-            };
-            seen += 1;
-            if (seen & 1023) == 0 {
-                check_interrupts_err()?;
             }
-            if doc.deleted {
-                dead_docs += 1;
-                dead_dl += u64::from(doc.dl);
-                continue;
-            }
-            if fields && !doc.field_dl.is_empty() {
-                p.wbuf_fdocs += 1;
-                for (dst, fdl) in p.wbuf_fsum.iter_mut().zip(doc.field_lens()) {
-                    *dst += u64::from(fdl);
+            let entry = &entries[wi as usize];
+            let filtered = !fields || u16::from(entry.format) >= SIFT_WBUF_FORMAT_FIELDS;
+            let mut docs = WbufReader::open(TextIndex::from_rel(&*index), entry, p.nphr > 0)?;
+            let mut seen = 0u64;
+            loop {
+                let Some(doc) = docs.next_in(&mut |bloom| !filtered || page_wanted(p, bloom))? else {
+                    break;
+                };
+                seen += 1;
+                if (seen & 1023) == 0 {
+                    check_interrupts_err()?;
                 }
-            }
-            let key = doc.key;
-            let cand = p.bridge.is_null() || eval_tidbridge_probe_tid(unsafe { &*p.bridge }, key) != SIFT_TIDPROBE_NO;
-            if cand || p.scoring {
-                hit.fill(false);
-                if p.nphr > 0 {
-                    pos_at.fill(0..0);
-                }
-                for &ti in &touched {
-                    best[ti as usize] = 0;
-                }
-                touched.clear();
-                let leaves = unsafe { opt_slice_mut(p.leaves, nl) };
-                let mut pos_end = 0usize;
-                for (j, t) in doc.terms().enumerate() {
-                    if (j & 1023) == 1023 {
-                        check_interrupts_err()?;
-                    }
-                    let (tslice, tf, hval) = (t.term, t.tf, t.hash);
-                    let (tlen, pos_start) = (tslice.len(), pos_end);
-                    pos_end += t.pos.len();
-                    if tab.nexact > 0 {
-                        let mut k = wbuf_tab_find(p, &tab, hval, tslice);
-                        while k >= 0 {
-                            let ku = k as usize;
-                            hit[ku] = true;
-                            if !t.pos.is_empty() {
-                                pos_at[ku] = pos_start..pos_end;
-                            }
-                            let lf = &mut leaves[ku];
-                            if lf.scoring && p.scoring {
-                                frequencies[ku] += 1;
-                                if best[ku] == 0 {
-                                    touched.push(k);
-                                }
-                                best[ku] = best[ku].max(tf);
-                            }
-                            k = tab.next[ku];
-                        }
-                    }
-                    for &wi_l in &tab.wild {
-                        let lf = &mut leaves[wi_l];
-                        let counts = lf.scoring && p.scoring;
-                        if !counts && hit[wi_l] {
-                            continue;
-                        }
-                        if !unsafe { &*lf.m }.matches(tslice)? {
-                            continue;
-                        }
-                        hit[wi_l] = true;
-                        if counts {
-                            lf.wbuf_term(unsafe { p.mcxt.as_ref() }, term_key(tslice))?.df += 1;
-                            if best[wi_l] == 0 {
-                                touched.push(wi_l as i32);
-                            }
-                            best[wi_l] = best[wi_l].max(tf);
-                        }
-                    }
-                    for &gi in &tab.gram {
-                        let lf = &mut leaves[gi];
-                        let counts = lf.scoring && p.scoring;
-                        let skip = usize::from(lf.field != 0);
-                        let ntext = unsafe {
-                            let node_ref = &*lf.node;
-                            opt_slice(node_ref.text.cast::<u8>(), node_ref.textlen as usize)
-                        };
-                        let plen = ntext.len().saturating_sub(skip + 1);
-                        if (!counts && hit[gi]) || tlen <= skip || tlen < skip + plen {
-                            continue;
-                        }
-                        if skip != 0 && tslice[0] != ntext[0] {
-                            continue;
-                        }
-                        if tslice[skip] == 0x1E || tslice[skip..skip + plen] != ntext[skip + 1..skip + 1 + plen] {
-                            continue;
-                        }
-                        if !hit[gi] {
-                            hit[gi] = true;
-                            if counts {
-                                frequencies[gi] += 1;
-                            }
-                        }
-                        if counts {
-                            if best[gi] == 0 {
-                                touched.push(gi as i32);
-                            }
-                            best[gi] = (u32::from(best[gi]) + u32::from(tf)).min(SIFT_MAX_TF) as u8;
-                        }
-                    }
-                }
-            }
-            if !cand || !doc_matches(p, unsafe { &*p.root }, &hit, None) {
-                continue;
-            }
-            let mut decided = false;
-            if p.nphr > 0 && doc.has_pos && !p.rescore {
-                decided = true;
-                let phrases = unsafe { opt_slice(p.phr, nphr) };
-                for (ph, ok_slot) in phrases.iter().zip(ph_ok.iter_mut()) {
-                    *ok_slot = wbuf_phrase_holds(ph, &hit, doc.pos, &pos_at, &mut pbs);
-                }
-                let req_ok = phrases.iter().zip(ph_ok.iter()).all(|(ph, &ok)| !ph.required || ok);
-                if !req_ok || !doc_matches(p, unsafe { &*p.root }, &hit, Some(&ph_ok)) {
+                if doc.deleted {
+                    dead_docs += 1;
+                    dead_dl += u64::from(doc.dl);
                     continue;
                 }
-            }
-            if p.nphr > 0 && !decided {
-                p.wbuf_heap = true;
-            }
-            let tfs_ptr = if p.scoring {
-                let nf = doc.field_dl.len();
-                let nt = touched.len();
-                let sz = size_of::<CWbufTfs>() + nf * size_of::<u16>() + nt * (size_of::<i32>() + 1);
-                touched.sort_unstable();
-                // SAFETY: `sz` reserves `CWbufTfs`, `nt` leaf ids, `nf` field lengths, and `nt` tf bytes.
-                unsafe {
+                if fields && !doc.field_dl.is_empty() {
+                    p.wbuf_fdocs += 1;
+                    for (dst, fdl) in p.wbuf_fsum.iter_mut().zip(doc.field_lens()) {
+                        *dst += u64::from(fdl);
+                    }
+                }
+                let key = doc.key;
+                let cand = p.bridge.is_null() || eval_tidbridge_probe_tid(&*p.bridge, key) != SIFT_TIDPROBE_NO;
+                if cand || p.scoring {
+                    hit.fill(false);
+                    if p.nphr > 0 {
+                        pos_at.fill(0..0);
+                    }
+                    for &ti in &touched {
+                        best[ti as usize] = 0;
+                    }
+                    touched.clear();
+                    let leaves = opt_slice_mut(p.leaves, nl);
+                    let mut pos_end = 0usize;
+                    for (j, t) in doc.terms().enumerate() {
+                        if (j & 1023) == 1023 {
+                            check_interrupts_err()?;
+                        }
+                        let (tslice, tf, hval) = (t.term, t.tf, t.hash);
+                        let (tlen, pos_start) = (tslice.len(), pos_end);
+                        pos_end += t.pos.len();
+                        if tab.nexact > 0 {
+                            let mut k = wbuf_tab_find(p, &tab, hval, tslice);
+                            while k >= 0 {
+                                let ku = k as usize;
+                                hit[ku] = true;
+                                if !t.pos.is_empty() {
+                                    pos_at[ku] = pos_start..pos_end;
+                                }
+                                let lf = &mut leaves[ku];
+                                if lf.scoring && p.scoring {
+                                    frequencies[ku] += 1;
+                                    if best[ku] == 0 {
+                                        touched.push(k);
+                                    }
+                                    best[ku] = best[ku].max(tf);
+                                }
+                                k = tab.next[ku];
+                            }
+                        }
+                        for &wi_l in &tab.wild {
+                            let lf = &mut leaves[wi_l];
+                            let counts = lf.scoring && p.scoring;
+                            if !counts && hit[wi_l] {
+                                continue;
+                            }
+                            if !(&*lf.m).matches(tslice)? {
+                                continue;
+                            }
+                            hit[wi_l] = true;
+                            if counts {
+                                lf.wbuf_term(p.mcxt_ref(), term_key(tslice))?.df += 1;
+                                if best[wi_l] == 0 {
+                                    touched.push(wi_l as i32);
+                                }
+                                best[wi_l] = best[wi_l].max(tf);
+                            }
+                        }
+                        for &gi in &tab.gram {
+                            let lf = &mut leaves[gi];
+                            let counts = lf.scoring && p.scoring;
+                            let skip = usize::from(lf.field != 0);
+                            let node_ref = &*lf.node;
+                            let ntext = opt_slice(node_ref.text.cast::<u8>(), node_ref.textlen as usize);
+                            let plen = ntext.len().saturating_sub(skip + 1);
+                            if (!counts && hit[gi]) || tlen <= skip || tlen < skip + plen {
+                                continue;
+                            }
+                            if skip != 0 && tslice[0] != ntext[0] {
+                                continue;
+                            }
+                            if tslice[skip] == 0x1E || tslice[skip..skip + plen] != ntext[skip + 1..skip + 1 + plen] {
+                                continue;
+                            }
+                            if !hit[gi] {
+                                hit[gi] = true;
+                                if counts {
+                                    frequencies[gi] += 1;
+                                }
+                            }
+                            if counts {
+                                if best[gi] == 0 {
+                                    touched.push(gi as i32);
+                                }
+                                best[gi] = (u32::from(best[gi]) + u32::from(tf)).min(SIFT_MAX_TF) as u8;
+                            }
+                        }
+                    }
+                }
+                if !cand || !doc_matches(p, &*p.root, &hit, None) {
+                    continue;
+                }
+                let mut decided = false;
+                if p.nphr > 0 && doc.has_pos && !p.rescore {
+                    decided = true;
+                    let phrases = opt_slice(p.phr, nphr);
+                    for (ph, ok_slot) in phrases.iter().zip(ph_ok.iter_mut()) {
+                        *ok_slot = wbuf_phrase_holds(ph, &hit, doc.pos, &pos_at, &mut pbs);
+                    }
+                    let req_ok = phrases.iter().zip(ph_ok.iter()).all(|(ph, &ok)| !ph.required || ok);
+                    if !req_ok || !doc_matches(p, &*p.root, &hit, Some(&ph_ok)) {
+                        continue;
+                    }
+                }
+                if p.nphr > 0 && !decided {
+                    p.wbuf_heap = true;
+                }
+                let tfs_ptr = if p.scoring {
+                    let nf = doc.field_dl.len();
+                    let nt = touched.len();
+                    let sz = size_of::<CWbufTfs>() + nf * size_of::<u16>() + nt * (size_of::<i32>() + 1);
+                    touched.sort_unstable();
                     let r = pg_alloc_res(p.mcxt.as_ref(), sz, false, false)?.as_mut_ptr().cast::<CWbufTfs>();
                     let leaf_dst = r.add(1).cast::<i32>();
                     let fdl_dst = leaf_dst.add(nt).cast::<u16>();
@@ -421,58 +417,54 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                         tf: tf_dst,
                     };
                     r
-                }
-            } else {
-                ptr::null_mut()
-            };
-            hits.push(CWbufHit { key, score: 0.0, needs_heap: p.nphr > 0 && !decided, tfs: tfs_ptr });
-        }
-        let read = docs.totals();
-        ndocs += read.ndocs;
-        sum_dl += read.sum_dl;
-        if fields {
-            p.wbuf_fdocs += read.skipped_fdocs;
-            p.wbuf_fsum.iter_mut().zip(read.skipped_fsum).for_each(|(sum, skipped)| *sum += skipped);
-        }
-        if !p.no_reads {
-            docs.note_walked()?;
-        }
-    }
-    for (leaf, df) in unsafe { opt_slice_mut(p.leaves, nl) }.iter_mut().zip(frequencies) {
-        if df > 0 {
-            let term = term_key(QNodeView::from_ref(unsafe { &*leaf.node }).text);
-            leaf.wbuf_term(unsafe { p.mcxt.as_ref() }, term)?.df = df;
-        }
-    }
-    if hits.len() > 1 {
-        sift_host::sort::sort_by_key(&mut hits[..], |h| h.key);
-        let mut k = 1usize;
-        for j in 1..hits.len() {
-            if hits[j].key != hits[k - 1].key {
-                hits[k] = hits[j];
-                k += 1;
-            } else {
-                hits[k - 1].needs_heap |= hits[j].needs_heap;
-                if !hits[j].tfs.is_null() {
-                    unsafe { pg_pfree(hits[j].tfs) };
-                }
+                } else {
+                    ptr::null_mut()
+                };
+                hits.push(CWbufHit { key, score: 0.0, needs_heap: p.nphr > 0 && !decided, tfs: tfs_ptr });
+            }
+            let read = docs.totals();
+            ndocs += read.ndocs;
+            sum_dl += read.sum_dl;
+            if fields {
+                p.wbuf_fdocs += read.skipped_fdocs;
+                p.wbuf_fsum.iter_mut().zip(read.skipped_fsum).for_each(|(sum, skipped)| *sum += skipped);
+            }
+            if !p.no_reads {
+                docs.note_walked()?;
             }
         }
-        hits.truncate(k);
-    }
-    if !hits.is_empty() {
-        // SAFETY: `alloc_typed` returns space for `hits.len()` `CWbufHit` elements in `p.mcxt`.
-        let raw_h = unsafe {
+        for (leaf, df) in opt_slice_mut(p.leaves, nl).iter_mut().zip(frequencies) {
+            if df > 0 {
+                let term = term_key(QNodeView::from_ref(&*leaf.node).text);
+                leaf.wbuf_term(p.mcxt_ref(), term)?.df = df;
+            }
+        }
+        if hits.len() > 1 {
+            sift_host::sort::sort_by_key(&mut hits[..], |h| h.key);
+            let mut k = 1usize;
+            for j in 1..hits.len() {
+                if hits[j].key != hits[k - 1].key {
+                    hits[k] = hits[j];
+                    k += 1;
+                } else {
+                    hits[k - 1].needs_heap |= hits[j].needs_heap;
+                    if !hits[j].tfs.is_null() {
+                        pg_pfree(hits[j].tfs);
+                    }
+                }
+            }
+            hits.truncate(k);
+        }
+        if !hits.is_empty() {
             let raw_h =
                 alloc_typed::<CWbufHit>(p.mcxt.as_ref(), hits.len(), false, true)?.as_mut_ptr().cast::<CWbufHit>();
             sift_pg_base::guard::write_slice(raw_h, hits.as_ref());
-            raw_h
-        };
-        p.mhit = raw_h;
-        p.nmhit = hits.len() as i64;
+            p.mhit = raw_h;
+            p.nmhit = hits.len() as i64;
+        }
+        p.wbuf_ndocs = ndocs - dead_docs;
+        p.wbuf_sum_dl = sum_dl - dead_dl;
+        bind_stats(p, p.wbuf_ndocs, p.wbuf_sum_dl);
+        Ok(())
     }
-    p.wbuf_ndocs = ndocs - dead_docs;
-    p.wbuf_sum_dl = sum_dl - dead_dl;
-    bind_stats(p, p.wbuf_ndocs, p.wbuf_sum_dl);
-    Ok(())
 }

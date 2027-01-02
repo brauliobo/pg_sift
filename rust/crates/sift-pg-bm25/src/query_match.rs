@@ -313,11 +313,7 @@ pub fn sift_rs_doc_term_tf(doc: &mut RsDoc, mut bytes: &[u8], max_term_bytes: c_
     }
     0
 }
-pub unsafe fn sift_rs_doc_leaf_tf(
-    doc: &mut RsDoc,
-    node: &SiftQNode,
-    max_term_bytes: c_int,
-) -> Result<c_int, SiftError> {
+pub fn sift_rs_doc_leaf_tf(doc: &mut RsDoc, node: &SiftQNode, max_term_bytes: c_int) -> Result<c_int, SiftError> {
     let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
     doc.ensure_grouped();
     let mut best = 0usize;
@@ -345,7 +341,7 @@ pub unsafe fn sift_rs_doc_leaf_tf(
     }
     Ok(best as i32)
 }
-pub unsafe fn sift_rs_doc_match(doc: &mut RsDoc, node: &SiftQNode, max_term_bytes: c_int) -> Result<bool, SiftError> {
+pub fn sift_rs_doc_match(doc: &mut RsDoc, node: &SiftQNode, max_term_bytes: c_int) -> Result<bool, SiftError> {
     doc.eval_node(node, (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES))
 }
 pub fn sift_rs_doc_recheck(query: &SiftQuery, doc: &mut RsDoc, max_term_bytes: c_int) -> Result<bool, SiftError> {

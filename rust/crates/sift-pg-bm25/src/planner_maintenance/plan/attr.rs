@@ -126,7 +126,7 @@ fn qual_test<'a>(
             }
         }
         NT_BOOLEXPR if ci.kind == NOT_EXPR => {
-            let arg = unsafe { PlanList::from_raw(ci.child.cast()) }.get(0);
+            let arg = ci.child_list().get(0);
             if node_inspect(arg.as_ptr().cast::<sift_abi::PgNode>()).tag == NT_VAR {
                 let (col, ty) = scan_include_col(ii, arg)?;
                 if col >= 0 && ty == BOOLOID {
@@ -140,15 +140,15 @@ fn qual_test<'a>(
                 return Ok(false);
             }
             // SAFETY: `ci.child` is null or a live expression inside `NullTest`.
-            let (col, _) = scan_include_col(ii, unsafe { PlanNode::from_raw(ci.child.cast()) })?;
+            let (col, _) = scan_include_col(ii, ci.child_node())?;
             if col >= 0 {
                 let op = if ci.kind == IS_NULL as i64 { SIFT_AT_ISNULL } else { SIFT_AT_NOTNULL };
                 *tests = add_test(*tests, col, op, 0, &[], -1)?;
                 return Ok(true);
             }
         }
-        NT_OPEXPR if unsafe { PlanList::from_raw(ci.child.cast()) }.len() == 2 => {
-            let (l_ref, r_ref) = operands(unsafe { PlanList::from_raw(ci.child.cast()) });
+        NT_OPEXPR if ci.child_list().len() == 2 => {
+            let (l_ref, r_ref) = operands(ci.child_list());
             let opno = ci.oid as u32;
             let (col, ty, val, code) = {
                 let (lc, lt) = scan_include_col(ii, l_ref)?;
@@ -178,8 +178,8 @@ fn qual_test<'a>(
             }
             return add_param_test(tests, params, col, code, attr_param_node(val, ty, false)?);
         }
-        NT_SAOP if unsafe { PlanList::from_raw(ci.child.cast()) }.len() == 2 => {
-            let (lhs_ref, rhs_ref) = operands(unsafe { PlanList::from_raw(ci.child.cast()) });
+        NT_SAOP if ci.child_list().len() == 2 => {
+            let (lhs_ref, rhs_ref) = operands(ci.child_list());
             let (col, ty) = scan_include_col(ii, lhs_ref)?;
             if col < 0 {
                 return Ok(false);
@@ -307,8 +307,8 @@ fn add_semi<'a>(
         return Ok(false);
     }
     let mut quals = ptr::null_mut();
-    for ri in unsafe { PlanList::from_raw(dim_info.restricts.cast()) }.iter().flatten() {
-        let clause = unsafe { super::ast::plan_live(node_inspect(ri.as_ptr().cast()).child)? };
+    for ri in dim_info.restricts_list().iter().flatten() {
+        let clause = node_inspect(ri.as_ptr().cast()).child_live()?;
         if host::semi_bad(clause)? || !rinfo_pushable(ri)? {
             return Ok(false);
         }
@@ -351,9 +351,7 @@ fn semi_var_pair<'a>(
     Ok(None)
 }
 fn semi_pair_safe(root: PlanRoot<'_>, relid: u32, dim_relid: u32) -> Result<bool, SiftError> {
-    for join in unsafe { PlanList::from_raw(root_info(root.as_ptr().cast()).joins.cast()) }
-        .iter()
-        .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+    for join in root_info(root.as_ptr().cast()).joins_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
     {
         let sj = host::join_info(join);
         let dim_only = bms_is_singleton(sj.min_right)? && bms_singleton_member(sj.min_right)? as u32 == dim_relid;
@@ -390,19 +388,19 @@ pub(crate) fn scan_semi_tests<'a>(
     let mut rels = PlanSet::EMPTY;
     let mut sel = 1.0f64;
     for idx in rel_info.eclasses.iter() {
-        let ec = unsafe { PlanList::from_raw(ri.classes.cast()) }.get(idx as usize).as_ptr().cast::<sift_abi::PgNode>();
+        let ec = ri.classes_list().get(idx as usize).as_ptr().cast::<sift_abi::PgNode>();
         let eci = host::class_info(ec);
-        if eci.has_const || eci.broken || unsafe { PlanList::from_raw(eci.members.cast()) }.len() != 2 {
+        if eci.has_const || eci.broken || eci.members_list().len() != 2 {
             continue;
         }
-        let (m1, m2) = operands(unsafe { PlanList::from_raw(eci.members.cast()) });
+        let (m1, m2) = operands(eci.members_list());
         let em1 = host::member_info(m1.as_ptr().cast::<sift_abi::PgNode>());
         let em2 = host::member_info(m2.as_ptr().cast::<sift_abi::PgNode>());
         if em1.child || em2.child {
             continue;
         }
         // SAFETY: `em1.expr` and `em2.expr` are live member expressions.
-        let (e1, e2) = unsafe { (PlanNode::from_raw(em1.expr.cast()), PlanNode::from_raw(em2.expr.cast())) };
+        let (e1, e2) = (em1.expr_node(), em2.expr_node());
         let Some((mine, other, _)) = semi_var_pair(e1, e2, relid, 0)? else {
             continue;
         };
@@ -417,9 +415,7 @@ pub(crate) fn scan_semi_tests<'a>(
             add_semi(root, relid, ii, mine, other, opno, &mut semi, &mut rels, &mut sel)?;
         }
     }
-    for join in
-        unsafe { PlanList::from_raw(ri.joins.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-    {
+    for join in ri.joins_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
         let sj = host::join_info(join);
         if sj.kind != i64::from(pg_layout().join_semi)
             || !bms_is_singleton(sj.min_right)?
@@ -437,10 +433,10 @@ pub(crate) fn scan_semi_tests<'a>(
                 continue;
             }
             let op = node_inspect(rni.child);
-            if op.tag != NT_OPEXPR || unsafe { PlanList::from_raw(op.child.cast()) }.len() != 2 {
+            if op.tag != NT_OPEXPR || op.child_list().len() != 2 {
                 continue;
             }
-            let (o0, o1) = operands(unsafe { PlanList::from_raw(op.child.cast()) });
+            let (o0, o1) = operands(op.child_list());
             let Some((mine, other, swapped)) = semi_var_pair(o0, o1, relid, dim_relid)? else {
                 continue;
             };
@@ -524,21 +520,21 @@ fn path_span(root: PlanRoot<'_>, rel: PlanRel<'_>, path: PlanNode<'_>) -> Result
     match pi.tag {
         NT_BITMAPANDPATH => {
             let mut span = WHOLE_HEAP;
-            for c in unsafe { PlanList::from_raw(pi.child.cast()) }.iter().flatten() {
+            for c in pi.child_list().iter().flatten() {
                 span = span_intersect(span, path_span(root, rel, c)?);
             }
             Ok(span)
         }
         NT_BITMAPORPATH => {
             let mut span = PushdownSpan { lo: 1.0, hi: 0.0 };
-            for c in unsafe { PlanList::from_raw(pi.child.cast()) }.iter().flatten() {
+            for c in pi.child_list().iter().flatten() {
                 span = span_union(span, path_span(root, rel, c)?);
             }
             Ok(span)
         }
         NT_INDEXPATH => {
             // SAFETY: `IndexPath.indexinfo` is a live `IndexOptInfo`.
-            let Some(ii_ref) = (unsafe { PlanIndex::from_raw(pi.child.cast()) }) else {
+            let Some(ii_ref) = pi.child_index() else {
                 return Ok(WHOLE_HEAP);
             };
             let idx = idx_info(ii_ref);
@@ -548,18 +544,12 @@ fn path_span(root: PlanRoot<'_>, rel: PlanRel<'_>, path: PlanNode<'_>) -> Result
             }
             let rho = index_correlation(root, rel, ii_ref)?;
             let mut span = WHOLE_HEAP;
-            for item in unsafe { PlanList::from_raw(pi.detail.cast()) }
-                .iter()
-                .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-            {
+            for item in pi.detail_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
                 let ic = index_clause_info(item);
                 if ic.column == 0 {
-                    for q in unsafe { PlanList::from_raw(ic.quals.cast()) }
-                        .iter()
-                        .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-                    {
+                    for q in ic.quals_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
                         // SAFETY: `child` of `RestrictInfo` is a live clause node.
-                        if let Some(clause) = unsafe { PlanNode::from_raw(node_inspect(q).child.cast()) } {
+                        if let Some(clause) = node_inspect(q).child_node() {
                             span = span_intersect(span, qual_span(root, rel, ii_ref, clause)?);
                         }
                     }
@@ -574,7 +564,7 @@ fn saop_saving_calc(root: PlanRoot<'_>, rel: PlanRel<'_>, path: PlanNode<'_>) ->
     let pi = node_inspect(path.as_ptr().cast());
     if pi.tag == NT_BITMAPANDPATH || pi.tag == NT_BITMAPORPATH {
         let mut sum = 0.0;
-        for c in unsafe { PlanList::from_raw(pi.child.cast()) }.iter().flatten() {
+        for c in pi.child_list().iter().flatten() {
             sum += saop_saving_calc(root, rel, c)?;
         }
         return Ok(sum);
@@ -583,7 +573,7 @@ fn saop_saving_calc(root: PlanRoot<'_>, rel: PlanRel<'_>, path: PlanNode<'_>) ->
         return Ok(0.0);
     }
     // SAFETY: `IndexPath.indexinfo` is a live `IndexOptInfo`.
-    let Some(ii_ref) = (unsafe { PlanIndex::from_raw(pi.child.cast()) }) else {
+    let Some(ii_ref) = pi.child_index() else {
         return Ok(0.0);
     };
     let idx = idx_info(ii_ref);
@@ -593,18 +583,14 @@ fn saop_saving_calc(root: PlanRoot<'_>, rel: PlanRel<'_>, path: PlanNode<'_>) ->
     let key0 = idx.key0();
     let mut scans = 1.0f64;
     let mut range = 1.0f64;
-    for item in
-        unsafe { PlanList::from_raw(pi.detail.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-    {
+    for item in pi.detail_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
         let ic = index_clause_info(item);
-        for q in
-            unsafe { PlanList::from_raw(ic.quals.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-        {
+        for q in ic.quals_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
             let clause = node_inspect(q).child;
             let ci = node_inspect(clause);
             if ci.tag == NT_SAOP {
                 // SAFETY: second argument of `ScalarArrayOpExpr` is its array expression.
-                scans *= planner::array_length(root, unsafe { PlanList::from_raw(ci.child.cast()) }.get(1))?;
+                scans *= planner::array_length(root, ci.child_list().get(1))?;
                 // SAFETY: `clause` is a live `ScalarArrayOpExpr`.
                 if ic.column == 0
                     && key0 != 0

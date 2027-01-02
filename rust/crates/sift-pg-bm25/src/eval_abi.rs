@@ -327,6 +327,30 @@ pub struct CSiftPlan {
     pub bmf: [SiftBm25; SIFT_MAX_FIELDS],
     pub stats: CSiftPlanStats,
 }
+impl CSiftPlan {
+    #[inline]
+    pub(crate) fn leaves_mut(&mut self) -> &mut [CEvalLeaf] {
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.leaves, self.nleaves.max(0) as usize) }
+    }
+    #[inline]
+    pub(crate) fn mcxt_ref(&self) -> Option<&sift_abi::HostMemCtx> {
+        unsafe { self.mcxt.as_ref() }
+    }
+    #[inline]
+    pub(crate) fn filter_ref(&self) -> Option<&CSiftFilter> {
+        unsafe { self.filter.as_ref() }
+    }
+    #[inline]
+    pub(crate) fn bridge_ref(&self) -> Option<&CSiftTidBridge> {
+        unsafe { self.bridge.as_ref() }
+    }
+}
+impl CEvalLeaf {
+    #[inline]
+    pub(crate) fn nterms_at(&self, s: usize) -> usize {
+        unsafe { *self.nterms.add(s) as usize }
+    }
+}
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

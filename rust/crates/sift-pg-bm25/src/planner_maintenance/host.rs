@@ -60,6 +60,40 @@ macro_rules! checked {
     };
 }
 record!(NodeInfo, child: *mut PgNode, detail: *mut c_void, extra: *mut PgList, lists: *mut PgList, right: *mut c_void, tag: i64, kind: i64, number: i64, level: i64, oid: u64, value: u64, collation: u64, is_null: bool, float_cast: bool, row_test: bool, use_or: bool, simple_agg: bool, junk: bool, parallel_safe: bool, constant_qual: bool, parallel_aware: bool, count_all: bool, count_any: bool, rows: f64, startup: f64, total: f64);
+impl NodeInfo {
+    #[inline]
+    pub(crate) fn child_list<'a>(&self) -> PlanList<'a> {
+        unsafe { PlanList::from_raw(self.child.cast()) }
+    }
+    #[inline]
+    pub(crate) fn child_node<'a>(&self) -> Option<PlanNode<'a>> {
+        unsafe { PlanNode::from_raw(self.child.cast()) }
+    }
+    #[inline]
+    pub(crate) fn child_live<'a>(&self) -> Result<PlanNode<'a>, SiftError> {
+        unsafe { sift_pg_base::pg::planner::live(self.child) }
+    }
+    #[inline]
+    pub(crate) fn child_index<'a>(&self) -> Option<PlanIndex<'a>> {
+        unsafe { PlanIndex::from_raw(self.child.cast()) }
+    }
+    #[inline]
+    pub(crate) fn child_index_live<'a>(&self) -> Result<PlanIndex<'a>, SiftError> {
+        unsafe { sift_pg_base::pg::planner::live(self.child.cast::<sift_pg_sys::pg::IndexOptInfo>()) }
+    }
+    #[inline]
+    pub(crate) fn detail_list<'a>(&self) -> PlanList<'a> {
+        unsafe { PlanList::from_raw(self.detail.cast()) }
+    }
+    #[inline]
+    pub(crate) fn extra_list<'a>(&self) -> PlanList<'a> {
+        unsafe { PlanList::from_raw(self.extra.cast()) }
+    }
+    #[inline]
+    pub(crate) fn lists_list<'a>(&self) -> PlanList<'a> {
+        unsafe { PlanList::from_raw(self.lists.cast()) }
+    }
+}
 leaf!(node_info(node: *mut PgNode) -> NodeInfo);
 record!(JoinWbuf, base: *mut c_void, stride: u64);
 guarded!(join_wbuf() -> JoinWbuf);
@@ -302,6 +336,16 @@ leaf!(rel_stats(rel: *mut HostRelOptInfo) -> RelStats);
 record!(RelPaths, paths: *mut PgList, partial: *mut PgList);
 leaf!(rel_paths(rel: *mut HostRelOptInfo) -> RelPaths);
 record!(RootInfo, baserels: *mut PgBitmapset, joins: *mut PgList, classes: *mut PgList, targets: *mut PgNode, having: *mut PgNode, pathkeys: *mut PgList, security: u64, limit: f64, fraction: f64);
+impl RootInfo {
+    #[inline]
+    pub(crate) fn joins_list<'a>(&self) -> PlanList<'a> {
+        unsafe { PlanList::from_raw(self.joins.cast()) }
+    }
+    #[inline]
+    pub(crate) fn classes_list<'a>(&self) -> PlanList<'a> {
+        unsafe { PlanList::from_raw(self.classes.cast()) }
+    }
+}
 leaf!(root_info(root: *mut HostPlannerInfo) -> RootInfo);
 record!(RawIdxInfo, keys: *const i32, expressions: *mut PgList, rel: *mut HostRelOptInfo, predicate: *mut c_void, nkeys: i64, columns: i64, height: i64, oid: u64, relid: u64, am: u64, pages: u64, tablespace: u64, tuples: f64, hypothetical: bool, bitmap: bool, pred_ok: bool);
 #[derive(Clone, Copy, Debug)]
@@ -325,6 +369,14 @@ impl IdxInfo {
     pub(crate) fn key0(&self) -> i32 {
         self.keys().first().copied().unwrap_or(0)
     }
+    #[inline]
+    pub(crate) fn expr_list<'a>(&self) -> PlanList<'a> {
+        unsafe { PlanList::from_raw(self.expressions.cast()) }
+    }
+    #[inline]
+    pub(crate) fn rel_live<'a>(&self) -> Result<PlanRel<'a>, SiftError> {
+        unsafe { sift_pg_base::pg::planner::live(self.rel) }
+    }
 }
 pub(crate) fn idx_info(index: PlanIndex<'_>) -> IdxInfo {
     leaf!(idx_info(index: *mut HostIndexOptInfo) -> RawIdxInfo);
@@ -337,14 +389,38 @@ pub(crate) fn idx_info(index: PlanIndex<'_>) -> IdxInfo {
     IdxInfo { raw, keys }
 }
 record!(RangeInfo, rel: *mut HostRelOptInfo, restricts: *mut PgList, kind: i64, rtekind: i64, relkind: i64, max_set: i64, oid: u64, pages: u64, tuples: f64, rows: f64, inherit: bool);
+impl RangeInfo {
+    #[inline]
+    pub(crate) fn restricts_list<'a>(&self) -> PlanList<'a> {
+        unsafe { PlanList::from_raw(self.restricts.cast()) }
+    }
+}
 leaf!(range_info(root: *mut HostPlannerInfo, rti: u64) -> RangeInfo);
 record!(JoinInfo, min_left: *mut PgBitmapset, left: *mut PgBitmapset, min_right: *mut PgBitmapset, right: *mut PgBitmapset, kind: i64);
 leaf!(join_info(join: *mut PgNode) -> JoinInfo);
 record!(ClassInfo, members: *mut PgList, families: *mut PgList, has_const: bool, broken: bool);
+impl ClassInfo {
+    #[inline]
+    pub(crate) fn members_list<'a>(&self) -> PlanList<'a> {
+        unsafe { PlanList::from_raw(self.members.cast()) }
+    }
+}
 leaf!(class_info(class: *mut PgNode) -> ClassInfo);
 record!(MemberInfo, expr: *mut PgNode, datatype: u64, child: bool);
+impl MemberInfo {
+    #[inline]
+    pub(crate) fn expr_node<'a>(&self) -> Option<PlanNode<'a>> {
+        unsafe { PlanNode::from_raw(self.expr.cast()) }
+    }
+}
 leaf!(member_info(member: *mut PgNode) -> MemberInfo);
 record!(IndexClauseInfo, quals: *mut PgList, column: i64);
+impl IndexClauseInfo {
+    #[inline]
+    pub(crate) fn quals_list<'a>(&self) -> PlanList<'a> {
+        unsafe { PlanList::from_raw(self.quals.cast()) }
+    }
+}
 leaf!(index_clause_info(clause: *mut PgNode) -> IndexClauseInfo);
 record!(IndexKey, key: i64, relid: u64, oid: u64, family: u64);
 leaf!(index_key(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo, index: *mut HostIndexOptInfo) -> IndexKey);
@@ -470,6 +546,16 @@ leaf!(agg_query(root: *mut HostPlannerInfo, input: *mut c_void, output: *mut c_v
 record!(Inherited, kind: i64, inherit: bool);
 leaf!(inherited(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> Inherited);
 record!(QueryInfo, rtable: *mut PgList, ctes: *mut PgList, actions: *mut c_void, targets: *mut PgList, returning: *mut c_void, command: i64, rowmarks: bool);
+impl QueryInfo {
+    #[inline]
+    pub(crate) fn rtable_list<'a>(&self) -> PlanList<'a> {
+        unsafe { PlanList::from_raw(self.rtable.cast()) }
+    }
+    #[inline]
+    pub(crate) fn ctes_list<'a>(&self) -> PlanList<'a> {
+        unsafe { PlanList::from_raw(self.ctes.cast()) }
+    }
+}
 leaf!(query_info(query: *mut c_void) -> QueryInfo);
 record!(ScoreSubquery, found: bool, query: *mut c_void);
 checked!(score_subquery(entry: *mut PgNode) -> ScoreSubquery);

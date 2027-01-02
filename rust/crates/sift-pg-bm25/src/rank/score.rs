@@ -218,207 +218,191 @@ pub(crate) fn score_block_rs(
     live: u32,
 ) -> Result<c_int, SiftError> {
     check_interrupts_err()?;
-    // SAFETY: `r.plan` is live for the ranker's lifetime.
-    let p = unsafe { &mut *r.plan };
-    let seg = p.segments.get_mut(s);
-    let nl = p.nleaves as usize;
-    let n = build_leaf_order_rest(r, nl);
-    let rs = &mut r.seg[s];
-    let wk = &mut *r.wk;
-    if let Some(g) = g {
-        if !term_mask(g, b, &mut wk.res) {
-            wk.res = [OffsetMask::default(); SIFT_BLK_PAGES];
+    unsafe {
+        let p = &mut *r.plan;
+        let seg = p.segments.get_mut(s);
+        let nl = p.nleaves as usize;
+        let n = build_leaf_order_rest(r, nl);
+        let rs = &mut r.seg[s];
+        let wk = &mut *r.wk;
+        if let Some(g) = g {
+            if !term_mask(g, b, &mut wk.res) {
+                wk.res = [OffsetMask::default(); SIFT_BLK_PAGES];
+            }
+        } else {
+            kids_skip(rs, theta, n, &r.ord, &r.rest, &r.leafub, true);
+            kids_mask(rs, b, live, wk);
         }
-    } else {
-        kids_skip(rs, theta, n, &r.ord, &r.rest, &r.leafub, true);
-        kids_mask(rs, b, live, wk);
-    }
-    for pg in 0..SIFT_BLK_PAGES {
-        if ((live >> pg) & 1) == 0 {
-            wk.res[pg] = OffsetMask::default();
+        for pg in 0..SIFT_BLK_PAGES {
+            if ((live >> pg) & 1) == 0 {
+                wk.res[pg] = OffsetMask::default();
+            }
         }
-    }
-    let dead_hit = sift_deadkeys_clear(seg, dc.sb, b as i32, &mut wk.res);
-    if let Some(fs) = fs {
-        // SAFETY: `p.filter`, `fs`, and `wk.flt` are live for this block.
-        unsafe {
+        let dead_hit = sift_deadkeys_clear(seg, dc.sb, b as i32, &mut wk.res);
+        if let Some(fs) = fs {
             sift_pg_core::sys::root::filter::sift_filter_block(
                 p.filter.cast(),
                 ptr::from_ref(fs).cast(),
                 b as i32,
                 (&raw mut wk.flt).cast(),
             );
-        }
-        let mut any = 0u64;
-        for pg in 0..SIFT_BLK_PAGES {
-            for k in 0..SIFT_OFFMASK_WORDS {
-                wk.res[pg][k] &= wk.flt[pg][k];
-                any |= wk.res[pg][k];
-            }
-        }
-        if any == 0 {
-            return Ok(0);
-        }
-    }
-    if let Some(bsb) = bsb {
-        // SAFETY: `p.bridge` is live when `bsb` is `Some`.
-        let bpages = rank_bridge_block_mask(unsafe { &*p.bridge }, bsb, b as i32, &mut wk.flt);
-        let mut any = 0u64;
-        for pg in 0..SIFT_BLK_PAGES {
-            if ((bpages >> pg) & 1) != 0 {
+            let mut any = 0u64;
+            for pg in 0..SIFT_BLK_PAGES {
                 for k in 0..SIFT_OFFMASK_WORDS {
                     wk.res[pg][k] &= wk.flt[pg][k];
                     any |= wk.res[pg][k];
                 }
-            } else {
-                wk.res[pg] = OffsetMask::default();
+            }
+            if any == 0 {
+                return Ok(0);
             }
         }
-        if any == 0 {
-            return Ok(0);
-        }
-    }
-    // SAFETY: `sift_kern` points to a static kernel dispatch table.
-    let kern = unsafe { &*sift_kern.load(AtomOrd::Acquire) };
-    if p.nattrs > 0 {
-        let ncols = attr_ncols(seg)?;
-        let mut want_a = res_pages(&wk.res);
-        // SAFETY: `p.attrs` has `p.nattrs` initialized entries.
-        let attrs = unsafe { sift_pg_base::guard::opt_slice(p.attrs, p.nattrs as usize) };
-        for at in attrs {
-            if want_a == 0 || ncols == 0 {
-                break;
-            }
-            if at.col >= ncols {
-                continue;
-            }
-            let mut ab = <CSiftAttrBlock as FromZeros>::new_zeroed();
-            block_attr(seg, dc, b as i32, want_a, at.col, &mut ab)?;
-            if ab.norows {
-                continue;
-            }
-            let codes_opt = if ab.width != c_int::from(SIFT_ATTR_RAW) { attr_codes(at, &ab, wk) } else { None };
+        if let Some(bsb) = bsb {
+            let bpages = rank_bridge_block_mask(&*p.bridge, bsb, b as i32, &mut wk.flt);
+            let mut any = 0u64;
             for pg in 0..SIFT_BLK_PAGES {
-                if ab.row[pg].is_null() {
+                if ((bpages >> pg) & 1) != 0 {
+                    for k in 0..SIFT_OFFMASK_WORDS {
+                        wk.res[pg][k] &= wk.flt[pg][k];
+                        any |= wk.res[pg][k];
+                    }
+                } else {
+                    wk.res[pg] = OffsetMask::default();
+                }
+            }
+            if any == 0 {
+                return Ok(0);
+            }
+        }
+        let kern = &*sift_kern.load(AtomOrd::Acquire);
+        if p.nattrs > 0 {
+            let ncols = attr_ncols(seg)?;
+            let mut want_a = res_pages(&wk.res);
+            let attrs = sift_pg_base::guard::opt_slice(p.attrs, p.nattrs as usize);
+            for at in attrs {
+                if want_a == 0 || ncols == 0 {
+                    break;
+                }
+                if at.col >= ncols {
                     continue;
                 }
-                if let Some(ref c) = codes_opt {
-                    // SAFETY: `ab.row[pg]` holds `ab.nslots[pg]` codes of width `ab.width`.
-                    unsafe { (kern.attr_mask)(wk.res[pg].as_mut_ptr(), ab.row[pg], ab.width, ab.nslots[pg], c) };
-                } else {
-                    sift_seg_attr_page_mask(Some(&ab), pg as i32, at, &mut wk.res[pg], None);
+                let mut ab = <CSiftAttrBlock as FromZeros>::new_zeroed();
+                block_attr(seg, dc, b as i32, want_a, at.col, &mut ab)?;
+                if ab.norows {
+                    continue;
                 }
+                let codes_opt = if ab.width != c_int::from(SIFT_ATTR_RAW) { attr_codes(at, &ab, wk) } else { None };
+                for pg in 0..SIFT_BLK_PAGES {
+                    if ab.row[pg].is_null() {
+                        continue;
+                    }
+                    if let Some(ref c) = codes_opt {
+                        (kern.attr_mask)(wk.res[pg].as_mut_ptr(), ab.row[pg], ab.width, ab.nslots[pg], c);
+                    } else {
+                        sift_seg_attr_page_mask(Some(&ab), pg as i32, at, &mut wk.res[pg], None);
+                    }
+                }
+                want_a = res_pages(&wk.res);
             }
-            want_a = res_pages(&wk.res);
+            if want_a == 0 {
+                return Ok(0);
+            }
         }
-        if want_a == 0 {
+        let want = res_pages(&wk.res);
+        if want == 0 {
+            if dc.dirty || dead_hit {
+                tighten_dirty_block(p, rs, dc, b, wk)?;
+            }
             return Ok(0);
         }
-    }
-    let want = res_pages(&wk.res);
-    if want == 0 {
-        if dc.dirty || dead_hit {
-            tighten_dirty_block(p, rs, dc, b, wk)?;
+        for (dst, row) in wk.dl.iter_mut().zip(seg_block_dl_rs(seg, dc, b, want)?) {
+            *dst = row.map_or(wk.zero.as_ptr(), <[u16]>::as_ptr);
         }
-        return Ok(0);
-    }
-    for (dst, row) in wk.dl.iter_mut().zip(seg_block_dl_rs(seg, dc, b, want)?) {
-        *dst = row.map_or(wk.zero.as_ptr(), <[u16]>::as_ptr);
-    }
-    let mut any = false;
-    for pg in 0..SIFT_BLK_PAGES {
-        let mut cand_pg = ((want >> pg) & 1) != 0;
-        if dc.dirty && cand_pg {
-            cand_pg = seg_page_mask_live_rs(seg, dc, b * SIFT_BLK_PAGES + pg, &mut wk.res[pg])? != 0;
+        let mut any = false;
+        for pg in 0..SIFT_BLK_PAGES {
+            let mut cand_pg = ((want >> pg) & 1) != 0;
+            if dc.dirty && cand_pg {
+                cand_pg = seg_page_mask_live_rs(seg, dc, b * SIFT_BLK_PAGES + pg, &mut wk.res[pg])? != 0;
+            }
+            any |= cand_pg;
         }
-        any |= cand_pg;
-    }
-    if !any {
-        if dc.dirty || dead_hit {
-            tighten_dirty_block(p, rs, dc, b, wk)?;
+        if !any {
+            if dc.dirty || dead_hit {
+                tighten_dirty_block(p, rs, dc, b, wk)?;
+            }
+            return Ok(0);
         }
-        return Ok(0);
-    }
-    // SAFETY: `wk.knorm`, `wk.dl`, and `wk.res` cover `SIFT_BLK_PAGES` pages.
-    unsafe {
         (kern.knorm)(wk.knorm.as_mut_ptr(), wk.dl.as_ptr(), wk.res[0].as_ptr(), SIFT_BLK_PAGES as i32, &raw const p.bm);
-    }
-    if p.fmask != 0 {
-        let seg_nf = seg_nfields_rs(seg)?;
-        let kept = seg_nf > 0;
-        for f in 0..(p.nfields as usize) {
-            if ((p.fmask >> f) & 1) == 0 {
-                continue;
-            }
-            if !kept {
-                wk.lknorm[f] = wk.knorm.as_ptr();
-                continue;
-            }
-            let mut rows = [wk.zero.as_ptr(); SIFT_BLK_PAGES];
-            for (dst, row) in rows.iter_mut().zip(field_block(seg, dc, b, want, f)?) {
-                *dst = row.map_or(wk.zero.as_ptr(), <[u16]>::as_ptr);
-            }
-            if let Some(fk_arr) = wk.fknorm[f].as_mut() {
-                let fk = fk_arr.0.as_mut_ptr();
-                // SAFETY: `fk`, `rows`, and `wk.res` cover `SIFT_BLK_PAGES` pages.
-                unsafe {
-                    (kern.knorm)(fk, rows.as_ptr(), wk.res[0].as_ptr(), SIFT_BLK_PAGES as i32, &raw const p.bmf[f]);
+        if p.fmask != 0 {
+            let seg_nf = seg_nfields_rs(seg)?;
+            let kept = seg_nf > 0;
+            for f in 0..(p.nfields as usize) {
+                if ((p.fmask >> f) & 1) == 0 {
+                    continue;
                 }
-                wk.lknorm[f] = fk;
+                if !kept {
+                    wk.lknorm[f] = wk.knorm.as_ptr();
+                    continue;
+                }
+                let mut rows = [wk.zero.as_ptr(); SIFT_BLK_PAGES];
+                for (dst, row) in rows.iter_mut().zip(field_block(seg, dc, b, want, f)?) {
+                    *dst = row.map_or(wk.zero.as_ptr(), <[u16]>::as_ptr);
+                }
+                if let Some(fk_arr) = wk.fknorm[f].as_mut() {
+                    let fk = fk_arr.0.as_mut_ptr();
+                    (kern.knorm)(fk, rows.as_ptr(), wk.res[0].as_ptr(), SIFT_BLK_PAGES as i32, &raw const p.bmf[f]);
+                    wk.lknorm[f] = fk;
+                }
             }
         }
-    }
-    let nsel = if n > 1 && theta > f32::NEG_INFINITY {
-        let margin = sum_margin(n as i32, theta);
-        zero_rows(&mut wk.part, &wk.res);
-        let mut survived = true;
-        for k in 0..(n - 1) {
-            if (k & 63) == 0 {
-                check_interrupts_err()?;
+        let nsel = if n > 1 && theta > f32::NEG_INFINITY {
+            let margin = sum_margin(n as i32, theta);
+            zero_rows(&mut wk.part, &wk.res);
+            let mut survived = true;
+            for k in 0..(n - 1) {
+                if (k & 63) == 0 {
+                    check_interrupts_err()?;
+                }
+                leaf_accum(p, rs, r.ord[k] as usize, b, ScorePass::Partial, wk)?;
+                let thr = (f64::from(theta) - r.rest[k] - f64::from(margin)) as f32;
+                if (kern.prune_gt)(wk.res[0].as_mut_ptr(), wk.part.as_ptr(), SIFT_BLK_PAGES as i32, thr) == 0 {
+                    survived = false;
+                    break;
+                }
             }
-            leaf_accum(p, rs, r.ord[k] as usize, b, ScorePass::Partial, wk)?;
-            let thr = (f64::from(theta) - r.rest[k] - f64::from(margin)) as f32;
-            // SAFETY: `wk.res` and `wk.part` cover `SIFT_BLK_PAGES` pages.
-            if unsafe { (kern.prune_gt)(wk.res[0].as_mut_ptr(), wk.part.as_ptr(), SIFT_BLK_PAGES as i32, thr) } == 0 {
-                survived = false;
-                break;
-            }
-        }
-        if !survived {
-            0
-        } else {
-            leaf_accum(p, rs, r.ord[n - 1] as usize, b, ScorePass::Partial, wk)?;
-            let is_canon = (1..n).all(|k| r.ord[k] >= r.ord[k - 1]);
-            let cutoff = if is_canon { theta } else { theta - margin };
-            // SAFETY: `wk.slot`, `wk.vals`, `wk.part`, and `wk.res` cover `SIFT_BLK_PAGES` pages.
-            let ncand = unsafe {
-                (kern.select_gt)(
+            if !survived {
+                0
+            } else {
+                leaf_accum(p, rs, r.ord[n - 1] as usize, b, ScorePass::Partial, wk)?;
+                let is_canon = (1..n).all(|k| r.ord[k] >= r.ord[k - 1]);
+                let cutoff = if is_canon { theta } else { theta - margin };
+                let ncand = (kern.select_gt)(
                     wk.slot.as_mut_ptr(),
                     wk.vals.as_mut_ptr(),
                     wk.part.as_ptr(),
                     wk.res[0].as_ptr(),
                     SIFT_BLK_PAGES as i32,
                     cutoff,
-                )
-            };
-            if is_canon || ncand == 0 {
-                ncand
-            } else {
-                wk.cand = [OffsetMask::default(); SIFT_BLK_PAGES];
-                for j in 0..(ncand as usize) {
-                    let sl = usize::from(wk.slot[j]);
-                    wk.cand[sl / (SIFT_OFFMASK_WORDS * 64)][(sl / 64) % SIFT_OFFMASK_WORDS] |= 1u64 << (sl % 64);
+                );
+                if is_canon || ncand == 0 {
+                    ncand
+                } else {
+                    wk.cand = [OffsetMask::default(); SIFT_BLK_PAGES];
+                    for j in 0..(ncand as usize) {
+                        let sl = usize::from(wk.slot[j]);
+                        wk.cand[sl / (SIFT_OFFMASK_WORDS * 64)][(sl / 64) % SIFT_OFFMASK_WORDS] |= 1u64 << (sl % 64);
+                    }
+                    score_mask_and_select(p, rs, nl, b, theta, true, wk)?
                 }
-                score_mask_and_select(p, rs, nl, b, theta, true, wk)?
             }
+        } else {
+            score_mask_and_select(p, rs, nl, b, theta, false, wk)?
+        };
+        if dc.dirty || dead_hit {
+            tighten_dirty_block(p, rs, dc, b, wk)?;
         }
-    } else {
-        score_mask_and_select(p, rs, nl, b, theta, false, wk)?
-    };
-    if dc.dirty || dead_hit {
-        tighten_dirty_block(p, rs, dc, b, wk)?;
+        Ok(nsel)
     }
-    Ok(nsel)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn rank_seek_unit_pages_rs(

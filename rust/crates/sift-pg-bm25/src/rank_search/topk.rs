@@ -308,191 +308,186 @@ fn term_seek_rs(p: &mut CSiftPlan, rs: &mut RankSeg<'_>, ti: usize, gid: u32) {
 pub(super) fn rank_unit_stg(r: &mut Ranker<'_>, u: &CUnit, stg: &mut TopKStorage) -> Result<(), SiftError> {
     let s = u.seg as usize;
     let res = (|| -> Result<(), SiftError> {
-        // SAFETY: `r.plan` outlives `r`.
-        let p = unsafe { &mut *r.plan };
-        if p.nattrs > 0 {
-            let tests = unsafe { crate::guard::opt_slice(p.attrs, p.nattrs as usize) };
-            if attr_excludes(p.segments.get_mut(s), u.gid, tests)? {
-                rank_stat_inc(STAT_ZONE_DROPS, 1);
-                p.stats.blocks_skipped += i64::from(u.nblk);
-                return Ok(());
+        unsafe {
+            let p = &mut *r.plan;
+            if p.nattrs > 0 {
+                let tests = crate::guard::opt_slice(p.attrs, p.nattrs as usize);
+                if attr_excludes(p.segments.get_mut(s), u.gid, tests)? {
+                    rank_stat_inc(STAT_ZONE_DROPS, 1);
+                    p.stats.blocks_skipped += i64::from(u.nblk);
+                    return Ok(());
+                }
             }
-        }
-        let bsb = unsafe {
-            p.bridge.as_ref().and_then(|bridge| {
+            let bsb = p.bridge.as_ref().and_then(|bridge| {
                 sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(ptr::from_ref(bridge).cast(), u.gid)
                     .cast::<crate::eval_abi::CSiftTidBridgeSB>()
                     .as_ref()
-            })
-        };
-        let fs = unsafe {
-            p.filter.as_ref().and_then(|filter| {
+            });
+            let fs = p.filter.as_ref().and_then(|filter| {
                 sift_pg_core::sys::root::filter::sift_filter_sb(ptr::from_ref(filter).cast(), u.gid)
                     .cast::<crate::eval_abi::CSiftFilterSB>()
                     .as_ref()
-            })
-        };
-        let theta0 = rank_theta_rs(r, &stg.tk);
-        let blk_mask = unit_block_mask(u, theta0, fs, bsb);
-        if blk_mask == 0 {
-            rank_stat_inc(STAT_BMW_UNIT_SKIPS, 1);
-            p.stats.blocks_skipped += i64::from(u.nblk);
-            return Ok(());
-        }
-        if i64::from(u.gid) < r.seg[s].last {
-            seg_rewind_rs(&mut r.seg[s]);
-        }
-        r.seg[s].last = i64::from(u.gid);
-        let nl = p.nleaves as usize;
-        let slack = crate::eval_abi::sum_ub_slack(p.nleaves);
-        let total: f64 = r.seg[s].lmax.iter().map(|&v| f64::from(v)).sum();
-        let epoch = r.seg[s].epoch;
-        let leaves = unsafe { sift_pg_base::guard::opt_slice(p.leaves, nl) };
-        let leafor = unsafe { sift_pg_base::guard::opt_slice(r.seg[s].cs.leafor, nl) };
-        for (i, l) in leaves.iter().enumerate() {
-            let nt = unsafe { *l.nterms.add(s) } as usize;
-            let other = total - f64::from(r.seg[s].lmax[i]);
-            let first = r.seg[s].first[i];
-            let mut children = unsafe { leafor[i].cast::<SiftCur<'_>>().as_mut() }.map(|c| unsafe { &mut c.u.op.kids });
-            if let Some(kids) = children.as_mut() {
-                kids.clear();
+            });
+            let theta0 = rank_theta_rs(r, &stg.tk);
+            let blk_mask = unit_block_mask(u, theta0, fs, bsb);
+            if blk_mask == 0 {
+                rank_stat_inc(STAT_BMW_UNIT_SKIPS, 1);
+                p.stats.blocks_skipped += i64::from(u.nblk);
+                return Ok(());
             }
-            for j in 0..nt {
-                if !l.scoring {
-                    break;
+            if i64::from(u.gid) < r.seg[s].last {
+                seg_rewind_rs(&mut r.seg[s]);
+            }
+            r.seg[s].last = i64::from(u.gid);
+            let nl = p.nleaves as usize;
+            let slack = crate::eval_abi::sum_ub_slack(p.nleaves);
+            let total: f64 = r.seg[s].lmax.iter().map(|&v| f64::from(v)).sum();
+            let epoch = r.seg[s].epoch;
+            let leaves = sift_pg_base::guard::opt_slice(p.leaves, nl);
+            let leafor = sift_pg_base::guard::opt_slice(r.seg[s].cs.leafor, nl);
+            for (i, l) in leaves.iter().enumerate() {
+                let nt = l.nterms_at(s);
+                let other = total - f64::from(r.seg[s].lmax[i]);
+                let first = r.seg[s].first[i];
+                let mut children = leafor[i].cast::<SiftCur<'_>>().as_mut().map(|c| &mut c.u.op.kids);
+                if let Some(kids) = children.as_mut() {
+                    kids.clear();
                 }
-                let t = &mut r.seg[s].term[first + j];
-                t.g = None;
-                t.based = false;
-                t.located = false;
-                t.sought = false;
-                t.live = nt == 1 || (other + f64::from(t.tub)) * slack > f64::from(theta0);
-                if t.live
-                    && let Some(kids) = children.as_mut()
+                for j in 0..nt {
+                    if !l.scoring {
+                        break;
+                    }
+                    let t = &mut r.seg[s].term[first + j];
+                    t.g = None;
+                    t.based = false;
+                    t.located = false;
+                    t.sought = false;
+                    t.live = nt == 1 || (other + f64::from(t.tub)) * slack > f64::from(theta0);
+                    if t.live
+                        && let Some(kids) = children.as_mut()
+                    {
+                        add_posting(kids, t, epoch);
+                    }
+                }
+                if let Some(kids) = children
+                    && kids.entries().is_empty()
+                    && nt > 0
                 {
-                    add_posting(kids, t, epoch);
+                    add_posting(kids, &mut r.seg[s].term[first], epoch);
                 }
             }
-            if let Some(kids) = children
-                && kids.entries().is_empty()
-                && nt > 0
-            {
-                add_posting(kids, &mut r.seg[s].term[first], epoch);
+            for mut cur in r.seg[s].cs.ops.iter().filter_map(|link| link.get()) {
+                cur.write().state = 0;
             }
-        }
-        for mut cur in r.seg[s].cs.ops.iter().filter_map(|link| link.get()) {
-            cur.write().state = 0;
-        }
-        let mut g = None;
-        let mut pages = PageMask::default();
-        let mut have = rank_seek_unit_pages_rs(r, s, u.gid, blk_mask, theta0, fs, bsb, &mut g, &mut pages);
-        let p_ref = unsafe { &mut *r.plan };
-        p_ref.stats.sb_scanned += 1;
-        if have {
-            have = unit_mask_pages(p_ref, u, blk_mask, theta0, &mut pages);
-        }
-        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        if !have || !seg_docs_rs(p_ref.segments.get_mut(s), u.gid, &mut dc)? {
-            return Ok(());
-        }
-        let mut order = [0usize; SIFT_BLKS_PER_SB];
-        let mut nblk = 0usize;
-        for b in 0..SIFT_BLKS_PER_SB {
-            if block_pages(&pages, b) != 0 {
-                order[nblk] = b;
-                nblk += 1;
+            let mut g = None;
+            let mut pages = PageMask::default();
+            let mut have = rank_seek_unit_pages_rs(r, s, u.gid, blk_mask, theta0, fs, bsb, &mut g, &mut pages);
+            let p_ref = &mut *r.plan;
+            p_ref.stats.sb_scanned += 1;
+            if have {
+                have = unit_mask_pages(p_ref, u, blk_mask, theta0, &mut pages);
             }
-        }
-        if nblk == 0 {
-            return Ok(());
-        }
-        let pleafs = unsafe { sift_pg_base::guard::opt_slice(p_ref.pleaf, p_ref.npleaf.max(0) as usize) };
-        for &pl in pleafs {
-            let pl = pl as usize;
-            let nt = unsafe { *(*p_ref.leaves.add(pl)).nterms.add(s) } as usize;
-            let first = r.seg[s].first[pl];
-            for j in 0..nt {
-                if r.seg[s].term[first + j].live && !r.seg[s].term[first + j].sought {
-                    term_seek_rs(p_ref, &mut r.seg[s], first + j, u.gid);
+            let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+            if !have || !seg_docs_rs(p_ref.segments.get_mut(s), u.gid, &mut dc)? {
+                return Ok(());
+            }
+            let mut order = [0usize; SIFT_BLKS_PER_SB];
+            let mut nblk = 0usize;
+            for b in 0..SIFT_BLKS_PER_SB {
+                if block_pages(&pages, b) != 0 {
+                    order[nblk] = b;
+                    nblk += 1;
                 }
             }
-        }
-        let rs = &mut r.seg[s];
-        for (slot, phrase) in rs.phrase_group.iter_mut().zip(&rs.phrase_score) {
-            *slot = phrase.get().and_then(|mut c| crate::bitmap_api::cur_seek_eq(c.write(), u.gid).copied());
-        }
-        let mut posok = !pleafs.is_empty();
-        for &pl in pleafs {
-            let pl_u = pl as usize;
-            let t = &r.seg[s].term[r.seg[s].first[pl_u]];
-            let Some(group) = &t.g else {
-                posok = false;
-                break;
-            };
-            crate::phrase_api::posctx_group(unsafe { &mut *r.phrpos }, pl, t.gc, group);
-        }
-        r.posok = posok;
-        sift_host::sort::sort_by(&mut order[..nblk], &mut |&a, &b| u.ub[b].total_cmp(&u.ub[a]));
-        for &b in &order[..nblk] {
-            let theta = rank_theta_rs(r, &stg.tk);
-            let p_c = unsafe { &mut *r.plan };
-            if u.ub[b] <= theta {
-                p_c.stats.blocks_skipped += 1;
-                continue;
+            if nblk == 0 {
+                return Ok(());
             }
-            for i in 0..(p_c.nleaves as usize) {
-                let (scoring, nt) = unsafe {
-                    let lf = &*p_c.leaves.add(i);
-                    (lf.scoring, *lf.nterms.add(s) as usize)
+            let pleafs = sift_pg_base::guard::opt_slice(p_ref.pleaf, p_ref.npleaf.max(0) as usize);
+            for &pl in pleafs {
+                let pl = pl as usize;
+                let nt = *(*p_ref.leaves.add(pl)).nterms.add(s) as usize;
+                let first = r.seg[s].first[pl];
+                for j in 0..nt {
+                    if r.seg[s].term[first + j].live && !r.seg[s].term[first + j].sought {
+                        term_seek_rs(p_ref, &mut r.seg[s], first + j, u.gid);
+                    }
+                }
+            }
+            let rs = &mut r.seg[s];
+            for (slot, phrase) in rs.phrase_group.iter_mut().zip(&rs.phrase_score) {
+                *slot = phrase.get().and_then(|mut c| crate::bitmap_api::cur_seek_eq(c.write(), u.gid).copied());
+            }
+            let mut posok = !pleafs.is_empty();
+            for &pl in pleafs {
+                let pl_u = pl as usize;
+                let t = &r.seg[s].term[r.seg[s].first[pl_u]];
+                let Some(group) = &t.g else {
+                    posok = false;
+                    break;
                 };
-                if !scoring {
+                crate::phrase_api::posctx_group(&mut *r.phrpos, pl, t.gc, group);
+            }
+            r.posok = posok;
+            sift_host::sort::sort_by(&mut order[..nblk], &mut |&a, &b| u.ub[b].total_cmp(&u.ub[a]));
+            for &b in &order[..nblk] {
+                let theta = rank_theta_rs(r, &stg.tk);
+                let p_c = &mut *r.plan;
+                if u.ub[b] <= theta {
+                    p_c.stats.blocks_skipped += 1;
                     continue;
                 }
-                let first = r.seg[s].first[i];
-                for j in 0..nt {
-                    let ti = first + j;
-                    if !r.seg[s].term[ti].live || r.seg[s].term[ti].sought {
+                for i in 0..(p_c.nleaves as usize) {
+                    let lf = &*p_c.leaves.add(i);
+                    let (scoring, nt) = (lf.scoring, *lf.nterms.add(s) as usize);
+                    if !scoring {
                         continue;
                     }
-                    if !r.seg[s].term[ti].located {
-                        let hlb = r.seg[s].has_live_bounds;
-                        term_locate_bound(p_c.segments.get_mut(s), hlb, &mut r.seg[s].term[ti], u.gid);
-                    }
-                    if r.seg[s].term[ti].present && r.seg[s].term[ti].eff_bb[b] > 0 {
-                        term_seek_rs(p_c, &mut r.seg[s], ti, u.gid);
+                    let first = r.seg[s].first[i];
+                    for j in 0..nt {
+                        let ti = first + j;
+                        if !r.seg[s].term[ti].live || r.seg[s].term[ti].sought {
+                            continue;
+                        }
+                        if !r.seg[s].term[ti].located {
+                            let hlb = r.seg[s].has_live_bounds;
+                            term_locate_bound(p_c.segments.get_mut(s), hlb, &mut r.seg[s].term[ti], u.gid);
+                        }
+                        if r.seg[s].term[ti].present && r.seg[s].term[ti].eff_bb[b] > 0 {
+                            term_seek_rs(p_c, &mut r.seg[s], ti, u.gid);
+                        }
                     }
                 }
+                if !block_terms_rs(p_c, &mut r.seg[s], b, theta, &mut r.leafub)? {
+                    p_c.stats.blocks_skipped += 1;
+                    continue;
+                }
+                let live = if theta > f32::NEG_INFINITY {
+                    block_live_rs(p_c, &r.seg[s], b, theta)
+                } else {
+                    crate::rank_abi::RANK_BLOCK_PAGES_MASK as u32
+                };
+                if live == 0 {
+                    p_c.stats.blocks_skipped += 1;
+                    continue;
+                }
+                p_c.stats.blocks_scored += 1;
+                let nsel = score_block_rs(r, s, g.as_ref(), fs, bsb, &dc, b, theta, live)?;
+                seg_sr_release(&mut r.plan_mut().segments.get_mut(s).sr);
+                for j in 0..(nsel as usize) {
+                    let slot = usize::from(r.wk.slot[j]);
+                    let val = r.wk.vals[j];
+                    let blk = (u.gid << SIFT_SB_SHIFT) | ((b * SIFT_BLK_PAGES + slot / SIFT_KERN_SLOTS) as u32);
+                    let key = (u64::from(blk) << 16) | ((slot % SIFT_KERN_SLOTS + 1) as u64);
+                    rank_candidate(r, stg, key, val, u.seg)?;
+                }
+                if let Some(par) = r.par.filter(|_| r.par_active) {
+                    par.board().raise_theta(sift_kern_topk_theta(&raw const stg.tk));
+                }
             }
-            if !block_terms_rs(p_c, &mut r.seg[s], b, theta, &mut r.leafub)? {
-                p_c.stats.blocks_skipped += 1;
-                continue;
-            }
-            let live = if theta > f32::NEG_INFINITY {
-                block_live_rs(p_c, &r.seg[s], b, theta)
-            } else {
-                crate::rank_abi::RANK_BLOCK_PAGES_MASK as u32
-            };
-            if live == 0 {
-                p_c.stats.blocks_skipped += 1;
-                continue;
-            }
-            p_c.stats.blocks_scored += 1;
-            let nsel = score_block_rs(r, s, g.as_ref(), fs, bsb, &dc, b, theta, live)?;
-            seg_sr_release(&mut unsafe { &mut *r.plan }.segments.get_mut(s).sr);
-            for j in 0..(nsel as usize) {
-                let slot = usize::from(r.wk.slot[j]);
-                let val = r.wk.vals[j];
-                let blk = (u.gid << SIFT_SB_SHIFT) | ((b * SIFT_BLK_PAGES + slot / SIFT_KERN_SLOTS) as u32);
-                let key = (u64::from(blk) << 16) | ((slot % SIFT_KERN_SLOTS + 1) as u64);
-                rank_candidate(r, stg, key, val, u.seg)?;
-            }
-            if let Some(par) = r.par.filter(|_| r.par_active) {
-                par.board().raise_theta(unsafe { sift_kern_topk_theta(&raw const stg.tk) });
-            }
+            Ok(())
         }
-        Ok(())
     })();
-    seg_sr_release(&mut unsafe { &mut *r.plan }.segments.get_mut(s).sr);
+    seg_sr_release(&mut r.plan_mut().segments.get_mut(s).sr);
     res
 }
 pub(super) fn rank_wbuf_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {

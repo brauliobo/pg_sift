@@ -115,7 +115,7 @@ pub fn bm25_scans_only(mut path: PlanNode<'_>) -> Result<bool, SiftError> {
             return Ok(pi.kind == 1 || pi.kind == 4);
         }
         if pi.tag == NT_APPENDPATH || pi.tag == NT_MERGEAPPENDPATH {
-            let subs = unsafe { PlanList::from_raw(pi.child.cast()) };
+            let subs = pi.child_list();
             if subs.is_empty() {
                 return Ok(false);
             }
@@ -366,10 +366,10 @@ fn plain_count(expr: PlanNode<'_>) -> Result<bool, SiftError> {
     if ai.count_all {
         return Ok(true);
     }
-    if !ai.count_any || unsafe { PlanList::from_raw(ai.child.cast()) }.len() != 1 {
+    if !ai.count_any || ai.child_list().len() != 1 {
         return Ok(false);
     }
-    let te = node_inspect(unsafe { PlanList::from_raw(ai.child.cast()) }.get(0).as_ptr().cast::<sift_abi::PgNode>());
+    let te = node_inspect(ai.child_list().get(0).as_ptr().cast::<sift_abi::PgNode>());
     let ce = node_inspect(te.child);
     Ok(ce.tag == NT_CONST && !ce.is_null)
 }
@@ -541,7 +541,7 @@ fn bitmap_serves(plan: PlanNode<'_>, match_expr: PlanNode<'_>) -> Result<bool, S
     let cat = catalog_oids()?;
     let pi = node_inspect(plan.as_ptr().cast());
     if pi.tag == NT_BITMAPAND {
-        for child_ref in unsafe { PlanList::from_raw(pi.child.cast()) }.iter().flatten() {
+        for child_ref in pi.child_list().iter().flatten() {
             if bitmap_serves(child_ref, match_expr)? {
                 return Ok(true);
             }
@@ -551,12 +551,10 @@ fn bitmap_serves(plan: PlanNode<'_>, match_expr: PlanNode<'_>) -> Result<bool, S
         let ma0 = args.get(0).as_ptr().cast::<sift_abi::PgNode>();
         let ma1 = args.get(1).as_ptr().cast::<sift_abi::PgNode>();
         let ma2 = node_inspect(args.get(2).as_ptr().cast::<sift_abi::PgNode>()).value;
-        for q in
-            unsafe { PlanList::from_raw(pi.child.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-        {
+        for q in pi.child_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
             let qi = node_inspect(q);
             if qi.tag == NT_OPEXPR && qi.oid as u32 == cat.match_op {
-                let (q0, q1) = operands(unsafe { PlanList::from_raw(qi.child.cast()) });
+                let (q0, q1) = operands(qi.child_list());
                 if node_equal(q0.as_ptr().cast::<sift_abi::PgNode>(), ma0.cast())?
                     && node_equal(q1.as_ptr().cast::<sift_abi::PgNode>(), ma1.cast())?
                 {
@@ -575,12 +573,10 @@ fn bitmap_recheck(plan: PlanNode<'_>) -> Result<(), SiftError> {
     }
     let cat = catalog_oids()?;
     let mut served = Vec::new();
-    for q in unsafe { PlanList::from_raw(pi.detail.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-    {
+    for q in pi.detail_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
         let qi = node_inspect(q);
         if qi.tag == NT_FUNCEXPR && qi.oid as u32 == cat.match_idx_func {
-            let a3 =
-                node_inspect(unsafe { PlanList::from_raw(qi.child.cast()) }.get(2).as_ptr().cast::<sift_abi::PgNode>());
+            let a3 = node_inspect(qi.child_list().get(2).as_ptr().cast::<sift_abi::PgNode>());
             // SAFETY: `pi.child` and `q` are live plan/expression nodes.
             if a3.tag == NT_CONST
                 && let (Some(child_ref), Some(q_ref)) =

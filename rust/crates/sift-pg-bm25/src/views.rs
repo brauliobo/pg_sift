@@ -42,12 +42,9 @@ impl<'a> FilterView<'a> {
     #[inline]
     pub fn from_raw(f: Option<&CSiftFilter>) -> Option<Self> {
         let r = f?;
-        Some(Self {
-            // SAFETY: caller guarantees `sb` is valid for `nsb` elements for `'a`.
-            sbs: unsafe { opt_slice(r.sb, r.nsb.max(0) as usize) },
-            // SAFETY: caller guarantees `row` is valid for `nrow` elements for `'a`.
-            rows: unsafe { opt_slice(r.row, r.nrow.max(0) as usize) },
-        })
+        unsafe {
+            Some(Self { sbs: opt_slice(r.sb, r.nsb.max(0) as usize), rows: opt_slice(r.row, r.nrow.max(0) as usize) })
+        }
     }
 
     /// Intersects `mask` with the filter's page row bitmap for `page` inside `fs_ref`.
@@ -144,20 +141,16 @@ impl<'a> QNodeView<'a> {
     #[inline]
     pub fn from_ref(node: &'a CSiftQNode) -> Self {
         let nterms = node.nterms.max(0) as usize;
-        Self {
-            raw: node,
-            // SAFETY: caller guarantees array pointers match their lengths for `'a`.
-            text: unsafe { opt_slice(node.text.cast::<u8>(), node.textlen.max(0) as usize) },
-            // SAFETY: caller guarantees `terms` is valid for `nterms`.
-            terms: unsafe { opt_slice(node.terms, nterms) },
-            // SAFETY: caller guarantees `termlens` is valid for `nterms`.
-            termlens: unsafe { opt_slice(node.termlens, nterms) },
-            // SAFETY: caller guarantees `offs` is valid for `nterms`.
-            offs: unsafe { opt_slice(node.offs, nterms) },
-            // SAFETY: caller guarantees `child` is valid for `nchild`.
-            children: unsafe { opt_slice(node.child, node.nchild.max(0) as usize) },
-            // SAFETY: caller guarantees `tail` is valid for `ntail`.
-            tail: unsafe { opt_slice(node.tail, node.ntail.max(0) as usize) },
+        unsafe {
+            Self {
+                raw: node,
+                text: opt_slice(node.text.cast::<u8>(), node.textlen.max(0) as usize),
+                terms: opt_slice(node.terms, nterms),
+                termlens: opt_slice(node.termlens, nterms),
+                offs: opt_slice(node.offs, nterms),
+                children: opt_slice(node.child, node.nchild.max(0) as usize),
+                tail: opt_slice(node.tail, node.ntail.max(0) as usize),
+            }
         }
     }
 }
@@ -183,32 +176,18 @@ impl<'a> EvalLeafView<'a> {
     /// `wide_keylen` for `'a`.
     #[inline]
     pub fn from_ref(leaf: &'a CEvalLeaf, nsegs: usize) -> Self {
-        let wide = if leaf.wide.is_null() {
-            None
-        } else {
-            // SAFETY: caller guarantees `wide` is valid for `widelen` bytes.
-            Some(unsafe { opt_slice(leaf.wide.cast::<u8>(), leaf.widelen.max(0) as usize) })
-        };
-        let wide_key = if leaf.wide_key.is_null() {
-            None
-        } else {
-            // SAFETY: caller guarantees `wide_key` is valid for `wide_keylen` bytes.
-            Some(unsafe { opt_slice(leaf.wide_key.cast::<u8>(), leaf.wide_keylen.max(0) as usize) })
-        };
-        Self {
-            raw: leaf,
-            // SAFETY: caller guarantees `nterms` has `nsegs` entries when non-null.
-            nterms: unsafe { opt_slice(leaf.nterms, nsegs) },
-            // SAFETY: caller guarantees `terms` has `nsegs` entries when non-null.
-            terms: unsafe { opt_slice(leaf.terms, nsegs) },
-            // SAFETY: caller guarantees `uniq` has `nuniq` entries when non-null.
-            uniq: unsafe { opt_slice(leaf.uniq, leaf.nuniq.max(0) as usize) },
-            wide,
-            wide_key,
-            // SAFETY: caller guarantees `node` is null or valid for `'a`.
-            node: unsafe { leaf.node.as_ref() },
-            // SAFETY: caller guarantees `phrase` is null or valid for `'a`.
-            phrase: unsafe { leaf.phrase.as_ref() },
+        unsafe {
+            Self {
+                raw: leaf,
+                nterms: opt_slice(leaf.nterms, nsegs),
+                terms: opt_slice(leaf.terms, nsegs),
+                uniq: opt_slice(leaf.uniq, leaf.nuniq.max(0) as usize),
+                wide: (!leaf.wide.is_null()).then(|| opt_slice(leaf.wide.cast::<u8>(), leaf.widelen.max(0) as usize)),
+                wide_key: (!leaf.wide_key.is_null())
+                    .then(|| opt_slice(leaf.wide_key.cast::<u8>(), leaf.wide_keylen.max(0) as usize)),
+                node: leaf.node.as_ref(),
+                phrase: leaf.phrase.as_ref(),
+            }
         }
     }
 
@@ -249,14 +228,13 @@ impl<'a> WbufTfsView<'a> {
     #[inline]
     pub fn from_ref(tfs: &'a CWbufTfs) -> Self {
         let n = tfs.n.max(0) as usize;
-        Self {
-            dl: tfs.dl,
-            // SAFETY: caller guarantees `field_dl` is valid for `nfields`.
-            field_dl: unsafe { opt_slice(tfs.field_dl, usize::from(tfs.nfields)) },
-            // SAFETY: caller guarantees `leaf` is valid for `n`.
-            leaf: unsafe { opt_slice(tfs.leaf, n) },
-            // SAFETY: caller guarantees `tf` is valid for `n`.
-            tf: unsafe { opt_slice(tfs.tf, n) },
+        unsafe {
+            Self {
+                dl: tfs.dl,
+                field_dl: opt_slice(tfs.field_dl, usize::from(tfs.nfields)),
+                leaf: opt_slice(tfs.leaf, n),
+                tf: opt_slice(tfs.tf, n),
+            }
         }
     }
 }
@@ -287,34 +265,24 @@ impl<'a> Bm25PlanView<'a> {
     #[inline]
     pub fn from_ref(plan: &'a CSiftPlan) -> Self {
         let nsegs = plan.segments.len();
-
         let nleaves = plan.nleaves.max(0) as usize;
         let nmhit = plan.nmhit.max(0) as usize;
-        Self {
-            raw: plan,
-            // SAFETY: caller guarantees `leaves` is valid for `nleaves`.
-            leaves: unsafe { opt_slice(plan.leaves, nleaves) },
-            wbufno: &plan.wbufno,
-            // SAFETY: caller guarantees `mhit` is valid for `nmhit`.
-            mhit: unsafe { opt_slice(plan.mhit, nmhit) },
-            // SAFETY: caller guarantees `queries` is valid for `nqueries`.
-            queries: unsafe { opt_slice(plan.queries, plan.nqueries.max(0) as usize) },
-            // SAFETY: caller guarantees `phr` is valid for `nphr`.
-            phr: unsafe { opt_slice(plan.phr, plan.nphr.max(0) as usize) },
-            // SAFETY: caller guarantees `pleaf` is valid for `npleaf`.
-            pleaf: unsafe { opt_slice(plan.pleaf, plan.npleaf.max(0) as usize) },
-            // SAFETY: caller guarantees `phok` is valid for `nphr`.
-            phok: unsafe { opt_slice(plan.phok, plan.nphr.max(0) as usize) },
-            // SAFETY: caller guarantees `segheap` is valid for `nsegs`.
-            segheap: unsafe { opt_slice(plan.segheap, nsegs) },
-            // SAFETY: caller guarantees `attrs` is valid for `nattrs`.
-            attrs: unsafe { opt_slice(plan.attrs, plan.nattrs.max(0) as usize) },
-            // SAFETY: caller guarantees `root` is null or valid for `'a`.
-            root: unsafe { plan.root.as_ref() },
-            // SAFETY: caller guarantees `sure` is null or valid for `'a`.
-            sure: unsafe { plan.sure.as_ref() },
-            // SAFETY: caller guarantees `filter` is null or valid for `'a`.
-            filter: unsafe { FilterView::from_raw(plan.filter.as_ref()) },
+        unsafe {
+            Self {
+                raw: plan,
+                leaves: opt_slice(plan.leaves, nleaves),
+                wbufno: &plan.wbufno,
+                mhit: opt_slice(plan.mhit, nmhit),
+                queries: opt_slice(plan.queries, plan.nqueries.max(0) as usize),
+                phr: opt_slice(plan.phr, plan.nphr.max(0) as usize),
+                pleaf: opt_slice(plan.pleaf, plan.npleaf.max(0) as usize),
+                phok: opt_slice(plan.phok, plan.nphr.max(0) as usize),
+                segheap: opt_slice(plan.segheap, nsegs),
+                attrs: opt_slice(plan.attrs, plan.nattrs.max(0) as usize),
+                root: plan.root.as_ref(),
+                sure: plan.sure.as_ref(),
+                filter: FilterView::from_raw(plan.filter.as_ref()),
+            }
         }
     }
 
