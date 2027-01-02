@@ -18,7 +18,7 @@ use crate::consts::SIFT_REC_OWN;
 const REC_HDR_SIZE: usize = 8;
 const REC_STATE_FIXED: usize = REC_HDR_SIZE + size_of::<CSiftAggSlot64>(); // 72
 const REC_DIST_FIXED: usize = REC_HDR_SIZE + 8 + 16 + 8; // 40
-unsafe fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftError> {
+fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftError> {
     unsafe {
         if len <= b.cap as usize {
             return Ok(());
@@ -45,14 +45,13 @@ unsafe fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftErr
         Ok(())
     }
 }
-unsafe fn build_state(
+fn build_state(
     b: &mut CSiftRecBuf,
     ht: &CSiftSaltedHT,
     sh: &CSiftRadixShape,
-    s: *const CSiftAggSlot64,
+    sr: &CSiftAggSlot64,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let sr = &*s;
         let kb = ht.wide_key_bytes(sr);
         let len = align_up(REC_STATE_FIXED + (ht.ext_stride as usize) + kb.len(), 8);
         rec_buf_reserve(b, len)?;
@@ -68,7 +67,7 @@ unsafe fn build_state(
         let mut at = REC_STATE_FIXED;
         if ht.ext_stride != 0 {
             let stride = ht.ext_stride as usize;
-            buf[at..at + stride].copy_from_slice(ht.state(&*s));
+            buf[at..at + stride].copy_from_slice(ht.state(sr));
             if sh.ext_dist_off != SIFT_HT_NO_EXT {
                 let off = at + sh.ext_dist_off as usize;
                 buf[off..off + size_of::<*mut u8>()].fill(0);
@@ -79,7 +78,7 @@ unsafe fn build_state(
         Ok(len as u32)
     }
 }
-unsafe fn build_distinct(
+fn build_distinct(
     b: &mut CSiftRecBuf,
     ht: &CSiftSaltedHT,
     sr: &CSiftAggSlot64,

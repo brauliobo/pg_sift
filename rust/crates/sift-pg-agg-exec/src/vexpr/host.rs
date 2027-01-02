@@ -140,7 +140,7 @@ pub unsafe fn sift_ht_upsert_wide(
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
-        let (out, f) = table::upsert_wide(ht, hash, key.cast(), len, nulls, false)?;
+        let (out, f) = table::upsert_wide(ht, hash, key, len, nulls, false)?;
         *found = f;
         Ok(out)
     })
@@ -154,7 +154,7 @@ pub unsafe fn sift_ht_upsert_wide_lazy(
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
-        let (out, f) = table::upsert_wide(ht, hash, key.cast(), len, nulls, true)?;
+        let (out, f) = table::upsert_wide(ht, hash, key, len, nulls, true)?;
         *found = f;
         Ok(out)
     })

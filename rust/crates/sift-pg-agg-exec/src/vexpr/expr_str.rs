@@ -42,15 +42,16 @@ pub unsafe fn sift_vx_out_init_sized(
     elem_bytes: usize,
 ) -> Result<(), sift_host::SiftError> {
     if let Some(o) = unsafe { o.as_mut() } {
-        init_output(o, cx, elem_bytes)?;
+        init_output(o, unsafe { cx.as_ptr().as_ref() }, elem_bytes)?;
     }
     Ok(())
 }
-fn init_output(o: &mut CSiftVxOut, cx: McxtRef<'_>, elem_bytes: usize) -> Result<(), sift_host::SiftError> {
+fn init_output(o: &mut CSiftVxOut, cx: Option<&HostMemCtx>, elem_bytes: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::guard::opt_slice_mut(core::ptr::from_mut(o).cast::<u8>(), size_of::<CSiftVxOut>()).fill(0);
         let total = VEC_LEN.saturating_mul(elem_bytes).saturating_add(VEC_PAD);
-        o.data = palloc_aligned_in_checked(cx.as_ptr(), total, VEC_ALIGN, true)?.cast();
+        let cx_ptr = cx.map_or(core::ptr::null_mut(), |c| core::ptr::from_ref(c).cast_mut());
+        o.data = palloc_aligned_in_checked(cx_ptr, total, VEC_ALIGN, true)?.cast();
     };
     Ok(())
 }
@@ -58,8 +59,7 @@ fn init_output(o: &mut CSiftVxOut, cx: McxtRef<'_>, elem_bytes: usize) -> Result
 pub unsafe extern "C" fn sift_vx_out_init(o: *mut CSiftVxOut, cx: *mut HostMemCtx) {
     unsafe {
         if let Some(o) = o.as_mut() {
-            let cx = <McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx);
-            sift_pg_base::pg::error::callback_result(init_output(o, cx, 32));
+            sift_pg_base::pg::error::callback_result(init_output(o, cx.as_ref(), 32));
         }
     }
 }
