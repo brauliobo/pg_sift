@@ -461,13 +461,20 @@ impl<'a> StarDimView<'a> {
     }
 
     /// The payload of a row as its 64 bits (for a text, its place in the arena), or `None` when it is NULL.
-    #[inline]
+    #[inline(always)]
     pub fn value(&self, pay: usize, row: u32) -> Option<u64> {
-        (!self.pay_null(pay, row)).then(|| self.pay_bits(pay, row))
+        if self.dim.dense {
+            let w = self.dnull(pay).get((row >> 6) as usize).copied().unwrap_or(0);
+            (((w >> (row & 63)) & 1) == 0).then(|| self.dense_bits(pay, row))
+        } else {
+            let col = self.nkeys() + pay;
+            let idx = row as usize;
+            (self.nulls(col).get(idx).copied().unwrap_or(0) == 0).then(|| self.cols(col).get(idx).copied().unwrap_or(0))
+        }
     }
 
     /// The text of a payload, or `None` when it is NULL.
-    #[inline]
+    #[inline(always)]
     pub fn text(&self, pay: usize, row: u32) -> Option<&'a [u8]> {
         let (from, len) = (self.value(pay, row)? as usize, self.pay_len(pay, row) as usize);
         Some(&self.arena()[from..from + len])

@@ -23,6 +23,7 @@ pub enum QueryWalk {
     Expressions,
 }
 
+#[inline]
 fn any_item<'a>(list: PgListRef<'a, Node>, found: &mut impl FnMut(Expr<'a>) -> Found) -> Found {
     for item in list.iter().flatten() {
         if found(item)? {
@@ -173,13 +174,13 @@ pub fn any_query_child<'a>(query: Query<'a>, walk: QueryWalk, mut found: impl Fn
 }
 
 /// As [`any_query_child`] for the parts of a SELECT that are computed after its joins and set operations.
+#[inline]
 pub fn any_output_child<'a>(query: Query<'a>, mut found: impl FnMut(Expr<'a>) -> Found) -> Found {
     Ok(any_item(query.target_list(), &mut found)?
         || any_item(query.window_clause(), &mut found)?
-        || any_part(
-            [query.having_qual(), query.limit_offset(), query.limit_count()].into_iter().flatten().collect(),
-            found,
-        )?)
+        || query.having_qual().map_or(Ok(false), &mut found)?
+        || query.limit_offset().map_or(Ok(false), &mut found)?
+        || query.limit_count().map_or(Ok(false), &mut found)?)
 }
 
 /// As [`any_child`] for the parts of a range table entry.
@@ -204,6 +205,7 @@ pub fn any_entry_child<'a>(entry: Entry<'a>, subqueries: bool, mut found: impl F
 }
 
 /// The first answer `look` gives for `node` or a node below it; `nested` walks also go into queries.
+#[inline]
 pub fn finds<'a>(
     node: Option<Expr<'a>>,
     nested: bool,

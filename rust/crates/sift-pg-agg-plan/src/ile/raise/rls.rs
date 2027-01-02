@@ -14,15 +14,18 @@ const RLS_NONE: u64 = 0;
 
 type Reader = (u32, u32);
 
-/// The answers for the relations of a plan while it is emitted.
+/// The answers for the relations and queries of a plan while it is emitted.
 struct PlanCache {
     depth: u32,
     len: usize,
+    qlen: usize,
     known: [(Reader, bool); 64],
+    queries: [(usize, bool); 64],
 }
 sift_pg_base::pg_backend_local! {
-    static PLAN_CACHE: RefCell<PlanCache> =
-        const { RefCell::new(PlanCache { depth: 0, len: 0, known: [((0, 0), false); 64] }) };
+    static PLAN_CACHE: RefCell<PlanCache> = const {
+        RefCell::new(PlanCache { depth: 0, len: 0, qlen: 0, known: [((0, 0), false); 64], queries: [(0, false); 64] })
+    };
 }
 
 pub(crate) struct RlsPlanScope;
@@ -39,6 +42,7 @@ impl Drop for RlsPlanScope {
             cache.depth -= 1;
             if cache.depth == 0 {
                 cache.len = 0;
+                cache.qlen = 0;
             }
         });
     }
@@ -94,8 +98,27 @@ pub(in crate::ile) fn root_is_secured(root: Option<Root<'_>>, entry: Entry<'_>) 
 }
 /// Whether the query hides rows of a relation that it reads at any level.
 pub(in crate::ile) fn query_is_secured(query: Query<'_>) -> Found {
+    if query.has_row_security() {
+        return Ok(true);
+    }
+    let key = query.as_ptr() as usize;
+    let cached = PLAN_CACHE.with_borrow(|cache| {
+        (cache.depth > 0)
+            .then(|| cache.queries[..cache.qlen].iter().find(|&&(q, _)| q == key).map(|&(_, secured)| secured))
+            .flatten()
+    });
+    if let Some(secured) = cached {
+        return Ok(secured);
+    }
     let mut open = Readers::new();
-    reads_secured(query, &mut |query, entry| is_secured_in(&mut open, query, entry, true))
+    let secured = reads_secured(query, &mut |query, entry| is_secured_in(&mut open, query, entry, true))?;
+    PLAN_CACHE.with_borrow_mut(|cache| {
+        if cache.depth > 0 && cache.qlen < cache.queries.len() {
+            cache.queries[cache.qlen] = (key, secured);
+            cache.qlen += 1;
+        }
+    });
+    Ok(secured)
 }
 /// Whether every condition on the relation may run before the others.
 pub(in crate::ile) fn is_open(root: Root<'_>, rel: Rel<'_>) -> Found {
