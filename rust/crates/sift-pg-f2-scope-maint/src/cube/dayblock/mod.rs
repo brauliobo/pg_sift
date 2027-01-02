@@ -438,7 +438,7 @@ pub(crate) fn sday_merge_cube_mask_inner(
     );
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_sday_merge_cube(
+pub fn sift_rs_f2a_sday_merge_cube(
     t: &mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     day_id: i32,

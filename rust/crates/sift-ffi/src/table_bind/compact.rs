@@ -24,7 +24,7 @@ pub(super) static TABLE: CompactHost = CompactHost {
                                 cut,
                                 cx,
                                 res,
-                                progress| unsafe {
+                                progress| {
         crate::f2::storage::compact::runner::vac::run_api::sift_f2_vac_compact_group(
             crate::f2::storage::compact::runner::vac::run_api::SiftF2VacCompactGroupArgs {
                 rel: rel.as_ptr(),

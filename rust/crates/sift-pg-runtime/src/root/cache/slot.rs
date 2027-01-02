@@ -20,7 +20,7 @@ struct SiftSlotPin {
 }
 use crate::crt::entry::mcxt_register_cb;
 #[inline]
-unsafe fn slot_at(c: &SiftPinCache, i: c_int) -> *mut SiftCacheSlot {
+fn slot_at(c: &SiftPinCache, i: c_int) -> *mut SiftCacheSlot {
     unsafe { c.slots.cast::<u8>().add((i as usize) * c.stride) }.cast::<SiftCacheSlot>()
 }
 #[inline]

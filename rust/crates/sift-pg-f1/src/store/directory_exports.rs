@@ -70,7 +70,7 @@ pub fn sift_store_meta_has_flag(index: &sift_abi::HostRel, flag: u32) -> bool {
 pub extern "C" fn sift_dir_alloc(n: c_int) -> *mut CSiftDirSnapshot {
     let sz = size_of::<CSiftDirSnapshot>() + n.max(0) as usize * size_of::<CSiftSegEntry>();
     crate::common::global_result_out(ptr::null_mut(), |out| {
-        *out = unsafe { crate::common::pg_alloc_aligned(None, sz, 8, true) }?.as_mut_ptr().cast();
+        *out = crate::common::pg_alloc_aligned(None, sz, 8, true)?.as_mut_ptr().cast();
         Ok(())
     })
 }

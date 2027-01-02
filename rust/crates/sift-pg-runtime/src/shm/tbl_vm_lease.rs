@@ -142,7 +142,7 @@ pub fn sift_rs_vm_fractions(
     *allfrozen = (f64::from(nblocks) * (frz / total).min(frac)).round_ties_even() as u32;
 }
 
-pub unsafe fn sift_tbl_vm_active(rel: &sift_abi::HostRel) -> bool {
+pub fn sift_tbl_vm_active(rel: &sift_abi::HostRel) -> bool {
     sift_pg_vml_is_active(rel)
 }
 
@@ -270,7 +270,7 @@ pub unsafe fn sift_tbl_vm_lease_wake(rel: &sift_abi::HostRel, store: *mut sift_p
     sync_idle();
 }
 
-pub unsafe fn sift_tbl_vm_lease_open(rel: &sift_abi::HostRel) {
+pub fn sift_tbl_vm_lease_open(rel: &sift_abi::HostRel) {
     // SAFETY: caller passes an open relation on the backend thread.
     unsafe {
         tbl_pg_void(rel.as_ptr(), || {
@@ -332,7 +332,7 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: &sift_abi::HostRel) {
     }
 }
 
-pub unsafe fn sift_tbl_vm_lease_set(rel: &sift_abi::HostRel, lo: u64) {
+pub fn sift_tbl_vm_lease_set(rel: &sift_abi::HostRel, lo: u64) {
     let loc = crate::table::leaf::rel_locator(rel);
     let slot = VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
@@ -351,7 +351,7 @@ pub unsafe fn sift_tbl_vm_lease_set(rel: &sift_abi::HostRel, lo: u64) {
     }
 }
 
-pub unsafe fn sift_tbl_vm_lease_release(rel: &sift_abi::HostRel) {
+pub fn sift_tbl_vm_lease_release(rel: &sift_abi::HostRel) {
     let loc = crate::table::leaf::rel_locator(rel);
     if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(loc)) {
         release_shm(&l);

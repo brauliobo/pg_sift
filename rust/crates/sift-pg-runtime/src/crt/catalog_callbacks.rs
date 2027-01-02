@@ -119,7 +119,7 @@ fn emit_relopt_notice(ns: &str, build: impl FnOnce(&str) -> (String, String)) {
         let (m, h) = build(ns);
         let msg = CString::new(m).unwrap_or_default();
         let hint = CString::new(h).unwrap_or_default();
-        unsafe { core_ereport(PG_NOTICE, 0, &msg, Some(&hint), None) };
+        core_ereport(PG_NOTICE, 0, &msg, Some(&hint), None);
     }
 }
 pub unsafe extern "C" fn sift_relopt_alias_notice(old: *const c_char, new_nm: *const c_char) {

@@ -190,7 +190,7 @@ fn seed_dayblocks(kind: u32, out: &mut dyn ScopeOut) -> Result<(), SiftError> {
     let first_day = sift_scope_day_of(sift_scope_month_start(month));
     {
         for day in 0..6 {
-            unsafe { sift_rs_f2a_sday_merge_cube(&mut days, cube.shape, first_day + day * 3, &cube) }?;
+            sift_rs_f2a_sday_merge_cube(&mut days, cube.shape, first_day + day * 3, &cube)?;
         }
         sift_rs_f2a_smonth_merge_cube(&mut months, cube.shape, month, &cube)?;
         match kind {
@@ -243,7 +243,7 @@ fn one_measure() -> SiftScopeShapeC {
 
 extern "C" fn sift_test_months(n: i32) -> bool {
     let mut months = SiftScopeMonthTableC::default();
-    unsafe {
+    {
         rs_void(|| (0..n).try_for_each(|i| sift_rs_f2a_smonth_get(&mut months, i, one_measure()).map(|_| ())));
         let found = (0..n).all(|i| sift_smonth_find(&months, i).is_some());
         sift_smonth_free(&mut months);
@@ -256,7 +256,7 @@ unsafe extern "C" fn sift_test_cube(n: u32, keys: *const i64, values: *const i64
     rows.n = n;
     rows.dim[0] = keys;
     rows.meas[0] = values;
-    unsafe {
+    {
         rs_void(|| {
             crate::f2::cube::cube::scube_init_inner(&mut cube, one_measure())?;
             sift_rs_f2a_scube_add_rows(&mut cube, &rows, 0..n, &[])

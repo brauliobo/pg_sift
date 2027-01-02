@@ -80,9 +80,8 @@ fn merge_ranges<'a>(
         (1, spec.granularity)
     };
     let flags = ranges.iter().fold(0, |flags, r| flags | r.format_flags);
-    let mut open = |at: usize| {
-        open_range(index, spec.plan.ncols, &ranges[at], unsafe { crate::pg_result_val(Some(index), || read(at)) })
-    };
+    let mut open =
+        |at: usize| open_range(index, spec.plan.ncols, &ranges[at], crate::pg_result_val(Some(index), || read(at)));
     sift_preagg_merge_inputs(&mut open, ranges.len() as c_int, granules, flags, granularity, None)
 }
 /// Writes what `range` was made into, and appends its record. A range without a payload is only recorded.

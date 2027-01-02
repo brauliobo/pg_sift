@@ -290,7 +290,7 @@ fn rewrite_handoff_section(
 ) -> Result<Section<'static>, SiftError> {
     handoff_pool_open(pool, has_pool, SIFT_SCOPE_POOL_INLINE, pb)?;
     f(pool)?;
-    Ok(unsafe { sift_scpool_section(pool) })
+    Ok(sift_scpool_section(pool))
 }
 pub(crate) fn sift_f2s_lineage_compose_handoff(
     rel: &HostRel,

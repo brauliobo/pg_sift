@@ -133,7 +133,7 @@ impl CSiftF2sSink {
         out: &mut crate::cube::abi::SiftScopeCubeAccC,
         cfg: &crate::scope::store::cfg::structs::CScopeCfgFull,
     ) -> Result<Self, sift_host::SiftError> {
-        unsafe { crate::cube::cube::init_cube(out, cfg.shape) }?;
+        crate::cube::cube::init_cube(out, cfg.shape)?;
         Ok(Self {
             shape: cfg.shape,
             bin_cut: cfg.bin_cut.as_ptr(),

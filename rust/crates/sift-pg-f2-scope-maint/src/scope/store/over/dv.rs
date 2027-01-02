@@ -215,34 +215,32 @@ fn gone_one(
     many: i32,
     out: &mut SiftScopeCubeAccC,
 ) -> Result<i32, sift_host::SiftError> {
-    unsafe {
-        let cacheable = sift_f2b_hook_gone_cacheable(p);
-        if cacheable {
-            let mut what = 0i32;
-            let hit =
-                crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_get(p, scope_key, span, out, &mut what)?;
-            if hit {
-                return Ok(what);
-            }
+    let cacheable = sift_f2b_hook_gone_cacheable(p);
+    if cacheable {
+        let mut what = 0i32;
+        let hit =
+            crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_get(p, scope_key, span, out, &mut what)?;
+        if hit {
+            return Ok(what);
         }
-        let mut sink = CSiftF2sSink::single(out, p.cfg())?;
-        let gwhat = sift_rs_f2b_gone_sink(p, scope_key, span, &mut sink)?;
-        if gwhat == SIFT_GONE_ABORT as i32 {
-            crate::cube::cube::sift_scube_free(out);
-            return Ok(many);
-        }
-        let what = if out.row_count > 0 {
-            SIFT_GONE_ROWS
-        } else {
-            crate::cube::cube::sift_scube_free(out);
-            SIFT_GONE_NONE
-        };
-        if cacheable {
-            let cube = (what == SIFT_GONE_ROWS).then_some(&*out);
-            crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_put(p, scope_key, span, cube)?;
-        }
-        Ok(what)
     }
+    let mut sink = CSiftF2sSink::single(out, p.cfg())?;
+    let gwhat = sift_rs_f2b_gone_sink(p, scope_key, span, &mut sink)?;
+    if gwhat == SIFT_GONE_ABORT as i32 {
+        crate::cube::cube::sift_scube_free(out);
+        return Ok(many);
+    }
+    let what = if out.row_count > 0 {
+        SIFT_GONE_ROWS
+    } else {
+        crate::cube::cube::sift_scube_free(out);
+        SIFT_GONE_NONE
+    };
+    if cacheable {
+        let cube = (what == SIFT_GONE_ROWS).then_some(&*out);
+        crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_put(p, scope_key, span, cube)?;
+    }
+    Ok(what)
 }
 pub fn sift_rs_f2b_gone_span_cube(
     p: &crate::scope::store::structs::CScopeParts,

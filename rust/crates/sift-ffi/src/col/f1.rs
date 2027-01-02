@@ -77,7 +77,7 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
                             all_matched_out,
                             limit,
                             room_out,
-                            err| unsafe {
+                            err| {
         crate::f1::ks::run::sift_rs_ks_word_codes(crate::f1::ks::run::SiftRsKsWordCodesArgs {
             ks_ptr,
             words,
@@ -141,7 +141,7 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_scope_stamps_emit: crate::f1::root::test_scope_sql::sift_rs_test_scope_stamps_emit,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_take_or_gen_tuple: |fcinfo, mode, a_i64, b_u64, c_u32, b_f64, flag, why, out| unsafe {
+    sift_rs_test_take_or_gen_tuple: |fcinfo, mode, a_i64, b_u64, c_u32, b_f64, flag, why, out| {
         crate::f1::root::test_scope_sql::sift_rs_test_take_or_gen_tuple(
             crate::f1::root::test_scope_sql::SiftRsTestTakeOrGenTupleArgs {
                 fcinfo,
@@ -161,7 +161,7 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_part_bounds: crate::f1::root::test_sql::sift_rs_test_part_bounds,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_test_seg_inspect: |which, rsi, index, mcxt, segs, leaf, arg_i64, needle, op_code| unsafe {
+    sift_rs_test_seg_inspect: |which, rsi, index, mcxt, segs, leaf, arg_i64, needle, op_code| {
         crate::f1::root::test_sql::sift_rs_test_seg_inspect(crate::f1::root::test_sql::SiftRsTestSegInspectArgs {
             which,
             rsi,
@@ -220,7 +220,7 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(feature = "host-pg")]
     sift_col_unit_stored: crate::f1::scan::unit::seg::sift_col_unit_stored,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_rs_scope_fill_begin_rel: |mcxt, rel, btree, member, key, rows, out, err| unsafe {
+    sift_rs_scope_fill_begin_rel: |mcxt, rel, btree, member, key, rows, out, err| {
         crate::f1::scope::fill::sift_rs_scope_fill_begin_rel(crate::f1::scope::fill::SiftRsScopeFillBeginRelArgs {
             mcxt: mcxt.as_ptr(),
             rel: rel.as_ptr(),

@@ -109,7 +109,7 @@ fn v3_part_dir_find_at_inner(
         Err(_) => Ok(None),
     }
 }
-pub unsafe fn sift_rs_f2a_v3_part_dir_find_at(
+pub fn sift_rs_f2a_v3_part_dir_find_at(
     m: &crate::cube::abi::SiftScopeMetaC,
     partition_id: u64,
     pidx_out: &mut u64,

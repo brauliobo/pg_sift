@@ -116,13 +116,11 @@ fn read_preagg<T>(
     part: Option<&CPreaggPart>,
     read: impl FnOnce(PreaggSection<'_>) -> Result<T, sift_host::SiftError>,
 ) -> T {
-    unsafe {
-        crate::pg_result_val(rel, || {
-            let rel = rel.ok_or_else(|| sift_host::SiftError::invariant("missing preaggregate relation"))?;
-            let part = part.ok_or_else(|| sift_host::SiftError::invariant("missing preaggregate part"))?;
-            read(PreaggSection::new(rel, part))
-        })
-    }
+    crate::pg_result_val(rel, || {
+        let rel = rel.ok_or_else(|| sift_host::SiftError::invariant("missing preaggregate relation"))?;
+        let part = part.ok_or_else(|| sift_host::SiftError::invariant("missing preaggregate part"))?;
+        read(PreaggSection::new(rel, part))
+    })
 }
 pub unsafe extern "C" fn sift_preagg_gran_read(
     rel: *mut sift_abi::HostRel,

@@ -46,7 +46,7 @@ impl<'m> ScopeCube<'m> {
     /// The members of distinct set `d`, in order.
     pub(crate) fn members(&mut self, d: usize) -> &[i64] {
         assert!(d < usize::from(self.raw.shape.ndsets), "distinct set {d} of a scope cube");
-        unsafe { scube_dset_ids(&self.raw, d as u32) }
+        scube_dset_ids(&self.raw, d as u32)
     }
     pub(crate) fn merge(&mut self, other: &Self) -> Result<(), SiftError> {
         self.cx.switch(|| self.raw.merge(&other.raw))

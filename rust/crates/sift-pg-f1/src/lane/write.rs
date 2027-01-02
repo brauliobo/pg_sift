@@ -433,7 +433,7 @@ pub struct SiftLaneLinkArgs<'a> {
     pub arg: *mut c_void,
     pub crossed: *mut bool,
 }
-pub unsafe fn sift_lane_link(
+pub fn sift_lane_link(
     SiftLaneLinkArgs { index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed }: SiftLaneLinkArgs<
         '_,
     >,

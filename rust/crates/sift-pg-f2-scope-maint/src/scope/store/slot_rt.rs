@@ -60,7 +60,7 @@ impl CScopeParts {
             .ok_or_else(|| sift_host::SiftError::invariant("lazy v3 scope partition already loaded"))
     }
     pub(crate) fn require_granule(&self, gidx: u32) -> (&CScopeSlot, u32) {
-        unsafe { crate::pg_result_val(self.base_relation(), || self.granule(gidx)) }
+        crate::pg_result_val(self.base_relation(), || self.granule(gidx))
     }
 }
 #[repr(C)]

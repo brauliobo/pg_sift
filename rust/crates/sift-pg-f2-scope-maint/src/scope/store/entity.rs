@@ -229,7 +229,7 @@ impl<'a> ScopeEntity<'a> {
     /// Runs a read whose errors name the relation.
     fn read<T>(self, read: impl FnOnce(&'a CScopeParts) -> Result<T, SiftError>) -> Result<T, SiftError> {
         // SAFETY: the relation stays open, and nothing is held when the error is raised.
-        self.call(|p| unsafe { crate::pg_result_val(p.base_relation(), || read(p)) })
+        self.call(|p| crate::pg_result_val(p.base_relation(), || read(p)))
     }
     /// Whether some part has rows the summary counts and the scope does not.
     pub fn any_dirty(self) -> bool {
@@ -289,11 +289,11 @@ impl<'a> ScopeEntity<'a> {
     }
     /// The cube of all the rows of a granule in `month`; none when it has no such rows.
     pub fn granule_cube(self, gidx: u32, month: i32) -> Result<Option<SiftScopeCubeAccC>, SiftError> {
-        self.call(|p| unsafe { rs_ret(|| read_granule_cube(p, gidx, month)) })
+        self.call(|p| rs_ret(|| read_granule_cube(p, gidx, month)))
     }
     /// Reads the rows of `key` that no longer count into `out`; the answer is one of `SIFT_GONE_*`.
     pub fn gone_cube(self, key: i64, month: i32, out: &mut SiftScopeCubeAccC) -> Result<u32, SiftError> {
-        self.call(|p| unsafe { rs_ret(|| Ok(sift_rs_f2b_gone_cube(p, key, month, out)? as u32)) })
+        self.call(|p| rs_ret(|| Ok(sift_rs_f2b_gone_cube(p, key, month, out)? as u32)))
     }
     /// The cube of the rows added to `key` since the summary.
     pub fn added_cube(self, key: i64, span: CSiftScopeSpan) -> Result<Option<SiftScopeCubeAccC>, SiftError> {

@@ -141,7 +141,7 @@ fn allocation_error(eb: &SiftErrBuf) -> SiftError {
 /// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn pg_alloc_aligned<'a>(
+pub fn pg_alloc_aligned<'a>(
     cx: Option<&'a HostMemCtx>,
     bytes: usize,
     align: usize,

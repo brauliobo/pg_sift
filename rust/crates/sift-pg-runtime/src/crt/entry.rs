@@ -177,7 +177,7 @@ use crate::maint::step_drain_ops::sift_maint_drain_install;
 use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_simd_init;
 pub(super) use sift_pg_f2_scope::preagg::pdl::derived_bind::sift_am_oid_is_derived;
 use sift_pg_f2_storage::manifest::core_f2_dsm_rt::sift_mf_combine_init;
-pub unsafe fn core_ereport(level: i32, code: i32, msg: &CStr, hint: Option<&CStr>, detail: Option<&CStr>) {
+pub fn core_ereport(level: i32, code: i32, msg: &CStr, hint: Option<&CStr>, detail: Option<&CStr>) {
     unsafe { pg_global::call(|err| core_ereport_err(level, code, msg, hint, detail, err)) };
 }
 pub unsafe fn core_ereport_err(

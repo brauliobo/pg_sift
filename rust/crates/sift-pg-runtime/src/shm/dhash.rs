@@ -466,7 +466,7 @@ unsafe extern "C" fn detach_cb(_code: c_int, local: usize) {
 ///
 /// # Safety
 /// No frame between the caller and the guard of PostgreSQL may need a destructor.
-unsafe fn raised<T>(none: T, work: impl FnOnce() -> Result<Option<T>, SiftError>) -> T {
+fn raised<T>(none: T, work: impl FnOnce() -> Result<Option<T>, SiftError>) -> T {
     // SAFETY: as the caller promises. `work` has let go of its lock when it returns the error.
     unsafe {
         pg_global::result_out(none, |out| {
@@ -504,7 +504,7 @@ pub unsafe extern "C" fn sift_shm_dhash_attach(
 
 /// # Safety
 /// `loc` must be all zero or filled by [`DHashTable::attach`], and `key` as long as the keys of its table.
-pub unsafe fn sift_shm_dhash_lookup_copy(loc: &CDHashLocal, key: &[u8], hash: u64, out: &mut [u8]) -> bool {
+pub fn sift_shm_dhash_lookup_copy(loc: &CDHashLocal, key: &[u8], hash: u64, out: &mut [u8]) -> bool {
     // SAFETY: as the caller promises.
     unsafe {
         let Some(table) = DHashTable::of(loc) else { return false };
@@ -515,12 +515,7 @@ pub unsafe fn sift_shm_dhash_lookup_copy(loc: &CDHashLocal, key: &[u8], hash: u6
 
 /// # Safety
 /// As [`sift_shm_dhash_lookup_copy`].
-pub unsafe fn sift_shm_dhash_visit(
-    loc: &CDHashLocal,
-    key: &[u8],
-    hash: u64,
-    visit: &mut dyn FnMut(&[Cell<u8>]),
-) -> bool {
+pub fn sift_shm_dhash_visit(loc: &CDHashLocal, key: &[u8], hash: u64, visit: &mut dyn FnMut(&[Cell<u8>])) -> bool {
     // SAFETY: as the caller promises.
     unsafe {
         let Some(table) = DHashTable::of(loc) else { return false };
@@ -530,7 +525,7 @@ pub unsafe fn sift_shm_dhash_visit(
 
 /// # Safety
 /// As [`sift_shm_dhash_lookup_copy`]; a new value is all zero.
-unsafe fn update(
+fn update(
     loc: &CDHashLocal,
     (key, hash, room): (&[u8], u64, Option<u32>),
     mutate: &mut dyn FnMut(&[Cell<u8>], bool),
@@ -544,7 +539,7 @@ unsafe fn update(
 
 /// # Safety
 /// As [`update`].
-pub unsafe fn sift_shm_dhash_mutate(
+pub fn sift_shm_dhash_mutate(
     loc: &CDHashLocal,
     key: &[u8],
     hash: u64,
@@ -552,12 +547,12 @@ pub unsafe fn sift_shm_dhash_mutate(
     mutate: &mut dyn FnMut(&[Cell<u8>], bool),
 ) -> bool {
     // SAFETY: as the caller promises.
-    unsafe { update(loc, (key, hash, insert_if_missing.then_some(0)), mutate) }
+    update(loc, (key, hash, insert_if_missing.then_some(0)), mutate)
 }
 
 /// # Safety
 /// As [`update`].
-pub unsafe fn sift_shm_dhash_insert_capped(
+pub fn sift_shm_dhash_insert_capped(
     loc: &CDHashLocal,
     key: &[u8],
     hash: u64,
@@ -565,12 +560,12 @@ pub unsafe fn sift_shm_dhash_insert_capped(
     mutate: &mut dyn FnMut(&[Cell<u8>], bool),
 ) -> bool {
     // SAFETY: as the caller promises.
-    unsafe { update(loc, (key, hash, Some(shard_cap)), mutate) }
+    update(loc, (key, hash, Some(shard_cap)), mutate)
 }
 
 /// # Safety
 /// As [`sift_shm_dhash_lookup_copy`].
-pub unsafe fn sift_shm_dhash_delete(loc: &CDHashLocal, key: &[u8], hash: u64) -> bool {
+pub fn sift_shm_dhash_delete(loc: &CDHashLocal, key: &[u8], hash: u64) -> bool {
     // SAFETY: as the caller promises.
     unsafe {
         let Some(table) = DHashTable::of(loc) else { return false };
@@ -582,7 +577,7 @@ pub unsafe fn sift_shm_dhash_delete(loc: &CDHashLocal, key: &[u8], hash: u64) ->
 ///
 /// # Safety
 /// As [`sift_shm_dhash_lookup_copy`].
-pub unsafe fn sift_shm_dhash_delete_if(loc: &CDHashLocal, matches: &mut dyn FnMut(&[u8]) -> bool) -> u64 {
+pub fn sift_shm_dhash_delete_if(loc: &CDHashLocal, matches: &mut dyn FnMut(&[u8]) -> bool) -> u64 {
     // SAFETY: as the caller promises.
     unsafe {
         let Some(table) = DHashTable::of(loc) else { return 0 };
@@ -592,7 +587,7 @@ pub unsafe fn sift_shm_dhash_delete_if(loc: &CDHashLocal, matches: &mut dyn FnMu
 
 /// # Safety
 /// As [`sift_shm_dhash_lookup_copy`]; a new value is all zero.
-pub unsafe fn sift_shm_dhash_pin_or_insert(
+pub fn sift_shm_dhash_pin_or_insert(
     loc: &CDHashLocal,
     key: &[u8],
     hash: u64,
@@ -607,7 +602,7 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
 
 /// # Safety
 /// `loc` must be the state of the table, and `pin` from [`sift_shm_dhash_pin_or_insert`].
-pub unsafe fn sift_shm_dhash_unpin(loc: &CDHashLocal, pin: &CDHashPin) {
+pub fn sift_shm_dhash_unpin(loc: &CDHashLocal, pin: &CDHashPin) {
     // SAFETY: as the caller promises.
     unsafe {
         if let Some(table) = DHashTable::of(loc) {

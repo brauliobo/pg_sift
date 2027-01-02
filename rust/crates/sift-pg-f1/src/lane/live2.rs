@@ -78,7 +78,7 @@ pub struct SiftLive2WriteArgs {
     pub first: *mut u32,
     pub npages: *mut u32,
 }
-pub unsafe fn sift_live2_write(
+pub fn sift_live2_write(
     SiftLive2WriteArgs { wt, generation, nsb, nslots, regions, rows, fields, first, npages }: SiftLive2WriteArgs,
 ) {
     unsafe {

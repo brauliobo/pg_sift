@@ -324,7 +324,7 @@ pub(crate) fn epoch_table() -> Result<Option<EpochTable>, SiftError> {
             return Ok(None);
         };
         // SAFETY: `epoch_exit_cb` is a static C callback valid for the life of the process.
-        unsafe { shm_budget::before_exit(epoch_exit_cb, 0)? };
+        shm_budget::before_exit(epoch_exit_cb, 0)?;
         let _ = sift_xact_callback(Some(epoch_xact_cb), ptr::null_mut());
         let readers_ptr = epoch_readers(head.as_ptr());
         // SAFETY: `EpochHead::init` initialized `head` and `max_backends()` reader rows, and the

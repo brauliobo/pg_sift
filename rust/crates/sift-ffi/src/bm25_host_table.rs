@@ -51,7 +51,7 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_live2_set_dead: crate::f1::lane::live2::sift_live2_set_dead,
     #[cfg(feature = "host-pg")]
-    sift_live2_write: |wt, generation, nsb, nslots, regions, rows, fields, first, npages| unsafe {
+    sift_live2_write: |wt, generation, nsb, nslots, regions, rows, fields, first, npages| {
         crate::f1::lane::live2::sift_live2_write(crate::f1::lane::live2::SiftLive2WriteArgs {
             wt,
             generation,
@@ -79,7 +79,7 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_seg_read_header: crate::f1::lane::live::sift_seg_read_header,
     #[cfg(feature = "host-pg")]
-    sift_lane_link: |index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed| unsafe {
+    sift_lane_link: |index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed| {
         crate::f1::lane::write::sift_lane_link(crate::f1::lane::write::SiftLaneLinkArgs {
             index,
             generation,

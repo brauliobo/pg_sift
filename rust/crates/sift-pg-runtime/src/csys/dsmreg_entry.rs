@@ -20,7 +20,7 @@ pub(crate) unsafe fn c_str<'a>(text: *const c_char) -> &'a CStr {
 
 /// # Safety
 /// No frame between the caller and the guard of PostgreSQL may need a destructor.
-pub(crate) unsafe fn raised<T>(none: T, work: impl FnOnce() -> Result<T, SiftError>) -> T {
+pub(crate) fn raised<T>(none: T, work: impl FnOnce() -> Result<T, SiftError>) -> T {
     // SAFETY: as the caller promises; the locks of `work` are free when it returns.
     unsafe {
         pg_global::result_out(none, |out| {
@@ -34,9 +34,9 @@ pub(crate) unsafe fn raised<T>(none: T, work: impl FnOnce() -> Result<T, SiftErr
 ///
 /// # Safety
 /// `init` must make a valid table from `size` zeroed bytes.
-pub unsafe fn dsm_try(name: &CStr, size: usize, init: SiftDsmInitFn) -> Result<*mut c_void, SiftError> {
+pub fn dsm_try(name: &CStr, size: usize, init: SiftDsmInitFn) -> Result<*mut c_void, SiftError> {
     // SAFETY: as the caller promises.
-    unsafe { registry::open(name, size, init, DsmOpen::default()) }
+    registry::open(name, size, init, DsmOpen::default())
 }
 
 /// The table `name` of this build and its size, or `None` when no process has made it.
@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_dsm_join(name: *const c_char, size: usize, init: S
         Ok(at)
     };
     // SAFETY: as the caller promises.
-    unsafe { raised(ptr::null_mut(), join) }
+    raised(ptr::null_mut(), join)
 }
 
 /// # Safety
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_dsm_find(name: *const c_char, size: *mut usize) ->
 ///
 /// # Safety
 /// As [`dsm_try`].
-unsafe fn attach(
+fn attach(
     (name, size, init): (&CStr, usize, SiftDsmInitFn),
     what: &CStr,
     setting: Option<&CStr>,
@@ -112,7 +112,7 @@ unsafe fn attach(
 ) -> Result<(*mut c_void, bool), SiftError> {
     let no_room = if !host::in_plain_transaction() {
         // SAFETY: as the caller promises.
-        let at = unsafe { dsm_try(name, size, init) }?;
+        let at = dsm_try(name, size, init)?;
         if !at.is_null() {
             return Ok((at, false));
         }
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_dsm_test_leak_user() {
         Err(SiftError::prereq("no shared table to leak a user of", "Call sift._test_dsm_join first."))
     };
     // SAFETY: C calls this function, and nothing here needs a destructor when the error is raised.
-    unsafe { raised((), leak) };
+    raised((), leak);
 }
 
 #[cfg(feature = "testing")]
@@ -199,7 +199,7 @@ pub unsafe extern "C" fn sift_dsm_test_magic(magic: u32) -> u32 {
         })
     };
     // SAFETY: as in `sift_dsm_test_leak_user`.
-    unsafe { raised(0, swap) }
+    raised(0, swap)
 }
 
 #[cfg(feature = "testing")]

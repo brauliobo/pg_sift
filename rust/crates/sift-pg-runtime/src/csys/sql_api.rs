@@ -264,7 +264,7 @@ pub(crate) fn sift_rs_space_exec(
 /// Promotes and merges the parts of an index of format 2. `None` for every other relation.
 pub(crate) fn sift_rs_maintain_f2(relid: u32, what: &CStr, force: bool) -> Result<Option<(i32, i32)>, SiftError> {
     // SAFETY: it takes any object id.
-    if !unsafe { sift_sql_host_maintain_f2_probe(relid) }? {
+    if !sift_sql_host_maintain_f2_probe(relid)? {
         return Ok(None);
     }
     prevent_write(what)?;

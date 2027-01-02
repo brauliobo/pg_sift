@@ -423,7 +423,7 @@ pub unsafe extern "C" fn sift_par_pool_start(
 pub(crate) fn wait() -> Result<(), SiftError> {
     finish(true);
     // SAFETY: a session calls this on its own thread, and the buffer is writable.
-    call_host(|err| unsafe { sift_par_host_check_interrupts(err) })
+    call_host(|err| sift_par_host_check_interrupts(err))
 }
 pub extern "C" fn sift_par_pool_drain() {
     finish(false);

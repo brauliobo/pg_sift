@@ -470,7 +470,7 @@ pub(crate) fn sift_rs_f2b_test_storage(
 }
 use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 pub(crate) fn sift_rs_f2b_test_v3_info(m_ptr: &SiftScopeMetaC, out_i64: &mut [i64], is_v3_out: &mut bool) {
-    unsafe {
+    {
         let meta = &*m_ptr;
         let is_v3 = (meta.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
         if is_v3 && meta.hdr.nparts > 0 {

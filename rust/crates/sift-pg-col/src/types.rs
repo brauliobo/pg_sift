@@ -79,7 +79,7 @@ pub fn sift_flip7_types_varlena_payload(d: &sift_abi::handles::Varlena) -> Optio
     }
 }
 
-pub unsafe fn sift_flip7_types_numeric_fits(scale: c_int, value: usize) -> Result<bool, SiftError> {
+pub fn sift_flip7_types_numeric_fits(scale: c_int, value: usize) -> Result<bool, SiftError> {
     // SAFETY: caller guarantees `value` is a valid PostgreSQL `Numeric` datum.
     host_out(false, |o, eb| unsafe { values::sift_cm_types_numeric_fits(value as u64, i64::from(scale), o, eb) })
 }

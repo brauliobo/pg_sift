@@ -13,7 +13,7 @@ pub unsafe extern "C" fn sift_scope_meta_close(m: *mut SiftScopeMetaC) {
     unsafe { rs_void(|| sift_rs_f2a_scope_meta_close(&mut *m)) };
 }
 pub(crate) fn sift_scope_meta_ensure_topk(m: &SiftScopeMetaC) -> bool {
-    unsafe { rs_ret(|| sift_rs_f2a_scope_meta_ensure_topk(m)) }
+    rs_ret(|| sift_rs_f2a_scope_meta_ensure_topk(m))
 }
 pub(crate) unsafe fn sift_scope_meta_open_range(m: *mut SiftScopeMetaC, obj: Section<'_>, flags: u32) -> bool {
     unsafe { rs_ret(|| sift_rs_f2a_scope_meta_open_range(m, obj, flags)) }
@@ -64,7 +64,7 @@ pub(crate) fn sift_scope_key_cube_mask(
     need: SiftScopeNeedMaskC,
     out: &mut SiftScopeCubeAccC,
 ) -> bool {
-    fitted(m, out, |out, found| unsafe { sift_rs_f2a_scope_key_cube_mask_stored(m, r, month, need, out, &mut *found) })
+    fitted(m, out, |out, found| sift_rs_f2a_scope_key_cube_mask_stored(m, r, month, need, out, &mut *found))
 }
 pub fn sift_scope_key_cube(m: &SiftScopeMetaC, r: &SiftScopeL2RootC, month: i32, out: &mut SiftScopeCubeAccC) -> bool {
     rs_out(false, |o| sift_rs_f2a_scope_key_cube(&*m, r, month, out, &mut *o))

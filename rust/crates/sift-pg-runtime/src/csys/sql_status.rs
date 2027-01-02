@@ -234,7 +234,7 @@ fn read(c: &CStatusCandidate, row: &mut CStatusResult) -> Result<Seen, SiftError
 /// Fills the row of a relation. False when the list leaves it out.
 pub(crate) fn sift_rs_status_one(c: &CStatusCandidate, row: &mut CStatusResult) -> Result<bool, SiftError> {
     // SAFETY: it takes any object id.
-    if !unsafe { sift_sql_host_may_inspect(c.heap) }? {
+    if !sift_sql_host_may_inspect(c.heap)? {
         return Ok(false);
     }
     row.begin(c)?;
@@ -299,7 +299,7 @@ pub(crate) fn sift_rs_derived_lag(relid: u32) -> Result<Option<CString>, SiftErr
 }
 fn inspect_flag(relid: u32, flag: fn(&HostRel) -> Result<bool, SiftError>) -> Result<bool, SiftError> {
     // SAFETY: it takes any object id.
-    if !unsafe { sift_sql_host_may_inspect(relid) }? {
+    if !sift_sql_host_may_inspect(relid)? {
         return Ok(false);
     }
     open_listed(relid)?.map_or(Ok(false), |rel| flag(&rel))

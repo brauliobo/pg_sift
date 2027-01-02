@@ -344,7 +344,7 @@ pub unsafe fn sift_scope_absorbed_delta(a: *const SiftScopeAbsorbedC, part_gen: 
         if i < deltas.len() && deltas[i].part_gen == part_gen { ar.deltas.add(i) } else { ptr::null() }
     }
 }
-pub(crate) unsafe fn sift_scope_absorbed_set_cells(
+pub(crate) fn sift_scope_absorbed_set_cells(
     a: Option<&mut SiftScopeAbsorbedC>,
     part_gen: u64,
     cells: &[SiftScopeAbsorbedCellC],

@@ -107,7 +107,7 @@ fn pool_write(p: &mut SiftScopePoolC, bytes: &[u8]) -> Result<(), sift_host::Sif
     sift_f2a_phase_visit_pool(1);
     p.spill.append(bytes)
 }
-pub unsafe fn sift_rs_f2a_scpool_init_blk(
+pub fn sift_rs_f2a_scpool_init_blk(
     pr: &mut SiftScopePoolC,
     mcxt: &HostMemCtx,
     limit: u64,
@@ -130,15 +130,15 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
 impl SiftScopePoolC {
     #[inline]
     pub(crate) fn init(&mut self, mcxt: &HostMemCtx, limit: u64) -> Result<(), sift_host::SiftError> {
-        unsafe { sift_scpool_init(self, mcxt, limit) }
+        sift_scpool_init(self, mcxt, limit)
     }
 }
-pub(crate) unsafe fn sift_scpool_init(
+pub(crate) fn sift_scpool_init(
     pr: &mut SiftScopePoolC,
     mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_scpool_init_blk(pr, mcxt, limit, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_SLOTS) }
+    sift_rs_f2a_scpool_init_blk(pr, mcxt, limit, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_SLOTS)
 }
 pub fn sift_rs_f2a_scpool_init_entries(
     pr: &mut SiftScopePoolC,
@@ -413,7 +413,7 @@ impl ScopeOut for SiftScopePoolC {
                 }
                 _ => {
                     let take = next.map_or(len, |r| len.min(r.off - off));
-                    sift_rs_f2a_scpool_append_section(self, unsafe { sift_scpool_section(from) }, off, take)?;
+                    sift_rs_f2a_scpool_append_section(self, sift_scpool_section(from), off, take)?;
                     take
                 }
             };

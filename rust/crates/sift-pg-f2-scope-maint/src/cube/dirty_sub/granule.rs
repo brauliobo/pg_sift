@@ -17,7 +17,7 @@ fn merge_single_day(outr: &mut SiftKeySubStateC) -> Result<(), SiftError> {
     let dy = sift_scope_day_of(outr.all.time_min);
     {
         sift_rs_f2a_smonth_merge_cube(&mut outr.months, outr.shape, mo, &outr.all)?;
-        unsafe { sift_rs_f2a_sday_merge_cube(&mut outr.days, outr.l1_sh, dy, &outr.all) }
+        sift_rs_f2a_sday_merge_cube(&mut outr.days, outr.l1_sh, dy, &outr.all)
     }
 }
 

@@ -314,7 +314,7 @@ pub extern "C" fn sift_hll_hash_i64(v: i64) -> u64 {
 pub fn sift_hll_hash_bytes(bytes: &[u8]) -> u64 {
     hash_bytes(&CAbiHost, bytes)
 }
-pub unsafe fn sift_hll_leaf_ok(def: &SiftColDef) -> bool {
+pub fn sift_hll_leaf_ok(def: &SiftColDef) -> bool {
     unsafe {
         if def.kind != SIFT_COLK_SCALAR || def.parent >= 0 {
             return false;

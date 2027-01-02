@@ -150,7 +150,7 @@ impl crate::cube::pool::sort::SortRecord for SiftScopePartContribEntryC {
         (self.key_ord, self.part_id, self.cube_off)
     }
 }
-pub unsafe fn sift_rs_f2a_pcw_init_budget(
+pub fn sift_rs_f2a_pcw_init_budget(
     w: &mut SiftPartContribWriterC,
     cx: &HostMemCtx,
     pool_inline: u64,

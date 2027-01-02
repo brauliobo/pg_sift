@@ -158,7 +158,7 @@ pub struct SiftRsR3MemInitArgs {
     pub noperators: i32,
     pub err: *mut SiftErrBuf,
 }
-pub unsafe fn sift_rs_r3_mem_init(
+pub fn sift_rs_r3_mem_init(
     SiftRsR3MemInitArgs { t, name, parent_cx, create_child, cls, nparticipants, noperators, err }: SiftRsR3MemInitArgs,
 ) -> SiftStatus {
     unsafe {

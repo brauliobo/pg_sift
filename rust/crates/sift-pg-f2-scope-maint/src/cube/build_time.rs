@@ -263,89 +263,87 @@ fn merge_time(
     order: Section<'_>,
     cubes: Section<'_>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_build_time(1);
-        if order.len() == 0 {
-            return Ok(());
+    sift_f2a_phase_visit_build_time(1);
+    if order.len() == 0 {
+        return Ok(());
+    }
+    let csz = size_of::<TimeCellC>() as u64;
+    let mut cell: TimeCellC = order.read(0)?;
+    let mut pos = 0u64;
+    loop {
+        if pos >= order.len() {
+            break;
         }
-        let csz = size_of::<TimeCellC>() as u64;
-        let mut cell: TimeCellC = order.read(0)?;
-        let mut pos = 0u64;
+        let (excl, month) = (cell.excl != 0, cell.month);
+        let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
+        let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
+        let st = scube_init_inner(&mut cube, shape);
+        if !st.is_ok() {
+            sift_sday_free(&mut days);
+            return st;
+        }
+        let (cube, days) = (&mut cube, &mut days);
+        let mut status;
         loop {
-            if pos >= order.len() {
+            status = sift_pg_base::pg::check_interrupts();
+            if !status.is_ok() {
                 break;
             }
-            let (excl, month) = (cell.excl != 0, cell.month);
-            let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
-            let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
-            let st = scube_init_inner(&mut cube, shape);
-            if !st.is_ok() {
-                sift_sday_free(&mut days);
-                return st;
+            let bytes = match cubes.view(cell.off, u64::from(cell.len)) {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    status = Err(e);
+                    break;
+                }
+            };
+            let mut part: SiftScopeCubeAccC = FromZeros::new_zeroed();
+            let mut ok = false;
+            status = sift_rs_f2a_scube_read_bytes(&bytes, &mut part, true, true, &mut ok);
+            drop(bytes);
+            if !status.is_ok() {
+                break;
             }
-            let (cube, days) = (&mut cube, &mut days);
-            let mut status;
-            loop {
-                status = sift_pg_base::pg::check_interrupts();
-                if !status.is_ok() {
-                    break;
-                }
-                let bytes = match cubes.view(cell.off, u64::from(cell.len)) {
-                    Ok(bytes) => bytes,
-                    Err(e) => {
-                        status = Err(e);
-                        break;
-                    }
-                };
-                let mut part: SiftScopeCubeAccC = FromZeros::new_zeroed();
-                let mut ok = false;
-                status = sift_rs_f2a_scube_read_bytes(&bytes, &mut part, true, true, &mut ok);
-                drop(bytes);
-                if !status.is_ok() {
-                    break;
-                }
-                if !ok {
-                    status = Err(crate::err_of(
-                        SiftStatus::ErrInvariant,
-                        if cell.is_day != 0 {
-                            "scope build: damaged day in time run"
-                        } else {
-                            "scope build: damaged month in time run"
-                        },
-                    ));
-                    break;
-                }
-                let part = &mut part;
-                if cell.is_day != 0 {
-                    status = sift_rs_f2a_sday_merge_cube(days, part.shape, cell.day, &*part);
-                } else {
-                    status = scube_merge_inner(cube, part);
-                }
-                crate::f2::cube::cube::scube_free_inner(part);
-                if !status.is_ok() {
-                    break;
-                }
-                pos += csz;
-                if pos == order.len() {
-                    break;
-                }
-                status = order.read(pos).map(|v| cell = v);
-                if !status.is_ok() || cell.month != month || (cell.excl != 0) != excl {
-                    break;
-                }
+            if !ok {
+                status = Err(crate::err_of(
+                    SiftStatus::ErrInvariant,
+                    if cell.is_day != 0 {
+                        "scope build: damaged day in time run"
+                    } else {
+                        "scope build: damaged month in time run"
+                    },
+                ));
+                break;
             }
-            if status.is_ok() {
-                status = end_month(out, excl, month, cube, days);
+            let part = &mut part;
+            if cell.is_day != 0 {
+                status = sift_rs_f2a_sday_merge_cube(days, part.shape, cell.day, &*part);
+            } else {
+                status = scube_merge_inner(cube, part);
             }
-            if status.is_ok() && (pos == order.len() || (cell.excl != 0) != excl) {
-                status = end_year(out, excl);
+            crate::f2::cube::cube::scube_free_inner(part);
+            if !status.is_ok() {
+                break;
             }
-            crate::f2::cube::cube::scube_free_inner(cube);
-            sift_sday_free(days);
-            status?;
+            pos += csz;
+            if pos == order.len() {
+                break;
+            }
+            status = order.read(pos).map(|v| cell = v);
+            if !status.is_ok() || cell.month != month || (cell.excl != 0) != excl {
+                break;
+            }
         }
-        Ok(())
+        if status.is_ok() {
+            status = end_month(out, excl, month, cube, days);
+        }
+        if status.is_ok() && (pos == order.len() || (cell.excl != 0) != excl) {
+            status = end_year(out, excl);
+        }
+        crate::f2::cube::cube::scube_free_inner(cube);
+        sift_sday_free(days);
+        status?;
     }
+    Ok(())
 }
 pub fn sift_rs_f2a_sbld_time_emit(
     b: &mut crate::cube::abi::RustScopeBuild,

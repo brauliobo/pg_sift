@@ -21,7 +21,7 @@ pub(crate) fn sift_store_host_catalog_am(is_table: bool) -> u32 {
     let cat = unsafe { sift_catalog().as_ref() };
     cat.map_or(0, |c| if is_table { c.tbl_am } else { c.col_am })
 }
-pub(crate) unsafe fn sift_store_host_raise_no_owner(relid: u32) -> SiftError {
+pub(crate) fn sift_store_host_raise_no_owner(relid: u32) -> SiftError {
     let lbl = unsafe { cstr_or_empty(sift_pg_sys::pg::get_rel_name(relid)) };
     let msg = format!("relation {lbl} is no longer stored by a format of pg_sift");
     pg_err(
@@ -31,11 +31,7 @@ pub(crate) unsafe fn sift_store_host_raise_no_owner(relid: u32) -> SiftError {
         Some("Run the statement again: its plan was made before the access method of the relation changed."),
     )
 }
-pub(crate) unsafe fn sift_store_host_call_owns_rel(
-    f: OwnsRelFn,
-    relid: u32,
-    is_table: bool,
-) -> Result<bool, SiftError> {
+pub(crate) fn sift_store_host_call_owns_rel(f: OwnsRelFn, relid: u32, is_table: bool) -> Result<bool, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| f(relid, is_table)) }
 }
 pub(crate) fn sift_qual_host_col_info(schema: &SiftColSchema, attno: i16) -> CTableColInfo {
@@ -79,7 +75,7 @@ pub(crate) fn sift_qual_host_const_info(node: Node<'_>) -> ExprConst {
     unsafe { pg::sift_crt_pg_const_fields(node.as_ptr(), raw.as_mut_ptr().cast()) };
     ExprConst { is_const: raw[0] != 0, is_null: raw[1] != 0, typid: raw[2] as u32, datum: raw[3] as usize }
 }
-pub(crate) unsafe fn sift_qual_host_numeric_exact(scale: c_int, datum: usize, eq: bool) -> Result<bool, SiftError> {
+pub(crate) fn sift_qual_host_numeric_exact(scale: c_int, datum: usize, eq: bool) -> Result<bool, SiftError> {
     pg::sift_crt_pg_key_fits(datum as u64, u64::from(eq), i64::from(scale)).map(|v| v != 0)
 }
 pub(crate) fn sift_qual_host_strip_var(node: Node<'_>) -> CStripVarOut {
@@ -106,7 +102,7 @@ pub(crate) struct OpCopy<'a> {
 }
 /// # Safety
 /// `op` is an `OpExpr`.
-pub(crate) unsafe fn sift_qual_host_copy_opexpr<'a>(op: Node<'a>) -> Result<Option<OpCopy<'a>>, SiftError> {
+pub(crate) fn sift_qual_host_copy_opexpr<'a>(op: Node<'a>) -> Result<Option<OpCopy<'a>>, SiftError> {
     let (q, left, right, _, nargs) = unsafe { pg::sift_crt_pg_copy_opexpr(op.as_ptr())? };
     let node = |p: *mut PgNode| node_of(p.expose_provenance() as u64);
     Ok(node(q).map(|q| OpCopy { q, left: node(left), right: node(right), nargs: nargs as c_int }))
@@ -115,7 +111,7 @@ pub(crate) unsafe fn sift_qual_host_copy_opexpr<'a>(op: Node<'a>) -> Result<Opti
 ///
 /// # Safety
 /// `q` is a copy of an `OpExpr`.
-pub(crate) unsafe fn sift_qual_host_commute_opexpr<'a>(copy: &mut OpCopy<'a>) -> Result<bool, SiftError> {
+pub(crate) fn sift_qual_host_commute_opexpr<'a>(copy: &mut OpCopy<'a>) -> Result<bool, SiftError> {
     let Some((left, right)) = (unsafe { commute_opexpr_raw(&mut *copy.q.as_ptr().cast(), copy.left, copy.right)? })
     else {
         return Ok(false);
@@ -125,7 +121,7 @@ pub(crate) unsafe fn sift_qual_host_commute_opexpr<'a>(copy: &mut OpCopy<'a>) ->
 }
 /// # Safety
 /// `q` is an `OpExpr`.
-pub(crate) unsafe fn sift_qual_host_opexpr_opno(q: Node<'_>) -> u32 {
+pub(crate) fn sift_qual_host_opexpr_opno(q: Node<'_>) -> u32 {
     unsafe { pg::sift_crt_pg_opno(q.as_ptr()) as u32 }
 }
 pub(crate) fn sift_qual_host_op_strategy(opno: u32, opfamily: u32) -> c_int {
@@ -134,7 +130,7 @@ pub(crate) fn sift_qual_host_op_strategy(opno: u32, opfamily: u32) -> c_int {
 }
 /// # Safety
 /// `q` is a copy of an `OpExpr` and `left` its left operand.
-pub(crate) unsafe fn sift_qual_host_opexpr_strip_lhs(q: Node<'_>, left: Node<'_>) {
+pub(crate) fn sift_qual_host_opexpr_strip_lhs(q: Node<'_>, left: Node<'_>) {
     unsafe { pg::sift_crt_pg_strip_lhs(q.as_ptr(), left.as_ptr()) };
 }
 /// The parts of `x op ANY (array)`.
@@ -146,7 +142,7 @@ pub(crate) struct SaopParts<'a> {
 }
 /// # Safety
 /// `sa` is a `ScalarArrayOpExpr`.
-pub(crate) unsafe fn sift_qual_host_saop_inspect<'a>(sa: Node<'a>) -> SaopParts<'a> {
+pub(crate) fn sift_qual_host_saop_inspect<'a>(sa: Node<'a>) -> SaopParts<'a> {
     let mut raw = [0u64; 4];
     unsafe { pg::sift_crt_pg_array_fields(sa.as_ptr(), raw.as_mut_ptr().cast()) };
     SaopParts { l: node_of(raw[0]), r: node_of(raw[1]), opno: raw[2] as u32, use_or: (raw[2] >> 32) != 0 }
@@ -188,10 +184,7 @@ fn deconstruct(array: Option<&mut ArrayType>, datum: u64, elemtype: u32) -> Resu
     Ok(Deconstructed { values: values.cast(), nulls, len: n })
 }
 /// The elements of the array `datum` that are not null.
-pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(
-    datum: usize,
-    elemtype: u32,
-) -> Result<Vec<usize>, SiftError> {
+pub(crate) fn sift_qual_host_deconstruct_datum_array(datum: usize, elemtype: u32) -> Result<Vec<usize>, SiftError> {
     // SAFETY: PostgreSQL gives `n` values and null flags.
     unsafe {
         let Deconstructed { values, nulls, len } = deconstruct(None, datum as u64, elemtype)?;
@@ -203,7 +196,7 @@ pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(
 }
 /// # Safety
 /// `sa` is a `ScalarArrayOpExpr` and `left` its left operand.
-pub(crate) unsafe fn sift_qual_host_copy_saop_strip_lhs<'a>(
+pub(crate) fn sift_qual_host_copy_saop_strip_lhs<'a>(
     sa: Node<'a>,
     left: Node<'a>,
 ) -> Result<Option<Node<'a>>, SiftError> {
@@ -214,14 +207,14 @@ pub(crate) unsafe fn sift_qual_host_copy_saop_strip_lhs<'a>(
 ///
 /// # Safety
 /// `nt` is a `NullTest`.
-pub(crate) unsafe fn sift_qual_host_nulltest_inspect<'a>(nt: Node<'a>) -> (bool, Option<Node<'a>>) {
+pub(crate) fn sift_qual_host_nulltest_inspect<'a>(nt: Node<'a>) -> (bool, Option<Node<'a>>) {
     let mut arg: *mut u8 = ptr::null_mut();
     let isrow = unsafe { pg::sift_crt_pg_null_test(nt.as_ptr(), (&raw mut arg).cast()) != 0 };
     (isrow, node_of(arg.expose_provenance() as u64))
 }
 /// # Safety
 /// `nt` is a `NullTest`.
-pub(crate) unsafe fn sift_qual_host_copy_nulltest_strip<'a>(nt: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
+pub(crate) fn sift_qual_host_copy_nulltest_strip<'a>(nt: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
     let qual = sift_pg_base::pg::guard(|| unsafe {
         let cp = sift_pg_sys::pg::copyObjectImpl(nt.as_ptr().cast()).cast::<sift_pg_sys::pg::NullTest>();
         (*cp).arg = sift_pg_base::pg::ast::strip_relabel((*cp).arg.cast()).cast();

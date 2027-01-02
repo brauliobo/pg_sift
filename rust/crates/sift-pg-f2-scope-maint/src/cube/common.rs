@@ -29,12 +29,12 @@ pub(crate) unsafe fn try_regrow_in(
     Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb))
 }
 #[inline]
-pub(crate) unsafe fn palloc_in(cx: &HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
+pub(crate) fn palloc_in(cx: &HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::uninit_header();
     unsafe { sift_host_alloc(cx.as_ptr(), ptr::null_mut(), bytes.max(1), 8, zero, eb.as_mut_ptr()).cast::<u8>() }
 }
 #[inline]
-pub(crate) unsafe fn palloc(bytes: usize, zero: bool) -> *mut u8 {
+pub(crate) fn palloc(bytes: usize, zero: bool) -> *mut u8 {
     unsafe { palloc_in(sift_pg_base::pg::context(ptr::null_mut()), bytes, zero) }
 }
 #[inline]
@@ -70,7 +70,7 @@ pub(crate) use sift_abi::align::align8_u64;
 ///
 /// # Safety
 /// The context is not reset while the string lives.
-pub(crate) unsafe fn pg_bytes<'a>(cap: usize) -> Result<PgBytes<'a>, SiftError> {
+pub(crate) fn pg_bytes<'a>(cap: usize) -> Result<PgBytes<'a>, SiftError> {
     PgBytes::with_capacity_in(unsafe { McxtRef::from_raw(ptr::null_mut()) }, cap)
 }
 #[inline]

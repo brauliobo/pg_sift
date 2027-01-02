@@ -246,7 +246,7 @@ fn month_cell(
     })?
     .is_ok())
 }
-pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
+pub fn sift_rs_f2a_scope_key_cube_mask_stored(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     month: i32,

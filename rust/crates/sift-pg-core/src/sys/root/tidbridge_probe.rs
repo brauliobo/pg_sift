@@ -23,7 +23,7 @@ const fn to_c_probe(st: TidProbeState) -> SiftTidProbe {
 }
 type BridgeSlices<'a> = (&'a [SiftTidBridgeSB], &'a [SiftTidBridgePage], &'a [u16], &'a [[u64; SIFT_OFFMASK_WORDS]]);
 /// The finalized bridge owns initialized pools for the returned slices.
-unsafe fn bridge_slices(br: &SiftTidBridge) -> BridgeSlices<'_> {
+fn bridge_slices(br: &SiftTidBridge) -> BridgeSlices<'_> {
     unsafe {
         (
             opt_slice(br.sbs, br.nsbs as usize),

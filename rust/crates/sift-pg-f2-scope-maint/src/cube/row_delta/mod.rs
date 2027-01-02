@@ -201,10 +201,8 @@ impl Delta<'_> {
     }
 }
 fn dset_has(st: &SiftKeySubStateC, month: i32, d: u32, id: i64) -> bool {
-    unsafe {
-        let cube = if month == SIFT_SCOPE_NO_MONTH { Some(&st.all) } else { sift_smonth_find(&st.months, month) };
-        cube.is_some_and(|c| sift_scube_dset_ids(c, d).binary_search(&id).is_ok())
-    }
+    let cube = if month == SIFT_SCOPE_NO_MONTH { Some(&st.all) } else { sift_smonth_find(&st.months, month) };
+    cube.is_some_and(|c| sift_scube_dset_ids(c, d).binary_search(&id).is_ok())
 }
 pub(super) fn delta_is_gone(dl: &Delta<'_>, d: u32, id: i64, month: i32, part_id: u64) -> bool {
     sift_f2a_phase_visit_row_delta(1);
@@ -322,25 +320,23 @@ fn put_slice_swap(
     gidx: u32,
     cube: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut bytes = pg_bytes(1024)?;
-        sift_rs_f2a_scube_write(&mut bytes, cube)?;
-        let cr = cube;
-        dl.slices.push(SiftSliceSwapC {
-            slice_id,
-            pad: 0,
-            entry: SiftScopeL0SliceEntryC {
-                global_granule_idx: gidx,
-                row_count: cr.row_count as u32,
-                cube_off: 0,
-                cube_len: bytes.len() as u32,
-                time_min: if cr.has_time { cr.time_min } else { 0 },
-                time_max: if cr.has_time { cr.time_max } else { 0 },
-            },
-            bytes: bytes.into_raw().data,
-        });
-        Ok(())
-    }
+    let mut bytes = pg_bytes(1024)?;
+    sift_rs_f2a_scube_write(&mut bytes, cube)?;
+    let cr = cube;
+    dl.slices.push(SiftSliceSwapC {
+        slice_id,
+        pad: 0,
+        entry: SiftScopeL0SliceEntryC {
+            global_granule_idx: gidx,
+            row_count: cr.row_count as u32,
+            cube_off: 0,
+            cube_len: bytes.len() as u32,
+            time_min: if cr.has_time { cr.time_min } else { 0 },
+            time_max: if cr.has_time { cr.time_max } else { 0 },
+        },
+        bytes: bytes.into_raw().data,
+    });
+    Ok(())
 }
 fn swap_slice(
     dl: &mut Delta<'_>,

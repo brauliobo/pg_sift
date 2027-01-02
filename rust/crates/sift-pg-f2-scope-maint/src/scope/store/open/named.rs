@@ -226,7 +226,7 @@ impl NamedPartsHost for Resolver<'_> {
             None => *self.mask.insert(self.read_mask()?),
         };
         // SAFETY: the mask was built for this summary.
-        Ok(mask.is_some_and(|mask| unsafe { !sift_rmask_want_span(&mask, e.base_granule_idx, e.ngranules) }))
+        Ok(mask.is_some_and(|mask| !sift_rmask_want_span(&mask, e.base_granule_idx, e.ngranules)))
     }
     fn add(&mut self, entry: u32, source: PartSource, part_id: u64, dead: Option<u32>) -> Result<(), SiftError> {
         let e = self.entry(entry)?;

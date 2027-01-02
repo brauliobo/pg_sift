@@ -17,7 +17,7 @@ mod f2 {
 pub use sift_pg_base::pg::frame::pg_result;
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn pg_result_val<T>(
+pub(crate) fn pg_result_val<T>(
     rel: Option<&sift_abi::HostRel>,
     f: impl FnOnce() -> Result<T, sift_host::SiftError>,
 ) -> T {

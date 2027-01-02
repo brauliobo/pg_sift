@@ -521,11 +521,11 @@ fn tranche_shared(name: &CStr) -> Result<c_int, SiftError> {
 }
 
 pub fn core_tranche_new(name: &core::ffi::CStr) -> c_int {
-    unsafe { raised(0, || tranche_new(name)) }
+    raised(0, || tranche_new(name))
 }
 
 pub fn core_tranche_register(tranche: c_int, name: &core::ffi::CStr) {
-    unsafe { raised((), || tranche_register(tranche, name)) };
+    raised((), || tranche_register(tranche, name));
 }
 
 /// # Safety

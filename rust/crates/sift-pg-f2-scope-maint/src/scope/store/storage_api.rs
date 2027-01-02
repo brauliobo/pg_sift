@@ -69,7 +69,7 @@ pub extern "C" fn sift_f2s_derived_readiness(
     let (Some(base), Some(summary)) = (base, summary) else {
         return 0;
     };
-    unsafe { crate::pg_result_val(Some(base), || derived_readiness(base, summary, snap)) }
+    crate::pg_result_val(Some(base), || derived_readiness(base, summary, snap))
 }
 pub extern "C" fn sift_scope_relocate_tail(
     index: Option<&sift_abi::HostRel>,
@@ -98,7 +98,7 @@ pub extern "C" fn sift_scope_root_read(
     let (Some(part), Some(sec), Some(out), Some(count)) = (part, sec, out, count) else {
         return 0;
     };
-    unsafe {
+    {
         let root = crate::pg_result_val(rel, || super::cow::packed_rt::read_root_hdr(rel, part, sec));
         let prefix = root.prefix();
         *count = root.hdr.nextents;
@@ -110,7 +110,7 @@ pub extern "C" fn sift_scope_extent_open(
     rel: Option<&sift_abi::HostRel>,
     ext: Option<&CScopeChunkExtent>,
 ) -> *mut sift_pg_col::host::types::CSiftPart {
-    rel.zip(ext).map_or(ptr::null_mut(), |(rel, ext)| unsafe {
+    rel.zip(ext).map_or(ptr::null_mut(), |(rel, ext)| {
         crate::pg_result_val(Some(rel), || sift_rs_f2b_scope_extent_open(rel, ext)).as_ptr()
     })
 }

@@ -3,7 +3,7 @@ use super::route_api::{rs_out, rs_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_base::pg::PgBytes;
-pub(crate) unsafe fn sift_scube_add_row(a: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, row: u32, bin_cut: &[[f64; 2]]) {
+pub(crate) fn sift_scube_add_row(a: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, row: u32, bin_cut: &[[f64; 2]]) {
     rs_void(|| crate::f2::cube::cube::ops::scube_add_row_inner(a, r, row, bin_cut));
 }
 pub unsafe fn sift_scube_add_rows(
@@ -43,7 +43,7 @@ pub(crate) unsafe fn sift_sday_add_rows(
     };
 }
 pub fn sift_sday_merge_cube(t: &mut SiftScopeDayTableC, shape: SiftScopeShapeC, day_id: i32, src: &SiftScopeCubeAccC) {
-    unsafe { rs_void(|| crate::f2::cube::dayblock::sift_rs_f2a_sday_merge_cube(&mut *t, shape, day_id, &*src)) };
+    rs_void(|| crate::f2::cube::dayblock::sift_rs_f2a_sday_merge_cube(&mut *t, shape, day_id, &*src));
 }
 pub(crate) unsafe fn sift_smonth_add_rows(
     t: &mut SiftScopeMonthTableC,
@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_v3_key_months(
     }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn sift_v3_part_owner_at(m: &crate::cube::abi::SiftScopeMetaC, i: u32) -> u64 {
+pub(crate) fn sift_v3_part_owner_at(m: &crate::cube::abi::SiftScopeMetaC, i: u32) -> u64 {
     rs_out(0u64, |o| crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_part_owner_at(m, i, &mut *o))
 }
 pub(crate) fn sift_v3_part_phys_first_at(m: &crate::cube::abi::SiftScopeMetaC, i: u32) -> u32 {
@@ -138,7 +138,7 @@ pub(crate) fn sift_v3_resolve_local(
     })
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn sift_v3_unreachable_bytes(m: &crate::cube::abi::SiftScopeMetaC) -> u64 {
+pub(crate) fn sift_v3_unreachable_bytes(m: &crate::cube::abi::SiftScopeMetaC) -> u64 {
     rs_out(0u64, |o| crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_unreachable_bytes(m, &mut *o))
 }
 pub(crate) unsafe fn sift_scope_dirty_fast(

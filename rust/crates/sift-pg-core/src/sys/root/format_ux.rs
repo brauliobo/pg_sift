@@ -46,7 +46,7 @@ fn quiet_build_notice() -> bool {
     }
 }
 /// Non-null string fields must be readable for the lifetime of the descriptor.
-unsafe fn op_view(op: &SiftUxOp) -> UxOpView<'_> {
+fn op_view(op: &SiftUxOp) -> UxOpView<'_> {
     let text = |p: *const c_char| (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_str().unwrap_or(""));
     UxOpView {
         am: text(op.am).unwrap_or(""),

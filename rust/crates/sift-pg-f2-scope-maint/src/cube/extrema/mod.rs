@@ -177,7 +177,7 @@ pub(crate) fn rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
         + (shape_nbins(s) as usize) * size_of::<SiftScopeGroupBinsC>()
 }
 #[inline]
-pub(crate) unsafe fn dim_rec(s: &SiftScopeShapeC, d: &SiftScopeDimC, i: u32) -> *mut c_char {
+pub(crate) fn dim_rec(s: &SiftScopeShapeC, d: &SiftScopeDimC, i: u32) -> *mut c_char {
     unsafe { d.groups.add((i as usize) * rec_size(s, u32::from(d.nk))) }
 }
 #[inline]

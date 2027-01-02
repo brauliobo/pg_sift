@@ -98,7 +98,7 @@ fn init_inline_mpost_acc(
     budget: &mut SiftScopePoolBudgetC,
     mcxt: &HostMemCtx,
 ) -> Result<(), SiftError> {
-    unsafe { sift_rs_f2a_mpost_init(acc, mcxt, ptr::NonNull::from(budget)) }
+    sift_rs_f2a_mpost_init(acc, mcxt, ptr::NonNull::from(budget))
 }
 
 #[allow(clippy::too_many_arguments)]

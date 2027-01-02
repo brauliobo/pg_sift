@@ -111,7 +111,7 @@ pub fn sift_sdim_release(dr: &mut SiftScopeDimC) {
         dr.ngroups = 0;
     }
 }
-pub unsafe fn sift_sdim_sort(sr: &SiftScopeShapeC, dr: &SiftScopeDimC) {
+pub fn sift_sdim_sort(sr: &SiftScopeShapeC, dr: &SiftScopeDimC) {
     unsafe {
         if !dr.unsorted.get() {
             return;
@@ -148,7 +148,7 @@ pub(in crate::cube) fn sift_sdim_overflow(d: &mut SiftScopeDimC) {
     sift_sdim_release(d);
     d.overflow = true;
 }
-pub unsafe fn sift_sdim_group_for(
+pub fn sift_sdim_group_for(
     sr: &SiftScopeShapeC,
     dr: &mut SiftScopeDimC,
     key: &[i64],

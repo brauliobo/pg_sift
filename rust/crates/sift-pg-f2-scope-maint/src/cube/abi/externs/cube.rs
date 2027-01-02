@@ -54,9 +54,7 @@ pub(in crate::cube) fn sift_f2a_scope_key_cube_mask(
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let st = unsafe {
-        crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube_mask_stored(meta, r, month, need, out, ok_out)
-    };
+    let st = crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube_mask_stored(meta, r, month, need, out, ok_out);
     f2a_fit_cube_if_ok(meta, out, ok_out, st)
 }
 #[inline]

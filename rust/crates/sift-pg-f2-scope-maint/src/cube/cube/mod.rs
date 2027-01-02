@@ -117,7 +117,7 @@ pub(crate) fn dim_at_mut(a: &mut SiftScopeCubeAccC, i: u32) -> &mut SiftScopeDim
 }
 pub(in crate::cube) fn sift_scube_sort(a: &SiftScopeCubeAccC) {
     for i in 0..ndim_all(a) {
-        unsafe { sift_sdim_sort(&a.shape, dim_at(a, i)) };
+        sift_sdim_sort(&a.shape, dim_at(a, i));
     }
 }
 pub fn sift_dim_limit(d: &SiftScopeDimC) -> u32 {
@@ -181,7 +181,7 @@ unsafe fn init_view(
         Ok(())
     }
 }
-pub(crate) unsafe fn init_cube(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
+pub(crate) fn init_cube(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
     let bytes = usize::from(shape.nmeas) * size_of::<SiftScopeLeafAggC>();
     unsafe { init_view(a, shape, sift_pg_base::pg::palloc_checked(bytes)?.cast()) }
 }
@@ -199,12 +199,9 @@ pub unsafe fn sift_rs_f2a_scube_view(
     unsafe { init_view(a, shape, leaf) }
 }
 pub(crate) fn scube_init_inner(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), sift_host::SiftError> {
-    unsafe { init_cube(a, shape) }
+    init_cube(a, shape)
 }
-pub unsafe fn sift_rs_f2a_scube_init(
-    a: &mut SiftScopeCubeAccC,
-    shape: SiftScopeShapeC,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_f2a_scube_init(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), sift_host::SiftError> {
     scube_init_inner(a, shape)
 }
 pub(crate) use self::{
@@ -417,7 +414,7 @@ pub(in crate::cube) fn scube_free_inner(a: &mut SiftScopeCubeAccC) {
         a.leaf = ptr::null_mut();
     }
 }
-pub unsafe fn sift_scube_free(a: &mut SiftScopeCubeAccC) {
+pub fn sift_scube_free(a: &mut SiftScopeCubeAccC) {
     scube_free_inner(a);
 }
 pub mod ops;

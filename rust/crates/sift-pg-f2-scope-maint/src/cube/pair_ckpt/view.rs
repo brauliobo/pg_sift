@@ -246,7 +246,7 @@ pub(in crate::cube) fn sift_rs_f2a_pck2_probe_key_at(arg: &mut Pck2ProbeState<'_
     };
     p.keys[pos as usize]
 }
-pub(crate) unsafe fn sift_rs_f2a_pck2_probe_close(arg: core::ptr::NonNull<Pck2ProbeState<'_>>) {
+pub(crate) fn sift_rs_f2a_pck2_probe_close(arg: core::ptr::NonNull<Pck2ProbeState<'_>>) {
     unsafe {
         sift_f2a_phase_visit_pck2(20);
         sift_pg_base::pg::externs::sift_rs_owned_drop(arg.as_ref().owner);

@@ -162,7 +162,7 @@ pub unsafe extern "C" fn sift_kll_decode(s: *mut SiftKll, blob: *const u8, len: 
     }
 }
 /// Each input must be an initialized sketch with live item storage.
-pub unsafe fn sift_kll_sec_build<'a>(input: impl Iterator<Item = (u16, u32, &'a SiftKll)>) -> Option<Vec<u8>> {
+pub fn sift_kll_sec_build<'a>(input: impl Iterator<Item = (u16, u32, &'a SiftKll)>) -> Option<Vec<u8>> {
     let owned = input
         .map(|(col, granule, sketch)| Some((col, granule, kll_to_rust(unsafe { sketch.levels() })?)))
         .collect::<Option<Vec<_>>>()?;

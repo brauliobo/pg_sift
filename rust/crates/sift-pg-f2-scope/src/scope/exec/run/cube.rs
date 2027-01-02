@@ -76,19 +76,19 @@ pub fn scube_init(dst: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result
 
 #[inline]
 pub fn scube_free(c: &mut SiftScopeCubeAccC) {
-    unsafe { crate::f2::cube::cube::sift_scube_free(c) };
+    crate::f2::cube::cube::sift_scube_free(c);
 }
 
 pub(crate) use crate::f2::cube::cube::sift_scube_copy as scube_copy;
 
 #[inline]
 pub fn scube_merge(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) -> Result<(), SiftError> {
-    unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_merge(dst, src) }
+    crate::f2::cube::cube::sift_rs_f2a_scube_merge(dst, src)
 }
 
 #[inline]
 pub fn scube_flatten_leaves(c: &mut SiftScopeCubeAccC) {
-    unsafe { crate::f2::cube::dayblock::sift_scube_flatten_leaves(c) };
+    crate::f2::cube::dayblock::sift_scube_flatten_leaves(c);
 }
 
 pub(crate) use crate::f2::cube::cube::sift_scube_distinct as scube_distinct;
@@ -183,7 +183,7 @@ pub fn scope_excl_cube_checked(
     out: &mut SiftScopeCubeAccC,
 ) -> Result<bool, SiftError> {
     let mut got = false;
-    unsafe {
+    {
         if is_year {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube(
                 meta, key_ord, mo_or_yr, false, out, &mut got,

@@ -211,8 +211,8 @@ pub fn col_open_inspect(oid: u32) -> Result<OpenRel, SiftError> {
             .ok_or_else(|| SiftError::invariant("inspection index did not open"))
     }
 }
-pub unsafe fn palloc_cur<'a>(bytes: usize, zero: bool) -> Result<&'a mut [core::mem::MaybeUninit<u8>], SiftError> {
-    unsafe { crate::common::pg_alloc_aligned(None, bytes, 0, zero) }
+pub fn palloc_cur<'a>(bytes: usize, zero: bool) -> Result<&'a mut [core::mem::MaybeUninit<u8>], SiftError> {
+    crate::common::pg_alloc_aligned(None, bytes, 0, zero)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1a3_cb(

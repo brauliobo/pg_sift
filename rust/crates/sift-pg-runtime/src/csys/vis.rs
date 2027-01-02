@@ -80,7 +80,7 @@ pub extern "C" fn sift_vis_scope(on: bool) {
 ///
 /// # Safety
 /// `heap` must be an open relation whose map has the page.
-unsafe fn map_page<'a>(heap: &HostRel, mapblk: u32) -> Result<(i32, &'a [u8]), SiftError> {
+fn map_page<'a>(heap: &HostRel, mapblk: u32) -> Result<(i32, &'a [u8]), SiftError> {
     let (mut buffer, mut contents) = (INVALID_BUFFER, ptr::null());
     // SAFETY: as the caller promises; the contents stay while the buffer is pinned.
     unsafe {

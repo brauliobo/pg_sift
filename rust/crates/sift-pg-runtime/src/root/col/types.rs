@@ -377,7 +377,7 @@ pub extern "C" fn sift_col_numeric_leaf_key(scale: c_int, value: usize, key: Opt
 fn numeric_leaf_key(scale: c_int, value: usize) -> Result<Option<i64>, SiftError> {
     const LIM: i64 = 1_000_000_000_000_000_000;
     // SAFETY: the value is a numeric of the leaf.
-    unsafe {
+    {
         if sift_flip7_types_numeric_is_special_or_scale(value, scale)? {
             return Ok(None);
         }

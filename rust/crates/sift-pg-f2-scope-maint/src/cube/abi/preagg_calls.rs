@@ -35,7 +35,7 @@ pub(in crate::cube) fn sift_f2a_monthmap_buckets(
     nmonths: u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut got = 0u32;
-    unsafe { crate::f2::cube::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(meta, r, out, nmonths, &mut got) }
+    crate::f2::cube::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(meta, r, out, nmonths, &mut got)
 }
 #[inline]
 pub(in crate::cube) fn sift_f2a_scope_l2_find(

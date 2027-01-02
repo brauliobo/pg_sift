@@ -226,7 +226,7 @@ pub unsafe extern "C" fn sift_f2_kll_add_section(
 pub fn sift_rs_f2_kll_add_section(build: &mut CSiftF2KllBuild<'_>) -> Option<CSecInput> {
     let inputs =
         build.cols.col.iter().zip(build.sketches.iter()).map(|(&col, sketch)| (col, SIFT_KLL_WHOLE_PART, sketch));
-    let section = unsafe { sift_kll_sec_build(inputs) }?;
+    let section = sift_kll_sec_build(inputs)?;
     let data = build.cxt.alloc_slice(&section).ok()?;
     Some(CSecInput { tag: 0x020C, data: data.as_ptr(), len: data.len() as u64, ..CSecInput::default() })
 }
@@ -257,8 +257,7 @@ pub fn sift_f2_kll_load<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Option<PgS
     }
 }
 pub fn sift_f2_kll_merge_col(section: &[u8], col: u16, dst: &mut SiftKll) -> Result<bool, SiftError> {
-    Ok(sec_find(section, col, SIFT_KLL_WHOLE_PART)?
-        .is_some_and(|found| unsafe { sift_kll_merge_wire(Some(dst), found.blob) }))
+    Ok(sec_find(section, col, SIFT_KLL_WHOLE_PART)?.is_some_and(|found| sift_kll_merge_wire(Some(dst), found.blob)))
 }
 pub fn kll_section_has_all_cols(section: &[u8], cols: &[u16]) -> Result<bool, SiftError> {
     for &col in cols {

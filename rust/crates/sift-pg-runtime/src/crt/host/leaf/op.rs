@@ -46,7 +46,7 @@ pub(crate) fn open_index_lock(indexoid: u32, lock: LockMode) -> Result<OpenRel, 
     // SAFETY: as above.
     unsafe { OpenRel::from_raw(rel, lock) }.ok_or_else(|| SiftError::invariant("an opened index"))
 }
-pub(crate) unsafe fn palloc(a_u0: u64) -> Result<*mut u8, SiftError> {
+pub(crate) fn palloc(a_u0: u64) -> Result<*mut u8, SiftError> {
     unsafe { pg::sift_crt_pg_alloc(ptr::null_mut(), a_u0) }
 }
 pub(crate) fn palloc0(a_u0: u64) -> Result<*mut u8, SiftError> {

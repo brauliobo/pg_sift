@@ -155,7 +155,7 @@ fn pcw_append_dir_and_seal(
     sift_rs_f2a_scpool_append_section(blob, dir_sec, 0, dir_sec.len())?;
     blob.append(record_bytes(core::slice::from_ref(&hdr)))?;
     blob.seal()?;
-    Ok(unsafe { crate::cube::pool::sift_scpool_section(blob) })
+    Ok(crate::cube::pool::sift_scpool_section(blob))
 }
 
 pub fn sift_rs_f2a_pcw_finish(

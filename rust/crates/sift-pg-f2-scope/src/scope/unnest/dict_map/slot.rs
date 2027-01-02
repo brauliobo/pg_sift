@@ -32,7 +32,7 @@ fn alloc_vbuf(
 ///
 /// # Safety
 /// `u` is an open run, and `b` its current batch, whose elements have `first + nelems` keys.
-pub unsafe fn dict_fill_slot_inner(
+pub fn dict_fill_slot_inner(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     sl: &mut UnParSlotFull,

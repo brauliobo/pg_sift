@@ -229,7 +229,7 @@ pub(super) fn build_patched_pcontrib_pool(
         let hdr = SiftScopePartContribHdrC { magic: SIFT_PART_CONTRIB_MAGIC, nentries: out_n, dir_off };
         pc_pool.append(record_bytes(core::slice::from_ref(&hdr)))?;
         pc_pool.seal()?;
-        return Ok(unsafe { crate::cube::pool::sift_scpool_section(pc_pool) });
+        return Ok(crate::cube::pool::sift_scpool_section(pc_pool));
     }
     Ok(Section::EMPTY)
 }

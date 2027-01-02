@@ -61,7 +61,7 @@ fn table_value_exact(coltype: u32, scale: c_int, typid: u32, datum: usize, eq: b
     match typid {
         FLOAT4OID => Ok(!f32::from_bits(datum as u32).is_nan()),
         FLOAT8OID => Ok(!f64::from_bits(datum as u64).is_nan()),
-        NUMERICOID => unsafe { sift_qual_host_numeric_exact(scale, datum, eq) },
+        NUMERICOID => sift_qual_host_numeric_exact(scale, datum, eq),
         TIMESTAMPOID | TIMESTAMPTZOID => Ok(table_time_exact(coltype, typid)),
         _ => Ok(true),
     }
@@ -101,9 +101,9 @@ fn table_column(schema: &SiftColSchema, node: Option<Node<'_>>) -> i16 {
 }
 /// # Safety
 /// `op` is an `OpExpr`.
-unsafe fn table_compare<'a>(schema: &SiftColSchema, op: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
+fn table_compare<'a>(schema: &SiftColSchema, op: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
     // SAFETY: the copy is an `OpExpr` too.
-    unsafe {
+    {
         let Some(mut copy) = sift_qual_host_copy_opexpr(op)? else { return Ok(None) };
         if copy.nargs != 2 || !sift_qual_host_commute_opexpr(&mut copy)? {
             return Ok(None);
@@ -132,9 +132,9 @@ unsafe fn table_compare<'a>(schema: &SiftColSchema, op: Node<'a>) -> Result<Opti
 }
 /// # Safety
 /// `sa` is a `ScalarArrayOpExpr`.
-unsafe fn table_in_list<'a>(schema: &SiftColSchema, sa: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
+fn table_in_list<'a>(schema: &SiftColSchema, sa: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
     // SAFETY: as the caller says.
-    unsafe {
+    {
         let SaopParts { l, r, opno, use_or } = sift_qual_host_saop_inspect(sa);
         let att = table_column(schema, l);
         let (Some(left), Some(right)) = (l, r) else { return Ok(None) };
@@ -163,9 +163,9 @@ unsafe fn table_in_list<'a>(schema: &SiftColSchema, sa: Node<'a>) -> Result<Opti
 }
 /// # Safety
 /// `nt` is a `NullTest`.
-unsafe fn table_null_test<'a>(schema: &SiftColSchema, nt: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
+fn table_null_test<'a>(schema: &SiftColSchema, nt: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
     // SAFETY: as the caller says.
-    unsafe {
+    {
         let (argisrow, arg) = sift_qual_host_nulltest_inspect(nt);
         if argisrow || table_column(schema, arg) == 0 {
             return Ok(None);
@@ -180,7 +180,7 @@ pub(crate) fn sift_rs_store_table_qual<'a>(
 ) -> Result<Option<Node<'a>>, SiftError> {
     let (Some(schema), Some(clause)) = (schema, clause) else { return Ok(None) };
     // SAFETY: the kind of the clause says which node it is.
-    unsafe {
+    {
         match sift_qual_host_clause_kind(clause) {
             QUAL_KIND_VAR_OR_BOOL => match sift_qual_host_bool_qual(clause)? {
                 Some(op) => table_compare(schema, op),

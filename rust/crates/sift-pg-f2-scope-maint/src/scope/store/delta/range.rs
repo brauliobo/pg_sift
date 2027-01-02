@@ -259,7 +259,7 @@ pub(crate) fn fold_checked(
 ) -> Result<(), sift_host::SiftError> {
     if let Err(e) = res {
         if *have {
-            unsafe { sift_scube_free(out) };
+            sift_scube_free(out);
         }
         return Err(e);
     }

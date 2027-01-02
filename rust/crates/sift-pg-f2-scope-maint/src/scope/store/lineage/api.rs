@@ -114,7 +114,7 @@ pub(crate) fn sift_f2s_foreach_summary(
     rel: &sift_abi::HostRel,
     visit: impl FnMut(&crate::cube::abi::SiftScopeMetaC),
 ) -> bool {
-    unsafe { crate::pg_result_val(Some(rel), || sift_rs_f2b_foreach_summary(rel, visit)) }
+    crate::pg_result_val(Some(rel), || sift_rs_f2b_foreach_summary(rel, visit))
 }
 pub unsafe fn sift_f2s_commit_lineage_cas(
     rel: *mut sift_abi::HostRel,

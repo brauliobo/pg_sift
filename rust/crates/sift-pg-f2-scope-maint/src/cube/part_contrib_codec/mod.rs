@@ -118,7 +118,7 @@ impl ColdTables {
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_pcontrib_encode(
+pub fn sift_rs_f2a_pcontrib_encode(
     all: &SiftScopeCubeAccC,
     months: Option<&mut SiftScopeMonthTableC>,
     days: Option<&mut SiftScopeDayTableC>,
@@ -187,17 +187,15 @@ pub(in crate::cube) fn sift_rs_f2a_pcontrib_encode_state_with_days(
     mut excl: crate::cube::KeyExclusion,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ex = excl.as_mut().map(|e| (&e.all, &mut e.months, Some(&mut e.days)));
-        let st = sift_rs_f2a_pcontrib_encode(all, Some(months), days.as_deref_mut(), ex, out);
-        crate::f2::cube::cube::scube_free_inner(all);
-        sift_smonth_free(months);
-        if let Some(days) = days {
-            sift_sday_free(days);
-        }
-
-        st
+    let ex = excl.as_mut().map(|e| (&e.all, &mut e.months, Some(&mut e.days)));
+    let st = sift_rs_f2a_pcontrib_encode(all, Some(months), days.as_deref_mut(), ex, out);
+    crate::f2::cube::cube::scube_free_inner(all);
+    sift_smonth_free(months);
+    if let Some(days) = days {
+        sift_sday_free(days);
     }
+
+    st
 }
 pub(in crate::cube) fn sift_rs_f2a_pcontrib_encode_l2(
     m: &crate::cube::abi::SiftScopeMetaC,

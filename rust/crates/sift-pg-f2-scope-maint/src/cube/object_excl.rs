@@ -154,7 +154,7 @@ impl<'a> ExclReadCtx<'a> {
         }
     }
 }
-pub unsafe fn sift_rs_f2a_scope_excl_cube(
+pub fn sift_rs_f2a_scope_excl_cube(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     month: i32,
@@ -179,7 +179,7 @@ pub fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_scope_excl_year_cube(
+pub fn sift_rs_f2a_scope_excl_year_cube(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     year: i32,

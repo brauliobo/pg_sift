@@ -7,7 +7,7 @@ use sift_pg_base::pg::PgBytes;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
 /// The memory bytes of `values`, which a run file keeps for the same process.
-unsafe fn raw_bytes<T>(values: &[T]) -> &[u8] {
+fn raw_bytes<T>(values: &[T]) -> &[u8] {
     unsafe { opt_slice(values.as_ptr().cast(), size_of_val(values)) }
 }
 fn put_u32(out: &mut PgBytes<'_>, v: u32) -> Result<(), SiftError> {
@@ -29,38 +29,36 @@ fn put_cube(out: &mut PgBytes<'_>, c: &SiftScopeCubeAccC) -> Result<(), SiftErro
     put_sized(out, |out| sift_rs_f2a_scube_dump(out, c))
 }
 fn sday_dump(out: &mut PgBytes<'_>, days: Option<&SiftScopeDayTableC>) -> Result<(), SiftError> {
-    unsafe {
-        let Some(days) = days else {
-            return Ok(());
-        };
-        let dr = &*days;
-        if dr.n == 0 {
-            return Ok(());
-        }
-        let nmeas = usize::from(dr.shape.nmeas);
-        out.append(raw_bytes(core::slice::from_ref(&dr.shape)))?;
-        put_u32(out, dr.n)?;
-        let entries = dr.entries();
-        let dense = entries.iter().enumerate().all(|(i, e)| e.slot as usize == i);
-        if dense {
-            out.append(raw_bytes(entries))?;
-            if nmeas > 0 {
-                out.append(raw_bytes(dr.meas_all()))?;
-            }
-        } else {
-            for (i, e) in entries.iter().enumerate() {
-                let mut ce = *e;
-                ce.slot = i as u32;
-                out.append(raw_bytes(core::slice::from_ref(&ce)))?;
-            }
-            if nmeas > 0 {
-                for e in entries {
-                    out.append(raw_bytes(dr.leaf_slice(e.slot)))?;
-                }
-            }
-        }
-        Ok(())
+    let Some(days) = days else {
+        return Ok(());
+    };
+    let dr = &*days;
+    if dr.n == 0 {
+        return Ok(());
     }
+    let nmeas = usize::from(dr.shape.nmeas);
+    out.append(raw_bytes(core::slice::from_ref(&dr.shape)))?;
+    put_u32(out, dr.n)?;
+    let entries = dr.entries();
+    let dense = entries.iter().enumerate().all(|(i, e)| e.slot as usize == i);
+    if dense {
+        out.append(raw_bytes(entries))?;
+        if nmeas > 0 {
+            out.append(raw_bytes(dr.meas_all()))?;
+        }
+    } else {
+        for (i, e) in entries.iter().enumerate() {
+            let mut ce = *e;
+            ce.slot = i as u32;
+            out.append(raw_bytes(core::slice::from_ref(&ce)))?;
+        }
+        if nmeas > 0 {
+            for e in entries {
+                out.append(raw_bytes(dr.leaf_slice(e.slot)))?;
+            }
+        }
+    }
+    Ok(())
 }
 fn sday_undump(
     bytes: &[u8],
@@ -137,7 +135,7 @@ fn put_rings(out: &mut PgBytes<'_>, ring: &[SiftTopKHeapC]) -> Result<(), SiftEr
         put_u32(out, rq.n)?;
         out.append(&[u8::from(rq.dropped)])?;
         out.append(&rq.excl_bits.to_ne_bytes())?;
-        out.append(unsafe { raw_bytes(rq.entries()) })?;
+        out.append(raw_bytes(rq.entries()))?;
     }
     Ok(())
 }

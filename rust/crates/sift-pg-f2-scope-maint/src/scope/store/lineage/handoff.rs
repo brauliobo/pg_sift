@@ -142,7 +142,7 @@ impl V3HandoffHost for PgV3Host<'_, '_> {
         let mut found = false;
         let mut pidx = 0u64;
         let mut pdir = ScopePartitionV3C::default();
-        unsafe { sift_rs_f2a_v3_part_dir_find_at(self.old, part_id, &mut pidx, &mut pdir, &mut found)? };
+        sift_rs_f2a_v3_part_dir_find_at(self.old, part_id, &mut pidx, &mut pdir, &mut found)?;
         Ok(found.then_some((pidx, pdir)))
     }
     fn read_part_dir(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {

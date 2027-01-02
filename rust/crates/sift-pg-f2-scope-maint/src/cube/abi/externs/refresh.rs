@@ -75,7 +75,7 @@ pub fn sift_f2a_bld_spec_snap(vspec: &SiftScopeBuildSpecC, out: &mut SiftBuildSp
     fill_spec_snap(&*vspec, &mut *out);
 }
 
-pub unsafe fn sift_f2a_bld_alloc_build(
+pub fn sift_f2a_bld_alloc_build(
     vspec: &SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,
     budget: u64,

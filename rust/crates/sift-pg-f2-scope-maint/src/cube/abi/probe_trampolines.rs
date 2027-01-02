@@ -48,7 +48,7 @@ impl Default for F2aProbeVtableC {
     }
 }
 #[inline]
-unsafe fn sift_f2a_probe_box_new<T>(
+fn sift_f2a_probe_box_new<T>(
     vt: &F2aProbeVtableC,
     rs_state: NonNull<T>,
     nmembers: u32,
@@ -206,7 +206,7 @@ unsafe extern "C" fn route_pr_close(arg: *mut c_void) {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_pck2_init_probe(
+pub(crate) fn sift_f2a_pck2_init_probe(
     state: NonNull<crate::cube::pair_ckpt::view::Pck2ProbeState<'_>>,
     nmembers: u32,
     nkeys: u32,
@@ -228,10 +228,10 @@ pub(crate) unsafe fn sift_f2a_pck2_init_probe(
         first_multi,
         ..F2aProbeVtableC::default()
     };
-    unsafe { sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs) }
+    sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs)
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_cow_init_probe(
+pub(crate) fn sift_f2a_cow_init_probe(
     state: NonNull<crate::cube::pair_ckpt_cow::CowOverlayState>,
     nmembers: u32,
     nkeys: u32,
@@ -251,10 +251,10 @@ pub(crate) unsafe fn sift_f2a_cow_init_probe(
         lazy_keys: true,
         ..F2aProbeVtableC::default()
     };
-    unsafe { sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs) }
+    sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs)
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_route_init_probe(
+pub(crate) fn sift_f2a_route_init_probe(
     v: &SiftRouteViewC<'_>,
     npairs: u64,
     nsingle: u32,

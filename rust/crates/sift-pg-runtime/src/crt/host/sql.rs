@@ -84,13 +84,13 @@ pub(super) const STATUS_TYPES: [u32; ST_NCOLS + 1] = [
     INT8OID,
     TEXTOID,
 ];
-pub(crate) unsafe fn sift_sql_host_maintain_f2_probe(relid: u32) -> Result<bool, SiftError> {
+pub(crate) fn sift_sql_host_maintain_f2_probe(relid: u32) -> Result<bool, SiftError> {
     op_sql::sql_maint_f2_probe(u64::from(relid))
 }
 pub(crate) fn sift_sql_host_relid_is_derived(relid: u32) -> Result<bool, SiftError> {
     Ok(op_sql::sql_relid_is_der(u64::from(relid)))
 }
-pub(crate) unsafe fn sift_sql_host_may_inspect(relid: u32) -> Result<bool, SiftError> {
+pub(crate) fn sift_sql_host_may_inspect(relid: u32) -> Result<bool, SiftError> {
     sql_inspect::may_inspect_inner(relid)
 }
 pub extern "C" fn sift_api_open(relid: u32, lock: c_int) -> CApiRel {

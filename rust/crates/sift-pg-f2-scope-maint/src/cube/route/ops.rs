@@ -121,46 +121,38 @@ pub unsafe fn sift_rs_f2a_scope_member_pairmap(
     m: &SiftScopeMetaC,
     out: &mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = ptr::null_mut();
-        if !m.pair_ckpt_v2.is_empty() {
-            *out = crate::cube::pair_ckpt::view::sift_rs_f2a_pck2_pairmap(m.pair_ckpt_v2.get())?
-                .map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
-            return Ok(());
-        }
-        let mut v = SiftRouteViewC::default();
-        match ent_route_view_open_inner(m.member_keys.get(), &mut v) {
-            Ok(true) => {}
-            Ok(false) => return Ok(()),
-            Err(e) => return Err(e),
-        }
-        let (mut npairs, mut nsingle) = (u64::from(v.h.nentities), v.h.nentities);
-        let (mut has_multi, mut first_multi) = (false, 0i64);
-        if v.h.noverflow > 0 {
-            for i in 0..v.h.nentities {
-                let mut span = SiftScopeMemberSpanC::default();
-                route_member_inner(&v, i, &mut span)?;
-                let cnt = span.end - span.first;
-                if cnt == 1 {
-                    continue;
-                }
-                npairs += cnt - 1;
-                nsingle -= 1;
-                if !has_multi {
-                    has_multi = true;
-                    first_multi = span.id;
-                }
+    *out = ptr::null_mut();
+    if !m.pair_ckpt_v2.is_empty() {
+        *out = crate::cube::pair_ckpt::view::sift_rs_f2a_pck2_pairmap(m.pair_ckpt_v2.get())?
+            .map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+        return Ok(());
+    }
+    let mut v = SiftRouteViewC::default();
+    match ent_route_view_open_inner(m.member_keys.get(), &mut v) {
+        Ok(true) => {}
+        Ok(false) => return Ok(()),
+        Err(e) => return Err(e),
+    }
+    let (mut npairs, mut nsingle) = (u64::from(v.h.nentities), v.h.nentities);
+    let (mut has_multi, mut first_multi) = (false, 0i64);
+    if v.h.noverflow > 0 {
+        for i in 0..v.h.nentities {
+            let mut span = SiftScopeMemberSpanC::default();
+            route_member_inner(&v, i, &mut span)?;
+            let cnt = span.end - span.first;
+            if cnt == 1 {
+                continue;
+            }
+            npairs += cnt - 1;
+            nsingle -= 1;
+            if !has_multi {
+                has_multi = true;
+                first_multi = span.id;
             }
         }
-        *out = sift_f2a_route_init_probe(
-            &v,
-            npairs,
-            nsingle,
-            (v.h.flags & SIFT_ENT_ROUTE_MULT) != 0,
-            has_multi,
-            first_multi,
-        )?
-        .as_ptr();
-        Ok(())
     }
+    *out =
+        sift_f2a_route_init_probe(&v, npairs, nsingle, (v.h.flags & SIFT_ENT_ROUTE_MULT) != 0, has_multi, first_multi)?
+            .as_ptr();
+    Ok(())
 }

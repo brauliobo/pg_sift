@@ -62,7 +62,7 @@ fn spill_l2_months(
             sift_smonth_sort(&mut (*kr.excl).months);
         }
     }
-    let mut cubes = unsafe { pg_bytes(1024) }?;
+    let mut cubes = pg_bytes(1024)?;
     let mut dir = vec![0u32; ntotal * 2];
     let mut write_months =
         |entries: &[crate::cube::abi::SiftScopeMonthEntryC], base: usize| -> Result<(), sift_host::SiftError> {

@@ -159,7 +159,7 @@ pub fn sift_rs_f2a_scope_rmask_build(
     or.kept += rmask_count_ones(words, or.n);
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_scope_rmask_members(
+pub fn sift_rs_f2a_scope_rmask_members(
     m: &crate::cube::abi::SiftScopeMetaC,
     keys: &[i64],
     changes: Option<(&[i64], &crate::cube::abi::SiftScopeGranSourceC)>,
@@ -176,7 +176,7 @@ pub unsafe fn sift_rs_f2a_scope_rmask_members(
     or.kept += rmask_count_ones(words, or.n);
     Ok(())
 }
-pub(crate) unsafe fn sift_rmask_want_span(k: &SiftScopeReadMaskC, first: u32, n: u32) -> bool {
+pub(crate) fn sift_rmask_want_span(k: &SiftScopeReadMaskC, first: u32, n: u32) -> bool {
     let (words, total) = unsafe {
         let kr = &*k;
         (sift_pg_base::guard::opt_slice(kr.want, rmask_words(u64::from(kr.n))), kr.n)

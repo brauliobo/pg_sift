@@ -167,7 +167,7 @@ fn excl_base_bytes(e: Option<&KeyExclAccC>) -> usize {
     let Some(e) = e else {
         return 0;
     };
-    size_of::<KeyExclAccC>() - size_of::<SiftScopeCubeAccC>() + unsafe { sift_scube_bytes(&(&*e).all) }
+    size_of::<KeyExclAccC>() - size_of::<SiftScopeCubeAccC>() + sift_scube_bytes(&(&*e).all)
 }
 fn excl_l2m_bytes(e: Option<&KeyExclAccC>) -> usize {
     let Some(e) = e else {
@@ -364,7 +364,7 @@ fn read_spill_subblock(
     }
     Ok(())
 }
-pub unsafe fn read_spill_node_days(
+pub fn read_spill_node_days(
     sec: Section<'_>,
     nd: &NodeRecC,
     days: &mut SiftScopeDayTableC,

@@ -73,7 +73,7 @@ pub unsafe fn sift_derived_granule_record(
 }
 pub(crate) fn derived_same_records(a: &SiftDerivedLedger, b: &SiftDerivedLedger) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_SAME_RECORDS);
-    unsafe { a.n == b.n && crate::pg_result_val(None, || ledgers_equal(a, b, false)) }
+    a.n == b.n && crate::pg_result_val(None, || ledgers_equal(a, b, false))
 }
 pub(crate) fn derived_cert_changed(next: &SiftDerivedLedger, prev: &SiftDerivedLedger) -> bool {
     let (nr, pr) = (&*next, prev);

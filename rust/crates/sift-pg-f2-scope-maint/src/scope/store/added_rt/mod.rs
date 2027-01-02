@@ -56,7 +56,7 @@ fn merge_added_cube(
         return Ok(());
     }
     // SAFETY: both cubes were filled by a read of the scope.
-    unsafe {
+    {
         let merged = sift_rs_f2a_scube_merge(out, &added);
         sift_scube_free(&mut added);
         merged

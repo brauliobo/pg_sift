@@ -35,7 +35,7 @@ pub extern "C" fn sift_wait_event(w: u32) -> u32 {
     WAIT_IDS.with(|c| c.borrow_mut()[idx] = id);
     id
 }
-pub(crate) unsafe fn sift_rs_r3_wait(w: u32, ms: i64) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_r3_wait(w: u32, ms: i64) -> Result<(), SiftError> {
     let ev = sift_wait_event(w);
     sift_r3_host_wait_latch(ev, ms)
 }

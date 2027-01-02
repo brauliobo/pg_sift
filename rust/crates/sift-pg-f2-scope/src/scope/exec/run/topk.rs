@@ -180,75 +180,73 @@ fn time_never_null(
     key: i64,
     stored: bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let Some(root_ref) = root else {
-            return Ok(false);
-        };
-        if stored && !sc.changed().is_empty() {
-            return Ok(false);
-        }
-        let m = sc.meta();
-        let dual_unfiltered =
-            !stored && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && (m.hdr.flags & SIFT_SMETA_NULL_FILTERED) == 0;
-        if sc.changed().is_empty() && (root_ref.flags & SIFT_L2_NULL_TIME_KNOWN) != 0 {
-            if (root_ref.flags & SIFT_L2_HAS_NULL_TIME) != 0 || sc.added_null_time(key)? {
-                return Ok(false);
-            }
-            if !dual_unfiltered || m.excl.len() == 0 || excl_time_never_null(sc, root)? {
-                return Ok(true);
-            }
-        }
-        if stored && sc.has_added() {
-            return Ok(false);
-        }
-        let mut q = CSiftScopeQueryNeeds {
-            month: SIFT_SCOPE_NO_MONTH,
-            has_need: true,
-            need: sc.need(),
-            unfiltered_excl: !stored && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
-            ..CSiftScopeQueryNeeds::default()
-        };
-        let all = if stored {
-            root_ref.row_count
-        } else {
-            let (mut c, mut exact) = (SiftScopeCubeAccC::default(), false);
-            if !key_cube(sc, key, &q, &mut c, &mut exact)? {
-                return Ok(exact);
-            }
-            let rc = c.row_count;
-            scube_free(&mut c);
-            rc
-        };
-        let months = scope_months_live_vec(sc.meta(), root_ref, sc.entity())?;
-        let mut in_months = 0u64;
-        for mo in months {
-            if in_months >= all {
-                break;
-            }
-            q.month = mo;
-            let mut c = SiftScopeCubeAccC::default();
-            let got = if stored {
-                let mut h = false;
-                crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
-                    sc.meta(),
-                    root_ref,
-                    q.month,
-                    SiftScopeNeedMaskC::default(),
-                    &mut c,
-                    &mut h,
-                )?;
-                h
-            } else {
-                let mut exact = false;
-                key_cube(sc, key, &q, &mut c, &mut exact)?
-            };
-            if got {
-                in_months = in_months.wrapping_add(c.row_count);
-                scube_free(&mut c);
-            }
-        }
-        Ok(in_months == all)
+    let Some(root_ref) = root else {
+        return Ok(false);
+    };
+    if stored && !sc.changed().is_empty() {
+        return Ok(false);
     }
+    let m = sc.meta();
+    let dual_unfiltered =
+        !stored && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && (m.hdr.flags & SIFT_SMETA_NULL_FILTERED) == 0;
+    if sc.changed().is_empty() && (root_ref.flags & SIFT_L2_NULL_TIME_KNOWN) != 0 {
+        if (root_ref.flags & SIFT_L2_HAS_NULL_TIME) != 0 || sc.added_null_time(key)? {
+            return Ok(false);
+        }
+        if !dual_unfiltered || m.excl.len() == 0 || excl_time_never_null(sc, root)? {
+            return Ok(true);
+        }
+    }
+    if stored && sc.has_added() {
+        return Ok(false);
+    }
+    let mut q = CSiftScopeQueryNeeds {
+        month: SIFT_SCOPE_NO_MONTH,
+        has_need: true,
+        need: sc.need(),
+        unfiltered_excl: !stored && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
+        ..CSiftScopeQueryNeeds::default()
+    };
+    let all = if stored {
+        root_ref.row_count
+    } else {
+        let (mut c, mut exact) = (SiftScopeCubeAccC::default(), false);
+        if !key_cube(sc, key, &q, &mut c, &mut exact)? {
+            return Ok(exact);
+        }
+        let rc = c.row_count;
+        scube_free(&mut c);
+        rc
+    };
+    let months = scope_months_live_vec(sc.meta(), root_ref, sc.entity())?;
+    let mut in_months = 0u64;
+    for mo in months {
+        if in_months >= all {
+            break;
+        }
+        q.month = mo;
+        let mut c = SiftScopeCubeAccC::default();
+        let got = if stored {
+            let mut h = false;
+            crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
+                sc.meta(),
+                root_ref,
+                q.month,
+                SiftScopeNeedMaskC::default(),
+                &mut c,
+                &mut h,
+            )?;
+            h
+        } else {
+            let mut exact = false;
+            key_cube(sc, key, &q, &mut c, &mut exact)?
+        };
+        if got {
+            in_months = in_months.wrapping_add(c.row_count);
+            scube_free(&mut c);
+        }
+    }
+    Ok(in_months == all)
 }
 
 fn topn_collect_key(

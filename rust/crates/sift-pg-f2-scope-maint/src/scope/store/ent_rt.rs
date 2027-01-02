@@ -142,7 +142,7 @@ impl RowSel<'_> {
     ) -> (*const T, *const u8) {
         use crate::f2::scope::store::common::host_palloc;
         let cap = self.n.max(1) as usize;
-        unsafe {
+        {
             crate::pg_result_val(None, || {
                 let values = host_palloc(cap * size_of::<T>(), false)?.cast::<T>();
                 let nulls = host_palloc(cap, false)?.cast::<bool>();

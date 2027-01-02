@@ -104,7 +104,7 @@ unsafe extern "C" fn init_segment<T: Segment>(at: *mut c_void, _arg: *mut c_void
 /// The segment of `T`, made if it is new. It stays mapped until the process ends.
 pub(crate) fn segment<T: Segment>(name: &CStr) -> Result<Option<NonNull<T>>, SiftError> {
     // SAFETY: the registry calls `init_segment` once, before any other process can map the segment.
-    let at = unsafe { dsm_try(name, T::bytes() + LINE, init_segment::<T>) }?;
+    let at = dsm_try(name, T::bytes() + LINE, init_segment::<T>)?;
     Ok(NonNull::new(aligned(at.cast()).cast()))
 }
 

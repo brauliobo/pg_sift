@@ -220,7 +220,7 @@ pub(crate) enum FindPreflight<'a> {
     Search(CSiftLikeNeedle, &'a [u8], &'a [u8]),
 }
 #[inline(always)]
-pub(crate) unsafe fn like_find_preflight<'a>(nd: Option<&'a CSiftLikeNeedle>, hay: &'a [u8]) -> FindPreflight<'a> {
+pub(crate) fn like_find_preflight<'a>(nd: Option<&'a CSiftLikeNeedle>, hay: &'a [u8]) -> FindPreflight<'a> {
     let Some(n) = nd else { return FindPreflight::Done(-1) };
     if n.is_empty() {
         return FindPreflight::Done(0);

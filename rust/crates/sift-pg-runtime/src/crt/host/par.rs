@@ -74,7 +74,7 @@ pub(crate) use crate::crt::host::leaf::q_sql::par_colz_init as sift_par_host_col
 pub(crate) fn sift_par_host_should_cancel() -> bool {
     q_sql::par_should_cancel() != 0
 }
-pub(crate) unsafe fn sift_par_host_check_interrupts(err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_par_host_check_interrupts(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_r3_host_check_interrupts(err) }
 }
 /// Blocks every signal but the faults for the threads to be started, and keeps the mask of before in `saved`.

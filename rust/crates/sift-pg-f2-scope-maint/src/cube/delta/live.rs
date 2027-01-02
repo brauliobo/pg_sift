@@ -6,64 +6,62 @@ pub(in crate::cube) fn sift_rs_f2a_scope_node_gross_cube(
     q: &SiftScopeQueryNeedsC,
     out: &mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let (mr, nr, qr) = (m, &*n, &*q);
-        let mut have = false;
-        sift_f2a_scope_node_cube_needs(m, n, qr.month, qr.distinct, qr.dim_bins, out, &mut have)?;
-        if qr.unfiltered_excl && (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && nr.excl_len > 0 {
-            let eoff = if (nr.flags & SIFT_L1_REL_OFF) != 0 {
-                let base = sift_rs_f2a_scope_l1_base(m, nr).inspect_err(|_| {
-                    if have {
-                        crate::f2::cube::cube::scube_free_inner(out);
-                    }
-                })?;
-                base + u64::from(nr.excl_off)
-            } else {
-                u64::from(nr.excl_off)
-            };
-            if mr.l1.get().fits(eoff, u64::from(nr.excl_len)) {
-                let bytes = mr.l1.get().view(eoff, u64::from(nr.excl_len)).inspect_err(|_| {
-                    if have {
-                        crate::f2::cube::cube::scube_free_inner(out);
-                    }
-                })?;
-                let mut ea = SiftScopeCubeAccC::default();
-                let mut em = SiftScopeMonthTableC::default();
-                let mut ed = SiftScopeDayTableC::default();
-                let mut ok = false;
-                let st = sift_rs_f2a_l1_excl_read(&bytes, &mut ea, &mut em, &mut ed, &mut ok);
-                drop(bytes);
-                if !st.is_ok() {
-                    if have {
-                        crate::f2::cube::cube::scube_free_inner(out);
-                    }
-                    return st.map(|()| false);
+    let (mr, nr, qr) = (m, &*n, &*q);
+    let mut have = false;
+    sift_f2a_scope_node_cube_needs(m, n, qr.month, qr.distinct, qr.dim_bins, out, &mut have)?;
+    if qr.unfiltered_excl && (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && nr.excl_len > 0 {
+        let eoff = if (nr.flags & SIFT_L1_REL_OFF) != 0 {
+            let base = sift_rs_f2a_scope_l1_base(m, nr).inspect_err(|_| {
+                if have {
+                    crate::f2::cube::cube::scube_free_inner(out);
                 }
-                if ok {
-                    let ex = if qr.month == SIFT_SCOPE_NO_MONTH { Some(&ea) } else { sift_smonth_find(&em, qr.month) };
-                    let mut mst: Result<(), sift_host::SiftError> = Ok(());
-                    if let Some(ex) = ex.filter(|e| e.row_count > 0) {
-                        if have {
-                            mst = scube_merge_inner(&mut *out, ex);
-                        } else {
-                            mst = sift_scube_copy(ex).map(|copy| *out = copy);
-                            have = true;
-                        }
+            })?;
+            base + u64::from(nr.excl_off)
+        } else {
+            u64::from(nr.excl_off)
+        };
+        if mr.l1.get().fits(eoff, u64::from(nr.excl_len)) {
+            let bytes = mr.l1.get().view(eoff, u64::from(nr.excl_len)).inspect_err(|_| {
+                if have {
+                    crate::f2::cube::cube::scube_free_inner(out);
+                }
+            })?;
+            let mut ea = SiftScopeCubeAccC::default();
+            let mut em = SiftScopeMonthTableC::default();
+            let mut ed = SiftScopeDayTableC::default();
+            let mut ok = false;
+            let st = sift_rs_f2a_l1_excl_read(&bytes, &mut ea, &mut em, &mut ed, &mut ok);
+            drop(bytes);
+            if !st.is_ok() {
+                if have {
+                    crate::f2::cube::cube::scube_free_inner(out);
+                }
+                return st.map(|()| false);
+            }
+            if ok {
+                let ex = if qr.month == SIFT_SCOPE_NO_MONTH { Some(&ea) } else { sift_smonth_find(&em, qr.month) };
+                let mut mst: Result<(), sift_host::SiftError> = Ok(());
+                if let Some(ex) = ex.filter(|e| e.row_count > 0) {
+                    if have {
+                        mst = scube_merge_inner(&mut *out, ex);
+                    } else {
+                        mst = sift_scube_copy(ex).map(|copy| *out = copy);
+                        have = true;
                     }
-                    crate::f2::cube::cube::scube_free_inner(&mut ea);
-                    sift_smonth_free(&mut em);
-                    sift_sday_free(&mut ed);
-                    if !mst.is_ok() {
-                        if have {
-                            crate::f2::cube::cube::scube_free_inner(out);
-                        }
-                        return mst.map(|()| false);
+                }
+                crate::f2::cube::cube::scube_free_inner(&mut ea);
+                sift_smonth_free(&mut em);
+                sift_sday_free(&mut ed);
+                if !mst.is_ok() {
+                    if have {
+                        crate::f2::cube::cube::scube_free_inner(out);
                     }
+                    return mst.map(|()| false);
                 }
             }
         }
-        Ok(have)
     }
+    Ok(have)
 }
 pub fn sift_rs_f2a_scope_key_gross_cube(
     m: &SiftScopeMetaC,

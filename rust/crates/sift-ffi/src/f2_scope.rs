@@ -147,7 +147,7 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_rs_r3_cache_adopt_in: sift_pg_runtime::crt::cachebudget_ops::sift_rs_r3_cache_adopt_in,
     sift_rs_r3_cache_commit: sift_pg_runtime::crt::cachebudget_evict::sift_rs_r3_cache_commit,
     sift_rs_r3_cache_room: sift_pg_runtime::crt::cachebudget_evict::sift_rs_r3_cache_room,
-    sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| unsafe {
+    sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| {
         sift_pg_runtime::crt::memtrack::sift_rs_r3_mem_init(sift_pg_runtime::crt::memtrack::SiftRsR3MemInitArgs {
             t,
             name,

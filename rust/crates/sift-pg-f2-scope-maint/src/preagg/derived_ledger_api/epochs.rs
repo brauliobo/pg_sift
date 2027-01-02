@@ -475,19 +475,17 @@ pub(crate) fn sift_derived_ledger_write_below(
     parts: &mut UncommittedGuard,
     below: u32,
 ) {
-    unsafe {
-        let mut reuse_syn = false;
-        if let Some(prev) = previous
-            && ledger.n == prev.n
-            && ledger.n > 0
-            && ledger.header.link_mode == prev.header.link_mode
-            && ledger.header.total_linked_rows == prev.header.total_linked_rows
-            && ledger.header.total_derived_bytes == prev.header.total_derived_bytes
-        {
-            reuse_syn = crate::pg_result_val(Some(index), || ledgers_equal(ledger, prev, true));
-        }
-        sift_host_derived_ledger_write_below_pg(index, ledger, previous, parts, below, reuse_syn);
+    let mut reuse_syn = false;
+    if let Some(prev) = previous
+        && ledger.n == prev.n
+        && ledger.n > 0
+        && ledger.header.link_mode == prev.header.link_mode
+        && ledger.header.total_linked_rows == prev.header.total_linked_rows
+        && ledger.header.total_derived_bytes == prev.header.total_derived_bytes
+    {
+        reuse_syn = crate::pg_result_val(Some(index), || ledgers_equal(ledger, prev, true));
     }
+    sift_host_derived_ledger_write_below_pg(index, ledger, previous, parts, below, reuse_syn);
 }
 pub unsafe extern "C" fn sift_derived_ledger_write(
     index: *mut sift_abi::HostRel,

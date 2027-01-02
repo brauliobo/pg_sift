@@ -424,10 +424,10 @@ pub fn sift_maint_busy(max_active: c_int) -> bool {
 }
 pub unsafe extern "C" fn sift_maint_worker_connect(main_arg: usize, errctx: *mut c_void) -> u32 {
     let oid = main_arg as u32;
-    if let Some(ctx) =
-        unsafe { errctx.cast::<core::mem::MaybeUninit<sift_pg_sys::pg::ErrorContextCallback>>().as_mut() }
-    {
-        unsafe { sift_maint_context(ctx, oid) };
+    unsafe {
+        if let Some(ctx) = errctx.cast::<core::mem::MaybeUninit<sift_pg_sys::pg::ErrorContextCallback>>().as_mut() {
+            sift_maint_context(ctx, oid);
+        }
     }
     oid
 }

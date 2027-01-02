@@ -174,7 +174,7 @@ pub(crate) fn range_bounds(
     hi: &mut i64,
     served: &mut bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         if !has_lo || hi_max {
             let mut all = SiftScopeCubeAccC::default();
             let aq = CSiftScopeQueryNeeds {
@@ -380,6 +380,8 @@ pub fn added_rank(
 ) -> Result<bool, SiftError> {
     let Some(mut cube) = sc.entity().added_cube(key, SPAN_ALL)? else { return Ok(false) };
     // SAFETY: the read above filled the cube.
-    unsafe { sift_scube_free(&mut cube) };
+    {
+        sift_scube_free(&mut cube)
+    };
     Ok(ring != 0 || missing > 0 || last_time.is_none_or(|last| cube.has_time && cube.time_max >= last))
 }

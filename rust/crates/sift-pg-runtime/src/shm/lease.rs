@@ -570,7 +570,7 @@ pub fn sift_lease_page_room(loc: &RelFileLocator) -> Result<Option<bool>, SiftEr
         return Ok(None);
     };
     // SAFETY: the callback ignores its arguments.
-    unsafe { before_exit(lease_fill_exit_cb, 0)? };
+    before_exit(lease_fill_exit_cb, 0)?;
     let pool = &lease.slot.pool;
     if pool.word().mask() != 0 || !pool.change_filling(0, lease.filling()) {
         return Ok(None);

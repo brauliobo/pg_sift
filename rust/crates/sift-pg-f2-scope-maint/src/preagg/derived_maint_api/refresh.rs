@@ -487,6 +487,6 @@ pub(super) fn l1_parts_current_cb(
     if ledger.header.derived_state != SIFT_DERIVED_READY {
         return false;
     }
-    let prev_gens = unsafe { crate::pg_result_val(Some(index), || ledger.source_count()) };
+    let prev_gens = crate::pg_result_val(Some(index), || ledger.source_count());
     sift_host_derived_l1_parts_current_pg(heap, index, base, ops, ledger, plan, sync_stamps, unchanged, prev_gens)
 }

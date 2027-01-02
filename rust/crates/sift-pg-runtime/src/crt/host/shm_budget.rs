@@ -116,7 +116,7 @@ fn register_exit_cb(
 ///
 /// # Safety
 /// `func` must be callable with `arg` until the process ends.
-pub(crate) unsafe fn before_exit(func: PgOnExitCb, arg: usize) -> Result<(), sift_host::SiftError> {
+pub(crate) fn before_exit(func: PgOnExitCb, arg: usize) -> Result<(), sift_host::SiftError> {
     register_exit_cb(|s| (&mut s.before_cbs, &mut s.nbefore), func, arg)
         .then_some(())
         .ok_or_else(|| sift_host::SiftError::invariant("sift: too many shared memory exit callbacks"))

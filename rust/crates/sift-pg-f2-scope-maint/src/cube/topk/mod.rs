@@ -106,7 +106,7 @@ pub fn sift_ring_start(r: &SiftScopeL2RootC, ring: u32, wide: bool) -> u32 {
     n * topk_entry_size(wide)
 }
 pub use self::sift_ring_start as sift_rings_bytes;
-pub unsafe fn sift_rs_f2a_rings_write(
+pub fn sift_rs_f2a_rings_write(
     rings: &[SiftTopKHeapC],
     mut partial: u32,
     wide: bool,
@@ -145,7 +145,7 @@ pub unsafe fn sift_rs_f2a_rings_write(
     rr.flags |= SIFT_L2_HAS_TOPK | if (partial & 1) != 0 { SIFT_L2_TOPK_PARTIAL } else { 0 };
     Ok(())
 }
-pub unsafe fn sift_rings_excl_masks(rings: &[SiftTopKHeapC]) -> [u64; SIFT_SCOPE_TOPK_RINGS_CAP] {
+pub fn sift_rings_excl_masks(rings: &[SiftTopKHeapC]) -> [u64; SIFT_SCOPE_TOPK_RINGS_CAP] {
     core::array::from_fn(|i| rings.get(i).map_or(0, |ring| sift_topk_excl_mask(ring)))
 }
 pub(crate) trait TimeEntry {

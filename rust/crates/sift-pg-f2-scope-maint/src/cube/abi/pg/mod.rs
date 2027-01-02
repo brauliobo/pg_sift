@@ -244,7 +244,7 @@ impl KeyIdxTab {
         let cap = init_cap.next_power_of_two().max(64);
         let bytes = (cap as usize) * size_of::<KeyIdxSlot>();
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-        let mem = unsafe { palloc(bytes, true) }.cast::<KeyIdxSlot>();
+        let mem = palloc(bytes, true).cast::<KeyIdxSlot>();
         drop(_mcxt);
         if mem.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "key_index palloc failed"));

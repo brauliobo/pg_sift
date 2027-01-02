@@ -450,7 +450,7 @@ pub fn sift_rs_f2a_dayblock_unpack_to_table(
 ) -> Result<bool, SiftError> {
     day_walk_inner(bytes, entry, &mut DayDestination::Table(dst))
 }
-pub unsafe fn sift_scube_flatten_leaves(a: &mut SiftScopeCubeAccC) {
+pub fn sift_scube_flatten_leaves(a: &mut SiftScopeCubeAccC) {
     let ar = &mut *a;
     if ar.shape.ndims == 0 && ar.shape.nrollups == 0 && ar.shape.ndsets == 0 {
         return;

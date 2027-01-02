@@ -192,7 +192,7 @@ pub fn sift_rs_f2a_scube_sub_tracked(
         Ok(())
     }
 }
-pub unsafe fn sift_scube_group(a: &SiftScopeCubeAccC, dim: u32, key: i64) -> *const c_char {
+pub fn sift_scube_group(a: &SiftScopeCubeAccC, dim: u32, key: i64) -> *const c_char {
     unsafe {
         let sh = ptr::addr_of!((&*a).shape);
         let d_ptr = dim_at(&*a, dim);
@@ -284,7 +284,7 @@ impl SiftScopeMonthTableC {
         Some(unsafe { &mut (*self.e.add(at)).cube })
     }
 }
-pub unsafe fn sift_smonth_find(t: &SiftScopeMonthTableC, month_id: i32) -> Option<&SiftScopeCubeAccC> {
+pub fn sift_smonth_find(t: &SiftScopeMonthTableC, month_id: i32) -> Option<&SiftScopeCubeAccC> {
     let at = t.locate(month_id).ok()?;
     Some(unsafe { &(*t.e.add(at)).cube })
 }
@@ -345,15 +345,13 @@ pub fn sift_rs_f2a_smonth_merge_cube(
     month_id: i32,
     src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let c = smonth_get_inner(&mut *t, month_id, shape)?;
-        let before = sift_scube_bytes(&*c);
-        scube_merge_inner(&mut *c, src)?;
-        let after = sift_scube_bytes(&*c);
-        let t = &mut *t;
-        t.bytes = t.bytes.wrapping_add(after.wrapping_sub(before));
-        Ok(())
-    }
+    let c = smonth_get_inner(&mut *t, month_id, shape)?;
+    let before = sift_scube_bytes(&*c);
+    scube_merge_inner(&mut *c, src)?;
+    let after = sift_scube_bytes(&*c);
+    let t = &mut *t;
+    t.bytes = t.bytes.wrapping_add(after.wrapping_sub(before));
+    Ok(())
 }
 pub(in crate::cube) fn sift_rs_f2a_smonth_merge(
     dst: &mut SiftScopeMonthTableC,

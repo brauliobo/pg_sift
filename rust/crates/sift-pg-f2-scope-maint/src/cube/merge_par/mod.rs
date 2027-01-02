@@ -286,7 +286,7 @@ pub(crate) fn sift_scope_par_merge_set_handoff(plan: &mut SiftScopeParMergePlanC
     sift_f2a_par_plan_spin_init(pr);
     pr.pool_nslots = nslots;
 }
-unsafe fn merge_members(
+fn merge_members(
     job: &SiftScopeMergeJobC,
     plan: &SiftScopeParMergePlanC,
     range: u32,

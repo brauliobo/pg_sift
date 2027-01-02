@@ -268,7 +268,7 @@ impl SpmIterState<'_> {
         }
     }
 }
-pub(crate) unsafe fn spm_iter_open<'a>(
+pub(crate) fn spm_iter_open<'a>(
     pm: &'a SiftScopePairMapC,
     start_member: Option<i64>,
 ) -> Result<PairIter<'a>, SiftError> {

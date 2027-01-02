@@ -154,12 +154,7 @@ fn note_held(_entry: &'static DsmDirEnt) {
 ///
 /// # Safety
 /// `init` must make a valid table from `size` zeroed bytes.
-pub(crate) unsafe fn open(
-    name: &CStr,
-    size: usize,
-    init: SiftDsmInitFn,
-    how: DsmOpen,
-) -> Result<*mut c_void, SiftError> {
+pub(crate) fn open(name: &CStr, size: usize, init: SiftDsmInitFn, how: DsmOpen) -> Result<*mut c_void, SiftError> {
     let Some(directory) = directory()? else { return Ok(ptr::null_mut()) };
     let build = host::code_id();
     let (key, build) = (name.to_bytes(), build.to_bytes());
@@ -210,7 +205,7 @@ pub(crate) unsafe fn open(
 ///
 /// # Safety
 /// Nothing in this process may use the table any more.
-pub(crate) unsafe fn unmap(name: &CStr, size: usize) -> Result<(), SiftError> {
+pub(crate) fn unmap(name: &CStr, size: usize) -> Result<(), SiftError> {
     let Some(directory) = directory()? else { return Ok(()) };
     let limit = host::shared_tables_limit().min(DSM_DIR_ENTRIES);
     let _held = AddinLock::exclusive();

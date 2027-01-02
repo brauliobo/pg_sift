@@ -95,11 +95,9 @@ fn bitmap<'a>(cx: McxtRef<'a>) -> Result<&'a [core::cell::Cell<u64>; SIFT_VEC_WO
     unsafe { Ok(&*pg_alloc(Some(cx), size_of::<[u64; SIFT_VEC_WORDS]>(), SIFT_VEC_ALIGN, true)?.as_mut_ptr().cast()) }
 }
 fn alloc_column<'a>(sp: &mut SiftF1SrcC<'a>, cx: McxtRef<'a>, i: usize, width: usize) -> Result<(), SiftError> {
-    unsafe {
-        let data = pg_alloc(Some(cx), (SIFT_VEC_LEN + SIFT_VEC_PAD) * width, SIFT_VEC_ALIGN, true)?;
-        sp.bind_column(i, core::ptr::NonNull::from(data).cast(), bitmap(cx)?, bitmap(cx)?);
-        Ok(())
-    }
+    let data = pg_alloc(Some(cx), (SIFT_VEC_LEN + SIFT_VEC_PAD) * width, SIFT_VEC_ALIGN, true)?;
+    sp.bind_column(i, core::ptr::NonNull::from(data).cast(), bitmap(cx)?, bitmap(cx)?);
+    Ok(())
 }
 fn input_leaf(lay: &SiftSrcLayoutC, indexoid: u32, att: c_int, cls: c_int) -> Result<&SiftSrcLeafC, SiftError> {
     if let Some((_, leaf)) = indexed_leaf(lay, att, cls as u32 == SAGG_C_DATUM) {

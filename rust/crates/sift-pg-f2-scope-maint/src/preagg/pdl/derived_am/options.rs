@@ -42,7 +42,7 @@ pub extern "C" fn sift_derived_register_options() -> u32 {
     })
 }
 pub(crate) fn sift_derived_ops(index: Option<&sift_abi::HostRel>) -> &'static CDerivedOps {
-    unsafe { crate::pg_result_val(index, || derived_ops_rs(index)) }
+    crate::pg_result_val(index, || derived_ops_rs(index))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_part_id(index: *mut sift_abi::HostRel) -> u32 {

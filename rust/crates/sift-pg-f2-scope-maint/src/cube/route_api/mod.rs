@@ -18,7 +18,7 @@ pub(crate) fn rs_void(f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
     unsafe { pg_global::result(f) };
 }
 #[inline]
-pub(crate) unsafe fn rs_ret<T>(f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
+pub(crate) fn rs_ret<T>(f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
     let mut out = None;
     rs_void(|| f().map(|v| out = Some(v)));
     unsafe { out.unwrap_unchecked() }
@@ -32,7 +32,7 @@ pub(super) fn rs_out<T: Copy>(init: T, f: impl FnOnce(&mut T) -> Result<(), sift
 pub(crate) fn sift_scope_member_keys_exact(m: &SiftScopeMetaC) -> bool {
     rs_out(false, |o| sift_rs_f2a_scope_member_keys_exact(m, &mut *o))
 }
-pub(crate) unsafe fn sift_scope_member_pairmap(m: &SiftScopeMetaC) -> *mut SiftScopePairMapC {
+pub(crate) fn sift_scope_member_pairmap(m: &SiftScopeMetaC) -> *mut SiftScopePairMapC {
     unsafe {
         sift_f2a_phase_visit_pairmap();
         rs_out(ptr::null_mut(), |o| sift_rs_f2a_scope_member_pairmap(m, &mut *o))
@@ -67,7 +67,7 @@ pub(crate) fn sift_scope_topk_get(m: &SiftScopeMetaC, r: &SiftScopeL2RootC, out:
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) fn sift_scope_monthmap_nmonths(m: &SiftScopeMetaC, r: &SiftScopeL2RootC) -> u32 {
-    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_nmonths(m, r, &mut *o)) }
+    rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_nmonths(m, r, &mut *o))
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) fn sift_scope_monthmap_ngranules(m: &SiftScopeMetaC, r: &SiftScopeL2RootC) -> u32 {
@@ -80,7 +80,7 @@ pub(crate) fn sift_scope_monthmap_buckets(
     out: &mut [SiftScopeMonthBucketC],
     max: u32,
 ) -> u32 {
-    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_buckets(m, r, out, max, &mut *o)) }
+    rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_buckets(m, r, out, max, &mut *o))
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) fn sift_scope_monthmap_bucket_granules(

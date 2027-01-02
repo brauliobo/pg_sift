@@ -169,7 +169,7 @@ sift_pg_base::pg_backend_local! {
     static LEAD_STATE: RefCell<CombLead> = RefCell::new(CombLead::default());
 }
 #[inline]
-unsafe fn slot_at(a: &CCombArena, idx: u32) -> *mut CCombHdr {
+fn slot_at(a: &CCombArena, idx: u32) -> *mut CCombHdr {
     unsafe { a.slots.add((idx as usize) * a.stride).cast::<CCombHdr>() }
 }
 pub unsafe fn sift_comb_pool_init(pool: *mut CCombPool) {
@@ -359,7 +359,7 @@ pub(crate) fn sift_rs_comb_lead_exit() {
     LEAD_STATE.with(|cell| {
         let mut ld = cell.borrow_mut();
         let (arena, own) = (ld.arena, ld.own);
-        unsafe {
+        {
             if ld.n > 0 || ld.handoff >= 0 {
                 resolve(&arena, &mut ld, own);
             }

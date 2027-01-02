@@ -24,7 +24,7 @@ pub(crate) fn pg_scope_ent_month_info(sc: &ScopeHandle) -> EntMonthInfo {
 }
 
 pub(crate) fn pg_scope_dset_ids(cube: &SiftScopeCubeAccC, d: u32) -> &[i64] {
-    unsafe { scube_dset_ids(cube, d) }
+    scube_dset_ids(cube, d)
 }
 
 pub(crate) fn pg_scope_em_day_presence(

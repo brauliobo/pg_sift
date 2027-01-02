@@ -176,7 +176,7 @@ pub(crate) fn sift_pg_pck2_iter_diff_live(
     if oi.is_none() && old.hdr.nkeys != 0 {
         return Ok(());
     }
-    let mut ni = unsafe { crate::f2::cube::pair_ckpt::spm_iter_open(live, resumed.then_some(start_member))? };
+    let mut ni = crate::f2::cube::pair_ckpt::spm_iter_open(live, resumed.then_some(start_member))?;
     let (op, np) = crate::f2::cube::pair_ckpt::view::pair_iter_diff(oi.as_mut(), Some(&mut ni), on_change)?;
     *op_out = op;
     *np_out = np;

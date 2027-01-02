@@ -159,7 +159,7 @@ fn range_bounds(d: usize) -> Result<RangeBounds, SiftError> {
 /// `d` is an `inet` or `cidr` datum.
 fn network(d: usize) -> Result<(bool, i32, u64), SiftError> {
     let (mut is_v4, mut bits, mut prefix) = (true, 0i32, 0u64);
-    unsafe { sift_flip7_shape_inet_info(d, &mut is_v4, &mut bits, &mut prefix) }?;
+    sift_flip7_shape_inet_info(d, &mut is_v4, &mut bits, &mut prefix)?;
     Ok((is_v4, bits, prefix))
 }
 pub unsafe fn sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> bool {

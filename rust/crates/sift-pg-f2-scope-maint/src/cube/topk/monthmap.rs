@@ -158,7 +158,7 @@ pub(super) fn monthmap_nmonths_inner(
     }
     Ok(monthmap_implicit_months(m, r)?.len() as u32)
 }
-pub unsafe fn sift_rs_f2a_scope_monthmap_nmonths(
+pub fn sift_rs_f2a_scope_monthmap_nmonths(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     out: &mut u32,
@@ -218,7 +218,7 @@ pub(super) fn monthmap_buckets_inner(
         Ok(n)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_monthmap_buckets(
+pub fn sift_rs_f2a_scope_monthmap_buckets(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     out: &mut [SiftScopeMonthBucketC],

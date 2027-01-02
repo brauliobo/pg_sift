@@ -104,13 +104,13 @@ pub fn sift_f2a_spec_join_full_info(
     *legacy_f2_out = sp.legacy_f2;
 }
 #[inline]
-pub unsafe fn sift_f2a_mcxt_delete_release(cx: &HostMemCtx) {
+pub fn sift_f2a_mcxt_delete_release(cx: &HostMemCtx) {
     unsafe {
         sift_mem_delete_release(cx.as_ptr());
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_mcxt_reset_release(cx: &HostMemCtx) {
+pub fn sift_f2a_mcxt_reset_release(cx: &HostMemCtx) {
     unsafe {
         sift_mem_reset_release(cx.as_ptr());
     }
@@ -193,7 +193,7 @@ pub fn sift_f2a_par_plan_slot_release(plan: &mut SiftScopeParMergePlanC, slot: i
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_handoff_finish(
+pub fn sift_f2a_handoff_finish(
     hw: &mut crate::scope::store::spill_handoff::CSiftHandoffWriter,
     len_out: &mut SiftHandoffLenC,
 ) -> Result<(), sift_host::SiftError> {
@@ -226,9 +226,7 @@ pub unsafe fn sift_f2a_handoff_reader_open(
 }
 #[inline]
 pub(in crate::cube) fn sift_f2a_handoff_reader_close(hr: &mut crate::scope::store::spill_handoff::CSiftHandoffReader) {
-    unsafe {
-        crate::f2::scope::store::cow::api::sift_handoff_reader_close(&mut *hr);
-    }
+    unsafe { crate::f2::scope::store::cow::api::sift_handoff_reader_close(&mut *hr) };
 }
 pub(crate) use crate::scope::store::spill_handoff::sift_handoff_delete_file as sift_f2a_handoff_delete_file;
 #[inline]

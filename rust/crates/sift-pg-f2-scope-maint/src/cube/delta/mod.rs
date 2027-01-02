@@ -247,21 +247,19 @@ fn replace_granule(
     e: ScopeEntity<'_>,
     st_out: &mut SiftScopeDeltaStatsC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let shape = acc.shape;
-        let gross = granule_gross(m, r, gref, q, e, shape)?;
-        let live = rows_cube(m, r, gref, q, e, RowMode::Live, shape)?;
-        let mut work = CubeGuard::default();
-        work.0 = sift_scube_copy(acc)?;
-        let mut ok = false;
-        sift_rs_f2a_scope_cube_take_out(&mut work.0, &gross.0, q, &mut ok)?;
-        if ok {
-            scube_merge_inner(&mut work.0, &live.0)?;
-            core::mem::swap(acc, &mut work.0);
-        }
-        st_out.surgical += 1;
-        Ok(ok)
+    let shape = acc.shape;
+    let gross = granule_gross(m, r, gref, q, e, shape)?;
+    let live = rows_cube(m, r, gref, q, e, RowMode::Live, shape)?;
+    let mut work = CubeGuard::default();
+    work.0 = sift_scube_copy(acc)?;
+    let mut ok = false;
+    sift_rs_f2a_scope_cube_take_out(&mut work.0, &gross.0, q, &mut ok)?;
+    if ok {
+        scube_merge_inner(&mut work.0, &live.0)?;
+        core::mem::swap(acc, &mut work.0);
     }
+    st_out.surgical += 1;
+    Ok(ok)
 }
 fn apply_dead(
     acc: &mut SiftScopeCubeAccC,

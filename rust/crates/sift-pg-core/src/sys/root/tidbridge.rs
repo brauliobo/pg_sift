@@ -77,7 +77,7 @@ impl<'a> Slots<'a> {
         self.vals[i] = val;
     }
 }
-unsafe fn map_put(context: Option<&HostMemCtx>, m: &mut SiftTidBridgeMap, key: u32, val: u32) -> Result<(), SiftError> {
+fn map_put(context: Option<&HostMemCtx>, m: &mut SiftTidBridgeMap, key: u32, val: u32) -> Result<(), SiftError> {
     unsafe {
         if m.key.is_null() || ((m.n as u64) + 1) * 2 > (m.mask as u64) + 1 {
             let old = *m;

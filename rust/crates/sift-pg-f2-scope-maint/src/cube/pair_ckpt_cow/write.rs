@@ -176,7 +176,7 @@ pub fn sift_rs_f2a_cow_materialize(
         sift_rs_f2a_pck2_pairmap(pool.section())
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: ptr::NonNull<CowOverlayState>) {
+pub(crate) fn sift_rs_f2a_cow_close(arg: ptr::NonNull<CowOverlayState>) {
     unsafe {
         sift_pg_base::pg::externs::sift_rs_owned_drop(arg.as_ref().owner);
     }

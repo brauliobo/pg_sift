@@ -361,7 +361,7 @@ pub extern "C" fn sift_kll_merge(dst: Option<&mut SiftKll>, src: Option<&SiftKll
         kll_compress(d);
     }
 }
-pub unsafe fn sift_kll_merge_wire(dst: Option<&mut SiftKll>, blob: &[u8]) -> bool {
+pub fn sift_kll_merge_wire(dst: Option<&mut SiftKll>, blob: &[u8]) -> bool {
     let (Some(dst), Ok(len)) = (dst, u32::try_from(blob.len())) else { return false };
     let mut tmp = core::mem::MaybeUninit::<SiftKll>::uninit();
     unsafe {

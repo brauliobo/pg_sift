@@ -192,5 +192,5 @@ pub fn sift_scope_rmask_members(
     changes: Option<(&[i64], &crate::cube::abi::SiftScopeGranSourceC)>,
     out: &mut SiftScopeReadMaskC,
 ) {
-    unsafe { rs_void(|| crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members(m, keys, changes, out)) };
+    rs_void(|| crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members(m, keys, changes, out));
 }

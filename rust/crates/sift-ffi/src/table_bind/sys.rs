@@ -67,7 +67,7 @@ pub(super) static TABLE: SysHost = SysHost {
     sift_rel_label: crate::sys::crt::entry_pg_ops_ext::sift_rel_label,
     sift_rs_r3_cache_create_context: crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_create_context,
     sift_rs_r3_horizon_read_guard: crate::sys::crt::horizon::sift_rs_r3_horizon_read_guard,
-    sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| unsafe {
+    sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| {
         crate::sys::crt::memtrack::sift_rs_r3_mem_init(crate::sys::crt::memtrack::SiftRsR3MemInitArgs {
             t: t.cast(),
             name,

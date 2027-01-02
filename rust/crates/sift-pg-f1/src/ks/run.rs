@@ -189,7 +189,7 @@ pub struct SiftRsKsWordCodesArgs<'a> {
     pub room_out: *mut bool,
     pub err: *mut SiftErrBuf,
 }
-pub unsafe fn sift_rs_ks_word_codes(
+pub fn sift_rs_ks_word_codes(
     SiftRsKsWordCodesArgs {
         ks_ptr,
         words,

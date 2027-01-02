@@ -240,8 +240,7 @@ impl<'a> SiftF1SrcC<'a> {
     }
     pub(crate) fn allocate_doc_exprs(&mut self) -> Result<(), sift_host::SiftError> {
         let bytes = self.layout().natts as usize * size_of::<Option<NonNull<sift_pg_base::sys::pg::ExprState>>>();
-        self.doc_expr =
-            NonNull::new(unsafe { crate::root::pg_callbacks::palloc_cur(bytes, true)? }.as_mut_ptr().cast());
+        self.doc_expr = NonNull::new(crate::root::pg_callbacks::palloc_cur(bytes, true)?.as_mut_ptr().cast());
         Ok(())
     }
     pub(crate) fn doc_exprs(&mut self) -> Result<&mut [Option<NonNull<sift_pg_base::sys::pg::ExprState>>], SiftError> {

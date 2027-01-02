@@ -11,7 +11,7 @@ pub(in crate::cube) fn dset_fold(
     }
     Ok(())
 }
-pub unsafe fn sift_scube_copy(src: &SiftScopeCubeAccC) -> Result<SiftScopeCubeAccC, SiftError> {
+pub fn sift_scube_copy(src: &SiftScopeCubeAccC) -> Result<SiftScopeCubeAccC, SiftError> {
     sift_scube_sort(src);
     let mut copy = SiftScopeCubeAccC {
         leaf: ptr::null_mut(),
@@ -50,7 +50,7 @@ fn copy_tables(dr: &mut SiftScopeCubeAccC, sr: &SiftScopeCubeAccC) -> Result<(),
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_scube_bytes(a: &SiftScopeCubeAccC) -> usize {
+pub(crate) fn sift_scube_bytes(a: &SiftScopeCubeAccC) -> usize {
     unsafe {
         let ar = &*a;
         let live_leaves = (u32::from(ar.shape.nmeas) - mm_popcount(ar.null_leaves)) as usize;
@@ -68,14 +68,14 @@ pub(crate) unsafe fn sift_scube_bytes(a: &SiftScopeCubeAccC) -> usize {
         n
     }
 }
-pub unsafe fn sift_scube_dset_ids(a: &SiftScopeCubeAccC, d: u32) -> &[i64] {
+pub fn sift_scube_dset_ids(a: &SiftScopeCubeAccC, d: u32) -> &[i64] {
     match unsafe { a.dset[d as usize].as_mut() } {
         Some(set) => set.normalized(),
         None => &[],
     }
 }
 pub fn sift_scube_distinct(a: &SiftScopeCubeAccC, d: u32) -> u32 {
-    unsafe { sift_scube_dset_ids(a, d) }.len() as u32
+    sift_scube_dset_ids(a, d).len() as u32
 }
 #[inline(always)]
 pub(crate) fn dim_note_row(
@@ -221,30 +221,28 @@ pub(super) fn scube_align<'a>(
     src: &'a SiftScopeCubeAccC,
     tmp: &'a mut CubeGuard,
 ) -> Result<&'a SiftScopeCubeAccC, SiftError> {
-    unsafe {
-        let widen_src = src.shape.nmeas < dst.shape.nmeas;
-        if dst.shape.nmeas < src.shape.nmeas {
-            crate::cube::dim::scube_widen_inner(dst, &src.shape)?;
-        }
-        let aligned = if widen_src {
-            tmp.0 = sift_scube_copy(src)?;
-            crate::cube::dim::scube_widen_inner(&mut tmp.0, &dst.shape)?;
-            &tmp.0
-        } else {
-            src
-        };
-        if dst.shape.dim_bins && (!aligned.shape.dim_bins || !mm_eq(dst.shape.bin_meas, aligned.shape.bin_meas)) {
-            sift_scube_drop_dim_bins(dst)?;
-        }
-        if !dst.shape.dim_bins && aligned.shape.dim_bins {
-            if !widen_src {
-                tmp.0 = sift_scube_copy(src)?;
-            }
-            sift_scube_drop_dim_bins(&mut tmp.0)?;
-            return Ok(&tmp.0);
-        }
-        Ok(if widen_src { &tmp.0 } else { src })
+    let widen_src = src.shape.nmeas < dst.shape.nmeas;
+    if dst.shape.nmeas < src.shape.nmeas {
+        crate::cube::dim::scube_widen_inner(dst, &src.shape)?;
     }
+    let aligned = if widen_src {
+        tmp.0 = sift_scube_copy(src)?;
+        crate::cube::dim::scube_widen_inner(&mut tmp.0, &dst.shape)?;
+        &tmp.0
+    } else {
+        src
+    };
+    if dst.shape.dim_bins && (!aligned.shape.dim_bins || !mm_eq(dst.shape.bin_meas, aligned.shape.bin_meas)) {
+        sift_scube_drop_dim_bins(dst)?;
+    }
+    if !dst.shape.dim_bins && aligned.shape.dim_bins {
+        if !widen_src {
+            tmp.0 = sift_scube_copy(src)?;
+        }
+        sift_scube_drop_dim_bins(&mut tmp.0)?;
+        return Ok(&tmp.0);
+    }
+    Ok(if widen_src { &tmp.0 } else { src })
 }
 pub(crate) unsafe fn rec_agg_ptrs(
     shape: &SiftScopeShapeC,
@@ -451,7 +449,7 @@ pub(crate) fn scube_merge_inner(
     dr.partial |= sr.partial;
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_scube_merge(
+pub fn sift_rs_f2a_scube_merge(
     dst: &mut SiftScopeCubeAccC,
     src_in: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {

@@ -179,7 +179,7 @@ fn init_pool(
     mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::cube::pool::sift_scpool_init(p, mcxt, limit) }?;
+    crate::cube::pool::sift_scpool_init(p, mcxt, limit)?;
     *flag = true;
     Ok(())
 }
@@ -240,10 +240,7 @@ fn stream_share_room(s: &mut SiftEmitStreamState) {
         }
     }
 }
-pub unsafe fn sift_emit_stream_set_budget(
-    st: &mut SiftEmitStreamState,
-    budget: core::ptr::NonNull<SiftScopePoolBudgetC>,
-) {
+pub fn sift_emit_stream_set_budget(st: &mut SiftEmitStreamState, budget: core::ptr::NonNull<SiftScopePoolBudgetC>) {
     unsafe {
         let s = &mut *st;
         s.pool_budget = budget.as_ptr();

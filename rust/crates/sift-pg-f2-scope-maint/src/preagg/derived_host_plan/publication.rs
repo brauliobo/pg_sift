@@ -149,13 +149,9 @@ pub(crate) fn sift_host_derived_scope_post_publish(
 }
 #[inline]
 pub(crate) fn sift_host_derived_scope_needs_repack(index: &sift_abi::HostRel, build: &SiftDerivedBuild<'_>) -> bool {
-    unsafe {
-        (*build)
-            .ledger
-            .records
-            .first()
-            .is_some_and(|root| crate::f2::scope::store::cow::api::sift_scope_cow_needs_repack(index, &root.part))
-    }
+    (*build).ledger.records.first().is_some_and(|root| unsafe {
+        crate::f2::scope::store::cow::api::sift_scope_cow_needs_repack(index, &root.part)
+    })
 }
 #[inline]
 pub(crate) fn sift_host_derived_is_preagg_global(index: &sift_abi::HostRel) -> bool {

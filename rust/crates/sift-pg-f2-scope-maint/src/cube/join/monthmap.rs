@@ -341,14 +341,14 @@ fn map_months(
         return st;
     }
     let mut nb = 0u32;
-    let st = unsafe { sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nb) };
+    let st = sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nb);
     if !st.is_ok() || nb == 0 {
         return st;
     }
     let mut bk = vec![SiftScopeMonthBucketC::default(); nb as usize];
     let mut ords = vec![0u32; map.len().max(1)];
     let mut got_nb = 0u32;
-    unsafe { sift_rs_f2a_scope_monthmap_buckets(m, &*r, &mut bk, nb, &mut got_nb) }?;
+    sift_rs_f2a_scope_monthmap_buckets(m, &*r, &mut bk, nb, &mut got_nb)?;
     for b in bk.iter().take(got_nb as usize) {
         let mut ng = 0u32;
         sift_rs_f2a_scope_monthmap_bucket_granules(m, &*r, &*b, &mut ords[..map.len()], &mut ng)?;

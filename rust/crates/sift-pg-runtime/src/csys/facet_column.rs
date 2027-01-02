@@ -19,7 +19,7 @@ use sift_pg_col::host::types::SiftColSchema;
 use sift_pg_sys::pg;
 
 /// The store of a relation, when a scan of one of its columns can look up the rows of a search.
-unsafe fn facet_ops(relation: u32, is_table: bool) -> Option<&'static CSiftStoreOps> {
+fn facet_ops(relation: u32, is_table: bool) -> Option<&'static CSiftStoreOps> {
     // SAFETY: the tables of a store are statics.
     unsafe {
         let ops = sift_store_ops_for_oid(relation, is_table).cast::<CSiftStoreOps>().as_ref()?;
@@ -37,7 +37,7 @@ unsafe fn holds_text(schema: *const SiftColSchema, leaf: c_int) -> bool {
 ///
 /// # Safety
 /// The table is open, `attribute` is one of its columns, and the call is one that may raise.
-pub unsafe fn sift_facet_column_of_table(table: &HostRel, attribute: i16, cx: McxtRef<'_>) -> Option<FacetStore> {
+pub fn sift_facet_column_of_table(table: &HostRel, attribute: i16, cx: McxtRef<'_>) -> Option<FacetStore> {
     // SAFETY: as the caller promises, and a schema that is there has an entry for each column.
     unsafe {
         let table = table.as_ptr();
@@ -64,7 +64,7 @@ pub unsafe fn sift_facet_column_of_table(table: &HostRel, attribute: i16, cx: Mc
 ///
 /// # Safety
 /// The index is open, and the call is one that may raise.
-pub unsafe fn sift_facet_column_of_index(index: &IndexRel, attribute: i16) -> Option<FacetStore> {
+pub fn sift_facet_column_of_index(index: &IndexRel, attribute: i16) -> Option<FacetStore> {
     let index = index.as_ptr();
     let relation = index.cast::<pg::RelationData>();
     // SAFETY: as the caller promises, and an index has a key and a first column for each attribute.
@@ -111,7 +111,7 @@ unsafe extern "C" fn visit_batch(visit: *mut c_void, batch: *const CSiftHybridBa
 ///
 /// # Safety
 /// `store` is a column of the open index, or of the table without one, and the call is one that may raise.
-pub unsafe fn sift_facet_scan_column(
+pub fn sift_facet_scan_column(
     table: &HostRel,
     index: Option<&IndexRel>,
     store: &FacetStore,

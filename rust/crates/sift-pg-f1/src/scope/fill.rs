@@ -318,7 +318,7 @@ pub struct SiftRsScopeFillBeginRelArgs {
     pub err: *mut SiftErrBuf,
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_rs_scope_fill_begin_rel(
+pub fn sift_rs_scope_fill_begin_rel(
     SiftRsScopeFillBeginRelArgs { mcxt, rel, btree, member, key, rows, out, err }: SiftRsScopeFillBeginRelArgs,
 ) -> SiftStatus {
     unsafe {

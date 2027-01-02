@@ -13,7 +13,7 @@ pub struct SiftShredDec {
     pub ex: c_long,
 }
 #[inline]
-unsafe fn to_shred_dec(d: &SiftShredDec) -> ShredDec<'_> {
+fn to_shred_dec(d: &SiftShredDec) -> ShredDec<'_> {
     unsafe {
         let exp = i64::from(d.ex);
         ShredDec {
@@ -49,8 +49,8 @@ pub unsafe extern "C" fn sift_shred_dec_parse(s: *const c_char, len: c_int, d: *
         true
     }
 }
-pub unsafe fn sift_shred_dec_integral(d: &SiftShredDec) -> Option<u64> {
-    unsafe { to_shred_dec(d) }.to_integral_mag()
+pub fn sift_shred_dec_integral(d: &SiftShredDec) -> Option<u64> {
+    to_shred_dec(d).to_integral_mag()
 }
 pub unsafe extern "C" fn sift_shred_dec_float(
     d: *const SiftShredDec,

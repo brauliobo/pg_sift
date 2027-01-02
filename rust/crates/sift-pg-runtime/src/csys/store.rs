@@ -123,7 +123,7 @@ pub(crate) fn store_of(relid: u32, is_table: bool) -> Result<Option<&'static CSt
     for store in (0..).map_while(store_at) {
         let Some(owns) = store.owns_rel else { continue };
         // SAFETY: a store names a function that takes any relation.
-        if unsafe { sift_store_host_call_owns_rel(owns, relid, is_table) }? {
+        if sift_store_host_call_owns_rel(owns, relid, is_table)? {
             return Ok(Some(store));
         }
     }
@@ -131,7 +131,7 @@ pub(crate) fn store_of(relid: u32, is_table: bool) -> Result<Option<&'static CSt
 }
 pub(crate) fn require_store_of(relid: u32, is_table: bool) -> Result<&'static CStoreOps, SiftError> {
     // SAFETY: the error reads the name of the relation from the catalog.
-    store_of(relid, is_table)?.ok_or_else(|| unsafe { sift_store_host_raise_no_owner(relid) })
+    store_of(relid, is_table)?.ok_or_else(|| sift_store_host_raise_no_owner(relid))
 }
 /// What two stores have in common: the operation of the first when the second has it too.
 trait Common {

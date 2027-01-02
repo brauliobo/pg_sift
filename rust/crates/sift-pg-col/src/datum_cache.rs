@@ -114,7 +114,7 @@ pub fn sift_flip7_dc_mem_allocated(cx: McxtRef<'_>) -> usize {
     crate::leaves::safe::mcxt_mem_allocated(cx)
 }
 
-pub unsafe fn sift_flip7_dc_pin_register(
+pub fn sift_flip7_dc_pin_register(
     mcxt: McxtRef<'_>,
     ent_id: u64,
     unpin_cb: unsafe extern "C" fn(u64),
@@ -294,7 +294,7 @@ pub fn sift_flip7_shape_range_deser(
     Ok(())
 }
 
-pub unsafe fn sift_flip7_shape_inet_info(
+pub fn sift_flip7_shape_inet_info(
     d: usize,
     is_v4: &mut bool,
     bits: &mut c_int,

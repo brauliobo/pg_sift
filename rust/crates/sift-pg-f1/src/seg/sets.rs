@@ -69,7 +69,7 @@ pub(crate) const SKETCHES: LeafPart = LeafPart {
     format: SIFT_COL_FORMAT_HLL,
     version: 7,
     slot: 12,
-    leaf_ok: |_, d| unsafe { sift_hll_leaf_ok(d) },
+    leaf_ok: |_, d| sift_hll_leaf_ok(d),
     kept: |state| &state.sketches,
 };
 pub(super) fn cache_memory<'a>(seg: Segment<'_>, name: &'static CStr) -> Result<McxtRef<'a>, SiftError> {

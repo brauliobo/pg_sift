@@ -45,7 +45,7 @@ fn hsum_u64x8(v: __m512i) -> u64 {
     }
 }
 #[inline(always)]
-unsafe fn ldb_512(s: &[u8]) -> __m512i {
+fn ldb_512(s: &[u8]) -> __m512i {
     unsafe {
         if s.is_empty() {
             _mm512_setzero_si512()
@@ -55,7 +55,7 @@ unsafe fn ldb_512(s: &[u8]) -> __m512i {
     }
 }
 #[inline(always)]
-unsafe fn and_wide_inline_avx512(d: &mut [u8], a: &[u8], b: &[u8]) -> bool {
+fn and_wide_inline_avx512(d: &mut [u8], a: &[u8], b: &[u8]) -> bool {
     unsafe {
         let k = bz64((d.len() / 8) as u32) as __mmask8;
         let x = _mm512_and_si512(
@@ -67,13 +67,13 @@ unsafe fn and_wide_inline_avx512(d: &mut [u8], a: &[u8], b: &[u8]) -> bool {
     }
 }
 #[inline(always)]
-unsafe fn or_wide_inline_avx512(d: &mut [u8], a: &[u8], b: &[u8]) {
+fn or_wide_inline_avx512(d: &mut [u8], a: &[u8], b: &[u8]) {
     unsafe {
         _mm512_mask_storeu_epi8(d.as_mut_ptr().cast(), bz64(d.len() as u32), _mm512_or_si512(ldb_512(a), ldb_512(b)));
     }
 }
 #[inline(always)]
-unsafe fn andnot_wide_inline_avx512(d: &mut [u8], a: &[u8], b: &[u8]) -> bool {
+fn andnot_wide_inline_avx512(d: &mut [u8], a: &[u8], b: &[u8]) -> bool {
     unsafe {
         let x = _mm512_andnot_si512(ldb_512(b), ldb_512(a));
         _mm512_mask_storeu_epi8(d.as_mut_ptr().cast(), bz64(d.len() as u32), x);
@@ -81,7 +81,7 @@ unsafe fn andnot_wide_inline_avx512(d: &mut [u8], a: &[u8], b: &[u8]) -> bool {
     }
 }
 #[inline(always)]
-unsafe fn narrow_for_each_chunk<F>(a: &SiftGrp, b: &SiftGrp, w: usize, ch: u32, mut f: F) -> (u32, [u64; 4])
+fn narrow_for_each_chunk<F>(a: &SiftGrp, b: &SiftGrp, w: usize, ch: u32, mut f: F) -> (u32, [u64; 4])
 where
     F: FnMut(usize, u32, u64, u64, *const u8, *const u8, &mut [u64; 4]),
 {
@@ -360,7 +360,7 @@ unsafe fn wide_and2_k<const K: u32>(
     }
 }
 #[inline(always)]
-unsafe fn wide_and_count_k<const K: u32>(a: &SiftGrp, b: &SiftGrp) -> u64 {
+fn wide_and_count_k<const K: u32>(a: &SiftGrp, b: &SiftGrp) -> u64 {
     let step = 8 / K;
     let bytes = (K * 8) as usize;
     unsafe {

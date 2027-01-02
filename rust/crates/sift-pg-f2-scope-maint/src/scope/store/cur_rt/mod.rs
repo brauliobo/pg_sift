@@ -70,9 +70,7 @@ use crate::f2::cube::api_io::sift_scope_dirty_fast;
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
 use sift_pg_plan_ensure_inputs as sift_pg_w5b_plan_ensure_inputs;
 pub(super) fn object_flagged(rel: &HostRel, ord: i32, flag: u8, m: &mut SiftScopeMetaC, open_flags: u32) -> bool {
-    let refs = unsafe {
-        crate::pg_result_val(Some(rel), || crate::scope::store::types::sift_pg_manifest_read_scopes(rel, None))
-    };
+    let refs = crate::pg_result_val(Some(rel), || crate::scope::store::types::sift_pg_manifest_read_scopes(rel, None));
     for r in &refs {
         if i32::from(r.scope_ord) == ord && (r.flags & flag) != 0 {
             sift_f2_scope_open_ref(rel, r, m, open_flags);

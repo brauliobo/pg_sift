@@ -230,6 +230,6 @@ fn workers_leave_elements_to_the_scan_when_the_memory_has_no_room_for_their_keys
     run.dict_map = (&raw mut map).cast();
     let mut slot = Box::new(UnParSlotFull::default());
     // SAFETY: the run has its statement and a budget of nothing, and the batch two elements with keys.
-    unsafe { dict_fill_slot_inner(&mut run, &batch, &mut slot, 0, 2) }.unwrap();
+    dict_fill_slot_inner(&mut run, &batch, &mut slot, 0, 2).unwrap();
     assert!(slot.serial_only && !slot.has_dict);
 }

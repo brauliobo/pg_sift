@@ -57,7 +57,7 @@ fn apply_month_table_repair(
     fix_time: bool,
 ) {
     for de in dr.entries_mut() {
-        if let Some(rm) = unsafe { sift_smonth_find(src, de.month_id) } {
+        if let Some(rm) = sift_smonth_find(src, de.month_id) {
             apply_cube_meas_repair(&mut de.cube, rm, nmeas, loss, fix_time);
         }
     }

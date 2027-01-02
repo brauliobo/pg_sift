@@ -106,7 +106,7 @@ fn attach_writer_budget(w: &mut SiftOptStreamWriterC) {
         }
     }
 }
-pub unsafe fn sift_opt_writers_set_budget(
+pub fn sift_opt_writers_set_budget(
     w: &mut SiftOptWritersC,
     budget: core::ptr::NonNull<crate::cube::abi::SiftScopePoolBudgetC>,
 ) {

@@ -406,7 +406,7 @@ pub extern "C" fn sift_f2_scope_current_nowait(rel: Option<&HostRel>, ord: i32, 
     let (Some(rel), Some(current)) = (rel, current) else {
         return false;
     };
-    unsafe {
+    {
         crate::pg_result_val(Some(rel), || {
             let Some(_locks) = InputLocks::of_scope(rel, ord)? else {
                 return Ok(false);
@@ -420,7 +420,7 @@ pub extern "C" fn sift_f2s_readiness(rel: Option<&HostRel>, snap: Option<&sift_a
     let Some(rel) = rel else {
         return 0;
     };
-    unsafe { crate::pg_result_val(Some(rel), || base_readiness(rel, snap)) }
+    crate::pg_result_val(Some(rel), || base_readiness(rel, snap))
 }
 impl PairJournal<'_> {
     fn watermark_ahead(&self) -> bool {

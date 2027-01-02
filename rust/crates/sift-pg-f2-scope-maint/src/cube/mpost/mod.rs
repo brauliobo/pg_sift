@@ -37,7 +37,7 @@ impl crate::cube::pool::sort::SortRecord for SiftMpostRecC {
         (self.part_id, self.member, self.gidx)
     }
 }
-pub unsafe fn sift_rs_f2a_mpost_init(
+pub fn sift_rs_f2a_mpost_init(
     a: &mut SiftMpostAccC,
     mcxt: &HostMemCtx,
     budget: core::ptr::NonNull<SiftScopePoolBudgetC>,
@@ -306,7 +306,7 @@ pub fn sift_mpost_local_to_global(pl: &SiftMpostLayoutC, lg: u32, global_out: &m
         false
     }
 }
-pub unsafe fn sift_rs_f2a_mpost_mw_init(
+pub fn sift_rs_f2a_mpost_mw_init(
     w: &mut SiftMpostWriterC,
     mcxt: &HostMemCtx,
     pool_limit: u64,

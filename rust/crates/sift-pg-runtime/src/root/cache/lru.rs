@@ -76,7 +76,7 @@ fn lru_context(c: &mut SiftCacheLru) -> Result<*mut HostMemCtx, SiftError> {
 ///
 /// # Safety
 /// As [`context`].
-unsafe fn table(c: &mut SiftCacheLru) -> Result<*mut HTAB, SiftError> {
+fn table(c: &mut SiftCacheLru) -> Result<*mut HTAB, SiftError> {
     if c.htab.is_null() {
         // SAFETY: the caller upholds the contract; the closure holds nothing to drop.
         unsafe {
