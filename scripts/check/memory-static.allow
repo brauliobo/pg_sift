@@ -1,6 +1,5 @@
 # RULE	FILE	SITES -- the sites of the memory rules of scripts/check/memory.sh that a file has today; a clean-up lowers the count and a file never goes above it. A new row is not the fix: the allocation takes the budget of its tracker (core/cachebudget.h) or its cache (core/cachebudget.h)
 defaultsizes	postgres/rt/text_host.c	2
-defaultsizes	postgres/am/col/jitter.c	1
 huge	core/sift.h	1
 huge	postgres/mem/memory.c	2
 huge	postgres/am/col/granule.c	1

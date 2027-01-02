@@ -2,11 +2,34 @@
 # FILE <TAB> the files that push the context scope (sift_errctx_push, core/errctx.h) its errors are raised under; scripts/check/errors.sh checks that each calls it
 # and that no file with such a message is missing here. "-" is a gap: the entry points that read it push no scope yet.
 # A file whose message does name the index (SIFT_CORRUPT, SIFT_SEG_CORRUPT) is not listed.
+<<<<<<< HEAD
 include/col/f1/portable.h	postgres/am/col/jitter.c
 postgres/include/col/f1/ffi.h	postgres/am/col/jitter.c
 postgres/am/col/jitter.c	postgres/am/col/jitter.c
+||||||| parent of b5c70f1f7d0 (postgres: am/col: port jitter.c to Rust and delete C file)
+include/col/f1/portable.h	postgres/am/col/jitter.c
+postgres/include/col/f1/ffi.h	postgres/am/col/jitter.c
+<<<<<<< HEAD
+postgres/rt/text_host.c	rust/crates/sift-pg-bm25/src/pg_am/mod.rs
+||||||| parent of 506e5aa9e6f (postgres: rt: port text_host.c BM25 runtime leaves to Rust and delete text_host.c)
+postgres/rt/text_host.c	rust/crates/sift-pg-bm25/src/pg_am/mod.rs
+postgres/am/col/granule.c	postgres/am/col/jitter.c
+=======
+postgres/am/col/granule.c	postgres/am/col/jitter.c
+>>>>>>> 506e5aa9e6f (postgres: rt: port text_host.c BM25 runtime leaves to Rust and delete text_host.c)
+postgres/rt/session.c	-
+postgres/am/col/jitter.c	postgres/am/col/jitter.c
+=======
+<<<<<<< HEAD
+postgres/rt/text_host.c	rust/crates/sift-pg-bm25/src/pg_am/mod.rs
+||||||| parent of 506e5aa9e6f (postgres: rt: port text_host.c BM25 runtime leaves to Rust and delete text_host.c)
+postgres/rt/text_host.c	rust/crates/sift-pg-bm25/src/pg_am/mod.rs
+=======
+>>>>>>> 506e5aa9e6f (postgres: rt: port text_host.c BM25 runtime leaves to Rust and delete text_host.c)
+postgres/rt/session.c	-
+>>>>>>> b5c70f1f7d0 (postgres: am/col: port jitter.c to Rust and delete C file)
 postgres/rt/err.c	postgres/buf/page/write.c
 postgres/plan/path/rel.c	-
 postgres/plan/maint/shmem.c	-
 postgres/am/table/dml.c	-
-include/core/sift.h	postgres/am/col/jitter.c postgres/buf/page/write.c
+include/core/sift.h	postgres/buf/page/write.c

@@ -7,6 +7,7 @@ postgres/exec/agg/window.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXI
 <<<<<<< HEAD
 >>>>>>> 9a5130f1f3c (postgres: am/col: port f1_maint.c to Rust and delete postgres/am/col/f1_maint.c)
 postgres/am/col/f1_maint.c	pg_usleep(sift_test_col_refresh	test hook, SIFT_TESTING only
+<<<<<<< HEAD
 ||||||| parent of 657c52eb915 (postgres: am/col: port f1_maint.c to Rust and delete postgres/am/col/f1_maint.c)
 postgres/exec/agg/gpu.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, timeout, PG_WAIT_EXTENSION)	GPU worker idle and job wait: a backend that posts a job sets its latch, the slice lets the waiter see a worker that died or stopped beating, which sets no latch
 postgres/am/col/f1_maint.c	pg_usleep(sift_test_col_refresh	test hook, SIFT_TESTING only
@@ -15,6 +16,10 @@ postgres/exec/agg/gpu.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_O
 rust/crates/sift-pg-f1/src/leaf/pg_maint.rs	pg_usleep(i64::from(sift_test_col_refresh	test hook, SIFT_TESTING only
 >>>>>>> 657c52eb915 (postgres: am/col: port f1_maint.c to Rust and delete postgres/am/col/f1_maint.c)
 postgres/am/col/jitter.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only
+||||||| parent of b5c70f1f7d0 (postgres: am/col: port jitter.c to Rust and delete C file)
+postgres/am/col/jitter.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only
+=======
+>>>>>>> b5c70f1f7d0 (postgres: am/col: port jitter.c to Rust and delete C file)
 postgres/buf/wal/journal.c	pg_usleep(1000);	test wait after releasing SIFT_F2_GATE_L0_SHARD until leader sets test_gathering, SIFT_TESTING only
 postgres/buf/store/access.c	WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH	the pause between the bounded tries of the conditional lock of the tail cut: nothing announces that a reader let go of the relation, and the cut never queues for the lock, so it tries a few times and gives up
 postgres/plan/maint/shmem.c	WaitLatch(MyLatch, i_1 < 0 ? (WL_LATCH_SET | WL_EXIT_ON_PM_DEATH)	claim completion / database drain / launcher & worker nap wait: timeout lets VACUUM or drop reap a claim or worker whose owner exited without signaling the latch

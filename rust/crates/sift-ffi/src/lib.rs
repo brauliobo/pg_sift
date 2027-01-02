@@ -14,6 +14,8 @@ mod embed_regex;
 pub mod entries;
 mod f1_host_table;
 #[cfg(feature = "host-pg")]
+mod f1_jitter;
+#[cfg(feature = "host-pg")]
 mod f1_store_pg;
 pub mod f2;
 #[cfg(feature = "host-pg")]

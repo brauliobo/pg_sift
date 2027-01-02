@@ -456,5 +456,5 @@ fn batches_read(
     let kr = KeyRead { page_recs: r.page_recs, read_recs: r.read_recs, decoded: f.held.len() as u64 };
     Ok(BatchesReadOut { batches: s.batches.into_vec(), stamp, scan_stamp, kr })
 }
-pub(crate) mod cache;
+pub mod cache;
 pub use cache::*;

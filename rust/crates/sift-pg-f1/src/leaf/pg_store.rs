@@ -47,7 +47,8 @@ const LP_UNUSED: u32 = 0;
 const LP_DEAD: u32 = 3;
 
 #[repr(C)]
-pub(crate) struct SiftColF1RelC {
+#[derive(Debug)]
+pub struct SiftColF1RelC {
     pub nconn: c_int,
     pub conn_found: [c_int; 8],
     pub policy: *mut sift_abi::handles::SiftCcPolicy,
@@ -61,7 +62,7 @@ pub(crate) struct SiftColF1RelC {
 const _: () = assert!(size_of::<SiftColF1RelC>() == 3664);
 
 #[inline]
-unsafe fn sift_col_key_cut_rel(r: *const CSiftColRel) -> bool {
+pub unsafe fn sift_col_key_cut_rel(r: *const CSiftColRel) -> bool {
     unsafe {
         if r.is_null() || (*r).f1.is_null() {
             return false;

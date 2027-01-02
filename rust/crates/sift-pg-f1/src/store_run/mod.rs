@@ -361,7 +361,7 @@ pub fn sift_rs_f1_leaf_holds(relid: u32, is_table: bool, att: c_int, cls: c_int)
 pub mod batch;
 pub mod elem;
 pub mod member;
-pub(crate) mod open;
+pub mod open;
 pub mod par;
 pub mod prune;
 pub mod sel;

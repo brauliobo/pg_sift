@@ -21,7 +21,7 @@ pub use rollup_callbacks as leaf_b3;
 pub(crate) mod pg;
 pub mod pg_direct;
 pub(crate) mod pg_maint;
-pub(crate) mod pg_store;
+pub mod pg_store;
 pub mod pg_track;
 pub(crate) mod root_store;
 pub mod scan_build_pg;
