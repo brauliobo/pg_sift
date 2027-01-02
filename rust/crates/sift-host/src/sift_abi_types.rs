@@ -4,7 +4,7 @@ use core::ffi::c_int;
 
 /// C-ABI mirror of `SiftChunkRef` (`src/col/granule/granule.h`, 16 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftChunkRef {
     pub off: u32,
     pub len: u32,

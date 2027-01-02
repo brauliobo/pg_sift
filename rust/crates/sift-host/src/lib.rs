@@ -610,11 +610,7 @@ pub(crate) fn mem_hash_bytes(data: &[u8], seed: u64) -> u64 {
         h ^= b as u64;
         h = h.wrapping_mul(0x0000_0100_0000_01b3u64);
     }
-    h ^= h >> 33;
-    h = h.wrapping_mul(0xff51_afd7_ed55_8ccdu64);
-    h ^= h >> 33;
-    h = h.wrapping_mul(0xc4ce_b9fe_1a85_ec53u64);
-    h ^ (h >> 33)
+    sift_abi::hash::fmix64(h)
 }
 
 impl Host for MemHost {

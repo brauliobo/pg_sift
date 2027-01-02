@@ -138,9 +138,8 @@ pub fn bq_input_pos(is_table: bool, nkeys: i32, keys: &[i16], attno: i16) -> i32
     -1
 }
 
-/// Narrows `bs->mask` by PG boolean evaluation results `(isnull, vals)`, returning new `n_active`.
 #[inline]
-pub fn bq_apply_bool_mask(mask: &mut [u64], n_raw: u16, isnull: &[bool], vals: &[usize]) -> u16 {
+fn narrow_active_mask(mask: &mut [u64], n_raw: u16, mut keep_row: impl FnMut(usize) -> bool) -> u16 {
     let words = usize::from(n_raw).div_ceil(64);
     let mut left = 0u16;
     for (w, word_slot) in mask.iter_mut().take(words).enumerate() {
@@ -149,8 +148,7 @@ pub fn bq_apply_bool_mask(mask: &mut [u64], n_raw: u16, isnull: &[bool], vals: &
         while bits != 0 {
             let bit = bits.trailing_zeros() as usize;
             bits &= bits - 1;
-            let r = w * 64 + bit;
-            if !isnull[r] && vals[r] != 0 {
+            if keep_row(w * 64 + bit) {
                 keep |= 1u64 << bit;
             }
         }
@@ -160,27 +158,19 @@ pub fn bq_apply_bool_mask(mask: &mut [u64], n_raw: u16, isnull: &[bool], vals: &
     left
 }
 
+/// Narrows `bs->mask` by PG boolean evaluation results `(isnull, vals)`, returning new `n_active`.
+#[inline]
+pub fn bq_apply_bool_mask(mask: &mut [u64], n_raw: u16, isnull: &[bool], vals: &[usize]) -> u16 {
+    narrow_active_mask(mask, n_raw, |r| !isnull[r] && vals[r] != 0)
+}
+
 /// Propagates head-row `pass` bitmask back to every active row of `mask`, returning new `n_active`.
 #[inline]
 pub fn bq_propagate_step_mask(mask: &mut [u64], n_raw: u16, head_of: &[u16], pass: &[u64]) -> u16 {
-    let words = usize::from(n_raw).div_ceil(64);
-    let mut left = 0u16;
-    for (w, word_slot) in mask.iter_mut().take(words).enumerate() {
-        let mut bits = *word_slot;
-        let mut keep = 0u64;
-        while bits != 0 {
-            let bit = bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            let r = w * 64 + bit;
-            let h = usize::from(head_of[r]);
-            if ((pass[h >> 6] >> (h & 63)) & 1) != 0 {
-                keep |= 1u64 << bit;
-            }
-        }
-        *word_slot = keep;
-        left += keep.count_ones() as u16;
-    }
-    left
+    narrow_active_mask(mask, n_raw, |r| {
+        let h = usize::from(head_of[r]);
+        ((pass[h >> 6] >> (h & 63)) & 1) != 0
+    })
 }
 
 /// Initializes a `SiftBatchSel` bitmask from an optional source mask and returns `n_active`.

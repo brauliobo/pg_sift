@@ -199,14 +199,7 @@ fn match_ascii_folded(part: &[u8], needle: &[u8]) -> bool {
 }
 
 /// MurmurHash3 64-bit finalizer used by `SiftValCache` integer keys.
-#[inline]
-pub const fn murmurhash64(mut k: u64) -> u64 {
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    k ^= k >> 33;
-    k = k.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    k ^ (k >> 33)
-}
+pub use sift_abi::hash::fmix64 as murmurhash64;
 
 /// Rows of the set bits of validity or selection word `w`, in order.
 #[inline]

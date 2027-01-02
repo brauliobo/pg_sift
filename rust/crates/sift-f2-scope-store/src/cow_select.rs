@@ -83,14 +83,8 @@ pub const fn cow_batch_full(pending: u64, len: u64) -> bool {
 
 #[inline]
 pub const fn cow_span_bucket(tag: u16, len: u64, crc: u32, mask: usize) -> usize {
-    let mut h = ((tag as u64) << 32) | (crc as u64);
-    h ^= len.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    h ^= h >> 30;
-    h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    h ^= h >> 27;
-    h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
-    h ^= h >> 31;
-    (h as usize) & mask
+    let h = (((tag as u64) << 32) | (crc as u64)) ^ len.wrapping_mul(sift_abi::hash::SIFT_FIB64);
+    (sift_abi::hash::splitmix64_mix(h) as usize) & mask
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

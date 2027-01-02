@@ -32,14 +32,7 @@ pub enum ColKind {
 }
 
 /// Exact 16-byte chunk reference inside `SiftGranuleHeader` (`SiftChunkRef`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct ChunkRef {
-    pub off: u32,
-    pub len: u32,
-    pub enc: u16,
-    pub flags: u16,
-    pub nnonnull: u32,
-}
+pub use sift_host::sift_abi_types::SiftChunkRef as ChunkRef;
 
 /// Chunk-level encoder options (`SiftChunkOpts`).
 #[derive(Copy, Clone, Debug, Default)]

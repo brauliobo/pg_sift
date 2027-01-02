@@ -9,9 +9,8 @@ pub use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID
 
 use sift_abi::hash::SIFT_FIB64;
 
-pub(crate) use sift_abi::hash::splitmix64 as mix64;
-
 pub use sift_abi::hash::fmix64;
+pub(crate) use sift_abi::hash::splitmix64 as mix64;
 
 #[inline]
 pub(crate) const fn fold64(a: u64, b: u64) -> u64 {
