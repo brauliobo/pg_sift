@@ -74,7 +74,6 @@ pg_try! {
 }
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_event_trigger(in_fc: *mut sift_abi::HostCallInfo, out_ok: *mut bool, out_tree: *mut *mut sift_abi::PgNode, out_event: *mut *mut core::ffi::c_char);
-    pub fn sift_table_pg_option_flags(in_ops: *mut SiftTableFormatOps, out_value: *mut u32);
 }
 pg_call!(is_sift_table(in_oid: u32) -> bool => sift_table_pg_is_sift_table);
 pg_call!(namespace_oid(in_str: *const core::ffi::c_char) -> u32 => sift_table_pg_namespace_oid);
@@ -140,38 +139,24 @@ pub fn event_trigger(in_fc: &sift_abi::HostCallInfo) -> Result<EventTrigger, Sif
     Ok(output)
 }
 pg_call!(alter_lock(altertablestmt: *mut AlterTableStmt) -> i32 => sift_table_pg_alter_lock);
-pg_call!(option_check(
-    in_ops: *mut SiftTableFormatOps,
-    in_relation: *mut sift_abi::HostRel,
-    in_str: *const core::ffi::c_char,
-    in_str2: *const core::ffi::c_char,
-    in_char: *mut core::ffi::c_char
-) -> bool => sift_table_pg_option_check);
-pg_call!(option_known(in_ops: *mut SiftTableFormatOps, in_str: *const core::ffi::c_char) -> bool => sift_table_pg_option_known);
-pg_call!(option_default(
-    in_ops: *mut SiftTableFormatOps,
-    in_str: *const core::ffi::c_char,
-    in_char: *mut core::ffi::c_char
-) -> *mut core::ffi::c_char => sift_table_pg_option_default);
-pg_call!(paths_changed(in_ops: *mut SiftTableFormatOps, in_relation: *mut sift_abi::HostRel) => sift_table_pg_paths_changed);
-pg_call!(dropping(in_ops: *mut SiftTableFormatOps, in_oid: u32) => sift_table_pg_dropping);
-pg_call!(check(in_ops: *mut SiftTableFormatOps, in_check: Option<&SiftCheck>, in_relation: *mut sift_abi::HostRel) => sift_table_pg_check);
-pg_call!(ddl_before(
-    in_ops: *mut SiftTableFormatOps,
-    in_relation: *mut sift_abi::HostRel,
-    node: *mut sift_abi::PgNode
-) => sift_table_pg_ddl_before);
-pg_call!(ddl_after(
-    in_ops: *mut SiftTableFormatOps,
-    in_relation: *mut sift_abi::HostRel,
-    node: *mut sift_abi::PgNode
-) => sift_table_pg_ddl_after);
+pg_try! {
+    option_check(in_ops: *mut SiftTableFormatOps, in_relation: *mut sift_abi::HostRel, in_str: *const core::ffi::c_char, in_str2: *const core::ffi::c_char, in_char: *mut core::ffi::c_char) -> bool => (*in_ops.cast::<crate::f2::ops_vtable::SiftTableFormatOps>()).option_check_set.is_some_and(|f| f(in_relation, in_str, in_str2, in_char.cast()));
+    option_known(in_ops: *mut SiftTableFormatOps, in_str: *const core::ffi::c_char) -> bool => (*in_ops.cast::<crate::f2::ops_vtable::SiftTableFormatOps>()).option_known.is_some_and(|f| f(in_str));
+    option_default(in_ops: *mut SiftTableFormatOps, in_str: *const core::ffi::c_char, in_char: *mut core::ffi::c_char) -> *mut core::ffi::c_char => (*in_ops.cast::<crate::f2::ops_vtable::SiftTableFormatOps>()).option_default.map_or(core::ptr::null_mut(), |f| f(in_str, in_char.cast()));
+    paths_changed(in_ops: *mut SiftTableFormatOps, in_relation: *mut sift_abi::HostRel) => if let Some(f) = (*in_ops.cast::<crate::f2::ops_vtable::SiftTableFormatOps>()).paths_changed { f(in_relation); };
+    dropping(in_ops: *mut SiftTableFormatOps, in_oid: u32) => if let Some(f) = (*in_ops.cast::<crate::f2::ops_vtable::SiftTableFormatOps>()).dropping { f(in_oid); };
+    check(in_ops: *mut SiftTableFormatOps, in_check: Option<&SiftCheck>, in_relation: *mut sift_abi::HostRel) => if let Some(f) = (*in_ops.cast::<crate::f2::ops_vtable::SiftTableFormatOps>()).check { f(in_check.map_or(core::ptr::null_mut(), |c| core::ptr::from_ref(c).cast_mut()), in_relation); };
+    ddl_before(in_ops: *mut SiftTableFormatOps, in_relation: *mut sift_abi::HostRel, node: *mut sift_abi::PgNode) => if let Some(f) = (*in_ops.cast::<crate::f2::ops_vtable::SiftTableFormatOps>()).ddl_before { f(in_relation, node.cast()); };
+    ddl_after(in_ops: *mut SiftTableFormatOps, in_relation: *mut sift_abi::HostRel, node: *mut sift_abi::PgNode) => if let Some(f) = (*in_ops.cast::<crate::f2::ops_vtable::SiftTableFormatOps>()).ddl_after { f(in_relation, node); };
+    validate_compression(in_str: *const core::ffi::c_char) => sift_pg_col::am::tramps::sift_col_validate_compression(in_str);
+    require_table(in_relation: *mut sift_abi::HostRel) => crate::am::router::sift_tbl_require(in_relation.as_ref());
+    check_publication(in_relation: *mut sift_abi::HostRel) => { let _ = crate::am::wal::sift_tbl_check_publication(in_relation); };
+}
 #[inline]
 pub fn option_flags(in_ops: &SiftTableFormatOps) -> Result<u32, SiftError> {
-    let mut output: u32 = Default::default();
-    // SAFETY: `in_ops` borrows a valid `SiftTableFormatOps`.
-    unsafe { sift_table_pg_option_flags(core::ptr::from_ref(in_ops).cast_mut(), &mut output) };
-    Ok(output)
+    // SAFETY: `in_ops` borrows a valid `SiftTableFormatOps` vtable.
+    let ops = unsafe { &*core::ptr::from_ref(in_ops).cast::<crate::f2::ops_vtable::SiftTableFormatOps>() };
+    Ok(u32::from(ops.option_known.is_some()) | (u32::from(ops.option_check_set.is_some()) << 1))
 }
 pg_call!(acl_error(in_str: *const core::ffi::c_char, in_oid: u32, in_kind: i8, aclresult: i32) => sift_table_pg_acl_error);
 pg_call!(invalidate_class(in_oid: u32) => sift_table_pg_invalidate_class);
@@ -185,8 +170,5 @@ pg_call!(sync_parent(in_relation: *mut sift_abi::HostRel) => sift_table_pg_sync_
 pg_call!(renamed_base(in_relation: *mut sift_abi::HostRel, in_oid: u32) => sift_table_pg_renamed_base);
 pg_call!(sync_partitions(in_oid: u32) => sift_table_pg_sync_partitions);
 pg_call!(check_lookup_type(in_str: *const core::ffi::c_char, in_oid: u32) => sift_table_pg_check_lookup_type);
-pg_call!(validate_compression(in_str: *const core::ffi::c_char) => sift_table_pg_validate_compression);
 pg_call!(require_acl(in_oid: u32, in_mask: u32) => sift_table_pg_require_acl);
 pg_call!(require_writable(in_str: *const core::ffi::c_char) => sift_table_pg_require_writable);
-pg_call!(require_table(in_relation: *mut sift_abi::HostRel) => sift_table_pg_require_table);
-pg_call!(check_publication(in_relation: *mut sift_abi::HostRel) => sift_table_pg_check_publication);

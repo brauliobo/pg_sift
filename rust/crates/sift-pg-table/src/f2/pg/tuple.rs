@@ -49,20 +49,20 @@ pg_try! {
         let rsi = sift_pg_base::sys::pg_fcinfo_resultinfo(in_fc.cast()).cast::<sift_pg_sys::pg::ReturnSetInfo>();
         pg_server::tuplestore_putvalues((*rsi).setResult, (*rsi).setDesc.cast(), in_values.cast(), in_nulls);
     };
+    datum_copy(in_attribute: *mut sift_abi::handles::FormDataPgAttribute, in_datum: usize) -> usize => {
+        let att = in_attribute.cast::<sift_pg_sys::pg::FormData_pg_attribute>();
+        sift_pg_sys::pg::datumCopy(in_datum, (*att).attbyval, i32::from((*att).attlen))
+    };
+    rel_attr(in_relation: *mut sift_abi::HostRel, in_number: i32) -> *mut sift_abi::handles::FormDataPgAttribute => sift_pg_sys::pg::TupleDescAttr((*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_att, (in_number - 1) as usize).cast();
+    slot_attr(in_slot: *mut sift_abi::HostSlot, in_number: i32) -> *mut sift_abi::handles::FormDataPgAttribute => sift_pg_sys::pg::TupleDescAttr((*in_slot.cast::<sift_pg_sys::pg::TupleTableSlot>()).tts_tupleDescriptor, (in_number - 1) as usize).cast();
 }
 pg_call!(#[link_name = "sift_pg_exec_clear_tuple"] clear_slot(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_clear_slot);
-pg_call!(rel_attr(in_relation: *mut sift_abi::HostRel, in_number: i32) -> *mut sift_abi::handles::FormDataPgAttribute => sift_table_pg_rel_attr);
-pg_call!(slot_attr(in_slot: *mut sift_abi::HostSlot, in_number: i32) -> *mut sift_abi::handles::FormDataPgAttribute => sift_table_pg_slot_attr);
 pg_call!(bare_datum(
     in_attribute: *mut sift_abi::handles::FormDataPgAttribute,
     in_bytes: *const core::ffi::c_char,
     in_length: u32,
     in_context: *mut sift_abi::HostMemCtx
 ) -> BareDatum { ok: bool, datum: usize } => sift_table_pg_bare_datum);
-pg_call!(datum_copy(
-    in_attribute: *mut sift_abi::handles::FormDataPgAttribute,
-    in_datum: usize
-) -> usize => sift_table_pg_datum_copy);
 pg_call!(fill_tuple(
     in_descriptor: *mut sift_abi::PgTupleDesc,
     in_values: *mut u64,

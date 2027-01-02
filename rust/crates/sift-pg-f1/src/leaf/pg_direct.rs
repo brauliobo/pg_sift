@@ -528,6 +528,8 @@ sift_pg_base::pg_plain_fns! {
         for i in 0..natts { if (*sift_pg_sys::pg::TupleDescAttr(desc, i)).atttypid == 3802 { return 1; } }
         0
     };
+    pub(crate) safe keystore_finish_drops() -> Result<u64, SiftError> => sift_pg_base::pg::pg_try_call(|| u64::from(sift_pg_col::ks_catalog::sift_keystore_finish_drops()));
+    pub(crate) safe xact_is_pre_end(event: i64) -> u64 => u64::from(sift_pg_col::ks::sift_ks_xact_is_pre_end(event as i32));
 }
 pub(crate) fn tuplesort_rescan(ts: &mut sift_pg_sys::pg::Tuplesortstate) -> Result<(), SiftError> {
     // SAFETY: `ts` is a live PostgreSQL tuplesort state.

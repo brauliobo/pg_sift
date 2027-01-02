@@ -80,7 +80,6 @@ F2_LEAF(SiftStatus, sift_table_pg_phase_visit_tbl, (int in_which, SiftErrBuf *er
 		(void) in_which;
 #endif
 	); }
-F2_LEAF(SiftStatus, sift_table_pg_top_xact_cx, (MemoryContext *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = TopTransactionContext); }
 F2_LEAF(bool, sift_f2_pg_xid_nonmvcc_sees, (Snapshot s, TransactionId xid, bool ins)) { return sift_xid_nonmvcc_sees(s, xid, ins); }
 F2_LEAF(void, sift_f2_pg_rel_info, (Relation rel, RelFileLocator *loc, Oid *relid, uint32 *relhash, uint8 *flags)) {
 	if (loc)
@@ -130,17 +129,12 @@ typedef struct F2CdFbCtx {
 	ResultRelInfo *rri;
 	TupleTableSlot *fs, *vs;
 } F2CdFbCtx;
-F2_LEAF(SiftStatus, sift_table_pg_rel_attr, (Relation in_relation, int in_number, Form_pg_attribute *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = TupleDescAttr(RelationGetDescr(in_relation), in_number - 1)); }
-F2_LEAF(SiftStatus, sift_table_pg_slot_attr, (TupleTableSlot *in_slot, int in_number, Form_pg_attribute *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = TupleDescAttr(in_slot->tts_tupleDescriptor, in_number - 1)); }
 F2_LEAF(SiftStatus, sift_table_pg_bare_datum, (Form_pg_attribute in_attribute, const char *in_bytes, uint32 in_length, MemoryContext in_context, bool *out_ok, Datum *out_datum, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		*out_ok = sift_f2_attr_bare_bytes(in_attribute);
 		*out_datum = *out_ok ? sift_f2_bare_datum(in_attribute, in_bytes, in_length, in_context) : 0;
 	); }
-F2_LEAF(SiftStatus, sift_table_pg_datum_copy, (Form_pg_attribute in_attribute, Datum in_datum, Datum *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = datumCopy(in_datum, in_attribute->attbyval, in_attribute->attlen)); }
 F2_LEAF(SiftStatus, sift_table_pg_lazy_granule, (Relation in_relation, SiftF2GranuleBuf *in_granule, int in_chunk, SiftErrBuf *err)) { SIFT_LEAF_TRY(sift_lazy_granule_load(in_relation, in_granule->lazy, &in_chunk, 1)); }
 F2_LEAF(SiftStatus, sift_table_pg_global_vis, (Relation in_relation, GlobalVisState **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = GlobalVisTestFor(in_relation)); }
-F2_LEAF(SiftStatus, sift_table_pg_snapshot_self, (Snapshot *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = SnapshotSelf); }
-F2_LEAF(SiftStatus, sift_table_pg_snapshot_any, (Snapshot *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = SnapshotAny); }
 F2_LEAF(SiftStatus, sift_table_pg_publish_lock, (Relation in_relation, LWLock **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_manifest_publish_lock(in_relation, LW_SHARED).lock); }
 F2_LEAF(SiftStatus, sift_table_pg_create_rel, (const RelFileLocator *in_locator, char in_persistence, uint64 in_compat, TransactionId *out_xmin, MultiXactId *out_oldest, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		SMgrRelation sr = RelationCreateStorage(*in_locator, in_persistence, true);
@@ -182,7 +176,6 @@ F2_LEAF(SiftStatus, sift_table_pg_rewrite_info, (Relation in_relation, Transacti
 		*out_oldest = GetOldestMultiXactId();
 		*out_major = (uint32) sift_tbl_ops(in_relation)->format_major;
 	); }
-F2_LEAF(SiftStatus, sift_table_pg_create_slot, (Relation in_relation, TupleTableSlot **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = table_slot_create(in_relation, NULL)); }
 F2_LEAF(SiftStatus, sift_table_pg_begin_table_scan, (Relation in_relation, Snapshot in_snapshot, uint32 in_kind, bool in_strategy, bool in_sync, TableScanDesc *out_scan, Snapshot *out_owned, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		Snapshot sn = in_snapshot;
 		*out_owned = NULL;
@@ -195,8 +188,6 @@ F2_LEAF(SiftStatus, sift_table_pg_begin_table_scan, (Relation in_relation, Snaps
 		}
 		*out_scan = in_strategy ? table_beginscan_strat(in_relation, sn, 0, NULL, true, in_sync) : sift_table_beginscan(in_relation, sn, 0, NULL);
 	); }
-F2_LEAF(SiftStatus, sift_table_pg_scan_next, (TableScanDesc in_scan, TupleTableSlot *in_slot, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = table_scan_getnextslot(in_scan, ForwardScanDirection, in_slot)); }
-F2_LEAF(SiftStatus, sift_table_pg_end_table_scan, (TableScanDesc in_scan, SiftErrBuf *err)) { SIFT_LEAF_TRY(table_endscan(in_scan)); }
 F2_LEAF(SiftStatus, sift_table_pg_fetch_version, (Relation in_relation, uint64 in_tid, Snapshot in_snapshot, TupleTableSlot *in_slot, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		ItemPointerData at;
 		sift_tbl_tid_unpack(&at, in_tid);
@@ -262,7 +253,6 @@ F2_LEAF(SiftStatus, sift_table_pg_index_row,
 			*out_value = true;
 		}
 	); }
-F2_LEAF(SiftStatus, sift_table_pg_index_progress, (int64 in_delta, SiftErrBuf *err)) { SIFT_LEAF_TRY(pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, in_delta)); }
 F2_LEAF(SiftStatus, sift_table_pg_validate_next, (ValidateIndexState *in_state, bool *out_ok, uint64 *out_key, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		Datum iv = 0;
 		bool in = false;
@@ -377,12 +367,6 @@ F2_LEAF(SiftStatus, sift_table_pg_scope_attrs, (Relation in_relation, const Sift
 			}
 		}
 	); }
-F2_LEAF(SiftStatus, sift_table_pg_attr_bitmap, (const int16 *in_attrs, uint32 in_count, Bitmapset **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
-		Bitmapset *s = NULL;
-		for (uint32 i = 0; i < in_count; i++)
-			s = bms_add_member(s, in_attrs[i] - FirstLowInvalidHeapAttributeNumber);
-		*out_value = s;
-	); }
 F2_LEAF(SiftStatus, sift_table_pg_test_open, (Oid in_oid, LOCKMODE in_mode, bool in_require, Relation *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		Oid oid = sift_rel_must_exist(in_oid);
 		*out_value = relation_open(oid, in_mode);
@@ -457,8 +441,6 @@ F2_LEAF(SiftStatus, sift_table_pg_after_ddl, (Relation in_relation, Node *in_stm
 		*out_schema = IsA(in_stmt, AlterObjectSchemaStmt) && castNode(AlterObjectSchemaStmt, in_stmt)->objectType == OBJECT_TABLE;
 		*out_alter = IsA(in_stmt, AlterTableStmt);
 	); }
-F2_LEAF(SiftStatus, sift_table_pg_apply_key_order, (Relation in_relation, SiftF2Store *in_store, SiftErrBuf *err)) { SIFT_LEAF_TRY(sift_tbl_f2_apply_key_order(in_relation, in_store)); }
-F2_LEAF(SiftStatus, sift_table_pg_slot_all, (TupleTableSlot *in_slot, SiftErrBuf *err)) { SIFT_LEAF_TRY(slot_getallattrs(in_slot)); }
 F2_LEAF(SiftStatus, sift_table_pg_insert_triggers,
 	(Relation in_relation, bool *out_value, SiftErrBuf *err)) {
 	SIFT_LEAF_TRY(*out_value = in_relation && in_relation->trigdesc && (in_relation->trigdesc->trig_insert_before_row || in_relation->trigdesc->trig_insert_after_row || in_relation->trigdesc->trig_insert_instead_row));
@@ -525,16 +507,6 @@ F2_LEAF(SiftStatus, sift_table_pg_parallel_scan, (Relation in_relation, SiftTblF
 		LWLockInitialize(&in_parallel->lock, sift_tranche_shared("sift table scan"));
 	); }
 F2_LEAF(SiftStatus, sift_table_pg_stream_block, (ReadStream *in_stream, BlockNumber *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_read_stream_next_block(in_stream)); }
-F2_LEAF(SiftStatus, sift_table_pg_slot_desc, (Relation in_relation, TupleTableSlot *in_slot, bool *out_differs, uint32 *out_natts, SiftErrBuf *err)) { SIFT_LEAF_TRY(
-		TupleDesc desc = in_slot->tts_tupleDescriptor;
-		*out_differs = desc != RelationGetDescr(in_relation);
-		*out_natts = (uint32) desc->natts;
-	); }
-F2_LEAF(SiftStatus, sift_table_pg_has_missing, (TupleTableSlot *in_slot, int in_number, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = TupleDescAttr(in_slot->tts_tupleDescriptor, in_number - 1)->atthasmissing); }
-F2_LEAF(SiftStatus, sift_table_pg_fill_missing,
-	(TupleTableSlot *in_slot, int in_number, SiftErrBuf *err)) {
-	SIFT_LEAF_TRY(in_slot->tts_values[in_number - 1] = getmissingattr(in_slot->tts_tupleDescriptor, in_number, &in_slot->tts_isnull[in_number - 1]));
-}
 F2_LEAF(SiftStatus, sift_table_pg_gbuf_load,
 	(Relation in_relation,
 	SiftF2Store *in_store, SiftF2PartPin *in_pin, uint32 in_granule, bool in_sliced,
@@ -564,11 +536,6 @@ F2_LEAF(SiftStatus, sift_table_pg_serial_needed,
 	(Relation in_relation, Snapshot in_snapshot, bool *out_value, SiftErrBuf *err)) {
 	SIFT_LEAF_TRY(*out_value = IsolationIsSerializable() && CheckForSerializableConflictOutNeeded(in_relation, in_snapshot));
 }
-F2_LEAF(SiftStatus, sift_table_pg_serial_out, (Relation in_relation, TransactionId in_xid, Snapshot in_snapshot, SiftErrBuf *err)) { SIFT_LEAF_TRY(CheckForSerializableConflictOut(in_relation, in_xid, in_snapshot)); }
-F2_LEAF(SiftStatus, sift_table_pg_serial_rel, (Relation in_relation, Snapshot in_snapshot, SiftErrBuf *err)) { SIFT_LEAF_TRY(
-		if (IsolationIsSerializable())
-			PredicateLockRelation(in_relation, in_snapshot);
-	); }
 F2_LEAF(SiftStatus, sift_table_pg_serial_page, (Relation in_relation, BlockNumber in_block, Snapshot in_snapshot, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		if (IsolationIsSerializable())
 			PredicateLockPage(in_relation, in_block, in_snapshot);
@@ -576,14 +543,6 @@ F2_LEAF(SiftStatus, sift_table_pg_serial_page, (Relation in_relation, BlockNumbe
 F2_LEAF(SiftStatus, sift_table_pg_gbuf_hold, (SiftF2GranuleBuf *in_granule, SiftF2GranuleBuf **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_f2_gbuf_hold(in_granule)); }
 F2_LEAF(SiftStatus, sift_table_pg_pin_hold, (SiftF2PartPin *in_pin, SiftF2PartPin **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_f2_pin_hold(in_pin)); }
 F2_LEAF(SiftStatus, sift_table_pg_gbuf_hold_ref, (SiftF2GranuleBuf *in_granule, SiftF2GranuleBuf **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_f2_gbuf_hold_ref(in_granule)); }
-F2_LEAF(SiftStatus, sift_table_pg_rel_gone, (Oid in_oid, RelFileNumber in_number, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
-		HeapTuple tup = SearchSysCache1(RELOID, ObjectIdGetDatum(in_oid));
-		*out_value = !HeapTupleIsValid(tup);
-		if (!*out_value) {
-			*out_value = ((Form_pg_class) GETSTRUCT(tup))->relfilenode != in_number;
-			ReleaseSysCache(tup);
-		}
-	); }
 F2_LEAF(SiftStatus, sift_table_pg_meta_shm, (Relation in_relation, const SiftColMetaPageData *in_page, uint64 *out_total, uint32 *out_visible, uint32 *out_frozen, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		SiftShmIndexMeta peek = sift_col_meta_shm(in_relation, in_page);
 		*out_total = peek.vm_total_vblocks;
@@ -631,7 +590,6 @@ F2_LEAF(SiftStatus, sift_table_pg_upgrade_rewrite, (Relation in_relation, Oid in
 		PG_END_TRY();
 		*out_value = rows;
 	); }
-F2_LEAF(SiftStatus, sift_table_pg_rel_natts, (Relation in_relation, uint64 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = (uint64) RelationGetDescr(in_relation)->natts); }
 F2_LEAF(SiftStatus, sift_table_pg_def_attr, (Relation in_relation, int in_number, uint64 *out_flags, const char **out_name, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		Form_pg_attribute att = TupleDescAttr(RelationGetDescr(in_relation), in_number - 1);
 		*out_flags =

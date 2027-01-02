@@ -173,6 +173,8 @@ pg_call!(lazy_granule(
     in_chunk: i32
 ) => sift_table_pg_lazy_granule);
 pg_call!(global_vis(in_relation: *mut sift_abi::HostRel) -> *mut GlobalVisState => sift_table_pg_global_vis);
-pg_call!(snapshot_self() -> *mut sift_abi::HostSnap => sift_table_pg_snapshot_self);
-pg_call!(snapshot_any() -> *mut sift_abi::HostSnap => sift_table_pg_snapshot_any);
+pg_try! {
+    snapshot_self() -> *mut sift_abi::HostSnap => (&raw mut sift_pg_sys::pg::SnapshotSelfData).cast();
+    snapshot_any() -> *mut sift_abi::HostSnap => (&raw mut sift_pg_sys::pg::SnapshotAnyData).cast();
+}
 pg_call!(publish_lock(in_relation: *mut sift_abi::HostRel) -> *mut c_void => sift_table_pg_publish_lock);

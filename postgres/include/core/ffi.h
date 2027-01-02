@@ -385,11 +385,6 @@ sift_xact_is_end(XactEvent event)
 	return event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT || event == XACT_EVENT_PREPARE ||
 		event == XACT_EVENT_PARALLEL_COMMIT || event == XACT_EVENT_PARALLEL_ABORT;
 }
-static inline bool
-sift_xact_is_pre_end(XactEvent event)
-{
-	return event == XACT_EVENT_PRE_COMMIT || event == XACT_EVENT_PRE_PREPARE;
-}
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_disk_blocks;
 #define sift_test_check_disk_full ((void (*)(BlockNumber nblocks)) sift_vtbl_runtime_host_pg_testing[15])

@@ -25,6 +25,68 @@ pub struct F2CdFbCtx {
     _opaque: core::cell::UnsafeCell<[u8; 0]>,
 }
 
+#[derive(Debug, Default)]
+pub struct SlotDesc {
+    pub differs: bool,
+    pub natts: u32,
+}
+pg_try! {
+    create_slot(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::HostSlot => sift_pg_sys::pg::table_slot_create(in_relation.cast(), core::ptr::null_mut()).cast();
+    scan_next(in_scan: *mut TableScanDescData, in_slot: *mut sift_abi::HostSlot) -> bool => sift_pg_sys::pg::table_scan_getnextslot(in_scan, sift_pg_sys::pg::ScanDirection::ForwardScanDirection, in_slot.cast());
+    end_table_scan(in_scan: *mut TableScanDescData) => sift_pg_sys::pg::table_endscan(in_scan);
+    index_progress(in_delta: i64) => sift_pg_sys::pg::pgstat_progress_parallel_incr_param(sift_pg_sys::pg::PROGRESS_CREATEIDX_TUPLES_DONE, in_delta);
+    apply_key_order(in_relation: *mut sift_abi::HostRel, in_store: *mut CSiftF2Store) => crate::am::opts::sift_tbl_f2_apply_key_order(in_relation.as_ref(), in_store.as_mut());
+    slot_all(in_slot: *mut sift_abi::HostSlot) => {
+        let s = in_slot.cast::<sift_pg_sys::pg::TupleTableSlot>();
+        let natts = (*(*s).tts_tupleDescriptor).natts;
+        if i32::from((*s).tts_nvalid) < natts { sift_pg_sys::pg::slot_getsomeattrs_int(s, natts); }
+    };
+    slot_desc(in_relation: *mut sift_abi::HostRel, in_slot: *mut sift_abi::HostSlot) -> SlotDesc => {
+        let desc = (*in_slot.cast::<sift_pg_sys::pg::TupleTableSlot>()).tts_tupleDescriptor;
+        SlotDesc { differs: desc != (*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_att, natts: (*desc).natts as u32 }
+    };
+    has_missing(in_slot: *mut sift_abi::HostSlot, in_number: i32) -> bool => (*sift_pg_sys::pg::TupleDescAttr((*in_slot.cast::<sift_pg_sys::pg::TupleTableSlot>()).tts_tupleDescriptor, (in_number - 1) as usize)).atthasmissing;
+    fill_missing(in_slot: *mut sift_abi::HostSlot, in_number: i32) => {
+        let s = in_slot.cast::<sift_pg_sys::pg::TupleTableSlot>();
+        let idx = (in_number - 1) as usize;
+        *(*s).tts_values.add(idx) = sift_pg_sys::pg::getmissingattr((*s).tts_tupleDescriptor, in_number, (*s).tts_isnull.add(idx));
+    };
+    attr_bitmap(in_attrs: *const i16, in_count: u32) -> *mut sift_abi::PgBitmapset => {
+        let mut s: *mut sift_abi::PgBitmapset = core::ptr::null_mut();
+        for i in 0..in_count as usize { s = sift_pg_base::pg::server::bms_add_member(s, i32::from(*in_attrs.add(i)) + 7); }
+        s
+    };
+    serial_out(in_relation: *mut sift_abi::HostRel, in_xid: u32, in_snapshot: *mut sift_abi::HostSnap) => sift_pg_sys::pg::CheckForSerializableConflictOut(in_relation.cast(), in_xid, in_snapshot.cast());
+    serial_rel(in_relation: *mut sift_abi::HostRel, in_snapshot: *mut sift_abi::HostSnap) => if sift_pg_sys::pg::XactIsoLevel == sift_pg_sys::pg::XACT_SERIALIZABLE { sift_pg_base::pg::server::PredicateLockRelation(in_relation, in_snapshot); };
+    rel_gone(in_oid: u32, in_number: u32) -> bool => {
+        let tup = sift_pg_sys::pg::SearchSysCache1(sift_pg_sys::pg::SysCacheIdentifier::RELOID, in_oid as usize);
+        if tup.is_null() { true } else { let g = (*sift_pg_sys::pg::GETSTRUCT::<sift_pg_sys::pg::FormData_pg_class>(tup)).relfilenode != in_number; sift_pg_sys::pg::ReleaseSysCache(tup); g }
+    };
+    rel_natts_host(in_relation: *mut sift_abi::HostRel) -> u64 => (*(*in_relation.cast::<sift_pg_sys::pg::RelationData>()).rd_att).natts as u64;
+    top_xact_cx() -> *mut sift_abi::HostMemCtx => sift_pg_sys::pg::TopTransactionContext.cast();
+    top_fxid() -> u64 => sift_pg_sys::pg::GetTopFullTransactionId().value;
+    top_fxid_if_assigned() -> u64 => sift_pg_sys::pg::GetTopFullTransactionIdIfAny().value;
+    xact_xmin() -> u32 => sift_pg_sys::pg::TransactionXmin;
+    isolation_xact_snap() -> bool => sift_pg_sys::pg::XactIsoLevel >= sift_pg_sys::pg::XACT_REPEATABLE_READ;
+    latest_snap() -> *mut sift_abi::HostSnap => sift_pg_sys::pg::GetLatestSnapshot().cast();
+    lock_page_acquire(in_dbid: u32, in_relid: u32, in_blk: u32, in_mode: i32, in_dontwait: bool, in_top: bool) -> bool => {
+        let tag = sift_pg_sys::pg::LOCKTAG { locktag_field1: in_dbid, locktag_field2: in_relid, locktag_field3: in_blk, locktag_field4: 0, locktag_type: sift_pg_sys::pg::LOCKTAG_PAGE as u8, locktag_lockmethodid: 1 };
+        let cur = sift_pg_sys::pg::CurrentResourceOwner;
+        if in_top { sift_pg_sys::pg::CurrentResourceOwner = sift_pg_sys::pg::TopTransactionResourceOwner; }
+        let res = sift_pg_sys::pg::LockAcquire(&raw const tag, in_mode, false, in_dontwait);
+        sift_pg_sys::pg::CurrentResourceOwner = cur;
+        res != sift_pg_sys::pg::LockAcquireResult::LOCKACQUIRE_NOT_AVAIL
+    };
+    lock_page_release(in_dbid: u32, in_relid: u32, in_blk: u32, in_mode: i32) => {
+        let tag = sift_pg_sys::pg::LOCKTAG { locktag_field1: in_dbid, locktag_field2: in_relid, locktag_field3: in_blk, locktag_field4: 0, locktag_type: sift_pg_sys::pg::LOCKTAG_PAGE as u8, locktag_lockmethodid: 1 };
+        let _ = sift_pg_sys::pg::LockRelease(&raw const tag, in_mode, false);
+    };
+    xact_wait(in_xid: u32) => sift_pg_sys::pg::XactLockTableWait(in_xid, core::ptr::null_mut(), core::ptr::null_mut(), sift_pg_sys::pg::XLTW_Oper(0));
+    xact_wait_tuple(in_rel: *mut sift_abi::HostRel, in_xmax: u32, in_tid: u64) => {
+        let mut wf = sift_pg_sys::pg::ItemPointerData { ip_blkid: sift_pg_sys::pg::BlockIdData { bi_hi: ((in_tid >> 32) & 0xFFFF) as u16, bi_lo: ((in_tid >> 16) & 0xFFFF) as u16 }, ip_posid: (in_tid & 0xFFFF) as u16 };
+        sift_pg_sys::pg::XactLockTableWait(in_xmax, in_rel.cast(), &raw mut wf, sift_pg_sys::pg::XLTW_Oper(3));
+    };
+}
 pg_call!(create_rel(
     in_locator: *const sift_abi::ffi::CRelFileLocator,
     in_persistence: core::ffi::c_char,
@@ -42,7 +104,6 @@ pg_call!(rel_blocks(
 ) -> RelBlocks { blocks: u32, tuples: i64 } => sift_table_pg_rel_blocks);
 pg_call!(top_xid(in_xid: u32) -> u32 => sift_table_pg_top_xid);
 pg_call!(rewrite_info(in_relation: *mut sift_abi::HostRel) -> RewriteInfo { xid: u32, oldest: u32, major: u32 } => sift_table_pg_rewrite_info);
-pg_call!(create_slot(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::HostSlot => sift_table_pg_create_slot);
 pg_call!(begin_table_scan(
     in_relation: *mut sift_abi::HostRel,
     in_snapshot: *mut sift_abi::HostSnap,
@@ -50,8 +111,6 @@ pg_call!(begin_table_scan(
     in_strategy: bool,
     in_sync: bool
 ) -> BeginTableScan { scan: *mut TableScanDescData, owned: *mut sift_abi::HostSnap } => sift_table_pg_begin_table_scan);
-pg_call!(scan_next(in_scan: *mut TableScanDescData, in_slot: *mut sift_abi::HostSlot) -> bool => sift_table_pg_scan_next);
-pg_call!(end_table_scan(in_scan: *mut TableScanDescData) => sift_table_pg_end_table_scan);
 pg_call!(fetch_version(
     in_relation: *mut sift_abi::HostRel,
     in_tid: u64,
@@ -88,7 +147,6 @@ pg_call!(index_row(
     in_validate: u32,
     in_alive: bool
 ) -> bool => sift_table_pg_index_row);
-pg_call!(index_progress(in_delta: i64) => sift_table_pg_index_progress);
 pg_call!(validate_next(in_state: *mut ValidateIndexState) -> ValidateNext { ok: bool, key: u64 } => sift_table_pg_validate_next);
 pg_call!(validate_count(in_state: *mut ValidateIndexState, in_htups: u64, in_inserted: u64) => sift_table_pg_validate_count);
 pg_call!(sample_next_block(
@@ -122,7 +180,6 @@ pg_call!(scope_attrs(
     in_index: u32,
     in_attrs: *mut sift_abi::PgBitmapset
 ) -> *mut sift_abi::PgBitmapset => sift_table_pg_scope_attrs);
-pg_call!(attr_bitmap(in_attrs: *const i16, in_count: u32) -> *mut sift_abi::PgBitmapset => sift_table_pg_attr_bitmap);
 pg_call!(test_open(in_oid: u32, in_mode: i32, in_require: bool) -> *mut sift_abi::HostRel => sift_table_pg_test_open);
 pg_call!(alter_cmd(
     in_stmt: *mut AlterTableStmt,
@@ -151,8 +208,6 @@ pg_call!(after_ddl(
     in_relation: *mut sift_abi::HostRel,
     in_stmt: *mut sift_abi::PgNode
 ) -> AfterDdl { table: bool, schema: bool, alter: bool } => sift_table_pg_after_ddl);
-pg_call!(apply_key_order(in_relation: *mut sift_abi::HostRel, in_store: *mut CSiftF2Store) => sift_table_pg_apply_key_order);
-pg_call!(slot_all(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_slot_all);
 pg_call!(insert_triggers(in_relation: *mut sift_abi::HostRel) -> bool => sift_table_pg_insert_triggers);
 pg_call!(lease_vblock(
     in_relation: *mut sift_abi::HostRel,
@@ -192,12 +247,6 @@ pg_call!(scan_begin_rel(
 pg_call!(scan_end_shell(in_scan: *mut TableScanDescData, in_release: bool) => sift_table_pg_scan_end_shell);
 pg_call!(parallel_scan(in_relation: *mut sift_abi::HostRel, in_parallel: *mut CSiftTblF2Parallel) => sift_table_pg_parallel_scan);
 pg_call!(stream_block(in_stream: *mut sift_abi::HostReadStream) -> u32 => sift_table_pg_stream_block);
-pg_call!(slot_desc(
-    in_relation: *mut sift_abi::HostRel,
-    in_slot: *mut sift_abi::HostSlot
-) -> SlotDesc { differs: bool, natts: u32 } => sift_table_pg_slot_desc);
-pg_call!(has_missing(in_slot: *mut sift_abi::HostSlot, in_number: i32) -> bool => sift_table_pg_has_missing);
-pg_call!(fill_missing(in_slot: *mut sift_abi::HostSlot, in_number: i32) => sift_table_pg_fill_missing);
 pg_call!(gbuf_load(
     in_relation: *mut sift_abi::HostRel,
     in_store: *mut CSiftF2Store,
@@ -220,13 +269,10 @@ pg_call!(part_dict(
 ) -> *const SiftPartDict => sift_table_pg_part_dict);
 pg_call!(dict_pred(in_pred: *const SiftColPred, in_dict: *const SiftPartDict) -> *mut CSiftDictPredCache => sift_table_pg_dict_pred);
 pg_call!(serial_needed(in_relation: *mut sift_abi::HostRel, in_snapshot: *mut sift_abi::HostSnap) -> bool => sift_table_pg_serial_needed);
-pg_call!(serial_out(in_relation: *mut sift_abi::HostRel, in_xid: u32, in_snapshot: *mut sift_abi::HostSnap) => sift_table_pg_serial_out);
-pg_call!(serial_rel(in_relation: *mut sift_abi::HostRel, in_snapshot: *mut sift_abi::HostSnap) => sift_table_pg_serial_rel);
 pg_call!(serial_page(in_relation: *mut sift_abi::HostRel, in_block: u32, in_snapshot: *mut sift_abi::HostSnap) => sift_table_pg_serial_page);
 pg_call!(gbuf_hold(in_granule: *mut CSiftF2GranuleBuf) -> *mut CSiftF2GranuleBuf => sift_table_pg_gbuf_hold);
 pg_call!(pin_hold(in_pin: *mut CSiftF2PartPin) -> *mut CSiftF2PartPin => sift_table_pg_pin_hold);
 pg_call!(gbuf_hold_ref(in_granule: *mut CSiftF2GranuleBuf) -> *mut CSiftF2GranuleBuf => sift_table_pg_gbuf_hold_ref);
-pg_call!(rel_gone(in_oid: u32, in_number: u32) -> bool => sift_table_pg_rel_gone);
 pg_call!(meta_shm(
     in_relation: *mut sift_abi::HostRel,
     in_page: *const SiftColMetaPageData
@@ -243,7 +289,6 @@ pg_call!(upgrade_open(in_oid: u32) -> *mut sift_abi::HostRel => sift_table_pg_up
 pg_call!(upgrade_peek(in_relation: *mut sift_abi::HostRel) -> u64 => sift_table_pg_upgrade_peek);
 pg_call!(upgrade_major(in_relation: *mut sift_abi::HostRel) -> u64 => sift_table_pg_upgrade_major);
 pg_call!(upgrade_rewrite(in_relation: *mut sift_abi::HostRel, in_oid: u32, in_oldest: u32) -> f64 => sift_table_pg_upgrade_rewrite);
-pg_call!(rel_natts_host(in_relation: *mut sift_abi::HostRel) -> u64 => sift_table_pg_rel_natts);
 pg_call!(def_attr(
     in_relation: *mut sift_abi::HostRel,
     in_number: i32
@@ -324,7 +369,6 @@ pg_call!(flush_close(in_ctx: *mut F2CdFbCtx) => sift_table_pg_flush_close);
 pg_call!(point(in_name: *const core::ffi::c_char) => sift_table_pg_point);
 pg_call!(gate(in_phase: i32) => sift_table_pg_gate);
 pg_call!(phase_visit_tbl(in_which: i32) => sift_table_pg_phase_visit_tbl);
-pg_call!(top_xact_cx() -> *mut sift_abi::HostMemCtx => sift_table_pg_top_xact_cx);
 pg_call!(spill_create(in_rows: *const u8, in_bytes: u64) -> *mut sift_abi::HostBufFile => sift_table_pg_spill_create);
 pg_call!(spill_append(in_slot: *mut *mut sift_abi::HostBufFile, in_rows: *const u8, in_bytes: u64) => sift_table_pg_spill_append);
 pg_call!(spill_rewind(in_file: *mut sift_abi::HostBufFile, in_aborting: bool) -> bool => sift_table_pg_spill_rewind);
@@ -332,20 +376,11 @@ pg_call!(spill_read(in_file: *mut sift_abi::HostBufFile, in_dst: *mut u8, in_byt
 pg_call!(spill_close(in_file: *mut sift_abi::HostBufFile) => sift_table_pg_spill_close);
 pg_call!(spill_reset() => sift_table_pg_spill_reset);
 pg_call!(cur_fxid() -> u64 => sift_table_pg_cur_fxid);
-pg_call!(top_fxid() -> u64 => sift_table_pg_top_fxid);
-pg_call!(top_fxid_if_assigned() -> u64 => sift_table_pg_top_fxid_if_assigned);
-pg_call!(xact_xmin() -> u32 => sift_table_pg_xact_xmin);
-pg_call!(isolation_xact_snap() -> bool => sift_table_pg_isolation_xact_snap);
-pg_call!(latest_snap() -> *mut sift_abi::HostSnap => sift_table_pg_latest_snap);
 pg_call!(lock_2pc_acquire(in_dbid: u32, in_relid: u32, in_tid: u64, in_mode: i32, in_first: bool) => sift_table_pg_lock_2pc_acquire);
 pg_call!(lock_2pc_present(in_dbid: u32, in_relid: u32) -> bool => sift_table_pg_lock_2pc_present);
 pg_call!(lock_2pc_probe(in_dbid: u32, in_relid: u32, in_tid: u64, in_mode: i32, in_tmfd: *mut crate::leaf::lock::TM_FailureData) -> bool => sift_table_pg_lock_2pc_probe);
-pg_call!(lock_page_acquire(in_dbid: u32, in_relid: u32, in_blk: u32, in_mode: i32, in_dontwait: bool, in_top: bool) -> bool => sift_table_pg_lock_page_acquire);
-pg_call!(lock_page_release(in_dbid: u32, in_relid: u32, in_blk: u32, in_mode: i32) => sift_table_pg_lock_page_release);
 pg_call!(mx_read(in_mx: u32, in_members: *mut *mut crate::common::CMultiXactMember) -> i32 => sift_table_pg_mx_read);
 pg_call!(mx_grow(in_base: u32, in_first: u32, in_first_st: u32, in_st: u32) -> u32 => sift_table_pg_mx_grow);
-pg_call!(xact_wait(in_xid: u32) => sift_table_pg_xact_wait);
-pg_call!(xact_wait_tuple(in_rel: *mut sift_abi::HostRel, in_xmax: u32, in_tid: u64) => sift_table_pg_xact_wait_tuple);
 pg_call!(rowlock_gucs() -> RowlockGucs { buckets: u64, backends: u64, proc: u32, prepared: u64, cache: i64 } => sift_table_pg_rowlock_gucs);
 pg_call!(ovf_dsa_area(in_handle: *mut core::sync::atomic::AtomicU32, in_tranche: i32, in_init: bool, in_create: bool) -> *mut sift_abi::PgDsaArea => sift_table_pg_ovf_dsa_area);
 pg_call!(cd_read_page(in_read: unsafe extern "C" fn(*mut c_void, u32, *mut core::ffi::c_char) -> *const core::ffi::c_char, in_ctx: *mut c_void, in_blk: u32, in_dst: *mut core::ffi::c_char) -> *const core::ffi::c_char => sift_table_pg_cd_read_page);

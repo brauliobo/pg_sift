@@ -57,7 +57,6 @@
 extern const TableAmRoutine *sift_tbl_routine(void);
 #define sift_rs_ks_tam_fns ((void (*)(void **fns)) sift_vtbl_col_host_pg[71])
 PG_FUNCTION_INFO_V1(sift_values_handler);
-PG_FUNCTION_INFO_V1(sift_col_value_store_drop_unused);
 static TableAmRoutine vs_methods;
 typedef struct KsDictInfo {
 	MemoryContext mcxt;
@@ -135,10 +134,6 @@ Datum sift_values_handler(PG_FUNCTION_ARGS) {
 #endif
 	}
 	PG_RETURN_POINTER(&vs_methods);
-}
-Datum sift_col_value_store_drop_unused(PG_FUNCTION_ARGS) {
-	SIFT_RS_CALL(NULL, sift_rs_ks_drop_unused(&_sift_eb));
-	PG_RETURN_VOID();
 }
 static uint64 ks_oldest_cb(void *ctx pg_attribute_unused()) {
 	return sift_rs_ks_cache_oldest();
@@ -345,12 +340,6 @@ SiftStatus sift_ks_drop_file_write_try(File fd, const uint64 *d, Size n, uint64 
 SiftStatus sift_ks_drop_file_read_try(File fd, uint64 *d, Size n, uint64 off, SiftErrBuf *eb) {
 	return ks_drop_file_io(fd, d, n, off, false, eb);
 }
-bool sift_ks_xact_is_end(int ev) {
-	return sift_xact_is_end((XactEvent)ev);
-}
-bool sift_ks_xact_is_pre_end(int ev) {
-	return sift_xact_is_pre_end((XactEvent)ev);
-}
 void sift_ks_register_callbacks(void) {
 	sift_xact_callback(ks_layout_xact_cb, NULL);
 	sift_subxact_callback(ks_drop_subxact_cb, NULL);
@@ -407,9 +396,6 @@ SiftStatus sift_pg_f1_object_address_set(uint64 trigger, SiftErrBuf *err) {
 SiftStatus sift_pg_f1_note_drop(uint64 heapoid, SiftErrBuf *err) {
 	CF_TRY(err, sift_xact_touch(), sift_keystore_note_drop((Oid)heapoid));
 }
-SiftStatus sift_pg_f1_keystore_finish_drops(uint64 *out, SiftErrBuf *err) {
-	CF_TRY(err, *out = sift_keystore_finish_drops());
-}
 SiftStatus sift_pg_f1_worker_register(uint64 xid, uint64 *out, SiftErrBuf *err) {
 	CF_TRY(err, *out = sift_worker_register(SIFT_WK_COL_ORPHANS, sift_worker_subject_db(), TransactionIdGetDatum((TransactionId)xid)));
 }
@@ -437,9 +423,6 @@ void sift_pg_f1_is_parallel_worker(void *ptr, uint64 *out) {
 }
 void sift_pg_f1_quarantine_skips(void *ptr, uint64 *out) {
 	*out = sift_quarantine_skips((Relation)ptr, SIFT_SKIP_WRITE);
-}
-void sift_pg_f1_xact_is_pre_end(int64 ev, uint64 *out) {
-	*out = sift_xact_is_pre_end((XactEvent)ev);
 }
 void sift_pg_f1_spin_acquire(void *lock) {
 	SpinLockAcquire((slock_t *)lock);
@@ -560,22 +543,6 @@ SIFT_PG_LEAF(sift_root_pg_column, (int32 arg_i320, void **arg_p1, int32 *arg_i32
 		ms->clean_frac = rp > 0 ? (double)cln / ((rp + SIFT_SB_PAGES - 1) / SIFT_SB_PAGES) : 0;
 	} else
 		sift_cwbuf_summary((*arg_p0), (*arg_p1), &(*arg_u640), &(*arg_u641));
-}
-SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_command, (int32 arg_i320, uint32 *arg_u320, bool *arg_b0, SiftErrBuf *err)) {
-	int32 k = arg_i320;
-	if (k == 0)
-		(*arg_u320) = GetCurrentCommandId(true);
-	else if (k == 1)
-		(*arg_u320) = GetCurrentTransactionId();
-	else if (k == 2)
-		(*arg_u320) = GetCurrentSubTransactionId();
-	else if (k == 3)
-		(*arg_u320) = ReadNextTransactionId();
-	else if (k == 4)
-		(*arg_u320) = GetOldestNonRemovableTransactionId(NULL);
-	else
-		(*arg_b0) = TransactionIdIsCurrentTransactionId((*arg_u320));
 }
 SIFT_PG_END
 SIFT_PG_LEAF(sift_root_pg_query, (int32 arg_i320, void *arg_p0, void **arg_p1, void **arg_p2, void **arg_p3, void **arg_p4, bool *arg_b0, bool *arg_b1, uint32 *arg_u320, int32 *arg_i322, SiftErrBuf *err)) {
@@ -746,13 +713,6 @@ SiftStatus sift_table_pg_copy_storage(Relation rel, const RelFileLocator *nl, Si
 }
 SiftStatus sift_table_pg_estimate_size(Relation r, int32 *w, BlockNumber *b, double *d1, double *d2, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(table_block_relation_estimate_size(r, w, b, d1, d2, MAXALIGN(sizeof(SiftTblRec)) + sizeof(uint16), BLCKSZ - SizeOfPageHeaderData);
-	);
-}
-SiftStatus sift_table_pg_read_next(ReadStream *rs, bool *out, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(Buffer buf = read_stream_next_buffer(rs, NULL);
-	if (BufferIsValid(buf))
-		ReleaseBuffer(buf);
-	*out = BufferIsValid(buf);
 	);
 }
 SiftStatus sift_table_pg_calls_function(const char *s, bool b, bool *out, SiftErrBuf *err) {

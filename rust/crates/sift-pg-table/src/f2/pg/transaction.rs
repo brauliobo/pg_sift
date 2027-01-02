@@ -61,6 +61,11 @@ pg_try! {
     register_snapshot(in_snapshot: *mut sift_abi::HostSnap) -> *mut sift_abi::HostSnap => sift_pg_sys::pg::RegisterSnapshot(in_snapshot.cast()).cast();
     cache_context() -> *mut sift_abi::HostMemCtx => sift_cache_create_context(c"sift cache table".as_ptr());
     check_acl(in_oid: u32, in_mask: u32) -> i32 => sift_pg_sys::pg::pg_class_aclcheck(in_oid, sift_pg_sys::pg::GetUserId(), u64::from(in_mask)).0 as i32;
+    read_next(readstream: *mut sift_abi::HostReadStream) -> bool => {
+        let buf = sift_pg_sys::pg::read_stream_next_buffer(readstream.cast(), core::ptr::null_mut());
+        if buf != 0 { sift_pg_sys::pg::ReleaseBuffer(buf); }
+        buf != 0
+    };
 }
 sift_pg_base::pg_plain_fns! {
     pub safe window_context(in_parent: *mut sift_abi::HostMemCtx) -> Result<*mut sift_abi::HostMemCtx, SiftError> => { let mut out = core::ptr::null_mut(); sift_pg_base::guard::call_host(|eb| sift_pg_col::pg_prim::sift_cpg_mcxt_create(in_parent.as_ref(), c"sift_table f1 window".as_ptr(), false, &mut out, eb))?; Ok(out) };
@@ -104,7 +109,6 @@ pg_call!(estimate_size(
     in_double: *mut f64,
     in_double2: *mut f64
 ) => sift_table_pg_estimate_size);
-pg_call!(read_next(readstream: *mut sift_abi::HostReadStream) -> bool => sift_table_pg_read_next);
 pg_call!(#[link_name = "sift_pg_commit_transaction"] commit_transaction() => sift_table_pg_commit_transaction);
 pg_call!(#[link_name = "sift_pg_unregister_snapshot"] unregister_snapshot(in_snapshot: *mut sift_abi::HostSnap) => sift_table_pg_unregister_snapshot);
 #[inline]

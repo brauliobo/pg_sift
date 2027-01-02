@@ -1,7 +1,7 @@
 pub use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 pub use crate::abi::pg_req::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, ERRCODE_WRONG_OBJECT_TYPE};
 pub(crate) use crate::abi::pg_req::{ERRCODE_OBJ_NOT_IN_PREREQ, ERRCODE_UNDEFINED_COLUMN};
-use crate::abi::pg_req::{RootCommand, RootLimit, RootOptions, RootPage, RootRelation};
+use crate::abi::pg_req::{RootLimit, RootOptions, RootPage, RootRelation};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -181,16 +181,19 @@ pub(super) fn mcxt_create_cache(name: &'static CStr) -> Result<PendingCacheConte
     core::ptr::NonNull::new(p).map(PendingCacheContext).ok_or_else(|| SiftError::oom("out of memory", String::new()))
 }
 pub(crate) fn xid_op(which: i32) -> Result<u32, SiftError> {
-    let r = unsafe { pg_leaf!(RootCommand; i32s_0: which).try_run()? };
-    Ok(r.u32s_0)
-}
-pub(crate) fn xid_is_current(xid: u32) -> bool {
+    // SAFETY: PG transaction/command ID accessors are safe inside a PG guard.
     unsafe {
-        crate::common::global_result_out(false, |out| {
-            *out = pg_leaf!(RootCommand; i32s_0: 5, u32s_0: xid).try_run()?.b0;
-            Ok(())
+        crate::pg::pg_try_call(|| match which {
+            0 => sift_pg_sys::pg::GetCurrentCommandId(true),
+            1 => sift_pg_sys::pg::GetCurrentTransactionId(),
+            2 => sift_pg_sys::pg::GetCurrentSubTransactionId(),
+            3 => sift_pg_sys::pg::ReadNextFullTransactionId().value as u32,
+            _ => sift_pg_sys::pg::GetOldestNonRemovableTransactionId(core::ptr::null_mut()),
         })
     }
+}
+pub(crate) fn xid_is_current(xid: u32) -> bool {
+    sift_pg_sys::pg::TransactionIdIsCurrentTransactionId(xid)
 }
 pub(crate) fn list_pair(lst: PgListRef<'_, Node>) -> (Option<PgRef<'_, Node>>, Option<PgRef<'_, Node>>) {
     (lst.get(0), lst.get(1))

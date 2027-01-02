@@ -112,3 +112,7 @@ pub fn sift_col_stamps(call: SqlCall<'_>) -> Result<(), PgError> {
 pub fn sift_col_track_convert(_call: SqlCall<'_>) -> Result<i32, PgError> {
     Ok(sift_pg_f1::leaf::pg_direct::col_track_convert_sql()?)
 }
+#[pg_entry(sql)]
+pub fn sift_col_value_store_drop_unused(_call: SqlCall<'_>) -> Result<(), PgError> {
+    Ok(sift_pg_base::guard::call_host(|eb| sift_pg_f1::ks::rel::sift_rs_ks_drop_unused(&mut *eb))?)
+}

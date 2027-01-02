@@ -213,7 +213,6 @@ leaves! {
     safe_result object_address_set = sift_pg_f1_object_address_set(trigger: u64) -> ();
     safe_result phase_visit = sift_pg_f1_phase_visit(concurrent: bool, heapoid: u64) -> ();
     safe_result note_drop = sift_pg_f1_note_drop(heapoid: u64) -> ();
-    safe_result keystore_finish_drops = sift_pg_f1_keystore_finish_drops() -> (out_result: u64);
     safe_result xact_callback = sift_pg_f1_xact_callback() -> (out_result: u64, out_num: i64);
     safe_result worker_register = sift_pg_f1_worker_register(xid: u64) -> (out_result: u64);
     safe_result worker_nap = sift_pg_f1_worker_nap(nap_ms: i64) -> ();
@@ -404,7 +403,6 @@ queries! {
     safe_query catmemo_valid = sift_pg_f1_catmemo_valid(memo_gen: u64) -> (out_result: u64);
     safe_query catmemo_slot = sift_pg_f1_catmemo_slot() -> (out_result: u64);
     safe_query quarantine_skips = sift_pg_f1_quarantine_skips(ptr: &HostRel) -> (out_result: u64);
-    safe_query xact_is_pre_end = sift_pg_f1_xact_is_pre_end(event: i64) -> (out_result: u64);
     safe_query orphan_shm_get = sift_pg_f1_orphan_shm_get() -> (out_result: *mut OrphanShm);
     query spin_acquire = sift_pg_f1_spin_acquire(lock: *mut u8) -> ();
     query spin_release = sift_pg_f1_spin_release(lock: *mut u8) -> ();

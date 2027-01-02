@@ -96,11 +96,14 @@ pg_call!(enqueue_change(
     in_number: i32
 ) => sift_table_pg_enqueue_change);
 pg_call!(damaged_change(xlogrecordbuffer: *mut XLogRecordBuffer, in_number: u32) => sift_table_pg_damaged_change);
+pg_try! {
+    text_datum(in_str: *const core::ffi::c_char) -> usize => sift_pg_sys::pg::cstring_to_text(in_str) as usize;
+    option_text(in_str: *const core::ffi::c_char) -> *mut c_void => sift_pg_sys::pg::cstring_to_text(in_str).cast();
+}
 pg_call!(parse_integer(
     in_str: *const core::ffi::c_char,
     in_number: i32
 ) -> ParseInteger { ok: bool, value: i32, hint: *mut core::ffi::c_char } => sift_table_pg_parse_integer);
-pg_call!(text_datum(in_str: *const core::ffi::c_char) -> usize => sift_table_pg_text_datum);
 pg_call!(primary_key(
     in_relation: *mut sift_abi::HostRel
 ) -> PrimaryKey { attnum: i16, natts: i32 } => sift_table_pg_primary_key);
@@ -112,7 +115,6 @@ pg_call!(option_name(
     in_values: *mut u64,
     in_number: i32
 ) -> OptionName { datum: usize, name: *mut core::ffi::c_char } => sift_table_pg_option_name);
-pg_call!(option_text(in_str: *const core::ffi::c_char) -> *mut c_void => sift_table_pg_option_text);
 pg_call!(removable(globalvisstate: *mut GlobalVisState, in_xid: u32) -> bool => sift_table_pg_removable);
 pg_call!(pack_context() -> *mut sift_abi::HostMemCtx => sift_table_pg_pack_context);
 #[derive(Debug, Default)]

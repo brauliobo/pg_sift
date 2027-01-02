@@ -40,11 +40,26 @@ unsafe extern "C" {
     pub fn sift_ks_limit_dict_entry(def: i64) -> i64;
     pub fn sift_ks_limit_codes(def: i64) -> i64;
     pub fn sift_ks_drop_page_events() -> i32;
-    pub fn sift_ks_xact_is_end(event: i32) -> bool;
-    pub fn sift_ks_xact_is_pre_end(event: i32) -> bool;
     pub fn sift_ks_register_callbacks();
     #[cfg(feature = "testing")]
     pub fn sift_ks_wait_lock(eb: &mut SiftErrBuf) -> SiftStatus;
+}
+#[inline]
+pub fn sift_ks_xact_is_end(event: i32) -> bool {
+    use sift_pg_sys::pg::XactEvent;
+    matches!(
+        XactEvent(event as u32),
+        XactEvent::XACT_EVENT_COMMIT
+            | XactEvent::XACT_EVENT_ABORT
+            | XactEvent::XACT_EVENT_PREPARE
+            | XactEvent::XACT_EVENT_PARALLEL_COMMIT
+            | XactEvent::XACT_EVENT_PARALLEL_ABORT
+    )
+}
+#[inline]
+pub fn sift_ks_xact_is_pre_end(event: i32) -> bool {
+    use sift_pg_sys::pg::XactEvent;
+    matches!(XactEvent(event as u32), XactEvent::XACT_EVENT_PRE_COMMIT | XactEvent::XACT_EVENT_PRE_PREPARE)
 }
 
 sift_pg_base::pg_extern! {

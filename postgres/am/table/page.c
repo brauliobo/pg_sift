@@ -565,7 +565,6 @@ SiftStatus sift_table_pg_renamed_base(Relation in_relation, Oid in_oid, SiftErrB
 SiftStatus sift_table_pg_sync_partitions(Oid in_oid, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_derived_sync_index_partitions(in_oid)); }
 SiftStatus sift_table_pg_partition_ddl(Node *node, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_derived_partition_ddl(node)); }
 SiftStatus sift_table_pg_check_lookup_type(const char *in_str, Oid in_oid, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_list_lookup_check_type(in_oid, in_str)); }
-SiftStatus sift_table_pg_validate_compression(const char *in_str, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_col_validate_compression(in_str)); }
 SiftStatus sift_table_pg_maintenance_option(DefElem *defelem, bool *out_ok, char **out_name, char **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		DefElem *o = defelem;
 		*out_name = o->defname;
@@ -585,35 +584,8 @@ void sift_table_pg_event_trigger(FunctionCallInfo in_fc, bool *out_ok, Node **ou
 	*out_ok = ev != NULL;
 }
 SiftStatus sift_table_pg_alter_lock(AlterTableStmt *altertablestmt, LOCKMODE *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = AlterTableGetLockLevel((altertablestmt)->cmds)); }
-SiftStatus sift_table_pg_option_check(const SiftTableFormatOps *in_ops, Relation in_relation, const char *in_str, const char *in_str2, const char **in_char, bool *out_value, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(*out_value = (in_ops)->option_check_set(in_relation, in_str, in_str2, in_char));
-}
-SiftStatus sift_table_pg_option_known(const SiftTableFormatOps *in_ops, const char *in_str, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = (in_ops)->option_known(in_str)); }
-SiftStatus sift_table_pg_option_default(const SiftTableFormatOps *in_ops, const char *in_str, const char **in_char, const char **out_value, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(*out_value = (in_ops)->option_default(in_str, in_char));
-}
-SiftStatus sift_table_pg_paths_changed(const SiftTableFormatOps *in_ops, Relation in_relation, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if ((in_ops)->paths_changed)
-			(in_ops)->paths_changed(in_relation);
-	); }
-SiftStatus sift_table_pg_dropping(const SiftTableFormatOps *in_ops, Oid in_oid, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if ((in_ops)->dropping)
-			(in_ops)->dropping(in_oid);
-	); }
-SiftStatus sift_table_pg_check(const SiftTableFormatOps *in_ops, SiftCheck *in_check, Relation in_relation, SiftErrBuf *err) { SIFT_LEAF_TRY((in_ops)->check(in_check, in_relation)); }
-SiftStatus sift_table_pg_ddl_before(const SiftTableFormatOps *in_ops, Relation in_relation, Node *node, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if ((in_ops)->ddl_before)
-			(in_ops)->ddl_before(in_relation, castNode(AlterTableStmt, node));
-	); }
-SiftStatus sift_table_pg_ddl_after(const SiftTableFormatOps *in_ops, Relation in_relation, Node *node, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if ((in_ops)->ddl_after)
-			(in_ops)->ddl_after(in_relation, node);
-	); }
-void sift_table_pg_option_flags(const SiftTableFormatOps *in_ops, uint32 *out_value) { *out_value = ((in_ops)->option_known != NULL) | ((uint64)((in_ops)->option_check_set != NULL) << 1); }
 SiftStatus sift_table_pg_require_acl(Oid in_oid, AclMode in_mask, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_require_acl(in_oid, in_mask)); }
 SiftStatus sift_table_pg_require_writable(const char *in_str, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_require_writable(in_str)); }
-SiftStatus sift_table_pg_require_table(Relation in_relation, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tbl_require(in_relation)); }
-SiftStatus sift_table_pg_check_publication(Relation in_relation, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tbl_check_publication(in_relation)); }
 SiftStatus sift_table_pg_acl_error(const char *in_str, Oid in_oid, char in_kind, AclResult aclresult, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(aclcheck_error(aclresult, get_relkind_objtype(in_kind), in_str ? in_str : sift_rel_name(in_oid)));
 }
@@ -677,7 +649,6 @@ SiftStatus sift_table_pg_parse_integer(const char *in_str, int in_number, bool *
 		*out_hint = (void *)hm;
 		*out_ok = ok;
 	); }
-SiftStatus sift_table_pg_text_datum(const char *in_str, Datum *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = CStringGetTextDatum(in_str)); }
 SiftStatus sift_table_pg_primary_key(Relation in_relation, AttrNumber *out_attnum, int *out_natts, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Relation rel = in_relation;
 		list_free(RelationGetIndexList(rel));
@@ -703,7 +674,6 @@ SiftStatus sift_table_pg_option_name(Datum *in_values, int in_number, Datum *out
 		*out_name = TextDatumGetCString(d);
 		*out_datum = d;
 	); }
-SiftStatus sift_table_pg_option_text(const char *in_str, text **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = cstring_to_text(in_str)); }
 SiftStatus sift_table_pg_fill_tuple(TupleDesc in_descriptor, Datum *in_values, bool *in_nulls, HeapTupleHeader heaptupleheader, uint8 in_flags, Size in_size, bool in_bool, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(HeapTupleHeader th = heaptupleheader;
 	TupleDesc d = in_descriptor;
@@ -762,9 +732,6 @@ SiftStatus sift_table_pg_attr_equal(Relation in_relation, HeapTuple in_tuple, Mi
 				  Datum ov = heap_getattr(in_tuple, attrnumber, desc, &on), fv = heap_getattr(&nw, attrnumber, desc, &nn);
 				  *out_value = on == nn && (on || datumIsEqual(ov, fv, att->attbyval, att->attlen));
 				  );
-}
-SiftStatus sift_table_pg_serializable(bool *out_value, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(*out_value = IsolationIsSerializable());
 }
 SiftStatus sift_table_pg_virtual_minimal(TupleTableSlot *in_slot, uint32 in_number, MinimalTuple *out_value, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(

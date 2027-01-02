@@ -697,11 +697,6 @@ F2_LEAF(SiftStatus, sift_table_pg_spill_reset, (SiftErrBuf *err)) { SIFT_LEAF_TR
 		sift_shm_drop_context(&spill_cx);
 	); }
 F2_LEAF(SiftStatus, sift_table_pg_cur_fxid, (uint64 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = U64FromFullTransactionId(GetCurrentFullTransactionId())); }
-F2_LEAF(SiftStatus, sift_table_pg_top_fxid, (uint64 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = U64FromFullTransactionId(GetTopFullTransactionId())); }
-F2_LEAF(SiftStatus, sift_table_pg_top_fxid_if_assigned, (uint64 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = U64FromFullTransactionId(GetTopFullTransactionIdIfAny())); }
-F2_LEAF(SiftStatus, sift_table_pg_xact_xmin, (uint32 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = TransactionXmin); }
-F2_LEAF(SiftStatus, sift_table_pg_isolation_xact_snap, (bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = IsolationUsesXactSnapshot()); }
-F2_LEAF(SiftStatus, sift_table_pg_latest_snap, (Snapshot *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = GetLatestSnapshot()); }
 F2_LEAF(SiftStatus, sift_table_pg_lock_2pc_acquire, (uint32 in_dbid, uint32 in_relid, uint64 in_tid, int in_mode, bool in_first, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		LOCKTAG tag;
 		SET_LOCKTAG_TUPLE(tag, in_dbid, in_relid, (BlockNumber) (in_tid >> 16), (OffsetNumber) (in_tid & 0xFFFF));
@@ -733,32 +728,12 @@ F2_LEAF(SiftStatus, sift_table_pg_lock_2pc_probe, (uint32 in_dbid, uint32 in_rel
 		pfree(h);
 		*out_value = prep != InvalidTransactionId;
 	); }
-F2_LEAF(SiftStatus, sift_table_pg_lock_page_acquire, (uint32 in_dbid, uint32 in_relid, uint32 in_blk, int in_mode, bool in_dontwait, bool in_top, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
-		LOCKTAG tag;
-		ResourceOwner cur = CurrentResourceOwner;
-		SET_LOCKTAG_PAGE(tag, in_dbid, in_relid, (BlockNumber) in_blk);
-		if (in_top)
-			CurrentResourceOwner = TopTransactionResourceOwner;
-		*out_value = LockAcquire(&tag, (LOCKMODE) in_mode, false, in_dontwait) != LOCKACQUIRE_NOT_AVAIL;
-		CurrentResourceOwner = cur;
-	); }
-F2_LEAF(SiftStatus, sift_table_pg_lock_page_release, (uint32 in_dbid, uint32 in_relid, uint32 in_blk, int in_mode, SiftErrBuf *err)) { SIFT_LEAF_TRY(
-		LOCKTAG tag;
-		SET_LOCKTAG_PAGE(tag, in_dbid, in_relid, (BlockNumber) in_blk);
-		(void) LockRelease(&tag, (LOCKMODE) in_mode, false);
-	); }
 F2_LEAF(SiftStatus, sift_table_pg_mx_read, (uint32 in_mx, MultiXactMember **in_members, int *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = GetMultiXactIdMembers(in_mx, in_members, false, false)); }
 F2_LEAF(SiftStatus, sift_table_pg_mx_grow, (uint32 in_base, uint32 in_first, uint32 in_first_st, uint32 in_st, uint32 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		MultiXactIdSetOldestMember();
 		*out_value = MultiXactIdIsValid(in_base)
 			? MultiXactIdExpand(in_base, GetCurrentTransactionId(), (MultiXactStatus) in_st)
 			: MultiXactIdCreate(in_first, (MultiXactStatus) in_first_st, GetCurrentTransactionId(), (MultiXactStatus) in_st);
-	); }
-F2_LEAF(SiftStatus, sift_table_pg_xact_wait, (uint32 in_xid, SiftErrBuf *err)) { SIFT_LEAF_TRY(XactLockTableWait(in_xid, NULL, NULL, XLTW_None)); }
-F2_LEAF(SiftStatus, sift_table_pg_xact_wait_tuple, (Relation in_rel, uint32 in_xmax, uint64 in_tid, SiftErrBuf *err)) { SIFT_LEAF_TRY(
-		ItemPointerData wf;
-		sift_tbl_tid_unpack(&wf, in_tid);
-		XactLockTableWait(in_xmax, in_rel, &wf, XLTW_Lock);
 	); }
 F2_LEAF(SiftStatus, sift_table_pg_rowlock_gucs, (uint64 *out_buckets, uint64 *out_backends, uint32 *out_proc, uint64 *out_prepared, int64 *out_cache, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		if (esc_buckets_cfg == 0)
