@@ -156,7 +156,7 @@ impl From<SoaBlockMeta> for SiftPreaggSoaBlockMeta {
         }
     }
 }
-pub unsafe fn read_spec_to_rust(spec: &SiftPreaggReadSpec) -> PreaggReadSpec {
+pub fn read_spec_to_rust(spec: &SiftPreaggReadSpec) -> PreaggReadSpec {
     let mut out = PreaggReadSpec {
         dim_mask: spec.dim_mask,
         meas_mask: spec.meas_mask,

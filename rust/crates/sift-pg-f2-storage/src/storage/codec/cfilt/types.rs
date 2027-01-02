@@ -159,7 +159,8 @@ pub(crate) const fn is_range(t: &CfTest<'_>) -> bool {
     matches!(t.kind, CfKind::Range | CfKind::NotRange)
 }
 #[inline]
-pub(crate) unsafe fn test_to_rust<'a>(t: &'a SiftCfTest) -> CfTest<'a> {
+pub(crate) fn test_to_rust<'a>(t: &'a SiftCfTest) -> CfTest<'a> {
+    // SAFETY: `t.set` holds `t.nset` entries and `t.member` holds `words_of(t.nmember)` words for `'a`.
     unsafe {
         let kind = match t.kind {
             SiftCfKind::None => CfKind::None,

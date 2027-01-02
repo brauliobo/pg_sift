@@ -93,7 +93,7 @@ fn summary(
 ///
 /// # Safety
 /// `codecs` must be of a relation with `COLS` columns.
-unsafe fn facts_of(codecs: &CBuildSharedCodecs) -> Vec<i64> {
+fn facts_of(codecs: &CBuildSharedCodecs) -> Vec<i64> {
     // SAFETY: codecs have each of these for every column, and the word column has as many entries as it tells.
     unsafe {
         let cols = opt_slice(codecs.scope_cols, COLS);

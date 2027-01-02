@@ -277,7 +277,7 @@ fn zstd_for<'a>(
         Ok(None)
     }
 }
-pub(crate) unsafe fn sift_r3_part_codecs_train<'a>(
+pub(crate) fn sift_r3_part_codecs_train<'a>(
     parent: &'a sift_abi::HostMemCtx,
     rows: &CRows,
     tier: c_int,

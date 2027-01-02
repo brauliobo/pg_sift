@@ -112,10 +112,7 @@ fn commit_granule_cube(bld: &mut CPreaggBuild, c: CubeCommit) -> bool {
     ok
 }
 /// Copies the cells of granule `from` of a summary to granule `to` of a build. Returns `false` if a cube was left out.
-///
-/// # Safety
-/// The build is live, and `section` is the one that `source` was opened from.
-pub unsafe fn sift_preagg_v2_copy_granule(
+pub fn sift_preagg_v2_copy_granule(
     bld: &mut CPreaggBuild,
     source: &CPreaggPart,
     section: &[u8],
@@ -185,7 +182,7 @@ fn map_keys(cd: &SiftPreaggCubeDesc, cells: &mut [u8], map_key: &mut MapKey<'_>)
     Ok(true)
 }
 
-pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
+pub(crate) fn sift_rs_preagg_v2_put_granule_cells(
     bld: &mut CPreaggBuild,
     cube: c_int,
     to: u32,
@@ -214,7 +211,7 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
         ))
     }
 }
-pub unsafe fn sift_rs_preagg_v2_join<'a>(
+pub fn sift_rs_preagg_v2_join<'a>(
     rel: &HostRel,
     parts: &[OpenPart<'_>],
     dir: &mut [CGranuleDesc],

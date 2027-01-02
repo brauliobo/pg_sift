@@ -14,12 +14,12 @@ fn fill_ones(dst: &mut [u64], n: u32) {
     }
     dst[i..].fill(0);
 }
-pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
+pub(crate) fn sift_rs_cf_cc_filter_live(
     handle: &RsCcHandle,
     t: Option<&SiftCfTest>,
     out: &mut [u64],
 ) -> Result<(u8, bool), sift_host::SiftError> {
-    let test = unsafe { test_to_rust(t.ok_or_else(|| corrupt_data("null cfilt test"))?) };
+    let test = test_to_rust(t.ok_or_else(|| corrupt_data("null cfilt test"))?);
     let n = handle.chunk.nrows();
     let tag = handle.chunk.tag() as u8;
     if n == 0 {

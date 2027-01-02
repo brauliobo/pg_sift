@@ -85,7 +85,7 @@ pub struct SiftRsPreaggV2AddSelectedArgs {
     pub granule_bytes: u64,
     pub out_all: *mut bool,
 }
-pub unsafe fn sift_rs_preagg_v2_add_selected(
+pub fn sift_rs_preagg_v2_add_selected(
     SiftRsPreaggV2AddSelectedArgs {
         b,
         g,

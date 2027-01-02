@@ -97,7 +97,7 @@ fn unpack_soa_only(
     borrow: bool,
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
-    let r_spec = unsafe { read_spec_to_rust(c_spec) };
+    let r_spec = read_spec_to_rust(c_spec);
     let slice_kind = raw.first().copied().unwrap_or(0);
     decode_and_materialize_soa(cd, slice_kind, c_spec, r, read_cx, borrow, out, |soa| {
         soa_gran_unpack_projected_into_soa(cd, raw, Some(&r_spec), soa).ok()
@@ -156,7 +156,7 @@ fn unpack_soa_slice<'a>(
     pruned_all: &mut bool,
     alloc: impl FnOnce(usize) -> Option<&'a mut [u8]>,
 ) -> Option<usize> {
-    let rs = spec.map(|s| unsafe { read_spec_to_rust(s) });
+    let rs = spec.map(read_spec_to_rust);
     let res = soa_gran_unpack_projected_into(c_cd, raw, rs.as_ref(), alloc).ok()?;
     if let Some(budget) = spec.and_then(|s| unsafe { s.budget_exceeded.as_mut() }) {
         *budget = res.budget_exceeded;

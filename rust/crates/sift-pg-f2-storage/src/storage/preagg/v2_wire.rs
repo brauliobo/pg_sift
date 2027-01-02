@@ -379,7 +379,7 @@ pub(crate) fn check_granule_dir_impl(
 ///
 /// # Safety
 /// `part` is an open part of the open relation `rel` and has the section. The result lives in the current memory context.
-pub unsafe fn open_embedded<'a>(
+pub fn open_embedded<'a>(
     rel: &HostRel,
     part: &CSiftPart,
     tag: u16,

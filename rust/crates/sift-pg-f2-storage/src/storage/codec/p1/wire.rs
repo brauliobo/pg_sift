@@ -24,11 +24,8 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::host_result;
-pub(crate) unsafe fn shared_dict_code_impl(
-    sc: &CBuildSharedCodecs,
-    col: usize,
-    target: &[u8],
-) -> Result<u32, SiftError> {
+pub(crate) fn shared_dict_code_impl(sc: &CBuildSharedCodecs, col: usize, target: &[u8]) -> Result<u32, SiftError> {
+    // SAFETY: `sc` owns `sc.dicts` and `sc.dict_hash` for `col < sc.ncols`.
     unsafe {
         let len = target.len() as u32;
         let (d, lk) = (&**sc.dicts.add(col), &*sc.dict_hash.add(col));
@@ -48,8 +45,9 @@ pub(crate) unsafe fn shared_dict_code_impl(
         dict_code_impl(d, target)
     }
 }
-pub(crate) unsafe fn sift_r3_shared_codecs_serialize(sc: &CBuildSharedCodecs) -> Vec<u8> {
+pub(crate) fn sift_r3_shared_codecs_serialize(sc: &CBuildSharedCodecs) -> Vec<u8> {
     let mut buf = Vec::new();
+    // SAFETY: `sc` owns its codecs, promos, dicts, and dictsec allocations.
     unsafe {
         let pc = &*sc.codecs;
         let nc = (sc.ncols as usize).max(1);
@@ -107,10 +105,11 @@ pub(crate) unsafe fn sift_r3_shared_codecs_serialize(sc: &CBuildSharedCodecs) ->
 pub(super) fn release_shared(sc: &CBuildSharedCodecs) {
     unsafe { sift_r3_p1_mem_delete_release(&*sc.cx) }
 }
-pub(crate) unsafe fn sift_r3_shared_codecs_deserialize(
+pub(crate) fn sift_r3_shared_codecs_deserialize(
     f: &CF2Rel,
     blob: &[u8],
 ) -> Result<super::CodecOwner<CBuildSharedCodecs>, SiftError> {
+    // SAFETY: allocates and populates `CBuildSharedCodecs` in its dedicated child memory context.
     unsafe {
         let old = sift_r3_mcxt_current();
         let cx = sift_f2d_mcxt_create(Some(&*old), c"sift f2 shared codecs")?.into_raw();

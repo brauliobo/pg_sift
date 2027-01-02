@@ -324,7 +324,7 @@ pub fn sift_preagg_build_fits(
         )
     }
 }
-pub unsafe fn sift_rs_preagg_v2_finish_ng<'a>(
+pub fn sift_rs_preagg_v2_finish_ng<'a>(
     bld: &mut CPreaggBuild,
     ng: u32,
     ranks: &[&[u32]],

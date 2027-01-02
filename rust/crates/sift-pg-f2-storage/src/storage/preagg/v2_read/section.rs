@@ -52,14 +52,12 @@ fn name_part(rel: &HostRel, part: &CSiftPart, error: SiftError) -> SiftError {
 
 /// Opens the section `tag` of `part`; null when the part has none.
 ///
-/// # Safety
-/// `part` is an open part of the open relation `rel`. The result lives in the current memory context.
-pub unsafe fn open_section<'a>(
+pub fn open_section<'a>(
     rel: &HostRel,
     part: &'a CSiftPart,
     tag: u16,
 ) -> Result<Option<&'a mut CPreaggPart>, SiftError> {
-    // SAFETY: as required of the caller.
+    // SAFETY: `part` is an open part of `rel` and the result lives in the current memory context.
     unsafe {
         let section = sift_f2d_part_section(part, tag);
         if section.is_null() {
@@ -71,19 +69,12 @@ pub unsafe fn open_section<'a>(
 }
 
 /// Opens the pre-aggregates of `part`; null when it has none.
-///
-/// # Safety
-/// As [`open_section`].
-pub unsafe fn open_preagg<'a>(rel: &HostRel, part: &'a CSiftPart) -> Result<Option<&'a mut CPreaggPart>, SiftError> {
-    // SAFETY: as required of the caller.
-    unsafe { open_section(rel, part, SiftSectionTag::SecPreagg as u16) }
+pub fn open_preagg<'a>(rel: &HostRel, part: &'a CSiftPart) -> Result<Option<&'a mut CPreaggPart>, SiftError> {
+    open_section(rel, part, SiftSectionTag::SecPreagg as u16)
 }
 
 /// Opens the pre-aggregates stored in `off..off + len` of the section `tag`, which may group by `nvirtual` virtual leaves.
-///
-/// # Safety
-/// As [`open_section`].
-pub unsafe fn open_within<'a>(
+pub fn open_within<'a>(
     rel: &HostRel,
     part: &'a CSiftPart,
     tag: u16,
@@ -91,16 +82,12 @@ pub unsafe fn open_within<'a>(
     len: u64,
     nvirtual: c_int,
 ) -> Result<&'a mut CPreaggPart, SiftError> {
-    // SAFETY: as required of the caller.
-    unsafe { open_embedded(rel, part, tag, off, len, nvirtual).map_err(|e| name_part(rel, part, e)) }
+    open_embedded(rel, part, tag, off, len, nvirtual).map_err(|e| name_part(rel, part, e))
 }
 
 impl<'a> PreaggSection<'a> {
-    /// # Safety
-    /// `part` was opened through `rel` by [`open_section`]. Both stay open for `'a`, and only this backend reads `part`.
     #[inline]
-    pub unsafe fn new(rel: &'a HostRel, part: &'a CPreaggPart) -> Self {
-        // SAFETY: as required of the caller.
+    pub fn new(rel: &'a HostRel, part: &'a CPreaggPart) -> Self {
         Self { rel, part }
     }
 
@@ -279,23 +266,22 @@ fn patched_values<'a>(gran: &'a CPreaggGran, r: &SiftPreaggDistRef) -> &'a [u8] 
     unsafe { sift_pg_base::guard::opt_slice(gran.dist.data.add(r.off as usize), r.len as usize) }
 }
 
-pub unsafe fn distinct_values<'a>(
-    gran: &'a CPreaggGran,
-    r: &SiftPreaggDistRef,
-) -> Result<DistinctValues<'a>, SiftError> {
+pub fn distinct_values<'a>(gran: &'a CPreaggGran, r: &SiftPreaggDistRef) -> Result<DistinctValues<'a>, SiftError> {
     if r.mode & SIFT_PDIST_PATCHED != 0 || r.len == 0 {
         return Ok(DistinctValues::Patched(patched_values(gran, r)));
     }
-    let section = unsafe { PreaggSection::new(sift_pg_base::pg::held(gran.rel), &*gran.pp) };
+    // SAFETY: `gran.rel` and `gran.pp` stay open for `'a`.
+    let section = PreaggSection::new(unsafe { sift_pg_base::pg::held(gran.rel) }, unsafe { &*gran.pp });
     Ok(DistinctValues::Stored(section.read_values(u64::from(r.off), u64::from(r.len))?))
 }
 
-pub unsafe fn distinct_values_batch<'a>(
+pub fn distinct_values_batch<'a>(
     gran: &'a CPreaggGran,
     refs: &[&SiftPreaggDistRef],
     out: &mut [&'a [u8]],
 ) -> Result<(), SiftError> {
-    let section = unsafe { PreaggSection::new(sift_pg_base::pg::held(gran.rel), &*gran.pp) };
+    // SAFETY: `gran.rel` and `gran.pp` stay open for `'a`.
+    let section = PreaggSection::new(unsafe { sift_pg_base::pg::held(gran.rel) }, unsafe { &*gran.pp });
     let n = out.len();
     let stored = |i: usize| {
         let r = refs[i];

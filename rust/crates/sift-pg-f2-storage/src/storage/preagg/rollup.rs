@@ -31,7 +31,7 @@ pub struct SiftPreaggRollupElideArgs<'a0> {
     pub out: *mut SiftPartBuf,
     pub out_first: *mut u32,
 }
-pub unsafe fn sift_preagg_rollup_elide(
+pub fn sift_preagg_rollup_elide(
     SiftPreaggRollupElideArgs {
         _full,
         ffirst,
@@ -274,7 +274,7 @@ pub struct SiftPreaggSecGranCellsArgs<'a0> {
     pub cells: *mut SiftPartBuf,
     pub ncells_ref: &'a0 mut u32,
 }
-pub unsafe fn sift_preagg_sec_gran_cells(
+pub fn sift_preagg_sec_gran_cells(
     SiftPreaggSecGranCellsArgs { sec, slen, layout, cubes, k, g, cells, ncells_ref }: SiftPreaggSecGranCellsArgs<'_>,
 ) -> bool {
     unsafe {

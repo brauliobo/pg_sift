@@ -87,11 +87,12 @@ struct PromoRows<'a> {
     tags: Option<&'a [u8]>,
 }
 impl<'a> PromoRows<'a> {
-    unsafe fn get(col: &'a CSiftColIn, n: c_int) -> Option<Self> {
+    fn get(col: &'a CSiftColIn, n: c_int) -> Option<Self> {
         if n <= 0 || col.s.is_null() || col.slen.is_null() {
             return None;
         }
         let nrows = n as usize;
+        // SAFETY: `col` holds `nrows` rows for `'a`.
         unsafe {
             Some(Self {
                 col,
@@ -161,9 +162,10 @@ impl<'a> PromoRows<'a> {
     }
 }
 pub(crate) unsafe fn sift_rs_prefix_derive(col: &CSiftColIn, n: c_int, cx: &mut CSiftPromoPrefix) -> bool {
-    unsafe { PromoRows::get(col, n) }.is_some_and(|rows| rows.derive(cx))
+    PromoRows::get(col, n).is_some_and(|rows| rows.derive(cx))
 }
-pub(crate) unsafe fn sift_rs_promo_prefix_infer(col: &CSiftColIn, n: c_int, dict: Option<&CDictEnc>) -> bool {
+pub(crate) fn sift_rs_promo_prefix_infer(col: &CSiftColIn, n: c_int, dict: Option<&CDictEnc>) -> bool {
+    // SAFETY: `col` holds `n` rows and `dict` (when present) is a valid dictionary encoder.
     unsafe {
         let Some(rows) = PromoRows::get(col, n) else { return false };
         let mut cx = CSiftPromoPrefix { plen: 0, min_digits: 0, prefix: [0; PREFIX_MAX + 1] };
