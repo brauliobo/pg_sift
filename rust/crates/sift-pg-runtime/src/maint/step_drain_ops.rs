@@ -16,7 +16,7 @@ use crate::maint::vacuum::cut_free_end;
 use crate::maint::{EXCLUSIVE_LOCK, mops_of};
 use crate::shm::manifest_epoch::sift_shm_manifest_invalidate_db;
 use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::HostRel;

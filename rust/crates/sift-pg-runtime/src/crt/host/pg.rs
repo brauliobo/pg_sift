@@ -94,6 +94,7 @@ macro_rules! pg_queries {
 macro_rules! pg_ptr_queries {
     (@emit $mod:ident $kind:ident $prov:ident $($(#[$attr:meta])* $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
         mod $mod {
+            #[allow(unused_imports)]
             use super::*;
             unsafe extern "C" { $($(#[$attr])* pub(super) fn $name($($arg: $ty),*) -> u64;)* }
         }

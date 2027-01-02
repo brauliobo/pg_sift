@@ -14,14 +14,20 @@ fn node_field<T: Copy>(node: PgRef<'_, Node>, offset: usize) -> T {
     // SAFETY: `node` is a valid PostgreSQL `Node` of the expected tag for `offset`.
     unsafe { rd_at(node.as_ptr(), offset) }
 }
+struct RangeInfo {
+    rel: *mut sift_abi::HostRel,
+    name: *mut c_char,
+    inh: bool,
+}
 #[inline]
-fn range_info(rel: *mut sift_abi::HostRel) -> (*mut c_char, bool) {
+fn range_info(node: PgRef<'_, Node>, offset: usize) -> RangeInfo {
+    let rel: *mut sift_abi::HostRel = node_field(node, offset);
     if rel.is_null() {
-        return (ptr::null_mut(), false);
+        return RangeInfo { rel, name: ptr::null_mut(), inh: false };
     }
     let layout = pg_layout();
     // SAFETY: `rel` is a valid non-null PostgreSQL `RangeVar` pointer from an AST node.
-    unsafe { (rd_at(rel, layout.range_name), rd_at(rel, layout.range_inh)) }
+    unsafe { RangeInfo { rel, name: rd_at(rel, layout.range_name), inh: rd_at(rel, layout.range_inh) } }
 }
 #[derive(Debug, Default)]
 pub struct DropIndex {
@@ -31,18 +37,12 @@ pub struct DropIndex {
 }
 pub fn drop_index(node: PgRef<'_, Node>) -> Result<DropIndex, SiftError> {
     unsafe {
-        let mut output: DropIndex = Default::default();
-        let n = node.as_ptr();
-        let objects: *mut sift_abi::PgList = rd_at(n, pg_layout().drop_objects);
-        let rtype: c_int = rd_at(n, pg_layout().drop_type);
-        let behav: c_int = rd_at(n, pg_layout().drop_behavior);
-        let conc: bool = rd_at(n, pg_layout().drop_concurrent);
-        let len = if objects.is_null() { 0 } else { rd_at::<c_int>(objects, pg_layout().list_length) };
-        output.concurrent = u64::from(conc);
-        output.objects = objects;
-        output.eligible =
-            u64::from(rtype == pg_layout().object_index && (!conc || (behav == pg_layout().drop_restrict && len == 1)));
-        Ok(output)
+        let (n, l) = (node.as_ptr(), pg_layout());
+        let (objects, rtype, behav, conc): (*mut sift_abi::PgList, c_int, c_int, bool) =
+            (rd_at(n, l.drop_objects), rd_at(n, l.drop_type), rd_at(n, l.drop_behavior), rd_at(n, l.drop_concurrent));
+        let len = if objects.is_null() { 0 } else { rd_at::<c_int>(objects, l.list_length) };
+        let eligible = u64::from(rtype == l.object_index && (!conc || (behav == l.drop_restrict && len == 1)));
+        Ok(DropIndex { objects, eligible, concurrent: u64::from(conc) })
     }
 }
 pub fn alter_commands(node: PgRef<'_, Node>) -> Result<u64, SiftError> {
@@ -97,12 +97,11 @@ pub struct IndexStmt {
 }
 pub fn index_stmt(node: PgRef<'_, Node>) -> Result<IndexStmt, SiftError> {
     let layout = pg_layout();
-    let rel: *mut sift_abi::HostRel = node_field(node, layout.index_relation);
+    let r = range_info(node, layout.index_relation);
     let am: *const c_char = node_field(node, layout.index_method);
     let brin = !am.is_null() && unsafe { cstr_str(am) } == "brin";
-    let (name, inh) = range_info(rel);
-    let oid = if brin { crate::f2::pg::range_oid(rel.cast()).map(u64::from)? } else { 0 };
-    Ok(IndexStmt { relation: rel.cast(), name, brin: u64::from(brin), oid, inherit: u64::from(inh) })
+    let oid = if brin { crate::f2::pg::range_oid(r.rel.cast()).map(u64::from)? } else { 0 };
+    Ok(IndexStmt { relation: r.rel.cast(), name: r.name, brin: u64::from(brin), oid, inherit: u64::from(r.inh) })
 }
 #[derive(Debug, Default)]
 pub struct AlterStmt {
@@ -115,18 +114,17 @@ pub struct AlterStmt {
 }
 pub fn alter_stmt(node: PgRef<'_, Node>) -> Result<AlterStmt, SiftError> {
     let layout = pg_layout();
-    let rel: *mut sift_abi::HostRel = node_field(node, layout.alter_relation);
+    let r = range_info(node, layout.alter_relation);
     let cmds: *mut sift_abi::PgList = node_field(node, layout.alter_cmds);
     let is_tbl = node_field::<c_int>(node, layout.alter_type) == layout.object_table;
     let lock = if is_tbl { i64::from(crate::f2::pg::alter_lock(node.as_ptr().cast())?) } else { 8 };
-    let (name, inh) = range_info(rel);
     Ok(AlterStmt {
         lock,
-        relation: rel.cast(),
-        name,
+        relation: r.rel.cast(),
+        name: r.name,
         commands: cmds,
         is_table: u64::from(is_tbl),
-        inherit: u64::from(inh),
+        inherit: u64::from(r.inh),
     })
 }
 #[derive(Debug, Default)]
@@ -137,12 +135,11 @@ pub struct SchemaStmt {
 }
 pub fn schema_stmt(node: PgRef<'_, Node>) -> Result<SchemaStmt, SiftError> {
     let layout = pg_layout();
-    let rel: *mut sift_abi::HostRel = node_field(node, layout.schema_relation);
-    let (_, inh) = range_info(rel);
+    let r = range_info(node, layout.schema_relation);
     Ok(SchemaStmt {
-        relation: rel.cast(),
+        relation: r.rel.cast(),
         is_table: u64::from(node_field::<c_int>(node, layout.schema_type) == layout.object_table),
-        inherit: u64::from(inh),
+        inherit: u64::from(r.inh),
     })
 }
 #[derive(Debug, Default)]
@@ -203,10 +200,9 @@ pub struct IndexFlags {
 }
 pub fn index_flags(node: PgRef<'_, Node>) -> Result<IndexFlags, SiftError> {
     let layout = pg_layout();
-    let rel: *mut sift_abi::HostRel = node_field(node, layout.index_relation);
+    let r = range_info(node, layout.index_relation);
     let am: *mut c_void = node_field(node, layout.index_method);
     let conc: bool = node_field(node, layout.index_stmt_concurrent);
-    let (_, inh) = range_info(rel);
     let am = u64::from(crate::f2::pg::index_am_oid(am.cast())?);
-    Ok(IndexFlags { am, flags: (if conc { 4 } else { 0 }) | (if inh { 8 } else { 0 }) })
+    Ok(IndexFlags { am, flags: (if conc { 4 } else { 0 }) | (if r.inh { 8 } else { 0 }) })
 }

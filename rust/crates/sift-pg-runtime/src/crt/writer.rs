@@ -8,7 +8,6 @@ use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_host::sort::sort_unstable_by_key;
-use sift_pg_base::guard::write_error;
 use sift_pg_base::pg::check_interrupts;
 const RUN_MIN: u32 = 16;
 const RUN_MAX: u32 = 1024;

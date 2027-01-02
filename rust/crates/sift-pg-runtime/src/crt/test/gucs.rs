@@ -1,7 +1,7 @@
 use crate::abi::consts::GUC_UNIT_KB;
 use crate::abi::consts::{SIFT_DIR_FLAT_MAX, SIFT_DIR_POLICY_MAX};
 use crate::crt::test::{TestMemory, sift_core_test_guc_var};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::CStr;
 use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::SiftErrBuf;
 use sift_pg_base::pg_leaf;
