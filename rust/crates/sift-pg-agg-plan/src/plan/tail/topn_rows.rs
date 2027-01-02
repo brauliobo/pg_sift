@@ -219,7 +219,9 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
                     let q = node_ptr(nodes::planner(ap_ro.inputs().planner)[0]);
                     let lead = ap_ro.spec.keys[ap_ro.spec.topk_item[0].pos as usize];
                     let sorted = list_copy_head(
-                        unsafe { PgRef::from_raw(read::query_sort_clause(planner_node(&q)).cast()) },
+                        crate::pg::opt_abi(
+                            ap_ro.inputs().planner.and_then(|r| r.parse()).and_then(|q| q.sort_clause().node()),
+                        ),
                         ap_ro.spec.ntopk,
                     )?;
                     let r0 = nodes::relation(ap_ro.inputs().base);
@@ -249,11 +251,12 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     Ok(out[0] != 0 || agg_refused_at(ap, AGG_REFUSE_TOPN_SHAPE, None))
 }
 pub fn rows_compile_impl(ap: &mut CAggPlan, k: u32) -> Result<bool, SiftError> {
-    let parse = node_ptr(nodes::planner(ap.inputs().planner)[0]);
+    let topk_count =
+        rows_count_of_impl(crate::pg::opt_abi(ap.inputs().planner.and_then(|r| r.parse())))?.as_ptr().cast();
     ap.reset_spec()?;
     ap.spec.rows = true;
     ap.spec.topk = k;
-    ap.spec.topk_count = rows_count_of_impl(unsafe { borrow_node(parse) })?.as_ptr().cast();
+    ap.spec.topk_count = topk_count;
     ap.reset_registry()?;
     Ok(!ap.ops.is_null()
         && index_complete_impl(ap)?
@@ -323,24 +326,27 @@ fn rows_table_scan(ap: &mut CAggPlan, relid: u32, k: u32, scan: &mut f64) -> Res
     let r3 = nodes::relation_cost(rel);
     let lead = leading_attribute(ap, true)?;
     let cpu_op = snapshot::planner_settings().operator_cost;
+    // SAFETY: `root` is a live `PlannerInfo` and `ap.spec.vqual` is NIL or a live list.
+    let (qual_row, f_prune) = unsafe {
+        let qual_row = table_qual_cost_impl(
+            sift_pg_base::pg::planner::live(root)?,
+            relid as u32,
+            PgListRef::from_raw(ap.spec.vqual.cast()),
+        )?;
+        let f_prune = crate::plan::pb::price::clause_prune_rs(
+            PgRef::from_raw(root.cast()),
+            rel.map_or(PgListRef::NIL, |r| r.baserestrictinfo()),
+            lead as i16,
+        )?;
+        (qual_row, f_prune)
+    };
     let in_c = CSiftAggCostIn {
         open: SIFT_OPEN_OPS * cpu_op,
-        qual_row: unsafe {
-            table_qual_cost_impl(
-                sift_pg_base::pg::planner::live(root)?,
-                relid as u32,
-                PgListRef::from_raw(ap.spec.vqual.cast()),
-            )?
-        },
+        qual_row,
         tuples: f64::from_bits(r3[1]),
         rows: f64::from_bits(r3[0]),
         pages: rel.map_or(0.0, |r| f64::from(r.pages())),
-        f_prune: {
-            // SAFETY: the planner state and the clauses of the relation are live.
-            let (planner_root, clauses) =
-                unsafe { (PgRef::from_raw(root.cast()), PgListRef::from_raw(node_ptr(r0[3]).cast())) };
-            crate::plan::pb::price::clause_prune_rs(planner_root, clauses, lead as i16)?
-        },
+        f_prune,
         row_frac: rel_row_frac_impl(ap.relid)?,
         groups: f64::from(k),
         f_join: 0.0,
@@ -391,9 +397,7 @@ fn rows_rel_path<'a>(
         let mut p = plan(ix_oid);
         p.index = ix.as_ptr().cast();
         let irel = crate::plan::host::pg::index_open(u64::from(ix_oid), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-        cols_api::plan_index_rs(unsafe { &mut *(&raw mut p).cast::<crate::plan::abi::rewrite::CAggPlan>() }, unsafe {
-            &*irel.cast::<sift_abi::HostRel>()
-        })?;
+        cols_api::plan_index_rs(&mut p, unsafe { &*irel.cast::<sift_abi::HostRel>() })?;
         let ok = rows_compile_impl(&mut p, k)?;
         let _ = crate::plan::host::pg::index_close(irel, sift_pg_base::pg::LockMode::NO_LOCK)?;
         if !ok {
@@ -431,7 +435,6 @@ pub fn add_rows_paths_impl(
     let root = planner.as_ptr().cast::<PgNode>();
     let input_rel = input.as_ptr().cast();
     let output_rel = output.as_ptr().cast::<PgNode>();
-    let parse = read::planner_parse(planner_node(&root)).cast::<c_void>();
     let f = nodes::query(planner.parse())[0];
     let b = |bit: u32| ((f >> bit) & 1) != 0;
     if b(13) && b(14) && ((b(12) && !b(5)) || b(8)) {
@@ -444,34 +447,38 @@ pub fn add_rows_paths_impl(
         )?;
         return Ok(());
     }
-    let k = rows_k_of_impl(unsafe { borrow_node(parse) })?;
+    let k = rows_k_of_impl(crate::pg::opt_abi(planner.parse()))?;
     if k == 0 || b(1) || b(9) || b(10) || b(4) || b(5) || b(8) || b(17) {
         return Ok(());
     }
     if bms_membership(planner.all_baserels()) == 2 {
         let join = if b(3) { catalog::join_rel(root, planner.all_query_rels().as_ptr().cast())? } else { input_rel };
-        if !join.is_null()
-            && ((nodes::relation(unsafe { PgRef::from_raw(join.cast()) })[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL
+        // SAFETY: `join` is null or a live `RelOptInfo` from the planner; `cut` is a live `Bitmapset`.
+        if let Some(jr) = unsafe { PgRef::<sys::RelOptInfo>::from_raw(join.cast()) }
+            && ((nodes::relation(Some(jr))[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL
         {
             let cut = join_cut_rels(u64_p(root), u64_p(output_rel))?;
             set::rel_target(
                 required_node(&output_rel)?,
                 nodes::upper_target(crate::pg::required_node(&root.cast())?, snapshot::planner_constants().ordered),
             );
-            if let Some(jr) = unsafe { PgRef::from_raw(join.cast()) } {
-                join_rows_paths(planner.node(), jr, output.node(), k, unsafe {
-                    sift_pg_base::pg::borrow::PgSet::from_raw(p_u64(cut))
-                })?;
-            }
+            join_rows_paths(planner.node(), jr.node(), output.node(), k, unsafe {
+                sift_pg_base::pg::borrow::PgSet::from_raw(p_u64(cut))
+            })?;
         }
         return Ok(());
     }
     let rel = crate::plan::host::pg::base_rel(root, (bms_singleton_member(planner.all_baserels())? as u64) as i64)?
         .cast::<sift_abi::HostRelOptInfo>();
-    if unsafe { rel.cast::<sift_pg_sys::pg::RelOptInfo>().as_ref() }.is_some_and(projection_scan_offered) {
+    // SAFETY: `base_rel` returns null or a live `RelOptInfo` owned by `planner`.
+    let Some(base) = (unsafe {
+        if rel.cast::<sift_pg_sys::pg::RelOptInfo>().as_ref().is_some_and(projection_scan_offered) {
+            return Ok(());
+        }
+        PgRef::from_raw(rel.cast())
+    }) else {
         return Ok(());
-    }
-    let Some(base) = (unsafe { PgRef::from_raw(rel.cast()) }) else { return Ok(()) };
+    };
     if partitioned_rel_ok_impl(Some(planner), Some(base))? {
         if b(3) {
             return Ok(());

@@ -7,7 +7,7 @@ use crate::plan::expr::vector::{
 };
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_NE, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW};
 use sift_abi::ffi::CSiftI128;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -74,25 +74,21 @@ pub unsafe extern "C" fn sift_agg_numeric_from_i128(v: CSiftI128, scale: c_int) 
 pub extern "C" fn vx_ext_num_arith(
     bcx: Option<PgRef<'_, HostMemCtx>>,
     d: Option<&mut CSiftVec>,
-    buf: Option<NonNull<u64>>,
+    buf: Option<&mut [u64; VEC_WORDS]>,
     a: Option<&CSiftVec>,
     b: Option<&CSiftVec>,
     code: u32,
-    chk: Option<NonNull<u64>>,
+    chk: Option<&[u64; VEC_WORDS]>,
     n: u16,
     f: Option<&mut CVexprFail>,
 ) {
     let (Some(d), Some(a), Some(f)) = (d, a, f) else { return };
-    let (bcx, buf, chk) = (
-        bcx.as_ptr(),
-        buf.map_or(ptr::null_mut(), NonNull::as_ptr),
-        chk.map_or(ptr::null(), |p| p.as_ptr().cast_const()),
-    );
+    let (bcx, buf) = (bcx.as_ptr(), buf.map_or(ptr::null_mut(), |b| b.as_mut_ptr()));
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
             let mut live = [0u64; VEC_WORDS];
-            let active = sift_rs_vx_before_fail(&mut live[..nw], opt_slice(chk, nw), f);
+            let active = sift_rs_vx_before_fail(&mut live[..nw], chk.map_or(&[][..], |c| &c[..nw]), f);
             let act_s = active;
             let x = {
                 let ptr: *const usize = a.data_mut_ptr().cast();
@@ -139,15 +135,15 @@ pub extern "C" fn vx_ext_cast_to_datum(
     a: Option<&CSiftVec>,
     from: u32,
     scale_from: c_int,
-    chk: Option<NonNull<u64>>,
+    chk: Option<&[u64; VEC_WORDS]>,
     n: u16,
 ) {
     let (Some(d), Some(a)) = (d, a) else { return };
-    let (bcx, chk) = (bcx.as_ptr(), chk.map_or(ptr::null(), |p| p.as_ptr().cast_const()));
+    let bcx = bcx.as_ptr();
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
-            let chk_s = opt_slice(chk, nw);
+            let chk_s = chk.map_or(&[][..], |c| &c[..nw]);
             let out = {
                 let ptr: *mut usize = d.data_mut_ptr().cast();
                 opt_slice_mut(ptr, n as usize)
@@ -201,13 +197,11 @@ pub extern "C" fn vx_ext_cmp_numeric(
     a: Option<&CSiftVec>,
     b: Option<&CSiftVec>,
     cmp: u32,
-    act: Option<NonNull<u64>>,
+    act: Option<&[u64; VEC_WORDS]>,
     n: u16,
-    true_out: Option<NonNull<u64>>,
+    true_out: Option<&mut [u64; VEC_WORDS]>,
 ) {
-    let (Some(a), Some(b)) = (a, b) else { return };
-    let (act, true_out) =
-        (act.map_or(ptr::null(), |p| p.as_ptr().cast_const()), true_out.map_or(ptr::null_mut(), NonNull::as_ptr));
+    let (Some(a), Some(b), Some(true_out)) = (a, b, true_out) else { return };
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
@@ -216,8 +210,8 @@ pub extern "C" fn vx_ext_cmp_numeric(
                 opt_slice(ptr, n as usize)
             };
             let (l, r) = (data(a), data(b));
-            let act_s = opt_slice(act, nw);
-            let out_s = opt_slice_mut(true_out, nw);
+            let act_s = act.map_or(&[][..], |a| &a[..nw]);
+            let out_s = &mut true_out[..nw];
             let mut host_err = ptr::null_mut();
             for w in 0..nw {
                 out_s[w] = 0;
@@ -244,13 +238,11 @@ pub extern "C" fn vx_ext_cmp_str(
     bk: bool,
     cmp: u32,
     collid: u32,
-    act: Option<NonNull<u64>>,
+    act: Option<&[u64; VEC_WORDS]>,
     n: u16,
-    true_out: Option<NonNull<u64>>,
+    true_out: Option<&mut [u64; VEC_WORDS]>,
 ) {
-    let Some(a) = a else { return };
-    let (act, true_out) =
-        (act.map_or(ptr::null(), |p| p.as_ptr().cast_const()), true_out.map_or(ptr::null_mut(), NonNull::as_ptr));
+    let (Some(a), Some(true_out)) = (a, true_out) else { return };
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut byte_fast = collid == 0;
@@ -274,6 +266,9 @@ pub extern "C" fn vx_ext_cmp_str(
                 let det = collation_deterministic;
                 byte_fast = is_c || ((cmp as c_int == SCMP_EQ || cmp as c_int == SCMP_NE) && det);
             }
+            let nw = words_for_rows(n);
+            let act_s = act.map_or(&[][..], |a| &a[..nw]);
+            let out_s = &mut true_out[..nw];
             if byte_fast {
                 use super::vector::StringOperand;
                 let rhs = if bk {
@@ -283,11 +278,9 @@ pub extern "C" fn vx_ext_cmp_str(
                     let Some(b) = b else { return SiftStatus::Ok };
                     StringOperand::Column(b)
                 };
-                let nw = words_for_rows(n);
-                sift_rs_vx_cmp_str_byte(a, rhs, cmp, opt_slice(act, nw), n, opt_slice_mut(true_out, nw));
+                sift_rs_vx_cmp_str_byte(a, rhs, cmp, act_s, n, out_s);
                 return SiftStatus::Ok;
             }
-            let nw = words_for_rows(n);
             let av = {
                 let ptr: *const CSiftStrView = a.data_mut_ptr().cast();
                 opt_slice(ptr, n as usize)
@@ -300,8 +293,6 @@ pub extern "C" fn vx_ext_cmp_str(
                 opt_slice(ptr, n as usize)
             };
             let bcb = if bk { bc.map_or(&[][..], |v| v.as_bytes()) } else { &[] };
-            let act_s = opt_slice(act, nw);
-            let out_s = opt_slice_mut(true_out, nw);
             let mut host_err = ptr::null_mut();
             for w in 0..nw {
                 let mut rows = act_s[w]
@@ -475,38 +466,29 @@ fn run_str_match(
 }
 pub extern "C" fn vx_ext_op_run(
     bcx: Option<PgRef<'_, HostMemCtx>>,
-    regs: Option<NonNull<CSiftVec>>,
-    own: Option<NonNull<bool>>,
-    valid: Option<NonNull<[u64; VEC_WORDS]>>,
-    bufs: Option<NonNull<u8>>,
-    scratch: Option<NonNull<u8>>,
+    regs: Option<PgRef<'_, CSiftVec>>,
+    own: Option<PgRef<'_, bool>>,
+    valid: Option<PgRef<'_, [u64; VEC_WORDS]>>,
+    bufs: Option<PgRef<'_, u8>>,
+    scratch: Option<PgRef<'_, u8>>,
     rb: usize,
     op: Option<&CSiftVecOp>,
-    act: Option<NonNull<u64>>,
+    act: Option<&[u64; VEC_WORDS]>,
     n: u16,
-    m_v: Option<NonNull<u64>>,
-    m_k: Option<NonNull<u64>>,
+    m_v: Option<&mut [u64; VEC_WORDS]>,
+    m_k: Option<&mut [u64; VEC_WORDS]>,
     f: Option<&mut CVexprFail>,
 ) {
     let (Some(regs), Some(own), Some(valid), Some(bufs), Some(op_r), Some(f)) = (regs, own, valid, bufs, op, f) else {
         return;
     };
-    let (bcx, regs, own, valid, bufs, scratch, act, m_v, m_k) = (
-        bcx.as_ptr(),
-        regs.as_ptr(),
-        own.as_ptr(),
-        valid.as_ptr(),
-        bufs.as_ptr(),
-        scratch.map_or(ptr::null_mut(), NonNull::as_ptr),
-        act.map_or(ptr::null(), |p| p.as_ptr().cast_const()),
-        m_v.map_or(ptr::null_mut(), NonNull::as_ptr),
-        m_k.map_or(ptr::null_mut(), NonNull::as_ptr),
-    );
+    let (bcx, regs, own, valid, bufs, scratch) =
+        (bcx.as_ptr(), regs.as_ptr(), own.as_ptr(), valid.as_ptr(), bufs.as_ptr(), scratch.as_ptr());
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
             let mut live = [0u64; VEC_WORDS];
-            let active = sift_rs_vx_before_fail(&mut live[..nw], opt_slice(act, nw), f);
+            let active = sift_rs_vx_before_fail(&mut live[..nw], act.map_or(&[][..], |a| &a[..nw]), f);
             let a = *regs.add(op_r.a as usize);
             if op_r.op == VEXPR_STR_MATCH {
                 return run_str_match(
@@ -515,8 +497,8 @@ pub extern "C" fn vx_ext_op_run(
                     op_r,
                     active,
                     n,
-                    opt_slice_mut(m_v, nw),
-                    opt_slice_mut(m_k, nw),
+                    m_v.map_or(&mut [][..], |m| &mut m[..nw]),
+                    m_k.map_or(&mut [][..], |m| &mut m[..nw]),
                     f,
                     eb,
                 );

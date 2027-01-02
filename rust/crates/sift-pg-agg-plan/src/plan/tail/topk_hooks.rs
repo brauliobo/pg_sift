@@ -217,7 +217,7 @@ pub fn topk_paths_impl(
             continue;
         }
         let cpriv = node_list(opt_abi(cp.custom_private()));
-        let Some(mut sp) = OwnedAggSpec::unpack(unsafe { PgListRef::from_raw(cpriv.get(0).as_ptr().cast()) })? else {
+        let Some(mut sp) = OwnedAggSpec::unpack(nodes_list(cpriv.get(0)))? else {
             continue;
         };
         let par_aware = ((p0[0] >> 16) & 1) != 0;
@@ -323,13 +323,15 @@ fn pg_hooks_ext(
         }
         9 => {
             let equality = node_ptr(in_u64[1]);
-            let (cnt, eqc, ckey, prest, crest) = (
-                in_u64[0],
-                copy_node(opt_abi(planner_node::<sift_pg_sys::Node>(&equality)))?,
-                unsafe { PgRef::from_raw(node_ptr(in_u64[2])) },
-                unsafe { PgRef::from_raw(node_ptr(in_u64[3])) },
-                unsafe { PgRef::from_raw(node_ptr(in_u64[4])) },
-            );
+            let (cnt, eqc) = (in_u64[0], copy_node(opt_abi(planner_node::<sift_pg_sys::Node>(&equality)))?);
+            // SAFETY: operation 9 passes live node handles in `in_u64[2..=4]`.
+            let (ckey, prest, crest) = unsafe {
+                (
+                    PgRef::from_raw(node_ptr(in_u64[2])),
+                    PgRef::from_raw(node_ptr(in_u64[3])),
+                    PgRef::from_raw(node_ptr(in_u64[4])),
+                )
+            };
             let e_args = (read::op_args((eqc).as_ptr())).cast::<c_void>();
             let l = crate::plan::host::pg::ast_strip_relabel(list_first(planner_list(&e_args.cast())).as_ptr().cast());
             let r = crate::plan::host::pg::ast_strip_relabel(list_nth(planner_list(&e_args.cast()), 1).as_ptr().cast());
@@ -501,7 +503,7 @@ pub fn sift_agg_subquery_ordered(root: PgRef<'_, sys::PlannerInfo>, rel: PgRef<'
                     let copy = crate::plan::host::pg::make_or_copy(24, scan.as_ptr().cast())?;
                     set::path_keys(
                         sift_pg_base::pg::planner::live(copy)?,
-                        planner_list(&(list_copy_head(PgRef::from_raw(qpks.as_ptr().cast()), n as i32)?).as_ptr()),
+                        planner_list(&(list_copy_head(opt_abi(qpks.node()), n as i32)?).as_ptr()),
                         0,
                     );
                     pending.push(PathCandidate::new(copy)?);

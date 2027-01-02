@@ -296,8 +296,8 @@ pub fn vx_zone_resolve<'pg>(
             &raw mut utc,
             (&raw mut zone).cast(),
         ))?;
+        Ok((found, utc, PgRef::from_raw(zone)))
     }
-    Ok((found, utc, unsafe { PgRef::from_raw(zone) }))
 }
 
 #[inline]
@@ -328,12 +328,13 @@ pub fn vx_unwrap_const(expr: PgRef<'_, PgNode>) -> Result<Option<(u64, bool)>, S
 #[inline]
 pub fn vx_case_when_nth<'a>(list: PgRef<'_, PgNode>, idx: c_int) -> Result<(NodeOpt<'a>, NodeOpt<'a>), SiftError> {
     let (mut cond, mut res) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
-    // SAFETY: `list` is a live `CaseWhen` list.
-    sift_pg_base::guard::call_host(|_| unsafe {
-        vx::sift_vx_when(list.as_ptr().cast(), i64::from(idx), (&raw mut cond).cast(), (&raw mut res).cast())
-    })?;
-    // SAFETY: `cond` and `res` are child expression nodes of the live `CaseWhen`.
-    Ok(unsafe { (PgRef::from_raw(cond), PgRef::from_raw(res)) })
+    // SAFETY: `list` is a live `CaseWhen` list; `cond` and `res` are its child expression nodes.
+    unsafe {
+        sift_pg_base::guard::call_host(|_| {
+            vx::sift_vx_when(list.as_ptr().cast(), i64::from(idx), (&raw mut cond).cast(), (&raw mut res).cast())
+        })?;
+        Ok((PgRef::from_raw(cond), PgRef::from_raw(res)))
+    }
 }
 
 #[inline]

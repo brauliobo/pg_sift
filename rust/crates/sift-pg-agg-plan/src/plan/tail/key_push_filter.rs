@@ -38,7 +38,7 @@ fn make_key_subquery<'pg>(
         set::var_source(u64_p((out).as_ptr()), 1, att);
         set::var_syntax(u64_p((out).as_ptr()), 1, att);
     }
-    set::permission_index(unsafe { live((rte).as_ptr())? }, u32::from(perminfos.is_some()));
+    set::permission_index(crate::plan::fields::required(rte)?, u32::from(perminfos.is_some()));
     let kn = pstrdup_bytes(b"k\0")?;
     Ok(opt_abi(Some(single_rel_query_impl(rte, perminfos, make_ands_explicit(quals)?, unsafe {
         PgListRef::from_raw(list_make1(node_ptr(make_tlist_entry(u64_p((out).as_ptr()), 1, kn, false)?))?.cast())
@@ -51,7 +51,7 @@ fn key_permissions<'pg>(
 ) -> Result<NodeOpt<'pg>, SiftError> {
     let permissions = query.rteperminfos();
     if all {
-        return expressions::copy_node(unsafe { borrow_node(permissions.as_ptr()) });
+        return expressions::copy_node(opt_abi(permissions.node()));
     }
     let Some(idx) = entry.perminfoindex().checked_sub(1) else { return Ok(None) };
     let permission =

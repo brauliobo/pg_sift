@@ -312,9 +312,7 @@ pub(crate) fn shared_reduce_build_impl(
                 );
                 for &dg in in_i32 {
                     resno += 1;
-                    let e = copy_object(unsafe {
-                        PgRef::from_raw(list_nth(planner_list(&node_ptr(in_u64[0])), dg - 1).as_ptr().cast())
-                    })?;
+                    let e = copy_object(opt_abi(list_nth(planner_list(&node_ptr(in_u64[0])), dg - 1)))?;
                     tl = lappend(
                         planner_list(&tl.cast()),
                         make_tlist_entry(e, resno, pstrdup_bytes(format!("c{resno}").as_bytes())?, false)?,

@@ -39,9 +39,10 @@ fn rows_sorted<'a>(
     let (root, out_rel, path) = (planner.as_ptr().cast(), output.as_ptr().cast(), input.as_ptr().cast());
     let spks = planner.sort_pathkeys().as_ptr();
     let lim = planner.limit_tuples().to_bits();
-    let cnt = catalog::pathkeys_prefix(unsafe { PgRef::from_raw(spks.cast()) }, unsafe {
-        PgRef::from_raw(input.pathkeys().as_ptr().cast())
-    })?;
+    let cnt = catalog::pathkeys_prefix(
+        crate::pg::opt_abi(planner.sort_pathkeys().node()),
+        crate::pg::opt_abi(input.pathkeys().node()),
+    )?;
     if cnt.0 != 0 {
         return Ok(candidate);
     }
@@ -72,12 +73,14 @@ fn rows_sorted<'a>(
         wm,
         lim,
     )?;
-    let s1 = nodes::path_cost(unsafe { PgRef::from_raw(sort.cast()) });
-    let ns = f64::from_bits(s1[1]).max(f64::from_bits(fc.0));
-    let nt = f64::from_bits(s1[2]).max(f64::from_bits(fc.1) + input.total_cost() - first_input);
-    set::path_cost(required_node(&sort)?, ns.to_bits(), nt.to_bits());
     // SAFETY: the new incremental sort path owns the input.
-    unsafe { PathCandidate::new(sort) }
+    unsafe {
+        let s1 = nodes::path_cost(PgRef::from_raw(sort.cast()));
+        let ns = f64::from_bits(s1[1]).max(f64::from_bits(fc.0));
+        let nt = f64::from_bits(s1[2]).max(f64::from_bits(fc.1) + input.total_cost() - first_input);
+        set::path_cost(required_node(&sort)?, ns.to_bits(), nt.to_bits());
+        PathCandidate::new(sort)
+    }
 }
 pub fn heap_fetch_cost(rel: PgRef<'_, sys::RelOptInfo>, rows: f64) -> Result<f64, SiftError> {
     let spc_rnd = f64::from_bits(catalog::page_costs(u64::from(rel.reltablespace()))?);

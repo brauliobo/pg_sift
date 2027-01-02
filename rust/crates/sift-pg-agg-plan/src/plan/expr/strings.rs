@@ -110,25 +110,26 @@ pub(super) fn fold_case<'pg>(
                 join(cx, [text, &[]], |b| if rule.upper { b.make_ascii_uppercase() } else { b.make_ascii_lowercase() })?
             } else {
                 let (mut data, mut len, mut raised) = (ptr::null(), 0, ptr::null_mut());
-                // SAFETY: the callee reads `text` and allocates its result in `cx`.
-                pg_try(|eb| unsafe {
-                    sift_row_case(
-                        cx.as_ptr().cast(),
-                        text.as_ptr(),
-                        text.len() as u32,
-                        rule.collation,
-                        rule.upper,
-                        &mut data,
-                        &mut len,
-                        &mut raised,
-                        eb,
-                    )
-                })?;
-                if data.is_null() || !raised.is_null() {
-                    return Ok(unsafe { PgRef::from_raw(raised) });
+                // SAFETY: the callee reads `text` and allocates `len` result bytes (or an error) in `cx`.
+                unsafe {
+                    pg_try(|eb| {
+                        sift_row_case(
+                            cx.as_ptr().cast(),
+                            text.as_ptr(),
+                            text.len() as u32,
+                            rule.collation,
+                            rule.upper,
+                            &mut data,
+                            &mut len,
+                            &mut raised,
+                            eb,
+                        )
+                    })?;
+                    if data.is_null() || !raised.is_null() {
+                        return Ok(PgRef::from_raw(raised));
+                    }
+                    make_strview(opt_slice(data, len as usize))
                 }
-                // SAFETY: the call returned `len` bytes in `cx`.
-                make_strview(unsafe { opt_slice(data, len as usize) })
             };
             // SAFETY: `row` is below `n`.
             set_view(d, row, out);

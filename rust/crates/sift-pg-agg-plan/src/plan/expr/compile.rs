@@ -227,8 +227,11 @@ pub fn pgexpr_of<'pg>(
     pin: &[CSiftAggPgIn],
 ) -> Result<PgRef<'pg, CSiftAggPgExpr>, SiftError> {
     if !s.exec.is_null() {
-        let cached = executor::aggregate_item(unsafe { PgRef::from_raw(s.exec.cast()) }, d.aux as u64);
-        if let Some(cached) = unsafe { PgRef::from_raw(u64_ptr(cached)) } {
+        // SAFETY: `s.exec` is a live aggregate executor handle when non-null.
+        if let Some(cached) = unsafe {
+            let cached = executor::aggregate_item(PgRef::from_raw(s.exec.cast()), d.aux as u64);
+            PgRef::from_raw(u64_ptr(cached))
+        } {
             return Ok(cached);
         }
     }
@@ -278,21 +281,21 @@ pub fn spec_expr_serial_why(root: NodeOpt<'_>, s: &CSiftAggSpec) -> Result<Optio
             return Ok(Some(WHY_EXPR_UNSAFE));
         }
     }
-    let mut route = s.route;
-    while !route.is_null() {
-        let out = ast::aggscoperoute_next_fields(unsafe { PgRef::from_raw(route.cast()) })?;
-        if leader_only(root_u, out.1)? {
-            return Ok(Some(WHY_COND_UNSAFE));
-        }
-        route = out.0.as_ptr().cast();
-    }
-    for expr in [s.vqual, s.filter, s.prune_array] {
-        if leader_only(root_u, unsafe { PgRef::from_raw(expr.cast()) })? {
-            return Ok(Some(WHY_COND_UNSAFE));
-        }
-    }
-    // SAFETY: `s.ext`, when non-null, and `s.indexqual` are live planner nodes.
+    // SAFETY: `s` holds live planner node pointers for its routes, quals, ext, and limits.
     unsafe {
+        let mut route = s.route;
+        while !route.is_null() {
+            let out = ast::aggscoperoute_next_fields(PgRef::from_raw(route.cast()))?;
+            if leader_only(root_u, out.1)? {
+                return Ok(Some(WHY_COND_UNSAFE));
+            }
+            route = out.0.as_ptr().cast();
+        }
+        for expr in [s.vqual, s.filter, s.prune_array] {
+            if leader_only(root_u, PgRef::from_raw(expr.cast()))? {
+                return Ok(Some(WHY_COND_UNSAFE));
+            }
+        }
         if let Some(ext) = s.ext.as_ref()
             && (!ext.test_inits.is_null() || leader_only(root_u, PgRef::from_raw(node_ptr(ext_exprs(ext)?)))?)
         {
@@ -301,10 +304,10 @@ pub fn spec_expr_serial_why(root: NodeOpt<'_>, s: &CSiftAggSpec) -> Result<Optio
         if ast::parallel_safe(root, PgRef::from_raw(s.indexqual.cast()))? == 0 {
             return Ok(Some(WHY_COND_UNSAFE));
         }
-    }
-    for expr in [s.topk_count, s.skip] {
-        if leader_only(root_u, unsafe { PgRef::from_raw(expr.cast()) })? {
-            return Ok(Some(WHY_LIMIT_UNSAFE));
+        for expr in [s.topk_count, s.skip] {
+            if leader_only(root_u, PgRef::from_raw(expr.cast()))? {
+                return Ok(Some(WHY_LIMIT_UNSAFE));
+            }
         }
     }
     Ok(None)
@@ -361,7 +364,7 @@ fn num_mut_step(n: NodeOpt<'_>, rewrite: fn(u64) -> Result<u64, SiftError>) -> R
                 rewrite(u64_p(x.as_ptr()))?
             };
             if r != 0 {
-                return Ok(Some(unsafe { PgRef::from_raw(node_ptr(r)) }));
+                return Ok(Some(super::analyze::nref(r)));
             }
         }
         Ok(None)
@@ -390,7 +393,7 @@ pub fn derive_vec_type(spec: &CSiftAggSpec, derive: &CSiftAggDerive) -> Result<u
 }
 pub fn case_count_pred(e: NodeOpt<'_>, sum: bool) -> Result<(NodeOpt<'_>, NodeOpt<'_>), SiftError> {
     let (pred, res) = expr_case_count_pred(u64_p(e.as_ptr()), sum)?.unwrap_or_default();
-    Ok(unsafe { (PgRef::from_raw(node_ptr(pred)), PgRef::from_raw(node_ptr(res))) })
+    Ok((super::analyze::nref(pred), super::analyze::nref(res)))
 }
 pub fn pgexpr_vars(e: NodeOpt<'_>, relid: u32, elem_relid: u32) -> Result<(bool, PgListRef<'_, sys::Var>), SiftError> {
     let (vars, ok) = expr_collect_vars(u64_p(e.as_ptr()), relid, elem_relid)?;
@@ -582,13 +585,13 @@ pub fn sift_vn_filter_to_case_rs(a: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftErro
     if pg_fields::agg_filter(crate::plan::fields::typed(a)).is_none() {
         return Ok(None);
     }
-    Ok(unsafe { PgRef::from_raw(node_ptr(expr_filter_to_case(u64_p(a.as_ptr()))?)) })
+    Ok(super::analyze::nref(expr_filter_to_case(u64_p(a.as_ptr()))?))
 }
 pub fn sift_vn_bind_agg_rs(a: NodeOpt<'_>, nonempty_groups: bool) -> Result<NodeOpt<'_>, SiftError> {
     if aggref_is_plain_var_or_star(a)? {
         return Ok(None);
     }
-    Ok(unsafe { PgRef::from_raw(node_ptr(expr_bind_aggregate(u64_p(a.as_ptr()), nonempty_groups)?)) })
+    Ok(super::analyze::nref(expr_bind_aggregate(u64_p(a.as_ptr()), nonempty_groups)?))
 }
 pub(crate) fn vn_rewrite_tlist_opts_impl(tlist: NodeOpt<'_>, rewrite: bool) -> Result<NodeOpt<'_>, SiftError> {
     let entries = crate::plan::cte::leaf::node_list(tlist);
@@ -623,7 +626,7 @@ pub fn pgexpr_exec_ptr(e: NodeOpt<'_>) -> Result<bool, SiftError> {
     expr_executable(u64_p(e.as_ptr()))
 }
 pub fn strip_zero_interval(e: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
-    Ok(unsafe { PgRef::from_raw(node_ptr(expr_strip_zero_interval(u64_p(e.as_ptr()))?)) })
+    Ok(super::analyze::nref(expr_strip_zero_interval(u64_p(e.as_ptr()))?))
 }
 pub fn pgexpr_plan_ok(root: PlanRootOpt<'_>, e: NodeOpt<'_>) -> Result<bool, SiftError> {
     expr_plan_ok(u64_p(root.as_ptr()), u64_p(e.as_ptr()), false)

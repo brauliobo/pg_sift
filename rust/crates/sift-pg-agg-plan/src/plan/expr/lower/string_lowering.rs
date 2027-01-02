@@ -43,12 +43,11 @@ pub fn str_const_raw<'a>(keep: PgRef<'a, HostMemCtx>, bytes: &[u8]) -> Result<&'
 pub fn str_const_datum(keep: PgRef<'_, HostMemCtx>, val: u64) -> Result<&CSiftStrView, SiftError> {
     let mut text_data = core::ptr::null_mut();
     let mut text_len: u64 = Default::default();
-    // SAFETY: `val` is a live text Datum.
-    unsafe {
+    // SAFETY: `val` is a live text Datum and `text_data` holds `text_len` bytes from `sift_vx_text`.
+    let bytes = unsafe {
         sift_pg_base::host_result!(vx::sift_vx_text(val, &raw mut text_data, &raw mut text_len))?;
-    }
-    // SAFETY: `text_data` holds `text_len` bytes from `sift_vx_text`.
-    let bytes = unsafe { crate::guard::opt_slice(text_data.cast::<u8>().cast_const(), text_len as usize) };
+        crate::guard::opt_slice(text_data.cast::<u8>().cast_const(), text_len as usize)
+    };
     str_const_raw(keep, bytes)
 }
 #[inline]
@@ -201,14 +200,16 @@ impl<'a> ConvCtx<'a> {
         } else {
             let lit = memory.alloc_zeroed_slice::<u8>((pl as usize).max(1))?.as_mut_ptr();
             let mut ll = 0u32;
-            // SAFETY: `p_ptr` holds `pl` bytes and `lit` has at least `pl` bytes.
-            pr.shape = unsafe { sift_like_parse(p_ptr, pl, lit, &mut ll) } as u32;
+            // SAFETY: `p_ptr` holds `pl` bytes and `lit` holds `ll` writable parsed literal bytes in `self.keep`.
+            let (shape, lit_sl) = unsafe {
+                let shape = sift_like_parse(p_ptr, pl, lit, &mut ll) as u32;
+                (shape, sift_pg_base::guard::opt_slice_mut(lit, ll as usize))
+            };
+            pr.shape = shape;
             pr.lit = lit;
             pr.litlen = ll;
             pr.c_ctype = c_ctype;
             if pr.shape != SIFT_LIKE_OTHER {
-                // SAFETY: `lit` holds `ll` writable parsed literal bytes in `self.keep`.
-                let lit_sl = unsafe { sift_pg_base::guard::opt_slice_mut(lit, ll as usize) };
                 let has_hi = like_has_high(lit_sl);
                 pr.ascii_fast = det && (!ic || (!has_hi && (c_ctype || ascii_lower)));
                 if pr.ascii_fast {
@@ -325,12 +326,11 @@ impl<'a> ConvCtx<'a> {
         }
         if kind == ExtFuncKind::Concat {
             let mut elements_items = core::ptr::null_mut();
-            // SAFETY: `args` is the live argument list of `func_expr`.
-            call_host(|_| unsafe {
-                vx::sift_vx_elements(args.as_ptr().cast(), i64::from(nargs), &raw mut elements_items)
-            })?;
-            // SAFETY: `elements_items` is NIL or a live PG `List` returned by `sift_vx_elements`.
-            let el_list = unsafe { PgListRef::<PgNode>::from_raw(elements_items.cast()) };
+            // SAFETY: `args` is the live argument list of `func_expr`; `elements_items` is NIL or a live PG `List`.
+            let el_list = unsafe {
+                call_host(|_| vx::sift_vx_elements(args.as_ptr().cast(), i64::from(nargs), &raw mut elements_items))?;
+                PgListRef::<PgNode>::from_raw(elements_items.cast())
+            };
             if el_list.is_empty() {
                 return Ok(None);
             }
@@ -413,7 +413,7 @@ impl<'a> ConvCtx<'a> {
         let mut array_count: i64 = Default::default();
         let mut array_values = core::ptr::null_mut();
         let mut array_flags = core::ptr::null_mut();
-        // SAFETY: `sa_expr` is a live `ScalarArrayOpExpr`.
+        // SAFETY: `sa_expr` is a live `ScalarArrayOpExpr`, `self.keep` is live, and `nulls_ptr`/`elems_ptr`/`vals` cover `n` elements.
         unsafe {
             sift_pg_base::host_result!(vx::sift_vx_array(
                 sa_expr.as_ptr().cast(),
@@ -425,29 +425,26 @@ impl<'a> ConvCtx<'a> {
                 &raw mut array_values,
                 &raw mut array_flags,
             ))?;
-        }
-        if array_large {
-            return Ok(None);
-        }
-        let arr_isnull = array_isnull;
-        let elt = array_typid as u32;
-        let n = array_count.max(0) as usize;
-        let elems_ptr = array_values.cast::<u64>();
-        let nulls_ptr = array_flags.cast::<bool>();
-        let memory = unsafe { McxtRef::from_raw(self.keep.as_ptr()) };
-        let vals = sift_pg_base::pg::mem::alloc_typed_in::<CSiftPredValue>(self.keep.as_ptr(), n.max(1), false)?;
-        let sr = memory.alloc(CSiftInSet {
-            kind: set_kind,
-            n: 0,
-            values: vals,
-            lookup: ptr::null_mut(),
-            mask: 0,
-            empty: !arr_isnull && n == 0,
-            has_null: arr_isnull,
-            has_nan: false,
-        })?;
-        // SAFETY: `nulls_ptr`/`elems_ptr`/`vals` cover `n` elements; `set` and `self.keep` are live.
-        unsafe {
+            if array_large {
+                return Ok(None);
+            }
+            let arr_isnull = array_isnull;
+            let elt = array_typid as u32;
+            let n = array_count.max(0) as usize;
+            let elems_ptr = array_values.cast::<u64>();
+            let nulls_ptr = array_flags.cast::<bool>();
+            let memory = McxtRef::from_raw(self.keep.as_ptr());
+            let vals = sift_pg_base::pg::mem::alloc_typed_in::<CSiftPredValue>(self.keep.as_ptr(), n.max(1), false)?;
+            let sr = memory.alloc(CSiftInSet {
+                kind: set_kind,
+                n: 0,
+                values: vals,
+                lookup: ptr::null_mut(),
+                mask: 0,
+                empty: !arr_isnull && n == 0,
+                has_null: arr_isnull,
+                has_nan: false,
+            })?;
             for i in 0..n {
                 let (is_null, datum) = (*nulls_ptr.add(i), *elems_ptr.add(i));
                 if is_null {
@@ -477,8 +474,8 @@ impl<'a> ConvCtx<'a> {
                 }
             }
             sift_in_set_build(sr, self.keep.as_ptr());
+            Ok(Some(sr))
         }
-        Ok(Some(sr))
     }
 }
 /// C-ABI mirror of `SiftAggVexpr` (`src/agg/vexpr.h`, size 41616).

@@ -146,9 +146,8 @@ pub fn sift_rs_vx_drop_dead(
     if fail.row == i32::MAX {
         return Ok(());
     }
-    let next = unsafe { CSiftVec::from_parts(output)? };
     let nw = words_for_rows(n);
-    let buf = unsafe { opt_slice_mut(output.valid, nw) };
+    let (next, buf) = unsafe { (CSiftVec::from_parts(output)?, opt_slice_mut(output.valid, nw)) };
     if !dst.all_valid && dst.valid_mut_ptr() == output.valid {
         let tail = tail_mask_u16(n);
         for (w, word) in buf.iter_mut().enumerate() {

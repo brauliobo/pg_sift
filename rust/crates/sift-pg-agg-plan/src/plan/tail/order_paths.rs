@@ -57,15 +57,10 @@ fn run_order_entry(entry: u32, args: &[u64]) -> Result<[u64; 2], SiftError> {
         any_expr: false,
     });
     let _ext = PtRestHost::bind(|_, a, b, c, d, u, i| {
-        order_ext(
-            &mut ob.borrow_mut(),
-            unsafe { PgRef::from_raw(crate::pg::node_ptr(a)) },
-            b,
-            unsafe { PgRef::from_raw(crate::pg::node_ptr(c)) },
-            d,
-            u,
-            i,
-        )
+        // SAFETY: host dispatch passes live PostgreSQL node pointers encoded as `u64`, or 0.
+        let (a_ref, c_ref) =
+            unsafe { (PgRef::from_raw(crate::pg::node_ptr(a)), PgRef::from_raw(crate::pg::node_ptr(c))) };
+        order_ext(&mut ob.borrow_mut(), a_ref, b, c_ref, d, u, i)
     });
     let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 2];
