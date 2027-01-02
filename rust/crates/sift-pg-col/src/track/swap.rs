@@ -93,12 +93,13 @@ pub fn sift_rs_col_hear_defer_swap(origin: u32, copy: &HostRel) -> Result<(), Si
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
+pub extern "C" fn sift_rs_col_hear_swap_xact(
     is_pre_commit: bool,
     is_abort: bool,
     has_xid: bool,
-    err: *mut SiftErrBuf,
+    err: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let err = err.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let _f = || {
             if is_pre_commit && has_xid {

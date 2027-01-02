@@ -7,7 +7,6 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 #[cfg(not(feature = "host-pg"))]
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::write_opt;
 pub use sift_shred::jsonb::{kept_jsonb_len, shred_held_int as kept_jsonb_int};
 pub unsafe extern "C" fn sift_shred_reset_keys(sh: *mut CSiftShred) {
     // SAFETY: C caller guarantees `sh` is null or a valid live `CSiftShred`.
@@ -18,37 +17,36 @@ pub unsafe extern "C" fn sift_shred_reset_keys(sh: *mut CSiftShred) {
 
 pub use super::abi::sift_shred_free;
 
-pub unsafe extern "C" fn sift_shred_leave(sh: *mut CSiftShred) {
-    // SAFETY: C caller guarantees `sh` is a valid live `CSiftShred`.
-    if let Some(sh) = unsafe { sh.as_mut() } {
+pub extern "C" fn sift_shred_leave(sh: Option<&mut CSiftShred>) {
+    if let Some(sh) = sh {
         sh.leave();
     }
 }
 
-pub unsafe extern "C" fn sift_shred_full(sh: *const CSiftShred) -> bool {
-    // SAFETY: C caller guarantees `sh` is a valid live `CSiftShred`.
-    unsafe { sh.as_ref() }.is_some_and(CSiftShred::is_full)
+pub extern "C" fn sift_shred_full(sh: Option<&CSiftShred>) -> bool {
+    sh.is_some_and(CSiftShred::is_full)
 }
 
-pub unsafe extern "C" fn sift_shred_object_keys(sh: *const CSiftShred) -> c_int {
-    // SAFETY: C caller guarantees `sh` is a valid live `CSiftShred`.
-    unsafe { sh.as_ref() }.map_or(0, |sh| sh.object_keys_count() as c_int)
+pub extern "C" fn sift_shred_object_keys(sh: Option<&CSiftShred>) -> c_int {
+    sh.map_or(0, |sh| sh.object_keys_count() as c_int)
 }
 
-pub unsafe extern "C" fn sift_shred_object_key(sh: *const CSiftShred, i: c_int, len: *mut c_int) -> *const c_char {
-    // SAFETY: C caller guarantees `sh` is valid and `len` is writable.
-    unsafe {
-        let Some(bytes) = sh.as_ref().and_then(|sh| sh.object_key(i as usize)) else {
-            return ptr::null();
-        };
-        write_opt(len, bytes.len() as c_int);
-        bytes.as_ptr().cast()
+pub extern "C" fn sift_shred_object_key(
+    sh: Option<&CSiftShred>,
+    i: c_int,
+    len: Option<&mut c_int>,
+) -> *const c_char {
+    let Some(bytes) = sh.and_then(|sh| sh.object_key(i as usize)) else {
+        return ptr::null();
+    };
+    if let Some(len) = len {
+        *len = bytes.len() as c_int;
     }
+    bytes.as_ptr().cast()
 }
 
-pub unsafe extern "C" fn sift_shred_wants_number(sh: *const CSiftShred) -> bool {
-    // SAFETY: C caller guarantees `sh` is a valid live `CSiftShred`.
-    unsafe { sh.as_ref() }.is_some_and(CSiftShred::wants_number)
+pub extern "C" fn sift_shred_wants_number(sh: Option<&CSiftShred>) -> bool {
+    sh.is_some_and(CSiftShred::wants_number)
 }
 
 pub unsafe extern "C" fn sift_shred_expand_parents(doc: *const CSiftShredDoc, g: c_int, parent: *mut u32) {
@@ -66,19 +64,17 @@ pub unsafe extern "C" fn sift_shred_expand_parents(doc: *const CSiftShredDoc, g:
 }
 #[cfg(not(feature = "host-pg"))]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_create(
-    spec: *const CSiftShredSpec,
-    limits: *const CSiftShredLimits,
+pub extern "C" fn sift_shred_create(
+    spec: Option<&CSiftShredSpec>,
+    limits: Option<&CSiftShredLimits>,
     cached: bool,
 ) -> *mut CSiftShred {
-    // SAFETY: embedded C caller guarantees `spec` outlives the shredder and `limits` is null or readable.
-    unsafe { CSiftShred::create(spec.as_ref(), limits.as_ref(), cached) }.map_or(ptr::null_mut(), |sh| sh.into_raw())
+    unsafe { CSiftShred::create(spec, limits, cached) }.map_or(ptr::null_mut(), |sh| sh.into_raw())
 }
 #[cfg(not(feature = "host-pg"))]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_begin(sh: *mut CSiftShred) {
-    // SAFETY: embedded C caller guarantees `sh` is valid.
-    if let Some(sh) = unsafe { sh.as_mut() } {
+pub extern "C" fn sift_shred_begin(sh: Option<&mut CSiftShred>) {
+    if let Some(sh) = sh {
         let _ = sh.begin();
     }
 }
@@ -94,23 +90,20 @@ pub unsafe extern "C" fn sift_shred_key(sh: *mut CSiftShred, key: *const c_char,
 }
 #[cfg(not(feature = "host-pg"))]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_enter(sh: *mut CSiftShred, is_array: bool) -> bool {
-    // SAFETY: embedded C caller guarantees `sh` is valid.
-    unsafe { sh.as_mut() }.is_some_and(|sh| sh.enter(is_array).unwrap_or(false))
+pub extern "C" fn sift_shred_enter(sh: Option<&mut CSiftShred>, is_array: bool) -> bool {
+    sh.is_some_and(|sh| sh.enter(is_array).unwrap_or(false))
 }
 #[cfg(not(feature = "host-pg"))]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_null(sh: *mut CSiftShred) {
-    // SAFETY: embedded C caller guarantees `sh` is valid.
-    if let Some(sh) = unsafe { sh.as_mut() } {
+pub extern "C" fn sift_shred_null(sh: Option<&mut CSiftShred>) {
+    if let Some(sh) = sh {
         let _ = sh.null();
     }
 }
 #[cfg(not(feature = "host-pg"))]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_bool(sh: *mut CSiftShred, b: bool) {
-    // SAFETY: embedded C caller guarantees `sh` is valid.
-    if let Some(sh) = unsafe { sh.as_mut() } {
+pub extern "C" fn sift_shred_bool(sh: Option<&mut CSiftShred>, b: bool) {
+    if let Some(sh) = sh {
         let _ = sh.bool_val(b);
     }
 }
@@ -137,9 +130,8 @@ pub unsafe extern "C" fn sift_shred_number(sh: *mut CSiftShred, text: *const c_c
 }
 #[cfg(not(feature = "host-pg"))]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_finish(sh: *mut CSiftShred) {
-    // SAFETY: embedded C caller guarantees `sh` is valid.
-    if let Some(sh) = unsafe { sh.as_ref() } {
+pub extern "C" fn sift_shred_finish(sh: Option<&CSiftShred>) {
+    if let Some(sh) = sh {
         let _ = sh.finish();
     }
 }

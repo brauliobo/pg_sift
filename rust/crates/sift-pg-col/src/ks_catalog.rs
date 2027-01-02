@@ -297,7 +297,7 @@ pub fn sift_ks_collect_all_drop_heaps_try(heaps: &mut Vec<u32>, err: &mut SiftEr
     })
 }
 
-pub unsafe extern "C" fn sift_keystore_is_store(relid: u32) -> bool {
+pub extern "C" fn sift_keystore_is_store(relid: u32) -> bool {
     let mut c = KsRelation::default();
     // SAFETY: C entry point with no Rust `Drop` frames on the stack.
     unsafe { pg_global::call(|eb| crate::ks::sift_ks_relation(relid, &mut c, eb)) };
@@ -395,11 +395,11 @@ pub fn sift_keystore_intern(
     }
 }
 
-pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u32 {
-    // SAFETY: C caller guarantees `heap` is an open relation.
+pub extern "C" fn sift_keystore_find(heap: Option<&HostRel>, attno: i16) -> u32 {
+    let Some(heap) = heap else { return 0 };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(heap, 0, |out| {
-            *out = sift_rs_ks_find((*heap).oid(), attno)?;
+        sift_pg_base::pg::frame::pg_result_out(heap.as_ptr(), 0, |out| {
+            *out = sift_rs_ks_find(heap.oid(), attno)?;
             Ok(())
         })
     }
@@ -443,12 +443,12 @@ pub unsafe extern "C" fn sift_keystore_ensure_all(needs: *mut sift_abi::PgList, 
     }
 }
 
-pub unsafe extern "C" fn sift_keystore_note_drop(heapoid: u32) {
+pub extern "C" fn sift_keystore_note_drop(heapoid: u32) {
     // SAFETY: C entry point with no Rust `Drop` frames on the stack.
     unsafe { pg_global::result(|| sift_rs_ks_note_drop(heapoid)) };
 }
 
-pub unsafe extern "C" fn sift_keystore_finish_drops() -> bool {
+pub extern "C" fn sift_keystore_finish_drops() -> bool {
     // SAFETY: C entry point with no Rust `Drop` frames on the stack.
     unsafe {
         pg_global::result_out(false, |out| {

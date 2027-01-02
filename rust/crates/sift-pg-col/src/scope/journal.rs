@@ -528,22 +528,26 @@ pub fn sift_rs_scope_two_paths(index: &HostRel) -> Result<bool, SiftError> {
     let (_, _, c_joined, _) = super::host_b2::specs_info(index, -1)?;
     Ok(c_joined)
 }
-pub unsafe extern "C" fn sift_rs_scope_probe_arm(fail_at: c_int) {
+pub extern "C" fn sift_rs_scope_probe_arm(fail_at: c_int) {
     SJ.with(|s| {
         let mut g = s.borrow_mut();
         g.fail_at = fail_at;
         g.steps = 0;
     });
 }
-pub unsafe extern "C" fn sift_rs_scope_probe_open_close(
-    index: *mut HostRel,
+pub extern "C" fn sift_rs_scope_probe_open_close(
+    index: Option<&HostRel>,
     scope: c_int,
-    counted_out: *mut c_int,
-    eb: *mut SiftErrBuf,
+    counted_out: Option<&mut c_int>,
+    eb: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let eb = eb.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         let _f = || {
-            let mut j = ScopeJournals::empty(&*index, scope);
+            let (Some(index), Some(counted_out)) = (index, counted_out) else {
+                return Err(sift_host::SiftError::invalid("missing scope probe argument"));
+            };
+            let mut j = ScopeJournals::empty(index, scope);
             let res = journals_open(&mut j);
             SJ.with(|s| s.borrow_mut().fail_at = 0);
             *counted_out = j.n as c_int;

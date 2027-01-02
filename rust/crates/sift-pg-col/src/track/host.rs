@@ -149,19 +149,28 @@ pub fn th_out_of_service(rel: &HostRel) -> Result<bool, SiftError> {
 pub fn th_lock_not_avail(msg: &CStr, detail: &CStr, hint: &CStr) -> Result<(), SiftError> {
     unsafe { host_result!(sift_r3_raise_err_try(4, msg.as_ptr(), detail.as_ptr(), hint.as_ptr())) }
 }
-pub unsafe extern "C" fn sift_col_hear_find(index: *mut HostRel, row: bool) -> *mut PgList {
-    unsafe { pg_rs_call_out(index, ptr::null_mut(), |out, eb| sift_r3_th_find_trigs(index, row, out, eb)) }
+pub extern "C" fn sift_col_hear_find(index: Option<&HostRel>, row: bool) -> *mut PgList {
+    let Some(index) = index else { return ptr::null_mut() };
+    let raw = index.as_ptr();
+    unsafe { pg_rs_call_out(raw, ptr::null_mut(), |out, eb| sift_r3_th_find_trigs(raw, row, out, eb)) }
 }
-pub unsafe extern "C" fn sift_col_hear_read(heapoid: u32, index: *mut HostRel, trigs: *const PgList, h: *mut CHear) {
+pub extern "C" fn sift_col_hear_read(
+    heapoid: u32,
+    index: Option<&HostRel>,
+    trigs: Option<&PgList>,
+    h: Option<&mut [CHear; 2]>,
+) {
+    let (Some(index), Some(h)) = (index, h) else { return };
+    let trigs = trigs.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        pg_result(index, || {
+        pg_result(index.as_ptr(), || {
             let values: Vec<_> = sift_pg_base::pg::list_iter::<CHearTrig>(trigs).map(|t| *t).collect();
-            h.cast::<[CHear; 2]>().write(sift_rs_col_hear_read(heapoid, &*index, &values)?);
+            *h = sift_rs_col_hear_read(heapoid, index, &values)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_col_hear_lock_briefly(relid: u32, mode: c_int) -> bool {
+pub extern "C" fn sift_col_hear_lock_briefly(relid: u32, mode: c_int) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
             *out = lock_briefly_impl(relid, mode)?;
@@ -183,21 +192,25 @@ pub unsafe extern "C" fn sift_col_open_heap_briefly(
         })
     }
 }
-pub unsafe extern "C" fn sift_col_hear_create(heap: *mut HostRel, index: *mut HostRel) {
-    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_hear_create(&*heap, &*index)) };
+pub extern "C" fn sift_col_hear_create(heap: Option<&HostRel>, index: Option<&HostRel>) {
+    let (Some(heap), Some(index)) = (heap, index) else { return };
+    unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || sift_rs_col_hear_create(heap, index)) };
 }
-pub unsafe extern "C" fn sift_col_hear_drop_all(index: *mut HostRel) {
-    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_hear_drop_all(&*index)) };
+pub extern "C" fn sift_col_hear_drop_all(index: Option<&HostRel>) {
+    let Some(index) = index else { return };
+    unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || sift_rs_col_hear_drop_all(index)) };
 }
-pub unsafe extern "C" fn sift_col_hear_plan(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    trigs: *const sift_abi::PgList,
+pub extern "C" fn sift_col_hear_plan(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    trigs: Option<&sift_abi::PgList>,
 ) -> CHearPlan {
+    let (Some(heap), Some(index)) = (heap, index) else { return CHearPlan::default() };
+    let trigs = trigs.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        pg_result_out(index, CHearPlan::default(), |out| {
+        pg_result_out(index.as_ptr(), CHearPlan::default(), |out| {
             let values: Vec<_> = sift_pg_base::pg::list_iter::<CHearTrig>(trigs).map(|t| *t).collect();
-            let plan = sift_rs_col_hear_plan(&*heap, &*index, &values)?;
+            let plan = sift_rs_col_hear_plan(heap, index, &values)?;
             out.bad = plan.bad;
             for w in plan.make {
                 let p = crate::common::palloc_array::<CHearWant>(1, false)?;
@@ -215,41 +228,52 @@ pub unsafe extern "C" fn sift_col_hear_plan(
         })
     }
 }
-pub unsafe extern "C" fn sift_col_hear_apply(heap: *mut HostRel, index: *mut HostRel, plan: *const CHearPlan) -> bool {
+pub extern "C" fn sift_col_hear_apply(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    plan: Option<&CHearPlan>,
+) -> bool {
+    let (Some(heap), Some(index), Some(p)) = (heap, index, plan) else { return false };
     unsafe {
-        pg_result_out(index, false, |out| {
-            let p = &*plan;
+        pg_result_out(index.as_ptr(), false, |out| {
             let actions = HearPlan {
                 make: sift_pg_base::pg::list_iter::<CHearWant>(p.make).map(|w| *w).collect(),
                 enable: sift_pg_base::pg::list_iter::<CHearTrig>(p.enable).map(|t| *t).collect(),
                 drop: sift_pg_base::pg::list_iter::<CHearTrig>(p.drop).map(|t| *t).collect(),
                 bad: p.bad,
             };
-            *out = sift_rs_col_hear_apply(&*heap, &*index, &actions)?;
+            *out = sift_rs_col_hear_apply(heap, index, &actions)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_col_hear_may_make(heap: *mut HostRel, index: *mut HostRel, concurrent: bool) -> bool {
+pub extern "C" fn sift_col_hear_may_make(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    concurrent: bool,
+) -> bool {
+    let (Some(heap), Some(index)) = (heap, index) else { return false };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, false, |out| {
-            *out = sift_rs_col_hear_may_make(&*heap, &*index, concurrent)?;
+        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), false, |out| {
+            *out = sift_rs_col_hear_may_make(heap, index, concurrent)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_col_hear_remove(index: *mut HostRel) {
-    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_hear_remove(&*index)) };
+pub extern "C" fn sift_col_hear_remove(index: Option<&HostRel>) {
+    let Some(index) = index else { return };
+    unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || sift_rs_col_hear_remove(index)) };
 }
-pub unsafe extern "C" fn sift_col_track_deaf(heap: *mut HostRel) -> *const c_char {
+pub extern "C" fn sift_col_track_deaf(heap: Option<&HostRel>) -> *const c_char {
+    let Some(heap) = heap else { return ptr::null() };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(heap, ptr::null(), |out| {
-            *out = sift_rs_col_track_deaf(&*heap)?.map_or(ptr::null(), CStr::as_ptr);
+        sift_pg_base::pg::frame::pg_result_out(heap.as_ptr(), ptr::null(), |out| {
+            *out = sift_rs_col_track_deaf(heap)?.map_or(ptr::null(), CStr::as_ptr);
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_col_track_trigger_index(trigger: u32) -> u32 {
+pub extern "C" fn sift_col_track_trigger_index(trigger: u32) -> u32 {
     unsafe {
         pg_global::result_out(0, |out| {
             *out = sift_rs_col_track_trigger_index(trigger)?;
@@ -260,15 +284,16 @@ pub unsafe extern "C" fn sift_col_track_trigger_index(trigger: u32) -> u32 {
 pub fn sift_col_ric_record(copy: u32, am: u32) {
     unsafe { pg_global::result(|| sift_rs_col_ric_record(copy, am)) };
 }
-pub unsafe extern "C" fn sift_col_swap_origin_evidence(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+pub extern "C" fn sift_col_swap_origin_evidence(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
     row: bool,
-    ev: *mut CSiftSwapOrigin,
+    ev: Option<&mut CSiftSwapOrigin>,
 ) -> bool {
+    let (Some(heap), Some(index), Some(ev)) = (heap, index, ev) else { return false };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, false, |out| {
-            let origin = sift_rs_col_swap_origin_evidence(&*heap, &*index, row)?;
+        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), false, |out| {
+            let origin = sift_rs_col_swap_origin_evidence(heap, index, row)?;
             *out = origin.is_some();
             *ev = origin.unwrap_or_default();
             Ok(())
@@ -283,10 +308,15 @@ pub unsafe extern "C" fn sift_col_track_awaits_update() -> bool {
         })
     }
 }
-pub unsafe extern "C" fn sift_col_swap_origin(heap: *mut HostRel, index: *mut HostRel, triggered: bool) -> u32 {
+pub extern "C" fn sift_col_swap_origin(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    triggered: bool,
+) -> u32 {
+    let (Some(heap), Some(index)) = (heap, index) else { return 0 };
     unsafe {
-        pg_result_out(index, 0, |out| {
-            *out = sift_rs_col_swap_origin(&*heap, &*index, triggered)?;
+        pg_result_out(index.as_ptr(), 0, |out| {
+            *out = sift_rs_col_swap_origin(heap, index, triggered)?;
             Ok(())
         })
     }

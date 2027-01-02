@@ -335,10 +335,9 @@ pub fn sift_rs_col_hear_plan<T: Copy + core::borrow::Borrow<CHearTrig>>(
     }
     Ok(plan)
 }
-pub unsafe extern "C" fn sift_col_hear_plan_empty(plan: *const CHearPlan) -> bool {
-    if plan.is_null() {
+pub extern "C" fn sift_col_hear_plan_empty(plan: Option<&CHearPlan>) -> bool {
+    let Some(p) = plan else {
         return true;
-    }
-    let p = unsafe { &*plan };
+    };
     p.make.is_null() && p.enable.is_null() && p.drop.is_null()
 }

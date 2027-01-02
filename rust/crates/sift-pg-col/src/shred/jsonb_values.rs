@@ -152,23 +152,21 @@ pub fn sift_flip7_jsonb_shred_row_fill<'cx>(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_create(
-    spec: *const CSiftShredSpec,
-    limits: *const CSiftShredLimits,
+pub extern "C" fn sift_shred_create(
+    spec: Option<&CSiftShredSpec>,
+    limits: Option<&CSiftShredLimits>,
     cached: bool,
 ) -> *mut CSiftShred {
-    // SAFETY: C caller guarantees `spec` outlives the shredder and `limits` is null or readable.
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = CSiftShred::create(spec.as_ref(), limits.as_ref(), cached)?.into_raw();
+            *out = CSiftShred::create(spec, limits, cached)?.into_raw();
             Ok(())
         })
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_begin(sh: *mut CSiftShred) {
-    // SAFETY: C caller guarantees `sh` is valid.
-    unsafe { pg_global::result(|| sh.as_mut().map_or(Ok(()), CSiftShred::begin)) };
+pub extern "C" fn sift_shred_begin(sh: Option<&mut CSiftShred>) {
+    unsafe { pg_global::result(|| sh.map_or(Ok(()), CSiftShred::begin)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_key(sh: *mut CSiftShred, key: *const c_char, len: c_int) -> c_int {
@@ -183,11 +181,10 @@ pub unsafe extern "C" fn sift_shred_key(sh: *mut CSiftShred, key: *const c_char,
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_enter(sh: *mut CSiftShred, is_array: bool) -> bool {
-    // SAFETY: C caller guarantees `sh` is valid.
+pub extern "C" fn sift_shred_enter(sh: Option<&mut CSiftShred>, is_array: bool) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            if let Some(sh) = sh.as_mut() {
+            if let Some(sh) = sh {
                 *out = sh.enter(is_array)?;
             }
             Ok(())
@@ -195,14 +192,12 @@ pub unsafe extern "C" fn sift_shred_enter(sh: *mut CSiftShred, is_array: bool) -
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_null(sh: *mut CSiftShred) {
-    // SAFETY: C caller guarantees `sh` is valid.
-    unsafe { pg_global::result(|| sh.as_mut().map_or(Ok(()), CSiftShred::null)) };
+pub extern "C" fn sift_shred_null(sh: Option<&mut CSiftShred>) {
+    unsafe { pg_global::result(|| sh.map_or(Ok(()), CSiftShred::null)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_bool(sh: *mut CSiftShred, b: bool) {
-    // SAFETY: C caller guarantees `sh` is valid.
-    unsafe { pg_global::result(|| sh.as_mut().map_or(Ok(()), |sh| sh.bool_val(b))) };
+pub extern "C" fn sift_shred_bool(sh: Option<&mut CSiftShred>, b: bool) {
+    unsafe { pg_global::result(|| sh.map_or(Ok(()), |sh| sh.bool_val(b))) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_string(sh: *mut CSiftShred, s: *const c_char, len: c_int) {
@@ -225,9 +220,8 @@ pub unsafe extern "C" fn sift_shred_number(sh: *mut CSiftShred, text: *const c_c
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_finish(sh: *mut CSiftShred) {
-    // SAFETY: C caller guarantees `sh` is valid.
-    unsafe { pg_global::result(|| sh.as_ref().map_or(Ok(()), CSiftShred::finish)) };
+pub extern "C" fn sift_shred_finish(sh: Option<&CSiftShred>) {
+    unsafe { pg_global::result(|| sh.map_or(Ok(()), CSiftShred::finish)) };
 }
 
 fn col_shred_create_for_try<'a>(

@@ -291,8 +291,12 @@ pub unsafe extern "C" fn sift_srcfold_new(
         })
     }
 }
-pub unsafe extern "C" fn sift_srcfold_batch(f: *mut SiftSrcFold, b: *const sift_abi::handles::SiftAggBatch) {
-    unsafe { pg_global::result(|| srcfold_batch_driver(&*f, &*b)) }
+pub extern "C" fn sift_srcfold_batch(
+    f: Option<&SiftSrcFold>,
+    b: Option<&sift_abi::handles::SiftAggBatch>,
+) {
+    let (Some(f), Some(b)) = (f, b) else { return };
+    unsafe { pg_global::result(|| srcfold_batch_driver(f, b)) }
 }
 pub unsafe extern "C" fn sift_srcfold_open(
     f: *mut SiftSrcFold,
@@ -327,8 +331,9 @@ pub unsafe extern "C" fn sift_srcfold_run(f: *mut SiftSrcFold, open: SiftSrcOpen
         pg_global::call(|eb| granules::sift_cm_fold_close(src, eb))
     }
 }
-pub unsafe extern "C" fn sift_srcfold_finish(f: *mut SiftSrcFold) {
-    unsafe { pg_global::call(|eb| granules::sift_cm_fold_scan_end(f, eb)) }
+pub extern "C" fn sift_srcfold_finish(f: Option<&SiftSrcFold>) {
+    let Some(f) = f else { return };
+    unsafe { pg_global::call(|eb| granules::sift_cm_fold_scan_end(ptr::from_ref(f).cast_mut(), eb)) }
 }
 pub unsafe extern "C" fn sift_srcfold_unmatched(f: *mut SiftSrcFold) {
     unsafe { pg_global::call(|eb| granules::sift_cm_fold_finish(f, eb)) }
@@ -349,11 +354,12 @@ pub unsafe extern "C" fn sift_srcfold_arms(
         })
     }
 }
-pub unsafe extern "C" fn sift_srcfold_count_chunk(
-    stats: *mut sift_abi::handles::SiftAggScanStats,
-    bridge: *const sift_abi::handles::SiftTidBridge,
+pub extern "C" fn sift_srcfold_count_chunk(
+    stats: Option<&mut sift_abi::handles::SiftAggScanStats>,
+    bridge: Option<&sift_abi::handles::SiftTidBridge>,
 ) {
-    unsafe { granules::sift_cm_fold_chunk(stats, bridge) };
+    let (Some(stats), Some(bridge)) = (stats, bridge) else { return };
+    unsafe { granules::sift_cm_fold_chunk(ptr::from_mut(stats), ptr::from_ref(bridge)) };
 }
 pub unsafe extern "C" fn sift_srcfold_scankey_quals(
     index: *mut HostRel,

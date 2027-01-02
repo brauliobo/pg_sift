@@ -187,17 +187,18 @@ pub unsafe extern "C" fn sift_lazy_granule_open_batch(
         })
     };
 }
-pub unsafe extern "C" fn sift_lazy_granule_open(
-    r: *mut sift_abi::HostRel,
-    p: *const SiftPart,
+pub extern "C" fn sift_lazy_granule_open(
+    r: Option<&sift_abi::HostRel>,
+    p: Option<&SiftPart>,
     g: u32,
-    lg: *mut SiftLazyGranule,
+    lg: Option<&mut SiftLazyGranule>,
 ) {
+    let (Some(r), Some(p), Some(lg)) = (r, p, lg) else { return };
     unsafe {
-        sift_pg_base::pg::frame::pg_result(r, || {
-            let reader = crate::host::types::PartReader::borrow(&*r, p.cast())?;
+        sift_pg_base::pg::frame::pg_result(r.as_ptr(), || {
+            let reader = crate::host::types::PartReader::borrow(r, ptr::from_ref(p).cast())?;
             let d = sift_r3_part_read_gdesc(reader.rel, reader.part, g)?;
-            sift_r3_lazy_granule_open_desc(reader, g, &d, &mut *lg.cast())
+            sift_r3_lazy_granule_open_desc(reader, g, &d, &mut *ptr::from_mut(lg).cast())
         });
     }
 }
@@ -210,6 +211,9 @@ pub static sift_fn_tbl_24_tramps: sift_pg_base::FnTable<5> = sift_pg_base::FnTab
     sift_lazy_granule_open as *const (),
 ]);
 macro_rules! gran_tramps {
+    ($($(#[$m:meta])* $v:vis extern "C" fn $n:ident($($a:ident: $t:ty),* $(,)?) -> $r:ty => result_out($rel:expr, $init:expr, |$o:ident| $b:expr);)*) => {
+        $($(#[$m])* $v extern "C" fn $n($($a: $t),*) -> $r { unsafe { gran_result_out($rel, $init, |$o| $b) } })*
+    };
     ($($(#[$m:meta])* $v:vis unsafe extern "C" fn $n:ident($($a:ident: $t:ty),* $(,)?) => result($rel:expr, $b:expr);)*) => {
         $($(#[$m])* $v unsafe extern "C" fn $n($($a: $t),*) { unsafe { gran_result($rel, || $b) } })*
     };
@@ -248,17 +252,19 @@ gran_tramps! {
     pub unsafe extern "C" fn sift_promo_strs(c: *const SiftChunk, k0: c_int, k1: c_int, p: *mut *const c_char, l: *mut u32) => result(None, { let n = k1 - k0; sift_rs_promo_strs(&*c.cast(), k0, k1, sift_pg_base::view::counted_mut(p.cast(), n), sift_pg_base::view::counted_mut(l.cast(), n)) });
 }
 gran_tramps! {
+    pub extern "C" fn sift_fsst_chunk_open(c: Option<&SiftChunk>, f: Option<&mut SiftFsstChunk>) -> bool => result_out(None, false, |go| { if let (Some(c), Some(f)) = (c, f) { *go = sift_rs_fsst_chunk_open(&*ptr::from_ref(c).cast(), &mut *ptr::from_mut(f).cast())?; } Ok(()) });
+    pub extern "C" fn sift_granule_point_str(v: Option<&SiftGranuleView>, c: c_int, r: u16, p: Option<&mut *const c_char>, l: Option<&mut u32>) -> bool => result_out(None, false, |go| { if let (Some(v), Some(p), Some(l)) = (v, p, l) { if let Some(cell) = sift_rs_granule_point_str(&*ptr::from_ref(v).cast(), c, r)? { (*p, *l) = (cell.p, cell.len); *go = true; } } Ok(()) });
+    pub extern "C" fn sift_granule_point_tag(v: Option<&CGranuleView>, c: c_int, r: u16) -> u8 => result_out(None, 0, |go| { if let Some(v) = v { sift_rs_granule_point_tag(v, c, r, go)?; } Ok(()) });
+    pub extern "C" fn sift_chunk_exc_mask(c: Option<&SiftChunk>) -> *const u64 => result_out(None, ptr::null(), |go| { if let Some(c) = c { *go = sift_r3_chunk_exc_mask(&*ptr::from_ref(c).cast())?; } Ok(()) });
+    pub extern "C" fn sift_dict_enc_build(c: Option<&SiftColIn>, n: c_int) -> *mut SiftDictEnc => result_out(None, ptr::null_mut(), |go| { if let Some(c) = c { *go = sift_r3_dict_enc_build(&*ptr::from_ref(c).cast(), n)?.cast(); } Ok(()) });
+}
+gran_tramps! {
     pub unsafe extern "C" fn sift_chunk_nonnull_rows(r: *const sift_pg_base::abi::SiftChunkRef, p: *const c_char, l: u32, nr: c_int, o: *mut u16, cap: u16) -> u16 => result_out(None, 0, |go| { *go = sift_r3_chunk_nonnull_rows(&*r.cast(), sift_pg_base::guard::opt_slice(p.cast(), l as usize), nr, sift_pg_base::guard::opt_slice_mut(o, cap as usize))?; Ok(()) });
     pub unsafe extern "C" fn sift_granule_array_layout_valid(v: *const SiftGranuleView, c: c_int, o: *mut sift_abi::ffi::CSiftArrayLayout, dv: *mut u64) -> bool => result_out(None, false, |go| { let view=&*v.cast::<crate::host::types::CGranuleView>();let mask=(!dv.is_null()).then(||sift_pg_base::view::counted_mut(dv,usize::from((*view.hdr).nrows).div_ceil(64)));*go=sift_r3_granule_array_layout_valid(view,c,&mut *o.cast(),mask)?;Ok(()) });
-    pub unsafe extern "C" fn sift_fsst_chunk_open(c: *const SiftChunk, f: *mut SiftFsstChunk) -> bool => result_out(None, false, |go| { *go = sift_rs_fsst_chunk_open(&*c.cast(), &mut *f.cast())?; Ok(()) });
-    pub unsafe extern "C" fn sift_granule_point_str(v: *const SiftGranuleView, c: c_int, r: u16, p: *mut *const c_char, l: *mut u32) -> bool => result_out(None, false, |go| { if let Some(cell) = sift_rs_granule_point_str(&*v.cast(), c, r)? { (*p, *l) = (cell.p, cell.len); *go = true; } Ok(()) });
-    pub unsafe extern "C" fn sift_granule_point_tag(v: &CGranuleView, c: c_int, r: u16) -> u8 => result_out(None, 0, |go| { sift_rs_granule_point_tag(v, c, r, go) });
-    pub unsafe extern "C" fn sift_chunk_exc_mask(c: *const SiftChunk) -> *const u64 => result_out(None, ptr::null(), |go| { *go = sift_r3_chunk_exc_mask(&*c.cast())?; Ok(()) });
     pub unsafe extern "C" fn sift_dict_pred_prepare(p: *const SiftColPred, n: u32, off: *const u32, b: *const c_char) -> *mut SiftDictPredCache => result_out(None, ptr::null_mut(), |go| { *go = sift_r3_dict_pred_prepare(&*p.cast(), crate::host::types::part::StrDict::borrow(n, off, b)).map(|cache| cache.cast())?; Ok(()) });
     pub unsafe extern "C" fn sift_cfilt_compile(cp: *mut SiftCfiltPred, def: *const sift_abi::ffi::CSiftColDef, p: *const SiftColPred) -> bool => result_out(None, false, |go| { *go = sift_r3_cfilt_compile(&mut *cp.cast(), &*def.cast(), &*p.cast())?; Ok(()) });
     pub unsafe extern "C" fn sift_granule_encode(o: *mut c_void, in_: *const c_void) -> CGranuleDesc => result_out(None, CGranuleDesc::default(), |go| { *go = sift_rs_granule_encode(&mut *o.cast(), &*in_.cast())?; Ok(()) });
     pub unsafe extern "C" fn sift_put_cc_ints(s: *mut sift_abi::ffi::CStringInfoData, v: *const i64, n: c_int, opt: *const SiftChunkOpts) -> c_int => result_out(None, 0, |go| { *go = sift_r3_put_cc_ints(&mut *s.cast(), sift_pg_base::view::slice_i32(v, n), &*opt.cast())?; Ok(()) });
-    pub unsafe extern "C" fn sift_dict_enc_build(c: *const SiftColIn, n: c_int) -> *mut SiftDictEnc => result_out(None, ptr::null_mut(), |go| { *go = sift_r3_dict_enc_build(&*c.cast(), n)?.cast(); Ok(()) });
 }
 gran_tramps! {
     pub unsafe extern "C" fn sift_cfstr_bits_live_in(m: *mut SiftStrMemo, cp: *const SiftCfiltPred, c: *const SiftChunk, dl: *const u64, ln: u32, d: *mut u64) -> bool => ret(None, false, |go, eb| { sift_r3_cfstr_bits_live_in(m.cast(), cp.cast(), c.cast(), dl, ln, d, go, eb) });

@@ -27,7 +27,7 @@ use sift_pg_base::pg::guard;
 use sift_pg_base::pg::server::index_open;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValue};
-pub unsafe extern "C" fn sift_col_am_oid() -> u32 {
+pub extern "C" fn sift_col_am_oid() -> u32 {
     let c_res = unsafe { access::sift_cm_am_oid() };
     c_res as u32
 }
@@ -67,26 +67,29 @@ pub unsafe extern "C" fn sift_col_rel(idx: *mut HostRel) -> *mut c_void {
         r
     }
 }
-pub unsafe extern "C" fn sift_col_rel_built(idx: *mut HostRel) -> *const c_void {
-    unsafe { idx.as_ref().and_then(RelFields::am_cache).map_or(ptr::null(), |p| p.as_ptr().cast()) }
+pub extern "C" fn sift_col_rel_built(idx: Option<&HostRel>) -> *const c_void {
+    idx.and_then(RelFields::am_cache).map_or(ptr::null(), |p| p.as_ptr().cast())
 }
-pub unsafe extern "C" fn sift_col_ops(idx: *mut HostRel) -> *const c_void {
+pub extern "C" fn sift_col_ops(idx: Option<&HostRel>) -> *const c_void {
+    let Some(idx) = idx else { return ptr::null() };
+    let raw = idx.as_ptr();
     unsafe {
-        if let Some(cache) = idx.as_ref().and_then(RelFields::am_cache) {
+        if let Some(cache) = RelFields::am_cache(idx) {
             return *(cache.as_ptr().cast::<*const c_void>());
         }
-        pg_result_out(idx, ptr::null(), |out| {
-            *out = cm_col_ops(&*idx)?;
+        pg_result_out(raw, ptr::null(), |out| {
+            *out = cm_col_ops(idx)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_col_format_major(idx: *mut HostRel) -> u16 {
-    unsafe {
-        let ops = sift_col_ops(idx);
-        let format_flags = access::sift_cm_format_flags((ops as *mut u8).cast());
-        format_flags.major as u16
+pub extern "C" fn sift_col_format_major(idx: Option<&HostRel>) -> u16 {
+    let ops = sift_col_ops(idx);
+    if ops.is_null() {
+        return 0;
     }
+    let format_flags = unsafe { access::sift_cm_format_flags((ops as *mut u8).cast()) };
+    format_flags.major as u16
 }
 pub unsafe extern "C" fn sift_col_index_oid_engine(oid: u32) -> u16 {
     unsafe { pg_global::result_out(0, |out| sift_rs_col_oid_format(oid, true, out)) }
@@ -129,11 +132,11 @@ pub fn sift_col_rel_file_view(idx: &HostRel, loc: &sift_abi::ffi::CRelFileLocato
 pub unsafe fn sift_col_rel_file_view_close(v: &sift_abi::HostRel) {
     unsafe { pg_global::call(|eb| access::sift_cm_free_view(v.as_ptr().cast(), eb)) };
 }
-pub unsafe extern "C" fn sift_col_rel_rowcxt(r_ptr: *mut sift_abi::handles::SiftColRel) -> *mut HostMemCtx {
+pub extern "C" fn sift_col_rel_rowcxt(r_ptr: Option<&mut CSiftColRel>) -> *mut HostMemCtx {
+    let Some(r) = r_ptr else { return ptr::null_mut() };
     unsafe {
-        let r = &mut *(r_ptr.cast::<CSiftColRel>());
         if r.rowcxt.is_null() {
-            let parent = sift_pg_sys::pg::GetMemoryChunkContext(r_ptr.cast());
+            let parent = sift_pg_sys::pg::GetMemoryChunkContext(ptr::from_mut(r).cast());
             r.rowcxt = pg_global::call_out(ptr::null_mut(), |out, eb| {
                 sift_cpg_mcxt_create(
                     parent.cast::<sift_abi::HostMemCtx>().as_ref(),
@@ -158,7 +161,7 @@ pub unsafe extern "C" fn sift_col_rel_private(idx: *mut HostRel, cx: *mut HostMe
         r
     }
 }
-pub unsafe extern "C" fn sift_col_peer_open(oid: u32) -> *mut sift_abi::HostRel {
+pub extern "C" fn sift_col_peer_open(oid: u32) -> *mut sift_abi::HostRel {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             let rel = host_out(ptr::null_mut(), |o, eb| access::sift_cm_get_relation(oid as u64, o, eb))?;
@@ -172,8 +175,9 @@ pub unsafe extern "C" fn sift_col_peer_open(oid: u32) -> *mut sift_abi::HostRel 
         })
     }
 }
-pub unsafe extern "C" fn sift_col_peer_close(p: *mut sift_abi::HostRel) {
-    unsafe { pg_global::call(|eb| access::sift_cm_close_relation(p.cast(), eb)) };
+pub extern "C" fn sift_col_peer_close(p: Option<&HostRel>) {
+    let Some(p) = p else { return };
+    unsafe { pg_global::call(|eb| access::sift_cm_close_relation(p.as_ptr().cast(), eb)) };
 }
 pub unsafe extern "C" fn sift_col_index_defs(idx: *mut HostRel) -> *const CSiftColIndexMeta {
     unsafe {
@@ -239,7 +243,7 @@ pub fn sift_col_att_expr(idx: &HostRel, attno: c_int) -> *mut sift_abi::PgNode {
         })
     }
 }
-pub unsafe extern "C" fn sift_col_plan_end(started: bool) {
+pub extern "C" fn sift_col_plan_end(started: bool) {
     unsafe { pg_global::result(|| sift_rs_col_plan_end(started)) };
 }
 pub fn sift_col_plan_cache_memo() -> u64 {
@@ -251,16 +255,19 @@ pub unsafe extern "C" fn sift_col_plan_rel(idx: *mut HostRel) -> *const c_void {
 pub unsafe extern "C" fn key_value(at: u32, tm: i32, d: usize, v: *mut SiftColValue) {
     unsafe { pg_global::call(|eb| sift_rs_col_key_value(at, tm, d, v, eb)) };
 }
-pub unsafe extern "C" fn sift_col_or_consts(
-    q: *const sift_abi::PgNode,
-    opno: *mut u32,
-    vals: *mut *mut usize,
-    nvals: *mut c_int,
+pub extern "C" fn sift_col_or_consts(
+    q: Option<&sift_abi::PgNode>,
+    opno: Option<&mut u32>,
+    vals: Option<&mut *mut usize>,
+    nvals: Option<&mut c_int>,
 ) -> *const sift_pg_base::sys::pg::Var {
+    let (Some(q), Some(opno), Some(vals), Some(nvals)) = (q, opno, vals, nvals) else {
+        return ptr::null();
+    };
     unsafe {
         pg_global::call_out(ptr::null(), |out, eb| {
             crate::guard::run_ffi(eb, || {
-                if let Some(found) = super::predicate_values::or_constants(&*q)? {
+                if let Some(found) = super::predicate_values::or_constants(q)? {
                     *out = found.var;
                     *opno = found.opno;
                     *nvals = found.values.as_deref().unwrap_or_default().len() as c_int;
@@ -271,12 +278,17 @@ pub unsafe extern "C" fn sift_col_or_consts(
         })
     }
 }
-pub unsafe extern "C" fn sift_col_handed_sel(
-    root: *mut sift_abi::HostPlannerInfo,
-    path: *const sift_pg_base::sys::pg::IndexPath,
+pub extern "C" fn sift_col_handed_sel(
+    root: Option<&mut sift_abi::HostPlannerInfo>,
+    path: Option<&sift_pg_base::sys::pg::IndexPath>,
     infix: bool,
 ) -> f64 {
-    unsafe { pg_global::call_out(1.0, |out, eb| sift_rs_col_handed_sel(root.cast(), path.cast(), infix, out, eb)) }
+    let (Some(root), Some(path)) = (root, path) else { return 1.0 };
+    unsafe {
+        pg_global::call_out(1.0, |out, eb| {
+            sift_rs_col_handed_sel(ptr::from_mut(root).cast(), ptr::from_ref(path).cast(), infix, out, eb)
+        })
+    }
 }
 pub fn sift_col_eq_pred(
     leaf: c_int,
@@ -316,15 +328,16 @@ pub unsafe extern "C" fn sift_jrnl_covers_rows(h: *mut sift_abi::HostRel, idx: *
         sift_pg_base::pg::frame::pg_result_out(idx, false, |out| sift_rs_jrnl_covers_rows(&*h.cast(), &*idx, out))
     }
 }
-pub unsafe extern "C" fn sift_jrnl_take(
-    h: *mut sift_abi::HostRel,
-    idx: *mut HostRel,
-    s: *mut sift_abi::HostSnap,
-    st: *mut SiftConnStampC,
+pub extern "C" fn sift_jrnl_take(
+    h: Option<&HostRel>,
+    idx: Option<&HostRel>,
+    s: Option<&HostSnap>,
+    st: Option<&mut core::mem::MaybeUninit<CSiftConnStamp>>,
 ) -> c_int {
+    let (Some(h), Some(idx), Some(st)) = (h, idx, st) else { return 0 };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
-            sift_rs_jrnl_take(&*h.cast(), &*idx, s.as_ref(), st.cast(), out)
+        sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), 0, |out| {
+            sift_rs_jrnl_take(h, idx, s, ptr::from_mut(st).cast(), out)
         })
     }
 }
@@ -402,15 +415,16 @@ pub unsafe extern "C" fn sift_conn_parents(
         sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| sift_rs_conn_parents(&*h.cast(), &*idx, sp, out_arr, out))
     }
 }
-pub unsafe extern "C" fn sift_conn_route_serving(
-    h: *mut sift_abi::HostRel,
-    idx: *mut HostRel,
-    s: *const CSiftConnSpec,
-    p: *mut *mut sift_abi::HostRel,
+pub extern "C" fn sift_conn_route_serving(
+    h: Option<&HostRel>,
+    idx: Option<&HostRel>,
+    s: Option<&CSiftConnSpec>,
+    p: Option<&mut *mut HostRel>,
 ) -> u32 {
+    let (Some(h), Some(idx), Some(s), Some(p)) = (h, idx, s, p) else { return 0 };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
-            sift_rs_conn_route_serving(&*h.cast(), &*idx, s, p.cast(), out)
+        sift_pg_base::pg::frame::pg_result_out(idx.as_ptr(), 0, |out| {
+            sift_rs_conn_route_serving(h, idx, ptr::from_ref(s), ptr::from_mut(p).cast(), out)
         })
     }
 }

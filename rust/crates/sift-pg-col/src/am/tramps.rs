@@ -43,12 +43,12 @@ col_route_tramp! { out
     route_ambeginscan(index: *mut sift_abi::HostRel, nk: c_int, no: c_int) [rel = index] -> (*mut c_void, ptr::null_mut()) => |out| sift_rs_col_route_ambeginscan(&*index, nk, no, out);
     route_amcanreturn(index: *mut sift_abi::HostRel, attno: c_int) [rel = index] -> (bool, false) => |out| sift_rs_col_route_amcanreturn(&*index, attno, out);
 }
-
-pub(super) unsafe extern "C" fn route_ambuildempty(index: *mut sift_abi::HostRel) {
+pub(super) extern "C" fn route_ambuildempty(index: Option<&sift_abi::HostRel>) {
+    let Some(index) = index else { return };
     // SAFETY: caller passes valid index relation.
-    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_route_ambuildempty(&*index)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || sift_rs_col_route_ambuildempty(index)) };
 }
-pub(super) unsafe extern "C" fn route_ambuildphasename(phase: i64) -> *mut c_char {
+pub(super) extern "C" fn route_ambuildphasename(phase: i64) -> *mut c_char {
     // SAFETY: returns phase name string for build phase `phase`.
     unsafe { pg_global::result_out(ptr::null_mut(), |out| sift_rs_col_route_ambuildphasename(phase, out)) }
 }
@@ -64,18 +64,28 @@ pub unsafe extern "C" fn sift_col_validate_compression(v: *const c_char) {
 macro_rules! col_opt_str {
     ($name:ident, $id:expr, $def:expr) => {
         #[unsafe(no_mangle)]
+        pub extern "C" fn $name(index: Option<&sift_abi::HostRel>) -> *const c_char {
+            let Some(index) = index else { return $def };
+            let (p, _) = unsafe { option_text(index, $id) };
+            p.map_or($def, core::ffi::CStr::as_ptr)
+        }
+    };
+}
+macro_rules! col_opt_str_raw {
+    ($name:ident, $id:expr, $def:expr) => {
+        #[unsafe(no_mangle)]
         pub unsafe extern "C" fn $name(index: *mut sift_abi::HostRel) -> *const c_char {
             let (p, _) = unsafe { option_text(&*index, $id) };
             p.map_or($def, core::ffi::CStr::as_ptr)
         }
     };
 }
-col_opt_str!(sift_col_options_paths_raw, 0, c"".as_ptr());
+col_opt_str_raw!(sift_col_options_paths_raw, 0, c"".as_ptr());
 col_opt_str!(sift_col_options_buckets, 3, c"".as_ptr());
-col_opt_str!(sift_col_options_key_columns, 4, ptr::null());
+col_opt_str_raw!(sift_col_options_key_columns, 4, ptr::null());
 col_opt_str!(sift_col_options_count_columns, 5, c"".as_ptr());
-col_opt_str!(sift_col_options_point_tid_columns, 6, c"".as_ptr());
-col_opt_str!(sift_col_options_key_order, 7, c"".as_ptr());
+col_opt_str_raw!(sift_col_options_point_tid_columns, 6, c"".as_ptr());
+col_opt_str_raw!(sift_col_options_key_order, 7, c"".as_ptr());
 col_opt_str!(sift_col_options_connect, 8, c"".as_ptr());
 col_opt_str!(sift_col_options_scope, 9, c"".as_ptr());
 col_opt_str!(sift_col_options_time_slice, 10, c"".as_ptr());
@@ -84,9 +94,9 @@ col_opt_str!(sift_col_options_hll_columns, 14, c"".as_ptr());
 col_opt_str!(sift_col_options_sketches, 15, c"".as_ptr());
 col_opt_str!(sift_col_options_skip_index, 16, c"".as_ptr());
 col_opt_str!(sift_col_options_rollup_leaves, 18, c"".as_ptr());
-col_opt_str!(sift_col_options_rollup_columns, 19, c"".as_ptr());
+col_opt_str_raw!(sift_col_options_rollup_columns, 19, c"".as_ptr());
 col_opt_str!(sift_col_options_calendar_columns, 20, c"".as_ptr());
-col_opt_str!(sift_col_options_row_key, 21, c"auto".as_ptr());
+col_opt_str_raw!(sift_col_options_row_key, 21, c"auto".as_ptr());
 #[repr(C)]
 #[derive(Debug)]
 pub struct CChainRootsPrefix {
@@ -98,7 +108,7 @@ pub struct CChainRootsPrefix {
     pub(super) _pad: u8,
     pub(super) roots: [u16; 1],
 }
-pub unsafe extern "C" fn am_col_amoptions(ro: usize, validate: bool) -> *mut c_void {
+pub extern "C" fn am_col_amoptions(ro: usize, validate: bool) -> *mut c_void {
     unsafe { pg_global::result_out(ptr::null_mut(), |out| sift_rs_col_amoptions(ro, validate, out)) }
 }
 const COL_AM_FNS: [*const c_void; 11] = [
@@ -181,10 +191,11 @@ pub unsafe extern "C" fn sift_col_options_key_cut(index: *mut sift_abi::HostRel)
         sift_rs_col_key_cut_strip(v).as_ptr()
     }
 }
-pub unsafe extern "C" fn sift_col_options_key_cut_auto(index: *mut sift_abi::HostRel) -> bool {
+pub extern "C" fn sift_col_options_key_cut_auto(index: Option<&sift_abi::HostRel>) -> bool {
+    let Some(index) = index else { return false };
     unsafe {
-        let (kc_p, kc_off) = option_text(&*index, 22);
-        let (_, kk_off) = option_text(&*index, 26);
+        let (kc_p, kc_off) = option_text(index, 22);
+        let (_, kk_off) = option_text(index, 26);
         key_cut_is_auto(kc_off as i32, kk_off as i32, kc_p.map(|p| p.to_str().unwrap_or("")))
     }
 }
@@ -211,16 +222,17 @@ pub unsafe extern "C" fn sift_col_ops_of_major(major: u16) -> *const SiftColForm
         pg_global::call_out(ptr::null(), |out, eb| sift_rs_col_ops_of_major(major, core::ptr::from_mut(out).cast(), eb))
     }
 }
-pub unsafe extern "C" fn sift_col_flush_held() {
+pub extern "C" fn sift_col_flush_held() {
     unsafe { pg_global::result(|| sift_rs_col_flush_held()) };
 }
 pub unsafe extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {
     unsafe { pg_global::call(|eb| sift_rs_col_drain_writers(relid, mode, eb)) };
 }
-pub unsafe extern "C" fn sift_ix_att_pos(ix: *mut sift_abi::HostRel, att: i16) -> c_int {
+pub extern "C" fn sift_ix_att_pos(ix: Option<&sift_abi::HostRel>, att: i16) -> c_int {
+    let Some(ix) = ix else { return 0 };
     unsafe {
-        pg_result_out(ix, 0, |out| {
-            *out = sift_rs_ix_att_pos(&*ix, att)?;
+        pg_result_out(ix.as_ptr(), 0, |out| {
+            *out = sift_rs_ix_att_pos(ix, att)?;
             Ok(())
         })
     }
@@ -253,26 +265,30 @@ pub unsafe extern "C" fn sift_ixscan_rescan(s: *mut CSiftIxScan, keys: *mut Scan
         pg_result(ix, || sift_rs_ixscan_rescan(&mut *s, keys))
     };
 }
-pub unsafe extern "C" fn sift_ixscan_next_slot(s: *mut CSiftIxScan) -> *mut sift_abi::HostSlot {
+pub extern "C" fn sift_ixscan_next_slot(s: Option<&mut CSiftIxScan>) -> *mut sift_abi::HostSlot {
+    let Some(s) = s else { return ptr::null_mut() };
     unsafe {
-        let ix = (*s).ix;
+        let ix = s.ix;
         pg_result_out(ix, ptr::null_mut(), |out| {
-            *out = sift_rs_ixscan_next_slot(&mut *s)?.map_or(ptr::null_mut(), sift_abi::HostSlot::as_ptr);
+            *out = sift_rs_ixscan_next_slot(s)?.map_or(ptr::null_mut(), sift_abi::HostSlot::as_ptr);
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_ixscan_next(
-    s: *mut CSiftIxScan,
-    a: *mut usize,
-    na: *mut bool,
-    b: *mut usize,
-    nb: *mut bool,
+pub extern "C" fn sift_ixscan_next(
+    s: Option<&mut CSiftIxScan>,
+    a: Option<&mut usize>,
+    na: Option<&mut bool>,
+    b: Option<&mut usize>,
+    nb: Option<&mut bool>,
 ) -> bool {
+    let (Some(s), Some(a), Some(na), Some(b), Some(nb)) = (s, a, na, b, nb) else {
+        return false;
+    };
     unsafe {
-        let ix = (*s).ix;
+        let ix = s.ix;
         pg_result_out(ix, false, |out| {
-            if let Some([left, right]) = sift_rs_ixscan_next(&mut *s)? {
+            if let Some([left, right]) = sift_rs_ixscan_next(s)? {
                 (*a, *na) = left;
                 (*b, *nb) = right;
                 *out = true;
@@ -289,8 +305,9 @@ pub unsafe extern "C" fn sift_col_option_error(opt: *const c_char, val: *const c
         sift_pg_base::pg::externs::sift_pg_raise_status(ptr::null_mut(), st, &eb)
     }
 }
-pub unsafe extern "C" fn sift_col_warn_f2_deprecated_relopts(idx: *mut sift_abi::HostRel, before: usize) {
-    unsafe { sift_pg_base::pg::frame::pg_result(idx, || sift_rs_col_warn_f2_deprecated_relopts(&*idx, before)) };
+pub extern "C" fn sift_col_warn_f2_deprecated_relopts(idx: Option<&sift_abi::HostRel>, before: usize) {
+    let Some(idx) = idx else { return };
+    unsafe { sift_pg_base::pg::frame::pg_result(idx.as_ptr(), || sift_rs_col_warn_f2_deprecated_relopts(idx, before)) };
 }
 pub unsafe extern "C" fn sift_col_warn_f2_build_relopts(h: *mut sift_abi::HostRel, idx: *mut sift_abi::HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(idx, || sift_rs_col_warn_f2_build_relopts(&*h, &*idx)) };

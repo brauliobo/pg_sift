@@ -29,7 +29,7 @@ pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut sift_abi::HostRel) -> u
     let info = unsafe { cm_rel_info(owner) };
     if info.heap_oid != 0 { info.heap_oid } else { unsafe { (*owner).oid() } }
 }
-pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
+pub extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
             let Some(idx) = sift_pg_base::pg::OpenRel::<sift_abi::HostRel>::existing(
@@ -50,29 +50,32 @@ pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
         })
     }
 }
-pub unsafe extern "C" fn sift_scope_relation_index(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    s: *const SiftScopeSpec,
-    rel: *mut *mut HostRel,
-    member: *mut i16,
-    scope_key: *mut i16,
+pub extern "C" fn sift_scope_relation_index(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    s: Option<&SiftScopeSpec>,
+    rel: Option<&mut *mut HostRel>,
+    member: Option<&mut i16>,
+    scope_key: Option<&mut i16>,
 ) -> u32 {
-    unsafe { sift_scope_hop_index(heap, index, s, 0, rel, member, scope_key) }
+    sift_scope_hop_index(heap, index, s, 0, rel, member, scope_key)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_scope_hop_index(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    s: *const SiftScopeSpec,
+pub extern "C" fn sift_scope_hop_index(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    s: Option<&SiftScopeSpec>,
     hop: c_int,
-    rel: *mut *mut HostRel,
-    a: *mut i16,
-    b: *mut i16,
+    rel: Option<&mut *mut HostRel>,
+    a: Option<&mut i16>,
+    b: Option<&mut i16>,
 ) -> u32 {
+    let (Some(heap), Some(index), Some(s), Some(rel), Some(a), Some(b)) = (heap, index, s, rel, a, b) else {
+        return 0;
+    };
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, 0, |out| {
-            let (r, ra, rb, bt) = sift_rs_scope_path_index(&*heap, &*index, &*s, hop)?;
+        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0, |out| {
+            let (r, ra, rb, bt) = sift_rs_scope_path_index(heap, index, s, hop)?;
             *rel = r.map_or(ptr::null_mut(), sift_pg_base::pg::OpenRel::into_raw);
             *a = ra;
             *b = rb;
@@ -84,10 +87,11 @@ pub unsafe extern "C" fn sift_scope_hop_index(
 pub unsafe extern "C" fn sift_scope_resolve(heap: *mut HostRel, index: *mut HostRel, sticky: bool, make: c_int) {
     unsafe { pg_result(index, || sift_rs_scope_resolve(&*heap, &*index, sticky, make)) };
 }
-pub unsafe extern "C" fn sift_scope_stamp_key_of(index: *mut HostRel, ord: c_int) -> bool {
+pub extern "C" fn sift_scope_stamp_key_of(index: Option<&HostRel>, ord: c_int) -> bool {
+    let Some(index) = index else { return false };
     unsafe {
-        pg_result_out(index, false, |out| {
-            *out = super::host_a3::stamp_key_of(&*index, ord.into())?;
+        pg_result_out(index.as_ptr(), false, |out| {
+            *out = super::host_a3::stamp_key_of(index, ord.into())?;
             Ok(())
         })
     }
@@ -108,10 +112,11 @@ pub fn sift_scope_legs_find(index: &HostRel, scope: c_int) -> ([SiftScopeLegC; 2
         })
     }
 }
-pub unsafe extern "C" fn sift_scope_has_journal(index: *mut HostRel, scope: c_int) -> bool {
+pub extern "C" fn sift_scope_has_journal(index: Option<&HostRel>, scope: c_int) -> bool {
+    let Some(index) = index else { return false };
     unsafe {
-        pg_result_out(index, false, |out| {
-            *out = sift_rs_scope_has_journal(&*index, scope)?;
+        pg_result_out(index.as_ptr(), false, |out| {
+            *out = sift_rs_scope_has_journal(index, scope)?;
             Ok(())
         })
     }
@@ -131,15 +136,18 @@ pub unsafe extern "C" fn sift_scope_take(
         })
     }
 }
-pub unsafe extern "C" fn sift_scope_vouch(
-    index: *mut HostRel,
+pub extern "C" fn sift_scope_vouch(
+    index: Option<&HostRel>,
     scope: c_int,
-    stamp: *const SiftConnStampC,
-    snap: *mut HostSnap,
+    stamp: Option<&SiftConnStampC>,
+    snap: Option<&HostSnap>,
 ) -> c_int {
+    let (Some(index), Some(stamp), Some(snap)) = (index, stamp, snap) else {
+        return SIFT_CONN_NO_JOURNAL;
+    };
     unsafe {
-        pg_result_out(index, SIFT_CONN_NO_JOURNAL, |out| {
-            sift_rs_scope_vouch(&*index, scope, &stamp.cast::<ScopeStamps>().read_unaligned(), &*snap, out)
+        pg_result_out(index.as_ptr(), SIFT_CONN_NO_JOURNAL, |out| {
+            sift_rs_scope_vouch(index, scope, &ptr::from_ref(stamp).cast::<ScopeStamps>().read_unaligned(), snap, out)
         })
     }
 }
@@ -203,7 +211,7 @@ pub fn sift_scope_stale_end(st: Option<PgBox<'_, ScopeStaleState<'_>>>) {
         })
     };
 }
-pub unsafe extern "C" fn sift_scope_journal_drop_unused() {
+pub extern "C" fn sift_scope_journal_drop_unused() {
     unsafe { pg_global::result(|| sift_rs_scope_journal_drop_unused()) };
 }
 pub unsafe extern "C" fn sift_scope_journals_validate() {
@@ -254,7 +262,7 @@ pub fn scope_users_vec(index: u32) -> Result<std::vec::Vec<u32>, SiftError> {
     }
     Ok(users)
 }
-pub unsafe extern "C" fn sift_scope_users(index: u32) -> *mut sift_abi::PgList {
+pub extern "C" fn sift_scope_users(index: u32) -> *mut sift_abi::PgList {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             let users = scope_users_vec(index)?;
