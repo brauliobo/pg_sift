@@ -88,8 +88,6 @@
 1	const	STORE_JOB_MERGE
 1	const	STORE_JOB_REWRITE
 9	fn	floats_into
-16	fn	from_u16
-10	fn	from_u8
 7	fn	hash_u32
 7	fn	keys_into
 4	fn	rows

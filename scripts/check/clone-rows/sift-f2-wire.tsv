@@ -1,4 +1,3 @@
-11	block	peek_jrnl_bound_att
 1	const	ALPRD_HAS_EXC_FLAG
 1	const	CELL_INT
 1	const	COLD_DERIVED
@@ -271,15 +270,18 @@
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
+1	const	WIRE_SIZE
 6	enum	SiftKeyVal
 13	fn	add_granule
 4	fn	array
 3	fn	attr_mask
 5	fn	check_synopsis_len
 7	fn	count_records
+2	fn	decode
 6	fn	decode
 6	fn	decode
 4	fn	dv_extents_hi
+4	fn	encode
 4	fn	encode
 4	fn	encode
 31	fn	encode_posting

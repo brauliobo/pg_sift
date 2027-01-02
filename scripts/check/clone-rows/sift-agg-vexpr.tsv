@@ -72,7 +72,6 @@
 4	fn	int
 4	fn	is_float_widen_cast
 4	fn	lookup_extract_field
-4	fn	murmurhash64
 2	fn	needs_rollup_advice
 13	fn	query_has_jsonb_srf
 10	fn	record_index_advice

@@ -45,7 +45,6 @@
 12	fn	host_decompress
 4	fn	to_bytes
 5	struct	CfBounds
-7	struct	ChunkRef
 9	struct	SkipColDesc
 8	struct	SkipIndexHeader
 6	struct	TidBlockHeader

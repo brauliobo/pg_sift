@@ -214,7 +214,6 @@
 10	enum	TimeGrain
 22	fn	adjust_cte_refs
 5	fn	barrier_expr_vars_ok
-15	fn	bq_apply_bool_mask
 11	fn	check_decor_lateral
 8	fn	children
 14	fn	collect_readers_walk

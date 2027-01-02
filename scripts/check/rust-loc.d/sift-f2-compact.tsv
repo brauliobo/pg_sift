@@ -1,2 +1,2 @@
-9592
+9582
 +3	bug fix: count CorrRows heap capacity in compaction memory budget

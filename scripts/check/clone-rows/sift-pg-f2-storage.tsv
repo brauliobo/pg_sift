@@ -250,6 +250,7 @@
 41	fn	emit_row_from_snap
 18	fn	empty_batch
 17	fn	encode_aos_cell
+5	fn	encode_measure_aos
 5	fn	entry_pack_count
 10	fn	exc_payload
 5	fn	f64_order_i64

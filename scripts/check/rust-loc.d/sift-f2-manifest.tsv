@@ -1,3 +1,3 @@
-8815
+8805
 +25	bug fix: a write statement reads and edits the part list page by page
 +78	bug fix: errors of the part list and directory readers name their index
