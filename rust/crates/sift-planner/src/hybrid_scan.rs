@@ -63,21 +63,7 @@ pub const fn hybrid_filter_type(typid: u32) -> bool {
 /// Returns true if `typid` can be folded directly from heap rows in point mode (`sift_hybrid_point_type`).
 #[inline]
 pub const fn hybrid_point_type(typid: u32) -> bool {
-    matches!(
-        typid,
-        INT2OID
-            | OID_INT4
-            | OID_INT8
-            | OID_DATE
-            | OID_TIMESTAMP
-            | TIMESTAMPTZOID
-            | OID_BOOL
-            | FLOAT4OID
-            | OID_FLOAT8
-            | OID_TEXT
-            | OID_VARCHAR
-            | OID_NUMERIC
-    )
+    typid != OID_UUID && hybrid_filter_type(typid)
 }
 
 /// Returns true if `typid` is directly returned from a `sift_table` store column without heap fetch.

@@ -37,7 +37,6 @@ pub(crate) const DATE_NEG_INF: i32 = i32::MIN;
 /// PostgreSQL `+Infinity` date sentinel.
 pub(crate) const DATE_POS_INF: i32 = i32::MAX;
 
-const DAYS_TO_0000_03_01: i32 = 730_425;
 const BIAS_LIMIT: u64 = 300_000_000_000_000_000;
 const MONDAY_US: u64 = 2 * (USECS_PER_DAY as u64);
 
@@ -188,29 +187,16 @@ pub(crate) const fn is_valid_timestamp(ts: i64) -> bool {
 /// Astronomical year numbering is returned (`0` = 1 BCE, `-1` = 2 BCE, `1` = 1 CE).
 #[inline]
 pub(crate) const fn civil_from_days(days: i32) -> (i32, i32, i32) {
-    let z = days.wrapping_add(DAYS_TO_0000_03_01);
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let mm = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + if mm <= 2 { 1 } else { 0 };
-    let dd = doy - (153 * mp + 2) / 5 + 1;
-    (y, mm, dd)
+    let (y, m, d) = sift_abi::calendar::civil_from_days(days as i64 + sift_abi::calendar::DAYS_1970_TO_2000);
+    (y as i32, m as i32, d as i32)
 }
 
 /// Branchless Howard Hinnant inverse: PostgreSQL days since `2000-01-01` from
 /// astronomical `(year, month 1..=12, day 1..=31)` (`days_from_civil`).
 #[inline]
 pub(crate) const fn days_from_civil(year: i32, month: i32, day: i32) -> i32 {
-    let yy = year - if month <= 2 { 1 } else { 0 };
-    let era = if yy >= 0 { yy } else { yy - 399 } / 400;
-    let yoe = yy - era * 400;
-    let mp = if month > 2 { month - 3 } else { month + 9 };
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - DAYS_TO_0000_03_01
+    (sift_abi::calendar::days_from_civil(year as i64, month as u32, day as u32) - sift_abi::calendar::DAYS_1970_TO_2000)
+        as i32
 }
 
 /// Converts a local microsecond timestamp `(ts + off)` into whole days since `2000-01-01`

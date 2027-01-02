@@ -139,31 +139,14 @@ pub const fn date_plus_one(d: i32) -> Option<i32> {
 /// `timestamp2tm` / `j2date` internal `pg_tm` representation.
 #[inline]
 pub const fn pg_days_to_ymd(pg_days: i64) -> (i32, i32, i32) {
-    // 2000-01-01 is 10957 days after 1970-01-01; Hinnant epoch is 0000-03-01 (+719468 from 1970-01-01).
-    let z = pg_days + 730_425;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = (yoe as i64) + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + if m <= 2 { 1 } else { 0 };
-    (year as i32, m as i32, d as i32)
+    let (y, m, d) = sift_abi::calendar::civil_from_days(pg_days + sift_abi::calendar::DAYS_1970_TO_2000);
+    (y as i32, m as i32, d as i32)
 }
 
 /// Converts astronomical proleptic Gregorian `(year, month 1..=12, day 1..=31)` to PG days since 2000-01-01.
 #[inline]
 pub const fn pg_ymd_to_days(year: i32, month: i32, day: i32) -> i64 {
-    let y = (year as i64) - if month <= 2 { 1 } else { 0 };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = (y - era * 400) as u64;
-    let m = month as u64;
-    let d = day as u64;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + (doe as i64) - 730_425
+    sift_abi::calendar::days_from_civil(year as i64, month as u32, day as u32) - sift_abi::calendar::DAYS_1970_TO_2000
 }
 
 #[inline]

@@ -566,49 +566,43 @@ pub(crate) fn alp_keys_f4(dst: &mut [i64], u: &[u32], dbase: i64, e: usize) {
     }
 }
 
-/// Converts ALP F8 unsigned digit offsets directly to `f64` values when all
-/// decoded digits (`dbase + off`) fit in `i32` (enables SSE2 `cvtdq2pd`).
-pub(crate) fn alp_f8_i32(dst: &mut [f64], u: &[u32], dbase: i64, e: usize) {
-    let db = dbase as i32;
+#[inline]
+fn alp_map_f64(dst: &mut [f64], u: &[u32], e: usize, mut to_raw: impl FnMut(u32) -> f64) {
     if e == 0 {
         for (d, &off) in dst.iter_mut().zip(u.iter()) {
-            *d = f64::from(db.wrapping_add(off as i32));
+            *d = to_raw(off);
         }
     } else {
         let div = P10_F8[e];
         for (d, &off) in dst.iter_mut().zip(u.iter()) {
-            *d = f64::from(db.wrapping_add(off as i32)) / div;
+            *d = to_raw(off) / div;
         }
     }
+}
+
+/// Converts ALP F8 unsigned digit offsets directly to `f64` values when all
+/// decoded digits (`dbase + off`) fit in `i32` (enables SSE2 `cvtdq2pd`).
+pub(crate) fn alp_f8_i32(dst: &mut [f64], u: &[u32], dbase: i64, e: usize) {
+    let db = dbase as i32;
+    alp_map_f64(dst, u, e, |off| f64::from(db.wrapping_add(off as i32)));
 }
 
 /// Converts ALP F8 unsigned digit offsets directly to `f64` values.
 pub(crate) fn alp_f8(dst: &mut [f64], u: &[u32], dbase: i64, e: usize) {
     let db = dbase as u64;
-    if e == 0 {
-        for (d, &off) in dst.iter_mut().zip(u.iter()) {
-            *d = (db.wrapping_add(u64::from(off)) as i64) as f64;
-        }
-    } else {
-        let div = P10_F8[e];
-        for (d, &off) in dst.iter_mut().zip(u.iter()) {
-            *d = ((db.wrapping_add(u64::from(off)) as i64) as f64) / div;
-        }
-    }
+    alp_map_f64(dst, u, e, |off| (db.wrapping_add(u64::from(off)) as i64) as f64);
 }
 
 /// Converts ALP F4 unsigned digit offsets directly to promoted `f64` values.
 pub(crate) fn alp_f4(dst: &mut [f64], u: &[u32], dbase: i64, e: usize) {
     let db = dbase as u64;
-    if e == 0 {
-        for (d, &off) in dst.iter_mut().zip(u.iter()) {
-            *d = f64::from((db.wrapping_add(u64::from(off)) as u32) as i32 as f32);
-        }
-    } else {
-        let div = P10_F4[e];
-        for (d, &off) in dst.iter_mut().zip(u.iter()) {
-            *d = f64::from(((db.wrapping_add(u64::from(off)) as u32) as i32 as f32) / div);
-        }
+    let div = if e == 0 { None } else { Some(P10_F4[e]) };
+    for (d, &off) in dst.iter_mut().zip(u.iter()) {
+        let v = (db.wrapping_add(u64::from(off)) as u32) as i32 as f32;
+        *d = f64::from(match div {
+            Some(div) => v / div,
+            None => v,
+        });
     }
 }
 
