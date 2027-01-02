@@ -410,13 +410,14 @@ unsafe extern "C" fn contains_dead_cb(arg: *mut c_void, id: u64) -> bool {
         })
     }
 }
-pub unsafe fn par_begin_unit(
+pub fn par_begin_unit(
     h: ParHdr<'_>,
     r: Option<&CSiftAggParReader>,
     ops_r: &CSiftStoreParOps,
-    sc: *mut sift_abi::handles::SiftAggScan,
+    sc: &mut sift_abi::handles::SiftAggScan,
     ch: usize,
 ) -> Result<(), SiftError> {
+    let sc: *mut sift_abi::handles::SiftAggScan = sc;
     phase_visit(12);
     unsafe {
         let st = h.staged_starts();

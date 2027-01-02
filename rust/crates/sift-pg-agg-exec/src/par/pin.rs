@@ -165,11 +165,10 @@ unsafe extern "C" fn star_fill_cb(
         };
         let r = &*arg.cast::<StarRun>();
         let mut col: [CSiftParCol; 32] = sift_pg_base::zero::FromZeros::new_zeroed();
-        let (mut act, mut na) = (ptr::null_mut(), 0u32);
         let nf = r.nfact.max(0) as usize;
-        if !sift_agg_pin_slot_cols(slot, &mut *sc, &mut *err, &r.leaf[..nf], &mut col[..nf], &mut act, &mut na) {
+        let Some((act, na)) = sift_agg_pin_slot_cols(slot, &mut *sc, &mut *err, &r.leaf[..nf], &mut col[..nf]) else {
             return false;
-        }
+        };
         na == 0 || sift_par_star_batch(r.st, w, col.as_ptr(), act, sift_pin_slot_nrows(&*sl.cast()) as i32, err, out)
     }
 }
@@ -281,7 +280,12 @@ pub unsafe extern "C" fn sift_par_unnest_batch(
         let un = &*un;
         let slot = &un.w[w as usize];
         sift_par_words_reset(slot.words.cast());
-        if let Err(e) = slot_pairs(slot.pairs.cast(), sl.cast(), un.left, slot.words.cast()) {
+        if let (Some(pairs), Some(sl_r)) = (
+            slot.pairs.cast::<sift_abi::handles::SiftUnPairs>().as_mut(),
+            sl.cast::<super::pin_workers::CSiftUnSlot>().as_ref(),
+        ) && let Err(e) =
+            slot_pairs(pairs, sl_r, un.left, slot.words.cast::<sift_abi::handles::SiftParWords>().as_ref())
+        {
             if let Some(err) = err.as_mut() {
                 super::tseries::vector_error(err, e);
             }

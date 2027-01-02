@@ -130,19 +130,21 @@ pub unsafe extern "C" fn sift_un_slot_pairs(
     left: bool,
     halt: *const SiftParWords,
 ) {
-    crate::common::pg_run_void(|| unsafe { slot_pairs(p, sl, left, halt) });
+    crate::common::pg_run_void(|| unsafe {
+        if let (Some(p), Some(sl)) = (p.as_mut(), sl.as_ref()) {
+            slot_pairs(p, sl, left, halt.as_ref())?;
+        }
+        Ok(())
+    });
 }
-pub(super) unsafe fn slot_pairs(
-    p: *mut SiftUnPairs,
-    sl: *const CSiftUnSlot,
+pub(super) fn slot_pairs(
+    p: &mut SiftUnPairs,
+    s: &CSiftUnSlot,
     left: bool,
-    halt: *const SiftParWords,
+    halt: Option<&SiftParWords>,
 ) -> Result<(), sift_host::SiftError> {
-    if p.is_null() || sl.is_null() {
-        return Ok(());
-    }
+    let p: *mut SiftUnPairs = p;
     unsafe {
-        let s = &*sl;
         let lay = CSiftArrayLayout {
             n_parents: s.n,
             n_elems: s.nelems,
@@ -163,10 +165,11 @@ pub(super) unsafe fn slot_pairs(
         let mut pidx = [0; SIFT_UN_BATCH_UINT as usize];
         let mut eidx = [0; SIFT_UN_BATCH_UINT as usize];
         while !sift_unnest_done(&input, &cur)
-            && !halt
-                .cast::<crate::abi::handles::CSiftParWords>()
-                .as_ref()
-                .is_some_and(crate::abi::handles::sift_par_words_halted)
+            && halt.is_none_or(|h| {
+                !crate::abi::handles::sift_par_words_halted(
+                    &*ptr::from_ref(h).cast::<crate::abi::handles::CSiftParWords>(),
+                )
+            })
         {
             let m = sift_unnest_expand(
                 &input,
@@ -317,42 +320,41 @@ pub fn sift_agg_pin_wanted(s: &CSiftAggSpec) -> bool {
         && sift_agg_tseries_wanted(s)
         && sift_rs_pin_fit_threads(2usize << 20, sift_par_pool_threads()) >= 2
 }
-pub unsafe fn sift_agg_pin_slot_cols(
+pub fn sift_agg_pin_slot_cols(
     sl: super::run::PinSlot<'_>,
     a: &mut CSiftArena,
     err: &mut CSiftErr,
     leaves: &[c_int],
     cols: &mut [CSiftParCol],
-    active_out: &mut *mut u64,
-    nact_out: &mut u32,
-) -> bool {
+) -> Option<(*mut u64, u32)> {
     unsafe {
         let sl = sl.as_ptr().cast_const();
         let memo = sift_pin_memo_new(ptr::from_mut(a).cast());
         let n = sift_pin_slot_nrows(&*sl.cast());
         let act = arena_alloc(a, SIFT_PIN_ACTIVE_WORDS * 8, SIFT_ARENA_ALIGN).cast::<u64>();
-        *active_out = act;
         if memo.is_null() || act.is_null() {
-            return par_arena_full(a, err);
+            par_arena_full(a, err);
+            return None;
         }
+        let mut nact = 0u32;
         if !sift_pin_slot_filter_a(
             sl.cast(),
             ptr::from_mut(a).cast(),
             ptr::from_mut(err).cast(),
             memo.cast(),
             act,
-            nact_out,
+            &mut nact,
         ) {
-            return false;
+            return None;
         }
-        let nact = *nact_out;
         if nact == 0 {
-            return true;
+            return Some((act, 0));
         }
         let mut rows = None;
         if nact.saturating_mul(4) < n && nact <= SIFT_PIN_POINT_ROWS_MAX {
             let Some(rows_s) = a.slice::<u16>(nact as usize) else {
-                return par_arena_full(a, err);
+                par_arena_full(a, err);
+                return None;
             };
             let act_s = crate::guard::opt_slice(act, (n as usize).div_ceil(64));
             let nrows = extract_active_u16(n, act_s, rows_s);
@@ -370,11 +372,11 @@ pub unsafe fn sift_agg_pin_slot_cols(
                 rows,
                 &mut *(&raw mut cv).cast(),
             ) {
-                return false;
+                return None;
             }
             *col_dst = CSiftParCol { v: cv.i, isnull: cv.isnull.cast::<bool>() };
         }
-        true
+        Some((act, nact))
     }
 }
 pub fn sift_rs_par_ts_fill(
@@ -388,10 +390,9 @@ pub fn sift_rs_par_ts_fill(
     unsafe {
         let mut col =
             [CSiftParCol { v: ptr::null(), isnull: ptr::null() }; SIFT_TS_LEAVES_MAX + SIFT_PAR_GROUP_MAX_KEYS];
-        let (mut act, mut na) = (ptr::null_mut(), 0u32);
-        if !sift_agg_pin_slot_cols(sl, sc, err, leaves, &mut col[..leaves.len()], &mut act, &mut na) {
+        let Some((act, na)) = sift_agg_pin_slot_cols(sl, sc, err, leaves, &mut col[..leaves.len()]) else {
             return false;
-        }
+        };
         if na == 0 {
             return true;
         }

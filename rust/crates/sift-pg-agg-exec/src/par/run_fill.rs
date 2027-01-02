@@ -8,7 +8,7 @@ use crate::par::group_dict::{DICT_FAST_MAX_N, DictBatchHint, ParDictRef, set_dic
 use crate::par::rows::{CSiftParRowsBatch, SIFT_PAR_ROWS_MAX_KEYS};
 use crate::par::run::{CParShape, par_fill_count_arg, par_fill_sum_pair, par_load};
 use crate::par::tseries::{CSiftErr, CSiftParGroupBatch};
-use core::ffi::c_char;
+use core::ffi::CStr;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -19,32 +19,30 @@ use sift_agg_exec::par::threads_pack::{
 const PAR_SIGN_FLIP: u64 = 1u64 << 63;
 use crate::host::sift_pin_slot_job;
 #[inline]
-unsafe fn load_granule_knulls(
+fn load_granule_knulls(
     sh: &CParShape,
     sl: super::run::PinSlot<'_>,
     sc: &mut CSiftArena,
     err: &mut CSiftErr,
     want_knulls: bool,
     ld: &mut CParLoad,
-    kn_out: &mut *mut u64,
-) -> Option<u32> {
+) -> Option<(u32, *mut u64)> {
     unsafe {
         if !par_load(sh, sl, sc, err, ld) {
             return None;
         }
         if ld.nact == 0 {
-            return Some(0);
+            return Some((0, ptr::null_mut()));
         }
-        *kn_out = ptr::null_mut();
+        let mut kn = ptr::null_mut();
         if want_knulls {
-            let kn = par_rows_array(sc, ld.nact, 8, err).cast::<u64>();
+            kn = par_rows_array(sc, ld.nact, 8, err).cast::<u64>();
             if kn.is_null() {
                 return None;
             }
             sift_pg_base::guard::opt_slice_mut(kn, ld.nact as usize).fill(0);
-            *kn_out = kn;
         }
-        Some(ld.nact)
+        Some((ld.nact, kn))
     }
 }
 #[inline]
@@ -68,17 +66,15 @@ fn pack_active_str_col(ld: &CParLoad, cv: &CColView, dst: &mut [CSiftStrRef]) {
     }
 }
 #[inline]
-unsafe fn fill_sum_pair_checked(
+fn fill_sum_pair_checked(
     shape: &CParShape,
     m: usize,
     ld: &CParLoad,
     sc: &mut CSiftArena,
-    why: *const c_char,
+    why: &CStr,
     err: &mut CSiftErr,
 ) -> Option<(*mut u64, *mut u64)> {
-    let (mut sm, mut ct) = (ptr::null_mut(), ptr::null_mut());
-    let ok = unsafe { par_fill_sum_pair(&shape.sum_src[m], ld, sc, &mut sm, &mut ct, why, err) };
-    ok.then_some((sm, ct))
+    par_fill_sum_pair(&shape.sum_src[m], ld, sc, why, err)
 }
 pub fn sift_rs_par_grp_fill(
     spec: &CSiftAggSpec,
@@ -91,8 +87,7 @@ pub fn sift_rs_par_grp_fill(
 ) -> bool {
     unsafe {
         let mut ld = CParLoad::default();
-        let mut kn = ptr::null_mut();
-        let Some(nact) = load_granule_knulls(shape, sl, sc, err, shape.gs.has_knulls, &mut ld, &mut kn) else {
+        let Some((nact, kn)) = load_granule_knulls(shape, sl, sc, err, shape.gs.has_knulls, &mut ld) else {
             return false;
         };
         if nact == 0 {
@@ -186,9 +181,10 @@ pub fn sift_rs_par_grp_fill(
                 continue;
             }
             if a.kind == SAGG_COUNT {
-                if !par_fill_count_arg(&shape.sum_src[m], &ld, sc, &mut o.arg[m], err) {
+                let Some(cnt) = par_fill_count_arg(&shape.sum_src[m], &ld, sc, err) else {
                     return false;
-                }
+                };
+                o.arg[m] = cnt;
                 m += 1;
             } else if (a.kind == SAGG_SUM || a.kind == SAGG_AVG) && ((shape.gs.float_sums >> m) & 1) != 0 {
                 let cv = &*ld.cv.add(shape.sum_src[m].at as usize);
@@ -213,9 +209,7 @@ pub fn sift_rs_par_grp_fill(
                 );
                 m += 4;
             } else if a.kind == SAGG_SUM || a.kind == SAGG_AVG {
-                let Some((sm, ct)) =
-                    fill_sum_pair_checked(shape, m, &ld, sc, c"an argument with no value".as_ptr(), err)
-                else {
+                let Some((sm, ct)) = fill_sum_pair_checked(shape, m, &ld, sc, c"an argument with no value", err) else {
                     return false;
                 };
                 o.arg[m] = sm;
@@ -273,8 +267,7 @@ pub fn sift_rs_par_dist_fill(
 ) -> bool {
     unsafe {
         let mut ld = CParLoad::default();
-        let mut kn = ptr::null_mut();
-        let Some(nact) = load_granule_knulls(shape, sl, sc, err, shape.dist_knulls, &mut ld, &mut kn) else {
+        let Some((nact, kn)) = load_granule_knulls(shape, sl, sc, err, shape.dist_knulls, &mut ld) else {
             return false;
         };
         if nact == 0 {
@@ -316,13 +309,15 @@ pub fn sift_rs_par_dist_fill(
         let mut m = 0usize;
         for a in aggs {
             if a.kind == SAGG_COUNT {
-                if !par_fill_count_arg(&shape.sum_src[m], &ld, sc, &mut out.sum[m], err) {
+                let Some(cnt) = par_fill_count_arg(&shape.sum_src[m], &ld, sc, err) else {
                     return false;
-                }
+                };
+                out.sum[m] = cnt;
                 m += 1;
             } else if a.kind == SAGG_SUM || a.kind == SAGG_AVG {
-                let msg = c"a timestamp with no field to extract".as_ptr();
-                let Some((sm, ct)) = fill_sum_pair_checked(shape, m, &ld, sc, msg, err) else {
+                let Some((sm, ct)) =
+                    fill_sum_pair_checked(shape, m, &ld, sc, c"a timestamp with no field to extract", err)
+                else {
                     return false;
                 };
                 out.sum[m] = sm;

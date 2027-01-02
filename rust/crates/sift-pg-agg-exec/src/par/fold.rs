@@ -378,7 +378,7 @@ fn open_scan(e: &mut CParEnv, ch: u32) -> Result<*mut sift_abi::handles::SiftAgg
                 ParHdr::from_raw((*e).hdr),
                 (*e).reader.cast::<super::units::CSiftAggParReader>().as_ref(),
                 ops,
-                sc,
+                &mut *sc,
                 ch as usize,
             )?;
             Ok(sc)

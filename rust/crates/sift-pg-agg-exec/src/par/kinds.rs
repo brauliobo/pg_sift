@@ -214,9 +214,8 @@ unsafe extern "C" fn dist_emit(arg: *mut c_void, row: *const CSiftParDistinctRow
 fn dist_done(p: &mut CSiftAggParScan) {
     unsafe { sift_par_distinct_each(p.op.cast(), dist_emit, ptr::from_mut(p).cast()) };
 }
-unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, vs: CSiftStrRef) {
+fn dist_val(p: &CSiftAggParScan, ks: &[u64], ks_s: CSiftStrRef, v: u64, vs: CSiftStrRef) {
     unsafe {
-        let p = &*arg.cast::<CSiftAggParScan>();
         let sp = &*p.spec;
         let mut wd = [0i64; SIFT_AGG_MAX_KEYS];
         let mut str_in = [CSiftAggStrIn { p: ptr::null(), len: 0 }; SIFT_AGG_MAX_KEYS];
@@ -226,7 +225,7 @@ unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, 
             &p.sh.ktext[..nk],
             p.sh.dist_knulls,
             kw,
-            opt_slice(ks, kw.max(0) as usize),
+            ks,
             ks_s.p,
             ks_s.len,
             &mut wd[..nk],
@@ -256,7 +255,12 @@ unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, 
     }
 }
 fn dist_partial(p: &mut CSiftAggParScan) {
-    unsafe { sift_par_distinct_each_input(&*p.op.cast(), dist_emit, dist_val, ptr::from_mut(p).cast()) };
+    let p_ptr = ptr::from_mut(p).cast();
+    sift_par_distinct_each_input(
+        unsafe { &*p.op.cast() },
+        |row| unsafe { dist_emit(p_ptr, row) },
+        |ks, ks_s, v, vs| dist_val(p, ks, ks_s, v, vs),
+    );
 }
 pub static PAR_KIND_DISTINCT: CParKind = CParKind {
     shape: Some(sift_rs_par_dist_shape),
@@ -334,7 +338,7 @@ fn rows_skip(p: &CSiftAggParScan, job: u32) -> bool {
     unsafe {
         !p.op.is_null()
             && sift_pin_win_job_zone(&*p.win.cast(), job)
-                .is_some_and(|(mn, mx, hn)| sift_par_rows_excludes(p.op.cast(), mn, mx, hn))
+                .is_some_and(|(mn, mx, hn)| sift_par_rows_excludes(&*p.op.cast(), mn, mx, hn))
     }
 }
 unsafe fn rows_fill(

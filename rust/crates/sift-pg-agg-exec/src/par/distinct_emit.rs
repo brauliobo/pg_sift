@@ -1,7 +1,7 @@
 use crate::par::derive::CSiftStrRef;
 use crate::par::distinct::{
-    CSiftParDistinct, CSiftParDistinctRow, DistScan, EachRowFn, EachValueFn, SIFT_KEY_HEAD, SIFT_PAR_DISTINCT_MM_MAX,
-    dist_mm_offer, dist_pay_last, dist_pay_mm, keytab_key, rec_bytes,
+    CSiftParDistinct, CSiftParDistinctRow, DistScan, EachRowFn, SIFT_KEY_HEAD, SIFT_PAR_DISTINCT_MM_MAX, dist_mm_offer,
+    dist_pay_last, dist_pay_mm, keytab_key, rec_bytes,
 };
 use crate::par::distinct_p2::CSiftDuPair;
 use crate::par::keytab::CSiftTabKey;
@@ -30,12 +30,11 @@ fn row_add(
         }
     }
 }
-unsafe fn row_emit(
+fn row_emit(
     d: &CSiftParDistinct,
     row: &mut CSiftParDistinctRow,
     mm: &[u64; 3 * SIFT_PAR_DISTINCT_MM_MAX],
-    fn_cb: EachRowFn,
-    arg: *mut c_void,
+    mut emit: impl FnMut(&CSiftParDistinctRow),
 ) {
     for m in 0..usize::from(d.sp.nmm) {
         if mm[3 * m + 1] != 0 {
@@ -43,7 +42,7 @@ unsafe fn row_emit(
                 CSiftStrRef { p: crate::abi::pg_leaves::u64_p::<u8>(mm[3 * m]), len: (mm[3 * m + 1] - 1) as u32 };
         }
     }
-    unsafe { fn_cb(arg, row) };
+    emit(row);
 }
 pub unsafe extern "C" fn sift_par_distinct_each(
     d_raw: *const sift_abi::handles::SiftParDistinct,
@@ -60,7 +59,7 @@ pub unsafe extern "C" fn sift_par_distinct_each(
                 row_add(d, &mut row, &mut mm, w.keys.payload(0));
                 row.distinct = row.distinct.wrapping_add(r.cnt);
             }
-            row_emit(d, &mut row, &mm, fn_cb, arg);
+            row_emit(d, &mut row, &mm, |r| fn_cb(arg, r));
             return;
         }
         if d.direct {
@@ -72,7 +71,7 @@ pub unsafe extern "C" fn sift_par_distinct_each(
                     row_add(d, &mut row, &mut mm, w.keys.payload(id));
                 }
                 if row.rows > 0 {
-                    row_emit(d, &mut row, &mm, fn_cb, arg);
+                    row_emit(d, &mut row, &mm, |r| fn_cb(arg, r));
                 }
             }
             return;
@@ -91,7 +90,7 @@ pub unsafe extern "C" fn sift_par_distinct_each(
                         sift_pg_base::guard::copy_opt(k.w, row.key.as_mut_ptr(), usize::from(d.sp.kw));
                         let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
                         row_add(d, &mut row, &mut mm, &e[SIFT_KEY_HEAD + usize::from(d.sp.kw)..]);
-                        row_emit(d, &mut row, &mm, fn_cb, arg);
+                        row_emit(d, &mut row, &mm, |r| fn_cb(arg, r));
                     }
                     o = (*o).next;
                 }
@@ -107,51 +106,52 @@ fn input_key(d: &CSiftParDistinct, w: &DistScan, id: u32, direct: &mut u64) -> C
         keytab_key(w.keys.entry(id))
     }
 }
-unsafe fn input_values(d: &CSiftParDistinct, w: &DistScan, chunk: &[u64], val_cb: EachValueFn, arg: *mut c_void) {
-    unsafe {
-        for rec in chunk.chunks_exact(rec_bytes(d) / size_of::<u64>()) {
-            let pair = CSiftDuPair::from_words([rec[0], rec.get(1).copied().unwrap_or(0)]);
-            let mut direct = 0u64;
-            let id = if d.grouped { pair.gid1 - 1 } else { 0 };
-            let key = input_key(d, w, id, &mut direct);
-            let str_val = if d.sp.vstr {
-                let vk = keytab_key(w.vals.entry(pair.val as u32));
-                CSiftStrRef { p: vk.p, len: vk.len }
-            } else {
-                CSiftStrRef { p: ptr::null(), len: 0 }
-            };
-            val_cb(arg, key.w, CSiftStrRef { p: key.p, len: key.len }, pair.val, str_val);
-        }
+fn input_values(
+    d: &CSiftParDistinct,
+    w: &DistScan,
+    chunk: &[u64],
+    mut on_val: impl FnMut(&[u64], CSiftStrRef, u64, CSiftStrRef),
+) {
+    let kw = usize::from(d.sp.kw);
+    for rec in chunk.chunks_exact(rec_bytes(d) / size_of::<u64>()) {
+        let pair = CSiftDuPair::from_words([rec[0], rec.get(1).copied().unwrap_or(0)]);
+        let mut direct = 0u64;
+        let id = if d.grouped { pair.gid1 - 1 } else { 0 };
+        let key = input_key(d, w, id, &mut direct);
+        let str_val = if d.sp.vstr {
+            let vk = keytab_key(w.vals.entry(pair.val as u32));
+            CSiftStrRef { p: vk.p, len: vk.len }
+        } else {
+            CSiftStrRef { p: ptr::null(), len: 0 }
+        };
+        let words = unsafe { crate::guard::opt_slice(key.w, kw) };
+        on_val(words, CSiftStrRef { p: key.p, len: key.len }, pair.val, str_val);
     }
 }
-pub unsafe fn sift_par_distinct_each_input(
-    d_raw: *const CSiftParDistinct,
-    row_cb: EachRowFn,
-    val_cb: EachValueFn,
-    arg: *mut c_void,
+pub fn sift_par_distinct_each_input(
+    d: &CSiftParDistinct,
+    mut on_row: impl FnMut(&CSiftParDistinctRow),
+    mut on_val: impl FnMut(&[u64], CSiftStrRef, u64, CSiftStrRef),
 ) {
-    unsafe {
-        let d = &*d_raw;
-        for w in d.scans.sealed() {
-            for id in 0..w.keys.count {
-                let pay = w.keys.payload(id);
-                if pay[0] == 0 {
-                    continue;
-                }
-                let mut direct = 0u64;
-                let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
-                let k = input_key(d, w, id, &mut direct);
-                let mut r: CSiftParDistinctRow = FromZeros::new_zeroed();
-                r.str_p = k.p;
-                r.len = k.len;
-                sift_pg_base::guard::copy_opt(k.w, r.key.as_mut_ptr(), usize::from(d.sp.kw));
-                row_add(d, &mut r, &mut mm, pay);
-                row_emit(d, &mut r, &mm, row_cb, arg);
+    for w in unsafe { d.scans.sealed() } {
+        for id in 0..w.keys.count {
+            let pay = w.keys.payload(id);
+            if pay[0] == 0 {
+                continue;
             }
-            for p in 0..SIFT_RADIX_PARTS {
-                for chunk in w.raw.chunks(p) {
-                    input_values(d, w, chunk, val_cb, arg);
-                }
+            let mut direct = 0u64;
+            let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
+            let k = input_key(d, w, id, &mut direct);
+            let mut r: CSiftParDistinctRow = FromZeros::new_zeroed();
+            r.str_p = k.p;
+            r.len = k.len;
+            unsafe { sift_pg_base::guard::copy_opt(k.w, r.key.as_mut_ptr(), usize::from(d.sp.kw)) };
+            row_add(d, &mut r, &mut mm, pay);
+            row_emit(d, &mut r, &mm, &mut on_row);
+        }
+        for p in 0..SIFT_RADIX_PARTS {
+            for chunk in w.raw.chunks(p) {
+                input_values(d, w, chunk, &mut on_val);
             }
         }
     }

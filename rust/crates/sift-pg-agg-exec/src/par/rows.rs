@@ -84,7 +84,7 @@ pub struct CSiftParRowsRow {
     pub isnull: [bool; SIFT_PAR_ROWS_MAX_KEYS],
 }
 #[repr(C)]
-struct CSiftParRows {
+pub(crate) struct CSiftParRows {
     sp: CSiftParRowsSpec,
     hooks: CSiftParRowsHooks,
     ar: *mut CParArenas,
@@ -269,16 +269,13 @@ pub static sift_par_rows_ops: CParOps = CParOps {
     finish: Some(rows_finish),
     overflow_drain: None,
 };
-pub unsafe fn sift_par_rows_excludes(r_raw: *const c_void, min: i64, max: i64, has_null: bool) -> bool {
-    unsafe {
-        let r = &*r_raw.cast::<CSiftParRows>();
-        let bound = sift_bound_load(r.bound.as_ptr().cast());
-        if r.sp.is_str[0] || bound == 0 || (has_null && r.sp.nulls_first[0]) {
-            return false;
-        }
-        let best = if r.sp.desc[0] { max } else { min };
-        sift_bound_key_i64(best, r.sp.desc[0]) < bound
+pub(crate) fn sift_par_rows_excludes(r: &CSiftParRows, min: i64, max: i64, has_null: bool) -> bool {
+    let bound = unsafe { sift_bound_load(r.bound.as_ptr().cast()) };
+    if r.sp.is_str[0] || bound == 0 || (has_null && r.sp.nulls_first[0]) {
+        return false;
     }
+    let best = if r.sp.desc[0] { max } else { min };
+    sift_bound_key_i64(best, r.sp.desc[0]) < bound
 }
 pub unsafe extern "C" fn sift_par_rows_create(
     ar: *mut CParArenas,

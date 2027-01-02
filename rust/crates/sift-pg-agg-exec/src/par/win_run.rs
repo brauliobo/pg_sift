@@ -87,13 +87,14 @@ fn spill_col(
         Ok(cols[slot as usize])
     }
 }
-pub unsafe fn sift_par_win_spill_open(
-    cx: *mut HostMemCtx,
-    ws: *const CSiftParWinSpec,
-    ord_slot: *const c_int,
-    arg_slot: *const c_int,
+pub fn sift_par_win_spill_open(
+    cx: &HostMemCtx,
+    ws: &CSiftParWinSpec,
+    ord_slots: &[c_int],
+    arg_slots: &[c_int],
     max_bytes: u64,
 ) -> *mut CSiftParWinSpill {
+    let cx: *mut HostMemCtx = ptr::from_ref(cx).cast_mut();
     unsafe {
         pwt_pg_entry(|| {
             let s = &mut *mcxt_alloc_aligned(
@@ -103,7 +104,6 @@ pub unsafe fn sift_par_win_spill_open(
                 true,
             )?
             .cast::<CSiftParWinSpill>();
-            let ws = &*ws;
             let scx = c_try(|| sift_mem_allocset_create(cx, c"sift agg window spill".as_ptr()))?;
             let bcx = c_try(|| sift_mem_allocset_create(scx.cast(), c"sift agg window spill batch".as_ptr()))?;
             s.cx = scx.cast();
@@ -133,7 +133,6 @@ pub unsafe fn sift_par_win_spill_open(
             let ps_ord =
                 mcxt_alloc(&*scx.cast(), (n_ord.max(1) as usize) * size_of::<CSiftWinPsKey>())?.cast::<CSiftWinPsKey>();
             let mut cols = [-1i32; SIFT_AGG_MAX_COLS];
-            let arg_slots = opt_slice(arg_slot, nfuncs_u);
             let arg_cols = opt_slice_mut(s.arg_col, nfuncs_u);
             let ws_funcs = opt_slice(ws.func, nfuncs_u);
             for f in 0..nfuncs_u {
@@ -146,7 +145,6 @@ pub unsafe fn sift_par_win_spill_open(
                 };
             }
             let ws_ords = opt_slice(ws.ord, n_ord_u);
-            let ord_slots = opt_slice(ord_slot, n_ord_u);
             let ord_cols = opt_slice_mut(s.ord_col, n_ord_u);
             let ps_ords = opt_slice_mut(ps_ord, n_ord_u);
             for k in 0..n_ord_u {
@@ -279,12 +277,13 @@ unsafe extern "C" fn spill_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> b
         })
     }
 }
-pub unsafe fn sift_par_win_spill_start(
-    s: *mut CSiftParWinSpill,
+pub fn sift_par_win_spill_start(
+    s: &mut CSiftParWinSpill,
     max_bytes: u64,
     emit: unsafe extern "C" fn(*mut c_void, *const u8),
     arg: *mut c_void,
 ) {
+    let s: *mut CSiftParWinSpill = s;
     unsafe {
         pwt_pg_entry(|| {
             c_try(|| sift_win_spill_sort(&mut *(*s).sp))?;
@@ -306,8 +305,8 @@ pub unsafe fn sift_par_win_spill_start(
         });
     }
 }
-pub unsafe fn sift_par_win_spill_step(s: *mut CSiftParWinSpill) -> bool {
-    unsafe { pwt_pg_entry(|| crate::win::stream_step::sift_rs_window_step(&mut *(*s).engine.cast())) }
+pub fn sift_par_win_spill_step(s: &mut CSiftParWinSpill) -> bool {
+    unsafe { pwt_pg_entry(|| crate::win::stream_step::sift_rs_window_step(&mut *s.engine.cast())) }
 }
 pub unsafe fn sift_par_win_spill_close(s: *mut CSiftParWinSpill) {
     unsafe {
@@ -459,7 +458,8 @@ fn read_row_vals(w: &CSiftAggParWinRun, r: u32) -> WinRow<'_> {
         WinRow { ord: tmp_ord, ord_null: tmp_ord_null, arg: tmp_arg, arg_null: tmp_arg_null }
     }
 }
-unsafe fn next_batch(w: *mut CSiftAggParWinRun) -> Result<bool, SiftError> {
+fn next_batch(w: &mut CSiftAggParWinRun) -> Result<bool, SiftError> {
+    let w: *mut CSiftAggParWinRun = w;
     unsafe {
         if (*w).src_done {
             return Ok(false);
@@ -496,7 +496,7 @@ unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
             };
             (*(*w).ring).clear(item);
             loop {
-                if !(*w).cur_live && !next_batch(w)? {
+                if !(*w).cur_live && !next_batch(&mut *w)? {
                     break;
                 }
                 let mask = opt_slice((*w).cur.mask, usize::from((*w).cur.n).div_ceil(64));
@@ -521,10 +521,10 @@ unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
                     if (*(*w).ring).push(item, *(*w).cur.tag.add(r as usize), row, step_b, (*w).max_part_bytes) {
                         let sp = c_try(|| {
                             sift_par_win_spill_open(
-                                (*w).cx,
-                                &raw const (*w).ws,
-                                (*w).ord_slot,
-                                (*w).arg_slot,
+                                &*(*w).cx,
+                                &(*w).ws,
+                                opt_slice((*w).ord_slot, (*w).ws.n_ord.max(0) as usize),
+                                opt_slice((*w).arg_slot, (*w).ws.nfuncs.max(0) as usize),
                                 (*w).max_part_bytes,
                             )
                         })?;
@@ -569,7 +569,7 @@ unsafe extern "C" fn win_p1_cb(
 unsafe extern "C" fn win_rel_cb(ctx: *mut c_void, item: u32) {
     unsafe { (*ctx.cast::<CSiftAggParWinRun>()).ready = item + 1 };
 }
-unsafe extern "C" fn win_fb_cb(_ctx: *mut c_void, _item: u32) {
+extern "C" fn win_fb_cb(_ctx: *mut c_void, _item: u32) {
     unsafe { float_overflow_error() };
 }
 unsafe extern "C" fn spill_emit_cb(arg: *mut c_void, row: *const u8) {
@@ -716,7 +716,7 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
                 }
                 if !(*s).spill.is_null() {
                     if !(*w).spill_started {
-                        'spill_feed: while (*w).cur_live || next_batch(w)? {
+                        'spill_feed: while (*w).cur_live || next_batch(&mut *w)? {
                             let mask = opt_slice((*w).cur.mask, usize::from((*w).cur.n).div_ceil(64));
                             while (*w).cpos < u32::from((*w).cur.n) {
                                 let r = (*w).cpos;
@@ -738,11 +738,11 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
                             (*w).cur_live = false;
                         }
                         let (sp, max_b) = ((*s).spill, (*w).max_part_bytes);
-                        c_try(|| sift_par_win_spill_start(sp, max_b, spill_emit_cb, w.cast()))?;
+                        c_try(|| sift_par_win_spill_start(&mut *sp, max_b, spill_emit_cb, w.cast()))?;
                         (*w).spill_started = true;
                     }
                     let sp = (*s).spill;
-                    if c_try(|| sift_par_win_spill_step(sp))? {
+                    if c_try(|| sift_par_win_spill_step(&mut *sp))? {
                         (*w).stats.rows_out += 1;
                         return Ok(true);
                     }

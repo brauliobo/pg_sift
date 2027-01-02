@@ -407,7 +407,7 @@ pub struct CSiftRadixSink {
     rs: *mut RadixSinkBuf,
     own: *mut c_void,
 }
-unsafe fn sink_send(mqh: *mut sift_abi::handles::ShmMqHandle, d: &[u8]) -> Result<(), SiftError> {
+fn sink_send(mqh: &mut sift_abi::handles::ShmMqHandle, d: &[u8]) -> Result<(), SiftError> {
     let res = unsafe { c_try(|| shm_mq_send(mqh, d.len(), d.as_ptr().cast(), false, true)) }?;
     if res == PG_SHM_MQ_DETACHED {
         return Err(ereport_err(2, "lost connection to the parallel aggregate leader", None, None));
@@ -444,7 +444,7 @@ pub unsafe extern "C" fn sift_radix_sink_put(s: *mut CSiftRadixSink, rec: *const
                 c_try(|| consume(s.arg, rec, len))
             } else {
                 let bytes = crate::guard::opt_slice(rec.cast::<u8>(), len as usize);
-                (&mut *s.rs).put(bytes, |chunk| sink_send(s.mqh, chunk))
+                (&mut *s.rs).put(bytes, |chunk| sink_send(&mut *s.mqh, chunk))
             }
         });
     }
@@ -457,7 +457,7 @@ pub unsafe extern "C" fn sift_radix_sink_finish(s: *mut CSiftRadixSink) {
                 (s.mqh, s.rs, s.own)
             };
             if !mqh.is_null() {
-                (&mut *rs).finish(|chunk| sink_send(mqh, chunk))?;
+                (&mut *rs).finish(|chunk| sink_send(&mut *mqh, chunk))?;
                 c_try(|| sift_rs_owned_drop(own.cast()))?;
             }
             c_try(|| pfree(s.cast()))

@@ -292,7 +292,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                         if sc[k].is_null() {
                             let sck = par_src_begin(ops, src, pn.snap, st_r, pn.star, rows)?;
                             sc[k] = sck;
-                            par_begin_unit(h, rd.as_ref(), ops, sck, k)?;
+                            par_begin_unit(h, rd.as_ref(), ops, &mut *sck, k)?;
                         }
                         (*kept).set_source(k as u32);
                         let morsel_fn = sift_pg_base::guard::require_cb(ops.morsel, "morsel")?;

@@ -19,7 +19,7 @@ use crate::par::rows::{CSiftParRowsSpec, SIFT_PAR_ROWS_MAX_KEYS};
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::{SAGG_SRC_ATTR, SIFT_PAR_GROUP_MAX_SUM};
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SAGG_AVG_DISTINCT, SAGG_COUNT_DISTINCT, SAGG_STDDEV_POP, SAGG_SUM_DISTINCT, SAGG_VAR_SAMP};
@@ -213,37 +213,23 @@ pub fn par_load(shape: &CParShape, sl: PinSlot<'_>, sc: &mut CSiftArena, err: &m
         par_quals_apply(shape, l, sc, err)
     }
 }
-pub unsafe fn par_fill_count_arg(
-    src: &CParSrc,
-    ld: &CParLoad,
-    sc: &mut CSiftArena,
-    out: &mut *const u64,
-    err: &mut CSiftErr,
-) -> bool {
-    unsafe {
-        let cnt = par_nonnull_flags(ld, &*ld.cv.add(src.at as usize), sc, err);
-        if cnt.is_null() {
-            return false;
-        }
-        *out = cnt;
-        true
-    }
+pub fn par_fill_count_arg(src: &CParSrc, ld: &CParLoad, sc: &mut CSiftArena, err: &mut CSiftErr) -> Option<*const u64> {
+    let cnt = par_nonnull_flags(ld, unsafe { &*ld.cv.add(src.at as usize) }, sc, err);
+    (!cnt.is_null()).then_some(cnt)
 }
-pub unsafe fn par_fill_sum_pair(
+pub fn par_fill_sum_pair(
     src: &CParSrc,
     ld: &CParLoad,
     sc: &mut CSiftArena,
-    sm_out: &mut *mut u64,
-    ct_out: &mut *mut u64,
-    err_msg: *const c_char,
+    err_msg: &core::ffi::CStr,
     err: &mut CSiftErr,
-) -> bool {
+) -> Option<(*mut u64, *mut u64)> {
     unsafe {
         let nact = ld.nact;
         let sm = par_rows_array(sc, nact, 8, err).cast::<u64>();
         let ct = par_rows_array(sc, nact, 8, err).cast::<u64>();
         if sm.is_null() || ct.is_null() {
-            return false;
+            return None;
         }
         if par_fill_int_src(
             src,
@@ -256,11 +242,10 @@ pub unsafe fn par_fill_sum_pair(
         )
         .is_none()
         {
-            return par_serial(err, err_msg);
+            par_serial(err, err_msg.as_ptr());
+            return None;
         }
-        *sm_out = sm;
-        *ct_out = ct;
-        true
+        Some((sm, ct))
     }
 }
 /* ---- 2. Group shape & fill (`threads_pg.c`) ---- */

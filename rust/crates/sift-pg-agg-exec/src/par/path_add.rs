@@ -288,17 +288,18 @@ unsafe fn par_safe_ch(
     }
     Ok(safe)
 }
-unsafe fn lk_ser_why(
-    r: *mut sift_abi::HostPlannerInfo,
+fn lk_ser_why(
+    r: &mut sift_abi::HostPlannerInfo,
     sp: &CSiftAggSpec,
-    cp: *mut c_void,
+    has_cp: bool,
     passes: f64,
 ) -> Result<*const c_char, SiftError> {
+    let r: *mut sift_abi::HostPlannerInfo = r;
     unsafe {
         let Some(x) = sp.ext.as_ref() else {
             return Ok(ptr::null());
         };
-        if x.ndims > 0 && cp.is_null() {
+        if x.ndims > 0 && !has_cp {
             return Ok(c"the plan of a lookup table is not parallel safe".as_ptr());
         }
         if !c_try(|| is_parallel_safe(r, x.kexpr.cast()))?
@@ -408,7 +409,7 @@ pub unsafe fn sift_agg_par_add_rows(
                     })?;
                     ps *= pt;
                 }
-                let wl = lk_ser_why(root, &sp, ch.cast(), ps)?;
+                let wl = lk_ser_why(&mut *root, &sp, !ch.is_null(), ps)?;
                 if !wl.is_null() {
                     return Ok(wl);
                 }
@@ -501,7 +502,7 @@ pub unsafe fn sift_agg_par_add_path(
                 }
             }
             if sift_agg_ext_piped(sp.ext.as_ref()) {
-                let wl = lk_ser_why(root, &sp, cp, passes)?;
+                let wl = lk_ser_why(&mut *root, &sp, !cp.is_null(), passes)?;
                 if !wl.is_null() {
                     return Ok(wl);
                 }

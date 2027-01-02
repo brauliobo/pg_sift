@@ -27,7 +27,6 @@ pub use sift_pg_base::abi::consts::SIFT_ERR_WORK_MEM;
 type DistFillFn =
     unsafe fn(*mut c_void, c_int, u32, u32, *mut CSiftArena, *mut CSiftParDistinctBatch, *mut CSiftErr) -> bool;
 pub type EachRowFn = unsafe extern "C" fn(*mut c_void, *const CSiftParDistinctRow);
-pub type EachValueFn = unsafe fn(*mut c_void, *const u64, CSiftStrRef, u64, CSiftStrRef);
 /// C-ABI mirror of `SiftDistCache` (`src/agg/accumulator.h`, size 80).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -291,13 +290,7 @@ fn put_value(w: &mut DistScan, route: u64, hash: u64, rec: &[u64]) -> bool {
     };
     seen || w.raw.put(radix_part(route), rec.len(), |r| r.words(rec))
 }
-unsafe fn rows_in(
-    d: &CSiftParDistinct,
-    w: &mut DistScan,
-    b: &CSiftParDistinctBatch,
-    hs: &[u64],
-    kids: *mut u32,
-) -> bool {
+fn rows_in(d: &CSiftParDistinct, w: &mut DistScan, b: &CSiftParDistinctBatch, hs: &[u64], kids: &mut [u32]) -> bool {
     unsafe {
         let n = b.n as usize;
         if !d.grouped {
@@ -310,7 +303,7 @@ unsafe fn rows_in(
                     return false;
                 }
                 let kid = at as u32;
-                *kids.add(i) = kid;
+                kids[i] = kid;
                 w.keys.payload_mut(kid)[0] += 1;
             }
         } else {
@@ -322,11 +315,11 @@ unsafe fn rows_in(
                 if kid == SIFT_KEYTAB_NONE {
                     return false;
                 }
-                *kids.add(i) = kid;
+                kids[i] = kid;
                 w.keys.payload_mut(kid)[0] += 1;
             }
         }
-        let kids = crate::guard::opt_slice(kids, n);
+        let kids: &[u32] = kids;
         for m in 0..usize::from(d.sp.nsum) {
             let arg = crate::guard::opt_slice(b.sum[m], n);
             if !d.grouped {
@@ -460,7 +453,8 @@ unsafe extern "C" fn distinct_phase1(
             }
         }
         let hashes = crate::guard::opt_slice(hs, b.n as usize);
-        let ok = rows_in(d, wt, &b, hashes, kids);
+        let kids_s = crate::guard::opt_slice_mut(kids, if d.grouped { b.n as usize } else { 0 });
+        let ok = rows_in(d, wt, &b, hashes, kids_s);
         publish();
         ok || fail_mem(&mut *err, c"parallel distinct: the arena of a thread has no room for the keys")
     }
