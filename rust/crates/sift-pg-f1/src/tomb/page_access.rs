@@ -9,24 +9,21 @@ use sift_abi::handles::SiftDirSnapshot;
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
 use sift_pg_sys::pg::UnlockReleaseBuffer;
-pub unsafe extern "C" fn sift_tomb_init(
-    t: *mut CSiftTombLog,
-    cxt: *mut sift_abi::HostMemCtx,
-    dir: *mut *mut SiftDirSnapshot,
+pub extern "C" fn sift_tomb_init(
+    t: &mut CSiftTombLog,
+    cxt: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>>,
+    dir: Option<sift_pg_base::pg::borrow::PgRef<'_, *mut SiftDirSnapshot>>,
 ) {
-    unsafe {
-        let tl = &mut *t;
-        tl.cxt = core::ptr::NonNull::new(cxt);
-        tl.dir = core::ptr::NonNull::new(dir.cast());
-        tl.last = INVALID_BLOCK_NUMBER;
-        tl.runs = Default::default();
-    }
+    t.cxt = cxt.and_then(|p| core::ptr::NonNull::new(p.as_ptr()));
+    t.dir = dir.and_then(|p| core::ptr::NonNull::new(p.as_ptr().cast()));
+    t.last = INVALID_BLOCK_NUMBER;
+    t.runs = Default::default();
 }
-pub unsafe extern "C" fn sift_tomb_entries(rel: *mut sift_abi::HostRel, dir: *const CSiftDirSnapshot) -> u64 {
-    let Some(seg) = (unsafe { tomb_segment(dir.as_ref()) }) else { return 0 };
+pub extern "C" fn sift_tomb_entries(rel: &sift_abi::HostRel, dir: Option<&CSiftDirSnapshot>) -> u64 {
+    let Some(seg) = tomb_segment(dir) else { return 0 };
     unsafe {
-        pg_result_out(rel, 0u64, |n| {
-            *n = f1lt_read_tomb_hdr_rs(&*rel, seg)?.nentries;
+        pg_result_out(rel.as_ptr(), 0u64, |n| {
+            *n = f1lt_read_tomb_hdr_rs(rel, seg)?.nentries;
             Ok(())
         })
     }
@@ -45,14 +42,10 @@ fn with_locked_tomb_hdr(
         });
     }
 }
-pub unsafe extern "C" fn sift_tomb_set_chan(
-    rel: *mut sift_abi::HostRel,
-    t: *mut CSiftTombLog,
-    c: *const CSiftTombChan,
-) {
-    let chan = unsafe { *c };
+pub extern "C" fn sift_tomb_set_chan(rel: &sift_abi::HostRel, t: &mut CSiftTombLog, c: &CSiftTombChan) {
+    let chan = *c;
     unsafe {
-        with_locked_tomb_hdr(&*rel, &mut *t, |t, head| {
+        with_locked_tomb_hdr(rel, t, |t, head| {
             let hb = head.buf;
             let used = buf_page_info(hb).used as usize;
             let cur_hdr = tomb_header(head);
@@ -69,7 +62,7 @@ pub unsafe extern "C" fn sift_tomb_set_chan(
                 ck.keys.trim = read_next_xid();
             }
             try_edit_page_bytes(
-                &*rel,
+                rel,
                 hb,
                 SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF + 16,
                 sift_pg_base::guard::opt_slice(ptr::from_ref(&ck).cast(), if trim { 32 } else { 16 }),
@@ -82,20 +75,16 @@ pub unsafe extern "C" fn sift_tomb_set_chan(
         });
     }
 }
-pub unsafe extern "C" fn sift_tomb_set_keys(
-    rel: *mut sift_abi::HostRel,
-    t: *mut CSiftTombLog,
-    k: *const CSiftTombKeys,
-) {
-    let keys = unsafe { *k };
+pub extern "C" fn sift_tomb_set_keys(rel: &sift_abi::HostRel, t: &mut CSiftTombLog, k: &CSiftTombKeys) {
+    let keys = *k;
     unsafe {
-        with_locked_tomb_hdr(&*rel, &mut *t, |t, head| {
+        with_locked_tomb_hdr(rel, t, |t, head| {
             let hb = head.buf;
             if (buf_page_info(hb).used as usize) < SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE {
-                return tomb_corrupt_rs(&*rel, "The tombstone header does not hold a key journal record.");
+                return tomb_corrupt_rs(rel, "The tombstone header does not hold a key journal record.");
             }
             try_edit_page_bytes(
-                &*rel,
+                rel,
                 hb,
                 SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF + 32,
                 sift_pg_base::guard::opt_slice(ptr::from_ref(&keys).cast(), size_of::<CSiftTombKeys>()),
@@ -123,15 +112,15 @@ pub(crate) fn tomb_peek_keys_rs(
     let info = f1lt_read_tomb_hdr_rs(rel, seg)?;
     Ok((info.keys, info.nentries, info.keys_cover))
 }
-pub unsafe extern "C" fn sift_tomb_new_segment(rel: *mut sift_abi::HostRel, kind: u32, format: u8) -> CSiftSegEntry {
+pub extern "C" fn sift_tomb_new_segment(rel: &sift_abi::HostRel, kind: u32, format: u8) -> CSiftSegEntry {
     unsafe {
-        pg_result_out(rel, CSiftSegEntry::default(), |out| {
-            let generation = try_store_new_gen(&*rel)?;
-            let hb = LockedBuf::new(try_alloc_page(&*rel, SIFT_PT_WBUFHEADER, generation)?);
-            let db = LockedBuf::new(try_alloc_page(&*rel, SIFT_PT_WBUFDATA, generation)?);
+        pg_result_out(rel.as_ptr(), CSiftSegEntry::default(), |out| {
+            let generation = try_store_new_gen(rel)?;
+            let hb = LockedBuf::new(try_alloc_page(rel, SIFT_PT_WBUFHEADER, generation)?);
+            let db = LockedBuf::new(try_alloc_page(rel, SIFT_PT_WBUFDATA, generation)?);
             let hb_blk = buf_page_info(hb.buf).blk;
             let db_blk = buf_page_info(db.buf).blk;
-            try_xlog_edit_two(&*rel, hb.buf, db.buf, |hp, dp| {
+            try_xlog_edit_two(rel, hb.buf, db.buf, |hp, dp| {
                 sift_lane_init_header(hp, generation, db_blk, 1);
                 hp[TOMB_HEADER..TOMB_HEADER + 4].copy_from_slice(&SIFT_TOMB_MAGIC.to_ne_bytes());
                 page_set_used(hp, SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE);
@@ -151,14 +140,13 @@ pub unsafe extern "C" fn sift_tomb_new_segment(rel: *mut sift_abi::HostRel, kind
         })
     }
 }
-pub unsafe extern "C" fn sift_tomb_edit(
-    ap: *const CSiftTombAppend,
-    ents: *const CSiftTomb,
-    ed: *mut sift_abi::handles::SiftPageEdit,
+pub extern "C" fn sift_tomb_edit(
+    a: &CSiftTombAppend,
+    ents: sift_pg_base::pg::borrow::PgRef<'_, CSiftTomb>,
+    ed: &mut sift_abi::handles::SiftPageEdit,
 ) {
     unsafe {
-        let a = &*ap;
-        let ed0 = ed.cast::<PageEdit>();
+        let ed0 = ptr::from_mut(ed).cast::<PageEdit>();
         let ed1 = ed0.add(1);
         crate::store::host::sift_page_edit_begin(ed0.cast(), a.head, SIFT_PAGE_DATA_OFFSET);
         crate::store::host::sift_page_edit_extra(ed0.cast(), TOMB_TOTAL, 8);
@@ -169,7 +157,7 @@ pub unsafe extern "C" fn sift_tomb_edit(
         let cur_nent = count.load(AOrd::Relaxed);
         let cnt = a.count as u32;
         sift_pg_base::guard::copy_opt(
-            ents,
+            ents.as_ptr(),
             tp.add(TOMB_ENTRIES).cast::<CSiftTomb>().add(cur_nent as usize),
             cnt as usize,
         );
@@ -182,46 +170,46 @@ pub unsafe extern "C" fn sift_tomb_edit(
         h_nent.store(old_n + u64::from(cnt), AOrd::Release);
     }
 }
-pub unsafe extern "C" fn sift_tomb_prepare_update(
-    rel: *mut sift_abi::HostRel,
-    t: *mut CSiftTombLog,
-    ent: *const CSiftTomb,
+pub extern "C" fn sift_tomb_prepare_update(
+    rel: &sift_abi::HostRel,
+    tl: &mut CSiftTombLog,
+    ent: &CSiftTomb,
 ) -> CSiftTombAppend {
     unsafe {
-        pg_result_out(rel, CSiftTombAppend { head: INVALID_BUFFER, tail: INVALID_BUFFER, count: 0 }, |ap| {
-            let tl = &mut *t;
-            let seg = tomb_lock_seg_rs(&*rel, tl)?;
+        pg_result_out(rel.as_ptr(), CSiftTombAppend { head: INVALID_BUFFER, tail: INVALID_BUFFER, count: 0 }, |ap| {
+            let seg = tomb_lock_seg_rs(rel, tl)?;
             let hint = if tl.append_gen == seg.generation { tl.append_tail } else { INVALID_BLOCK_NUMBER };
-            *ap = tomb_prep_rs(&*rel, Some(tl), &seg, hint, core::slice::from_ref(&*ent))
-                .inspect_err(|_| unlock_page(&*rel, SIFT_TOMB_LOCK_BLKNO, false))?;
+            *ap = tomb_prep_rs(rel, Some(tl), &seg, hint, core::slice::from_ref(ent))
+                .inspect_err(|_| unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false))?;
             tl.append_tail = buf_page_info(ap.tail).blk;
             tl.append_gen = seg.generation;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_tomb_release_update(rel: *mut sift_abi::HostRel, ap: *const CSiftTombAppend) {
+pub extern "C" fn sift_tomb_release_update(rel: &sift_abi::HostRel, a: &CSiftTombAppend) {
     unsafe {
-        let a = &*ap;
         UnlockReleaseBuffer(a.head);
         UnlockReleaseBuffer(a.tail);
-        unlock_page(&*rel, SIFT_TOMB_LOCK_BLKNO, false);
+        unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
     }
 }
-pub unsafe extern "C" fn sift_tomb_append_many(
-    rel: *mut sift_abi::HostRel,
-    t: *mut CSiftTombLog,
-    ents: *const CSiftTomb,
+pub extern "C" fn sift_tomb_append_many(
+    rel: &sift_abi::HostRel,
+    tl: &mut CSiftTombLog,
+    ents: Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftTomb>>,
     n: c_int,
 ) {
     unsafe {
-        pg_result(rel, || {
-            let tl = &mut *t;
-            let seg = tomb_lock_seg_rs(&*rel, tl)?;
+        pg_result(rel.as_ptr(), || {
+            let seg = tomb_lock_seg_rs(rel, tl)?;
             let hint = if tl.append_gen == seg.generation { tl.append_tail } else { INVALID_BLOCK_NUMBER };
-            let entries = crate::guard::opt_slice(ents, n as usize);
-            let res = tomb_append_seg_rs(&*rel, Some(tl), &seg, hint, entries);
-            unlock_page(&*rel, SIFT_TOMB_LOCK_BLKNO, false);
+            let entries = crate::guard::opt_slice(
+                ents.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr).cast_const(),
+                n as usize,
+            );
+            let res = tomb_append_seg_rs(rel, Some(tl), &seg, hint, entries);
+            unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             tl.append_tail = res?;
             tl.append_gen = seg.generation;
             tl.written += n as u64;
@@ -229,9 +217,9 @@ pub unsafe extern "C" fn sift_tomb_append_many(
         });
     }
 }
-pub unsafe extern "C" fn sift_tomb_append(
-    rel: *mut sift_abi::HostRel,
-    t: *mut CSiftTombLog,
+pub extern "C" fn sift_tomb_append(
+    rel: &sift_abi::HostRel,
+    t: &mut CSiftTombLog,
     key: u64,
     xid: u32,
     cid: u32,
@@ -240,5 +228,5 @@ pub unsafe extern "C" fn sift_tomb_append(
     succ: u64,
 ) {
     let e = CSiftTomb { key, succ, xid, cid, kind: kind as u16, flags, seq: 0 };
-    unsafe { sift_tomb_append_many(rel, t, &e, 1) };
+    sift_tomb_append_many(rel, t, unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(&e) }, 1);
 }

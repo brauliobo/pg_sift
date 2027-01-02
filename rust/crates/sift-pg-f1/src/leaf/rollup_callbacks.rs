@@ -395,10 +395,10 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(fcinfo: *mut HostCallInfo, 
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
-    fcinfo: *mut HostCallInfo,
-    out_datum: *mut usize,
-    eb: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_b3_arena_status_sql(
+    fcinfo: &HostCallInfo,
+    out_datum: &mut usize,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
         unsafe {
@@ -418,7 +418,7 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
                 ];
                 let nulls = [false; 9];
                 *out_datum =
-                    host_out(0usize, |out, err| sift_cpg_result_row(&*fcinfo, v.as_ptr(), nulls.as_ptr(), out, err))?;
+                    host_out(0usize, |out, err| sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), out, err))?;
                 Ok(())
             })
         }
@@ -440,7 +440,7 @@ pub unsafe extern "C" fn sift_col_caps(index: *mut HostRel, add: crate::root::ro
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_refresh(fcinfo: *mut HostCallInfo) -> usize {
+pub extern "C" fn sift_col_f1_refresh(fcinfo: &HostCallInfo) -> usize {
     unsafe {
         pg_global::result_out(0usize, |out| {
             let oid = (*fcinfo).args().value::<u32>(0);

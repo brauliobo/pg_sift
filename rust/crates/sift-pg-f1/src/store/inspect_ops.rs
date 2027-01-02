@@ -285,7 +285,7 @@ pub(crate) fn insp_parts_col_rs(row: &mut SegmentPartRow, rel: &sift_abi::HostRe
         } else if e.kind == SiftSegKind::Tomb as u8 {
             part_begin(row, c"tombstones")?;
             part_set(row, PC_PART_GEN, e.generation);
-            part_set(row, PC_ROWS, unsafe { sift_tomb_entries(rel_ptr, snap.header()) });
+            part_set(row, PC_ROWS, sift_tomb_entries(unsafe { &*rel_ptr }, Some(snap.header())));
         } else {
             let wa = unsafe { pg_leaf!(StoreCatalog; n0: 5, p0: rel_ptr, p1: ptr::from_ref(e).cast_mut()).try_run()? };
             let kind = if e.kind == SiftSegKind::WbufOpen as u8 { c"buffer" } else { c"sealed buffer" };

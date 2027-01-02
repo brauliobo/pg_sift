@@ -596,7 +596,10 @@ pub(super) fn read_directory(index: &HostRel, col_dir: bool) -> Result<WorkerDir
             if crate::tomb::runtime::sift_tomb_find_seg(snap.cast()).is_null() {
                 0
             } else {
-                crate::tomb::page_access::sift_tomb_entries(index.cast(), snap.cast())
+                crate::tomb::page_access::sift_tomb_entries(
+                    &*index.cast(),
+                    snap.cast::<crate::store::ops::CSiftDirSnapshot>().as_ref(),
+                )
             }
         })?;
         let mq = pg::maint_requested_at(snap.cast());

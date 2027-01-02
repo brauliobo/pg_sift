@@ -216,29 +216,32 @@ fn f1_init_rel_impl(
         relops_parse_key_cut_rs(index, sc, col_names, view.cut, view.ncut)
     }
 }
-pub unsafe extern "C" fn sift_f1_init_rel(
-    index: *mut HostRel,
-    r: *mut sift_abi::handles::SiftColRel,
-    defs: *const SiftColDef,
-    names: *mut *mut c_char,
+pub extern "C" fn sift_f1_init_rel(
+    index: &HostRel,
+    r: Option<&sift_abi::handles::SiftColRel>,
+    defs: Option<PgRef<'_, SiftColDef>>,
+    names: Option<PgRef<'_, Option<PgRef<'_, c_char>>>>,
 ) {
     unsafe {
         pg_global::result(|| {
-            let (r, defs, names) = (r.as_ref(), PgRef::from_raw(defs), PgRef::from_raw(names.cast()));
             let (Some(r), Some(defs), Some(names)) = (r, defs, names) else {
                 return Err(SiftError::invariant("index setup without its buffers"));
             };
-            f1_init_rel_impl(&*index, r, defs, names)
+            f1_init_rel_impl(index, r, defs, names)
         })
     };
 }
-pub unsafe extern "C" fn sift_f1_stored_layout(index: *mut HostRel, hash: *mut u32, flags: *mut u32) -> bool {
+pub extern "C" fn sift_f1_stored_layout(index: &HostRel, hash: Option<&mut u32>, flags: Option<&mut u32>) -> bool {
     let mut ok = false;
     unsafe {
         pg_global::result(|| {
-            let r = pg_leaf!(RootStats; i32s_0: 1, p0: index).try_run()?;
-            sift_pg_base::guard::write_opt(hash, r.u32s_0);
-            sift_pg_base::guard::write_opt(flags, r.u32s_1);
+            let r = pg_leaf!(RootStats; i32s_0: 1, p0: index.as_ptr()).try_run()?;
+            if let Some(hash) = hash {
+                *hash = r.u32s_0;
+            }
+            if let Some(flags) = flags {
+                *flags = r.u32s_1;
+            }
             ok = r.b0 && (r.u32s_1 & SIFT_COL_META_FLAG) != 0;
             Ok(())
         });
@@ -281,28 +284,28 @@ fn f1_rekey_layout_impl(index: &HostRel, schema: &SiftColSchema, cur_mcxt: &Host
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_f1_rekey_layout(
-    index: *mut HostRel,
-    schema: *const SiftColSchema,
+pub extern "C" fn sift_f1_rekey_layout(
+    index: &HostRel,
+    schema: &SiftColSchema,
     _hash: u32,
     _attno: c_int,
-    _from: *const c_char,
-    _to: *const c_char,
+    _from: Option<PgRef<'_, c_char>>,
+    _to: Option<PgRef<'_, c_char>>,
 ) -> bool {
     let mut ok = false;
     unsafe {
         pg_global::result(|| {
-            ok = f1_rekey_layout_impl(&*index, &*schema, &*crate::pg::mcxt_current())?;
+            ok = f1_rekey_layout_impl(index, schema, &*crate::pg::mcxt_current())?;
             Ok(())
         });
     }
     ok
 }
-pub unsafe extern "C" fn sift_f1_alter_check(index: *mut HostRel, _before: u64) {
-    unsafe { pg_global::result(|| relops_alter_check_rs(&*index)) };
+pub extern "C" fn sift_f1_alter_check(index: &HostRel, _before: u64) {
+    unsafe { pg_global::result(|| relops_alter_check_rs(index)) };
 }
-pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut HostRel, index: *mut HostRel) {
+pub extern "C" fn sift_f1_check_build_features(heap: Option<&HostRel>, index: &HostRel) {
     unsafe {
-        pg_global::result(|| relops_check_build_features_rs(heap.as_ref(), &*index));
+        pg_global::result(|| relops_check_build_features_rs(heap, index));
     }
 }

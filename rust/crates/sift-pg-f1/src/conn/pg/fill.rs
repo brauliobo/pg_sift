@@ -103,7 +103,7 @@ unsafe extern "C" fn fill_end(hook: *mut SiftColFillC) {
 }
 fn conn_probe_oid(key: i16, parent: &HostRel) -> Result<u32, SiftError> {
     let c = unsafe {
-        sift_pg_base::pg::pg_try_call(|| u64::from(crate::root::rowkey::sift_col_row_key_unique(parent.as_ptr(), key)))
+        sift_pg_base::pg::pg_try_call(|| u64::from(crate::root::rowkey::sift_col_row_key_unique(parent, key)))
     }?;
     Ok(c as u32)
 }

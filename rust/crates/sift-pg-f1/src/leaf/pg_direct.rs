@@ -46,7 +46,12 @@ pub(crate) fn tomb_append_many(
     let n = i32::try_from(ents.len()).map_err(|_| SiftError::invariant("too many tombstone entries"))?;
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            crate::tomb::page_access::sift_tomb_append_many(rel.as_ptr(), log.as_ptr().cast(), ents.as_ptr(), n)
+            crate::tomb::page_access::sift_tomb_append_many(
+                rel,
+                &mut *log.as_ptr().cast(),
+                sift_pg_base::pg::borrow::PgRef::from_raw(ents.as_ptr()),
+                n,
+            )
         })
     }
 }

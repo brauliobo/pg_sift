@@ -264,45 +264,49 @@ pub unsafe extern "C" fn sift_col_track_on(index: *mut sift_abi::HostRel) -> boo
         row_key_on_impl(&*index) || { sift_col_track_ctid(index) }
     }
 }
-pub unsafe extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: *mut bool) -> i16 {
+pub extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: Option<&mut bool>) -> i16 {
     let mut att = 0i16;
     unsafe {
         pg_global::result(|| {
             let (a, prim) = unique_key_att_impl(index_oid)?;
             att = a;
-            sift_pg_base::guard::write_opt(primary, prim);
+            if let Some(p) = primary {
+                *p = prim;
+            }
             Ok(())
         });
     }
     att
 }
-pub unsafe extern "C" fn sift_col_row_key_notnull(heap: *mut sift_abi::HostRel, att: i16) -> bool {
+pub extern "C" fn sift_col_row_key_notnull(heap: &sift_abi::HostRel, att: i16) -> bool {
     let mut ok = false;
     unsafe {
         pg_global::result(|| {
-            ok = row_key_notnull_impl(&*heap, att)?;
+            ok = row_key_notnull_impl(heap, att)?;
             Ok(())
         });
     }
     ok
 }
-pub unsafe extern "C" fn sift_col_row_key_unique(heap: *mut sift_abi::HostRel, att: i16) -> u32 {
+pub extern "C" fn sift_col_row_key_unique(heap: &sift_abi::HostRel, att: i16) -> u32 {
     let mut oid = INVALID_OID;
     unsafe {
         pg_global::result(|| {
-            oid = row_key_unique_impl(&*heap, att)?;
+            oid = row_key_unique_impl(heap, att)?;
             Ok(())
         });
     }
     oid
 }
-pub unsafe extern "C" fn sift_col_primary_key(heap: *mut sift_abi::HostRel, pk: *mut i16) -> u32 {
+pub extern "C" fn sift_col_primary_key(heap: &sift_abi::HostRel, pk: Option<&mut i16>) -> u32 {
     let mut oid = INVALID_OID;
     unsafe {
         pg_global::result(|| {
             let mut p = 0i16;
-            oid = unique_on_impl(&*heap, 0, true, &mut p)?;
-            sift_pg_base::guard::write_opt(pk, p);
+            oid = unique_on_impl(heap, 0, true, &mut p)?;
+            if let Some(pk) = pk {
+                *pk = p;
+            }
             Ok(())
         });
     }
@@ -393,25 +397,21 @@ pub(crate) fn row_key_prepare_impl(heap: &sift_abi::HostRel, index: &sift_abi::H
         rk_add_point_tid_rs(index, rk_c)
     }
 }
-pub unsafe extern "C" fn sift_col_index_attno_in(
-    index: *mut sift_abi::HostRel,
-    att: c_int,
-    rel: *mut sift_abi::HostRel,
-) -> i16 {
+pub extern "C" fn sift_col_index_attno_in(index: &sift_abi::HostRel, att: c_int, rel: &sift_abi::HostRel) -> i16 {
     let mut out = 0i16;
     unsafe {
         pg_global::result(|| {
-            out = index_attno_in_impl(&*index, att, &*rel)?;
+            out = index_attno_in_impl(index, att, rel)?;
             Ok(())
         });
     }
     out
 }
-pub unsafe extern "C" fn sift_col_row_key_attno(index: *mut sift_abi::HostRel, rel: *mut sift_abi::HostRel) -> i16 {
+pub extern "C" fn sift_col_row_key_attno(index: &sift_abi::HostRel, rel: &sift_abi::HostRel) -> i16 {
     let mut out = 0i16;
     unsafe {
         pg_global::result(|| {
-            out = row_key_attno_impl(&*index, &*rel)?;
+            out = row_key_attno_impl(index, rel)?;
             Ok(())
         });
     }

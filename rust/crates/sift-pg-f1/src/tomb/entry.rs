@@ -128,29 +128,28 @@ pub extern "C" fn sift_tomb_hot_pred(t: &CSiftTombLog, key: u64, pred: &mut u64)
     }
 }
 /// The walk of the test function that lists deletion records.
-pub(crate) unsafe extern "C" fn sift_tomb_walk_begin<'a>(t: *mut CSiftTombLog) -> *mut TombWalk<'a> {
-    // SAFETY: the test passes a live log and does not change it before `sift_tomb_walk_end`.
+pub(crate) extern "C" fn sift_tomb_walk_begin<'a>(t: Option<&'a mut CSiftTombLog>) -> *mut TombWalk<'a> {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = Box::into_raw(Box::new(TombWalk::new(t.as_mut())?));
+            *out = Box::into_raw(Box::new(TombWalk::new(t)?));
             Ok(())
         })
     }
 }
-pub(crate) unsafe extern "C" fn sift_tomb_walk_next_rec(w: *mut TombWalk<'_>, n: *mut u32) -> *mut CSiftTomb {
-    // SAFETY: the caller passes a walk from `sift_tomb_walk_begin` and the place for the count.
+pub(crate) extern "C" fn sift_tomb_walk_next_rec(w: &mut TombWalk<'_>, n: &mut u32) -> *mut CSiftTomb {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            let record = (*w).next_record()?;
+            let record = w.next_record()?;
             *n = record.len() as u32;
             *out = record.as_mut_ptr();
             Ok(())
         })
     }
 }
-pub(crate) unsafe extern "C" fn sift_tomb_walk_end(w: *mut TombWalk<'_>) {
-    // SAFETY: the caller gives back the walk from `sift_tomb_walk_begin`.
-    unsafe { drop(sift_pg_base::guard::take_raw_box(w)) };
+pub(crate) extern "C" fn sift_tomb_walk_end(w: Option<sift_pg_base::pg::borrow::PgRef<'_, TombWalk<'_>>>) {
+    unsafe {
+        drop(sift_pg_base::guard::take_raw_box(w.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr)))
+    };
 }
 
 #[unsafe(no_mangle)]

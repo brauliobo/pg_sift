@@ -332,31 +332,40 @@ pub(super) fn due_marks(log: &sift_abi::HostF1Log) -> Result<(LogMarks<TombEach<
         horizon,
     ))
 }
-pub unsafe extern "C" fn sift_col_dv_settle_begin<'a>(index: *mut HostRel) -> *mut DvSettleC<'a> {
+pub extern "C" fn sift_col_dv_settle_begin<'a>(index: &'a HostRel) -> *mut DvSettleC<'a> {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, ptr::null_mut(), |out| {
-            *out = Box::into_raw(dv_settle_begin_rs(&*index)?);
+        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), ptr::null_mut(), |out| {
+            *out = Box::into_raw(dv_settle_begin_rs(index)?);
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_col_dv_settle_end(st: *mut DvSettleC<'_>) {
+pub extern "C" fn sift_col_dv_settle_end(st: Option<sift_pg_base::pg::borrow::PgRef<'_, DvSettleC<'_>>>) {
     unsafe {
-        let Some(state) = sift_pg_base::guard::take_raw_box(st) else { return };
+        let Some(state) =
+            sift_pg_base::guard::take_raw_box(st.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr))
+        else {
+            return;
+        };
         pg_result(state.rs.segments.index.as_ptr(), || dv_settle_end_rs(state));
     }
 }
-fn decode_dv<'a>(
-    settle: &'a mut DvSettleC<'a>,
+fn decode_dv<'a, 'b>(
+    settle: &'a mut DvSettleC<'b>,
     slots: &[crate::tomb::tomb::CSiftTomb],
-) -> (&'a sift_abi::HostRel, &'a mut crate::maint::dv_net_orch::DvSettleRs<'a>, &'a crate::dml::tomb_dv::CSiftDvRec) {
+) -> (&'b sift_abi::HostRel, &'a mut crate::maint::dv_net_orch::DvSettleRs<'b>, &'a crate::dml::tomb_dv::CSiftDvRec) {
     let index = settle.rs.segments.index;
     settle.decode(slots);
     let (segments, rec) = settle.parts();
     (index, segments, rec)
 }
-pub unsafe extern "C" fn sift_col_dv_settled(st: *mut DvSettleC<'_>, slots: *const SiftTombC, n: u32) -> bool {
-    let (index, segments, rec) = decode_dv(unsafe { &mut *st }, unsafe { opt_slice(slots.cast(), n as usize) });
+pub extern "C" fn sift_col_dv_settled(
+    st: &mut DvSettleC<'_>,
+    slots: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftTombC>>,
+    n: u32,
+) -> bool {
+    let slots_ptr = slots.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr).cast();
+    let (index, segments, rec) = decode_dv(st, unsafe { opt_slice(slots_ptr, n as usize) });
     aborted(rec.xid)
         || !unsafe {
             sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), false, |live| {
@@ -365,13 +374,14 @@ pub unsafe extern "C" fn sift_col_dv_settled(st: *mut DvSettleC<'_>, slots: *con
             })
         }
 }
-pub unsafe extern "C" fn sift_col_dv_record_keys(
-    st: *mut DvSettleC<'_>,
-    slots: *const SiftTombC,
+pub extern "C" fn sift_col_dv_record_keys(
+    st: &mut DvSettleC<'_>,
+    slots: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftTombC>>,
     n: u32,
-    keys: *mut *mut u64,
+    keys: &mut *mut u64,
 ) -> u32 {
-    let (index, segments, rec) = decode_dv(unsafe { &mut *st }, unsafe { opt_slice(slots.cast(), n as usize) });
+    let slots_ptr = slots.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr).cast();
+    let (index, segments, rec) = decode_dv(st, unsafe { opt_slice(slots_ptr, n as usize) });
     let count = rec.desc.count as usize;
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0u32, |written| {
@@ -381,24 +391,17 @@ pub unsafe extern "C" fn sift_col_dv_record_keys(
         })
     }
 }
-pub unsafe extern "C" fn sift_col_net_write(
-    wt: *mut c_void,
-    seg: *mut SiftColSegmentC,
-    entry: *const SiftSegEntry,
-    net: *mut StringInfoDataC,
-    nextents: *mut c_int,
+pub extern "C" fn sift_col_net_write(
+    wt: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+    seg: &SiftColSegmentC,
+    entry: &SiftSegEntry,
+    net: &mut StringInfoDataC,
+    nextents: &mut c_int,
 ) -> u64 {
     unsafe {
         pg_global::result_out(0u64, |out| {
-            let wt = sift_pg_base::pg::borrow::PgRef::from_raw(wt)
-                .ok_or_else(|| SiftError::invariant("missing write transaction"))?;
-            *out = crate::maint::maintenance_hooks::col_net_write_rs(
-                wt,
-                Segment::from_ref(&*seg),
-                &*entry,
-                &mut *net,
-                &mut *nextents,
-            )?;
+            let wt = wt.ok_or_else(|| SiftError::invariant("missing write transaction"))?;
+            *out = crate::maint::maintenance_hooks::col_net_write_rs(wt, Segment::from_ref(seg), entry, net, nextents)?;
             Ok(())
         })
     }

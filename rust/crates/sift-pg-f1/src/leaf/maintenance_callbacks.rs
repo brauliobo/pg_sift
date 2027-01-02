@@ -274,10 +274,16 @@ pub extern "C" fn sift_rs_b2_mops_reap(index: Option<&HostRel>, heap: Option<&Ho
         pg_result(index.as_ptr(), || crate::maint::ops::sift_rs_maint_reap_overflow(index, heap));
     }
 }
-pub unsafe extern "C" fn sift_rs_b2_mops_switching(index: *mut HostRel, old: *const u64, nold: c_int) {
+pub extern "C" fn sift_rs_b2_mops_switching(
+    index: Option<&HostRel>,
+    old: Option<sift_pg_base::pg::borrow::PgRef<'_, u64>>,
+    nold: c_int,
+) {
+    let Some(index) = index else { return };
     unsafe {
-        pg_result(index, || {
-            crate::maint::ops::sift_rs_col_dv_rekey(&*index, sift_pg_base::guard::opt_slice(old, nold.max(0) as usize))
+        let old = old.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+        pg_result(index.as_ptr(), || {
+            crate::maint::ops::sift_rs_col_dv_rekey(index, sift_pg_base::guard::opt_slice(old, nold.max(0) as usize))
         });
     }
 }
@@ -297,8 +303,8 @@ pub extern "C" fn sift_rs_b2_mops_rewrite_due(index: Option<&HostRel>) -> *const
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_all(why: *const c_char) -> bool {
-    unsafe { crate::maint::sift_rs_maint_rewrite_all((!why.is_null()).then(|| core::ffi::CStr::from_ptr(why))) }
+pub extern "C" fn sift_rs_b2_mops_rewrite_all(why: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) -> bool {
+    unsafe { crate::maint::sift_rs_maint_rewrite_all(why.map(|w| core::ffi::CStr::from_ptr(w.as_ptr()))) }
 }
 pub extern "C" fn sift_rs_b2_mops_vac_done(index: Option<&HostRel>) {
     let Some(index) = index else { return };

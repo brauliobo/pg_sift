@@ -16,14 +16,14 @@ use sift_abi::{HostCallInfo, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::sys::pg::IndexBulkDeleteResult;
-pub unsafe extern "C" fn sift_col_maint_after_seal(index: *mut HostRel) {
+pub extern "C" fn sift_col_maint_after_seal(index: &HostRel) {
     unsafe {
-        pg_result(index, || {
-            pg::mops_after_seal(index.cast())?;
+        pg_result(index.as_ptr(), || {
+            pg::mops_after_seal(index.as_ptr().cast())?;
             let mut asked = false;
-            sift_rs_cwbuf_arena_asked_back(&*index, &mut asked)?;
+            sift_rs_cwbuf_arena_asked_back(index, &mut asked)?;
             if asked {
-                pg::mops_promote(index.cast())?;
+                pg::mops_promote(index.as_ptr().cast())?;
             }
             Ok(())
         });
@@ -51,16 +51,20 @@ fn col_maint_tick_kind(
         })
     }
 }
-pub unsafe extern "C" fn sift_col_fold_tick(index: *mut HostRel) -> bool {
-    unsafe { col_maint_tick_kind(&*index, 2, sift_rs_col_fold_due) }
+pub extern "C" fn sift_col_fold_tick(index: &HostRel) -> bool {
+    col_maint_tick_kind(index, 2, sift_rs_col_fold_due)
 }
-pub unsafe extern "C" fn sift_col_ambulkdelete(
-    info: *mut sift_pg_base::sys::pg::IndexVacuumInfo,
-    stats: *mut IndexBulkDeleteResult,
-    cb: *const c_void,
-    st: *mut c_void,
+pub extern "C" fn sift_col_ambulkdelete(
+    info: &mut sift_pg_base::sys::pg::IndexVacuumInfo,
+    stats: Option<&mut IndexBulkDeleteResult>,
+    cb: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+    st: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) -> *mut IndexBulkDeleteResult {
     unsafe {
+        let info = ptr::from_mut(info);
+        let stats = stats.map_or(ptr::null_mut(), ptr::from_mut);
+        let cb = cb.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+        let st = st.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
         pg_global::result_out(ptr::null_mut(), |out| {
             let index = *info.cast::<*mut c_void>();
             if sift_pg_base::sys::pg_ivinfo_report_progress(info.cast()) {
@@ -72,18 +76,19 @@ pub unsafe extern "C" fn sift_col_ambulkdelete(
                     )))?;
                 }
             }
-            *out = pg::mops_bulkdelete(info, stats, cb.cast_mut(), st)?;
+            *out = pg::mops_bulkdelete(info, stats, cb, st)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_col_amvacuumcleanup(
-    info: *mut sift_pg_base::sys::pg::IndexVacuumInfo,
-    stats: *mut IndexBulkDeleteResult,
+pub extern "C" fn sift_col_amvacuumcleanup(
+    info: &mut sift_pg_base::sys::pg::IndexVacuumInfo,
+    stats: Option<&mut IndexBulkDeleteResult>,
 ) -> *mut IndexBulkDeleteResult {
     unsafe {
+        let stats = stats.map_or(ptr::null_mut(), ptr::from_mut);
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = pg::mops_vacuumcleanup(info, stats)?;
+            *out = pg::mops_vacuumcleanup(ptr::from_mut(info), stats)?;
             Ok(())
         })
     }
@@ -105,10 +110,10 @@ pub extern "C" fn sift_col_read_promote_worker_main(arg: usize) {
 pub extern "C" fn sift_col_track_worker_main(arg: usize) {
     unsafe { pg_global::result(|| sift_rs_col_maint_worker(arg, 2)) };
 }
-pub unsafe extern "C" fn sift_col_dv_fold(index: *mut HostRel, log: *mut sift_abi::HostF1Log, hz: u32) -> u64 {
+pub extern "C" fn sift_col_dv_fold(index: &HostRel, log: &sift_abi::HostF1Log, hz: u32) -> u64 {
     unsafe {
         pg_global::result_out(0u64, |o| {
-            *o = sift_rs_col_dv_fold(&*index, &*log, hz)?;
+            *o = sift_rs_col_dv_fold(index, log, hz)?;
             Ok(())
         })
     }
@@ -157,14 +162,14 @@ pub extern "C" fn sift_col_f1_leaves(fcinfo: &HostCallInfo) -> usize {
 pub unsafe extern "C" fn sift_col_stats(index: *mut HostRel, st: *mut SiftIndexStats) {
     unsafe { pg_global::result(|| crate::maint::sql_worker::col_stats_impl(&*index, &mut *st.cast())) };
 }
-pub unsafe extern "C" fn sift_col_scan_note(index: *mut HostRel, src: *const crate::abi::src::SiftColSourceC) {
-    unsafe { sift_pg_base::pg::frame::global::result(|| col_scan_note_try(&*index, &mut *src.cast_mut())) };
+pub extern "C" fn sift_col_scan_note(index: &HostRel, src: &mut crate::abi::src::SiftColSourceC) {
+    unsafe { sift_pg_base::pg::frame::global::result(|| col_scan_note_try(index, src)) };
 }
-pub unsafe extern "C" fn sift_col_reads_flush(index: *mut HostRel) {
-    unsafe { pg_result(index, || pg::reads_flush(index.cast())) };
+pub extern "C" fn sift_col_reads_flush(index: &HostRel) {
+    unsafe { pg_result(index.as_ptr(), || pg::reads_flush(index.as_ptr().cast())) };
 }
-pub unsafe extern "C" fn sift_col_promote_tick(index: *mut HostRel) -> bool {
-    unsafe { col_maint_tick_kind(&*index, 3, sift_rs_maint_wbuf_read_due_idx) }
+pub extern "C" fn sift_col_promote_tick(index: &HostRel) -> bool {
+    col_maint_tick_kind(index, 3, sift_rs_maint_wbuf_read_due_idx)
 }
 pub fn sift_col_merge_writer_budget(np: c_int) -> usize {
     unsafe { sift_cpg_mem_budget(2, np, 1) * 2 / 5 }

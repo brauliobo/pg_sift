@@ -452,14 +452,10 @@ pub(crate) fn emit_tuple_pg_try(scan: &HostIndexScan, so: &mut AmScan) -> Result
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_col_ambeginscan(
-    index: *mut HostRel,
-    nkeys: c_int,
-    norderbys: c_int,
-) -> *mut HostIndexScan {
+pub extern "C" fn sift_col_ambeginscan(index: &HostRel, nkeys: c_int, norderbys: c_int) -> *mut HostIndexScan {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            let scan = pg::scan_begin(index.cast(), nkeys, norderbys)?;
+            let scan = pg::scan_begin(index.as_ptr().cast(), nkeys, norderbys)?;
             let header = &mut *pg::scan_fields(scan).0.cast::<super::ColScanOpaqueC>();
             let cx = McxtRef::from_raw(ptr::null_mut());
             header.state = cx.own(AmScan::new(header, cx))?.as_opaque();
@@ -468,20 +464,23 @@ pub unsafe extern "C" fn sift_col_ambeginscan(
         })
     }
 }
-pub unsafe extern "C" fn sift_col_amrescan(
-    scan: *mut HostIndexScan,
-    keys: *const sift_pg_base::sys::pg::ScanKeyData,
+pub extern "C" fn sift_col_amrescan(
+    scan: &HostIndexScan,
+    keys: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::ScanKeyData>>,
     nkeys: c_int,
-    _orderbys: *const sift_pg_base::sys::pg::ScanKeyData,
+    _orderbys: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::ScanKeyData>>,
     _norderbys: c_int,
 ) {
     unsafe {
-        let keys = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
-        pg_global::result(|| access::rescan(&*scan, keys));
+        let keys = crate::guard::opt_slice(
+            keys.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr).cast_const(),
+            nkeys.max(0) as usize,
+        );
+        pg_global::result(|| access::rescan(scan, keys));
     }
 }
-pub unsafe extern "C" fn sift_col_amendscan(scan: *mut HostIndexScan) {
-    unsafe { pg_global::result(|| access::end_scan(&*scan)) };
+pub extern "C" fn sift_col_amendscan(scan: &HostIndexScan) {
+    unsafe { pg_global::result(|| access::end_scan(scan)) };
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_amcanreturn(index: &HostRel, attno: c_int) -> bool {
@@ -492,11 +491,11 @@ pub extern "C" fn sift_col_amcanreturn(index: &HostRel, attno: c_int) -> bool {
         })
     }
 }
-pub unsafe extern "C" fn sift_col_ammarkpos(scan: *mut HostIndexScan) {
-    unsafe { pg_global::result(|| access::position(&*scan, false)) };
+pub extern "C" fn sift_col_ammarkpos(scan: &HostIndexScan) {
+    unsafe { pg_global::result(|| access::position(scan, false)) };
 }
-pub unsafe extern "C" fn sift_col_amrestrpos(scan: *mut HostIndexScan) {
-    unsafe { pg_global::result(|| access::position(&*scan, true)) };
+pub extern "C" fn sift_col_amrestrpos(scan: &HostIndexScan) {
+    unsafe { pg_global::result(|| access::position(scan, true)) };
 }
 fn scan_with_context<T: Default>(scan: &HostIndexScan, run: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {
@@ -512,12 +511,9 @@ fn scan_with_context<T: Default>(scan: &HostIndexScan, run: impl FnOnce() -> Res
         value
     }
 }
-pub unsafe extern "C" fn sift_col_amgetbitmap(
-    scan: *mut HostIndexScan,
-    tbm: *mut sift_pg_base::sys::pg::TIDBitmap,
-) -> i64 {
-    unsafe { scan_with_context(&*scan, || access::bitmap(&*scan, &mut *tbm)) }
+pub extern "C" fn sift_col_amgetbitmap(scan: &HostIndexScan, tbm: &mut sift_pg_base::sys::pg::TIDBitmap) -> i64 {
+    scan_with_context(scan, || access::bitmap(scan, tbm))
 }
-pub unsafe extern "C" fn sift_col_amgettuple(scan: *mut HostIndexScan, dir: c_int) -> bool {
-    unsafe { scan_with_context(&*scan, || access::next_tuple(&*scan, dir)) }
+pub extern "C" fn sift_col_amgettuple(scan: &HostIndexScan, dir: c_int) -> bool {
+    scan_with_context(scan, || access::next_tuple(scan, dir))
 }
