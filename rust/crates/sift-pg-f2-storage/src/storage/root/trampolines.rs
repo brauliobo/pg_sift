@@ -27,6 +27,14 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::view::{require_mut, require_ref};
 use sift_pg_col::host::types::PartReader;
+fn pg_try_out<T>(rel: &HostRel, default: T, f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
+    unsafe {
+        pg_result_out(rel.as_ptr(), default, |out| {
+            *out = f()?;
+            Ok(())
+        })
+    }
+}
 pub unsafe extern "C" fn sift_part_prefer_extents(rel: *mut HostRel, ext: *const CExtent, n: c_int) {
     unsafe { pg_result(rel, || sift_rs_part_prefer_extents(&*rel, opt_slice(ext, n.max(0) as usize))) };
 }
@@ -34,28 +42,15 @@ pub unsafe extern "C" fn sift_part_release_preferred(rel: *mut HostRel) {
     unsafe { pg_result(rel, || sift_rs_part_release_preferred(&*rel)) };
 }
 pub fn sift_part_inserts_visible(rel: &HostRel, part: &SiftPart, snap: Option<&sift_abi::HostSnap>) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |out| {
-            *out = sift_rs_part_inserts_visible(rel, &*part.as_ptr().cast(), snap)?;
-            Ok(())
-        })
-    }
+    pg_try_out(rel, false, || unsafe { sift_rs_part_inserts_visible(rel, &*part.as_ptr().cast(), snap) })
 }
 pub fn sift_part_try_seal(rel: &HostRel, part_id: u32, d: &mut CPartDesc, hc: &mut SiftXidHorizonCache) -> bool {
-    unsafe {
-        pg_result_out(rel.as_ptr(), false, |out| {
-            *out = sift_rs_part_try_seal(rel, part_id, d, Some(hc))?;
-            Ok(())
-        })
-    }
+    pg_try_out(rel, false, || unsafe { sift_rs_part_try_seal(rel, part_id, d, Some(hc)) })
 }
 pub unsafe extern "C" fn sift_f2_scan_pin(rel: *mut HostRel, d: *const CPartDesc, part_id: u32) -> *mut SiftF2PartPin {
-    unsafe {
-        pg_result_out(rel, ptr::null_mut(), |out| {
-            *out = sift_rs_f2_scan_pin(&*rel, &*d, part_id)?.as_ptr().cast();
-            Ok(())
-        })
-    }
+    pg_try_out(unsafe { &*rel }, ptr::null_mut(), || unsafe {
+        Ok(sift_rs_f2_scan_pin(&*rel, &*d, part_id)?.as_ptr().cast())
+    })
 }
 pub unsafe fn sift_f2_exc_blocks_part_pred(
     rel: &HostRel,
@@ -65,55 +60,31 @@ pub unsafe fn sift_f2_exc_blocks_part_pred(
     ex: &[CVariantExcSummary],
     col: c_int,
 ) -> bool {
-    unsafe {
-        pg_result_out(rel.as_ptr(), false, |out| {
-            *out = sift_rs_f2_exc_blocks_part_pred(rel, Some(part), def, Some(pred), ex, col)?;
-            Ok(())
-        })
-    }
+    pg_try_out(rel, false, || unsafe { sift_rs_f2_exc_blocks_part_pred(rel, Some(part), def, Some(pred), ex, col) })
 }
 pub fn sift_f2_exc_has_wide_blob(rel: &HostRel, part: &SiftPart) -> bool {
-    unsafe {
-        pg_result_out(rel.as_ptr(), false, |out| {
-            *out = sift_rs_f2_exc_has_wide_blob(rel, &*part.as_ptr().cast())?;
-            Ok(())
-        })
-    }
+    pg_try_out(rel, false, || unsafe { sift_rs_f2_exc_has_wide_blob(rel, &*part.as_ptr().cast()) })
 }
 pub unsafe extern "C" fn sift_f2_pin_exc(
     rel: *mut HostRel,
     pin: *mut SiftF2PartPin,
     nexc: *mut c_int,
 ) -> *const CVariantExcSummary {
-    unsafe {
-        pg_result_out(rel, ptr::null(), |out| {
-            let ex = sift_rs_f2_pin_exc(&*rel, &mut *pin.cast())?;
-            *nexc = ex.len() as c_int;
-            *out = if ex.is_empty() { ptr::null() } else { ex.as_ptr() };
-            Ok(())
-        })
-    }
+    pg_try_out(unsafe { &*rel }, ptr::null(), || unsafe {
+        let ex = sift_rs_f2_pin_exc(&*rel, &mut *pin.cast())?;
+        *nexc = ex.len() as c_int;
+        Ok(if ex.is_empty() { ptr::null() } else { ex.as_ptr() })
+    })
 }
 pub fn sift_f2_pin_zones<'a>(
     rel: &HostRel,
     pin: &'a SiftF2PartPin,
     leaf: c_int,
 ) -> Option<&'a [crate::storage::abi::granule::CZone]> {
-    unsafe {
-        pg_result_out(rel.as_ptr(), None, |out| {
-            *out = sift_rs_f2_pin_zones(rel, &mut *pin.as_ptr().cast(), leaf)?;
-            Ok(())
-        })
-    }
+    pg_try_out(rel, None, || unsafe { sift_rs_f2_pin_zones(rel, &mut *pin.as_ptr().cast(), leaf) })
 }
 pub fn sift_f2_pin_point<'a>(rel: &HostRel, pin: &'a SiftF2PartPin) -> Option<&'a SiftPointDir> {
-    unsafe {
-        pg_result_out(rel.as_ptr(), ptr::null(), |out| {
-            *out = sift_rs_f2_pin_point(rel, &mut *pin.as_ptr().cast())?.map_or(ptr::null(), ptr::from_ref);
-            Ok(())
-        })
-        .as_ref()
-    }
+    pg_try_out(rel, None, || unsafe { sift_rs_f2_pin_point(rel, &mut *pin.as_ptr().cast()) })
 }
 pub unsafe extern "C" fn sift_f2_pin_range_zone(
     rel: *mut HostRel,
@@ -122,22 +93,12 @@ pub unsafe extern "C" fn sift_f2_pin_range_zone(
     col: c_int,
     type_oid: u32,
 ) -> *const CRangeZone {
-    unsafe {
-        pg_result_out(rel, ptr::null(), |out| {
-            *out = sift_rs_f2_pin_range_zone(&*rel, &mut *pin.cast(), g, col, type_oid)?
-                .map_or(ptr::null(), ptr::from_ref);
-            Ok(())
-        })
-    }
+    pg_try_out(unsafe { &*rel }, ptr::null(), || unsafe {
+        Ok(sift_rs_f2_pin_range_zone(&*rel, &mut *pin.cast(), g, col, type_oid)?.map_or(ptr::null(), ptr::from_ref))
+    })
 }
 pub fn sift_f2_pin_daymask<'a>(rel: &HostRel, pin: &'a SiftF2PartPin) -> Option<&'a SiftDaymask> {
-    unsafe {
-        pg_result_out(rel.as_ptr(), ptr::null(), |out| {
-            *out = sift_rs_f2_pin_daymask(rel, &mut *pin.as_ptr().cast())?.map_or(ptr::null(), ptr::from_ref);
-            Ok(())
-        })
-        .as_ref()
-    }
+    pg_try_out(rel, None, || unsafe { sift_rs_f2_pin_daymask(rel, &mut *pin.as_ptr().cast()) })
 }
 pub fn sift_part_decoded_size(rel: &HostRel, part: &SiftPart, sec: &CSecDirEntry) -> u64 {
     unsafe {

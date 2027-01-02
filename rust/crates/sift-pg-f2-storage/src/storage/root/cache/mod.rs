@@ -86,6 +86,28 @@ pub(crate) struct RootCacheState {
     pub(crate) meta_stamp: (u64, u32, u64, u32),
     pub(crate) meta_memo: HashMap<LocKey, PlanMetaEntry>,
 }
+pub(crate) fn lru_touch<T>(lru: &mut Vec<*mut T>, p: *mut T) {
+    if lru.last() == Some(&p) {
+        return;
+    }
+    if let Some(pos) = lru.iter().position(|&q| q == p) {
+        lru.remove(pos);
+    }
+    lru.push(p);
+}
+pub(crate) fn lru_unlink<K: Eq + core::hash::Hash, T>(
+    lru: &mut Vec<*mut T>,
+    by_loc: &mut HashMap<K, *mut T>,
+    key: K,
+    p: *mut T,
+) {
+    if let Some(pos) = lru.iter().position(|&q| q == p) {
+        lru.remove(pos);
+    }
+    if by_loc.get(&key).copied() == Some(p) {
+        by_loc.remove(&key);
+    }
+}
 impl RootCacheState {
     fn new() -> Self {
         Self {
@@ -99,21 +121,10 @@ impl RootCacheState {
         }
     }
     fn touch(&mut self, s: &CSiftPlanSnapshot) {
-        let p = ptr::from_ref(s).cast_mut();
-        if let Some(pos) = self.lru.iter().position(|&q| q == p) {
-            self.lru.remove(pos);
-        }
-        self.lru.push(p);
+        lru_touch(&mut self.lru, ptr::from_ref(s).cast_mut());
     }
     pub(crate) fn unlink(&mut self, s: &CSiftPlanSnapshot) {
-        let p = ptr::from_ref(s).cast_mut();
-        if let Some(pos) = self.lru.iter().position(|&q| q == p) {
-            self.lru.remove(pos);
-        }
-        let key = LocKey::of(s.locator);
-        if self.by_loc.get(&key).copied() == Some(p) {
-            self.by_loc.remove(&key);
-        }
+        lru_unlink(&mut self.lru, &mut self.by_loc, LocKey::of(s.locator), ptr::from_ref(s).cast_mut());
     }
 }
 sift_pg_base::pg_backend_local! {

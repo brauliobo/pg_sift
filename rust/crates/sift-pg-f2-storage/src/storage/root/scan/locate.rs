@@ -29,7 +29,7 @@ impl LocateLocKey {
         Self(l.spc_oid, l.db_oid, l.rel_number)
     }
 }
-use crate::storage::root::cache::{CacheEntry, victim};
+use crate::storage::root::cache::{CacheEntry, lru_touch, lru_unlink, victim};
 pub(crate) use sift_pg_table::types::{SlabAddresses, SlabEnv, TidIndex};
 fn free_cached_index(ix: &mut TidIndex) {
     unsafe {
@@ -63,24 +63,10 @@ impl TidCache {
         forgot
     }
     fn touch(&mut self, ix: &TidIndex) {
-        let p = ptr::from_ref(ix).cast_mut();
-        if self.lru.last() == Some(&p) {
-            return;
-        }
-        if let Some(pos) = self.lru.iter().position(|&x| x == p) {
-            self.lru.remove(pos);
-        }
-        self.lru.push(p);
+        lru_touch(&mut self.lru, ptr::from_ref(ix).cast_mut());
     }
     fn remove_entry(&mut self, ix: &mut TidIndex) {
-        let p = ptr::from_mut(ix);
-        if let Some(pos) = self.lru.iter().position(|&x| x == p) {
-            self.lru.remove(pos);
-        }
-        let key = LocateLocKey::of(ix.locator);
-        if self.by_loc.get(&key).copied() == Some(p) {
-            self.by_loc.remove(&key);
-        }
+        lru_unlink(&mut self.lru, &mut self.by_loc, LocateLocKey::of(ix.locator), ptr::from_mut(ix));
     }
 }
 fn evict_index(ix: &mut TidIndex) {

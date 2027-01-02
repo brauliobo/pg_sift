@@ -172,6 +172,14 @@ pub(super) fn connect_build_journal(heap: &HostRel, index: &HostRel) -> Result<b
         Ok(c.has_origin)
     }
 }
+pub(super) fn accum_part_stats(stats: &mut CPlanPartStats, nparts: u32, l0_count: u16, l1: u64, has_tail: bool) {
+    let uncomp = u64::from(l0_count) + l1;
+    stats.nparts += u64::from(nparts);
+    stats.uncompacted += uncomp.min(u64::from(nparts));
+    if has_tail {
+        stats.tails += 1;
+    }
+}
 pub(super) fn cost_count_parts<'a>(
     cx: sift_pg_base::pg::McxtRef<'a>,
     rel: &HostRel,
@@ -193,17 +201,12 @@ pub(super) fn cost_count_parts<'a>(
                 } else {
                     0
                 };
-                let uncomp = u64::from(e.l0_count) + l1;
-                fallback_stats.nparts += u64::from(e.nparts);
-                fallback_stats.uncompacted += uncomp.min(u64::from(e.nparts));
                 let has_tail = if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
                     e.pend_del_blk != sift_abi::pg::INVALID_BLOCK_NUMBER
                 } else {
                     e.l0_slab_blk != sift_abi::pg::INVALID_BLOCK_NUMBER
                 };
-                if has_tail {
-                    fallback_stats.tails += 1;
-                }
+                accum_part_stats(fallback_stats, e.nparts, e.l0_count, l1, has_tail);
                 Ok(false)
             });
             free_opt(walk.inl);

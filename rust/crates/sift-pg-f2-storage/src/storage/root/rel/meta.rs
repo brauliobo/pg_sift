@@ -192,7 +192,7 @@ pub fn sift_col_meta_maybe_upgrade_24(rel: Option<&HostRel>) {
         unsafe { pg_rs_call(open.as_ptr(), |eb| run_ffi(eb, || maybe_upgrade_24(open))) };
     }
 }
-pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
+pub extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
     if event == XACT_EVENT_PRE_COMMIT {
         let items = PENDING_SEALS.with(|c| core::mem::take(&mut c.borrow_mut().0));
         if !items.is_empty() {

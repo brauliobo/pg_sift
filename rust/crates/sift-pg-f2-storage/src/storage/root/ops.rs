@@ -82,7 +82,7 @@ unsafe extern "C" {
     fn sift_f2_index_choices(fcinfo: *mut sift_abi::HostCallInfo) -> usize;
     static sift_f2_journal_ops: c_void;
 }
-unsafe extern "C" fn f2_flush_held() {
+extern "C" fn f2_flush_held() {
     unsafe {
         sift_stage_flush_all();
         sift_f2_journal_flush();

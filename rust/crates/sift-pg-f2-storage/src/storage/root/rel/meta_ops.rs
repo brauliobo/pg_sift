@@ -26,23 +26,25 @@ impl Drop for StructReadEndGuard {
         struct_read_end_inner(&self.0);
     }
 }
+fn with_meta_page<T>(
+    rel: &HostRel,
+    f: impl FnOnce(&crate::manifest::page::Page) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    let loc = rel.locator();
+    let mut read = CSiftStructRead::default();
+    struct_read_push_inner(rel, &mut read, true)?;
+    let g = StructReadEndGuard(read);
+    let page = unsafe { sift_f2_pg_buf_page(g.0.meta) };
+    let out = f(page)?;
+    sift_col_meta_plan_put_page(loc, page);
+    Ok(out)
+}
 pub(crate) fn read_meta_inner(rel: &HostRel) -> Result<SiftColMetaPageData, SiftError> {
-    unsafe {
-        let mut copy = SiftColMetaPageData::default();
-        let loc = rel.locator();
-        if sift_col_meta_plan_get_meta(loc, &mut copy) {
-            return Ok(copy);
-        }
-        let mut read = CSiftStructRead::default();
-        struct_read_push_inner(rel, &mut read, true)?;
-        let g = StructReadEndGuard(read);
-        {
-            let pg = sift_f2_pg_buf_page(g.0.meta);
-            copy = pg.index_meta().clone();
-            sift_col_meta_plan_put_page(loc, pg);
-        }
-        Ok(copy)
+    let mut copy = SiftColMetaPageData::default();
+    if sift_col_meta_plan_get_meta(rel.locator(), &mut copy) {
+        return Ok(copy);
     }
+    with_meta_page(rel, |pg| Ok(pg.index_meta().clone()))
 }
 pub(crate) fn read_meta_now_inner(rel: &HostRel, out: &mut SiftColMetaPageData) -> Result<bool, SiftError> {
     unsafe {
@@ -75,19 +77,10 @@ pub(crate) fn read_meta_inline_inner<'a>(
     rel: &HostRel,
     cx: sift_pg_base::pg::McxtRef<'a>,
 ) -> Result<(SiftColMetaPageData, Option<sift_pg_base::pg::PgSlice<'a, CSiftPartitionEntry>>), SiftError> {
-    unsafe {
-        let loc = rel.locator();
-        if let Some(hit) = sift_col_meta_plan_get_inline(loc, cx)? {
-            return Ok(hit);
-        }
-        let mut read = CSiftStructRead::default();
-        struct_read_push_inner(rel, &mut read, true)?;
-        let g = StructReadEndGuard(read);
-        let page = sift_f2_pg_buf_page(g.0.meta);
-        let entries = copy_inline_inner(page, cx)?;
-        sift_col_meta_plan_put_page(loc, page);
-        Ok((page.index_meta().clone(), entries))
+    if let Some(hit) = sift_col_meta_plan_get_inline(rel.locator(), cx)? {
+        return Ok(hit);
     }
+    with_meta_page(rel, |page| Ok((page.index_meta().clone(), copy_inline_inner(page, cx)?)))
 }
 pub unsafe extern "C" fn sift_col_meta_read(rel: *mut HostRel) -> SiftColMetaPageData {
     pg_call_res(unsafe { rel.as_ref() }, || read_meta_inner(unsafe { &*rel }))

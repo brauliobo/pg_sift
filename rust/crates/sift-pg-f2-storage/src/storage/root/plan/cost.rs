@@ -89,17 +89,12 @@ fn cost_part_count(rel: &HostRel, loc: CRelFileLocator, version: u64) -> Result<
                     } else {
                         0
                     };
-                    let uncomp = u64::from(e.l0_count) + l1;
-                    ps.nparts += u64::from(e.nparts);
-                    ps.uncompacted += uncomp.min(u64::from(e.nparts));
                     let has_tail = if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
                         partentry_disk_tail_blk(e) != INVALID_BLOCK_NUMBER
                     } else {
                         e.l0_slab_blk != INVALID_BLOCK_NUMBER
                     };
-                    if has_tail {
-                        ps.tails += 1;
-                    }
+                    super::prims::accum_part_stats(&mut ps, e.nparts, e.l0_count, l1, has_tail);
                 }
             }
         }

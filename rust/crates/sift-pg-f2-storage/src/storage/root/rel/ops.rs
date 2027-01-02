@@ -36,7 +36,7 @@ pub unsafe extern "C" fn sift_f2_init_rel(
 ) {
     unsafe { pg_rs_call(index, |eb| sift_f2s3_relops_init_rel_try(index, r, names, eb)) };
 }
-pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
+pub extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
     unsafe {
         let items = PENDING_HASHES.with(|c| {
             let mut v = c.borrow_mut();
@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
         }
     }
 }
-pub unsafe extern "C" fn sift_f2s3_relops_subxact_cb_rs(event: c_int, my_subid: u32, parent_subid: u32) {
+pub extern "C" fn sift_f2s3_relops_subxact_cb_rs(event: c_int, my_subid: u32, parent_subid: u32) {
     if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
         return;
     }
