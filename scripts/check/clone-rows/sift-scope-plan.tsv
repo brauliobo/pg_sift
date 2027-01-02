@@ -96,7 +96,6 @@
 8	fn	i64_fits_type
 6	fn	map_val_type_ok
 1	fn	may_raise
-7	fn	pg_ymd_to_days
 7	fn	rel_sjs_isolated
 3	fn	scope_word_type
 9	struct	CScopeDimFilter

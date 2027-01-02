@@ -59,7 +59,6 @@
 12	fn	arith_f64
 12	fn	arith_i64
 6	fn	bytes
-9	fn	civil_from_days
 6	fn	cmp_ord
 6	fn	concat_strict_valid
 5	fn	count_active

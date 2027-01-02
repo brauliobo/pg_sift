@@ -82,7 +82,7 @@
 1	const	SIFT_VEC_LEN
 3	fn	align
 3	fn	bit_test
-5	fn	days_from_civil
+7	fn	civil_from_days
 7	fn	fmix32
 20	fn	from_u32
 4	fn	has_tid

@@ -1,2 +1,3 @@
 9088
 +5	a subquery plan with append relations is planned for each of its places, and CTEs are told apart by plan id
+9069

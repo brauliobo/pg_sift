@@ -335,7 +335,6 @@
 7	fn	split_heap_mask
 30	fn	unnest_any_parents_based
 9	fn	zone_all_float
-7	struct	CMapPreaggCubeStats
 14	struct	CSiftAggTotalsCol
 5	struct	CSiftCardPartition
 17	struct	CSiftColPlanSynopsisCol

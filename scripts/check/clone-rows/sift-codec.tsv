@@ -5,8 +5,7 @@
 1	const	FSST_MAX_SYMBOLS
 1	const	FSST_SLACK
 1	const	FSST_SYMBOL_BYTES
-13	fn	alp_f4
-13	fn	alp_f8
+4	fn	alp_f8
 8	fn	alp_keys_f4
 9	fn	colz_decompress
 6	fn	decode

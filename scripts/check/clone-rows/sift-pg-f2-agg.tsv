@@ -106,6 +106,7 @@
 20	fn	merge_dist
 7	fn	mix64
 7	fn	mix64
+8	fn	pag_date_month
 10	fn	pag_month_first_day
 4	fn	part_has_time
 3	fn	pdel_may_hit

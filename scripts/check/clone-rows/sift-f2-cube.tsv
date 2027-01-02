@@ -79,9 +79,7 @@
 10	struct	SiftScopeOptStreamStatsC
 8	struct	SiftScopePartContribBlobHdrC
 8	struct	SiftScopePartContribBoundsC
-6	struct	SiftScopePartContribEntryC
 5	struct	SiftScopePartContribHdrC
-6	struct	SiftScopeSpanC
 5	struct	SiftScopeTopKDescC
 6	struct	SiftScopeTopKEntryWideC
 5	struct	SiftScopeTrailerC

@@ -121,7 +121,6 @@
 1	fn	meet
 5	fn	negate_cmp_op
 13	fn	pack_rows_i64_key
-8	fn	pg_day_to_ymd
 8	fn	reserve_slot
 3	fn	topn_int_order_type
 9	fn	tseries_window_mask

@@ -133,10 +133,8 @@
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
 16	fn	assemble_raw_cube_section
-11	fn	civil_from_days
 9	fn	compress_bound
 3	fn	cube_dims_subset
-9	fn	days_from_civil
 3	fn	decode
 3	fn	decode
 5	fn	decode
@@ -196,7 +194,6 @@
 11	struct	PointCol
 5	struct	PointHdr
 9	struct	SiftAuxBudget
-7	struct	SiftColStatsHdr
 5	struct	SiftF2Census
 5	struct	SiftF2Choices
 7	struct	SiftF2Codecs
