@@ -146,8 +146,7 @@ SiftStatus sift_ca_join(bool *flag0, bool *flag1, bool *flag2, bool *flag3, bool
 			 void **arg2, void **arg3, void **arg4, void **arg5, void **arg6, int32 *index0, int32 *index1,
 			 uint32 *oid0, uint32 *oid1, uint32 *oid2, uint32 *oid3, uint32 *oid4, SiftErrBuf *err)
 {
-	SiftStatus status;
-	SIFT_HOST_TRY(err, status) {
+	SIFT_LEAF_TRY(
 		const Plan *p = (const Plan *)(*arg0);
 		((*arg0) = NULL, (*arg1) = NULL,
 		 (*arg2) = IsA(p, Result) ? (void *)((const Result *)p)->resconstantqual
@@ -244,9 +243,8 @@ SiftStatus sift_ca_join(bool *flag0, bool *flag1, bool *flag2, bool *flag3, bool
 					((const CustomScan *)p)->methods->CustomName &&
 					strcmp(((const CustomScan *)p)->methods->CustomName, "Sift Two-Level Aggregate") == 0,
 		 (*flag4) = IsA(p, CustomScan) && ((const CustomScan *)p)->methods == &sift_agg_first_plan_methods);
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 static SiftStatus ca_order_columns(void **cols, void **ops, int32 *count, AttrNumber *keys, Oid *operators, int n) {
 	*cols = keys;

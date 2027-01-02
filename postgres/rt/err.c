@@ -264,14 +264,9 @@ SysScanDesc sift_host_oid_scan_begin(Oid relid, Oid idxid, AttrNumber attnum, Oi
 }
 bool sift_host_interrupt_pending(void) { return InterruptPending != 0; }
 SiftStatus sift_host_check_interrupts(SiftErrBuf *err) {
-	SiftStatus	st;
 	if (likely(!InterruptPending))
 		return SIFT_STATUS_OK;
-	SIFT_HOST_TRY(err, st) {
-		CHECK_FOR_INTERRUPTS();
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(CHECK_FOR_INTERRUPTS(););
 }
 static bool host_alloc_check_limits(const SiftMemTracker *t, size_t bytes, bool is_realloc, SiftErrBuf *err) {
 	if (bytes > MaxAllocSize) {

@@ -414,7 +414,6 @@ static bool ap_mut_fields(Node *node, ApTreeBuf *tb) {
 }
 SiftStatus sift_ap_mutate_expr_buffer(Node *node, uint64 *buffer, size_t capacity, bool apply, uint64 *out, SiftErrBuf *err) {
 	ApTreeBuf tb = {buffer, 0, capacity, apply};
-	SiftStatus st;
 	if (!apply && (node == NULL || IsA(node, Var) || IsA(node, Const) || IsA(node, Param))) {
 		*out = 0;
 		return SIFT_STATUS_OK;
@@ -423,14 +422,13 @@ SiftStatus sift_ap_mutate_expr_buffer(Node *node, uint64 *buffer, size_t capacit
 		*out = tb.n;
 		return SIFT_STATUS_OK;
 	}
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY(
 		Node *result = expression_tree_mutator(node, ap_mut_buf_cb, &tb);
 		if (!apply && result != node && result != NULL)
 			pfree(result);
 		*out = apply ? SIFT_U64_PTR(result) : tb.n;
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 /* `sift_ap_walk_expr_children` lives in `postgres/ast/alloc_fast.c`. */
 extern bool sift_ap_walk_expr_fast(Node *node, bool (*cb) (Node *, void *), void *ctx, bool *out);

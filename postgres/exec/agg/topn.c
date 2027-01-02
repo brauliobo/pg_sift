@@ -186,17 +186,15 @@ static bool tgv_expr_nn(PlannerInfo *sub, Node *e)
 }
 SiftStatus sift_two_pg_strip(Node *arg0, void **arg1, SiftErrBuf *err) { SIFT_LEAF_TRY((*arg1) = two_strip_nulling_m((Node *)arg0, NULL)); }
 SiftStatus sift_two_pg_placeholder(bool *flag0, bool *flag1, Node *arg0, SiftErrBuf *err) {
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY(
 		{
 			(*flag0) = two_has_phv_w((Node *)arg0, NULL);
 			(*flag1) = !contain_agg_clause((Node *)arg0) && !contain_subplans((Node *)arg0) &&
 					   !agg_node_has_exec_param((Node *)arg0) && !contain_volatile_functions((Node *)arg0) &&
 					   !contain_window_function((Node *)arg0);
 		}
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 SiftStatus sift_two_pg_independent(bool *flag0, Node *arg0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(*flag0) = !two_has_phv_w((Node *)arg0, NULL) && agg_node_alone((Node *)arg0) &&

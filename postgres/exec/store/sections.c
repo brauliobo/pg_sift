@@ -128,8 +128,7 @@ SiftStatus f2e_diagnostic_open(FunctionCallInfo fcinfo, Oid indexoid, SiftErrCtx
 	return status;
 }
 SiftStatus f2e_open(FunctionCallInfo fcinfo, int mode, Relation *index, BlockNumber *blocks, SiftErrBuf *err) {
-	SiftStatus status;
-	SIFT_HOST_TRY(err, status) {
+	SIFT_LEAF_TRY(
 		Oid rid = PG_GETARG_OID(0);
 		if (mode == 3 && (get_rel_relkind(rid) != RELKIND_INDEX || sift_am_oid_is_derived(get_rel_relam(rid)))) {
 			sift_inspect_expect(rid, NULL, NULL);
@@ -140,9 +139,8 @@ SiftStatus f2e_open(FunctionCallInfo fcinfo, int mode, Relation *index, BlockNum
 		} else
 			*index = mt_open_f2(rid, AccessShareLock, mode == 2);
 		*blocks = *index ? RelationGetNumberOfBlocks(*index) : 0;
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 void f2e_close(Relation rel, bool is_index, SiftErrCtx *ctx) {
 	if (is_index)

@@ -522,8 +522,7 @@ SiftStatus sift_fuse_derived(const FuseCtx *cx, const void **out_p, int64 *out_i
 		out_i[0] = n;
 	); }
 SiftStatus sift_fuse_paths(const FuseCtx *cx, const void **out_p, int64 *out_i, bool *out_b, SiftErrBuf *err) {
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY(
 		const SiftAggSpec *s = cx->spec;
 		const int si = (int)out_i[0];
 		const SiftStoreOps *ops =
@@ -558,9 +557,8 @@ SiftStatus sift_fuse_paths(const FuseCtx *cx, const void **out_p, int64 *out_i, 
 		bms_free(f8b);
 		bms_free(exb);
 		SIFT_OUT4(out_b, not_cheap, has_f8, f8_ok, ex_ok);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 SiftStatus sift_fuse_unconditional(const FuseCtx *cx, bool *out_b, uint32 *out_u, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		EState *es = cx->arm ? cx->arm->state : cx->estate;

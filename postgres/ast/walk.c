@@ -703,7 +703,6 @@ static inline Datum pgexpr_input(const SiftVec *v, uint16 r, Oid typid, int scal
 }
 SiftStatus sift_pgexpr_eval_mask(SiftAggPgExpr *x, const SiftVec *const *inputs, MemoryContext result, const uint64 *mask, int first, int nw, SiftErrBuf *err)
 {
-	SiftStatus	st;
 	ExprContext *ec = x->econtext;
 	TupleTableSlot *slot = x->slot;
 	MemoryContext caller = CurrentMemoryContext;
@@ -711,7 +710,7 @@ SiftStatus sift_pgexpr_eval_mask(SiftAggPgExpr *x, const SiftVec *const *inputs,
 	int			nin = x->nin;
 	bool		byval = x->eval_byval;
 	int16		typlen = x->eval_typlen;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY(
 		ExecClearTuple(slot);
 		ExecStoreVirtualTuple(slot);
 		MemoryContextSwitchTo(per_tuple);
@@ -733,7 +732,6 @@ SiftStatus sift_pgexpr_eval_mask(SiftAggPgExpr *x, const SiftVec *const *inputs,
 			}
 		}
 		MemoryContextSwitchTo(caller);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }

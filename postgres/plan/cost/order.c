@@ -106,8 +106,7 @@ typedef struct RootCompareTypes {
 	bool matches;
 } RootCompareTypes;
 SiftStatus f2r_compare_types(PlannerInfo *root, RelOptInfo *r, const IndexPath *ip, RestrictInfo *ri, int i, RootCompareTypes *out, SiftErrBuf *err) {
-	SiftStatus status;
-	SIFT_HOST_TRY(err, status) {
+	SIFT_LEAF_TRY(
 		const RowCompareExpr *rc = (const RowCompareExpr *) ri->clause;
 		int					  st;
 		const Node			 *lf = sift_strip_relabel_const(list_nth(rc->largs, i)),
@@ -124,9 +123,8 @@ SiftStatus f2r_compare_types(PlannerInfo *root, RelOptInfo *r, const IndexPath *
 			get_op_opfamily_properties(opno, fam, false, &st, &lo, &ro);
 			out->matches = OidIsValid(get_opfamily_proc(fam, lo, ro, 1));
 		}
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 SiftStatus f2r_compare_path(PlannerInfo *root, const IndexPath *ip, RestrictInfo *ri, int count, IndexPath **out, SiftErrBuf *err)
 {

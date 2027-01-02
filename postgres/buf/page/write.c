@@ -445,8 +445,7 @@ SiftStatus f2e_bulk_begin(IndexVacuumInfo *info, Relation *irel, Relation *heapr
 	return status;
 }
 SiftStatus f2e_bulk_witness(Relation rel, Relation heap, bool *hearing, bool *valid, Oid *trigger, TransactionId *witness, SiftErrBuf *err) {
-	SiftStatus status;
-	SIFT_HOST_TRY(err, status) {
+	SIFT_LEAF_TRY(
 		List *own = sift_col_hear_find(rel, true);
 		Hear h[2];
 		sift_col_hear_read(RelationGetRelid(heap), rel, own, h);
@@ -457,9 +456,8 @@ SiftStatus f2e_bulk_witness(Relation rel, Relation heap, bool *hearing, bool *va
 			*witness = h[0].witness;
 		}
 		list_free_deep(own);
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 SiftStatus f2e_bulk_validate(Relation rel, bool *replaced, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		sift_f2_trace_step(1, 0);
@@ -630,23 +628,13 @@ SiftStatus sift_f2_pg_vac_delay_point_try(SiftErrBuf *err);
 SiftStatus sift_f2_pg_meta_manifest_version_try(Relation rel, uint64 *ver_out, SiftErrBuf *err);
 bool sift_f2_pg_maint_step_budget_spent(void);
 SiftStatus sift_f2_pg_mf_read_parts_try(Relation rel, const SiftPartitionEntry *e, SiftPartDesc **out, int *np_out, SiftErrBuf *err) {
-	SiftStatus	st;
 	*out = NULL;
 	*np_out = 0;
-	SIFT_HOST_TRY(err, st) {
-		*out = sift_manifest_read_parts(rel, e, np_out);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(*out = sift_manifest_read_parts(rel, e, np_out););
 }
 SiftStatus sift_f2_pg_mf_read_range_try(Relation rel, const uint8 *lo, const uint8 *hi, SiftManifestRead *out, SiftErrBuf *err) {
-	SiftStatus	st;
 	memset(out, 0, sizeof(*out));
-	SIFT_HOST_TRY(err, st) {
-		*out = sift_manifest_read_range(rel, lo, hi);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(*out = sift_manifest_read_range(rel, lo, hi););
 }
 SiftStatus sift_f2_pg_mf_commit_update_try(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartDesc *update, const SiftPartDesc *expect, int nupdate, const SiftExtent *release, int nrelease, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(
@@ -664,13 +652,8 @@ SiftStatus sift_f2_pg_mf_commit_update_try(Relation rel, uint64 part_id, const u
 SiftStatus sift_f2_pg_horizon_vac_begin_try(Relation rel, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_horizon_vacuum_read_begin(rel)); }
 SiftStatus sift_f2_pg_vac_delay_point_try(SiftErrBuf *err) { SIFT_LEAF_TRY(sift_vacuum_delay_point()); }
 SiftStatus sift_f2_pg_meta_manifest_version_try(Relation rel, uint64 *ver_out, SiftErrBuf *err) {
-	SiftStatus	st;
 	*ver_out = 0;
-	SIFT_HOST_TRY(err, st) {
-		*ver_out = sift_col_meta_read(rel).manifest_version;
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(*ver_out = sift_col_meta_read(rel).manifest_version;);
 }
 bool sift_f2_pg_maint_step_budget_spent(void) { return sift_maint_step_spent(sift_f2_step_budget()); }
 SiftStatus sift_f2_pg_xform_read_root_try(Relation rel, SiftTransformRootView *rv_out, bool *ok_out, SiftErrBuf *err) { SIFT_LEAF_TRY(*ok_out = sift_transform_read_root(rel, rv_out)); }

@@ -44,7 +44,6 @@ ap_deep_mut_cb(Node *n, ApDeepMut *m)
 SiftStatus
 sift_ap_deep_mutate(Node *node, bool is_query, int flags, uint32 (*callback) (Node *, void *, Node **), void *context, Node **out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 	ApDeepMut	m = {callback, context, false};
 
 	if (node == NULL)
@@ -52,13 +51,11 @@ sift_ap_deep_mutate(Node *node, bool is_query, int flags, uint32 (*callback) (No
 		*out = NULL;
 		return SIFT_STATUS_OK;
 	}
-	SIFT_HOST_TRY(err, st)
-	{
+	SIFT_LEAF_TRY(
 		*out = is_query ? (Node *) query_tree_mutator((Query *) node, ap_deep_mut_cb, &m, flags)
 			: ap_deep_mut_cb(node, &m);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 
 static inline bool
@@ -266,16 +263,10 @@ ap_expr_info_fast(const Node *node, ApExpressionInfo *out)
 SiftStatus
 sift_ap_expression_info(const Node *node, ApExpressionInfo *out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 
 	if (ap_expr_info_fast(node, out))
 		return SIFT_STATUS_OK;
-	SIFT_HOST_TRY(err, st)
-	{
-		*out = (ApExpressionInfo) {exprType(node), exprCollation(node), exprInputCollation(node), exprTypmod(node)};
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(*out = (ApExpressionInfo) {exprType(node), exprCollation(node), exprInputCollation(node), exprTypmod(node)};);
 }
 
 typedef struct ApProcCache
@@ -288,7 +279,6 @@ static ApProcCache ap_proc_cache[256];
 SiftStatus
 sift_ap_lookup_procedure(uint64 oid, ApProcedure *out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 	Oid			fn = (Oid) oid;
 
 	if (fn == InvalidOid && sift_catalog_state != SIFT_CATALOG_UNKNOWN)
@@ -306,8 +296,7 @@ sift_ap_lookup_procedure(uint64 oid, ApProcedure *out, SiftErrBuf *err)
 			return SIFT_STATUS_OK;
 		}
 	}
-	SIFT_HOST_TRY(err, st)
-	{
+	SIFT_LEAF_TRY(
 		HeapTuple	tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(oid));
 		Form_pg_proc pf = HeapTupleIsValid(tp) ? (Form_pg_proc) GETSTRUCT(tp) : NULL;
 
@@ -323,9 +312,8 @@ sift_ap_lookup_procedure(uint64 oid, ApProcedure *out, SiftErrBuf *err)
 			ap_proc_cache[fn & 255].val = *out;
 			ap_proc_cache[fn & 255].oid = fn;
 		}
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 
 ApStoreFeatures
@@ -556,69 +544,60 @@ ast_record_single_node_psafe(const Node *node)
 SiftStatus
 sift_ap_ast_leader_only(Node *n, uint64 *out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 
 	if (ast_single_node_psafe(n))
 	{
 		*out = 0;
 		return SIFT_STATUS_OK;
 	}
-	SIFT_HOST_TRY(err, st)
-	{
+	SIFT_LEAF_TRY(
 		bool		bad = check_functions_in_node(n, ap_leader_only_fn_fast, NULL);
 
 		*out = (uint64) bad;
 		if (!bad)
 			ast_record_single_node_psafe(n);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 
 extern SiftStatus sift_ast_volatile(Node *node, uint64 *out, SiftErrBuf *err);
 SiftStatus
 sift_ast_volatile(Node *node, uint64 *out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 
 	if (ast_known_fn_prop(node, AST_FN_NONVOL, 0))
 	{
 		*out = 0;
 		return SIFT_STATUS_OK;
 	}
-	SIFT_HOST_TRY(err, st)
-	{
+	SIFT_LEAF_TRY(
 		bool		vol = contain_volatile_functions(node);
 
 		*out = vol;
 		if (!vol)
 			ast_record_fn_prop_tree(node, AST_FN_NONVOL, 0);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 
 extern SiftStatus sift_ast_mutable(Node *node, uint64 *out, SiftErrBuf *err);
 SiftStatus
 sift_ast_mutable(Node *node, uint64 *out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 
 	if (ast_known_fn_prop(node, AST_FN_IMM, 0))
 	{
 		*out = 0;
 		return SIFT_STATUS_OK;
 	}
-	SIFT_HOST_TRY(err, st)
-	{
+	SIFT_LEAF_TRY(
 		bool		mut = contain_mutable_functions(node);
 
 		*out = mut;
 		if (!mut)
 			ast_record_fn_prop_tree(node, AST_FN_IMM, 0);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 
 typedef struct IleTypeCache

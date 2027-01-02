@@ -543,8 +543,7 @@ du_op_del(uint32 op, WriteDeletes *r) {
 
 SiftStatus
 sift_pg_f2_du_op_vis(WriteDeletes *r, SiftErrBuf *err) {
-	SiftStatus	st;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY(
 		int32		k = r->kind;
 		if (k == 0 || k == 1)
 			r->value = k == 0 ? DU_C(SiftDvOps, r->relation)->fxid(DU_C(SiftDvOps, r->relation)->ctx, r->oid).value : (uint64) DU_C(SiftDvOps, r->relation)->committed(DU_C(SiftDvOps, r->relation)->ctx, r->oid);
@@ -554,9 +553,8 @@ sift_pg_f2_du_op_vis(WriteDeletes *r, SiftErrBuf *err) {
 			CheckForSerializableConflictOut((Relation) r->relation, r->oid, (Snapshot) r->snapshot);
 		else if (k == 13)
 			r->snapshot = (void *) AllocSetContextCreateInternal((MemoryContext) r->relation, DU_C(char, r->page), ALLOCSET_SMALL_SIZES);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 
 #define DU_OP_WRAP(fn, params, call) \

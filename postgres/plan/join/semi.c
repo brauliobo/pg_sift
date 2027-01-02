@@ -946,19 +946,13 @@ ap_read_join_catalog(uint64 *out)
 SiftStatus
 sift_ap_join_catalog(uint64 *out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 
 	if (sift_catalog_state != SIFT_CATALOG_UNKNOWN)
 	{
 		ap_read_join_catalog(out);
 		return SIFT_STATUS_OK;
 	}
-	SIFT_HOST_TRY(err, st)
-	{
-		ap_read_join_catalog(out);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(ap_read_join_catalog(out););
 }
 AP_PG_CALL(sift_ap_star_build, (ApStarBuild *a, SiftErrBuf *err), ap_e_s1_gen(a))
 AP_PG_CALL(sift_ap_star_exec, (ApStarExec *a, SiftErrBuf *err), ap_e_s1_exec(a))

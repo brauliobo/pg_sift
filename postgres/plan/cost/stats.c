@@ -213,10 +213,7 @@ SiftStatus sift_ap_type_byval(Oid oid, uint64 *out, SiftErrBuf *err) {
 			return SIFT_STATUS_OK;
 		}
 	}
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st) { *out = get_typbyval(oid); }
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(*out = get_typbyval(oid););
 }
 SiftStatus sift_ap_equal_image(Oid oid, uint64 *out, SiftErrBuf *err) {
 	SiftStatus st;
@@ -287,7 +284,6 @@ static ApOpCache ap_op_cache[256];
 SiftStatus
 sift_ap_operator_info(uint64 oid, ApOperatorInfo *out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 	Oid			op = (Oid) oid;
 
 	if (op == InvalidOid)
@@ -312,8 +308,7 @@ sift_ap_operator_info(uint64 oid, ApOperatorInfo *out, SiftErrBuf *err)
 			}
 		}
 	}
-	SIFT_HOST_TRY(err, st)
-	{
+	SIFT_LEAF_TRY(
 		HeapTuple	t = SearchSysCache1(OPEROID, ObjectIdGetDatum(oid));
 		Form_pg_operator o;
 		HeapTuple	proc;
@@ -341,9 +336,8 @@ sift_ap_operator_info(uint64 oid, ApOperatorInfo *out, SiftErrBuf *err)
 		}
 		ReleaseSysCache(proc);
 		ReleaseSysCache(t);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 AP_PG_CALL(sift_ap_function_info, (uint64 oid, ApFunctionInfo *out, SiftErrBuf *err),
 	*out = (ApFunctionInfo) {0};

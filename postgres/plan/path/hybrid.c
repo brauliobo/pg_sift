@@ -701,7 +701,6 @@ AP_PG_CALL(sift_ap_scope_catalog, (ApScopeCatalog *a, SiftErrBuf *err), ap_d_sco
 SiftStatus
 sift_ap_star_plan(ApStarPlan *a, SiftErrBuf *err)
 {
-	SiftStatus	st;
 	uint64		sub = a->action;
 
 	if (sub == 4 ||
@@ -712,11 +711,7 @@ sift_ap_star_plan(ApStarPlan *a, SiftErrBuf *err)
 		ap_d_s1_plan(a);
 		return SIFT_STATUS_OK;
 	}
-	SIFT_HOST_TRY(err, st) {
-		ap_d_s1_plan(a);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(ap_d_s1_plan(a););
 }
 AP_PG_CALL(sift_ap_replan, (void *raw, void *sql, void *types, int ntypes, void *params, void **out, SiftErrBuf *err),
 		   *out = ap_replan(raw, sql, types, ntypes, params))

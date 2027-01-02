@@ -1,13 +1,8 @@
 #include "postgres/ffi.h"
 
 SiftStatus sift_host_buffile_create_temp(bool inter_xact, HostBufFile **out, SiftErrBuf *err) {
-	SiftStatus	st;
 	*out = NULL;
-	SIFT_HOST_TRY(err, st) {
-		*out = (HostBufFile *) BufFileCreateTemp(inter_xact);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(*out = (HostBufFile *) BufFileCreateTemp(inter_xact););
 }
 SiftStatus sift_host_buffile_write(HostBufFile *f, const uint8_t *data, size_t len, SiftErrBuf *err)
 {

@@ -56,7 +56,6 @@ sift_ap_make_or_copy(uint64 kind, const void *src, void **out, SiftErrBuf *err)
 		T_ProjectionPath, T_PathTarget, T_SetOperationStmt, T_CaseTestExpr,
 		T_CoerceViaIO, T_PlannerInfo, T_RelabelType, T_RestrictInfo, T_GroupingFunc, T_PlannerGlobal, T_JoinDomain, T_AggState
 	};
-	SiftStatus	st;
 	uint32		k = (uint32) kind;
 
 	if (k > 0 && k < lengthof(sz))
@@ -78,8 +77,7 @@ sift_ap_make_or_copy(uint64 kind, const void *src, void **out, SiftErrBuf *err)
 		*out = NULL;
 		return SIFT_STATUS_OK;
 	}
-	SIFT_HOST_TRY(err, st)
-	{
+	SIFT_LEAF_TRY(
 		if (k == 0 || k >= lengthof(sz))
 			*out = copyObjectImpl(src);
 		else if (src != NULL)
@@ -91,16 +89,14 @@ sift_ap_make_or_copy(uint64 kind, const void *src, void **out, SiftErrBuf *err)
 			((Node *) dst)->type = tg[k];
 			*out = dst;
 		}
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 
 
 SiftStatus
 sift_ap_copy_tail(List *list, int64 index, List **out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 	int			nskip = (int) index;
 
 	if (list == NIL || nskip >= list->length)
@@ -121,12 +117,7 @@ sift_ap_copy_tail(List *list, int64 index, List **out, SiftErrBuf *err)
 			return SIFT_STATUS_OK;
 		}
 	}
-	SIFT_HOST_TRY(err, st)
-	{
-		*out = list_copy_tail(list, (int) index);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(*out = list_copy_tail(list, (int) index););
 }
 
 SiftStatus
@@ -149,7 +140,6 @@ sift_ap_truncate(List *list, int64 index, List **out, SiftErrBuf *err)
 SiftStatus
 sift_ap_ast_ands_implicit(Node *n, void **out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 
 	if (n == NULL)
 	{
@@ -167,12 +157,7 @@ sift_ap_ast_ands_implicit(Node *n, void **out, SiftErrBuf *err)
 			return SIFT_STATUS_OK;
 		}
 	}
-	SIFT_HOST_TRY(err, st)
-	{
-		*out = (void *) make_ands_implicit((Expr *) n);
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	SIFT_LEAF_TRY(*out = (void *) make_ands_implicit((Expr *) n););
 }
 
 static bool
@@ -206,7 +191,6 @@ extern SiftStatus sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf 
 SiftStatus
 sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf *err)
 {
-	SiftStatus	st;
 	ApChildBuf	buf;
 	bool		overflow = false;
 
@@ -238,13 +222,11 @@ sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf *err)
 			}
 		}
 	}
-	SIFT_HOST_TRY(err, st)
-	{
+	SIFT_LEAF_TRY(
 		List	   *kids = NIL;
 
 		expression_tree_walker(node, ap_alloc_collect_cb, &kids);
 		*out = kids;
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }

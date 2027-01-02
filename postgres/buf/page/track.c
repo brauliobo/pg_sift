@@ -324,14 +324,12 @@ typedef struct RootFlushDelete {
 	SubTransactionId subid;
 } RootFlushDelete;
 SiftStatus f2r_flush_delete(Relation rel, SiftTxnStage *stage, uint64 tid, RootFlushDelete *out, SiftErrBuf *err) {
-	SiftStatus status;
-	SIFT_HOST_TRY(err, status) {
+	SIFT_LEAF_TRY(
 		sift_cdi_flush_remapped_delete(rel, stage, tid);
 		out->xid = GetCurrentTransactionId();
 		out->subid = GetCurrentSubTransactionId();
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	
+	);
 }
 SiftStatus f2r_stage_update(TriggerData *td, Relation idx, SiftTxnStage *stage, const SiftF2KeyRange *range,
 				 MemoryContext cx, IndexInfo *info, EState *estate, TupleTableSlot *slot,

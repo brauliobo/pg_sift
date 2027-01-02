@@ -258,9 +258,8 @@ SiftStatus sift_vis_host_table_filter_page(void *fetch, void *snapshot, uint32 b
 }
 SiftStatus sift_vis_host_heap_filter_page(SiftVis *v, uint32 blk, int32 buf_in, bool full_scan, uint64 *out_vis_words, uint64 *offmask, int *out_left, SiftErrBuf *err)
 {
-	SiftStatus st;
 	*out_left = 0;
-	SIFT_HOST_TRY(err, st) {
+	SIFT_LEAF_TRY(
 		Buffer		buf = BufferIsValid(buf_in) ? buf_in : ReadBuffer(v->heap, blk);
 		Page		page;
 		OffsetNumber maxoff;
@@ -285,9 +284,8 @@ SiftStatus sift_vis_host_heap_filter_page(SiftVis *v, uint32 blk, int32 buf_in, 
 						offmask[wd] &= ~(m & -m);
 		UnlockReleaseBuffer(buf);
 		*out_left = left;
-	}
-	SIFT_HOST_CATCH();
-	return st;
+	
+	);
 }
 SiftStatus sift_vis_host_fetch_tuple(void *fetch, void *tid, void *snapshot, void *slot, bool *out_ok, SiftErrBuf *err) {
 	CORE_TRY(err, {
