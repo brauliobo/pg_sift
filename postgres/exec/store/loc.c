@@ -81,44 +81,27 @@ SiftStatus sift_pg_f2store_preagg_stored_oid_allowed(void *p_0, uint32 w_1, bool
 SiftStatus sift_pg_f2store_agg_index_advice(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_agg_index_advice((Relation) (*p_0), (const SiftAggSpec *) p_1))); }
 SiftStatus sift_pg_f2store_agg_cells_vqual_dict_var(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_agg_cells_vqual_dict_var((const Node *) (*p_0)))); }
 SiftStatus sift_pg_f2store_agg_cells_vqual_absent_leaf(void *p_0, int32 *s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*s_1) = sift_agg_cells_vqual_absent_leaf((const Node *) p_0))); }
-SiftStatus sift_pg_f2store_agg_limit_of(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, uint32 *w_0, uint32 *w_1, int32 *s_0, bool *b_0, bool *b_1, double *f_0, double *f_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
-		void *result_p0 = ((PlannerInfo *) (*p_0))->glob;
-		void *result_p1 =
-			((PlannerInfo *) (*p_0))->glob ? GetMemoryChunkContext(((PlannerInfo *) (*p_0))->glob) : NULL;
-		void *result_p2 = ((PlannerInfo *) (*p_0))->parent_root;
-		void *result_p3 = ((PlannerInfo *) (*p_0))->parse;
-		void *result_p4 = (*p_1) ? ((RelOptInfo *) (*p_1))->indexlist : NIL;
+SiftStatus sift_pg_f2store_agg_limit_of(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, uint32 *w_0, uint32 *w_1, int32 *s_0, bool *b_0, bool *b_1, double *f_0, double *f_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const PlannerInfo *pr = (const PlannerInfo *) (*p_0);
 		const RelOptInfo *rl = (const RelOptInfo *) (*p_1);
-		uint32 result_w0 = (rl != NULL && pr->simple_rte_array != NULL && rl->relid >= 1 &&
-							(int) rl->relid < pr->simple_rel_array_size &&
-							pr->simple_rte_array[rl->relid] != NULL)
-							   ? pr->simple_rte_array[rl->relid]->relid
-							   : InvalidOid;
-		uint32 result_w1 = ((PlannerInfo *) (*p_0))->parse ? sift_agg_limit_of(((PlannerInfo *) (*p_0))->parse) : 0;
-		int32 result_s0 =
-			((PlannerInfo *) (*p_0))->parse ? list_length(((PlannerInfo *) (*p_0))->parse->rtable) : 0;
-		double result_f0 = (*p_1) ? ((RelOptInfo *) (*p_1))->rows : 0.0;
-		double result_f1 = (*p_1) ? ((RelOptInfo *) (*p_1))->tuples : 0.0;
-		bool result_b0 = (*p_1) && bms_equal(((PlannerInfo *) (*p_0))->all_baserels,
-											 ((RelOptInfo *) (*p_1))->reloptkind == RELOPT_OTHER_MEMBER_REL
-												 ? ((RelOptInfo *) (*p_1))->top_parent_relids
-												 : ((RelOptInfo *) (*p_1))->relids);
-		bool result_b1 = (*p_1) && extract_actual_clauses(((RelOptInfo *) (*p_1))->baserestrictinfo, true) != NIL;
-		(*b_0) = result_b0;
-		(*b_1) = result_b1;
-		(*f_0) = result_f0;
-		(*f_1) = result_f1;
-		(*p_0) = result_p0;
-		(*p_1) = result_p1;
-		(*p_2) = result_p2;
-		(*p_3) = result_p3;
-		(*p_4) = result_p4;
-		(*s_0) = result_s0;
-		(*w_0) = result_w0;
-		(*w_1) = result_w1;
-		(void) 0;
-	})));
+		*p_0 = pr->glob;
+		*p_1 = pr->glob ? GetMemoryChunkContext(pr->glob) : NULL;
+		*p_2 = pr->parent_root;
+		*p_3 = pr->parse;
+		*p_4 = rl ? rl->indexlist : NIL;
+		*w_0 = (rl != NULL && pr->simple_rte_array != NULL && rl->relid >= 1 &&
+				(int) rl->relid < pr->simple_rel_array_size &&
+				pr->simple_rte_array[rl->relid] != NULL)
+				   ? pr->simple_rte_array[rl->relid]->relid
+				   : InvalidOid;
+		*w_1 = pr->parse ? sift_agg_limit_of(pr->parse) : 0;
+		*s_0 = pr->parse ? list_length(pr->parse->rtable) : 0;
+		*f_0 = rl ? rl->rows : 0.0;
+		*f_1 = rl ? rl->tuples : 0.0;
+		*b_0 = rl && bms_equal(pr->all_baserels,
+							   rl->reloptkind == RELOPT_OTHER_MEMBER_REL ? rl->top_parent_relids : rl->relids);
+		*b_1 = rl && extract_actual_clauses(rl->baserestrictinfo, true) != NIL;
+	);
 }
 SiftStatus sift_pg_f2store_indexkeys(void **p_0, void **p_2, uint32 *w_0, uint32 *w_1, uint32 *w_2, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		void *_in_p_2 = *p_2;

@@ -142,27 +142,20 @@ SiftStatus sift_pg_f2exec_agg_json_exception_read(void *p_0, void *p_1, void **p
 		if (((*s_1) = (int) sift_agg_json_exception_read((Oid) w_1, b_0, (const char *) p_0, w_2, (MemoryContext) p_1, &val)) == SAGG_JX_VALUE)
 			s_2 == SAGG_C_F64 ? (void) ((*f_0) = sift_agg_json_float((Oid) w_1, val.value)) : s_2 == SAGG_C_TEXT ? ((*p_2) = (void *) val.text, (void) ((*w_3) = val.tlen)) : (void) ((*i_0) = sift_agg_json_int((Oid) w_1, val.value));
 	); }
-SiftStatus sift_pg_f2exec_agg_member_path(void **p_0, void **p_1, int32 *s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) ? ({
-		void *result_p0 = ((const UnRun *) (*p_0))->econtext ? ((const UnRun *) (*p_0))->econtext->ecxt_estate
-						  : (((const UnRun *) (*p_0))->spec->exec && ((const UnRun *) (*p_0))->spec->exec->ps)
-							  ? ((const UnRun *) (*p_0))->spec->exec->ps->state
-							  : NULL;
-		(*b_0) = 0;
-		(*p_0) = result_p0;
-		(*p_1) = 0;
-		(*s_0) = 0;
-		(void) 0;
-	})
-						 : ({
-							   void *result_p0 = sift_agg_member_path((const SiftAggSpec *) (*p_0), (*s_0));
-							   void *result_p1 =
-								   (void *) sift_agg_member_numeric_match((const SiftAggSpec *) (*p_0), (*s_0));
-							   (*b_0) = 0;
-							   (*p_0) = result_p0;
-							   (*p_1) = result_p1;
-							   (*s_0) = 0;
-							   (void) 0;
-						   }));
+SiftStatus sift_pg_f2exec_agg_member_path(void **p_0, void **p_1, int32 *s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		if (*b_0) {
+			const UnRun *u = (const UnRun *) (*p_0);
+			*p_0 = u->econtext ? u->econtext->ecxt_estate
+				: (u->spec->exec && u->spec->exec->ps) ? u->spec->exec->ps->state : NULL;
+			*p_1 = 0;
+		} else {
+			const SiftAggSpec *sp = (const SiftAggSpec *) (*p_0);
+			*p_0 = sift_agg_member_path(sp, *s_0);
+			*p_1 = (void *) sift_agg_member_numeric_match(sp, *s_0);
+		}
+		*b_0 = 0;
+		*s_0 = 0;
+	);
 }
 SiftStatus sift_pg_f2exec_list_nth(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, int32 *s_0, bool *b_0, bool *b_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const PlannedStmt *stmt = ((const SiftAggState *) *p_0)->css.ss.ps.state->es_plannedstmt;

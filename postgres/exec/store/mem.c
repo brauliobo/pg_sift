@@ -150,87 +150,38 @@ SiftStatus sift_pg_f2store_agg_spec_nvec(void **p_0, void **p_1, void **p_2, uin
 	*p_2 = 0;
 	); }
 SiftStatus sift_pg_f2store_kind(void **p_0, void **p_1, int64 *i_0, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, bool *b_1, bool *b_2, double *f_0, SiftErrBuf *err) {
-	SIFT_LEAF_TRY((void) ((*b_0)		? ({
-		void *result_p0 = (*p_0);
-		void *result_p1 = (void *) ((const SiftPred *) (*p_0))->s.bytes;
-		int64 result_i0 = ((const SiftPred *) (*p_0))->i;
-		uint32 result_w0 = (uint32) ((const SiftPred *) (*p_0))->op;
-		uint32 result_w1 = (uint32) ((const SiftPred *) (*p_0))->kind;
-		uint32 result_w2 = ((const SiftPred *) (*p_0))->set.n;
-		uint32 result_w3 = ((const SiftPred *) (*p_0))->s.len;
-		int32 result_s0 = 0;
-		int32 result_s1 = ((const SiftPred *) (*p_0))->group;
-		int32 result_s2 = ((const SiftPred *) (*p_0))->vec;
-		double result_f0 = ((const SiftPred *) (*p_0))->f;
-		bool result_b0 = ((const SiftPred *) (*p_0))->empty_array;
-		bool result_b1 = ((const SiftPred *) (*p_0))->set.empty;
-		bool result_b2 = ((const SiftPred *) (*p_0))->set.has_nan;
-		(*b_0) = result_b0;
-		(*b_1) = result_b1;
-		(*b_2) = result_b2;
-		(*f_0) = result_f0;
-		(*i_0) = result_i0;
-		(*p_0) = result_p0;
-		(*p_1) = result_p1;
-		(*s_0) = result_s0;
-		(*s_1) = result_s1;
-		(*s_2) = result_s2;
-		(*w_0) = result_w0;
-		(*w_1) = result_w1;
-		(*w_2) = result_w2;
-		(*w_3) = result_w3;
-		(void) 0;
-	})
-						  : (*s_2) >= 0 ? ({
-								void *result_p0 = (void *) &((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)];
-								void *result_p1 =
-									(void *) ((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)].s.bytes;
-								int64 result_i0 = ((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)].i;
-								uint32 result_w0 = (uint32) ((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)].op;
-								uint32 result_w1 = (uint32) ((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)].kind;
-								uint32 result_w2 = ((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)].set.n;
-								uint32 result_w3 = ((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)].s.len;
-								int32 result_s0 = ((const SiftClause *) (*p_0))[(*s_1)].npred;
-								int32 result_s1 = ((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)].group;
-								int32 result_s2 = ((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)].vec;
-								double result_f0 = ((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)].f;
-								bool result_b0 = ((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)].empty_array;
-								bool result_b1 = ((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)].set.empty;
-								bool result_b2 = ((const SiftClause *) (*p_0))[(*s_1)].pred[(*s_2)].set.has_nan;
-								(*b_0) = result_b0;
-								(*b_1) = result_b1;
-								(*b_2) = result_b2;
-								(*f_0) = result_f0;
-								(*i_0) = result_i0;
-								(*p_0) = result_p0;
-								(*p_1) = result_p1;
-								(*s_0) = result_s0;
-								(*s_1) = result_s1;
-								(*s_2) = result_s2;
-								(*w_0) = result_w0;
-								(*w_1) = result_w1;
-								(*w_2) = result_w2;
-								(*w_3) = result_w3;
-								(void) 0;
-							})
-										: ({
-											  int32 result_s0 = ((const SiftClause *) (*p_0))[(*s_1)].npred;
-											  (*b_0) = 0;
-											  (*b_1) = 0;
-											  (*b_2) = 0;
-											  (*f_0) = 0;
-											  (*i_0) = 0;
-											  (*p_0) = 0;
-											  (*p_1) = 0;
-											  (*s_0) = result_s0;
-											  (*s_1) = 0;
-											  (*s_2) = 0;
-											  (*w_0) = 0;
-											  (*w_1) = 0;
-											  (*w_2) = 0;
-											  (*w_3) = 0;
-											  (void) 0;
-										  })));
+	SIFT_LEAF_TRY(
+		const SiftPred *pr = NULL;
+		int32 npred = 0;
+		if (*b_0) {
+			pr = (const SiftPred *) *p_0;
+		} else {
+			const SiftClause *cl = &((const SiftClause *) *p_0)[*s_1];
+			npred = cl->npred;
+			if (*s_2 >= 0)
+				pr = &cl->pred[*s_2];
+		}
+		*s_0 = npred;
+		if (pr != NULL) {
+			*p_0 = (void *) pr;
+			*p_1 = (void *) pr->s.bytes;
+			*i_0 = pr->i;
+			*w_0 = (uint32) pr->op;
+			*w_1 = (uint32) pr->kind;
+			*w_2 = pr->set.n;
+			*w_3 = pr->s.len;
+			*s_1 = pr->group;
+			*s_2 = pr->vec;
+			*f_0 = pr->f;
+			*b_0 = pr->empty_array;
+			*b_1 = pr->set.empty;
+			*b_2 = pr->set.has_nan;
+		} else {
+			*b_0 = 0; *b_1 = 0; *b_2 = 0; *f_0 = 0; *i_0 = 0;
+			*p_0 = 0; *p_1 = 0; *s_1 = 0; *s_2 = 0;
+			*w_0 = 0; *w_1 = 0; *w_2 = 0; *w_3 = 0;
+		}
+	);
 }
 SiftStatus sift_pg_f2store_col_def_is_wide(void **p_0, bool *b_0, bool *b_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		void *_in_p_0 = *p_0;
@@ -262,28 +213,21 @@ SiftStatus sift_pg_f2store_rel_106_4(void **p_0, void **p_1, void **p_2, void **
 	);
 }
 SiftStatus sift_pg_f2store_unconstify(void **p_0, void **p_1, void **p_2, uint32 *w_0, uint32 *w_1, int32 *s_1, bool *b_0, bool *b_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		(*b_0) ? (void) (unconstify(SiftPart *, ((const SiftF2GranOffer *) (*p_0))->part)->zone_cache =
-							 (void **) (*p_1))
-		: (*b_1)
-			? (void) (unconstify(SiftPart *, ((const SiftF2GranOffer *) (*p_0))->part)->zone_cache[(*s_1)] = (*p_1))
-			: (void) (({
-				  void *result_p0 = unconstify(SiftPart *, ((const SiftF2GranOffer *) (*p_0))->part);
-				  void *result_p1 = ((const SiftF2GranOffer *) (*p_0))->part->zone_cache;
-				  void *result_p2 = (((const SiftF2GranOffer *) (*p_0))->part->zone_cache && (*s_1) >= 0 && (uint32) (*s_1) < ((const SiftF2GranOffer *) (*p_0))->part->hdr.ncols)
-										? ((const SiftF2GranOffer *) (*p_0))->part->zone_cache[(*s_1)]
-										: NULL;
-				  uint32 result_w0 = ((const SiftF2GranOffer *) (*p_0))->part->hdr.ncols;
-				  uint32 result_w1 = ((const SiftF2GranOffer *) (*p_0))->part->hdr.ngranules;
-				  (*b_0) = 0;
-				  (*b_1) = 0;
-				  (*p_0) = result_p0;
-				  (*p_1) = result_p1;
-				  (*p_2) = result_p2;
-				  (*s_1) = 0;
-				  (*w_0) = result_w0;
-				  (*w_1) = result_w1;
-				  (void) 0;
-			  })));
+		SiftPart *part = unconstify(SiftPart *, ((const SiftF2GranOffer *) (*p_0))->part);
+		if (*b_0) {
+			part->zone_cache = (void **) (*p_1);
+		} else if (*b_1) {
+			part->zone_cache[*s_1] = (*p_1);
+		} else {
+			*p_0 = part;
+			*p_1 = part->zone_cache;
+			*p_2 = (part->zone_cache && *s_1 >= 0 && (uint32) (*s_1) < part->hdr.ncols)
+				? part->zone_cache[*s_1] : NULL;
+			*w_0 = part->hdr.ncols;
+			*w_1 = part->hdr.ngranules;
+			*b_0 = 0; *b_1 = 0; *s_1 = 0;
+		}
+	);
 }
 SiftStatus sift_pg_f2store_f2_offer_leaf(void *p_0, int32 *s_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*s_1) = sift_f2_offer_leaf((const SiftF2GranOffer *) p_0, (*s_1)))); }
 SiftStatus sift_pg_f2store_check_for_serializable_conflict_out_needed(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = CheckForSerializableConflictOutNeeded((Relation) p_0, (Snapshot) p_1))); }

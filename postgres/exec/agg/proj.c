@@ -256,34 +256,19 @@ SiftStatus sift_pg_f2exec_contain_volatile_functions(void **p_0, bool *b_0, Sift
 				  (void) ((*p_0) = ((const RestrictInfo *) (*p_0))->clause));
 }
 SiftStatus sift_pg_f2exec_planner_rt_fetch(void **p_0, void **p_1, void **p_2, void **p_3, uint32 *w_0, int32 *s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		(void) ((*b_0) ? ({
-			void *result_p0 = ((const IndexOptInfo *) (*p_2))->indpred;
-			(*b_0) = 0;
-			(*p_0) = result_p0;
-			(*p_1) = 0;
-			(*p_2) = 0;
-			(*p_3) = 0;
-			(*s_0) = 0;
-			(*w_0) = 0;
-			(void) 0;
-		})
-					   : ({
-							 void *result_p0 = NULL;
-							 void *result_p1 = (*p_1);
-							 void *result_p2 = ((RelOptInfo *) (*p_1))->reltarget->exprs;
-							 void *result_p3 = ((RelOptInfo *) (*p_1))->baserestrictinfo;
-							 uint32 result_w0 =
-								 planner_rt_fetch(((RelOptInfo *) (*p_1))->relid, (PlannerInfo *) (*p_0))->relid;
-							 int32 result_s0 = (int32) ((RelOptInfo *) (*p_1))->relid;
-							 (*b_0) = 0;
-							 (*p_0) = result_p0;
-							 (*p_1) = result_p1;
-							 (*p_2) = result_p2;
-							 (*p_3) = result_p3;
-							 (*s_0) = result_s0;
-							 (*w_0) = result_w0;
-							 (void) 0;
-						 })));
+		if (*b_0) {
+			*p_0 = ((const IndexOptInfo *) (*p_2))->indpred;
+			*p_1 = 0; *p_2 = 0; *p_3 = 0; *s_0 = 0; *w_0 = 0;
+		} else {
+			RelOptInfo *rl = (RelOptInfo *) (*p_1);
+			*w_0 = planner_rt_fetch(rl->relid, (PlannerInfo *) (*p_0))->relid;
+			*s_0 = (int32) rl->relid;
+			*p_0 = NULL;
+			*p_2 = rl->reltarget->exprs;
+			*p_3 = rl->baserestrictinfo;
+		}
+		*b_0 = 0;
+	);
 }
 SiftStatus sift_pg_f2exec_cscan_rescan(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_cscan_rescan((CustomScanState *) p_0)); }
 SiftStatus sift_pg_f2exec_tuplesort_begin_heap(void **p_0, void *p_1, void *p_2, void *p_3, void *p_4, int32 s_1, int32 s_2, SiftErrBuf *err)

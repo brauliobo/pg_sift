@@ -188,63 +188,39 @@ SiftStatus sift_pg_f2store_view(void **p_0, void **p_1, void **p_2, void **p_3, 
 	SIFT_LEAF_TRY(
 		F2CardView *fv = (F2CardView *) (*p_0);
 		SiftCardStatsView *v = &fv->view;
-		(*b_0) ? (void) (({
-			void *result_p0 = v;
-			void *result_p1 = (void *) v->cols;
-			void *result_p2 = (void *) v->parts;
-			void *result_p3 = (void *) v->sample;
-			void *result_p4 = fv->joints;
-			void *result_p5 = fv->col_loaded;
-			void *result_p6 = (void *) fv->col_zones;
-			void *result_p7 = &fv->shm_key;
-			uint64 result_u0 = v->total_live_rows;
-			uint64 result_u1 = v->total_granules;
-			uint64 result_u2 = v->total_bytes;
-			uint64 result_u3 = fv->represented_rows;
-			uint32 result_w0 = v->ncols;
-			uint32 result_w1 = v->nparts;
-			uint32 result_w2 = v->nfiles;
-			uint32 result_w3 = v->n_sample;
-			uint32 result_w4 = fv->nchosen;
-			uint32 result_w5 = fv->granules;
-			int32 result_s0 = (int32) fv->stride;
-			int32 result_s1 = (int32) v->n_joints;
-			bool result_b0 = fv->all_parts;
-			(*b_0) = result_b0;
-			(*b_1) = 0;
-			(*b_2) = 0;
-			(*b_3) = 0;
-			(*b_4) = 0;
-			(*p_0) = result_p0;
-			(*p_1) = result_p1;
-			(*p_2) = result_p2;
-			(*p_3) = result_p3;
-			(*p_4) = result_p4;
-			(*p_5) = result_p5;
-			(*p_6) = result_p6;
-			(*p_7) = result_p7;
-			(*s_0) = result_s0;
-			(*s_1) = result_s1;
-			(*s_2) = 0;
-			(*u_0) = result_u0;
-			(*u_1) = result_u1;
-			(*u_2) = result_u2;
-			(*u_3) = result_u3;
-			(*w_0) = result_w0;
-			(*w_1) = result_w1;
-			(*w_2) = result_w2;
-			(*w_3) = result_w3;
-			(*w_4) = result_w4;
-			(*w_5) = result_w5;
-			(void) 0;
-		}))
-			   : (fv->is_table = (*b_1), fv->all_parts = (*b_2), fv->needs_chosen = (*w_4) > 0,
-				  fv->has_shm_key = (*b_3), fv->shm_key = (*b_3) ? *(const CardShmKey *) (*p_1) : fv->shm_key,
-				  fv->nchosen = (*w_4), fv->granules = (*w_5), fv->stride = (uint32) (*s_0),
-				  fv->live = v->total_live_rows = (*u_0), fv->represented_rows = (*u_3), v->total_granules = (*u_1),
-				  v->total_bytes = (*u_2), v->ncols = (*w_1), v->nparts = (*w_2), v->nfiles = (*w_3),
-				  v->n_sample = (uint32) (*s_2), v->has_l0 = (*b_4), v->n_joints = (uint32) (*s_1),
-				  (void) (v->joints = v->n_joints > 0 ? fv->joints : v->joints));
+		if (*b_0) {
+			*p_0 = v;
+			*p_1 = (void *) v->cols;
+			*p_2 = (void *) v->parts;
+			*p_3 = (void *) v->sample;
+			*p_4 = fv->joints;
+			*p_5 = fv->col_loaded;
+			*p_6 = (void *) fv->col_zones;
+			*p_7 = &fv->shm_key;
+			*u_0 = v->total_live_rows;
+			*u_1 = v->total_granules;
+			*u_2 = v->total_bytes;
+			*u_3 = fv->represented_rows;
+			*w_0 = v->ncols;
+			*w_1 = v->nparts;
+			*w_2 = v->nfiles;
+			*w_3 = v->n_sample;
+			*w_4 = fv->nchosen;
+			*w_5 = fv->granules;
+			*s_0 = (int32) fv->stride;
+			*s_1 = (int32) v->n_joints;
+			*s_2 = 0;
+			*b_0 = fv->all_parts;
+			*b_1 = 0; *b_2 = 0; *b_3 = 0; *b_4 = 0;
+		} else {
+			fv->is_table = (*b_1); fv->all_parts = (*b_2); fv->needs_chosen = (*w_4) > 0;
+			fv->has_shm_key = (*b_3); fv->shm_key = (*b_3) ? *(const CardShmKey *) (*p_1) : fv->shm_key;
+			fv->nchosen = (*w_4); fv->granules = (*w_5); fv->stride = (uint32) (*s_0);
+			fv->live = v->total_live_rows = (*u_0); fv->represented_rows = (*u_3); v->total_granules = (*u_1);
+			v->total_bytes = (*u_2); v->ncols = (*w_1); v->nparts = (*w_2); v->nfiles = (*w_3);
+			v->n_sample = (uint32) (*s_2); v->has_l0 = (*b_4); v->n_joints = (uint32) (*s_1);
+			v->joints = v->n_joints > 0 ? fv->joints : v->joints;
+		}
 	); }
 SiftStatus sift_pg_f2store_f24_ext_write_allowed(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_f24_ext_write_allowed() && !RecoveryInProgress() &&
 								   !sift_am_is_derived(sift_derived_kind(((Relation) p_0)->rd_rel->relam))));
@@ -321,44 +297,29 @@ SiftStatus sift_pg_f2store_dsm_attach(void **p_0, uint64 u_0, bool *b_0, SiftErr
 						: sift_dsm_attach("pg_sift_f2_card_2", leaf_b_card_shm_bytes, leaf_b_card_shm_init, b_0,
 										  "the Format 2.0 planner card summaries", "sift.shared_cache_kb", false)));
 }
-SiftStatus sift_pg_f2store_plan_part_anchor(void **p_0, uint64 *u_0, uint32 *w_0, uint32 *w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(uint32 tp = 0;
-	uint64 fg = 0;
-	BlockNumber fb = InvalidBlockNumber;
-				  for (int i = 0; i < ((const SiftPlanSnapshot *) (*p_0))->npartitions; i++)
-					  sift_plan_part_anchor(&((const SiftPlanSnapshot *) (*p_0))->partlists[i], &fg, &fb, &tp);
-				  ({
-					  uint64 result_u0 = fg;
-					  uint32 result_w0 = fb;
-					  uint32 result_w1 = tp;
-					  (*p_0) = 0;
-					  (*u_0) = result_u0;
-					  (*w_0) = result_w0;
-					  (*w_1) = result_w1;
-					  (void) 0;
-				  });
+SiftStatus sift_pg_f2store_plan_part_anchor(void **p_0, uint64 *u_0, uint32 *w_0, uint32 *w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		uint32 tp = 0;
+		uint64 fg = 0;
+		BlockNumber fb = InvalidBlockNumber;
+		const SiftPlanSnapshot *sp = (const SiftPlanSnapshot *) (*p_0);
+		for (int i = 0; i < sp->npartitions; i++)
+			sift_plan_part_anchor(&sp->partlists[i], &fg, &fb, &tp);
+		*p_0 = 0; *u_0 = fg; *w_0 = fb; *w_1 = tp;
 	); }
 SiftStatus sift_pg_f2store_agg_card_leaf(void **p_0, void **p_1, void **p_2, uint32 *w_0, uint32 *w_1, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, bool *b_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		(*b_0)	 ? (void) (({
-			uint32 result_w0 = ((const CardRel *) (*p_0))->schema_hash;
-			int32 result_s0 = ((const CardRel *) (*p_0))->ncols;
-			bool result_b0 = ((const CardRel *) (*p_0))->timed;
-			(*b_0) = result_b0;
-			(*b_1) = 0;
-			(*p_0) = 0;
-			(*p_1) = 0;
-			(*p_2) = 0;
-			(*s_0) = result_s0;
-			(*s_1) = 0;
-			(*s_2) = 0;
-			(*w_0) = result_w0;
-			(*w_1) = 0;
-			(void) 0;
-		}))
-		: (*b_1) ? (void) ((*s_1) = -1, (*p_0) = (void *) ((const IndexOptInfo *) (*p_1))->indexkeys,
-						   (*s_2) = ((const IndexOptInfo *) (*p_1))->ncolumns)
-				 : ((*s_0) = sift_agg_card_leaf((const IndexOptInfo *) (*p_1), (*s_0)),
-					(void) ((*p_0) = (*p_2) ? (void *) sift_card_col((const SiftCardStatsView *) (*p_2), (*w_1))
-											: NULL)));
+		if (*b_0) {
+			const CardRel *cr = (const CardRel *) (*p_0);
+			*w_0 = cr->schema_hash; *s_0 = cr->ncols; *b_0 = cr->timed;
+			*b_1 = 0; *p_0 = 0; *p_1 = 0; *p_2 = 0; *s_1 = 0; *s_2 = 0; *w_1 = 0;
+		} else if (*b_1) {
+			*s_1 = -1;
+			*p_0 = (void *) ((const IndexOptInfo *) (*p_1))->indexkeys;
+			*s_2 = ((const IndexOptInfo *) (*p_1))->ncolumns;
+		} else {
+			*s_0 = sift_agg_card_leaf((const IndexOptInfo *) (*p_1), (*s_0));
+			*p_0 = (*p_2) ? (void *) sift_card_col((const SiftCardStatsView *) (*p_2), (*w_1)) : NULL;
+		}
+	);
 }
 SiftStatus sift_pg_f2store_part_open_desc(void **p_0, void *p_1, uint32 w_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void) ((*p_0) = (void *) sift_part_open_desc((Relation) (*p_0), (const SiftPartDesc *) p_1,
@@ -378,24 +339,17 @@ SiftStatus sift_pg_f2store_f2_pin_range_zone(void **p_0, void **p_1, int64 *i_0,
 		*s_0 = 0;
 		*w_1 = *w_2 = 0;
 	); }
-SiftStatus sift_pg_f2store_f2_pin_hold(void **p_0, void **p_1, void **p_2, void **p_3, uint32 *w_1, int32 *s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(SiftF2PartPin *pin =
-					  sift_f2_pin_hold(sift_f2_scan_pin((Relation) (*p_0), (const SiftPartDesc *) (*p_1), (*w_1)));
-				  int nexc = 0; ({
-					  void *result_p0 = pin;
-					  void *result_p1 = (void *) pin->part;
-					  void *result_p2 = (void *) pin->gdir;
-					  void *result_p3 = (void *) ((*b_0) ? sift_f2_pin_exc((Relation) (*p_0), pin, &nexc) : NULL);
-					  int32 result_s0 = nexc;
-					  bool result_b0 = pin->col_map != NULL;
-					  (*b_0) = result_b0;
-					  (*p_0) = result_p0;
-					  (*p_1) = result_p1;
-					  (*p_2) = result_p2;
-					  (*p_3) = result_p3;
-					  (*s_0) = result_s0;
-					  (*w_1) = 0;
-					  (void) 0;
-				  });
+SiftStatus sift_pg_f2store_f2_pin_hold(void **p_0, void **p_1, void **p_2, void **p_3, uint32 *w_1, int32 *s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		Relation rel = (Relation) (*p_0);
+		SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_scan_pin(rel, (const SiftPartDesc *) (*p_1), (*w_1)));
+		int nexc = 0;
+		*p_3 = (void *) ((*b_0) ? sift_f2_pin_exc(rel, pin, &nexc) : NULL);
+		*b_0 = pin->col_map != NULL;
+		*p_0 = pin;
+		*p_1 = (void *) pin->part;
+		*p_2 = (void *) pin->gdir;
+		*s_0 = nexc;
+		*w_1 = 0;
 	); }
 SiftStatus sift_pg_f2store_lazy_granule_open_desc(void **p_0, void **p_1, void **p_2, uint32 *w_1, SiftErrBuf *err) { SIFT_LEAF_TRY(SiftLazyGranule lg; sift_lazy_granule_open_desc((Relation) (*p_0), (const SiftPart *) (*p_1),
 																  (*w_1), (const SiftGranuleDesc *) (*p_2), &lg);

@@ -220,21 +220,14 @@ SiftStatus sift_pg_f2agg_datum_get_date_adt(int64 *i_0, int32 *s_0, SiftErrBuf *
 		int			ovf = 0;
 		(*i_0) = (int64) DatumGetDateADT(DirectFunctionCall1(timestamptz_date, TimestampTzGetDatum((*i_0)))), (*s_0) = ovf;
 	); }
-SiftStatus sift_pg_f2agg_zone_open(int64 *i_0, int64 *i_1, int64 *i_2, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY( {
-			ZoneOff    *z = zone_open(CurrentMemoryContext, session_timezone);
-			zone_cover(z, (*i_0) - 2 * USECS_PER_DAY, (*i_0) + 2 * USECS_PER_DAY);
-			({
-				int64 result_i0 = z->n > 1 ? z->from[1] : 0;
-				int64 result_i1 = z->off[0];
-				int64 result_i2 = z->n > 1 ? z->off[1] : z->off[0];
-				int32 result_s0 = ((*i_0) >= z->reach || z->n > 2) ? -1 : z->n;
-				(*i_0) = result_i0;
-				(*i_1) = result_i1;
-				(*i_2) = result_i2;
-				(*s_0) = result_s0;
-				(void) 0;
-			});
-		}
+SiftStatus sift_pg_f2agg_zone_open(int64 *i_0, int64 *i_1, int64 *i_2, int32 *s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		int64 in_i0 = *i_0;
+		ZoneOff *z = zone_open(CurrentMemoryContext, session_timezone);
+		zone_cover(z, in_i0 - 2 * USECS_PER_DAY, in_i0 + 2 * USECS_PER_DAY);
+		*i_0 = z->n > 1 ? z->from[1] : 0;
+		*i_1 = z->off[0];
+		*i_2 = z->n > 1 ? z->off[1] : z->off[0];
+		*s_0 = (in_i0 >= z->reach || z->n > 2) ? -1 : z->n;
 	); }
 SiftStatus sift_pg_f2agg_calendar_unit_name(int64 i_0, int32 s_0, int32 s_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(if (!zone_is_utc(session_timezone)) {
 		const Datum unit = CStringGetTextDatum(sift_calendar_unit_name(i_0));
