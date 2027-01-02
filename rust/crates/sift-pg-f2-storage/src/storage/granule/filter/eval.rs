@@ -114,9 +114,19 @@ pub(super) fn numeric_dense(
                     return Ok(SIFT_CFILT_UNSUPPORTED);
                 }
                 if chunk_framed(c) {
+                    let mut err = None;
                     let ok = sift_rs_frames_int_filter(Frames::open(c), live, dense, |chunk, mask, count, out| {
-                        cascade_test(chunk, &cp.ct, mask, count, out).unwrap_or(SIFT_CFILT_UNSUPPORTED)
+                        if err.is_some() {
+                            return SIFT_CFILT_UNSUPPORTED;
+                        }
+                        cascade_test(chunk, &cp.ct, mask, count, out).unwrap_or_else(|e| {
+                            err = Some(e);
+                            SIFT_CFILT_UNSUPPORTED
+                        })
                     })?;
+                    if let Some(e) = err {
+                        return Err(e);
+                    }
                     return Ok(if ok { dense_result_live(dense, live, nn, live_nn) } else { SIFT_CFILT_UNSUPPORTED });
                 }
                 cc_blob_open_stack(opt_slice(c.body.cast(), c.body_len as usize), nn)?

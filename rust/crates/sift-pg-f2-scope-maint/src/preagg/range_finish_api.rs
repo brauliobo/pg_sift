@@ -59,9 +59,10 @@ fn open_range(index: &HostRel, ncols: c_int, range: &PreaggRange, data: &[u8]) -
         parts.secdir = secdir;
         parts.inline_payload = data.as_ptr().cast_mut().cast::<c_char>();
         parts.inline_len = data.len() as u32;
-        if let Ok(p) = CSiftPart::from_parts(parts) {
-            *part = p;
-        }
+        sift_pg_base::pg::frame::global::result(|| {
+            *part = CSiftPart::from_parts(parts)?;
+            Ok(())
+        });
         CPreaggMergePart::whole(index.as_ptr(), sift_preagg_part_open(index.as_ptr(), part), ptr::null())
     }
 }

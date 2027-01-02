@@ -92,7 +92,12 @@ pub(super) fn scope_journal_managed(oid: u32) -> Result<bool, SiftError> {
 pub(super) fn node_inspect<'a>(
     node: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Node>>,
 ) -> pg::NodeInfo<'a> {
-    pg::inspect_node(node).unwrap_or_default()
+    unsafe {
+        sift_pg_base::pg::frame::global::result_out(pg::NodeInfo::default(), |out| {
+            *out = pg::inspect_node(node)?;
+            Ok(())
+        })
+    }
 }
 /// The values of an array constant, sorted, kept for the plan that reads them.
 ///
@@ -195,8 +200,10 @@ fn clause_range<'p>(
     let opno = ni.1;
     let (left, right) = list_pair(ni.args());
     let strat = unsafe { pg::get_op_opfamily_strategy(opno, opfamily) }? as i32;
-    let right = unsafe { pg::estimate_expression_value(ptr::from_ref(root).cast_mut(), right.as_ptr().cast()) }?;
-    let ri = unsafe { node_inspect(PgRef::from_raw(right.cast())) };
+    let ri = unsafe {
+        let right = pg::estimate_expression_value(ptr::from_ref(root).cast_mut(), right.as_ptr().cast())?;
+        node_inspect(PgRef::from_raw(right.cast()))
+    };
     if ri.0 != TAG_CONST || ri.4 {
         return Ok(None);
     }

@@ -100,7 +100,7 @@ fn unpack_soa_only(
     let r_spec = read_spec_to_rust(c_spec);
     let slice_kind = raw.first().copied().unwrap_or(0);
     decode_and_materialize_soa(cd, slice_kind, c_spec, r, read_cx, borrow, out, |soa| {
-        soa_gran_unpack_projected_into_soa(cd, raw, Some(&r_spec), soa).ok()
+        soa_gran_unpack_projected_into_soa(cd, raw, Some(&r_spec), soa)
     })
 }
 
@@ -140,14 +140,15 @@ fn unpack_byte_cells(
         }
     };
     let mut pruned = false;
-    let ncells = if layout == SIFT_PAG_WIRE_SOA {
+    let unpacked = if layout == SIFT_PAG_WIRE_SOA {
         unpack_soa_slice(cd, raw, spec, &mut pruned, alloc)
     } else {
-        compact_gran_unpack_into(cd, raw, alloc).ok()
+        compact_gran_unpack_into(cd, raw, alloc)
     };
     status?;
+    let ncells = unpacked?;
     out.pruned_all = pruned;
-    Ok(finish_byte_cells_out(out, ncells, borrow))
+    Ok(finish_byte_cells_out(out, Some(ncells), borrow))
 }
 fn unpack_soa_slice<'a>(
     c_cd: &SiftPreaggCubeDesc,
@@ -155,9 +156,9 @@ fn unpack_soa_slice<'a>(
     spec: Option<&SiftPreaggReadSpec>,
     pruned_all: &mut bool,
     alloc: impl FnOnce(usize) -> Option<&'a mut [u8]>,
-) -> Option<usize> {
+) -> Result<usize, SiftError> {
     let rs = spec.map(read_spec_to_rust);
-    let res = soa_gran_unpack_projected_into(c_cd, raw, rs.as_ref(), alloc).ok()?;
+    let res = soa_gran_unpack_projected_into(c_cd, raw, rs.as_ref(), alloc)?;
     if let Some(budget) = spec.and_then(|s| unsafe { s.budget_exceeded.as_mut() }) {
         *budget = res.budget_exceeded;
     }
@@ -173,7 +174,7 @@ fn unpack_soa_slice<'a>(
             (crate::host::bindings().preagg.record_soa_decode_phase)(c_cd, kind, res.ncells);
         }
     }
-    Some(res.ncells)
+    Ok(res.ncells)
 }
 
 pub(super) fn unpack_cells_into(
@@ -380,14 +381,12 @@ fn decode_and_materialize_soa(
     read_cx: McxtRef<'_>,
     borrow: bool,
     out: &mut CPreaggGran,
-    decode: impl FnOnce(&mut PreaggSoaGran) -> Option<sift_f2_preagg::soa_read::SoaReuseResult>,
+    decode: impl FnOnce(&mut PreaggSoaGran) -> Result<sift_f2_preagg::soa_read::SoaReuseResult, SiftError>,
 ) -> Result<bool, SiftError> {
     PLANNED_SOA_SCRATCH.with(|cell| {
         let mut slot = cell.borrow_mut();
         let soa = slot.get_or_insert_with(PreaggSoaGran::default);
-        let Some(res) = decode(soa) else {
-            return Ok(false);
-        };
+        let res = decode(soa)?;
         finish_planned_decode(cd, slice_kind, c_spec, res.budget_exceeded, res.pruned_all, res.ncells, &res.stats, out);
         if res.budget_exceeded || res.ncells == 0 {
             out.ncells = 0;
@@ -413,7 +412,7 @@ fn unpack_planned_soa_only(
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
     decode_and_materialize_soa(cd, plan.slice_kind, c_spec, r, read_cx, borrow, out, |soa| {
-        soa_decode_planned_blocks_into_soa(cd, plan, blocks, Some(r_spec), soa).ok()
+        soa_decode_planned_blocks_into_soa(cd, plan, blocks, Some(r_spec), soa)
     })
 }
 
@@ -451,12 +450,9 @@ pub(super) fn unpack_planned_soa_into(
             None
         }
     };
-    let res = soa_decode_planned_blocks_into(cd, plan, blocks, Some(r_spec), alloc).ok();
+    let unpacked = soa_decode_planned_blocks_into(cd, plan, blocks, Some(r_spec), alloc);
     status?;
-    let Some(res) = res else {
-        finish_byte_cells_out(out, None, borrow);
-        return Ok(false);
-    };
+    let res = unpacked?;
     finish_planned_decode(
         cd,
         plan.slice_kind,

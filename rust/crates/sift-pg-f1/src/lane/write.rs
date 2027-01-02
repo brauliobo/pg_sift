@@ -86,7 +86,7 @@ fn swap_open_wbuf(
     if force && unsafe { sift_warn_due(index, SIFT_WARN_BUFFER_OPEN as i32) } {
         let why = last_failure_str(dir);
         let rname = rel_name_string(index);
-        let qident = try_quote_ident(index, false).unwrap_or_default();
+        let qident = try_quote_ident(index, false)?;
         let msg =
             format!("sift index \"{rname}\": it has {} segments and its write buffer stays open", dir.header().nsegs);
         let det = why.map(|w| format!("The last maintenance step failed: {w}"));
@@ -371,7 +371,7 @@ pub unsafe extern "C" fn sift_lane_alter_refuse(index: *mut sift_abi::HostRel, w
         pg_result(index, || {
             let rname = rel_name_string(&*index);
             let ws = sift_pg_base::cstr::cstr_lossy(what);
-            let qrel = try_quote_ident(&*index, true).unwrap_or_default();
+            let qrel = try_quote_ident(&*index, true)?;
             let msg = format!("cannot change the {ws} of index \"{rname}\" while it holds data");
             let det = "Its segments were written with the options it has now: reads and writes on its table would fail until a REINDEX writes them again.";
             let hint = format!(

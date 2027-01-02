@@ -72,7 +72,7 @@ pub fn sift_rs_f2_pull_prune_begin(
         for k in 0..(npred as usize) {
             let pk = pred.add(k);
             let cdef = cols.add((&*pk).col as usize).cast();
-            let ok = sift_f2d_cfilt_compile(&mut *cf.add(k).cast(), &*cdef, &*pk);
+            let ok = sift_f2d_cfilt_compile(&mut *cf.add(k).cast(), &*cdef, &*pk)?;
             *cf_ok.add(k) = ok;
         }
         let f = sift_f2_rel(index.as_ptr());

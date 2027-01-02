@@ -94,40 +94,40 @@ pub(super) fn parts_match(
 ) -> bool {
     unsafe {
         let xmin = sift_pg_vis_snap_xmin(snap.as_ptr());
-        let gm = crate::pg_result_val(Some(rel), || CGenMap::from_summary(m));
-        let named = gm.generations().count() as u32;
-        let mut found = 0u32;
-        for k in 0..plan.npartitions() {
-            if settled {
-                if !plan.has_tails() {
-                    return false;
+        crate::pg_result_val(Some(rel), || {
+            let gm = CGenMap::from_summary(m)?;
+            let named = gm.generations().count() as u32;
+            let mut found = 0u32;
+            for k in 0..plan.npartitions() {
+                if settled {
+                    if !plan.has_tails() {
+                        return Ok(false);
+                    }
+                    let tail = &plan.tails()[k];
+                    if tail.l0_head != INVALID_BLOCK_NUMBER || tail.pd_head != INVALID_BLOCK_NUMBER {
+                        return Ok(false);
+                    }
                 }
-                let tail = &plan.tails()[k];
-                if tail.l0_head != INVALID_BLOCK_NUMBER || tail.pd_head != INVALID_BLOCK_NUMBER {
-                    return false;
+                let flow = plan.visit_parts(rel, k, |pd| {
+                    let at_wm = (m.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
+                    if !settled && !at_wm {
+                        return core::ops::ControlFlow::Continue(());
+                    }
+                    if gm.find(pd.part_gen).is_none() {
+                        return core::ops::ControlFlow::Break(());
+                    }
+                    if settled && !sift_pg_vis_part_inserts_settled(pd, xmin) {
+                        return core::ops::ControlFlow::Break(());
+                    }
+                    found += 1;
+                    core::ops::ControlFlow::Continue(())
+                })?;
+                if flow.is_break() {
+                    return Ok(false);
                 }
             }
-            let Ok(flow) = plan.visit_parts(rel, k, |pd| {
-                let at_wm = (m.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
-                if !settled && !at_wm {
-                    return core::ops::ControlFlow::Continue(());
-                }
-                if gm.find(pd.part_gen).is_none() {
-                    return core::ops::ControlFlow::Break(());
-                }
-                if settled && !sift_pg_vis_part_inserts_settled(pd, xmin) {
-                    return core::ops::ControlFlow::Break(());
-                }
-                found += 1;
-                core::ops::ControlFlow::Continue(())
-            }) else {
-                return false;
-            };
-            if flow.is_break() {
-                return false;
-            }
-        }
-        found == named
+            Ok(found == named)
+        })
     }
 }
 pub(crate) fn sift_f2s_named_rows(rel: &HostRel, plan_ptr: &CPlanSnapshot, m: &SiftScopeMetaC) -> u64 {

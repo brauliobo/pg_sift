@@ -95,19 +95,23 @@ pub unsafe fn sift_flip7_dc_register(
     relcache_cb: unsafe extern "C" fn(),
 ) -> *mut HostMemCtx {
     // SAFETY: caller provides static C-ABI cache callbacks.
-    host_out(ptr::null_mut(), |o, eb| unsafe {
-        values::sift_cm_dc_register(
-            (oldest as *mut u8).cast(),
-            (evict_one as *mut u8).cast(),
-            (evict_all as *mut u8).cast(),
-            (bytes as *mut u8).cast(),
-            (relcache_cb as *mut u8).cast(),
-            o,
-            eb,
-        )
-    })
-    .unwrap_or(ptr::null_mut())
-    .cast()
+    unsafe {
+        sift_pg_base::pg::frame::global::result_out(ptr::null_mut(), |out| {
+            *out = host_out(ptr::null_mut(), |o, eb| {
+                values::sift_cm_dc_register(
+                    (oldest as *mut u8).cast(),
+                    (evict_one as *mut u8).cast(),
+                    (evict_all as *mut u8).cast(),
+                    (bytes as *mut u8).cast(),
+                    (relcache_cb as *mut u8).cast(),
+                    o,
+                    eb,
+                )
+            })?
+            .cast();
+            Ok(())
+        })
+    }
 }
 
 pub fn sift_flip7_dc_mem_allocated(cx: McxtRef<'_>) -> usize {
@@ -126,7 +130,12 @@ pub fn sift_flip7_dc_pin_register(
 }
 
 pub fn sift_flip7_dc_rel_exists(spc_oid: u32, rel_number: u32) -> bool {
-    crate::leaves::safe::dc_rel_exists(spc_oid, rel_number).unwrap_or(true)
+    unsafe {
+        sift_pg_base::pg::frame::global::result_out(true, |out| {
+            *out = crate::leaves::safe::dc_rel_exists(spc_oid, rel_number)?;
+            Ok(())
+        })
+    }
 }
 
 pub fn sift_flip7_dc_retire_ring_slot() -> u32 {

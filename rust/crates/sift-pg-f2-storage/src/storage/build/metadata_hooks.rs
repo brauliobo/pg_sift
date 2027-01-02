@@ -412,9 +412,8 @@ pub fn sift_f2d_cfilt_compile(
     cf: &mut crate::f2::storage::abi::granule_gp::CCfiltPred,
     col_def: &CColDef,
     pred: &crate::f2::storage::abi::base::CColPred,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     crate::f2::storage::granule::filter::cfilt_compile_impl(cf, unsafe { &*ptr::from_ref(col_def).cast() }, pred)
-        .unwrap_or(false)
 }
 pub(crate) use crate::f2::manifest::col_delta_idx::patch::exports::sift_rs_cdi_exceptions;
 pub fn sift_f2d_elem_dict_none_try(

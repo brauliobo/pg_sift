@@ -279,10 +279,12 @@ pub unsafe fn sift_dist_cache_seen(cache: *mut c_void, hash: u64, tag: u32, byte
 pub fn sift_rec_table_init(ht: &mut CSiftSaltedHT, slots: u32, s: &CSiftRadixShape) {
     unsafe {
         if !(s.ext_dist_off == SIFT_HT_NO_EXT || (!s.inline_ext && s.flush.is_null())) {
-            let _ = c_try(|| {
-                sift_pwt_invariant(
-                    c"a group table keeps its count(DISTINCT) sets in an inline state or flushes them as the caller's records".as_ptr(),
-                )
+            crate::common::pg_run_void(|| {
+                c_try(|| {
+                    sift_pwt_invariant(
+                        c"a group table keeps its count(DISTINCT) sets in an inline state or flushes them as the caller's records".as_ptr(),
+                    )
+                })
             });
         }
         sift_ht_init_ex(ht, slots, s.wide_key, s.ext_stride, s.ext_dist_off);

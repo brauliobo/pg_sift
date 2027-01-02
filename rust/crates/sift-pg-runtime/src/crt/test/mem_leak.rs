@@ -83,7 +83,7 @@ pub(crate) fn log_marks_exit_cb() {
 }
 fn ensure_exit_hook() {
     if !EXIT_HOOK_REG.swap(true, Ordering::Relaxed) {
-        let _ = unsafe { pg_leaf!(TestMemory; n1: 1, n0: 0).try_call() };
+        unsafe { pg_global::result(|| pg_leaf!(TestMemory; n1: 1, n0: 0).try_call()) };
     }
 }
 fn walk_kinds_rs(cx: Option<&HostMemCtx>, k: &mut MemKinds) {
@@ -161,7 +161,7 @@ fn note_tree_rs(name: Option<&CStr>, root_cx: Option<&HostMemCtx>, used: usize, 
     sift_rs_memt_note(name, used as u64, budget as u64, kinds.as_ref(), kinds_on, trace_on, census_only);
 }
 pub fn sift_leak_test_init() {
-    let _ = unsafe { pg_leaf!(TestMemory; n1: 0, n0: 0).try_call() };
+    unsafe { pg_global::result(|| pg_leaf!(TestMemory; n1: 0, n0: 0).try_call()) };
 }
 pub fn sift_memtrack_begin(t: &CMemTracker) {
     unsafe {
