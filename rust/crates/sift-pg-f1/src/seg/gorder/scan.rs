@@ -270,39 +270,18 @@ pub(crate) fn gorder_count(
     memo.at = u32::MAX;
     Ok(gorder_span(seg, col, is_str, group, (lo, hi), &mut memo)?.map_or(u32::MAX, |(a, b)| b - a))
 }
-pub(crate) fn gorder_tids(
+fn gorder_tids_ranges(
     seg: Segment<'_>,
     col: c_int,
     is_str: bool,
-    range: (i64, i64),
+    ranges: impl Iterator<Item = (i64, i64)>,
     limit: u32,
 ) -> Result<Option<Vec<u64>>, SiftError> {
     let mut memo: Box<SiftCGOrdBufC> = Box::new(FromZeros::new_zeroed());
     memo.at = u32::MAX;
-    let Some((a, b)) = gorder_span(seg, col, is_str, false, range, &mut memo)? else {
-        return Ok(None);
-    };
-    if b - a > limit {
-        return Ok(None);
-    }
-    let mut out = Vec::with_capacity((b - a) as usize);
-    gord_addrs(seg, col, a..b, &mut memo, &mut out)?;
-    if out.len() > 1 {
-        out.sort_unstable();
-    }
-    Ok(Some(out))
-}
-pub(crate) fn gorder_tids_keys(
-    seg: Segment<'_>,
-    col: c_int,
-    keys: &[i64],
-    limit: u32,
-) -> Result<Option<Vec<u64>>, SiftError> {
-    let mut memo: Box<SiftCGOrdBufC> = Box::new(FromZeros::new_zeroed());
-    memo.at = u32::MAX;
-    let mut acc: Vec<u64> = Vec::with_capacity(limit.min((keys.len() as u32).max(16)) as usize);
-    for &key in keys {
-        let Some((a, b)) = gorder_span(seg, col, false, false, (key, key), &mut memo)? else {
+    let mut acc = Vec::new();
+    for range in ranges {
+        let Some((a, b)) = gorder_span(seg, col, is_str, false, range, &mut memo)? else {
             return Ok(None);
         };
         if b - a > limit - (acc.len() as u32) {
@@ -314,6 +293,23 @@ pub(crate) fn gorder_tids_keys(
         acc.sort_unstable();
     }
     Ok(Some(acc))
+}
+pub(crate) fn gorder_tids(
+    seg: Segment<'_>,
+    col: c_int,
+    is_str: bool,
+    range: (i64, i64),
+    limit: u32,
+) -> Result<Option<Vec<u64>>, SiftError> {
+    gorder_tids_ranges(seg, col, is_str, core::iter::once(range), limit)
+}
+pub(crate) fn gorder_tids_keys(
+    seg: Segment<'_>,
+    col: c_int,
+    keys: &[i64],
+    limit: u32,
+) -> Result<Option<Vec<u64>>, SiftError> {
+    gorder_tids_ranges(seg, col, false, keys.iter().map(|&k| (k, k)), limit)
 }
 pub(crate) fn gorder_each(
     seg: Segment<'_>,

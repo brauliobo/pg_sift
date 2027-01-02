@@ -224,26 +224,22 @@ fn run_sections_sql(
         res
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_col_f1_sections(fcinfo: &sift_abi::HostCallInfo) -> u64 {
+fn sections_sql_entry(fcinfo: &sift_abi::HostCallInfo, test: bool) -> u64 {
     unsafe {
         pg_global::result(|| {
             let fc = sift_pg_base::pg::borrow::PgRef::from_raw(core::ptr::from_ref(fcinfo))
                 .ok_or_else(|| SiftError::invariant("missing fcinfo"))?;
-            run_sections_sql(fc, false)
+            run_sections_sql(fc, test)
         })
     };
     0
 }
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_col_f1_sections(fcinfo: &sift_abi::HostCallInfo) -> u64 {
+    sections_sql_entry(fcinfo, false)
+}
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_test_col_sections(fcinfo: &sift_abi::HostCallInfo) -> u64 {
-    unsafe {
-        pg_global::result(|| {
-            let fc = sift_pg_base::pg::borrow::PgRef::from_raw(core::ptr::from_ref(fcinfo))
-                .ok_or_else(|| SiftError::invariant("missing fcinfo"))?;
-            run_sections_sql(fc, true)
-        })
-    };
-    0
+    sections_sql_entry(fcinfo, true)
 }

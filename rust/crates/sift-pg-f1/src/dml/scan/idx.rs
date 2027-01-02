@@ -148,7 +148,7 @@ pub(crate) extern "C" fn sift_tbl_scan_analyze_next_block(
 }
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn sift_tbl_index_build_range_scan(
+pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
     table_rel: &HostRel,
     index_rel: &HostRel,
     index_info: &sift_abi::PgIndexInfo,

@@ -84,6 +84,24 @@ fn find_group_slot(seg: Segment<'_>, gcol: c_int) -> Result<c_int, SiftError> {
     }
     Ok(-1)
 }
+fn collect_group_tids(
+    seg: Segment<'_>,
+    slot: c_int,
+    spans: &[(u32, u32, u32, u32)],
+    total: u32,
+) -> Result<Vec<u64>, SiftError> {
+    let mut memo = Box::new(<SiftCGOrdBufC as FromZeros>::new_zeroed());
+    memo.at = u32::MAX;
+    let mut out = Vec::with_capacity(total as usize);
+    for &(vs, ve, ns, ne) in spans {
+        gord_addrs(seg, slot, vs..ve, &mut memo, &mut out)?;
+        gord_addrs(seg, slot, ns..ne, &mut memo, &mut out)?;
+    }
+    if out.len() > 1 {
+        out.sort_unstable();
+    }
+    Ok(out)
+}
 pub(crate) fn gorder_tids_groups(
     seg: Segment<'_>,
     gcol: c_int,
@@ -95,25 +113,16 @@ pub(crate) fn gorder_tids_groups(
         return Ok(None);
     }
     let mut total = 0u32;
+    let mut spans = Vec::with_capacity(set.len());
     for &gv in set {
-        let (vs, ve, ns, ne) = gorder_range(seg, slot, gv)?;
+        let span @ (vs, ve, ns, ne) = gorder_range(seg, slot, gv)?;
         total += (ve - vs) + (ne - ns);
         if total > limit {
             return Ok(None);
         }
+        spans.push(span);
     }
-    let mut memo = Box::new(<SiftCGOrdBufC as FromZeros>::new_zeroed());
-    memo.at = u32::MAX;
-    let mut out = Vec::with_capacity(total as usize);
-    for &gv in set {
-        let (vs, ve, ns, ne) = gorder_range(seg, slot, gv)?;
-        gord_addrs(seg, slot, vs..ve, &mut memo, &mut out)?;
-        gord_addrs(seg, slot, ns..ne, &mut memo, &mut out)?;
-    }
-    if out.len() > 1 {
-        out.sort_unstable();
-    }
-    Ok(Some(out))
+    Ok(Some(collect_group_tids(seg, slot, &spans, total)?))
 }
 pub(crate) fn gorder_tids_group_range(
     seg: Segment<'_>,
@@ -142,15 +151,7 @@ pub(crate) fn gorder_tids_group_range(
     if total > limit {
         return Ok(None);
     }
-    let mut memo = Box::new(<SiftCGOrdBufC as FromZeros>::new_zeroed());
-    memo.at = u32::MAX;
-    let mut out = Vec::with_capacity(total as usize);
-    gord_addrs(seg, slot, vs..ve, &mut memo, &mut out)?;
-    gord_addrs(seg, slot, ns..ne, &mut memo, &mut out)?;
-    if out.len() > 1 {
-        out.sort_unstable();
-    }
-    Ok(Some(out))
+    Ok(Some(collect_group_tids(seg, slot, &[(vs, ve, ns, ne)], total)?))
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gord_seek_fill(

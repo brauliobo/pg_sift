@@ -378,48 +378,39 @@ pub(crate) fn sift_colk_unit_head(ctx_leaves: &[i32], seg: Segment<'_>, u: u32) 
     }
     Ok(bk)
 }
-pub fn sift_colk_aim_rows(index: &sift_abi::HostRel) -> u32 {
+fn heap_catalog_stats(index: &sift_abi::HostRel) -> Option<(i32, f32)> {
+    let mut stats = None;
     unsafe {
-        let mut qa = InspectLimits::default();
-        qa.read();
-        let (mut n, max_unit, sb_pages) = (qa.i2 as u32, qa.i3 as f64, qa.n2 as f64);
-        if n == 0 {
-            let rel = index.as_ptr();
-            let indrelid = rel_info(index).indrelid;
-            pg_rs_call(rel, |eb| {
-                let mut sa = pg_leaf!(StoreCatalog; n0: 0, n1: indrelid);
-                let st = sa.call(eb);
-                if st.is_ok() && sa.b0 {
-                    let relpages = sa.i0 as i32;
-                    let reltuples = f32::from_bits(sa.i1 as u32);
-                    if relpages > 0 && reltuples > 0.0 {
-                        n = max_unit.min(sb_pages * f64::from(reltuples) / f64::from(relpages)) as u32;
-                    }
-                }
-                st
-            });
-        }
-        n
-    }
-}
-pub fn sift_colk_heap_sbs(index: &sift_abi::HostRel) -> u64 {
-    unsafe {
-        let mut qa = InspectLimits::default();
-        qa.read();
-        let sb_pages = u64::from(qa.n2).max(1);
-        let rel = index.as_ptr();
         let indrelid = rel_info(index).indrelid;
-        let mut sbs = 0u64;
-        pg_rs_call(rel, |eb| {
+        pg_rs_call(index.as_ptr(), |eb| {
             let mut sa = pg_leaf!(StoreCatalog; n0: 0, n1: indrelid);
             let st = sa.call(eb);
             if st.is_ok() && sa.b0 {
-                sbs = (sa.i0 as i32).max(0) as u64 / sb_pages;
+                stats = Some((sa.i0 as i32, f32::from_bits(sa.i1 as u32)));
             }
             st
         });
-        sbs
     }
+    stats
+}
+pub fn sift_colk_aim_rows(index: &sift_abi::HostRel) -> u32 {
+    let mut qa = InspectLimits::default();
+    unsafe { qa.read() };
+    let (mut n, max_unit, sb_pages) = (qa.i2 as u32, qa.i3 as f64, qa.n2 as f64);
+    if n == 0
+        && let Some((relpages, reltuples)) = heap_catalog_stats(index)
+        && relpages > 0
+        && reltuples > 0.0
+    {
+        n = max_unit.min(sb_pages * f64::from(reltuples) / f64::from(relpages)) as u32;
+    }
+    n
+}
+pub fn sift_colk_heap_sbs(index: &sift_abi::HostRel) -> u64 {
+    let mut qa = InspectLimits::default();
+    unsafe { qa.read() };
+    let sb_pages = u64::from(qa.n2).max(1);
+    heap_catalog_stats(index).map_or(0, |(relpages, _)| relpages.max(0) as u64 / sb_pages)
 }
 pub(crate) fn sift_colk_run_rows(index: &sift_abi::HostRel, rows: u64, batches: usize) -> u32 {
     let aim = sift_colk_aim_rows(index);

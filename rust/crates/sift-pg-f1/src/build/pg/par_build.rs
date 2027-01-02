@@ -356,37 +356,51 @@ pub(crate) fn sift_colp_build_impl(
         let gap = if gapn > 0 { sift_rs_f1_alloc_extent(index, gapn, SIFT_PT_FREE, 0, None)? } else { 0 };
         let eff_budget = sift_rs_colb_budget(nlaunched + 1);
         let mut rset = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0:build.state.as_ptr(), u32s_2: gap, u32s_3: gapn, i32s_3: nlaunched, u64s_0: eff_budget as u64, b2: true);
-        {
-            rset.try_call()?;
-            let _rnw =
-                pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 1, p0: next_p, u32s_0: (nlaunched + 1) as u32)
-                    .try_run()?;
-            gate.open()?;
-            pg_build_heap_total(heap.as_ptr())?;
-            pg_progress_update(PROGRESS_SCAN_BLOCKS_TOTAL, i64::from(nblocks))?;
-            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN)?;
-            participate(&build, nlaunched, heap, index, info)?;
-            let _rw = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0:ldr.as_ptr(), b0: true).try_run()?;
-            colb_scan_report(
-                index,
-                scan_p
-                    .cast::<sift_abi::handles::ColScanAcc>()
-                    .as_ref()
-                    .ok_or_else(|| SiftError::invariant("missing scan stats"))?,
-            )?;
-            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE)?;
+        rset.try_call()?;
+        let _rnw =
+            pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 1, p0: next_p, u32s_0: (nlaunched + 1) as u32)
+                .try_run()?;
+        gate.open()?;
+        pg_build_heap_total(heap.as_ptr())?;
+        pg_progress_update(PROGRESS_SCAN_BLOCKS_TOTAL, i64::from(nblocks))?;
+        pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN)?;
+        participate(&build, nlaunched, heap, index, info)?;
+        let (heap_tuples, index_tuples) = finish_parallel_build(
+            &build,
+            &gate,
+            ldr,
+            scan_p.cast::<sift_abi::handles::ColScanAcc>().as_ref(),
+            index,
+            (nlaunched, segcap, is_conc, true),
+        )?;
+        let nmerge = if is_conc { 0 } else { nlaunched };
+        crate::maint::sql_worker::build_merge_impl(sift_pg_base::pg::held(index.as_ptr()), gap, gapn, nmerge)?;
+        build_result(heap_tuples, index_tuples)
+    }
+}
+fn finish_parallel_build(
+    build: &ParallelColumnBuild,
+    gate: &BuildGate<'_>,
+    ldr: &sift_abi::HostParallelLeader,
+    scan: Option<&sift_abi::handles::ColScanAcc>,
+    index: &HostRel,
+    (nlaunched, segcap, is_conc, wait_write): (c_int, c_int, bool, bool),
+) -> Result<(f64, f64), SiftError> {
+    unsafe {
+        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr.as_ptr(), b0: true).try_run()?;
+        colb_scan_report(index, scan.ok_or_else(|| SiftError::invariant("missing scan stats"))?)?;
+        pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE)?;
+        if wait_write {
             pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE)?;
         }
-        let (heap_tuples, index_tuples) = gate.counts()?;
+        let counts = gate.counts()?;
         #[cfg(feature = "testing")]
         sift_test_col_workers.store(nlaunched, Ordering::Relaxed);
         let mut segs = ParallelBuildParts { base: build.parts, cap: segcap as usize }.collect(nlaunched + 1)?;
-        let nmerge = if is_conc { 0 } else { nlaunched };
-        let _rend = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0:ldr.as_ptr(), b0: false).try_run()?;
+        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr.as_ptr(), b0: false).try_run()?;
         let stamped = !is_conc && sift_col_track_on(index.as_ptr());
         sift_rs_colb_publish(index, &mut segs, stamped)?;
-        crate::maint::sql_worker::build_merge_impl(sift_pg_base::pg::held(index.as_ptr()), gap, gapn, nmerge)?;
-        build_result(heap_tuples, index_tuples)
+        Ok(counts)
     }
 }
 #[unsafe(no_mangle)]
@@ -559,29 +573,19 @@ pub(crate) fn colb_btree_build_par(
             return Ok(None);
         };
         let mut rset = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0:build.state.as_ptr(), i32s_3: nlaunched, b2: true);
-        {
-            rset.try_call()?;
-            gate.open()?;
-            pg_build_heap_total(heap.as_ptr())?;
-            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN)?;
-            bt_participate(&build, nlaunched, heap, index, info)?;
-            pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0:ldr.as_ptr(), b0: true).try_run()?;
-            colb_scan_report(
-                index,
-                scan_p
-                    .cast::<sift_abi::handles::ColScanAcc>()
-                    .as_ref()
-                    .ok_or_else(|| SiftError::invariant("missing scan stats"))?,
-            )?;
-            pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE)?;
-        }
-        let (heap_tuples, index_tuples) = gate.counts()?;
-        #[cfg(feature = "testing")]
-        sift_test_col_workers.store(nlaunched, Ordering::Relaxed);
-        let mut segs = ParallelBuildParts { base: build.parts, cap: segcap as usize }.collect(nlaunched + 1)?;
-        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0:ldr.as_ptr(), b0: false).try_run()?;
-        let stamped = !is_conc && sift_col_track_on(index.as_ptr());
-        sift_rs_colb_publish(index, &mut segs, stamped)?;
+        rset.try_call()?;
+        gate.open()?;
+        pg_build_heap_total(heap.as_ptr())?;
+        pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN)?;
+        bt_participate(&build, nlaunched, heap, index, info)?;
+        let (heap_tuples, index_tuples) = finish_parallel_build(
+            &build,
+            &gate,
+            ldr,
+            scan_p.cast::<sift_abi::handles::ColScanAcc>().as_ref(),
+            index,
+            (nlaunched, segcap, is_conc, false),
+        )?;
         build_result(heap_tuples, index_tuples)
     }
 }
@@ -625,11 +629,7 @@ fn setup_build(mut rsup: ParallelWorker) -> Result<Option<ParallelColumnBuild>, 
         snapshot: NonNull::new(rsup.p5.cast()).ok_or_else(|| SiftError::invariant("missing build snapshot"))?,
     }))
 }
-fn launch_build(
-    ldr: &sift_abi::HostParallelLeader,
-    index: &HostRel,
-    nworkers: i32,
-) -> Result<Option<i32>, SiftError> {
+fn launch_build(ldr: &sift_abi::HostParallelLeader, index: &HostRel, nworkers: i32) -> Result<Option<i32>, SiftError> {
     unsafe {
         let rln = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 2, p0:ldr.as_ptr(), p1: index.as_ptr(), i32s_2: nworkers)
             .try_run()?;

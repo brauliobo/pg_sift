@@ -83,36 +83,35 @@ pub fn try_store_free_stats(index: &HostRel) -> Result<CFreeStats, SiftError> {
     })?;
     Ok(fs)
 }
-pub(crate) fn store_free_below_rs(index: &HostRel, limit: u32, min_run: u32) -> Result<i64, SiftError> {
-    let mut blocks = 0i64;
+fn walk_removable_extents(
+    index: &HostRel,
+    min_run: u32,
+    mut on_ext: impl FnMut(&CSiftFreeExtent),
+) -> Result<(), SiftError> {
     freelist_walk_rs(index, |_blk, exts| {
         for e in exts {
-            if e.start >= limit || e.nblocks < min_run {
-                continue;
+            if e.nblocks >= min_run && (e.safexid == 0 || store_removable_rs(index, e.safexid)) {
+                on_ext(e);
             }
-            if e.safexid != 0 && !store_removable_rs(index, e.safexid) {
-                continue;
-            }
+        }
+        Ok(true)
+    })
+}
+pub(crate) fn store_free_below_rs(index: &HostRel, limit: u32, min_run: u32) -> Result<i64, SiftError> {
+    let mut blocks = 0i64;
+    walk_removable_extents(index, min_run, |e| {
+        if e.start < limit {
             let below = e.nblocks.min(limit - e.start);
             if below >= min_run {
                 blocks += i64::from(below);
             }
         }
-        Ok(true)
     })?;
     Ok(blocks)
 }
 pub(crate) fn store_free_profile_rs(index: &HostRel, min_run: u32) -> Result<FreeProfile, SiftError> {
     let mut exts = Vec::<CSiftFreeExtent>::new();
-    freelist_walk_rs(index, |_blk, sl| {
-        for &e in sl {
-            if e.nblocks < min_run || (e.safexid != 0 && !store_removable_rs(index, e.safexid)) {
-                continue;
-            }
-            exts.push(e);
-        }
-        Ok(true)
-    })?;
+    walk_removable_extents(index, min_run, |&e| exts.push(e))?;
     Ok(FreeProfile::new(exts, min_run))
 }
 /* ---- `sift_f1c_*` compatibility ops ---- */
