@@ -86,7 +86,7 @@ fn bytes_datum(bytes: &[u8]) -> Result<u64, SiftError> {
     // SAFETY: `bytes` is a valid readable slice of `bytes.len()` bytes.
     unsafe { c_try(|| sift_pwt_bytes(bytes.as_ptr(), bytes.len())) }
 }
-unsafe fn key_datum(t: u32, scale: i16, cell: &[u8]) -> Result<u64, SiftError> {
+fn key_datum(t: u32, scale: i16, cell: &[u8]) -> Result<u64, SiftError> {
     unsafe {
         let p = cell.as_ptr();
         match t {
@@ -249,7 +249,7 @@ pub fn sift_win_spill_begin<'a>(
         Ok(owner)
     }
 }
-unsafe fn encode_row<'a>(
+fn encode_row<'a>(
     codec: &'a mut WinSpillCodec,
     typlen: &[i16],
     tag: u64,
@@ -281,7 +281,7 @@ unsafe fn encode_row<'a>(
         })
     }
 }
-pub unsafe fn sift_win_spill_put(
+pub fn sift_win_spill_put(
     sp: &mut CSiftWinSpill,
     tag: u64,
     states: &[u8],
@@ -355,7 +355,7 @@ struct SpillRowOut<'a> {
     states: Vec<&'a mut u8>,
 }
 impl<'a> SpillRowOut<'a> {
-    unsafe fn from_raw(out: &'a CSiftWinSpillOut, esz: &[usize], ncols: usize, row: usize) -> Self {
+    fn from_raw(out: &'a CSiftWinSpillOut, esz: &[usize], ncols: usize, row: usize) -> Self {
         unsafe {
             Self {
                 cx: out.cx,
@@ -482,7 +482,7 @@ fn next_row(sp: &mut CSiftWinSpill) -> Result<Option<WindowSpillRow<'_>>, SiftEr
         Ok(Some(WindowSpillRow { spill: sp, keys: opt_slice(vals, keys), nulls: opt_slice(nulls, keys), payload }))
     }
 }
-pub unsafe fn sift_win_spill_read(sp: &mut CSiftWinSpill, m: u16, out: &CSiftWinSpillOut) -> u16 {
+pub fn sift_win_spill_read(sp: &mut CSiftWinSpill, m: u16, out: &CSiftWinSpillOut) -> u16 {
     unsafe {
         pwt_pg_entry(|| {
             let n = sp.spec.n_ord.max(0) as usize;

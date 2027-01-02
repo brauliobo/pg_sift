@@ -23,7 +23,7 @@ pub struct CSiftWinDict {
 }
 pub use crate::win::frame::CSiftWinVarLoc;
 #[inline]
-unsafe fn varlena(d: &CSiftWinDict, index: usize) -> (usize, &[u8]) {
+fn varlena(d: &CSiftWinDict, index: usize) -> (usize, &[u8]) {
     unsafe {
         let t = *d.vals.add(index);
         let b0 = *t;
@@ -74,7 +74,7 @@ pub fn sift_win_dict_extra_bytes(d: &CSiftWinDict, bytes: &[u8]) -> u64 {
         (VARHDRSZ as u64) + (bytes.len() as u64) + (size_of::<usize>() + size_of::<u32>() + size_of::<u64>()) as u64
     }
 }
-pub unsafe fn sift_rs_win_dict_intern_prep(
+pub fn sift_rs_win_dict_intern_prep(
     d: &mut CSiftWinDict,
     cx: McxtRef<'_>,
     bytes: &[u8],
@@ -141,17 +141,15 @@ pub fn sift_rs_win_dict_spill<'a>(
     var_spill: &SpillFile,
     var_off: &mut i64,
 ) -> Result<&'a [CSiftWinVarLoc], sift_host::SiftError> {
-    unsafe {
-        let n = d.n as usize;
-        let locs = cx.alloc_zeroed_slice::<CSiftWinVarLoc>(n)?;
-        let mut off = *var_off;
-        for (i, loc) in locs.iter_mut().enumerate() {
-            let (_, bytes) = varlena(d, i);
-            var_spill.write(bytes)?;
-            *loc = CSiftWinVarLoc { off, len: bytes.len() as u32 };
-            off += bytes.len() as i64;
-        }
-        *var_off = off;
-        Ok(locs)
+    let n = d.n as usize;
+    let locs = cx.alloc_zeroed_slice::<CSiftWinVarLoc>(n)?;
+    let mut off = *var_off;
+    for (i, loc) in locs.iter_mut().enumerate() {
+        let (_, bytes) = varlena(d, i);
+        var_spill.write(bytes)?;
+        *loc = CSiftWinVarLoc { off, len: bytes.len() as u32 };
+        off += bytes.len() as i64;
     }
+    *var_off = off;
+    Ok(locs)
 }

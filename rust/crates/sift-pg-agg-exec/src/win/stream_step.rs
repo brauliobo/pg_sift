@@ -309,7 +309,7 @@ fn prepare_batch(w: &mut CSiftWindowExec) {
         }
     }
 }
-pub unsafe fn sift_rs_window_create<'a, S, E>(
+pub fn sift_rs_window_create<'a, S, E>(
     cxt: McxtRef<'a>,
     sp: &CSiftWindowSpec,
     max_bytes: u64,

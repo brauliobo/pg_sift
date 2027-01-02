@@ -234,8 +234,7 @@ impl TopNState {
         let Some(won_source) = opened else {
             // SAFETY: `source` was opened above; close it with NoLock.
             guard(|| unsafe { sift_agg_source_close(source, spec.is_table, 0) })?;
-            // SAFETY: `quals` is absent or the compiled filter for `inp`.
-            let mut sorted = unsafe { SortedRows::read(memory, spec, executor, &inp, quals, &self.attnos, budget)? };
+            let mut sorted = SortedRows::read(memory, spec, executor, &inp, quals, &self.attnos, budget)?;
             sorted.skip(skip)?;
             return Ok(TopNRun {
                 memory,
@@ -266,8 +265,7 @@ impl TopNState {
                 drop(heap);
                 if let Some(rows) = taken? {
                     let dev = rows.device();
-                    // SAFETY: `dev` was filled in `memory` and lives until the source closes.
-                    unsafe { won_source.take_device(&dev)? };
+                    won_source.take_device(&dev)?;
                 }
             }
         }

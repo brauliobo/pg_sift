@@ -318,7 +318,7 @@ pub(super) fn stats_reset() -> Result<(), SiftError> {
     unsafe { sift_sql_pg_reset() };
     Ok(())
 }
-pub(super) unsafe fn approx_text_hash(datum: u64) -> Result<u64, SiftError> {
+pub(super) fn approx_text_hash(datum: u64) -> Result<u64, SiftError> {
     let (mut bytes, mut size) = (ptr::null_mut(), 0u64);
     unsafe { c_try(|| sift_sql_pg_text(datum, &mut bytes, &mut size))? };
     Ok(unsafe {

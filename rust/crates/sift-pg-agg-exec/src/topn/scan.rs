@@ -5,7 +5,7 @@ use crate::topn::tourn::{CSiftTournament, sift_tourn_offer, sift_tourn_theta};
 use sift_abi::pg::FLOAT8OID;
 use sift_agg_exec::topn_scan::{TopnColData, TopnColView, VEC_I32, scan_table_batch};
 use sift_host::SiftError;
-pub unsafe fn scan_batch<'a>(
+pub fn scan_batch<'a>(
     n: u32,
     mask: Option<&[u64]>,
     tags: &[u64],

@@ -183,7 +183,7 @@ pub(super) fn resid_cond_dim(ext: &CSiftAggExt, expr: PgRef<'_, sift_pg_sys::pg:
         Ok(n)
     }
 }
-pub(super) unsafe fn joined_key(exec: &CSiftAggExec, index: usize) -> Option<PgRef<'_, CSiftAggKeyExpr>> {
+pub(super) fn joined_key(exec: &CSiftAggExec, index: usize) -> Option<PgRef<'_, CSiftAggKeyExpr>> {
     if exec.joined.is_null() {
         return None;
     }

@@ -33,7 +33,7 @@ fn datum_at(typid: u32, v: &VecView<'_>, r: usize) -> usize {
         _ => v.i64s()[r] as usize,
     }
 }
-pub unsafe fn sift_rs_win_carry_put(c: &mut WinCarryTable, batch: &CSiftAggBatch) {
+pub fn sift_rs_win_carry_put(c: &mut WinCarryTable, batch: &CSiftAggBatch) {
     unsafe {
         let n_rows = usize::from(batch.n);
         let mask = (!batch.mask.is_null()).then(|| crate::guard::opt_slice(batch.mask, n_rows.div_ceil(64)));

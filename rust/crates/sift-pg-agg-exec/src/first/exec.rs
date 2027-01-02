@@ -119,10 +119,13 @@ fn pass_new(f: &mut First, level: i32) -> Result<*mut FirstPass, SiftError> {
     }
 }
 
-unsafe fn pass_free(p: *mut FirstPass) {
+fn pass_free(p: Option<sift_pg_base::pg::PgBox<'_, FirstPass>>) {
+    let Some(mut p) = p else {
+        return;
+    };
     unsafe {
-        sift_r3_first_pass_free_pg(&mut *p);
-        sift_host_free(p);
+        sift_r3_first_pass_free_pg(&mut p);
+        sift_host_free(p.into_raw());
     }
 }
 
@@ -243,7 +246,7 @@ fn pass_park_partitions(f: &mut First, p: &mut FirstPass) -> Result<(), SiftErro
 }
 
 impl First {
-    pub unsafe fn new(
+    pub fn new(
         cx: &HostMemCtx,
         desc: &PgTupleDesc,
         keys: &CSiftAggFirstKeys,
@@ -262,7 +265,7 @@ impl First {
             st: CSiftAggFirstStats::default(),
         })
     }
-    pub unsafe fn offer(&mut self, slot: &HostSlot) -> Result<(), SiftError> {
+    pub fn offer(&mut self, slot: &HostSlot) -> Result<(), SiftError> {
         unsafe {
             if self.cur.is_null() {
                 self.cur = pass_new(self, 0)?;
@@ -273,7 +276,7 @@ impl First {
         }
     }
 
-    pub unsafe fn next(&mut self, slot: &HostSlot) -> Result<bool, SiftError> {
+    pub fn next(&mut self, slot: &HostSlot) -> Result<bool, SiftError> {
         unsafe {
             if !self.started {
                 self.started = true;
@@ -306,7 +309,7 @@ impl First {
                         }
                     }
                 }
-                pass_free(cur_ptr);
+                pass_free(sift_pg_base::pg::PgBox::from_raw(cur_ptr));
                 self.cur = ptr::null_mut();
                 if self.npending > 0 {
                     self.npending -= 1;
@@ -327,7 +330,7 @@ impl First {
                     })();
                     sift_r3_first_tstore_end(sp.rows);
                     if let Err(e) = replay.and_then(|()| pass_park_partitions(self, &mut *next_p)) {
-                        pass_free(next_p);
+                        pass_free(sift_pg_base::pg::PgBox::from_raw(next_p));
                         return Err(e);
                     }
                     self.cur = next_p;
@@ -350,7 +353,7 @@ impl First {
                         sift_r3_first_tstore_end(part);
                     }
                 }
-                pass_free(self.cur);
+                pass_free(sift_pg_base::pg::PgBox::from_raw(self.cur));
             }
             for spill in crate::guard::opt_slice(self.pending, self.npending) {
                 sift_r3_first_tstore_end(spill.rows);

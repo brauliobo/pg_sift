@@ -33,7 +33,7 @@ impl TopNSource {
     ///
     /// # Safety
     /// When `open` returns true, the functions that it set must be valid for the source until its close.
-    pub(super) unsafe fn open(
+    pub(super) fn open(
         relid: u32,
         open: impl FnOnce(&mut CSiftAggTopNSource) -> Result<bool, SiftError>,
     ) -> Result<Option<Self>, SiftError> {
@@ -47,7 +47,7 @@ impl TopNSource {
 
     /// # Safety
     /// What `found` points to must be complete, and live until the close of the source.
-    pub(super) unsafe fn take_device(&self, found: &CSiftAggTopNDevice) -> Result<(), SiftError> {
+    pub(super) fn take_device(&self, found: &CSiftAggTopNDevice) -> Result<(), SiftError> {
         let take = require_cb(self.at.device, "device")?;
         // SAFETY: the source is open, and the caller vouches for the rows of the device.
         Ok(guard(|| unsafe { take(self.at.src.cast(), found) })?)

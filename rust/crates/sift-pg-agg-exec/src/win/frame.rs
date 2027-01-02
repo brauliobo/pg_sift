@@ -142,7 +142,7 @@ pub unsafe fn with_win_func_flags<R>(
     let fvec: Vec<bool> = funcs.iter().map(flag_of).collect();
     f(sp, &kvec, &fvec)
 }
-pub unsafe fn sift_win_needs_frame_buf(spec: &CSiftWindowSpec) -> bool {
+pub fn sift_win_needs_frame_buf(spec: &CSiftWindowSpec) -> bool {
     unsafe {
         with_win_func_flags(
             spec,

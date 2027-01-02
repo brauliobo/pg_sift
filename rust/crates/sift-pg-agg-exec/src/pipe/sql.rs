@@ -224,7 +224,7 @@ fn approx_new_hll(cx: McxtRef<'_>) -> Result<PgRef<'_, SiftHll>, SiftError> {
         sift_pg_base::pg::planner::live(h)
     }
 }
-unsafe fn approx_hash_datum_rs(kind: c_int, ah: Option<ApproxHash<'_>>, d: u64) -> Result<u64, SiftError> {
+fn approx_hash_datum_rs(kind: c_int, ah: Option<ApproxHash<'_>>, d: u64) -> Result<u64, SiftError> {
     unsafe {
         match kind {
             1 => Ok(sift_hll_hash_i32(i32::from(d as i16))),
@@ -238,7 +238,7 @@ unsafe fn approx_hash_datum_rs(kind: c_int, ah: Option<ApproxHash<'_>>, d: u64) 
 }
 pub fn approx_hash_simple_datum(typid: u32, d: u64) -> u64 {
     let kind = classify_approx_hash_kind(typid, true);
-    pg_run(0, || unsafe { approx_hash_datum_rs(kind, None, d) })
+    pg_run(0, || approx_hash_datum_rs(kind, None, d))
 }
 pub extern "C" fn sift_rs_sql_approx_trans(
     fcinfo: Option<PgRef<'_, HostCallInfo>>,

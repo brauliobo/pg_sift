@@ -296,7 +296,7 @@ impl SortedRows {
     ///
     /// # Safety
     /// `quals` must be absent or the compiled filter for `input`, which fits the relation of `spec`.
-    pub(super) unsafe fn read(
+    pub(super) fn read(
         memory: McxtRef<'static>,
         spec: &CSiftAggTopNSpec,
         executor: &PgExecutorState,

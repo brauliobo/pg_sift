@@ -154,7 +154,7 @@ fn scalar_at(col: &Col<'_>, r: usize) -> Result<i64, sift_host::SiftError> {
 impl CSiftPartCursor {
     /// # Safety
     /// The batch holds `nkeys` key vectors and `nvals` value vectors, which stay until the next batch.
-    unsafe fn cols<'a>(&self, nkeys: usize) -> BatchCols<'a> {
+    fn cols<'a>(&self, nkeys: usize) -> BatchCols<'a> {
         let b = &self.batch;
         let n = usize::from(b.n);
         // SAFETY: as the caller promises.
@@ -198,7 +198,7 @@ impl CSiftPartCursor {
             }
             if self.pos < self.batch.n {
                 // SAFETY: the batch that the source filled.
-                let cols = unsafe { self.cols(nkeys) };
+                let cols = self.cols(nkeys);
                 Self::batch_row(&cols, usize::from(self.pos), out)?;
                 return Ok(true);
             }
