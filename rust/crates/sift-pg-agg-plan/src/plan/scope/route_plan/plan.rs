@@ -617,12 +617,9 @@ fn route_pack_inner(rt: &CSiftAggScopeRoute) -> Result<u64, SiftError> {
     Ok(l)
 }
 
-pub extern "C" fn sift_agg_scope_route_pack(r: Option<PgRef<'_, CSiftAggScopeRoute>>) -> NodeOpt<'static> {
-    let r = r?;
-    unsafe {
-        let route = &*r.as_ptr();
-        PgRef::from_raw(scope_pg_call(ptr::null_mut(), || Ok(u2p(route_pack_inner(route)?))))
-    }
+pub extern "C" fn sift_agg_scope_route_pack(route: Option<&CSiftAggScopeRoute>) -> *mut PgNode {
+    let Some(route) = route else { return ptr::null_mut() };
+    scope_pg_call(ptr::null_mut(), || Ok(u2p(route_pack_inner(route)?)))
 }
 
 fn route_unpack_inner(l: u64, cx: McxtRef<'_>) -> Result<Option<&mut CSiftAggScopeRoute>, SiftError> {
@@ -644,11 +641,9 @@ fn route_unpack_inner(l: u64, cx: McxtRef<'_>) -> Result<Option<&mut CSiftAggSco
     Ok(Some(route))
 }
 
-pub extern "C" fn sift_agg_scope_route_unpack(l: NodeOpt<'_>) -> Option<PgRef<'static, CSiftAggScopeRoute>> {
-    unsafe {
-        PgRef::from_raw(scope_pg_call(ptr::null(), || {
-            let r = route_unpack_inner(l.as_ptr() as u64, McxtRef::from_raw(ptr::null_mut()))?;
-            Ok(r.map_or(ptr::null(), |r| ptr::from_mut(r).cast_const()))
-        }))
-    }
+pub extern "C" fn sift_agg_scope_route_unpack(l: NodeOpt<'_>) -> *mut CSiftAggScopeRoute {
+    scope_pg_call(ptr::null_mut(), || {
+        let r = route_unpack_inner(l.as_ptr() as u64, crate::plan::join::pg::current_mcxt())?;
+        Ok(r.map_or(ptr::null_mut(), ptr::from_mut))
+    })
 }

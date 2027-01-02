@@ -383,7 +383,7 @@ pub(super) fn sift_ca_scan_arms(
             let mut nk = 0i32;
             let ks = pg_call(|| {
                 sift_agg_fuse_prep_pass(
-                    PgRef::from_raw(arg2.as_ptr()),
+                    PgRef::from_raw(arg2.as_ptr().cast()),
                     PgRef::from_raw(arg3.cast()),
                     PgRef::from_raw(&raw mut css.ss.ps),
                     PgRef::from_raw(cx),
@@ -401,7 +401,7 @@ pub(super) fn sift_ca_scan_arms(
                 c_int,
                 *mut c_void,
             ) = sift_pg_agg_exec::abi::pg_leaves::fn_ptr((*(*src.ops).zone).scan_arms.cast());
-            let ks_p = ks.map_or(ptr::null_mut(), |p| p.as_ptr().cast());
+            let ks_p = ks.cast();
             pg_call(|| {
                 f(
                     arg2.as_ptr().cast(),
@@ -692,10 +692,10 @@ pub(super) fn sift_ca_describe(arg0: &SiftAggState, arg1: &PgExecutorState, err:
             let rel = if !src0.index.is_null() { src0.index } else { src0.heap };
             pg_call(|| {
                 sift_agg_fuse_describe(
-                    PgRef::from_raw((&raw mut tail.arm).cast()),
+                    Some(&mut tail.arm),
                     PgRef::from_raw(rel),
                     src0.index.is_null(),
-                    PgRef::from_raw(src0.spec.cast_mut().cast()),
+                    src0.spec.cast::<CSiftAggSpec>().as_ref(),
                 );
                 sift_agg_fuse_arm_add(arg1, &mut tail.arm);
             })?;

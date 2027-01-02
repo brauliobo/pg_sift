@@ -3,7 +3,6 @@ use crate::pg::opt_abi;
 use crate::pg::planner_node;
 use crate::plan::pb::typed;
 use crate::plan::scope::pg_leaf::GroupExtra;
-use sift_abi::PgBitmapset;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::planner;
 #[cfg(feature = "host-pg")]
@@ -233,7 +232,7 @@ fn extract_ec_key(
     } else {
         return Ok(false);
     };
-    add_lookup_key(lr, dv, rv, map_rel, 0, unsafe { PgRef::from_raw(u2p(ec)) }, e0[3] as u32, is_text)
+    add_lookup_key(lr, dv, rv, map_rel, 0, crate::plan::join::pg::u64_node(ec), e0[3] as u32, is_text)
 }
 pub(crate) fn rel_joininfo_subset(
     root: Option<PgRef<'_, sift_pg_sys::pg::PlannerInfo>>,
@@ -287,8 +286,7 @@ fn post_oj_lookup_filter_info(
     let mut vnos = nodes::base_expression_relids(Some(plan.root), cl)?;
     let mut has_map = false;
     if m_id != 0 && bms_is_member(m_id as i32, vnos)? {
-        // SAFETY: the clause is a live part of the query.
-        if reads_member_value(unsafe { PgRef::from_raw(u2p(cl)) }, m_id)? {
+        if reads_member_value(crate::plan::join::pg::u64_node(cl), m_id)? {
             bms_free(vnos)?;
             return Ok(None);
         }
@@ -517,7 +515,7 @@ pub fn lookup_try_pair_rels(
     for rel in [pl.map_rel, pl.period_rel].into_iter().flatten() {
         allowed = bms_add(allowed, rel.relid() as i32)?;
     }
-    let lookups = unsafe { PgSet::from_raw(u2p::<PgBitmapset>(lookup_relids).cast()) };
+    let lookups = crate::plan::join::pg::u64_set(lookup_relids);
     let isolated = |members| lookup_map_isolated(pl.root, members, f_id, rels, lookups, sj);
     let res = ok
         && !pl.lookup_rels.is_empty()
@@ -563,8 +561,7 @@ fn find_lookup_for_expr(p: &ScopePlan<'_>, n: u64) -> Result<(i32, bool), SiftEr
     if p.map_rel.is_some() && p.spec.map_each {
         let m_id = scope_pg::relation_base(p.map_rel).0 as u32;
         if bms_is_member(m_id as i32, vnos)? && bms_count(vnos)? == 2 {
-            // SAFETY: the expression is a live part of the query.
-            if reads_member_value(unsafe { PgRef::from_raw(u2p(n)) }, m_id)? {
+            if reads_member_value(crate::plan::join::pg::u64_node(n), m_id)? {
                 bms_free(vnos)?;
                 return Ok((-1, false));
             }
@@ -602,7 +599,7 @@ pub fn lookup_find_and_reg_group(p: &mut ScopePlan<'_>, g: NodeOpt<'_>, slot_out
     Ok(false)
 }
 fn register_lookup_out(p: &mut ScopePlan<'_>, k: c_int, expr: u64, is_key: bool, has_map_key: bool) -> c_int {
-    unsafe { sift_rs_scope_lookup_register_out(p, k, PgRef::from_raw(u2p(expr)), is_key, has_map_key) }
+    sift_rs_scope_lookup_register_out(p, k, crate::plan::join::pg::u64_node(expr), is_key, has_map_key)
 }
 fn add_lookup_out_walk(pl: &mut ScopePlan<'_>, n: u64, ok: &mut bool) -> Result<(), SiftError> {
     if n == 0 || !*ok || tag(n)? == 21 {
@@ -617,7 +614,7 @@ fn add_lookup_out_walk(pl: &mut ScopePlan<'_>, n: u64, ok: &mut bool) -> Result<
     let (k, has_map_key) = find_lookup_for_expr(pl, n)?;
     if k >= 0 {
         if !expr_quiet_or_lookup_subplan(Some(pl.root), crate::pg::planner_node(&np))?
-            || unsafe { sift_rs_scope_lookup_register_out(pl, k, PgRef::from_raw(np), false, has_map_key) } < 0
+            || register_lookup_out(pl, k, n, false, has_map_key) < 0
         {
             *ok = false;
         }

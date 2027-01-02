@@ -66,28 +66,24 @@ pub extern "C" fn sift_agg_star_fact(
     src: crate::pg::NodeOpt<'_>,
 ) {
     let (Some(r), Some(sp), Some(f)) = (r, spec, fact) else { return };
-    unsafe {
-        pg_call_ret((), || {
-            r.set_fact_src(src);
-            if crate::plan::join::lookup_found::sift_agg_found_serves(sp, f)? {
-                r.fact = *f;
-            }
-            if !f.heap.is_null() && !sp.ext.is_null() {
-                let x = &*sp.ext;
-                if x.ndims == 1
-                    && x.dim[0].mode == SAGG_J_LEFT_EQUI
-                    && sp.indexqual.is_null()
-                    && sp.vqual.is_null()
-                    && sp.jsonqual.is_null()
-                    && sp.route.is_null()
-                    && sp.text_indexoid == 0
-                {
-                    r.unfiltered_fact_rows = f64::from((&*f.heap.cast::<sift_abi::HostRel>()).row_estimate());
-                }
-            }
-            Ok(())
-        });
-    }
+    pg_call_ret((), || {
+        r.set_fact_src(src);
+        if crate::plan::join::lookup_found::sift_agg_found_serves(sp, f)? {
+            r.fact = *f;
+        }
+        if let (Some(heap), Some(x)) = unsafe { (f.heap.as_ref(), sp.ext.as_ref()) }
+            && x.ndims == 1
+            && x.dim[0].mode == SAGG_J_LEFT_EQUI
+            && sp.indexqual.is_null()
+            && sp.vqual.is_null()
+            && sp.jsonqual.is_null()
+            && sp.route.is_null()
+            && sp.text_indexoid == 0
+        {
+            r.unfiltered_fact_rows = f64::from(heap.row_estimate());
+        }
+        Ok(())
+    });
 }
 pub fn sift_agg_star_immutable(r: &CSiftAggStarRun) -> bool {
     let x = r.ext();

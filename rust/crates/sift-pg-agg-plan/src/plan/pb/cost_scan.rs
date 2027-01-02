@@ -243,11 +243,10 @@ pub(crate) fn aggs_row_cost_rs(root: PlanRootOpt<'_>, sp: &CSiftAggSpec) -> Resu
             ops += SIFT_DISTINCT_ROW_OPS;
         }
     }
-    if !sp.ext.is_null() {
-        // SAFETY: the extension lives with the spec.
-        let ext = unsafe { &*sp.ext };
-        // SAFETY: the join expressions are a list of the planner.
-        for je in unsafe { PgListRef::<Node>::from_raw(ext.jexpr.cast()) } {
+    if let Some((ext, jexpr)) =
+        unsafe { sp.ext.as_ref().map(|ext| (ext, PgListRef::<Node>::from_raw(ext.jexpr.cast()))) }
+    {
+        for je in jexpr {
             let vars = je.map_or(Ok(PgListRef::NIL), planner::vars)?;
             let has_dim = vars.of::<sys::Var>().any(|var| {
                 let idx = i32::from(var.varattno());

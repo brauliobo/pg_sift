@@ -9,43 +9,28 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg as sys;
 pub extern "C" fn sift_agg_fuse_describe(
-    ar: Option<PgRef<'_, sift_abi::handles::SiftAggFuseArm>>,
+    ar: Option<&mut sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseArm>,
     rl: Option<PgRef<'_, sift_abi::HostRel>>,
     tb: bool,
-    s: Option<PgRef<'_, sift_abi::handles::SiftAggSpec>>,
+    s: Option<&CSiftAggSpec>,
 ) {
-    let (Some(ar), Some(s)) = (ar, s) else { return };
-    planner_entry(|| unsafe {
-        fuse::fuse_describe_rs(
-            &mut *ar.as_ptr().cast(),
-            sift_pg_base::pg::planner::live(rl.as_ptr())?,
-            tb,
-            &*s.as_ptr().cast(),
-        )
-    })
+    let (Some(ar), Some(rl), Some(s)) = (ar, rl, s) else { return };
+    planner_entry(|| fuse::fuse_describe_rs(ar, rl, tb, s))
 }
 pub extern "C" fn sift_agg_fuse_prep_pass(
-    c: Option<PgRef<'_, sift_abi::handles::SiftAggFuseCohort>>,
-    ar: Option<PgRef<'_, sift_abi::handles::SiftAggScanArm>>,
+    c: NodeOpt<'_>,
+    ar: NodeOpt<'_>,
     ps: Option<PgRef<'_, sys::PlanState>>,
     cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
-    sr: Option<PgRef<'_, sift_abi::handles::SiftAggScanSrc>>,
+    sr: NodeOpt<'_>,
     ip: bool,
     nk: Option<&mut i32>,
-) -> Option<PgRef<'static, sys::ScanKeyData>> {
-    let nk = nk?;
-    planner_entry(|| unsafe {
-        let (c, ar, sr) = (
-            PgRef::from_raw(c.as_ptr().cast()),
-            PgRef::from_raw(ar.as_ptr().cast()),
-            PgRef::from_raw(sr.as_ptr().cast()),
-        );
-        let raw = fuse::fuse_prep_pass_rs(c, ar, ps, cx, sr, ip, nk)?.as_ptr();
-        Ok(PgRef::from_raw(raw))
-    })
+) -> *mut sys::ScanKeyData {
+    let Some(nk) = nk else { return core::ptr::null_mut() };
+    planner_entry(|| Ok(fuse::fuse_prep_pass_rs(c, ar, ps, cx, sr, ip, nk)?.as_ptr()))
 }
-pub extern "C" fn sift_agg_resolve_tz(nm: Option<PgRef<'_, core::ffi::c_char>>) -> NodeOpt<'static> {
-    unsafe { PgRef::from_raw(planner_entry(|| crate::plan::host::pg::timezone(nm.as_ptr().cast())).cast()) }
+pub extern "C" fn sift_agg_resolve_tz(nm: Option<PgRef<'_, core::ffi::c_char>>) -> *mut sift_abi::PgNode {
+    planner_entry(|| crate::plan::host::pg::timezone(nm.as_ptr().cast())).cast()
 }
 pub extern "C" fn sift_agg_calendar_step(
     e: crate::plan::pb::Expr<'_>,
@@ -60,12 +45,11 @@ pub extern "C" fn sift_agg_calendar_step(
     }
     step
 }
-pub extern "C" fn sift_agg_step_text(us: i64) -> Option<PgRef<'static, core::ffi::c_char>> {
-    let raw = planner_entry(|| match qual_fuse::step_text_rs(us) {
+pub extern "C" fn sift_agg_step_text(us: i64) -> *mut core::ffi::c_char {
+    planner_entry(|| match qual_fuse::step_text_rs(us) {
         qual_fuse::StepText::Static(s) => Ok(s.as_ptr().cast_mut()),
         qual_fuse::StepText::Owned(s) => sift_pg_base::pg::gateway::pstrdup_checked(&s),
-    });
-    unsafe { PgRef::from_raw(raw) }
+    })
 }
 pub extern "C" fn sift_agg_json_exception_read(
     ty: u32,
@@ -150,21 +134,11 @@ pub extern "C" fn sift_agg_scope_spec_unpack(pk: PgListRef<'_, sys::Node>) -> *m
 pub extern "C" fn sift_datebin_raise(s: u32) {
     planner_entry(|| crate::plan::pb::range_win::export_datebin_raise(s))
 }
-pub extern "C" fn sift_agg_marker_pack(
-    m: Option<PgRef<'_, sift_abi::handles::SiftAggMarker>>,
-) -> Option<PgRef<'static, PgList>> {
-    planner_entry(|| unsafe {
-        let raw = crate::plan::pb::rollup_markers::marker_pack_rs(PgRef::from_raw(m.as_ptr().cast()))?.as_ptr();
-        Ok(PgRef::from_raw(raw.cast()))
-    })
+pub extern "C" fn sift_agg_marker_pack(m: NodeOpt<'_>) -> *mut PgList {
+    planner_entry(|| Ok(crate::plan::pb::rollup_markers::marker_pack_rs(m)?.as_ptr().cast()))
 }
-pub extern "C" fn sift_agg_marker_unpack(
-    l: Option<PgRef<'_, PgList>>,
-) -> Option<PgRef<'static, sift_abi::handles::SiftAggMarker>> {
-    planner_entry(|| unsafe {
-        let raw = crate::plan::pb::rollup_markers::marker_unpack_rs(PgListRef::from_raw(l.as_ptr().cast()))?.as_ptr();
-        Ok(PgRef::from_raw(raw.cast()))
-    })
+pub extern "C" fn sift_agg_marker_unpack(l: PgListRef<'_, sys::Node>) -> *mut sift_abi::handles::SiftAggMarker {
+    planner_entry(|| Ok(crate::plan::pb::rollup_markers::marker_unpack_rs(l)?.as_ptr().cast()))
 }
 pub extern "C" fn sift_agg_marker_begin(
     s: Option<PgRef<'_, sift_abi::handles::SiftAggSpec>>,

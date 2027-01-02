@@ -32,30 +32,33 @@ pub(crate) fn planner_entry<T: Default>(f: impl FnOnce() -> Result<T, SiftError>
     }
 }
 pub extern "C" fn sift_card_estimate(
-    sp: Option<PgRef<'_, SiftCardStatsView>>,
+    sp: Option<&SiftCardStatsView>,
     qp: Option<&SiftCardQuery>,
     o: Option<&mut SiftCardEst>,
 ) {
-    planner_entry(|| unsafe {
+    planner_entry(|| {
         if let (Some(sv), Some(qv)) = (sp, qp) {
-            let preds = guard::opt_slice(qv.preds, (qv.npreds as usize).min(sift_cost::card_stats::CARD_MAX_PREDS));
-            let payload = guard::opt_slice(qv.payload_cols, qv.npayload.max(0) as usize);
-            crate::plan::pb::core::card_ensure_query_cols(sv, preds, payload, qv.lead_col)?;
-        }
-        if let (Some(s), Some(q), Some(out)) = (sp.as_ptr().as_ref(), qp, o) {
-            crate::plan::cost::model::sift_rs_card_estimate(s, q, out);
+            let (preds, payload) = unsafe {
+                (
+                    guard::opt_slice(qv.preds, (qv.npreds as usize).min(sift_cost::card_stats::CARD_MAX_PREDS)),
+                    guard::opt_slice(qv.payload_cols, qv.npayload.max(0) as usize),
+                )
+            };
+            if let Some(sv_ref) = crate::plan::join::pg::ref_as_node(sv) {
+                crate::plan::pb::core::card_ensure_query_cols(sv_ref, preds, payload, qv.lead_col)?;
+            }
+            if let Some(out) = o {
+                crate::plan::cost::model::sift_rs_card_estimate(sv, qv, out);
+            }
         }
         Ok(())
     })
 }
 pub extern "C" fn sift_freg_create(
     cx: Option<sift_pg_base::pg::McxtRef<'_>>,
-) -> Option<PgRef<'static, crate::plan::ir::shape_refuse::SiftRsFilterReg>> {
-    let cx = cx?;
-    planner_entry(|| unsafe {
-        let raw = crate::plan::pb::core::freg_create_rs(cx).map(ptr::from_mut)?;
-        Ok(PgRef::from_raw(raw.cast()))
-    })
+) -> *mut crate::plan::ir::shape_refuse::SiftRsFilterReg {
+    let Some(cx) = cx else { return ptr::null_mut() };
+    planner_entry(|| crate::plan::pb::core::freg_create_rs(cx).map(ptr::from_mut))
 }
 pub unsafe extern "C" fn sift_agg_plan_base_relids(r: *mut HostPlannerInfo, l: *mut HostRelOptInfo) -> *mut c_void {
     // SAFETY: the caller passes its planner state and one of its relations.

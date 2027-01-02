@@ -411,6 +411,11 @@ impl CAggPlan {
         self.out = output.as_ptr();
     }
 
+    pub(crate) fn ext(&self) -> Option<&CSiftAggExt> {
+        // SAFETY: `spec.ext` stays live for the lifetime of the plan.
+        unsafe { self.spec.ext.as_ref() }
+    }
+
     pub(crate) fn seed(&self) -> Option<&CSiftAggExt> {
         // SAFETY: the seed stays initialized and read-only while compiling its expressions.
         unsafe { self.xseed.as_ref() }

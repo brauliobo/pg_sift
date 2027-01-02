@@ -469,38 +469,31 @@ pub extern "C" fn sift_agg_explain_stream_keys(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_explain_pushed_aggs(
-    css: Option<PgRef<'_, c_void>>,
-    ancestors: Option<PgRef<'_, c_void>>,
-    es: Option<PgRef<'_, sift_abi::PgExplainState>>,
+    css: Option<&PgCustomScanState>,
+    ancestors: PgListRef<'_, Node>,
+    es: Option<&sift_abi::PgExplainState>,
 ) {
     let (Some(css), Some(es)) = (css, es) else { return };
-    let es = es.as_ptr();
-    unsafe {
-        rs_void(|| {
-            let (es_ref, css_ref) = (&*es, &*css.as_ptr().cast::<PgCustomScanState>());
-            let dpctx =
-                ca::context(DeparseContext::Plan(es_ref, css_ref, PgListRef::from_raw(ancestors.as_ptr().cast())))?;
-            let (rewritten, _, _) = snapshot::custom_scan(css_ref)?;
-            let mut aggs = Vec::new();
-            finds(PgRef::from_raw(rewritten.cast()), false, &mut |node| {
-                if node.tag() == NodeTag::T_Aggref {
-                    aggs.push(node);
-                    return Ok(Some(false));
-                }
-                Ok(None)
-            })?;
-            let mut labels = PgListBuf::<PgRef<'_, c_char>>::new_in(context(ptr::null_mut()));
-            for agg in aggs {
-                labels.push(PgRef::from_raw(
-                    ca::cut_agg(agg, dpctx)?.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()),
-                ))?;
+    rs_void(|| {
+        let dpctx = ca::context(DeparseContext::Plan(es, css, ancestors))?;
+        let (rewritten, _, _) = snapshot::custom_scan(css)?;
+        let mut aggs = Vec::new();
+        finds(unsafe { PgRef::from_raw(rewritten.cast()) }, false, &mut |node| {
+            if node.tag() == NodeTag::T_Aggref {
+                aggs.push(node);
+                return Ok(Some(false));
             }
-            if !labels.list().is_empty() {
-                Explain(&*es).list(c"Aggregates", labels.into_list(), false)?;
-            }
-            Ok(())
-        });
-    }
+            Ok(None)
+        })?;
+        let mut labels = PgListBuf::<PgRef<'_, c_char>>::new_in(crate::plan::join::pg::current_mcxt());
+        for agg in aggs {
+            labels.push(ca::cut_agg(agg, dpctx)?.and_then(|s| crate::plan::join::pg::cstr_as_node(s)))?;
+        }
+        if !labels.list().is_empty() {
+            Explain(es).list(c"Aggregates", labels.into_list(), false)?;
+        }
+        Ok(())
+    });
 }
 
 use sift_pg_base::pg::borrow::PgRefOpt as _;

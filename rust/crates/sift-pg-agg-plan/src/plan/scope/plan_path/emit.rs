@@ -327,14 +327,12 @@ pub(crate) fn parts_kept<'a>(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_scope_parts_kept(
-    cs: Option<PgRef<'_, CustomScan>>,
+    cs: Option<&CustomScan>,
     ps: Option<PgRef<'_, PlanState>>,
     eflags: c_int,
-) -> Option<PgRef<'static, sift_abi::PgBitmapset>> {
-    let cs = cs?;
-    unsafe {
-        PgRef::from_raw(scope_pg_call(ptr::null_mut(), || Ok(parts_kept(&*cs.as_ptr(), ps, eflags)?.as_ptr().cast())))
-    }
+) -> *mut sift_abi::PgBitmapset {
+    let Some(cs) = cs else { return ptr::null_mut() };
+    scope_pg_call(ptr::null_mut(), || Ok(parts_kept(cs, ps, eflags)?.as_ptr().cast()))
 }
 pub fn add_path_parts(
     parts: &mut [ScopePlan<'_>],

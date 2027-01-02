@@ -184,9 +184,9 @@ impl JsonOrderHost for OrderBridge<'_> {
         crate::ast_pg::json::order_reads(self.1, derive_1based)
     }
     fn rcol_read_info(&mut self, _p: PgPtr, i: usize) -> Result<(i32, bool, bool), Self::Err> {
-        let sp = &self.1.spec;
-        // SAFETY: `sp.ext` is live whenever `plan_meta` reported `ext_nrcol > 0`.
-        let x = unsafe { &*sp.ext };
+        let Some(x) = self.1.ext() else {
+            return Ok((-1, false, false));
+        };
         let col = x.rcol[i];
         let grp_kind = col.jmember > 0 && col.jleaf > 0 && crate::ast_pg::json::order_group(self.1, col.jleaf);
         let att = (i as i32) + 1;
@@ -202,14 +202,10 @@ impl JsonOrderHost for OrderBridge<'_> {
         Ok((self.col_read(&col)?, in_join, grp_kind))
     }
     fn ext_on_list(&mut self, _p: PgPtr, d: usize) -> Result<PgPtr, Self::Err> {
-        // SAFETY: `self.1.spec.ext` is live whenever `ext_ndims > 0`.
-        let ext = unsafe { &*self.1.spec.ext };
-        Ok(u64_p(ext.on[d]))
+        Ok(self.1.ext().map_or(0, |ext| u64_p(ext.on[d])))
     }
     fn xseed_dim_mode(&mut self, _p: PgPtr, d: usize) -> Result<i32, Self::Err> {
-        // SAFETY: `self.1.xseed` is live whenever `xseed_ndims > 0`.
-        let seed = unsafe { &*self.1.xseed };
-        Ok(seed.dim[d].mode as i32)
+        Ok(self.1.seed().map_or(0, |seed| seed.dim[d].mode as i32))
     }
     fn vatt_presence_leaf(&mut self, attno: i32) -> Result<i32, Self::Err> {
         if attno >= SIFT_AGG_JPRES_VATT && attno < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN {

@@ -329,7 +329,7 @@ pub(super) fn sift_ca_step<'a>(
                 0
             };
             *arg1 = PgRef::from_raw(first.cast());
-            *arg2 = if st > 0 { sift_agg_step_text(st) } else { None };
+            *arg2 = if st > 0 { PgRef::from_raw(sift_agg_step_text(st)) } else { None };
             *num0 = st;
         }
         Ok(())

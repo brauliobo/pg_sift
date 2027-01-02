@@ -295,26 +295,22 @@ impl crate::plan::join::pg::ExprMutate for RemapOuterCtx<'_> {
     }
 }
 pub extern "C" fn sift_agg_batch_agg_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
+    planner: Option<PgRef<'_, sys::PlannerInfo>>,
+    input: Option<PgRef<'_, sys::RelOptInfo>>,
+    output: Option<PgRef<'_, sys::RelOptInfo>>,
     extra: *mut c_void,
 ) {
     pg_call(|| {
-        if input_rel.is_null() {
+        let (Some(planner), Some(input), Some(output)) = (planner, input, output) else {
             return Ok(());
-        }
-        let (r, in_r, out_r, ex) =
-            (root.cast::<c_void>(), input_rel.cast::<c_void>(), output_rel.cast::<c_void>(), extra);
-        let (planner, input, output, root_abi, root_sys) = unsafe {
-            (
-                sift_pg_base::pg::planner::live::<sys::PlannerInfo, _>(root)?,
-                sift_pg_base::pg::planner::live::<sys::RelOptInfo, _>(input_rel)?,
-                sift_pg_base::pg::planner::live::<sys::RelOptInfo, _>(output_rel)?,
-                PgRef::from_raw(r.cast()),
-                PgRef::from_raw(r.cast()),
-            )
         };
+        let (r, in_r, out_r, ex) = (
+            planner.as_ptr().cast::<c_void>(),
+            input.as_ptr().cast::<c_void>(),
+            output.as_ptr().cast::<c_void>(),
+            extra,
+        );
+        let (root_abi, root_sys) = (crate::plan::join::pg::ref_cast(planner), Some(planner));
         let Some(path) = input.cheapest_total_path() else { return Ok(()) };
         let in_path = path.as_ptr().cast::<PgNode>();
         let mut has_native = false;

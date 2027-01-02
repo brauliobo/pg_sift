@@ -50,7 +50,7 @@ pub(crate) fn zone_text_is_utc(constant: PgRef<'_, sys::Const>) -> Result<bool, 
     let ta = pg::text_to_cstring(constant.constvalue() as u64)?;
     unsafe {
         let tz = pg_try_call(|| sift_agg_resolve_tz(PgRef::from_raw(ta.cast())))?;
-        Ok(tz.is_some() && pg_try_call(|| u64::from(zone_is_utc(tz.as_ptr().cast())))? != 0)
+        Ok(!tz.is_null() && pg_try_call(|| u64::from(zone_is_utc(tz.cast())))? != 0)
     }
 }
 pub(crate) fn calendar_step(zone: CxOpt<'_>, step: NodeOpt<'_>, micros: i64, local: bool) -> Result<(), SiftError> {

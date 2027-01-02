@@ -236,7 +236,7 @@ pub(crate) fn compile_path<'a>(
     let ap = new_plan(group, members)?;
     ap.batch_ok = true;
     ap.numeric_paths = true;
-    if !plan_bind_impl(unsafe { PgRef::from_raw(ptr::from_mut(ap).cast()) }, source, relation)? {
+    if !plan_bind_impl(ap.as_node_mut(), source, relation)? {
         return Ok(None);
     }
     let ops = unsafe { ap.ops.cast::<CSiftStoreOps>().as_ref() };
@@ -265,7 +265,7 @@ pub(crate) fn offer_group(
         parallel.numeric_paths = true;
         parallel.no_rewrite = true;
         parallel.par_only = true;
-        if plan_bind_impl(unsafe { PgRef::from_raw(ptr::from_mut(parallel).cast()) }, source, relation)? {
+        if plan_bind_impl(parallel.as_node_mut(), source, relation)? {
             parallel.check_path_avg = ap.check_path_avg;
             if crate::plan::rewrites::plan::compile_on_impl(parallel, tagged(group.extra), group.expressions)?
                 && let Some(out_r) = group.output
@@ -341,9 +341,7 @@ pub(crate) fn text_qual(plan: &mut CAggPlan, ri: PgRef<'_, sys::RestrictInfo>, l
 }
 pub fn compile_text(plan: &mut CAggPlan) -> Result<bool, SiftError> {
     let text = unsafe { PgRef::<sys::IndexOptInfo>::from_raw(plan.text.cast()) };
-    let score = crate::plan::host::inlines::sift_agg_spec_reads_score(unsafe {
-        PgRef::from_raw(ptr::from_mut(&mut plan.spec))
-    });
+    let score = crate::plan::host::inlines::sift_agg_spec_reads_score(crate::plan::join::pg::ref_as_node(&plan.spec));
     if (score && (text.is_none() || list_length(plan.text_queries.cast()) != 1))
         || (text.is_some() && plan.seed().is_some_and(|seed| seed.unnest))
     {

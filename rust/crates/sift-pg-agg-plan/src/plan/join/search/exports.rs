@@ -127,8 +127,8 @@ pub(crate) fn join_first_quals<'a>(
     crate::plan::host::pg::ast_fix_ops(quals.as_ptr().cast())?;
     Ok(quals)
 }
-pub extern "C" fn sift_agg_ec_equates(ec: *const EquivalenceClass) -> bool {
-    pg_call_ret(false, || Ok(join_ec_equates(unsafe { sift_pg_base::pg::planner::live(ec)? })))
+pub extern "C" fn sift_agg_ec_equates(ec: Option<PgRef<'_, EquivalenceClass>>) -> bool {
+    ec.is_some_and(join_ec_equates)
 }
 pub fn sift_agg_rels_have_index(root: PgRef<'_, sys::PlannerInfo>, relids: PgSet<'_>) -> bool {
     pg_call_ret(false, || super::relations::indexed(root, relids))
