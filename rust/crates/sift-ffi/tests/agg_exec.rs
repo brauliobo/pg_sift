@@ -244,27 +244,27 @@ fn test_tdigest_ffi_roundtrip() {
         let td3 = &mut td3;
 
         for i in 1..=500 {
-            sift_tdigest_add(td1, f64::from(i));
+            sift_tdigest_add(Some(td1), f64::from(i));
         }
         let batch: Vec<f64> = (501..=1000).map(f64::from).collect();
         sift_tdigest_add_batch_f64(td2, batch.as_ptr(), ptr::null(), batch.len() as u16);
-        sift_tdigest_merge(td1, td2);
-        assert_eq!(sift_tdigest_count(td1), 1000);
-        let p50 = sift_tdigest_quantile(td1, 0.5);
+        sift_tdigest_merge(Some(td1), Some(td2));
+        assert_eq!(sift_tdigest_count(Some(td1)), 1000);
+        let p50 = sift_tdigest_quantile(Some(td1), 0.5);
         assert!((p50 - 500.5).abs() < 15.0, "p50={p50}");
-        let d50 = sift_tdigest_disc(td1, 0.5);
+        let d50 = sift_tdigest_disc(Some(td1), 0.5);
         assert!((d50 - 500.0).abs() < 20.0, "d50={d50}");
 
-        let need = sift_tdigest_encoded_size(td1);
+        let need = sift_tdigest_encoded_size(Some(td1));
         let mut wire = vec![0u8; need];
         assert_eq!(sift_tdigest_encode(td1, wire.as_mut_ptr(), wire.len()), need);
         assert!(sift_tdigest_decode(td3, wire.as_ptr(), wire.len()));
-        assert_eq!(sift_tdigest_count(td3), 1000);
-        assert!((sift_tdigest_quantile(td3, 0.5) - p50).abs() < 1e-9);
+        assert_eq!(sift_tdigest_count(Some(td3)), 1000);
+        assert!((sift_tdigest_quantile(Some(td3), 0.5) - p50).abs() < 1e-9);
 
-        sift_tdigest_free(td1);
-        sift_tdigest_free(td2);
-        sift_tdigest_free(td3);
+        sift_tdigest_free(Some(td1));
+        sift_tdigest_free(Some(td2));
+        sift_tdigest_free(Some(td3));
     }
 }
 

@@ -69,11 +69,16 @@ fn ensure_buf(td: &mut SiftTDigest, need: u32) -> Result<(), SiftError> {
     unsafe { td.buf.reserve_in(td.cxt.as_ref(), td.nbuf, &mut td.cap_buf, need, TDIGEST_BUF_MIN as u32) }
 }
 /// Raises at an entry point what a step below it could not do.
+#[inline]
+fn raise_err(done: Result<(), SiftError>) {
+    if let Err(error) = done {
+        // SAFETY: called at PG-invoked C entrypoints where `callback_result` reports errors via `ereport`.
+        unsafe { callback_result::<()>(Err(error)) };
+    }
+}
 macro_rules! or_raise {
     ($done:expr) => {
-        if let Err(error) = $done {
-            callback_result::<()>(Err(error));
-        }
+        raise_err($done);
     };
 }
 macro_rules! compress_pending {
@@ -195,30 +200,27 @@ pub unsafe extern "C" fn sift_tdigest_init(td: *mut SiftTDigest, cxt: *mut HostM
         buf: ptr::null_mut(),
     };
 }
-pub unsafe extern "C" fn sift_tdigest_free(td: *mut SiftTDigest) {
+pub extern "C" fn sift_tdigest_free(td: Option<&mut SiftTDigest>) {
+    let Some(t) = td else {
+        return;
+    };
     unsafe {
-        let Some(t) = td.as_mut() else {
-            return;
-        };
         for data in [t.cents.cast::<u8>(), t.buf.cast::<u8>()] {
             if !data.is_null() {
                 sift_host_free(data);
             }
         }
-        t.cents = ptr::null_mut();
-        t.buf = ptr::null_mut();
-        t.cap_cents = 0;
-        t.ncents = 0;
-        t.cap_buf = 0;
-        t.nbuf = 0;
     }
+    t.cents = ptr::null_mut();
+    t.buf = ptr::null_mut();
+    t.cap_cents = 0;
+    t.ncents = 0;
+    t.cap_buf = 0;
+    t.nbuf = 0;
 }
-pub unsafe extern "C" fn sift_tdigest_add(td: *mut SiftTDigest, x: f64) {
-    // SAFETY: caller guarantees `td` is null or an initialized `SiftTDigest`.
-    unsafe {
-        if let Some(t) = td.as_mut() {
-            or_raise!(add_one(t, x));
-        }
+pub extern "C" fn sift_tdigest_add(td: Option<&mut SiftTDigest>, x: f64) {
+    if let Some(t) = td {
+        or_raise!(add_one(t, x));
     }
 }
 pub unsafe extern "C" fn sift_tdigest_add_batch_f64(td: *mut SiftTDigest, vals: *const f64, valid: *const u64, n: u16) {
@@ -254,40 +256,36 @@ pub unsafe extern "C" fn sift_tdigest_add_batch_f64(td: *mut SiftTDigest, vals: 
         }
     }
 }
-pub unsafe extern "C" fn sift_tdigest_merge(dst: *mut SiftTDigest, src: *const SiftTDigest) {
-    unsafe {
-        let (Some(d), Some(s)) = (dst.as_mut(), src.as_ref()) else {
-            return;
-        };
-        if s.ncents == 0 && s.nbuf == 0 {
-            d.neg_inf_count += s.neg_inf_count;
-            d.pos_inf_count += s.pos_inf_count;
-            d.nan_count += s.nan_count;
-            return;
-        }
-        let stored = {
-            let (mut rs_d, rs_s) = (load_tdigest(d), load_tdigest(s));
-            rs_d.merge(&rs_s);
-            store_tdigest(d, &rs_d)
-        };
-        or_raise!(stored);
+pub extern "C" fn sift_tdigest_merge(dst: Option<&mut SiftTDigest>, src: Option<&SiftTDigest>) {
+    let (Some(d), Some(s)) = (dst, src) else {
+        return;
+    };
+    if s.ncents == 0 && s.nbuf == 0 {
+        d.neg_inf_count += s.neg_inf_count;
+        d.pos_inf_count += s.pos_inf_count;
+        d.nan_count += s.nan_count;
+        return;
     }
+    let stored = {
+        let (mut rs_d, rs_s) = (load_tdigest(d), load_tdigest(s));
+        rs_d.merge(&rs_s);
+        store_tdigest(d, &rs_d)
+    };
+    or_raise!(stored);
 }
-pub unsafe extern "C" fn sift_tdigest_count(td: *const SiftTDigest) -> u64 {
-    unsafe { td.as_ref() }.map_or(0, |t| t.meta().total_count_u64())
+pub extern "C" fn sift_tdigest_count(td: Option<&SiftTDigest>) -> u64 {
+    td.map_or(0, |t| t.meta().total_count_u64())
 }
 /// The C functions that answer one quantile of a digest, after it has compressed what is buffered.
 macro_rules! tdigest_reads {
     ($($name:ident => $eval:ident;)*) => {$(
-        pub unsafe extern "C" fn $name(td: *mut SiftTDigest, q: f64) -> f64 {
-            unsafe {
-                let Some(t) = td.as_mut() else {
-                    return f64::NAN;
-                };
-                compress_pending!(t);
-                let cents = c_slice(t.cents, t.ncents as usize);
-                $eval(&t.meta(), cents, q)
-            }
+        pub extern "C" fn $name(td: Option<&mut SiftTDigest>, q: f64) -> f64 {
+            let Some(t) = td else {
+                return f64::NAN;
+            };
+            compress_pending!(t);
+            let cents = unsafe { c_slice(t.cents, t.ncents as usize) };
+            $eval(&t.meta(), cents, q)
         }
     )*};
 }
@@ -295,15 +293,12 @@ tdigest_reads! {
     sift_tdigest_quantile => eval_quantile;
     sift_tdigest_disc => eval_disc;
 }
-pub unsafe extern "C" fn sift_tdigest_encoded_size(td: *mut SiftTDigest) -> usize {
-    // SAFETY: caller guarantees `td` is null or an initialized `SiftTDigest`.
-    unsafe {
-        let Some(t) = td.as_mut() else {
-            return 0;
-        };
-        compress_pending!(t);
-        TD_WIRE_HDR_BYTES + (t.ncents as usize) * size_of::<SiftTDigestCentroid>()
-    }
+pub extern "C" fn sift_tdigest_encoded_size(td: Option<&mut SiftTDigest>) -> usize {
+    let Some(t) = td else {
+        return 0;
+    };
+    compress_pending!(t);
+    TD_WIRE_HDR_BYTES + (t.ncents as usize) * size_of::<SiftTDigestCentroid>()
 }
 pub unsafe extern "C" fn sift_tdigest_encode(td: *mut SiftTDigest, dst: *mut u8, cap: usize) -> usize {
     unsafe {

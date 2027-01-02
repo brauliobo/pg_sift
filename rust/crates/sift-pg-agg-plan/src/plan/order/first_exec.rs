@@ -19,19 +19,19 @@ unsafe extern "C" fn first_qcx_drop_cb(arg: *mut c_void) {
 }
 /* ---- CustomPath / CustomExec callbacks invoked from agg_exec_pg_core_a.c ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ca_first_plan_path(
-    root: *mut sift_abi::HostPlannerInfo,
-    _rel: *mut sift_abi::HostRelOptInfo,
-    best: *mut sift_pg_sys::pg::CustomPath,
-    tlist: *mut PgList,
-    _clauses: *mut PgList,
-    custom_plans: *mut PgList,
+pub extern "C" fn sift_ca_first_plan_path(
+    root: Option<PgRef<'_, sift_pg_sys::pg::PlannerInfo>>,
+    _rel: Option<PgRef<'_, sift_pg_sys::pg::RelOptInfo>>,
+    best: Option<PgRef<'_, sift_pg_sys::pg::CustomPath>>,
+    tlist: PgListRef<'_, sift_pg_sys::Node>,
+    _clauses: PgListRef<'_, sift_pg_sys::Node>,
+    custom_plans: PgListRef<'_, sift_pg_sys::Node>,
 ) -> *mut Plan {
     rs_out(|| unsafe {
-        sift_pg_base::pg::planning::planning(root.cast(), |plan| {
-            let best = plan.required(best)?;
-            Ok(ca::first_plan(plan, best, PgListRef::from_raw(tlist.cast()), PgListRef::from_raw(custom_plans.cast()))?
-                .as_ptr())
+        let Some(root) = root else { return Ok(ptr::null_mut()) };
+        sift_pg_base::pg::planning::planning(root.as_ptr(), |plan| {
+            let best = plan.required(best.as_ptr())?;
+            Ok(ca::first_plan(plan, best, tlist, custom_plans)?.as_ptr())
         })
     })
 }

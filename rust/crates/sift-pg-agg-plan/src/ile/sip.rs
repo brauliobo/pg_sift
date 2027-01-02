@@ -47,11 +47,14 @@ struct CSipParDsm {
     counters: [AtomicU64; 4],
 }
 
-#[inline]
-fn empty_par_state() -> CSiftSourceParState {
-    // SAFETY: `CSiftSourceParState` is a plain C struct of pointers and integers.
-    unsafe { core::mem::zeroed() }
-}
+const EMPTY_PAR_STATE: CSiftSourceParState = CSiftSourceParState {
+    refs: ptr::null(),
+    nrefs: 0,
+    ref_bytes: 0,
+    staged_dead: ptr::null(),
+    nstaged: 0,
+    next_unit: ptr::null_mut(),
+};
 
 struct RsSipState {
     priv_list: Option<NonNull<PgList>>,
@@ -123,7 +126,7 @@ impl RsSipState {
             dsm_refs_off: 0,
             dsm_staged_off: 0,
             dsm: None,
-            par_state: empty_par_state(),
+            par_state: EMPTY_PAR_STATE,
             par_totals: CSiftSipStats::default(),
             stats: CSiftSipStats::default(),
             has_par_totals: false,
@@ -571,7 +574,7 @@ fn sip_release_reset(st: &mut RsSipState) -> Result<(), SiftError> {
     sip_release(st)?;
     st.dsm = None;
     st.sip = None;
-    st.par_state = empty_par_state();
+    st.par_state = EMPTY_PAR_STATE;
     Ok(())
 }
 

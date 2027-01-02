@@ -344,23 +344,24 @@ pub unsafe extern "C" fn sift_agg_star_attr_pushes(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_star_elem_pushes(
-    r: *const CSiftAggStarRun,
-    elem: *mut c_int,
-    dim: *mut *const CSiftStarDim,
-    key: *mut c_int,
-    push: *mut c_void,
+pub extern "C" fn sift_agg_star_elem_pushes(
+    r: Option<&CSiftAggStarRun>,
+    elem: crate::pg::NodeOpt<'_>,
+    dim: crate::pg::NodeOpt<'_>,
+    key: crate::pg::NodeOpt<'_>,
+    push: crate::pg::NodeOpt<'_>,
 ) -> c_int {
+    let Some(r) = r else { return 0 };
     unsafe {
         s1_pg_call(0, || {
             let mut pushes = [false; SIFT_STAR_MAX_DIMS];
-            let isin = build_intersect_in(&*r, &mut pushes)?;
+            let isin = build_intersect_in(r, &mut pushes)?;
             Ok(star_leaves::star_intersect_pushes(
                 PgRef::from_raw((&raw const isin) as *mut PgNode),
-                PgRef::from_raw(elem.cast()),
-                PgRef::from_raw(dim.cast()),
-                PgRef::from_raw(key.cast()),
-                PgRef::from_raw(push.cast()),
+                elem,
+                dim,
+                key,
+                push,
             )? as c_int)
         })
     }

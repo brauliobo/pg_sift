@@ -467,9 +467,9 @@ pub unsafe extern "C" fn sift_agg_rescan_child(
     ile_pg_entry!((), { rescan_child_impl(unsafe { planner::live(node)? }, unsafe { planner::live(child)? }) })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_rescan_propagate(node: *mut PgNode) {
+pub extern "C" fn sift_agg_rescan_propagate(node: crate::pg::NodeOpt<'_>) {
     ile_pg_entry!((), {
-        let w = native::state_raw(node.cast(), 4, 0, ptr::null_mut(), 0)?;
+        let w = native::state_raw(node.as_ptr(), 4, 0, ptr::null_mut(), 0)?;
         let ps = u64_ptr::<c_void>(w.first().copied().unwrap_or(0));
         let cps = u64_ptr::<c_void>(w.get(1).copied().unwrap_or(0));
         for item in crate::plan::host::client::list_ptrs(cps.cast()) {

@@ -351,10 +351,8 @@ fn json_check_vatt_safe_impl(p: &CAggPlan, attno: i32) -> Result<bool, SiftError
     json_check_safe_impl(p, &c)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_json_check_vatt_safe(p: *const c_void, attno: c_int) -> bool {
-    ile_pg_entry!(false, {
-        unsafe { p.cast::<CAggPlan>().as_ref() }.map_or(Ok(false), |plan| json_check_vatt_safe_impl(plan, attno))
-    })
+pub extern "C" fn sift_agg_json_check_vatt_safe(p: Option<&CAggPlan>, attno: c_int) -> bool {
+    ile_pg_entry!(false, { p.map_or(Ok(false), |plan| json_check_vatt_safe_impl(plan, attno)) })
 }
 pub fn quiet_param_impl(n: Expr<'_>) -> Result<Expr<'_>, SiftError> {
     let raw = n.as_ptr().cast();

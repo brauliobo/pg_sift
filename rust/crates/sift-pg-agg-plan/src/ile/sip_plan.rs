@@ -517,31 +517,33 @@ pub extern "C" fn sift_agg_sip_plan_init(
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_sip_plan_path(
-    root: *mut HostPlannerInfo,
-    rel: *mut c_void,
-    best: *mut c_void,
-    tlist: *mut PgList,
-    clauses: *mut PgList,
-    _custom_plans: *mut c_void,
+pub extern "C" fn sift_agg_sip_plan_path(
+    root: Option<Root<'_>>,
+    rel: Option<Rel<'_>>,
+    best: Option<PgRef<'_, sys::CustomPath>>,
+    tlist: PgListRef<'_, Node>,
+    clauses: PgListRef<'_, Node>,
+    _custom_plans: crate::pg::NodeOpt<'_>,
 ) -> *mut c_void {
-    ile_pg_entry!(ptr::null_mut(), {
-        // SAFETY: PostgreSQL passes its planner state and the path that `sip_path` made.
-        unsafe {
-            let path = planner::live(best)?;
-            planner::add_plan_relations(planner::live(root)?, path)?;
-            let quals = [SIFT_SIP_PRIV_FACT_QUALS as usize, SIFT_SIP_PRIV_DIM_QUALS as usize];
-            sip_scan(
-                planner::live(rel)?,
-                path,
-                PgListRef::from_raw(tlist.cast()),
-                PgListRef::from_raw(clauses.cast()),
-                planner::live(&raw const sift_agg_sip_plan_methods)?,
-                quals,
-            )
-            .map(|scan| scan.as_ptr().cast())
-        }
-    })
+    let Some((root, path)) = root.zip(best) else {
+        return ptr::null_mut();
+    };
+    let Some(methods) = ile_pg_entry!(None, {
+        planner::add_plan_relations(root, path)?;
+        // SAFETY: `sift_agg_sip_plan_methods` is static.
+        unsafe { planner::live(&raw const sift_agg_sip_plan_methods).map(Some) }
+    }) else {
+        return ptr::null_mut();
+    };
+    sift_agg_sip_plan_init(
+        rel,
+        Some(path),
+        tlist,
+        clauses,
+        Some(methods),
+        SIFT_SIP_PRIV_FACT_QUALS,
+        SIFT_SIP_PRIV_DIM_QUALS,
+    )
 }
 fn sip_read_attrs_vec(
     heap: PgRef<'_, sift_abi::HostRel>,
@@ -589,19 +591,24 @@ pub unsafe extern "C" fn sift_agg_sip_read_attrs(
         }
     })
 }
-pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
-    rel: *mut c_void,
-    cs: *const c_void,
-    attnos: *mut *mut i16,
-    nattrs: *mut c_int,
-    fvals: *mut *mut usize,
-    fnull: *mut *mut bool,
+pub extern "C" fn sift_agg_sip_begin_attrs(
+    rel: Option<PgRef<'_, sift_abi::HostRel>>,
+    cs: Option<PgRef<'_, sys::CustomScan>>,
+    attnos: Option<&mut *mut i16>,
+    nattrs: Option<&mut c_int>,
+    fvals: Option<&mut *mut usize>,
+    fnull: Option<&mut *mut bool>,
 ) {
     ile_pg_entry!((), {
-        // SAFETY: C supplies the current relation, scan and writable output slots.
+        let (Some(rel), Some(cs), Some(attnos), Some(nattrs), Some(fvals), Some(fnull)) =
+            (rel, cs, attnos, nattrs, fvals, fnull)
+        else {
+            return Err(SiftError::invariant("the planner has no such object"));
+        };
+        let out = sip_begin_attrs_vec(rel, cs)?;
+        let na = out.len();
+        // SAFETY: allocated in current PG memory context for `na.max(1)` elements.
         unsafe {
-            let out = sip_begin_attrs_vec(planner::live(rel)?, planner::live(cs)?)?;
-            let na = out.len();
             let a_ptr = sift_pg_base::pg::alloc_typed::<i16>(na.max(1), false)?;
             let fv = sift_pg_base::pg::alloc_typed::<usize>(na.max(1), false)?;
             let fn_p = sift_pg_base::pg::alloc_typed::<bool>(na.max(1), false)?;

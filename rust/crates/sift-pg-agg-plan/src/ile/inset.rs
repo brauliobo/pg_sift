@@ -36,18 +36,19 @@ pub(super) unsafe fn array_count(value: u64) -> Result<i32, SiftError> {
     Ok(count)
 }
 
-pub unsafe extern "C" fn sift_agg_array_elems(
-    a: *mut c_void,
-    elems: *mut *mut usize,
-    nulls: *mut *mut bool,
-    n: *mut c_int,
+pub extern "C" fn sift_agg_array_elems(
+    a: Option<PgRef<'_, sys::ArrayType>>,
+    elems: Option<&mut *mut usize>,
+    nulls: Option<&mut *mut bool>,
+    n: Option<&mut c_int>,
 ) {
     ile_pg_entry!((), {
-        unsafe {
-            let data = planner::deconstruct(planner::live(a)?)?;
-            (*elems, *nulls, *n) = (data.values, data.nulls, data.count);
-            Ok(())
-        }
+        let (Some(a), Some(elems), Some(nulls), Some(n)) = (a, elems, nulls, n) else {
+            return Err(SiftError::invariant("the planner has no such object"));
+        };
+        let data = planner::deconstruct(a)?;
+        (*elems, *nulls, *n) = (data.values, data.nulls, data.count);
+        Ok(())
     })
 }
 pub(super) enum Binding {
@@ -140,34 +141,24 @@ fn array_ints_impl<'a>(
         Ok(Some(&v[..n]))
     }
 }
-pub unsafe extern "C" fn sift_agg_array_ints(
-    keep: *mut sift_abi::HostMemCtx,
-    arr: *const c_void,
+pub extern "C" fn sift_agg_array_ints(
+    keep: McxtRef<'_>,
+    arr: Expr<'_>,
     vartype: u32,
-    params: *mut c_void,
-    estate: *mut sift_abi::PgExecutorState,
+    params: Option<PgRef<'_, sys::ParamListInfoData>>,
+    estate: Option<PgRef<'_, sys::EState>>,
     allow_unbound: bool,
-    vals: *mut *const i64,
-    n: *mut c_int,
+    vals: Option<&mut *const i64>,
+    n: Option<&mut c_int>,
 ) -> bool {
     ile_pg_entry!(false, {
-        // SAFETY: C caller provides live handles and writable `vals`/`n`.
-        unsafe {
-            let Some(v) = array_ints_impl(
-                McxtRef::from_raw(keep),
-                PgRef::from_raw(arr.cast()),
-                vartype,
-                PgRef::from_raw(params.cast()),
-                PgRef::from_raw(estate.cast()),
-                allow_unbound,
-            )?
-            else {
-                return Ok(false);
-            };
-            *vals = if v.is_empty() { ptr::null() } else { v.as_ptr() };
-            *n = v.len() as c_int;
-            Ok(true)
-        }
+        let (Some(vals), Some(n)) = (vals, n) else { return Ok(false) };
+        let Some(v) = array_ints_impl(keep, arr, vartype, params, estate, allow_unbound)? else {
+            return Ok(false);
+        };
+        *vals = if v.is_empty() { ptr::null() } else { v.as_ptr() };
+        *n = v.len() as c_int;
+        Ok(true)
     })
 }
 pub extern "C" fn sift_agg_inset_of(
