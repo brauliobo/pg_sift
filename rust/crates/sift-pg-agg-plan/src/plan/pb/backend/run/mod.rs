@@ -151,16 +151,14 @@ pub(crate) fn grouping_func<'a>(expr: NodeOpt<'a>, reference: u32) -> Result<Exp
         set_fields!(gf, GroupingFunc, args = args.cast(), refs = refs.cast(), location = (-1i64) as _);
         gf
     };
-    // SAFETY: the new call lives in the planner context, as the expression it groups.
-    Ok(unsafe { PgRef::from_raw(call.cast()) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(call)))
 }
 pub(crate) fn grouped_key<'a>(grouping: Expr<'a>, key: Expr<'a>) -> Result<Expr<'a>, SiftError> {
     let zero = pg::make_const(23, -1, 0, 4, 0, 0, 1)?;
     let h = pg::make_op(96, 16, 0, grouping.as_ptr().cast(), zero, 0, 0, 1)?;
     let cp = crate::plan::pb::pg_copy_ref(key)?;
     let keyed = u2p(crate::plan::bridge::ast_helpers::case_when_impl((h) as usize as u64, crate::pg::opt_abi(cp))?);
-    // SAFETY: the new expression lives in the planner context, as its parts.
-    Ok(unsafe { PgRef::from_raw(keyed.cast()) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(keyed)))
 }
 pub(crate) fn parameter_value<'a>(param: PgRef<'a, sys::Param>) -> Result<Expr<'a>, SiftError> {
     let made = {
@@ -182,8 +180,7 @@ pub(crate) fn parameter_value<'a>(param: PgRef<'a, sys::Param>) -> Result<Expr<'
         };
         pg::make_const(pt, pm as i64, pc, len, val, 0, u64::from(bv))?
     };
-    // SAFETY: the new constant lives with the expression it replaces.
-    Ok(unsafe { PgRef::from_raw(made.cast()) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(made)))
 }
 /// Raises that the scope option `option` is wrong.
 pub(crate) fn scope_error(option: &core::ffi::CStr, problem: &core::ffi::CStr) -> Result<(), SiftError> {
@@ -193,8 +190,7 @@ pub(crate) fn scope_error(option: &core::ffi::CStr, problem: &core::ffi::CStr) -
 pub(crate) fn window_vars<'a>(expr: PgListRef<'a, sys::Node>) -> Result<PgListRef<'a, sys::Node>, SiftError> {
     let flags = i64::from(PVC_INCLUDE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS);
     let vars = pg::ast_var_clause(expr.as_ptr().cast(), flags)?;
-    // SAFETY: the list is new, and lives with the expressions it was read from.
-    Ok(unsafe { PgListRef::from_raw(vars.cast()) })
+    Ok(crate::plan::join::pg::u64_list(crate::pg::p2u(vars)))
 }
 pub(crate) fn append_bytes(buf: PgRef<'_, sift_pg_sys::pg::StringInfoData>, bytes: &[u8]) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| appendBinaryStringInfo(buf.as_ptr().cast(), bytes.as_ptr().cast(), bytes.len() as i32)) }?;
@@ -231,7 +227,7 @@ pub(crate) fn any_index(
     mut matches: impl FnMut(u32) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let indexes = pg::relation_indexes(table.as_ptr().cast())?;
-    let found = unsafe { PgOidList::from_raw(indexes.cast()) }
+    let found = crate::pg::planner_oids(&indexes)
         .iter()
         .try_fold(false, |found, oid| Ok::<_, SiftError>(found || matches(oid)?));
     pg::free_list(indexes)?;

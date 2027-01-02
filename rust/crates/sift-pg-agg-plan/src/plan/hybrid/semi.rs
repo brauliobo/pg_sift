@@ -51,7 +51,7 @@ pub(super) fn score_outside(root: Option<PgRef<'_, sys::Node>>, relid: u64) -> R
         if pg_fields::tag(planner_node(&n.cast())) == TAG_AGGREF {
             continue;
         }
-        if (unsafe { custom_scan::is_score_expr(PgRef::from_raw(n.cast()), relid) }? & 1) != 0 {
+        if (custom_scan::is_score_expr(crate::plan::join::pg::u64_node(u64_p(n)), relid)? & 1) != 0 {
             return Ok(true);
         }
         for ch in pg_children_iter(u64_p(n), 0, 0, false)? {
@@ -102,7 +102,7 @@ pub(super) fn hybrid_key_set(clause: Option<PgRef<'_, sys::Node>>) -> Result<Opt
     let ok = !set.is_null()
         && pg_fields::tag(planner_node(&set.cast())) == TAG_PARAM
         && (native_ast::param(set.cast_const()) & 0xff) == PARAM_EXEC;
-    Ok(unsafe { PgRef::from_raw(arg) }.filter(|_| ok))
+    Ok(crate::plan::join::pg::u64_node(u64_p(arg)).filter(|_| ok))
 }
 fn commuted_op(expr: PgRef<'_, sys::Node>) -> Result<u64, SiftError> {
     let (_, call) = expr.operator().ok_or_else(|| SiftError::invariant("only an operator commutes"))?;
@@ -560,8 +560,8 @@ pub(super) fn build_scan_plan<'pg>(
     }?;
     let priv_l =
         pg_node_list(&[ints, native_ast::nth(cp.cast_const(), 1), native_ast::nth(cp.cast_const(), 4)], false)?;
-    let pack = node_ptr(pg_node_list(&[ints, u64_p(out_tl), u64_p(kept), u64_p(stlist), u64_p(exprs), priv_l], false)?);
-    custom_scan::make_or_copy(memory, opt_abi(Some(root)), best, unsafe { PgRef::from_raw(pack) }, Some(relid))
+    let pack = pg_node_list(&[ints, u64_p(out_tl), u64_p(kept), u64_p(stlist), u64_p(exprs), priv_l], false)?;
+    custom_scan::make_or_copy(memory, opt_abi(Some(root)), best, crate::plan::join::pg::u64_node(pack), Some(relid))
 }
 pub(super) fn build_agg_plan<'pg>(
     memory: sift_pg_base::pg::McxtRef<'pg>,
@@ -587,6 +587,6 @@ pub(super) fn build_agg_plan<'pg>(
         ],
         false,
     )?;
-    let pack = node_ptr(pg_node_list(&[ints, tlist, u64_p(qual), u64_p(stlist), u64_p(exprs), priv_l], false)?);
-    custom_scan::make_or_copy(memory, root, best, unsafe { PgRef::from_raw(pack) }, None)
+    let pack = pg_node_list(&[ints, tlist, u64_p(qual), u64_p(stlist), u64_p(exprs), priv_l], false)?;
+    custom_scan::make_or_copy(memory, root, best, crate::plan::join::pg::u64_node(pack), None)
 }

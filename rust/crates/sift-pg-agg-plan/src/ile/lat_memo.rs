@@ -163,7 +163,7 @@ fn fence_deferred_keys(query: PgRef<'_, sys::Query>) -> Result<bool, SiftError> 
     let mut sub_quals = PgListRef::NIL;
     let mut out_quals = PgListRef::NIL;
     for qual in crate::plan::host::client::list_ptrs(conjs.cast()) {
-        let expr = unsafe { PgRef::from_raw(qual.cast()) };
+        let expr = crate::plan::join::pg::u64_node(crate::pg::p2u(qual));
         let vnos = native::varnos_ptr(None, opt_abi(expr))?;
         if !native::bitmap_bool(vnos, 2, lat_set)? {
             let bq = tree_mutate(expr, false, 0, |cur| {
@@ -187,12 +187,12 @@ fn fence_deferred_keys(query: PgRef<'_, sys::Query>) -> Result<bool, SiftError> 
     } else {
         u64_ptr::<PgNode>(native_ast::explicit(sub_quals.as_ptr().cast())?)
     };
-    set_join_quals(sub, unsafe { PgRef::from_raw(sq_node.cast()) })?;
+    set_join_quals(sub, crate::plan::join::pg::u64_node(crate::pg::p2u(sq_node)))?;
     let zero_c = native::constant_ptr(u64::from(INT8OID), -1i32 as i64 as u64, 0, 8, 0, 0, 1)?;
     set_fields!(sub.as_ptr().cast(), Query, limitOffset = zero_c.cast());
     let mut sub_tl = sift_pg_base::pg::borrow::PgListRef::NIL;
     let mut mutate_outer = |node: *mut PgList| -> Result<*mut PgNode, SiftError> {
-        tree_mutate(unsafe { PgRef::from_raw(node.cast()) }, false, 0, |cur| {
+        tree_mutate(crate::plan::join::pg::u64_node(crate::pg::p2u(node)), false, 0, |cur| {
             let expr = cur;
             let cur = expr.as_ptr().cast::<sift_abi::PgNode>();
             if node_tag(planner_node(&cur)) != TAG_VAR {

@@ -172,7 +172,7 @@ fn bm_preds(bm: u64, varno: u32, preds: &mut Option<PgRef<'_, PgNode>>) -> Resul
 
 impl S1LeavesHost<'_> {
     fn add_atts(&mut self, is_tbl: bool, is_f1: bool) -> Result<bool, SiftError> {
-        let (atts, desc) = unsafe { (PgRef::from_raw(self.atts), PgRef::from_raw(self.desc)) };
+        let (atts, desc) = (u64_node(u64_p(self.atts)), u64_node(u64_p(self.desc)));
         let mut x = -1i64;
         loop {
             x = ast::next(atts, x)? as i64;
@@ -219,7 +219,7 @@ impl LeavesHost for S1LeavesHost<'_> {
     }
 
     fn try_table(&mut self) -> Result<Option<u32>, SiftError> {
-        let oid = star_leaves::relation_info(unsafe { PgRef::from_raw(self.heap) })? as u32;
+        let oid = star_leaves::relation_info(u64_node(u64_p(self.heap)))? as u32;
         let chk = star_leaves::store_ops_for_oid(u64::from(oid), 1)?;
         if chk.0 != 0 {
             let _ = star_leaves::input_init_table((&raw mut self.l.base_in).cast(), self.heap)?;
@@ -267,7 +267,7 @@ impl LeavesHost for S1LeavesHost<'_> {
             self.l.pushed = self.try_list;
         } else {
             if !self.try_list.is_null() {
-                let _ = ast::free_list(unsafe { PgRef::from_raw(self.try_list) })?;
+                let _ = ast::free_list(u64_node(u64_p(self.try_list)))?;
             }
             let cl = opt_abi(planner_list(&self.quals.cast()).get((idx as i64) as usize)).as_ptr();
             self.residual = ast::append(self.residual, cl)?;
@@ -568,7 +568,7 @@ pub(crate) fn dim_leaves_next(l: &mut RustDimLeaves) -> Result<NodeOpt<'_>, Sift
     };
     let (emitted, next_row) = leaves_next_row_drive(&mut host, cur_row)?;
     host.l.row = next_row;
-    Ok(if emitted { unsafe { PgRef::from_raw(host.l.emitted) } } else { None })
+    Ok(if emitted { u64_node(u64_p(host.l.emitted)) } else { None })
 }
 
 pub(crate) fn dim_leaves_close(l: &mut RustDimLeaves) -> Result<(), SiftError> {

@@ -91,8 +91,7 @@ pub(crate) fn probe_quals<'a>(
     if quals.is_null() {
         return Ok(None);
     }
-    // SAFETY: PostgreSQL built this conjunction in the current planner context.
-    Ok(unsafe { PgRef::from_raw(pg::ast_ands_explicit(quals)?.cast()) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(pg::ast_ands_explicit(quals)?)))
 }
 pub(crate) fn probes_raise(
     root: PgRef<'_, sys::PlannerInfo>,
@@ -134,8 +133,7 @@ pub(crate) fn coercion<'a>(n: NodeOpt<'a>) -> (NodeOpt<'a>, bool, u8) {
     } else {
         (ptr::null_mut(), false, 0)
     };
-    // SAFETY: `inner` is null or a live child PG node.
-    (unsafe { PgRef::from_raw(inner) }, present, kind)
+    (crate::plan::join::pg::u64_node(crate::pg::p2u(inner)), present, kind)
 }
 pub(crate) fn join_passes<'a>(
     p: NodeOpt<'a>,
@@ -203,8 +201,7 @@ pub(crate) fn join_passes<'a>(
         ptr::null_mut()
     };
     *rs = None;
-    // SAFETY: `out` is NIL or a live PG `List`.
-    Ok(unsafe { PgRef::from_raw(out) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(out)))
 }
 pub(crate) fn residuals<'a>(p: NodeOpt<'a>, c: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
     let mut rs = None;
@@ -245,8 +242,7 @@ pub(crate) fn residuals<'a>(p: NodeOpt<'a>, c: NodeOpt<'a>) -> Result<NodeOpt<'a
         );
         vl
     };
-    // SAFETY: `res` is a newly built live PG node.
-    Ok(unsafe { PgRef::from_raw(res) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(res)))
 }
 pub(crate) fn index_column(index: NodeOpt<'_>, column: i32) -> Result<(i16, u32, u32), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
@@ -281,7 +277,7 @@ pub(crate) fn planned_var<'a>(
         let te = pg::ast_tle_by_resno(child!(&pl, IndexOnlyScan, indextlist).as_ptr(), i64::from(v_ref.varattno()));
         if !te.is_null() {
             let (_, tg, _, _, e) = node_tags(read::tle_expr(planner_node(&te)).cast_const().cast(), true);
-            return (tg == 6).then(|| unsafe { PgRef::from_raw(e.cast()) }).flatten();
+            return (tg == 6).then(|| crate::plan::join::pg::u64_node(crate::pg::p2u(e))).flatten();
         }
         None
     } else {

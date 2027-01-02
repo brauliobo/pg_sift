@@ -66,7 +66,7 @@ fn query_features(node: NodeOpt<'_>, tag: u64, st: &mut QueryFeatState) -> Resul
                 st.extra |= QFEAT_EX_HAVING_AGGS;
             }
         }
-        let table = unsafe { PgListRef::<sift_pg_sys::RangeTblEntry>::from_raw(qi.rtable.cast()) };
+        let table = crate::plan::join::pg::u64_list::<sift_pg_sys::RangeTblEntry>(crate::pg::p2u(qi.rtable));
         let group = sift_pg_sys::pg_layout().sift_rte_group;
         if table.iter().filter(|entry| entry.is_none_or(|r| r.rtekind().0 as i32 != group)).nth(1).is_some() {
             st.extra |= QFEAT_EX_MULTI_REL;
@@ -230,7 +230,7 @@ pub fn const_keys_as_written_rs(plan: &CAggPlan) -> Result<bool, SiftError> {
     let gsets = grouping_sets(inputs.planner.and_then(|p| p.parse()));
     let target = inputs.output.and_then(|r| r.reltarget());
     let exprs = target.map(|t| t.exprs()).unwrap_or_default();
-    let scan_tlist = unsafe { PgListRef::<Node>::from_raw(plan.scan_tlist.cast()) };
+    let scan_tlist = crate::plan::join::pg::u64_list::<Node>(crate::pg::p2u(plan.scan_tlist));
     for (i, e) in exprs.iter().enumerate() {
         let Some(k) = const_of(e) else {
             continue;
@@ -276,7 +276,7 @@ pub fn const_key_groupings_rs(plan: &mut CAggPlan) -> Result<bool, SiftError> {
             continue;
         }
         let expr = pg::sort_expression(clause.as_ptr().cast(), targets.as_ptr().cast())?;
-        let Some(c) = const_of(unsafe { PgRef::from_raw(expr.cast()) }) else { continue };
+        let Some(c) = const_of(crate::plan::join::pg::u64_node(crate::pg::p2u(expr))) else { continue };
         if c.constisnull() || const_key_all_sets_have(&plan.spec.sets, kb) {
             continue;
         }
@@ -365,7 +365,7 @@ fn rel_att_notnull(rte: Option<PgRef<'_, sys::RangeTblEntry>>, att: i16) -> Resu
         let catt = if oid == relid {
             att
         } else {
-            pg::attribute_number(oid as u64, unsafe { PgRef::from_raw(colname.cast()) })? as i16
+            pg::attribute_number(oid as u64, crate::plan::join::pg::u64_node(crate::pg::p2u(colname)))? as i16
         };
         if !sift_rs_pt_notnull_relkind_ok(relkind, catt) {
             return Ok(false);

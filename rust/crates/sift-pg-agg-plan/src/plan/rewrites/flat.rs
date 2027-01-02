@@ -9,6 +9,7 @@ use crate::ile::unique_key::UniqueIndexKey;
 use crate::ile::{keys_src, safety};
 use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_list, planner_node, planner_operator, required_node, tagged};
 use crate::plan::fields::{list_node, required, typed};
+use crate::plan::join::pg::{u64_node, u64_p, u64_set};
 use crate::plan::pb::node_list;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 
@@ -132,7 +133,7 @@ fn lateral_empty_defaults<'pg>(
             return Ok((None, false, false));
         }
         let isnull = ((nodes::constant(planner_node(&c))[2] >> 32) & 1) != 0;
-        defs = leaf::p_lappend(defs, if isnull { None } else { unsafe { PgRef::from_raw(c) } })?;
+        defs = leaf::p_lappend(defs, if isnull { None } else { u64_node(u64_p(c)) })?;
         any_nonnull |= !isnull;
     }
     Ok((defs, true, any_nonnull))
@@ -178,7 +179,7 @@ pub fn make_join_expr<'pg>(
     set::join_type(jrte_entry, jtype_code);
     set::eref(required_node(&jrte)?, make_alias(b"unnamed_join", None)?);
     set::from_entry(jrte_entry);
-    let (jrte_opt, j_opt) = unsafe { (PgRef::from_raw(jrte), PgRef::from_raw(j)) };
+    let (jrte_opt, j_opt) = (u64_node(u64_p(jrte)), u64_node(u64_p(j)));
     let rt = leaf::p_lappend(list_node(query.rtable()), jrte_opt)?.as_ptr();
     set::rtable(query, rt);
     let node = required_node(&j)?;
@@ -259,7 +260,7 @@ fn group_by_ties<'pg>(
         } else {
             (pstrdup_bytes(format!("c{}", te.resno() as i64).as_bytes())?).as_ptr()
         };
-        names = lappend(node_list(names), throwing::make_string(unsafe { PgRef::from_raw(nm.cast()) })?)?;
+        names = lappend(node_list(names), throwing::make_string(u64_node(u64_p(nm)))?)?;
     }
     if k > 0 {
         let mut tl = list_node(query.target_list());
@@ -281,7 +282,7 @@ fn group_by_ties<'pg>(
     set::from_entry(rte_entry);
     let aname = node_ptr(nodes::rte_source(Some(rte_entry))[2]);
     let eref = if !aname.is_null() {
-        throwing::make_alias(unsafe { PgRef::from_raw(aname.cast()) }, planner_list(&names.as_ptr().cast()))?
+        throwing::make_alias(u64_node(u64_p(aname)), planner_list(&names.as_ptr().cast()))?
     } else {
         make_alias(b"sift_decor", names)?
     };
@@ -568,7 +569,7 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
                 }
             }
         }
-        Ok(unsafe { (inp, PgRef::from_raw(lv), PgRef::from_raw(rv)) })
+        Ok((inp, u64_node(u64_p(lv)), u64_node(u64_p(rv))))
     }
 
     fn query_quals_implicit(&mut self, q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
@@ -665,7 +666,7 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
     fn lateral_keys_in_scope(&mut self, left: NodeOpt<'pg>, eqs: NodeOpt<'pg>) -> Result<bool, SiftError> {
         let outer = crate::plan::host::pg::ast_varnos_at_level(eqs.as_ptr().cast(), core::ptr::null_mut(), 1)?;
         let scope = crate::plan::host::pg::ast_jointree_relids(left.as_ptr().cast(), 0, 0)?;
-        let (outer_set, scope_set) = unsafe { (PgSet::from_raw(outer.cast()), PgSet::from_raw(scope.cast())) };
+        let (outer_set, scope_set) = (u64_set(u64_p(outer)), u64_set(u64_p(scope)));
         bms_is_subset(outer_set, scope_set)
     }
 
@@ -702,7 +703,7 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
                 from.get(0)
             } else {
                 let items = crate::plan::host::pg::delete_last(list_copy(from.as_ptr().cast())?)?;
-                tagged(make_from_expr(unsafe { PgRef::from_raw(items) }, 0)?)
+                tagged(make_from_expr(u64_node(u64_p(items)), 0)?)
             };
             join = make_join_expr(Some(outer), 0, left, make_rtr(lrti)?)?;
             set::from_list(outer, planner_list(&list_make1(join.as_ptr())?));

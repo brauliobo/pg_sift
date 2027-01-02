@@ -22,7 +22,7 @@ use crate::plan::host::pg::PathCandidate;
 use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::host::{rewrite as nodes, snapshot};
-use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::{u64_node, u64_p};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
@@ -93,7 +93,7 @@ fn parent_group_pathkeys<'pg>(root: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftEr
     }) {
         let gc = read::planner_groups(planner);
         let tl = read::query_target_list(planner.and_then(|r| r.parse()));
-        Ok(unsafe { PgRef::from_raw(catalog::sort_pathkeys(root.as_ptr(), gc.cast(), tl.cast())?) })
+        Ok(u64_node(u64_p(catalog::sort_pathkeys(root.as_ptr(), gc.cast(), tl.cast())?)))
     } else {
         Ok(None)
     }
@@ -115,7 +115,7 @@ fn wanted_orders<'pg>(root: NodeOpt<'pg>, extra: NodeOpt<'pg>) -> Result<NodeOpt
             let clauses =
                 list_concat_copy(window.partition_clause().as_ptr().cast(), window.order_clause().as_ptr().cast())?;
             let pathkeys = catalog::sort_pathkeys(root.as_ptr(), clauses, query.target_list().as_ptr().cast())?;
-            let keys = unsafe { PgRef::from_raw(pathkeys) };
+            let keys = u64_node(u64_p(pathkeys));
             if keys.is_some() && !list_member(wanted, keys)? {
                 wanted = expressions::append(wanted, keys)?;
             }
@@ -239,7 +239,7 @@ fn order_ext<'pg>(
             sp.nord = 0;
             sp.ord_expr = ptr::null_mut();
             b.s = Some(sp);
-            b.scan_tlist = unsafe { PgRef::from_raw(scan_tlist.cast()) };
+            b.scan_tlist = u64_node(u64_p(scan_tlist));
             b.paid = paid;
             b.exprs = None;
             b.any_expr = false;

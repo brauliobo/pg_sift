@@ -251,10 +251,8 @@ impl<'a> Periods<'a> {
         let values = |bounds: fn(&Period) -> &[Bound]| -> Vec<ExprId> {
             periods.iter().flat_map(bounds).map(|bound| bound.value).collect()
         };
-        plan.lo_exprs =
-            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(u2p(self.nodes(&values(|period| &period.lo))?)) };
-        plan.hi_exprs =
-            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(u2p(self.nodes(&values(|period| &period.hi))?)) };
+        plan.lo_exprs = crate::plan::join::pg::u64_list(self.nodes(&values(|period| &period.lo))?);
+        plan.hi_exprs = crate::plan::join::pg::u64_list(self.nodes(&values(|period| &period.hi))?);
         let Some(Period { lo, hi, .. }) = periods.first() else {
             return Ok(());
         };
@@ -283,8 +281,7 @@ impl<'a> Periods<'a> {
 
     /// A node that the plan or its query holds.
     fn plan_node(&self, node: u64) -> Option<NodeRef<'a>> {
-        // SAFETY: the caller of `new` answers for the plan and its query.
-        unsafe { PgRef::from_raw(u2p(node)) }
+        crate::plan::join::pg::u64_node(node)
     }
 
     fn read(&mut self, node: Option<NodeRef<'a>>) -> Result<ExprId, SiftError> {

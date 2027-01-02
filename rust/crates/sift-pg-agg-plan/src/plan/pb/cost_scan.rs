@@ -4,14 +4,14 @@ use super::{
     RelOpt, TAG_MATERIAL_PATH, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, backend, node_tag, opt_abi, pg_expr_walk, sys_ref,
     tag_of,
 };
-use crate::pg::planner_node;
-use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt, p2u, planner_node};
 pub use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::{
     BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR_WORD as INDEX_VAR, SAGG_SRC_ATTR, SAGG_SRC_DIM,
     SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID, SIFT_OPEN_OPS, SVD_PG_EXPR, TAG_FUNCEXPR, TAG_OPEXPR,
 };
 use crate::plan::host::pg;
+use crate::plan::join::pg::{u64_list, u64_node, u64_set};
 use crate::plan::pb::core::{AggSpecExt, AggSpecRef, snapshot_cost_params};
 use crate::plan::pb::read::subpath;
 
@@ -72,24 +72,21 @@ const SIFT_DISTINCT_ROW_OPS: f64 = 3.0;
 const SIFT_GEN_STATE_OPS: f64 = 3.5;
 pub(super) fn bms_add(set: PgSet<'_>, member: i32) -> Result<PgSet<'_>, SiftError> {
     let set = pg::bms_add_member(set.as_ptr().cast(), member.into())?;
-    // SAFETY: PostgreSQL returns the set with the member, in the planner context.
-    Ok(unsafe { PgSet::from_raw(set.cast()) })
+    Ok(u64_set(p2u(set)))
 }
 fn bms_add_att(set: PgSet<'_>, attno: i32) -> Result<PgSet<'_>, SiftError> {
     if attno <= 0 { Ok(set) } else { bms_add(set, attno - FIRST_LOW_INVALID_HEAP_ATT) }
 }
 pub(super) fn bms_union<'a>(a: PgSet<'a>, b: PgSet<'a>) -> Result<PgSet<'a>, SiftError> {
     let union = pg::bms_union(a.as_ptr().cast(), b.as_ptr().cast())?;
-    // SAFETY: PostgreSQL returns a new set in the planner context.
-    Ok(unsafe { PgSet::from_raw(union.cast()) })
+    Ok(u64_set(p2u(union)))
 }
 pub(super) fn pg_varattnos<'a>(clauses: super::Expr<'_>, varno: u64) -> Result<PgSet<'a>, SiftError> {
     if clauses.is_none() {
         return Ok(PgSet::EMPTY);
     }
     let attrs = pg::ast_varattnos(clauses.as_ptr().cast(), varno)?;
-    // SAFETY: PostgreSQL returns a new set in the planner context.
-    Ok(unsafe { PgSet::from_raw(attrs.cast()) })
+    Ok(u64_set(p2u(attrs)))
 }
 fn pull_attnos_into<'a>(clauses: super::Expr<'_>, varno: u64, cols: PgSet<'a>) -> Result<PgSet<'a>, SiftError> {
     let attrs = pg_varattnos(clauses, varno)?;
@@ -151,8 +148,7 @@ pub(crate) fn spec_cols_keys_derive_rs<'a>(
             gone = bms_add(gone, m)?;
         }
         let rest = pg::bms_del_members(filter.as_ptr().cast(), gone.as_ptr().cast())?;
-        // SAFETY: PostgreSQL returns what is left of the set.
-        filter = unsafe { PgSet::from_raw(rest.cast()) };
+        filter = u64_set(p2u(rest));
     }
     for a in virt {
         let att = a as i32 + FIRST_LOW_INVALID_HEAP_ATT;
@@ -191,14 +187,12 @@ pub(crate) fn spec_cols_keys_derive_rs<'a>(
         if sp.derive[i].kind == SVD_PG_EXPR {
             let pi = backend::sift_range::index_paths::expression_cost(crate::pg::opt_abi(root), sp, read, i as i64)?;
             per_row += pi.cost;
-            // SAFETY: the expression cost returns the columns with those it reads.
-            read = unsafe { PgSet::from_raw(pi.columns.cast()) };
+            read = u64_set(p2u(pi.columns));
             pg_exprs += 1;
         }
     }
     if let Some(ext) = spec.ext() {
-        // SAFETY: the join expressions are a list of the planner.
-        for elem in unsafe { PgListRef::<Node>::from_raw(ext.jexpr.cast()) } {
+        for elem in u64_list::<Node>(p2u(ext.jexpr)) {
             let vars = elem.map_or(Ok(PgListRef::NIL), planner::vars)?;
             for var in vars.of::<sys::Var>() {
                 let idx = i32::from(var.varattno());
@@ -379,7 +373,7 @@ pub(crate) fn open_cost_rs(
         && !cheap_native;
     let cached_ok = base_cached_ok
         && (targeted_open || single_ok)
-        && !row_search_walk(unsafe { PgRef::from_raw(vqual.cast()) }, cat.match_op, cat.match_func, cat.match_index)?;
+        && !row_search_walk(u64_node(p2u(vqual)), cat.match_op, cat.match_func, cat.match_index)?;
     let cached = if cached_ok {
         let co = backend::sift_range::index_paths::cached_open(relid as u64, u64::from(is_table))?;
         co != 0
