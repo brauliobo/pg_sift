@@ -24,7 +24,7 @@ fn value_at(vec: &CSiftVec, r: u32) -> Option<i64> {
         })
     }
 }
-pub unsafe fn sift_series_expand(
+pub fn sift_series_expand(
     inp: &CSiftSeriesIn,
     c: &mut CSiftSeriesCursor,
     row_s: &mut [u32],

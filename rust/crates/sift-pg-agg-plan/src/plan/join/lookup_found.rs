@@ -134,10 +134,7 @@ pub fn sift_agg_found_flat_write(found: &CSiftAggFound, dst: &mut [core::mem::Ma
         }
     }
 }
-pub unsafe fn sift_agg_found_flat_map<'pg>(
-    src_r: PgRef<'pg, c_char>,
-    cx_r: PgRef<'pg, HostMemCtx>,
-) -> &'pg mut CSiftAggFound {
+pub fn sift_agg_found_flat_map<'pg>(src_r: PgRef<'pg, c_char>, cx_r: PgRef<'pg, HostMemCtx>) -> &'pg mut CSiftAggFound {
     let src = src_r.as_ptr().cast_const();
     let cx = cx_r.as_ptr();
     unsafe {

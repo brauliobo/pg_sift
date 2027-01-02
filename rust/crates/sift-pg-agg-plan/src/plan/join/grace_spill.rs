@@ -87,7 +87,7 @@ impl GraceJoin {
     }
 }
 impl GjCursor {
-    pub unsafe fn start(
+    pub fn start(
         &mut self,
         jtype: u32,
         tab: Option<&GjTab>,
@@ -127,7 +127,7 @@ impl GraceJoin {
     }
     fn pop_frame(&mut self) {
         if let Some(mut f) = self.frames.pop() {
-            unsafe { f.free_part() };
+            f.free_part();
         }
     }
     fn unmatched_build(t: &GjTab, bord: &mut u32, pair_out: &mut CSiftJoinPair) -> bool {
@@ -237,23 +237,21 @@ impl GraceJoin {
         Ok(())
     }
     fn chunk_probed_top(&mut self) -> Result<(), SiftError> {
-        unsafe {
-            let jtype = self.jtype;
-            let f_idx = self.frames.len() - 1;
-            let f = &mut self.frames[f_idx];
-            self.st.peak_bytes = self.st.peak_bytes.max(gj_tab_bytes(&f.t));
-            f.t.free_all();
-            if !f.beof {
-                f.step = GjStep::ChunkLoad;
-            } else if gj_preserves_probe(jtype) {
-                f.pset.read(f.part)?;
-                f.ord = 0;
-                f.step = GjStep::Tail;
-            } else {
-                f.part_done();
-            }
-            Ok(())
+        let jtype = self.jtype;
+        let f_idx = self.frames.len() - 1;
+        let f = &mut self.frames[f_idx];
+        self.st.peak_bytes = self.st.peak_bytes.max(gj_tab_bytes(&f.t));
+        f.t.free_all();
+        if !f.beof {
+            f.step = GjStep::ChunkLoad;
+        } else if gj_preserves_probe(jtype) {
+            f.pset.read(f.part)?;
+            f.ord = 0;
+            f.step = GjStep::Tail;
+        } else {
+            f.part_done();
         }
+        Ok(())
     }
     fn enter_part_top(&mut self, part: u32) -> Result<(), SiftError> {
         let f_idx = self.frames.len() - 1;
@@ -276,8 +274,8 @@ impl GraceJoin {
             self.chunk_begin_top()
         }
     }
-    unsafe fn start_spilled_frames(&mut self) {
-        unsafe { self.tab.free_all() };
+    fn start_spilled_frames(&mut self) {
+        self.tab.free_all();
         if let (Some(bset), Some(pset)) = (self.bset.take(), self.pset.take()) {
             self.st.spilled_bytes = bset.total_bytes() + pset.total_bytes();
             self.frames.push(GjFrame::new(0, bset, pset));
@@ -285,112 +283,110 @@ impl GraceJoin {
     }
 }
 pub fn sift_rs_gjoin_next_step(handle: &mut GraceJoinHandle, pair_out: &mut CSiftJoinPair) -> Result<c_int, SiftError> {
-    unsafe {
-        let j = handle.inner.as_mut();
-        if !j.probing {
-            return Err(SiftError::invariant("hash join: finished before the build side was done"));
-        }
-        if !j.joining {
-            j.joining = true;
-            j.res_bord = 0;
-            j.res_tail_done = !gj_preserves_build(j.jtype) || j.tab.nrows == 0;
-            if j.res_tail_done {
-                j.start_spilled_frames();
-            }
-        }
-        if !j.res_tail_done {
-            if GraceJoin::unmatched_build(&j.tab, &mut j.res_bord, pair_out) {
-                return Ok(GJ_ACT_EMIT);
-            }
-            j.res_tail_done = true;
+    let j = handle.inner.as_mut();
+    if !j.probing {
+        return Err(SiftError::invariant("hash join: finished before the build side was done"));
+    }
+    if !j.joining {
+        j.joining = true;
+        j.res_bord = 0;
+        j.res_tail_done = !gj_preserves_build(j.jtype) || j.tab.nrows == 0;
+        if j.res_tail_done {
             j.start_spilled_frames();
         }
-        while !j.frames.is_empty() {
-            let act = j.probe_step(pair_out)?;
-            if act != GJ_ACT_NONE {
-                return Ok(act);
+    }
+    if !j.res_tail_done {
+        if GraceJoin::unmatched_build(&j.tab, &mut j.res_bord, pair_out) {
+            return Ok(GJ_ACT_EMIT);
+        }
+        j.res_tail_done = true;
+        j.start_spilled_frames();
+    }
+    while !j.frames.is_empty() {
+        let act = j.probe_step(pair_out)?;
+        if act != GJ_ACT_NONE {
+            return Ok(act);
+        }
+        check_interrupt()?;
+        let f_idx = j.frames.len() - 1;
+        let step = j.frames[f_idx].step;
+        match step {
+            GjStep::Parts => {
+                if j.frames[f_idx].next_part < j.frames[f_idx].bset.nparts() {
+                    let p = j.frames[f_idx].next_part;
+                    j.frames[f_idx].next_part += 1;
+                    j.enter_part_top(p)?;
+                } else {
+                    j.pop_frame();
+                }
             }
-            check_interrupt()?;
-            let f_idx = j.frames.len() - 1;
-            let step = j.frames[f_idx].step;
-            match step {
-                GjStep::Parts => {
-                    if j.frames[f_idx].next_part < j.frames[f_idx].bset.nparts() {
-                        let p = j.frames[f_idx].next_part;
-                        j.frames[f_idx].next_part += 1;
-                        j.enter_part_top(p)?;
+            GjStep::Probe | GjStep::ChunkProbe => {
+                let is_chunk = matches!(j.frames[f_idx].step, GjStep::ChunkProbe);
+                let frame = &mut j.frames[f_idx];
+                if let Some((hash, key, pay)) = GraceJoin::next_rec(&mut frame.pset)? {
+                    let ord = frame.ord;
+                    let bits = if is_chunk {
+                        frame.ord += 1;
+                        unsafe { PgRef::from_raw(frame.bits) }
                     } else {
-                        j.pop_frame();
-                    }
-                }
-                GjStep::Probe | GjStep::ChunkProbe => {
-                    let is_chunk = matches!(j.frames[f_idx].step, GjStep::ChunkProbe);
-                    let frame = &mut j.frames[f_idx];
-                    if let Some((hash, key, pay)) = GraceJoin::next_rec(&mut frame.pset)? {
-                        let ord = frame.ord;
-                        let bits = if is_chunk {
-                            frame.ord += 1;
-                            PgRef::from_raw(frame.bits)
-                        } else {
-                            None
-                        };
-                        j.cursor.start(j.jtype, Some(&frame.t), hash, key, pay, bits, ord)?;
-                    } else if gj_preserves_build(j.jtype) {
-                        j.frames[f_idx].bord = 0;
-                        j.frames[f_idx].step = if is_chunk { GjStep::ChunkBuildTail } else { GjStep::BuildTail };
-                    } else if is_chunk {
-                        j.chunk_probed_top()?;
-                    } else {
-                        j.frames[f_idx].part_done();
-                    }
-                }
-                GjStep::BuildTail => {
-                    let f = &mut j.frames[f_idx];
-                    if GraceJoin::unmatched_build(&f.t, &mut f.bord, pair_out) {
-                        return Ok(GJ_ACT_EMIT);
-                    }
-                    f.part_done();
-                }
-                GjStep::BuildOnly => {
-                    if let Some((_, _, pay)) = GraceJoin::next_rec(&mut j.frames[f_idx].bset)? {
-                        return Ok(emit_build_only(pair_out, pay));
-                    }
+                        None
+                    };
+                    j.cursor.start(j.jtype, Some(&frame.t), hash, key, pay, bits, ord)?;
+                } else if gj_preserves_build(j.jtype) {
+                    j.frames[f_idx].bord = 0;
+                    j.frames[f_idx].step = if is_chunk { GjStep::ChunkBuildTail } else { GjStep::BuildTail };
+                } else if is_chunk {
+                    j.chunk_probed_top()?;
+                } else {
                     j.frames[f_idx].part_done();
                 }
-                GjStep::ChunkLoad => j.chunk_load_top()?,
-                GjStep::ChunkBuildTail => {
-                    let f = &mut j.frames[f_idx];
-                    if GraceJoin::unmatched_build(&f.t, &mut f.bord, pair_out) {
-                        return Ok(GJ_ACT_EMIT);
-                    }
-                    j.chunk_probed_top()?;
+            }
+            GjStep::BuildTail => {
+                let f = &mut j.frames[f_idx];
+                if GraceJoin::unmatched_build(&f.t, &mut f.bord, pair_out) {
+                    return Ok(GJ_ACT_EMIT);
                 }
-                GjStep::Tail => {
-                    let frame = &mut j.frames[f_idx];
-                    if let Some((_, _, pay)) = GraceJoin::next_rec(&mut frame.pset)? {
-                        let ord = frame.ord;
-                        frame.ord += 1;
-                        if !sift_agg2_gj_bits_get(PgRef::from_raw(frame.bits), ord)? {
-                            j.cursor.start(j.jtype, None, 0, &[], pay, None, 0)?;
-                        }
-                    } else {
-                        j.frames[f_idx].part_done();
+                f.part_done();
+            }
+            GjStep::BuildOnly => {
+                if let Some((_, _, pay)) = GraceJoin::next_rec(&mut j.frames[f_idx].bset)? {
+                    return Ok(emit_build_only(pair_out, pay));
+                }
+                j.frames[f_idx].part_done();
+            }
+            GjStep::ChunkLoad => j.chunk_load_top()?,
+            GjStep::ChunkBuildTail => {
+                let f = &mut j.frames[f_idx];
+                if GraceJoin::unmatched_build(&f.t, &mut f.bord, pair_out) {
+                    return Ok(GJ_ACT_EMIT);
+                }
+                j.chunk_probed_top()?;
+            }
+            GjStep::Tail => {
+                let frame = &mut j.frames[f_idx];
+                if let Some((_, _, pay)) = GraceJoin::next_rec(&mut frame.pset)? {
+                    let ord = frame.ord;
+                    frame.ord += 1;
+                    if !unsafe { sift_agg2_gj_bits_get(PgRef::from_raw(frame.bits), ord) }? {
+                        j.cursor.start(j.jtype, None, 0, &[], pay, None, 0)?;
                     }
+                } else {
+                    j.frames[f_idx].part_done();
                 }
             }
         }
-        if let Some(nulls) = &mut j.null_bset {
-            if !j.null_tail_started {
-                nulls.read(0)?;
-                j.null_tail_started = true;
-            }
-            if let Some((_, _, pay)) = GraceJoin::next_rec(nulls)? {
-                return Ok(emit_build_only(pair_out, pay));
-            }
-            j.null_bset = None;
-        }
-        Ok(GJ_ACT_NONE)
     }
+    if let Some(nulls) = &mut j.null_bset {
+        if !j.null_tail_started {
+            nulls.read(0)?;
+            j.null_tail_started = true;
+        }
+        if let Some((_, _, pay)) = GraceJoin::next_rec(nulls)? {
+            return Ok(emit_build_only(pair_out, pay));
+        }
+        j.null_bset = None;
+    }
+    Ok(GJ_ACT_NONE)
 }
 pub fn sift_rs_gjoin_probe_confirm(
     handle: &mut GraceJoinHandle,
@@ -416,7 +412,7 @@ pub fn sift_rs_gjoin_probe_step(
     handle: &mut GraceJoinHandle,
     pair_out: &mut CSiftJoinPair,
 ) -> Result<c_int, SiftError> {
-    unsafe { (*handle.inner).probe_step(pair_out) }
+    handle.inner.probe_step(pair_out)
 }
 pub fn sift_rs_gjoin_stats(handle: &GraceJoinHandle) -> &CSiftGraceStats {
     &handle.inner.st

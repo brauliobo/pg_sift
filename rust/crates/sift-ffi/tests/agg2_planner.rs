@@ -182,7 +182,7 @@ fn series_matching() {
     let mut vals = [0i64; 8];
     let mut valid = [0u64; 1];
     // SAFETY: valid buffers.
-    let k = unsafe { sift_series_expand(&sin, &mut cur, &mut rows[..8], &mut vals[..8], &mut valid[..1]) };
+    let k = sift_series_expand(&sin, &mut cur, &mut rows[..8], &mut vals[..8], &mut valid[..1]);
     assert_eq!(k, 5);
     assert_eq!(&rows[..5], &[0, 0, 0, 1, 2]);
     assert_eq!(&vals[..5], &[1, 2, 3, 0, 5]);

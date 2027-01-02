@@ -35,7 +35,7 @@ pub fn apply_pgqual_bool_mask(sel: &mut CSiftBatchSel, isnull: &[bool], vals: &[
     let left = if n == 0 { 0 } else { bq_apply_bool_mask(&mut sel.mask, sel.n_raw, &isnull[..n], &vals[..n]) };
     finish_batch_sel(sel, left);
 }
-pub unsafe fn apply_bq_text_qual(q: NodeOpt<'_>, vec_r: &CSiftVec, sel: &mut CSiftBatchSel) {
+pub fn apply_bq_text_qual(q: NodeOpt<'_>, vec_r: &CSiftVec, sel: &mut CSiftBatchSel) {
     // SAFETY: `q` is a live `SiftTextQual`, and `vec_r` covers all active rows in `sel`.
     unsafe {
         let words = usize::from(sel.n_raw).div_ceil(64);

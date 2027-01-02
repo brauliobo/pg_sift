@@ -230,7 +230,7 @@ impl GjTab {
         *self = Self::default();
         self.chunk_size = (budget / 8).clamp(GJ_MIN_CHUNK, GJ_MAX_CHUNK) as u32;
     }
-    pub unsafe fn free_all(&mut self) {
+    pub fn free_all(&mut self) {
         unsafe {
             let mut c = self.chunks;
             while let Some(chunk) = c.as_ref() {
@@ -255,7 +255,7 @@ impl GjTab {
         }
         c
     }
-    pub unsafe fn rehash(&mut self, cx: Option<PgRef<'_, HostMemCtx>>, hcap: u32) -> Result<(), SiftError> {
+    pub fn rehash(&mut self, cx: Option<PgRef<'_, HostMemCtx>>, hcap: u32) -> Result<(), SiftError> {
         unsafe {
             if !self.head.is_null() {
                 sift_host_free(self.head);
@@ -281,7 +281,7 @@ impl GjTab {
             Ok(())
         }
     }
-    pub unsafe fn insert(
+    pub fn insert(
         &mut self,
         cx: Option<PgRef<'_, HostMemCtx>>,
         hash: u64,
@@ -338,17 +338,18 @@ impl GjTab {
     }
 }
 impl GjFrame {
-    pub unsafe fn free_part(&mut self) {
+    pub fn free_part(&mut self) {
+        self.t.free_all();
+        // SAFETY: `self.bits` was created by `sift_agg2_gj_bits_new` in this frame.
         unsafe {
-            self.t.free_all();
             if let Ok(bits) = sift_pg_base::pg::PgOwned::from_opaque(self.bits.cast()) {
                 sift_agg2_gj_bits_close(bits);
                 self.bits = ptr::null_mut();
             }
         }
     }
-    pub unsafe fn part_done(&mut self) {
-        unsafe { self.free_part() };
+    pub fn part_done(&mut self) {
+        self.free_part();
         self.bset.drop_part(self.part);
         self.pset.drop_part(self.part);
         self.step = GjStep::Parts;
@@ -399,7 +400,7 @@ impl GraceJoin {
         let (key, payload) = Self::split_rec(record)?;
         Ok(Some((hash, key, payload)))
     }
-    pub unsafe fn probe_step(&mut self, pair_out: &mut CSiftJoinPair) -> Result<c_int, SiftError> {
+    pub fn probe_step(&mut self, pair_out: &mut CSiftJoinPair) -> Result<c_int, SiftError> {
         unsafe {
             while self.cursor.next != 0 {
                 check_interrupt()?;
@@ -435,7 +436,7 @@ impl GraceJoin {
             Ok(GJ_ACT_EMIT)
         }
     }
-    pub unsafe fn record_match(
+    pub fn record_match(
         &mut self,
         row: &mut GjRow,
         cand: CSiftJoinPair,
@@ -463,18 +464,16 @@ impl GraceJoin {
             Ok(GJ_ACT_EMIT)
         }
     }
-    unsafe fn cleanup(&mut self) {
-        unsafe {
-            self.tab.free_all();
-            for f in &mut self.frames {
-                f.free_part();
-            }
+    fn cleanup(&mut self) {
+        self.tab.free_all();
+        for f in &mut self.frames {
+            f.free_part();
         }
     }
 }
 impl Drop for GraceJoin {
     fn drop(&mut self) {
-        unsafe { self.cleanup() };
+        self.cleanup();
     }
 }
 /* ---- C-ABI exports ---- */
@@ -518,53 +517,48 @@ pub unsafe extern "C" fn sift_rs_gjoin_drop(p: *mut c_void) {
 ///
 /// # Safety
 /// `h` is a live handle.
-pub unsafe fn sift_rs_gjoin_build(
-    handle: &mut GraceJoinHandle,
-    key: Option<&[u8]>,
-    payload: &[u8],
-) -> Result<(), SiftError> {
-    unsafe {
-        let j = handle.inner.as_mut();
-        if j.probing {
-            return Err(SiftError::invariant("hash join: build row after the probe began"));
-        }
-        let plen = payload.len() as u32;
-        let Some(key) = key else {
-            if !gj_preserves_build(j.jtype) {
-                return Ok(());
-            }
-            gj_check_row(0, plen)?;
-            j.st.build_rows += 1;
-            let nulls = match &mut j.null_bset {
-                Some(nulls) => nulls,
-                none => none.insert(SpillPartitions::new(2)?),
-            };
-            return GraceJoin::put_rec(&mut j.rec, nulls, 0, 0, &[], payload);
-        };
-        let klen = key.len() as u32;
-        gj_check_row(klen, plen)?;
-        j.st.build_rows += 1;
-        let hash = gj_hash(j.level, key);
-        loop {
-            if let Some(bset) = &mut j.bset {
-                let part = spill_part_of(hash, bset.nparts());
-                if part != j.resident {
-                    return GraceJoin::put_rec(&mut j.rec, bset, part, hash, key, payload);
-                }
-            }
-            if j.level < SIFT_GJOIN_MAX_LEVEL
-                && j.tab.nrows > 0
-                && gj_tab_bytes(&j.tab) + j.tab.row_cost(klen, plen) > j.budget
-            {
-                j.evict()?;
-                continue;
-            }
-            break;
-        }
-        j.tab.insert(PgRef::from_raw(j.cx), hash, key, payload)?;
-        j.note_peak();
-        Ok(())
+pub fn sift_rs_gjoin_build(handle: &mut GraceJoinHandle, key: Option<&[u8]>, payload: &[u8]) -> Result<(), SiftError> {
+    let j = handle.inner.as_mut();
+    if j.probing {
+        return Err(SiftError::invariant("hash join: build row after the probe began"));
     }
+    let plen = payload.len() as u32;
+    let Some(key) = key else {
+        if !gj_preserves_build(j.jtype) {
+            return Ok(());
+        }
+        gj_check_row(0, plen)?;
+        j.st.build_rows += 1;
+        let nulls = match &mut j.null_bset {
+            Some(nulls) => nulls,
+            none => none.insert(SpillPartitions::new(2)?),
+        };
+        return GraceJoin::put_rec(&mut j.rec, nulls, 0, 0, &[], payload);
+    };
+    let klen = key.len() as u32;
+    gj_check_row(klen, plen)?;
+    j.st.build_rows += 1;
+    let hash = gj_hash(j.level, key);
+    loop {
+        if let Some(bset) = &mut j.bset {
+            let part = spill_part_of(hash, bset.nparts());
+            if part != j.resident {
+                return GraceJoin::put_rec(&mut j.rec, bset, part, hash, key, payload);
+            }
+        }
+        if j.level < SIFT_GJOIN_MAX_LEVEL
+            && j.tab.nrows > 0
+            && gj_tab_bytes(&j.tab) + j.tab.row_cost(klen, plen) > j.budget
+        {
+            j.evict()?;
+            continue;
+        }
+        break;
+    }
+    let cx = unsafe { PgRef::from_raw(j.cx) };
+    j.tab.insert(cx, hash, key, payload)?;
+    j.note_peak();
+    Ok(())
 }
 pub fn sift_rs_gjoin_build_done(handle: &mut GraceJoinHandle) -> Result<(), SiftError> {
     let j = handle.inner.as_mut();
@@ -576,30 +570,24 @@ pub fn sift_rs_gjoin_build_done(handle: &mut GraceJoinHandle) -> Result<(), Sift
 ///
 /// # Safety
 /// `h` is a live handle, and `key` and `payload` stay in place until the matches of this row are read.
-pub unsafe fn sift_rs_gjoin_probe(
-    handle: &mut GraceJoinHandle,
-    key: Option<&[u8]>,
-    payload: &[u8],
-) -> Result<(), SiftError> {
-    unsafe {
-        let j = handle.inner.as_mut();
-        if !j.probing {
-            return Err(SiftError::invariant("hash join: probe row before the build side is done"));
-        }
-        j.st.probe_rows += 1;
-        let Some(key) = key else {
-            return j.cursor.start(j.jtype, None, 0, &[], payload, None, 0);
-        };
-        gj_check_row(key.len() as u32, payload.len() as u32)?;
-        let hash = gj_hash(j.level, key);
-        if let Some(pset) = &mut j.pset {
-            let part = spill_part_of(hash, pset.nparts());
-            if part != j.resident {
-                return GraceJoin::put_rec(&mut j.rec, pset, part, hash, key, payload);
-            }
-        }
-        j.cursor.start(j.jtype, Some(&j.tab), hash, key, payload, None, 0)
+pub fn sift_rs_gjoin_probe(handle: &mut GraceJoinHandle, key: Option<&[u8]>, payload: &[u8]) -> Result<(), SiftError> {
+    let j = handle.inner.as_mut();
+    if !j.probing {
+        return Err(SiftError::invariant("hash join: probe row before the build side is done"));
     }
+    j.st.probe_rows += 1;
+    let Some(key) = key else {
+        return j.cursor.start(j.jtype, None, 0, &[], payload, None, 0);
+    };
+    gj_check_row(key.len() as u32, payload.len() as u32)?;
+    let hash = gj_hash(j.level, key);
+    if let Some(pset) = &mut j.pset {
+        let part = spill_part_of(hash, pset.nparts());
+        if part != j.resident {
+            return GraceJoin::put_rec(&mut j.rec, pset, part, hash, key, payload);
+        }
+    }
+    j.cursor.start(j.jtype, Some(&j.tab), hash, key, payload, None, 0)
 }
 pub fn gj_tab_bytes(t: &GjTab) -> u64 {
     u64::from(t.rcap) * (size_of::<GjRow>() as u64) + u64::from(t.hcap) * 4 + t.arena_bytes
