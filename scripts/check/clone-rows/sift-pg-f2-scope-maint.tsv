@@ -214,7 +214,7 @@
 2	fn	sift_preagg_plan_keeps_fact_lists
 11	fn	sift_preagg_same_cube
 14	fn	sift_preagg_v2_remap_images
-16	fn	sift_rs_f2a_emit_stream_stitch_root
+15	fn	sift_rs_f2a_emit_stream_stitch_root
 14	fn	sift_rs_f2a_sbld_cut_excl_l1_meas
 16	fn	sift_rs_f2a_scope_excl_days_cubes_stored
 15	fn	sift_rs_f2a_scope_excl_year_cube_mask_stored
