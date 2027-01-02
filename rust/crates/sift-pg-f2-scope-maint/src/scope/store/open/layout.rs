@@ -279,13 +279,13 @@ pub(crate) fn sift_f2s_storage_cfg_rs(
         cfg.owner = summaries.as_ptr().cast();
     }
 }
-pub unsafe extern "C" fn sift_f2s_storage_cfg(
-    storage: *const CSiftScopeStorage,
-    store: *const CF2Store,
+pub extern "C" fn sift_f2s_storage_cfg(
+    storage: &CSiftScopeStorage,
+    store: &CF2Store,
     ord: i32,
-    cfg: *mut CScopeCfgFull,
+    cfg: &mut CScopeCfgFull,
 ) {
-    unsafe { sift_f2s_storage_cfg_rs(&*storage, &*store, ord, &mut *cfg) };
+    sift_f2s_storage_cfg_rs(storage, store, ord, cfg);
 }
 /// The leaf of column `col` when the column has exactly one.
 fn single_leaf(store: &CF2Store, col: i32) -> Option<usize> {

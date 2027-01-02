@@ -386,7 +386,7 @@ pub(crate) fn sift_f2s_prepare_table_build(heap: &sift_abi::HostRel, index: &sif
         let mut cfg = CScopeCfgFull::default();
         crate::pg_result(heap.as_ptr(), || sift_pg_f2_store_open(Some(heap), &mut store));
         crate::pg_result(heap.as_ptr(), || settle_table(&*heap.as_ptr(), false));
-        sift_f2s_storage_cfg((&raw const storage).cast(), store.cast(), 0, &mut cfg);
+        sift_f2s_storage_cfg(&*(&raw const storage).cast(), &*store.cast(), 0, &mut cfg);
         if !sift_f2s_table_deltas_clear(heap, &*store.cast(), &cfg) {
             crate::pg_result(heap.as_ptr(), || settle_table(&*heap.as_ptr(), true));
         }

@@ -373,7 +373,8 @@ pub fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
     let snap = unsafe { crate::pg_result_val(None, || Ok(RegisteredSnap::fresh()?)) };
     snap.map_or(ptr::null_mut(), RegisteredSnap::into_raw)
 }
-pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> bool {
+pub extern "C" fn sift_f2_scope_current(rel: &HostRel, ord: i32) -> bool {
+    let rel = rel.as_ptr();
     unsafe {
         let Some(snap) =
             crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || Ok(RegisteredSnap::fresh()?))
@@ -422,7 +423,7 @@ pub extern "C" fn sift_f2_scope_current_nowait(rel: Option<&HostRel>, ord: i32, 
             let Some(_locks) = InputLocks::of_scope(rel, ord)? else {
                 return Ok(false);
             };
-            *current = pg_try_copy(|| sift_f2_scope_current(rel.as_ptr(), ord))?;
+            *current = pg_try_copy(|| sift_f2_scope_current(rel, ord))?;
             Ok(true)
         })
     }

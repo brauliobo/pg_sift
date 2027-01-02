@@ -451,7 +451,7 @@ pub(crate) fn sift_pg_mm_sort_begin(work_kb: i32, out: &mut *mut c_void) -> Resu
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_mm_sort_put_rec(sort: *mut c_void, m: *const CSiftScopeMapMeasure, cnt: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_scope_note_map_sort_put(sort.cast(), m as *mut _, cnt, err) });
+    pub(crate) sift_pg_mm_sort_put_rec(sort: *mut c_void, m: *const CSiftScopeMapMeasure, cnt: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_scope_note_map_sort_put(sort.cast(), m as *mut _, cnt, err));
 }
 /// Sorts what was put in, and ends the sort: the measures and how many rows each has.
 ///

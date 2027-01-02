@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_f2_scope_prebuild(heap: *mut sift_abi::HostRel, re
     let run = CF2ScopeRun { workers: sift_pg_w6b_max_par_maint_workers(), concurrent: true, ..Default::default() };
     let _ = unsafe { build_all(&*heap, &*rel, SummaryAction::Prebuild, SIFT_SCOPEREF_PREBUILT, &run, done) };
 }
-pub unsafe extern "C" fn sift_f2_scope_validate(heap: *mut sift_abi::HostRel, rel: *mut sift_abi::HostRel) -> bool {
+pub extern "C" fn sift_f2_scope_validate(heap: &sift_abi::HostRel, rel: &sift_abi::HostRel) -> bool {
     let run = CF2ScopeRun {
         workers: sift_pg_w6b_max_par_maint_workers(),
         concurrent: true,
@@ -462,7 +462,7 @@ pub unsafe extern "C" fn sift_f2_scope_validate(heap: *mut sift_abi::HostRel, re
         maintenance: false,
         _pad: 0,
     };
-    unsafe { build_all(&*heap, &*rel, SummaryAction::Validate, SIFT_SCOPEREF_ACTIVE, &run, 0) }
+    build_all(heap, rel, SummaryAction::Validate, SIFT_SCOPEREF_ACTIVE, &run, 0)
 }
 struct SummaryCopy<'a> {
     rel: &'a sift_abi::HostRel,
@@ -483,25 +483,26 @@ unsafe extern "C" fn copy_summary(arg: *mut c_void, off: u64, len: u64, out: *mu
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i32) {
+pub extern "C" fn sift_f2_scope_move(rel: &sift_abi::HostRel, ord: i32) {
+    let rel_p = rel.as_ptr();
     unsafe {
         let mut expect = CSiftManifestScopeRef::default();
         let (mut moved_ref, mut moved) = (CSiftManifestScopeRef::default(), false);
-        crate::pg_result(rel, || sift_pg_w4_horizon_begin(rel));
-        if load_live_ref(&*rel, ord, &mut expect) {
+        crate::pg_result(rel_p, || sift_pg_w4_horizon_begin(rel_p));
+        if load_live_ref(rel, ord, &mut expect) {
             use crate::shared::CSecInput;
-            let view = crate::pg_result_val(rel.as_ref(), || {
-                let part = crate::scope::store::pg_leaf::sift_pg_part_open(&*rel, expect.header_blk, expect.meta_gen)?;
+            let view = crate::pg_result_val(Some(rel), || {
+                let part = crate::scope::store::pg_leaf::sift_pg_part_open(rel, expect.header_blk, expect.meta_gen)?;
                 sift_pg_col::host::types::OpenPart::borrow(part.as_ptr())
                     .map(sift_pg_f2_storage::storage::abi::PartViewRef::from)
             });
             let Some(section) = view.section(SEC_SCOPE_HDR).or_else(|| view.section(SEC_SCOPE_ROOT)) else {
-                sift_pg_w4_horizon_end(rel);
-                crate::pg_result(rel, || sift_pg_w5a_corrupt(rel, c"Missing scope section.".as_ptr()));
+                sift_pg_w4_horizon_end(rel_p);
+                crate::pg_result(rel_p, || sift_pg_w5a_corrupt(rel_p, c"Missing scope section.".as_ptr()));
                 return;
             };
             let s = section.entry();
-            let mut copy = SummaryCopy { rel: &*rel, section, crc: !0 };
+            let mut copy = SummaryCopy { rel, section, crc: !0 };
             let data;
             let input = if s.flags & SIFT_SEC_FLAG_INLINE != 0 {
                 data = crate::pg_result_val(Some(copy.rel), || section.read(copy.rel));
@@ -510,10 +511,10 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
                 CSecInput::from_fill(s.tag, SIFT_SEC_FLAG_REQUIRED, s.len, copy_summary, &mut copy)
             };
             let mut new_gen = 0u64;
-            crate::pg_result(rel, || sift_pg_w6b_manifest_new_gen(rel, 1, &mut new_gen));
-            crate::pg_result(rel, || {
+            crate::pg_result(rel_p, || sift_pg_w6b_manifest_new_gen(rel_p, 1, &mut new_gen));
+            crate::pg_result(rel_p, || {
                 super::super::storage_rt::write_sections(
-                    &*rel,
+                    rel,
                     ord,
                     &[input],
                     new_gen,
@@ -524,11 +525,11 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
             });
             moved = true;
         }
-        sift_pg_w4_horizon_end(rel);
+        sift_pg_w4_horizon_end(rel_p);
         if moved {
-            crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
+            crate::pg_result_val(Some(rel), || {
                 super::super::storage_rt::commit_scopes_cas(
-                    &*rel,
+                    rel,
                     core::slice::from_mut(&mut moved_ref),
                     core::slice::from_ref(&expect),
                 )

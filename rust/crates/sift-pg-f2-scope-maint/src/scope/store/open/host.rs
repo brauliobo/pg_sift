@@ -82,9 +82,8 @@ impl ScopeOpenHost for Opener<'_, '_> {
     fn configure(&mut self) -> Result<SummaryDsets, SiftError> {
         let hdr = self.meta().hdr;
         let present = hdr.flags & SIFT_SMETA_DSETS != 0;
-        let (read, store, cfg) = (self.read, ptr::from_ref(self.store), ptr::from_mut(self.cfg));
-        // SAFETY: the call fills `cfg`.
-        unsafe { pg_try_copy(|| sift_f2s_storage_cfg(&read.storage(), store, read.ord, cfg))? };
+        let (read, store, cfg) = (self.read, &*self.store, &mut *self.cfg);
+        pg_try_copy(|| sift_f2s_storage_cfg(&read.storage(), store, read.ord, cfg))?;
         let shape = &mut self.cfg.shape;
         let declared = u32::from(shape.ndsets);
         if !present {
@@ -94,16 +93,13 @@ impl ScopeOpenHost for Opener<'_, '_> {
     }
     fn measures(&mut self) -> Result<Option<u32>, SiftError> {
         let (cfg, store, meta) = (&mut *self.cfg, &*self.store, &self.sc.meta);
-        // SAFETY: `configure` filled `cfg` and `meta` is open.
-        unsafe {
-            pg_try_copy(|| {
-                if !sift_f2s_maps_of(cfg, store, meta) || !sift_f2s_lists_of(cfg, store, meta) {
-                    return None;
-                }
-                cfg.shape.nmeas = sift_f2s_stored_measures(cfg, meta);
-                Some(u32::from(cfg.shape.nmeas))
-            })
-        }
+        pg_try_copy(|| {
+            if !sift_f2s_maps_of(cfg, store, meta) || !sift_f2s_lists_of(cfg, store, meta) {
+                return None;
+            }
+            cfg.shape.nmeas = sift_f2s_stored_measures(cfg, meta);
+            Some(u32::from(cfg.shape.nmeas))
+        })
     }
     fn dset_filter_meas(&mut self) -> Result<Option<u32>, SiftError> {
         Ok(u32::try_from(sift_scope_dset_filter_meas(self.meta())).ok())

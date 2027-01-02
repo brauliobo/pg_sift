@@ -194,7 +194,8 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, mode: Mode) -> 
             let bridge_pin = sift_f2s_bridge_build_begin(&*rel);
             crate::pg_result(rel, || sift_pg_w4_horizon_begin(rel));
             for s in 0..nscope {
-                needs_refresh[s as usize] = sift_f2s_ready(&*rel, &*store.cast(), s) && !sift_f2_scope_current(rel, s);
+                needs_refresh[s as usize] =
+                    sift_f2s_ready(&*rel, &*store.cast(), s) && !sift_f2_scope_current(&*rel, s);
                 if needs_refresh[s as usize] {
                     stale += 1;
                 }

@@ -302,7 +302,7 @@ pub(crate) fn sift_f2s_delta_only(
         let mut cfg: CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed();
         {
             let storage = CSiftScopeStorage::new(base, index);
-            sift_f2s_storage_cfg(&storage, store_raw.cast(), 0, &mut cfg);
+            sift_f2s_storage_cfg(&storage, &*store_raw.cast(), 0, &mut cfg);
             sift_f2s_cfg_deltas_clear(Some(base), &*store_raw.cast(), &cfg, None, pl.manifest_version)
         }
     }

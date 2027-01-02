@@ -449,7 +449,8 @@ pub(crate) fn sift_f2b_hook_cfg_options_run(
                     || seen.contains(&lf)
                     || seen.len() == SIFT_SCOPE_MEAS_CAP
                     || if el {
-                        sift_f2b_hook_mm_key_leaf(st, lf) < 0 && !sift_f2s_list_value_leaf(ptr::from_ref(st).cast(), lf)
+                        sift_f2b_hook_mm_key_leaf(st, lf) < 0
+                            && !sift_f2s_list_value_leaf(&*ptr::from_ref(st).cast(), lf)
                     } else {
                         !sift_f2b_hook_cfg_measure_leaf(&*((*st.schema).cols.add(lf as usize)))
                     };

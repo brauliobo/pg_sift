@@ -121,7 +121,7 @@ pub extern "C" fn sift_rs_f2b_am_build(
             return SIFT_MSTEP_MORE;
         };
         let mut cfg = CScopeCfgFull::default();
-        sift_f2s_storage_cfg((&raw const storage).cast(), base.store, 0, &mut cfg);
+        sift_f2s_storage_cfg(&*(&raw const storage).cast(), &*base.store, 0, &mut cfg);
         let scope =
             ScopeBuild { heap, rel: base.rel, store: &*base.store, base: &cfg, mr: &parts, snap: snap.as_ptr() };
         if !scope.buildable(build.am_state.cast::<CScopeInput>().as_mut()) {
@@ -307,7 +307,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
             return false;
         };
         let mut cfg = CScopeCfgFull::default();
-        sift_f2s_storage_cfg((&raw const storage).cast(), base.store, 0, &mut cfg);
+        sift_f2s_storage_cfg(&*(&raw const storage).cast(), &*base.store, 0, &mut cfg);
         let scope = ScopeBuild {
             heap: heap.as_ptr(),
             rel: base.rel,

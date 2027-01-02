@@ -45,7 +45,7 @@ pub(crate) fn sift_pg_keystore_open_refresh(oid: u32, out: &mut *mut c_void) -> 
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_keystore_close(s: *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::storage::sift_f2s_pg_keystore_close(s.cast(), err) });
+    pub(crate) sift_pg_keystore_close(s: *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::storage::sift_f2s_pg_keystore_close(s.cast(), err));
 }
 pub(crate) fn sift_pg_mem_bytes_raw(
     map: Option<&mut sift_pg_base::abi::engine::CSiftKeyMap>,
@@ -209,7 +209,7 @@ pub(crate) fn sift_pg_scope_key_datum(
 }
 /* ---- Par / DSA / Barrier / LZ4 / Mpost ---- */
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_par_pool_run(nthreads: i32, loop_fn: unsafe extern "C" fn(i32, *mut c_void), stop_fn: unsafe extern "C" fn(*mut c_void), arg: *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::storage::sift_f2s_pg_par_pool_start(i64::from(nthreads), core::ptr::with_exposed_provenance_mut(loop_fn as usize), core::ptr::with_exposed_provenance_mut(stop_fn as usize), arg, err,) });
+    pub(crate) sift_pg_par_pool_run(nthreads: i32, loop_fn: unsafe extern "C" fn(i32, *mut c_void), stop_fn: unsafe extern "C" fn(*mut c_void), arg: *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::storage::sift_f2s_pg_par_pool_start(i64::from(nthreads), core::ptr::with_exposed_provenance_mut(loop_fn as usize), core::ptr::with_exposed_provenance_mut(stop_fn as usize), arg, err,));
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_dsa_alloc_copy(
@@ -236,7 +236,7 @@ pub(crate) unsafe fn sift_pg_dsa_alloc_copy(
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_dsa_free_ptr(dsa: *mut sift_abi::PgDsaArea, dp: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::storage::sift_f2s_pg_dsa_free(dsa, dp, err) });
+    pub(crate) sift_pg_dsa_free_ptr(dsa: *mut sift_abi::PgDsaArea, dp: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::storage::sift_f2s_pg_dsa_free(dsa, dp, err));
 }
 pub(crate) unsafe fn sift_pg_par_barrier_step(
     mem: *mut u8,

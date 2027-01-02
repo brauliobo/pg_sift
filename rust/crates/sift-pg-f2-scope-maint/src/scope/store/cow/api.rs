@@ -17,15 +17,16 @@ pub(crate) unsafe fn sift_scope_cow_needs_repack(rel: &HostRel, root: &SiftPartD
         })
     }
 }
-pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
-    rel: *mut HostRel,
-    root: *const sift_pg_base::abi::CSiftPartDesc,
-    dead_bytes: *mut u64,
-    total_bytes: *mut u64,
+pub extern "C" fn sift_scope_cow_dead_bytes(
+    rel: &HostRel,
+    root: &sift_pg_base::abi::CSiftPartDesc,
+    dead_bytes: &mut u64,
+    total_bytes: &mut u64,
 ) {
     unsafe {
-        (*dead_bytes, *total_bytes) =
-            crate::pg_result_val(Some(&*rel), || inspect_directory(&*rel, &*root.cast(), cow_dir_dead_bytes_slice));
+        (*dead_bytes, *total_bytes) = crate::pg_result_val(Some(rel), || {
+            inspect_directory(rel, &*core::ptr::from_ref(root).cast(), cow_dir_dead_bytes_slice)
+        });
     }
 }
 pub unsafe extern "C" fn sift_f2_scope_open_part(

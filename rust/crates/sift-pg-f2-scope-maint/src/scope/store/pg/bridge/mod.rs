@@ -75,7 +75,7 @@ pub(crate) fn sift_pg_storage_cfg_build(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::open::sift_f2s_storage_cfg(st, ptr::from_ref(store).cast(), ord, cfg);
+            crate::scope::store::open::sift_f2s_storage_cfg(st, &*ptr::from_ref(store).cast(), ord, cfg);
         })
     }
 }

@@ -392,7 +392,7 @@ pub(super) unsafe fn participate(
         let mut pm = { sift_f2s_pair_attach(&(*sh).pairs, sh.byte_add((*sh).pairs_off).cast()) }?;
         let mut cfg = CScopeCfgFull::default();
         let mut dim_plan = CScopeDimPlan::default();
-        sift_f2s_storage_cfg(core::ptr::from_ref(storage).cast(), store.cast(), (*sh).ord, &mut cfg);
+        sift_f2s_storage_cfg(&*core::ptr::from_ref(storage).cast(), &*store.cast(), (*sh).ord, &mut cfg);
         if { (*sh).mode } == MODE_BUILD {
             let owner = { sift_scope_am_owner(storage) };
             {
@@ -635,7 +635,7 @@ fn close_merge_readers(readers: &mut MergeReaders) {
         }
     }
 }
-unsafe extern "C" fn range_done_cb() {
+extern "C" fn range_done_cb() {
     Phase::RangeDone.visit();
     sift_pg_w6b_progress_unit();
     if RANGE_DONE_PGSTAT.with(Cell::get) {

@@ -195,7 +195,7 @@ pub(crate) fn compute_sub_key(
             key.chunk_gen = ext.chunk_gen;
         }
     } else if !r.cow.is_null() {
-        unsafe { crate::scope::store::chunk::cow::sift_scope_cow_key(r.cow, off, len, &mut key) };
+        unsafe { crate::scope::store::chunk::cow::sift_scope_cow_key(r.cow.as_ref(), off, len, Some(&mut key)) };
     }
     key
 }

@@ -209,7 +209,7 @@ pub(crate) fn finalize_pick(
         }
         let allow_complete = !c.owner.is_null()
             && !c.spec.is_null()
-            && !sift_f2s_lists_possible(core::ptr::from_ref(st_ptr).cast(), core::ptr::from_mut(c_ptr).cast());
+            && !sift_f2s_lists_possible(&*core::ptr::from_ref(st_ptr).cast(), c_ptr);
         sift_rs_f2b_mm_rank_finalize(
             im,
             ic,

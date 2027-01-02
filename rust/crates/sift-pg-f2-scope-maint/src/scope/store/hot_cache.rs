@@ -461,7 +461,7 @@ impl SlotKey<u32> for HotHead {
         !self.has_relhash || *hash == 0 || self.relhash == *hash
     }
 }
-unsafe extern "C" fn hot_invalidate_cb(hashvalue: u32) {
+extern "C" fn hot_invalidate_cb(hashvalue: u32) {
     sift_pg_base::ffi_catch_keep!((), {
         let _ = try_with_hot(|st| {
             for i in 0..HOT_SUB_SLOTS {

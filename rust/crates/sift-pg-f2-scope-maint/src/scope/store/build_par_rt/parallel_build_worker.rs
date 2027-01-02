@@ -3,7 +3,7 @@ use crate::cube::abi::{SectionRead, record_bytes_mut};
 use crate::scope::store::Phase;
 use sift_pg_base::zero::FromZeros;
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
+pub extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
     let wc = PAR_WORKER_ACTIVE.with(|c| c.replace(ptr::null_mut()));
     if wc.is_null() {
         return;

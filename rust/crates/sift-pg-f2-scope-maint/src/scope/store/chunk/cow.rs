@@ -181,21 +181,21 @@ pub(crate) fn reusable_spans(dir: &CScopeCowDir, off: u64, len: u64, tag: u16) -
     }
     None
 }
-pub unsafe extern "C" fn sift_scope_cow_key(dir: *const CScopeCowDir, off: u64, len: u64, key: *mut CScopeHotSubKey) {
-    unsafe {
-        if dir.is_null() || key.is_null() {
-            return;
-        }
-        let key = &mut *key;
-        let spans = cow_spans(&*dir);
-        let i = span_index(spans, off);
-        if let Some(s) = spans.get(i)
-            && s.off == off
-            && s.len == len
-        {
-            key.chunk_gen = s.part_gen;
-            key.stream_id = s.part_off;
-        }
+pub extern "C" fn sift_scope_cow_key(
+    dir: Option<&CScopeCowDir>,
+    off: u64,
+    len: u64,
+    key: Option<&mut CScopeHotSubKey>,
+) {
+    let (Some(dir), Some(key)) = (dir, key) else { return };
+    let spans = cow_spans(dir);
+    let i = span_index(spans, off);
+    if let Some(s) = spans.get(i)
+        && s.off == off
+        && s.len == len
+    {
+        key.chunk_gen = s.part_gen;
+        key.stream_id = s.part_off;
     }
 }
 pub(crate) use crate::scope::store::cow::rt::sift_f2b_hook_cow_reader_read as sift_rs_f2b_cow_read;

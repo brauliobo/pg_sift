@@ -122,9 +122,8 @@ impl<'r> ScopeSource<'r> {
         let cfg = self.config()?;
         let of = &*cfg;
         // SAFETY: the store and the configuration are borrowed for the calls.
-        let keeps = unsafe {
-            pg_try_copy(|| sift_f2s_lists_possible(self.store, of) && sift_f2s_list_value_leaf(self.store, leaf))?
-        };
+        let keeps =
+            pg_try_copy(|| sift_f2s_lists_possible(self.store, of) && sift_f2s_list_value_leaf(self.store, leaf))?;
         Ok(keeps.then(|| self.layout(of, Vec::new())))
     }
     /// The layout that the stored summary was built with; `None` without a summary that fits the declaration.
@@ -157,7 +156,8 @@ impl<'r> ScopeSource<'r> {
         // SAFETY: the store, the configuration and the open summary are borrowed for the calls.
         unsafe {
             let fits = pg_try_copy(|| {
-                let fits = sift_f2s_maps_of(&mut *cfg_ptr, self.store, meta) && sift_f2s_lists_of(cfg_ptr, store, meta);
+                let fits = sift_f2s_maps_of(&mut *cfg_ptr, self.store, meta)
+                    && sift_f2s_lists_of(&mut *cfg_ptr, &*store, meta);
                 if fits {
                     sift_f2s_dims_of(&mut *cfg_ptr, self.store, meta);
                 }
@@ -169,9 +169,7 @@ impl<'r> ScopeSource<'r> {
     }
     fn config(&self) -> Result<Box<CScopeCfgFull>, SiftError> {
         let mut cfg: Box<CScopeCfgFull> = Box::new(FromZeros::new_zeroed());
-        let out = &raw mut *cfg;
-        // SAFETY: the relations are open, and `out` is written for the call.
-        unsafe { pg_try_copy(|| sift_f2s_storage_cfg(&self.storage, self.store, self.ord, out))? };
+        pg_try_copy(|| sift_f2s_storage_cfg(&self.storage, self.store, self.ord, &mut cfg))?;
         Ok(cfg)
     }
     fn layout(&self, cfg: &CScopeCfgFull, lists: Vec<CSiftScopeListMeasure>) -> ScopeLayout {

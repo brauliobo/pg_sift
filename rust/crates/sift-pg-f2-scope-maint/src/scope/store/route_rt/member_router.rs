@@ -182,7 +182,7 @@ pub fn sift_f2_scope_build_router_storage(
                 let all = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
                 let mut span = span_ptr;
                 let mut cfg = CScopeCfgFull::default();
-                sift_f2s_storage_cfg(st, store, ord, &mut cfg);
+                sift_f2s_storage_cfg(&*st, &*store, ord, &mut cfg);
                 if !(*span).all {
                     let (mut slot, mut unit) = (0i32, 1i64);
                     let safe = if sift_pg_w5b_f2_rel_time_info(
@@ -334,7 +334,7 @@ pub fn sift_f2_scope_probe_members(
             }
             let rel = (*st).base;
             let mut cfg = CScopeCfgFull::default();
-            sift_f2s_storage_cfg(st, store, ord, &mut cfg);
+            sift_f2s_storage_cfg(&*st, &*store, ord, &mut cfg);
             let journal = PairJournal::new(&*(*st).summaries.cast(), ord, &*m, &*snap);
             let Some((changed, nchanged)) = journal.edits(opt_slice(keys, nkeys as usize), None) else {
                 return;
@@ -434,7 +434,7 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
             |st, store, plan, slot, m, mask| {
                 let rel = (*st).base;
                 let mut cfg = CScopeCfgFull::default();
-                sift_f2s_storage_cfg(st, store, ord, &mut cfg);
+                sift_f2s_storage_cfg(&*st, &*store, ord, &mut cfg);
                 let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
                 if ((*m).pair_ckpt_v2.len() == 0 && (*m).member_keys.len() == 0)
                     || ((*m).hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_CODED_MEM)) != 0

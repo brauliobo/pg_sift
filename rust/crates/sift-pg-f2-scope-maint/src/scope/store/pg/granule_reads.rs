@@ -150,11 +150,11 @@ pub(crate) unsafe fn sift_pg_part_dict_load(
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w5a_tier_host_prime(rel: *mut HostRel, parts: *const *const CSiftPartDesc, n: i32) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::storage::sift_f2s_pg_tier_host_prime(i64::from(n), rel, parts.cast(), err,) });
-    pub(crate) sift_pg_w4_granule_open_part(rel: *mut HostRel, part: *mut sift_pg_col::host::types::CSiftPart, rec: *const c_char, data_len: u32, gd: *const CSiftGranuleDesc, v_out: *mut CGranuleView) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::storage::sift_f2s_pg_granule_open_part(rel, part, rec, gd, v_out, u64::from(data_len), err,) });
-    pub(crate) sift_pg_granule_ints(v: *const CGranuleView, col: i32, vals: *mut i64, nulls: *mut bool) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { crate::scope::store::pg::storage::sift_f2s_pg_granule_ints(i64::from(col), v.cast(), vals, nulls, err,) });
-    pub(crate) sift_pg_granule_f8(v: *const CGranuleView, col: i32, vals: *mut f64, nulls: *mut bool) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::storage::sift_f2s_pg_granule_f8(i64::from(col), v.cast(), vals, nulls, err,) });
-    pub(crate) sift_pg_granule_strs(v: *const CGranuleView, col: i32, out: *mut CSiftStrCell) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::storage::sift_f2s_pg_granule_strs(i64::from(col), v.cast(), out.cast(), err,) });
+    pub(crate) sift_pg_w5a_tier_host_prime(rel: *mut HostRel, parts: *const *const CSiftPartDesc, n: i32) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::storage::sift_f2s_pg_tier_host_prime(i64::from(n), rel, parts.cast(), err,));
+    pub(crate) sift_pg_w4_granule_open_part(rel: *mut HostRel, part: *mut sift_pg_col::host::types::CSiftPart, rec: *const c_char, data_len: u32, gd: *const CSiftGranuleDesc, v_out: *mut CGranuleView) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::storage::sift_f2s_pg_granule_open_part(rel, part, rec, gd, v_out, u64::from(data_len), err,));
+    pub(crate) sift_pg_granule_ints(v: *const CGranuleView, col: i32, vals: *mut i64, nulls: *mut bool) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| crate::scope::store::pg::storage::sift_f2s_pg_granule_ints(i64::from(col), v.cast(), vals, nulls, err,));
+    pub(crate) sift_pg_granule_f8(v: *const CGranuleView, col: i32, vals: *mut f64, nulls: *mut bool) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::storage::sift_f2s_pg_granule_f8(i64::from(col), v.cast(), vals, nulls, err,));
+    pub(crate) sift_pg_granule_strs(v: *const CGranuleView, col: i32, out: *mut CSiftStrCell) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::storage::sift_f2s_pg_granule_strs(i64::from(col), v.cast(), out.cast(), err,));
 }
 pub(crate) unsafe fn sift_pg_granule_str_codes(
     v: *const CGranuleView,
@@ -237,7 +237,7 @@ fn granule_point_call(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_granule_point_ints(v: *const CGranuleView, leaf: i32, at: *const u16, n: u16, o: *mut i64, nl: *mut bool) -> Result<(), sift_host::SiftError> => granule_point_call(7, &*v, leaf, opt_slice(at, usize::from(n)), &mut *o.cast(), sift_pg_base::guard::opt_slice_mut(nl, usize::from(n)));
     pub(crate) sift_pg_w5a_granule_point_f8(v: *const CGranuleView, leaf: i32, at: *const u16, n: u16, o: *mut f64, nl: *mut bool) -> Result<(), sift_host::SiftError> => granule_point_call(8, &*v, leaf, opt_slice(at, usize::from(n)), &mut *o.cast(), sift_pg_base::guard::opt_slice_mut(nl, usize::from(n)));
-    pub(crate) sift_pg_w4_granule_tags(v: *const CGranuleView, phys: i32, tags: *mut u8) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::storage::sift_f2s_pg_granule_tags(i64::from(phys), v.cast(), tags, err,) });
+    pub(crate) sift_pg_w4_granule_tags(v: *const CGranuleView, phys: i32, tags: *mut u8) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| crate::scope::store::pg::storage::sift_f2s_pg_granule_tags(i64::from(phys), v.cast(), tags, err,));
 }
 #[inline]
 pub(crate) fn sift_pg_w5a_build_col_map(

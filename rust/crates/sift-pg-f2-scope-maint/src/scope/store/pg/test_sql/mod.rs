@@ -434,7 +434,7 @@ pub extern "C" fn sift_rs_f2b_test_sql(fcinfo: Option<&sift_abi::HostCallInfo>, 
             19 => {
                 let rel = test_open_scoped_rel(&*fcinfo);
                 let ord = arg_int32(fcinfo, 1);
-                let cur = crate::scope::store::cur_rt::sift_f2_scope_current(rel.cast(), ord);
+                let cur = crate::scope::store::cur_rt::sift_f2_scope_current(&*rel.cast(), ord);
                 sift_pg_w4_index_close_nolock(&*rel.cast());
                 usize::from(cur)
             }
