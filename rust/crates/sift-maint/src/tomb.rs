@@ -442,3 +442,19 @@ pub fn seghdr_rewrite_extents(page: &mut PageBytes, new_ext: &[(u32, u32)], set_
     let new_used = SEGHDR_EXTENTS_OFF + nlist * 8 + tail_len;
     write_u16_le(page, PAGE_PD_LOWER_OFF, (base + new_used) as u16);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{SIFT_MAX_OFFSET, tomb_mask_offset};
+
+    #[test]
+    fn tomb_mask_offset_bounds() {
+        for (off, ok) in [(1, true), (SIFT_MAX_OFFSET, true), (0, false), (SIFT_MAX_OFFSET + 1, false), (0xFFFF, false)]
+        {
+            let mut mask = [0u64; 6];
+            let res = tomb_mask_offset(&mut mask, (7u64 << 16) | u64::from(off));
+            assert_eq!(res.is_ok(), ok, "off={off}");
+            assert_eq!(mask[5], 0, "sentinel touched for off={off}");
+        }
+    }
+}

@@ -1,21 +1,16 @@
 # The header-only structures of core/ (core/runtime.h, core/cachebudget.h): no source of src/ is linked.
-TESTS += core/part_lock core/cmp core/bounds core/store/fold
+TESTS += core/bounds
 
 TESTS += col/batch_bits col/heapfree/stamp_words
 AUTOSTUB += col/heapfree/stamp_words
-TESTS += core/radix_sort
 TESTS += core/tidbridge
 AUTOSTUB += core/tidbridge
 LIB_core/tidbridge =
 TESTS += core/spool
 AUTOSTUB += core/spool
 
-TESTS += core/alloc_simd
-LIB_core/alloc_simd = $(SIMD_CPU)
-FX_core/alloc_simd = $(SIMD_FX)
-
-# PG_TRY in the code under test (test/common/pgtry.h): the catches that swallow an error, the error context frozen around an extension, the partitions of a directory mutator
-TRY_TESTS = core/pg_catch_holdoff core/subxact core/errctx_freeze_error core/f1/tomb_dv_bounds
+# PG_TRY in the code under test (test/common/pgtry.h): the catches that swallow an error, the error context frozen around an extension
+TRY_TESTS = core/pg_catch_holdoff core/subxact core/errctx_freeze_error
 LIB_core/subxact = postgres/rt/session.c
 LIB_core/errctx_freeze_error = postgres/rt/session.c
 TESTS += $(TRY_TESTS)

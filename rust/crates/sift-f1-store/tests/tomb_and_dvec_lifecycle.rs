@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
 use sift_f1_store::tomb::{
-    SIFT_DV_BITMAP, dv_count_slots, dv_decode, dv_encode, dv_rekey_slots, dv_slots_of, sift_dv_key,
+    SIFT_DV_BITMAP, SIFT_DV_DATA_MAX, SIFT_DV_SLOT_BYTES, SIFT_TOMB_CAP, SiftTomb, SiftTombKind, dv_count_slots,
+    dv_decode, dv_encode, dv_rekey_slots, dv_slots_of, sift_dv_key,
 };
 
 #[test]
@@ -71,5 +72,33 @@ fn page_prefix_never_splits_a_vector_or_retries_a_damaged_header() {
         let mut damaged = batch;
         damaged[2] = delete;
         assert!(tomb_page_prefix(&damaged, SIFT_TOMB_CAP).is_err());
+    }
+}
+
+#[test]
+fn dvec_descriptor_bounds() {
+    let cases = [
+        (false, 8u32, 100u32, Some(3usize)),
+        (true, 8, (8 * SIFT_DV_SLOT_BYTES) as u32, Some(3)),
+        (false, 0, 100, None),
+        (true, 5, 0, None),
+        (false, 0x8000_0000, 100, None),
+        (false, u32::MAX, 100, None),
+        (true, 5, u32::MAX, None),
+        (false, (SIFT_DV_DATA_MAX / 2 + 1) as u32, 100, None),
+        (true, 5, (SIFT_DV_DATA_MAX * 8 + 1) as u32, None),
+    ];
+    for (bitmap, count, span, want) in cases {
+        let mut slots = [SiftTomb::default(); SIFT_TOMB_CAP];
+        slots[0].kind = SiftTombKind::Dvec as u16;
+        slots[0].flags = if bitmap { SIFT_DV_BITMAP } else { 0 };
+        slots[1] = SiftTomb {
+            kind: SiftTombKind::DvecBody as u16,
+            xid: 1,
+            cid: 0,
+            succ: u64::from(count) | (u64::from(span) << 32),
+            ..SiftTomb::default()
+        };
+        assert_eq!(dv_slots_of(&slots), want, "bitmap={bitmap} count={count} span={span}");
     }
 }

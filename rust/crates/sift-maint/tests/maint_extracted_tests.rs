@@ -1,8 +1,12 @@
 use sift_maint::horizon_holds::{HorizonHoldTable, MAX_VACUUM_READ_HOLDS, VacuumHoldKey};
+use sift_maint::pacer::{PaceLoad, PacerMode, decide, delay_ms};
 use sift_maint::progress_abi_types::{CBoundValue, CProgressHandle, CProgressRow, same_operation};
 use sift_maint::shm_defer::{
     SIFT_MK_PEND_DEL_FOLD, SIFT_TIER_P0_UINT, SIFT_TIER_P1_UINT, fast_reserve, is_l0_drain, part_parallel, pool_of_tier,
 };
+use sift_maint::step_acct::f1_in_kind_backoff;
+use sift_maint::step_policy::kind_backoff_ms;
+use sift_maint::types::PacerTier;
 
 #[test]
 fn horizon_hold_table_keeps_the_first_fence_and_hides_it_behind_a_pin() {
@@ -110,4 +114,49 @@ fn maint_policy_and_progress_helpers() {
     row.handle = CProgressHandle { generation: 9, epoch: 123, slot: 1 };
     assert!(same_operation(&row, row.handle));
     assert!(!same_operation(&row, CProgressHandle { generation: 10, epoch: 123, slot: 1 }));
+}
+
+#[test]
+fn pacer_decide_and_delay_ms_table() {
+    use PacerMode::{Full, Moderate, Throttled};
+    let l = |active_oltp, cpu_slots, lat_ewma_us, lat_base_us, lock_yields| PaceLoad {
+        active_oltp,
+        cpu_slots,
+        lat_ewma_us,
+        lat_base_us,
+        lock_yields,
+    };
+    let cases = [
+        (l(0, 8, 1000, 1000, 0), 0, Full, 0, [Some(0), Some(0), Some(0), Some(0)]),
+        (l(1, 8, 1000, 1000, 0), 5, Full, 0, [Some(0), Some(5), Some(5), Some(5)]),
+        (l(1, 4, 1000, 1000, 0), 0, Full, 0, [Some(0), Some(0), Some(0), Some(0)]),
+        (l(2, 8, 1000, 1000, 0), 0, Moderate, 0, [Some(0), Some(2), Some(10), Some(10)]),
+        (l(4, 8, 1000, 1000, 0), 0, Moderate, 500, [Some(0), Some(8), Some(20), Some(20)]),
+        (l(0, 8, 2000, 1000, 0), 0, Moderate, 500, [Some(0), Some(8), Some(20), Some(20)]),
+        (l(0, 8, 2400, 100, 0), 0, Moderate, 900, [Some(0), Some(13), Some(28), Some(28)]),
+        (l(6, 8, 1000, 1000, 0), 0, Throttled, 0, [Some(0), Some(20), None, None]),
+        (l(8, 8, 1000, 1000, 0), 0, Throttled, 333, [Some(0), Some(29), None, None]),
+        (l(16, 8, 1000, 1000, 0), 0, Throttled, 1000, [Some(2), Some(50), None, None]),
+        (l(0, 8, 3000, 1000, 0), 0, Throttled, 200, [Some(0), Some(26), None, None]),
+        (l(0, 8, 1000, 1000, 1), 0, Throttled, 0, [Some(0), Some(20), None, None]),
+        (l(0, 8, 1000, 1000, 0), 100, Full, 0, [Some(0), Some(100), Some(100), Some(100)]),
+        (l(4, 8, 1000, 1000, 0), 100, Moderate, 500, [Some(0), Some(100), Some(100), Some(100)]),
+        (l(2, 1, 1000, 1000, 0), 0, Throttled, 333, [Some(0), Some(29), None, None]),
+    ];
+    let tiers = [PacerTier::P0, PacerTier::P1, PacerTier::P2, PacerTier::P3];
+    for (load, base_delay, mode, share_pm, delays) in cases {
+        let d = decide(load);
+        assert_eq!((d.mode, d.share_pm), (mode, share_pm), "{load:?}");
+        for (tier, want) in tiers.into_iter().zip(delays) {
+            assert_eq!(delay_ms(d, tier, base_delay), want, "{load:?} {tier:?}");
+        }
+    }
+}
+
+#[test]
+fn maint_backoff_limit_and_in_backoff() {
+    assert_eq!(kind_backoff_ms(1, 100, false, 250), 200);
+    assert_eq!(kind_backoff_ms(2, 100, false, 250), 250);
+    assert!(f1_in_kind_backoff(1_000_000, 1_000_000 - 249_000, 2, 100, false, 250));
+    assert!(!f1_in_kind_backoff(1_000_000, 1_000_000 - 250_000, 2, 100, false, 250));
 }

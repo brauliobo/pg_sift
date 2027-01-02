@@ -825,3 +825,35 @@ pub fn card_sample_kept_into<S: CardStatsSource, Q: CardQuerySource>(s: &S, q: &
         *dst = pg > 0.0;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::vals_lower_bound_i64;
+
+    #[test]
+    fn lower_bound_matches_linear_scan() {
+        let mut r = 42u64;
+        let mut next = || {
+            r = r.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            r
+        };
+        for round in 0..500usize {
+            let n = (next() % 65) as usize;
+            let spread = 1 + (next() % 8) * 64;
+            let mut vals: Vec<i64> =
+                (0..n).map(|_| if round % 3 == 0 { next() as i64 } else { (next() % spread) as i64 - 64 }).collect();
+            vals.sort_unstable();
+            let raw: Vec<u64> = vals.iter().map(|&v| v as u64).collect();
+            for k in 0..8 {
+                let x = match k {
+                    0 => i64::MIN,
+                    1 => i64::MAX,
+                    2 | 3 if n > 0 => vals[(next() as usize) % n],
+                    _ => (next() % (spread + 2)) as i64 - 65,
+                };
+                let want = vals.iter().take_while(|&&v| v < x).count();
+                assert_eq!(vals_lower_bound_i64(&raw, x), want);
+            }
+        }
+    }
+}
