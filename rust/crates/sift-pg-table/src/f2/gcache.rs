@@ -221,15 +221,14 @@ pub extern "C" fn sift_rs_gc_b_evict_all(_ctx: *mut c_void) {
     }
     gc_b_drop_unkept();
 }
-pub extern "C" fn sift_rs_gc_invalidate_all(hashvalue: u32) {
-    let hits = |relhash: u32| -> bool { unsafe { sift_f2_inval_hits(relhash, hashvalue) } };
+pub(super) fn drain_gcache(
+    g_pred: impl Fn(&GranuleCacheKey, &HostGSlot) -> bool,
+    f_pred: impl Fn(&FrameCacheKey, &HostFSlot) -> bool,
+    b_pred: impl Fn(&BlockCacheKey, &HostBSlot) -> bool,
+) {
     let (gs, fs, bs) = GC.with(|c| {
         let mut st = c.borrow_mut();
-        (
-            st.g_drain_matching(|_, s| hits(s.relhash)),
-            st.f_drain_matching(|_, s| hits(s.relhash)),
-            st.b_drain_matching(|_, s| hits(s.relhash)),
-        )
+        (st.g_drain_matching(g_pred), st.f_drain_matching(f_pred), st.b_drain_matching(b_pred))
     });
     for s in gs {
         drop_g_slot(Some(s));
@@ -240,6 +239,10 @@ pub extern "C" fn sift_rs_gc_invalidate_all(hashvalue: u32) {
     for s in bs {
         drop_b_slot(Some(s));
     }
+}
+pub extern "C" fn sift_rs_gc_invalidate_all(hashvalue: u32) {
+    let hits = |relhash: u32| -> bool { unsafe { sift_f2_inval_hits(relhash, hashvalue) } };
+    drain_gcache(|_, s| hits(s.relhash), |_, s| hits(s.relhash), |_, s| hits(s.relhash));
 }
 pub fn sift_rs_f2_gcache_has(rel: &HostRel, store: &CSiftF2Store, pin: &CSiftF2PartPin, g: u32) -> bool {
     if pin.uncached.get() {

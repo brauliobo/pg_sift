@@ -453,27 +453,37 @@ impl Drop for RowScopeGuard {
         }
     }
 }
+pub(super) fn dml_insert_common(
+    rel: &HostRel,
+    sl: &sift_abi::HostSlot,
+    cid: u32,
+    frozen: bool,
+    tok: u32,
+    log_pub: bool,
+) -> Result<(), sift_host::SiftError> {
+    let s = store_open_impl(rel)?.as_ptr();
+    let mut k = [0u8; SIFT_BOUND_BYTES];
+    crate::leaf::ser_insert_check(rel)?;
+    let (cur_x, _, _) = cur_xid_sub_trigs(None)?;
+    let (xid, cmd) = if frozen { (FROZEN_XID, 0) } else { (cur_x, cid) };
+    let by = stage_by(cur_x, 0)?;
+    unsafe {
+        let t = dml_stage_ver(rel, &*s, sl, xid, cmd, &mut k)?;
+        crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, &by, tok)?;
+        if log_pub && sift_tbl_check_publication(rel.as_ptr()) {
+            tbl_log_key(rel, RowChange::Insert(sl))?;
+        }
+    }
+    pgstat_count_insert(rel, 1)?;
+    Ok(())
+}
 pub fn dml_tuple_insert_try(
     rel: &HostRel,
     sl: &sift_abi::HostSlot,
     cid: u32,
     opts: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = store_open_impl(rel)?.as_ptr();
-        let mut k = [0u8; SIFT_BOUND_BYTES];
-        let fr = (opts & TABLE_INSERT_FROZEN) != 0;
-        crate::leaf::ser_insert_check(rel)?;
-        let (cur_x, _, _) = cur_xid_sub_trigs(None)?;
-        let t = dml_stage_ver(rel, &*s, sl, if fr { FROZEN_XID } else { cur_x }, if fr { 0 } else { cid }, &mut k)?;
-        let by = stage_by(cur_x, 0)?;
-        crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, &by, 0)?;
-        if sift_tbl_check_publication(rel.as_ptr()) {
-            tbl_log_key(rel, RowChange::Insert(sl))?;
-        }
-        pgstat_count_insert(rel, 1)?;
-        Ok(())
-    }
+    dml_insert_common(rel, sl, cid, (opts & TABLE_INSERT_FROZEN) != 0, 0, true)
 }
 pub fn dml_multi_insert_try(
     rel: &HostRel,

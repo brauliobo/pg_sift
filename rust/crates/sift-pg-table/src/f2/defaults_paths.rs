@@ -97,17 +97,7 @@ pub fn sift_rs_tbl_f2_check_ncols(rel: &HostRel, ncols: c_int) -> Result<(), sif
 }
 fn validate_paths_spec(rel: &HostRel, paths: Option<&CStr>) -> Result<(), sift_host::SiftError> {
     let total = pth_validate_spec_try(rel, paths)?;
-    let max_cols = limit_of(c"tbl_f2_columns", i64::from(SIFT_TBL_F2_MAX_COLS_DEFAULT)) as i32;
-    if total > max_cols {
-        let rname = rel.name();
-        return Err(raise_pg_err(
-            TABLE_ERR_TOO_MANY_COLUMNS,
-            &format!("table \"{rname}\" has {total} columns, the most a sift_table keeps is {max_cols}"),
-            None,
-            None,
-        ));
-    }
-    Ok(())
+    sift_rs_tbl_f2_check_ncols(rel, total)
 }
 pub fn sift_rs_tbl_f2_paths_check(
     rel: &HostRel,

@@ -10,13 +10,6 @@ use sift_host::SiftError;
 use sift_pg_base::pg::RelFields;
 
 use sift_shm::RelFileLocator;
-#[repr(C)]
-#[derive(Default, Debug)]
-pub struct CItemPtr {
-    pub bi_hi: u16,
-    pub bi_lo: u16,
-    pub ip_posid: u16,
-}
 pub fn rel_locator(rel: &HostRel) -> RelFileLocator {
     let loc = file_locator(rel);
     RelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }

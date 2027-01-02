@@ -8,15 +8,7 @@ pub fn dml_insert_spec_try(
     cid: u32,
     tok: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let s = store_open_impl(rel)?.as_ptr();
-    let mut k = [0u8; SIFT_BOUND_BYTES];
-    crate::leaf::ser_insert_check(rel)?;
-    let (cur_x, _, _) = cur_xid_sub_trigs(None)?;
-    let t = dml_stage_ver(rel, unsafe { &*s }, sl, cur_x, cid, &mut k)?;
-    let by = stage_by(cur_x, 0)?;
-    unsafe { crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, &by, tok) }?;
-    pgstat_count_insert(rel, 1)?;
-    Ok(())
+    crate::leaf::dml::dml_insert_common(rel, sl, cid, false, tok, false)
 }
 pub fn dml_complete_spec_try(
     rel: &sift_abi::HostRel,

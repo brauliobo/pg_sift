@@ -186,15 +186,6 @@ pub struct CTestPlanProbe {
     pub staged: u32,
 }
 #[repr(C)]
-struct CParPlanPrefix {
-    refs: *mut c_void,
-    ref_bytes: usize,
-    nrefs: u32,
-    _pad0: u32,
-    staged_dead: *mut u64,
-    nstaged: u32,
-}
-#[repr(C)]
 struct CF2BatchPrefix {
     _views: *const c_void,
     _tid: *const u64,
@@ -297,7 +288,7 @@ pub extern "C" fn sift_rs_test_plan_probe_page(arg: Option<&mut CTestPlanProbe>,
     let (Some(p), Some(page_p)) = (arg, page_p) else { return };
     unsafe {
         let arg_ptr = ptr::from_mut(p).cast();
-        let page = &*ptr::from_ref(page_p).cast::<CParPlanPrefix>();
+        let page = &*ptr::from_ref(page_p).cast::<sift_pg_base::abi::sift_types::SiftParPlanC>();
         if page.ref_bytes != p.ref_size {
             return;
         }

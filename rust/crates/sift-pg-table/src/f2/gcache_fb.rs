@@ -1,6 +1,6 @@
 use crate::f2::gcache::{
-    CStrCell, FrameState, GC, HostBSlot, HostFSlot, SIFT_CELL_F8, SIFT_CELL_STR, SiftF2FrameRs, drop_b_slot,
-    drop_f_slot, drop_g_slot, ensure_cache, sift_cache_commit, sift_r3_gc_b_key, sift_r3_gc_f_copy_keep_try,
+    CStrCell, FrameState, GC, HostBSlot, HostFSlot, SIFT_CELL_F8, SIFT_CELL_STR, SiftF2FrameRs, drain_gcache,
+    drop_b_slot, drop_f_slot, ensure_cache, sift_cache_commit, sift_r3_gc_b_key, sift_r3_gc_f_copy_keep_try,
     sift_r3_gc_f_inflate_try, sift_r3_gc_f_install_unkept_try, sift_r3_gc_f_key, to_bkey, to_fkey, to_loc,
 };
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
@@ -153,23 +153,7 @@ pub(crate) fn with_row_pack_block<T>(
 }
 pub fn sift_rs_f2_gcache_forget(locator: RelFileLocator) {
     let loc = to_loc(locator);
-    let (gs, fs, bs) = GC.with(|c| {
-        let mut st = c.borrow_mut();
-        (
-            st.g_drain_matching(|k, _| k.locator == loc),
-            st.f_drain_matching(|k, _| k.granule.locator == loc),
-            st.b_drain_matching(|k, _| k.locator == loc),
-        )
-    });
-    for s in gs {
-        drop_g_slot(Some(s));
-    }
-    for s in fs {
-        drop_f_slot(Some(s));
-    }
-    for s in bs {
-        drop_b_slot(Some(s));
-    }
+    drain_gcache(|k, _| k.locator == loc, |k, _| k.granule.locator == loc, |k, _| k.locator == loc);
 }
 pub extern "C" fn sift_rs_test_f2_gcache_refs() -> i64 {
     GC.with(|c| {

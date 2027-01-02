@@ -8,10 +8,9 @@ use core::ffi::c_void;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
-use sift_shm::RelFileLocator;
 use sift_table_am::chain_cache::{
-    CHAIN_INVALID_BLOCK, CacheRelLocator, ChainCacheCore, ChainFitsFast, ChainKey, ChainPageStamp, ChainSlot, FitsMemo,
-    PdHeadMemo, eval_chain_fits_fast, eval_chain_fits_rows,
+    CHAIN_INVALID_BLOCK, ChainCacheCore, ChainFitsFast, ChainKey, ChainPageStamp, ChainSlot, FitsMemo, PdHeadMemo,
+    eval_chain_fits_fast, eval_chain_fits_rows,
 };
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CPageStamp {
@@ -26,10 +25,7 @@ impl From<CPageStamp> for ChainPageStamp {
         Self { blk: s.blk, page_gen: s.page_gen, lsn: s.lsn, used: s.used, crc: s.crc }
     }
 }
-#[inline]
-fn to_cache_loc(loc: RelFileLocator) -> CacheRelLocator {
-    CacheRelLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
-}
+use crate::f2::gcache::to_loc as to_cache_loc;
 type HostSlot = ChainSlot<*mut u8, *mut u8>;
 type HostCache = ChainCacheCore<*mut u8, *mut u8>;
 sift_pg_base::pg_backend_local! {
@@ -77,27 +73,14 @@ pub extern "C" fn sift_rs_cc_evict_one(_ctx: *mut c_void) -> bool {
     delete_slot_cx(victim);
     had
 }
-struct CcRelInfo {
-    loc: CacheRelLocator,
-    relhash: u32,
-    part_id: u64,
-    mgen: u64,
-    recovery: bool,
-    tail_backed: bool,
-    tail_or_pd: u32,
-    appends: u64,
+#[inline]
+fn cc_memo_get<T>(recovery: bool, f: impl FnOnce(&HostCache) -> Option<T>) -> Option<T> {
+    (!recovery).then(|| CC.with(|c| f(&c.borrow()))).flatten()
 }
-fn read_cc_rel_info(rel: &HostRel, entry: &CSiftPartitionEntry) -> CcRelInfo {
-    let raw = unsafe { cc_rel_info(rel, entry) };
-    CcRelInfo {
-        loc: to_cache_loc(raw.loc),
-        relhash: raw.relhash,
-        part_id: raw.part_id,
-        mgen: raw.mgen,
-        recovery: raw.recovery,
-        tail_backed: raw.tail_backed,
-        tail_or_pd: raw.tail_or_pd,
-        appends: raw.appends,
+#[inline]
+fn cc_memo_put(recovery: bool, f: impl FnOnce(&mut HostCache)) {
+    if !recovery {
+        CC.with(|c| f(&mut c.borrow_mut()));
     }
 }
 fn find_ready_chain_slot(key: &ChainKey, is_cd: bool, mgen_match: Option<u64>) -> Option<(bool, HostSlot)> {
@@ -119,40 +102,34 @@ pub(crate) fn with_pending_log<T>(
     run: impl FnOnce(Option<&mut PendDelLogRs>) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
     unsafe {
-        let info = read_cc_rel_info(rel, entry);
+        let info = cc_rel_info(rel, entry);
+        let loc = to_cache_loc(info.loc);
         let pd_head = if !info.tail_backed || info.tail_or_pd == CHAIN_INVALID_BLOCK {
             info.tail_or_pd
+        } else if let Some(h) = cc_memo_get(info.recovery, |st| {
+            st.pd_memo_lookup(loc, info.part_id, info.tail_or_pd, info.mgen, info.appends)
+        }) {
+            h
         } else {
-            let memo_hit = if !info.recovery {
-                CC.with(|c| c.borrow().pd_memo_lookup(info.loc, info.part_id, info.tail_or_pd, info.mgen, info.appends))
-            } else {
-                None
-            };
-            if let Some(h) = memo_hit {
-                h
-            } else {
-                let h = cc_read_pd_head_try(rel, entry, captured_version)?;
-                if !info.recovery {
-                    CC.with(|c| {
-                        c.borrow_mut().pd_memo_store(PdHeadMemo {
-                            loc: info.loc,
-                            part_id: info.part_id,
-                            manifest_gen: info.mgen,
-                            appends: info.appends,
-                            relhash: info.relhash,
-                            tail_blk: info.tail_or_pd,
-                            pd_head: h,
-                            valid: true,
-                        });
-                    });
-                }
-                h
-            }
+            let h = cc_read_pd_head_try(rel, entry, captured_version)?;
+            cc_memo_put(info.recovery, |st| {
+                st.pd_memo_store(PdHeadMemo {
+                    loc,
+                    part_id: info.part_id,
+                    manifest_gen: info.mgen,
+                    appends: info.appends,
+                    relhash: info.relhash,
+                    tail_blk: info.tail_or_pd,
+                    pd_head: h,
+                    valid: true,
+                });
+            });
+            h
         };
         if pd_head == CHAIN_INVALID_BLOCK {
             return run(None);
         }
-        let key = ChainKey { part_id: info.part_id, loc: info.loc, head: pd_head };
+        let key = ChainKey { part_id: info.part_id, loc, head: pd_head };
         if let Some((is_uncached, found)) = find_ready_chain_slot(&key, false, Some(info.mgen)) {
             if found.is_probe {
                 cc_pd_set_probe_rel(&mut *found.log.cast(), rel);
@@ -223,30 +200,26 @@ pub(crate) fn col_delta_log_fits(
             ChainFitsFast::TooLarge => false,
             ChainFitsFast::Fits => true,
             ChainFitsFast::NeedRowCount => {
-                let info = read_cc_rel_info(rel, entry);
-                let hit = if !info.recovery {
-                    CC.with(|c| {
-                        c.borrow().fits_memo_lookup(
-                            info.loc,
-                            info.part_id,
-                            a.delta_head_blkno,
-                            u32::from(a.npages),
-                            info.appends,
-                            budget,
-                        )
-                    })
-                } else {
-                    None
-                };
-                if let Some(f) = hit {
+                let info = cc_rel_info(rel, entry);
+                let loc = to_cache_loc(info.loc);
+                if let Some(f) = cc_memo_get(info.recovery, |st| {
+                    st.fits_memo_lookup(
+                        loc,
+                        info.part_id,
+                        a.delta_head_blkno,
+                        u32::from(a.npages),
+                        info.appends,
+                        budget,
+                    )
+                }) {
                     f
                 } else {
                     let rows = cc_cd_fits_read_try(rel, entry, a)?;
                     let res = rows.is_some_and(|n| eval_chain_fits_rows(a.npages, n, budget));
-                    if rows.is_some() && !info.recovery {
-                        CC.with(|c| {
-                            c.borrow_mut().fits_memo_store(FitsMemo {
-                                loc: info.loc,
+                    if rows.is_some() {
+                        cc_memo_put(info.recovery, |st| {
+                            st.fits_memo_store(FitsMemo {
+                                loc,
                                 part_id: info.part_id,
                                 head_blk: a.delta_head_blkno,
                                 npages: u32::from(a.npages),
@@ -267,8 +240,8 @@ pub(crate) fn col_delta_log_fits(
                 !st.is_empty() || st.uncached_cd.is_some()
             });
             if has_any {
-                let info = read_cc_rel_info(rel, entry);
-                let key = ChainKey { part_id: info.part_id, loc: info.loc, head: CHAIN_INVALID_BLOCK };
+                let info = cc_rel_info(rel, entry);
+                let key = ChainKey { part_id: info.part_id, loc: to_cache_loc(info.loc), head: CHAIN_INVALID_BLOCK };
                 let (d1, d2) = CC.with(|c| {
                     let mut st = c.borrow_mut();
                     let d1 = st.remove_slot(&key);
@@ -294,9 +267,9 @@ pub(crate) fn with_delta_log(
     run: impl FnOnce(&ColDeltaLogRs),
 ) -> Result<(), SiftError> {
     unsafe {
-        let info = read_cc_rel_info(rel, entry);
+        let info = cc_rel_info(rel, entry);
         let tail_seq = tv.tail_seq;
-        let key = ChainKey { part_id: info.part_id, loc: info.loc, head: CHAIN_INVALID_BLOCK };
+        let key = ChainKey { part_id: info.part_id, loc: to_cache_loc(info.loc), head: CHAIN_INVALID_BLOCK };
         if let Some((is_uncached, found)) = find_ready_chain_slot(&key, true, None) {
             if found.tail_seq == tail_seq
                 && found.appends == appends

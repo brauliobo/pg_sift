@@ -13,23 +13,16 @@ pub fn fi_xid_is_current(xid: u32) -> bool {
 pub fn fi_xid_in_progress(xid: u32) -> bool {
     (sift_f2_pg_xid_flags(xid) & 2) != 0
 }
-pub fn fi_intent_conflicts(want: CEscModes, held_mode: u32) -> bool {
-    let (hr, hk) = match held_mode {
-        0 => (1, 0),
-        1 => (2, 0),
-        2 => (3, 0),
-        _ => (3, 3),
-    };
+#[inline]
+fn fi_conflicts(want: CEscModes, held_mode: u32, table: [(c_int, c_int); 4]) -> bool {
+    let (hr, hk) = table[held_mode.min(3) as usize];
     lock_modes_conflict(want.row, hr) || lock_modes_conflict(want.key, hk)
 }
+pub fn fi_intent_conflicts(want: CEscModes, held_mode: u32) -> bool {
+    fi_conflicts(want, held_mode, [(1, 0), (2, 0), (3, 0), (3, 3)])
+}
 pub fn fi_coarse_conflicts(want: CEscModes, held_mode: u32) -> bool {
-    let (hr, hk) = match held_mode {
-        0 => (1, 5),
-        1 => (5, 0),
-        2 => (7, 0),
-        _ => (8, 0),
-    };
-    lock_modes_conflict(want.row, hr) || lock_modes_conflict(want.key, hk)
+    fi_conflicts(want, held_mode, [(1, 5), (5, 0), (7, 0), (8, 0)])
 }
 /* ---- Lock-row helpers ---- */
 pub fn lrow_ctid_moved_parts(ctid: CItemPointerData) -> bool {
@@ -138,10 +131,7 @@ pub fn lrow_fetch_and_ack_try(
     slot_set_tid(slot, pk, info.table_oid);
     Ok(())
 }
-pub fn t1_rel_loc(rel: &sift_abi::HostRel) -> RelFileLocator {
-    let loc = crate::leaf::file_locator(rel);
-    RelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
-}
+pub use crate::leaf::helpers::rel_locator as t1_rel_loc;
 fn top_fxid_from_result(top: Result<u64, SiftError>, xid: u32) -> Result<u64, SiftError> {
     Ok(xid_fxid_at(top?, xid))
 }

@@ -47,8 +47,7 @@ pub fn sift_rs_dml_tid_xact_end(event: c_int) {
     }
 }
 pub fn sift_rs_dml_tid_exit() {
-    let touched = TID_TRK.with(|c| c.borrow_mut().reset());
-    touched.iter().for_each(|t| sift_tbl_vm_orphan_note_ensured(t.relid));
+    sift_rs_dml_tid_xact_end(XACT_EVENT_ABORT);
 }
 pub fn sift_rs_dml_tid_subxact_end(event: c_int, my_sub: u32, parent_sub: u32) {
     if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {

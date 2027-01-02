@@ -1,7 +1,6 @@
 10	block	dml_tuple_update_try
 12	block	make_gq_shift
 12	block	row_pack_check_rs
-8	block	with_pending_log
 1	const	ACCESS_EXCL_LOCK
 1	const	ARR_OID_INT4
 1	const	ARR_OID_INT8
@@ -66,9 +65,8 @@
 10	fn	default
 11	fn	default
 18	fn	default
-8	fn	dml_insert_spec_try
 12	fn	empty_col_value
-9	fn	fi_coarse_conflicts
+3	fn	fi_coarse_conflicts
 7	fn	fmix64
 2	fn	fmt
 5	fn	forget_db
@@ -106,8 +104,6 @@
 14	fn	sift_rs_cgord_build
 5	fn	sift_rs_col_route_ambuildempty
 13	fn	sift_rs_col_route_amvacuumcleanup
-2	fn	sift_rs_dml_tid_exit
-10	fn	sift_rs_f2_gcache_forget
 2	fn	sift_rs_fold_idx_gran_patches
 5	fn	sift_rs_foreign_advance_seq
 5	fn	sift_rs_foreign_begin_follow
@@ -128,16 +124,13 @@
 4	fn	sift_touched_key
 5	fn	sift_touched_remove
 11	fn	strategy_op
-4	fn	t1_rel_loc
 3	fn	take
 10	fn	tbl_pg_cptr
 10	fn	tbl_pg_ptr
-3	fn	to_cache_loc
 3	fn	to_loc
 6	fn	to_raw_head
 3	fn	to_shm_loc
 3	fn	usable
-9	fn	validate_paths_spec
 6	fn	view
 7	fn	vm_orphan_shm_init
 6	fn	vmo_visit
@@ -147,9 +140,7 @@
 7	struct	CChainStamp
 6	struct	CDHashLocal
 10	struct	CF2KeyRange
-5	struct	CItemPtr
 10	struct	CMetaCommon
-8	struct	CParPlanPrefix
 5	struct	CPatchVal
 7	struct	CScanPartRef
 5	struct	CScanRoot
@@ -192,7 +183,6 @@
 8	struct	CSiftXlog
 9	struct	CStageBy
 5	struct	CXidHorizonCache
-10	struct	CcRawRelInfo
 8	struct	SiftCRunC
 9	struct	SiftCSetC
 7	struct	SiftF2CellC
@@ -268,7 +258,6 @@
 1	text	sift_table needs BLCKSZ 8192
 1	text	sift_table paths check
 1	text	sift_table row locks use the lock manager of the server: %
-1	text	table \"%\" has % columns, the most a sift_table keeps is %
 1	text	the column delta chain of partition % cannot be read.
 1	text	the list of a partition
 1	text	tuple to be locked was already moved to another partition du
