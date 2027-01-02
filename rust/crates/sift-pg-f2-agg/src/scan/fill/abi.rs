@@ -106,6 +106,90 @@ pub struct CAggCol {
     pub non_filter_use: bool,
 }
 sift_pg_base::from_zeros!(CAggCol);
+impl CAggCol {
+    #[inline]
+    pub(crate) fn set_valid(&mut self, i: usize) {
+        self.valid[i >> 6] |= 1u64 << (i & 63);
+    }
+    #[inline]
+    pub(crate) fn member_ref(&self) -> Option<(&CAggMember, &[u8])> {
+        // SAFETY: `member` is null or points to a live `CAggMember` whose `name` holds `len` bytes.
+        unsafe {
+            let m = self.member.as_ref()?;
+            Some((m, sift_pg_base::guard::opt_slice(m.name.cast::<u8>(), m.len as usize)))
+        }
+    }
+    #[inline]
+    pub(crate) fn write_val<T: Copy>(&mut self, i: usize, val: T) {
+        unsafe { core::ptr::write_unaligned(self.vec.data_mut_ptr().cast::<T>().add(i), val) };
+    }
+}
+/// Safe typed view of one row in a `CColView`.
+#[derive(Clone, Copy)]
+pub(crate) struct ColRow<'a> {
+    pub(crate) isnull: bool,
+    pub(crate) tag: u8,
+    pub(crate) i: i64,
+    pub(crate) f: f64,
+    pub(crate) s: *const c_char,
+    pub(crate) slen: u32,
+    pub(crate) xpay: *const c_char,
+    pub(crate) xplen: u32,
+    pub(crate) bytes: &'a [u8],
+    pub(crate) xpay_bytes: Option<&'a [c_char]>,
+}
+/// Safe typed window `off..off + n` over a `CColView`.
+#[derive(Clone, Copy)]
+pub(crate) struct ColWindow<'a> {
+    pub(crate) isnull: &'a [bool],
+    pub(crate) tag: Option<&'a [u8]>,
+    pub(crate) i: &'a [i64],
+    pub(crate) f: &'a [f64],
+    pub(crate) keyp: Option<&'a [bool]>,
+    pub(crate) s: &'a [*const c_char],
+    pub(crate) slen: &'a [u32],
+    pub(crate) dcode: &'a [u32],
+}
+impl<'a> ColRow<'a> {
+    #[inline]
+    pub(crate) fn at(v: &'a CColView, r: usize, default_tag: u8) -> Self {
+        unsafe {
+            let isnull = v.isnull.is_null() || *v.isnull.add(r);
+            let tag = if v.tag.is_null() { default_tag } else { *v.tag.add(r) };
+            let (xpay, xplen) =
+                if v.xpay.is_null() { (core::ptr::null(), 0) } else { (*v.xpay.add(r), *v.xplen.add(r)) };
+            let xpay_bytes = (!xpay.is_null()).then(|| sift_pg_base::guard::opt_slice(xpay, xplen as usize));
+            let i = if !isnull && !v.i.is_null() { *v.i.add(r) } else { 0 };
+            let f = if !isnull && !v.f.is_null() { *v.f.add(r) } else { 0.0 };
+            let (s, slen, bytes) = if !isnull && !v.s.is_null() && !v.slen.is_null() {
+                let (s, slen) = (*v.s.add(r), *v.slen.add(r));
+                (s, slen, sift_pg_base::guard::opt_slice(s.cast(), slen as usize))
+            } else {
+                (core::ptr::null(), 0, &[][..])
+            };
+            Self { isnull, tag, i, f, s, slen, xpay, xplen, bytes, xpay_bytes }
+        }
+    }
+}
+impl<'a> ColWindow<'a> {
+    #[inline]
+    pub(crate) fn of(v: &'a CColView, off: usize, n: usize) -> Self {
+        use sift_pg_base::guard::opt_slice as sl;
+        unsafe {
+            let win = |p: *const u32| if p.is_null() { &[][..] } else { sl(p.add(off), n) };
+            Self {
+                isnull: if v.isnull.is_null() { &[] } else { sl(v.isnull.add(off), n) },
+                tag: (!v.tag.is_null()).then(|| sl(v.tag.add(off), n)),
+                i: if v.i.is_null() { &[] } else { sl(v.i.add(off), n) },
+                f: if v.f.is_null() { &[] } else { sl(v.f.add(off), n) },
+                keyp: (!v.keyp.is_null()).then(|| sl(v.keyp.add(off), n)),
+                s: if v.s.is_null() { &[] } else { sl(v.s.add(off), n) },
+                slen: win(v.slen),
+                dcode: win(v.dcode),
+            }
+        }
+    }
+}
 pub(crate) type RaiseMask = Option<Box<[u64; VEC_WORDS]>>;
 #[derive(Debug)]
 pub struct CAggRaises {
@@ -281,6 +365,10 @@ pub struct CAggScan<'a> {
     pub cx: Option<PgMemCtx<'a>>,
 }
 impl<'a> CAggScan<'a> {
+    #[inline]
+    pub(crate) fn batch_cx(&self) -> Option<&HostMemCtx> {
+        self.batch_cx.as_ref().map(PgMemCtx::mcxt)
+    }
     pub(crate) fn scope_member(&self) -> Option<&CSiftVec> {
         self.scope_member_col.map(|i| &self.cols[i].vec)
     }

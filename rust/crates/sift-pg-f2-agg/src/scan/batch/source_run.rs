@@ -1,7 +1,7 @@
 use super::bridge::{agg_in_vec_parts, morsel_next_impl};
 use super::source::{Cursor, HeapVet, JoinSrc, SrcCols, src_col_width};
 use crate::preagg::ord::f2_table_datum_err;
-use crate::scan::fill::{SIFT_VEC_ALIGN, text_view_at};
+use crate::scan::fill::{ColRow, SIFT_VEC_ALIGN, text_view_at};
 use crate::source::pred::CColView;
 use crate::stats::vis::VetPage;
 use core::ffi::{c_char, c_int};
@@ -26,10 +26,6 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_list_len, pg_list_nth};
 use sift_vec::{VEC_LEN, VEC_WORDS};
-#[inline]
-fn elem_or<T: Copy>(p: &[T], d: T) -> T {
-    p.last().copied().unwrap_or(d)
-}
 crate::scan::pg_safe_fns! {
     join_src_ncols(s: &JoinSrc) -> usize => {
     // SAFETY: `s.store` (when non-null) or `s.leaf`/`s.mask_leaf` are valid for the join source.
@@ -49,7 +45,6 @@ crate::scan::pg_safe_fns! {
 }
 crate::scan::pg_safe_fns! {
     vet_row(v: &mut HeapVet, c: &mut Cursor) -> Result<bool, SiftError> => {
-    {
         let bv = crate::views::ScanBatchView::from_ref(&c.b, 0);
         let addr = bv.tid(c.row as usize).unwrap_or(0);
         let blk = (addr >> 16) as u32;
@@ -58,12 +53,10 @@ crate::scan::pg_safe_fns! {
         }
         let page = VetPage { blk: &mut c.vm_blk, visible: &mut c.vm_visible };
         crate::stats::vis::vet_row(&mut v.vet, &mut c.guard, page, addr)
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     cursor_advance(c: &mut Cursor) -> Result<bool, SiftError> => {
-    {
         loop {
             let bv = crate::views::ScanBatchView::from_ref(&c.b, 0);
             c.row += 1;
@@ -84,40 +77,30 @@ crate::scan::pg_safe_fns! {
             }
             c.row = -1;
         }
-    }
     };
 }
-crate::scan::pg_safe_fns! {
-    cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool => {
-    {
-        let nk = st.nkey.max(0) as usize;
-        let (ar, br) = (a.row as usize, b.row as usize);
-        let left = crate::views::ScanBatchView::from_ref(&a.b, st.ncols.max(0) as usize);
-        let right = crate::views::ScanBatchView::from_ref(&b.b, st.ncols.max(0) as usize);
-        let mut an = [false; SIFT_KEY_ORDER_MAX];
-        let mut bn = [false; SIFT_KEY_ORDER_MAX];
-        let mut av = [0i64; SIFT_KEY_ORDER_MAX];
-        let mut bv = [0i64; SIFT_KEY_ORDER_MAX];
-        for k in 0..nk {
-            let kc = st.key_cols[k] as usize;
-            if let (Some(x), Some(y)) = (left.column(kc), right.column(kc)) {
-                an[k] = elem_or(sift_pg_base::guard::opt_slice(x.isnull, ar + 1), true);
-                bn[k] = elem_or(sift_pg_base::guard::opt_slice(y.isnull, br + 1), true);
-                if !an[k] {
-                    av[k] = elem_or(sift_pg_base::guard::opt_slice(x.i, ar + 1), 0);
-                }
-                if !bn[k] {
-                    bv[k] = elem_or(sift_pg_base::guard::opt_slice(y.i, br + 1), 0);
-                }
-            }
+fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
+    let (nk, nc) = (st.nkey.max(0) as usize, st.ncols.max(0) as usize);
+    let (ar, br) = (a.row as usize, b.row as usize);
+    let (left, right) = (a.b.columns(nc), b.b.columns(nc));
+    let (mut an, mut bn, mut av, mut bv) = (
+        [false; SIFT_KEY_ORDER_MAX],
+        [false; SIFT_KEY_ORDER_MAX],
+        [0i64; SIFT_KEY_ORDER_MAX],
+        [0i64; SIFT_KEY_ORDER_MAX],
+    );
+    for k in 0..nk {
+        let kc = st.key_cols[k] as usize;
+        if let (Some(x), Some(y)) = (left.get(kc), right.get(kc)) {
+            let (xv, yv) = (x.get(), y.get());
+            let (xr, yr) = (ColRow::at(&xv, ar, 0), ColRow::at(&yv, br, 0));
+            (an[k], bn[k], av[k], bv[k]) = (xr.isnull, yr.isnull, xr.i, yr.i);
         }
-        compare_sort_keys(&st.spec.sort_flags[..nk], &an[..nk], &av[..nk], &bn[..nk], &bv[..nk]) < 0
     }
-    };
+    compare_sort_keys(&st.spec.sort_flags[..nk], &an[..nk], &av[..nk], &bn[..nk], &bv[..nk]) < 0
 }
 crate::scan::pg_safe_fns! {
     cursor_start(s: &mut JoinSrc, part: ptr::NonNull<sift_abi::handles::SiftPart>) -> Result<(), SiftError> => {
-    {
         let c_ptr = alloc_typed_in::<Cursor>(s.run_cx, 1, true)?;
 
         let c = &mut *c_ptr;
@@ -133,7 +116,6 @@ crate::scan::pg_safe_fns! {
             sift_up(opt_slice_mut(s.heap_of, s.nheap as usize), |&a, &b| cur_before(&*s.store, &*a, &*b));
         }
         Ok(())
-    }
     };
 }
 fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
@@ -175,19 +157,16 @@ fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
 }
 crate::scan::pg_safe_fns! {
     merge_top(s: &mut JoinSrc) -> Result<Option<ptr::NonNull<Cursor>>, SiftError> => {
-    {
         while s.nheap == 0 {
             if !run_refill(s)? {
                 return Ok(None);
             }
         }
         ptr::NonNull::new(*s.heap_of).map(Some).ok_or_else(|| SiftError::invariant("missing scan heap head"))
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     merge_pop(s: &mut JoinSrc) -> Result<(), SiftError> => {
-    {
         let heap = opt_slice_mut(s.heap_of, s.nheap as usize);
         let Some(&top) = heap.first() else {
             return Ok(());
@@ -198,7 +177,6 @@ crate::scan::pg_safe_fns! {
         }
         sift_down(&mut heap[..s.nheap as usize], 0, |&a, &b| cur_before(&*s.store, &*a, &*b));
         Ok(())
-    }
     };
 }
 fn put_col(
@@ -233,10 +211,10 @@ fn put_col(
             ptr::write_unaligned(o.data[i].cast::<u64>().add(n), d as u64);
             return Ok(());
         }
-        let valid = !elem_or(sift_pg_base::guard::opt_slice(cv.isnull, r + 1), true);
-        let tag = elem_or(sift_pg_base::guard::opt_slice(cv.tag, r + 1), 0);
-        if !valid && tag != 0 {
-            if ic.typid != NUMERICOID || tag != SIFT_COLTAG_UNSURE {
+        let row = ColRow::at(cv, r, 0);
+        let valid = !row.isnull;
+        if !valid && row.tag != 0 {
+            if ic.typid != NUMERICOID || row.tag != SIFT_COLTAG_UNSURE {
                 let name = opt_slice(defs, leaf + 1)
                     .last()
                     .and_then(|d| d.name())
@@ -252,56 +230,36 @@ fn put_col(
             set_bit(opt_slice_mut(o.valid[i], o.words), n, true);
         }
         match ic.r#type {
-            SVEC_I32 => {
-                let v = if valid { elem_or(sift_pg_base::guard::opt_slice(cv.i, r + 1), 0) as i32 } else { 0 };
-                ptr::write_unaligned(o.data[i].cast::<i32>().add(n), v);
-            }
-            SVEC_BOOL => {
-                let dst: *mut u8 = o.data[i].cast();
-                if let Some(slot) = opt_slice_mut(dst, n + 1).last_mut() {
-                    *slot = u8::from(valid && elem_or(sift_pg_base::guard::opt_slice(cv.i, r + 1), 0) != 0);
-                }
-            }
-            SVEC_F64 => {
-                let v = if valid { elem_or(sift_pg_base::guard::opt_slice(cv.f, r + 1), 0.0) } else { 0.0 };
-                ptr::write_unaligned(o.data[i].cast::<f64>().add(n), v);
-            }
+            SVEC_I32 => ptr::write_unaligned(o.data[i].cast::<i32>().add(n), row.i as i32),
+            SVEC_BOOL => ptr::write_unaligned(o.data[i].cast::<u8>().add(n), u8::from(valid && row.i != 0)),
+            SVEC_F64 => ptr::write_unaligned(o.data[i].cast::<f64>().add(n), row.f),
             SVEC_STRVIEW => {
                 let mut sv = if valid { text_view_at(cv, r, s.in_r.is_table) } else { CSiftStrView::empty() };
                 if sv.len > 12 {
                     let own = palloc_aligned_in_checked(o.cx, sv.len as usize, 1, false)?.cast::<c_char>();
-
                     sift_pg_base::guard::copy_opt(sv.u.ptr, own, sv.len as usize);
                     sv.u.ptr = own;
                 }
-                let dst: *mut CSiftStrView = o.data[i].cast();
-                if let Some(slot) = opt_slice_mut(dst, n + 1).last_mut() {
-                    *slot = sv;
-                }
+                *o.data[i].cast::<CSiftStrView>().add(n) = sv;
             }
-            _ => {
-                let v = if valid { elem_or(sift_pg_base::guard::opt_slice(cv.i, r + 1), 0) } else { 0 };
-                ptr::write_unaligned(o.data[i].cast::<i64>().add(n), v);
-            }
+            _ => ptr::write_unaligned(o.data[i].cast::<i64>().add(n), row.i),
         }
         Ok(())
     }
 }
 crate::scan::pg_safe_fns! {
     put_mask(o: &mut SrcCols, m: usize, cv: &CColView, r: usize, n: usize) => {
-    {
-        if !elem_or(sift_pg_base::guard::opt_slice(cv.isnull, r + 1), true) {
+        let row = ColRow::at(cv, r, 0);
+        if !row.isnull {
             set_bit(opt_slice_mut(o.mvalid[m], o.words), n, true);
-            if elem_or(sift_pg_base::guard::opt_slice(cv.i, r + 1), 0) != 0 {
+            if row.i != 0 {
                 set_bit(opt_slice_mut(o.mbits[m], o.words), n, true);
             }
         }
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     put_row_cols(s: &JoinSrc, dst: &mut SrcCols, views: crate::views::ColumnViews<'_>, r: usize, n: usize,) -> Result<(), SiftError> => {
-    {
         for (i, &lf) in opt_slice(s.leaf, s.in_r.ncols.max(0) as usize).iter().enumerate() {
             if let Some(cv) = views.get(lf as usize).map(|v| &*v.as_ptr()) {
                 put_col(s, dst, i, lf as usize, cv, r, n)?;
@@ -313,12 +271,10 @@ crate::scan::pg_safe_fns! {
             }
         }
         Ok(())
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     batch_start(s: &mut JoinSrc) -> Result<(), SiftError> => {
-    {
         host_mcxt_reset(s.out.cx)?;
         for i in 0..(s.in_r.ncols.max(0) as usize) {
             sift_pg_base::guard::opt_slice_mut(s.out.valid[i], VEC_WORDS).fill(0);
@@ -330,7 +286,6 @@ crate::scan::pg_safe_fns! {
             sift_pg_base::guard::opt_slice_mut(s.out.mvalid[m], VEC_WORDS).fill(0);
         }
         Ok(())
-    }
     };
 }
 crate::scan::pg_safe_fns! {
@@ -354,7 +309,6 @@ crate::scan::pg_safe_fns! {
 }
 crate::scan::pg_safe_fns! {
     pub(super) batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> => {
-    {
         let mut n = 0usize;
         batch_start(s)?;
         loop {
@@ -371,7 +325,7 @@ crate::scan::pg_safe_fns! {
                 let r = c.row as usize;
                 let out_ptr = &raw mut s.out;
                 put_row_cols(s, &mut *out_ptr, c.b.columns(join_src_ncols(s)), r, n)?;
-                s.tag[n] = elem_or(sift_pg_base::guard::opt_slice(c.b.tid, r + 1), 0);
+                s.tag[n] = opt_slice(c.b.tid, r + 1).last().copied().unwrap_or(0);
                 n += 1;
             }
             merge_pop(s)?;
@@ -380,7 +334,6 @@ crate::scan::pg_safe_fns! {
             finish_out_vec(s, i, n)?;
         }
         Ok(n as c_int)
-    }
     };
 }
 fn fill_granule(s: &mut JoinSrc, b: &sift_pg_f2_storage::host::CF2Batch) -> Result<(), SiftError> {

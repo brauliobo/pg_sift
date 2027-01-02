@@ -31,16 +31,17 @@ const SIFT_CSTAT_KEY_LEAF: u16 = 1 << 8;
 const SIFT_CZONE_KEY_NONE: u8 = 1;
 const SIFT_CZONE_KEY_ALL: u8 = 2;
 use sift_pg_f2_storage::consts::SEC_ZONES;
-crate::scan::pg_safe_fns! {
-    col_leaf(p: &CardPart, ncols: usize, col: u16) -> c_int => {
-    for leaf in 0..ncols {
-        let pc = if p.phys.is_null() { leaf as i32 } else { c_int::from({ *p.phys.add(leaf) }) };
-        if pc == c_int::from(col) {
-            return leaf as i32;
+fn col_leaf(phys: Option<&[i16]>, ncols: usize, col: u16) -> c_int {
+    match phys {
+        Some(p) => p.iter().position(|&pc| c_int::from(pc) == c_int::from(col)).map_or(-1, |leaf| leaf as c_int),
+        None => {
+            if usize::from(col) < ncols {
+                c_int::from(col)
+            } else {
+                -1
+            }
         }
     }
-    -1
-    };
 }
 pub(super) fn sample_unheld(
     index: &HostRel,
@@ -54,11 +55,12 @@ pub(super) fn sample_unheld(
             let p = &parts[s.part];
             let (mut matched_cols, mut matched_leaves) = (Vec::new(), Vec::new());
             let mut matched_entries = Vec::new();
+            let phys = (!p.phys.is_null()).then(|| sift_pg_base::guard::opt_slice(p.phys, ncols));
             for e in sift_pg_base::guard::opt_slice(p.exc, p.nexc as usize) {
                 if e.granule != s.g {
                     continue;
                 }
-                let leaf = col_leaf(p, ncols, e.col);
+                let leaf = col_leaf(phys, ncols, e.col);
                 if leaf >= 0 {
                     matched_cols.push(e.col);
                     matched_leaves.push(leaf as usize);

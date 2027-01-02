@@ -10,6 +10,7 @@ use crate::leaf::pg::{
     sift_f2as_pg_scan_prepare_run, sift_f2as_pg_scan_sort_end_pg, sift_f2as_pg_slab_wanted,
     sift_f2as_pg_stage_plan_init, sift_f2as_pg_tuplesort_op, sift_f2as_pg_view_datum_idx,
 };
+use crate::scan::fill::ColRow;
 use crate::scan::ord_cursor::{COrdRow, ord_cur_granule, ord_cur_init};
 use crate::scan::rescan::{rescan_begin_impl, rescan_granule_impl, rescan_part_ok_impl};
 use core::ffi::{c_int, c_void};
@@ -67,6 +68,7 @@ pub(crate) fn ord_sink_impl(cursor: &mut OrderedCursor, b_ptr: &CF2Batch) -> Res
         let nrowcmp = state.nrowcmp.get().max(0) as usize;
         let nret = state.nret.get().max(0) as usize;
         let schema = &*ordered.schema;
+        let views = sift_pg_base::guard::opt_slice(b.views, schema.ncols());
         for (w, (&live_word, &maybe_word)) in masks.enumerate() {
             let mut bits = live_word | maybe_word;
             while bits != 0 {
@@ -84,11 +86,9 @@ pub(crate) fn ord_sink_impl(cursor: &mut OrderedCursor, b_ptr: &CF2Batch) -> Res
                 o.knull = 0;
                 o.retnull = 0;
                 for k in 0..nkey {
-                    let lf = ordered.key_leaf[k] as usize;
-                    let cv = &*b.views.add(lf);
-                    let isnull = *cv.isnull.add(r);
-                    o.key[k] = if isnull { 0 } else { *cv.i.add(r) };
-                    o.knull |= u8::from(isnull) << k;
+                    let row = ColRow::at(&views[ordered.key_leaf[k] as usize], r, 0);
+                    o.key[k] = row.i;
+                    o.knull |= u8::from(row.isnull) << k;
                 }
                 let mut acc = true;
                 for j in 0..nrowcmp {
@@ -187,38 +187,7 @@ pub(crate) fn ord_cur_load_impl(
             let win_rows = ordered.window_rows as u64;
             let use_slab_sort = state.sort.get().is_null()
                 && (!ordered.itup_ok || (!cursor.tv.is_null() && (*cursor.tv).l0_rows > win_rows));
-            if use_slab_sort {
-                cursor.slab_sorting = true;
-                cursor.slab_fwd = fwd;
-                cursor.slab_nrows = 0;
-                cursor.slab_pos = 0;
-                cursor.slab_cursor = -1;
-                cursor.slab_slot_valid = false;
-                if !ordered.itup_ok {
-                    state.sink_leaves.set(ordered.all_leaves.as_ptr());
-                    state.nsink_leaves.set(ordered.nall_leaves);
-                }
-                let scan_res = call_eb(|eb| {
-                    sift_f2as_pg_ord_scan_slab(
-                        ordered.rel.cast(),
-                        s,
-                        ordered.f,
-                        ordered.schema,
-                        cursor.e,
-                        cursor.l0_head,
-                        cursor.px,
-                        ordered.snap,
-                        eb,
-                    );
-                });
-                state.sink_leaves.set(ordered.leaves.as_ptr());
-                state.nsink_leaves.set(ordered.nleaves);
-                cursor.slab_sorting = false;
-                scan_res?;
-                if !cursor.slab_sort.is_null() {
-                    call_eb(|eb| sift_f2as_pg_tuplesort_op(cursor.slab_sort, 0, eb))?;
-                }
-            } else {
+            let scan_slab = || {
                 call_eb(|eb| {
                     sift_f2as_pg_ord_scan_slab(
                         ordered.rel.cast(),
@@ -231,7 +200,29 @@ pub(crate) fn ord_cur_load_impl(
                         ordered.snap,
                         eb,
                     );
-                })?;
+                })
+            };
+            if use_slab_sort {
+                cursor.slab_sorting = true;
+                cursor.slab_fwd = fwd;
+                cursor.slab_nrows = 0;
+                cursor.slab_pos = 0;
+                cursor.slab_cursor = -1;
+                cursor.slab_slot_valid = false;
+                if !ordered.itup_ok {
+                    state.sink_leaves.set(ordered.all_leaves.as_ptr());
+                    state.nsink_leaves.set(ordered.nall_leaves);
+                }
+                let scan_res = scan_slab();
+                state.sink_leaves.set(ordered.leaves.as_ptr());
+                state.nsink_leaves.set(ordered.nleaves);
+                cursor.slab_sorting = false;
+                scan_res?;
+                if !cursor.slab_sort.is_null() {
+                    call_eb(|eb| sift_f2as_pg_tuplesort_op(cursor.slab_sort, 0, eb))?;
+                }
+            } else {
+                scan_slab()?;
                 if state.sort.get().is_null() && cursor.nrows > 1 {
                     sift_f2as_pg_ord_qsort_rows(cursor.rows.cast(), cursor.nrows as usize, ordered.stride, os);
                 }

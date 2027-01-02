@@ -228,27 +228,29 @@ pub extern "C" fn sift_agg_proj_served_gens(
         }
         return ptr::null_mut();
     };
-    let result = (|| -> Result<*mut u64, SiftError> {
-        Ok(unsafe {
+    // SAFETY: `ctx.base` and `src.serve` hold `nb` entries; `gens` is allocated in the current PG memory context.
+    unsafe {
+        let result = (|| -> Result<*mut u64, SiftError> {
             let nb = ctx.base.n.max(0) as usize;
             let gens = alloc_typed::<u64>(nb.max(1), false)?;
+            let out_sl = sift_pg_base::guard::opt_slice_mut(gens, nb);
+            let serves = sift_pg_base::guard::opt_slice(src.serve, nb);
+            let parts = sift_pg_base::guard::opt_slice(ctx.base.part, nb);
             let mut n = 0usize;
-
-            for i in 0..nb {
-                if (*src.serve.add(i)).serve != SPS_BASE {
-                    *gens.add(n) = (*ctx.base.part.add(i)).part_gen;
+            for (sv, pt) in serves.iter().zip(parts) {
+                if sv.serve != SPS_BASE {
+                    out_sl[n] = pt.part_gen;
                     n += 1;
                 }
             }
-            sift_pg_base::guard::opt_slice_mut(gens, n).sort_unstable();
-
+            out_sl[..n].sort_unstable();
             if let Some(out) = n_out {
                 *out = n as c_int;
             }
-            gens
-        })
-    })();
-    sift_pg_base::pg::error::callback_result(result)
+            Ok(gens)
+        })();
+        sift_pg_base::pg::error::callback_result(result)
+    }
 }
 pub(crate) fn sift_agg_proj_query_pred(p: &CSiftProjPred) -> CSiftAggProjPred {
     let pr = p;

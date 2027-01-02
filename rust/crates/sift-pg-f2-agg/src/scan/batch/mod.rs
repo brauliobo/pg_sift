@@ -6,6 +6,7 @@ pub(crate) mod topn;
 mod topn_abi;
 mod topn_scan;
 use crate::map::abi::make_str_view;
+use crate::scan::fill::{ColRow, ColWindow};
 use crate::source::pred::CColView;
 pub use bridge::*;
 use core::ffi::c_int;
@@ -45,48 +46,49 @@ pub(crate) fn source_fill_col_rust(
     has_nan: &mut bool,
 ) -> Result<bool, SiftError> {
     let (r0, n, k0) = (r0 as usize, n as usize, k0 as usize);
-    unsafe {
-        let isnull = view(v.isnull.add(r0), n);
-        fill_valid(valid, k0, isnull);
-        if numeric && !v.tag.is_null() {
-            let tags = view(v.tag.add(r0), n);
-            match mark_numeric_nans(nan, k0, isnull, tags, SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNSURE) {
-                Ok(any) => *has_nan |= any,
-                Err(_) => return Ok(false),
+    let win = ColWindow::of(v, r0, n);
+    fill_valid(valid, k0, win.isnull);
+    if numeric && let Some(tags) = win.tag {
+        match mark_numeric_nans(nan, k0, win.isnull, tags, SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNSURE) {
+            Ok(any) => *has_nan |= any,
+            Err(_) => return Ok(false),
+        }
+    }
+    match dst {
+        SvecMut::StrView(xs) => {
+            for (out, ((&null, &s), &slen)) in xs[k0..].iter_mut().zip(win.isnull.iter().zip(win.s).zip(win.slen)) {
+                out.write(if null { CSiftStrView::empty() } else { make_str_view(s.cast::<u8>(), slen) });
             }
         }
-        match dst {
-            SvecMut::StrView(xs) => {
-                let (ss, slens) = (view(v.s.add(r0), n), view(v.slen.add(r0), n));
-                for (out, ((&null, &s), &slen)) in xs[k0..].iter_mut().zip(isnull.iter().zip(ss).zip(slens)) {
-                    out.write(if null { CSiftStrView::empty() } else { make_str_view(s.cast::<u8>(), slen) });
-                }
+        SvecMut::F64(xs) => {
+            for (out, (&null, &f)) in xs[k0..].iter_mut().zip(win.isnull.iter().zip(win.f)) {
+                out.write(if null { 0 } else { f.to_bits() });
             }
-            SvecMut::F64(xs) => {
-                for (out, (&null, &f)) in xs[k0..].iter_mut().zip(isnull.iter().zip(view(v.f.add(r0), n))) {
-                    out.write(if null { 0 } else { f.to_bits() });
-                }
-            }
-            mut dst if n > 0 => {
-                let mut it = isnull.iter().zip(view(v.i.add(r0), n));
-                dst.fill_scalars(k0..k0 + n, || it.next().map_or(0, |(&null, &iv)| if null { 0 } else { iv as u64 }))?;
-            }
-            _ => {}
         }
+        mut dst if n > 0 => {
+            let mut it = win.isnull.iter().zip(win.i);
+            dst.fill_scalars(k0..k0 + n, || it.next().map_or(0, |(&null, &iv)| if null { 0 } else { iv as u64 }))?;
+        }
+        _ => {}
     }
     Ok(true)
 }
-crate::scan::pg_safe_fns! {
-    pub(crate) source_fill_mask_rust(v: &CColView, r0: c_int, n: c_int, k0: c_int, key: bool, bits: &mut [u64], valid: &mut [u64],) => {
+pub(crate) fn source_fill_mask_rust(
+    v: &CColView,
+    r0: c_int,
+    n: c_int,
+    k0: c_int,
+    key: bool,
+    bits: &mut [u64],
+    valid: &mut [u64],
+) {
     let (r0, n, k0) = (r0 as usize, n as usize, k0 as usize);
-    {
-        for j in 0..n {
-            set_bit(valid, k0 + j, key || !*v.isnull.add(r0 + j));
-            let bit = if key { *v.keyp.add(r0 + j) } else { *v.i.add(r0 + j) != 0 };
-            set_bit(bits, k0 + j, bit);
-        }
+    let win = ColWindow::of(v, r0, n);
+    for j in 0..n {
+        set_bit(valid, k0 + j, key || !win.isnull.get(j).copied().unwrap_or(true));
+        let bit = if key { win.keyp.is_some_and(|kp| kp[j]) } else { win.i.get(j).copied().unwrap_or(0) != 0 };
+        set_bit(bits, k0 + j, bit);
     }
-    };
 }
 pub(crate) fn source_ruled_out_rust<'a>(
     bounds: &[CSiftAggBound],
@@ -104,19 +106,16 @@ pub(crate) fn source_ruled_out_rust<'a>(
         zone_excludes(zone, b.has_lo.then_some(b.lo), b.has_hi.then_some(b.hi), nrows)
     })
 }
-crate::scan::pg_safe_fns! {
-    sort_cell<'a>(v: &'a CColView, r: usize) -> SortCell<'a> => {
-    {
-        if *v.isnull.add(r) {
-            return SortCell::Null;
-        }
-        match v.kind {
-            SIFT_CELL_INT => SortCell::Int(*v.i.add(r)),
-            SIFT_CELL_F8 => SortCell::Float(*v.f.add(r)),
-            _ => SortCell::Bytes(view((*v.s.add(r)).cast::<u8>(), *v.slen.add(r) as usize)),
-        }
+fn sort_cell<'a>(v: &'a CColView, r: usize) -> SortCell<'a> {
+    let row = ColRow::at(v, r, 0);
+    if row.isnull {
+        return SortCell::Null;
     }
-    };
+    match v.kind {
+        SIFT_CELL_INT => SortCell::Int(row.i),
+        SIFT_CELL_F8 => SortCell::Float(row.f),
+        _ => SortCell::Bytes(row.bytes),
+    }
 }
 pub(crate) fn source_cmp_rows_rust(a: &[CColView], ra: c_int, b: &[CColView], rb: c_int, key_cols: &[u16]) -> c_int {
     key_cols
@@ -171,22 +170,33 @@ crate::scan::pg_safe_fns! {
     }
     };
 }
-crate::scan::pg_safe_fns! {
-    pub(crate) member_match_rust(parent_null: &[bool], offsets: &[u32], keys: &CColView, nelems: u32, off: c_int, n: c_int, mask: &[u64], name: &[u8], code: u32, collect: bool, elem: &mut [u32], lost: &mut [bool], elems: &mut [u16], any: &mut bool,) -> c_int => {
-    let n = n as usize;
-    {
-        let rows = MapRows { parent_null, offsets, key_null: view(keys.isnull, nelems as usize) };
-        let mut out = MapSlice { elem: &mut elem[..n], lost: &mut lost[..n], elems: &mut elems[..n] };
-        let by_code = !keys.dcode.is_null() && !keys.dict.is_null();
-        let found = rows.match_keys(off as usize, mask, collect, &mut out, |e| {
-            if by_code {
-                *keys.dcode.add(e) == code
-            } else {
-                view((*keys.s.add(e)).cast::<u8>(), *keys.slen.add(e) as usize) == name
-            }
-        });
-        *any = found.any;
-        found.n_elems as c_int
-    }
-    };
+pub(crate) struct MemberMatchIn<'a> {
+    pub(crate) parent_null: &'a [bool],
+    pub(crate) offsets: &'a [u32],
+    pub(crate) keys: &'a CColView,
+    pub(crate) nelems: u32,
+    pub(crate) off: c_int,
+    pub(crate) n: c_int,
+    pub(crate) mask: &'a [u64],
+    pub(crate) name: &'a [u8],
+    pub(crate) code: u32,
+    pub(crate) collect: bool,
+}
+pub(crate) fn member_match_rust(
+    inp: MemberMatchIn<'_>,
+    elem: &mut [u32],
+    lost: &mut [bool],
+    elems: &mut [u16],
+    any: &mut bool,
+) -> c_int {
+    let n = inp.n as usize;
+    let kw = ColWindow::of(inp.keys, 0, inp.nelems as usize);
+    let rows = MapRows { parent_null: inp.parent_null, offsets: inp.offsets, key_null: kw.isnull };
+    let mut out = MapSlice { elem: &mut elem[..n], lost: &mut lost[..n], elems: &mut elems[..n] };
+    let by_code = !kw.dcode.is_empty() && !inp.keys.dict.is_null();
+    let found = rows.match_keys(inp.off as usize, inp.mask, inp.collect, &mut out, |e| {
+        if by_code { kw.dcode[e] == inp.code } else { ColRow::at(inp.keys, e, 0).bytes == inp.name }
+    });
+    *any = found.any;
+    found.n_elems as c_int
 }

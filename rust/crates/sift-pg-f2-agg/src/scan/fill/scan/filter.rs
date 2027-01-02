@@ -338,7 +338,7 @@ unsafe extern "C" fn late_make_expr_cb(arg: *const c_void, k: c_int) -> *mut c_v
 unsafe extern "C" fn raise_late_jexpr_cb(arg: *const c_void, p: *mut CSiftAggPipe, b: *mut CSiftAggPipeBatch) {
     unsafe {
         let lr = &*arg.cast::<LateRow<'_, '_>>();
-        let batch_cx = (*lr.s).batch_cx.as_ref().map_or(ptr::null_mut(), |cx| cx.mcxt().as_ptr());
+        let batch_cx = sift_pg_base::pg::mem::context_ptr((*lr.s).batch_cx());
         pg_global::result(|| {
             sflt_late_jexpr_raise(
                 p.cast(),

@@ -68,7 +68,7 @@ pub(crate) fn ord_emit_row_impl(
             let pin = &*pin_ptr;
             let pgen = (*pin.part_ptr()).hdr().part_gen;
             let nbyref = ordered.nbyref_leaves.max(0) as usize;
-            let byref = ordered.byref_leaves.as_ptr();
+            let byref = &ordered.byref_leaves[..nbyref];
             let mat_lg = &raw mut ordered.mat_lg;
             let mat_v = (&raw mut ordered.mat_v).cast();
             if !ordered.mat_valid || ordered.mat_part_gen != pgen || ordered.mat_g != g {
@@ -86,8 +86,8 @@ pub(crate) fn ord_emit_row_impl(
                     );
                 })?;
                 let mut chunks = [0i32; 32];
-                for k in 0..nbyref {
-                    chunks[k] = (*byref.add(k)) + 1;
+                for (dst, &lf) in chunks.iter_mut().zip(byref) {
+                    *dst = lf + 1;
                 }
                 call_eb(|eb| {
                     sift_f2as_pg_lazy_gran_load(ordered.rel.cast(), mat_lg, chunks.as_ptr(), nbyref as c_int, eb);
@@ -98,16 +98,24 @@ pub(crate) fn ord_emit_row_impl(
             }
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ordered.rowcx);
             let schema = &*ordered.schema;
-            let views = alloc_typed_in::<CColView>(ordered.rowcx, schema.ncols_raw().max(1) as usize, true)?;
+            let cols = schema.cols();
+            let views = alloc_typed_in::<CColView>(ordered.rowcx, cols.len().max(1), true)?;
+            let views_sl = sift_pg_base::guard::opt_slice_mut(views, cols.len());
             let r16 = o.row_idx as u16;
             let nrows = c_int::from((*mat_lg).gd.nrows);
-            for &lf in sift_pg_base::guard::opt_slice(byref, nbyref) {
-                let col = schema.cols_ptr().add(lf as usize);
-                *views.add(lf as usize) =
-                    decode_column(&*col.cast(), &*mat_v.cast(), lf, nrows, false, Some(core::slice::from_ref(&r16)));
-                let path = (*col).path;
-                if !path.is_null() && *path != 0 && (*views.add(lf as usize)).xpay.is_null() {
-                    sift_f2_decode_payloads(&*mat_v.cast(), lf, &mut *views.add(lf as usize));
+            for &lf in byref {
+                let col = &cols[lf as usize];
+                let view = &mut views_sl[lf as usize];
+                *view = decode_column(
+                    &*ptr::from_ref(col).cast(),
+                    &*mat_v.cast(),
+                    lf,
+                    nrows,
+                    false,
+                    Some(core::slice::from_ref(&r16)),
+                );
+                if !col.path.is_null() && *col.path != 0 && view.xpay.is_null() {
+                    sift_f2_decode_payloads(&*mat_v.cast(), lf, view);
                 }
             }
             if !cd_map.is_null() {
@@ -131,8 +139,8 @@ pub(crate) fn ord_emit_row_impl(
                 let att = (state.ret_att[j].get() - 1) as usize;
                 let ok = call_eb(|eb| {
                     sift_f2as_pg_view_datum_idx(
-                        schema.cols_ptr().add(lf).cast(),
-                        views.add(lf),
+                        ptr::from_ref(&cols[lf]).cast(),
+                        &views_sl[lf],
                         o.row_idx as c_int,
                         &mut vals[att],
                         state.itupdesc.get().cast(),

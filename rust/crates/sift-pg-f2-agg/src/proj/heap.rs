@@ -104,20 +104,20 @@ impl HeapRows {
         }
         let place = vet_cache_idx(addr);
         let old = self.kept[place];
-        // SAFETY: the context lives until `end`.
-        let memory = unsafe { McxtRef::from_raw(self.memory) };
-        // SAFETY: the kept rows are owned here, and the guard catches an error.
-        let row = memory.switch(|| {
-            guard(|| unsafe {
-                if !self.fetch(addr, &mut *self.slot) || (filter && !self.passes()) {
-                    return None;
-                }
-                if let Some((_, old)) = old {
-                    pg::pfree(old.cast());
-                }
-                Some((addr, pg::ExecCopySlotMinimalTuple(self.slot)))
+        // SAFETY: `self.memory` lives until `end` and the guard catches PG errors.
+        let row = unsafe {
+            McxtRef::from_raw(self.memory).switch(|| {
+                guard(|| {
+                    if !self.fetch(addr, &mut *self.slot) || (filter && !self.passes()) {
+                        return None;
+                    }
+                    if let Some((_, old)) = old {
+                        pg::pfree(old.cast());
+                    }
+                    Some((addr, pg::ExecCopySlotMinimalTuple(self.slot)))
+                })
             })
-        })?;
+        }?;
         if row.is_some() {
             self.kept[place] = row;
         }

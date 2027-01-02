@@ -71,27 +71,22 @@ fn fill_typed_vec<T: Copy>(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) text_view_at(cv: &CColView, row: usize, table: bool) -> CSiftStrView => {
-    {
-        if opt_slice(cv.isnull, row + 1).last().copied().unwrap_or(true) {
+        let r = ColRow::at(cv, row, 0);
+        if r.isnull {
             return CSiftStrView::empty();
         }
         if let Some(&code) = opt_slice(cv.dcode, row + 1).last() {
             let dict = &*cv.dict;
             let cu = code as usize;
             let offs = opt_slice(dict.off, cu + 2);
-            let off0 = offs.get(cu).copied().unwrap_or(0) as usize;
-            let off1 = offs.get(cu + 1).copied().unwrap_or(0) as usize;
+            let (off0, off1) = (offs.get(cu).copied().unwrap_or(0) as usize, offs.get(cu + 1).copied().unwrap_or(0) as usize);
             return make_str_view(dict.bytes.add(off0).cast::<u8>(), (off1 - off0) as u32);
         }
-        let sp = opt_slice(cv.s, row + 1).last().copied().unwrap_or(ptr::null());
-        if table && opt_slice(cv.tag, row + 1).last().copied() == Some(SIFT_COLTAG_WIDE_BLOB) {
+        if table && r.tag == SIFT_COLTAG_WIDE_BLOB {
             let mut len = 0u32;
-            let data = sift_f2e_pg_varlena_bytes(sp, &mut len);
-            return make_str_view(data.cast::<u8>(), len);
+            return make_str_view(sift_f2e_pg_varlena_bytes(r.s, &mut len).cast::<u8>(), len);
         }
-        let sl = opt_slice(cv.slen, row + 1).last().copied().unwrap_or(0);
-        make_str_view(sp.cast::<u8>(), sl)
-    }
+        make_str_view(r.s.cast::<u8>(), r.slen)
     };
 }
 pub extern "C" fn sift_f2_agg_text_view(cv: Option<&CColView>, row: c_int, table: bool) -> CSiftStrView {
@@ -113,16 +108,9 @@ crate::scan::pg_safe_fns! {
     })
     };
 }
-crate::scan::pg_safe_fns! {
-    is_exception(cv: &CColView, r: usize) -> bool => {
-    {
-        opt_slice(cv.isnull, r + 1).last().copied().unwrap_or(false)
-            && opt_slice(cv.tag, r + 1)
-                .last()
-                .copied()
-                .is_some_and(|t| (SIFT_COLTAG_STRING..=SIFT_COLTAG_ARRAY).contains(&t))
-    }
-    };
+fn is_exception(cv: &CColView, r: usize) -> bool {
+    let row = ColRow::at(cv, r, 0);
+    row.isnull && (SIFT_COLTAG_STRING..=SIFT_COLTAG_ARRAY).contains(&row.tag)
 }
 fn fill_exceptions_impl(
     s: &mut CAggScan<'_>,
@@ -136,7 +124,7 @@ fn fill_exceptions_impl(
         return Ok(None);
     }
     unsafe {
-        let batch_cx = s.batch_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr());
+        let batch_cx = s.batch_cx().map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
         let read_again = &mut s.read_again;
         let cr = &mut s.cols[col_idx];
         let ms = mask;
@@ -151,19 +139,13 @@ fn fill_exceptions_impl(
                 if !xpays[i].is_null()
                     && let Some(iv) = kept_jsonb_int(Some(opt_slice(xpays[i].cast(), kept_jsonb_len(xplens[i])?)))?
                 {
-                    ptr::write_unaligned(cr.vec.data_mut_ptr().cast::<i64>().add(i), iv);
-                    cr.valid[i >> 6] |= 1u64 << (i & 63);
+                    cr.write_val(i, iv);
+                    cr.set_valid(i);
                 }
             }
             return Ok(None);
         }
         let mut raises = None;
-        let text_out = if cr.cls == SAGG_C_TEXT {
-            let dst: *mut CSiftStrView = cr.vec.data_mut_ptr().cast();
-            opt_slice_mut(dst, n)
-        } else {
-            &mut []
-        };
         for i in 0..n {
             if !is_exception(cv, off + i) || ((ms.get(i >> 6).copied().unwrap_or(0) >> (i & 63)) & 1) == 0 {
                 continue;
@@ -189,22 +171,19 @@ fn fill_exceptions_impl(
                 continue;
             }
             if cr.cls == SAGG_C_TEXT {
-                if let Some(slot) = text_out.get_mut(i) {
-                    *slot = sv;
-                }
+                cr.write_val(i, sv);
             } else if cr.cls == SAGG_C_F64 {
-                ptr::write_unaligned(cr.vec.data_mut_ptr().cast::<f64>().add(i), fv);
+                cr.write_val(i, fv);
             } else {
-                ptr::write_unaligned(cr.vec.data_mut_ptr().cast::<i64>().add(i), iv);
+                cr.write_val(i, iv);
             }
-            cr.valid[i >> 6] |= 1u64 << (i & 63);
+            cr.set_valid(i);
         }
         Ok(raises)
     }
 }
 crate::scan::pg_safe_fns! {
     pub(crate) raise_row_impl(s: &mut CAggScan<'_>, col_idx: usize, views: ColumnViews<'_>, tid: &[u64], r: c_int,) -> Result<(), SiftError> => {
-    {
         if s.cols[col_idx].jmember > 0 {
             return member_raise_impl(s, col_idx, views, tid, r);
         }
@@ -215,14 +194,7 @@ crate::scan::pg_safe_fns! {
         let ru = r as usize;
         let xpay = opt_slice(v.xpay, ru + 1).last().copied().unwrap_or(ptr::null());
         let xplen = opt_slice(v.xplen, ru + 1).last().copied().unwrap_or(0);
-        sf_json_exception_raise(
-            cr.typid,
-            cr.jsonb_cast,
-            xpay,
-            xplen,
-            s.batch_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()),
-        )
-    }
+        sf_json_exception_raise(cr.typid, cr.jsonb_cast, xpay, xplen, sift_pg_base::pg::mem::context_ptr(s.batch_cx()))
     };
 }
 fn fill_col_impl(
@@ -236,11 +208,10 @@ fn fill_col_impl(
     can_borrow: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let numeric = cr.typid == NUMERICOID && !cv.tag.is_null();
-        let isnull_s = opt_slice(cv.isnull.add(off), n);
-        let tag_s = if cv.tag.is_null() { None } else { Some(opt_slice(cv.tag.add(off), n)) };
+        let win = ColWindow::of(cv, off, n);
+        let numeric = cr.typid == NUMERICOID && win.tag.is_some();
         let (mut valid_bits, nans, bad_num) =
-            pack_valid_and_nan_bits(isnull_s, tag_s, numeric, &mut cr.valid, &mut cr.nan);
+            pack_valid_and_nan_bits(win.isnull, win.tag, numeric, &mut cr.valid, &mut cr.nan);
         if bad_num {
             return Err(SiftError::invariant("a numeric read as a scaled integer holds no number outside its typmod"));
         }
@@ -338,16 +309,14 @@ fn fill_col_impl(
     }
 }
 fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) -> Result<(), SiftError> {
+    let win = ColWindow::of(cv, off, n);
     unsafe {
         if c.cls == SAGG_C_BOOL {
-            let keyp = if cv.keyp.is_null() { None } else { Some(opt_slice(cv.keyp.add(off), n)) };
-            let isnull = opt_slice(cv.isnull.add(off), n);
-            let tag = if cv.tag.is_null() { None } else { Some(opt_slice(cv.tag.add(off), n)) };
             let out = {
                 let ptr: *mut i64 = c.vec.data_mut_ptr().cast();
                 opt_slice_mut(ptr, n)
             };
-            fill_key_presence_i64(keyp, isnull, tag, SIFT_COLTAG_NONE, out);
+            fill_key_presence_i64(win.keyp, win.isnull, win.tag, SIFT_COLTAG_NONE, out);
             c.vec = CSiftVec::from_parts(CSiftVecParts {
                 r#type: SVEC_I64,
                 valid: ptr::null_mut(),
@@ -366,8 +335,8 @@ fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) -> Resul
             let ptr: *mut CSiftStrView = c.vec.data_mut_ptr().cast();
             opt_slice_mut(ptr, n)
         };
-        let isnull = opt_slice(cv.isnull.add(off), n);
-        let tags = if cv.tag.is_null() { &[] } else { opt_slice(cv.tag.add(off), n) };
+        let isnull = win.isnull;
+        let tags = win.tag.unwrap_or(&[]);
         let mut all = true;
         for i in 0..n {
             let tag = tags.get(i).copied().unwrap_or(0);
@@ -584,7 +553,7 @@ pub(crate) fn fill_one_col_impl(
         let iu = i as usize;
         let (cx, batch_cx, host) = (
             McxtRef::from_raw(sr.cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr())),
-            sr.batch_cx.as_ref().map_or(core::ptr::null_mut(), |c| c.mcxt().as_ptr()),
+            sift_pg_base::pg::mem::context_ptr(sr.batch_cx()),
             sr.host.map_or(core::ptr::null_mut(), |h| h.as_ptr()),
         );
         if sr.cols[iu].stage == SAGG_STAGE_ARG {
