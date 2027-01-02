@@ -638,15 +638,21 @@ impl SiftColSourceC {
     pub(crate) fn dvov_ref(&self) -> Option<&crate::leaf::scan_visibility::ColDvOvC<'_>> {
         unsafe { self.dvov.cast::<crate::leaf::scan_visibility::ColDvOvC<'_>>().as_ref() }
     }
-    pub(crate) fn set_dvov(&mut self, dvov: *mut c_void) {
-        self.dvov = dvov;
+    pub(crate) fn set_dvov(&mut self, dvov: PgRef<'_, c_void>) {
+        self.dvov = dvov.as_ptr();
     }
     fn ensure_sub_cx(
-        parent: *mut HostMemCtx,
-        slot: &mut *mut HostMemCtx,
+        &mut self,
+        which: u8,
         name: &'static core::ffi::CStr,
         reset: bool,
-    ) -> Result<McxtRef<'static>, SiftError> {
+    ) -> Result<McxtRef<'_>, SiftError> {
+        let parent = self.mcxt;
+        let slot = match which {
+            0 => &mut self.sigcx,
+            1 => &mut self.gcx,
+            _ => &mut self.gxcx,
+        };
         if slot.is_null() {
             *slot = crate::common::allocset_create(unsafe { parent.as_ref() }, name)?.into_raw();
         } else if reset {
@@ -655,19 +661,19 @@ impl SiftColSourceC {
         Ok(unsafe { McxtRef::from_raw(*slot) })
     }
     pub(crate) fn ensure_sigcx(&mut self) -> Result<McxtRef<'_>, SiftError> {
-        Self::ensure_sub_cx(self.mcxt, &mut self.sigcx, c"sift column keep cache", true)
+        self.ensure_sub_cx(0, c"sift column keep cache", true)
     }
     pub(crate) fn sigcx_ref(&self) -> Option<McxtRef<'_>> {
         (!self.sigcx.is_null()).then(|| unsafe { McxtRef::from_raw(self.sigcx) })
     }
     pub(crate) fn ensure_gcx(&mut self) -> Result<McxtRef<'_>, SiftError> {
-        Self::ensure_sub_cx(self.mcxt, &mut self.gcx, c"sift col global order", false)
+        self.ensure_sub_cx(1, c"sift col global order", false)
     }
     pub(crate) fn gcx_ref(&self) -> Option<McxtRef<'_>> {
         (!self.gcx.is_null()).then(|| unsafe { McxtRef::from_raw(self.gcx) })
     }
     pub(crate) fn ensure_gxcx(&mut self) -> Result<McxtRef<'_>, SiftError> {
-        Self::ensure_sub_cx(self.mcxt, &mut self.gxcx, c"sift col unit exactness", false)
+        self.ensure_sub_cx(2, c"sift col unit exactness", false)
     }
 }
 const _: () = {

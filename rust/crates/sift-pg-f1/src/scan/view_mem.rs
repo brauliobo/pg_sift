@@ -206,10 +206,8 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
             *gone = offsets;
             return Ok(ok);
         }
-        let (log, memo) = (
-            &mut *src.hf_log().unwrap().as_ptr().cast::<CSiftTombLog>(),
-            (&raw mut src.hfmemo).cast::<CSiftTombMemo>().as_mut(),
-        );
+        let log = src.hf_log().ok_or_else(|| SiftError::invariant("missing tombstone log"))?.as_ptr();
+        let (log, memo) = (&mut *log.cast::<CSiftTombLog>(), (&raw mut src.hfmemo).cast::<CSiftTombMemo>().as_mut());
         let ok = log.deleted_offsets(src.storage(), &*src.snap, blk, 4096, gone, memo)?;
         if let Some(slot) = slot {
             src.hfblocks.entry(slot).gone = Some((ok, *gone));

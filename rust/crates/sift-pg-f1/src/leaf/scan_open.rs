@@ -199,7 +199,9 @@ pub(crate) fn dvec_open_try(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> S
             for cur in &src.cursors {
                 cur.segment().dv.set(raw);
             }
-            src.set_dvov(raw);
+            if let Some(dv) = sift_pg_base::pg::borrow::PgRef::from_raw(raw) {
+                src.set_dvov(dv);
+            }
             Ok(())
         })
     }
