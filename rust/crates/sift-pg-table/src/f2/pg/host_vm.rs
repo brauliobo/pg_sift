@@ -10,6 +10,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftCell;
 use sift_pg_base::cstr::opt_c_str;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_sys::pg as pg_sys;
 #[cfg(feature = "testing")]
 use std::sync::OnceLock;
@@ -322,8 +323,10 @@ pg_try! {
         out_cell: *mut CSiftCell,
     ) -> bool => {
         let rel: pg_sys::Relation = in_relation.cast();
-        let att = pg_sys::TupleDescAttr((*rel).rd_att, (in_number - 1) as usize);
-        let d = *(*in_slot.cast::<pg_sys::TupleTableSlot>()).tts_values.add((in_number - 1) as usize);
+        let desc = (*rel).rd_att;
+        let idx = (in_number - 1) as usize;
+        let att = pg_sys::TupleDescAttr(desc, idx);
+        let d = opt_slice((*in_slot.cast::<pg_sys::TupleTableSlot>()).tts_values, (*desc).natts.max(0) as usize)[idx];
         let too_big = (*att).attlen <= 0 && if (*att).attlen == -1 {
             pg_sys::toast_raw_datum_size(d) > TBL_CD_MAX_PAYLOAD
         } else {
@@ -337,8 +340,8 @@ pg_try! {
     update_triggers(in_relation: *mut sift_abi::HostRel) -> bool => {
         let rel: pg_sys::Relation = in_relation.cast();
         !(*rel).trigdesc.is_null() && {
-            let td = (*rel).trigdesc.cast::<u8>();
-            *td.add(TRIG_UPD_AFT_OFF) != 0 || *td.add(TRIG_UPD_OLD_OFF) != 0 || *td.add(TRIG_UPD_NEW_OFF) != 0
+            let td = opt_slice((*rel).trigdesc.cast::<u8>(), TRIG_UPD_NEW_OFF + 1);
+            td[TRIG_UPD_AFT_OFF] != 0 || td[TRIG_UPD_OLD_OFF] != 0 || td[TRIG_UPD_NEW_OFF] != 0
         }
     };
     flush_open(
@@ -359,7 +362,8 @@ pg_try! {
     };
     flush_insert(in_ctx: *mut F2CdFbCtx) => {
         let fb = &*in_ctx.cast::<F2CdFbCtxData>();
-        let nidx = ptr::read_unaligned(fb.rri.cast::<u8>().add(RRI_NUM_INDICES_OFF).cast::<c_int>());
+        let base = opt_slice(fb.rri.cast::<u8>(), RRI_SIZE);
+        let nidx = ptr::read_unaligned(base[RRI_NUM_INDICES_OFF..].as_ptr().cast::<c_int>());
         if nidx > 0 {
             let list = sift_pg_sys::version::exec_insert_index_tuples_plain(fb.rri, fb.vs, fb.es);
             pg_sys::list_free(list);
@@ -367,10 +371,10 @@ pg_try! {
     };
     flush_indexes(in_ctx: *mut F2CdFbCtx) -> FlushIndexes => {
         let fb = &*in_ctx.cast::<F2CdFbCtxData>();
-        let base = fb.rri.cast::<u8>();
+        let base = opt_slice(fb.rri.cast::<u8>(), RRI_SIZE);
         FlushIndexes {
-            indexes: ptr::read_unaligned(base.add(RRI_INDEX_DESCS_OFF).cast::<*mut *mut sift_abi::HostRel>()),
-            count: ptr::read_unaligned(base.add(RRI_NUM_INDICES_OFF).cast::<c_int>()) as u32,
+            indexes: ptr::read_unaligned(base[RRI_INDEX_DESCS_OFF..].as_ptr().cast::<*mut *mut sift_abi::HostRel>()),
+            count: ptr::read_unaligned(base[RRI_NUM_INDICES_OFF..].as_ptr().cast::<c_int>()) as u32,
         }
     };
     flush_close(in_ctx: *mut F2CdFbCtx) => {
@@ -382,14 +386,6 @@ pg_try! {
 
 #[inline]
 pub fn cd_error(in_relation: *mut sift_abi::HostRel, in_kind: u32, in_msg: *const c_char) -> Result<(), SiftError> {
-    unsafe { cd_error_raw(in_relation, in_kind, in_msg) }
-}
-
-unsafe fn cd_error_raw(
-    in_relation: *mut sift_abi::HostRel,
-    in_kind: u32,
-    in_msg: *const c_char,
-) -> Result<(), SiftError> {
     let msg = unsafe { opt_c_str(in_msg) }.and_then(|c| c.to_str().ok()).unwrap_or("");
     let err = match in_kind {
         0 => SiftError::corrupt_index(msg.to_owned()),

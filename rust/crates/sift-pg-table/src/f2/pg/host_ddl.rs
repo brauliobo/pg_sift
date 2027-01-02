@@ -6,9 +6,12 @@ use super::host_exec::{attr_bare_bytes, attr_has_leaf};
 use crate::leaf::CSiftTblF2ExtraPrefix;
 use crate::types::CSiftF2Store;
 use core::ffi::{c_char, c_int};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftColShredAdapter;
 use sift_pg_base::abi::sift_types::CSiftCell;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::shred::jsonb_values::sift_col_shred_create_for;
 use sift_pg_col::shred::pg::sift_shred_array_elem_ok;
@@ -24,7 +27,7 @@ const COLDEF_TYPENAME_OFF: usize = 16;
 const COLDEF_RAW_DEFAULT_OFF: usize = 48;
 
 #[inline]
-unsafe fn relid_relam(relid: pg_sys::Oid) -> pg_sys::Oid {
+fn relid_relam(relid: pg_sys::Oid) -> pg_sys::Oid {
     unsafe {
         let rel = pg_sys::RelationIdGetRelation(relid);
         if rel.is_null() {
@@ -36,7 +39,7 @@ unsafe fn relid_relam(relid: pg_sys::Oid) -> pg_sys::Oid {
     }
 }
 
-unsafe fn f2_ddl_idx_exprs(idx: pg_sys::Relation, attnum: pg_sys::AttrNumber, bs: &mut *mut pg_sys::Bitmapset) {
+fn f2_ddl_idx_exprs(idx: pg_sys::Relation, attnum: pg_sys::AttrNumber, bs: &mut *mut pg_sys::Bitmapset) {
     unsafe {
         let mut isnull = false;
         let e =
@@ -49,7 +52,7 @@ unsafe fn f2_ddl_idx_exprs(idx: pg_sys::Relation, attnum: pg_sys::AttrNumber, bs
     }
 }
 
-unsafe fn f2_ddl_tc_rewrites(
+fn f2_ddl_tc_rewrites(
     rel: pg_sys::Relation,
     an: pg_sys::AttrNumber,
     uexpr: *mut pg_sys::Node,
@@ -120,9 +123,7 @@ pg_try! {
         let t2 = pg_sys::SearchSysCache1(pg_sys::SysCacheIdentifier::INDEXRELID, pg_sys::ObjectIdGetDatum(in_index));
         if !(*(*idx).rd_indam).amsummarizing && !crate::host::sift_am_oid_is_derived((*(*idx).rd_rel).relam) {
             let ind = &*(*idx).rd_index;
-            let keys = ind.indkey.values.as_ptr();
-            for i in 0..ind.indnatts.max(0) as usize {
-                let att = *keys.add(i);
+            for &att in opt_slice(ind.indkey.values.as_ptr(), ind.indnatts.max(0) as usize) {
                 if att != 0 {
                     hb = pg_sys::bms_add_member(hb, i32::from(att) - pg_sys::FirstLowInvalidHeapAttributeNumber);
                 }
@@ -187,29 +188,26 @@ pg_try! {
         }
     };
     alter_cmd(in_stmt: *mut AlterTableStmt, in_index: i32) -> AlterCmd => {
-        let cmds = (*in_stmt).cmds;
-        let ok = in_index < pg_sys::list_length(cmds);
-        if !ok {
-            AlterCmd::default()
-        } else {
-            let c = (*(*cmds).elements.add(in_index as usize)).ptr_value.cast::<u8>();
-            let subtype = ptr::read_unaligned(c.add(ALTER_CMD_SUBTYPE_OFF).cast::<c_int>());
-            let kind = match subtype {
-                pg_sys::AT_AddColumn => 1,
-                pg_sys::AT_DropNotNull => 2,
-                pg_sys::AT_DropColumn => 3,
-                pg_sys::AT_DropConstraint => 4,
-                pg_sys::AT_AlterColumnType => 5,
-                pg_sys::AT_SetTableSpace => 6,
-                pg_sys::AT_SetLogged => 7,
-                pg_sys::AT_SetUnLogged => 8,
-                pg_sys::AT_SetAccessMethod => 9,
-                _ => 0,
-            };
-            let name = ptr::read_unaligned(c.add(ALTER_CMD_NAME_OFF).cast::<*const c_char>());
-            let def = ptr::read_unaligned(c.add(ALTER_CMD_DEF_OFF).cast::<*mut sift_abi::PgNode>());
-            AlterCmd { ok: true, kind, name, def, default_am: pg_sys::default_table_access_method }
-        }
+        let Some(cmd) = PgListRef::<u8>::from_raw((*in_stmt).cmds).get(in_index as usize) else {
+            return AlterCmd::default();
+        };
+        let c = opt_slice(cmd.as_ptr(), ALTER_CMD_DEF_OFF + size_of::<*mut sift_abi::PgNode>());
+        let subtype = ptr::read_unaligned(c[ALTER_CMD_SUBTYPE_OFF..].as_ptr().cast::<c_int>());
+        let kind = match subtype {
+            pg_sys::AT_AddColumn => 1,
+            pg_sys::AT_DropNotNull => 2,
+            pg_sys::AT_DropColumn => 3,
+            pg_sys::AT_DropConstraint => 4,
+            pg_sys::AT_AlterColumnType => 5,
+            pg_sys::AT_SetTableSpace => 6,
+            pg_sys::AT_SetLogged => 7,
+            pg_sys::AT_SetUnLogged => 8,
+            pg_sys::AT_SetAccessMethod => 9,
+            _ => 0,
+        };
+        let name = ptr::read_unaligned(c[ALTER_CMD_NAME_OFF..].as_ptr().cast::<*const c_char>());
+        let def = ptr::read_unaligned(c[ALTER_CMD_DEF_OFF..].as_ptr().cast::<*mut sift_abi::PgNode>());
+        AlterCmd { ok: true, kind, name, def, default_am: pg_sys::default_table_access_method }
     };
     not_null_name(in_relation: *mut sift_abi::HostRel, in_column: *const c_char) -> *const c_char => {
         let rel: pg_sys::Relation = in_relation.cast();
@@ -222,8 +220,9 @@ pg_try! {
     ) -> AlterType => {
         let rel: pg_sys::Relation = in_relation.cast();
         let an = pg_sys::get_attnum((*(*rel).rd_rel).oid, in_column);
-        let type_name = ptr::read_unaligned(in_def.cast::<u8>().add(COLDEF_TYPENAME_OFF).cast::<*const pg_sys::TypeName>());
-        let raw_default = ptr::read_unaligned(in_def.cast::<u8>().add(COLDEF_RAW_DEFAULT_OFF).cast::<*mut pg_sys::Node>());
+        let def_b = opt_slice(in_def.cast::<u8>(), COLDEF_RAW_DEFAULT_OFF + size_of::<*mut pg_sys::Node>());
+        let type_name = ptr::read_unaligned(def_b[COLDEF_TYPENAME_OFF..].as_ptr().cast::<*const pg_sys::TypeName>());
+        let raw_default = ptr::read_unaligned(def_b[COLDEF_RAW_DEFAULT_OFF..].as_ptr().cast::<*mut pg_sys::Node>());
         let base = pg_sys::getBaseType(pg_sys::typenameTypeId(ptr::null_mut(), type_name));
         if an <= 0 {
             AlterType { base, attnum: an, ..AlterType::default() }
@@ -247,8 +246,9 @@ pg_try! {
     after_ddl(in_relation: *mut sift_abi::HostRel, in_stmt: *mut sift_abi::PgNode) -> AfterDdl => {
         let table = sift_pg_base::pg::externs::sift_tbl_is_table(in_relation);
         let tag = (*in_stmt.cast::<pg_sys::Node>()).type_;
+        let stmt_b = opt_slice(in_stmt.cast::<u8>(), ALTER_OBJ_SCHEMA_OBJTYPE_OFF + size_of::<c_int>());
         let schema = tag == pg_sys::T_AlterObjectSchemaStmt
-            && ptr::read_unaligned(in_stmt.cast::<u8>().add(ALTER_OBJ_SCHEMA_OBJTYPE_OFF).cast::<c_int>())
+            && ptr::read_unaligned(stmt_b[ALTER_OBJ_SCHEMA_OBJTYPE_OFF..].as_ptr().cast::<c_int>())
                 == pg_sys::OBJECT_TABLE.0 as c_int;
         let alter = tag == NodeTag::T_AlterTableStmt;
         AfterDdl { table, schema, alter }
@@ -271,7 +271,7 @@ pg_try! {
         let att = pg_sys::TupleDescAttr((*rel).rd_att, (in_number - 1) as usize);
         let flags = u64::from((*att).attisdropped)
             | (u64::from((*att).atthasmissing) << 1)
-            | (u64::from(attr_has_leaf(att)) << 2)
+            | (u64::from(attr_has_leaf(&*att)) << 2)
             | (u64::from((*att).atttypid == pg_sys::JSONBOID || sift_shred_array_elem_ok(pg_sys::get_element_type((*att).atttypid))) << 3)
             | ((crate::host::sift_f2_kind_of_attribute(att.cast()) as u32 as u64) << 8);
         DefAttr { flags, name: (*att).attname.data.as_ptr() }
@@ -360,14 +360,7 @@ pub fn test_open(in_oid: u32, in_mode: i32, in_require: bool) -> Result<*mut sif
 
 #[inline]
 pub fn upgrade_rewrite(in_relation: *mut sift_abi::HostRel, in_oid: u32, in_oldest: u32) -> Result<f64, SiftError> {
-    unsafe { upgrade_rewrite_raw(in_relation, in_oid, in_oldest) }
-}
-
-unsafe fn upgrade_rewrite_raw(
-    in_relation: *mut sift_abi::HostRel,
-    in_oid: u32,
-    in_oldest: u32,
-) -> Result<f64, SiftError> {
+    // SAFETY: `in_relation` is exclusively locked for the duration of the heap swap.
     unsafe {
         let rel: pg_sys::Relation = in_relation.cast();
         let pers = (*(*rel).rd_rel).relpersistence;

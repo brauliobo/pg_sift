@@ -211,31 +211,34 @@ fn write_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus 
 
 #[inline]
 pub fn sift_tgv_two_state_tail(st: *mut PgCustomScanState) -> *mut u8 {
-    unsafe { st.cast::<u8>().add(size_of::<CustomScanState>()) }
+    let hdr = size_of::<CustomScanState>();
+    // SAFETY: `st` allocates `CustomScanState` followed immediately by `CTwoStateTail`.
+    unsafe { opt_slice_mut(st.cast::<u8>(), hdr + size_of::<CTwoStateTail>())[hdr..].as_mut_ptr() }
 }
 
 #[inline]
-unsafe fn two_state_tail<'a>(st: *mut TwoState) -> &'a mut CTwoStateTail {
+fn two_state_tail<'a>(st: *mut TwoState) -> &'a mut CTwoStateTail {
+    // SAFETY: `st` is an initialized `TwoState` whose tail is `CTwoStateTail`.
     unsafe { &mut *sift_tgv_two_state_tail(st.cast()).cast::<CTwoStateTail>() }
 }
 
 #[inline]
-unsafe fn list_len(l: *const pg::List) -> usize {
+fn list_len(l: *const pg::List) -> usize {
     if l.is_null() { 0 } else { unsafe { sift_pg_sys::pg_list_len(l.cast()).max(0) as usize } }
 }
 
 #[inline]
-unsafe fn list_nth_ptr<T>(l: *const pg::List, i: usize) -> *mut T {
+fn list_nth_ptr<T>(l: *const pg::List, i: usize) -> *mut T {
     unsafe { sift_pg_base::pg::list_nth::<T>(l.cast(), i).unwrap_or(ptr::null_mut()) }
 }
 
 #[inline]
-unsafe fn list_nth_int(l: *const pg::List, i: usize) -> c_int {
+fn list_nth_int(l: *const pg::List, i: usize) -> c_int {
     unsafe { sift_pg_base::pg::list_nth_int(l.cast(), i).unwrap_or(0) }
 }
 
 #[inline]
-unsafe fn exec_get_result_type(ps: *mut PlanState) -> pg::TupleDesc {
+fn exec_get_result_type(ps: *mut PlanState) -> pg::TupleDesc {
     unsafe { (*ps).ps_ResultTupleDesc }
 }
 
@@ -280,7 +283,7 @@ unsafe extern "C-unwind" fn tgv_remap_params_m(n: *mut Node, cx: *mut c_void) ->
     }
 }
 
-unsafe fn tgv_same_pe(a: *const Node, ra: u32, b: *const Node, rb: u32, pmap: Option<&TgvParamMap>) -> bool {
+fn tgv_same_pe(a: *const Node, ra: u32, b: *const Node, rb: u32, pmap: Option<&TgvParamMap>) -> bool {
     unsafe {
         if a == b {
             return true;
@@ -302,12 +305,7 @@ unsafe fn tgv_same_pe(a: *const Node, ra: u32, b: *const Node, rb: u32, pmap: Op
     }
 }
 
-unsafe fn tgv_same_dim_plan_ex(
-    es: *mut pg::EState,
-    a: *const Plan,
-    b: *const Plan,
-    pmap: Option<&TgvParamMap>,
-) -> bool {
+fn tgv_same_dim_plan_ex(es: *mut pg::EState, a: *const Plan, b: *const Plan, pmap: Option<&TgvParamMap>) -> bool {
     unsafe {
         if a == b {
             return true;
@@ -485,7 +483,7 @@ unsafe extern "C-unwind" fn tgv_remap_elem_m(n: *mut Node, cx: *mut c_void) -> *
     }
 }
 
-unsafe fn tgv_pair_key_eq(
+fn tgv_pair_key_eq(
     s0: &CSiftAggSpec,
     s1: &CSiftAggSpec,
     p0: &CSiftTwoExtPlan,
@@ -547,35 +545,27 @@ pub(crate) fn sift_two_pg_project(
             pg_try_call(|| {
                 let css = &mut *arg1.cast::<CustomScanState>();
                 let is = css.ss.ss_ScanTupleSlot;
-                ((*(*is).tts_ops).clear.unwrap_unchecked())(is);
+                if let Some(clear) = (*(*is).tts_ops).clear {
+                    clear(is);
+                }
                 let ok = crate::host::sift_agg_group_next(arg0.cast(), (*is).tts_values, (*is).tts_isnull);
                 *flag0 = ok;
                 if ok {
                     let mut mid = pg::ExecStoreVirtualTuple(is);
-                    if !css.ss.ps.ps_ProjInfo.is_null() {
-                        pge::MemoryContextReset((*css.ss.ps.ps_ExprContext).ecxt_per_tuple_memory.cast());
-                        (*css.ss.ps.ps_ExprContext).ecxt_scantuple = mid;
-                        let pi = &*css.ss.ps.ps_ProjInfo;
-                        let mut isnull = false;
-                        (pi.pi_state.evalfunc.unwrap_unchecked())(
-                            (&raw const pi.pi_state).cast_mut(),
-                            pi.pi_exprContext,
-                            &raw mut isnull,
-                        );
-                        mid = pi.pi_state.resultslot;
-                    }
-                    if !arg2.is_null() && !(*arg2).ss.ps.ps_ProjInfo.is_null() {
-                        let sub = &mut *arg2;
-                        pge::MemoryContextReset((*sub.ss.ps.ps_ExprContext).ecxt_per_tuple_memory.cast());
-                        (*sub.ss.ps.ps_ExprContext).ecxt_scantuple = mid;
-                        let pi = &*sub.ss.ps.ps_ProjInfo;
-                        let mut isnull = false;
-                        (pi.pi_state.evalfunc.unwrap_unchecked())(
-                            (&raw const pi.pi_state).cast_mut(),
-                            pi.pi_exprContext,
-                            &raw mut isnull,
-                        );
-                        mid = pi.pi_state.resultslot;
+                    for proj_ps in [
+                        (!css.ss.ps.ps_ProjInfo.is_null()).then_some(&mut css.ss.ps),
+                        arg2.as_mut().filter(|s| !s.ss.ps.ps_ProjInfo.is_null()).map(|s| &mut s.ss.ps),
+                    ] {
+                        if let Some(ps) = proj_ps {
+                            pge::MemoryContextReset((*ps.ps_ExprContext).ecxt_per_tuple_memory.cast());
+                            (*ps.ps_ExprContext).ecxt_scantuple = mid;
+                            let pi = &*ps.ps_ProjInfo;
+                            if let Some(eval) = pi.pi_state.evalfunc {
+                                let mut isnull = false;
+                                eval((&raw const pi.pi_state).cast_mut(), pi.pi_exprContext, &raw mut isnull);
+                                mid = pi.pi_state.resultslot;
+                            }
+                        }
                     }
                     *arg3 = mid.cast();
                 }
@@ -637,9 +627,14 @@ pub(crate) fn sift_two_pg_qual(
                 pge::MemoryContextReset((*ectx).ecxt_per_tuple_memory.cast());
                 (*ectx).ecxt_scantuple = arg2.cast();
                 (*ectx).ecxt_outertuple = arg3.cast();
-                let mut isnull = false;
-                let res = ((*arg0).evalfunc.unwrap_unchecked())(arg0, ectx, &raw mut isnull);
-                *flag0 = !isnull && res != 0;
+                *flag0 = match (*arg0).evalfunc {
+                    Some(eval) => {
+                        let mut isnull = false;
+                        let res = eval(arg0, ectx, &raw mut isnull);
+                        !isnull && res != 0
+                    }
+                    None => false,
+                };
             })
         },
         err,
@@ -671,7 +666,7 @@ pub(crate) fn sift_two_pg_next(
     write_status(
         unsafe {
             pg_try_call(|| {
-                let slot = ((*arg0).ExecProcNode.unwrap_unchecked())(arg0);
+                let slot = (*arg0).ExecProcNode.map_or(ptr::null_mut(), |f| f(arg0));
                 *arg1 = slot.cast();
                 *flag0 = !slot.is_null() && ((*slot).tts_flags & 2) == 0;
             })
@@ -754,30 +749,31 @@ pub(crate) fn sift_two_pg_pair_source(
             let ra = (*a.spec).route.cast::<CSiftAggScopeRoute>();
             let rb = (*b.spec).route.cast::<CSiftAggScopeRoute>();
             let mut sk_eq = sa.nkeys == sb.nkeys;
-            for i in 0..sa.nkeys.max(0) as usize {
-                if !sk_eq {
-                    break;
-                }
-                let ka = &*sa.keys.add(i);
-                let kb = &*sb.keys.add(i);
-                if ka.sk_flags != kb.sk_flags
-                    || ka.sk_attno != kb.sk_attno
-                    || ka.sk_strategy != kb.sk_strategy
-                    || ka.sk_subtype != kb.sk_subtype
-                    || ka.sk_collation != kb.sk_collation
-                    || ka.sk_func.fn_oid != kb.sk_func.fn_oid
-                {
-                    sk_eq = false;
-                } else if (ka.sk_flags & SK_ISNULL) == 0 {
-                    if (ka.sk_flags & SK_SEARCHARRAY) != 0 {
-                        sk_eq = pg::datumIsEqual(ka.sk_argument, kb.sk_argument, false, -1);
-                    } else if ka.sk_subtype != pg::InvalidOid {
-                        let mut tl: i16 = 0;
-                        let mut bv = false;
-                        pg::get_typlenbyval(ka.sk_subtype, &raw mut tl, &raw mut bv);
-                        sk_eq = pg::datumIsEqual(ka.sk_argument, kb.sk_argument, bv, c_int::from(tl));
-                    } else {
-                        sk_eq = ka.sk_argument == kb.sk_argument;
+            if sk_eq {
+                let n = sa.nkeys.max(0) as usize;
+                for (ka, kb) in opt_slice(sa.keys, n).iter().zip(opt_slice(sb.keys, n)) {
+                    if ka.sk_flags != kb.sk_flags
+                        || ka.sk_attno != kb.sk_attno
+                        || ka.sk_strategy != kb.sk_strategy
+                        || ka.sk_subtype != kb.sk_subtype
+                        || ka.sk_collation != kb.sk_collation
+                        || ka.sk_func.fn_oid != kb.sk_func.fn_oid
+                    {
+                        sk_eq = false;
+                        break;
+                    } else if (ka.sk_flags & SK_ISNULL) == 0 {
+                        sk_eq = if (ka.sk_flags & SK_SEARCHARRAY) != 0 {
+                            pg::datumIsEqual(ka.sk_argument, kb.sk_argument, false, -1)
+                        } else if ka.sk_subtype != pg::InvalidOid {
+                            let (mut tl, mut bv) = (0i16, false);
+                            pg::get_typlenbyval(ka.sk_subtype, &raw mut tl, &raw mut bv);
+                            pg::datumIsEqual(ka.sk_argument, kb.sk_argument, bv, c_int::from(tl))
+                        } else {
+                            ka.sk_argument == kb.sk_argument
+                        };
+                        if !sk_eq {
+                            break;
+                        }
                     }
                 }
             }
@@ -1014,18 +1010,13 @@ pub(crate) fn sift_two_pg_bind(
                 let css = &*arg3.cast::<CustomScanState>();
                 let ist = agg_state_tail(arg3.cast());
                 let pl = &mut *(value0 as usize as *mut CSiftTwoExtPlan);
-                let mut ok = true;
-                for k in 0..ist.nsources.max(0) as usize {
-                    if !ok {
-                        break;
-                    }
-                    let src = &*ist.sources.add(k);
-                    ok = !src.ops.is_null()
+                let mut ok = opt_slice(ist.sources, ist.nsources.max(0) as usize).iter().all(|src| {
+                    !src.ops.is_null()
                         && !(*src.ops).jsonb.is_null()
                         && !(*(*src.ops).jsonb).unnest_two_level.is_null()
                         && !(*(*src.ops).jsonb).two_lookup_distinct_ok.is_null()
-                        && !(*(*src.ops).jsonb).two_gran_set_new.is_null();
-                }
+                        && !(*(*src.ops).jsonb).two_gran_set_new.is_null()
+                });
                 if ok {
                     let sub_tlist =
                         if arg2.is_null() { ptr::null() } else { (*(*arg2).ss.ps.plan).targetlist.cast::<PgList>() };
@@ -1064,12 +1055,13 @@ pub(crate) fn sift_two_pg_bind(
                         );
                     }
                     let idx = index1 as usize;
-                    if pl.njexpr > 0 && (*st_p.jexpr_cache.add(idx)).is_null() {
+                    let cache = &mut opt_slice_mut(st_p.jexpr_cache, idx + 1)[idx];
+                    if pl.njexpr > 0 && cache.is_null() {
                         let bytes = (pl.njexpr as usize) * size_of::<*mut c_void>();
-                        let mem = pgs::MemoryContextAllocZero((*arg1.cast::<pg::EState>()).es_query_cxt.cast(), bytes);
-                        *st_p.jexpr_cache.add(idx) = mem.cast();
+                        *cache =
+                            pgs::MemoryContextAllocZero((*arg1.cast::<pg::EState>()).es_query_cxt.cast(), bytes).cast();
                     }
-                    pl.jexpr_cache = *st_p.jexpr_cache.add(idx);
+                    pl.jexpr_cache = *cache;
                 }
                 *flag0 = ok;
             })
@@ -1091,9 +1083,8 @@ pub(crate) fn sift_two_pg_key(
     value1: *mut u64,
 ) -> SiftStatus {
     unsafe {
-        let plans = arg0.cast::<CSiftTwoExtPlan>();
-        let p0 = &*plans.add(index1 as usize);
-        let p1 = &*plans.add(index2 as usize);
+        let plans = opt_slice(arg0.cast::<CSiftTwoExtPlan>(), (index1.max(index2) + 1) as usize);
+        let (p0, p1) = (&plans[index1 as usize], &plans[index2 as usize]);
         let k0 = &p0.keys[index3 as usize];
         let k1 = &p1.keys[index3 as usize];
         *value0 = u64::from(k0.kind);
@@ -1426,13 +1417,14 @@ pub(crate) fn sift_two_pg_begin(
                 if !dp.is_null() {
                     let post = pg::copyObjectImpl(list_nth_ptr::<c_void>(dp, 1)).cast::<Node>();
                     st_p.dim_kind = pg::palloc((st_p.ndims.max(0) as usize) * size_of::<c_int>()).cast();
-                    for i in 0..list_len(st_p.dims.cast()) {
+                    let dim_kinds = opt_slice_mut(st_p.dim_kind, st_p.ndims.max(0) as usize);
+                    for (i, dk) in dim_kinds.iter_mut().enumerate().take(list_len(st_p.dims.cast())) {
                         let dm = list_nth_ptr::<pg::List>(st_p.dims.cast(), i);
                         pg::fix_opfuncids(list_nth_ptr::<Node>(dm, 1));
                         pg::fix_opfuncids(list_nth_ptr::<Node>(dm, 2));
                         let dm3 = list_nth_ptr::<pg::List>(dm, 3);
                         pg::fix_opfuncids(list_nth_ptr::<Node>(dm3, 3));
-                        *st_p.dim_kind.add(i) = (*list_nth_ptr::<pg::Integer>(dm, 0)).ival;
+                        *dk = (*list_nth_ptr::<pg::Integer>(dm, 0)).ival;
                     }
                     pg::fix_opfuncids(post);
                     st_p.post = pg::ExecInitQual(post.cast(), ptr::null_mut()).cast();

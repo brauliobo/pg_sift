@@ -12,6 +12,7 @@ use core::ptr;
 use sift_abi::handles::{SiftAggGroup, SiftAggVet, SiftBatchSel, SiftFusedDistinct, SiftVec};
 use sift_abi::{HostMemCtx, HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{externs as pge, pg_try_call};
 use sift_pg_sys::pg;
@@ -109,21 +110,25 @@ pub(crate) fn sift_pg_rw_fifo(
                     let sl = sl_ref.as_ptr().cast::<pg::TupleTableSlot>();
                     let d = (*sl).tts_tupleDescriptor;
                     let natts = sift_pg_sys::pg_tupdesc_natts(d.cast()).max(0) as usize;
-                    if i32::from((*sl).tts_nvalid) < natts as i32 {
-                        ((*(*sl).tts_ops).getsomeattrs.unwrap_unchecked())(sl, natts as c_int);
+                    if i32::from((*sl).tts_nvalid) < natts as i32
+                        && let Some(get) = (*(*sl).tts_ops).getsomeattrs
+                    {
+                        get(sl, natts as c_int);
                     }
-                    let out_vals = ptr2.cast::<usize>();
-                    let out_nulls = ptr3.cast::<bool>();
+                    let (src_vals, src_nulls) =
+                        (opt_slice((*sl).tts_values, natts), opt_slice((*sl).tts_isnull, natts));
+                    let (out_vals, out_nulls) =
+                        (opt_slice_mut(ptr2.cast::<usize>(), natts), opt_slice_mut(ptr3.cast::<bool>(), natts));
                     for c in 0..natts {
-                        let isnull = *(*sl).tts_isnull.add(c);
-                        *out_nulls.add(c) = isnull;
-                        *out_vals.add(c) = if isnull {
+                        let isnull = src_nulls[c];
+                        out_nulls[c] = isnull;
+                        out_vals[c] = if isnull {
                             0
                         } else {
                             let att = sift_pg_sys::pg_tupdesc_full_attr(d.cast(), c);
                             let byval = sift_pg_sys::pg_att_byval(att);
                             let len = i32::from(sift_pg_sys::pg_att_len(att));
-                            pg::datumCopy(*(*sl).tts_values.add(c), byval, len)
+                            pg::datumCopy(src_vals[c], byval, len)
                         };
                     }
                 }

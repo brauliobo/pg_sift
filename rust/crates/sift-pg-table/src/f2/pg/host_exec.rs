@@ -13,7 +13,8 @@ use core::ptr;
 use sift_abi::handles::{SiftColPred, SiftPartDict};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::abi::sift_types::{CSiftCell, SiftGranuleDict};
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgOidList;
 use sift_pg_col::gran::chunk_api::{sift_granule_str_codes, sift_part_dict_load};
 use sift_pg_col::gran::tramps::sift_dict_pred_prepare;
 use sift_pg_col::host::types::part::CPartDict;
@@ -23,8 +24,6 @@ use sift_pg_sys::pg::{self as pg_sys, ExprState, SampleScanState, TableScanDescD
 const TBL_AM_TABLE: i32 = 3;
 const TBL_BUF_LOCK_SHARE: i32 = 1;
 const TBL_DICT_KIND_STR: i32 = 0;
-const TSM_NEXT_BLOCK_OFF: usize = 48;
-const TSM_NEXT_TUPLE_OFF: usize = 56;
 const TRIG_INS_BEF_OFF: usize = 12;
 const TRIG_INS_AFT_OFF: usize = 13;
 const TRIG_INS_INST_OFF: usize = 14;
@@ -33,8 +32,9 @@ use super::catalog::sift_tbl_ops;
 use crate::leaf::dispatch::sift_f2_slot_ops;
 
 #[inline]
-pub(super) unsafe fn attr_has_leaf(att: *const pg_sys::FormData_pg_attribute) -> bool {
-    unsafe { !(*att).attisdropped && !sift_pg_sys::version::attr_is_virtual(att) }
+pub(super) fn attr_has_leaf(att: &pg_sys::FormData_pg_attribute) -> bool {
+    // SAFETY: `att` borrows a live `FormData_pg_attribute`.
+    !att.attisdropped && !unsafe { sift_pg_sys::version::attr_is_virtual(att) }
 }
 
 #[inline]
@@ -260,20 +260,16 @@ pg_try! {
         (*in_state).tups_inserted += in_inserted as f64;
     };
     sample_next_block(in_state: *mut SampleScanState, in_block: u32) -> SampleNextBlock => {
-        let t = (*in_state).tsmroutine.cast::<u8>();
-        let f: Option<unsafe extern "C-unwind" fn(*mut SampleScanState, u32) -> u32> =
-            ptr::read_unaligned(t.add(TSM_NEXT_BLOCK_OFF).cast());
-        if let Some(cb) = f {
-            SampleNextBlock { ok: true, block: cb(in_state, in_block) }
-        } else {
-            SampleNextBlock { ok: false, block: pg_sys::InvalidBlockNumber }
+        match (*(*in_state).tsmroutine.cast::<pg_sys::TsmRoutinePrefix>()).next_sample_block {
+            Some(cb) => SampleNextBlock { ok: true, block: cb(in_state, in_block) },
+            None => SampleNextBlock { ok: false, block: pg_sys::InvalidBlockNumber },
         }
     };
     sample_next_tuple(in_state: *mut SampleScanState, in_block: u32, in_max: u16) -> u16 => {
-        let t = (*in_state).tsmroutine.cast::<u8>();
-        let f: Option<unsafe extern "C-unwind" fn(*mut SampleScanState, u32, u16) -> u16> =
-            ptr::read_unaligned(t.add(TSM_NEXT_TUPLE_OFF).cast());
-        if let Some(cb) = f { cb(in_state, in_block, in_max) } else { 0 }
+        match (*(*in_state).tsmroutine.cast::<pg_sys::TsmRoutinePrefix>()).next_sample_tuple {
+            Some(cb) => cb(in_state, in_block, in_max),
+            None => 0,
+        }
     };
     bitmap_page(in_scan: *mut TableScanDescData, in_offsets: *mut u16) -> BitmapPage => {
         if let Some((block, lossy, recheck, count)) = sift_pg_sys::version::tbm_next_page(in_scan, in_offsets) {
@@ -286,7 +282,7 @@ pg_try! {
         let rel: pg_sys::Relation = in_relation.cast();
         let at = pg_sys::TupleDescAttr((*rel).rd_att, (in_number - 1) as usize);
         let mut sc = 0u8;
-        let flags = u64::from(attr_has_leaf(at))
+        let flags = u64::from(attr_has_leaf(&*at))
             | (u64::from(crate::host::sift_f2_attr_num64(at.cast(), &mut sc)) << 1)
             | (u64::from(attr_bare_bytes(at)) << 2)
             | (u64::from(!(*at).attbyval && (*at).attlen == -1) << 3)
@@ -296,12 +292,11 @@ pg_try! {
     };
     index_oids(in_relation: *mut sift_abi::HostRel, out_oids: *mut u32, in_capacity: u32) -> u32 => {
         let ix = pg_sys::RelationGetIndexList(in_relation.cast());
-        let len = pg_sys::list_length(ix).max(0) as usize;
-        let cap = len.min(in_capacity as usize);
-        if cap > 0 && !out_oids.is_null() {
-            let dst = opt_slice_mut(out_oids, cap);
-            for (i, slot) in dst.iter_mut().enumerate() {
-                *slot = (*(*ix).elements.add(i)).oid_value;
+        let oids = PgOidList::from_raw(ix);
+        let len = oids.len();
+        if !out_oids.is_null() {
+            for (slot, oid) in opt_slice_mut(out_oids, len.min(in_capacity as usize)).iter_mut().zip(oids) {
+                *slot = oid;
             }
         }
         pg_sys::list_free(ix);
@@ -310,8 +305,8 @@ pg_try! {
     insert_triggers(in_relation: *mut sift_abi::HostRel) -> bool => {
         let rel: pg_sys::Relation = in_relation.cast();
         !rel.is_null() && !(*rel).trigdesc.is_null() && {
-            let td = (*rel).trigdesc.cast::<u8>();
-            *td.add(TRIG_INS_BEF_OFF) != 0 || *td.add(TRIG_INS_AFT_OFF) != 0 || *td.add(TRIG_INS_INST_OFF) != 0
+            let td = opt_slice((*rel).trigdesc.cast::<u8>(), TRIG_INS_INST_OFF + 1);
+            td[TRIG_INS_BEF_OFF] != 0 || td[TRIG_INS_AFT_OFF] != 0 || td[TRIG_INS_INST_OFF] != 0
         }
     };
     lease_vblock(
