@@ -43,13 +43,10 @@ pub use crate::plan::consts::{
 use crate::plan::host::invoke::live;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::agg::{
-    SAGG_AVG_DISTINCT, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
-    SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT,
+    SAGG_AVG_DISTINCT, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS,
+    SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT,
 };
-use sift_abi::pg::{
-    BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID, TIMESTAMPOID,
-    TIMESTAMPTZOID, VARCHAROID,
-};
+use sift_abi::pg::{JSONBOID, NUMERICOID, TIMESTAMPTZOID, VARCHAROID};
 use sift_abi::{HostIndexOptInfo, HostRelOptInfo, PgList, PgNode};
 pub use sift_agg_vexpr::ast::F_COUNT_STAR;
 use sift_pg_agg_abi::agg::{
@@ -227,17 +224,7 @@ pub use crate::abi::sift_types::CSiftAggKey;
 pub use crate::plan::abi::scope::{
     CSiftScopeLayout, CSiftScopeLayoutDim, CSiftScopeLayoutListCube, CSiftScopeLayoutRollup,
 };
-#[inline]
-pub fn agg_class(typid: u32) -> u32 {
-    match typid {
-        INT2OID | INT4OID | DATEOID => SAGG_C_I32,
-        INT8OID | TIMESTAMPOID | TIMESTAMPTZOID | NUMERICOID => SAGG_C_I64,
-        FLOAT4OID | FLOAT8OID => SAGG_C_F64,
-        BOOLOID => SAGG_C_BOOL,
-        TEXTOID | VARCHAROID => SAGG_C_TEXT,
-        _ => SAGG_C_NONE,
-    }
-}
+pub use sift_pg_agg_exec::common::agg_class_of_oid as agg_class;
 #[inline]
 pub fn agg_col_class(c: &CSiftAggCol) -> u32 {
     if c.scale == SIFT_AGG_SCALE_DATUM || c.typid == JSONBOID { SAGG_C_DATUM } else { agg_class(c.typid) }

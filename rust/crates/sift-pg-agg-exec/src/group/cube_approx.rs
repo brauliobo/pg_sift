@@ -9,13 +9,10 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::acc::Acc;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64,
-    SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_GROUPING, SAGG_MAX,
-    SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT,
+    SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_GROUPING, SAGG_MAX, SAGG_MIN,
+    SAGG_SUM, SAGG_SUM_DISTINCT,
 };
-use sift_abi::pg::{
-    BOOLOID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID,
-    TIMESTAMPTZOID, UUIDOID, VARCHAROID,
-};
+use sift_abi::pg::{BYTEAOID, FLOAT8OID, NUMERICOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID};
 use sift_agg_vexpr::agg_root::{linear_fits_type, linear_transform_sum};
 use sift_agg_vexpr::approx::approx_i64_uses_i32_hash;
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
@@ -46,17 +43,7 @@ pub unsafe extern "C" fn sift_stats_index_advice(rel: u32, slug: *const c_char, 
         crate::host::sift_rs_stats_index_advice(rel, slug, units, ddl);
     }
 }
-#[inline]
-const fn agg_class(typid: u32) -> u32 {
-    match typid {
-        INT2OID | INT4OID | DATEOID => SAGG_C_I32,
-        INT8OID | TIMESTAMPOID | TIMESTAMPTZOID | NUMERICOID => SAGG_C_I64,
-        FLOAT4OID | FLOAT8OID => SAGG_C_F64,
-        BOOLOID => SAGG_C_BOOL,
-        TEXTOID | VARCHAROID => SAGG_C_TEXT,
-        _ => SAGG_C_NONE,
-    }
-}
+use crate::common::agg_class_of_oid as agg_class;
 #[inline]
 const fn agg_kind_base(kind: u32) -> u32 {
     match kind {

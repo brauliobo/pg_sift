@@ -60,18 +60,14 @@ fn read_sec_bytes(
     };
     row_op(2, &mut io)
 }
-pub fn row_pack_read_block_rs<'cx>(
-    cx: McxtRef<'cx>,
+unsafe fn read_row_pack_head<'a>(
     rel: &sift_abi::HostRel,
     part: &sift_abi::handles::SiftPart,
-    blk: u32,
-) -> Result<PgSlice<'cx, u8>, SiftError> {
+) -> Result<(u64, i32, &'a crate::types::CSecDirEntry, crate::row::pack::SiftRowPackHdrC), SiftError> {
     unsafe {
         let mut sec_io = CRowOp { p0: ptr::from_ref(part).cast_mut().cast(), ..Default::default() };
         row_op(1, &mut sec_io)?;
-
         let sec_len = sec_io.u64_0;
-        let ncols = sec_io.i0;
         let hdr_sz = size_of::<SiftRowPackHdrC>();
         if sec_len < hdr_sz as u64 {
             return Err(SiftError::corrupt_data("sift: a row pack is shorter than its header"));
@@ -80,6 +76,18 @@ pub fn row_pack_read_block_rs<'cx>(
         let mut hdr = crate::row::pack::SiftRowPackHdrC::default();
         let hdr_bytes = sift_pg_base::guard::opt_slice_mut((&raw mut hdr).cast::<u8>(), hdr_sz);
         read_sec_bytes(rel, part, se, 0, hdr_bytes)?;
+        Ok((sec_len, sec_io.i0, se, hdr))
+    }
+}
+pub fn row_pack_read_block_rs<'cx>(
+    cx: McxtRef<'cx>,
+    rel: &sift_abi::HostRel,
+    part: &sift_abi::handles::SiftPart,
+    blk: u32,
+) -> Result<PgSlice<'cx, u8>, SiftError> {
+    unsafe {
+        let (sec_len, ncols, se, hdr) = read_row_pack_head(rel, part)?;
+        let hdr_sz = size_of::<SiftRowPackHdrC>();
         let v2 = hdr.version == SIFT_ROW_PACK_VER;
         let meta_len = hdr_sz + (ncols.max(0) as usize) * size_of::<SiftRowPackColC>();
         let head_len = meta_len + if v2 { size_of::<u32>() } else { 0 };
@@ -120,17 +128,7 @@ pub fn row_pack_check_rs(
     nrows: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut sec_io = CRowOp { p0: ptr::from_ref(part).cast_mut().cast(), ..Default::default() };
-        row_op(1, &mut sec_io)?;
-        let sec_len = sec_io.u64_0;
-        let hdr_sz = size_of::<SiftRowPackHdrC>();
-        if sec_len < hdr_sz as u64 {
-            return Err(SiftError::corrupt_data("sift: a row pack is shorter than its header"));
-        }
-        let se = &*sec_io.p1.cast::<crate::types::CSecDirEntry>();
-        let mut hdr = crate::row::pack::SiftRowPackHdrC::default();
-        let hdr_bytes = sift_pg_base::guard::opt_slice_mut((&raw mut hdr).cast::<u8>(), hdr_sz);
-        read_sec_bytes(rel, part, se, 0, hdr_bytes)?;
+        let (_, _, _, hdr) = read_row_pack_head(rel, part)?;
         let expect_blks = nrows.div_ceil(SIFT_ROW_PACK_ROWS as u64);
         if u64::from(hdr.nrows) != nrows || u64::from(hdr.nblocks) != expect_blks {
             return Err(SiftError::corrupt_data(format!(

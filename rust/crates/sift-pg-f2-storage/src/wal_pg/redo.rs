@@ -318,22 +318,7 @@ unsafe extern "C" fn wide_blk_drop(entry: *mut c_void) {
 }
 
 fn wide_lru_ptr() -> *mut SiftCacheLru {
-    WIDE_BLK_LRU.with(|lru| {
-        WIDE_BLK_KIND.with(|kind| unsafe {
-            let lru_p = lru.get();
-            if (*lru_p).kind.is_null() {
-                let (kind_p, root) = (kind.get(), &crate::host::bindings().root);
-                ((*kind_p).oldest, (*kind_p).evict_one, (*kind_p).evict_all, (*kind_p).ctx) = (
-                    Some(root.sift_cache_lru_oldest),
-                    Some(root.sift_cache_lru_evict),
-                    Some(root.sift_cache_lru_clear),
-                    lru_p.cast(),
-                );
-                (*lru_p).kind = kind_p.cast();
-            }
-            lru_p
-        })
-    })
+    WIDE_BLK_LRU.with(|lru| WIDE_BLK_KIND.with(|kind| unsafe { super::init_lru_kind(lru, kind) }))
 }
 
 pub(crate) unsafe fn sift_cf2_rt_wide_lru_op(

@@ -444,6 +444,20 @@ pub(super) fn btree_feed_next_cb(f: &mut BtFeed, page: &mut [core::mem::MaybeUni
     page[0].write(n as u16);
     Ok(blk)
 }
+fn check_unit_limit(r: &BtRange, unit_base: u32) -> Result<(), SiftError> {
+    if r.unit_limit > 0 && unit_base > r.unit_limit {
+        return pg_error(
+            ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+            &format!(
+                "sift_col build: a range of the btree needs more units than the {} reserved for it",
+                r.unit_limit.wrapping_sub(r.unit_base)
+            ),
+            None,
+            Some("Drop the btree and build again: the key ranges number their units themselves."),
+        );
+    }
+    Ok(())
+}
 pub(crate) fn colb_btree_scan(
     b: &mut ColBuild<'_>,
     heap: &HostRel,
@@ -584,17 +598,7 @@ pub(crate) fn colb_btree_scan(
                         let _ = pg::read_stream_end(true, false, buf, None, None);
                     }
                     if let Some(r) = rg {
-                        if r.unit_limit > 0 && b.unit_base > r.unit_limit {
-                            return pg_error(
-                                ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-                                &format!(
-                                    "sift_col build: a range of the btree needs more units than the {} reserved for it",
-                                    r.unit_limit.wrapping_sub(r.unit_base)
-                                ),
-                                None,
-                                Some("Drop the btree and build again: the key ranges number their units themselves."),
-                            );
-                        }
+                        check_unit_limit(r, b.unit_base)?;
                     }
                     pg::scan_check_for_interrupts()?;
                 }
@@ -622,18 +626,7 @@ pub(crate) fn colb_btree_scan(
                 }
                 (*b.batch.as_ptr()).keyed = true;
                 (*b.batch.as_ptr()).unsorted = true;
-                if r.unit_limit > 0 && b.unit_base > r.unit_limit {
-                    return pg_error(
-                        ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-                        &format!(
-                            "sift_col build: a range of the btree needs more units than the {} reserved for it",
-                            r.unit_limit.wrapping_sub(r.unit_base)
-                        ),
-                        None,
-                        Some("Drop the btree and build again: the key ranges number their units themselves."),
-                    )
-                    .map(|()| 0.0);
-                }
+                check_unit_limit(r, b.unit_base)?;
             }
             #[cfg(feature = "testing")]
             {

@@ -101,6 +101,42 @@ pub fn init_parallel(tblparallel: &mut SiftTblParallel, in_relation: &sift_abi::
     }
 }
 
+#[inline]
+#[allow(clippy::too_many_arguments)]
+unsafe fn validate_tuple_at(
+    in_relation: *mut sift_abi::HostRel,
+    in_relation2: *mut sift_abi::HostRel,
+    in_info: *mut sift_abi::PgIndexInfo,
+    estate: *mut sift_abi::PgExecutorState,
+    exprcontext: *mut sift_abi::PgExprContext,
+    in_slot: *mut sift_abi::HostSlot,
+    validateindexstate: *mut ValidateIndexState,
+    tid: &mut pg::ItemPointerData,
+) {
+    unsafe {
+        let info = in_info.cast::<IndexInfo>();
+        let ctx = exprcontext.cast::<pg::ExprContext>();
+        pg::MemoryContextReset((*ctx).ecxt_per_tuple_memory);
+        if (*info).ii_PredicateState.is_null() || pg::ExecQual((*info).ii_PredicateState, ctx) {
+            let mut values = [0usize; INDEX_MAX_KEYS as usize];
+            let mut nulls = [false; INDEX_MAX_KEYS as usize];
+            pg::FormIndexDatum(info, in_slot.cast(), estate.cast(), values.as_mut_ptr(), nulls.as_mut_ptr());
+            let check =
+                if (*info).ii_Unique { IndexUniqueCheck::UNIQUE_CHECK_YES } else { IndexUniqueCheck::UNIQUE_CHECK_NO };
+            pg::index_insert(
+                in_relation2.cast(),
+                values.as_mut_ptr(),
+                nulls.as_mut_ptr(),
+                tid,
+                in_relation.cast(),
+                check,
+                false,
+                info,
+            );
+            (*validateindexstate).tups_inserted += 1.0;
+        }
+    }
+}
 pg_try! {
     build_callback(
         in_relation: *mut sift_abi::HostRel,
@@ -170,17 +206,7 @@ pg_try! {
         let mut tid = tid_from_key(in_amount as u64);
         let mut own = tid_from_key(in_amount2 as u64);
         if pg::table_tuple_fetch_row_version(in_relation.cast(), &mut own, in_snapshot.cast(), in_slot.cast()) {
-            let info = in_info.cast::<IndexInfo>();
-            let ctx = exprcontext.cast::<pg::ExprContext>();
-            pg::MemoryContextReset((*ctx).ecxt_per_tuple_memory);
-            if (*info).ii_PredicateState.is_null() || pg::ExecQual((*info).ii_PredicateState, ctx) {
-                let mut values = [0usize; INDEX_MAX_KEYS as usize];
-                let mut nulls = [false; INDEX_MAX_KEYS as usize];
-                pg::FormIndexDatum(info, in_slot.cast(), estate.cast(), values.as_mut_ptr(), nulls.as_mut_ptr());
-                let check = if (*info).ii_Unique { IndexUniqueCheck::UNIQUE_CHECK_YES } else { IndexUniqueCheck::UNIQUE_CHECK_NO };
-                pg::index_insert(in_relation2.cast(), values.as_mut_ptr(), nulls.as_mut_ptr(), &mut tid, in_relation.cast(), check, false, info);
-                (*validateindexstate).tups_inserted += 1.0;
-            }
+            validate_tuple_at(in_relation, in_relation2, in_info, estate, exprcontext, in_slot, validateindexstate, &mut tid);
         }
     };
     validate_tuple(
@@ -194,17 +220,7 @@ pg_try! {
         in_amount: u64,
     ) => {
         let mut tid = tid_from_key(in_amount);
-        let info = in_info.cast::<IndexInfo>();
-        let ctx = exprcontext.cast::<pg::ExprContext>();
-        pg::MemoryContextReset((*ctx).ecxt_per_tuple_memory);
-        if (*info).ii_PredicateState.is_null() || pg::ExecQual((*info).ii_PredicateState, ctx) {
-            let mut values = [0usize; INDEX_MAX_KEYS as usize];
-            let mut nulls = [false; INDEX_MAX_KEYS as usize];
-            pg::FormIndexDatum(info, in_slot.cast(), estate.cast(), values.as_mut_ptr(), nulls.as_mut_ptr());
-            let check = if (*info).ii_Unique { IndexUniqueCheck::UNIQUE_CHECK_YES } else { IndexUniqueCheck::UNIQUE_CHECK_NO };
-            pg::index_insert(in_relation2.cast(), values.as_mut_ptr(), nulls.as_mut_ptr(), &mut tid, in_relation.cast(), check, false, info);
-            (*validateindexstate).tups_inserted += 1.0;
-        }
+        validate_tuple_at(in_relation, in_relation2, in_info, estate, exprcontext, in_slot, validateindexstate, &mut tid);
     };
     index_attrs(in_info: *mut sift_abi::PgIndexInfo) -> *mut sift_abi::PgBitmapset => {
         let ii = in_info.cast::<IndexInfo>();

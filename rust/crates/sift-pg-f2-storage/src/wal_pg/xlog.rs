@@ -212,20 +212,7 @@ sift_pg_base::pg_backend_local! {
 
 pub(crate) fn with_uniq_filters<R>(parts: bool, f: impl FnOnce(&mut SiftCacheLru) -> R) -> R {
     let run = |lru: &UnsafeCell<SiftCacheLru>, kind: &UnsafeCell<CCacheKind>| {
-        let cache = unsafe {
-            let lru_p = lru.get();
-            if (*lru_p).kind.is_null() {
-                let (kind_p, root) = (kind.get(), &crate::host::bindings().root);
-                ((*kind_p).oldest, (*kind_p).evict_one, (*kind_p).evict_all, (*kind_p).ctx) = (
-                    Some(root.sift_cache_lru_oldest),
-                    Some(root.sift_cache_lru_evict),
-                    Some(root.sift_cache_lru_clear),
-                    lru_p.cast(),
-                );
-                (*lru_p).kind = kind_p.cast();
-            }
-            &mut *lru_p
-        };
+        let cache = unsafe { &mut *super::init_lru_kind(lru, kind) };
         f(cache)
     };
     if parts {
