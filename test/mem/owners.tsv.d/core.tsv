@@ -70,11 +70,6 @@ postgres/ast/inspect.c		sift_ca_phase
 postgres/ast/inspect.c	allocate*2 loop	sift_ca_numeric
 postgres/ast/inspect.c	loop	sift_ca_stats sift_vx_constant sift_vx_index
 postgres/ast/inspect.c	loop*5	sift_vx_literal
-postgres/ast/equal.c	allocate*18 loop	sift_pg_th_init
-postgres/ast/equal.c	allocate*3 loop	sift_pg_th_restore_row sift_pg_th_save_row
-postgres/ast/equal.c	loop	aggregate_name sift_pg_th_eq_probe sift_pg_th_eval_spine sift_pg_th_probe_eval th_can_match th_keys_hash th_spine_eq_raw
-postgres/ast/equal.c	loop*2	sift_pg_th_spill_row
-postgres/ast/json.c	loop*2	sift_json_order_reads
 postgres/buf/scope/options.c	loop	sift_scope_list_meas_slots
 postgres/buf/store/access.c		cf2_phase_visit
 postgres/buf/store/access.c	allocate	copy_extents_out sift_cf2_pg_aligned_blocks

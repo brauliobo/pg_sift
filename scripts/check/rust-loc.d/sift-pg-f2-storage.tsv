@@ -1,4 +1,4 @@
-165405
+166178
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -41,3 +41,4 @@
 +3	bug fix: skip empty tids in CRowBuf::set_keys
 +77	storage: write/maintain: fast-path rowbuf reserve/copy_row text, hoist group granule lens, inline bound/arena
 +355	postgres: plan: port f2agg leaf wrappers to Rust and delete cost/agg.c
++874	postgres: ast: port json and equal leaves to Rust and delete C files

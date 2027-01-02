@@ -129,6 +129,7 @@
 3	fn	case_type
 8	fn	cast_slice_mut
 5	fn	clause_list_selectivity
+3	fn	col_ir
 8	fn	col_to_rs
 4	fn	cols_read
 3	fn	common_query
@@ -242,6 +243,7 @@
 4	fn	remove
 3	fn	require_group
 15	fn	resolve_const
+6	fn	rest_outer_refs_and_quiet
 10	fn	result_vec_type_of
 6	fn	route_exact_cache_get_rs
 8	fn	route_exact_cache_put_rs

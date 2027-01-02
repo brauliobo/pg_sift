@@ -15,9 +15,15 @@ use sift_host::SiftError;
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::guard;
 use sift_pg_sys::pg;
+unsafe extern "C-unwind" {
+    fn sift_agg_result_put(typid: pg::Oid, data: *mut u8, r: u16, d: pg::Datum);
+}
 pub fn sift_r3_tf_put_strview(input: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::guard::call_host(|eb| super::leaves::sift_pg_tf_put_strview(input.data, u64::from(r), d as u64, eb))
+        sift_pg_base::pg::pg_try_call(|| {
+            let cp = pg::datumCopy(d, false, -1);
+            sift_agg_result_put(pg::TEXTOID, input.data, r, cp);
+        })
     }
 }
 pub fn sift_r3_tf_datum_copy(d: usize, typbyval: bool, typlen: i16) -> Result<usize, SiftError> {

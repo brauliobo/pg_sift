@@ -286,14 +286,19 @@ pub extern "C" fn sift_two_fold_arm_projection_raises(arm: Option<&sift_pg_base:
     let Some(arm) = arm else { return false };
     pwt_pg_entry(|| {
         let plan = plan_field(p_u64(ptr::from_ref(arm)), 2)?;
+        let raises_node = |node: u64| unsafe {
+            crate::abi::pg_leaves::c_try(|| {
+                crate::host::agg_node_may_raise(sift_pg_base::pg::borrow::PgRef::from_raw(node as *const _))
+            })
+        };
         let tl = plan_field(plan, 0)?;
-        if native_ast::raises(tl as *const _)? != 0 {
+        if raises_node(tl)? {
             return Ok(true);
         }
         if node_tag(plan)? == HTAG_SUBQUERY_SCAN {
             let sub = plan_field(plan, 1)?;
             let stl = plan_field(sub, 0)?;
-            return Ok(native_ast::raises(stl as *const _)? != 0);
+            return raises_node(stl);
         }
         Ok(false)
     })

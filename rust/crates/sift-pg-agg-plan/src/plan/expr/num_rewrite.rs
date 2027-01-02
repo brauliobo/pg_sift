@@ -135,7 +135,7 @@ impl ExprNumHost for CNumHost<'_> {
         Ok(native_ast::collation(e as *const _)? as u32)
     }
     fn expr_safe(&self, e: u64) -> Result<bool, SiftError> {
-        Ok(!(native_ast::raises(e as *const _)? != 0) && !(native_ast::volatile(e as *const _)? != 0))
+        Ok(!crate::ile::safety::node_raises_addr(e)? && !(native_ast::volatile(e as *const _)? != 0))
     }
     fn contain_volatile(&self, e: u64) -> Result<bool, SiftError> {
         native_ast::volatile(e as *const _).map(|value| value != 0)

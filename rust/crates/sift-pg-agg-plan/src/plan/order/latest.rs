@@ -195,7 +195,7 @@ impl LatestHost for RsLatestHost {
     fn expr_equal_image(&mut self, expr: u64) -> Result<bool, SiftError> {
         let t = native_ast::expr_type(expr as *const _)?;
         let c = native_ast::collation(expr as *const _)?;
-        native_ast::image_equal((t) as u32, (c) as u32).map(|value| value != 0)
+        Ok(crate::ile::safety::agg_type_equal_image((t) as u32, (c) as u32))
     }
     fn expr_col_shape(&mut self, expr: u64) -> Result<(bool, bool, bool, i32), SiftError> {
         let t = native_ast::expr_type(expr as *const _)?;

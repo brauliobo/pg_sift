@@ -67,7 +67,6 @@ f2t_srf_put
 fix_opfuncids
 getBaseType
 get_opcode
-get_sortgroupclause_expr
 get_typlenbyvalalign
 heap_form_tuple
 index_getnext_slot
@@ -80,7 +79,6 @@ lookup_type_cache
 makeBoolExpr
 makeRelabelType
 makeString
-make_ands_explicit
 palloc
 pdl_preagg_reloptions
 pg_class_aclcheck
@@ -111,7 +109,6 @@ sift_ap_planner_settings
 sift_ap_scan_settings
 sift_ap_store_settings
 sift_apc_bsort_tuple_free
-sift_ast_has_sortref
 sift_blk_share_now
 sift_bm25_maint_init
 sift_cb_raise_ed

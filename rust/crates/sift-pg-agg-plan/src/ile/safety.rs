@@ -253,6 +253,12 @@ pub fn node_raises_itself_impl(node: Option<PgRef<'_, sys::Node>>) -> Found {
 pub fn node_may_raise_impl(node: Expr<'_>) -> Found {
     RaiseWalk::default().answer(node)
 }
+pub(crate) fn node_raises_addr(addr: u64) -> Found {
+    node_may_raise_impl(crate::plan::host::pg::pg_plain_node(addr))
+}
+pub(crate) fn node_quiet_addr(addr: u64) -> Found {
+    node_quiet_impl(crate::plan::host::pg::pg_plain_node(addr))
+}
 pub extern "C" fn agg_node_may_raise(node: Expr<'_>) -> bool {
     ile_pg_entry!(true, { node_may_raise_impl(node) })
 }

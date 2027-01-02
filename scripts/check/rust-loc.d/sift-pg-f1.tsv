@@ -1,4 +1,4 @@
-121490
+121545
 +2	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +23	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
 +1	bug fix: a maintenance pass over a segment that shrinks
@@ -14,3 +14,4 @@
 +10	sift-pg: propagate dropped PostgreSQL errors in f1 and f2-scope
 +15	sift-pg: propagate dropped PG and corruption errors across f2-agg, manifest, agg, and f1
 +20	f1: leaf,root,dml: type 14 leaf/pg entries and eliminate 117 unsafe blocks
++19	postgres: ast: port json and equal leaves to Rust and delete C files

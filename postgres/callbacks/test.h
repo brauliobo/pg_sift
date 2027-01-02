@@ -53,8 +53,8 @@
 #define sift_tomb_walk_begin ((void *(*)(SiftTombLog *t)) sift_vtbl_f1_tomb[3])
 #define sift_tomb_walk_end ((void (*)(void *walk)) sift_vtbl_f1_tomb[4])
 #define sift_tomb_walk_next_rec ((const SiftTomb *(*)(void *walk, uint32 *n)) sift_vtbl_f1_tomb[5])
-#define sift_vexpr_ctx_free ((void (*)(SiftVexprCtx *ctx)) sift_vtbl_agg_exec_host_pg[203])
-#define sift_vexpr_eval ((void (*)(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, const uint64 *active, uint16 n, SiftVexprOut *out)) sift_vtbl_agg_exec_host_pg[205])
+#define sift_vexpr_ctx_free ((void (*)(SiftVexprCtx *ctx)) sift_vtbl_agg_exec_host_pg[202])
+#define sift_vexpr_eval ((void (*)(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, const uint64 *active, uint16 n, SiftVexprOut *out)) sift_vtbl_agg_exec_host_pg[204])
 #define sift_vm_horizon_xid ((TransactionId (*)(FullTransactionId fx, FullTransactionId next)) sift_vtbl_table_f2[4])
 #define sift_worker_queue_tier ((void (*)(SiftPacerTier tier)) sift_vtbl_runtime_crt[57])
 #endif

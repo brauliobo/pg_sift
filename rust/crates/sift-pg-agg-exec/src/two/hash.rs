@@ -107,24 +107,15 @@ pub(super) fn take_spill_set(set: Option<&mut c_void>) -> Option<SpillPartitions
     unsafe { PgOwned::<SpillPartitions>::from_opaque(set) }.ok()?.take()
 }
 /// Writes the record of a cell or of a row of the spine to the partition of its hash.
-pub unsafe extern "C" fn sift_rs_two_hash_spill(
-    h: *mut CTwoHash,
-    is_cell: bool,
-    hash: u64,
-    record: *const u8,
-    len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let put = || unsafe {
-        let h = &mut *h;
+pub(crate) fn two_hash_spill(h: &mut CTwoHash, is_cell: bool, hash: u64, record: &[u8]) -> Result<(), SiftError> {
+    unsafe {
         if is_cell && h.cell_spill.is_null() {
             h.cell_spill = new_spill_set(h)?;
         }
         let set = PgOwned::<SpillPartitions>::from_opaque(if is_cell { h.cell_spill } else { h.spill })?;
         let set = set.into_mut().ok_or_else(|| SiftError::invariant("a hash join spills after its end"))?;
-        set.put(sift_r3_th_spill_level_part(hash, 0, h.nparts), hash, crate::guard::opt_slice(record, len))
-    };
-    unsafe { crate::common::status(put(), err) }
+        set.put(sift_r3_th_spill_level_part(hash, 0, h.nparts), hash, record)
+    }
 }
 fn spill_begin(
     h: &mut CTwoHash,

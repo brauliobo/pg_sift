@@ -233,7 +233,8 @@ impl LeavesHost for S1LeavesHost<'_> {
     fn qual_probe(&mut self, idx: usize, stop_push: bool) -> Result<(bool, bool, bool), SiftError> {
         let cl = opt_abi(planner_list(&self.quals.cast()).get((idx as i64) as usize)).as_ptr().cast::<PgNode>();
         let vr = !stop_push
-            && ((native_ast::volatile(cl.cast_const())? != 0) || (native_ast::raises(cl.cast_const())? != 0));
+            && ((native_ast::volatile(cl.cast_const())? != 0)
+                || crate::ile::safety::node_raises_addr(cl.addr() as u64)?);
         let (mut comp, mut mok) = (false, false);
         self.try_list = ptr::null_mut();
         if !stop_push && !vr {

@@ -99,7 +99,7 @@
 #define sift_store_order_ops ((const SiftOrderOps * (*)(Oid relid, bool is_table)) sift_vtbl_runtime_crt_host[88])
 #define sift_tbl_open_verifiable ((Relation (*)(Oid relid)) sift_vtbl_table_am[5])
 #define sift_vn_rewrite_aggs_opts ((Node * (*)(Node *expr, bool rewrite)) sift_vtbl_agg_plan_host_pg[273])
-#define sift_win_carry_put ((void (*)(SiftWinCarry *c, const SiftAggBatch *b)) sift_vtbl_agg_exec_host_pg[207])
-#define sift_window_create ((SiftWindowExec * (*)(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_bytes, SiftWinNext next, SiftWinSkip skip, void *src, SiftWinEmit emit, void *emit_arg)) sift_vtbl_agg_exec_host_pg[208])
+#define sift_win_carry_put ((void (*)(SiftWinCarry *c, const SiftAggBatch *b)) sift_vtbl_agg_exec_host_pg[206])
+#define sift_window_create ((SiftWindowExec * (*)(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_bytes, SiftWinNext next, SiftWinSkip skip, void *src, SiftWinEmit emit, void *emit_arg)) sift_vtbl_agg_exec_host_pg[207])
 #define unclaim ((void (*)(Relation index, uint64 gen)) sift_vtbl_bm25_planner_maintenance_exports[2])
 #endif

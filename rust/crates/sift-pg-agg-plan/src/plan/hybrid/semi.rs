@@ -331,7 +331,7 @@ impl SemiPlanHost for S1SemiHost {
                 st.push(ch);
             }
         }
-        native_ast::quiet(list as *const _).map(|value| value != 0)
+        crate::ile::safety::node_quiet_addr(list)
     }
     fn col_key_indexed(&self, relid: u32, attno: i16) -> Result<bool, SiftError> {
         let rel = custom_scan::relation_open(u64::from(relid))?;

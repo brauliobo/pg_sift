@@ -191,6 +191,7 @@ extern uint64 sift_ap_agg_path(const CustomPath *p);
 extern uint64 sift_ap_method_flags(const CustomScan *p);
 extern uint64 sift_ap_scan_order(const CustomScan *p);
 extern uint64 sift_ap_struct_size(uint64 id);
+extern uint64 sift_ap_opaque_node_layout(uint64 kind, uint32 *tag);
 extern void sift_ap_set_explain_refusals(bool value);
 extern void sift_ap_set_hashjoin(bool value);
 extern void sift_ap_count_specs(void);

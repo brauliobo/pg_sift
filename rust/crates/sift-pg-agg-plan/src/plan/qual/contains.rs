@@ -517,7 +517,7 @@ pub fn null_test_folded(rel: Option<&CSiftAggRel>, node: Expr<'_>) -> Result<u64
         && ((native_ast::null_test(arg.cast_const()) >> 8) & 1) == 0;
     let disc = if arg_nt {
         let inner = node_ptr(native_ast::null_arg(arg.cast_const()));
-        !(native_ast::raises(inner.cast_const())? != 0)
+        !crate::ile::safety::node_raises_addr(inner.addr() as u64)?
             && !(native_ast::volatile(inner.cast_const())? != 0)
             && !(native_ast::subplans(inner.cast_const())? != 0)
     } else {

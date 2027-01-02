@@ -1,5 +1,6 @@
-18221
+18226
 +20	storage: write/maintain: speed up relation cache, quarantine, rowbuf and preagg hot paths
 +53	storage: preagg/maintain: recycle fold groups, copy numeric group elems directly, fast-path union semi-probe
 +43	sift-pg: propagate dropped PG and corruption errors across preagg, col, table, agg, and runtime
 +2	storage: write/maintain: 2-int-key inline sort, bulk text copy in copy_column, and preagg/bound inlining
++5	postgres: ast: port json and equal leaves to Rust and delete C files

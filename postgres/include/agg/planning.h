@@ -248,14 +248,14 @@ typedef struct SiftTwoLevelHT
 	uint64		count;
 	uint32		evictions;
 } SiftTwoLevelHT;
-#define sift_tlht_init ((void (*)(SiftTwoLevelHT *tl, const SiftRadixShape *shape, uint32 min_slots)) sift_vtbl_agg_exec_host_pg[178])
-#define sift_tlht_convert ((void (*)(SiftTwoLevelHT *tl)) sift_vtbl_agg_exec_host_pg[174])
-#define sift_tlht_upsert ((SiftAggSlot64 *(*)(SiftTwoLevelHT *tl, uint64 hash, const SiftInlineKey16 *key, bool *found)) sift_vtbl_agg_exec_host_pg[179])
-#define sift_tlht_upsert_batch ((void (*)(SiftTwoLevelHT *tl, const uint64 *hashes, const SiftInlineKey16 *keys, uint32 n, SiftAggSlot64 **slots)) sift_vtbl_agg_exec_host_pg[180])
-#define sift_tlht_evict_coldest ((uint32 (*)(SiftTwoLevelHT *tl, SiftGroupSpill *sp, uint64 target_bytes)) sift_vtbl_agg_exec_host_pg[176])
-#define sift_tlht_flush_to_spill ((void (*)(SiftTwoLevelHT *tl, SiftGroupSpill *sp, bool only_spilled)) sift_vtbl_agg_exec_host_pg[177])
-#define sift_tlht_bytes ((uint64 (*)(const SiftTwoLevelHT *tl)) sift_vtbl_agg_exec_host_pg[173])
-#define sift_tlht_destroy ((void (*)(SiftTwoLevelHT *tl)) sift_vtbl_agg_exec_host_pg[175])
+#define sift_tlht_init ((void (*)(SiftTwoLevelHT *tl, const SiftRadixShape *shape, uint32 min_slots)) sift_vtbl_agg_exec_host_pg[177])
+#define sift_tlht_convert ((void (*)(SiftTwoLevelHT *tl)) sift_vtbl_agg_exec_host_pg[173])
+#define sift_tlht_upsert ((SiftAggSlot64 *(*)(SiftTwoLevelHT *tl, uint64 hash, const SiftInlineKey16 *key, bool *found)) sift_vtbl_agg_exec_host_pg[178])
+#define sift_tlht_upsert_batch ((void (*)(SiftTwoLevelHT *tl, const uint64 *hashes, const SiftInlineKey16 *keys, uint32 n, SiftAggSlot64 **slots)) sift_vtbl_agg_exec_host_pg[179])
+#define sift_tlht_evict_coldest ((uint32 (*)(SiftTwoLevelHT *tl, SiftGroupSpill *sp, uint64 target_bytes)) sift_vtbl_agg_exec_host_pg[175])
+#define sift_tlht_flush_to_spill ((void (*)(SiftTwoLevelHT *tl, SiftGroupSpill *sp, bool only_spilled)) sift_vtbl_agg_exec_host_pg[176])
+#define sift_tlht_bytes ((uint64 (*)(const SiftTwoLevelHT *tl)) sift_vtbl_agg_exec_host_pg[172])
+#define sift_tlht_destroy ((void (*)(SiftTwoLevelHT *tl)) sift_vtbl_agg_exec_host_pg[174])
 static inline void
 sift_i128_add(SiftI128 *a, SiftI128 b)
 {

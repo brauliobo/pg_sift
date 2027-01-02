@@ -54,7 +54,7 @@ struct SipJoin<'a> {
     kept: f64,
 }
 fn raises(node: PgRef<'_, Node>) -> Result<bool, SiftError> {
-    Ok(native_ast::raises(node.as_ptr().cast())? != 0)
+    crate::ile::safety::node_may_raise_impl(Some(node))
 }
 fn has_subplans(node: PgRef<'_, Node>) -> Result<bool, SiftError> {
     Ok(native_ast::subplans(node.as_ptr().cast())? != 0)

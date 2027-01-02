@@ -1,4 +1,4 @@
-157549
+157624
 +131	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +17	ScopeSectionSlcSource range-read adapter for SLC1/SLPF/SLCD
 +3	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -17,3 +17,4 @@
 +11	bug fix: set the copy-on-write clean flag without overwriting access method state
 +38	scope: list cube overlay: propagate finish errors instead of dropping delta overlays
 +1	scope: store: drop 182 safe-typed unsafe fns and consolidate/unwrap 280+ unsafe blocks
++111	postgres: ast: port json and equal leaves to Rust and delete C files

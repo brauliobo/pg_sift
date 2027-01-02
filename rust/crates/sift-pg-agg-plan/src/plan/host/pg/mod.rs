@@ -49,6 +49,19 @@ macro_rules! pg_nothrow {
         }
     };
 }
+macro_rules! pg_plain {
+    ($vis:vis $name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr) => {
+        #[inline]
+        $vis fn $name($($arg: $ty),*) -> $ret {
+            // SAFETY: Caller supplies valid PostgreSQL handles/values.
+            unsafe { $body }
+        }
+    };
+}
+pub(crate) use pg_plain;
+pg_plain!(pub(crate) pg_plain_node(addr: u64) -> Option<sift_pg_base::pg::borrow::PgRef<'static, sys::pg::Node>> => {
+    sift_pg_base::pg::borrow::PgRef::from_raw(core::ptr::with_exposed_provenance(addr as usize))
+});
 macro_rules! pg_arg {
     (abi Borrowed) => { Ptr };
     (rust Borrowed) => { NodeOpt<'_> };

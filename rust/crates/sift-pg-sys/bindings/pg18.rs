@@ -8508,6 +8508,7 @@ unsafe extern "C-unwind" {
     ) -> bool;
     pub fn get_equality_op_for_ordering_op(opno: Oid, reverse: *mut bool) -> Oid;
     pub fn get_mergejoin_opfamilies(opno: Oid) -> *mut List;
+    pub fn get_compatible_hash_operators(opno: Oid, lhs_opno: *mut Oid, rhs_opno: *mut Oid) -> bool;
     pub fn get_op_hash_functions(opno: Oid, lhs_procno: *mut RegProcedure, rhs_procno: *mut RegProcedure) -> bool;
     pub fn get_opfamily_proc(opfamily: Oid, lefttype: Oid, righttype: Oid, procnum: int16) -> Oid;
     pub fn get_attname(relid: Oid, attnum: AttrNumber, missing_ok: bool) -> *mut ::core::ffi::c_char;

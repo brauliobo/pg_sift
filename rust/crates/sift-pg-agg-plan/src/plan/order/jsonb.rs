@@ -4,9 +4,8 @@ use crate::abi::consts::{
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::join::pg::u64_p;
-use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::PgNode;
 use sift_agg_vexpr::ast::{
     EK_BOOL_AND, EK_BOOL_NOT, EK_BOOL_OR, EK_CASE, EK_COALESCE, EK_JSONEXPR, EK_MINMAX, EK_ROWCMP, EK_VAR, PgAstHost,
     PgPtr,
@@ -14,41 +13,17 @@ use sift_agg_vexpr::ast::{
 use sift_agg_vexpr::jsonb_order::{AggSpecReads, JsonOrderHost, JsonOrderPlanMeta, json_cast_order_ok};
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::sys as pg;
-use sift_pg_base::{guard, host_result};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_planner::fusion_safety;
-unsafe extern "C" {
-    safe fn sift_json_order_flags(p: &PgNode) -> u64;
-    safe fn sift_json_order_reads(p: &PgNode, att: i32, out: &mut u64, err: &mut SiftErrBuf) -> SiftStatus;
-    safe fn sift_json_order_group(p: &PgNode, att: i32) -> bool;
-    safe fn sift_json_order_vatt(p: &PgNode, att: i32, out: &mut i32, err: &mut SiftErrBuf) -> SiftStatus;
-    safe fn sift_json_order_member(p: &PgNode, att: i32) -> i32;
-    fn sift_json_order_formatted(node: *const c_void) -> u64;
-    fn sift_json_order_leaked(node: *mut c_void, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_json_order_cost(p: &PgNode, ri: *const c_void, out: *mut f64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_json_order_qual(
-        p: &PgNode,
-        ri: *const c_void,
-        pseudo: *mut bool,
-        clause: *mut u64,
-        guarded: *mut u64,
-        batch: *mut bool,
-        unnest: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    safe fn sift_json_order_rows(mp: &PgNode, casts: bool, out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus;
-}
 struct OrderBridge<'a>(PgAstBridge, &'a CAggPlan);
 fn has_jsonb(node: PgPtr) -> Result<bool, SiftError> {
     unsafe { pg_try_call(|| crate::plan::qual::exports::sift_agg_expr_has_jsonb(node as *mut _)) }
 }
 impl OrderBridge<'_> {
-    fn plan_handle(&self) -> &PgNode {
-        unsafe { &*ptr::from_ref(self.1).cast() }
-    }
     fn walk_short_circuits(&mut self, n: PgPtr) -> Result<bool, SiftError> {
         if n == 0 {
             return Ok(false);
@@ -138,7 +113,7 @@ impl JsonOrderHost for OrderBridge<'_> {
     fn plan_meta(&mut self, _p: PgPtr) -> Result<JsonOrderPlanMeta, Self::Err> {
         let plan = self.1;
         let s = &plan.spec;
-        let jf = sift_json_order_flags(self.plan_handle());
+        let jf = crate::ast_pg::json::order_flags(self.1);
         // SAFETY: `plan`, `plan.rel`, `plan.xseed`, and `s.ext` are live planner state for the call.
         let (xs, x, base_rinfos) =
             unsafe { (plan.xseed.as_ref(), s.ext.as_ref(), u64_p(pg::pg_relopt_baserestrictinfo(plan.rel.cast()))) };
@@ -207,19 +182,14 @@ impl JsonOrderHost for OrderBridge<'_> {
         Ok((self.col_read(&c)?, c.typid))
     }
     fn derive_reads(&mut self, _p: PgPtr, derive_1based: i32) -> Result<Vec<i32>, Self::Err> {
-        let list = guard::host_out(Default::default(), |out, err| {
-            sift_json_order_reads(self.plan_handle(), derive_1based, out, err)
-        })?;
-        let v = crate::plan::scope::pg_leaf::list_ints(list).collect();
-        self.0.list_free(list)?;
-        Ok(v)
+        crate::ast_pg::json::order_reads(self.1, derive_1based)
     }
     fn rcol_read_info(&mut self, _p: PgPtr, i: usize) -> Result<(i32, bool, bool), Self::Err> {
         let sp = &self.1.spec;
         // SAFETY: `sp.ext` is live whenever `plan_meta` reported `ext_nrcol > 0`.
         let x = unsafe { &*sp.ext };
         let col = x.rcol[i];
-        let grp_kind = col.jmember > 0 && col.jleaf > 0 && sift_json_order_group(self.plan_handle(), col.jleaf);
+        let grp_kind = col.jmember > 0 && col.jleaf > 0 && crate::ast_pg::json::order_group(self.1, col.jleaf);
         let att = (i as i32) + 1;
         let mut in_join = self.has_var_attno((x.resid) as usize as u64, att)?
             || self.has_var_attno((x.jexpr) as usize as u64, att)?
@@ -255,7 +225,7 @@ impl JsonOrderHost for OrderBridge<'_> {
     }
     fn member_conv_id(&mut self, _p: PgPtr, read: i32) -> Result<i32, Self::Err> {
         let att = SIFT_AGG_JMEMBER_VATT + read - SIFT_AGG_JVIRT_SPAN;
-        Ok(sift_json_order_member(self.plan_handle(), att))
+        Ok(crate::ast_pg::json::order_member(self.1, att))
     }
     fn expr_raising_vars(&mut self, p: PgPtr, n: PgPtr) -> Result<Vec<PgPtr>, Self::Err> {
         let mut all = Vec::new();
@@ -314,22 +284,10 @@ impl JsonOrderHost for OrderBridge<'_> {
         })
     }
     fn ri_info(&mut self, _p: PgPtr, ri: PgPtr) -> Result<(bool, PgPtr, PgPtr, bool, bool), Self::Err> {
-        let mut info = (false, 0, 0, false, false);
-        unsafe {
-            host_result!(sift_json_order_qual(
-                self.plan_handle(),
-                ri as *const _,
-                &mut info.0,
-                &mut info.1,
-                &mut info.2,
-                &mut info.3,
-                &mut info.4
-            ))
-        }?;
-        Ok(info)
+        crate::ast_pg::json::order_qual(self.1, unsafe { PgRef::from_raw(ri as *const _) })
     }
     fn vatt_read(&mut self, _p: PgPtr, attno: i32) -> Result<i32, Self::Err> {
-        guard::host_out(Default::default(), |out, err| sift_json_order_vatt(self.plan_handle(), attno, out, err))
+        Ok(crate::ast_pg::json::jvatt_read(self.1, attno))
     }
     fn const_is_true_bool(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
         Ok(n != 0
@@ -351,18 +309,16 @@ impl JsonOrderHost for OrderBridge<'_> {
         Ok((native_ast::when_expr(w as *const _), native_ast::when_result(w as *const _)))
     }
     fn jsonexpr_formatted(&mut self, n: PgPtr) -> Result<PgPtr, Self::Err> {
-        Ok(unsafe { sift_json_order_formatted(n as *const _) })
+        Ok(crate::ast_pg::json::order_formatted(unsafe { PgRef::from_raw(n as *const _) }))
     }
     fn contain_leaked_vars(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
-        guard::host_out(Default::default(), |out, err| unsafe { sift_json_order_leaked(n as *mut _, out, err) })
+        crate::ast_pg::json::order_leaked(unsafe { PgRef::from_raw(n as *const _) })
     }
     fn contain_subplans(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
         native_ast::subplans(n as *const _).map(|value| value != 0)
     }
     fn clause_cost(&mut self, _p: PgPtr, ri: PgPtr) -> Result<f64, Self::Err> {
-        guard::host_out(Default::default(), |out, err| unsafe {
-            sift_json_order_cost(self.plan_handle(), ri as *const _, out, err)
-        })
+        crate::ast_pg::json::order_cost(self.1, unsafe { PgRef::from_raw(ri as *const _) })
     }
     fn plan_json_vars(&mut self, _p: PgPtr, clause: PgPtr) -> Result<PgPtr, Self::Err> {
         unsafe {
@@ -376,7 +332,7 @@ impl JsonOrderHost for OrderBridge<'_> {
         }
     }
     fn rows_extra_safe(&mut self, _p: PgPtr, has_casts: bool) -> Result<bool, Self::Err> {
-        guard::host_out(Default::default(), |out, err| sift_json_order_rows(self.plan_handle(), has_casts, out, err))
+        crate::ast_pg::json::order_rows(self.1, has_casts)
     }
 }
 pub(crate) fn json_cast_order_ok_impl(p: &CAggPlan) -> Result<bool, SiftError> {

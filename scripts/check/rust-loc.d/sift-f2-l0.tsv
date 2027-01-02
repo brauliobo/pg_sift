@@ -1,7 +1,8 @@
-6870
+6882
 +64	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
 +143	bug fix: an append to a slab or a page of pending deletes checks the page before its critical section
 +54	bug fix: hoist column slices out of clustering comparisons and inline hot ranking helpers
 +17	bug fix: size fixed-width rows once per staged slice to reduce build time
 +34	write/maintain 2-int-key sort and bulk text copy fast paths
 +4	write/maintain copy_row text fast path and reserve/bound inlining
++12	postgres: ast: port json and equal leaves to Rust and delete C files

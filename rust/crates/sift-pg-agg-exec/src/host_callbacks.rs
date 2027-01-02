@@ -28,7 +28,7 @@ pub static sift_vtbl_agg_exec_host: sift_pg_base::FnTable<25> = sift_pg_base::Fn
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<226> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<225> = sift_pg_base::FnTable([
     crate::abi::safety::agg_eflags_rescannable as *const (),
     crate::generic::exports::agg_gen_datum as *const (),
     crate::generic::exports::agg_gen_fold as *const (),
@@ -195,7 +195,6 @@ pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<226> = sift_pg_base
     crate::win::partsort_exec::sift_rs_ps_next as *const (),
     crate::topn::rows::sift_rs_rows_text_at as *const (),
     crate::two::hash_spill::sift_rs_two_hash_join_spilled as *const (),
-    crate::two::hash::sift_rs_two_hash_spill as *const (),
     crate::group::cube_approx::sift_stats_index_advice as *const (),
     crate::pipe::sql::sift_stats_share as *const (),
     crate::abi::entry::sift_stream_add_source as *const (),

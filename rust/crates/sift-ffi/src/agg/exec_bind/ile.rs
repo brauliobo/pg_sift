@@ -65,6 +65,8 @@ pub const ILE: IleHooks = IleHooks {
     #[cfg(feature = "host-pg")]
     agg_node_has_param: sift_pg_agg_plan::ile::safety::agg_node_has_param,
     #[cfg(feature = "host-pg")]
+    agg_node_may_raise: sift_pg_agg_plan::ile::safety::agg_node_may_raise,
+    #[cfg(feature = "host-pg")]
     agg_node_quiet: sift_pg_agg_plan::ile::safety::agg_node_quiet,
     #[cfg(feature = "host-pg")]
     agg_planned_expr_may_raise: sift_pg_agg_plan::ile::safety::agg_planned_expr_may_raise,

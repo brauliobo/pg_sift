@@ -1565,6 +1565,7 @@ get_mergejoin_opfamilies
 get_namespace_name
 get_namespace_oid
 get_negator
+get_compatible_hash_operators
 get_op_hash_functions
 get_op_opfamily_properties
 get_op_opfamily_strategy

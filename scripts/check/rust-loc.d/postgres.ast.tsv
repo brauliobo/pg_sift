@@ -1,3 +1,3 @@
-5424
+4380
 +1	bug fix: keep the string view alive across the jsonb conversion
 +2	bug fix: keep CaseExpr/FromExpr/Aggref/WindowFunc on expression_tree_walker
