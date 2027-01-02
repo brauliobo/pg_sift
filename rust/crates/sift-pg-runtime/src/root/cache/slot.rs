@@ -1,5 +1,5 @@
 use crate::root::host_alloc_in;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::{align_of, size_of};
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -20,8 +20,10 @@ struct SiftSlotPin {
 }
 use crate::crt::entry::mcxt_register_cb;
 #[inline]
-fn slot_at(c: &SiftPinCache, i: c_int) -> *mut SiftCacheSlot {
-    unsafe { c.slots.cast::<u8>().add((i as usize) * c.stride) }.cast::<SiftCacheSlot>()
+fn slot_ptr(c: &SiftPinCache, i: usize) -> Option<*mut SiftCacheSlot> {
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(c.slots.cast::<u8>(), c.n.max(0) as usize * c.stride) };
+    let off = i.checked_mul(c.stride)?;
+    bytes.get(off..off + c.stride).map(|s| s.as_ptr().cast_mut().cast())
 }
 #[inline]
 fn lru_add(q: &mut SiftPinLru, node: &mut dlist_node, held: bool) {
@@ -101,8 +103,8 @@ pub extern "C" fn sift_pin_cache_evict_one(ctx: Option<&mut SiftPinCache>) -> bo
     }
 }
 pub fn sift_pin_cache_drop_all(c: &mut SiftPinCache) {
-    for i in 0..c.n {
-        if let Some(s) = unsafe { slot_at(c, i).as_mut() } {
+    for i in 0..c.n.max(0) as usize {
+        if let Some(s) = slot_ptr(c, i).and_then(|p| unsafe { p.as_mut() }) {
             sift_pin_cache_drop(c, s);
         }
     }
@@ -112,27 +114,25 @@ pub unsafe fn sift_pin_cache_drop_if(
     hit: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool,
     arg: *const c_void,
 ) {
-    for i in 0..c.n {
-        unsafe {
-            let s = &mut *slot_at(c, i);
-            if s.in_use && hit(s, arg) {
-                sift_pin_cache_drop(c, s);
-            }
+    for i in 0..c.n.max(0) as usize {
+        if let Some(s) = slot_ptr(c, i).and_then(|p| unsafe { p.as_mut() })
+            && s.in_use
+            && unsafe { hit(s, arg) }
+        {
+            sift_pin_cache_drop(c, s);
         }
     }
 }
 pub fn sift_pin_cache_bytes(c: &SiftPinCache) -> usize {
-    let mut bytes = 0usize;
-    for i in 0..c.n {
-        let cx = unsafe { (*slot_at(c, i)).cx };
-        bytes = bytes.wrapping_add(unsafe { crate::crt::cachebudget_evict::sift_cache_cx_bytes(cx) });
-    }
-    bytes
+    (0..c.n.max(0) as usize)
+        .filter_map(|i| slot_ptr(c, i))
+        .fold(0usize, |acc, p| unsafe { acc.wrapping_add(crate::crt::cachebudget_evict::sift_cache_cx_bytes((*p).cx)) })
 }
 pub fn sift_pin_cache_claim(c: &mut SiftPinCache) -> *mut SiftCacheSlot {
-    for i in 0..c.n {
-        let s = slot_at(c, i);
-        if unsafe { !(*s).in_use } {
+    for i in 0..c.n.max(0) as usize {
+        if let Some(s) = slot_ptr(c, i)
+            && unsafe { !(*s).in_use }
+        {
             return s;
         }
     }

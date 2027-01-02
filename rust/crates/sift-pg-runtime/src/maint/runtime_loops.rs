@@ -325,7 +325,9 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(ed: *const c_void) {
             let wal_bytes = wal_bytes_now().saturating_sub(wal_at);
             note_history(&claim, SIFT_MSTEP_FAILED, started_at, written, wal_bytes, sqlstate);
         }
-        if sift_maint_table().is_some_and(|table| sift_maint_handle_step_error(&table, &claim, was_stepping, ed)) {
+        if sift_maint_table().is_some_and(|table| {
+            sift_maint_handle_step_error(&table, &claim, was_stepping, ed.cast::<sift_abi::PgErrorData>().as_ref())
+        }) {
             pg_call(|| pg::maint_step_failed(crate::ffi_ptr(&raw const claim), crate::ffi_ptr(ed), 0));
         }
         let _ = sift_maint_worker_rss_check();

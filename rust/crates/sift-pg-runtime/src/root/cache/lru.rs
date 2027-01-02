@@ -110,7 +110,8 @@ pub unsafe fn enter(c: *mut SiftCacheLru, key: *const c_void) -> Result<*mut c_v
             }
             dlist::unlink(&raw mut (*node_of(c, entry)).lru);
         }
-        sift_pg_base::zero::zero_slice(entry.cast::<u8>().add(c.keysize), c.entrysize - c.keysize);
+        let entry_bytes = sift_pg_base::guard::opt_slice_mut(entry.cast::<u8>(), c.entrysize);
+        entry_bytes[c.keysize..].fill(0);
         let n = node_of(c, entry);
         dlist::push_last(&raw mut c.lru, &raw mut (*n).lru);
         (*n).used = crate::crt::cachebudget_evict::sift_cache_tick();

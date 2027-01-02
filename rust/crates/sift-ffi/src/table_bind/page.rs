@@ -116,7 +116,9 @@ pub(super) static TABLE: PageHost = PageHost {
         crate::sys::maint::core_ops_req::sift_maint_replace(r, wt, o, n2, e.cast(), x, n, s, ts, d as i64);
     },
     request_worker: |r, k| unsafe { crate::sys::maint::core_ops_req::sift_maint_request_worker(r, k as u32) },
-    worker_connect: |c, d| unsafe { crate::sys::maint::core_ops_req::sift_maint_worker_connect(d, c.cast()) },
+    worker_connect: |c, d| unsafe {
+        crate::sys::maint::core_ops_req::sift_maint_worker_connect(d, (!c.is_null()).then(|| &mut *c.cast()))
+    },
     free_stats: |r, fs| unsafe {
         *fs.cast() = sift_pg_f1::store::directory_exports::sift_store_free_stats(r);
     },

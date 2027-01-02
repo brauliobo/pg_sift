@@ -281,42 +281,34 @@ pub(super) fn sift_maint_step(claim: &CMaintClaim) -> u32 {
     }
 }
 /// The reason to skip and the outcome of a step whose error may go away by itself.
-///
-/// # Safety
-/// `err` must be null or point to an error.
-unsafe fn classify_error(err: *const c_void) -> Option<(u32, u32)> {
-    if err.is_null() {
-        return None;
-    }
-    // SAFETY: the caller passes an error, whose message lives as long as it.
+fn classify_error(err: Option<&sift_abi::PgErrorData>) -> Option<(u32, u32)> {
+    let err = err?;
+    // SAFETY: `err` is a live PostgreSQL ErrorData whose message lives as long as it.
     let (skip, step, transient) = unsafe {
-        let (sqlstate, message, _) = maintenance_reads::sqlerrcode(err);
+        let (sqlstate, message, _) = maintenance_reads::sqlerrcode(ptr::from_ref(err).cast::<c_void>());
         let msg = (!message.is_null()).then(|| CStr::from_ptr(message));
         sift_rs_maint_classify_pg_error(sqlstate as i32, msg)
     };
     transient.then_some((skip as u32, step as u32))
 }
 /// Gives back what this process has claimed after an error. True when the job itself is to be marked as failed.
-///
-/// # Safety
-/// `err` must point to an error.
-pub(super) unsafe fn sift_maint_handle_step_error(
+pub(super) fn sift_maint_handle_step_error(
     table: &Table,
     claim: &CMaintClaim,
     was_stepping: bool,
-    err: *const c_void,
+    err: Option<&sift_abi::PgErrorData>,
 ) -> bool {
     let pid = my_proc_pid();
-    // SAFETY: the caller passes an error.
-    if was_stepping && let Some((skip, step)) = unsafe { classify_error(err) } {
+    if was_stepping && let Some((skip, step)) = classify_error(err) {
         table.write().note_skip(claim, pid, skip, 0);
         let _ = table.complete(claim, step);
         return false;
     }
-    if was_stepping {
-        // SAFETY: as above, and its texts live as long as it.
+    let err_p: *const sift_abi::PgErrorData = err.map_or(ptr::null(), ptr::from_ref);
+    if was_stepping && !err_p.is_null() {
+        // SAFETY: `err` is a live PostgreSQL ErrorData whose strings live as long as it.
         let (sqlstate, detail) = unsafe {
-            let (sqlstate, message, detail) = maintenance_reads::sqlerrcode(err);
+            let (sqlstate, message, detail) = maintenance_reads::sqlerrcode(err_p.cast::<c_void>());
             let detail = sift_pg_base::cstr::cstr_bytes(detail);
             (sqlstate, if detail.is_empty() { sift_pg_base::cstr::cstr_bytes(message) } else { detail })
         };
@@ -325,25 +317,22 @@ pub(super) unsafe fn sift_maint_handle_step_error(
         queue.note_job_err(claim.db, claim.rel, claim.kind, sqlstate, detail);
     }
     let _ = table.release_pid(pid, true);
-    // SAFETY: as above.
-    was_stepping && !unsafe { sift_damage_caught(err.cast()) }
+    was_stepping && !unsafe { sift_damage_caught(err_p.cast()) }
 }
-pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: *const c_void) {
-    let c = unsafe { *claim };
-    if c.kind == SIFT_MK_QUARANTINE_MARK || c.kind == SIFT_MK_BM25_MERGE || unsafe { classify_error(err) }.is_some() {
+pub extern "C" fn sift_maint_step_failed(claim: Option<&CMaintClaim>, err: Option<&sift_abi::PgErrorData>) {
+    let (Some(c), Some(err)) = (claim, err) else { return };
+    if c.kind == SIFT_MK_QUARANTINE_MARK || c.kind == SIFT_MK_BM25_MERGE || classify_error(Some(err)).is_some() {
         return;
     }
     pg_call(|| {
         pg::start_xact_cmd()?;
-        if lock_claim_relations(&c)?
+        if lock_claim_relations(c)?
             && let Some(open) = OpenRel::existing(c.rel, LockMode::NO_LOCK)?
         {
             let rel = ptr::from_ref::<HostRel>(&open).cast_mut();
             // SAFETY: `rel` and `err` are valid; runs inside `PG_TRY`.
             unsafe {
-                pg_try_call(|| {
-                    crate::crt::host::io_meta::sift_maint_storage_failed(sift_pg_base::pg::held(rel), &*err.cast())
-                })
+                pg_try_call(|| crate::crt::host::io_meta::sift_maint_storage_failed(sift_pg_base::pg::held(rel), err))
             }?;
         }
         unsafe { pg::commit_transaction() }

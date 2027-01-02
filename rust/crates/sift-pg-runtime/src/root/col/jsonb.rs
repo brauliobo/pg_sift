@@ -1,8 +1,11 @@
 use crate::col::am::tramps_c::sift_col_options_paths;
 use crate::col::shred::abi::{
     SIFT_SHRED_ABSENT, SIFT_SHRED_ASTEXT, SIFT_SHRED_BOOL, SIFT_SHRED_FLOAT4, SIFT_SHRED_FLOAT8, SIFT_SHRED_INT2,
-    SIFT_SHRED_INT4, SIFT_SHRED_MAP, SIFT_SHRED_NO_KEY, SIFT_SHRED_NULL, SIFT_SHRED_OVERFLOW, SIFT_SHRED_TEXT,
-    SIFT_SHRED_VALUE,
+    SIFT_SHRED_INT4, SIFT_SHRED_MAP, SIFT_SHRED_NULL, SIFT_SHRED_OVERFLOW, SIFT_SHRED_TEXT, SIFT_SHRED_VALUE,
+};
+use crate::col::shred::host::{
+    sift_flip7_jsonb_desc_attr_info, sift_flip7_jsonb_index_desc, sift_flip7_jsonb_present_mask,
+    sift_flip7_jsonb_shred_ensure, sift_flip7_jsonb_shred_row_fill, sift_flip7_jsonb_spec_parse,
 };
 use crate::root::col::abi::{
     SIFT_COLD_ASTEXT, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
@@ -23,13 +26,6 @@ use sift_pg_col::shred::abi::CSiftShred;
 #[cfg(feature = "testing")]
 use sift_pg_col::test::gucs::SIFT_TEST_COL_NO_PRESENT;
 use sift_pg_table::host_helpers::host_strdup_bytes;
-unsafe fn sift_shred_reset_keys(sh: *mut c_void) {
-    unsafe { crate::col::shred::exports::sift_shred_reset_keys(sh.cast()) }
-}
-use crate::col::shred::host::{
-    sift_flip7_jsonb_desc_attr_info, sift_flip7_jsonb_index_desc, sift_flip7_jsonb_present_mask,
-    sift_flip7_jsonb_shred_ensure, sift_flip7_jsonb_shred_row_fill, sift_flip7_jsonb_spec_parse,
-};
 trait AdapterEntries {
     /// The attributes of the relation, after an unused entry 0.
     fn attrs(&self) -> &[ShredAttr];
@@ -47,6 +43,7 @@ impl AdapterEntries for SiftColShredAdapter {
 }
 trait AttrEntries {
     fn leaves(&self) -> &[ShredLeaf];
+    fn leaves_cap_mut(&mut self, cap: usize) -> &mut [ShredLeaf];
     /// The name of an attribute that can be shredded, empty for the others.
     fn name_bytes(&self) -> &[u8];
 }
@@ -54,6 +51,10 @@ impl AttrEntries for ShredAttr {
     fn leaves(&self) -> &[ShredLeaf] {
         // SAFETY: the first `n` leaves were added one by one.
         unsafe { sift_pg_base::guard::opt_slice(self.leaf, self.n.max(0) as usize) }
+    }
+    fn leaves_cap_mut(&mut self, cap: usize) -> &mut [ShredLeaf] {
+        // SAFETY: caller ensures `self.leaf` has capacity for at least `cap` leaves.
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.leaf, cap) }
     }
     fn name_bytes(&self) -> &[u8] {
         // SAFETY: null, or a string that the adapter copied.
@@ -133,8 +134,9 @@ fn attr_of(a: &SiftColShredAdapter, path: &[u8]) -> Result<usize, Vec<u8>> {
     let named = |at: &ShredAttr| !at.name.is_null() && at.name_bytes() == key.as_slice();
     a.attrs().iter().skip(1).position(named).map_or(Err(key), |at| Ok(at + 1))
 }
-unsafe fn add_leaf(
+fn add_leaf(
     at: &mut ShredAttr,
+    cap: usize,
     kind: LeafKind,
     parent: i16,
     kind_def: u8,
@@ -144,7 +146,7 @@ unsafe fn add_leaf(
 ) -> &mut ShredLeaf {
     let idx = at.n as usize;
     at.n += 1;
-    let l = unsafe { &mut *at.leaf.add(idx) };
+    let l = &mut at.leaves_cap_mut(cap)[idx];
     l.kind = kind;
     l.col = col;
     l.group = group;
@@ -176,11 +178,9 @@ pub fn sift_rs_col_shred_create_for(
         a.natts = natts;
         a.mcxt = mcxt.as_ptr();
         a.attr = attr_ptr;
-        for i in 1..=natts_u {
+        for (i, at) in a.attrs_mut().iter_mut().enumerate().skip(1) {
             if let Some((name, is_array)) = sift_flip7_jsonb_desc_attr_info(desc, i as c_int) {
-                let name_bytes = name.to_bytes();
-                let at = &mut *a.attr.add(i);
-                at.name = host_strdup_bytes(mcxt.as_ptr(), name_bytes);
+                at.name = host_strdup_bytes(mcxt.as_ptr(), name.to_bytes());
                 at.attno = i as c_int;
                 at.array = is_array;
             }
@@ -196,10 +196,9 @@ pub fn sift_rs_col_shred_create_for(
             return Ok(ptr::null_mut());
         }
         let per_attr = ncols + ngroups * 2 + 2;
-        for i in 1..=natts_u {
-            let lp = host_alloc_in(mcxt.as_ptr(), per_attr * size_of::<ShredLeaf>(), align_of::<ShredLeaf>(), true)
+        for at in a.attrs_mut().iter_mut().skip(1) {
+            at.leaf = host_alloc_in(mcxt.as_ptr(), per_attr * size_of::<ShredLeaf>(), align_of::<ShredLeaf>(), true)
                 .cast::<ShredLeaf>();
-            (*a.attr.add(i)).leaf = lp;
         }
         let mut write_bad_key = |bad: &[u8]| {
             if let Some((_, rest)) = bad_key_out.split_last() {
@@ -219,7 +218,8 @@ pub fn sift_rs_col_shred_create_for(
                     }
                 };
                 let path = host_strdup_bytes(mcxt.as_ptr(), sift_pg_base::cstr::cstr_bytes(ci.name));
-                let l = add_leaf(&mut *a.attr.add(idx), LeafKind::RootCol, -1, SIFT_COLK_SCALAR, path, c, 0);
+                let l =
+                    add_leaf(&mut a.attrs_mut()[idx], per_attr, LeafKind::RootCol, -1, SIFT_COLK_SCALAR, path, c, 0);
                 let (store, ctype) = leaf_type(ci.ty);
                 l.def.store = store;
                 l.def.col_type = ctype;
@@ -237,11 +237,11 @@ pub fn sift_rs_col_shred_create_for(
                     return Ok(ptr::null_mut());
                 }
             };
-            let at = &mut *a.attr.add(idx);
+            let at = &mut a.attrs_mut()[idx];
             let gid = at.n as i16;
             let gname_bytes = sift_pg_base::cstr::cstr_bytes(gi.name);
             let gpath = host_strdup_bytes(mcxt.as_ptr(), gname_bytes);
-            let gl = add_leaf(at, LeafKind::Group, -1, SIFT_COLK_GROUP, gpath, -1, g);
+            let gl = add_leaf(at, per_attr, LeafKind::Group, -1, SIFT_COLK_GROUP, gpath, -1, g);
             gl.def.store = SIFT_COLS_INT;
             gl.def.col_type = SIFT_COLT_INT8;
             if gi.kind == SIFT_SHRED_MAP {
@@ -249,14 +249,14 @@ pub fn sift_rs_col_shred_create_for(
                 kbuf.extend_from_slice(gname_bytes);
                 kbuf.extend_from_slice(b"#key");
                 let kpath = host_strdup_bytes(mcxt.as_ptr(), &kbuf);
-                let kl = add_leaf(at, LeafKind::MapKey, gid, SIFT_COLK_SCALAR, kpath, -1, g);
+                let kl = add_leaf(at, per_attr, LeafKind::MapKey, gid, SIFT_COLK_SCALAR, kpath, -1, g);
                 kl.def.store = SIFT_COLS_STR;
                 kl.def.col_type = SIFT_COLT_TEXT;
             }
             for &c in spec.group_cols(g as usize) {
                 let ci = &spec.cols[c as usize];
                 let cpath = host_strdup_bytes(mcxt.as_ptr(), sift_pg_base::cstr::cstr_bytes(ci.name));
-                let cl = add_leaf(at, LeafKind::ChildCol, gid, SIFT_COLK_SCALAR, cpath, c, g);
+                let cl = add_leaf(at, per_attr, LeafKind::ChildCol, gid, SIFT_COLK_SCALAR, cpath, c, g);
                 let (store, ctype) = leaf_type(ci.ty);
                 cl.def.store = store;
                 cl.def.col_type = ctype;
@@ -271,17 +271,15 @@ pub fn sift_rs_col_shred_create_for(
 pub fn sift_rs_col_shred_add_present(a: &mut SiftColShredAdapter, present: u32) {
     let (mcxt, natts) = (a.mcxt, a.natts.max(0) as usize);
     for (i, at) in a.attrs_mut().iter_mut().enumerate().take(natts + 1).skip(1) {
-        if at.n == 0 || at.array || i >= 32 || (present >> i) & 1 == 0 {
-            continue;
-        }
-        if at.name.is_null() {
+        if at.n == 0 || at.array || i >= 32 || (present >> i) & 1 == 0 || at.name.is_null() {
             continue;
         }
         let named = [at.name_bytes(), b"#present"].concat();
         // SAFETY: the context of the adapter lives, and the leaves have room for the marker.
         unsafe {
             let path = host_strdup_bytes(mcxt, &named);
-            let l = add_leaf(at, LeafKind::Present, -1, SIFT_COLK_SCALAR, path, -1, -1);
+            let cap = at.n as usize + 1;
+            let l = add_leaf(at, cap, LeafKind::Present, -1, SIFT_COLK_SCALAR, path, -1, -1);
             l.def.store = SIFT_COLS_INT;
             l.def.col_type = SIFT_COLT_BOOL;
         }
@@ -316,7 +314,7 @@ pub extern "C" fn sift_col_shred_reset_keys(a: Option<&mut SiftColShredAdapter>)
     if let Some(a) = a
         && !a.sh.is_null()
     {
-        unsafe { sift_shred_reset_keys(a.sh.cast()) };
+        unsafe { crate::col::shred::exports::sift_shred_reset_keys(a.sh.cast()) };
     }
 }
 pub extern "C" fn sift_col_shred_keep_payloads(a: Option<&mut SiftColShredAdapter>) {
@@ -417,21 +415,24 @@ pub unsafe fn sift_rs_col_shred_row_rc(
         )?;
         let row_ref = &mut *row;
         let first_s = sift_pg_base::guard::opt_slice(first, natts_u + 1);
-        for i in 1..=natts_u {
-            let at = &*a.attr.add(i);
+        let max_slot =
+            (1..=natts_u).map(|i| (first_s[i] + attrs[i].base + attrs[i].n).max(0) as usize).max().unwrap_or(0);
+        let row_vals = sift_pg_base::guard::opt_slice_mut(row_ref.val, max_slot);
+        let row_elems = sift_pg_base::guard::opt_slice_mut(row_ref.elem, max_slot);
+        for (i, at) in attrs.iter().enumerate().skip(1) {
             let base_slot = (first_s[i] + at.base) as usize;
-            for l in 0..(at.n as usize) {
-                let lf = &*at.leaf.add(l);
+            let leaves = at.leaves();
+            for (l, lf) in leaves.iter().enumerate() {
                 match lf.kind {
                     LeafKind::RootCol => {
-                        set_value(&mut *row_ref.val.add(base_slot + l), sh, cx, text, lf.col, 0)?;
+                        set_value(&mut row_vals[base_slot + l], sh, cx, text, lf.col, 0)?;
                     }
                     LeafKind::Group => {
                         let group = sh.group(lf.group as usize);
                         let n = group.n;
                         let lstate = group.lstate.first().copied().unwrap_or(0);
                         let ltag = group.ltag.first().copied().unwrap_or(0);
-                        let gv = &mut *row_ref.val.add(base_slot + l);
+                        let gv = &mut row_vals[base_slot + l];
                         *gv = SiftColValue::zero();
                         if lstate != SIFT_SHRED_VALUE {
                             gv.isnull = true;
@@ -443,8 +444,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                             continue;
                         }
                         gv.v.i = n as i64;
-                        for child_idx in (l + 1)..(at.n as usize) {
-                            let cl = &*at.leaf.add(child_idx);
+                        for (child_idx, cl) in leaves.iter().enumerate().skip(l + 1) {
                             if cl.def.parent != (l as i16) {
                                 break;
                             }
@@ -474,11 +474,11 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                                     }
                                 }
                             }
-                            *row_ref.elem.add(base_slot + child_idx) = e_ptr;
+                            row_elems[base_slot + child_idx] = e_ptr;
                         }
                     }
                     LeafKind::Present => {
-                        let v = &mut *row_ref.val.add(base_slot + l);
+                        let v = &mut row_vals[base_slot + l];
                         *v = SiftColValue::zero();
                         v.isnull = isnull_s[i - 1];
                         v.v.i = 1;
@@ -487,7 +487,6 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                 }
             }
         }
-        let _ = SIFT_SHRED_NO_KEY;
         Ok(())
     }
 }

@@ -34,7 +34,7 @@ use sift_pg_base::pg::{PgMcxtGuard, RelFields, externs, mcxt, pg_try_call};
 use sift_pg_f2_storage::storage::common::{pg_alloc_cur, pg_mcxt_delete};
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CBulkDelete {
+pub(crate) struct CBulkDelete {
     ops: *const c_void,
     info: *mut IndexVacuumInfo,
     stats: *mut IndexBulkDeleteResult,
@@ -44,7 +44,7 @@ struct CBulkDelete {
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct CVacuumCleanup<'a> {
+pub(crate) struct CVacuumCleanup<'a> {
     ops: &'a HostMaintOps,
     info: *mut IndexVacuumInfo,
     stats: *mut IndexBulkDeleteResult,
@@ -61,7 +61,7 @@ struct OwedItem {
     arg: *const c_void,
 }
 #[repr(C)]
-struct OwedRun<'a> {
+pub(crate) struct OwedRun<'a> {
     space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
     arg: *const c_void,
     message_level: c_int,
@@ -99,10 +99,11 @@ fn vac_alloc_switch_ctx() -> Result<(*mut sift_abi::HostMemCtx, PgMcxtGuard), Si
         Ok((cx, PgMcxtGuard::switch(cx)))
     }
 }
-pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
+pub(crate) extern "C" fn sift_rs_maint_bulkdelete_cb(arg: Option<&mut CBulkDelete>) {
+    let Some(bd) = arg else { return };
     unsafe {
         pg_call(|| {
-            let bd = &mut *arg.cast::<CBulkDelete>();
+            let arg_p = ptr::from_mut(bd).cast();
             // SAFETY: PostgreSQL vacuums an open index.
             let index = &*(*bd.info).index.cast::<HostRel>();
             let (report_prog, removed) = ((*bd.info).report_progress, (*bd.stats).tuples_removed);
@@ -120,7 +121,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
                 let order: Vec<_> = sift_pg_table::col::live::dir_clear_order_rs(segs).collect();
                 for ord in order {
                     let _seg_mcxt = PgMcxtGuard::switch(seg_cx);
-                    if pg::index_known_out(arg.cast(), snap.cast(), i64::from(ord))? {
+                    if pg::index_known_out(arg_p, snap.cast(), i64::from(ord))? {
                         out = true;
                         break;
                     }
@@ -132,7 +133,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
                 if !out && !report_prog {
                     for (i, seg) in d.segs().iter().enumerate() {
                         if seg.kind == 4 {
-                            pg::bulkdelete_tomb(arg.cast(), snap.cast(), i as i64)?;
+                            pg::bulkdelete_tomb(arg_p, snap.cast(), i as i64)?;
                         }
                     }
                 }
@@ -166,17 +167,25 @@ macro_rules! run_vacuum_op {
         $s
     }};
 }
-pub unsafe extern "C" fn sift_mops_bulkdelete(
+pub extern "C" fn sift_mops_bulkdelete(
     ops: *const c_void,
-    info: *mut IndexVacuumInfo,
+    info: Option<&mut IndexVacuumInfo>,
     stats: *mut IndexBulkDeleteResult,
     callback: *const c_void,
     callback_state: *mut c_void,
 ) -> *mut IndexBulkDeleteResult {
+    let Some(info) = info else { return stats };
     // SAFETY: PostgreSQL vacuums an open index.
-    let index = unsafe { &*(*info).index.cast::<HostRel>() };
+    let index = unsafe { &*info.index.cast::<HostRel>() };
     let caller = unsafe { externs::CurrentResourceOwner.cast() };
-    run_vacuum_op!(index, stats, 0, |stats| CBulkDelete { ops, info, stats, callback, callback_state, caller })
+    run_vacuum_op!(index, stats, 0, |stats| CBulkDelete {
+        ops,
+        info: ptr::from_mut(info),
+        stats,
+        callback,
+        callback_state,
+        caller
+    })
 }
 pub extern "C" fn sift_vacuum_rewrite_cap() -> u64 {
     sift_rs_vacuum_rewrite_cap(maintenance_reads::vacuum_rewrite_limit() as i64 as i32)
@@ -192,7 +201,7 @@ pub extern "C" fn sift_vacuum_say_deferred(message_level: c_int, written: u64) {
     pg_call(|| pg::ereport(i64::from(message_level), written));
 }
 #[repr(C)]
-struct VacCleanupState {
+pub(crate) struct VacCleanupState {
     vc: *mut CVacuumCleanup<'static>,
     cx: *mut sift_abi::HostMemCtx,
     relid: u32,
@@ -200,10 +209,10 @@ struct VacCleanupState {
     keep_hold: bool,
     vac_succeeded: bool,
 }
-pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
+pub(crate) extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: Option<&mut VacCleanupState>) {
+    let Some(st) = arg else { return };
     unsafe {
         pg_call(|| {
-            let st = &mut *arg.cast::<VacCleanupState>();
             let vc = &mut *st.vc;
             let info = &*vc.info;
             let (index, msg_level) = (&*info.index.cast::<HostRel>(), info.message_level);
@@ -285,15 +294,16 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
+pub(crate) extern "C" fn sift_rs_maint_vaccleanup_cb(arg: Option<&mut CVacuumCleanup<'static>>) {
+    let Some(vc) = arg else { return };
     unsafe {
         pg_call(|| {
-            let vc = arg.cast::<CVacuumCleanup<'static>>();
-            let relid = (&*(*(*vc).info).index.cast::<HostRel>()).oid();
+            let relid = (&*(*vc.info).index.cast::<HostRel>()).oid();
             let (cx, _mcxt) = vac_alloc_switch_ctx()?;
             let is_av = maintenance_reads::am_auto_vacuum_worker_process() != 0;
             let vac_hold = !is_av && sift_maint_rel_vacuum_begin(relid, true);
-            let mut st = VacCleanupState { vc, cx, relid, vac_hold, keep_hold: false, vac_succeeded: false };
+            let mut st =
+                VacCleanupState { vc: ptr::from_mut(vc), cx, relid, vac_hold, keep_hold: false, vac_succeeded: false };
             let res = pg::rs_maint_vaccleanup_body_cb(
                 (&raw mut st).cast(),
                 ptr::null_mut(),
@@ -310,26 +320,24 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
         });
     }
 }
-pub unsafe extern "C" fn sift_mops_vacuumcleanup(
-    ops: *const sift_abi::HostMaintOps,
-    info: *mut IndexVacuumInfo,
+pub extern "C" fn sift_mops_vacuumcleanup(
+    ops: Option<&sift_abi::HostMaintOps>,
+    info: Option<&mut IndexVacuumInfo>,
     stats: *mut IndexBulkDeleteResult,
 ) -> *mut IndexBulkDeleteResult {
-    unsafe {
-        if (*info).analyze_only {
-            return stats;
-        }
-        let skipped = stats.is_null();
-        // SAFETY: C passes its operation table, and PostgreSQL vacuums an open index.
-        let (ops, index) = (&*ops, &*(*info).index.cast::<HostRel>());
-        run_vacuum_op!(index, stats, 1, |stats| CVacuumCleanup { ops, info, stats, skipped })
+    let (Some(ops), Some(info)) = (ops, info) else { return stats };
+    if info.analyze_only {
+        return stats;
     }
+    let skipped = stats.is_null();
+    // SAFETY: PostgreSQL vacuums an open index.
+    let index = unsafe { &*info.index.cast::<HostRel>() };
+    run_vacuum_op!(index, stats, 1, |stats| CVacuumCleanup { ops, info: ptr::from_mut(info), stats, skipped })
 }
 /* ---- Parallel VACUUM Owed Pre-Commit & Online Cut ---- */
-pub unsafe extern "C" fn sift_rs_maint_owed_space_cb(arg: *mut c_void) {
-    unsafe {
-        let r = &*arg.cast::<OwedRun<'_>>();
-        (r.space)(r.index.as_ptr(), r.arg, r.message_level);
+pub(crate) extern "C" fn sift_rs_maint_owed_space_cb(arg: Option<&OwedRun<'_>>) {
+    if let Some(r) = arg {
+        unsafe { (r.space)(r.index.as_ptr(), r.arg, r.message_level) };
     }
 }
 pub extern "C" fn sift_rs_maint_owed_xact_cb(event: c_int) {
@@ -353,7 +361,7 @@ pub extern "C" fn sift_rs_maint_owed_xact_cb(event: c_int) {
     });
 }
 fn owe(
-    info: *const IndexVacuumInfo,
+    info: &IndexVacuumInfo,
     space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
     arg: *const c_void,
 ) -> bool {
@@ -361,9 +369,8 @@ fn owe(
         sift_xact_touch();
         // SAFETY: the caller passes the record of a VACUUM, whose two relations are open.
         let (idx_oid, heap_oid, msg_lvl) = unsafe {
-            let i = &*info;
-            let (index, heap) = (&*i.index.cast::<HostRel>(), &*i.heaprel.cast::<HostRel>());
-            (index.oid(), heap.oid(), i.message_level)
+            let (index, heap) = (&*info.index.cast::<HostRel>(), &*info.heaprel.cast::<HostRel>());
+            (index.oid(), heap.oid(), info.message_level)
         };
         VAC_OWED.with_data(|s| {
             s.push(OwedItem { index: idx_oid, heap: heap_oid, message_level: msg_lvl, space, arg });
@@ -403,13 +410,15 @@ pub unsafe extern "C" fn sift_vacuum_owes(
     space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
     arg: *const c_void,
 ) -> bool {
+    let Some(info) = (unsafe { info.as_ref() }) else { return false };
     (unsafe { sift_xid_unassignable() }) && owe(info, space, arg)
 }
-pub unsafe extern "C" fn sift_vacuum_defer(
-    info: *mut IndexVacuumInfo,
+pub extern "C" fn sift_vacuum_defer(
+    info: Option<&IndexVacuumInfo>,
     space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
     arg: *const c_void,
 ) -> bool {
+    let Some(info) = info else { return false };
     sift_vacuum_snapshot_blocked() && !unsafe { externs::sift_pg_is_parallel_worker() } && owe(info, space, arg)
 }
 fn online_shrink_impl(ops: &HostMaintOps, index: &HostRel, elevel: c_int) -> Result<u64, SiftError> {

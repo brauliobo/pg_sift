@@ -16,10 +16,10 @@ pub(crate) struct PgSnapFields {
     pub(crate) subxip: *const u32,
 }
 impl PgSnapFields {
-    unsafe fn read(snap: *const HostSnap) -> Self {
+    fn read(snap: Option<&HostSnap>) -> Self {
         let mut fields = Self::default();
-        if !snap.is_null() {
-            unsafe { pg_snap_read(snap, &mut fields) };
+        if let Some(snap) = snap {
+            unsafe { pg_snap_read(snap.as_ptr().cast_const(), &mut fields) };
         }
         fields
     }
@@ -46,28 +46,23 @@ impl PgSnapFields {
     }
 }
 pub fn sift_snap_vis_bytes(snap: Option<&HostSnap>) -> usize {
-    size_of::<u32>()
-        * unsafe { PgSnapFields::read(snap.map_or(core::ptr::null(), |s| s.as_ptr().cast_const())) }.count()
+    size_of::<u32>() * PgSnapFields::read(snap).count()
 }
 pub unsafe fn sift_snap_vis_copy(snap: *const HostSnap, xids: *mut u32) -> SiftSnapVisKey {
-    let (fields, copy) = unsafe {
-        let fields = PgSnapFields::read(snap);
-        let copy = opt_slice_mut(xids, fields.count());
-        (fields, copy)
-    };
+    let fields = PgSnapFields::read(unsafe { snap.as_ref() });
+    let copy = unsafe { opt_slice_mut(xids, fields.count()) };
     let (xip, subxip) = fields.xids();
-    for (to, from) in copy.iter_mut().zip(xip.iter().chain(subxip)) {
-        *to = *from;
-    }
+    let n = xip.len().min(copy.len());
+    copy[..n].copy_from_slice(&xip[..n]);
+    let m = subxip.len().min(copy.len() - n);
+    copy[n..n + m].copy_from_slice(&subxip[..m]);
     fields.key(xids)
 }
 pub fn sift_snap_vis_equal(k: Option<&SiftSnapVisKey>, snap: Option<&HostSnap>) -> bool {
     let Some(key) = k.filter(|key| key.mvcc) else {
         return false;
     };
-    unsafe {
-        let fields = PgSnapFields::read(snap.map_or(core::ptr::null(), |s| s.as_ptr().cast_const()));
-        let (xip, subxip) = fields.xids();
-        *key == fields.key(key.xids) && opt_slice(key.xids, fields.count()).strip_prefix(xip) == Some(subxip)
-    }
+    let fields = PgSnapFields::read(snap);
+    let (xip, subxip) = fields.xids();
+    *key == fields.key(key.xids) && unsafe { opt_slice(key.xids, fields.count()) }.strip_prefix(xip) == Some(subxip)
 }

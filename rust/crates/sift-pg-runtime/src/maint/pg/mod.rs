@@ -239,7 +239,13 @@ unsafe extern "C" fn switch_segments_tramp(
     _extra: *mut c_void,
     arg: *mut c_void,
 ) {
-    unsafe { crate::maint::core::sift_rs_maint_switch_segments_cb(meta.cast(), dir.cast(), arg) };
+    unsafe {
+        crate::maint::core::sift_rs_maint_switch_segments_cb(
+            meta.cast::<CMetaPageHead>().as_mut(),
+            dir.cast::<CDirectoryHead>().as_mut(),
+            arg.cast::<CMaintSwitch>().as_ref(),
+        );
+    }
 }
 unsafe extern "C" fn owed_space_cb(index: *mut HostRel, ops: *const c_void, elevel: c_int) {
     // SAFETY: the caller passes the open index and the operation table that `vacuum_owes` was given.
@@ -346,11 +352,14 @@ pg_try_res_fns! {
         crate::crt::host::worker_par::sift_worker_register(kind, subj, arg as usize)
     };
     pub(super) dir_part_replace(sw: *const CMaintSwitch, dir: *mut CDirectoryHead, at: i32, k: i32) -> () => {
-        let s = &*sw;
+        let (s, segs) = (&*sw, sift_pg_base::guard::opt_slice((*dir).segs.as_ptr().cast(), sift_f1_store::wire::SIFT_DIR_WIDE_MAX));
         if s.part_n > 0 {
-            sift_pg_f1::core::dirpart::sift_dir_part_replace(s.old, s.nold, (*dir).segs.as_ptr().add((at + s.part_first) as usize).cast(), s.part_n, s.part_lo.cast());
+            sift_pg_f1::core::dirpart::sift_dir_part_replace(s.old, s.nold, segs[(at + s.part_first) as usize..].as_ptr(), s.part_n, s.part_lo.cast());
         } else {
-            sift_pg_f1::core::dirpart::sift_dir_part_inherit(sift_pg_base::guard::opt_slice(s.old,s.nold.max(0) as usize), sift_pg_base::guard::opt_slice((*dir).segs.as_ptr().add(at as usize).cast(),k.max(0) as usize));
+            sift_pg_f1::core::dirpart::sift_dir_part_inherit(
+                sift_pg_base::guard::opt_slice(s.old, s.nold.max(0) as usize),
+                &segs[at as usize..(at + k.max(0)) as usize],
+            );
         }
     };
     pub(super) dir_publish(index: &HostRel, sw: *mut CMaintSwitch, release: *const crate::f1::store::types::CSiftExtent, wt: *mut HostWriteTarget, nrelease: i32, nadd: i32) -> () => {

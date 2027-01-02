@@ -109,34 +109,31 @@ pub fn sift_maint_worker_blocker(diag: &CMaintDiag) -> Option<CString> {
     found.then(|| CStr::from_bytes_until_nul(&buf).map_or_else(|_| CString::default(), CStr::to_owned))
 }
 pub unsafe extern "C" fn sift_maint_collect_blockers(rel: *mut sift_abi::HostRel, out: *mut usize) -> c_int {
-    // SAFETY: C passes an open relation.
-    let rel = unsafe { &*rel };
-    unsafe {
-        let mut n = 0usize;
-        pg_call(|| {
-            let diag = sift_maint_diag();
-            let mut buf = [0u8; 256];
-            let mut push = |p: *const c_char| -> Result<(), SiftError> {
-                let d = cstr_datum(p)?;
-                *out.add(n) = d;
-                n += 1;
-                Ok(())
-            };
-            if !diag.async_on {
-                push(c"sift.async_maintenance is off".as_ptr())?;
-            }
-            if recovery_in_progress() {
-                push(c"standby".as_ptr())?;
-            }
-            if rel.persistence() == RELPERSISTENCE_TEMP {
-                push(c"temporary table".as_ptr())?;
-            }
-            let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
-            if sift_rs_maint_capacity_blocker(&diag, recovery_in_progress(), mwp, &mut buf) > 0 {
-                push(buf.as_ptr().cast())?;
-            }
+    // SAFETY: C passes an open relation and a 4-slot output array.
+    let (rel, out_s) = unsafe { (&*rel, sift_pg_base::guard::opt_slice_mut(out, 4)) };
+    let mut n = 0usize;
+    pg_call(|| {
+        let diag = sift_maint_diag();
+        let mut buf = [0u8; 256];
+        let mut push = |p: *const c_char| -> Result<(), SiftError> {
+            out_s[n] = cstr_datum(p)?;
+            n += 1;
             Ok(())
-        });
-        n as i32
-    }
+        };
+        if !diag.async_on {
+            push(c"sift.async_maintenance is off".as_ptr())?;
+        }
+        if recovery_in_progress() {
+            push(c"standby".as_ptr())?;
+        }
+        if rel.persistence() == RELPERSISTENCE_TEMP {
+            push(c"temporary table".as_ptr())?;
+        }
+        let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
+        if sift_rs_maint_capacity_blocker(&diag, recovery_in_progress(), mwp, &mut buf) > 0 {
+            push(buf.as_ptr().cast())?;
+        }
+        Ok(())
+    });
+    n as i32
 }

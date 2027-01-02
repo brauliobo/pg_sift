@@ -244,26 +244,23 @@ pub fn sift_maint_spawn_dynamic(
 }
 pub fn sift_maint_check_worker_build() {
     unsafe {
-        let extra = maintenance_reads::bgw_extra();
-        let build = extra.add(SIFT_BGW_BUILD_OFFSET);
-        let local = sift_dsm_code_id();
-        if !build.is_null()
-            && !local.is_null()
-            && sift_rs_maint_build_matches(
-                sift_pg_base::guard::opt_slice(build, SIFT_DSM_CODE_ID_BYTES),
-                sift_pg_base::guard::opt_slice(local, SIFT_DSM_CODE_ID_BYTES),
-            )
-        {
+        let extra = sift_pg_base::guard::opt_slice(
+            maintenance_reads::bgw_extra(),
+            SIFT_BGW_BUILD_OFFSET + SIFT_DSM_CODE_ID_BYTES,
+        );
+        let build = extra.get(SIFT_BGW_BUILD_OFFSET..).unwrap_or(&[]);
+        let local = sift_pg_base::guard::opt_slice(sift_dsm_code_id(), SIFT_DSM_CODE_ID_BYTES);
+        if !build.is_empty() && !local.is_empty() && sift_rs_maint_build_matches(build, local) {
             return;
         }
-        if *build != 0 {
-            let table = raised(None, || find(c"sift_maint", c_str(build)));
+        if build.first().copied().unwrap_or(0) != 0 {
+            let table = raised(None, || find(c"sift_maint", c_str(build.as_ptr())));
             if table.is_some_and(|(at, _)| (*at.cast::<AtomicU32>()).swap(1, Ordering::AcqRel) != 0) {
                 let _ = maintenance_reads::proc_exit(0);
                 return;
             }
         }
-        pg_call(|| pg::damage_or_log(local, build, 4, 0, 0, 0, 0, 0, 0));
+        pg_call(|| pg::damage_or_log(local.as_ptr(), build.as_ptr(), 4, 0, 0, 0, 0, 0, 0));
         let _ = maintenance_reads::proc_exit(0);
     }
 }

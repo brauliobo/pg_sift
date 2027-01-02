@@ -43,14 +43,14 @@ fn begin_forced_steps() -> Result<(), SiftError> {
     Ok(())
 }
 /* ---- Segment switch & publish ---- */
-pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
-    meta: *mut CMetaPageHead,
-    dir: *mut CDirectoryHead,
-    arg: *mut c_void,
+pub extern "C" fn sift_rs_maint_switch_segments_cb(
+    meta: Option<&mut CMetaPageHead>,
+    dir: Option<&mut CDirectoryHead>,
+    arg: Option<&CMaintSwitch>,
 ) {
+    let (Some(m), Some(d), Some(sw)) = (meta, dir, arg) else { return };
     unsafe {
         pg_call(|| {
-            let (m, d, sw) = (&mut *meta, &mut *dir, &*arg.cast::<CMaintSwitch>());
             let k = if !sw.neu.is_null() { 1 + sw.nmore } else { 0 };
             let cur = opt_slice(d.segs.as_ptr(), usize::from(d.nsegs));
             let old_gens = opt_slice(sw.old, sw.nold.max(0) as usize);
@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
                 ));
             }
             if neu.is_some() {
-                pg::dir_part_replace(arg.cast(), d, outcome.insert_at as c_int, k)?;
+                pg::dir_part_replace(ptr::from_ref(sw), d, outcome.insert_at as c_int, k)?;
             }
             d.nsegs = outcome.new_len as u16;
             m.inserted = m.inserted.wrapping_add(sw.inserted);
@@ -98,6 +98,7 @@ fn replace_n(
 ) {
     unsafe {
         pg_call(|| {
+            let neu_s = opt_slice(neu, nneu.max(0) as usize);
             let mut sw = CMaintSwitch {
                 part_first,
                 part_n,
@@ -105,16 +106,13 @@ fn replace_n(
                 old,
                 nold,
                 _pad0: 0,
-                neu: if nneu > 0 { neu } else { ptr::null() },
-                more: if nneu > 1 { neu.add(1) } else { ptr::null() },
+                neu: neu_s.first().map_or(ptr::null(), ptr::from_ref),
+                more: neu_s.get(1).map_or(ptr::null(), ptr::from_ref),
                 nmore: (nneu - 1).max(0),
                 inserted,
             };
             let ops = mops_of(index);
-            let mut bytes = 0u64;
-            for i in 0..(nneu.max(0) as usize) {
-                bytes += (*neu.add(i)).bytes;
-            }
+            let bytes: u64 = neu_s.iter().map(|s| s.bytes).sum();
             sift_rs_maint_add_written(bytes);
             sift_progress_step(nold as i64, bytes);
             pg::switching(ops, index, old, i64::from(nold))?;
@@ -422,12 +420,13 @@ pub unsafe extern "C" fn sift_maint_request_worker(index: *mut sift_abi::HostRel
 pub fn sift_maint_busy(max_active: c_int) -> bool {
     max_active > 0 && sift_pacer_running_backends(my_db_id()) > max_active
 }
-pub unsafe extern "C" fn sift_maint_worker_connect(main_arg: usize, errctx: *mut c_void) -> u32 {
+pub extern "C" fn sift_maint_worker_connect(
+    main_arg: usize,
+    errctx: Option<&mut core::mem::MaybeUninit<sift_pg_sys::pg::ErrorContextCallback>>,
+) -> u32 {
     let oid = main_arg as u32;
-    unsafe {
-        if let Some(ctx) = errctx.cast::<core::mem::MaybeUninit<sift_pg_sys::pg::ErrorContextCallback>>().as_mut() {
-            sift_maint_context(ctx, oid);
-        }
+    if let Some(ctx) = errctx {
+        sift_maint_context(ctx, oid);
     }
     oid
 }

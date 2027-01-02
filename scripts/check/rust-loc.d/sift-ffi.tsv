@@ -1,4 +1,4 @@
-9492
+9494
 +19	bug fix: a panic in a callback that yields rows fails the query
 +55	bug fix: a panic of a pool worker stops the job and becomes an error
 +14	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -22,3 +22,4 @@
 +32	postgres: exec: port remaining keyed, cohort, fuse, and bsort tuple code to Rust and delete bsort.c
 +661	postgres: exec/agg: port and delete derived.c
 +188	postgres: am/table: port and delete page.c into Rust
++2	runtime: maint,root: eliminate 20 ptr-arith sites and lift 15 unsafe fns to safe

@@ -1,4 +1,4 @@
-35134
+35138
 +19	bug fix: a panic in a callback that yields rows fails the query
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
 +4	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -19,3 +19,4 @@
 +1	postgres: am/text: port build.c to Rust pg_am and delete C file
 +320	postgres: rt: port sift_json_build_object from hooks.c to Rust (-236 C lines)
 +121	postgres: am/table: port and delete page.c into Rust
++4	runtime: maint,root: eliminate 20 ptr-arith sites and lift 15 unsafe fns to safe
