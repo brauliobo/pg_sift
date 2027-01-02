@@ -50,7 +50,7 @@ pub(crate) fn sift_pg_map_cells_month_key_ok(spec: &CSiftAggSpec, idx: c_int) ->
     sift_agg_cells_month_key_ok(spec, idx)
 }
 #[inline]
-pub(crate) fn sift_pg_map_list_free(list: *mut sift_abi::PgList) {
+pub(crate) unsafe fn sift_pg_map_list_free(list: *mut sift_abi::PgList) {
     unsafe { list_free(list) };
 }
 pub(crate) fn map_notnull_col_rs(sr: &CSiftAggSpec) -> c_int {

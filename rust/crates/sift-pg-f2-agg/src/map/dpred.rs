@@ -47,7 +47,7 @@ use sift_pg_base::pg::{
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftColValue};
 use sift_pg_table::col::api::SiftColSchema;
 /* ---- 3. map_preagg_dim_cell / preagg_source_pred / preagg_pred_dpred ---- */
-fn f2as_gather_pay(
+unsafe fn f2as_gather_pay(
     dim: StarDimView<'_>,
     dr: u32,
     used: u32,
@@ -177,7 +177,7 @@ pub(crate) unsafe fn map_dim_cell(
         Ok(())
     }
 }
-pub(crate) fn map_dim_open_pgexpr(
+pub(crate) unsafe fn map_dim_open_pgexpr(
     spec: *const CSiftAggSpec,
     e: *mut c_void,
     vars: *mut sift_abi::PgList,
@@ -221,7 +221,7 @@ pub(crate) fn map_dim_open_pgexpr(
         Ok(((*cached).cast(), false))
     }
 }
-fn expr_base_type(e: *mut c_void) -> Result<u32, sift_host::SiftError> {
+unsafe fn expr_base_type(e: *mut c_void) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let mut of_expr = expr::F2AsTypeOid { kind: 1, node: e.cast(), ..Default::default() };
         pg_try(|eb| sift_f2as_type_oid(&mut of_expr, eb))?;

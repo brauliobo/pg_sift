@@ -77,7 +77,7 @@ fn bind_rcol(mr: &mut CMapPreagg<'_>, rc: &CSiftAggCol, attr_slot: c_int) -> Opt
     Some((kind, pay, CMapAggPgIn { typid: rc.typid, scale: rc.scale }))
 }
 /// Opens an expression over read columns, or answers `None` when a column of it has no source.
-pub(crate) fn open_rcol_expr(
+pub(crate) unsafe fn open_rcol_expr(
     mr: &mut CMapPreagg<'_>,
     e: *mut core::ffi::c_void,
     vars: *mut sift_abi::PgList,

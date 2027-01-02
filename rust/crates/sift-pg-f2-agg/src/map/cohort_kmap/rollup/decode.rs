@@ -204,7 +204,7 @@ pub(super) fn col_matches(col: &DecodedCol, idx: usize, target: &TargetVal<'_>) 
     }
 }
 
-pub(super) fn get_or_open_lookup_cache(
+pub(super) unsafe fn get_or_open_lookup_cache(
     list_bind: *mut CSiftDerivedListBindCtx,
     derived: *const sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart,
     offer: &GranuleOffer<'_>,

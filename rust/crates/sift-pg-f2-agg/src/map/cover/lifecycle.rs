@@ -24,7 +24,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
-fn sift_preagg_stored_close(stored: *mut sift_abi::handles::SiftPreaggStored) {
+unsafe fn sift_preagg_stored_close(stored: *mut sift_abi::handles::SiftPreaggStored) {
     unsafe { crate::preagg::core::source_ledger::sift_preagg_stored_close(stored.cast()) };
 }
 pub unsafe fn sift_rs_map_preagg_begin(

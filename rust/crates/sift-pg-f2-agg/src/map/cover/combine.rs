@@ -43,19 +43,19 @@ pub(super) unsafe fn sift_preagg_stored_scan(stored: *mut sift_abi::handles::Sif
 pub(crate) const fn zone_has_int_range(z: &SiftZone) -> bool {
     (z.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0
 }
+fn stored_cube0_matches(
+    stored: Option<&CSiftPreaggStored>,
+    f: impl FnOnce(&crate::preagg::elem_month::CSiftPreaggCubeDesc) -> bool,
+) -> bool {
+    stored.is_some_and(|st| st.plan_layout.ncubes > 0 && f(&st.plan_layout.cube[0]))
+}
 pub(super) fn stored_is_month_for_leaf_rs(stored: Option<&CSiftPreaggStored>, date_leaf: c_int) -> bool {
-    let Some(st) = stored else {
-        return false;
-    };
-    st.plan_layout.ncubes > 0 && sift_agg_preagg_cube_is_month_for_leaf(&st.plan_layout.cube[0], date_leaf)
+    stored_cube0_matches(stored, |c| sift_agg_preagg_cube_is_month_for_leaf(c, date_leaf))
 }
 pub(super) fn stored_is_day_for_leaf_rs(stored: Option<&CSiftPreaggStored>, date_leaf: c_int) -> bool {
-    let Some(st) = stored else {
-        return false;
-    };
-    st.plan_layout.ncubes > 0 && sift_agg_preagg_cube_is_day_for_leaf(&st.plan_layout.cube[0], date_leaf)
+    stored_cube0_matches(stored, |c| sift_agg_preagg_cube_is_day_for_leaf(c, date_leaf))
 }
-fn mark_stored_part_rejected(m: &mut CMapPreagg<'_>, stored: *const CSiftPreaggStored) {
+unsafe fn mark_stored_part_rejected(m: &mut CMapPreagg<'_>, stored: *const CSiftPreaggStored) {
     unsafe {
         for (idx, st) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(m.stored.cast()).enumerate() {
             if st.cast_const() == stored {
@@ -67,7 +67,7 @@ fn mark_stored_part_rejected(m: &mut CMapPreagg<'_>, stored: *const CSiftPreaggS
         }
     }
 }
-pub(super) fn bind_payload_cb_rs(
+pub(super) unsafe fn bind_payload_cb_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     stored: *mut CSiftPreaggStored,
@@ -285,7 +285,7 @@ pub(super) fn open_month_day_recs_rs(
 }
 /// Binds the payload of `rec`, then tries to answer the offer from it into `span`.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn try_bound_with(
+pub(super) unsafe fn try_bound_with(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     stored: *mut CSiftPreaggStored,
@@ -294,7 +294,9 @@ pub(super) fn try_bound_with(
     span: *mut CMapCombineSpan,
     miss: &mut Option<Miss>,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(bind_payload_cb_rs(mr, o, stored, stored_idx, rec, ptr::null_mut())? && map_try_bound_rs(mr, o, span, miss)?)
+    unsafe {
+        Ok(bind_payload_cb_rs(mr, o, stored, stored_idx, rec, ptr::null_mut())? && map_try_bound_rs(mr, o, span, miss)?)
+    }
 }
 fn try_combine_range_month_day_rs(
     mr: &mut CMapPreagg<'_>,

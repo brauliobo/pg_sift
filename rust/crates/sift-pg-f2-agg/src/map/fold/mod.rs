@@ -129,7 +129,7 @@ pub(crate) unsafe fn batch_reset_impl(mr: &mut CMapPreagg<'_>) {
     }
 }
 #[inline]
-fn cell_acc_impl(
+unsafe fn cell_acc_impl(
     mr: &mut CMapPreagg<'_>,
     cell: StoredCell<'_>,
     (agg, bound): (&CSiftAggCall, &BoundAgg),
@@ -195,32 +195,44 @@ fn batch_push_impl(mr: &mut CMapPreagg<'_>, mut n: u32) -> Result<u32, sift_host
     }
     Ok(0)
 }
+fn acc_cell_row(
+    mr: &mut CMapPreagg<'_>,
+    cell: StoredCell<'_>,
+    n: u32,
+    cnt: u64,
+    nn: u64,
+    whole: bool,
+) -> Result<u32, sift_host::SiftError> {
+    let (aggs, bound) = (mr.run.aggs(), mr.pb.aggs);
+    let aggs = aggs.iter().zip(bound.as_slice());
+    let (naggs, acc) = (aggs.len(), mr.acc);
+    for (j, agg) in aggs.enumerate() {
+        unsafe {
+            let dst = acc.add((n as usize) * naggs + j);
+            cell_acc_impl(mr, cell, agg, cnt, nn, whole, dst)?;
+        }
+    }
+    batch_push_impl(mr, n)
+}
 fn push_bins_impl(mr: &mut CMapPreagg<'_>, cell: StoredCell<'_>, mut n: u32) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        let bins = cell.bins();
-        let (mut left, mut whole) = (cell.row_count, true);
-        let (aggs, bound) = (mr.run.aggs(), mr.pb.aggs);
-        let aggs = aggs.iter().zip(bound.as_slice());
-        let (naggs, acc) = (aggs.len(), mr.acc);
-        for b in 0..=SIFT_PAG_NBINS {
-            let cnt = if b < SIFT_PAG_NBINS { u64::from(bins[b]) } else { left };
-            if b < SIFT_PAG_NBINS {
-                left = left.wrapping_sub(cnt);
-            }
-            if cnt == 0 {
-                continue;
-            }
+    let bins = cell.bins();
+    let (mut left, mut whole) = (cell.row_count, true);
+    for b in 0..=SIFT_PAG_NBINS {
+        let cnt = if b < SIFT_PAG_NBINS { u64::from(bins[b]) } else { left };
+        if b < SIFT_PAG_NBINS {
+            left = left.wrapping_sub(cnt);
+        }
+        if cnt == 0 {
+            continue;
+        }
+        unsafe {
             crate::map_helpers::map_cell_dims_rs(mr, cell, n)?;
             crate::map_helpers::map_bin_value_range(mr, cell.cube(), b as i32, n as usize..n as usize + 1)?;
-            for (j, agg) in aggs.clone().enumerate() {
-                let dst = acc.add((n as usize) * naggs + j);
-                cell_acc_impl(mr, cell, agg, cnt, if b < SIFT_PAG_NBINS { cnt } else { 0 }, whole, dst)?;
-            }
-            whole = false;
-            n = batch_push_impl(mr, n)?;
         }
-        Ok(n)
+        n = acc_cell_row(mr, cell, n, cnt, if b < SIFT_PAG_NBINS { cnt } else { 0 }, whole)?;
+        whole = false;
     }
+    Ok(n)
 }
 fn fold_cell_count_only(
     mr: &mut CMapPreagg<'_>,
@@ -231,17 +243,8 @@ fn fold_cell_count_only(
     if cnt == 0 {
         return Ok(n);
     }
-    unsafe {
-        let (aggs, bound) = (mr.run.aggs(), mr.pb.aggs);
-        let aggs = aggs.iter().zip(bound.as_slice());
-        let (naggs, acc) = (aggs.len(), mr.acc);
-        crate::map_helpers::map_cell_dims_rs(mr, cell, n)?;
-        for (j, agg) in aggs.enumerate() {
-            let dst = acc.add((n as usize) * naggs + j);
-            cell_acc_impl(mr, cell, agg, cnt, cnt, false, dst)?;
-        }
-        Ok(batch_push_impl(mr, n)?)
-    }
+    unsafe { crate::map_helpers::map_cell_dims_rs(mr, cell, n)? };
+    acc_cell_row(mr, cell, n, cnt, cnt, false)
 }
 fn fold_cell_enum_group(
     mr: &mut CMapPreagg<'_>,

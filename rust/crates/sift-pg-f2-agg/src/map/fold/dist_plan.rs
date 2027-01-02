@@ -400,7 +400,7 @@ pub(super) fn cell_passes_bin_mask(cell: StoredCell<'_>, where_bin_mask: u8, bm:
         .is_some_and(|(counts, _)| map_bin_mask_sum(&counts, bm) > 0)
 }
 #[allow(clippy::too_many_arguments)]
-fn push_dist_bin(
+unsafe fn push_dist_bin(
     mr: &mut CMapPreagg<'_>,
     cell: StoredCell<'_>,
     dict: *const CSiftKeyDict,

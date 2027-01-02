@@ -190,7 +190,7 @@ fn apply_time_spans_impl(
         }
     }
 }
-pub(crate) fn map_time_frac_impl(
+pub(crate) unsafe fn map_time_frac_impl(
     mr: &mut CMapPreagg<'_>,
     pb: *const CMapBind,
     o: &GranuleOffer<'_>,
@@ -248,7 +248,7 @@ pub(crate) fn map_time_frac_impl(
         ))
     }
 }
-pub(crate) fn map_match_frac_impl(
+pub(crate) unsafe fn map_match_frac_impl(
     mr: &mut CMapPreagg<'_>,
     pb: *const CMapBind,
     o: &GranuleOffer<'_>,
@@ -280,7 +280,7 @@ pub(crate) fn map_match_frac_impl(
         ))
     }
 }
-pub(crate) fn map_build_read_spec_rs(
+pub(crate) unsafe fn map_build_read_spec_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     cdr: &CSiftPreaggCubeDesc,

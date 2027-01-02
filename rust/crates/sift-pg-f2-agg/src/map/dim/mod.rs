@@ -214,7 +214,7 @@ pub(crate) fn map_select_in_pred_rs(mr: &mut CMapPreagg<'_>, cols: &[CColDef]) -
         best.pred_idx
     }
 }
-pub(crate) fn sift_agg_map_dim_bind_cube(
+pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
     mr: &CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,

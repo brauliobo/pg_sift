@@ -116,7 +116,7 @@ pub(super) fn emit_group_rs(mr: &mut CMapPreagg<'_>, ndist: c_int, n: u32) -> Re
     }
 }
 const CORRUPT_DIST_MSG: &str = "sift: a set of distinct values names more codes than its dictionary holds";
-pub(super) fn dist_values_buf_rs(
+pub(super) unsafe fn dist_values_buf_rs(
     rref: *const SiftPreaggDistRef,
     bytes: *const u8,
     dvals: *mut i64,
@@ -130,7 +130,7 @@ pub(super) fn dist_values_buf_rs(
         Ok(nv)
     }
 }
-pub(super) fn dist_read_one_rs(
+pub(super) unsafe fn dist_read_one_rs(
     gran: &CPreaggGran,
     rref: *const SiftPreaggDistRef,
     dvals: *mut i64,

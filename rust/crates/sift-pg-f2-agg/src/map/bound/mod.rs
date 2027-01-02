@@ -306,7 +306,7 @@ pub(crate) fn map_apply_bound_rs(
         Ok(())
     }
 }
-pub(crate) fn map_try_bound_rs(
+pub(crate) unsafe fn map_try_bound_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     sp: *mut CMapCombineSpan,

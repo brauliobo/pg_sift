@@ -23,8 +23,6 @@
 1	const	SIFT_CSTAT_SAMPLED
 1	const	SIFT_CZONE_KEY_ALL
 1	const	SIFT_CZONE_KEY_NONE
-1	const	SIFT_DATEBIN_HOUR
-1	const	SIFT_DATEBIN_MINUTE
 1	const	SIFT_EL_PAYLOAD_GRANULE_DECODES
 1	const	SIFT_F24_CUBE_FAMILY_META
 1	const	SIFT_F24_SOA_PAG2
@@ -88,7 +86,6 @@
 5	fn	fallback_work
 9	fn	fcol_dim
 7	fn	fmix64
-9	fn	fold_cell_count_only
 2	fn	from_meta
 14	fn	get_or_open_lookup_cache
 8	fn	gran_tids
@@ -193,7 +190,6 @@
 3	fn	spec_distinct
 4	fn	spec_int_keys_rs
 4	fn	spine_probe_begin
-5	fn	stored_is_day_for_leaf_rs
 6	fn	table_fill_slice
 6	fn	table_set_bound
 6	fn	table_tag

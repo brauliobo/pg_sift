@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_derived_list_close(derived: *mut SiftDerivedListPart) 
     unsafe { sift_pg_f2_scope::preagg::lookup::read_api::sift_derived_list_close(derived.cast()) };
 }
 #[inline]
-pub(crate) fn sift_pg_map_mcxt_reset(cx: *mut sift_abi::HostMemCtx, delete_children: bool) {
+pub(crate) unsafe fn sift_pg_map_mcxt_reset(cx: *mut sift_abi::HostMemCtx, delete_children: bool) {
     unsafe {
         if delete_children {
             MemoryContextDeleteChildren(cx);
@@ -62,11 +62,11 @@ pub(crate) fn sift_pg_map_derived_list_release(derived_ptr: &mut *mut SiftDerive
     }
 }
 #[inline]
-pub(crate) fn sift_pg_map_bms_free(bms: *mut sift_abi::PgBitmapset) {
+pub(crate) unsafe fn sift_pg_map_bms_free(bms: *mut sift_abi::PgBitmapset) {
     unsafe { bms_free(bms) };
 }
 #[inline]
-pub(crate) fn part_cache_drop_derived_rs(ce: *mut CMapStoredPartCache) {
+pub(crate) unsafe fn part_cache_drop_derived_rs(ce: *mut CMapStoredPartCache) {
     unsafe { sift_pg_map_derived_list_release(&mut (*ce).derived) };
 }
 pub(super) fn preopen_prep_rs(
@@ -143,7 +143,7 @@ pub(crate) fn map_plan_calendar_ok_rs(
         Ok(match_periods(or, cx.as_ref(), rdim, mr.range_leaf, cd, rmd, pb, distinct, rows)?.is_some())
     }
 }
-pub(crate) fn map_plan_layout_preds_ok_rs(
+pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     layout: *const crate::map::abi::CSiftPreaggBindLayout,
@@ -242,7 +242,7 @@ pub(crate) fn map_part_cache_at_rs(
         Ok(ce)
     }
 }
-pub(crate) fn map_sort_stored_rs(
+pub(crate) unsafe fn map_sort_stored_rs(
     mr: &mut CMapPreagg<'_>,
     heap: &HostRel,
     base: *mut u8,

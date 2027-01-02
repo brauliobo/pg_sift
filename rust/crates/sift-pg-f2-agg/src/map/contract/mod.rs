@@ -57,7 +57,7 @@ fn load_enum_dict<'a>(
         Ok(Some((offs, opt_slice(dict.bytes.cast(), blen), dict)))
     }
 }
-fn map_plan_match_cubes_rs(
+unsafe fn map_plan_match_cubes_rs(
     actx: &PlanAstCtx<'_>,
     cubes: &[CSiftPreaggCubeDesc],
     ncubes: c_int,

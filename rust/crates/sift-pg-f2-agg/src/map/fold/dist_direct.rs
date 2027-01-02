@@ -50,7 +50,7 @@ fn collect_fused_arms(g: &CSiftAggGroup, fused_id: i32, aggs: &[i32], pos: usize
     mask
 }
 
-fn resolve_batch_slots(
+unsafe fn resolve_batch_slots(
     mr: &mut CMapPreagg<'_>,
     g: *mut CSiftAggGroup,
     set0: *mut CAggSet,
@@ -101,7 +101,7 @@ fn resolve_batch_slots(
     }
 }
 
-fn push_active_slots(
+unsafe fn push_active_slots(
     g: *mut CSiftAggGroup,
     set0: *mut CAggSet,
     bsr: &CSiftBatchSel,
@@ -141,7 +141,7 @@ fn push_active_slots(
     }
 }
 
-fn resolve_cell_targets(
+unsafe fn resolve_cell_targets(
     mr: &mut CMapPreagg<'_>,
     cells: PreaggCells<'_>,
     pl: &CMapCellPlan,
@@ -219,7 +219,7 @@ fn resolve_cell_targets(
     }
 }
 
-fn flush_direct_batch(
+unsafe fn flush_direct_batch(
     ctx: &mut DistDirectCtx<'_, '_>,
     aggs: &[i32],
     dict: *const CSiftKeyDict,
@@ -282,7 +282,7 @@ fn flush_direct_batch(
 }
 
 #[inline]
-fn push_direct_vals(
+unsafe fn push_direct_vals(
     ctx: &mut DistDirectCtx<'_, '_>,
     aggs: &[i32],
     dict: *const CSiftKeyDict,
@@ -404,7 +404,7 @@ impl<'a> DistDirectCtx<'a, '_> {
         self.cells.get(unsafe { *self.pl.cells.add(ci) })
     }
 
-    fn push_list_bin(
+    unsafe fn push_list_bin(
         &mut self,
         slot: usize,
         aggs: &[i32],
@@ -493,7 +493,7 @@ impl<'a> DistDirectCtx<'a, '_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn push_nonlist_cells(
+    unsafe fn push_nonlist_cells(
         &mut self,
         dist: DistSource,
         dict: *const CSiftKeyDict,
@@ -521,9 +521,9 @@ impl<'a> DistDirectCtx<'a, '_> {
             {
                 continue;
             }
-            push_direct_vals(self, aggs, dict, &[value], ci)?;
+            unsafe { push_direct_vals(self, aggs, dict, &[value], ci)? };
         }
-        flush_direct_batch(self, aggs, dict)
+        unsafe { flush_direct_batch(self, aggs, dict) }
     }
 }
 

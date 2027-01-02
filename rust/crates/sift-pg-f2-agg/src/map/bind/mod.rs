@@ -363,7 +363,7 @@ pub(crate) fn bind_bins_rs(
         Ok(cdr.meas_kind[(cdr.bin_meas - 1) as usize] < SIFT_PMEAS_F4 || (cdr.bin_cut[0] < mid && mid < cdr.bin_cut[1]))
     }
 }
-pub(crate) fn spec_ring_get_rs(
+pub(crate) unsafe fn spec_ring_get_rs(
     oid: u32,
     base_oid: u32,
     inval: u64,
@@ -390,7 +390,7 @@ pub(crate) fn spec_ring_get_rs(
     }
     0
 }
-pub(crate) fn spec_ring_put_rs(
+pub(crate) unsafe fn spec_ring_put_rs(
     oid: u32,
     base_oid: u32,
     inval: u64,

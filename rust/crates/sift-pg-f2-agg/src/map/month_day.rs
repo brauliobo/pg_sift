@@ -83,7 +83,7 @@ pub(crate) fn sift_agg_map_split_range_dim(rdim: StarDimView<'_>) -> Option<CMap
     (out.ninterior > 0 && out.nboundary > 0 && interior_days > boundary_days).then_some(out)
 }
 const _: () = assert!(MAP_RANGE_MD_BOUNDARY >= 2 * MAP_RANGE_MD_PERIODS);
-pub(crate) fn sift_agg_map_build_sub_rdim(
+pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
     orig: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     spans: *const CMapRangeSubSpan,
     nspans: c_int,
@@ -174,7 +174,7 @@ pub(crate) fn sift_agg_map_classify_range_zone(
     *prefer_month = ov_interior && !ov_boundary;
     *try_combine = ov_interior && ov_boundary;
 }
-pub(crate) fn sift_agg_map_narrow_range_preds(
+pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
     cx: Option<&HostMemCtx>,
     or: &GranuleOffer<'_>,
     preds: *mut SiftColPred,

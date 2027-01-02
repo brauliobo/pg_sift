@@ -302,7 +302,7 @@ pub(crate) fn map_preopen_budget_rejects_rs(
         Ok(true)
     }
 }
-pub(crate) fn map_budget_rec_rejects_rs(
+pub(crate) unsafe fn map_budget_rec_rejects_rs(
     mr: &mut CMapPreagg<'_>,
     ce: *const CMapStoredPartCache,
     or: &GranuleOffer<'_>,
@@ -357,7 +357,7 @@ pub(crate) fn map_budget_rec_rejects_rs(
         Ok(rej)
     }
 }
-pub(crate) fn map_budget_dir_rejects_rs(
+pub(crate) unsafe fn map_budget_dir_rejects_rs(
     ce: *const CMapStoredPartCache,
     rel: &HostRel,
     pp: *const c_void,

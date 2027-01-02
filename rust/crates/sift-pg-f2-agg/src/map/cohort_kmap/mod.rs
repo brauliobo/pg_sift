@@ -103,7 +103,7 @@ pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
         })
     }
 }
-fn spec_range_days(
+unsafe fn spec_range_days(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     heap: &HostRel,
@@ -166,7 +166,7 @@ fn spec_range_days(
             )?)
     }
 }
-fn arm_best_stored_candidate(
+unsafe fn arm_best_stored_candidate(
     drel: *mut c_void,
     star_sel: f64,
     month_share: f64,
@@ -244,7 +244,7 @@ fn arm_best_stored_candidate(
         Ok(improved)
     }
 }
-fn cohort_eval_arm(
+unsafe fn cohort_eval_arm(
     heap: &HostRel,
     base: *mut u8,
     sp: &CSiftAggSpec,

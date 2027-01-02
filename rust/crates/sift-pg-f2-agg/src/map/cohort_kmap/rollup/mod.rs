@@ -82,7 +82,7 @@ fn find_pair_rollup_cube(
         -1
     }
 }
-fn verify_null_sub_with_bins(
+unsafe fn verify_null_sub_with_bins(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cdr: &CSiftPreaggCubeDesc,

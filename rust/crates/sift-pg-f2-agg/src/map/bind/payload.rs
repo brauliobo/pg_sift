@@ -34,7 +34,7 @@ use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
 
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
-fn bind_cubes_rs(
+unsafe fn bind_cubes_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     part: Option<&CPreaggPart>,
@@ -246,7 +246,7 @@ fn resolve_key_eq_rs(mr: &mut CMapPreagg<'_>, pp: &CPreaggPart) -> Result<(), si
         })
     }
 }
-pub(crate) fn map_bind_payload_rs(
+pub(crate) unsafe fn map_bind_payload_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     stored: *mut CSiftPreaggStored,
