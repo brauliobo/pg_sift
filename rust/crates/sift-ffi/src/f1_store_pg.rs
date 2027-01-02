@@ -158,7 +158,7 @@ sift_pg_base::pg_plain_fns! {
             errcode(code);
             errmsg_internal(c"%s".as_ptr(), m);
             if !d.is_null() { errdetail(c"%s".as_ptr(), d); }
-            if !h.is_null() { errhint_internal(c"%s".as_ptr(), h); }
+            if !h.is_null() { errhint(c"%s".as_ptr(), h); }
             sift_pg_agg_plan_cold::plan::quarantine::pg::sift_damage_report(rel.as_ref());
             errfinish(c"f1_store_pg.rs".as_ptr(), line!() as c_int, c"store_pg_report".as_ptr());
         }
@@ -173,7 +173,7 @@ sift_pg_base::pg_plain_fns! {
                 None => errmsg_internal(c"sift index \"%s\" is corrupted".as_ptr(), name),
             };
             errdetail(c"%s".as_ptr(), m);
-            errhint_internal(c"REINDEX INDEX %s rebuilds it from the table.".as_ptr(), sift_pg_runtime::crt::host::memory_transactions::sift_index_ident(rel));
+            errhint(c"REINDEX INDEX %s rebuilds it from the table.".as_ptr(), sift_pg_runtime::crt::host::memory_transactions::sift_index_ident(rel));
             sift_pg_agg_plan_cold::plan::quarantine::pg::sift_damage_report(rel.as_ref());
             errfinish(c"f1_store_pg.rs".as_ptr(), line!() as c_int, c"store_pg_report".as_ptr());
         }
@@ -406,7 +406,7 @@ sift_pg_base::pg_try_status_fns! {
                 if a.n1 != 0 { errcode(a.n1 as c_int); }
                 errmsg_internal(c"%s".as_ptr(), m);
                 if !d.is_null() { errdetail(c"%s".as_ptr(), d); }
-                if !h.is_null() { errhint_internal(c"%s".as_ptr(), h); }
+                if !h.is_null() { errhint(c"%s".as_ptr(), h); }
                 errfinish(c"f1_store_pg.rs".as_ptr(), line!() as c_int, c"store_pg_report".as_ptr());
             },
             5 => a.p1 = quote_literal_cstr(sift_pg_runtime::crt::host::memory_transactions::sift_index_ident(a.p0)),

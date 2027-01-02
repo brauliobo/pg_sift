@@ -159,7 +159,6 @@ pub unsafe fn send_relcache_inval(db_id: Oid, rel_id: Oid) {
 unsafe extern "C-unwind" {
     pub static mut PortalContext: MemoryContext;
 
-    pub fn errhint_internal(fmt: *const c_char, ...) -> c_int;
     pub fn ReleaseAndReadBuffer(buffer: Buffer, relation: Relation, blockNum: BlockNumber) -> Buffer;
     pub fn SendSharedInvalidMessages(msgs: *const SharedInvalidationMessage, n: c_int);
     pub fn XLogFlush(record: XLogRecPtr);

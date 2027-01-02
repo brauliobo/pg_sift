@@ -181,7 +181,7 @@ pub(crate) fn sift_ks_cdict_info(dict: &SiftCDict, out: &mut CDictInfo) {
 unsafe fn ks_hdr_extents_pg(rel: pg_sys::Relation, e: &CSiftSegEntry, out: *mut CSiftExtent) -> Result<i32, SiftError> {
     unsafe {
         let buf = guard(|| pg_sys::ReadBuffer(rel, e.header_blk))?;
-        guard(|| pg_sys::LockBuffer(buf, pg_sys::BufferLockMode(pg_sys::BUFFER_LOCK_SHARE as i32)))?;
+        guard(|| pg_sys::LockBuffer(buf, pg_sys::BufferLockMode::BUFFER_LOCK_SHARE))?;
         let check = guard(|| {
             sift_store_check_page(rel.cast(), buf, u32::from(SIFT_PT_SEGHEADER), e.generation);
             let page = pg_sys::BufferGetPage(buf).cast::<u8>();

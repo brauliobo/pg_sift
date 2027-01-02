@@ -249,7 +249,12 @@ local_request!(Buffer, relation: *mut HostRel, page: *mut u8, data: *mut u8, mod
             2 => crate::f2::manifest::rt::io_meta::sift_blk_read(&*rel, 0, c.lock as c_int),
             _ => {
                 let b = pg_sys::ReadBuffer(rel.cast(), c.block as u32);
-                pg_sys::LockBuffer(b, pg_sys::BufferLockMode(c.lock as c_int));
+                let lock = match c.lock {
+                    0 => pg_sys::BufferLockMode::BUFFER_LOCK_UNLOCK,
+                    1 => pg_sys::BufferLockMode::BUFFER_LOCK_SHARE,
+                    _ => pg_sys::BufferLockMode::BUFFER_LOCK_EXCLUSIVE,
+                };
+                pg_sys::LockBuffer(b, lock);
                 b
             }
         };

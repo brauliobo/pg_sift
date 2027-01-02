@@ -66,15 +66,7 @@ unsafe extern "C-unwind" fn vs_analyze_block(_scan: TableScanDesc, _stream: *mut
     false
 }
 
-unsafe extern "C-unwind" fn vs_analyze_tuple(
-    _scan: TableScanDesc,
-    _oldest: TransactionId,
-    _live: *mut f64,
-    _dead: *mut f64,
-    _slot: *mut TupleTableSlot,
-) -> bool {
-    false
-}
+use sift_pg_sys::version::TamOptions;
 
 unsafe extern "C-unwind" fn vs_sample_block(_scan: TableScanDesc, _state: *mut SampleScanState) -> bool {
     false
@@ -92,7 +84,7 @@ unsafe extern "C-unwind" fn vs_tuple_insert(
     rel: Relation,
     _slot: *mut TupleTableSlot,
     _cid: CommandId,
-    _options: c_int,
+    _options: TamOptions,
     _bistate: *mut BulkInsertStateData,
 ) {
     unsafe { vs_refuse_rel(&*rel.cast::<HostRel>()) };
@@ -112,7 +104,7 @@ unsafe extern "C-unwind" fn vs_insert_spec(
     rel: Relation,
     _slot: *mut TupleTableSlot,
     _cid: CommandId,
-    _options: c_int,
+    _options: TamOptions,
     _bistate: *mut BulkInsertStateData,
     _spec: u32,
 ) {
@@ -128,7 +120,7 @@ unsafe extern "C-unwind" fn vs_multi_insert(
     _slots: *mut *mut TupleTableSlot,
     _nslots: c_int,
     _cid: CommandId,
-    _options: c_int,
+    _options: TamOptions,
     _bistate: *mut BulkInsertStateData,
 ) {
     unsafe { vs_refuse_rel(&*rel.cast::<HostRel>()) };
@@ -197,7 +189,6 @@ pub fn values_handler_datum() -> Datum {
         tam.parallelscan_initialize = Some(pg::table_block_parallelscan_initialize);
         tam.parallelscan_reinitialize = Some(pg::table_block_parallelscan_reinitialize);
         tam.scan_analyze_next_block = Some(vs_analyze_block);
-        tam.scan_analyze_next_tuple = Some(vs_analyze_tuple);
         tam.scan_sample_next_block = Some(vs_sample_block);
         tam.scan_sample_next_tuple = Some(vs_sample_tuple);
         tam.tuple_insert = Some(vs_tuple_insert);

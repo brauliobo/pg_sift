@@ -55,7 +55,7 @@ crate::scope::store::pg::pg_safe_fns! {
         *ok = false;
         let sc = sc_ptr;
         if let Some(st) = store {
-            let col = &opt_slice((*st.schema).cols, st.ncols.max(0) as usize)[sc.member_leaf as usize];
+            let col = &crate::scope::store::cfg::rt::store_cols(st)[sc.member_leaf as usize];
             if !sift_f2b_hook_mem_leaf(col) {
                 return Ok(());
             }

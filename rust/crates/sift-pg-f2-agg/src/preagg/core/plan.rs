@@ -485,7 +485,7 @@ pub extern "C" fn sift_agg_preagg_choose(
                     let (mut cs, mut m_oid) = (0.0f64, 0u32);
                     let mut veto_list = sr.derived_list_veto.cast::<sift_abi::PgList>();
                     crate::leaf::ops::granule_filter::sift_rs_map_month_day_pair(
-                        Some(&mut *ptr::from_ref(root).cast_mut()),
+                        root.as_ptr().as_mut(),
                         rel,
                         &*heap,
                         &*base,

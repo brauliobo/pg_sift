@@ -337,6 +337,7 @@ rs_unsafe fn store_pg_bitmap(a: &mut crate::store::host::StoreBitmap, err: *mut 
 rs_unsafe fn store_pg_catalog(a: &mut crate::store::host::StoreCatalog, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn store_pg_column(a: &mut crate::store::host::StoreColumn, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+#[cfg(feature = "host-pg")]
 c_safe fn sift_cache_commit() -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_cache_resync_context(cx: *mut HostMemCtx);

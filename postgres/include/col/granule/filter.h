@@ -1,5 +1,6 @@
 #ifndef SIFT_GRANULE_FILTER_H
 #define SIFT_GRANULE_FILTER_H
+extern void sift_cf_simd_init(void);
 #include "postgres/callbacks/vtbl.h"
 #include "postgres.h"
 #include "storage/block.h"

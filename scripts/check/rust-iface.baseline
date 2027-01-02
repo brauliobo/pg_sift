@@ -87,7 +87,7 @@ sift-pg-bm25 raw_ptr 345
 sift-pg-col extern_c 253
 sift-pg-col many_args 21
 sift-pg-col out_param 136
-sift-pg-col raw_ptr 444
+sift-pg-col raw_ptr 443
 sift-pg-col rust_raw 65
 sift-pg-core extern_c 194
 sift-pg-core many_args 2

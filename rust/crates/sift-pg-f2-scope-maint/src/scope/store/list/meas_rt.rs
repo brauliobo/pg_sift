@@ -48,7 +48,7 @@ crate::scope::store::pg::pg_safe_fns! {
         let ncols = store.ncols.max(0) as usize;
         let mut cols = vec![ListColMetaFfi::default(); ncols.max(1)];
         let schema_cols = crate::scope::store::cfg::rt::store_cols(store);
-        for (i, d) in schema_cols.iter().enumerate() {
+        for (i, d) in schema_cols.iter().take(ncols).enumerate() {
             let cut = cfg.and_then(|c| sift_f2s_measure_cuts(c, i as i32));
             let m = ListColMetaFfi {
                 parent: i32::from(d.parent),

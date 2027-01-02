@@ -253,7 +253,18 @@ bool sift_shim_is_parallel_worker(void)
 
 uint64 sift_shim_full_xid_allowable(FullTransactionId next_fxid, TransactionId xid)
 {
+#if PG_VERSION_NUM >= 180000
 	return U64FromFullTransactionId(FullTransactionIdFromAllowableAt(next_fxid, xid));
+#else
+	uint32		epoch;
+
+	if (!TransactionIdIsNormal(xid))
+		return U64FromFullTransactionId(FullTransactionIdFromEpochAndXid(0, xid));
+	epoch = EpochFromFullTransactionId(next_fxid);
+	if (unlikely(xid > XidFromFullTransactionId(next_fxid)))
+		epoch--;
+	return U64FromFullTransactionId(FullTransactionIdFromEpochAndXid(epoch, xid));
+#endif
 }
 
 void sift_shim_release_variable_stats(VariableStatData *vd)

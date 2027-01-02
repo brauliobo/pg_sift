@@ -73,7 +73,7 @@ fn a_panic_moves_from_a_worker_to_the_thread_that_waits_for_it() {
 fn embedded_callback_keeps_the_allocation_error_for_its_caller() {
     let error = SiftError::oom("mask allocation failed", "");
     let result = guard::call_host(|_| {
-        let value: *mut u8 = unsafe { sift_pg_base::pg::error::callback_result(Err(error.clone())) };
+        let value: *mut u8 = sift_pg_base::pg::error::callback_result(Err(error.clone()));
         assert!(value.is_null());
         SiftStatus::Ok
     });

@@ -1,4 +1,4 @@
-3335
+3348
 +1	build fix: the position of a versioned datum is compared with the headers that have it
 +4	the archive names the PostgreSQL major it was built for
 +13	planner: check CTE query and subplan types before accessing their fields
@@ -19,3 +19,4 @@
 +152	postgres: plan: port and delete path/hybrid.c
 +7	postgres: test: port and delete core.c into Rust
 +9	buf/wal: port L0 append and heap-ref cursor from journal.c into wal_pg::href
++13	ci: build: fix pg17/pg19/release/embed builds, unit compile, locks.tsv, and scope store_cols OOB

@@ -560,7 +560,7 @@ pub unsafe extern "C" fn sift_f2v_vm_read_page(heap: *mut HostRel, blk: u32, wor
             pg::ReadBufferMode::RBM_ZERO_ON_ERROR,
             ptr::null_mut(),
         );
-        pg::LockBuffer(buf, pg::BufferLockMode(pg::BUFFER_LOCK_SHARE));
+        pg::LockBuffer(buf, pg::BufferLockMode::BUFFER_LOCK_SHARE);
         ptr::write_bytes(words.cast::<u8>(), 0, BLCKSZ);
         ptr::copy_nonoverlapping(pg::BufferGetPage(buf).cast::<u8>().add(24), words.cast::<u8>(), SIFT_VM_MAPSIZE);
         pg::UnlockReleaseBuffer(buf);

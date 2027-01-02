@@ -1013,6 +1013,13 @@ pub unsafe fn planned_stmt_result_rel_count(ps: *const pg::PlannedStmt) -> usize
 }
 
 /// Patches version-varying callbacks on the scope key-store `TableAmRoutine`.
+/// Options parameter type for `TableAmRoutine` insert callbacks (`u32` on PG 19+, `c_int` on PG 17/18).
+#[cfg(feature = "pg19")]
+pub type TamOptions = u32;
+/// Options parameter type for `TableAmRoutine` insert callbacks (`u32` on PG 19+, `c_int` on PG 17/18).
+#[cfg(not(feature = "pg19"))]
+pub type TamOptions = c_int;
+
 pub unsafe fn patch_values_tam(m: *mut pg::TableAmRoutine) {
     unsafe fn cluster_body(
         o: pg::Relation,
@@ -1113,9 +1120,20 @@ pub unsafe fn patch_values_tam(m: *mut pg::TableAmRoutine) {
         false
     }
 
+    unsafe extern "C-unwind" fn tramp_analyze_tuple(
+        _scan: pg::TableScanDesc,
+        #[cfg(not(feature = "pg19"))] _oldest: pg::TransactionId,
+        _live: *mut f64,
+        _dead: *mut f64,
+        _slot: *mut pg::TupleTableSlot,
+    ) -> bool {
+        false
+    }
+
     unsafe {
         (*m).relation_copy_for_cluster = Some(tramp_cluster);
         (*m).relation_vacuum = Some(tramp_vacuum);
+        (*m).scan_analyze_next_tuple = Some(tramp_analyze_tuple);
         (*m).scan_bitmap_next_tuple = Some(tramp_bitmap_tuple);
         #[cfg(feature = "pg17")]
         {

@@ -186,7 +186,7 @@ bm25_c_exports! {
         let mut br = BuildScanBridge { cb, ctx };
         let scan = if !sh.is_null() {
             let pscan = sh.cast::<u8>().add(buffer_align_shared()).cast::<pg::ParallelTableScanDescData>();
-            pg::table_beginscan_parallel(h.cast(), pscan)
+            sift_pg_sys::version::begin_parallel_table_scan(h.cast(), pscan)
         } else { ptr::null_mut() };
         *rt = pg::table_index_build_scan_ex(h.cast(), idx.cast(), info, !sh.is_null(), prog, Some(build_scan_tramp), (&raw mut br).cast(), scan);
     });

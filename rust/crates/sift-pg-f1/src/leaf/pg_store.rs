@@ -96,7 +96,7 @@ pub(crate) unsafe fn check_for_interrupts_status(
                         snapshot_type: pg_sys::SnapshotType::SNAPSHOT_DIRTY,
                         ..pg_sys::SnapshotAnyData
                     };
-                    pg_sys::LockBuffer(buf, pg_sys::BufferLockMode(pg_sys::BUFFER_LOCK_SHARE as i32));
+                    pg_sys::LockBuffer(buf, pg_sys::BufferLockMode::BUFFER_LOCK_SHARE);
                     let page = pg_sys::BufferGetPage(buf);
                     let mx = pg_sys::PageGetMaxOffsetNumber(page);
                     let mut off = pg_sys::FirstOffsetNumber as u16;

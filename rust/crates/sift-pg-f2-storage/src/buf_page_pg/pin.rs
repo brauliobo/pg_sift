@@ -319,14 +319,14 @@ pub unsafe extern "C-unwind" fn sift_col_meta_lock(rel: *mut HostRel, lockmode: 
 #[unsafe(no_mangle)]
 pub unsafe extern "C-unwind" fn sift_pg_lock_buffer(buffer: pg::Buffer, mode: c_int) {
     let pg_mode = if mode == SIFT_BUF_LOCK_NONE {
-        pg::BUFFER_LOCK_UNLOCK
+        pg::BufferLockMode::BUFFER_LOCK_UNLOCK
     } else if mode == SIFT_BUF_LOCK_SHARE {
-        pg::BUFFER_LOCK_SHARE
+        pg::BufferLockMode::BUFFER_LOCK_SHARE
     } else {
-        pg::BUFFER_LOCK_EXCLUSIVE
+        pg::BufferLockMode::BUFFER_LOCK_EXCLUSIVE
     };
     // SAFETY: caller guarantees `buffer` is valid and pinned.
-    unsafe { pg::LockBuffer(buffer, pg::BufferLockMode(pg_mode)) };
+    unsafe { pg::LockBuffer(buffer, pg_mode) };
 }
 
 unsafe extern "C-unwind" fn meta_seal_xact_cb(event: pg::XactEvent, _arg: *mut c_void) {
@@ -689,7 +689,7 @@ pub(crate) unsafe fn f2r_test_init_hash(
                 pg::ReadBufferMode::RBM_NORMAL,
                 ptr::null_mut(),
             );
-            pg::LockBuffer(buf, pg::BufferLockMode(pg::BUFFER_LOCK_SHARE));
+            pg::LockBuffer(buf, pg::BufferLockMode::BUFFER_LOCK_SHARE);
             let page = pg::BufferGetPage(buf).cast::<u8>();
             (*out).hash = page.add(SIFT_PAGE_DATA_OFF + SIFT_COL_META_SCHEMA_HASH_OFF).cast::<u32>().read_unaligned();
             pg::UnlockReleaseBuffer(buf);
@@ -1009,7 +1009,7 @@ pub(crate) unsafe fn f2r_seal_init(rel: *mut HostRel, hash: u32, err: *mut SiftE
                     pg::ReadBufferMode::RBM_NORMAL,
                     ptr::null_mut(),
                 );
-                pg::LockBuffer(ib, pg::BufferLockMode(pg::BUFFER_LOCK_EXCLUSIVE));
+                pg::LockBuffer(ib, pg::BufferLockMode::BUFFER_LOCK_EXCLUSIVE);
                 let page = pg::BufferGetPage(ib).cast::<u8>();
                 pg::CritSectionCount += 1;
                 page.add(SIFT_PAGE_DATA_OFF + SIFT_COL_META_SCHEMA_HASH_OFF).cast::<u32>().write_unaligned(hash);
