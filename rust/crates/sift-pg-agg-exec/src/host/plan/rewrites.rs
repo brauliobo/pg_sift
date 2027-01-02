@@ -21,5 +21,5 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_price_distinct_sorts(root: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>>, out: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>>);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_scan_tlist(exprs: *const sift_abi::PgList, relid: u32, extra: core::ffi::c_int) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_stage_target(root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>, stage: u32, output_rel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>);
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] safe_raw fn sift_agg_group_methods() -> *const core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_agg_group_methods() -> *const core::ffi::c_void;
 }

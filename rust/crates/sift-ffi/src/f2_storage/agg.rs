@@ -1,4 +1,3 @@
-use crate::agg::exec_bind::plan::unnest::PLAN_UNNEST;
 use sift_pg_agg_plan::plan::{
     common::{c_slice, c_slice_mut},
     unnest::cursor,
@@ -27,7 +26,18 @@ pub(super) const AGG_HOST: AggHost = AggHost {
             sift_pg_base::pg::borrow::PgRef::from_raw(ee),
         )
     },
-    sift_unnest_any: PLAN_UNNEST.sift_unnest_any,
+    sift_unnest_any: |lay, hits, parents, valid, truth, known| unsafe {
+        let lay = &*lay;
+        let words = lay.n_parents.div_ceil(64) as usize;
+        cursor::sift_unnest_any(
+            lay,
+            (!hits.is_null()).then(|| c_slice(hits, lay.n_elems.div_ceil(64) as usize)),
+            (!parents.is_null()).then(|| c_slice(parents, words)),
+            (!valid.is_null()).then(|| c_slice(valid, words)),
+            c_slice_mut(truth, words),
+            c_slice_mut(known, words),
+        )
+    },
     sift_unnest_count_codes: |code0, valid0, code1, valid1, ncodes1, sel, lo, hi, cells| unsafe {
         if lo >= hi || code0.is_null() || cells.is_null() {
             return;

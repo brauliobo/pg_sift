@@ -59,13 +59,7 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_fetch_cost: crate::agg::plan::pb::read::sift_agg_fetch_cost,
     #[cfg(feature = "host-pg")]
-    sift_agg_join_path_info: |cp, jt, rl| unsafe {
-        sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_path_info(
-            sift_pg_base::pg::borrow::PgRef::from_raw(cp.cast()),
-            jt.as_mut(),
-            rl.as_mut(),
-        )
-    },
+    sift_agg_join_path_info: sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_path_info,
     #[cfg(feature = "host-pg")]
     sift_agg_scope_route_same: |a, b| unsafe {
         sift_pg_agg_plan::plan::scope::route_plan::sift_agg_scope_route_same(a.cast(), b.cast())
@@ -99,12 +93,7 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_two_unused_left_dim: |x_ptr, states| unsafe {
-        sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_two_unused_left_dim(
-            x_ptr.cast::<sift_pg_agg_exec::abi::spec::CSiftAggExt>().as_ref(),
-            sift_pg_base::pg::borrow::PgRef::from_raw(states),
-        )
-    },
+    sift_two_unused_left_dim: sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_two_unused_left_dim,
     #[cfg(feature = "host-pg")]
     sift_two_bind_dead_lookup_plan: |dim_ptr, ps, fact, lookup_ptr, cx| unsafe {
         sift_pg_agg_plan::plan::unnest::cells::two_bind::sift_two_bind_dead_lookup_plan(
@@ -116,17 +105,7 @@ pub const PLAN_PB: PlanPbHooks = PlanPbHooks {
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_agg_agg_kind: |a, k| unsafe {
-        sift_pg_agg_plan::plan::pb::exports::sift_agg_agg_kind(
-            sift_pg_base::pg::borrow::PgRef::from_raw(a),
-            k.cast::<core::mem::MaybeUninit<u32>>().as_mut(),
-        )
-    },
+    sift_agg_agg_kind: sift_pg_agg_plan::plan::pb::exports::sift_agg_agg_kind,
     #[cfg(feature = "host-pg")]
-    sift_agg_case_when: |cond, e| unsafe {
-        sift_pg_agg_plan::plan::bridge::ast_helpers::sift_agg_case_when(
-            sift_pg_base::pg::borrow::PgRef::from_raw(cond.cast()),
-            sift_pg_base::pg::borrow::PgRef::from_raw(e.cast()),
-        )
-    },
+    sift_agg_case_when: sift_pg_agg_plan::plan::bridge::ast_helpers::sift_agg_case_when,
 };

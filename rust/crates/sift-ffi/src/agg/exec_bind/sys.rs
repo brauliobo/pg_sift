@@ -99,5 +99,5 @@ pub const SYS: SysHooks = SysHooks {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_mem_assert_within: |t| unsafe { crate::sys::crt::test::mem_leak::sift_mem_assert_within(t) },
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    sift_mem_assert_sample: |t| unsafe { crate::sys::crt::test::mem_leak::sift_mem_assert_sample(t.as_ref()) },
+    sift_mem_assert_sample: crate::sys::crt::test::mem_leak::sift_mem_assert_sample,
 };

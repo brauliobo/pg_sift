@@ -59,7 +59,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_stats_misses_reset();
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_stats_misses_sorted_order(order: &mut [core::ffi::c_int]) -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_stats_rollup_miss(rel: u32, slug: &str, fixable: bool, scans: i64, units: i64);
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn group_tables_next(g: *mut crate::group::abi::CSiftAggGroup, values: *mut usize, isnull: *mut bool) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_genkeys_typid(g: *const core::ffi::c_void, k: core::ffi::c_int) -> u32;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_genkeys_apply(g: *mut core::ffi::c_void, bs: *const core::ffi::c_void, keyvec: *const *const core::ffi::c_void, insert: bool) -> *const *const core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [extern "C" ] safe fn group_tables_next(g: Option<sift_pg_base::pg::borrow::PgRef<'_, crate::group::abi::CSiftAggGroup>>, values: Option<sift_pg_base::pg::borrow::PgRef<'_, usize>>, isnull: Option<sift_pg_base::pg::borrow::PgRef<'_, bool>>) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_genkeys_typid(g: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::handles::SiftAggGenKeys>>, k: core::ffi::c_int) -> u32;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_genkeys_apply(g: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::handles::SiftAggGenKeys>>, bs: Option<sift_pg_base::pg::borrow::PgRef<'_, crate::abi::vec::CSiftBatchSel>>, keyvec: Option<sift_pg_base::pg::borrow::PgRef<'_, Option<sift_pg_base::pg::borrow::PgRef<'_, crate::shared::exec_abi_vec::CSiftVec>>>>, insert: bool) -> Option<sift_pg_base::pg::borrow::PgRef<'static, Option<sift_pg_base::pg::borrow::PgRef<'static, crate::shared::exec_abi_vec::CSiftVec>>>>;
 }

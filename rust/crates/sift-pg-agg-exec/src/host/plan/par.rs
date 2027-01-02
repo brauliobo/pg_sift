@@ -12,7 +12,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_group_sizes(nk: u32, nsum: u32, strs_mask: u64, nleaves: core::ffi::c_int, topk: u32, word_rec_size: u64, slot_words: u64, groups_est: u32, rows: u64, nthreads: core::ffi::c_int) -> crate::shared::plan::par_compute::CParSizes;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_rows_sizes(k: u32, work_mem_kb: u64, nthreads: core::ffi::c_int) -> crate::shared::plan::par_compute::CParSizes;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_star_sel(bs: &mut crate::abi::vec::CSiftBatchSel, active: &[u64], at: usize, cnt: usize) -> u16;
-    #[cfg(feature = "host-pg")] [unsafe ] safe_raw fn sift_rs_par_star_slice(fact: &[crate::par::tseries::CSiftParCol], vec: &mut [crate::shared::exec_abi_vec::CSiftVec], data: &[sift_pg_base::pg::borrow::PgRef<'_, i64>], valid_base: &mut [u64], at: i32, cnt: i32);
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_star_slice(fact: &[crate::par::tseries::CSiftParCol], vec: &mut [crate::shared::exec_abi_vec::CSiftVec], data: &[sift_pg_base::pg::borrow::PgRef<'_, i64>], valid_base: &mut [u64], at: i32, cnt: i32);
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_pin_arenas_fit(has_strs: bool, words: u32, rows: u64, out_rec: u64, scratch_bytes: usize, nthreads: core::ffi::c_int) -> Option<(usize, usize)>;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_pin_fit_threads(scratch_bytes: usize, max_threads: core::ffi::c_int) -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_par_count_distinct(spec: *const sift_abi::handles::SiftAggSpec) -> u32;

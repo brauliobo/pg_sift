@@ -216,7 +216,7 @@ pub fn sift_radix_local_upsert_wide(
     unsafe {
         pwt_pg_entry(|| {
             local_room(l, k.len() as u32)?;
-            let s = c_try(|| sift_ht_upsert_wide(&mut l.ht, h, k.as_ptr(), k.len() as u32, nl, f))?;
+            let s = c_try(|| sift_ht_upsert_wide(&mut l.ht, h, k, nl, f))?;
             if !*f && !(*l.shape).init.is_null() {
                 call_shape_init(l, &mut *s)?;
             }

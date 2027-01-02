@@ -67,7 +67,7 @@ pub(crate) fn sift_pg_rw_fifo(
                     let calls: &[_] = &sp.calls;
                     for i in 0..nkeys {
                         let typid = if !g.gkeys.is_null() && crate::host::genkeys_sift_agg_genkeys_is(&*g.gkeys, i) {
-                            crate::host::sift_agg_genkeys_typid(g.gkeys, i)
+                            crate::host::sift_agg_genkeys_typid(PgRef::from_raw(g.gkeys.cast()), i)
                         } else {
                             keys[i as usize].typid
                         };
@@ -87,7 +87,11 @@ pub(crate) fn sift_pg_rw_fifo(
                 crate::host::sift_agg_fifo_open(PgRef::from_raw(h), PgRef::from_raw(ptr1.cast()));
                 *ptr5 = pg::MakeSingleTupleTableSlot(d, &raw const pg::TTSOpsMinimalTuple).cast();
                 pge::CurrentMemoryContext = (*h).row_cx;
-                while crate::host::group_tables_next(g, ptr3.cast::<usize>(), ptr4) {
+                while crate::host::group_tables_next(
+                    PgRef::from_raw(g),
+                    PgRef::from_raw(ptr3.cast::<usize>()),
+                    PgRef::from_raw(ptr4),
+                ) {
                     crate::host::sift_agg_fifo_put(
                         PgRef::from_raw(h),
                         PgRef::from_raw(d.cast()),
@@ -213,7 +217,7 @@ pub(crate) fn sift_pg_mem(ptr0: *mut u8, value0: u64, value1: u64, err: *mut Sif
                         let cnt = t.sample_cnt;
                         t.sample_cnt = cnt.wrapping_add(1);
                         if (cnt & t.sample_mask) == 0 {
-                            crate::host::sift_mem_assert_sample(ptr0.cast());
+                            crate::host::sift_mem_assert_sample(ptr0.cast::<sift_abi::HostMemTracker>().as_ref());
                         }
                     }
                     let _ = value1;
@@ -295,8 +299,14 @@ pub(crate) fn sift_pg_cells_enter(
                 }
             }
             if !g.spec.is_null() && (*g.spec).keys.count() > 0 && !g.gkeys.is_null() {
-                let slot = (*ptr2).cast::<*const *const c_void>();
-                *slot = crate::host::sift_agg_genkeys_apply(g.gkeys, ptr1.cast(), *slot, true);
+                let slot =
+                    (*ptr2).cast::<Option<PgRef<'_, Option<PgRef<'_, crate::shared::exec_abi_vec::CSiftVec>>>>>();
+                *slot = crate::host::sift_agg_genkeys_apply(
+                    PgRef::from_raw(g.gkeys.cast()),
+                    PgRef::from_raw(ptr1.cast()),
+                    *slot,
+                    true,
+                );
             }
             *ptr4 = saved_cx;
             saved_cx = g.cx;

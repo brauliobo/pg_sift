@@ -1,25 +1,11 @@
 #[cfg(feature = "host-pg")]
-use crate::agg::plan::{
-    common::{c_slice, c_slice_mut},
-    unnest::cursor,
-};
+use crate::agg::plan::unnest::cursor;
 use sift_pg_agg_exec::host::PlanUnnestHooks;
 pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_two_dead_left_dim: crate::agg::plan::unnest::cells::two_dead::sift_agg_two_dead_left_dim,
     #[cfg(feature = "host-pg")]
-    sift_unnest_any: |lay, hits, parents, valid, truth, known| unsafe {
-        let lay = &*lay;
-        let words = lay.n_parents.div_ceil(64) as usize;
-        cursor::sift_unnest_any(
-            lay,
-            (!hits.is_null()).then(|| c_slice(hits, lay.n_elems.div_ceil(64) as usize)),
-            (!parents.is_null()).then(|| c_slice(parents, words)),
-            (!valid.is_null()).then(|| c_slice(valid, words)),
-            c_slice_mut(truth, words),
-            c_slice_mut(known, words),
-        )
-    },
+    sift_unnest_any: cursor::sift_unnest_any,
     #[cfg(feature = "host-pg")]
     sift_unnest_done: cursor::sift_unnest_done,
     #[cfg(feature = "host-pg")]
@@ -63,11 +49,5 @@ pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
         (*plan.cast::<crate::agg::plan::abi::unnest::CSiftTwoExtPlan>()).base.rewrite_dist_id
     },
     #[cfg(feature = "host-pg")]
-    agg_lookup_skip_unsafe: |state, probed, fact| unsafe {
-        crate::agg::plan::fuse::exec_safety::agg_lookup_skip_unsafe(
-            sift_pg_base::pg::borrow::PgRef::from_raw(state.cast_mut().cast()),
-            probed,
-            sift_pg_base::pg::borrow::PgRef::from_raw(fact.cast_mut().cast()),
-        )
-    },
+    agg_lookup_skip_unsafe: crate::agg::plan::fuse::exec_safety::agg_lookup_skip_unsafe,
 };

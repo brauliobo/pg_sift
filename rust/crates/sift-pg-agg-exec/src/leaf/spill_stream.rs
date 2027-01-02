@@ -113,7 +113,7 @@ pub(crate) fn sift_r3_sp_tlht_promote(g: &CSiftAggGroup, set: &mut CAggSet) -> R
                 core::mem::size_of::<crate::abi::vec::CSiftTwoLevelHT>(),
             );
             set.tlht = tlht.cast();
-            crate::vexpr::host::sift_tlht_init_from_ht(tlht.cast(), &raw const set.shape, &mut set.ht);
+            crate::vexpr::host::sift_tlht_init_from_ht(&mut *tlht.cast(), &set.shape, &mut set.ht);
         })
     }
 }

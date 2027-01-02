@@ -88,7 +88,7 @@ unsafe fn sift_cohort_skip(state: *const sift_abi::handles::SiftAggState, dim: c
         let ps = list_nth_ptr((*css).custom_ps.cast::<PgList>().as_ref(), dim);
         let st = agg_state_tail(state.cast_mut().cast());
         let probed = (*(*st.spec).ext).dim[dim as usize].probed;
-        crate::host::agg_lookup_skip_unsafe(ps.cast(), probed, ptr::null())
+        crate::host::agg_lookup_skip_unsafe(sift_pg_base::pg::borrow::PgRef::from_raw(ps.cast()), probed, None)
     }
 }
 

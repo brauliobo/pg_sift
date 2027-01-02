@@ -1030,7 +1030,10 @@ pub(crate) fn sift_two_pg_bind(
                     let sub_tlist =
                         if arg2.is_null() { ptr::null() } else { (*(*arg2).ss.ps.plan).targetlist.cast::<PgList>() };
                     let inner_tlist = (*css.ss.ps.plan).targetlist.cast::<PgList>();
-                    let unused = crate::host::sift_two_unused_left_dim((*ist.spec).ext.cast(), css.custom_ps.cast());
+                    let unused = crate::host::sift_two_unused_left_dim(
+                        (*ist.spec).ext.as_ref(),
+                        sift_pg_base::pg::borrow::PgRef::from_raw(css.custom_ps.cast()),
+                    );
                     ok = crate::host::sift_agg_two_ext_plan_f2(
                         st_p.spec.cast(),
                         st_p.inputs,
@@ -1262,11 +1265,16 @@ pub(crate) fn sift_two_pg_agg_info(
                 let a = &*arg0;
                 let mut pl = *a;
                 pl.aggfilter = ptr::null_mut();
-                let mut k = 0u32;
+                let mut k = core::mem::MaybeUninit::new(0u32);
                 let nargs = list_len(a.args);
                 *index1 = nargs as i64;
                 *flag0 = a.agglevelsup == 0;
-                *flag1 = a.agglevelsup == 0 && crate::host::sift_agg_agg_kind(&raw const pl, &raw mut k);
+                *flag1 = a.agglevelsup == 0
+                    && crate::host::sift_agg_agg_kind(
+                        sift_pg_base::pg::borrow::PgRef::from_raw(&raw const pl),
+                        Some(&mut k),
+                    );
+                let k = k.assume_init();
                 *flag2 = nargs == 1
                     && !(*list_nth_ptr::<pg::TargetEntry>(a.args, 0)).expr.is_null()
                     && (*(*list_nth_ptr::<pg::TargetEntry>(a.args, 0)).expr).type_ == NodeTag::T_RowExpr;
@@ -1297,7 +1305,10 @@ pub(crate) fn sift_two_pg_agg_arg(
                 *arg1 = if a.aggfilter.is_null() {
                     if k == SAGG_COUNT_STAR { ptr::null_mut() } else { arg.cast() }
                 } else {
-                    crate::host::sift_agg_case_when(a.aggfilter.cast(), arg.cast())
+                    crate::host::sift_agg_case_when(
+                        sift_pg_base::pg::borrow::PgRef::from_raw(a.aggfilter.cast()),
+                        sift_pg_base::pg::borrow::PgRef::from_raw(arg.cast()),
+                    )
                 };
                 *value0 = u64::from(if !a.aggfilter.is_null() && k == SAGG_COUNT_STAR { SAGG_COUNT } else { k });
             })

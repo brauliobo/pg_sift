@@ -293,7 +293,7 @@ fn grp_gid(set: &mut CAggSet, h: u64, prefix: &[u8]) -> Result<u32, SiftError> {
     let mut found = false;
     unsafe {
         let slot = if set.wide {
-            c_try(|| sift_ht_upsert_wide(&mut set.ht, h, rest.as_ptr().cast(), rest.len() as u32, nl, &raw mut found))?
+            c_try(|| sift_ht_upsert_wide(&mut set.ht, h, rest, nl, &mut found))?
         } else {
             let mut ik = CSiftInlineKey16::default();
             if set.packed {

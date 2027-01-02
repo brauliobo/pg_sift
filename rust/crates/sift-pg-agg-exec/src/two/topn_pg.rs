@@ -525,7 +525,11 @@ pub(crate) fn sift_two_pg_path(
             let mut jt_raw: c_int = 0;
             let mut rl: *mut c_void = ptr::null_mut();
             let (jt, o, inner): (pg::JoinType, *const Path, *const Path) = if (*p).type_ == NodeTag::T_CustomPath {
-                if !crate::host::sift_agg_join_path_info(p.cast(), &raw mut jt_raw, &raw mut rl) {
+                if !crate::host::sift_agg_join_path_info(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()),
+                    Some(&mut jt_raw),
+                    Some(&mut rl),
+                ) {
                     return SiftStatus::Ok;
                 }
                 let cp = &*p.cast::<CustomPath>();

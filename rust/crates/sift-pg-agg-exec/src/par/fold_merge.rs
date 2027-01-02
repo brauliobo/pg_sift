@@ -276,7 +276,6 @@ fn merge_rec(l: &mut CParLocal, h: &CSiftAggRecHdr, bytes: &[u8]) -> Result<bool
         let kb_off = accs_off + naggs * size_of::<Acc>();
         let accs_p: *const Acc = bytes[accs_off..].as_ptr().cast();
         let accs = opt_slice(accs_p, naggs);
-        let kb = bytes[kb_off..].as_ptr();
         let mut tail = &bytes[kb_off..];
         if (h.flags & AGGREC_PLAIN) != 0 {
             combine_accs(l, opt_slice_mut(set.plain, naggs), accs, tail)?;
@@ -288,9 +287,9 @@ fn merge_rec(l: &mut CParLocal, h: &CSiftAggRecHdr, bytes: &[u8]) -> Result<bool
             let (layout, ht) = crate::spill::group::SetKeys::split(set);
             group_keys_take(&mut *g, layout, ht, h.key.u64s[0], &mut tail)?
         } else if (h.flags & AGGREC_WIDE) != 0 {
-            let kl = h.key.u64s[1] as u32;
-            tail = &tail[kl as usize..];
-            c_try(|| sift_ht_upsert_wide(&mut set.ht, h.hash64, kb.cast(), kl, h.key.u64s[0], &raw mut found))?
+            let (key, rest) = tail.split_at(h.key.u64s[1] as usize);
+            tail = rest;
+            c_try(|| sift_ht_upsert_wide(&mut set.ht, h.hash64, key, h.key.u64s[0], &mut found))?
         } else {
             c_try(|| sift_ht_upsert(&raw mut set.ht, h.hash64, (&raw const h.key).cast(), &raw mut found))?
         };
