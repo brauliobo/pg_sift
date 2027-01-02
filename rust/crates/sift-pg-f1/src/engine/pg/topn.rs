@@ -28,11 +28,11 @@ use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Node;
 /* ---- Public gorder entrypoints + `f1_order_ops` callbacks ---- */
 fn pinned_leaf(lay: &SiftSrcLayoutC, q: PgRef<'_, Node>) -> Result<c_int, SiftError> {
-    let qi = pg::inspect_node(Some(q)).unwrap_or_default();
+    let qi = pg::inspect_node(Some(q))?;
     if qi.0 != TAG_OPER_EXPR || qi.args().len() != 2 {
         return Ok(-1);
     }
-    let (i0, i1) = crate::engine::pg::preagg_pred::binary_args(qi.args());
+    let (i0, i1) = crate::engine::pg::preagg_pred::binary_args(qi.args())?;
     if i0.0 != TAG_VAR || !(i1.0 == TAG_CONST || i1.0 == TAG_PARAM) {
         return Ok(-1);
     }

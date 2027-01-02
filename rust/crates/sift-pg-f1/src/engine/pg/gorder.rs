@@ -232,11 +232,11 @@ pub(crate) fn btree_strategy(opno: u32, typid: u32) -> Result<i32, SiftError> {
     Ok(rs as i32)
 }
 pub(crate) fn cmp_clause(n: PgRef<'_, Node>, relid: u32, att: &mut i16, val: &mut i64) -> Result<i32, SiftError> {
-    let ni = pg::inspect_node(Some(n)).unwrap_or_default();
+    let ni = pg::inspect_node(Some(n))?;
     if ni.0 != TAG_OPER_EXPR || ni.args().len() != 2 {
         return Ok(0);
     }
-    let (i0, i1) = binary_args(ni.args());
+    let (i0, i1) = binary_args(ni.args())?;
     let swap = i0.0 == TAG_CONST;
     let (vi, ci) = if swap { (&i1, &i0) } else { (&i0, &i1) };
     if vi.0 != TAG_VAR
@@ -261,11 +261,11 @@ pub(crate) fn pin_values(
     att: &mut i16,
     vals: &mut [i64; SIFT_GORD_PIN_MAX],
 ) -> Result<usize, SiftError> {
-    let ni = pg::inspect_node(Some(n)).unwrap_or_default();
+    let ni = pg::inspect_node(Some(n))?;
     if ni.0 != TAG_SAO_EXPR {
         return Ok(usize::from(strat == BT_EQUAL));
     }
-    let (vi, ci) = binary_args(ni.args());
+    let (vi, ci) = binary_args(ni.args())?;
     if !ni.4 || vi.0 != TAG_VAR || ci.0 != TAG_CONST || vi.7 != relid as i32 || vi.9 != 0 || ci.4 || !int_key_type(vi.1)
     {
         return Ok(0);

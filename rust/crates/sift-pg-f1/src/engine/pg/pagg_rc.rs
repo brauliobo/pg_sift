@@ -232,17 +232,17 @@ fn rc_bind(
     clause: PgRef<'_, Node>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let rni = pg::inspect_node(Some(clause)).unwrap_or_default();
+        let rni = pg::inspect_node(Some(clause))?;
         if rni.0 != TAG_OPER_EXPR || rni.args().len() != 2 {
             return Ok(false);
         }
         let opno = rni.1;
-        let (mut rvi, rki) = super::preagg_pred::binary_args(rni.args());
+        let (mut rvi, rki) = super::preagg_pred::binary_args(rni.args())?;
         if rki.0 != TAG_CONST || rki.4 {
             return Ok(false);
         }
         if rvi.0 == TAG_RELABEL {
-            rvi = pg::inspect_node(rvi.3).unwrap_or_default();
+            rvi = pg::inspect_node(rvi.3)?;
         }
         if rvi.0 != TAG_VAR || rvi.7 != 1 || rvi.9 != 0 || rvi.8 <= 0 {
             return Ok(false);

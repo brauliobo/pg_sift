@@ -262,16 +262,16 @@ fn text_test_of(
     clause: PgRef<'_, Node>,
 ) -> Result<Option<TextTest>, SiftError> {
     unsafe {
-        let ni = pg::inspect_node(Some(clause)).unwrap_or_default();
+        let ni = pg::inspect_node(Some(clause))?;
         if ni.0 != TAG_OPER_EXPR || ni.args().len() != 2 {
             return Ok(None);
         }
         let (a0, a1) = list_pair(ni.args());
-        let mut vi = pg::inspect_node(a0).unwrap_or_default();
+        let mut vi = pg::inspect_node(a0)?;
         if vi.0 == TAG_RELABEL && vi.1 == TEXTOID {
-            vi = pg::inspect_node(vi.3).unwrap_or_default();
+            vi = pg::inspect_node(vi.3)?;
         }
-        let ki = pg::inspect_node(a1).unwrap_or_default();
+        let ki = pg::inspect_node(a1)?;
         if vi.0 != TAG_VAR
             || vi.7 != 1
             || vi.9 != 0

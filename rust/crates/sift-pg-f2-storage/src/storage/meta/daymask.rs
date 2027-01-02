@@ -92,8 +92,8 @@ pub unsafe extern "C" fn sift_daymask_add_granule(b: *mut SiftDaymaskBuilder, co
         let br = &mut *b;
         if br.ng == br.gcap {
             let ncap = if br.gcap != 0 { br.gcap * 2 } else { 64 };
-            let Ok(next) = grow_typed(br.grans, ncap as usize) else { return };
-            br.grans = next;
+            br.grans =
+                grow_typed(br.grans, ncap as usize).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
             br.gcap = ncap;
         }
         let mut single = DaymaskBuilder::new(br.col, br.is_usec);

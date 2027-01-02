@@ -107,12 +107,12 @@ unsafe fn text_constant(datum: u64) -> Result<Vec<u8>, SiftError> {
 }
 fn leaf_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) -> Result<Option<Pred>, SiftError> {
     unsafe {
-        let ni = pg::inspect_node(Some(clause)).unwrap_or_default();
+        let ni = pg::inspect_node(Some(clause))?;
         if ni.0 == TAG_NULL_TEST {
             if ni.4 {
                 return Ok(None);
             }
-            let vi = pg::inspect_node(ni.3).unwrap_or_default();
+            let vi = pg::inspect_node(ni.3)?;
             if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
                 return Ok(None);
             }
@@ -128,7 +128,7 @@ fn leaf_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) -
         if of_array && (!ni.4 || pred_cmp_op(ni.1)? != SF1O_EQ) {
             return Ok(None);
         }
-        let Some((vi, ki)) = comparison_args(args) else { return Ok(None) };
+        let Some((vi, ki)) = comparison_args(args)? else { return Ok(None) };
         let op = if of_array { 0 } else { pred_cmp_op(ni.1)? };
         let Some(lr) = pred_qual_leaf(host, lay, vi.8)?.filter(|_| of_array || op != 0) else { return Ok(None) };
         let kind = if of_array { F1P_ANY } else { SF1P_CMP };
@@ -159,7 +159,7 @@ fn cal_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) ->
         }
         let vars = rv.p1;
         let v0 = crate::pg::list_nth::<sift_abi::PgNode>(vars.cast(), 0).unwrap_or(core::ptr::null_mut());
-        let vi = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(v0.cast())).unwrap_or_default();
+        let vi = pg::inspect_node(sift_pg_base::pg::borrow::PgRef::from_raw(v0.cast()))?;
         if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
             return Ok(None);
         }
@@ -184,7 +184,7 @@ fn cal_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) ->
     }
 }
 fn pred_and_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) -> Result<Option<Pred>, SiftError> {
-    let ni = pg::inspect_node(Some(clause)).unwrap_or_default();
+    let ni = pg::inspect_node(Some(clause))?;
     if !(ni.0 == TAG_BOOL_EXPR && ni.4) {
         return leaf_pred_of(host, lay, clause);
     }
@@ -196,11 +196,11 @@ pub(crate) fn pred_of(
     lay: &SiftSrcLayoutC,
     mut clause: PgRef<'_, Node>,
 ) -> Result<Option<Pred>, SiftError> {
-    let mut ni = pg::inspect_node(Some(clause)).unwrap_or_default();
+    let mut ni = pg::inspect_node(Some(clause))?;
     if ni.0 == TAG_RESTRICT_INFO {
         let Some(inner) = ni.3 else { return Ok(None) };
         clause = inner;
-        ni = pg::inspect_node(Some(clause)).unwrap_or_default();
+        ni = pg::inspect_node(Some(clause))?;
     }
     if ni.0 == TAG_BOOL_EXPR && ni.5 {
         return compound_pred(ni.args(), F1P_OR, |arg| pred_and_of(host, lay, arg));
@@ -277,16 +277,15 @@ pub(super) fn count_clauses(a: FoldArgs<'_>) -> impl Iterator<Item = Option<PgRe
     let spec = a.spec();
     unsafe { PgListRef::from_raw(spec.vqual.cast()) }.iter().chain(a.quals().iter())
 }
-pub(crate) fn binary_args(args: PgListRef<'_, Node>) -> (pg::NodeInfo<'_>, pg::NodeInfo<'_>) {
-    let node = |i| pg::inspect_node(args.get(i)).unwrap_or_default();
-    (node(0), node(1))
+pub(crate) fn binary_args(args: PgListRef<'_, Node>) -> Result<(pg::NodeInfo<'_>, pg::NodeInfo<'_>), SiftError> {
+    Ok((pg::inspect_node(args.get(0))?, pg::inspect_node(args.get(1))?))
 }
-fn comparison_args(args: PgListRef<'_, Node>) -> Option<(pg::NodeInfo<'_>, pg::NodeInfo<'_>)> {
-    let (vi, ki) = binary_args(args);
+fn comparison_args(args: PgListRef<'_, Node>) -> Result<Option<(pg::NodeInfo<'_>, pg::NodeInfo<'_>)>, SiftError> {
+    let (vi, ki) = binary_args(args)?;
     if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 || ki.0 != TAG_CONST || ki.4 {
-        return None;
+        return Ok(None);
     }
-    Some((vi, ki))
+    Ok(Some((vi, ki)))
 }
 /// The tests of `args` joined by `kind`, or none when they are on different leaves.
 fn compound_pred(

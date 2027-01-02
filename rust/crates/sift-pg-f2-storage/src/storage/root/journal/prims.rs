@@ -311,7 +311,7 @@ fn write_journal_page(
     change(page);
     let mut pw = PageWriter::from_existing(page)?;
     pw.set_used(used)?;
-    let _ = pw.seal();
+    pw.seal()?;
     x.finish()
 }
 /// Call it while the page is still locked, so that no reader brings the old copy back.

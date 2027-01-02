@@ -214,14 +214,21 @@ fn allocate_scope<T>(len: usize, zero: bool, huge: bool) -> Result<ScopeSlice<Ma
     })?;
     unsafe { ScopeSlice::adopt(ptr::slice_from_raw_parts_mut(out.cast(), len).as_mut()) }
 }
-#[cfg(feature = "host-pg")]
 #[cold]
 #[inline(never)]
 pub(crate) unsafe fn raise_sift_err(e: SiftError) -> ! {
-    let mut eb = SiftErrBuf::zero();
-    let st = unsafe { sift_pg_base::guard::write_error(&mut eb, &e) };
-    drop(e);
-    unsafe { crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb) }
+    #[cfg(feature = "host-pg")]
+    {
+        let mut eb = SiftErrBuf::zero();
+        let st = unsafe { sift_pg_base::guard::write_error(&mut eb, &e) };
+        drop(e);
+        unsafe { crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb) }
+    }
+    #[cfg(not(feature = "host-pg"))]
+    {
+        let _ = e;
+        std::process::abort()
+    }
 }
 #[cfg(feature = "host-pg")]
 #[inline]

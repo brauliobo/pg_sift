@@ -78,7 +78,7 @@ pub(crate) unsafe fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bool
     unsafe {
         let (mut old_nnodes, mut old_l1_roff, mut old_l1_pool, mut f1) = (0u32, 0u64, 0u64, false);
         let (mut old_nl2, mut old_l2_roff, mut old_l2_pool, mut f2) = (0u32, 0u64, 0u64, false);
-        let _ = read_sec_footer(
+        read_sec_footer(
             oldr.l1.get(),
             size_of::<SiftScopeL1NodeC>() as u32,
             &mut old_nnodes,
@@ -86,8 +86,8 @@ pub(crate) unsafe fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bool
             &mut old_l1_pool,
             None,
             &mut f1,
-        );
-        let _ = read_sec_footer(
+        )?;
+        read_sec_footer(
             oldr.l2.get(),
             size_of::<SiftScopeL2RootC>() as u32,
             &mut old_nl2,
@@ -95,7 +95,7 @@ pub(crate) unsafe fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bool
             &mut old_l2_pool,
             None,
             &mut f2,
-        );
+        )?;
         if f1 && f2 && old_nnodes > 0 && old_nl2 > 0 {
             let live_nnodes =
                 sum_sec_recs(oldr.l2.get(), old_l2_roff, old_nl2, |r: &SiftScopeL2RootC| u64::from(r.l1_count))?;
@@ -105,7 +105,7 @@ pub(crate) unsafe fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bool
         }
         if oldr.dayblocks.len() > 0 {
             let (mut ndb, mut db_roff, mut db_pool, mut fdb) = (0u32, 0u64, 0u64, false);
-            let _ = read_sec_footer(
+            read_sec_footer(
                 oldr.dayblocks.get(),
                 size_of::<SiftScopeDayBlockEntryC>() as u32,
                 &mut ndb,
@@ -113,7 +113,7 @@ pub(crate) unsafe fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bool
                 &mut db_pool,
                 None,
                 &mut fdb,
-            );
+            )?;
             if fdb && db_pool > 0 && ndb > 0 {
                 let live_db =
                     sum_sec_recs(oldr.dayblocks.get(), db_roff, ndb, |e: &SiftScopeDayBlockEntryC| u64::from(e.len))?;
@@ -378,7 +378,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                     (&patched.l2, l2sz, &mut pat_nl2, &mut pat_l2_roff, &mut pat_l2_pool, None, &mut f4),
                 ];
                 for (sec, sz, nrec, roff, pool, hi, ok_f) in footers {
-                    let _ = read_sec_footer((*sec).get(), sz, nrec, roff, pool, hi, ok_f);
+                    read_sec_footer((*sec).get(), sz, nrec, roff, pool, hi, ok_f)?;
                 }
             }
         }

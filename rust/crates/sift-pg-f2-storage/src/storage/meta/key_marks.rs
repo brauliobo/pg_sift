@@ -141,8 +141,8 @@ pub fn sift_key_marks_add_sub(
         if br.nsub == br.sub_cap {
             let ncap = if br.sub_cap != 0 { br.sub_cap * 2 } else { 256 };
             let bytes = (ncap as usize) * (br.sub_stride as usize);
-            let Ok(next) = grow_typed(br.sub_bytes, bytes) else { return };
-            br.sub_bytes = next;
+            br.sub_bytes =
+                grow_typed(br.sub_bytes, bytes).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
             br.sub_cap = ncap;
         }
         let mut cut = false;
@@ -171,14 +171,12 @@ pub fn sift_key_marks_add(b: Option<&mut SiftKeyMarksBuilder>, first: &[SiftKeyV
                 ncap = (PG_MAX_ALLOC_SIZE / stride) as u32;
             }
             let bytes = (ncap as usize) * stride;
-            let Ok(next) = grow_typed(br.bytes, bytes) else { return };
-            br.bytes = next;
+            br.bytes = grow_typed(br.bytes, bytes).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
             if br.has_sub {
                 let count = ncap as usize + 1;
                 let offsets =
                     if br.sub_off.is_null() { alloc_typed(count, true) } else { grow_typed(br.sub_off, count) };
-                let Ok(next_off) = offsets else { return };
-                br.sub_off = next_off;
+                br.sub_off = offsets.unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
             }
             br.cap = ncap;
         }
