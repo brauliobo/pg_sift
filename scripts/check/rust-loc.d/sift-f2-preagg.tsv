@@ -1,3 +1,4 @@
 18289
 +20	storage: write/maintain: speed up relation cache, quarantine, rowbuf and preagg hot paths
 +53	storage: preagg/maintain: recycle fold groups, copy numeric group elems directly, fast-path union semi-probe
++43	sift-pg: propagate dropped PG and corruption errors across preagg, col, table, agg, and runtime

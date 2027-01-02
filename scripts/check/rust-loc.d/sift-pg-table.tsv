@@ -18,3 +18,4 @@
 +11	table: aggregate scans: report a failed row visibility check instead of skipping the row
 +1	table: delete: find a row that waits in a slab without reading the slabs of other partitions
 +11	sift-pg: propagate dropped PostgreSQL errors in table, agg, and bm25
++4	sift-pg: propagate dropped PG and corruption errors across preagg, col, table, agg, and runtime

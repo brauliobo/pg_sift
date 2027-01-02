@@ -1,5 +1,8 @@
 #![cfg(feature = "host-pg")]
 
+#[path = "common/frame.rs"]
+mod frame;
+
 use sift_pg_base::guard::opt_slice;
 
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
