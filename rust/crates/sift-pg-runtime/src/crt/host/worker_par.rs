@@ -504,7 +504,7 @@ fn terminate_workers(ldr: &mut CSiftParLeader, wait: bool) {
         }
     }
 }
-pub unsafe extern "C" fn sift_par_enter(concurrent: bool) -> *mut HostParallelLeader {
+pub extern "C" fn sift_par_enter(concurrent: bool) -> *mut HostParallelLeader {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             *out = par_enter(concurrent)?;
@@ -670,12 +670,9 @@ pub(crate) fn sift_r3_host_ops_emit_log(msg: &[c_char; 512], hint: Option<&CStr>
     unsafe { pg::sift_crt_pg_log(msg.as_ptr().cast(), ptr::null(), hint.cast()) };
 }
 pub(crate) fn sift_r3_host_ops_can_track_file() -> bool {
-    // SAFETY: reads of the state of this backend.
-    unsafe {
-        sift_pg_sys::pg::IsTransactionState()
-            && !super::pg_syms::sift_catalog_absent()
-            && super::pg_syms::sift_db_has_extension()
-    }
+    sift_pg_sys::pg::IsTransactionState()
+        && !super::pg_syms::sift_catalog_absent()
+        && super::pg_syms::sift_db_has_extension()
 }
 pub(crate) fn sift_r3_host_ops_file_in_pending_deletes(file: &CRelFileLocator) -> bool {
     // SAFETY: no Rust frame above holds anything that the jump of an error would leak.
@@ -704,7 +701,7 @@ pub fn sift_index_retirement_begin() {
     index_retire_begin();
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_ops as sift_ops_init;
-pub unsafe extern "C" fn sift_check_maintain(relid: u32) {
+pub extern "C" fn sift_check_maintain(relid: u32) {
     unsafe {
         pg_global::result(|| {
             let heap = sql_inspect::heap_of_rel(relid);

@@ -144,9 +144,9 @@ pub unsafe extern "C" fn sift_horizon(index: *mut HostRel) -> CFullTransactionId
 }
 /// # Safety
 /// PostgreSQL or C calls it with an open relation, from a frame without values that need `Drop`.
-pub unsafe fn sift_horizon_removable(index: &HostRel, xid: CFullTransactionId) -> bool {
+pub fn sift_horizon_removable(index: &HostRel, xid: CFullTransactionId) -> bool {
     // SAFETY: the caller upholds the same contract.
-    unsafe { run(index.as_ptr(), || removable(&*index, xid.value)) }
+    unsafe { run(index.as_ptr(), || removable(index, xid.value)) }
 }
 /// # Safety
 /// PostgreSQL or C calls it with an open relation, from a frame without values that need `Drop`.

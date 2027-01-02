@@ -192,7 +192,7 @@ pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_bind::sift_am_oid_is_deriv
 pub(crate) use sift_pg_f2_scope::preagg::pdl::lookup::sift_list_lookup_reset;
 /// Rust mirror of `static inline bool sift_db_has_extension(void)` (`src/core/runtime.h`).
 #[inline]
-pub unsafe fn sift_db_has_extension() -> bool {
+pub fn sift_db_has_extension() -> bool {
     unsafe {
         if sift_catalog_state == 0 {
             let _ = sift_catalog();

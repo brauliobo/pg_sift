@@ -270,8 +270,7 @@ pub(crate) fn sift_r3_host_cache_create_slab(slot_size: usize) -> Result<(*mut H
 }
 pub(crate) fn sift_r3_host_cache_create_retired() -> Result<*mut HostMemCtx, SiftError> {
     const NAME: &CStr = c"SiftCacheRetiredContext";
-    let top = unsafe { super::pg_syms::TopMemoryContext };
-    unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(top, NAME) }
+    unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(super::pg_syms::TopMemoryContext, NAME) }
 }
 pub(crate) fn sift_r3_host_prog_register_hooks() {
     if !PROG_HOOKS_DONE.replace(true) {

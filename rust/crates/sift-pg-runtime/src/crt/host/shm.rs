@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_struct_epoch_hold(rel: *mut HostRel, owner: *mut s
     }
 }
 
-pub unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64 {
+pub fn sift_struct_epoch_advance(persisted: u64) -> u64 {
     mapped_epoch_table().map_or_else(|| persisted.wrapping_add(1), |table| table.advance(persisted))
 }
 

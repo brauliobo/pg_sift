@@ -60,7 +60,7 @@ fn cat_lookup_func(nsp: u32, name: &'static CStr, args: &[u32]) -> u32 {
     cat_lookup(r).u32s_1
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_catalog() -> *const CSiftCatalog {
+pub extern "C" fn sift_catalog() -> *const CSiftCatalog {
     unsafe {
         if sift_catalog_state != 0 {
             return CATALOG_CELL.with(|cell| cell.get());

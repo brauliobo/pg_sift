@@ -25,7 +25,6 @@ pub(super) mod prelude {
     pub(crate) use crate::crt::test::fc_text;
     pub(crate) use crate::crt::test::make_sqlstate;
     pub(crate) use crate::crt::test::res_row;
-    pub(crate) use crate::crt::test::sift_core_test_guc_var;
     pub(crate) use crate::crt::test::sift_mix64;
     pub(crate) use crate::crt::test::srf_init;
     pub(crate) use crate::crt::test::srf_put;
@@ -310,7 +309,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         117 => run_test_write(fc).map(|()| Some(0)),
         118 => run_test_seghdr(fc).map(Some),
         119 => run_test_churn(fc).map(Some),
-        120 => Ok(Some(unsafe { sift_core_test_guc_var(120).cast::<i32>().read_unaligned() } as u64)),
+        120 => Ok(Some(crate::crt::test::test_guc_i32(120) as u64)),
         121 => {
             sift_wal_flush_inserted();
             Ok(Some(0))

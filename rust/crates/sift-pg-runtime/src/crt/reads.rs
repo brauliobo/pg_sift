@@ -62,7 +62,7 @@ pub unsafe extern "C" fn sift_cwbuf_decoded_note(index: *mut HostRel, gen_id: u6
     });
     reads_add_oid(oid, SIFT_READ_WBUF, gen_id, rows);
 }
-pub unsafe fn sift_col_marks_note(index: &HostRel, loggen: u64, instr: u64) {
+pub fn sift_col_marks_note(index: &HostRel, loggen: u64, instr: u64) {
     let oid = index.oid();
     if instr > 0 {
         READS.with_data(|st| st.marked_here = true);

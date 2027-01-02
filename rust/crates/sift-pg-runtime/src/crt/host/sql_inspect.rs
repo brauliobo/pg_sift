@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_require_writable(fn_name: *const c_char) {
         });
     }
 }
-pub unsafe extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
+pub extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
             *out = may_inspect_rel_inner(rel)?;
@@ -171,18 +171,16 @@ pub(crate) fn rel_priv_denied_err(relid: u32, heap: u32, maintain_only: bool) ->
         pg_err(ERRCODE_INSUFFICIENT_PRIVILEGE, &msg, Some(&det), None)
     }
 }
-pub unsafe fn require_inspect_access(relid: u32) {
-    unsafe {
-        if !sift_may_inspect_rel(relid) {
-            sift_require_acl(relid, (1 << 1) | (1 << 14));
-        }
+pub fn require_inspect_access(relid: u32) {
+    if !sift_may_inspect_rel(relid) {
+        sift_require_acl(relid, (1 << 1) | (1 << 14));
     }
 }
 pub(crate) fn check_inspect_inner(relid: u32) -> Result<(), SiftError> {
     let heap = heap_of_rel(relid);
     if may_inspect_inner(heap)? { Ok(()) } else { Err(rel_priv_denied_err(relid, heap, false)) }
 }
-pub unsafe extern "C" fn sift_check_inspect(relid: u32) {
+pub extern "C" fn sift_check_inspect(relid: u32) {
     unsafe { pg_global::result(|| check_inspect_inner(relid)) };
 }
 pub unsafe extern "C" fn sift_refuse_partitioned_index(partitioned: bool, name: *const c_char) {

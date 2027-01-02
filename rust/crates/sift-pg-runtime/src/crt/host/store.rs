@@ -342,8 +342,10 @@ pub unsafe extern "C" fn sift_store_ops_require(relid: u32, is_table: bool) -> *
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_order_ops(relid: u32, is_table: bool) -> *const COrderOps {
-    let ops = unsafe { sift_store_ops_for_oid(relid, is_table) };
-    if ops.is_null() { ptr::null() } else { unsafe { (*ops).order } }
+    unsafe {
+        let ops = sift_store_ops_for_oid(relid, is_table);
+        if ops.is_null() { ptr::null() } else { (*ops).order }
+    }
 }
 pub unsafe extern "C" fn sift_store_commute_opexpr(q: *mut PgNode, lp: *mut *mut PgNode, rp: *mut *mut PgNode) -> bool {
     unsafe {

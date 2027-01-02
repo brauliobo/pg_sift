@@ -399,34 +399,32 @@ pub unsafe extern "C" fn sift_progress_build_phase(phase: *const c_char, total: 
         }
     }
 }
-pub unsafe fn sift_progress_subphase(subphase: &core::ffi::CStr) {
-    unsafe {
-        let sub_str = cstr_or_empty(subphase.as_ptr());
-        let changed = PROG.with(|cell| {
-            let mut st = cell.borrow_mut();
-            let Some(idx) = st.active_idx() else {
-                return false;
-            };
-            let f = &mut st.frames[idx];
-            if f.ordinal != 0 {
-                return false;
-            }
-            if sub_str.is_empty() {
-                if f.row.subphase[0] == 0 {
-                    return false;
-                }
-                f.row.subphase[0] = 0;
-                return true;
-            }
-            if cstr_or_empty(f.row.subphase.as_ptr()) == sub_str {
-                return false;
-            }
-            copy_cstr(&mut f.row.subphase, sub_str);
-            true
-        });
-        if changed {
-            sift_progress_checkpoint();
+pub fn sift_progress_subphase(subphase: &core::ffi::CStr) {
+    let sub_str = subphase.to_str().unwrap_or("");
+    let changed = PROG.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let Some(idx) = st.active_idx() else {
+            return false;
+        };
+        let f = &mut st.frames[idx];
+        if f.ordinal != 0 {
+            return false;
         }
+        if sub_str.is_empty() {
+            if f.row.subphase[0] == 0 {
+                return false;
+            }
+            f.row.subphase[0] = 0;
+            return true;
+        }
+        if f.row.subphase.iter().map(|&c| c as u8).take_while(|&b| b != 0).eq(sub_str.bytes()) {
+            return false;
+        }
+        copy_cstr(&mut f.row.subphase, sub_str);
+        true
+    });
+    if changed {
+        sift_progress_checkpoint();
     }
 }
 pub extern "C" fn sift_progress_build_end() {

@@ -139,7 +139,7 @@ pub(crate) extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) {
 /// The files that the commit deletes, in a database that can have some of ours.
 fn files_of_commit() -> Result<Vec<CRelFileLocator>, SiftError> {
     let mut files = xact::files_to_delete(true)?;
-    if !files.is_empty() && !guard(|| unsafe { sift_db_has_extension() })? {
+    if !files.is_empty() && !guard(sift_db_has_extension)? {
         files.clear();
     }
     Ok(files)

@@ -53,7 +53,7 @@ fn fmt_dur(us: i64) -> String {
     let mut buf: [c_char; 64] = [0; 64];
     unsafe { cstr_or_empty(sift_fmt_duration(buf.as_mut_ptr(), buf.len(), us)).to_owned() }
 }
-pub unsafe fn sift_warn_due(index: &sift_abi::HostRel, kind: i32) -> bool {
+pub fn sift_warn_due(index: &sift_abi::HostRel, kind: i32) -> bool {
     let k = kind as usize;
     if k >= SIFT_WARN_KINDS {
         return true;
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_log_maint(index: *mut HostRel, what: *const c_char
         sift_r3_host_ops_emit_log(&cbuf, None);
     }
 }
-pub unsafe fn sift_log_stall(index: &HostRel, start: i64) {
+pub fn sift_log_stall(index: &HostRel, start: i64) {
     unsafe {
         let (min_ms, now) = (sift_r3_host_ops_log_min_duration(), sift_r3_host_now_us());
         let ms = (now - start) / 1000;

@@ -328,16 +328,18 @@ pub(crate) fn sift_crt_in_follow_refresh() -> bool {
     sift_rs_r3_follow_is_refreshing()
 }
 fn build_check_raise(other: Option<&CStr>, max_len: usize) {
-    let lib = unsafe { opt_cstr(pg_syms::sift_library_build()) }.and_then(|s| s.to_str().ok()).unwrap_or("");
     let other = other.and_then(|s| s.to_str().ok()).unwrap_or("");
     unsafe {
+        let lib = opt_cstr(pg_syms::sift_library_build()).and_then(|s| s.to_str().ok()).unwrap_or("");
         pg_global::result(|| sift_rs_r3_build_guard_check(lib, other, max_len));
     }
 }
 pub fn sift_parallel_check_build() {
-    if unsafe { pg::sift_crt_pg_parallel_worker() != 0 } {
-        let sess = unsafe { pg_syms::sift_r3_session_build_val };
-        build_check_raise(unsafe { opt_cstr(sess) }, 0);
+    unsafe {
+        if pg::sift_crt_pg_parallel_worker() != 0 {
+            let sess = pg_syms::sift_r3_session_build_val;
+            build_check_raise(opt_cstr(sess), 0);
+        }
     }
 }
 pub unsafe extern "C" fn sift_bgw_stamp_build(bw: *mut c_void) {

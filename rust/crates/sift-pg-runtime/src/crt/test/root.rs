@@ -2,8 +2,8 @@ use crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
 use crate::crt::test::gucs::{CRASH_POINT_NAMES, crash_point_armed};
 use crate::crt::test::{
     CtResult, TestRoot, ct_err, ct_err_code, fc_arg, fc_array_slice, fc_bool, fc_fxid, fc_i32, fc_i64, fc_jsonb,
-    fc_oid, fc_text, make_bool_array, make_i64_array, res_row, sift_core_test_guc_var, sift_ring_test_start, srf_init,
-    srf_per_query_mcxt, srf_put, text_datum,
+    fc_oid, fc_text, make_bool_array, make_i64_array, res_row, sift_ring_test_start, srf_init,
+    srf_per_query_mcxt, srf_put, test_guc_set_bool, text_datum,
 };
 use crate::crt::test_harnesses::{
     sift_rs_ring_test_clear, sift_rs_ring_test_count, sift_rs_ring_test_get, sift_rs_ring_test_note,
@@ -187,7 +187,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         }
         79 => {
             let on = fc_bool(fc, 0)?;
-            unsafe { *sift_core_test_guc_var(50).cast::<bool>() = on };
+            test_guc_set_bool(50, on);
             Ok(Some(u64::from(on)))
         }
         80 => {

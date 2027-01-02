@@ -3,7 +3,7 @@ use crate::abi::consts::{
 };
 use crate::crt::test::{
     CtResult, TestMaintenance, ct_err, ct_err_code, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_text, res_row,
-    sift_core_test_guc_var, text_datum,
+    test_guc_i32, text_datum,
 };
 use crate::maint::runtime::{enqueue, sift_maint_table};
 use crate::maint::table::Table;
@@ -78,8 +78,7 @@ fn watched(rel: u32, kind: u32) -> CtResult<TestWatch> {
     Err(ct_err("the maintenance queue is not watching this index and job"))
 }
 pub extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
-    let gate = unsafe { sift_core_test_guc_var(84).cast::<i32>().read_unaligned() };
-    if gate == 0 {
+    if test_guc_i32(84) == 0 {
         return;
     }
     unsafe {
