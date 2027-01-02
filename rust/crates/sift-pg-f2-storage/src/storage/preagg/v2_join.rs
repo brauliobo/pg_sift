@@ -98,18 +98,21 @@ fn commit_granule_cube(bld: &mut CPreaggBuild, c: CubeCommit) -> bool {
     let cd = &bld.plan.cube[c.k];
     let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
     let exempt = ((bld.plan.exempt >> c.k) & 1) != 0;
-    let ok = c.fits
-        && sift_preagg_build_fits(bld, bld.ng, &bld.dist, c.k as i32, c.grown, c.ncells_after)
-        && unsafe { (*bld.budget).fits(exempt, elements, c.bytes) };
-    if ok {
-        unsafe { (*bld.budget).spend(exempt, elements, c.bytes) };
-        bld.ncells[c.k] = c.ncells_after as u32;
-        bld.cube_flags[c.k] |= c.extra_flags & SIFT_PCUBE_NULL_GROUPS;
-    } else {
-        bld.cells[c.k].len = c.at;
+    // SAFETY: `bld.budget` is valid and `bld.first[c.k]` has an entry at `c.to + 1`.
+    unsafe {
+        let ok = c.fits
+            && sift_preagg_build_fits(bld, bld.ng, &bld.dist, c.k as i32, c.grown, c.ncells_after)
+            && (*bld.budget).fits(exempt, elements, c.bytes);
+        if ok {
+            (*bld.budget).spend(exempt, elements, c.bytes);
+            bld.ncells[c.k] = c.ncells_after as u32;
+            bld.cube_flags[c.k] |= c.extra_flags & SIFT_PCUBE_NULL_GROUPS;
+        } else {
+            bld.cells[c.k].len = c.at;
+        }
+        bld.first[c.k].add((c.to + 1) as usize).write(bld.ncells[c.k]);
+        ok
     }
-    unsafe { bld.first[c.k].add((c.to + 1) as usize).write(bld.ncells[c.k]) };
-    ok
 }
 /// Copies the cells of granule `from` of a summary to granule `to` of a build. Returns `false` if a cube was left out.
 pub fn sift_preagg_v2_copy_granule(

@@ -159,8 +159,8 @@ fn unpack_soa_slice<'a>(
 ) -> Result<usize, SiftError> {
     let rs = spec.map(read_spec_to_rust);
     let res = soa_gran_unpack_projected_into(c_cd, raw, rs.as_ref(), alloc)?;
-    if let Some(budget) = spec.and_then(|s| unsafe { s.budget_exceeded.as_mut() }) {
-        *budget = res.budget_exceeded;
+    if let Some(s) = spec {
+        s.set_budget_exceeded(res.budget_exceeded);
     }
     *pruned_all = res.pruned_all;
     #[cfg(feature = "testing")]
@@ -354,9 +354,7 @@ fn finish_planned_decode(
     #[cfg_attr(not(feature = "testing"), allow(unused_variables))] stats: &SoaDecodeStats,
     out: &mut CPreaggGran,
 ) {
-    if !c_spec.budget_exceeded.is_null() {
-        unsafe { c_spec.budget_exceeded.write(budget_exceeded) };
-    }
+    c_spec.set_budget_exceeded(budget_exceeded);
     out.pruned_all = pruned_all;
     #[cfg(feature = "testing")]
     if !budget_exceeded {

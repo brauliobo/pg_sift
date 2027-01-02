@@ -87,6 +87,12 @@ impl SiftPreaggReadSpec {
             }
         }
     }
+    pub(crate) fn set_budget_exceeded(&self, exceeded: bool) {
+        // SAFETY: `budget_exceeded` is null or writable.
+        if let Some(out) = unsafe { self.budget_exceeded.as_mut() } {
+            *out = exceeded;
+        }
+    }
 }
 /// C-ABI mirror of `SiftPreaggSoaBlockMeta` in `src/col/f2/journal.h`.
 #[repr(C)]

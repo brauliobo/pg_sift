@@ -266,12 +266,16 @@ fn patched_values<'a>(gran: &'a CPreaggGran, r: &SiftPreaggDistRef) -> &'a [u8] 
     unsafe { sift_pg_base::guard::opt_slice(gran.dist.data.add(r.off as usize), r.len as usize) }
 }
 
+fn from_gran<'a>(gran: &'a CPreaggGran) -> PreaggSection<'a> {
+    // SAFETY: `gran.rel` and `gran.pp` stay open for `'a`.
+    unsafe { PreaggSection::new(sift_pg_base::pg::held(gran.rel), &*gran.pp) }
+}
+
 pub fn distinct_values<'a>(gran: &'a CPreaggGran, r: &SiftPreaggDistRef) -> Result<DistinctValues<'a>, SiftError> {
     if r.mode & SIFT_PDIST_PATCHED != 0 || r.len == 0 {
         return Ok(DistinctValues::Patched(patched_values(gran, r)));
     }
-    // SAFETY: `gran.rel` and `gran.pp` stay open for `'a`.
-    let section = PreaggSection::new(unsafe { sift_pg_base::pg::held(gran.rel) }, unsafe { &*gran.pp });
+    let section = from_gran(gran);
     Ok(DistinctValues::Stored(section.read_values(u64::from(r.off), u64::from(r.len))?))
 }
 
@@ -280,8 +284,7 @@ pub fn distinct_values_batch<'a>(
     refs: &[&SiftPreaggDistRef],
     out: &mut [&'a [u8]],
 ) -> Result<(), SiftError> {
-    // SAFETY: `gran.rel` and `gran.pp` stay open for `'a`.
-    let section = PreaggSection::new(unsafe { sift_pg_base::pg::held(gran.rel) }, unsafe { &*gran.pp });
+    let section = from_gran(gran);
     let n = out.len();
     let stored = |i: usize| {
         let r = refs[i];

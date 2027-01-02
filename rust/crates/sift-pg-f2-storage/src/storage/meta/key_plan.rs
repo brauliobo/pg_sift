@@ -110,21 +110,23 @@ impl SiftKeyPlanC {
     }
     fn push_range(&mut self, r: SiftMarkRangeC) {
         let limit = if self.extra.is_null() { SIFT_KEY_PLAN_MAX_RANGES as i32 } else { self.cap };
-        if self.n >= SIFT_KEY_PLAN_MAX_RANGES as i32 && self.n == limit {
-            let new_cap = self.n * 2;
-            let Ok(next) = (unsafe { grow_typed(self.extra, new_cap as usize) }) else { return };
-            if self.extra.is_null() {
-                unsafe { sift_pg_base::guard::copy_opt(self.range.as_ptr(), next, SIFT_KEY_PLAN_MAX_RANGES) };
+        // SAFETY: grows `extra` in the current PG memory context and writes `r` within `self.cap`.
+        unsafe {
+            if self.n >= SIFT_KEY_PLAN_MAX_RANGES as i32 && self.n == limit {
+                let new_cap = self.n * 2;
+                let Ok(next) = grow_typed(self.extra, new_cap as usize) else { return };
+                if self.extra.is_null() {
+                    sift_pg_base::guard::copy_opt(self.range.as_ptr(), next, SIFT_KEY_PLAN_MAX_RANGES);
+                }
+                self.extra = next;
+                self.cap = new_cap;
             }
-            self.extra = next;
-            self.cap = new_cap;
-        }
-        let idx = self.n as usize;
-        if !self.extra.is_null() {
-            // SAFETY: `idx < self.cap` after the growth check above.
-            unsafe { ptr::write(self.extra.add(idx), r) };
-        } else {
-            self.range[idx] = r;
+            let idx = self.n as usize;
+            if !self.extra.is_null() {
+                ptr::write(self.extra.add(idx), r);
+            } else {
+                self.range[idx] = r;
+            }
         }
         self.n += 1;
     }

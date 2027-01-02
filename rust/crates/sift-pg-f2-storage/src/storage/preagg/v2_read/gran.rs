@@ -107,20 +107,18 @@ struct ReadPlannedSoaArgs<'a> {
 }
 
 fn finish_plan_verdict(s: &SiftPreaggReadSpec, plan: &SoaSkipPlan, borrow: bool, out: &mut CPreaggGran) -> bool {
-    unsafe {
-        if plan.verdict.budget_exceeded {
-            s.report_budget(plan.verdict.budget_work, plan.verdict.budget_all_blocks);
-        }
-        if plan.verdict.pruned_all || plan.verdict.budget_exceeded {
-            out.pruned_all = plan.verdict.pruned_all;
-            out.borrowed = borrow;
-            if plan.verdict.budget_exceeded && !s.budget_exceeded.is_null() {
-                s.budget_exceeded.write(true);
-            }
-            return true;
-        }
-        false
+    if plan.verdict.budget_exceeded {
+        s.report_budget(plan.verdict.budget_work, plan.verdict.budget_all_blocks);
     }
+    if plan.verdict.pruned_all || plan.verdict.budget_exceeded {
+        out.pruned_all = plan.verdict.pruned_all;
+        out.borrowed = borrow;
+        if plan.verdict.budget_exceeded {
+            s.set_budget_exceeded(true);
+        }
+        return true;
+    }
+    false
 }
 
 fn dispatch_planned_blocks<'a>(

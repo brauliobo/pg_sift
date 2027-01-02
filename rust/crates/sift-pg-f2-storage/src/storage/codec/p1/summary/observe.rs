@@ -174,53 +174,58 @@ pub(crate) fn sift_r3_p1_summary_serialize(sum: &CP1WorkerSummary) -> Vec<u8> {
     buf.extend_from_slice(&P1_SUM_MAGIC.to_ne_bytes());
     buf.extend_from_slice(&(sum.ncols as u32).to_ne_bytes());
     buf.extend_from_slice(&sum.total_rows.to_ne_bytes());
-    for cs in unsafe { opt_slice(sum.cols, sum.ncols.max(0) as usize) } {
-        let flags = [
-            cs.kind,
-            u8::from(cs.dict_overflow),
-            u8::from(cs.has_exc),
-            u8::from(cs.any_key_present),
-            u8::from(cs.any_key_absent),
-            u8::from(cs.has_int_range),
-            u8::from(cs.int_overflow),
-            if cs.int_overflow { 0 } else { cs.int_ndist },
-        ];
-        buf.extend_from_slice(&flags);
-        buf.extend_from_slice(&cs.int_min.to_ne_bytes());
-        buf.extend_from_slice(&cs.int_max.to_ne_bytes());
-        if !cs.int_overflow && cs.int_ndist > 0 {
-            buf.extend_from_slice(unsafe { opt_slice(cs.int_seen.as_ptr().cast::<u8>(), (cs.int_ndist as usize) * 8) });
-        }
-        buf.extend_from_slice(&cs.non_null_count.to_ne_bytes());
-        buf.extend_from_slice(&cs.total_str_bytes.to_ne_bytes());
-        buf.extend_from_slice(unsafe { opt_slice(cs.distinct_est_hll.as_ptr().cast::<u8>(), 64 * 8) });
-        let dn = if cs.dict_overflow { 0 } else { cs.dict_n };
-        let dbytes = if cs.dict_overflow { 0 } else { cs.dict_bytes.len as u32 };
-        buf.extend_from_slice(&dn.to_ne_bytes());
-        buf.extend_from_slice(&dbytes.to_ne_bytes());
-        if !cs.dict_overflow && cs.dict_n > 0 {
-            buf.extend_from_slice(unsafe { opt_slice(cs.dict_off.cast::<u8>(), (cs.dict_n as usize) * 4) });
-            buf.extend_from_slice(unsafe { opt_slice(cs.dict_len.cast::<u8>(), (cs.dict_n as usize) * 4) });
-            buf.extend_from_slice(unsafe { opt_slice(cs.dict_freq.cast::<u8>(), (cs.dict_n as usize) * 8) });
-            if cs.dict_bytes.len > 0 {
-                buf.extend_from_slice(unsafe {
-                    opt_slice(cs.dict_bytes.data.cast::<u8>(), cs.dict_bytes.len as usize)
-                });
-            }
-        }
-        buf.extend_from_slice(&cs.nsamples.to_ne_bytes());
-        if cs.kind == (SIFT_CELL_STR as u8) && cs.nsamples > 0 {
-            for (i, &sl) in unsafe { opt_slice(cs.str_samp_len, cs.nsamples as usize) }.iter().enumerate() {
-                let tg = unsafe { *cs.str_samp_tag.add(i) };
-                buf.extend_from_slice(&sl.to_ne_bytes());
-                buf.extend_from_slice(&[tg]);
-                if sl > 0 {
-                    let sp = unsafe { *cs.str_samp.add(i) };
-                    buf.extend_from_slice(unsafe { opt_slice(sp.cast::<u8>(), sl as usize) });
+    // SAFETY: `sum.cols` holds `sum.ncols` initialized column summaries and each summary owns its dict/sample buffers.
+    unsafe {
+        for cs in opt_slice(sum.cols, sum.ncols.max(0) as usize) {
+            let flags = [
+                cs.kind,
+                u8::from(cs.dict_overflow),
+                u8::from(cs.has_exc),
+                u8::from(cs.any_key_present),
+                u8::from(cs.any_key_absent),
+                u8::from(cs.has_int_range),
+                u8::from(cs.int_overflow),
+                if cs.int_overflow { 0 } else { cs.int_ndist },
+            ];
+            buf.extend_from_slice(&flags);
+            buf.extend_from_slice(&cs.int_min.to_ne_bytes());
+            buf.extend_from_slice(&cs.int_max.to_ne_bytes());
+            if !cs.int_overflow && cs.int_ndist > 0 {
+                for &v in &cs.int_seen[..cs.int_ndist as usize] {
+                    buf.extend_from_slice(&v.to_ne_bytes());
                 }
             }
-        } else if cs.kind == (SIFT_CELL_F8 as u8) && cs.nsamples > 0 {
-            buf.extend_from_slice(unsafe { opt_slice(cs.f8_samp.cast::<u8>(), (cs.nsamples as usize) * 8) });
+            buf.extend_from_slice(&cs.non_null_count.to_ne_bytes());
+            buf.extend_from_slice(&cs.total_str_bytes.to_ne_bytes());
+            for &w in &cs.distinct_est_hll {
+                buf.extend_from_slice(&w.to_ne_bytes());
+            }
+            let dn = if cs.dict_overflow { 0 } else { cs.dict_n };
+            let dbytes = if cs.dict_overflow { 0 } else { cs.dict_bytes.len as u32 };
+            buf.extend_from_slice(&dn.to_ne_bytes());
+            buf.extend_from_slice(&dbytes.to_ne_bytes());
+            if !cs.dict_overflow && cs.dict_n > 0 {
+                buf.extend_from_slice(opt_slice(cs.dict_off.cast::<u8>(), (cs.dict_n as usize) * 4));
+                buf.extend_from_slice(opt_slice(cs.dict_len.cast::<u8>(), (cs.dict_n as usize) * 4));
+                buf.extend_from_slice(opt_slice(cs.dict_freq.cast::<u8>(), (cs.dict_n as usize) * 8));
+                if cs.dict_bytes.len > 0 {
+                    buf.extend_from_slice(opt_slice(cs.dict_bytes.data.cast::<u8>(), cs.dict_bytes.len as usize));
+                }
+            }
+            buf.extend_from_slice(&cs.nsamples.to_ne_bytes());
+            if cs.kind == (SIFT_CELL_STR as u8) && cs.nsamples > 0 {
+                for (i, &sl) in opt_slice(cs.str_samp_len, cs.nsamples as usize).iter().enumerate() {
+                    let tg = *cs.str_samp_tag.add(i);
+                    buf.extend_from_slice(&sl.to_ne_bytes());
+                    buf.extend_from_slice(&[tg]);
+                    if sl > 0 {
+                        let sp = *cs.str_samp.add(i);
+                        buf.extend_from_slice(opt_slice(sp.cast::<u8>(), sl as usize));
+                    }
+                }
+            } else if cs.kind == (SIFT_CELL_F8 as u8) && cs.nsamples > 0 {
+                buf.extend_from_slice(opt_slice(cs.f8_samp.cast::<u8>(), (cs.nsamples as usize) * 8));
+            }
         }
     }
     buf

@@ -31,111 +31,125 @@ const SIFT_CODEC_FSST_ADOPT_PCT: u64 = 85;
 const SIFT_CODEC_ZSTD_MIN_BYTES: u64 = 32768;
 const SIFT_CODEC_ZSTD_PROBE: usize = 16384;
 const SIFT_CODEC_ZSTD_ADOPT_PCT: u64 = 94;
-struct StrSample {
-    p: Vec<*const c_char>,
-    len: Vec<u32>,
+struct StrCol<'a> {
+    isnull: Option<&'a [bool]>,
+    s: &'a [*const c_char],
+    slen: &'a [u32],
+}
+impl<'a> StrCol<'a> {
+    fn new(col: &'a CColIn, n: usize) -> Self {
+        // SAFETY: `col` holds `n` rows of string pointers, lengths, and optional null flags.
+        unsafe {
+            Self {
+                isnull: (!col.isnull.is_null()).then(|| sift_pg_base::guard::opt_slice(col.isnull, n)),
+                s: sift_pg_base::guard::opt_slice(col.s, n),
+                slen: sift_pg_base::guard::opt_slice(col.slen, n),
+            }
+        }
+    }
+    #[inline]
+    fn is_nonnull(&self, i: usize) -> bool {
+        self.isnull.is_none_or(|nu| !nu[i])
+    }
+    #[inline]
+    fn bytes(&self, i: usize, cap: u32) -> &'a [u8] {
+        let len = self.slen[i].min(cap) as usize;
+        // SAFETY: `self.s[i]` points to at least `self.slen[i]` readable bytes.
+        unsafe { sift_pg_base::guard::opt_slice(self.s[i].cast::<u8>(), len) }
+    }
+}
+struct StrSample<'a> {
+    slices: Vec<&'a [u8]>,
     bytes: u64,
     total_nn: u64,
     total_bytes: u64,
 }
-#[inline]
-fn sampled(col: &CColIn, i: usize, cap: u32) -> u32 {
-    unsafe { *col.slen.add(i) }.min(cap)
-}
-fn take_sample(col: &CColIn, n: usize) -> StrSample {
-    unsafe {
-        let mut total_nn = 0u64;
-        let mut total_bytes = 0u64;
-        for i in 0..n {
-            if col.isnull.is_null() || !*col.isnull.add(i) {
-                total_nn += 1;
-                total_bytes += (*col.slen.add(i)) as u64;
-            }
+fn take_sample<'a>(col: &StrCol<'a>) -> StrSample<'a> {
+    let mut total_nn = 0u64;
+    let mut total_bytes = 0u64;
+    for i in 0..col.slen.len() {
+        if col.is_nonnull(i) {
+            total_nn += 1;
+            total_bytes += u64::from(col.slen[i]);
         }
-        let stride = (total_nn / SIFT_CODEC_SAMPLE_STRS as u64).max(1);
-        let cap = (total_nn as usize).min(SIFT_CODEC_SAMPLE_STRS);
-        let mut sm = StrSample::new(cap, total_nn, total_bytes);
-        let mut seen = 0u64;
-        for i in 0..n {
-            if sm.full() {
-                break;
-            }
-            if col.isnull.is_null() || !*col.isnull.add(i) {
-                let s = seen;
-                seen += 1;
-                if !s.is_multiple_of(stride) {
-                    continue;
-                }
-                sm.push(col, i);
-            }
-        }
-        sm
     }
-}
-impl StrSample {
-    fn new(cap: usize, total_nn: u64, total_bytes: u64) -> Self {
-        Self { p: Vec::with_capacity(cap), len: Vec::with_capacity(cap), bytes: 0, total_nn, total_bytes }
-    }
-    fn push(&mut self, col: &CColIn, i: usize) {
-        let sl = sampled(col, i, SIFT_CODEC_SAMPLE_BYTES as u32);
-        self.p.push(unsafe { *col.s.add(i) });
-        self.len.push(sl);
-        self.bytes += sl as u64;
-    }
-    fn full(&self) -> bool {
-        self.p.len() >= SIFT_CODEC_SAMPLE_STRS || self.bytes >= SIFT_CODEC_SAMPLE_BYTES
-    }
-}
-fn take_run(col: &CColIn, n: usize) -> StrSample {
-    let cap = n.min(SIFT_CODEC_SAMPLE_STRS);
-    let mut sm = StrSample::new(cap, 0, 0);
-    for i in 0..n {
+    let stride = (total_nn / SIFT_CODEC_SAMPLE_STRS as u64).max(1);
+    let cap = (total_nn as usize).min(SIFT_CODEC_SAMPLE_STRS);
+    let mut sm = StrSample::new(cap, total_nn, total_bytes);
+    let mut seen = 0u64;
+    for i in 0..col.slen.len() {
         if sm.full() {
             break;
         }
-        if col.isnull.is_null() || !unsafe { *col.isnull.add(i) } {
+        if col.is_nonnull(i) {
+            let s = seen;
+            seen += 1;
+            if !s.is_multiple_of(stride) {
+                continue;
+            }
             sm.push(col, i);
         }
     }
     sm
 }
-fn coded_bytes(t: &crate::codec::SiftFsst, sm: &StrSample) -> u64 {
-    let longest = sm.len.iter().copied().max().unwrap_or(0) as usize;
+impl<'a> StrSample<'a> {
+    fn new(cap: usize, total_nn: u64, total_bytes: u64) -> Self {
+        Self { slices: Vec::with_capacity(cap), bytes: 0, total_nn, total_bytes }
+    }
+    fn push(&mut self, col: &StrCol<'a>, i: usize) {
+        let sl = col.bytes(i, SIFT_CODEC_SAMPLE_BYTES as u32);
+        self.slices.push(sl);
+        self.bytes += sl.len() as u64;
+    }
+    fn full(&self) -> bool {
+        self.slices.len() >= SIFT_CODEC_SAMPLE_STRS || self.bytes >= SIFT_CODEC_SAMPLE_BYTES
+    }
+}
+fn take_run<'a>(col: &StrCol<'a>) -> StrSample<'a> {
+    let cap = col.slen.len().min(SIFT_CODEC_SAMPLE_STRS);
+    let mut sm = StrSample::new(cap, 0, 0);
+    for i in 0..col.slen.len() {
+        if sm.full() {
+            break;
+        }
+        if col.is_nonnull(i) {
+            sm.push(col, i);
+        }
+    }
+    sm
+}
+fn coded_bytes(t: &crate::codec::SiftFsst, sm: &StrSample<'_>) -> u64 {
+    let longest = sm.slices.iter().map(|s| s.len()).max().unwrap_or(0);
     let mut buf = vec![0u8; 2 * longest + 1];
     let mut coded = 0u64;
-    for (&sp, &sl) in sm.p.iter().zip(sm.len.iter()) {
-        coded += unsafe { sift_fsst_encode(t, sp, sl, buf.as_mut_ptr()) } as u64;
+    for &sl in &sm.slices {
+        coded += unsafe { sift_fsst_encode(t, sl.as_ptr().cast(), sl.len() as u32, buf.as_mut_ptr()) } as u64;
     }
     coded
 }
-fn block_bytes(sm: &StrSample, tier: c_int, alg: c_int) -> u64 {
-    unsafe {
-        let mut raw = Vec::with_capacity((sm.bytes as usize).max(1));
-        for (&sp, &sl) in sm.p.iter().zip(sm.len.iter()) {
-            if sl > 0 {
-                let slc = sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl as usize);
-                raw.extend_from_slice(slc);
-            }
-        }
-        let algs = [
-            if alg > 0 { alg } else { i32::from(SIFT_CC_ALG_ZSTD) },
-            if alg == 0 && tier != SIFT_TIER_COLD_L2 { i32::from(SIFT_CC_ALG_LZ4) } else { 0 },
-        ];
-        let mut best = 0usize;
-        if alg >= 0 {
-            for &a in &algs {
-                if a > 0 && colz::available(a as u8) {
-                    let cap = colz::bound(a as u8, raw.len());
-                    let mut out = vec![0u8; cap.max(1)];
-                    let z = host_colz_compress(a, 0, &raw, &mut out);
-                    if z > 0 && (best == 0 || z < best) {
-                        best = z;
-                    }
+fn block_bytes(sm: &StrSample<'_>, tier: c_int, alg: c_int) -> u64 {
+    let mut raw = Vec::with_capacity((sm.bytes as usize).max(1));
+    for &sl in &sm.slices {
+        raw.extend_from_slice(sl);
+    }
+    let algs = [
+        if alg > 0 { alg } else { i32::from(SIFT_CC_ALG_ZSTD) },
+        if alg == 0 && tier != SIFT_TIER_COLD_L2 { i32::from(SIFT_CC_ALG_LZ4) } else { 0 },
+    ];
+    let mut best = 0usize;
+    if alg >= 0 {
+        for &a in &algs {
+            if a > 0 && colz::available(a as u8) {
+                let cap = colz::bound(a as u8, raw.len());
+                let mut out = vec![0u8; cap.max(1)];
+                let z = host_colz_compress(a, 0, &raw, &mut out);
+                if z > 0 && (best == 0 || z < best) {
+                    best = z;
                 }
             }
         }
-        if best > 0 { best as u64 } else { sm.bytes }
     }
+    if best > 0 { best as u64 } else { sm.bytes }
 }
 fn adopted(dicts: &[CPartDict], col: c_int, kind: c_int) -> Option<&CPartDict> {
     dicts.iter().find(|d| i32::from(d.col) == col && i32::from(d.kind) == kind)
@@ -146,9 +160,8 @@ fn fsst_run_ok(coded: u64, block: u64, tier: c_int) -> bool {
 }
 fn fsst_for<'a>(
     cx: &'a sift_abi::HostMemCtx,
-    col: &CColIn,
-    n: usize,
-    sm: &StrSample,
+    col: &StrCol<'_>,
+    sm: &StrSample<'_>,
     tier: c_int,
     alg: c_int,
     adopt: Option<&CPartDict>,
@@ -166,47 +179,38 @@ fn fsst_for<'a>(
                 return Ok(Some((t, est)));
             }
         }
-        let samples: Vec<_> =
-            sm.p.iter().zip(&sm.len).map(|(&p, &n)| sift_pg_base::guard::opt_slice(p.cast(), n as usize)).collect();
-        train_fsst(&mut t, &samples);
+        train_fsst(&mut t, &sm.slices);
         let coded = coded_bytes(&t, sm);
         sift_pg_base::host_result!(sift_r3_fsst_put_table_try(table, ptr::from_ref(&*t).cast()))?;
         let est = (table.len as u64) + sm.total_bytes * coded / sm.bytes.max(1);
         if coded * 100 > sm.bytes * SIFT_CODEC_FSST_MAX_PCT || est >= sm.total_bytes * 88 / 100 {
             return Ok(None);
         }
-        let run = take_run(col, n);
+        let run = take_run(col);
         let pays = fsst_run_ok(coded_bytes(&t, &run), block_bytes(&run, tier, alg), tier);
         if pays { Ok(Some((t, est))) } else { Ok(None) }
     }
 }
-fn zstd_probe(col: &CColIn, n: usize, cdict: &sift_abi::handles::ZstdCDict) -> (u64, u64, u64) {
-    unsafe {
-        let mut buf = Vec::with_capacity(SIFT_CODEC_ZSTD_PROBE);
-        for i in 0..n {
-            if buf.len() >= SIFT_CODEC_ZSTD_PROBE {
-                break;
-            }
-            if col.isnull.is_null() || !*col.isnull.add(i) {
-                let sl = sampled(col, i, SIFT_CODEC_ZSTD_PROBE as u32) as usize;
-                if sl > 0 {
-                    let sp = *col.s.add(i);
-                    buf.extend_from_slice(sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl));
-                }
-            }
+fn zstd_probe(col: &StrCol<'_>, cdict: &sift_abi::handles::ZstdCDict) -> (u64, u64, u64) {
+    let mut buf = Vec::with_capacity(SIFT_CODEC_ZSTD_PROBE);
+    for i in 0..col.slen.len() {
+        if buf.len() >= SIFT_CODEC_ZSTD_PROBE {
+            break;
         }
-        let cap = colz::bound(SIFT_CC_ALG_ZSTD, buf.len());
-        let mut out = vec![0u8; cap.max(1)];
-        let with_dict = sift_r3_p1_zstd_compress_zdict(cdict, &buf, &mut out[..cap]) as u64;
-        let plain = host_colz_compress(i32::from(SIFT_CC_ALG_ZSTD), SIFT_ZSTD_L2_LEVEL, &buf, &mut out) as u64;
-        (with_dict, plain, buf.len() as u64)
+        if col.is_nonnull(i) {
+            buf.extend_from_slice(col.bytes(i, SIFT_CODEC_ZSTD_PROBE as u32));
+        }
     }
+    let cap = colz::bound(SIFT_CC_ALG_ZSTD, buf.len());
+    let mut out = vec![0u8; cap.max(1)];
+    let with_dict = sift_r3_p1_zstd_compress_zdict(cdict, &buf, &mut out[..cap]) as u64;
+    let plain = host_colz_compress(i32::from(SIFT_CC_ALG_ZSTD), SIFT_ZSTD_L2_LEVEL, &buf, &mut out) as u64;
+    (with_dict, plain, buf.len() as u64)
 }
 fn zstd_for<'a>(
     cx: &'a sift_abi::HostMemCtx,
-    col: &CColIn,
-    n: usize,
-    sm: &StrSample,
+    col: &StrCol<'_>,
+    sm: &StrSample<'_>,
     fsst_est: u64,
     adopt: Option<&CPartDict>,
 ) -> Result<Option<(&'a sift_abi::handles::ZstdCDict, &'a mut [u8])>, SiftError> {
@@ -231,18 +235,17 @@ fn zstd_for<'a>(
             let mut sizes = Vec::with_capacity(SIFT_CODEC_SAMPLE_STRS);
             let stride = (sm.total_nn / SIFT_CODEC_SAMPLE_STRS as u64).max(1);
             let mut seen = 0u64;
-            for i in 0..n {
+            for i in 0..col.slen.len() {
                 if sizes.len() >= SIFT_CODEC_SAMPLE_STRS || buf.len() >= SIFT_ZSTD_DICT_SAMPLE_CAP {
                     break;
                 }
-                if (col.isnull.is_null() || !*col.isnull.add(i)) && *col.slen.add(i) > 0 {
+                if col.is_nonnull(i) && col.slen[i] > 0 {
                     let s = seen;
                     seen += 1;
                     if s.is_multiple_of(stride) {
-                        let take = sampled(col, i, SIFT_ZSTD_DICT_SAMPLE_CAP as u32) as usize;
-                        let sp = *col.s.add(i);
-                        buf.extend_from_slice(sift_pg_base::guard::opt_slice(sp.cast::<u8>(), take));
-                        sizes.push(take);
+                        let sl = col.bytes(i, SIFT_ZSTD_DICT_SAMPLE_CAP as u32);
+                        buf.extend_from_slice(sl);
+                        sizes.push(sl.len());
                     }
                 }
             }
@@ -259,7 +262,7 @@ fn zstd_for<'a>(
         let Some(dictionary) = cdict.as_ref() else {
             return Ok(None);
         };
-        let (with_dict, plain, probe_raw) = zstd_probe(col, n, dictionary);
+        let (with_dict, plain, probe_raw) = zstd_probe(col, dictionary);
         let est_dict = (zlen as u64) + sm.total_bytes * with_dict / probe_raw.max(1);
         let est_plain = sm.total_bytes * plain / probe_raw.max(1);
         let keep = with_dict > 0
@@ -323,7 +326,8 @@ pub(crate) fn sift_r3_part_codecs_train<'a>(
             {
                 continue;
             }
-            let sm = take_sample(col, n);
+            let str_col = StrCol::new(col, n);
+            let sm = take_sample(&str_col);
             if (ng < 2 && sm.total_bytes < SIFT_CODEC_SMALL_BYTES)
                 || sm.total_bytes < SIFT_CODEC_MIN_BYTES
                 || sm.total_nn < SIFT_CODEC_MIN_STRS
@@ -335,8 +339,7 @@ pub(crate) fn sift_r3_part_codecs_train<'a>(
             let fsst = if sm.total_bytes < SIFT_CODEC_FSST_AVG_MAX * sm.total_nn {
                 fsst_for(
                     &*cx,
-                    col,
-                    n,
+                    &str_col,
                     &sm,
                     tier,
                     rows.compress_alg,
@@ -364,7 +367,7 @@ pub(crate) fn sift_r3_part_codecs_train<'a>(
                 && sm.total_bytes >= SIFT_CODEC_ZSTD_MIN_BYTES
             {
                 if let Some((cdict, raw)) =
-                    zstd_for(&*cx, col, n, &sm, fsst_est, adopted(adopt, c as i32, SIFT_DICT_KIND_ZSTD as i32))?
+                    zstd_for(&*cx, &str_col, &sm, fsst_est, adopted(adopt, c as i32, SIFT_DICT_KIND_ZSTD as i32))?
                 {
                     *pc.fsst.add(c) = ptr::null_mut();
                     *pc.cdict.add(c) = ptr::from_ref(cdict).cast_mut();
