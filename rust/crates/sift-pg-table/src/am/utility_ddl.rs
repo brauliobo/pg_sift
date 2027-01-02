@@ -86,14 +86,10 @@ fn alter_index_options(
                 Some("Create a new derived index with the desired definition."),
             ));
         }
-        alter_derived_tree(
-            locked_oid,
-            stmt,
-            unsafe { PgListRef::from_raw(sc.opts_list.cast()) },
-            sc.rebind,
-            sc.tuning,
-        )?;
-        unsafe { (*stmt.as_ptr().cast::<sift_pg_sys::pg::AlterTableStmt>()).cmds = sc.rem_list.cast() };
+        unsafe {
+            alter_derived_tree(locked_oid, stmt, PgListRef::from_raw(sc.opts_list.cast()), sc.rebind, sc.tuning)?;
+            (*stmt.as_ptr().cast::<sift_pg_sys::pg::AlterTableStmt>()).cmds = sc.rem_list.cast();
+        }
         return Ok(());
     }
     if before {

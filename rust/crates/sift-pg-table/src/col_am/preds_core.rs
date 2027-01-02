@@ -251,8 +251,8 @@ pub fn numeric_preds_impl(
 ) -> Result<bool, sift_host::SiftError> {
     let st_num = key.sk_strategy;
     let typmod_held = key.att_typmod >= 0;
-    if (key.sk_flags as u32 & SK_SEARCHARRAY) != 0 {
-        unsafe {
+    unsafe {
+        if (key.sk_flags as u32 & SK_SEARCHARRAY) != 0 {
             if st_num != BT_EQ_STRATEGY {
                 key_any(p, k);
                 return Ok(true);
@@ -290,25 +290,26 @@ pub fn numeric_preds_impl(
             p.vals = vals.cast_const();
             return Ok(true);
         }
-    }
-    let Some((down, up)) = numeric_round_bounds(c_int::from(def.scale), key.sk_argument)? else {
-        key_any(p, k);
-        return Ok(true);
-    };
-    if st_num == BT_EQ_STRATEGY && down != up {
-        if typmod_held {
-            return Ok(false);
+        let Some((down, up)) = numeric_round_bounds(c_int::from(def.scale), key.sk_argument)? else {
+            key_any(p, k);
+            return Ok(true);
+        };
+        if st_num == BT_EQ_STRATEGY && down != up {
+            if typmod_held {
+                return Ok(false);
+            }
+            key_any(p, k);
+            return Ok(true);
         }
-        key_any(p, k);
-        return Ok(true);
+        let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), false)?.cast::<SiftColValue>();
+        let mut cv = empty_col_value();
+        cv.v.i =
+            if st_num == BT_GT_STRATEGY || st_num == BT_LE_STRATEGY || st_num == BT_EQ_STRATEGY { down } else { up };
+        *v = cv;
+        p.op = strategy_op(st_num);
+        p.nvals = 1;
+        p.vals = v.cast_const();
     }
-    let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), false)?.cast::<SiftColValue>();
-    let mut cv = empty_col_value();
-    cv.v.i = if st_num == BT_GT_STRATEGY || st_num == BT_LE_STRATEGY || st_num == BT_EQ_STRATEGY { down } else { up };
-    unsafe { *v = cv };
-    p.op = strategy_op(st_num);
-    p.nvals = 1;
-    p.vals = v.cast_const();
     Ok(true)
 }
 pub fn leaf_decides(def: &SiftColDef, base: u32, collid: u32) -> Result<bool, sift_host::SiftError> {

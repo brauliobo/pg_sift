@@ -22,25 +22,26 @@ unsafe extern "C" {
     fn sift_epq_init();
 }
 pub fn sift_rs_tbl_f2_options_unapplied(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
-    let store = unsafe { &*crate::host::store_open_impl(rel)?.as_ptr() };
-    Ok((store.nkey > 0 && ops_has_unkeyed_part(rel))
-        || (!store.paths.is_null() && !unsafe { crate::leaf::aux::pth_ready_try(rel, store)? }))
+    unsafe {
+        let store = &*crate::host::store_open_impl(rel)?.as_ptr();
+        Ok((store.nkey > 0 && ops_has_unkeyed_part(rel))
+            || (!store.paths.is_null() && !crate::leaf::aux::pth_ready_try(rel, store)?))
+    }
 }
 pub fn sift_rs_tbl_f2_key_leaf(store: &CSiftF2Store, att: c_int, key: &[u8]) -> c_int {
     if att < 1 || att > store.natts || store.path_first.is_null() {
         return -1;
     }
-    let first = unsafe { *store.path_first.add(att as usize) };
-    if first < 0 {
-        return -1;
-    }
-    for leaf in first..store.ncols {
-        if i32::from(unsafe { *store.leaf_attno.add(leaf as usize) }) != att {
-            break;
+    unsafe {
+        let first = *store.path_first.add(att as usize);
+        if first < 0 {
+            return -1;
         }
-        let mut data = core::ptr::null();
-        let mut len = 0;
-        unsafe {
+        for leaf in first..store.ncols {
+            if i32::from(*store.leaf_attno.add(leaf as usize)) != att {
+                break;
+            }
+            let (mut data, mut len) = (core::ptr::null(), 0);
             if crate::host::sift_f2_def_top_key(store.path_def.add(leaf as usize).cast(), &mut data, &mut len)
                 && sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize) == key
             {

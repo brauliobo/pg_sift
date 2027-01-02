@@ -128,8 +128,12 @@ fn lock_build_heap_impl(stmt: &ColIndexStmt<'_>) -> Result<(), sift_host::SiftEr
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_prepare_connect(parse: *mut c_void) -> Result<(), sift_host::SiftError> {
-    if let Some(stmt) = unsafe { ColIndexStmt::ordinary(parse.cast::<sift_abi::PgNode>().as_ref()) } {
+pub fn sift_rs_col_prepare_connect(
+    parse: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+) -> Result<(), sift_host::SiftError> {
+    if let Some(stmt) =
+        unsafe { ColIndexStmt::ordinary(parse.and_then(|p| p.as_ptr().cast::<sift_abi::PgNode>().as_ref())) }
+    {
         prepare_connect_impl(&stmt)?;
     }
     Ok(())

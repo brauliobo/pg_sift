@@ -65,36 +65,33 @@ impl ForeignRuns {
     fn push(&mut self, run: ForeignRun, host: Option<CForeignHostOps>) -> bool {
         let mut grew = false;
         match self {
-            Self::Pg { ptr, len, cap } => {
+            Self::Pg { ptr, len, cap } => unsafe {
                 if *len == *cap {
                     let Some(ops) = host else {
                         return false;
                     };
                     let new_cap = (*cap * 2).max(INITIAL_RUN_CAP);
                     let need = new_cap * size_of::<ForeignRun>();
-                    let new_ptr = unsafe {
-                        let Some(cx) = (ops.shared_cx)().map(|cx| cx.as_ptr()) else {
-                            return false;
-                        };
-                        let p = host_alloc(cx, need, align_of::<ForeignRun>(), false).cast::<ForeignRun>();
-                        if p.is_null() {
-                            return false;
-                        }
-                        if !ptr.is_null() {
-                            if *len > 0 {
-                                sift_pg_base::guard::copy_opt(*ptr, p, *len);
-                            }
-                            host_free(*ptr);
-                        }
-                        p
+                    let Some(cx) = (ops.shared_cx)().map(|cx| cx.as_ptr()) else {
+                        return false;
                     };
-                    *ptr = new_ptr;
+                    let p = host_alloc(cx, need, align_of::<ForeignRun>(), false).cast::<ForeignRun>();
+                    if p.is_null() {
+                        return false;
+                    }
+                    if !ptr.is_null() {
+                        if *len > 0 {
+                            sift_pg_base::guard::copy_opt(*ptr, p, *len);
+                        }
+                        host_free(*ptr);
+                    }
+                    *ptr = p;
                     *cap = new_cap;
                     grew = true;
                 }
-                unsafe { ptr::write((*ptr).add(*len), run) };
+                ptr::write((*ptr).add(*len), run);
                 *len += 1;
-            }
+            },
             Self::Rust(v) => v.push(run),
         }
         grew
@@ -378,22 +375,24 @@ pub fn sift_rs_foreign_keep(h: &CSiftColDeltaEntryHdr) {
         }
         log.runs.needs_grow_bytes()
     });
-    if let (Some(need), Some(ops)) = (room_need, host) {
-        let _ = unsafe { (ops.cache_room)(need) };
-    }
-    let grew = FOREIGN.with(|cell| {
-        let mut fc = cell.borrow_mut();
-        if let Some(k) = fc.active
-            && let Some(log) = fc.logs.get_mut(&k)
-        {
-            let seq = log.seq;
-            log.seq = log.seq.wrapping_add(1);
-            return log.keep(hdr, seq, host);
+    unsafe {
+        if let (Some(need), Some(ops)) = (room_need, host) {
+            let _ = (ops.cache_room)(need);
         }
-        false
-    });
-    if grew && let Some(ops) = host {
-        unsafe { (ops.resync_cx)() };
+        let grew = FOREIGN.with(|cell| {
+            let mut fc = cell.borrow_mut();
+            if let Some(k) = fc.active
+                && let Some(log) = fc.logs.get_mut(&k)
+            {
+                let seq = log.seq;
+                log.seq = log.seq.wrapping_add(1);
+                return log.keep(hdr, seq, host);
+            }
+            false
+        });
+        if grew && let Some(ops) = host {
+            (ops.resync_cx)();
+        }
     }
 }
 pub fn sift_rs_foreign_finish(

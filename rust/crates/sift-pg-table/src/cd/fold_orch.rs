@@ -167,13 +167,10 @@ pub fn trail_open_anchor(t: &mut Trail, rel: &HostRel, pid: u64, a: CSiftColDelt
         t.finish(rel.as_ptr(), pid, a, pre, dir.why, (dir.entries, dir.dir_blks, dir.ndir))
     }
 }
-pub unsafe fn trail_open(t: &mut Trail, rel: &HostRel, entry: *const c_void, pre: Option<&Trail>) -> bool {
+pub fn trail_open(t: &mut Trail, rel: &HostRel, e: &crate::types::CSiftPartitionEntry, pre: Option<&Trail>) -> bool {
     *t = Trail::default();
     unsafe {
-        let e = &*entry.cast::<crate::types::CSiftPartitionEntry>();
-        let Some((a, dir)) =
-            crate::common::tbl_pg_val(rel.as_ptr(), || sift_col_delta_safe_cddir_open(&*rel.as_ptr(), e))
-        else {
+        let Some((a, dir)) = crate::common::tbl_pg_val(rel.as_ptr(), || sift_col_delta_safe_cddir_open(rel, e)) else {
             return false;
         };
         a.delta_head_blkno != u32::MAX
@@ -244,7 +241,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
             sift_pg_base::pg::mcxt::register_owned_wrap(sift_r3_mcxt_current(), f_ptr.cast(), fold_state_drop)
                 .map(|_| ())
         });
-        if trail_open(&mut (*f_ptr).trail, &*rel, e, None) {
+        if trail_open(&mut (*f_ptr).trail, &*rel, &*e.cast(), None) {
             let live = sift_col_delta_sorted_gens(
                 crate::guard::opt_slice(parts.cast::<sift_pg_base::abi::CSiftPartDesc>(), np.max(0) as usize)
                     .iter()

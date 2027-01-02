@@ -62,14 +62,12 @@ impl CarryChain {
         rm: Option<&mut super::fold_store::PgFoldStore>,
     ) {
         let o = &mut self.output;
-        if src.npages > 0 {
-            o.disk.gen_next =
-                unsafe { sift_pg_base::pg::externs::sift_manifest_new_gen(o.disk.rel, src.npages as u32) };
-            o.disk.gen_left = src.npages as u32;
-        }
-        o.next = next.value;
-
         unsafe {
+            if src.npages > 0 {
+                o.disk.gen_next = sift_pg_base::pg::externs::sift_manifest_new_gen(o.disk.rel, src.npages as u32);
+                o.disk.gen_left = src.npages as u32;
+            }
+            o.next = next.value;
             crate::common::tbl_pg_void(ptr::null_mut(), || {
                 let carry = self
                     .carry

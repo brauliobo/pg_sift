@@ -17,8 +17,10 @@ impl TrailHost for PgTrailHost<'_> {
         crate::pg::check_interrupts()
     }
     fn read_and_check_page(&mut self, blk: u32, dst: &mut [u8]) -> Result<Option<&'static CStr>, SiftError> {
-        let why = unsafe { self.0.read_page(false, blk, dst) }?.map_or(ptr::null(), CStr::as_ptr);
-        Ok(unsafe { crate::common::finish_page_check(dst, why) })
+        unsafe {
+            let why = self.0.read_page(false, blk, dst)?.map_or(ptr::null(), CStr::as_ptr);
+            Ok(crate::common::finish_page_check(dst, why))
+        }
     }
     fn check_link(&self, page: &[u8], depth: i32, prev_blk: u32) -> Option<&'static CStr> {
         unsafe {

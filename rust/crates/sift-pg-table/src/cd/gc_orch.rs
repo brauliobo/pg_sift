@@ -66,7 +66,7 @@ impl GcPassHost for GcHostCtx<'_> {
     fn open_trail(&mut self) -> Result<bool, sift_host::SiftError> {
         unsafe {
             self.e = crate::cd::io::sift_rs_col_delta_fresh_entry(&*self.rel, self.pid, self.klo)?;
-            Ok(trail_open(&mut self.t, &*self.rel, ptr::from_ref(&self.e).cast(), None))
+            Ok(trail_open(&mut self.t, &*self.rel, &self.e, None))
         }
     }
     fn close_trail(&mut self) {
@@ -221,7 +221,7 @@ pub unsafe fn sift_rs_col_delta_oldest(
 ) -> Result<Option<u64>, sift_host::SiftError> {
     unsafe {
         let mut t = Trail::default();
-        if !trail_open(&mut t, rel, entry, None) {
+        if !trail_open(&mut t, rel, &*entry.cast(), None) {
             return Ok(Some(0));
         }
         let info = &t.rs;
@@ -286,7 +286,7 @@ pub unsafe fn sift_tbl_cd_test_classify_entry(
 ) -> Result<i64, sift_host::SiftError> {
     unsafe {
         let mut t = crate::cd::fold_orch::Trail::default();
-        if !trail_open(&mut t, rel, e, None) {
+        if !trail_open(&mut t, rel, &*e.cast(), None) {
             return Ok(0);
         }
         let result = sift_pg_cd_test_classify_bytes(&*rel.as_ptr(), &*e.cast(), hz.value, &mut t);
@@ -312,7 +312,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
             f.pre_entry.cast::<crate::types::CSiftPartitionEntry>().write(entry);
             Ok(())
         });
-        if !trail_open(&mut f.pre, sift_pg_base::pg::held(f.rel), f.pre_entry, None) {
+        if !trail_open(&mut f.pre, sift_pg_base::pg::held(f.rel), &*f.pre_entry.cast(), None) {
             return;
         }
         let src = CSiftColDeltaPageSource {
@@ -367,7 +367,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
         trail_free(&mut f.trail);
         let mut t = crate::cd::fold_orch::Trail::default();
         let pre_ref = if f.out.is_some() { Some(&f.pre) } else { None };
-        if !trail_open(&mut t, sift_pg_base::pg::held(f.rel), e, pre_ref) {
+        if !trail_open(&mut t, sift_pg_base::pg::held(f.rel), &*e.cast(), pre_ref) {
             sift_tbl_cd_fo_finish(fold, false, sift_pg_cd_holdoff());
             return true;
         }

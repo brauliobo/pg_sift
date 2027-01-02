@@ -138,21 +138,20 @@ impl<F: FnMut(u32, &[u8], u32) -> Result<bool, SiftError>> WatchReadHost for PgW
     }
     fn read_indexed_entries(&mut self, start: i32) -> Result<Option<Vec<WatchDirEntry>>, SiftError> {
         let res = sift_rs_cddir_read_dir_chain(self.anchor, self.reader, false)?;
-        if !res.dir_blks.is_null() {
-            unsafe { host_free(res.dir_blks) };
-        }
-        let (ents, why) = (res.entries, res.why);
-        if !why.is_null() || ents.is_null() {
-            if !ents.is_null() {
-                unsafe { host_free(ents) };
+        unsafe {
+            if !res.dir_blks.is_null() {
+                host_free(res.dir_blks);
             }
-            return Ok(None);
-        }
-        let npages = self.anchor.npages as usize;
-        let start_u = (start.max(0) as usize).min(npages);
-        let out: Vec<WatchDirEntry> = unsafe {
-            let slice = opt_slice(ents, npages);
-            slice[start_u..]
+            let (ents, why) = (res.entries, res.why);
+            if !why.is_null() || ents.is_null() {
+                if !ents.is_null() {
+                    host_free(ents);
+                }
+                return Ok(None);
+            }
+            let npages = self.anchor.npages as usize;
+            let start_u = (start.max(0) as usize).min(npages);
+            let out: Vec<WatchDirEntry> = opt_slice(ents, npages)[start_u..]
                 .iter()
                 .map(|e| WatchDirEntry {
                     blkno: e.blkno,
@@ -160,10 +159,10 @@ impl<F: FnMut(u32, &[u8], u32) -> Result<bool, SiftError>> WatchReadHost for PgW
                     attnum_bloom: e.attnum_bloom,
                     wanted: sift_cddir_entry_wanted(e, self.prune),
                 })
-                .collect()
-        };
-        unsafe { host_free(ents) };
-        Ok(Some(out))
+                .collect();
+            host_free(ents);
+            Ok(Some(out))
+        }
     }
 }
 #[derive(Debug)]

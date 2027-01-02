@@ -60,7 +60,11 @@ pub unsafe fn sift_cddir_xlog_append(
     cov_slice: (*const c_void, u32),
 ) {
     unsafe {
-        crate::common::tbl_pg_void(r.cast(), || sift_rs_cddir_xlog_append(r.cast(), bufs, rec, nh, e, cov_slice))
+        crate::common::tbl_pg_void(r.cast(), || {
+            use sift_pg_base::pg::borrow::PgRef;
+            let (e, cov) = (PgRef::from_raw(e.cast_mut().cast()), PgRef::from_raw(cov_slice.0.cast_mut().cast()));
+            sift_rs_cddir_xlog_append(&*r.cast(), bufs, &*rec, nh.as_ref(), e, (cov, cov_slice.1))
+        })
     };
 }
 pub fn sift_col_delta_sorted_gens(parts: impl Iterator<Item = u64>) -> Vec<u64> {

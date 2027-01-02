@@ -25,8 +25,10 @@ pub(super) fn scan_options(
     let scan = crate::f2::pg::config_scan(cfg.as_ptr(), relid, missing_ok)?;
     let result = (|| loop {
         let step = crate::f2::pg::config_next(cfg.as_ptr(), scan)?;
-        let Some(tuple) = (unsafe { PgRef::from_raw(step.tuple) }) else { break Ok(()) };
-        let (name, value) = unsafe { (CStr::from_ptr(step.name), CStr::from_ptr(step.value)) };
+        let (tuple, name, value) = unsafe {
+            let Some(tuple) = PgRef::from_raw(step.tuple) else { break Ok(()) };
+            (tuple, CStr::from_ptr(step.name), CStr::from_ptr(step.value))
+        };
         visit(tuple, name, value)?;
     })();
     result.and(crate::f2::pg::end_scan(scan))
@@ -86,16 +88,18 @@ impl<'a> SlotValues<'a> {
         if attrs.natts as usize != n {
             return Err(SiftError::invariant("slot and load descriptor disagree"));
         }
-        let base = unsafe { sift_pg_base::guard::opt_slice(attrs.values, n) };
-        let nulls = unsafe { sift_pg_base::guard::opt_slice(attrs.nulls, n) };
-        let mut row = Self { base, nulls, flat: None };
-        for (i, (&datum, &null)) in base.iter().zip(nulls).enumerate() {
-            if !null && unsafe { crate::f2::leaf_fast::external_attr(i, desc, datum as u64) } {
-                let flat = row.flat.get_or_insert_with(|| base.to_vec());
-                flat[i] = crate::f2::pg::detoast_external(datum)?;
+        unsafe {
+            let base = sift_pg_base::guard::opt_slice(attrs.values, n);
+            let nulls = sift_pg_base::guard::opt_slice(attrs.nulls, n);
+            let mut row = Self { base, nulls, flat: None };
+            for (i, (&datum, &null)) in base.iter().zip(nulls).enumerate() {
+                if !null && crate::f2::leaf_fast::external_attr(i, desc, datum as u64) {
+                    let flat = row.flat.get_or_insert_with(|| base.to_vec());
+                    flat[i] = crate::f2::pg::detoast_external(datum)?;
+                }
             }
+            Ok(row)
         }
-        Ok(row)
     }
 }
 pub fn with_slot_values<T>(
@@ -128,9 +132,11 @@ pub(crate) fn with_identity_tuple(
     crate::f2::pg::deform_tuple(desc, old.as_ptr(), vals.as_mut_ptr(), nulls.as_mut_ptr())?;
     mask_nonkeys(&mut nulls, &keys);
     let key = crate::f2::pg::form_tuple(desc, vals.as_mut_ptr(), nulls.as_mut_ptr())?;
-    let result = log(unsafe { PgRef::from_raw(key) });
-    unsafe { crate::f2::leaf::heap_freetuple(key) };
-    result
+    unsafe {
+        let result = log(PgRef::from_raw(key));
+        crate::f2::leaf::heap_freetuple(key);
+        result
+    }
 }
 pub extern "C" fn sift_tbl_slot_old_key(
     rel: Option<&sift_abi::HostRel>,

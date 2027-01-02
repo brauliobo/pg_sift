@@ -398,8 +398,8 @@ pub fn sift_rs_col_delta_chain_extents<'a>(
     c: &CSiftColDeltaChain,
 ) -> Result<sift_pg_base::pg::PgSlice<'a, CSiftExtent>, sift_host::SiftError> {
     use sift_pg_base::pg::McxtOps;
-    let data = unsafe { opt_slice(c.blks, c.npages.max(0) as usize) };
-    let dirs = unsafe { opt_slice(c.dir_blks, c.ndir.max(0) as usize) };
+    let (data, dirs) =
+        unsafe { (opt_slice(c.blks, c.npages.max(0) as usize), opt_slice(c.dir_blks, c.ndir.max(0) as usize)) };
     let mut out = cx.zeroed_slice(data.len() + dirs.len())?;
     for (slot, &start) in out.iter_mut().zip(data.iter().chain(dirs)) {
         *slot = CSiftExtent { start, nblocks: 1 };

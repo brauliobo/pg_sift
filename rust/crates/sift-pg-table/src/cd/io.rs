@@ -59,5 +59,5 @@ pub fn sift_rs_col_delta_fresh_entry(
     part_id: u64,
     key_lo: &[u8; 40],
 ) -> Result<crate::types::CSiftPartitionEntry, sift_host::SiftError> {
-    cdi_fresh_entry_try(unsafe { &*rel.as_ptr() }, part_id, Some(key_lo))
+    cdi_fresh_entry_try(rel, part_id, Some(key_lo))
 }

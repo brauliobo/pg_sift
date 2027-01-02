@@ -43,36 +43,38 @@ pub fn sift_rs_col_delta_xlog_append(
     b: &CSiftColDeltaBatch,
 ) -> Result<(), sift_host::SiftError> {
     let flags = crate::leaf::rel_flags(rel);
-    if sift_f2_pg_rel_needs_wal(rel) && (flags & 32) == 0 {
-        let mut x = crate::types::CSiftXlog::default();
-        unsafe { sift_f2_pg_xlog_start_try(Some(rel), &mut x) }?;
-        let (mut p0, mut p1) = (ptr::null_mut(), ptr::null_mut());
-        unsafe { sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0) }?;
-        if dbuf != 0 {
-            unsafe { sift_f2_pg_xlog_register_try(&mut x, dbuf, 0, &mut p1) }?;
+    unsafe {
+        if sift_f2_pg_rel_needs_wal(rel) && (flags & 32) == 0 {
+            let mut x = crate::types::CSiftXlog::default();
+            sift_f2_pg_xlog_start_try(Some(rel), &mut x)?;
+            let (mut p0, mut p1) = (ptr::null_mut(), ptr::null_mut());
+            sift_f2_pg_xlog_register_try(&mut x, buf, 0, &mut p0)?;
+            if dbuf != 0 {
+                sift_f2_pg_xlog_register_try(&mut x, dbuf, 0, &mut p1)?;
+            }
+            sift_rs_cdxl_apply(p0, p1, b);
+            sift_f2_pg_xlog_finish_try(&mut x)?;
+            return Ok(());
         }
-        unsafe { sift_rs_cdxl_apply(p0, p1, b) };
-        unsafe { sift_f2_pg_xlog_finish_try(&mut x) }?;
-        return Ok(());
-    }
 
-    let rec = CSiftXlCdAppend {
-        nbytes: b.nbytes,
-        nentries: b.nentries,
-        page_flags: b.page_flags,
-        dir_flags: b.dir_flags,
-        pad: 0,
-        granule_lo: b.granule_lo,
-        granule_hi: b.granule_hi,
-        pad2: 0,
-        part_gen: b.part_gen,
-        min_xid: b.min_xid,
-        max_xid: b.max_xid,
-        part_gen_bloom: b.part_gen_bloom,
-        attnum_bloom: b.attnum_bloom,
-        tid_bloom: b.tid_bloom,
-    };
-    unsafe { host_result!(sift_r3_cdxl_append_try(rel.as_ptr(), buf, dbuf, b, &rec)) }?;
+        let rec = CSiftXlCdAppend {
+            nbytes: b.nbytes,
+            nentries: b.nentries,
+            page_flags: b.page_flags,
+            dir_flags: b.dir_flags,
+            pad: 0,
+            granule_lo: b.granule_lo,
+            granule_hi: b.granule_hi,
+            pad2: 0,
+            part_gen: b.part_gen,
+            min_xid: b.min_xid,
+            max_xid: b.max_xid,
+            part_gen_bloom: b.part_gen_bloom,
+            attnum_bloom: b.attnum_bloom,
+            tid_bloom: b.tid_bloom,
+        };
+        host_result!(sift_r3_cdxl_append_try(rel.as_ptr(), buf, dbuf, b, &rec))?;
+    }
     Ok(())
 }
 const SIFT_XLOG_CD_APPEND_ONE: u8 = 0x40;
@@ -117,15 +119,14 @@ fn batch_of_one(data: &[u8]) -> Result<CSiftColDeltaBatch, SiftError> {
     }
     let entry = &data[ONE_ENTRY..];
     let bytes = usize::from(u16::at(entry, offset_of!(CSiftColDeltaEntryHdr, rec_bytes)));
-    // SAFETY: `entry` has as many bytes as the call is told.
-    let sound = bytes == entry.len() && unsafe { sift_col_delta_rec_check(entry.as_ptr(), bytes as u32) }.is_null();
-    if !sound {
-        return Err(raise_damage("sift single column delta append record with invalid payload"));
-    }
     let mut batch = CSiftColDeltaBatch::default();
-    let to = &raw mut batch;
-    // SAFETY: the entry was checked, and the batch copies it.
-    guard(|| unsafe { sift_col_delta_batch_add(to, u64::at(data, 0), entry.as_ptr()) })?;
+    // SAFETY: `entry` has `bytes` bytes; once checked, the batch copies it.
+    unsafe {
+        if bytes != entry.len() || !sift_col_delta_rec_check(entry.as_ptr(), bytes as u32).is_null() {
+            return Err(raise_damage("sift single column delta append record with invalid payload"));
+        }
+        guard(|| sift_col_delta_batch_add(&raw mut batch, u64::at(data, 0), entry.as_ptr()))?;
+    }
     Ok(batch)
 }
 /// The batch of a record. It borrows its entries, and its appliers only read them.
@@ -159,26 +160,24 @@ fn batch_of_many(data: &[u8]) -> Result<CSiftColDeltaBatch, SiftError> {
 fn col_delta_append_redo(record: WalRecord<'_>) -> Result<(), SiftError> {
     let one = record.op() == SIFT_XLOG_CD_APPEND_ONE;
     let mut batch = if one { batch_of_one(record.data()) } else { batch_of_many(record.data()) }?;
-    let mut deltas = record.redo(0, RedoRead::Content)?;
-    if let Some(mut page) = deltas.page() {
-        let to = page.as_mut_ptr();
-        // SAFETY: `to` is a whole page that this process alone changes, and the record holds the batch.
-        guard(|| unsafe { sift_rs_cdxl_apply(to, ptr::null_mut(), &raw const batch) })?;
-        page.finish();
-    }
-    if record.has_block(1) {
-        let mut directory = record.redo(1, RedoRead::Content)?;
-        if let Some(mut page) = directory.page() {
-            let to = page.as_mut_ptr();
-            // SAFETY: as above.
-            guard(|| unsafe { sift_cddir_page_widen_last(to.cast(), &raw const batch) })?;
+    // SAFETY: each redo page is exclusively owned by this backend; `batch` holds valid entries and owns its memory when `one`.
+    unsafe {
+        let mut deltas = record.redo(0, RedoRead::Content)?;
+        if let Some(mut page) = deltas.page() {
+            guard(|| sift_rs_cdxl_apply(page.as_mut_ptr(), ptr::null_mut(), &raw const batch))?;
             page.finish();
         }
-    }
-    drop(deltas);
-    if one {
-        // SAFETY: the batch owns its memory.
-        guard(|| unsafe { sift_col_delta_batch_free(&raw mut batch) })?;
+        if record.has_block(1) {
+            let mut directory = record.redo(1, RedoRead::Content)?;
+            if let Some(mut page) = directory.page() {
+                guard(|| sift_cddir_page_widen_last(page.as_mut_ptr().cast(), &raw const batch))?;
+                page.finish();
+            }
+        }
+        drop(deltas);
+        if one {
+            guard(|| sift_col_delta_batch_free(&raw mut batch))?;
+        }
     }
     Ok(())
 }
@@ -199,41 +198,37 @@ fn describe_append(record: WalRecord<'_>) -> String {
         }),
     }
 }
-pub unsafe fn sift_rs_cddir_xlog_append(
-    rel: *mut HostRel,
+pub fn sift_rs_cddir_xlog_append(
+    rel: &HostRel,
     bufs: (c_int, c_int),
-    rec: *const CSiftXlCddirAppend,
-    newhdr: *const CSiftXlCddirNewHdr,
-    ents: *const c_void,
-    cov_slice: (*const c_void, u32),
+    rec: &CSiftXlCddirAppend,
+    newhdr: Option<&CSiftXlCddirNewHdr>,
+    ents: Option<PgRef<'_, CSiftColDeltaDirEntry>>,
+    cov_slice: (Option<PgRef<'_, CSiftCdCoverage>>, u32),
 ) -> Result<(), sift_host::SiftError> {
     let (dbuf, tbuf) = bufs;
     let (cov, ncov) = cov_slice;
+    let (newhdr_ptr, ents_ptr, cov_ptr) = (newhdr.map_or(ptr::null(), ptr::from_ref), ents.as_ptr(), cov.as_ptr());
     unsafe {
-        let (loc, flags) = (crate::leaf::file_locator(&*rel), crate::leaf::rel_flags(&*rel));
-        let rec_ref = &*rec;
-        let is_new = (rec_ref.flags & SIFT_XL_CDDIR_NEW_PAGE) != 0;
-        let has_tail = (rec_ref.flags & SIFT_XL_CDDIR_HAS_TAIL) != 0;
-        let pid = if has_tail {
-            let tpg = sift_f2_pg_buf_page(tbuf);
-            tpg.add(8180).cast::<u32>().read_unaligned()
-        } else {
-            0
-        };
-        if sift_f2_pg_rel_needs_wal(&*rel) && (flags & 32) == 0 {
+        let (loc, flags) = (crate::leaf::file_locator(rel), crate::leaf::rel_flags(rel));
+        let is_new = (rec.flags & SIFT_XL_CDDIR_NEW_PAGE) != 0;
+        let has_tail = (rec.flags & SIFT_XL_CDDIR_HAS_TAIL) != 0;
+        let pid = if has_tail { sift_f2_pg_buf_page(tbuf).add(8180).cast::<u32>().read_unaligned() } else { 0 };
+        if sift_f2_pg_rel_needs_wal(rel) && (flags & 32) == 0 {
             let dblk = sift_f2_pg_buf_blkno(dbuf);
             let mut x = crate::types::CSiftXlog::default();
-            sift_f2_pg_xlog_start_try(rel.as_ref(), &mut x)?;
+            sift_f2_pg_xlog_start_try(Some(rel), &mut x)?;
             let (mut dp, mut tp) = (ptr::null_mut(), ptr::null_mut());
-            sift_f2_pg_xlog_register_try(&mut x, dbuf, if is_new { 1 } else { 0 }, &mut dp)?;
+            sift_f2_pg_xlog_register_try(&mut x, dbuf, i32::from(is_new), &mut dp)?;
             if has_tail {
                 sift_f2_pg_xlog_register_try(&mut x, tbuf, 0, &mut tp)?;
             }
-            sift_rs_cddir_apply_both(dp, dblk, tp, rec, newhdr, ents.cast(), cov.cast(), ncov);
+            sift_rs_cddir_apply_both(dp, dblk, tp, rec, newhdr_ptr, ents_ptr, cov_ptr, ncov);
             sift_f2_pg_xlog_finish_try(&mut x)?;
         } else {
-            sift_pg_base::guard::host_out(0u32, |output, eb| {
-                sift_r3_cdxl_cddir_append_try(rel, dbuf, tbuf, rec, newhdr, ents, cov, ncov, output, eb)
+            let (rp, ep, cp) = (rel.as_ptr(), ents_ptr.cast(), cov_ptr.cast());
+            sift_pg_base::guard::host_out(0u32, |out, eb| {
+                sift_r3_cdxl_cddir_append_try(rp, dbuf, tbuf, rec, newhdr_ptr, ep, cp, ncov, out, eb)
             })?;
         }
         if has_tail {
@@ -317,25 +312,33 @@ fn cddir_append_redo(record: WalRecord<'_>) -> Result<(), SiftError> {
     let Some(block) = record.block_number(0) else {
         return Err(raise_damage("sift cddir append record missing block reference"));
     };
-    if let Some(mut page) = directory.page() {
-        let to = page.as_mut_ptr();
-        let header = append.new_page.as_ref().map_or(ptr::null(), ptr::from_ref);
-        let (entries, coverage) = (append.entries.as_ptr(), append.coverage.as_ptr());
-        let ncov = append.coverage.len() as u32;
-        // SAFETY: `to` is a whole page that this process alone changes, and the lists are as long as the record says.
-        guard(|| unsafe {
-            sift_rs_cddir_apply_both(to, block, ptr::null_mut(), rec, header, entries, coverage, ncov);
-        })?;
-        page.finish();
-    }
-    if (append.rec.flags & SIFT_XL_CDDIR_HAS_TAIL) != 0 && record.has_block(1) {
-        let mut tail = record.redo(1, RedoRead::Content)?;
-        if let Some(mut page) = tail.page() {
-            let to = page.as_mut_ptr();
-            let total = append.rec.prev_total_delta_pages.wrapping_add(u32::from(append.rec.nentries));
-            // SAFETY: as above.
-            guard(|| unsafe { sift_rs_cddir_apply_tail(to, block, total, rec) })?;
+    // SAFETY: each redo page is exclusively owned by this backend; lists match the parsed record lengths.
+    unsafe {
+        if let Some(mut page) = directory.page() {
+            let header = append.new_page.as_ref().map_or(ptr::null(), ptr::from_ref);
+            let (entries, coverage) = (append.entries.as_ptr(), append.coverage.as_ptr());
+            let ncov = append.coverage.len() as u32;
+            guard(|| {
+                sift_rs_cddir_apply_both(
+                    page.as_mut_ptr(),
+                    block,
+                    ptr::null_mut(),
+                    rec,
+                    header,
+                    entries,
+                    coverage,
+                    ncov,
+                );
+            })?;
             page.finish();
+        }
+        if (append.rec.flags & SIFT_XL_CDDIR_HAS_TAIL) != 0 && record.has_block(1) {
+            let mut tail = record.redo(1, RedoRead::Content)?;
+            if let Some(mut page) = tail.page() {
+                let total = append.rec.prev_total_delta_pages.wrapping_add(u32::from(append.rec.nentries));
+                guard(|| sift_rs_cddir_apply_tail(page.as_mut_ptr(), block, total, rec))?;
+                page.finish();
+            }
         }
     }
     Ok(())

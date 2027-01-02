@@ -61,32 +61,30 @@ impl MapSlot {
         self.map_bytes = 0;
         let old_parts = core::mem::take(&mut self.part_maps);
         self.part_maps_bytes = 0;
-        if !old_map.is_null() {
-            unsafe { sift_col_delta_part_map_unref(old_map.cast()) };
-        }
-        for (_, (m, _)) in old_parts {
-            if !m.is_null() {
-                unsafe { sift_col_delta_part_map_unref(m.cast()) };
+        unsafe {
+            if !old_map.is_null() {
+                sift_col_delta_part_map_unref(old_map.cast());
+            }
+            for (_, (m, _)) in old_parts {
+                if !m.is_null() {
+                    sift_col_delta_part_map_unref(m.cast());
+                }
             }
         }
     }
     pub(super) fn set_map(&mut self, part_gen: u64, map: *mut c_void, bytes: usize) {
-        if self.key.part_gen != 0 {
-            let old = core::mem::replace(&mut self.map, map);
+        let old = if self.key.part_gen != 0 {
             self.map_bytes = bytes;
-            if !old.is_null() {
-                unsafe { sift_col_delta_part_map_unref(old.cast()) };
+            core::mem::replace(&mut self.map, map)
+        } else {
+            let prev = self.part_maps.insert(part_gen, (map, bytes));
+            if let Some((_, old_b)) = prev {
+                self.part_maps_bytes = self.part_maps_bytes.saturating_sub(old_b);
             }
-            return;
-        }
-        let prev = self.part_maps.insert(part_gen, (map, bytes));
-        if let Some((_, old_b)) = prev {
-            self.part_maps_bytes = self.part_maps_bytes.saturating_sub(old_b);
-        }
-        self.part_maps_bytes += bytes;
-        if let Some((old, _)) = prev
-            && !old.is_null()
-        {
+            self.part_maps_bytes += bytes;
+            prev.map_or(ptr::null_mut(), |(o, _)| o)
+        };
+        if !old.is_null() {
             unsafe { sift_col_delta_part_map_unref(old.cast()) };
         }
     }
@@ -212,15 +210,15 @@ pub(super) use crate::leaf::cd_maint::mc_register_hooks as sift_r3_mc_register_h
 pub(super) use crate::leaf::cd_maint::mc_req_info_try as sift_r3_mc_req_info_try;
 pub(super) use crate::leaf::cd_maint::mc_tail_info_try as sift_r3_mc_tail_info_try;
 pub(super) use crate::leaf::cd_maint::{mc_xid_in_snap, mc_xid_settled_status};
-pub(super) unsafe fn slot_settled_for(
+pub(super) fn slot_settled_for(
     s: &MapSlot,
     info: &CMapCacheReqInfo,
-    vis: *mut c_void,
+    vis: &crate::types::CSiftTblVis,
 ) -> Result<bool, SiftError> {
+    if info.snap_type != SNAPSHOT_MVCC {
+        return Ok(true);
+    }
     unsafe {
-        if info.snap_type != SNAPSHOT_MVCC {
-            return Ok(true);
-        }
         let xips = if !info.suboverflowed && !info.xip.is_null() && info.xcnt > 0 {
             sift_pg_base::guard::opt_slice(info.xip, info.xcnt as usize)
         } else {
@@ -236,16 +234,16 @@ pub(super) unsafe fn slot_settled_for(
             return Ok(res);
         }
         for &xid in &s.writers.recent {
-            if mc_xid_in_snap(xid, &*vis.cast::<crate::types::CSiftTblVis>())? {
+            if mc_xid_in_snap(xid, vis)? {
                 return Ok(false);
             }
         }
         Ok(true)
     }
 }
-pub(super) unsafe fn slot_hit(
+pub(super) fn slot_hit(
     s: &MapSlot,
-    entry: *const c_void,
+    entry: &crate::types::CSiftPartitionEntry,
     info: &CMapCacheReqInfo,
     tail: Option<&CMapTailInfo>,
 ) -> bool {
@@ -255,7 +253,7 @@ pub(super) unsafe fn slot_hit(
     if let Some(t) = tail {
         return s.tail_blk == t.tail_blk
             && s.tail_seq == t.tail_seq
-            && unsafe { sift_col_delta_watch_matches(&s.watch, &*entry.cast(), &t.anchor) };
+            && sift_col_delta_watch_matches(&s.watch, entry, &t.anchor);
     }
     s.tail_blk == info.disk_tail_blk
         && s.watch.manifest_blk == info.manifest_blk

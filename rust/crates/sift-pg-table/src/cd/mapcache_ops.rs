@@ -221,9 +221,9 @@ pub fn sift_rs_col_delta_mapcache_get(
             let mut st = c.borrow_mut();
             let Some(s) = st.slots.get(&key) else { return Ok(None) };
             if (have_tail || key.mvcc)
-                && slot_hit(s, entry, &info, if have_tail { Some(&tail_info) } else { None })
+                && slot_hit(s, &*entry.cast(), &info, if have_tail { Some(&tail_info) } else { None })
                 && (want & s.skipped_bloom) == 0
-                && slot_settled_for(s, &info, vis)?
+                && slot_settled_for(s, &info, &*vis.cast())?
             {
                 let pm_ref = s.get_map(part_gen);
                 if !sift_r3_mc_map_ref_checked(PgRef::from_raw(pm_ref.cast()), ngranules) {
@@ -272,7 +272,7 @@ pub fn sift_rs_col_delta_mapcache_get(
                 st.drop_slot(&key);
             }
             if let Some(s) = st.slots.get_mut(&key) {
-                if !slot_settled_for(s, &info, vis)? {
+                if !slot_settled_for(s, &info, &*vis.cast())? {
                     return Ok(false);
                 }
                 s.widen(want);
@@ -309,7 +309,7 @@ pub fn sift_rs_col_delta_mapcache_get(
                 || (want & from.skipped_bloom) != 0
                 || !watch_ahead(&from.watch, &s.watch)
                 || from.watch.npages > c_int::from(tail_info.anchor.npages)
-                || !slot_settled_for(&from, &info, vis)?
+                || !slot_settled_for(&from, &info, &*vis.cast())?
             {
                 return Ok(());
             }
@@ -341,7 +341,7 @@ pub fn sift_rs_col_delta_mapcache_get(
         })?;
         let hit_now = MC.with(|c| {
             let st = c.borrow();
-            st.slots.get(&key).is_some_and(|s| slot_hit(s, entry, &info, Some(&tail_info)))
+            st.slots.get(&key).is_some_and(|s| slot_hit(s, &*entry.cast(), &info, Some(&tail_info)))
         });
         let (mut result_map, mut advanced) = (ptr::null_mut(), true);
         if hit_now {

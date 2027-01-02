@@ -95,8 +95,9 @@ fn log_key_impl(
     newrow: Option<PgRef<'_, MinimalTupleData>>,
     key: Option<PgRef<'_, HeapTupleData>>,
 ) -> Result<(), SiftError> {
-    let newlen = newrow.map_or(0, |t| u64::from(unsafe { (*t.as_ptr()).t_len }));
-    let oldlen = key.map_or(0, |t| u64::from(unsafe { (*t.as_ptr()).t_len }));
+    let (newlen, oldlen) = unsafe {
+        (newrow.map_or(0, |t| u64::from((*t.as_ptr()).t_len)), key.map_or(0, |t| u64::from((*t.as_ptr()).t_len)))
+    };
     let name = crate::f2::leaf_fast::relation_name(rel);
     check_size_impl(name, newlen, oldlen)?;
     let info = sift_rs_tbl_wal_info_byte(op);

@@ -159,12 +159,13 @@ impl<'a> RowPackBlock<'a> {
     }
     pub(crate) fn cached(block: PgRef<'a, SiftRowPackBlkC>) -> Self {
         let base = block.as_ptr();
-        let h = unsafe { base.read_unaligned() };
-        let start = unsafe { base.cast::<u8>().add(size_of::<SiftRowPackBlkC>()) };
-        let size = usize::from(h.ncols) * size_of::<SiftRowPackColC>();
-        let data = unsafe { sift_pg_base::guard::opt_slice(start, size + h.len as usize) };
-        let (cols, rows) = data.split_at(size);
-        Self { nrows: h.nrows, cols, rows }
+        unsafe {
+            let h = base.read_unaligned();
+            let start = base.cast::<u8>().add(size_of::<SiftRowPackBlkC>());
+            let size = usize::from(h.ncols) * size_of::<SiftRowPackColC>();
+            let (cols, rows) = sift_pg_base::guard::opt_slice(start, size + h.len as usize).split_at(size);
+            Self { nrows: h.nrows, cols, rows }
+        }
     }
     fn row(self, row: u32) -> Result<&'a [u8], SiftError> {
         let bytes = self.rows;

@@ -92,8 +92,7 @@ unsafe extern "C" fn mem_str(ctx: *const c_void, pos: u32, len: *mut u32) -> *co
     }
 }
 pub fn sift_cdict_find_ordered(d: &SiftCDictC, key: &[u8]) -> i64 {
-    let view = unsafe { CDictView::from_ref(d) };
-    let codes = unsafe { opt_slice(d.sorted, d.n as usize) };
+    let (view, codes) = unsafe { (CDictView::from_ref(d), opt_slice(d.sorted, d.n as usize)) };
     let pos = codes.partition_point(|&code| view.entry_bytes(code) < key);
     codes.get(pos).filter(|&&code| view.entry_bytes(code) == key).map_or(-1, |&code| i64::from(code))
 }

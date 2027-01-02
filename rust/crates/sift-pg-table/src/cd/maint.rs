@@ -133,20 +133,30 @@ pub fn sift_rs_cddir_chain_read_full(
         result
     }
 }
-unsafe fn collect_page_checked(
+fn collect_page_checked(
     col: &mut crate::types::CSiftColDeltaCollector,
-    pg: *const u8,
+    pg: &[u8],
     range: (u32, u32),
     part_gen: u64,
     gran: (u32, u32),
-    ops: *const c_void,
+    ops: Option<sift_pg_base::pg::borrow::PgRef<'_, crate::leaf::cd_exec::CSiftColDeltaOps>>,
 ) -> Result<bool, SiftError> {
-    let (from, to) = range;
-    let (ngranules, granule) = gran;
+    use sift_pg_base::pg::borrow::PgRefOpt as _;
+    let ((from, to), (ngranules, granule)) = (range, gran);
     let (mut why, mut ok) = (ptr::null(), false);
     unsafe {
+        let p = pg.as_ptr();
         crate::host::sift_rs_col_delta_collect_page(
-            col, pg, from, to, part_gen, ngranules, granule, ops, &mut why, &mut ok,
+            col,
+            p,
+            from,
+            to,
+            part_gen,
+            ngranules,
+            granule,
+            ops.as_ptr().cast(),
+            &mut why,
+            &mut ok,
         )
     }?;
     Ok(ok)
@@ -211,40 +221,34 @@ pub fn sift_rs_mc_collect_page(
     unsafe {
         use crate::host::{sift_rs_col_delta_collect_page_by_gen, sift_rs_col_delta_page_cut};
         use sift_abi::SIFT_RS_BLCKSZ;
-        {
-            let _f = || {
-                {
-                    let page_bytes = opt_slice(pg.cast::<u8>(), SIFT_RS_BLCKSZ);
-                    let used = sift_f2_wire::page::page_used(page_bytes) as u32;
-
-                    if (*cut_pg_io).is_null() {
-                        let mut cut = used;
-                        sift_rs_col_delta_page_cut(pg.cast::<u8>(), from, spg, &mut |xmin| Ok(keep(xmin)), &mut cut)?;
-                        if spg == 0 {
-                            sift_rs_col_delta_collect_page_by_gen(pg.cast::<u8>(), from, cut, ops, for_gen)?;
-                        } else if !collect_page_checked(&mut *c, pg.cast::<u8>(), (from, cut), spg, (rng, sg), ops)? {
-                            *ok_out = false;
-                            return Ok(());
-                        }
-                        if cut == used {
-                            *ok_out = true;
-                            return Ok(());
-                        }
-                        let copy = host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false).cast::<c_char>();
-                        if copy.is_null() {
-                            return Err(SiftError::oom("out of memory copying mapcache cut page", String::new()));
-                        }
-                        sift_pg_base::guard::copy_opt(pg, copy, SIFT_RS_BLCKSZ);
-                        *cut_pg_io = copy;
-                        *cut_blk_io = blk;
-                        *cut_used_io = cut;
-                        from = cut;
-                    }
-                    *ok_out = collect_page_checked(&mut *tail, pg.cast::<u8>(), (from, used), rpg, (rng, g), tail_ops)?;
+        crate::guard::run_ffi(err, || {
+            use sift_pg_base::pg::borrow::PgRef;
+            let page_bytes = opt_slice(pg.cast::<u8>(), SIFT_RS_BLCKSZ);
+            let used = sift_f2_wire::page::page_used(page_bytes) as u32;
+            let (ops_ref, tail_ops_ref) =
+                (PgRef::from_raw(ops.cast_mut().cast()), PgRef::from_raw(tail_ops.cast_mut().cast()));
+            if (*cut_pg_io).is_null() {
+                let mut cut = used;
+                sift_rs_col_delta_page_cut(pg.cast::<u8>(), from, spg, &mut |xmin| Ok(keep(xmin)), &mut cut)?;
+                if spg == 0 {
+                    sift_rs_col_delta_collect_page_by_gen(pg.cast::<u8>(), from, cut, ops, for_gen)?;
+                } else if !collect_page_checked(&mut *c, page_bytes, (from, cut), spg, (rng, sg), ops_ref)? {
+                    *ok_out = false;
+                    return Ok(());
                 }
-                Ok(())
-            };
-            crate::guard::run_ffi(err, _f)
-        }
+                if cut == used {
+                    *ok_out = true;
+                    return Ok(());
+                }
+                let copy = host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false).cast::<c_char>();
+                if copy.is_null() {
+                    return Err(SiftError::oom("out of memory copying mapcache cut page", String::new()));
+                }
+                sift_pg_base::guard::copy_opt(pg, copy, SIFT_RS_BLCKSZ);
+                (*cut_pg_io, *cut_blk_io, *cut_used_io, from) = (copy, blk, cut, cut);
+            }
+            *ok_out = collect_page_checked(&mut *tail, page_bytes, (from, used), rpg, (rng, g), tail_ops_ref)?;
+            Ok(())
+        })
     }
 }

@@ -105,21 +105,20 @@ impl TouchedStorage for PgTouchedStorage {
     fn alloc_ix(&mut self, cap: usize) -> Result<(), SiftError> {
         let host = TOUCHED_HOST.with(Cell::get);
         let bytes = cap * size_of::<u32>();
-        let new_ix = if let Some(ops) = host {
-            let p = unsafe {
+        unsafe {
+            let new_ix = if let Some(ops) = host {
                 let cx = (ops.txn_cx)()?.as_ptr();
-                host_alloc(cx, bytes, align_of::<u32>(), true).cast::<u32>()
+                let p = host_alloc(cx, bytes, align_of::<u32>(), true).cast::<u32>();
+                if p.is_null() {
+                    return Err(SiftError::oom("out of memory allocating row-lock touched index", String::new()));
+                }
+                IxBuf::Pg { ptr: p, cap }
+            } else {
+                IxBuf::Rust(vec![0u32; cap])
             };
-            if p.is_null() {
-                return Err(SiftError::oom("out of memory allocating row-lock touched index", String::new()));
+            if let IxBuf::Pg { ptr, .. } = core::mem::replace(&mut self.ix, new_ix) {
+                host_free(ptr);
             }
-            IxBuf::Pg { ptr: p, cap }
-        } else {
-            IxBuf::Rust(vec![0u32; cap])
-        };
-        let old_ix = core::mem::replace(&mut self.ix, new_ix);
-        if let IxBuf::Pg { ptr, .. } = old_ix {
-            unsafe { host_free(ptr) };
         }
         Ok(())
     }
