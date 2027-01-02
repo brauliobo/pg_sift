@@ -65,8 +65,9 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut res = false;
-    let st = unsafe {
-        crate::guard::run_ffi(err, || -> Result<(), SiftError> {
+    // SAFETY: `arg`, `out`, and `err` are C-ABI callback pointers from the shared scan.
+    unsafe {
+        let st = crate::guard::run_ffi(err, || -> Result<(), SiftError> {
             if arg.is_null() {
                 return Ok(());
             }
@@ -187,9 +188,9 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                 SharedStepAction::ReturnNormal => step.new_lead_ok,
             };
             Ok(())
-        })
-    };
-    unsafe { finish_out(out, st, res) }
+        });
+        finish_out(out, st, res)
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_shared_flush_all_cb(arg: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
@@ -266,8 +267,9 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = false;
-    let st = unsafe {
-        crate::guard::run_ffi(err, || -> Result<(), SiftError> {
+    // SAFETY: C-ABI entrypoint pointers are valid for the duration of the shared scan.
+    unsafe {
+        let st = crate::guard::run_ffi(err, || -> Result<(), SiftError> {
             if narms < 1 || arms.is_null() {
                 return Ok(());
             }
@@ -726,7 +728,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
             }
             ok = body_res?;
             cl_res
-        })
-    };
-    unsafe { finish_out(out, st, ok) }
+        });
+        finish_out(out, st, ok)
+    }
 }

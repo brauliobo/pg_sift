@@ -93,27 +93,25 @@ impl TopRows {
         if self.memory.would_exceed(growth(bytes).saturating_add(list)) {
             return Ok(false);
         }
-        if grow {
-            let list = self.memory.alloc(capacity * size_of::<Kept>())?.cast::<Kept>();
-            // SAFETY: the new list has room for the rows, and the old one is given up.
-            unsafe {
+        // SAFETY: grows `self.kept` within PG memory and replaces or appends the newly copied row.
+        unsafe {
+            if grow {
+                let list = self.memory.alloc(capacity * size_of::<Kept>())?.cast::<Kept>();
                 copy_opt(self.kept, list, self.count);
                 host_free_ptr(self.kept);
+                (self.kept, self.capacity) = (list, capacity);
             }
-            (self.kept, self.capacity) = (list, capacity);
-        }
-        let (order, kept) = (self.order, Kept { row: self.copy(&row, bytes)?, stale });
-        let worse = |a: &Kept, b: &Kept| order.compare(&a.row, &b.row).is_gt();
-        if replace {
-            let old = core::mem::replace(&mut self.rows_mut()[0], kept);
-            // SAFETY: `copy` allocated the row, and nothing reads it any more.
-            unsafe { host_free_ptr(old.row.cells().as_ptr().cast_mut()) };
-            sift_down(self.rows_mut(), 0, worse);
-        } else {
-            // SAFETY: the list has room for one more.
-            unsafe { self.kept.add(self.count).write(kept) };
-            self.count += 1;
-            sift_up(self.rows_mut(), worse);
+            let (order, kept) = (self.order, Kept { row: self.copy(&row, bytes)?, stale });
+            let worse = |a: &Kept, b: &Kept| order.compare(&a.row, &b.row).is_gt();
+            if replace {
+                let old = core::mem::replace(&mut self.rows_mut()[0], kept);
+                host_free_ptr(old.row.cells().as_ptr().cast_mut());
+                sift_down(self.rows_mut(), 0, worse);
+            } else {
+                self.kept.add(self.count).write(kept);
+                self.count += 1;
+                sift_up(self.rows_mut(), worse);
+            }
         }
         Ok(true)
     }

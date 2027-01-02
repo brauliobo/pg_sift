@@ -290,41 +290,52 @@ pub(crate) fn lookup_init_mult_cached(
     ctx: &mut CTwoPreaggCtx,
     first: &[u32; TWO_STAR_MAX_DIMS],
 ) {
-    unsafe {
-        let ldims = if ctx.ext.is_null() { 0 } else { (*ctx.ext).lookup_dims };
-        if ctx.sp.lookup_expand == 0 {
-            ctx.lookup_mult = 1;
-            let mut m = ldims;
-            while m != 0 {
-                let d = m.trailing_zeros() as usize;
-                m &= m - 1;
-                ctx.lookup_row[d] = first[d];
-                ctx.lookup_dim_mult[d] = 1;
-            }
-            return;
-        }
-        let pipe = &*(*ctx.u).pipe;
-        let ext = &*ctx.ext;
+    let ldims = ctx.ext().map_or(0, |e| e.lookup_dims);
+    if ctx.sp.lookup_expand == 0 {
         ctx.lookup_mult = 1;
         let mut m = ldims;
         while m != 0 {
             let d = m.trailing_zeros() as usize;
             m &= m - 1;
             ctx.lookup_row[d] = first[d];
-            if ((ctx.sp.lookup_expand >> (d as u32)) & 1) != 0 {
-                let dim = &*pipe.dim[d];
-                let mult = if let Some(tbl) = memo.ensure_lookup_dim(d, dim, ext.lookup_group_pay[d], first[d]) {
-                    tbl.dedup_mult[first[d] as usize]
-                } else {
-                    two_preagg_lookup_init_mult(ctx, first);
-                    return;
-                };
-                ctx.lookup_dim_mult[d] = mult;
-                ctx.lookup_mult *= u64::from(mult);
-            } else {
-                ctx.lookup_dim_mult[d] = 1;
-            }
+            ctx.lookup_dim_mult[d] = 1;
         }
+        return;
+    }
+    let Some(ext) = ctx.ext() else {
+        return;
+    };
+    let pipe = ctx.pipe();
+    let expand = ctx.sp.lookup_expand;
+    let mut lookup_row = ctx.lookup_row;
+    let mut lookup_dim_mult = ctx.lookup_dim_mult;
+    let mut lookup_mult = 1u64;
+    let mut m = ldims;
+    let mut fallback = false;
+    while m != 0 {
+        let d = m.trailing_zeros() as usize;
+        m &= m - 1;
+        lookup_row[d] = first[d];
+        if ((expand >> (d as u32)) & 1) != 0 {
+            let dim = pipe.dim(d);
+            let mult = if let Some(tbl) = memo.ensure_lookup_dim(d, dim, ext.lookup_group_pay[d], first[d]) {
+                tbl.dedup_mult[first[d] as usize]
+            } else {
+                fallback = true;
+                break;
+            };
+            lookup_dim_mult[d] = mult;
+            lookup_mult *= u64::from(mult);
+        } else {
+            lookup_dim_mult[d] = 1;
+        }
+    }
+    if fallback {
+        two_preagg_lookup_init_mult(ctx, first);
+    } else {
+        ctx.lookup_row = lookup_row;
+        ctx.lookup_dim_mult = lookup_dim_mult;
+        ctx.lookup_mult = lookup_mult;
     }
 }
 
@@ -402,7 +413,7 @@ impl PeriodRowCache {
     pub(crate) fn new(ctx: &CTwoPreaggCtx) -> Self {
         let mut rpay_mask = 0u32;
         if ctx.range_dim >= 0 {
-            let nkeys = unsafe { (&*ctx.outer_spec).keys.len() };
+            let nkeys = ctx.outer_spec().keys.len();
             for i in 0..nkeys.min(TWO_MAX_KEYS).min(32) {
                 if ctx.rpay[i] >= 0 {
                     rpay_mask |= 1u32 << (i as u32);

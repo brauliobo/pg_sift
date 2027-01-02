@@ -192,28 +192,27 @@ impl ProjectionScan {
         let source = if self.index.is_null() { table_of(node)? } else { self.index };
         let (snapshot, expressions) =
             (snapshot_of(node)?.cast(), node.expressions()?.as_ptr().cast::<sift_pg_sys::pg::ExprContext>());
-        // SAFETY: the node holds the relation open, and the guard catches an error.
-        guard(|| unsafe { sift_agg_source_enter(source.cast(), self.index.is_null(), snapshot) })?;
-        let memory = node.executor()?.memory().child(c"sift proj sort scan")?;
-        memory.switch(|| {
-            let mut heap = HeapRows::begin(node, memory, !self.index.is_null())?;
-            let mut exprs = unsafe { expressions.as_mut() };
-            let (keys, never) = self.spec.scan_keys(exprs.as_deref_mut())?;
-            let limit = if never { 0 } else { self.spec.row_limit(exprs)? };
-            let (mut rows, mut guarded) = (Rows::None, false);
-            if limit != 0 {
-                // SAFETY: the node holds the projection open.
-                call_eb(|eb| unsafe {
-                    (crate::host().sift_rs_r3_horizon_read_guard)(self.derived_rel(), &mut guarded, eb)
-                })?;
-                let keys = memory.alloc_slice(&keys)?;
-                rows = match self.open_projection(node, keys, limit, &mut heap, memory)? {
-                    Some(scan) => Rows::Projection(scan),
-                    None => self.scan_table(node, limit, &heap)?,
-                };
-            }
-            Ok(Pass { memory: memory.as_ptr(), heap, rows, guarded, fetched: 0 })
-        })
+        // SAFETY: the node holds the relations open and the guard catches errors.
+        unsafe {
+            guard(|| sift_agg_source_enter(source.cast(), self.index.is_null(), snapshot))?;
+            let memory = node.executor()?.memory().child(c"sift proj sort scan")?;
+            memory.switch(|| {
+                let mut heap = HeapRows::begin(node, memory, !self.index.is_null())?;
+                let mut exprs = expressions.as_mut();
+                let (keys, never) = self.spec.scan_keys(exprs.as_deref_mut())?;
+                let limit = if never { 0 } else { self.spec.row_limit(exprs)? };
+                let (mut rows, mut guarded) = (Rows::None, false);
+                if limit != 0 {
+                    call_eb(|eb| (crate::host().sift_rs_r3_horizon_read_guard)(self.derived_rel(), &mut guarded, eb))?;
+                    let keys = memory.alloc_slice(&keys)?;
+                    rows = match self.open_projection(node, keys, limit, &mut heap, memory)? {
+                        Some(scan) => Rows::Projection(scan),
+                        None => self.scan_table(node, limit, &heap)?,
+                    };
+                }
+                Ok(Pass { memory: memory.as_ptr(), heap, rows, guarded, fetched: 0 })
+            })
+        }
     }
 
     fn stop(&mut self) -> Result<(), SiftError> {
@@ -312,20 +311,20 @@ impl Pass {
     }
 
     fn end(self) -> Result<(), SiftError> {
-        match self.rows {
-            Rows::None => {}
-            Rows::Projection(scan) => scan.end()?,
-            // SAFETY: the run made them, and the guard catches an error.
-            Rows::Table(scan) => guard(|| unsafe { pg::table_endscan(scan) })?,
-            // SAFETY: as above.
-            Rows::Sorted { sort, slot } => guard(|| unsafe {
-                pg::ExecDropSingleTupleTableSlot(slot);
-                pg::tuplesort_end(sort);
-            })?,
+        // SAFETY: the run made these handles and owns `self.memory`.
+        unsafe {
+            match self.rows {
+                Rows::None => {}
+                Rows::Projection(scan) => scan.end()?,
+                Rows::Table(scan) => guard(|| pg::table_endscan(scan))?,
+                Rows::Sorted { sort, slot } => guard(|| {
+                    pg::ExecDropSingleTupleTableSlot(slot);
+                    pg::tuplesort_end(sort);
+                })?,
+            }
+            self.heap.end()?;
+            host_mcxt_delete(self.memory)
         }
-        self.heap.end()?;
-        // SAFETY: the run was the only user of its memory.
-        unsafe { host_mcxt_delete(self.memory) }
     }
 }
 
@@ -343,14 +342,16 @@ impl CustomNode for ProjectionScan {
 
     fn begin(node: &PgCustomScanState, _flags: i32) -> Result<Self, PgError> {
         let spec = unpack_scan(node.plan())?;
-        // SAFETY: the planner locked the relations of the plan, and the guard catches an error.
-        let (index, derived) = guard(|| unsafe {
-            let open = |oid| if oid == 0 { ptr::null_mut() } else { pg::index_open(oid, AccessShareLock) };
-            (open(spec.index), open(spec.derived))
-        })?;
-        let owner = if index.is_null() { table_of(node)? } else { index };
-        // SAFETY: the relation is open.
-        let store = unsafe { pp_f2_store_open_owner(owner.cast())? }.cast();
+        // SAFETY: the planner locked the relations of the plan, and the guard catches errors.
+        let (index, derived, store) = unsafe {
+            let (index, derived) = guard(|| {
+                let open = |oid| if oid == 0 { ptr::null_mut() } else { pg::index_open(oid, AccessShareLock) };
+                (open(spec.index), open(spec.derived))
+            })?;
+            let owner = if index.is_null() { table_of(node)? } else { index };
+            let store = pp_f2_store_open_owner(owner.cast())?.cast();
+            (index, derived, store)
+        };
         Ok(Self { spec, index, derived, store, run: None })
     }
 

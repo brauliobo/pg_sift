@@ -696,10 +696,10 @@ pub unsafe extern "C" fn sift_r3_rs_f2_open(
     q: *const sift_abi::handles::SiftAggVexpr,
     s: bool,
 ) -> *mut c_void {
-    let is_table: bool =
-        unsafe { (*in_p.cast::<sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput>()).is_table };
     let mut r_ptr3: *mut u8 = core::ptr::null_mut();
+    // SAFETY: `in_p`, `es`, and `q` are valid PG handles passed from C.
     unsafe {
+        let is_table = (*in_p.cast::<sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput>()).is_table;
         pg_rs_call(ptr::null_mut(), |eb| {
             scan::sift_pg_f2scan_value_11_13(
                 es.cast(),
@@ -710,8 +710,8 @@ pub unsafe extern "C" fn sift_r3_rs_f2_open(
                 s,
                 eb,
             )
-        })
-    };
+        });
+    }
     r_ptr3.cast()
 }
 pub extern "C" fn sift_r3_rs_f2_cached_open(relid: u32) -> bool {

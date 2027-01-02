@@ -89,6 +89,23 @@ pub(crate) struct TwoSharedScanState {
     pub data_rej_scratch: Vec<bool>,
     pub whole_done_scratch: Vec<bool>,
 }
+impl TwoSharedScanState {
+    #[inline]
+    pub(super) fn ctxs(&self) -> &[CTwoPreaggCtx] {
+        // SAFETY: `ctxs` holds `narms` initialized preagg contexts.
+        unsafe { opt_slice(self.ctxs, self.narms) }
+    }
+    #[inline]
+    pub(super) fn ctxs_mut(&self) -> &mut [CTwoPreaggCtx] {
+        // SAFETY: `ctxs` holds `narms` initialized preagg contexts.
+        unsafe { opt_slice_mut(self.ctxs, self.narms) }
+    }
+    #[inline]
+    pub(super) fn cov(&self) -> Option<&CSiftTwoCoverage> {
+        // SAFETY: `cov` is null or valid for the lifetime of the shared scan.
+        unsafe { self.cov.as_ref() }
+    }
+}
 #[inline]
 pub(crate) fn two_preagg_dist_cap(pb: &CTwoPartBind, j: usize) -> u32 {
     match pb.aggs[j].dist {
@@ -144,8 +161,7 @@ pub(crate) fn two_preagg_month_matches(
     out: &mut [u32],
 ) -> Option<u32> {
     let date = pb.eb.range_month_dim;
-    // SAFETY: the caller promises a bound part.
-    let cube = unsafe { &(*pb.pp).cube[pb.cube as usize] };
+    let cube = pb.cube_desc();
     let set = u32::try_from(date).is_ok_and(|d| (cell.dim_null_mask >> d) & 1 == 0);
     cell_rows(dim.filter(|_| set)?, cube, cell, date, Some(pays), out).filter(|&n| n > 0)
 }
@@ -389,13 +405,11 @@ pub(crate) fn two_preagg_shared_flush_all(shared_p: Option<&TwoSharedScanState>)
     let Some(sh) = shared_p else {
         return Ok(());
     };
-    unsafe {
-        for (&act, ci) in sh.active.iter().zip(opt_slice_mut(sh.ctxs, sh.narms)) {
-            if act {
-                two_preagg_batch_flush_rs(ci)?;
-            }
+    for (&act, ci) in sh.active.iter().zip(sh.ctxs_mut()) {
+        if act {
+            two_preagg_batch_flush_rs(ci)?;
         }
-        Ok(())
     }
+    Ok(())
 }
 pub(crate) use super::cache_gran::*;

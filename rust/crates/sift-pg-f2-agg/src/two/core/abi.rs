@@ -116,6 +116,13 @@ pub struct CTwoPartBind {
     pub ddict: [CSiftKeyDict; TWO_MAX_DIST],
 }
 sift_pg_base::from_zeros!(CTwoPartBind);
+impl CTwoPartBind {
+    #[inline]
+    pub(crate) fn cube_desc(&self) -> &CSiftPreaggCubeDesc {
+        // SAFETY: `pp` is bound to an open preagg part and `cube` is in bounds.
+        unsafe { &(*self.pp).cube[self.cube as usize] }
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoCompIndex {
@@ -291,6 +298,26 @@ impl CTwoPreaggCtx {
         // SAFETY: `plan` is set for the lifetime of the preagg context.
         unsafe { &*self.plan }
     }
+    #[inline]
+    pub(crate) fn grans_preagg(&self) -> u64 {
+        // SAFETY: `u` and `u.stats` are live for the lifetime of the preagg context.
+        unsafe { (*(*self.u).stats).grans_preagg }
+    }
+    #[inline]
+    pub(crate) fn month_plan_months(&self) -> &[i32] {
+        // SAFETY: `mplan.months` holds `mplan.nmonths` month codes.
+        unsafe { sift_pg_base::guard::opt_slice(self.mplan.months, self.mplan.nmonths.max(0) as usize) }
+    }
+    #[inline]
+    pub(crate) fn pipe(&self) -> &CTwoAggPipe {
+        // SAFETY: `u.pipe` is set for the lifetime of the preagg context.
+        unsafe { &*(*self.u).pipe }
+    }
+    #[inline]
+    pub(crate) fn entity_star(&self) -> Option<&CSiftStarDim> {
+        // SAFETY: `entity_star` is null or valid for the lifetime of the preagg context.
+        unsafe { self.sp.entity_star.as_ref() }
+    }
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -368,6 +395,13 @@ pub struct CTwoAggPipe {
     pub _pad4: [u8; 64],
     pub key_slot: *const c_int,
     pub _pad5: [u8; 376],
+}
+impl CTwoAggPipe {
+    #[inline]
+    pub(crate) fn dim(&self, d: usize) -> &CSiftStarDim {
+        // SAFETY: active dimension slot `d` points to an open `CSiftStarDim`.
+        unsafe { &*self.dim[d] }
+    }
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -466,8 +500,7 @@ pub use sift_pg_f2_storage::storage::abi::base::CPartDict as CSiftPartDict;
 impl CTwoPreaggCtx {
     /// The payloads of the range table that the keys read, by key.
     pub(crate) fn period_pays(&self) -> &[c_int] {
-        // SAFETY: an open run has its outer spec.
-        &self.rpay[..unsafe { (&*self.outer_spec).keys.count() }.max(0) as usize]
+        &self.rpay[..self.outer_spec().keys.count().max(0) as usize]
     }
     /// The range table of the run.
     ///

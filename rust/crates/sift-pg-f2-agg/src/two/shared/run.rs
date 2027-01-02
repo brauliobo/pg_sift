@@ -50,30 +50,24 @@ fn note_data_bailed(ext: Option<&CSiftTwoExtPlan>) {
 }
 #[inline]
 fn pull_untouched(ctx: &CTwoPreaggCtx) -> bool {
-    !ctx.progress.used_fallback
-        && unsafe {
-            let u = &*ctx.u;
-            (&*u.stats).grans_preagg == ctx.progress.grans0
-        }
+    !ctx.progress.used_fallback && ctx.grans_preagg() == ctx.progress.grans0
 }
 #[inline]
 fn can_bail(ctx: &CTwoPreaggCtx, include_pair: bool) -> bool {
-    unsafe {
-        let Some(ext) = ctx.ext.as_ref() else {
-            return false;
-        };
-        if !ext.bail_no_cube || !pull_untouched(ctx) {
-            return false;
-        }
-        if ctx.permanent_no_cube {
-            return true;
-        }
-        if ctx.gran_data_rejected {
-            return false;
-        }
-        ((include_pair && !ext.pair_ok_grans.is_null() && ctx.derived_cubes.is_null()) || !ctx.stored.is_null())
-            && !two_preagg_has_viable_stored(ctx)
+    let Some(ext) = ctx.ext() else {
+        return false;
+    };
+    if !ext.bail_no_cube || !pull_untouched(ctx) {
+        return false;
     }
+    if ctx.permanent_no_cube {
+        return true;
+    }
+    if ctx.gran_data_rejected {
+        return false;
+    }
+    ((include_pair && !ext.pair_ok_grans.is_null() && ctx.derived_cubes.is_null()) || !ctx.stored.is_null())
+        && !two_preagg_has_viable_stored(ctx)
 }
 #[inline]
 pub(super) fn shared_can_bail(
@@ -249,8 +243,9 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ok = false;
-    let st = unsafe {
-        crate::guard::run_ffi(err, || -> Result<(), SiftError> {
+    // SAFETY: C-ABI entrypoint pointers are valid for the duration of the scan.
+    unsafe {
+        let st = crate::guard::run_ffi(err, || -> Result<(), SiftError> {
             let ext = plan
                 .cast::<CSiftTwoExtPlan>()
                 .as_ref()
@@ -288,9 +283,9 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
             let fin_res = sift_r3_pg_two_preagg_ctx_finish(&mut ctx);
             ok = crate::common::closed(pull_res, fin_res)?;
             Ok(())
-        })
-    };
-    unsafe { finish_out(out, st, ok) }
+        });
+        finish_out(out, st, ok)
+    }
 }
 pub(super) fn cov_add(
     cov_p: Option<&mut CSiftTwoCoverage>,
@@ -389,44 +384,42 @@ pub(super) fn record_ok_ctx(
     *any_partial |= ci.gran_partial;
 }
 pub(super) fn ctx_month_plans_equal(a: &CTwoPreaggCtx, b: &CTwoPreaggCtx) -> bool {
-    unsafe {
-        month_plans_equal(
-            a.gran_partial,
-            a.mplan.date_leaf,
-            opt_slice(a.mplan.months, a.mplan.nmonths.max(0) as usize),
-            b.gran_partial,
-            b.mplan.date_leaf,
-            opt_slice(b.mplan.months, b.mplan.nmonths.max(0) as usize),
-        )
-    }
+    month_plans_equal(
+        a.gran_partial,
+        a.mplan.date_leaf,
+        a.month_plan_months(),
+        b.gran_partial,
+        b.mplan.date_leaf,
+        b.month_plan_months(),
+    )
 }
 pub(super) fn shared_disable_deferred(sh: &mut TwoSharedScanState, any_partial: bool) -> bool {
     sh.deferred_stream = false;
-    unsafe {
-        for c in opt_slice_mut(sh.ctxs, sh.narms) {
-            c.allow_partial_month = false;
-        }
-        if any_partial || sh.cov.as_ref().is_some_and(|c| c.any_uncovered) {
-            sh.bailed_all = true;
-            return false;
-        }
+    for c in sh.ctxs_mut() {
+        c.allow_partial_month = false;
+    }
+    if any_partial || sh.cov().is_some_and(|c| c.any_uncovered) {
+        sh.bailed_all = true;
+        return false;
     }
     true
 }
 pub(super) fn fill_pair_ptrs(sh: &mut TwoSharedScanState) {
-    sh.pok_scratch.resize(sh.narms, 0);
-    sh.pchk_scratch.resize(sh.narms, 0);
-    unsafe {
-        for ((pok, pchk), c) in sh.pok_scratch.iter_mut().zip(&mut sh.pchk_scratch).zip(opt_slice(sh.ctxs, sh.narms)) {
-            if let Some(ext) = c.ext.as_ref() {
-                *pok = ext.pair_ok_grans as usize;
-                *pchk = ext.pair_check_grans as usize;
-            } else {
-                *pok = 0;
-                *pchk = 0;
-            }
+    let mut pok_scratch = core::mem::take(&mut sh.pok_scratch);
+    let mut pchk_scratch = core::mem::take(&mut sh.pchk_scratch);
+    pok_scratch.resize(sh.narms, 0);
+    pchk_scratch.resize(sh.narms, 0);
+    for ((pok, pchk), c) in pok_scratch.iter_mut().zip(&mut pchk_scratch).zip(sh.ctxs()) {
+        if let Some(ext) = c.ext() {
+            *pok = ext.pair_ok_grans as usize;
+            *pchk = ext.pair_check_grans as usize;
+        } else {
+            *pok = 0;
+            *pchk = 0;
         }
     }
+    sh.pok_scratch = pok_scratch;
+    sh.pchk_scratch = pchk_scratch;
 }
 pub(super) fn shared_record_cov(
     sh: &mut TwoSharedScanState,

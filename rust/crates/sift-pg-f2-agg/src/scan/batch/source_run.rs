@@ -32,10 +32,11 @@ fn elem_or<T: Copy>(p: &[T], d: T) -> T {
 }
 #[inline]
 fn join_src_ncols(s: &JoinSrc) -> usize {
-    if !s.store.is_null() {
-        unsafe { (*s.store).ncols.max(0) as usize }
-    } else {
-        unsafe {
+    // SAFETY: `s.store` (when non-null) or `s.leaf`/`s.mask_leaf` are valid for the join source.
+    unsafe {
+        if !s.store.is_null() {
+            (*s.store).ncols.max(0) as usize
+        } else {
             opt_slice(s.leaf, s.in_r.ncols.max(0) as usize)
                 .iter()
                 .chain(opt_slice(s.mask_leaf, s.in_r.nmasks.max(0) as usize))

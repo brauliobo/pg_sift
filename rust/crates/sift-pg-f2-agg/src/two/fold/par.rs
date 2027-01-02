@@ -137,21 +137,19 @@ pub(super) unsafe extern "C" fn two_batch_gone(arg: *mut c_void) {
 }
 #[inline(always)]
 pub(crate) fn two_agg_desc_at(ctx: &CTwoPreaggCtx, pb: Option<&CTwoPartBind>, j: usize) -> TwoAggDesc {
-    unsafe {
-        let pl = &*ctx.plan;
-        let am = &pl.agg[j];
-        let outer = &*ctx.outer_spec;
-        let oa = &outer.calls[j];
-        TwoAggDesc {
-            src: am.src as u8,
-            outer_kind: oa.kind,
-            arg_cls: agg_class(oa.arg.typid),
-            ecol: am.ecol,
-            meas: pb.map_or(-1, |p| p.aggs[j].meas),
-            fclause: ctx.ext.as_ref().map_or(0, |e| e.agg_fclause[j]),
-            bin_mask: pb.map_or(0, |p| p.aggs[j].bin_mask),
-            rewrite_dist_id: ((pl.rewrite_dist_id >> (j as u32)) & 1) != 0,
-        }
+    let pl = ctx.plan();
+    let am = &pl.agg[j];
+    let outer = ctx.outer_spec();
+    let oa = &outer.calls[j];
+    TwoAggDesc {
+        src: am.src as u8,
+        outer_kind: oa.kind,
+        arg_cls: agg_class(oa.arg.typid),
+        ecol: am.ecol,
+        meas: pb.map_or(-1, |p| p.aggs[j].meas),
+        fclause: ctx.ext().map_or(0, |e| e.agg_fclause[j]),
+        bin_mask: pb.map_or(0, |p| p.aggs[j].bin_mask),
+        rewrite_dist_id: ((pl.rewrite_dist_id >> (j as u32)) & 1) != 0,
     }
 }
 pub(super) const SIFT_PM_SPECIAL_MASK: u32 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 7);
@@ -366,29 +364,27 @@ pub(crate) fn two_preagg_scale_accs(ctx: &CTwoPreaggCtx, ac: &mut [Acc], mult: u
     Ok(())
 }
 pub(super) fn native_keys(ctx: &CTwoPreaggCtx) -> u32 {
-    unsafe {
-        let nk = (&*ctx.outer_spec).keys.count().clamp(0, TWO_MAX_KEYS as i32) as usize;
-        let mut ext_kinds = [0u8; TWO_MAX_KEYS];
-        let mut ext_dims = [0i32; TWO_MAX_KEYS];
-        let ext = ctx.ext.as_ref();
-        if let Some(e) = ext {
-            for i in 0..nk {
-                ext_kinds[i] = e.keys[i].kind;
-                ext_dims[i] = e.keys[i].dim;
-            }
+    let nk = ctx.outer_spec().keys.count().clamp(0, TWO_MAX_KEYS as i32) as usize;
+    let mut ext_kinds = [0u8; TWO_MAX_KEYS];
+    let mut ext_dims = [0i32; TWO_MAX_KEYS];
+    let ext = ctx.ext();
+    if let Some(e) = ext {
+        for i in 0..nk {
+            ext_kinds[i] = e.keys[i].kind;
+            ext_dims[i] = e.keys[i].dim;
         }
-        let plan = &*ctx.plan;
-        compute_native_keys_mask(
-            ext.is_some(),
-            ext.is_some_and(|e| e.month_shifted),
-            ext.map_or(-1, |e| e.month_iv_pay),
-            ctx.sp.lookup_expand,
-            plan.month_key_idx,
-            &plan.key_ecol[..nk],
-            &ext_kinds[..nk],
-            &ext_dims[..nk],
-        )
     }
+    let plan = ctx.plan();
+    compute_native_keys_mask(
+        ext.is_some(),
+        ext.is_some_and(|e| e.month_shifted),
+        ext.map_or(-1, |e| e.month_iv_pay),
+        ctx.sp.lookup_expand,
+        plan.month_key_idx,
+        &plan.key_ecol[..nk],
+        &ext_kinds[..nk],
+        &ext_dims[..nk],
+    )
 }
 pub(crate) fn two_preagg_cal_key(
     pb: &CTwoPartBind,

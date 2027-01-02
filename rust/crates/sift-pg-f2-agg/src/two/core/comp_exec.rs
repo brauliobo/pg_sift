@@ -27,6 +27,7 @@ use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{sift_agg_mont
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_agg_plan::plan::star::probe::sift_star_probe_i64;
 use sift_pg_agg_plan::plan::star::push::sift_star_push;
+use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_scope::scope::unnest::core::sift_f2_unnest_bin_mask;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -358,19 +359,19 @@ pub(crate) fn two_preagg_entity_gran_ok(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
 ) -> Result<bool, sift_host::SiftError> {
-    if ctx.sp.entity_star.is_null() || ctx.sp.entity_raw_leaf < 0 {
+    let Some(entity_star) = ctx.entity_star().filter(|_| ctx.sp.entity_raw_leaf >= 0) else {
         return Ok(true);
-    }
-    let key = &mut ctx.pb.entity_key;
-    unsafe {
-        zone_key_ok(&ctx.pb.pbind, o, key.zleaf, &mut key.zones, &mut key.zones_done, ctx.sp.entity_star.as_ref())
-    }
+    };
+    let mut key = ctx.pb.entity_key;
+    let res = zone_key_ok(&ctx.pb.pbind, o, key.zleaf, &mut key.zones, &mut key.zones_done, Some(entity_star));
+    ctx.pb.entity_key = key;
+    res
 }
 pub(crate) fn two_preagg_entity_present(ctx: &CTwoPreaggCtx, o: &GranuleOffer<'_>, grp: &CSiftPreaggGroupHdr) -> bool {
-    if ctx.sp.entity_star.is_null() || ctx.sp.entity_raw_leaf < 0 {
+    let Some(entity_star) = ctx.entity_star().filter(|_| ctx.sp.entity_raw_leaf >= 0) else {
         return true;
-    }
-    unsafe { lookup_head(&*ctx.sp.entity_star, &ctx.pb.entity_key, o, &ctx.pb, grp) != 0 }
+    };
+    lookup_head(entity_star, &ctx.pb.entity_key, o, &ctx.pb, grp) != 0
 }
 pub(crate) fn two_preagg_lookup_rows(
     ctx: &CTwoPreaggCtx,
@@ -379,24 +380,21 @@ pub(crate) fn two_preagg_lookup_rows(
     grp: &CSiftPreaggGroupHdr,
     first: &mut [u32; TWO_STAR_MAX_DIMS],
 ) -> bool {
-    unsafe {
-        let ldims = ctx.ext.as_ref().map_or(0, |e| e.lookup_dims);
-        if ldims == 0 {
-            return true;
-        }
-        let pipe = &*(&*ctx.u).pipe;
-        let mut m = ldims;
-        while m != 0 {
-            let d = m.trailing_zeros() as usize;
-            m &= m - 1;
-            first[d] =
-                if ctx.sp.lookup_leaf[d] < 0 { 1 } else { lookup_head(&*pipe.dim[d], &pb.lookup[d], o, pb, grp) };
-            if first[d] == 0 {
-                return false;
-            }
-        }
-        true
+    let ldims = ctx.ext().map_or(0, |e| e.lookup_dims);
+    if ldims == 0 {
+        return true;
     }
+    let pipe = ctx.pipe();
+    let mut m = ldims;
+    while m != 0 {
+        let d = m.trailing_zeros() as usize;
+        m &= m - 1;
+        first[d] = if ctx.sp.lookup_leaf[d] < 0 { 1 } else { lookup_head(pipe.dim(d), &pb.lookup[d], o, pb, grp) };
+        if first[d] == 0 {
+            return false;
+        }
+    }
+    true
 }
 fn lookup_row_mult_dim(dim: &CSiftStarDim, r: u32, pay_mask: u32) -> u32 {
     let rows = unsafe { dim.rows() };
@@ -406,51 +404,61 @@ fn lookup_row_mult_dim(dim: &CSiftStarDim, r: u32, pay_mask: u32) -> u32 {
 }
 pub(crate) fn two_preagg_lookup_init_mult(ctx: &mut CTwoPreaggCtx, first: &[u32; TWO_STAR_MAX_DIMS]) {
     ctx.lookup_mult = 1;
-    unsafe {
-        let Some(ext) = ctx.ext.as_ref() else {
-            return;
-        };
-        let pipe = &*(&*ctx.u).pipe;
-        let mut m = ext.lookup_dims;
-        while m != 0 {
-            let d = m.trailing_zeros() as usize;
-            m &= m - 1;
-            ctx.lookup_row[d] = first[d];
-            if ((ctx.sp.lookup_expand >> (d as u32)) & 1) != 0 {
-                let mult = lookup_row_mult_dim(&*pipe.dim[d], first[d], ext.lookup_group_pay[d]);
-                ctx.lookup_dim_mult[d] = mult;
-                ctx.lookup_mult *= u64::from(mult);
-            } else {
-                ctx.lookup_dim_mult[d] = 1;
-            }
+    let Some(ext) = ctx.ext() else {
+        return;
+    };
+    let pipe = ctx.pipe();
+    let expand = ctx.sp.lookup_expand;
+    let mut lookup_row = ctx.lookup_row;
+    let mut lookup_dim_mult = ctx.lookup_dim_mult;
+    let mut lookup_mult = 1u64;
+    let mut m = ext.lookup_dims;
+    while m != 0 {
+        let d = m.trailing_zeros() as usize;
+        m &= m - 1;
+        lookup_row[d] = first[d];
+        if ((expand >> (d as u32)) & 1) != 0 {
+            let mult = lookup_row_mult_dim(pipe.dim(d), first[d], ext.lookup_group_pay[d]);
+            lookup_dim_mult[d] = mult;
+            lookup_mult *= u64::from(mult);
+        } else {
+            lookup_dim_mult[d] = 1;
         }
     }
+    ctx.lookup_row = lookup_row;
+    ctx.lookup_dim_mult = lookup_dim_mult;
+    ctx.lookup_mult = lookup_mult;
 }
 pub(crate) fn two_preagg_lookup_next(ctx: &mut CTwoPreaggCtx, first: &[u32; TWO_STAR_MAX_DIMS]) -> bool {
-    if ctx.sp.lookup_expand == 0 {
+    let expand = ctx.sp.lookup_expand;
+    if expand == 0 {
         return false;
     }
-    unsafe {
-        let pipe = &*(&*ctx.u).pipe;
-        let ext = &*ctx.ext;
-        let res = lookup_advance_cartesian(
-            ctx.sp.lookup_expand,
-            first,
-            &mut ctx.lookup_row,
-            &mut ctx.lookup_dim_mult,
-            |d, row1| (*pipe.dim[d]).rows().next_row(row1),
-            |d, a, b| {
-                let pm = ext.lookup_group_pay[d];
-                pm == 0 || (*pipe.dim[d]).rows().same_payload(a as usize, b as usize, pm)
-            },
-            |d, row1| lookup_row_mult_dim(&*pipe.dim[d], row1, ext.lookup_group_pay[d]),
-        );
-        if let Some(m) = res {
-            ctx.lookup_mult = m;
-            true
-        } else {
-            false
-        }
+    let Some(ext) = ctx.ext() else {
+        return false;
+    };
+    let pipe = ctx.pipe();
+    let mut lookup_row = ctx.lookup_row;
+    let mut lookup_dim_mult = ctx.lookup_dim_mult;
+    let res = lookup_advance_cartesian(
+        expand,
+        first,
+        &mut lookup_row,
+        &mut lookup_dim_mult,
+        |d, row1| StarDimView::new(pipe.dim(d)).next_row(row1),
+        |d, a, b| {
+            let pm = ext.lookup_group_pay[d];
+            pm == 0 || StarDimView::new(pipe.dim(d)).same_payload(pm, a, b)
+        },
+        |d, row1| lookup_row_mult_dim(pipe.dim(d), row1, ext.lookup_group_pay[d]),
+    );
+    ctx.lookup_row = lookup_row;
+    ctx.lookup_dim_mult = lookup_dim_mult;
+    if let Some(m) = res {
+        ctx.lookup_mult = m;
+        true
+    } else {
+        false
     }
 }
 pub(crate) fn two_preagg_comp_count(
