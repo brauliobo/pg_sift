@@ -117,7 +117,8 @@ SiftStatus sift_pg_f2agg_datum_get_interval_p(int64 *i_0, uint64 *u_0, int32 *s_
 	*u_0 = 0;
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_pg_f2agg_datum_get_jsonb_p(void **p_0, uint64 *u_0, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY(Jsonb *jb = DatumGetJsonbP((Datum) (*u_0)); 	*p_0 = jb;
+SiftStatus sift_pg_f2agg_datum_get_jsonb_p(void **p_0, uint64 *u_0, uint32 *w_0, SiftErrBuf *err) { SIFT_LEAF_TRY(Jsonb *jb = DatumGetJsonbP((Datum) (*u_0));
+		*p_0 = jb;
 	*w_0 = (uint32) VARSIZE(jb);
 	*u_0 = 0;
 	); }

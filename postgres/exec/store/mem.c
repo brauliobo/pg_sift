@@ -52,7 +52,8 @@ SiftStatus sift_pg_f2store_key_dim(void **p_0, void **p_1, void **p_2, void **p_
 						uint32 *w_1, uint32 *w_2, int32 *s_0, int32 *s_1, int32 *s_2, int32 *s_3, bool *b_0,
 						bool *b_1, bool *b_2, SiftErrBuf *err)
 {
-	SIFT_LEAF_TRY(PartBind *pb = (PartBind *) (*p_1); 	*p_0 = pb->key_dim;
+	SIFT_LEAF_TRY(PartBind *pb = (PartBind *) (*p_1);
+		*p_0 = pb->key_dim;
 	*p_1 = pb->key_scale;
 	*p_2 = pb->dict;
 	*p_3 = pb->dist_dict;
