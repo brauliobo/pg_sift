@@ -87,8 +87,15 @@ fn par_enter(concurrent: bool) -> Result<*mut HostParallelLeader, SiftError> {
         let rl = &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CR3ParLeader>() as u64)?
             .cast::<CR3ParLeader>();
         rl.pushed_active = pg::sift_crt_pg_push_snapshot()?;
-        rl.pub_ldr.snapshot = pg::sift_crt_pg_worker_snapshot(u64::from(concurrent))?.cast();
-        let _ = pg::sift_crt_pg_enter_parallel()?;
+        rl.pub_ldr.snapshot = sift_pg_base::pg::guard(|| {
+            if concurrent {
+                sift_pg_sys::pg::RegisterSnapshot(sift_pg_sys::pg::GetTransactionSnapshot())
+            } else {
+                &raw mut sift_pg_sys::pg::SnapshotAnyData
+            }
+        })?
+        .cast();
+        sift_pg_base::pg::guard(|| sift_pg_sys::pg::EnterParallelMode())?;
         Ok((&raw mut rl.pub_ldr).cast())
     }
 }
@@ -104,15 +111,14 @@ struct ParSetup<'a> {
 fn par_setup(ldr: &mut CSiftParLeader, setup: &ParSetup<'_>) -> Result<bool, SiftError> {
     // SAFETY: the leader is live, and each chunk is written within the size it was asked with.
     unsafe {
-        let (mut wal_bytes, mut buffer_bytes) = (0u64, 0u64);
-        let name = setup.worker.as_ptr().cast_mut().cast();
-        let workers = i64::from(setup.nworkers);
-        ldr.pcxt = pg::sift_crt_pg_parallel_create(name, workers, &mut wal_bytes, &mut buffer_bytes)?.cast();
-        let (wal_bytes, buffer_bytes) = (wal_bytes as usize, buffer_bytes as usize);
-        let snap_sz = match setup.snapshot.is_null() {
-            true => 0,
-            false => pg::sift_crt_pg_snapshot_space(setup.snapshot.cast())? as usize,
-        };
+        let wal_bytes = mem::size_of::<sift_pg_sys::pg::WalUsage>() * (setup.nworkers as usize);
+        let buffer_bytes = mem::size_of::<sift_pg_sys::pg::BufferUsage>() * (setup.nworkers as usize);
+        ldr.pcxt = sift_pg_base::pg::guard(|| {
+            sift_pg_sys::pg::CreateParallelContext(c"pg_sift".as_ptr(), setup.worker.as_ptr(), setup.nworkers)
+        })?
+        .cast();
+        let snap_sz =
+            if setup.snapshot.is_null() { 0 } else { sift_pg_sys::pg::EstimateSnapshotSpace(setup.snapshot.cast()) };
         let prog = progress_ops::sift_progress_plan(setup.nworkers);
         let handle_sz = if prog.slot >= 0 { mem::size_of::<progress::CProgressHandle>() } else { 0 };
         let mut sizes = Vec::with_capacity(6);
@@ -130,7 +136,14 @@ fn par_setup(ldr: &mut CSiftParLeader, setup: &ParSetup<'_>) -> Result<bool, Sif
             par_end(ldr);
             return Ok(false);
         }
-        let chunk = |key: u64, bytes: usize| pg::sift_crt_pg_toc_insert(ldr.pcxt.cast(), key, bytes as u64);
+        let chunk = |key: u64, bytes: usize| -> Result<*mut u8, SiftError> {
+            Ok(sift_pg_base::pg::guard(|| {
+                let toc = (*ldr.pcxt.cast::<ParallelContext>()).toc;
+                let p = sift_pg_sys::pg::shm_toc_allocate(toc, bytes);
+                sift_pg_sys::pg::shm_toc_insert(toc, key, p);
+                p.cast()
+            })?)
+        };
         if prog.slot >= 0 {
             *chunk(SIFT_PAR_KEY_PROGRESS, handle_sz)?.cast::<progress::CProgressHandle>() = prog;
         }
@@ -138,7 +151,7 @@ fn par_setup(ldr: &mut CSiftParLeader, setup: &ParSetup<'_>) -> Result<bool, Sif
         ldr.parts = chunk(SIFT_PAR_KEY_PARTS, setup.parts_size)?.cast();
         if snap_sz > 0 {
             let space = chunk(SIFT_PAR_KEY_SNAPSHOT, snap_sz)?;
-            let _ = pg::sift_crt_pg_serialize_snapshot(setup.snapshot.cast(), space.cast())?;
+            sift_pg_base::pg::guard(|| sift_pg_sys::pg::SerializeSnapshot(setup.snapshot.cast(), space.cast()))?;
         }
         ldr.walusage = chunk(SIFT_PAR_KEY_WALUSAGE, wal_bytes)?.cast();
         ldr.bufferusage = chunk(SIFT_PAR_KEY_BUFFERUSAGE, buffer_bytes)?.cast();
@@ -186,18 +199,17 @@ fn par_wait(ldr: &mut CSiftParLeader) -> Result<(), SiftError> {
         sift_maint_aux_workers(-ldr.aux_workers);
         ldr.aux_workers = 0;
         progress_ops::sift_progress_pause();
-        let worker_wal = (0..launched(ldr)).try_fold(0u64, |sum, i| {
-            let wal = pg::sift_crt_pg_instr_accum(ldr.bufferusage.cast(), ldr.walusage.cast(), i as i64)?;
-            Ok::<_, SiftError>(sum.wrapping_add(wal))
+        let worker_wal = (0..launched(ldr)).fold(0u64, |sum, i| {
+            let bu = ldr.bufferusage.cast::<sift_pg_sys::pg::BufferUsage>().add(i);
+            let wu = ldr.walusage.cast::<sift_pg_sys::pg::WalUsage>().add(i);
+            sift_pg_sys::pg::InstrAccumParallelQuery(bu, wu);
+            sum.wrapping_add((*wu).wal_bytes)
         });
-        if let Ok(wal) = worker_wal
-            && ldr.paced
-            && wal > 0
-        {
-            super::pg_syms::sift_f2_pace_advance_wal(wal);
+        if ldr.paced && worker_wal > 0 {
+            super::pg_syms::sift_f2_pace_advance_wal(worker_wal);
         }
         progress_ops::sift_progress_resume();
-        worker_wal.map(|_| ())
+        Ok(())
     }
 }
 fn par_end(ldr: &mut CSiftParLeader) {
@@ -231,18 +243,24 @@ fn worker_begin(w: &mut CSiftParWorker, toc: core::ptr::NonNull<c_void>) -> Resu
         pg::sift_crt_pg_worker_activity(toc.cast())?;
         sift_pg_base::zero::zero_slice(w, 1);
         w.toc = toc.cast();
-        let chunk = |key: u64, missing_ok: bool| pg::sift_crt_pg_toc_lookup(toc.cast(), key, u64::from(missing_ok));
+        let chunk = |key: u64, missing_ok: bool| -> Result<*mut u8, SiftError> {
+            Ok(sift_pg_base::pg::guard(|| sift_pg_sys::pg::shm_toc_lookup(toc.cast(), key, missing_ok).cast())?)
+        };
         let snapshot = chunk(SIFT_PAR_KEY_SNAPSHOT, true)?;
         w.shared = chunk(SIFT_PAR_KEY_SHARED, false)?.cast();
         w.parts = chunk(SIFT_PAR_KEY_PARTS, false)?.cast();
         let common = &*w.shared.cast::<CParCommonHead>();
         open_worker_relations(w, common)?;
         w.restored = !snapshot.is_null();
-        w.snapshot = match snapshot.is_null() {
-            true => pg::sift_crt_pg_worker_snapshot(0)?.cast(),
-            false => pg::sift_crt_pg_register_snapshot(snapshot.cast())?.cast(),
-        };
-        pg::sift_crt_pg_instr_start()?;
+        w.snapshot = sift_pg_base::pg::guard(|| {
+            if snapshot.is_null() {
+                &raw mut sift_pg_sys::pg::SnapshotAnyData
+            } else {
+                sift_pg_sys::pg::RegisterSnapshot(sift_pg_sys::pg::RestoreSnapshot(snapshot.cast()))
+            }
+        })?
+        .cast();
+        sift_pg_sys::pg::InstrStartParallelQuery();
         super::pg_syms::sift_f2_pace_attach_parallel(common.pace.as_ptr().cast());
         if let Ok(progress_chunk) = chunk(SIFT_PAR_KEY_PROGRESS, true)
             && !progress_chunk.is_null()
@@ -292,10 +310,14 @@ fn worker_end(w: &mut CSiftParWorker) {
         super::pg_syms::sift_f2_pace_detach_parallel();
         progress_ops::sift_progress_detach();
         if !w.toc.is_null() {
-            let chunk = |key| pg::sift_crt_pg_toc_lookup(w.toc.cast(), key, 1).unwrap_or(ptr::null_mut());
+            let chunk = |key| sift_pg_sys::pg::shm_toc_lookup(w.toc.cast(), key, true);
             let (buffers, wal) = (chunk(SIFT_PAR_KEY_BUFFERUSAGE), chunk(SIFT_PAR_KEY_WALUSAGE));
             if !buffers.is_null() && !wal.is_null() {
-                let _ = pg::sift_crt_pg_instr_end(buffers.cast(), wal.cast());
+                let idx = super::pg_syms::ParallelWorkerNumber as usize;
+                sift_pg_sys::pg::InstrEndParallelQuery(
+                    buffers.cast::<sift_pg_sys::pg::BufferUsage>().add(idx),
+                    wal.cast::<sift_pg_sys::pg::WalUsage>().add(idx),
+                );
             }
         }
         if w.restored && !w.snapshot.is_null() {
@@ -724,7 +746,25 @@ super::host_fns! {
         if launch_workers(ldr)? == 0 {
             return Ok(false);
         }
-        unsafe { pg::sift_crt_pg_parallel_attach(ldr.pcxt.cast(), what.as_ptr(), index.as_ptr().cast())? };
+        sift_pg_base::pg::guard(|| unsafe {
+            let pcxt = ldr.pcxt.cast::<ParallelContext>();
+            if sift_pg_sys::pg::errstart(sift_pg_sys::pg::DEBUG1, ptr::null()) {
+                let name = sift_pg_sys::pg::RelationGetRelationName(index.as_ptr().cast());
+                let _ = sift_pg_sys::pg::errmsg_internal(
+                    c"building %s index \"%s\" with %d parallel workers".as_ptr(),
+                    what.as_ptr(),
+                    name,
+                    (*pcxt).nworkers_launched,
+                );
+                sift_pg_sys::pg::errfinish(ptr::null(), 0, ptr::null());
+            }
+            #[cfg(feature = "testing")]
+            if crate::crt::host::pg_rt::test_dsm_fail_has(b"parallel_attach") {
+                sift_pg_sys::pg::QueryCancelPending = 1;
+                sift_pg_sys::pg::InterruptPending = 1;
+            }
+            sift_pg_sys::pg::WaitForParallelWorkersToAttach(pcxt);
+        })?;
         Ok(true)
     };
 }

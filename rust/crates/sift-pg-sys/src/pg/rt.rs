@@ -1,6 +1,7 @@
 use super::{
-    AttrNumber, Datum, HeapTupleHeader, LOCKMODE, LOCKTAG, LWLockPadded, LockData, Oid, PGPROC,
-    SharedInvalidationMessage,
+    AttrNumber, BlockNumber, BufferUsage, BulkWriteBuffer, BulkWriteState, Datum, HeapTuple, HeapTupleHeader, LOCKMODE,
+    LOCKTAG, LWLockPadded, LockData, Oid, PGPROC, Relation, ScanDirection, ScanKeyData, SharedInvalidationMessage,
+    TableScanDesc, WalUsage,
 };
 use core::cell::UnsafeCell;
 use core::ffi::c_int;
@@ -60,4 +61,9 @@ unsafe extern "C-unwind" {
     pub fn GetLockConflicts(locktag: *const LOCKTAG, lockmode: LOCKMODE, countp: *mut c_int) -> *mut core::ffi::c_void;
     pub fn GetLockStatusData() -> *mut LockData;
     pub fn pgstat_fetch_stat_numbackends() -> c_int;
+    pub fn smgr_bulk_write(bulkstate: *mut BulkWriteState, blocknum: BlockNumber, buf: BulkWriteBuffer, page_std: bool);
+    pub fn InstrAccumParallelQuery(bufusage: *mut BufferUsage, walusage: *mut WalUsage);
+    pub fn InstrEndParallelQuery(bufusage: *mut BufferUsage, walusage: *mut WalUsage);
+    pub fn table_beginscan_catalog(relation: Relation, nkeys: c_int, key: *mut ScanKeyData) -> TableScanDesc;
+    pub fn heap_getnext(sscan: TableScanDesc, direction: ScanDirection) -> HeapTuple;
 }

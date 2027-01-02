@@ -77,6 +77,8 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_text_len(p1: *const c_char, u0: u64) -> usize => server::cstring_to_text_with_len(p1, u0 as c_int).addr();
     pub(crate) sift_crt_pg_drop_snapshot(p0: *mut HostSnap) -> () => { if is_mvcc_snap(sift_pg_base::pg::held(p0)) { externs::UnregisterSnapshot(p0); } };
     pub(crate) sift_crt_pg_unregister_snapshot(p0: *mut HostSnap) -> () => { externs::UnregisterSnapshot(p0); };
+    pub(crate) sift_crt_pg_parallel_destroy(p0: *mut ParallelContext) -> () => sys::pg::DestroyParallelContext(p0);
+    pub(crate) sift_crt_pg_exit_parallel() -> () => sys::pg::ExitParallelMode();
     pub(crate) sift_crt_pg_build_info(p0: *mut HostRel, u0: u64) -> *mut u8 => {
         let ii = server::BuildIndexInfo(p0);
         ii.byte_add(sys::pg_layout().index_concurrent).cast::<bool>().write(u0 != 0);

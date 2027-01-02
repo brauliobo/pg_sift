@@ -309,8 +309,6 @@ SiftStatus sift_crt_pg_epoch_hold(Relation p0, MemoryContext p1, uint64 *out_ret
 		*out_ret = 1;
 done: ;  CRT_FINISH
 }
-CRT_ACTION(SiftStatus sift_crt_pg_apply_batch(void *p0, void *p1, void *p2, uint64 u0, SiftErrBuf *err),
-		   ((void (*)(void *, SiftCombHdr *const *, uint32)) p0)(p1, (SiftCombHdr *const *) p2, (uint32) u0);)
 SiftStatus sift_crt_pg_limit_defaults(const SiftResource *p0, void *p1, uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY const SiftPhaseInputs *d = p1;
@@ -330,10 +328,6 @@ CRT_READ(SiftStatus sift_crt_pg_phase_inputs(SiftPhaseInputs *p0, SiftErrBuf *er
 	return SIFT_STATUS_OK; }
 CRT_READ(SiftStatus sift_crt_pg_resource_bound(const SiftPhaseInputs *p0, SiftBoundValue *p1, int64 i1, SiftErrBuf *err)) *p1 = sift_resource_bound((SiftResourceId) i1, p0);
 	return SIFT_STATUS_OK; }
-CRT_ACTION(SiftStatus sift_crt_pg_bulk_start(Relation p0, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) smgr_bulk_start_rel(p0, (ForkNumber) i1);)
-CRT_ACTION(SiftStatus sift_crt_pg_bulk_write(BulkWriteState *p0, BulkWriteBuffer p1, uint64 u0, SiftErrBuf *err), smgr_bulk_write(p0, (BlockNumber) u0, p1, true);)
-CRT_ACTION(SiftStatus sift_crt_pg_bulk_finish(BulkWriteState *p0, SiftErrBuf *err), smgr_bulk_finish(p0);)
-CRT_ACTION(SiftStatus sift_crt_pg_bulk_buffer(BulkWriteState *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) smgr_bulk_get_buf(p0)->data;)
 SiftStatus sift_crt_pg_reserve_blocks(Relation p0, void *p1, void *p2, SiftErrBuf *err)
 {
 	CRT_TRY Relation rel = p0;
@@ -364,11 +358,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_reserve_below(Relation p0, uint64 u0, uint64 u1
 CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_store_release(Relation p0, void *p1, int64 i1, SiftErrBuf *err), store_update(p0, &(SiftDirChange) {.release = p1, .nrelease = (int) i1, .extra = InvalidBuffer}, false, NULL);)
 CRT_ACTION(SiftStatus sift_crt_pg_new_locked(Relation p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (int) new_locked(p0, (BlockNumber) u0);)
-CRT_BEGIN(SiftStatus sift_crt_pg_parallel_create(const char *p0, int64 i1, uint64 *out_u0, uint64 *out_u1, uint64 *out_ret, SiftErrBuf *err))
-	*out_u0 = sizeof(WalUsage) * i1;
-	*out_u1 = sizeof(BufferUsage) * i1;
-	*out_ret = (uint64) (uintptr_t) CreateParallelContext("pg_sift", p0, (int) i1);
-CRT_END
 #define SIFT_PAR_QUERY_TEXT UINT64CONST(0x5100000000000006)
 SiftStatus sift_crt_pg_parallel_init(void *p0, void *p1, uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err)
 {
@@ -388,45 +377,10 @@ SiftStatus sift_crt_pg_parallel_init(void *p0, void *p1, uint64 u0, int64 i1, ui
 		}
 		*out_ret = pcxt->seg != NULL; CRT_FINISH
 }
-CRT_BEGIN(SiftStatus sift_crt_pg_toc_insert(ParallelContext *p0, uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err))
-	void *p = shm_toc_allocate(p0->toc, u1);
-	shm_toc_insert(p0->toc, u0, p);
-	*out_ret = (uint64) (uintptr_t) p;
-CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_toc_lookup(shm_toc *p0, uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) shm_toc_lookup(p0, u0, u1 != 0);)
-CRT_BEGIN(SiftStatus sift_crt_pg_parallel_attach(ParallelContext *pcxt, const char *what, Relation index, SiftErrBuf *err))
-	if (what && index)
-		elog(DEBUG1, "building %s index \"%s\" with %d parallel workers", what, RelationGetRelationName(index), pcxt->nworkers_launched);
-#ifdef SIFT_TESTING
-	if (sift_test_dsm_fail && strstr(sift_test_dsm_fail, "parallel_attach")) {
-		QueryCancelPending = true;
-		InterruptPending = true;
-	}
-#endif
-	WaitForParallelWorkersToAttach(pcxt);
-CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_parallel_destroy(ParallelContext *p0, SiftErrBuf *err), DestroyParallelContext(p0);)
-CRT_ACTION(SiftStatus sift_crt_pg_exit_parallel(uint64 *out_ret, SiftErrBuf *err), *out_ret = ((ExitParallelMode(), (uint64) 0));)
-CRT_ACTION(SiftStatus sift_crt_pg_enter_parallel(uint64 *out_ret, SiftErrBuf *err), *out_ret = ((EnterParallelMode(), (uint64) 0));)
 CRT_BEGIN(SiftStatus sift_crt_pg_worker_activity(shm_toc *toc, SiftErrBuf *err))
 	debug_query_string = shm_toc_lookup(toc, SIFT_PAR_QUERY_TEXT, true);
 	pgstat_report_activity(STATE_RUNNING, debug_query_string);
 CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_worker_snapshot(uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = ((uint64) (uintptr_t) (u0 ? RegisterSnapshot(GetTransactionSnapshot()) : SnapshotAny));)
-CRT_ACTION(SiftStatus sift_crt_pg_serialize_snapshot(Snapshot p0, void *p1, uint64 *out_ret, SiftErrBuf *err), *out_ret = ((SerializeSnapshot(p0, (char *) p1), (uint64) 0));)
-CRT_READ(SiftStatus sift_crt_pg_snapshot_space(Snapshot p0, uint64 *out_ret, SiftErrBuf *err)) *out_ret = (EstimateSnapshotSpace(p0));
-	return SIFT_STATUS_OK; }
-CRT_ACTION(SiftStatus sift_crt_pg_register_snapshot(void *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = ((uint64) (uintptr_t) RegisterSnapshot(p0 ? RestoreSnapshot((char *) p0) : GetTransactionSnapshot()));)
-CRT_READ(SiftStatus sift_crt_pg_instr_accum(BufferUsage *p0, WalUsage *p1, int64 i2, uint64 *out_ret,
-											SiftErrBuf *err))
-	InstrAccumParallelQuery(&p0[i2], &p1[i2]);
-	*out_ret = p1[i2].wal_bytes;
-	return SIFT_STATUS_OK;
-}
-CRT_READ(SiftStatus sift_crt_pg_instr_start(SiftErrBuf *err)) InstrStartParallelQuery();
-	return SIFT_STATUS_OK; }
-CRT_READ(SiftStatus sift_crt_pg_instr_end(BufferUsage *p0, WalUsage *p1, SiftErrBuf *err)) InstrEndParallelQuery(&(p0)[ParallelWorkerNumber], &(p1)[ParallelWorkerNumber]);
-	return SIFT_STATUS_OK; }
 CRT_BEGIN(SiftStatus sift_crt_pg_space(void *p0, SiftApiSpace *p1, uint64 *out_ret, SiftErrBuf *err))
 	const SiftApiRel *r = p0;
 	*out_ret = (r->inspect->space(r, p1), (uint64) 0);
@@ -461,12 +415,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_backlog(void *p0, uint64 *out_ret, SiftErrBuf *
 	const SiftApiRel *r = p0;
 	*out_ret = (r->inspect != NULL && r->inspect->l0_backlog_due != NULL && r->inspect->l0_backlog_due(r->rel));
 CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_scan_begin(Relation p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) table_beginscan_catalog(p0, 0, NULL);)
-CRT_BEGIN(SiftStatus sift_crt_pg_scan_next(TableScanDesc p0, void *p1, uint64 *out_ret, SiftErrBuf *err))
-	HeapTuple t = heap_getnext(p0, ForwardScanDirection);
-	*out_ret = t ? (memcpy(p1, GETSTRUCT(t), sizeof(FormData_pg_class)), (uint64) 1) : 0;
-CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_scan_end(TableScanDesc p0, SiftErrBuf *err), table_endscan(p0);)
 CRT_BEGIN(SiftStatus sift_crt_pg_backend_status(int64 i1, uint64 *out_u0, uint64 *out_u1, uint64 *out_u2, uint64 *out_u3, int64 *out_i2, SiftErrBuf *err))
 	const PgBackendStatus *be = &pgstat_get_local_beentry_by_index((int) i1)->backendStatus;
 	uint64 u[4] = {be->st_databaseid, be->st_progress_command, be->st_progress_param[PROGRESS_CREATEIDX_INDEX_OID], be->st_progress_param[PROGRESS_CREATEIDX_COMMAND]};

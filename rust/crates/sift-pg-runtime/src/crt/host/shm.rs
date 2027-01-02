@@ -172,8 +172,7 @@ pub(crate) unsafe fn sift_shm_host_comb_apply_try(
     batch: *const *mut CCombHdr,
     nb: u32,
 ) -> Result<(), SiftError> {
-    let (apply, batch) = ((apply as *mut u8).cast(), crate::ffi_ptr(batch));
-    unsafe { pg::sift_crt_pg_apply_batch(apply, ctx.cast(), batch, u64::from(nb)) }
+    Ok(sift_pg_base::pg::guard(|| unsafe { apply(ctx.cast(), batch, nb) })?)
 }
 pub unsafe fn sift_comb_queue_init(q: *mut u8, tranche_id: c_int) {
     unsafe { CombQueue::init(q.cast(), tranche_id) };

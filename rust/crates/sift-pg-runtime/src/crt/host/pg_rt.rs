@@ -26,6 +26,16 @@ unsafe extern "C" {
     static sift_test_dsm_fail: *const c_char;
 }
 
+#[cfg(feature = "testing")]
+#[inline]
+pub(crate) fn test_dsm_fail_has(tag: &[u8]) -> bool {
+    // SAFETY: reads backend-local GUC string pointer.
+    unsafe {
+        !sift_test_dsm_fail.is_null()
+            && sift_pg_base::cstr::cstr_bytes(sift_test_dsm_fail).windows(tag.len()).any(|w| w == tag)
+    }
+}
+
 macro_rules! read_at {
     ($base:expr, $off:expr, $ty:ty) => {
         $base.byte_add($off).cast::<$ty>().read()
@@ -228,8 +238,7 @@ pub(crate) fn sift_crt_pg_start_tx() -> Result<(), SiftError> {
         pg::PushActiveSnapshot(pg::GetTransactionSnapshot());
         #[cfg(feature = "testing")]
         {
-            !sift_test_dsm_fail.is_null()
-                && sift_pg_base::cstr::cstr_bytes(sift_test_dsm_fail).windows(12).any(|w| w == b"maint_rescan")
+            test_dsm_fail_has(b"maint_rescan")
         }
         #[cfg(not(feature = "testing"))]
         false
@@ -282,12 +291,7 @@ pub(crate) fn sift_crt_pg_rel_info(oid: u32) -> Option<(u8, bool, u32, bool, cor
 
 #[cfg(feature = "testing")]
 pub(crate) fn sift_crt_pg_postwal_fault() -> Result<(), SiftError> {
-    // SAFETY: reads backend GUC string when fault injection is enabled.
-    let fail = unsafe {
-        !sift_test_dsm_fail.is_null()
-            && sift_pg_base::cstr::cstr_bytes(sift_test_dsm_fail).windows(18).any(|w| w == b"manifest_drop_snap")
-    };
-    if fail {
+    if test_dsm_fail_has(b"manifest_drop_snap") {
         return Err(crate::crt::host::pg_err(
             pg::ERRCODE_INSUFFICIENT_RESOURCES as u32,
             "sift test: the snapshot of the slot cannot be dropped (manifest_drop_snap)",

@@ -9,19 +9,32 @@ use sift_pg_base::pg::types::LockMode;
 pub(crate) fn scan_pg_class(mut on_row: impl FnMut(&[u8; 144]) -> Result<(), SiftError>) -> Result<(), SiftError> {
     unsafe {
         let pg_class = crate::crt::host::open_table(RELATION_RELATION_ID, LockMode::ACCESS_SHARE)?;
-        let scan = pg::sift_crt_pg_scan_begin(pg_class.as_ptr().cast())?;
+        let scan = sift_pg_base::pg::guard(|| {
+            sift_pg_sys::pg::table_beginscan_catalog(pg_class.as_ptr().cast(), 0, ptr::null_mut())
+        })?;
         let mut row_buf = [0u8; 144];
         let res = (|| -> Result<(), SiftError> {
             loop {
-                let has = pg::sift_crt_pg_scan_next(scan.cast(), row_buf.as_mut_ptr().cast())?;
-                if has == 0 {
+                let has = sift_pg_base::pg::guard(|| {
+                    let t = sift_pg_sys::pg::heap_getnext(scan, sift_pg_sys::pg::ScanDirection::ForwardScanDirection);
+                    if t.is_null() {
+                        return false;
+                    }
+                    let src = sift_pg_sys::pg::GETSTRUCT::<sift_pg_sys::pg::FormData_pg_class>(t).cast::<u8>();
+                    let n = core::mem::size_of::<sift_pg_sys::pg::FormData_pg_class>().min(row_buf.len());
+                    for (i, dst) in row_buf[..n].iter_mut().enumerate() {
+                        *dst = *src.add(i);
+                    }
+                    true
+                })?;
+                if !has {
                     break;
                 }
                 on_row(&row_buf)?;
             }
             Ok(())
         })();
-        let end_res = pg::sift_crt_pg_scan_end(scan.cast());
+        let end_res = sift_pg_base::pg::guard(|| sift_pg_sys::pg::table_endscan(scan)).map_err(SiftError::from);
         drop(pg_class);
         res?;
         end_res

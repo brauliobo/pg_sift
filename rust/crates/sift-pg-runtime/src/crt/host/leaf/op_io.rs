@@ -120,9 +120,15 @@ pub(crate) fn wt_begin(index: &HostRel, mode: c_int) -> Result<*mut HostWriteTar
         wt.index = index.as_ptr();
         wt.mode = mode;
         if mode != 1 {
-            let fork = if mode == 2 { 3 } else { 0 }; // INIT_FORKNUM=3, MAIN_FORKNUM=0
             if mode != 3 {
-                wt.bulk = pg::sift_crt_pg_bulk_start(index.as_ptr().cast(), fork)?.cast();
+                let fork = if mode == 2 {
+                    sift_pg_sys::pg::ForkNumber::INIT_FORKNUM
+                } else {
+                    sift_pg_sys::pg::ForkNumber::MAIN_FORKNUM
+                };
+                wt.bulk =
+                    sift_pg_base::pg::guard(|| sift_pg_sys::pg::smgr_bulk_start_rel(index.as_ptr().cast(), fork))?
+                        .cast();
             }
             wt.next = 2; // FIRST_DATA_BLKNO
         }
@@ -247,12 +253,16 @@ impl CSiftWriteTarget {
         }
     }
     fn bulk_page(&self) -> Result<*mut u8, SiftError> {
-        unsafe { pg::sift_crt_pg_bulk_buffer(self.bulk.cast()) }
+        Ok(sift_pg_base::pg::guard(|| unsafe {
+            (*sift_pg_sys::pg::smgr_bulk_get_buf(self.bulk.cast())).data.as_mut_ptr().cast()
+        })?)
     }
     /// # Safety
     /// `page` came from `bulk_page` and is not written yet.
     pub(crate) fn put_bulk(&self, page: &mut sift_page::PageBytes, blk: u32) -> Result<(), SiftError> {
-        unsafe { pg::sift_crt_pg_bulk_write(self.bulk.cast(), page.as_mut_ptr().cast(), u64::from(blk)) }?;
+        sift_pg_base::pg::guard(|| unsafe {
+            sift_pg_sys::pg::smgr_bulk_write(self.bulk.cast(), blk, page.as_mut_ptr().cast(), true)
+        })?;
         progress_ops::sift_progress_build_pages(1);
         Ok(())
     }
@@ -317,7 +327,7 @@ impl CSiftWriteTarget {
             wt_fill_layout_pages(self, &mut *meta.cast(), &mut *dir.cast());
             self.put_bulk(&mut *meta.cast(), 0)?;
             self.put_bulk(&mut *dir.cast(), 1)?;
-            pg::sift_crt_pg_bulk_finish(self.bulk.cast())?;
+            sift_pg_base::pg::guard(|| sift_pg_sys::pg::smgr_bulk_finish(self.bulk.cast()))?;
         }
         self.bulk = ptr::null_mut();
         Ok(())
