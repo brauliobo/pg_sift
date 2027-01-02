@@ -259,7 +259,7 @@ fn dimension_names(
 ) -> Result<(), SiftError> {
     let (rels, _) = ca::walk(ps, 0)?;
     let tag = explain_join_tag(mode);
-    for rti in unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(rels.cast()) } {
+    for rti in crate::plan::join::pg::u64_set(crate::pg::p2u(rels)) {
         let (alias_p, rtekind) = ca::alias_info(7, rti as i32, es)?;
         let alias = alias_p.to_string_lossy().into_owned();
         let label = match rtekind {
@@ -293,7 +293,7 @@ pub extern "C" fn sift_agg_explain_lookup_joins(
     let (Some(css), Some(ext), Some(es)) = (css, ext, es) else { return };
     rs_void(|| {
         let (_, _, custom_ps) = snapshot::custom_scan(css)?;
-        let cps = unsafe { PgListRef::<PlanState>::from_raw(custom_ps.cast()) };
+        let cps = crate::plan::join::pg::u64_list::<PlanState>(crate::pg::p2u(custom_ps));
         let ndims = (ext.ndims.max(0) as usize).min(ext.dim.len());
         let (mut names, mut first_rows) = (Vec::new(), 0i64);
         for (dim, child) in ext.dim.iter().take(ndims).zip(cps.iter().flatten()) {
@@ -478,7 +478,7 @@ pub extern "C" fn sift_agg_explain_pushed_aggs(
         let dpctx = ca::context(DeparseContext::Plan(es, css, ancestors))?;
         let (rewritten, _, _) = snapshot::custom_scan(css)?;
         let mut aggs = Vec::new();
-        finds(unsafe { PgRef::from_raw(rewritten.cast()) }, false, &mut |node| {
+        finds(crate::plan::join::pg::u64_node(crate::pg::p2u(rewritten)), false, &mut |node| {
             if node.tag() == NodeTag::T_Aggref {
                 aggs.push(node);
                 return Ok(Some(false));

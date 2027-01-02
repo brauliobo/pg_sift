@@ -158,7 +158,7 @@ fn trace_var<'pg>(ps: NodeOpt<'pg>, stop: NodeOpt<'pg>, mut resno: i16) -> Resul
     let (inner_v, outer_v, _) = s1_special_vars()?;
     let (inner16, outer16) = (inner_v & 0xffff, outer_v & 0xffff);
     loop {
-        let ps_r = unsafe { PgRef::from_raw(ps) };
+        let ps_r = crate::plan::join::pg::u64_node(crate::pg::p2u(ps));
         let te = star_lazy::tle_by_resno(ps_r, resno as u16 as u64)?.as_ptr().cast::<PgNode>();
         if te.is_null() {
             return Ok(None);
@@ -178,7 +178,7 @@ fn trace_var<'pg>(ps: NodeOpt<'pg>, stop: NodeOpt<'pg>, mut resno: i16) -> Resul
             return Ok(None);
         }
         if ps == stop.as_ptr() {
-            return Ok(unsafe { PgRef::from_raw(e) });
+            return Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(e)));
         }
         let info = star_lazy::planstate_plan_fields(ps_r)?;
         if info.3 != 0 {

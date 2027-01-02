@@ -123,7 +123,7 @@ pub fn subquery_rte_impl<'a>(
     let mut cols = PgListRef::NIL;
     for te in sub.target_list().of::<sys::TargetEntry>().filter(|te| !te.resjunk()) {
         let name = te.resname().unwrap_or(c"c");
-        cols = list_append(cols, unsafe { PgRef::from_raw(native::string_ptr(name)?.cast()) })?;
+        cols = list_append(cols, crate::plan::join::pg::u64_node(crate::pg::p2u(native::string_ptr(name)?)))?;
     }
     unsafe {
         planner::live(native::make_ptr(
@@ -305,7 +305,7 @@ pub fn keys_query_build<'a>(
         }
         rtable = list_append(rtable, rte.map(PgRef::node))?;
         let rtr = planner::range_ref(rtable.len() as u32)?;
-        from = list_append(from, unsafe { PgRef::from_raw(rtr.cast()) })?;
+        from = list_append(from, crate::plan::join::pg::u64_node(crate::pg::p2u(rtr)))?;
         for clause in clauses(rel.baserestrictinfo()).filter_map(|filter| filter.clause()) {
             quals = list_append(quals, Some(clause))?;
         }
@@ -342,7 +342,7 @@ pub fn keys_query_build<'a>(
             0,
         )?;
         let nm = format!("sift_col{}", i + 1);
-        let te = add_named_target(&mut tlist, unsafe { PgRef::from_raw(mv.cast()) }, &nm)?;
+        let te = add_named_target(&mut tlist, crate::plan::join::pg::u64_node(crate::pg::p2u(mv)), &nm)?;
         set_fields!(q.as_ptr().cast(), Query, targetList = tlist.as_ptr().cast());
         let sgc = sort_clause_impl(q, opt_abi(Some(te)))?;
         if sgc.is_none() {

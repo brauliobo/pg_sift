@@ -135,7 +135,7 @@ impl CSiftAggStarRun {
     }
     #[inline]
     pub(crate) fn ps(&self, d: usize) -> NodeOpt<'_> {
-        unsafe { PgRef::from_raw(self.ps[d].cast()) }
+        crate::plan::join::pg::u64_node(crate::pg::p2u(self.ps[d]))
     }
     #[inline]
     pub(crate) fn set_ps(&mut self, d: usize, p: NodeOpt<'_>) {
@@ -168,7 +168,7 @@ impl CSiftAggStarRun {
     }
     #[inline]
     pub(crate) fn css_node(&self) -> NodeOpt<'_> {
-        unsafe { PgRef::from_raw(self.css.cast()) }
+        crate::plan::join::pg::u64_node(crate::pg::p2u(self.css))
     }
     star_ptr_get!(
         css: css -> *mut sift_abi::PgCustomScanState,

@@ -49,8 +49,7 @@ pub(crate) fn deferred_wrap<'a>(
         sift_cte_restore_deferred_fences(fences);
     }
     let _ = pg::bms_free(walk.as_ptr())?;
-    // SAFETY: `pq` is null or a live copied `Query`.
-    Ok(unsafe { PgRef::from_raw(pq) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(pq)))
 }
 pub(crate) fn deferred_fences<'a>(
     query: NodeOpt<'a>,
@@ -91,12 +90,11 @@ pub(crate) fn union_safe(query: NodeOpt<'_>, walk: &CCteWalk, plain: bool) -> bo
     crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe(qr, rels, plain)
 }
 pub(crate) fn tag_inputs(query: NodeOpt<'_>, walk: &CCteWalk) -> Result<(), sift_host::SiftError> {
-    sift_cte_tag_join_inputs(query, unsafe { PgRef::from_raw(walk.join_origins) })
+    sift_cte_tag_join_inputs(query, crate::plan::join::pg::u64_node(crate::pg::p2u(walk.join_origins)))
 }
 pub(crate) fn reader_context<'a>(parent: CxOpt<'a>, name: &'static CStr) -> Result<CxOpt<'a>, sift_host::SiftError> {
-    let cx = pg::create_context(parent.as_ptr().cast(), name.as_ptr().cast_mut().cast())?.cast();
-    // SAFETY: `cx` is a newly created live PostgreSQL memory context.
-    Ok(unsafe { PgRef::from_raw(cx) })
+    let cx = pg::create_context(parent.as_ptr().cast(), name.as_ptr().cast_mut().cast())?;
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(cx)))
 }
 pub(crate) fn prepare_filters(query: NodeOpt<'_>, state: &mut CCteWalk) -> Result<(), sift_host::SiftError> {
     let km = crate::plan::cte::exports::prepare_filters_impl(query, true)?;
@@ -249,7 +247,7 @@ pub(crate) fn end_proof(
         pg::free_list(state.hoist_reads)?;
         state.hoist_reads = ptr::null_mut();
         for item in crate::plan::host::client::list_ptrs(state.fence_rtes) {
-            sift_cte_wrap_rte_offset_zero(unsafe { PgRef::from_raw(item) })?;
+            sift_cte_wrap_rte_offset_zero(crate::plan::join::pg::u64_node(crate::pg::p2u(item)))?;
         }
         pg::free_list(state.fence_rtes)?;
         state.fence_rtes = ptr::null_mut();

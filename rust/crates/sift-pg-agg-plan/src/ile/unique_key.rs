@@ -9,9 +9,10 @@ use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{TAG_VAR, list_first, list_len, node_tag, nodes_equal, opexpr_binary, u64_ptr};
 use crate::ile_pg_entry;
-use crate::pg::planner_node;
+use crate::pg::{p2u, planner_node};
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
+use crate::plan::join::pg::{u64_list, u64_node};
 use core::ffi::{c_int, c_void};
 use core::mem;
 use sift_abi::PgNode;
@@ -65,12 +66,7 @@ impl<'a> UniqueIndexKey<'a> {
     /// SAFETY: all expressions belong to the planner for the lifetime of the keys.
     pub(crate) fn read(keys: &[CSiftAggKey]) -> Vec<Self> {
         keys.iter()
-            .map(|k| Self {
-                expr: unsafe { PgRef::from_raw(k.expr.cast()) },
-                opno: k.opno,
-                collid: k.collid,
-                null_safe: k.null_safe,
-            })
+            .map(|k| Self { expr: u64_node(p2u(k.expr)), opno: k.opno, collid: k.collid, null_safe: k.null_safe })
             .collect()
     }
 }
@@ -133,7 +129,7 @@ pub(crate) fn unique_index_on(
             && nkeyatts > 0
             && nkeyatts <= max_keys
             && (fl & 32) != 0
-            && (pred.is_null() || unsafe { planner::implies(quals, PgListRef::from_raw(pred.cast()))? });
+            && (pred.is_null() || planner::implies(quals, u64_list(p2u(pred)))?);
         if usable {
             let exprs = native::relation_ptr(4, idx, 0)?;
             if !exprs.is_null() {
@@ -214,7 +210,7 @@ pub(crate) fn unique_key(relid: u32, varno: u32, keys: &[CSiftAggKey]) -> Result
 pub extern "C" fn sift_agg_unique_column(relid: u32, attno: i16, opno: u32) -> bool {
     ile_pg_entry!(false, {
         let v = native::var_ptr(1, i64::from(attno) as u64, 0, -1i32 as i64 as u64, 0, 0)?;
-        let k = [UniqueIndexKey { expr: unsafe { PgRef::from_raw(v.cast()) }, opno, collid: 0, null_safe: true }];
+        let k = [UniqueIndexKey { expr: u64_node(p2u(v)), opno, collid: 0, null_safe: true }];
         unique_index_on(relid, 1, 1, 0, &k, PgListRef::NIL, 1)
     })
 }
@@ -375,7 +371,7 @@ pub fn query_one_row_at_most_impl(query: PgRef<'_, sys::Query>) -> Result<bool, 
         u64_ptr::<PgNode>(native_ast::implicit(quals.cast())?)
     };
     let mut keys = Vec::new();
-    for cl in unsafe { PgListRef::<Node>::from_raw(qlist.cast()) }.iter().flatten() {
+    for cl in u64_list::<Node>(p2u(qlist)).iter().flatten() {
         let Some((a0, a1, opno, ic)) = opexpr_binary(Some(cl)) else {
             continue;
         };

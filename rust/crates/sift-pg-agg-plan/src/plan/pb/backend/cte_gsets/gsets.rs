@@ -53,8 +53,7 @@ pub(crate) fn advice_column<'a>(b: NodeOpt<'a>, at: i64) -> Result<(NodeOpt<'a>,
     }
     let an = pg::attribute_name(ho, hat, 1)?;
     let relation_attr = inspect::relation_attr(sys_rel, at);
-    // SAFETY: `an` is null or a live palloc'd C string.
-    Ok((unsafe { PgRef::from_raw(an) }, relation_attr.ty))
+    Ok((crate::plan::join::pg::u64_node(crate::pg::p2u(an)), relation_attr.ty))
 }
 pub(crate) fn deparse_quals<'a>(
     base: NodeOpt<'a>,
@@ -216,8 +215,7 @@ pub(crate) fn factor_sum<'a>(
     set_fields!(te0, TargetEntry, expr = c2.cast());
     let args = if left { pg::list2(sm, c3)? } else { pg::list2(c3, sm)? };
     set_fields!(pr, OpExpr, args = args.cast());
-    // SAFETY: `pr` is a newly copied live `OpExpr`.
-    Ok(unsafe { PgRef::from_raw(pr) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(pr)))
 }
 pub(crate) fn open_source(source: &CSiftAggRelSource) -> Result<NodeOpt<'_>, SiftError> {
     // SAFETY: `sift_agg_source_open` returns null or a live relation handle.
@@ -340,7 +338,7 @@ pub(crate) fn text_qual(plan: &mut CAggPlan, ri: PgRef<'_, sys::RestrictInfo>, l
     Ok(true)
 }
 pub fn compile_text(plan: &mut CAggPlan) -> Result<bool, SiftError> {
-    let text = unsafe { PgRef::<sys::IndexOptInfo>::from_raw(plan.text.cast()) };
+    let text = crate::plan::join::pg::u64_node::<sys::IndexOptInfo>(crate::pg::p2u(plan.text));
     let score = crate::plan::host::inlines::sift_agg_spec_reads_score(crate::plan::join::pg::ref_as_node(&plan.spec));
     if (score && (text.is_none() || list_length(plan.text_queries.cast()) != 1))
         || (text.is_some() && plan.seed().is_some_and(|seed| seed.unnest))

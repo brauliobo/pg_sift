@@ -348,7 +348,7 @@ pub fn pgexpr_renumber(
         for (k, w) in vars.iter().enumerate() {
             if w.is_some_and(|v| v.varno() == var.varno() && v.varattno() == var.varattno()) {
                 let copy = with_current(|memory| ast::copy(memory, x, k as i64 + 1).map(PgRef::as_ptr))?;
-                return Ok(Some(unsafe { PgRef::from_raw(copy) }));
+                return Ok(Some(crate::plan::join::pg::u64_node(crate::pg::p2u(copy))));
             }
         }
         Err(SiftError::invalid("a column of an expression of the aggregate scan is not among its inputs"))

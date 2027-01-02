@@ -210,8 +210,7 @@ impl<'a> PartTree for QueryPartitions<'a> {
 }
 
 fn source_index<'a>(source: &CSiftAggRelSource) -> Option<Index<'a>> {
-    // SAFETY: a source names no index or one that the planner owns.
-    unsafe { PgRef::from_raw(source.ix.cast()) }
+    crate::plan::join::pg::u64_node(crate::pg::p2u(source.ix))
 }
 
 /// Binds `source` into `plan` and hands its open relation to `bound`.
@@ -410,8 +409,7 @@ fn rel_list<'a, T>(rels: &[Rel<'a>]) -> Result<PgListRef<'a, T>, SiftError> {
     let list = rels.iter().try_fold(ptr::null_mut::<sift_abi::PgNode>(), |list, rel| {
         Ok::<_, SiftError>(PgRefOpt::as_ptr(lappend(planner_list(&list.cast()), rel.as_ptr() as u64)?))
     })?;
-    // SAFETY: the new list is in the memory of the planner.
-    Ok(unsafe { PgListRef::from_raw(list.cast()) })
+    Ok(crate::plan::join::pg::u64_list(crate::pg::p2u(list)))
 }
 
 /// Whether every partition key of `parent` is among the group clauses of the query.
@@ -430,7 +428,7 @@ fn groups_by_partition_key<'a>(root: Root<'a>, parent: Rel<'a>) -> Result<bool, 
             if crate::ile::pg::nodes_equal(planner_node(&group.cast()), Some(expr))?
                 && crate::plan::host::pg::in_family(u64::from(clause.eqop()), key.family)? != 0
             {
-                let collation = expr_type_mod_coll(unsafe { PgRef::from_raw(group.cast()) })?.2;
+                let collation = expr_type_mod_coll(crate::plan::join::pg::u64_node(crate::pg::p2u(group)))?.2;
                 grouped = u64::from(collation) == key.collation || coll_det(collation)?;
                 if grouped {
                     break;

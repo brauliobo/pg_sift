@@ -1,6 +1,7 @@
 use crate::ile::unique_key::UniqueIndexKey;
-use crate::pg::{node_ptr, planner_node, required_node};
+use crate::pg::{node_ptr, p2u, planner_node, required_node};
 use crate::plan::host::pg::RelationPaths;
+use crate::plan::join::pg::{u64_list, u64_node, u64_set};
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 mod side;
 use super::exists_raise::keyed_dim_may_raise;
@@ -280,7 +281,7 @@ impl LatPlanHost for IleLatHost<'_> {
             let cl = node_ptr(native::restriction_raw(restriction.as_ptr().cast())?[0]);
             attrs = native::attributes_ptr(cl, lw[0], attrs.cast())?;
         }
-        self.attrs = unsafe { PgSet::from_raw(attrs.cast()) };
+        self.attrs = u64_set(p2u(attrs));
         let subq = pg_fields::subquery(planner_node(&self.lrte.as_ptr().cast())).as_ptr();
         let stl = pg_fields::targets(planner_node(&subq.cast())).as_ptr();
         let mut any_v = false;
@@ -360,12 +361,7 @@ impl LatPlanHost for IleLatHost<'_> {
                 }
                 let eqop = fields::sort_group((sgc).cast())[1] as u32;
                 let vc = pg_fields::var_collation(planner_node(&v.cast())) as u32;
-                ks.push(UniqueIndexKey {
-                    expr: unsafe { PgRef::from_raw(v.cast()) },
-                    opno: eqop,
-                    collid: vc,
-                    null_safe: false,
-                });
+                ks.push(UniqueIndexKey { expr: u64_node(p2u(v)), opno: eqop, collid: vc, null_safe: false });
                 no += 1;
             }
             if ok_o {
@@ -449,7 +445,7 @@ impl LatPlanHost for IleLatHost<'_> {
         if strat != 1 {
             if unread {
                 let f = native::operand_ptr(17, 0, 0, 0, ptr::null_mut())?;
-                set_join_quals(dq, unsafe { PgRef::from_raw(f.cast()) })?;
+                set_join_quals(dq, u64_node(p2u(f)))?;
             }
             lat_levels_query(dq, &mut r)?;
         }
@@ -538,8 +534,7 @@ impl LatPlanHost for IleLatHost<'_> {
         let rc = if keyed {
             0.0
         } else {
-            // SAFETY: the shape holds the fact relation and the facts of the path name its subpath.
-            let (path, fact) = unsafe { (PgRef::from_raw(sub.cast()), PgRef::from_raw(fact.cast())) };
+            let (path, fact) = (u64_node(p2u(sub)), u64_node(p2u(fact)));
             enabled_dim_price(Some(self.root), path, true, 0, fact)?
         };
         let g = pg_globals()?;
@@ -583,7 +578,7 @@ impl LatPlanHost for IleLatHost<'_> {
                 && !node_may_raise_impl(planner_node(&u64_ptr(riw[0])))?
                 && native_ast::volatile((riw[0]) as *const _)? == 0
             {
-                kquals = unsafe { PgListRef::from_raw(native::change_ptr(kquals.as_ptr(), 7, riw[0], 0)?.cast()) };
+                kquals = u64_list(p2u(native::change_ptr(kquals.as_ptr(), 7, riw[0], 0)?));
             }
         }
         let Some(keys) = keys_query(root, &among, kquals, columns)? else {
@@ -606,8 +601,7 @@ impl LatPlanHost for IleLatHost<'_> {
         let krows = key_rows(root, &among, columns)?;
         self.krels = among;
         let orows = f64::from_bits(native::path_facts_raw(kp.outerjoinpath.as_ptr())?[5]);
-        // SAFETY: the shape holds the fact relation.
-        let fact = unsafe { PgRef::from_raw(self.sh.fact.cast()) };
+        let fact = u64_node(p2u(self.sh.fact));
         let dcost = enabled_dim_price(Some(self.root), Some(kp.outerjoinpath), false, 0, fact)?;
         let g = pg_globals()?;
         Ok(Some((krows, orows, dcost, kp.run_cost, g.cpu_tuple_cost)))

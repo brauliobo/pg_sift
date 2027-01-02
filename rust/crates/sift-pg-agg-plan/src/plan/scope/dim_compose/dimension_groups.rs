@@ -4,6 +4,7 @@ use crate::pg::opt_abi;
 use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanRootOpt, p2u};
 use crate::plan::host::client::read;
+use crate::plan::join::pg::u64_node;
 use crate::plan::pb::cost;
 use crate::plan::pb::sys_ref;
 use crate::plan::pb::typed;
@@ -121,7 +122,7 @@ pub fn dim_out_walk(
     let t = tag(n)?;
     let np = crate::pg::node_ptr(n);
     if t == 21 {
-        let ar = nodes::aggref_args_fields(unsafe { PgRef::from_raw(np) })?;
+        let ar = nodes::aggref_args_fields(u64_node(p2u(np)))?;
         if bms_is_member(relid as i32, nodes::varnos(None, ar.0)?)? {
             return Ok(true);
         }
@@ -362,7 +363,7 @@ pub fn dim_rel_source_ok(
                 cte_rec = ci.1 != 0;
             }
         }
-        let Some(cte_q) = (unsafe { PgRef::<sys::Query>::from_raw(cte_q.cast()) }) else { return Ok(false) };
+        let Some(cte_q) = u64_node::<sys::Query>(p2u(cte_q)) else { return Ok(false) };
         if cte_rec
             || body.is_none()
             || !union_all_query_ok(cte_q)?
@@ -386,8 +387,7 @@ fn has_enforced_fk(
     let (Some(f), Some(d)) = (root.rte(fact), root.rte(dim)) else { return Ok(false) };
     let (f_oid, d_oid) = (f.relid(), d.relid());
     let f_rel = OpenRel::<sift_abi::HostRel>::open(f_oid, PG_LOCK_ACCESS_SHARE)?.locked_to_commit();
-    let f_rel = f_rel.as_ptr().cast::<PgNode>();
-    let fks = tail::foreign_keys(unsafe { PgRef::from_raw(f_rel) })?;
+    let fks = tail::foreign_keys(u64_node(p2u(f_rel.as_ptr())))?;
     let mut found = false;
     for item in crate::plan::scope::pg_leaf::list_ptrs(fks) {
         let fk = crate::pg::node_ptr(item).cast::<sift_pg_sys::ForeignKeyCacheInfo>();

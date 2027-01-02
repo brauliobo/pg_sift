@@ -64,8 +64,7 @@ pub(super) fn match_fact_dim_expr(cand: &ScopePlan<'_>, expr: u64) -> Result<Opt
         }
         return Ok(Some(FactDimMatch { dim_idx: d, is_derived: false, expr, out_type: ty, coll }));
     }
-    // SAFETY: the expression is a live part of the query.
-    let dims = unsafe { PgRef::from_raw(addr_ptr(expr)) }.map_or(Ok(None), |expr| derived_dims(cand, expr))?;
+    let dims = crate::plan::join::pg::u64_node(expr).map_or(Ok(None), |expr| derived_dims(cand, expr))?;
     if let Some(DerivedDims { first, mask }) = dims
         && mask == 1 << first
         && layout_dim_supported(cand, first)
@@ -124,17 +123,16 @@ pub(super) fn register_outer_fact_dim(
         return Ok(true);
     }
     let (join, derived_node) = if fd.is_derived {
-        // SAFETY: the expression is a live part of the query.
-        let expr = unsafe { PgRef::from_raw(addr_ptr(fd.expr)) };
+        let expr = crate::plan::join::pg::u64_node(fd.expr);
         let Some(expr) = expr.map_or(Ok(None), |expr| derived_over_scan(cand, expr))? else { return Ok(false) };
-        (-2i32, expr.as_ptr().cast())
+        (-2i32, crate::pg::opt_abi(Some(expr)))
     } else {
-        (-1i32, ptr::null_mut())
+        (-1i32, None)
     };
     add_dim_group_entry(
         cand,
         CScopeDimGroup { dim: fd.dim_idx, r#type: fd.out_type, coll: fd.coll, join, attr: -1, expr: ptr::null_mut() },
-        unsafe { PgRef::from_raw(derived_node) },
+        derived_node,
         gexpr,
         KIND_DIM,
         false,

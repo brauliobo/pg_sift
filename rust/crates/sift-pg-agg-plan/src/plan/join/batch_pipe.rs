@@ -130,7 +130,7 @@ fn batch_reg_lookup<'pg>(
             .prods
             .iter()
             .find(|p| p.ps == target_p)
-            .and_then(|p| unsafe { PgRef::from_raw(p.as_ref()) })
+            .and_then(|p| crate::plan::join::pg::u64_node(u64_p(p.as_ref())))
     })
 }
 pub(crate) fn register_batches(
@@ -193,7 +193,7 @@ fn unwrap_passthrough<'a>(mut ps: PgRef<'a, sys::Node>) -> Result<PgRef<'a, sys:
         let ps1 = join_host::structs::tail::state_exprs(planner_node(&p), 0)?;
         let sub = join_host::structs::tail::state_children(planner_node(&p))?[2].as_ptr();
         if ps1[1].is_none() && ps1[2].is_none() {
-            if let Some(sub_r) = unsafe { PgRef::from_raw(sub.cast()) } {
+            if let Some(sub_r) = crate::plan::join::pg::u64_node(u64_p(sub)) {
                 ps = sub_r;
                 continue;
             }
@@ -217,7 +217,7 @@ pub fn pipe_batch_init(
     let cx: *mut PgNode = cx_r.as_ptr().cast();
     let desc: *mut PgNode = desc_r.map_or(ptr::null_mut(), |d| d.as_ptr().cast());
     *b = sift_pg_base::zero::FromZeros::new_zeroed();
-    let td = unsafe { PgRef::from_raw(desc.cast()) };
+    let td = crate::plan::join::pg::u64_node(u64_p(desc));
     let natts = if td.is_some() { (join_host::structs::tail::attribute(td, 0)?[3] >> 32) as usize } else { 0 };
     b.desc = desc.cast();
     b.ncols = natts.min(SIFT_PIPE_MAX_COLS) as i32;

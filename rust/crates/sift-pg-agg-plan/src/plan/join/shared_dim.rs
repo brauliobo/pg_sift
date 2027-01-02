@@ -8,7 +8,7 @@ use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
     ExprMutate, bms_add, bms_free, bms_is_subset, list_append, list_concat_copy, pg_call_ret, pg_node_to_string,
-    pg_var_info, u64_p,
+    pg_var_info, u64_list, u64_node, u64_p,
 };
 use crate::plan::star::exec::sift_star_dim_view;
 use core::ffi::{c_char, c_int, c_void};
@@ -153,7 +153,7 @@ impl ExprMutate for RewriteCtx {
                 if c.mode == 3 {
                     return crate::plan::bridge::pg::copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&res)));
                 }
-                let (inner_r, res_r) = unsafe { (PgRef::from_raw(c.inner.cast()), PgRef::from_raw(res.cast())) };
+                let (inner_r, res_r) = (u64_node(u64_p(c.inner)), u64_node(u64_p(res)));
                 let (res2, base) = resolve_subquery(inner_r, res_r)?;
                 if res2.is_none() {
                     c.ok = false;
@@ -209,7 +209,7 @@ impl ExprMutate for RewriteCtx {
 }
 fn plain_projection(plan: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
     let tl = join_host::structs::tail::plan(planner_node(&plan.as_ptr().cast()))?.1.as_ptr();
-    for te in unsafe { PgListRef::<sys::Node>::from_raw(tl.cast()) }.iter().flatten() {
+    for te in u64_list::<sys::Node>(u64_p(tl)).iter().flatten() {
         let expr = join_host::structs::target_fields(planner_node(&te.as_ptr().cast())).0.as_ptr();
         let tag = join_host::jpg_node_tag(planner_node(&expr.cast()))? as u32;
         if tag != 1 && tag != 2 {
@@ -287,7 +287,7 @@ fn canon_projection(buf: &mut String, plan: PgRef<'_, sys::Node>, c: &mut Rewrit
     if join_host::returns_set(tl)? != 0 {
         return Ok(false);
     }
-    for te in unsafe { PgListRef::<sys::Node>::from_raw(tl.cast()) }.iter().flatten() {
+    for te in u64_list::<sys::Node>(u64_p(tl)).iter().flatten() {
         let t40_ptr = te.as_ptr().cast();
         let t40 = join_host::structs::target_fields(planner_node(&t40_ptr));
         let _ = write!(buf, ":{}", t40.1 as i64 as i32);
@@ -371,7 +371,7 @@ pub extern "C" fn sift_dimcache_keyed_identity(
         let uid = join_host::complex::transaction_info(0)?.1 as u32;
         let mut buf = String::new();
         let _ = write!(buf, "keyed:{uid}:{raw_tag}");
-        let (p_r, estate_r) = unsafe { (PgRef::from_raw(p.cast()), PgRef::from_raw(estate.cast())) };
+        let (p_r, estate_r) = (u64_node(u64_p(p)), u64_node(u64_p(estate)));
         let (Some(p_r), Some(estate_r)) = (p_r, estate_r) else {
             return Ok(ptr::null_mut());
         };
