@@ -172,7 +172,7 @@ pub struct CdiAdmitPlanInput {
     pub part_id: u64,
     pub page_room: u64,
 }
-pub unsafe fn sift_rs_cdi_admit_plan(
+pub fn sift_rs_cdi_admit_plan(
     CdiAdmitPlanInput {
         live_attrs,
         row_in_part,

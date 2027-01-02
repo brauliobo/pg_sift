@@ -154,7 +154,7 @@ pub struct MapcacheGetReq<'a0, 'a1> {
     pub m: &'a0 mut *mut c_void,
     pub set: &'a1 mut bool,
 }
-pub unsafe fn sift_col_delta_mapcache_get(
+pub fn sift_col_delta_mapcache_get(
     MapcacheGetReq { r, e, vt, ver, pg, ng, g, sc, v, ab, m, set }: MapcacheGetReq<'_, '_>,
 ) -> bool {
     unsafe {

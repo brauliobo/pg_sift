@@ -137,7 +137,7 @@ impl<F: FnMut(u32, &[u8], u32) -> Result<bool, SiftError>> WatchReadHost for PgW
         WatchDirEntry { blkno: e.blkno, part_gen: e.part_gen, attnum_bloom: e.attnum_bloom, wanted }
     }
     fn read_indexed_entries(&mut self, start: i32) -> Result<Option<Vec<WatchDirEntry>>, SiftError> {
-        let res = unsafe { sift_rs_cddir_read_dir_chain(self.anchor, self.reader, false)? };
+        let res = sift_rs_cddir_read_dir_chain(self.anchor, self.reader, false)?;
         if !res.dir_blks.is_null() {
             unsafe { host_free(res.dir_blks) };
         }
@@ -177,7 +177,7 @@ pub struct WatchReadRunReq<'a> {
     pub prune: Option<&'a CSiftColDeltaPrune>,
     pub reader: &'a CSiftColDeltaPageReader,
 }
-pub unsafe fn sift_rs_watch_read_run(
+pub fn sift_rs_watch_read_run(
     WatchReadRunReq{manifest_blk,manifest_gen,tail_blk,anchor,entries,w:watch_ref,prune,reader}:WatchReadRunReq<'_>,
     visit: impl FnMut(u32, &[u8], u32) -> Result<bool, SiftError>,
 ) -> Result<Option<CSiftColDeltaWatchRead>, SiftError> {

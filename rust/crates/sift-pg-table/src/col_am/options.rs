@@ -284,7 +284,7 @@ fn warn_f2_deprecated_impl(index: &HostRel, before: usize) -> Result<(), sift_ho
 pub fn sift_rs_col_warn_f2_deprecated_relopts(index: &HostRel, before: usize) -> Result<(), sift_host::SiftError> {
     warn_f2_deprecated_impl(index, before)
 }
-pub unsafe fn sift_rs_col_warn_f2_build_relopts(heap: &HostRel, index: &HostRel) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_col_warn_f2_build_relopts(heap: &HostRel, index: &HostRel) -> Result<(), sift_host::SiftError> {
     {
         let (heap, index) = (&*heap, &*index);
         if sift_r3_opt_is_build_fresh_try(heap, index)? {

@@ -75,7 +75,7 @@ pub unsafe fn sift_rs_col_ops_for_build(out: *mut *const c_void, err: *mut SiftE
         })
     }
 }
-pub unsafe fn sift_rs_col_flush_held() -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_col_flush_held() -> Result<(), sift_host::SiftError> {
     for &(_, ops) in &col_format_ops_table() {
         unsafe { host_result!(sift_r3_col_ops_flush_held_try(ops.cast())) }?;
     }
@@ -101,7 +101,7 @@ pub unsafe fn sift_rs_col_route_ambuild(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_route_ambuildempty(index: &HostRel) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_col_route_ambuildempty(index: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let format1 = sift_r3_col_format1_only_try(&*index)?;
         let _guard = FormatPushGuard::push(format1);

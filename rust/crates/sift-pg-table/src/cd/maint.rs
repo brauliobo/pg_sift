@@ -39,7 +39,7 @@ pub fn sift_rs_cdf_stage_by_part_blocks(
         Ok((order, pages))
     }
 }
-pub unsafe fn sift_rs_cdf_run_fast_check(stage: &CSiftColDeltaStage, ord: &[c_int], manifest_gen: u64) -> bool {
+pub fn sift_rs_cdf_run_fast_check(stage: &CSiftColDeltaStage, ord: &[c_int], manifest_gen: u64) -> bool {
     if manifest_gen == 0 {
         return false;
     }
@@ -54,7 +54,7 @@ pub unsafe fn sift_rs_cdf_run_fast_check(stage: &CSiftColDeltaStage, ord: &[c_in
     }
     true
 }
-pub unsafe fn sift_rs_cdf_run_gens_in(stage: &CSiftColDeltaStage, ord: &[c_int], live: &[u64]) -> bool {
+pub fn sift_rs_cdf_run_gens_in(stage: &CSiftColDeltaStage, ord: &[c_int], live: &[u64]) -> bool {
     let rec_gens: Vec<_> = ord
         .iter()
         .filter_map(|&idx| unsafe {
@@ -64,7 +64,7 @@ pub unsafe fn sift_rs_cdf_run_gens_in(stage: &CSiftColDeltaStage, ord: &[c_int],
         .collect();
     chain::partition_gens_cover_all(live, &rec_gens)
 }
-pub unsafe fn sift_rs_cdf_build_batch(
+pub fn sift_rs_cdf_build_batch(
     stage: &CSiftColDeltaStage,
     ord: &[c_int],
     next_fxid: u64,
@@ -97,18 +97,14 @@ pub unsafe fn sift_rs_cdf_release_run(cd: &mut CSiftColDeltaStage, ord: &[c_int]
     }
     Ok(())
 }
-pub unsafe fn sift_rs_cdf_split_fallback(
-    cd: &mut CSiftColDeltaStage,
-    ord: &[c_int],
-    rem: u32,
-) -> Result<usize, SiftError> {
+pub fn sift_rs_cdf_split_fallback(cd: &mut CSiftColDeltaStage, ord: &[c_int], rem: u32) -> Result<usize, SiftError> {
     unsafe {
         let sp = chain::fallback_split_point(0, ord.len(), rem, |k| !(*cd.items.add(ord[k] as usize)).rec.is_null());
         sift_rs_cdf_release_run(cd, &ord[..sp])?;
         Ok(sp)
     }
 }
-pub unsafe fn sift_rs_cddir_chain_read_full(
+pub fn sift_rs_cddir_chain_read_full(
     anchor: &Anchor,
     reader: &CSiftColDeltaPageReader,
     prune: Option<&CSiftColDeltaPrune>,

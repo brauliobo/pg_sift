@@ -174,13 +174,13 @@ pub fn row_pack_check_rs(
 }
 /* ---- F2 Row State direct exports & orchestration ---- */
 pub(crate) use crate::row::leaf::row_state_at_inner;
-pub unsafe fn sift_row_state_at(rel: &sift_abi::HostRel, tid: u64, loc: &crate::types::CSiftF2Loc) -> SiftRowStateC {
+pub fn sift_row_state_at(rel: &sift_abi::HostRel, tid: u64, loc: &crate::types::CSiftF2Loc) -> SiftRowStateC {
     unsafe { tbl_pg_val(rel.as_ptr(), || row_state_at_inner(rel, tid, Some(loc))) }
 }
-pub unsafe fn read_row_state_inner(rel: &sift_abi::HostRel, tid: u64) -> Result<SiftRowStateC, SiftError> {
+pub fn read_row_state_inner(rel: &sift_abi::HostRel, tid: u64) -> Result<SiftRowStateC, SiftError> {
     unsafe { row_state_at_inner(rel, tid, None) }
 }
-pub unsafe fn sift_row_sysattr_read(rel: &sift_abi::HostRel, tid: u64, snap: &sift_abi::HostSnap) -> SiftRowStateC {
+pub fn sift_row_sysattr_read(rel: &sift_abi::HostRel, tid: u64, snap: &sift_abi::HostSnap) -> SiftRowStateC {
     unsafe {
         tbl_pg_val(rel.as_ptr(), || {
             let mut rs = crate::row::state::SiftRowStateC::default();
@@ -206,7 +206,7 @@ pub unsafe fn sift_row_sysattr_read(rel: &sift_abi::HostRel, tid: u64, snap: &si
         })
     }
 }
-pub unsafe fn sift_row_version_at(
+pub fn sift_row_version_at(
     rel: &sift_abi::HostRel,
     tid: u64,
     snap: &sift_abi::HostSnap,

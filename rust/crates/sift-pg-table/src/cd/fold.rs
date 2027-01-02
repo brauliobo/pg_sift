@@ -23,7 +23,7 @@ fn sort_density(slice: &mut [FoldDensityItem]) {
         }
     });
 }
-pub unsafe fn sift_rs_col_delta_fold_gens(
+pub fn sift_rs_col_delta_fold_gens(
     rel: &sift_abi::HostRel,
     entry: &SiftPartitionEntry,
     parts: &[SiftPartDesc],

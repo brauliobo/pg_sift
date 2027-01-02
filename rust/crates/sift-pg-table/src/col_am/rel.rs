@@ -186,7 +186,7 @@ pub extern "C" fn sift_col_plan_begin() -> bool {
     });
     true
 }
-pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !started {
             return Ok(());

@@ -24,7 +24,7 @@ pub struct SiftCSortedC {
     pub ctx: *const c_void,
 }
 #[inline]
-pub unsafe fn cdict_len(d: &SiftCDictC, code: u32) -> u32 {
+pub fn cdict_len(d: &SiftCDictC, code: u32) -> u32 {
     // SAFETY: caller guarantees `d`'s arrays are valid for `d.n`.
     unsafe { CDictView::from_ref(d) }.entry_len(code)
 }
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_cdict_create(mcxt: *mut HostMemCtx) -> *mut SiftCD
         d_ptr
     }
 }
-pub unsafe fn cdict_reset(dr: &mut SiftCDictC) {
+pub fn cdict_reset(dr: &mut SiftCDictC) {
     unsafe {
         dr.n = 0;
         dr.nbytes = 0;
@@ -145,7 +145,7 @@ pub unsafe fn cdict_reset(dr: &mut SiftCDictC) {
         }
     }
 }
-pub unsafe fn cdict_release(dr: &mut SiftCDictC) {
+pub fn cdict_release(dr: &mut SiftCDictC) {
     unsafe {
         host_free(core::mem::take(&mut dr.slots));
         host_free(core::mem::take(&mut dr.sorted));
@@ -163,7 +163,7 @@ pub unsafe fn cdict_release(dr: &mut SiftCDictC) {
         dr.bytes = host_realloc(dr.bytes.cast(), dr.bytescap).cast::<u8>();
     }
 }
-pub unsafe fn sift_cleaf_label(leaf: Option<&SiftColDef>) -> String {
+pub fn sift_cleaf_label(leaf: Option<&SiftColDef>) -> String {
     unsafe {
         let Some(lr) = leaf.filter(|l| l.has_name()) else { return "a sift_col column".to_owned() };
         let name = String::from_utf8_lossy(lr.name_bytes());
@@ -278,10 +278,10 @@ pub unsafe extern "C" fn sift_cdict_find(d: *mut SiftCDictC, s: *const c_char, l
         i64::from(slot) - 1
     }
 }
-pub unsafe fn sift_cdict_plain_begin(mcxt: &HostMemCtx, n: u32) -> Option<&mut SiftCDictC> {
-    unsafe { super::dict_parse::ParsedDict::new(Some(mcxt), n, 0) }.map(super::dict_parse::ParsedDict::into_mut)
+pub fn sift_cdict_plain_begin(mcxt: &HostMemCtx, n: u32) -> Option<&mut SiftCDictC> {
+    super::dict_parse::ParsedDict::new(Some(mcxt), n, 0).map(super::dict_parse::ParsedDict::into_mut)
 }
-pub unsafe fn sift_cdict_plain_bytes(dr: &mut SiftCDictC, room: u64) -> bool {
+pub fn sift_cdict_plain_bytes(dr: &mut SiftCDictC, room: u64) -> bool {
     unsafe {
         let (o0, on) = (*dr.off, *dr.off.add(dr.n as usize));
         if o0 != 0 || u64::from(on) > room {
@@ -294,7 +294,7 @@ pub unsafe fn sift_cdict_plain_bytes(dr: &mut SiftCDictC, room: u64) -> bool {
         !dr.bytes.is_null()
     }
 }
-pub unsafe fn sift_cdict_plain_valid(d: &SiftCDictC) -> bool {
+pub fn sift_cdict_plain_valid(d: &SiftCDictC) -> bool {
     let offs = unsafe { opt_slice(d.off, d.n as usize + 1) };
     offs[0] == 0
         && offs[d.n as usize] as usize == d.nbytes

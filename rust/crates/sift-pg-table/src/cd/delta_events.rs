@@ -58,7 +58,7 @@ pub fn sift_col_delta_watch_matches(
     };
     watch_matches(w, now)
 }
-pub unsafe fn sift_col_delta_watch_read(
+pub fn sift_col_delta_watch_read(
     rel: &sift_abi::HostRel,
     entry: &crate::types::CSiftPartitionEntry,
     chain: (&CSiftColDeltaAnchor, Option<&[CSiftColDeltaDirEntry]>),

@@ -478,7 +478,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_row_tids(fold: *mut FoldState, pg: u64, 
         }
     }
 }
-pub unsafe fn fo_carry_plan(
+pub fn fo_carry_plan(
     f: &mut FoldState,
     pid: u64,
     out_parts: &[sift_pg_base::abi::sift_types::CSiftPartDesc],

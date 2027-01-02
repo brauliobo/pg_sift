@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_cstr_matches(op: c_int, s: *const c_char, len: u32
         }
     }
 }
-pub unsafe fn cdict_sort(dr: &mut SiftCDictC) {
+pub fn cdict_sort(dr: &mut SiftCDictC) {
     unsafe {
         let n = dr.n as usize;
         let mut codes: Vec<u32> = (0..dr.n).collect();
@@ -91,7 +91,7 @@ unsafe extern "C" fn mem_str(ctx: *const c_void, pos: u32, len: *mut u32) -> *co
         sift_cdict_str(d, code, len)
     }
 }
-pub unsafe fn sift_cdict_find_ordered(d: &SiftCDictC, key: &[u8]) -> i64 {
+pub fn sift_cdict_find_ordered(d: &SiftCDictC, key: &[u8]) -> i64 {
     let view = unsafe { CDictView::from_ref(d) };
     let codes = unsafe { opt_slice(d.sorted, d.n as usize) };
     let pos = codes.partition_point(|&code| view.entry_bytes(code) < key);

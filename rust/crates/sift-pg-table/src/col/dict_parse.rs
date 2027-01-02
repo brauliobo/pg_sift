@@ -25,7 +25,7 @@ impl Drop for ParsedDict<'_> {
     }
 }
 impl<'a> ParsedDict<'a> {
-    pub(super) unsafe fn new(mcxt: Option<&'a HostMemCtx>, n: u32, nbytes: usize) -> Option<Self> {
+    pub(super) fn new(mcxt: Option<&'a HostMemCtx>, n: u32, nbytes: usize) -> Option<Self> {
         unsafe {
             let cx = mcxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
             let dict = Self(host_alloc(cx, size_of::<SiftCDictC>(), 8, true).cast::<SiftCDictC>().as_mut()?);
@@ -46,7 +46,7 @@ impl<'a> ParsedDict<'a> {
         unsafe { &mut *data }
     }
     fn finish(self) -> Option<&'a mut SiftCDictC> {
-        unsafe { sift_cdict_plain_valid(self.0) }.then(|| self.into_mut())
+        sift_cdict_plain_valid(self.0).then(|| self.into_mut())
     }
 }
 fn parse_blocks<'a>(

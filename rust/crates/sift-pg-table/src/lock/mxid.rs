@@ -14,17 +14,17 @@ pub fn sift_mx_has(s: &CSiftMxMembers, mx: u32) -> bool {
     s.mx != 0 && s.mx == mx
 }
 impl CSiftMxMembers {
-    unsafe fn values(&self) -> Vec<PgMxMember> {
+    fn values(&self) -> Vec<PgMxMember> {
         members_to_vec(unsafe { opt_slice(self.members, self.n.max(0) as usize) })
     }
-    unsafe fn running(&self) -> &[bool] {
+    fn running(&self) -> &[bool] {
         unsafe { opt_slice(self.running, self.n.max(0) as usize) }
     }
 }
-pub unsafe fn sift_rs_mx_live(s: &CSiftMxMembers, ignore_own: bool, is_cur: IsCurXidFn) -> bool {
+pub fn sift_rs_mx_live(s: &CSiftMxMembers, ignore_own: bool, is_cur: IsCurXidFn) -> bool {
     unsafe { mxid::mx_live(&s.values(), s.running(), ignore_own, |x| is_cur(x)) }
 }
-pub unsafe fn sift_rs_mx_held_mode(s: &CSiftMxMembers, is_cur: IsCurXidFn) -> c_int {
+pub fn sift_rs_mx_held_mode(s: &CSiftMxMembers, is_cur: IsCurXidFn) -> c_int {
     unsafe { mxid::mx_held_mode(&s.values(), |x| is_cur(x)) }
 }
 pub extern "C" fn sift_rs_mx_lower_filter(
@@ -58,20 +58,19 @@ pub extern "C" fn sift_rs_mx_lower_filter(
         above
     }
 }
-pub unsafe fn sift_rs_ask_running(a: &mut CSiftXidAsk, xid: u32, is_cur: IsCurXidFn) -> bool {
+pub fn sift_rs_ask_running(a: &mut CSiftXidAsk, xid: u32, is_cur: IsCurXidFn) -> bool {
     a.answers.ask_running(xid, |x| unsafe { is_cur(x) })
 }
-pub unsafe fn sift_rs_hold_overflow_live(entry: &RowLockEntry, seen: &CSiftMxMembers, is_cur: IsCurXidFn) -> bool {
-    entry.overflow_mxid != 0
-        && (!sift_mx_has(seen, entry.overflow_mxid) || unsafe { sift_rs_mx_live(seen, false, is_cur) })
+pub fn sift_rs_hold_overflow_live(entry: &RowLockEntry, seen: &CSiftMxMembers, is_cur: IsCurXidFn) -> bool {
+    entry.overflow_mxid != 0 && (!sift_mx_has(seen, entry.overflow_mxid) || sift_rs_mx_live(seen, false, is_cur))
 }
-pub unsafe fn sift_rs_hold_drop_ended(entry: &mut RowLockEntry, a: Option<&mut CSiftXidAsk>, is_cur: IsCurXidFn) {
+pub fn sift_rs_hold_drop_ended(entry: &mut RowLockEntry, a: Option<&mut CSiftXidAsk>, is_cur: IsCurXidFn) {
     mxid::hold_drop_ended(entry, a.map(|ask| &mut ask.answers), |x| unsafe { is_cur(x) });
 }
-pub unsafe fn sift_rs_hold_ask(entry: &RowLockEntry, mode: c_int, a: &mut CSiftXidAsk, is_cur: IsCurXidFn) {
+pub fn sift_rs_hold_ask(entry: &RowLockEntry, mode: c_int, a: &mut CSiftXidAsk, is_cur: IsCurXidFn) {
     mxid::hold_ask(entry, mode, Some(&mut a.answers), |x| unsafe { is_cur(x) });
 }
-pub unsafe fn sift_rs_hold_conflict(
+pub fn sift_rs_hold_conflict(
     entry: &mut RowLockEntry,
     mode: c_int,
     seen: &CSiftMxMembers,
@@ -119,6 +118,6 @@ pub unsafe fn sift_rs_hold_add(
         }
     }
 }
-pub unsafe fn sift_rs_hold_held_mode(entry: &RowLockEntry, is_cur: IsCurXidFn) -> c_int {
+pub fn sift_rs_hold_held_mode(entry: &RowLockEntry, is_cur: IsCurXidFn) -> c_int {
     mxid::hold_held_mode(entry, |x| unsafe { is_cur(x) })
 }

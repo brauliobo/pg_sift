@@ -210,7 +210,7 @@ fn add_group(cx: &HostMemCtx, l: &mut KtLeaf) -> Result<u32, SiftError> {
     l.ng += 1;
     Ok(g)
 }
-unsafe fn group_of<'a>(
+fn group_of<'a>(
     cx: &HostMemCtx,
     l: &'a mut KtLeaf,
     isnull: bool,
@@ -310,7 +310,7 @@ pub fn sift_ktab_spec(sr: &SiftColSchema, sp: &mut SiftCPaggSpecHeadC) {
         }
     }
 }
-pub unsafe fn sift_ktab_begin<'a>(
+pub fn sift_ktab_begin<'a>(
     sr: &'a SiftColSchema,
     key: &[bool; SIFT_COL_MAX_COLS],
     mcxt: &'a HostMemCtx,
@@ -343,7 +343,7 @@ pub unsafe fn sift_ktab_begin<'a>(
         Ok(Some(t))
     }
 }
-pub unsafe fn sift_ktab_add(tr: &mut SiftCKtab, cols_in: &[PaggColumn<'_>], nrows: u32) -> Result<(), SiftError> {
+pub fn sift_ktab_add(tr: &mut SiftCKtab, cols_in: &[PaggColumn<'_>], nrows: u32) -> Result<(), SiftError> {
     unsafe {
         let sr = &*tr.s;
         let ncols = sr.ncols().min(SIFT_COL_MAX_COLS);
@@ -396,7 +396,7 @@ pub unsafe fn sift_ktab_add(tr: &mut SiftCKtab, cols_in: &[PaggColumn<'_>], nrow
         Ok(())
     }
 }
-pub unsafe fn sift_ktab_finish(
+pub fn sift_ktab_finish(
     tr: &SiftCKtab,
     bytes: usize,
     out: &mut sift_pg_sys::pg::StringInfoData,
@@ -524,7 +524,7 @@ pub unsafe fn sift_ktab_decode(sr: &SiftColSchema, bytes: &[u8], cx: &HostMemCtx
         size as u32
     }
 }
-pub unsafe fn sift_ktab_check(tr: Option<&SiftCKtab>, dr: Option<&SiftCHistDimC>) -> bool {
+pub fn sift_ktab_check(tr: Option<&SiftCKtab>, dr: Option<&SiftCHistDimC>) -> bool {
     unsafe {
         let (Some(tr), Some(dr)) = (tr, dr) else {
             return false;

@@ -25,7 +25,7 @@ const fn anchor_flags_of(page_flags: u16) -> u16 {
         | (if (page_flags & SIFT_CDPG_DIRTY_TIME1) != 0 { SIFT_CDLA_DIRTY_TIME1 } else { 0 })
         | (if (page_flags & SIFT_CDPG_DIRTY_SCOPE) != 0 { SIFT_CDLA_DIRTY_SCOPE } else { 0 })
 }
-pub unsafe fn sift_rs_col_delta_disk_append_in_place(
+pub fn sift_rs_col_delta_disk_append_in_place(
     d: &mut DiskChainRs,
     a: &CSiftColDeltaAnchor,
     b: &mut CSiftColDeltaBatch,
@@ -132,7 +132,7 @@ pub struct Promotion {
     pub lo: u64,
     pub hi: u64,
 }
-pub unsafe fn promote_entries(
+pub fn promote_entries(
     head: u32,
     n: c_int,
     rdr: &CSiftColDeltaPageReader,
@@ -201,7 +201,7 @@ impl Default for DirChainRead {
         }
     }
 }
-pub unsafe fn sift_rs_cddir_read_dir_chain(
+pub fn sift_rs_cddir_read_dir_chain(
     anchor: &CSiftColDeltaAnchor,
     reader: &CSiftColDeltaPageReader,
     want_cov: bool,

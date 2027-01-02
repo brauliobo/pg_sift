@@ -67,25 +67,25 @@ pub extern "C" fn sift_rowlock_spill_reset() {
     sift_rs_rowlock_spill_reset();
 }
 pub fn sift_mx_live(s: &CSiftMxMembers, ignore_own: bool) -> bool {
-    unsafe { sift_rs_mx_live(s, ignore_own, TransactionIdIsCurrentTransactionId) }
+    sift_rs_mx_live(s, ignore_own, TransactionIdIsCurrentTransactionId)
 }
 pub fn sift_mx_held_mode(s: &CSiftMxMembers) -> c_int {
-    unsafe { sift_rs_mx_held_mode(s, TransactionIdIsCurrentTransactionId) }
+    sift_rs_mx_held_mode(s, TransactionIdIsCurrentTransactionId)
 }
 pub fn sift_ask_running(a: &mut CSiftXidAsk, xid: u32) -> bool {
-    unsafe { sift_rs_ask_running(a, xid, TransactionIdIsCurrentTransactionId) }
+    sift_rs_ask_running(a, xid, TransactionIdIsCurrentTransactionId)
 }
 pub fn sift_hold_overflow_live(e: &RowLockEntry, seen: &CSiftMxMembers) -> bool {
-    unsafe { sift_rs_hold_overflow_live(e, seen, TransactionIdIsCurrentTransactionId) }
+    sift_rs_hold_overflow_live(e, seen, TransactionIdIsCurrentTransactionId)
 }
 pub fn sift_hold_drop_ended(e: &mut RowLockEntry, a: Option<&mut CSiftXidAsk>) {
-    unsafe { sift_rs_hold_drop_ended(e, a, TransactionIdIsCurrentTransactionId) };
+    sift_rs_hold_drop_ended(e, a, TransactionIdIsCurrentTransactionId);
 }
 pub fn sift_hold_ask(e: &RowLockEntry, mode: c_int, a: &mut CSiftXidAsk) {
-    unsafe { sift_rs_hold_ask(e, mode, a, TransactionIdIsCurrentTransactionId) };
+    sift_rs_hold_ask(e, mode, a, TransactionIdIsCurrentTransactionId);
 }
 pub fn sift_hold_conflict(e: &mut RowLockEntry, mode: c_int, seen: &CSiftMxMembers, a: &mut CSiftXidAsk) -> u32 {
-    unsafe { sift_rs_hold_conflict(e, mode, seen, a, TransactionIdIsCurrentTransactionId) }
+    sift_rs_hold_conflict(e, mode, seen, a, TransactionIdIsCurrentTransactionId)
 }
 pub fn sift_hold_add(e: &mut RowLockEntry, mode: c_int, o: &mut CSiftHoldOutside) -> bool {
     unsafe {
@@ -100,7 +100,7 @@ pub fn sift_hold_add(e: &mut RowLockEntry, mode: c_int, o: &mut CSiftHoldOutside
     }
 }
 pub fn sift_hold_held_mode(e: &RowLockEntry) -> c_int {
-    unsafe { sift_rs_hold_held_mode(e, TransactionIdIsCurrentTransactionId) }
+    sift_rs_hold_held_mode(e, TransactionIdIsCurrentTransactionId)
 }
 use crate::common::{tbl_pg_val, tbl_pg_void};
 use crate::leaf::lock::{rowlock_table, rowlock_table_attach, stripe_of};
@@ -138,7 +138,7 @@ pub fn sift_tbl_rowlock_staged_flushed(rel: &HostRel, tid: u64) -> Result<(), si
 pub fn sift_tbl_rowlock_peek(rel: &HostRel, tid: u64) -> Result<CSiftRowLockPeek, sift_host::SiftError> {
     Ok(SharedEntry::of_row(rel, tid)?.map_or_else(CSiftRowLockPeek::default, |entry| row_lock_peek(&entry)))
 }
-pub unsafe fn sift_tbl_rowlock_dirty_probe(
+pub fn sift_tbl_rowlock_dirty_probe(
     rel: &HostRel,
     tid: u64,
     entry: &crate::types::CSiftPartitionEntry,

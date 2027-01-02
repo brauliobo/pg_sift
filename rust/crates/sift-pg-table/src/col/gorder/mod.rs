@@ -409,7 +409,7 @@ pub struct SiftRsCgordBuildArgs {
     pub layout: c_int,
     pub out: *mut SiftBlobC,
 }
-pub unsafe fn sift_rs_cgord_build(
+pub fn sift_rs_cgord_build(
     read_fn: ReadEntries<'_>,
     SiftRsCgordBuildArgs { mut nvals, mut nnull, dense, ends, layout, out }: SiftRsCgordBuildArgs,
 ) -> Result<(), SiftError> {
@@ -454,7 +454,7 @@ pub struct SiftCgordBuildGroupedArgs {
     pub plain: *const SiftCGOrdPlainC,
     pub out: *mut SiftBlobC,
 }
-pub unsafe fn sift_cgord_build_grouped(
+pub fn sift_cgord_build_grouped(
     SiftCgordBuildGroupedArgs {
         key,
         tid,
@@ -520,7 +520,7 @@ pub struct SiftRsCgordBuildTextArgs {
     pub perm: bool,
     pub out: *mut SiftBlobC,
 }
-pub unsafe fn sift_rs_cgord_build_text(
+pub fn sift_rs_cgord_build_text(
     read_fn: ReadEntries<'_>,
     SiftRsCgordBuildTextArgs { nvals, nnull, d, collid, order, dense, perm, out }: SiftRsCgordBuildTextArgs,
 ) -> Result<(), SiftError> {

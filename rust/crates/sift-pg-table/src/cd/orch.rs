@@ -79,7 +79,7 @@ impl CarryChain {
             });
         }
     }
-    pub unsafe fn seal(&mut self) {
+    pub fn seal(&mut self) {
         if let Some(carry) = self.carry.take() {
             unsafe {
                 crate::common::tbl_pg_void(ptr::null_mut(), || {
@@ -88,7 +88,7 @@ impl CarryChain {
             }
         }
     }
-    pub unsafe fn finish(mut self, published: bool) {
+    pub fn finish(mut self, published: bool) {
         unsafe { cd_disk_release_and_free(self.disk(), !published) }
     }
 }

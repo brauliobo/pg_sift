@@ -191,7 +191,7 @@ impl GcPassHost for GcHostCtx<'_> {
         sift_pg_cd_xlog_pages_written()
     }
 }
-pub unsafe fn sift_rs_col_delta_gc(
+pub fn sift_rs_col_delta_gc(
     rel: &HostRel,
     pid: u64,
     klo: &[u8; 40],

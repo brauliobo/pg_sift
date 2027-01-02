@@ -139,7 +139,7 @@ pub fn sift_col_delta_pass_begin<'a>(
 ) -> SiftColDeltaPassRs<'a> {
     SiftColDeltaPassRs { gens, live, hz: *hz, fold_limit, blocked: HashMap::new() }
 }
-pub unsafe fn sift_col_delta_pass_class(
+pub fn sift_col_delta_pass_class(
     pass: &mut SiftColDeltaPassRs<'_>,
     h: &CSiftColDeltaEntryHdr,
     seq: u32,

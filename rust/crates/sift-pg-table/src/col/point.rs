@@ -301,7 +301,7 @@ pub struct SiftCpointBuildArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub words: &'a3 mut u32,
     pub nrows: &'a4 mut u32,
 }
-pub unsafe fn sift_cpoint_build(
+pub fn sift_cpoint_build(
     SiftCpointBuildArgs {
         key,
         row,
@@ -348,7 +348,7 @@ pub struct SiftCpointBuildTidsArgs {
     pub nkeys: *mut u32,
     pub words: *mut u32,
 }
-pub unsafe fn sift_cpoint_build_tids(
+pub fn sift_cpoint_build_tids(
     SiftCpointBuildTidsArgs { key, tid, n, exact, packed, par, out, nslots, nkeys, words }: SiftCpointBuildTidsArgs,
 ) -> Result<(), SiftError> {
     unsafe {

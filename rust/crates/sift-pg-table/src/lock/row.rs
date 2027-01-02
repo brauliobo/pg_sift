@@ -188,7 +188,7 @@ pub struct RowLockModifyOut<'a> {
     pub waited: &'a mut bool,
     pub locked: &'a mut CSiftF2Loc,
 }
-pub unsafe fn sift_tbl_f2_lock_for_modify(
+pub fn sift_tbl_f2_lock_for_modify(
     rel: &sift_abi::HostRel,
     tid: u64,
     mode: c_int,

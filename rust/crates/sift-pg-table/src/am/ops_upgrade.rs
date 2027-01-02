@@ -26,7 +26,7 @@ pub fn sift_rs_tbl_f2_options_unapplied(rel: &HostRel) -> Result<bool, sift_host
     Ok((store.nkey > 0 && ops_has_unkeyed_part(rel))
         || (!store.paths.is_null() && !unsafe { crate::leaf::aux::pth_ready_try(rel, store)? }))
 }
-pub unsafe fn sift_rs_tbl_f2_key_leaf(store: &CSiftF2Store, att: c_int, key: &[u8]) -> c_int {
+pub fn sift_rs_tbl_f2_key_leaf(store: &CSiftF2Store, att: c_int, key: &[u8]) -> c_int {
     if att < 1 || att > store.natts || store.path_first.is_null() {
         return -1;
     }
@@ -63,7 +63,7 @@ pub fn sift_rs_tbl_v2_init() {
     }
     crate::f2::scan_prune::sift_rs_tbl_f2_prune_init();
 }
-pub unsafe fn sift_rs_upgrade_table(relid: u32) -> Result<bool, sift_host::SiftError> {
+pub fn sift_rs_upgrade_table(relid: u32) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let rel = upg_open_try(relid)?;
         let peek = upg_peek_try(&rel)?;

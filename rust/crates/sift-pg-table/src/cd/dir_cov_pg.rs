@@ -322,7 +322,7 @@ pub unsafe extern "C" fn sift_cddir_page_span(
         ptr::null()
     }
 }
-pub unsafe fn sift_rs_cddir_read_entries(
+pub fn sift_rs_cddir_read_entries(
     entries: &[CSiftColDeltaDirEntry],
     coverage: Option<&[CSiftCdCoverage]>,
     rdr: &CSiftColDeltaPageReader,

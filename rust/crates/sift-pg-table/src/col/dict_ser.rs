@@ -243,21 +243,19 @@ fn append_hash(d: &SiftCDictC, out: &mut Vec<u8>) {
     }
 }
 fn detect_fixed_len(d: &SiftCDictC) -> u32 {
-    unsafe {
-        if d.n == 0 {
-            return 0;
-        }
-        let mut fixed = cdict_len(d, 0);
-        for c in 1..d.n {
-            if fixed == 0 {
-                break;
-            }
-            if cdict_len(d, c) != fixed {
-                fixed = 0;
-            }
-        }
-        fixed
+    if d.n == 0 {
+        return 0;
     }
+    let mut fixed = cdict_len(d, 0);
+    for c in 1..d.n {
+        if fixed == 0 {
+            break;
+        }
+        if cdict_len(d, c) != fixed {
+            fixed = 0;
+        }
+    }
+    fixed
 }
 fn pack_dict_block(
     d: &SiftCDictC,
@@ -410,7 +408,7 @@ fn serialize_blocks(d: &mut SiftCDictC, pol: Option<&SiftCcPolicyC>, mut form: u
         buf
     }
 }
-pub unsafe fn sift_cdict_blocks_extra(dr: &SiftCDictC, pol: Option<&SiftCcPolicyC>) -> (usize, usize) {
+pub fn sift_cdict_blocks_extra(dr: &SiftCDictC, pol: Option<&SiftCcPolicyC>) -> (usize, usize) {
     unsafe {
         let n = dr.n as usize;
         let nblk = n.div_ceil(DICT_BLOCK);
@@ -463,7 +461,7 @@ pub extern "C" fn sift_rs_cdict_serialize(
         })
     }
 }
-pub unsafe fn sift_cdict_serialize(
+pub fn sift_cdict_serialize(
     dr: &mut SiftCDictC,
     pol: Option<&SiftCcPolicyC>,
     blocks: u32,

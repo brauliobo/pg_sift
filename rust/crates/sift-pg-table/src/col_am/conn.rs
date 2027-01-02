@@ -458,7 +458,7 @@ pub unsafe fn sift_rs_conn_route_format1(
         })
     }
 }
-pub unsafe fn sift_rs_conn_route_check_parents(
+pub fn sift_rs_conn_route_check_parents(
     heap: &HostRel,
     index: &HostRel,
     major: u16,

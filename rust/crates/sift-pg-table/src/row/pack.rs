@@ -120,7 +120,7 @@ fn inline_str(col: &SiftColInC, r: usize) -> Option<&[u8]> {
         (len as usize <= SIFT_ROW_PACK_INLINE_MAX).then(|| sift_pg_base::guard::opt_slice(bytes.cast(), len as usize))
     }
 }
-pub unsafe fn sift_rs_row_pack_build(
+pub fn sift_rs_row_pack_build(
     rows: Option<&SiftRowsHeadC>,
     granules_len: u64,
     dst: &mut sift_pg_base::sys::pg::StringInfoData,

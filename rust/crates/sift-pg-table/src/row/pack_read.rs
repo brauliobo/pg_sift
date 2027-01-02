@@ -157,7 +157,7 @@ impl<'a> RowPackBlock<'a> {
         }
         Ok(Self { nrows, cols, rows })
     }
-    pub(crate) unsafe fn cached(block: PgRef<'a, SiftRowPackBlkC>) -> Self {
+    pub(crate) fn cached(block: PgRef<'a, SiftRowPackBlkC>) -> Self {
         let base = block.as_ptr();
         let h = unsafe { base.read_unaligned() };
         let start = unsafe { base.cast::<u8>().add(size_of::<SiftRowPackBlkC>()) };
@@ -249,7 +249,7 @@ pub unsafe fn sift_rs_row_pack_row<'cx>(
         Ok(owner)
     }
 }
-pub unsafe fn sift_row_pack_cell(rr: &SiftRowPackRowC, col: c_int, out: &mut SiftF2CellC) -> SiftRowPackCellC {
+pub fn sift_row_pack_cell(rr: &SiftRowPackRowC, col: c_int, out: &mut SiftF2CellC) -> SiftRowPackCellC {
     unsafe {
         if !(0..i32::from(rr.ncols)).contains(&col) {
             return SiftRowPackCellC::Null;

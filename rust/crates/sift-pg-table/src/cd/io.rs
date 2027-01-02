@@ -20,7 +20,7 @@ pub struct CHeadMaskInfo {
 }
 sift_pg_base::from_zeros!(CHeadMaskInfo);
 use crate::leaf::cd_exec::{cdi_fresh_entry_try, cdi_head_mask_read_try};
-pub unsafe fn sift_rs_col_delta_head_mask(
+pub fn sift_rs_col_delta_head_mask(
     d: &mut super::api_io::CSiftColDeltaDiskReader,
     tv: &crate::types::CSiftPartTailView,
 ) -> Result<u32, sift_host::SiftError> {

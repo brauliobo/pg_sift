@@ -155,7 +155,7 @@ pub struct FoldWindow {
     pub tid_remap_only: bool,
 }
 impl SiftRsFoldIdx {
-    unsafe fn collect(
+    fn collect(
         &self,
         trail: &mut Trail,
         window: &FoldWindow,
@@ -272,7 +272,7 @@ pub fn sift_rs_fold_apply_row_tids(gm: &CSiftColDeltaGranMap, dst: &mut [u64]) {
     }
 }
 impl SiftRsFoldIdx {
-    pub unsafe fn granule(
+    pub fn granule(
         &mut self,
         parent: sift_pg_base::pg::McxtRef<'_>,
         trail: &mut Trail,

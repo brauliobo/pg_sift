@@ -45,7 +45,7 @@ pub extern "C" fn sift_tbl_ops_for_new() -> Option<&'static SiftTableFormatOps> 
 pub unsafe fn sift_tbl_forget_catalogs(relid: u32, tier: bool) {
     unsafe { tbl_pg_void(ptr::null_mut(), || forget_catalogs_impl(relid, tier)) };
 }
-pub unsafe fn sift_tbl_dropping(relid: u32, temp: bool) {
+pub fn sift_tbl_dropping(relid: u32, temp: bool) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             for &(_, ops) in &table_format_ops_table() {
