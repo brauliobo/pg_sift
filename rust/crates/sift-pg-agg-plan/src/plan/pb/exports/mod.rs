@@ -73,9 +73,7 @@ pub unsafe extern "C" fn sift_scope_parse(t: *const c_char, e: *mut *const c_cha
         })? {
             Ok(specs) => Ok(specs.as_ptr()),
             Err(msg) => {
-                let msg = sift_pg_base::pg::gateway::pstrdup_checked(
-                    msg.to_str().map_err(|_| SiftError::invariant("invalid scope error text"))?,
-                )?;
+                let msg = sift_pg_base::pg::gateway::pstrdup_checked(msg.to_str().unwrap_or("invalid scope option"))?;
                 unsafe { guard::write_opt(e, msg) };
                 Ok(ptr::null_mut())
             }

@@ -91,14 +91,7 @@ pub(crate) fn range_dimension<'a>(
                     {
                         let aa = pg::array_info(read::const_value(planner_node(&ar)))?;
                         let et = aa.element;
-                        let (da, values, nulls) = unsafe {
-                            let da =
-                                sift_pg_base::pg::planner::deconstruct(sift_pg_base::pg::planner::live(aa.array)?)?;
-                            let n = da.count as usize;
-                            let values = crate::guard::opt_slice(da.values, n);
-                            let nulls = crate::guard::opt_slice(da.nulls, n);
-                            (da, values, nulls)
-                        };
+                        let (da, values, nulls) = unsafe { super::super::run::deconstruct_array(aa.array)? };
                         let mut ls = ptr::null_mut::<sift_abi::PgNode>();
                         for (&val, &null) in values.iter().zip(nulls) {
                             if null {

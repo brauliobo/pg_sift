@@ -113,11 +113,6 @@ pub fn path_info(p0: Option<PgRef<'_, sys::Path>>) -> PathInfo {
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
-pub struct PathExtra {
-    pub outer: *mut PgNode,
-    pub inner: *mut PgNode,
-}
-#[derive(Clone, Copy, Debug, Default)]
 pub struct PlanInfo {
     pub left: *mut PgNode,
     pub right: *mut PgNode,

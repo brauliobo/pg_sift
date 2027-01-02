@@ -15,6 +15,7 @@ use crate::pg::planner_node;
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 use crate::plan::ir::emit::CCteWalk;
 use sift_abi::HostMemCtx;
+use sift_cost::price::CTE_COST_FUZZ;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
@@ -22,9 +23,9 @@ use sift_planner::cte_lateral_beats;
 
 type CxOpt<'a> = Option<PgRef<'a, HostMemCtx>>;
 
-const CTE_COST_FUZZ: f64 = 1.01;
 const CTE_PROPAGATE_SINGLE: u32 = 1 << 0;
 const CTE_PROPAGATE_SCOPE: u32 = 1 << 1;
+const UNION_BUCKETS_BASE_CX: &core::ffi::CStr = c"sift union buckets base";
 
 fn plan_tree(stmt: NodeOpt<'_>) -> PlanOpt<'_> {
     typed::<sys::PlannedStmt>(stmt).and_then(|stmt| stmt.plan_tree())
@@ -501,14 +502,14 @@ pub(super) fn plan_union_buckets_alt_rs<'a>(
         trial_refresh(t, result)
     };
     if max_arms < 4 {
-        let (plain, pcx) = plan_in_cx(pp, caller, c"sift union buckets base", false)?;
+        let (plain, pcx) = plan_in_cx(pp, caller, UNION_BUCKETS_BASE_CX, false)?;
         run_trial_base(&mut trial)?;
         let mut plain_cost = stmt_total_cost(plain);
         if trial.has_agg
             && (agg_force || plan_no_costlier_plain_rs(typed(trial.stmt), typed(plain), 1.0, Some(&mut plain_cost))?)
         {
-            if let Some(pcx) = pcx {
-                pg_mcxt_delete(Some(pcx))?;
+            if pcx.is_some() {
+                pg_mcxt_delete(pcx)?;
             }
             return Ok(trial.stmt);
         }
@@ -523,17 +524,14 @@ pub(super) fn plan_union_buckets_alt_rs<'a>(
     if agg_force {
         return Ok(trial.stmt);
     }
-    let (plain, pcx) = plan_in_cx(pp, caller, c"sift union buckets base", true)?;
+    let (plain, pcx) = plan_in_cx(pp, caller, UNION_BUCKETS_BASE_CX, true)?;
     let mut plain_cost = stmt_total_cost(plain);
-    if plan_no_costlier_plain_rs(typed(trial.stmt), typed(plain), 1.0, Some(&mut plain_cost))? {
-        if let Some(pcx) = pcx {
-            pg_mcxt_delete(Some(pcx))?;
-        }
-        return Ok(trial.stmt);
+    let take = plan_no_costlier_plain_rs(typed(trial.stmt), typed(plain), 1.0, Some(&mut plain_cost))?;
+    if !take {
+        trial_discard(&mut trial, None, 0, plain_cost)?;
     }
-    trial_discard(&mut trial, None, 0, plain_cost)?;
-    if let Some(pcx) = pcx {
-        pg_mcxt_delete(Some(pcx))?;
+    if pcx.is_some() {
+        pg_mcxt_delete(pcx)?;
     }
-    Ok(None)
+    Ok(if take { trial.stmt } else { None })
 }

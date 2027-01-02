@@ -125,7 +125,7 @@ pub fn init_scan<'a>(
     let (mut spec, mut tmp) = (ptr::null_mut(), ptr::null_mut());
     unsafe {
         host_result!(sift_ca_init(st.as_ptr(), estate.as_ptr(), &mut spec, &mut tmp, eflags, v0, v1, v2))?;
-        PgRef::from_raw(spec.cast()).ok_or_else(|| SiftError::invariant("missing aggregate spec"))
+        super::super::scan::req_spec(PgRef::from_raw(spec.cast()))
     }
 }
 
@@ -562,7 +562,7 @@ pub fn finish_skip(st: &SiftAggState, skip: i64) -> Result<bool, SiftError> {
         crate::plan::node::direct::rows_finish_skip(PgRef::from_raw(st.as_ptr().cast()), skip - rf.skipped as i64)?;
         if let Some(group) = rf.group {
             let gcx = need(rf.context, "group memory context")?;
-            let naggs = (&*rf.spec.ok_or_else(|| SiftError::invariant("missing aggregate spec"))?.as_ptr()).calls.len();
+            let naggs = (&*super::super::scan::req_spec(rf.spec)?.as_ptr()).calls.len();
             let totals = gcx.alloc_zeroed_slice::<u64>(naggs)?;
             let tnull = gcx.alloc_zeroed_slice::<bool>(naggs)?;
             group_finish_run(&mut *group.as_ptr())?;

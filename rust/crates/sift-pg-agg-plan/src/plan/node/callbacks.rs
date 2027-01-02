@@ -51,7 +51,7 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut HostSlot {
             let n0 = snapshot::scan_node(ss.cast())?;
             let slot = &*n0.slot.cast::<HostSlot>();
             let snap = ca::execution(st)?;
-            let spec = snap.spec.ok_or_else(|| SiftError::invariant("missing aggregate spec"))?;
+            let spec = super::scan::req_spec(snap.spec)?;
             if !snap.ran && ((*spec.as_ptr()).rows || !agg_parallel(st, snap.parallel)?) {
                 exec_run_run(st, &*n0.estate.cast::<PgExecutorState>())?;
             }

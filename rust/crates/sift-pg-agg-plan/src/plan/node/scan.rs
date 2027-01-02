@@ -37,7 +37,7 @@ pub struct RunPrep<'a> {
     pub lead: Option<&'a SiftAggFuseCohort>,
 }
 
-fn req_spec(spec: Option<PgRef<'_, CSiftAggSpec>>) -> Result<PgRef<'_, CSiftAggSpec>, SiftError> {
+pub(super) fn req_spec(spec: Option<PgRef<'_, CSiftAggSpec>>) -> Result<PgRef<'_, CSiftAggSpec>, SiftError> {
     spec.ok_or_else(|| SiftError::invariant("missing aggregate spec"))
 }
 

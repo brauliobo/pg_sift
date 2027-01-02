@@ -74,56 +74,54 @@ pub fn reset_arms_state(st: &mut RefuseState) {
     st.tracker.reset();
 }
 
-pub fn on_assign_notice(newval: bool) {
+fn set_refuse_flag(f: impl FnOnce(&mut RefuseState)) {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
-        st.notice = newval;
+        f(&mut st);
         set_explain_from_state(&st);
     });
+}
+
+fn clear_explain_state(st: &mut RefuseState) {
+    st.explain_cx = ptr::null_mut();
+    st.explained = ptr::null_mut();
+    st.executed_preagg_oids.clear();
+    st.executed_preagg_cx = ptr::null_mut();
+    st.explaining = false;
+}
+
+fn clear_arms_state(st: &mut RefuseState) {
+    st.arms_cx = ptr::null_mut();
+    reset_arms_state(st);
+    st.noticing = false;
+}
+
+pub fn on_assign_notice(newval: bool) {
+    set_refuse_flag(|st| st.notice = newval);
 }
 
 pub fn on_assign_count(newval: bool) {
-    REFUSE.with(|r| {
-        let mut st = r.borrow_mut();
-        st.count = newval;
-        set_explain_from_state(&st);
-    });
+    set_refuse_flag(|st| st.count = newval);
 }
 
 pub(crate) extern "C" fn on_forget_cx(arg: *mut core::ffi::c_void) {
-    REFUSE.with(|r| {
-        let mut st = r.borrow_mut();
+    set_refuse_flag(|st| {
         if arg == st.explain_cx.cast() {
-            st.explain_cx = ptr::null_mut();
-            st.explained = ptr::null_mut();
-            st.executed_preagg_oids.clear();
-            st.executed_preagg_cx = ptr::null_mut();
-            st.explaining = false;
+            clear_explain_state(st);
         }
         if arg == st.arms_cx.cast() {
-            st.arms_cx = ptr::null_mut();
-            reset_arms_state(&mut st);
-            st.noticing = false;
+            clear_arms_state(st);
         }
         if arg == st.watched_cx.cast() {
             st.watched_cx = ptr::null_mut();
         }
-        set_explain_from_state(&st);
     });
 }
 
 pub fn forget_arms() {
-    REFUSE.with(|r| {
-        let mut st = r.borrow_mut();
-        st.explained = ptr::null_mut();
-        st.executed_preagg_oids.clear();
-        st.executed_preagg_cx = ptr::null_mut();
-        st.explaining = false;
-        st.noticing = false;
-        reset_arms_state(&mut st);
-        st.explain_cx = ptr::null_mut();
-        st.arms_cx = ptr::null_mut();
-        set_explain_from_state(&st);
+    set_refuse_flag(|st| {
+        clear_explain_state(st);
+        clear_arms_state(st);
     });
 }
 
@@ -162,13 +160,15 @@ pub fn flush_trial_refusals() -> Result<(), SiftError> {
     Ok(())
 }
 
-pub fn arm_cost_note_rs(arm: &str, scan: f64, note: &str) -> Result<(), SiftError> {
-    if !arms_noted() {
-        return Ok(());
+fn with_noted_tracker(f: impl FnOnce(&mut ArmTracker)) -> Result<(), SiftError> {
+    if touch_arms()? {
+        REFUSE.with(|r| f(&mut r.borrow_mut().tracker));
     }
-    backend::run::path_properties::touch_transaction()?;
-    REFUSE.with(|r| r.borrow_mut().tracker.record_cost_note(arm, scan, note));
     Ok(())
+}
+
+pub fn arm_cost_note_rs(arm: &str, scan: f64, note: &str) -> Result<(), SiftError> {
+    with_noted_tracker(|t| t.record_cost_note(arm, scan, note))
 }
 
 fn read_cand(candidate: Option<&CSiftRefusalCandidate>) -> (u32, u32, i32, f64, f64) {
@@ -176,12 +176,7 @@ fn read_cand(candidate: Option<&CSiftRefusalCandidate>) -> (u32, u32, i32, f64, 
 }
 
 pub fn arm_refused_rs(arm: &str, why: u32, detail: Option<&str>, of_shape: bool, rows: f64) -> Result<(), SiftError> {
-    if !arms_noted() {
-        return Ok(());
-    }
-    backend::run::path_properties::touch_transaction()?;
-    REFUSE.with(|r| r.borrow_mut().tracker.record_refused(arm, why, detail, of_shape, rows));
-    Ok(())
+    with_noted_tracker(|t| t.record_refused(arm, why, detail, of_shape, rows))
 }
 
 fn touch_arms() -> Result<bool, SiftError> {
@@ -203,23 +198,9 @@ pub fn arm_candidate_refused_rs(
     detail: Option<&str>,
     of_shape: bool,
 ) -> Result<(), SiftError> {
-    if !touch_arms()? {
-        return Ok(());
-    }
-    REFUSE.with(|r| {
-        r.borrow_mut().tracker.record_candidate_refused(
-            arm,
-            cand_oid,
-            amoid,
-            cube_ordinal,
-            coverage,
-            linked_ratio,
-            why,
-            detail,
-            of_shape,
-        )
-    });
-    Ok(())
+    with_noted_tracker(|t| {
+        t.record_candidate_refused(arm, cand_oid, amoid, cube_ordinal, coverage, linked_ratio, why, detail, of_shape)
+    })
 }
 
 /// The token of the arms set aside for a trial plan; 0 when none are noted.
@@ -240,12 +221,7 @@ pub fn arms_restore_rs(
     scan_cost: f64,
     normal_cost: f64,
 ) -> Result<(), SiftError> {
-    if !arms_noted() {
-        return Ok(());
-    }
-    backend::run::path_properties::touch_transaction()?;
-    REFUSE.with(|r| r.borrow_mut().tracker.restore_snapshot(saved, cost_arm, propagate_mask, scan_cost, normal_cost));
-    Ok(())
+    with_noted_tracker(|t| t.restore_snapshot(saved, cost_arm, propagate_mask, scan_cost, normal_cost))
 }
 
 pub fn agg_refuse_rs(arm: &str, why: u32, detail: Option<&str>, scan: f64, normal: f64) -> Result<(), SiftError> {
@@ -272,12 +248,7 @@ pub fn arm_priced_spill(
     spill: f64,
     detail: Option<&str>,
 ) -> Result<(), SiftError> {
-    if !arms_noted() {
-        return Ok(());
-    }
-    backend::run::path_properties::touch_transaction()?;
-    REFUSE.with(|r| r.borrow_mut().tracker.record_priced_spill(arm, rows, scan, normal, spill, detail));
-    Ok(())
+    with_noted_tracker(|t| t.record_priced_spill(arm, rows, scan, normal, spill, detail))
 }
 
 pub(super) fn export_explain_begin() -> Result<(), SiftError> {
@@ -319,12 +290,8 @@ pub(super) fn export_arm_cand_priced(
     sc: f64,
     nm: f64,
 ) -> Result<(), SiftError> {
-    if !touch_arms()? {
-        return Ok(());
-    }
     let (oid, amoid, cube_ord, cov, lr) = read_cand(c);
-    REFUSE.with(|r| r.borrow_mut().tracker.record_cand_priced(arm, oid, amoid, cube_ord, cov, lr, sc, nm));
-    Ok(())
+    with_noted_tracker(|t| t.record_cand_priced(arm, oid, amoid, cube_ord, cov, lr, sc, nm))
 }
 
 pub(super) fn export_arm_cand_refused(
@@ -354,10 +321,7 @@ pub(crate) fn export_arm_used(arm: &str, lv: c_int) -> Result<(), SiftError> {
 
 /// Notes why the aggregate of one relation is not taken.
 pub(crate) fn single_refused(why: u32, category: u32, detail: &str) -> Result<(), SiftError> {
-    if touch_arms()? {
-        REFUSE.with(|r| r.borrow_mut().tracker.record_refused_cat("single", why, Some(detail), category));
-    }
-    Ok(())
+    with_noted_tracker(|t| t.record_refused_cat("single", why, Some(detail), category))
 }
 
 pub(super) use backend::run::path_properties::refuse_init_pg as export_refuse_init;

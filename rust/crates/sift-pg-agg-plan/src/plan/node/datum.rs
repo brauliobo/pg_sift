@@ -42,15 +42,8 @@ pub unsafe fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
 }
 
 #[inline]
-pub const fn vec_cell_size(vt: u32) -> u32 {
-    match vt {
-        SVEC_BOOL => 1,
-        SVEC_I32 | SVEC_DICT32 => 4,
-        SVEC_I64 | SVEC_F64 | SVEC_NUM64 | SVEC_DATUM => 8,
-        SVEC_NUM128 | SVEC_UUID | SVEC_STRVIEW | SVEC_INTERVAL => 16,
-        SVEC_NUM256 => 32,
-        _ => 8,
-    }
+pub fn vec_cell_size(vt: u32) -> u32 {
+    sift_pg_agg_exec::scan::gather::sift_gather_width(vt) as u32
 }
 
 fn numeric_scaled(lo: u64, hi: i64, scale: i32) -> Result<usize, SiftError> {

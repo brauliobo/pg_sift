@@ -20,7 +20,7 @@ use sift_abi::pg::{FLOAT4OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
-use sift_pg_sys::pg::{self as sys, Node, NodeTag};
+use sift_pg_sys::pg::{self as sys, F_INT2LT, F_INT4LT, F_INT8LT, Node, NodeTag};
 use sift_plan_ir::{agg_kind_from_catalog_name, agg_kind_takes, agg_kind_takes_col, tid_column_first, tid_narrow};
 use sift_planner::path_cost_at_k;
 const SIFT_AGG_TID_END: u64 = 1u64 << 48;
@@ -39,9 +39,6 @@ const F_MIN_INT8: u64 = 2131;
 const F_MAX_INT2: u64 = 2117;
 const F_MAX_INT4: u64 = 2116;
 const F_MAX_INT8: u64 = 2115;
-const F_INT2LT: u64 = 64;
-const F_INT4LT: u64 = 66;
-const F_INT8LT: u64 = 469;
 const F_STRING_AGG_TEXT_TEXT: u64 = 3538;
 struct NormalState {
     cx: *mut sift_abi::HostMemCtx,
@@ -280,12 +277,12 @@ fn distinct_int_extrema(agg: PgRef<'_, sys::Aggref>) -> Result<Option<u32>, Sift
         return Ok(None);
     }
     let (typid, eq, lt, k) = match u64::from(agg.aggfnoid()) {
-        F_MIN_INT2 => (INT2OID, F_INT2EQ, F_INT2LT, SAGG_MIN),
-        F_MIN_INT4 => (INT4OID, F_INT4EQ, F_INT4LT, SAGG_MIN),
-        F_MIN_INT8 => (INT8OID, F_INT8EQ, F_INT8LT, SAGG_MIN),
-        F_MAX_INT2 => (INT2OID, F_INT2EQ, F_INT2LT, SAGG_MAX),
-        F_MAX_INT4 => (INT4OID, F_INT4EQ, F_INT4LT, SAGG_MAX),
-        F_MAX_INT8 => (INT8OID, F_INT8EQ, F_INT8LT, SAGG_MAX),
+        F_MIN_INT2 => (INT2OID, F_INT2EQ, u64::from(F_INT2LT), SAGG_MIN),
+        F_MIN_INT4 => (INT4OID, F_INT4EQ, u64::from(F_INT4LT), SAGG_MIN),
+        F_MIN_INT8 => (INT8OID, F_INT8EQ, u64::from(F_INT8LT), SAGG_MIN),
+        F_MAX_INT2 => (INT2OID, F_INT2EQ, u64::from(F_INT2LT), SAGG_MAX),
+        F_MAX_INT4 => (INT4OID, F_INT4EQ, u64::from(F_INT4LT), SAGG_MAX),
+        F_MAX_INT8 => (INT8OID, F_INT8EQ, u64::from(F_INT8LT), SAGG_MAX),
         _ => return Ok(None),
     };
     let sort = agg.aggdistinct().get(0).and_then(PgRef::cast::<sys::SortGroupClause>);

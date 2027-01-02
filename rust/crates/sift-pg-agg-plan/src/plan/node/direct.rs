@@ -201,27 +201,30 @@ pub(crate) fn rec_merge_state(dst: Ptr, src: Ptr) -> Result<Ptr, SiftError> {
 }
 
 #[inline]
-pub(crate) fn radix_part_begin(shape: Ptr) -> Result<(), SiftError> {
+unsafe fn radix_call<R>(
+    shape: Ptr,
+    slot: impl FnOnce(&CSiftRadixShape) -> *const core::ffi::c_void,
+    default: R,
+) -> Result<R, SiftError> {
     unsafe {
         let sh = &*shape.cast::<CSiftRadixShape>();
-        if !sh.part_begin.is_null() {
-            let f: unsafe extern "C" fn(*const CSiftRadixShape) = fn_ptr(sh.part_begin.cast());
-            c_try(|| f(sh))?;
+        let raw = slot(sh);
+        if raw.is_null() {
+            return Ok(default);
         }
-        Ok(())
+        let f: unsafe extern "C" fn(*const CSiftRadixShape) -> R = fn_ptr(raw.cast());
+        c_try(|| f(sh))
     }
 }
 
 #[inline]
+pub(crate) fn radix_part_begin(shape: Ptr) -> Result<(), SiftError> {
+    unsafe { radix_call(shape, |sh| sh.part_begin.cast(), ()) }
+}
+
+#[inline]
 pub(crate) fn radix_held(shape: Ptr) -> Result<u64, SiftError> {
-    unsafe {
-        let sh = &*shape.cast::<CSiftRadixShape>();
-        if !sh.held.is_null() {
-            let f: unsafe extern "C" fn(*const CSiftRadixShape) -> u64 = fn_ptr(sh.held.cast());
-            return c_try(|| f(sh));
-        }
-        Ok(0)
-    }
+    unsafe { radix_call(shape, |sh| sh.held.cast(), 0) }
 }
 
 #[inline]

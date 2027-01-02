@@ -165,39 +165,48 @@ pub(crate) fn card_ensure_query_cols(
     }
     Ok(())
 }
-pub(super) fn card_estimate_buf(sv: CardStatsView<'_>, cq: &mut CardQueryBuf<'_>) -> Result<SiftCardEst, SiftError> {
+fn card_query_with<R>(
+    sv: CardStatsView<'_>,
+    cq: &mut CardQueryBuf<'_>,
+    f: impl FnOnce(&SiftCardStatsView, &crate::plan::cost::model::SiftCardQuery) -> R,
+) -> Result<R, SiftError> {
     card_ensure_query_cols(sv, &cq.preds[..cq.npreds], &[], -1)?;
     let q = cq.as_query();
-    let mut out = SiftCardEst {
-        total_live_rows: 0.0,
-        est_rows: 0.0,
-        selectivity: 0.0,
-        g_eff: 0.0,
-        g_total: 0.0,
-        b_pred_comp: 0.0,
-        b_pay_dec: 0.0,
-        key_correlation: 0.0,
-        confidence: 0.0,
-        exact_zero: false,
-        used_scope_l2: false,
-        decided: [0.0; CARD_MAX_PREDS],
-        shared: [false; CARD_MAX_PREDS],
-        has_uncovered_quals: false,
-    };
-    // SAFETY: `sv` is valid, `q` points into `cq`, and `out` is a valid mutable stack value.
-    unsafe { sift_rs_card_estimate(&*sv.as_ptr(), &q, &mut out) };
-    Ok(out)
+    // SAFETY: `sv` is valid and `q` points into `cq`.
+    Ok(f(unsafe { &*sv.as_ptr() }, &q))
+}
+pub(super) fn card_estimate_buf(sv: CardStatsView<'_>, cq: &mut CardQueryBuf<'_>) -> Result<SiftCardEst, SiftError> {
+    card_query_with(sv, cq, |stats, q| {
+        let mut out = SiftCardEst {
+            total_live_rows: 0.0,
+            est_rows: 0.0,
+            selectivity: 0.0,
+            g_eff: 0.0,
+            g_total: 0.0,
+            b_pred_comp: 0.0,
+            b_pay_dec: 0.0,
+            key_correlation: 0.0,
+            confidence: 0.0,
+            exact_zero: false,
+            used_scope_l2: false,
+            decided: [0.0; CARD_MAX_PREDS],
+            shared: [false; CARD_MAX_PREDS],
+            has_uncovered_quals: false,
+        };
+        // SAFETY: `stats` and `q` are valid and `out` is a valid mutable stack value.
+        unsafe { sift_rs_card_estimate(stats, q, &mut out) };
+        out
+    })
 }
 pub(super) fn card_sample_kept_buf(
     sv: CardStatsView<'_>,
     cq: &mut CardQueryBuf<'_>,
     kept: &mut [bool],
 ) -> Result<(), SiftError> {
-    card_ensure_query_cols(sv, &cq.preds[..cq.npreds], &[], -1)?;
-    let q = cq.as_query();
-    // SAFETY: `sv` is valid, `q` points into `cq`, and `kept` has `sv.n_sample()` entries.
-    unsafe { sift_rs_card_sample_kept(&*sv.as_ptr(), &q, kept) };
-    Ok(())
+    card_query_with(sv, cq, |stats, q| {
+        // SAFETY: `stats` and `q` are valid and `kept` has `sv.n_sample()` entries.
+        unsafe { sift_rs_card_sample_kept(stats, q, kept) };
+    })
 }
 pub(crate) fn freg_create_rs(cx: McxtRef<'_>) -> Result<&mut SiftRsFilterReg, SiftError> {
     cx.hold(sift_rs_freg_create(query::pivot_filters() as u32))

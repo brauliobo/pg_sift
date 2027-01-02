@@ -14,7 +14,9 @@ use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
 
+use sift_col_am::pg::{SIFT_CUT_NONE, SIFT_CUT_ROWS};
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::SIFT_CUT_RANK;
 use sift_pg_base::pg::PgBox;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::exprs;
@@ -24,9 +26,6 @@ use sift_pg_sys::pg::{Aggref, Const, SubscriptingRef};
 use sift_plan_ir::text_qual_op_classify;
 use sift_planner::{cut_decode, cut_encode, hybrid_par_scale, hybrid_par_shape_ok};
 use sift_scope_plan::memo_ring_oldest_idx;
-const SIFT_CUT_NONE: u32 = 0;
-const SIFT_CUT_ROWS: u32 = 1;
-use sift_pg_base::abi::consts::SIFT_CUT_RANK;
 const SIFT_CUT_MAX: i32 = i32::MAX >> 3;
 /// C-ABI mirror of `SiftCut` (`src/agg/order/ffi.h`).
 #[repr(C)]
@@ -50,7 +49,7 @@ fn cuttable(a: PgRef<'_, Aggref>) -> bool {
         && a.agglevelsup() == 0
         && !a.aggorder().is_empty()
         && a.aggdistinct().is_empty()
-        && cut_decode(a.location()).0 == SIFT_CUT_NONE
+        && cut_decode(a.location()).0 == SIFT_CUT_NONE as u32
 }
 fn bound_of(e: super::Expr<'_>) -> i32 {
     let Some(c) = e.and_then(PgRef::cast::<Const>) else { return 0 };
@@ -119,16 +118,16 @@ pub fn slice_cuts_rs<'a>(
             continue;
         }
         let mut copy = PgBox::copy_of(agg)?;
-        copy.location = cut_encode(SIFT_CUT_ROWS, n);
+        copy.location = cut_encode(SIFT_CUT_ROWS as u32, n);
         cuts.push(Some(copy.share()))?;
     }
     Ok(cuts.into_list())
 }
 pub fn cut_desc_rs(buf: Option<PgRef<'_, sys::StringInfoData>>, a: NodeOpt<'_>) -> Result<(), SiftError> {
     let cut = cut_of_rs(a);
-    let s = if cut.kind == SIFT_CUT_ROWS {
+    let s = if cut.kind == SIFT_CUT_ROWS as u32 {
         format!("[1:{}]", cut.n)
-    } else if cut.kind != SIFT_CUT_NONE {
+    } else if cut.kind != SIFT_CUT_NONE as u32 {
         let lbl = if cut.kind == SIFT_CUT_RANK { "rank" } else { "dense_rank" };
         format!("[{lbl} <= {}]", cut.n)
     } else {

@@ -24,7 +24,8 @@ pub(crate) fn blocking_path<'a>(
     dr: PgSet<'a>,
     nb: bool,
 ) -> Result<BlockingStep<'a>, SiftError> {
-    let root = rt.ok_or_else(|| SiftError::invariant("the planner has no such object"))?;
+    // SAFETY: `rt` is a live `PlannerInfo` pointer if present.
+    let root = unsafe { sift_pg_base::pg::planner::live(rt.as_ptr()) }?;
     let pp = p.as_ptr().cast::<PgNode>();
     let (tag, _, _, pt, _) = node_tags(pp, false);
     let wi = p.whole_input();
@@ -72,7 +73,8 @@ pub(crate) fn owned_paths<'a>(
     root: RootOpt<'a>,
     output: &'a RelationPaths<'_>,
 ) -> Result<(PgListRef<'a, sys::Node>, bool), SiftError> {
-    let root = root.ok_or_else(|| SiftError::invariant("the planner has no such object"))?;
+    // SAFETY: `root` is a live `PlannerInfo` pointer if present.
+    let root = unsafe { sift_pg_base::pg::planner::live(root.as_ptr()) }?;
     join_own_paths(root, output)
 }
 pub(crate) fn probe_quals<'a>(

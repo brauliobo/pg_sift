@@ -89,25 +89,35 @@ fn scope_relation(v: &ScopeRelDecl) -> Result<super::abi::ScopeRelation, SiftErr
         index_name: optional(v.index_name.as_deref())?,
     })
 }
+unsafe fn run_tramp<T, R>(
+    node: *mut c_void,
+    ctx: *mut c_void,
+    st: *mut SiftStatus,
+    err: *mut SiftErrBuf,
+    on_err: R,
+    map: impl FnOnce(T) -> R,
+) -> R {
+    unsafe {
+        let mut out = None;
+        let rc = crate::guard::run_ffi(err, || {
+            let callback = &mut *ctx.cast::<PlannerCallback<'_, '_, T>>();
+            out = Some((callback.visit)(PgRef::from_raw(node.cast()))?);
+            Ok(())
+        });
+        if rc != SiftStatus::Ok {
+            *st = rc;
+            return on_err;
+        }
+        out.map_or(on_err, map)
+    }
+}
 pub unsafe extern "C" fn ap_pb_walk_tramp(
     node: *mut c_void,
     ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    unsafe {
-        let mut stop = false;
-        let rc = crate::guard::run_ffi(err, || {
-            let callback = &mut *ctx.cast::<PlannerCallback<'_, '_, bool>>();
-            stop = (callback.visit)(PgRef::from_raw(node.cast()))?;
-            Ok(())
-        });
-        if rc != SiftStatus::Ok {
-            *st = rc;
-            return true;
-        }
-        stop
-    }
+    unsafe { run_tramp::<bool, bool>(node, ctx, st, err, true, |stop| stop) }
 }
 pub unsafe extern "C" fn ap_pb_mut_tramp(
     node: *mut c_void,
@@ -115,19 +125,7 @@ pub unsafe extern "C" fn ap_pb_mut_tramp(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    unsafe {
-        let mut out = None;
-        let rc = crate::guard::run_ffi(err, || {
-            let callback = &mut *ctx.cast::<PlannerCallback<'_, '_, Expr<'_>>>();
-            out = (callback.visit)(PgRef::from_raw(node.cast()))?;
-            Ok(())
-        });
-        if rc != SiftStatus::Ok {
-            *st = rc;
-            return node;
-        }
-        out.as_ptr().cast()
-    }
+    unsafe { run_tramp::<Expr<'_>, *mut c_void>(node, ctx, st, err, node, |out| out.as_ptr().cast()) }
 }
 pub fn array_column_count(expr: NodeOpt<'_>) -> Result<u64, SiftError> {
     let vars = crate::plan::host::pg::ast_var_clause(expr.as_ptr(), i64::from(0))?;
@@ -279,6 +277,18 @@ pub(crate) fn interval_origin(
         Ok(None)
     }
 }
+pub(crate) unsafe fn deconstruct_array<'a>(
+    array: *mut PgNode,
+) -> Result<(sift_pg_base::pg::planner::ArrayValues, &'a [sys::Datum], &'a [bool]), SiftError> {
+    unsafe {
+        let da =
+            sift_pg_base::pg::planner::deconstruct(sift_pg_base::pg::planner::live(array.cast::<sys::ArrayType>())?)?;
+        let n = da.count as usize;
+        let values = crate::guard::opt_slice(da.values, n);
+        let nulls = crate::guard::opt_slice(da.nulls, n);
+        Ok((da, values, nulls))
+    }
+}
 pub(crate) fn constant_array(ac: PgRef<'_, sys::Const>, expression: Expr<'_>) -> Result<Option<Vec<i64>>, SiftError> {
     if ac.constisnull() {
         return Ok(None);
@@ -294,13 +304,7 @@ pub(crate) fn constant_array(ac: PgRef<'_, sys::Const>, expression: Expr<'_>) ->
     if !matches!(et, 21 | 23 | 20 | 1082 | 1114 | 1184) {
         return Ok(None);
     }
-    let (da, items, nulls) = unsafe {
-        let da = sift_pg_base::pg::planner::deconstruct(sift_pg_base::pg::planner::live(array.array)?)?;
-        let n = da.count as usize;
-        let values = crate::guard::opt_slice(da.values, n);
-        let nulls = crate::guard::opt_slice(da.nulls, n);
-        (da, values, nulls)
-    };
+    let (da, items, nulls) = unsafe { deconstruct_array(array.array)? };
     let mut values = Vec::with_capacity(da.count as usize);
     for (&raw, &null) in items.iter().zip(nulls) {
         if null {
