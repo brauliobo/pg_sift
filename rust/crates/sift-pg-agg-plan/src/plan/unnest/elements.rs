@@ -241,9 +241,8 @@ fn reads_nulls_only(root: PlanRootOpt<'_>, e: NodeOpt<'_>) -> PlanResult<bool> {
     let _ = null_reads_walk(qn.child(0), e, &mut nulls, &mut values)?;
     Ok(nulls > 0 && values == 0)
 }
-pub unsafe fn members_column_inner(p: &CAggPlan, e: NodeOpt<'_>) -> PlanResult<Option<CSiftAggCol>> {
+pub fn members_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<Option<CSiftAggCol>> {
     unsafe {
-        let x = &mut *p.xseed;
         let stream = p.elem_stream;
         let en = node_inspect(e)?;
         let (mut typ, inner_e) = (TEXTOID, e.as_ptr().cast_const());
@@ -260,6 +259,8 @@ pub unsafe fn members_column_inner(p: &CAggPlan, e: NodeOpt<'_>) -> PlanResult<O
         }
         let name = CStr::from_ptr(name);
         let name_bytes = name.to_bytes();
+        let (is_table, root_ptr, leaves) = (p.is_table, p.inputs().planner.as_ptr(), p.leaves);
+        let x = p.seed_mut()?;
         let names = if stream == 0 {
             x.elem_names.cast()
         } else {
@@ -281,18 +282,17 @@ pub unsafe fn members_column_inner(p: &CAggPlan, e: NodeOpt<'_>) -> PlanResult<O
         }
         if at as i32 == el.ncols {
             let leaf = if el.group_leaf >= 0 {
-                sift_agg_unnest_member_leaf(&p.leaves, el.attno, el.group_leaf, name)
+                sift_agg_unnest_member_leaf(&leaves, el.attno, el.group_leaf, name)
             } else {
                 -1
             };
-            let column = (leaf >= 0).then(|| &(&*p.leaves.schema).cols()[leaf as usize]);
+            let column = (leaf >= 0).then(|| leaves.schema.as_ref().map(|s| &s.cols()[leaf as usize])).flatten();
             let held = column.is_some_and(|col| sift_agg_leaf_holds(typ, -1, col));
-            let is_table = p.is_table;
             let valid_type = if !held
                 && let Some(col) = column
                 && !is_table
                 && typ == TEXTOID
-                && reads_nulls_only(PgRef::from_raw(p.root), e)?
+                && reads_nulls_only(PgRef::from_raw(root_ptr.cast()), e)?
             {
                 sift_agg_leaf_oid(col)
             } else {
@@ -367,12 +367,11 @@ pub fn elem_null_cast_raises_inner(e: &CSiftAggXElem, c: c_int) -> PlanResult<bo
 pub fn sift_agg_elem_null_cast_raises(e: &CSiftAggXElem, c: c_int) -> bool {
     pg_call_ret(false, || elem_null_cast_raises_inner(e, c))
 }
-pub unsafe fn col_late(p: &CAggPlan, slot: c_int) -> PlanResult<bool> {
-    // SAFETY: caller provides a `CAggPlan` with an initialized `xseed`.
-    let el = ext_stream(unsafe { &*p.xseed }, p.elem_stream);
-    Ok(elem_is_late(el, slot))
+pub fn col_late(p: &CAggPlan, slot: c_int) -> PlanResult<bool> {
+    let Some(seed) = p.seed() else { return Ok(false) };
+    Ok(elem_is_late(ext_stream(seed, p.elem_stream), slot))
 }
-pub unsafe fn elem_var<'un>(
+pub fn elem_var<'un>(
     p: &mut CAggPlan,
     n: NodeOpt<'un>,
     late_ok: bool,
@@ -381,10 +380,8 @@ pub unsafe fn elem_var<'un>(
         return Ok(None);
     }
     let Some(col) = (unsafe { unnest_column_inner(p, n)? }) else { return Ok(None) };
-    unsafe {
-        if col.src != SAGG_SRC_ELEM || (!late_ok && col_late(p, col.slot)?) {
-            return Ok(None);
-        }
+    if col.src != SAGG_SRC_ELEM || (!late_ok && col_late(p, col.slot)?) {
+        return Ok(None);
     }
     make_var(INDEX_VAR as u32, SIFT_AGG_ELEM_VATT + col.slot, expr_type(n)?, expr_typmod(n)?, expr_collation(n)?, 0)
         .map(|p| unsafe { PgRef::from_raw(p.as_ptr().cast()) })
@@ -393,18 +390,16 @@ struct ElemReadsCtx<'a> {
     p: &'a mut CAggPlan,
     in_short: c_int,
 }
-unsafe fn elem_reads_mut_node<'un>(n: NodeOpt<'un>, c: &mut ElemReadsCtx<'un>) -> PlanResult<NodeOpt<'un>> {
+fn elem_reads_mut_node<'un>(n: NodeOpt<'un>, c: &mut ElemReadsCtx<'un>) -> PlanResult<NodeOpt<'un>> {
     if n.is_none() || node_inspect(n)?.tag == TAG_VAR {
         return Ok(n);
     }
     let skip = c.in_short > 0 && !c.p.in_filter_case && agg_node_may_raise(planner_node(&n.as_ptr().cast()))?;
-    // SAFETY: `c.p` is a live `CAggPlan` during unnest planning.
     if !skip
         && let Some(col) = unsafe { unnest_column_inner(c.p, n)? }
         && col.src == SAGG_SRC_ELEM
     {
-        let relid =
-            crate::plan::unnest::host::rel_paths(unsafe { PgRef::from_raw(c.p.elem_rel.cast()) })?.i32s[0] as u32;
+        let relid = c.p.inputs().element.map_or(0, |r| r.relid());
         return make_var(relid, SIFT_AGG_ELEM_VATT + col.slot, expr_type(n)?, expr_typmod(n)?, expr_collation(n)?, 0);
     }
     let root = c.p.root;
@@ -431,7 +426,7 @@ unsafe extern "C" fn elem_reads_mut_cb(
         )
     }
 }
-pub(crate) unsafe fn elem_reads_as_vars_impl<'un>(
+pub(crate) fn elem_reads_as_vars_impl<'un>(
     p: Option<PgRef<'_, CAggPlan>>,
     e: Option<PgRef<'un, sift_pg_sys::pg::Expr>>,
 ) -> PlanResult<Option<PgRef<'un, sift_pg_sys::pg::Expr>>> {

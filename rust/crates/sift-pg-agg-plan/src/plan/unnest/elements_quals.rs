@@ -37,8 +37,8 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 fn text_compares_bytes(n: NodeOpt<'_>, coll: u32) -> PlanResult<bool> {
     if agg_class_of_oid(expr_type(n)?) != SAGG_C_TEXT { Ok(true) } else { text_bytes_equal(coll) }
 }
-unsafe fn each_jnull_qual(
-    p: &CAggPlan,
+fn each_jnull_qual(
+    p: &mut CAggPlan,
     op_node: &crate::plan::unnest::host::SiftUnPgNode,
 ) -> PlanResult<Option<(c_int, u32, i32, u64)>> {
     let fn_id = get_opcode(op_node.u32s[0])?;
@@ -52,21 +52,23 @@ unsafe fn each_jnull_qual(
     if cn.tag != TAG_CONST || cn.i32s[2] != 0 || json_type_inner(cn.u64s[0])? != JBV_NULL {
         return Ok(None);
     }
-    let k = unsafe { each_kind_slot_inner(p, PgRef::from_raw(other))? };
+    let k = each_kind_slot_inner(p, unsafe { PgRef::from_raw(other) })?;
     if k < 0 {
         return Ok(None);
     }
     Ok(Some((k, INT8OID, if fn_id == F_JSONB_EQ { SCMP_EQ } else { SCMP_NE }, SIFT_ELEM_KIND_JNULL as u64)))
 }
-unsafe fn each_numeric_qual(
-    p: &CAggPlan,
+fn each_numeric_qual(
+    p: &mut CAggPlan,
     op_node: &crate::plan::unnest::host::SiftUnPgNode,
 ) -> PlanResult<Option<(c_int, u32, i32, u64)>> {
     unsafe {
-        if p.is_table || p.xseed.is_null() || list_len(op_node.child(0))? != 2 {
+        let Some(elem_relid) = p.inputs().element.map(|r| r.relid() as i32) else { return Ok(None) };
+        if p.is_table || p.seed().is_none() || list_len(op_node.child(0))? != 2 {
             return Ok(None);
         }
-        let el = ext_stream_mut(&mut *p.xseed, p.elem_stream);
+        let stream = p.elem_stream;
+        let el = ext_stream_mut(p.seed_mut()?, stream);
         if el.r#fn != SAGG_E_EACH
             || el.col_type[1] != FLOAT8OID
             || (el.vread != SAGG_V_NONE && el.vread != SAGG_V_NUMERIC)
@@ -92,7 +94,6 @@ unsafe fn each_numeric_qual(
             return Ok(None);
         }
         let vn = node_inspect(list_first(fe.child(0))?)?;
-        let elem_relid = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.elem_rel.cast()))?.i32s[0];
         if vn.tag != TAG_VAR || vn.i32s[0] != elem_relid || vn.i32s[2] != 0 || vn.i32s[1] != 2 || vn.u32s[0] != JSONBOID
         {
             return Ok(None);
@@ -103,7 +104,7 @@ unsafe fn each_numeric_qual(
         Ok(Some((1, FLOAT8OID, cmp as i32, (ival as f64).to_bits())))
     }
 }
-pub unsafe fn elem_qual_inner<'un>(
+pub fn elem_qual_inner<'un>(
     p: &mut CAggPlan,
     clause: NodeOpt<'un>,
     allow_param: bool,
@@ -209,7 +210,7 @@ pub unsafe fn elem_qual_inner<'un>(
         Ok(None)
     }
 }
-unsafe fn elem_cols_mut_node<'un>(n: NodeOpt<'un>, ctx: &mut CAggPlan) -> PlanResult<NodeOpt<'un>> {
+fn elem_cols_mut_node<'un>(n: NodeOpt<'un>, ctx: &mut CAggPlan) -> PlanResult<NodeOpt<'un>> {
     unsafe {
         if n.is_none() {
             return Ok(None);
@@ -238,7 +239,7 @@ unsafe extern "C" fn elem_cols_mut_cb(
         )
     }
 }
-unsafe fn elem_pg_step<'un>(p: &mut CAggPlan, clause: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
+fn elem_pg_step<'un>(p: &mut CAggPlan, clause: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
     unsafe {
         let mut_clause = elem_cols_mut_node(clause, p)?;
         let mut r1 = requests::VectorExpr::default();
@@ -307,18 +308,16 @@ pub fn unnest_elem_clause_exec_inner(
     }
     Ok(Some((clause, cols, tmp.nfcols)))
 }
-unsafe fn elem_native_step<'un>(p: &mut CAggPlan, clause: NodeOpt<'un>, late: &mut bool) -> PlanResult<NodeOpt<'un>> {
-    unsafe {
-        let q = elem_qual_inner(p, clause, false)?;
-        if q.is_none() {
-            return Ok(None);
-        }
-        let Some((_, col, nvec)) = unnest_elem_clause_exec_inner(None, q, None, None, false)? else { return Ok(None) };
-        for i in 0..nvec as usize {
-            *late |= col_late(p, col[i])?;
-        }
-        Ok(q)
+fn elem_native_step<'un>(p: &mut CAggPlan, clause: NodeOpt<'un>, late: &mut bool) -> PlanResult<NodeOpt<'un>> {
+    let q = elem_qual_inner(p, clause, false)?;
+    if q.is_none() {
+        return Ok(None);
     }
+    let Some((_, col, nvec)) = unnest_elem_clause_exec_inner(None, q, None, None, false)? else { return Ok(None) };
+    for i in 0..nvec as usize {
+        *late |= col_late(p, col[i])?;
+    }
+    Ok(q)
 }
 fn agg_refused_elem(p: &CAggPlan, detail: &str) -> PlanResult<bool> {
     if refuse::arms_noted() {
@@ -327,7 +326,7 @@ fn agg_refused_elem(p: &CAggPlan, detail: &str) -> PlanResult<bool> {
     }
     Ok(false)
 }
-pub unsafe fn unnest_elem_quals_inner(p: &mut CAggPlan) -> PlanResult<bool> {
+pub fn unnest_elem_quals_inner(p: &mut CAggPlan) -> PlanResult<bool> {
     unsafe {
         let Some(elem) = PgRef::<sift_pg_sys::pg::RelOptInfo>::from_raw(p.elem_rel.cast()) else { return Ok(true) };
         let ordered = quals_in_order_inner(p.inputs().planner, elem.baserestrictinfo())?;

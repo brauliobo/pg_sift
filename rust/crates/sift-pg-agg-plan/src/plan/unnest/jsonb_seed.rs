@@ -39,7 +39,7 @@ use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
-pub unsafe fn unnest_member_type_inner(
+pub fn unnest_member_type_inner(
     p: &CAggPlan,
     rte: &CSiftAggElemRte,
     name: Option<&CStr>,
@@ -74,14 +74,14 @@ pub unsafe fn unnest_member_type_inner(
         ))
     }
 }
-pub unsafe fn unnest_doc_leaf_inner(p: &CAggPlan, rte: &CSiftAggElemRte, leaf: &mut c_int) -> PlanResult<bool> {
+pub fn unnest_doc_leaf_inner(p: &CAggPlan, rte: &CSiftAggElemRte, leaf: &mut c_int) -> PlanResult<bool> {
     unsafe {
         let (att, key) = if !rte.key.is_null() && !p.is_table { rte_column(p, rte)? } else { (0, None) };
         *leaf = if key.is_some() { sift_rs_un_present_leaf(&p.leaves, att) } else { -1 };
         Ok(rte.key.is_null() || *leaf >= 0)
     }
 }
-unsafe fn fn_seed<'un>(
+fn fn_seed<'un>(
     p: &CAggPlan,
     rte: &CSiftAggElemRte,
     e: &mut CSiftAggXElem,
@@ -113,7 +113,7 @@ unsafe fn fn_seed<'un>(
         }
     }
 }
-pub unsafe fn unnest_elem_seed_inner<'un>(
+pub fn unnest_elem_seed_inner<'un>(
     p: &mut CAggPlan,
     rte: &CSiftAggElemRte,
     left: bool,
@@ -144,7 +144,7 @@ pub unsafe fn unnest_elem_seed_inner<'un>(
         Ok(seeded)
     }
 }
-pub unsafe fn unnest_seed_inner(
+pub fn unnest_seed_inner(
     p: &mut CAggPlan,
     elem_rel: NodeOpt<'_>,
     rte: &CSiftAggElemRte,
@@ -168,11 +168,11 @@ pub unsafe fn unnest_seed_inner(
         } else {
             list_make1(pg_copy(PgRef::from_raw(rte.array.cast()))?.as_ptr())?.cast()
         };
-        p.xseed = x;
-        p.elem_rel = elem_rel.as_ptr().cast();
+        p.set_xseed(PgRef::from_raw(x));
+        p.set_elem_rel(elem_rel);
         p.elem_ord_attno = rte.ord_attno;
         let bn = node_inspect(PgRef::from_raw(rte.base.cast()))?;
-        let relid = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.rel.cast()))?.i32s[0];
+        let relid = p.inputs().base.map_or(0, |r| r.relid() as i32);
         p.pair_doc =
             if elem_rel.is_some() && !left && bn.tag == TAG_VAR && bn.i32s[0] == relid { bn.i32s[1] as i16 } else { 0 };
         p.batch_ok = p.jb_row_quals();
@@ -327,20 +327,16 @@ fn present_column(p: &CAggPlan) -> PlanResult<Option<CSiftAggCol>> {
         Ok(Some(crate::plan::unnest::host::elem_col(attno, INT8OID, at as i32)))
     }
 }
-pub unsafe fn each_value_inner(p: &CAggPlan, n: NodeOpt<'_>) -> PlanResult<bool> {
-    unsafe {
-        Ok(p.elem_stream == 0
-            && !p.xseed.is_null()
-            && (*p.xseed).elem.r#fn == SAGG_E_EACH
-            && is_value_var(p, n, JSONBOID)?)
-    }
+pub fn each_value_inner(p: &CAggPlan, n: NodeOpt<'_>) -> PlanResult<bool> {
+    Ok(p.elem_stream == 0
+        && p.seed().is_some_and(|x| x.elem.r#fn == SAGG_E_EACH)
+        && is_value_var(p, n, JSONBOID)?)
 }
 pub(crate) unsafe fn each_value_read_impl(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<bool> {
-    if p.elem_rel.is_null() || p.xseed.is_null() {
+    let (Some(_), Some(seed)) = (p.inputs().element, p.seed()) else {
         return Ok(false);
-    }
-    // SAFETY: `p.xseed` is live and non-null.
-    let el = ext_stream(unsafe { &*p.xseed }, p.elem_stream);
+    };
+    let el = ext_stream(seed, p.elem_stream);
     if el.r#fn < SAGG_E_EACH || el.vread == SAGG_V_NONE {
         return Ok(false);
     }
@@ -350,21 +346,19 @@ pub(crate) unsafe fn each_value_read_impl(p: &mut CAggPlan, e: NodeOpt<'_>) -> P
     }
     Ok(value_read(p, el, e)? == el.vread && expr_type(e)? == el.col_type[1])
 }
-pub unsafe fn each_kind_slot_inner(p: &CAggPlan, n: NodeOpt<'_>) -> PlanResult<c_int> {
-    unsafe {
-        if !each_value_inner(p, n)? {
-            return Ok(-1);
-        }
-        Ok(sift_rs_un_each_kind_slot(&mut (*p.xseed).elem))
+pub fn each_kind_slot_inner(p: &mut CAggPlan, n: NodeOpt<'_>) -> PlanResult<c_int> {
+    if !each_value_inner(p, n)? {
+        return Ok(-1);
     }
+    Ok(sift_rs_un_each_kind_slot(&mut p.seed_mut()?.elem))
 }
 pub unsafe fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<Option<CSiftAggCol>> {
     unsafe {
-        if p.elem_rel.is_null() || p.xseed.is_null() {
+        let (Some(elem_rel), Some(seed)) = (p.inputs().element, p.seed()) else {
             return Ok(None);
-        }
-        let el = ext_stream(&*p.xseed, p.elem_stream);
-        let elem_relid = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.elem_rel.cast()))?.i32s[0];
+        };
+        let el = ext_stream(seed, p.elem_stream);
+        let elem_relid = elem_rel.relid() as i32;
         let en = node_inspect(e)?;
         if en.tag == TAG_VAR && en.i32s[0] == elem_relid && en.i32s[1] == SIFT_AGG_ELEM_PRESENT {
             return present_column(p);
@@ -443,7 +437,7 @@ pub unsafe fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResul
             return Ok(None);
         }
         let slot = if !p.elem_map.is_null() {
-            crate::guard::opt_slice(p.elem_map, el.ncols as usize)[(en.i32s[1] - 1) as usize]
+            p.elem_map_slice(el.ncols as usize)[(en.i32s[1] - 1) as usize]
         } else {
             en.i32s[1] - 1
         };

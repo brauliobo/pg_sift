@@ -65,7 +65,7 @@ fn set_field(expr: PgRef<'_, Node>, out: &mut CSiftAggElemRte) -> PlanResult<()>
     out.key = text_datum_to_cstr(key as u64)?.as_ptr();
     Ok(())
 }
-pub unsafe fn unnest_rte_col_inner(
+pub fn unnest_rte_col_inner(
     rte: &mut CSiftAggElemRte,
     name: &CStr,
     typid: u32,
@@ -224,7 +224,7 @@ pub fn unnest_exists_rte_inner(
     })?;
     Ok(ok && unnest_rte_function_inner(rtf, array, out)?)
 }
-pub unsafe fn seed_recordset<'un>(
+pub fn seed_recordset<'un>(
     p: &CAggPlan,
     e: &mut CSiftAggXElem,
     rte: &CSiftAggElemRte,
@@ -244,7 +244,7 @@ pub unsafe fn seed_recordset<'un>(
         }
         let first = crate::guard::opt_slice(r.first, len)[att as usize];
         let nleaves = crate::guard::opt_slice(r.nleaves, len)[att as usize];
-        let schema = &*r.schema;
+        let Some(schema) = r.schema.as_ref() else { return Ok(false) };
         for d in &schema.cols()[first as usize..(first + nleaves) as usize] {
             if i32::from(d.attno) == att && i32::from(d.parent) == e.group_leaf && !d.path.is_null() {
                 if CStr::from_ptr(d.path).to_bytes().windows(4).any(|w| w == b"#key") {
@@ -296,7 +296,7 @@ fn array_column(p: &CAggPlan, array: NodeOpt<'_>) -> PlanResult<c_int> {
     }
     Ok(-1)
 }
-pub unsafe fn rte_column<'a>(p: &CAggPlan, rte: &'a CSiftAggElemRte) -> PlanResult<(c_int, Option<&'a CStr>)> {
+pub fn rte_column<'a>(p: &CAggPlan, rte: &'a CSiftAggElemRte) -> PlanResult<(c_int, Option<&'a CStr>)> {
     if !p.is_table && rte.key.is_null() {
         return Ok((array_column(p, unsafe { PgRef::from_raw(rte.array.cast()) })? + 1, None));
     }

@@ -101,7 +101,7 @@ struct PathCtx<'a> {
     keyed: bool,
     ok: bool,
 }
-unsafe fn fill_atom_spec(
+fn fill_atom_spec(
     c: &mut PathCtx<'_>,
     key: &CStr,
     op: i32,
@@ -109,7 +109,7 @@ unsafe fn fill_atom_spec(
     out: &mut PathAtomSpec,
 ) -> PlanResult<bool> {
     let mut astext = false;
-    let typ = unsafe { unnest_member_type_inner(c.p, c.rte, Some(key), &mut astext)? };
+    let typ = unnest_member_type_inner(c.p, c.rte, Some(key), &mut astext)?;
     *out = PathAtomSpec {
         num_int_val: 0,
         num_f8_val: 0.0,
@@ -143,11 +143,8 @@ unsafe fn fill_atom_spec(
             out.num_int_ok = true;
         }
     }
-    // SAFETY: `key` is a valid C string from `fill_atom_spec`'s caller.
-    unsafe {
-        out.vcol = unnest_rte_col_inner(c.rte, key, typ, false)?;
-        out.kcol = unnest_rte_col_inner(c.rte, key, INT8OID, true)?;
-    }
+    out.vcol = unnest_rte_col_inner(c.rte, key, typ, false)?;
+    out.kcol = unnest_rte_col_inner(c.rte, key, INT8OID, true)?;
     Ok(out.vcol >= 0 && out.kcol >= 0)
 }
 fn term_to_expr<'un>(t: &PathPredTerm, atoms: &[PathAtomSpec], lits: &[CLit]) -> PlanResult<NodeOpt<'un>> {
@@ -165,7 +162,7 @@ fn path_atom_spec_zero() -> PathAtomSpec {
     spec.kcol = -1;
     spec
 }
-unsafe fn atom_clause<'un>(
+fn atom_clause<'un>(
     c: &mut PathCtx<'un>,
     key: &CStr,
     op: i32,
@@ -352,7 +349,7 @@ fn path_clauses<'un>(c: &mut PathCtx<'un>, e: NodeOpt<'un>) -> PlanResult<NodeLi
     }
     Ok(unsafe { PgListRef::from_raw(out.cast()) })
 }
-unsafe fn object_clauses<'un>(c: &mut PathCtx<'un>, obj: NodeOpt<'un>, jbv_sz: usize) -> PlanResult<NodeOpt<'un>> {
+fn object_clauses<'un>(c: &mut PathCtx<'un>, obj: NodeOpt<'un>, jbv_sz: usize) -> PlanResult<NodeOpt<'un>> {
     let mut it = jb_iter_init(obj.as_ptr())?;
     let mut k_buf = vec![0u8; jbv_sz];
     let mut v_buf = vec![0u8; jbv_sz];
@@ -389,7 +386,7 @@ unsafe fn object_clauses<'un>(c: &mut PathCtx<'un>, obj: NodeOpt<'un>, jbv_sz: u
     }
     Ok(unsafe { PgRef::from_raw(out) })
 }
-unsafe fn contains_parts<'un>(c: &mut PathCtx<'un>, e: NodeOpt<'un>) -> PlanResult<NodeList<'un>> {
+fn contains_parts<'un>(c: &mut PathCtx<'un>, e: NodeOpt<'un>) -> PlanResult<NodeList<'un>> {
     let Some((arr, sz)) = pattern_array(e)? else { return Ok(PgListRef::NIL) };
     if sz as usize > SIFT_AGG_XPARTS {
         return Ok(PgListRef::NIL);
@@ -452,13 +449,13 @@ fn exists_keys<'un>(e: NodeOpt<'un>) -> PlanResult<NodeList<'un>> {
     }
     Ok(unsafe { PgListRef::from_raw(keys.cast()) })
 }
-unsafe fn string_parts<'un>(
+fn string_parts<'un>(
     c: &PathCtx<'un>,
     strings: PgListRef<'un, sift_pg_sys::pg::Node>,
     any: bool,
 ) -> PlanResult<NodeList<'un>> {
     let mut astext = false;
-    let mt = unsafe { unnest_member_type_inner(c.p, c.rte, None, &mut astext)? };
+    let mt = unnest_member_type_inner(c.p, c.rte, None, &mut astext)?;
     let strings_iter = list_ptrs(strings.as_ptr().cast());
     if strings.is_empty() || strings_iter.len() > SIFT_AGG_XPARTS || mt != TEXTOID || astext {
         return Ok(PgListRef::NIL);
@@ -476,7 +473,7 @@ unsafe fn string_parts<'un>(
     }
     Ok(unsafe { PgListRef::from_raw(parts.cast()) })
 }
-unsafe fn int_parts<'un>(c: &PathCtx<'un>, ints: PgListRef<'un, sift_pg_sys::pg::Node>) -> PlanResult<NodeList<'un>> {
+fn int_parts<'un>(c: &PathCtx<'un>, ints: PgListRef<'un, sift_pg_sys::pg::Node>) -> PlanResult<NodeList<'un>> {
     unsafe {
         let mut astext = false;
         let typ = unnest_member_type_inner(c.p, c.rte, None, &mut astext)?;
@@ -503,7 +500,7 @@ unsafe fn int_parts<'un>(c: &PathCtx<'un>, ints: PgListRef<'un, sift_pg_sys::pg:
         Ok(PgListRef::from_raw(parts.cast()))
     }
 }
-pub unsafe fn unnest_path_quals_inner<'un>(
+pub fn unnest_path_quals_inner<'un>(
     p: &CAggPlan,
     rte: &mut CSiftAggElemRte,
     e: NodeOpt<'un>,

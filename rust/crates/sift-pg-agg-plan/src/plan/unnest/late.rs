@@ -75,30 +75,26 @@ unsafe extern "C" fn to_exec_mut_cb(
     }
 }
 
-unsafe fn reads_late(n: NodeOpt<'_>, p: &mut CAggPlan) -> PlanResult<bool> {
+fn reads_late(n: NodeOpt<'_>, p: &mut CAggPlan) -> PlanResult<bool> {
     if n.is_none() {
         return Ok(false);
     }
-    // SAFETY: `p` holds a valid `xseed` and `elem_rel` during unnest planning.
-    unsafe {
-        if let Some(col) = unnest_column_inner(p, n)?
-            && col.src == SAGG_SRC_ELEM
-        {
-            return Ok(elem_is_late(&(*p.xseed).elem, col.slot));
-        }
-        let ni = node_inspect(n)?;
-        if ni.tag == TAG_VAR {
-            let relid = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.elem_rel.cast()))?.i32s[0];
-            return Ok(ni.i32s[0] == relid);
-        }
-        let kids = node_children(n)?.as_ptr();
-        for item in list_ptrs(kids) {
-            if reads_late(PgRef::from_raw(item), p)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+    if let Some(col) = unsafe { unnest_column_inner(p, n)? }
+        && col.src == SAGG_SRC_ELEM
+    {
+        return Ok(p.seed().is_some_and(|x| elem_is_late(&x.elem, col.slot)));
     }
+    let ni = node_inspect(n)?;
+    if ni.tag == TAG_VAR {
+        return Ok(p.inputs().element.is_some_and(|r| ni.i32s[0] == r.relid() as i32));
+    }
+    let kids = node_children(n)?.as_ptr();
+    for item in list_ptrs(kids) {
+        if reads_late(unsafe { PgRef::from_raw(item) }, p)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 pub fn late_joined_inner(x: &CSiftAggExt) -> PlanResult<bool> {
@@ -127,7 +123,7 @@ pub fn late_joined_inner(x: &CSiftAggExt) -> PlanResult<bool> {
     Ok(false)
 }
 
-unsafe fn gate_node<'un>(p: &CAggPlan, n: NodeOpt<'un>) -> PlanResult<(GateKind, NodeOpt<'un>)> {
+fn gate_node<'un>(p: &CAggPlan, n: NodeOpt<'un>) -> PlanResult<(GateKind, NodeOpt<'un>)> {
     let ni = node_inspect(n)?;
     // SAFETY: `p.root` and `ni.ptrs` are valid PG planner nodes.
     unsafe {
@@ -211,7 +207,7 @@ fn resolve_placeholders<'un>(p: &mut CAggPlan, n: NodeOpt<'un>) -> PlanResult<No
     })
 }
 
-unsafe fn item_of<'un>(
+fn item_of<'un>(
     p: &mut CAggPlan,
     fact_id: u32,
     elem_id: u32,
@@ -225,8 +221,7 @@ unsafe fn item_of<'un>(
     let mut ta = ToExec { fact: fact_id, elem: elem_id, foreign: false, elem_read: false };
     let f = to_exec(rf, &mut tf)?.as_ptr();
     let a = to_exec(unsafe { PgRef::from_raw(ra) }, &mut ta)?.as_ptr();
-    // SAFETY: `p` holds valid `xseed` and `elem_rel`; `rf` and `ra` are PG expr nodes.
-    let (filter_late, args_late) = unsafe { (reads_late(rf, p)?, reads_late(PgRef::from_raw(ra), p)?) };
+    let (filter_late, args_late) = (reads_late(rf, p)?, reads_late(unsafe { PgRef::from_raw(ra) }, p)?);
     if !tf.elem_read && !ta.elem_read {
         return Ok(None);
     }
@@ -256,18 +251,18 @@ fn has_late_column(e: &CSiftAggXElem) -> bool {
     (0..e.ncols).any(|c| elem_is_late(e, c))
 }
 
-pub unsafe fn late_probe_plan_inner<'un>(p: &mut CAggPlan, ok: &mut bool) -> PlanResult<NodeOpt<'un>> {
+pub fn late_probe_plan_inner<'un>(p: &mut CAggPlan, ok: &mut bool) -> PlanResult<NodeOpt<'un>> {
     *ok = true;
-    // SAFETY: caller provides a live `CAggPlan` with initialized `xseed`, `root`, `rel`, `out`.
     unsafe {
-        if !has_late_column(&(*p.xseed).elem) {
+        if !p.seed().is_some_and(|x| has_late_column(&x.elem)) {
             return Ok(None);
         }
-        if p.elem_rel.is_null() {
+        let inputs = p.inputs();
+        let Some(elem) = inputs.element else {
             return list_make1(list_make1(make_bool_const(true, false)?.as_ptr())?).map(|p| PgRef::from_raw(p));
-        }
-        let fact_id = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.rel.cast()))?.i32s[0] as u32;
-        let elem_id = crate::plan::unnest::host::rel_paths(PgRef::from_raw(p.elem_rel.cast()))?.i32s[0] as u32;
+        };
+        let fact_id = inputs.base.map_or(0, |r| r.relid());
+        let elem_id = elem.relid();
         let mut items = ptr::null_mut();
         let gexprs = group_exprs_of_rs(PgRef::from_raw(p.root.cast()))?;
         for key in gexprs.iter().flatten() {
