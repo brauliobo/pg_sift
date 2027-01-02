@@ -202,9 +202,7 @@ unsafe fn fuse_run_scopes(
                     }
                 }
                 if status.is_err() {
-                    {
-                        close_sources(&mut srcs)
-                    };
+                    status = status.and(close_sources(&mut srcs));
                     drop(prev);
                     let _ = { sift_pg_mem_delete_release(scx) };
                     break;
