@@ -56,16 +56,14 @@ impl Default for MemberDeltaBuf {
 
 impl Drop for MemberDeltaBuf {
     fn drop(&mut self) {
-        unsafe {
-            for (cubes, months) in
-                [(&mut self.gone_all, &mut self.gone_months), (&mut self.added_all, &mut self.added_months)]
-            {
-                for c in cubes.iter_mut() {
-                    scube_free(c);
-                }
-                for mt in months.iter_mut() {
-                    crate::f2::cube::cube::sift_smonth_free(mt);
-                }
+        for (cubes, months) in
+            [(&mut self.gone_all, &mut self.gone_months), (&mut self.added_all, &mut self.added_months)]
+        {
+            for c in cubes.iter_mut() {
+                scube_free(c);
+            }
+            for mt in months.iter_mut() {
+                crate::f2::cube::cube::sift_smonth_free(mt);
             }
         }
     }
@@ -604,39 +602,34 @@ fn apply_ent_live_delta(
     ec: &mut SiftScopeCubeAccC,
     inexact: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if sc.has_gone() {
-            let mut gone = OwnedCube::default();
-            scube_init(&mut gone.0, ec.shape)?;
-            sc.add_gone(id, to_f2b_span(span), &mut gone.0)?;
-            if gone.0.row_count > 0 {
-                if ec.row_count < gone.0.row_count {
-                    *inexact = true;
-                    return Ok(());
-                }
-                let mut mask_out = 0u32;
-                let mut loss: crate::f2::cube::abi::SiftScopeSubLossC = FromZeros::new_zeroed();
-                crate::f2::cube::cube::sift_rs_f2a_scube_sub_tracked(
-                    ec,
-                    &gone.0,
-                    ALL_SCOPE_NEED,
-                    &mut loss,
-                    &mut mask_out,
-                )?;
-                if (mask_out & crate::f2::cube::abi::SIFT_SUB_DSETS) != 0
-                    || loss.dsets != 0
-                    || scube_dims_overflowed(ec)
-                {
-                    *inexact = true;
-                    return Ok(());
-                }
+    if sc.has_gone() {
+        let mut gone = OwnedCube::default();
+        scube_init(&mut gone.0, ec.shape)?;
+        sc.add_gone(id, to_f2b_span(span), &mut gone.0)?;
+        if gone.0.row_count > 0 {
+            if ec.row_count < gone.0.row_count {
+                *inexact = true;
+                return Ok(());
+            }
+            let mut mask_out = 0u32;
+            let mut loss: crate::f2::cube::abi::SiftScopeSubLossC = FromZeros::new_zeroed();
+            crate::f2::cube::cube::sift_rs_f2a_scube_sub_tracked(
+                ec,
+                &gone.0,
+                ALL_SCOPE_NEED,
+                &mut loss,
+                &mut mask_out,
+            )?;
+            if (mask_out & crate::f2::cube::abi::SIFT_SUB_DSETS) != 0 || loss.dsets != 0 || scube_dims_overflowed(ec) {
+                *inexact = true;
+                return Ok(());
             }
         }
-        if sc.has_added() {
-            sc.add_added(id, to_f2b_span(span), ec)?;
-        }
-        Ok(())
     }
+    if sc.has_added() {
+        sc.add_added(id, to_f2b_span(span), ec)?;
+    }
+    Ok(())
 }
 
 const ALL_SCOPE_NEED: SiftScopeNeedMaskC = SiftScopeNeedMaskC {

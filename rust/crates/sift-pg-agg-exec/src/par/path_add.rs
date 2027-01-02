@@ -393,7 +393,7 @@ pub unsafe fn sift_agg_par_add_rows(
             if !sources_par(&sp)? {
                 return Ok(c"the parallel scan is unavailable within work_mem".as_ptr());
             }
-            let gwb = gran_wb(&mut *root, &mut *rel.cast(), &sp, &*sc_p)?;
+            let gwb = gran_wb(&mut *root, &mut *rel.cast(), &sp, sc_p.as_ref())?;
             let max_w = (f64::from(max_parallel_workers_per_gather)).min(gwb) as i32;
             let wk = sift_agg_par_fit_workers(max_w, true, false);
             if wk < 1 {
@@ -604,7 +604,7 @@ pub unsafe fn sift_agg_par_add_path(
                 nsets: sp.sets.count(),
                 _pad0: [0; 8],
                 est_rows: rel_rows,
-                granule_workers: gran_wb(&mut *root, &mut *rel.cast(), &sp, &*sc)?,
+                granule_workers: gran_wb(&mut *root, &mut *rel.cast(), &sp, sc.as_ref())?,
                 est_groups: groups,
                 state_bytes: (size_of::<CSiftAggSlot64>() + sp.calls.len() * size_of::<Acc>() + 16) as f64,
                 hash_limit: get_hash_memory_limit() as f64,

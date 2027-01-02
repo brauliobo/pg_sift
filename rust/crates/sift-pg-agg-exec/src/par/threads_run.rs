@@ -111,8 +111,9 @@ pub fn sift_agg_par_wanted(sp: &CSiftAggSpec) -> bool {
     let mut base: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
     base.table = sp.is_table;
     let mut sh: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
-    let ok = unsafe { shape_of(sp, &|_| 0, &mut sh, &base, ptr::null_mut()) };
-    ok && fit_threads(&sh, sp.groups_est, 0, sift_par_pool_threads()).is_some()
+    // SAFETY: `quals` is null so `shape_of` writes only to stack scratch.
+    (unsafe { shape_of(sp, &|_| 0, &mut sh, &base, ptr::null_mut()) })
+        && fit_threads(&sh, sp.groups_est, 0, sift_par_pool_threads()).is_some()
 }
 /* ---- SiftParOps callbacks for SiftAggParScan ---- */
 fn op_partial(p: &CSiftAggParScan) -> bool {

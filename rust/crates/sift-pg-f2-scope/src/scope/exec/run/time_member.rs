@@ -213,22 +213,20 @@ fn read_year_stored_into(
     flatten: bool,
     acc: &mut AccGuard,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (mut c, mut got) = (SiftScopeCubeAccC::default(), false);
-        if is_excl {
-            crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
-                &*meta, key_ord, bk, need_m, &mut c, &mut got,
-            )?;
-        } else {
-            crate::f2::cube::object::sift_rs_f2a_scope_key_year_cube_mask_stored(
-                &*meta, key_ord, bk, need_m, &mut c, &mut got,
-            )?;
-        }
-        if got {
-            acc.take(&mut c, flatten)?;
-        }
-        Ok(())
+    let (mut c, mut got) = (SiftScopeCubeAccC::default(), false);
+    if is_excl {
+        crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
+            meta, key_ord, bk, need_m, &mut c, &mut got,
+        )?;
+    } else {
+        crate::f2::cube::object::sift_rs_f2a_scope_key_year_cube_mask_stored(
+            meta, key_ord, bk, need_m, &mut c, &mut got,
+        )?;
     }
+    if got {
+        acc.take(&mut c, flatten)?;
+    }
+    Ok(())
 }
 
 fn read_month_rollup<F>(

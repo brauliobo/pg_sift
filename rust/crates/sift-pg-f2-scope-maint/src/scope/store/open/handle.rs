@@ -86,8 +86,7 @@ impl ScopeHandle {
     /// Reads the rings and gives the one of column `col`: none when the summary keeps no rings, -1 when not of `col`.
     pub fn load_ring(&mut self, col: i32) -> Result<Option<i32>, SiftError> {
         let meta = &self.meta;
-        // SAFETY: the summary is open.
-        if !unsafe { pg_try_copy(|| sift_scope_meta_ensure_topk(meta)) }? {
+        if !pg_try_copy(|| sift_scope_meta_ensure_topk(meta))? {
             return Ok(None);
         }
         let mut rings = self.ring_col.iter().take(self.nrings.max(0) as usize);

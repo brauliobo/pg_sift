@@ -1,4 +1,4 @@
-165163
+165240
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -39,3 +39,4 @@
 +88	storage: safe typed views and shm_view replacing raw unsafe helpers
 +45	storage: preagg/maintain: recycle fold groups, copy numeric group elems directly, fast-path union semi-probe
 +3	bug fix: skip empty tids in CRowBuf::set_keys
++77	storage: write/maintain: fast-path rowbuf reserve/copy_row text, hoist group granule lens, inline bound/arena

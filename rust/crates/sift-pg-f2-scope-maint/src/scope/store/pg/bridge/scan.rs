@@ -50,12 +50,10 @@ pub(crate) fn sift_pg_scan_build_try_preagg(
     ng: u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = crate::scope::store::pg::pg_try_copy(|| {
-            crate::cube::build_preagg::sift_rs_f2a_scope_build_try_preagg_part(b, src, g, ng)
-        })??;
-        Ok(())
-    }
+    *ok_out = crate::scope::store::pg::pg_try_copy(|| {
+        crate::cube::build_preagg::sift_rs_f2a_scope_build_try_preagg_part(b, src, g, ng)
+    })??;
+    Ok(())
 }
 #[inline]
 pub(crate) fn sift_pg_scan_build_on_granule(

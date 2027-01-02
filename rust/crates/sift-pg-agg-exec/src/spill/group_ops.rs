@@ -311,23 +311,21 @@ pub fn sift_rs_group_rows_if_over(g: &mut CSiftAggGroup, arena_cap: u64) -> Resu
     }
 }
 pub fn sift_rs_group_spill_open(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
-    unsafe {
-        group_note_peak(g);
-        let iter_budget = g.budget / 4 * 3;
-        for set in g.sets_mut() {
-            if set.nk > 0 {
-                if !set.tlht.is_null() {
-                    sift_r3_sp_tlht_free(set)?;
-                } else {
-                    sift_r3_sp_ht_destroy(&mut set.ht)?;
-                }
-                if !set.spill.is_null() {
-                    sift_r3_sp_gspill_iter_begin(set, iter_budget)?;
-                }
+    group_note_peak(g);
+    let iter_budget = g.budget / 4 * 3;
+    for set in g.sets_mut() {
+        if set.nk > 0 {
+            if !set.tlht.is_null() {
+                sift_r3_sp_tlht_free(set)?;
+            } else {
+                sift_r3_sp_ht_destroy(&mut set.ht)?;
+            }
+            if !set.spill.is_null() {
+                sift_r3_sp_gspill_iter_begin(set, iter_budget)?;
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 fn vec_row_bytes(v: Option<&sift_pg_col::host::types::SiftVec>, r: u16) -> Result<u64, sift_host::SiftError> {
     let Some(v) = v else {

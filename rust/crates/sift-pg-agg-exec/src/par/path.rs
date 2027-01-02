@@ -148,13 +148,13 @@ pub fn gran_wb(
     r: &mut sift_abi::HostPlannerInfo,
     rel: &mut sift_abi::HostRel,
     sp: &CSiftAggSpec,
-    sc: &CSiftAggAggPrice,
+    sc: Option<&CSiftAggAggPrice>,
 ) -> Result<f64, SiftError> {
     let (r, rel): (*mut sift_abi::HostPlannerInfo, *mut sift_abi::HostRel) = (r, rel);
     unsafe {
         let mut pg = 0.0;
 
-        let rows = read_rows(r, rel.cast(), sp, sc, &mut pg, true)?;
+        let rows = read_rows(r, rel.cast(), sp, sc.map_or(ptr::null(), ptr::from_ref), &mut pg, true)?;
         let rf = node_fields::relation(live(rel)?);
         let rel_pw = rf[4] as i64 as i32;
         let rel_tups = f64::from_bits(rf[6]);
