@@ -27,9 +27,6 @@ sift_pg_base::pg_backend_local! {
 
 /// Whether the slab of a partition may hold the row at `tid`; `changed` asks only of a slab that has changed since the
 /// last question.
-///
-/// # Safety
-/// `store` must be that of the open relation `rel`.
 pub(super) fn slab_may_hold(
     rel: &HostRel,
     store: &CSiftF2Store,
@@ -114,7 +111,7 @@ pub(super) enum GranuleVisitor<'a, 'ctx> {
     Point(&'a LocCbArg<'a, 'ctx>),
     Scan(&'a mut sift_pg_table::types::ScanVisitor<'a>),
 }
-pub(super) fn loc_cb_inner(
+pub(super) unsafe fn loc_cb_inner(
     gb: &super::prims::GranuleBuffer,
     pin_p: &mut CSiftF2PartPin,
     gran_id: u32,

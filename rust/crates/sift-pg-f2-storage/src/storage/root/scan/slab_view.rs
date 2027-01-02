@@ -224,7 +224,7 @@ pub fn sift_f2_slab_view<'a>(
         .as_ref()
     }
 }
-pub unsafe fn view_matching_res<'a>(
+pub fn view_matching_res<'a>(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     keys: Option<&CF2KeySet>,
@@ -250,7 +250,7 @@ pub fn sift_f2_view<'a>(
         })
     }
 }
-pub unsafe fn sift_f2_parallel_view<'a>(
+pub fn sift_f2_parallel_view<'a>(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     mcxt: McxtRef<'a>,
