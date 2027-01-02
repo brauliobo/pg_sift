@@ -294,7 +294,7 @@ pub(crate) fn with_segment<T>(
     unsafe {
         let raw = pg_leaf!(StoreCatalog; n0: 4, p0: rel.as_ptr(), p1: ptr::from_ref(entry).cast_mut(), p3: sift_pg_base::pg::mcxt_current()).try_run()?.p2;
         let value = inspect(crate::seg::segment::Segment::from_ref(&*raw.cast()));
-        crate::leaf::segment_exports::sift_cseg_close(raw.cast());
+        crate::leaf::segment_exports::sift_cseg_close(raw.cast::<crate::seg::SiftColSegmentC>().as_ref());
         value
     }
 }

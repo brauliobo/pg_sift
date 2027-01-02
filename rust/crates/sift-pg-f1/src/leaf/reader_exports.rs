@@ -33,8 +33,12 @@ pub unsafe fn sift_colw_ovf_rows(unit: &SiftColUnitC, col: c_int, sel: &SiftColS
     out.fill(0);
     unsafe { pg_global::result(|| colw_ovf_rows_impl(unit, col, sel, out)) }
 }
-pub unsafe extern "C" fn sift_f1_idx_scope_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) -> bool {
-    unsafe { pg_result_out(index, false, |o| sift_rs_f1_idx_scope_stats(&*index, &mut *st.cast(), o)) }
+pub extern "C" fn sift_f1_idx_scope_stats(
+    index: Option<&HostRel>,
+    st: Option<&mut core::mem::MaybeUninit<SiftSrcStatsC>>,
+) -> bool {
+    let (Some(index), Some(st)) = (index, st) else { return false };
+    unsafe { pg_result_out(index.as_ptr(), false, |o| sift_rs_f1_idx_scope_stats(index, st, o)) }
 }
 pub unsafe extern "C" fn sift_scope_columns(
     i: *mut sift_abi::HostRel,
@@ -119,32 +123,33 @@ pub unsafe extern "C" fn sift_col_read(u: *const SiftColUnitC, c: c_int, s: *con
 pub unsafe fn sift_col_filter(u: &SiftColUnitC, p: &[SiftColPredC], s: &mut SiftColSelC) -> bool {
     unsafe { pg_global::result_out(false, |o| sift_rs_col_filter(u, p, s).map(|keep| *o = keep)) }
 }
-pub unsafe extern "C" fn sift_col_rescan(s: *mut crate::abi::src::SiftColSourceC) -> bool {
+pub extern "C" fn sift_col_rescan(s: Option<&mut crate::abi::src::SiftColSourceC>) -> bool {
+    let Some(s) = s else { return false };
     unsafe {
         pg_global::result_out(false, |o| {
-            *o = sift_rs_col_rescan(&mut *s)?;
+            *o = sift_rs_col_rescan(s)?;
             Ok(())
         })
     }
 }
-pub unsafe extern "C" fn sift_f1_source_range(
-    base: *mut sift_abi::handles::SiftAggSource,
-    range: *const SiftF1RangeC,
-    cube: *const sift_abi::handles::SiftF1UnitSink,
+pub extern "C" fn sift_f1_source_range(
+    base: Option<PgRef<'_, sift_abi::handles::SiftAggSource>>,
+    range: Option<&SiftF1RangeC>,
+    cube: Option<&sift_abi::handles::SiftF1UnitSink>,
 ) {
-    unsafe { pg_global::result(|| f1_source_range_impl(&*base.cast(), &*range, cube.as_ref())) };
+    let (Some(base), Some(range)) = (base, range) else { return };
+    unsafe { pg_global::result(|| f1_source_range_impl(&*base.as_ptr().cast(), range, cube)) };
 }
-pub unsafe extern "C" fn sift_f1_par_plan(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut sift_abi::HostSnap,
-    cx: *mut HostMemCtx,
-    out: *mut SiftParPlanC,
+pub extern "C" fn sift_f1_par_plan(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    snap: Option<&sift_abi::HostSnap>,
+    cx: Option<&HostMemCtx>,
+    out: Option<&mut core::mem::MaybeUninit<SiftParPlanC>>,
 ) {
+    let (Some(cx), Some(out)) = (cx, out) else { return };
     unsafe {
-        pg_result(index, || {
-            sift_rs_f1_par_plan(heap.as_ref(), index.as_ref(), snap.as_ref(), McxtRef::from_raw(cx), &mut *out.cast())
-        })
+        pg_result(index.map_or(ptr::null_mut(), HostRel::as_ptr), || sift_rs_f1_par_plan(heap, index, snap, cx, out))
     };
 }
 #[unsafe(no_mangle)]
@@ -168,14 +173,15 @@ pub unsafe extern "C" fn sift_f1_src_fetch(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_open_reader(
-    s: *mut sift_abi::handles::SiftF1Src,
-    range: *const SiftF1RangeC,
+pub extern "C" fn sift_f1_open_reader(
+    s: Option<PgRef<'_, sift_abi::handles::SiftF1Src>>,
+    range: Option<&SiftF1RangeC>,
 ) -> *mut c_void {
+    let Some(s) = s else { return ptr::null_mut() };
     unsafe {
         pg_global::result_out(ptr::null_mut(), |o| {
-            let source = &mut *s.cast();
-            sift_rs_f1_open_reader(source, range.as_ref())?;
+            let source = &mut *s.as_ptr().cast();
+            sift_rs_f1_open_reader(source, range)?;
             *o = source.source().as_ptr().cast();
             Ok(())
         })

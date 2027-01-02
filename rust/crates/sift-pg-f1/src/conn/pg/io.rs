@@ -477,11 +477,12 @@ pub unsafe extern "C" fn sift_conn_added_row(
         });
     }
 }
-pub unsafe extern "C" fn sift_conn_journal_on(index: *mut HostRel) -> bool {
+pub extern "C" fn sift_conn_journal_on(index: Option<&HostRel>) -> bool {
+    let Some(index) = index else { return false };
     let mut out = false;
     unsafe {
         pg_global::result(|| {
-            out = sift_col_track_on(index) && journal_lineage(&*index)? != 0;
+            out = sift_col_track_on(index.as_ptr()) && journal_lineage(index)? != 0;
             Ok(())
         });
     }
@@ -491,22 +492,24 @@ pub fn journal_tagatt(index: &HostRel) -> Result<i16, SiftError> {
     journal_lineage(index)?;
     Ok(conn_rel_info(Some(index))?.i32s_3 as i16)
 }
-pub unsafe extern "C" fn sift_conn_specs(child_index: *mut sift_abi::HostRel) -> *mut SiftConnSpecsC {
+pub extern "C" fn sift_conn_specs(child_index: Option<&sift_abi::HostRel>) -> *mut SiftConnSpecsC {
+    let Some(child_index) = child_index else { return ptr::null_mut() };
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            out = conn_specs(&*child_index)?.map_or(ptr::null_mut(), |s| s.into_record());
+            out = conn_specs(child_index)?.map_or(ptr::null_mut(), |s| s.into_record());
             Ok(())
         });
     }
     out
 }
-pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut sift_abi::HostRel, parent: u32) -> i16 {
+pub extern "C" fn sift_conn_parent_key(child_index: Option<&sift_abi::HostRel>, parent: u32) -> i16 {
+    let Some(child_index) = child_index else { return 0 };
     let mut out = 0i16;
     unsafe {
         pg_global::result(|| {
-            if let Some(specs) = conn_specs(&*child_index)? {
-                let im = rel_meta_info(&*child_index.cast())?;
+            if let Some(specs) = conn_specs(child_index)? {
+                let im = rel_meta_info(child_index)?;
                 for s in specs.iter() {
                     if conn_relation_oid_impl(
                         im.indrelid,
@@ -527,24 +530,26 @@ pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut sift_abi::HostRe
     }
     out
 }
-pub unsafe extern "C" fn sift_conn_index_column(index: *mut HostRel, heap_att: i16) -> i16 {
+pub extern "C" fn sift_conn_index_column(index: Option<&HostRel>, heap_att: i16) -> i16 {
+    let Some(index) = index else { return 0 };
     let mut out = 0i16;
     unsafe {
         pg_global::result(|| {
-            out = conn_index_column_impl(&*index, heap_att)?;
+            out = conn_index_column_impl(index, heap_att)?;
             Ok(())
         });
     }
     out
 }
-pub unsafe extern "C" fn sift_conn_is_consumer_edge(e: *const SiftDependEdgeC, parent_heap: u32) -> bool {
-    unsafe { is_consumer_edge_impl(&*e, parent_heap) }
+pub extern "C" fn sift_conn_is_consumer_edge(e: Option<&SiftDependEdgeC>, parent_heap: u32) -> bool {
+    e.is_some_and(|e| is_consumer_edge_impl(e, parent_heap))
 }
-pub unsafe extern "C" fn sift_conn_depend(child_index: *mut sift_abi::HostRel, parent_index: *mut sift_abi::HostRel) {
+pub extern "C" fn sift_conn_depend(child_index: Option<&sift_abi::HostRel>, parent_index: Option<&sift_abi::HostRel>) {
+    let (Some(child_index), Some(parent_index)) = (child_index, parent_index) else { return };
     unsafe {
         pg_global::result(|| {
-            let cm = rel_meta_info(&*child_index.cast())?;
-            let pm = rel_meta_info(&*parent_index.cast())?;
+            let cm = rel_meta_info(child_index)?;
+            let pm = rel_meta_info(parent_index)?;
             conn_depend_impl(cm.oid, pm.oid)
         });
     }

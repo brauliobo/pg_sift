@@ -249,23 +249,24 @@ pub unsafe extern "C" fn sift_conn_probe_begin_on(
         })
     }
 }
-pub unsafe extern "C" fn sift_conn_probe_reads(p: *mut SiftConnProbeC, a: i16, b: i16) {
-    unsafe { conn_probe_reads_rs(&mut *p, a, b) };
+pub extern "C" fn sift_conn_probe_reads(p: Option<&mut SiftConnProbeC>, a: i16, b: i16) {
+    if let Some(p) = p {
+        conn_probe_reads_rs(p, a, b);
+    }
 }
-pub unsafe extern "C" fn sift_conn_probe_codec(
-    p: *mut SiftConnProbeC,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+pub extern "C" fn sift_conn_probe_codec(
+    p: Option<&mut SiftConnProbeC>,
+    km: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::abi::engine::CSiftKeyMap>>,
 ) {
-    unsafe {
-        if let Some(km) = sift_pg_base::pg::borrow::PgRef::from_raw(km) {
-            conn_probe_codec_rs(&mut *p, km)
-        }
-    };
+    if let (Some(p), Some(km)) = (p, km) {
+        conn_probe_codec_rs(p, km);
+    }
 }
-pub unsafe extern "C" fn sift_conn_probe_open(p: *mut SiftConnProbeC, s: *mut SiftConnProbeScanC) {
+pub extern "C" fn sift_conn_probe_open(p: Option<&SiftConnProbeC>, s: Option<&mut SiftConnProbeScanC>) {
+    let (Some(p), Some(s)) = (p, s) else { return };
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            s.write(conn_probe_open_rs(&*p)?);
+            ptr::from_mut(s).write(conn_probe_open_rs(p)?);
             Ok(())
         })
     };
@@ -283,16 +284,19 @@ pub unsafe extern "C" fn sift_conn_probe_key(
         });
     }
 }
-pub unsafe extern "C" fn sift_conn_probe_close(s: *mut SiftConnProbeScanC) {
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || conn_probe_close_rs(&mut *s)) };
+pub extern "C" fn sift_conn_probe_close(s: Option<&mut SiftConnProbeScanC>) {
+    if let Some(s) = s {
+        unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || conn_probe_close_rs(s)) };
+    }
 }
 pub unsafe fn sift_conn_probe_batch(p: &mut SiftConnProbeC, keys: &[i64], nulls: &[u64], one: &mut [bool]) {
     unsafe { pg_result(ptr::null_mut(), || probe_batch(p, keys, nulls, one)) }
 }
-pub unsafe extern "C" fn sift_conn_rows_of(rel: *mut HostRel) -> f64 {
+pub extern "C" fn sift_conn_rows_of(rel: Option<&HostRel>) -> f64 {
+    let Some(rel) = rel else { return 0.0 };
     unsafe {
         sift_pg_base::pg::frame::global::result_out(0.0f64, |out| {
-            *out = sift_r3_scope_parent_rows(&*rel)?;
+            *out = sift_r3_scope_parent_rows(rel)?;
             Ok(())
         })
     }

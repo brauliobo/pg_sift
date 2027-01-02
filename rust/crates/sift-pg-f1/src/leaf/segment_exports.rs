@@ -14,40 +14,44 @@ pub(crate) unsafe fn sift_cseg_ver_range(seg: Segment<'_>, xmin_lo: &mut u32, xm
         (*xmin_lo, *xmin_hi) = seg_result(seg, crate::seg::vers_live::version_range);
     }
 }
-pub unsafe extern "C" fn sift_cseg_zone(seg: *mut SiftColSegmentC, col: c_int, u: u32, out: *mut SiftCZone) {
+pub extern "C" fn sift_cseg_zone(seg: Option<&SiftColSegmentC>, col: c_int, u: u32, out: Option<&mut SiftCZone>) {
+    let (Some(seg), Some(out)) = (seg, out) else { return };
     unsafe {
-        *out.cast::<crate::core::SiftCZoneC>() =
-            seg_result(Segment::from_ref(&*seg), |s| crate::seg::zone_prune::leaf_zone(s, col, u));
+        *ptr::from_mut(out).cast::<crate::core::SiftCZoneC>() =
+            seg_result(Segment::from_ref(seg), |s| crate::seg::zone_prune::leaf_zone(s, col, u));
     }
 }
-pub unsafe extern "C" fn sift_cseg_net_due(seg: *mut SiftColSegmentC) -> bool {
-    unsafe { seg_result(Segment::from_ref(&*seg), crate::seg::net_exports::net_due) }
+pub extern "C" fn sift_cseg_net_due(seg: Option<&SiftColSegmentC>) -> bool {
+    seg.is_some_and(|seg| unsafe { seg_result(Segment::from_ref(seg), crate::seg::net_exports::net_due) })
 }
-pub unsafe extern "C" fn sift_cseg_net_build(seg: *mut SiftColSegmentC) -> *mut StringInfoDataC {
+pub extern "C" fn sift_cseg_net_build(seg: Option<&SiftColSegmentC>) -> *mut StringInfoDataC {
+    let Some(seg) = seg else { return ptr::null_mut() };
     unsafe {
-        seg_result(Segment::from_ref(&*seg), crate::seg::net_exports::net_build).map_or(ptr::null_mut(), ptr::from_mut)
+        seg_result(Segment::from_ref(seg), crate::seg::net_exports::net_build).map_or(ptr::null_mut(), ptr::from_mut)
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_verify_super(seg: *mut SiftColSegmentC) {
-    unsafe { seg_result(Segment::from_ref(&*seg), crate::seg::verify_super::verify_super) }
+pub extern "C" fn sift_cseg_verify_super(seg: Option<&SiftColSegmentC>) {
+    if let Some(seg) = seg {
+        unsafe { seg_result(Segment::from_ref(seg), crate::seg::verify_super::verify_super) }
+    }
 }
 pub(crate) unsafe fn sift_cseg_preagg_bytes(seg: Segment<'_>) -> u64 {
     unsafe { seg_result(seg, crate::seg::pagg::pagg_bytes).rest }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_open(
-    index: *mut HostRel,
-    entry: *const SiftSegEntry,
-    mcxt: *mut HostMemCtx,
+pub extern "C" fn sift_cseg_open(
+    index: Option<&HostRel>,
+    entry: Option<&SiftSegEntry>,
+    mcxt: Option<&HostMemCtx>,
 ) -> *mut SiftColSegmentC {
+    let (Some(index), Some(entry), Some(mcxt)) = (index, entry, mcxt) else { return ptr::null_mut() };
     let mut out = ptr::null_mut();
-    let seg_gen = unsafe { (*entry).seg_gen };
+    let seg_gen = entry.seg_gen;
     unsafe {
-        seg_gen_rs_call(index.as_ref(), seg_gen, |eb| {
+        seg_gen_rs_call(Some(index), seg_gen, |eb| {
             crate::guard::run_ffi(eb, || {
-                out = core::ptr::from_ref(crate::seg::core::cseg_open_impl(&*index, &*entry, &*mcxt)?.record())
-                    .cast_mut();
+                out = core::ptr::from_ref(crate::seg::core::cseg_open_impl(index, entry, mcxt)?.record()).cast_mut();
                 Ok(())
             })
         });
@@ -55,11 +59,13 @@ pub unsafe extern "C" fn sift_cseg_open(
     out
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_close(seg: *mut SiftColSegmentC) {
-    unsafe { seg_result(Segment::from_ref(&*seg), crate::seg::core::cseg_close_impl) }
+pub extern "C" fn sift_cseg_close(seg: Option<&SiftColSegmentC>) {
+    if let Some(seg) = seg {
+        unsafe { seg_result(Segment::from_ref(seg), crate::seg::core::cseg_close_impl) }
+    }
 }
-pub unsafe extern "C" fn sift_cseg_dirty(seg: *mut SiftColSegmentC, u: u32) -> bool {
-    unsafe { seg_result(Segment::from_ref(&*seg), |s| crate::seg::core::unit_dirty(s, u)) }
+pub extern "C" fn sift_cseg_dirty(seg: Option<&SiftColSegmentC>, u: u32) -> bool {
+    seg.is_some_and(|seg| unsafe { seg_result(Segment::from_ref(seg), |s| crate::seg::core::unit_dirty(s, u)) })
 }
 pub(crate) unsafe fn sift_cseg_live_rows(seg: Segment<'_>) -> u64 {
     unsafe { seg_result(seg, crate::seg::core_exports::live_rows) }
@@ -78,8 +84,8 @@ pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_verify(seg: *mut SiftColSegmentC) -> u64 {
-    unsafe { seg_result(Segment::from_ref(&*seg), crate::seg::maint_verify::verify_segment) }
+pub extern "C" fn sift_cseg_verify(seg: Option<&SiftColSegmentC>) -> u64 {
+    seg.map_or(0, |seg| unsafe { seg_result(Segment::from_ref(seg), crate::seg::maint_verify::verify_segment) })
 }
 pub unsafe extern "C" fn sift_col_dict_full(gctx: *const c_void, self_p: *mut SiftColDict) {
     let idx = unsafe { (*gctx.cast::<crate::seg::DictLookC<'_>>()).seg.index };

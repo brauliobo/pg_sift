@@ -61,7 +61,7 @@ fn sc_leads(bt: u32, att: i16) -> Result<bool, SiftError> {
 fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs<'_>) -> Result<(), SiftError> {
     unsafe {
         let probe = if let (Some(keys), Some(snap)) = (ps.keys, ps.snap) {
-            (sc_leads(ps.btree, ps.skey)? && (keys.len() as f64) * 3500.0 < sift_conn_rows_of(rel.as_ptr()) * 130.0)
+            (sc_leads(ps.btree, ps.skey)? && (keys.len() as f64) * 3500.0 < sift_conn_rows_of(Some(rel)) * 130.0)
                 .then_some((keys, snap))
         } else {
             None
