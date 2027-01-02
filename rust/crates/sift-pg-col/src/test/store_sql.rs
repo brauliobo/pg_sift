@@ -58,12 +58,8 @@ pub(super) fn run_seg_srf(
         let mut rsi = ptr::null_mut();
         let res = (|| -> Result<(), SiftError> {
             rsi = init_srf(fcinfo)?.as_ptr();
-            if which == 10 {
-                let major =
-                    host_out(Default::default(), |major, eb| crate::leaves::access::sift_cm_major(index, major, eb))?;
-                if major != 1 {
-                    return Ok(());
-                }
+            if which == 10 && crate::leaves::safe::rel_major(&*index.cast())? != 1 {
+                return Ok(());
             }
             let dir = crate::ks::KeyDirectory::read(&*index.cast(), false)?;
             let mcxt = sift_cpg_mcxt_current();

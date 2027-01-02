@@ -1,6 +1,4 @@
-use crate::am::relation_access::{
-    NO_LOCK, sift_cpg_rel_must_exist, sift_r3_proj_quote_ident, sift_r3_proj_source_qualname,
-};
+use crate::am::relation_access::{NO_LOCK, sift_r3_proj_quote_ident, sift_r3_proj_source_qualname};
 use crate::common::raise_err_with_hint;
 use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
 use crate::host::f2_store::sift_rs_shred_spec_parse;
@@ -381,7 +379,7 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
             46 => {
                 require_names_args(fcinfo, "sift.suggest_paths", &[(0, "rel"), (1, "column_name")])?;
                 let sample = if fcinfo.args().is_null(2) { 2000 } else { fcinfo.args().value::<i32>(2) };
-                let relid = host_out(0u32, |o, eb| sift_cpg_rel_must_exist(fcinfo.args().value::<u32>(0), o, eb))?;
+                let relid = crate::leaves::safe::rel_must_exist(fcinfo.args().value::<u32>(0))?;
                 let col = arg_cstr(1)?;
                 if !(1..=100_000).contains(&sample) {
                     return raise_err_msg(1, "sample must be between 1 and 100000");

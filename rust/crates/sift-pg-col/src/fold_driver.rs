@@ -87,16 +87,16 @@ impl<'a> SourceFoldInput<'a> {
     }
 
     fn load_vecs(&mut self) -> Result<(), SiftError> {
-        for c in &self.state.cols {
-            let slot = c.slot as usize;
-            let mut value = *self.source.get(slot).ok_or_else(|| SiftError::invariant("missing fold column"))?;
-            value.clear_sel();
-            // SAFETY: the fold has a destination for each input column. C reads it after the write.
-            unsafe {
-                let vectors = sift_pg_base::view::counted_mut(
-                    self.batch.vectors.cast::<core::mem::MaybeUninit<_>>(),
-                    self.batch.ncols,
-                );
+        // SAFETY: the fold has a destination for each input column. C reads it after the write.
+        unsafe {
+            let vectors = sift_pg_base::view::counted_mut(
+                self.batch.vectors.cast::<core::mem::MaybeUninit<_>>(),
+                self.batch.ncols,
+            );
+            for c in &self.state.cols {
+                let slot = c.slot as usize;
+                let mut value = *self.source.get(slot).ok_or_else(|| SiftError::invariant("missing fold column"))?;
+                value.clear_sel();
                 vectors[slot].write(value);
                 if !c.nan_ok {
                     host_result!(granules::sift_cm_fold_refuse_nan(self.fold.as_ptr(), slot as u64))?;

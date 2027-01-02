@@ -175,12 +175,10 @@ pub fn sift_col_check(ck: Option<&mut SiftCheck>, indexoid: u32, heapallindexed:
     }
 }
 pub fn sift_col_track_reconcile(index: &HostRel) {
-    unsafe {
-        pg_result(index.as_ptr(), || {
-            let ops = cm_col_ops(index)?;
-            host_result!(access::sift_cm_reconcile((ops as *mut u8).cast(), index.as_ptr().cast()))
-        });
-    }
+    crate::common::rel_entry(Some(index), |index| {
+        let ops = cm_col_ops(index)?;
+        unsafe { host_result!(access::sift_cm_reconcile((ops as *mut u8).cast(), index.as_ptr().cast())) }
+    });
 }
 pub extern "C" fn sift_col_track_index_live(indexoid: u32) -> bool {
     crate::common::global_entry_out(false, || Ok(crate::leaves::safe::index_flags(indexoid, 0)?.live))
@@ -188,7 +186,7 @@ pub extern "C" fn sift_col_track_index_live(indexoid: u32) -> bool {
 pub fn col_track_entry_try(trigger: u32) -> Result<*mut CColTrackEntry, SiftError> {
     unsafe {
         let served_cx = host_out(ptr::null_mut(), |o, eb| access::sift_cm_track_context(o, eb))?;
-        let sq_snapshot = access::sift_cm_snapshot(ptr::null_mut());
+        let sq_snapshot = crate::leaves::safe::snapshot(None);
         let (mut needs, mut generation) = (false, 0u64);
         let entry = sift_rs_col_track_get(trigger, sq_snapshot.invalidation, &mut needs, &mut generation);
         if needs {
@@ -250,9 +248,9 @@ pub extern "C" fn sift_chain_root(
     let blk = ((t.bi_hi as u32) << 16) | (t.bi_lo as u32);
     let off = t.ip_posid;
     let hoid = heap_ref.oid();
+    let cid = crate::leaves::safe::snapshot(None).command as u32;
+    let hrelnum = crate::am::relation_access::rel_info(heap_ref).file_number;
     unsafe {
-        let cid = access::sift_cm_snapshot(ptr::null_mut()).command as u32;
-        let hrelnum = cm_rel_info(heap).file_number;
         if !sift_col_am::am_orch::chain_root_memo_hit(
             m.roots_read,
             sift_col_am::am_orch::ChainRootKey { rel: m.rel, relnum: m.relnumber, blk: m.blk, cid: m.cid },

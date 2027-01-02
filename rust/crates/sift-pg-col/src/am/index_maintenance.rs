@@ -36,22 +36,18 @@ pub(super) extern "C" fn route_amcostestimate(
     else {
         return;
     };
-    unsafe {
-        sift_pg_base::pg::frame::global::call(|eb| {
-            crate::guard::run_ffi(eb, || {
-                sift_pg_base::host_result!(access::sift_cm_estimate_cost(
-                    ptr::from_mut(path).cast(),
-                    ptr::from_mut(st).cast(),
-                    ptr::from_mut(tot).cast(),
-                    ptr::from_mut(sel).cast(),
-                    ptr::from_mut(cor).cast(),
-                    ptr::from_mut(pgs) as usize as u64,
-                    ptr::from_mut(root).cast(),
-                    lc,
-                ))
-            })
-        });
-    }
+    crate::common::global_entry(|| unsafe {
+        host_result!(access::sift_cm_estimate_cost(
+            ptr::from_mut(path).cast(),
+            ptr::from_mut(st).cast(),
+            ptr::from_mut(tot).cast(),
+            ptr::from_mut(sel).cast(),
+            ptr::from_mut(cor).cast(),
+            ptr::from_mut(pgs) as usize as u64,
+            ptr::from_mut(root).cast(),
+            lc,
+        ))
+    });
 }
 pub fn sift_r3_col_ops_first_build_phase(ops: &sift_abi::handles::SiftColFormatOps) -> i64 {
     crate::leaves::safe::format_flags(ops).phase
@@ -166,7 +162,7 @@ pub fn sift_r3_lock_prelock_parent_try(table: u32, att: i16, ops: &SiftColFormat
         if !crate::am::relation_access::cm_rel_info(parent.as_ptr().cast()).plain_heap {
             return Ok(());
         }
-        let major = access::sift_cm_format_flags(ops.as_ptr().cast()).major as u16;
+        let major = crate::leaves::safe::format_flags(ops).major as u16;
         let pidx =
             host_out(0u32, |out, eb| crate::host::table::sift_rs_conn_serving_index(&parent, att, major, out, eb))?;
         if pidx == 0 {

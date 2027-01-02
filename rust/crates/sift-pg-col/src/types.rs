@@ -201,26 +201,10 @@ pub fn sift_flip7_types_numeric_wide_datum(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_numeric_key(scale: c_int, value: usize, round: c_int) -> i64 {
-    // SAFETY: C caller guarantees `value` is a valid `Numeric` datum with no Rust `Drop` frames on the stack.
-    unsafe {
-        if let Some(key) = (round == 0).then(|| sift_col_numeric_key_exact(scale, value)).flatten() {
-            return key;
-        }
-        pg_global::call_out(0i64, |out, eb| {
-            let mut c_res = 0i64;
-            let st = values::sift_cm_types_numeric_key_slow(
-                value as u64,
-                i64::from(scale),
-                i64::from(round),
-                &mut c_res,
-                eb,
-            );
-            if st == SiftStatus::Ok {
-                *out = c_res;
-            }
-            st
-        })
+    if let Some(key) = (round == 0).then(|| sift_col_numeric_key_exact(scale, value)).flatten() {
+        return key;
     }
+    crate::common::global_entry_out(0i64, || crate::leaves::safe::numeric_key_slow(value, scale, round))
 }
 
 pub unsafe extern "C" fn sift_col_image_numeric(img: *const u8, len: u32, dscale: i32) -> usize {

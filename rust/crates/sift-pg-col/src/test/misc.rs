@@ -466,10 +466,6 @@ pub(super) fn open_arg_relation(
     fcinfo: &sift_abi::HostCallInfo,
     lock: c_int,
 ) -> Result<*mut sift_abi::HostRel, SiftError> {
-    unsafe {
-        let oid = host_out(Default::default(), |oid, eb| {
-            crate::pg_prim::sift_cpg_rel_must_exist(fcinfo.args().value::<u32>(0), oid, eb)
-        })?;
-        Ok(guard(|| relation_open(oid, lock))?)
-    }
+    let oid = crate::leaves::safe::rel_must_exist(fcinfo.args().value::<u32>(0))?;
+    Ok(unsafe { guard(|| relation_open(oid, lock))? })
 }

@@ -305,7 +305,7 @@ pub extern "C" fn sift_granule_dict_code(v: i64, d: &sift_pg_core::abi::SiftGran
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_chunk_validity_len(r: &sift_pg_core::abi::SiftChunkRef, nr: c_int) -> u32 {
     crate::gran::tramps::gran_result_out(None, 0, |go| {
-        *go = unsafe { sift_r3_chunk_validity_len(r, nr)? };
+        *go = sift_r3_chunk_validity_len(r, nr)?;
         Ok(())
     })
 }

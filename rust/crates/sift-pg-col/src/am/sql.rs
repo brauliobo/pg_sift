@@ -130,7 +130,7 @@ fn sql_dispatch_stored(sql_fn: c_int, fcinfo: &HostCallInfo) -> Result<Option<us
                     let rname = rel.name();
                     let aname = sift_pg_base::cstr::cstr_lossy(p1.cast());
                     let msg = sift_pg_base::cstr::cstring_lossy(format!("\"{rname}\" is a {aname} index"));
-                    host_result!(sift_r3_raise_err_try(8, msg.as_ptr(), ptr::null(), ptr::null()))?;
+                    crate::leaves::safe::raise_err_cstr(8, &msg, None, None)?;
                 }
                 if b2 {
                     let (status, m, _) = cm_peek_format(&rel)?;
@@ -140,18 +140,7 @@ fn sql_dispatch_stored(sql_fn: c_int, fcinfo: &HostCallInfo) -> Result<Option<us
                 }
             }
         }
-        let res = host_out(0u64, |out, eb| {
-            access::sift_cm_sql_callback(
-                true,
-                u64::from(relid),
-                u64::from(major),
-                i64::from(sql_fn),
-                fcinfo.as_ptr().cast(),
-                out,
-                eb,
-            )
-        })?;
-        Ok(Some(res as usize))
+        Ok(Some(crate::leaves::safe::sql_callback(true, relid, major, sql_fn, fcinfo)? as usize))
     }
 }
 
@@ -333,8 +322,8 @@ fn sql_proj_index_sql(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
 }
 
 fn sql_track_old_rows(fcinfo: &HostCallInfo) -> Result<usize, SiftError> {
+    let info = crate::leaves::safe::trigger_info(fcinfo);
     unsafe {
-        let info = access::sift_cm_trigger_info(fcinfo.as_ptr().cast());
         let mut ops = if info.trigger {
             let e = col_track_entry_try(info.trigger_oid as u32)?;
             (*e).ops

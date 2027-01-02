@@ -40,28 +40,25 @@ use crate::am::relation_access::{
     put_backend_cache_stats, sift_r3_cache_stats_init, sift_r3_ix_att_pos_pg, sift_r3_ixscan_end_pg,
     sift_r3_ixscan_fetch_heap, sift_r3_ixscan_index_row, sift_r3_ixscan_next_non_ios, sift_r3_ixscan_next_tid,
     sift_r3_ixscan_open_and_rescan, sift_r3_ixscan_slot_pair, sift_r3_ixscan_vm_all_visible, sift_r3_proj_quote_ident,
-    sift_r3_proj_source_qualname, sift_r3_proj_validate_stmt, sift_r3_require_stats_reader, sift_r3_shm_notes_copy,
-    sift_r3_shm_put_row,
+    sift_r3_proj_source_qualname, sift_r3_proj_validate_stmt, sift_r3_shm_notes_copy, sift_r3_shm_put_row,
 };
 pub fn sift_rs_cache_stats(fcinfo: &sift_abi::HostCallInfo, scope_s: &str) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let all = scope_s == "all";
-        let shared = all || scope_s == "shared";
-        let backend = all || scope_s == "backend";
-        if !shared && !backend {
-            return Err(SiftError::invalid(format!(
-                "sift.cache_stats: scope must be 'all', 'shared' or 'backend', not \"{scope_s}\""
-            )));
-        }
-        if !all && shared {
-            sift_pg_base::host_result!(sift_r3_require_stats_reader(c"sift.cache_stats('shared')".as_ptr()))?;
-        }
-        sift_r3_cache_stats_init(fcinfo)?;
-        if backend {
-            put_backend_cache_stats(fcinfo)?;
-        }
-        Ok(())
+    let all = scope_s == "all";
+    let shared = all || scope_s == "shared";
+    let backend = all || scope_s == "backend";
+    if !shared && !backend {
+        return Err(SiftError::invalid(format!(
+            "sift.cache_stats: scope must be 'all', 'shared' or 'backend', not \"{scope_s}\""
+        )));
     }
+    if !all && shared {
+        crate::leaves::safe::require_stats_reader(c"sift.cache_stats('shared')")?;
+    }
+    sift_r3_cache_stats_init(fcinfo)?;
+    if backend {
+        put_backend_cache_stats(fcinfo)?;
+    }
+    Ok(())
 }
 fn display_name(table: &[u8]) -> Vec<u8> {
     for i in 0usize..table.len() {
@@ -83,38 +80,36 @@ fn cbytes_of(buf: &[u8]) -> &[u8] {
     &buf[..end]
 }
 pub fn sift_rs_shared_memory(fcinfo: &sift_abi::HostCallInfo) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::host_result!(sift_r3_require_stats_reader(c"sift.shared_memory()".as_ptr()))?;
-        crate::pg_prim::init_srf(fcinfo)?;
-        let mut copy = [CR3ShmNote { name: [0u8; SIFT_DSM_NAME_LEN], reason: [0u8; NOTE_REASON_LEN] }; NOTES_MAX];
-        let ncopy = (sift_r3_shm_notes_copy(copy.as_mut_ptr())).clamp(0, NOTES_MAX as i32) as usize;
-        let mut listed = [false; NOTES_MAX];
-        let mut i = 0;
-        while let Some((table, size)) = crate::host::sys::listed_table(i)? {
-            i += 1;
-            let tbytes = &*table;
-            if tbytes.is_empty() || tbytes == b"sift_shm_notes_1" {
-                continue;
-            }
-            let dname = display_name(tbytes);
-            let mut reason = None;
-            for j in 0..ncopy {
-                if cbytes_of(&copy[j].name) == tbytes {
-                    reason = Some(cbytes_of(&copy[j].reason));
-                    listed[j] = true;
-                }
-            }
-            sift_r3_shm_put_row(fcinfo, &dname, Some(size), reason)?;
+    crate::leaves::safe::require_stats_reader(c"sift.shared_memory()")?;
+    crate::pg_prim::init_srf(fcinfo)?;
+    let mut copy = [CR3ShmNote { name: [0u8; SIFT_DSM_NAME_LEN], reason: [0u8; NOTE_REASON_LEN] }; NOTES_MAX];
+    let ncopy = unsafe { sift_r3_shm_notes_copy(copy.as_mut_ptr()) }.clamp(0, NOTES_MAX as i32) as usize;
+    let mut listed = [false; NOTES_MAX];
+    let mut i = 0;
+    while let Some((table, size)) = crate::host::sys::listed_table(i)? {
+        i += 1;
+        let tbytes = &*table;
+        if tbytes.is_empty() || tbytes == b"sift_shm_notes_1" {
+            continue;
         }
+        let dname = display_name(tbytes);
+        let mut reason = None;
         for j in 0..ncopy {
-            if listed[j] {
-                continue;
+            if cbytes_of(&copy[j].name) == tbytes {
+                reason = Some(cbytes_of(&copy[j].reason));
+                listed[j] = true;
             }
-            let dname = display_name(cbytes_of(&copy[j].name));
-            sift_r3_shm_put_row(fcinfo, &dname, None, Some(cbytes_of(&copy[j].reason)))?;
         }
-        Ok(())
+        sift_r3_shm_put_row(fcinfo, &dname, Some(size), reason)?;
     }
+    for j in 0..ncopy {
+        if listed[j] {
+            continue;
+        }
+        let dname = display_name(cbytes_of(&copy[j].name));
+        sift_r3_shm_put_row(fcinfo, &dname, None, Some(cbytes_of(&copy[j].reason)))?;
+    }
+    Ok(())
 }
 pub fn sift_rs_col_projection_index_sql(
     index_name: &CStr,

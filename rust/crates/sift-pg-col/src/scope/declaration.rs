@@ -1,7 +1,5 @@
 use super::ffi;
-use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, sift_r3_proj_quote_ident, sift_r3_raise_err_try,
-};
+use crate::am::relation_access::{ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, sift_r3_proj_quote_ident};
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
 use crate::host::f1::sift_conn_integer_type;
@@ -23,17 +21,12 @@ unsafe extern "C" {
 }
 pub(super) use crate::common::cstr_lossy;
 pub(super) fn raise_err(tag: c_int, msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
-    let m = sift_pg_base::cstr::cstring_lossy(msg);
-    let d = detail.map(|s| sift_pg_base::cstr::cstring_lossy(s));
-    let h = hint.map(|s| sift_pg_base::cstr::cstring_lossy(s));
-    unsafe {
-        host_result!(sift_r3_raise_err_try(
-            tag,
-            m.as_ptr(),
-            d.as_ref().map_or(ptr::null(), |x| x.as_ptr()),
-            h.as_ref().map_or(ptr::null(), |x| x.as_ptr()),
-        ))
-    }
+    let (m, d, h) = (
+        sift_pg_base::cstr::cstring_lossy(msg),
+        detail.map(sift_pg_base::cstr::cstring_lossy),
+        hint.map(sift_pg_base::cstr::cstring_lossy),
+    );
+    crate::leaves::safe::raise_err_cstr(tag, &m, d.as_deref(), h.as_deref())
 }
 pub(super) fn notice_err(msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
     let m = sift_pg_base::cstr::cstring_lossy(msg);

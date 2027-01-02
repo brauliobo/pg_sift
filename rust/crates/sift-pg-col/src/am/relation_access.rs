@@ -30,7 +30,6 @@ use sift_abi::handles::{SiftColFormatOps, SiftColOptions};
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::externs::table_close;
 use sift_pg_base::pg::guard;
@@ -165,30 +164,26 @@ pub fn sift_r3_proj_filter_served_pg(
     filter: Option<&core::ffi::CStr>,
     index_oid: u32,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let h_oid = host_out(0u32, |o, eb| sift_cpg_rel_must_exist(heap_oid, o, eb))?;
-        let i_oid = host_out(0u32, |o, eb| sift_cpg_rel_must_exist(index_oid, o, eb))?;
-        use sift_pg_base::pg::{LockMode, OpenRel};
-        let heap = OpenRel::<HostRel>::open(h_oid, LockMode::ACCESS_SHARE)?;
-        let idx = OpenRel::<HostRel>::open(i_oid, LockMode::ACCESS_SHARE)?;
-        let info = cm_rel_info(idx.as_ptr());
-        if idx.kind() != b'i' || !info.is_col || info.heap_oid != heap.oid() {
-            let iname = idx.name();
-            let hname = heap.name();
-            let msg =
-                sift_pg_base::cstr::cstring_lossy(std::format!("\"{iname}\" is not a sift_col index of \"{hname}\""));
-            host_result!(sift_r3_raise_err_try(8, msg.as_ptr(), ptr::null(), ptr::null())).map(|()| false)
-        } else {
-            host_out(false, |o, eb| {
-                access::sift_cm_proj_filter_served_pg(
-                    heap.as_ptr().cast(),
-                    idx.as_ptr().cast(),
-                    filter.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
-                    o,
-                    eb,
-                )
-            })
-        }
+    use sift_pg_base::pg::{LockMode, OpenRel};
+    let h_oid = crate::leaves::safe::rel_must_exist(heap_oid)?;
+    let i_oid = crate::leaves::safe::rel_must_exist(index_oid)?;
+    let heap = OpenRel::<HostRel>::open(h_oid, LockMode::ACCESS_SHARE)?;
+    let idx = OpenRel::<HostRel>::open(i_oid, LockMode::ACCESS_SHARE)?;
+    let info = rel_info(&idx);
+    if idx.kind() != b'i' || !info.is_col || info.heap_oid != heap.oid() {
+        let (iname, hname) = (idx.name(), heap.name());
+        let msg = sift_pg_base::cstr::cstring_lossy(std::format!("\"{iname}\" is not a sift_col index of \"{hname}\""));
+        crate::leaves::safe::raise_err_cstr(8, &msg, None, None).map(|()| false)
+    } else {
+        host_out(false, |o, eb| unsafe {
+            access::sift_cm_proj_filter_served_pg(
+                heap.as_ptr().cast(),
+                idx.as_ptr().cast(),
+                filter.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
+                o,
+                eb,
+            )
+        })
     }
 }
 pub fn sift_r3_proj_quote_ident(ident: &core::ffi::CStr) -> Result<std::ffi::CString, SiftError> {

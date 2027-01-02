@@ -1,8 +1,10 @@
-use crate::abi::consts::{SIFT_PF_MAX_GAP_PAGES, SIFT_PF_MIN_PAGES, SIFT_PF_SINGLE_MIN_PAGES};
+use crate::abi::consts::{
+    SEC_GRANULES, SIFT_GRANULE_MAGIC, SIFT_PF_MAX_GAP_PAGES, SIFT_PF_MIN_PAGES, SIFT_PF_SINGLE_MIN_PAGES,
+};
+use crate::host::agg::{sift_pf_batch, sift_pf_free, sift_pf_plan};
 use crate::host::f2_part::{sift_part_page_block, sift_r3_part_read_ranges, sift_r3_wide_prefetch_pages};
-use crate::host::types::{CSiftPart, OpenPart};
-use crate::{abi::consts::SEC_GRANULES, host::types::SIFT_IOS_SELECTIVE};
-use crate::{host::agg::sift_pf_batch, host::agg::sift_pf_free, host::agg::sift_pf_plan};
+use crate::host::f2_store::sift_f2d_prefetch_blocks_try;
+use crate::host::types::{CSiftPart, OpenPart, SIFT_IOS_SELECTIVE};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -11,7 +13,6 @@ use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_host::SiftError;
 const SIFT_PF_BATCH_PAGES: usize = 256;
 const SIFT_PF_COLS_MAX_GRANULES: usize = 32;
-use crate::abi::consts::SIFT_GRANULE_MAGIC;
 const SIFT_GRANULE_HDR_FIXED: usize = 16;
 const SIFT_CHUNK_REF_SIZE: usize = 16;
 /// C-ABI mirror of `SiftGranuleDesc` in `src/col/granule/granule.h`.
@@ -33,7 +34,6 @@ unsafe extern "C" fn dir_range_cb(ctx: *mut c_void, g: u32, off: *mut u64, len: 
         true
     }
 }
-use crate::host::f2_store::sift_f2d_prefetch_blocks_try;
 impl Prefetch<'_> {
     fn issue_pages(&self, pages: &[u64]) -> Result<u64, SiftError> {
         if pages.is_empty() {
@@ -57,12 +57,8 @@ impl Prefetch<'_> {
         }
         let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
         if !part.wide.is_null() {
-            let (open, n) = unsafe {
-                let open = OpenPart::borrow(part)?;
-                let n = sift_r3_wide_prefetch_pages(self.rel, open, self.spans, want, want_tids, &mut pages)?;
-                (open, n)
-            };
-            let _ = open;
+            let open = unsafe { OpenPart::borrow(part)? };
+            let n = sift_r3_wide_prefetch_pages(self.rel, open, self.spans, want, want_tids, &mut pages)?;
             return self.issue_pages(&pages[..n.min(pages.len())]);
         }
         if self.directory.is_empty() || part.hdr().flags & SIFT_PART_FLAG_INLINE_STREAM != 0 {
@@ -169,34 +165,25 @@ impl Prefetch<'_> {
             return Ok(0);
         }
         pspans.sort_unstable();
-        let mut run_first = pspans[0].0;
-        let mut run_last = pspans[0].1;
-        let mut npages = 0usize;
-        let mut total_pages = 0u64;
-        for &(f, l) in pspans.iter().skip(1) {
-            if f <= run_last + 1 + SIFT_PF_MAX_GAP_PAGES {
-                if l > run_last {
-                    run_last = l;
-                }
-                continue;
-            }
-            let run_len = run_last - run_first + 1;
+        let (mut run_first, mut run_last, mut npages, mut total_pages) = (pspans[0].0, pspans[0].1, 0usize, 0u64);
+        let mut flush_run = |first: u64, last: u64| {
+            let run_len = last - first + 1;
             total_pages += run_len;
             let take = (run_len as usize).min(SIFT_PF_BATCH_PAGES - npages);
             for k in 0..take {
-                pages[npages] = run_first + (k as u64);
+                pages[npages] = first + (k as u64);
                 npages += 1;
             }
-            run_first = f;
-            run_last = l;
+        };
+        for &(f, l) in pspans.iter().skip(1) {
+            if f <= run_last + 1 + SIFT_PF_MAX_GAP_PAGES {
+                run_last = run_last.max(l);
+            } else {
+                flush_run(run_first, run_last);
+                (run_first, run_last) = (f, l);
+            }
         }
-        let run_len = run_last - run_first + 1;
-        total_pages += run_len;
-        let take = (run_len as usize).min(SIFT_PF_BATCH_PAGES - npages);
-        for k in 0..take {
-            pages[npages] = run_first + (k as u64);
-            npages += 1;
-        }
+        flush_run(run_first, run_last);
         if total_pages < SIFT_PF_MIN_PAGES {
             return Ok(0);
         }
@@ -212,15 +199,12 @@ pub fn sift_f2_prefetch_cols(
     want: Option<&[bool]>,
     want_tids: bool,
 ) -> u64 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), 0u64, |out| {
-            if want.is_some_and(|cols| cols.len() != usize::from(part.hdr().ncols)) {
-                return Err(SiftError::invariant("wrong number of prefetch columns"));
-            }
-            *out = Prefetch { rel, part, directory, spans }.run(want, want_tids)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_entry_out(Some(rel), 0u64, |rel| {
+        if want.is_some_and(|cols| cols.len() != usize::from(part.hdr().ncols)) {
+            return Err(SiftError::invariant("wrong number of prefetch columns"));
+        }
+        Prefetch { rel, part, directory, spans }.run(want, want_tids)
+    })
 }
 
 fn selected_granules<'a>(directory: &'a [CGranuleDesc], spans: &'a [[u32; 2]]) -> impl Iterator<Item = u32> + 'a {

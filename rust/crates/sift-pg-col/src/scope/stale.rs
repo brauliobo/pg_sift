@@ -1,10 +1,9 @@
 use crate::abi::consts::SIFT_SCOPE_MAX;
 use crate::host::f2::sift_rs_f2b_journal_floor_changed;
 use crate::host::types::MAINT_HALF;
-use crate::{
-    scope::journal::SIFT_CONN_OK, scope::journal::SIFT_SCOPE_JOURNALS, scope::journal::ScopeJournals,
-    scope::journal::ScopeStamps, scope::journal::SiftConnKeysC, scope::journal::journals_changed,
-    scope::journal::journals_open, scope::journal::take_journals_loop,
+use crate::scope::journal::{
+    SIFT_CONN_OK, SIFT_SCOPE_JOURNALS, ScopeJournals, ScopeStamps, SiftConnKeysC, journals_changed, journals_open,
+    take_journals_loop,
 };
 use core::ptr;
 use core::ptr::NonNull;

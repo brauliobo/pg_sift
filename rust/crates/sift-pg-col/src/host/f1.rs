@@ -26,7 +26,7 @@ host_group! { f1: F1Host {
     #[cfg(feature = "host-pg")]
     safe sift_conn_why_name(why: i32) -> *const c_char;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_conn_changed(
+    safe sift_rs_conn_changed(
         heap:&sift_abi::HostRel, index:&sift_abi::HostRel, stamp:&crate::scope::journal::SiftConnStampC,
         snap:Option<&sift_abi::HostSnap>, cap:u32, adds:bool, mode:i32, tags:Option<&mut crate::host::types::SiftConnTagsC>,
         keys_out:&mut crate::scope::journal::SiftConnKeysC) -> Result<i32,sift_host::SiftError>;
@@ -425,7 +425,7 @@ host_group! { f1: F1Host {
     #[cfg(feature = "host-pg")]
     safe sift_cwbuf_last_set() -> crate::host::types::SiftWbufSetStatsC;
     #[cfg(feature = "host-pg")]
-    raw sift_cwbuf_key_leaf(index: &sift_abi::HostRel) -> i32;
+    safe sift_cwbuf_key_leaf(index: &sift_abi::HostRel) -> i32;
     #[cfg(feature = "host-pg")]
     safe sift_rs_cwbuf_summary(index: &sift_abi::HostRel, entry: &crate::host::types::SiftSegEntryC) -> Result<(u64, u64), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]

@@ -224,7 +224,7 @@ gran_tramps! {
         n: c_int,
         r: &mut sift_pg_core::abi::SiftChunkRef,
         o: &crate::host::types::CChunkOpts,
-    ) => result(None, sift_r3_chunk_put(b, c, n, r, o));
+    ) => safe_result(None, sift_r3_chunk_put(b, c, n, r, o));
     pub extern "C" fn sift_vec_cursor_decode(cur: Option<&mut SiftGranVecCursor>, ro: u32, nr: u16, dst: Option<&mut SiftVec>, exc: Option<&mut *const SiftVariantExcStream>) => result(None, { if let (Some(cur), Some(dst)) = (cur, dst) { let stream = sift_r3_vec_cursor_decode(&mut *ptr::from_mut(cur).cast(), ro, nr, &mut *ptr::from_mut(dst).cast(), exc.is_some())?; if let Some(exc) = exc { *exc = stream.cast(); } } Ok(()) });
     pub extern "C" fn sift_chunk_dict(c: Option<&SiftChunk>, d: Option<&mut sift_pg_base::abi::SiftGranuleDict>, co: Option<&mut *const c_char>, cl: Option<&mut u32>) => result(None, { if let (Some(c), Some(d), Some(co), Some(cl)) = (c, d, co, cl) { let found = sift_r3_chunk_dict(&*ptr::from_ref(c).cast(), &mut *ptr::from_mut(d).cast())?; (*co, *cl) = (found.as_ptr().cast(), found.len() as u32); } Ok(()) });
     pub extern "C" fn sift_granule_decode_vec(v: Option<&SiftGranuleView>, c: c_int, ro: u16, nr: u16, dst: Option<&mut SiftVec>, exc: Option<&mut *const SiftVariantExcStream>) => result(None, { if let (Some(v), Some(dst)) = (v, dst) { let stream = sift_r3_granule_decode_vec(&*ptr::from_ref(v).cast(), c, ro, nr, &mut *ptr::from_mut(dst).cast(), exc.is_some())?; if let Some(exc) = exc { *exc = stream.cast(); } } Ok(()) });

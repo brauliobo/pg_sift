@@ -1,6 +1,4 @@
-use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format, sift_r3_raise_err_try,
-};
+use crate::am::relation_access::{ACCESS_SHARE_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format};
 use crate::leaves::access;
 use crate::pg_rs_call_out;
 use crate::track::hear::{
@@ -32,24 +30,22 @@ pub fn th_tracks_addresses(index: &HostRel) -> Result<bool, SiftError> {
     }
 }
 pub fn th_track_ctid(index: &HostRel) -> Result<bool, SiftError> {
-    {
-        let addrs = th_tracks_addresses(index)?;
-        let rk = crate::am::relation_access::option_text(index, 21).0.unwrap_or(c"auto");
-        Ok(crate::host::agg::sift_rs_col_track_ctid(addrs, rk))
-    }
+    let addrs = th_tracks_addresses(index)?;
+    let rk = crate::am::relation_access::option_text(index, 21).0.unwrap_or(c"auto");
+    Ok(crate::host::agg::sift_rs_col_track_ctid(addrs, rk))
 }
 pub use crate::ks::sift_ks_advance_command as sift_r3_th_cci;
 pub fn th_may_make_heap_check(heap: &HostRel, index: &HostRel, concurrent: bool) -> Result<bool, SiftError> {
-    unsafe {
-        let iinfo = crate::am::relation_access::rel_info(index);
-        let hoid = heap.oid();
-        if concurrent || iinfo.created_in_xact || access::sift_cm_lock_held(hoid, 6) {
-            return Ok(true);
-        }
-        let (mut cc_i2, mut cc_p0) = (0i64, ptr::null_mut());
-        host_result!(access::sift_cm_lock_conflicts(u64::from(hoid), 6, &mut cc_p0, &mut cc_i2))?;
-        Ok(cc_i2 == 0)
+    let iinfo = crate::am::relation_access::rel_info(index);
+    let hoid = heap.oid();
+    if concurrent || iinfo.created_in_xact || crate::leaves::safe::lock_held(hoid, 6) {
+        return Ok(true);
     }
+    let (mut cc_i2, mut cc_p0) = (0i64, ptr::null_mut());
+    unsafe {
+        host_result!(access::sift_cm_lock_conflicts(u64::from(hoid), 6, &mut cc_p0, &mut cc_i2))?;
+    }
+    Ok(cc_i2 == 0)
 }
 pub fn sift_r3_th_register_swap_xact() {
     crate::leaves::safe::register_swap_xact(true);
@@ -110,12 +106,12 @@ pub fn th_ric_find_origin(copy: u32, am: u32, seen: &[u32], register_cleanup: bo
                     continue;
                 }
                 if origin != 0 {
-                    return host_result!(sift_r3_raise_err_try(
+                    return crate::leaves::safe::raise_err_cstr(
                         0,
-                        c"concurrent reindex copy has multiple sources".as_ptr(),
-                        ptr::null(),
-                        ptr::null()
-                    ));
+                        c"concurrent reindex copy has multiple sources",
+                        None,
+                        None,
+                    );
                 }
                 origin = oid;
             }
@@ -123,12 +119,7 @@ pub fn th_ric_find_origin(copy: u32, am: u32, seen: &[u32], register_cleanup: bo
         })();
         loop_res?;
         if origin == 0 {
-            host_result!(sift_r3_raise_err_try(
-                0,
-                c"concurrent reindex copy has no source".as_ptr(),
-                ptr::null(),
-                ptr::null()
-            ))?;
+            crate::leaves::safe::raise_err_cstr(0, c"concurrent reindex copy has no source", None, None)?;
         }
         if register_cleanup {
             host_result!(access::sift_cm_register_reset())?;

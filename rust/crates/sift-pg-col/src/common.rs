@@ -149,11 +149,9 @@ pub fn rel_index_oids(rel: &sift_abi::HostRel) -> Result<Vec<u32>, SiftError> {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn col_ops_for_index(index: &sift_abi::HostRel) -> Result<*const c_void, SiftError> {
-    // SAFETY: `index` is a valid open index relation; resolves static ops table for format major.
-    unsafe {
-        let major = host_out(0u64, |out, eb| access::sift_cm_major(index.as_ptr().cast(), out, eb))?;
-        host_out(ptr::null(), |out, eb| crate::host::table::sift_rs_col_ops_of_major(major as u16, out, eb))
-    }
+    let major = crate::leaves::safe::rel_major(index)?;
+    // SAFETY: resolves static ops table for format major.
+    host_out(ptr::null(), |out, eb| unsafe { crate::host::table::sift_rs_col_ops_of_major(major as u16, out, eb) })
 }
 
 /// Reads an optional C-string PG function argument (`NULL` -> `None`).

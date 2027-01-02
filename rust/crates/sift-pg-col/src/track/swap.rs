@@ -1,16 +1,11 @@
 use crate::c::sift_host_free;
-use crate::{
-    track::hear::ACCESS_EXCLUSIVE_LOCK, track::hear::CSiftSwapOrigin, track::hear::HEAR_EVENT_0,
-    track::hear::HEAR_EVENT_1, track::hear::HEAR_SWAP_REGISTERED, track::hear::HEAR_SWAPS, track::hear::HearPlan,
-    track::hear::HearSwapState, track::hear::REINDEX_PAIRS, track::hear::ReindexPair, track::hear::collect_hear_tables,
-    track::hear::heard_whole, track::hear::lock_all_other, track::hear::lock_briefly_impl, track::hear::lock_to_arm,
-    track::hear::out_of_service, track::hear::ric_origin_oid, track::hear::sift_r3_th_cci,
-    track::hear::sift_r3_th_create_trigger, track::hear::sift_r3_th_enable_trigger,
-    track::hear::sift_r3_th_open_copy_origin, track::hear::sift_r3_th_register_swap_xact,
-    track::hear::sift_r3_th_swap_pre_commit_one, track::hear::sift_r3_th_unregister_swap_xact,
-    track::hear::sift_rs_col_hear_find, track::hear::sift_rs_col_hear_read, track::hear::th_depend_index,
-    track::hear::th_lock_not_avail, track::hear::th_may_make_heap_check, track::hear::th_ric_find_origin,
-    track::hear::track_ctid, track::hear::tracks_addresses,
+use crate::track::hear::{
+    ACCESS_EXCLUSIVE_LOCK, CSiftSwapOrigin, HEAR_EVENT_0, HEAR_EVENT_1, HEAR_SWAP_REGISTERED, HEAR_SWAPS, HearPlan,
+    HearSwapState, REINDEX_PAIRS, ReindexPair, collect_hear_tables, heard_whole, lock_all_other, lock_briefly_impl,
+    lock_to_arm, out_of_service, ric_origin_oid, sift_r3_th_cci, sift_r3_th_create_trigger, sift_r3_th_enable_trigger,
+    sift_r3_th_open_copy_origin, sift_r3_th_register_swap_xact, sift_r3_th_swap_pre_commit_one,
+    sift_r3_th_unregister_swap_xact, sift_rs_col_hear_find, sift_rs_col_hear_read, th_depend_index, th_lock_not_avail,
+    th_may_make_heap_check, th_ric_find_origin, track_ctid, tracks_addresses,
 };
 use core::ffi::CStr;
 use core::ptr;
