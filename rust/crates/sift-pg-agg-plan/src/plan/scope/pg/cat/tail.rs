@@ -217,7 +217,7 @@ pub fn watched_snapshot<'a>() -> Result<Option<PgRef<'a, sift_abi::HostSnap>>, S
     let ap = scope_cat_a2(None, 101)?;
     Ok(unsafe { PgRef::from_raw(ap.object.cast()) })
 }
-pub unsafe fn card_scope_rows(a: NodeOpt<'_>, keys: &[i64]) -> f64 {
+pub fn card_scope_rows(a: NodeOpt<'_>, keys: &[i64]) -> f64 {
     let mut exact = false;
     unsafe {
         sift_card_scope_rows(&*a.as_ptr().cast(), crate::guard::opt_slice(keys.as_ptr().cast(), keys.len()), &mut exact)
@@ -252,7 +252,7 @@ pub fn spec_route_fields(a: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
     let out = cat_ops::aggspec_route_fields(a)?;
     Ok((out[0], out[1], out[2]))
 }
-pub unsafe fn star_dimension(a: NodeOpt<'_>, dim: i32) -> (bool, u64, u64) {
+pub fn star_dimension(a: NodeOpt<'_>, dim: i32) -> (bool, u64, u64) {
     let Some(d) = (unsafe { sift_agg_star_dim_try(a.as_ptr().cast(), dim).as_ref() }) else { return (false, 0, 0) };
     let shape = &d.shape;
     let plain = shape.null_safe == 0 && shape.date_to_ts_mask == 0 && shape.dim_date_to_ts_mask == 0;

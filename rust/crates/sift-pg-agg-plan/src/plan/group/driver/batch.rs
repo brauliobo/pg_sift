@@ -43,7 +43,7 @@ fn set_needs_check(g: &CSiftAggGroup, set: &CAggSet, ht_bytes: u64, was_near: bo
         && u64::from(set.ht.count()) + u64::from(chunk_cap) > u64::from(set.ht.grow_at());
     set_ht_bytes(set) != ht_bytes || (!was_near && near) || (g.spilled && near)
 }
-unsafe fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSiftVec, n: u16) -> Result<(), SiftError> {
+fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSiftVec, n: u16) -> Result<(), SiftError> {
     unsafe {
         let d = &*kv.dict_ptr().cast::<CSiftGranuleDict>();
         let ncodes = d.n + 1;
@@ -115,7 +115,7 @@ unsafe fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSif
         Ok(())
     }
 }
-pub unsafe fn grouped_slots_inner(
+pub fn grouped_slots_inner(
     grp: &mut CSiftAggGroup,
     st: &mut CAggSet,
     n: u16,
@@ -189,7 +189,7 @@ pub unsafe fn grouped_slots_inner(
         Ok(GroupHashes::Inline)
     }
 }
-unsafe fn grouped_slice_inner(
+fn grouped_slice_inner(
     grp: &mut CSiftAggGroup,
     st: &mut CAggSet,
     mut n: u16,
@@ -229,7 +229,7 @@ unsafe fn grouped_slice_inner(
         sift_rs_group_gid_fold_slice_run(grp, st, n, args)
     }
 }
-unsafe fn batch_rows_inner(
+fn batch_rows_inner(
     g: &mut CSiftAggGroup,
     set: &mut CAggSet,
     bs: &CSiftBatchSel,
@@ -251,7 +251,7 @@ unsafe fn batch_rows_inner(
         Ok(mask_to_sel16(&mut g.sel, &hit, bs.n_raw))
     }
 }
-unsafe fn grouped_batch_inner(
+fn grouped_batch_inner(
     grp: &mut CSiftAggGroup,
     st: &mut CAggSet,
     bs: &CSiftBatchSel,
@@ -333,7 +333,7 @@ unsafe fn grouped_batch_inner(
         Ok(())
     }
 }
-pub unsafe fn update_slice_inner(
+pub fn update_slice_inner(
     grp: &mut CSiftAggGroup,
     mut only: c_int,
     bs: &CSiftBatchSel,
@@ -409,7 +409,7 @@ pub fn pack_plan_set(spec: &CSiftAggSpec, set: &mut CAggSet) -> bool {
     set.pack = pack;
     true
 }
-pub unsafe fn presize_set_inner(grp: &CSiftAggGroup, st: &mut CAggSet) -> Result<(), SiftError> {
+pub fn presize_set_inner(grp: &CSiftAggGroup, st: &mut CAggSet) -> Result<(), SiftError> {
     unsafe {
         let spec = &*grp.spec;
         let filtered = !spec.indexqual.is_null() || !spec.vqual.is_null() || !spec.jsonqual.is_null();

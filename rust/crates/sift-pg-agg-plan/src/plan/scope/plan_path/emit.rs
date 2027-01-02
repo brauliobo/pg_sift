@@ -308,7 +308,7 @@ pub fn summary_groups(p: &ScopePlan<'_>) -> Result<f64, SiftError> {
     }
 }
 /// The partitions of the plan that a scan has to read, after the values of the parameters are known.
-pub(crate) unsafe fn parts_kept<'a>(
+pub(crate) fn parts_kept<'a>(
     plan: &'a CustomScan,
     state: Option<PgRef<'a, PlanState>>,
     flags: c_int,

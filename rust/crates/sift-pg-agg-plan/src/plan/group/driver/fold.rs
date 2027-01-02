@@ -100,7 +100,7 @@ fn for_each_set_row(
     }
     Ok(())
 }
-pub unsafe fn fold_row_inner(
+pub fn fold_row_inner(
     g: &mut CSiftAggGroup,
     call: &CSiftAggCall,
     acc: &mut Acc,
@@ -170,7 +170,7 @@ pub unsafe fn fold_row_inner(
         Ok(())
     }
 }
-pub unsafe fn plain_batch_inner(
+pub fn plain_batch_inner(
     grp: &mut CSiftAggGroup,
     set: &mut CAggSet,
     bsel: &CSiftBatchSel,

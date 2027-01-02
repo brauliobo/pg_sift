@@ -723,39 +723,37 @@ fn try_two_level_union_list_cube_ex<'p>(
     let mut out_ok = true;
     for ei in 0..list_len(out_exprs)? {
         let expr = list_nth(out_exprs, ei)?;
-        let ok = unsafe {
-            walk_outer_expr_ex(
-                &mut cand,
-                expr,
-                sub_rti as u64,
-                &merged_cols,
-                val_nn_mask,
-                &mut |plan: &mut ScopePlan<'_>, var_node| {
-                    for &ge in &extra_group_exprs {
-                        if expr_eq(
-                            crate::pg::planner_node(&addr_ptr(ge)),
-                            crate::pg::planner_node(&addr_ptr(var_node)),
-                        )? {
-                            return Ok(true);
-                        }
+        let ok = walk_outer_expr_ex(
+            &mut cand,
+            expr,
+            sub_rti as u64,
+            &merged_cols,
+            val_nn_mask,
+            &mut |plan: &mut ScopePlan<'_>, var_node| {
+                for &ge in &extra_group_exprs {
+                    if expr_eq(
+                        crate::pg::planner_node(&addr_ptr(ge)),
+                        crate::pg::planner_node(&addr_ptr(var_node)),
+                    )? {
+                        return Ok(true);
                     }
-                    if nperiods > 0
-                        && let Some(InnerCol::Const(c)) = resolve_sub_var(var_node, sub_rti as u64, &merged_cols)?
-                    {
-                        return Ok(labels.add_or_find(plan, var_node, vec![c; nperiods])?.is_some());
+                }
+                if nperiods > 0
+                    && let Some(InnerCol::Const(c)) = resolve_sub_var(var_node, sub_rti as u64, &merged_cols)?
+                {
+                    return Ok(labels.add_or_find(plan, var_node, vec![c; nperiods])?.is_some());
+                }
+                if let Some(ad) = outer_ad.as_ref() {
+                    if is_ad_date_var(ad, var_node)? {
+                        return Ok(plan.spec.by_month);
                     }
-                    if let Some(ad) = outer_ad.as_ref() {
-                        if is_ad_date_var(ad, var_node)? {
-                            return Ok(plan.spec.by_month);
-                        }
-                        if let Some(vals) = ad_col_label_vals(ad, var_node)? {
-                            return Ok(labels.add_or_find(plan, var_node, vals)?.is_some());
-                        }
+                    if let Some(vals) = ad_col_label_vals(ad, var_node)? {
+                        return Ok(labels.add_or_find(plan, var_node, vals)?.is_some());
                     }
-                    Ok(false)
-                },
-            )?
-        };
+                }
+                Ok(false)
+            },
+        )?;
         if !ok {
             out_ok = false;
             break;

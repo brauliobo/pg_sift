@@ -517,172 +517,170 @@ fn try_two_level_pair<'p>(
     inner_folded: u32,
     inner_folded_att: i16,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let subroot = crate::plan::pb::host_ref(Some(root));
-        let Some(fact) = root.rel(f_rti as u32) else { return Ok(false) };
-        let Some(pairs) = root.rel(p_rti as u32) else { return Ok(false) };
-        let lc_lat = scope_pg::relation_base(Some(lc_rel)).2;
-        if !bms_is_member(fact.relid() as i32, lc_lat)?
-            || !fact_ok(root, fact)
-            || scope_pg::relation_shape(Some(pairs)).2 != 0
-        {
-            return Ok(false);
-        }
-        let mut p = init_base_scope_plan(
-            tc,
-            root,
-            fact,
-            pairs,
-            lc_rel,
-            period_rel,
-            lookup.is_some(),
-            inner_folded,
-            inner_folded_att,
-        );
-        let joined_ok = if let Some(lk) = lookup {
-            pairs_joined_for_lookup(&mut p, lk)?
-        } else {
-            join_pairs(&mut p)?;
-            true
+    let subroot = crate::plan::pb::host_ref(Some(root));
+    let Some(fact) = root.rel(f_rti as u32) else { return Ok(false) };
+    let Some(pairs) = root.rel(p_rti as u32) else { return Ok(false) };
+    let lc_lat = scope_pg::relation_base(Some(lc_rel)).2;
+    if !bms_is_member(fact.relid() as i32, lc_lat)?
+        || !fact_ok(root, fact)
+        || scope_pg::relation_shape(Some(pairs)).2 != 0
+    {
+        return Ok(false);
+    }
+    let mut p = init_base_scope_plan(
+        tc,
+        root,
+        fact,
+        pairs,
+        lc_rel,
+        period_rel,
+        lookup.is_some(),
+        inner_folded,
+        inner_folded_att,
+    );
+    let joined_ok = if let Some(lk) = lookup {
+        pairs_joined_for_lookup(&mut p, lk)?
+    } else {
+        join_pairs(&mut p)?;
+        true
+    };
+    let pok = readable_pairs(&mut p)?;
+    if p.outer || !pok || !joined_ok {
+        return Ok(false);
+    }
+
+    // Iterate candidate scope indexes on `fact`.
+    for index in p.fact.indexlist().of::<IndexOptInfo>() {
+        let Some((mut cand, nscopes)) = open_scope_candidate(&p, index)? else {
+            continue;
         };
-        let pok = readable_pairs(&mut p)?;
-        if p.outer || !pok || !joined_ok {
-            return Ok(false);
-        }
-
-        // Iterate candidate scope indexes on `fact`.
-        for index in p.fact.indexlist().of::<IndexOptInfo>() {
-            let Some((mut cand, nscopes)) = open_scope_candidate(&p, index)? else {
+        let mut matched_ok = false;
+        for ord in 0..nscopes {
+            reset_plan_spec(&mut cand, ord)?;
+            if let Some(lk) = lookup {
+                cand.lookup_rels.push(crate::plan::abi::scope::LookupRelation::new(lk.entity_rel, false));
+            }
+            let matches = scope_matches(&mut cand, ord)?;
+            cand.lookup_rels.clear();
+            if !matches {
                 continue;
-            };
-            let mut matched_ok = false;
-            for ord in 0..nscopes {
-                reset_plan_spec(&mut cand, ord)?;
-                if let Some(lk) = lookup {
-                    cand.lookup_rels.push(crate::plan::abi::scope::LookupRelation::new(lk.entity_rel, false));
-                }
-                let matches = scope_matches(&mut cand, ord)?;
-                cand.lookup_rels.clear();
-                if !matches {
-                    continue;
-                }
-                if !cand.has_exec() || cand.summary_index.is_none() {
-                    continue;
-                }
-                if !plan_pairs_groups_ok(&mut cand)? {
-                    continue;
-                }
-                // `member_cover_path` belongs to `subroot` and cannot be attached
-                // as a child path of `tc.query.root()`. `has_cover_probe` needs no child path.
-                if cand.member_cover_path.is_some() {
-                    continue;
-                }
-                let mut periods = Periods::with_arms(&cand)?;
-                let (mut id_attno, mut inner_mask, mut val_nn_mask) = (0i16, 0u8, 0u8);
-                let mut cols = Vec::new();
-                let mut fact_dim = None;
-                if !compile_inner_spec(
-                    &mut cand,
-                    subroot,
-                    lookup,
-                    &mut periods,
-                    &mut id_attno,
-                    &mut inner_mask,
-                    &mut val_nn_mask,
-                    &mut cols,
-                    &mut fact_dim,
-                )? {
-                    continue;
-                }
-                if !key_filter(&mut cand)? || !compile_fact_quals(&mut cand, periods)? || !semi_ok(&mut cand)? {
-                    continue;
-                }
-                if cand_has_unsupported_features(&cand, false) {
-                    continue;
-                }
+            }
+            if !cand.has_exec() || cand.summary_index.is_none() {
+                continue;
+            }
+            if !plan_pairs_groups_ok(&mut cand)? {
+                continue;
+            }
+            // `member_cover_path` belongs to `subroot` and cannot be attached
+            // as a child path of `tc.query.root()`. `has_cover_probe` needs no child path.
+            if cand.member_cover_path.is_some() {
+                continue;
+            }
+            let mut periods = Periods::with_arms(&cand)?;
+            let (mut id_attno, mut inner_mask, mut val_nn_mask) = (0i16, 0u8, 0u8);
+            let mut cols = Vec::new();
+            let mut fact_dim = None;
+            if !compile_inner_spec(
+                &mut cand,
+                subroot,
+                lookup,
+                &mut periods,
+                &mut id_attno,
+                &mut inner_mask,
+                &mut val_nn_mask,
+                &mut cols,
+                &mut fact_dim,
+            )? {
+                continue;
+            }
+            if !key_filter(&mut cand)? || !compile_fact_quals(&mut cand, periods)? || !semi_ok(&mut cand)? {
+                continue;
+            }
+            if cand_has_unsupported_features(&cand, false) {
+                continue;
+            }
 
-                // Compile outer GROUP BY and targetList against `tc.query.root()`.
-                let outer_r6 = scope_pg::planner_query(Some(tc.query.root()));
-                let ong = list_len(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()))?;
-                let mut outer_mask = 0u8;
-                let mut grp_ok = true;
-                for gi in 0..ong {
-                    let gexpr = cat::sort_expression(
-                        list_nth(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()), gi)?,
-                        outer_r6.0,
-                    )?;
-                    match resolve_sub_var(ptr_addr(gexpr.as_ptr()), sub_rti, &cols)? {
-                        Some(InnerCol::LcStr(sidx)) => {
-                            let Some(slot) = lc_assign_group_slot(
-                                &mut cand.spec.lc_group_str[..SCOPE_LAYOUT_LC_STR],
-                                &mut cand.spec.lc_ngroup_strs,
-                                sidx,
-                            ) else {
-                                grp_ok = false;
-                                break;
-                            };
-                            sift_rs_scope_plan_add_col(
-                                &mut cand,
-                                crate::pg::opt_abi(gexpr),
-                                scope_col_slot(KIND_LC_STR, slot),
-                            )?;
-                            outer_mask |= 1u8 << sidx;
+            // Compile outer GROUP BY and targetList against `tc.query.root()`.
+            let outer_r6 = scope_pg::planner_query(Some(tc.query.root()));
+            let ong = list_len(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()))?;
+            let mut outer_mask = 0u8;
+            let mut grp_ok = true;
+            for gi in 0..ong {
+                let gexpr = cat::sort_expression(
+                    list_nth(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()), gi)?,
+                    outer_r6.0,
+                )?;
+                match resolve_sub_var(ptr_addr(gexpr.as_ptr()), sub_rti, &cols)? {
+                    Some(InnerCol::LcStr(sidx)) => {
+                        let Some(slot) = lc_assign_group_slot(
+                            &mut cand.spec.lc_group_str[..SCOPE_LAYOUT_LC_STR],
+                            &mut cand.spec.lc_ngroup_strs,
+                            sidx,
+                        ) else {
+                            grp_ok = false;
+                            break;
+                        };
+                        sift_rs_scope_plan_add_col(
+                            &mut cand,
+                            crate::pg::opt_abi(gexpr),
+                            scope_col_slot(KIND_LC_STR, slot),
+                        )?;
+                        outer_mask |= 1u8 << sidx;
+                    }
+                    Some(InnerCol::Period(pcol)) => {
+                        if cand.spec.nperiods <= 0 {
+                            grp_ok = false;
+                            break;
                         }
-                        Some(InnerCol::Period(pcol)) => {
-                            if cand.spec.nperiods <= 0 {
-                                grp_ok = false;
-                                break;
-                            }
-                            sift_rs_scope_plan_add_col(&mut cand, crate::pg::opt_abi(gexpr), pcol)?;
-                        }
-                        Some(InnerCol::Month) => {
-                            cand.spec.by_month = true;
-                            sift_rs_scope_plan_add_col(&mut cand, crate::pg::opt_abi(gexpr), SCOPE_COL_MONTH)?;
-                        }
-                        Some(InnerCol::FactDim(_)) => {
-                            if !super::two_level_dim::register_outer_fact_dim_opt(
-                                &mut cand,
-                                crate::pg::opt_abi(gexpr),
-                                fact_dim.as_ref(),
-                            )? {
-                                grp_ok = false;
-                                break;
-                            }
-                        }
-                        _ => {
+                        sift_rs_scope_plan_add_col(&mut cand, crate::pg::opt_abi(gexpr), pcol)?;
+                    }
+                    Some(InnerCol::Month) => {
+                        cand.spec.by_month = true;
+                        sift_rs_scope_plan_add_col(&mut cand, crate::pg::opt_abi(gexpr), SCOPE_COL_MONTH)?;
+                    }
+                    Some(InnerCol::FactDim(_)) => {
+                        if !super::two_level_dim::register_outer_fact_dim_opt(
+                            &mut cand,
+                            crate::pg::opt_abi(gexpr),
+                            fact_dim.as_ref(),
+                        )? {
                             grp_ok = false;
                             break;
                         }
                     }
-                }
-                let where_mask = lc_where_str_mask(&cand);
-                if !grp_ok || (outer_mask | where_mask) != inner_mask {
-                    continue;
-                }
-                let out_exprs = nodes::pathtarget_exprs(scope_pg::relation_paths(crate::plan::pb::typed(tc.out)).0)?;
-                let mut out_ok = true;
-                for ei in 0..list_len(out_exprs)? {
-                    if !walk_outer_expr(&mut cand, list_nth(out_exprs, ei)?, sub_rti, &cols, val_nn_mask)? {
-                        out_ok = false;
+                    _ => {
+                        grp_ok = false;
                         break;
                     }
                 }
-                if !out_ok || cand.spec.naggs == 0 {
-                    continue;
-                }
-                if !two_level_summary_covered(&cand)? {
-                    continue;
-                }
-                emit_two_level_cand(tc, &mut cand, out_exprs)?;
-                matched_ok = true;
-                break;
             }
-            if matched_ok {
-                return Ok(true);
+            let where_mask = lc_where_str_mask(&cand);
+            if !grp_ok || (outer_mask | where_mask) != inner_mask {
+                continue;
             }
+            let out_exprs = nodes::pathtarget_exprs(scope_pg::relation_paths(crate::plan::pb::typed(tc.out)).0)?;
+            let mut out_ok = true;
+            for ei in 0..list_len(out_exprs)? {
+                if !walk_outer_expr(&mut cand, list_nth(out_exprs, ei)?, sub_rti, &cols, val_nn_mask)? {
+                    out_ok = false;
+                    break;
+                }
+            }
+            if !out_ok || cand.spec.naggs == 0 {
+                continue;
+            }
+            if !two_level_summary_covered(&cand)? {
+                continue;
+            }
+            emit_two_level_cand(tc, &mut cand, out_exprs)?;
+            matched_ok = true;
+            break;
         }
-        Ok(false)
+        if matched_ok {
+            return Ok(true);
+        }
     }
+    Ok(false)
 }
 
 pub(super) fn try_two_level_list_cube(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {

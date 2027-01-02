@@ -100,25 +100,25 @@ pub fn sift_jpar_dsm_estimate(est_build_bytes: u64, nworkers: c_int) -> usize {
     let budget = sift_hash_budget();
     hdr + sift_rs_jpar_buf_cap(est_build_bytes, budget, npart) as usize
 }
-pub unsafe fn sift_jpar_dsm_init(coordinate: NodeOpt<'_>, est_build_bytes: u64, nworkers: c_int) {
+pub fn sift_jpar_dsm_init(coordinate: NodeOpt<'_>, est_build_bytes: u64, nworkers: c_int) {
     let npart = (nworkers + 1).max(1) as u32;
     let cap = sift_rs_jpar_buf_cap(est_build_bytes, sift_hash_budget(), npart);
     if let Some(dsm) = unsafe { PgRef::<SiftJoinParDsm>::from_raw(coordinate.as_ptr().cast()) } {
         join_dsm_init(dsm, cap, npart);
     }
 }
-pub unsafe fn sift_jpar_dsm_reinit(coordinate: NodeOpt<'_>) {
+pub fn sift_jpar_dsm_reinit(coordinate: NodeOpt<'_>) {
     if let Some(dsm) = unsafe { PgRef::<SiftJoinParDsm>::from_raw(coordinate.as_ptr().cast()) } {
         let info = join_dsm_fields(dsm);
         join_dsm_init(dsm, info[1], info[0] as u32);
     }
 }
-pub unsafe fn sift_jpar_worker_work_mem(dsm: NodeOpt<'_>) -> u64 {
+pub fn sift_jpar_worker_work_mem(dsm: NodeOpt<'_>) -> u64 {
     let npart =
         unsafe { PgRef::<SiftJoinParDsm>::from_raw(dsm.as_ptr().cast()) }.map_or(1, |d| join_dsm_fields(d)[0] as u32);
     sift_rs_jpar_worker_budget(sift_hash_budget(), npart)
 }
-pub unsafe fn sift_jpar_attach(dsm: NodeOpt<'_>, attached: &mut bool) -> c_int {
+pub fn sift_jpar_attach(dsm: NodeOpt<'_>, attached: &mut bool) -> c_int {
     *attached = true;
     let mut phase = 0;
     crate::plan::bridge::support::pg_call(|| {
@@ -184,7 +184,7 @@ pub fn sift_jpar_buf_append(
 pub fn sift_jpar_publish(dsm: PgRef<'_, SiftJoinParDsm>, shared_ok: bool) {
     join_dsm_publish(dsm, shared_ok);
 }
-pub unsafe fn sift_jpar_run_build(
+pub fn sift_jpar_run_build(
     dsm: NodeOpt<'_>,
     gj: PgRef<'_, CSiftGraceJoin>,
     cx: NodeOpt<'_>,
@@ -286,7 +286,7 @@ pub fn replay_into_impl(dsm: PgRef<'_, SiftJoinParDsm>, gj: &CSiftGraceJoin) -> 
         Ok(())
     }
 }
-pub unsafe fn sift_jpar_record_stats(dsm: NodeOpt<'_>, s: &CSiftGraceStats, is_builder: bool) {
+pub fn sift_jpar_record_stats(dsm: NodeOpt<'_>, s: &CSiftGraceStats, is_builder: bool) {
     unsafe {
         let Some(dsm_ref) = PgRef::<SiftJoinParDsm>::from_raw(dsm.as_ptr().cast()) else {
             return;
@@ -300,7 +300,7 @@ pub unsafe fn sift_jpar_record_stats(dsm: NodeOpt<'_>, s: &CSiftGraceStats, is_b
         sift_rs_jpar_atomic_max_u32(&*crate::pg::u64_ptr(info[8]), s.partitions);
     }
 }
-pub unsafe fn sift_jpar_read_stats(dsm: NodeOpt<'_>, out: &mut CSiftGraceStats) {
+pub fn sift_jpar_read_stats(dsm: NodeOpt<'_>, out: &mut CSiftGraceStats) {
     unsafe {
         if let Some(dsm_ref) = PgRef::<SiftJoinParDsm>::from_raw(dsm.as_ptr().cast()) {
             *out = join_dsm_read_stats(dsm_ref).1;
@@ -313,7 +313,7 @@ pub fn sift_jpar_worker_attach(coordinate: NodeOpt<'_>) -> NodeOpt<'_> {
     }
     coordinate
 }
-pub unsafe fn sift_jpar_finish_stats(dsm: NodeOpt<'_>, out: &mut CSiftGraceStats) {
+pub fn sift_jpar_finish_stats(dsm: NodeOpt<'_>, out: &mut CSiftGraceStats) {
     let workers = unsafe {
         let Some(dsm_ref) = PgRef::<SiftJoinParDsm>::from_raw(dsm.as_ptr().cast()) else {
             return;

@@ -386,7 +386,7 @@ pub extern "C" fn sift_keymap_datum(m: Option<PgRef<'_, CSiftKeyMap>>, code: i64
 pub unsafe extern "C" fn sift_keymap_bytes(m: *mut CSiftKeyMap, code: i64, len: *mut u32) -> *const c_char {
     unsafe { sift_cdict_str((*m).extra.cast(), (-1 - code) as u32, len) }
 }
-pub unsafe fn sift_keymap_member_hash(m: &CSiftKeyMap, code: i64) -> u64 {
+pub fn sift_keymap_member_hash(m: &CSiftKeyMap, code: i64) -> u64 {
     crate::plan::scope::pg_leaf::scope_pg_call(0, || with_code_bytes(m, code, |bytes| Ok(hash_member(bytes))))
 }
 fn find_bytes(map: &CSiftKeyMap, bytes: &[u8]) -> Option<i64> {
@@ -406,23 +406,27 @@ pub extern "C" fn sift_keymap_find_bytes(
         found.is_some()
     }
 }
-pub unsafe fn sift_keymap_batch_codes(
+pub fn sift_keymap_batch_codes(
     m: &mut CSiftKeyMap,
     dict: &SiftCDictC,
     codes: &[i64],
     nulls: Option<&[u64]>,
     output: &mut [i64],
 ) -> Result<(), SiftError> {
+    if codes.len() < output.len() {
+        return Err(SiftError::invariant("keymap batch codes shorter than output"));
+    }
     let none = i64::MIN + 1;
-    let mut memo = vec![none; (dict.n as usize).max(1)];
+    let dict_n = dict.n as usize;
+    let mut memo = vec![none; dict_n.max(1)];
     for (r, result) in output.iter_mut().enumerate() {
         if nulls.is_some_and(|words| sift_abi::bits::bit_test(words, r)) {
             *result = i64::MIN;
             continue;
         }
-        let k = codes[r] as usize;
+        let k = usize::try_from(codes[r]).ok().filter(|&k| k < dict_n).ok_or_else(|| SiftError::invariant("keymap batch code out of range"))?;
         if memo[k] == none {
-            // SAFETY: the batch dictionary contains each non-null code.
+            // SAFETY: `k < dict.n`, so the batch dictionary contains this entry.
             let bytes = unsafe { cdict_slice(dict, k as u32) };
             memo[k] = km_code_bytes(m, bytes)?;
         }

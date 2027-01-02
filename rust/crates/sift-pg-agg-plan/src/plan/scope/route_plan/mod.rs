@@ -326,7 +326,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
         })
     }
 }
-pub unsafe fn sift_agg_scope_routers_equal(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
+pub fn sift_agg_scope_routers_equal(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
     unsafe {
         scope_pg_call(false, || {
             store::routers_equal(

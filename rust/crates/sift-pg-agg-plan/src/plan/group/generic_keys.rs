@@ -1,7 +1,6 @@
 use crate::pg::NodeOpt;
 use crate::plan::spill::ht::RsGenKey;
 use sift_ht::distinct::genkey::GenKeyTable;
-use sift_pg_base::pg::borrow::PgRefOpt;
 
 impl RsGenKey<'_> {
     // The first field of the C layout is the table owned by this key.
@@ -12,6 +11,7 @@ impl RsGenKey<'_> {
         unsafe { &mut **core::ptr::from_mut(self).cast::<*mut GenKeyTable>() }.presize(n);
     }
 }
-pub unsafe fn sift_genkey_bytes(k: NodeOpt<'_>) -> u64 {
+pub fn sift_genkey_bytes(k: NodeOpt<'_>) -> u64 {
+    let Some(k) = k else { return 0 };
     unsafe { &*k.as_ptr().cast_const().cast::<RsGenKey<'_>>() }.table().bytes()
 }

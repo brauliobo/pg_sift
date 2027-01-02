@@ -37,7 +37,7 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{McxtRef, borrow::PgRef};
-pub unsafe fn group_new_run<'pg>(
+pub fn group_new_run<'pg>(
     spec: &'pg CSiftAggSpec,
     memory: McxtRef<'pg>,
     desc: NodeOpt<'_>,
@@ -133,7 +133,7 @@ pub unsafe fn group_new_run<'pg>(
         sift_pg_base::pg::planner::live(g)
     }
 }
-pub unsafe fn group_finish_run(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
+pub fn group_finish_run(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
         sift_rs_group_rows_drain(&mut *g)?;
@@ -205,7 +205,7 @@ fn held_any(gr: &CSiftAggGroup, raise: bool) -> Result<bool, SiftError> {
     ca::overflow(raise, true, g, None, None)
 }
 #[inline]
-pub(crate) unsafe fn tables_next_inner(
+pub(crate) fn tables_next_inner(
     g: &mut CSiftAggGroup,
     values: &mut [u64],
     isnull: &mut [bool],
@@ -283,7 +283,7 @@ pub(crate) unsafe fn tables_next_inner(
         }
     }
 }
-pub unsafe fn group_next_run(
+pub fn group_next_run(
     g: &mut CSiftAggGroup,
     values: &mut [u64],
     isnull: &mut [bool],
@@ -303,7 +303,7 @@ pub unsafe fn group_next_run(
         }
     }
 }
-pub unsafe fn group_free_run(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
+pub fn group_free_run(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
         sift_rs_group_rows_free(&mut *g)?;
         let grp = &*g;

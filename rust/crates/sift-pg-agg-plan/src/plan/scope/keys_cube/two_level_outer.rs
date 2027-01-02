@@ -300,17 +300,17 @@ fn compile_outer_agg(
     }
 }
 
-pub(super) unsafe fn walk_outer_expr(
+pub(super) fn walk_outer_expr(
     p: &mut ScopePlan<'_>,
     node: u64,
     sub_rti: u64,
     cols: &[InnerCol],
     val_nn_mask: u8,
 ) -> Result<bool, SiftError> {
-    unsafe { walk_outer_expr_ex(p, node, sub_rti, cols, val_nn_mask, &mut |_, _| Ok(false)) }
+    walk_outer_expr_ex(p, node, sub_rti, cols, val_nn_mask, &mut |_, _| Ok(false))
 }
 
-pub(super) unsafe fn walk_outer_expr_ex<F>(
+pub(super) fn walk_outer_expr_ex<F>(
     pl: &mut ScopePlan<'_>,
     node: u64,
     sub_rti: u64,

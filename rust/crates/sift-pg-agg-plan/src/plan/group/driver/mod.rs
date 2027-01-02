@@ -70,7 +70,7 @@ pub fn group_group_hash(st: &CAggSet, bytes: &[u8], nulls: u64) -> u64 {
     let word = |i| u64::from_ne_bytes(core::array::from_fn(|j| bytes[i + j]));
     hash1(if st.packed { word(0) ^ hash1(word(8)) } else { word(0) })
 }
-pub unsafe fn group_update_set_run(
+pub fn group_update_set_run(
     g: &mut CSiftAggGroup,
     only: c_int,
     bs: &CSiftBatchSel,
@@ -97,7 +97,7 @@ pub unsafe fn group_update_set_run(
         Ok(())
     }
 }
-pub unsafe fn group_merge_acc_run(
+pub fn group_merge_acc_run(
     g: &mut CSiftAggGroup,
     call: &CSiftAggCall,
     dst_c: &mut Acc,
@@ -139,7 +139,7 @@ pub unsafe fn group_merge_acc_run(
         dst_c.merge(op, nan, src_c).or_else(raise_fold_err)
     }
 }
-pub unsafe fn group_scan_sink_run(
+pub fn group_scan_sink_run(
     g: &mut CSiftAggGroup,
     put: SiftAggDistPutFn,
     arg: NodeOpt<'_>,
