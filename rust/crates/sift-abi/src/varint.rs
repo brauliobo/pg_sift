@@ -60,6 +60,22 @@ pub fn get_varint_upto(src: &[u8], maxshift: u32) -> Option<(u64, usize)> {
     None
 }
 
+/// Reads a 32-bit LEB128 varint (at most 5 bytes, value <= `u32::MAX`).
+#[inline]
+pub fn get_varint_u32(src: &[u8]) -> Option<(u32, usize)> {
+    let (v, used) = get_varint_upto(src, 32)?;
+    let v32 = u32::try_from(v).ok()?;
+    Some((v32, used))
+}
+
+/// Decodes one unsigned LEB128 `u64` from `buf[*pos..]`, advancing `*pos` on success.
+#[inline]
+pub fn read_varint_u64(buf: &[u8], pos: &mut usize) -> Option<u64> {
+    let (v, used) = get_varint_upto(buf.get(*pos..)?, 64)?;
+    *pos += used;
+    Some(v)
+}
+
 #[inline]
 pub const fn zigzag(v: i64) -> u64 {
     ((v as u64) << 1) ^ ((v >> 63) as u64)
@@ -68,4 +84,16 @@ pub const fn zigzag(v: i64) -> u64 {
 #[inline]
 pub const fn unzigzag(z: u64) -> i64 {
     ((z >> 1) as i64) ^ -((z & 1) as i64)
+}
+
+/// Appends zigzag-encoded signed `v` to `buf`.
+#[inline]
+pub fn put_svarint(buf: &mut Vec<u8>, v: i64) {
+    put_varint(buf, zigzag(v));
+}
+
+/// Decodes one zigzag-encoded signed `i64` from `buf[*pos..]`, advancing `*pos` on success.
+#[inline]
+pub fn read_svarint(buf: &[u8], pos: &mut usize) -> Option<i64> {
+    read_varint_u64(buf, pos).map(unzigzag)
 }

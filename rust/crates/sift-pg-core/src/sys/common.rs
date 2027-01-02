@@ -64,14 +64,7 @@ pub const fn sift_fold64(a: u64, b: u64) -> u64 {
     a.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(b)
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub const fn sift_fmix64(mut x: u64) -> u64 {
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
-    x ^ (x >> 33)
-}
+pub use sift_abi::hash::fmix64 as sift_fmix64;
 #[cfg(feature = "host-pg")]
 pub fn copy_cstr(dst: &mut [c_char], src: &str) -> u32 {
     if dst.is_empty() {

@@ -209,11 +209,7 @@ impl DictWriterState {
     }
 }
 
-fn push_varint(out: &mut Vec<u8>, v: u64) {
-    let mut tmp = [0u8; 10];
-    let n = write_varint(&mut tmp, v);
-    out.extend_from_slice(&tmp[..n]);
-}
+use sift_abi::varint::put_varint as push_varint;
 
 fn encode_inline_keys(out: &mut Vec<u8>, k0: u64, k1: u64, df: u32, packed: bool) {
     let a = if packed { dict_pack_key(k0) } else { k0 };

@@ -178,11 +178,7 @@ pub fn order_copied_dims_cells(
 // ---------------------------------------------------------------------------
 
 /// Encodes a zigzag-encoded signed varint into `out`.
-#[inline]
-pub(crate) fn put_svarint(out: &mut Vec<u8>, v: i64) {
-    let zz = ((v as u64) << 1) ^ ((v >> 63) as u64);
-    put_uvarint(out, zz);
-}
+pub(crate) use sift_abi::varint::put_svarint;
 
 /// Encodes one pooled lookup-deps ref (`(fk_delta, codes[0..4])`) into `out`.
 pub fn encode_pooled_deps_ref(out: &mut Vec<u8>, fk_delta: i64, codes: [u32; 4]) {

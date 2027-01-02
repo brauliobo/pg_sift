@@ -24,11 +24,8 @@ const OPAQUE_GEN_OFF: usize = SIFT_PAGE_SPECIAL_OFFSET as usize + 8;
 #[inline]
 pub const fn cd_cell_digest(granule: u32, row: u16, attnum: i16, flags: u8, val: i64) -> u64 {
     let key = ((granule as u64) << 32) | ((row as u64) << 16) | ((attnum as u16) as u64);
-    let mix = (((flags as u64) << 56) ^ (val as u64)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    let mut x = key ^ mix;
-    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    x ^ (x >> 31)
+    let mix = (((flags as u64) << 56) ^ (val as u64)).wrapping_mul(sift_abi::hash::SIFT_FIB64);
+    sift_abi::hash::splitmix64_mix(key ^ mix)
 }
 
 /// Durable monotonic delta-set identity matching `sift_col_delta_record_cut`.

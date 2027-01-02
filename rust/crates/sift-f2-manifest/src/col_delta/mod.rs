@@ -465,16 +465,10 @@ fn decode_col_delta_value(rec: &[u8], off: &mut usize, kind: u8) -> Result<ColDe
 // ---------------------------------------------------------------------------
 
 /// ZigZag-encodes a signed 64-bit delta into unsigned space (`col_delta_types.rs:zigzag`).
-#[inline]
-pub const fn zigzag_i64(v: i64) -> u64 {
-    ((v << 1) ^ (v >> 63)) as u64
-}
+pub use sift_abi::varint::zigzag as zigzag_i64;
 
 /// ZigZag-decodes an unsigned 64-bit value back into signed space (`col_delta_types.rs:unzigzag`).
-#[inline]
-pub const fn unzigzag_u64(v: u64) -> i64 {
-    ((v >> 1) as i64) ^ (-((v & 1) as i64))
-}
+pub use sift_abi::varint::unzigzag as unzigzag_u64;
 
 /// Encoded LEB128 varint byte length for `v`.
 #[inline]
@@ -489,15 +483,14 @@ pub fn put_varint_u64(v: u64, dst: &mut [u8], pos: &mut usize) {
 }
 
 /// Decodes a bounded LEB128 `u64` varint from `src`, returning `(bytes_consumed, value)`.
+#[inline]
 pub fn decode_varint_u64(src: &[u8]) -> Option<(usize, u64)> {
     sift_abi::varint::get_varint_upto(src, 64).map(|(v, n)| (n, v))
 }
 
 /// Decodes a bounded LEB128 `u32` varint from `src`, returning `(bytes_consumed, value)`.
+#[inline]
 pub fn decode_varint_u32(src: &[u8]) -> Option<(usize, u64)> {
-    let (n, v) = decode_varint_u64(src)?;
-    if v > u64::from(u32::MAX) {
-        return None;
-    }
-    Some((n, v))
+    let (v, n) = sift_abi::varint::get_varint_u32(src)?;
+    Some((n, u64::from(v)))
 }

@@ -39,23 +39,13 @@ impl Xoshiro {
         Self { s: seed ^ 0x9E37_79B9_7F4A_7C15 }
     }
     fn next_u64(&mut self) -> u64 {
-        let mut z = self.s.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        self.s = z;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
+        sift_abi::hash::splitmix64_next(&mut self.s)
     }
     fn range(&mut self, lo: u64, hi: u64) -> u64 {
         lo + (self.next_u64() % (hi - lo + 1))
     }
 }
-fn put_varint(out: &mut Vec<u8>, mut v: u64) {
-    while v >= 0x80 {
-        out.push(((v as u8) & 0x7F) | 0x80);
-        v >>= 7;
-    }
-    out.push(v as u8);
-}
+use sift_abi::varint::put_varint;
 pub(super) fn position_blocks(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
     unsafe {
         let args = host::position_args(call);

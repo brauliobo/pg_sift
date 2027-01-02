@@ -5,7 +5,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_sketches::kll::{KLL_MAX_LEVELS, KLL_MIN_LEVEL_CAP, Kll, dirty_ok};
+use sift_sketches::kll::{KLL_MAX_LEVELS, Kll, dirty_ok};
 /// C-ABI mirror of `SiftKll` in `src/col/kll.h`.
 #[repr(C)]
 #[derive(Debug)]
@@ -63,19 +63,7 @@ pub struct SiftKllSpecCol {
     pub quoted: bool,
 }
 sift_pg_base::from_zeros!(SiftKllSpecCol);
-pub(crate) fn kll_fill_caps(k: u32, nlevels: usize, by_depth: &mut [u32; KLL_MAX_LEVELS]) -> u32 {
-    let (mut c, mut sum) = (k, 0u32);
-    for slot in by_depth.iter_mut().take(nlevels) {
-        *slot = c.max(KLL_MIN_LEVEL_CAP);
-        sum += *slot;
-        c = (2 * c).div_ceil(3);
-    }
-    sum
-}
-pub(crate) fn kll_total_cap(k: u32, nlevels: usize) -> u32 {
-    let mut by_depth = [0u32; KLL_MAX_LEVELS];
-    kll_fill_caps(k, nlevels, &mut by_depth)
-}
+pub(crate) use sift_sketches::kll::{fill_caps as kll_fill_caps, total_cap as kll_total_cap};
 pub(crate) unsafe fn kll_alloc_in(cxt: *mut HostMemCtx, bytes: usize, align: usize) -> *mut u8 {
     let mut eb = SiftErrBuf::default();
     unsafe { sift_host_alloc(cxt, ptr::null_mut(), bytes, align, false, &mut eb) }

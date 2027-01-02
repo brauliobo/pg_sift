@@ -17,14 +17,7 @@ pub const SIFT_ARR_TEXT: u32 = 1;
 pub(crate) const IIN_HASH_MIN: i32 = 8;
 
 /// FNV-1a 64-bit hash over raw bytes.
-#[inline]
-pub fn fnv1a_64(bytes: &[u8]) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for &b in bytes {
-        h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
-}
+pub use sift_abi::hash::fnv1a_64;
 
 /// Evaluates `lower(s) = pat` (`exact_eq = true`) or `lower(s) LIKE pat || '%'`
 /// (`exact_eq = false`), where `pat` is already lowercase ASCII.

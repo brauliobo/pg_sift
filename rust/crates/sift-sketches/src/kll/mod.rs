@@ -64,17 +64,10 @@ pub(crate) const KLL_SEC_MAX_ENTRIES: usize = 4096;
 /// Maximum KLL columns per part (`SIFT_KLL_COLUMNS_PER_PART`).
 pub(crate) const KLL_COLUMNS_PER_PART: usize = 256;
 
-const KLL_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-#[inline]
-fn splitmix64_next(st: &mut u64) -> u64 {
-    *st = st.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *st;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
+const KLL_SEED: u64 = sift_abi::hash::SIFT_FIB64;
+use sift_abi::hash::splitmix64_next;
 
-fn fill_caps(k: u32, nlevels: usize, by_depth: &mut [u32; KLL_MAX_LEVELS]) -> u32 {
+pub fn fill_caps(k: u32, nlevels: usize, by_depth: &mut [u32; KLL_MAX_LEVELS]) -> u32 {
     let mut c = k;
     let mut sum = 0u32;
     for slot in by_depth.iter_mut().take(nlevels) {
@@ -85,7 +78,7 @@ fn fill_caps(k: u32, nlevels: usize, by_depth: &mut [u32; KLL_MAX_LEVELS]) -> u3
     sum
 }
 
-pub(super) fn total_cap(k: u32, nlevels: usize) -> u32 {
+pub fn total_cap(k: u32, nlevels: usize) -> u32 {
     let mut by_depth = [0u32; KLL_MAX_LEVELS];
     fill_caps(k, nlevels, &mut by_depth)
 }

@@ -122,13 +122,8 @@ pub const fn wire_unzig128(v: u128) -> i128 {
 }
 
 #[inline]
-pub const fn varint_len(mut v: u64) -> u32 {
-    let mut n = 1u32;
-    while v >= 0x80 {
-        v >>= 7;
-        n += 1;
-    }
-    n
+pub const fn varint_len(v: u64) -> u32 {
+    sift_abi::varint::varint_len(v) as u32
 }
 
 #[inline]

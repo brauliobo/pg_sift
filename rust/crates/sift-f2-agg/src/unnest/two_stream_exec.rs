@@ -9,13 +9,7 @@ pub use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID
 
 use sift_abi::hash::SIFT_FIB64;
 
-#[inline]
-pub(crate) const fn mix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(SIFT_FIB64);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^ (x >> 31)
-}
+pub(crate) use sift_abi::hash::splitmix64 as mix64;
 
 pub use sift_abi::hash::fmix64;
 

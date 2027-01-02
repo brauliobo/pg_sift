@@ -48,6 +48,33 @@ pub const fn splitmix64(x: u64) -> u64 {
     splitmix64_mix(x.wrapping_add(SIFT_FIB64))
 }
 
+/// Advances a SplitMix64 PRNG state and returns the next output.
+#[inline]
+pub const fn splitmix64_next(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(SIFT_FIB64);
+    splitmix64_mix(*state)
+}
+
+/// 64-bit FNV-1a offset basis.
+pub const FNV1A_64_INIT: u64 = 0xCBF2_9CE4_8422_2325;
+/// 64-bit FNV-1a prime.
+pub const FNV1A_64_PRIME: u64 = 0x0000_0100_0000_01B3;
+
+/// Feeds `data` into a 64-bit FNV-1a hash state `h`.
+#[inline]
+pub fn fnv1a_64_update(mut h: u64, data: &[u8]) -> u64 {
+    for &b in data {
+        h = (h ^ u64::from(b)).wrapping_mul(FNV1A_64_PRIME);
+    }
+    h
+}
+
+/// 64-bit FNV-1a hash of `data`.
+#[inline]
+pub fn fnv1a_64(data: &[u8]) -> u64 {
+    fnv1a_64_update(FNV1A_64_INIT, data)
+}
+
 /// Distinct-u64 mixer matching `sift_du64_mix` in `src/agg/accumulator.h`.
 #[inline]
 pub const fn du64_mix(mut x: u64) -> u64 {

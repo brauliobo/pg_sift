@@ -116,6 +116,36 @@ pub fn write_rust_table_to_c(src: &FsstTable, dst: &mut SiftFsst) {
     *dst = src.0.clone();
 }
 
+/// Encodes `tbl` into the 8-byte-padded wire format at the start of `dst`, returning bytes written or 0 if too small.
+pub fn encode_c_table(tbl: &SiftFsst, dst: &mut [u8]) -> usize {
+    let nsym = (tbl.nsym as usize).min(FSST_MAX_SYMBOLS);
+    let Some(lens) = tbl.len.get(..nsym) else {
+        return 0;
+    };
+    let raw_len = 4 + nsym + lens.iter().map(|&l| usize::from(l)).sum::<usize>();
+    let padded = (raw_len + 7) & !7;
+    if dst.len() < padded {
+        return 0;
+    }
+    let buf = &mut dst[..padded];
+    buf[0..4].copy_from_slice(&(nsym as u32).to_le_bytes());
+    buf[4..4 + nsym].copy_from_slice(lens);
+    let mut at = 4 + nsym;
+    for (c, &l_u8) in lens.iter().enumerate() {
+        let l = usize::from(l_u8);
+        let Some(src) = tbl.sym.get(c).and_then(|s| s.get(..l)) else {
+            return 0;
+        };
+        let Some(dst) = buf.get_mut(at..at + l) else {
+            return 0;
+        };
+        dst.copy_from_slice(src);
+        at += l;
+    }
+    buf[at..padded].fill(0);
+    padded
+}
+
 #[inline]
 pub fn load_le_bytes(s: &[u8]) -> u64 {
     if s.len() >= 8 {

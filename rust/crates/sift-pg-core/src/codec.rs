@@ -1,5 +1,5 @@
 use core::ffi::c_char;
-use sift_codec::fsst::{FSST_ESCAPE, FSST_MAX_SYMBOLS, FSST_SLACK, FSST_SYMBOL_BYTES, FsstTable};
+use sift_codec::fsst::{FSST_ESCAPE, FSST_SLACK, FSST_SYMBOL_BYTES, FsstTable};
 pub use sift_codec::fsst_c_table::{
     SiftFsst, SiftFsstBucket, index_table, load_le_bytes, longest_code, set_symbol, write_rust_table_to_c,
 };
@@ -87,47 +87,10 @@ pub unsafe extern "C" fn sift_fsst_encode_safe_prefix(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsst_encode_table(t: *const SiftFsst, out: *mut u8, cap: u32) -> u32 {
     unsafe {
-        if t.is_null() || out.is_null() {
-            return 0;
-        }
-        let tbl = &*t;
-        let nsym = (tbl.nsym as usize).min(FSST_MAX_SYMBOLS);
-        let Some(lens) = tbl.len.get(..nsym) else {
+        let Some(tbl) = t.as_ref() else {
             return 0;
         };
-        let mut raw_len = 4 + nsym;
-        for &l in lens {
-            raw_len += usize::from(l);
-        }
-        let padded = (raw_len + 7) & !7;
-        if (cap as usize) < padded {
-            return 0;
-        }
-        let buf = sift_pg_base::guard::opt_slice_mut(out, padded);
-        let Some(hdr) = buf.get_mut(0..4) else {
-            return 0;
-        };
-        hdr.copy_from_slice(&(nsym as u32).to_le_bytes());
-        let Some(len_dst) = buf.get_mut(4..4 + nsym) else {
-            return 0;
-        };
-        len_dst.copy_from_slice(lens);
-        let mut at = 4 + nsym;
-        for (c, &l_u8) in lens.iter().enumerate() {
-            let l = usize::from(l_u8);
-            let Some(src) = tbl.sym.get(c).and_then(|s| s.get(..l)) else {
-                return 0;
-            };
-            let Some(dst) = buf.get_mut(at..at + l) else {
-                return 0;
-            };
-            dst.copy_from_slice(src);
-            at += l;
-        }
-        if let Some(tail) = buf.get_mut(at..padded) {
-            tail.fill(0);
-        }
-        padded as u32
+        sift_codec::fsst_c_table::encode_c_table(tbl, sift_pg_base::guard::opt_slice_mut(out, cap as usize)) as u32
     }
 }
 #[unsafe(no_mangle)]

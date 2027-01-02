@@ -70,10 +70,7 @@ pub const fn keymap_column_refusal(
 /// testing bit-mask truncation (`test_bits in 1..64`).
 #[inline]
 pub fn member_hash_bytes(bytes: &[u8], test_bits: i32) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for &b in bytes {
-        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
-    }
+    let mut h = sift_abi::hash::fnv1a_64(bytes);
     if test_bits > 0 && test_bits < 64 {
         h &= (1u64 << test_bits) - 1;
     }

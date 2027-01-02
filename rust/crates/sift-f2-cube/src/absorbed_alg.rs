@@ -46,11 +46,8 @@ pub(crate) fn cell_cmp<C: AbsorbedCellLike>(a: &C, b: &C) -> Ordering {
 #[inline]
 pub fn absorbed_cell_digest(granule: u32, row: u16, attnum: i16, flags: u8, val: i64) -> u64 {
     let lo_key = (u64::from(granule) << 32) | (u64::from(row) << 16) | u64::from(attnum as u16);
-    let hi_key = ((u64::from(flags) << 56) ^ (val as u64)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    let mut x = lo_key ^ hi_key;
-    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    x ^ (x >> 31)
+    let hi_key = ((u64::from(flags) << 56) ^ (val as u64)).wrapping_mul(sift_abi::hash::SIFT_FIB64);
+    sift_abi::hash::splitmix64_mix(lo_key ^ hi_key)
 }
 
 /// Computes the additive digest across a slice of absorbed cells.

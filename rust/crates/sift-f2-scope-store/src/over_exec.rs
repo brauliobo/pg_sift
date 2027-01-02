@@ -234,10 +234,7 @@ pub fn count_cached_slab_matches(
 }
 
 /// 64-bit mixing step matching `mix64` in `over_delta.c`.
-#[inline]
-pub(crate) const fn mix64(h: u64, v: u64) -> u64 {
-    h ^ v.wrapping_add(0x9E37_79B9_7F4A_7C15).wrapping_add(h << 6).wrapping_add(h >> 2)
-}
+pub(crate) use sift_abi::hash::hash_combine64 as mix64;
 
 /// Computes the deterministic DV-signature over dirty part stamps `(part_gen, dv_gen, lsn, count, pages)`.
 pub fn compute_live_dv_sig(stamps: &[(u64, u64, u64, u64, u32)]) -> u64 {

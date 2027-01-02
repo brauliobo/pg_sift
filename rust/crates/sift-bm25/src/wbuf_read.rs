@@ -37,24 +37,7 @@ pub(crate) fn wbuf_sum_u8(data: &[u8]) -> u32 {
     data.iter().map(|&b| u32::from(b)).sum()
 }
 
-#[inline]
-fn read_varint_bounded(data: &[u8], pos: &mut usize) -> Option<u64> {
-    let mut v = 0u64;
-    let mut s = 0u32;
-    while *pos < data.len() {
-        let b = data[*pos];
-        *pos += 1;
-        v |= u64::from(b & 0x7f) << s;
-        if (b & 0x80) == 0 {
-            return Some(v);
-        }
-        s += 7;
-        if s >= 64 {
-            return None;
-        }
-    }
-    None
-}
+use sift_abi::varint::read_varint_u64 as read_varint_bounded;
 
 /// Decodes self-delimiting varint inline position record lengths for one wbuf record
 /// (`src/bm25/wread.c:decode_pos_lens`). Pass `out = None` to validate only.

@@ -55,17 +55,11 @@ pub struct MJointAcc {
     pub ndv: SiftMStatsNdv,
 }
 
-#[inline]
-pub const fn mix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    x ^ (x >> 31)
-}
+pub use sift_abi::hash::splitmix64 as mix64;
 
 #[inline]
 pub const fn ss_bucket(val: u64) -> usize {
-    (val.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 57) as usize
+    (val.wrapping_mul(sift_abi::hash::SIFT_FIB64) >> 57) as usize
 }
 
 #[inline]

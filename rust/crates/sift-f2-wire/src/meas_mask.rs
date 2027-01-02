@@ -30,11 +30,7 @@ pub use sift_abi::varint::zigzag;
 pub use sift_abi::varint::unzigzag;
 
 /// Decodes one unsigned LEB128 `u64` from `buf[*pos..]`, rejecting >64-bit overflows.
-pub fn get_varint_u64_checked(buf: &[u8], pos: &mut usize) -> Option<u64> {
-    let (v, used) = sift_abi::varint::get_varint_upto(&buf[*pos..], 64)?;
-    *pos += used;
-    Some(v)
-}
+pub use sift_abi::varint::read_varint_u64 as get_varint_u64_checked;
 
 /// 128-bit measure bitmask matching `struct SiftMeasMask { uint64_t w[2]; }`.
 #[repr(C)]

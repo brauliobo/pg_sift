@@ -266,11 +266,6 @@ pub use sift_abi::hash::fmix64;
 /// Non-zero FNV-1a + fmix64 directory path hash matching `hash_dir_path()` in `cache.c`.
 #[inline]
 pub fn fnv1a_dir_hash(dir: &str) -> u64 {
-    let mut h = 0xCBF2_9CE4_8422_2325u64;
-    for &b in dir.as_bytes() {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0000_0100_0000_01B3);
-    }
-    let mixed = fmix64(h);
+    let mixed = fmix64(sift_abi::hash::fnv1a_64(dir.as_bytes()));
     if mixed != 0 { mixed } else { 1 }
 }

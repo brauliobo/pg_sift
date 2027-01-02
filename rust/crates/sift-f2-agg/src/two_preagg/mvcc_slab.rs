@@ -109,15 +109,7 @@ impl InjKeyCell {
         match self {
             Self::Null => 0x9e37_79b9_7f4a_7c15,
             Self::Scalar(v) => fmix64(*v),
-            Self::Bytes(b) => {
-                // FNV-1a 64-bit hash mixed with fmix64 (collision-resistant for hash table lookup).
-                let mut h = 0xcbf2_9ce4_8422_2325u64;
-                for &byte in b {
-                    h ^= u64::from(byte);
-                    h = h.wrapping_mul(0x0000_0100_0000_01b3);
-                }
-                fmix64(h)
-            }
+            Self::Bytes(b) => fmix64(sift_abi::hash::fnv1a_64(b)),
         }
     }
 }
