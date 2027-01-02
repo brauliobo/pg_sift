@@ -153,7 +153,7 @@ pub(super) fn sift_host_derived_chain_read_first(
         let blk = meta.derived_link_blk;
         let mut page_buf = sift_pg_core::sys::common::AlignedPage::zero();
         let mut used = 0u32;
-        sift_host_derived_read_link_page_raw(index, blk, meta.derived_link_gen, page_buf.0.as_mut_ptr(), &mut used);
+        sift_host_derived_read_link_page_raw(index, blk, meta.derived_link_gen, &mut page_buf.0, &mut used);
         let p = check_legacy_header(index, &page_buf.0, blk);
         *header = (*p).header;
         let found = (*p).n > 0;

@@ -417,7 +417,7 @@ pub unsafe fn sift_rs_derived_retire_records(
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cast());
             #[cfg(feature = "testing")]
-            sift_host_derived_test_track_retired(sift_pg_base::pg::context(part_cx.cast()), live);
+            sift_host_derived_test_track_retired(sift_pg_base::pg::context(part_cx.cast()), &mut *live);
             let mut n: c_int = 0;
             let ext = sift_host_derived_part_blocks(index, &desc, &mut n);
             derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, ext, n, horizon);
@@ -553,8 +553,7 @@ pub(crate) unsafe fn sift_derived_dir_write(
                 0,
                 DERIVED_DIR_V3_MAGIC,
                 DERIVED_ROOT_V3_SIZE,
-                root_branches,
-                nroot,
+                sift_pg_base::guard::opt_slice_mut(root_branches, nroot.max(0) as usize),
             );
         }
         let mut reused = 0u64;

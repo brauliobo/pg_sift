@@ -238,6 +238,8 @@ pub(crate) fn sift_host_derived_maintain_open(indexoid: u32) -> *mut c_void {
         Ok(heap.cast())
     })
 }
-pub(crate) unsafe fn sift_host_derived_maintain_close(heap: *mut sift_abi::HostRel) {
-    pg_call(|| sift_pdl_pg_table_close(heap.cast(), PDL_ACCESS_SHARE_LOCK));
+pub(crate) fn sift_host_derived_maintain_close(heap: Option<&sift_abi::HostRel>) {
+    if let Some(heap) = heap {
+        pg_call(|| sift_pdl_pg_table_close(heap.as_ptr().cast(), PDL_ACCESS_SHARE_LOCK));
+    }
 }

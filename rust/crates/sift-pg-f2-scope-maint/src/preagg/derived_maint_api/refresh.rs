@@ -93,7 +93,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_BUILD_PARTS);
     unsafe {
         let ops = sift_derived_ops(Some(index));
-        let spec = sift_host_derived_ops_prepare(ops, heap, index, base.cast());
+        let spec = sift_host_derived_ops_prepare(ops, heap, index, &*base.cast());
         if spec.is_null() {
             (*build).ledger.header.derived_state = SIFT_DERIVED_DETACHED;
             return SIFT_MSTEP_DONE;

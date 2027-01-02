@@ -34,7 +34,7 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
         let mut spec: *const crate::preagg::api::abi::CPreaggIndexSpec = ptr::null();
         let mut bloom = 0u64;
         if o.col_delta_bloom.is_some() || (o.kind == SIFT_AM_PREAGG && sync_stamps) {
-            spec = sift_host_derived_ops_prepare(ops, heap, index, base.cast());
+            spec = sift_host_derived_ops_prepare(ops, heap, index, &*base);
             if spec.is_null() {
                 return false;
             }
@@ -44,8 +44,7 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
         }
         let base_rel = (*base).rel;
         let mut vis = [0u64; 73];
-        bloom =
-            open_cd_vis(sift_pg_base::pg::held(base_rel.cast::<sift_abi::HostRel>()), bloom, vis.as_mut_ptr().cast());
+        bloom = open_cd_vis(sift_pg_base::pg::held(base_rel.cast::<sift_abi::HostRel>()), bloom, &mut vis);
         let pv = PlanSnapshotView::new(&*plan);
         let preagg = if o.kind == SIFT_AM_PREAGG { spec.as_ref() } else { None };
         let check = SourceCheck::new(&*index.as_ptr(), o, &*base, Some(pv.raw()), preagg, ledger, true);

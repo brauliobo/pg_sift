@@ -339,6 +339,6 @@ pub unsafe extern "C" fn sift_derived_maintain(indexoid: u32, res: *mut CManifes
         let res_ref = &mut *res;
         res_ref.blocks_before = blocks_before;
         res_ref.busy = res_ref.step == SIFT_MSTEP_BUSY as u32;
-        sift_host_derived_maintain_close(heap.cast());
+        sift_host_derived_maintain_close(heap.cast::<sift_abi::HostRel>().as_ref());
     }
 }

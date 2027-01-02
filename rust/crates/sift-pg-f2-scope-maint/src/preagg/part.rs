@@ -82,15 +82,14 @@ pub(crate) fn part_buf_reserve(b: &mut SiftPartBuf, extra: u64) {
         }
     }
 }
-pub(crate) unsafe fn part_buf_append(b: &mut SiftPartBuf, src: *const u8, n: usize) {
-    if n == 0 {
+pub(crate) fn part_buf_append(b: &mut SiftPartBuf, src: &[u8]) {
+    if src.is_empty() {
         return;
     }
     unsafe {
-        part_buf_reserve(b, n as u64);
-        let buf = &mut *b;
-        sift_pg_base::guard::copy_opt(src.cast::<u8>(), buf.data.add(buf.len as usize), n);
-        buf.len += n as u64;
+        part_buf_reserve(b, src.len() as u64);
+        sift_pg_base::guard::copy_opt(src.as_ptr(), b.data.add(b.len as usize), src.len());
+        b.len += src.len() as u64;
     }
 }
 #[inline]

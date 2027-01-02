@@ -166,7 +166,7 @@ pub(crate) fn sift_host_derived_collect_sorted_sources(
             ptr::null_mut(),
         );
         let mut vis = [0u64; 73];
-        let att_bloom = open_cd_vis(base, att_bloom, vis.as_mut_ptr().cast());
+        let att_bloom = open_cd_vis(base, att_bloom, &mut vis);
         let pv = crate::f2::preagg::views::PlanSnapshotView::new(plan);
         for i in 0..pv.npartitions() {
             let _ = crate::pg_result_val(Some(base), || {
@@ -208,8 +208,8 @@ unsafe fn base_sources(
     guard(|| unsafe {
         crate::host::sift_plan_ensure_hydrated(base.as_ptr(), (&raw mut *plan).cast(), sift_f2c_current_mem_ctx());
         let mut vis = [0u64; 73];
+        let bloom = open_cd_vis(base, bloom, &mut vis);
         let vis = vis.as_mut_ptr().cast();
-        let bloom = open_cd_vis(base, bloom, vis);
         let pv = PlanSnapshotView::new(&**plan);
         for at in 0..pv.npartitions() {
             let _ = pv.visit_parts(&*base.as_ptr(), at, |part| {
@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
                     dirty.pairs_dirty = sift_host_derived_scope_pairs_changed(index, root);
                 }
             } else if ops.kind == SIFT_AM_PREAGG && sift_host_derived_index_has_lookup(Some(index)) {
-                let spec = sift_host_derived_ops_prepare(ops, heap, index, base).cast::<CPreaggIndexSpec>();
+                let spec = sift_host_derived_ops_prepare(ops, heap, index, &*base.cast()).cast::<CPreaggIndexSpec>();
                 *spec_out = spec.cast();
                 if !spec.is_null() && !(*spec).lookup.decl.is_null() {
                     sift_lookup_planner_open(index, &(*spec).lookup, lp);
@@ -382,7 +382,7 @@ pub(crate) fn sift_host_derived_inspect_dirty_exact(
             }
         } else {
             if spec.is_null() && ops.kind == SIFT_AM_PREAGG {
-                spec = sift_host_derived_ops_prepare(ops, heap, index, ptr::from_ref(binding).cast());
+                spec = sift_host_derived_ops_prepare(ops, heap, index, binding);
             }
             if !(*lp).ready && !spec.is_null() && !(*spec).lookup.decl.is_null() && state == SIFT_DERIVED_READY {
                 sift_lookup_planner_open(index, &(*spec).lookup, lp);
@@ -530,7 +530,7 @@ pub(crate) fn sift_host_derived_capture_epochs_pg(
         sort_epochs(ledger);
     }
 }
-pub(super) unsafe fn open_cd_vis(base_rel: &sift_abi::HostRel, bloom: u64, vis: *mut c_void) -> u64 {
+pub(super) fn open_cd_vis(base_rel: &sift_abi::HostRel, bloom: u64, vis: &mut [u64; 73]) -> u64 {
     if bloom == 0 {
         return 0;
     }
@@ -539,7 +539,7 @@ pub(super) unsafe fn open_cd_vis(base_rel: &sift_abi::HostRel, bloom: u64, vis: 
         if snap.is_null() {
             return 0;
         }
-        sift_tbl_f2_vis_begin(vis.cast(), base_rel.as_ptr(), snap);
+        sift_tbl_f2_vis_begin(vis.as_mut_ptr().cast(), base_rel.as_ptr(), snap);
         bloom
     }
 }

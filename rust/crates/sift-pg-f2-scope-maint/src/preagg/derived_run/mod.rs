@@ -98,15 +98,15 @@ pub(crate) fn sift_host_derived_ops_parallel_ok(
     unsafe { ops.parallel && ops.allow_parallel.is_none_or(|f| f(spec)) }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_ops_prepare(
+pub(crate) fn sift_host_derived_ops_prepare(
     ops: &CDerivedOps,
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
-    base: *const u8,
+    base: &CDerivedBase,
 ) -> *mut crate::preagg::api::abi::CPreaggIndexSpec {
     unsafe {
         let f = ops.prepare.unwrap_unchecked();
-        f(heap.as_ptr().cast(), index.as_ptr().cast(), base.cast(), false)
+        f(heap.as_ptr().cast(), index.as_ptr().cast(), ptr::from_ref(base).cast(), false)
     }
 }
 #[inline]

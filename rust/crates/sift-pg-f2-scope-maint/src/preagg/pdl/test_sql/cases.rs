@@ -21,11 +21,11 @@ pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut c_void, _ng: u32) {
 pub(crate) fn sift_host_derived_test_add_pages_records(pages: u64, records: u64) {
     sift_pdl_note_reads(pages as usize, records as usize);
 }
-pub(crate) unsafe fn sift_host_derived_test_track_retired(part_cx: &sift_abi::HostMemCtx, live: *mut u64) {
+pub(crate) fn sift_host_derived_test_track_retired(part_cx: &sift_abi::HostMemCtx, live: &mut u64) {
     pg_call(|| {
-        sift_pdl_pg_palloc_object(part_cx.as_ptr().cast(), live.cast())?;
+        sift_pdl_pg_palloc_object(part_cx.as_ptr().cast(), core::ptr::from_mut(live).cast())?;
+        *live += 1;
         unsafe {
-            *live += 1;
             if *live > sift_retired_peak {
                 sift_retired_peak = *live;
             }

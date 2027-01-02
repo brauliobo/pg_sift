@@ -127,6 +127,7 @@ pub unsafe extern "C" fn sift_derived_note_unusable(
 ) {
     unsafe {
         let st = compute_derived_state(&*index, base.cast::<CDerivedBase>().as_ref(), &*header);
+        let arm = (!arm.is_null()).then(|| core::ffi::CStr::from_ptr(arm));
         sift_host_derived_note_unusable_pg(&*index, st, arm);
     }
 }

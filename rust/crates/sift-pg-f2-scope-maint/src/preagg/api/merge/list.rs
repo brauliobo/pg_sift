@@ -238,7 +238,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
                 guard(|| sift_derived_list_abort(list.as_mut()))?;
                 return Ok(None);
             }
-            let Some((list, deps, link_flags)) = finish_list(list, ngranules)? else {
+            let Some((list, deps, link_flags)) = finish_list(&mut *list, ngranules)? else {
                 return Ok(None);
             };
             let mut record = SiftDerivedRecord::default();
@@ -311,7 +311,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
                             place.recompute_routes,
                         )
                     })?,
-                    (None, Some(reader)) => reader.add(list, g, desc, inputs, build)?,
+                    (None, Some(reader)) => reader.add(&mut *list, g, desc, inputs, build)?,
                     (None, None) => false,
                 };
                 if !added {
@@ -352,9 +352,9 @@ impl<'c> ListGranuleReader<'c> {
         Ok(Self { input, spec, columns, scratch: PgMemCtx::growing(cx, c"sift merge lookup granule")? })
     }
 
-    unsafe fn add(
+    fn add(
         &mut self,
-        list: *mut SiftDerivedListBuild,
+        list: &mut SiftDerivedListBuild,
         g: u32,
         desc: &CSiftGranuleDesc,
         inputs: &MergeInputs<'_>,
@@ -362,11 +362,10 @@ impl<'c> ListGranuleReader<'c> {
     ) -> Result<bool, SiftError> {
         let Self { input, spec, columns, scratch } = self;
         let dicts = inputs.dicts().as_ptr().cast();
-        // SAFETY: the caller upholds the same contract.
         let added = scratch.mcxt().switch(|| {
             guard(|| unsafe {
                 let cubes = ptr::null_mut();
-                sift_preagg_add_granule(cubes, None, list, g, g, desc, input, spec, columns, dicts, None)
+                sift_preagg_add_granule(cubes, None, ptr::from_mut(list), g, g, desc, input, spec, columns, dicts, None)
             })
         })??;
         scratch.reset()?;
@@ -386,17 +385,13 @@ impl<'c> ListGranuleReader<'c> {
 type FinishedList<'s> = (PayloadSection<'s>, Option<PayloadSection<'s>>, u32);
 
 /// The sections of a complete list, and what its record says about them.
-unsafe fn finish_list<'s>(
-    list: *mut SiftDerivedListBuild,
-    ngranules: u32,
-) -> Result<Option<FinishedList<'s>>, SiftError> {
+fn finish_list<'s>(list: &mut SiftDerivedListBuild, ngranules: u32) -> Result<Option<FinishedList<'s>>, SiftError> {
     let (mut deps, mut has_refs, mut len) = (CSecInput::default(), false, 0);
     PHASES_FINISH.into_iter().for_each(|p| f2c_phase_visit(p as c_int));
-    // SAFETY: the caller passes a complete list.
     unsafe {
         let bytes = guard(|| {
-            sift_derived_list_set_deps_out(list.as_mut(), &mut deps, None, &mut has_refs);
-            sift_derived_list_finish(list, ngranules, ptr::null(), &mut len).cast_const().cast::<u8>()
+            sift_derived_list_set_deps_out(Some(list), &mut deps, None, &mut has_refs);
+            sift_derived_list_finish(ptr::from_mut(list), ngranules, ptr::null(), &mut len).cast_const().cast::<u8>()
         })?;
         let deps = PayloadSection::from_input(deps);
         if bytes.is_null() {

@@ -15,54 +15,52 @@ use sift_f2_derived::schedule_exec::{PlanScheduleRunArgs, ScheduleRunPlan, plan_
 #[cfg(feature = "testing")]
 use sift_pg_core::sys::runtime::spool::RecordSpool;
 /// Runs the planned schedule and leaves its summaries in the ledger of the build.
-unsafe fn run_schedule(
-    s: *mut CSchedule,
+fn run_schedule(
+    s: &mut CSchedule,
     walk: &CManifestWalk,
     base: u32,
     info: Option<&sift_abi::PgIndexInfo>,
     plan: &ScheduleRunPlan,
 ) -> Result<(), SiftError> {
-    // SAFETY: the caller owns the schedule and everything it points to.
     unsafe {
         f2c_phase_visit(150);
-        let progress = (*s).progress;
-        let (index, parts, rows) = ((*s).leader.index, (*s).vst.nparts, (*s).vst.rows);
+        let progress = s.progress;
+        let (index, parts, rows) = (s.leader.index, s.vst.nparts, s.vst.rows);
         if progress {
             sift_pdl_pg_f2_progress_parts(index, rows, parts as u64)?;
         } else {
             crate::host::sift_progress_build_phase(c"scan".as_ptr(), rows);
         }
-        let mut leader = BuildLeader::new(index, (&raw mut (*s).leader.phase).cast());
+        let mut leader = BuildLeader::new(index, (&raw mut s.leader.phase).cast());
         let run = dispatch(s, walk, base, info, plan, &mut leader);
         if let Err(error) = run {
-            let entered = sift_pg_base::pg::PgMcxtGuard::switch((*(*s).build).guard.context().as_ptr());
-            (*(*s).build).mem = BuildMem::default();
+            let entered = sift_pg_base::pg::PgMcxtGuard::switch((*s.build).guard.context().as_ptr());
+            (*s.build).mem = BuildMem::default();
             drop(leader);
-            if !(*s).leader.cx.is_null() {
-                let _ = participant_end(&mut (*s).leader);
+            if !s.leader.cx.is_null() {
+                let _ = participant_end(&mut s.leader);
             }
             drop(entered);
             return Err(error);
         }
         leader.finish()?;
-        participant_end(&mut (*s).leader)
+        participant_end(&mut s.leader)
     }
 }
 
 /// Starts the planned workers and shares the claims of `walk` among them and this backend.
-unsafe fn dispatch(
-    s: *mut CSchedule,
+fn dispatch(
+    s: &mut CSchedule,
     walk: &CManifestWalk,
     base: u32,
     info: Option<&sift_abi::PgIndexInfo>,
     plan: &ScheduleRunPlan,
     leader: &mut BuildLeader,
 ) -> Result<(), SiftError> {
-    // SAFETY: as for `run_schedule`; the window is not shared before the workers start.
     unsafe {
         let window_bytes = sift_rs_derived_sched_window_bytes(plan.workers);
         let arena_bytes = sift_pdl_pg_spool_arena_size(CLAIM_BYTES as u64)? as usize;
-        let phase = (&raw mut (*s).leader.phase).cast();
+        let phase = (&raw mut s.leader.phase).cast();
         let refresh = info.is_none();
         let mut parallel = false;
         if plan.workers > 0 {
@@ -70,11 +68,11 @@ unsafe fn dispatch(
             let concurrent = info.is_some_and(|i| sift_pdl_concurrent(i.as_ptr()) != 0);
             let worker = c"sift_preagg_span_worker";
             if leader.setup(concurrent, worker, plan.workers, snapshot, window_bytes, arena_bytes)? {
-                let heap = rel_oid((*s).leader.heap);
+                let heap = rel_oid(s.leader.heap);
                 let window = leader.shared().cast::<CClaimWindow>();
                 window.cast::<ParCommonHead>().write(ParCommonHead {
                     heapoid: if refresh { 0 } else { heap },
-                    indexoid: rel_oid((*s).leader.index),
+                    indexoid: rel_oid(s.leader.index),
                     concurrent,
                     _pad: [0; 3],
                 });
@@ -89,31 +87,31 @@ unsafe fn dispatch(
             }
         }
         let participants = leader.launched() + 1;
-        (*s).participants = participants;
+        s.participants = participants;
         let window = if parallel {
             sift_pdl_pg_par_barrier_await(i64::from(participants), phase)?;
             leader.shared().cast()
         } else {
-            sift_pdl_pg_memory_context_alloc_zero((*s).scratch, window_bytes as u64)?
+            sift_pdl_pg_memory_context_alloc_zero(s.scratch, window_bytes as u64)?
         }
         .cast::<CClaimWindow>();
-        (*s).leader.window = window;
+        s.leader.window = window;
         (*window).n = 0;
-        (*window).link_mode = (*(*s).build).ledger.header.link_mode;
+        (*window).link_mode = (*s.build).ledger.header.link_mode;
         (*window).budget = crate::host::sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, participants, 1);
         if parallel {
-            (*s).leader.arena = leader.area().cast();
+            s.leader.arena = leader.area().cast();
             sift_pdl_pg_spool_arena_init(leader.area().cast(), CLAIM_BYTES as u64)?;
         }
-        participant_begin(&mut (*s).leader)?;
+        participant_begin(&mut s.leader)?;
         sift_pg_base::pg::pg_try_call(|| {
-            sift_rs_derived_sched_dispatch(&mut *s, walk, plan.use_sort);
+            sift_rs_derived_sched_dispatch(s, walk, plan.use_sort);
         })?;
         if parallel {
             leader.wait()?;
         }
         #[cfg(feature = "testing")]
-        report_schedule(&*s, plan.workers, if parallel { window_bytes + arena_bytes } else { 0 });
+        report_schedule(s, plan.workers, if parallel { window_bytes + arena_bytes } else { 0 });
         Ok(())
     }
 }
@@ -227,7 +225,7 @@ pub(crate) fn sift_derived_schedule(
                     let header = &mut (*schedule.build).ledger.header;
                     header.derived_state = rp.derived_state;
                     header.synced_base_manifest_version = if more { 0 } else { walk.version };
-                    run_schedule(s, &walk, rel_oid(walk_rel.cast()), info, &rp)?;
+                    run_schedule(schedule, &walk, rel_oid(walk_rel.cast()), info, &rp)?;
                 } else if !schedule.whole.is_null() {
                     crate::host::sift_bsort_end(schedule.whole.cast());
                     schedule.whole = ptr::null_mut();

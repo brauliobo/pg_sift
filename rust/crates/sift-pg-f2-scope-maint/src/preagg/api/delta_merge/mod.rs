@@ -316,7 +316,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             if ok {
                 if patch_dist.len > 0 {
                     let _prev = sift_pg_base::pg::PgMcxtGuard::switch(gran_ref.cx.cast());
-                    sift_part_buf_append(&mut gran_ref.dist, patch_dist.data.cast(), patch_dist.len as usize);
+                    sift_part_buf_append(&mut gran_ref.dist, opt_slice(patch_dist.data, patch_dist.len as usize));
                     drop(_prev);
                 }
                 if ncells > 0 {
