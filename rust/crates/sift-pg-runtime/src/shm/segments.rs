@@ -166,7 +166,7 @@ pub fn gpu_shared(create: bool) -> Result<Option<&'static GpuShared>, SiftError>
 
 fn lease_slots() -> usize {
     // SAFETY: a setting of the server, read on the backend thread.
-    sift_lease_slot_count(unsafe { pg::sift_crt_pg_max_backends() } as i32) as usize
+    sift_lease_slot_count(unsafe { sift_pg_sys::pg::MaxBackends }) as usize
 }
 
 /// What follows the head of the lease segment: the slots and the hash table of the retired pools.

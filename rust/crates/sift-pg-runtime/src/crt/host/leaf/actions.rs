@@ -28,7 +28,7 @@ pub(crate) fn inspect_try_open(
     // SAFETY: the calls take any object id, and the relation they give is owned with `lock`.
     unsafe {
         if let Some(busy) = busy.as_deref_mut() {
-            *busy = pg::sift_crt_pg_try_lock_oid(oid, mode)? == 0;
+            *busy = !sift_pg_base::pg::guard(|| sift_pg_sys::pg::ConditionalLockRelationOid(relid, lock.as_raw()))?;
             if *busy {
                 return Ok(None);
             }
@@ -47,7 +47,14 @@ pub(crate) fn inspect_try_open(
 pub(crate) fn inspect_acl_mask(a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
     unsafe {
         let heap = crate::crt::host::sql_inspect::heap_of_rel(a_u0 as u32);
-        let ok = pg::sift_crt_pg_acl_mask(u64::from(heap), a_u1)?;
+        let ok = sift_pg_base::pg::guard(|| {
+            sift_pg_sys::pg::pg_class_aclmask(
+                heap,
+                sift_pg_sys::pg::GetUserId(),
+                a_u1,
+                sift_pg_sys::pg::AclMaskHow::ACLMASK_ANY,
+            )
+        })?;
         if ok == 0 {
             pg::sift_crt_pg_access_denied(a_u0)?;
         }

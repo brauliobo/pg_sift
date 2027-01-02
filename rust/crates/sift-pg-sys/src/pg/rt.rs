@@ -1,4 +1,7 @@
-use super::{AttrNumber, Datum, HeapTupleHeader, LWLockPadded, Oid, PGPROC, SharedInvalidationMessage};
+use super::{
+    AttrNumber, Datum, HeapTupleHeader, LOCKMODE, LOCKTAG, LWLockPadded, LockData, Oid, PGPROC,
+    SharedInvalidationMessage,
+};
 use core::cell::UnsafeCell;
 use core::ffi::c_int;
 
@@ -10,6 +13,10 @@ pub const IndexRelationId: Oid = 2610;
 pub const Anum_pg_index_indrelid: AttrNumber = 2;
 pub const F_OIDEQ: Oid = 184;
 pub const IndexIndrelidIndexId: Oid = 2678;
+pub const RelationRelationId: Oid = 1259;
+pub const ERRCODE_WARNING: c_int = 64;
+pub const ERRCODE_OUT_OF_MEMORY: c_int = 8389;
+pub const LOCKTAG_RELATION: i32 = 0;
 
 #[repr(C)]
 pub struct ReplicationSlotCtlData {
@@ -49,4 +56,8 @@ unsafe extern "C-unwind" {
         msgs: *mut *mut SharedInvalidationMessage,
         relcache_init_file_inval: *mut bool,
     ) -> c_int;
+    pub fn superuser_arg(roleid: Oid) -> bool;
+    pub fn GetLockConflicts(locktag: *const LOCKTAG, lockmode: LOCKMODE, countp: *mut c_int) -> *mut core::ffi::c_void;
+    pub fn GetLockStatusData() -> *mut LockData;
+    pub fn pgstat_fetch_stat_numbackends() -> c_int;
 }

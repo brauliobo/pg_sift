@@ -253,31 +253,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_may_inspect(uint64 u0, uint64 u1, uint64 *out_r
 	bool m = false;
 	*out_ret = has_privs_of_role((Oid) u0, ROLE_PG_MONITOR) || (OidIsValid((Oid) u1) && pg_class_aclcheck_ext((Oid) u1, (Oid) u0, ACL_SELECT | ACL_MAINTAIN, &m) == ACLCHECK_OK && !m);
 CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_acl_mask(uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err), *out_ret = pg_class_aclmask((Oid) u0, GetUserId(), (AclMode) u1, ACLMASK_ANY);)
-CRT_ACTION(SiftStatus sift_crt_pg_try_lock_oid(uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = ConditionalLockRelationOid((Oid) u0, (LOCKMODE) i1);)
-CRT_ACTION(SiftStatus sift_crt_pg_prevent_write(const char *p0, SiftErrBuf *err), PreventCommandIfReadOnly(p0), PreventCommandDuringRecovery(p0);)
-CRT_ACTION(SiftStatus sift_crt_pg_superuser(uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = superuser_arg((Oid) u0);)
-CRT_ACTION(SiftStatus sift_crt_pg_is_owner(uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err), *out_ret = object_ownercheck(RelationRelationId, (Oid) u1, (Oid) u0);)
-CRT_BEGIN(SiftStatus sift_crt_pg_inspect_target(uint64 u0, void **out_p0, void **out_p1, uint64 *out_u0, uint64 *out_u1, uint64 *out_ret, SiftErrBuf *err))
-	*out_u0 = u0; {
-		HeapTuple tup = SearchSysCache1(RELOID, ObjectIdGetDatum((Oid) *out_u0));
-		Form_pg_class f;
-		if (!HeapTupleIsValid(tup)) {
-			*out_ret = 0;
-			goto done;
-		}
-		f = (Form_pg_class) GETSTRUCT(tup);
-		*out_p0 = pstrdup(NameStr(f->relname));
-		*out_p1 = OidIsValid(f->relam) ? get_am_name(f->relam) : NULL;
-		*out_u0 = f->relkind == RELKIND_INDEX;
-		*out_u1 = f->relkind == RELKIND_PARTITIONED_INDEX;
-		ReleaseSysCache(tup);
-		{
-			*out_ret = 1;
-			goto done;
-		}
-	}
-done: ; CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_check_trigger(void *p0, const char *p1, uint64 *out_ret, SiftErrBuf *err))
 	FunctionCallInfo fc = p0;
 	TriggerData *td = (TriggerData *) fc->context;
@@ -313,12 +288,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_replay_reuse(const RelFileLocator *p0, uint64 u
 		UnlockReleaseBuffer(b);
 	} CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_invalid_reuse(uint64 u0, SiftErrBuf *err), elog(PANIC, "sift structural reuse: invalid record length %u", (uint32) u0);)
-CRT_BEGIN(SiftStatus sift_crt_pg_postwal_fault(SiftErrBuf *err))
-#ifdef SIFT_TESTING
-	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_drop_snap") != NULL)
-		ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift test: the snapshot of the slot cannot be dropped (manifest_drop_snap)"))); /* check-errors: allow */
-#endif
-CRT_END
 CRT_READ(SiftStatus sift_crt_pg_reuse_data(XLogReaderState *p0, void **out_p1, uint64 *out_u0, uint64 *out_ret, SiftErrBuf *err)) XLogReaderState *r = p0;
 	*out_p1 = XLogRecGetData(r);
 	*out_u0 = XLogRecGetDataLen(r);
@@ -498,22 +467,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_scan_next(TableScanDesc p0, void *p1, uint64 *o
 	*out_ret = t ? (memcpy(p1, GETSTRUCT(t), sizeof(FormData_pg_class)), (uint64) 1) : 0;
 CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_scan_end(TableScanDesc p0, SiftErrBuf *err), table_endscan(p0);)
-CRT_BEGIN(SiftStatus sift_crt_pg_index_info(uint64 u0, uint64 *out_u1, uint64 *out_u2, uint64 *out_ret, SiftErrBuf *err))
-	HeapTuple t = SearchSysCache1(INDEXRELID, ObjectIdGetDatum((Oid) u0));
-	if (!HeapTupleIsValid(t)) {
-		*out_ret = 0;
-		goto done;
-	}
-	*out_u1 = ((Form_pg_index) GETSTRUCT(t))->indrelid;
-	*out_u2 = ((Form_pg_index) GETSTRUCT(t))->indisvalid && ((Form_pg_index) GETSTRUCT(t))->indisready;
-	ReleaseSysCache(t);
-	*out_ret = 1;
-done: ; CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_conflicts(const LOCKTAG *p0, int64 i1, uint64 *out_ret, SiftErrBuf *err))
-	int h;
-	pfree(GetLockConflicts(p0, (LOCKMODE) i1, &h));
-	*out_ret = h > 0;
-CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_backend_status(int64 i1, uint64 *out_u0, uint64 *out_u1, uint64 *out_u2, uint64 *out_u3, int64 *out_i2, SiftErrBuf *err))
 	const PgBackendStatus *be = &pgstat_get_local_beentry_by_index((int) i1)->backendStatus;
 	uint64 u[4] = {be->st_databaseid, be->st_progress_command, be->st_progress_param[PROGRESS_CREATEIDX_INDEX_OID], be->st_progress_param[PROGRESS_CREATEIDX_COMMAND]};
@@ -523,9 +476,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_backend_status(int64 i1, uint64 *out_u0, uint64
 	*out_u3 = u[3];
 	*out_i2 = be->st_procpid;
 CRT_END
-CRT_READ(SiftStatus sift_crt_pg_backend_count(uint64 *out_ret, SiftErrBuf *err)) *out_ret = (uint64) pgstat_fetch_stat_numbackends();
-	return SIFT_STATUS_OK; }
-CRT_ACTION(SiftStatus sift_crt_pg_lock_status(uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) GetLockStatusData();)
 CRT_ACTION(SiftStatus sift_crt_pg_key_fits(uint64 u0, uint64 u1, int64 i1, uint64 *out_ret, SiftErrBuf *err),
 		   *out_ret = (sift_col_numeric_key_fits((int) i1, (Datum) u0) &&
 					   (!u1 || sift_col_numeric_key((int) i1, (Datum) u0, SIFT_COL_ROUND_DOWN) ==
@@ -551,20 +501,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_qual_array(void *p0, void *p1, void *p2, uint64
 	}
 	*out_ret = 1;
 done: ; CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_deconstruct_array(ArrayType *p0, uint64 u0, uint64 u1, int64 i1, void **out_p0, void **out_p1, int64 *out_i1, SiftErrBuf *err))
-	ArrayType *arr = i1 ? p0 : DatumGetArrayTypeP((Datum) u0);
-	int16 len;
-	bool bv;
-	char al;
-	int n = 0;
-	Datum *el = NULL;
-	bool *nl = NULL;
-	get_typlenbyvalalign((Oid) u1, &len, &bv, &al);
-	deconstruct_array(arr, (Oid) u1, len, bv, al, &el, &nl, &n);
-	*out_p0 = el;
-	*out_p1 = nl;
-	*out_i1 = n;
-CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_qual_right(void *p0, uint64 *out_ret, SiftErrBuf *err))
 	void *cp = copyObject(p0);
 	((NullTest *) cp)->arg = (Expr *) sift_strip_relabel((Node *) ((NullTest *) cp)->arg);
@@ -576,36 +512,11 @@ CRT_READ(uint64 sift_crt_pg_spin_init(slock_t *p0))
 }
 
 CRT_QUERY(uint64 sift_crt_pg_epoch_stats(void), return (uint64) (uintptr_t) &sift_struct_epoch_stats;)
-CRT_QUERY(uint64 sift_crt_pg_max_backends(void), return (uint64) (int64) MaxBackends;)
 CRT_QUERY(void sift_crt_pg_set_latch(int procno), SetLatch(&ProcGlobal->allProcs[procno].procLatch);)
 CRT_READ(uint64 sift_crt_pg_attach_dsa(const void *p0))
 	const SiftCrtDsaAttachReq *r = p0;
 	dsa_area *a = sift_shm_dsa_attach(r->shared, r->tranche, r->local, r->cx, r->registered, r->create && !IsInParallelMode(), r->keep, r->ctx_name, r->test_name, r->leave, r->arg);
 	return (uint64) (uintptr_t) a;
-}
-CRT_QUERY(int sift_crt_pg_lock_count(const LockData *locks), return locks->nelements;)
-CRT_READ(Oid sift_crt_pg_lock_entry(const LockData *locks, int index, int *pid))
-	const LockInstanceData *lock = &locks->locks[index];
-	const LOCKTAG *tag = &lock->locktag;
-	*pid = lock->pid;
-	return tag->locktag_type == LOCKTAG_RELATION && tag->locktag_field1 == MyDatabaseId &&
-		(lock->holdMask & LOCKBIT_ON(ShareUpdateExclusiveLock)) ? tag->locktag_field2 : InvalidOid;
-}
-CRT_READ(void sift_crt_pg_lock_free(LockData *locks))
-	pfree(locks->locks);
-	pfree(locks);
-}
-CRT_READ(uint64 sift_crt_pg_rel_info(Oid oid, uint64 *p1))
-	Relation rel = RelationIdGetRelation(oid);
-	uint64 o[5] = {0};
-	if (!RelationIsValid(rel))
-		return 0;
-	o[0] = (uint8) rel->rd_rel->relkind;
-	o[1] = rel->rd_rel->relhassubclass;
-	o[2] = rel->rd_rel->relam;
-	o[3] = rel->rd_rel->relhasindex;
-	o[4] = (uint64) (uintptr_t) rel;
-	return (memcpy((void *) p1, o, sizeof(o)), (uint64) 1);
 }
 CRT_QUERY(uint64 sift_crt_pg_shm_wait(void), return (sift_shm_wait(), (uint64) 0);)
 CRT_QUERY(uint64 sift_crt_pg_shm_wait_done(void), return (sift_shm_wait_done(), (uint64) 0);)

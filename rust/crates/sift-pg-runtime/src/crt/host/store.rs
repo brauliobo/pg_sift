@@ -165,15 +165,29 @@ struct Deconstructed {
 }
 /// Takes apart the array `datum`, or with `array` the detoasted one behind it.
 fn deconstruct(array: Option<&mut ArrayType>, datum: u64, elemtype: u32) -> Result<Deconstructed, SiftError> {
-    let (mut values, mut nulls, mut n) = (ptr::null_mut(), ptr::null_mut(), 0i64);
-    let detoasted = i64::from(array.is_some());
+    let (mut values, mut nulls, mut n) = (ptr::null_mut(), ptr::null_mut(), 0 as c_int);
     let array = array.map_or(ptr::null_mut(), ptr::from_mut);
     // SAFETY: the array or the datum is one of `elemtype`, and the outputs are writable.
-    unsafe {
-        let kind = u64::from(elemtype);
-        pg::sift_crt_pg_deconstruct_array(array.cast(), datum, kind, detoasted, &mut values, &mut nulls, &mut n)?;
-    }
-    Ok(Deconstructed { values, nulls, len: n as c_int })
+    sift_pg_base::pg::guard(|| unsafe {
+        let arr = if !array.is_null() {
+            array
+        } else {
+            sift_pg_sys::pg::pg_detoast_datum(ptr::with_exposed_provenance_mut(datum as usize)).cast()
+        };
+        let (mut len, mut bv, mut al) = (0i16, false, 0 as core::ffi::c_char);
+        sift_pg_sys::pg::get_typlenbyvalalign(elemtype, &raw mut len, &raw mut bv, &raw mut al);
+        sift_pg_sys::pg::deconstruct_array(
+            arr,
+            elemtype,
+            c_int::from(len),
+            bv,
+            al,
+            &raw mut values,
+            &raw mut nulls,
+            &raw mut n,
+        );
+    })?;
+    Ok(Deconstructed { values: values.cast(), nulls, len: n })
 }
 /// The elements of the array `datum` that are not null.
 pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(

@@ -134,6 +134,8 @@ RUST_EMITTER_SPECS = (
      'WARNING', 'sift: "%s" has the tier policy of the database it was copied from: no part moves', '', '?'),
     ('rust/crates/sift-pg-f2-storage-maint/src/storage/tier/step_run.rs', 'is in a logical publication: its TTL does not run',
      'WARNING', 'sift: "%s" is in a logical publication: its TTL does not run', '', ''),
+    ('rust/crates/sift-pg-base/src/pg/owned.rs', 'sift: the cleanup of a memory context failed',
+     'WARNING', 'sift: the cleanup of a memory context failed', '%s', ''),
     ('rust/crates/sift-pg-f1/src/lane/write.rs', 'segments and its write buffer stays open',
      'WARNING', 'sift index "%s": it has %d segments and its write buffer stays open', '?', '?'),
     ('rust/crates/sift-pg-f1/src/store/space_relocation.rs', 'truncated {} to {nblks} pages',

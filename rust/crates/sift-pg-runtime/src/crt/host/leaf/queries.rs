@@ -3,7 +3,7 @@ use crate::crt::host::pg;
 use crate::csys::dsmreg_entry::sift_dsm_try_warm;
 use core::cell::Cell;
 use core::ffi::c_void;
-use core::{mem, ptr};
+use core::mem;
 
 pub(in crate::crt::host) unsafe extern "C" fn zero_init<T, const ALIGN: usize>(ptr: *mut c_void, _arg: *mut c_void) {
     // SAFETY: the new shared memory has room for a `T` after the first aligned address.
@@ -31,14 +31,10 @@ pub(crate) fn shm_ledger_get(attach: bool) -> Option<&'static CAdmitLedger> {
 }
 
 pub(crate) fn relid_relam(relid: u32) -> u32 {
-    let mut o = [0u64; 5];
-    unsafe {
-        if pg::sift_crt_pg_rel_info(relid, o.as_mut_ptr()) == 0 {
-            return 0;
-        }
-        let am = o[2] as u32;
-        let rel = ptr::with_exposed_provenance_mut::<u8>(o[4] as usize);
-        crate::crt::host::pg_syms::RelationClose(rel.cast());
-        am
-    }
+    let Some((_, _, am, _, rel)) = pg::sift_crt_pg_rel_info(relid) else {
+        return 0;
+    };
+    // SAFETY: `sift_crt_pg_rel_info` opened `rel` via `RelationIdGetRelation`.
+    unsafe { crate::crt::host::pg_syms::RelationClose(rel.as_ptr().cast()) };
+    am
 }

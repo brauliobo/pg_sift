@@ -1,6 +1,6 @@
 use crate::crt::host::leaf::{op_sql, q_sql};
+use crate::crt::host::sql_inspect;
 use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, pg_err};
-use crate::crt::host::{pg, sql_inspect};
 use crate::csys::sql_api::CApiRel;
 use crate::csys::sql_status::ST_NCOLS;
 use core::ffi::{c_int, c_void};
@@ -170,7 +170,12 @@ pub extern "C" fn sift_api_ratio(num: u64, den: u64) -> usize {
 pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            *out = pg::sift_crt_pg_conflicts(crate::ffi_ptr(tag), i64::from(mode))? != 0;
+            *out = sift_pg_base::pg::guard(|| {
+                let mut h: c_int = 0;
+                let conflicts = sift_pg_sys::pg::GetLockConflicts(tag.cast(), mode, &raw mut h);
+                sift_pg_sys::pg::pfree(conflicts.cast());
+                h > 0
+            })?;
             Ok(())
         })
     }

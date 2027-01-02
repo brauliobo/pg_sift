@@ -262,3 +262,38 @@ pub(crate) fn sift_crt_pg_pace_enter(relid: u32) -> Result<bool, SiftError> {
         eff > 0 && crate::maint::pace_crash::sift_f2_pace_fg_enter(eff, if rel_rate > 0 { relid } else { 0 })
     })?)
 }
+
+pub(crate) fn sift_crt_pg_prevent_write(what: &core::ffi::CStr) -> Result<(), SiftError> {
+    // SAFETY: `what` is a valid NUL-terminated command name.
+    Ok(guard(|| unsafe {
+        pg::PreventCommandIfReadOnly(what.as_ptr());
+        pg::PreventCommandDuringRecovery(what.as_ptr());
+    })?)
+}
+
+pub(crate) fn sift_crt_pg_rel_info(oid: u32) -> Option<(u8, bool, u32, bool, core::ptr::NonNull<pg::RelationData>)> {
+    // SAFETY: looks up relation in relcache; caller closes the returned relation.
+    unsafe {
+        let rel = core::ptr::NonNull::new(pg::RelationIdGetRelation(oid))?;
+        let r = &*(*rel.as_ptr()).rd_rel;
+        Some((r.relkind as u8, r.relhassubclass, r.relam, r.relhasindex, rel))
+    }
+}
+
+#[cfg(feature = "testing")]
+pub(crate) fn sift_crt_pg_postwal_fault() -> Result<(), SiftError> {
+    // SAFETY: reads backend GUC string when fault injection is enabled.
+    let fail = unsafe {
+        !sift_test_dsm_fail.is_null()
+            && sift_pg_base::cstr::cstr_bytes(sift_test_dsm_fail).windows(18).any(|w| w == b"manifest_drop_snap")
+    };
+    if fail {
+        return Err(crate::crt::host::pg_err(
+            pg::ERRCODE_INSUFFICIENT_RESOURCES as u32,
+            "sift test: the snapshot of the slot cannot be dropped (manifest_drop_snap)",
+            None,
+            None,
+        ));
+    }
+    Ok(())
+}

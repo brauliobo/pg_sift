@@ -1,6 +1,6 @@
 use crate::crt::dispatch::{sift_xact_callback, sift_xact_touch};
 use crate::crt::host::shm::sift_shm_host_my_procno;
-use crate::crt::host::{pg, shm_budget};
+use crate::crt::host::shm_budget;
 use crate::shm::lease::{sift_lease_invalidate, sift_lease_invalidate_db};
 use crate::shm::segments::{Segment, segment};
 use core::cell::{Cell, RefCell};
@@ -151,7 +151,7 @@ struct EpochHead {
 
 fn max_backends() -> usize {
     // SAFETY: a fixed server setting, read on the backend thread.
-    unsafe { pg::sift_crt_pg_max_backends() as usize }
+    unsafe { sift_pg_sys::pg::MaxBackends as usize }
 }
 
 fn epoch_readers(head: *mut EpochHead) -> *mut BackendReaders {

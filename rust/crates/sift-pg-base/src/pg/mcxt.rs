@@ -1,11 +1,6 @@
 use super::externs::{CurrentMemoryContext, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextReset};
 use super::{McxtOps, Pg, PgError, guard};
-use core::{
-    ffi::{CStr, c_void},
-    marker::PhantomData,
-    mem::ManuallyDrop,
-    ptr::NonNull,
-};
+use core::{ffi::CStr, marker::PhantomData, mem::ManuallyDrop, ptr::NonNull};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_sys::pg::{
@@ -242,7 +237,7 @@ pub fn pg_alloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
 unsafe extern "C" {
     fn sift_leaf_own(
         cx: *mut HostMemCtx,
-        ptr: *mut c_void,
+        ptr: *mut u8,
         drop: crate::callback::HostCallback,
         out: *mut *mut sift_abi::handles::SiftRsOwned,
         err: *mut SiftErrBuf,
@@ -250,14 +245,14 @@ unsafe extern "C" {
 }
 pub unsafe fn register_owned_wrap(
     cx: *mut HostMemCtx,
-    wrap: *mut c_void,
+    wrap: *mut u8,
     drop_fn: crate::callback::HostCallback,
 ) -> Result<*mut sift_abi::handles::SiftRsOwned, SiftError> {
     unsafe {
         let mut owned = core::ptr::null_mut();
         let result = crate::host_result!(sift_leaf_own(cx, wrap, drop_fn, &mut owned));
         if let Err(error) = result {
-            drop_fn(wrap);
+            drop_fn(wrap.cast());
             return Err(error);
         }
         Ok(owned)
@@ -268,8 +263,10 @@ pub unsafe fn pg_own_box<T>(
     cx: *mut HostMemCtx,
     val: T,
 ) -> Result<(*mut T, *mut sift_abi::handles::SiftRsOwned), SiftError> {
-    let cx = if cx.is_null() { unsafe { mcxt_current() } } else { cx };
     let raw = Box::into_raw(Box::new(val));
-    let slot = unsafe { register_owned_wrap(cx, raw.cast(), super::owned::drop_in_context::<T, true>) }?;
+    let slot = unsafe {
+        let cx = if cx.is_null() { mcxt_current() } else { cx };
+        register_owned_wrap(cx, raw.cast(), super::owned::drop_in_context::<T, true>)
+    }?;
     Ok((raw, slot))
 }

@@ -208,7 +208,6 @@ postgres/rt/text_host.c	allocate*3	sift_bm25_alloc
 postgres/rt/text_host.c	loop	bm25_raise
 postgres/rt/err.c	allocate	sift_host_realloc
 postgres/rt/err.c	allocate*2	sift_host_alloc
-postgres/rt/reset.c	allocate	sift_rs_own
 postgres/rt/hooks.c	loop	adjust_indexes sift_entry_pg_catalog sift_entry_pg_quarantine_worker
 postgres/rt/hooks.c	loop*3 read	sift_vis_host_heap_filter_page
 postgres/rt/hooks.c	read	sift_vis_host_read_vm_buf sift_vis_host_stream_next_buf

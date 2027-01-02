@@ -610,15 +610,14 @@ pub(crate) fn sift_r3_host_register_syscache_cb(cacheid: i32) {
 }
 /// Whether a table has nothing of ours; `out_valid` is false when the catalog does not know it.
 pub(crate) fn sift_r3_host_rel_is_plain_slow(relid: u32, out_valid: &mut bool) -> bool {
-    let mut o = [0u64; 5];
-    // SAFETY: the record is writable; the relation it names stays open until `RelationClose`.
+    let Some((kind, has_subclass, relam, has_index, rel)) = pg::sift_crt_pg_rel_info(relid) else {
+        *out_valid = false;
+        return false;
+    };
+    *out_valid = true;
+    // SAFETY: the relation stays open until `RelationClose`.
     unsafe {
-        *out_valid = pg::sift_crt_pg_rel_info(relid, o.as_mut_ptr()) != 0;
-        if !*out_valid {
-            return false;
-        }
-        let (kind, has_subclass, relam, has_index) = (o[0] as u8, o[1] != 0, o[2] as u32, o[3] != 0);
-        let rel = ptr::with_exposed_provenance_mut::<c_void>(o[4] as usize);
+        let rel = rel.as_ptr().cast::<u8>();
         let cat = &*sift_catalog();
         let mut plain = matches!(kind, b'r' | b'm') && !has_subclass && relam != cat.tbl_am;
         if plain && has_index {

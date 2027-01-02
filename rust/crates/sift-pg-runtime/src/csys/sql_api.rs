@@ -250,8 +250,7 @@ pub(crate) fn sift_rs_maintain_f2(relid: u32, what: &CStr, force: bool) -> Resul
 }
 /// Fails in a transaction that cannot write.
 pub(crate) fn prevent_write(what: &CStr) -> Result<(), SiftError> {
-    // SAFETY: the text ends with a zero byte.
-    unsafe { pg::sift_crt_pg_prevent_write(crate::ffi_ptr(what.as_ptr())) }
+    pg::sift_crt_pg_prevent_write(what)
 }
 /// The pace of a job that a user waits for. It ends when this is dropped.
 struct ForegroundPace;

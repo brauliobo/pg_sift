@@ -200,13 +200,21 @@ pub(crate) fn sql_collect_cands(relid: Option<u32>) -> Result<Vec<CStatusCandida
             let mut heap = oid;
             let mut valid = true;
             if rk == b'i' {
-                let (mut ia_u1, mut ia_u2) = (0u64, 0u64);
-                let ia_ret = pg::sift_crt_pg_index_info(u64::from(oid), &mut ia_u1, &mut ia_u2)?;
-                if ia_ret == 0 {
+                let info = sift_pg_base::pg::guard(|| {
+                    let t =
+                        sift_pg_sys::pg::SearchSysCache1(sift_pg_sys::pg::SysCacheIdentifier::INDEXRELID, oid as usize);
+                    (!t.is_null()).then(|| {
+                        let ix = &*sift_pg_sys::pg::GETSTRUCT::<sift_pg_sys::pg::FormData_pg_index>(t);
+                        let out = (ix.indrelid, ix.indisvalid && ix.indisready);
+                        sift_pg_sys::pg::ReleaseSysCache(t);
+                        out
+                    })
+                })?;
+                let Some((h, v)) = info else {
                     return Ok(());
-                }
-                heap = ia_u1 as u32;
-                valid = ia_u2 != 0;
+                };
+                heap = h;
+                valid = v;
             }
             cands.push(CStatusCandidate { relid: oid, heap, am: api_am, valid, building: false });
             Ok(())
@@ -218,7 +226,7 @@ pub(crate) fn sql_active_idxs() -> Result<Vec<u32>, SiftError> {
     // SAFETY: it reads the status of the backends and their locks.
     unsafe {
         let (mut oids, mut reindex) = (Vec::new(), Vec::new());
-        let nbe = pg::sift_crt_pg_backend_count()?;
+        let nbe = sift_pg_sys::pg::pgstat_fetch_stat_numbackends();
         for idx in 1..=(nbe as i64) {
             let (mut ba_u0, mut ba_u1, mut ba_u2, mut ba_u3, mut ba_i2) = (0u64, 0u64, 0u64, 0u64, 0i64);
             pg::sift_crt_pg_backend_status(idx, &mut ba_u0, &mut ba_u1, &mut ba_u2, &mut ba_u3, &mut ba_i2)?;
@@ -234,15 +242,26 @@ pub(crate) fn sql_active_idxs() -> Result<Vec<u32>, SiftError> {
             }
         }
         if !reindex.is_empty() {
-            let ld = pg::sift_crt_pg_lock_status()?;
-            for idx in 0..pg::sift_crt_pg_lock_count(ld.cast()) {
-                let mut pid = 0;
-                let oid = pg::sift_crt_pg_lock_entry(ld.cast(), idx, &mut pid);
-                if oid != 0 && reindex.contains(&pid) {
-                    oids.push(oid);
+            let ld = sift_pg_base::pg::guard(|| sift_pg_sys::pg::GetLockStatusData())?;
+            let l = sift_pg_base::sys::pg_layout();
+            let excl_bit = 1u32 << sift_pg_sys::pg::ShareUpdateExclusiveLock;
+            let base = (*ld).locks.cast::<u8>();
+            for idx in 0..((*ld).nelements.max(0) as usize) {
+                let inst = base.byte_add(idx * l.size_lockinstancedata);
+                let tag = &*inst.byte_add(l.lockinst_tag).cast::<sift_pg_sys::pg::LOCKTAG>();
+                let hold_mask = inst.byte_add(l.lockinst_holdmask).cast::<u32>().read();
+                let pid = inst.byte_add(l.lockinst_pid).cast::<i32>().read();
+                if i32::from(tag.locktag_type) == sift_pg_sys::pg::LOCKTAG_RELATION
+                    && tag.locktag_field1 == MyDatabaseId
+                    && (hold_mask & excl_bit) != 0
+                    && tag.locktag_field2 != 0
+                    && reindex.contains(&pid)
+                {
+                    oids.push(tag.locktag_field2);
                 }
             }
-            pg::sift_crt_pg_lock_free(ld.cast());
+            sift_pg_sys::pg::pfree((*ld).locks.cast());
+            sift_pg_sys::pg::pfree(ld.cast());
         }
         Ok(oids)
     }

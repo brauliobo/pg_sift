@@ -1,4 +1,3 @@
-use core::ffi::c_void;
 use core::marker::PhantomData;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
@@ -7,10 +6,14 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use super::caught::{PgError, fail_with_kept_panic};
 
 unsafe extern "C-unwind" {
-    fn sift_guard(body: unsafe extern "C-unwind" fn(*mut u8), arg: *mut u8, err: *mut SiftErrBuf) -> SiftStatus;
+    pub(super) fn sift_guard(
+        body: unsafe extern "C-unwind" fn(*mut u8),
+        arg: *mut u8,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     /// Null before this process becomes a backend and after it has left shared memory. Only its main thread writes it.
     #[link_name = "MyProc"]
-    safe static BACKEND: AtomicPtr<c_void>;
+    safe static BACKEND: AtomicPtr<u8>;
 }
 
 static LIBRARY_STARTS: AtomicBool = AtomicBool::new(false);

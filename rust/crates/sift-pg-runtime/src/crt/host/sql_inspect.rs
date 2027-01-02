@@ -141,7 +141,10 @@ pub unsafe extern "C" fn sift_try_index_open_nowait(
 }
 pub unsafe extern "C" fn sift_require_writable(fn_name: *const c_char) {
     unsafe {
-        pg_global::result(|| pg::sift_crt_pg_prevent_write(crate::ffi_ptr(fn_name)));
+        pg_global::result(|| {
+            let name = opt_cstr(fn_name).unwrap_or(c"");
+            pg::sift_crt_pg_prevent_write(name)
+        });
     }
 }
 pub unsafe extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
@@ -195,19 +198,29 @@ pub unsafe extern "C" fn sift_refuse_partitioned_index(partitioned: bool, name: 
 }
 /// Refuses a relation that is not the one a function of ours wants.
 pub(crate) fn inspect_expect_inner(relid: u32, want: Option<&CStr>, use_fn: Option<&CStr>) -> Result<(), SiftError> {
-    let (mut name, mut kind, mut first, mut second) = (ptr::null_mut(), ptr::null_mut(), u64::from(relid), 0u64);
     let want_s = want.and_then(|s| s.to_str().ok());
     let use_s = use_fn.and_then(|s| s.to_str().ok());
-    // SAFETY: the outputs are writable, and the texts live through the check.
+    // SAFETY: the syscache lookup and check run on the backend thread under a guard.
     unsafe {
-        let found = pg::sift_crt_pg_inspect_target(relid.into(), &mut name, &mut kind, &mut first, &mut second)?;
-        if found == 0 {
+        let info = sift_pg_base::pg::guard(|| {
+            let tup = sift_pg_sys::pg::SearchSysCache1(sift_pg_sys::pg::SysCacheIdentifier::RELOID, relid as usize);
+            (!tup.is_null()).then(|| {
+                let f = &*sift_pg_sys::pg::GETSTRUCT::<sift_pg_sys::pg::FormData_pg_class>(tup);
+                let name = sift_pg_sys::pg::pstrdup(f.relname.data.as_ptr());
+                let kind = if f.relam != 0 { sift_pg_sys::pg::get_am_name(f.relam) } else { ptr::null_mut() };
+                let is_idx = f.relkind == sift_pg_sys::pg::RELKIND_INDEX as c_char;
+                let is_part = f.relkind == sift_pg_sys::pg::RELKIND_PARTITIONED_INDEX as c_char;
+                sift_pg_sys::pg::ReleaseSysCache(tup);
+                (name, kind, is_idx, is_part)
+            })
+        })?;
+        let Some((name, kind, is_idx, is_part)) = info else {
             return Ok(());
-        }
+        };
         let name_s = cstr_or_empty(name.cast());
         let am_s = (!kind.is_null()).then(|| cstr_or_empty(kind.cast()));
         sift_pg_base::pg::pg_try(|eb| {
-            let st = sift_rs_r3_inspect_expect_check(name_s, am_s, first != 0, second != 0, want_s, use_s, eb);
+            let st = sift_rs_r3_inspect_expect_check(name_s, am_s, is_idx, is_part, want_s, use_s, eb);
             if st != SiftStatus::Ok {
                 eb.status = SiftStatus::ErrHostPropagate as u32;
                 eb.arg0 = ERRCODE_WRONG_OBJECT_TYPE;
@@ -226,19 +239,29 @@ pub(crate) fn sift_crt_may_inspect_sql(oid: u32, outer: bool) -> Result<bool, Si
     may_inspect_as_inner(uid, oid)
 }
 pub(crate) fn sift_crt_require_owner(oid: u32) -> Result<(), SiftError> {
-    let user = sift_pg_sys::pg::GetOuterUserId();
-    if oid == 0 {
-        if pg::sift_crt_pg_superuser(u64::from(user))? == 0 {
-            return Err(pg_err(
-                ERRCODE_INSUFFICIENT_PRIVILEGE,
-                "must be superuser to change the definition of a table that does not exist",
-                None,
-                None,
-            ));
+    unsafe {
+        let user = sift_pg_sys::pg::GetOuterUserId();
+        if oid == 0 {
+            if !sift_pg_base::pg::guard(|| sift_pg_sys::pg::superuser_arg(user))? {
+                return Err(pg_err(
+                    ERRCODE_INSUFFICIENT_PRIVILEGE,
+                    "must be superuser to change the definition of a table that does not exist",
+                    None,
+                    None,
+                ));
+            }
+            return Ok(());
         }
-        return Ok(());
+        require_rel_acl(
+            oid,
+            |rel| {
+                Ok(sift_pg_base::pg::guard(|| {
+                    sift_pg_sys::pg::object_ownercheck(sift_pg_sys::pg::RelationRelationId, rel as u32, user)
+                })?)
+            },
+            pg::sift_crt_pg_not_owner,
+        )
     }
-    require_rel_acl(oid, |rel| Ok(pg::sift_crt_pg_is_owner(u64::from(user), rel)? != 0), pg::sift_crt_pg_not_owner)
 }
 fn require_rel_acl(
     oid: u32,

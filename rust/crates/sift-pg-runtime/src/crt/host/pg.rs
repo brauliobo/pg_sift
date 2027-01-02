@@ -9,16 +9,12 @@ use sift_abi::handles::{
     TBMPrivateIterator,
 };
 use sift_pg_sys::pg::{
-    ArrayType, BackgroundWorker, BufferAccessStrategyData, BufferUsage, BulkWriteState, LOCKTAG, LockData,
-    PGIOAlignedBlock, ParallelContext, PlanState, Query, ReturnSetInfo, TIDBitmap, TableScanDescData, WalUsage,
-    XLogReaderState,
+    ArrayType, BackgroundWorker, BufferAccessStrategyData, BufferUsage, BulkWriteState, PGIOAlignedBlock,
+    ParallelContext, PlanState, Query, ReturnSetInfo, TIDBitmap, TableScanDescData, WalUsage, XLogReaderState,
 };
 sift_pg_base::pg_extern! {
     pub(super) fn sift_crt_pg_ctype_c(collid: u32) -> bool;
     pub(super) fn sift_crt_pg_deterministic(collid: u32) -> bool;
-    pub(super) fn sift_crt_pg_lock_count(locks: *const LockData) -> i32;
-    pub(super) fn sift_crt_pg_lock_entry(locks: *const LockData, index: i32, pid: *mut i32) -> u32;
-    pub(super) fn sift_crt_pg_lock_free(locks: *mut LockData);
     pub(super) fn sift_crt_pg_set_latch(procno: i32);
     pub(super) fn sift_crt_pg_backoff(tries: i32);
     pub(super) fn sift_crt_pg_worker_type() -> *const c_char;
@@ -144,7 +140,6 @@ pg_actions! {
     sift_crt_pg_worker_ok(index: *mut sift_abi::HostRel, job: i32, start: i64);
     sift_crt_pg_update_reads(p0: *mut sift_abi::HostRel, p1: *mut u8, p2: *mut SiftMetaReads, i0: i64);
     sift_crt_pg_check_derived(p0: *mut SiftCheck, u0: u64);
-    sift_crt_pg_prevent_write(p0: *mut core::ffi::c_char);
     sift_crt_pg_json_swap(p0: *mut Query);
     sift_crt_pg_tbm_end(p0: *mut TBMPrivateIterator);
     sift_crt_pg_filter_build(p0: *mut core::ffi::c_char);
@@ -165,7 +160,6 @@ pg_actions! {
     sift_crt_pg_derived_status(p0: *mut StatusRow, p1: *mut sift_abi::HostRel, p2: *mut sift_abi::HostRel, p3: *mut sift_abi::HostRel);
     sift_crt_pg_scan_end(p0: *mut TableScanDescData);
     sift_crt_pg_backend_status(i1: i64, out_u0: *mut u64, out_u1: *mut u64, out_u2: *mut u64, out_u3: *mut u64, out_i2: *mut i64);
-    sift_crt_pg_deconstruct_array(p0: *mut ArrayType, u0: u64, u1: u64, i1: i64, out_p0: *mut *mut u64, out_p1: *mut *mut bool, out_i1: *mut i64);
     sift_crt_pg_apply_batch(p0: *mut u8, p1: *mut u8, p2: *mut SiftCombHdr, u0: u64);
 }
 pg_ret_actions! { safe;
@@ -175,10 +169,6 @@ pg_ret_actions! { safe;
     sift_crt_pg_lower_ascii(u0: u64);
     sift_crt_pg_check_maintain(u0: u64, u1: u64);
     sift_crt_pg_may_inspect(u0: u64, u1: u64);
-    sift_crt_pg_acl_mask(u0: u64, u1: u64);
-    sift_crt_pg_try_lock_oid(u0: u64, i1: i64);
-    sift_crt_pg_superuser(u0: u64);
-    sift_crt_pg_is_owner(u0: u64, u1: u64);
     sift_crt_pg_exit_parallel();
     sift_crt_pg_enter_parallel();
     sift_crt_pg_backend_count();
@@ -222,8 +212,6 @@ pg_ret_actions! {
     sift_crt_pg_unapplied(p0: *mut sift_abi::HostRel, u0: u64);
     sift_crt_pg_backlog(p0: *mut SiftApiRel);
     sift_crt_pg_scan_next(p0: *mut TableScanDescData, p1: *mut u8);
-    sift_crt_pg_index_info(u0: u64, out_u1: *mut u64, out_u2: *mut u64);
-    sift_crt_pg_conflicts(p0: *mut LOCKTAG, i1: i64);
     sift_crt_pg_qual_array(p0: *mut PgNode, p1: *mut sift_abi::PgNode, p2: *mut sift_abi::PgNode);
 }
 pg_ptr_actions! { safe;
@@ -288,9 +276,7 @@ pg_queries! {
     sift_crt_pg_barrier(p0: *const SiftParBarrier, p1: *const u8);
     sift_crt_pg_worker_context(p0: *const core::ffi::c_char);
     sift_crt_pg_spin_init(p0: *const u8);
-    sift_crt_pg_max_backends();
     sift_crt_pg_release_view(index: *mut sift_abi::HostRel, snap: *mut SiftDirSnapshot);
-    sift_crt_pg_rel_info(oid: u32, fields: *mut u64);
     sift_crt_pg_opfamily(schema: *const SiftStoreSchema, att: i16);
 }
 pg_ptr_queries! { safe;
