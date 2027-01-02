@@ -42,7 +42,7 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::{
     PgMcxtGuard,
     mcxt::{host_mcxt_delete, mcxt_create_small_here},
-    mem::alloc_typed,
+    mem::alloc_typed_in,
 };
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftColValue};
 use sift_pg_table::col::api::SiftColSchema;
@@ -477,11 +477,12 @@ pub unsafe extern "C" fn sift_preagg_stored_implied_preds(
 pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
     dp: &CSiftPreaggDictPred,
     dict: &sift_pg_agg_exec::CSiftGranuleDict,
+    owner: &sift_abi::HostMemCtx,
 ) -> Result<CSiftPreaggDictMask, SiftError> {
     unsafe {
         let n = dict.n;
         let nw = n.div_ceil(64) as usize;
-        let bits = if nw == 0 { ptr::null_mut() } else { alloc_typed::<u64>(nw, true)? };
+        let bits = if nw == 0 { ptr::null_mut() } else { alloc_typed_in::<u64>(owner.as_ptr(), nw, true)? };
         let sc = mcxt_create_small_here(c"sift_preagg_dpred")?;
         let result = (|| {
             let _guard = PgMcxtGuard::switch(sc);

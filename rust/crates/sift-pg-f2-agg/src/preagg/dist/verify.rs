@@ -17,6 +17,7 @@ use sift_pg_agg_plan::plan::star::push::star_push;
 use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::abi::consts::SSP_EXACT;
 use sift_pg_base::c::sift_host_limit_get;
+use sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx;
 use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_f2_storage::consts::SIFT_POINT_MAX_VALUES;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -218,7 +219,8 @@ unsafe fn elem_cell_vq_passes(
                 let mask = &mut *ebr.dpred_masks.add(k);
                 let dict_ptr = &raw const (dicts[du]).d;
                 if mask.dict != dict_ptr {
-                    *mask = sift_agg_preagg_dpred_eval_mask(&vqr.dpred[k], &*dict_ptr)?;
+                    let owner = &*sift_r3_host_mcxt_chunk_ctx(ebr.dpred_masks.cast());
+                    *mask = sift_agg_preagg_dpred_eval_mask(&vqr.dpred[k], &*dict_ptr, owner)?;
                 }
                 if ((gr.dim_null_mask >> du) & 1) != 0 {
                     if !mask.null_pass {
