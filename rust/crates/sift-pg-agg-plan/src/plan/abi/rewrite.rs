@@ -11,7 +11,7 @@ pub use crate::abi::consts::{
     SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JVIRT_SPAN,
     SIFT_AGG_JVIRT_VATT, SIFT_AGG_SCALE_DATUM, SIFT_AGG_SCORE_ATTNO,
 };
-use crate::pg::{NodeOpt, opt_abi, planner_node};
+use crate::pg::{NodeOpt, opt_abi};
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
 pub use crate::plan::consts::F_COUNT_ANY;
 pub use crate::plan::consts::PG_CATALOG_NAMESPACE;

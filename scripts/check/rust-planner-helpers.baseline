@@ -1,10 +1,10 @@
 # rust planner conversions baseline v1
-borrow_node	272
-node_ptr	1467
+borrow_node	265
+node_ptr	1456
 p2u	141
 planner_ints	63
 planner_list	497
-planner_node	2288
+planner_node	2286
 planner_oids	57
 planner_operator	87
 required_node	528

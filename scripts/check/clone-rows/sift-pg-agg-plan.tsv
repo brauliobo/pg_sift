@@ -148,6 +148,7 @@
 9	fn	dir_to_u32
 9	fn	dist_notnull_elem_inner
 4	fn	dlen
+4	fn	drop_restated
 6	fn	equivalence_class
 4	fn	evaluate
 9	fn	execute
@@ -270,14 +271,14 @@
 3	fn	set_reference_names
 3	fn	set_u_slice
 13	fn	sift_agg_bq_open_uncast
-5	fn	sift_agg_cte_lineage_rewrite
+4	fn	sift_agg_cte_lineage_rewrite
 5	fn	sift_agg_distinct_key_presence
 7	fn	sift_agg_fuse_plan_may_raise
 12	fn	sift_agg_fuse_session_dependent
 3	fn	sift_agg_genkeys_hash
 5	fn	sift_agg_group_next
 12	fn	sift_agg_guarded_qual
-5	fn	sift_agg_having_filter_push
+4	fn	sift_agg_having_filter_push
 5	fn	sift_agg_invert_parents
 10	fn	sift_agg_join_paths
 13	fn	sift_agg_make_path
