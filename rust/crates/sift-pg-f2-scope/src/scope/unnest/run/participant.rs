@@ -99,9 +99,9 @@ unsafe extern "C" fn begin<const FORMAT1: bool>(
     // SAFETY: PostgreSQL passes the live relations, keys, snapshot and run of this scan.
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
-            let cx = u_pg_mcxt_create_rs(mcxt_current(), c"sift unnest parallel scan")?;
+            let cx = u_pg_mcxt_create_rs(mcxt_current().as_ref(), c"sift unnest parallel scan")?;
             let _in_scan = PgMcxtGuard::switch(cx);
-            let unit_cx = u_pg_mcxt_create_rs(cx, c"sift unnest parallel unit")?;
+            let unit_cx = u_pg_mcxt_create_rs(cx.as_ref(), c"sift unnest parallel unit")?;
             let (u, view) = (FromZeros::new_zeroed(), ptr::null());
             let offers = Rc::new(GranuleOffers {
                 run: Cell::new(ptr::null_mut()),

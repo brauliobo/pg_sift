@@ -20,12 +20,9 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
-unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_void) -> bool {
+fn spine_supported(dim: Option<&PgList>, nout: c_int, keys_out: &mut *mut c_void) -> bool {
     unsafe {
-        let (keys, ops) = (
-            sift_r3_pg_list_nth(dim.cast::<PgList>().as_ref(), 1).as_ptr(),
-            sift_r3_pg_list_nth(dim.cast::<PgList>().as_ref(), 3).as_ptr(),
-        );
+        let (keys, ops) = (sift_r3_pg_list_nth(dim, 1).as_ptr(), sift_r3_pg_list_nth(dim, 3).as_ptr());
         *keys_out = keys;
         if !sift_r3_pg_list_nth(ops.cast::<PgList>().as_ref(), 3).as_ptr().is_null() {
             return false;
@@ -70,7 +67,7 @@ pub(crate) fn ts_can_add_inner(
         if natts > (MAX_KEYS + MAX_AGGS) as i32 || t_pg_node_natts(&*cand.cast(), None) != natts {
             return Ok(());
         }
-        let pcx = u_pg_mcxt_create_rs(cx, c"sift two stream probe")?;
+        let pcx = u_pg_mcxt_create_rs(cx.as_ref(), c"sift two stream probe")?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
         let res = (|| -> Result<bool, SiftError> {
             let mut plan = StreamPlan::new(ptr::null(), natts as usize, false);
@@ -145,10 +142,12 @@ pub(crate) fn ts_cov_inner(
         let mut ad = ptr::null_mut();
         let natts = t_pg_node_natts(&*a0.cast(), Some(&mut ad));
         let mut spine_keys = ptr::null_mut();
-        if natts > (MAX_KEYS + MAX_AGGS) as i32 || (!dim.is_null() && !spine_supported(dim, natts, &mut spine_keys)) {
+        if natts > (MAX_KEYS + MAX_AGGS) as i32
+            || (!dim.is_null() && !spine_supported(dim.cast::<PgList>().as_ref(), natts, &mut spine_keys))
+        {
             return Ok(());
         }
-        let pcx = u_pg_mcxt_create_rs(cx, c"sift two streaming")?;
+        let pcx = u_pg_mcxt_create_rs(cx.as_ref(), c"sift two streaming")?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
         let mut plan = StreamPlan::new(spec.cast(), natts as usize, !cov.is_null());
         plan.arms = vec![StreamArm::default(); n as usize];

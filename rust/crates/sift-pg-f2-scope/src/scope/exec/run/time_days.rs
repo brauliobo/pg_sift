@@ -387,11 +387,6 @@ where
     }
 }
 
-#[inline]
-fn cube_leaf(c: &SiftScopeCubeAccC, m: usize) -> Option<&crate::shared::SiftScopeLeafAggC> {
-    unsafe { crate::guard::opt_slice(c.leaf, usize::from(c.shape.nmeas)).get(m) }
-}
-
 pub fn dist_check(
     sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
@@ -436,7 +431,9 @@ pub fn dist_check(
         }
         if sp.by_member {
             if a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL {
-                let Some(lf) = cube_leaf(c, m as usize).filter(|lf| (lf.zflags & SIFT_SLA_SKIP) == 0) else {
+                let Some(lf) = crate::f2::scope::exec::map_each::cube_leaf_at(c, m as usize)
+                    .filter(|lf| (lf.zflags & SIFT_SLA_SKIP) == 0)
+                else {
                     return Ok(false);
                 };
                 *val_out = u64::from(c.row_count > lf.nnull);
@@ -452,7 +449,9 @@ pub fn dist_check(
             *val_out = u64::from(scube_distinct(c, 0));
             return Ok(true);
         }
-        let Some(lf) = cube_leaf(c, m as usize).filter(|lf| (lf.zflags & SIFT_SLA_SKIP) == 0) else {
+        let Some(lf) =
+            crate::f2::scope::exec::map_each::cube_leaf_at(c, m as usize).filter(|lf| (lf.zflags & SIFT_SLA_SKIP) == 0)
+        else {
             return Ok(false);
         };
         if c.shape.ndsets >= 2 && m == dset1_meas {
@@ -504,7 +503,9 @@ pub fn dist_check(
                     c.shape,
                     &mut ec,
                 )? {
-                    let Some(lf) = cube_leaf(&ec, m as usize).filter(|lf| (lf.zflags & SIFT_SLA_SKIP) == 0) else {
+                    let Some(lf) = crate::f2::scope::exec::map_each::cube_leaf_at(&ec, m as usize)
+                        .filter(|lf| (lf.zflags & SIFT_SLA_SKIP) == 0)
+                    else {
                         scube_free(&mut ec);
                         return Ok(false);
                     };
@@ -535,7 +536,9 @@ pub fn dist_check(
                     for k in 0..nb {
                         let mut hit = false;
                         if has[k] {
-                            match cube_leaf(&cubes[k], m as usize).filter(|lf| (lf.zflags & SIFT_SLA_SKIP) == 0) {
+                            match crate::f2::scope::exec::map_each::cube_leaf_at(&cubes[k], m as usize)
+                                .filter(|lf| (lf.zflags & SIFT_SLA_SKIP) == 0)
+                            {
                                 None => ok = false,
                                 Some(lf) if cubes[k].row_count > lf.nnull => {
                                     cnt += 1;

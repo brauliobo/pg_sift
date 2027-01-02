@@ -40,7 +40,7 @@ impl DistMemberIds<'_> {
 }
 crate::scope::leaf::pg_safe_fns! {
 pub(crate) fn cube_leaf_at(c: &SiftScopeCubeAccC, att: usize) -> Option<&SiftScopeLeafAggC> {
-    if att >= usize::from(c.shape.nmeas) || c.leaf.is_null() { None } else { Some({ &*c.leaf.add(att) }) }
+    crate::guard::opt_slice(c.leaf, usize::from(c.shape.nmeas)).get(att)
 }
 }
 pub(crate) struct DimRecSlices<'a> {
@@ -784,10 +784,7 @@ pub fn sift_rs_scope_map_each_emit(
         let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
         for &slot in &info.map_slots[..nmap] {
             let att = usize::from(slot);
-            let bad = att >= usize::from(c.shape.nmeas) || c.leaf.is_null() || {
-                ((*c.leaf.add(att)).zflags & SIFT_SLA_SKIP) != 0
-            };
-            if bad {
+            if cube_leaf_at(c, att).is_none_or(|lf| (lf.zflags & SIFT_SLA_SKIP) != 0) {
                 *inexact = true;
                 return Ok(());
             }
@@ -828,7 +825,9 @@ pub fn sift_rs_scope_map_each_emit(
             let mut dst_view = leaf_to_merge_view(&syn_leaf);
             for (s, &sg) in slot_grp.iter().enumerate().take(nmap) {
                 let attno = usize::from(info.map_slots[s]);
-                let src_leaf = &*c.leaf.add(attno);
+                let Some(src_leaf) = cube_leaf_at(c, attno) else {
+                    continue;
+                };
                 if sg != g as i32 || c.row_count <= src_leaf.nnull {
                     continue;
                 }

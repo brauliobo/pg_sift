@@ -466,7 +466,7 @@ pub fn emit_map_each_group(
 ) -> Result<bool, SiftError> {
             if sp.nbin_bands > 0 {
             let leaf_idx = if ngroups != sp.nmap_active { 0 } else { use_attno as usize };
-            let l = &opt_slice(use_c.leaf, leaf_idx + 1)[leaf_idx];
+            let l = crate::f2::scope::exec::map_each::cube_leaf_at(use_c, leaf_idx).unwrap();
             if (l.zflags & SIFT_SLA_BINS) == 0 {
                 *inexact = true;
                 return Ok(false);
@@ -614,7 +614,10 @@ pub fn emit_row(
                 state_tail(st_ref).inexact = true;
                 return Ok(());
             }
-            let l = &opt_slice(c.leaf, usize::from(c.shape.nmeas))[sp.bin_band_meas as usize];
+            let Some(l) = crate::f2::scope::exec::map_each::cube_leaf_at(c, sp.bin_band_meas as usize) else {
+                state_tail(st_ref).inexact = true;
+                return Ok(());
+            };
             if (l.zflags & SIFT_SLA_SKIP) != 0 || ((l.zflags & SIFT_SLA_BINS) == 0 && l.nnull < c.row_count) {
                 state_tail(st_ref).inexact = true;
                 return Ok(());

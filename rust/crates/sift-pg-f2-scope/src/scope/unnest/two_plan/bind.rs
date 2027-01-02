@@ -151,8 +151,9 @@ fn same_dim_keys(a: &CSiftStarDim, b: &CSiftStarDim) -> bool {
                         return false;
                     }
                     if l > 0 {
-                        let sa = opt_slice(a.arena.cast::<u8>().byte_add(a_col[i] as usize), l as usize);
-                        let sb = opt_slice(b.arena.cast::<u8>().byte_add(b_col[i] as usize), l as usize);
+                        let (ao, bo) = (a_col[i] as usize, b_col[i] as usize);
+                        let sa = &opt_slice(a.arena.cast::<u8>(), ao + l as usize)[ao..];
+                        let sb = &opt_slice(b.arena.cast::<u8>(), bo + l as usize)[bo..];
                         if sa != sb {
                             return false;
                         }

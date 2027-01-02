@@ -421,9 +421,8 @@ pub fn collect_active_fks(
                 let rsz = scope_rec_size(&cube.shape, nk);
                 for i in 0..(sdr.ngroups as usize) {
                     check_interrupts_rs()?;
-                    let rec = sdr.groups.cast::<u8>().byte_add(i * rsz);
-                    let cnt = core::ptr::read_unaligned(rec.byte_add((nk as usize) * size_of::<i64>()).cast::<u64>());
-                    let kval = rec.byte_add((slot as usize) * size_of::<i64>()).cast::<i64>().read_unaligned();
+                    let rv = crate::f2::scope::exec::map_each::dim_rec_at(sdr, &cube.shape, nk, rsz, i as u32);
+                    let (cnt, kval) = (rv.cnt, rv.keys[slot as usize]);
                     if cnt == 0 || kval == SIFT_SCOPE_DIM_NULL {
                         continue;
                     }
@@ -530,7 +529,7 @@ pub fn scope_agg_datum(a: &CSiftAggCall, c: &SiftScopeCubeAccC) -> Result<(Datum
             return Ok((c.row_count as Datum, false));
         }
         let att = a.arg.attno as usize;
-        let l = &opt_slice(c.leaf, att + 1)[att];
+        let l = crate::f2::scope::exec::map_each::cube_leaf_at(c, att).unwrap();
         let nn = c.row_count.saturating_sub(l.nnull);
         if a.fclause > 0 {
             let mask = (a.fclause - 1) as u32;
@@ -591,7 +590,7 @@ pub fn scope_col_check(
         }
         if a.kind != SAGG_COUNT_STAR {
             let att = a.arg.attno as usize;
-            let l = &opt_slice(c.leaf, att + 1)[att];
+            let l = crate::f2::scope::exec::map_each::cube_leaf_at(c, att).unwrap();
             if (l.zflags & SIFT_SLA_SKIP) != 0 {
                 return Ok(false);
             }

@@ -28,10 +28,11 @@ pub fn status_from_err(err: *const SiftErrBuf) -> SiftStatus {
     SiftStatus::ErrOom
 }
 #[inline]
-pub(crate) unsafe fn u_pg_mcxt_create_rs(
-    parent: *mut sift_abi::HostMemCtx,
+pub(crate) fn u_pg_mcxt_create_rs(
+    parent: Option<&sift_abi::HostMemCtx>,
     name: &'static core::ffi::CStr,
 ) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
+    let parent = parent.map_or(core::ptr::null_mut(), |p| core::ptr::from_ref(p).cast_mut());
     crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
         let p = unsafe { crate::pg::externs::sift_f2agg_mcxt_create(parent, name.as_ptr(), err) };
         if p.is_null() {
@@ -550,7 +551,7 @@ pub unsafe fn pg_alloc_rs(
             let p: *mut u8 = {
                 let resized = sift_pg_base::c::sift_host_realloc(old, core::ptr::null_mut(), sz, err);
                 if !resized.is_null() && sz > old_sz {
-                    opt_slice_mut(resized.add(old_sz), sz - old_sz).fill(0);
+                    opt_slice_mut(resized, sz)[old_sz..].fill(0);
                 }
                 resized
             };

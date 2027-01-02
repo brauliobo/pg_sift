@@ -179,16 +179,15 @@ impl MergeHost {
         // SAFETY: the varlena is allocated with its header, and the slot has a column for each value.
         {
             let varlena = pg_mcxt_alloc(Some(self.memory.mcxt()), bytes, 0, false)?.into_raw().cast::<u8>();
-            varlena.cast::<u32>().write_unaligned((bytes as u32) << 2);
-            sift_pg_base::guard::write_slice(varlena.add(4), payload);
+            let vbuf = sift_pg_base::guard::opt_slice_mut(varlena, bytes);
+            vbuf[..4].copy_from_slice(&((bytes as u32) << 2).to_ne_bytes());
+            vbuf[4..].copy_from_slice(payload);
             scan::ExecClearTuple::new(sort.put.cast()).query();
             let slot = scan::TtsValues::new(21, sort.put.cast()).query();
-            let (values, nulls) = (slot.arg0.cast::<usize>(), slot.arg1.cast::<bool>());
             let row = [key, sift_abi::datum::from_i32(month), varlena as usize];
-            for (i, &value) in row[usize::from(!self.has_key())..].iter().enumerate() {
-                *values.add(i) = value;
-                *nulls.add(i) = false;
-            }
+            let vals = &row[usize::from(!self.has_key())..];
+            sift_pg_base::guard::opt_slice_mut(slot.arg0.cast::<usize>(), vals.len()).copy_from_slice(vals);
+            sift_pg_base::guard::opt_slice_mut(slot.arg1.cast::<bool>(), vals.len()).fill(false);
             scan::ExecStoreVirtualTuple::new(sort.put.cast()).query();
             let put = scan::TuplesortPuttupleslot::new(sort.state.cast(), sort.put.cast());
             let done = call_host_init(put, |r, e| r.call(e));

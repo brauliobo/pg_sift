@@ -428,18 +428,19 @@ pub(crate) fn accumulate_cube_slot(
     inexact: &mut bool,
 ) {
             b.has_rows = true;
-        let slot_nnull = if info.map_each && attno >= 0 && !cube.leaf.is_null() {
-            (*cube.leaf.add(attno as usize)).nnull
+        let slot_nnull = if info.map_each && attno >= 0 {
+            crate::f2::scope::exec::map_each::cube_leaf_at(cube, attno as usize).map_or(0, |lf| lf.nnull)
         } else {
             0
         };
         for (j, a) in aggs_desc.iter().enumerate() {
             let use_att = if a.is_map { attno } else { a.attno };
             let no_leaf = (a.kind == 0 || (a.kind == SAGG_COUNT_DISTINCT && a.fclause == 0)) && !a.is_map;
-            let leaf = if no_leaf || cube.leaf.is_null() {
+            let leaf = if no_leaf {
                 ScopeLeafMergeView::default()
             } else {
-                leaf_to_merge_view(&*cube.leaf.add(use_att.max(0) as usize))
+                crate::f2::scope::exec::map_each::cube_leaf_at(cube, use_att.max(0) as usize)
+                    .map_or_else(ScopeLeafMergeView::default, leaf_to_merge_view)
             };
             let agg = ScopeAggregate { kind: a.kind, fclause: a.fclause, is_map: a.is_map, map_each: info.map_each };
             let mut st: ScopeAggAccState = b.aggs[j].to_state();

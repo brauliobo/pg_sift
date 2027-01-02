@@ -480,11 +480,10 @@ pub fn read_summary(
                     let emit_res = run_res.and_then(|()| {
                         if ok && !state_tail(st_ref).inexact {
                             crate::f2::cube::cube::sift_smonth_sort(&mut mt);
-                            for i in 0..(mt.n as usize) {
+                            for e in crate::guard::opt_slice(mt.e, mt.n as usize) {
                                 if state_tail(st_ref).inexact {
                                     break;
                                 }
-                                let e = &*mt.e.add(i);
                                 if e.cube.row_count > 0 {
                                     add_row(st_ref, &e.cube, 0, e.month_id)?;
                                 }

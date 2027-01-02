@@ -2,8 +2,9 @@
 use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::cube::extrema::shape_bin_ord;
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_find, sift_rs_f2a_scope_dict_get};
-use crate::f2::scope::common::{ScopeRecView, check_interrupts_rs, ci128_to_i128, scope_rec_size, scope_rec_view};
+use crate::f2::scope::common::{check_interrupts_rs, ci128_to_i128, scope_rec_size};
 use crate::f2::scope::exec::dimensions::sift_f2_scope_select_dim;
+use crate::f2::scope::exec::map_each::{DimRecSlices, dim_rec_at};
 use crate::f2::scope::exec::run::abi::{DIST_FALLBACK_MAX_MEMBERS, SIFT_SMETA_ENTITY_MONTH};
 use crate::f2::scope::exec::run::cube::OwnedCube;
 use crate::f2::scope::exec::run::dim_fetch::read_cube;
@@ -77,7 +78,6 @@ pub(crate) struct GroupMeasure {
     pub(crate) minmax: Option<(i64, i64)>,
 }
 
-crate::scope::leaf::pg_safe_impl! {
 impl<'c> DimLevel<'c> {
     pub(crate) fn len(&self) -> usize {
         self.dim.ngroups as usize
@@ -87,45 +87,37 @@ impl<'c> DimLevel<'c> {
         &self.slots
     }
     pub(crate) fn groups(&self) -> impl Iterator<Item = LevelGroup<'c>> + use<'c> {
-        let (shape, nk, groups) = (self.shape, self.nk, self.dim.groups.cast::<u8>());
-        let size = scope_rec_size(shape, nk);
-        // SAFETY: the grouping holds `ngroups` records of this size, which live as long as the cube.
+        let (shape, dim, nk, size) = (self.shape, self.dim, self.nk, scope_rec_size(self.shape, self.nk));
         (0..self.len()).map(move |i| {
-            let rec = scope_rec_view(shape, groups.add(i * size), nk);
-            LevelGroup { shape, rec, keys: opt_slice(rec.keys, nk as usize) }
+            let rec = dim_rec_at(dim, shape, nk, size, i as u32);
+            LevelGroup { shape, keys: rec.keys, rec }
         })
     }
-}
 }
 
 pub(crate) struct LevelGroup<'c> {
     shape: &'c SiftScopeShapeC,
-    rec: ScopeRecView,
+    rec: DimRecSlices<'c>,
     pub(crate) keys: &'c [i64],
 }
 
-crate::scope::leaf::pg_safe_impl! {
 impl LevelGroup<'_> {
     pub(crate) fn rows(&self) -> u64 {
         self.rec.cnt
     }
     pub(crate) fn measure(&self, slot: usize) -> GroupMeasure {
         assert!(slot < usize::from(self.shape.nmeas), "measure {slot} of a scope group");
-        // SAFETY: a record holds a value, and with `minmax` a range, for each measure of the shape.
-        {
-            let m = &*self.rec.gm.add(slot);
-            let minmax = self.shape.minmax.then(|| &*self.rec.ge.add(slot)).map(|ext| (ext.min, ext.max));
-            GroupMeasure { nonnull: m.nn, sum: ci128_to_i128(m.val.sum), sum_f: m.val.sum_f, minmax }
-        }
+        let m = &self.rec.gm[slot];
+        let minmax = self.shape.minmax.then(|| &self.rec.ge[slot]).map(|ext| (ext.min, ext.max));
+        let (sum, sum_f) = unsafe { (ci128_to_i128(m.val.sum), m.val.sum_f) };
+        GroupMeasure { nonnull: m.nn, sum, sum_f, minmax }
     }
     /// The bin counts of a measure; `None` when the shape keeps none for it.
     pub(crate) fn bins(&self, slot: usize) -> Option<[u64; 5]> {
         let slot = slot as u32;
-        // SAFETY: a record holds the bins of each measure that the shape names for them, in order.
         (self.shape.dim_bins && mm_test(self.shape.bin_meas, slot))
-            .then(|| { (*self.rec.gb.add(shape_bin_ord(self.shape, slot) as usize)).bin_n })
+            .then(|| self.rec.gb[shape_bin_ord(self.shape, slot) as usize].bin_n)
     }
-}
 }
 
 /// The text of a code in the dictionary of the summary.

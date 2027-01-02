@@ -290,7 +290,7 @@ pub(crate) fn u_pg_doc_payload(
 ) -> Result<(), SiftError> {
     sift_pg_base::guard::call_host(|err| {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ur.bcx);
-        let c = &*ur.cols.add(i as usize);
+        let c = &ur.slices().cols[i as usize];
         let jb = if from_slot {
             let slot = ur.vet.slot;
             let mut ga = leaf::custom_scan::SlotGetattr::new(i32::from(c.heap_att), slot.cast());

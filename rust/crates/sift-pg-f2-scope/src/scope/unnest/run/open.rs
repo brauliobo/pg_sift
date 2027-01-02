@@ -208,16 +208,18 @@ pub(crate) unsafe fn unnest_open_run_inner(
             let nf = spec.nfcols.max(1) as usize;
             u.wvecs = pg_alloc_slice::<*mut CSiftVec>(ptr::null_mut(), nf, true)?;
             u.wcol = pg_alloc_slice::<c_int>(ptr::null_mut(), nf, false)?;
+            let wcol = crate::guard::opt_slice_mut(u.wcol, nf);
+            let wvecs = crate::guard::opt_slice_mut(u.wvecs, nf);
             for i in 0..(spec.nfcols.max(0) as usize) {
                 let fc = &spec.fcol[i];
                 let fl = col_is_flag(fc);
-                let wc = if fc.src == UN_SRC_ATTR && fc.derive == 0 && !fl { col_index(u, &r, fc, false)? } else { -1 };
-                *u.wcol.add(i) = wc;
+                wcol[i] =
+                    if fc.src == UN_SRC_ATTR && fc.derive == 0 && !fl { col_index(u, &r, fc, false)? } else { -1 };
                 u.where_flags |= fl && sift_clause_reads(&u.r#where, i as c_int);
                 if fl {
                     let fk = (fc.attno - UN_VATT_XFLAG) as usize;
                     u.flag_used[fk] = true;
-                    *u.wvecs.add(i) = &raw mut u.flagv[fk];
+                    wvecs[i] = &raw mut u.flagv[fk];
                 }
             }
         }

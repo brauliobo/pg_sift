@@ -445,23 +445,18 @@ pub(crate) fn dict_emit_pairs_inner(
         let mut pre_mask = u.parent_match_mask;
         let pipe = &mut *u.pipe;
         if dm.direct_sink && !pipe.sink.is_null() && pre_mask == 0 && dm.dim_mask == 0 {
+            let em_out = opt_slice(u.em.out, u.ncols as usize + u.nel as usize + spec.nderive as usize);
             let nkeys = spec.keys.len();
             let key_slots = opt_slice(pipe.key_slot, nkeys);
             let keyvecs = opt_slice_mut(pipe.keyvec, nkeys);
             for (kv, &ksl) in keyvecs.iter_mut().zip(key_slots) {
-                let s = ksl as usize;
-                *kv = opt_slice(u.em.out, s + 1)[s];
+                *kv = em_out[ksl as usize];
             }
             let nv = spec.vectors();
             let arg_slots = opt_slice(pipe.arg_slot, nv);
             let argvecs = opt_slice_mut(pipe.argvec, nv);
             for (av, &asl) in argvecs.iter_mut().zip(arg_slots) {
-                *av = if asl >= 0 {
-                    let s = asl as usize;
-                    opt_slice(u.em.out, s + 1)[s]
-                } else {
-                    ptr::null_mut()
-                };
+                *av = if asl >= 0 { em_out[asl as usize] } else { ptr::null_mut() };
             }
             pipe.rows_out += u64::from(u.obs.n_active);
             u_pg_pipe_sink(&mut *u.pipe, &u.obs)?;

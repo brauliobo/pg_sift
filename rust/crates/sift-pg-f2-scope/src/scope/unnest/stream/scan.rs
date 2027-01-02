@@ -226,7 +226,7 @@ impl<'a> StreamScan<'a> {
     pub(crate) fn run(&self, cx: Option<&HostMemCtx>) -> Result<bool, SiftError> {
         let cx_p = cx.map_or(ptr::null_mut(), |p| p.as_ptr());
         {
-            let scan_cx = u_pg_mcxt_create_rs(cx_p, c"sift two streaming scan")?;
+            let scan_cx = u_pg_mcxt_create_rs(cx_p.as_ref(), c"sift two streaming scan")?;
             let current = sift_pg_base::pg::PgMcxtGuard::switch(scan_cx);
             let result = self.run_in(&*scan_cx);
             drop(current);

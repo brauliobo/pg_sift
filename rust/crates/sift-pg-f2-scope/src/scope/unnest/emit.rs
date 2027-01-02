@@ -281,7 +281,7 @@ fn heap_pairs(u: &mut CUnRun, fact: &[CSiftVec], row: u32, read: &[*mut c_void],
             if x.row_tests && !pipe_ext.jexpr.is_null() {
                 lazy_vec.resize(u.ncols.max(1) as usize, false);
                 for (i, slot) in lazy_vec.iter_mut().enumerate().take(u.ncols as usize) {
-                    let c = &*u.cols.add(i);
+                    let c = &u.slices().cols[i];
                     *slot = c.member && c.length;
                 }
             }

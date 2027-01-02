@@ -304,7 +304,7 @@ pub(crate) fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError>
                 let before = u.ncols;
                 let idx = col_index(u, r, &dc, false)?;
                 if u.ncols > before {
-                    (*u.cols.add(idx as usize)).read = false;
+                    u.slices_mut().0[idx as usize].read = false;
                 }
                 u.doc_slot[k] = idx;
             } else {

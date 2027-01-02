@@ -135,11 +135,10 @@ fn excl_time_never_null(sc: &ScopeHandle, root: Option<&SiftScopeL2RootC>) -> Re
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_months(sc.meta(), key_ord, &mut em, &mut nem)?;
             let _em = PfreeGuard(em);
             let mut in_m = 0u64;
-            for i in 0..(nem as usize) {
+            for &mo in crate::guard::opt_slice(em, nem as usize) {
                 if in_m >= ex_rows {
                     break;
                 }
-                let mo = *em.add(i);
                 let mut mc = SiftScopeCubeAccC::default();
                 if scope_excl_cube_checked(sc.meta(), key_ord, mo, false, &mut mc)? {
                     in_m = in_m.wrapping_add(mc.row_count);

@@ -225,7 +225,7 @@ fn bounded_shift(
             } else {
                 col_s[i]
             } as usize;
-            let iv_bytes = opt_slice(dr.arena.cast::<u8>().byte_add(off), 16);
+            let iv_bytes = &opt_slice(dr.arena.cast::<u8>(), off + 16)[off..];
             let (it, id, im) = (
                 i64::from_ne_bytes(iv_bytes[0..8].try_into().unwrap_or([0; 8])),
                 i32::from_ne_bytes(iv_bytes[8..12].try_into().unwrap_or([0; 4])),

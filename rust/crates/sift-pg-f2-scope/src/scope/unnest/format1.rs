@@ -257,7 +257,8 @@ pub(crate) fn column_index(u: &mut CUnRun, col: &CSiftAggCol, month: bool) -> Re
         }
         grow_cols(u)?;
         let at = u.ncols;
-        *u.cols.add(at as usize) = CUnCol {
+        u.ncols += 1;
+        u.slices_mut().0[at as usize] = CUnCol {
             leaf: c_int::from(input.attno),
             cls: agg_class_of_oid(input.typid),
             month,
@@ -265,7 +266,6 @@ pub(crate) fn column_index(u: &mut CUnRun, col: &CSiftAggCol, month: bool) -> Re
             read: true,
             ..Default::default()
         };
-        u.ncols += 1;
         Ok(at)
     }
 }

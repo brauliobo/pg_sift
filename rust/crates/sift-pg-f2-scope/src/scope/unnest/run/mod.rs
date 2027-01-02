@@ -157,7 +157,7 @@ pub(crate) fn unnest_materialize_dict_inner(
         }
         if u.mat_cx.is_null() {
             let parent = u_pg_mcxt_ctx(u.bcx.as_ref(), 0);
-            u.mat_cx = u_pg_mcxt_create_rs(parent, c"sift f2 unnest dict mat")?;
+            u.mat_cx = u_pg_mcxt_create_rs(parent.as_ref(), c"sift f2 unnest dict mat")?;
         }
         if u.mat_gen != es.gcx_gen {
             MemoryContextReset(u.mat_cx);
@@ -744,7 +744,7 @@ pub unsafe extern "C" fn sift_agg_unnest_run<const FORMAT1: bool>(
                         if !pp {
                             break;
                         }
-                        let c = &*u.cols.add(i);
+                        let c = &u.slices().cols[i];
                         if c.json || c.jtype || nan_col(c) {
                             pp = false;
                         }
