@@ -202,7 +202,7 @@ pub(super) fn init_jexpr(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::Sif
                 let mj = &mut mr.dim_ctx.jexpr[slot];
                 (mj.src_kind[c], mj.pay[c], pin[c]) = (kind, pay, input);
             }
-            let pg = sift_pg_map_pgexpr_of(mr.run.spec(), ptr::addr_of!(spec.derive[k]).cast(), &it, pin.as_ptr())?;
+            let pg = sift_pg_map_pgexpr_of(mr.run.spec(), &spec.derive[k], &it, &pin[0])?;
             let m_cx = crate::leaf::ops::sift_pg_map_chunk_cx(ptr::from_mut(mr).cast());
             let mj = &mut mr.dim_ctx.jexpr[slot];
             mj.pg = pg;

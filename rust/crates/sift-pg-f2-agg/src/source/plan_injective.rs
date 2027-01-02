@@ -58,7 +58,8 @@ fn mark_slot0_derives(
             let mut buf: [CSiftAggCol; 32] = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut nin = 0;
             call_eb(|eb| {
-                sift_f2as_pg_inj_pgexpr_inputs(spec, ptr::from_ref(drv).cast(), buf.as_mut_ptr().cast(), &mut nin, eb);
+                let bytes = sift_pg_base::guard::opt_slice_mut(buf.as_mut_ptr().cast::<u8>(), size_of_val(&buf));
+                sift_f2as_pg_inj_pgexpr_inputs(&*spec, drv, bytes, &mut nin, eb);
             })?;
             for i in 0..nin as usize {
                 mark_slot0_derives(spec, &*buf.as_ptr().add(i).cast(), need)?;
@@ -158,7 +159,15 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                 let keep_sl = sift_pg_base::guard::opt_slice_mut(keep, VEC_WORDS + 1);
                 keep_sl.fill(0);
                 if filter_dict {
-                    call_eb(|eb| sift_f2as_pg_inj_elem_eval_batch(eev.cast(), &v0, cnt, keep, eb))?;
+                    call_eb(|eb| {
+                        sift_f2as_pg_inj_elem_eval_batch(
+                            &mut *eev.cast::<sift_abi::handles::SiftAggElemEval>(),
+                            &v0,
+                            cnt,
+                            keep_sl,
+                            eb,
+                        )
+                    })?;
                 } else {
                     for r in 0..cnt_u {
                         keep_sl[r >> 6] |= 1u64 << (r & 63);
@@ -186,7 +195,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                 for (k, &need) in need_drv.iter().enumerate().take(nderive) {
                     if need {
                         call_eb(|eb| {
-                            sift_f2as_pg_inj_run_derive(spec, em, k as c_int, cnt, eb);
+                            sift_f2as_pg_inj_run_derive(&*spec, &mut *em, k as c_int, cnt, eb);
                         })?;
                     }
                 }

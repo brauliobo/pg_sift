@@ -445,7 +445,11 @@ impl<'a> DistDirectCtx<'a, '_> {
                 self.fused_buf.prep_arms(arms);
                 for ri in 0..self.active_cis.len() {
                     let ci = self.active_cis[ri];
-                    let nv = dist_values_buf_rs(self.refs[ri], self.bufs[ri].as_ptr(), self.mr.dvals.0, cap)?;
+                    let nv = dist_values_buf_rs(
+                        &*self.refs[ri],
+                        self.bufs[ri].first(),
+                        opt_slice_mut(self.mr.dvals.0, cap as usize),
+                    )?;
                     let s0 = self.rc.cell_off[ci] as usize;
                     let s1 = self.rc.cell_off[ci + 1] as usize;
                     let vals = opt_slice(self.mr.dvals.0, nv as usize);
@@ -482,7 +486,11 @@ impl<'a> DistDirectCtx<'a, '_> {
             }
             for ri in 0..self.active_cis.len() {
                 let ci = self.active_cis[ri];
-                let nv = dist_values_buf_rs(self.refs[ri], self.bufs[ri].as_ptr(), self.mr.dvals.0, cap)?;
+                let nv = dist_values_buf_rs(
+                    &*self.refs[ri],
+                    self.bufs[ri].first(),
+                    opt_slice_mut(self.mr.dvals.0, cap as usize),
+                )?;
                 let vals = opt_slice(self.mr.dvals.0, nv as usize);
                 push_direct_vals(self, aggs, dict, vals, ci)?;
             }

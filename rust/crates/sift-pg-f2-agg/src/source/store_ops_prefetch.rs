@@ -228,9 +228,10 @@ fn prefetch_ready<'a>(
     let win = if is_remote { SIFT_TIER_PF_WINDOW_GRANULES } else { SIFT_PF_WINDOW_GRANULES };
     Some((r, win))
 }
-pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(p: *mut CSiftStorePart, cur_g: u32) -> Result<(), SiftError> {
+pub(crate) fn sift_r3_rs_store_prefetch_window(p: Option<&mut CSiftStorePart>, cur_g: u32) -> Result<(), SiftError> {
+    let Some(p) = p else { return Ok(()) };
     unsafe {
-        let Some((r, win)) = prefetch_ready(p.as_ref(), true) else { return Ok(()) };
+        let Some((r, win)) = prefetch_ready(Some(p), true) else { return Ok(()) };
         let (span, nspans, spans_items) = (r.span, r.nspans, r.spans.items);
         let (mut pf_span, mut pf_g) = if r.pf_span < span { (span, cur_g) } else { (r.pf_span, r.pf_g) };
         if pf_span >= nspans {
@@ -238,6 +239,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(p: *mut CSiftStorePart, cu
         }
         r.pf_nchecked = 0u8;
         r.pf_check_cur = 0u8;
+        let _ = r;
         let mut spans = PrefetchSpans::<SIFT_TIER_PF_WINDOW_GRANULES>::new();
         let mut taken = 0usize;
         for cur_span in pf_span..nspans {
@@ -261,47 +263,45 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(p: *mut CSiftStorePart, cu
                 pf_g = if pf_span < nspans { (*spans_items.add(pf_span as usize))[0] } else { 0 };
             }
         }
-        r.pf_span = pf_span;
-        r.pf_g = pf_g;
-        emit_prefetch_spans(&mut *p, &spans.spans[..spans.len])
+        (*p.r).pf_span = pf_span;
+        (*p.r).pf_g = pf_g;
+        emit_prefetch_spans(p, &spans.spans[..spans.len])
     }
 }
-pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(
-    p: *mut CSiftStorePart,
+pub(crate) fn sift_r3_rs_store_prefetch_morsel(
+    p: Option<&mut CSiftStorePart>,
     g_lo: u32,
     g_hi: u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if g_lo >= g_hi {
-            return Ok(());
-        }
-        let Some((r, win)) = prefetch_ready(p.as_ref(), false) else { return Ok(()) };
-        r.pf_nchecked = 0u8;
-        r.pf_check_cur = 0u8;
-        let mut spans = PrefetchSpans::<SIFT_TIER_PF_WINDOW_GRANULES>::new();
-        for g in g_lo..g_hi.min(g_lo.saturating_add(win as u32)) {
-            if call_eb(|eb| sift_f2as_pg_store_pf_granule_wanted(p, g, eb))? {
-                spans.push(g);
-            }
-        }
-        emit_prefetch_spans(&mut *p, &spans.spans[..spans.len])
+    let Some(p) = p else { return Ok(()) };
+    if g_lo >= g_hi {
+        return Ok(());
     }
-}
-pub(crate) unsafe fn sift_r3_rs_store_prefetch_advance(p: *mut CSiftStorePart, cur_g: u32) -> Result<(), SiftError> {
-    let store_part = p;
-    unsafe {
-        if !p.is_null() && !(*store_part).remote_pf.is_null() && !(*store_part).pin.is_null() {
-            call_eb(|eb| sift_f2as_pg_store_pf_remote_op(p, cur_g, false, eb))?;
+    let Some((r, win)) = prefetch_ready(Some(p), false) else { return Ok(()) };
+    r.pf_nchecked = 0u8;
+    r.pf_check_cur = 0u8;
+    let mut spans = PrefetchSpans::<SIFT_TIER_PF_WINDOW_GRANULES>::new();
+    for g in g_lo..g_hi.min(g_lo.saturating_add(win as u32)) {
+        if call_eb(|eb| sift_f2as_pg_store_pf_granule_wanted(p, g, eb))? {
+            spans.push(g);
         }
+    }
+    emit_prefetch_spans(p, &spans.spans[..spans.len])
+}
+pub(crate) fn sift_r3_rs_store_prefetch_advance(p: Option<&mut CSiftStorePart>, cur_g: u32) -> Result<(), SiftError> {
+    if let Some(sp) = p
+        && !sp.remote_pf.is_null()
+        && !sp.pin.is_null()
+    {
+        call_eb(|eb| sift_f2as_pg_store_pf_remote_op(sp, cur_g, false, eb))?;
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_r3_rs_store_prefetch_close(p: *mut CSiftStorePart) -> Result<(), SiftError> {
-    let store_part = p;
-    unsafe {
-        if !p.is_null() && !(*store_part).remote_pf.is_null() {
-            call_eb(|eb| sift_f2as_pg_store_pf_remote_op(p, 0, true, eb))?;
-        }
+pub(crate) fn sift_r3_rs_store_prefetch_close(p: Option<&mut CSiftStorePart>) -> Result<(), SiftError> {
+    if let Some(sp) = p
+        && !sp.remote_pf.is_null()
+    {
+        call_eb(|eb| sift_f2as_pg_store_pf_remote_op(sp, 0, true, eb))?;
     }
     Ok(())
 }

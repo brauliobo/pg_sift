@@ -15,7 +15,6 @@
 1	const	SIFT_SCOPE_LAYOUT_LC_STR
 1	const	SLOT_INLINE_BYTES
 1	const	WHOLE_PART
-13	fn	budget_apply
 3	fn	col_is_flag
 2	fn	copy_column
 2	fn	datum_copy
@@ -32,7 +31,6 @@
 12	fn	op_phase2_cb
 9	fn	same_col
 4	fn	scope_span_months
-8	fn	sift_agg_budget_release
 13	fn	sift_f2_scope_meta_topk_in_reach
 12	fn	sift_rs_two_stream_can_add
 8	fn	source_stats

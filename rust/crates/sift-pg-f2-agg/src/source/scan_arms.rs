@@ -125,13 +125,8 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
             let mut allowed = [0u64; VEC_WORDS];
             let vectors = scan.argvec.get(spec.filter_vec()..).unwrap_or_default();
             call_eb(|eb| {
-                sift_f2as_pg_agg_clause_eval(
-                    core::ptr::from_ref(gate).cast(),
-                    vectors.as_ptr().cast(),
-                    a.n,
-                    &mut allowed,
-                    eb,
-                );
+                let vecs = sift_pg_base::guard::opt_slice(vectors.as_ptr().cast(), vectors.len());
+                sift_f2as_pg_agg_clause_eval(gate, vecs, a.n, &mut allowed, eb);
             })?;
             let mut kept = 0u16;
             for (bits, &mask) in allowed.iter_mut().zip(opt_slice(live, VEC_WORDS)) {
@@ -185,8 +180,11 @@ fn consume_arms(a: &mut ArmsCtx<'_>, b: BatchRef<'_>) -> Result<(), SiftError> {
                 a.n = n;
                 a.n_live = (*lead).vet_slice(&batch, why, off, n)?;
                 a.live = (*lead).bs.mask;
+                let cohort = a.cohort;
                 call_eb(|eb| {
-                    sift_f2as_pg_agg_fuse_dispatch(a.cohort, ptr::from_mut(a).cast(), &mut a.live, a.n_live, eb);
+                    let mut live = a.live;
+                    sift_f2as_pg_agg_fuse_dispatch(&mut *cohort, a, &mut live, a.n_live, eb);
+                    a.live = live;
                 })?;
             }
             Ok(())
@@ -432,9 +430,18 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             let tids_unneeded = opt_slice(scans, narms)
                 .iter()
                 .all(|scan| scan.rows.is_none() && !scan.members && !(*scan.spec).tid_range);
-            if nkeys >= 0 {
+            if nkeys >= 0
+                && let Some(heap_r) = rows_rel
+            {
                 call_eb(|eb| {
-                    sift_f2as_pg_agg_store_key_preds(heap, store, keys, nkeys, ptr::from_mut(&mut sq).cast(), eb);
+                    sift_f2as_pg_agg_store_key_preds(
+                        heap_r,
+                        &*store,
+                        keys.as_ref(),
+                        nkeys,
+                        &mut *ptr::from_mut(&mut sq).cast(),
+                        eb,
+                    );
                 })?;
             }
             if sq.recheck {
@@ -488,7 +495,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             }
         } else {
             let lead = scans;
-            let spec0 = (*agg_scan_arm).spec.cast();
+            let spec0 = &*(*agg_scan_arm).spec.cast();
             let router = call_eb(|eb| sift_f2as_pg_agg_scope_router(spec0, eb))?;
             (*lead).router = router.cast::<sift_abi::handles::SiftScopeRouter>().as_ref();
             let mut nzones = 0i32;
@@ -513,9 +520,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             })?;
         }
         for i in 0..narms {
-            let si = scans.add(i).cast();
+            let si = &mut *scans.add(i);
             let star_i = (*agg_scan_arm.add(i)).star;
-            call_eb(|eb| sift_f2as_pg_agg_scan_end(si, star_i.cast(), eb))?;
+            call_eb(|eb| sift_f2as_pg_agg_scan_end(si, star_i.as_mut(), eb))?;
         }
         Ok(())
     }
@@ -528,7 +535,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_set_rows_bound(
         let s = &*s.cast::<CAggScan<'_>>();
         if let Some((col, bound)) = crate::source::table_arms::scan_rows_bound(s) {
             let sink_leaf = s.cols[..col].iter().filter(|c| c.leaf >= 0).count() as c_int;
-            call_eb(|eb| sift_f2as_pg_agg_scan_set_bound(scan.as_ptr(), sink_leaf, bound.cast(), eb))?;
+            call_eb(|eb| sift_f2as_pg_agg_scan_set_bound(scan, sink_leaf, bound.as_ref(), eb))?;
         }
     }
     Ok(())

@@ -62,15 +62,11 @@ fn sift_f2_pin_slot_detach(sr: &mut CSiftF2PinSlot) {
     sr.slot = ptr::null_mut();
 }
 /* ---- Ordered scan & AM leaves (for scan_api.rs) ---- */
-pub unsafe fn sift_f2as_pg_am_beginscan(
-    index: *mut HostRel,
-    nkeys: c_int,
-    norderbys: c_int,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
+pub fn sift_f2as_pg_am_beginscan(index: &HostRel, nkeys: c_int, norderbys: c_int, err: &mut SiftErrBuf) -> *mut c_void {
+    let index = index.as_ptr();
     unsafe {
         let s = f2_palloc_in(ptr::null_mut(), size_of::<ScanState>(), true, err).cast::<ScanState>();
-        if (err.as_ref()).is_some_and(|e| e.status != 0) {
+        if err.status != 0 {
             return ptr::null_mut();
         }
         let mut r =
@@ -547,28 +543,31 @@ pub unsafe fn sift_f2as_pg_scan_sort_end_pg(
         let _ = sift_f2as_slot_drop(&mut r, err);
     }
 }
-pub unsafe fn sift_f2as_pg_scan_survey(scan: *mut HostF2Scan, err: *mut SiftErrBuf) -> u64 {
+pub fn sift_f2as_pg_scan_survey(scan: &mut HostF2Scan, err: &mut SiftErrBuf) -> u64 {
+    let scan = ptr::from_mut(scan);
     unsafe {
         let state = scan_state(&*scan.cast());
         state.survey.set(true);
         let mut ctx = [0u64; 32];
         sift_f2as_pg_scan_errctx(scan.cast(), ctx.as_mut_ptr().cast(), true);
         sift_f2as_pg_scan_prepare_run(scan.cast(), state.host().as_ptr().cast(), err);
-        if !(err.as_ref()).is_some_and(|e| e.status != 0) {
+        if err.status == 0 {
             sift_f2as_pg_scan_collect(scan.cast(), state.host().as_ptr().cast(), err);
         }
         sift_f2as_pg_scan_errctx(scan.cast(), ctx.as_mut_ptr().cast(), false);
-        if (err.as_ref()).is_some_and(|e| e.status != 0) { 0 } else { state.survey_granules.get() }
+        if err.status != 0 { 0 } else { state.survey_granules.get() }
     }
 }
 mod live_elements;
 pub use live_elements::*;
 /* ---- Map dim & dyn preds leaves (for agg_qual_dim.rs) ---- */
-pub unsafe fn sift_f2as_pg_pgexpr_eval(
-    pg: *mut c_void,
-    in_vecs: &mut [*const CSiftVec],
-    bs: *mut c_void,
-    err: *mut SiftErrBuf,
-) {
-    let _ = unsafe { scan::sift_pg_f2scan_agg_pgexpr_eval(pg.cast(), in_vecs.as_mut_ptr().cast(), bs.cast(), err) };
+pub fn sift_f2as_pg_pgexpr_eval<P, B>(pg: &mut P, in_vecs: &mut [*const CSiftVec], bs: &mut B, err: &mut SiftErrBuf) {
+    let _ = unsafe {
+        scan::sift_pg_f2scan_agg_pgexpr_eval(
+            ptr::from_mut(pg).cast(),
+            in_vecs.as_mut_ptr().cast(),
+            ptr::from_mut(bs).cast(),
+            err,
+        )
+    };
 }

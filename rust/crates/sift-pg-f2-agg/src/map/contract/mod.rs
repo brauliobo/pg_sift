@@ -139,7 +139,7 @@ fn prep_soa_budget_spec(
         let pb = &mr.pb;
         let rel = if !pb.stored.is_null() { (*pb.stored).index } else { or.record().rel };
         let slot = map_stored_slot(pb.record.as_ref(), or.g());
-        if map_budget_dir_rejects_rs(mr.cur_cache, &*rel, pb.pp.cast(), pb.cube, slot, &rspec)? {
+        if map_budget_dir_rejects_rs(mr.cur_cache.as_ref(), &*rel, pb.pp.as_ref(), pb.cube, slot, &rspec)? {
             return Ok(SoaBudgetPrep::DirRejected);
         }
         Ok(SoaBudgetPrep::Ready(rspec, rel, slot))

@@ -373,7 +373,7 @@ pub(crate) fn sift_r3_rs_derived_list_mvcc_cached(
                 MvccEntryVerdict::NoMatch => {}
             }
         }
-        let ok = call_eb(|eb| sift_f2as_pg_dlp_mvcc_ok(ptr::from_mut(list_part).cast(), snap.as_ptr(), eb))?;
+        let ok = call_eb(|eb| sift_f2as_pg_dlp_mvcc_ok(list_part, Some(snap), eb))?;
         if ok && let Some(entry) = existing_ok {
             let ex = &mut *entry;
             if !bypass_only {
@@ -384,7 +384,7 @@ pub(crate) fn sift_r3_rs_derived_list_mvcc_cached(
                     ex.lookup_from = lookup_from;
                 }
             }
-            call_eb(|eb| sift_f2as_pg_dlp_unlock(ptr::from_mut(list_part).cast(), eb))?;
+            call_eb(|eb| sift_f2as_pg_dlp_unlock(list_part, eb))?;
             list_part.mvcc_cached.set(true);
             return Ok(true);
         }

@@ -2,7 +2,7 @@ use crate::preagg::elem::range::whole_months;
 use crate::preagg::elem_month::{
     CSiftPreaggMonthDaySplit, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, split_month_day,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -83,54 +83,47 @@ pub(crate) fn sift_agg_map_split_range_dim(rdim: StarDimView<'_>) -> Option<CMap
     (out.ninterior > 0 && out.nboundary > 0 && interior_days > boundary_days).then_some(out)
 }
 const _: () = assert!(MAP_RANGE_MD_BOUNDARY >= 2 * MAP_RANGE_MD_PERIODS);
-pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
-    orig: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    spans: *const CMapRangeSubSpan,
-    nspans: c_int,
-    sub_out: *mut c_void,
+pub(crate) fn sift_agg_map_build_sub_rdim(
+    orig: &sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    span_slice: &[CMapRangeSubSpan],
+    dst: &mut sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     ord_buf: &mut [u32],
     lo_buf: &mut [i64],
     hi_buf: &mut [i64],
     max_buf: &mut [i64],
 ) {
-    unsafe {
-        let nrng = nspans.max(0) as u32;
-        let sz = nrng.max(1).next_power_of_two();
-        let span_slice =
-            if nrng == 0 || spans.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(spans, nrng as usize) };
-        let mb = &mut max_buf[..(sz as usize) * 2];
-        for i in 0..sz as usize {
-            mb[(sz as usize) + i] = if i < span_slice.len() { i64::from(span_slice[i].hi) } else { i64::MIN };
-        }
-        let mut disjoint = true;
-        for (i, sp) in span_slice.iter().enumerate() {
-            ord_buf[i] = sp.row;
-            lo_buf[i] = i64::from(sp.lo);
-            hi_buf[i] = i64::from(sp.hi);
-            if i > 0 && i64::from(sp.lo) <= i64::from(span_slice[i - 1].hi) {
-                disjoint = false;
-            }
-        }
-        for i in (1..sz as usize).rev() {
-            mb[i] = mb[2 * i].max(mb[2 * i + 1]);
-        }
-        let hull_min = if span_slice.is_empty() { 0 } else { i64::from(span_slice[0].lo) };
-        let hull_max = if span_slice.is_empty() { -1 } else { mb[1] };
-        use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
-        let dst = &mut *sub_out.cast::<CSiftStarDim>();
-        *dst = *orig.cast::<CSiftStarDim>();
-        dst.shape.lo_inc = true;
-        dst.shape.hi_inc = true;
-        dst.nrng = nrng;
-        dst.rng_size = sz;
-        dst.rng_ord = ord_buf.as_mut_ptr();
-        dst.rng_lo = lo_buf.as_mut_ptr();
-        dst.rng_hi = hi_buf.as_mut_ptr();
-        dst.rng_max = max_buf.as_mut_ptr();
-        dst.rng_disjoint = disjoint;
-        dst.hull_min = hull_min;
-        dst.hull_max = hull_max;
+    let nrng = span_slice.len() as u32;
+    let sz = nrng.max(1).next_power_of_two();
+    let mb = &mut max_buf[..(sz as usize) * 2];
+    for i in 0..sz as usize {
+        mb[(sz as usize) + i] = if i < span_slice.len() { i64::from(span_slice[i].hi) } else { i64::MIN };
     }
+    let mut disjoint = true;
+    for (i, sp) in span_slice.iter().enumerate() {
+        ord_buf[i] = sp.row;
+        lo_buf[i] = i64::from(sp.lo);
+        hi_buf[i] = i64::from(sp.hi);
+        if i > 0 && i64::from(sp.lo) <= i64::from(span_slice[i - 1].hi) {
+            disjoint = false;
+        }
+    }
+    for i in (1..sz as usize).rev() {
+        mb[i] = mb[2 * i].max(mb[2 * i + 1]);
+    }
+    let hull_min = if span_slice.is_empty() { 0 } else { i64::from(span_slice[0].lo) };
+    let hull_max = if span_slice.is_empty() { -1 } else { mb[1] };
+    *dst = *orig;
+    dst.shape.lo_inc = true;
+    dst.shape.hi_inc = true;
+    dst.nrng = nrng;
+    dst.rng_size = sz;
+    dst.rng_ord = ord_buf.as_mut_ptr();
+    dst.rng_lo = lo_buf.as_mut_ptr();
+    dst.rng_hi = hi_buf.as_mut_ptr();
+    dst.rng_max = max_buf.as_mut_ptr();
+    dst.rng_disjoint = disjoint;
+    dst.hull_min = hull_min;
+    dst.hull_max = hull_max;
 }
 pub(crate) fn sift_agg_map_classify_range_zone(
     rdim: StarDimView<'_>,
@@ -174,11 +167,10 @@ pub(crate) fn sift_agg_map_classify_range_zone(
     *prefer_month = ov_interior && !ov_boundary;
     *try_combine = ov_interior && ov_boundary;
 }
-pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
+pub(crate) fn sift_agg_map_narrow_range_preds(
     cx: Option<&HostMemCtx>,
     or: &GranuleOffer<'_>,
-    preds: *mut SiftColPred,
-    npred: c_int,
+    preds_sl: &mut [SiftColPred],
     range_leaf: c_int,
     hull_lo: i64,
     hull_hi: i64,
@@ -187,9 +179,11 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
     decided: &mut Vec<bool>,
     orig_preds_out: &mut *mut SiftColPred,
 ) -> Result<bool, sift_host::SiftError> {
+    let npred = preds_sl.len() as c_int;
+    let preds = preds_sl.as_mut_ptr();
     Ok(unsafe {
         *orig_preds_out = ptr::null_mut();
-        if preds.is_null() || npred <= 0 {
+        if preds_sl.is_empty() {
             return Ok(false);
         }
         (*tmp_lo).v.i = hull_lo;

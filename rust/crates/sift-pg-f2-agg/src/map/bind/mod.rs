@@ -363,14 +363,14 @@ pub(crate) fn bind_bins_rs(
         Ok(cdr.meas_kind[(cdr.bin_meas - 1) as usize] < SIFT_PMEAS_F4 || (cdr.bin_cut[0] < mid && mid < cdr.bin_cut[1]))
     }
 }
-pub(crate) unsafe fn spec_ring_get_rs(
+pub(crate) fn spec_ring_get_rs<L>(
     oid: u32,
     base_oid: u32,
     inval: u64,
     cid: u32,
     group_leaf_out: &mut c_int,
     gran_out: &mut u32,
-    layout_out: *mut u8,
+    layout_out: Option<&mut L>,
 ) -> c_int {
     if let Ok(guard) = SPEC_RING.lock()
         && let Some(cache) = guard.as_ref()
@@ -379,18 +379,18 @@ pub(crate) unsafe fn spec_ring_get_rs(
         if !e.ok {
             return -1;
         }
-        unsafe {
-            *group_leaf_out = e.group_leaf;
-            *gran_out = e.gran;
-            if !layout_out.is_null() {
-                sift_pg_base::guard::copy_opt(e.layout.as_ptr(), layout_out, BIND_LAYOUT_BYTES);
-            }
+        *group_leaf_out = e.group_leaf;
+        *gran_out = e.gran;
+        if let Some(out) = layout_out {
+            unsafe {
+                sift_pg_base::guard::copy_opt(e.layout.as_ptr(), ptr::from_mut(out).cast::<u8>(), BIND_LAYOUT_BYTES)
+            };
         }
         return 1;
     }
     0
 }
-pub(crate) unsafe fn spec_ring_put_rs(
+pub(crate) fn spec_ring_put_rs<L>(
     oid: u32,
     base_oid: u32,
     inval: u64,
@@ -398,11 +398,17 @@ pub(crate) unsafe fn spec_ring_put_rs(
     ok: bool,
     group_leaf: c_int,
     gran: u32,
-    layout: *const u8,
+    layout: Option<&L>,
 ) {
     let mut buf = [0u8; BIND_LAYOUT_BYTES];
-    if !layout.is_null() {
-        unsafe { sift_pg_base::guard::copy_opt(layout, buf.as_mut_ptr(), size_of::<[u8; BIND_LAYOUT_BYTES]>()) };
+    if let Some(lay) = layout {
+        unsafe {
+            sift_pg_base::guard::copy_opt(
+                ptr::from_ref(lay).cast::<u8>(),
+                buf.as_mut_ptr(),
+                size_of::<[u8; BIND_LAYOUT_BYTES]>(),
+            )
+        };
     }
     if let Ok(mut guard) = SPEC_RING.lock() {
         let cache = guard.get_or_insert_with(|| MapSpecRingCache::new(MAP_SPEC_CACHE_SIZE));

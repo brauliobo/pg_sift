@@ -71,7 +71,7 @@ fn stored_rec_and_budget_rs(
         }
         let ce = map_part_cache_at_rs(mr, st.as_ptr(), stored_idx)?;
         *ce_out = ce;
-        let rej1 = map_budget_rec_rejects_rs(mr, ce, o, rec)?;
+        let rej1 = map_budget_rec_rejects_rs(mr, ce.as_mut(), o, rec.as_ref())?;
         if rej1 {
             return Ok(2);
         }
@@ -210,7 +210,7 @@ pub(crate) fn try_combine_month_day_rs(
                 if want_m[s] { (month_st, month_idx, month_rec) } else { (day_st, day_idx, day_rec) };
             bounds.set(slo[s], shi[s]);
             mr.preds_checked = false;
-            match combine::try_bound_with(mr, &sub_o, st, st_idx, rec, &mut saved[s], miss) {
+            match combine::try_bound_with(mr, &sub_o, st.as_mut(), st_idx, rec.as_ref(), &mut saved[s], miss) {
                 Ok(true) => {
                     nprepared += 1;
                     last_cube = s as i32;
@@ -251,7 +251,7 @@ pub(crate) fn try_combine_month_day_rs(
             }
             folded?;
             if !raw_span[s] && !saved[s].pb.stored.is_null() {
-                sift_preagg_stored_scan(saved[s].pb.stored.cast());
+                sift_preagg_stored_scan(saved[s].pb.stored.as_mut());
             }
         }
         crate::leaf::ops::sift_pg_map_note_elem_hit(
@@ -317,14 +317,14 @@ fn bind_granule_rs(
                     fast_stored = Some(stored);
                 }
             }
-            if let Some(fast_stored) = fast_stored {
+            if let Some(mut fast_stored) = fast_stored {
                 let fast_idx = mr.pb.stored_idx;
                 let (mut rec, mut ce) = (ptr::null(), ptr::null_mut());
                 let brc = stored_rec_and_budget_rs(mr, or, fast_stored, fast_idx, &mut rec, &mut ce)?;
                 if brc == 2 {
                     *miss = Some(COST_MISS);
                 } else if brc == 1
-                    && bind_payload_cb_rs(mr, or, fast_stored.as_ptr(), fast_idx, rec, ptr::null_mut())?
+                    && bind_payload_cb_rs(mr, or, Some(fast_stored.as_mut()), fast_idx, rec.as_ref(), None)?
                     && map_try_bound_rs(mr, or, ptr::null_mut(), miss)?
                 {
                     return Ok(true);
@@ -370,7 +370,14 @@ fn bind_granule_rs(
                         continue;
                     }
                     let mut incompat = false;
-                    let bound_ok = bind_payload_cb_rs(mr, or, st.as_ptr(), cur_idx as i32, rec, &mut incompat)?;
+                    let bound_ok = bind_payload_cb_rs(
+                        mr,
+                        or,
+                        Some(st.as_mut()),
+                        cur_idx as i32,
+                        rec.as_ref(),
+                        Some(&mut incompat),
+                    )?;
                     if bound_ok {
                         if map_try_bound_rs(mr, or, ptr::null_mut(), miss)? {
                             return Ok(true);

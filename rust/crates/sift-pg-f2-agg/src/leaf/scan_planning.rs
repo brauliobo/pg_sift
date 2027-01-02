@@ -86,19 +86,17 @@ pub unsafe fn sift_f2as_pg_frontier_scan_span(
     };
     let _ = unsafe { sift_f2as_scan_span(&mut r, err) };
 }
-pub unsafe fn sift_f2as_pg_store_pf_sel_info(p: *const CSiftStorePart, dense_out: &mut bool, selective_out: &mut bool) {
+pub fn sift_f2as_pg_store_pf_sel_info(p: &CSiftStorePart, dense_out: &mut bool, selective_out: &mut bool) {
     unsafe {
-        let s = (*p).s;
-        let order = &(*s).order;
+        let order = &(*p.s).order;
         let dense = order.is_dense();
         let gseen = order.granules_seen();
         *dense_out = dense;
-        *selective_out = sift_store_pred_likely_selective(&*p.cast()) && (gseen == 0 || !dense);
+        *selective_out = sift_store_pred_likely_selective(&*ptr::from_ref(p).cast()) && (gseen == 0 || !dense);
     }
 }
-pub unsafe fn sift_f2as_pg_store_pf_remote_op(p: *mut CSiftStorePart, cur_g: u32, close: bool, err: *mut SiftErrBuf) {
+pub fn sift_f2as_pg_store_pf_remote_op(store_part: &mut CSiftStorePart, cur_g: u32, close: bool, err: &mut SiftErrBuf) {
     unsafe {
-        let store_part = &mut *p;
         let rpf = store_part.remote_pf;
         if close {
             let _ = scan::sift_pg_f2scan_tier_pf_close(rpf.cast(), err);
@@ -110,8 +108,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_op(p: *mut CSiftStorePart, cur_g: u32
             let off = if let Some(gsr) = gs.as_ref()
                 && cur_g < part.hdr().ngranules
             {
-                let gdirs = pin.granules();
-                gsr.off + u64::from(gdirs[cur_g as usize].data_off)
+                gsr.off + u64::from(pin.granules()[cur_g as usize].data_off)
             } else {
                 0
             };
@@ -119,9 +116,9 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_op(p: *mut CSiftStorePart, cur_g: u32
         }
     }
 }
-pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(p: *mut CSiftStorePart, g: u32, err: *mut SiftErrBuf) -> bool {
+pub fn sift_f2as_pg_store_pf_granule_wanted(sp: &mut CSiftStorePart, g: u32, err: &mut SiftErrBuf) -> bool {
+    let p = ptr::from_mut(sp);
     unsafe {
-        let sp = &*p;
         let s = &*sp.s;
         let o = &*s.o;
         let d = &*sp.d;
@@ -153,7 +150,7 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(p: *mut CSiftStorePart, g: u3
         let bridge = o.bridge;
         if !bridge.is_null() && !hcd {
             let tix = sift_f2as_pg_pin_aux(o.rel, pin, 2, 0, err);
-            if err.as_ref().is_some_and(|e| e.status != 0) {
+            if err.status != 0 {
                 return false;
             }
             let te = &*tix.cast::<sift_abi::ffi::CSiftTidIndexEntry>().add(g as usize);
@@ -192,13 +189,8 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(p: *mut CSiftStorePart, g: u3
         true
     }
 }
-pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
-    p: *mut CSiftStorePart,
-    spans: &[[u32; 2]],
-    err: *mut SiftErrBuf,
-) -> bool {
+pub fn sift_f2as_pg_store_pf_remote_emit(sp: &mut CSiftStorePart, spans: &[[u32; 2]], err: &mut SiftErrBuf) -> bool {
     unsafe {
-        let sp = &mut *p;
         let o = &*(*sp.s).o;
         let pin = &*sp.pin;
         let part = &*pin.part_ptr();
@@ -333,15 +325,20 @@ pub unsafe fn sift_f2as_pg_two_fanout_arm(
         u.pull = ptr::null_mut();
     }
 }
-pub unsafe fn sift_f2as_pg_dlp_mvcc_ok(dlp: *mut c_void, snap: *mut sift_abi::HostSnap, err: *mut SiftErrBuf) -> bool {
+pub fn sift_f2as_pg_dlp_mvcc_ok<D>(dlp: &mut D, snap: Option<&sift_abi::HostSnap>, err: &mut SiftErrBuf) -> bool {
     let mut r_flag0: bool = Default::default();
     unsafe {
-        scan::sift_pg_f2scan_derived_list_mvcc_ok(dlp.cast(), snap.cast(), &raw mut r_flag0, err) == SiftStatus::Ok
+        scan::sift_pg_f2scan_derived_list_mvcc_ok(
+            ptr::from_mut(dlp).cast(),
+            snap.map_or(ptr::null_mut(), |s| s.as_ptr()).cast(),
+            &raw mut r_flag0,
+            err,
+        ) == SiftStatus::Ok
             && r_flag0
     }
 }
-pub unsafe fn sift_f2as_pg_dlp_unlock(dlp: *mut c_void, err: *mut SiftErrBuf) {
-    let _ = unsafe { scan::sift_pg_f2scan_derived_list_unlock(dlp.cast(), err) };
+pub fn sift_f2as_pg_dlp_unlock<D>(dlp: &mut D, err: &mut SiftErrBuf) {
+    let _ = unsafe { scan::sift_pg_f2scan_derived_list_unlock(ptr::from_mut(dlp).cast(), err) };
 }
 pub(crate) unsafe fn begin_index_morsel(
     s: *mut crate::scan::fill::CAggScan<'_>,
@@ -381,55 +378,61 @@ pub(crate) unsafe fn begin_index_morsel(
         drop(_old_mcxt);
     }
 }
-pub unsafe fn sift_f2as_pg_inj_pgexpr_inputs(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    drv: *const c_void,
-    cols_out: *mut u8,
+pub fn sift_f2as_pg_inj_pgexpr_inputs<D>(
+    spec: &sift_abi::handles::SiftAggSpec,
+    drv: &D,
+    cols_out: &mut [u8],
     nin_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let mut item: Box<crate::preagg::core::abi::CSiftAggPgItem> =
             Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         if scan::sift_pg_f2scan_agg_pgexpr_item(
-            spec.cast_mut(),
+            ptr::from_ref(spec).cast_mut(),
             crate::common::host_arg(drv),
             (&raw mut *item).cast(),
             err,
         ) == SiftStatus::Ok
         {
             let nin: c_int = item.nin;
-            {
-                *nin_out = nin;
-                let nbytes = (nin.max(0) as usize) * 44; // sizeof(SiftAggCol)
-                sift_pg_base::guard::copy_opt((&raw const item.col).cast(), cols_out, nbytes);
-            }
+            *nin_out = nin;
+            let nbytes = (nin.max(0) as usize) * 44; // sizeof(SiftAggCol)
+            sift_pg_base::guard::copy_opt((&raw const item.col).cast(), cols_out.as_mut_ptr(), nbytes);
         }
     }
 }
-pub unsafe fn sift_f2as_pg_inj_elem_eval_batch(
-    eev: *mut sift_abi::handles::SiftAggElemEval,
-    v0: *const CSiftVec,
+pub fn sift_f2as_pg_inj_elem_eval_batch(
+    eev: &mut sift_abi::handles::SiftAggElemEval,
+    v0: &CSiftVec,
     cnt: u32,
-    keep: *mut u64,
-    err: *mut SiftErrBuf,
+    keep: &mut [u64],
+    err: &mut SiftErrBuf,
 ) {
-    let _ =
-        unsafe { scan::sift_pg_f2scan_agg_elem_eval(eev.cast(), crate::common::host_arg(v0), keep.cast(), cnt, err) };
+    let _ = unsafe {
+        scan::sift_pg_f2scan_agg_elem_eval(
+            ptr::from_mut(eev).cast(),
+            crate::common::host_arg(v0),
+            keep.as_mut_ptr().cast(),
+            cnt,
+            err,
+        )
+    };
 }
-pub unsafe fn sift_f2as_pg_inj_run_derive(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    em: *mut c_void,
+pub fn sift_f2as_pg_inj_run_derive<E>(
+    spec: &sift_abi::handles::SiftAggSpec,
+    em: &mut E,
     k: c_int,
     cnt: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
-        let kind: c_int = (*spec.cast::<sift_pg_agg_exec::abi::spec::CSiftAggSpec>()).derive[k as usize].kind as c_int;
+        let kind: c_int =
+            (*ptr::from_ref(spec).cast::<sift_pg_agg_exec::abi::spec::CSiftAggSpec>()).derive[k as usize].kind as c_int;
         let _ = if kind == 7 {
-            scan::sift_pg_f2scan_un_emit_pg_pairs(em.cast(), k, err)
+            scan::sift_pg_f2scan_un_emit_pg_pairs(ptr::from_mut(em).cast(), k, err)
         } else {
-            scan::sift_pg_f2scan_un_emit_arith_pairs(em.cast(), cnt, k, err)
+            scan::sift_pg_f2scan_un_emit_arith_pairs(ptr::from_mut(em).cast(), cnt, k, err)
         };
     }
 }
@@ -460,12 +463,12 @@ pub fn sift_f2as_pg_col_def_datum_ok(cd: &CColDef, nleaves: c_int) -> bool {
         }
     }
 }
-pub unsafe fn sift_f2as_pg_store_from_oid(
+pub fn sift_f2as_pg_store_from_oid(
     relid: u32,
     is_table: bool,
     check_trusted: bool,
     trusted_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *const c_void {
     unsafe {
         let mut r_ptr1: *mut u8 = core::ptr::null_mut();

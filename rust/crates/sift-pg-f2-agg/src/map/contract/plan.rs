@@ -452,9 +452,9 @@ unsafe fn plan_cube_covers_map_quals(
             }
             let is_fact_idx = p == 0 && !spec.is_table && !base.is_null();
             let n = sift_pg_map_quals_varattnos(
-                lst,
+                lst.cast::<sift_abi::PgList>().as_ref(),
                 is_fact_idx,
-                base.cast(),
+                &*base.cast::<sift_abi::HostRel>(),
                 sift_pg_base::guard::opt_slice_mut(attnos.as_mut_ptr(), attnos.len()),
                 attnos.len() as c_int,
             )?;

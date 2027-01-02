@@ -368,20 +368,20 @@ pub(crate) unsafe fn map_try_bound_rs(
             if need_live && !gran.pruned_all && gran.ncells > 0 {
                 let meas: Vec<c_int> = mr.pb.aggs.as_slice().iter().map(|agg| agg.meas).collect();
                 let subtracted = sift_pg_map_live_subtract(
-                    mr.pb.stored,
-                    mr.pb.record.cast(),
+                    &*mr.pb.stored,
+                    mr.pb.record.as_ref(),
                     o,
                     cd,
-                    mr.pb.dict.as_ptr().cast(),
-                    mr.run.spec().calls.as_ptr().cast(),
+                    Some(&mr.pb.dict),
+                    &*mr.run.spec().calls.as_ptr(),
                     mr.run.spec().calls.count(),
-                    meas.as_ptr(),
+                    &meas,
                     mr.pb.nn_meas,
                     mr.pb.bcol >= 0,
                     mr.pb.has_dist,
                     mr.pb.is_per_fact,
                     mr.pb.cd_att_bloom,
-                    mr.pb.cd_inputs.cast(),
+                    mr.pb.cd_inputs.as_ref(),
                     &mut gran,
                 )?;
                 if !subtracted {

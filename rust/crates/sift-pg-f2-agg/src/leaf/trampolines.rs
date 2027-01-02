@@ -43,8 +43,9 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_sink(arg: *mut c_void, b: *const CF2Batch) {
-    unsafe { pg_global::result(|| (*arg.cast::<crate::scan::fill::CAggScan<'_>>()).consume_batch(&*b)) };
+pub extern "C" fn sift_f2_agg_sink(arg: Option<&mut crate::scan::fill::CAggScan<'_>>, b: Option<&CF2Batch>) {
+    let (Some(scan), Some(batch)) = (arg, b) else { return };
+    unsafe { pg_global::result(|| scan.consume_batch(batch)) };
 }
 pub unsafe extern "C" fn sift_agg_preagg_map_injective(
     spec: *const SiftAggSpec,

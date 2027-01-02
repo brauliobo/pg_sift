@@ -302,77 +302,61 @@ pub(crate) fn map_preopen_budget_rejects_rs(
         Ok(true)
     }
 }
-pub(crate) unsafe fn map_budget_rec_rejects_rs(
+pub(crate) fn map_budget_rec_rejects_rs(
     mr: &mut CMapPreagg<'_>,
-    ce: *const CMapStoredPartCache,
+    ce: Option<&mut CMapStoredPartCache>,
     or: &GranuleOffer<'_>,
-    rec: *const SiftDerivedRecord,
+    rec: Option<&SiftDerivedRecord>,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let mut rej = false;
-
-        if ce.is_null() || rec.is_null() {
-            return Ok(rej);
-        }
-        {
-            let rr = &*rec;
-            let (has_rej, rej_part_nbytes, rej_work, rej_all_blocks, rej_time_frac, rej_cube, derived_gen) = {
-                let cer = &*ce;
-                (
-                    cer.has_budget_rej,
-                    cer.rej_part_nbytes,
-                    cer.rej_work,
-                    cer.rej_all_blocks,
-                    cer.rej_time_frac,
-                    cer.rej_cube,
-                    cer.derived_gen,
-                )
-            };
-            if !has_rej
-                || rej_part_nbytes == 0
-                || rr.part.nbytes == 0
-                || !mr.dim_ctx.has_mem_filter
-                || sift_pg_map_force_agg()
-                || rr.link.derived_gen == derived_gen
-            {
-                return Ok(rej);
-            }
-            let cur_tf = if rej_all_blocks { 1.0 } else { map_time_frac_impl(mr, None, or, true)?.0 };
-            let base_rows = or.nrows();
-            let mf = map_match_frac_impl(mr, Some(&(*ce).pb), or)?;
-            let row_elems = crate::map::contract::map_row_elems_for_cache_rs(mr, ce.cast_mut().as_mut(), rej_cube)?;
-            let budget = elem_raw_budget(base_rows, mf, row_elems);
-            rej = map_budget_rec_rejects(
-                has_rej,
-                rej_part_nbytes,
-                rej_work,
-                rej_all_blocks,
-                rej_time_frac,
-                cur_tf,
-                rr.part.nbytes,
-                budget,
-            );
-        }
-
-        Ok(rej)
+    let (Some(cer), Some(rr)) = (ce, rec) else { return Ok(false) };
+    let (has_rej, rej_part_nbytes, rej_work, rej_all_blocks, rej_time_frac, rej_cube, derived_gen) = (
+        cer.has_budget_rej,
+        cer.rej_part_nbytes,
+        cer.rej_work,
+        cer.rej_all_blocks,
+        cer.rej_time_frac,
+        cer.rej_cube,
+        cer.derived_gen,
+    );
+    if !has_rej
+        || rej_part_nbytes == 0
+        || rr.part.nbytes == 0
+        || !mr.dim_ctx.has_mem_filter
+        || sift_pg_map_force_agg()
+        || rr.link.derived_gen == derived_gen
+    {
+        return Ok(false);
     }
+    let cur_tf = if rej_all_blocks { 1.0 } else { map_time_frac_impl(mr, None, or, true)?.0 };
+    let base_rows = or.nrows();
+    let mf = map_match_frac_impl(mr, Some(&cer.pb), or)?;
+    let row_elems = crate::map::contract::map_row_elems_for_cache_rs(mr, Some(cer), rej_cube)?;
+    let budget = elem_raw_budget(base_rows, mf, row_elems);
+    Ok(map_budget_rec_rejects(
+        has_rej,
+        rej_part_nbytes,
+        rej_work,
+        rej_all_blocks,
+        rej_time_frac,
+        cur_tf,
+        rr.part.nbytes,
+        budget,
+    ))
 }
-pub(crate) unsafe fn map_budget_dir_rejects_rs(
-    ce: *const CMapStoredPartCache,
+pub(crate) fn map_budget_dir_rejects_rs<P>(
+    ce: Option<&CMapStoredPartCache>,
     rel: &HostRel,
-    pp: *const c_void,
+    pp: Option<&P>,
     cube: c_int,
     slot: u32,
     rspec: &SiftPreaggReadSpec,
 ) -> Result<bool, sift_host::SiftError> {
+    let (Some(cer), Some(pp)) = (ce, pp) else { return Ok(false) };
+    let pp = ptr::from_ref(pp).cast::<c_void>();
     unsafe {
         let mut rej = false;
-
-        if ce.is_null() {
-            return Ok(rej);
-        }
         {
-            let (cer, rs) = (&*ce, &*rspec);
+            let rs = rspec;
             if !cer.has_budget_rej
                 || rs.max_stored_work <= 0.0
                 || cer.rej_wlen == 0

@@ -155,11 +155,23 @@ impl<'r> MapRun<'r> {
     }
     pub(crate) fn reserve(&self, bytes: u64) -> bool {
         // SAFETY: the budget of an open run is null or valid.
-        unsafe { budget_try_reserve((*self.raw).budget.cast(), SPILL_MEMORY_CLASS as usize, bytes) }
+        unsafe {
+            budget_try_reserve(
+                (*self.raw).budget.cast::<sift_pg_agg_exec::shared::exec::CSiftAggBudget>().as_mut(),
+                SPILL_MEMORY_CLASS as usize,
+                bytes,
+            )
+        }
     }
     pub(crate) fn release(&self, bytes: u64) {
         // SAFETY: the budget of an open run is null or valid.
-        unsafe { budget_release((*self.raw).budget.cast(), SPILL_MEMORY_CLASS as usize, bytes) }
+        unsafe {
+            budget_release(
+                (*self.raw).budget.cast::<sift_pg_agg_exec::shared::exec::CSiftAggBudget>().as_mut(),
+                SPILL_MEMORY_CLASS as usize,
+                bytes,
+            )
+        }
     }
     pub(crate) fn note_residual(&self) {
         // SAFETY: the statistics of an open run are valid, and no reference to them is kept.

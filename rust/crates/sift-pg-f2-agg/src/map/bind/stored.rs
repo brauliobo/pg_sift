@@ -144,15 +144,7 @@ fn cached_map_preagg_spec_rs(
         let mut cid = 0u32;
         sift_pg_map_spec_probe_meta(base, &mut base_oid, &mut inval, &mut cid);
         let mut gran_u = SIFT_PREAGG_PART;
-        let hit = spec_ring_get_rs(
-            oid,
-            base_oid,
-            inval,
-            cid,
-            group_leaf_out,
-            &mut gran_u,
-            ptr::from_mut(layout_out).cast::<u8>(),
-        );
+        let hit = spec_ring_get_rs(oid, base_oid, inval, cid, group_leaf_out, &mut gran_u, Some(layout_out));
         if hit != 0 {
             if hit > 0 {
                 *gran_out = gran_u;
@@ -184,7 +176,7 @@ fn cached_map_preagg_spec_rs(
             return Ok(false);
         }
         if !has_pred {
-            spec_ring_put_rs(oid, base_oid, inval, cid, ok, group_leaf, gran_u, ptr::addr_of!(layout).cast::<u8>());
+            spec_ring_put_rs(oid, base_oid, inval, cid, ok, group_leaf, gran_u, Some(&layout));
         }
         if !ok {
             return Ok(false);

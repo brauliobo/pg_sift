@@ -27,7 +27,11 @@ pub unsafe extern "C" fn sift_f2_ambeginscan(
     nkeys: c_int,
     norderbys: c_int,
 ) -> *mut c_void {
-    unsafe { run_pg_ret(ptr::null_mut(), |eb| crate::leaf::pg::sift_f2as_pg_am_beginscan(index, nkeys, norderbys, eb)) }
+    unsafe {
+        run_pg_ret(ptr::null_mut(), |eb| {
+            crate::leaf::pg::sift_f2as_pg_am_beginscan(&*index, nkeys, norderbys, &mut *eb)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_f2_amrescan(
     scan: *mut c_void,
@@ -253,7 +257,7 @@ pub(crate) unsafe fn sift_f2_scan_survey(scan: *mut sift_abi::HostF2Scan) -> u64
     let mut r = 0u64;
     unsafe {
         pg_global::result(|| {
-            r = crate::common::call_eb(|eb| crate::leaf::pg::sift_f2as_pg_scan_survey(scan, eb))?;
+            r = crate::common::call_eb(|eb| crate::leaf::pg::sift_f2as_pg_scan_survey(&mut *scan, eb))?;
             Ok(())
         });
     }
@@ -261,22 +265,42 @@ pub(crate) unsafe fn sift_f2_scan_survey(scan: *mut sift_abi::HostF2Scan) -> u64
 }
 pub unsafe fn sift_store_prefetch_window(p: *mut c_void, cur_g: u32) {
     unsafe {
-        pg_global::result(|| sift_r3_rs_store_prefetch_window(p.cast(), cur_g));
+        pg_global::result(|| {
+            sift_r3_rs_store_prefetch_window(
+                p.cast::<sift_pg_f2_storage::storage::store::types_scan::CSiftStorePart>().as_mut(),
+                cur_g,
+            )
+        });
     }
 }
 pub unsafe fn sift_store_prefetch_morsel(p: *mut c_void, g_lo: u32, g_hi: u32) {
     unsafe {
-        pg_global::result(|| sift_r3_rs_store_prefetch_morsel(p.cast(), g_lo, g_hi));
+        pg_global::result(|| {
+            sift_r3_rs_store_prefetch_morsel(
+                p.cast::<sift_pg_f2_storage::storage::store::types_scan::CSiftStorePart>().as_mut(),
+                g_lo,
+                g_hi,
+            )
+        });
     }
 }
 pub unsafe fn sift_store_prefetch_advance(p: *mut c_void, cur_g: u32) {
     unsafe {
-        pg_global::result(|| sift_r3_rs_store_prefetch_advance(p.cast(), cur_g));
+        pg_global::result(|| {
+            sift_r3_rs_store_prefetch_advance(
+                p.cast::<sift_pg_f2_storage::storage::store::types_scan::CSiftStorePart>().as_mut(),
+                cur_g,
+            )
+        });
     }
 }
 pub unsafe fn sift_store_prefetch_close(p: *mut c_void) {
     unsafe {
-        pg_global::result(|| sift_r3_rs_store_prefetch_close(p.cast()));
+        pg_global::result(|| {
+            sift_r3_rs_store_prefetch_close(
+                p.cast::<sift_pg_f2_storage::storage::store::types_scan::CSiftStorePart>().as_mut(),
+            )
+        });
     }
 }
 /* ---- sink_ext / agg_read / store_schema_ops ---- */

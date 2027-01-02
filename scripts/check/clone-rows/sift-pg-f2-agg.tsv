@@ -48,6 +48,8 @@
 6	fn	alloc
 4	fn	alloc_uninit
 5	fn	bound_upper
+5	fn	budget_release
+10	fn	budget_try_reserve
 3	fn	col_def_value_lanes
 5	fn	col_def_value_lanes
 8	fn	collect_fused_arms
@@ -109,7 +111,7 @@
 9	fn	sift_f2_part_dicts_answer
 18	fn	sift_f2_scan_sink_maybe
 10	fn	sift_f2_store_par_stream
-13	fn	sift_f2as_pg_call_chunk_fn
+8	fn	sift_f2as_pg_call_chunk_fn
 12	fn	sift_f2as_pg_par_ref_unpack
 12	fn	sift_f2as_pg_part_key_marks
 4	fn	sift_f2as_pg_tupdesc_byval
@@ -134,14 +136,14 @@
 13	fn	sift_pg_map_dead_baked
 9	fn	sift_pg_map_elem_cells_ok_f2
 14	fn	sift_pg_map_eval_jexpr
+11	fn	sift_pg_map_gran_live_dirty
 13	fn	sift_pg_map_group_update_cells
 3	fn	sift_pg_map_list_append
-6	fn	sift_pg_map_pgexpr_of
+7	fn	sift_pg_map_pgexpr_of
 4	fn	sift_pg_map_pgexpr_vars
 3	fn	sift_pg_map_un_emit_derive_all
 7	fn	sift_pg_map_where_eq_str
 9	fn	sift_r3_pg_mcxt_create
-12	fn	sift_r3_rs_f2agg_vet
 12	fn	sift_rs_two_preagg_try_granule
 3	fn	spec_distinct
 2	fn	spine_probe_begin

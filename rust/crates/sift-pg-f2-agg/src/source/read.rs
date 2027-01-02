@@ -172,7 +172,7 @@ pub(crate) fn sift_r3_rs_f2agg_time_window(
     w: &CF2TimeWin,
 ) -> Result<CF2TimeWin, SiftError> {
     unsafe {
-        let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast(), e);
+        let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast::<sift_pg_sys::pg::Plan>().as_ref(), e);
         if tv.is_null() {
             sift_rs_f2_time_window_clean(&*ctx.index, &*core::ptr::from_ref(e).cast(), &*w)
         } else {
@@ -367,11 +367,11 @@ pub(crate) fn sift_r3_rs_f2agg_begin(
         sift_f2as_pg_xid_cache_init((&raw mut agg_ctx.xc).cast(), snapshot);
         call_eb(|eb| {
             sift_f2as_pg_vet_begin(
-                (&raw mut agg_ctx.vet).cast(),
-                heap,
-                snapshot,
-                (&raw mut agg_ctx.stats).cast(),
-                c.cast(),
+                &mut agg_ctx.vet,
+                heap.as_ref(),
+                snapshot.as_ref(),
+                (&raw mut agg_ctx.stats).cast::<sift_abi::handles::SiftAggScanStats>().as_mut(),
+                Some(&mut *c),
                 eb,
             );
         })?;
@@ -382,8 +382,8 @@ pub(crate) fn sift_r3_rs_f2agg_end(c: &mut CF2AggCtx) -> Result<(), SiftError> {
     unsafe {
         let ctx = &mut *c;
         let (dirty, idx, heap) = (ctx.dirty_rows, ctx.index, ctx.heap);
-        call_eb(|eb| sift_f2as_pg_vet_end((&raw mut ctx.vet).cast(), eb))
-            .and_then(|()| call_eb(|eb| sift_f2as_pg_rel_close_pair(idx, heap, dirty, eb)))
+        call_eb(|eb| sift_f2as_pg_vet_end(&mut ctx.vet, eb))
+            .and_then(|()| call_eb(|eb| sift_f2as_pg_rel_close_pair(&*idx, &*heap, dirty, eb)))
     }
 }
 pub(crate) fn sift_r3_rs_f2agg_pending(
@@ -435,13 +435,13 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
         agg_part.e = e;
         agg_part.d = d;
         agg_part.px = px.map_or(core::ptr::null_mut(), |h| h.as_ptr());
-        call_eb(|eb| sift_f2as_pg_f2agg_pin_attach(pin, p.cast(), cx, eb))?;
+        call_eb(|eb| sift_f2as_pg_f2agg_pin_attach(&mut *pin, agg_part, cx.as_mut(), eb))?;
         let agg_part = &mut *p.cast::<CF2AggPart>();
         let pinr = &*pin;
         let (part, dir) = (pinr.part_ptr(), pinr.granules());
         let ngranules = dir.len() as u32;
         let ctx = &mut *c;
-        let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast(), e);
+        let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast::<sift_pg_sys::pg::Plan>().as_ref(), &*e);
         let xc = (&raw mut ctx.xc).cast();
         let cd = call_eb(|eb| sift_f2as_pg_cdi_snapshot_map(index, e, tv, mver, part, xc, eb))?;
         drop(_old_mcxt);

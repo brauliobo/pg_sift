@@ -65,7 +65,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
         let views = alloc_typed::<CColView>(schema.ncols_raw().max(1) as usize, true)?;
         for &lf in leaves {
             let lfu = lf as usize;
-            let v = call_eb(|eb| sift_f2as_pg_rowbuf_view(rb, lf, eb))?;
+            let v = call_eb(|eb| sift_f2as_pg_rowbuf_view(&*rb, lf, eb))?;
             let r = &*rb;
             let view = &mut *views.add(lfu);
             *view = v;
@@ -128,8 +128,16 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_vet(
     mask: *mut u64,
 ) -> Result<u16, SiftError> {
     unsafe {
-        let vet = (&raw mut c.vet).cast();
-        call_eb(|eb| sift_f2as_pg_vet_mask(vet, tid, n, why, mask, eb))
+        let n_u = n.max(0) as usize;
+        call_eb(|eb| {
+            sift_f2as_pg_vet_mask(
+                &mut c.vet,
+                sift_pg_base::guard::opt_slice(tid, n_u),
+                why,
+                sift_pg_base::guard::opt_slice_mut(mask, n_u.div_ceil(64)),
+                eb,
+            )
+        })
     }
 }
 pub(crate) fn f2agg_part_why(c: &mut CF2AggCtx, p: Option<&CF2AggPart>) -> c_int {
@@ -153,7 +161,16 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_fetch(
     isnull: *mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let vet = (&raw mut c.vet).cast();
-        crate::common::call_eb(|eb| sift_f2as_pg_vet_fetch(vet, addr, attnos, n, values, isnull, eb))
+        let n_u = n.max(0) as usize;
+        crate::common::call_eb(|eb| {
+            sift_f2as_pg_vet_fetch(
+                &mut *(&raw mut c.vet).cast(),
+                addr,
+                sift_pg_base::guard::opt_slice(attnos, n_u),
+                sift_pg_base::guard::opt_slice_mut(values, n_u),
+                sift_pg_base::guard::opt_slice_mut(isnull, n_u),
+                eb,
+            )
+        })
     }
 }

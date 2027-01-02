@@ -37,33 +37,23 @@ pub(crate) fn sift_pg_map_veto_has_cost_exceeds(veto_list: Option<&sift_abi::PgL
         false
     }
 }
-pub(crate) unsafe fn sift_pg_map_live_subtract<G>(
-    st: *const sift_pg_f2_scope::shared::CSiftPreaggStored,
-    rec: *const c_void,
+pub(crate) fn sift_pg_map_live_subtract<R, D, A, I, G>(
+    st: &sift_pg_f2_scope::shared::CSiftPreaggStored,
+    rec: Option<&R>,
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
-    dict: *const c_void,
-    aggs: *const c_void,
+    cd: &CSiftPreaggCubeDesc,
+    dict: Option<&D>,
+    aggs: &A,
     naggs: c_int,
-    meas: *const c_int,
+    meas: &[c_int],
     nn_meas: c_int,
     has_bcol: bool,
     has_dist: bool,
     is_per_fact: bool,
     bloom: u64,
-    inputs: *const c_void,
-    gran: *mut G,
+    inputs: Option<&I>,
+    gran: &mut G,
 ) -> Result<bool, SiftError> {
-    let (st_m, rec_m, o_m, cd_m, dict_m, aggs_m, meas_m, in_m) = (
-        st.cast_mut(),
-        rec.cast_mut(),
-        core::ptr::from_ref(o.record()).cast_mut(),
-        cd.cast_mut(),
-        dict.cast_mut(),
-        aggs.cast_mut(),
-        meas.cast_mut(),
-        inputs.cast_mut(),
-    );
     let mut a = preaggregate::AggPreaggReadsForAggs {
         index1: naggs,
         index2: nn_meas,
@@ -71,15 +61,15 @@ pub(crate) unsafe fn sift_pg_map_live_subtract<G>(
         flag0: has_bcol,
         flag1: has_dist,
         flag2: is_per_fact,
-        arg0: st_m.cast(),
-        arg1: rec_m.cast(),
-        arg2: o_m.cast(),
-        arg3: cd_m.cast(),
-        arg4: dict_m.cast(),
-        arg5: aggs_m.cast(),
-        arg6: meas_m.cast(),
-        arg7: in_m.cast(),
-        arg8: gran.cast(),
+        arg0: ptr::from_ref(st).cast_mut().cast(),
+        arg1: rec.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut()).cast(),
+        arg2: ptr::from_ref(o.record()).cast_mut().cast(),
+        arg3: ptr::from_ref(cd).cast_mut().cast(),
+        arg4: dict.map_or(ptr::null_mut(), |d| ptr::from_ref(d).cast_mut()).cast(),
+        arg5: ptr::from_ref(aggs).cast_mut().cast(),
+        arg6: meas.as_ptr().cast_mut().cast(),
+        arg7: inputs.map_or(ptr::null_mut(), |i| ptr::from_ref(i).cast_mut()).cast(),
+        arg8: ptr::from_mut(gran).cast(),
     };
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
@@ -235,65 +225,67 @@ unsafe fn map_cal_align_walk(
     if node.is_null() {
         return Ok(true);
     }
-    let nu = unsafe { node_view(node.as_ref(), true) };
-    match nu.kind {
-        3 => {
-            if nu.count == 2 {
-                let a0 = unsafe { node_view(nu.first.cast::<sift_abi::PgNode>().as_ref(), true) };
-                let a1 = unsafe { node_view(nu.second.cast::<sift_abi::PgNode>().as_ref(), true) };
-                let swapped = a1.kind == 1 && a0.kind == 2;
-                let (v, c) = if a0.kind == 1 && a1.kind == 2 {
-                    (Some(a0), Some(a1))
-                } else if swapped {
-                    (Some(a1), Some(a0))
-                } else {
-                    (None, None)
-                };
-                if let (Some(v), Some(c)) = (v, c) {
-                    let att = v.attno;
-                    if !c.is_null
-                        && c.type_id == 1082
-                        && att > 0
-                        && !first.is_null()
-                        && unsafe { opt_slice(first, att as usize + 1)[att as usize] } == target_leaf
-                    {
-                        let mut oc = primitives::GetOpcode::new(9, nu.operator_id);
-                        pg_try(|eb| unsafe { oc.call(eb) })?;
-                        let fid = if swapped {
-                            match oc.oid0 {
-                                1090 => 1088,
-                                1088 => 1090,
-                                1089 => 1087,
-                                1087 => 1089,
-                                x => x,
+    unsafe {
+        let nu = node_view(node.as_ref(), true);
+        match nu.kind {
+            3 => {
+                if nu.count == 2 {
+                    let a0 = node_view(nu.first.cast::<sift_abi::PgNode>().as_ref(), true);
+                    let a1 = node_view(nu.second.cast::<sift_abi::PgNode>().as_ref(), true);
+                    let swapped = a1.kind == 1 && a0.kind == 2;
+                    let (v, c) = if a0.kind == 1 && a1.kind == 2 {
+                        (Some(a0), Some(a1))
+                    } else if swapped {
+                        (Some(a1), Some(a0))
+                    } else {
+                        (None, None)
+                    };
+                    if let (Some(v), Some(c)) = (v, c) {
+                        let att = v.attno;
+                        if !c.is_null
+                            && c.type_id == 1082
+                            && att > 0
+                            && !first.is_null()
+                            && opt_slice(first, att as usize + 1)[att as usize] == target_leaf
+                        {
+                            let mut oc = primitives::GetOpcode::new(9, nu.operator_id);
+                            pg_try(|eb| oc.call(eb))?;
+                            let fid = if swapped {
+                                match oc.oid0 {
+                                    1090 => 1088,
+                                    1088 => 1090,
+                                    1089 => 1087,
+                                    1087 => 1089,
+                                    x => x,
+                                }
+                            } else {
+                                oc.oid0
+                            };
+                            let dt = i64::from(c.value as i32);
+                            let ok = match fid {
+                                1090 | 1087 => crate::preagg::elem_month::day_is_month_start(dt),
+                                1088 | 1089 => crate::preagg::elem_month::day_is_month_end(dt),
+                                _ => fid != 1086,
+                            };
+                            if !ok {
+                                return Ok(false);
                             }
-                        } else {
-                            oc.oid0
-                        };
-                        let dt = i64::from(c.value as i32);
-                        let ok = match fid {
-                            1090 | 1087 => crate::preagg::elem_month::day_is_month_start(dt),
-                            1088 | 1089 => crate::preagg::elem_month::day_is_month_end(dt),
-                            _ => fid != 1086,
-                        };
-                        if !ok {
-                            return Ok(false);
                         }
                     }
                 }
+                Ok(true)
             }
-            Ok(true)
-        }
-        4 | 6 | 7 | 8 => {
-            for arg in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(nu.args.cast()) } {
-                if !unsafe { map_cal_align_walk(arg.cast(), first, target_leaf)? } {
-                    return Ok(false);
+            4 | 6 | 7 | 8 => {
+                for arg in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(nu.args.cast()) {
+                    if !map_cal_align_walk(arg.cast(), first, target_leaf)? {
+                        return Ok(false);
+                    }
                 }
+                Ok(true)
             }
-            Ok(true)
+            5 => map_cal_align_walk(nu.args.cast(), first, target_leaf),
+            _ => Ok(true),
         }
-        5 => unsafe { map_cal_align_walk(nu.args.cast(), first, target_leaf) },
-        _ => Ok(true),
     }
 }
 pub(crate) unsafe fn sift_pg_map_quals_cal_aligned(
@@ -303,13 +295,15 @@ pub(crate) unsafe fn sift_pg_map_quals_cal_aligned(
 ) -> Result<bool, SiftError> {
     unsafe { map_cal_align_walk(quals.cast(), first, target_leaf) }
 }
-pub(crate) unsafe fn sift_pg_map_quals_varattnos(
-    lst: *const c_void,
+pub(crate) fn sift_pg_map_quals_varattnos(
+    lst: Option<&sift_abi::PgList>,
     is_fact_idx: bool,
-    base_v: *mut c_void,
+    base_v: &HostRel,
     out: &mut [c_int],
     cap: c_int,
 ) -> Result<c_int, SiftError> {
+    let lst = lst.map_or(ptr::null(), ptr::from_ref).cast::<c_void>();
+    let base_v = base_v.as_ptr().cast::<c_void>();
     let mut rm = primitives::RelationGetDescr::new(base_v.cast());
     pg_try(|eb| unsafe { rm.call(eb) })?;
     let map_idx = is_fact_idx && rm.flag1;

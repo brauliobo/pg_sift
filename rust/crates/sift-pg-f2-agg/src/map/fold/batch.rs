@@ -123,35 +123,28 @@ pub(super) fn emit_group_rs(mr: &mut CMapPreagg<'_>, ndist: c_int, n: u32) -> Re
     }
 }
 const CORRUPT_DIST_MSG: &str = "sift: a set of distinct values names more codes than its dictionary holds";
-pub(super) unsafe fn dist_values_buf_rs(
-    rref: *const SiftPreaggDistRef,
-    bytes: *const u8,
-    dvals: *mut i64,
-    cap: u32,
+pub(super) fn dist_values_buf_rs(
+    rref: &SiftPreaggDistRef,
+    bytes: Option<&u8>,
+    dvals: &mut [i64],
 ) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        let nv =
-            sift_pg_map_dist_values(&*rref, bytes.as_ref(), sift_pg_base::guard::opt_slice_mut(dvals, cap as usize))?;
-        if nv > cap {
-            return Err(sift_host::SiftError::corrupt_data(CORRUPT_DIST_MSG));
-        }
-        Ok(nv)
+    let nv = sift_pg_map_dist_values(rref, bytes, dvals)?;
+    if nv > dvals.len() as u32 {
+        return Err(sift_host::SiftError::corrupt_data(CORRUPT_DIST_MSG));
     }
+    Ok(nv)
 }
-pub(super) unsafe fn dist_read_one_rs(
+pub(super) fn dist_read_one_rs(
     gran: &CPreaggGran,
-    rref: *const SiftPreaggDistRef,
-    dvals: *mut i64,
-    cap: u32,
+    rref: &SiftPreaggDistRef,
+    dvals: &mut [i64],
 ) -> Result<u32, sift_host::SiftError> {
-    unsafe {
-        let p;
-        let bytes = if (*rref).len > 0 {
-            p = distinct_values(gran, &*rref)?;
-            p.as_ptr()
-        } else {
-            ptr::null()
-        };
-        Ok(dist_values_buf_rs(rref, bytes, dvals, cap)?)
-    }
+    let p;
+    let bytes = if rref.len > 0 {
+        p = distinct_values(gran, rref)?;
+        p.first()
+    } else {
+        None
+    };
+    dist_values_buf_rs(rref, bytes, dvals)
 }

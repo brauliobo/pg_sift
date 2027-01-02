@@ -50,7 +50,7 @@ unsafe fn bind_cubes_rs(
         let cubes = ptr::from_ref(cr);
         let mr_spec = mr.run.spec();
         let spec = if let Some(st) = stored.as_ref() { stored_residual_inner(st, mr_spec)? } else { mr_spec };
-        let rdim = if mr.range_dim >= 0 { ptr::from_ref(u.dim(mr.range_dim).as_raw()).cast() } else { ptr::null() };
+        let rdim = (mr.range_dim >= 0).then(|| &*ptr::from_ref(u.dim(mr.range_dim).as_raw()).cast());
         let implied = if let Some(st) = stored.as_ref() {
             sift_pg_map_stored_implied_preds(st, &*or.record().rel, &*or.record().schema, u.preds())?
         } else {
@@ -64,8 +64,8 @@ unsafe fn bind_cubes_rs(
             rdim,
             mr.range_leaf,
             u.npred(),
-            (*u.raw()).vqual_exact,
-            sift_pg_base::pg::mem::context_ptr(bind_cx).cast(),
+            (*u.raw()).vqual_exact.as_mut(),
+            sift_pg_base::pg::mem::context_ptr(bind_cx).as_mut(),
         )? {
             return Ok(false);
         }
@@ -163,11 +163,11 @@ unsafe fn bind_cubes_rs(
                 } else {
                     let ok = sift_pg_map_injective(
                         mr.run.spec(),
-                        ptr::addr_of!((*u.raw()).em).cast(),
-                        (*u.raw()).eev,
-                        u.pipe().cast(),
-                        ptr::addr_of!(try_pb.dict[try_pb.key_dim as usize].d).cast(),
-                        sift_pg_base::pg::mem::context_ptr(bind_cx).cast(),
+                        &(*u.raw()).em,
+                        (*u.raw()).eev.as_ref(),
+                        &*u.pipe(),
+                        &try_pb.dict[try_pb.key_dim as usize].d,
+                        sift_pg_base::pg::mem::context_ptr(bind_cx).as_mut(),
                         &mut mr.keep,
                     )?;
                     ok
@@ -322,12 +322,12 @@ pub(crate) unsafe fn map_bind_payload_rs(
         let mut derived: *mut SiftDerivedListPart = ptr::null_mut();
         let mut pp: Option<&CPreaggPart> = if !mr.list_ext.is_null() {
             derived = sift_pg_map_derived_list_bind_part(
-                ptr::addr_of_mut!(mr.list_bind).cast(),
+                &mut mr.list_bind,
                 or,
-                rel,
-                part.cast(),
-                stored,
-                record_ptr,
+                &*rel,
+                &*part.cast::<sift_abi::handles::SiftPart>(),
+                stored.as_mut(),
+                record,
             )?;
             derived.as_ref().and_then(|dr| dr.preagg.cast::<CPreaggPart>().as_ref())
         } else if record.is_none()

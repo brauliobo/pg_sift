@@ -514,7 +514,11 @@ pub(crate) fn sift_rs_map_fold_dist_cells(
                             continue;
                         }
                         let cm = cell_rows(mr, pl, gr.ncells, ci);
-                        let nv = dist_values_buf_rs(refs[ci], bufs[ci].as_ptr(), mr.dvals.0, cap)?;
+                        let nv = dist_values_buf_rs(
+                            &*refs[ci],
+                            bufs[ci].first(),
+                            sift_pg_base::guard::opt_slice_mut(mr.dvals.0, cap as usize),
+                        )?;
                         n = push_dist_bin(
                             mr,
                             cell,
@@ -566,7 +570,8 @@ pub(crate) fn sift_rs_map_fold_dist_cells(
                     if (rref.mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY {
                         continue;
                     }
-                    let nv = dist_read_one_rs(gr, rref, mr.dvals.0, cap)?;
+                    let nv =
+                        dist_read_one_rs(gr, &*rref, sift_pg_base::guard::opt_slice_mut(mr.dvals.0, cap as usize))?;
                     let bcol = if bcol_id >= 0 { b as i32 } else { -1 };
                     n = push_dist_bin(mr, cell, dict, opt_slice(mr.dvals.0, nv as usize), bcol, ndist as i32, cm, n)?;
                 }

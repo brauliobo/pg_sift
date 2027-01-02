@@ -41,7 +41,7 @@ pub(crate) fn sift_r3_rs_map_dim_eval_resid(
                     _ => &raw const state.ev[0],
                 };
             }
-            crate::common::call_eb(|eb| sift_f2as_pg_pgexpr_eval(pg, &mut inv, core::ptr::from_mut(batch).cast(), eb))?;
+            crate::common::call_eb(|eb| sift_f2as_pg_pgexpr_eval(&mut *pg, &mut inv, batch, eb))?;
             let expr = &*pg.cast::<CSiftAggPgExpr>();
             let mut active = 0u16;
             for (w, keep) in batch.mask[..nw].iter_mut().enumerate() {

@@ -35,14 +35,7 @@ use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColValUnion, SiftColValue, SiftZone};
 const MAP_RANGE_MD_TREE: usize = MAP_RANGE_MD_BOUNDARY * 2;
 use crate::preagg::core::misses::Miss;
-#[inline]
-pub(super) unsafe fn sift_preagg_stored_scan(stored: *mut sift_abi::handles::SiftPreaggStored) {
-    unsafe {
-        crate::preagg::core::source_live::sift_preagg_stored_scan(
-            stored.cast::<crate::preagg::core::abi::CSiftPreaggStored>().as_mut(),
-        )
-    };
-}
+pub(super) use crate::preagg::core::source_live::sift_preagg_stored_scan;
 #[inline]
 pub(crate) const fn zone_has_int_range(z: &SiftZone) -> bool {
     (z.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0
@@ -59,7 +52,8 @@ pub(super) fn stored_is_month_for_leaf_rs(stored: Option<&CSiftPreaggStored>, da
 pub(super) fn stored_is_day_for_leaf_rs(stored: Option<&CSiftPreaggStored>, date_leaf: c_int) -> bool {
     stored_cube0_matches(stored, |c| sift_agg_preagg_cube_is_day_for_leaf(c, date_leaf))
 }
-unsafe fn mark_stored_part_rejected(m: &mut CMapPreagg<'_>, stored: *const CSiftPreaggStored) {
+fn mark_stored_part_rejected(m: &mut CMapPreagg<'_>, stored: Option<&CSiftPreaggStored>) {
+    let Some(stored) = stored.map(ptr::from_ref) else { return };
     unsafe {
         for (idx, st) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(m.stored.cast()).enumerate() {
             if st.cast_const() == stored {
@@ -71,16 +65,18 @@ unsafe fn mark_stored_part_rejected(m: &mut CMapPreagg<'_>, stored: *const CSift
         }
     }
 }
-pub(super) unsafe fn bind_payload_cb_rs(
+pub(super) fn bind_payload_cb_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
-    stored: *mut CSiftPreaggStored,
+    stored: Option<&mut CSiftPreaggStored>,
     stored_idx: c_int,
-    rec: *const SiftDerivedRecord,
-    incompat: *mut bool,
+    rec: Option<&SiftDerivedRecord>,
+    incompat: Option<&mut bool>,
 ) -> Result<bool, sift_host::SiftError> {
+    let stored = stored.map_or(ptr::null_mut(), ptr::from_mut);
+    let incompat = incompat.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        if !map_bind_payload_rs(mr, o, stored, stored_idx, rec.as_ref(), incompat)? {
+        if !map_bind_payload_rs(mr, o, stored, stored_idx, rec, incompat)? {
             return Ok(false);
         }
         let mr_u = mr.run;
@@ -102,7 +98,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
         )? == PredicatePass::Full;
         if !pass {
             if sift_agg_preagg_preds_unusable_in_part(o, preds, psets, pred_dim, Some(cd), pbind, false)? {
-                mark_stored_part_rejected(mr, stored);
+                mark_stored_part_rejected(mr, stored.as_ref());
             }
             return Ok(false);
         }
@@ -116,7 +112,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
                 if mr.pb.db.req[i].dim < 0
                     && !sift_agg_preagg_zone_const_part_ok(o, mr.dim_ctx.req[i].raw_leaf, mr.pb.db.req[i].phys_leaf)?
                 {
-                    mark_stored_part_rejected(mr, stored);
+                    mark_stored_part_rejected(mr, stored.as_ref());
                     break;
                 }
             }
@@ -273,7 +269,7 @@ pub(super) fn open_month_day_recs_rs(
             return Ok(false);
         }
         let month_ce = map_part_cache_at_rs(mr, ms, mi)?;
-        let rej1 = map_budget_rec_rejects_rs(mr, month_ce, o, mr_rec)?;
+        let rej1 = map_budget_rec_rejects_rs(mr, month_ce.as_mut(), o, mr_rec.as_ref())?;
         let mut rej2 = false;
         if !rej1 {
             rej2 = map_preopen_budget_rejects_rs(mr, o, &mut *ms, month_ce.as_mut(), mr_rec.as_ref())?;
@@ -287,18 +283,16 @@ pub(super) fn open_month_day_recs_rs(
 }
 /// Binds the payload of `rec`, then tries to answer the offer from it into `span`.
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn try_bound_with(
+pub(super) fn try_bound_with(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
-    stored: *mut CSiftPreaggStored,
+    stored: Option<&mut CSiftPreaggStored>,
     stored_idx: c_int,
-    rec: *const SiftDerivedRecord,
-    span: *mut CMapCombineSpan,
+    rec: Option<&SiftDerivedRecord>,
+    span: &mut CMapCombineSpan,
     miss: &mut Option<Miss>,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        Ok(bind_payload_cb_rs(mr, o, stored, stored_idx, rec, ptr::null_mut())? && map_try_bound_rs(mr, o, span, miss)?)
-    }
+    Ok(bind_payload_cb_rs(mr, o, stored, stored_idx, rec, None)? && unsafe { map_try_bound_rs(mr, o, span, miss)? })
 }
 fn try_combine_range_month_day_rs(
     mr: &mut CMapPreagg<'_>,
@@ -362,16 +356,7 @@ fn try_combine_range_month_day_rs(
                          lo: &mut [i64],
                          hi: &mut [i64],
                          mx: &mut [i64]| {
-            sift_agg_map_build_sub_rdim(
-                orig_rdim,
-                spans.as_ptr(),
-                spans.len() as i32,
-                ptr::addr_of_mut!(*sub).cast(),
-                &mut ord[..],
-                &mut lo[..],
-                &mut hi[..],
-                &mut mx[..],
-            );
+            sift_agg_map_build_sub_rdim(&*orig_rdim, spans, sub, ord, lo, hi, mx);
         };
         build_sub(&int_spans[..nint], &mut sub_month, &mut m_ord, &mut m_lo, &mut m_hi, &mut m_max);
         build_sub(&bnd_spans[..nbnd], &mut sub_day, &mut d_ord, &mut d_lo, &mut d_hi, &mut d_max);
@@ -389,8 +374,7 @@ fn try_combine_range_month_day_rs(
         let rewrote = sift_agg_map_narrow_range_preds(
             mr.gcx.cast::<sift_abi::HostMemCtx>().as_ref(),
             o,
-            preds,
-            npred,
+            sift_pg_base::guard::opt_slice_mut(preds, npred.max(0) as usize),
             mr.range_leaf,
             sub_month.hull_min,
             sub_month.hull_max,
@@ -402,7 +386,8 @@ fn try_combine_range_month_day_rs(
         let sub_o = if rewrote { o.with_decided(&decided) } else { *o };
         *rdim_slot = ptr::addr_of!(sub_month).cast();
         mr.preds_checked = false;
-        let month_ok = try_bound_with(mr, &sub_o, month_st, month_idx, month_rec, &mut saved[0], miss);
+        let month_ok =
+            try_bound_with(mr, &sub_o, month_st.as_mut(), month_idx, month_rec.as_ref(), &mut saved[0], miss);
         if rewrote {
             sift_pg_base::guard::copy_opt(orig_preds, preds, npred as usize);
         }
@@ -417,7 +402,7 @@ fn try_combine_range_month_day_rs(
         }
         *rdim_slot = ptr::addr_of!(sub_day).cast();
         mr.preds_checked = false;
-        let day_ok = try_bound_with(mr, o, day_st, day_idx, day_rec, &mut saved[1], miss);
+        let day_ok = try_bound_with(mr, o, day_st.as_mut(), day_idx, day_rec.as_ref(), &mut saved[1], miss);
         *rdim_slot = orig_rdim;
         mr.preds_checked = false;
         if day_ok.is_err() {
@@ -431,7 +416,7 @@ fn try_combine_range_month_day_rs(
         }
         applied?;
         if !saved[0].pb.stored.is_null() {
-            sift_preagg_stored_scan(saved[0].pb.stored.cast());
+            sift_preagg_stored_scan(saved[0].pb.stored.as_mut());
         }
         if raw_day {
             *rdim_slot = ptr::addr_of!(sub_day).cast();
@@ -441,7 +426,7 @@ fn try_combine_range_month_day_rs(
         } else {
             map_apply_bound_rs(mr, o, Some(&mut saved[1]))?;
             if !saved[1].pb.stored.is_null() {
-                sift_preagg_stored_scan(saved[1].pb.stored.cast());
+                sift_preagg_stored_scan(saved[1].pb.stored.as_mut());
             }
         }
         crate::leaf::ops::sift_pg_map_note_elem_hit(

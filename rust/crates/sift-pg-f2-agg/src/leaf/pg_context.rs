@@ -137,7 +137,7 @@ pub unsafe fn sift_r3_pg_bms_copy(
         })
     }
 }
-pub unsafe fn sift_r3_pg_unlock_rel_oid(oid: u32, err: *mut SiftErrBuf) {
+pub fn sift_r3_pg_unlock_rel_oid(oid: u32, err: &mut SiftErrBuf) {
     let _ = unsafe {
         crate::leaf::pg_req::try_pg_err(err, || {
             sift_pg_sys::pg::UnlockRelationOid(oid, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw());
@@ -268,14 +268,16 @@ pub unsafe fn sift_f2as_pg_pin_open(
 pub unsafe fn sift_f2as_pg_pin_unhold(pin: *mut CSiftF2PartPin, err: *mut SiftErrBuf) {
     let _ = unsafe { scan::sift_pg_f2scan_f2_pin_unhold(pin.cast(), err) };
 }
-pub unsafe fn sift_f2as_pg_f2agg_pin_attach(
-    pin: *mut CSiftF2PartPin,
-    p: *mut c_void,
-    cx: *mut HostMemCtx,
+pub fn sift_f2as_pg_f2agg_pin_attach<P>(
+    pin: &mut CSiftF2PartPin,
+    p: &mut P,
+    cx: Option<&mut HostMemCtx>,
     err: &mut SiftErrBuf,
 ) {
+    let pin = ptr::from_mut(pin);
+    let cx = cx.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
-        let part = &mut *p.cast::<crate::scan::batch::bridge::CF2AggPart>();
+        let part = &mut *ptr::from_mut(p).cast::<crate::scan::batch::bridge::CF2AggPart>();
         if scan::sift_pg_f2scan_f2_pin_slot_attach(
             pin.cast(),
             (&raw mut part.pin_slot).cast(),
@@ -286,7 +288,7 @@ pub unsafe fn sift_f2as_pg_f2agg_pin_attach(
             return;
         }
         let cb = &raw mut part.pin_cb;
-        init_scan_callback(cb, cbs_main()[7], p);
+        init_scan_callback(cb, cbs_main()[7], ptr::from_mut(p).cast());
         sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(cx, cb.cast());
     }
 }
