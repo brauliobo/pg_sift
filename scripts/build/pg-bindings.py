@@ -341,7 +341,10 @@ def layout_line(name, size, align, fields):
 
 
 def layout_checks(names, name, size, _, fields):
-    return [f"SIZE({names[name]}, {size})", *(f"AT({names[name]}, {f}, {o})" for f, o in headers_fields(fields))]
+    size_chk = f"SIZE({names[name]}, {size})"
+    if name == "pg_locale_struct":
+        size_chk = f"#ifndef USE_ICU\n{size_chk}\n#endif"
+    return [size_chk, *(f"AT({names[name]}, {f}, {o})" for f, o in headers_fields(fields))]
 
 
 def headers_fields(fields):

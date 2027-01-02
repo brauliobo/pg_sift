@@ -555,17 +555,14 @@ impl<'a> Planner<'a> {
             part.read_whole();
             part.rebuild_reasons |= SIFT_DREBUILD_DICT_OR_META;
         }
-        // SAFETY: the plan owns the copy until it frees its context.
-        unsafe {
-            part.dirty = CountedArray::copy_in(self.plan.cx, &stale.bits)?;
-            #[cfg(feature = "testing")]
-            if !stale.bits.is_empty() {
-                let items = part.dirty.as_ptr();
-                if items == stale.bits.as_ptr()
-                    || sift_pg_sys::pg::GetMemoryChunkContext(items.cast_mut().cast()) != self.plan.cx.as_ptr().cast()
-                {
-                    return Err(SiftError::invariant("dirty granules must live in the refresh plan context"));
-                }
+        part.dirty = CountedArray::copy_in(self.plan.cx, &stale.bits)?;
+        #[cfg(feature = "testing")]
+        if !stale.bits.is_empty() {
+            let items = part.dirty.as_ptr();
+            // SAFETY: `items` is a live palloc'd buffer from `CountedArray::copy_in`.
+            let chunk_cx = unsafe { sift_pg_sys::pg::GetMemoryChunkContext(items.cast_mut().cast()) };
+            if items == stale.bits.as_ptr() || chunk_cx != self.plan.cx.as_ptr().cast() {
+                return Err(SiftError::invariant("dirty granules must live in the refresh plan context"));
             }
         }
         let dead_delta = desc.ndead.abs_diff(u64::from(old_dead));

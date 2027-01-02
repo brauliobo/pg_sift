@@ -3208,7 +3208,9 @@ AT(PartitionKeyData, parttyplen, 72)
 AT(PartitionKeyData, parttypbyval, 80)
 AT(PartitionKeyData, parttypalign, 88)
 AT(PartitionKeyData, parttypcoll, 96)
+#ifndef USE_ICU
 SIZE(struct pg_locale_struct, 16)
+#endif
 AT(struct pg_locale_struct, provider, 0)
 AT(struct pg_locale_struct, deterministic, 1)
 AT(struct pg_locale_struct, info, 8)

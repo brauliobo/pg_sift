@@ -3,10 +3,14 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(feature = "testing")]
+use core::sync::atomic::AtomicBool;
+use core::sync::atomic::{AtomicU64, Ordering};
 #[cfg(feature = "testing")]
 use std::sync::OnceLock;
 
+#[cfg(feature = "testing")]
+use sift_abi::HostCallInfo;
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLS_VAR};
 use sift_abi::ffi::CSiftColDef;
 use sift_abi::format::SIFT_F2_FMT_2_4;
@@ -14,7 +18,7 @@ use sift_abi::handles::{
     ColView, F2Scan, PartPreds, SiftArena, SiftCfiltPred, SiftColPred, SiftColSchema, SiftErr, SiftF2ScopeLayout,
     SiftPendDelIndex, SiftPinPart, SiftPinReplayGranule, SiftScopeBaseBins, SiftScopeMapMeasures, SiftStrMemo,
 };
-use sift_abi::{HostCallInfo, HostMemCtx, HostRel, HostSnap, PgErrorData, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, PgErrorData, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SIFT_COL_MAINT_ERR_LEN, SIFT_FIRST_SLAB_BLKNO, SIFT_FIRST_SLAB_BLOCKS};
 use sift_f2_wire::abi_consts::derived_cube::SIFT_AM_COL;
 use sift_f2_wire::page::BLCKSZ;
@@ -86,6 +90,7 @@ const SIFT_CACHE_CLS_COUNT: usize = 4;
 const SIFT_STAT_LEAF_DIR_READ: usize = 24;
 const SIFT_GRANULE_READ_BATCH: usize = 8;
 const SIFT_PREAGG_CUBE_DESC_SIZE: usize = 152;
+#[cfg(feature = "testing")]
 const USECS_PER_SEC: i64 = 1_000_000;
 const RELPERSISTENCE_UNLOGGED: c_char = b'u' as c_char;
 const RELKIND_INDEX: c_char = b'i' as c_char;
@@ -633,6 +638,7 @@ pub(crate) unsafe fn f2r_write_scope_map(
     }
 }
 
+#[cfg(feature = "testing")]
 unsafe fn rel_must_exist(relid: u32) -> Result<u32, SiftError> {
     // SAFETY: checks `RELOID` syscache for `relid`.
     let tup = unsafe { pg::SearchSysCache1(pg::SysCacheIdentifier::RELOID, relid as pg::Datum) };

@@ -10,6 +10,7 @@ unsafe extern "C" {
 /// Waits at a test phase gate when `sift.test_phase_gate > 0`.
 #[crate::pg::pg_entry(export, abi = "C", entry = sift_test_phase_wait)]
 pub fn test_phase_wait(phase: c_int) -> Result<(), crate::pg::PgError> {
+    #[cfg(target_env = "gnu")]
     const SIFT_F2_GATE_COMPACT_ROWS: c_int = 61;
     // SAFETY: `sift_test_phase_gate` is a backend GUC integer and `sift_test_hold` is the test gate hook.
     unsafe {
