@@ -337,14 +337,17 @@ struct PlanView<'a> {
 }
 fn plan_view(plan: &SiftPlanSnapshot) -> PlanView<'_> {
     let n = plan.npartitions();
+    let (parts, in_recovery) = unsafe {
+        (
+            sift_pg_base::guard::opt_slice(plan.partitions().as_ptr().cast(), n),
+            crate::manifest::core_f2::RecoveryInProgress(),
+        )
+    };
     PlanView {
         ver: plan.manifest_version,
-        parts: unsafe { sift_pg_base::guard::opt_slice(plan.partitions().as_ptr().cast(), n) },
+        parts,
         tails: plan.has_tails().then(|| plan.tails()),
-        cacheable: !plan.has_tails()
-            && !plan.slabs_in_memory
-            && !plan.retired
-            && !unsafe { crate::manifest::core_f2::RecoveryInProgress() },
+        cacheable: !plan.has_tails() && !plan.slabs_in_memory && !plan.retired && !in_recovery,
         stats_cached: plan.tail_stats_cached,
         tail_appends: plan.tail_appends,
         stats: CSiftPlanTailStats {
@@ -573,7 +576,7 @@ pub unsafe extern "C" fn sift_plan_hydrated_get_matching(
         .cast()
     }
 }
-pub extern "C" fn sift_plan_hydrated_get(
+pub unsafe extern "C" fn sift_plan_hydrated_get(
     rel: *mut sift_abi::HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const SiftPlanSnapshot {
@@ -601,7 +604,7 @@ pub fn sift_plan_ensure_inputs<'a>(
         Ok(())
     });
 }
-pub extern "C" fn sift_plan_ensure_hydrated(
+pub unsafe extern "C" fn sift_plan_ensure_hydrated(
     rel: *mut sift_abi::HostRel,
     plan_p: *mut *const SiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,

@@ -95,7 +95,7 @@ fn load_slice(
     Ok(got)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_ios_wide_read_block(
+pub unsafe extern "C" fn sift_ios_wide_read_block(
     key_ptr: *const CSiftBlockCacheKey,
     slice_off: u32,
     slice_len: u32,

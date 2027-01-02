@@ -277,7 +277,7 @@ pub fn bump_counter_inner(rel: &sift_abi::HostRel, part_id: bool, n: u64) -> Res
     })?;
     Ok(first)
 }
-pub(crate) extern "C" fn gen_chunk_cb(arg: *mut core::ffi::c_void, want: u64, got: *mut u64) -> u64 {
+pub(crate) unsafe extern "C" fn gen_chunk_cb(arg: *mut core::ffi::c_void, want: u64, got: *mut u64) -> u64 {
     unsafe {
         *got = want;
         let rel = arg.cast::<sift_abi::HostRel>();
@@ -393,13 +393,13 @@ pub(crate) fn source_next_inner(
         Ok(true)
     }
 }
-pub extern "C" fn sift_source_next(
+pub unsafe extern "C" fn sift_source_next(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
     cursor: *mut CSiftSourceCursor,
     page: *mut CSiftSourcePage,
 ) -> bool {
-    pg_call_res(unsafe { rel.as_ref() }, || unsafe { source_next_inner(&*rel, &*entry, &mut *cursor, &mut *page) })
+    unsafe { pg_call_res(rel.as_ref(), || source_next_inner(&*rel, &*entry, &mut *cursor, &mut *page)) }
 }
 pub(crate) unsafe fn part_tail_commit_heads_inner(
     rel: &sift_abi::HostRel,

@@ -403,7 +403,7 @@ pub(super) fn record_check(
     }
     Ok(())
 }
-pub extern "C" fn sift_col_delta_rec_check(rec: *const u8, avail: u32) -> *const c_char {
+pub unsafe extern "C" fn sift_col_delta_rec_check(rec: *const u8, avail: u32) -> *const c_char {
     record_check(unsafe { sift_pg_base::guard::opt_slice(rec, avail as usize) }, None)
         .err()
         .map_or(ptr::null(), core::ffi::CStr::as_ptr)

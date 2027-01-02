@@ -75,7 +75,7 @@ pub(crate) fn sift_r3_phase_visit_pm_ref() {
     let mut a = PeekPhase { n1: 1, n0: 3 };
     unsafe { a.read() };
 }
-pub(crate) extern "C" fn pm_unref_cb(arg: *mut c_void) {
+pub(crate) unsafe extern "C" fn pm_unref_cb(arg: *mut c_void) {
     unsafe { sift_pg_table::common::sift_col_delta_part_map_unref(arg.cast()) };
 }
 /* ---- Extent & Vis PG hooks ---- */
@@ -223,25 +223,26 @@ pub(crate) fn lock_tail(
     foreground: bool,
     mut attempts: c_int,
 ) -> Result<Result<AccessExclusive<'_>, TailBusy>, sift_host::SiftError> {
-    // SAFETY: the relation is open.
-    if unsafe { sift_fsm_scanned_here(rel.as_ptr()) } || vacuum_reading(rel)? {
-        return Ok(Err(TailBusy::Lock));
-    }
-    let db = cf2_env_flags().n1;
-    let locked = loop {
-        if (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
-            return Ok(Err(TailBusy::Standby));
-        }
-        if try_access_excl(rel)? {
-            break AccessExclusive(rel);
-        }
-        attempts -= 1;
-        if attempts == 0 || (crate::host::bindings().crt.sift_worker_should_yield)(db) {
+    // SAFETY: the relation is open, and wait takes no external arguments.
+    let locked = unsafe {
+        if sift_fsm_scanned_here(rel.as_ptr()) || vacuum_reading(rel)? {
             return Ok(Err(TailBusy::Lock));
         }
-        let mut wait = Cf2WaitTail { b0: foreground };
-        // SAFETY: a wait without arguments from outside.
-        unsafe { wait.try_call()? };
+        let db = cf2_env_flags().n1;
+        loop {
+            if (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
+                return Ok(Err(TailBusy::Standby));
+            }
+            if try_access_excl(rel)? {
+                break AccessExclusive(rel);
+            }
+            attempts -= 1;
+            if attempts == 0 || (crate::host::bindings().crt.sift_worker_should_yield)(db) {
+                return Ok(Err(TailBusy::Lock));
+            }
+            let mut wait = Cf2WaitTail { b0: foreground };
+            wait.try_call()?;
+        }
     };
     Ok(if (crate::host::bindings().maint.sift_maint_standby_blocks_tail)() {
         Err(TailBusy::Standby)

@@ -115,7 +115,7 @@ pub fn sift_f2_progress_part_done(index: &HostRel, rows: u64) {
         }
     }
 }
-pub extern "C" fn sift_f2_progress_rows_flush(t: *mut CSiftF2RowTicker) {
+pub unsafe extern "C" fn sift_f2_progress_rows_flush(t: *mut CSiftF2RowTicker) {
     unsafe {
         let p = (*t).pending;
         pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, i64::from(p));
@@ -253,21 +253,23 @@ pub fn sift_f2_say_build(heap: &HostRel, index: &HostRel, start: i64, rows: u64,
         Ok(())
     });
 }
-pub extern "C" fn sift_f2_trace_begin(t: *mut CSiftF2Trace, index: *mut HostRel, job: c_int, census: bool) {
-    pg_call_res(unsafe { index.as_ref() }, || unsafe {
-        let pages_before = u64::from(rel_nblocks(&*index)?);
-        let before = if census { f2_census(&*index, true)? } else { SiftF2Census::default() };
-        *t = CSiftF2Trace {
-            index,
-            start: GetCurrentTimestamp(),
-            pages_before,
-            before,
-            began: job != SIFT_JOB_NONE && (crate::host::bindings().crt.sift_progress_begin)(index, job),
-            census,
-            _pad: [0; 6],
-        };
-        Ok(())
-    });
+pub unsafe extern "C" fn sift_f2_trace_begin(t: *mut CSiftF2Trace, index: *mut HostRel, job: c_int, census: bool) {
+    unsafe {
+        pg_call_res(index.as_ref(), || {
+            let pages_before = u64::from(rel_nblocks(&*index)?);
+            let before = if census { f2_census(&*index, true)? } else { SiftF2Census::default() };
+            *t = CSiftF2Trace {
+                index,
+                start: GetCurrentTimestamp(),
+                pages_before,
+                before,
+                began: job != SIFT_JOB_NONE && (crate::host::bindings().crt.sift_progress_begin)(index, job),
+                census,
+                _pad: [0; 6],
+            };
+            Ok(())
+        });
+    }
 }
 pub unsafe extern "C" fn sift_f2_trace_phase(t: *const CSiftF2Trace, phase: *const c_char) {
     unsafe { (crate::host::bindings().crt.sift_progress_phase)((*t).index, phase) };
@@ -278,7 +280,7 @@ pub fn sift_f2_trace_phase_total(t: &CSiftF2Trace, phase: &core::ffi::CStr, tota
 pub extern "C" fn sift_f2_trace_step(done: i64, bytes: u64) {
     (crate::host::bindings().crt.sift_progress_step)(done, bytes);
 }
-pub extern "C" fn sift_f2_trace_end(t: *mut CSiftF2Trace) {
+pub unsafe extern "C" fn sift_f2_trace_end(t: *mut CSiftF2Trace) {
     unsafe {
         (crate::host::bindings().crt.sift_progress_end)((*t).began);
         (*t).began = false;

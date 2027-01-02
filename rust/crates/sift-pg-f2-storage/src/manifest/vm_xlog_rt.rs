@@ -144,7 +144,7 @@ pub extern "C" fn sift_mf_xlog_init_page(rel: &HostRel, blk: u32, image: &[u8; S
         Ok(())
     });
 }
-pub extern "C" fn sift_vm_apply_set(
+pub unsafe extern "C" fn sift_vm_apply_set(
     rel: *mut HostRel,
     vmbuf: i32,
     flags: u8,
@@ -153,55 +153,57 @@ pub extern "C" fn sift_vm_apply_set(
     bit_or: *const u64,
     nwords: c_int,
 ) -> bool {
-    pg_call_res(unsafe { rel.as_ref() }, || unsafe {
-        if (nwords as usize) > SIFT_VM_WORDS_PER_PAGE {
-            return Err(SiftError::invariant("a page of the map has no more words than its changes name"));
-        }
-        lock_buffer(vmbuf, BUFFER_LOCK_EXCLUSIVE)?;
-        let mut pin = ManuallyDrop::new(PgBuf::from_raw(vmbuf));
-        let page = pin.page_mut()?;
-        let words = nwords.max(0) as usize;
-        let (idx, bits, init) = vm_page_filter_set(page, opt_slice(word_idx, words), opt_slice(bit_or, words));
-        let n = idx.len();
-        if n > 0 {
-            if init {
-                page.fill(0);
-                page[12..14].copy_from_slice(&24u16.to_ne_bytes());
-                page[14..16].copy_from_slice(&(SIFT_RS_BLCKSZ as u16).to_ne_bytes());
-                page[16..18].copy_from_slice(&(SIFT_RS_BLCKSZ as u16).to_ne_bytes());
-                page[18..20].copy_from_slice(&(((SIFT_RS_BLCKSZ as u16) & 0xFF00) | 4).to_ne_bytes());
+    unsafe {
+        pg_call_res(rel.as_ref(), || {
+            if (nwords as usize) > SIFT_VM_WORDS_PER_PAGE {
+                return Err(SiftError::invariant("a page of the map has no more words than its changes name"));
             }
-            vm_page_or_words(page, &idx, &bits);
-            let loc = (*rel).locator();
-            let rec = CSiftXlVmSet {
-                locator: loc,
-                vm_blkno: BufferGetBlockNumber(vmbuf),
-                snapshot_conflict_horizon: horizon,
-                nwords: n as u16,
-                flags,
-                pad: 0,
-            };
-            let mut pay = Vec::with_capacity(n * 10);
-            pay.extend(idx.iter().flat_map(|word| word.to_ne_bytes()));
-            pay.extend(bits.iter().flat_map(|word| word.to_ne_bytes()));
-            let lower = (24 + vm_page_nonzero_words(page) * 8) as u32;
-            let xflags = if init { 1 | 2 } else { 2 | 4 | (lower << 16) };
-            sift_cf2_rt_xlog_crit(
-                0,
-                rel,
-                vmbuf,
-                (&raw const rec).cast(),
-                size_of::<CSiftXlVmSet>() as u32,
-                pay.as_ptr().cast(),
-                pay.len() as u32,
-                SIFT_RMGR_ID,
-                SIFT_XLOG_VM_SET,
-                xflags,
-            );
-        }
-        unlock_buffer(vmbuf);
-        Ok(n > 0)
-    })
+            lock_buffer(vmbuf, BUFFER_LOCK_EXCLUSIVE)?;
+            let mut pin = ManuallyDrop::new(PgBuf::from_raw(vmbuf));
+            let page = pin.page_mut()?;
+            let words = nwords.max(0) as usize;
+            let (idx, bits, init) = vm_page_filter_set(page, opt_slice(word_idx, words), opt_slice(bit_or, words));
+            let n = idx.len();
+            if n > 0 {
+                if init {
+                    page.fill(0);
+                    page[12..14].copy_from_slice(&24u16.to_ne_bytes());
+                    page[14..16].copy_from_slice(&(SIFT_RS_BLCKSZ as u16).to_ne_bytes());
+                    page[16..18].copy_from_slice(&(SIFT_RS_BLCKSZ as u16).to_ne_bytes());
+                    page[18..20].copy_from_slice(&(((SIFT_RS_BLCKSZ as u16) & 0xFF00) | 4).to_ne_bytes());
+                }
+                vm_page_or_words(page, &idx, &bits);
+                let loc = (*rel).locator();
+                let rec = CSiftXlVmSet {
+                    locator: loc,
+                    vm_blkno: BufferGetBlockNumber(vmbuf),
+                    snapshot_conflict_horizon: horizon,
+                    nwords: n as u16,
+                    flags,
+                    pad: 0,
+                };
+                let mut pay = Vec::with_capacity(n * 10);
+                pay.extend(idx.iter().flat_map(|word| word.to_ne_bytes()));
+                pay.extend(bits.iter().flat_map(|word| word.to_ne_bytes()));
+                let lower = (24 + vm_page_nonzero_words(page) * 8) as u32;
+                let xflags = if init { 1 | 2 } else { 2 | 4 | (lower << 16) };
+                sift_cf2_rt_xlog_crit(
+                    0,
+                    rel,
+                    vmbuf,
+                    (&raw const rec).cast(),
+                    size_of::<CSiftXlVmSet>() as u32,
+                    pay.as_ptr().cast(),
+                    pay.len() as u32,
+                    SIFT_RMGR_ID,
+                    SIFT_XLOG_VM_SET,
+                    xflags,
+                );
+            }
+            unlock_buffer(vmbuf);
+            Ok(n > 0)
+        })
+    }
 }
 pub extern "C" fn sift_vm_apply_clear(rel: &HostRel, vmbuf: i32, vblock: u32) -> bool {
     pg_call_res(Some(rel), || unsafe {
@@ -231,17 +233,19 @@ pub extern "C" fn sift_vm_apply_clear(rel: &HostRel, vmbuf: i32, vblock: u32) ->
         Ok(bits != 0)
     })
 }
-pub extern "C" fn sift_vm_apply_clear_words(rel: *mut HostRel, vmbuf: i32, words: *const u64) {
-    pg_call_res(unsafe { rel.as_ref() }, || unsafe {
-        lock_buffer(vmbuf, BUFFER_LOCK_EXCLUSIVE)?;
-        let mut pin = ManuallyDrop::new(PgBuf::from_raw(vmbuf));
-        let page = pin.page_mut()?;
-        if vm_page_clear_words(page, opt_slice(words, SIFT_VM_WORDS_PER_PAGE)) {
-            sift_cf2_rt_xlog_crit(0, rel, vmbuf, ptr::null(), 0, ptr::null(), 0, SIFT_RMGR_ID, 0, 8);
-        }
-        unlock_buffer(vmbuf);
-        Ok(())
-    });
+pub unsafe extern "C" fn sift_vm_apply_clear_words(rel: *mut HostRel, vmbuf: i32, words: *const u64) {
+    unsafe {
+        pg_call_res(rel.as_ref(), || {
+            lock_buffer(vmbuf, BUFFER_LOCK_EXCLUSIVE)?;
+            let mut pin = ManuallyDrop::new(PgBuf::from_raw(vmbuf));
+            let page = pin.page_mut()?;
+            if vm_page_clear_words(page, opt_slice(words, SIFT_VM_WORDS_PER_PAGE)) {
+                sift_cf2_rt_xlog_crit(0, rel, vmbuf, ptr::null(), 0, ptr::null(), 0, SIFT_RMGR_ID, 0, 8);
+            }
+            unlock_buffer(vmbuf);
+            Ok(())
+        });
+    }
 }
 fn redo_part_tail(record: WalRecord<'_>) -> Result<(), SiftError> {
     let data = record.data();

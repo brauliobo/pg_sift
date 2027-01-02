@@ -267,7 +267,7 @@ struct CombineCtx<'a> {
     caller_created: &'a mut MfCreated,
     combined_committed: &'a mut bool,
 }
-extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CSiftManifestEntryDelta, n: u32) -> u64 {
+unsafe extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CSiftManifestEntryDelta, n: u32) -> u64 {
     unsafe {
         let c = &mut *ctx.cast::<CombineCtx<'_>>();
         let rel = c.rel;

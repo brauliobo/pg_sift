@@ -103,7 +103,7 @@
 6	fn	sift_esc_note_tier1_release
 10	fn	sift_row_version_at
 1	fn	sift_rs_cc_oldest
-15	fn	sift_rs_cdf_flush_cb
+10	fn	sift_rs_cdf_flush_cb
 15	fn	sift_rs_cgord_build
 5	fn	sift_rs_col_route_ambuildempty
 13	fn	sift_rs_col_route_amvacuumcleanup

@@ -83,13 +83,13 @@ pub fn struct_read_end_inner(read: &CSiftStructRead) {
     }
 }
 pub use sift_pg_table::types::StructReadGuard;
-pub extern "C" fn sift_struct_read_begin(rel: *mut sift_abi::HostRel, read: *mut CSiftStructRead) {
+pub unsafe extern "C" fn sift_struct_read_begin(rel: *mut sift_abi::HostRel, read: *mut CSiftStructRead) {
     unsafe { pg_call_res(rel.as_ref(), || struct_read_push_inner(&*rel, &mut *read, false)) };
 }
 pub fn sift_struct_read_lock(rel: &sift_abi::HostRel, read: &mut CSiftStructRead) {
     pg_call_res(Some(rel), || struct_read_push_inner(rel, read, true));
 }
-pub extern "C" fn sift_struct_read_end(read: *mut CSiftStructRead) {
+pub unsafe extern "C" fn sift_struct_read_end(read: *mut CSiftStructRead) {
     if !read.is_null() {
         struct_read_end_inner(unsafe { &*read });
     }
@@ -256,7 +256,7 @@ pub(crate) fn read_range_guarded(
     let refs = if want_scopes { read_scopes_inner(rel, &meta)? } else { Vec::new() };
     Ok((out, meta, refs))
 }
-pub extern "C" fn sift_rs_manifest_read_range_impl(
+pub unsafe extern "C" fn sift_rs_manifest_read_range_impl(
     rel: *mut sift_abi::HostRel,
     lo: *const u8,
     hi: *const u8,
@@ -296,12 +296,15 @@ pub(crate) fn read_leaf_from_inner(rel: &sift_abi::HostRel, lo_b: &BoundBytes) -
         lo_b,
         &mut RelListPages(rel),
     )?;
-    #[cfg(feature = "testing")]
-    unsafe {
-        sift_test_manifest_dir_visits += pages as u64
+    let entries_ptr = unsafe {
+        #[cfg(feature = "testing")]
+        {
+            sift_test_manifest_dir_visits += pages as u64;
+        }
+        palloc_copy(&*sift_pg_base::pg::mcxt_current(), &entries, false)?.into_raw().cast()
     };
     Ok(CSiftManifestRead {
-        entries: unsafe { palloc_copy(&*sift_pg_base::pg::mcxt_current(), &entries, false)?.into_raw().cast() },
+        entries: entries_ptr,
         n: entries.len() as i32,
         pages: pages as i32,
         version: meta.manifest_version,
@@ -380,7 +383,7 @@ pub(crate) fn route_check_inner(
     }
     Ok((entry, same))
 }
-pub extern "C" fn sift_manifest_find_entry_ver(
+pub unsafe extern "C" fn sift_manifest_find_entry_ver(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
@@ -489,7 +492,7 @@ pub extern "C" fn sift_manifest_lock_pair(rel: &sift_abi::HostRel, a: u64, b: u6
         Ok(())
     });
 }
-pub extern "C" fn sift_manifest_walk_open(read: *const CSiftStructRead) -> CSiftManifestWalk {
+pub unsafe extern "C" fn sift_manifest_walk_open(read: *const CSiftStructRead) -> CSiftManifestWalk {
     let (r, rel) = unsafe { (&*read, &*(*read).rel) };
     pg_call_res(Some(rel), || open_walk_from_read(rel, r))
 }
@@ -520,7 +523,7 @@ pub(crate) fn walk_entries_inner(
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_manifest_walk_partitions(
+pub unsafe extern "C" fn sift_manifest_walk_partitions(
     walk: *const CSiftManifestWalk,
     visit_cb: sift_pg_table::types::ManifestPartVisit,
     arg: *mut c_void,

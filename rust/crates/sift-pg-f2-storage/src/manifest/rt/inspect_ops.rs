@@ -124,7 +124,7 @@ fn tally_one_partition(
     }
     Ok(())
 }
-pub extern "C" fn sift_rs_f2_fill(row: *mut StatusRow, r: *const CInspectRelation, sp: *const CInspectSpace) {
+pub unsafe extern "C" fn sift_rs_f2_fill(row: *mut StatusRow, r: *const CInspectRelation, sp: *const CInspectSpace) {
     unsafe {
         let (rel, space) = (&*(*r).rel, &*sp);
         pg_call_res(Some(rel), || {
@@ -163,32 +163,32 @@ pub extern "C" fn sift_rs_f2_fill(row: *mut StatusRow, r: *const CInspectRelatio
             if tail_due {
                 t.due_note(DUE_TAIL_SHRINK);
             }
-            let mut fill = CF2StatusFill {
+            let fill = CF2StatusFill {
                 due_name: due_cstr(t.due).map_or(core::ptr::null(), CStr::as_ptr),
+                data_bytes: t.data_bytes,
+                meta_bytes,
+                scope_bytes: t.scope_bytes,
+                skip_bytes: t.skip_bytes,
+                slack_bytes: t.slack_bytes,
+                used_bytes,
+                size,
+                partitions: count.partitions,
+                slabs: count.slabs as i32,
+                l0_parts: t.l0_parts,
+                l1_parts: t.l1_parts,
+                l2_parts: t.l2_parts,
+                hot_parts: t.hot_parts,
+                cold_parts: t.cold_parts,
+                granules: t.granules,
+                dirty_rows: t.dirty_rows,
+                scopes: t.scopes as i16,
+                maint_failures: meta.failures_consec as i32,
+                last_maint_at: meta.maint_ok_at,
+                dirty_granules: t.dirty_granules,
+                stale_scopes: t.stale_scopes as i16,
+                struct_pending_blocks: space.struct_pending_blocks,
                 ..Default::default()
             };
-            fill.data_bytes = t.data_bytes;
-            fill.meta_bytes = meta_bytes;
-            fill.scope_bytes = t.scope_bytes;
-            fill.skip_bytes = t.skip_bytes;
-            fill.slack_bytes = t.slack_bytes;
-            fill.used_bytes = used_bytes;
-            fill.size = size;
-            fill.partitions = count.partitions;
-            fill.slabs = count.slabs as i32;
-            fill.l0_parts = t.l0_parts;
-            fill.l1_parts = t.l1_parts;
-            fill.l2_parts = t.l2_parts;
-            fill.hot_parts = t.hot_parts;
-            fill.cold_parts = t.cold_parts;
-            fill.granules = t.granules;
-            fill.dirty_rows = t.dirty_rows;
-            fill.scopes = t.scopes as i16;
-            fill.maint_failures = meta.failures_consec as i32;
-            fill.last_maint_at = meta.maint_ok_at;
-            fill.dirty_granules = t.dirty_granules;
-            fill.stale_scopes = t.stale_scopes as i16;
-            fill.struct_pending_blocks = space.struct_pending_blocks;
             sift_f2i_pg_fill_status_row_try(&mut *row, &fill)
         });
     }
@@ -199,7 +199,11 @@ fn read_shape(rel: &sift_abi::HostRel) -> Result<(u64, CSiftF2Counts, i64), Sift
     let blks = i64::from(rel_nblocks(rel)?);
     Ok((dead, cnt, blks))
 }
-pub extern "C" fn sift_rs_f2_maintain(r: *const CInspectRelation, res: *mut CManifestMaintainResult, force: bool) {
+pub unsafe extern "C" fn sift_rs_f2_maintain(
+    r: *const CInspectRelation,
+    res: *mut CManifestMaintainResult,
+    force: bool,
+) {
     unsafe {
         let rel_info = &*r;
         let rel = rel_info.rel;
@@ -251,12 +255,11 @@ pub extern "C" fn sift_rs_f2_maintain(r: *const CInspectRelation, res: *mut CMan
         });
     }
 }
-pub extern "C" fn sift_rs_f2_progress_total(rel: *mut sift_abi::HostRel, _promote: bool) -> i64 {
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        Ok(inspect_partitions_with(unsafe { &*rel }, false, |_, _, _| Ok(true))?.parts)
-    })
+pub unsafe extern "C" fn sift_rs_f2_progress_total(rel: *mut sift_abi::HostRel, _promote: bool) -> i64 {
+    let rel = unsafe { &*rel };
+    pg_call_res(Some(rel), || Ok(inspect_partitions_with(rel, false, |_, _, _| Ok(true))?.parts))
 }
-pub extern "C" fn sift_rs_f2_quarantine_mark(
+pub unsafe extern "C" fn sift_rs_f2_quarantine_mark(
     rel: *mut sift_abi::HostRel,
     already_flagged: bool,
     sqlerrcode: c_int,

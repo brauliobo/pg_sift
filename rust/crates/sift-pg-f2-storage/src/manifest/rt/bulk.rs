@@ -82,7 +82,7 @@ use crate::manifest::core_f2_wrap_f2r::{
 };
 /* ---- Bulk buffered page writer (`bulk_io.h`) ---- */
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_bulk_extend(rel: *mut HostRel, ext: *const CSiftExtent, next: c_int) {
+pub unsafe extern "C" fn sift_bulk_extend(rel: *mut HostRel, ext: *const CSiftExtent, next: c_int) {
     unsafe { pg_call_res(rel.as_ref(), || bulk_extend_inner(&*rel, opt_slice(ext, next.max(0) as usize))) }
 }
 pub fn bulk_extend_inner(rel: &HostRel, sl: &[CSiftExtent]) -> Result<(), SiftError> {
@@ -93,7 +93,7 @@ pub fn bulk_extend_inner(rel: &HostRel, sl: &[CSiftExtent]) -> Result<(), SiftEr
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_bulk_begin(w: *mut CSiftPartBulkWriter, rel: &HostRel) {
+pub unsafe extern "C" fn sift_bulk_begin(w: *mut CSiftPartBulkWriter, rel: &HostRel) {
     unsafe {
         *w = sift_pg_base::zero::FromZeros::new_zeroed();
         (*w).rel = rel.as_ptr();
@@ -142,14 +142,14 @@ pub fn bulk_end_inner(w: &mut CSiftPartBulkWriter) -> Result<(), SiftError> {
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_bulk_end(w: *mut CSiftPartBulkWriter) {
+pub unsafe extern "C" fn sift_bulk_end(w: *mut CSiftPartBulkWriter) {
     unsafe {
         let bw = &mut *w;
         pg_call_res(bw.rel.as_ref(), || bulk_end_inner(bw));
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_bulk_page(w: *mut CSiftPartBulkWriter, blk: u32) -> *mut u8 {
+pub unsafe extern "C" fn sift_bulk_page(w: *mut CSiftPartBulkWriter, blk: u32) -> *mut u8 {
     unsafe {
         let bw = &mut *w;
         pg_call_res(bw.rel.as_ref(), || bulk_page_inner(bw, blk).map(|page| page.as_mut_ptr()))
@@ -176,7 +176,7 @@ pub fn bulk_page_inner(bw: &mut CSiftPartBulkWriter, blk: u32) -> Result<&mut [u
         Ok(&mut *slot.cast())
     }
 }
-pub extern "C" fn sift_bulk_abort(w: *mut CSiftPartBulkWriter, holdoff: u32) {
+pub unsafe extern "C" fn sift_bulk_abort(w: *mut CSiftPartBulkWriter, holdoff: u32) {
     let (bw, rel) = unsafe { (&mut *w, &*(*w).rel) };
     sift_f2r_pg_bulk_abort_holdoff(rel, bw.n, holdoff);
     bw.release_bufs();
@@ -224,7 +224,7 @@ fn bulk_run_start_fresh_inner<'a>(
         Ok(Some(run))
     }
 }
-pub extern "C" fn sift_bulk_run_start_fresh(
+pub unsafe extern "C" fn sift_bulk_run_start_fresh(
     rel: *mut HostRel,
     ext: *const CSiftExtent,
     next: c_int,
@@ -312,7 +312,7 @@ pub extern "C" fn sift_fsm_try_bulk_extent(rel: &HostRel, want_blocks: u32, out:
         alloc_bulk_extent_inner(unsafe { &*xact::current_context() }, rel, want_blocks, out, None, true)
     })
 }
-pub extern "C" fn sift_bulk_run_begin(rel: &HostRel, ext: *const CSiftExtent, next: c_int) -> *mut CSiftBulkRun {
+pub unsafe extern "C" fn sift_bulk_run_begin(rel: &HostRel, ext: *const CSiftExtent, next: c_int) -> *mut CSiftBulkRun {
     unsafe {
         let sl = opt_slice(ext, next.max(0) as usize);
         match pg_call_res(Some(rel), || bulk_run_begin_inner(rel, sl, &*xact::current_context())) {
@@ -346,14 +346,14 @@ pub(crate) fn bulk_run_begin_inner<'a>(
     }
     bulk_run_start_fresh_inner(rel, &fresh, cx)
 }
-pub extern "C" fn sift_bulk_run_fresh(run: *const CSiftBulkRun, blk: u32) -> bool {
+pub unsafe extern "C" fn sift_bulk_run_fresh(run: *const CSiftBulkRun, blk: u32) -> bool {
     unsafe {
         let r = &*run;
         opt_slice(r.fresh, r.nfresh.max(0) as usize).iter().any(|e| blk >= e.start && blk - e.start < e.nblocks)
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_bulk_run_page(run: *mut CSiftBulkRun) -> *mut u8 {
+pub unsafe extern "C" fn sift_bulk_run_page(run: *mut CSiftBulkRun) -> *mut u8 {
     pg_call_res(None, || bulk_run_page_inner(unsafe { &mut *run }).map(|page| page.as_mut_ptr()))
 }
 pub fn bulk_run_page_inner(run: &mut CSiftBulkRun) -> Result<&mut [u8; BLCKSZ], SiftError> {
@@ -387,7 +387,7 @@ pub unsafe extern "C" fn sift_bulk_run_abort(run: *mut CSiftBulkRun) {
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_bulk_run_end(run: *mut CSiftBulkRun) {
+pub unsafe extern "C" fn sift_bulk_run_end(run: *mut CSiftBulkRun) {
     pg_call_res(None, || unsafe {
         bulk_run_end_inner(&mut *run)?;
         drop(PgBox::from_raw(run));
@@ -425,7 +425,7 @@ pub fn write_page_images(rel: &HostRel, blocks: &[u32], images: &[[u8; BLCKSZ]])
         Ok(())
     })
 }
-pub extern "C" fn sift_f2_pages_write(
+pub unsafe extern "C" fn sift_f2_pages_write(
     rel: *mut HostRel,
     blks: *const u32,
     n: c_int,

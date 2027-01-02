@@ -93,9 +93,9 @@ pub fn sift_col_delta_collector_free(mut col: sift_pg_base::pg::PgBox<'_, CSiftC
     }
 }
 fn collector_keep(c: &mut CSiftColDeltaCollector, patch: &mut CSiftColDeltaPatch) -> Result<(), SiftError> {
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(patch.val_bits as usize as *const u8, patch.vlen as usize) };
-    let len = bytes.len();
     unsafe {
+        let bytes = sift_pg_base::guard::opt_slice(patch.val_bits as usize as *const u8, patch.vlen as usize);
+        let len = bytes.len();
         if c.strs.is_null() || (*c.strs).left < len {
             let cap = COLLECT_STR_CHUNK.max(len);
             let k: *mut StrChunk = try_alloc::<StrChunk>(

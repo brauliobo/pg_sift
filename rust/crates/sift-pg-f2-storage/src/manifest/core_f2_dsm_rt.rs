@@ -83,8 +83,10 @@ pub fn attach_mc_table(raw: &[UnsafeCell<u8>]) -> Result<&[UnsafeCell<u8>], Sift
 }
 
 fn dsm_try(name: &CStr, size: usize, init: SiftDsmInitFn) -> Result<Option<&'static [UnsafeCell<u8>]>, SiftError> {
-    let raw = guard(|| unsafe { (crate::host::bindings().csys.sift_dsm_try_warm)(name.as_ptr(), size, init, false) })?;
-    Ok(unsafe { ptr::slice_from_raw_parts(raw.cast(), size).as_ref() })
+    unsafe {
+        let raw = guard(|| (crate::host::bindings().csys.sift_dsm_try_warm)(name.as_ptr(), size, init, false))?;
+        Ok(ptr::slice_from_raw_parts(raw.cast(), size).as_ref())
+    }
 }
 /* ---- Commit Combiner DSM (`McTable`) ---- */
 static MC_TABLE: AtomicPtr<u8> = AtomicPtr::new(ptr::null_mut());
@@ -110,7 +112,7 @@ static MC_QDIR_LOC: PgBackendRaw<CDHashLocal> = PgBackendRaw::new(CDHashLocal {
 fn locator_key(loc: &CRelFileLocator) -> &[u8] {
     unsafe { sift_pg_base::guard::opt_slice(ptr::from_ref(loc).cast(), size_of::<CRelFileLocator>()) }
 }
-extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
+unsafe extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
     unsafe {
         let base = raw.cast::<u8>().add(raw.cast::<u8>().align_offset(PG_CACHE_LINE));
         sift_pg_base::guard::opt_slice_mut(base, MC_TABLE_SIZE).fill(sift_pg_base::zero::FromZeros::new_zeroed());
@@ -161,7 +163,7 @@ fn with_mc_queues(f: impl FnOnce(&CDHashLocal)) {
         }
     }
 }
-extern "C" fn mc_inval_rel(loc: *const sift_shm::RelFileLocator) {
+unsafe extern "C" fn mc_inval_rel(loc: *const sift_shm::RelFileLocator) {
     with_mc_queues(|q| unsafe {
         let loc = &*loc.cast::<CRelFileLocator>();
         let _ = (crate::host::bindings().shm.sift_shm_dhash_delete)(q, locator_key(loc), mc_rel_hash64(loc));
@@ -215,14 +217,14 @@ const _: () = {
     assert!(core::mem::offset_of!(McSlotC, locator) == 24);
     assert!(core::mem::offset_of!(McSlotC, delta) == 40);
 };
-extern "C" fn mc_dyn_same_rel(lead: *const c_void, other: *const c_void) -> bool {
+unsafe extern "C" fn mc_dyn_same_rel(lead: *const c_void, other: *const c_void) -> bool {
     unsafe {
         let a = &(*lead.cast::<McSlotC>()).locator;
         let b = &(*other.cast::<McSlotC>()).locator;
         a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
     }
 }
-extern "C" fn mc_dyn_apply(arg: *mut c_void, batch: *const *mut c_void, n: u32) {
+unsafe extern "C" fn mc_dyn_apply(arg: *mut c_void, batch: *const *mut c_void, n: u32) {
     unsafe {
         let c = &*arg.cast::<McDynCtx>();
         let mut deltas: [*const CSiftManifestEntryDelta; SIFT_MC_MAX_BATCH] = [ptr::null(); SIFT_MC_MAX_BATCH];
@@ -342,7 +344,7 @@ struct RecycledShm {
 }
 static RECYCLED_SHM: AtomicPtr<RecycledShm> = AtomicPtr::new(ptr::null_mut());
 static RECYCLED_TRIED: AtomicBool = AtomicBool::new(false);
-extern "C" fn recycled_init_cb(raw: *mut c_void, _area: *mut c_void) {
+unsafe extern "C" fn recycled_init_cb(raw: *mut c_void, _area: *mut c_void) {
     unsafe {
         sift_pg_base::guard::opt_slice_mut(raw.cast::<u8>(), core::mem::size_of::<RecycledShm>()).fill(0);
         sift_cf2_rt_spin_init(raw.cast());
@@ -394,7 +396,7 @@ pub(crate) fn recycled_failed_before(rel: &HostRel, blk: u32, stamp: u64) -> boo
 const _: () = assert!(core::mem::size_of::<OrphanHints>() == 1024);
 static HINTS_PTR: AtomicPtr<OrphanHints> = AtomicPtr::new(ptr::null_mut());
 static HINTS_TRIED: AtomicBool = AtomicBool::new(false);
-extern "C" fn orphan_hints_init_cb(raw: *mut c_void, _area: *mut c_void) {
+unsafe extern "C" fn orphan_hints_init_cb(raw: *mut c_void, _area: *mut c_void) {
     // SAFETY: the segment is new, and has the size that `orphan_hints` asked for.
     unsafe { raw.cast::<OrphanHints>().write(OrphanHints::new((GetCurrentTimestamp() / 1000) as u32)) };
 }
@@ -496,7 +498,7 @@ static WIDE_SHM: AtomicPtr<WideIoShmSlot> = AtomicPtr::new(ptr::null_mut());
 #[cfg(feature = "testing")]
 static WIDE_SHM_TRIED: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "testing")]
-extern "C" fn wide_shm_init_cb(raw: *mut c_void, _area: *mut c_void) {
+unsafe extern "C" fn wide_shm_init_cb(raw: *mut c_void, _area: *mut c_void) {
     sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let (mut max_slots, mut my_slot) = (0, 0);

@@ -313,8 +313,7 @@ fn map_of<'a>(
         Ok(map)
     }
 }
-pub(super) fn part_map_ref<'a>(map: Option<&'a mut CSiftColDeltaPartMap>) -> Option<&'a mut CSiftColDeltaPartMap> {
-    let mut map = map.map(|m| unsafe { &mut *(m as *mut CSiftColDeltaPartMap) });
+pub(super) fn part_map_ref<'a>(mut map: Option<&'a mut CSiftColDeltaPartMap>) -> Option<&'a mut CSiftColDeltaPartMap> {
     unsafe {
         sift_r3_phase_visit_pm_ref();
         if let Some(m) = map.as_deref_mut() {

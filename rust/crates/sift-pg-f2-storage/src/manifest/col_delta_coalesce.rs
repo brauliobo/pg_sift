@@ -55,7 +55,12 @@ fn decode_record_columns(
         Some(n)
     }
 }
-pub extern "C" fn sift_col_delta_merge_records(dst: *mut u8, cap: u32, first: *const u8, second: *const u8) -> u32 {
+pub unsafe extern "C" fn sift_col_delta_merge_records(
+    dst: *mut u8,
+    cap: u32,
+    first: *const u8,
+    second: *const u8,
+) -> u32 {
     unsafe {
         if dst.is_null() || first.is_null() || second.is_null() {
             return 0;

@@ -70,7 +70,7 @@ pub fn sift_rs_col_delta_part_map_share(
         Ok(())
     }
 }
-pub extern "C" fn sift_rs_col_delta_part_map_unref(
+pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
     mut map: *mut CSiftColDeltaPartMap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -173,10 +173,11 @@ where
         Ok(count)
     }
 }
-pub extern "C" fn sift_f2_l0_backlog_due(rel: *mut sift_abi::HostRel) -> bool {
-    pg_call_res(unsafe { rel.as_ref() }, || {
+pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut sift_abi::HostRel) -> bool {
+    let rel = unsafe { &*rel };
+    pg_call_res(Some(rel), || {
         let mut due = false;
-        let _ = inspect_partitions_with(unsafe { &*rel }, true, |_e, _tail, parts| {
+        let _ = inspect_partitions_with(rel, true, |_e, _tail, parts| {
             let (l0_count, l0_bytes, settled) = tally_l0_backlog(parts);
             if l0_count > 0 && sift_f2i_pg_compact_l0_due_try(l0_count, l0_bytes, settled) {
                 due = true;
@@ -204,11 +205,11 @@ pub fn sift_f2_quarantine_info(index: &sift_abi::HostRel, sqlerrcode: Option<&mu
         Ok(true)
     })
 }
-pub extern "C" fn sift_rs_f2_preagg_bytes(secs: *const CSecDirEntry, nsec: i32) -> u64 {
+pub unsafe extern "C" fn sift_rs_f2_preagg_bytes(secs: *const CSecDirEntry, nsec: i32) -> u64 {
     let slice = unsafe { opt_slice(secs, nsec.max(0) as usize) };
     preagg_section_bytes(slice)
 }
-pub extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CInspectSpace) {
+pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CInspectSpace) {
     unsafe {
         let rel_info = &*r;
         let rel = rel_info.rel;
@@ -271,7 +272,7 @@ pub extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CInspectS
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_f2_parts(row: *mut PartRow, rel: *mut sift_abi::HostRel) {
+pub unsafe extern "C" fn sift_rs_f2_parts(row: *mut PartRow, rel: *mut sift_abi::HostRel) {
     unsafe {
         let rel = &*rel;
         pg_call_res(Some(rel), || {

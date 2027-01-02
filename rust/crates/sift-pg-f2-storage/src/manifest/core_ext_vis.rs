@@ -154,7 +154,7 @@ pub fn sift_rs_vis_f2_current(g: &mut CSiftVisF2Guard, out_cur: &mut bool) -> Re
     *out_cur = cur;
     Ok(())
 }
-extern "C" fn dirty_next(arg: *mut c_void) -> u32 {
+unsafe extern "C" fn dirty_next(arg: *mut c_void) -> u32 {
     unsafe {
         let d = &mut *arg.cast::<DirtyBlocks>();
         if d.i < d.n {

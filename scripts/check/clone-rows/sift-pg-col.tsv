@@ -34,7 +34,7 @@
 3	fn	pg_hash_combine64
 5	fn	push_unique
 10	fn	reserve_elems
-9	fn	scope_users_vec
+10	fn	scope_users_vec
 5	fn	set_list_slot
 8	fn	sift_col_key_preds
 10	fn	sift_conn_parents

@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_fsm_alloc_below(
 ) -> c_int {
     // SAFETY: C passes an open relation and room for `max` extents.
     let (rel_ref, out) = unsafe { (&*rel, sift_pg_base::guard::opt_slice_mut(out, max.max(0) as usize)) };
-    pg_call_res(unsafe { rel.as_ref() }, || Ok(alloc_below(rel_ref, npages, max_blk, one_run, out)? as c_int))
+    pg_call_res(Some(rel_ref), || Ok(alloc_below(rel_ref, npages, max_blk, one_run, out)? as c_int))
 }
 
 /// Takes `nblocks` blocks in extents of up to `chunk` blocks, into `out` from `next` on.
@@ -270,7 +270,12 @@ pub(crate) fn alloc_stream(
     alloc_stream_locked(&mut FsmCtx::open_shared(rel)?, nblocks, chunk, out, next)
 }
 
-pub extern "C" fn sift_fsm_alloc_stream(rel: *mut HostRel, nblocks: u64, out: *mut CSiftExtent, max: c_int) -> c_int {
+pub unsafe extern "C" fn sift_fsm_alloc_stream(
+    rel: *mut HostRel,
+    nblocks: u64,
+    out: *mut CSiftExtent,
+    max: c_int,
+) -> c_int {
     let mut n: c_int = 0;
     // SAFETY: C passes an open relation and room for `max` extents.
     let (rel, out) = unsafe { (&*rel, sift_pg_base::guard::opt_slice_mut(out, max.max(0) as usize)) };

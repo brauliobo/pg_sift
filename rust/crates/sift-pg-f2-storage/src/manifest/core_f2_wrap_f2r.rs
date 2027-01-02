@@ -26,8 +26,10 @@ pub(crate) fn sift_f2r_pg_walk_open_part_try<'a>(
     part_id: u32,
 ) -> Result<(bool, u32, Option<PgSlice<'a, CSiftExtent>>), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2StoreContext; p2: d.map_or(ptr::null_mut(),|d|ptr::from_ref(d).cast_mut()), p1: open_cx.as_ptr(), p0: rel.as_ptr(), n2: part_id, n1: header_blk, n0: kind, u0: part_gen);
-    unsafe { a.try_call()? };
-    Ok((a.b0, a.n3, unsafe { PgBox::from_raw(ptr::slice_from_raw_parts_mut(a.p3.cast(), a.i0.max(0) as usize)) }))
+    unsafe {
+        a.try_call()?;
+        Ok((a.b0, a.n3, PgBox::from_raw(ptr::slice_from_raw_parts_mut(a.p3.cast(), a.i0.max(0) as usize))))
+    }
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_walk_part_wide_try<'a>(

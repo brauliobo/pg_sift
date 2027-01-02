@@ -31,11 +31,15 @@ pub extern "C" fn sift_fsm_tail_blocker(rel: &HostRel) -> c_int {
 pub extern "C" fn sift_fsm_shrink_block(rel: &HostRel, noted: u16) -> c_int {
     pg_call_res(Some(rel), || shrink_block(rel, noted))
 }
-pub extern "C" fn sift_uncommitted_guard_track_extents(g: &mut UncommittedGuard, ext: *const CSiftExtent, n: c_int) {
+pub unsafe extern "C" fn sift_uncommitted_guard_track_extents(
+    g: &mut UncommittedGuard,
+    ext: *const CSiftExtent,
+    n: c_int,
+) {
     // SAFETY: C passes `n` extents.
     unsafe { pg_global::result(|| g.track_extents(opt_slice(ext, n.max(0) as usize))) };
 }
-pub extern "C" fn sift_uncommitted_guard_track_blocks(g: &mut UncommittedGuard, blks: *const u32, n: c_int) {
+pub unsafe extern "C" fn sift_uncommitted_guard_track_blocks(g: &mut UncommittedGuard, blks: *const u32, n: c_int) {
     // SAFETY: C passes `n` blocks.
     unsafe { pg_global::result(|| g.track_blocks(opt_slice(blks, n.max(0) as usize))) };
 }

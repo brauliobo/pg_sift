@@ -352,6 +352,7 @@
 16	fn	sift_compact_plan_cut
 16	fn	sift_compact_plan_rewrites_cut
 5	fn	sift_daymask_begin
+2	fn	sift_deps_writer_has_rdep
 14	fn	sift_derived_proj_spec
 8	fn	sift_dv_consolidate
 11	fn	sift_dv_dirty_granules

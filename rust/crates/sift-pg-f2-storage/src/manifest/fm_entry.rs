@@ -30,7 +30,7 @@ use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntr
 use sift_pg_base::abi::engine::CSiftVis;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 use sift_pg_base::pg::{McxtOps as _, McxtRef};
-pub extern "C" fn sift_col_delta_batch_add(b: *mut CSiftColDeltaBatch, next: u64, rec: *const u8) {
+pub unsafe extern "C" fn sift_col_delta_batch_add(b: *mut CSiftColDeltaBatch, next: u64, rec: *const u8) {
     unsafe {
         pg_global::result(|| {
             let bytes = rec.cast::<SiftColDeltaEntryHdr>().read_unaligned().rec_bytes;
@@ -41,7 +41,7 @@ pub extern "C" fn sift_col_delta_batch_add(b: *mut CSiftColDeltaBatch, next: u64
 pub fn sift_col_delta_batch_split(b: &mut CSiftColDeltaBatch, room: u32, next: u64, head: &mut CSiftColDeltaBatch) {
     unsafe { pg_global::result(|| sift_rs_col_delta_batch_split(b, room, next, head)) };
 }
-pub extern "C" fn sift_col_delta_chain_append(
+pub unsafe extern "C" fn sift_col_delta_chain_append(
     w: *const sift_abi::handles::SiftColDeltaWriter,
     a: *mut SiftColDeltaAnchor,
     b: *mut CSiftColDeltaBatch,
@@ -153,7 +153,11 @@ pub fn sift_col_delta_part_map_hold_in(cx: &HostMemCtx, map: Option<&mut CSiftCo
 pub fn sift_col_delta_apply_cells(cells: &mut COverlayCells, gm: Option<&CSiftColDeltaGranMap>, attnum: i16) {
     unsafe { pg_global::result(|| sift_rs_col_delta_apply_cells(cells, gm.map(|g| g), attnum)) };
 }
-pub extern "C" fn sift_cdi_walk_group(p: *const CSiftColDeltaPatch, fn_ptr: SiftCdGroupCellFn, ctx: *mut c_void) {
+pub unsafe extern "C" fn sift_cdi_walk_group(
+    p: *const CSiftColDeltaPatch,
+    fn_ptr: SiftCdGroupCellFn,
+    ctx: *mut c_void,
+) {
     unsafe {
         pg_global::result(|| {
             sift_rs_cdi_walk_group(&*p, |leaf, kind, is_elem, j, count, cell| {

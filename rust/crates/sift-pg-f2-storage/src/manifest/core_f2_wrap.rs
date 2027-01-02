@@ -213,9 +213,13 @@ pub(crate) fn sift_f2_pg_standby_safe_horizon(rel: &HostRel) -> Result<u64, Sift
 }
 pub(crate) fn sift_f2_pg_wal_conflict(rel: &HostRel, fxid: u64) -> Result<(), SiftError> {
     let no_block = sift_abi::pg::INVALID_BLOCK_NUMBER;
-    let log = || unsafe { (crate::host::bindings().crt.sift_wal_snapshot_conflict)(rel.as_ptr(), no_block, fxid) };
     // SAFETY: the relation is open.
-    unsafe { sift_pg_base::pg::pg_try_call(log) }.map(|_| ())
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            (crate::host::bindings().crt.sift_wal_snapshot_conflict)(rel.as_ptr(), no_block, fxid)
+        })
+    }
+    .map(|_| ())
 }
 pub(crate) fn sift_f2_pg_struct_reuse_log(rel: &HostRel, reused: &[SiftFsmExtent]) -> Result<(), SiftError> {
     let mut a = Cf2ReuseLog { p1: reused.as_ptr().cast_mut().cast(), p0: rel.as_ptr().cast(), n0: reused.len() as u32 };
@@ -290,16 +294,18 @@ impl<'r> SweepLock<'r> {
     /// Takes the locks without waiting. `None` means that somebody else works on the relation.
     pub(crate) fn try_take(rel: &'r HostRel) -> Result<Option<Self>, SiftError> {
         // SAFETY: the relation is open.
-        let had_relation = unsafe { CheckRelationLockedByMe(rel.as_ptr(), EXCLUSIVE_LOCK, true) };
-        if !had_relation {
-            let mut a = pg_leaf!(Cf2TryRelation; p0: rel.as_ptr());
-            a.b1 = false;
-            // SAFETY: the relation is open.
-            unsafe { a.try_call() }?;
-            if !a.b0 {
-                return Ok(None);
+        let had_relation = unsafe {
+            let had = CheckRelationLockedByMe(rel.as_ptr(), EXCLUSIVE_LOCK, true);
+            if !had {
+                let mut a = pg_leaf!(Cf2TryRelation; p0: rel.as_ptr());
+                a.b1 = false;
+                a.try_call()?;
+                if !a.b0 {
+                    return Ok(None);
+                }
             }
-        }
+            had
+        };
         let mut lock = Self { rel, took_relation: !had_relation, took_load: false };
         lock.took_load = lock.try_page(SIFT_F2_LOAD_LOCK_BLKNO)?;
         if !lock.took_load || !lock.try_page(SIFT_F2_VACUUM_READ_LOCK_BLKNO)? {

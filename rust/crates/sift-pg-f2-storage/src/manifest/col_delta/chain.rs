@@ -68,7 +68,7 @@ pub fn sift_rs_col_delta_batch_split(
         Ok(())
     }
 }
-pub extern "C" fn sift_col_delta_batch_free(b: *mut CSiftColDeltaBatch) {
+pub unsafe extern "C" fn sift_col_delta_batch_free(b: *mut CSiftColDeltaBatch) {
     unsafe {
         let batch = &mut *b;
         if !batch.bytes.is_null() {
@@ -202,7 +202,7 @@ fn check_records(page: &[u8; BLCKSZ], h: &CSiftColDeltaPageData) -> Result<(), &
     }
     Ok(())
 }
-pub extern "C" fn sift_rs_col_delta_page_summary(
+pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
     page: *const u8,
     seen: *mut CSiftColDeltaBatch,
     err: *mut SiftErrBuf,
@@ -224,7 +224,7 @@ pub extern "C" fn sift_rs_col_delta_page_summary(
         })
     }
 }
-pub extern "C" fn sift_col_delta_page_check(page: *const u8) -> *const c_char {
+pub unsafe extern "C" fn sift_col_delta_page_check(page: *const u8) -> *const c_char {
     let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
     if !page_layout_ok(buf) {
         return c"a page of the chain is not laid out as a page of the index".as_ptr();
