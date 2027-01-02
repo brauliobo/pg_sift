@@ -26,6 +26,24 @@ pub const STATE_RUNNING: BackendState = BackendState(if cfg!(feature = "pg17") {
 pub const Anum_pg_class_reloptions: AttrNumber = if cfg!(feature = "pg17") { 32 } else { 33 };
 pub const PG_LOG_SERVER_ONLY: c_int = 16;
 pub const BooleanEqualOperator: Oid = 91;
+pub const DependRelationId: Oid = 2608;
+pub const DependReferenceIndexId: Oid = 2674;
+pub const DependDependerIndexId: Oid = 2673;
+pub const Anum_pg_depend_classid: AttrNumber = 1;
+pub const Anum_pg_depend_objid: AttrNumber = 2;
+pub const Anum_pg_depend_refclassid: AttrNumber = 4;
+pub const Anum_pg_depend_refobjid: AttrNumber = 5;
+
+#[repr(C)]
+pub struct FormData_pg_depend {
+    pub classid: Oid,
+    pub objid: Oid,
+    pub objsubid: i32,
+    pub refclassid: Oid,
+    pub refobjid: Oid,
+    pub refobjsubid: i32,
+    pub deptype: c_char,
+}
 
 #[repr(C)]
 pub struct ReplicationSlotCtlData {

@@ -62,18 +62,14 @@ fn has_index_am(heapoid: u32, am: u32) -> Result<bool, SiftError> {
     Ok(false)
 }
 fn has_col_deps(target: u32) -> Result<bool, SiftError> {
-    let mut scan = [0u64; 4];
+    let mut scan = pg::CDependScan::empty();
     let mut edge = CDependEdge { rel: 0, rel_subid: 0, other_subid: 0, deptype: 0 };
     let mut found = false;
-    unsafe {
-        let at = scan.as_mut_ptr().cast();
-        pg::sift_crt_pg_depend_begin(at, RELATION_RELATION_ID.into(), target.into(), 1)?;
-        while !found && pg::sift_crt_pg_depend_next(at, (&raw mut edge).cast())? != 0 {
-            found =
-                edge.deptype == DEPENDENCY_NORMAL && edge.rel_subid == 0 && guard(|| sift_col_is_index_oid(edge.rel))?;
-        }
-        pg::sift_crt_pg_depend_end(at)?;
+    pg::sift_crt_pg_depend_begin(&mut scan, RELATION_RELATION_ID, target, true)?;
+    while !found && pg::sift_crt_pg_depend_next(&mut scan, &mut edge)? {
+        found = edge.deptype == DEPENDENCY_NORMAL && edge.rel_subid == 0 && guard(|| sift_col_is_index_oid(edge.rel))?;
     }
+    pg::sift_crt_pg_depend_end(&mut scan)?;
     Ok(found)
 }
 fn btree_col_deps(heapoid: u32, ixoid: u32) -> Result<bool, SiftError> {

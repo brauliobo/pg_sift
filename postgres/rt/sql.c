@@ -320,25 +320,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_reserve_below(Relation p0, uint64 u0, uint64 u1
 CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_store_release(Relation p0, void *p1, int64 i1, SiftErrBuf *err), store_update(p0, &(SiftDirChange) {.release = p1, .nrelease = (int) i1, .extra = InvalidBuffer}, false, NULL);)
 CRT_ACTION(SiftStatus sift_crt_pg_new_locked(Relation p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (int) new_locked(p0, (BlockNumber) u0);)
-#define SIFT_PAR_QUERY_TEXT UINT64CONST(0x5100000000000006)
-SiftStatus sift_crt_pg_parallel_init(void *p0, void *p1, uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err)
-{
-	CRT_TRY ParallelContext *pcxt = p0;
-		Size *sz = p1;
-		Size query_len = debug_query_string ? strlen(debug_query_string) + 1 : 0;
-		for (int i = 0; i < (int) i1; i++)
-			shm_toc_estimate_chunk(&pcxt->estimator, sz[i]);
-		if (query_len)
-			shm_toc_estimate_chunk(&pcxt->estimator, query_len);
-		shm_toc_estimate_keys(&pcxt->estimator, (int) u0 + (query_len != 0));
-		InitializeParallelDSM(pcxt);
-		if (pcxt->seg && query_len) {
-			char *query = shm_toc_allocate(pcxt->toc, query_len);
-			memcpy(query, debug_query_string, query_len);
-			shm_toc_insert(pcxt->toc, SIFT_PAR_QUERY_TEXT, query);
-		}
-		*out_ret = pcxt->seg != NULL; CRT_FINISH
-}
 CRT_ACTION(SiftStatus sift_crt_pg_derived_maintain(MaintainResult *p1, uint64 u0, SiftErrBuf *err), sift_derived_maintain((Oid) u0, p1);)
 CRT_ACTION(SiftStatus sift_crt_pg_derived_base(Relation p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = sift_derived_base_oid(p0, (Oid) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_derived_status(StatusRow *p0, Relation p1, Relation p2, Relation p3, SiftErrBuf *err), sift_derived_status(p0, p1, p2, p3);)

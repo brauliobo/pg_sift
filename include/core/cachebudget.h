@@ -110,15 +110,6 @@ typedef struct SiftCacheKind
 	Size		(*bytes) (void *ctx);	/* the bytes its entries hold; NULL: it does not tell */
 	void	   *ctx;
 } SiftCacheKind;
-static inline void
-sift_cache_kind_evict_all(const SiftCacheKind *k)
-{
-	if (k->evict_all != NULL)
-		k->evict_all(k->ctx);
-	else
-		while (k->evict_one(k->ctx))
-			;
-}
 typedef enum SiftCacheClass
 {
 	SIFT_CACHE_CLS_PLAN = 0,	/* manifest / plan snapshot cache */

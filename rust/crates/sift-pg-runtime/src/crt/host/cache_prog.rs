@@ -227,7 +227,30 @@ pub(crate) fn sift_r3_host_prog_rel_name_am(index: &HostRel, out_name: &mut [c_c
 }
 pub(crate) fn sift_r3_host_prog_read_io(out_io13: &mut [u64; 13], out_xlog: &mut u64) {
     // SAFETY: both slices/refs are writable for the call.
-    unsafe { pg::sift_crt_pg_read_usage(out_io13.as_mut_ptr().cast(), core::ptr::from_mut(out_xlog).cast()) };
+    // SAFETY: reads backend-local PostgreSQL buffer/WAL usage counters and sift_xlog_pages_written.
+    unsafe {
+        unsafe extern "C" {
+            static sift_xlog_pages_written: u64;
+        }
+        let b = &*(&raw const sift_pg_sys::pg::pgBufferUsage);
+        let w = &*(&raw const sift_pg_sys::pg::pgWalUsage);
+        *out_io13 = [
+            b.shared_blks_hit as u64,
+            b.shared_blks_read as u64,
+            b.shared_blks_dirtied as u64,
+            b.shared_blks_written as u64,
+            b.local_blks_hit as u64,
+            b.local_blks_read as u64,
+            b.local_blks_dirtied as u64,
+            b.local_blks_written as u64,
+            b.temp_blks_read as u64,
+            b.temp_blks_written as u64,
+            w.wal_records as u64,
+            w.wal_fpi as u64,
+            w.wal_bytes,
+        ];
+        *out_xlog = sift_xlog_pages_written;
+    }
 }
 pub(crate) fn sift_r3_host_prog_emit_notice(msg: &CStr) {
     // SAFETY: `msg` is a valid NUL-terminated string.
@@ -419,5 +442,12 @@ pub(crate) fn sift_r3_host_cache_call_evict_one(kind: &CCacheKind) -> Result<boo
 }
 pub(crate) fn sift_r3_host_cache_call_evict_all(kind: &CCacheKind) -> Result<(), SiftError> {
     // SAFETY: `kind` is a registered cache kind descriptor.
-    unsafe { pg::sift_crt_pg_evict_all(crate::ffi_ptr(kind)) }
+    // SAFETY: `kind` is a registered cache kind descriptor.
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        if let Some(f) = kind.evict_all {
+            f(kind.ctx);
+        } else if let Some(f) = kind.evict_one {
+            while f(kind.ctx) {}
+        }
+    })?)
 }

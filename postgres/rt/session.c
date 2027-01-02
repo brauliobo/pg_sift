@@ -349,11 +349,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_create_slab(uint64 u0, uint64 *out_u1, uint64 *
 	*out_u1 = st.totalspace - MemoryContextMemAllocated(cx, false);
 	*out_ret = (uint64) (uintptr_t) cx;
 CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_evict_all(const SiftCacheKind *p0, SiftErrBuf *err), sift_cache_kind_evict_all(p0);)
-CRT_ACTION(SiftStatus sift_crt_pg_quote_ident(Relation p0, uint64 *out_ret, SiftErrBuf *err),
-		   *out_ret = (uint64) (uintptr_t) quote_qualified_identifier(
-			   sift_extension_any_held() ? NULL : get_namespace_name(RelationGetNamespace(p0)),
-			   RelationGetRelationName(p0));)
 CRT_ACTION(SiftStatus sift_crt_pg_progress_open(uint64 u0, SiftPhaseInputs *inputs, uint64 *out_ret, SiftErrBuf *err),
            *inputs = sift_phase_inputs();
            inputs->budget = sift_bound_value(8192);
@@ -378,11 +373,6 @@ CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_test_wait(int64 i1, SiftErrBuf *err))
 CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_gate_verify(SiftErrBuf *err))
 #ifdef SIFT_TESTING
 	SIFT_TEST_GATE(sift_test_check_gate, 19);
-#endif
-CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_disk_limit(uint64 u0, SiftErrBuf *err))
-#ifdef SIFT_TESTING
-	if (sift_test_disk_blocks > 0 && (BlockNumber) u0 > (BlockNumber) sift_test_disk_blocks)
-		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: no space left on device"))); /* check-errors: allow */
 #endif
 CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_walk_freelist(Relation p0, void *p1, void *p2, uint64 *out_ret, SiftErrBuf *err))
@@ -523,37 +513,6 @@ SiftStatus sift_crt_pg_log_pages(void *p0, void *p1, void *p2, int64 i0, SiftErr
 		END_CRIT_SECTION();
 		sift_progress_build_pages(n); CRT_FINISH
 }
-CRT_BEGIN(SiftStatus sift_crt_pg_depend_begin(void *p0, uint64 u0, uint64 u1, uint64 u2, SiftErrBuf *err))
-	SiftDependScan *s = p0;
-	ScanKeyData k[2];
-	bool d = u2 != 0;
-	s->dependents = d;
-	s->catalog = table_open(DependRelationId, AccessShareLock);
-	ScanKeyInit(&k[0], d ? Anum_pg_depend_refclassid : Anum_pg_depend_classid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum((Oid) u0));
-	ScanKeyInit(&k[1], d ? Anum_pg_depend_refobjid : Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum((Oid) u1));
-	s->scan = systable_beginscan(s->catalog, d ? DependReferenceIndexId : DependDependerIndexId, true, NULL, 2, k);
-CRT_END
-SiftStatus sift_crt_pg_depend_next(void *p0, SiftDependEdge *p1, uint64 *out_ret, SiftErrBuf *err)
-{
-	CRT_TRY SiftDependScan *s = p0;
-for (HeapTuple t; HeapTupleIsValid(t = systable_getnext(s->scan));) {
-				Form_pg_depend d = (Form_pg_depend) GETSTRUCT(t);
-				if ((s->dependents ? d->classid : d->refclassid) == RelationRelationId) {
-					*p1 = s->dependents ? (SiftDependEdge) {d->objid, d->objsubid, d->refobjsubid, d->deptype} : (SiftDependEdge) {d->refobjid, d->refobjsubid, d->objsubid, d->deptype};
-					{
-						*out_ret = 1;
-						goto done;
-					}
-				}
-			}
-		*out_ret = 0;
-done: ;  CRT_FINISH
-}
-CRT_BEGIN(SiftStatus sift_crt_pg_depend_end(void *p0, SiftErrBuf *err))
-	SiftDependScan *s = p0;
-	systable_endscan(s->scan);
-	table_close(s->catalog, AccessShareLock);
-CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_rethrow(ErrorData *p0, SiftErrBuf *err), sift_error_rethrow(p0);)
 CRT_BEGIN(SiftStatus sift_crt_pg_update_reads(Relation p0, void *p1, void *p2, int64 i0, SiftErrBuf *err))
 	CrtReads st = {p1, (int) i0, p2};
@@ -575,14 +534,7 @@ if (u1 > 0 && p2 != NULL)
 	memcpy(bw.bgw_extra, p2, Min((size_t) u1, (size_t) BGW_EXTRALEN));
 sift_bgw_stamp_build(&bw);
 *out_ret = RegisterDynamicBackgroundWorker(&bw, &h);
-CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_check_maintain(uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err))
-	bool missing = false;
-	if (pg_class_aclcheck_ext((Oid) u1, GetUserId(), ACL_MAINTAIN, &missing) == ACLCHECK_OK) {
-		*out_ret = 1;
-		goto done;
-	}
-	*out_ret = missing ? (sift_rel_missing((Oid) u0), (uint64) 0) : 0;
-done: ; CRT_END
+CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_index_options(void *p0, void *p2, void **out_p1, void **out_p2, uint64 *out_u0, uint64 *out_ret, SiftErrBuf *err))
 	Relation idx = p0;
 	*out_ret = (*out_p1 = p2 ? (void *) idx->rd_indam->amoptions(PointerGetDatum(p2), false) : NULL, *out_p2 = idx->rd_options, *out_u0 = idx->rd_rel->relam, (uint64) sift_maint_options(idx)->enabled);
@@ -603,18 +555,6 @@ CRT_QUERY(uint64 sift_crt_pg_agg_phase(void), return (uint64) SIFT_PHASE_agg_gro
 CRT_QUERY(uint64 sift_crt_pg_agg_resource(void), return (uint64) sift_resource_id(agg_group_hash_admit, grant_bytes, bytes);)
 CRT_READ(uint64 sift_crt_pg_progress_mutant(void))
 	SIFT_TEST_MUTANT(1, return 1);
-	return 0;
-}
-CRT_READ(uint64 sift_crt_pg_read_usage(uint64 *p0, uint64 *p1))
-	uint64 *io13 = p0;
-	int idx = 0;
-#define X(name) io13[idx++] = (uint64) pgBufferUsage.name;
-	PROGRESS_BUFFERS(X)
-#undef X
-#define X(name) io13[idx++] = (uint64) pgWalUsage.name;
-	PROGRESS_WAL(X)
-#undef X
-	*p1 = sift_xlog_pages_written;
 	return 0;
 }
 CRT_READ(uint64 sift_crt_pg_release_view(Relation index, SiftDirSnapshot *snap))
@@ -640,15 +580,6 @@ CRT_READ(uint64 sift_crt_pg_explain_state(ExplainState *p0))
 #else
 	return 0;
 #endif
-}
-uint64 sift_crt_pg_take_refusals(void **p0)
-{
-	List *ns = agg_explain_take();
-		int n = list_length(ns), k = 0;
-		SiftRefusalNote *out = n > 0 ? palloc_array(SiftRefusalNote, n) : NULL;
-		foreach_ptr(SiftRefusalNote, p, ns)
-			out[k++] = *p;
-		return (*p0 = out, (uint64) n);
 }
 CRT_QUERY(uint64 sift_crt_pg_planner(void), return (uint64) (uintptr_t) crt_entry_planner;)
 CRT_QUERY(uint64 sift_crt_pg_rel_paths(void), return (uint64) (uintptr_t) crt_entry_rel_paths;)

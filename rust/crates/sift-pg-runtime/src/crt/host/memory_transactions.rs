@@ -162,11 +162,13 @@ pub(crate) fn sift_r3_host_errctx_lookup_name(relid: u32, out_kind: &mut c_char,
     }
 }
 pub unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf) -> *mut c_char {
-    match unsafe { pg::sift_crt_pg_strdup(s) } {
-        Ok(p) => p,
-        Err(e) => {
-            unsafe { sift_pg_base::guard::write_error(err, &e) };
-            ptr::null_mut()
+    unsafe {
+        match pg::sift_crt_pg_strdup(s) {
+            Ok(p) => p,
+            Err(e) => {
+                sift_pg_base::guard::write_error(err, &e);
+                ptr::null_mut()
+            }
         }
     }
 }
@@ -182,22 +184,31 @@ pub extern "C" fn sift_errctx_name(relid: u32) -> *mut c_char {
 pub unsafe extern "C" fn sift_index_ident(index: *mut HostRel) -> *const c_char {
     unsafe {
         pg_result_out(index, ptr::null(), |out| {
-            *out = pg::sift_crt_pg_quote_ident(index.cast())?.cast_const();
+            *out = pg::sift_crt_pg_quote_ident(&*index)?.as_ptr().cast_const();
             Ok(())
         })
     }
 }
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_test_check_disk_full(nblocks: u32) {
-    unsafe {
-        let limit = super::pg_syms::sift_test_disk_blocks;
-        if limit > 0 && nblocks > limit as u32 {
-            pg_global::result(|| pg::sift_crt_pg_disk_limit(u64::from(nblocks)));
-        }
-    }
+    unsafe { pg_global::result(|| sift_r3_host_test_disk_full(nblocks)) };
 }
 pub(crate) fn sift_r3_host_test_disk_full(nblocks: u32) -> Result<(), SiftError> {
-    pg::sift_crt_pg_disk_limit(u64::from(nblocks))
+    #[cfg(feature = "testing")]
+    {
+        // SAFETY: reads backend-local GUC integer.
+        let limit = unsafe { super::pg_syms::sift_test_disk_blocks };
+        if limit > 0 && nblocks > limit as u32 {
+            return Err(super::pg_err(
+                sift_pg_sys::pg::ERRCODE_DISK_FULL as u32,
+                "sift test: no space left on device",
+                None,
+                None,
+            ));
+        }
+    }
+    let _ = nblocks;
+    Ok(())
 }
 pub(crate) fn sift_r3_host_catalog_prime() -> Result<(), SiftError> {
     unsafe { pg::sift_crt_pg_init_catalog() }

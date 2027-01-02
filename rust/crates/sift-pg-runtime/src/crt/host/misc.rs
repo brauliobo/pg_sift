@@ -3,7 +3,6 @@ use crate::crt::explain_json::sift_rs_r3_explain_format_refusal;
 use crate::crt::host::cache_prog::{self, CSiftPhase};
 use crate::crt::host::leaf::op;
 use crate::crt::host::prog_sql::{explain_resource, resource_identity_inner};
-use crate::crt::host::sift_par_host_pfree;
 use crate::crt::host::{pg, pg_syms};
 use crate::crt::memcensus_limits::{
     CCtxSum, sift_rs_r3_census_stmt_abort, sift_rs_r3_census_stmt_begin, sift_rs_r3_census_stmt_end,
@@ -200,75 +199,74 @@ struct CRefusalNoteView {
 }
 pub(crate) fn sift_crt_explain_print_refusals(es: &PgExplainState) -> Result<(), SiftError> {
     unsafe {
-        let mut notes_ptr: *mut CRefusalNoteView = ptr::null_mut();
-        let n = pg::sift_crt_pg_take_refusals((&raw mut notes_ptr).cast()) as usize;
-        if n == 0 || notes_ptr.is_null() {
+        let ns = sift_pg_agg_plan::plan::pb::exports::agg_explain_take();
+        let n = sift_pg_sys::pg::list_length(ns.cast()).max(0) as usize;
+        if n == 0 {
             return Ok(());
         }
-        let notes = sift_pg_base::guard::opt_slice(notes_ptr, n);
-        let res = (|| -> Result<(), SiftError> {
-            if es.is_text() {
-                for note in notes {
-                    let mut line: [c_char; 512] = [0; 512];
-                    let opt_str = |p: *const c_char| (!p.is_null()).then(|| sift_pg_base::guard::cstr_or_empty(p));
-                    sift_rs_r3_explain_format_refusal(
-                        sift_maint::explain::FormatExplainRefusalArgs {
-                            has_oid: note.candidate_oid != 0,
-                            cand: sift_pg_base::guard::cstr_or_empty(note.candidate),
-                            candidate_name: opt_str(note.candidate_name),
-                            candidate_am: opt_str(note.candidate_am),
-                            cube_ordinal: note.cube_ordinal,
-                            coverage: note.coverage,
-                            linked_ratio: note.linked_ratio,
-                            scan_cost: note.scan_cost,
-                            slug: sift_pg_base::guard::cstr_or_empty(note.slug),
-                            reason: sift_pg_base::guard::cstr_or_empty(note.reason),
-                        },
-                        &mut line,
-                    );
-                    es.text(c"Sift Refusal", CStr::from_ptr(line.as_ptr()))?;
-                }
-            } else {
-                es.open_group(c"Sift Refusals", Some(c"Sift Refusals"), false)?;
-                for note in notes {
-                    es.open_group(c"Sift Refusal", None, true)?;
-                    let txt = |k: &CStr, v: *const c_char| es.text(k, CStr::from_ptr(v));
-                    txt(c"Arm", note.arm)?;
-                    txt(c"Slug", note.slug)?;
-                    txt(c"Reason", note.reason)?;
-                    txt(c"Candidate", note.candidate)?;
-                    if note.candidate_oid != 0 {
-                        es.unsigned(c"Candidate OID", u64::from(note.candidate_oid))?;
-                        if !note.candidate_name.is_null() {
-                            txt(c"Candidate Index", note.candidate_name)?;
-                        }
-                        if !note.candidate_am.is_null() {
-                            txt(c"Access Method", note.candidate_am)?;
-                        }
-                        if note.cube_ordinal >= 0 {
-                            es.integer(c"Cube", i64::from(note.cube_ordinal))?;
-                        }
-                        if note.coverage >= 0.0 {
-                            es.measure(c"Coverage", Some(c"%"), Property::Float(note.coverage * 100.0, 1))?;
-                        }
-                        if note.linked_ratio >= 0.0 {
-                            es.measure(c"Linked Row Ratio", Some(c"%"), Property::Float(note.linked_ratio * 100.0, 1))?;
-                        }
-                        if note.scan_cost > 0.0 {
-                            es.measure(c"Scan Cost", None, Property::Float(note.scan_cost, 2))?;
-                        }
-                        if note.normal_cost >= 0.0 {
-                            es.measure(c"Normal Cost", None, Property::Float(note.normal_cost, 2))?;
-                        }
-                    }
-                    es.close_group(c"Sift Refusal", None, true)?;
-                }
-                es.close_group(c"Sift Refusals", Some(c"Sift Refusals"), false)?;
+        let mut notes = Vec::with_capacity(n);
+        for i in 0..n {
+            notes.push((*sift_pg_sys::pg::list_nth_cell(ns.cast(), i)).ptr_value.cast::<CRefusalNoteView>().read());
+        }
+        if es.is_text() {
+            for note in &notes {
+                let mut line: [c_char; 512] = [0; 512];
+                let opt_str = |p: *const c_char| (!p.is_null()).then(|| sift_pg_base::guard::cstr_or_empty(p));
+                sift_rs_r3_explain_format_refusal(
+                    sift_maint::explain::FormatExplainRefusalArgs {
+                        has_oid: note.candidate_oid != 0,
+                        cand: sift_pg_base::guard::cstr_or_empty(note.candidate),
+                        candidate_name: opt_str(note.candidate_name),
+                        candidate_am: opt_str(note.candidate_am),
+                        cube_ordinal: note.cube_ordinal,
+                        coverage: note.coverage,
+                        linked_ratio: note.linked_ratio,
+                        scan_cost: note.scan_cost,
+                        slug: sift_pg_base::guard::cstr_or_empty(note.slug),
+                        reason: sift_pg_base::guard::cstr_or_empty(note.reason),
+                    },
+                    &mut line,
+                );
+                es.text(c"Sift Refusal", CStr::from_ptr(line.as_ptr()))?;
             }
-            Ok(())
-        })();
-        sift_par_host_pfree(notes_ptr.cast());
-        res
+        } else {
+            es.open_group(c"Sift Refusals", Some(c"Sift Refusals"), false)?;
+            for note in &notes {
+                es.open_group(c"Sift Refusal", None, true)?;
+                let txt = |k: &CStr, v: *const c_char| es.text(k, CStr::from_ptr(v));
+                txt(c"Arm", note.arm)?;
+                txt(c"Slug", note.slug)?;
+                txt(c"Reason", note.reason)?;
+                txt(c"Candidate", note.candidate)?;
+                if note.candidate_oid != 0 {
+                    es.unsigned(c"Candidate OID", u64::from(note.candidate_oid))?;
+                    if !note.candidate_name.is_null() {
+                        txt(c"Candidate Index", note.candidate_name)?;
+                    }
+                    if !note.candidate_am.is_null() {
+                        txt(c"Access Method", note.candidate_am)?;
+                    }
+                    if note.cube_ordinal >= 0 {
+                        es.integer(c"Cube", i64::from(note.cube_ordinal))?;
+                    }
+                    if note.coverage >= 0.0 {
+                        es.measure(c"Coverage", Some(c"%"), Property::Float(note.coverage * 100.0, 1))?;
+                    }
+                    if note.linked_ratio >= 0.0 {
+                        es.measure(c"Linked Row Ratio", Some(c"%"), Property::Float(note.linked_ratio * 100.0, 1))?;
+                    }
+                    if note.scan_cost > 0.0 {
+                        es.measure(c"Scan Cost", None, Property::Float(note.scan_cost, 2))?;
+                    }
+                    if note.normal_cost >= 0.0 {
+                        es.measure(c"Normal Cost", None, Property::Float(note.normal_cost, 2))?;
+                    }
+                }
+                es.close_group(c"Sift Refusal", None, true)?;
+            }
+            es.close_group(c"Sift Refusals", Some(c"Sift Refusals"), false)?;
+        }
+        Ok(())
     }
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_explain as sift_explain_init;
@@ -314,21 +312,19 @@ pub unsafe extern "C" fn sift_log_pages(index: *mut HostRel, bufs: *mut c_int, s
 }
 pub unsafe extern "C" fn sift_depend_scan_begin(s: *mut c_void, classid: u32, objid: u32, dep: bool) {
     unsafe {
-        pg_global::result(|| {
-            pg::sift_crt_pg_depend_begin(s.cast(), u64::from(classid), u64::from(objid), u64::from(dep))
-        });
+        pg_global::result(|| pg::sift_crt_pg_depend_begin(&mut *s.cast(), classid, objid, dep));
     }
 }
 pub unsafe extern "C" fn sift_depend_scan_next(s: *mut c_void, e: *mut c_void) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            *out = pg::sift_crt_pg_depend_next(s.cast(), e.cast())? != 0;
+            *out = pg::sift_crt_pg_depend_next(&mut *s.cast(), &mut *e.cast())?;
             Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_depend_scan_end(s: *mut c_void) {
-    unsafe { pg_global::result(|| pg::sift_crt_pg_depend_end(s.cast())) };
+    unsafe { pg_global::result(|| pg::sift_crt_pg_depend_end(&mut *s.cast())) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_owner_sql(rel: u32, q: *const c_void) {

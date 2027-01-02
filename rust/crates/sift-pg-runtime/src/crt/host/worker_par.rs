@@ -130,8 +130,31 @@ fn par_setup(ldr: &mut CSiftParLeader, setup: &ParSetup<'_>) -> Result<bool, Sif
             sizes.push(snap_sz);
         }
         sizes.extend([wal_bytes, buffer_bytes]);
-        let n = sizes.len();
-        if pg::sift_crt_pg_parallel_init(ldr.pcxt.cast(), sizes.as_mut_ptr().cast(), n as u64, n as i64)? == 0 {
+        let ok = sift_pg_base::pg::guard(|| {
+            let pcxt = &mut *ldr.pcxt.cast::<ParallelContext>();
+            let q = sift_pg_sys::pg::debug_query_string;
+            let qlen = if q.is_null() { 0 } else { sift_pg_base::cstr::cstr_bytes(q).len() + 1 };
+            let align32 = |sz: usize| (sz + 31) & !31;
+            for &sz in &sizes {
+                pcxt.estimator.space_for_chunks = pcxt.estimator.space_for_chunks.saturating_add(align32(sz));
+            }
+            if qlen > 0 {
+                pcxt.estimator.space_for_chunks = pcxt.estimator.space_for_chunks.saturating_add(align32(qlen));
+            }
+            pcxt.estimator.number_of_keys =
+                pcxt.estimator.number_of_keys.saturating_add(sizes.len() + usize::from(qlen > 0));
+            sift_pg_sys::pg::InitializeParallelDSM(pcxt);
+            if !pcxt.seg.is_null() && qlen > 0 {
+                let dst = sift_pg_sys::pg::shm_toc_allocate(pcxt.toc, qlen).cast::<u8>();
+                for (i, &b) in sift_pg_base::cstr::cstr_bytes(q).iter().enumerate() {
+                    *dst.add(i) = b;
+                }
+                *dst.add(qlen - 1) = 0;
+                sift_pg_sys::pg::shm_toc_insert(pcxt.toc, 0x5100_0000_0000_0006, dst.cast());
+            }
+            !pcxt.seg.is_null()
+        })?;
+        if !ok {
             crate::crt::progress_ops::sift_progress_launched(0);
             par_end(ldr);
             return Ok(false);
@@ -421,7 +444,7 @@ pub(crate) fn sift_r3_host_worker_nap_io(ms: i64) {
 pub unsafe fn sift_worker_subject(index: *mut HostRel) -> *mut c_char {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
-            *out = pg::sift_crt_pg_quote_ident(index.cast())?;
+            *out = pg::sift_crt_pg_quote_ident(&*index)?.as_ptr();
             Ok(())
         })
     }
@@ -711,8 +734,25 @@ pub extern "C" fn sift_check_maintain(relid: u32) {
     unsafe {
         pg_global::result(|| {
             let heap = sql_inspect::heap_of_rel(relid);
-            if super::pg::sift_crt_pg_check_maintain(u64::from(relid), u64::from(heap))? != 0 {
+            let mut missing = false;
+            let allowed = sift_pg_base::pg::guard(|| {
+                sift_pg_sys::pg::pg_class_aclcheck_ext(
+                    heap,
+                    sift_pg_sys::pg::GetUserId(),
+                    sift_pg_sys::pg::ACL_MAINTAIN as sift_pg_sys::pg::AclMode,
+                    &raw mut missing,
+                ) == sift_pg_sys::pg::AclResult::ACLCHECK_OK
+            })?;
+            if allowed {
                 return Ok(());
+            }
+            if missing {
+                return Err(super::pg_err(
+                    super::ERRCODE_UNDEFINED_TABLE,
+                    &format!("relation with OID {relid} does not exist"),
+                    None,
+                    None,
+                ));
             }
             Err(sql_inspect::rel_priv_denied_err(relid, heap, true))
         });

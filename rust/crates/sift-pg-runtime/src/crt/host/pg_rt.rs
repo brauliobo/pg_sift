@@ -125,57 +125,60 @@ pub(crate) fn sift_crt_pg_standby_xmin() -> u64 {
 
 pub(crate) fn sift_crt_pg_owner_sql(q: &CSiftOwnerSql, rel: u32) -> Result<(), SiftError> {
     let (mut uid, mut sec, mut sec_set, mut nest, mut pushed, mut spi) = (0u32, 0 as c_int, false, None, false, false);
-    // SAFETY: runs SPI as the relation owner under an error guard; cleanup runs below unconditionally.
-    let run_res = guard(|| unsafe {
-        let tup = pg::SearchSysCache1(SysCacheIdentifier::RELOID, rel as usize);
-        if tup.is_null() {
-            return 1u8;
-        }
-        let owner = (*pg::GETSTRUCT::<pg::FormData_pg_class>(tup)).relowner;
-        pg::ReleaseSysCache(tup);
-        pg::GetUserIdAndSecContext(&raw mut uid, &raw mut sec);
-        pg::SetUserIdAndSecContext(owner, sec | pg::SECURITY_LOCAL_USERID_CHANGE | pg::SECURITY_RESTRICTED_OPERATION);
-        sec_set = true;
-        nest = Some(pg::NewGUCNestLevel());
-        pg::RestrictSearchPath();
-        if !pg::ActiveSnapshotSet() {
-            pg::PushActiveSnapshot(pg::GetTransactionSnapshot());
-            pushed = true;
-        }
-        pg::SPI_connect();
-        spi = true;
-        let (ty, val) = (q.types.cast_mut(), q.values.cast_mut());
-        if pg::SPI_execute_with_args(q.sql, q.nargs, ty, val, q.nulls, q.read_only, q.limit) != q.expect {
-            return 2u8;
-        }
-        if let Some(rows) = q.rows {
-            rows(q.out);
-        }
-        0u8
-    });
-    // SAFETY: reverses every state change made above in LIFO order.
-    let cleanup_res = guard(|| unsafe {
-        if spi {
-            pg::SPI_finish();
-        }
-        if pushed {
-            pg::PopActiveSnapshot();
-        }
-        if let Some(n) = nest {
-            pg::AtEOXact_GUC(false, n);
-        }
-        if sec_set {
-            pg::SetUserIdAndSecContext(uid, sec);
-        }
-    });
-    match (run_res, cleanup_res) {
-        (Ok(0), Ok(())) => Ok(()),
-        (Ok(_), Err(err)) | (Err(err), _) => Err(err.into()),
-        (Ok(1), Ok(())) => Err(SiftError::invariant(format!("cache lookup failed for relation {rel}"))),
-        (Ok(_), Ok(())) => {
-            // SAFETY: `q.sql` is a valid NUL-terminated SQL statement.
-            let sql = unsafe { sift_pg_base::cstr::cstr_lossy(q.sql) };
-            Err(SiftError::invariant(format!("sift: could not run a statement as the owner of a relation: {sql}")))
+    // SAFETY: runs SPI as the relation owner under an error guard; cleanup reverses state unconditionally.
+    unsafe {
+        let run_res = guard(|| {
+            let tup = pg::SearchSysCache1(SysCacheIdentifier::RELOID, rel as usize);
+            if tup.is_null() {
+                return 1u8;
+            }
+            let owner = (*pg::GETSTRUCT::<pg::FormData_pg_class>(tup)).relowner;
+            pg::ReleaseSysCache(tup);
+            pg::GetUserIdAndSecContext(&raw mut uid, &raw mut sec);
+            pg::SetUserIdAndSecContext(
+                owner,
+                sec | pg::SECURITY_LOCAL_USERID_CHANGE | pg::SECURITY_RESTRICTED_OPERATION,
+            );
+            sec_set = true;
+            nest = Some(pg::NewGUCNestLevel());
+            pg::RestrictSearchPath();
+            if !pg::ActiveSnapshotSet() {
+                pg::PushActiveSnapshot(pg::GetTransactionSnapshot());
+                pushed = true;
+            }
+            pg::SPI_connect();
+            spi = true;
+            let (ty, val) = (q.types.cast_mut(), q.values.cast_mut());
+            if pg::SPI_execute_with_args(q.sql, q.nargs, ty, val, q.nulls, q.read_only, q.limit) != q.expect {
+                return 2u8;
+            }
+            if let Some(rows) = q.rows {
+                rows(q.out);
+            }
+            0u8
+        });
+        let cleanup_res = guard(|| {
+            if spi {
+                pg::SPI_finish();
+            }
+            if pushed {
+                pg::PopActiveSnapshot();
+            }
+            if let Some(n) = nest {
+                pg::AtEOXact_GUC(false, n);
+            }
+            if sec_set {
+                pg::SetUserIdAndSecContext(uid, sec);
+            }
+        });
+        match (run_res, cleanup_res) {
+            (Ok(0), Ok(())) => Ok(()),
+            (Ok(_), Err(err)) | (Err(err), _) => Err(err.into()),
+            (Ok(1), Ok(())) => Err(SiftError::invariant(format!("cache lookup failed for relation {rel}"))),
+            (Ok(_), Ok(())) => {
+                let sql = sift_pg_base::cstr::cstr_lossy(q.sql);
+                Err(SiftError::invariant(format!("sift: could not run a statement as the owner of a relation: {sql}")))
+            }
         }
     }
 }
@@ -348,4 +351,92 @@ pub(crate) fn sift_crt_pg_read_buffer(
         )
     })?;
     Ok((buf, start.map_or(0, |s| s.elapsed().as_micros() as u64)))
+}
+
+#[repr(C)]
+pub(crate) struct CDependScan {
+    catalog: pg::Relation,
+    scan: pg::SysScanDesc,
+    dependents: bool,
+}
+
+impl CDependScan {
+    pub(crate) const fn empty() -> Self {
+        Self { catalog: ptr::null_mut(), scan: ptr::null_mut(), dependents: false }
+    }
+}
+
+pub(crate) fn sift_crt_pg_depend_begin(
+    s: &mut CDependScan,
+    classid: u32,
+    objid: u32,
+    dep: bool,
+) -> Result<(), SiftError> {
+    Ok(guard(|| unsafe {
+        s.dependents = dep;
+        s.catalog = pg::table_open(pg::DependRelationId, pg::AccessShareLock);
+        let mut k = [MaybeUninit::<pg::ScanKeyData>::uninit(); 2];
+        let (a0, a1, idx) = if dep {
+            (pg::Anum_pg_depend_refclassid, pg::Anum_pg_depend_refobjid, pg::DependReferenceIndexId)
+        } else {
+            (pg::Anum_pg_depend_classid, pg::Anum_pg_depend_objid, pg::DependDependerIndexId)
+        };
+        let eq = pg::BTEqualStrategyNumber as u16;
+        pg::ScanKeyInit(k[0].as_mut_ptr(), a0, eq, pg::F_OIDEQ, classid as usize);
+        pg::ScanKeyInit(k[1].as_mut_ptr(), a1, eq, pg::F_OIDEQ, objid as usize);
+        s.scan = pg::systable_beginscan(s.catalog, idx, true, ptr::null_mut(), 2, k[0].as_mut_ptr());
+    })?)
+}
+
+pub(crate) fn sift_crt_pg_depend_next(
+    s: &mut CDependScan,
+    e: &mut crate::abi::pg_types::CDependEdge,
+) -> Result<bool, SiftError> {
+    Ok(guard(|| unsafe {
+        loop {
+            let t = pg::systable_getnext(s.scan);
+            if t.is_null() {
+                return false;
+            }
+            let d = &*pg::GETSTRUCT::<pg::FormData_pg_depend>(t);
+            let cls = if s.dependents { d.classid } else { d.refclassid };
+            if cls == pg::RelationRelationId {
+                *e = if s.dependents {
+                    crate::abi::pg_types::CDependEdge {
+                        rel: d.objid,
+                        rel_subid: d.objsubid,
+                        other_subid: d.refobjsubid,
+                        deptype: d.deptype,
+                    }
+                } else {
+                    crate::abi::pg_types::CDependEdge {
+                        rel: d.refobjid,
+                        rel_subid: d.refobjsubid,
+                        other_subid: d.objsubid,
+                        deptype: d.deptype,
+                    }
+                };
+                return true;
+            }
+        }
+    })?)
+}
+
+pub(crate) fn sift_crt_pg_depend_end(s: &mut CDependScan) -> Result<(), SiftError> {
+    Ok(guard(|| unsafe {
+        pg::systable_endscan(s.scan);
+        pg::table_close(s.catalog, pg::AccessShareLock);
+    })?)
+}
+
+pub(crate) fn sift_crt_pg_quote_ident(rel: &sift_abi::HostRel) -> Result<core::ptr::NonNull<c_char>, SiftError> {
+    Ok(guard(|| unsafe {
+        let r = rel.as_ptr().cast::<pg::RelationData>();
+        let ns = if crate::crt::errctx_extlock::sift_extension_any_held() {
+            ptr::null()
+        } else {
+            pg::get_namespace_name((*(*r).rd_rel).relnamespace)
+        };
+        core::ptr::NonNull::new_unchecked(pg::quote_qualified_identifier(ns, pg::RelationGetRelationName(r)))
+    })?)
 }

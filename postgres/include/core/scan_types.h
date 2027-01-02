@@ -158,11 +158,6 @@ extern void sift_derived_queue_change(Relation base, SiftBaseChange change, SubT
 #define sift_derived_reclaim ((SiftMaintStep (*)(Relation index, const SiftMaintClaim *claim)) sift_vtbl_f2_scope_host_pg[15])
 #define PROGRESS_PARTICIPANTS 5
 #define PROGRESS_CELLS 5
-#define PROGRESS_BUFFERS(X) \
-	X(shared_blks_hit) X(shared_blks_read) X(shared_blks_dirtied) X(shared_blks_written) \
-	X(local_blks_hit) X(local_blks_read) X(local_blks_dirtied) X(local_blks_written) \
-	X(temp_blks_read) X(temp_blks_written)
-#define PROGRESS_WAL(X) X(wal_records) X(wal_fpi) X(wal_bytes)
 #define SIFT_CATMEMO_SYSCACHES_MAX 4
 typedef struct SiftCatMemo
 {

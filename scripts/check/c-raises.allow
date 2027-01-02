@@ -1,5 +1,3 @@
-AllocSetContextCreate
-BarrierArriveAndWait
 BufFileCreateFileSet
 BufFileOpenFileSet
 BuildIndexInfo
@@ -12,7 +10,6 @@ ExplainPropertyText
 FreeExecutorState
 FreeExprContext
 FunctionCall2Coll
-GenerationContextCreate
 GetLatestSnapshot
 GetTransactionSnapshot
 LZ4_compressBound
@@ -593,6 +590,5 @@ table_open
 tuplesort_begin_heap
 tuplesort_gettupleslot
 tuplesort_puttupleslot
-tuplestore_putvalues
 two_preagg_batch_flush
 two_preagg_try_granule

@@ -84,7 +84,14 @@ unsafe extern "C-unwind" fn release_on_reset(arg: *mut c_void) {
     }
 }
 
-unsafe fn register_reset(cx: *mut HostMemCtx, release: Option<crate::callback::HostCallback>, arg: *mut u8) {
+/// # Safety
+/// `cx` must be a live PostgreSQL `MemoryContext`; `release(arg)` must be valid when `cx` resets.
+#[unsafe(no_mangle)]
+pub unsafe extern "C-unwind" fn sift_on_reset(
+    cx: &HostMemCtx,
+    release: Option<crate::callback::HostCallback>,
+    arg: *mut u8,
+) {
     // SAFETY: allocates the callback node in `cx` and registers it on `cx`.
     unsafe {
         #[cfg(feature = "testing")]
@@ -100,22 +107,15 @@ unsafe fn register_reset(cx: *mut HostMemCtx, release: Option<crate::callback::H
                 }
             }
         }
-        let call = pg::MemoryContextAlloc(cx.cast(), size_of::<ResetCall>()).cast::<ResetCall>();
+        let cx_ptr = ptr::from_ref(cx).cast_mut();
+        let call = pg::MemoryContextAlloc(cx_ptr.cast(), size_of::<ResetCall>()).cast::<ResetCall>();
         call.write(ResetCall {
             cb: pg::MemoryContextCallback { func: Some(release_on_reset), arg: call.cast(), next: ptr::null_mut() },
             release,
             arg,
         });
-        pg::MemoryContextRegisterResetCallback(cx.cast(), &raw mut (*call).cb);
+        pg::MemoryContextRegisterResetCallback(cx_ptr.cast(), &raw mut (*call).cb);
     }
-}
-
-/// # Safety
-/// `cx` must be a live PostgreSQL `MemoryContext`; `release(arg)` must be valid when `cx` resets.
-#[unsafe(no_mangle)]
-pub unsafe extern "C-unwind" fn sift_on_reset(cx: &HostMemCtx, release: crate::callback::HostCallback, arg: *mut u8) {
-    // SAFETY: caller ensures `cx` and `release(arg)` are valid.
-    unsafe { register_reset(ptr::from_ref(cx).cast_mut(), Some(release), arg) };
 }
 
 /// # Safety
@@ -130,7 +130,7 @@ pub unsafe extern "C-unwind" fn sift_rs_own(
     unsafe {
         let slot = pg::MemoryContextAlloc(cx.cast(), size_of::<RsOwnedSlot>()).cast::<RsOwnedSlot>();
         slot.write(RsOwnedSlot { ptr: p.cast(), drop_fn });
-        register_reset(cx, None, slot.cast());
+        sift_on_reset(&*cx, None, slot.cast());
         slot.cast()
     }
 }
