@@ -570,3 +570,51 @@ pub(crate) fn scope_journals(fill: &crate::abi::bm::SiftColFillC, scope: i64) ->
         })
     }
 }
+sift_pg_base::pg_try_res_fns! {
+    pub(crate) datum_get_numeric(value: u64) -> u64 => {
+        let n = sift_pg_sys::pg::pg_detoast_datum(sift_pg_sys::pg::DatumGetPointer(value as usize)).cast();
+        if sift_pg_sys::pg::numeric_is_nan(n) {
+            1
+        } else if !sift_pg_sys::pg::numeric_is_inf(n) {
+            0
+        } else if *sift_pg_sys::pg::DatumGetPointer::<core::ffi::c_char>(sift_pg_sys::pg::DirectFunctionCall1Coll(Some(sift_pg_sys::pg::numeric_out), 0, value as usize)) == b'-' as core::ffi::c_char {
+            3
+        } else {
+            2
+        }
+    };
+    pub(crate) lappend(list: *mut sift_abi::PgList, flag: bool, ptr: *const core::ffi::c_char, len: u64) -> *mut sift_abi::PgList => {
+        let datum = if flag { sift_pg_sys::pg::makeString(sift_pg_sys::pg::pnstrdup(ptr, len as usize)).cast() } else { ptr.cast_mut().cast() };
+        sift_pg_sys::pg::lappend(list.cast(), datum).cast()
+    };
+    pub(crate) get_collation_isdeterministic(collid: u64) -> u64 => u64::from(sift_pg_sys::pg::get_collation_isdeterministic(collid as u32));
+    pub(crate) datum_get_text_pp(value: u64) -> (*mut core::ffi::c_char, u64) => {
+        let t = sift_pg_sys::pg::pg_detoast_datum_packed(sift_pg_sys::pg::DatumGetPointer(value as usize)).cast::<u8>();
+        let (hdr, total) = if (*t & 1) != 0 { (1usize, usize::from(*t >> 1)) } else { (4usize, (t.cast::<u32>().read() >> 2) as usize) };
+        (t.add(hdr).cast(), total.saturating_sub(hdr) as u64)
+    };
+    pub(crate) text_datum_get_cstring(value: u64) -> *mut core::ffi::c_char =>
+        sift_pg_sys::pg::text_to_cstring(sift_pg_sys::pg::DatumGetPointer(value as usize));
+    pub(crate) expr_type_info(ptr: *const sift_abi::PgNode) -> (u64, i64) => (
+        u64::from(sift_pg_sys::pg::getBaseType(sift_pg_sys::pg::exprType(ptr.cast()))),
+        i64::from(sift_pg_sys::pg::exprTypmod(ptr.cast())),
+    );
+    pub(crate) get_typtype(typid: u64) -> u64 => u64::from(sift_pg_sys::pg::get_typtype(typid as u32) as u8);
+    pub(crate) col_or_consts(ptr: *const sift_abi::PgNode) -> (u64, u64, *mut u64, i64, i64, u64) => {
+        let (mut opno, mut vals, mut nvals) = (0u32, ptr::null_mut(), 0 as c_int);
+        let v = sift_pg_col::am::index_api::sift_col_or_consts(ptr.as_ref(), Some(&mut opno), Some(&mut vals), Some(&mut nvals));
+        let (attno, vtype) = if let Some(vr) = v.as_ref() { (i64::from(vr.varattno), u64::from(vr.vartype)) } else { (0, 0) };
+        (v.addr() as u64, u64::from(opno), vals.cast(), i64::from(nvals), attno, vtype)
+    };
+    pub(crate) col_shape_op(def: *const sift_abi::ffi::CSiftColDef, opno: u64, ptr: &HostRel, col: i64) -> u64 => {
+        let opf = *(*ptr.as_ptr().cast::<sift_pg_sys::pg::RelationData>()).rd_opfamily.add(col as usize);
+        let strat = pg_externs::get_op_opfamily_strategy(opno as u32, opf) as u16;
+        i64::from(sift_pg_table::col_am::preds::sift_col_shape_op(def.cast(), strat)) as u64
+    };
+    pub(crate) bitmap_insert(cx: *mut sift_abi::HostMemCtx, ptr: *mut sift_abi::PgBitmapset, num: i64) -> *mut sift_abi::PgBitmapset => {
+        let _g = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        sift_pg_sys::pg::bms_add_member(ptr.cast(), num as c_int).cast()
+    };
+    pub(crate) tuplesort_begin_datum(budget_kb: i64) -> *mut sift_pg_sys::pg::Tuplesortstate =>
+        sift_pg_sys::pg::tuplesort_begin_datum(sift_abi::pg::BYTEAOID, sift_pg_sys::pg::ByteaLessOperator, 0, false, budget_kb as c_int, ptr::null_mut(), sift_pg_sys::pg::TUPLESORT_RANDOMACCESS);
+}

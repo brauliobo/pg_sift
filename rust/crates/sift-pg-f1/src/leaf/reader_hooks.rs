@@ -66,7 +66,7 @@ pub(crate) fn shape_alternatives<'t>(test: &'t SiftColWTestC) -> Result<Vec<&'t 
     }
 }
 pub(crate) fn num_class_try(d: usize) -> Result<c_int, sift_host::SiftError> {
-    Ok(pg::datum_get_numeric(d as u64)? as i64 as c_int)
+    Ok(unsafe { pg::datum_get_numeric(d as u64)? } as i64 as c_int)
 }
 pub(crate) fn numeric_wide_key_try(
     scale: c_int,

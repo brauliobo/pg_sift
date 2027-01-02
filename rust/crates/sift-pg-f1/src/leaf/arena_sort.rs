@@ -27,8 +27,7 @@ impl OwnedTuplesort {
     /// # Safety
     /// Keep the sort context live through teardown and each record’s allocation context live through its drop.
     pub(crate) fn begin(budget_kb: c_int) -> Result<Self, SiftError> {
-        let sort = pg::tuplesort_begin_datum(i64::from(budget_kb))?;
-        Ok(Self(unsafe { NonNull::new_unchecked(sort) }))
+        unsafe { Ok(Self(NonNull::new_unchecked(pg::tuplesort_begin_datum(i64::from(budget_kb))?))) }
     }
     pub(crate) fn put(&mut self, rec: &[u8]) -> Result<(), SiftError> {
         unsafe { pg::sort_datum_put(rec.len() as u64, rec.as_ptr().cast(), self.0.as_mut()) }

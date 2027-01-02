@@ -14,7 +14,6 @@
 5	fn	sift_cm_th_direct_parents
 3	fn	sift_cm_types_numeric_wide_key
 10	fn	sift_ks_visit
-3	fn	sift_pg_f1_datum_get_text_pp
 5	fn	sift_pg_f1_dead_cache_create
 2	fn	sift_pg_f1_directory_change
 3	fn	sift_pg_f1_keycols_error

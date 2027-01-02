@@ -203,10 +203,6 @@ SiftStatus sift_pg_f1_col_lanes_interval(int64 l0, int64 l1, int64 l2, void *ptr
 	pfree(p));
 }
 SiftStatus sift_pg_f1_colw_alts(void *ptr, void *alt, void *npred, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) (int64) sift_colw_alts(ptr, alt, npred)); }
-SiftStatus sift_pg_f1_datum_get_numeric(uint64 value, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, Numeric		n = DatumGetNumeric((Datum) value);
-	*out_result = numeric_is_nan(n) ? 1 : !numeric_is_inf(n) ? 0 : DatumGetCString(DirectFunctionCall1(numeric_out, (Datum) value))[0] == '-' ? 3 : 2);
-}
 SiftStatus sift_pg_f1_col_numeric_wide_key(int64 scale, uint64 value, int64 round, void *hi, void *lo, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, *out_result = (uint64) (int64) sift_col_numeric_wide_key((int) scale, (Datum) value,
 																		 (SiftColRound) round, hi, lo));
@@ -217,7 +213,6 @@ SiftStatus sift_pg_f1_col_numeric_image(uint64 value, void *len, void *dscale, v
 SiftStatus sift_pg_f1_col_shape_test(void *def, uint64 typid, int64 op, uint64 value, void *mcxt, void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_col_shape_test(def, (Oid) typid, (int) op, (Datum) value, mcxt, ptr)); }
 SiftStatus sift_pg_f1_col_shape_apply(void *unit, void *ptr, void *sel, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_col_shape_apply(unit, ptr, sel)); }
 void sift_pg_f1_col_def_typid(void *desc, void *def, uint64 *out_result) { *out_result = sift_col_def_typid(desc, def); }
-SiftStatus sift_pg_f1_lappend(void *list, bool flag, void *ptr, uint64 len, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) lappend(list, flag ? makeString(pnstrdup(ptr, (size_t) len)) : ptr)); }
 SiftStatus sift_pg_f1_col_index_meta(void *ptr, void *memo, void *stats_out, int64 *out_num, void **out_ptr2, SiftErrBuf *err) {
 	CF_TRY(err, SiftColIndexMeta *m = sift_col_index_meta(ptr, memo);
 	*out_num = m->ncols, *out_ptr2 = (void *) m->cols;
@@ -372,12 +367,6 @@ SiftStatus sift_pg_f1_parallel_scan(void *ptr, void *ptr2, void *cohort, void *p
 	sift_srcfold_arms(cohort, ptr3, &(SiftSrcFoldArgs){.host = ptr4 ? ptr4 : heap, .is_table = ptr4 == NULL, .quals = ptr4 ? sift_srcfold_scankey_quals(ptr4, (ScanKey) (uintptr_t) keys, (int) nkeys) : NIL}, open_zone_cb, &o);
 	MemoryContextDelete(cx));
 }
-SiftStatus sift_pg_f1_get_collation_isdeterministic(uint64 collid, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = get_collation_isdeterministic((Oid) collid)); }
-SiftStatus sift_pg_f1_datum_get_text_pp(uint64 value, void **out_ptr, uint64 *out_value2, SiftErrBuf *err) {
-	CF_TRY(err, const text *t = DatumGetTextPP((Datum) value);
-	*out_ptr = (void *) VARDATA_ANY(t), *out_value2 = VARSIZE_ANY_EXHDR(t));
-}
-SiftStatus sift_pg_f1_text_datum_get_cstring(uint64 value, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) TextDatumGetCString((Datum) value)); }
 SiftStatus sift_pg_f1_key_leaf(uint64 indexoid, int64 attno, void *name, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, *out_result = (uint64) (int64) f1_jsonb_ops.key_leaf((Oid) indexoid, false, (AttrNumber) attno,
 																	 list_make1(makeString(name))));
@@ -388,8 +377,6 @@ SiftStatus sift_pg_f1_agg_star_attr_pushes(void *star, void *att, void *push, ui
 	const SiftStarDim *dim[SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS];
 	*out_result = (uint64) (int64) sift_agg_star_attr_pushes(star, att, xdim, dim, key, push));
 }
-SiftStatus sift_pg_f1_expr_type_info(void *ptr, uint64 *out_value, int64 *out_num, SiftErrBuf *err) { CF_TRY(err, *out_value = getBaseType(exprType(ptr)), *out_num = exprTypmod(ptr)); }
-SiftStatus sift_pg_f1_get_typtype(uint64 typid, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) (unsigned char) get_typtype((Oid) typid)); }
 SiftStatus sift_pg_f1_default_btree_opclass(uint64 typid, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, Oid			opc = OidIsValid((Oid) typid) ? sift_default_btree_opclass((Oid) typid) : InvalidOid;
 	*out_result = OidIsValid(opc) ? get_opclass_family(opc) : InvalidOid);
@@ -409,17 +396,6 @@ SiftStatus sift_pg_f1_delta_changes(void *ptr, uint64 sb, void **out_result, Sif
 SiftStatus sift_pg_f1_delta_close(void *ptr, SiftErrBuf *err) {
 	CF_TRY(err, SiftF1Src  *s = ptr;
 	f1_store_ops.delta->close(&s->delta));
-}
-SiftStatus sift_pg_f1_col_or_consts(void *ptr, uint64 *out_result, uint64 *out_value, void **out_ptr2, int64 *out_num, int64 *out_num2, uint64 *out_value2, SiftErrBuf *err) {
-	CF_TRY(err, Oid			opno = InvalidOid;
-	Datum	   *vals = NULL;
-	int			nvals = 0;
-	const Var  *v = sift_col_or_consts(ptr, &opno, &vals, &nvals);
-	*out_result = (*out_value = opno, *out_ptr2 = vals, *out_num = nvals, *out_num2 = v ? v->varattno : 0, *out_value2 = v ? v->vartype : InvalidOid, (uint64) (uintptr_t) v));
-}
-SiftStatus sift_pg_f1_col_shape_strategy(void *def, uint64 opno, void *ptr, int64 col, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, *out_result = (uint64) (int64) sift_col_shape_op(
-					def, get_op_opfamily_strategy((Oid) opno, ((Relation) ptr)->rd_opfamily[(int) col])));
 }
 SiftStatus sift_pg_f1_rollup_register(uint64 size_of, void **out_result, uint64 *out_value, SiftErrBuf *err) {
 	CF_TRY(err, sift_shm_register_before_exit(worker_exit_cb, ObjectIdGetDatum(MyDatabaseId)), *out_value = MyDatabaseId;
@@ -479,12 +455,6 @@ SiftStatus sift_pg_f1_counters(void *ptr, void *hp, uint64 *out_result, SiftErrB
 	*out_result = v->counters ? (v->counters(v->arg, hp), 0) : 0);
 }
 SiftStatus sift_pg_f1_vis_end(void *vis, SiftErrBuf *err) { CF_TRY(err, sift_vis_end(vis)); }
-SiftStatus sift_pg_f1_bitmap_insert(void *cx, void *ptr, int64 num, void **out_result, SiftErrBuf *err) {
-	CF_TRY(err, MemoryContext old = MemoryContextSwitchTo(cx);
-	void	   *r = bms_add_member((Bitmapset *) ptr, (int) num);
-	MemoryContextSwitchTo(old);
-	*out_result = (void *) r);
-}
 SiftStatus sift_pg_f1_cache_create_context_in(void *parent, void *name, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_cache_create_context_in(parent, name)); }
 SiftStatus sift_pg_f1_pg_class_aclcheck(void *ptr, uint64 flags, SiftErrBuf *err) {
 	CF_TRY(err, Relation	heap = ptr;
@@ -650,11 +620,6 @@ SiftStatus sift_pg_f1_fetch_end(void *env, SiftErrBuf *err) {
 	table_index_fetch_end(e->fetch), ExecDropSingleTupleTableSlot(e->slot), FreeExecutorState(e->estate), table_close(e->heap, AccessShareLock);
 	MemoryContextSwitchTo(e->old);
 	sift_cache_delete_context(e->tmp));
-}
-SiftStatus sift_pg_f1_tuplesort_begin_datum(int64 budget_kb, void **out_result, SiftErrBuf *err)
-{
-	CF_TRY(err, *out_result = (void *) tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false,
-															 (int) budget_kb, NULL, TUPLESORT_RANDOMACCESS));
 }
 SiftStatus sift_pg_f1_arena_open(uint64 size_of, void **out_result, SiftErrBuf *err) {
 	CF_TRY(err, void	   *a = arena_failed_pg ? NULL : sift_dsm_try(ARENA_NAME, (Size) size_of, arena_init_cb);

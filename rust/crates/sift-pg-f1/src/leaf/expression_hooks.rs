@@ -9,7 +9,7 @@ pub(crate) fn get_base_type_try(typid: u32) -> Result<u32, sift_host::SiftError>
     Ok(unsafe { pg::get_base_type(u64::from(typid)) }? as u32)
 }
 pub(crate) fn get_typtype_try(typid: u32) -> Result<c_char, sift_host::SiftError> {
-    Ok(pg::get_typtype(u64::from(typid))? as u8 as c_char)
+    Ok(unsafe { pg::get_typtype(u64::from(typid))? } as u8 as c_char)
 }
 pub(crate) fn get_typlenbyval_try(typid: u32) -> Result<(i16, bool), sift_host::SiftError> {
     let (mut typlen, mut typbyval) = (0, false);
