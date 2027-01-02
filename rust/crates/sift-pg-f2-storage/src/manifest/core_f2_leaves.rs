@@ -300,12 +300,12 @@ fn cf2_visit_idx(idx: usize) {
         let doms: Vec<&[u8]> = DOMS.split(' ').map(str::as_bytes).collect();
         SPEC.split_whitespace()
             .map(|tok| {
-                let (d, name) = tok.split_once(':').unwrap();
-                (bindings().crt.sift_resolve_resource_id)(
-                    doms[d.as_bytes()[0] as usize - b'0' as usize],
-                    format!("{name}.visits").as_bytes(),
-                )
-                .unwrap_or(usize::MAX)
+                tok.split_once(':')
+                    .and_then(|(d, name)| {
+                        let dom = doms.get(d.as_bytes().first().copied()?.wrapping_sub(b'0') as usize)?;
+                        (bindings().crt.sift_resolve_resource_id)(dom, format!("{name}.visits").as_bytes())
+                    })
+                    .unwrap_or(usize::MAX)
             })
             .collect()
     });

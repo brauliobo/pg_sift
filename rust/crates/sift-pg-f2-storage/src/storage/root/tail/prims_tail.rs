@@ -54,12 +54,14 @@ unsafe extern "C" {
         arg: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+}
+sift_pg_base::pg_try_status_fns! {
     #[cfg(feature = "testing")]
-    pub fn sift_tail_gate(finishing: bool, err: *mut SiftErrBuf) -> SiftStatus;
+    pub sift_tail_gate(finishing: bool) => sift_pg_base::pg::externs::sift_test_phase_wait(if finishing { 109 } else { 108 });
+    pub sift_tail_refresh(rel: *mut HostRel) => { let _ = (crate::host::bindings().scope.sift_f2_scope_request_refresh)(rel); };
 }
 sift_pg_base::pg_status! {
     pub fn sift_f2s3_tail_scope_extent_open_try(rel: *mut HostRel, ce: *const CScopeChunkExtent, out: *mut *mut CSiftPart);
     pub fn sift_tail_invalidate(rel: *mut HostRel);
     pub fn sift_tail_request_derived(rel: *mut HostRel, compressed: bool);
-    pub fn sift_tail_refresh(rel: *mut HostRel);
 }

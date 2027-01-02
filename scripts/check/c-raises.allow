@@ -315,7 +315,6 @@ sift_f2d_view_fail_numeric_exc
 sift_f2e_pg_collate_is_c
 sift_f2e_pg_pdel_idx_has
 sift_f2s3_chk_blocks_notice
-sift_f2s3_chk_heap_close
 sift_f2s3_hp_end
 sift_f2s3_loc_pin_uncache_if_over
 sift_f2s3_loc_register_cache

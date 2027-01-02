@@ -44,7 +44,7 @@ f2s_read_fn!(pub(super) sift_f2s_pg_int_val(p0: *mut Integer) -> u64 => i64::fro
 f2s_read_fn!(pub(super) sift_f2s_pg_str_val(p0: *mut String, out_p1: *mut *mut core::ffi::c_char) -> u64 => {
     let s = sift_pg_sys::pg_str_value(p0.cast());
     *out_p1 = s;
-    s as usize as u64
+    s.addr() as u64
 });
 f2s_read_fn!(pub(super) sift_f2s_pg_pgstat_progress_parallel_incr_param() => pg::pgstat_progress_parallel_incr_param(pg::PROGRESS_CREATEIDX_PARTITIONS_DONE as i32, 1));
 f2s_read_fn!(pub(super) sift_f2s_pg_w6b_progress_set_parts_total(i0: i64, p0: *mut sift_abi::HostRel) -> u64 => {

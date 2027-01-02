@@ -171,8 +171,14 @@ pub(super) type ReadWideBlob = unsafe extern "C" fn(*mut c_void, *const c_char, 
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_f2s3_chk_test_bump(tag: c_int, delta: c_int);
     pub(crate) fn sift_f2s3_chk_par_env(rel: *mut HostRel, max_workers: *mut c_int, can_par: *mut bool, limit_out: *mut u32);
-    pub(crate) fn sift_f2s3_chk_heap_close(heap: *mut HostRel, snap: *mut sift_abi::HostSnap, moves: *mut SiftCdiValidation);
     pub(crate) fn sift_f2s3_chk_blocks_notice(rel: *mut HostRel, what: *const c_char, why: *const c_char);
+}
+sift_pg_base::pg_plain_fns! {
+    pub(crate) sift_f2s3_chk_heap_close(heap: *mut HostRel, snap: *mut sift_abi::HostSnap, moves: *mut SiftCdiValidation) -> () => {
+        if !moves.is_null() { crate::storage::col_delta::validate::sift_cdi_validation_end(moves.cast()); }
+        if !snap.is_null() { sift_pg_sys::pg::UnregisterSnapshot(snap.cast()); }
+        if !heap.is_null() { sift_pg_base::pg::externs::table_close(heap, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK); }
+    };
 }
 use sift_pg_sys::pg::XactReadOnly;
 #[inline]

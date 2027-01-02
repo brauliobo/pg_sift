@@ -107,9 +107,6 @@ sift_pg_base::pg_status! {
     pub(super) fn f2r_remove_hear(idx: *mut sift_abi::HostRel);
     pub(super) fn f2r_open_hear(idx: *mut sift_abi::HostRel, out: *mut *mut sift_abi::HostRel);
     pub(super) fn f2r_seal_state(rel: *mut HostRel, out: *mut RootSealState);
-    pub(super) fn f2r_xid_bounds(heap: *mut HostRel, out: *mut RootXidBounds);
-    pub(super) fn f2r_removable(heap: *mut HostRel, xmin: u32, out: *mut bool);
-    pub(super) fn f2r_enqueue_seal(rel: *mut HostRel);
     pub(super) fn f2r_seal_eligibility(rel: *mut HostRel, heap: *mut HostRel, out: *mut RootSealEligibility);
     pub(super) fn f2r_readiness(rel: *mut HostRel, heap: *mut HostRel, snap: *mut HostSnap, flags: u32, xid: u32, out: *mut RootReadiness);
 }
@@ -145,6 +142,20 @@ sift_pg_base::pg_try_status_fns! {
     };
     pub(super) f2r_extend_logged(rel: *mut HostRel, blocks: u32) => {
         crate::manifest::rt::io_meta::sift_blk_extend_logged(&*rel, blocks);
+    };
+    pub(super) f2r_xid_bounds(heap: *mut HostRel, out: *mut RootXidBounds) => {
+        (*out).oldest = sift_pg_sys::pg::GetOldestNonRemovableTransactionId(heap.cast());
+        (*out).next = sift_pg_base::pg::externs::ReadNextFullTransactionId();
+    };
+    pub(super) f2r_removable(heap: *mut HostRel, xmin: u32, out: *mut bool) => {
+        *out = xmin == sift_abi::pg::FROZEN_XID || sift_pg_sys::pg::GlobalVisCheckRemovableXid(heap.cast(), xmin);
+    };
+    pub(super) f2r_enqueue_seal(rel: *mut HostRel) => {
+        let _ = crate::storage::compact::runner::vac::req_plan_api::maint_request(
+            &*rel,
+            crate::storage::compact::runner::vac::maint_api::SIFT_MK_TRACK_SEAL,
+            None,
+        );
     };
 }
 sift_pg_base::pg_plain_fns! {

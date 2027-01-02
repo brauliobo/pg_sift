@@ -312,11 +312,16 @@ pub fn leaf_a_phase_visit(which: c_int) {
             let mut tbl = [usize::MAX; 71];
             for tok in LEAF_A_SPEC.split_whitespace() {
                 let mut it = tok.split(':');
-                let id: usize = it.next().unwrap().parse().unwrap();
-                let d: usize = it.next().unwrap().parse().unwrap();
-                let name = it.next().unwrap();
-                tbl[id] = (bindings().crt.sift_resolve_resource_id)(doms[d], format!("{name}.visits").as_bytes())
-                    .unwrap_or(usize::MAX);
+                if let (Some(id), Some(d), Some(name)) = (
+                    it.next().and_then(|s| s.parse::<usize>().ok()),
+                    it.next().and_then(|s| s.parse::<usize>().ok()),
+                    it.next(),
+                ) && let Some(slot) = tbl.get_mut(id)
+                    && let Some(&dom) = doms.get(d)
+                {
+                    *slot = (bindings().crt.sift_resolve_resource_id)(dom, format!("{name}.visits").as_bytes())
+                        .unwrap_or(usize::MAX);
+                }
             }
             tbl
         });

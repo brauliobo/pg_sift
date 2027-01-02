@@ -37,9 +37,7 @@ use sift_f2_wire::tail_pass::collect::{
 use sift_f2_wire::tail_plan::{Extent, Span};
 use sift_host::SiftError;
 pub(super) fn slab_run_start(rel: &HostRel, high_water: u32) -> Result<u32, SiftError> {
-    unsafe {
-        sift_f2s3_tail_visit(1);
-    }
+    sift_f2s3_tail_visit(1);
     query_slab_dir(rel, |dir, root| dir.slab_run_start(root, high_water))
 }
 #[inline]

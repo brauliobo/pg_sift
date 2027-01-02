@@ -293,10 +293,50 @@ pub fn sift_f2s3_tail_part_move_try(
 }
 pub use super::prims_tail::*;
 pub use crate::f2::storage::root::tail::stream::tail_dv_copy_rs as sift_f2s3_tail_dv_copy_try;
+pub fn sift_f2s3_tail_visit(tag: c_int) {
+    #[cfg(feature = "testing")]
+    {
+        const TAIL_VISITS: [&[u8]; 8] = [
+            b"tail_slab_run_start.visits",
+            b"tail_collect.visits",
+            b"admit_list.visits",
+            b"tail_relist.visits",
+            b"tail_rehome_manifest.visits",
+            b"rehome_begin.visits",
+            b"rehome_run.visits",
+            b"fsm_rehome_cut.visits",
+        ];
+        static MAP: std::sync::OnceLock<[usize; 8]> = std::sync::OnceLock::new();
+        let map = MAP.get_or_init(|| {
+            core::array::from_fn(|i| {
+                (crate::host::bindings().crt.sift_resolve_resource_id)(b"col.tail.rehome", TAIL_VISITS[i])
+                    .unwrap_or(usize::MAX)
+            })
+        });
+        if let Some(&rid) = usize::try_from(tag - 1).ok().and_then(|i| map.get(i)).filter(|&&r| r != usize::MAX) {
+            (crate::host::bindings().crt.sift_inc_resource_visit)(rid);
+        }
+    }
+    #[cfg(not(feature = "testing"))]
+    let _ = tag;
+}
+sift_pg_base::pg_plain_fns! {
+    pub sift_f2s3_tail_io_snap(out: *mut CTailIoSnap) -> () => {
+        let b = (&raw const sift_pg_base::pg::externs::pgBufferUsage).read();
+        let w = (&raw const sift_pg_base::pg::externs::pgWalUsage).read();
+        out.write(CTailIoSnap {
+            hits: b.shared_blks_hit,
+            reads: b.shared_blks_read,
+            dirtied: b.shared_blks_dirtied,
+            written: b.shared_blks_written,
+            wal: w.wal_bytes,
+            temp_read: b.temp_blks_read,
+            temp_written: b.temp_blks_written,
+        });
+    };
+}
 unsafe extern "C" {
     pub fn sift_f2s3_tail_stats_ptr() -> *mut RehomeStats;
-    pub fn sift_f2s3_tail_visit(tag: c_int);
-    pub fn sift_f2s3_tail_io_snap(out: *mut CTailIoSnap);
     static mut sift_xlog_pages_written: u64;
     pub fn sift_tail_cursor_get(rel: *mut HostRel, out: *mut TailCursor);
     pub fn sift_tail_cursor_set(rel: *mut HostRel, out: *const TailCursor);

@@ -113,7 +113,7 @@ pg_read_fn!(sift_pdl_store_nkey(p0: *const c_void) -> i32 => (*p0.cast::<sift_pg
 pg_read_fn!(sift_pdl_store_sort(p0: *const c_void) -> *const u8 => (*p0.cast::<sift_pg_table::types::CSiftF2Store>()).spec.sort_flags.as_ptr());
 pg_read_fn!(sift_pdl_store_keys(p0: *const c_void) -> *const u16 => (*p0.cast::<sift_pg_table::types::CSiftF2Store>()).key_cols.as_ptr());
 pg_read_fn!(sift_pdl_schema_hash(p0: *const c_void) -> u32 => (*p0.cast::<sift_pg_table::types::CSiftF2Store>()).schema_hash);
-pg_read_fn!(sift_pdl_schema(p0: *const c_void) -> u64 => (*p0.cast::<sift_pg_table::types::CSiftF2Store>()).schema as usize as u64);
+pg_read_fn!(sift_pdl_schema(p0: *const c_void) -> u64 => (*p0.cast::<sift_pg_table::types::CSiftF2Store>()).schema.addr() as u64);
 read!(sift_pdl_worker_size() -> usize);
 read!(sift_pdl_node_tag(p0: *const PgNode) -> u64);
 read!(sift_pdl_var(p0: *const PgNode, p1: *mut u64) -> u64);

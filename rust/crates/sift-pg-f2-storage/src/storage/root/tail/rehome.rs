@@ -147,11 +147,9 @@ impl Host for RehomeHost<'_> {
     }
 
     fn rehome_cut(&mut self, top: u32, high_water: u32) -> Result<u32, SiftError> {
-        // SAFETY: testing phase counter (`rehome_begin_visits`).
-        unsafe { sift_f2s3_tail_visit(6) };
+        sift_f2s3_tail_visit(6);
         self.locator = self.snap(false)?.locator;
-        // SAFETY: as above.
-        unsafe { sift_f2s3_tail_visit(8) };
+        sift_f2s3_tail_visit(8);
         sift_rs_fsm_rehome_cut(self.rel, top, high_water)
     }
 
