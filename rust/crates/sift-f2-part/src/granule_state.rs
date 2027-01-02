@@ -1,9 +1,7 @@
 //! `SEC_GRANULE_STATE` (`0x021A`, `GST1` ver 1/2), per-granule visibility /
 //! liveness bitmaps (`vis.{h,c}`), and deletion-vector join helpers (`dv_join.{h,c}`).
 
-use sift_host::SiftError;
-
-use crate::{corrupt, le};
+use crate::le;
 
 pub const SIFT_GRANULE_STATE_MAGIC: u32 = 0x4753_5431; // "GST1"
 pub const SIFT_GRANULE_STATE_VERSION_LEGACY: u16 = 1;
@@ -39,28 +37,15 @@ const _: () = assert!(core::mem::size_of::<GranuleStateHeader>() == 16);
 
 impl GranuleStateHeader {
     pub const WIRE_SIZE: usize = 16;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt("SEC_GRANULE_STATE header truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(b, 0),
-            version: le::u16_at(b, 4),
-            flags: le::u16_at(b, 6),
-            count: le::u32_at(b, 8),
-            col_count: le::u32_at(b, 12),
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.version);
-        le::put_u16_at(dst, 6, self.flags);
-        le::put_u32_at(dst, 8, self.count);
-        le::put_u32_at(dst, 12, self.col_count);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode GranuleStateHeader, GranuleStateHeader::WIRE_SIZE, {
+    magic,
+    version,
+    flags,
+    count,
+    col_count,
+});
 
 /// 24-byte per-column digest entry (`SiftGranuleColDigest`).
 #[repr(C)]
@@ -76,28 +61,14 @@ const _: () = assert!(core::mem::size_of::<GranuleColDigest>() == 24);
 
 impl GranuleColDigest {
     pub const WIRE_SIZE: usize = 24;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt("SiftGranuleColDigest truncated"));
-        }
-        Ok(Self {
-            attnum: le::i16_at(b, 0),
-            reserved: [le::u16_at(b, 2), le::u16_at(b, 4), le::u16_at(b, 6)],
-            hash_lo: le::u64_at(b, 8),
-            hash_hi: le::u64_at(b, 16),
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_i16_at(dst, 0, self.attnum);
-        le::put_u16_at(dst, 2, self.reserved[0]);
-        le::put_u16_at(dst, 4, self.reserved[1]);
-        le::put_u16_at(dst, 6, self.reserved[2]);
-        le::put_u64_at(dst, 8, self.hash_lo);
-        le::put_u64_at(dst, 16, self.hash_hi);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode GranuleColDigest, GranuleColDigest::WIRE_SIZE, {
+    attnum,
+    reserved,
+    hash_lo,
+    hash_hi,
+});
 
 /// 56-byte per-granule state record (`SiftGranuleState`; legacy v1 = first 48 B).
 pub use sift_abi::ffi::CSiftGranuleState as GranuleState;

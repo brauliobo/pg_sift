@@ -5,7 +5,7 @@ use sift_host::{BlockNo, SiftError};
 use sift_page::{Extent, PageBytes, PageId, PageSink, PageSource};
 
 use crate::container::{expect_page, on_page};
-use crate::{INVALID_BLOCK_NUMBER, corrupt, invalid, le};
+use crate::{INVALID_BLOCK_NUMBER, corrupt, le};
 
 /// Magic word for `SIFT_PT_EXTLIST` pages (`"EXT2"`).
 pub(crate) const SIFT_EXTLIST_MAGIC: u32 = 0x4558_5432;
@@ -43,34 +43,16 @@ const _: () = assert!(core::mem::size_of::<SiftExtentListPageData>() == 24);
 
 impl SiftExtentListPageData {
     pub(crate) const HDR_SIZE: usize = 24;
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        if bytes.len() < Self::HDR_SIZE {
-            return Err(corrupt("SiftExtentListPageData truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(bytes, 0),
-            nentries: le::u16_at(bytes, 4),
-            flags: le::u16_at(bytes, 6),
-            crc32c: le::u32_at(bytes, 8),
-            next_blk: le::u32_at(bytes, 12),
-            part_gen: le::u64_at(bytes, 16),
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
-        if dst.len() < Self::HDR_SIZE {
-            return Err(invalid("SiftExtentListPageData output buffer too short"));
-        }
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.nentries);
-        le::put_u16_at(dst, 6, self.flags);
-        le::put_u32_at(dst, 8, self.crc32c);
-        le::put_u32_at(dst, 12, self.next_blk);
-        le::put_u64_at(dst, 16, self.part_gen);
-        Ok(())
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(SiftExtentListPageData, SiftExtentListPageData::HDR_SIZE, {
+    magic,
+    nentries,
+    flags,
+    crc32c,
+    next_blk,
+    part_gen,
+});
 
 /// Fills one new page with `fill` and writes it to a block of its own.
 pub(crate) fn write_page<K: PageSink>(

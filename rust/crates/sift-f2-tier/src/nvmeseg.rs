@@ -6,7 +6,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::crypto::crc32c_extend;
-use crate::{TierError, TierResult, le};
+use crate::le;
 
 /// Magic for per-chunk trailer (`CHUNK_MAGIC = "SFCK"`).
 pub const CHUNK_MAGIC: u32 = 0x4B43_4653;
@@ -33,26 +33,12 @@ pub struct ChunkTrailer {
 }
 
 impl ChunkTrailer {
-    pub const WIRE_SIZE: usize = 8;
-
     pub fn new(payload: &[u8]) -> Self {
         Self { crc32c: crc32c_extend(0, payload), magic: CHUNK_MAGIC }
     }
-
-    pub fn encode(&self) -> [u8; Self::WIRE_SIZE] {
-        let mut out = [0u8; Self::WIRE_SIZE];
-        le::put_u32_at(&mut out, 0, self.crc32c);
-        le::put_u32_at(&mut out, 4, self.magic);
-        out
-    }
-
-    pub fn decode(src: &[u8]) -> TierResult<Self> {
-        if src.len() < Self::WIRE_SIZE {
-            return Err(TierError::corrupt("ChunkTrailer truncated"));
-        }
-        Ok(Self { crc32c: le::u32_at(src, 0), magic: le::u32_at(src, 4) })
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(tier_array ChunkTrailer, 8, { crc32c, magic });
 
 /// 64-byte NVMe segment header (`SiftNvmeSegHeader`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -72,49 +58,23 @@ pub struct NvmeSegHeader {
     pub hdr_crc32c: u32,
 }
 
+sift_f2_wire::impl_seq_wire_codec!(tier_array NvmeSegHeader, 64, {
+    magic,
+    version,
+    hdr_size,
+    seg_id,
+    flags,
+    data_end,
+    index_off,
+    index_count,
+    index_crc32c,
+    created_ns,
+    total_payload_bytes,
+    pad,
+    hdr_crc32c,
+});
+
 impl NvmeSegHeader {
-    pub const WIRE_SIZE: usize = 64;
-
-    pub fn encode(&self) -> [u8; Self::WIRE_SIZE] {
-        let mut out = [0u8; Self::WIRE_SIZE];
-        le::put_u32_at(&mut out, 0, self.magic);
-        le::put_u16_at(&mut out, 4, self.version);
-        le::put_u16_at(&mut out, 6, self.hdr_size);
-        le::put_u32_at(&mut out, 8, self.seg_id);
-        le::put_u32_at(&mut out, 12, self.flags);
-        le::put_u64_at(&mut out, 16, self.data_end);
-        le::put_u64_at(&mut out, 24, self.index_off);
-        le::put_u32_at(&mut out, 32, self.index_count);
-        le::put_u32_at(&mut out, 36, self.index_crc32c);
-        le::put_u64_at(&mut out, 40, self.created_ns);
-        le::put_u32_at(&mut out, 48, self.total_payload_bytes);
-        le::put_u32_at(&mut out, 52, self.pad[0]);
-        le::put_u32_at(&mut out, 56, self.pad[1]);
-        le::put_u32_at(&mut out, 60, self.hdr_crc32c);
-        out
-    }
-
-    pub fn decode(src: &[u8]) -> TierResult<Self> {
-        if src.len() < Self::WIRE_SIZE {
-            return Err(TierError::corrupt("NvmeSegHeader truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(src, 0),
-            version: le::u16_at(src, 4),
-            hdr_size: le::u16_at(src, 6),
-            seg_id: le::u32_at(src, 8),
-            flags: le::u32_at(src, 12),
-            data_end: le::u64_at(src, 16),
-            index_off: le::u64_at(src, 24),
-            index_count: le::u32_at(src, 32),
-            index_crc32c: le::u32_at(src, 36),
-            created_ns: le::u64_at(src, 40),
-            total_payload_bytes: le::u32_at(src, 48),
-            pad: [le::u32_at(src, 52), le::u32_at(src, 56)],
-            hdr_crc32c: le::u32_at(src, 60),
-        })
-    }
-
     pub fn compute_crc(&self) -> u32 {
         let mut copy = *self;
         copy.hdr_crc32c = 0;
@@ -200,36 +160,17 @@ pub struct NvmeSegFooter {
     pub footer_crc32c: u32,
 }
 
+sift_f2_wire::impl_seq_wire_codec!(tier_array NvmeSegFooter, 32, {
+    magic,
+    seg_id,
+    index_off,
+    index_count,
+    index_crc32c,
+    pad,
+    footer_crc32c,
+});
+
 impl NvmeSegFooter {
-    pub const WIRE_SIZE: usize = 32;
-
-    pub fn encode(&self) -> [u8; Self::WIRE_SIZE] {
-        let mut out = [0u8; Self::WIRE_SIZE];
-        le::put_u32_at(&mut out, 0, self.magic);
-        le::put_u32_at(&mut out, 4, self.seg_id);
-        le::put_u64_at(&mut out, 8, self.index_off);
-        le::put_u32_at(&mut out, 16, self.index_count);
-        le::put_u32_at(&mut out, 20, self.index_crc32c);
-        le::put_u32_at(&mut out, 24, self.pad);
-        le::put_u32_at(&mut out, 28, self.footer_crc32c);
-        out
-    }
-
-    pub fn decode(src: &[u8]) -> TierResult<Self> {
-        if src.len() < Self::WIRE_SIZE {
-            return Err(TierError::corrupt("NvmeSegFooter truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(src, 0),
-            seg_id: le::u32_at(src, 4),
-            index_off: le::u64_at(src, 8),
-            index_count: le::u32_at(src, 16),
-            index_crc32c: le::u32_at(src, 20),
-            pad: le::u32_at(src, 24),
-            footer_crc32c: le::u32_at(src, 28),
-        })
-    }
-
     pub fn compute_crc(&self) -> u32 {
         let mut copy = *self;
         copy.footer_crc32c = 0;

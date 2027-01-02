@@ -11,8 +11,6 @@
 use core::ffi::CStr;
 use sift_host::SiftError;
 
-use crate::le;
-
 use sift_host::{corrupt_index as corrupt, invalid_param as invalid};
 
 #[inline]
@@ -55,36 +53,19 @@ const _: () = assert!(core::mem::size_of::<RdepDirHdr>() == 32);
 
 impl RdepDirHdr {
     pub const WIRE_SIZE: usize = 32;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt("RDEP directory header is truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(b, 0),
-            version: le::u16_at(b, 4),
-            flags: le::u16_at(b, 6),
-            nentries: le::u32_at(b, 8),
-            max_slice: le::u32_at(b, 12),
-            entries_off: le::u32_at(b, 16),
-            key_data_off: le::u32_at(b, 20),
-            post_data_off: le::u32_at(b, 24),
-            total_bytes: le::u32_at(b, 28),
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.version);
-        le::put_u16_at(dst, 6, self.flags);
-        le::put_u32_at(dst, 8, self.nentries);
-        le::put_u32_at(dst, 12, self.max_slice);
-        le::put_u32_at(dst, 16, self.entries_off);
-        le::put_u32_at(dst, 20, self.key_data_off);
-        le::put_u32_at(dst, 24, self.post_data_off);
-        le::put_u32_at(dst, 28, self.total_bytes);
-    }
 }
+
+crate::impl_seq_wire_codec!(infallible_encode RdepDirHdr, RdepDirHdr::WIRE_SIZE, {
+    magic,
+    version,
+    flags,
+    nentries,
+    max_slice,
+    entries_off,
+    key_data_off,
+    post_data_off,
+    total_bytes,
+});
 
 /// 32-byte `RDEP` directory entry (`SiftRdepEntry`).
 #[repr(C)]
@@ -106,33 +87,24 @@ impl RdepEntry {
     pub const WIRE_SIZE: usize = 32;
 
     fn parse(b: &[u8; Self::WIRE_SIZE]) -> Self {
-        Self {
-            binding_id: le::u64_at(b, 0),
-            key_hash: le::u64_at(b, 8),
-            key_off: le::u32_at(b, 16),
-            key_len: le::u16_at(b, 20),
-            domain: b[22],
-            enc: b[23],
-            post_off: le::u32_at(b, 24),
-            post_len: le::u32_at(b, 28),
-        }
+        Self::decode(b).unwrap_or_default()
     }
 
     const fn sort_key(&self) -> (u8, u64, u64) {
         (self.domain, self.binding_id, self.key_hash)
     }
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u64_at(dst, 0, self.binding_id);
-        le::put_u64_at(dst, 8, self.key_hash);
-        le::put_u32_at(dst, 16, self.key_off);
-        le::put_u16_at(dst, 20, self.key_len);
-        dst[22] = self.domain;
-        dst[23] = self.enc;
-        le::put_u32_at(dst, 24, self.post_off);
-        le::put_u32_at(dst, 28, self.post_len);
-    }
 }
+
+crate::impl_seq_wire_codec!(infallible_encode RdepEntry, RdepEntry::WIRE_SIZE, {
+    binding_id,
+    key_hash,
+    key_off,
+    key_len,
+    domain,
+    enc,
+    post_off,
+    post_len,
+});
 
 /// Order-preserving unsigned key encoding of `i64` (`sift_rdep_i64_key`).
 #[inline]

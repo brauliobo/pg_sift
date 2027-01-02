@@ -1,9 +1,7 @@
 //! `SEC_AGG_TOTALS` (`0x0216`, `AGT1` v1) precomputed per-granule and per-part
 //! 128-bit aggregate totals matching `src/col/f2/part/agg_totals.{h,c}`.
 
-use sift_host::SiftError;
-
-use crate::{corrupt_data, le};
+use crate::le;
 
 pub const SIFT_AGG_TOTALS_MAGIC: u32 = 0x4147_5431; // "AGT1"
 pub const SIFT_AGG_TOTALS_VERSION: u16 = 1;
@@ -27,28 +25,15 @@ const _: () = assert!(core::mem::size_of::<AggTotalsHdr>() == 16);
 
 impl AggTotalsHdr {
     pub const WIRE_SIZE: usize = 16;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt_data("SEC_AGG_TOTALS header truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(b, 0),
-            version: le::u16_at(b, 4),
-            ncols: le::u16_at(b, 6),
-            ngranules: le::u32_at(b, 8),
-            flags: le::u32_at(b, 12),
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.version);
-        le::put_u16_at(dst, 6, self.ncols);
-        le::put_u32_at(dst, 8, self.ngranules);
-        le::put_u32_at(dst, 12, self.flags);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode AggTotalsHdr, AggTotalsHdr::WIRE_SIZE, {
+    magic,
+    version,
+    ncols,
+    ngranules,
+    flags,
+});
 
 /// 64-byte per-column totals descriptor (`SiftAggTotalsCol`).
 #[repr(C)]
@@ -72,42 +57,22 @@ const _: () = assert!(core::mem::size_of::<AggTotalsCol>() == 64);
 
 impl AggTotalsCol {
     pub const WIRE_SIZE: usize = 64;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt_data("SiftAggTotalsCol truncated"));
-        }
-        Ok(Self {
-            leaf: le::u16_at(b, 0),
-            kind: b[2],
-            flags: b[3],
-            scale: le::i32_at(b, 4),
-            sums_off: le::u64_at(b, 8),
-            nn: le::u64_at(b, 16),
-            sum_lo: le::u64_at(b, 24),
-            sum_hi: le::i64_at(b, 32),
-            min: le::i64_at(b, 40),
-            max: le::i64_at(b, 48),
-            sums_crc: le::u32_at(b, 56),
-            reserved: le::u32_at(b, 60),
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u16_at(dst, 0, self.leaf);
-        dst[2] = self.kind;
-        dst[3] = self.flags;
-        le::put_i32_at(dst, 4, self.scale);
-        le::put_u64_at(dst, 8, self.sums_off);
-        le::put_u64_at(dst, 16, self.nn);
-        le::put_u64_at(dst, 24, self.sum_lo);
-        le::put_i64_at(dst, 32, self.sum_hi);
-        le::put_i64_at(dst, 40, self.min);
-        le::put_i64_at(dst, 48, self.max);
-        le::put_u32_at(dst, 56, self.sums_crc);
-        le::put_u32_at(dst, 60, self.reserved);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode AggTotalsCol, AggTotalsCol::WIRE_SIZE, {
+    leaf,
+    kind,
+    flags,
+    scale,
+    sums_off,
+    nn,
+    sum_lo,
+    sum_hi,
+    min,
+    max,
+    sums_crc,
+    reserved,
+});
 
 /// 16-byte per-granule signed 128-bit sum (`SiftGranSum`).
 #[repr(C)]

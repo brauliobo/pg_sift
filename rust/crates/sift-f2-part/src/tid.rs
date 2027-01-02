@@ -1,10 +1,8 @@
 //! `SEC_TID_HASH` (`0x0103`, `TIDH` v2/v3), `SEC_TID_OFFSETS` (`0x0105`),
 //! and in-memory sorted `TidDir` matching `src/col/f2/tid/{hash.{h,c},dir.{h,c}}`.
 
+use crate::le;
 use sift_codec::fmix64;
-use sift_host::SiftError;
-
-use crate::{corrupt_data, le};
 
 pub const SIFT_TID_HASH_MAGIC: u32 = 0x4844_4954; // "TIDH"
 pub const SIFT_TID_HASH_VER_V2: u16 = 2;
@@ -28,28 +26,15 @@ const _: () = assert!(core::mem::size_of::<TidHashHdr>() == 16);
 
 impl TidHashHdr {
     pub const WIRE_SIZE: usize = 16;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt_data("SEC_TID_HASH header truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(b, 0),
-            version: le::u16_at(b, 4),
-            flags: le::u16_at(b, 6),
-            log2_buckets: le::u32_at(b, 8),
-            nrows: le::u32_at(b, 12),
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.version);
-        le::put_u16_at(dst, 6, self.flags);
-        le::put_u32_at(dst, 8, self.log2_buckets);
-        le::put_u32_at(dst, 12, self.nrows);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode TidHashHdr, TidHashHdr::WIRE_SIZE, {
+    magic,
+    version,
+    flags,
+    log2_buckets,
+    nrows,
+});
 
 /// 8-byte v2 hash slot (`SiftTidHashSlotV2`).
 #[repr(C)]

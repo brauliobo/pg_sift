@@ -9,7 +9,7 @@ use sift_f2_cube::wire::WireCur;
 use sift_f2_wire::meas_mask::unzigzag;
 use sift_host::SiftError;
 
-use crate::{corrupt, le};
+use crate::corrupt;
 
 pub const SIFT_SCOPE_CTREE_MAGIC: u32 = 0x5343_5432; // "SCT2"
 pub(crate) const SIFT_SCOPE_CTREE_VER_V4: u16 = 4;
@@ -60,32 +60,17 @@ pub struct ScopeEmSpan {
 
 impl ScopeEmSpan {
     pub const WIRE_SIZE: usize = 40;
-
-    pub fn encode(self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.raw_off.to_le_bytes());
-        out.extend_from_slice(&self.blob_off.to_le_bytes());
-        out.extend_from_slice(&self.cube_base.to_le_bytes());
-        out.extend_from_slice(&self.raw_len.to_le_bytes());
-        out.extend_from_slice(&self.blob_len.to_le_bytes());
-        out.extend_from_slice(&self.encoded_len.to_le_bytes());
-        out.extend_from_slice(&self.entries.to_le_bytes());
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        if bytes.len() < Self::WIRE_SIZE {
-            return Err(corrupt("truncated ScopeEmSpan"));
-        }
-        Ok(Self {
-            raw_off: le::u64_at(bytes, 0),
-            blob_off: le::u64_at(bytes, 8),
-            cube_base: le::u64_at(bytes, 16),
-            raw_len: le::u32_at(bytes, 24),
-            blob_len: le::u32_at(bytes, 28),
-            encoded_len: le::u32_at(bytes, 32),
-            entries: le::u32_at(bytes, 36),
-        })
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(vec_encode ScopeEmSpan, ScopeEmSpan::WIRE_SIZE, {
+    raw_off,
+    blob_off,
+    cube_base,
+    raw_len,
+    blob_len,
+    encoded_len,
+    entries,
+});
 
 // ---------------------------------------------------------------------------
 // Entity-Month Chunk Packing & Delta-Varint Entry Codec (`chunk_em.c`)

@@ -8,8 +8,6 @@ pub(crate) use read::WidePart;
 
 use sift_host::SiftError;
 
-use crate::{corrupt, invalid, le};
-
 pub const SIFT_WIDE_META_MAGIC: u32 = 0x5346_5750; // "SFWP"
 pub const SIFT_WIDE_STREAM_MAGIC: u32 = 0x5346_5753; // "SFWS"
 pub const SIFT_WIDE_IDX_MAGIC: u32 = 0x5346_5749; // "SFWI"
@@ -43,52 +41,25 @@ const _: () = assert!(core::mem::size_of::<SiftWideMeta>() == 80);
 
 impl SiftWideMeta {
     pub const WIRE_SIZE: usize = 80;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt("SiftWideMeta truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(b, 0),
-            version: le::u16_at(b, 4),
-            flags: le::u16_at(b, 6),
-            nstreams: le::u32_at(b, 8),
-            ngranules: le::u32_at(b, 12),
-            block_size: le::u32_at(b, 16),
-            granule_bytes_target: le::u32_at(b, 20),
-            n_adaptive_marks: le::u32_at(b, 24),
-            crc32c: le::u32_at(b, 28),
-            idx_phys_off: le::u64_at(b, 32),
-            idx_phys_len: le::u64_at(b, 40),
-            phys_bytes: le::u64_at(b, 48),
-            granules_sec_off: le::u64_at(b, 56),
-            granules_sec_len: le::u64_at(b, 64),
-            stream_bytes: le::u64_at(b, 72),
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
-        if dst.len() < Self::WIRE_SIZE {
-            return Err(invalid("SiftWideMeta output buffer too short"));
-        }
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.version);
-        le::put_u16_at(dst, 6, self.flags);
-        le::put_u32_at(dst, 8, self.nstreams);
-        le::put_u32_at(dst, 12, self.ngranules);
-        le::put_u32_at(dst, 16, self.block_size);
-        le::put_u32_at(dst, 20, self.granule_bytes_target);
-        le::put_u32_at(dst, 24, self.n_adaptive_marks);
-        le::put_u32_at(dst, 28, self.crc32c);
-        le::put_u64_at(dst, 32, self.idx_phys_off);
-        le::put_u64_at(dst, 40, self.idx_phys_len);
-        le::put_u64_at(dst, 48, self.phys_bytes);
-        le::put_u64_at(dst, 56, self.granules_sec_off);
-        le::put_u64_at(dst, 64, self.granules_sec_len);
-        le::put_u64_at(dst, 72, self.stream_bytes);
-        Ok(())
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(SiftWideMeta, SiftWideMeta::WIRE_SIZE, {
+    magic,
+    version,
+    flags,
+    nstreams,
+    ngranules,
+    block_size,
+    granule_bytes_target,
+    n_adaptive_marks,
+    crc32c,
+    idx_phys_off,
+    idx_phys_len,
+    phys_bytes,
+    granules_sec_off,
+    granules_sec_len,
+    stream_bytes,
+});
 
 /// 16-byte physical stream location (`SiftWideStreamLoc`).
 #[repr(C)]
@@ -102,19 +73,12 @@ const _: () = assert!(core::mem::size_of::<SiftWideStreamLoc>() == 16);
 
 impl SiftWideStreamLoc {
     pub const WIRE_SIZE: usize = 16;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt("SiftWideStreamLoc truncated"));
-        }
-        Ok(Self { phys_off: le::u64_at(b, 0), phys_len: le::u64_at(b, 8) })
-    }
-
-    pub fn encode(self, dst: &mut [u8]) {
-        le::put_u64_at(dst, 0, self.phys_off);
-        le::put_u64_at(dst, 8, self.phys_len);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode SiftWideStreamLoc, SiftWideStreamLoc::WIRE_SIZE, {
+    phys_off,
+    phys_len,
+});
 
 /// 40-byte per-column stream header (`SFWS`, `SiftWideStreamHdr`).
 #[repr(C)]
@@ -135,36 +99,19 @@ const _: () = assert!(core::mem::size_of::<SiftWideStreamHdr>() == 40);
 
 impl SiftWideStreamHdr {
     pub const WIRE_SIZE: usize = 40;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt("SiftWideStreamHdr truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(b, 0),
-            version: le::u16_at(b, 4),
-            pad: le::u16_at(b, 6),
-            stream_id: le::u32_at(b, 8),
-            block_size: le::u32_at(b, 12),
-            nblocks: le::u32_at(b, 16),
-            crc32c: le::u32_at(b, 20),
-            raw_bytes: le::u64_at(b, 24),
-            disk_bytes: le::u64_at(b, 32),
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.version);
-        le::put_u16_at(dst, 6, self.pad);
-        le::put_u32_at(dst, 8, self.stream_id);
-        le::put_u32_at(dst, 12, self.block_size);
-        le::put_u32_at(dst, 16, self.nblocks);
-        le::put_u32_at(dst, 20, self.crc32c);
-        le::put_u64_at(dst, 24, self.raw_bytes);
-        le::put_u64_at(dst, 32, self.disk_bytes);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode SiftWideStreamHdr, SiftWideStreamHdr::WIRE_SIZE, {
+    magic,
+    version,
+    pad,
+    stream_id,
+    block_size,
+    nblocks,
+    crc32c,
+    raw_bytes,
+    disk_bytes,
+});
 
 /// 24-byte 64 KiB block descriptor inside a wide stream (`SiftWideBlockDesc`).
 #[repr(C)]
@@ -182,21 +129,16 @@ const _: () = assert!(core::mem::size_of::<SiftWideBlockDesc>() == 24);
 
 impl SiftWideBlockDesc {
     pub const WIRE_SIZE: usize = 24;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt("SiftWideBlockDesc truncated"));
-        }
-        Ok(Self {
-            file_off: le::u64_at(b, 0),
-            comp_len: le::u32_at(b, 8),
-            raw_len: le::u32_at(b, 12),
-            crc32c: le::u32_at(b, 16),
-            alg: le::u16_at(b, 20),
-            flags: le::u16_at(b, 22),
-        })
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode SiftWideBlockDesc, SiftWideBlockDesc::WIRE_SIZE, {
+    file_off,
+    comp_len,
+    raw_len,
+    crc32c,
+    alg,
+    flags,
+});
 
 /// 24-byte non-granule segment stored in `hdr_stream` (`SiftWideNonGranSeg`).
 #[repr(C)]
@@ -211,17 +153,13 @@ const _: () = assert!(core::mem::size_of::<SiftWideNonGranSeg>() == 24);
 
 impl SiftWideNonGranSeg {
     pub const WIRE_SIZE: usize = 24;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        Ok(Self { virt_off: le::u64_at(b, 0), len: le::u64_at(b, 8), hdr_raw_off: le::u64_at(b, 16) })
-    }
-
-    pub fn encode(self, dst: &mut [u8]) {
-        le::put_u64_at(dst, 0, self.virt_off);
-        le::put_u64_at(dst, 8, self.len);
-        le::put_u64_at(dst, 16, self.hdr_raw_off);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode SiftWideNonGranSeg, SiftWideNonGranSeg::WIRE_SIZE, {
+    virt_off,
+    len,
+    hdr_raw_off,
+});
 
 /// 32-byte granule mapping entry (`SiftWideGranIdx`).
 #[repr(C)]
@@ -239,27 +177,16 @@ const _: () = assert!(core::mem::size_of::<SiftWideGranIdx>() == 32);
 
 impl SiftWideGranIdx {
     pub const WIRE_SIZE: usize = 32;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        Ok(Self {
-            virt_off: le::u64_at(b, 0),
-            hdr_raw_off: le::u64_at(b, 8),
-            data_len: le::u32_at(b, 16),
-            hdr_len: le::u32_at(b, 20),
-            chunk_base: le::u32_at(b, 24),
-            nchunks_stored: le::u32_at(b, 28),
-        })
-    }
-
-    pub fn encode(self, dst: &mut [u8]) {
-        le::put_u64_at(dst, 0, self.virt_off);
-        le::put_u64_at(dst, 8, self.hdr_raw_off);
-        le::put_u32_at(dst, 16, self.data_len);
-        le::put_u32_at(dst, 20, self.hdr_len);
-        le::put_u32_at(dst, 24, self.chunk_base);
-        le::put_u32_at(dst, 28, self.nchunks_stored);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode SiftWideGranIdx, SiftWideGranIdx::WIRE_SIZE, {
+    virt_off,
+    hdr_raw_off,
+    data_len,
+    hdr_len,
+    chunk_base,
+    nchunks_stored,
+});
 
 /// 24-byte chunk location mapping granule offset to column stream (`SiftWideChunkLoc`).
 #[repr(C)]
@@ -277,27 +204,16 @@ const _: () = assert!(core::mem::size_of::<SiftWideChunkLoc>() == 24);
 
 impl SiftWideChunkLoc {
     pub const WIRE_SIZE: usize = 24;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        Ok(Self {
-            virt_off: le::u32_at(b, 0),
-            len: le::u32_at(b, 4),
-            raw_off: le::u64_at(b, 8),
-            stream_id: le::u16_at(b, 16),
-            pad: le::u16_at(b, 18),
-            pad2: le::u32_at(b, 20),
-        })
-    }
-
-    pub fn encode(self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.virt_off);
-        le::put_u32_at(dst, 4, self.len);
-        le::put_u64_at(dst, 8, self.raw_off);
-        le::put_u16_at(dst, 16, self.stream_id);
-        le::put_u16_at(dst, 18, self.pad);
-        le::put_u32_at(dst, 20, self.pad2);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode SiftWideChunkLoc, SiftWideChunkLoc::WIRE_SIZE, {
+    virt_off,
+    len,
+    raw_off,
+    stream_id,
+    pad,
+    pad2,
+});
 
 /// 24-byte adaptive byte-sized granule mark (`SiftWideAdaptiveMark`).
 #[repr(C)]
@@ -313,23 +229,14 @@ const _: () = assert!(core::mem::size_of::<SiftWideAdaptiveMark>() == 24);
 
 impl SiftWideAdaptiveMark {
     pub const WIRE_SIZE: usize = 24;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        Ok(Self {
-            row_start: le::u64_at(b, 0),
-            cum_bytes: le::u64_at(b, 8),
-            first_granule: le::u32_at(b, 16),
-            ngranules: le::u32_at(b, 20),
-        })
-    }
-
-    pub fn encode(self, dst: &mut [u8]) {
-        le::put_u64_at(dst, 0, self.row_start);
-        le::put_u64_at(dst, 8, self.cum_bytes);
-        le::put_u32_at(dst, 16, self.first_granule);
-        le::put_u32_at(dst, 20, self.ngranules);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode SiftWideAdaptiveMark, SiftWideAdaptiveMark::WIRE_SIZE, {
+    row_start,
+    cum_bytes,
+    first_granule,
+    ngranules,
+});
 
 /// 32-byte wide footer index header (`SFWI`, `WideIdxHdr`).
 #[repr(C)]
@@ -350,36 +257,19 @@ const _: () = assert!(core::mem::size_of::<WideIdxHdr>() == 32);
 
 impl WideIdxHdr {
     pub const WIRE_SIZE: usize = 32;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt("WideIdxHdr truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(b, 0),
-            version: le::u16_at(b, 4),
-            pad: le::u16_at(b, 6),
-            ngranules: le::u32_at(b, 8),
-            nstreams: le::u32_at(b, 12),
-            n_nongran: le::u32_at(b, 16),
-            n_chunks: le::u32_at(b, 20),
-            n_marks: le::u32_at(b, 24),
-            crc32c: le::u32_at(b, 28),
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.version);
-        le::put_u16_at(dst, 6, self.pad);
-        le::put_u32_at(dst, 8, self.ngranules);
-        le::put_u32_at(dst, 12, self.nstreams);
-        le::put_u32_at(dst, 16, self.n_nongran);
-        le::put_u32_at(dst, 20, self.n_chunks);
-        le::put_u32_at(dst, 24, self.n_marks);
-        le::put_u32_at(dst, 28, self.crc32c);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode WideIdxHdr, WideIdxHdr::WIRE_SIZE, {
+    magic,
+    version,
+    pad,
+    ngranules,
+    nstreams,
+    n_nongran,
+    n_chunks,
+    n_marks,
+    crc32c,
+});
 
 pub(crate) trait WideWireItem: Sized {
     const SIZE: usize;

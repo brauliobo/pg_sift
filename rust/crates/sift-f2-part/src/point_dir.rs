@@ -3,9 +3,6 @@
 //! `src/col/f2/point_dir.{h,c}`.
 
 use sift_codec::{fib64, fmix64};
-use sift_host::SiftError;
-
-use crate::{corrupt_data, le};
 
 pub const SIFT_POINT_MAGIC: u32 = 0x4454_4E50; // "PNTD"
 pub const SIFT_POINT_VERSION: u16 = 2;
@@ -77,20 +74,13 @@ const _: () = assert!(core::mem::size_of::<PointHdr>() == 8);
 
 impl PointHdr {
     pub const WIRE_SIZE: usize = 8;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt_data("SEC_POINT header truncated"));
-        }
-        Ok(Self { magic: le::u32_at(b, 0), version: le::u16_at(b, 4), ncols: le::u16_at(b, 6) })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.version);
-        le::put_u16_at(dst, 6, self.ncols);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode PointHdr, PointHdr::WIRE_SIZE, {
+    magic,
+    version,
+    ncols,
+});
 
 /// 32-byte per-key descriptor (`SiftPointCol`).
 #[repr(C)]
@@ -111,38 +101,19 @@ const _: () = assert!(core::mem::size_of::<PointCol>() == 32);
 
 impl PointCol {
     pub const WIRE_SIZE: usize = 32;
-
-    pub fn decode(b: &[u8]) -> Result<Self, SiftError> {
-        if b.len() < Self::WIRE_SIZE {
-            return Err(corrupt_data("SiftPointCol truncated"));
-        }
-        Ok(Self {
-            leaves: [le::u16_at(b, 0), le::u16_at(b, 2), le::u16_at(b, 4), le::u16_at(b, 6)],
-            key_kind: b[8],
-            nleaves: b[9],
-            flags: le::u16_at(b, 10),
-            log2_buckets: le::u32_at(b, 12),
-            nentries: le::u32_at(b, 16),
-            off_buckets: le::u32_at(b, 20),
-            off_entries: le::u32_at(b, 24),
-            pad: le::u32_at(b, 28),
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        for i in 0..SIFT_POINT_MAX_COMP {
-            le::put_u16_at(dst, i * 2, self.leaves[i]);
-        }
-        dst[8] = self.key_kind;
-        dst[9] = self.nleaves;
-        le::put_u16_at(dst, 10, self.flags);
-        le::put_u32_at(dst, 12, self.log2_buckets);
-        le::put_u32_at(dst, 16, self.nentries);
-        le::put_u32_at(dst, 20, self.off_buckets);
-        le::put_u32_at(dst, 24, self.off_entries);
-        le::put_u32_at(dst, 28, self.pad);
-    }
 }
+
+sift_f2_wire::impl_seq_wire_codec!(infallible_encode PointCol, PointCol::WIRE_SIZE, {
+    leaves,
+    key_kind,
+    nleaves,
+    flags,
+    log2_buckets,
+    nentries,
+    off_buckets,
+    off_entries,
+    pad,
+});
 
 /// Scatters `(hashes, refs)` into `1 << log2_buckets` buckets and determines whether
 /// all buckets contain unique hashes (`<= 64` per bucket with no duplicates).

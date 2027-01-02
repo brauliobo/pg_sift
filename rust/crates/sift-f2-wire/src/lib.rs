@@ -157,6 +157,45 @@ macro_rules! impl_seq_wire_codec {
             }
         }
     };
+    (option_array $ty:ident, $size:expr, { $($field:ident),* $(,)? }) => {
+        impl $ty {
+            pub fn decode(bytes: &[u8]) -> Option<Self> {
+                if bytes.len() < $size {
+                    return None;
+                }
+                let mut r = $crate::le::WireReader::raw(bytes);
+                Some(Self {
+                    $($field: r.read().ok()?,)*
+                })
+            }
+
+            pub fn encode(&self) -> [u8; $size] {
+                let mut out = [0u8; $size];
+                let mut w = $crate::le::WireWriter::raw(&mut out);
+                $(let _ = w.write(&self.$field);)*
+                out
+            }
+        }
+    };
+    (tier_array $ty:ident, $size:expr, { $($field:ident),* $(,)? }) => {
+        impl $ty {
+            pub const WIRE_SIZE: usize = $size;
+
+            pub fn encode(&self) -> [u8; Self::WIRE_SIZE] {
+                let mut out = [0u8; Self::WIRE_SIZE];
+                let mut w = $crate::le::WireWriter::raw(&mut out);
+                $(let _ = w.write(&self.$field);)*
+                out
+            }
+
+            pub fn decode(src: &[u8]) -> crate::TierResult<Self> {
+                let mut r = $crate::le::WireReader::new(src, Self::WIRE_SIZE, stringify!($ty))?;
+                Ok(Self {
+                    $($field: r.read()?,)*
+                })
+            }
+        }
+    };
     (tier_infallible $ty:ident, $size:expr, { $($field:ident),* $(,)? }) => {
         impl $ty {
             pub const WIRE_SIZE: usize = $size;

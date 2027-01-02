@@ -34,42 +34,19 @@ pub struct V3RootHeader {
     pub reserved: u32,
 }
 
-impl V3RootHeader {
-    pub fn decode(b: &[u8]) -> Option<Self> {
-        if b.len() < V3_ROOT_BYTES {
-            return None;
-        }
-        Some(Self {
-            magic: u32::from_le_bytes(b[0..4].try_into().ok()?),
-            version: u16::from_le_bytes(b[4..6].try_into().ok()?),
-            flags: u16::from_le_bytes(b[6..8].try_into().ok()?),
-            owner_gen: u64::from_le_bytes(b[8..16].try_into().ok()?),
-            epoch: u64::from_le_bytes(b[16..24].try_into().ok()?),
-            live_granules: u64::from_le_bytes(b[24..32].try_into().ok()?),
-            directory_off: u64::from_le_bytes(b[32..40].try_into().ok()?),
-            npartitions: u64::from_le_bytes(b[40..48].try_into().ok()?),
-            nstreams: u64::from_le_bytes(b[48..56].try_into().ok()?),
-            crc32c: u32::from_le_bytes(b[56..60].try_into().ok()?),
-            reserved: u32::from_le_bytes(b[60..64].try_into().ok()?),
-        })
-    }
-
-    pub fn encode(&self) -> [u8; V3_ROOT_BYTES] {
-        let mut out = [0u8; V3_ROOT_BYTES];
-        out[0..4].copy_from_slice(&self.magic.to_le_bytes());
-        out[4..6].copy_from_slice(&self.version.to_le_bytes());
-        out[6..8].copy_from_slice(&self.flags.to_le_bytes());
-        out[8..16].copy_from_slice(&self.owner_gen.to_le_bytes());
-        out[16..24].copy_from_slice(&self.epoch.to_le_bytes());
-        out[24..32].copy_from_slice(&self.live_granules.to_le_bytes());
-        out[32..40].copy_from_slice(&self.directory_off.to_le_bytes());
-        out[40..48].copy_from_slice(&self.npartitions.to_le_bytes());
-        out[48..56].copy_from_slice(&self.nstreams.to_le_bytes());
-        out[56..60].copy_from_slice(&self.crc32c.to_le_bytes());
-        out[60..64].copy_from_slice(&self.reserved.to_le_bytes());
-        out
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(option_array V3RootHeader, V3_ROOT_BYTES, {
+    magic,
+    version,
+    flags,
+    owner_gen,
+    epoch,
+    live_granules,
+    directory_off,
+    npartitions,
+    nstreams,
+    crc32c,
+    reserved,
+});
 
 pub(crate) fn decode_v3_pdir(b: &[u8]) -> Option<ScopePartitionV3C> {
     let [partition_id, generation_runs_off, generation_runs_count, key_directory_off, key_count] =

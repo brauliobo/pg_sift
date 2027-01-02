@@ -136,11 +136,10 @@ pub(crate) const fn rup8_u64(n: u64) -> u64 {
 
 pub(crate) use sift_abi::bytes::range_within;
 
-pub(crate) use sift_host::{corrupt_data, corrupt_index as corrupt, invalid_param as invalid, unsupported};
+pub(crate) use sift_host::{corrupt_index as corrupt, invalid_param as invalid, unsupported};
 
 pub(crate) mod le {
     pub(crate) use sift_abi::bytes::{
-        i16_at, i32_at, i64_at, put_i16_at, put_i32_at, put_i64_at, put_u16_at, put_u32_at, put_u64_at, u16_at, u32_at,
-        u64_at,
+        i16_at, i64_at, put_i64_at, put_u16_at, put_u32_at, put_u64_at, u16_at, u32_at, u64_at,
     };
 }

@@ -29,43 +29,19 @@ pub(crate) const SEC_SCOPE_HDR: u16 = 1025;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub(crate) const MAX_GENERIC_XLOG_PAGES: u64 = 4;
 
-impl CScopeChunkTreeHdr {
-    pub fn decode(b: &[u8]) -> Option<Self> {
-        if b.len() < CTREE_HDR_BYTES {
-            return None;
-        }
-        Some(Self {
-            magic: u32::from_le_bytes(b[0..4].try_into().ok()?),
-            version: u16::from_le_bytes(b[4..6].try_into().ok()?),
-            nchunks: u16::from_le_bytes(b[6..8].try_into().ok()?),
-            hot_hdr_off: u32::from_le_bytes(b[8..12].try_into().ok()?),
-            hot_hdr_len: u32::from_le_bytes(b[12..16].try_into().ok()?),
-            hot_hdr_raw_len: u32::from_le_bytes(b[16..20].try_into().ok()?),
-            hot_hdr_crc: u32::from_le_bytes(b[20..24].try_into().ok()?),
-            cold_stream_off: u64::from_le_bytes(b[24..32].try_into().ok()?),
-            raw_total_len: u64::from_le_bytes(b[32..40].try_into().ok()?),
-            chunks_off: u64::from_le_bytes(b[40..48].try_into().ok()?),
-            reserved: [u64::from_le_bytes(b[48..56].try_into().ok()?), u64::from_le_bytes(b[56..64].try_into().ok()?)],
-        })
-    }
-
-    pub fn encode(&self) -> [u8; CTREE_HDR_BYTES] {
-        let mut o = [0u8; CTREE_HDR_BYTES];
-        o[0..4].copy_from_slice(&self.magic.to_le_bytes());
-        o[4..6].copy_from_slice(&self.version.to_le_bytes());
-        o[6..8].copy_from_slice(&self.nchunks.to_le_bytes());
-        o[8..12].copy_from_slice(&self.hot_hdr_off.to_le_bytes());
-        o[12..16].copy_from_slice(&self.hot_hdr_len.to_le_bytes());
-        o[16..20].copy_from_slice(&self.hot_hdr_raw_len.to_le_bytes());
-        o[20..24].copy_from_slice(&self.hot_hdr_crc.to_le_bytes());
-        o[24..32].copy_from_slice(&self.cold_stream_off.to_le_bytes());
-        o[32..40].copy_from_slice(&self.raw_total_len.to_le_bytes());
-        o[40..48].copy_from_slice(&self.chunks_off.to_le_bytes());
-        o[48..56].copy_from_slice(&self.reserved[0].to_le_bytes());
-        o[56..64].copy_from_slice(&self.reserved[1].to_le_bytes());
-        o
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(option_array CScopeChunkTreeHdr, CTREE_HDR_BYTES, {
+    magic,
+    version,
+    nchunks,
+    hot_hdr_off,
+    hot_hdr_len,
+    hot_hdr_raw_len,
+    hot_hdr_crc,
+    cold_stream_off,
+    raw_total_len,
+    chunks_off,
+    reserved,
+});
 
 /// Decoded `ScopeKeyRangeChunk` (80 bytes).
 #[repr(C)]
@@ -89,75 +65,31 @@ pub struct CScopeKeyRangeChunk {
     pub cold_crc: u32,
 }
 
-impl CScopeKeyRangeChunk {
-    pub fn decode(b: &[u8]) -> Option<Self> {
-        if b.len() < KEY_RANGE_CHUNK_BYTES {
-            return None;
-        }
-        Some(Self {
-            key_lo: i64::from_le_bytes(b[0..8].try_into().ok()?),
-            key_hi: i64::from_le_bytes(b[8..16].try_into().ok()?),
-            hot_off: u64::from_le_bytes(b[16..24].try_into().ok()?),
-            cold_off: u64::from_le_bytes(b[24..32].try_into().ok()?),
-            key_first: u32::from_le_bytes(b[32..36].try_into().ok()?),
-            key_count: u32::from_le_bytes(b[36..40].try_into().ok()?),
-            l1_first: u32::from_le_bytes(b[40..44].try_into().ok()?),
-            l1_count: u32::from_le_bytes(b[44..48].try_into().ok()?),
-            l0_first: u32::from_le_bytes(b[48..52].try_into().ok()?),
-            l0_count: u32::from_le_bytes(b[52..56].try_into().ok()?),
-            hot_len: u32::from_le_bytes(b[56..60].try_into().ok()?),
-            hot_raw_len: u32::from_le_bytes(b[60..64].try_into().ok()?),
-            hot_crc: u32::from_le_bytes(b[64..68].try_into().ok()?),
-            cold_len: u32::from_le_bytes(b[68..72].try_into().ok()?),
-            cold_raw_len: u32::from_le_bytes(b[72..76].try_into().ok()?),
-            cold_crc: u32::from_le_bytes(b[76..80].try_into().ok()?),
-        })
-    }
+sift_f2_wire::impl_seq_wire_codec!(option_array CScopeKeyRangeChunk, KEY_RANGE_CHUNK_BYTES, {
+    key_lo,
+    key_hi,
+    hot_off,
+    cold_off,
+    key_first,
+    key_count,
+    l1_first,
+    l1_count,
+    l0_first,
+    l0_count,
+    hot_len,
+    hot_raw_len,
+    hot_crc,
+    cold_len,
+    cold_raw_len,
+    cold_crc,
+});
 
-    pub fn encode(&self) -> [u8; KEY_RANGE_CHUNK_BYTES] {
-        let mut o = [0u8; KEY_RANGE_CHUNK_BYTES];
-        o[0..8].copy_from_slice(&self.key_lo.to_le_bytes());
-        o[8..16].copy_from_slice(&self.key_hi.to_le_bytes());
-        o[16..24].copy_from_slice(&self.hot_off.to_le_bytes());
-        o[24..32].copy_from_slice(&self.cold_off.to_le_bytes());
-        o[32..36].copy_from_slice(&self.key_first.to_le_bytes());
-        o[36..40].copy_from_slice(&self.key_count.to_le_bytes());
-        o[40..44].copy_from_slice(&self.l1_first.to_le_bytes());
-        o[44..48].copy_from_slice(&self.l1_count.to_le_bytes());
-        o[48..52].copy_from_slice(&self.l0_first.to_le_bytes());
-        o[52..56].copy_from_slice(&self.l0_count.to_le_bytes());
-        o[56..60].copy_from_slice(&self.hot_len.to_le_bytes());
-        o[60..64].copy_from_slice(&self.hot_raw_len.to_le_bytes());
-        o[64..68].copy_from_slice(&self.hot_crc.to_le_bytes());
-        o[68..72].copy_from_slice(&self.cold_len.to_le_bytes());
-        o[72..76].copy_from_slice(&self.cold_raw_len.to_le_bytes());
-        o[76..80].copy_from_slice(&self.cold_crc.to_le_bytes());
-        o
-    }
-}
-
-impl CScopePackedRange {
-    pub fn decode(b: &[u8]) -> Option<Self> {
-        if b.len() < PACKED_RANGE_BYTES {
-            return None;
-        }
-        Some(Self {
-            raw_off: u64::from_le_bytes(b[0..8].try_into().ok()?),
-            raw_len: u64::from_le_bytes(b[8..16].try_into().ok()?),
-            blob_off: u64::from_le_bytes(b[16..24].try_into().ok()?),
-            blob_len: u64::from_le_bytes(b[24..32].try_into().ok()?),
-        })
-    }
-
-    pub fn encode(&self) -> [u8; PACKED_RANGE_BYTES] {
-        let mut o = [0u8; PACKED_RANGE_BYTES];
-        o[0..8].copy_from_slice(&self.raw_off.to_le_bytes());
-        o[8..16].copy_from_slice(&self.raw_len.to_le_bytes());
-        o[16..24].copy_from_slice(&self.blob_off.to_le_bytes());
-        o[24..32].copy_from_slice(&self.blob_len.to_le_bytes());
-        o
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(option_array CScopePackedRange, PACKED_RANGE_BYTES, {
+    raw_off,
+    raw_len,
+    blob_off,
+    blob_len,
+});
 
 /// Validates a `ScopeChunkTreeHdr` prefix before reading the full header buffer
 /// (`sift_f2b_hook_ctree_open_run` pre-check). Returns `Some((hdr, nspans))`.
