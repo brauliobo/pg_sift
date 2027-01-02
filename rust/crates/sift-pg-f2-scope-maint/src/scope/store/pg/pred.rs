@@ -37,20 +37,18 @@ pub(crate) fn index_column(index: &HostRel, natts: i32, att: i16) -> Option<usiz
     };
     columns.iter().position(|&column| column == att)
 }
-pub(crate) unsafe fn sift_pg_list_has_str(list: *const c_void, s: *const c_char) -> bool {
-    let target = unsafe { sift_pg_base::cstr::cstr_bytes(s) };
-    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(list.cast()) }
+pub(crate) fn sift_pg_list_has_str(list: Option<&sift_abi::PgList>, s: &CStr) -> bool {
+    let target = s.to_bytes();
+    let list_p = list.map_or(ptr::null(), |l| ptr::from_ref(l).cast());
+    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(list_p) }
         .any(|nm| !nm.is_null() && unsafe { CStr::from_ptr(nm) }.to_bytes() == target)
 }
 /// The columns that a clause reads, one entry for each place.
-///
-/// # Safety
-/// The clause is a list of expressions, or null.
-pub(crate) unsafe fn clause_columns(clause: *const c_void) -> Result<Vec<i16>, SiftError> {
+pub(crate) fn clause_columns(clause: Option<&sift_abi::PgList>) -> Result<Vec<i16>, SiftError> {
     let mut vars = ptr::null_mut();
-    // SAFETY: the caller answers for the clause, and the list holds variables.
+    let clause_p = clause.map_or(ptr::null(), |c| ptr::from_ref(c).cast());
     unsafe {
-        call_host(|err| storage::sift_f2s_pg_pull_var_clause(clause.cast(), &raw mut vars, err))?;
+        call_host(|err| storage::sift_f2s_pg_pull_var_clause(clause_p, &raw mut vars, err))?;
         Ok(list_iter_ptr::<c_void>(vars.cast()).map(|var| sift_pg_sys::pg_var_attno(var.cast())).collect())
     }
 }
@@ -153,7 +151,7 @@ impl ScopePredicate {
                 return Ok(ptr::null());
             }
             let mut columns = Vec::<ClauseColumn>::new();
-            for att in clause_columns(clause)? {
+            for att in clause_columns(clause.cast::<sift_abi::PgList>().as_ref())? {
                 if columns.iter().any(|column| column.att == i32::from(att)) {
                     continue;
                 }
@@ -182,17 +180,11 @@ impl ScopePredicate {
     ///
     /// # Safety
     /// The buffer is one of the store of the parts and has the row.
-    pub(crate) unsafe fn keeps_buffered(
-        &self,
-        p: &CScopeParts,
-        rows: *const CSiftRowBuf,
-        row: usize,
-    ) -> Result<bool, SiftError> {
-        // SAFETY: the caller answers for the buffer.
+    pub(crate) fn keeps_buffered(&self, p: &CScopeParts, rows: &CSiftRowBuf, row: usize) -> Result<bool, SiftError> {
         unsafe {
             match &self.test {
                 &Test::Null { leaf, want } => {
-                    let view = pg_try_copy(|| crate::host::sift_f2_rowbuf_view(&*rows, leaf))?;
+                    let view = pg_try_copy(|| crate::host::sift_f2_rowbuf_view(rows, leaf))?;
                     let tag = if view.tag.is_null() { 0 } else { *view.tag.add(row) };
                     eval_null_match(
                         p.leaf_def(leaf).r#type,

@@ -123,7 +123,10 @@ pub(crate) fn sift_f2b_hook_cfg_kept(st: &CF2Store, sp: Option<&CScopeKeyDecl>, 
         return true;
     }
     let name = unsafe { (*(*st.schema).cols.add(lf as usize)).name };
-    unsafe { sift_pg_list_has_str(sp.cols.cast(), name) }
+    unsafe {
+        let name = core::ffi::CStr::from_ptr(name);
+        sift_pg_list_has_str(sp.cols.cast::<sift_abi::PgList>().as_ref(), name)
+    }
 }
 
 pub(crate) fn sift_f2b_hook_cfg_fact_leaf(base: Option<&HostRel>, st: &CF2Store, att: i16) -> i32 {
@@ -502,7 +505,7 @@ pub(crate) fn sift_f2b_hook_cfg_attrs_run(
         sift_pg_bms_add_member(bms_ref, m)
     };
     if !c.predicate.is_null() {
-        for att in unsafe { clause_columns(c.predicate) }? {
+        for att in unsafe { clause_columns(c.predicate.cast::<sift_abi::PgList>().as_ref()) }? {
             let l = sift_f2b_hook_cfg_predicate_col(base, st, att)?;
             for k in 0..unsafe { sift_pg_col_value_lanes((*st.schema).cols.add(l as usize)) } {
                 add_leaf_att(&mut bms, l + k)?;

@@ -103,23 +103,23 @@ sift_pg_base::pg_plain_fns! {
 }
 /* ---- Close / Release / Env / Registration / Bridge Sync / Progress ---- */
 #[inline]
-pub(crate) unsafe fn sift_pg_w4_table_close_nolock(heap: *mut HostRel) {
+pub(crate) fn sift_pg_w4_table_close_nolock(heap: &HostRel) {
     unsafe {
-        sift_pg_base::pg::externs::table_close(heap, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
+        sift_pg_base::pg::externs::table_close(heap.as_ptr(), sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
     }
 }
 #[inline]
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_pg_w4_rel_close_nolock(rel: *mut HostRel) {
+pub(crate) fn sift_pg_w4_rel_close_nolock(rel: &HostRel) {
     unsafe {
-        sift_pg_base::pg::externs::relation_close(rel, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
+        sift_pg_base::pg::externs::relation_close(rel.as_ptr(), sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
     }
 }
 #[inline]
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_pg_w4_index_close_nolock(rel: *mut HostRel) {
+pub(crate) fn sift_pg_w4_index_close_nolock(rel: &HostRel) {
     unsafe {
-        sift_pg_base::pg::externs::index_close(rel, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
+        sift_pg_base::pg::externs::index_close(rel.as_ptr(), sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
     }
 }
 #[inline]
@@ -132,9 +132,9 @@ pub(crate) fn sift_pg_file_close(f: i32) {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_file_close(i64::from(f)) };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_mc_spans_release(sp_buf: *mut c_void) {
+pub(crate) fn sift_pg_mc_spans_release(sp_buf: &mut [u64]) {
     unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_f2_spans_release(sp_buf.cast());
+        crate::scope::store::pg::reads::sift_f2s_pg_f2_spans_release(sp_buf.as_mut_ptr().cast());
     }
 }
 #[inline]
@@ -155,9 +155,10 @@ pub(crate) fn sift_pg_probe_env(rel: &HostRel, ix: &sift_abi::HostRel, snap: &si
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_par_bg_env(storage: *const c_void, heap: &HostRel, out: *mut CParBgPolicyEnv) {
+pub(crate) fn sift_pg_par_bg_env<S>(storage: Option<&S>, heap: &HostRel, out: &mut CParBgPolicyEnv) {
+    let sp = storage.map_or(core::ptr::null(), |s| core::ptr::from_ref(s).cast());
     unsafe {
-        let _ = crate::scope::store::pg::reads::sift_f2s_pg_worker_paced(storage.cast(), heap.as_ptr(), out);
+        let _ = crate::scope::store::pg::reads::sift_f2s_pg_worker_paced(sp, heap.as_ptr(), out);
     }
 }
 pub(crate) struct ReadinessContext {

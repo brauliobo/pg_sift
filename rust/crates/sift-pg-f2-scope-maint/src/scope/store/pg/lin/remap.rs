@@ -136,7 +136,8 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
             }
             return Ok(());
         }
-        let columns = crate::scope::store::pg::pred::clause_columns(pred.cast_const().cast())?;
+        let columns =
+            crate::scope::store::pg::pred::clause_columns(pred.cast_const().cast::<sift_abi::PgList>().as_ref())?;
         let n = columns.len().min(max_attnos.max(0) as usize);
         sift_pg_base::guard::opt_slice_mut(pred_attnos, n).copy_from_slice(&columns[..n]);
         *nattnos_out = n as i32;

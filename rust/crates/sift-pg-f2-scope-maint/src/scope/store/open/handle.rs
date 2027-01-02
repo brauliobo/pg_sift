@@ -46,7 +46,7 @@ impl OpenScope<'_> {
                 }
                 pg_mcxt_delete(cx);
                 if heap != rel {
-                    sift_pg_w4_table_close_nolock(heap);
+                    sift_pg_w4_table_close_nolock(&*heap);
                 }
             })?;
         }

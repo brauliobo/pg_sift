@@ -83,18 +83,26 @@ pub(crate) fn sift_pg_part_blocks(
     .ok_or_else(|| sift_host::SiftError::invariant("The part is not open."))?;
     Ok(view.blocks())
 }
-pub(crate) unsafe fn sift_pg_col_meta_tail_apply(
-    page: *mut u8,
+pub(crate) fn sift_pg_col_meta_tail_apply(
+    page: &mut [u8],
     compat_bit: u64,
     mask: u64,
-    data: *mut u8,
-    len: usize,
+    data: Option<&mut [u8]>,
     crc_off: usize,
     crc_from: usize,
 ) -> Result<(), sift_host::SiftError> {
+    let (data_p, len) = data.map_or((ptr::null_mut(), 0), |d| (d.as_mut_ptr().cast(), d.len()));
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_col_meta_tail_apply(page.cast(), compat_bit, mask, data.cast(), len, crc_off, crc_from);
+            crate::host::sift_col_meta_tail_apply(
+                page.as_mut_ptr().cast(),
+                compat_bit,
+                mask,
+                data_p,
+                len,
+                crc_off,
+                crc_from,
+            );
         })
     }
 }
@@ -243,27 +251,26 @@ pub(crate) fn sift_pg_w6b_fsm_reclaim(rel: &HostRel) -> Result<(), sift_host::Si
     sift_pg_f2_storage::manifest::fsm::rt_release::reclaim_rel(unsafe { &*rel.as_ptr() }, false, false).map(|_| ())
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_tail_write_below_cut<T>(
+pub(crate) fn sift_pg_tail_write_below_cut<T>(
     rel: &HostRel,
     need: u64,
     cut: u32,
-    guard: *mut sift_abi::HostBuildGuard,
+    guard: Option<&sift_abi::HostBuildGuard>,
     cb: unsafe extern "C" fn(*mut c_void),
     arg: &mut T,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            let _ = crate::host::sift_tail_write_below_cut(&*rel.as_ptr(), need, cut, guard.as_ref(), cb, arg);
+            let _ = crate::host::sift_tail_write_below_cut(&*rel.as_ptr(), need, cut, guard, cb, arg);
         })
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_uncommitted_track_extents(
-    guard: *mut sift_abi::HostBuildGuard,
-    ext: *const CSiftExtent,
-    n: i32,
+pub(crate) fn sift_pg_uncommitted_track_extents(
+    guard: &mut sift_abi::HostBuildGuard,
+    ext: &[CSiftExtent],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { (*guard.cast::<UncommittedGuard>()).track_extents(sift_pg_base::guard::opt_slice(ext, n.max(0) as usize)) }
+    unsafe { (*ptr::from_mut(guard).cast::<UncommittedGuard>()).track_extents(ext) }
 }
 fn host_try_bool(out: &mut bool, f: impl FnOnce() -> bool) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| {
@@ -271,18 +278,18 @@ fn host_try_bool(out: &mut bool, f: impl FnOnce() -> bool) -> Result<(), sift_ho
         unsafe { host_try_copy(err, || *out = f()) }
     })
 }
-pub(crate) unsafe fn sift_pg_derived_move_idle_tail<L>(
+pub(crate) fn sift_pg_derived_move_idle_tail<L>(
     ix: &sift_abi::HostRel,
-    prev: *const L,
-    guard: *mut sift_abi::HostBuildGuard,
+    prev: &L,
+    guard: &mut sift_abi::HostBuildGuard,
     sg: u64,
     moved_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     host_try_bool(moved_out, || unsafe {
         crate::f2::preagg::derived_maint_api::tail::sift_derived_move_idle_tail(
             ix.as_ptr(),
-            &*prev.cast(),
-            &mut *guard.cast(),
+            &*ptr::from_ref(prev).cast(),
+            &mut *ptr::from_mut(guard).cast(),
             sg,
         )
     })

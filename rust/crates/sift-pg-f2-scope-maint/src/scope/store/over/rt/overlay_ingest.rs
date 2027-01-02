@@ -346,7 +346,7 @@ fn overlay_open_inner(
                     let mut vers: *mut [u32; 2] = ptr::null_mut();
                     let gcx = (*p_ptr).granule_cx()?;
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
-                    let rs = sift_pg_w5a_part_read_vers(p.base_relation(), part, dir, g, &mut vers);
+                    let rs = sift_pg_w5a_part_read_vers(p.base_relation(), &mut *part, dir.as_ref(), g, &mut vers);
                     drop(_mcxt);
                     rs?;
                     let vers_s = sift_pg_base::guard::opt_slice(vers, usize::from((*dir.add(g as usize)).nrows));

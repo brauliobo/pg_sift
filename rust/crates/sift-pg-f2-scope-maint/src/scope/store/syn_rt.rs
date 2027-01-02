@@ -289,37 +289,30 @@ pub(crate) fn syn_apply(
     crc_from: usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let page = page.as_mut_ptr();
         if !has_syn {
-            return {
-                sift_pg_col_meta_tail_apply(
-                    page,
-                    SIFT_F25_SCOPE_SYNOPSIS,
-                    SIFT_META_TAIL_SYNOPSIS_MASK,
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                )
-            };
+            return sift_pg_col_meta_tail_apply(
+                page,
+                SIFT_F25_SCOPE_SYNOPSIS,
+                SIFT_META_TAIL_SYNOPSIS_MASK,
+                None,
+                0,
+                0,
+            );
         }
-        let (m, mut out) =
-            (&*sift_pg_page_col_meta(sift_pg_base::guard::opt_slice(page.cast_const().cast(), 8192)), *syn);
+        let (m, mut out) = (&*sift_pg_page_col_meta(page), *syn);
         out.hdr.derived_link_gen = m.derived_link_gen;
         out.hdr.derived_link_blk = m.derived_link_blk;
         out.hdr.nderived_links = m.nderived_links;
         out.hdr.covered_base_rows = m.total_rows;
-        {
-            sift_pg_col_meta_tail_apply(
-                page,
-                SIFT_F25_SCOPE_SYNOPSIS,
-                SIFT_META_TAIL_SYNOPSIS_MASK,
-                (&raw mut out).cast(),
-                syn_bytes,
-                crc_off,
-                crc_from,
-            )
-        }
+        let out_bytes = sift_pg_base::guard::opt_slice_mut((&raw mut out).cast::<u8>(), syn_bytes);
+        sift_pg_col_meta_tail_apply(
+            page,
+            SIFT_F25_SCOPE_SYNOPSIS,
+            SIFT_META_TAIL_SYNOPSIS_MASK,
+            Some(out_bytes),
+            crc_off,
+            crc_from,
+        )
     }
 }
 pub(crate) fn syn_links_match(meta: &SiftColMetaPageData, link_gen: u64, link_blk: u32, nlinks: u32) -> bool {

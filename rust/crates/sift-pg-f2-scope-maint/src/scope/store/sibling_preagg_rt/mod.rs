@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                         heap,
                         base,
                         oid,
-                        sc.predicate.cast(),
+                        sc.predicate.cast::<sift_abi::PgList>().as_ref(),
                         map_group_leaf,
                         &mut opened,
                     )?;

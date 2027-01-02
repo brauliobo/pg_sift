@@ -72,17 +72,7 @@ pub(crate) fn sift_rs_f2b_added_keyset(
                 return Ok(false);
             }
             let mut ok = false;
-            sift_pg_f2_key_set_bounds(
-                p.relation(),
-                f.as_ptr().cast(),
-                time_leaf,
-                has_lo,
-                lo_val,
-                has_hi,
-                hi_val,
-                ptr::from_mut(ks).cast(),
-                &mut ok,
-            )?;
+            sift_pg_f2_key_set_bounds(p.relation(), f, time_leaf, has_lo, lo_val, has_hi, hi_val, ks, &mut ok)?;
             if !ok {
                 *empty = true;
             }

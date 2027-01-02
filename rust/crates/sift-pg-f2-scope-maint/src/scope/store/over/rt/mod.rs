@@ -166,7 +166,7 @@ pub(crate) fn sift_f2s_unseen_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, 
                 }
             }
             if !sift_pg_w5a_vis_granule_inserts_settled(&*(&raw const s.d).cast(), &*dir.add(g as usize).cast(), xmin) {
-                return sift_pg_w5a_part_read_vers(p.base_relation(), part, dir, g, &mut vers);
+                return sift_pg_w5a_part_read_vers(p.base_relation(), &mut *part, dir.as_ref(), g, &mut vers);
             }
             Ok(())
         });
@@ -312,7 +312,7 @@ pub(crate) fn sift_f2s_added_rows(
                 continue;
             }
             let keeps = |test: &ScopePredicate| {
-                crate::pg_result_val(p.base_relation(), || test.keeps_buffered(p, ptr::from_ref(rb).cast(), r))
+                crate::pg_result_val(p.base_relation(), || test.keeps_buffered(p, &*ptr::from_ref(rb).cast(), r))
             };
             if !p.predicate().is_none_or(keeps) {
                 continue;

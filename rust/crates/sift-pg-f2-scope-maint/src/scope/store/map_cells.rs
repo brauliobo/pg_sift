@@ -86,8 +86,16 @@ pub(crate) unsafe fn sift_rs_f2b_map_accum_cells(
             let has_cells = {
                 let mut __ho_val = false;
                 let output = &mut __ho_val;
-                (sift_f2b_hook_preagg_gran_step(rel, pp, cube, g, dict_n, counts.as_mut_ptr(), inexact, output))
-                    .map(|()| __ho_val)
+                (sift_f2b_hook_preagg_gran_step(
+                    rel,
+                    &*pp,
+                    cube,
+                    g,
+                    &mut counts[..dict_n as usize],
+                    inexact,
+                    &mut *output,
+                ))
+                .map(|()| __ho_val)
             }?;
             covered |= has_cells;
         }
@@ -130,7 +138,7 @@ impl CellBatch<'_> {
         let Self { rows, leaves, cells, out } = self;
         unsafe {
             let part = s.open_part(p)?.as_ptr();
-            let (view, n) = sift_pg_granule_open_cols(p.relation(), part, g, leaves)?;
+            let (view, n) = sift_pg_granule_open_cols(p.relation(), &mut *part, g, leaves)?;
             let schema = &*p.f2_store().schema;
             let mut iv: Vec<i64> = Vec::new();
             let mut fv: Vec<f64> = Vec::new();

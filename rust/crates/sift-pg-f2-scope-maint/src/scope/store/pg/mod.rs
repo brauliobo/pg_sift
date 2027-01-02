@@ -163,7 +163,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
             }
             Ok(())
         })();
-        crate::scope::store::pg::phase_stats::sift_pg_w4_table_close_nolock(rel.cast());
+        crate::scope::store::pg::phase_stats::sift_pg_w4_table_close_nolock(&*rel.cast());
         res
     }
 }

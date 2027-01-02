@@ -540,30 +540,8 @@ pub(crate) fn sift_f2b_hook_added_keyset_member_apply(
         for &val in vals {
             cv.push(super::members_scan_rt::CColVal { v: val as u64, len: 0, ..FromZeros::new_zeroed() });
         }
-        unsafe {
-            sift_pg_f2_key_set_in(
-                sift_pg_base::pg::held(rel),
-                f.as_ptr().cast(),
-                ml,
-                cv.as_ptr(),
-                nvals,
-                ptr::from_mut(ks).cast(),
-                any,
-            )
-        }
+        unsafe { sift_pg_f2_key_set_in(sift_pg_base::pg::held(rel), f, ml, &cv[..nvals as usize], ks, any) }
     } else {
-        unsafe {
-            sift_pg_f2_key_set_bounds(
-                sift_pg_base::pg::held(rel),
-                f.as_ptr().cast(),
-                ml,
-                true,
-                lo,
-                true,
-                hi,
-                ptr::from_mut(ks).cast(),
-                any,
-            )
-        }
+        unsafe { sift_pg_f2_key_set_bounds(sift_pg_base::pg::held(rel), f, ml, true, lo, true, hi, ks, any) }
     }
 }

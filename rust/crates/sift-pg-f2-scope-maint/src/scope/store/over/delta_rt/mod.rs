@@ -337,7 +337,7 @@ pub(crate) unsafe fn cache_slab_entry(
                 });
                 if !ok
                     || !p.predicate().is_none_or(|test| {
-                        crate::pg_result_val(p.base_relation(), || test.keeps_buffered(p, rb_ptr.cast(), r))
+                        crate::pg_result_val(p.base_relation(), || test.keeps_buffered(p, &*rb_ptr.cast(), r))
                     })
                 {
                     continue;

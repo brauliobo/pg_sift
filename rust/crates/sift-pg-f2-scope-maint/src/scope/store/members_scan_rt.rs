@@ -181,13 +181,12 @@ unsafe fn members_cubes_scan_inner(
         })?;
         sift_pg_mc_key_plan(
             p.relation(),
-            p.store_ptr().cast(),
+            &*p.store_ptr().cast(),
             sc.member_leaf,
-            vals.as_ptr(),
-            n,
-            f_buf.as_mut_ptr().cast(),
-            keys_buf.as_mut_ptr().cast(),
-            plan_buf.as_mut_ptr().cast(),
+            &vals[..n as usize],
+            &mut f_buf,
+            &mut *keys_buf.as_mut_ptr().cast(),
+            &mut plan_buf,
             &mut kp_ok,
         )?;
         if kp_ok {
@@ -325,7 +324,7 @@ unsafe fn members_cubes_scan_inner(
                         }
                     }
                     if used_spans {
-                        sift_pg_mc_spans_release(sp_buf.as_mut_ptr().cast());
+                        sift_pg_mc_spans_release(&mut sp_buf);
                     }
                 }
                 drop(_mcxt);

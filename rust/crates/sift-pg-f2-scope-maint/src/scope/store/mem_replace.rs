@@ -142,7 +142,8 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
             heap_cells.resize(alloc_n, CSiftStrCell::default());
             &mut heap_cells
         };
-        sift_f2b_hook_mem_read_strs(v, leaf, at, n, cells.as_mut_ptr())?;
+        let at_s = (!at.is_null()).then(|| sift_pg_base::guard::opt_slice(at, n as usize));
+        sift_f2b_hook_mem_read_strs(&*v.cast(), leaf, at_s, cells)?;
         sift_rs_f2b_mem_hold(&mut *mem)?;
         let use_cache = count > 2;
         let mut cache = [MemStrCache::default(); MEM_STR_CACHE_SIZE];

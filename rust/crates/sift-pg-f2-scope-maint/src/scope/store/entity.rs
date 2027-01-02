@@ -116,7 +116,7 @@ fn read_strides(p: &CScopeParts, gidx: u32) -> Result<(*mut CTimeStride, i32, i6
         let _mcxt = PgMcxtGuard::switch(p.scx.reset(p, c"sift scope strides")?);
         let (mut st, mut n) = (ptr::null_mut::<CTimeStride>(), 0);
         if time_col == sc.time_leaf + 1 {
-            n = sift_pg_w5a_part_read_tstride(p.relation(), slot_part_open(p, s), g, &mut st)?;
+            n = sift_pg_w5a_part_read_tstride(p.relation(), &mut *slot_part_open(p, s), g, &mut st)?;
         }
         if !st.is_null() {
             return Ok((st, n, sc.time_unit));

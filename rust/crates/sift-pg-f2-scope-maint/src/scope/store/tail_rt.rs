@@ -103,7 +103,7 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
             }
         }
         if !has_cow {
-            return sift_pg_derived_move_idle_tail(ix, prev, guard, sg, moved_out);
+            return sift_pg_derived_move_idle_tail(ix, prev, &mut *guard, sg, moved_out);
         }
         let hw = sift_pg_col_meta_high_water(ix.as_ptr().cast());
         let dm = prev.blocks.len().max(1) as u32;
@@ -294,7 +294,7 @@ unsafe fn relocate_tail_exec(
             to.resize(mx, CSiftExtent::default());
             nto = sift_pg_fsm_alloc_below(ix, wd, cut, &mut to[..mx])?;
             if nto > 0 {
-                sift_pg_uncommitted_track_extents(guard, to.as_ptr(), nto)?;
+                sift_pg_uncommitted_track_extents(&mut *guard, &to[..nto.max(0) as usize])?;
             }
         }
         let mut meta_ok = false;
@@ -373,7 +373,7 @@ unsafe fn relocate_tail_exec(
                 };
                 let mut ndesc: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut w = RWrArg { ix, secs: &secs, gen_id: ng, nr: rt.hdr().nrows as u32, nd: &mut ndesc };
-                sift_pg_tail_write_below_cut(ix, rw, cut, guard, rw_cb, &mut w)?;
+                sift_pg_tail_write_below_cut(ix, rw, cut, guard.as_ref(), rw_cb, &mut w)?;
                 (*guard.cast::<UncommittedGuard>()).track_part(&*(&raw const ndesc).cast(), 0)?;
                 r.link.derived_gen = ng;
                 let _ = sift_fsm_meta_move_set_wrap(Some(ix));

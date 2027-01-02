@@ -224,7 +224,7 @@ pub(crate) fn sift_f2s_dv_delta_sink(
                         sift_rs_f2b_dv_entry_alloc(&mut *(&raw mut built).cast(), total, retain_sel, decode_need)?;
                         let part = slot_part_open(p_ptr, s);
                         let (mut saved_rp, mut saved_mask) = (ptr::null_mut(), 0u8);
-                        sift_pg_w5a_part_set_read_page(part, true, &mut saved_rp, &mut saved_mask)?;
+                        sift_pg_w5a_part_set_read_page(&mut *part, true, &mut saved_rp, &mut saved_mask)?;
                         sift_rs_f2b_decode_dv_granules(
                             p_ptr,
                             s,
@@ -234,7 +234,7 @@ pub(crate) fn sift_f2s_dv_delta_sink(
                             total,
                             &mut built,
                         )?;
-                        sift_pg_w5a_part_set_read_page(part, false, &mut saved_rp, &mut saved_mask)?;
+                        sift_pg_w5a_part_set_read_page(&mut *part, false, &mut saved_rp, &mut saved_mask)?;
                     }
                     Ok(())
                 })();

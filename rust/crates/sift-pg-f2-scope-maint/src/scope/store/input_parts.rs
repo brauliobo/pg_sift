@@ -123,7 +123,7 @@ impl InputWriter<'_> {
         let file = get_or_open(&mut self.file, || {
             // SAFETY: the context that removes the files when it ends holds the input too.
             let file = SharedSpill::create_in(
-                unsafe { sift_pg_file_set_start(&raw mut (*input.as_ptr()).files, sift_pg_base::pg::context(memory)) }?,
+                unsafe { sift_pg_file_set_start(&mut (*input.as_ptr()).files, sift_pg_base::pg::context(memory)) }?,
                 INPUT_PARTS_FILE,
             )?;
             // SAFETY: the input is this writer's.

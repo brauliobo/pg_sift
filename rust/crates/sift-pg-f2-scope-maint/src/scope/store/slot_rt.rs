@@ -260,7 +260,8 @@ fn read_headers(p: &CScopeParts, s: &CScopeSlot, g: u32, hdrlen: u32) {
                 );
             };
             let hdrs = sift_pg_w5a_batch_alloc(p, sift_pg_base::pg::context(cx), (n as usize) * (hdrlen as usize))?;
-            sift_pg_w5a_part_read_ranges(p.relation(), s.part.get(), ranges.as_ptr(), n as i32, hdrs)?;
+            let hdrs_s = sift_pg_base::guard::opt_slice_mut(hdrs.cast::<u8>(), (n as usize) * (hdrlen as usize));
+            sift_pg_w5a_part_read_ranges(p.relation(), &mut *s.part.get(), &ranges[..n as usize], hdrs_s)?;
             #[cfg(feature = "testing")]
             {
                 let pid = sift_pg_base::pg::externs::MyProcPid;
@@ -375,7 +376,8 @@ pub(crate) unsafe fn sift_f2s_project(
                     planned.iter().map(|r| CByteRange { off: r.off, len: r.len, dst_off: r.dst_off as u32 }).collect();
                 let cur_cx = super::pg_leaf::sift_host_current_mcxt();
                 let buf = sift_pg_w5a_batch_alloc(p_ptr, sift_pg_base::pg::context(cur_cx), bytes)?;
-                sift_pg_w5a_part_read_ranges(p.relation(), s.part.get(), ranges.as_ptr(), ranges.len() as i32, buf)?;
+                let buf_s = sift_pg_base::guard::opt_slice_mut(buf.cast::<u8>(), bytes);
+                sift_pg_w5a_part_read_ranges(p.relation(), &mut *s.part.get(), &ranges, buf_s)?;
                 for r in planned {
                     #[cfg(feature = "testing")]
                     super::pg_leaf::span(&format!(

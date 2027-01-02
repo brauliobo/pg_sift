@@ -287,10 +287,9 @@ pub(crate) fn sift_f2b_hook_tid_resolve(
         }
         let st = sift_pg_tid_hash_find_batch(
             p.relation(),
-            part,
+            &*part,
             s.d.nrows,
-            miss.as_ptr(),
-            nmiss,
+            &miss[..nmiss as usize],
             hits_tid_out,
             hits_gran_out,
             nhits_out,

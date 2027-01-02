@@ -47,7 +47,7 @@ fn slot_preagg(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const CPreaggPart {
             let mcxt = p_ptr.cx;
             crate::pg_result(rel, || {
                 let _context = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-                sift_pg_preagg_part_open(sift_pg_base::pg::held(rel), part, &mut pp)
+                sift_pg_preagg_part_open(sift_pg_base::pg::held(rel), &mut *part, &mut pp)
             });
             s.preagg.set(pp.cast());
             s.preagg_read.set(true);
@@ -76,15 +76,7 @@ fn nonnull_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, out: &mut [u16]) ->
         crate::pg_result(p_ptr.relation().as_ptr(), || -> Result<(), sift_host::SiftError> {
             let xcx = p_ptr.xcx.get(p_ptr, c"sift scope exclusion")?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(xcx);
-            let rs = sift_pg_w5a_part_read_nonnull_rows(
-                p_ptr.relation(),
-                s.part.get(),
-                gd,
-                phys,
-                out.as_mut_ptr(),
-                out.len() as u32,
-                &mut n,
-            );
+            let rs = sift_pg_w5a_part_read_nonnull_rows(p_ptr.relation(), &mut *s.part.get(), &*gd, phys, out, &mut n);
             drop(_mcxt);
             sift_pg_base::pg::mcxt::pg_mcxt_reset((xcx).cast());
             rs
@@ -226,16 +218,16 @@ pub(crate) fn sift_f2s_preagg_single_day(
         }
         let (mut row_count, mut ok) = (0u64, false);
         crate::pg_result(p.relation().as_ptr(), || {
+            let leaves_s = sift_pg_base::guard::opt_slice_mut(all.leaf, usize::from(sc.shape.nmeas));
             sift_pg_w5a_pag_single_day_check(
                 p.relation(),
-                pp_ptr,
+                &*pp_ptr,
                 cube,
                 g,
-                m_idx.as_ptr(),
-                sc.shape.nmeas as i32,
+                &m_idx[..usize::from(sc.shape.nmeas)],
                 &sc.shape,
                 &mut row_count,
-                all.leaf,
+                leaves_s,
                 &mut ok,
             )
         });

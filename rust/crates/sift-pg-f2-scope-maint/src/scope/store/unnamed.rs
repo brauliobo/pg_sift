@@ -310,7 +310,7 @@ use crate::scope::store::dj_rt::{
 };
 pub(crate) unsafe fn sift_f2s_par_bg_workers(storage: *const c_void, heap: &sift_abi::HostRel) -> i32 {
     let mut env = CParBgPolicyEnv::default();
-    unsafe { sift_f2b_hook_par_bg_env(storage, heap, &mut env) };
+    unsafe { sift_f2b_hook_par_bg_env(storage.as_ref(), heap, &mut env) };
     if env.blocked || (!env.standalone && env.paced) {
         return 0;
     }
@@ -329,7 +329,7 @@ pub(crate) unsafe fn sift_f2s_par_bg_workers(storage: *const c_void, heap: &sift
 pub(crate) unsafe fn sift_f2s_par_defer_ok(storage: *const c_void, heap: &sift_abi::HostRel, nmap_meas: i32) -> bool {
     unsafe {
         let mut env = CParBgPolicyEnv::default();
-        sift_f2b_hook_par_bg_env(storage, heap, &mut env);
+        sift_f2b_hook_par_bg_env(storage.as_ref(), heap, &mut env);
         if env.standalone {
             return sift_f2s_par_bg_workers(storage, heap) > 0;
         }

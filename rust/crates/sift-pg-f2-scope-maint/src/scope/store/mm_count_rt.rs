@@ -31,7 +31,7 @@ pub(crate) fn sift_f2b_hook_mm_count(
         let st = p.f2_store();
         let part_ptr = s.open_part(p)?.as_ptr();
         let mut pp_ptr = ptr::null();
-        sift_pg_preagg_part_open(p.relation(), part_ptr, &mut pp_ptr)?;
+        sift_pg_preagg_part_open(p.relation(), &mut *part_ptr, &mut pp_ptr)?;
         let cols = (*st.schema).cols;
         let cols_s = sift_pg_base::guard::opt_slice(cols, (st.ncols) as usize);
         for v in 0..st.ncols {
@@ -123,7 +123,7 @@ pub(crate) fn sift_f2b_hook_mm_count(
                     for_each_map_granule(s, &mut *part_ptr, ppp, k, c"sift map count granule".as_ptr(), |g, want| {
                         let mut gd = CSiftGranuleDesc::default();
                         let mut gv: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-                        sift_pg_granule_read_open(p.relation(), part_ptr, g, want.as_ptr(), &mut gd, &mut gv)?;
+                        sift_pg_granule_read_open(p.relation(), &mut *part_ptr, g, want, &mut gd, &mut gv)?;
                         let nr = usize::from(gd.nrows);
                         let mut ln = vec![0i64; nr.max(1)];
                         let mut lnl = vec![false; nr.max(1)];
@@ -347,7 +347,8 @@ pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
     unsafe {
         let mut gd = CSiftGranuleDesc::default();
         let mut gv: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_granule_read_open(rel, pt, g, w, &mut gd, &mut gv)?;
+        let want = opt_slice(w, pt.hdr().ncols as usize);
+        sift_pg_granule_read_open(rel, pt, g, want, &mut gd, &mut gv)?;
         let nr = usize::from(gd.nrows);
         let mut l = vec![0i64; nr.max(1)];
         let mut nl = vec![false; nr.max(1)];

@@ -296,7 +296,7 @@ pub(super) fn test_scope_refresh_do(relid: u32, force: bool) -> i32 {
         } else {
             crate::scope::store::refresh::main_rt::sift_f2_scope_refresh(&*rel.cast::<sift_abi::HostRel>())
         };
-        sift_pg_w4_rel_close_nolock(rel.cast());
+        sift_pg_w4_rel_close_nolock(&*rel.cast());
         n
     }
 }
@@ -433,7 +433,7 @@ pub extern "C" fn sift_rs_f2b_test_sql(fcinfo: Option<&sift_abi::HostCallInfo>, 
                 let rel = test_open_scoped_rel(&*fcinfo);
                 let ord = arg_int32(fcinfo, 1);
                 let cur = crate::scope::store::cur_rt::sift_f2_scope_current(rel.cast(), ord);
-                sift_pg_w4_index_close_nolock(rel.cast());
+                sift_pg_w4_index_close_nolock(&*rel.cast());
                 usize::from(cur)
             }
             20 => {
@@ -473,8 +473,8 @@ pub extern "C" fn sift_rs_f2b_test_sql(fcinfo: Option<&sift_abi::HostCallInfo>, 
                 {
                     (*SIFT_F2_SCOPE_REFRESHES.as_ptr()).par_workers = 0;
                     crate::scope::store::build_rt::sift_f2_scope_build(heap.cast(), rel.cast(), 0);
-                    sift_pg_w4_table_close_nolock(heap.cast());
-                    sift_pg_w4_index_close_nolock(rel.cast());
+                    sift_pg_w4_table_close_nolock(&*heap.cast());
+                    sift_pg_w4_index_close_nolock(&*rel.cast());
                     (*SIFT_F2_SCOPE_REFRESHES.as_ptr()).par_workers as u32 as usize
                 }
             }
@@ -489,7 +489,7 @@ pub extern "C" fn sift_rs_f2b_test_sql(fcinfo: Option<&sift_abi::HostCallInfo>, 
                 {
                     sift_rs_f2b_test_digest(sc.meta(), hex.as_mut_ptr());
                     crate::pg_result(rel.cast(), || sc.close());
-                    sift_pg_w4_index_close_nolock(rel.cast());
+                    sift_pg_w4_index_close_nolock(&*rel.cast());
                     text_datum(hex.as_ptr().cast())
                 }
             }

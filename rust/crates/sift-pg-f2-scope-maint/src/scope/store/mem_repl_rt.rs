@@ -152,10 +152,18 @@ fn replace_rows_inner(
             xmin,
         ) {
             let gdir = super::slot_meta_rt::sift_f2s_slot_gdir(p_ptr, s);
-            super::slot_abi::sift_pg_w5a_part_read_vers(p.base_relation(), s.part.get(), gdir, g, &mut vers)?;
+            super::slot_abi::sift_pg_w5a_part_read_vers(
+                p.base_relation(),
+                &mut *s.part.get(),
+                gdir.as_ref(),
+                g,
+                &mut vers,
+            )?;
         }
         Phase::ReplaceRows.visit();
-        let rb = sift_pg_replace_patch_rb(p_ptr, s, changed.map(), want.as_ptr(), rows.as_ptr(), n, rec, &gd)?;
+        let rec_bytes = sift_pg_base::guard::opt_slice(rec.cast::<u8>(), gd.data_len as usize);
+        let rb =
+            sift_pg_replace_patch_rb(p_ptr, s, Some(changed.map()), &want, Some(&rows[..n as usize]), rec_bytes, &gd)?;
         if !crate::scope::store::over::delta_rt::sift_f2s_rows_exact(p_ptr, &*rb) {
             record_replace_fallback(c"delta_unsupported_patch", c"patched columns cannot be decoded exactly");
             return Ok(false);

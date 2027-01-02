@@ -80,8 +80,8 @@ pub(super) fn test_scope_totals(fcinfo: &HostCallInfo) -> usize {
         {
             sift_scope_meta_close(&mut meta);
             let _ = crate::scope::store::pg::reads::sift_f2s_pg_horizon_vacuum_read_end(base.cast());
-            sift_pg_w4_index_close_nolock(summary);
-            sift_pg_w4_index_close_nolock(base.cast());
+            sift_pg_w4_index_close_nolock(&*summary);
+            sift_pg_w4_index_close_nolock(&*base.cast());
         }
         0
     }
@@ -227,11 +227,11 @@ pub(super) fn test_scope_storage(fcinfo: &HostCallInfo) -> usize {
             crate::f2::cube::api_io::sift_spm_free(pairs);
             let _ = crate::scope::store::pg::reads::sift_f2s_pg_horizon_vacuum_read_end(base);
             if fact != base.cast() {
-                sift_pg_w4_table_close_nolock(fact.cast());
+                sift_pg_w4_table_close_nolock(&*fact.cast());
             }
-            sift_pg_w4_index_close_nolock(filter);
-            sift_pg_w4_index_close_nolock(dest);
-            sift_pg_w4_rel_close_nolock(base.cast());
+            sift_pg_w4_index_close_nolock(&*filter);
+            sift_pg_w4_index_close_nolock(&*dest);
+            sift_pg_w4_rel_close_nolock(&*base.cast());
         }
         if !ok {
             let msg = if err_msg.is_null() { c"scope storage test failed".as_ptr() } else { err_msg };
@@ -294,7 +294,7 @@ pub(super) fn test_scope_keys(fcinfo: &HostCallInfo) -> usize {
         }
         {
             crate::pg_result(rel.cast(), || sc.close());
-            sift_pg_w4_index_close_nolock(rel.cast());
+            sift_pg_w4_index_close_nolock(&*rel.cast());
         }
         0
     }
@@ -348,7 +348,7 @@ pub(super) fn test_scope_latest(fcinfo: &HostCallInfo) -> usize {
             }
             let arr = array_datum(times_ptr.cast(), i64::from(got), u64::from(INT8OID));
             crate::pg_result(rel.cast(), || sc.close());
-            sift_pg_w4_index_close_nolock(rel.cast());
+            sift_pg_w4_index_close_nolock(&*rel.cast());
             arr
         }
     }
@@ -365,7 +365,7 @@ pub(super) fn test_scope_info(fcinfo: &HostCallInfo) -> usize {
             sift_rs_f2b_test_info_fmt(&sc, &mut buf);
             let t = text_with_length(buf.data.cast(), i64::from(buf.len));
             crate::pg_result(rel.cast(), || sc.close());
-            sift_pg_w4_index_close_nolock(rel.cast());
+            sift_pg_w4_index_close_nolock(&*rel.cast());
             t
         }
     }
@@ -385,7 +385,7 @@ pub(super) fn test_scope_map_keys(fcinfo: &HostCallInfo) -> usize {
         }
         {
             crate::pg_result(rel.cast(), || sc.close());
-            sift_pg_w4_index_close_nolock(rel.cast());
+            sift_pg_w4_index_close_nolock(&*rel.cast());
             array_datum(keys.as_ptr().cast(), n as i64, u64::from(TEXTOID))
         }
     }
