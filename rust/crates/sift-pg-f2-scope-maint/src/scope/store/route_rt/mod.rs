@@ -354,7 +354,7 @@ pub(crate) fn sift_f2s_read_mask(
         sift_pg_w5b_xs_mask((*mask).kept);
     }
 }
-pub(super) unsafe fn named_parts_open<'r>(
+pub(super) fn named_parts_open<'r>(
     rel: &'r HostRel,
     store: &mut CF2Store,
     plan: &CPlanSnapshot,
@@ -409,7 +409,7 @@ unsafe fn with_slot_pck2_cache(
         }
     }
 }
-pub(super) unsafe fn with_scope_meta(
+pub(super) fn with_scope_meta(
     storage_ptr: &CSiftScopeStorage,
     ord: i32,
     snap: *mut sift_abi::HostSnap,

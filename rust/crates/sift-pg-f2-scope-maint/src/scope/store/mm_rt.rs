@@ -179,10 +179,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_match(c_ptr: &CScopeCfgFull, ms_list: *con
     unsafe { map_slots_match(c, base_measures_of(c), ms_list) }
 }
 pub(crate) use crate::scope::store::cfg::structs::sift_pg_mm_sort_put_rec as sift_f2b_hook_mm_sort_put;
-pub(crate) unsafe fn sift_f2b_hook_mm_sort(
-    c_ptr: &CScopeCfgFull,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_f2b_hook_mm_sort(c_ptr: &CScopeCfgFull, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let kb = (crate::scope::store::build_rt::sift_f2s_build_mem(c_ptr) / 8 / 1024) as i32;
         sift_pg_mm_sort_begin(kb, out)

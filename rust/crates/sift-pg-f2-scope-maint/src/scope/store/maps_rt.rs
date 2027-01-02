@@ -469,7 +469,7 @@ pub(crate) fn members_cubes_try_em_or_route(
         Ok(has_ws)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_time(
+pub(crate) fn sift_f2b_hook_span_rows_decode_time(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     g: u32,

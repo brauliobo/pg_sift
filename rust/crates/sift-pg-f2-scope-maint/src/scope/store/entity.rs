@@ -81,7 +81,7 @@ impl GranuleSearch<'_> {
             }
         };
         // SAFETY: the parts are those of an open scope, whose pairs live as long as it.
-        let pairs = unsafe { parts_pairs(self.parts) };
+        let pairs = { parts_pairs(self.parts) };
         let owns = &mut |member| {
             let mut owns = false;
             // SAFETY: as above.
@@ -107,7 +107,7 @@ fn stride_rows(p: &CScopeParts, s: &CScopeSlot, g: u32) -> Result<SiftScopeRowsF
     }
 }
 /// The time strides of a granule, and the unit their times are still in; the next read frees them.
-unsafe fn read_strides(p: &CScopeParts, gidx: u32) -> Result<(*mut CTimeStride, i32, i64), SiftError> {
+fn read_strides(p: &CScopeParts, gidx: u32) -> Result<(*mut CTimeStride, i32, i64), SiftError> {
     // SAFETY: the parts are those of an open scope.
     unsafe {
         let sc = p.cfg();
@@ -163,11 +163,7 @@ fn read_dead_rows(p: &CScopeParts, gidx: u32) -> Result<SiftScopeRowsFullC, Sift
         Ok(**entry)
     }
 }
-unsafe fn read_granule(
-    p: &CScopeParts,
-    gidx: u32,
-    asked: RowsAsked,
-) -> Result<(SiftScopeRowsFullC, *const u8), SiftError> {
+fn read_granule(p: &CScopeParts, gidx: u32, asked: RowsAsked) -> Result<(SiftScopeRowsFullC, *const u8), SiftError> {
     let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
     (rows.want_filter, rows.has_need) = (asked.filter, asked.need.is_some());
     rows.need = asked.need.unwrap_or(rows.need);
@@ -287,7 +283,7 @@ impl<'a> ScopeEntity<'a> {
     /// The rows of a granule, and a flag per row that is set for the dead ones, or null when none is.
     /// The next read of a granule frees both.
     pub fn granule_rows(self, gidx: u32, asked: RowsAsked) -> Result<(SiftScopeRowsFullC, *const u8), SiftError> {
-        self.read(|p| unsafe { read_granule(p, gidx, asked) })
+        self.read(|p| read_granule(p, gidx, asked))
     }
     /// The cube of all the rows of a granule in `month`; none when it has no such rows.
     pub fn granule_cube(self, gidx: u32, month: i32) -> Result<Option<SiftScopeCubeAccC>, SiftError> {
@@ -343,7 +339,7 @@ impl<'a> ScopeEntity<'a> {
     }
     /// The time strides of a granule.
     pub fn strides(self, gidx: u32) -> Result<Vec<CTimeStride>, SiftError> {
-        let (strides, n, unit) = self.read(|p| unsafe { read_strides(p, gidx) })?;
+        let (strides, n, unit) = self.read(|p| read_strides(p, gidx))?;
         // SAFETY: the read gives `n` strides, which live until the next one.
         let strides = unsafe { opt_slice(strides, n.max(0) as usize) };
         let scaled = |s: &CTimeStride| CTimeStride {

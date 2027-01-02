@@ -695,7 +695,7 @@ unsafe fn open_test_relation(
     }
 }
 #[inline]
-pub(super) unsafe fn open_rel_by_oid(oid: u32) -> *mut sift_abi::HostRel {
+pub(super) fn open_rel_by_oid(oid: u32) -> *mut sift_abi::HostRel {
     unsafe {
         let mut rel = core::ptr::null_mut();
 

@@ -443,7 +443,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5b_scope_stamp_key_of(rel: *mut HostRel, ord: i32) -> bool => reads::sift_f2s_pg_scope_stamp_key_of(i64::from(ord), rel.cast()) != 0;
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_scope_spec_at(rel: &HostRel, ord: i32) -> *const CScopeKeyDecl {
+pub(crate) fn sift_pg_scope_spec_at(rel: &HostRel, ord: i32) -> *const CScopeKeyDecl {
     unsafe {
         let mut a_p1 = core::ptr::null_mut();
 

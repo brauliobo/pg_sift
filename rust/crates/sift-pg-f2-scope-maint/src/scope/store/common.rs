@@ -53,7 +53,7 @@ pub unsafe fn host_pfree<T>(p: *mut T) {
 }
 pub(crate) fn create_temp_allocset(name: &core::ffi::CStr) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftError> {
     let parent = super::pg_leaf::sift_host_current_mcxt();
-    Ok((unsafe { mcxt_create_child(name, false) }?, parent))
+    Ok(({ mcxt_create_child(name, false) }?, parent))
 }
 pub use crate::shared::CScopeChunkExtent;
 pub use crate::shared::CSiftByteRange;
@@ -62,10 +62,7 @@ pub(crate) unsafe fn host_alloc_cur(bytes: usize, zero: bool, err: *mut SiftErrB
     unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 0, zero, err) }
 }
 #[inline]
-pub(crate) unsafe fn mcxt_create_child(
-    name: &core::ffi::CStr,
-    exact: bool,
-) -> Result<*mut HostMemCtx, sift_host::SiftError> {
+pub(crate) fn mcxt_create_child(name: &core::ffi::CStr, exact: bool) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     let parent = super::pg_leaf::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
     crate::call_host_ptr(|err| unsafe {
@@ -80,7 +77,7 @@ pub(crate) unsafe fn mcxt_create_child(
     Ok(cx)
 }
 #[inline]
-pub(crate) unsafe fn mcxt_create_switch(
+pub(crate) fn mcxt_create_switch(
     rel: Option<&HostRel>,
     name: &core::ffi::CStr,
     exact: bool,

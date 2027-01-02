@@ -69,7 +69,7 @@ struct CFlipCtx {
     nsp: i32,
     cur: i32,
 }
-unsafe fn validate_compat(
+fn validate_compat(
     store: &CF2Store,
     cfg: &mut CScopeCfgFull,
     old: &SiftScopeMetaC,

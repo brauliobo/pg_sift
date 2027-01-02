@@ -6,7 +6,7 @@ use crate::shared::CColPred;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
-pub(crate) unsafe fn sift_pg_mc_gran_spans(
+pub(crate) fn sift_pg_mc_gran_spans(
     rel: &HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     f: *const c_void,
@@ -26,7 +26,7 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     }?;
     Ok(nspans)
 }
-pub(crate) unsafe fn sift_pg_mc_skip_open(
+pub(crate) fn sift_pg_mc_skip_open(
     rel: &HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     def: *const c_void,

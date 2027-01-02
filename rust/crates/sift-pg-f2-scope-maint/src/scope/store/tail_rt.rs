@@ -197,7 +197,7 @@ unsafe fn relocate_tail_in_cx(
 
 use self::sift_pg_fsm_meta_move_set as sift_fsm_meta_move_set_wrap;
 
-unsafe fn relocate_tail_exec(
+fn relocate_tail_exec(
     ix: &sift_abi::HostRel,
     prev: &SiftDerivedLedger,
     nx: &mut SiftDerivedLedger,

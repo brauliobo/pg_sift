@@ -11,7 +11,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftExtent;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
+pub(crate) fn sift_pg_w4_preagg_candidates(
     heap: Option<&HostRel>,
     oids_out: &mut *mut u32,
     n_out: &mut i32,

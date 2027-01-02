@@ -16,7 +16,7 @@ use crate::scope::store::pg::test_sql::*;
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
-unsafe fn emit_cube_row<const N: usize>(
+fn emit_cube_row<const N: usize>(
     rel: Option<&HostRel>,
     rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
     values: &[usize; N],

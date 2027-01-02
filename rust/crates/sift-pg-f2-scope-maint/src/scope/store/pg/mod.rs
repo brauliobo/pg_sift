@@ -66,7 +66,7 @@ pub(crate) fn call_host_out<T>(
     Ok(val)
 }
 #[inline]
-pub(crate) unsafe fn pg_alloc_raw<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
+pub(crate) fn pg_alloc_raw<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
     let bytes = n.max(1) * core::mem::size_of::<T>();
     let mut out = ptr::null_mut();
     sift_pg_base::guard::call_host(|err| unsafe {
@@ -76,7 +76,7 @@ pub(crate) unsafe fn pg_alloc_raw<T>(n: usize, zero: bool) -> Result<*mut T, sif
     Ok(out)
 }
 #[inline]
-pub(crate) unsafe fn pg_alloc_copy<T: Copy>(src: &[T]) -> Result<*mut T, sift_host::SiftError> {
+pub(crate) fn pg_alloc_copy<T: Copy>(src: &[T]) -> Result<*mut T, sift_host::SiftError> {
     unsafe {
         let out = pg_alloc_raw::<T>(src.len(), false)?;
         sift_pg_base::guard::write_slice(out, src.as_ref());
@@ -91,8 +91,8 @@ pub(crate) unsafe fn pg_alloc_pair_copy<A: Copy, B: Copy>(
     b_out: *mut *mut B,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let pa = unsafe { pg_alloc_copy(a)? };
-    let pb = match unsafe { pg_alloc_copy(b) } {
+    let pa = { pg_alloc_copy(a)? };
+    let pb = match { pg_alloc_copy(b) } {
         Ok(p) => p,
         Err(e) => {
             unsafe { crate::c::sift_host_free(pa) };

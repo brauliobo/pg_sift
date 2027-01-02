@@ -176,7 +176,7 @@ pub(crate) use sift_scope_am_owner as sift_pg_scope_am_owner;
 pub(crate) use sift_scope_build_reports_granule as sift_pg_scan_build_reports;
 pub(crate) use sift_source_begin as sift_pg_source_begin;
 #[inline]
-pub(crate) unsafe fn sift_scope_am_owner(st: &CSiftScopeStorage) -> *mut c_void {
+pub(crate) fn sift_scope_am_owner(st: &CSiftScopeStorage) -> *mut c_void {
     unsafe { crate::f2::scope::common::sift_scope_am_owner(core::ptr::from_ref(st).cast()).cast() }
 }
 pub(crate) use crate::f2::preagg::derived_maint_api::tail::{

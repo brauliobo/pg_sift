@@ -30,7 +30,7 @@ pub(crate) fn storage_ref(
     base: Option<&crate::shared::CPlanSnapshot>,
     ord: i32,
 ) -> Result<Option<CSiftManifestScopeRef>, sift_host::SiftError> {
-    if unsafe { sift_pg_scope_am_owner(st) } != st.base.cast() {
+    if { sift_pg_scope_am_owner(st) } != st.base.cast() {
         let reference = unsafe { super::am_rt::summary_reference(&*st.base, &*st.summaries)? };
         return Ok(reference.filter(|r| st.summary_gen == 0 || r.meta_gen == st.summary_gen));
     }

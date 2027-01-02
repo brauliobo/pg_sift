@@ -266,7 +266,7 @@ pub(crate) fn sift_f2b_hook_scube_copy_in_cx(cube: &SiftScopeCubeAccC) -> Result
     Ok(CacheCopy { cx, value: NonNull::new(copy) })
 }
 /* ---- 2. tid_memo & gone_parts_key ---- */
-pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
+pub(crate) fn sift_f2b_hook_tid_resolve(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     miss: &[u64],

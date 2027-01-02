@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
         for g in s.phys_first..(s.phys_first + s.ng) {
             Phase::FreshRows.visit();
             let mut dg_ptr = ptr::null();
-            unsafe { sift_pg_slot_dv_gran(p_ptr, s, g, &mut dg_ptr) }?;
+            { sift_pg_slot_dv_gran(p_ptr, s, g, &mut dg_ptr) }?;
             if dg_ptr.is_null() {
                 continue;
             }

@@ -380,7 +380,7 @@ impl PairJournal<'_> {
     }
 }
 pub(crate) use super::super::open::schema_matches_store as sift_f2s_schema_matches;
-pub unsafe fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
+pub fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
     let snap = unsafe { crate::pg_result_val(None, || Ok(RegisteredSnap::fresh()?)) };
     snap.map_or(ptr::null_mut(), RegisteredSnap::into_raw)
 }

@@ -227,7 +227,7 @@ pub(crate) fn sift_f2b_hook_delta_slice_cube(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_months_live(
+pub(crate) fn sift_f2b_hook_delta_months_live(
     sc: &ScopeHandle,
     key: i64,
     nch: &mut u32,
@@ -485,7 +485,7 @@ pub(crate) fn sift_f2b_hook_delta_em_day_presence(
     }
 }
 /* ---- 4. added_rows pure-Rust hooks ---- */
-pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
+pub(crate) fn sift_f2b_hook_added_keyset_member_pm(
     p_ptr: &crate::scope::store::structs::CScopeParts,
     mr_ptr: &super::types::CManifestRead,
     nm: &mut u32,

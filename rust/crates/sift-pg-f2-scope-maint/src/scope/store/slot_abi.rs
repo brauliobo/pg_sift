@@ -95,7 +95,7 @@ impl CScopeSlot {
         }
     }
 }
-pub(crate) unsafe fn slot_part_open(p: &CScopeParts, s: &CScopeSlot) -> *mut sift_pg_col::host::types::CSiftPart {
+pub(crate) fn slot_part_open(p: &CScopeParts, s: &CScopeSlot) -> *mut sift_pg_col::host::types::CSiftPart {
     unsafe { crate::pg_result_val(p.base_relation(), || s.open_part(p)).as_ptr() }
 }
 

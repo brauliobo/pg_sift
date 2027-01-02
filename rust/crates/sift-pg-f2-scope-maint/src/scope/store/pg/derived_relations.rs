@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_pg_source_next(
     Ok(has)
 }
 /* ---- Catalog / Open / Snapshot / Plan / Maint / Granule / Keystore / Par Leaves ---- */
-pub(crate) unsafe fn sift_pg_w6a_lock_heap_nowait(
+pub(crate) fn sift_pg_w6a_lock_heap_nowait(
     index: &HostRel,
     heap_oid_out: &mut u32,
     heap_out: &mut *mut HostRel,
@@ -126,10 +126,7 @@ pub(crate) unsafe fn sift_pg_w6a_lock_heap_nowait(
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_index_open_share(
-    oid: u32,
-    out: &mut *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_pg_w6b_index_open_share(oid: u32, out: &mut *mut HostRel) -> Result<(), sift_host::SiftError> {
     *out = call_host_out(ptr::null_mut(), |p, err| unsafe { storage::sift_f2s_pg_index_open(u64::from(oid), p, err) })?
         .cast();
     Ok(())
@@ -194,10 +191,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_list_append_ptr(list: *mut *mut sift_abi::PgList, ptr: *mut u8) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_lappend(list.cast(), ptr.cast(), err) });
 }
 /* ---- Plan / Store / Readiness / Maint / Granule / DV / L0 / KeyStore / Par ---- */
-pub(crate) unsafe fn sift_pg_plan_cache_get<T>(
-    rel: Option<&HostRel>,
-    out: &mut *const T,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_pg_plan_cache_get<T>(rel: Option<&HostRel>, out: &mut *const T) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = ptr::null();
         let cur_p0 = sift_pg_base::pg::mcxt::mcxt_current();
@@ -208,7 +202,7 @@ pub(crate) unsafe fn sift_pg_plan_cache_get<T>(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5b_plan_get(
+pub(crate) fn sift_pg_w5b_plan_get(
     rel: &HostRel,
     cx: &sift_abi::HostMemCtx,
     hydrated: bool,
@@ -301,7 +295,7 @@ pub(crate) unsafe fn sift_pg_w4_plan_map_put(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_f2_store_open(
+pub(crate) fn sift_pg_f2_store_open(
     rel: Option<&HostRel>,
     out: &mut *mut sift_pg_table::types::CSiftF2Store,
 ) -> Result<(), sift_host::SiftError> {

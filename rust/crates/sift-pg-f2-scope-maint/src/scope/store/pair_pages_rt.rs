@@ -160,9 +160,7 @@ impl<B: PairBlock> PCol<B> {
         self.tag.fill(u64::MAX);
     }
 }
-unsafe fn alloc_ppages_in_cx(
-    name: &'static core::ffi::CStr,
-) -> Result<(*mut c_void, *mut PPages), sift_host::SiftError> {
+fn alloc_ppages_in_cx(name: &'static core::ffi::CStr) -> Result<(*mut c_void, *mut PPages), sift_host::SiftError> {
     unsafe {
         let cx = super::common::mcxt_create_child(name, false)?;
         let mut eb = SiftErrBuf::default();

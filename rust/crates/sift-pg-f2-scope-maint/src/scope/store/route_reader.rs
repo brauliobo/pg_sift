@@ -50,7 +50,7 @@ unsafe fn read_sec(
         )
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
+pub(crate) fn sift_rs_f2b_route_reader_open(
     rel: &HostRel,
     part: &CSiftPart,
     sec: &CSiftSecDirEntry,

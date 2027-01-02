@@ -341,7 +341,7 @@ pub(crate) fn sift_scope_am_delta_only(
         return false;
     };
     if ledger.header.derived_state != SIFT_DERIVED_READY
-        || !unsafe { sift_pg_w6a_derived_record(ledger_ptr, SIFT_SCOPE_STAGING_SRC_GEN) }.is_null()
+        || !{ sift_pg_w6a_derived_record(ledger_ptr, SIFT_SCOPE_STAGING_SRC_GEN) }.is_null()
         || !{ sift_f2s_delta_only(base, index, None, plan) }
     {
         return false;
@@ -459,7 +459,7 @@ pub(super) fn deltas_unread(
     } else {
         1
     };
-    let (mut meta, plan) = unsafe { open_summary_plan(base, index, root) };
+    let (mut meta, plan) = { open_summary_plan(base, index, root) };
     unsafe {
         let mut unread = false;
         crate::pg_try_fn(base.as_ptr().cast(), || {
@@ -486,7 +486,7 @@ pub(super) fn scope_pairs_refresh_needed(
     let Some(root) = prev.records.first() else {
         return true;
     };
-    if !unsafe { sift_pg_w6a_derived_record(previous, SIFT_SCOPE_STAGING_SRC_GEN) }.is_null() {
+    if !{ sift_pg_w6a_derived_record(previous, SIFT_SCOPE_STAGING_SRC_GEN) }.is_null() {
         return true;
     }
     let Some(snap) = (unsafe { crate::pg_result_val(Some(index), || Ok(RegisteredSnap::fresh()?)) }) else {
@@ -536,7 +536,7 @@ pub extern "C" fn sift_rs_f2b_am_refresh_needed(
     let root = prev.records.first();
     root.is_some_and(|root| unsafe { sift_scope_cow_needs_repack(index, &root.part) })
 }
-pub(super) unsafe fn open_summary_plan(
+pub(super) fn open_summary_plan(
     base: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
     root: &SiftDerivedRecord,

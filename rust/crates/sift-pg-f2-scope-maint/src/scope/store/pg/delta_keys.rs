@@ -31,10 +31,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_rowbuf_new(store: *const CF2Store, out: &mut *mut CRowBuf) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_rowbuf_new((&raw const (*store).spec)) });
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_keystore_open_refresh(
-    oid: u32,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_pg_keystore_open_refresh(oid: u32, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
     {
         sift_pg_base::guard::call_host(|err| {
             let mut a_p0 = core::ptr::null_mut();
@@ -267,7 +264,7 @@ pub(crate) unsafe fn sift_pg_par_barrier_step(
     })
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_par_enter(out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_pg_w6b_par_enter(out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::guard::call_host(|err| {
             let mut a_p0 = core::ptr::null_mut();

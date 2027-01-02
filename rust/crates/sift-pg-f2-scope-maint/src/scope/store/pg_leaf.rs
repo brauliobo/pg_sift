@@ -24,10 +24,7 @@ use sift_abi::ffi::{CRelFileLocator, CSiftSecDirEntry};
 use sift_pg_base::pg::RelFields as _;
 use std::ffi::CString;
 #[inline]
-pub(crate) unsafe fn sift_pg_part_section(
-    part: &sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-) -> *const CSiftSecDirEntry {
+pub(crate) fn sift_pg_part_section(part: &sift_pg_col::host::types::CSiftPart, tag: u16) -> *const CSiftSecDirEntry {
     unsafe { crate::host::sift_part_section(part, tag).cast() }
 }
 #[inline]

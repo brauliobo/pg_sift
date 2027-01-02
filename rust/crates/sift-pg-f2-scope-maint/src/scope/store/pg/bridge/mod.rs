@@ -15,7 +15,7 @@ use sift_abi::HostRel;
 use sift_abi::ffi::CSiftGranuleDesc;
 /* ---- Slot / Decode / Storage-Cfg / Object / View / Dims Bridges ---- */
 #[inline]
-pub(crate) unsafe fn sift_pg_slot_dv_gran(
+pub(crate) fn sift_pg_slot_dv_gran(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
     g: u32,
@@ -170,7 +170,7 @@ pub(crate) fn sift_pg_over_slot_dv(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         let mut dummy = ptr::null();
         sift_pg_slot_dv_gran(p, s, 0, &mut dummy)
     }
@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_pg_over_live_cube_store(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_over_rowset_new_room(
+pub(crate) fn sift_pg_over_rowset_new_room(
     p: &crate::scope::store::structs::CScopeParts,
     total: u32,
 ) -> Result<*mut c_void, sift_host::SiftError> {

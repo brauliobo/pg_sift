@@ -86,7 +86,7 @@ pub(crate) fn sift_rs_f2b_mem_hold(m: &mut CSiftF2Mem) -> Result<(), SiftError> 
     m.holds = prev + 1;
     if prev == 0 {
         let mut store = ptr::null_mut();
-        if let Err(e) = unsafe { sift_f2b_hook_mem_hold_open(m.store_oid, &mut store) } {
+        if let Err(e) = { sift_f2b_hook_mem_hold_open(m.store_oid, &mut store) } {
             m.holds = 0;
             return Err(e);
         }

@@ -65,7 +65,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_mcxt_alloc_huge(bytes: usize, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_w6b_alloc_huge(bytes, false, out);
     pub(crate) sift_pg_w6b_repalloc_huge(p: *mut c_void, sz: usize, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_repalloc_huge(p, sz as u64, out, err) });
 }
-pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
+pub(crate) fn sift_pg_w5a_batch_alloc(
     p: &CScopeParts,
     cx: &HostMemCtx,
     size: usize,

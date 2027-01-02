@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_pg_transform_find_lineage_ref(
         })
     }
 }
-pub(crate) unsafe fn sift_pg_transform_prepare_generic(
+pub(crate) fn sift_pg_transform_prepare_generic(
     rel: &HostRel,
     pid: u64,
     in_p: *const u8,

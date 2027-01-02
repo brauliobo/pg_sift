@@ -38,7 +38,7 @@ pub(crate) fn sift_f2b_hook_mem_leaf(d: &CColDef) -> bool {
 }
 pub(crate) use crate::scope::store::pg::sift_pg_keystore_close as sift_f2b_hook_mem_release_close;
 pub(crate) use crate::scope::store::pg::sift_pg_keystore_open_refresh as sift_f2b_hook_mem_hold_open;
-pub(crate) unsafe fn sift_f2b_hook_mem_bytes_run(
+pub(crate) fn sift_f2b_hook_mem_bytes_run(
     m_ptr: &mut CSiftF2Mem,
     code: i64,
     len: &mut u32,
@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
     }
     rs
 }
-pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
+pub(crate) fn sift_f2b_hook_mem_slab_cell(
     sc_ptr: &CScopeCfgFull,
     rb_ptr: &CRowBuf,
     r: i32,

@@ -103,7 +103,7 @@ pub(crate) unsafe fn parts_new(
 ) -> *mut CScopeParts {
     unsafe { crate::pg_result_val(Some(rel), || CScopeParts::allocate(rel, store, heap, sc, snap, pm, nparts)) }
 }
-pub(crate) unsafe fn parts_pairs(p: &CScopeParts) -> *mut SiftScopePairMapC {
+pub(crate) fn parts_pairs(p: &CScopeParts) -> *mut SiftScopePairMapC {
     unsafe {
         if p.pm.get().is_null() && p.pair_gen != 0 {
             p.pm.set(crate::pg_result_val(p.base_relation(), || super::pairs_rt::object_pairs(p)).cast());
@@ -149,7 +149,7 @@ impl RowSel<'_> {
             })
         }
     }
-    unsafe fn ints(self, v: &CGranuleView, leaf: i32) -> (*const i64, *const u8) {
+    fn ints(self, v: &CGranuleView, leaf: i32) -> (*const i64, *const u8) {
         unsafe {
             self.decode(|o, nl| match self.rows {
                 Some(rows) => sift_pg_w5a_granule_point_ints(v, leaf, rows.as_ptr(), rows.len() as u16, o, nl),
@@ -157,7 +157,7 @@ impl RowSel<'_> {
             })
         }
     }
-    unsafe fn measure(self, v: &CGranuleView, leaf: i32, float: bool) -> (*const i64, *const u8) {
+    fn measure(self, v: &CGranuleView, leaf: i32, float: bool) -> (*const i64, *const u8) {
         unsafe {
             if !float {
                 return self.ints(v, leaf);
@@ -169,7 +169,7 @@ impl RowSel<'_> {
             (values.cast(), nulls)
         }
     }
-    unsafe fn scaled(self, v: &CGranuleView, leaf: i32, unit: i64) -> (*const i64, *const u8) {
+    fn scaled(self, v: &CGranuleView, leaf: i32, unit: i64) -> (*const i64, *const u8) {
         unsafe {
             let (t, nulls) = self.ints(v, leaf);
             sift_rs_f2b_scale_i64_inplace(opt_slice_mut(t.cast_mut(), self.n as usize), self.n, unit);
@@ -253,7 +253,7 @@ pub(crate) fn with_probe_quiet<R>(p: &CScopeParts, f: impl FnOnce() -> R) -> R {
         r
     }
 }
-unsafe fn decode_member_col(
+fn decode_member_col(
     _part: u64,
     _g: u32,
     sc: &CScopeCfgFull,

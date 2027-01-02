@@ -15,7 +15,7 @@ use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::pg::{LockMode, OpenRel, RegisteredSnap};
-pub(crate) unsafe fn sift_pg_collect_derived_list(
+pub(crate) fn sift_pg_collect_derived_list(
     rel: &HostRel,
     preagg: bool,
     out: &mut *mut c_void,
@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_pg_collect_derived_list(
     *out = list;
     Ok(())
 }
-pub(crate) unsafe fn sift_pg_collect_derived_oids(
+pub(crate) fn sift_pg_collect_derived_oids(
     rel: &HostRel,
     preagg: bool,
     oids_out: &mut *mut u32,
@@ -168,7 +168,7 @@ pub(crate) fn sift_pg_probe_preagg_floor(
     Ok(())
 }
 /* ---- Members / Cur / W4 / W6A Orchestration ---- */
-pub(crate) unsafe fn sift_pg_key_members_run(
+pub(crate) fn sift_pg_key_members_run(
     heap: &HostRel,
     index: &HostRel,
     summary: *mut c_void,

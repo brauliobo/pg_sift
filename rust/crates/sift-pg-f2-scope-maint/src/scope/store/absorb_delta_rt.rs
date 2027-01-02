@@ -106,7 +106,7 @@ pub(crate) fn sift_f2b_hook_absorbed_verify_run(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_patch_counted_info(
+pub(crate) fn sift_f2b_hook_patch_counted_info(
     p: &CScopeParts,
     s: &CScopeSlot,
     g: u32,
@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_info(
         *cells = sift_scope_absorbed_cells(ab.cast(), pg, g, nc).cast();
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_patch_counted_meas_ptrs(
+pub(crate) fn sift_f2b_hook_patch_counted_meas_ptrs(
     p: &CScopeParts,
     r_ptr: &mut SiftScopeRowsFullC,
     m: i32,
@@ -368,7 +368,7 @@ pub(crate) fn sift_f2b_hook_plan_deltas_unread_run(
     }
     let st = CSiftScopeStorage::new(base, index);
     let mut store = ptr::null_mut();
-    unsafe { sift_pg_f2_store_open(Some(base), &mut store) }?;
+    { sift_pg_f2_store_open(Some(base), &mut store) }?;
     let mut hz = 0u64;
     { sift_pg_horizon_u64(Some(base), &mut hz) }?;
     let mut cfg = CScopeCfgFull::default();

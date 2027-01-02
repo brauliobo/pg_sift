@@ -125,7 +125,7 @@ pub fn live_members(
 ///
 /// # Safety
 /// Both are maps of one summary, and nothing uses `base` after this.
-pub(crate) unsafe fn sift_f2s_merge_pairs(
+pub(crate) fn sift_f2s_merge_pairs(
     base: Option<&mut SiftScopePairMapC>,
     edits: &SiftScopePairMapC,
     changed: &[i64],

@@ -32,7 +32,7 @@ use sift_abi::{HostRel, SiftStatus};
 use sift_f2_scope_store::over_exec::probe_members_against_keys;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_rs_call;
-pub(super) unsafe fn router_of(
+pub(super) fn router_of(
     rel: &HostRel,
     m: &SiftScopeMetaC,
     mask: &SiftScopeReadMaskC,
@@ -97,7 +97,7 @@ pub(super) unsafe fn router_of(
     }
     r_ptr
 }
-pub(super) unsafe fn build_router_with(
+pub(super) fn build_router_with(
     storage_ptr: &CSiftScopeStorage,
     ord: i32,
     snap: Option<&sift_abi::HostSnap>,

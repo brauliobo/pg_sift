@@ -42,7 +42,7 @@ pub(super) fn link_covered_rows(
     if build.ledger.links_base_rows {
         return;
     }
-    let (mut meta, plan) = unsafe { super::open_summary_plan(base, index, root) };
+    let (mut meta, plan) = { super::open_summary_plan(base, index, root) };
     unsafe {
         build.ledger.header.total_linked_rows = sift_f2s_named_rows(base, &*plan, &meta);
         build.ledger.links_base_rows = true;

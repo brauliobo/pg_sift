@@ -391,7 +391,7 @@ pub(crate) unsafe fn probe_pairs(
 ///
 /// # Safety
 /// The parts are open.
-pub(crate) unsafe fn probe_edited(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, SiftError> {
+pub(crate) fn probe_edited(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, SiftError> {
     // SAFETY: the parts keep their relations, their configuration, the snapshot, the maps and the lists.
     let (reader, changed, wanted) = unsafe {
         let sc = p.cfg();

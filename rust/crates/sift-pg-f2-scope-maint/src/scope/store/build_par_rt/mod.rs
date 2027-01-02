@@ -396,7 +396,7 @@ pub(super) unsafe fn participate(
     let mut dim_plan = CScopeDimPlan::default();
     unsafe { sift_f2s_storage_cfg(core::ptr::from_ref(storage).cast(), store.cast(), (*sh).ord, &mut cfg) };
     if unsafe { (*sh).mode } == MODE_BUILD {
-        let owner = unsafe { sift_scope_am_owner(storage) };
+        let owner = { sift_scope_am_owner(storage) };
         unsafe {
             cfg.mem = sift_f2s_mem_open(&*heap, &*owner.cast::<sift_abi::HostRel>(), store, &cfg, false).cast();
             crate::pg_result(storage.summaries.cast(), || crate::scope::store::types::gate_build_scan());
@@ -468,7 +468,7 @@ pub(super) unsafe fn participate(
             if next >= u64::from(unsafe { (*sh).input.nparts() }) {
                 break;
             }
-            let p = unsafe { scan.part_at(next as u32)? };
+            let p = { scan.part_at(next as u32)? };
             unsafe {
                 let s = &(&(*p).slots())[0];
                 #[cfg(feature = "testing")]

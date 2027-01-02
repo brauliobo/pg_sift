@@ -46,7 +46,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_par_cleanup(fuse_shm: *mut c_void, d
         });
     }
 }
-pub(crate) unsafe fn sift_f2s_snapshot(rel: Option<&sift_abi::HostRel>, version: &mut u64) -> *mut c_void {
+pub(crate) fn sift_f2s_snapshot(rel: Option<&sift_abi::HostRel>, version: &mut u64) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_try_fn(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), || {

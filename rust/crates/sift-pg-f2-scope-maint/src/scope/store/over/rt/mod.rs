@@ -89,7 +89,7 @@ impl CScopeSlot {
         }
     }
 }
-pub(crate) unsafe fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_void {
+pub(crate) fn slot_px(p_ptr: &CScopeParts, s: &CScopeSlot) -> *const c_void {
     if !s.px_lazy.get() {
         return s.px.get();
     }
@@ -139,10 +139,10 @@ pub(crate) fn sift_f2s_unseen_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, 
     if !s.unseen.get() {
         return n;
     }
-    let _ = unsafe { slot_px(p_ptr, s) };
+    let _ = { slot_px(p_ptr, s) };
     let p = p_ptr;
-    let dir = unsafe { sift_f2s_slot_gdir(p_ptr, s) };
-    let part = unsafe { slot_part_open(p_ptr, s) };
+    let dir = { sift_f2s_slot_gdir(p_ptr, s) };
+    let part = { slot_part_open(p_ptr, s) };
     let xmin = unsafe { sift_pg_vis_snap_xmin(p.snap) };
     let mut tids = ptr::null_mut();
     let mut vers: *mut [u32; 2] = ptr::null_mut();
@@ -209,7 +209,7 @@ pub(crate) fn sift_f2s_rowset_room(a_ptr: &mut CScopeRowSet, sc: &CScopeCfgFull,
         });
     }
 }
-pub(crate) unsafe fn sift_f2s_rowset_new(p: &CScopeParts, owned_only: bool) -> *mut CScopeRowSet {
+pub(crate) fn sift_f2s_rowset_new(p: &CScopeParts, owned_only: bool) -> *mut CScopeRowSet {
     unsafe {
         let sc = p.cfg();
         let mut a: *mut CScopeRowSet = ptr::null_mut();

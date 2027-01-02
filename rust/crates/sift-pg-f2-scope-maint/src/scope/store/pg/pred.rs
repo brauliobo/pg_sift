@@ -212,7 +212,7 @@ impl ScopePredicate {
     ///
     /// # Safety
     /// The slot is one of the parts, the granule one of its part, and `excluded` null or an array of `n`.
-    pub(crate) unsafe fn filter(
+    pub(crate) fn filter(
         &self,
         p: &CScopeParts,
         slot: &CScopeSlot,
@@ -446,7 +446,7 @@ impl Drop for OpenChunk {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_mm_sort_begin(work_kb: i32, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_pg_mm_sort_begin(work_kb: i32, out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
     {
         sift_pg_base::guard::call_host(|err| {
             let mut a_p0 = ptr::null_mut();

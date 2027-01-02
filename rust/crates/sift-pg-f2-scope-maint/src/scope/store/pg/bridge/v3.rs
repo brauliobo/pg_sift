@@ -4,7 +4,7 @@ use crate::scope::store::abi::CFuseScope;
 use core::ffi::c_void;
 use core::ptr;
 #[inline]
-pub(crate) unsafe fn sift_pg_v3_all_pair_edits(
+pub(crate) fn sift_pg_v3_all_pair_edits(
     p: &crate::scope::store::structs::CScopeParts,
     ch_out: &mut *mut i64,
     n_out: &mut u32,

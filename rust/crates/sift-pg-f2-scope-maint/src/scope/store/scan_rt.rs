@@ -135,7 +135,7 @@ impl PartSource for CScopeCursor {
         self.for_each_input(|p| out.put(&p.part_id))
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_snapshot_run(
+pub(crate) fn sift_f2b_hook_snapshot_run(
     rel: Option<&HostRel>,
     version: &mut u64,
     out_ptr: &mut *mut c_void,
@@ -222,7 +222,7 @@ impl CScopeCursor {
         self.peak = 0;
         Ok(())
     }
-    pub(crate) unsafe fn part_at(&mut self, i: u32) -> Result<*mut super::structs::CScopeParts, sift_host::SiftError> {
+    pub(crate) fn part_at(&mut self, i: u32) -> Result<*mut super::structs::CScopeParts, sift_host::SiftError> {
         if !self.part.is_null() && self.index == i {
             return Ok(self.part);
         }
@@ -312,7 +312,7 @@ impl CScopeCursor {
             if g >= end || status.is_err() {
                 break;
             }
-            let p_ptr = match unsafe { scan.part_at(i) } {
+            let p_ptr = match { scan.part_at(i) } {
                 Ok(part) => part,
                 Err(error) => {
                     status = Err(error);

@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
     unsafe { sift_f2b_hook_mm_sort(&*c_ptr.cast(), &mut sort) }?;
     let nparts = unsafe { (*sc.input).nparts() };
     for i in 0..nparts {
-        let p_ptr = unsafe { sc.part_at(i)? };
+        let p_ptr = { sc.part_at(i)? };
         let slot = unsafe { &(&(*p_ptr).slots())[0] };
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.cx) };
         let rs = unsafe { sift_f2b_hook_mm_count(&*p_ptr, slot, |m, count| sift_f2b_hook_mm_sort_put(sort, m, count)) };
