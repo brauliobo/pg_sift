@@ -2,7 +2,7 @@
 //! adaptive routing, heap/visibility verification, and EXPLAIN strategy, driven
 //! directly against `HybShell` (`agg_plan_leaf_hybrid.c`, op 50) and `RustHybState`.
 
-use crate::hooks::{pg_children_iter, pg_fields, pg_node_list};
+use crate::hooks::{pg_fields, pg_node_list};
 use crate::pg::NodeOpt;
 use crate::pg::{node_ptr, opt_abi, planner_list, planner_node, planner_operator, u64_ptr};
 use crate::plan::common::StoredHandle;
@@ -38,8 +38,8 @@ use crate::plan::hybrid::semi::{commuted_fold_collation, int_op_strat};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 
 use crate::plan::consts::{
-    PARAM_EXTERN_WORD as PARAM_EXTERN, SHQ_EXISTS, SHQ_RESIDUAL, SIFT_ARR_INT4_WORD as SIFT_ARR_INT4,
-    SIFT_ARR_TEXT_WORD as SIFT_ARR_TEXT, SIFT_HYB_ARRAY_GUESS, TAG_PARAM, TAG_VAR,
+    SHQ_EXISTS, SHQ_RESIDUAL, SIFT_ARR_INT4_WORD as SIFT_ARR_INT4, SIFT_ARR_TEXT_WORD as SIFT_ARR_TEXT,
+    SIFT_HYB_ARRAY_GUESS, TAG_VAR,
 };
 
 const SHQ_STD: i32 = 0;
@@ -68,24 +68,6 @@ fn deconstruct_in_cxt<'a>(cxt: PgRef<'_, PgNode>, d: u64) -> Result<(&'a [usize]
     let values: *const usize = arr.values.cast();
     let nulls: *const bool = arr.nulls.cast();
     Ok((unsafe { opt_slice(values, arr.count) }, unsafe { opt_slice(nulls, arr.count) }, u64::from(arr.elem_type)))
-}
-
-fn has_extern_param(root: u64) -> Result<bool, SiftError> {
-    if root == 0 {
-        return Ok(false);
-    }
-    let mut st = vec![root];
-    while let Some(n) = st.pop() {
-        if pg_fields::tag(planner_node(&node_ptr(n))) == TAG_PARAM
-            && (native_ast::param(n as *const _) & 0xff) == PARAM_EXTERN
-        {
-            return Ok(true);
-        }
-        for ch in pg_children_iter(n, 0, 0, false)? {
-            st.push(ch);
-        }
-    }
-    Ok(false)
 }
 
 struct VarMapCtx<'a> {
@@ -554,7 +536,7 @@ pub fn hybrid_open(sh: HybShell<'_>, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode
     let to_l = |v: &[u64]| -> Result<u64, SiftError> { if v.is_empty() { Ok(0) } else { pg_node_list(v, false) } };
     let hl = to_l(&heap_forms)?;
     let rl = to_l(&rel_forms)?;
-    let has_ep = has_extern_param(hl)?;
+    let has_ep = crate::ile::safety::node_has_extern_param_impl(planner_node(&node_ptr(hl)))?;
     let res_l = node_ptr(to_l(&res_forms)?);
     let ex_l = node_ptr(to_l(&ex_forms)?);
     let pushed_l = to_l(&pushed)?;

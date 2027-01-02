@@ -428,8 +428,8 @@ pub unsafe extern "C" fn sift_agg_fuse_explain(arm: *const CSiftAggFuseArm, es: 
 }
 pub unsafe extern "C" fn sift_agg_fuse_dispatch(
     c: *mut CSiftAggFuseCohort,
-    ops: *const c_void,
-    ctx: *mut c_void,
+    ops: *const PgNode,
+    ctx: *mut PgNode,
     live: *const u64,
     n_live: u16,
 ) -> c_int {
