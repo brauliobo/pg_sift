@@ -26,7 +26,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr::{self, NonNull};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
 
 use std::ffi::CString;
 pub(crate) fn cdict_match_try(
@@ -52,12 +51,7 @@ pub(crate) fn cseg_decode_unit_leaves_try(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::pg::pg_try_eb(err, || {
-            crate::leaf::segment_exports::sift_cseg_decode_unit_leaves(
-                core::ptr::from_ref(seg.record()).cast_mut().cast(),
-                u,
-                want.as_ptr(),
-                ptr::from_mut(b).cast(),
-            )
+            crate::leaf::segment_exports::sift_cseg_decode_unit_leaves(Some(seg.record()), u, want.as_ptr(), Some(b))
         })
     }
 }
@@ -152,7 +146,7 @@ pub(crate) fn apply_deletions(seg: Segment<'_>, u: u32, live: Option<&mut [u64]>
                     (COL_DV_UNIT_PRICE as u64) + u64::from(ndead) * (COL_DV_ROW_PRICE as u64),
                 );
             }
-            pg_global::result(|| pg_mem_assert_within(&mut o.mt));
+            crate::common::global_result(|| pg_mem_assert_within(&mut o.mt));
         }
         if o.has_deletions
             && let Some(live) = live
@@ -260,7 +254,7 @@ pub(crate) fn open_table_pg_try(
         crate::guard::run_ffi(err, || {
             let src =
                 SiftColSourceC::allocate(rel, rel, schema, mcxt, SIFT_COLO_NOWBUF | SIFT_COLO_NOCHECKS | COLO_TABLE)?;
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
+            let _mcxt = crate::common::switch_mcxt(mcxt);
             let segs_sl = crate::store::ops::column_entries(dir);
             let nsegs_u = segs_sl.len();
 
@@ -314,7 +308,7 @@ pub fn sift_rs_col_open<'cx>(
 ) -> Result<&'cx mut SiftColSourceC, sift_host::SiftError> {
     unsafe {
         let schema: *mut SiftColSchema = pg::run(|eb| pg::raw::buffer_schema(index, eb))?.cast();
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
+        let _mcxt = crate::common::switch_mcxt(mcxt);
         let src = SiftColSourceC::allocate(heap, index, &*schema, mcxt, flags)?;
         let tq = pg::isolation_flags();
         let is_ser = tq.0 != 0;

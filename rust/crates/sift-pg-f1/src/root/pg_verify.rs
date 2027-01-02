@@ -25,7 +25,6 @@ use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtRef, PgMemCtx};
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
@@ -223,7 +222,7 @@ impl VfyHost for ColVerifyRs<'_> {
     }
     fn check_interval_wide(&self, hi: i64, lo: i64, months: i64) -> bool {
         unsafe {
-            sift_pg_base::pg::frame::global::result_out(false, |out| {
+            crate::common::global_result_out(false, |out| {
                 *out = pg_leaf!(RootVerify; i32s_0: 5, i64s_0: hi, i64s_1: lo, i64s_2: months).try_run()?.b0;
                 Ok(())
             })
@@ -576,7 +575,7 @@ fn verify_open_and_run(
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_f1_verify(fcinfo: &sift_abi::HostCallInfo) -> u64 {
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             let r = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b0: true, b3: true).try_run()?;
             verify_open_and_run(None, r.u32s_0, r.b4)
         });
@@ -585,7 +584,7 @@ pub extern "C" fn sift_col_f1_verify(fcinfo: &sift_abi::HostCallInfo) -> u64 {
 }
 pub extern "C" fn sift_col_f1_check(ck: Option<PgRef<'_, c_void>>, indexoid: u32, heapallindexed: bool) {
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             verify_open_and_run(ck.and_then(|p| PgRef::from_raw(p.as_ptr().cast())), indexoid, heapallindexed)
         });
     }

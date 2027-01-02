@@ -20,7 +20,7 @@ use crate::table::am::leaf::with_slot_values;
 use crate::table::am::opts::f1_opt_bool_rs;
 use crate::table::am::wal::{check_publication_res, log_change};
 use crate::table::common::{
-    TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
+    TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_ptr,
 };
 use crate::table::leaf::dml::SIFT_TBL_ACT_INSERT;
 use core::ffi::{c_char, c_int};
@@ -103,13 +103,13 @@ pub extern "C" fn sift_rs_f1_slot_release(sl: &mut HostSlot) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_slot_clear(sl: &mut HostSlot) {
     // SAFETY: PostgreSQL passes a live SiftTblSlot.
-    unsafe {
+    {
         let (_, tail) = slot_parts(sl);
         tail.g = None;
         if let Some(values) = &mut tail.owned {
             values.clear();
         }
-        tbl_pg_void(ptr::null_mut(), || crate::table::f2::pg::virtual_clear(sl.as_ptr().cast()).map(|_| ()));
+        crate::dml::common::dml_void(None, || crate::table::f2::pg::virtual_clear(sl.as_ptr().cast()).map(|_| ()));
     }
 }
 fn with_slot_relation<T>(oid: u32, read: impl FnOnce(&HostRel) -> Result<T, SiftError>) -> Result<T, SiftError> {
@@ -207,7 +207,7 @@ fn slot_getsomeattrs_impl(sl: &mut HostSlot, natts_req: c_int) -> Result<(), Sif
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_slot_getsomeattrs(sl: &mut HostSlot, natts: c_int) {
     // SAFETY: PostgreSQL slot callback.
-    unsafe { tbl_pg_void(ptr::null_mut(), || slot_getsomeattrs_impl(sl, natts)) };
+    crate::dml::common::dml_void(None, || slot_getsomeattrs_impl(sl, natts));
 }
 fn slot_getsysattr_impl(sl: &mut HostSlot, attnum: c_int, isnull: &mut bool) -> Result<usize, SiftError> {
     if attnum > MIN_XID_ATTNUM || attnum < MAX_CID_ATTNUM {
@@ -257,16 +257,14 @@ pub extern "C" fn sift_rs_f1_slot_getsysattr(
     isnull: &mut core::mem::MaybeUninit<bool>,
 ) -> usize {
     // SAFETY: PostgreSQL slot callback passing a live slot and `isnull` pointer.
-    unsafe { tbl_pg_val(ptr::null_mut(), || slot_getsysattr_impl(sl, attnum, isnull.write(false))) }
+    crate::dml::common::dml_val(None, || slot_getsysattr_impl(sl, attnum, isnull.write(false)))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_slot_is_curr(sl: &mut HostSlot) -> bool {
-    unsafe {
-        tbl_pg_val(ptr::null_mut(), || {
-            let xmin = slot_getsysattr_impl(sl, MIN_XID_ATTNUM, &mut false)?;
-            Ok(crate::xact::is_own(xmin as u32))
-        })
-    }
+    crate::dml::common::dml_val(None, || {
+        let xmin = slot_getsysattr_impl(sl, MIN_XID_ATTNUM, &mut false)?;
+        Ok(crate::xact::is_own(xmin as u32))
+    })
 }
 fn slot_realize_impl(sl: &mut HostSlot) -> Result<(), SiftError> {
     if slot_parts(sl).1.g.is_none() {
@@ -279,8 +277,8 @@ fn slot_realize_impl(sl: &mut HostSlot) -> Result<(), SiftError> {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_slot_mat(sl: &mut HostSlot) {
     // SAFETY: PostgreSQL slot callback.
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+    {
+        crate::dml::common::dml_void(None, || {
             slot_realize_impl(sl)?;
             crate::table::f2::pg::virtual_materialize(sl.as_ptr().cast())?;
             Ok(())
@@ -290,9 +288,9 @@ pub extern "C" fn sift_rs_f1_slot_mat(sl: &mut HostSlot) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_slot_cpy(dst: &mut HostSlot, src: &mut HostSlot) {
     // SAFETY: PostgreSQL passes two live `TupleTableSlot` pointers.
-    unsafe {
+    {
         sift_rs_f1_slot_clear(dst);
-        tbl_pg_void(ptr::null_mut(), || {
+        crate::dml::common::dml_void(None, || {
             crate::table::f2::pg::virtual_copy(dst, src)?;
             let (d, s) = (pg_slot(dst), pg_slot(src));
             d.tts_tid = s.tts_tid;
@@ -428,7 +426,7 @@ pub extern "C" fn sift_rs_f1_tbl_ins(
     bi: Option<&sift_pg_base::sys::pg::BulkInsertStateData>,
 ) {
     // SAFETY: PostgreSQL passes an open relation and live slot.
-    unsafe { tbl_pg_void(rel.as_ptr(), || insert_slot_rs(rel, sl, cid, opt, bi.is_some())) };
+    crate::dml::common::dml_void(Some(rel), || insert_slot_rs(rel, sl, cid, opt, bi.is_some()));
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_tbl_ins_spec(
@@ -440,7 +438,7 @@ pub extern "C" fn sift_rs_f1_tbl_ins_spec(
     tok: u32,
 ) {
     // SAFETY: PostgreSQL passes an open relation and live slot.
-    unsafe { tbl_pg_void(rel.as_ptr(), || insert_one_rs(rel, sl, cid, opt, tok)) };
+    crate::dml::common::dml_void(Some(rel), || insert_one_rs(rel, sl, cid, opt, tok));
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_tbl_multi_ins(
@@ -453,7 +451,7 @@ pub extern "C" fn sift_rs_f1_tbl_multi_ins(
 ) {
     // SAFETY: PostgreSQL passes an open relation and `n` live slots.
     unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
+        crate::dml::common::dml_void(Some(rel), || {
             crate::table::f2::leaf_fast::set_load_from_copy(true);
             let res: Result<(), SiftError> = (|| {
                 for mut sl in
@@ -473,7 +471,7 @@ pub extern "C" fn sift_rs_f1_tbl_multi_ins(
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_tbl_finish_bulk(rel: &HostRel, _opt: c_int) {
     // SAFETY: PostgreSQL passes an open relation.
-    unsafe { tbl_pg_void(rel.as_ptr(), || load_finish_rs(rel)) };
+    crate::dml::common::dml_void(Some(rel), || load_finish_rs(rel));
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_tbl_new_loc(
@@ -484,8 +482,8 @@ pub extern "C" fn sift_rs_f1_tbl_new_loc(
     mm: &mut u32,
 ) {
     // SAFETY: PostgreSQL passes an open relation, locator, and output pointers.
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
+    {
+        crate::dml::common::dml_void(Some(rel), || {
             let bsz = sift_abi::pg::BLCKSZ;
             if bsz != BLCKSZ {
                 return Err(raise_pg_err(
@@ -506,16 +504,16 @@ pub extern "C" fn sift_rs_f1_tbl_new_loc(
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_tbl_trunc(rel: &HostRel) {
     // SAFETY: PostgreSQL passes an open relation.
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || crate::table::f2::pg::truncate(rel.as_ptr()).map(|_| ()));
+    {
+        crate::dml::common::dml_void(Some(rel), || crate::table::f2::pg::truncate(rel.as_ptr()).map(|_| ()));
         sift_rs_f1_relcache_mark_invalid(rel.oid());
     }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f1_tbl_copy_data(rel: &HostRel, nl: &sift_abi::ffi::CRelFileLocator) {
     // SAFETY: PostgreSQL passes an open relation and locator.
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
+    {
+        crate::dml::common::dml_void(Some(rel), || {
             crate::table::f2::pg::copy_storage(rel.as_ptr(), ptr::from_ref(nl).cast_mut()).map(|_| ())
         })
     };
@@ -529,8 +527,8 @@ pub extern "C" fn sift_rs_f1_tbl_est_size(
     av: &mut f64,
 ) {
     // SAFETY: PostgreSQL passes an open relation and output pointers.
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
+    {
+        crate::dml::common::dml_void(Some(rel), || {
             let _ = crate::table::f2::pg::estimate_size(
                 rel.as_ptr(),
                 aw.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr).cast(),
@@ -555,17 +553,15 @@ pub extern "C" fn sift_test_tbl_sql_dispatch(
     out_i64: Option<&mut core::mem::MaybeUninit<i64>>,
     out_ptr: Option<&mut core::mem::MaybeUninit<Option<core::ptr::NonNull<core::ffi::c_void>>>>,
 ) {
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
-            let message = table_sql_dispatch(which, fcinfo, oid, iarg0, iarg1, out_i64)?;
-            if which == 0
-                && let Some(out) = out_ptr
-            {
-                out.write(message.and_then(|s| core::ptr::NonNull::new(s.as_ptr().cast_mut().cast())));
-            }
-            Ok(())
-        })
-    }
+    crate::dml::common::dml_void(None, || {
+        let message = table_sql_dispatch(which, fcinfo, oid, iarg0, iarg1, out_i64)?;
+        if which == 0
+            && let Some(out) = out_ptr
+        {
+            out.write(message.and_then(|s| core::ptr::NonNull::new(s.as_ptr().cast_mut().cast())));
+        }
+        Ok(())
+    })
 }
 #[cfg(feature = "testing")]
 fn table_sql_dispatch(

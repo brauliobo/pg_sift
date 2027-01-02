@@ -21,7 +21,6 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_maint::tomb::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use std::collections::HashMap;
 #[cfg(feature = "testing")]
@@ -493,7 +492,7 @@ pub extern "C" fn maint_bulkdelete_tomb(
     stats: Option<&mut sift_pg_base::sys::pg::IndexBulkDeleteResult>,
 ) {
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             maint_bulkdelete_tomb_impl(
                 index,
                 cb,
@@ -505,7 +504,7 @@ pub extern "C" fn maint_bulkdelete_tomb(
 }
 pub extern "C" fn maint_vacuum_log(info: &sift_pg_base::sys::pg::IndexVacuumInfo) {
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             let r_v = pg_leaf!(RootCache; i32s_0: 4, p0: ptr::from_ref(info).cast_mut()).try_run()?;
             maint_bulkdelete_tomb_impl(&*r_v.p1.cast(), None, None, None)
         });

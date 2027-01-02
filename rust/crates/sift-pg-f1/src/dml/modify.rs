@@ -10,7 +10,6 @@ use crate::table::am::leaf::detoast_slot_tuple_rs;
 use crate::table::am::wal::{check_publication_res, log_change};
 use crate::table::common::{
     LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK, TABLE_ERR_LOCK_NOT_AVAILABLE, TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err,
-    tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::leaf_fast::{follow_update, moved_key};
 use crate::table::f2::pg as host;
@@ -312,20 +311,18 @@ fn modify_claimed_row(
     failure: &mut TM_FailureData,
     apply: impl FnOnce(&mut F1Table<'_>, &mut CSiftTblRowVer, bool) -> Result<(), SiftError>,
 ) -> c_int {
-    unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
-            let mut t = F1Table::open(rel)?;
-            let published = is_published(&t)?;
-            match claim_for_change(&mut t, tid, policy, crosscheck, failure)? {
-                Claim::Refused(result) => Ok(result),
-                Claim::Held { mut row, .. } => {
-                    apply(&mut t, &mut row, published)?;
-                    release(&mut t, tid, &mut row)?;
-                    Ok(TM_OK)
-                }
+    crate::dml::common::dml_val(Some(rel), || {
+        let mut t = F1Table::open(rel)?;
+        let published = is_published(&t)?;
+        match claim_for_change(&mut t, tid, policy, crosscheck, failure)? {
+            Claim::Refused(result) => Ok(result),
+            Claim::Held { mut row, .. } => {
+                apply(&mut t, &mut row, published)?;
+                release(&mut t, tid, &mut row)?;
+                Ok(TM_OK)
             }
-        })
-    }
+        }
+    })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_f1_tuple_delete_rs(
@@ -379,8 +376,8 @@ pub extern "C" fn sift_tbl_f1_tuple_lock_rs(
     failure: &mut TM_FailureData,
 ) -> c_int {
     // SAFETY: as for a delete; the slot is for rows of the table.
-    unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
+    {
+        crate::dml::common::dml_val(Some(rel), || {
             let policy = ClaimPolicy { cid, wait: true, wait_policy, locking: true };
             let follow = flags & TUPLE_LOCK_FLAG_FIND_LAST_VERSION != 0;
             lock(&mut F1Table::open(rel)?, tid, slot, policy, follow, failure)
@@ -390,7 +387,7 @@ pub extern "C" fn sift_tbl_f1_tuple_lock_rs(
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_f1_complete_spec_rs(rel: &HostRel, slot: &mut HostSlot, _token: u32, keep: bool) {
     // SAFETY: PostgreSQL passes an open table and the slot of the inserted row.
-    unsafe { tbl_pg_void(rel.as_ptr(), || complete_speculative(&mut F1Table::open(rel)?, slot, keep)) };
+    crate::dml::common::dml_void(Some(rel), || complete_speculative(&mut F1Table::open(rel)?, slot, keep));
 }
 pub extern "C" fn sift_tbl_f1_chain_end(
     rel: &HostRel,
@@ -401,8 +398,8 @@ pub extern "C" fn sift_tbl_f1_chain_end(
     cmax: &mut u32,
 ) -> bool {
     // SAFETY: the caller passes an open table and four places for the result.
-    unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
+    {
+        crate::dml::common::dml_val(Some(rel), || {
             let ends = F1Table::open(rel)?.chain_end(tid)?;
             let found = ends.is_some();
             let ends = ends.unwrap_or_default();

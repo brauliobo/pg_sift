@@ -202,11 +202,11 @@ pub(crate) fn lane_seal_try(
     quarter: bool,
 ) -> Result<u64, SiftError> {
     // SAFETY: caller passes valid index relation.
-    unsafe { pg::lane_seal(index, force, hs as u64, u64::from(format), u64::from(limit), quarter) }
+    pg::lane_seal(index, force, hs as u64, u64::from(format), u64::from(limit), quarter)
 }
 pub(crate) fn lane_rotate_try(index: &HostRel, hs: usize, format: u16) -> Result<u64, SiftError> {
     // SAFETY: caller passes valid index relation.
-    unsafe { pg::lane_rotate(index, hs as u64, u64::from(format)) }
+    pg::lane_rotate(index, hs as u64, u64::from(format))
 }
 pub(crate) fn lane_flag_sealed_try(index: &HostRel, entry: &SiftSegEntryC) -> Result<(), SiftError> {
     // SAFETY: caller passes valid index and entry pointers.

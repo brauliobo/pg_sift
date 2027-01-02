@@ -27,7 +27,7 @@ use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::f1_opt_str_rs;
 use crate::table::common::{
     TABLE_ERR_DATATYPE_MISMATCH, TABLE_ERR_DUPLICATE_COLUMN, TABLE_ERR_INVALID_PARAM, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
-    TABLE_ERR_UNDEFINED_COLUMN, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
+    TABLE_ERR_UNDEFINED_COLUMN, cstr_str, raise_pg_err,
 };
 use crate::table::f2::leaf::list_free;
 use core::ffi::{c_char, c_int, c_void};
@@ -62,8 +62,8 @@ pub(super) struct TblVerifyRs<'a> {
 pub(super) unsafe extern "C" fn tv_step_dir_cb(arg: *mut c_void) {
     let tv = unsafe { &mut *arg.cast::<TblVerifyRs<'_>>() };
     let rel = tv.rel;
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
+    {
+        crate::dml::common::dml_void(Some(rel), || {
             let st = tbl_rel(rel)?;
             refresh(rel, st)?;
             tv.segs.clear();
@@ -76,7 +76,7 @@ pub(super) unsafe extern "C" fn tv_step_seg_cb(arg: *mut c_void) {
     unsafe {
         let tv = &mut *arg.cast::<TblVerifyRs<'_>>();
         let rel = tv.rel;
-        tbl_pg_void(rel.as_ptr(), || {
+        crate::dml::common::dml_void(Some(rel), || {
             crate::table::f2::pg::lock_page(rel.as_ptr(), SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK)?;
             let res = (|| -> Result<i64, SiftError> {
                 let seg = OpenSegment::open(rel, &tv.cur_seg, None)?;
@@ -117,17 +117,15 @@ pub(crate) fn tbl_verify_run_rs(ck: Option<&mut SiftCheck>, rel: &sift_abi::Host
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_f1_check(ck: Option<&mut SiftCheck>, rel: &sift_abi::HostRel) {
-    unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
-            let _ = tbl_verify_run_rs(ck, rel)?;
-            Ok(())
-        });
-    }
+    crate::dml::common::dml_void(Some(rel), || {
+        let _ = tbl_verify_run_rs(ck, rel)?;
+        Ok(())
+    });
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_table_verify_rs(relid: u32) -> i64 {
     unsafe {
-        tbl_pg_val(ptr::null_mut(), || {
+        crate::dml::common::dml_val(None, || {
             let r = crate::table::f2::pg::open_verifiable(relid)?;
             let res = tbl_verify_run_rs(None, &*r.cast());
             let _ = crate::table::f2::pg::close_table(r.cast(), ACCESS_SHARE_LOCK);
@@ -356,9 +354,7 @@ fn text_datum(s: &str) -> Result<usize, SiftError> {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_table_segments_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) {
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || table_segments(fcinfo, relid));
-    }
+    crate::dml::common::dml_void(None, || table_segments(fcinfo, relid));
 }
 fn table_segments(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> Result<(), SiftError> {
     unsafe {
@@ -433,9 +429,7 @@ fn table_segments(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> Result<(), Sif
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_table_layouts_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) {
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || table_layouts(fcinfo, relid));
-    }
+    crate::dml::common::dml_void(None, || table_layouts(fcinfo, relid));
 }
 fn table_layouts(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> Result<(), SiftError> {
     unsafe {
@@ -482,7 +476,7 @@ fn table_layouts(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> Result<(), Sift
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_table_space_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> usize {
-    unsafe { tbl_pg_val(ptr::null_mut(), || table_space(fcinfo, relid)) }
+    crate::dml::common::dml_val(None, || table_space(fcinfo, relid))
 }
 fn table_space(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> Result<usize, SiftError> {
     unsafe {
@@ -515,7 +509,7 @@ fn table_space(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> Result<usize, Sif
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_table_maintain_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> usize {
     unsafe {
-        tbl_pg_val(ptr::null_mut(), || {
+        crate::dml::common::dml_val(None, || {
             let mut r = CSiftTblMaintain::default();
             crate::table::f2::pg::check_write(c"sift.table_maintain()".as_ptr().cast_mut())?;
             if crate::table::f2::pg::try_lock_relation(relid, SHARE_UPDATE_EXCLUSIVE_LOCK)? {

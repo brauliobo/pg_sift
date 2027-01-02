@@ -11,7 +11,6 @@ use sift_host::SiftError;
 use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::guard::opt_cstr_bytes as cstr_bytes;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::Tuplestorestate;
 const DEAD_SHARE_MAX: usize = 4 << 20;
@@ -265,16 +264,14 @@ pub unsafe extern "C" fn sift_col_track_on(index: *mut sift_abi::HostRel) -> boo
     }
 }
 pub extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: Option<&mut bool>) -> i16 {
-    unsafe {
-        pg_global::result_out(0i16, |att| {
-            let (a, prim) = unique_key_att_impl(index_oid)?;
-            *att = a;
-            if let Some(p) = primary {
-                *p = prim;
-            }
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(0i16, |att| {
+        let (a, prim) = unique_key_att_impl(index_oid)?;
+        *att = a;
+        if let Some(p) = primary {
+            *p = prim;
+        }
+        Ok(())
+    })
 }
 pub extern "C" fn sift_col_row_key_notnull(heap: &sift_abi::HostRel, att: i16) -> bool {
     crate::common::global_result_out(false, |ok| Ok(*ok = row_key_notnull_impl(heap, att)?))
@@ -283,16 +280,14 @@ pub extern "C" fn sift_col_row_key_unique(heap: &sift_abi::HostRel, att: i16) ->
     crate::common::global_result_out(INVALID_OID, |oid| Ok(*oid = row_key_unique_impl(heap, att)?))
 }
 pub extern "C" fn sift_col_primary_key(heap: &sift_abi::HostRel, pk: Option<&mut i16>) -> u32 {
-    unsafe {
-        pg_global::result_out(INVALID_OID, |oid| {
-            let mut p = 0i16;
-            *oid = unique_on_impl(heap, 0, true, &mut p)?;
-            if let Some(pk) = pk {
-                *pk = p;
-            }
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(INVALID_OID, |oid| {
+        let mut p = 0i16;
+        *oid = unique_on_impl(heap, 0, true, &mut p)?;
+        if let Some(pk) = pk {
+            *pk = p;
+        }
+        Ok(())
+    })
 }
 pub(crate) fn sift_rs_col_repack_origin(
     rel: &sift_abi::HostRel,
@@ -317,7 +312,7 @@ pub(crate) fn sift_rs_col_repack_origin(
 }
 pub fn sift_col_row_key_check(index: &sift_abi::HostRel) {
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             if !row_key_on_impl(index) {
                 return Ok(());
             }

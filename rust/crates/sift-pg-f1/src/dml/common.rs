@@ -11,6 +11,19 @@ unsafe extern "C" {
     pub(crate) safe static sift_col_format_minor: c_int;
 }
 #[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn dml_void(rel: Option<&HostRel>, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
+    crate::common::rel_result(rel, f);
+}
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn dml_val<T: Default>(rel: Option<&HostRel>, f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
+    crate::common::rel_result_out(rel, T::default(), |out| {
+        *out = f()?;
+        Ok(())
+    })
+}
+#[cfg(feature = "host-pg")]
 pub(crate) fn active_lock_reload(
     rel: &HostRel,
     st: &crate::dml::core_orch::F1TblRel,

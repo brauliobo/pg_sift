@@ -24,7 +24,6 @@ use crate::host::{sift_mem_trim_os, sift_scans_paid};
 use crate::store::pages::{change_page, f1_pages};
 use crate::store::space_ops::{sift_maint_cut_nowait, sift_maint_space_worth};
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
-use crate::table::common::tbl_pg_void;
 use crate::table::f2::leaf::sift_tbl_is_table;
 use core::ffi::c_int;
 use core::ptr;
@@ -287,7 +286,7 @@ pub extern "C" fn sift_tbl_relation_vacuum(
     bstrategy: Option<&mut sift_pg_base::sys::pg::BufferAccessStrategyData>,
 ) {
     // SAFETY: PostgreSQL passes an open relation and valid vacuum parameters.
-    unsafe { tbl_pg_void(rel.as_ptr(), || relation_vacuum_rs(rel, params, bstrategy)) };
+    crate::dml::common::dml_void(Some(rel), || relation_vacuum_rs(rel, params, bstrategy));
 }
 pub(crate) fn maintain_rs(
     rel: &HostRel,
@@ -341,7 +340,7 @@ pub(crate) fn maintain_rs(
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_maintain(rel: &HostRel, background: bool, clear: bool, r: &mut CSiftTblMaintain) {
     // SAFETY: caller passes an open relation and valid `CSiftTblMaintain`.
-    unsafe { tbl_pg_void(rel.as_ptr(), || maintain_rs(rel, background, clear, r)) };
+    crate::dml::common::dml_void(Some(rel), || maintain_rs(rel, background, clear, r));
 }
 fn removable_tombs_rs(rel: &HostRel, st: &F1TblRel, all: bool) -> Result<u64, SiftError> {
     let horizon = crate::table::f2::pg::oldest_xid(rel.as_ptr())?;
@@ -604,9 +603,9 @@ fn maint_worker_rs(main_arg: usize, settle_only: bool) -> Result<(), SiftError> 
 }
 pub extern "C" fn sift_tbl_maint_worker_main(main_arg: usize) {
     // SAFETY: PostgreSQL invokes this background worker entry point.
-    unsafe { tbl_pg_void(ptr::null_mut(), || maint_worker_rs(main_arg, false)) };
+    crate::dml::common::dml_void(None, || maint_worker_rs(main_arg, false));
 }
 pub extern "C" fn sift_tbl_settle_worker_main(main_arg: usize) {
     // SAFETY: PostgreSQL invokes this background worker entry point.
-    unsafe { tbl_pg_void(ptr::null_mut(), || maint_worker_rs(main_arg, true)) };
+    crate::dml::common::dml_void(None, || maint_worker_rs(main_arg, true));
 }

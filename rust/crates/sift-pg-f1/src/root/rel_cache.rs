@@ -127,7 +127,7 @@ pub(super) fn rc_leaf_evict_one_impl() -> bool {
 }
 pub(super) fn rc_leaf_evict_all_impl() {
     unsafe {
-        sift_pg_base::pg::frame::global::result(|| {
+        crate::common::global_result(|| {
             let mut r = pg_leaf!(RootLimit; i32s_0: 1);
             r.try_call()
         });

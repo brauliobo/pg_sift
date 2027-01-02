@@ -15,7 +15,6 @@ use sift_pg_base::abi::engine::CStreamWriter;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::CSiftFfiFrame;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_core::sys::root::extent::SiftExtent;
 pub(crate) const SIFT_LIVE_HDR_BYTES: u64 = 8;
@@ -67,7 +66,7 @@ pub extern "C" fn sift_rs_b1_cb_void(
                 seg_result(Segment::from_ref(&*a.cast()), |s| crate::seg::core::cseg_unit_fill(s, u0, u1, u2));
             }
             _ => {
-                pg_global::result(|| {
+                crate::common::global_result(|| {
                     crate::guard::take_raw_box(a.cast::<SegmentHeapProbe<'_>>()).map_or(Ok(()), |probe| probe.close())
                 });
             }
@@ -165,7 +164,7 @@ pub extern "C" fn sift_rs_b1_cb_u64(
             }
             _ => {
                 let mut o = false;
-                pg_global::result(|| {
+                crate::common::global_result(|| {
                     match (&*a.cast::<SegmentHeapProbe<'_>>()).key(u0)? {
                         Some(k) => {
                             c.cast::<i64>().write_unaligned(k);

@@ -37,19 +37,20 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::SiftAggSource;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 pub extern "C" fn sift_f1_idx_layout(index: &HostRel) -> *mut SiftSrcLayoutC {
-    unsafe {
-        pg_result_out(index.as_ptr(), ptr::null_mut(), |out| {
-            *out = f1_idx_layout_impl(index)?.as_ptr();
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), ptr::null_mut(), |out| {
+        *out = f1_idx_layout_impl(index)?.as_ptr();
+        Ok(())
+    })
 }
 pub extern "C" fn sift_f1_idx_stats(index: &HostRel, st: &mut SiftSrcStatsC) {
-    unsafe { pg_result(index.as_ptr(), || sift_rs_f1_idx_stats(index, &mut *ptr::from_mut(st).cast()).map(|_| ())) };
+    unsafe {
+        crate::common::rel_result(Some(index), || {
+            sift_rs_f1_idx_stats(index, &mut *ptr::from_mut(st).cast()).map(|_| ())
+        })
+    };
 }
 pub(crate) extern "C" fn sift_b3_idx_open(
     heap: &HostRel,
@@ -60,7 +61,7 @@ pub(crate) extern "C" fn sift_b3_idx_open(
 ) -> *mut c_void {
     let Some(index) = index else { return ptr::null_mut() };
     unsafe {
-        pg_result_out(index.as_ptr(), ptr::null_mut(), |out| {
+        crate::common::rel_result_out(Some(index), ptr::null_mut(), |out| {
             *out = ptr::from_mut(f1_idx_open_keys_impl(
                 heap,
                 index,
@@ -80,7 +81,7 @@ macro_rules! b3_idx_tramp {
             #[allow(clippy::too_many_arguments)]
             pub(crate) extern "C" fn $name($($arg: $ty),*) {
                 // SAFETY: caller passes valid F1 reader handle and arguments.
-                unsafe { pg_global::result(|| $body) };
+                unsafe { crate::common::global_result(|| $body) };
             }
         )*
     };
@@ -89,7 +90,7 @@ macro_rules! b3_idx_tramp {
             #[allow(clippy::too_many_arguments)]
             pub(crate) extern "C" fn $name($($arg: $ty),*) -> $ret {
                 // SAFETY: caller passes valid F1 reader handle and arguments.
-                unsafe { pg_global::result_out($def, |$out| $body) }
+                unsafe { crate::common::global_result_out($def, |$out| $body) }
             }
         )*
     };
@@ -99,7 +100,7 @@ macro_rules! b3_idx_tramp {
             pub(crate) extern "C" fn $name($($arg: $ty),*) -> $ret {
                 // SAFETY: caller passes valid F1 reader handle and arguments.
                 unsafe {
-                    pg_global::result_out($def, |out| {
+                    crate::common::global_result_out($def, |out| {
                         *out = $body?;
                         Ok(())
                     })
@@ -184,9 +185,8 @@ macro_rules! b3_misc_tramp {
     (pub_out $($(#[$attr:meta])* $name:ident($($arg:ident: $ty:ty),* $(,)?) -> ($ret:ty, $def:expr) => |$ok:ident| $body:expr;)*) => {
         $(
             $(#[$attr])*
-            pub unsafe extern "C" fn $name($($arg: $ty),*) -> $ret {
-                // SAFETY: caller passes valid F1 store/schema query pointers.
-                unsafe { pg_global::result_out($def, |$ok| $body) }
+            pub extern "C" fn $name($($arg: $ty),*) -> $ret {
+                crate::common::global_result_out($def, |$ok| $body)
             }
         )*
     };
@@ -239,9 +239,21 @@ b3_misc_tramp! { rel
 
 b3_misc_tramp! { pub_out
     #[unsafe(no_mangle)]
-    sift_b3_f1_schema(relid: u32, is_table: bool, out: *mut SiftStoreSchemaC) -> (bool, false) => |ok| { out.write(sift_rs_f1_schema(relid, is_table)?); *ok = true; Ok(()) };
+    sift_b3_f1_schema(relid: u32, is_table: bool, out: Option<&mut core::mem::MaybeUninit<SiftStoreSchemaC>>) -> (bool, false) => |ok| {
+        if let Some(out) = out {
+            out.write(sift_rs_f1_schema(relid, is_table)?);
+            *ok = true;
+        }
+        Ok(())
+    };
     #[unsafe(no_mangle)]
-    sift_b3_f1_stats(relid: u32, is_table: bool, out: *mut SiftStoreStatsC) -> (bool, false) => |ok| { out.write(sift_rs_f1_stats(relid, is_table)?); *ok = true; Ok(()) };
+    sift_b3_f1_stats(relid: u32, is_table: bool, out: Option<&mut core::mem::MaybeUninit<SiftStoreStatsC>>) -> (bool, false) => |ok| {
+        if let Some(out) = out {
+            out.write(sift_rs_f1_stats(relid, is_table)?);
+            *ok = true;
+        }
+        Ok(())
+    };
     #[unsafe(no_mangle)]
     sift_b3_f1_leaf_holds(relid: u32, is_table: bool, att: c_int, cls: c_int) -> (bool, false) => |ok| { *ok = sift_rs_f1_leaf_holds(relid, is_table, att, cls)?; Ok(()) };
 }
@@ -312,7 +324,9 @@ pub(crate) extern "C" fn sift_b3_par_plan(
     _router: Option<PgRef<'_, c_void>>,
     out: &mut SiftParPlanC,
 ) {
-    unsafe { pg_global::result(|| sift_rs_f1_par_plan_cb(&*scan.as_ptr().cast(), &mut *ptr::from_mut(out).cast())) };
+    unsafe {
+        crate::common::global_result(|| sift_rs_f1_par_plan_cb(&*scan.as_ptr().cast(), &mut *ptr::from_mut(out).cast()))
+    };
 }
 pub(crate) extern "C" fn sift_b3_par_zones(
     scan: PgRef<'_, sift_abi::handles::SiftAggScan>,
@@ -321,7 +335,7 @@ pub(crate) extern "C" fn sift_b3_par_zones(
     out: Option<PgRef<'_, SiftUnitZoneC>>,
 ) -> bool {
     unsafe {
-        pg_global::result_out(false, |ok| {
+        crate::common::global_result_out(false, |ok| {
             let ngran = if plan.nrefs > 0 {
                 (*plan.refs.cast::<sift_pg_agg_exec::abi::par::CSiftParPartHdr>()).ngranules
             } else {
@@ -344,7 +358,7 @@ pub(crate) extern "C" fn sift_b3_zone_compile(
     cx: &HostMemCtx,
 ) -> *mut c_void {
     unsafe {
-        pg_result_out(heap.as_ptr(), ptr::null_mut(), |out| {
+        crate::common::rel_result_out(Some(heap), ptr::null_mut(), |out| {
             *out = pg::parallel_open(
                 cx.as_ptr().cast(),
                 heap.as_ptr(),
@@ -357,12 +371,12 @@ pub(crate) extern "C" fn sift_b3_zone_compile(
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_b3_f1_granules(base: PgRef<'_, SiftAggSource>, out: &mut SiftAggGranCountsC) {
-    unsafe { pg_global::result(|| sift_rs_f1_granules(&*base.as_ptr().cast(), out)) };
+    unsafe { crate::common::global_result(|| sift_rs_f1_granules(&*base.as_ptr().cast(), out)) };
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_b3_f1_close(base: Option<PgRef<'_, SiftAggSource>>) {
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             sift_rs_f1_close(
                 sift_pg_base::pg::PgBox::from_raw(base.map_or(ptr::null_mut(), PgRef::as_ptr).cast())
                     .ok_or_else(|| sift_host::SiftError::invariant("a closing Format 1 scan has a source"))?,
@@ -373,8 +387,8 @@ pub extern "C" fn sift_b3_f1_close(base: Option<PgRef<'_, SiftAggSource>>) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_b3_f1_owns_rel(relid: u32, is_table: bool) -> bool {
     // SAFETY: checks whether F1 owns `relid`.
-    unsafe {
-        pg_global::result_out(false, |out| {
+    {
+        crate::common::global_result_out(false, |out| {
             *out = crate::abi::ws::f1_owns_rel_try(relid, is_table)?;
             Ok(())
         })

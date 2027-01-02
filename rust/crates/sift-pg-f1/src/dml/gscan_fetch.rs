@@ -58,8 +58,8 @@ fn fetch_scan_rs(rel: &HostRel, st: &F1TblRel, sb: u32) -> Result<CachedGscan, S
     let pick = fcache_fit(st, sift_cache_scan_bytes() as u64, true, |scan| scan.memory_bytes())?;
     fcache_evict_slot(st, pick)?;
     // SAFETY: `st.cxt` is the table's relcache memory context; `desc` is live.
-    let g = unsafe {
-        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.context().as_ptr());
+    let g = {
+        let _old_cx_mcxt = crate::common::switch_mcxt(st.context());
         let desc = crate::table::f2::leaf_fast::relation_desc(rel);
         gscan_begin_rs(rel, desc, st, GroupDirectory::Point(sb), None)
     }?;

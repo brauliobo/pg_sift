@@ -100,7 +100,7 @@ pub(crate) fn rel_exists(oid: u32) -> bool {
 }
 pub(crate) fn opt_cstr(rel: &HostRel, which: i32) -> Option<&CStr> {
     let p = unsafe {
-        sift_pg_base::pg::frame::global::result_out(ptr::null(), |out| {
+        crate::common::global_result_out(ptr::null(), |out| {
             *out = pg_leaf!(RootOptions; i32s_0: 1, p0: rel.as_ptr(), i32s_2: which).try_run()?.p1.cast::<c_char>();
             Ok(())
         })
@@ -112,7 +112,7 @@ pub(crate) fn dir_version(index: &HostRel) -> Result<u32, SiftError> {
 }
 pub(crate) fn f1_limit_get(name: &CStr, def: i64) -> i64 {
     unsafe {
-        sift_pg_base::pg::frame::global::result_out(def, |out| {
+        crate::common::global_result_out(def, |out| {
             *out = pg_leaf!(RootLimit; i32s_0: 0, p0: name.as_ptr().cast_mut(), i64s_0: def).try_run()?.i64s_1;
             Ok(())
         })
@@ -180,7 +180,7 @@ pub(crate) fn xid_op(which: i32) -> Result<u32, SiftError> {
 }
 pub(crate) fn xid_is_current(xid: u32) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::global::result_out(false, |out| {
+        crate::common::global_result_out(false, |out| {
             *out = pg_leaf!(RootCommand; i32s_0: 5, u32s_0: xid).try_run()?.b0;
             Ok(())
         })
@@ -191,7 +191,7 @@ pub(crate) fn list_pair(lst: PgListRef<'_, Node>) -> (Option<PgRef<'_, Node>>, O
 }
 pub(crate) fn test_flag(which: i32) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::global::result_out(false, |out| {
+        crate::common::global_result_out(false, |out| {
             *out = pg_leaf!(RootPage; i32s_0: 12, i32s_2: which).try_run()?.b0;
             Ok(())
         })

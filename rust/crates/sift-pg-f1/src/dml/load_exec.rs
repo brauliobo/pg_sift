@@ -24,7 +24,7 @@ use crate::host::{sift_mem_budget_bytes, sift_subxact_callback, sift_xact_callba
 use crate::store::dir_edit::update_dir;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{ROW_EXCL_LOCK, f1_opt_bool_rs, f1_opt_int_rs};
-use crate::table::common::{TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, raise_pg_err, tbl_pg_void};
+use crate::table::common::{TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, raise_pg_err};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -415,8 +415,8 @@ fn flush_and_drop_relid_rs(relid: u32) -> Result<(), SiftError> {
 }
 fn drain_load_relids(subxact: Option<u32>, flush: bool) {
     // SAFETY: PostgreSQL transaction/subtransaction callback.
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+    {
+        crate::dml::common::dml_void(None, || {
             loop {
                 let relids = load_reg_relids(subxact);
                 if relids.is_empty() {
@@ -434,7 +434,7 @@ fn drain_load_relids(subxact: Option<u32>, flush: bool) {
         });
     }
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut c_void) {
+pub(crate) extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
         crate::table::f2::leaf_fast::set_load_from_copy(false);
         if matches!(ev, 0 | 2 | 4 | 5 | 6) {
@@ -442,7 +442,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut
         }
     })
 }
-pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(ev: c_int, my: u32, _par: u32, _arg: *mut c_void) {
+pub(crate) extern "C" fn sift_rs_f1_load_subxact_event(ev: c_int, my: u32, _par: u32, _arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
         if matches!(ev, 2 | 3) {
             drain_load_relids(Some(my), ev == 3);
@@ -619,8 +619,8 @@ pub extern "C" fn sift_tbl_load_worker_rs(
     toc: Option<&crate::dml::load_ring::F1WorkerToc>,
 ) {
     // SAFETY: PostgreSQL parallel worker entry point passes a live `shm_toc`.
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+    {
+        crate::dml::common::dml_void(None, || {
             let toc = toc.ok_or_else(|| SiftError::invariant("null parallel load toc"))?;
             worker_main_rs(toc, false)
         });
@@ -632,8 +632,8 @@ pub extern "C" fn sift_tbl_load_ring_worker_rs(
     toc: Option<&crate::dml::load_ring::F1WorkerToc>,
 ) {
     // SAFETY: PostgreSQL parallel worker entry point passes a live `shm_toc`.
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+    {
+        crate::dml::common::dml_void(None, || {
             let toc = toc.ok_or_else(|| SiftError::invariant("null parallel load ring toc"))?;
             worker_main_rs(toc, true)
         });

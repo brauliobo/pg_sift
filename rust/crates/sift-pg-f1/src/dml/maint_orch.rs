@@ -4,9 +4,7 @@ use crate::dml::core_orch::F1TblRel;
 use crate::dml::load_exec::{load_publish_relid_rs, load_refused_c_rs};
 use crate::dml::promote::promote_sealed;
 use crate::dml::seg_maint::{freeze_groups_rs, merge_rs};
-use crate::table::common::tbl_pg_void;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 fn with_f1_maint_lock(
@@ -51,5 +49,5 @@ pub fn sift_tbl_bulk_load_pending(relid: u32) -> bool {
 }
 pub fn sift_tbl_bulk_load_publish(relid: u32) {
     // SAFETY: top-level PG entry for publishing a pending bulk load.
-    unsafe { tbl_pg_void(ptr::null_mut(), || load_publish_relid_rs(relid)) };
+    crate::dml::common::dml_void(None, || load_publish_relid_rs(relid));
 }

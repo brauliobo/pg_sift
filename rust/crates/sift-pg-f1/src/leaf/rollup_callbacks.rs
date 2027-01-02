@@ -28,7 +28,6 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::CallArgs;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::{LockMode, OpenRel};
 use sift_pg_sys::pg::GetCurrentTimestamp;
@@ -449,7 +448,7 @@ pub extern "C" fn sift_col_caps(
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_col_f1_refresh(fcinfo: &HostCallInfo) -> usize {
     unsafe {
-        pg_global::result_out(0usize, |out| {
+        crate::common::global_result_out(0usize, |out| {
             let oid = (*fcinfo).args().value::<u32>(0);
             let max_s = if (*fcinfo).args().is_null(1) { i32::MAX } else { (*fcinfo).args().value::<i32>(1) };
             let (done, left) = sift_rs_col_f1_refresh(oid, max_s)?;

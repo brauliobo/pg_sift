@@ -4,7 +4,7 @@ use crate::leaf::rollup_callbacks::{
 };
 use crate::root::c_logic_exports::RollupReqC;
 use crate::root::rollup_orch::{sift_rs_col_caps_run, sift_rs_col_rollup_stale_segs};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -18,19 +18,23 @@ fn refresh_segment(index: &HostRel, rgen: u64) -> Result<u64, SiftError> {
     })
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_rollup_tx_body(
-    req: *const RollupReqC,
-    name_slot: *mut *const c_char,
-    rcx: *mut c_void,
-    gen_out: *mut u64,
-    ok_out: *mut bool,
-    eb: *mut SiftErrBuf,
+pub extern "C" fn sift_rs_rollup_tx_body(
+    req: Option<&RollupReqC>,
+    name_slot: Option<&mut *const c_char>,
+    rcx: Option<&sift_abi::HostMemCtx>,
+    gen_out: Option<&mut u64>,
+    ok_out: Option<&mut bool>,
+    eb: Option<&mut SiftErrBuf>,
 ) -> SiftStatus {
+    let (Some(r), Some(name_slot), Some(rcx), Some(gen_out), Some(ok_out), Some(eb)) =
+        (req, name_slot, rcx, gen_out, ok_out, eb)
+    else {
+        return SiftStatus::ErrInvalidParam;
+    };
     unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            let r = &*req;
             let mut seg_gen = 0;
-            let rcx = sift_pg_base::pg::context(rcx.cast());
+            let rcx = sift_pg_base::pg::context(rcx.as_ptr());
             if let Some((index, start, name)) = begin_refresh(r.index, r.hash, rcx)? {
                 *name_slot = name.as_ptr().cast_const();
                 seg_gen = refresh_segment(&index, r.seg_gen)?;

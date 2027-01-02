@@ -17,12 +17,11 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::borrow::PgRefOpt;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 pub fn sift_colw_sel_copy<'a>(unit: &'a SiftColUnitC, base: &SiftColSelC) -> &'a mut SiftColSelC {
     unsafe {
-        &mut *pg_global::result_out(ptr::null_mut(), |out| {
+        &mut *crate::common::global_result_out(ptr::null_mut(), |out| {
             let sel = sift_rs_colw_sel_copy(unit, base)?;
             *out = McxtRef::from_raw(ptr::null_mut()).alloc(sel)?;
             Ok(())
@@ -38,20 +37,19 @@ pub extern "C" fn sift_f1_idx_scope_stats(
     st: Option<&mut core::mem::MaybeUninit<SiftSrcStatsC>>,
 ) -> bool {
     let (Some(index), Some(st)) = (index, st) else { return false };
-    unsafe { pg_result_out(index.as_ptr(), false, |o| sift_rs_f1_idx_scope_stats(index, st, o)) }
+    crate::common::rel_result_out(Some(index), false, |o| sift_rs_f1_idx_scope_stats(index, st, o))
 }
 pub unsafe extern "C" fn sift_scope_columns(
-    i: *mut sift_abi::HostRel,
+    i: Option<&sift_abi::HostRel>,
     kn: *const c_char,
-    k: *mut c_int,
-    a: *mut c_int,
+    k: Option<&mut c_int>,
+    a: Option<&mut c_int>,
 ) {
-    unsafe {
-        pg_global::result(|| {
-            (*k, *a) = scope_pairs::scope_columns(&*i, (!kn.is_null()).then(|| CStr::from_ptr(kn)))?;
-            Ok(())
-        })
-    };
+    let (Some(i), Some(k), Some(a)) = (i, k, a) else { return };
+    crate::common::global_result(|| {
+        (*k, *a) = scope_pairs::scope_columns(i, (!kn.is_null()).then(|| unsafe { CStr::from_ptr(kn) }))?;
+        Ok(())
+    });
 }
 fn scope_values<'a>(
     cx: McxtRef<'a>,
@@ -68,25 +66,24 @@ fn scope_values<'a>(
     Ok(&mut values[..n])
 }
 pub unsafe extern "C" fn sift_scope_groups(
-    h: *mut sift_abi::HostRel,
-    i: *mut sift_abi::HostRel,
+    h: Option<&sift_abi::HostRel>,
+    i: Option<&sift_abi::HostRel>,
     ord: c_int,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    sn: *mut sift_abi::HostSnap,
+    km: Option<PgRef<'_, sift_pg_base::abi::engine::CSiftKeyMap>>,
+    sn: Option<&sift_abi::HostSnap>,
     k: *const i64,
     nk: u32,
-    n: *mut u32,
+    n: Option<&mut u32>,
 ) -> *mut i64 {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |o| {
-            let keys = (!k.is_null()).then(|| crate::guard::opt_slice(k, nk as usize));
-            let pairs = scope_pairs::scope_groups(&*h, &*i, ord, PgRef::from_raw(km), &*sn, keys)?;
-            let values = scope_values(McxtRef::from_raw(ptr::null_mut()), &pairs)?;
-            *n = values.len() as u32;
-            *o = values.as_mut_ptr();
-            Ok(())
-        })
-    }
+    let (Some(h), Some(i), Some(sn), Some(n)) = (h, i, sn, n) else { return ptr::null_mut() };
+    crate::common::global_result_out(ptr::null_mut(), |o| {
+        let keys = (!k.is_null()).then(|| unsafe { crate::guard::opt_slice(k, nk as usize) });
+        let pairs = scope_pairs::scope_groups(h, i, ord, km, sn, keys)?;
+        let values = scope_values(unsafe { McxtRef::from_raw(ptr::null_mut()) }, &pairs)?;
+        *n = values.len() as u32;
+        *o = values.as_mut_ptr();
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_scope_members(
     h: *mut sift_abi::HostRel,
@@ -98,21 +95,19 @@ pub unsafe extern "C" fn sift_scope_members(
     nk: c_int,
     n: *mut u32,
 ) -> *mut i64 {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |o| {
-            let keys = (nk == 0 || !k.is_null()).then(|| crate::guard::opt_slice(k, nk.max(0) as usize));
-            let name = (!kn.is_null()).then(|| CStr::from_ptr(kn));
-            let pairs = scope_pairs::scope_key_pairs(&*h, &*i, name, PgRef::from_raw(km), Some(&*sn), keys)?;
-            let values = scope_values(McxtRef::from_raw(ptr::null_mut()), &pairs)?;
-            *n = values.len() as u32;
-            *o = values.as_mut_ptr();
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(ptr::null_mut(), |o| unsafe {
+        let keys = (nk == 0 || !k.is_null()).then(|| crate::guard::opt_slice(k, nk.max(0) as usize));
+        let name = (!kn.is_null()).then(|| CStr::from_ptr(kn));
+        let pairs = scope_pairs::scope_key_pairs(&*h, &*i, name, PgRef::from_raw(km), Some(&*sn), keys)?;
+        let values = scope_values(McxtRef::from_raw(ptr::null_mut()), &pairs)?;
+        *n = values.len() as u32;
+        *o = values.as_mut_ptr();
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_col_read(u: *const SiftColUnitC, c: c_int, s: *const SiftColSelC, v: *mut SiftColVecC) {
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             let mut vec = SiftColVecC::default();
             sift_rs_col_read(&*u, c, s.as_ref(), &mut vec)?;
             v.write(vec);
@@ -136,7 +131,7 @@ pub extern "C" fn sift_f1_source_range(
     cube: Option<&sift_abi::handles::SiftF1UnitSink>,
 ) {
     let (Some(base), Some(range)) = (base, range) else { return };
-    unsafe { pg_global::result(|| f1_source_range_impl(&*base.as_ptr().cast(), range, cube)) };
+    unsafe { crate::common::global_result(|| f1_source_range_impl(&*base.as_ptr().cast(), range, cube)) };
 }
 pub extern "C" fn sift_f1_par_plan(
     heap: Option<&HostRel>,
@@ -160,7 +155,7 @@ pub extern "C" fn sift_f1_src_fetch(
     isnull: Option<PgRef<'_, bool>>,
 ) -> bool {
     unsafe {
-        pg_global::result_out(false, |o| {
+        crate::common::global_result_out(false, |o| {
             let n = n.max(0) as usize;
             let attnos = sift_pg_base::guard::opt_slice(attnos.map_or(ptr::null(), |p| p.as_ptr().cast_const()), n);
             let values = sift_pg_base::guard::opt_slice_mut(values.map_or(ptr::null_mut(), PgRef::as_ptr), n);
@@ -177,7 +172,7 @@ pub extern "C" fn sift_f1_open_reader(
 ) -> *mut c_void {
     let Some(s) = s else { return ptr::null_mut() };
     unsafe {
-        pg_global::result_out(ptr::null_mut(), |o| {
+        crate::common::global_result_out(ptr::null_mut(), |o| {
             let source = &mut *s.as_ptr().cast();
             sift_rs_f1_open_reader(source, range)?;
             *o = source.source().as_ptr().cast();

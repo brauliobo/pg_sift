@@ -15,7 +15,6 @@ use crate::store::pages::{f1_pages, read_page};
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{
     TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err,
-    tbl_pg_val, tbl_pg_void,
 };
 use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CItemPointerData;
@@ -234,14 +233,14 @@ pub(crate) fn read_wbuf_page_copy_rs(
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_refresh(rel: &HostRel, st: &HostTableState) {
     // SAFETY: caller passes an open relation and its live state.
-    unsafe { tbl_pg_void(rel.as_ptr(), || refresh(rel, F1TblRel::from_host(st))) };
+    crate::dml::common::dml_void(Some(rel), || refresh(rel, F1TblRel::from_host(st)));
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_refresh_full(rel: &HostRel, st: &HostTableState) {
     // SAFETY: caller passes an open relation and its live state.
-    unsafe { tbl_pg_void(rel.as_ptr(), || refresh_full(rel, F1TblRel::from_host(st))) };
+    crate::dml::common::dml_void(Some(rel), || refresh_full(rel, F1TblRel::from_host(st)));
 }
 pub extern "C" fn sift_tbl_nvblocks(rel: &HostRel) -> u64 {
     // SAFETY: caller passes an open relation.
-    unsafe { tbl_pg_val(rel.as_ptr(), || nvblocks_rs(rel)) }
+    crate::dml::common::dml_val(Some(rel), || nvblocks_rs(rel))
 }

@@ -25,7 +25,7 @@ use crate::table::col::dict_ser::SiftCcPolicyC;
 use crate::table::col::runs::sift_crun_leaf_ok;
 use crate::table::common::{
     INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_INVALID_PARAM, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
-    TABLE_ERR_UNDEFINED_COLUMN, cstr_str, raise_pg_err, tbl_pg_void,
+    TABLE_ERR_UNDEFINED_COLUMN, cstr_str, raise_pg_err,
 };
 use crate::table::f2::leaf::{list_free, sift_tbl_is_table};
 use core::ffi::{CStr, c_char, c_int};
@@ -346,7 +346,7 @@ pub(crate) fn layout_check_rs(rel: &HostRel) -> Result<(), SiftError> {
 pub extern "C" fn sift_tbl_f1_paths_check(rel: &HostRel, attno: i16, spec: Option<core::ptr::NonNull<c_char>>) {
     // SAFETY: caller passes an open relation and either null or a valid C string in `spec`.
     unsafe {
-        tbl_pg_void(rel.as_ptr(), || {
+        crate::dml::common::dml_void(Some(rel), || {
             let cx = mcxt_create_small_here(c"sift_table paths layout")?;
             let extra = spec.map(|s| cstr_str(s.as_ptr()));
             let paths = declared_paths_rs(rel, attno, extra)?;
@@ -360,7 +360,7 @@ pub extern "C" fn sift_tbl_f1_paths_check(rel: &HostRel, attno: i16, spec: Optio
 pub extern "C" fn sift_table_paths_check_rs(fcinfo: &sift_abi::HostCallInfo) {
     // SAFETY: PostgreSQL SQL function entry point.
     unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+        crate::dml::common::dml_void(None, || {
             let args = crate::table::f2::pg::paths_args(fcinfo.as_ptr())?;
             let raw_oid = args.relid;
             let col_p: *const c_char = args.column.cast();
@@ -432,7 +432,7 @@ pub extern "C" fn sift_table_paths_check_rs(fcinfo: &sift_abi::HostCallInfo) {
 pub extern "C" fn sift_table_ddl_check_rs(fcinfo: &sift_abi::HostCallInfo) {
     // SAFETY: PostgreSQL event-trigger SQL entry point.
     unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+        crate::dml::common::dml_void(None, || {
             let ev = crate::table::f2::leaf_fast::ddl_event(fcinfo)?;
             let (kind, altered) = (ev.kind, ev.at_end != 0);
             let mut rv = ptr::null_mut();

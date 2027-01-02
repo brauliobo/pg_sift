@@ -166,7 +166,7 @@ impl SpoolIo<'_> {
         unsafe {
             let p = &*self.3;
             let ncols = p.str_cols.len();
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.0.data.as_ptr());
+            let _old_mcxt = crate::common::switch_mcxt(self.0.data.as_ref());
             let b = sift_cbatch_create(self.0.data.as_ptr(), p.sc.as_ptr());
             (&mut *b).keyed = true;
             sift_cbatch_reserve(b.as_mut(), rows)?;
@@ -214,7 +214,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             let mut inl = vec![false; ncols];
             let mut maps: Vec<Vec<u32>> = vec![Vec::new(); ncols];
             let mut map_ptrs: Vec<*mut u32> = vec![ptr::null_mut(); ncols];
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.0.data.as_ptr());
+            let _old_mcxt = crate::common::switch_mcxt(self.0.data.as_ref());
             let mut err_res: Result<(), SiftError> = Ok(());
             let b_dicts = opt_slice((&*b).dict, ncols);
             for (c, &d) in b_dicts.iter().enumerate() {
@@ -331,7 +331,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
         unsafe {
             let p = &mut *self.3;
             let ncols = p.str_cols.len();
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.0.data.as_ptr());
+            let _old_mcxt = crate::common::switch_mcxt(self.0.data.as_ref());
             let res = (|| -> Result<(), SiftError> {
                 self.0.rd = vec![None; ncols];
                 if has_dicts {

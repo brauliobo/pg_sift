@@ -23,10 +23,10 @@ pub(crate) fn att_opfamily_try(typid: u32) -> Result<u32, sift_host::SiftError> 
     Ok(pg::default_btree_opclass(u64::from(typid))? as u32)
 }
 pub(crate) fn f1_owns_rel_try(relid: u32, is_table: bool) -> Result<bool, SiftError> {
-    Ok(unsafe { pg::get_rel_relkind(u64::from(relid), is_table) }? != 0)
+    Ok(pg::get_rel_relkind(u64::from(relid), is_table)? != 0)
 }
 pub(crate) fn table_relation_size_try(heap: &HostRel) -> Result<u64, sift_host::SiftError> {
-    unsafe { pg::table_relation_size(heap) }
+    pg::table_relation_size(heap)
 }
 pub(crate) fn delta_next_try(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::SiftError> {
     Ok(unsafe { pg::delta_next(ptr::from_mut(s).cast()) }? != 0)

@@ -57,7 +57,7 @@ pub(crate) fn wbuf_arena_init_cb_rs(storage: &mut core::mem::MaybeUninit<ArenaC>
     }
 }
 pub(crate) fn wbuf_key_leaf_pg(index: &sift_abi::HostRel) -> c_int {
-    unsafe { pg::write_buffer_key(index) as i64 as c_int }
+    pg::write_buffer_key(index) as i64 as c_int
 }
 pub(crate) fn rel_tablespace(index: &HostRel) -> u32 {
     unsafe {
@@ -84,7 +84,7 @@ pub(crate) fn rel_set_hint(index: &sift_abi::HostRel, hint: &SiftCWbufHintC) {
     unsafe { pg::set_buffer_hint(index, ptr::from_ref(hint).cast()) };
 }
 pub(crate) fn invalidate_plans_try(heapoid: u32) -> Result<(), SiftError> {
-    unsafe { pg::cache_invalidate_relcache_by_relid(u64::from(heapoid)) }
+    pg::cache_invalidate_relcache_by_relid(u64::from(heapoid))
 }
 pub(crate) fn flag_overflow_try(
     index: &HostRel,
@@ -266,6 +266,6 @@ pub(crate) fn ref_fetch_try(
     }
 }
 pub(crate) fn ref_rebuild_gate_try() -> Result<(), SiftError> {
-    unsafe { pg::test_gate() }
+    pg::test_gate()
 }
 pub(crate) use crate::leaf::arena_sort::*;

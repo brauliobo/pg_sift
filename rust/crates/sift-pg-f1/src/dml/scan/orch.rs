@@ -82,9 +82,9 @@ pub(crate) extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn sift_tbl_tuple_get_latest_tid(s: &mut SiftTblScan<'_>, tid: &mut CItemPointerData) {
     // SAFETY: PostgreSQL passes a scan with its table and snapshot, and a row that may exist.
-    unsafe {
+    {
         let rel = s.host_rel();
-        tbl_pg_void(rel.as_ptr(), || {
+        crate::dml::common::dml_void(Some(rel), || {
             let mut table = F1Table::open(rel)?;
             table.sync()?;
             *tid = key_tid(table.latest_version(s.snap_ref()?, item_ptr_bound_pack(*tid))?);

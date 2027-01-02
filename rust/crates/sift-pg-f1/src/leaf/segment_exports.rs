@@ -71,15 +71,16 @@ pub(crate) fn sift_cseg_live_rows(seg: Segment<'_>) -> u64 {
     seg_result(seg, crate::seg::core_exports::live_rows)
 }
 pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
-    seg: *mut SiftColSegmentC,
+    seg: Option<&SiftColSegmentC>,
     u: u32,
     want: *const bool,
-    dst: *mut SiftColBatchC,
+    dst: Option<&mut SiftColBatchC>,
 ) {
+    let (Some(seg), Some(dst)) = (seg, dst) else { return };
     unsafe {
-        seg_result(Segment::from_ref(&*seg), |s| {
+        seg_result(Segment::from_ref(seg), |s| {
             let want = (!want.is_null()).then(|| sift_pg_base::guard::opt_slice(want, s.columns().len()));
-            crate::seg::maint::decode_unit(s, u, &mut *dst, want, None)
+            crate::seg::maint::decode_unit(s, u, dst, want, None)
         });
     }
 }
@@ -88,6 +89,9 @@ pub extern "C" fn sift_cseg_verify(seg: Option<&SiftColSegmentC>) -> u64 {
     seg.map_or(0, |seg| unsafe { seg_result(Segment::from_ref(seg), crate::seg::maint_verify::verify_segment) })
 }
 pub unsafe extern "C" fn sift_col_dict_full(gctx: *const c_void, self_p: *mut SiftColDict) {
+    if gctx.is_null() || self_p.is_null() {
+        return;
+    }
     let idx = unsafe { (*gctx.cast::<crate::seg::DictLookC<'_>>()).seg.index };
     unsafe {
         pg_result(idx, || crate::seg::dict_exports::dict_full(&*gctx.cast(), &mut *self_p.cast()));

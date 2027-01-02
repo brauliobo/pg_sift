@@ -13,7 +13,6 @@ use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 #[derive(Default)]
 struct SegSums {
@@ -226,7 +225,7 @@ fn run_sections_sql(
 }
 fn sections_sql_entry(fcinfo: &sift_abi::HostCallInfo, test: bool) -> u64 {
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             let fc = sift_pg_base::pg::borrow::PgRef::from_raw(core::ptr::from_ref(fcinfo))
                 .ok_or_else(|| SiftError::invariant("missing fcinfo"))?;
             run_sections_sql(fc, test)

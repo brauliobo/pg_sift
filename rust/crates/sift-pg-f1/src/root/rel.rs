@@ -20,7 +20,6 @@ use sift_host::SiftError;
 use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const SIFT_COL_DICT_AUTO: c_int = 0;
 const SIFT_COL_DICT_ON: c_int = 1;
@@ -53,21 +52,20 @@ pub extern "C" fn sift_f1_max_leaves() -> c_int {
     unsafe { crate::c::sift_host_limit_get(c"col_leaves".as_ptr(), 128) as i32 }
 }
 pub unsafe extern "C" fn sift_f1_derived_leaves(
-    index: *mut HostRel,
-    r: *mut sift_abi::handles::SiftColRel,
+    index: Option<&HostRel>,
+    r: Option<&mut sift_abi::handles::SiftColRel>,
     defs: *mut SiftColDef,
     n: c_int,
     max: c_int,
 ) -> c_int {
-    let mut out = 0;
-    unsafe {
-        pg_global::result(|| {
-            let req = pg_leaf!(RootColumn; i32s_0: 0, p0: index, p1: r, p2: defs, i32s_3: n, i32s_4: max).try_run()?;
-            out = req.i32s_2;
-            Ok(())
-        });
-    }
-    out
+    let (Some(index), Some(r)) = (index, r) else { return 0 };
+    crate::common::global_result_out(0, |out| {
+        let req = unsafe {
+            pg_leaf!(RootColumn; i32s_0: 0, p0: index.as_ptr(), p1: core::ptr::from_mut(r), p2: defs, i32s_3: n, i32s_4: max).try_run()?
+        };
+        *out = req.i32s_2;
+        Ok(())
+    })
 }
 fn f1_init_rel_impl(
     index: &HostRel,
@@ -232,7 +230,7 @@ pub extern "C" fn sift_f1_init_rel(
 pub extern "C" fn sift_f1_stored_layout(index: &HostRel, hash: Option<&mut u32>, flags: Option<&mut u32>) -> bool {
     let mut ok = false;
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             let r = pg_leaf!(RootStats; i32s_0: 1, p0: index.as_ptr()).try_run()?;
             if let Some(hash) = hash {
                 *hash = r.u32s_0;
@@ -292,7 +290,7 @@ pub extern "C" fn sift_f1_rekey_layout(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             ok = f1_rekey_layout_impl(index, schema, &*crate::pg::mcxt_current())?;
             Ok(())
         });

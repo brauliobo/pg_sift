@@ -24,8 +24,8 @@ pub extern "C" fn sift_tbl_tuple_fetch_row_version(
     slot: &mut HostSlot,
 ) -> bool {
     // SAFETY: PostgreSQL passes an open relation, tid, snapshot, and slot.
-    unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
+    {
+        crate::dml::common::dml_val(Some(rel), || {
             F1Table::open(rel)?.in_context(|table| {
                 crate::table::f2::pg::predicate_lock(rel.as_ptr(), snap.as_ptr())?;
                 table.sync()?;
@@ -37,21 +37,21 @@ pub extern "C" fn sift_tbl_tuple_fetch_row_version(
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn sift_tbl_tuple_tid_valid(s: &mut SiftTblScan<'_>, tid: &mut CItemPointerData) -> bool {
     // SAFETY: PostgreSQL passes a live scan and tid.
-    unsafe {
+    {
         let ip = *tid;
         let off = u32::from(ip.ip_posid);
         if !(1..=SIFT_TBL_MAX_OFF).contains(&off) {
             return false;
         }
         let rel = s.host_rel();
-        tbl_pg_val(rel.as_ptr(), || Ok(u64::from(ip.block()) < nvblocks_rs(rel)?))
+        crate::dml::common::dml_val(Some(rel), || Ok(u64::from(ip.block()) < nvblocks_rs(rel)?))
     }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_tuple_satisfies_snapshot(rel: &HostRel, slot: &mut HostSlot, snap: &HostSnap) -> bool {
     // SAFETY: PostgreSQL passes an open relation, live slot, and snapshot.
     unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
+        crate::dml::common::dml_val(Some(rel), || {
             let mut table = F1Table::open(rel)?;
             table.sync()?;
             let pg_tid = (*slot.as_ptr().cast::<TupleTableSlot>()).tts_tid;
@@ -113,7 +113,7 @@ pub extern "C" fn sift_tbl_index_delete_tuples(rel: &HostRel, delstate: &mut TM_
     // SAFETY: PostgreSQL passes an open table, and the entries of one index page with a status for each.
     unsafe {
         let op = delstate;
-        tbl_pg_val(rel.as_ptr(), || {
+        crate::dml::common::dml_val(Some(rel), || {
             let mut table = F1Table::open(rel)?;
             table.sync()?;
             let n = usize::try_from(op.ndeltids).unwrap_or(0);

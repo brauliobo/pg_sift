@@ -17,9 +17,7 @@ use crate::dml::versions::SegmentVersions;
 use crate::leaf::ops_vtables::sift_tbl_f1_ops;
 use crate::store::pages::f1_pages;
 use crate::store::types::CSiftSegEntry;
-use crate::table::common::{
-    TABLE_ERR_INTERNAL, pg_alloc_in, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
-};
+use crate::table::common::{TABLE_ERR_INTERNAL, pg_alloc_in, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr};
 use crate::table::f2::leaf::pfree;
 use crate::xact;
 use core::ffi::{c_int, c_void};
@@ -79,10 +77,10 @@ pub(crate) fn seg_map_rs<'a>(map: &'a mut CSiftTblSeg, seg: &CSiftTblScanSeg) ->
     }
     map
 }
-unsafe extern "C" fn par_xact_end_cb(_ev: c_int, _arg: *mut c_void) {
+extern "C" fn par_xact_end_cb(_ev: c_int, _arg: *mut c_void) {
     PAR_IMAGES.with(|q| q.borrow_mut().clear());
 }
-unsafe extern "C" fn par_subxact_end_cb(ev: c_int, _m: u32, _p: u32, _arg: *mut c_void) {
+extern "C" fn par_subxact_end_cb(ev: c_int, _m: u32, _p: u32, _arg: *mut c_void) {
     if ev == 2 {
         PAR_IMAGES.with(|q| q.borrow_mut().clear());
     }
@@ -97,8 +95,8 @@ unsafe extern "C" fn scan_rs_drop_cb(box_ptr: *mut c_void) {
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn sift_tbl_parallelscan_estimate(rel: &HostRel) -> usize {
     // SAFETY: PostgreSQL passes an open relation.
-    unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
+    {
+        crate::dml::common::dml_val(Some(rel), || {
             let host = rel;
             let st = tbl_rel(host)?;
             refresh(host, st)?;
@@ -123,7 +121,7 @@ pub(crate) extern "C" fn sift_tbl_parallelscan_initialize(
 ) -> usize {
     // SAFETY: PostgreSQL passes an open relation and a DSM buffer sized by `sift_tbl_parallelscan_estimate`.
     unsafe {
-        tbl_pg_val(rel.as_ptr(), || {
+        crate::dml::common::dml_val(Some(rel), || {
             let relid = crate::table::leaf::rel_id(&rel);
             let img = PAR_IMAGES.with(|q| {
                 let mut v = q.borrow_mut();
@@ -287,7 +285,7 @@ pub(crate) extern "C" fn sift_tbl_scan_begin(
 pub(crate) extern "C" fn sift_tbl_scan_end(s: &mut SiftTblScan<'_>) {
     // SAFETY: PostgreSQL passes a scan created by `sift_tbl_scan_begin`.
     unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+        crate::dml::common::dml_void(None, || {
             crate::table::f2::pg::end_bitmap(ptr::from_mut(s).cast())?;
 
             let (snap, flags) = (s.base.rs_snapshot.cast(), s.flags());
@@ -316,12 +314,12 @@ pub(crate) extern "C" fn sift_tbl_scan_rescan(
 ) {
     // SAFETY: PostgreSQL passes a live scan.
     unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+        crate::dml::common::dml_void(None, || {
             crate::table::f2::pg::end_bitmap(ptr::from_mut(s).cast())?;
 
             scan_close_state_rs(s, true)?;
             let cx = crate::table::f2::pg::chunk_context(s);
-            let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
+            let _context = crate::common::switch_mcxt(cx);
             scan_open_state_rs(s)
         });
     }
@@ -338,8 +336,8 @@ pub(crate) fn ensure_scan_gscan_rs<'a>(
     let desc = s.desc.ok_or_else(|| SiftError::invariant("missing scan descriptor"))?;
     let snap = snap_override.or_else(|| s.snap_opt());
     // SAFETY: `chunk_cx` is the owning memory context of `s`, and `s`'s desc and dir are live.
-    let g_res = unsafe {
-        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.as_ptr());
+    let g_res = {
+        let _old_cx_mcxt = crate::common::switch_mcxt(chunk_cx);
         gscan_begin_rs(s.host_rel(), desc, s.st, GroupDirectory::Scan(dir), snap)
     };
     s.g = Some(g_res?);
@@ -412,8 +410,8 @@ pub extern "C" fn sift_rs_f1_index_fetch_begin(rel: &HostRel) -> *mut sift_pg_ba
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn sift_tbl_index_fetch_reset(f: &mut F1FetchRs<'_>) {
     // SAFETY: PostgreSQL passes a fetch state created by `sift_rs_f1_index_fetch_begin`.
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+    {
+        crate::dml::common::dml_void(None, || {
             let (host, st) = (f.rel, f.st);
             refresh(host, st)?;
             st.tomb_sync_all_res(host, false)?;
@@ -426,7 +424,7 @@ pub(crate) extern "C" fn sift_tbl_index_fetch_reset(f: &mut F1FetchRs<'_>) {
 pub(crate) extern "C" fn sift_tbl_index_fetch_end(f: &mut F1FetchRs<'_>) {
     // SAFETY: PostgreSQL passes a fetch state created by `sift_rs_f1_index_fetch_begin`.
     unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
+        crate::dml::common::dml_void(None, || {
             if let Some(cx) = f.cxt.take() {
                 mcxt_delete(cx.into_raw())?;
             }
@@ -445,9 +443,9 @@ pub(crate) extern "C" fn sift_tbl_index_fetch_tuple(
     all_dead: Option<&mut core::mem::MaybeUninit<bool>>,
 ) -> bool {
     // SAFETY: PostgreSQL passes valid fetch state, tid, snapshot, slot, and `call_again`.
-    unsafe {
+    {
         call_again.write(false);
-        tbl_pg_val(f.rel.as_ptr(), || {
+        crate::dml::common::dml_val(Some(f.rel), || {
             F1Table::with_state(f.rel, f.st).in_context(|table| {
                 let fresh = core::mem::replace(&mut f.fresh, false);
                 if fresh && isolation_is_serializable() {
@@ -563,7 +561,7 @@ pub(crate) extern "C" fn sift_tbl_filter_page(
     // SAFETY: PostgreSQL passes a live fetch state, snapshot, and `SIFT_OFFMASK_WORDS`-word mask.
     unsafe {
         let rel = f.rel;
-        tbl_pg_val(rel.as_ptr(), || {
+        crate::dml::common::dml_val(Some(rel), || {
             if f.pages.is_none() || vblock >= f.vend {
                 f.pages = None;
                 let st = f.st;

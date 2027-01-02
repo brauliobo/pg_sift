@@ -1,12 +1,10 @@
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::mvcc::Deletion;
-use crate::table::common::tbl_pg_val;
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::iter::TombWalk;
 use crate::xact;
 use core::cell::RefCell;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CSiftTomb};
 use sift_host::SiftError;
 use sift_table_f1::vac_engine::{
@@ -88,8 +86,8 @@ impl TombKeep<'_> {
 }
 pub(crate) extern "C" fn vac_tomb_keep(e: &mut CSiftTomb, keep: &mut TombKeep<'_>) -> bool {
     // SAFETY: the log rewrite passes a live entry and the `TombKeep` it was started with.
-    unsafe {
-        tbl_pg_val(ptr::null_mut(), || {
+    {
+        crate::dml::common::dml_val(None, || {
             let kept = keep.keep(*e)?;
             if let Some(kept) = kept {
                 *e = kept;

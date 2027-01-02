@@ -325,7 +325,7 @@ unsafe extern "C" {
     static sift_f1_tbl_cache_kind: sift_pg_base::abi::shared_types::CCacheKind;
 }
 static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
-pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut c_void) {
+pub(crate) extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut c_void) {
     if ev != XACT_EVENT_COMMIT && ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PREPARE {
         return;
     }

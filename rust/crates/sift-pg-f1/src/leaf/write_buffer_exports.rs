@@ -11,8 +11,6 @@ use crate::wbuf::{SiftCWbufHintC, SiftSegEntryC};
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result_out;
 pub extern "C" fn sift_cwbuf_append(
     index: Option<&HostRel>,
     h: Option<&mut SiftCWbufHintC>,
@@ -21,18 +19,16 @@ pub extern "C" fn sift_cwbuf_append(
     xmin: u32,
     is_ref: bool,
 ) -> bool {
-    unsafe {
-        pg_result_out(index.map_or(core::ptr::null_mut(), HostRel::as_ptr), false, |o| {
-            let (idx, href, sref, rref) = (
-                index.ok_or_else(|| sift_host::SiftError::invalid("null index"))?,
-                h.ok_or_else(|| sift_host::SiftError::invalid("null hint"))?,
-                schema.ok_or_else(|| sift_host::SiftError::invalid("null schema"))?,
-                row.ok_or_else(|| sift_host::SiftError::invalid("null row"))?,
-            );
-            *o = sift_rs_cwbuf_append(idx, href, sref, rref, xmin, is_ref)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(index, false, |o| {
+        let (idx, href, sref, rref) = (
+            index.ok_or_else(|| sift_host::SiftError::invalid("null index"))?,
+            h.ok_or_else(|| sift_host::SiftError::invalid("null hint"))?,
+            schema.ok_or_else(|| sift_host::SiftError::invalid("null schema"))?,
+            row.ok_or_else(|| sift_host::SiftError::invalid("null row"))?,
+        );
+        *o = sift_rs_cwbuf_append(idx, href, sref, rref, xmin, is_ref)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_cwbuf_summary(
     index: &HostRel,
@@ -40,31 +36,27 @@ pub extern "C" fn sift_cwbuf_summary(
     nrows: Option<&mut u64>,
     npages: Option<&mut u64>,
 ) {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result(index.as_ptr(), || {
-            let (rows, pages) = sift_rs_cwbuf_summary(index, entry)?;
-            if let Some(n) = nrows {
-                *n = rows;
-            }
-            if let Some(n) = npages {
-                *n = pages;
-            }
-            Ok(())
-        })
-    };
+    crate::common::rel_result(Some(index), || {
+        let (rows, pages) = sift_rs_cwbuf_summary(index, entry)?;
+        if let Some(n) = nrows {
+            *n = rows;
+        }
+        if let Some(n) = npages {
+            *n = pages;
+        }
+        Ok(())
+    });
 }
 pub extern "C" fn sift_cwbuf_pending(index: Option<&mut u32>) -> bool {
-    unsafe {
-        pg_global::result_out(false, |o| {
-            if let Some(oid) = sift_rs_cwbuf_pending()? {
-                if let Some(index) = index {
-                    *index = oid;
-                }
-                *o = true;
+    crate::common::global_result_out(false, |o| {
+        if let Some(oid) = sift_rs_cwbuf_pending()? {
+            if let Some(index) = index {
+                *index = oid;
             }
-            Ok(())
-        })
-    }
+            *o = true;
+        }
+        Ok(())
+    })
 }
 pub extern "C" fn sift_cwbuf_flush(index: Option<&HostRel>) -> bool {
     let Some(index) = index else { return false };
@@ -73,29 +65,29 @@ pub extern "C" fn sift_cwbuf_flush(index: Option<&HostRel>) -> bool {
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_cwbuf_pend(
-    index: *mut HostRel,
-    h: *mut SiftCWbufHintC,
-    schema: *const SiftColSchema,
-    row: *const SiftColRowC,
+pub extern "C" fn sift_cwbuf_pend(
+    index: Option<&HostRel>,
+    h: Option<&mut SiftCWbufHintC>,
+    schema: Option<&SiftColSchema>,
+    row: Option<&SiftColRowC>,
     xmin: u32,
     is_ref: bool,
-    crossed: *mut bool,
+    crossed: Option<&mut bool>,
 ) -> bool {
-    unsafe {
-        pg_result_out(index, false, |o| {
-            let (idx, href, sref, rref) = (
-                index.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null index"))?,
-                h.as_mut().ok_or_else(|| sift_host::SiftError::invalid("null hint"))?,
-                schema.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null schema"))?,
-                row.as_ref().ok_or_else(|| sift_host::SiftError::invalid("null row"))?,
-            );
-            let (pended, did_cross) = sift_rs_cwbuf_pend(idx, href, sref, rref, xmin, is_ref)?;
-            sift_pg_base::guard::write_opt(crossed, did_cross);
-            *o = pended;
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(index, false, |o| {
+        let (idx, href, sref, rref) = (
+            index.ok_or_else(|| sift_host::SiftError::invalid("null index"))?,
+            h.ok_or_else(|| sift_host::SiftError::invalid("null hint"))?,
+            schema.ok_or_else(|| sift_host::SiftError::invalid("null schema"))?,
+            row.ok_or_else(|| sift_host::SiftError::invalid("null row"))?,
+        );
+        let (pended, did_cross) = sift_rs_cwbuf_pend(idx, href, sref, rref, xmin, is_ref)?;
+        if let Some(c) = crossed {
+            *c = did_cross;
+        }
+        *o = pended;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_cwbuf_seal(index: Option<&HostRel>, force: bool) -> u64 {
     let Some(index) = index else { return 0 };

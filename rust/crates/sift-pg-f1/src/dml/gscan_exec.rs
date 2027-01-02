@@ -15,7 +15,7 @@ use crate::host::sift_mem_budget_bytes;
 use crate::scan::read::ops::sift_col_unit_ref;
 use crate::scan::source::ops::sift_col_sel_idx;
 use crate::table::col::api::SiftColSchema;
-use crate::table::common::{TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_val, tbl_pg_void};
+use crate::table::common::{TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -111,8 +111,8 @@ pub(crate) struct GscanState<'a> {
 }
 extern "C" fn gscan_vis_sb(v: &VisArg<'_>, sb: u32, pm: &mut [u64; SIFT_PAGEMASK_WORDS]) {
     // SAFETY: column source passes back `VisArg` and `SIFT_PAGEMASK_WORDS` words.
-    unsafe {
-        tbl_pg_void(v.rel.as_ptr(), || {
+    {
+        crate::dml::common::dml_void(Some(v.rel), || {
             let pages = v.pages.try_borrow().map_err(|_| SiftError::invariant("table visibility is in use"))?;
             let pl = !v.buffered.contains(&sb)
                 && sb_is_plain(F1Table::with_state(v.rel, v.st), &pages.versions, v.snapshot, sb)?;
@@ -133,8 +133,8 @@ pub(crate) fn sb_is_plain(
 }
 extern "C" fn gscan_vis_pg(v: &VisArg<'_>, blk: u32, om: &mut [u64; crate::dml::leaf::SIFT_OFFMASK_WORDS]) -> c_int {
     // SAFETY: column source passes back `VisArg` and `SIFT_OFFMASK_WORDS` words.
-    unsafe {
-        tbl_pg_val(v.rel.as_ptr(), || {
+    {
+        crate::dml::common::dml_val(Some(v.rel), || {
             let snap = v.snapshot.ok_or_else(|| SiftError::invariant("page visibility requires a snapshot"))?;
             let mut pages = v.pages.try_borrow_mut().map_err(|_| SiftError::invariant("table visibility is in use"))?;
             filter_page_vers_rs(F1Table::with_state(v.rel, v.st), snap, &mut pages, blk, om, false)

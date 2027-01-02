@@ -123,7 +123,7 @@ fn sc_hop<'a>(
         ps.skey = c.3 as i16;
         ps.km = km;
         if hop == 0 {
-            let map = unsafe { pg::keymap_transient(&rel, i64::from(ps.member)) }?;
+            let map = pg::keymap_transient(&rel, i64::from(ps.member))?;
             ps.kma = unsafe { PgRef::from_raw(map.cast()) };
         }
     } else {

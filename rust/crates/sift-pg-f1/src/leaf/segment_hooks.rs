@@ -69,7 +69,7 @@ pub(crate) fn sift_r3_probe_open_rel(
     hrel: u32,
 ) -> Result<Option<(sift_pg_base::pg::OpenRel, u32)>, sift_host::SiftError> {
     // SAFETY: opens heap relation `hrel`.
-    let c = unsafe { pg::relation_get(u64::from(hrel), 0) }?;
+    let c = pg::relation_get(u64::from(hrel), 0)?;
     Ok(unsafe { sift_pg_base::pg::OpenRel::from_open(c.1.cast()) }.map(|rel| (rel, c.0 as u32)))
 }
 pub(crate) fn sift_r3_probe_read_key(
@@ -83,7 +83,7 @@ pub(crate) fn sift_r3_probe_read_key(
     if att < 1 {
         return Ok(None);
     }
-    let (found, key) = unsafe { pg::read_buffer(rel, u64::from(off), u64::from(blk), i64::from(att), wide, two)? };
+    let (found, key) = pg::read_buffer(rel, u64::from(off), u64::from(blk), i64::from(att), wide, two)?;
     Ok((found != 0).then_some(key))
 }
 pub(crate) fn sift_r3_sr_get_copy<const OPEN: bool>(
@@ -123,7 +123,7 @@ pub(crate) fn sift_r3_sr_read_ranges(seg: Segment<'_>, r: &[SiftSrRangeC]) -> Re
 }
 pub(crate) fn sift_r3_format_error(index: &HostRel, fmt: c_int) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes valid index relation.
-    unsafe { pg::segment_error(index, i64::from(fmt)) }
+    pg::segment_error(index, i64::from(fmt))
 }
 pub(crate) fn sift_r3_set_unit_view_fill(v: &mut SiftCUnitViewC, seg: Segment<'_>, u: u32) {
     // SAFETY: caller passes valid unit view and segment pointers.

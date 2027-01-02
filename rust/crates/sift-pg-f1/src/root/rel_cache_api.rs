@@ -94,7 +94,7 @@ fn col_index_meta_impl(index: &HostRel, memo: Option<&mut SiftColLeafMemoC>) -> 
     let entry = if let Some(hit) = cached {
         hit
     } else {
-        let _guard = cx.map(|p| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(p.as_ptr()) });
+        let _guard = cx.map(|p| unsafe { crate::common::switch_mcxt(p.as_ref()) });
         let (mut entry, dir) = rc_index_meta_read_rs(index)?;
         if memo.is_some() {
             let (l0, _, l1, _) = leaf_cache_entry(index, Some(dir.header()))?;

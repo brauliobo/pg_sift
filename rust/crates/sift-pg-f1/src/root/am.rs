@@ -10,7 +10,6 @@ use core::ffi::c_int;
 use sift_host::SiftError;
 use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub use sift_pg_col::settings::{SIFT_COL_FORMAT_MINOR, sift_col_format_minor};
 const SUBXACT_EVENT_START_SUB: c_int = sift_pg_sys::pg::SubXactEvent::SUBXACT_EVENT_START_SUB.0 as c_int;
@@ -265,7 +264,7 @@ pub extern "C" fn sift_col_f1_flush_held() {
 }
 pub extern "C" fn sift_col_stmt_loaded() {
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             let (active, in_copy) = load_in_copy_rs()?;
             if active {
                 let b = &mut *BATCH.as_ptr();
@@ -279,7 +278,7 @@ pub extern "C" fn sift_col_stmt_loaded() {
 }
 pub extern "C" fn sift_col_stmt_start(qd: Option<PgRef<'_, sift_pg_base::sys::pg::QueryDesc>>) {
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             let Some(qd) = qd.and_then(|p| PgRef::from_raw(p.as_ptr().cast())) else {
                 return Ok(());
             };
@@ -289,7 +288,7 @@ pub extern "C" fn sift_col_stmt_start(qd: Option<PgRef<'_, sift_pg_base::sys::pg
 }
 pub extern "C" fn sift_col_stmt_finish(qd: Option<PgRef<'_, sift_pg_base::sys::pg::QueryDesc>>) {
     unsafe {
-        pg_global::result(|| {
+        crate::common::global_result(|| {
             let Some(qd) = qd else {
                 return Ok(());
             };

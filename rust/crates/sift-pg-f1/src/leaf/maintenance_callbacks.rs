@@ -21,9 +21,8 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::CallArgs;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::externs::index_close;
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 pub(crate) const fn pg_sqlstate(code: &[u8; 5]) -> i64 {
     crate::store::host::make_sqlstate(*code) as i64
@@ -46,7 +45,7 @@ pub extern "C" fn sift_rs_b2_cb_void(
         match id {
             0 => {
                 let arg = &*c.cast::<DirMutArg<'_>>();
-                pg_global::result(|| {
+                crate::common::global_result(|| {
                     let dir = PgRef::from_raw(b).ok_or_else(|| sift_host::SiftError::invariant("missing dir"))?;
                     match arg {
                         DirMutArg::Adopt(payload) => maint_adopt_switch_rs(dir, payload),
@@ -98,7 +97,7 @@ pub extern "C" fn sift_rs_b2_cb_void(
                 });
             }
             _ => {
-                pg_global::result(|| {
+                crate::common::global_result(|| {
                     let name_slot =
                         PgRef::from_raw(c).ok_or_else(|| sift_host::SiftError::invariant("missing name slot"))?;
                     run_worker_body_rs(
@@ -147,7 +146,7 @@ pub extern "C" fn sift_rs_b2_cb_u64(
                 });
                 u64::from(o)
             }
-            _ => u64::from(pg_global::result_out(false, |o| {
+            _ => u64::from(crate::common::global_result_out(false, |o| {
                 *o = still_orphan_rs(i0 as u32, u0 as u32)?;
                 Ok(())
             })),
@@ -285,7 +284,7 @@ pub extern "C" fn sift_rs_b2_mops_switching(index: Option<&HostRel>, old: Option
     let Some(index) = index else { return };
     unsafe {
         let old = old.map_or(ptr::null_mut(), PgRef::as_ptr);
-        pg_result(index.as_ptr(), || {
+        crate::common::rel_result(Some(index), || {
             crate::maint::ops::sift_rs_col_dv_rekey(index, sift_pg_base::guard::opt_slice(old, nold.max(0) as usize))
         });
     }
