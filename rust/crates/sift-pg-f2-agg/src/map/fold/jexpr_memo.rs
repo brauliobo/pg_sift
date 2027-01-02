@@ -39,45 +39,33 @@ impl<'a> MemoCol<'a> {
     const EMPTY: Self = Self { valid: MemoValid::None, slice: SvecSlice::Bool(&[]) };
 }
 
-#[inline]
-fn mix64(mut x: u64) -> u64 {
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    x ^ (x >> 33)
-}
-
-#[inline]
+#[inline(always)]
 fn hash_inputs(cols: &[MemoCol<'_>], r: usize) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    use core::hash::Hasher;
+    let mut h = sift_abi::hash::FxHasher::default();
     for col in cols {
-        let val = if !col.valid.at(r) {
-            NULL_MIX
+        if !col.valid.at(r) {
+            h.write_u64(NULL_MIX);
         } else {
             match col.slice {
-                SvecSlice::Bool(xs) => u64::from(xs[r]),
-                SvecSlice::I32(xs) => u64::from(xs[r] as u32),
-                SvecSlice::Dict32(xs) => u64::from(xs[r]),
-                SvecSlice::I64(xs) => xs[r] as u64,
-                SvecSlice::F64(xs) => xs[r],
+                SvecSlice::Bool(xs) => h.write_u64(u64::from(xs[r])),
+                SvecSlice::I32(xs) => h.write_u32(xs[r] as u32),
+                SvecSlice::Dict32(xs) => h.write_u32(xs[r]),
+                SvecSlice::I64(xs) => h.write_i64(xs[r]),
+                SvecSlice::F64(xs) => h.write_u64(xs[r]),
                 SvecSlice::StrView(xs) => {
                     let sv = &xs[r];
-                    let mut sh = u64::from(sv.len);
-                    for &b in sv.as_bytes() {
-                        sh = (sh ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
-                    }
-                    sh
+                    h.write_u32(sv.len);
+                    h.write(sv.as_bytes());
                 }
-                _ => 0,
+                _ => h.write_u64(0),
             }
-        };
-        h = mix64(h ^ val);
+        }
     }
-    h
+    h.finish()
 }
 
-#[inline]
+#[inline(always)]
 fn inputs_equal(cols: &[MemoCol<'_>], a: usize, b: usize) -> bool {
     for col in cols {
         let (va, vb) = (col.valid.at(a), col.valid.at(b));

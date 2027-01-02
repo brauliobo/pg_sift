@@ -221,6 +221,7 @@ pub(crate) fn cal_start_date_inner(d0: i32, stride: i64) -> Option<i32> {
 pub fn sift_agg_preagg_month_start_date(month_id: i32) -> Option<i32> {
     cal_start_date_inner(pag_month_first_day(month_id), SIFT_DATEBIN_MONTH)
 }
+#[inline(always)]
 pub(crate) fn pay_str(dim: StarDimView<'_>, pay: usize, row: u32) -> Option<CSiftStrView> {
     dim.text(pay, row).map(|text| crate::map::abi::make_str_view(text.as_ptr(), text.len() as u32))
 }

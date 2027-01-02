@@ -7,6 +7,7 @@ use core::cmp::Ordering;
 use core::mem::MaybeUninit;
 use sift_f2_wire::key_marks::enc::{
     SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEYCOL_DESC, SiftKeyCol, SiftKeySpec, SiftKeyVal as WireKeyVal,
+    encode_int_key_val,
 };
 use sift_f2_wire::key_marks::reader::KeyMarks;
 fn below_range(km: &KeyMarks<'_>, g: u32, r: &SiftMarkRangeC) -> bool {
@@ -63,16 +64,24 @@ pub fn sift_key_marks_spans(k: &KeyMarks<'_>, plan: Option<&SiftKeyPlanC>, spans
         }),
     )
 }
+#[inline]
 fn lead_range(plan: &SiftKeyPlanC, lead: &SiftKeyLeadPlan, at: u64, key_bytes: u8) -> SiftMarkRangeC {
     let ranges = plan.ranges();
-    let n_u64 = ranges.len() as u64;
-    let tail = &ranges[(at % n_u64) as usize];
-    let val = lead.vals()[(at / n_u64) as usize];
+    let (tail, val) = if ranges.len() == 1 {
+        (&ranges[0], lead.vals()[at as usize])
+    } else {
+        let n_u64 = ranges.len() as u64;
+        (&ranges[(at % n_u64) as usize], lead.vals()[(at / n_u64) as usize])
+    };
     let mut p = Bound::default();
     let mut r = SiftMarkRangeC { has_lo: true, ..SiftMarkRangeC::default() };
-    let spec = SiftKeySpec { ncols: 1, key_bytes, cols: [SiftKeyCol::default(); SIFT_KEY_COLS_MAX] };
     let kb = usize::from(key_bytes);
-    if let Some((written, trunc)) =
+    if let Some((buf, len)) = encode_int_key_val(&lead.col, val) {
+        let n = len.min(kb);
+        p.b[..n].copy_from_slice(&buf[..n]);
+        p.len = n as u32;
+        p.trunc = len > kb;
+    } else if let Some((written, trunc)) =
         sift_f2_wire::key_marks::encode_key_val_opt(&lead.col, WireKeyVal::Int(val), &mut p.b[..kb])
     {
         p.len = written as u32;
@@ -87,6 +96,7 @@ fn lead_range(plan: &SiftKeyPlanC, lead: &SiftKeyLeadPlan, at: u64, key_bytes: u
         r.has_hi = true;
         r.hi_exact = tail.hi_exact;
     } else if bound_succ(&mut p) {
+        let spec = SiftKeySpec { ncols: 1, key_bytes, cols: [SiftKeyCol::default(); SIFT_KEY_COLS_MAX] };
         bound_image(&spec, &p, &mut r.hi);
         r.has_hi = true;
         r.hi_exact = !p.trunc;
@@ -102,16 +112,27 @@ pub(crate) fn sift_key_marks_list_spans(
     let Some(pl) = plan else { return 0 };
     let Some(lead) = pl.lead() else { return 0 };
     let total = u64::from(lead.nvals) * pl.n as u64;
-    let mut at = 0;
+    if total == 0 {
+        return 0;
+    }
+    let kb = k.key_bytes();
+    let mut at = 0u64;
+    let mut cur = lead_range(pl, lead, 0, kb);
     let granules = first_not_below(k, &lead.row)..first_above(k, &lead.row);
     write_spans(
         spans,
         granules
             .map_while(|g| {
-                at = sift_host::sort::partition_point_u64(at, total, |m| {
-                    above_range(k, g, &lead_range(pl, lead, m, k.key_bytes()))
-                });
-                (at < total).then(|| (g, lead_range(pl, lead, at, k.key_bytes())))
+                if above_range(k, g, &cur) {
+                    at = sift_host::sort::partition_point_u64(at + 1, total, |m| {
+                        above_range(k, g, &lead_range(pl, lead, m, kb))
+                    });
+                    if at >= total {
+                        return None;
+                    }
+                    cur = lead_range(pl, lead, at, kb);
+                }
+                Some((g, cur))
             })
             .filter_map(|(g, r)| (!below_range(k, g, &r)).then_some([g, g + 1])),
     )

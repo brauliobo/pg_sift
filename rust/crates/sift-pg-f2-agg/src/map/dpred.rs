@@ -47,6 +47,7 @@ use sift_pg_base::pg::{
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftColValue};
 use sift_pg_table::col::api::SiftColSchema;
 /* ---- 3. map_preagg_dim_cell / preagg_source_pred / preagg_pred_dpred ---- */
+#[inline]
 unsafe fn f2as_gather_pay(
     dim: StarDimView<'_>,
     dr: u32,
@@ -65,19 +66,22 @@ unsafe fn f2as_gather_pay(
             let p = mask.trailing_zeros() as usize;
             mask &= mask - 1;
             let v = &opt_slice(vec_p, p + 1)[p];
-            let value = if dr == 0 { None } else { dim.value(p, dr - 1) };
-            let (valid, bits) = (value.is_some(), value.unwrap_or(0));
             let mut dst = SvecMut::from_raw(v.ty(), v.data_mut_ptr(), nu + 1)?;
-            if let SvecMut::StrView(xs) = dst {
-                xs[nu].write(if valid { pay_str(dim, p, dr - 1) } else { None }.unwrap_or_else(CSiftStrView::empty));
+            let valid = if let SvecMut::StrView(xs) = dst {
+                let sv = if dr == 0 { None } else { pay_str(dim, p, dr - 1) };
+                xs[nu].write(sv.unwrap_or_else(CSiftStrView::empty));
+                sv.is_some()
             } else {
+                let value = if dr == 0 { None } else { dim.value(p, dr - 1) };
+                let (valid, bits) = (value.is_some(), value.unwrap_or(0));
                 let val = if valid && v.ty() == SVEC_DATUM && dim.pay_class(p) == Some(SSC_STR) {
                     dim.as_raw().arena.add(bits as usize) as u64
                 } else {
                     bits
                 };
                 dst.write_scalar(nu, val)?;
-            }
+                valid
+            };
             if valid {
                 let vp = opt_slice(valid_base, p + 1)[p];
                 opt_slice_mut(vp, nword + 1)[nword] |= 1u64 << (n & 63);

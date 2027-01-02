@@ -225,6 +225,41 @@ fn enc_numeric(e: &mut Emit<'_>, p: &[u8]) -> Result<(), SiftError> {
     Ok(())
 }
 
+/// Fast inline encoder for integer key columns (`Bool`/`Int2`/`Int4`/`Int8`) used in key-mark probing.
+#[inline]
+pub fn encode_int_key_val(col: &SiftKeyCol, val: i64) -> Option<([u8; 9], usize)> {
+    let xor = if (col.flags & SIFT_KEYCOL_DESC) != 0 { 0xFF } else { 0x00 };
+    Some(match SiftKeyKind::from_u8(col.kind)? {
+        SiftKeyKind::Bool => ([SIFT_KEY_VALUE_TAG, u8::from(val != 0) ^ xor, 0, 0, 0, 0, 0, 0, 0], 2),
+        SiftKeyKind::Int2 => {
+            let b = ((val as u16) ^ 0x8000).to_be_bytes();
+            ([SIFT_KEY_VALUE_TAG, b[0] ^ xor, b[1] ^ xor, 0, 0, 0, 0, 0, 0], 3)
+        }
+        SiftKeyKind::Int4 => {
+            let b = ((val as u32) ^ 0x8000_0000).to_be_bytes();
+            ([SIFT_KEY_VALUE_TAG, b[0] ^ xor, b[1] ^ xor, b[2] ^ xor, b[3] ^ xor, 0, 0, 0, 0], 5)
+        }
+        SiftKeyKind::Int8 => {
+            let b = ((val as u64) ^ (1u64 << 63)).to_be_bytes();
+            (
+                [
+                    SIFT_KEY_VALUE_TAG,
+                    b[0] ^ xor,
+                    b[1] ^ xor,
+                    b[2] ^ xor,
+                    b[3] ^ xor,
+                    b[4] ^ xor,
+                    b[5] ^ xor,
+                    b[6] ^ xor,
+                    b[7] ^ xor,
+                ],
+                9,
+            )
+        }
+        _ => return None,
+    })
+}
+
 /// Encodes one key column value into `dst`, returning `None` if the column kind or value is unsupported.
 pub fn encode_key_val_opt(col: &SiftKeyCol, val: SiftKeyVal<'_>, dst: &mut [u8]) -> Option<(usize, bool)> {
     let kind = SiftKeyKind::from_u8(col.kind)?;
