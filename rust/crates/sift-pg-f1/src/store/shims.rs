@@ -75,14 +75,14 @@ pub(crate) use crate::store::shims::prelude::{
     f1c_apply_free_page as sift_f1c_apply_free_page, f1c_meta_hwm_head as sift_f1c_meta_hwm_head,
 };
 pub(crate) fn sift_f1c_horizon_try(index: &sift_abi::HostRel) -> Result<u64, sift_host::SiftError> {
-    Ok(unsafe { pg_leaf!(StoreLock; n0: 12, p0: index.as_ptr()).try_run()? }.u0)
+    Ok(crate::store::host::store_lock(pg_leaf!(StoreLock; n0: 12, p0: index.as_ptr()))?.u0)
 }
 pub(crate) fn sift_f1c_wal_conflict_try(
     index: &sift_abi::HostRel,
     blk: u32,
     safexid: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg_leaf!(StoreLock; n0: 13, p0: index.as_ptr(), n1: blk, u0: safexid).try_call() }
+    crate::store::host::store_lock(pg_leaf!(StoreLock; n0: 13, p0: index.as_ptr(), n1: blk, u0: safexid)).map(drop)
 }
 pub(crate) use crate::store::shims::prelude::{
     f1c_extend_rs as sift_f1c_extend_try, f1c_init_new_pages_rs as sift_f1c_init_new_pages_try,
@@ -101,7 +101,8 @@ pub(crate) fn sift_f1c_rel_truncate_inval_try(
     newhwm: u32,
     test_point: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg_leaf!(StoreWal; p0: index.as_ptr(), n0: 7, n1: newhwm, b0: test_point, b1: false).try_call() }
+    crate::store::host::store_wal(pg_leaf!(StoreWal; p0: index.as_ptr(), n0: 7, n1: newhwm, b0: test_point, b1: false))
+        .map(drop)
 }
 pub(crate) fn sift_f1c_read_page_raw_try(
     index: &sift_abi::HostRel,
@@ -129,9 +130,7 @@ pub(crate) use crate::store::shims::prelude::{
 };
 #[cfg(feature = "testing")]
 pub(crate) fn sift_f1c_test_is_bgworker() -> bool {
-    let mut a = InspectLimits::default();
-    unsafe { a.read() };
-    a.b2
+    crate::store::host::inspect_limits(InspectLimits::default()).b2
 }
 #[cfg(feature = "testing")]
 pub(crate) use crate::store::ops::f1c_test_sigkill_rs as sift_f1c_test_sigkill;
@@ -140,7 +139,7 @@ pub(crate) fn sift_f1s_wt_reserve_try(
     wt: &sift_abi::HostWriteTarget,
     nblocks: u32,
 ) -> Result<u32, sift_host::SiftError> {
-    Ok(unsafe { pg_leaf!(StoreLock; n0: 5, p0: wt.as_ptr(), n2: nblocks).try_run()? }.n1)
+    Ok(crate::store::host::store_lock(pg_leaf!(StoreLock; n0: 5, p0: wt.as_ptr(), n2: nblocks))?.n1)
 }
 pub(crate) fn sift_f1s_wt_reserve_below_try(
     wt: &sift_abi::HostWriteTarget,
@@ -148,9 +147,9 @@ pub(crate) fn sift_f1s_wt_reserve_below_try(
     min_blocks: u32,
     limit: u32,
 ) -> Result<(u32, u32), sift_host::SiftError> {
-    let a = unsafe {
-        pg_leaf!(StoreLock; n0: 6, p0: wt.as_ptr(), n2: want, n3: min_blocks, u0: u64::from(limit)).try_run()?
-    };
+    let a = crate::store::host::store_lock(
+        pg_leaf!(StoreLock; n0: 6, p0: wt.as_ptr(), n2: want, n3: min_blocks, u0: u64::from(limit)),
+    )?;
     Ok((a.n0, a.n1))
 }
 pub(crate) fn sift_f1s_wt_release_try(
@@ -158,20 +157,18 @@ pub(crate) fn sift_f1s_wt_release_try(
     blk: u32,
     nblocks: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreLock; n0: 7, p0: wt.as_ptr(), n1: blk, n2: nblocks);
-    unsafe { a.try_call() }
+    crate::store::host::store_lock(pg_leaf!(StoreLock; n0: 7, p0: wt.as_ptr(), n1: blk, n2: nblocks)).map(drop)
 }
 pub(crate) fn sift_f1s_wt_put_page_try(
     wt: &sift_abi::HostWriteTarget,
     blk: u32,
     page: &sift_abi::bytes::PageBytes,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreLock; n0: 8, p0: wt.as_ptr(), n1: blk, p1: page.as_ptr().cast_mut());
-    unsafe { a.try_call() }
+    crate::store::host::store_lock(pg_leaf!(StoreLock; n0: 8, p0: wt.as_ptr(), n1: blk, p1: page.as_ptr().cast_mut()))
+        .map(drop)
 }
 pub(crate) fn sift_f1s_wt_finish_try(wt: &sift_abi::HostWriteTarget) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreLock; n0: 9, p0: wt.as_ptr());
-    unsafe { a.try_call() }
+    crate::store::host::store_lock(pg_leaf!(StoreLock; n0: 9, p0: wt.as_ptr())).map(drop)
 }
 pub(crate) use crate::store::shims::prelude::f1s_read_checked_page_rs as sift_f1s_read_checked_page_try;
 pub(crate) fn sift_f1s_test_shrink_gate_try() -> Result<(), sift_host::SiftError> {

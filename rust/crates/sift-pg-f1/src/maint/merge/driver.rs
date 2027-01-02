@@ -290,16 +290,9 @@ pub(crate) fn merge_switch_impl(
     let docs: i64 = out_segs.iter().map(|e| e.ndocs as i64).sum();
     let mut lo = vec![[0u8; SIFT_BOUND_BYTES]; (pn.max(1)) as usize];
     if pn > 0 {
-        let mcxt = unsafe { sift_cpg_mcxt_current() };
         let pf = pf as usize;
-        sift_rs_maint_switch_bounds(
-            index,
-            unsafe { sift_pg_base::pg::context(mcxt) },
-            &out_segs[pf..],
-            lo0,
-            known.map(|k| &k[pf..]),
-            &mut lo,
-        )?;
+        let mcxt = unsafe { sift_pg_base::pg::context(sift_cpg_mcxt_current()) };
+        sift_rs_maint_switch_bounds(index, mcxt, &out_segs[pf..], lo0, known.map(|k| &k[pf..]), &mut lo)?;
     }
     merge::commit_inputs(index, in_segs, out_segs, start, docs, i64::from(pf), i64::from(pn), &lo)?;
     if out_segs.len() >= in_segs.len() {

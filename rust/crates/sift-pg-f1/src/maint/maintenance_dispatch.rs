@@ -105,23 +105,21 @@ impl<'a> DvWalkState<'a> {
     }
     /// Takes the rows that committed transactions before `horizon` deleted out of the segments. `newest` is the newest of these transactions.
     pub(super) fn fold(index: &'a HostRel, log: &'a HostF1Log, horizon: u32, newest: u32) -> Result<u64, SiftError> {
-        unsafe { pg::wal_snapshot_conflict(index.as_ptr().cast(), u64::from(newest)) }?;
-        let mut walk = Self::open(index, log, horizon)?;
-        let mut cleared = 0;
-        let walked = walk.clear_settled(&mut cleared);
-        let closed = walk.end();
-        let changed = if cleared == 0 {
-            Ok(())
-        } else {
-            pg::run(|eb| unsafe {
-                pg::raw::directory_change(index.as_ptr().cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, false, eb)
-            })
-            .map(drop)
-        };
-        walked?;
-        closed?;
-        changed?;
-        Ok(cleared)
+        unsafe {
+            pg::wal_snapshot_conflict(index.as_ptr().cast(), u64::from(newest))?;
+            let mut walk = Self::open(index, log, horizon)?;
+            let mut cleared = 0;
+            let (walked, closed) = (walk.clear_settled(&mut cleared), walk.end());
+            let changed = if cleared == 0 {
+                Ok(())
+            } else {
+                pg::run(|eb| {
+                    pg::raw::directory_change(index.as_ptr().cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, false, eb)
+                })
+                .map(drop)
+            };
+            walked.and(closed).and(changed).map(|()| cleared)
+        }
     }
     /// Writes the records of the segments `old` again: for the unit of `moves` that has their rows, or as one mark for each live row.
     pub(super) fn rekey(index: &'a HostRel, old: &[u64], moves: &[DvMove]) -> Result<(), SiftError> {

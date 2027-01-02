@@ -157,10 +157,9 @@ pub(crate) fn f1c_test_sigkill_rs(kind: i32, msg_kind: i32, arg0: i32, _arg1: i3
             )
         };
         let _ = try_raise_ereport(crate::store::host::PG_ELEVEL_LOG, 0, &msg, None, None);
-        let mut qa = pg_leaf!(InspectRuntime; n0: 12);
-        unsafe { qa.read() };
+        let qa = crate::store::host::inspect_runtime(pg_leaf!(InspectRuntime; n0: 12));
         if qa.b2 {
-            let _ = unsafe { pg_leaf!(StoreWal; n0: 5, b0: true, u0: qa.u0).try_call() };
+            let _ = crate::store::host::store_wal(pg_leaf!(StoreWal; n0: 5, b0: true, u0: qa.u0));
         }
         if kind == 1 {
             f1c_test_fault_error(false, arg0);

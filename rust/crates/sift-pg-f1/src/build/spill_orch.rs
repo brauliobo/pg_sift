@@ -277,23 +277,22 @@ pub(crate) fn sift_rs_colb_spill_start_run(
             let aim = sift_colk_run_rows(index, held_rows, held.len());
             *spill_aim_io = aim;
             let urows = sift_colk_unit_rows(aim);
-            let raw_u = {
+            let raw_u = unsafe {
                 let ocx = PgMemCtx::small(cxt, c"sift_col build open unit probe")?;
-                let x = unsafe { sift_cbatch_create(ocx.mcxt().as_ptr(), sc).as_mut() }
+                let x = sift_cbatch_create(ocx.mcxt().as_ptr(), sc)
+                    .as_mut()
                     .ok_or_else(|| SiftError::invariant("missing build probe batch"))?;
                 x.keyed = true;
                 x.unsorted = true;
                 let mut values = RowBuf::default();
                 'outer: for src in &held {
-                    let rows = unsafe { RowBatch::of(src) };
+                    let rows = RowBatch::of(src);
                     for r in 0..src.nrows {
                         if x.nrows >= urows {
                             break 'outer;
                         }
                         let row = rows.read(r, &mut values);
-                        {
-                            crate::core::batch_copy::batch_add_row(x, row.raw(), [0, 0])?
-                        };
+                        crate::core::batch_copy::batch_add_row(x, row.raw(), [0, 0])?;
                     }
                 }
                 ocx.allocated() as f64 * f64::from(urows) / f64::from(x.nrows.max(1))

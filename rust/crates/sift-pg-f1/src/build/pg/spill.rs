@@ -95,9 +95,9 @@ pub(crate) struct PriceState {
 }
 impl BuildRows for PriceState {
     fn row(&mut self, tid: &ItemPointerData, values: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
-        // SAFETY: a `CItemPointerData` is an `ItemPointerData`.
-        let tid = unsafe { &*ptr::from_ref(tid).cast::<CItemPointerData>() };
         unsafe {
+            // SAFETY: a `CItemPointerData` is an `ItemPointerData`.
+            let tid = &*ptr::from_ref(tid).cast::<CItemPointerData>();
             let p = self;
             p.seen += 1;
             if p.seen % p.stride != 0
@@ -328,9 +328,9 @@ struct SampleState<'a> {
 }
 impl BuildRows for SampleState<'_> {
     fn row(&mut self, tid: &ItemPointerData, values: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
-        // SAFETY: a `CItemPointerData` is an `ItemPointerData`.
-        let tid = unsafe { &*ptr::from_ref(tid).cast::<CItemPointerData>() };
         unsafe {
+            // SAFETY: a `CItemPointerData` is an `ItemPointerData`.
+            let tid = &*ptr::from_ref(tid).cast::<CItemPointerData>();
             let sm = self;
             let s = sm.seen;
             sm.seen += 1;
@@ -466,15 +466,13 @@ pub(crate) fn sift_r3_ch_scope_report(
     before: u64,
     added: u64,
 ) -> Result<(), SiftError> {
-    {
-        let cr = col_rel_info(index, None)?;
-        let sl = cr.scope_leaf(s as usize);
-        let path_s = unsafe { (cr.schema().cols()[sl as usize]).path() }.and_then(|p| p.to_str().ok()).unwrap_or("");
-        let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
-        let rsp = unsafe { pg::scope_multiplicity(index.as_ptr().cast(), s) }?;
-        let limit = rsp.1;
-        scope_report_msg(stripped, limit, rows, entries, before, added)
-    }
+    let cr = col_rel_info(index, None)?;
+    let sl = cr.scope_leaf(s as usize);
+    let (stripped, limit) = unsafe {
+        let path_s = (cr.schema().cols()[sl as usize]).path().and_then(|p| p.to_str().ok()).unwrap_or("");
+        (path_s.strip_suffix("#scope").unwrap_or(path_s), pg::scope_multiplicity(index.as_ptr().cast(), s)?.1)
+    };
+    scope_report_msg(stripped, limit, rows, entries, before, added)
 }
 pub(crate) fn segs_sum(segs: &[SiftSegEntry], bytes: bool) -> u64 {
     let mut sum = 0u64;
@@ -522,7 +520,7 @@ pub(super) fn begin_segment(b: &ColBuild<'_>, budget: usize) -> Result<SegWriter
     let gen_id = next_gen(b)?;
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
     let mut w = unsafe {
-        SegWriter::begin(
+        let mut w = SegWriter::begin(
             Some(b.wt),
             gen_id,
             b.r.schema(),
@@ -530,11 +528,12 @@ pub(super) fn begin_segment(b: &ColBuild<'_>, budget: usize) -> Result<SegWriter
             minor,
             sift_pg_base::pg::context(b.cxt.mcxt().as_ptr()),
             budget,
-        )
-    }?;
-    if let Some(mut fill) = b.fill {
-        unsafe { sift_rs_colw_set_fill(&mut w, Some(fill.as_mut())) }?;
-    }
+        )?;
+        if let Some(mut fill) = b.fill {
+            sift_rs_colw_set_fill(&mut w, Some(fill.as_mut()))?;
+        }
+        w
+    };
     sift_colw_set_index_rows(&mut w, b.total_rows);
     sift_rs_colw_set_preagg(&mut w, b.r.preagg())?;
     Ok(w)

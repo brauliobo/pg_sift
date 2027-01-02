@@ -53,17 +53,15 @@ fn union(dst: &mut SiftColSelC, src: &SiftColSelC) {
     }
 }
 pub(crate) fn sift_rs_colw_sel_copy(unit: &SiftColUnitC, base: &SiftColSelC) -> Result<SiftColSelC, SiftError> {
-    let mut sel = unsafe {
+    unsafe {
         let src = unit
             .src_ref::<crate::abi::src::SiftColSourceC>()
             .ok_or_else(|| SiftError::invariant("missing unit source"))?;
-        sift_rs_col_sel_alloc(&*src.as_ptr(), base.n)?
-    };
-    unsafe {
+        let mut sel = sift_rs_col_sel_alloc(&*src.as_ptr(), base.n)?;
         sift_pg_base::guard::copy_opt(base.bits, sel.bits, base.nwords as usize);
+        sel.count = base.count;
+        Ok(sel)
     }
-    sel.count = base.count;
-    Ok(sel)
 }
 fn lane_filter(unit: &SiftColUnitC, leaf: c_int, op: c_int, key: i64, sel: &mut SiftColSelC) -> Result<(), SiftError> {
     {

@@ -193,27 +193,25 @@ impl CalendarKey {
         bs.mask = crate::engine::misc_orch::first_rows(n);
         let in_v = calendar_input(&self.input, &self.valid, n as u16);
         let inp: [*const SiftVecC; 1] = [&in_v];
-        if let Some(x) = self.x {
-            unsafe {
-                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: x.as_ptr(), p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), p3: ptr::from_mut(&mut *self.out), b0: true).try_run()?
-            };
-        } else {
-            let data = self.out.data.ok_or_else(|| SiftError::invariant("missing calendar bin output"))?.as_ptr();
-            unsafe {
-                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: self.bin.as_mut_ptr(), p1: ptr::from_ref(&bs).cast_mut(), p2: ptr::from_ref(&in_v).cast_mut(), p3: data, b1: true).try_run()?
-            };
-            self.out.valid = self.valid;
-            self.out.vec = SiftVecC {
-                data,
-                valid: self.out.valid.as_mut_ptr(),
-                len: bs.n_raw,
-                dense: true,
-                r#type: SVEC_I64 as c_int,
-                ..SiftVecC::default()
-            };
+        unsafe {
+            if let Some(x) = self.x {
+                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: x.as_ptr(), p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), p3: ptr::from_mut(&mut *self.out), b0: true).try_run()?;
+            } else {
+                let data = self.out.data.ok_or_else(|| SiftError::invariant("missing calendar bin output"))?.as_ptr();
+                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: self.bin.as_mut_ptr(), p1: ptr::from_ref(&bs).cast_mut(), p2: ptr::from_ref(&in_v).cast_mut(), p3: data, b1: true).try_run()?;
+                self.out.valid = self.valid;
+                self.out.vec = SiftVecC {
+                    data,
+                    valid: self.out.valid.as_mut_ptr(),
+                    len: bs.n_raw,
+                    dense: true,
+                    r#type: SVEC_I64 as c_int,
+                    ..SiftVecC::default()
+                };
+            }
+            self.valid = [0; SIFT_VEC_WORDS];
+            Ok(VectorColumn::new(self.out.vec))
         }
-        self.valid = [0; SIFT_VEC_WORDS];
-        Ok(unsafe { VectorColumn::new(self.out.vec) })
     }
 }
 fn cal_test_at(t: &CalendarTest, v: i64, isnull: bool) -> Result<bool, SiftError> {

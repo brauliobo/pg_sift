@@ -191,7 +191,7 @@ pub fn required_element_test<'a>(cx: McxtRef<'a>, ext: &CSiftAggExt) -> Result<O
 }
 impl UnitReader<'_> {
     pub(crate) fn stores_rollups(&self) -> Result<bool, SiftError> {
-        Ok(unsafe { self.request(14).try_run()? }.b0)
+        Ok(super::cube_rd::run_planner(self.request(14))?.b0)
     }
 }
 /// The way of element groups into the pipe of their aggregate, past the tests on the elements.
@@ -214,18 +214,22 @@ impl ElementEmitter {
         self.keep.fill(0);
         let (ev, states) = (columns.as_mut_ptr(), states.as_ptr().cast_mut());
         if let Some(tests) = self.tests {
-            let tests = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: tests.as_ptr(), p1: ev, u32s_0: n as u32, p3: self.keep.as_mut_ptr(), b1: true);
-            unsafe { tests.try_run() }?;
+            super::cube_rd::run_json(
+                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: tests.as_ptr(), p1: ev, u32s_0: n as u32, p3: self.keep.as_mut_ptr(), b1: true),
+            )?;
         } else {
             self.keep[..SIFT_VEC_WORDS].copy_from_slice(&crate::engine::misc_orch::first_rows(n));
         }
-        let mut emit = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: self.emitter.as_ptr(), p1: ev, p2: self.keep.as_mut_ptr(), p3: states, u32s_0: n as u32);
-        unsafe { emit.try_call() }
+        super::cube_rd::run_json(pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: self.emitter.as_ptr(), p1: ev, p2: self.keep.as_mut_ptr(), p3: states, u32s_0: n as u32))
+            .map(drop)
     }
 }
 impl UnitReader<'_> {
     pub(crate) fn segment_elements(&self, pred: &SiftColPredC) -> Result<Option<u64>, SiftError> {
-        let r = unsafe { ParallelPlanner { p3: ptr::from_ref(pred).cast_mut().cast(), ..self.request(12) }.try_run()? };
+        let r = super::cube_rd::run_planner(ParallelPlanner {
+            p3: ptr::from_ref(pred).cast_mut().cast(),
+            ..self.request(12)
+        })?;
         Ok(r.b0.then_some(r.u64s_0))
     }
 }

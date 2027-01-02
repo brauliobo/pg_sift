@@ -55,9 +55,9 @@ pub(crate) fn colb_write_run(b: &mut ColBuild<'_>, last: bool) -> Result<(), Sif
     b.aim = if b.spill_aim > 0 { b.spill_aim } else { sift_colk_run_rows(b.index, b.held_rows, arr.len()) };
     let mut w = colb_writer_begin(b, b.budget)?;
     let wcxt = w.context().as_ptr();
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(wcxt) };
     let ubase = if b.spill_final { b.unit_base } else { 0 };
     let written = unsafe {
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(wcxt);
         sift_rs_colk_write(
             &mut w,
             arr.iter().map(|b| b.as_ref()),
@@ -68,7 +68,6 @@ pub(crate) fn colb_write_run(b: &mut ColBuild<'_>, last: bool) -> Result<(), Sif
             ubase,
         )
     };
-    drop(_old_mcxt);
     b.w = Some(w);
     let written = written?;
     if b.spill_final {
@@ -209,19 +208,18 @@ pub(crate) fn colb_report_rows(b: &mut ColBuild<'_>) -> Result<(), SiftError> {
 }
 impl BuildRows for ColBuild<'_> {
     fn row(&mut self, tid: &ItemPointerData, values: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
-        // SAFETY: a `CItemPointerData` is an `ItemPointerData`.
-        let tid = unsafe { &*ptr::from_ref(tid).cast::<CItemPointerData>() };
         let b = self;
-        unsafe { pg::invalidate(b.index.as_ptr().cast()) }?;
-        let t = tid;
-        let blk = ((u32::from(t.bi_hi)) << 16) | u32::from(t.bi_lo);
-        if blk != b.page {
-            flush_page(b)?;
-            b.page = blk;
-            b.pages_seen += 1;
-        }
-        let mut row = SiftColRowC::default();
         unsafe {
+            // SAFETY: a `CItemPointerData` is an `ItemPointerData`.
+            let tid = &*ptr::from_ref(tid).cast::<CItemPointerData>();
+            pg::invalidate(b.index.as_ptr().cast())?;
+            let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
+            if blk != b.page {
+                flush_page(b)?;
+                b.page = blk;
+                b.pages_seen += 1;
+            }
+            let mut row = SiftColRowC::default();
             pg_make_row(b.r.cr.as_ref(), tid, values, nulls, &mut row, b.tmpcxt.mcxt())?;
             let mut dst = SiftColRowC::default();
             sift_rs_colb_copy_row(b.r.schema(), &row, &mut dst, b.pagecxt.mcxt());
@@ -412,11 +410,13 @@ pub(crate) fn colb_scan(b: &mut ColBuild<'_>, heap: &HostRel, info: &sift_abi::P
     let _old_mcxt = crate::common::switch_mcxt(b.cxt.mcxt());
     let res = (|| -> Result<f64, SiftError> {
         if b.btree != 0 {
-            let rii = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
-            let is_conc = rii.0;
             use sift_pg_base::pg::RegisteredSnap;
-            let snap = if is_conc { RegisteredSnap::transaction()? } else { RegisteredSnap::latest()? };
-            unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, true) };
+            let snap = unsafe {
+                let is_conc = pg::ii_broken_hot_chain(info.as_ptr(), false, false).0;
+                let snap = if is_conc { RegisteredSnap::transaction()? } else { RegisteredSnap::latest()? };
+                pg::ii_broken_hot_chain(info.as_ptr(), false, true);
+                snap
+            };
             colb_btree_scan(b, heap, info, &snap, b.btree, None)
         } else {
             if b.r.key_cut || b.nscope > 0 {

@@ -62,30 +62,28 @@ impl ViewBuf {
             return ColViewC { kind: SIFT_CELL_INT as c_int, isnull, tag, ..ColViewC::default() };
         };
         let mut view = ColViewC::default();
-        if !v.all_valid {
-            self.isnull.clear();
-            self.isnull.resize(n, false);
-            if !v.valid.is_null() {
-                nulls_from_valid(unsafe { opt_slice(v.valid, n.div_ceil(64)) }, &mut self.isnull);
+        unsafe {
+            if !v.all_valid {
+                self.isnull.clear();
+                self.isnull.resize(n, false);
+                if !v.valid.is_null() {
+                    nulls_from_valid(opt_slice(v.valid, n.div_ceil(64)), &mut self.isnull);
+                }
+                view.isnull = NonNull::new(self.isnull.as_mut_ptr());
             }
-            view.isnull = NonNull::new(self.isnull.as_mut_ptr());
-        }
-        match v.r#type as u32 {
-            SVEC_STRVIEW => {
-                let data: *const SiftStrViewC = v.data.cast();
-                let texts = unsafe { opt_slice(data, n) };
-                (self.texts, self.lengths) = texts
-                    .iter()
-                    .map(|v| {
-                        let bytes = { text_bytes(v) };
-                        (NonNull::new(bytes.as_ptr().cast_mut().cast()), v.len)
-                    })
-                    .unzip();
-                view.kind = SIFT_CELL_STR as c_int;
-                (view.s, view.slen) = (NonNull::new(self.texts.as_mut_ptr()), NonNull::new(self.lengths.as_mut_ptr()));
+            match v.r#type as u32 {
+                SVEC_STRVIEW => {
+                    let data: *const SiftStrViewC = v.data.cast();
+                    let texts = opt_slice(data, n);
+                    (self.texts, self.lengths) =
+                        texts.iter().map(|v| (NonNull::new(text_bytes(v).as_ptr().cast_mut().cast()), v.len)).unzip();
+                    view.kind = SIFT_CELL_STR as c_int;
+                    (view.s, view.slen) =
+                        (NonNull::new(self.texts.as_mut_ptr()), NonNull::new(self.lengths.as_mut_ptr()));
+                }
+                SVEC_F64 => (view.kind, view.f) = (SIFT_CELL_F8 as c_int, NonNull::new(v.data.cast())),
+                _ => (view.kind, view.i) = (SIFT_CELL_INT as c_int, NonNull::new(v.data.cast())),
             }
-            SVEC_F64 => (view.kind, view.f) = (SIFT_CELL_F8 as c_int, NonNull::new(v.data.cast())),
-            _ => (view.kind, view.i) = (SIFT_CELL_INT as c_int, NonNull::new(v.data.cast())),
         }
         view
     }

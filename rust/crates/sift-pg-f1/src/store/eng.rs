@@ -47,7 +47,6 @@ pub(crate) mod prelude {
 
     pub(crate) use sift_abi::col::SIFT_COLS_STR;
     pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SiftSegKind};
-    pub(crate) use sift_pg_base::pg::frame::pg_rs_call;
     pub(crate) use sift_pg_core::sys::root::range::{SiftBound, sift_bound_cmp};
 }
 use self::prelude::*;
@@ -176,27 +175,27 @@ impl EditParts {
             return Ok(None);
         }
         let cap = sift_dirchain_leaf_cap();
-        let parts =
-            unsafe { sift_rs_dirpart_arrange(&self.0, opt_slice_mut(segs.as_mut_ptr().cast(), segs.len()), cap) };
-        let parts = match parts {
-            Ok(parts) => parts,
-            Err(ng) => {
-                let rname = rel_name_string(index);
-                let msg = format!(
-                    "sift index \"{rname}\" has a partition of {} entries, a leaf of its directory holds {cap}",
-                    ng
-                );
-                try_raise_ereport(
-                    PG_ELEVEL_ERROR,
-                    PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-                    &msg,
-                    None,
-                    Some("Merge the segments of the partition first (sift.merge())."),
-                )?;
-                return Ok(None);
-            }
-        };
-        unsafe { McxtRef::from_raw(ptr::null_mut()).copy_slice(&parts).map(Some) }
+        unsafe {
+            let parts = match sift_rs_dirpart_arrange(&self.0, opt_slice_mut(segs.as_mut_ptr().cast(), segs.len()), cap)
+            {
+                Ok(parts) => parts,
+                Err(ng) => {
+                    let rname = rel_name_string(index);
+                    let msg = format!(
+                        "sift index \"{rname}\" has a partition of {ng} entries, a leaf of its directory holds {cap}"
+                    );
+                    try_raise_ereport(
+                        PG_ELEVEL_ERROR,
+                        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+                        &msg,
+                        None,
+                        Some("Merge the segments of the partition first (sift.merge())."),
+                    )?;
+                    return Ok(None);
+                }
+            };
+            McxtRef::from_raw(ptr::null_mut()).copy_slice(&parts).map(Some)
+        }
     }
 }
 impl Drop for EditParts {
@@ -233,8 +232,9 @@ fn segment(seg: &SiftColSegment) -> crate::seg::segment::Segment<'_> {
 }
 fn cseg_zone_rs(seg: Segment<'_>, col: i32, u: u32) -> Result<CSiftCZone, sift_host::SiftError> {
     let mut z = CSiftCZone::default();
-    let mut a = pg_leaf!(StoreCatalog; n0: 3, p0: ptr::from_ref(seg.record()).cast_mut(), p1: ptr::from_mut(&mut z), i0: i64::from(col), n1: u);
-    unsafe { a.try_call()? };
+    crate::store::host::store_catalog(
+        pg_leaf!(StoreCatalog; n0: 3, p0: ptr::from_ref(seg.record()).cast_mut(), p1: ptr::from_mut(&mut z), i0: i64::from(col), n1: u),
+    )?;
     Ok(z)
 }
 pub extern "C" fn sift_colk_segment_bound(seg: &SiftColSegment, last: bool, out: &mut SiftBound) -> bool {
@@ -281,11 +281,13 @@ pub(crate) fn rows_within(seg: Segment<'_>, lo: &SiftBound, hi: Option<&SiftBoun
     use crate::maint::maintenance_hooks::segment_bound;
     let Some(first) = segment_bound(seg, false)? else { return Ok((true, true)) };
     let Some(last) = segment_bound(seg, true)? else { return Ok((true, true)) };
-    let below = hi.is_none_or(|upper| {
-        let cmp = unsafe { sift_bound_cmp(&last, upper) };
-        if seg.ncut <= SIFT_BOUND_COMPS as c_int { cmp < 0 } else { cmp <= 0 }
-    });
-    Ok((unsafe { sift_bound_cmp(&first, lo) } >= 0, below))
+    unsafe {
+        let below = hi.is_none_or(|upper| {
+            let cmp = sift_bound_cmp(&last, upper);
+            if seg.ncut <= SIFT_BOUND_COMPS as c_int { cmp < 0 } else { cmp <= 0 }
+        });
+        Ok((sift_bound_cmp(&first, lo) >= 0, below))
+    }
 }
 pub(crate) fn sift_colk_first_unit(leaf: i32, seg: Segment<'_>, lo: &BoundKeyC) -> Result<u32, SiftError> {
     let unit = sift_host::sort::try_partition_point_u64(0, u64::from(seg.nsb), |mid| {
@@ -377,23 +379,14 @@ pub(crate) fn sift_colk_unit_head(ctx_leaves: &[i32], seg: Segment<'_>, u: u32) 
     Ok(bk)
 }
 fn heap_catalog_stats(index: &sift_abi::HostRel) -> Option<(i32, f32)> {
-    let mut stats = None;
-    unsafe {
-        let indrelid = rel_info(index).indrelid;
-        pg_rs_call(index.as_ptr(), |eb| {
-            let mut sa = pg_leaf!(StoreCatalog; n0: 0, n1: indrelid);
-            let st = sa.call(eb);
-            if st.is_ok() && sa.b0 {
-                stats = Some((sa.i0 as i32, f32::from_bits(sa.i1 as u32)));
-            }
-            st
-        });
-    }
-    stats
+    crate::common::rel_result_out(Some(index), None, |stats| {
+        let sa = crate::store::host::store_catalog(pg_leaf!(StoreCatalog; n0: 0, n1: rel_info(index).indrelid))?;
+        *stats = sa.b0.then_some((sa.i0 as i32, f32::from_bits(sa.i1 as u32)));
+        Ok(())
+    })
 }
 pub fn sift_colk_aim_rows(index: &sift_abi::HostRel) -> u32 {
-    let mut qa = InspectLimits::default();
-    unsafe { qa.read() };
+    let qa = crate::store::host::inspect_limits(InspectLimits::default());
     let (mut n, max_unit, sb_pages) = (qa.i2 as u32, qa.i3 as f64, qa.n2 as f64);
     if n == 0
         && let Some((relpages, reltuples)) = heap_catalog_stats(index)
@@ -405,9 +398,7 @@ pub fn sift_colk_aim_rows(index: &sift_abi::HostRel) -> u32 {
     n
 }
 pub fn sift_colk_heap_sbs(index: &sift_abi::HostRel) -> u64 {
-    let mut qa = InspectLimits::default();
-    unsafe { qa.read() };
-    let sb_pages = u64::from(qa.n2).max(1);
+    let sb_pages = u64::from(crate::store::host::inspect_limits(InspectLimits::default()).n2).max(1);
     heap_catalog_stats(index).map_or(0, |(relpages, _)| relpages.max(0) as u64 / sb_pages)
 }
 pub(crate) fn sift_colk_run_rows(index: &sift_abi::HostRel, rows: u64, batches: usize) -> u32 {
@@ -415,25 +406,22 @@ pub(crate) fn sift_colk_run_rows(index: &sift_abi::HostRel, rows: u64, batches: 
     if aim > 0 || batches == 0 {
         return aim;
     }
-    let mut limits = InspectLimits::default();
-    unsafe { limits.read() };
-    (rows / batches as u64).min(limits.i3 as u64) as u32
+    (rows / batches as u64).min(crate::store::host::inspect_limits(InspectLimits::default()).i3 as u64) as u32
 }
 /* ---- 4. Scope paid, col unit net, F1 rel open/close, table vblock/net (`f1_pg.c` section 6) ---- */
 pub unsafe extern "C" fn sift_scope_paid(_index: *mut sift_abi::HostRel, meta: *const u8, ord: c_int) -> u64 {
     unsafe { ptr::read_unaligned(meta.add(592 + ord as usize * 8).cast::<u64>()) }
 }
 pub extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
-    unsafe {
-        pg_global::result_out(false, |owns| {
-            if !relid_is_sift_table_op(relid)? {
-                return Ok(());
-            }
-            let heap = OpenRel::<TableRel>::open(relid, LockMode::ACCESS_SHARE)?.locked_to_commit();
-            *owns = pg_leaf!(StoreCatalog; n0: 22, p0: heap.as_ptr()).try_run()?.n1 == u32::from(SIFT_FORMAT_MAJOR);
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(false, |owns| {
+        if !relid_is_sift_table_op(relid)? {
+            return Ok(());
+        }
+        let heap = OpenRel::<TableRel>::open(relid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+        *owns = crate::store::host::store_catalog(pg_leaf!(StoreCatalog; n0: 22, p0: heap.as_ptr()))?.n1
+            == u32::from(SIFT_FORMAT_MAJOR);
+        Ok(())
+    })
 }
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, TableRel};
 pub(crate) struct ReaderRelations {

@@ -80,8 +80,10 @@ impl<'r> LeafRow<'r> {
     /// the bytes that they point to.
     pub(crate) fn of(raw: SiftColRowC, columns: Columns<'r>) -> Self {
         // SAFETY: as promised, `raw.val` holds one value per leaf of `columns` for `'r`.
-        let values = unsafe { opt_slice(raw.val, columns.leaves().len()) };
-        let arrays = if raw.elem.is_null() { &[] } else { unsafe { opt_slice(raw.elem, values.len()) } };
+        let (values, arrays) = unsafe {
+            let values = opt_slice(raw.val, columns.leaves().len());
+            (values, if raw.elem.is_null() { &[] } else { opt_slice(raw.elem, values.len()) })
+        };
         Self { raw, values, arrays, columns }
     }
 

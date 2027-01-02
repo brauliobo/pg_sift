@@ -275,11 +275,13 @@ pub(crate) fn sift_r3_scope_fill_member_pg(
     datum: usize,
     out: &mut i64,
 ) -> Result<(), SiftError> {
-    if let Some(kma) = kma {
-        let kc = pg::run(|err| unsafe { pg::raw::keymap_code(kma.as_ptr(), datum as u64, err) })?;
-        *out = if kc.0 != 0 { kc.1 } else { 0 };
-    } else {
-        *out = unsafe { pg::datum_get_int16(u64::from(ty), datum as u64) as i64 };
+    unsafe {
+        *out = if let Some(kma) = kma {
+            let kc = pg::run(|err| pg::raw::keymap_code(kma.as_ptr(), datum as u64, err))?;
+            if kc.0 != 0 { kc.1 } else { 0 }
+        } else {
+            pg::datum_get_int16(u64::from(ty), datum as u64) as i64
+        };
     }
     Ok(())
 }

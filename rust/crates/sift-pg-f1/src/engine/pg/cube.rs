@@ -468,9 +468,8 @@ pub extern "C" fn sift_rs_f1_pa_stored_share(spec: Option<PgRef<'_, sift_abi::ha
 }
 pub(crate) fn preagg_info(rel: &sift_abi::HostRel, is_table: bool) -> Result<SiftSrcPreaggC, SiftError> {
     let mut pa: SiftSrcPreaggC = FromZeros::new_zeroed();
-    let _rpa = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: rel.as_ptr(), p3: ptr::from_mut(&mut pa), b0: is_table)
-            .try_run()?
-    };
+    super::cube_rd::run_planner(
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 3, p0: rel.as_ptr(), p3: ptr::from_mut(&mut pa), b0: is_table),
+    )?;
     Ok(pa)
 }

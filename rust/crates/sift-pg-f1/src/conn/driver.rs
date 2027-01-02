@@ -153,12 +153,12 @@ pub(crate) fn sift_rs_conn_fill_srf(index: &HostRel, fc: &sift_abi::HostCallInfo
     let mut filled = [0i64; SIFT_CONN_MAX_CONNECTIONS];
     if nspecs > 0 {
         let dir = crate::store::ops::Directory::read(index)?;
-        let mcxt = unsafe { crate::pg::mcxt_current() };
+        let mcxt = unsafe { sift_pg_base::pg::context(crate::pg::mcxt_current()) };
         for e in dir.columns() {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_UNIT) != 0 {
                 continue;
             }
-            let seg = unsafe { cseg_open_impl(index, e, sift_pg_base::pg::context(mcxt))? };
+            let seg = cseg_open_impl(index, e, mcxt)?;
             segments += 1;
             let sn = (seg.nconn.max(0) as usize).min(nspecs);
             for c in 0..sn {

@@ -90,8 +90,10 @@ pub(crate) fn sift_test_chunk_intern(
     codes: &mut [Option<sift_pg_base::pg::borrow::PgRef<'_, u32>>],
 ) -> Result<(), SiftError> {
     let (interned, of_rows) = intern_texts(&parse(raw)?, arena, None)?;
-    dict.fill(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(interned) });
-    codes.fill(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(of_rows.as_mut_ptr()) });
+    unsafe {
+        dict.fill(sift_pg_base::pg::borrow::PgRef::from_raw(interned));
+        codes.fill(sift_pg_base::pg::borrow::PgRef::from_raw(of_rows.as_mut_ptr()));
+    }
     Ok(())
 }
 

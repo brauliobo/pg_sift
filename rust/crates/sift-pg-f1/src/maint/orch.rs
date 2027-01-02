@@ -205,7 +205,6 @@ pub(super) fn adoptable_partitions(
     scx: &mut PgMemCtx<'_>,
     segs: &[SiftSegEntry],
 ) -> Result<Vec<(usize, SiftBound)>, SiftError> {
-    let index = index.as_ptr();
     let (mut ranges, mut bytes, mut found) = (Vec::<SiftRange>::new(), Vec::new(), Vec::new());
     for (i, e) in segs.iter().enumerate() {
         if e.kind != SIFT_SEG_IMMUTABLE
@@ -215,16 +214,13 @@ pub(super) fn adoptable_partitions(
         {
             continue;
         }
-        let range = unsafe {
-            let seg = cseg_open_impl(&*index, e, scx.mcxt())?;
-            let step = segment_bound(seg, false)
-                .and_then(|lo| lo.map_or(Ok(None), |lo| Ok(segment_bound(seg, true)?.map(|hi| SiftRange { lo, hi }))));
-            let closed = cseg_close_impl(seg);
-            let range = step?;
-            closed?;
-            scx.reset()?;
-            range
-        };
+        let seg = cseg_open_impl(index, e, scx.mcxt())?;
+        let step = segment_bound(seg, false)
+            .and_then(|lo| lo.map_or(Ok(None), |lo| Ok(segment_bound(seg, true)?.map(|hi| SiftRange { lo, hi }))));
+        let closed = cseg_close_impl(seg);
+        let range = step?;
+        closed?;
+        scx.reset()?;
         if let Some(range) = range {
             ranges.push(range);
             bytes.push(e.bytes);

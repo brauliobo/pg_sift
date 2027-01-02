@@ -161,10 +161,11 @@ pub unsafe extern "C" fn sift_cunit_head_need(rec: *const u8, avail: u32, len: u
 /// The current host context must remain live for the decoded directory's lifetime.
 fn directory_array<'a, T: FromZeros>(count: usize) -> Option<&'a mut [T]> {
     let count = count.max(1);
-    let raw = unsafe {
-        crate::table::host_helpers::host_alloc(ptr::null_mut(), count * size_of::<T>(), align_of::<T>(), true)
-    };
-    (!raw.is_null()).then(|| unsafe { opt_slice_mut(raw.cast(), count) })
+    unsafe {
+        let raw =
+            crate::table::host_helpers::host_alloc(ptr::null_mut(), count * size_of::<T>(), align_of::<T>(), true);
+        (!raw.is_null()).then(|| opt_slice_mut(raw.cast(), count))
+    }
 }
 
 pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
@@ -440,8 +441,7 @@ pub(crate) fn keyed_walk_batch(
     cnt_sl: &mut [u32],
 ) -> Result<u32, SiftError> {
     let n = SIFT_CKEYED_BATCH.min(wr.np - wr.q);
-    let deltas = unsafe { opt_slice(wr.dp, wr.dleft as usize) };
-    let counts = unsafe { opt_slice(wr.cp, wr.cleft as usize) };
+    let (deltas, counts) = unsafe { (opt_slice(wr.dp, wr.dleft as usize), opt_slice(wr.cp, wr.cleft as usize)) };
     let (mut dbit, mut cbit, mut b) = (wr.dbit, wr.cbit, u64::from(wr.blk));
     let mut r = u64::from(wr.row);
     for i in 0..n {

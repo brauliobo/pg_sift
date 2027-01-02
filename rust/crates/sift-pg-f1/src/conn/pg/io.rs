@@ -59,10 +59,11 @@ pub(crate) fn opt_connect(rel: &HostRel) -> Result<&CStr, SiftError> {
         Ok(if r.p1.is_null() { c"" } else { CStr::from_ptr(r.p1.cast()) })
     }
 }
+pub(super) fn run_build(op: ParallelBuild) -> Result<ParallelBuild, SiftError> {
+    unsafe { op.try_run() }
+}
 pub(crate) fn conn_rel_info(index: Option<&HostRel>) -> Result<ParallelBuild, SiftError> {
-    let p0 = index.map_or(ptr::null_mut(), HostRel::as_ptr);
-    let r = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 0, p0: p0).try_run()? };
-    Ok(r)
+    run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 0, p0: index.map_or(ptr::null_mut(), HostRel::as_ptr)))
 }
 pub(crate) fn journal_lineage(index: &HostRel) -> Result<u64, SiftError> {
     let r = conn_rel_info(Some(index))?;
@@ -77,10 +78,9 @@ pub(crate) fn journal_lineage(index: &HostRel) -> Result<u64, SiftError> {
         Ok(k)
     })?;
     let tagatt = (k.flags >> SIFT_TOMB_KEYS_TAGATT_SHIFT) as i32;
-    let _rset = unsafe {
-        pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 0, p0: index.as_ptr(), u64s_0: k.lineage, i32s_2: tagatt, b0: true)
-            .try_run()?
-    };
+    let _ = run_build(
+        pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 0, p0: index.as_ptr(), u64s_0: k.lineage, i32s_2: tagatt, b0: true),
+    )?;
     Ok(k.lineage)
 }
 fn journal_word(typid: u32, d: usize, member: bool) -> Option<i64> {
@@ -249,34 +249,30 @@ pub(crate) fn conn_index_column_impl(index: &HostRel, heap_att: i16) -> Result<i
     Ok(0)
 }
 fn is_consumer_edge_impl(e: &SiftDependEdgeC, parent_heap: u32) -> bool {
-    unsafe {
-        if e.deptype != DEPENDENCY_NORMAL || e.rel_subid != 0 || e.subid != 0 {
-            return false;
-        }
-        let mut rk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 2, u32s_0: e.rel);
-        if rk.try_call().is_err() || rk.u32s_1 != RELKIND_INDEX {
-            return false;
-        }
-        let mut ram = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 1, u32s_0: e.rel);
-        if ram.try_call().is_err() {
-            return false;
-        }
-        let cat = sift_catalog();
-        let am = ram.u32s_1;
-        if am != cat.col_am && am != cat.scope_am && am != cat.preagg_am {
-            return false;
-        }
-        let mut rch = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 0, u32s_0: e.rel);
-        if rch.try_call().is_err() {
-            return false;
-        }
-        let child_heap = rch.u32s_1;
-        child_heap != 0 && child_heap != parent_heap
+    if e.deptype != DEPENDENCY_NORMAL || e.rel_subid != 0 || e.subid != 0 {
+        return false;
     }
+    let Ok(rk) = run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 2, u32s_0: e.rel)) else {
+        return false;
+    };
+    if rk.u32s_1 != RELKIND_INDEX {
+        return false;
+    }
+    let Ok(ram) = run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 1, u32s_0: e.rel)) else {
+        return false;
+    };
+    let cat = unsafe { sift_catalog() };
+    let am = ram.u32s_1;
+    if am != cat.col_am && am != cat.scope_am && am != cat.preagg_am {
+        return false;
+    }
+    let Ok(rch) = run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 0, u32s_0: e.rel)) else {
+        return false;
+    };
+    rch.u32s_1 != 0 && rch.u32s_1 != parent_heap
 }
 pub(crate) fn conn_children_vec(parent_index: u32) -> Result<Vec<u32>, SiftError> {
-    let rph = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 0, u32s_0: parent_index).try_run()? };
-    let parent_heap = rph.u32s_1;
+    let parent_heap = run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 0, u32s_0: parent_index))?.u32s_1;
     if parent_heap == 0 {
         return Ok(Vec::new());
     }
@@ -313,34 +309,29 @@ pub extern "C" fn sift_conn_build_children(
     origin_out: Option<&mut u32>,
 ) -> *mut sift_abi::PgList {
     let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::result(|| {
-            let im = rel_meta_info(index)?;
-            let mut origin = im.oid;
-            let mut v = conn_children_vec(origin)?;
-            if v.is_empty() {
-                let swap = sift_rs_col_swap_origin(heap, index, false)?;
-                if swap != 0 {
-                    origin = swap;
-                    v = conn_children_vec(origin)?;
-                }
+    crate::common::global_result(|| {
+        let mut origin = rel_meta_info(index)?.oid;
+        let mut v = conn_children_vec(origin)?;
+        if v.is_empty() {
+            let swap = sift_rs_col_swap_origin(heap, index, false)?;
+            if swap != 0 {
+                origin = swap;
+                v = conn_children_vec(origin)?;
             }
-            if let Some(slot) = origin_out {
-                *slot = origin;
-            }
-            out = vec_to_oid_list(&v)?.as_ptr();
-            Ok(())
-        });
-    }
+        }
+        if let Some(slot) = origin_out {
+            *slot = origin;
+        }
+        out = vec_to_oid_list(&v)?.as_ptr();
+        Ok(())
+    });
     out.cast()
 }
 pub fn conn_depend_impl(child_oid: u32, parent_oid: u32) -> Result<(), SiftError> {
-    let children = conn_children_vec(parent_oid)?;
-    if children.contains(&child_oid) {
+    if conn_children_vec(parent_oid)?.contains(&child_oid) {
         return Ok(());
     }
-    let mut r = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 3, u32s_0: child_oid, u32s_1: parent_oid);
-    unsafe { r.try_call() }
+    run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 3, u32s_0: child_oid, u32s_1: parent_oid)).map(drop)
 }
 pub(crate) fn conn_relation_oid_impl(
     index_table: u32,
@@ -419,35 +410,32 @@ pub extern "C" fn sift_conn_ended_row(
     old: PgRef<'_, sift_pg_base::sys::pg::HeapTupleData>,
     hot: bool,
 ) {
-    unsafe {
-        pg_global::result(|| {
-            let im = rel_meta_info(index_r)?;
-            let att0 = i32::from(im.indkey[0]);
-            let rk = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 0, p0: old.as_ptr(), p1: heap_r.as_ptr(), i32s_3: att0)
-                .try_run()?;
-            let (key, isnull) = (rk.u64s_0 as usize, rk.b0);
-            let _ = journal_lineage(index_r)?;
-            let cr = conn_rel_info(Some(index_r))?;
-            let (mut tag, mut tagnull) = (0usize, true);
-            if cr.i32s_3 != 0 {
-                let rt =
-                    pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 0, p0: old.as_ptr(), p1: heap_r.as_ptr(), i32s_3: cr.i32s_3)
-                        .try_run()?;
-                tag = rt.u64s_0 as usize;
-                tagnull = rt.b0;
-            }
-            journal_row(
-                index_r,
-                heap_r,
-                SIFT_TOMB_KEYCHG as u16,
-                key,
-                isnull,
-                tag,
-                tagnull,
-                if hot { SIFT_TOMB_KEY_WITNESS } else { 0 },
-            )
-        });
-    }
+    crate::common::global_result(|| {
+        let att0 = i32::from(rel_meta_info(index_r)?.indkey[0]);
+        let rk = run_build(
+            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 0, p0: old.as_ptr(), p1: heap_r.as_ptr(), i32s_3: att0),
+        )?;
+        let (key, isnull) = (rk.u64s_0 as usize, rk.b0);
+        let _ = journal_lineage(index_r)?;
+        let cr = conn_rel_info(Some(index_r))?;
+        let (mut tag, mut tagnull) = (0usize, true);
+        if cr.i32s_3 != 0 {
+            let rt = run_build(
+                pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 0, p0: old.as_ptr(), p1: heap_r.as_ptr(), i32s_3: cr.i32s_3),
+            )?;
+            (tag, tagnull) = (rt.u64s_0 as usize, rt.b0);
+        }
+        journal_row(
+            index_r,
+            heap_r,
+            SIFT_TOMB_KEYCHG as u16,
+            key,
+            isnull,
+            tag,
+            tagnull,
+            if hot { SIFT_TOMB_KEY_WITNESS } else { 0 },
+        )
+    });
 }
 pub extern "C" fn sift_conn_added_row(
     index_r: &HostRel,
@@ -557,33 +545,33 @@ impl SiftDependScanC {
         mut visit: impl FnMut(SiftDependEdgeC) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
         let mut scan = Self { catalog: None, scan: None, dependents };
-        unsafe {
-            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: ptr::from_mut(&mut scan), u32s_0: oid, b0: dependents).try_run()?
-        };
+        run_build(
+            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 0, p0: ptr::from_mut(&mut scan), u32s_0: oid, b0: dependents),
+        )?;
         let result = (|| {
             while let Some(edge) = scan.next_edge()? {
                 visit(edge)?
             }
             Ok(())
         })();
-        let mut end = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: ptr::from_mut(&mut scan));
-        result.and(unsafe { end.try_call() })
+        result.and(
+            run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 2, p0: ptr::from_mut(&mut scan))).map(drop),
+        )
     }
     fn next_edge(&mut self) -> Result<Option<SiftDependEdgeC>, SiftError> {
         let mut e = SiftDependEdgeC::default();
-        let rn = unsafe {
-            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: ptr::from_mut(self), p1: ptr::from_mut(&mut e))
-                .try_run()?
-        };
+        let rn = run_build(
+            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: ptr::from_mut(self), p1: ptr::from_mut(&mut e)),
+        )?;
         Ok(rn.b0.then_some(e))
     }
 }
 pub(crate) fn namespace_name(oid: u32) -> Result<Option<std::ffi::CString>, SiftError> {
-    let rnm = unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: oid, b0: true).try_run()? };
-    if rnm.p1.is_null() {
-        return Ok(None);
-    }
     unsafe {
+        let rnm = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: oid, b0: true).try_run()?;
+        if rnm.p1.is_null() {
+            return Ok(None);
+        }
         let name = CStr::from_ptr(rnm.p1.cast()).to_owned();
         crate::pg::externs::pfree(rnm.p1.cast());
         Ok(Some(name))

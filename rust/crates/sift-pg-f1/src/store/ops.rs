@@ -376,5 +376,5 @@ pub fn try_meta_update(
     Ok(true)
 }
 pub(crate) fn try_inval_mapping(index: &sift_abi::HostRel) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(StoreWal; p0: index.as_ptr(), n0: 7, b1: true).try_call() }
+    crate::store::host::store_wal(pg_leaf!(StoreWal; p0: index.as_ptr(), n0: 7, b1: true)).map(drop)
 }

@@ -65,9 +65,14 @@ fn nan_values(l: &SiftSrcLeafC, buf: &SiftSrcBufC, vec: &SiftSrcVecC) {
         return;
     }
     let n = vec.n as usize;
-    let data = unsafe { opt_slice_mut(buf.data.cast::<MaybeUninit<i64>>(), n) };
-    let flags = unsafe { opt_slice_mut(buf.isnull.cast::<MaybeUninit<u8>>(), n) };
-    for (w, &word) in unsafe { opt_slice(vec.ovf, n.div_ceil(64)) }.iter().enumerate() {
+    let (data, flags, ovf) = unsafe {
+        (
+            opt_slice_mut(buf.data.cast::<MaybeUninit<i64>>(), n),
+            opt_slice_mut(buf.isnull.cast::<MaybeUninit<u8>>(), n),
+            opt_slice(vec.ovf, n.div_ceil(64)),
+        )
+    };
+    for (w, &word) in ovf.iter().enumerate() {
         let mut b = word;
         while b != 0 {
             let i = w * 64 + b.trailing_zeros() as usize;

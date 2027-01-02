@@ -170,90 +170,90 @@ pub(crate) fn run_walk<'a>(
     let Some((lay, leaf, heap_att, collid)) = walk_shape_init(sh, index)? else {
         return Ok((false, Winners::default()));
     };
-    let nblocks = unsafe { pg_leaf!(RootFormat; i32s_0: 14, p0: heap.as_ptr()).try_run()? }.u32s_1;
-    let mut p = Box::new(WalkHost {
-        sh: *sh,
-        lay,
-        heap,
-        index,
-        heap_att,
-        typid: sh.keys[sh.lead].typid,
-        collid,
-        bound: sift_pg_base::zero::FromZeros::new_zeroed(),
-        bounded: Vec::new(),
-        pinned: Vec::new(),
-        zone: sift_pg_base::zero::FromZeros::new_zeroed(),
-        nzone: 0,
-        att: [0; SIFT_AGG_MAX_KEYS],
-        byval: [false; SIFT_AGG_MAX_KEYS],
-        typlen: [0; SIFT_AGG_MAX_KEYS],
-        ucol: Default::default(),
-        ukeys: true,
-        uquals: true,
-        quals: None,
-        econtext: None,
-        stored: { HeapRowSlot::for_values(heap)? },
-        confirmed: { HeapRowSlot::for_table(heap)? },
-        exact: { HeapRowSlot::for_table(heap)? },
-        reader: { RowReader::open(heap, snap)? },
-        nblocks,
-    });
-    for (i, k) in sh.keys.iter().enumerate() {
-        p.att[i] =
-            index.index_attno((k.attno - 1) as usize).ok_or_else(|| SiftError::invariant("missing order key"))?;
-        let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(p.att[i]), p0: heap.as_ptr()).try_run()? };
-        p.typlen[i] = rtd.i32s_3 as i16;
-        p.byval[i] = rtd.b3;
-        if i != sh.lead {
-            let att_i = p.att[i];
-            p.ukeys &= int_key_type(k.typid) && ucol_add(&mut p, att_i)?;
-        }
-    }
-    for q in sh.clauses.iter().flatten() {
-        let mut att = 0i16;
-        let mut vals = [0i64; SIFT_GORD_PIN_MAX];
-        let strat = cmp_clause(q, sh.relid, &mut att, &mut vals[0])?;
-        let n = pin_values(q, sh.relid, strat, &mut att, &mut vals)?;
-        let qleaf = if strat != 0 || n > 0 { int_leaf(lay, index, att) } else { -1 };
-        if qleaf >= 0 && (p.nzone as usize) < GORD_ZONE_TESTS {
-            let idx = p.nzone as usize;
-            p.zone[idx] = sift_pg_base::zero::FromZeros::new_zeroed();
-            p.zone[idx].col = qleaf;
-            p.zone[idx].lo = i64::MIN;
-            p.zone[idx].hi = i64::MAX;
-            if strat == 0 {
-                p.zone[idx].vals[..n].copy_from_slice(&vals[..n]);
-                p.zone[idx].nvals = n as c_int;
-                p.nzone += 1;
-            } else if sift_rs_eng_strat_range(strat, vals[0], &mut p.zone[idx].lo, &mut p.zone[idx].hi) {
-                p.nzone += 1;
+    unsafe {
+        let nblocks = pg_leaf!(RootFormat; i32s_0: 14, p0: heap.as_ptr()).try_run()?.u32s_1;
+        let mut p = Box::new(WalkHost {
+            sh: *sh,
+            lay,
+            heap,
+            index,
+            heap_att,
+            typid: sh.keys[sh.lead].typid,
+            collid,
+            bound: sift_pg_base::zero::FromZeros::new_zeroed(),
+            bounded: Vec::new(),
+            pinned: Vec::new(),
+            zone: sift_pg_base::zero::FromZeros::new_zeroed(),
+            nzone: 0,
+            att: [0; SIFT_AGG_MAX_KEYS],
+            byval: [false; SIFT_AGG_MAX_KEYS],
+            typlen: [0; SIFT_AGG_MAX_KEYS],
+            ucol: Default::default(),
+            ukeys: true,
+            uquals: true,
+            quals: None,
+            econtext: None,
+            stored: HeapRowSlot::for_values(heap)?,
+            confirmed: HeapRowSlot::for_table(heap)?,
+            exact: HeapRowSlot::for_table(heap)?,
+            reader: RowReader::open(heap, snap)?,
+            nblocks,
+        });
+        for (i, k) in sh.keys.iter().enumerate() {
+            p.att[i] =
+                index.index_attno((k.attno - 1) as usize).ok_or_else(|| SiftError::invariant("missing order key"))?;
+            let rtd = pg_leaf!(RootDescriptor; i32s_0: i32::from(p.att[i]), p0: heap.as_ptr()).try_run()?;
+            p.typlen[i] = rtd.i32s_3 as i16;
+            p.byval[i] = rtd.b3;
+            if i != sh.lead {
+                let att_i = p.att[i];
+                p.ukeys &= int_key_type(k.typid) && ucol_add(&mut p, att_i)?;
             }
         }
-        if strat != 0 && att == p.heap_att {
-            sift_rs_eng_int_bound_narrow(
-                strat,
-                vals[0],
-                &mut p.bound.has_lo,
-                &mut p.bound.lo,
-                &mut p.bound.has_hi,
-                &mut p.bound.hi,
-            );
-            p.bounded.push(q);
-        } else if qleaf >= 0 && p.collid == 0 && n > 0 && n <= SIFT_GORD_PIN_MAX - (p.bound.npin as usize) {
-            let dup = (0..p.bound.npin as usize).any(|i| p.bound.pinleaf[i] == qleaf);
-            if !dup {
-                for &v in vals.iter().take(n) {
-                    let idx = p.bound.npin as usize;
-                    p.bound.pinleaf[idx] = qleaf;
-                    p.bound.pinval[idx] = v;
-                    p.bound.npin += 1;
-                    p.pinned.push(q);
+        for q in sh.clauses.iter().flatten() {
+            let mut att = 0i16;
+            let mut vals = [0i64; SIFT_GORD_PIN_MAX];
+            let strat = cmp_clause(q, sh.relid, &mut att, &mut vals[0])?;
+            let n = pin_values(q, sh.relid, strat, &mut att, &mut vals)?;
+            let qleaf = if strat != 0 || n > 0 { int_leaf(lay, index, att) } else { -1 };
+            if qleaf >= 0 && (p.nzone as usize) < GORD_ZONE_TESTS {
+                let idx = p.nzone as usize;
+                p.zone[idx] = sift_pg_base::zero::FromZeros::new_zeroed();
+                p.zone[idx].col = qleaf;
+                p.zone[idx].lo = i64::MIN;
+                p.zone[idx].hi = i64::MAX;
+                if strat == 0 {
+                    p.zone[idx].vals[..n].copy_from_slice(&vals[..n]);
+                    p.zone[idx].nvals = n as c_int;
+                    p.nzone += 1;
+                } else if sift_rs_eng_strat_range(strat, vals[0], &mut p.zone[idx].lo, &mut p.zone[idx].hi) {
+                    p.nzone += 1;
+                }
+            }
+            if strat != 0 && att == p.heap_att {
+                sift_rs_eng_int_bound_narrow(
+                    strat,
+                    vals[0],
+                    &mut p.bound.has_lo,
+                    &mut p.bound.lo,
+                    &mut p.bound.has_hi,
+                    &mut p.bound.hi,
+                );
+                p.bounded.push(q);
+            } else if qleaf >= 0 && p.collid == 0 && n > 0 && n <= SIFT_GORD_PIN_MAX - (p.bound.npin as usize) {
+                let dup = (0..p.bound.npin as usize).any(|i| p.bound.pinleaf[i] == qleaf);
+                if !dup {
+                    for &v in vals.iter().take(n) {
+                        let idx = p.bound.npin as usize;
+                        p.bound.pinleaf[idx] = qleaf;
+                        p.bound.pinval[idx] = v;
+                        p.bound.npin += 1;
+                        p.pinned.push(q);
+                    }
                 }
             }
         }
-    }
-    let close_reader = keep.is_none();
-    unsafe {
+        let close_reader = keep.is_none();
         let reader = if let Some(keep) = keep {
             keep_reader(keep, heap, index, snap)?;
             keep.reader.map_or(ptr::null_mut(), NonNull::as_ptr)

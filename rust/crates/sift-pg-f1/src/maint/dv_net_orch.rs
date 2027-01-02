@@ -41,24 +41,24 @@ pub(super) struct SettleSegments<'a> {
 }
 impl SettleSegments<'_> {
     fn open_seg(&mut self, gen_id: u64) -> Result<Option<Segment<'_>>, SiftError> {
-        if self.seg.is_some() && self.cur_gen == gen_id {
-            return Ok(self.seg.map(|p| unsafe { Segment::from_ref(p.as_ref()) }));
-        }
-        self.close_seg()?;
-        self.segcx.reset()?;
-        self.cur_gen = gen_id;
-        if let Ok(pos) = self.segs.binary_search_by_key(&gen_id, |e| e.seg_gen) {
-            let seg = cseg_open_impl(self.index, &self.segs[pos], self.segcx.mcxt())?;
-            self.seg = Some(NonNull::from(seg.record()));
-        }
         unsafe {
+            if self.seg.is_some() && self.cur_gen == gen_id {
+                return Ok(self.seg.map(|p| Segment::from_ref(p.as_ref())));
+            }
+            self.close_seg()?;
+            self.segcx.reset()?;
+            self.cur_gen = gen_id;
+            if let Ok(pos) = self.segs.binary_search_by_key(&gen_id, |e| e.seg_gen) {
+                let seg = cseg_open_impl(self.index, &self.segs[pos], self.segcx.mcxt())?;
+                self.seg = Some(NonNull::from(seg.record()));
+            }
             sift_pg_base::host_result!(crate::col::pg_prim::sift_cpg_mem_assert(
                 c"col_dv_settle".as_ptr(),
                 self.cxt.mcxt(),
                 crate::col::pg_prim::sift_cpg_mem_budget(2, 1, 1)
-            ))
-        }?;
-        Ok(self.seg.map(|p| unsafe { Segment::from_ref(p.as_ref()) }))
+            ))?;
+            Ok(self.seg.map(|p| Segment::from_ref(p.as_ref())))
+        }
     }
     fn close_seg(&mut self) -> Result<(), SiftError> {
         if let Some(old) = self.seg.take() {

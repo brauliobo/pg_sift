@@ -503,8 +503,8 @@ pub extern "C" fn f1_scope_layout(rel: Option<&HostRel>, ord: c_int, out: Option
             }
             Ok(())
         });
+        sift_f1_scope_layout_init(out.as_ptr(), col);
     }
-    unsafe { sift_f1_scope_layout_init(out.as_ptr(), col) };
     col > 0
 }
 pub extern "C" fn sift_rs_f1_scp_key_codes(kt: u32, t: u32) -> bool {
@@ -550,9 +550,10 @@ pub(super) fn create_fold<'a>(
     name: &'static core::ffi::CStr,
     a: &mut SiftSrcFoldArgsC,
 ) -> Result<&'a SiftSrcFold, SiftError> {
-    let rfcx =
-        unsafe { crate::root::pg_callbacks::mcxt_create_mem(sift_pg_base::pg::context(cx.as_ptr()), name)?.into_raw() };
-    let mut rfn = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 0, p0: ptr::from_mut(a), p1: rfcx);
-    unsafe { rfn.try_call()? };
-    Ok(unsafe { &*rfn.p2.cast() })
+    unsafe {
+        let rfcx = crate::root::pg_callbacks::mcxt_create_mem(sift_pg_base::pg::context(cx.as_ptr()), name)?.into_raw();
+        let mut rfn = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 0, p0: ptr::from_mut(a), p1: rfcx);
+        rfn.try_call()?;
+        Ok(&*rfn.p2.cast())
+    }
 }

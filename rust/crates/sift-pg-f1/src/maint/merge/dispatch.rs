@@ -77,9 +77,11 @@ pub(crate) fn rewrite_stats(index: &HostRel, snapshot: &mut Directory) -> Result
     }
 }
 pub(crate) fn segment_context() -> Result<PgMemCtx<'static>, SiftError> {
-    let cx = pg::run(|eb| unsafe { pg::raw::maint_segment_cx(eb) })?;
     // SAFETY: the context is new, only this owner has it, and its parent is current for the whole use.
-    unsafe { PgMemCtx::from_owned(cx.cast()) }.ok_or_else(|| SiftError::invariant("missing segment context"))
+    unsafe {
+        let cx = pg::run(|eb| pg::raw::maint_segment_cx(eb))?;
+        PgMemCtx::from_owned(cx.cast()).ok_or_else(|| SiftError::invariant("missing segment context"))
+    }
 }
 pub(crate) struct DirectoryPartsResult<'a> {
     pub entries: &'a [SiftSegEntry],

@@ -176,16 +176,20 @@ pub(crate) fn inspect_foreign_key(
     index: &HostRel,
     fk: ParallelBuild,
 ) -> Result<ForeignKeyOutcome, SiftError> {
-    let (rfk, conname) = unsafe {
+    let (rfk, conname, conkey_slice) = unsafe {
         let rfk = fk.try_run()?;
         if !rfk.b0 {
             return Err(SiftError::invariant(format!("sift_col: no pg_constraint row for {}", rfk.u32s_0)));
         }
-        (rfk, sift_pg_base::guard::cstr_or_empty(rfk.p1.cast()).to_owned())
+        let conkey: *const i16 = rfk.p2.cast();
+        (
+            rfk,
+            sift_pg_base::guard::cstr_or_empty(rfk.p1.cast()).to_owned(),
+            opt_slice(conkey, rfk.i32s_3.max(0) as usize),
+        )
     };
     let valid = rfk.b1;
     let (confrelid, nkeys, fkatt, key) = (rfk.u32s_1, rfk.i32s_3, rfk.i32s_4 as i16, rfk.i32s_5 as i16);
-    let conkey = rfk.p2.cast::<i16>();
     let hm = rel_meta_info(heap)?;
     let mut why = None;
     let mut say = false;
@@ -193,7 +197,7 @@ pub(crate) fn inspect_foreign_key(
         why = Some("it references its own table");
     } else {
         let mut inside = false;
-        for &att in unsafe { opt_slice(conkey, nkeys.max(0) as usize) } {
+        for &att in conkey_slice {
             if conn_index_column_impl(index, att)? != 0 {
                 inside = true;
             }

@@ -80,11 +80,14 @@ impl Winners {
 /// A slot for rows of a table. Dropping it gives it back.
 #[derive(Debug)]
 pub(crate) struct HeapRowSlot(NonNull<HostSlot>);
+fn run_root_page(op: RootPage) -> Result<RootPage, SiftError> {
+    unsafe { op.try_run() }
+}
 impl HeapRowSlot {
     /// # Safety
     /// `heap` is open and stays so, like the current context, until the slot is dropped.
     pub(crate) fn for_table(heap: &HostRel) -> Result<Self, SiftError> {
-        let slot = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr(), b1: true).try_run() }?;
+        let slot = run_root_page(pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr(), b1: true))?;
         Ok(Self(NonNull::new(slot.p1.cast()).ok_or_else(|| SiftError::invariant("missing heap row slot"))?))
     }
     /// A slot for values that no heap row holds.
@@ -92,12 +95,13 @@ impl HeapRowSlot {
     /// # Safety
     /// As for `for_table`.
     pub(crate) fn for_values(heap: &HostRel) -> Result<Self, SiftError> {
-        let slot = unsafe { pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: heap.as_ptr(), b0: true).try_run() }?;
+        let slot =
+            super::cube_rd::run_planner(pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: heap.as_ptr(), b0: true))?;
         Ok(Self(NonNull::new(slot.p1.cast()).ok_or_else(|| SiftError::invariant("missing heap row slot"))?))
     }
     /// The value of a column of the row in the slot, none when it is null.
     pub(crate) fn attribute(&self, att: i16) -> Result<Option<u64>, SiftError> {
-        let value = unsafe { pg_leaf!(RootPage; i32s_0: 10, p0: self.0.as_ptr(), i32s_2: i32::from(att)).try_run() }?;
+        let value = run_root_page(pg_leaf!(RootPage; i32s_0: 10, p0: self.0.as_ptr(), i32s_2: i32::from(att)))?;
         Ok((!value.b0).then_some(value.u64s_0))
     }
     /// Stores a row whose columns are null but for those that `fill` sets. Only for a slot for values.
@@ -115,7 +119,7 @@ impl HeapRowSlot {
 }
 impl Drop for HeapRowSlot {
     fn drop(&mut self) {
-        let _ = unsafe { pg_leaf!(RootPage; i32s_0: 7, p0: self.0.as_ptr(), b1: true).try_run() };
+        let _ = run_root_page(pg_leaf!(RootPage; i32s_0: 7, p0: self.0.as_ptr(), b1: true));
     }
 }
 /// Reads rows of a table by their address. Dropping it ends the reads.
@@ -128,7 +132,7 @@ impl<'a> RowReader<'a> {
     /// # Safety
     /// `heap` is open and `snapshot` live, like the current context, until the reader is dropped.
     pub(crate) fn open(heap: &HostRel, snapshot: Option<&'a sift_abi::HostSnap>) -> Result<Self, SiftError> {
-        let fetch = unsafe { pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr()).try_run() }?;
+        let fetch = run_root_page(pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr()))?;
         Ok(Self {
             fetch: NonNull::new(fetch.p1.cast()).ok_or_else(|| SiftError::invariant("missing heap row reader"))?,
             snapshot,
@@ -137,13 +141,12 @@ impl<'a> RowReader<'a> {
     /// Puts the row at `tid` into `slot`. False when the snapshot sees none there.
     pub(crate) fn read(&self, tid: &CItemPointerData, slot: &HeapRowSlot) -> Result<bool, SiftError> {
         let (block, offset) = (entry_block(tid), u32::from(tid.ip_posid));
-        let read = pg_leaf!(RootPage; i32s_0: 9, p0: self.fetch.as_ptr(), p1: self.snapshot.map_or(ptr::null_mut(),sift_abi::HostSnap::as_ptr), p2: slot.0.as_ptr(), u32s_0: block, u32s_1: offset);
-        Ok(unsafe { read.try_run() }?.b0)
+        Ok(run_root_page(pg_leaf!(RootPage; i32s_0: 9, p0: self.fetch.as_ptr(), p1: self.snapshot.map_or(ptr::null_mut(),sift_abi::HostSnap::as_ptr), p2: slot.0.as_ptr(), u32s_0: block, u32s_1: offset))?.b0)
     }
 }
 impl Drop for RowReader<'_> {
     fn drop(&mut self) {
-        let _ = unsafe { pg_leaf!(RootPage; i32s_0: 7, p0: self.fetch.as_ptr(), b0: true).try_run() };
+        let _ = run_root_page(pg_leaf!(RootPage; i32s_0: 7, p0: self.fetch.as_ptr(), b0: true));
     }
 }
 #[repr(C)]
@@ -374,15 +377,17 @@ impl WalkHost<'_> {
         if !self.read(entry, &self.confirmed)? {
             return Ok((false, false));
         }
-        let holds = match self.confirmed.attribute(self.heap_att)? {
-            None => isnull,
-            Some(_) if isnull => false,
-            Some(value) if self.collid != 0 => unsafe {
-                let (data, len) = pg::scan_datum_get_text_pp(value)?;
-                opt_slice(data.cast::<u8>(), len as usize) == text
-            },
-            Some(_) if !check => true,
-            Some(value) => unsafe { pg::int_key(self.typid, value) }? == key,
+        let holds = unsafe {
+            match self.confirmed.attribute(self.heap_att)? {
+                None => isnull,
+                Some(_) if isnull => false,
+                Some(value) if self.collid != 0 => {
+                    let (data, len) = pg::scan_datum_get_text_pp(value)?;
+                    opt_slice(data.cast::<u8>(), len as usize) == text
+                }
+                Some(_) if !check => true,
+                Some(value) => pg::int_key(self.typid, value)? == key,
+            }
         };
         Ok((true, holds))
     }
@@ -399,8 +404,7 @@ impl WalkHost<'_> {
         )))
     }
     pub(crate) fn passes(&self, row: &HeapRowSlot) -> Result<bool, SiftError> {
-        let test = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: self.quals.as_ptr(), p1: self.econtext.as_ptr(), p2: row.0.as_ptr());
-        Ok(unsafe { test.try_run() }?.b0)
+        Ok(super::cube_rd::run_planner(pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: self.quals.as_ptr(), p1: self.econtext.as_ptr(), p2: row.0.as_ptr()))?.b0)
     }
     /// The row of a unit from the lead value and the stored value of each other column, none for null.
     pub(crate) fn stored_row(

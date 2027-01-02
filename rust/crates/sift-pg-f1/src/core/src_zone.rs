@@ -180,47 +180,36 @@ fn zone_tree(
 ) -> ZoneTree {
     let cxt_p = cxt.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
     *out = SiftColPruneC { any: z.any, ..SiftColPruneC::default() };
-    if z.kids.is_empty() {
-        let leaf = leaf_of(col, z.leaf);
-        if leaf < 0 {
-            return if const_passes(z, absent) { ZoneTree::All } else { ZoneTree::None };
-        }
-        let (preds, pslice, vals) = unsafe {
+    unsafe {
+        if z.kids.is_empty() {
+            let leaf = leaf_of(col, z.leaf);
+            if leaf < 0 {
+                return if const_passes(z, absent) { ZoneTree::All } else { ZoneTree::None };
+            }
             let preds = host_alloc(cxt_p, 2 * size_of::<SiftColPredC>(), 8, true).cast::<SiftColPredC>();
             let vals = &mut *host_alloc(cxt_p, size_of::<[SiftColValueC; 2]>(), 8, true).cast::<[SiftColValueC; 2]>();
-            (preds, crate::guard::opt_slice_mut(preds, 2), vals)
-        };
-        out.npreds = zone_preds(cxt, z, leaf, vals, pslice) as i32;
-        out.preds = preds;
-        return ZoneTree::Test;
-    }
-    let nk = z.kids.len();
-    let (kids_ptr, dst_kids) = unsafe {
+            out.npreds = zone_preds(cxt, z, leaf, vals, crate::guard::opt_slice_mut(preds, 2)) as i32;
+            out.preds = preds;
+            return ZoneTree::Test;
+        }
+        let nk = z.kids.len();
         let kids_ptr = host_alloc(cxt_p, nk * size_of::<SiftColPruneC>(), 8, true).cast::<SiftColPruneC>();
-        (kids_ptr, crate::guard::opt_slice_mut(kids_ptr, nk))
-    };
-    for sk_raw in z.kids {
-        // SAFETY: `z.kids` comes from a valid `SiftSrcPruneC` tree passed to `sift_srczone_preds`.
-        let sk = { PruneView::from_raw(sk_raw) };
-        let mut child = SiftColPruneC::default();
-        match zone_tree(cxt, col, absent, &sk, &mut child) {
-            ZoneTree::Test => {
-                dst_kids[out.nkids as usize] = child;
-                out.nkids += 1;
-            }
-            ZoneTree::All => {
-                if z.any {
-                    return ZoneTree::All;
+        let dst_kids = crate::guard::opt_slice_mut(kids_ptr, nk);
+        for sk_raw in z.kids {
+            let sk = PruneView::from_raw(sk_raw);
+            let mut child = SiftColPruneC::default();
+            match zone_tree(cxt, col, absent, &sk, &mut child) {
+                ZoneTree::Test => {
+                    dst_kids[out.nkids as usize] = child;
+                    out.nkids += 1;
                 }
-            }
-            ZoneTree::None => {
-                if !z.any {
-                    return ZoneTree::None;
-                }
+                ZoneTree::All if z.any => return ZoneTree::All,
+                ZoneTree::None if !z.any => return ZoneTree::None,
+                _ => {}
             }
         }
+        out.kids = kids_ptr;
     }
-    out.kids = kids_ptr;
     if out.nkids > 0 {
         ZoneTree::Test
     } else if z.any {

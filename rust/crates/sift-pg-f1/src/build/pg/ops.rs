@@ -95,23 +95,31 @@ impl ColRelInfo {
 pub(crate) fn col_rel_info(index: &HostRel, private_cx: Option<McxtRef<'_>>) -> Result<ColRelInfo, SiftError> {
     let cx_p = private_cx.map_or(ptr::null_mut(), |m| m.as_ptr());
     let mut r = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr(), p1: cx_p, b0: private_cx.is_some());
-    unsafe { r.try_call()? };
-    Ok(ColRelInfo {
-        cr: NonNull::new(r.p2.cast()).ok_or_else(|| SiftError::invariant("missing column relation"))?,
-        schema: NonNull::new(r.p3.cast()).ok_or_else(|| SiftError::invariant("missing column schema"))?,
-        pagg: NonNull::new(r.p4.cast()).ok_or_else(|| SiftError::invariant("missing Format 1 preaggregation"))?,
-        cut: NonNull::new(r.p5.cast()).ok_or_else(|| SiftError::invariant("missing Format 1 cut"))?,
-        ncut_ptr: NonNull::new(r.p6.cast()).ok_or_else(|| SiftError::invariant("missing Format 1 cut count"))?,
-        policy: NonNull::new(r.p11.cast()),
-        scope_leaf: NonNull::from(unsafe { sift_pg_base::guard::opt_slice(r.p9.cast(), r.i32s_3 as usize) }),
-        scope_cols: NonNull::from(unsafe { sift_pg_base::guard::opt_slice(r.p10.cast(), r.i32s_3 as usize) }),
-        nscope: r.i32s_3,
-        ncols: r.i32s_5,
-        ncut: r.u32s_0 as i32,
-        nconn: r.u32s_1 as i32,
-        track: r.b2,
-        key_cut: r.b5,
-    })
+    unsafe {
+        r.try_call()?;
+        Ok(ColRelInfo {
+            cr: NonNull::new(r.p2.cast()).ok_or_else(|| SiftError::invariant("missing column relation"))?,
+            schema: NonNull::new(r.p3.cast()).ok_or_else(|| SiftError::invariant("missing column schema"))?,
+            pagg: NonNull::new(r.p4.cast()).ok_or_else(|| SiftError::invariant("missing Format 1 preaggregation"))?,
+            cut: NonNull::new(r.p5.cast()).ok_or_else(|| SiftError::invariant("missing Format 1 cut"))?,
+            ncut_ptr: NonNull::new(r.p6.cast()).ok_or_else(|| SiftError::invariant("missing Format 1 cut count"))?,
+            policy: NonNull::new(r.p11.cast()),
+            scope_leaf: NonNull::from(sift_pg_base::guard::opt_slice(r.p9.cast(), r.i32s_3 as usize)),
+            scope_cols: NonNull::from(sift_pg_base::guard::opt_slice(r.p10.cast(), r.i32s_3 as usize)),
+            nscope: r.i32s_3,
+            ncols: r.i32s_5,
+            ncut: r.u32s_0 as i32,
+            nconn: r.u32s_1 as i32,
+            track: r.b2,
+            key_cut: r.b5,
+        })
+    }
+}
+pub(super) fn run_worker_leaf(op: ParallelWorker) -> Result<ParallelWorker, SiftError> {
+    unsafe { op.try_run() }
+}
+pub(super) fn run_root_format(op: RootFormat) -> Result<RootFormat, SiftError> {
+    unsafe { op.try_run() }
 }
 pub(crate) fn pg_make_row(
     col_rel: &SiftColRel,
@@ -135,9 +143,12 @@ pub(crate) fn pg_progress_incr(param: i32, delta: i64) -> Result<(), SiftError> 
 }
 pub(crate) use pg::build_heap_total as pg_build_heap_total;
 pub(crate) fn pg_wt_begin(index: &HostRel, mode: i32) -> Result<&sift_abi::HostWriteTarget, SiftError> {
-    let r = unsafe { pg::wt_begin(index.as_ptr().cast(), mode) }?;
-    unsafe { r.cast::<sift_abi::HostWriteTarget>().as_ref() }
-        .ok_or_else(|| SiftError::invariant("missing build write target"))
+    unsafe {
+        pg::wt_begin(index.as_ptr().cast(), mode)?
+            .cast::<sift_abi::HostWriteTarget>()
+            .as_ref()
+            .ok_or_else(|| SiftError::invariant("missing build write target"))
+    }
 }
 pub(crate) use pg::wt_finish as pg_wt_finish;
 pub(crate) fn pg_mem_budget(parts: i32) -> Result<usize, SiftError> {
@@ -145,7 +156,7 @@ pub(crate) fn pg_mem_budget(parts: i32) -> Result<usize, SiftError> {
 }
 pub(crate) use crate::leaf::segment_callbacks::{pg_mem_assert_within, pg_mem_init_sub};
 pub(crate) fn pg_rel_nblocks(rel: &HostRel) -> Result<u32, SiftError> {
-    let r = unsafe { pg_leaf!(RootFormat; i32s_0: 14, p0: rel.as_ptr()).try_run()? };
+    let r = run_root_format(pg_leaf!(RootFormat; i32s_0: 14, p0: rel.as_ptr()))?;
     Ok(r.u32s_1)
 }
 use crate::root::chunk_spool::{SiftChunkPlanRs, SiftChunkSpoolRs};

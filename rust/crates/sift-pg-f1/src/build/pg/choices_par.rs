@@ -41,6 +41,9 @@ use sift_pg_col::types::sift_flip7_types_is_array;
 #[cfg(feature = "testing")]
 use sift_pg_col::test::gucs;
 
+fn lossy_cstr(p: Option<PgRef<'_, c_char>>) -> CString {
+    sift_pg_base::cstr::cstring_lossy(unsafe { sift_pg_base::cstr::cstr_bytes(p.map_or(ptr::null(), |p| p.as_ptr())) })
+}
 fn ch_str_op(
     which: i32,
     index: Option<&HostRel>,
@@ -51,11 +54,10 @@ fn ch_str_op(
     let text = text.map_or(ptr::null_mut(), |t| t.as_ptr().cast_mut().cast::<c_void>());
     let p0 = index.map_or(text, |i| i.as_ptr().cast());
     let p2 = arg.map_or(ptr::null_mut(), |a| a.as_ptr().cast_mut().cast::<c_void>());
-    // SAFETY: the operation reads the relation and the strings, and returns a string of the current context.
-    unsafe {
-        let r = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: which, p0: p0, p2: p2, u32s_0: oid).try_run()?;
-        Ok(sift_pg_base::cstr::cstring_lossy(sift_pg_base::cstr::cstr_bytes(r.p1.cast())))
-    }
+    let r = super::ops::run_worker_leaf(
+        pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: which, p0: p0, p2: p2, u32s_0: oid),
+    )?;
+    Ok(lossy_cstr(unsafe { PgRef::from_raw(r.p1.cast()) }))
 }
 
 /// An option of the index, empty when it is not set.
@@ -93,12 +95,10 @@ pub extern "C" fn sift_col_index_ref(index: &HostRel) -> *const c_char {
 }
 
 pub(crate) fn sift_cpg_ch_leaf_name(idx: &HostRel, def: &SiftColDef) -> Result<CString, SiftError> {
-    let mut r = pg_leaf!(RootFormat; i32s_0: 6, p0: idx.as_ptr(), p2: ptr::from_ref(def).cast_mut());
-    // SAFETY: calls `sift_col_leaf_name` via `f1_pg_root_hooks.c` op 2, k=6.
-    unsafe {
-        r.try_call()?;
-        Ok(sift_pg_base::cstr::cstring_lossy(sift_pg_base::cstr::cstr_bytes(r.p1.cast())))
-    }
+    let r = super::ops::run_root_format(
+        pg_leaf!(RootFormat; i32s_0: 6, p0: idx.as_ptr(), p2: ptr::from_ref(def).cast_mut()),
+    )?;
+    Ok(lossy_cstr(unsafe { PgRef::from_raw(r.p1.cast()) }))
 }
 
 pub(crate) fn sift_cpg_ch_chunks(idx: &HostRel, col: c_int, flags: u32, any: bool) -> Result<f64, SiftError> {
@@ -110,8 +110,8 @@ pub(crate) fn sift_cpg_ch_help_row(
     cells: [&CStr; 10],
 ) -> Result<(), SiftError> {
     let mut ptrs = cells.map(CStr::as_ptr);
-    let mut r = pg_leaf!(ParallelWorker;i32s_0:1,i32s_1:3,p0:rsi.map_or(ptr::null_mut(),PgRef::as_ptr),p1:ptrs.as_mut_ptr(),i32s_2:ptrs.len() as i32);
-    unsafe { r.try_call() }
+    super::ops::run_worker_leaf(pg_leaf!(ParallelWorker;i32s_0:1,i32s_1:3,p0:rsi.map_or(ptr::null_mut(),PgRef::as_ptr),p1:ptrs.as_mut_ptr(),i32s_2:ptrs.len() as i32))
+        .map(drop)
 }
 fn is_rebuilding(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
@@ -305,14 +305,11 @@ pub(crate) fn unindexed_fk_names(heap: &HostRel, index: &HostRel) -> Result<Stri
 pub(crate) fn indexed_att_names(heap: &HostRel, index: &HostRel) -> Result<Vec<CString>, SiftError> {
     let im = rel_meta_info(index)?;
     let mut out = Vec::with_capacity(im.natts as usize);
-    for &a in im.indkey {
-        if a > 0 {
-            let mut ran = pg_leaf!(RootFormat; i32s_0: 1, u32s_0: heap.oid(), i32s_2: i32::from(a), b0: true);
-            unsafe {
-                ran.try_call()?;
-                out.push(sift_pg_base::cstr::cstring_lossy(sift_pg_base::cstr::cstr_bytes(ran.p1.cast())));
-            }
-        }
+    for &a in im.indkey.iter().filter(|&&a| a > 0) {
+        let ran = super::ops::run_root_format(
+            pg_leaf!(RootFormat; i32s_0: 1, u32s_0: heap.oid(), i32s_2: i32::from(a), b0: true),
+        )?;
+        out.push(lossy_cstr(unsafe { PgRef::from_raw(ran.p1.cast()) }));
     }
     Ok(out)
 }
@@ -332,10 +329,10 @@ unsafe extern "C" fn caps_add_cb(ctx: *mut c_void, id: *const c_char, val: *cons
 pub(crate) fn run_col_caps(index: &HostRel, mut add: CapAdd<'_>) -> Result<(), SiftError> {
     let cb = (caps_add_cb as *const ()).cast::<c_void>().cast_mut();
     let ctx = ptr::from_mut(&mut add).cast::<c_void>();
-    let _rc = unsafe {
-        pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1, p0: index.as_ptr(), p2: cb, p3: ctx, b0: true).try_run()?
-    };
-    Ok(())
+    super::ops::run_worker_leaf(
+        pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1, p0: index.as_ptr(), p2: cb, p3: ctx, b0: true),
+    )
+    .map(drop)
 }
 pub(crate) fn scope_minor_flags(index: &HostRel) -> Result<(bool, bool, bool), SiftError> {
     let has = !unsafe { pg::scan_scope_specs(index.as_ptr()) }?.is_null();
@@ -428,12 +425,12 @@ pub(crate) fn write_choice_row(
         row.id.get().as_ptr(),
         row.doc.get().as_ptr(),
     ];
-    unsafe {
-        let rf = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fcinfo.as_ptr(), b1: true).try_run()?;
-        let _rp = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rf.p2, p1: cells.as_ptr().cast_mut(), i32s_2: 9)
-            .try_run()?;
-    }
-    Ok(())
+    let rf =
+        super::ops::run_worker_leaf(pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fcinfo.as_ptr(), b1: true))?;
+    super::ops::run_worker_leaf(
+        pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rf.p2, p1: cells.as_ptr().cast_mut(), i32s_2: 9),
+    )
+    .map(drop)
 }
 pub(crate) struct ExplainCall<'a> {
     pub rsi: Option<PgRef<'a, sift_pg_base::sys::pg::ReturnSetInfo>>,

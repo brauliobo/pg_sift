@@ -453,16 +453,15 @@ pub(crate) fn merge_batches<'a>(
     dst: &mut SiftColBatchC,
     inputs: impl Iterator<Item = &'a SiftColBatchC>,
 ) -> Result<(), SiftError> {
-    let cols = unsafe { &*dst.schema }.cols();
+    let (cols, mut sources): (_, Vec<_>) = unsafe {
+        (
+            (&*dst.schema).cols(),
+            inputs.map(|batch| (batch, opt_slice(batch.keys, batch.nrows as usize), 0usize)).collect(),
+        )
+    };
     let runs = cols.iter().all(|c| {
         c.parent < 0 && c.kind != SIFT_COLK_GROUP && matches!(c.store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8)
     });
-    let mut sources: Vec<_> = inputs
-        .map(|batch| {
-            let keys = unsafe { opt_slice(batch.keys, batch.nrows as usize) };
-            (batch, keys, 0usize)
-        })
-        .collect();
     loop {
         let mut first = None;
         let mut next = u64::MAX;

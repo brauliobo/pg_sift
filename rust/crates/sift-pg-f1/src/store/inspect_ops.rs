@@ -57,8 +57,8 @@ pub unsafe extern "C" fn sift_f1_verify_run(
     snap_out: *mut *mut sift_abi::HostSnap,
     errctx: *mut sift_abi::handles::SiftErrCtx,
 ) {
-    let ops = unsafe { &*ops.cast::<CSiftF1VerifyOps>() };
     unsafe {
+        let ops = &*ops.cast::<CSiftF1VerifyOps>();
         pg_result(index, || {
             let index = &*index;
             let sa = pg_leaf!(StoreBitmap; n0: 2, p0: ops.cxt_name.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr))
@@ -131,17 +131,18 @@ pub(crate) fn part_set(row: &mut SegmentPartRow, col: usize, d: u64) {
 pub(crate) fn part_begin(row: &mut SegmentPartRow, kind: &CStr) -> Result<(), SiftError> {
     row.v.fill(0);
     row.nulls.fill(true);
-    let a = unsafe { pg_leaf!(StoreColumn; n0: 0, p0: kind.as_ptr().cast_mut()).try_run()? };
+    let a = crate::store::host::store_column(pg_leaf!(StoreColumn; n0: 0, p0: kind.as_ptr().cast_mut()))?;
     part_set(row, PC_KIND, a.u0);
     Ok(())
 }
 pub(crate) fn part_emit(row: &mut SegmentPartRow) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(StoreColumn; n0: 1, p0: ptr::from_mut(row)).try_call() }
+    crate::store::host::store_column(pg_leaf!(StoreColumn; n0: 1, p0: ptr::from_mut(row))).map(drop)
 }
 pub(crate) fn insp_seg_f1_rs(row: &mut SegmentPartRow, e: &CSiftSegEntry, seg: crate::seg::segment::Segment<'_>) {
-    let dead = e.ndocs.saturating_sub({ sift_cseg_live_rows(seg) });
-    let mut qa = pg_leaf!(InspectRuntime; n0: 15, p0: ptr::from_ref(seg.record()).cast_mut());
-    unsafe { qa.read() };
+    let dead = e.ndocs.saturating_sub(sift_cseg_live_rows(seg));
+    let qa = crate::store::host::inspect_runtime(
+        pg_leaf!(InspectRuntime; n0: 15, p0: ptr::from_ref(seg.record()).cast_mut()),
+    );
     part_set(row, PC_PART_GEN, e.generation);
     part_set(row, PC_LEVEL, 1);
     part_set(row, PC_ROWS, e.ndocs);
@@ -208,38 +209,37 @@ pub(crate) fn insp_space_dir_rs(r: &InspectRelation<'_>, s: &mut CApiSpace) -> R
     let mut ist = CSiftIndexStats::default();
     unsafe {
         pg_leaf!(StoreCatalog; n0: 6, p0: rel, p1: core::ptr::from_ref(snap.header()).cast_mut(), p2: ptr::from_mut(&mut ist), b0: am == SIFT_API_BM25)
-            .try_call()?
-    };
-    let sn = snap.header();
-    let sum = sift_rs_f1_inspect_dir_summary(snap.segments(), sn.meta_u32(20), false);
-    s.high_water = i64::from(sn.meta_u32(52));
-    s.free_blocks = fs.blocks;
-    s.reusable_blocks = fs.reusable;
-    s.pending_blocks = fs.blocks - fs.reusable;
-    s.used_blocks = if s.high_water > fs.blocks { s.high_water - fs.blocks } else { 0 };
-    s.free_extents = fs.records;
-    s.largest_free_extent = fs.largest;
-    s.has_largest = true;
-    s.parts = sn.nsegs;
-    s.rows = ist.rows + ist.buffered_rows;
-    s.dead_rows = ist.dead_rows;
-    s.has_buffered = true;
-    s.buffered_rows = ist.buffered_rows;
-    s.has_dir_summary = true;
-    s.maint_failures = sum.maint_failures;
-    s.last_maint_at = i64::from_ne_bytes(sn.meta[672..680].try_into().unwrap_or([0; 8]));
-    s.bytes += sum.data_bytes;
-    s.l1_parts = sum.l1_parts;
-    s.l0_sealed = sum.l0_sealed;
-    s.l0_open = sum.l0_open;
-    if am == SIFT_API_COL {
-        s.granules = sift_cseg_dir_units(snap.segments()) as i64;
+            .try_call()?;
+        let sn = snap.header();
+        let sum = sift_rs_f1_inspect_dir_summary(snap.segments(), sn.meta_u32(20), false);
+        s.high_water = i64::from(sn.meta_u32(52));
+        s.free_blocks = fs.blocks;
+        s.reusable_blocks = fs.reusable;
+        s.pending_blocks = fs.blocks - fs.reusable;
+        s.used_blocks = if s.high_water > fs.blocks { s.high_water - fs.blocks } else { 0 };
+        s.free_extents = fs.records;
+        s.largest_free_extent = fs.largest;
+        s.has_largest = true;
+        s.parts = sn.nsegs;
+        s.rows = ist.rows + ist.buffered_rows;
+        s.dead_rows = ist.dead_rows;
+        s.has_buffered = true;
+        s.buffered_rows = ist.buffered_rows;
+        s.has_dir_summary = true;
+        s.maint_failures = sum.maint_failures;
+        s.last_maint_at = i64::from_ne_bytes(sn.meta[672..680].try_into().unwrap_or([0; 8]));
+        s.bytes += sum.data_bytes;
+        s.l1_parts = sum.l1_parts;
+        s.l0_sealed = sum.l0_sealed;
+        s.l0_open = sum.l0_open;
+        if am == SIFT_API_COL {
+            s.granules = sift_cseg_dir_units(snap.segments()) as i64;
+        }
+        s.last_shrink = i64::from_ne_bytes(sn.meta[680..688].try_into().unwrap_or([0; 8]));
+        let sb = u16::from_ne_bytes(sn.meta[698..700].try_into().unwrap_or([0; 2]));
+        s.shrink_blocked_by = sift_api_shrink_blocked_by(sb).map_or(ptr::null(), CStr::as_ptr);
+        sift_inspect_set_busy(s, sift_maintenance_busy(rel));
     }
-    s.last_shrink = i64::from_ne_bytes(sn.meta[680..688].try_into().unwrap_or([0; 8]));
-    let sb = u16::from_ne_bytes(sn.meta[698..700].try_into().unwrap_or([0; 2]));
-    s.shrink_blocked_by = sift_api_shrink_blocked_by(sb).map_or(ptr::null(), CStr::as_ptr);
-
-    sift_inspect_set_busy(s, unsafe { sift_maintenance_busy(rel) });
     Ok(())
 }
 pub(crate) fn insp_space_tbl_rs(r: &InspectRelation<'_>, s: &mut CApiSpace) -> Result<(), SiftError> {
@@ -255,24 +255,25 @@ pub(crate) fn insp_space_tbl_rs(r: &InspectRelation<'_>, s: &mut CApiSpace) -> R
     s.used_blocks = s.high_water - fs.blocks;
     s.free_extents = fs.records;
     s.parts = dir.nsegs;
-    for e in unsafe { dir.segs_slice() } {
-        if e.kind != SiftSegKind::Immutable as u8 {
-            continue;
+    unsafe {
+        for e in dir.segs_slice() {
+            if e.kind != SiftSegKind::Immutable as u8 {
+                continue;
+            }
+            let live = crate::store::host::with_segment(r.rel, e, |seg| Ok(sift_cseg_live_rows(seg)))?;
+            s.rows += e.ndocs as i64;
+            s.dead_rows += (e.ndocs - live) as i64;
+            s.bytes += e.bytes as i64;
         }
-        let live = crate::store::host::with_segment(r.rel, e, |seg| Ok({ sift_cseg_live_rows(seg) }))?;
-        s.rows += e.ndocs as i64;
-        s.dead_rows += (e.ndocs - live) as i64;
-        s.bytes += e.bytes as i64;
+        s.last_shrink = i64::from_ne_bytes(dir.meta[680..688].try_into().unwrap_or([0; 8]));
+        let sb = u16::from_ne_bytes(dir.meta[698..700].try_into().unwrap_or([0; 2]));
+        s.shrink_blocked_by = sift_api_shrink_blocked_by(sb).map_or(ptr::null(), CStr::as_ptr);
+        s.has_vblocks = true;
+        s.vblocks_left = i64::from(0xFFFF_FFFEu32) - dir.meta_u64(40) as i64;
+        let mut ba = pg_leaf!(InspectRuntime; n0: 7, p0: rel);
+        ba.read();
+        sift_inspect_set_busy(s, ba.b0);
     }
-    s.last_shrink = i64::from_ne_bytes(dir.meta[680..688].try_into().unwrap_or([0; 8]));
-    let sb = u16::from_ne_bytes(dir.meta[698..700].try_into().unwrap_or([0; 2]));
-    s.shrink_blocked_by = sift_api_shrink_blocked_by(sb).map_or(ptr::null(), CStr::as_ptr);
-    s.has_vblocks = true;
-    let next_vb = dir.meta_u64(40);
-    s.vblocks_left = i64::from(0xFFFF_FFFEu32) - next_vb as i64;
-    let mut ba = pg_leaf!(InspectRuntime; n0: 7, p0: rel);
-    unsafe { ba.read() };
-    sift_inspect_set_busy(s, ba.b0);
     Ok(())
 }
 pub(crate) fn insp_parts_col_rs(row: &mut SegmentPartRow, rel: &sift_abi::HostRel) -> Result<(), SiftError> {
@@ -288,9 +289,11 @@ pub(crate) fn insp_parts_col_rs(row: &mut SegmentPartRow, rel: &sift_abi::HostRe
         } else if e.kind == SiftSegKind::Tomb as u8 {
             part_begin(row, c"tombstones")?;
             part_set(row, PC_PART_GEN, e.generation);
-            part_set(row, PC_ROWS, sift_tomb_entries(unsafe { &*rel_ptr }, Some(snap.header())));
+            part_set(row, PC_ROWS, sift_tomb_entries(rel, Some(snap.header())));
         } else {
-            let wa = unsafe { pg_leaf!(StoreCatalog; n0: 5, p0: rel_ptr, p1: ptr::from_ref(e).cast_mut()).try_run()? };
+            let wa = crate::store::host::store_catalog(
+                pg_leaf!(StoreCatalog; n0: 5, p0: rel_ptr, p1: ptr::from_ref(e).cast_mut()),
+            )?;
             let kind = if e.kind == SiftSegKind::WbufOpen as u8 { c"buffer" } else { c"sealed buffer" };
             part_begin(row, kind)?;
             part_set(row, PC_PART_GEN, e.generation);

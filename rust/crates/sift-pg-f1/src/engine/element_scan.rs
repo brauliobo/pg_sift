@@ -109,21 +109,23 @@ impl ElementScan {
     }
 
     pub fn next(&mut self) -> Result<Option<ElementBatch<'_>>, SiftError> {
-        // SAFETY: `base` is the open source of this scan.
-        let more = host_out(false, |more, err| unsafe {
-            let base = PgRef::from_non_null(self.base.cast());
-            sift_rs_f1_next(base, &mut self.batch, &mut *more, &mut *err)
-        })?;
-        if !more {
-            return Ok(None);
-        }
-        let raises = ptr::with_exposed_provenance(self.batch.pad_40 as usize);
-        // SAFETY: the source keeps a batch, its raise maps and its elements until the next call.
-        let (elems, raises) = unsafe {
+        unsafe {
+            // SAFETY: `base` is the open source of this scan.
+            let more = host_out(false, |more, err| {
+                let base = PgRef::from_non_null(self.base.cast());
+                sift_rs_f1_next(base, &mut self.batch, &mut *more, &mut *err)
+            })?;
+            if !more {
+                return Ok(None);
+            }
+            let raises = ptr::with_exposed_provenance(self.batch.pad_40 as usize);
             let elems = if self.nelems == 0 { ptr::null() } else { sift_f1_source_elems(self.base.as_ptr().cast()) };
-            (opt_slice(elems.cast(), self.nelems), opt_slice(raises, self.ncols))
-        };
-        Ok(Some(ElementBatch { rows: &self.batch, elems, raises }))
+            Ok(Some(ElementBatch {
+                rows: &self.batch,
+                elems: opt_slice(elems.cast(), self.nelems),
+                raises: opt_slice(raises, self.ncols),
+            }))
+        }
     }
 
     pub fn units_read(&self) -> u64 {

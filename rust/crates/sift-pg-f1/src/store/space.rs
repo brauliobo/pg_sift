@@ -215,9 +215,10 @@ impl Directory {
         self.header().meta_u32(crate::store::ops::SIFT_META_OFF_HWM)
     }
     pub(crate) fn backoff(&self) -> bool {
-        let mut ba = pg_leaf!(InspectRuntime; n0: 13, p0: self.header().meta.as_ptr().cast_mut());
-        unsafe { ba.read() };
-        ba.b0
+        crate::store::host::inspect_runtime(
+            pg_leaf!(InspectRuntime; n0: 13, p0: self.header().meta.as_ptr().cast_mut()),
+        )
+        .b0
     }
 }
 #[cfg(feature = "testing")]

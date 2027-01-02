@@ -38,32 +38,34 @@ fn bound_entry(cx: McxtRef<'_>, leaf: c_int, b: &SiftSrcBoundC, in_set: bool) ->
     Ok(entry)
 }
 fn set_entry(s: &SiftF1SrcC<'_>, cx: McxtRef<'_>, set: c_int) -> Result<Option<SiftSrcPruneC>, SiftError> {
-    let nranges = unsafe { sift_srcfold_nranges(s.quals().as_ptr().cast(), set) };
-    if nranges <= 0 {
-        return Ok(None);
-    }
-    let kids = cx.alloc_zeroed_slice::<SiftSrcPruneC>(nranges as usize)?;
-    for (i, kid) in kids.iter_mut().enumerate() {
-        let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = FromZeros::new_zeroed();
-        let nb = unsafe { srcfold_range_try(&*s.quals().as_ptr().cast(), set, i as c_int, &mut bounds) }?;
-        if nb <= 0 {
+    unsafe {
+        let nranges = sift_srcfold_nranges(s.quals().as_ptr().cast(), set);
+        if nranges <= 0 {
             return Ok(None);
         }
-        let ands = cx.alloc_zeroed_slice::<SiftSrcPruneC>(nb as usize)?;
-        let mut n = 0;
-        for b in bounds.iter().take(ands.len()) {
-            if let Some(l) = int_leaf(s, b.slot) {
-                ands[n] = bound_entry(cx, l.id, b, true)?;
-                n += 1;
+        let kids = cx.alloc_zeroed_slice::<SiftSrcPruneC>(nranges as usize)?;
+        for (i, kid) in kids.iter_mut().enumerate() {
+            let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = FromZeros::new_zeroed();
+            let nb = srcfold_range_try(&*s.quals().as_ptr().cast(), set, i as c_int, &mut bounds)?;
+            if nb <= 0 {
+                return Ok(None);
             }
+            let ands = cx.alloc_zeroed_slice::<SiftSrcPruneC>(nb as usize)?;
+            let mut n = 0;
+            for b in bounds.iter().take(ands.len()) {
+                if let Some(l) = int_leaf(s, b.slot) {
+                    ands[n] = bound_entry(cx, l.id, b, true)?;
+                    n += 1;
+                }
+            }
+            *kid = match n {
+                0 => return Ok(None),
+                1 => ands[0],
+                _ => SiftSrcPruneC { nkids: n as c_int, kids: ands.as_ptr(), ..Default::default() },
+            };
         }
-        *kid = match n {
-            0 => return Ok(None),
-            1 => ands[0],
-            _ => SiftSrcPruneC { nkids: n as c_int, kids: ands.as_ptr(), ..Default::default() },
-        };
+        Ok(Some(SiftSrcPruneC { any: true, nkids: nranges, kids: kids.as_ptr(), ..Default::default() }))
     }
-    Ok(Some(SiftSrcPruneC { any: true, nkids: nranges, kids: kids.as_ptr(), ..Default::default() }))
 }
 fn bind_bound(s: &SiftF1SrcC<'_>, scan: &SiftF1ScanC) {
     unsafe {

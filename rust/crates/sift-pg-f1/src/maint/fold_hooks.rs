@@ -86,11 +86,13 @@ fn oldest_visible_xid() -> Result<u32, SiftError> {
 /// The marks of a log that has row vectors, or none.
 pub(super) fn dv_marks(log: &sift_abi::HostF1Log) -> Result<Option<LogMarks<TombEach<'_>>>, SiftError> {
     let mut ch = crate::track::SiftTombChanC::default();
-    if unsafe { pg::dvecs(log.as_ptr(), (&raw mut ch).cast()).0 == 0 || pg::recovery_in_progress() != 0 } {
-        return Ok(None);
+    unsafe {
+        if pg::dvecs(log.as_ptr(), (&raw mut ch).cast()).0 == 0 || pg::recovery_in_progress() != 0 {
+            return Ok(None);
+        }
+        // SAFETY: the fold changes the log only after it has read the marks.
+        Ok(Some(LogMarks::new(TombEach::new(log.as_ptr().cast::<crate::tomb::abi::CSiftTombLog>().as_ref())?)))
     }
-    // SAFETY: the fold changes the log only after it has read the marks.
-    Ok(Some(LogMarks::new(unsafe { TombEach::new(log.as_ptr().cast::<crate::tomb::abi::CSiftTombLog>().as_ref()) }?)))
 }
 impl<'a> Fold<'a> {
     /// A fold of `index` with the oldest transaction that may still see a row and the most keys of a batch. None when there is nothing to fold or another session maintains the index.
@@ -272,14 +274,14 @@ impl FoldHost for Fold<'_> {
     }
     fn grow_keys(&mut self, space: u32) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::default();
-        let keys =
-            unsafe { sift_pg_agg_exec::sift_host_realloc_huge(self.keys.cast().as_ptr(), space as usize * 8, &mut eb) };
-        if keys.is_null() {
-            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+        unsafe {
+            let keys = sift_pg_agg_exec::sift_host_realloc_huge(self.keys.cast().as_ptr(), space as usize * 8, &mut eb);
+            if keys.is_null() {
+                return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+            }
+            keys.cast::<u64>().add(self.keys.len()).write_bytes(0, space as usize - self.keys.len());
+            self.keys = ptr::NonNull::slice_from_raw_parts(ptr::NonNull::new_unchecked(keys.cast()), space as usize);
         }
-        unsafe { keys.cast::<u64>().add(self.keys.len()).write_bytes(0, space as usize - self.keys.len()) };
-        self.keys =
-            ptr::NonNull::slice_from_raw_parts(unsafe { ptr::NonNull::new_unchecked(keys.cast()) }, space as usize);
         Ok(())
     }
     fn spill(&mut self, n: u32) -> Result<(), SiftError> {
@@ -379,9 +381,9 @@ pub extern "C" fn sift_col_dv_record_keys(
     keys: &mut *mut u64,
 ) -> u32 {
     let slots_ptr = slots.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr).cast();
-    let (index, segments, rec) = decode_dv(st, unsafe { opt_slice(slots_ptr, n as usize) });
-    let count = rec.desc.count as usize;
     unsafe {
+        let (index, segments, rec) = decode_dv(st, opt_slice(slots_ptr, n as usize));
+        let count = rec.desc.count as usize;
         sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), 0u32, |written| {
             *keys = crate::common::pg_alloc_aligned(None, count.max(1) * 8, 8, true)?.as_mut_ptr().cast();
             *written = segments.keys(rec, opt_slice_mut(*keys, count))? as u32;

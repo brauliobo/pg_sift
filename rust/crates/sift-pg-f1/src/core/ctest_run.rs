@@ -113,36 +113,34 @@ fn istr_candidates(c: &Chunk<'_>, op: c_int, p: &SiftColPredC) -> Result<Option<
     };
     let nw = mask_words(c.n as usize);
     let mut cand = vec![0u64; nw];
-    let k0 = if p.nvals > 0 && !p.vals.is_null() {
-        let c0 = unsafe { &*p.vals };
-        str_prefix(c0.str_bytes())
-    } else {
-        0
-    };
-    match op as u32 {
-        SIFT_COL_CMP_EQ => cc.filter(k0, k0, &mut cand)?,
-        SIFT_COL_CMP_IN => {
-            let mut one = vec![0u64; nw];
-            for ci in unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) } {
-                let ki = str_prefix(ci.str_bytes());
-                one.fill(0);
-                cc.filter(ki, ki, &mut one)?;
-                for w in 0..nw {
-                    cand[w] |= one[w];
+    unsafe {
+        let vals = sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize);
+        let k0 = vals.first().map_or(0, |c0| str_prefix(c0.str_bytes()));
+        match op as u32 {
+            SIFT_COL_CMP_EQ => cc.filter(k0, k0, &mut cand)?,
+            SIFT_COL_CMP_IN => {
+                let mut one = vec![0u64; nw];
+                for ci in vals {
+                    let ki = str_prefix(ci.str_bytes());
+                    one.fill(0);
+                    cc.filter(ki, ki, &mut one)?;
+                    for w in 0..nw {
+                        cand[w] |= one[w];
+                    }
                 }
             }
-        }
-        SIFT_COL_CMP_LT | SIFT_COL_CMP_LE => cc.filter(i64::MIN, k0, &mut cand)?,
-        SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => cc.filter(k0, i64::MAX, &mut cand)?,
-        _ => {
-            let c0 = unsafe { &*p.vals };
-            let mut pad = [0xFFu8; 8];
-            let copy = (c0.len as usize).min(8);
-            if copy > 0 {
-                pad[..copy].copy_from_slice(&c0.str_bytes()[..copy]);
+            SIFT_COL_CMP_LT | SIFT_COL_CMP_LE => cc.filter(i64::MIN, k0, &mut cand)?,
+            SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => cc.filter(k0, i64::MAX, &mut cand)?,
+            _ => {
+                let c0 = &*p.vals;
+                let mut pad = [0xFFu8; 8];
+                let copy = (c0.len as usize).min(8);
+                if copy > 0 {
+                    pad[..copy].copy_from_slice(&c0.str_bytes()[..copy]);
+                }
+                let hi = if c0.len >= 8 { k0 } else { str_prefix(&pad) };
+                cc.filter(k0, hi, &mut cand)?;
             }
-            let hi = if c0.len >= 8 { k0 } else { str_prefix(&pad) };
-            cc.filter(k0, hi, &mut cand)?;
         }
     }
     Ok(Some(cand))
@@ -253,28 +251,30 @@ fn run_on_rows(test: &SiftCTestC, chunk: &Chunk<'_>, left: usize, bits: &mut [u6
 fn run_on_all(test: &SiftCTestC, chunk: &Chunk<'_>, bits: &mut [u64]) -> Result<(), SiftError> {
     let mut hits = vec![0; bits.len()];
     let mut negate = matches!(test.kind, COL_TEST_NOT_RANGE | COL_TEST_NOT_SET);
-    match test.kind {
-        COL_TEST_RANGE | COL_TEST_NOT_RANGE => chunk_range_inner(chunk, test.lo, test.hi, &mut hits)?,
-        COL_TEST_LUT => chunk_lut_inner(test, chunk, &mut hits)?,
-        COL_TEST_STRS => {
-            // SAFETY: a test of texts has a predicate, alive as the caller guarantees.
-            let op = unsafe { (*test.pred).op } as u32;
-            negate = matches!(op, SIFT_COL_CMP_NE | SIFT_COL_CMP_NOTIN | SIFT_COL_CMP_NOTCONTAINS);
-            chunk_strs_inner(test, chunk, &mut hits)?;
-        }
-        COL_TEST_SET if !test.chain && test.nset <= SET_RANGES_MAX => {
-            // SAFETY: the set has `nset` keys, alive as the caller guarantees.
-            let set = unsafe { crate::guard::opt_slice(test.set, test.nset as usize) };
-            let mut one = vec![0; bits.len()];
-            for run in set.chunk_by(|&a, &b| a != i64::MAX && b == a + 1) {
-                chunk_range_inner(chunk, run[0], run[run.len() - 1], &mut one)?;
-                hits.iter_mut().zip(&one).for_each(|(hits, one)| *hits |= one);
+    unsafe {
+        match test.kind {
+            COL_TEST_RANGE | COL_TEST_NOT_RANGE => chunk_range_inner(chunk, test.lo, test.hi, &mut hits)?,
+            COL_TEST_LUT => chunk_lut_inner(test, chunk, &mut hits)?,
+            COL_TEST_STRS => {
+                // SAFETY: a test of texts has a predicate, alive as the caller guarantees.
+                let op = (*test.pred).op as u32;
+                negate = matches!(op, SIFT_COL_CMP_NE | SIFT_COL_CMP_NOTIN | SIFT_COL_CMP_NOTCONTAINS);
+                chunk_strs_inner(test, chunk, &mut hits)?;
             }
-        }
-        COL_TEST_SET if test.chain => mark(&chunk.keys(&CAbiHost)?, &mut hits, |key| chain_has(test, key)),
-        _ => {
-            negate = false;
-            mark(&chunk.keys(&CAbiHost)?, &mut hits, |key| key_matches(test, key));
+            COL_TEST_SET if !test.chain && test.nset <= SET_RANGES_MAX => {
+                // SAFETY: the set has `nset` keys, alive as the caller guarantees.
+                let set = crate::guard::opt_slice(test.set, test.nset as usize);
+                let mut one = vec![0; bits.len()];
+                for run in set.chunk_by(|&a, &b| a != i64::MAX && b == a + 1) {
+                    chunk_range_inner(chunk, run[0], run[run.len() - 1], &mut one)?;
+                    hits.iter_mut().zip(&one).for_each(|(hits, one)| *hits |= one);
+                }
+            }
+            COL_TEST_SET if test.chain => mark(&chunk.keys(&CAbiHost)?, &mut hits, |key| chain_has(test, key)),
+            _ => {
+                negate = false;
+                mark(&chunk.keys(&CAbiHost)?, &mut hits, |key| key_matches(test, key));
+            }
         }
     }
     let flip = if negate { u64::MAX } else { 0 };

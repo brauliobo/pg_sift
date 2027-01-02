@@ -109,8 +109,9 @@ impl BuildGate<'_> {
         unsafe { PgRef::from_raw(worker.p3) }.map(Self).ok_or_else(|| SiftError::invariant("missing worker gate"))
     }
     fn call(&self, op: i32, heap: f64, index: f64) -> Result<(f64, f64), SiftError> {
-        let mut r = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 5, i32s_2: op, p0: self.0.as_ptr(), f64s_0: heap, f64s_1: index);
-        unsafe { r.try_call()? };
+        let r = super::ops::run_worker_leaf(
+            pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 5, i32s_2: op, p0: self.0.as_ptr(), f64s_0: heap, f64s_1: index),
+        )?;
         Ok((r.f64s_0, r.f64s_1))
     }
     fn init(&self) -> Result<(), SiftError> {
@@ -137,19 +138,17 @@ fn colp_finish_part(
     gate: BuildGate<'_>,
     result: Result<f64, SiftError>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let result = result.and_then(|tuples| {
-            colb_end(&mut b)?;
-            output.publish(slot as usize, &b.segs);
-            Ok(tuples)
-        });
-        colb_scan_watch(None);
-        let reltuples = result?;
-        pg_wt_finish(wt.as_ptr().cast())?;
-        gate.publish(reltuples, b.indexed)?;
-        drop(b);
-        Ok(())
-    }
+    let result = result.and_then(|tuples| {
+        colb_end(&mut b)?;
+        output.publish(slot as usize, &b.segs);
+        Ok(tuples)
+    });
+    colb_scan_watch(None);
+    let reltuples = result?;
+    unsafe { pg_wt_finish(wt.as_ptr().cast())? };
+    gate.publish(reltuples, b.indexed)?;
+    drop(b);
+    Ok(())
 }
 fn participate(
     build: &ParallelColumnBuild,
@@ -385,22 +384,22 @@ fn finish_parallel_build(
     index: &HostRel,
     (nlaunched, segcap, is_conc, wait_write): (c_int, c_int, bool, bool),
 ) -> Result<(f64, f64), SiftError> {
-    unsafe {
-        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr.as_ptr(), b0: true).try_run()?;
-        colb_scan_report(index, scan.ok_or_else(|| SiftError::invariant("missing scan stats"))?)?;
-        pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE)?;
-        if wait_write {
-            pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE)?;
-        }
-        let counts = gate.counts()?;
+    super::ops::run_worker_leaf(pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr.as_ptr(), b0: true))?;
+    colb_scan_report(index, scan.ok_or_else(|| SiftError::invariant("missing scan stats"))?)?;
+    pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE)?;
+    if wait_write {
+        pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE)?;
+    }
+    let counts = gate.counts()?;
+    let mut segs = ParallelBuildParts { base: build.parts, cap: segcap as usize }.collect(nlaunched + 1)?;
+    super::ops::run_worker_leaf(pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr.as_ptr(), b0: false))?;
+    let stamped = unsafe {
         #[cfg(feature = "testing")]
         sift_test_col_workers.store(nlaunched, Ordering::Relaxed);
-        let mut segs = ParallelBuildParts { base: build.parts, cap: segcap as usize }.collect(nlaunched + 1)?;
-        pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr.as_ptr(), b0: false).try_run()?;
-        let stamped = !is_conc && sift_col_track_on(index.as_ptr());
-        sift_rs_colb_publish(index, &mut segs, stamped)?;
-        Ok(counts)
-    }
+        !is_conc && sift_col_track_on(index.as_ptr())
+    };
+    sift_rs_colb_publish(index, &mut segs, stamped)?;
+    Ok(counts)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_merge_worker(_seg: Option<PgRef<'_, c_void>>, toc: Option<&sift_pg_sys::pg::shm_toc>) {

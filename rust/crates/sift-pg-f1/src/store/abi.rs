@@ -185,9 +185,9 @@ pub(crate) fn f1c_dir_has_page_rs(
         {
             found = true;
         } else {
-            let cx = unsafe { sift_pg_base::pg::context(crate::pg::mcxt::mcxt_current()) };
-            let hdr_ptr = seg_read_header_used_rs(index, s, cx)?.as_mut_ptr();
             unsafe {
+                let cx = sift_pg_base::pg::context(crate::pg::mcxt::mcxt_current());
+                let hdr_ptr = seg_read_header_used_rs(index, s, cx)?.as_mut_ptr();
                 let live_first = ptr::read_unaligned(hdr_ptr.add(44).cast::<u32>());
                 let live_npages = ptr::read_unaligned(hdr_ptr.add(48).cast::<u32>());
                 let nextents = ptr::read_unaligned(hdr_ptr.add(128).cast::<u32>()) as usize;
@@ -260,13 +260,11 @@ pub(crate) fn f1c_new_gen_rs(index: &sift_abi::HostRel) -> Result<u64, SiftError
     Ok(generation)
 }
 /* ---- Direct C-ABI exports (`core/f1/store/{store,int}.h`, `core/f1/freelist/int.h`) ---- */
-pub unsafe extern "C" fn lock_meta(index: *mut sift_abi::HostRel, mode: c_int) -> i32 {
-    unsafe {
-        pg_result_out(index, INVALID_BUFFER, |b| {
-            *b = try_lock_meta(&*index, mode)?.into_buffer();
-            Ok(())
-        })
-    }
+pub extern "C" fn lock_meta(index: &sift_abi::HostRel, mode: c_int) -> i32 {
+    crate::common::rel_result_out(Some(index), INVALID_BUFFER, |b| {
+        *b = try_lock_meta(index, mode)?.into_buffer();
+        Ok(())
+    })
 }
 pub fn sift_dir_version(index: &sift_abi::HostRel) -> u32 {
     crate::common::rel_result_out(Some(index), 0u32, |v| {
@@ -310,9 +308,9 @@ pub extern "C" fn store_update(
     publish: bool,
     published: Option<&sift_abi::HostWriteTarget>,
 ) {
-    unsafe { pg_result(index.as_ptr(), || try_store_update(index, chg, None, publish, published)) };
+    crate::common::rel_result(Some(index), || try_store_update(index, chg, None, publish, published));
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_update(index: *mut sift_abi::HostRel, chg: *const CSiftDirChange) {
-    store_update(unsafe { &*index }, unsafe { &*chg }, true, None);
+    unsafe { store_update(&*index, &*chg, true, None) };
 }

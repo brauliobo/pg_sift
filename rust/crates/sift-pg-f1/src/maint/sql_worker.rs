@@ -177,8 +177,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: &HostCallInfo) -> Result<usiz
 }
 pub(crate) fn col_stats_impl(index: &HostRel, st: &mut SiftIndexStatsC) -> Result<(), SiftError> {
     let dc = dir_read(index, false)?;
-    let mcxt = unsafe { sift_cpg_mcxt_current() };
-    unsafe { sift_rs_maint_stats_scan(index, &*mcxt, dc.segments(), st) }
+    unsafe { sift_rs_maint_stats_scan(index, &*sift_cpg_mcxt_current(), dc.segments(), st) }
 }
 pub(crate) fn roots_verify_impl(index: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
     let dc = dir_read(index, false)?;

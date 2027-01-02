@@ -185,13 +185,13 @@ fn rc_offer_impl(c: &mut RangeCount<'_>, reader: &UnitReader<'_>) -> Result<bool
             p4: c.cx.as_ptr().cast(),
             ..reader.request(11)
         };
-        let rc_res = unsafe { rrc.try_call() };
-        drop(_old_mcxt);
-        rc_res?;
-        let counted = rrc.b0;
-        let rows = rrc.u64s_0;
-        let read = rrc.p5;
-        c.segs.push(SegCount { seg, counted, read: unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(read.cast()) } });
+        let (counted, rows, read) = unsafe {
+            let rc_res = rrc.try_call();
+            drop(_old_mcxt);
+            rc_res?;
+            (rrc.b0, rrc.u64s_0, sift_pg_base::pg::borrow::PgSet::from_raw(rrc.p5.cast()))
+        };
+        c.segs.push(SegCount { seg, counted, read });
         if counted {
             c.group.merge(&mut [], &[Acc { n: rows as i64, ..Acc::default() }], 1)?;
         }
@@ -322,22 +322,24 @@ fn bind_range_count<'a>(
     cx: McxtRef<'a>,
 ) -> Result<Option<RangeCount<'a>>, SiftError> {
     let Some(rd) = count_only_reader(a, scan) else { return Ok(None) };
-    let caps = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: ptr::from_ref(rd.ops()).cast_mut()).try_run()?
+    let (caps, stats) = unsafe {
+        let caps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: ptr::from_ref(rd.ops()).cast_mut())
+            .try_run()?;
+        if !caps.b3 {
+            return Ok(None);
+        }
+        let stats = ScanStats::new(
+            a.raw().stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut(),
+        );
+        (caps, stats)
     };
-    if !caps.b3 {
-        return Ok(None);
-    }
+    let _ = caps;
     let _in_cx = crate::common::switch_mcxt(cx);
     let lay = super::cube::layout_of(a)?;
     let mut rc = RangeCount {
         next: None,
-        group: { GroupTable::new(a.group()) },
-        stats: unsafe {
-            ScanStats::new(
-                a.raw().stats.ok_or_else(|| SiftError::invariant("missing aggregate scan counters"))?.as_mut(),
-            )
-        },
+        group: GroupTable::new(a.group()),
+        stats,
         cx,
         leaf: -1,
         range: SiftColRangeC {

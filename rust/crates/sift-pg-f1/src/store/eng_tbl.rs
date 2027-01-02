@@ -13,15 +13,15 @@ use sift_pg_base::pg::pg_entry;
 use sift_pg_base::pg_leaf;
 #[pg_entry(abi = "C", relation = rel)]
 pub fn sift_tbl_net_refresh(rel: &sift_abi::HostRel, st_rel: &mut SiftTblRel) -> Result<(), sift_host::SiftError> {
-    if unsafe { RecoveryInProgress() } || rel_info(rel).is_temp {
-        return Ok(());
-    }
-    let mut qa = pg_leaf!(InspectRuntime; n0: 12);
-    unsafe { qa.read() };
-    if !qa.b0 {
-        return Ok(());
-    }
     unsafe {
+        if RecoveryInProgress() || rel_info(rel).is_temp {
+            return Ok(());
+        }
+        let mut qa = pg_leaf!(InspectRuntime; n0: 12);
+        qa.read();
+        if !qa.b0 {
+            return Ok(());
+        }
         let st_rel = crate::dml::core_orch::F1TblRel::from_host(&*ptr::from_mut(st_rel).cast());
         let dir_p = crate::store::host::tbl_refresh_dir_op(rel, st_rel, false)?;
         let snap = sift_dir_copy(dir_p);
@@ -91,14 +91,10 @@ pub extern "C" fn sift_f1_idx_preagg(index: &sift_abi::HostRel, pa: PgRef<'_, c_
     }
 }
 pub extern "C" fn sift_f1_idx_key_leaf(index: &sift_abi::HostRel) -> c_int {
-    unsafe {
-        let mut qa = pg_leaf!(InspectRuntime; n0: 20, p0: index.as_ptr());
-        qa.read();
-        if !qa.b0 {
-            return -1;
-        }
-        crate::store::host::col_rel_key_info(index).0[0]
+    if !crate::store::host::inspect_runtime(pg_leaf!(InspectRuntime; n0: 20, p0: index.as_ptr())).b0 {
+        return -1;
     }
+    crate::store::host::col_rel_key_info(index).0[0]
 }
 fn with_open_card_idx<T>(
     relid: u32,
@@ -113,7 +109,8 @@ fn with_open_card_idx<T>(
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_card_leaf(relid: u32, col: c_int) -> c_int {
     with_open_card_idx(relid, -1, |idx| {
-        Ok(unsafe { pg_leaf!(StoreCatalog; n0: 17, p0: idx.as_ptr(), i0: i64::from(col)).try_run()? }.i1 as i32)
+        Ok(crate::store::host::store_catalog(pg_leaf!(StoreCatalog; n0: 17, p0: idx.as_ptr(), i0: i64::from(col)))?.i1
+            as i32)
     })
 }
 #[unsafe(no_mangle)]
@@ -243,7 +240,7 @@ pub(crate) fn sift_f1_src_bridge_begin<'a>(
     Ok(())
 }
 pub(crate) fn sift_f1_src_bridge_unit(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::SiftError> {
-    let ok = unsafe { pg_leaf!(StoreColumn; n0: 16, p0: ptr::from_mut(s)).try_run()?.b0 };
+    let ok = crate::store::host::store_column(pg_leaf!(StoreColumn; n0: 16, p0: ptr::from_mut(s)))?.b0;
     if !ok {
         s.units_search += 1;
     }

@@ -153,23 +153,24 @@ pub(super) fn open_member<'a>(
         FLOAT8OID
     };
     sp.mem_att[i] = leaves[group as usize].attno as i16;
-    sp.set_member(
-        i,
+    let member = unsafe {
         cx.alloc(SiftF1MemberC {
             slot,
-            path: unsafe { col.path.as_ref() }.ok_or_else(|| SiftError::invariant("missing member path"))?,
-            key: unsafe { sift_pg_base::cstr::cstr_bytes(pg::str_val(col.path)) },
+            path: col.path.as_ref().ok_or_else(|| SiftError::invariant("missing member path"))?,
+            key: sift_pg_base::cstr::cstr_bytes(pg::str_val(col.path)),
             typid,
-            numeric_match: unsafe {
-                col.numeric_match.as_ref().map(|v| sift_pg_base::sys::pg_const_value(ptr::from_ref(v).cast()) as i64)
-            },
+            numeric_match: col
+                .numeric_match
+                .as_ref()
+                .map(|v| sift_pg_base::sys::pg_const_value(ptr::from_ref(v).cast()) as i64),
             dict_id: None,
             text,
             jsonb_cast: col.jsonb_cast,
             code: None,
             poison: [0; SIFT_VEC_WORDS],
-        })?,
-    );
+        })?
+    };
+    sp.set_member(i, member);
     Ok(if text { size_of::<SiftStrViewC>() } else { size_of::<i64>() })
 }
 pub(crate) fn f1_member_unit_impl(m: &mut SiftF1MemberC<'_>, read: &[SiftSrcVecC]) -> Result<(), SiftError> {

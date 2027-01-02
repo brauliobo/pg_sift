@@ -31,8 +31,11 @@ fn open_scan(
 }
 fn conn_ix_each_slot(ix: &mut CSiftIxScan, each: SlotFn<'_>) -> Result<(), SiftError> {
     loop {
-        let sl = unsafe { pg::run(|eb| pg::raw::ixscan_next_slot(ptr::from_mut(ix).cast(), eb))? };
-        let Some(slot) = (unsafe { sl.cast::<TupleTableSlot>().as_mut() }) else { break };
+        let Some(slot) = (unsafe {
+            pg::run(|eb| pg::raw::ixscan_next_slot(ptr::from_mut(ix).cast(), eb))?.cast::<TupleTableSlot>().as_mut()
+        }) else {
+            break;
+        };
         if !each(slot)? {
             break;
         }
@@ -133,10 +136,12 @@ pub(crate) fn with_keymap(
     scan: impl FnOnce() -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let Some(km) = km else { return scan() };
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_hold(&mut *km.as_ptr()))? };
-    let result = scan();
-    let released = unsafe { sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_release(&mut *km.as_ptr())) };
-    result.and(released.map_err(SiftError::from))
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_hold(&mut *km.as_ptr()))?;
+        let result = scan();
+        let released = sift_pg_base::pg::pg_try_call(|| crate::host::sift_keymap_release(&mut *km.as_ptr()));
+        result.and(released.map_err(SiftError::from))
+    }
 }
 pub(crate) fn conn_probe_begin_on_rs<'a>(
     cx: &'a HostMemCtx,
@@ -219,8 +224,8 @@ fn scan_probe_keys(
     values: &mut [usize],
 ) -> Result<(), SiftError> {
     let ix = ptr::from_mut(&mut scan.ix).cast();
-    let collation = pr.km.map_or(0, |km| unsafe { pg::keymap_collation(km.as_ptr()) });
     unsafe {
+        let collation = pr.km.map_or(0, |km| pg::keymap_collation(km.as_ptr()));
         pg::run(|eb| {
             pg::raw::scan_key_entry_initialize(
                 !values.is_empty(),

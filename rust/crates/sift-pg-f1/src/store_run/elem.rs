@@ -141,12 +141,15 @@ fn range_int_inexact(v: &SiftSrcVecC, bits: u8, from: u32, to: u32) -> bool {
     if bits == 0 {
         return false;
     }
-    let isnull = unsafe { opt_slice(v.isnull, to as usize) };
-    for e in (from as usize)..(to as usize) {
-        let fv = unsafe { ptr::read_unaligned(v.data.cast::<f64>().add(e)) };
-        if (isnull.is_empty() || isnull[e] == 0) && crate::host::sift_unnest_float_int(c_int::from(bits), fv).is_none()
-        {
-            return true;
+    unsafe {
+        let isnull = opt_slice(v.isnull, to as usize);
+        for e in (from as usize)..(to as usize) {
+            let fv = ptr::read_unaligned(v.data.cast::<f64>().add(e));
+            if (isnull.is_empty() || isnull[e] == 0)
+                && crate::host::sift_unnest_float_int(c_int::from(bits), fv).is_none()
+            {
+                return true;
+            }
         }
     }
     false

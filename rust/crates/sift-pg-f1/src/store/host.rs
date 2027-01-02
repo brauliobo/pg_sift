@@ -94,17 +94,34 @@ unsafe extern "C" {
 }
 pub(crate) use crate::host::{sift_cache_limit_bytes, sift_mem_maint_kb};
 pub(crate) use sift_pg_core::sys::runtime::spool::{sift_spool_close, sift_spool_len};
+pub(crate) fn inspect_limits(mut op: InspectLimits) -> InspectLimits {
+    unsafe { op.read() };
+    op
+}
+pub(crate) fn inspect_runtime(mut op: InspectRuntime) -> InspectRuntime {
+    unsafe { op.read() };
+    op
+}
+pub(crate) fn store_wal(op: StoreWal) -> Result<StoreWal, SiftError> {
+    unsafe { op.try_run() }
+}
+pub(crate) fn store_catalog(op: StoreCatalog) -> Result<StoreCatalog, SiftError> {
+    unsafe { op.try_run() }
+}
+pub(crate) fn store_lock(op: StoreLock) -> Result<StoreLock, SiftError> {
+    unsafe { op.try_run() }
+}
+pub(crate) fn store_column(op: StoreColumn) -> Result<StoreColumn, SiftError> {
+    unsafe { op.try_run() }
+}
 pub fn sift_stat_add(id: u32, delta: i64) {
-    let mut a = pg_leaf!(InspectRuntime; n0: 26, n1: id, i0: delta);
-    unsafe { a.read() };
+    inspect_runtime(pg_leaf!(InspectRuntime; n0: 26, n1: id, i0: delta));
 }
 pub fn sift_tbl_seg_unfrozen(e: &crate::store::types::CSiftSegEntry) -> bool {
-    let mut a = pg_leaf!(InspectRuntime; n0: 27, p0: ptr::from_ref(e).cast_mut());
-    unsafe { a.read() };
-    a.b0
+    inspect_runtime(pg_leaf!(InspectRuntime; n0: 27, p0: ptr::from_ref(e).cast_mut())).b0
 }
 pub(crate) fn relid_is_sift_table_op(relid: u32) -> Result<bool, SiftError> {
-    Ok(unsafe { pg_leaf!(StoreColumn; n0: 19, n1: relid).try_run()? }.b0)
+    Ok(store_column(pg_leaf!(StoreColumn; n0: 19, n1: relid))?.b0)
 }
 pub fn try_rel_nblocks(rel: &HostRel) -> Result<u32, SiftError> {
     Ok(unsafe { pg_leaf!(StoreBlocks; p0: rel.as_ptr()).try_run()? }.n0)
@@ -159,13 +176,15 @@ impl BufPageInfo {
 }
 pub fn buf_page_info(buf: i32) -> BufPageInfo {
     let mut a = pg_leaf!(InspectPage; i0: i64::from(buf));
-    unsafe { a.read() };
-    BufPageInfo {
-        page: unsafe { core::ptr::NonNull::new_unchecked(a.p0.cast()) },
-        blk: a.n0,
-        used: a.n1,
-        layout_ok: a.b0,
-        is_new: a.b1,
+    unsafe {
+        a.read();
+        BufPageInfo {
+            page: core::ptr::NonNull::new_unchecked(a.p0.cast()),
+            blk: a.n0,
+            used: a.n1,
+            layout_ok: a.b0,
+            is_new: a.b1,
+        }
     }
 }
 pub(crate) fn try_read_buf_full(
@@ -214,8 +233,7 @@ pub fn unlock_page(rel: &HostRel, blk: u32, excl: bool) {
     unsafe { UnlockPage(rel.as_ptr(), blk, if excl { 7 } else { 5 }) };
 }
 pub fn visit_phase(which: u32) {
-    let mut a = pg_leaf!(InspectRuntime; n0: 8, n1: which);
-    unsafe { a.read() };
+    inspect_runtime(pg_leaf!(InspectRuntime; n0: 8, n1: which));
 }
 #[inline]
 pub fn read_next_xid() -> u32 {
@@ -246,18 +264,18 @@ pub(crate) fn sift_f1c_buf_copy_page(buf: i32, dst: &mut [u8; crate::consts::SIF
     let info = buf_page_info(buf);
     dst.copy_from_slice({ info.pinned_bytes() });
 }
-pub(crate) fn sift_f1c_dirchain_cache_register() {
-    let mut a = InspectCache { n0: 0 };
+fn inspect_cache(n0: u32) {
+    let mut a = InspectCache { n0 };
     unsafe { a.read() };
+}
+pub(crate) fn sift_f1c_dirchain_cache_register() {
+    inspect_cache(0);
 }
 pub(crate) fn sift_f1c_dir_memo_cache_register() {
-    let mut a = InspectCache { n0: 1 };
-    unsafe { a.read() };
+    inspect_cache(1);
 }
 pub(crate) fn sift_f1c_limit_max_segments(def: i64) -> i64 {
-    let mut a = pg_leaf!(InspectLimits; i0: def);
-    unsafe { a.read() };
-    a.i0
+    inspect_limits(pg_leaf!(InspectLimits; i0: def)).i0
 }
 pub(crate) fn with_index<T>(
     relid: u32,
@@ -265,14 +283,12 @@ pub(crate) fn with_index<T>(
     lock: i64,
     f: impl FnOnce(&HostRel) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let idx = unsafe { pg_leaf!(StoreCatalog; n0: 12, n2: relid, b0: must_exist, i0: lock).try_run()? }.p1;
-    let idx = unsafe { &*idx.cast() };
+    let idx = unsafe { &*pg_leaf!(StoreCatalog; n0: 12, n2: relid, b0: must_exist, i0: lock).try_run()?.p1.cast() };
     let result = f(idx);
-    let close = close_idx_op(idx, lock);
-    result.and_then(|value| close.map(|()| value))
+    result.and_then(|value| close_idx_op(idx, lock).map(|()| value))
 }
 pub(crate) fn close_idx_op(idx: &HostRel, lock: i64) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(StoreCatalog; n0: 13, p0: idx.as_ptr(), i0: lock).try_call() }
+    store_catalog(pg_leaf!(StoreCatalog; n0: 13, p0: idx.as_ptr(), i0: lock)).map(drop)
 }
 pub(crate) fn col_rel_key_info(index: &HostRel) -> (&[c_int], &[crate::table::col::api::SiftColDef]) {
     unsafe {
@@ -333,18 +349,18 @@ impl Drop for PendingUpdate {
 }
 pub(crate) fn try_xlog_start(rel: &HostRel) -> Result<CSiftXlog, SiftError> {
     let mut xs = CSiftXlog::default();
-    unsafe { pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: ptr::from_mut(&mut xs), n0: 0).try_call()? };
+    store_wal(pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: ptr::from_mut(&mut xs), n0: 0))?;
     Ok(xs)
 }
 pub(crate) fn try_xlog_register(xs: &mut CSiftXlog, buf: i32, flags: i64) -> Result<&mut PageBytes, SiftError> {
-    let a = unsafe { pg_leaf!(StoreWal; p1: ptr::from_mut(xs), i0: i64::from(buf), i1: flags, n0: 1).try_run()? };
+    let a = store_wal(pg_leaf!(StoreWal; p1: ptr::from_mut(xs), i0: i64::from(buf), i1: flags, n0: 1))?;
     Ok(unsafe { &mut *a.p2.cast() })
 }
 pub(crate) fn try_xlog_finish(xs: &mut CSiftXlog) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(StoreWal; p1: ptr::from_mut(xs), n0: 2).try_call() }
+    store_wal(pg_leaf!(StoreWal; p1: ptr::from_mut(xs), n0: 2)).map(drop)
 }
 pub(crate) fn try_xlog_abort(xs: &mut CSiftXlog) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(StoreWal; p1: ptr::from_mut(xs), n0: 3).try_call() }
+    store_wal(pg_leaf!(StoreWal; p1: ptr::from_mut(xs), n0: 3)).map(drop)
 }
 pub(crate) fn try_log_pages<const N: usize>(
     rel: &HostRel,
@@ -353,17 +369,14 @@ pub(crate) fn try_log_pages<const N: usize>(
 ) -> Result<(), SiftError> {
     let ids = guards.each_ref().map(|guard| guard.buf);
     let bufs = &ids[..pages.len()];
-    // SAFETY: the host reads one full source image for each locked destination.
-    unsafe {
-        pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: bufs.as_ptr().cast_mut(), p2: pages.as_ptr().cast_mut(), i0: i64::from(bufs.len() as i32), n0: 4)
-            .try_call()
-    }
+    store_wal(pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: bufs.as_ptr().cast_mut(), p2: pages.as_ptr().cast_mut(), i0: i64::from(bufs.len() as i32), n0: 4))
+        .map(drop)
 }
 pub fn try_lock_page(rel: &HostRel, blk: u32, excl: bool) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(StoreLock; p0: rel.as_ptr(), n0: 0, n1: blk, b0: excl).try_call() }
+    store_lock(pg_leaf!(StoreLock; p0: rel.as_ptr(), n0: 0, n1: blk, b0: excl)).map(drop)
 }
 pub(crate) fn try_cond_lock_page(rel: &HostRel, blk: u32, excl: bool) -> Result<bool, SiftError> {
-    Ok(unsafe { pg_leaf!(StoreLock; p0: rel.as_ptr(), n0: 1, n1: blk, b0: excl).try_run()? }.b1)
+    Ok(store_lock(pg_leaf!(StoreLock; p0: rel.as_ptr(), n0: 1, n1: blk, b0: excl))?.b1)
 }
 pub fn try_check_page(rel: &HostRel, buf: i32, ptype: impl Into<u32>, generation: u64) -> Result<(), SiftError> {
     crate::store::store::sift_rs_f1_store_check_page(rel, buf, ptype.into() as u16, generation)
@@ -404,11 +417,10 @@ pub fn try_raise_ereport(
     report(pg_leaf!(StoreReport; n0: 4, i0:elevel, n1:sqlstate), msg, detail, hint)
 }
 pub(crate) fn try_quote_ident(rel: &HostRel, qualified: bool) -> Result<String, SiftError> {
-    let a = unsafe { pg_leaf!(StoreReport; p0: rel.as_ptr(), n0: if qualified { 6 } else { 5 }).try_run()? };
-    if a.p1.is_null() {
-        return Ok(String::new());
+    unsafe {
+        let a = pg_leaf!(StoreReport; p0: rel.as_ptr(), n0: if qualified { 6 } else { 5 }).try_run()?;
+        Ok(if a.p1.is_null() { String::new() } else { CStr::from_ptr(a.p1.cast()).to_string_lossy().into_owned() })
     }
-    Ok(unsafe { CStr::from_ptr(a.p1.cast()) }.to_string_lossy().into_owned())
 }
 pub(crate) fn try_read_checked_buf(
     rel: &HostRel,
@@ -448,8 +460,6 @@ pub(crate) fn try_check_page_loop_bound(rel: &HostRel, vis: u32, msg: &str) -> R
     Ok(())
 }
 pub(crate) fn try_edit_page_bytes(rel: &HostRel, buf: i32, off: usize, src: &[u8]) -> Result<(), SiftError> {
-    unsafe {
-        pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: src.as_ptr().cast_mut(), i0: i64::from(buf), u0: off as u64, u1: src.len() as u64, n0: 9)
-            .try_call()
-    }
+    store_wal(pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: src.as_ptr().cast_mut(), i0: i64::from(buf), u0: off as u64, u1: src.len() as u64, n0: 9))
+        .map(drop)
 }

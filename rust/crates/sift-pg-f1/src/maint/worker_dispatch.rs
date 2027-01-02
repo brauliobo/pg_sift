@@ -397,17 +397,15 @@ pub(super) fn commit_promotion(ps: Box<PromoteState<'_>>, rows: u64, success: bo
 }
 pub(super) fn build_merge(index: &HostRel, gap: u32, gapn: u32, workers: c_int) -> Result<(), SiftError> {
     let index = index.as_ptr();
-    if gapn > 0 {
-        let mut ext = SiftExtent { start: gap, nblocks: gapn };
-        unsafe {
+    unsafe {
+        if gapn > 0 {
+            let mut ext = SiftExtent { start: gap, nblocks: gapn };
             pg::run(|eb| {
                 pg::raw::directory_change(index.cast(), core::ptr::null_mut(), (&raw mut ext).cast(), 1, 0, true, eb)
             })?;
         }
-    }
-    let mc = unsafe { pg::merge_transaction(i64::from(workers), index.cast())? };
-    if mc != 0 || gapn > 0 {
-        unsafe {
+        let mc = pg::merge_transaction(i64::from(workers), index.cast())?;
+        if mc != 0 || gapn > 0 {
             host_result!(sift_cpg_maint_lock(&*index, true, &mut false))?;
             let work = (|| -> Result<(), SiftError> {
                 sift_pg_base::pg::pg_try_call(|| crate::store::entry::sift_recycle(index.cast()))?;
@@ -415,8 +413,7 @@ pub(super) fn build_merge(index: &HostRel, gap: u32, gapn: u32, workers: c_int) 
                 let _ = pg::col_options(index.cast());
                 Ok(())
             })();
-            let unlock = host_result!(sift_cpg_maint_unlock(&*index));
-            return work.and(unlock);
+            return work.and(host_result!(sift_cpg_maint_unlock(&*index)));
         }
     }
     Ok(())

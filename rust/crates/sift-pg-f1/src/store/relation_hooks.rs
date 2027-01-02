@@ -13,9 +13,7 @@ pub(crate) fn sift_f1s_standby_streams() -> bool {
 }
 pub(crate) use crate::store::shims::prelude::cut_say_skipped_rs as sift_f1s_say_skipped;
 pub(crate) fn sift_f1s_skip_level(elevel: i32) -> i32 {
-    let mut a = pg_leaf!(InspectRuntime; n0: 5, i0: i64::from(elevel));
-    unsafe { a.read() };
-    a.i0 as i32
+    crate::store::host::inspect_runtime(pg_leaf!(InspectRuntime; n0: 5, i0: i64::from(elevel))).i0 as i32
 }
 pub(crate) use crate::store::shims::prelude::{
     f1s_cut_lock_rs as sift_f1s_cut_lock_try, f1s_lock_for_cut_rs as sift_f1s_lock_for_cut_try,
@@ -29,8 +27,7 @@ pub(crate) use crate::store::shims::prelude::{
     sift_rs_f1_store_truncate as sift_f1s_store_truncate_try,
 };
 pub(crate) fn sift_f1s_space_test_point(phase: i32) {
-    let mut a = pg_leaf!(InspectRuntime; n0: 6, i0: i64::from(phase));
-    unsafe { a.read() };
+    crate::store::host::inspect_runtime(pg_leaf!(InspectRuntime; n0: 6, i0: i64::from(phase)));
 }
 pub(crate) use crate::store::shims::prelude::{
     f1s_orphan_sweep_rs as sift_f1s_orphan_sweep_try, f1s_run_chain_step_rs as sift_f1s_run_chain_step_try,
