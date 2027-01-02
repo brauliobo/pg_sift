@@ -46,14 +46,7 @@ pub struct CSiftColPlanSynopsisCol {
     pub max_i64: i64,
 }
 
-/// C-ABI mirror of `SiftCardPartition` (`src/agg/ext.h`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftCardPartition {
-    pub rows: u64,
-    pub lo: i64,
-    pub hi: i64,
-}
+pub use sift_abi::ffi::CSiftCardPartition;
 
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSynMetaInfo {

@@ -194,12 +194,7 @@ pub struct SampleGranule {
     pub tid_max: u64,
 }
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Debug)]
-pub struct CardPartition {
-    pub rows: u64,
-    pub lo: i64,
-    pub hi: i64,
-}
+pub use sift_abi::ffi::CSiftCardPartition as CardPartition;
 
 #[derive(Copy, Clone, Default, PartialEq, Debug)]
 pub struct CardJoint {

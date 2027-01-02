@@ -476,3 +476,75 @@ pub struct CSiftSampleGranule {
     pub tid_max: u64,
 }
 no_padding!(CSiftSampleGranule, 32, align 8: u32, u16, u16, f32, u32, u64, u64);
+
+/// C-ABI mirror of `SiftDuStats` (`src/agg/accumulator.h`, 128 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CSiftDuStats {
+    pub fused: u64,
+    pub converted: u64,
+    pub finished: u64,
+    pub accepted: u64,
+    pub buckets: u64,
+    pub largest: u64,
+    pub retained: u64,
+    pub allocated: u64,
+    pub used: u64,
+    pub peak: u64,
+    pub visits: u64,
+    pub probes: u64,
+    pub comparisons: u64,
+    pub sort_bound: u64,
+    pub sorted: u64,
+    pub emitted: u64,
+}
+no_padding!(
+    CSiftDuStats,
+    128,
+    align 8: u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64
+);
+
+/// C-ABI mirror of `SiftCardPartition` (`src/agg/ext.h`, 24 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CSiftCardPartition {
+    pub rows: u64,
+    pub lo: i64,
+    pub hi: i64,
+}
+no_padding!(CSiftCardPartition, 24, align 8: u64, i64, i64);
+
+/// C-ABI mirror of `SiftTidHashHdr` (16 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CSiftTidHashHdr {
+    pub magic: u32,
+    pub version: u16,
+    pub flags: u16,
+    pub log2_buckets: u32,
+    pub nrows: u32,
+}
+no_padding!(CSiftTidHashHdr, 16, align 4: u32, u16, u16, u32, u32);
+
+/// C-ABI mirror of `SiftProjPartServe` (`src/col/f2/proj/proj.h`, 16 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CSiftProjPartServe {
+    pub serve: u8,
+    pub why: u8,
+    pub proj_gen: u64,
+}
+const _: () = assert!(core::mem::size_of::<CSiftProjPartServe>() == 16);
+
+/// C-ABI mirror of `SiftPartColIdentity` (8 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CSiftPartColIdentity {
+    pub attnum: i16,
+    pub phys_kind: u8,
+    pub phys_hint: u8,
+    pub phys_scale: u8,
+    pub flags: u8,
+    pub path_hash16: u16,
+}
+no_padding!(CSiftPartColIdentity, 8, align 2: i16, u8, u8, u8, u8, u16);

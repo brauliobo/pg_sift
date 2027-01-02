@@ -19,27 +19,7 @@ pub struct SiftDuPair {
 
 const _: () = assert!(size_of::<SiftDuPair>() == 16);
 
-/// C-ABI mirror of `SiftDuStats` (`src/agg/accumulator.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct SiftDuStats {
-    pub fused: u64,
-    pub converted: u64,
-    pub finished: u64,
-    pub accepted: u64,
-    pub buckets: u64,
-    pub largest: u64,
-    pub retained: u64,
-    pub allocated: u64,
-    pub used: u64,
-    pub peak: u64,
-    pub visits: u64,
-    pub probes: u64,
-    pub comparisons: u64,
-    pub sort_bound: u64,
-    pub sorted: u64,
-    pub emitted: u64,
-}
+pub use sift_abi::ffi::CSiftDuStats as SiftDuStats;
 
 /// Shared open-addressing rehash for any entry type `T` with empty predicate and hash function.
 pub fn rehash_entries<T: Copy>(dst: &mut [T], src: &[T], is_empty: impl Fn(&T) -> bool, hash_of: impl Fn(&T) -> u64) {

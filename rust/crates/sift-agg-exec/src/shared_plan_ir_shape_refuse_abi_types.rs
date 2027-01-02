@@ -2,14 +2,7 @@
 
 use core::ffi::c_int;
 
-/// C-ABI mirror of `SiftInterval16` (`src/agg/vec.h`, 16-byte aligned).
-#[repr(C, align(16))]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftInterval16 {
-    pub time: i64,
-    pub day: i32,
-    pub month: i32,
-}
+pub use sift_abi::ffi::CSiftInterval16 as SiftInterval16;
 
 /// C-ABI mirror of `SiftDateBinShape` (`src/agg/expr/pg.h`).
 #[repr(C)]

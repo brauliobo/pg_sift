@@ -10,15 +10,7 @@ pub const SIFT_SPARSE_SLOT_WINDOW: usize = 16 << 20;
 
 pub const SIFT_SPARSE_DENSITY_WARMUP: usize = 32;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTidHashHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub log2_buckets: u32,
-    pub nrows: u32,
-}
+pub use sift_abi::ffi::CSiftTidHashHdr;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

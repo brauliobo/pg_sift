@@ -27,16 +27,7 @@ pub struct SiftProjVisIn {
 
 const _: () = assert!(core::mem::size_of::<SiftProjVisIn>() == 7);
 
-/// C-ABI mirror of `SiftProjPartServe` in `src/col/f2/proj/proj.h` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftProjPartServe {
-    pub serve: u8,
-    pub why: u8,
-    pub proj_gen: u64,
-}
-
-const _: () = assert!(core::mem::size_of::<SiftProjPartServe>() == 16);
+pub use sift_abi::ffi::CSiftProjPartServe as SiftProjPartServe;
 
 /// Minimal prefix of `SiftPendDelIndex` (`tid_min` at 0, `tid_max` at 8).
 #[repr(C)]

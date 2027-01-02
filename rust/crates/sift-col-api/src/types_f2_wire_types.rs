@@ -33,16 +33,7 @@ pub struct CCcPolicy {
     pub _pad: u8,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CPartColIdentity {
-    pub attnum: i16,
-    pub phys_kind: u8,
-    pub phys_hint: u8,
-    pub phys_scale: u8,
-    pub flags: u8,
-    pub path_hash16: u16,
-}
+pub use sift_abi::ffi::CSiftPartColIdentity as CPartColIdentity;
 
 /// C-ABI mirror of `SiftBlockReq` (16 bytes).
 #[repr(C)]

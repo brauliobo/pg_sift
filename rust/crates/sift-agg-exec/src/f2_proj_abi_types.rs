@@ -46,14 +46,7 @@ pub struct CSiftProjLink {
     pub flags: u32,
 }
 
-/// C-ABI mirror of `SiftProjPartServe` (`src/col/f2/proj/proj.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftProjPartServe {
-    pub serve: u8,
-    pub why: u8,
-    pub proj_gen: u64,
-}
+pub use sift_abi::ffi::CSiftProjPartServe;
 
 /// C-ABI mirror of `SiftAggProjChoice` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]

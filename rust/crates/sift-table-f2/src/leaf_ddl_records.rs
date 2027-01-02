@@ -22,13 +22,4 @@ pub const AT_SET_UNLOGGED: u32 = 8;
 
 pub const AT_SET_ACCESS_METHOD: u32 = 9;
 
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftPartColIdentity {
-    pub attnum: i16,
-    pub phys_kind: u8,
-    pub phys_hint: u8,
-    pub phys_scale: u8,
-    pub flags: u8,
-    pub path_hash16: u16,
-}
+pub use sift_abi::ffi::CSiftPartColIdentity;

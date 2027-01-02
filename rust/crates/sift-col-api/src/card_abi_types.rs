@@ -19,14 +19,7 @@ pub struct SiftCardMcv {
     pub flags: u32,
 }
 
-/// C-ABI mirror of `SiftCardPartition`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftCardPartition {
-    pub rows: u64,
-    pub lo: i64,
-    pub hi: i64,
-}
+pub use sift_abi::ffi::CSiftCardPartition as SiftCardPartition;
 
 /// C-ABI mirror of `SiftCardScopeRoot`.
 #[repr(C)]
