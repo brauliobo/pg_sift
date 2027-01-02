@@ -5,7 +5,7 @@ use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::srv_scan::remap_load_ops_impl;
 use crate::f2::storage::col_delta::{
     CCdOps, CD_LA_INDEXED_DIR, cd_anchor_of, sift_cd_pg_col_delta_point_try, sift_cd_pg_part_tail_read_captured_try,
-    sift_cd_pg_remap_init_try, sift_cd_pg_xid_status, sift_f2_inval_hits, sift_r3_host_alloc_exact_cx,
+    sift_cd_pg_remap_init_try, sift_f2_inval_hits, sift_r3_host_alloc_exact_cx,
 };
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -30,24 +30,14 @@ fn delete_cx(addr: usize) {
     }
 }
 pub(crate) extern "C" fn committed_or_current_cb(_ctx: *mut c_void, xmin: u32, _cid: u32) -> bool {
-    let mut is_cur = false;
-    let mut did_commit = false;
-    unsafe {
-        sift_cd_pg_xid_status(xmin, &mut is_cur, ptr::null_mut(), &mut did_commit, ptr::null_mut(), ptr::null_mut());
-    }
+    let (is_cur, _in_prog, did_commit, _top, _open_max) = super::pg_op::cd_xid_status(xmin);
     is_cur || did_commit
 }
 fn committed_or_current_noted(w: &mut RemapWriters, xmin: u32, cid: u32) -> bool {
     if w.last != 0 && w.last == xmin {
         return w.last_visible;
     }
-    let mut is_cur = false;
-    let mut in_prog = false;
-    let mut did_commit = false;
-    let mut top = 0u32;
-    let mut open_max = 0i32;
-    // SAFETY: queries transaction status by xid into stack-local outputs.
-    unsafe { sift_cd_pg_xid_status(xmin, &mut is_cur, &mut in_prog, &mut did_commit, &mut top, &mut open_max) };
+    let (is_cur, in_prog, did_commit, top, open_max) = super::pg_op::cd_xid_status(xmin);
     if is_cur {
         w.last = xmin;
         w.last_visible = true;

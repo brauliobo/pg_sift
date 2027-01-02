@@ -489,6 +489,20 @@ pub(crate) fn f2r_cache_init(out: &mut *mut HostMemCtx, err: &mut SiftErrBuf) ->
     super::write_status(Some(err), res)
 }
 
+pub(crate) unsafe fn cache_stats_push(st: *mut c_void) -> *mut c_void {
+    unsafe {
+        let prev = (&raw const sift_active_cache_stats).read();
+        (&raw mut sift_active_cache_stats).write(st.cast());
+        prev.cast()
+    }
+}
+
+pub(crate) unsafe fn cache_stats_pop(prev: *mut c_void) {
+    unsafe {
+        (&raw mut sift_active_cache_stats).write(prev.cast());
+    }
+}
+
 pub(crate) fn f2r_cache_note(hit: bool) -> bool {
     if hit {
         F2S3_PLAN_COUNTS.hits.fetch_add(1, Ordering::Relaxed);

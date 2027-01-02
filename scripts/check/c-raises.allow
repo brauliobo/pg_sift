@@ -29,7 +29,6 @@ sift_agg_map_preagg_try_granule
 sift_agg_scan_run_ext
 sift_agg_test_checkpoint
 sift_cb_raise_ed
-sift_cd_pg_xid_status
 sift_cm_alter_base
 sift_cm_auto_parents
 sift_cm_check_acl
@@ -122,7 +121,6 @@ sift_proj_test_reloptions
 sift_quarantine_main
 sift_quarantine_plan_init
 sift_r3_pg_explain_init
-sift_scan_pg_misc_cb
 sift_scope_am_options
 sift_scope_am_owner
 sift_scope_test_reloptions

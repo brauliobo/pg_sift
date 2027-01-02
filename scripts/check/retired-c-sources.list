@@ -3419,6 +3419,7 @@ src/table/utility/rebind.h
 src/table/utility/validate.c
 src/table/wal.c
 src/table/wal_pg.c
+postgres/exec/scan/delta.c
 postgres/exec/scan/explain.c
 postgres/buf/derived/deps.c
 postgres/am/table/f1_store.c

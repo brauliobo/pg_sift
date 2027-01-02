@@ -334,9 +334,7 @@ struct ParPlanAcc {
 }
 impl PreparedScan {
     fn prepare(scan: &sift_abi::HostIndexScan) -> Result<Self, SiftError> {
-        sift_pg_base::guard::host_out(Self::default(), |out, eb| unsafe {
-            f2e_parallel_prepare(scan.as_ptr().cast(), out, eb)
-        })
+        crate::storage::build::scan::f2_scan_pg::f2e_parallel_prepare(scan)
     }
     fn accumulator(&self, capacity: usize) -> ParPlanAcc {
         ParPlanAcc {
@@ -434,17 +432,13 @@ impl ParPlanAcc {
             if desc.ngranules != 0 && self.npreds == 0 && !self.union_keys {
                 return self.add_span(&mut r, 0, desc.ngranules);
             }
-            let mut count_out = 0;
-            let mut items_out = ptr::null_mut();
-            host_result!(f2e_parallel_spans(
+            let (count_out, items_out) = crate::storage::build::scan::f2_scan_pg::f2e_parallel_spans(
                 rel.as_ptr(),
-                self.scan_s.cast(),
+                self.scan_s,
                 self.f.cast_mut(),
                 ptr::from_ref(desc).cast_mut().cast(),
                 e.part_id as u32,
-                &mut count_out,
-                &mut items_out
-            ))?;
+            )?;
             let nspans = count_out.max(0) as usize;
             let items: *const [u32; 2] = items_out.cast();
             let res = (|| {
@@ -489,26 +483,24 @@ pub(super) fn par_plan_build_rs(scan: &sift_abi::HostIndexScan, out: &mut CSiftP
         if !recovery && sift_stage_has_pending(irel.cast()) {
             sift_r3_stage_flush(sift_pg_base::pg::held(irel.cast::<sift_abi::HostRel>()))?;
         }
-        let mut staged = sift_r3_stage_dead(
+        let staged = sift_r3_stage_dead(
             sift_pg_base::pg::held(irel.cast::<sift_abi::HostRel>()),
             snap.as_ref(),
             sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()),
         )?;
         let mut units: Vec<CollectedUnit> = Vec::new();
-        let mut shared_si = ptr::null_mut();
-        let wr = host_result!(f2e_parallel_units(
-            irel.cast(),
-            scan_s.cast(),
+        let wr = crate::storage::build::scan::f2_scan_pg::f2e_parallel_units(
+            irel,
+            scan_s,
             snap,
-            if staged.is_empty() { ptr::null_mut() } else { staged.as_mut_ptr() },
+            if staged.is_empty() { ptr::null() } else { staged.as_ptr() },
             staged.len() as c_int,
             collect_unit_cb,
             (&raw mut units).cast(),
             SIFT_PAR_VIEW_MAGIC,
-            &mut shared_si
-        ));
+        );
         drop(staged);
-        wr?;
+        let shared_si = wr?;
         let mut acc = prepared.accumulator(units.len().max(16));
         acc.shared_si = shared_si;
         for u in &units {

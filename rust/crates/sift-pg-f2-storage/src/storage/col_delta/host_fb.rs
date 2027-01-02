@@ -4,12 +4,11 @@ use crate::f2::manifest::col_delta_types::{CSiftColDeltaPatch, CSiftColDeltaStag
 use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::f2::storage::col_delta::{
     CD_ATT_TID_REMAP, CD_COMPAT_NATIVE_MVCC, CMetaCommon, check_interrupts, run_pg, sift_cd_pg_col_info,
-    sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try,
 };
 use crate::f2::storage::l0::ops::CStageBy;
 use crate::f2::storage::l0::ops::stage::updates::take_update;
 use crate::f2::storage::root::rel::rel::{sift_f2_rel, sift_part_spec_clone_options};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
@@ -200,41 +199,110 @@ fn record_new_tid(record: &[u8], h: &SiftColDeltaEntryHdr) -> Result<u64, SiftEr
     Err(SiftError::invariant("staged column delta record missing TID remap"))
 }
 struct RestoreGuard {
-    rc: *mut c_void,
+    index: *mut HostRel,
+    heap: sift_pg_sys::pg::Relation,
+    f: *const crate::f2::storage::abi::structs::CSiftF2Rel,
+    info: *mut sift_pg_sys::pg::IndexInfo,
+    estate: *mut sift_pg_sys::pg::EState,
+    econtext: *mut sift_pg_sys::pg::ExprContext,
+    slot: *mut sift_pg_sys::pg::TupleTableSlot,
+    cells: Vec<crate::f2::storage::root::rel::rel::CSiftCell>,
 }
 impl Drop for RestoreGuard {
     fn drop(&mut self) {
-        if !self.rc.is_null() {
-            sift_pg_base::kept::keep_err(unsafe { sift_pg_base::host_result!(sift_cd_pg_restore_close_try(self.rc)) });
-            self.rc = ptr::null_mut();
-        }
+        sift_pg_base::kept::keep_err(unsafe {
+            pg_try_call(|| {
+                sift_pg_sys::pg::ExecDropSingleTupleTableSlot(self.slot);
+                sift_pg_sys::pg::FreeExecutorState(self.estate);
+                sift_pg_sys::pg::table_close(self.heap, sift_pg_sys::pg::AccessShareLock as c_int);
+            })
+        });
     }
 }
 impl RestoreGuard {
     fn open(index: &HostRel) -> Result<Self, SiftError> {
-        let mut rc = ptr::null_mut();
         unsafe {
-            sift_pg_base::host_result!(sift_cd_pg_restore_open_try(index.as_ptr(), &mut rc))?;
+            pg_try_call(|| {
+                let idx_rel = index.as_ptr();
+                let f = sift_f2_rel(idx_rel);
+                let indrelid = (*(*idx_rel.cast::<sift_pg_sys::pg::RelationData>()).rd_index).indrelid;
+                let heap = sift_pg_sys::pg::table_open(indrelid, sift_pg_sys::pg::AccessShareLock as c_int);
+                let info = sift_pg_sys::pg::BuildIndexInfo(idx_rel.cast());
+                let estate = sift_pg_sys::pg::CreateExecutorState();
+                let econtext = sift_pg_sys::pg::GetPerTupleExprContext(estate);
+                let slot = sift_pg_sys::pg::table_slot_create(heap, ptr::null_mut());
+                let cells = vec![crate::f2::storage::root::rel::rel::CSiftCell::default(); (*f).ncols().max(1)];
+                (*econtext).ecxt_scantuple = slot;
+                Self { index: idx_rel, heap, f, info, estate, econtext, slot, cells }
+            })
         }
-        Ok(Self { rc })
     }
-    fn step(&self, st: &mut CTxnStage, new_tid: u64, old_tid: Option<u64>, by: CStageBy) -> Result<(), SiftError> {
-        // SAFETY: `self.rc` was opened by `RestoreGuard::open` and `st` is a live transaction stage.
+    fn step(&mut self, st: &mut CTxnStage, new_tid: u64, old_tid: Option<u64>, by: CStageBy) -> Result<(), SiftError> {
         unsafe {
-            sift_pg_base::host_result!(sift_cd_pg_restore_step_try(
-                self.rc,
-                ptr::from_mut(st).cast(),
-                new_tid,
-                old_tid.unwrap_or_default(),
-                old_tid.is_some(),
-                by
-            ))
+            let fetched = pg_try_call(|| {
+                let mut new_ip = sift_pg_sys::pg::ItemPointerData {
+                    ip_blkid: sift_pg_sys::pg::BlockIdData { bi_hi: 0, bi_lo: 0 },
+                    ip_posid: 0,
+                };
+                let blk = (new_tid >> 16) as u32;
+                new_ip.ip_blkid.bi_hi = (blk >> 16) as u16;
+                new_ip.ip_blkid.bi_lo = blk as u16;
+                new_ip.ip_posid = (new_tid & 0xFFFF) as u16;
+                let snap_any: sift_pg_sys::pg::Snapshot = &raw mut sift_pg_sys::pg::SnapshotAnyData;
+                if !sift_pg_sys::pg::table_tuple_fetch_row_version(self.heap, &raw mut new_ip, snap_any, self.slot) {
+                    return false;
+                }
+                let mut values = [0usize; 32];
+                let mut isnull = [false; 32];
+                sift_pg_sys::pg::FormIndexDatum(
+                    self.info,
+                    self.slot,
+                    self.estate,
+                    values.as_mut_ptr(),
+                    isnull.as_mut_ptr(),
+                );
+                crate::storage::root::rel::rel::sift_f2_stage_row(
+                    self.index,
+                    values.as_ptr().cast(),
+                    isnull.as_ptr(),
+                    (&raw const new_ip).cast(),
+                    by,
+                );
+                if let Some(old) = old_tid {
+                    let mut old_ip = sift_pg_sys::pg::ItemPointerData {
+                        ip_blkid: sift_pg_sys::pg::BlockIdData { bi_hi: 0, bi_lo: 0 },
+                        ip_posid: 0,
+                    };
+                    let oblk = (old >> 16) as u32;
+                    old_ip.ip_blkid.bi_hi = (oblk >> 16) as u16;
+                    old_ip.ip_blkid.bi_lo = oblk as u16;
+                    old_ip.ip_posid = (old & 0xFFFF) as u16;
+                    let mut old_key = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
+                    crate::storage::root::rel::rel::sift_f2_key_of(
+                        sift_pg_col::am::index_api::sift_col_rel(self.index).cast(),
+                        self.f,
+                        self.cells.as_mut_ptr(),
+                        (&raw const old_ip).cast(),
+                        values.as_ptr().cast(),
+                        isnull.as_ptr(),
+                        old_key.as_mut_ptr(),
+                    );
+                    crate::storage::l0::ops::stage::api::sift_stage_delete(st, &old_key, old, by);
+                }
+                let _ = sift_pg_sys::pg::ExecClearTuple(self.slot);
+                sift_pg_sys::pg::ResetExprContext(self.econtext);
+                true
+            })?;
+            if !fetched {
+                return Err(SiftError::invariant("the new version of a row the transaction updated is in the heap"));
+            }
+            Ok(())
         }
     }
 }
 pub fn sift_cdi_restore_updates(index: &HostRel, st: &mut CTxnStage) {
     run_pg(Some(index), || {
-        let restore = RestoreGuard::open(index)?;
+        let mut restore = RestoreGuard::open(index)?;
 
         loop {
             check_interrupts()?;
@@ -251,7 +319,7 @@ pub fn sift_cdi_fallback(
     run: &[c_int],
 ) -> Result<(), SiftError> {
     unsafe {
-        let restore = RestoreGuard::open(index)?;
+        let mut restore = RestoreGuard::open(index)?;
         let st = st.ok_or_else(|| SiftError::invariant("missing stage for column delta restore"))?;
         for &idx in run {
             check_interrupts()?;

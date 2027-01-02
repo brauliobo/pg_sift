@@ -20,9 +20,8 @@ use crate::f2::storage::common::err_from_buf;
 use core::ffi::{CStr, c_char, c_int, c_void};
 
 use pg_op::{
-    sift_cd_pg_remap_init_try, sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try,
-    sift_cd_pg_scan_info, sift_cd_pg_scan_set_cd, sift_cd_pg_serial_err_try, sift_cd_pg_tmp_close, sift_cd_pg_tmp_open,
-    sift_cd_pg_tmp_read, sift_cd_pg_tmp_write, sift_cd_pg_validate_consts, sift_cd_pg_xid_status,
+    sift_cd_pg_remap_init_try, sift_cd_pg_serial_err_try, sift_cd_pg_tmp_close, sift_cd_pg_tmp_open,
+    sift_cd_pg_tmp_read, sift_cd_pg_tmp_write, sift_cd_pg_validate_consts,
 };
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};

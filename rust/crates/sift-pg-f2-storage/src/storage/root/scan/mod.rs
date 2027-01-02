@@ -26,7 +26,7 @@ pub mod locate_ops;
 mod morsel;
 pub mod par;
 pub mod par_host;
-mod parallel;
+pub(crate) mod parallel;
 mod pin_prims;
 pub mod pin_slot;
 pub mod pin_win;

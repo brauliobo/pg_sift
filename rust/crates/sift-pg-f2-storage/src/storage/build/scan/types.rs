@@ -243,12 +243,9 @@ const _: () = assert!(size_of::<CGranuleView>() == 64);
 const _: () = assert!(size_of::<CScanBatchView>() == 88);
 const _: () = assert!(size_of::<CSiftF2GranOffer>() == 168);
 const _: () = assert!(size_of::<CGranuleWindow>() == 32);
-unsafe extern "C" {
-    pub(crate) fn sift_scan_pg_info(s: *mut sift_abi::HostF2Scan, out: *mut CScanPgInfo);
-    pub(crate) fn sift_scan_pg_set(s: *mut sift_abi::HostF2Scan, field: c_int, val: usize);
-    #[link_name = "sift_scan_pg_misc_cb"]
-    pub(crate) fn sift_scan_pg_misc_cb_c(op: c_int, a: *mut CScanOp);
-}
+pub(crate) use super::f2_scan_pg::{
+    scan_pg_info as sift_scan_pg_info, scan_pg_misc_cb as sift_scan_pg_misc_cb_c, scan_pg_set as sift_scan_pg_set,
+};
 #[inline]
 pub(crate) fn sift_scan_pg_gran_stat(s: &HostF2Scan, field: c_int, add: u64) {
     super::op_dispatch::scan_pg_gran_stat(s, field, add);

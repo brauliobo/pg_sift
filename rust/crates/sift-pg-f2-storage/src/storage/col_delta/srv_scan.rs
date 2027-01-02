@@ -17,12 +17,12 @@ use crate::f2::storage::abi::base::{CColDef, CColPred, CGranuleDesc, CVariantExc
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartTailView, CSiftPartitionEntry,
 };
+use crate::f2::storage::build::scan::f2_scan_pg::{cd_scan_info, cd_scan_set_cd};
 use crate::f2::storage::col_delta::remap::committed_or_current_cb;
 use crate::f2::storage::col_delta::{
-    CCdOps, CCdPrune, CCdScanInfo, CD_PARTENTRY_HAS_COL_DELTA, CXidCache, cd_corrupt, run_pg, run_pg_out,
-    sift_cd_pg_chain_load_try, sift_cd_pg_col_delta_point_try, sift_cd_pg_col_info, sift_cd_pg_point_row_read_try,
-    sift_cd_pg_scan_info, sift_cd_pg_scan_set_cd, sift_cd_pg_vis_inserted, sift_cd_pg_xid_cache_init,
-    sift_r3_host_alloc_exact_cx,
+    CCdOps, CCdPrune, CD_PARTENTRY_HAS_COL_DELTA, CXidCache, cd_corrupt, run_pg, run_pg_out, sift_cd_pg_chain_load_try,
+    sift_cd_pg_col_delta_point_try, sift_cd_pg_col_info, sift_cd_pg_point_row_read_try, sift_cd_pg_vis_inserted,
+    sift_cd_pg_xid_cache_init, sift_r3_host_alloc_exact_cx,
 };
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::root::trampolines::sift_f2_pin_exc;
@@ -470,8 +470,7 @@ fn scan_state_impl<'a>(
     snap: Option<&sift_abi::HostSnap>,
 ) -> Result<&'a mut SiftCdiScan, SiftError> {
     unsafe {
-        let mut info: CCdScanInfo = FromZeros::new_zeroed();
-        sift_cd_pg_scan_info(s.as_ptr(), &mut info);
+        let info = cd_scan_info(s.as_ptr());
         if let Some(cd) = info.cd.cast::<SiftCdiScan>().as_mut() {
             return Ok(cd);
         }
@@ -492,7 +491,7 @@ fn scan_state_impl<'a>(
         (crate::host::bindings().agg.sift_f2_zones_leaves)(s, &mut pruned[..nc]);
         sift_cd_pg_xid_cache_init(&mut cd.xc, snap);
         cd.own.cx = info.cx;
-        sift_cd_pg_scan_set_cd(s.as_ptr(), ptr::from_mut(&mut *cd).cast());
+        cd_scan_set_cd(s.as_ptr(), ptr::from_mut(&mut *cd).cast());
         Ok(cd.leak())
     }
 }
@@ -536,8 +535,7 @@ pub(crate) fn sift_cdi_point_pred<'a>(rel: &HostRel, s: &'a sift_abi::HostF2Scan
         sift_cd_pg_col_info(rel.as_ptr(), ptr::null(), 0, ptr::null_mut(), &mut schema, &mut f_ptr, ptr::null_mut());
         let (f, sch) = (&*f_ptr, &*schema);
         let leaf = f.key_cols().first().map_or(-1, |&c| i32::from(c));
-        let mut info: CCdScanInfo = FromZeros::new_zeroed();
-        sift_cd_pg_scan_info(s.as_ptr(), &mut info);
+        let info = cd_scan_info(s.as_ptr());
         if leaf < 0 || info.has_union_keys {
             return None;
         }
@@ -625,8 +623,7 @@ pub(crate) fn scan_begin_part_impl<'a>(
             if let Some(slot) = slot {
                 slot_drop(slot)?;
             } else {
-                let mut info: CCdScanInfo = FromZeros::new_zeroed();
-                sift_cd_pg_scan_info(s.as_ptr(), &mut info);
+                let info = cd_scan_info(s.as_ptr());
                 if !info.cd.is_null() {
                     slot_drop(&mut (*info.cd.cast::<SiftCdiScan>()).own)?;
                 }
@@ -671,8 +668,7 @@ pub(crate) fn sift_cdi_map_exceptions<'a>(
 ) -> Result<&'a [CVariantExcSummary], SiftError> {
     unsafe {
         let Some(map) = map else { return Ok(exc) };
-        let mut info: CCdScanInfo = FromZeros::new_zeroed();
-        sift_cd_pg_scan_info(s.as_ptr(), &mut info);
+        let info = cd_scan_info(s.as_ptr());
         let Some(cd) = info.cd.cast::<SiftCdiScan>().as_ref() else { return Ok(exc) };
         let pruned = sift_pg_base::guard::opt_slice(cd.pruned_leaf, schema.ncols());
         sift_rs_cdi_exceptions(Some(map), exc, pruned, McxtRef::from_raw(info.cx))

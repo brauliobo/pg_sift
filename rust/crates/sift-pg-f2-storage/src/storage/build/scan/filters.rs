@@ -13,59 +13,16 @@ use crate::storage::meta::adaptive::SiftAdaptiveFilter;
 use crate::storage::meta::lazy::{GranuleConjuncts, filter_granule};
 use crate::storage::meta::stats::{PredicateShape, predicate_prior};
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostF2Scan, HostIndexScan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF2Scan, HostIndexScan, HostPendingIndex, HostRel, HostSnap};
 use sift_f2_part::store::state::PredChunk;
 use sift_host::SiftError;
-use sift_pg_base::guard::{call_host, opt_slice, opt_slice_mut};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mcxt::PgMcxtGuard;
 
 /// The bytes of a stored granule before its chunk references.
 const GRANULE_HDR_LEN: usize = 16;
-
-unsafe extern "C" {
-    fn sift_scan_put(
-        scan: *mut HostF2Scan,
-        schema: *const CSiftColSchema,
-        tid: u64,
-        maybe: bool,
-        views: *const c_void,
-        row: i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_scan_bind_filter(
-        scan: *mut HostF2Scan,
-        preds: *mut CCfiltPred,
-        valid: *mut bool,
-        order: *const SiftAdaptiveFilter,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_scan_load(
-        scan: *mut HostF2Scan,
-        rel: *mut HostRel,
-        granule: *mut CSiftLazyGranule,
-        chunks: *const i32,
-        n: i32,
-        rows: *const u16,
-        nrows: i32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_scan_take(
-        scan: *mut HostF2Scan,
-        rel: *mut HostRel,
-        schema: *const CSiftColSchema,
-        pin: *mut CSiftF2PartPin,
-        preds: *const CPartPreds,
-        granule: u32,
-        decided: *const bool,
-        pending: *const HostPendingIndex,
-        snap: *mut HostSnap,
-        taken: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    fn sift_scan_finish(scan: *mut HostF2Scan, err: *mut SiftErrBuf) -> SiftStatus;
-}
 
 pub(super) fn compile(s: &HostF2Scan, schema: &CSiftColSchema) -> Result<(), SiftError> {
     unsafe {
@@ -94,7 +51,7 @@ pub(super) fn compile(s: &HostF2Scan, schema: &CSiftColSchema) -> Result<(), Sif
             init.push(SiftConjunctInit { col: pred.col, pass_prior, cpu_ns_row, barrier_group: 0, io_bytes_row: 0.0 });
         }
         let order = SiftAdaptiveFilter::new(scan.cx.as_ref(), &init)?;
-        call_host(|err| sift_scan_bind_filter(s.as_ptr(), compiled, valid, &order, err))
+        super::f2_scan_pg::scan_bind_filter(s, compiled, valid, &order)
     }
 }
 
@@ -195,7 +152,7 @@ pub(super) fn put(
     row: c_int,
 ) -> Result<(), SiftError> {
     let vp = views.map_or(ptr::null(), |v| v.as_ptr().cast());
-    call_host(|err| unsafe { sift_scan_put(s.as_ptr(), schema, tid, maybe, vp, row, err) })
+    super::f2_scan_pg::scan_put(s, schema, tid, maybe, vp, row)
 }
 
 pub(super) fn load_framed(
@@ -206,9 +163,7 @@ pub(super) fn load_framed(
     rows: Option<&[u16]>,
 ) -> Result<(), SiftError> {
     let (rp, nr) = rows.map_or((ptr::null(), 0), |r| (r.as_ptr(), r.len() as i32));
-    call_host(|err| unsafe {
-        sift_scan_load(scan.as_ptr(), rel.as_ptr(), lg, chunks.as_ptr(), chunks.len() as i32, rp, nr, err)
-    })
+    super::f2_scan_pg::scan_load(scan, rel, lg, chunks.as_ptr(), chunks.len() as i32, rp, nr)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -223,23 +178,17 @@ pub(super) fn take(
     px: Option<&HostPendingIndex>,
     snap: Option<&HostSnap>,
 ) -> Result<bool, SiftError> {
-    let mut taken = false;
-    call_host(|err| unsafe {
-        sift_scan_take(
-            s.as_ptr(),
-            rel.as_ptr(),
-            schema,
-            pin,
-            pp,
-            g,
-            decided.as_ptr(),
-            px.map_or(ptr::null_mut(), HostPendingIndex::as_ptr).cast_const(),
-            snap.map_or(ptr::null_mut(), HostSnap::as_ptr),
-            &mut taken,
-            err,
-        )
-    })?;
-    Ok(taken)
+    super::f2_scan_pg::scan_take(
+        s,
+        rel,
+        schema,
+        pin,
+        pp,
+        g,
+        decided.as_ptr(),
+        px.map_or(ptr::null_mut(), HostPendingIndex::as_ptr).cast_const(),
+        snap.map_or(ptr::null_mut(), HostSnap::as_ptr),
+    )
 }
 
 pub(super) fn count(scan: &HostIndexScan) -> Result<(), SiftError> {
@@ -253,5 +202,5 @@ pub(super) fn count(scan: &HostIndexScan) -> Result<(), SiftError> {
 }
 
 pub(super) fn finish(s: &HostF2Scan) -> Result<(), SiftError> {
-    call_host(|err| unsafe { sift_scan_finish(s.as_ptr(), err) })
+    super::f2_scan_pg::scan_finish(s)
 }

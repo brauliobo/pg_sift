@@ -77,10 +77,6 @@ postgres/buf/page/relops.c	allocate loop	f2r_rename_hash
 postgres/buf/page/relops.c	allocate loop*3	f2r_make_row
 postgres/buf/page/relops.c	allocate*4 loop*2	f2r_build_rel
 postgres/buf/page/relops.c	loop	f2r_key_values
-postgres/exec/scan/delta.c	allocate	sift_store_build sift_store_indexes
-postgres/exec/scan/delta.c	allocate*2	sift_cd_pg_restore_open_try sift_f2_bare_datum_of
-postgres/exec/scan/delta.c	allocate*3 loop*3	sift_store_shred
-postgres/exec/scan/delta.c	loop	relation_invalidated sift_f2_invalidator_register sift_store_index_att sift_store_join_stats sift_store_windows
 postgres/exec/scan/scope.c	loop*4	sift_parallel_pg_worker
 postgres/exec/scan/column.c		f2e_stream_note sift_f2as_pg_phase
 postgres/exec/scan/column.c	allocate	sift_col_plan_memo_htab

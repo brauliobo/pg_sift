@@ -1,42 +1,22 @@
 use core::ffi::c_void;
-use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_pg_base::pg_try_status_fns;
 #[derive(Default)]
 #[repr(C)]
-pub(super) struct PreparedScan {
-    pub(super) irel: *mut sift_abi::HostRel,
-    pub(super) snap: *mut HostSnap,
-    pub(super) scan_s: *mut c_void,
-    pub(super) f: *mut c_void,
-    pub(super) router: *mut c_void,
-    pub(super) keys: *mut c_void,
-    pub(super) time: *mut c_void,
-    pub(super) possible: bool,
-    pub(super) union_keys: bool,
-    pub(super) survey: bool,
-    pub(super) recovery: bool,
-    pub(super) npreds: i32,
-    pub(super) heard_xmin: u64,
-}
-sift_pg_base::pg_status! {
-    pub(super) fn f2e_parallel_prepare(scan: *mut sift_abi::HostIndexScan, prepared: *mut PreparedScan);
-    pub(super) fn f2e_parallel_units(
-        rel: *mut HostRel,
-        scan: *mut sift_abi::HostIndexScan,
-        snapshot: *mut HostSnap,
-        staged: *const u64,
-        n: i32,
-        collect: unsafe extern "C" fn(
-            *mut c_void,
-            *mut c_void,
-            *const crate::f2::storage::build::scan::types::CF2Unit,
-            *mut c_void,
-        ),
-        arg: *mut c_void,
-        magic: u64,
-        shared: *mut *mut c_void,
-    );
-    pub(super) fn f2e_parallel_spans(rel: *mut HostRel, scan: *mut sift_abi::HostIndexScan, metadata: *mut c_void, desc: *mut sift_abi::PgTupleDesc, part_id: u32, count: *mut i32, items: *mut *mut u32);
+pub(crate) struct PreparedScan {
+    pub(crate) irel: *mut sift_abi::HostRel,
+    pub(crate) snap: *mut HostSnap,
+    pub(crate) scan_s: *mut c_void,
+    pub(crate) f: *mut c_void,
+    pub(crate) router: *mut c_void,
+    pub(crate) keys: *mut c_void,
+    pub(crate) time: *mut c_void,
+    pub(crate) possible: bool,
+    pub(crate) union_keys: bool,
+    pub(crate) survey: bool,
+    pub(crate) recovery: bool,
+    pub(crate) npreds: i32,
+    pub(crate) heard_xmin: u64,
 }
 pub(super) fn f2e_stream_note(tail: *mut sift_abi::handles::SiftPartTailView, matched: bool) {
     #[cfg(feature = "testing")]

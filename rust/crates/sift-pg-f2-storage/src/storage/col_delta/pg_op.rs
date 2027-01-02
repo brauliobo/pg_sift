@@ -1,27 +1,18 @@
-use super::{CCdScanInfo, CF2KeyRange};
+use super::CF2KeyRange;
 pub(super) use crate::f2::storage::abi::sift_f2st_phase_visit as cd_phase;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
-use crate::f2::storage::l0::ops::CStageBy;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::xact;
 sift_pg_base::pg_extern! {
-    pub(crate) fn sift_cd_pg_xid_status(xid: u32, is_cur: *mut bool, in_prog: *mut bool, did_commit: *mut bool, top_out: *mut u32, open_max_out: *mut c_int);
-    pub(crate) fn sift_cd_pg_scan_info(s: *mut sift_abi::HostF2Scan, out: *mut CCdScanInfo);
-    pub(crate) fn sift_cd_pg_scan_set_cd(s: *mut sift_abi::HostF2Scan, cd: *mut sift_abi::handles::SiftCdiScan);
     pub(super) fn sift_col_options_skip_index(rel: *mut HostRel) -> *const c_char;
     pub(super) fn sift_col_options_time_slice(rel: *mut HostRel) -> *const c_char;
     fn sift_damage_prepare();
     fn sift_damage_report(index: *mut HostRel) -> c_int;
 }
 use sift_pg_sys::pg::{self, GetTopFullTransactionIdIfAny};
-sift_pg_base::pg_status! {
-    pub(crate) fn sift_cd_pg_restore_open_try(index: *mut HostRel, out: *mut *mut c_void);
-    pub(crate) fn sift_cd_pg_restore_step_try(rc: *mut c_void, st_arg: *mut sift_abi::handles::SiftTxnStage, new_tid: u64, old_tid: u64, has_old: bool, by: CStageBy);
-    pub(crate) fn sift_cd_pg_restore_close_try(rc: *mut c_void);
-}
 
 #[repr(C)]
 struct CDiffEnvPrefix {
@@ -284,6 +275,17 @@ pub(crate) fn horizon_pinned(rel: &HostRel) -> Result<bool, sift_host::SiftError
         let xid = GetTopFullTransactionIdIfAny().value;
         let target = if xid != 0 { xid } else { xact::next_full_xid() };
         sift_pg_base::pg::pg_try_call(move || (crate::host::bindings().crt.sift_horizon)(rel.as_ptr()).value < target)
+    }
+}
+pub(crate) fn cd_xid_status(xid: u32) -> (bool, bool, bool, u32, c_int) {
+    let _ = sift_pg_table::f2::pg::point(c"sift-cd-xid-status".as_ptr());
+    unsafe {
+        let current = sift_pg_sys::pg::TransactionIdIsCurrentTransactionId(xid);
+        let active = !current && sift_pg_sys::pg::TransactionIdIsInProgress(xid);
+        let commit = !current && !active && sift_pg_sys::pg::TransactionIdDidCommit(xid);
+        let top = if active { sift_pg_sys::pg::SubTransGetTopmostTransaction(xid) } else { xid };
+        let open_max = sift_pg_sys::pg::MaxBackends + sift_pg_sys::pg::max_prepared_xacts;
+        (current, active, commit, top, open_max)
     }
 }
 pub(crate) fn sift_cd_pg_serial_err_try(
