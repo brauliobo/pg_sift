@@ -166,7 +166,7 @@ impl CAggScan<'_> {
             sift_pg_agg_exec::group::filter_derive::sift_agg_group_set_filter_all_true(group, mask);
         }
     }
-    pub(crate) unsafe fn start_batch(&mut self, batch: &ScanBatchView<'_>) -> Result<(), SiftError> {
+    pub(crate) fn start_batch(&mut self, batch: &ScanBatchView<'_>) -> Result<(), SiftError> {
         self.begin_batch(Some(batch))?;
         self.cur_batch = Some(core::ptr::NonNull::from(batch.raw));
         self.group_filter(self.batch_filter_all_true);

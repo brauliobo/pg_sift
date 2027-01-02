@@ -112,7 +112,7 @@ impl<'a> CellFold<'a> {
         if ai.src == ASRC_DIM_DIST { &self.dict[ai.idx as usize] } else { &self.dist_dict[j as usize] }
     }
 
-    unsafe fn new(state: &'a sift_abi::handles::SiftAggPreagg, pb: &'a crate::preagg::core::abi::CPartBind) -> Self {
+    fn new(state: &'a sift_abi::handles::SiftAggPreagg, pb: &'a crate::preagg::core::abi::CPartBind) -> Self {
         unsafe {
             let raw = state.as_ptr().cast::<crate::preagg::core::abi::CSiftAggPreagg>();
             let pa = &*raw;

@@ -55,7 +55,7 @@ const SIFT_PM_SUM_NEG_ZERO: u32 = 1 << 7;
 #[derive(Default)]
 pub(crate) struct PriorCdGuard(Option<ptr::NonNull<sift_abi::handles::SiftColDeltaPartMap>>);
 impl PriorCdGuard {
-    pub(crate) unsafe fn from_opt(map: Option<&mut sift_abi::handles::SiftColDeltaPartMap>) -> Self {
+    pub(crate) fn from_opt(map: Option<&mut sift_abi::handles::SiftColDeltaPartMap>) -> Self {
         Self(map.map(ptr::NonNull::from))
     }
     pub(crate) fn close(self) -> Result<(), SiftError> {

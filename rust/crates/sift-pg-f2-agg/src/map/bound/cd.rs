@@ -37,33 +37,30 @@ pub(crate) fn cd_mark_eb_dims(
 }
 pub(crate) fn used_dim_mask_rs(mr: &CMapPreagg<'_>, pb: &CMapBind) -> u32 {
     let mut dmask = 0u32;
-    {
-        let pbr = &*pb;
-        let mut mark = |d: c_int| {
-            if (0..32).contains(&d) {
-                dmask |= 1u32 << (d as u32);
-            }
-        };
-        mark(pbr.key_dim);
-        mark(pbr.nn_dim);
-        for c in 0..(mr.run.nel().max(0) as usize).min(pbr.cdim.len()) {
-            mark(pbr.cdim[c]);
+    let mut mark = |d: c_int| {
+        if (0..32).contains(&d) {
+            dmask |= 1u32 << (d as u32);
         }
-        mark(pbr.pbind.nf_dim);
-        if pbr.scope.mode != SIFT_PSCOPE_NONE {
-            mark(pbr.scope.scope_dim);
+    };
+    mark(pb.key_dim);
+    mark(pb.nn_dim);
+    for c in 0..(mr.run.nel().max(0) as usize).min(pb.cdim.len()) {
+        mark(pb.cdim[c]);
+    }
+    mark(pb.pbind.nf_dim);
+    if pb.scope.mode != SIFT_PSCOPE_NONE {
+        mark(pb.scope.scope_dim);
+    }
+    cd_mark_eb_dims(&pb.eb, mr.run.npred(), &mut mark);
+    for i in 0..(mr.dim_ctx.nreq.max(0) as usize).min(pb.db.req.len()) {
+        mark(pb.db.req[i].dim);
+    }
+    for agg in pb.aggs.as_slice() {
+        if agg.meas <= -2 && agg.meas > MAP_DIST_ONLY {
+            mark(-2 - agg.meas);
         }
-        cd_mark_eb_dims(&pbr.eb, mr.run.npred(), &mut mark);
-        for i in 0..(mr.dim_ctx.nreq.max(0) as usize).min(pbr.db.req.len()) {
-            mark(pbr.db.req[i].dim);
-        }
-        for agg in pbr.aggs.as_slice() {
-            if agg.meas <= -2 && agg.meas > MAP_DIST_ONLY {
-                mark(-2 - agg.meas);
-            }
-            if let DistSource::Dim(d) = agg.dist {
-                mark(d);
-            }
+        if let DistSource::Dim(d) = agg.dist {
+            mark(d);
         }
     }
     dmask

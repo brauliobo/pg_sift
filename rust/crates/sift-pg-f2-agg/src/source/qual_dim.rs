@@ -8,13 +8,11 @@ pub(crate) fn sift_r3_rs_agg_scan_set_dyn(
     spec: &sift_abi::handles::SiftAggSpec,
     index: &HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        let preds = sift_f2as_pg_agg_dyn_preds(spec, index)?;
-        if !preds.is_empty() {
-            let state = crate::scan::layout::scan_state(scan);
-            state.dyn_preds.set(preds.as_ptr().cast());
-            state.ndyn_preds.set(preds.len() as i32);
-        }
+    let preds = sift_f2as_pg_agg_dyn_preds(spec, index)?;
+    if !preds.is_empty() {
+        let state = crate::scan::layout::scan_state(scan);
+        state.dyn_preds.set(preds.as_ptr().cast());
+        state.ndyn_preds.set(preds.len() as i32);
     }
     Ok(())
 }

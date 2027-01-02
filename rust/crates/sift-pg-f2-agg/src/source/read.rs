@@ -249,13 +249,11 @@ pub(crate) fn sift_r3_rs_f2agg_granule_tids_rows(
     st: &mut CF2AggGranState,
     rows: &[u16],
 ) -> Result<(), SiftError> {
-    unsafe {
-        if !st.gran.tid.is_null() {
-            return Ok(());
-        }
-        let head = rows.last().filter(|_| st.gm.is_null()).map(|&last| c_int::from(last) + 1);
-        gran_tids_impl(AggCtxRef::new(ctx), st, head)
+    if !st.gran.tid.is_null() {
+        return Ok(());
     }
+    let head = rows.last().filter(|_| st.gm.is_null()).map(|&last| c_int::from(last) + 1);
+    gran_tids_impl(AggCtxRef::new(ctx), st, head)
 }
 pub(crate) fn sift_r3_rs_f2agg_granule_views_rows(
     ctx: &CF2AggCtx,

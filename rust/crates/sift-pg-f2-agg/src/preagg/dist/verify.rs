@@ -282,7 +282,7 @@ impl<'a> CellFilter<'a> {
     ) -> Self {
         Self { preds, dicts, pbind, eb, psets, key_dim: opts.0, is_per_fact: opts.1, use_vq_cells: opts.2 }
     }
-    pub(crate) unsafe fn mapped(m: &'a crate::map::abi::CMapPreagg<'_>, preds: &'a [SiftColPred]) -> Self {
+    pub(crate) fn mapped(m: &'a crate::map::abi::CMapPreagg<'_>, preds: &'a [SiftColPred]) -> Self {
         let psets = unsafe { sift_pg_base::guard::opt_slice_mut(m.psets.cast(), preds.len()) };
         Self::from_parts(
             preds,
@@ -293,7 +293,7 @@ impl<'a> CellFilter<'a> {
             (m.pb.key_dim, m.pb.is_per_fact, m.use_vq_cells),
         )
     }
-    pub(crate) unsafe fn two(ctx: &'a crate::two::core::abi::CTwoPreaggCtx, preds: &'a [SiftColPred]) -> Self {
+    pub(crate) fn two(ctx: &'a crate::two::core::abi::CTwoPreaggCtx, preds: &'a [SiftColPred]) -> Self {
         let psets = unsafe { sift_pg_base::guard::opt_slice_mut(ctx.psets.cast(), preds.len()) };
         Self::from_parts(
             preds,

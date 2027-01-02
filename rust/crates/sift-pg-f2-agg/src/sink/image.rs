@@ -136,7 +136,7 @@ impl Pull {
     }
 
     /// Reads the images of column `leaf` of the open granule, with its later single-column updates applied.
-    unsafe fn read_images(&mut self, leaf: c_int, img: &mut [CSiftStrCell], tag: &mut [u8]) -> Result<(), SiftError> {
+    fn read_images(&mut self, leaf: c_int, img: &mut [CSiftStrCell], tag: &mut [u8]) -> Result<(), SiftError> {
         // SAFETY: `granule.view` is open and `img`, `tag` cover `granule.n` rows.
         unsafe {
             let view = &self.granule.view;
@@ -171,7 +171,7 @@ impl Pull {
         let img = self.gran_cx.alloc_zeroed::<CSiftStrCell>(n.max(1))?;
         let tag = self.gran_cx.alloc_zeroed::<u8>(n.max(1))?;
         let (imgs, tags) = unsafe { (opt_slice_mut(img, n), opt_slice_mut(tag, n)) };
-        unsafe { self.read_images(self.groups[g].spec.leaf, imgs, tags) }?;
+        self.read_images(self.groups[g].spec.leaf, imgs, tags)?;
         self.image_elems(g, imgs, tags)
     }
 }

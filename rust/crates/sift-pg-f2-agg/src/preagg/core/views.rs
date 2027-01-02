@@ -21,7 +21,7 @@ impl<T: ?Sized> Clone for ValidRef<'_, T> {
     }
 }
 impl<'a, T: ?Sized> ValidRef<'a, T> {
-    pub(crate) unsafe fn new(raw: &'a T) -> Self {
+    pub(crate) fn new(raw: &'a T) -> Self {
         Self(raw)
     }
     pub(crate) fn raw(self) -> &'a T {
@@ -38,7 +38,7 @@ impl<T: ?Sized> Deref for ValidRef<'_, T> {
 #[repr(transparent)]
 pub(crate) struct ValidMut<'a, T: ?Sized>(pub(crate) &'a mut T);
 impl<'a, T: ?Sized> ValidMut<'a, T> {
-    pub(crate) unsafe fn new(raw: &'a mut T) -> Self {
+    pub(crate) fn new(raw: &'a mut T) -> Self {
         Self(raw)
     }
     pub(crate) fn reborrow(&mut self) -> ValidMut<'_, T> {

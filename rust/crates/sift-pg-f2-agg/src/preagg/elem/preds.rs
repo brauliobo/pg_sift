@@ -198,15 +198,13 @@ fn pred_dim_exc_ok(
     kind: u8,
     hdr: &mut GranuleHeader,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        if o.gd().is_none() || (d.flags & SIFT_COLD_ASTEXT) == 0 || kind != SIFT_PDIM_DICT32 {
-            return Ok(false);
-        }
-        if !def_has_kinds(d) {
-            return Ok(false);
-        }
-        hdr.no_overflow(o, phys)
+    if o.gd().is_none() || (d.flags & SIFT_COLD_ASTEXT) == 0 || kind != SIFT_PDIM_DICT32 {
+        return Ok(false);
     }
+    if !def_has_kinds(d) {
+        return Ok(false);
+    }
+    hdr.no_overflow(o, phys)
 }
 fn classify_pred(
     o: &GranuleOffer<'_>,
@@ -565,24 +563,22 @@ pub(crate) fn cell_preds_pass_inner(
     pred_dim: &[c_int],
     psets: &mut [CSiftPredSet],
 ) -> Result<bool, SiftError> {
-    Ok(unsafe {
-        if o.rows_pass() {
-            return Ok(true);
-        }
-        for (k, &d) in pred_dim.iter().enumerate() {
-            if d >= 0 {
-                if !dim_passes_inner(
-                    cd,
-                    dicts,
-                    grp,
-                    d,
-                    PredView::new(&preds[k]),
-                    psets.get_mut(k).map(|s| PredSetView::new(s)),
-                )? {
-                    return Ok(false);
-                }
+    if o.rows_pass() {
+        return Ok(true);
+    }
+    for (k, &d) in pred_dim.iter().enumerate() {
+        if d >= 0 {
+            if !dim_passes_inner(
+                cd,
+                dicts,
+                grp,
+                d,
+                PredView::new(&preds[k]),
+                psets.get_mut(k).map(|s| PredSetView::new(s)),
+            )? {
+                return Ok(false);
             }
         }
-        true
-    })
+    }
+    Ok(true)
 }

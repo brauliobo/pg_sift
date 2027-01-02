@@ -288,7 +288,7 @@ pub(crate) fn derived_base_of_store(
     Ok(b)
 }
 #[inline]
-pub(crate) unsafe fn run_pg_ret<T, F: FnOnce(&mut SiftErrBuf) -> T>(default: T, f: F) -> T {
+pub(crate) fn run_pg_ret<T, F: FnOnce(&mut SiftErrBuf) -> T>(default: T, f: F) -> T {
     let mut out = default;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

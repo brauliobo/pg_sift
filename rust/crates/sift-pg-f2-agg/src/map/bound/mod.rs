@@ -217,23 +217,21 @@ fn verify_and_plan_rs(
     nmatch: u32,
     plan_out: &mut CMapCellPlan,
 ) -> Result<c_int, sift_host::SiftError> {
-    unsafe {
-        if !CellFilter::mapped(mr, mr.run.preds()).verify(o, cells, mr.month_key_idx >= 0 && !mr.has_const_month)? {
-            return Ok(1);
-        }
-        if !map_dim_verify_shift_rs(mr, o, cells, nmatch)? {
-            return Ok(1);
-        }
-        if mr.has_count_rows && mr.dim_ctx.kdim >= 0 {
-            let inj_ok = map_dim_kmap_gran_injective_rs(mr, o, cells, nmatch)?;
-            if !inj_ok {
-                return Ok(2);
-            }
-        }
-        mr.has_period_row = false;
-        let planned = map_build_cell_plan_rs(mr, o, cells, &mut *plan_out)?;
-        Ok(if planned { 0 } else { 3 })
+    if !CellFilter::mapped(mr, mr.run.preds()).verify(o, cells, mr.month_key_idx >= 0 && !mr.has_const_month)? {
+        return Ok(1);
     }
+    if !map_dim_verify_shift_rs(mr, o, cells, nmatch)? {
+        return Ok(1);
+    }
+    if mr.has_count_rows && mr.dim_ctx.kdim >= 0 {
+        let inj_ok = map_dim_kmap_gran_injective_rs(mr, o, cells, nmatch)?;
+        if !inj_ok {
+            return Ok(2);
+        }
+    }
+    mr.has_period_row = false;
+    let planned = map_build_cell_plan_rs(mr, o, cells, &mut *plan_out)?;
+    Ok(if planned { 0 } else { 3 })
 }
 fn fold_with_ctx_rs(
     mr: &mut CMapPreagg<'_>,

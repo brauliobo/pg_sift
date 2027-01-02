@@ -29,7 +29,7 @@ impl<T: FromZeros> ScanArray<T> {
     ///
     /// # Safety
     /// `context` must live for as long as the array is read.
-    pub unsafe fn zeroed_in(context: McxtRef<'_>, len: usize) -> Result<Self, SiftError> {
+    pub fn zeroed_in(context: McxtRef<'_>, len: usize) -> Result<Self, SiftError> {
         // SAFETY: as the caller promises.
         let empty = unsafe { Self::with_capacity_in(context, len) }?;
         Ok(Self { count: empty.cap, ..empty })

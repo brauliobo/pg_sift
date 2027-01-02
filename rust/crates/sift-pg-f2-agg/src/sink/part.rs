@@ -47,7 +47,7 @@ pub(crate) fn pull_col_schema(rel: &HostRel) -> Result<*const SiftColSchema, Sif
 }
 
 impl Pull {
-    pub(crate) unsafe fn begin_index(
+    pub(crate) fn begin_index(
         &mut self,
         units_only: bool,
         staged_in: Option<&HostPendingIndex>,
@@ -125,7 +125,7 @@ impl Pull {
 
     pub(crate) fn begin_entry(&mut self, plan: &CSiftPlanSnapshot, ent: usize) -> Result<(), SiftError> {
         // SAFETY: `entry_cx` allocations belong only to the previous partition entry.
-        unsafe { self.entry_cx.reset() }?;
+        self.entry_cx.reset()?;
         // SAFETY: `ent < plan.npartitions` was checked by `plan_next_entry`.
         let (head, tail) = unsafe {
             let parts_arr = plan.partitions().as_ptr().cast::<CSiftPartitionEntry>();
@@ -151,7 +151,7 @@ impl Pull {
     pub(crate) fn begin_part(&mut self) -> Result<(), SiftError> {
         self.release_pin()?;
         // SAFETY: `part_cx` allocations belong only to the previous part.
-        unsafe { self.part_cx.reset() }?;
+        self.part_cx.reset()?;
         // SAFETY: `part_cx` is live; cache stats are copied out and back via a stack local.
         unsafe {
             let _mcxt = self.part_cx.switch();
@@ -243,7 +243,7 @@ impl Pull {
         self.place.entry.manifest_version = part_ref.manifest_ver;
         if !same_entry {
             // SAFETY: switching partition entry; previous `entry_cx` allocations are dead.
-            unsafe { self.entry_cx.reset() }?;
+            self.entry_cx.reset()?;
             let px = self.load_pending_head(head.part_id, tail.pd_head)?;
             self.place.entry.px = px;
             self.place.unit_open = false;

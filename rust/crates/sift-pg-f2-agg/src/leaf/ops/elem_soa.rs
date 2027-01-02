@@ -37,7 +37,7 @@ impl Drop for GranuleHeader {
     }
 }
 impl GranuleHeader {
-    pub(crate) unsafe fn no_overflow(&mut self, o: &GranuleOffer<'_>, phys: c_int) -> Result<bool, SiftError> {
+    pub(crate) fn no_overflow(&mut self, o: &GranuleOffer<'_>, phys: c_int) -> Result<bool, SiftError> {
         if self.header.is_null() {
             let mut oa = leaf::preaggregate::Rel1064::new(4, core::ptr::from_ref(o.record()).cast_mut().cast());
             pg_try(|eb| unsafe { oa.call(eb) })?;

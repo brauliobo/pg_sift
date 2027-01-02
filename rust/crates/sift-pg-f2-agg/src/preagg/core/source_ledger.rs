@@ -142,7 +142,7 @@ pub(crate) fn stored_ensure_ledger_inner(mut sr: StoredViewMut<'_>) -> Result<bo
     }
 }
 pub fn sift_preagg_stored_ensure_ledger(stored: Option<&mut CSiftPreaggStored>) -> Result<bool, SiftError> {
-    unsafe { stored.map_or(Ok(false), |st| stored_ensure_ledger_inner(StoredViewMut::new(st))) }
+    stored.map_or(Ok(false), |st| stored_ensure_ledger_inner(StoredViewMut::new(st)))
 }
 type CovReqRef<'a> = super::views::ValidRef<'a, CSiftPreaggCovReq>;
 fn stored_cov_misses(

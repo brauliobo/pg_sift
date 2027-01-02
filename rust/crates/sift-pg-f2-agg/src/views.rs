@@ -30,7 +30,7 @@ pub type PlanView<'a> = F2PlanView<'a>;
 
 impl<'a> F2PlanView<'a> {
     #[inline]
-    pub unsafe fn from_optional(plan: Option<&'a CSiftPlanSnapshot>) -> Option<Self> {
+    pub fn from_optional(plan: Option<&'a CSiftPlanSnapshot>) -> Option<Self> {
         plan.map(|plan| unsafe { Self::from_ref(plan) })
     }
 
@@ -257,7 +257,7 @@ impl<'a> ScanBatchView<'a> {
         }
     }
 
-    pub(crate) unsafe fn from_cf2(batch: &'a CF2Batch, ncols: usize) -> Self {
+    pub(crate) fn from_cf2(batch: &'a CF2Batch, ncols: usize) -> Self {
         unsafe { Self::from_ref(&*ptr::from_ref(batch).cast(), ncols) }
     }
 

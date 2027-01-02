@@ -63,7 +63,7 @@ impl BoundAggs {
     pub(crate) const EMPTY: Self = Self { aggs: ptr::null(), n: 0 };
     /// # Safety
     /// Nobody reads the result or a copy of it after `cx` is reset or deleted.
-    pub(crate) unsafe fn copy_in(cx: McxtRef<'_>, aggs: &[BoundAgg]) -> Result<Self, SiftError> {
+    pub(crate) fn copy_in(cx: McxtRef<'_>, aggs: &[BoundAgg]) -> Result<Self, SiftError> {
         let aggs = cx.alloc_slice(aggs)?;
         Ok(Self { aggs: aggs.as_ptr(), n: aggs.len() })
     }

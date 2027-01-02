@@ -22,12 +22,7 @@ impl ZoneCache {
     pub(crate) fn clear(&mut self) {
         *self = Self { leaf: [-1; 2], zones: [ptr::null(); 2], loaded: 0 };
     }
-    pub(crate) unsafe fn zone(
-        &mut self,
-        o: &GranuleOffer<'_>,
-        phys: c_int,
-        g: u32,
-    ) -> Result<Option<SiftZone>, SiftError> {
+    pub(crate) fn zone(&mut self, o: &GranuleOffer<'_>, phys: c_int, g: u32) -> Result<Option<SiftZone>, SiftError> {
         if phys < 0 || o.gd().is_none() {
             return Ok(None);
         }

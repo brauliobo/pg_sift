@@ -25,7 +25,7 @@ impl<'r> OutCols<'r> {
     /// # Safety
     /// `em` is set up and stays so for `'r`. Nobody else uses its vectors, their buffers or its batch while a method of
     /// this value runs.
-    pub(super) unsafe fn new(em: &'r CSiftUnEmit) -> Self {
+    pub(super) fn new(em: &'r CSiftUnEmit) -> Self {
         let view = UnnestPipeView::new(em);
         let n = view.nslots();
         let (data, valid) = (view.out_data(n), view.out_valid(n));

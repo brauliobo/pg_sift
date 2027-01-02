@@ -421,19 +421,17 @@ pub(crate) fn raise_at_impl(
     if i < 0 {
         return Ok(());
     }
-    {
-        let found = {
-            let cols = &*sr.cols;
-            find_first_raising_col(cols.len(), i as usize, |k, ri| {
-                let is_w = sr.bq.is_some() && sift_pg_sf_quals_read(sr, &cols[k]);
-                (is_w, col_raises_impl(sr, rr, k as c_int, ri as c_int))
-            })
-        };
-        if let Some(k) = found {
-            raise_row_impl(sr, k, views, tid, off + i)?;
-        }
-        Ok(())
+    let found = {
+        let cols = &*sr.cols;
+        find_first_raising_col(cols.len(), i as usize, |k, ri| {
+            let is_w = sr.bq.is_some() && sift_pg_sf_quals_read(sr, &cols[k]);
+            (is_w, col_raises_impl(sr, rr, k as c_int, ri as c_int))
+        })
+    };
+    if let Some(k) = found {
+        raise_row_impl(sr, k, views, tid, off + i)?;
     }
+    Ok(())
 }
 /// Visits the source columns of the vector at this address.
 ///

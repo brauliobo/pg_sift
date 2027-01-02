@@ -44,7 +44,7 @@ static LAST_GCX_GEN: AtomicU64 = AtomicU64::new(0);
 pub(crate) struct Arena(*mut HostMemCtx);
 
 impl Arena {
-    pub(crate) unsafe fn create(parent: Option<&HostMemCtx>, name: &'static CStr) -> Result<Self, SiftError> {
+    pub(crate) fn create(parent: Option<&HostMemCtx>, name: &'static CStr) -> Result<Self, SiftError> {
         // SAFETY: `parent` is either null or a live context; `name` is static.
         let cx = unsafe {
             call_eb(|eb| sift_f2agg_mcxt_create(sift_pg_base::pg::mem::context_ptr(parent), name.as_ptr(), eb))
@@ -69,13 +69,13 @@ impl Arena {
     /// # Safety
     /// Nothing previously allocated from this arena may be read after reset.
     #[inline]
-    pub(crate) unsafe fn reset(&mut self) -> Result<(), SiftError> {
+    pub(crate) fn reset(&mut self) -> Result<(), SiftError> {
         // SAFETY: caller guarantees no allocation in `self` is still read.
         unsafe { host_mcxt_reset(self.0) }
     }
 
     #[inline]
-    pub(crate) unsafe fn switch(&self) -> PgMcxtGuard {
+    pub(crate) fn switch(&self) -> PgMcxtGuard {
         // SAFETY: `self.0` is a live context.
         unsafe { PgMcxtGuard::switch(self.0) }
     }
@@ -374,10 +374,10 @@ impl Pull {
     ) -> Result<*mut Self, SiftError> {
         let snapshot = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
         // SAFETY: creating root and child PostgreSQL memory contexts.
-        let cx = unsafe { Arena::create(None, c"sift f2 pull") }?;
-        let entry_cx = unsafe { Arena::create(Some(cx.mcxt()), c"sift f2 pull partition") }?;
-        let part_cx = unsafe { Arena::create(Some(cx.mcxt()), c"sift f2 pull part") }?;
-        let gran_cx = unsafe { Arena::create(Some(cx.mcxt()), c"sift f2 pull granule") }?;
+        let cx = Arena::create(None, c"sift f2 pull")?;
+        let entry_cx = Arena::create(Some(cx.mcxt()), c"sift f2 pull partition")?;
+        let part_cx = Arena::create(Some(cx.mcxt()), c"sift f2 pull part")?;
+        let gran_cx = Arena::create(Some(cx.mcxt()), c"sift f2 pull granule")?;
 
         let ncols = spec_in.ncols.max(0) as usize;
         let nmasks = spec_in.nmasks.max(0) as usize;
@@ -412,16 +412,15 @@ impl Pull {
         let masks = unsafe { init_spec_array::<Mask, _>(cx, spec.mask, nmasks, |d, s| d.spec = s) }?;
         let groups = unsafe { init_spec_array::<PullGroup, _>(cx, spec.group, ngroups, |d, s| d.spec = s) }?;
         // SAFETY: `cx` outlives `Pull`.
-        let child_cursors =
-            unsafe { ScanArray::<CGranVecCursor>::zeroed_in(cx.mcxt(), ngroups.max(1) * SIFT_F2_PULL_MAX_CHILD) }?;
+        let child_cursors = ScanArray::<CGranVecCursor>::zeroed_in(cx.mcxt(), ngroups.max(1) * SIFT_F2_PULL_MAX_CHILD)?;
         // SAFETY: `cx` outlives `Pull`.
-        let vec = unsafe { ScanArray::<CSiftVec>::zeroed_in(cx.mcxt(), ncols.max(1)) }?;
+        let vec = ScanArray::<CSiftVec>::zeroed_in(cx.mcxt(), ncols.max(1))?;
         // SAFETY: `cx` outlives `Pull`.
-        let mask_in = unsafe { ScanArray::<PullMaskIn>::zeroed_in(cx.mcxt(), nmasks.max(1)) }?;
+        let mask_in = ScanArray::<PullMaskIn>::zeroed_in(cx.mcxt(), nmasks.max(1))?;
         // SAFETY: `cx` outlives `Pull`.
-        let elems = unsafe { ScanArray::<CSiftF2ElemStream>::zeroed_in(cx.mcxt(), ngroups.max(1)) }?;
+        let elems = ScanArray::<CSiftF2ElemStream>::zeroed_in(cx.mcxt(), ngroups.max(1))?;
         // SAFETY: `cx` outlives `Pull`.
-        let chunks = unsafe { ScanArray::<c_int>::zeroed_in(cx.mcxt(), nchunks) }?;
+        let chunks = ScanArray::<c_int>::zeroed_in(cx.mcxt(), nchunks)?;
         let out = cx.alloc_zeroed::<CSiftF2ExtBatch>(1)?;
         let unit_desc =
             cx.alloc_aligned(size_of::<CSiftPartDesc>(), align_of::<CSiftPartDesc>(), true)?.cast::<CSiftPartDesc>();
@@ -544,7 +543,7 @@ impl Pull {
     pub(crate) fn reset_granule(&mut self) -> Result<(), SiftError> {
         self.close_cursors()?;
         // SAFETY: all granule-scoped pointers are cleared below before any future read.
-        unsafe { self.gran_cx.reset() }?;
+        self.gran_cx.reset()?;
         self.granule.gcx_gen = LAST_GCX_GEN.fetch_add(1, Ordering::Relaxed) + 1;
         self.granule.n = 0;
         self.granule.next = 0;

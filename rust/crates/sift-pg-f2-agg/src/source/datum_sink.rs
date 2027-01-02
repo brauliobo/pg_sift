@@ -262,8 +262,8 @@ pub(crate) fn sift_f2_agg_can_part_dict(scan: &CAggScan<'_>) -> bool {
 }
 impl CAggScan<'_> {
     pub(crate) fn consume_batch(&mut self, b: &CF2Batch) -> Result<(), SiftError> {
-        let batch = unsafe { crate::views::ScanBatchView::from_cf2(b, self.schema.ncols()) };
-        unsafe { self.start_batch(&batch) }?;
+        let batch = crate::views::ScanBatchView::from_cf2(b, self.schema.ncols());
+        self.start_batch(&batch)?;
         let result = self.fold_batch(&batch);
         self.end_batch();
         result

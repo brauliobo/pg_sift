@@ -102,7 +102,7 @@ enum ColValues<'a> {
 impl<'a> ColViewReader<'a> {
     /// # Safety
     /// All non-null pointers in `cv` must be valid for `len` entries for `'a`.
-    pub(crate) unsafe fn new(cv: &'a CColView, len: usize) -> Self {
+    pub(crate) fn new(cv: &'a CColView, len: usize) -> Self {
         // SAFETY: caller guarantees `cv` arrays cover `len` rows.
         unsafe {
             let isnull = opt_slice(cv.isnull, len);
@@ -312,7 +312,7 @@ impl Pull {
         valid_words.fill(0);
         self.nan_reset(idx);
         // SAFETY: `cv` arrays cover `end` rows.
-        let reader = unsafe { ColViewReader::new(cv, end) };
+        let reader = ColViewReader::new(cv, end);
         let sv_ptr: *mut MaybeUninit<CSiftStrView> = v_data.cast();
         let mut nulls = false;
         for j in 0..u32::from(cnt) {
