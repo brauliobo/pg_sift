@@ -56,6 +56,6 @@ pub unsafe extern "C" fn sift_stage_dead(
 pub unsafe extern "C" fn sift_stage_flush(rel: *mut sift_abi::HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_r3_stage_flush(&*rel)) };
 }
-pub fn sift_stage_flush_all() {
+pub unsafe fn sift_stage_flush_all() {
     unsafe { pg_global::result(|| sift_r3_stage_flush_all()) };
 }

@@ -491,10 +491,8 @@ pub(super) fn scan_cdi_patch_granule(
     use crate::manifest::col_delta_idx::patch::exports;
     let parent = exports::sift_rs_cdi_schema_parent(schema, cx)?;
     let views = &mut views[..schema.ncols()];
-    unsafe {
-        exports::load_group_leaves(gm, Some(parent), |ls| {
-            super::sparse_run::sift_rs_scan_group_load_leaves(gl, views, ls)
-        })?;
-        exports::sift_rs_cdi_patch_granule_att(gm, Some(parent), None, views, tids, n, cx)
-    }
+    exports::load_group_leaves(gm, Some(parent), |ls| {
+        super::sparse_run::sift_rs_scan_group_load_leaves(gl, views, ls)
+    })?;
+    exports::sift_rs_cdi_patch_granule_att(gm, Some(parent), None, views, tids, n, cx)
 }

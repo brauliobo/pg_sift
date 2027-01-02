@@ -36,7 +36,7 @@ pub struct SlabRead {
 ///
 /// # Safety
 /// `rel` must be open, `spec` that of its parts, `rows` (when present) made for it.
-pub fn read_slab(
+pub unsafe fn read_slab(
     rel: &HostRel,
     part_id: u64,
     head: u32,
@@ -115,7 +115,7 @@ pub fn show_slab(
     let mut rows = new_rows(spec)?;
     // SAFETY: the caller promises it.
     {
-        let read = { read_slab(rel, part_id, head, spec, snap, &Pick { tid: None, cols }, Some(&mut rows))? };
+        let read = unsafe { read_slab(rel, part_id, head, spec, snap, &Pick { tid: None, cols }, Some(&mut rows))? };
         if sorted {
             rows.sort()?;
         }
@@ -156,9 +156,7 @@ pub fn slab_tids(rel: &HostRel, part_id: u64, head: u32, spec: &CSiftPartSpec) -
         let (no_col, mut rows) = (vec![false; spec.ncols.max(0) as usize], new_rows(spec)?);
         let pick = Pick { tid: None, cols: Some(&no_col) };
         // SAFETY: the caller promises it.
-        {
-            read_slab(rel, part_id, head, spec, None, &pick, Some(&mut rows))?
-        };
+        unsafe { read_slab(rel, part_id, head, spec, None, &pick, Some(&mut rows))? };
         return Ok(rows.tids().to_vec());
     }
     let layout = Rc::new(layout_of(spec));

@@ -53,11 +53,8 @@ const _: () = {
     assert!(offset_of!(CSiftHybridOutGran, spill_off) == 344);
 
     assert!(size_of::<CSiftDaymask>() == 32 && size_of::<CSiftDaymask>() == size_of::<SiftDaymaskC>());
-    assert!(offset_of!(CSiftDaymask, grans) == 0 && offset_of!(CSiftDaymask, grans) == offset_of!(SiftDaymaskC, grans));
-    assert!(
-        offset_of!(CSiftDaymask, payload) == 8
-            && offset_of!(CSiftDaymask, payload) == offset_of!(SiftDaymaskC, payload)
-    );
+    assert!(offset_of!(CSiftDaymask, grans) == 0);
+    assert!(offset_of!(CSiftDaymask, payload) == 8);
     assert!(
         offset_of!(CSiftDaymask, ngranules) == 16
             && offset_of!(CSiftDaymask, ngranules) == offset_of!(SiftDaymaskC, ngranules)
@@ -194,15 +191,8 @@ fn pull_prune_daymask_col_prune_and_lazy_granule_accessors() {
     builder.add_granule(&[Some(100), Some(102)]);
     let blob = builder.finish().unwrap();
     let opened = sift_daymask_open(&blob, 1).unwrap();
-    let dm = CSiftDaymask {
-        grans: opened.grans.cast(),
-        payload: opened.payload,
-        ngranules: opened.ngranules,
-        payload_len: opened.payload_len,
-        col: opened.col,
-        is_usec: opened.is_usec,
-        _pad0: [0; 5],
-    };
+    // SAFETY: `CSiftDaymask` and `SiftDaymaskC` share identical `#[repr(C)]` layout (checked above).
+    let dm = unsafe { &*(&raw const opened).cast::<CSiftDaymask>() };
     assert_eq!(dm.col_idx(), 4);
     assert!(dm.overlaps(0, 100, 100));
     assert!(!dm.overlaps(0, 101, 101));

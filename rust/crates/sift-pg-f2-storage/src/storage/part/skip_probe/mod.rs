@@ -304,7 +304,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
         }
     }
 }
-pub(crate) fn open_skip_reader<'a>(
+pub(crate) unsafe fn open_skip_reader<'a>(
     rel: &'a HostRel,
     part: &'a sift_pg_col::host::types::CSiftPart,
 ) -> Result<Option<sift_pg_base::pg::PgBox<'a, CSkipReader>>, sift_host::SiftError> {

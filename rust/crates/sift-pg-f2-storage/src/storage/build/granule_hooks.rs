@@ -140,27 +140,25 @@ pub fn sift_f2d_seed_filter_apply_try(
     if !ok {
         return Ok(());
     }
-    unsafe {
-        let part_nrows = part.hdr().nrows;
-        let mut init = Vec::with_capacity(preds.len());
-        for (k, pk) in preds.iter().enumerate() {
-            let st_k = &order.states()[k];
-            let pst = sift_col_stats_get(&cs, pk.col);
-            let nulls = sift_col_stats_nulls(&cs, pk.col);
-            let pass_prior = sift_col_stats_pass_prior(&pst, part_nrows, nulls, predicate_prior(pk.op).0, pk.nvals);
-            let cpu = st_k.cpu.max(cost_class_ns(cost_class(pst.dominant_enc)));
-            let io = sift_col_stats_bytes_per_row(&pst, part_nrows);
-            init.push(SiftConjunctInit {
-                col: pk.col,
-                barrier_group: st_k.barrier_group,
-                pass_prior,
-                cpu_ns_row: cpu,
-                io_bytes_row: io,
-            });
-        }
-        order.reset(&init, order.io_cold());
-        Ok(())
+    let part_nrows = part.hdr().nrows;
+    let mut init = Vec::with_capacity(preds.len());
+    for (k, pk) in preds.iter().enumerate() {
+        let st_k = &order.states()[k];
+        let pst = sift_col_stats_get(&cs, pk.col);
+        let nulls = sift_col_stats_nulls(&cs, pk.col);
+        let pass_prior = sift_col_stats_pass_prior(&pst, part_nrows, nulls, predicate_prior(pk.op).0, pk.nvals);
+        let cpu = st_k.cpu.max(cost_class_ns(cost_class(pst.dominant_enc)));
+        let io = sift_col_stats_bytes_per_row(&pst, part_nrows);
+        init.push(SiftConjunctInit {
+            col: pk.col,
+            barrier_group: st_k.barrier_group,
+            pass_prior,
+            cpu_ns_row: cpu,
+            io_bytes_row: io,
+        });
     }
+    order.reset(&init, order.io_cold());
+    Ok(())
 }
 /* ---- Uniq bloom filter hooks ---- */
 #[repr(C)]

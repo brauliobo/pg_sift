@@ -55,7 +55,7 @@ pub(super) fn scan_read_nonnull_rows(
     }
 }
 pub(super) fn scan_skip_open(rel: &HostRel, part: &CSiftPart) -> Result<*mut CSkipReader, SiftError> {
-    {
+    unsafe {
         crate::storage::part::skip_probe::open_skip_reader(rel, part)
             .map(|skip| skip.map_or(ptr::null_mut(), |reader| reader.into_raw()))
     }
@@ -632,7 +632,7 @@ pub(super) fn scan_slab_rows<'a>(
 ) -> Result<LentRows<'a, Rows>, SiftError> {
     let mut rows = new_rows(&f.spec)?;
     // SAFETY: the scan has the relation, the entry and the snapshot open.
-    {
+    unsafe {
         let head = if l0_head == PG_INVALID_BLOCK { pg_try(|| part_l0_head(rel, e))? } else { l0_head };
         read_slab(rel, e.part_id, head, &f.spec, snap, &Pick { tid: None, cols }, Some(&mut rows))?;
     }
