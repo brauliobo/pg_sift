@@ -29,6 +29,11 @@ pub struct VisMap(AggVisState);
 sift_pg_base::from_zeros!(VisMap);
 
 impl VisMap {
+    fn from_agg_mut(m: &mut AggVisMap) -> &mut Self {
+        // SAFETY: `VisMap` is `#[repr(transparent)]` over `AggVisState` (`AggVisMap` in C).
+        unsafe { &mut *ptr::from_mut(m).cast::<Self>() }
+    }
+
     /// A map that trusts no page.
     pub fn new(cx: Option<&HostMemCtx>) -> Self {
         Self(AggVisState { cx: cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr), ..FromZeros::new_zeroed() })
@@ -232,7 +237,7 @@ pub unsafe extern "C" fn sift_agg_vis_trusted(arg: *mut c_void) -> bool {
     unsafe { run_pg_res(false, || (*arg.cast::<VisMap>()).trusted()) }
 }
 pub extern "C" fn sift_agg_vis_set_sparse(m: &mut AggVisMap, sparse: bool) {
-    unsafe { (*ptr::from_mut(m).cast::<VisMap>()).set_sparse(sparse) };
+    VisMap::from_agg_mut(m).set_sparse(sparse);
 }
 pub unsafe extern "C" fn sift_agg_vis_ask_index_ver(v: *mut SiftAggVet, index: *mut HostRel) -> u64 {
     unsafe { run_pg_res(0, || ask_index_ver(&mut *v.cast(), &*index)) }
@@ -249,7 +254,7 @@ pub extern "C" fn sift_agg_vis_range_all_visible(
     sparse_max: u32,
 ) -> bool {
     unsafe {
-        run_pg_res(false, || (*ptr::from_mut(m).cast::<VisMap>()).sees_range(heap, d, (tid_min, tid_max), sparse_max))
+        run_pg_res(false, || VisMap::from_agg_mut(m).sees_range(heap, d, (tid_min, tid_max), sparse_max))
     }
 }
 pub unsafe extern "C" fn sift_agg_vis_part_visible(

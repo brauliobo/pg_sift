@@ -7,8 +7,7 @@ use crate::proj::heap::HeapRows;
 use crate::proj::merge::{HEAD_BYTES, Merge, Order, Source};
 use crate::proj::sort_exec::ext::*;
 use crate::proj::sort_exec::{
-    PartStream, RestSink, SAGG_P_MAX, SIFT_MEM_INIT_BLOCK, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1,
-    SPW_COL_DELTA, ScanSources, SortScan, take_rest_row,
+    PartStream, RestSink, SAGG_P_MAX, SIFT_MEM_INIT_BLOCK, SPW_COL_DELTA, ScanSources, SortScan, take_rest_row,
 };
 use crate::proj::top_rows::TopRows;
 use core::ffi::{c_int, c_void};
@@ -27,8 +26,7 @@ use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
 const fn part_has_time(d: &CSiftPartDesc, slot: i32) -> bool {
-    let flag = if slot == 0 { SIFT_PART_FLAG_HAS_TIME0 as u16 } else { SIFT_PART_FLAG_HAS_TIME1 as u16 };
-    (d.flags & flag) != 0 && d.time_min[slot as usize] <= d.time_max[slot as usize]
+    sift_f2_manifest::wire::part_has_time(unsafe { &*ptr::from_ref(d).cast() }, slot as usize)
 }
 #[inline]
 fn scan_rest_into_topk(

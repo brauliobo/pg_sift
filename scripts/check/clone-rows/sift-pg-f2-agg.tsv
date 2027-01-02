@@ -107,7 +107,6 @@
 7	fn	mix64
 8	fn	pag_date_month
 10	fn	pag_month_first_day
-4	fn	part_has_time
 3	fn	pdel_may_hit
 4	fn	plan_op_note_oid
 3	fn	pp_delta_close

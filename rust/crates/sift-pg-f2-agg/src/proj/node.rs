@@ -33,10 +33,13 @@ unsafe extern "C" {
 pub(crate) static SCAN: NodeScanMethods = NodeScanMethods::new::<ProjectionScan>();
 pub(crate) static PATH: PathMethods = PathMethods::new::<ProjectionScan>(ProjectionScan::NODE_NAME);
 
+fn unpack_scan(plan: &CustomScan) -> Result<SortSpec, SiftError> {
+    SortSpec::unpack(unsafe { plan.custom_private.as_ref() })
+}
+
 /// The projection that the plan node reads, or zero when it is another kind of node.
 pub fn projection_of(plan: &CustomScan) -> Result<Oid, SiftError> {
-    // SAFETY: `ProjectionScan::plan` made the node from a packed path.
-    if SCAN.made(plan) { Ok(SortSpec::unpack(unsafe { plan.custom_private.as_ref() })?.derived) } else { Ok(0) }
+    if SCAN.made(plan) { Ok(unpack_scan(plan)?.derived) } else { Ok(0) }
 }
 
 /// Whether the relation has a path of this node.
@@ -180,6 +183,11 @@ impl ProjectionScan {
         })
     }
 
+    fn derived_rel(&self) -> &HostRel {
+        // SAFETY: the node holds the projection relation open.
+        unsafe { &*self.derived.cast() }
+    }
+
     fn start(&self, node: &PgCustomScanState) -> Result<Pass, SiftError> {
         let source = if self.index.is_null() { table_of(node)? } else { self.index };
         let (snapshot, expressions) =
@@ -188,19 +196,15 @@ impl ProjectionScan {
         guard(|| unsafe { sift_agg_source_enter(source.cast(), self.index.is_null(), snapshot) })?;
         let memory = node.executor()?.memory().child(c"sift proj sort scan")?;
         memory.switch(|| {
-            // SAFETY: the node keeps the table and its snapshot, and the context lives until `Pass::end`.
             let mut heap = HeapRows::begin(node, memory, !self.index.is_null())?;
-            let (keys, never) = self.spec.scan_keys(unsafe { expressions.as_mut() })?;
-            let limit = if never { 0 } else { self.spec.row_limit(unsafe { expressions.as_mut() })? };
+            let mut exprs = unsafe { expressions.as_mut() };
+            let (keys, never) = self.spec.scan_keys(exprs.as_deref_mut())?;
+            let limit = if never { 0 } else { self.spec.row_limit(exprs)? };
             let (mut rows, mut guarded) = (Rows::None, false);
             if limit != 0 {
                 // SAFETY: the node holds the projection open.
                 call_eb(|eb| unsafe {
-                    (crate::host().sift_rs_r3_horizon_read_guard)(
-                        &*self.derived.cast::<sift_abi::HostRel>(),
-                        &mut guarded,
-                        eb,
-                    )
+                    (crate::host().sift_rs_r3_horizon_read_guard)(self.derived_rel(), &mut guarded, eb)
                 })?;
                 let keys = memory.alloc_slice(&keys)?;
                 rows = match self.open_projection(node, keys, limit, &mut heap, memory)? {
@@ -329,8 +333,7 @@ impl CustomNode for ProjectionScan {
     const NODE_NAME: &'static CStr = c"Sift Projection Scan";
 
     fn slots(plan: &CustomScan) -> Result<Slots, PgError> {
-        // SAFETY: `plan_path` made the node from a packed path.
-        let spec = SortSpec::unpack(unsafe { plan.custom_private.as_ref() })?;
+        let spec = unpack_scan(plan)?;
         Ok(match spec {
             SortSpec { stored: Some(_), .. } => Slots::Virtual,
             SortSpec { index: 0, .. } => Slots::Table(sift_f2_slot_ops()),
@@ -339,8 +342,7 @@ impl CustomNode for ProjectionScan {
     }
 
     fn begin(node: &PgCustomScanState, _flags: i32) -> Result<Self, PgError> {
-        // SAFETY: as in `slots`.
-        let spec = SortSpec::unpack(unsafe { node.plan().custom_private.as_ref() })?;
+        let spec = unpack_scan(node.plan())?;
         // SAFETY: the planner locked the relations of the plan, and the guard catches an error.
         let (index, derived) = guard(|| unsafe {
             let open = |oid| if oid == 0 { ptr::null_mut() } else { pg::index_open(oid, AccessShareLock) };
@@ -392,8 +394,7 @@ impl CustomNode for ProjectionScan {
             _ => Default::default(),
         };
         let parts = if out.analyze() { stats.nparts } else { -1 };
-        // SAFETY: the node holds the projection open, and the guard catches an error.
-        guard(|| unsafe { super::am::sift_agg_proj_am_explain(&*self.derived.cast::<HostRel>(), out, parts) })?;
+        guard(|| super::am::sift_agg_proj_am_explain(self.derived_rel(), out, parts))?;
         // SAFETY: the relation cache keeps the name while the relation is open.
         out.text(c"Projection", unsafe { CStr::from_ptr((*(*self.derived).rd_rel).relname.data.as_ptr()) })?;
         if self.spec.stored.is_some() {
@@ -424,7 +425,6 @@ impl CustomNode for ProjectionScan {
 
 impl PlanPath for ProjectionScan {
     fn plan<'a>(path: &ChosenPath<'a>) -> Result<&'a mut CustomScan, PgError> {
-        // SAFETY: the planner hook packed the private data of the path.
         let spec = SortSpec::unpack(unsafe { path.path().custom_private.as_ref() })?;
         for oid in [spec.index, spec.derived].into_iter().filter(|&oid| oid != 0) {
             path.depends_on(oid)?;
