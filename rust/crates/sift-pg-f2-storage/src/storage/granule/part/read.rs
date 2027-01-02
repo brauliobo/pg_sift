@@ -19,7 +19,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::colz;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
 pub(super) const GRANULE_BATCH_BYTES: usize = 64 << 20;
 pub(super) use sift_abi::bytes::range_within;
@@ -46,12 +46,10 @@ impl<'a> Dicts<'a> {
         self.raw
     }
     pub(crate) fn entries(&self) -> &'a [CDictsEntry] {
-        // SAFETY: `part_dicts` made both arrays with `n` elements.
-        unsafe { opt_slice(self.raw.dir, self.raw.n as usize) }
+        crate::f2::storage::granule::part_dicts_entries(self.raw)
     }
     fn slot(&self, i: usize) -> &'a CPartDict {
-        assert!(i < self.raw.n as usize);
-        unsafe { &*self.raw.d.add(i) }
+        &crate::f2::storage::granule::part_dicts_slots(self.raw)[i]
     }
     pub(crate) fn get(&self, i: usize) -> CPartDict {
         *self.slot(i)
@@ -379,20 +377,18 @@ pub(super) fn lazy_chunk_ref(
     hdrlen: u32,
     chunk: c_int,
 ) -> Result<Option<(CChunkRef, u64)>, SiftError> {
-    unsafe {
-        if chunk < 0 || (chunk as u32) >= lg.nchunks {
-            return Err(corrupt_err(format!("Chunk {chunk} is not in a granule of {} chunks.", lg.nchunks)));
-        }
-        if sift_pg_base::guard::opt_slice(lg.loaded, lg.nchunks as usize)[chunk as usize] {
-            return Ok(None);
-        }
-        let r = chunk_ref(lazy_rec(lg), chunk as usize);
-        let end = (r.off as u64) + (r.len as u64);
-        if end > lg.gd.data_len as u64 || r.off < hdrlen {
-            return Err(corrupt_err(format!("Chunk {chunk} of a granule lies outside it.")));
-        }
-        Ok(Some((r, end)))
+    if chunk < 0 || (chunk as u32) >= lg.nchunks {
+        return Err(corrupt_err(format!("Chunk {chunk} is not in a granule of {} chunks.", lg.nchunks)));
     }
+    if crate::f2::storage::granule::lazy_loaded(lg)[chunk as usize] {
+        return Ok(None);
+    }
+    let r = chunk_ref(lazy_rec(lg), chunk as usize);
+    let end = (r.off as u64) + (r.len as u64);
+    if end > lg.gd.data_len as u64 || r.off < hdrlen {
+        return Err(corrupt_err(format!("Chunk {chunk} of a granule lies outside it.")));
+    }
+    Ok(Some((r, end)))
 }
 pub(super) fn push_lazy_chunk(
     lg: &mut CLazyGranule,

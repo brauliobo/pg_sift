@@ -11,8 +11,8 @@ fn str_total(col: &CColIn, n: c_int) -> u64 {
         return 0;
     }
     let nu = n as usize;
-    let (slens, isnull) =
-        unsafe { (raw_slice(col.slen, nu), if col.isnull.is_null() { None } else { Some(raw_slice(col.isnull, nu)) }) };
+    let slens = crate::f2::storage::granule::col_slens(col, nu);
+    let isnull = (!col.isnull.is_null()).then(|| crate::f2::storage::granule::col_isnull(col, nu));
     str_total_bytes(slens, isnull)
 }
 pub(crate) fn chunk_str_wide_impl(col: &CColIn, n: c_int) -> bool {

@@ -84,12 +84,14 @@ pub unsafe fn sift_exc_reader_close(er: &mut CExcReader) {
         *er = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-pub unsafe extern "C" fn sift_granule_prepare_dicts(v: *mut CGranuleView, want: *const bool) {
+pub unsafe extern "C" fn sift_granule_prepare_dicts(v: Option<&mut CGranuleView>, want: *const bool) {
+    let Some(vr) = v else {
+        return;
+    };
+    if want.is_null() {
+        return;
+    }
     unsafe {
-        if v.is_null() || want.is_null() {
-            return;
-        }
-        let vr = &mut *v;
         let chunks = GranuleViewRef::from_ref(vr).chunk_refs();
         let want = opt_slice(want, chunks.len() - 1);
         for (c, (chunk, &wanted)) in chunks[1..].iter().zip(want).enumerate() {

@@ -335,7 +335,6 @@
 22	fn	scan_part_dicts_answer
 8	fn	scan_seed_filter
 15	fn	scan_zones_exclude
-3	fn	set
 4	fn	set_tid
 2	fn	sfbs_blk_cache_evict_all_cb
 7	fn	sift_cdi_schema_parent
@@ -378,7 +377,6 @@
 9	fn	sift_f2s3_jrnl_subxact_cb_rs
 43	fn	sift_f2s3_meta_validate_rs
 7	fn	sift_fmix64
-20	fn	sift_granule_point_strs_a
 14	fn	sift_l0_slab_flush_at
 8	fn	sift_l0_slab_rows
 4	fn	sift_lookup_raw_skip_granule

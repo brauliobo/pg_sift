@@ -1,9 +1,8 @@
 use super::dec::{cc_blob_ints_impl, chunks::cc_blob_open_stack};
 use crate::f2::storage::abi::granule::{
     CChunk, CStringInfoData, GRANULE_FRAME_ROWS, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_DENSE_WORDS,
-    SIFT_CFILT_UNSUPPORTED, SIFT_ENC_FRAMED, maxalign64, sift_f2d_gran_cc_decode_strs_into_try,
-    sift_f2d_gran_cc_strs_bytes_try, sift_f2d_gran_cfilt_blocks_skipped, sift_f2d_gran_cfilt_framed_begin,
-    sift_f2d_gran_cfilt_framed_end,
+    SIFT_CFILT_UNSUPPORTED, maxalign64, sift_f2d_gran_cc_decode_strs_into_try, sift_f2d_gran_cc_strs_bytes_try,
+    sift_f2d_gran_cfilt_blocks_skipped, sift_f2d_gran_cfilt_framed_begin, sift_f2d_gran_cfilt_framed_end,
 };
 use crate::f2::storage::common::{corrupt_err, unsupported_err};
 use crate::f2::storage::granule::ScopeSlice;
@@ -15,8 +14,8 @@ use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_host::SiftError;
 const FRAME_HDR_BYTES: u32 = 8;
 pub type CFramePutFn = unsafe fn(out: *mut CStringInfoData, start: c_int, cnt: c_int, arg: *mut c_void);
-pub unsafe extern "C" fn sift_chunk_framed(c: *const CChunk) -> bool {
-    unsafe { c.as_ref().and_then(|cr| cr.ref_.as_ref()).is_some_and(|r| (r.enc & SIFT_ENC_FRAMED) != 0) }
+pub extern "C" fn sift_chunk_framed(c: Option<&CChunk>) -> bool {
+    c.is_some_and(super::dec::chunk_framed)
 }
 #[derive(Clone, Copy)]
 pub(crate) struct Frames<'a> {

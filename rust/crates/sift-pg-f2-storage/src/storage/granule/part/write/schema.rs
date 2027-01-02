@@ -233,10 +233,9 @@ pub fn sift_r3_part_write_rows(
     }
 }
 pub fn sift_part_compressible_bytes(input: &CRows, data_bytes: u64) -> u64 {
-    let nc = input.ncols as usize;
     let nr = input.nrows as u64;
     let mut raw = 0u64;
-    for col in unsafe { opt_slice(input.cols, nc) } {
+    for col in crate::f2::storage::granule::rows_cols(input) {
         if col.hint == SIFT_CHINT_UUID {
             raw += 16 * nr;
         }
@@ -259,33 +258,31 @@ pub fn sift_granule_xid_bounds(xmin: &[u32], gi: &mut CGranuleIn) {
     }
 }
 pub fn sift_exc_classify_col(col: &CColIn, nv: c_int, n_entries: &mut u32) -> u16 {
-    unsafe {
-        let (mut cf, mut n) = (0u16, 0u32);
-        for (r, &t) in (opt_slice(col.tag, nv.max(0) as usize)).iter().enumerate() {
-            if t == 0 {
-                continue;
-            }
-            n += 1;
-            if t == SIFT_COLTAG_WIDE_BLOB {
-                cf |= SIFT_EXC_CLS_WIDE_BLOB;
-            } else if t == SIFT_COLTAG_UNSURE {
-                cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
-            } else if t <= SIFT_COLTAG_ROOTKEY {
-                cf |= 1u16 << t;
-                if t == SIFT_COLTAG_STRING
-                    && let Some(&xl) = col_in_xplen(col, nv as usize).get(r)
-                {
-                    if xl > 0 && xl <= MAX_INDEX_TERM_BYTES {
-                        cf |= SIFT_EXC_CLS_SHORT_STR;
-                    }
-                }
-            } else {
-                cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
-            }
+    let (mut cf, mut n) = (0u16, 0u32);
+    for (r, &t) in crate::f2::storage::granule::col_tags(col, nv.max(0) as usize).iter().enumerate() {
+        if t == 0 {
+            continue;
         }
-        *n_entries = n;
-        if n > 0 { cf | SIFT_EXC_CLS_VALID } else { 0 }
+        n += 1;
+        if t == SIFT_COLTAG_WIDE_BLOB {
+            cf |= SIFT_EXC_CLS_WIDE_BLOB;
+        } else if t == SIFT_COLTAG_UNSURE {
+            cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
+        } else if t <= SIFT_COLTAG_ROOTKEY {
+            cf |= 1u16 << t;
+            if t == SIFT_COLTAG_STRING
+                && let Some(&xl) = col_in_xplen(col, nv as usize).get(r)
+            {
+                if xl > 0 && xl <= MAX_INDEX_TERM_BYTES {
+                    cf |= SIFT_EXC_CLS_SHORT_STR;
+                }
+            }
+        } else {
+            cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
+        }
     }
+    *n_entries = n;
+    if n > 0 { cf | SIFT_EXC_CLS_VALID } else { 0 }
 }
 pub fn sift_part_add_section<T>(secs: &mut [T], n: &mut c_int, section: T) {
     secs[*n as usize] = section;

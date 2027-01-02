@@ -253,17 +253,17 @@ pub fn sift_r3_granule_filter_compressed_live(
     unsafe { granule_filter_ex_impl(sift_cfstr_memo_active(), v, cp, live, out, None, None) }
 }
 pub unsafe extern "C" fn sift_cf_cc_filter_a(
-    a: *mut CArena,
-    err: *mut CArenaErr,
-    cc: *const SiftCc,
+    a: &mut CArena,
+    err: &mut CArenaErr,
+    cc: Option<&SiftCc>,
     t: *const CCfTest,
     dense: *mut u64,
-    handled: *mut bool,
+    handled: &mut bool,
 ) -> bool {
     unsafe {
         let mut tag = 0u8;
-        let ok = run_in_arena(&mut *a, &mut *err, false, || {
-            let handle = (crate::host::bindings().runtime.sift_cc_rs_handle)(cc.as_ref())
+        let ok = run_in_arena(a, err, false, || {
+            let handle = (crate::host::bindings().runtime.sift_cc_rs_handle)(cc)
                 .ok_or_else(|| crate::storage::common::corrupt_data("null cfilt chunk"))?;
             (tag, *handled) = sift_rs_cf_cc_filter_live(
                 handle,
@@ -278,10 +278,10 @@ pub unsafe extern "C" fn sift_cf_cc_filter_a(
         ok
     }
 }
-pub unsafe extern "C" fn sift_cfstr_bits_live_a(
-    a: *mut CArena,
-    err: *mut CArenaErr,
-    m: *mut CStrMemo,
+pub extern "C" fn sift_cfstr_bits_live_a(
+    a: &mut CArena,
+    err: &mut CArenaErr,
+    m: Option<&mut CStrMemo>,
     cp: *const CCfiltPred,
     c: *const CChunk,
     dense_live: *const u64,
@@ -289,22 +289,20 @@ pub unsafe extern "C" fn sift_cfstr_bits_live_a(
     dense: *mut u64,
     handled: *mut bool,
 ) -> bool {
-    unsafe {
-        run_in_arena(&mut *a, &mut *err, false, || {
-            sift_pg_base::guard::call_host(|eb| {
-                sift_r3_cfstr_bits_live_in(SiftR3CfstrBitsLiveInArgs {
-                    m: m.as_mut(),
-                    cp,
-                    c,
-                    dense_live,
-                    live_nn,
-                    dense,
-                    handled_out: handled,
-                    err: eb,
-                })
+    run_in_arena(a, err, false, || {
+        sift_pg_base::guard::call_host(|eb| {
+            sift_r3_cfstr_bits_live_in(SiftR3CfstrBitsLiveInArgs {
+                m,
+                cp,
+                c,
+                dense_live,
+                live_nn,
+                dense,
+                handled_out: handled,
+                err: eb,
             })
         })
-    }
+    })
 }
 pub unsafe extern "C" fn sift_granule_filter_compressed_live_a(
     a: *mut CArena,

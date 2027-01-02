@@ -319,8 +319,13 @@ fn validity_words(c: &CChunk, valid: &mut [u64]) {
     let nrows = c.nrows as u32;
     let nw = (nrows as usize).div_ceil(64);
     valid[..nw].fill(0);
-    unsafe {
-        sift_pg_base::guard::copy_opt(c.validity, valid.as_mut_ptr().cast::<u8>(), (nrows as usize).div_ceil(8));
+    if let sift_granule::selection::Validity::Bitmap(bm) = crate::storage::granule::dec::validity(c) {
+        let nbytes = (nrows as usize).div_ceil(8).min(bm.len());
+        for (i, chunk) in bm[..nbytes].chunks(8).enumerate() {
+            let mut b = [0u8; 8];
+            b[..chunk.len()].copy_from_slice(chunk);
+            valid[i] = u64::from_ne_bytes(b);
+        }
     }
     if (nrows & 63) != 0 {
         valid[nw - 1] &= (1u64 << (nrows & 63)) - 1;

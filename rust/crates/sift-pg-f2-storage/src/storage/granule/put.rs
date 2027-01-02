@@ -19,23 +19,21 @@ use sift_pg_base::host_result;
 const VALUE_BYTES_MAX: u64 = 32;
 const CHUNK_BYTES_MAX: u64 = (core::mem::size_of::<CChunkRef>() as u64) + 64;
 fn chunk_rows(in_: &CGranuleIn, col: &CColIn) -> Result<c_int, sift_host::SiftError> {
-    unsafe {
-        if col.group1 == 0 {
-            return Ok(in_.nrows);
-        }
-        let gidx = c_int::from(col.group1) - 1;
-        if gidx > SIFT_CHUNK_GROUP_MAX {
-            return Err(limit_err(
-                format!(
-                    "sift: column {gidx} holds the lengths of arrays whose elements are kept, past the {SIFT_CHUNK_GROUP_MAX} columns a granule can name"
-                ),
-                "Keep fewer arrays of objects in the paths of the index.",
-            ));
-        }
-        let g = &*in_.cols.add(gidx as usize);
-        let (e0, en) = (*g.eoff, *g.eoff.add(in_.nrows as usize));
-        Ok((en - e0) as i32)
+    if col.group1 == 0 {
+        return Ok(in_.nrows);
     }
+    let gidx = c_int::from(col.group1) - 1;
+    if gidx > SIFT_CHUNK_GROUP_MAX {
+        return Err(limit_err(
+            format!(
+                "sift: column {gidx} holds the lengths of arrays whose elements are kept, past the {SIFT_CHUNK_GROUP_MAX} columns a granule can name"
+            ),
+            "Keep fewer arrays of objects in the paths of the index.",
+        ));
+    }
+    let g = &crate::f2::storage::granule::granule_cols(in_)[gidx as usize];
+    let eoff = crate::f2::storage::granule::col_eoff(g, in_.nrows as usize + 1);
+    Ok((eoff[in_.nrows as usize] - eoff[0]) as i32)
 }
 fn granule_rows_check(in_: &CGranuleIn) -> Result<(), sift_host::SiftError> {
     if in_.nrows < 1 || (in_.nrows as usize) > SIFT_GRANULE_ROWS {
@@ -44,32 +42,30 @@ fn granule_rows_check(in_: &CGranuleIn) -> Result<(), sift_host::SiftError> {
     Ok(())
 }
 fn chunk_opts(in_: &CGranuleIn, c: c_int) -> CChunkOpts {
-    unsafe {
-        let mut opt = CChunkOpts {
-            tier: in_.tier,
-            alg: in_.compress_alg,
-            dict: ptr::null(),
-            fsst: ptr::null(),
-            cdict: ptr::null(),
-            framed: in_.framed,
-            framed_large: in_.framed_large,
-            _pad: [0; 6],
-        };
-        if c == SIFT_COL_TID_IDX {
-            return opt;
-        }
-        let idx = (c - 1) as usize;
-        if !in_.dicts.is_null() {
-            opt.dict = *in_.dicts.add(idx);
-        }
-        if !in_.part_fsst.is_null() {
-            opt.fsst = *in_.part_fsst.add(idx);
-        }
-        if !in_.part_cdict.is_null() {
-            opt.cdict = *in_.part_cdict.add(idx);
-        }
-        opt
+    let mut opt = CChunkOpts {
+        tier: in_.tier,
+        alg: in_.compress_alg,
+        dict: ptr::null(),
+        fsst: ptr::null(),
+        cdict: ptr::null(),
+        framed: in_.framed,
+        framed_large: in_.framed_large,
+        _pad: [0; 6],
+    };
+    if c == SIFT_COL_TID_IDX {
+        return opt;
     }
+    let idx = (c - 1) as usize;
+    if let Some(&d) = crate::f2::storage::granule::granule_dicts(in_).get(idx) {
+        opt.dict = d;
+    }
+    if let Some(&f) = crate::f2::storage::granule::granule_part_fsst(in_).get(idx) {
+        opt.fsst = f;
+    }
+    if let Some(&cd) = crate::f2::storage::granule::granule_part_cdict(in_).get(idx) {
+        opt.cdict = cd;
+    }
+    opt
 }
 fn chunk_mark_elems(ref_: &mut CChunkRef, col: &CColIn) {
     if col.group1 > 0 {

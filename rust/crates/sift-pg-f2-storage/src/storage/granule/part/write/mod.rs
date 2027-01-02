@@ -46,55 +46,53 @@ fn zone_add_float(z: &mut CZone, v: f64) {
     }
 }
 fn zone_of_values(z: &mut CZone, col: &CColIn, nv: c_int) {
-    unsafe {
-        let n = nv as usize;
-        let nulls = opt_slice(col.isnull, n);
-        z.flags = SIFT_ZONE_NONE;
-        z.nnull = 0;
-        if col.kind == SIFT_CELL_INT as i32 {
-            let ints = opt_slice(col.i, n);
-            let (mut lo, mut hi, mut any) = (i64::MAX, i64::MIN, false);
-            if nulls.is_empty() {
-                for &v in ints {
-                    lo = lo.min(v);
-                    hi = hi.max(v);
-                }
-                any = !ints.is_empty();
-            } else {
-                for (&is_null, &v) in nulls.iter().zip(ints) {
-                    if is_null {
-                        z.nnull += 1;
-                    } else {
-                        lo = lo.min(v);
-                        hi = hi.max(v);
-                        any = true;
-                    }
-                }
+    let n = nv as usize;
+    let nulls = crate::f2::storage::granule::col_isnull(col, n);
+    z.flags = SIFT_ZONE_NONE;
+    z.nnull = 0;
+    if col.kind == SIFT_CELL_INT as i32 {
+        let ints = crate::f2::storage::granule::col_ints(col, n);
+        let (mut lo, mut hi, mut any) = (i64::MAX, i64::MIN, false);
+        if nulls.is_empty() {
+            for &v in ints {
+                lo = lo.min(v);
+                hi = hi.max(v);
             }
-            if any {
-                z.set_i64(lo, hi);
-                z.flags &= !SIFT_ZONE_NONE;
-            }
-        } else if col.kind == SIFT_CELL_F8 as i32 {
-            let floats = opt_slice(col.f, n);
-            if nulls.is_empty() {
-                for &v in floats {
-                    zone_add_float(z, v);
-                }
-            } else {
-                for (&is_null, &v) in nulls.iter().zip(floats) {
-                    if is_null {
-                        z.nnull += 1;
-                    } else {
-                        zone_add_float(z, v);
-                    }
-                }
-            }
+            any = !ints.is_empty();
         } else {
-            for &is_null in nulls {
+            for (&is_null, &v) in nulls.iter().zip(ints) {
                 if is_null {
                     z.nnull += 1;
+                } else {
+                    lo = lo.min(v);
+                    hi = hi.max(v);
+                    any = true;
                 }
+            }
+        }
+        if any {
+            z.set_i64(lo, hi);
+            z.flags &= !SIFT_ZONE_NONE;
+        }
+    } else if col.kind == SIFT_CELL_F8 as i32 {
+        let floats = crate::f2::storage::granule::col_f8(col, n);
+        if nulls.is_empty() {
+            for &v in floats {
+                zone_add_float(z, v);
+            }
+        } else {
+            for (&is_null, &v) in nulls.iter().zip(floats) {
+                if is_null {
+                    z.nnull += 1;
+                } else {
+                    zone_add_float(z, v);
+                }
+            }
+        }
+    } else {
+        for &is_null in nulls {
+            if is_null {
+                z.nnull += 1;
             }
         }
     }
@@ -124,7 +122,7 @@ fn slice_len(cols: &[CColIn], c: usize, cnt: c_int) -> c_int {
     if group <= 0 {
         return cnt;
     }
-    let offsets = unsafe { opt_slice(cols[group as usize - 1].eoff, cnt as usize + 1) };
+    let offsets = crate::f2::storage::granule::col_eoff(&cols[group as usize - 1], cnt as usize + 1);
     (offsets[cnt as usize] - offsets[0]) as i32
 }
 pub(crate) fn row_elems_fit_impl(n: u64) -> Result<(), SiftError> {

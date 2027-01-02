@@ -49,34 +49,28 @@ impl Drop for LayoutValScratch {
 }
 
 fn decode_list_len_blob(c: &CChunk, nb: usize, out: &mut [i64]) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
-    unsafe {
-        let skip = 8 + maxalign(nb * 4) as u32;
-        if u64::from(skip) > u64::from(c.body_len) {
-            return Err(corrupt_err(format!(
-                "sift: the {} values of a chunk of encoding {} need {} bytes of its {}",
-                c.nnonnull, c.enc, skip, c.body_len
-            )));
-        }
-        let avail = c.body_len - skip;
-        if avail < 4 {
-            return Err(corrupt_err(format!("sift: a codec blob of 0 bytes does not fit its chunk of {avail}")));
-        }
-        let p = c.body.cast::<u8>().add(skip as usize);
-        let mut lb = [0u8; 4];
-        sift_pg_base::guard::copy_opt(p, lb.as_mut_ptr(), 4);
-        let len = u32::from_le_bytes(lb);
-        if !range_within(8, maxalign_u64(u64::from(len)), u64::from(avail)) {
-            return Err(corrupt_err(format!("sift: a codec blob of {len} bytes does not fit its chunk of {avail}")));
-        }
-        let blob = p.add(8);
-        if ((blob as usize) & 7) != 0 {
-            return Err(corrupt_err("invalid column chunk: bad header or misaligned blob"));
-        }
-        let raw = sift_pg_base::guard::opt_slice(blob, len as usize);
-        let chunk = CcChunk::open_rows(raw, false, c.nnonnull as u32, &CAbiHost)?;
-        chunk.decode(out)
+    let skip = 8 + maxalign(nb * 4) as u32;
+    let body = crate::f2::storage::granule::chunk_body_bytes(c);
+    if (skip as usize) > body.len() {
+        return Err(corrupt_err(format!(
+            "sift: the {} values of a chunk of encoding {} need {} bytes of its {}",
+            c.nnonnull, c.enc, skip, c.body_len
+        )));
     }
+    let tail = &body[skip as usize..];
+    if tail.len() < 4 {
+        return Err(corrupt_err(format!("sift: a codec blob of 0 bytes does not fit its chunk of {}", tail.len())));
+    }
+    let len = sift_abi::bytes::u32_at(tail, 0);
+    if !range_within(8, maxalign_u64(u64::from(len)), tail.len() as u64) {
+        return Err(corrupt_err(format!("sift: a codec blob of {len} bytes does not fit its chunk of {}", tail.len())));
+    }
+    let raw = &tail[8..8 + len as usize];
+    if ((raw.as_ptr() as usize) & 7) != 0 {
+        return Err(corrupt_err("invalid column chunk: bad header or misaligned blob"));
+    }
+    let chunk = CcChunk::open_rows(raw, false, c.nnonnull as u32, &CAbiHost)?;
+    chunk.decode(out)
 }
 
 pub fn array_layout_from_lengths_impl(len: &[i64], isnull: &[bool], out: &mut CArrayLayout) -> Result<(), SiftError> {
@@ -364,36 +358,31 @@ pub fn sift_granule_dict_materialize_range(
     dict_sv: &[SiftStrView],
     views: &mut [core::mem::MaybeUninit<SiftStrView>],
 ) -> u32 {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        let n = views.len() as u32;
-        if vr.vtype != (SVEC_DICT32 as i32) || vr.dict.is_null() {
-            return 0;
-        }
-        if hi > n {
-            hi = n;
-        }
-        if lo > hi {
-            lo = hi;
-        }
-        let codes = vr.data.cast::<u32>();
-        let codes = opt_slice(codes, n as usize);
-
-        let valid = if vr.all_valid { &[][..] } else { opt_slice(vr.valid, (n as usize).div_ceil(64)) };
-        for e in lo..hi {
-            let eu = e as usize;
-            if valid.is_empty() || valid[eu >> 6] & (1 << (eu & 63)) != 0 {
-                let cd = codes[eu] as usize;
-                views[eu].write(dict_sv[cd]);
-            } else {
-                views[eu].write(Default::default());
-            }
-        }
-        vr.vtype = SVEC_STRVIEW as i32;
-        vr.data = views.as_mut_ptr().cast();
-        vr.dict = ptr::null();
-        hi - lo
+    let n = views.len() as u32;
+    if vr.vtype != (SVEC_DICT32 as i32) || vr.dict.is_null() {
+        return 0;
     }
+    if hi > n {
+        hi = n;
+    }
+    if lo > hi {
+        lo = hi;
+    }
+    let codes = crate::f2::storage::granule::vec_codes(vr, n as usize);
+    let valid = if vr.all_valid { &[][..] } else { crate::f2::storage::granule::vec_valid(vr, n as usize) };
+    for e in lo..hi {
+        let eu = e as usize;
+        if valid.is_empty() || valid[eu >> 6] & (1 << (eu & 63)) != 0 {
+            let cd = codes[eu] as usize;
+            views[eu].write(dict_sv[cd]);
+        } else {
+            views[eu].write(Default::default());
+        }
+    }
+    vr.vtype = SVEC_STRVIEW as i32;
+    vr.data = views.as_mut_ptr().cast();
+    vr.dict = ptr::null();
+    hi - lo
 }
 
 /// # Safety
@@ -412,7 +401,7 @@ pub fn sift_array_layout_runs(
     let mut nruns: c_int = 0;
     let nw = (n + 63) / 64;
     let mask = mask.unwrap_or(&[]);
-    let offsets = unsafe { opt_slice(lay.offsets, lay.n_parents as usize + 1) };
+    let offsets = crate::f2::storage::granule::layout_offsets(lay);
     for w in 0..nw {
         let mut bits = if !mask.is_empty() { mask[w as usize] } else { u64::MAX };
         if w * 64 + 64 > n {

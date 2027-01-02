@@ -82,39 +82,37 @@ impl StringSlots<'_> {
 pub(crate) fn slots<T: Copy>(items: &mut [T]) -> &mut [::core::mem::MaybeUninit<T>] {
     unsafe { &mut *(::core::ptr::from_mut(items) as *mut [::core::mem::MaybeUninit<T>]) }
 }
-#[inline]
-pub(crate) fn sb_bytes(s: &crate::f2::storage::abi::granule::CStringInfoData) -> &[u8] {
-    unsafe { sift_pg_base::guard::opt_slice(s.data.cast(), s.len.max(0) as usize) }
+macro_rules! opt_slice_accessor {
+    ($($name:ident($arg:ident: &$src:ty $(, $n:ident: usize)?) -> &[$elem:ty] => ($ptr:expr, $len:expr);)*) => {
+        $(
+            #[inline]
+            pub(crate) fn $name($arg: &$src $(, $n: usize)?) -> &[$elem] {
+                unsafe { sift_pg_base::guard::opt_slice($ptr, $len) }
+            }
+        )*
+    };
 }
-#[inline]
-pub(crate) fn col_isnull(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[bool] {
-    unsafe { sift_pg_base::guard::opt_slice(col.isnull, n) }
-}
-#[inline]
-pub(crate) fn col_tags(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[u8] {
-    unsafe { sift_pg_base::guard::opt_slice(col.tag, n) }
-}
-#[inline]
-pub(crate) fn col_ints(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[i64] {
-    unsafe { sift_pg_base::guard::opt_slice(col.i, n) }
-}
-#[inline]
-pub(crate) fn col_f8(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[f64] {
-    unsafe { sift_pg_base::guard::opt_slice(col.f, n) }
-}
-#[inline]
-pub(crate) fn chunk_body_bytes(c: &crate::f2::storage::abi::granule::CChunk) -> &[u8] {
-    unsafe { sift_pg_base::guard::opt_slice(c.body.cast(), c.body_len as usize) }
-}
-#[inline]
-pub(crate) fn granule_tids(in_: &crate::f2::storage::abi::granule::CGranuleIn) -> &[u64] {
-    unsafe { sift_pg_base::guard::opt_slice(in_.tid, in_.nrows.max(0) as usize) }
-}
-#[inline]
-pub(crate) fn granule_cols(
-    in_: &crate::f2::storage::abi::granule::CGranuleIn,
-) -> &[crate::f2::storage::abi::base::CColIn] {
-    unsafe { sift_pg_base::guard::opt_slice(in_.cols, in_.ncols.max(0) as usize) }
+opt_slice_accessor! {
+    sb_bytes(s: &crate::f2::storage::abi::granule::CStringInfoData) -> &[u8] => (s.data.cast(), s.len.max(0) as usize);
+    col_isnull(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[bool] => (col.isnull, n);
+    col_tags(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[u8] => (col.tag, n);
+    col_ints(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[i64] => (col.i, n);
+    col_f8(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[f64] => (col.f, n);
+    col_slens(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[u32] => (col.slen, n);
+    col_eoff(col: &crate::f2::storage::abi::base::CColIn, n: usize) -> &[u32] => (col.eoff, n);
+    chunk_body_bytes(c: &crate::f2::storage::abi::granule::CChunk) -> &[u8] => (c.body.cast(), c.body_len as usize);
+    granule_tids(in_: &crate::f2::storage::abi::granule::CGranuleIn) -> &[u64] => (in_.tid, in_.nrows.max(0) as usize);
+    granule_cols(in_: &crate::f2::storage::abi::granule::CGranuleIn) -> &[crate::f2::storage::abi::base::CColIn] => (in_.cols, in_.ncols.max(0) as usize);
+    granule_dicts(in_: &crate::f2::storage::abi::granule::CGranuleIn) -> &[*const sift_pg_col::host::types::CDictEnc] => (in_.dicts, in_.ncols.max(0) as usize);
+    granule_part_fsst(in_: &crate::f2::storage::abi::granule::CGranuleIn) -> &[*const ::core::ffi::c_void] => (in_.part_fsst, in_.ncols.max(0) as usize);
+    granule_part_cdict(in_: &crate::f2::storage::abi::granule::CGranuleIn) -> &[*const sift_abi::handles::ZstdCDict] => (in_.part_cdict, in_.ncols.max(0) as usize);
+    rows_cols(rows: &crate::storage::l0::rowbuf::CRows) -> &[crate::f2::storage::abi::base::CColIn] => (rows.cols, rows.ncols.max(0) as usize);
+    layout_offsets(lay: &crate::f2::storage::abi::granule_gp::CArrayLayout) -> &[u32] => (lay.offsets, lay.n_parents as usize + 1);
+    vec_codes(vr: &crate::f2::storage::abi::granule_gp::CSiftVec, n: usize) -> &[u32] => (vr.data.cast(), n);
+    vec_valid(vr: &crate::f2::storage::abi::granule_gp::CSiftVec, n: usize) -> &[u64] => (vr.valid, n.div_ceil(64));
+    lazy_loaded(lg: &crate::f2::storage::granule::part::CLazyGranule) -> &[bool] => (lg.loaded, lg.nchunks as usize);
+    part_dicts_entries(pd: &crate::f2::storage::granule::part::CPartDicts) -> &[crate::f2::storage::granule::part::CDictsEntry] => (pd.dir, pd.n as usize);
+    part_dicts_slots(pd: &crate::f2::storage::granule::part::CPartDicts) -> &[crate::f2::storage::granule::part::CPartDict] => (pd.d, pd.n as usize);
 }
 #[inline]
 pub(crate) fn pbuf_free(b: &mut crate::f2::storage::abi::base::CPartBuf) {
