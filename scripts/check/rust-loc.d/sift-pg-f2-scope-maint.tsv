@@ -1,4 +1,4 @@
-144739
+144743
 +131	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +17	ScopeSectionSlcSource range-read adapter for SLC1/SLPF/SLCD
 +3	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -25,3 +25,4 @@
 +718	postgres: buf/derived: port and delete deps.c into Rust
 +9	scope: store: eliminate 115+ raw pointer offsets across 18 modules using bounds-checked slices
 +1	table: f1_store: port and delete postgres/am/table/f1_store.c
++4	buf/wal: port and delete postgres/buf/wal/redo.c into wal_pg::redo

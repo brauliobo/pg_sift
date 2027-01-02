@@ -47,7 +47,7 @@
 #define sift_proj_columns_of_store ((SiftProjColumns (*)(Relation rel, const struct SiftF2Store *store)) sift_vtbl_f2_scope_preagg[18])
 #define sift_proj_part_spec ((void (*)(const struct SiftF2Store *store, const SiftProjSpec *s, const SiftProjColumns *cols, SiftProjPartSpec *out)) sift_vtbl_f2_scope_preagg[19])
 #define sift_stats_index_advice ((void (*)(Oid rel, const char *slug, int64 units, const char *ddl)) sift_vtbl_agg_exec_host_pg[166])
-#define sift_store_granule_answered ((bool (*)(SiftStorePart *p, uint32 g)) sift_vtbl_f2_storage_host_pg[259])
+#define sift_store_granule_answered ((bool (*)(SiftStorePart *p, uint32 g)) sift_vtbl_f2_storage_host_pg[249])
 #define sift_store_ops_at ((const SiftStoreOps * (*)(int i)) sift_vtbl_runtime_csys[11])
 #define sift_store_ops_count ((int (*)(void)) sift_vtbl_runtime_csys[12])
 #define sift_vexpr_filter ((uint16 (*)(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, uint64 *active, uint16 n)) sift_vtbl_agg_exec_host_pg[205])

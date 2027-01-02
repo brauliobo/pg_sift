@@ -422,7 +422,7 @@ pub(crate) fn orphan_hints() -> Result<Option<&'static OrphanHints>, SiftError> 
 pub(crate) fn orphan_hints_life() -> Result<u32, SiftError> {
     Ok(orphan_hints()?.map_or(0, OrphanHints::shm_life))
 }
-pub extern "C" fn sift_rs_orphan_hints_failed() -> bool {
+pub fn sift_rs_orphan_hints_failed() -> bool {
     HINTS_PTR.load(Ordering::Relaxed).is_null() && HINTS_TRIED.load(Ordering::Relaxed)
 }
 sift_pg_base::pg_backend_local! {
@@ -430,10 +430,10 @@ sift_pg_base::pg_backend_local! {
         const { Cell::new((PgHash::null(), core::ptr::null_mut())) };
     static SWEPT_TICK: Cell<u64> = const { Cell::new(0) };
 }
-pub extern "C" fn sift_rs_swept_clean_oldest() -> u64 {
+pub fn sift_rs_swept_clean_oldest() -> u64 {
     if SWEPT_CLEAN.get().0.initialized() { SWEPT_TICK.get() } else { u64::MAX }
 }
-pub extern "C" fn sift_rs_swept_clean_evict() -> bool {
+pub fn sift_rs_swept_clean_evict() -> bool {
     let (table, cx) = SWEPT_CLEAN.replace((PgHash::null(), core::ptr::null_mut()));
     if !table.initialized() {
         return false;

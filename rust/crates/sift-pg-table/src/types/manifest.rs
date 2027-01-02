@@ -352,8 +352,15 @@ impl From<&crate::types::CSiftPartTailView> for sift_f2_manifest::part_tail::Par
         }
     }
 }
-unsafe extern "C" {
-    pub fn sift_manifest_publish_unlock(publish: crate::types::CSiftManifestPublish);
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_manifest_publish_unlock(publish: crate::types::CSiftManifestPublish) {
+    if !publish.lock.is_null() {
+        unsafe {
+            let hold = (&raw const sift_pg_sys::pg::InterruptHoldoffCount).cast_mut();
+            hold.write(hold.read().max(publish.holdoff));
+            sift_pg_sys::pg::LWLockRelease(publish.lock.cast());
+        }
+    }
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

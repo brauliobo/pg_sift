@@ -1,5 +1,3 @@
-#[cfg(feature = "testing")]
-use crate::manifest::CSiftPartTailView;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -73,9 +71,9 @@ unsafe extern "C" {
     pub static mut sift_test_manifest_dir_visits: u64;
     #[cfg(feature = "testing")]
     pub static mut sift_test_manifest_partlist_reads: u64;
-    #[cfg(feature = "testing")]
-    pub fn sift_f2_note_plan_tail_hydration(tv: *const CSiftPartTailView);
 }
 pub use crate::manifest::mf::state::*;
+#[cfg(feature = "testing")]
+pub(crate) use crate::wal_pg::redo::sift_f2_note_plan_tail_hydration;
 
 pub(crate) use crate::manifest::core_f2::sift_col_meta_set_inline as sift_mf_pg_col_meta_set_inline;

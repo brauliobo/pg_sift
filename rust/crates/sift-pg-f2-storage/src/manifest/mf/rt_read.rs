@@ -256,7 +256,7 @@ pub(crate) fn read_range_guarded(
     let refs = if want_scopes { read_scopes_inner(rel, &meta)? } else { Vec::new() };
     Ok((out, meta, refs))
 }
-pub extern "C" fn sift_rs_manifest_read_range_impl(
+pub fn sift_rs_manifest_read_range_impl(
     rel: &sift_abi::HostRel,
     lo: Option<&BoundBytes>,
     hi: Option<&BoundBytes>,

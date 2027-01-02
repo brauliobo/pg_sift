@@ -149,7 +149,7 @@ extern SiftStatus sift_test_shard_wait(Relation rel, uint64 part_id, uint32 shar
 extern SiftStatus sift_test_hot_exit(uint64 part_id, SiftErrBuf *err);
 #endif
 extern SiftStatus sift_l0_log_append(Relation rel, Buffer buf, void *rec, uint32 rec_len, bool is_new, char *batch, uint32 batch_len, SiftErrBuf *err);
-#define sift_rs_l0_apply_page ((void (*)(char *page, const void *rec, const char *batch)) sift_vtbl_f2_storage_host_pg[231])
+#define sift_rs_l0_apply_page ((void (*)(char *page, const void *rec, const char *batch)) sift_vtbl_f2_storage_host_pg[227])
 #define sift_f2_scope_fuse_par_leader ((void (*)(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa, const SiftF2BuildRange *ranges, const SiftF2BuildRangeOut *range_out, int nranges, bool concurrent)) sift_vtbl_f2_scope_host_pg[23])
 #define sift_f2_scope_fuse_par_cleanup ((void (*)(void *fuse_shm, dsa_area *dsa)) sift_vtbl_f2_scope_host_pg[22])
 extern SiftStatus sift_hot_chain_ends_try(Page page, OffsetNumber root, HeapTupleHeader *first, HeapTupleHeader *last, SiftErrBuf *err);

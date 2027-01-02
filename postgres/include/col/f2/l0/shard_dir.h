@@ -193,8 +193,8 @@ struct SiftPartStreamWriter
 	int			ended_cap;
 };
 #define SKIP_TAB_N				16384
-#define sift_stream_skip_add ((void (*)(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt)) sift_vtbl_f2_storage_host_pg[262])
-#define sift_stream_skip_finish ((bool (*)(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[263])
+#define sift_stream_skip_add ((void (*)(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt)) sift_vtbl_f2_storage_host_pg[252])
+#define sift_stream_skip_finish ((bool (*)(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[253])
 #include "access/transam.h"
 #include "storage/bufpage.h"
 #define SIFT_L0_SHARD_ABS_MAX		SIFT_L0_GC_MAX_SHARDS

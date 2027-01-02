@@ -267,7 +267,7 @@ pub(crate) fn sift_f2_pg_register_alloc_cbs(
     subxact_cb: unsafe extern "C" fn(bool, u32, u32),
     exit_cb: unsafe extern "C" fn(bool),
 ) {
-    unsafe { sift_cf2_rt_register_alloc_cbs(xact_cb, subxact_cb, exit_cb) };
+    sift_cf2_rt_register_alloc_cbs(xact_cb, subxact_cb, exit_cb);
 }
 #[inline]
 pub(crate) fn sift_f2_pg_in_xact() -> bool {

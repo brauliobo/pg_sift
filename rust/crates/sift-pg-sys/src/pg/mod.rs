@@ -31,6 +31,7 @@ mod fmgr;
 mod node;
 mod page;
 mod plan;
+mod rmgr;
 mod rt;
 mod scope;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
@@ -112,6 +113,7 @@ pub use fmgr::*;
 pub use node::*;
 pub use page::*;
 pub use plan::*;
+pub use rmgr::*;
 pub use rt::*;
 pub use scope::*;
 pub use table::*;

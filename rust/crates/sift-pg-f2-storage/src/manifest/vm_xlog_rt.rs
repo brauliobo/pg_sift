@@ -343,7 +343,7 @@ fn redo_vm_clear(record: WalRecord<'_>) -> Result<(), SiftError> {
     page.finish();
     Ok(())
 }
-pub extern "C" fn sift_rs_cf2_vm_redo(r: &mut sift_pg_sys::pg::XLogReaderState) {
+pub fn sift_rs_cf2_vm_redo(r: &mut sift_pg_sys::pg::XLogReaderState) {
     // SAFETY: PostgreSQL passes the reader at the record to replay.
     let record = unsafe { WalRecord::new(ptr::from_mut(r).cast()) };
     pg_call_res(None, || match record.op() {
@@ -382,10 +382,7 @@ fn describe_record(record: WalRecord<'_>) -> String {
         }),
     }
 }
-pub extern "C" fn sift_rs_cf2_vm_desc(
-    out_buf: &mut sift_pg_sys::pg::StringInfoData,
-    r: &mut sift_pg_sys::pg::XLogReaderState,
-) {
+pub fn sift_rs_cf2_vm_desc(out_buf: &mut sift_pg_sys::pg::StringInfoData, r: &mut sift_pg_sys::pg::XLogReaderState) {
     // SAFETY: PostgreSQL passes the text to add to and the reader at the record to describe.
     let (mut text, record) =
         unsafe { (WalText::new(ptr::from_mut(out_buf).cast()), WalRecord::new(ptr::from_mut(r).cast())) };
@@ -393,7 +390,7 @@ pub extern "C" fn sift_rs_cf2_vm_desc(
 }
 /* ---- SIFT_TESTING SQL dispatch ---- */
 #[cfg(feature = "testing")]
-pub extern "C" fn sift_rs_cf2_test_sql(
+pub fn sift_rs_cf2_test_sql(
     which: u32,
     relid: u32,
     arg1: i64,

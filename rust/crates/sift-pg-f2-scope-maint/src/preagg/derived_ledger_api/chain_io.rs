@@ -91,8 +91,12 @@ sift_pg_base::from_zeros!(CXlogBuf);
 const _: () = assert!(size_of::<CXlogBuf>() == 80);
 use crate::scope::store::plan_synopsis::CScopePlanSynopsis;
 use sift_pg_base::pg::externs::{sift_format_version, sift_format_write_ceiling};
+unsafe fn sift_manifest_publish_lock(index: *mut sift_abi::HostRel, mode: c_int) -> CManifestPublish {
+    unsafe {
+        sift_pg_f2_storage::wal_pg::redo::sift_manifest_publish_lock(&*index, sift_pg_sys::pg::LWLockMode(mode as u32))
+    }
+}
 unsafe extern "C" {
-    fn sift_manifest_publish_lock(index: *mut sift_abi::HostRel, mode: c_int) -> CManifestPublish;
     #[cfg(feature = "testing")]
     static mut sift_test_full_ledger_walks: u64;
 }

@@ -93,7 +93,7 @@ pub fn read_parts_vec(
     }
     Ok((!res.exhausted).then_some(parts))
 }
-pub extern "C" fn sift_rs_manifest_read_parts_impl(
+pub fn sift_rs_manifest_read_parts_impl(
     rel: &sift_abi::HostRel,
     entry: &SiftPartitionEntry,
     nparts: &mut c_int,
@@ -287,7 +287,7 @@ pub(crate) unsafe extern "C" fn gen_chunk_cb(arg: *mut core::ffi::c_void, want: 
 pub fn new_gen_inner(rel: &sift_abi::HostRel, n: u32) -> Result<u64, SiftError> {
     sift_mf_pg_lease_take_gen_try(rel, n)
 }
-pub extern "C" fn sift_rs_manifest_new_gen_impl(rel: &sift_abi::HostRel, n: u32) -> u64 {
+pub fn sift_rs_manifest_new_gen_impl(rel: &sift_abi::HostRel, n: u32) -> u64 {
     pg_call_res(Some(rel), || new_gen_inner(rel, n))
 }
 /* ---- Streaming SourceCursor (`source.h`) ---- */

@@ -120,12 +120,42 @@ unsafe extern "C" {
     pub fn sift_par_host_pfree(p: *mut u8);
     pub fn sift_pg_tbl_rel_name(rel: *mut HostRel) -> *const c_char;
     pub fn sift_library_build() -> *const c_char;
-    pub fn sift_cf2_rt_spin_init(lock: *mut slock_t);
-    pub fn sift_cf2_rt_spin_acquire(lock: *mut u8);
-    pub fn sift_cf2_rt_spin_release(lock: *mut u8);
-    pub fn sift_crc32c(data: *const u8, len: usize) -> u32;
     pub fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool;
     pub fn sift_f2_invalidator_register(cb: unsafe extern "C" fn(u32));
+}
+
+#[inline]
+pub unsafe fn sift_cf2_rt_spin_init(lock: *mut slock_t) {
+    // SAFETY: `lock` points to a valid `slock_t` (1-byte spinlock on x86_64/aarch64).
+    unsafe { (*lock.cast::<core::sync::atomic::AtomicU8>()).store(0, core::sync::atomic::Ordering::Release) };
+}
+#[inline]
+pub unsafe fn sift_cf2_rt_spin_acquire(lock: *mut u8) {
+    // SAFETY: `lock` points to an initialized `slock_t`.
+    let atom = unsafe { &*lock.cast::<core::sync::atomic::AtomicU8>() };
+    while atom.swap(1, core::sync::atomic::Ordering::Acquire) != 0 {
+        while atom.load(core::sync::atomic::Ordering::Relaxed) != 0 {
+            core::hint::spin_loop();
+        }
+    }
+}
+#[inline]
+pub unsafe fn sift_cf2_rt_spin_release(lock: *mut u8) {
+    // SAFETY: `lock` is held by this backend.
+    unsafe { (*lock.cast::<core::sync::atomic::AtomicU8>()).store(0, core::sync::atomic::Ordering::Release) };
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_crc32c(data: *const u8, len: usize) -> u32 {
+    // SAFETY: caller provides `len` readable bytes at `data` (or null with len == 0).
+    sift_f2_wire::page::crc32c(unsafe { crate::guard::opt_slice(data, len) })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_fsm_scanned_here(rel: *mut HostRel) -> bool {
+    // SAFETY: `rel` is an open PostgreSQL `Relation`.
+    unsafe { (*rel.cast::<sift_pg_sys::pg::RelationData>()).rd_refcnt > 1 }
+}
+
+unsafe extern "C" {
     pub fn sift_f2_rel_hash(rel: *mut HostRel) -> u32;
     pub fn sift_f2agg_mcxt_create(
         parent: *mut HostMemCtx,
@@ -135,7 +165,6 @@ unsafe extern "C" {
     pub fn sift_f2e_pg_collation_ascii_lower(collid: u32, err: *mut SiftErrBuf) -> bool;
     pub fn sift_f2e_pg_collation_deterministic(collid: u32, err: *mut SiftErrBuf) -> bool;
     pub fn sift_f2e_pg_varlena_bytes(p: *const c_char, len_out: *mut u32) -> *const c_char;
-    pub fn sift_fsm_scanned_here(rel: *mut HostRel) -> bool;
     #[link_name = "sift_pg_try_call"]
     pub fn sift_host_try_thunk(
         thunk: crate::callback::HostCallback,

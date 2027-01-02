@@ -25,9 +25,7 @@ const SIFT_ROWLOCK_STAGED_INSERT: u16 = 1 << 6;
 const VM_SET_XL_INFO: u8 = 0x10;
 const SIFT_PAR_PART_REF_SIZE: usize = 456;
 
-unsafe extern "C" {
-    fn sift_vm_redo_test(r: &mut pg_sys::XLogReaderState);
-}
+use sift_pg_f2_storage::wal_pg::redo::sift_vm_redo_test;
 
 fn rel_must_exist(relid: u32) -> Result<u32, PgError> {
     // SAFETY: `sift_crt_pg_must_exist` checks `SearchSysCacheExists1(RELOID, relid)` and raises if missing.

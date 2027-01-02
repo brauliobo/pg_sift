@@ -328,7 +328,7 @@ pub fn sift_runtime_capabilities(call: SqlCall<'_>) -> Result<Row, PgError> {
     check_row(&call, &[BOOLOID; 6])?;
     let pre = sift_maint_launcher_preloaded();
     // SAFETY: it reads the resource managers that are registered.
-    let (vm, tbl) = (unsafe { sift_vm_rmgr_active() }, sift_tbl_rmgr_active());
+    let (vm, tbl) = (sift_vm_rmgr_active(), sift_tbl_rmgr_active());
     let values = [
         usize::from(pre),
         usize::from(vm && tbl),

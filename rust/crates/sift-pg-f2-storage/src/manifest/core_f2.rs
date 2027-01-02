@@ -34,40 +34,16 @@ sift_pg_base::pg_leaf!(PeekEnvironment, sift_peek_pg_environment, read() -> (), 
 sift_pg_base::pg_leaf!(PeekRuntime, sift_peek_pg_runtime, read() -> (), in n0: u32, in i0: i64, in p0: *mut sift_abi::handles::SiftLruHold);
 sift_pg_base::pg_leaf!(PeekReport, sift_peek_pg_report, read() -> (), in n0: u32, in p0: *mut core::ffi::c_char, in p1: *mut core::ffi::c_char, in p2: *mut core::ffi::c_char);
 sift_pg_base::pg_leaf!(PeekPhaseLog, sift_peek_pg_phase_log, read() -> (), in b0: bool);
+#[cfg(feature = "testing")]
+pub(crate) use crate::wal_pg::redo::sift_cf2_rt_proc_info;
+pub(crate) use crate::wal_pg::redo::{
+    sift_blk_share_now, sift_cf2_rt_blk_holdoff, sift_cf2_rt_register_alloc_cbs, sift_cf2_rt_swept_cache_register,
+    sift_cf2_rt_wide_lru_op, sift_cf2_rt_xlog_crit,
+};
+pub use crate::wal_pg::redo::{sift_f2_maintenance_busy, sift_vm_rmgr_active};
 pub use sift_pg_sys::pg::{FreeAccessStrategy, smgr_bulk_finish};
 pub use sift_pg_sys::pg::{NBuffers, max_standby_streaming_delay};
 unsafe extern "C" {
-    /* `core_f2_pg_rt.c` runtime leaves */
-    pub fn sift_cf2_rt_swept_cache_register();
-    pub fn sift_cf2_rt_register_alloc_cbs(
-        xact_cb: unsafe extern "C" fn(c_int),
-        subxact_cb: unsafe extern "C" fn(bool, u32, u32),
-        exit_cb: unsafe extern "C" fn(bool),
-    );
-    pub fn sift_cf2_rt_blk_holdoff(buf: i32) -> u32;
-    pub fn sift_cf2_rt_wide_lru_op(
-        op: u32,
-        key: *const u8,
-        entry: *mut c_void,
-        bytes_io: *mut u32,
-        data_io: *mut *mut c_void,
-    ) -> *mut c_void;
-    pub fn sift_cf2_rt_proc_info(max_slots: *mut c_int, my_slot: *mut c_int);
-    pub fn sift_cf2_rt_xlog_crit(
-        op: u32,
-        rel: *mut HostRel,
-        buf: i32,
-        d0: *const c_void,
-        l0: u32,
-        d1: *const c_void,
-        l1: u32,
-        rmid: u8,
-        info: u8,
-        flags: u32,
-    );
-    pub fn sift_blk_share_now(buf: i32) -> bool;
-    pub fn sift_f2_maintenance_busy(rel: *mut HostRel) -> bool;
-    pub fn sift_vm_rmgr_active() -> bool;
     /* Direct non-throwing PostgreSQL server symbols & globals */
     pub fn CheckRelationLockedByMe(rel: *mut HostRel, lockmode: c_int, orstronger: bool) -> bool;
     pub fn GenericXLogAbort(state: *mut c_void);

@@ -72,16 +72,11 @@ sift_ap_planner_settings
 sift_ap_scan_settings
 sift_ap_store_settings
 sift_apc_bsort_tuple_free
-sift_blk_share_now
 sift_bm25_maint_init
 sift_cb_raise_ed
 sift_cd_pg_locate_gate
 sift_cd_pg_moved_gate
 sift_cd_pg_xid_status
-sift_cf2_rt_register_alloc_cbs
-sift_cf2_rt_swept_cache_register
-sift_cf2_rt_wide_lru_op
-sift_cf2_rt_xlog_crit
 sift_cfstr_memo_open
 sift_cm_alloc_aligned
 sift_cm_alter_base
@@ -248,7 +243,6 @@ sift_col_init
 sift_col_options
 sift_col_test_inval
 sift_cpg_xid_state
-sift_crc32c
 sift_crt_pg_backoff
 sift_crt_pg_cache_check
 sift_crt_pg_ctype_c
@@ -333,10 +327,6 @@ sift_jrnl_explicit
 sift_jrnl_memo_valid
 sift_jrnl_shm
 sift_maint_par_commit_lock
-sift_manifest_new_gen
-sift_manifest_publish_lock
-sift_manifest_read_parts
-sift_manifest_read_range
 sift_page_edit_begin
 sift_page_edit_end
 sift_page_edit_extra
@@ -434,7 +424,6 @@ sift_vector_arithmetic
 sift_vector_cast
 sift_vector_run
 sift_vis_nblocks
-sift_vm_xlog_init
 st_proj_options
 table_open
 tuplesort_begin_heap

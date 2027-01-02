@@ -31,7 +31,7 @@ pub struct CSiftBlockCacheKey {
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
-struct WideBlkKey {
+pub(crate) struct WideBlkKey {
     locator: CRelFileLocator,
     header_blk: u32,
     part_id: u32,

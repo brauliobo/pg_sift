@@ -92,12 +92,12 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(crate) pod_cast<A, B>(v: A) -> B => { const { assert!(size_of::<A>() == size_of::<B>()) }; let md = core::mem::ManuallyDrop::new(v); { ptr::read(ptr::from_ref(&*md).cast::<B>()) } };
 }
 pub use crate::pg::server::{MemoryContextAlloc, MemoryContextAllocZero, bms_add_member};
-unsafe extern "C" {
-    pub fn sift_manifest_read_parts(
-        a0: *mut sift_abi::HostRel,
-        a1: *const sift_abi::handles::SiftPartitionEntry,
-        a2: *mut core::ffi::c_int,
-    ) -> *mut core::ffi::c_void;
+pub unsafe extern "C" fn sift_manifest_read_parts(
+    a0: *mut sift_abi::HostRel,
+    a1: *const sift_abi::handles::SiftPartitionEntry,
+    a2: *mut core::ffi::c_int,
+) -> *mut core::ffi::c_void {
+    unsafe { sift_pg_f2_storage::wal_pg::redo::sift_manifest_read_parts(&*a0, &*a1.cast(), &mut *a2) }.cast()
 }
 pub unsafe fn sift_col_delta_part_map_free(source: *mut sift_abi::handles::SiftColDeltaPartMap) {
     unsafe {
