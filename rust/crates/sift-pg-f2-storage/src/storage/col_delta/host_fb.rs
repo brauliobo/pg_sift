@@ -203,7 +203,7 @@ struct RestoreGuard {
 impl Drop for RestoreGuard {
     fn drop(&mut self) {
         if !self.rc.is_null() {
-            let _ = unsafe { sift_pg_base::host_result!(sift_cd_pg_restore_close_try(self.rc)) };
+            sift_pg_base::kept::keep_err(unsafe { sift_pg_base::host_result!(sift_cd_pg_restore_close_try(self.rc)) });
             self.rc = ptr::null_mut();
         }
     }

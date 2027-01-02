@@ -223,7 +223,7 @@ struct ActiveSnapGuard(bool);
 impl Drop for ActiveSnapGuard {
     fn drop(&mut self) {
         if self.0 {
-            let _ = unsafe { pg::run(|eb| pg::raw::pop_active_snapshot(eb)) };
+            sift_pg_base::kept::keep_err(unsafe { pg::run(|eb| pg::raw::pop_active_snapshot(eb)) });
         }
     }
 }

@@ -83,7 +83,7 @@ impl core::ops::Deref for SingleSlot {
 }
 impl Drop for SingleSlot {
     fn drop(&mut self) {
-        let _ = crate::f2::pg::drop_slot(self.as_ptr());
+        sift_pg_base::kept::keep_err(crate::f2::pg::drop_slot(self.as_ptr()));
     }
 }
 pub fn make_single_slot(rel: &HostRel, f2: bool) -> Result<SingleSlot, SiftError> {

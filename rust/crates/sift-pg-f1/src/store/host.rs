@@ -347,7 +347,7 @@ impl PendingUpdate {
 impl Drop for PendingUpdate {
     fn drop(&mut self) {
         if self.active {
-            let _ = try_xlog_abort(&mut self.wal);
+            sift_pg_base::kept::keep_err(try_xlog_abort(&mut self.wal));
         }
     }
 }

@@ -113,7 +113,7 @@ impl Drop for VacuumHeld {
 fn warn(result: Result<(), PgError>) {
     if let Err(error) = result {
         let error = SiftError::from(error);
-        log(pg::WARNING, &format!("sift table vacuum: cleanup failed: {error}")).unwrap_or_default();
+        sift_pg_base::kept::keep_err(log(pg::WARNING, &format!("sift table vacuum: cleanup failed: {error}")));
     }
 }
 

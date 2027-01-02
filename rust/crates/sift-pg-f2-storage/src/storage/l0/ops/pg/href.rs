@@ -90,7 +90,7 @@ struct HeapRowProjector<'a> {
 impl Drop for HeapRowProjector<'_> {
     fn drop(&mut self) {
         // SAFETY: the cursor is open until here.
-        let _ = call_host(|err| unsafe { sift_href_close(self.cur, err) });
+        sift_pg_base::kept::keep_err(call_host(|err| unsafe { sift_href_close(self.cur, err) }));
     }
 }
 

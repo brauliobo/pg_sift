@@ -355,8 +355,9 @@ pub extern "C" fn sift_tbl_f1_paths_check(rel: &HostRel, attno: i16, spec: Optio
             let extra = spec.map(|s| cstr_str(s.as_ptr()));
             let paths = declared_paths_rs(rel, attno, extra)?;
             let r = layout_build_rs(rel, &*cx, paths.as_deref()).map(|_| ());
-            let _ = mcxt_delete(cx);
-            r
+            let del = mcxt_delete(cx);
+            r?;
+            del
         });
     }
 }
@@ -421,8 +422,9 @@ pub extern "C" fn sift_table_paths_check_rs(fcinfo: &sift_abi::HostCallInfo) {
                         crate::table::f2::pg::paths_check(r, spec_p.cast_mut(), attno)?;
                         Ok(())
                     })();
-                    let _ = mcxt_delete(cx);
+                    let del = mcxt_delete(cx);
                     r2?;
+                    del?;
                 }
                 crate::table::f2::pg::invalidate_relation(r)?;
                 Ok(())

@@ -355,10 +355,12 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             let key: u64 = 1;
             let (err_returned, err_raised) = unsafe {
                 let err_returned = crate::root::cache::lru::enter(&raw mut lru, (&raw const key).cast()).is_err();
-                let err_raised = sift_pg_base::pg::pg_try_call(|| {
-                    crate::root::cache::lru::sift_cache_lru_enter(&raw mut lru, (&raw const key).cast())
-                })
-                .is_err();
+                let err_raised = matches!(
+                    sift_pg_base::pg::pg_try_call(|| {
+                        crate::root::cache::lru::sift_cache_lru_enter(&raw mut lru, (&raw const key).cast())
+                    }),
+                    Err(_)
+                );
                 sift_pg_sys::pg::MemoryContextDelete(cx.cast());
                 (err_returned, err_raised)
             };

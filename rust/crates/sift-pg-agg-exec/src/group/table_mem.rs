@@ -33,7 +33,9 @@ impl TableMem {
         // SAFETY: the constructors were promised live memory.
         match { self.arena.as_mut() } {
             Some(arena) => arena.alloc(bytes, align, zero),
-            None => { allocate(self.cx, bytes, align, zero) }.unwrap_or(ptr::null_mut()).cast(),
+            None => sift_pg_base::kept::ok_or_keep_non_oom(allocate(self.cx, bytes, align, zero))
+                .unwrap_or(ptr::null_mut())
+                .cast(),
         }
     };
     }
@@ -74,7 +76,9 @@ impl<T: Copy + FromZeros> TableBuf<T> {
         // SAFETY: the old memory belongs to this value and holds `len` values.
         {
             let ptr = if self.mem.arena.is_null() && !self.ptr.is_null() {
-                resize(self.ptr.cast(), bytes).unwrap_or(ptr::null_mut()).cast::<T>()
+                sift_pg_base::kept::ok_or_keep_non_oom(resize(self.ptr.cast(), bytes))
+                    .unwrap_or(ptr::null_mut())
+                    .cast::<T>()
             } else {
                 let new = self.mem.alloc(bytes, align_of::<T>(), false).cast::<T>();
                 if !new.is_null() {

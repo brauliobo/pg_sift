@@ -76,11 +76,13 @@ pub unsafe extern "C" fn sift_kll_quantiles(s: *const SiftKll, ps: *const f64, n
         if kll_encode_slice((*s).levels(), &mut buf) as usize != wlen {
             return false;
         }
-        let Ok(kll) = Kll::decode(&buf) else {
-            return false;
+        let kll = match Kll::decode(&buf) {
+            Ok(kll) => kll,
+            Err(_) => return false,
         };
-        let Ok(res) = kll.quantiles(ps_slice) else {
-            return false;
+        let res = match kll.quantiles(ps_slice) {
+            Ok(res) => res,
+            Err(_) => return false,
         };
         if np > 0 {
             sift_pg_base::guard::opt_slice_mut(out, np as usize).copy_from_slice(&res);

@@ -119,7 +119,7 @@ impl HeapRowSlot {
 }
 impl Drop for HeapRowSlot {
     fn drop(&mut self) {
-        let _ = run_root_page(pg_leaf!(RootPage; i32s_0: 7, p0: self.0.as_ptr(), b1: true));
+        sift_pg_base::kept::keep_err(run_root_page(pg_leaf!(RootPage; i32s_0: 7, p0: self.0.as_ptr(), b1: true)));
     }
 }
 /// Reads rows of a table by their address. Dropping it ends the reads.
@@ -146,7 +146,7 @@ impl<'a> RowReader<'a> {
 }
 impl Drop for RowReader<'_> {
     fn drop(&mut self) {
-        let _ = run_root_page(pg_leaf!(RootPage; i32s_0: 7, p0: self.fetch.as_ptr(), b0: true));
+        sift_pg_base::kept::keep_err(run_root_page(pg_leaf!(RootPage; i32s_0: 7, p0: self.fetch.as_ptr(), b0: true)));
     }
 }
 #[repr(C)]

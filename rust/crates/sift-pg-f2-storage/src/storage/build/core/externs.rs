@@ -63,18 +63,26 @@ pub fn sift_r3_bs_part_zones_time_bounds(
 
 pub fn sift_r3_bs_release_one_part_quiet(rel: &sift_abi::HostRel, part_id: u64, hdr_blk: u32, part_gen: u64) {
     unsafe {
-        let Ok(mut part) = crate::f2::storage::part::base::sift_r3_part_open(&*rel, hdr_blk, part_gen, part_id as u32)
-        else {
-            return;
+        let mut part = match crate::f2::storage::part::base::sift_r3_part_open(&*rel, hdr_blk, part_gen, part_id as u32)
+        {
+            Ok(part) => part,
+            Err(error) => {
+                sift_pg_base::kept::keep(error);
+                return;
+            }
         };
-        let Ok(open) = sift_pg_col::host::types::OpenPart::borrow(ptr::from_mut(&mut *part))
+        let open = match sift_pg_col::host::types::OpenPart::borrow(ptr::from_mut(&mut *part))
             .map(crate::storage::abi::PartViewRef::from)
-        else {
-            return;
+        {
+            Ok(open) => open,
+            Err(error) => {
+                sift_pg_base::kept::keep(error);
+                return;
+            }
         };
         let blocks = open.blocks();
         if !blocks.is_empty() {
-            let _ = crate::f2::storage::abi::base::sift_f2d_fsm_release_try(&*rel, &blocks);
+            sift_pg_base::kept::keep_err(crate::f2::storage::abi::base::sift_f2d_fsm_release_try(&*rel, &blocks));
         }
     }
 }

@@ -54,7 +54,7 @@ impl OwnedTuplesort {
 }
 impl Drop for OwnedTuplesort {
     fn drop(&mut self) {
-        let _ = sift_pg_base::pg::tuplesort_end(self.0);
+        sift_pg_base::kept::keep_err(sift_pg_base::pg::tuplesort_end(self.0));
     }
 }
 /// Owned PG-allocated record buffer freed on drop.

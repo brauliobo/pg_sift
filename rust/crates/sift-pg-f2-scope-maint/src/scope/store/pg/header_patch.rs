@@ -102,7 +102,9 @@ impl Drop for PagePatch<'_> {
         if !self.finished {
             let (log, holdoff) = (self.log.as_mut_ptr().cast(), u64::from(self.holdoff));
             // SAFETY: the record has started, or it is all zeros and holds nothing.
-            let _ = call_host(|err| unsafe { storage::sift_f2s_pg_xlog_catch_release(log, holdoff, err) });
+            sift_pg_base::kept::keep_err(call_host(|err| unsafe {
+                storage::sift_f2s_pg_xlog_catch_release(log, holdoff, err)
+            }));
         }
     }
 }

@@ -72,7 +72,7 @@ struct AskedSlot(NonNull<HostSlot>);
 impl Drop for AskedSlot {
     fn drop(&mut self) {
         // SAFETY: this owner is unique. An error while a slot is dropped leaves it to its context.
-        let _ = drop_tuple_slot(unsafe { self.0.as_ref() });
+        sift_pg_base::kept::keep_err(drop_tuple_slot(unsafe { self.0.as_ref() }));
     }
 }
 

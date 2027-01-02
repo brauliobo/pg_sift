@@ -139,14 +139,14 @@ impl Drop for PendRollbackGuard<'_> {
     fn drop(&mut self) {
         if self.active {
             sift_r3_pend_release_until_quiet(self.rel, self.part_id, self.pend_head, self.pend_base);
-            let _ = sift_r3_del_pend_release_trimmed_try(
+            sift_pg_base::kept::keep_err(sift_r3_del_pend_release_trimmed_try(
                 self.rel,
                 self.part_id,
                 self.key_lo,
                 self.settled,
                 &self.settled_pages,
                 true,
-            );
+            ));
         }
     }
 }

@@ -70,7 +70,7 @@ impl<T: crate::host::Record + sift_pg_base::zero::FromZeros> RemapPages<T> {
     }
     fn close(&mut self) {
         if self.file >= 0 {
-            let _ = unsafe { sift_pg_base::host_result!(sift_cd_pg_tmp_close(&mut self.file)) };
+            sift_pg_base::kept::keep_err(unsafe { sift_pg_base::host_result!(sift_cd_pg_tmp_close(&mut self.file)) });
             self.file = -1;
         }
         self.page = None;

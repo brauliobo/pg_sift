@@ -237,7 +237,7 @@ impl Drop for MergeHost {
         // SAFETY: the sort and its slots belong to this merge alone, and their memory is still there.
         unsafe {
             if let Some(st) = core::ptr::NonNull::new(sort.state.cast()) {
-                let _ = sift_pg_base::pg::tuplesort_end(st);
+                sift_pg_base::kept::keep_err(sift_pg_base::pg::tuplesort_end(st));
             }
             for slot in [sort.put, sort.get] {
                 scan::ExecDropSingleTupleTableSlot::new(slot.cast()).query();

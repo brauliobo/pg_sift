@@ -42,7 +42,7 @@ pub extern "C" fn sift_rs_f2_sl_release(s: Option<&mut sift_abi::HostSlot>) {
         }
         ss.owner
     };
-    let _ = pg_drop_owned_slot(owner.cast());
+    sift_pg_base::kept::keep_err(pg_drop_owned_slot(owner.cast()));
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_f2_sl_clear(s: Option<&mut sift_abi::HostSlot>) {

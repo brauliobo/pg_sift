@@ -62,7 +62,7 @@ impl Drop for HeldMap<'_> {
     fn drop(&mut self) {
         if let Some(map) = self.0.0 {
             // SAFETY: this value holds the map. An error here comes after the one that ends the read.
-            let _ = unsafe { pg_try_copy(|| crate::host::sift_keymap_release(map.as_ptr())) };
+            sift_pg_base::kept::keep_err(unsafe { pg_try_copy(|| crate::host::sift_keymap_release(map.as_ptr())) });
         }
     }
 }
@@ -258,7 +258,7 @@ impl<'a> PairScan<'a, 1> {
 impl<const K: usize> Drop for PairScan<'_, K> {
     fn drop(&mut self) {
         // SAFETY: `open` has filled the scan. An error here comes after the one that ends the read.
-        let _ = sift_rs_ixscan_end(&mut self.scan);
+        sift_pg_base::kept::keep_err(sift_rs_ixscan_end(&mut self.scan));
     }
 }
 

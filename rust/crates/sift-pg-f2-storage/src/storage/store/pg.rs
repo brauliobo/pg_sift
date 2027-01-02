@@ -253,7 +253,7 @@ impl FreshSnapshot {
 impl Drop for FreshSnapshot {
     fn drop(&mut self) {
         let snap = self.0;
-        let _ = unsafe { pg_try(move || super::op_dispatch::UnregisterSnapshot(snap.as_ptr())) };
+        sift_pg_base::kept::keep_err(unsafe { pg_try(move || super::op_dispatch::UnregisterSnapshot(snap.as_ptr())) });
     }
 }
 pub(crate) fn pg_fresh_snap() -> Result<Option<FreshSnapshot>, SiftError> {

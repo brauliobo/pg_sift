@@ -167,7 +167,7 @@ impl Build<'_> {
     /// Lets go of what the build shares with others.
     pub fn close(&mut self, unwind: bool) {
         // The parts are committed or given back, so what the summaries still have to say does not matter.
-        let _ = self.fuse_end(unwind);
+        sift_pg_base::kept::keep_err(self.fuse_end(unwind));
         if let Some(stage) = self.stage.take() {
             stage.close();
             sift_r3_st_stats_set_cur(None);

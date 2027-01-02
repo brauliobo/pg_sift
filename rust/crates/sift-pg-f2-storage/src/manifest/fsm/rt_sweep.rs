@@ -65,13 +65,18 @@ fn note_aborted(relations: Vec<RelLocator>) {
     if relations.is_empty() {
         return;
     }
-    let deleted = xact::files_to_delete(false).unwrap_or_else(|e| {
-        log(1, format!("sift: a sweep is asked for files that may be deleted: {e}"));
-        Vec::new()
-    });
+    let deleted = match xact::files_to_delete(false) {
+        Ok(deleted) => deleted,
+        Err(e) => {
+            log(1, format!("sift: a sweep is asked for files that may be deleted: {e}"));
+            Vec::new()
+        }
+    };
     let deleted: Vec<_> = deleted.iter().map(locator_of).collect();
-    if let Ok(Some(hints)) = orphan_hints() {
-        deleted.iter().for_each(|&at| hints.clear(at, hints.read(at)));
+    match orphan_hints() {
+        Ok(Some(hints)) => deleted.iter().for_each(|&at| hints.clear(at, hints.read(at))),
+        Ok(None) => {}
+        Err(e) => sift_pg_base::kept::keep(e),
     }
     note_orphans_at(relations.into_iter().filter(|at| !deleted.contains(at)));
 }

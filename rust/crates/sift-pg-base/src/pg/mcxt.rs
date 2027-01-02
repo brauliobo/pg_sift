@@ -17,8 +17,8 @@ crate::pg_plain_fns! {
     pub mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize => if cx.is_null() { 0 } else { MemoryContextMemAllocated(cx, recurse) };
     pub host_mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> => if cx.is_null() { Ok(()) } else { Ok(guard(|| MemoryContextReset(cx))?) };
     pub host_mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> => if cx.is_null() { Ok(()) } else { Ok(guard(|| MemoryContextDelete(cx))?) };
-    pub pg_mcxt_reset(cx: *mut HostMemCtx) -> () => { let _ = host_mcxt_reset(cx); };
-    pub pg_mcxt_delete(cx: *mut HostMemCtx) -> () => { let _ = host_mcxt_delete(cx); };
+    pub pg_mcxt_reset(cx: *mut HostMemCtx) -> () => { crate::kept::keep_err(host_mcxt_reset(cx)); };
+    pub pg_mcxt_delete(cx: *mut HostMemCtx) -> () => { crate::kept::keep_err(host_mcxt_delete(cx)); };
     /// A small context below `parent`, or below the current one when `parent` is null.
     pub mcxt_create_small(parent: *mut HostMemCtx, name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> => Ok(PgMemCtx::small(McxtRef::from_raw(parent), name)?.into_raw());
 }

@@ -84,7 +84,7 @@ impl Deref for TestRel {
 }
 impl Drop for TestRel {
     fn drop(&mut self) {
-        let _ = pg_leaf!(TestRelation; n0: 1, p0: self.rel.as_ptr(), i0: self.mode).try_call();
+        sift_pg_base::kept::keep_err(pg_leaf!(TestRelation; n0: 1, p0: self.rel.as_ptr(), i0: self.mode).try_call());
     }
 }
 impl TestRel {

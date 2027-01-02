@@ -124,7 +124,7 @@ pub fn sift_rs_preagg_v2_add_selected(
             impl Drop for HoistedBorrowGuard {
                 fn drop(&mut self) {
                     if self.active {
-                        let _ = unsafe {
+                        sift_pg_base::kept::keep_err(unsafe {
                             pg_try_call(|| {
                                 (crate::host::bindings().preagg.sift_preagg_v2_cube_granule)(
                                     ptr::null(),
@@ -142,7 +142,7 @@ pub fn sift_rs_preagg_v2_add_selected(
                                     ptr::null_mut(),
                                 )
                             })
-                        };
+                        });
                     }
                 }
             }

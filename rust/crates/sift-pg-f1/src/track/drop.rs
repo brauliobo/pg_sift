@@ -151,7 +151,7 @@ pub fn sift_rs_col_track_init() -> Result<(), SiftError> {
 struct WorkerLeaveGuard;
 impl Drop for WorkerLeaveGuard {
     fn drop(&mut self) {
-        let _ = drop_worker_leave();
+        sift_pg_base::kept::keep_err(drop_worker_leave());
     }
 }
 pub fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> {

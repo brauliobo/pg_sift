@@ -38,6 +38,30 @@ pub fn keep(error: SiftError) {
     });
 }
 
+/// Keeps the error of a cleanup or destructor whose signature cannot return a `Result`.
+#[inline]
+pub fn keep_err<T, E: Into<SiftError>>(res: Result<T, E>) {
+    if let Err(error) = res {
+        keep(error.into());
+    }
+}
+
+/// Converts an allocation `Result` to `Option`, returning `None` on OOM so the caller can
+/// spill or fall back while keeping any non-OOM PostgreSQL error (such as cancellation).
+#[inline]
+pub fn ok_or_keep_non_oom<T, E: Into<SiftError>>(res: Result<T, E>) -> Option<T> {
+    match res {
+        Ok(value) => Some(value),
+        Err(error) => {
+            let err = error.into();
+            if err.status() != SiftStatus::ErrOom {
+                keep(err);
+            }
+            None
+        }
+    }
+}
+
 /// Keeps the panic that this thread just caught.
 #[cold]
 #[inline(never)]

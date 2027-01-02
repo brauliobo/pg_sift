@@ -135,11 +135,11 @@ pub(super) fn open_old_index(heap: &HostRel, index: &HostRel, info: &PgIndexInfo
 }
 impl Drop for ColOld {
     fn drop(&mut self) {
-        let _ = unsafe {
+        sift_pg_base::kept::keep_err(unsafe {
             sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_col::am::index_api::sift_col_rel_file_view_close(self.view.as_ref())
             })
-        };
+        });
     }
 }
 pub(super) fn colb_old_build(

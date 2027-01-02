@@ -90,7 +90,7 @@ impl Drop for InspectedIndex {
     fn drop(&mut self) {
         unsafe {
             if self.repair {
-                let _ = host_result!(sift_cpg_maint_unlock(&*self.index.as_ptr()));
+                sift_pg_base::kept::keep_err(host_result!(sift_cpg_maint_unlock(&*self.index.as_ptr())));
             }
             index_close(self.index.as_ptr(), if self.repair { ROW_EXCLUSIVE_LOCK } else { ACCESS_SHARE_LOCK });
         }

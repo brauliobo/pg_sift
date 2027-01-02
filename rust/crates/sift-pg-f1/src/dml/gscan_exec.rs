@@ -531,7 +531,7 @@ impl Drop for ScanPin {
         gs.refs -= 1;
         if gs.refs == 0 && gs.ended && !gs.cached {
             // SAFETY: this was the last slot and the owner has already ended the scan.
-            let _ = unsafe { mcxt_delete(gs.cxt.as_ptr()) };
+            sift_pg_base::kept::keep_err(unsafe { mcxt_delete(gs.cxt.as_ptr()) });
         }
     }
 }

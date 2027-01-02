@@ -183,9 +183,9 @@ pub struct CacheChunk<'a> {
 }
 impl<'a> CacheChunk<'a> {
     fn new(parent: McxtRef<'a>, name: &'static CStr, size: usize, zero: bool) -> Option<Self> {
-        let context = PgMemCtx::small(parent, name).ok()?;
+        let context = sift_pg_base::kept::ok_or_keep_non_oom(PgMemCtx::small(parent, name))?;
         // The new context owns this allocation until publication.
-        let data = pg_alloc_in(context.mcxt().as_ptr(), size, zero).ok()?.cast();
+        let data = sift_pg_base::kept::ok_or_keep_non_oom(pg_alloc_in(context.mcxt().as_ptr(), size, zero))?.cast();
         Some(Self { size, context, data: ptr::NonNull::new(data)? })
     }
 

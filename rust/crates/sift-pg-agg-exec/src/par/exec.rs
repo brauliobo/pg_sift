@@ -194,8 +194,8 @@ extern "C" fn guarded_abort_cb() {
         while let Some(r) = stack.pop() {
             if let Some(r) = unsafe { r.as_mut() } {
                 r.header().abort();
-                let _ = par_leave_inner(r);
-                let _ = release_slot_inner(r);
+                sift_pg_base::kept::keep_err(par_leave_inner(r));
+                sift_pg_base::kept::keep_err(release_slot_inner(r));
             }
         }
     });

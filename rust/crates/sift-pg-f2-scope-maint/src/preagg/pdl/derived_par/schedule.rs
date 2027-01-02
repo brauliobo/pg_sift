@@ -147,7 +147,7 @@ pub(crate) fn sift_derived_schedule(
             }
             let _ = sift_pdl_pg_struct_read_end(read_buf.as_mut_ptr().cast());
             scratch_mcxt.take();
-            let _ = mcxt_delete(scratch);
+            sift_pg_base::kept::keep_err(mcxt_delete(scratch));
             body_res?;
             Ok(scheduled)
         })

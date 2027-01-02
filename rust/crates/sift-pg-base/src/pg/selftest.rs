@@ -198,7 +198,10 @@ fn restores_backend_state(fail: impl Fn() -> i64) -> bool {
 
 /// Errors and panics in turn: each leaves the guards around it usable.
 fn mixed_failures(calls: Calls) -> Result<i64, PgError> {
-    let panic_in_guard = || std::panic::catch_unwind(|| guard(|| panics(7))).is_err();
+    let panic_in_guard = || {
+        let caught = std::panic::catch_unwind(|| guard(|| panics(7)));
+        caught.is_err()
+    };
     let mut worked = 0;
     for _ in 0..calls.arg {
         let error = calls.raise().is_err();
@@ -209,7 +212,7 @@ fn mixed_failures(calls: Calls) -> Result<i64, PgError> {
             inner_panic = panic_in_guard();
             calls.invoke(calls.raiser)
         });
-        worked += i64::from(error && panic && error_after_panic && inner_panic && outer.is_err());
+        worked += i64::from(error && panic && error_after_panic && inner_panic && matches!(outer, Err(_)));
     }
     guard(|| worked)
 }

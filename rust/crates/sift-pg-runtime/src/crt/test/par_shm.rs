@@ -117,7 +117,7 @@ struct MorselArena {
 impl Drop for MorselArena {
     fn drop(&mut self) {
         if let Some(pcxt) = self.pcxt {
-            let _ = pg_leaf!(TestParallel; n0: 5, p0: pcxt.as_ptr()).try_call();
+            sift_pg_base::kept::keep_err(pg_leaf!(TestParallel; n0: 5, p0: pcxt.as_ptr()).try_call());
         }
     }
 }

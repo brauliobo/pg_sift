@@ -86,7 +86,7 @@ impl Drop for CowOverlayState {
             if !self.edits.is_null() {
                 let edits = self.edits;
                 self.edits = ptr::null_mut();
-                let _ = sift_rs_f2a_spm_free(edits);
+                sift_pg_base::kept::keep_err(sift_rs_f2a_spm_free(edits));
             }
         }
     }

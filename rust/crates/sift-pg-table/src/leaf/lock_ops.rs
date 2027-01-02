@@ -32,7 +32,7 @@ impl LockSpillFile {
     }
 
     pub fn close(self) {
-        let _ = crate::f2::pg::spill_close(self.0.as_ptr());
+        sift_pg_base::kept::keep_err(crate::f2::pg::spill_close(self.0.as_ptr()));
     }
 }
 

@@ -344,7 +344,7 @@ impl PairMemory {
 impl Drop for PairMemory {
     fn drop(&mut self) {
         // SAFETY: the tracker is this value's. One that did not start has nothing to end.
-        let _ = unsafe { super::pg::pg_try_copy(|| crate::host::sift_mem_end(self.0.get())) };
+        sift_pg_base::kept::keep_err(unsafe { super::pg::pg_try_copy(|| crate::host::sift_mem_end(self.0.get())) });
     }
 }
 /// The memory that spools take their rows from.

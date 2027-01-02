@@ -89,7 +89,7 @@ impl Drop for PartSink<'_, '_> {
         if let Some(mut writer) = self.writer.take() {
             sift_r3_part_stream_abort(&mut writer);
             // The error that ended the merge is the one to report.
-            let _ = sift_r3_part_stream_free(writer);
+            sift_pg_base::kept::keep_err(sift_r3_part_stream_free(writer));
         }
         if let Some(desc) = &self.unrecorded {
             part_stream_release_parts_impl(

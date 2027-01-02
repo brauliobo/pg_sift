@@ -63,8 +63,10 @@ impl GpuShared {
     }
 }
 extern "C" fn at_exit(_code: c_int, _arg: usize) {
-    if let Ok(Some(shared)) = gpu_shared(false) {
-        shared.leave();
+    match gpu_shared(false) {
+        Ok(Some(shared)) => shared.leave(),
+        Ok(None) => {}
+        Err(error) => sift_pg_base::kept::keep(error),
     }
     device::close();
 }
