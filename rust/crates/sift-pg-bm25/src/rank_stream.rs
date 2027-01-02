@@ -327,202 +327,202 @@ fn stream_union_gid(st: &mut UnitStream, terms: &[RkTerm<'_>], nleaves: c_int, t
     }
 }
 pub(crate) fn rank_seed_units_rs(r: &mut Ranker<'_>) -> Vec<CUnit> {
-    unsafe {
-        let p = &mut *r.plan;
-        let (nl, ns) = (p.nleaves as usize, p.segments.len());
-        let mut top: Vec<usize> = Vec::with_capacity(3);
-        while top.len() < 3 {
-            let mut best: Option<usize> = None;
-            let mut bestv = -1.0f32;
-            for i in 0..nl {
-                if !(*p.leaves.add(i)).scoring || top.contains(&i) {
-                    continue;
-                }
-                let mut v = -1.0f32;
-                for s in 0..ns {
-                    if r.seg[s].root.get().is_some() && r.seg[s].lmax[i] > v {
-                        v = r.seg[s].lmax[i];
-                    }
-                }
-                if v > bestv {
-                    bestv = v;
-                    best = Some(i);
+    // SAFETY: `r.plan` outlives `r`.
+    let p = unsafe { &mut *r.plan };
+    let (nl, ns) = (p.nleaves as usize, p.segments.len());
+    let mut top: Vec<usize> = Vec::with_capacity(3);
+    while top.len() < 3 {
+        let mut best: Option<usize> = None;
+        let mut bestv = -1.0f32;
+        for i in 0..nl {
+            if !unsafe { (*p.leaves.add(i)).scoring } || top.contains(&i) {
+                continue;
+            }
+            let mut v = -1.0f32;
+            for s in 0..ns {
+                if r.seg[s].root.get().is_some() && r.seg[s].lmax[i] > v {
+                    v = r.seg[s].lmax[i];
                 }
             }
-            match best {
-                Some(b) => top.push(b),
-                None => break,
+            if v > bestv {
+                bestv = v;
+                best = Some(i);
             }
         }
-        let mut ent: Vec<(f32, u32, u32)> = Vec::with_capacity(RANK_SEED);
-        let push_seed = |ent: &mut Vec<(f32, u32, u32)>, e: (f32, u32, u32)| {
-            if ent.len() < RANK_SEED {
-                ent.push(e);
-            } else if let Some((wi, _)) = ent.iter().enumerate().min_by(|a, b| a.1.0.total_cmp(&b.1.0))
-                && e.0 > ent[wi].0
-            {
-                ent[wi] = e;
+        match best {
+            Some(b) => top.push(b),
+            None => break,
+        }
+    }
+    let mut ent: Vec<(f32, u32, u32)> = Vec::with_capacity(RANK_SEED);
+    let push_seed = |ent: &mut Vec<(f32, u32, u32)>, e: (f32, u32, u32)| {
+        if ent.len() < RANK_SEED {
+            ent.push(e);
+        } else if let Some((wi, _)) = ent.iter().enumerate().min_by(|a, b| a.1.0.total_cmp(&b.1.0))
+            && e.0 > ent[wi].0
+        {
+            ent[wi] = e;
+        }
+    };
+    let mut wseed: Vec<(f32, usize, u32, usize)> = Vec::new();
+    for s in 0..ns {
+        if r.seg[s].root.get().is_none() {
+            continue;
+        }
+        if r.seg[s].inverted {
+            let h = p.segments.get(s).header();
+            if r.seg[s].stream.is_none() {
+                r.seg[s].stream = Some(make_stream(p, &r.seg[s], r.mode));
             }
-        };
-        let mut wseed: Vec<(f32, usize, u32, usize)> = Vec::new();
-        for s in 0..ns {
-            if r.seg[s].root.get().is_none() {
+            let dead = r.seg[s].stream.as_ref().is_some_and(|st| st.dead);
+            let (flt, br) = unsafe { (p.filter.as_ref(), p.bridge.as_ref()) };
+            let ncand = cand_sb_count_rs(flt, br, h.sb_lo, h.sb_hi);
+            if ncand == 0 || dead {
                 continue;
             }
-            if r.seg[s].inverted {
-                let h = p.segments.get(s).header();
-                if r.seg[s].stream.is_none() {
-                    r.seg[s].stream = Some(make_stream(p, &r.seg[s], r.mode));
+            let stride = ncand / (SEED_CONJ_SAMPLES as u64) + 1;
+            let mut ci = cand_iter_init_rs(flt, br, h.sb_lo, h.sb_hi);
+            let mut idx = 0u64;
+            loop {
+                let gid = cand_iter_next_rs(&mut ci, p);
+                if gid == u32::MAX {
+                    break;
                 }
-                let dead = r.seg[s].stream.as_ref().is_some_and(|st| st.dead);
-                let ncand = cand_sb_count_rs(p.filter.as_ref(), p.bridge.as_ref(), h.sb_lo, h.sb_hi);
-                if ncand == 0 || dead {
+                let take = idx.is_multiple_of(stride);
+                idx += 1;
+                if !take {
                     continue;
                 }
-                let stride = ncand / (SEED_CONJ_SAMPLES as u64) + 1;
-                let mut ci = cand_iter_init_rs(p.filter.as_ref(), p.bridge.as_ref(), h.sb_lo, h.sb_hi);
-                let mut idx = 0u64;
-                loop {
-                    let gid = cand_iter_next_rs(&mut ci, p);
-                    if gid == u32::MAX {
-                        break;
-                    }
-                    let take = idx.is_multiple_of(stride);
-                    idx += 1;
-                    if !take {
-                        continue;
-                    }
-                    if let Some(u) = unit_at(p, &r.seg[s], gid, &mut r.ubp) {
-                        push_seed(&mut ent, (u.maxub, s as u32, gid));
-                    }
+                if let Some(u) = unit_at(p, &r.seg[s], gid, &mut r.ubp) {
+                    push_seed(&mut ent, (u.maxub, s as u32, gid));
                 }
-                continue;
             }
-            if r.mode == SIFT_RM_CONJUNCTIVE && !r.windowed {
-                if r.seg[s].stream.is_none() {
-                    r.seg[s].stream = Some(make_stream(p, &r.seg[s], r.mode));
-                }
-                let has_req = r.seg[s].stream.as_ref().is_some_and(|st| !st.req.is_empty());
-                if has_req {
-                    let mut st = r.seg[s].stream.take().unwrap_or_else(|| make_stream(p, &r.seg[s], r.mode));
-                    if !st.dead {
-                        let terms = &r.seg[s].term;
-                        for c in &mut st.cur {
-                            lbcur_settle(c, terms, 0);
+            continue;
+        }
+        if r.mode == SIFT_RM_CONJUNCTIVE && !r.windowed {
+            if r.seg[s].stream.is_none() {
+                r.seg[s].stream = Some(make_stream(p, &r.seg[s], r.mode));
+            }
+            let has_req = r.seg[s].stream.as_ref().is_some_and(|st| !st.req.is_empty());
+            if has_req {
+                let mut st = r.seg[s].stream.take().unwrap_or_else(|| make_stream(p, &r.seg[s], r.mode));
+                if !st.dead {
+                    let terms = &r.seg[s].term;
+                    for c in &mut st.cur {
+                        lbcur_settle(c, terms, 0);
+                    }
+                    let mut lo = u32::MAX;
+                    let mut hi = 0u32;
+                    let mut valid = true;
+                    for (k, &rk) in st.req.iter().enumerate() {
+                        let c = &st.cur[rk];
+                        if c.cur_gid == u32::MAX {
+                            valid = false;
+                            break;
                         }
-                        let mut lo = u32::MAX;
-                        let mut hi = 0u32;
-                        let mut valid = true;
-                        for (k, &rk) in st.req.iter().enumerate() {
-                            let c = &st.cur[rk];
-                            if c.cur_gid == u32::MAX {
-                                valid = false;
+                        lo = if lo == u32::MAX { c.cur_gid } else { lo.max(c.cur_gid) };
+                        let mut chi = 0u32;
+                        for j in 0..c.nterms {
+                            let t = &terms[c.first_term + j];
+                            if t.ngb > 0 {
+                                chi = chi.max(rank_group_bound(t, t.ngb - 1).gid);
+                            }
+                        }
+                        hi = if k == 0 { chi } else { hi.min(chi) };
+                    }
+                    if valid && lo <= hi {
+                        let stride = (hi - lo) / (SEED_CONJ_SAMPLES as u32) + 1;
+                        let hlb = r.seg[s].has_live_bounds;
+                        r.ubp.resize(nl, None);
+                        for _ in 0..SEED_CONJ_SAMPLES {
+                            let gid = stream_aligned_gid(&mut st, terms, p.nleaves, f32::NEG_INFINITY);
+                            if gid == u32::MAX {
                                 break;
                             }
-                            lo = if lo == u32::MAX { c.cur_gid } else { lo.max(c.cur_gid) };
-                            let mut chi = 0u32;
-                            for j in 0..c.nterms {
-                                let t = &terms[c.first_term + j];
-                                if t.ngb > 0 {
-                                    chi = chi.max(rank_group_bound(t, t.ngb - 1).gid);
+                            r.ubp.fill(None);
+                            for c in &mut st.cur {
+                                lbcur_advance_to(c, terms, gid);
+                                if c.cur_gid == gid {
+                                    r.ubp[c.leaf] = Some(lbcur_ub(p.segments.get_mut(s), hlb, c, terms, gid));
                                 }
                             }
-                            hi = if k == 0 { chi } else { hi.min(chi) };
+                            if let Some(u) = unit_make_rs(p, s, gid, &r.ubp) {
+                                push_seed(&mut ent, (u.maxub, s as u32, gid));
+                            }
+                            if gid > u32::MAX - stride {
+                                break;
+                            }
+                            let rk0 = st.req[0];
+                            lbcur_advance_to(&mut st.cur[rk0], terms, gid + stride);
                         }
-                        if valid && lo <= hi {
-                            let stride = (hi - lo) / (SEED_CONJ_SAMPLES as u32) + 1;
-                            let hlb = r.seg[s].has_live_bounds;
-                            r.ubp.resize(nl, None);
-                            for _ in 0..SEED_CONJ_SAMPLES {
-                                let gid = stream_aligned_gid(&mut st, terms, p.nleaves, f32::NEG_INFINITY);
-                                if gid == u32::MAX {
-                                    break;
+                    }
+                }
+                r.seg[s].stream = Some(st);
+                continue;
+            }
+        }
+        let seg = p.segments.get_mut(s);
+        let hlb = r.seg[s].has_live_bounds;
+        for &leaf in &top {
+            let nt = unsafe { *(*p.leaves.add(leaf)).nterms.add(s) } as usize;
+            let first = r.seg[s].first[leaf];
+            for j in 0..nt {
+                let ti = first + j;
+                let t = &r.seg[s].term[ti];
+                let Some(groups) = &t.gb else {
+                    let nwin = crate::posting_api::sift_post_window_count(t.pc.read());
+                    for wi in 0..nwin {
+                        let wm = crate::posting_api::sift_post_window_max_bound(t.pc.read(), wi);
+                        if wm <= 0 {
+                            continue;
+                        }
+                        let ub = t.ubw * (wm as f32);
+                        if wseed.len() < RANK_STREAM_SEED_WINS {
+                            wseed.push((ub, s, wi, ti));
+                        } else {
+                            let mut w = 0usize;
+                            for q in 1..RANK_STREAM_SEED_WINS {
+                                if wseed[q].0 < wseed[w].0
+                                    || (wseed[q].0 == wseed[w].0
+                                        && (wseed[q].1 > wseed[w].1
+                                            || (wseed[q].1 == wseed[w].1 && wseed[q].2 > wseed[w].2)))
+                                {
+                                    w = q;
                                 }
-                                r.ubp.fill(None);
-                                for c in &mut st.cur {
-                                    lbcur_advance_to(c, terms, gid);
-                                    if c.cur_gid == gid {
-                                        r.ubp[c.leaf] = Some(lbcur_ub(p.segments.get_mut(s), hlb, c, terms, gid));
-                                    }
-                                }
-                                if let Some(u) = unit_make_rs(p, s, gid, &r.ubp) {
-                                    push_seed(&mut ent, (u.maxub, s as u32, gid));
-                                }
-                                if gid > u32::MAX - stride {
-                                    break;
-                                }
-                                let rk0 = st.req[0];
-                                lbcur_advance_to(&mut st.cur[rk0], terms, gid + stride);
+                            }
+                            if ub > wseed[w].0 {
+                                wseed[w] = (ub, s, wi, ti);
                             }
                         }
                     }
-                    r.seg[s].stream = Some(st);
                     continue;
-                }
-            }
-            let seg = p.segments.get_mut(s);
-            let hlb = r.seg[s].has_live_bounds;
-            for &leaf in &top {
-                let nt = *(*p.leaves.add(leaf)).nterms.add(s) as usize;
-                let first = r.seg[s].first[leaf];
-                for j in 0..nt {
-                    let ti = first + j;
-                    let t = &r.seg[s].term[ti];
-                    let Some(groups) = &t.gb else {
-                        let nwin = crate::posting_api::sift_post_window_count(t.pc.read());
-                        for wi in 0..nwin {
-                            let wm = crate::posting_api::sift_post_window_max_bound(t.pc.read(), wi);
-                            if wm <= 0 {
-                                continue;
-                            }
-                            let ub = t.ubw * (wm as f32);
-                            if wseed.len() < RANK_STREAM_SEED_WINS {
-                                wseed.push((ub, s, wi, ti));
-                            } else {
-                                let mut w = 0usize;
-                                for q in 1..RANK_STREAM_SEED_WINS {
-                                    if wseed[q].0 < wseed[w].0
-                                        || (wseed[q].0 == wseed[w].0
-                                            && (wseed[q].1 > wseed[w].1
-                                                || (wseed[q].1 == wseed[w].1 && wseed[q].2 > wseed[w].2)))
-                                    {
-                                        w = q;
-                                    }
-                                }
-                                if ub > wseed[w].0 {
-                                    wseed[w] = (ub, s, wi, ti);
-                                }
-                            }
-                        }
-                        continue;
-                    };
-                    for gb in groups.iter() {
-                        push_seed(&mut ent, gb_seed_entry(seg, hlb, t, s, gb.bound, gb.gid, &gb.blk_bound));
-                    }
+                };
+                for gb in groups.iter() {
+                    push_seed(&mut ent, gb_seed_entry(seg, hlb, t, s, gb.bound, gb.gid, &gb.blk_bound));
                 }
             }
         }
-        for (_ub, s, wi, ti) in wseed {
-            let seg = p.segments.get_mut(s);
-            let hlb = r.seg[s].has_live_bounds;
-            let t = &r.seg[s].term[ti];
-            let lo = wi * SIFT_POST_WINDOW as u32;
-            let hi = (lo + SIFT_POST_WINDOW as u32).min(t.ngb as u32);
-            for g in lo..hi {
-                let b = rank_group_bound(t, g as i32);
-                push_seed(&mut ent, gb_seed_entry(seg, hlb, t, s, b.bound, b.gid, &b.blk_bound));
-            }
-        }
-        sift_host::sort::sort_by_key(&mut ent[..], |&(_, s, gid)| (s, gid));
-        ent.dedup_by_key(|&mut (_, s, gid)| (s, gid));
-        let mut out = Vec::with_capacity(ent.len());
-        for (_, s, gid) in ent {
-            if let Some(u) = unit_at(p, &r.seg[s as usize], gid, &mut r.ubp) {
-                out.push(u);
-            }
-        }
-        out
     }
+    for (_ub, s, wi, ti) in wseed {
+        let seg = p.segments.get_mut(s);
+        let hlb = r.seg[s].has_live_bounds;
+        let t = &r.seg[s].term[ti];
+        let lo = wi * SIFT_POST_WINDOW as u32;
+        let hi = (lo + SIFT_POST_WINDOW as u32).min(t.ngb as u32);
+        for g in lo..hi {
+            let b = rank_group_bound(t, g as i32);
+            push_seed(&mut ent, gb_seed_entry(seg, hlb, t, s, b.bound, b.gid, &b.blk_bound));
+        }
+    }
+    sift_host::sort::sort_by_key(&mut ent[..], |&(_, s, gid)| (s, gid));
+    ent.dedup_by_key(|&mut (_, s, gid)| (s, gid));
+    let mut out = Vec::with_capacity(ent.len());
+    for (_, s, gid) in ent {
+        if let Some(u) = unit_at(p, &r.seg[s as usize], gid, &mut r.ubp) {
+            out.push(u);
+        }
+    }
+    out
 }
 pub(crate) fn unit_stream_open_range_rs(r: &mut Ranker<'_>, s: usize, sb_lo: u32, sb_hi: u32, seed: &[CUnit]) -> bool {
     if r.seg[s].root.get().is_none() {
