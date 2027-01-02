@@ -32,6 +32,7 @@ use sift_f2_agg::preagg_pred::{zone_all_float, zone_all_int};
 use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 pub(super) use sift_pg_base::abi::consts::{BTEQUAL_STRAT, COL_STRAT_NE};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
@@ -178,8 +179,8 @@ pub fn compile_qual_inner(
             q.kind = if nv.subkind == 1 { PQ_OR } else { PQ_AND };
             q.nkids = n;
             q.kids = pg_alloc_cur((n as usize) * size_of::<CSiftPreaggQual>(), true)?.cast();
-            for (i, arg) in args_iter.enumerate() {
-                if !compile_qual_inner(arg.cast::<sift_abi::PgNode>().as_ref(), &mut *q.kids.add(i), nleaves)? {
+            for (kid, arg) in opt_slice_mut(q.kids, n as usize).iter_mut().zip(args_iter) {
+                if !compile_qual_inner(arg.cast::<sift_abi::PgNode>().as_ref(), kid, nleaves)? {
                     return Ok(false);
                 }
             }
@@ -286,14 +287,13 @@ pub(crate) fn sift_agg_preagg_qual_col(
         if attno < 0 {
             return Ok(-1);
         }
-        let pbr = pb;
-        let col = *pbr.first.add(attno as usize);
+        let col = opt_slice(pb.first, attno as usize + 1)[attno as usize];
         Ok(if col >= 0 && col < ncols { col } else { -1 })
     }
 }
 impl CPartBind {
     pub(crate) fn qualifiers(&self) -> &[CSiftPreaggQual] {
-        unsafe { sift_pg_base::guard::opt_slice(self.quals, self.nquals.max(0) as usize) }
+        unsafe { opt_slice(self.quals, self.nquals.max(0) as usize) }
     }
 
     pub(crate) fn all_qual_leaves(
@@ -308,7 +308,7 @@ impl CPartBind {
                 let ok = if q.kind == PQ_PRED {
                     check(q)?
                 } else {
-                    walk(unsafe { sift_pg_base::guard::opt_slice(q.kids, q.nkids.max(0) as usize) }, check)?
+                    walk(unsafe { opt_slice(q.kids, q.nkids.max(0) as usize) }, check)?
                 };
                 if !ok {
                     return Ok(false);
@@ -326,13 +326,15 @@ pub(crate) fn sift_agg_preagg_bind_preds(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let mut score = 0;
+        let pred_dim_sl = opt_slice_mut(pb.pred_dim, o.preds().len());
         for (k, p) in o.preds().iter().enumerate() {
             let dim = pred_dim(o, cd, PredView::new(p), p.col);
-            *pb.pred_dim.add(k) = dim;
+            pred_dim_sl[k] = dim;
             if dim < 0 {
                 score += 1000;
             }
         }
+        let qual_dim_sl = opt_slice_mut(pb.qual_dim, PREAGG_QUAL_MAX_LEAVES as usize);
         let bound = pb.all_qual_leaves(&mut |q| {
             let col = sift_agg_preagg_qual_col(pb, o, q)?;
             if col < 0 {
@@ -354,7 +356,7 @@ pub(crate) fn sift_agg_preagg_bind_preds(
                 return Ok(false);
             }
             let dim = pred_dim(o, cd, PredView::new(&q.pred), col);
-            *pb.qual_dim.add(q.leaf_id as usize) = dim;
+            qual_dim_sl[q.leaf_id as usize] = dim;
             Ok(dim >= 0)
         })?;
         Ok(if bound { score } else { -1 })
@@ -369,27 +371,25 @@ pub(super) fn zone_all(d: &SiftColDef, p: PredView<'_>, zr: &SiftZone, exception
             if zr.nnull != 0 {
                 return false;
             }
-            for j in 0..(p.nvals.max(0) as usize) {
-                let v = &*p.vals.add(j);
-                if v.isnull || v.overflow {
-                    return false;
-                }
+            let pvals = opt_slice(p.vals, p.nvals.max(0) as usize);
+            if pvals.iter().any(|v| v.isnull || v.overflow) {
+                return false;
             }
             if d.store == SIFT_COLS_F4 || d.store == SIFT_COLS_F8 {
-                return p.nvals == 1
+                return pvals.len() == 1
                     && zone_all_float(
                         p.op,
-                        (*p.vals).v.f,
+                        pvals[0].v.f,
                         f64::from_bits(zr.min_bits),
                         f64::from_bits(zr.max_bits),
                         zr.flags,
                         zr.nnull,
                     );
             }
-            if d.store != SIFT_COLS_INT || p.nvals <= 0 {
+            if d.store != SIFT_COLS_INT || pvals.is_empty() {
                 return false;
             }
-            let n = p.nvals as usize;
+            let n = pvals.len();
             let mut stack = [0i64; 32];
             let mut heap = Vec::new();
             let vals = if n <= stack.len() {
@@ -398,8 +398,8 @@ pub(super) fn zone_all(d: &SiftColDef, p: PredView<'_>, zr: &SiftZone, exception
                 heap.resize(n, 0);
                 &mut heap[..n]
             };
-            for (j, slot) in vals.iter_mut().enumerate() {
-                *slot = (*p.vals.add(j)).v.i;
+            for (slot, v) in vals.iter_mut().zip(pvals) {
+                *slot = v.v.i;
             }
             zone_all_int(p.op, vals, zr.min_bits as i64, zr.max_bits as i64, zr.flags, zr.nnull)
         }
@@ -422,24 +422,20 @@ pub(crate) fn sift_agg_preagg_leaf_exact(
     }
 }
 pub(crate) fn sift_agg_preagg_preds_answerable(pb: &CPartBind, o: &GranuleOffer<'_>) -> bool {
-    unsafe {
-        let pbr = pb;
-        for (k, p) in o.preds().iter().enumerate() {
-            if *pbr.pred_dim.add(k) < 0 {
-                let (Some(&decided), Some(&Some(z)), Some(&exc)) =
-                    (o.decided().get(k), o.zones().get(k), o.exceptions().get(k))
-                else {
-                    return false;
-                };
-                if !decided {
-                    if !zone_all(&o.columns()[p.col as usize], PredView::new(p), z, exc) {
-                        return false;
-                    }
-                }
+    let pred_dims = unsafe { opt_slice(pb.pred_dim, o.preds().len()) };
+    for (k, p) in o.preds().iter().enumerate() {
+        if pred_dims[k] < 0 {
+            let (Some(&decided), Some(&Some(z)), Some(&exc)) =
+                (o.decided().get(k), o.zones().get(k), o.exceptions().get(k))
+            else {
+                return false;
+            };
+            if !decided && !zone_all(&o.columns()[p.col as usize], PredView::new(p), z, exc) {
+                return false;
             }
         }
-        true
     }
+    true
 }
 pub(crate) fn sift_agg_preagg_quals_exact(
     pb: &CPartBind,
@@ -465,32 +461,27 @@ fn qual_passes(
     grp: &CSiftPreaggGroupHdr,
     qr: QualRef<'_>,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(unsafe {
+    unsafe {
         if qr.kind == PQ_PRED {
-            return sift_agg_preagg_dim_passes(
-                cd,
-                &pb.dict,
-                grp,
-                *pb.qual_dim.add(qr.leaf_id as usize),
-                PredView::new(&qr.pred),
-                None,
-            );
+            let dim = opt_slice(pb.qual_dim, PREAGG_QUAL_MAX_LEAVES as usize)[qr.leaf_id as usize];
+            return sift_agg_preagg_dim_passes(cd, &pb.dict, grp, dim, PredView::new(&qr.pred), None);
         }
+        let kids = opt_slice(qr.kids, qr.nkids.max(0) as usize);
         if qr.kind == PQ_AND {
-            for i in 0..(qr.nkids.max(0) as usize) {
-                if !qual_passes(pb, cd, grp, QualRef::new(&*qr.kids.add(i)))? {
+            for kid in kids {
+                if !qual_passes(pb, cd, grp, QualRef::new(kid))? {
                     return Ok(false);
                 }
             }
             return Ok(true);
         }
-        for i in 0..(qr.nkids.max(0) as usize) {
-            if qual_passes(pb, cd, grp, QualRef::new(&*qr.kids.add(i)))? {
+        for kid in kids {
+            if qual_passes(pb, cd, grp, QualRef::new(kid))? {
                 return Ok(true);
             }
         }
-        false
-    })
+        Ok(false)
+    }
 }
 pub(crate) fn sift_agg_preagg_cell_passes(
     pb: &sift_abi::HostPreaggBlock,
@@ -498,29 +489,29 @@ pub(crate) fn sift_agg_preagg_cell_passes(
     or: &GranuleOffer<'_>,
     grp: &CSiftPreaggGroupHdr,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(unsafe {
+    let (pbr, pred_dims) = unsafe {
         let pbr = &*pb.as_ptr().cast::<CPartBind>();
-        for k in 0..or.preds().len() {
-            let dim = *pbr.pred_dim.add(k);
-            if dim >= 0
-                && !or.is_decided(k)
-                && !sift_agg_preagg_dim_passes(
-                    cd,
-                    &pbr.dict,
-                    grp,
-                    dim,
-                    PredView::new(&or.preds()[k]),
-                    or.pred_set(k).map(|s| PredSetView::new(s)),
-                )?
-            {
-                return Ok(false);
-            }
+        (pbr, opt_slice(pbr.pred_dim, or.preds().len()))
+    };
+    for (k, (&dim, p)) in pred_dims.iter().zip(or.preds()).enumerate() {
+        if dim >= 0
+            && !or.is_decided(k)
+            && !sift_agg_preagg_dim_passes(
+                cd,
+                &pbr.dict,
+                grp,
+                dim,
+                PredView::new(p),
+                or.pred_set(k).map(|s| PredSetView::new(s)),
+            )?
+        {
+            return Ok(false);
         }
-        for k in 0..(pbr.nquals.max(0) as usize) {
-            if !qual_passes(pbr, cd, grp, QualRef::new(&*pbr.quals.add(k)))? {
-                return Ok(false);
-            }
+    }
+    for q in pbr.qualifiers() {
+        if !qual_passes(pbr, cd, grp, QualRef::new(q))? {
+            return Ok(false);
         }
-        true
-    })
+    }
+    Ok(true)
 }

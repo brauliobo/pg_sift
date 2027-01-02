@@ -22,6 +22,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_agg::preagg::source_rank::{VisiblePartCand, select_and_sort_visible_parts};
 use sift_host::SiftError;
 use sift_pg_agg_plan_cold::plan::quarantine::orch::sift_quarantine_planned;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::v2_join::sift_preagg_same_cube;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -182,9 +183,15 @@ pub fn sift_agg_preagg_visible_parts(
         let mut cands = Vec::with_capacity(n);
         let plan_view = crate::views::PlanView::from_optional(plan.as_ref());
         let tails = plan_view.map_or(&[][..], |pv| pv.tails());
-        for (i, p) in sift_pg_base::guard::opt_slice(parts.part, n).iter().enumerate() {
-            let seg = *parts.part_seg.add(i) as usize;
-            let pdel = *parts.seg_pdel.add(seg);
+        let (parts_sl, segs_sl, vis_sl, cd_sl) = (
+            opt_slice(parts.part, n),
+            opt_slice(parts.part_seg, n),
+            opt_slice(parts.vis, n),
+            opt_slice(parts.cd_bloom, n),
+        );
+        for (i, p) in parts_sl.iter().enumerate() {
+            let seg = segs_sl[i] as usize;
+            let pdel = opt_slice(parts.seg_pdel, seg + 1)[seg];
             let meets_pend = sift_proj_part_meets_pend(
                 &*(p as *const sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc).cast(),
                 (!pdel.is_null()).then(|| &*pdel.cast()),
@@ -193,17 +200,18 @@ pub fn sift_agg_preagg_visible_parts(
             cands.push(VisiblePartCand {
                 part_gen: p.part_gen,
                 level: p.level,
-                vis: *parts.vis.add(i),
-                cd_bloom: *parts.cd_bloom.add(i),
+                vis: vis_sl[i],
+                cd_bloom: cd_sl[i],
                 meets_pend,
                 seg_has_pdel_and_cd,
             });
         }
         let mut kept = vec![0u32; n];
         let nkept = select_and_sort_visible_parts(&cands, att_bloom, !ptr::eq(heap, base), &mut kept);
+        let (clean_sl, bloom_sl) = (opt_slice_mut(clean, nkept), opt_slice_mut(cd_bloom, nkept));
         for (i, &idx) in kept[..nkept].iter().enumerate() {
-            *clean.add(i) = parts.part.add(idx as usize).cast();
-            *cd_bloom.add(i) = *parts.cd_bloom.add(idx as usize);
+            clean_sl[i] = ptr::from_ref(&parts_sl[idx as usize]).cast();
+            bloom_sl[i] = cd_sl[idx as usize];
         }
         Ok((
             CSiftPreaggVisibleParts { clean, cd_bloom, nclean: nkept as c_int, nparts: parts.n },

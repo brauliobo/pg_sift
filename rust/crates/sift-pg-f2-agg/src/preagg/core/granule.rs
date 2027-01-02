@@ -42,6 +42,7 @@ use sift_f2_preagg::delta_exec::mark_subtract_cols;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
@@ -345,14 +346,15 @@ pub(crate) fn preagg_bind_part_inner(
                     pb.exc = exc;
                     pb.nexc = nexc;
                     pb.usable = sift_agg_preagg_dim_dicts(&dict, cd, &mut pb.dict, None)?;
-                    for j in 0..sr.calls.len() {
+                    let na = sr.calls.len();
+                    let aggs = opt_slice(pb.agg, na);
+                    let dist_dicts = opt_slice_mut(pb.dist_dict, na);
+                    for (ab, dd) in aggs.iter().zip(dist_dicts.iter_mut()) {
                         if !pb.usable {
                             break;
                         }
-                        let ab = &*pb.agg.add(j);
                         if ab.src == ASRC_DIST {
-                            pb.usable =
-                                sift_agg_preagg_dist_dict(&dict, ab.leaf, ab.dist_kind, &mut *pb.dist_dict.add(j))?;
+                            pb.usable = sift_agg_preagg_dist_dict(&dict, ab.leaf, ab.dist_kind, dd)?;
                         }
                     }
                 }
@@ -375,9 +377,9 @@ fn paths_exact(par: &crate::views::ParView<'_>, pb: &CPartBind, offer: &GranuleO
                 return Ok(false);
             }
         }
-        for (j, &al) in par.agg_leaves().iter().enumerate() {
-            if (*pb.agg.add(j)).src != ASRC_RESIDUAL && al >= 0 && !sift_agg_preagg_leaf_exact(pb, offer, al, &mut hdr)?
-            {
+        let aggs = opt_slice(pb.agg, par.agg_leaves().len());
+        for (ab, &al) in aggs.iter().zip(par.agg_leaves()) {
+            if ab.src != ASRC_RESIDUAL && al >= 0 && !sift_agg_preagg_leaf_exact(pb, offer, al, &mut hdr)? {
                 return Ok(false);
             }
         }
@@ -400,23 +402,24 @@ fn correct_cells(
         let cd = &(*pb.pp).cube[pb.cube as usize];
         let (ncols, _) = part_hdr_dims(&*offer.record().part.cast());
         let want = pg_alloc_cur(ncols as usize, true)?.cast::<bool>();
+        let want_sl = opt_slice_mut(want, ncols as usize);
         let reads = &pb.reads;
-        mark_subtract_cols(cd, &reads.into(), opt_slice_mut(want, ncols as usize));
+        mark_subtract_cols(cd, &reads.into(), want_sl);
         if pb.map_dim >= 0
             && let Some(schema) = offer.schema()
         {
-            let cols = schema.cols_ptr();
+            let cols = schema.cols();
             for &al in par.agg_leaves() {
-                if al >= 0 && (*cols.add(al as usize)).parent >= 0 {
-                    let ll = offer.leaf(c_int::from((*cols.add(al as usize)).parent));
+                if al >= 0 && cols[al as usize].parent >= 0 {
+                    let ll = offer.leaf(c_int::from(cols[al as usize].parent));
                     if ll >= 0 {
-                        *want.add(ll as usize) = true;
+                        want_sl[ll as usize] = true;
                     }
                     break;
                 }
             }
         }
-        let view = pp_agg_correction_view(offer, sift_pg_base::guard::opt_slice(want, ncols as usize))?;
+        let view = pp_agg_correction_view(offer, want_sl)?;
         pp_preagg_v2_subtract(
             cd,
             gran.raw(),

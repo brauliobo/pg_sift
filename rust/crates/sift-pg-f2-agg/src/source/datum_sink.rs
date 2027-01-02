@@ -18,7 +18,7 @@ use sift_host::SiftError;
 pub use sift_pg_agg_exec::abi::spec::CSiftHybridOps;
 use sift_pg_agg_exec::compat::execution_kernels::group_dist::group_dist_dict_only;
 use sift_pg_agg_exec::{SVEC_DATUM, SVEC_NUM64, SVEC_UUID};
-use sift_pg_base::guard::copy_opt;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::McxtRef;
 use sift_pg_f2_storage::consts::SC_DICT_COLS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
@@ -57,7 +57,7 @@ pub static sift_f2_hybrid_ops: CSiftHybridOps = CSiftHybridOps {
 };
 #[inline]
 fn nan_cell(cv: &CColView, r: usize) -> bool {
-    !cv.tag.is_null() && unsafe { *cv.tag.add(r) } != 0
+    !cv.tag.is_null() && unsafe { opt_slice(cv.tag, r + 1)[r] } != 0
 }
 type AggColMut<'a> = ValidMut<'a, CAggCol>;
 fn fill_native_key(
@@ -84,11 +84,15 @@ fn fill_native_key(
         c.valid.fill(0);
         c.nan.fill(0);
         let nu = n.max(0) as usize;
+        let end = (off as usize) + nu;
+        let (isnulls, xplens, ints, strs) =
+            (opt_slice(head.isnull, end), opt_slice(head.xplen, end), opt_slice(head.i, end), opt_slice(head.s, end));
+        let out_bytes = opt_slice_mut(v.data_mut_ptr(), nu * if num { 8 } else { 16 });
         for (w, b, i) in mask_rows(mask, nu) {
             let r = (off as usize) + i;
-            let isnull = *head.isnull.add(r);
+            let isnull = isnulls[r];
             let is_nan = isnull && nan_cell(&head, r);
-            if is_nan && !head.xpay.is_null() && *head.xplen.add(r) > 0 {
+            if is_nan && !head.xpay.is_null() && xplens[r] > 0 {
                 return Ok(false);
             }
             if isnull {
@@ -96,14 +100,13 @@ fn fill_native_key(
                     c.nan[w] |= 1u64 << b;
                 }
             } else if num {
-                ptr::write_unaligned(v.data_mut_ptr().cast::<i64>().add(i), *head.i.add(r));
+                out_bytes[i * 8..i * 8 + 8].copy_from_slice(&ints[r].to_ne_bytes());
             } else {
-                let sp = (*head.s.add(r)).cast::<u8>();
-                let mut hi_b = [0u8; 8];
-                let mut lo_b = [0u8; 8];
-                copy_opt(sp, hi_b.as_mut_ptr(), 8);
-                copy_opt(sp.add(8), lo_b.as_mut_ptr(), 8);
-                *v.data_mut_ptr().cast::<[u64; 2]>().add(i) = [u64::from_be_bytes(hi_b), u64::from_be_bytes(lo_b)];
+                let bytes = opt_slice(strs[r].cast::<u8>(), 16);
+                let hi = u64::from_be_bytes(bytes[0..8].try_into().unwrap());
+                let lo = u64::from_be_bytes(bytes[8..16].try_into().unwrap());
+                out_bytes[i * 16..i * 16 + 8].copy_from_slice(&hi.to_ne_bytes());
+                out_bytes[i * 16 + 8..i * 16 + 16].copy_from_slice(&lo.to_ne_bytes());
             }
             if !isnull {
                 c.valid[w] |= 1u64 << b;
@@ -168,6 +171,7 @@ pub(crate) fn fill_datum(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_base::pg::mem::context_ptr(cx));
         c.valid.fill(0);
         let nu = n.max(0) as usize;
+        let out_sl = opt_slice_mut(out, nu);
         for (w, b, i) in mask_rows(mask, nu) {
             let r = off + (i as i32);
             let datum = match def {
@@ -176,7 +180,7 @@ pub(crate) fn fill_datum(
                 Some(d) => f2_index_datum_err(d, c.typid, c.typlen, c.typbyval, cols, r, cx),
             }?;
             if let Some(value) = datum {
-                out.add(i).write(value);
+                out_sl[i] = value;
                 c.valid[w] |= 1u64 << b;
             }
         }

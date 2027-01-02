@@ -38,20 +38,27 @@ struct ResolvedCells {
 }
 
 #[inline]
-fn collect_fused_arms(g: &CSiftAggGroup, fused_id: i32, aggs: &[i32], pos: usize) -> u64 {
+fn fused_slot(g: &CSiftAggGroup, agg: i32) -> (i32, u32) {
     unsafe {
-        let mut mask = 0u64;
-        for (idx, &a) in aggs.iter().enumerate() {
-            let ds = *g.dslot.add(a as usize) as usize;
-            if *g.dfused.add(ds) == fused_id {
-                if idx < pos {
-                    return 0;
-                }
-                mask |= 1u64 << (*g.dfused_arm.add(ds) as u32);
-            }
-        }
-        mask
+        let au = agg as usize;
+        let ds = opt_slice(g.dslot, au + 1)[au] as usize;
+        (opt_slice(g.dfused, ds + 1)[ds], opt_slice(g.dfused_arm, ds + 1)[ds] as u32)
     }
+}
+
+#[inline]
+fn collect_fused_arms(g: &CSiftAggGroup, fused_id: i32, aggs: &[i32], pos: usize) -> u64 {
+    let mut mask = 0u64;
+    for (idx, &a) in aggs.iter().enumerate() {
+        let (f, arm) = fused_slot(g, a);
+        if f == fused_id {
+            if idx < pos {
+                return 0;
+            }
+            mask |= 1u64 << arm;
+        }
+    }
+    mask
 }
 
 fn resolve_batch_slots(
@@ -239,8 +246,9 @@ fn flush_direct_batch(
             }
         }
         crate::common::set_batch_rows(&mut mr.dv, n)?;
+        let argvec = opt_slice_mut(mr.argvec, (&(*(*g).spec).calls).len());
         for &agg in aggs {
-            *mr.argvec.add(agg as usize) = ptr::addr_of_mut!(mr.dv);
+            argvec[agg as usize] = ptr::addr_of_mut!(mr.dv);
         }
         let tiers = group_dist_tiers(&*g);
         let index = sift_pg_agg_exec::spill::group::SetIndex::of(&*g, set0);
@@ -260,7 +268,7 @@ fn flush_direct_batch(
             }
         }
         for (i, &agg) in aggs.iter().enumerate() {
-            let f = if tiers { *(*g).dfused.add(*(*g).dslot.add(agg as usize) as usize) } else { -1 };
+            let f = if tiers { fused_slot(&*g, agg).0 } else { -1 };
             if f >= 0 {
                 let arms = collect_fused_arms(&*g, f, aggs, i);
                 if arms == 0 {
@@ -370,21 +378,19 @@ fn single_fused_group(g: &CSiftAggGroup, aggs: &[i32]) -> Option<(i32, u64)> {
     if aggs.is_empty() || !group_dist_tiers(g) {
         return None;
     }
-    unsafe {
-        let f0 = *g.dfused.add(*g.dslot.add(aggs[0] as usize) as usize);
-        if f0 < 0 {
+    let f0 = fused_slot(g, aggs[0]).0;
+    if f0 < 0 {
+        return None;
+    }
+    let mut arms = 0u64;
+    for &a in aggs {
+        let (f, arm) = fused_slot(g, a);
+        if f != f0 {
             return None;
         }
-        let mut arms = 0u64;
-        for &a in aggs {
-            let ds = *g.dslot.add(a as usize) as usize;
-            if *g.dfused.add(ds) != f0 {
-                return None;
-            }
-            arms |= 1u64 << (*g.dfused_arm.add(ds) as u32);
-        }
-        (arms != 0).then_some((f0, arms))
+        arms |= 1u64 << arm;
     }
+    (arms != 0).then_some((f0, arms))
 }
 
 struct DistDirectCtx<'a, 'r> {
@@ -398,12 +404,12 @@ struct DistDirectCtx<'a, 'r> {
     bufs: Vec<&'a [u8]>,
     active_cis: Vec<usize>,
     pending: Vec<i64>,
-    fused_buf: DirectFusedBuf,
+    fused_buf: Option<DirectFusedBuf>,
 }
 
 impl<'a> DistDirectCtx<'a, '_> {
     fn cell(&self, ci: usize) -> StoredCell<'a> {
-        self.cells.get(unsafe { *self.pl.cells.add(ci) })
+        self.cells.get(unsafe { opt_slice(self.pl.cells, self.pl.ncells as usize)[ci] })
     }
 
     fn push_list_bin(
@@ -446,7 +452,8 @@ impl<'a> DistDirectCtx<'a, '_> {
             };
             if let Some((f_id, arms)) = fast_fused {
                 let index = sift_pg_agg_exec::spill::group::SetIndex::of(&*self.g, self.set0);
-                self.fused_buf.prep_arms(arms);
+                let fused_buf = self.fused_buf.get_or_insert_with(DirectFusedBuf::new);
+                fused_buf.prep_arms(arms);
                 for ri in 0..self.active_cis.len() {
                     let ci = self.active_cis[ri];
                     let nv = dist_values_buf_rs(
@@ -461,32 +468,24 @@ impl<'a> DistDirectCtx<'a, '_> {
                         let gid = (*slot).ext_idx;
                         let mut rest = vals;
                         while !rest.is_empty() {
-                            let avail = DIRECT_FUSED_CAP - self.fused_buf.len;
+                            let avail = DIRECT_FUSED_CAP - fused_buf.len;
                             let (chunk, tail) = rest.split_at(rest.len().min(avail));
                             let take = chunk.len();
-                            let dst0 = self.fused_buf.len;
-                            self.fused_buf.gids[dst0..dst0 + take].fill(gid);
-                            self.fused_buf.slots[dst0..dst0 + take].fill(slot);
-                            if vtype == SVEC_I32 {
-                                for (dst, &v) in self.fused_buf.vals[dst0..dst0 + take].iter_mut().zip(chunk) {
-                                    *dst = i64::from(v as i32) as u64;
-                                }
-                            } else {
-                                copy_opt(
-                                    chunk.as_ptr().cast::<u64>(),
-                                    self.fused_buf.vals.as_mut_ptr().add(dst0),
-                                    take,
-                                );
+                            let dst0 = fused_buf.len;
+                            fused_buf.gids[dst0..dst0 + take].fill(gid);
+                            fused_buf.slots[dst0..dst0 + take].fill(slot);
+                            for (d, &v) in fused_buf.vals[dst0..dst0 + take].iter_mut().zip(chunk) {
+                                *d = if vtype == SVEC_I32 { i64::from(v as i32) as u64 } else { v as u64 };
                             }
-                            self.fused_buf.len += take;
+                            fused_buf.len += take;
                             rest = tail;
-                            if self.fused_buf.len == DIRECT_FUSED_CAP {
-                                self.fused_buf.flush(&mut *self.g, index, f_id)?;
+                            if fused_buf.len == DIRECT_FUSED_CAP {
+                                fused_buf.flush(&mut *self.g, index, f_id)?;
                             }
                         }
                     }
                 }
-                return self.fused_buf.flush(&mut *self.g, index, f_id);
+                return fused_buf.flush(&mut *self.g, index, f_id);
             }
             for ri in 0..self.active_cis.len() {
                 let ci = self.active_cis[ri];
@@ -585,15 +584,17 @@ pub(super) fn try_fold_dist_cells_direct_rs(
             bufs: Vec::new(),
             active_cis: Vec::new(),
             pending: Vec::with_capacity(VEC_LEN),
-            fused_buf: DirectFusedBuf::new(),
+            fused_buf: None,
         };
+        let mut group = Vec::with_capacity(aggs.len());
         let mut sub_aggs = Vec::with_capacity(aggs.len());
         for j in 0..aggs.len() {
             let Some(DistGroup { agg, zval, ndist, cap, dict }) = next_dist_group(ctx.mr, o, aggs, j)? else {
                 continue;
             };
             let dict = dict.as_ref();
-            let group: Vec<i32> = opt_slice(ctx.mr.dist_aggs, ndist).to_vec();
+            group.clear();
+            group.extend_from_slice(opt_slice(ctx.mr.dist_aggs, ndist));
             if ctx.mr.pb.bin_direct {
                 let DistSource::List(d) = agg.dist else {
                     let mut handled = 0u64;

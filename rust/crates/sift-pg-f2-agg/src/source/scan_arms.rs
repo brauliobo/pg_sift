@@ -83,7 +83,8 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
     unsafe {
         let res = (|| -> Result<u16, SiftError> {
             let a = &*(ctx.cast::<ArmsCtx<'_>>());
-            let scan = &mut *a.s.add(arm as usize);
+            let arm_u = arm as usize;
+            let scan = &mut opt_slice_mut(a.s, arm_u + 1)[arm_u];
             let Some(gate) = scan.gate else {
                 copy_opt(live, out, VEC_WORDS);
                 return Ok(a.n_live);
@@ -149,11 +150,12 @@ pub unsafe extern "C" fn sift_r3_rs_arms_consume(
 ) -> SiftStatus {
     unsafe {
         let a = &*(ctx.cast::<ArmsCtx<'_>>());
-        let s = a.s.add(arm as usize);
+        let arm_u = arm as usize;
+        let s = &mut opt_slice_mut(a.s, arm_u + 1)[arm_u];
         let b = &*a.b;
-        let batch = crate::views::ScanBatchView::from_cf2(b, (*s).schema.ncols());
-        arms_select(a.n, &mut *s, &*mask.cast(), na);
-        result_to_status(err, (*s).consume_arm(&batch, a.off, a.n))
+        let batch = crate::views::ScanBatchView::from_cf2(b, s.schema.ncols());
+        arms_select(a.n, s, &*mask.cast(), na);
+        result_to_status(err, s.consume_arm(&batch, a.off, a.n))
     }
 }
 type BatchRef<'a> = crate::preagg::core::views::ValidRef<'a, CF2Batch>;
@@ -168,8 +170,8 @@ fn consume_arms(a: &mut ArmsCtx<'_>, b: BatchRef<'_>) -> Result<(), SiftError> {
         let batch = crate::views::ScanBatchView::from_cf2(b, (*lead).schema.ncols());
         let mut begun = 0;
         let result: Result<(), SiftError> = (|| {
-            for i in 0..narms {
-                (*lead.add(i)).start_batch(&batch)?;
+            for scan in opt_slice_mut(lead, narms) {
+                scan.start_batch(&batch)?;
                 begun += 1;
             }
             let why = batch.vet_reason((*lead).batch_visible(&batch));
@@ -190,8 +192,8 @@ fn consume_arms(a: &mut ArmsCtx<'_>, b: BatchRef<'_>) -> Result<(), SiftError> {
             }
             Ok(())
         })();
-        for i in 0..begun {
-            (*lead.add(i)).end_batch();
+        for scan in opt_slice_mut(lead, begun) {
+            scan.end_batch();
         }
         result
     }
@@ -278,8 +280,9 @@ fn arms_zones(
             return Ok(if zones.is_empty() { ptr::null() } else { zones.as_ptr() });
         }
         let per_arm = alloc_typed::<CSiftColPrune>(narms, true)?;
+        let scans_sl = opt_slice(a.s, narms);
         for (i, prune) in opt_slice_mut(per_arm, narms).iter_mut().enumerate() {
-            let (si, arm_i) = (&*a.s.add(i), &arms[i]);
+            let (si, arm_i) = (&scans_sl[i], &arms[i]);
             let az = crate::scan::zones::zone_tests_impl(
                 si.spec,
                 host,
@@ -322,10 +325,11 @@ fn arms_zones(
                         let m = gbuf.len();
                         let gp = alloc_typed::<CColPred>(m, false)?;
                         let kids = alloc_typed::<CSiftColPrune>(m, true)?;
-                        copy_opt(gbuf.as_ptr(), gp, m);
-                        for k in 0..m {
-                            (*kids.add(k)).preds = gp.add(k);
-                            (*kids.add(k)).npreds = 1;
+                        let gp_sl = opt_slice_mut(gp, m);
+                        gp_sl.copy_from_slice(&gbuf);
+                        for (kid, pred_slot) in opt_slice_mut(kids, m).iter_mut().zip(gp_sl.iter()) {
+                            kid.preds = ptr::from_ref(pred_slot);
+                            kid.npreds = 1;
                         }
                         kbuf.push(CSiftColPrune { any: true, nkids: m as c_int, kids, ..Default::default() });
                     }
@@ -346,12 +350,9 @@ fn arms_zones(
             let ntot = nz + nk;
             if ntot > 0 {
                 let ak = alloc_typed::<CSiftColPrune>(ntot, false)?;
-                if nz > 0 {
-                    copy_opt(az.as_ptr(), ak, nz);
-                }
-                if nk > 0 {
-                    copy_opt(kbuf.as_ptr(), ak.add(nz), nk);
-                }
+                let ak_sl = opt_slice_mut(ak, ntot);
+                ak_sl[..nz].copy_from_slice(az);
+                ak_sl[nz..].copy_from_slice(&kbuf);
                 prune.kids = ak;
                 prune.nkids = ntot as c_int;
             }
@@ -392,10 +393,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             .cast::<CAggScan<'_>>();
         let mut a = ArmsCtx { s: scans, cohort, b: ptr::null(), off: 0, n: 0, n_live: 0, live: [0; VEC_WORDS] };
         let mut total_cols = 0usize;
-        for i in 0..narms {
-            let arm_i = &*agg_scan_arm.add(i);
-            let state =
-                CAggScan::init_at(&mut *scans.add(i).cast(), &*arm_i.spec.cast(), ptr::NonNull::new(arm_i.stats))?;
+        let scan_slots = opt_slice_mut(scans.cast::<core::mem::MaybeUninit<CAggScan<'_>>>(), narms);
+        for (arm_i, slot) in arms_slice.iter().zip(scan_slots.iter_mut()) {
+            let state = CAggScan::init_at(slot, &*arm_i.spec.cast(), ptr::NonNull::new(arm_i.stats))?;
             state.group = ptr::NonNull::new(arm_i.group.cast());
             state.gate = arm_i.gate.cast::<CSiftClause>().as_ref();
             state.shared_batch = narms > 1;
@@ -516,10 +516,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                 );
             })?;
         }
-        for i in 0..narms {
-            let si = &mut *scans.add(i);
-            let star_i = (*agg_scan_arm.add(i)).star;
-            call_eb(|eb| sift_f2as_pg_agg_scan_end(si, star_i.as_mut(), eb))?;
+        for (si, arm_i) in opt_slice_mut(scans, narms).iter_mut().zip(arms_slice) {
+            call_eb(|eb| sift_f2as_pg_agg_scan_end(si, arm_i.star.as_mut(), eb))?;
         }
         Ok(())
     }

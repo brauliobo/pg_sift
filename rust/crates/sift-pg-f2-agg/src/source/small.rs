@@ -1,6 +1,6 @@
 use crate::common::call_eb;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_scope::preagg::pdl::abi::CPdlDerivedListHdr;
 use sift_pg_f2_storage::host::SiftDerivedListPart;
@@ -174,15 +174,18 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
         if ctxs.is_null() || active.is_null() || lead_ps.is_null() || smap.is_null() || slab_shared.is_null() {
             return Ok(());
         }
-        let lead_hdr = read_two_ctx_pull_spec(&*ctxs.add(lead_idx as usize));
+        let na = narms.max(0) as usize;
+        let (ctx_sl, act_sl, smap_sl, shared_sl) =
+            (opt_slice(ctxs, na), opt_slice(active, na), opt_slice_mut(smap, na), opt_slice_mut(slab_shared, na));
+        let lead_hdr = read_two_ctx_pull_spec(&ctx_sl[lead_idx as usize]);
         let lps = &mut *lead_ps;
         let mut max_cols = lps.ncols.max(0) as usize;
         let mut max_masks = lps.nmasks.max(0) as usize;
-        for i in 0..narms.max(0) {
-            if i == lead_idx || !*active.add(i as usize) {
+        for i in 0..na {
+            if i as c_int == lead_idx || !act_sl[i] {
                 continue;
             }
-            let hdr = read_two_ctx_pull_spec(&*ctxs.add(i as usize));
+            let hdr = read_two_ctx_pull_spec(&ctx_sl[i]);
             if hdr.ngroups == lead_hdr.ngroups {
                 max_cols += hdr.ncols.max(0) as usize;
                 max_masks += hdr.nmasks.max(0) as usize;
@@ -202,48 +205,52 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
         {
             lps.mask = p;
         }
-        for i in 0..narms.max(0) {
-            if i == lead_idx || !*active.add(i as usize) {
+        let lps_cols = opt_slice_mut(lps.col, max_cols);
+        let lps_masks = opt_slice_mut(lps.mask, max_masks);
+        for i in 0..na {
+            if i as c_int == lead_idx || !act_sl[i] {
                 continue;
             }
-            let hdr = read_two_ctx_pull_spec(&*ctxs.add(i as usize));
+            let hdr = read_two_ctx_pull_spec(&ctx_sl[i]);
             if hdr.ngroups != lead_hdr.ngroups {
                 continue;
             }
-            let am = &mut *smap.add(i as usize);
+            let am = &mut smap_sl[i];
             if hdr.ncols > 0 {
                 let nc = hdr.ncols as usize;
                 (am.col_idx, am.col) = slab_arm_buffers(cx, nc)?;
+                let col_idx_sl = opt_slice_mut(am.col_idx, nc);
                 for (j, &col) in opt_slice(hdr.col, nc).iter().enumerate() {
                     let idx = if let Some(pos) = find_slab_pull_col(&col_keys, col.key()) {
                         pos
                     } else {
                         let pos = lps.ncols as usize;
-                        *lps.col.add(pos) = col;
+                        lps_cols[pos] = col;
                         lps.ncols += 1;
                         col_keys.push(col.key());
                         pos
                     };
-                    *am.col_idx.add(j) = idx as c_int;
+                    col_idx_sl[j] = idx as c_int;
                 }
             }
             if hdr.nmasks > 0 {
                 let nm = hdr.nmasks as usize;
                 (am.mask_idx, am.masks) = slab_arm_buffers(cx, nm)?;
+                let mask_idx_sl = opt_slice_mut(am.mask_idx, nm);
                 for (k, &m) in opt_slice(hdr.mask, nm).iter().enumerate() {
                     let idx = if let Some(pos) = find_slab_pull_mask(&mask_leaves, m.leaf) {
                         pos
                     } else {
                         let pos = lps.nmasks as usize;
-                        *lps.mask.add(pos) = m;
+                        lps_masks[pos] = m;
                         lps.nmasks += 1;
                         mask_leaves.push(m.leaf);
                         pos
                     };
-                    *am.mask_idx.add(k) = idx as c_int;
+                    mask_idx_sl[k] = idx as c_int;
                 }
             }
-            *slab_shared.add(i as usize) = true;
+            shared_sl[i] = true;
         }
     }
     Ok(())
@@ -279,28 +286,29 @@ pub(crate) unsafe fn sift_r3_rs_two_fanout_slab_batch(
             return Ok(());
         }
         let batch = *b;
-        for i in 0..narms.max(0) {
-            if !*slab_shared.add(i as usize) {
+        let na = narms.max(0) as usize;
+        let (ctx_sl, smap_sl, shared_sl) = (
+            opt_slice(ctxs.cast::<crate::two::core::abi::CTwoPreaggCtx>(), na),
+            opt_slice(smap, na),
+            opt_slice(slab_shared, na),
+        );
+        for i in 0..na {
+            if !shared_sl[i] {
                 continue;
             }
-            let hdr = read_two_ctx_pull_spec(&*ctxs.cast::<crate::two::core::abi::CTwoPreaggCtx>().add(i as usize));
-            let am = &*smap.add(i as usize);
-            for j in 0..hdr.ncols.max(0) as usize {
-                {
-                    let src_idx = *am.col_idx.add(j) as usize;
-                    *am.col.add(j) = *batch.col.add(src_idx);
-                }
+            let hdr = read_two_ctx_pull_spec(&ctx_sl[i]);
+            let am = &smap_sl[i];
+            let (nc, nm) = (hdr.ncols.max(0) as usize, hdr.nmasks.max(0) as usize);
+            for (dst, &s) in opt_slice_mut(am.col, nc).iter_mut().zip(opt_slice(am.col_idx, nc)) {
+                *dst = opt_slice(batch.col, s as usize + 1)[s as usize];
             }
-            for k in 0..hdr.nmasks.max(0) as usize {
-                {
-                    let src_idx = *am.mask_idx.add(k) as usize;
-                    *am.masks.add(k) = *batch.masks.add(src_idx);
-                }
+            for (dst, &s) in opt_slice_mut(am.masks, nm).iter_mut().zip(opt_slice(am.mask_idx, nm)) {
+                *dst = opt_slice(batch.masks, s as usize + 1)[s as usize];
             }
             let mut view = batch;
             view.col = am.col;
             view.masks = am.masks;
-            call_eb(|eb| sift_f2as_pg_two_fanout_arm(ctxs, i, lead_idx, arms.cast(), am.col_idx, &view, eb))?;
+            call_eb(|eb| sift_f2as_pg_two_fanout_arm(ctxs, i as c_int, lead_idx, arms.cast(), am.col_idx, &view, eb))?;
         }
         Ok(())
     }

@@ -51,33 +51,19 @@ pub(crate) fn jtype_view(tag: u8, isnull: bool, jbase: u8, ok: &mut bool) -> CSi
     }
 }
 
-/// Builds a `CColView` pointing at column `leaf` of a slab `CSiftRowBuf`.
 pub(crate) fn rowbuf_col_view(rb: &CSiftRowBuf, leaf: usize) -> CColView {
-    // SAFETY: `leaf` is a valid column index in `rb`; optional column arrays may be null.
     unsafe {
-        let pick = |arr: *const *mut u8| -> *const u8 {
-            if arr.is_null() { ptr::null() } else { (*arr.add(leaf)).cast_const() }
-        };
-        let kind = if rb.kinds.is_null() { 0 } else { *rb.kinds.add(leaf) as u32 };
-        let i = if rb.i.is_null() { ptr::null() } else { (*rb.i.add(leaf)).cast_const() };
-        let f = if rb.f.is_null() { ptr::null() } else { (*rb.f.add(leaf)).cast_const() };
-        let s = if rb.s.is_null() { ptr::null() } else { (*rb.s.add(leaf)).cast_const() };
-        let slen = if rb.slen.is_null() { ptr::null() } else { (*rb.slen.add(leaf)).cast_const() };
-        let isnull = if rb.isnull.is_null() { ptr::null() } else { (*rb.isnull.add(leaf)).cast_const() };
-        let tag = pick(rb.tag);
-        let xpay = if rb.xpay.is_null() { ptr::null() } else { (*rb.xpay.add(leaf)).cast_const() };
-        let xplen = if rb.xplen.is_null() { ptr::null() } else { (*rb.xplen.add(leaf)).cast_const() };
         CColView {
-            kind,
-            i,
-            f,
-            s,
-            slen,
-            isnull,
-            tag,
+            kind: opt_slice(rb.kinds, leaf + 1).get(leaf).map_or(0, |&k| k as u32),
+            i: opt_slice(rb.i, leaf + 1).get(leaf).map_or(ptr::null(), |p| p.cast_const()),
+            f: opt_slice(rb.f, leaf + 1).get(leaf).map_or(ptr::null(), |p| p.cast_const()),
+            s: opt_slice(rb.s, leaf + 1).get(leaf).map_or(ptr::null(), |p| p.cast_const()),
+            slen: opt_slice(rb.slen, leaf + 1).get(leaf).map_or(ptr::null(), |p| p.cast_const()),
+            isnull: opt_slice(rb.isnull, leaf + 1).get(leaf).map_or(ptr::null(), |p| p.cast_const()),
+            tag: opt_slice(rb.tag, leaf + 1).get(leaf).map_or(ptr::null(), |p| p.cast_const()),
             keyp: ptr::null(),
-            xpay,
-            xplen,
+            xpay: opt_slice(rb.xpay, leaf + 1).get(leaf).map_or(ptr::null(), |p| p.cast_const()),
+            xplen: opt_slice(rb.xplen, leaf + 1).get(leaf).map_or(ptr::null(), |p| p.cast_const()),
             dcode: ptr::null(),
             dict: ptr::null(),
         }

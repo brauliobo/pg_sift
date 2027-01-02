@@ -71,6 +71,7 @@ const SIFT_STAT_UNITS_NO_ROLLUP: c_int = 13;
 pub(crate) use crate::consts::{ASRC_RESIDUAL, SIFT_GVIS_HEAP, SIFT_PREAGG_DEAD_MAX};
 use crate::consts::{SAGG_SRC_DIM, SIFT_PDIM_DATE_MONTH};
 use sift_pg_base::abi::consts::{SAGG_J_RANGE_SMALL, SIFT_AGG_SCALE_DATUM};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) use sift_pg_f2_storage::consts::{
     SIFT_GVIS_SETTLED, SLUG_L0_PART, SLUG_NO_MATCHING_CUBE, SLUG_NO_PREAGG, SLUG_PRED_NOT_IN_CUBE,
 };
@@ -140,14 +141,11 @@ pub(super) fn preagg_begin_inner(
         let (mut nqual_leaves, mut quals_unusable) = (0, false);
         if nquals > 0 {
             quals = pg_alloc_cur((nquals as usize) * size_of::<CSiftPreaggQual>(), true)?.cast();
-            for (i, vq) in
-                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast()).take(nquals as usize).enumerate()
+            for (q_slot, vq) in opt_slice_mut(quals, nquals as usize)
+                .iter_mut()
+                .zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast()))
             {
-                let ok = match compile_qual_inner(
-                    vq.cast::<sift_abi::PgNode>().as_ref(),
-                    &mut *quals.add(i),
-                    &mut nqual_leaves,
-                ) {
+                let ok = match compile_qual_inner(vq.cast::<sift_abi::PgNode>().as_ref(), q_slot, &mut nqual_leaves) {
                     Ok(v) => v,
                     Err(e) => {
                         host_free_ptr(quals);
@@ -193,7 +191,12 @@ pub(super) fn preagg_begin_inner(
                 par.key_type[i] = if agg_class_for_oid(ty) == SAGG_C_TEXT { SVEC_STRVIEW } else { SVEC_I64 };
                 continue;
             }
-            par.key_leaf[i] = if k.jleaf > 0 { k.jleaf - 1 } else { *first.add(k.attno as usize) };
+            par.key_leaf[i] = if k.jleaf > 0 {
+                k.jleaf - 1
+            } else {
+                let att = k.attno as usize;
+                opt_slice(first, att + 1)[att]
+            };
             par.key_type[i] = if agg_class_for_oid(ty) == SAGG_C_TEXT {
                 SVEC_DICT32
             } else if ty == UUIDOID {
@@ -207,14 +210,15 @@ pub(super) fn preagg_begin_inner(
             };
         }
         let mut dist = false;
-        for j in 0..sr.calls.len() {
-            let a = &sr.calls[j];
-            *par.agg_leaf.add(j) = if a.kind == SAGG_COUNT_STAR || a.kind == SAGG_GROUPING {
+        let agg_leaves = opt_slice_mut(par.agg_leaf, sr.calls.len());
+        for (j, a) in sr.calls.iter().enumerate() {
+            agg_leaves[j] = if a.kind == SAGG_COUNT_STAR || a.kind == SAGG_GROUPING {
                 -1
             } else if a.arg.jleaf > 0 {
                 a.arg.jleaf - 1
             } else {
-                *first.add(a.arg.attno as usize)
+                let att = a.arg.attno as usize;
+                opt_slice(first, att + 1)[att]
             };
             dist |= a.kind == SAGG_COUNT_DISTINCT;
         }
@@ -358,13 +362,11 @@ pub(crate) fn bind_cube(
         pbr.eval_fclause_mask = 0;
         pbr.residual_fclause_mask = 0;
         pbr.has_cond_stream = false;
-        for c in 0..(sr.nfcols.max(0) as usize) {
-            *pbr.fcol_dim.add(c) = -1;
-        }
+        opt_slice_mut(pbr.fcol_dim, sr.nfcols.max(0) as usize).fill(-1);
         let weights = sr.scope_weights.as_ref();
         let sleaf = if let Some(weights) = weights {
             let satt = weights.col.attno;
-            if satt > 0 { *par.first.add(satt as usize) } else { -1 }
+            if satt > 0 { opt_slice(par.first, satt as usize + 1)[satt as usize] } else { -1 }
         } else {
             -1
         };
@@ -388,11 +390,12 @@ pub(crate) fn bind_cube(
             if kd < 0 {
                 let b = pp_agg_key_bin(&*par.spec, i as u64)?;
                 if !b.is_null() {
-                    let status = *b.add(28).cast::<c_int>();
+                    let bb = opt_slice(b, 32);
+                    let status = c_int::from_ne_bytes(bb[28..32].try_into().unwrap());
                     if status == 0 {
-                        let stride = core::ptr::read_unaligned(b.add(8).cast::<i64>());
-                        let origin = core::ptr::read_unaligned(b.add(16).cast::<i64>());
-                        let ds = *b.add(24).cast::<bool>();
+                        let stride = i64::from_ne_bytes(bb[8..16].try_into().unwrap());
+                        let origin = i64::from_ne_bytes(bb[16..24].try_into().unwrap());
+                        let ds = bb[24] != 0;
                         kd = sift_agg_preagg_find_cal_dim(o, cd, kl, leaf, stride, origin, ds);
                     }
                 }
@@ -418,7 +421,8 @@ pub(crate) fn bind_cube(
             for dim in 0..(ext.ndims.max(0) as usize) {
                 let xd = &ext.dim[dim];
                 for k in 0..(xd.nkeys.max(0) as usize) {
-                    let fleaf = *par.first.add(xd.fatt[k] as usize);
+                    let fatt = xd.fatt[k] as usize;
+                    let fleaf = opt_slice(par.first, fatt + 1)[fatt];
                     if fleaf < 0 || (fleaf as usize) >= ncols {
                         return Ok(-1);
                     }
@@ -458,13 +462,13 @@ pub(crate) fn bind_cube(
             sk_leaves[k] = sk.leaf;
             sk_kinds[k] = sk.kind as u8;
         }
+        let agg_leaves = opt_slice(par.agg_leaf, sr.calls.len());
         for j in 0..sr.calls.len() {
             let a = &sr.calls[j];
-            let out_ptr = pbr.agg.add(j);
             let bound = if !elements && sift_agg_preagg_bind_cond_agg(par, o, pbr, j)? {
                 true
             } else {
-                let today = *par.agg_leaf.add(j);
+                let today = agg_leaves[j];
                 let leaf = if today < 0 { today } else { or.leaf(today) };
                 let (cinfo, dk) = if today >= 0 && (today as usize) < ncols {
                     let cd_col = &cols[today as usize];
@@ -496,8 +500,8 @@ pub(crate) fn bind_cube(
                     exact_float,
                 };
                 if let Some(dec) = bind_preagg_agg_core(&inp) {
-                    out_ptr.write(CPaAggBind::default());
-                    let out = &mut *out_ptr;
+                    let out = &mut opt_slice_mut(pbr.agg, sr.calls.len())[j];
+                    *out = CPaAggBind::default();
                     out.src = dec.src;
                     out.idx = dec.idx;
                     out.leaf = dec.leaf;
@@ -517,7 +521,7 @@ pub(crate) fn bind_cube(
             if !sift_agg_preagg_bind_agg_filter(par, o, cd, pbr, j, bound, allow_residual)? {
                 return Ok(-1);
             }
-            let out = &*out_ptr;
+            let out = &opt_slice(pbr.agg, sr.calls.len())[j];
             if out.src == ASRC_DIST || out.src == ASRC_DIM_DIST {
                 pbr.has_dist = true;
             }
@@ -536,14 +540,7 @@ pub(crate) fn bind_cube(
                 }
             }
         }
-        if elements
-            && !sift_agg_preagg_bind_map(
-                par.spec_view(),
-                sift_pg_base::guard::opt_slice(par.agg_leaf, sr.calls.len()),
-                o,
-                cd,
-                pbr,
-            )?
+        if elements && !sift_agg_preagg_bind_map(par.spec_view(), opt_slice(par.agg_leaf, sr.calls.len()), o, cd, pbr)?
         {
             return Ok(-1);
         }
