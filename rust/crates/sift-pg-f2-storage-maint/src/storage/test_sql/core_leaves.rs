@@ -134,7 +134,7 @@ fn leaves_of_granule(
     if let Some(dv) = dv {
         let dg = unsafe { sift_dv_granule(dv, g) };
         if let Some(dg) = dg {
-            let nd = unsafe { sift_r3_dv_mask64(dg, snap, &mut mask) };
+            let nd = { sift_r3_dv_mask64(dg, snap, &mut mask) };
             any_dv = nd > 0;
         }
     }

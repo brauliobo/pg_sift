@@ -46,7 +46,7 @@ fn pin_key_of(rel: &HostRel, store: Option<&sift_pg_table::types::CSiftF2Store>,
         schema_hash: store.map_or(0, |s| s.schema_hash),
     }
 }
-unsafe fn make_pin_uncached(pin: &CSiftF2PartPin) {
+fn make_pin_uncached(pin: &CSiftF2PartPin) {
     unsafe {
         sift_cache_adopt_in_raw(&*pin.cx.cast(), &*sift_r3_uniq_top_xact_cx());
         pin.uncached.set(true);
@@ -233,7 +233,7 @@ pub unsafe extern "C" fn sift_f2_pin_open(
         })
     }
 }
-pub unsafe fn sift_r3_pin_open(
+pub fn sift_r3_pin_open(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     d: &CPartDesc,
@@ -281,7 +281,7 @@ pub unsafe fn sift_r3_pin_open(
 ///
 /// # Safety
 /// `rel` must be open, and `part_id` the ID of the partition whose slab at `l0_head` holds the row.
-pub unsafe fn sift_r3_gbuf_single_row<'a>(
+pub fn sift_r3_gbuf_single_row<'a>(
     rel: &'a HostRel,
     part_id: u32,
     l0_head: u32,

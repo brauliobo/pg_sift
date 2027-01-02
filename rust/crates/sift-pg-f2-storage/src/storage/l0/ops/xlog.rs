@@ -42,7 +42,7 @@ impl CXlL0Append {
 pub(crate) fn log_slab_append(rel: &HostRel, page: &mut PgBuf, append: SlabAppend<'_>) -> Result<(), SiftError> {
     append.ready(page.page_mut()?)?;
     // SAFETY: the page is locked exclusively, and the batch was checked against it.
-    unsafe { log_append(rel, page.raw(), &CXlL0Append::of(&append), append.batch) }
+    log_append(rel, page.raw(), &CXlL0Append::of(&append), append.batch)
 }
 /// `data` holds at least the record.
 fn parse(data: &[u8]) -> CXlL0Append {

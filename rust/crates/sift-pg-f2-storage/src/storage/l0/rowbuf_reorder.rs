@@ -24,11 +24,11 @@ impl<T: Copy> RowArray<'_, T> {
             *self.slot = dst;
         }
     }
-    unsafe fn gather(self, starts: &[u32], counts: &[u32]) {
+    fn gather(self, starts: &[u32], counts: &[u32]) {
         let n = self.room;
         unsafe { self.reorder(n, |src, dst| gather_elem_spans(src, starts, counts, dst)) }
     }
-    unsafe fn permute(self, perm: &[c_int]) {
+    fn permute(self, perm: &[c_int]) {
         unsafe { self.reorder(perm.len(), |src, dst| apply_perm_copy(src, perm, dst)) }
     }
 }
@@ -59,7 +59,7 @@ unsafe fn move_column(rb: &RowBufArrays, c: usize, src: usize, dst: usize, count
         }
     }
 }
-pub(crate) unsafe fn sift_rowbuf_drop_if(rb: &mut CRowBuf, mut drop_row: impl FnMut(&mut CRowBuf, c_int) -> bool) {
+pub(crate) fn sift_rowbuf_drop_if(rb: &mut CRowBuf, mut drop_row: impl FnMut(&mut CRowBuf, c_int) -> bool) {
     unsafe {
         let n = rb.rows();
         let ncols = rb.columns();
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(rb: &mut CRowBuf, mut drop_row: impl Fn
         }
     }
 }
-pub unsafe fn sift_rowbuf_permute(rb: &mut CRowBuf, perm_slice: &[c_int]) {
+pub fn sift_rowbuf_permute(rb: &mut CRowBuf, perm_slice: &[c_int]) {
     unsafe {
         let buf = rb.arrays_mut();
         let n = buf.n.max(0) as usize;

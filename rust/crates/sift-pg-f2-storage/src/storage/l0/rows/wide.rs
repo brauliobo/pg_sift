@@ -29,7 +29,7 @@ type ReleaseWideRef = unsafe extern "C" fn(*mut HostRel, *const c_char, u32, *mu
 ///
 /// # Safety
 /// `rel` is an open relation of this extension; its store stays open as long as it does.
-pub unsafe fn host_of(rel: &HostRel) -> Result<(&CSiftF2Store, &CSiftF2HostOps), SiftError> {
+pub fn host_of(rel: &HostRel) -> Result<(&CSiftF2Store, &CSiftF2HostOps), SiftError> {
     let store = unsafe { sift_pg_base::pg::held(store_open_impl(rel)?.as_ptr()) };
     // SAFETY: an open store has a table of functions, which is static.
     Ok((store, unsafe { &*store.host }))
@@ -48,7 +48,7 @@ pub fn has_wide_of(rows: &Rows, sub: u32) -> bool {
 ///
 /// # Safety
 /// As for [`host_of`].
-pub unsafe fn spill_wide(rel: &HostRel, rows: &mut Rows) -> Result<(), SiftError> {
+pub fn spill_wide(rel: &HostRel, rows: &mut Rows) -> Result<(), SiftError> {
     // SAFETY: the caller promises it.
     unsafe {
         let (_, host) = host_of(rel)?;
@@ -61,12 +61,12 @@ pub unsafe fn spill_wide(rel: &HostRel, rows: &mut Rows) -> Result<(), SiftError
 ///
 /// # Safety
 /// As for [`host_of`].
-pub unsafe fn release_wide(rel: &HostRel, rows: &mut Rows, is_dead: impl Fn(&Rows, usize) -> bool) {
+pub fn release_wide(rel: &HostRel, rows: &mut Rows, is_dead: impl Fn(&Rows, usize) -> bool) {
     if !rows.payloads_of(SIFT_COLTAG_WIDE_BLOB).any(|(row, _)| is_dead(rows, row)) {
         return;
     }
     // SAFETY: the caller promises it.
-    unsafe {
+    {
         if release_pages(rel, rows, &is_dead).is_err() {
             note_orphans(rel);
         }
@@ -78,9 +78,9 @@ pub unsafe fn release_wide(rel: &HostRel, rows: &mut Rows, is_dead: impl Fn(&Row
     }
 }
 
-unsafe fn release_pages(rel: &HostRel, rows: &Rows, is_dead: impl Fn(&Rows, usize) -> bool) -> Result<(), SiftError> {
+fn release_pages(rel: &HostRel, rows: &Rows, is_dead: impl Fn(&Rows, usize) -> bool) -> Result<(), SiftError> {
     // SAFETY: the caller promises it.
-    unsafe {
+    {
         let Some(release) = host_of(rel)?.1.release_wide_ref else {
             return Ok(());
         };
@@ -92,7 +92,7 @@ unsafe fn release_pages(rel: &HostRel, rows: &Rows, is_dead: impl Fn(&Rows, usiz
 ///
 /// # Safety
 /// `rel` must be open, and `release` the function of its access method.
-unsafe fn extents_of(
+fn extents_of(
     rel: &HostRel,
     release: ReleaseWideRef,
     rows: &Rows,
@@ -121,13 +121,13 @@ unsafe fn extents_of(
 /// As for [`host_of`].
 pub unsafe fn slab_wide_extents(rel: &HostRel, part_id: u64, head: u32) -> Result<Vec<CSiftExtent>, SiftError> {
     // SAFETY: the caller promises it.
-    unsafe {
+    {
         let (store, host) = host_of(rel)?;
         let (Some(_), Some(release)) = (host.reclaim_dead_blobs, host.release_wide_ref) else {
             return Ok(Vec::new());
         };
         let (spec, mut rows) = (&store.spec, new_rows(&store.spec)?);
-        read_slab(rel, part_id, head, spec, None, &Pick::default(), Some(&mut rows))?;
+        unsafe { read_slab(rel, part_id, head, spec, None, &Pick::default(), Some(&mut rows))? };
         extents_of(rel, release, &rows, |_, _| true)
     }
 }

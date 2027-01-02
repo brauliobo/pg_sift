@@ -21,7 +21,7 @@ pub fn sift_r3_dv_extents_push(
     with_dv_extents(rel, d, |exts| release.append(exts))
 }
 pub use crate::f2::storage::l0::delvec::consolidate::dv_settle_part_impl;
-pub unsafe fn sift_r3_dv_read_stream<'a>(
+pub fn sift_r3_dv_read_stream<'a>(
     rel: &'a HostRel,
     desc: &CPartDesc,
     granule_rows: &[u16],
@@ -29,7 +29,7 @@ pub unsafe fn sift_r3_dv_read_stream<'a>(
 ) -> Result<sift_pg_base::pg::PgBox<'a, CDv>, SiftError> {
     unsafe { dv_read_stream_impl(rel, &*ptr::from_ref(desc).cast(), granule_rows, stream_len) }
 }
-pub unsafe fn sift_r3_dv_gran_bits(g: &CDvGran) -> Result<crate::storage::granule::ScopeSlice<u64>, SiftError> {
+pub fn sift_r3_dv_gran_bits(g: &CDvGran) -> Result<crate::storage::granule::ScopeSlice<u64>, SiftError> {
     unsafe {
         let g = &*g;
         let words = (g.granule_rows as usize).div_ceil(64);
@@ -41,7 +41,7 @@ pub unsafe fn sift_r3_dv_gran_bits(g: &CDvGran) -> Result<crate::storage::granul
     }
 }
 sift_pg_base::from_zeros!(CDvMask);
-pub unsafe fn sift_r3_dv_read_masks<'a>(
+pub fn sift_r3_dv_read_masks<'a>(
     rel: &sift_abi::HostRel,
     desc: &CPartDesc,
     dir: &'a [CGranuleDesc],
@@ -114,7 +114,7 @@ pub(crate) fn merge_dv_image(
     granule_rows: &[u16],
 ) -> Result<CDvStream, SiftError> {
     // SAFETY: the image borrows validated granules throughout the build, and marks_sorted checks each row.
-    unsafe {
+    {
         let mut slots = img.map_or(&[][..], CDvImage::slots).iter().peekable();
         let mut t = marks_sorted(marks, granule_rows)?;
         let hz = dv_horizon_open()?;

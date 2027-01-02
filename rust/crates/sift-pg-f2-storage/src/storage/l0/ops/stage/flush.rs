@@ -63,8 +63,8 @@ extern "C" fn end_layouts_of_sub(event: c_int, sub: u32, parent: u32, _: *mut c_
         _ => {}
     });
 }
-pub unsafe fn sift_r3_stage_note_uncommitted_layout(rel: &HostRel) -> Result<(), sift_host::SiftError> {
-    unsafe {
+pub fn sift_r3_stage_note_uncommitted_layout(rel: &HostRel) -> Result<(), sift_host::SiftError> {
+    {
         LAYOUTS_END.with(|known| call_at_end(known, Some(end_layouts), Some(end_layouts_of_sub)))?;
         let loc = sift_r3_uniq_rel_locator(&*rel);
         let sub = xact::current_subxact();
@@ -90,11 +90,11 @@ pub fn sift_r3_stage_del_pages(st: &CTxnStage) -> Result<BudgetVec<u32>, SiftErr
 }
 
 /// Checks the pages, which are sorted, for conflicts with other transactions.
-pub unsafe fn sift_r3_stage_conflict_in(rel: &HostRel, pages: &[u32]) -> Result<(), SiftError> {
+pub fn sift_r3_stage_conflict_in(rel: &HostRel, pages: &[u32]) -> Result<(), SiftError> {
     pages.chunk_by(|a, b| a == b).try_for_each(|page| check_serializable(rel, Some(page[0])))
 }
 
-pub unsafe fn sift_r3_stage_flush_deletes(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
+pub fn sift_r3_stage_flush_deletes(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
     unsafe {
         if st.dels.is_empty() {
             return Ok(());
@@ -165,7 +165,7 @@ fn write_run(
 
 /// Writes the rows of a part that holds as many as are worth a part of their own, or of the largest one when all of
 /// them take too much memory. `at` is the part that has just grown.
-pub(super) unsafe fn bulk_check(rel: &HostRel, st: &mut CTxnStage, at: usize) -> Result<(), SiftError> {
+pub(super) fn bulk_check(rel: &HostRel, st: &mut CTxnStage, at: usize) -> Result<(), SiftError> {
     unsafe {
         let staged = &st.rows;
         let rows = &staged.parts()[at].rows;
@@ -210,14 +210,14 @@ pub(super) fn renew_part(st: &mut CTxnStage, at: usize) -> Result<(), SiftError>
     Ok(())
 }
 
-unsafe fn on_stage_written(rel: &HostRel) -> Result<(), SiftError> {
+fn on_stage_written(rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let (_, host) = host_of(rel)?;
         Ok(host.on_stage_written.map_or(Ok(()), |written| sift_pg_base::pg::guard(|| written(rel.as_ptr())))?)
     }
 }
 
-pub unsafe fn sift_r3_stage_flush_rows(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
+pub fn sift_r3_stage_flush_rows(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
     unsafe {
         if !st.rows.parts().is_empty() || !st.dels.is_empty() {
             note_stage_flush();

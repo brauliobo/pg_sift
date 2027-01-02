@@ -424,7 +424,7 @@ impl OnlineHost for PgCompact<'_> {
         };
         let replaced = (now.dv_gen, now.dv_blk) != (was.dv_gen, was.dv_blk);
         // SAFETY: the block begins the deletion vector of the part.
-        let grown = |blk| pg_try(|| unsafe { sift_dv_stream_len(rel, blk) }).map(|len| len != dead.stream_len);
+        let grown = |blk| pg_try(|| { sift_dv_stream_len(rel, blk) }).map(|len| len != dead.stream_len);
         if replaced || (now.dv_blk != INVALID_BLOCK_NUMBER && grown(now.dv_blk)?) {
             let deletes = &mut run.meanwhile;
             // SAFETY: the vectors have an entry for each granule of the part.

@@ -21,13 +21,13 @@ const _: () = assert!(core::mem::size_of::<CF2Cell>() == 40);
 pub use self::sift_f2_pin_uncache as sift_r3_gb_pin_uncache;
 pub use sift_pg_table::types::{CSiftF2GranuleBuf, CSiftF2PartPin};
 #[inline]
-pub unsafe fn sift_cache_delete_cx_raw(cx: Option<&sift_abi::HostMemCtx>) {
+pub fn sift_cache_delete_cx_raw(cx: Option<&sift_abi::HostMemCtx>) {
     if let Some(cx) = cx {
         unsafe { (crate::host::bindings().crt.sift_cache_delete_context)(cx.as_ptr()) }
     }
 }
 #[inline]
-pub unsafe fn sift_cache_adopt_in_raw(cx: &sift_abi::HostMemCtx, parent: &sift_abi::HostMemCtx) {
+pub fn sift_cache_adopt_in_raw(cx: &sift_abi::HostMemCtx, parent: &sift_abi::HostMemCtx) {
     unsafe { (crate::host::bindings().crt.sift_cache_adopt_in)(cx.as_ptr(), parent.as_ptr()) };
 }
 pub use crate::f2::storage::granule::core::sift_rs_granule_open_part as sift_r3_gb_granule_open_part_try;

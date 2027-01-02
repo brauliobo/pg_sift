@@ -38,7 +38,7 @@ fn gbuf_resync(gb: &CSiftF2GranuleBuf) {
         }
     }
 }
-pub unsafe fn sift_r3_gbuf_tids(gb: &CSiftF2GranuleBuf) -> Result<&[u64], SiftError> {
+pub fn sift_r3_gbuf_tids(gb: &CSiftF2GranuleBuf) -> Result<&[u64], SiftError> {
     unsafe {
         let (cur_tids, nrows) = (gb.tids.get(), gb.nrows as usize);
         if cur_tids.is_null() {
@@ -77,7 +77,7 @@ fn tid_table_build(gb: &CSiftF2GranuleBuf) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_gbuf_row_next(gb: &CSiftF2GranuleBuf, tid: u64, after: c_int) -> Result<c_int, SiftError> {
+pub(crate) fn sift_r3_gbuf_row_next(gb: &CSiftF2GranuleBuf, tid: u64, after: c_int) -> Result<c_int, SiftError> {
     unsafe {
         let tids = sift_r3_gbuf_tids(gb)?;
         let sorted = gb.tids_sorted.get();
@@ -216,7 +216,7 @@ fn cell_alone(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int, row: u16, c: &mu
         Ok(())
     }
 }
-pub unsafe fn sift_f2_gbuf_ref(gb: &CSiftF2GranuleBuf) {
+pub fn sift_f2_gbuf_ref(gb: &CSiftF2GranuleBuf) {
     unsafe {
         let hold = gb.cache_hold;
         if !hold.is_null() && gb.refcnt.get() == 1 {
@@ -225,7 +225,7 @@ pub unsafe fn sift_f2_gbuf_ref(gb: &CSiftF2GranuleBuf) {
         gb.refcnt.set(gb.refcnt.get() + 1);
     }
 }
-pub unsafe fn sift_f2_gbuf_bytes(gb: &CSiftF2GranuleBuf) -> usize {
+pub fn sift_f2_gbuf_bytes(gb: &CSiftF2GranuleBuf) -> usize {
     unsafe { sift_r3_p1_ctx_mem_allocated(&*gb.cx.cast()) }
 }
 pub unsafe fn sift_f2_gbuf_unref(gb: &CSiftF2GranuleBuf) {
@@ -278,7 +278,7 @@ pub unsafe fn sift_r3_pin_tidx(PinnedRead { rel, pin }: PinnedRead<'_>) -> Resul
         Ok(raw_slice(pin.tidx.get().cast(), pin.granules().len()))
     }
 }
-pub unsafe fn sift_f2_gbuf_row_of(gb: &CSiftF2GranuleBuf, tid: u64) -> c_int {
+pub fn sift_f2_gbuf_row_of(gb: &CSiftF2GranuleBuf, tid: u64) -> c_int {
     unsafe {
         pg_global::result_out(-1, |out| {
             *out = sift_r3_gbuf_row_next(gb, tid, -1)?;
@@ -289,7 +289,7 @@ pub unsafe fn sift_f2_gbuf_row_of(gb: &CSiftF2GranuleBuf, tid: u64) -> c_int {
 pub unsafe fn sift_f2_gbuf_decode(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) {
     unsafe { pg_global::result(|| sift_r3_gbuf_decode(gb, phys, kind)) }
 }
-pub unsafe fn sift_r3_gbuf_cell(
+pub fn sift_r3_gbuf_cell(
     rel: &HostRel,
     gb: &mut CSiftF2GranuleBuf,
     phys: c_int,
@@ -359,7 +359,7 @@ pub unsafe fn sift_r3_gbuf_cell(
         Ok(decoded)
     }
 }
-pub unsafe fn sift_r3_pin_granule_tids(
+pub fn sift_r3_pin_granule_tids(
     rel: &HostRel,
     pin: &CSiftF2PartPin,
     g: u32,

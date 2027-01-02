@@ -57,7 +57,7 @@ pub(crate) fn cmp_rdep_tuple(a: (u8, u64, u64, u16, &[u8]), b: (u8, u64, u64, u1
 pub fn sift_rdep_builder_init(cx: Option<&HostMemCtx>, max_bytes: u64) -> SiftRdepBuilder {
     SiftRdepBuilder { cx: sift_pg_base::pg::mem::context_ptr(cx), max_bytes, ..Default::default() }
 }
-pub unsafe fn sift_rdep_builder_free(builder: &mut SiftRdepBuilder) {
+pub fn sift_rdep_builder_free(builder: &mut SiftRdepBuilder) {
     unsafe {
         if !builder.recs.is_null() {
             sift_host_free(builder.recs);
@@ -90,7 +90,7 @@ fn rdep_grow_recs(b: &mut SiftRdepBuilder) -> bool {
     b.rcap = next;
     true
 }
-pub unsafe fn sift_rdep_add_hash(
+pub fn sift_rdep_add_hash(
     b: Option<&mut SiftRdepBuilder>,
     domain: u8,
     binding_id: u64,
@@ -111,10 +111,10 @@ pub unsafe fn sift_rdep_add_hash(
     }
 }
 pub unsafe fn sift_rdep_add_i64(b: Option<&mut SiftRdepBuilder>, domain: u8, binding_id: u64, key: i64, slice_id: u32) {
-    unsafe { sift_rdep_add_hash(b, domain, binding_id, rdep_i64_key(key), slice_id) };
+    { sift_rdep_add_hash(b, domain, binding_id, rdep_i64_key(key), slice_id) };
 }
 
-pub unsafe fn sift_rdep_add_composite(
+pub fn sift_rdep_add_composite(
     builder: &mut SiftRdepBuilder,
     domain: u8,
     binding_id: u64,
@@ -238,7 +238,7 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
         entry.post_len = delta_sz as u32;
     }
 }
-pub unsafe fn sift_rdep_builder_finish(
+pub fn sift_rdep_builder_finish(
     builder: &mut SiftRdepBuilder,
     max_slice: u32,
 ) -> Option<crate::host::HostBytes> {

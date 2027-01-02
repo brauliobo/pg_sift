@@ -19,7 +19,7 @@ use sift_pg_base::zero::FromZeros;
 ///
 /// # Safety
 /// `rel` must be open, `spec` that of its parts and `rows` made for it.
-pub(crate) unsafe fn slab_write_part(
+pub(crate) fn slab_write_part(
     rel: &HostRel,
     part_id: u64,
     spec: &CSiftPartSpec,

@@ -35,7 +35,7 @@ pub unsafe extern "C" fn sift_pd_xlog_redo(r: *mut XLogReaderState) {
 pub fn sift_r3_del_rel_index_invalid(rel: &HostRel) -> bool {
     unsafe { DeleteMetadata::run(1, 0, rel.as_ptr()).mode != 0 }
 }
-pub unsafe fn sift_r3_del_global_vis_removable_fxid(fxid: u64) -> bool {
+pub fn sift_r3_del_global_vis_removable_fxid(fxid: u64) -> bool {
     let mut r = DeleteMetadata { kind: 2, value: fxid, ..Default::default() };
     unsafe { r.inspect(1) };
     r.mode != 0
@@ -55,7 +55,7 @@ pub fn sift_r3_del_manifest_find_key_try(
     let (_, entry) = find_key_ver_inner(rel, key, false)?;
     Ok(unsafe { ptr::read(ptr::from_ref(&entry).cast()) })
 }
-pub unsafe fn sift_r3_del_part_tail_read_try(
+pub fn sift_r3_del_part_tail_read_try(
     rel: &HostRel,
     e: &CPartitionEntryBuf,
     tv: &mut CPartTailViewBuf,
@@ -99,23 +99,23 @@ pub fn sift_r3_del_maint_note_parts_try(
         WriteDeletes { snapshot: core::ptr::from_ref(e).cast_mut().cast(), ..WriteDeletes::new(11, 0, rel.as_ptr()) };
     unsafe { r.pending_result() }
 }
-pub unsafe fn sift_r3_del_note_flushes_try(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<(), sift_host::SiftError> {
+pub fn sift_r3_del_note_flushes_try(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<(), sift_host::SiftError> {
     let mut r =
         WriteDeletes { snapshot: core::ptr::from_ref(e).cast_mut().cast(), ..WriteDeletes::new(12, 0, rel.as_ptr()) };
     unsafe { r.pending_result() }
 }
-pub unsafe fn sift_r3_del_grace_visit() {
+pub fn sift_r3_del_grace_visit() {
     unsafe { DeleteMetadata::run_op(2, 4) };
 }
 
-pub unsafe fn sift_r3_del_gate_finish_try() -> Result<(), SiftError> {
+pub fn sift_r3_del_gate_finish_try() -> Result<(), SiftError> {
     let mut r = WriteDeletes::op(16, 2);
     unsafe { r.delete_result() }
 }
-pub unsafe fn sift_r3_pend_count_read() {
+pub fn sift_r3_pend_count_read() {
     unsafe { DeleteMetadata::run_op(3, 1) };
 }
-pub unsafe fn sift_r3_pend_global_vis_removable_xid(xid: u32) -> bool {
+pub fn sift_r3_pend_global_vis_removable_xid(xid: u32) -> bool {
     unsafe { DeleteMetadata::run_oid(1, 3, xid).mode != 0 }
 }
 pub fn sift_r3_pend_wal_conflict_try(rel: &HostRel, fxid: u64) -> Result<(), SiftError> {
@@ -162,7 +162,7 @@ pub fn sift_r3_pend_release_until_quiet(rel: &HostRel, part_id: u64, head: u32, 
     }
 }
 
-pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
+pub(crate) fn sift_r3_del_lf_snapshot_try(
     rel: &HostRel,
     part_id: u64,
     key_lo: &sift_f2_manifest::BoundBytes,
@@ -216,7 +216,7 @@ pub(crate) fn sift_r3_del_gate_try(which: c_int) -> Result<(), sift_host::SiftEr
     let mut r = WriteDeletes { kind: 16, mode: if which == 0 { 0 } else { 1 }, ..Default::default() };
     unsafe { r.delete_result() }
 }
-pub(crate) unsafe fn sift_r3_del_derived_req_try(
+pub(crate) fn sift_r3_del_derived_req_try(
     rel: &HostRel,
     is_compressed: bool,
     marks: c_int,
@@ -265,7 +265,7 @@ pub(crate) fn sift_r3_del_pend_release_trimmed_try(
     let res = manifest_commit_inner(rel, &edit).map(|_| ());
     if quiet { Ok(()) } else { res }
 }
-pub(crate) unsafe fn sift_r3_del_commit_edit_try(
+pub(crate) fn sift_r3_del_commit_edit_try(
     rel: &HostRel,
     entry: &CSiftPartitionEntry,
     tv: &CPartTailViewBuf,

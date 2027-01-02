@@ -71,7 +71,7 @@ pub(crate) fn heat(
     let oldest = oldest_xid()?;
     let (blk, dir, bounds) = if chain == INVALID_BLOCK_NUMBER {
         // SAFETY: the store of the open relation describes its parts.
-        let bounds = unsafe { sift_l0_bounds_empty_known(store_spec(rel)?) };
+        let bounds = { sift_l0_bounds_empty_known(store_spec(rel)?) };
         let (blk, dir) = dir_create(&mut pages, new_dir(refs), oldest)?;
         (blk, dir, Some(bounds))
     } else {

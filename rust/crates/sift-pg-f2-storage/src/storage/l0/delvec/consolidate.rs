@@ -48,7 +48,7 @@ pub(super) struct ScratchCxGuard<'a> {
     _owner: crate::storage::common::ReleaseContext<'a>,
 }
 impl ScratchCxGuard<'_> {
-    pub(super) unsafe fn enter(name: &core::ffi::CStr) -> Result<Self, SiftError> {
+    pub(super) fn enter(name: &core::ffi::CStr) -> Result<Self, SiftError> {
         unsafe {
             let scx = crate::storage::abi::base::sift_f2d_mcxt_create(sift_r3_mcxt_current().as_ref(), name)?;
             let _guard = sift_pg_base::pg::PgMcxtGuard::switch(scx.mcxt().as_ptr());
@@ -56,7 +56,7 @@ impl ScratchCxGuard<'_> {
         }
     }
 }
-pub unsafe fn dv_settle_part_impl(
+pub fn dv_settle_part_impl(
     rel: &HostRel,
     part_id: u32,
     d: &mut CPartDesc,
@@ -89,7 +89,7 @@ pub unsafe fn dv_settle_part_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_dv_set_meta_try(
+pub(crate) fn sift_r3_dv_set_meta_try(
     rel: &HostRel,
     part_id: u32,
     h: &CDvHeaderData,

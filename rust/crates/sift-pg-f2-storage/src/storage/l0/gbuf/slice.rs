@@ -191,7 +191,7 @@ pub(crate) fn ensure_chunks(rel: &HostRel, gb: &CSiftF2GranuleBuf, chunks: &[c_i
         Ok(bytes_read)
     }
 }
-pub unsafe fn sift_f2_gbuf_load_maint(rel: &HostRel, gb: &CSiftF2GranuleBuf) {
+pub fn sift_f2_gbuf_load_maint(rel: &HostRel, gb: &CSiftF2GranuleBuf) {
     unsafe {
         pg_result(rel.as_ptr(), || {
             gb.maint_io.set(true);
@@ -200,7 +200,7 @@ pub unsafe fn sift_f2_gbuf_load_maint(rel: &HostRel, gb: &CSiftF2GranuleBuf) {
         })
     }
 }
-pub(crate) unsafe fn sift_f2_gbuf_init_sliced(
+pub(crate) fn sift_f2_gbuf_init_sliced(
     rel: &HostRel,
     gb: &mut CSiftF2GranuleBuf,
     load_chunks: bool,

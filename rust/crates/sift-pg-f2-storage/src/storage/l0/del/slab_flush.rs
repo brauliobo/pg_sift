@@ -26,7 +26,7 @@ fn build_settled_deletes(
     hit: &[bool],
     settled: &mut [bool],
 ) -> Result<(Option<PendingIndex>, c_int), SiftError> {
-    unsafe {
+    {
         let mut hc = CXidHorizonCacheBuf([0u8; 528]);
         sift_r3_dv_horizon_init_try(&mut hc, INVALID_FULL_XID)?;
         let mut tids = Vec::with_capacity(recs.len());
@@ -46,7 +46,7 @@ fn build_settled_deletes(
     }
 }
 
-pub(crate) unsafe fn del_slab_flush_impl(
+pub(crate) fn del_slab_flush_impl(
     rel: &HostRel,
     part_id: u64,
     key_lo: &sift_f2_manifest::BoundBytes,
@@ -55,7 +55,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
     recs: &[CPendDelRec],
     done: &mut [bool],
 ) -> Result<c_int, SiftError> {
-    unsafe {
+    {
         let nu = recs.len();
         let pd_recs: Vec<PendDelRec> =
             recs.iter().map(|r| PendDelRec { tid: r.tid, xmax: r.xmax, cmax: r.cmax }).collect();
@@ -102,12 +102,12 @@ pub(crate) unsafe fn del_slab_flush_impl(
         Ok(nsettled)
     }
 }
-pub(crate) unsafe fn l0_slab_due_impl(
+pub(crate) fn l0_slab_due_impl(
     rel: &HostRel,
     entry: &CPartitionEntryBuf,
     horizon: u64,
 ) -> Result<CSlabDue, SiftError> {
-    unsafe {
+    {
         let mut tv = CPartTailViewBuf([0; 264]);
         sift_r3_del_part_tail_read_try(rel, entry, &mut tv)?;
         let head = tv.l0_head();

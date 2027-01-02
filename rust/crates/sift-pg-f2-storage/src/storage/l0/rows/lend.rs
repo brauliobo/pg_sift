@@ -170,7 +170,7 @@ pub fn lend<R: Borrow<Rows>>(owner: R, spec: &CSiftPartSpec) -> Result<LentRows<
 ///
 /// # Safety
 /// `to` must be a live buffer that nobody appends to or changes from now on, and `spec` must outlive it.
-pub unsafe fn show_rows(to: &mut CRowBuf, rows: Rows, spec: &CSiftPartSpec) -> Result<(), SiftError> {
+pub fn show_rows(to: &mut CRowBuf, rows: Rows, spec: &CSiftPartSpec) -> Result<(), SiftError> {
     // SAFETY: the arrays of the buffer have a place per column, and those of the rows live in the context of the buffer.
     unsafe {
         let lent = lend(rows, spec)?;

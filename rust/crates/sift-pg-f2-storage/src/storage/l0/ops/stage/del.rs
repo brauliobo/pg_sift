@@ -21,11 +21,11 @@ pub(super) fn reindex(dels: &mut StagedDeletes) -> Result<(), SiftError> {
     Ok(dels.reindex()?)
 }
 
-pub unsafe fn sift_stage_find_delete(rel: &HostRel, tid: u64) -> Option<StagedDelete> {
-    unsafe { sift_stage_peek(rel) }?.dels.find(tid).copied()
+pub fn sift_stage_find_delete(rel: &HostRel, tid: u64) -> Option<StagedDelete> {
+    { sift_stage_peek(rel) }?.dels.find(tid).copied()
 }
 
-pub unsafe fn sift_r3_stage_del_stream(
+pub fn sift_r3_stage_del_stream(
     dels: Option<&mut StagedDeletes>,
     snap: Option<&sift_abi::HostSnap>,
     mut emit: impl FnMut(&mut [u64]) -> Result<(), SiftError>,

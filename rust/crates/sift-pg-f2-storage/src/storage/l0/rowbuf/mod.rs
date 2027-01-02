@@ -104,7 +104,7 @@ pub(crate) fn spec_int_keys(spec: &CSiftPartSpec) -> c_int {
 }
 use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 #[inline]
-pub unsafe fn sift_r3_rb_ctx_create_exact(
+pub fn sift_r3_rb_ctx_create_exact(
     name: &core::ffi::CStr,
 ) -> Result<sift_pg_base::pg::PgMemCtx<'_>, sift_host::SiftError> {
     let cx = sift_pg_base::guard::host_out(core::ptr::null_mut(), |cx, err| unsafe {
@@ -127,7 +127,7 @@ pub fn sift_r3_rb_granule_rows() -> c_int {
     crate::c::limit_of(c"f2_granule_rows", 8192) as i32
 }
 #[inline]
-pub unsafe fn sift_r3_rb_num64_datum_try<'a>(v: i64, scale: u8) -> Result<&'a [u8], sift_host::SiftError> {
+pub fn sift_r3_rb_num64_datum_try<'a>(v: i64, scale: u8) -> Result<&'a [u8], sift_host::SiftError> {
     unsafe {
         let d = (crate::host::bindings().agg.sift_r3_rs_num64_datum)(v, scale)?;
         let p = core::ptr::with_exposed_provenance::<u8>(d as usize);
@@ -143,7 +143,7 @@ pub unsafe fn sift_r3_rb_num64_datum_try<'a>(v: i64, scale: u8) -> Result<&'a [u
         Ok(sift_pg_base::guard::opt_slice(p, len as usize))
     }
 }
-pub unsafe fn sift_r3_rb_chunk_put_tids_try(
+pub fn sift_r3_rb_chunk_put_tids_try(
     s: &mut CStringInfoData,
     tids: &[u64],
     rf: &mut CChunkRef,

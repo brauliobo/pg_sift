@@ -193,7 +193,7 @@ pub(super) struct KeyReader {
 impl KeyReader {
     /// # Safety
     /// `info` belongs to the index. It and `memory` live at least as long as the reader is used.
-    pub(super) unsafe fn new(index: &HostRel, info: &PgIndexInfo, memory: McxtRef<'_>) -> Result<Self, SiftError> {
+    pub(super) fn new(index: &HostRel, info: &PgIndexInfo, memory: McxtRef<'_>) -> Result<Self, SiftError> {
         let info: NonNull<IndexInfo> = NonNull::from(info).cast();
         // SAFETY: the caller vouches for the memory and the info.
         unsafe {
@@ -273,7 +273,7 @@ impl KeyRows<'_> {
             pg::FormIndexDatum(info.as_ptr(), slot, estate.as_ptr(), to.as_mut_ptr(), to_null.as_mut_ptr());
         })?;
         // SAFETY: the values were read for this key, and they live until the next row is read.
-        read(unsafe { key.values(&values, &nulls) })
+        read({ key.values(&values, &nulls) })
     }
 
     /// Gives `put` the fingerprint of the key of each row, until it has no room. Tells whether there was room.

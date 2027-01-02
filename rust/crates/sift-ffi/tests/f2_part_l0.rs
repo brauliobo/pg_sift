@@ -408,7 +408,7 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
     };
     let mut perm: [c_int; 4] = [0; 4];
     // SAFETY: valid `rb`, `spec`, `perm`.
-    unsafe { sift_rowbuf_sort_perm(&rb, &spec, &mut perm) };
+    sift_rowbuf_sort_perm(&rb, &spec, &mut perm);
     assert_eq!(perm, [3, 1, 2, 0]);
 
     // SAFETY: sorts `rb` in place.
@@ -423,7 +423,7 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
 
     let rev = [3, 2, 1, 0];
     // SAFETY: valid permutation.
-    unsafe { sift_rowbuf_permute(&mut rb, &rev) };
+    sift_rowbuf_permute(&mut rb, &rev);
     // SAFETY: inspects permuted column 0.
     assert_eq!(unsafe { core::slice::from_raw_parts(*rb.i, rb.n as usize) }, &[30, 20, 10, 10]);
 
@@ -542,7 +542,7 @@ fn deletion_lookup_distinguishes_live_frozen_and_versioned_rows() {
     let mut versions = [CDvXmaxEntry { xmax: 42, cmax: 8 }, CDvXmaxEntry { xmax: 43, cmax: 9 }];
     let mut granule =
         CDvGran { granule_rows: 5, ndead: rows.len() as i32, rows: rows.as_mut_ptr(), ..FromZeros::new_zeroed() };
-    let lookup = |g: &CDvGran, row| unsafe { sift_dv_find(g, row).map(|v| (v.xmax, v.cmax)) };
+    let lookup = |g: &CDvGran, row| sift_dv_find(g, row).map(|v| (v.xmax, v.cmax));
     assert_eq!(lookup(&granule, 2), None);
     assert_eq!(lookup(&granule, 4), Some((0, 0)));
     granule.xmax = versions.as_mut_ptr();

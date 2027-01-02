@@ -255,7 +255,7 @@ impl CRowBuf {
     /// # Safety
     /// The text and the payload of `cell` must be readable.
     #[inline]
-    pub(super) unsafe fn set_host_cell(&mut self, c: usize, at: usize, cell: &CSiftCell) -> Result<(), SiftError> {
+    pub(super) fn set_host_cell(&mut self, c: usize, at: usize, cell: &CSiftCell) -> Result<(), SiftError> {
         let room = self.room_of(c);
         if at >= room {
             return Err(cap_exceeded());
@@ -329,7 +329,7 @@ impl CRowBuf {
     /// Sets value `at` of column `c`.
     pub fn set(&mut self, c: usize, at: usize, cell: Cell<'_>) -> Result<(), SiftError> {
         // SAFETY: the text and the payload are borrowed.
-        unsafe { self.set_host_cell(c, at, &host_cell(cell)) }
+        self.set_host_cell(c, at, &host_cell(cell))
     }
 
     /// Gives row `r` another address, also in its key.
@@ -400,7 +400,7 @@ impl CRowBuf {
         for (c, cell) in cells.iter().enumerate().take(self.columns()) {
             if self.group_of(c).is_none() {
                 // SAFETY: the caller promises it.
-                unsafe { self.set_host_cell(c, row, cell)? };
+                { self.set_host_cell(c, row, cell)? };
             }
         }
         for at in 0..self.groups().len() {

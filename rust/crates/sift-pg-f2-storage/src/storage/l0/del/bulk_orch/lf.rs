@@ -18,7 +18,7 @@ struct LfWork<'a> {
     marks: c_int,
 }
 
-pub(super) unsafe fn lf_attempt(
+pub(super) fn lf_attempt(
     rel: &HostRel,
     part_id: u64,
     key_lo: &BoundBytes,

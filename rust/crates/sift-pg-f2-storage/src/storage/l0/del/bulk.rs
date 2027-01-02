@@ -23,7 +23,7 @@ pub(super) struct CombinedRecs<'a> {
     pub running: &'a [bool],
 }
 
-pub(super) unsafe fn combine_recs<'a>(
+pub(super) fn combine_recs<'a>(
     pend: &'a [CPendDelRec],
     recs_in: &'a [CPendDelRec],
 ) -> Result<CombinedRecs<'a>, sift_host::SiftError> {
@@ -51,7 +51,7 @@ pub(super) unsafe fn combine_recs<'a>(
     }
 }
 
-pub(super) unsafe fn collect_unresolved_waiting<'a>(
+pub(super) fn collect_unresolved_waiting<'a>(
     comb: &CombinedRecs<'a>,
     done: &[bool],
     wait: u16,
@@ -87,7 +87,7 @@ pub(crate) struct PartLocateHit<'a> {
     pub unaborted: bool,
 }
 
-pub(crate) unsafe fn sift_rs_del_locate_part_with_cs<T>(
+pub(crate) fn sift_rs_del_locate_part_with_cs<T>(
     rel: &HostRel,
     d: &CSiftPartDesc,
     part_id: u64,
@@ -109,13 +109,13 @@ pub(crate) unsafe fn sift_rs_del_locate_part_with_cs<T>(
     }
 }
 
-pub unsafe fn sift_rs_del_apply_dv_delta(
+pub fn sift_rs_del_apply_dv_delta(
     rel: &HostRel,
     d: &CSiftPartDesc,
     append: &CDvAppend,
     updated: &mut Vec<CSiftPartDesc>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_dv_write_delta(rel, d, append)? };
+    { sift_r3_dv_write_delta(rel, d, append)? };
     let sflags = u32::from(SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL);
     if let Some(section_flags) = dv_delta_updated_section_flags(d.section_flags, sflags, SIFT_PART_DESC_DV_META.into())
     {

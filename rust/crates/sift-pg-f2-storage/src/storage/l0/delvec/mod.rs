@@ -105,7 +105,7 @@ pub struct CDvStream {
     pub dv_gen: u64,
 }
 impl CDvStream {
-    unsafe fn from_bytes(dv_gen: u64, data: crate::host::HostBytes) -> Self {
+    fn from_bytes(dv_gen: u64, data: crate::host::HostBytes) -> Self {
         let len = data.len() as u32;
         Self { dv_gen, bytes: unsafe { data.leak() }.as_mut_ptr().cast(), len, _pad: 0 }
     }
@@ -186,7 +186,7 @@ pub(crate) fn fxid_follows(a: u64, b: u64) -> bool {
     a > b
 }
 #[inline]
-pub unsafe fn sift_r3_dv_xid_cache_init(xc: &mut CXidCacheBuf, snap: Option<&sift_abi::HostSnap>) {
+pub fn sift_r3_dv_xid_cache_init(xc: &mut CXidCacheBuf, snap: Option<&sift_abi::HostSnap>) {
     unsafe {
         (crate::host::bindings().crt.sift_xid_cache_init)(
             core::ptr::from_mut(xc).cast(),
@@ -194,7 +194,7 @@ pub unsafe fn sift_r3_dv_xid_cache_init(xc: &mut CXidCacheBuf, snap: Option<&sif
         )
     };
 }
-pub unsafe fn sift_r3_dv_horizon_init_try(
+pub fn sift_r3_dv_horizon_init_try(
     hc: &mut CXidHorizonCacheBuf,
     horizon: u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -207,14 +207,14 @@ pub unsafe fn sift_r3_dv_horizon_init_try(
     Ok(())
 }
 #[inline]
-pub unsafe fn sift_r3_dv_horizon_older(hc: &CXidHorizonCacheBuf, xid: u32) -> bool {
+pub fn sift_r3_dv_horizon_older(hc: &CXidHorizonCacheBuf, xid: u32) -> bool {
     unsafe {
         let c = &*core::ptr::from_ref(hc).cast::<crate::host::CXidHorizonCache>();
         sift_r3_dv_xid_fxid_at(c.next.value, xid) < c.horizon.value
     }
 }
 #[inline]
-pub unsafe fn sift_r3_dv_horizon_status_try(hc: &mut CXidHorizonCacheBuf, xid: u32) -> c_int {
+pub fn sift_r3_dv_horizon_status_try(hc: &mut CXidHorizonCacheBuf, xid: u32) -> c_int {
     unsafe { (crate::host::bindings().crt.sift_xid_horizon_status)(core::ptr::from_mut(hc).cast(), xid) }
 }
 pub use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r3_dv_fsm_release_try;

@@ -35,7 +35,7 @@ pub fn sift_l0_bounds_set_keys(b: &mut CL0Bounds, key_sig: u32, key: &BoundBytes
     sift_r3_l0_bound_set_tid(&mut b.key_lo, 0);
     sift_r3_l0_bound_set_tid(&mut b.key_hi, SIFT_BOUND_TID_MAX);
 }
-pub unsafe fn sift_l0_bounds_empty_known(spec: &CSiftPartSpec) -> CL0Bounds {
+pub fn sift_l0_bounds_empty_known(spec: &CSiftPartSpec) -> CL0Bounds {
     let mut b = CL0Bounds::ZERO;
     if spec.nsort > 0 {
         b.flags |= SIFT_L0B_HAS_KEYS;
@@ -51,7 +51,7 @@ pub unsafe fn sift_l0_bounds_empty_known(spec: &CSiftPartSpec) -> CL0Bounds {
     }
     b
 }
-pub unsafe fn sift_l0_bounds_from_cells(spec: &CSiftPartSpec, key: &BoundBytes, cells: &[CSiftCell]) -> CL0Bounds {
+pub fn sift_l0_bounds_from_cells(spec: &CSiftPartSpec, key: &BoundBytes, cells: &[CSiftCell]) -> CL0Bounds {
     unsafe {
         let mut b = CL0Bounds::ZERO;
         b.flags = SIFT_L0B_NONEMPTY;

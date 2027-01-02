@@ -19,7 +19,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 fn read_cov_pages(rel: &HostRel, first_blk: u32, dv_gen: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-    unsafe {
+    {
         sift_r3_dv_phase_visit(0);
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
         for (page_no, chunk) in dst.chunks_mut(SIFT_PAGE_PAYLOAD).enumerate() {
@@ -104,7 +104,7 @@ pub(super) fn dv_v2_dirty_granules_impl(
     nwords: usize,
     dirty_bits: Option<&mut [u64]>,
 ) -> Result<Option<u32>, SiftError> {
-    unsafe { sift_r3_dv_phase_visit(2) };
+    { sift_r3_dv_phase_visit(2) };
     dv_read_coverage_impl(rel, d, |bits, _| {
         let words = bits.as_chunks::<8>().0.iter().copied().map(u64::from_ne_bytes).take(nwords);
         if let Some(dirty) = dirty_bits.filter(|_| !bits.is_empty()) {
@@ -268,7 +268,7 @@ pub fn test_baseline_tail(base: &[u8]) -> Result<Vec<u8>, SiftError> {
     put(&mut bytes, core::mem::offset_of!(CDvHeaderData, pad), &h.pad.to_ne_bytes())?;
     Ok(bytes)
 }
-pub unsafe fn sift_r3_dv_prepare_delta<'a>(
+pub fn sift_r3_dv_prepare_delta<'a>(
     d: &CSiftPartDesc,
     img: &CDvImage<'_>,
     marks: &[CDvMark],
@@ -351,7 +351,7 @@ pub unsafe fn sift_r3_dv_prepare_delta<'a>(
     }
 }
 pub use super::pg::sift_r3_dv_write_delta_try as sift_r3_dv_write_delta;
-pub unsafe fn sift_dv_stream_untailed(p_0: &HostRel, p_1: u32, p_2: &mut u32) -> bool {
+pub fn sift_dv_stream_untailed(p_0: &HostRel, p_1: u32, p_2: &mut u32) -> bool {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0.as_ptr(), false, |out, eb| {
             crate::guard::run_ffi(eb, || {

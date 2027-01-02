@@ -38,7 +38,7 @@ fn new_spool() -> Result<RecordSpool<u64>, SiftError> {
 ///
 /// # Safety
 /// `rows` is an open spool.
-unsafe fn write_tid(rows: RecordSpool<u64>, tid: u64) -> Result<(), SiftError> {
+fn write_tid(rows: RecordSpool<u64>, tid: u64) -> Result<(), SiftError> {
     let owner = &raw mut pg::CurrentResourceOwner;
     // SAFETY: only this thread uses the current owner, which is as before afterwards, also after an error.
     unsafe {
@@ -50,15 +50,15 @@ unsafe fn write_tid(rows: RecordSpool<u64>, tid: u64) -> Result<(), SiftError> {
 }
 
 /// Ends the queue that is read first.
-unsafe fn drop_last(updates: &mut Vec<StageUpdates>) {
+fn drop_last(updates: &mut Vec<StageUpdates>) {
     if let Some(rows) = updates.pop().and_then(|queue| queue.spool) {
         unsafe { rows.close() };
     }
 }
 
 /// Takes the next update from the queue, or nothing when it is not the one at `want`.
-pub unsafe fn take_update(st: &mut CTxnStage, want: Option<u64>) -> Result<Option<(u64, CStageBy)>, SiftError> {
-    unsafe {
+pub fn take_update(st: &mut CTxnStage, want: Option<u64>) -> Result<Option<(u64, CStageBy)>, SiftError> {
+    {
         sift_r3_l0_phase_visit(4);
         let updates = &mut st.updates;
         let Some(q) = updates.last_mut() else {
@@ -82,7 +82,7 @@ pub unsafe fn take_update(st: &mut CTxnStage, want: Option<u64>) -> Result<Optio
     }
 }
 
-pub unsafe fn sift_r3_stage_queue_update(st: &mut CTxnStage, tid: u64, by: CStageBy) -> Result<(), SiftError> {
+pub fn sift_r3_stage_queue_update(st: &mut CTxnStage, tid: u64, by: CStageBy) -> Result<(), SiftError> {
     unsafe {
         sift_r3_l0_phase_visit(3);
 
@@ -104,7 +104,7 @@ pub unsafe fn sift_r3_stage_queue_update(st: &mut CTxnStage, tid: u64, by: CStag
         Ok(())
     }
 }
-pub unsafe fn sift_r3_stage_drain_updates(
+pub fn sift_r3_stage_drain_updates(
     rel: Option<&HostRel>,
     st: &mut CTxnStage,
 ) -> Result<(), sift_host::SiftError> {
@@ -123,11 +123,11 @@ pub unsafe fn sift_r3_stage_drain_updates(
     }
 }
 /// Gives the queued updates of a subtransaction to its parent, or drops them when it has none left.
-pub unsafe fn sift_stage_updates_end_sub(updates: &mut Vec<StageUpdates>, sub: u32, parent: Option<u32>) {
+pub fn sift_stage_updates_end_sub(updates: &mut Vec<StageUpdates>, sub: u32, parent: Option<u32>) {
     sift_r3_l0_phase_visit(6);
     let Some(parent) = parent else {
         while updates.last().is_some_and(|q| q.by.sub == sub) {
-            unsafe { drop_last(updates) };
+            { drop_last(updates) };
         }
         return;
     };

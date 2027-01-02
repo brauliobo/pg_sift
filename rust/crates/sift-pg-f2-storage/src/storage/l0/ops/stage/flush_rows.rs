@@ -60,7 +60,7 @@ pub(crate) struct ScratchTopCx<'a> {
 }
 
 impl<'a> ScratchTopCx<'a> {
-    pub(crate) unsafe fn enter(parent: Option<&'a HostMemCtx>, name: &'static CStr) -> Result<Self, SiftError> {
+    pub(crate) fn enter(parent: Option<&'a HostMemCtx>, name: &'static CStr) -> Result<Self, SiftError> {
         unsafe {
             let cx = sift_f2d_mcxt_create(parent, name)?;
             Ok(Self { entered: Some(PgMcxtGuard::switch(cx.mcxt().as_ptr())), cx })
@@ -123,7 +123,7 @@ fn fused_records(
 
 /// Lets `write` store rows, and takes those that it counted out of `rows`, whether it succeeds or not: nobody can write
 /// them again.
-unsafe fn store<T>(
+fn store<T>(
     rel: &HostRel,
     rows: &mut Rows,
     compressed: bool,
@@ -141,11 +141,11 @@ unsafe fn store<T>(
         rows.drop_first(stored);
     }
     // SAFETY: the caller has the relation open.
-    let noted = unsafe { note_part_flushed(rel, compressed, &runs) };
+    let noted = { note_part_flushed(rel, compressed, &runs) };
     written.and_then(|written| noted.map(|()| written))
 }
 
-unsafe fn write_part(
+fn write_part(
     rel: &HostRel,
     input: &WriteInput<'_>,
     range: &PartRange,
@@ -190,14 +190,14 @@ unsafe fn write_part(
     }
 }
 
-unsafe fn write_spilled(
+fn write_spilled(
     rel: &HostRel,
     input: &WriteInput<'_>,
     (range, bounds): (&PartRange, &CL0Bounds),
     rows: &mut Rows,
     run: Option<&DelRun>,
 ) -> Result<Written, SiftError> {
-    unsafe {
+    {
         if test_fails(c"stage_route_moved") {
             return Ok(Written::as_slab(SIFT_L0_MOVED));
         }
@@ -227,27 +227,27 @@ unsafe fn write_spilled(
 
 /// Writes rows that carry their values, and leaves in `rows` those that are not stored, which own the pages of their
 /// wide values.
-unsafe fn write_values(
+fn write_values(
     rel: &HostRel,
     input: &WriteInput<'_>,
     to: (&PartRange, &CL0Bounds),
     rows: &mut Rows,
     run: Option<&DelRun>,
 ) -> Result<Written, SiftError> {
-    unsafe {
+    {
         spill_wide(rel, rows)?;
         write_spilled(rel, input, to, rows, run)
     }
 }
 
-unsafe fn write_refs(
+fn write_refs(
     rel: &HostRel,
     input: &WriteInput<'_>,
     (range, bounds): (&PartRange, &CL0Bounds),
     rows: &mut Rows,
     run: Option<&DelRun>,
 ) -> Result<Written, SiftError> {
-    unsafe {
+    {
         let refs = refs_of(rows)?;
         if let Some(recs) = fused_records(rel, input, range.part_id, rows, run)? {
             let append =
@@ -278,7 +278,7 @@ fn refs_of(rows: &Rows) -> Result<BudgetVec<u8>, SiftError> {
 
 /// Writes the rows that heap references stand for, as many at a time as memory allows, and forgets the references of
 /// those that are stored.
-unsafe fn write_values_of_refs(
+fn write_values_of_refs(
     rel: &HostRel,
     input: &WriteInput<'_>,
     staged: &mut StagedRows,
@@ -319,13 +319,13 @@ unsafe fn write_values_of_refs(
 
 /// Writes the rows of part `at`, and with a few of them the deletes of `run`. Those that are stored leave the part, also
 /// when an error follows.
-pub(super) unsafe fn write_part_rows(
+pub(super) fn write_part_rows(
     rel: &HostRel,
     st: &mut CTxnStage,
     at: usize,
     run: Option<&DelRun>,
 ) -> Result<Written, SiftError> {
-    unsafe {
+    {
         let source = st.row_source;
         let input = WriteInput { spec: &st.spec, dels: &st.dels, bulk: st.bulk_rows > 0 };
         let written = st.rows.write_part(at, |part| -> Result<Written, SiftError> {
@@ -352,13 +352,13 @@ pub(super) unsafe fn write_part_rows(
 
 /// Writes the parts one by one, and stops with `false` when one of them has moved. `flushed` gets the partitions
 /// written while a worker can maintain them.
-unsafe fn write_parts(
+fn write_parts(
     rel: &HostRel,
     st: &mut CTxnStage,
     at_end: bool,
     flushed: &mut Vec<PartRange>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let maint = (crate::host::bindings().maint.sift_maint_here_available)();
         sift_r3_sf_phase_visit(0);
         for at in 0..st.rows.parts().len() {
@@ -461,8 +461,8 @@ fn cancel_deleted(st: &mut CTxnStage) -> Result<(), SiftError> {
 
 /// Frees the pages of the wide values of the running subtransaction, whose rows end with it after an error. Those of
 /// outer ones can still be written.
-pub(super) unsafe fn give_back(rel: &HostRel, st: &mut CTxnStage) {
-    unsafe {
+pub(super) fn give_back(rel: &HostRel, st: &mut CTxnStage) {
+    {
         let running = pg::GetCurrentSubTransactionId();
         for at in 0..st.rows.parts().len() {
             let rows = &mut st.rows.part_mut(at).rows;
@@ -473,8 +473,8 @@ pub(super) unsafe fn give_back(rel: &HostRel, st: &mut CTxnStage) {
 }
 
 /// Writes all rows a transaction holds back of a relation.
-pub(super) unsafe fn write_stage(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
-    unsafe {
+pub(super) fn write_stage(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
+    {
         sift_r3_sf_phase_visit(2);
         if st.rows.parts().is_empty() {
             return Ok(());
@@ -498,13 +498,13 @@ pub(super) unsafe fn write_stage(rel: &HostRel, st: &mut CTxnStage, at_end: bool
     }
 }
 
-unsafe fn write_or_reroute(
+fn write_or_reroute(
     rel: &HostRel,
     st: &mut CTxnStage,
     at_end: bool,
     flushed: &mut Vec<PartRange>,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         if write_parts(rel, st, at_end, flushed)? {
             return Ok(());
         }
@@ -523,7 +523,7 @@ unsafe fn write_or_reroute(
     }
 }
 
-unsafe fn note_flushes(rel: &HostRel, flushed: &[PartRange]) -> Result<(), SiftError> {
+fn note_flushes(rel: &HostRel, flushed: &[PartRange]) -> Result<(), SiftError> {
     unsafe {
         if flushed.is_empty() {
             return Ok(());

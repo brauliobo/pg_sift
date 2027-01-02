@@ -48,17 +48,17 @@ pub(super) struct CxScopeGuard {
     pub cx: *mut sift_abi::HostMemCtx,
 }
 impl CxScopeGuard {
-    pub(super) unsafe fn enter(name: &CStr) -> Result<Self, SiftError> {
-        let g = unsafe { Self::create_inactive(name)? };
-        unsafe { g.switch() };
+    pub(super) fn enter(name: &CStr) -> Result<Self, SiftError> {
+        let g = { Self::create_inactive(name)? };
+        { g.switch() };
         Ok(g)
     }
-    pub(super) unsafe fn create_inactive(name: &CStr) -> Result<Self, SiftError> {
+    pub(super) fn create_inactive(name: &CStr) -> Result<Self, SiftError> {
         let old = unsafe { sift_r3_mcxt_current() };
         let cx = unsafe { sift_f2d_mcxt_create(old.as_ref(), name)?.into_raw() };
         Ok(Self { guard: core::cell::Cell::new(None), old, cx })
     }
-    pub(super) unsafe fn switch(&self) {
+    pub(super) fn switch(&self) {
         self.guard.set(Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.cx) }));
     }
     pub(super) fn restore(&self) {

@@ -70,7 +70,7 @@ pub fn sql_f2_stage(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError
 }
 pub fn sql_f2_stage_flush(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::write_index(fcinfo)?;
-    unsafe { sift_r3_stage_flush(rel.host()) }?;
+    { sift_r3_stage_flush(rel.host()) }?;
     Ok(SqlRet::Void)
 }
 pub fn sql_f2_stage_rows(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

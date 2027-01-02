@@ -286,7 +286,7 @@ pub(in crate::cube) fn sift_f2a_refresh_compact_rebuild(
 struct PostingDependencies<'a>(sift_pg_base::pg::PgBox<'a, crate::shared::SiftRdepBuilder>);
 impl Drop for PostingDependencies<'_> {
     fn drop(&mut self) {
-        unsafe { crate::host::sift_rdep_builder_free(&mut *self.0) }
+        crate::host::sift_rdep_builder_free(&mut *self.0)
     }
 }
 pub(in crate::cube) fn sift_f2a_mpost_build_rdep<'a>(

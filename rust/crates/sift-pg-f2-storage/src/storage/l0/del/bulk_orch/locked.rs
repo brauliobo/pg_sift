@@ -14,7 +14,7 @@ pub(super) enum LockedDelete<'a> {
     Flush(u32, &'a sift_pg_base::abi::CSiftPartSpec),
 }
 
-pub(super) unsafe fn del_bulk_locked<'a>(
+pub(super) fn del_bulk_locked<'a>(
     rel: &HostRel,
     mut part_id: u64,
     key_lo: &BoundBytes,

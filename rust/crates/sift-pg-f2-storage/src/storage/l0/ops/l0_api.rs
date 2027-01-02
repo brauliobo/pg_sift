@@ -26,7 +26,7 @@ pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut sift_abi::ffi::CStringInfoD
 ///
 /// # Safety
 /// `key_lo` points to a key, and `spec` is the layout that the rows of the slab were written with.
-pub unsafe fn sift_l0_slab_flush_at(
+pub fn sift_l0_slab_flush_at(
     rel: &sift_abi::HostRel,
     part_id: u64,
     key_lo: &BoundBytes,
@@ -40,15 +40,15 @@ pub unsafe fn sift_l0_slab_flush_at(
         })
     }
 }
-pub unsafe fn sift_l0_slab_flush(
+pub fn sift_l0_slab_flush(
     rel: &sift_abi::HostRel,
     part_id: u64,
     key_lo: &BoundBytes,
     spec: &crate::abi::sift_types::CSiftPartSpec,
 ) -> bool {
-    unsafe { sift_l0_slab_flush_at(rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER) }
+    sift_l0_slab_flush_at(rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER)
 }
-pub unsafe fn sift_l0_slab_is_dir(rel: &sift_abi::HostRel, part_id: u64, blk: u32) -> bool {
+pub fn sift_l0_slab_is_dir(rel: &sift_abi::HostRel, part_id: u64, blk: u32) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |directory| {
             *directory = SlabKind::of(rel, part_id as u32, blk)?.directory;

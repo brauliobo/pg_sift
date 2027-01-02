@@ -35,7 +35,7 @@ fn pin_retire_dv(pin: &CSiftF2PartPin) {
         }
     }
 }
-pub unsafe fn sift_f2_pin_take_desc(pin: &CSiftF2PartPin, d: &CPartDesc) {
+pub fn sift_f2_pin_take_desc(pin: &CSiftF2PartPin, d: &CPartDesc) {
     unsafe {
         let current = pin.desc.get();
         let d_snap = read_desc_snap(&*ptr::from_ref(d).cast());
@@ -251,7 +251,7 @@ fn pin_dv_cov_clean(
         Ok(false)
     }
 }
-pub unsafe fn sift_f2_pin_dv<'a>(rel: &HostRel, pin: &'a CSiftF2PartPin) -> Option<&'a CDv> {
+pub fn sift_f2_pin_dv<'a>(rel: &HostRel, pin: &'a CSiftF2PartPin) -> Option<&'a CDv> {
     unsafe {
         pg_result_out(rel.as_ptr(), None, |out| {
             *out = sift_r3_pin_dv(rel, pin)?;
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sift_f2_pin_dv_granule(
         })
     }
 }
-pub unsafe fn sift_r3_pin_dv_granule<'a>(
+pub fn sift_r3_pin_dv_granule<'a>(
     rel: &HostRel,
     pin: &'a CSiftF2PartPin,
     g: u32,

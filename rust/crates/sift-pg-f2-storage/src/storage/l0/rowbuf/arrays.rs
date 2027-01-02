@@ -245,14 +245,14 @@ impl CRowBuf {
     pub fn cell(&self, c: usize, at: usize) -> CSiftCell {
         assert!(at < self.len_of(c), "sift: a row buffer has no value {at} in column {c}");
         // SAFETY: the values of the rows are set.
-        unsafe { self.written_cell(c, at) }
+        self.written_cell(c, at)
     }
     /// As `cell`, also for a row that is being added.
     ///
     /// # Safety
     /// Value `at` of column `c` must be set.
     #[inline]
-    pub(super) unsafe fn written_cell(&self, c: usize, at: usize) -> CSiftCell {
+    pub(super) fn written_cell(&self, c: usize, at: usize) -> CSiftCell {
         let room = self.room_of(c);
         assert!(at < room, "sift: a row buffer has no value {at} in column {c}");
         // SAFETY: each column array has room for `room` values, and the caller promises `at` is set.

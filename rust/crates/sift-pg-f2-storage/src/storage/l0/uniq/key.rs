@@ -54,7 +54,7 @@ pub(super) struct UniqueScanKeys<'a> {
 impl UniqueColumn {
     /// # Safety
     /// As [`UniqueKey::new`].
-    unsafe fn new(index: &HostRel, at: usize, memory: McxtRef<'_>) -> Result<Self, SiftError> {
+    fn new(index: &HostRel, at: usize, memory: McxtRef<'_>) -> Result<Self, SiftError> {
         let (Some(column), Some(key)) = (index.column(at), index.index_key(at)) else {
             return Err(SiftError::invariant(format!("the index has no key column {at}")));
         };
@@ -87,7 +87,7 @@ impl UniqueColumn {
     ///
     /// # Safety
     /// The value is of the type of this column.
-    unsafe fn stored<'v>(&self, value: &'v Datum, only: bool) -> Option<&'v [u8]> {
+    fn stored<'v>(&self, value: &'v Datum, only: bool) -> Option<&'v [u8]> {
         match usize::try_from(self.len) {
             Ok(0) => None,
             // SAFETY: a datum has 8 bytes, and the first ones hold a value that is passed in it.
@@ -97,7 +97,7 @@ impl UniqueColumn {
             // SAFETY: any other value of a fixed length is a pointer to that many bytes.
             Ok(len) => Some(unsafe { opt_slice(*value as *const u8, len) }),
             // SAFETY: a negative length means a value of variable length.
-            Err(_) if only => unsafe { inline_varlena(*value) },
+            Err(_) if only => { inline_varlena(*value) },
             Err(_) => None,
         }
     }
@@ -107,7 +107,7 @@ impl UniqueColumn {
 ///
 /// # Safety
 /// `datum` points to a value of variable length that lives for `'a`.
-unsafe fn inline_varlena<'a>(datum: Datum) -> Option<&'a [u8]> {
+fn inline_varlena<'a>(datum: Datum) -> Option<&'a [u8]> {
     let p = datum as *const u8;
     // SAFETY: the first byte tells how long the header is, and the header how long the value is.
     unsafe {
@@ -124,11 +124,11 @@ unsafe fn inline_varlena<'a>(datum: Datum) -> Option<&'a [u8]> {
 impl UniqueKey {
     /// # Safety
     /// `memory` lives at least as long as the key is used. The functions of the key keep their state there.
-    pub(super) unsafe fn new(index: &HostRel, memory: McxtRef<'_>) -> Result<Self, SiftError> {
+    pub(super) fn new(index: &HostRel, memory: McxtRef<'_>) -> Result<Self, SiftError> {
         let Some(shape) = index.index() else { return Err(SiftError::invariant("a table has no unique key")) };
         // SAFETY: the caller upholds the same contract.
         let columns =
-            (0..shape.keys).map(|at| unsafe { UniqueColumn::new(index, at, memory) }).collect::<Result<_, _>>()?;
+            (0..shape.keys).map(|at| { UniqueColumn::new(index, at, memory) }).collect::<Result<_, _>>()?;
         Ok(Self { columns, nulls_not_distinct: shape.nulls_not_distinct })
     }
 
@@ -151,7 +151,7 @@ impl UniqueKey {
     /// # Safety
     /// Both arrays have an entry for each column of the key. A value that is not null is of the type of its
     /// column and lives for `'a`.
-    pub(super) unsafe fn values<'a>(&'a self, values: &'a [Datum], nulls: &'a [bool]) -> UniqueKeyValues<'a> {
+    pub(super) fn values<'a>(&'a self, values: &'a [Datum], nulls: &'a [bool]) -> UniqueKeyValues<'a> {
         UniqueKeyValues { key: self, values: &values[..self.len()], nulls: &nulls[..self.len()] }
     }
 }
@@ -226,7 +226,7 @@ impl<'a> UniqueKeyValues<'a> {
         let mut kept = CUniqKey::new(locator, hash);
         for ((column, value), hash) in self.columns().zip(hashes) {
             // SAFETY: the value is of the type of its column.
-            kept.add(hash, value.and_then(|value| unsafe { column.stored(value, self.key.len() == 1) }));
+            kept.add(hash, value.and_then(|value| { column.stored(value, self.key.len() == 1) }));
         }
         Ok(kept)
     }

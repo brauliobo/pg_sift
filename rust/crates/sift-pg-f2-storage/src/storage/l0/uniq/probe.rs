@@ -60,7 +60,7 @@ fn staged_hits(index: &HostRel, key: &CUniqKey) -> Result<Vec<CUniqHit>, SiftErr
 /// Writes the new rows of this transaction to the index.
 pub(super) fn spill(index: &HostRel) -> Result<(), SiftError> {
     // SAFETY: the index is open.
-    unsafe { sift_r3_stage_flush(index)? };
+    { sift_r3_stage_flush(index)? };
     sift_uniq_shm_release(&index.locator());
     Ok(())
 }
@@ -162,7 +162,7 @@ pub struct UniqLookup<'a> {
 ///
 /// # Safety
 /// The scan is open and has its keys.
-pub unsafe fn unique_lookup<'a>(
+pub fn unique_lookup<'a>(
     scan: &HostIndexScan,
     memory: McxtRef<'a>,
 ) -> Result<Option<UniqLookup<'a>>, SiftError> {
@@ -196,7 +196,7 @@ pub unsafe fn unique_lookup<'a>(
     let own = PgMemCtx::growing(unsafe { McxtRef::from_raw(ptr::null_mut()) }, c"sift unique lookup")?;
     let reader = KeyReader::open(index, own.mcxt())?;
     // SAFETY: the scan compares the columns of the key with values of their types.
-    let key = unsafe { reader.key.values(&values, &nulls) };
+    let key = { reader.key.values(&values, &nulls) };
     if key.is_free() {
         return Ok(None);
     }

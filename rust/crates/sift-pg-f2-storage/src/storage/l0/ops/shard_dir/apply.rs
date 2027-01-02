@@ -74,7 +74,7 @@ struct ShardSlot<'s> {
 impl<'s> ShardSlot<'s> {
     /// # Safety
     /// `slot` is a queued slot, whose writer waits for its answer.
-    unsafe fn at(head: &'s SlotHead) -> Self {
+    fn at(head: &'s SlotHead) -> Self {
         // SAFETY: as the caller promises; what is queued follows its head.
         unsafe {
             let slot = ptr::from_ref(head);

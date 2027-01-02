@@ -114,7 +114,7 @@ fn take_rows(from: &CRowBuf, spec: &CSiftPartSpec) -> Result<Rows, SiftError> {
 fn put_rows(rows: &Rows, spec: &CSiftPartSpec) -> Result<RowBufGuard, SiftError> {
     let layout = rows.layout();
     // SAFETY: the caller promises it.
-    let mut to = unsafe { RowBufGuard::new(spec, c"sift f2 rowbuf")? };
+    let mut to = { RowBufGuard::new(spec, c"sift f2 rowbuf")? };
     let mut elems: Vec<Vec<CSiftCell>> = vec![Vec::new(); layout.ncols()];
     for row in 0..rows.len() {
         let cells: Vec<CSiftCell> = (0..layout.ncols())

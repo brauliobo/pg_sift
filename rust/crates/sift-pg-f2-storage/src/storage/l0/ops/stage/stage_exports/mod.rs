@@ -20,14 +20,14 @@ pub unsafe extern "C" fn sift_part_spec_stamp(spec: *mut sift_abi::handles::Sift
     unsafe { (*spec.cast::<sift_pg_base::abi::CSiftPartSpec>()).r#gen = g };
 }
 pub use crate::storage::l0::ops::stage::sift_r3_stg_bulk_budget as sift_stage_bulk_budget;
-pub unsafe fn sift_stage_host_dropped(st: &mut CTxnStage, bytes: u64) {
+pub fn sift_stage_host_dropped(st: &mut CTxnStage, bytes: u64) {
     host_mem_set(st, bytes);
 }
-pub unsafe fn sift_stage_set_bulk(st: &mut CTxnStage, flush_rows: u32, budget_bytes: u64) {
+pub fn sift_stage_set_bulk(st: &mut CTxnStage, flush_rows: u32, budget_bytes: u64) {
     (st.bulk_rows, st.bulk_budget) = (flush_rows, budget_bytes);
 }
-pub unsafe fn sift_stage_peek(rel: &HostRel) -> Option<&CTxnStage> {
-    unsafe { stage_of(rel).map(|st| &*st) }
+pub fn sift_stage_peek(rel: &HostRel) -> Option<&CTxnStage> {
+    stage_of(rel).map(|st| &*st)
 }
 pub unsafe extern "C" fn sift_stage_rows(rel: *mut HostRel) -> u64 {
     unsafe { sift_stage_peek(&*rel).map_or(0, |st| st.rows.len() as u64) }
@@ -36,7 +36,7 @@ pub unsafe extern "C" fn sift_stage_has_pending(rel: *mut HostRel) -> bool {
     unsafe { sift_stage_peek(&*rel).is_some_and(|st| stage_holds(st)) }
 }
 /// Writes what all stages hold back, before the transaction ends.
-unsafe fn write_all_at_end() -> Result<(), SiftError> {
+fn write_all_at_end() -> Result<(), SiftError> {
     for stage in stages() {
         let st = stage.as_ptr();
         // SAFETY: the stages live until the end of the transaction.
@@ -51,12 +51,12 @@ unsafe fn write_all_at_end() -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn on_xact_event(event: c_int) -> Result<(), SiftError> {
+fn on_xact_event(event: c_int) -> Result<(), SiftError> {
     match event {
         XACT_EVENT_PRE_COMMIT | XACT_EVENT_PRE_PREPARE => {
             push_transaction_snapshot()?;
             // SAFETY: the transaction still runs.
-            let written = unsafe { write_all_at_end() };
+            let written = { write_all_at_end() };
             return pop_snapshot().and(written);
         }
         XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT => {
@@ -80,7 +80,7 @@ unsafe fn on_xact_event(event: c_int) -> Result<(), SiftError> {
     STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
     Ok(())
 }
-unsafe fn on_sub_end(is_commit: bool, sub: u32, parent: u32) -> Result<(), SiftError> {
+fn on_sub_end(is_commit: bool, sub: u32, parent: u32) -> Result<(), SiftError> {
     // SAFETY: the stages live until the end of the transaction.
     unsafe {
         for stage in stages() {
@@ -120,14 +120,14 @@ unsafe extern "C" fn stages_at_sub(event: c_int, sub: u32, parent: u32, _: *mut 
         unsafe { pg_global::result(|| on_sub_end(event == SUBXACT_EVENT_COMMIT_SUB, sub, parent)) };
     }
 }
-pub unsafe fn sift_r3_stage_discard(rel: &HostRel) -> Result<(), SiftError> {
-    let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
+pub fn sift_r3_stage_discard(rel: &HostRel) -> Result<(), SiftError> {
+    let loc = { sift_r3_uniq_rel_locator(rel) };
     if let Some(st) = stage_find(&loc) {
         unsafe { drop_stage(st)? };
     }
     Ok(())
 }
-pub unsafe fn sift_r3_stage_get(
+pub fn sift_r3_stage_get(
     rel: &HostRel,
     spec: &CSiftPartSpec,
 ) -> Result<core::ptr::NonNull<CTxnStage>, SiftError> {
@@ -147,8 +147,8 @@ pub unsafe fn sift_r3_stage_get(
         Ok(stage)
     }
 }
-pub unsafe fn sift_r3_stage_host_staged(st: &mut CTxnStage, bytes: u64) -> Result<(), SiftError> {
-    unsafe {
+pub fn sift_r3_stage_host_staged(st: &mut CTxnStage, bytes: u64) -> Result<(), SiftError> {
+    {
         host_mem_set(st, bytes);
         bound_stages(Some(st))
     }

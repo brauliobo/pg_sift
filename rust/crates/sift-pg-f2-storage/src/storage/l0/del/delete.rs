@@ -385,7 +385,7 @@ pub(super) fn sift_r3_del_drop_aborted(
     recs: &mut [CPendDelRec],
     running: &mut [core::mem::MaybeUninit<bool>],
 ) -> Result<usize, SiftError> {
-    unsafe {
+    {
         let mut hc = CXidHorizonCacheBuf([0; 528]);
         sift_r3_dv_horizon_init_try(&mut hc, 0)?;
         let mut out = 0usize;

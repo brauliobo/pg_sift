@@ -39,7 +39,7 @@ const SIFT_DEL_LOCKFREE_RETRIES: i64 = 4;
 use crate::f2::storage::abi::consts::{
     SIFT_DEL_SLAB_BUSY, SIFT_PD_CHAIN_ALL, SIFT_PD_CHAIN_UNSETTLED, SIFT_PD_TID_SUCC,
 };
-pub(super) unsafe fn del_entry_tail(
+pub(super) fn del_entry_tail(
     rel: &HostRel,
     part_id: u64,
     key_lo: &BoundBytes,
@@ -56,7 +56,7 @@ pub(super) unsafe fn del_entry_tail(
         Ok(true)
     }
 }
-pub(super) unsafe fn write_merged_dv(
+pub(super) fn write_merged_dv(
     rel: &HostRel,
     part_id: u32,
     d: &CSiftPartDesc,
@@ -132,7 +132,7 @@ fn stage_fold_pend(
     }
     Ok(())
 }
-unsafe fn commit_edit_and_disarm(
+fn commit_edit_and_disarm(
     rel: &HostRel,
     entry: &CSiftPartitionEntry,
     tv: &CPartTailViewBuf,
@@ -141,7 +141,7 @@ unsafe fn commit_edit_and_disarm(
     pend_rb: &mut PendRollbackGuard<'_>,
 ) -> Result<(), SiftError> {
     let mut committed = false;
-    let cres = unsafe { sift_r3_del_commit_edit_try(rel, entry, tv, ed, &mut committed) };
+    let cres = { sift_r3_del_commit_edit_try(rel, entry, tv, ed, &mut committed) };
     if committed {
         guard.disarm();
         pend_rb.active = false;
@@ -164,7 +164,7 @@ pub(super) fn append_pd_recs(
     sift_r3_del_pd_append_try(rel, part_id, key_lo, recs, waiting).map(|_| ())
 }
 
-unsafe fn build_stage_and_commit(
+fn build_stage_and_commit(
     rel: &HostRel,
     part_id: u64,
     key_lo: &BoundBytes,
@@ -179,7 +179,7 @@ unsafe fn build_stage_and_commit(
     guard: &mut BulkDeleteGuard,
     pend_rb: &mut PendRollbackGuard<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let (entry, tv) = current;
         let mut ed = CDelCommitEdit {
             part_id,
@@ -221,12 +221,12 @@ pub(super) struct PartScanArgs<'a> {
     pub budgeted: bool,
     pub remaining: c_int,
 }
-pub(super) unsafe fn try_prepare_dv_delta<'a>(
+pub(super) fn try_prepare_dv_delta<'a>(
     d: &CSiftPartDesc,
     hit: &PartLocateHit<'_>,
     dst_cx: &'a sift_abi::HostMemCtx,
 ) -> Result<Option<sift_pg_base::pg::PgBox<'a, CDvAppend>>, SiftError> {
-    unsafe {
+    {
         if hit.marks.is_empty() || hit.unaborted || !dvd_part_takes(d) {
             return Ok(None);
         }
@@ -234,7 +234,7 @@ pub(super) unsafe fn try_prepare_dv_delta<'a>(
         sift_r3_dv_prepare_delta(d, image, &hit.marks, dst_cx)
     }
 }
-unsafe fn scan_parts_until_budget<F>(
+fn scan_parts_until_budget<F>(
     args: &mut PartScanArgs<'_>,
     cx_name: &core::ffi::CStr,
     mut on_hit: F,
@@ -284,7 +284,7 @@ struct BulkRangeReq<'a> {
     spec: Option<&'a sift_pg_base::abi::CSiftPartSpec>,
 }
 
-pub(crate) unsafe fn del_bulk_range_orch(
+pub(crate) fn del_bulk_range_orch(
     rel: &HostRel,
     part_id: u64,
     key_lo: &BoundBytes,

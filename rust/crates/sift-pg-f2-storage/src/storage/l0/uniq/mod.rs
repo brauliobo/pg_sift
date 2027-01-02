@@ -102,7 +102,7 @@ const _: () = assert!(core::mem::size_of::<CF2KeyRange>() == 104);
 const _: () = assert!(core::mem::size_of::<CF2KeySet>() == 1816);
 pub use crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt as sift_r3_uniq_top_xact_cx;
 #[inline]
-pub unsafe fn sift_r3_uniq_rel_locator(rel: &HostRel) -> CRelFileLocator {
+pub fn sift_r3_uniq_rel_locator(rel: &HostRel) -> CRelFileLocator {
     unsafe { (*rel.as_ptr()).locator() }
 }
 pub use crate::f2::storage::root::stor::{

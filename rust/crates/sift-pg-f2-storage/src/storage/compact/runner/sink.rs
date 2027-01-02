@@ -191,7 +191,7 @@ impl SinkHost for PgCompact<'_> {
         let merging = opened(&mut self.job.merging)?;
         let _cx = merging.contexts.switch_to_all();
         // SAFETY: the spec has an entry for each column, and the context lives as long as the compaction.
-        unsafe { RowBufGuard::new(&merging.spec, c"sift row buffer") }
+        RowBufGuard::new(&merging.spec, c"sift row buffer")
     }
     fn rows_stat(&self, rows: &RowBufGuard) -> RowsStat {
         RowsStat { n: rows.n, mem_bytes: rows.mem_bytes as usize }
@@ -364,10 +364,10 @@ impl GranuleHost for PgCompact<'_> {
         let (spec, granule, maps) = (&merging.spec, &merging.granule, merging.dicts.source(input));
         let remap = self.job.inputs.remap(input);
         // SAFETY: the spec has an entry for each column, and the current context outlives the probe.
-        let mut probe = unsafe { RowBufGuard::new(spec, c"sift row buffer")? };
+        let mut probe = { RowBufGuard::new(spec, c"sift row buffer")? };
         let nrows = i32::from(granule.nrows()).min(1024);
         // SAFETY: the granule is open, and the maps and columns are those of its part.
-        pg_try_void(|| unsafe {
+        pg_try_void(|| {
             sift_rowbuf_add_granule_mapped(&mut probe, granule.view(), granule.versions(), spec, maps, remap, 0, nrows);
         })?;
         Ok(sift_compact_row_bytes_of(&probe))
@@ -387,7 +387,7 @@ impl GranuleHost for PgCompact<'_> {
         let mut rows = {
             let _cx = merging.contexts.switch_to_all();
             // SAFETY: the spec has an entry for each column, and the context lives as long as the compaction.
-            unsafe { RowBufGuard::new(spec, c"sift row buffer")? }
+            RowBufGuard::new(spec, c"sift row buffer")?
         };
         let rb = ptr::from_mut(&mut *rows);
         // SAFETY: the granule is open and has the rows; the maps, columns and dead rows are those of its part.

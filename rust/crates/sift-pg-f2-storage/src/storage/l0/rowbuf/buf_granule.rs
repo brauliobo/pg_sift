@@ -36,7 +36,7 @@ struct Remap<'a> {
 }
 
 impl<'a> RowBufColumns<'a> {
-    unsafe fn new(remap: Option<&'a CSiftColRemap>, want: Option<&'a [bool]>, ncols: usize) -> Result<Self, SiftError> {
+    fn new(remap: Option<&'a CSiftColRemap>, want: Option<&'a [bool]>, ncols: usize) -> Result<Self, SiftError> {
         // SAFETY: the caller promises it, and the arrays of a remap have an entry per column.
         unsafe {
             if remap.is_some_and(|remap| remap.ncols.max(0) as usize != ncols) {
@@ -153,7 +153,7 @@ impl RowBufGranuleReader<'_> {
                 let value = place.err().unwrap_or(&null_cell);
                 for i in 0..at.len() {
                     // SAFETY: the value of a missing column is readable.
-                    unsafe { rb.set_host_cell(c, first + i, value)? };
+                    { rb.set_host_cell(c, first + i, value)? };
                 }
                 return Ok(None);
             }
@@ -441,11 +441,11 @@ impl RowBufGuard {
     ///
     /// # Safety
     /// The arrays of `spec` have an entry for each of its columns, and the current context outlives the buffer.
-    pub unsafe fn new(spec: &CSiftPartSpec, name: &CStr) -> Result<Self, SiftError> {
+    pub fn new(spec: &CSiftPartSpec, name: &CStr) -> Result<Self, SiftError> {
         // SAFETY: the caller promises it.
         unsafe { CRowBuf::create(spec, name).map(Self) }
     }
-    pub(crate) unsafe fn leak<'a>(self) -> &'a mut CRowBuf {
+    pub(crate) fn leak<'a>(self) -> &'a mut CRowBuf {
         unsafe { &mut *core::mem::ManuallyDrop::new(self).0.as_ptr() }
     }
 }
@@ -480,7 +480,7 @@ pub unsafe fn sift_r3_rowbuf_add(
 ) -> Result<(), SiftError> {
     unsafe { rb.add_row(RowHead { tid, xmin, cmin, subxid }, key.unwrap_or(&[0; SIFT_BOUND_BYTES]), cells, elem) }
 }
-pub unsafe fn sift_r3_rowbuf_add_granule_ex(
+pub fn sift_r3_rowbuf_add_granule_ex(
     rb: &mut CRowBuf,
     v: &CGranuleView,
     vers: &[CRowVer],

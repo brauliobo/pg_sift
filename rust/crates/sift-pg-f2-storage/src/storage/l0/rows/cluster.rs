@@ -31,7 +31,7 @@ impl PartEncoder<'_> {
         let count = picks.len() as i32;
         let tids: Vec<u64> = picks.iter().map(|&row| rows.tids()[row]).collect();
         // SAFETY: `tids` holds `count` addresses.
-        unsafe { sift_r3_rb_chunk_put_tids_try(to, &tids, &mut CChunkRef::default(), &options)? };
+        { sift_r3_rb_chunk_put_tids_try(to, &tids, &mut CChunkRef::default(), &options)? };
         cols.iter().try_for_each(|&col| {
             let cells = || picks.iter().map(|&row| rows.cell(col, row));
             let nulls: Vec<bool> = cells().map(|cell| cell.value.is_none()).collect();

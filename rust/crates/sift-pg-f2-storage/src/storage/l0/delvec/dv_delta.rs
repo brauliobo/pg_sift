@@ -194,7 +194,7 @@ pub(crate) fn dvd_read_granule_impl(
         Ok(why)
     }
 }
-pub(super) unsafe fn dvd_read_tail_impl(
+pub(super) fn dvd_read_tail_impl(
     dv: &mut CDv,
     mut tail: &[u8],
     granule_rows: &[u16],

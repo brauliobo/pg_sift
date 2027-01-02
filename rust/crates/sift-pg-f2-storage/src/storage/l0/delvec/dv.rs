@@ -447,7 +447,7 @@ pub(super) fn with_dv_extents<T>(
     }
     f(&[CExtent { start, nblocks }])
 }
-pub(crate) unsafe fn dv_read_stream_impl<'a>(
+pub(crate) fn dv_read_stream_impl<'a>(
     rel: &'a HostRel,
     desc: &CSiftPartDesc,
     granule_rows: &[u16],

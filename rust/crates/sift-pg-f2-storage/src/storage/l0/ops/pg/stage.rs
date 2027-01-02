@@ -83,7 +83,7 @@ fn is_quarantined(rel: &HostRel) -> Result<bool, SiftError> {
 ///
 /// # Safety
 /// `st` is a live stage, and `rel` its open relation if available.
-pub unsafe fn sift_r3_stg_host_event_try(
+pub fn sift_r3_stg_host_event_try(
     rel: Option<&HostRel>,
     st: &mut CTxnStage,
     event: c_int,
@@ -100,7 +100,7 @@ pub unsafe fn sift_r3_stg_host_event_try(
 ///
 /// # Safety
 /// `st` is a live stage.
-pub unsafe fn sift_r3_stg_host_holds_in(st: &CTxnStage, lo: u64, hi: u64) -> bool {
+pub fn sift_r3_stg_host_holds_in(st: &CTxnStage, lo: u64, hi: u64) -> bool {
     // SAFETY: as the caller promises, and the function takes what the table staged.
     unsafe { st.host_holds_in.is_none_or(|holds| holds(st.host_stage.cast(), lo, hi)) }
 }
@@ -111,7 +111,7 @@ fn clone_opt_slice<'a, T: Copy>(cx: McxtRef<'a>, values: &[T]) -> Result<Option<
     Ok(Some(cx.alloc_slice(values)?))
 }
 /// An empty stage for a relation, in a context of its own that ends with the transaction.
-pub unsafe fn sift_r3_stg_alloc_new_try(
+pub fn sift_r3_stg_alloc_new_try(
     rel: &HostRel,
     spec: &CSiftPartSpec,
 ) -> Result<core::ptr::NonNull<CTxnStage>, SiftError> {
@@ -165,8 +165,8 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
         Ok(core::ptr::NonNull::from(st))
     }
 }
-pub unsafe fn sift_r3_stg_bulk_when_loading_try(rel: &HostRel, st: &mut CTxnStage) -> Result<(), SiftError> {
-    unsafe {
+pub fn sift_r3_stg_bulk_when_loading_try(rel: &HostRel, st: &mut CTxnStage) -> Result<(), SiftError> {
+    {
         let (bytes, count) = (st.rows.mem_bytes() as u64, st.rows.len() as u64);
         if st.bulk_rows == 0
             && bytes >= work_mem_bytes()
@@ -203,7 +203,7 @@ pub fn sift_r3_sf_manifest_commit_add_try(
 ///
 /// # Safety
 /// `rel` is an open relation.
-pub unsafe fn note_part_flushed(rel: &HostRel, compressed: bool, runs: &[(u32, usize)]) -> Result<(), SiftError> {
+pub fn note_part_flushed(rel: &HostRel, compressed: bool, runs: &[(u32, usize)]) -> Result<(), SiftError> {
     // SAFETY: as the caller promises.
     unsafe {
         let (store, host) = host_of(rel)?;

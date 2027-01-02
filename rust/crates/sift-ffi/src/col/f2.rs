@@ -389,7 +389,7 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_r3_vec_cursor_open_key_present: crate::f2::storage::granule::vec::layout::vec_cursor_open_key_present_impl,
     #[cfg(feature = "host-pg")]
-    sift_r3_pin_dv_granule: |rel, pin, g| unsafe {
+    sift_r3_pin_dv_granule: |rel, pin, g| {
         crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel, pin, g)
             .map(|gran| gran.map_or(core::ptr::null(), core::ptr::from_ref))
     },

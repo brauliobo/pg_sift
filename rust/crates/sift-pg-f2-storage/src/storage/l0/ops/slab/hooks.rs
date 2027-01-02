@@ -23,7 +23,7 @@ use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 ///
 /// # Safety
 /// `rel` must be open, `spec` that of its parts and `rows` made for it.
-pub(crate) unsafe fn slab_publish(
+pub(crate) fn slab_publish(
     rel: &HostRel,
     part_id: u64,
     key_lo: &BoundBytes,
@@ -36,7 +36,7 @@ pub(crate) unsafe fn slab_publish(
     let admission =
         started.map(|started| CPartAdmission { before_write: None, arg: ptr::null_mut(), started: started as i64 });
     // SAFETY: the caller promises it.
-    let part = unsafe { slab_write_part(rel, part_id, spec, rows, gone, admission.as_ref()) };
+    let part = { slab_write_part(rel, part_id, spec, rows, gone, admission.as_ref()) };
     let Some(mut part) = part.inspect_err(|_| note_orphans(rel))? else {
         return Ok(false);
     };

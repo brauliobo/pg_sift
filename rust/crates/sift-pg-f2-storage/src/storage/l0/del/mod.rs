@@ -122,7 +122,7 @@ pub unsafe extern "C" fn sift_pd_apply(page: *mut u8, rec: *const CXlPdAppend, e
     }
 }
 
-pub unsafe fn sift_pend_del_worker_ready(
+pub fn sift_pend_del_worker_ready(
     rel: &HostRel,
     e: &sift_f2_manifest::SiftPartitionEntry,
     urgent: bool,
@@ -134,7 +134,7 @@ pub unsafe fn sift_pend_del_worker_ready(
         })
     }
 }
-pub(crate) unsafe fn sift_l0_slab_due(rel: &HostRel, entry: &CPartitionEntryBuf, horizon: u64) -> CSlabDue {
+pub(crate) fn sift_l0_slab_due(rel: &HostRel, entry: &CPartitionEntryBuf, horizon: u64) -> CSlabDue {
     unsafe {
         pg_result_out(rel.as_ptr(), FromZeros::new_zeroed(), |d| {
             *d = slab_flush::l0_slab_due_impl(rel, entry, horizon)?;
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_l0_slab_due(rel: &HostRel, entry: &CPartitionEntryBuf,
         })
     }
 }
-pub unsafe fn sift_pend_del_stamp(rel: &HostRel, part_id: u64, head: u32, scope: c_int) -> CChainStamp {
+pub fn sift_pend_del_stamp(rel: &HostRel, part_id: u64, head: u32, scope: c_int) -> CChainStamp {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), FromZeros::new_zeroed(), |st| {
             *st = pend::pend_del_stamp_impl(rel, part_id, head, scope)?;
@@ -150,7 +150,7 @@ pub unsafe fn sift_pend_del_stamp(rel: &HostRel, part_id: u64, head: u32, scope:
         })
     }
 }
-pub unsafe fn sift_del_bulk(
+pub fn sift_del_bulk(
     rel: &HostRel,
     part_id: u64,
     key_lo: &sift_f2_manifest::BoundBytes,

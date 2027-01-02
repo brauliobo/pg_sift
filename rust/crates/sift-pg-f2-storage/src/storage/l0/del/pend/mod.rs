@@ -128,7 +128,7 @@ pub(crate) fn alloc_huge(
 }
 #[inline]
 fn pair_kept(recs: &[CPendDelRec], i: usize) -> bool {
-    unsafe {
+    {
         let r = recs[i];
         (r.tid & SIFT_PD_TID_UPDATED) != 0
             && i + 1 < recs.len()
@@ -145,7 +145,7 @@ impl PendingIndex {
     pub fn index(&self) -> &CPendDelIndex {
         &self.header[0]
     }
-    pub unsafe fn leak<'a>(self) -> &'a mut CPendDelIndex {
+    pub fn leak<'a>(self) -> &'a mut CPendDelIndex {
         let _ = self.table.into_raw();
         unsafe { &mut self.header.leak()[0] }
     }
@@ -218,7 +218,7 @@ fn decode_pending(page: &[u8], nr: usize, blk: u32, part_id: u64) -> Result<Vec<
     Ok(decoded)
 }
 pub fn read_chain(rel: &HostRel, part_id: u64, head: u32, scope: c_int) -> Result<PendingChain, SiftError> {
-    unsafe { sift_r3_pend_count_read() };
+    { sift_r3_pend_count_read() };
     let mut chain = PendingChain::empty(head);
     let snap = &mut chain.snap;
     let mut blks: Vec<u32> = Vec::with_capacity(8);
@@ -286,7 +286,7 @@ pub(crate) fn read_pd_chain_page(
     Ok(pd_hdr(&page_buf.0))
 }
 pub(crate) fn trim_settled_impl(rel: &HostRel, part_id: u32, head: u32) -> Result<(u32, Vec<u32>), SiftError> {
-    unsafe {
+    {
         let mut blocks: Vec<u32> = Vec::with_capacity(8);
         let (mut keep, mut removed) = (0usize, 0u64);
         let mut blk = head;

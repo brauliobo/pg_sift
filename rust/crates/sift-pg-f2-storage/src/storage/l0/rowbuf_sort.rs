@@ -89,7 +89,7 @@ pub fn sift_rowbuf_cmp_val(rb: Option<&CRowBuf>, c: c_int, r1: c_int, r2: c_int)
         Ordering::Greater => 1,
     }
 }
-pub unsafe fn sift_rowbuf_sort_perm(r: &CRowBuf, sp: &CSiftPartSpec, perm_out: &mut [c_int]) {
+pub fn sift_rowbuf_sort_perm(r: &CRowBuf, sp: &CSiftPartSpec, perm_out: &mut [c_int]) {
     unsafe {
         assert_eq!(perm_out.len(), r.rows());
         if r.n <= 0 {

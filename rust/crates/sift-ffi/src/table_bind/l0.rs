@@ -34,14 +34,14 @@ pub(super) static TABLE: L0Host = L0Host {
     slab_tids: crate::f2::storage::l0::ops::slab::slab_tids,
     sift_r3_pdel_idx_build: |tids| {
         crate::f2::storage::l0::del::pend::sift_r3_pdel_idx_build(tids)
-            .map(|p| unsafe { core::ptr::from_mut(p.leak()).cast() })
+            .map(|p| core::ptr::from_mut(p.leak()).cast())
     },
     sift_r3_pend_del_read_chain: |rel, part_id, head| {
         use crate::f2::storage::l0::del;
         let chain = del::pend::read_chain(rel, part_id, head, del::SIFT_PD_CHAIN_ALL)?;
         Ok((chain.records, chain.pages))
     },
-    sift_r3_pin_dv_granule: |rel, pin, g| unsafe {
+    sift_r3_pin_dv_granule: |rel, pin, g| {
         crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel, pin, g)
             .map(|gran| gran.map_or(core::ptr::null(), core::ptr::from_ref))
     },

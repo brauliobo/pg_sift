@@ -18,7 +18,7 @@ use crate::f2::storage::root::stor::part_io::sift_r3_pf_manifest_new_gen_try;
 ///
 /// # Safety
 /// `rel` must be open, `spec` that of its parts and `rows` made for it.
-pub(crate) unsafe fn write_l0_part(
+pub(crate) fn write_l0_part(
     rel: &HostRel,
     part_id: u64,
     spec: &CSiftPartSpec,

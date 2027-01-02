@@ -87,7 +87,7 @@ pub(crate) fn free_parts(parts: Vec<StagedPart>) {
     (crate::host::bindings().crt.sift_mem_release_os)(bytes);
 }
 
-pub(crate) unsafe fn same_part_spec(a: &CSiftPartSpec, b: &CSiftPartSpec) -> bool {
+pub(crate) fn same_part_spec(a: &CSiftPartSpec, b: &CSiftPartSpec) -> bool {
     unsafe {
         let nc = a.ncols.max(0) as usize;
         let ns = a.nsort.max(0) as usize;
@@ -139,7 +139,7 @@ fn stage_find(loc: &CRelFileLocator) -> Option<NonNull<CTxnStage>> {
     STAGES.with_data(|s| s.iter().copied().find(|stage| unsafe { stage.as_ref().locator == *loc }))
 }
 
-unsafe fn stage_of(rel: &HostRel) -> Option<&mut CTxnStage> {
+fn stage_of(rel: &HostRel) -> Option<&mut CTxnStage> {
     let stage = unsafe { &mut *stage_find(&rel.locator())?.as_ptr() };
     stage.relid = rel.oid();
     Some(stage)
@@ -149,8 +149,8 @@ fn stages() -> Vec<NonNull<CTxnStage>> {
     STAGES.with_data(|s| s.clone())
 }
 
-unsafe fn flush_stage_rows_impl(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
-    unsafe {
+fn flush_stage_rows_impl(rel: &HostRel, st: &mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
+    {
         if !st.rows.is_empty() {
             check_serializable(rel, None)?;
         }
@@ -162,13 +162,13 @@ unsafe fn flush_stage_rows_impl(rel: &HostRel, st: &mut CTxnStage, at_end: bool)
     }
 }
 
-unsafe fn flush_rows_and_deletes_impl(
+fn flush_rows_and_deletes_impl(
     rel: &HostRel,
     st: &mut CTxnStage,
     at_end: bool,
     drain: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let pages = sift_r3_stage_del_pages(st)?;
         if drain {
             sift_r3_stage_drain_updates(Some(rel), st)?;
@@ -196,7 +196,7 @@ unsafe fn drop_stage(stage: core::ptr::NonNull<CTxnStage>) -> Result<(), SiftErr
 }
 
 /// Writes the rows of the largest stages while all of them hold back too much, but not those of `keep`.
-unsafe fn bound_stages(keep: Option<&CTxnStage>) -> Result<(), SiftError> {
+fn bound_stages(keep: Option<&CTxnStage>) -> Result<(), SiftError> {
     unsafe {
         let budget = 2 * sift_r3_stg_bulk_budget();
         let held = || HELD.with(|held| held.get());
@@ -261,8 +261,8 @@ unsafe fn stage_row_impl(
     }
 }
 
-unsafe fn add_delete_impl(st: &mut CTxnStage, del: StagedDelete) -> Result<(), SiftError> {
-    unsafe {
+fn add_delete_impl(st: &mut CTxnStage, del: StagedDelete) -> Result<(), SiftError> {
+    {
         add_delete(&mut st.dels, del)?;
         st.sub_max = st.sub_max.max(del.subxid);
         let bytes = 2 * size_of::<StagedDelete>() as u64;

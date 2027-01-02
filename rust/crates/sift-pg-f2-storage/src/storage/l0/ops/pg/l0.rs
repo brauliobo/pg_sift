@@ -33,7 +33,7 @@ sift_pg_base::pg_status! {
 ///
 /// # Safety
 /// The buffer is locked exclusively, and `rec` and `batch` were checked against its page.
-pub unsafe fn log_append(rel: &HostRel, buf: c_int, rec: &CXlL0Append, batch: &[u8]) -> Result<(), SiftError> {
+pub fn log_append(rel: &HostRel, buf: c_int, rec: &CXlL0Append, batch: &[u8]) -> Result<(), SiftError> {
     // SAFETY: as the caller promises.
     call_host(|err| unsafe {
         sift_l0_log_append(

@@ -130,7 +130,7 @@ fn ent_take(b: &mut CDvBuilder<'_>, gid: u32, kind: u16, ndead: u16) -> Result<u
     Ok(b.ent.len() - 1)
 }
 fn note_deleters(b: &mut CDvBuilder<'_>, ent_idx: usize, deleters: impl Iterator<Item = u32>) -> Result<(), SiftError> {
-    unsafe {
+    {
         let mut lo = 0u64;
         for xmax in deleters {
             if xmax == 0 {
@@ -157,7 +157,7 @@ fn note_deleters(b: &mut CDvBuilder<'_>, ent_idx: usize, deleters: impl Iterator
         Ok(())
     }
 }
-pub(super) unsafe fn dvb_gran_impl(b: &mut CDvBuilder<'_>, g: &CDvGran) -> Result<(), SiftError> {
+pub(super) fn dvb_gran_impl(b: &mut CDvBuilder<'_>, g: &CDvGran) -> Result<(), SiftError> {
     unsafe {
         let kind = kind_of(g);
         let entries = sift_pg_base::guard::opt_slice(g.xmax, g.ndead.max(0) as usize);
@@ -324,18 +324,18 @@ pub(crate) fn dvb_finish_impl(
         Ok(data)
     }
 }
-pub(super) unsafe fn serialize_dv(
+pub(super) fn serialize_dv(
     dv: &CDv,
     dir: &[CGranuleDesc],
     ops: &CDvOps,
 ) -> Result<crate::host::HostBytes, SiftError> {
     let mut b = CDvBuilder::new(ops, dv.ngranules, dv.part_gen, dv.dv_gen);
     for granule in unsafe { sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) } {
-        unsafe { dvb_gran_impl(&mut b, granule)? };
+        { dvb_gran_impl(&mut b, granule)? };
     }
     dvb_finish_impl(&mut b, dir)
 }
-unsafe fn dv_write_streams_body_impl<'a>(
+fn dv_write_streams_body_impl<'a>(
     rel: &HostRel,
     part_id: u32,
     streams: impl ExactSizeIterator<Item = (&'a CDvStream, &'a mut CSiftPartDesc)>,

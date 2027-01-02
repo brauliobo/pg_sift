@@ -113,7 +113,7 @@ impl HeapRowProjector<'_> {
     }
 
     /// Projects the row at `tid`, which was fetched last, and hands it to `take`. `staged` rows have a key already.
-    unsafe fn project(
+    fn project(
         &mut self,
         tid: &CItemPointerData,
         staged: bool,
@@ -167,7 +167,7 @@ fn wanted_columns(index: &HostRel, cols: &[bool]) -> Result<Option<[bool; pg::IN
 }
 
 /// Opens a cursor for `blocks`, or without any for rows anywhere.
-unsafe fn open_cursor<'a>(
+fn open_cursor<'a>(
     index: &'a HostRel,
     visible: Visible<'_>,
     cols: Option<&[bool]>,
@@ -220,7 +220,7 @@ fn with_snapshot<T>(push: bool, read: impl FnOnce() -> Result<T, SiftError>) -> 
 
 /// Appends the rows that references stand for, until `rows` takes `budget` bytes, and returns the
 /// first reference left. Rows that are gone from the heap are passed over.
-pub unsafe fn stage_values(
+pub fn stage_values(
     index: &HostRel,
     spec: &CSiftPartSpec,
     refs: &Rows,
@@ -229,7 +229,7 @@ pub unsafe fn stage_values(
 ) -> Result<usize, SiftError> {
     with_snapshot(!has_snapshot(), || {
         // SAFETY: the caller has the index open, and `spec` is that of its parts.
-        let mut heap = unsafe { open_cursor(index, Visible::Own, None, Vec::new())? };
+        let mut heap = { open_cursor(index, Visible::Own, None, Vec::new())? };
         for next in 0..refs.len() {
             if rows.mem_bytes() >= budget {
                 return Ok(next);
@@ -256,7 +256,7 @@ pub unsafe fn stage_values(
 ///
 /// # Safety
 /// `index` must be open and `spec` that of its parts, which has as many columns as `cols`.
-pub unsafe fn href_rows(
+pub fn href_rows(
     index: &HostRel,
     spec: &CSiftPartSpec,
     snap: Option<&HostSnap>,
@@ -299,7 +299,7 @@ pub unsafe fn href_rows(
 
 /// The references whose rows are to be fetched, in the order of the heap and one for each address. A serializable
 /// snapshot also has the rows it does not see fetched: the heap records the conflict with their writer.
-unsafe fn visible_refs<'a>(
+fn visible_refs<'a>(
     index: &HostRel,
     snap: Option<&HostSnap>,
     deleted: Option<&CPendDelIndex>,

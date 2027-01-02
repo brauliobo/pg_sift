@@ -44,7 +44,7 @@ pub(crate) unsafe fn read_dv_mask64(
     snap: Option<&sift_abi::HostSnap>,
     out: &mut [u64; SIFT_DV_MASK_WORDS],
 ) -> Result<u16, SiftError> {
-    Ok(unsafe { sift_r3_dv_mask64(dv, snap, out) })
+    Ok(sift_r3_dv_mask64(dv, snap, out))
 }
 use sift_f2_preagg::cd_stamp::CdDigest;
 use sift_pg_f2_scope::preagg::api::cd_stamp::{sift_preagg_cd_granule_digest, stamp_at};

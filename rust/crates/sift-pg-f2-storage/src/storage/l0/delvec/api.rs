@@ -16,17 +16,17 @@ use sift_pg_base::zero::FromZeros;
 pub unsafe extern "C" fn sift_dv_mask64(g: *const CDvGran, snap: *mut sift_abi::HostSnap, words128: *mut u64) -> u16 {
     unsafe { sift_r3_dv_mask64(&*g, snap.as_ref(), &mut *words128.cast()) }
 }
-pub unsafe fn sift_dv_settle<'a>(dv: &'a CDv, horizon: u64, stripped: &mut u64) -> sift_pg_base::pg::PgBox<'a, CDv> {
-    crate::manifest::pg_io::pg_call_res(None, || unsafe { sift_r3_dv_settle(dv, horizon, stripped) })
+pub fn sift_dv_settle<'a>(dv: &'a CDv, horizon: u64, stripped: &mut u64) -> sift_pg_base::pg::PgBox<'a, CDv> {
+    crate::manifest::pg_io::pg_call_res(None, || { sift_r3_dv_settle(dv, horizon, stripped) })
 }
-pub unsafe fn sift_dv_extents_push(
+pub fn sift_dv_extents_push(
     rel: &sift_abi::HostRel,
     d: &sift_pg_base::abi::CSiftPartDesc,
     release: sift_pg_core::sys::root::extent::ReleaseExtents<'_>,
 ) {
     unsafe { pg_result(rel.as_ptr(), || sift_r3_dv_extents_push(rel, d, release)) }
 }
-pub unsafe fn sift_dv_settle_part(
+pub fn sift_dv_settle_part(
     rel: &sift_abi::HostRel,
     part_id: u32,
     d: &mut CPartDesc,
@@ -37,25 +37,25 @@ pub unsafe fn sift_dv_settle_part(
         pg_result(rel.as_ptr(), || dv_settle_part_impl(rel, part_id, d, horizon, release.release_list()));
     }
 }
-pub unsafe fn sift_dv_read_stream<'a>(
+pub fn sift_dv_read_stream<'a>(
     rel: &'a sift_abi::HostRel,
     desc: &CPartDesc,
     _part_id: u32,
     granule_rows: &[u16],
     stream_len: &mut u32,
 ) -> sift_pg_base::pg::PgBox<'a, CDv> {
-    crate::manifest::pg_io::pg_call_res(Some(rel), || unsafe {
+    crate::manifest::pg_io::pg_call_res(Some(rel), || {
         sift_r3_dv_read_stream(rel, desc, granule_rows, stream_len)
     })
 }
-pub unsafe fn sift_dv_read<'a>(
+pub fn sift_dv_read<'a>(
     rel: &'a sift_abi::HostRel,
     desc: &CPartDesc,
     part_id: u32,
     granule_rows: &[u16],
 ) -> sift_pg_base::pg::PgBox<'a, CDv> {
     let mut len = 0u32;
-    unsafe { sift_dv_read_stream(rel, desc, part_id, granule_rows, &mut len) }
+    sift_dv_read_stream(rel, desc, part_id, granule_rows, &mut len)
 }
 fn decoded_dv(
     decoded: super::dv_delta_exports::DecodedDv,
@@ -107,16 +107,16 @@ pub unsafe extern "C" fn sift_dvd_deserialize_packed(
         })
     }
 }
-pub unsafe fn sift_dv_stamp(rel: &sift_abi::HostRel, dv_blk: u32) -> CChainStamp {
+pub fn sift_dv_stamp(rel: &sift_abi::HostRel, dv_blk: u32) -> CChainStamp {
     unsafe { pg_result_out(rel.as_ptr(), FromZeros::new_zeroed(), |c| sift_r3_dv_stamp(rel, dv_blk, c)) }
 }
-pub unsafe fn sift_dv_stream_len(rel: &sift_abi::HostRel, dv_blk: u32) -> u32 {
-    unsafe { sift_dv_stamp(rel, dv_blk) }.pages
+pub fn sift_dv_stream_len(rel: &sift_abi::HostRel, dv_blk: u32) -> u32 {
+    { sift_dv_stamp(rel, dv_blk) }.pages
 }
 pub unsafe extern "C" fn sift_dv_part_ndead(rel: *mut sift_abi::HostRel, d: *const CPartDesc) -> u64 {
     unsafe { pg_result_out(rel, 0u64, |n| sift_r3_dv_part_ndead(&*rel, &*d.cast(), n)) }
 }
-pub unsafe fn sift_dv_refresh_desc(rel: &sift_abi::HostRel, d: &mut CPartDesc) -> u32 {
+pub fn sift_dv_refresh_desc(rel: &sift_abi::HostRel, d: &mut CPartDesc) -> u32 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), 0u32, |l| {
             *l = sift_r3_dv_refresh_desc(rel, d)?;
@@ -124,7 +124,7 @@ pub unsafe fn sift_dv_refresh_desc(rel: &sift_abi::HostRel, d: &mut CPartDesc) -
         })
     }
 }
-pub unsafe fn sift_dv_dirty_granules(
+pub fn sift_dv_dirty_granules(
     rel: &sift_abi::HostRel,
     d: &CPartDesc,
     granule_rows: &[u16],
@@ -135,7 +135,7 @@ pub unsafe fn sift_dv_dirty_granules(
         pg_result_out(rel.as_ptr(), 0u32, |n| sift_r3_dv_dirty_granules(rel, d, granule_rows, ngranules, dirty_bits, n))
     }
 }
-pub unsafe fn sift_dv_consolidate(
+pub fn sift_dv_consolidate(
     rel: &sift_abi::HostRel,
     part_id: u64,
     key_lo: &sift_f2_manifest::BoundBytes,

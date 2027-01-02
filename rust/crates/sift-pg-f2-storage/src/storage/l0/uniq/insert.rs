@@ -54,7 +54,7 @@ impl NewRow<'_> {
 ///
 /// # Safety
 /// `info` is what the executor uses for this index in the running statement, and nobody else borrows it.
-unsafe fn reader_of<'a>(index: &HostRel, info: &'a mut PgIndexInfo) -> Result<&'a KeyReader, SiftError> {
+fn reader_of<'a>(index: &HostRel, info: &'a mut PgIndexInfo) -> Result<&'a KeyReader, SiftError> {
     let kept = ptr::from_mut(info).cast::<IndexInfo>();
     // SAFETY: the caller vouches for the info. What it keeps for us lives in the context of the statement.
     unsafe {
@@ -85,7 +85,7 @@ fn wait_for(table: &HostRel, other: RunningXact, at: CItemPointerData) -> Result
 fn insert(row: &NewRow<'_>, table: &HostRel, reader: &KeyReader, check: c_int) -> Result<bool, SiftError> {
     let (index, writes) = (row.index, check != UNIQUE_CHECK_EXISTING);
     // SAFETY: the executor made the row for this index.
-    let key = unsafe { reader.key.values(row.values, row.nulls) };
+    let key = { reader.key.values(row.values, row.nulls) };
     if key.is_free() {
         if writes {
             row.stage()?;
@@ -118,7 +118,7 @@ fn insert(row: &NewRow<'_>, table: &HostRel, reader: &KeyReader, check: c_int) -
             if !reserved {
                 drop(lock);
                 // SAFETY: the index is open.
-                unsafe { sift_r3_stage_flush(index)? };
+                { sift_r3_stage_flush(index)? };
                 published = true;
                 continue;
             }

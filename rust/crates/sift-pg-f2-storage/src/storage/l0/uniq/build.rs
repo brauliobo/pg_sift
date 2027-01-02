@@ -240,7 +240,7 @@ fn decoded<R>(
     // SAFETY: the current context outlives this call.
     let memory = unsafe { McxtRef::from_raw(ptr::null_mut()) };
     // SAFETY: the key is used only here.
-    let (schema, key) = (schema_of(index)?, unsafe { UniqueKey::new(index, memory)? });
+    let (schema, key) = (schema_of(index)?, { UniqueKey::new(index, memory)? });
     let (mut values, mut nulls) = (Vec::with_capacity(key.len()), Vec::with_capacity(key.len()));
     for (at, &leaf) in f.key_cols()[..key.len()].iter().enumerate() {
         let (len, rest) = encoded.split_first_chunk().ok_or_else(short)?;
@@ -274,5 +274,5 @@ fn decoded<R>(
         })?);
     }
     // SAFETY: the values were made for this key.
-    Ok(read(&unsafe { key.values(&values, &nulls) }))
+    Ok(read(&{ key.values(&values, &nulls) }))
 }

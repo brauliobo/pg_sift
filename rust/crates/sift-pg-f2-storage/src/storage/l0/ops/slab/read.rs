@@ -52,7 +52,7 @@ pub unsafe fn read_slab(
         if page.holds_refs() {
             drop(page);
             // SAFETY: the caller promises it.
-            return unsafe { read_refs(rel, part_id as u32, head, spec, snap, pick, rows) };
+            return read_refs(rel, part_id as u32, head, spec, snap, pick, rows);
         }
         page.check()?;
         pages.push(page.blk);
@@ -73,7 +73,7 @@ pub unsafe fn read_slab(
     Ok(SlabRead { refs: false, gone: false, count, pages })
 }
 
-unsafe fn read_refs(
+fn read_refs(
     rel: &HostRel,
     part_id: u32,
     head: u32,
@@ -83,7 +83,7 @@ unsafe fn read_refs(
     rows: Option<&mut Rows>,
 ) -> Result<SlabRead, SiftError> {
     // SAFETY: the caller promises it.
-    unsafe {
+    {
         if rel.index().is_none() {
             return Err(corrupt_err(format!(
                 "Block {head}: the slab of partition {part_id} is marked as references to a heap, which a table does not have."
@@ -102,7 +102,7 @@ unsafe fn read_refs(
 ///
 /// # Safety
 /// As for [`read_slab`] and [`show_rows`].
-pub unsafe fn show_slab(
+pub fn show_slab(
     rel: &HostRel,
     part_id: u64,
     head: u32,
@@ -114,8 +114,8 @@ pub unsafe fn show_slab(
 ) -> Result<bool, SiftError> {
     let mut rows = new_rows(spec)?;
     // SAFETY: the caller promises it.
-    unsafe {
-        let read = read_slab(rel, part_id, head, spec, snap, &Pick { tid: None, cols }, Some(&mut rows))?;
+    {
+        let read = unsafe { read_slab(rel, part_id, head, spec, snap, &Pick { tid: None, cols }, Some(&mut rows))? };
         if sorted {
             rows.sort()?;
         }
@@ -128,7 +128,7 @@ pub unsafe fn show_slab(
 ///
 /// # Safety
 /// As for [`show_slab`].
-pub unsafe fn show_heap_rows(
+pub fn show_heap_rows(
     rel: &HostRel,
     spec: &CSiftPartSpec,
     snap: Option<&HostSnap>,
@@ -141,7 +141,7 @@ pub unsafe fn show_heap_rows(
         .collect::<Vec<_>>();
     let mut rows = new_rows(spec)?;
     // SAFETY: the caller promises it.
-    unsafe {
+    {
         href_rows(rel, spec, snap, None, &mut refs, None, Some(&mut rows))?;
         show_rows(to, rows, spec)
     }
@@ -151,7 +151,7 @@ pub unsafe fn show_heap_rows(
 ///
 /// # Safety
 /// `rel` must be open, and the spec that of its parts.
-pub unsafe fn slab_tids(rel: &HostRel, part_id: u64, head: u32, spec: &CSiftPartSpec) -> Result<Vec<u64>, SiftError> {
+pub fn slab_tids(rel: &HostRel, part_id: u64, head: u32, spec: &CSiftPartSpec) -> Result<Vec<u64>, SiftError> {
     if SlabKind::of(rel, part_id as u32, head)?.refs {
         let (no_col, mut rows) = (vec![false; spec.ncols.max(0) as usize], new_rows(spec)?);
         let pick = Pick { tid: None, cols: Some(&no_col) };
@@ -175,7 +175,7 @@ pub unsafe fn slab_tids(rel: &HostRel, part_id: u64, head: u32, spec: &CSiftPart
 ///
 /// # Safety
 /// `rel` must be open, and the spec that of its parts.
-pub(crate) unsafe fn slab_entry_tids(
+pub(crate) fn slab_entry_tids(
     rel: &HostRel,
     part_id: u64,
     head: u32,
@@ -185,7 +185,7 @@ pub(crate) unsafe fn slab_entry_tids(
         return Ok(SlabRefs::read(rel, part_id as u32, head)?.tids());
     }
     // SAFETY: the caller promises it.
-    unsafe { slab_tids(rel, part_id, head, spec) }
+    slab_tids(rel, part_id, head, spec)
 }
 
 /// The heap addresses of the rows in the slab at `head`, all of them if `room` has place for them.

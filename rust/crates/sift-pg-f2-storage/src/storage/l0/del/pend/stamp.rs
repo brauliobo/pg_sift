@@ -37,14 +37,14 @@ pub unsafe fn sift_pdel_idx_release(px: Option<NonNull<CPendDelIndex>>, parent: 
         unsafe { sift_pdel_idx_free(px) }
     }
 }
-pub unsafe fn sift_pdel_idx_build(tids: &[u64]) -> PendingIndex {
+pub fn sift_pdel_idx_build(tids: &[u64]) -> PendingIndex {
     crate::manifest::pg_io::pg_call_res(None, || sift_r3_pdel_idx_build(tids))
 }
-pub unsafe fn sift_pdel_idx_chain<'a>(disk: &[u64], parent: Option<&'a CPendDelIndex>) -> Option<&'a CPendDelIndex> {
+pub fn sift_pdel_idx_chain<'a>(disk: &[u64], parent: Option<&'a CPendDelIndex>) -> Option<&'a CPendDelIndex> {
     if disk.is_empty() {
         return parent;
     }
-    let px = unsafe { sift_pdel_idx_build(disk).leak() };
+    let px = { sift_pdel_idx_build(disk).leak() };
     if let Some(p) = parent {
         px.parent = p;
         px.tid_min = px.tid_min.min(p.tid_min);

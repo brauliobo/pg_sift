@@ -11,7 +11,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 pub type DecodedDv = Result<core::ptr::NonNull<CDv>, &'static core::ffi::CStr>;
-pub unsafe fn sift_r3_dvd_deserialize(
+pub fn sift_r3_dvd_deserialize(
     stream: &[u8],
     part_gen: u64,
     dv_gen: u64,
@@ -76,7 +76,7 @@ pub unsafe fn sift_r3_dvd_deserialize(
         Ok(Ok(core::ptr::NonNull::from(&mut *dv)))
     }
 }
-pub unsafe fn sift_r3_dvd_deserialize_packed(
+pub fn sift_r3_dvd_deserialize_packed(
     bytes: &[u8],
     nrows: u64,
     grow: u32,
@@ -141,7 +141,7 @@ pub fn sift_r3_dv_part_ndead(rel: &HostRel, d: &CSiftPartDesc, out: &mut u64) ->
     *out = if d.dv_blk != INVALID_BLOCK_NUMBER { dv_stamp_impl(rel, d.dv_blk)?.count } else { d.ndead };
     Ok(())
 }
-pub unsafe fn sift_r3_dv_refresh_desc(rel: &HostRel, d: &mut CPartDesc) -> Result<u32, sift_host::SiftError> {
+pub fn sift_r3_dv_refresh_desc(rel: &HostRel, d: &mut CPartDesc) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let d = &mut *ptr::from_mut(d).cast::<CSiftPartDesc>();
         let dv_blk = d.dv_blk;
@@ -160,7 +160,7 @@ pub unsafe fn sift_r3_dv_refresh_desc(rel: &HostRel, d: &mut CPartDesc) -> Resul
         Ok(h.stream_len)
     }
 }
-pub unsafe fn sift_r3_dv_dirty_granules(
+pub fn sift_r3_dv_dirty_granules(
     rel: &HostRel,
     d: &CPartDesc,
     granule_rows: &[u16],

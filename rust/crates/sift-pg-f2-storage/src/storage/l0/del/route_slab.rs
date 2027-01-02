@@ -61,7 +61,7 @@ pub(super) fn chain_ready_impl(
     urgent: bool,
     blocked_slab: Option<&mut u32>,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let mut local_tv = CSiftPartTailView::none(false);
         let tv = match tv_in {
             Some(tv) => tv,
@@ -184,7 +184,7 @@ pub(crate) fn route_finish_impl(
     spec: &sift_pg_base::abi::CSiftPartSpec,
     mut blocked_slab: u32,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         if blocked_slab == INVALID_BLOCK_NUMBER {
             return Ok(());
         }
@@ -230,7 +230,7 @@ pub(super) fn sift_r3_pend_del_chain_ready_at(
     let entry = unsafe { &*core::ptr::from_ref(entry).cast::<SiftPartitionEntry>() };
     chain_ready_impl(rel, entry, None, None, 0, 0, allow_flush, false, None)
 }
-pub unsafe fn sift_pend_del_foldable(rel: &HostRel, part_id: u64, key: &BoundBytes) -> bool {
+pub fn sift_pend_del_foldable(rel: &HostRel, part_id: u64, key: &BoundBytes) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |out| {
             *out = pend_del_foldable_impl(rel, part_id, Some(key), 0, false, None)?;
@@ -269,7 +269,7 @@ pub(crate) fn request_ready_at(
     }
     Ok(())
 }
-pub unsafe fn sift_del_route(
+pub fn sift_del_route(
     rel: &HostRel,
     part_id: u64,
     key: &BoundBytes,
@@ -290,7 +290,7 @@ pub fn route_deletes(
     recs: &[CPendDelRec],
     spec: Option<&sift_pg_base::abi::CSiftPartSpec>,
 ) -> Result<u32, SiftError> {
-    unsafe {
+    {
         let key = Some(key_lo);
         let n = recs.len() as c_int;
         let maint = (crate::host::bindings().maint.sift_maint_here_available)();
@@ -339,7 +339,7 @@ pub(crate) fn route_range(
     spec: &sift_pg_base::abi::CSiftPartSpec,
 ) -> Result<bool, SiftError> {
     let key = Some(key_lo);
-    let resolved = unsafe { del_bulk_range_orch(rel, part_id, key_lo, Some(key_hi), recs, true, Some(spec))? };
+    let resolved = { del_bulk_range_orch(rel, part_id, key_lo, Some(key_hi), recs, true, Some(spec))? };
     if resolved < 0 {
         return Ok(false);
     }
@@ -348,7 +348,7 @@ pub(crate) fn route_range(
     route_finish_impl(rel, part_id, key, spec, blocked)?;
     Ok(true)
 }
-pub unsafe fn sift_del_route_finish(
+pub fn sift_del_route_finish(
     p_0: &HostRel,
     p_1: u64,
     p_2: &BoundBytes,

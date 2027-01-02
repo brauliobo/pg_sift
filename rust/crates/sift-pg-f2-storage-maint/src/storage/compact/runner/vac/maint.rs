@@ -257,7 +257,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
     fn slab_flush_at(&mut self, e: &VacPartInfo, head: u32) -> Result<bool, SiftError> {
         let raw = self.raw_for(e);
         let (rel, store) = (self.ctx.rel, self.ctx.store);
-        unsafe { pg_try(move || sift_l0_slab_flush_at(rel, raw.part_id, &raw.key_lo, &store.spec, head)) }
+        pg_try(move || sift_l0_slab_flush_at(rel, raw.part_id, &raw.key_lo, &store.spec, head))
     }
 
     fn pend_del_ready(&mut self, e: &VacPartInfo, is_p0: bool) -> Result<bool, SiftError> {
@@ -269,7 +269,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
     fn del_bulk_fold(&mut self, e: &VacPartInfo) -> Result<(), SiftError> {
         let raw = self.raw_for(e);
         let (rel, store) = (self.ctx.rel, self.ctx.store);
-        unsafe {
+        {
             pg_try_void(move || {
                 let _ = sift_del_bulk(rel, raw.part_id, &raw.key_lo, &[], true, &store.spec);
             })
