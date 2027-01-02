@@ -198,14 +198,11 @@ pub fn table_quals(a0: HybShell<'_>, a2: u64) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn worker_count(a2: u64, a3: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    let value: Result<u64, SiftError> = {
-        out[1] = a3.map_or(0, |pc| unsafe { (*pc.as_ptr().cast::<pg_type::ParallelContext>()).nworkers as u64 });
-        unsafe { pg_try_call(|| sift_vis_nblocks(node_ptr(a2).cast())) }.map(u64::from)
-    };
-    out[0] = value?;
-    Ok((out[0], out[1]))
+    unsafe {
+        let workers = a3.map_or(0, |pc| (*pc.as_ptr().cast::<pg_type::ParallelContext>()).nworkers as u64);
+        let nblocks = u64::from(pg_try_call(|| sift_vis_nblocks(node_ptr(a2).cast()))?);
+        Ok((nblocks, workers))
+    }
 }
 pub fn scan_quals(a0: HybShell<'_>, a2: NodeOpt<'_>, a3: u64) -> Result<(u64, u64), SiftError> {
     let r = hyb_op(a0, 9, 0, &[a2], &[2, 0, a3])?;

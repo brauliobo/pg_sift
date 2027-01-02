@@ -98,7 +98,7 @@ pub(crate) struct GenAgg {
 
 impl GenAgg {
     pub(crate) fn sort_node(&self) -> NodeOpt<'_> {
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(self.sort) }
+        super::super::opt_nodes!(self.sort)[0]
     }
     pub(crate) fn set_aggrefs(&mut self, aggref: NodeOpt<'_>) {
         self.pertrans.aggref = aggref.as_ptr().cast();

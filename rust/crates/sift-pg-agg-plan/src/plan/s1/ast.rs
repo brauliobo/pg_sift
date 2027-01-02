@@ -1,6 +1,6 @@
 use super::{init_node, op_d, switch_live, u2p};
 pub(crate) fn node_u64<'a, T>(raw: u64) -> Option<PgRef<'a, T>> {
-    unsafe { PgRef::from_raw(u2p(raw).cast()) }
+    super::opt_nodes!(u2p(raw).cast())[0]
 }
 use crate::hooks::sift_agg_osa_eligible;
 use crate::pg::{NodeOpt, node_ptr, opt_abi, planner_ints, planner_node, required_node};
@@ -293,8 +293,9 @@ pub fn serial_function_info(a0: u64, a2: u64) -> Result<(u64, u64), SiftError> {
 }
 pub fn aggregate_checks(a1: u64) -> Result<(u64, u64, u64), SiftError> {
     let agg = required::<pg_type::Aggref>(node_u64(a1))?;
-    let ffs = unsafe { sift_agg_float_factor_sum(opt_abi(Some(agg))) }?;
-    let osa = unsafe { pg_try_call(|| sift_agg_osa_eligible(agg.as_ptr().cast())) }?;
+    let (ffs, osa) = unsafe {
+        (sift_agg_float_factor_sum(opt_abi(Some(agg)))?, pg_try_call(|| sift_agg_osa_eligible(agg.as_ptr().cast()))?)
+    };
     let unsupported = agg.agglevelsup() != 0 || agg.aggsplit().0 != 0 || ffs;
     Ok((
         u64::from(unsupported) | (u64::from(osa) << 1),

@@ -297,7 +297,7 @@ pub fn add_aggregate_path(
     groups: f64,
 ) -> Result<i64, SiftError> {
     let [_, spec, _, targets, _] = hyb_scratch_ptrs(scratch)?;
-    let ngroup = list_length(unsafe { *targets.as_ptr().cast::<*mut PgNode>() }.cast()) as i64;
+    let ngroup = list_length(scratch_node(targets).as_ptr().cast()) as i64;
     if serial {
         let part = |index| list_node(parts.as_ptr().cast(), index).cast();
         let shape = pg::list2(part(3), pg::make_integer(ngroup)?)?;

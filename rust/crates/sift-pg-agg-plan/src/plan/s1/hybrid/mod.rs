@@ -35,6 +35,9 @@ fn s1_cb_node(id: u32) -> NodeOpt<'static> {
 fn par_count_distinct(sp: NodeOpt<'_>) -> bool {
     unsafe { sift_agg_par_count_distinct(sp.as_ptr().cast()) != 0 }
 }
+fn scratch_node<'a>(slot: NodeOpt<'a>) -> NodeOpt<'a> {
+    super::opt_nodes!(unsafe { *slot?.as_ptr().cast::<*mut PgNode>() })[0]
+}
 pub fn hyb_scratch_ptrs<'pg>(sc: NodeOpt<'pg>) -> Result<[NodeOpt<'pg>; 5], SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(ap, p[3] = [sc.as_ptr()], i = [9]);
@@ -145,15 +148,15 @@ pub fn planner_settings(f: &mut [f64; 4]) -> Result<(u64, u64, u64), SiftError> 
     Ok((out[0], out[1], out[2]))
 }
 pub fn hyb_plan_hyb_scratch_ptrs(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
     let [_, _, pk_ptr, _, _] = hyb_scratch_ptrs(a2)?;
-    let ok = u64::from(unsafe {
-        pg_try_call(|| sorted_by_score(a0.as_ptr().cast(), a1.as_ptr().cast(), pk_ptr.as_ptr().cast()))
-    }?);
-    out[1] = unsafe { pg_try_call(|| scan_limit(a0.as_ptr().cast(), true)) }? as i64 as u64;
-    let se = unsafe { pg_try_call(|| score_exprs(a0.as_ptr().cast(), a1.as_ptr().cast())) }?.cast::<PgNode>();
-    out[0] = ok | (u64::from(!se.is_null()) << 1);
-    Ok((out[0], out[1]))
+    let (ok, limit, se) = unsafe {
+        (
+            u64::from(pg_try_call(|| sorted_by_score(a0.as_ptr().cast(), a1.as_ptr().cast(), pk_ptr.as_ptr().cast()))?),
+            pg_try_call(|| scan_limit(a0.as_ptr().cast(), true))? as i64 as u64,
+            pg_try_call(|| score_exprs(a0.as_ptr().cast(), a1.as_ptr().cast()))?.cast::<PgNode>(),
+        )
+    };
+    Ok((ok | (u64::from(!se.is_null()) << 1), limit))
 }
 pub fn clause_selectivity(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: u64, f: &mut [f64; 4]) -> Result<(), SiftError> {
     let select = pg::clause_selectivity;
@@ -219,12 +222,7 @@ pub fn add_scan_path(
     f: &mut [f64; 4],
 ) -> Result<(), SiftError> {
     let [_, _, pk_ptr, _, _] = hyb_scratch_ptrs(a2)?;
-    let pk = if (sub & 1) != 0 {
-        let p = unsafe { *pk_ptr.as_ptr().cast::<*mut PgNode>() };
-        super::opt_nodes!(pg::list1(p)?)[0]
-    } else {
-        None
-    };
+    let pk = if (sub & 1) != 0 { super::opt_nodes!(pg::list1(scratch_node(pk_ptr).as_ptr())?)[0] } else { None };
     let candidate = make_hyb_path(a1, 0, [f[0], f[1], f[2]], pk, a4)?;
     let cp = candidate.path().as_ptr().cast::<PgNode>();
     set_fields!(cp, Path, parallel_safe = (sub & 2) != 0);
@@ -329,7 +327,7 @@ pub fn aggregate_groups(root: NodeOpt<'_>, scratch: NodeOpt<'_>, rows: f64, nkey
         return Ok(1.0);
     }
     let [_, _, _, _, exprs] = hyb_scratch_ptrs(scratch)?;
-    pg::estimate_groups(root.as_ptr(), unsafe { *exprs.as_ptr().cast::<*mut PgNode>() }, rows)
+    pg::estimate_groups(root.as_ptr(), scratch_node(exprs).as_ptr(), rows)
 }
 pub fn refuse() -> Result<(), SiftError> {
     crate::plan::pb::refuse::agg_refuse_rs(

@@ -206,25 +206,19 @@ pub fn wrap_filtered_source<'pg>(
     Ok(super::opt_nodes!(super::star_plan_op(6, [cx, inner, source, None, None], [0, 0], 0)?.plan.cast())[0])
 }
 pub fn qual_context_zero(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    out[0] = {
-        let st = pg::context_zero(a0.as_ptr(), 128)?;
-        let v = unsafe {
-            crate::plan::pb::qual_fuse::open_step(
-                PgRef::from_raw(a0.as_ptr().cast()),
-                crate::plan::pb::expr_ref(a1),
-                PgRef::from_raw(st.cast()),
-            )
-        }?;
-        out[1] = unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                sift_agg_input_add_var(a2.as_ptr().cast(), v.map_or(ptr::null_mut(), |v| v.as_ptr().cast()))
-            })
-        }? as u64;
-        (st) as usize as u64
+    let st = pg::context_zero(a0.as_ptr(), 128)?;
+    let (v, added) = unsafe {
+        let v = crate::plan::pb::qual_fuse::open_step(
+            PgRef::from_raw(a0.as_ptr().cast()),
+            crate::plan::pb::expr_ref(a1),
+            PgRef::from_raw(st.cast()),
+        )?;
+        let added = sift_pg_base::pg::pg_try_call(|| {
+            sift_agg_input_add_var(a2.as_ptr().cast(), v.map_or(ptr::null_mut(), |v| v.as_ptr().cast()))
+        })? as u64;
+        (st as usize as u64, added)
     };
-    Ok((out[0], out[1]))
+    Ok((v, added))
 }
 pub fn compile_machine(a0: NodeOpt<'_>, a1: u64, a2: u64) -> Result<u64, SiftError> {
     Ok(super::star_plan_op(3, [a0, super::ast::node_u64(a1), super::ast::node_u64(a2), None, None], [0, 0], 1)?.plan
