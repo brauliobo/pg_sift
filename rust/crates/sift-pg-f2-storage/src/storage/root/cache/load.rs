@@ -36,10 +36,12 @@ fn read_plan_list(
             })?;
             return Ok(flow);
         }
-        let buf = alloc_typed_in::<CSiftPartDesc>(snap.cx.cast(), (entry.nparts as usize).max(1), false)?;
+        let cap = (entry.nparts as usize).max(1);
+        let buf = alloc_typed_in::<CSiftPartDesc>(snap.cx.cast(), cap, false)?;
+        let buf_sl = sift_pg_base::guard::opt_slice_mut(buf, cap);
         let mut count = 0;
         if let Err(e) = visit_parts(rel, entry, &mut |d| {
-            buf.add(count).write(*ptr::from_ref(d).cast::<CSiftPartDesc>());
+            buf_sl[count] = *ptr::from_ref(d).cast::<CSiftPartDesc>();
             count += 1;
             Ok(ControlFlow::Continue(()))
         }) {
@@ -49,9 +51,9 @@ fn read_plan_list(
         (crate::host::bindings().crt.sift_cache_resync_context)(snap.cx);
         let admitted = (crate::host::bindings().crt.sift_cache_commit)();
         if admitted {
-            (*snap.raw_partlists().add(pi)).parts = buf;
+            sift_pg_base::guard::opt_slice_mut(snap.raw_partlists(), snap.npartitions())[pi].parts = buf;
         }
-        for d in opt_slice(buf, count) {
+        for d in &buf_sl[..count] {
             flow = visit(d);
             if flow.is_break() {
                 break;
@@ -105,19 +107,20 @@ fn load_snap(
             let scx = McxtRef::from_raw(sr.cx.cast());
             let _scx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.as_ptr());
             let lists = alloc_typed_in::<CPlanPartList>(scx.as_ptr(), nn.max(1), true)?;
+            let lists_sl = sift_pg_base::guard::opt_slice_mut(lists, nn);
             let mut reused = vec![false; sn.max(1)];
             if sn > 0 {
                 let src_ref = prev.as_deref().unwrap_or(sr);
+                let src_lists = opt_slice(src_ref.raw_partlists(), sn);
                 let mut old_pids = Vec::with_capacity(sn);
                 let mut old_gens = Vec::with_capacity(sn);
-                for k in 0..sn {
-                    let pid = if !src_ref.part_id_ht.is_null() {
+                for (k, pl) in src_lists.iter().enumerate() {
+                    old_pids.push(if !src_ref.part_id_ht.is_null() {
                         src_ref.partitions()[k].part_id
                     } else {
-                        (*src_ref.raw_partlists().add(k)).part_id
-                    };
-                    old_pids.push(pid);
-                    old_gens.push((*src_ref.raw_partlists().add(k)).manifest_gen);
+                        pl.part_id
+                    });
+                    old_gens.push(pl.manifest_gen);
                 }
                 let new_pids: Vec<u64> = mr_ents.iter().map(|e| e.part_id).collect();
                 let new_gens: Vec<u64> = mr_ents.iter().map(|e| e.manifest_gen).collect();
@@ -138,13 +141,12 @@ fn load_snap(
                         let old = &src_ref.partitions()[k];
                         reused[k] = old.manifest_blk == mr_ents[i].manifest_blk && old.nparts == mr_ents[i].nparts;
                         if reused[k] && prev.is_none() {
-                            (*lists.add(i)).parts = (*src_ref.raw_partlists().add(k)).parts;
+                            lists_sl[i].parts = src_lists[k].parts;
                         }
                     }
                 }
             }
-            for (i, ent) in mr_ents.iter().enumerate() {
-                let pl = &mut *lists.add(i);
+            for (pl, ent) in lists_sl.iter_mut().zip(mr_ents) {
                 pl.part_id = ent.part_id;
                 pl.manifest_gen = ent.manifest_gen;
                 pl.nparts =

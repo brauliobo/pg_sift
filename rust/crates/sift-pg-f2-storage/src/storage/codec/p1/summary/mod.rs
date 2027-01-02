@@ -8,7 +8,7 @@ use crate::f2::storage::codec::p1::{
     SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, sift_r3_p1_ctx_mem_allocated,
 };
 use crate::f2::storage::common::pg_mcxt_delete;
-use crate::f2::storage::common::{invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};
+use crate::f2::storage::common::{invalid_err, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_append_raw, sb_init};
 use crate::f2::storage::l0::rowbuf::{FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT};
 use core::ffi::c_char;

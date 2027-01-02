@@ -10,10 +10,12 @@ pub(crate) fn sift_r3_p1_summary_observe(sum: &mut CP1WorkerSummary, rows: &Rows
         let res: Result<(), SiftError> = (|| {
             sum.total_rows += rows.len() as u64;
             let f = &*sum.f;
-            for c in 0..rows.layout().ncols() {
-                let (cs, column) = (&mut *sum.cols.add(c), rows.column(c));
+            let ncols = rows.layout().ncols();
+            let key_leaves = opt_slice(f.key_leaf, ncols);
+            for (c, cs) in raw_slice_mut(sum.cols, ncols).iter_mut().enumerate() {
+                let column = rows.column(c);
                 let (nv, isnull_opt, tag_opt) = (column.len() as u32, Some(column.nulls()), Some(column.tags()));
-                let is_key_leaf = !f.key_leaf.is_null() && *f.key_leaf.add(c);
+                let is_key_leaf = key_leaves.get(c).copied().unwrap_or(false);
                 if !cs.has_exc && tag_opt.is_some_and(tags_have_exc) {
                     cs.has_exc = true;
                 }
@@ -80,7 +82,6 @@ pub(crate) fn sift_r3_p1_summary_observe(sum: &mut CP1WorkerSummary, rows: &Rows
                     let mut last_id = -1i32;
                     let mut last_len = 0u32;
                     let mut last_off = 0u32;
-                    let mut ddata = cs.dict_bytes.data;
                     for i in 0..nv {
                         let iu = i as usize;
                         if isnull_opt.is_some_and(|nu| nu[iu]) {
@@ -91,29 +92,28 @@ pub(crate) fn sift_r3_p1_summary_observe(sum: &mut CP1WorkerSummary, rows: &Rows
                         cs.non_null_count += 1;
                         cs.total_str_bytes += len as u64;
                         if track_dict {
+                            let dbytes = opt_slice(cs.dict_bytes.data.cast::<u8>(), cs.dict_bytes.len.max(0) as usize);
                             let hit_mru = last_id >= 0
                                 && last_len == len
-                                && (len == 0
-                                    || raw_slice(ddata.add(last_off as usize).cast::<u8>(), len as usize) == s_sl);
+                                && (len == 0 || &dbytes[last_off as usize..last_off as usize + len as usize] == s_sl);
                             if hit_mru {
-                                *cs.dict_freq.add(last_id as usize) += 1;
+                                raw_slice_mut(cs.dict_freq, cs.dict_n as usize)[last_id as usize] += 1;
                             } else {
                                 let slot = if use_fast { fast_str_slot(s_sl) } else { 0 };
                                 let fid = if use_fast { fast[slot] } else { -1 };
+                                let dn = cs.dict_n as usize;
+                                let d_offs = opt_slice(cs.dict_off, dn);
                                 let hit_fast = fid >= 0 && {
-                                    let flen = *cs.dict_len.add(fid as usize);
-                                    flen == len
+                                    let fidu = fid as usize;
+                                    opt_slice(cs.dict_len, dn)[fidu] == len
                                         && (len == 0
-                                            || raw_slice(
-                                                ddata.add(*cs.dict_off.add(fid as usize) as usize).cast::<u8>(),
-                                                len as usize,
-                                            ) == s_sl)
+                                            || &dbytes[d_offs[fidu] as usize..d_offs[fidu] as usize + len as usize]
+                                                == s_sl)
                                 };
                                 if hit_fast {
-                                    *cs.dict_freq.add(fid as usize) += 1;
-                                    last_id = fid;
-                                    last_len = len;
-                                    last_off = *cs.dict_off.add(fid as usize);
+                                    let fidu = fid as usize;
+                                    raw_slice_mut(cs.dict_freq, dn)[fidu] += 1;
+                                    (last_id, last_len, last_off) = (fid, len, d_offs[fidu]);
                                 } else {
                                     let h = hash_bytes(s_sl);
                                     let mut is_new = false;
@@ -125,10 +125,8 @@ pub(crate) fn sift_r3_p1_summary_observe(sum: &mut CP1WorkerSummary, rows: &Rows
                                         track_dict = false;
                                         next_samp = i.saturating_add(samp_step);
                                     } else {
-                                        ddata = cs.dict_bytes.data;
-                                        last_id = id;
-                                        last_len = len;
-                                        last_off = *cs.dict_off.add(id as usize);
+                                        (last_id, last_len, last_off) =
+                                            (id, len, opt_slice(cs.dict_off, cs.dict_n as usize)[id as usize]);
                                         if use_fast {
                                             fast[slot] = id;
                                         }
@@ -214,13 +212,13 @@ pub(crate) fn sift_r3_p1_summary_serialize(sum: &CP1WorkerSummary) -> Vec<u8> {
             }
             buf.extend_from_slice(&cs.nsamples.to_ne_bytes());
             if cs.kind == (SIFT_CELL_STR as u8) && cs.nsamples > 0 {
-                for (i, &sl) in opt_slice(cs.str_samp_len, cs.nsamples as usize).iter().enumerate() {
-                    let tg = *cs.str_samp_tag.add(i);
+                let ns = cs.nsamples as usize;
+                let (tags, samps) = (opt_slice(cs.str_samp_tag, ns), opt_slice(cs.str_samp, ns));
+                for (i, &sl) in opt_slice(cs.str_samp_len, ns).iter().enumerate() {
                     buf.extend_from_slice(&sl.to_ne_bytes());
-                    buf.extend_from_slice(&[tg]);
+                    buf.extend_from_slice(&[tags[i]]);
                     if sl > 0 {
-                        let sp = *cs.str_samp.add(i);
-                        buf.extend_from_slice(opt_slice(sp.cast::<u8>(), sl as usize));
+                        buf.extend_from_slice(opt_slice(samps[i].cast::<u8>(), sl as usize));
                     }
                 }
             } else if cs.kind == (SIFT_CELL_F8 as u8) && cs.nsamples > 0 {
