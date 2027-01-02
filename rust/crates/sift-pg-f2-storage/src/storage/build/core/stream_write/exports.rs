@@ -63,7 +63,7 @@ pub(crate) fn sift_r3_part_stream_begin<'a>(
 ) -> Result<sift_pg_base::pg::PgBox<'a, StreamWriter<'a>>, SiftError> {
     unsafe {
         let cur_cx = sift_r3_mcxt_current();
-        let cx = bs_allocset_create(cur_cx, c"sift f2 stream writer".as_ptr())?;
+        let cx = bs_allocset_create(cur_cx.as_ref(), c"sift f2 stream writer")?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         use sift_pg_base::pg::{McxtOps, McxtRef};
         let mut writer = McxtRef::from_raw(cx).boxed(StreamWriter::new_zeroed())?;
@@ -83,7 +83,7 @@ pub(crate) fn sift_r3_part_stream_begin<'a>(
         w.granule_bytes = crate::c::limit_of(c"granule_bytes_max", most) as u64;
         w.shared = shared;
         w.cx = cx;
-        w.granule_cx = bs_allocset_create(cx, c"sift f2 stream granule".as_ptr())?;
+        w.granule_cx = bs_allocset_create(cx.as_ref(), c"sift f2 stream granule")?;
         (w.gbuf, _) = pg_own_box(cx, new_rows(spec)?)?;
         w.chunk_bodies =
             scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CPartBuf>(), true)?.leak().as_mut_ptr().cast();

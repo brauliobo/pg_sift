@@ -276,7 +276,7 @@ impl Build<'_> {
         // SAFETY: the index is open, and nothing uses the context of the sample when it is deleted.
         let (bounds, first) = unsafe {
             sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
-            let cx = bs_allocset_create(self.cx.as_ptr(), c"sift f2 build sample".as_ptr())?;
+            let cx = bs_allocset_create(Some(&*self.cx), c"sift f2 build sample")?;
             let in_sample = PgMcxtGuard::switch(cx);
             let bounds = self.sample_bounds(info, plan)?;
             if bounds.is_empty() {

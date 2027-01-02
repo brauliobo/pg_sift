@@ -86,8 +86,8 @@ pub(crate) fn dyn_part_build_sec_impl(
             gdir_sec.len as usize,
         ))?;
         let old = McxtRef::from_raw(ptr::null_mut());
-        let scratch = bs_allocset_create(old.as_ptr(), c"sift dyn part build".as_ptr())?;
-        let row_cx = match bs_allocset_create(scratch, c"sift dyn part row".as_ptr()) {
+        let scratch = bs_allocset_create(Some(old), c"sift dyn part build")?;
+        let row_cx = match bs_allocset_create(scratch.as_ref(), c"sift dyn part row") {
             Ok(c) => c,
             Err(e) => {
                 pg_mcxt_delete(scratch);

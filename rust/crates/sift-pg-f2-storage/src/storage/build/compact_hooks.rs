@@ -14,7 +14,6 @@ use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_
 use crate::f2::storage::root::stor::sift_f2d_phase_compact_marks_overlap;
 use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 use crate::storage::abi::{PartViewRef, structs::CSiftPartDesc};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_EXT_KEY_MARKS;
@@ -69,21 +68,20 @@ unsafe fn w4b_without_row(
     }
 }
 
-pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
+pub fn sift_f2d_compact_dv_walk_bits_try(
     rel: &HostRel,
-    d: *const c_void,
+    d: &sift_pg_base::abi::CSiftPartDesc,
     grows: &[u16],
-    hc: *mut c_void,
+    hc: &mut crate::host::CXidHorizonCache,
     sealed: bool,
-    dead: *mut CCompactDead,
+    dr: &mut CCompactDead,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let caller_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
         let _walk = ScratchCx::enter(c"sift compact dv walk".as_ptr())?;
-        let mut w = DvWalk::begin(&*rel, &*d.cast::<sift_pg_base::abi::CSiftPartDesc>(), grows)?;
-        let dr = &mut *dead;
+        let mut w = DvWalk::begin(rel, d, grows)?;
         dr.stream_len = w.stream().len() as u32;
-        let hc_next = sift_f2d_xid_horizon_next(&*hc.cast());
+        let hc_next = sift_f2d_xid_horizon_next(&*ptr::from_ref(hc).cast());
         loop {
             let mut g: CDvGran = FromZeros::new_zeroed();
             if !w.next(&mut g)? {
@@ -102,7 +100,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
                     if x == 0 {
                         continue;
                     }
-                    let hs = sift_f2d_xid_horizon_status(hc, x);
+                    let hs = sift_f2d_xid_horizon_status(ptr::from_mut(hc).cast(), x);
                     if hs == SIFT_H_COMMITTED_OLD {
                         let fx = sift_f2d_xid_fxid_at(hc_next, x);
                         if fx > dr.stripped {

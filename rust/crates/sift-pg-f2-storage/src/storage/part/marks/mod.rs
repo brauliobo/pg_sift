@@ -55,7 +55,7 @@ pub struct CKeyVal {
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-struct CKeyPred {
+pub(crate) struct CKeyPred {
     col: u8,
     op: u8,
     nan: bool,
@@ -553,8 +553,12 @@ pub unsafe extern "C" fn sift_f2_key_plan(
             let off = item.vals as usize;
             item.vals = vals_base.add(off);
         }
-        let in_vals_ptr = if kr.n_in_vals > 0 { kr.extra.in_vals } else { ptr::null() };
-        sift_f2d_key_plan_build(&spec, kp.as_ptr().cast(), kp.len() as c_int, in_vals_ptr, kr.n_in_vals, plan.cast());
+        let in_vals = if kr.n_in_vals > 0 {
+            sift_pg_base::guard::opt_slice(kr.extra.in_vals, kr.n_in_vals as usize)
+        } else {
+            &[]
+        };
+        sift_f2d_key_plan_build(&spec, &kp, in_vals, &mut *plan.cast());
         let nb = sift_f2d_spec_int_keys(&fr.spec).min(SIFT_BOUND_COMPS as i32);
         kr.nbound_keys = nb as u8;
         let key_plan = &*plan_p;

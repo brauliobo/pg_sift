@@ -62,7 +62,7 @@ pub fn sift_r3_del_part_tail_read_try(
     e: &CPartitionEntryBuf,
     tv: &mut CPartTailViewBuf,
 ) -> Result<(), SiftError> {
-    unsafe { mf_part_tail_read_res(rel, e.0.as_ptr(), tv.0.as_mut_ptr()) }
+    mf_part_tail_read_res(rel, unsafe { &*e.0.as_ptr().cast() }, unsafe { &mut *tv.0.as_mut_ptr().cast() })
 }
 pub fn sift_r3_del_pd_read_page_try(
     rel: &HostRel,

@@ -70,14 +70,7 @@ pub(crate) fn sift_compact_bits_of(
         if sealed {
             dead.stripped = dv_max_xid;
         }
-        sift_f2d_compact_dv_walk_bits_try(
-            rel,
-            ptr::from_ref(dr).cast(),
-            &grows,
-            ptr::from_mut(hc).cast(),
-            sealed,
-            &mut dead,
-        )?;
+        sift_f2d_compact_dv_walk_bits_try(rel, &*ptr::from_ref(dr).cast(), &grows, hc, sealed, &mut dead)?;
         Ok(dead)
     }
 }

@@ -31,7 +31,7 @@ pub unsafe fn sift_f2d_part_buf_append_try(
         return Ok(());
     }
     unsafe {
-        crate::f2::storage::build::stream::sift_r3_saux_part_buf_reserve(buf, len)?;
+        crate::f2::storage::build::stream::sift_r3_saux_part_buf_reserve(&mut *buf, len)?;
         sift_pg_base::guard::copy_opt(src, (*buf).data.add((*buf).len as usize), len as usize);
         (*buf).len += len;
     }
@@ -84,24 +84,27 @@ pub fn sift_f2d_key_marks_add(
     };
 }
 #[inline]
-pub unsafe fn sift_f2d_key_plan_build(
-    spec: *const crate::f2::storage::part::marks::CKeySpec,
-    kp: *const c_void,
-    nkp: c_int,
-    in_vals: *const i64,
-    n_in_vals: u32,
-    plan: *mut sift_pg_sys::pg::Plan,
+pub(crate) fn sift_f2d_key_plan_build(
+    spec: &crate::f2::storage::part::marks::CKeySpec,
+    kp: &[crate::f2::storage::part::marks::CKeyPred],
+    in_vals: &[i64],
+    plan: &mut crate::storage::meta::key_plan::SiftKeyPlanC,
 ) {
     unsafe {
-        if n_in_vals > 0 {
+        if !in_vals.is_empty() {
             crate::storage::meta::key_plan::sift_key_plan_build_in(
-                &*spec.cast(),
-                sift_pg_base::guard::opt_slice(kp.cast(), nkp.max(0) as usize),
-                sift_pg_base::guard::opt_slice(in_vals, n_in_vals as usize),
-                &mut *plan.cast(),
+                &*core::ptr::from_ref(spec).cast(),
+                sift_pg_base::guard::opt_slice(kp.as_ptr().cast(), kp.len()),
+                in_vals,
+                &mut *core::ptr::from_mut(plan).cast(),
             );
         } else {
-            crate::f2::storage::meta::key_plan::sift_key_plan_build(spec.cast(), kp.cast(), nkp, plan.cast());
+            crate::f2::storage::meta::key_plan::sift_key_plan_build(
+                core::ptr::from_ref(spec).cast(),
+                kp.as_ptr().cast(),
+                kp.len() as c_int,
+                core::ptr::from_mut(plan),
+            );
         }
     }
 }

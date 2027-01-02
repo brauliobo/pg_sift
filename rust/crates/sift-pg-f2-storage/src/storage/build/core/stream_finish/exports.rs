@@ -279,13 +279,13 @@ pub(crate) fn sift_r3_part_stream_finish<'a>(
             append_section(&mut secs, &mut nsec, SEC_UNIQUE_FILTER, 0, bytes.as_ptr().cast(), bytes.len() as u64);
         }
         w.time_flags = sift_r3_bs_part_zones_time_bounds(
-            w.zones,
+            sift_pg_base::guard::opt_slice(w.zones, (ng as usize) * (nc as usize)),
             ng,
             1,
             nc,
-            spec.time_cols.as_ptr(),
-            w.tmin.as_mut_ptr(),
-            w.tmax.as_mut_ptr(),
+            &spec.time_cols,
+            &mut w.tmin,
+            &mut w.tmax,
         );
         let part_flags = (if w.unfrozen { SIFT_PART_FLAG_UNFROZEN } else { SIFT_PART_FLAG_ALL_VISIBLE })
             | (if spec.nsort == 0 { SIFT_PART_FLAG_UNKEYED } else { 0 })

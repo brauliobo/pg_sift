@@ -149,12 +149,12 @@ pub(crate) unsafe fn mf_find_entry_inner(
     let (ver, entry) = find_key_ver_inner(rel, key, false)?;
     Ok((entry.part_id == part_id, ver, entry))
 }
-pub(crate) unsafe fn mf_part_tail_read_res(rel: &HostRel, entry: *const u8, tv: *mut u8) -> Result<(), SiftError> {
-    unsafe {
-        let ent = &*entry.cast::<sift_f2_manifest::wire::SiftPartitionEntry>();
-        let view = &mut *tv.cast::<crate::f2::manifest::common::CSiftPartTailView>();
-        part_tail_read_inner(rel, ent, view)
-    }
+pub(crate) fn mf_part_tail_read_res(
+    rel: &HostRel,
+    entry: &sift_f2_manifest::wire::SiftPartitionEntry,
+    tv: &mut crate::f2::manifest::common::CSiftPartTailView,
+) -> Result<(), SiftError> {
+    part_tail_read_inner(rel, entry, tv)
 }
 pub(crate) fn maint_step_can_write_est(budget: u64, bytes: u64, force_one: bool) -> bool {
     let mut r =
@@ -164,15 +164,17 @@ pub(crate) fn maint_step_can_write_est(budget: u64, bytes: u64, force_one: bool)
     };
     r.mode != 0
 }
-pub(crate) unsafe fn alloc_small_cx(
-    parent: *mut c_void,
-    name: *const core::ffi::c_char,
+pub(crate) fn alloc_small_cx(
+    parent: Option<&sift_abi::HostMemCtx>,
+    name: &core::ffi::CStr,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = WriteDeletes { kind: 13, relation: parent.cast(), ..Default::default() };
-    r.page = (name).cast_mut().cast();
-    {
-        r.delete_result()?
+    let mut r = WriteDeletes {
+        kind: 13,
+        relation: parent.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast()),
+        ..Default::default()
     };
+    r.page = name.as_ptr().cast_mut().cast();
+    r.delete_result()?;
     Ok(r.snapshot.cast())
 }
 pub(crate) unsafe fn reset_mcxt(cx: *mut sift_abi::HostMemCtx) {

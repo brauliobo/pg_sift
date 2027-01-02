@@ -148,9 +148,8 @@ pub fn sift_r3_saux_meta_minor(rel: &HostRel) -> Result<u32, SiftError> {
     let m = unsafe { crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try(rel)? };
     Ok(u32::from(m))
 }
-pub unsafe fn sift_r3_saux_part_buf_reserve(b: *mut CPartBuf, extra: u64) -> Result<(), SiftError> {
+pub fn sift_r3_saux_part_buf_reserve(buf: &mut CPartBuf, extra: u64) -> Result<(), SiftError> {
     unsafe {
-        let buf = &mut *b;
         let need = buf.len.saturating_add(extra);
         if need > buf.cap {
             let grown = if buf.cap <= (1u64 << 20) {
@@ -193,19 +192,18 @@ pub fn sift_r3_saux_skip_caps(budget: u64, off_max: u64, auto_cap: &mut u64, exp
 pub use crate::f2::storage::part::point_dir::sift_point_col_bytes as sift_r3_saux_point_col_bytes;
 pub use crate::f2::storage::part::point_dir::sift_point_dir_fits as sift_r3_saux_point_dir_fits;
 #[inline]
-pub unsafe fn sift_r3_saux_point_col_put(
-    hashes: *mut u64,
-    refs: *mut u32,
-    n: u32,
-    out: *mut CStringInfoData,
-    col: *mut CPointCol,
+pub fn sift_r3_saux_point_col_put(
+    hashes: &[u64],
+    refs: &[u32],
+    out: &mut CStringInfoData,
+    col: &mut CPointCol,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let n = n as usize;
-        let hashes = sift_pg_base::guard::opt_slice(hashes, n);
-        let refs = sift_pg_base::guard::opt_slice(refs, n);
-        crate::f2::storage::part::point_dir::sift_rs_point_col_put(hashes, refs, &mut *out.cast(), &mut *col)?;
-    }
+    crate::f2::storage::part::point_dir::sift_rs_point_col_put(
+        hashes,
+        refs,
+        unsafe { &mut *core::ptr::from_mut(out).cast() },
+        col,
+    )?;
     Ok(())
 }
 const _: () = assert!(core::mem::size_of::<CKeyVal>() == 40);

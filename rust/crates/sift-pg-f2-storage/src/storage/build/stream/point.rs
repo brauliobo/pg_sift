@@ -270,7 +270,13 @@ pub(crate) fn sift_r3_stream_point_finish(
             cols[k].nleaves = 1;
             cols[k].leaves = [SIFT_POINT_NO_LEAF; SIFT_POINT_MAX_COMP];
             cols[k].leaves[0] = pc.col;
-            sift_r3_saux_point_col_put(pc.hashes, pc.refs, pc.n, out, &mut cols[k])?;
+            let n = pc.n as usize;
+            sift_r3_saux_point_col_put(
+                sift_pg_base::guard::opt_slice(pc.hashes, n),
+                sift_pg_base::guard::opt_slice(pc.refs, n),
+                &mut *out,
+                &mut cols[k],
+            )?;
         }
         sift_pg_base::guard::copy_opt(cols.as_ptr().cast::<u8>(), out.data.cast::<u8>().add(hsz), nkeep * csz);
         Ok(true)

@@ -1,10 +1,9 @@
 use super::*;
 use crate::f2::storage::granule::part::write_abi::{CSecInput, CZone};
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 
 pub(crate) use crate::f2::manifest::fsm::rt_release::alloc_meta_page_top as sift_r3_bs_fsm_alloc_meta_page_try;
 pub(crate) use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r3_bs_fsm_release_try;
@@ -20,16 +19,12 @@ pub(crate) use crate::f2::storage::l0::rowbuf::sift_r3_rb_granule_rows as sift_r
 pub(crate) use crate::f2::storage::meta::key_marks::sift_key_marks_aux_bytes as sift_r3_bs_key_marks_aux_bytes;
 pub(crate) use crate::f2::storage::part::base::format_abi::sift_r3_pf_preagg_cell_counts_try as sift_r3_bs_preagg_cell_counts_try;
 
-pub(crate) unsafe fn bs_allocset_create(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
+pub(crate) fn bs_allocset_create(
+    parent: Option<&HostMemCtx>,
+    name: &core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
-        crate::f2::storage::abi::base::sift_f2d_mcxt_create(
-            parent.as_ref(),
-            crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(name))?,
-        )
-        .map(sift_pg_base::pg::PgMemCtx::into_raw)
+        crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name).map(sift_pg_base::pg::PgMemCtx::into_raw)
     }
 }
 
@@ -38,36 +33,34 @@ pub fn sift_r3_bs_part_inline_sec_bytes(secs: &[CSecInput]) -> u64 {
     secs.iter().filter(|s| s.tag != SEC_GRANULES && s.tag != SEC_DICTS).map(|s| s.len).sum()
 }
 
-pub unsafe fn sift_r3_bs_part_zones_time_bounds(
-    zones: *const CZone,
+pub fn sift_r3_bs_part_zones_time_bounds(
+    zones: &[CZone],
     ng: u32,
     zstride: usize,
     nc: c_int,
-    time_cols: *const c_int,
-    tmin: *mut i64,
-    tmax: *mut i64,
+    time_cols: &[c_int; SIFT_MANIFEST_TIME_COLS],
+    tmin: &mut [i64; SIFT_MANIFEST_TIME_COLS],
+    tmax: &mut [i64; SIFT_MANIFEST_TIME_COLS],
 ) -> u32 {
-    unsafe {
-        let mut flags = 0u32;
-        for (s, &tc) in opt_slice(time_cols, SIFT_MANIFEST_TIME_COLS).iter().enumerate() {
-            if tc <= 0 {
-                continue;
-            }
-            let mut lo = i64::MAX;
-            let mut hi = i64::MIN;
-            for g in 0..ng as usize {
-                let z = &*zones.add(((tc - 1) as usize) * zstride + g * (nc as usize));
-                if (z.flags & sift_abi::format::SIFT_ZONE_NONE) == 0 {
-                    lo = lo.min(z.min);
-                    hi = hi.max(z.max);
-                }
-            }
-            *tmin.add(s) = lo;
-            *tmax.add(s) = hi;
-            flags |= sift_abi::format::SIFT_PART_FLAG_HAS_TIME0 << s;
+    let mut flags = 0u32;
+    for (s, &tc) in time_cols.iter().enumerate() {
+        if tc <= 0 {
+            continue;
         }
-        flags
+        let mut lo = i64::MAX;
+        let mut hi = i64::MIN;
+        for g in 0..ng as usize {
+            let z = &zones[((tc - 1) as usize) * zstride + g * (nc as usize)];
+            if (z.flags & sift_abi::format::SIFT_ZONE_NONE) == 0 {
+                lo = lo.min(z.min);
+                hi = hi.max(z.max);
+            }
+        }
+        tmin[s] = lo;
+        tmax[s] = hi;
+        flags |= sift_abi::format::SIFT_PART_FLAG_HAS_TIME0 << s;
     }
+    flags
 }
 
 pub fn sift_r3_bs_release_one_part_quiet(rel: &sift_abi::HostRel, part_id: u64, hdr_blk: u32, part_gen: u64) {

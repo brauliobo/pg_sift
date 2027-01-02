@@ -48,7 +48,7 @@ fn buf_recycle(b: &mut CPartBuf) -> Result<(), SiftError> {
             *b = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         }
         sift_f2d_gran_part_buf_reset(Some(b));
-        sift_r3_saux_part_buf_reserve(ptr::from_mut(b), 1)
+        sift_r3_saux_part_buf_reserve(b, 1)
     }
 }
 fn dict_codes(
@@ -69,7 +69,7 @@ fn dict_codes(
         let seen = *w.dict_seen.add(c);
         let dcbuf = w.dcodes.add(c);
         sift_f2d_gran_part_buf_reset(dcbuf.as_mut());
-        sift_r3_saux_part_buf_reserve(dcbuf, (nv.max(1) as u64) * 4)?;
+        sift_r3_saux_part_buf_reserve(&mut *dcbuf, (nv.max(1) as u64) * 4)?;
         let dc = (*dcbuf).data.cast::<u32>();
         for i in 0..nv {
             let is_null = !col.isnull.is_null() && *col.isnull.add(i);

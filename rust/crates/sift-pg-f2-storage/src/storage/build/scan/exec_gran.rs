@@ -123,7 +123,7 @@ pub(crate) fn scan_sparse_rows_impl(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn probe_skips(
+fn probe_skips(
     rel: &HostRel,
     s: &HostF2Scan,
     part: &CSiftPart,
@@ -164,7 +164,7 @@ unsafe fn probe_skips(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn granule_ruled_out(
+fn granule_ruled_out(
     rel: &HostRel,
     s: &HostF2Scan,
     schema: &CSiftColSchema,

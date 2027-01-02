@@ -296,7 +296,7 @@ unsafe fn validate_parallel(
         })();
         (crate::host::bindings().crt.sift_par_end)(ldr.cast());
         par_res?;
-        sift_r3_val_cands_insert_end_try(ins, snapshot, &c)?;
+        sift_r3_val_cands_insert_end_try(ins, snapshot.as_ref(), &c)?;
         pg_mcxt_delete(c.cx);
         Ok(launched)
     }

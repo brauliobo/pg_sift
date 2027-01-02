@@ -301,13 +301,13 @@ fn insert(to: &mut Inserter, tuple: pg::HeapTuple, root: u64) -> Result<(), Sift
     })?)
 }
 
-pub unsafe fn sift_r3_val_cands_insert_end_try(
+pub fn sift_r3_val_cands_insert_end_try(
     inserter: &mut Inserter,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     candidates: &CCandidateRows,
 ) -> Result<(), SiftError> {
     unsafe {
-        let snapshot: pg::Snapshot = snap.cast();
+        let snapshot: pg::Snapshot = snap.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut().cast());
         let (kept, fetched, fetch) = guard(|| {
             let heap = inserter.heap;
             let kept = pg::MakeSingleTupleTableSlot(candidates.desc.cast(), &raw const pg::TTSOpsMinimalTuple);

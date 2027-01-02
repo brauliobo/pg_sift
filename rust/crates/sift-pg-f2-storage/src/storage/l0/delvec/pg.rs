@@ -405,7 +405,7 @@ pub fn sift_r3_dv_consolidate_try(rel: &HostRel, part_id: u64, key_lo: &BoundByt
             },
         )?;
         let mut mem = DvMemGuard(mem_t);
-        let scratch = alloc_small_cx(mem.0.root_cx.cast(), c"sift deletion vector fold".as_ptr())?;
+        let scratch = alloc_small_cx(mem.0.root_cx.as_ref(), c"sift deletion vector fold")?;
         let mut folds: Vec<DvFold<'_>> = Vec::new();
         let mut bytes: u64 = 0;
         for d in &parts {
