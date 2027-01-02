@@ -172,7 +172,7 @@ pub fn scan_arms(
     arms: &mut [CSiftAggScanArm],
     idx: i32,
 ) -> Result<(), SiftError> {
-    call_host(|err| sift_ca_scan_arms(st, estate, cohort, arms.as_mut_ptr(), idx, err))
+    call_host(|err| sift_ca_scan_arms(st, estate, cohort, arms, idx, err))
 }
 
 pub fn fetch_source(close: bool, st: &SiftAggState, idx: i32) -> Result<(), SiftError> {
@@ -194,7 +194,7 @@ pub fn unnest_arms(
     if arms.len() != alone.len() {
         return Err(SiftError::invariant("mismatched unnest arm buffers"));
     }
-    call_host(|err| sift_ca_unnest(st, estate, cohort, arms.as_mut_ptr(), alone.as_mut_ptr(), idx, err))
+    call_host(|err| sift_ca_unnest(st, estate, cohort, arms, alone, idx, err))
 }
 
 pub fn exact_paths(st: &SiftAggState, paths: PgSet<'_>, idx: i32) -> Result<bool, SiftError> {
@@ -224,7 +224,7 @@ pub fn star_init(
     estate: &PgExecutorState,
     children: &mut [Option<PgRef<'_, PlanState>>],
 ) -> Result<(), SiftError> {
-    call_host(|err| sift_ca_star(empty_first, st, estate, children.as_mut_ptr(), err))
+    call_host(|err| sift_ca_star(empty_first, st, estate, children, err))
 }
 
 pub fn batch_init(par: bool, st: &SiftAggState, estate: &PgExecutorState) -> Result<(), SiftError> {
@@ -247,7 +247,7 @@ pub fn retain(op: RetainOp<'_>) -> Result<bool, SiftError> {
         RetainOp::PathAvgs(st, estate) => (false, st, estate.as_ptr().cast(), ptr::null_mut()),
     };
     let mut valid = false;
-    call_host(|err| sift_ca_retain(&mut valid, flag1, st, arg1, keep, err))?;
+    call_host(|err| unsafe { sift_ca_retain(&mut valid, flag1, st, arg1, keep, err) })?;
     Ok(valid)
 }
 
@@ -327,7 +327,7 @@ pub fn node_op<'a>(op: NodeOp<'a>) -> Result<Option<PgRef<'a, HostSlot>>, SiftEr
         NodeOp::Next(ps) => (false, false, true, None, ps.as_ptr(), None),
         NodeOp::AppendSlot(batch, slot) => (false, false, false, None, ptr::from_mut(batch).cast(), Some(slot)),
     };
-    call_host(|err| sift_ca_rescan_node(f0, f1, f2, a0, a1, &mut a2, err))?;
+    call_host(|err| unsafe { sift_ca_rescan_node(f0, f1, f2, a0, a1, &mut a2, err) })?;
     Ok(a2.and_then(|s| unsafe { PgRef::from_raw(s.as_ptr()) }))
 }
 

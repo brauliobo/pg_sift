@@ -196,7 +196,7 @@ pub fn plan_state(
 pub fn state_exprs(a: Option<PgRef<'_, sys::PlanState>>, b: u64) -> Result<[NodeOpt<'_>; 4], SiftError> {
     let Some(state) = a else { return Ok([None; 4]) };
     let last = if b == 1 { state.chg_param().node_opt() } else { invoke::opt_ref!(state.instrument()) };
-    Ok([state.sub_plan().node_opt(), state.qual().node_opt(), invoke::opt_ref!(state.ps_proj_info()), last])
+    Ok([state.sub_plan().node_opt(), state.qual().node_opt(), state.ps_proj_info().node_opt(), last])
 }
 pub fn state_children(a: Option<PgRef<'_, sys::PlanState>>) -> Result<[NodeOpt<'_>; 4], SiftError> {
     let p = a.as_ptr().cast::<PgNode>();

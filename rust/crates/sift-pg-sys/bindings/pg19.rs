@@ -25,9 +25,13 @@ macro_rules! nodes {
 }
 opaque!(
     A_Const,
+    AsyncRequest,
+    AttrDefault,
     AttrMap,
+    AttrMissing,
     CTECycleClause,
     CTESearchClause,
+    ConstrCheck,
     DIR,
     DomainConstraintCache,
     EPQState,
@@ -52,20 +56,20 @@ opaque!(
     LOCK,
     LockInstanceData,
     MemoryContextData,
-    NodeInstrumentation,
     OnConflictExpr,
     PGLZ_Strategy,
     PGSemaphoreData,
     PROCLOCK,
+    ParallelAppendState,
     ParallelIndexScanDescData,
     ParseState,
     PartitionBoundInfoData,
     PartitionDirectoryData,
+    PartitionPruneState,
     PgBackendStatus,
     PgStat_StatTabEntry,
     PgStat_TableStatus,
     PortalData,
-    ProjectionInfo,
     PublicationDesc,
     RelAggInfo,
     ReorderBuffer,
@@ -85,10 +89,11 @@ opaque!(
     TableScanInstrumentation,
     TriggerDesc,
     TsmRoutine,
-    TupleConstr,
     TypeCacheEnumData,
+    WaitEventSet,
     WorkerNodeInstrumentation,
     _MdfdVec,
+    binaryheap,
     collate_methods,
     config_generic,
     ctype_methods,
@@ -164,30 +169,13 @@ where
     pub fn get(&self, bit_offset: usize, bit_width: u8) -> u64 {
         debug_assert!(bit_width <= 64);
         debug_assert!(bit_offset / 8 < self.storage.as_ref().len());
-        debug_assert!((bit_offset + (bit_width as usize) + 7) / 8 <= self.storage.as_ref().len());
-        if bit_width == 0 {
-            return 0;
-        }
-        let mut val = 0u64;
-        let storage = self.storage.as_ref();
-        let start_byte = bit_offset / 8;
-        let bit_shift = bit_offset % 8;
-        let bytes_needed = (bit_width as usize + bit_shift + 7) / 8;
-        if cfg!(target_endian = "big") {
-            for i in 0..bytes_needed {
-                val |= (storage[start_byte + i].reverse_bits() as u64) << (i * 8);
+        debug_assert!((bit_offset + (bit_width as usize)) / 8 <= self.storage.as_ref().len());
+        let mut val = 0;
+        for i in 0..(bit_width as usize) {
+            if self.get_bit(i + bit_offset) {
+                let index = if cfg!(target_endian = "big") { bit_width as usize - 1 - i } else { i };
+                val |= 1 << index;
             }
-        } else {
-            for i in 0..bytes_needed {
-                val |= (storage[start_byte + i] as u64) << (i * 8);
-            }
-        }
-        val >>= bit_shift;
-        if bit_width < 64 {
-            val &= (1u64 << bit_width) - 1;
-        }
-        if cfg!(target_endian = "big") {
-            val = val.reverse_bits() >> (64 - bit_width as usize);
         }
         val
     }
@@ -195,32 +183,13 @@ where
     pub unsafe fn raw_get(this: *const Self, bit_offset: usize, bit_width: u8) -> u64 {
         debug_assert!(bit_width <= 64);
         debug_assert!(bit_offset / 8 < core::mem::size_of::<Storage>());
-        debug_assert!((bit_offset + (bit_width as usize) + 7) / 8 <= core::mem::size_of::<Storage>());
-        if bit_width == 0 {
-            return 0;
-        }
-        let mut val = 0u64;
-        let start_byte = bit_offset / 8;
-        let bit_shift = bit_offset % 8;
-        let bytes_needed = (bit_width as usize + bit_shift + 7) / 8;
-        let storage_ptr = unsafe { core::ptr::addr_of!((*this).storage) as *const u8 };
-        if cfg!(target_endian = "big") {
-            for i in 0..bytes_needed {
-                let byte = unsafe { *storage_ptr.add(start_byte + i) };
-                val |= (byte.reverse_bits() as u64) << (i * 8);
+        debug_assert!((bit_offset + (bit_width as usize)) / 8 <= core::mem::size_of::<Storage>());
+        let mut val = 0;
+        for i in 0..(bit_width as usize) {
+            if unsafe { Self::raw_get_bit(this, i + bit_offset) } {
+                let index = if cfg!(target_endian = "big") { bit_width as usize - 1 - i } else { i };
+                val |= 1 << index;
             }
-        } else {
-            for i in 0..bytes_needed {
-                let byte = unsafe { *storage_ptr.add(start_byte + i) };
-                val |= (byte as u64) << (i * 8);
-            }
-        }
-        val >>= bit_shift;
-        if bit_width < 64 {
-            val &= (1u64 << bit_width) - 1;
-        }
-        if cfg!(target_endian = "big") {
-            val = val.reverse_bits() >> (64 - bit_width as usize);
         }
         val
     }
@@ -228,343 +197,27 @@ where
     pub fn set(&mut self, bit_offset: usize, bit_width: u8, val: u64) {
         debug_assert!(bit_width <= 64);
         debug_assert!(bit_offset / 8 < self.storage.as_ref().len());
-        debug_assert!((bit_offset + (bit_width as usize) + 7) / 8 <= self.storage.as_ref().len());
-        if bit_width == 0 {
-            return;
-        }
-        let mut val = val;
-        if bit_width < 64 {
-            val &= (1u64 << bit_width) - 1;
-        }
-        if cfg!(target_endian = "big") {
-            val = val.reverse_bits() >> (64 - bit_width as usize);
-        }
-        let storage = self.storage.as_mut();
-        let start_byte = bit_offset / 8;
-        let bit_shift = bit_offset % 8;
-        let bytes_needed = (bit_width as usize + bit_shift + 7) / 8;
-        val <<= bit_shift;
-        let field_mask = if bit_width as usize + bit_shift >= 64 {
-            !0u64 << bit_shift
-        } else {
-            ((1u64 << bit_width) - 1) << bit_shift
-        };
-        for i in 0..bytes_needed {
-            let byte_val = (val >> (i * 8)) as u8;
-            let byte_mask = (field_mask >> (i * 8)) as u8;
-            if cfg!(target_endian = "big") {
-                let byte = storage[start_byte + i].reverse_bits();
-                let new_byte = (byte & !byte_mask) | (byte_val & byte_mask);
-                storage[start_byte + i] = new_byte.reverse_bits();
-            } else {
-                storage[start_byte + i] = (storage[start_byte + i] & !byte_mask) | (byte_val & byte_mask);
-            }
+        debug_assert!((bit_offset + (bit_width as usize)) / 8 <= self.storage.as_ref().len());
+        for i in 0..(bit_width as usize) {
+            let mask = 1 << i;
+            let val_bit_is_set = val & mask == mask;
+            let index = if cfg!(target_endian = "big") { bit_width as usize - 1 - i } else { i };
+            self.set_bit(index + bit_offset, val_bit_is_set);
         }
     }
     #[inline]
     pub unsafe fn raw_set(this: *mut Self, bit_offset: usize, bit_width: u8, val: u64) {
         debug_assert!(bit_width <= 64);
         debug_assert!(bit_offset / 8 < core::mem::size_of::<Storage>());
-        debug_assert!((bit_offset + (bit_width as usize) + 7) / 8 <= core::mem::size_of::<Storage>());
-        if bit_width == 0 {
-            return;
-        }
-        let mut val = val;
-        if bit_width < 64 {
-            val &= (1u64 << bit_width) - 1;
-        }
-        if cfg!(target_endian = "big") {
-            val = val.reverse_bits() >> (64 - bit_width as usize);
-        }
-        let start_byte = bit_offset / 8;
-        let bit_shift = bit_offset % 8;
-        let bytes_needed = (bit_width as usize + bit_shift + 7) / 8;
-        val <<= bit_shift;
-        let field_mask = if bit_width as usize + bit_shift >= 64 {
-            !0u64 << bit_shift
-        } else {
-            ((1u64 << bit_width) - 1) << bit_shift
-        };
-        let storage_ptr = unsafe { core::ptr::addr_of_mut!((*this).storage) as *mut u8 };
-        for i in 0..bytes_needed {
-            let byte_val = (val >> (i * 8)) as u8;
-            let byte_mask = (field_mask >> (i * 8)) as u8;
-            let byte_ptr = unsafe { storage_ptr.add(start_byte + i) };
-            if cfg!(target_endian = "big") {
-                let byte = unsafe { (*byte_ptr).reverse_bits() };
-                let new_byte = (byte & !byte_mask) | (byte_val & byte_mask);
-                unsafe { *byte_ptr = new_byte.reverse_bits() };
-            } else {
-                unsafe { *byte_ptr = (*byte_ptr & !byte_mask) | (byte_val & byte_mask) };
-            }
+        debug_assert!((bit_offset + (bit_width as usize)) / 8 <= core::mem::size_of::<Storage>());
+        for i in 0..(bit_width as usize) {
+            let mask = 1 << i;
+            let val_bit_is_set = val & mask == mask;
+            let index = if cfg!(target_endian = "big") { bit_width as usize - 1 - i } else { i };
+            unsafe { Self::raw_set_bit(this, index + bit_offset, val_bit_is_set) };
         }
     }
 }
-impl<const N: usize> __BindgenBitfieldUnit<[u8; N]> {
-    #[inline]
-    pub const fn get_const<const BIT_OFFSET: usize, const BIT_WIDTH: u8>(&self) -> u64 {
-        debug_assert!(BIT_WIDTH <= 64);
-        debug_assert!(BIT_OFFSET / 8 < N);
-        debug_assert!((BIT_OFFSET + (BIT_WIDTH as usize) + 7) / 8 <= N);
-        if BIT_WIDTH == 0 {
-            return 0;
-        }
-        let start_byte = BIT_OFFSET / 8;
-        let bit_shift = BIT_OFFSET % 8;
-        let bytes_needed = (BIT_WIDTH as usize + bit_shift + 7) / 8;
-        if BIT_WIDTH as usize + bit_shift <= usize::BITS as usize {
-            let mut val = 0usize;
-            if cfg!(target_endian = "big") {
-                let mut i = 0;
-                while i < bytes_needed {
-                    val |= (self.storage[start_byte + i].reverse_bits() as usize) << (i * 8);
-                    i += 1;
-                }
-            } else {
-                let mut i = 0;
-                while i < bytes_needed {
-                    val |= (self.storage[start_byte + i] as usize) << (i * 8);
-                    i += 1;
-                }
-            }
-            val >>= bit_shift;
-            if (BIT_WIDTH as u32) < usize::BITS {
-                val &= (1usize << BIT_WIDTH) - 1;
-            }
-            if cfg!(target_endian = "big") {
-                val = val.reverse_bits() >> (usize::BITS as usize - BIT_WIDTH as usize);
-            }
-            val as u64
-        } else {
-            let mut val = 0u64;
-            if cfg!(target_endian = "big") {
-                let mut i = 0;
-                while i < bytes_needed {
-                    val |= (self.storage[start_byte + i].reverse_bits() as u64) << (i * 8);
-                    i += 1;
-                }
-            } else {
-                let mut i = 0;
-                while i < bytes_needed {
-                    val |= (self.storage[start_byte + i] as u64) << (i * 8);
-                    i += 1;
-                }
-            }
-            val >>= bit_shift;
-            if BIT_WIDTH < 64 {
-                val &= (1u64 << BIT_WIDTH) - 1;
-            }
-            if cfg!(target_endian = "big") {
-                val = val.reverse_bits() >> (64 - BIT_WIDTH as usize);
-            }
-            val
-        }
-    }
-    #[inline]
-    pub fn set_const<const BIT_OFFSET: usize, const BIT_WIDTH: u8>(&mut self, val: u64) {
-        debug_assert!(BIT_WIDTH <= 64);
-        debug_assert!(BIT_OFFSET / 8 < N);
-        debug_assert!((BIT_OFFSET + (BIT_WIDTH as usize) + 7) / 8 <= N);
-        if BIT_WIDTH == 0 {
-            return;
-        }
-        let start_byte = BIT_OFFSET / 8;
-        let bit_shift = BIT_OFFSET % 8;
-        let bytes_needed = (BIT_WIDTH as usize + bit_shift + 7) / 8;
-        if BIT_WIDTH as usize + bit_shift <= usize::BITS as usize {
-            let mut val = val as usize;
-            if (BIT_WIDTH as u32) < usize::BITS {
-                val &= (1usize << BIT_WIDTH) - 1;
-            }
-            if cfg!(target_endian = "big") {
-                val = val.reverse_bits() >> (usize::BITS as usize - BIT_WIDTH as usize);
-            }
-            val <<= bit_shift;
-            let field_mask = if BIT_WIDTH as usize + bit_shift >= usize::BITS as usize {
-                !0usize << bit_shift
-            } else {
-                ((1usize << BIT_WIDTH) - 1) << bit_shift
-            };
-            let mut i = 0;
-            while i < bytes_needed {
-                let byte_val = (val >> (i * 8)) as u8;
-                let byte_mask = (field_mask >> (i * 8)) as u8;
-                if cfg!(target_endian = "big") {
-                    let byte = self.storage[start_byte + i].reverse_bits();
-                    let new_byte = (byte & !byte_mask) | (byte_val & byte_mask);
-                    self.storage[start_byte + i] = new_byte.reverse_bits();
-                } else {
-                    self.storage[start_byte + i] = (self.storage[start_byte + i] & !byte_mask) | (byte_val & byte_mask);
-                }
-                i += 1;
-            }
-        } else {
-            let mut val = val;
-            if BIT_WIDTH < 64 {
-                val &= (1u64 << BIT_WIDTH) - 1;
-            }
-            if cfg!(target_endian = "big") {
-                val = val.reverse_bits() >> (64 - BIT_WIDTH as usize);
-            }
-            val <<= bit_shift;
-            let field_mask = if BIT_WIDTH as usize + bit_shift >= 64 {
-                !0u64 << bit_shift
-            } else {
-                ((1u64 << BIT_WIDTH) - 1) << bit_shift
-            };
-            let mut i = 0;
-            while i < bytes_needed {
-                let byte_val = (val >> (i * 8)) as u8;
-                let byte_mask = (field_mask >> (i * 8)) as u8;
-                if cfg!(target_endian = "big") {
-                    let byte = self.storage[start_byte + i].reverse_bits();
-                    let new_byte = (byte & !byte_mask) | (byte_val & byte_mask);
-                    self.storage[start_byte + i] = new_byte.reverse_bits();
-                } else {
-                    self.storage[start_byte + i] = (self.storage[start_byte + i] & !byte_mask) | (byte_val & byte_mask);
-                }
-                i += 1;
-            }
-        }
-    }
-    #[inline]
-    pub const unsafe fn raw_get_const<const BIT_OFFSET: usize, const BIT_WIDTH: u8>(this: *const Self) -> u64 {
-        debug_assert!(BIT_WIDTH <= 64);
-        debug_assert!(BIT_OFFSET / 8 < N);
-        debug_assert!((BIT_OFFSET + (BIT_WIDTH as usize) + 7) / 8 <= N);
-        if BIT_WIDTH == 0 {
-            return 0;
-        }
-        let start_byte = BIT_OFFSET / 8;
-        let bit_shift = BIT_OFFSET % 8;
-        let bytes_needed = (BIT_WIDTH as usize + bit_shift + 7) / 8;
-        let storage_ptr = unsafe { core::ptr::addr_of!((*this).storage) as *const u8 };
-        if BIT_WIDTH as usize + bit_shift <= usize::BITS as usize {
-            let mut val = 0usize;
-            if cfg!(target_endian = "big") {
-                let mut i = 0;
-                while i < bytes_needed {
-                    let byte = unsafe { *storage_ptr.add(start_byte + i) };
-                    val |= (byte.reverse_bits() as usize) << (i * 8);
-                    i += 1;
-                }
-            } else {
-                let mut i = 0;
-                while i < bytes_needed {
-                    let byte = unsafe { *storage_ptr.add(start_byte + i) };
-                    val |= (byte as usize) << (i * 8);
-                    i += 1;
-                }
-            }
-            val >>= bit_shift;
-            if (BIT_WIDTH as u32) < usize::BITS {
-                val &= (1usize << BIT_WIDTH) - 1;
-            }
-            if cfg!(target_endian = "big") {
-                val = val.reverse_bits() >> (usize::BITS as usize - BIT_WIDTH as usize);
-            }
-            val as u64
-        } else {
-            let mut val = 0u64;
-            if cfg!(target_endian = "big") {
-                let mut i = 0;
-                while i < bytes_needed {
-                    let byte = unsafe { *storage_ptr.add(start_byte + i) };
-                    val |= (byte.reverse_bits() as u64) << (i * 8);
-                    i += 1;
-                }
-            } else {
-                let mut i = 0;
-                while i < bytes_needed {
-                    let byte = unsafe { *storage_ptr.add(start_byte + i) };
-                    val |= (byte as u64) << (i * 8);
-                    i += 1;
-                }
-            }
-            val >>= bit_shift;
-            if BIT_WIDTH < 64 {
-                val &= (1u64 << BIT_WIDTH) - 1;
-            }
-            if cfg!(target_endian = "big") {
-                val = val.reverse_bits() >> (64 - BIT_WIDTH as usize);
-            }
-            val
-        }
-    }
-    #[inline]
-    pub unsafe fn raw_set_const<const BIT_OFFSET: usize, const BIT_WIDTH: u8>(this: *mut Self, val: u64) {
-        debug_assert!(BIT_WIDTH <= 64);
-        debug_assert!(BIT_OFFSET / 8 < N);
-        debug_assert!((BIT_OFFSET + (BIT_WIDTH as usize) + 7) / 8 <= N);
-        if BIT_WIDTH == 0 {
-            return;
-        }
-        let start_byte = BIT_OFFSET / 8;
-        let bit_shift = BIT_OFFSET % 8;
-        let bytes_needed = (BIT_WIDTH as usize + bit_shift + 7) / 8;
-        let storage_ptr = this.cast::<[u8; N]>().cast::<u8>();
-        if BIT_WIDTH as usize + bit_shift <= usize::BITS as usize {
-            let mut val = val as usize;
-            if (BIT_WIDTH as u32) < usize::BITS {
-                val &= (1usize << BIT_WIDTH) - 1;
-            }
-            if cfg!(target_endian = "big") {
-                val = val.reverse_bits() >> (usize::BITS as usize - BIT_WIDTH as usize);
-            }
-            val <<= bit_shift;
-            let field_mask = if BIT_WIDTH as usize + bit_shift >= usize::BITS as usize {
-                !0usize << bit_shift
-            } else {
-                ((1usize << BIT_WIDTH) - 1) << bit_shift
-            };
-            let mut i = 0;
-            while i < bytes_needed {
-                let byte_val = (val >> (i * 8)) as u8;
-                let byte_mask = (field_mask >> (i * 8)) as u8;
-                let byte_ptr = unsafe { storage_ptr.add(start_byte + i) };
-                if cfg!(target_endian = "big") {
-                    let byte = unsafe { (*byte_ptr).reverse_bits() };
-                    let new_byte = (byte & !byte_mask) | (byte_val & byte_mask);
-                    unsafe { *byte_ptr = new_byte.reverse_bits() };
-                } else {
-                    unsafe { *byte_ptr = (*byte_ptr & !byte_mask) | (byte_val & byte_mask) };
-                }
-                i += 1;
-            }
-        } else {
-            let mut val = val;
-            if BIT_WIDTH < 64 {
-                val &= (1u64 << BIT_WIDTH) - 1;
-            }
-            if cfg!(target_endian = "big") {
-                val = val.reverse_bits() >> (64 - BIT_WIDTH as usize);
-            }
-            val <<= bit_shift;
-            let field_mask = if BIT_WIDTH as usize + bit_shift >= 64 {
-                !0u64 << bit_shift
-            } else {
-                ((1u64 << BIT_WIDTH) - 1) << bit_shift
-            };
-            let mut i = 0;
-            while i < bytes_needed {
-                let byte_val = (val >> (i * 8)) as u8;
-                let byte_mask = (field_mask >> (i * 8)) as u8;
-                let byte_ptr = unsafe { storage_ptr.add(start_byte + i) };
-                if cfg!(target_endian = "big") {
-                    let byte = unsafe { (*byte_ptr).reverse_bits() };
-                    let new_byte = (byte & !byte_mask) | (byte_val & byte_mask);
-                    unsafe { *byte_ptr = new_byte.reverse_bits() };
-                } else {
-                    unsafe { *byte_ptr = (*byte_ptr & !byte_mask) | (byte_val & byte_mask) };
-                }
-                i += 1;
-            }
-        }
-    }
-}
-#[derive(PartialEq, Eq, Copy, Clone, Debug, Hash)]
-#[repr(C, align(8))]
-pub struct __BindgenOpaqueArray8<T>(pub T);
 #[repr(C)]
 #[derive(Default)]
 pub struct __IncompleteArrayField<T>(::core::marker::PhantomData<T>, [T; 0]);
@@ -603,12 +256,12 @@ impl<T> __BindgenUnionField<T> {
         __BindgenUnionField(::core::marker::PhantomData)
     }
     #[inline]
-    pub const unsafe fn as_ref(&self) -> &T {
-        unsafe { ::core::mem::transmute(self) }
+    pub unsafe fn as_ref(&self) -> &T {
+        ::core::mem::transmute(self)
     }
     #[inline]
-    pub const unsafe fn as_mut(&mut self) -> &mut T {
-        unsafe { ::core::mem::transmute(self) }
+    pub unsafe fn as_mut(&mut self) -> &mut T {
+        ::core::mem::transmute(self)
     }
 }
 impl<T> ::core::default::Default for __BindgenUnionField<T> {
@@ -792,128 +445,128 @@ pub struct BlockIdData {
     pub bi_lo: uint16,
 }
 #[repr(C)]
+#[repr(align(4))]
 #[derive(Debug, Copy, Clone)]
 pub struct ItemIdData {
-    pub _bindgen_align: [u32; 0],
+    pub _bitfield_align_1: [u16; 0],
     pub _bitfield_1: __BindgenBitfieldUnit<[u8; 4usize]>,
 }
 impl ItemIdData {
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn lp_off(&self) -> ::core::ffi::c_uint {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<0usize, 15u8>() as u32) }
+        unsafe { ::core::mem::transmute(self._bitfield_1.get(0usize, 15u8) as u32) }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn set_lp_off(&mut self, val: ::core::ffi::c_uint) {
         unsafe {
             let val: u32 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<0usize, 15u8>(val as u64)
+            self._bitfield_1.set(0usize, 15u8, val as u64)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn lp_off_raw(this: *const Self) -> ::core::ffi::c_uint {
         unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 4usize]>>::raw_get_const::<0usize, 15u8>(
+            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 4usize]>>::raw_get(
                 ::core::ptr::addr_of!((*this)._bitfield_1),
+                0usize,
+                15u8,
             ) as u32)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn set_lp_off_raw(this: *mut Self, val: ::core::ffi::c_uint) {
         unsafe {
             let val: u32 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 4usize]>>::raw_set_const::<0usize, 15u8>(
+            <__BindgenBitfieldUnit<[u8; 4usize]>>::raw_set(
                 ::core::ptr::addr_of_mut!((*this)._bitfield_1),
+                0usize,
+                15u8,
                 val as u64,
             )
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn lp_flags(&self) -> ::core::ffi::c_uint {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<15usize, 2u8>() as u32) }
+        unsafe { ::core::mem::transmute(self._bitfield_1.get(15usize, 2u8) as u32) }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn set_lp_flags(&mut self, val: ::core::ffi::c_uint) {
         unsafe {
             let val: u32 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<15usize, 2u8>(val as u64)
+            self._bitfield_1.set(15usize, 2u8, val as u64)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn lp_flags_raw(this: *const Self) -> ::core::ffi::c_uint {
         unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 4usize]>>::raw_get_const::<15usize, 2u8>(
+            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 4usize]>>::raw_get(
                 ::core::ptr::addr_of!((*this)._bitfield_1),
+                15usize,
+                2u8,
             ) as u32)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn set_lp_flags_raw(this: *mut Self, val: ::core::ffi::c_uint) {
         unsafe {
             let val: u32 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 4usize]>>::raw_set_const::<15usize, 2u8>(
+            <__BindgenBitfieldUnit<[u8; 4usize]>>::raw_set(
                 ::core::ptr::addr_of_mut!((*this)._bitfield_1),
+                15usize,
+                2u8,
                 val as u64,
             )
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn lp_len(&self) -> ::core::ffi::c_uint {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<17usize, 15u8>() as u32) }
+        unsafe { ::core::mem::transmute(self._bitfield_1.get(17usize, 15u8) as u32) }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn set_lp_len(&mut self, val: ::core::ffi::c_uint) {
         unsafe {
             let val: u32 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<17usize, 15u8>(val as u64)
+            self._bitfield_1.set(17usize, 15u8, val as u64)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn lp_len_raw(this: *const Self) -> ::core::ffi::c_uint {
         unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 4usize]>>::raw_get_const::<17usize, 15u8>(
+            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 4usize]>>::raw_get(
                 ::core::ptr::addr_of!((*this)._bitfield_1),
+                17usize,
+                15u8,
             ) as u32)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn set_lp_len_raw(this: *mut Self, val: ::core::ffi::c_uint) {
         unsafe {
             let val: u32 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 4usize]>>::raw_set_const::<17usize, 15u8>(
+            <__BindgenBitfieldUnit<[u8; 4usize]>>::raw_set(
                 ::core::ptr::addr_of_mut!((*this)._bitfield_1),
+                17usize,
+                15u8,
                 val as u64,
             )
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn new_bitfield_1(
         lp_off: ::core::ffi::c_uint,
         lp_flags: ::core::ffi::c_uint,
         lp_len: ::core::ffi::c_uint,
     ) -> __BindgenBitfieldUnit<[u8; 4usize]> {
         let mut __bindgen_bitfield_unit: __BindgenBitfieldUnit<[u8; 4usize]> = Default::default();
-        __bindgen_bitfield_unit.set_const::<0usize, 15u8>({
+        __bindgen_bitfield_unit.set(0usize, 15u8, {
             let lp_off: u32 = unsafe { ::core::mem::transmute(lp_off) };
             lp_off as u64
         });
-        __bindgen_bitfield_unit.set_const::<15usize, 2u8>({
+        __bindgen_bitfield_unit.set(15usize, 2u8, {
             let lp_flags: u32 = unsafe { ::core::mem::transmute(lp_flags) };
             lp_flags as u64
         });
-        __bindgen_bitfield_unit.set_const::<17usize, 15u8>({
+        __bindgen_bitfield_unit.set(17usize, 15u8, {
             let lp_len: u32 = unsafe { ::core::mem::transmute(lp_len) };
             lp_len as u64
         });
@@ -1015,7 +668,7 @@ pub struct TuplesortInstrumentation {
 }
 pub type Buffer = ::core::ffi::c_int;
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct BufferAccessStrategyData {
     _unused: [u8; 0],
 }
@@ -1063,7 +716,7 @@ pub struct SnapshotData {
 }
 pub type Relation = *mut RelationData;
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct TIDBitmap {
     _unused: [u8; 0],
 }
@@ -1231,6 +884,8 @@ impl NodeTag {
     pub const T_ModifyTable: NodeTag = NodeTag(337);
     pub const T_Append: NodeTag = NodeTag(338);
     pub const T_MergeAppend: NodeTag = NodeTag(339);
+    pub const T_BitmapAnd: NodeTag = NodeTag(341);
+    pub const T_BitmapOr: NodeTag = NodeTag(342);
     pub const T_SeqScan: NodeTag = NodeTag(343);
     pub const T_SampleScan: NodeTag = NodeTag(344);
     pub const T_IndexScan: NodeTag = NodeTag(345);
@@ -1248,12 +903,15 @@ impl NodeTag {
     pub const T_NestLoopParam: NodeTag = NodeTag(361);
     pub const T_MergeJoin: NodeTag = NodeTag(362);
     pub const T_HashJoin: NodeTag = NodeTag(363);
+    pub const T_Material: NodeTag = NodeTag(364);
+    pub const T_Memoize: NodeTag = NodeTag(365);
     pub const T_Sort: NodeTag = NodeTag(366);
     pub const T_IncrementalSort: NodeTag = NodeTag(367);
     pub const T_Group: NodeTag = NodeTag(368);
     pub const T_Agg: NodeTag = NodeTag(369);
     pub const T_Unique: NodeTag = NodeTag(371);
     pub const T_Gather: NodeTag = NodeTag(372);
+    pub const T_GatherMerge: NodeTag = NodeTag(373);
     pub const T_Hash: NodeTag = NodeTag(374);
     pub const T_SetOp: NodeTag = NodeTag(375);
     pub const T_Limit: NodeTag = NodeTag(377);
@@ -1264,15 +922,24 @@ impl NodeTag {
     pub const T_IndexInfo: NodeTag = NodeTag(387);
     pub const T_ExprContext: NodeTag = NodeTag(388);
     pub const T_ReturnSetInfo: NodeTag = NodeTag(389);
+    pub const T_ProjectionInfo: NodeTag = NodeTag(390);
     pub const T_EState: NodeTag = NodeTag(395);
+    pub const T_AppendState: NodeTag = NodeTag(403);
+    pub const T_MergeAppendState: NodeTag = NodeTag(404);
+    pub const T_BitmapAndState: NodeTag = NodeTag(406);
+    pub const T_BitmapOrState: NodeTag = NodeTag(407);
     pub const T_ScanState: NodeTag = NodeTag(408);
+    pub const T_SeqScanState: NodeTag = NodeTag(409);
     pub const T_SampleScanState: NodeTag = NodeTag(410);
     pub const T_IndexScanState: NodeTag = NodeTag(411);
     pub const T_IndexOnlyScanState: NodeTag = NodeTag(412);
+    pub const T_BitmapHeapScanState: NodeTag = NodeTag(414);
     pub const T_SubqueryScanState: NodeTag = NodeTag(417);
+    pub const T_CteScanState: NodeTag = NodeTag(421);
     pub const T_CustomScanState: NodeTag = NodeTag(425);
     pub const T_JoinState: NodeTag = NodeTag(426);
     pub const T_NestLoopState: NodeTag = NodeTag(427);
+    pub const T_LimitState: NodeTag = NodeTag(443);
     pub const T_IndexAmRoutine: NodeTag = NodeTag(444);
     pub const T_TableAmRoutine: NodeTag = NodeTag(445);
     pub const T_TupleTableSlot: NodeTag = NodeTag(449);
@@ -1285,6 +952,7 @@ impl NodeTag {
     pub const T_BitString: NodeTag = NodeTag(477);
     pub const T_IntList: NodeTag = NodeTag(479);
     pub const T_OidList: NodeTag = NodeTag(480);
+    pub const T_XidList: NodeTag = NodeTag(481);
     pub const T_TIDBitmap: NodeTag = NodeTag(486);
 }
 #[repr(transparent)]
@@ -1564,149 +1232,161 @@ pub struct FormData_pg_attribute {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct TupleConstr {
+    pub defval: *mut AttrDefault,
+    pub check: *mut ConstrCheck,
+    pub missing: *mut AttrMissing,
+    pub num_defval: uint16,
+    pub num_check: uint16,
+    pub has_not_null: bool,
+    pub has_generated_stored: bool,
+    pub has_generated_virtual: bool,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct CompactAttribute {
     pub attcacheoff: int16,
     pub attlen: int16,
     pub attbyval: bool,
     pub attalignby: uint8,
+    pub _bitfield_align_1: [u8; 0],
     pub _bitfield_1: __BindgenBitfieldUnit<[u8; 1usize]>,
     pub attnullability: ::core::ffi::c_char,
 }
 impl CompactAttribute {
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn attispackable(&self) -> bool {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<0usize, 1u8>() as u8) }
+        unsafe { ::core::mem::transmute(self._bitfield_1.get(0usize, 1u8) as u8) }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn set_attispackable(&mut self, val: bool) {
         unsafe {
             let val: u8 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<0usize, 1u8>(val as u64)
+            self._bitfield_1.set(0usize, 1u8, val as u64)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn attispackable_raw(this: *const Self) -> bool {
         unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get_const::<0usize, 1u8>(
+            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get(
                 ::core::ptr::addr_of!((*this)._bitfield_1),
+                0usize,
+                1u8,
             ) as u8)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn set_attispackable_raw(this: *mut Self, val: bool) {
         unsafe {
             let val: u8 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set_const::<0usize, 1u8>(
+            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set(
                 ::core::ptr::addr_of_mut!((*this)._bitfield_1),
+                0usize,
+                1u8,
                 val as u64,
             )
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn atthasmissing(&self) -> bool {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<1usize, 1u8>() as u8) }
+        unsafe { ::core::mem::transmute(self._bitfield_1.get(1usize, 1u8) as u8) }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn set_atthasmissing(&mut self, val: bool) {
         unsafe {
             let val: u8 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<1usize, 1u8>(val as u64)
+            self._bitfield_1.set(1usize, 1u8, val as u64)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn atthasmissing_raw(this: *const Self) -> bool {
         unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get_const::<1usize, 1u8>(
+            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get(
                 ::core::ptr::addr_of!((*this)._bitfield_1),
+                1usize,
+                1u8,
             ) as u8)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn set_atthasmissing_raw(this: *mut Self, val: bool) {
         unsafe {
             let val: u8 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set_const::<1usize, 1u8>(
+            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set(
                 ::core::ptr::addr_of_mut!((*this)._bitfield_1),
+                1usize,
+                1u8,
                 val as u64,
             )
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn attisdropped(&self) -> bool {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<2usize, 1u8>() as u8) }
+        unsafe { ::core::mem::transmute(self._bitfield_1.get(2usize, 1u8) as u8) }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn set_attisdropped(&mut self, val: bool) {
         unsafe {
             let val: u8 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<2usize, 1u8>(val as u64)
+            self._bitfield_1.set(2usize, 1u8, val as u64)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn attisdropped_raw(this: *const Self) -> bool {
         unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get_const::<2usize, 1u8>(
+            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get(
                 ::core::ptr::addr_of!((*this)._bitfield_1),
+                2usize,
+                1u8,
             ) as u8)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn set_attisdropped_raw(this: *mut Self, val: bool) {
         unsafe {
             let val: u8 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set_const::<2usize, 1u8>(
+            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set(
                 ::core::ptr::addr_of_mut!((*this)._bitfield_1),
+                2usize,
+                1u8,
                 val as u64,
             )
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn attgenerated(&self) -> bool {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<3usize, 1u8>() as u8) }
+        unsafe { ::core::mem::transmute(self._bitfield_1.get(3usize, 1u8) as u8) }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn set_attgenerated(&mut self, val: bool) {
         unsafe {
             let val: u8 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<3usize, 1u8>(val as u64)
+            self._bitfield_1.set(3usize, 1u8, val as u64)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn attgenerated_raw(this: *const Self) -> bool {
         unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get_const::<3usize, 1u8>(
+            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get(
                 ::core::ptr::addr_of!((*this)._bitfield_1),
+                3usize,
+                1u8,
             ) as u8)
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub unsafe fn set_attgenerated_raw(this: *mut Self, val: bool) {
         unsafe {
             let val: u8 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set_const::<3usize, 1u8>(
+            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set(
                 ::core::ptr::addr_of_mut!((*this)._bitfield_1),
+                3usize,
+                1u8,
                 val as u64,
             )
         }
     }
     #[inline]
-    #[allow(unnecessary_transmutes)]
     pub fn new_bitfield_1(
         attispackable: bool,
         atthasmissing: bool,
@@ -1714,19 +1394,19 @@ impl CompactAttribute {
         attgenerated: bool,
     ) -> __BindgenBitfieldUnit<[u8; 1usize]> {
         let mut __bindgen_bitfield_unit: __BindgenBitfieldUnit<[u8; 1usize]> = Default::default();
-        __bindgen_bitfield_unit.set_const::<0usize, 1u8>({
+        __bindgen_bitfield_unit.set(0usize, 1u8, {
             let attispackable: u8 = unsafe { ::core::mem::transmute(attispackable) };
             attispackable as u64
         });
-        __bindgen_bitfield_unit.set_const::<1usize, 1u8>({
+        __bindgen_bitfield_unit.set(1usize, 1u8, {
             let atthasmissing: u8 = unsafe { ::core::mem::transmute(atthasmissing) };
             atthasmissing as u64
         });
-        __bindgen_bitfield_unit.set_const::<2usize, 1u8>({
+        __bindgen_bitfield_unit.set(2usize, 1u8, {
             let attisdropped: u8 = unsafe { ::core::mem::transmute(attisdropped) };
             attisdropped as u64
         });
-        __bindgen_bitfield_unit.set_const::<3usize, 1u8>({
+        __bindgen_bitfield_unit.set(3usize, 1u8, {
             let attgenerated: u8 = unsafe { ::core::mem::transmute(attgenerated) };
             attgenerated as u64
         });
@@ -1836,7 +1516,7 @@ pub struct TransamVariablesData {
     pub oldestClogXid: TransactionId,
 }
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct ResourceOwnerData {
     _unused: [u8; 0],
 }
@@ -1858,7 +1538,7 @@ pub struct ResourceOwnerDesc {
     pub DebugPrint: ::core::option::Option<unsafe extern "C-unwind" fn(res: Datum) -> *mut ::core::ffi::c_char>,
 }
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct HTAB {
     _unused: [u8; 0],
 }
@@ -3427,7 +3107,7 @@ pub type dsm_handle = uint32;
 pub type dsa_pointer = uint64;
 pub type dsa_handle = dsm_handle;
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct TBMPrivateIterator {
     _unused: [u8; 0],
 }
@@ -3607,7 +3287,7 @@ pub struct BufferHeapTupleTableSlot {
     pub buffer: Buffer,
 }
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct ReadStream {
     _unused: [u8; 0],
 }
@@ -3619,7 +3299,7 @@ pub type ReadStreamBlockNumberCB = ::core::option::Option<
     ) -> BlockNumber,
 >;
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct BulkInsertStateData {
     _unused: [u8; 0],
 }
@@ -3977,12 +3657,12 @@ impl BgwHandleStatus {
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct BgwHandleStatus(pub ::core::ffi::c_uint);
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct BackgroundWorkerHandle {
     _unused: [u8; 0],
 }
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct shm_mq {
     _unused: [u8; 0],
 }
@@ -4513,18 +4193,18 @@ pub struct PartitionPruneStepOp {
     pub nullkeys: *mut Bitmapset,
 }
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct QueryEnvironment {
     _unused: [u8; 0],
 }
 pub type SortSupport = *mut SortSupportData;
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct Tuplesortstate {
     _unused: [u8; 0],
 }
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct Tuplestorestate {
     _unused: [u8; 0],
 }
@@ -4628,6 +4308,13 @@ pub struct ReturnSetInfo {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct ProjectionInfo {
+    pub type_: NodeTag,
+    pub pi_state: ExprState,
+    pub pi_exprContext: *mut ExprContext,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct EState {
     pub type_: NodeTag,
     pub es_direction: ScanDirection,
@@ -4716,6 +4403,60 @@ pub struct PlanState {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct AppendState {
+    pub ps: PlanState,
+    pub appendplans: *mut *mut PlanState,
+    pub as_nplans: ::core::ffi::c_int,
+    pub as_whichplan: ::core::ffi::c_int,
+    pub as_begun: bool,
+    pub as_asyncplans: *mut Bitmapset,
+    pub as_nasyncplans: ::core::ffi::c_int,
+    pub as_asyncrequests: *mut *mut AsyncRequest,
+    pub as_asyncresults: *mut *mut TupleTableSlot,
+    pub as_nasyncresults: ::core::ffi::c_int,
+    pub as_syncdone: bool,
+    pub as_nasyncremain: ::core::ffi::c_int,
+    pub as_needrequest: *mut Bitmapset,
+    pub as_eventset: *mut WaitEventSet,
+    pub as_first_partial_plan: ::core::ffi::c_int,
+    pub as_pstate: *mut ParallelAppendState,
+    pub pstate_len: Size,
+    pub as_prune_state: *mut PartitionPruneState,
+    pub as_valid_subplans_identified: bool,
+    pub as_valid_subplans: *mut Bitmapset,
+    pub as_valid_asyncplans: *mut Bitmapset,
+    pub choose_next_subplan: ::core::option::Option<unsafe extern "C-unwind" fn(arg1: *mut AppendState) -> bool>,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct MergeAppendState {
+    pub ps: PlanState,
+    pub mergeplans: *mut *mut PlanState,
+    pub ms_nplans: ::core::ffi::c_int,
+    pub ms_nkeys: ::core::ffi::c_int,
+    pub ms_sortkeys: SortSupport,
+    pub ms_slots: *mut *mut TupleTableSlot,
+    pub ms_heap: *mut binaryheap,
+    pub ms_initialized: bool,
+    pub ms_prune_state: *mut PartitionPruneState,
+    pub ms_valid_subplans: *mut Bitmapset,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct BitmapAndState {
+    pub ps: PlanState,
+    pub bitmapplans: *mut *mut PlanState,
+    pub nplans: ::core::ffi::c_int,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct BitmapOrState {
+    pub ps: PlanState,
+    pub bitmapplans: *mut *mut PlanState,
+    pub nplans: ::core::ffi::c_int,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct ScanState {
     pub ps: PlanState,
     pub ss_currentRelation: Relation,
@@ -4800,6 +4541,17 @@ pub struct IndexOnlyScanState {
 pub struct SubqueryScanState {
     pub ss: ScanState,
     pub subplan: *mut PlanState,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct CteScanState {
+    pub ss: ScanState,
+    pub eflags: ::core::ffi::c_int,
+    pub readptr: ::core::ffi::c_int,
+    pub cteplanstate: *mut PlanState,
+    pub leader: *mut CteScanState,
+    pub cte_table: *mut Tuplestorestate,
+    pub eof_cte: bool,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -5892,7 +5644,7 @@ pub struct ArrayMetaState {
     pub proc_: FmgrInfo,
 }
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct ArrayIteratorData {
     _unused: [u8; 0],
 }
@@ -5973,6 +5725,22 @@ pub struct Instrumentation {
     pub bufusage: BufferUsage,
     pub walusage: WalUsage,
 }
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct NodeInstrumentation {
+    pub instr: Instrumentation,
+    pub async_mode: bool,
+    pub running: bool,
+    pub counter: instr_time,
+    pub firsttuple: instr_time,
+    pub tuplecount: f64,
+    pub startup: instr_time,
+    pub ntuples: f64,
+    pub ntuples2: f64,
+    pub nloops: f64,
+    pub nfiltered1: f64,
+    pub nfiltered2: f64,
+}
 impl ExplainSerializeOption {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -6014,7 +5782,7 @@ pub struct ExplainState {
     pub extension_state_allocated: ::core::ffi::c_int,
 }
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct TidStore {
     _unused: [u8; 0],
 }
@@ -6516,12 +6284,12 @@ pub struct FileSet {
     pub tablespaces: [Oid; 8usize],
 }
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct BufFile {
     _unused: [u8; 0],
 }
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct BulkWriteState {
     _unused: [u8; 0],
 }
@@ -6750,7 +6518,7 @@ pub struct DateTimeErrorExtra {
 pub type SyscacheCallbackFunction =
     ::core::option::Option<unsafe extern "C-unwind" fn(arg: Datum, cacheid: SysCacheIdentifier, hashvalue: uint32)>;
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct NumericData {
     _unused: [u8; 0],
 }
@@ -7003,7 +6771,7 @@ pub struct pg_locale_struct {
 pub struct pg_locale_struct__bindgen_ty_1 {
     pub builtin: __BindgenUnionField<pg_locale_struct__bindgen_ty_1__bindgen_ty_1>,
     pub lt: __BindgenUnionField<locale_t>,
-    pub bindgen_union_field: __BindgenOpaqueArray8<[u8; 16usize]>,
+    pub bindgen_union_field: [u64; 2usize],
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -9215,7 +8983,9 @@ unsafe extern "C-unwind" {
         showimplicit: bool,
     ) -> *mut ::core::ffi::c_char;
     pub fn deparse_context_for(aliasname: *const ::core::ffi::c_char, relid: Oid) -> *mut List;
+    pub fn deparse_context_for_plan_tree(pstmt: *mut PlannedStmt, rtable_names: *mut List) -> *mut List;
     pub fn set_deparse_context_plan(dpcontext: *mut List, plan: *mut Plan, ancestors: *mut List) -> *mut List;
+    pub fn select_rtable_names_for_explain(rtable: *mut List, rels_used: *mut Bitmapset) -> *mut List;
     pub fn generate_collation_name(collid: Oid) -> *mut ::core::ffi::c_char;
     pub fn examine_variable(
         root: *mut PlannerInfo,
@@ -9715,6 +9485,7 @@ layout!(ListCell, 8, 8, [ptr_value 0, int_value 0, oid_value 0, xid_value 0]);
 layout!(List, 24, 8, [type_ 0, length 4, max_length 8, elements 16, initial_elements 24]);
 layout!(IndexAmRoutine, 248, 8, [type_ 0, amstrategies 4, amsupport 6, amoptsprocnum 8, amcanorder 10, amcanorderbyop 11, amcanhash 12, amconsistentequality 13, amconsistentordering 14, amcanbackward 15, amcanunique 16, amcanmulticol 17, amoptionalkey 18, amsearcharray 19, amsearchnulls 20, amstorage 21, amclusterable 22, ampredlocks 23, amcanparallel 24, amcanbuildparallel 25, amcaninclude 26, amusemaintenanceworkmem 27, amsummarizing 28, amparallelvacuumoptions 29, amkeytype 32, ambuild 40, ambuildempty 48, aminsert 56, aminsertcleanup 64, ambulkdelete 72, amvacuumcleanup 80, amcanreturn 88, amcostestimate 96, amgettreeheight 104, amoptions 112, amproperty 120, ambuildphasename 128, amvalidate 136, amadjustmembers 144, ambeginscan 152, amrescan 160, amgettuple 168, amgetbitmap 176, amendscan 184, ammarkpos 192, amrestrpos 200, amestimateparallelscan 208, aminitparallelscan 216, amparallelrescan 224, amtranslatestrategy 232, amtranslatecmptype 240]);
 layout!(FormData_pg_attribute, 100, 4, [attrelid 0, attname 4, atttypid 68, attlen 72, attnum 74, atttypmod 76, attndims 80, attbyval 82, attalign 83, attstorage 84, attcompression 85, attnotnull 86, atthasdef 87, atthasmissing 88, attidentity 89, attgenerated 90, attisdropped 91, attislocal 92, attinhcount 94, attcollation 96]);
+layout!(TupleConstr, 32, 8, [defval 0, check 8, missing 16, num_defval 24, num_check 26, has_not_null 28, has_generated_stored 29, has_generated_virtual 30]);
 layout!(CompactAttribute, 8, 2, [attcacheoff 0, attlen 2, attbyval 4, attalignby 5, attnullability 7]);
 layout!(TupleDescData, 32, 8, [natts 0, tdtypeid 4, tdtypmod 8, tdrefcount 12, firstNonCachedOffsetAttr 16, firstNonGuaranteedAttr 20, constr 24, compact_attrs 32]);
 layout!(RelFileLocator, 12, 4, [spcOid 0, dbOid 4, relNumber 8]);
@@ -9900,14 +9671,20 @@ layout!(ExprState, 120, 8, [type_ 0, flags 4, resnull 5, resvalue 8, resultslot 
 layout!(IndexInfo, 200, 8, [type_ 0, ii_NumIndexAttrs 4, ii_NumIndexKeyAttrs 8, ii_IndexAttrNumbers 12, ii_Expressions 80, ii_ExpressionsState 88, ii_Predicate 96, ii_PredicateState 104, ii_ExclusionOps 112, ii_ExclusionProcs 120, ii_ExclusionStrats 128, ii_UniqueOps 136, ii_UniqueProcs 144, ii_UniqueStrats 152, ii_Unique 160, ii_NullsNotDistinct 161, ii_ReadyForInserts 162, ii_CheckedUnchanged 163, ii_IndexUnchanged 164, ii_Concurrent 165, ii_BrokenHotChain 166, ii_Summarizing 167, ii_WithoutOverlaps 168, ii_ParallelWorkers 172, ii_Am 176, ii_AmCache 184, ii_Context 192]);
 layout!(ExprContext, 144, 8, [type_ 0, ecxt_scantuple 8, ecxt_innertuple 16, ecxt_outertuple 24, ecxt_per_query_memory 32, ecxt_per_tuple_memory 40, ecxt_param_exec_vals 48, ecxt_param_list_info 56, ecxt_aggvalues 64, ecxt_aggnulls 72, caseValue_datum 80, caseValue_isNull 88, domainValue_datum 96, domainValue_isNull 104, ecxt_oldtuple 112, ecxt_newtuple 120, ecxt_estate 128, ecxt_callbacks 136]);
 layout!(ReturnSetInfo, 56, 8, [type_ 0, econtext 8, expectedDesc 16, allowedModes 24, returnMode 28, isDone 32, setResult 40, setDesc 48]);
+layout!(ProjectionInfo, 136, 8, [type_ 0, pi_state 8, pi_exprContext 128]);
 layout!(EState, 344, 8, [type_ 0, es_direction 4, es_snapshot 8, es_crosscheck_snapshot 16, es_range_table 24, es_range_table_size 32, es_relations 40, es_rowmarks 48, es_rteperminfos 56, es_plannedstmt 64, es_part_prune_infos 72, es_part_prune_states 80, es_part_prune_results 88, es_unpruned_relids 96, es_sourceText 104, es_junkFilter 112, es_output_cid 120, es_result_relations 128, es_opened_result_relations 136, es_partition_directory 144, es_tuple_routing_result_relations 152, es_trig_target_relations 160, es_param_list_info 168, es_param_exec_vals 176, es_queryEnv 184, es_query_cxt 192, es_tupleTable 200, es_processed 208, es_total_processed 216, es_top_eflags 224, es_instrument 228, es_finished 232, es_exprcontexts 240, es_subplanstates 248, es_auxmodifytables 256, es_per_tuple_exprcontext 264, es_epq_active 272, es_use_parallel_mode 280, es_parallel_workers_to_launch 284, es_parallel_workers_launched 288, es_query_dsa 296, es_jit_flags 304, es_jit 312, es_jit_worker_instr 320, es_insert_pending_result_relations 328, es_insert_pending_modifytables 336]);
 layout!(PlanState, 200, 8, [type_ 0, plan 8, state 16, ExecProcNode 24, ExecProcNodeReal 32, instrument 40, worker_instrument 48, worker_jit_instrument 56, qual 64, lefttree 72, righttree 80, initPlan 88, subPlan 96, chgParam 104, ps_ResultTupleDesc 112, ps_ResultTupleSlot 120, ps_ExprContext 128, ps_ProjInfo 136, async_capable 144, scandesc 152, scanops 160, outerops 168, innerops 176, resultops 184, scanopsfixed 192, outeropsfixed 193, inneropsfixed 194, resultopsfixed 195, scanopsset 196, outeropsset 197, inneropsset 198, resultopsset 199]);
+layout!(AppendState, 352, 8, [ps 0, appendplans 200, as_nplans 208, as_whichplan 212, as_begun 216, as_asyncplans 224, as_nasyncplans 232, as_asyncrequests 240, as_asyncresults 248, as_nasyncresults 256, as_syncdone 260, as_nasyncremain 264, as_needrequest 272, as_eventset 280, as_first_partial_plan 288, as_pstate 296, pstate_len 304, as_prune_state 312, as_valid_subplans_identified 320, as_valid_subplans 328, as_valid_asyncplans 336, choose_next_subplan 344]);
+layout!(MergeAppendState, 264, 8, [ps 0, mergeplans 200, ms_nplans 208, ms_nkeys 212, ms_sortkeys 216, ms_slots 224, ms_heap 232, ms_initialized 240, ms_prune_state 248, ms_valid_subplans 256]);
+layout!(BitmapAndState, 216, 8, [ps 0, bitmapplans 200, nplans 208]);
+layout!(BitmapOrState, 216, 8, [ps 0, bitmapplans 200, nplans 208]);
 layout!(ScanState, 224, 8, [ps 0, ss_currentRelation 200, ss_currentScanDesc 208, ss_ScanTupleSlot 216]);
 layout!(SampleScanState, 280, 8, [ss 0, args 224, repeatable 232, tsmroutine 240, tsm_state 248, use_bulkread 256, use_pagemode 257, begun 258, seed 260, donetuples 264, haveblock 272, done 273]);
 layout!(IndexRuntimeKeyInfo, 24, 8, [scan_key 0, key_expr 8, key_toastable 16]);
 layout!(IndexScanState, 392, 8, [ss 0, indexqualorig 224, indexorderbyorig 232, iss_ScanKeys 240, iss_NumScanKeys 248, iss_OrderByKeys 256, iss_NumOrderByKeys 264, iss_RuntimeKeys 272, iss_NumRuntimeKeys 280, iss_RuntimeKeysReady 284, iss_RuntimeContext 288, iss_RelationDesc 296, iss_ScanDesc 304, iss_Instrument 312, iss_SharedInfo 320, iss_ReorderQueue 328, iss_ReachedEnd 336, iss_OrderByValues 344, iss_OrderByNulls 352, iss_SortSupport 360, iss_OrderByTypByVals 368, iss_OrderByTypLens 376, iss_PscanLen 384]);
 layout!(IndexOnlyScanState, 360, 8, [ss 0, recheckqual 224, ioss_ScanKeys 232, ioss_NumScanKeys 240, ioss_OrderByKeys 248, ioss_NumOrderByKeys 256, ioss_RuntimeKeys 264, ioss_NumRuntimeKeys 272, ioss_RuntimeKeysReady 276, ioss_RuntimeContext 280, ioss_RelationDesc 288, ioss_ScanDesc 296, ioss_Instrument 304, ioss_SharedInfo 312, ioss_TableSlot 320, ioss_VMBuffer 328, ioss_PscanLen 336, ioss_NameCStringAttNums 344, ioss_NameCStringCount 352]);
 layout!(SubqueryScanState, 232, 8, [ss 0, subplan 224]);
+layout!(CteScanState, 264, 8, [ss 0, eflags 224, readptr 228, cteplanstate 232, leader 240, cte_table 248, eof_cte 256]);
 layout!(CustomScanState, 264, 8, [ss 0, flags 224, custom_ps 232, pscan_len 240, methods 248, slotOps 256]);
 layout!(JoinState, 216, 8, [ps 0, jointype 200, single_match 204, joinqual 208]);
 layout!(NestLoopState, 232, 8, [js 0, nl_NeedNewOuter 216, nl_MatchedOuter 217, nl_NullInnerTupleSlot 224]);
@@ -9985,6 +9762,7 @@ layout!(instr_time, 8, 8, [ticks 0]);
 layout!(BufferUsage, 128, 8, [shared_blks_hit 0, shared_blks_read 8, shared_blks_dirtied 16, shared_blks_written 24, local_blks_hit 32, local_blks_read 40, local_blks_dirtied 48, local_blks_written 56, temp_blks_read 64, temp_blks_written 72, shared_blk_read_time 80, shared_blk_write_time 88, local_blk_read_time 96, local_blk_write_time 104, temp_blk_read_time 112, temp_blk_write_time 120]);
 layout!(WalUsage, 40, 8, [wal_records 0, wal_fpi 8, wal_bytes 16, wal_fpi_bytes 24, wal_buffers_full 32]);
 layout!(Instrumentation, 360, 8, [need_timer 0, need_bufusage 1, need_walusage 2, starttime 8, bufusage_start 16, walusage_start 144, total 184, bufusage 192, walusage 320]);
+layout!(NodeInstrumentation, 440, 8, [instr 0, async_mode 360, running 361, counter 368, firsttuple 376, tuplecount 384, startup 392, ntuples 400, ntuples2 408, nloops 416, nfiltered1 424, nfiltered2 432]);
 layout!(ExplainState, 112, 8, [str_ 0, verbose 8, analyze 9, costs 10, buffers 11, wal 12, timing 13, summary 14, memory 15, settings 16, io 17, generic 18, serialize 20, format 24, indent 28, grouping_stack 32, pstmt 40, rtable 48, rtable_names 56, deparse_cxt 64, printed_subplans 72, hide_workers 80, rtable_size 84, workers_state 88, extension_state 96, extension_state_allocated 104]);
 layout!(VacuumParams, 64, 8, [options 0, freeze_min_age 4, freeze_table_age 8, multixact_freeze_min_age 12, multixact_freeze_table_age 16, is_wraparound 20, log_vacuum_min_duration 24, log_analyze_min_duration 28, index_cleanup 32, truncate 36, toast_parent 40, max_eager_freeze_failure_rate 48, nworkers 56]);
 layout!(VacuumCutoffs, 24, 4, [relfrozenxid 0, relminmxid 4, OldestXmin 8, OldestMxact 12, FreezeLimit 16, MultiXactCutoff 20]);
@@ -10052,7 +9830,7 @@ layout!(VariableStatData, 48, 8, [var 0, rel 8, statsTuple 16, freefunc 24, vart
 layout!(GenericCosts, 72, 8, [indexStartupCost 0, indexTotalCost 8, indexSelectivity 16, indexCorrelation 24, numIndexPages 32, numIndexTuples 40, spc_random_page_cost 48, num_sa_scans 56, numNonLeafPages 64]);
 layout!(SortSupportData, 64, 8, [ssup_cxt 0, ssup_collation 8, ssup_reverse 12, ssup_nulls_first 13, ssup_attno 14, ssup_extra 16, comparator 24, abbreviate 32, abbrev_converter 40, abbrev_abort 48, abbrev_full_comparator 56]);
 layout!(SortCoordinateData, 16, 8, [isWorker 0, nParticipants 4, sharedsort 8]);
-nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, XmlExpr T_XmlExpr, JsonConstructorExpr T_JsonConstructorExpr, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, NextValueExpr T_NextValueExpr, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, RawStmt T_RawStmt, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, IndexClause T_IndexClause, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UniquePath T_UniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, IncrementalSort T_IncrementalSort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, PartitionedRelPruneInfo T_PartitionedRelPruneInfo, PartitionPruneStepOp T_PartitionPruneStepOp, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, IndexScanState T_IndexScanState, IndexOnlyScanState T_IndexOnlyScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, JoinState T_JoinState, NestLoopState T_NestLoopState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, ErrorSaveContext T_ErrorSaveContext, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
+nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, XmlExpr T_XmlExpr, JsonConstructorExpr T_JsonConstructorExpr, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, NextValueExpr T_NextValueExpr, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, RawStmt T_RawStmt, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, IndexClause T_IndexClause, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UniquePath T_UniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, IncrementalSort T_IncrementalSort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, PartitionedRelPruneInfo T_PartitionedRelPruneInfo, PartitionPruneStepOp T_PartitionPruneStepOp, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, ProjectionInfo T_ProjectionInfo, EState T_EState, AppendState T_AppendState, MergeAppendState T_MergeAppendState, BitmapAndState T_BitmapAndState, BitmapOrState T_BitmapOrState, ScanState T_ScanState, SampleScanState T_SampleScanState, IndexScanState T_IndexScanState, IndexOnlyScanState T_IndexOnlyScanState, SubqueryScanState T_SubqueryScanState, CteScanState T_CteScanState, CustomScanState T_CustomScanState, JoinState T_JoinState, NestLoopState T_NestLoopState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, ErrorSaveContext T_ErrorSaveContext, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
 #[macro_export]
 macro_rules! node_tags { ($go:ident) => { $go! {
 Expr: 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 45 | 48 | 52 | 53 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 321;
@@ -10213,11 +9991,17 @@ ExprState: 386;
 IndexInfo: 387;
 ExprContext: 388;
 ReturnSetInfo: 389;
+ProjectionInfo: 390;
 EState: 395;
+AppendState: 403;
+MergeAppendState: 404;
+BitmapAndState: 406;
+BitmapOrState: 407;
 SampleScanState: 410;
 IndexScanState: 411;
 IndexOnlyScanState: 412;
 SubqueryScanState: 417;
+CteScanState: 421;
 CustomScanState: 425;
 NestLoopState: 427;
 IndexAmRoutine: 444;
@@ -10384,12 +10168,18 @@ ExprState { value($crate::pg::uint8) flags = flags; value(bool) resnull = resnul
 IndexInfo { value(::core::ffi::c_int) ii_num_index_attrs = ii_NumIndexAttrs; value(::core::ffi::c_int) ii_num_index_key_attrs = ii_NumIndexKeyAttrs; value([$crate::pg::AttrNumber; 32usize]) ii_index_attr_numbers = ii_IndexAttrNumbers; list ii_expressions = ii_Expressions; list ii_expressions_state = ii_ExpressionsState; list ii_predicate = ii_Predicate; node(ExprState) ii_predicate_state = ii_PredicateState; value(*mut $crate::pg::Oid) ii_exclusion_ops = ii_ExclusionOps; value(*mut $crate::pg::Oid) ii_exclusion_procs = ii_ExclusionProcs; value(*mut $crate::pg::uint16) ii_exclusion_strats = ii_ExclusionStrats; value(*mut $crate::pg::Oid) ii_unique_ops = ii_UniqueOps; value(*mut $crate::pg::Oid) ii_unique_procs = ii_UniqueProcs; value(*mut $crate::pg::uint16) ii_unique_strats = ii_UniqueStrats; value(bool) ii_unique = ii_Unique; value(bool) ii_nulls_not_distinct = ii_NullsNotDistinct; value(bool) ii_ready_for_inserts = ii_ReadyForInserts; value(bool) ii_checked_unchanged = ii_CheckedUnchanged; value(bool) ii_index_unchanged = ii_IndexUnchanged; value(bool) ii_concurrent = ii_Concurrent; value(bool) ii_broken_hot_chain = ii_BrokenHotChain; value(bool) ii_summarizing = ii_Summarizing; value(bool) ii_without_overlaps = ii_WithoutOverlaps; value(::core::ffi::c_int) ii_parallel_workers = ii_ParallelWorkers; value($crate::pg::Oid) ii_am = ii_Am; value(*mut ::core::ffi::c_void) ii_am_cache = ii_AmCache; value($crate::pg::MemoryContext) ii_context = ii_Context; }
 ExprContext { node(TupleTableSlot) ecxt_scantuple = ecxt_scantuple; node(TupleTableSlot) ecxt_innertuple = ecxt_innertuple; node(TupleTableSlot) ecxt_outertuple = ecxt_outertuple; value($crate::pg::MemoryContext) ecxt_per_query_memory = ecxt_per_query_memory; value($crate::pg::MemoryContext) ecxt_per_tuple_memory = ecxt_per_tuple_memory; value(*mut $crate::pg::ParamExecData) ecxt_param_exec_vals = ecxt_param_exec_vals; value($crate::pg::ParamListInfo) ecxt_param_list_info = ecxt_param_list_info; value(*mut $crate::pg::Datum) ecxt_aggvalues = ecxt_aggvalues; value(*mut bool) ecxt_aggnulls = ecxt_aggnulls; value($crate::pg::Datum) case_value_datum = caseValue_datum; value(bool) case_value_is_null = caseValue_isNull; value($crate::pg::Datum) domain_value_datum = domainValue_datum; value(bool) domain_value_is_null = domainValue_isNull; node(TupleTableSlot) ecxt_oldtuple = ecxt_oldtuple; node(TupleTableSlot) ecxt_newtuple = ecxt_newtuple; node(EState) ecxt_estate = ecxt_estate; value(*mut $crate::pg::ExprContext_CB) ecxt_callbacks = ecxt_callbacks; }
 ReturnSetInfo { node(ExprContext) econtext = econtext; value($crate::pg::TupleDesc) expected_desc = expectedDesc; value(::core::ffi::c_int) allowed_modes = allowedModes; value($crate::pg::SetFunctionReturnMode) return_mode = returnMode; value($crate::pg::ExprDoneCond) is_done = isDone; value(*mut $crate::pg::Tuplestorestate) set_result = setResult; value($crate::pg::TupleDesc) set_desc = setDesc; }
+ProjectionInfo { base(ExprState) pi_state = pi_state; node(ExprContext) pi_expr_context = pi_exprContext; }
 EState { value($crate::pg::ScanDirection) es_direction = es_direction; value($crate::pg::Snapshot) es_snapshot = es_snapshot; value($crate::pg::Snapshot) es_crosscheck_snapshot = es_crosscheck_snapshot; list es_range_table = es_range_table; value($crate::pg::Index) es_range_table_size = es_range_table_size; value(*mut $crate::pg::Relation) es_relations = es_relations; value(*mut *mut $crate::pg::ExecRowMark) es_rowmarks = es_rowmarks; list es_rteperminfos = es_rteperminfos; node(PlannedStmt) es_plannedstmt = es_plannedstmt; list es_part_prune_infos = es_part_prune_infos; list es_part_prune_states = es_part_prune_states; list es_part_prune_results = es_part_prune_results; set es_unpruned_relids = es_unpruned_relids; text es_source_text = es_sourceText; value(*mut $crate::pg::JunkFilter) es_junk_filter = es_junkFilter; value($crate::pg::CommandId) es_output_cid = es_output_cid; value(*mut *mut $crate::pg::ResultRelInfo) es_result_relations = es_result_relations; list es_opened_result_relations = es_opened_result_relations; value($crate::pg::PartitionDirectory) es_partition_directory = es_partition_directory; list es_tuple_routing_result_relations = es_tuple_routing_result_relations; list es_trig_target_relations = es_trig_target_relations; value($crate::pg::ParamListInfo) es_param_list_info = es_param_list_info; value(*mut $crate::pg::ParamExecData) es_param_exec_vals = es_param_exec_vals; value(*mut $crate::pg::QueryEnvironment) es_query_env = es_queryEnv; value($crate::pg::MemoryContext) es_query_cxt = es_query_cxt; list es_tuple_table = es_tupleTable; value($crate::pg::uint64) es_processed = es_processed; value($crate::pg::uint64) es_total_processed = es_total_processed; value(::core::ffi::c_int) es_top_eflags = es_top_eflags; value(::core::ffi::c_int) es_instrument = es_instrument; value(bool) es_finished = es_finished; list es_exprcontexts = es_exprcontexts; list es_subplanstates = es_subplanstates; list es_auxmodifytables = es_auxmodifytables; node(ExprContext) es_per_tuple_exprcontext = es_per_tuple_exprcontext; value(*mut $crate::pg::EPQState) es_epq_active = es_epq_active; value(bool) es_use_parallel_mode = es_use_parallel_mode; value(::core::ffi::c_int) es_parallel_workers_to_launch = es_parallel_workers_to_launch; value(::core::ffi::c_int) es_parallel_workers_launched = es_parallel_workers_launched; value(*mut $crate::pg::dsa_area) es_query_dsa = es_query_dsa; value(::core::ffi::c_int) es_jit_flags = es_jit_flags; value(*mut $crate::pg::JitContext) es_jit = es_jit; value(*mut $crate::pg::JitInstrumentation) es_jit_worker_instr = es_jit_worker_instr; list es_insert_pending_result_relations = es_insert_pending_result_relations; list es_insert_pending_modifytables = es_insert_pending_modifytables; }
+AppendState { base(PlanState) ps = ps; value(*mut *mut $crate::pg::PlanState) appendplans = appendplans; value(::core::ffi::c_int) as_nplans = as_nplans; value(::core::ffi::c_int) as_whichplan = as_whichplan; value(bool) as_begun = as_begun; set as_asyncplans = as_asyncplans; value(::core::ffi::c_int) as_nasyncplans = as_nasyncplans; value(*mut *mut $crate::pg::AsyncRequest) as_asyncrequests = as_asyncrequests; value(*mut *mut $crate::pg::TupleTableSlot) as_asyncresults = as_asyncresults; value(::core::ffi::c_int) as_nasyncresults = as_nasyncresults; value(bool) as_syncdone = as_syncdone; value(::core::ffi::c_int) as_nasyncremain = as_nasyncremain; set as_needrequest = as_needrequest; value(*mut $crate::pg::WaitEventSet) as_eventset = as_eventset; value(::core::ffi::c_int) as_first_partial_plan = as_first_partial_plan; value(*mut $crate::pg::ParallelAppendState) as_pstate = as_pstate; value($crate::pg::Size) pstate_len = pstate_len; value(*mut $crate::pg::PartitionPruneState) as_prune_state = as_prune_state; value(bool) as_valid_subplans_identified = as_valid_subplans_identified; set as_valid_subplans = as_valid_subplans; set as_valid_asyncplans = as_valid_asyncplans; }
+MergeAppendState { base(PlanState) ps = ps; value(*mut *mut $crate::pg::PlanState) mergeplans = mergeplans; value(::core::ffi::c_int) ms_nplans = ms_nplans; value(::core::ffi::c_int) ms_nkeys = ms_nkeys; value($crate::pg::SortSupport) ms_sortkeys = ms_sortkeys; value(*mut *mut $crate::pg::TupleTableSlot) ms_slots = ms_slots; value(*mut $crate::pg::binaryheap) ms_heap = ms_heap; value(bool) ms_initialized = ms_initialized; value(*mut $crate::pg::PartitionPruneState) ms_prune_state = ms_prune_state; set ms_valid_subplans = ms_valid_subplans; }
+BitmapAndState { base(PlanState) ps = ps; value(*mut *mut $crate::pg::PlanState) bitmapplans = bitmapplans; value(::core::ffi::c_int) nplans = nplans; }
+BitmapOrState { base(PlanState) ps = ps; value(*mut *mut $crate::pg::PlanState) bitmapplans = bitmapplans; value(::core::ffi::c_int) nplans = nplans; }
 ScanState { base(PlanState) ps = ps; value($crate::pg::Relation) ss_current_relation = ss_currentRelation; value(*mut $crate::pg::TableScanDescData) ss_current_scan_desc = ss_currentScanDesc; node(TupleTableSlot) ss_scan_tuple_slot = ss_ScanTupleSlot; }
 SampleScanState { base(ScanState) ss = ss; list args = args; node(ExprState) repeatable = repeatable; value(*mut $crate::pg::TsmRoutine) tsmroutine = tsmroutine; value(*mut ::core::ffi::c_void) tsm_state = tsm_state; value(bool) use_bulkread = use_bulkread; value(bool) use_pagemode = use_pagemode; value(bool) begun = begun; value($crate::pg::uint32) seed = seed; value($crate::pg::int64) donetuples = donetuples; value(bool) haveblock = haveblock; value(bool) done = done; }
 IndexScanState { base(ScanState) ss = ss; node(ExprState) indexqualorig = indexqualorig; list indexorderbyorig = indexorderbyorig; value(*mut $crate::pg::ScanKeyData) iss_scan_keys = iss_ScanKeys; value(::core::ffi::c_int) iss_num_scan_keys = iss_NumScanKeys; value(*mut $crate::pg::ScanKeyData) iss_order_by_keys = iss_OrderByKeys; value(::core::ffi::c_int) iss_num_order_by_keys = iss_NumOrderByKeys; value(*mut $crate::pg::IndexRuntimeKeyInfo) iss_runtime_keys = iss_RuntimeKeys; value(::core::ffi::c_int) iss_num_runtime_keys = iss_NumRuntimeKeys; value(bool) iss_runtime_keys_ready = iss_RuntimeKeysReady; node(ExprContext) iss_runtime_context = iss_RuntimeContext; value($crate::pg::Relation) iss_relation_desc = iss_RelationDesc; value(*mut $crate::pg::IndexScanDescData) iss_scan_desc = iss_ScanDesc; value(*mut $crate::pg::IndexScanInstrumentation) iss_instrument = iss_Instrument; value(*mut $crate::pg::SharedIndexScanInstrumentation) iss_shared_info = iss_SharedInfo; value(*mut $crate::pg::pairingheap) iss_reorder_queue = iss_ReorderQueue; value(bool) iss_reached_end = iss_ReachedEnd; value(*mut $crate::pg::Datum) iss_order_by_values = iss_OrderByValues; value(*mut bool) iss_order_by_nulls = iss_OrderByNulls; value($crate::pg::SortSupport) iss_sort_support = iss_SortSupport; value(*mut bool) iss_order_by_typ_by_vals = iss_OrderByTypByVals; value(*mut $crate::pg::int16) iss_order_by_typ_lens = iss_OrderByTypLens; value($crate::pg::Size) iss_pscan_len = iss_PscanLen; }
 IndexOnlyScanState { base(ScanState) ss = ss; node(ExprState) recheckqual = recheckqual; value(*mut $crate::pg::ScanKeyData) ioss_scan_keys = ioss_ScanKeys; value(::core::ffi::c_int) ioss_num_scan_keys = ioss_NumScanKeys; value(*mut $crate::pg::ScanKeyData) ioss_order_by_keys = ioss_OrderByKeys; value(::core::ffi::c_int) ioss_num_order_by_keys = ioss_NumOrderByKeys; value(*mut $crate::pg::IndexRuntimeKeyInfo) ioss_runtime_keys = ioss_RuntimeKeys; value(::core::ffi::c_int) ioss_num_runtime_keys = ioss_NumRuntimeKeys; value(bool) ioss_runtime_keys_ready = ioss_RuntimeKeysReady; node(ExprContext) ioss_runtime_context = ioss_RuntimeContext; value($crate::pg::Relation) ioss_relation_desc = ioss_RelationDesc; value(*mut $crate::pg::IndexScanDescData) ioss_scan_desc = ioss_ScanDesc; value(*mut $crate::pg::IndexScanInstrumentation) ioss_instrument = ioss_Instrument; value(*mut $crate::pg::SharedIndexScanInstrumentation) ioss_shared_info = ioss_SharedInfo; node(TupleTableSlot) ioss_table_slot = ioss_TableSlot; value($crate::pg::Buffer) ioss_vmbuffer = ioss_VMBuffer; value($crate::pg::Size) ioss_pscan_len = ioss_PscanLen; value(*mut $crate::pg::AttrNumber) ioss_name_cstring_att_nums = ioss_NameCStringAttNums; value(::core::ffi::c_int) ioss_name_cstring_count = ioss_NameCStringCount; }
 SubqueryScanState { base(ScanState) ss = ss; node(PlanState) subplan = subplan; }
+CteScanState { base(ScanState) ss = ss; value(::core::ffi::c_int) eflags = eflags; value(::core::ffi::c_int) readptr = readptr; node(PlanState) cteplanstate = cteplanstate; node(CteScanState) leader = leader; value(*mut $crate::pg::Tuplestorestate) cte_table = cte_table; value(bool) eof_cte = eof_cte; }
 CustomScanState { base(ScanState) ss = ss; value($crate::pg::uint32) flags = flags; list custom_ps = custom_ps; value($crate::pg::Size) pscan_len = pscan_len; value(*const $crate::pg::CustomExecMethods) methods = methods; value(*const $crate::pg::TupleTableSlotOps) slot_ops = slotOps; }
 JoinState { base(PlanState) ps = ps; value($crate::pg::JoinType) jointype = jointype; value(bool) single_match = single_match; node(ExprState) joinqual = joinqual; }
 NestLoopState { base(JoinState) js = js; value(bool) nl_need_new_outer = nl_NeedNewOuter; value(bool) nl_matched_outer = nl_MatchedOuter; node(TupleTableSlot) nl_null_inner_tuple_slot = nl_NullInnerTupleSlot; }
@@ -10409,7 +10199,7 @@ Plan { value(::core::ffi::c_int) disabled_nodes = disabled_nodes; value($crate::
 Scan { base(Plan) plan = plan; value($crate::pg::Index) scanrelid = scanrelid; }
 Join { base(Plan) plan = plan; value($crate::pg::JoinType) jointype = jointype; value(bool) inner_unique = inner_unique; list joinqual = joinqual; }
 JoinPath { base(Path) path = path; value($crate::pg::JoinType) jointype = jointype; value(bool) inner_unique = inner_unique; node(Path) outerjoinpath = outerjoinpath; node(Path) innerjoinpath = innerjoinpath; list joinrestrictinfo = joinrestrictinfo; }
-PlanState { node(Plan) plan = plan; node(EState) state = state; value($crate::pg::ExecProcNodeMtd) exec_proc_node = ExecProcNode; value($crate::pg::ExecProcNodeMtd) exec_proc_node_real = ExecProcNodeReal; value(*mut $crate::pg::NodeInstrumentation) instrument = instrument; value(*mut $crate::pg::WorkerNodeInstrumentation) worker_instrument = worker_instrument; value(*mut $crate::pg::SharedJitInstrumentation) worker_jit_instrument = worker_jit_instrument; node(ExprState) qual = qual; node(PlanState) lefttree = lefttree; node(PlanState) righttree = righttree; list init_plan = initPlan; list sub_plan = subPlan; set chg_param = chgParam; value($crate::pg::TupleDesc) ps_result_tuple_desc = ps_ResultTupleDesc; node(TupleTableSlot) ps_result_tuple_slot = ps_ResultTupleSlot; node(ExprContext) ps_expr_context = ps_ExprContext; value(*mut $crate::pg::ProjectionInfo) ps_proj_info = ps_ProjInfo; value(bool) async_capable = async_capable; value($crate::pg::TupleDesc) scandesc = scandesc; value(*const $crate::pg::TupleTableSlotOps) scanops = scanops; value(*const $crate::pg::TupleTableSlotOps) outerops = outerops; value(*const $crate::pg::TupleTableSlotOps) innerops = innerops; value(*const $crate::pg::TupleTableSlotOps) resultops = resultops; value(bool) scanopsfixed = scanopsfixed; value(bool) outeropsfixed = outeropsfixed; value(bool) inneropsfixed = inneropsfixed; value(bool) resultopsfixed = resultopsfixed; value(bool) scanopsset = scanopsset; value(bool) outeropsset = outeropsset; value(bool) inneropsset = inneropsset; value(bool) resultopsset = resultopsset; }
+PlanState { node(Plan) plan = plan; node(EState) state = state; value($crate::pg::ExecProcNodeMtd) exec_proc_node = ExecProcNode; value($crate::pg::ExecProcNodeMtd) exec_proc_node_real = ExecProcNodeReal; value(*mut $crate::pg::NodeInstrumentation) instrument = instrument; value(*mut $crate::pg::WorkerNodeInstrumentation) worker_instrument = worker_instrument; value(*mut $crate::pg::SharedJitInstrumentation) worker_jit_instrument = worker_jit_instrument; node(ExprState) qual = qual; node(PlanState) lefttree = lefttree; node(PlanState) righttree = righttree; list init_plan = initPlan; list sub_plan = subPlan; set chg_param = chgParam; value($crate::pg::TupleDesc) ps_result_tuple_desc = ps_ResultTupleDesc; node(TupleTableSlot) ps_result_tuple_slot = ps_ResultTupleSlot; node(ExprContext) ps_expr_context = ps_ExprContext; node(ProjectionInfo) ps_proj_info = ps_ProjInfo; value(bool) async_capable = async_capable; value($crate::pg::TupleDesc) scandesc = scandesc; value(*const $crate::pg::TupleTableSlotOps) scanops = scanops; value(*const $crate::pg::TupleTableSlotOps) outerops = outerops; value(*const $crate::pg::TupleTableSlotOps) innerops = innerops; value(*const $crate::pg::TupleTableSlotOps) resultops = resultops; value(bool) scanopsfixed = scanopsfixed; value(bool) outeropsfixed = outeropsfixed; value(bool) inneropsfixed = inneropsfixed; value(bool) resultopsfixed = resultopsfixed; value(bool) scanopsset = scanopsset; value(bool) outeropsset = outeropsset; value(bool) inneropsset = inneropsset; value(bool) resultopsset = resultopsset; }
 } }; }
 #[macro_export]
 macro_rules! guarded_functions {

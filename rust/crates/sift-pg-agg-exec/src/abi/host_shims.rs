@@ -42,10 +42,15 @@ pub fn sift_host_numeric_hash(a: usize) -> Result<u32, sift_host::SiftError> {
     // SAFETY: caller passes a valid PostgreSQL Numeric datum.
     unsafe { c_try(|| DirectFunctionCall1Coll(hash_numeric, 0, a as u64) as u32) }
 }
+pub fn sift_agg_two_plan_methods_ptr() -> *const c_void {
+    unsafe extern "C" {
+        static sift_agg_two_plan_methods: c_void;
+    }
+    &raw const sift_agg_two_plan_methods
+}
 pub extern "C" fn sift_agg_live_register() {
     use sift_pg_sys::pg::RegisterCustomScanMethods;
     unsafe extern "C" {
-        static sift_agg_two_plan_methods: c_void;
         static sift_agg_window_plan_methods: c_void;
         static sift_agg_first_plan_methods: c_void;
         static sift_agg_stream_plan_methods: c_void;
@@ -56,7 +61,7 @@ pub extern "C" fn sift_agg_live_register() {
     }
     unsafe {
         let ms: [*const c_void; 9] = [
-            &raw const sift_agg_two_plan_methods,
+            sift_agg_two_plan_methods_ptr(),
             (&raw const crate::topn::node::sift_agg_topn_plan_methods).cast(),
             &raw const sift_agg_window_plan_methods,
             &raw const sift_agg_first_plan_methods,

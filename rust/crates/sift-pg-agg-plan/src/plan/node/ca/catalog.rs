@@ -400,7 +400,7 @@ pub fn context<'a>(op: DeparseContext<'a>) -> Result<PgListRef<'a, Node>, SiftEr
         DeparseContext::Relation(_, heap) => (false, heap.as_ptr().cast(), NULL, PgListRef::default(), 0),
         DeparseContext::Oid(_, oid) => (false, NULL, NULL, PgListRef::default(), oid),
     };
-    call_host(|err| sift_ca_context(flag0, a0, a1, &mut a2, oid1, err))?;
+    call_host(|err| unsafe { sift_ca_context(flag0, a0, a1, &mut a2, oid1, err) })?;
     Ok(a2)
 }
 
@@ -422,7 +422,7 @@ pub fn rewrite(
         RewriteSrc::Params(p) => p.map_or(NULL, |p| p.as_ptr().cast()),
     };
     let mut a3 = NULL;
-    call_host(|err| sift_ca_rewrite(f0, f1, f2, f3, node, dpctx, a2, &mut a3, oid1, oid2, err))?;
+    call_host(|err| unsafe { sift_ca_rewrite(f0, f1, f2, f3, node, dpctx, a2, &mut a3, oid1, oid2, err) })?;
     Ok(a3)
 }
 

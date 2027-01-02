@@ -62,7 +62,7 @@ sift-mariadb rust_raw 6
 sift-pg-agg-abi many_args 1
 sift-pg-agg-abi out_param 2
 sift-pg-agg-abi raw_ptr 8
-sift-pg-agg-exec extern_c 438
+sift-pg-agg-exec extern_c 431
 sift-pg-agg-exec many_args 106
 sift-pg-agg-exec out_param 164
 sift-pg-agg-exec raw_ptr 1384

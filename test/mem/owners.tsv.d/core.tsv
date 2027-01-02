@@ -134,9 +134,6 @@ postgres/exec/agg/window.c	allocate*2	sift_two_pg_begin
 postgres/exec/agg/window.c	loop	sift_two_pg_pair_source
 postgres/exec/agg/window.c	loop*2	tgv_same_dim_plan_ex
 postgres/exec/agg/window.c	loop*4	sift_pg_rw_fifo
-postgres/exec/scan/explain.c	allocate	sift_ca_sources
-postgres/exec/scan/explain.c	allocate loop*2	sift_ca_runtime
-postgres/exec/scan/explain.c	loop	sift_agg_spec_rows_dim_fetch sift_agg_spec_rows_fetch
 postgres/exec/agg/state.c	allocate loop*2	sift_ca_shape
 postgres/exec/agg/state.c	callback	ca_shape_init
 postgres/exec/agg/state.c	loop	sift_ca_expression

@@ -154,7 +154,7 @@ unsafe extern "C" {
 
 #[cfg(feature = "testing")]
 unsafe extern "C-unwind" {
-    pub(super) fn sift_test_wait(key: c_int);
+    pub fn sift_test_wait(key: c_int);
 }
 
 macro_rules! bm25_req_exports {
