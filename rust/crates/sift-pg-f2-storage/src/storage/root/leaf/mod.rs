@@ -1,5 +1,6 @@
 use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap, PgExecutorState, SiftErrBuf, SiftStatus};
 mod order_pg;
+pub use order_pg::sift_f2_col_clustering;
 pub(crate) use order_pg::sift_f2_index_choices;
 pub(super) use order_pg::{
     f2r_add_path, f2r_array_values, f2r_auto_paths, f2r_candidates, f2r_card_range, f2r_close_parent,

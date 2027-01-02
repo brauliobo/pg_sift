@@ -119,6 +119,10 @@ mod maint;
 #[cfg(feature = "host-pg")]
 pub use maint::*;
 #[cfg(feature = "host-pg")]
+mod sections;
+#[cfg(feature = "host-pg")]
+pub use sections::*;
+#[cfg(feature = "host-pg")]
 mod root;
 #[cfg(feature = "host-pg")]
 pub use root::*;
@@ -285,6 +289,7 @@ pub struct F2StorageHost {
     pub crt: CrtHost,
     pub csys: CsysHost,
     pub maint: MaintHost,
+    pub sections: SectionsHost,
     pub root: RootHost,
     pub runtime: StorageRuntimeHost,
     pub shm: ShmHost,

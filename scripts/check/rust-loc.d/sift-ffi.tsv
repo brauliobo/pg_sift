@@ -1,4 +1,4 @@
-7964
+8584
 +19	bug fix: a panic in a callback that yields rows fails the query
 +55	bug fix: a panic of a pool worker stops the job and becomes an error
 +14	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -16,3 +16,4 @@
 +6	storage-maint: buf_tier_pg: port and delete postgres/buf/tier/compact.c
 +32	postgres: test: port and delete storage.c into Rust
 +8	unsafe-ffi-small: replace 67 ptr-arith ops with slices/copies, lift 10 unsafe fns, and cut 15 unsafe blocks
++620	postgres: exec/store: port and delete sections.c into Rust

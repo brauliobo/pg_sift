@@ -9,6 +9,7 @@ mod preagg;
 mod root;
 mod runtime;
 mod scope;
+mod sections;
 mod shm;
 static TABLE: F2StorageHost = F2StorageHost {
     agg: crate::f2_storage::agg::AGG_HOST,
@@ -19,6 +20,7 @@ static TABLE: F2StorageHost = F2StorageHost {
     crt: crate::f2_storage::crt::CRT_HOST,
     csys: crate::f2_storage::csys::CSYS_HOST,
     maint: crate::f2_storage::maint::MAINT_HOST,
+    sections: crate::f2_storage::sections::SECTIONS_HOST,
     root: crate::f2_storage::root::ROOT_HOST,
     runtime: crate::f2_storage::runtime::RUNTIME_HOST,
     shm: crate::f2_storage::shm::SHM_HOST,

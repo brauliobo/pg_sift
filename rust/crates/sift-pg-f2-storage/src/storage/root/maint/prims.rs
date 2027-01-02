@@ -9,9 +9,6 @@ use sift_abi::handles::SiftApiRel;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::GranuleDescC;
 use sift_host::SiftError;
-use sift_pg_base::guard::host_out;
-use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
 
 pub(super) struct GranMeta {
     pub ng: u32,
@@ -62,10 +59,8 @@ pub(super) fn with_check_index(
     check: impl FnOnce(&HostRel) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let mut errctx: sift_pg_base::abi::engine::CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
+    let (index, _) = (crate::host::bindings().sections.diagnostic_open)(None, indexoid, (&raw mut errctx).cast())?;
     unsafe {
-        let index = host_out(core::ptr::null_mut(), |index_out, err| {
-            f2e_diagnostic_open(core::ptr::null_mut(), indexoid, (&raw mut errctx).cast(), index_out, &mut false, err)
-        })?;
         let result = check(&*index);
         close_rel(&*index, true, Some(&mut errctx));
         result
@@ -110,7 +105,7 @@ pub(super) fn pack_rehome_tail_commit(rel: &HostRel, e: &CSiftPartitionEntry) ->
 struct Inspection(*mut SiftApiRel);
 impl Drop for Inspection {
     fn drop(&mut self) {
-        unsafe { sift_f2s3_insp_close(self.0) }
+        (crate::host::bindings().sections.inspect_close)(self.0);
     }
 }
 pub(super) fn insp_open<T>(
@@ -118,11 +113,9 @@ pub(super) fn insp_open<T>(
     for_granules: bool,
     visit: impl FnOnce(&HostRel, &CInspRelInfo) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
+    let (handle, info) = (crate::host::bindings().sections.inspect_open)(relid)?;
+    let _inspection = Inspection(handle);
     unsafe {
-        let mut info: CInspRelInfo = FromZeros::new_zeroed();
-        let mut handle = core::ptr::null_mut();
-        host_result!(f2e_inspect_open(&mut handle, &mut info, relid))?;
-        let _inspection = Inspection(handle);
         if !for_granules && info.major != 2 && !(info.is_derived && info.is_empty) {
             let name = crate::f2::storage::root::journal::prims::rel_or_att_name(&*info.rel, 0)?;
             return Err(crate::f2::storage::root::host::pg_sqlstate_err(
@@ -174,28 +167,20 @@ pub(super) fn insp_part_open<'a>(
 }
 pub(super) use crate::storage::root::maint::host::insp_gran_exact_rs as sift_f2s3_insp_gran_exact_try;
 pub(super) fn insp_scope_lens(rel: &HostRel, part: PartViewRef<'_>) -> Result<CInspScopeLens, SiftError> {
-    unsafe {
-        let mut out: CInspScopeLens = FromZeros::new_zeroed();
-        let opened = host_out(false, |output, eb| {
-            f2e_scope_lens(rel.as_ptr(), part.open().raw().as_ptr().cast(), &mut out, output, eb)
-        })?;
-        if !opened {
-            return Err(SiftError::corrupt_index("The scope summary is damaged.".to_owned()));
-        }
-        Ok(out)
-    }
+    let Some(out) = (crate::host::bindings().sections.scope_lens)(rel, part.open().raw().as_ptr().cast())? else {
+        return Err(SiftError::corrupt_index("The scope summary is damaged.".to_owned()));
+    };
+    Ok(out)
 }
 pub(super) fn insp_derived_parts(
     rel: &HostRel,
     ctx: &mut super::inspect::DerivedCensusCtx<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        host_result!(f2e_derived_parts(
-            rel.as_ptr(),
-            super::inspect::census_derived_cb,
-            core::ptr::from_mut(ctx).cast()
-        ))
-    }
+    (crate::host::bindings().sections.derived_parts)(
+        rel,
+        super::inspect::census_derived_cb,
+        core::ptr::from_mut(ctx).cast(),
+    )
 }
 pub(super) use crate::storage::root::maint::host::insp_pages_exact_rs as sift_f2s3_insp_pages_exact_try;
 pub(super) fn insp_cd_npages(rel: &HostRel, e: &CSiftPartitionEntry) -> Result<u64, SiftError> {
@@ -209,12 +194,9 @@ pub(super) use crate::storage::root::maint::sql::insp_emit_sections_rs as sift_f
 pub(super) use crate::storage::root::maint::sql::insp_granules_run_rs as sift_f2s3_insp_granules_run_try;
 pub(super) use crate::storage::root::maint::sql::insp_shrink_detail_rs as sift_f2s3_insp_shrink_detail_try;
 unsafe extern "C" {
-    pub(super) fn sift_f2s3_insp_close(handle_buf: *mut SiftApiRel);
     pub(super) fn sift_f2s3_pack_visit(tag: c_int);
 }
 sift_pg_base::pg_status! {
     pub(super) fn sift_f2s3_pack_stage_pace_try(first: c_int, nbins: c_int, after_bins: bool);
-    fn f2e_scope_lens(rel: *mut HostRel, part: *mut sift_abi::handles::SiftPart, lens: *mut CInspScopeLens, opened: *mut bool);
-    fn f2e_inspect_open(handle: *mut *mut SiftApiRel, info: *mut CInspRelInfo, relid: u32);
 }
-use super::sql_ffi::{close_rel, f2e_derived_parts, f2e_diagnostic_open, guard_read, unguard_read};
+use super::sql_ffi::{close_rel, guard_read, unguard_read};

@@ -277,3 +277,43 @@ pdl_sql_tramps! {
     sift_test_f2_part_digest => 34,
     sift_test_f2_order => 35,
 }
+
+#[pg_entry(sql)]
+pub fn sift_index_size_breakdown(call: SqlCall<'_>) -> Result<(), PgError> {
+    sift_pg_f2_storage::storage::root::maint::inspect::inspect_breakdown(
+        call.host(),
+        call.value::<u32>(0),
+        call.value::<bool>(1),
+    )
+    .map_err(PgError::from)
+}
+
+#[pg_entry(sql)]
+pub fn sift_shrink_detail(call: SqlCall<'_>) -> Result<Option<u64>, PgError> {
+    sift_pg_f2_storage::storage::root::maint::inspect::inspect_shrink_detail(call.host(), call.value::<u32>(0))
+        .map_err(PgError::from)
+}
+
+#[pg_entry(sql)]
+pub fn sift_col_granules(call: SqlCall<'_>) -> Result<(), PgError> {
+    sift_pg_f2_storage::storage::root::maint::inspect::inspect_granules(call.host(), call.value::<u32>(0))
+        .map_err(PgError::from)
+}
+
+#[cfg(feature = "testing")]
+#[pg_entry(sql)]
+pub fn sift_test_f2_tid_indexes(_call: SqlCall<'_>) -> Result<i32, PgError> {
+    Ok(sift_pg_f2_storage::storage::root::scan::locate::sift_f2s3_loc_cache_count_rs())
+}
+
+#[cfg(feature = "testing")]
+#[pg_entry(sql)]
+pub fn sift_test_f2_probe_stats(call: SqlCall<'_>) -> Result<u64, PgError> {
+    sift_pg_f2_storage::storage::root::dml::test_stats_sql(call.host(), 0, call.value::<bool>(0)).map_err(PgError::from)
+}
+
+#[cfg(feature = "testing")]
+#[pg_entry(sql)]
+pub fn sift_test_f2_vac_stats(call: SqlCall<'_>) -> Result<u64, PgError> {
+    sift_pg_f2_storage::storage::root::dml::test_stats_sql(call.host(), 1, call.value::<bool>(0)).map_err(PgError::from)
+}

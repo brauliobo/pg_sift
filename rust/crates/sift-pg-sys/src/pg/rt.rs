@@ -48,6 +48,38 @@ pub const TYPEFUNC_COMPOSITE: c_int = 1;
 pub const VISIBILITYMAP_FORKNUM: ForkNumber = ForkNumber(2);
 
 #[repr(C)]
+pub struct PgStatTabEntryFields {
+    pub numscans: i64,
+    pub lastscan: i64,
+    pub tuples_returned: i64,
+    pub tuples_fetched: i64,
+    pub tuples_inserted: i64,
+    pub tuples_updated: i64,
+    pub tuples_deleted: i64,
+    pub tuples_hot_updated: i64,
+    pub tuples_newpage_updated: i64,
+    pub live_tuples: i64,
+    pub dead_tuples: i64,
+    pub mod_since_analyze: i64,
+    pub ins_since_vacuum: i64,
+    pub blocks_fetched: i64,
+    pub blocks_hit: i64,
+    pub last_vacuum_time: i64,
+    pub vacuum_count: i64,
+    pub last_autovacuum_time: i64,
+    pub autovacuum_count: i64,
+    pub last_analyze_time: i64,
+    pub analyze_count: i64,
+    pub last_autoanalyze_time: i64,
+    pub autoanalyze_count: i64,
+}
+
+#[inline]
+pub const fn pgstat_tab_entry_fields(tab: *const super::PgStat_StatTabEntry) -> *const PgStatTabEntryFields {
+    tab.cast()
+}
+
+#[repr(C)]
 pub struct TriggerData {
     pub type_: NodeTag,
     pub tg_event: u32,
@@ -184,6 +216,8 @@ unsafe extern "C-unwind" {
     pub fn smgr_bulk_start_smgr(smgr: SMgrRelation, forknum: ForkNumber, use_wal: bool) -> *mut BulkWriteState;
     pub fn get_func_leakproof(funcid: Oid) -> bool;
     pub fn BufFileSize(file: *mut BufFile) -> i64;
+    pub static autovacuum_vac_thresh: c_int;
+    pub static autovacuum_vac_scale: f64;
     pub fn get_call_result_type(
         fcinfo: FunctionCallInfo,
         resultTypeId: *mut Oid,

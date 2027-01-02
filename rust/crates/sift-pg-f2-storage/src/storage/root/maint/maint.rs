@@ -5,12 +5,12 @@ use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::f2::storage::root::tail::prims::sift_f2s3_tail_part_open_desc_try;
 use core::ffi::{c_int, c_void};
 
+use sift_abi::HostRel;
 use sift_abi::ffi::CByteRange;
 use sift_abi::handles::SiftCheck;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::rel_view::{census_granule_hdrs, plan_granule_hdr_ranges_gdir};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
+use sift_pg_base::pg::sql_call::CallArgs;
 const SIFT_GRANULE_HEADER_BASE: u32 = 16;
 const CHUNK_REF_BYTES: u32 = 16;
 const SIFT_SQL_LEAVES: c_int = 5;
@@ -20,9 +20,6 @@ use super::prims::{
     maint_gran_meta, maint_seg_corrupt, sift_f2s3_maint_leaves_part_stats_try, sift_f2s3_maint_sql_dispatch_try,
     sift_f2s3_maint_verify_try, with_check_index,
 };
-unsafe extern "C" {
-    fn sift_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> usize;
-}
 fn read_granule_hdr_buf(
     index: &HostRel,
     part: PartViewRef<'_>,
@@ -68,15 +65,16 @@ pub fn sift_f2_part_chunk_refs(
 }
 pub extern "C" fn sift_f2_check_relation(ck: Option<&mut SiftCheck>, rel: &HostRel) {
     let ck = ck.map_or(core::ptr::null_mut(), |ck| ck.as_ptr().cast());
-    crate::storage::root::root_call(rel, || unsafe { host_result!(f2e_check_relation(ck, rel.as_ptr())) });
+    crate::storage::root::root_call(rel, || (crate::host::bindings().sections.check_relation)(ck, rel));
 }
 pub unsafe extern "C" fn sift_f2_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
     crate::storage::root::root_global_call(|| {
-        with_check_index(indexoid, |index| unsafe {
-            host_result!(f2e_check_relation(ck, index.as_ptr()))?;
-            host_result!(f2e_check_journal(ck, index.as_ptr()))?;
+        with_check_index(indexoid, |index| {
+            let sec = &crate::host::bindings().sections;
+            (sec.check_relation)(ck, index)?;
+            (sec.check_journal)(ck, index)?;
             if heapallindexed {
-                host_result!(f2e_check_heap(ck, index.as_ptr()))?;
+                (sec.check_heap)(ck, index)?;
             }
             Ok(())
         })
@@ -101,10 +99,12 @@ fn run_f2_leaves(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, SiftError> {
     })
 }
 pub fn sift_col_v2_sql(fn_id: c_int, fcinfo: &sift_abi::HostCallInfo) -> usize {
-    if fn_id == SIFT_SQL_SECTIONS {
-        return unsafe { sift_f2_sections(fcinfo.as_ptr()) };
-    }
     crate::storage::root::root_global_call_out(0usize, || {
+        if fn_id == SIFT_SQL_SECTIONS {
+            let call = fcinfo.args();
+            super::inspect::inspect_sections(fcinfo, call.value::<u32>(0), call.value::<bool>(1))?;
+            return Ok(0);
+        }
         if fn_id == SIFT_SQL_LEAVES {
             return run_f2_leaves(fcinfo);
         }
@@ -116,9 +116,4 @@ pub fn sift_col_v2_sql(fn_id: c_int, fcinfo: &sift_abi::HostCallInfo) -> usize {
         sift_f2s3_maint_sql_dispatch_try(fn_id, fcinfo, &mut out)?;
         Ok(out)
     })
-}
-sift_pg_base::pg_status! {
-    fn f2e_check_relation(ck: *mut c_void, rel: *mut sift_abi::HostRel);
-    fn f2e_check_journal(ck: *mut c_void, rel: *mut sift_abi::HostRel);
-    fn f2e_check_heap(ck: *mut c_void, rel: *mut sift_abi::HostRel);
 }

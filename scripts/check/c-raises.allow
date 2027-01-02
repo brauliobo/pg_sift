@@ -272,7 +272,6 @@ sift_f2_pg_rel_info
 sift_f2_pg_tranche
 sift_f2_pg_xid_nonmvcc_sees
 sift_f2_rel_hash
-sift_f2_sections
 sift_f2d_arena_try_call
 sift_f2d_gran_cc_min_max
 sift_f2d_gran_double_shortest

@@ -30,30 +30,30 @@ const fn payload_pages(bytes: u64) -> u64 {
 pub use sift_pg_base::abi::shared_types::CSiftIndexStats;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub(super) struct CInspRelInfo {
-    pub(super) rel: *mut HostRel,
-    pub(super) am: c_int,
-    pub(super) is_derived: bool,
-    pub(super) is_empty: bool,
-    pub(super) is_col: bool,
-    pub(super) ncols: c_int,
-    pub(super) major: u16,
-    pub(super) is_bm25: bool,
-    pub(super) is_proj: bool,
+pub struct CInspRelInfo {
+    pub rel: *mut HostRel,
+    pub am: c_int,
+    pub is_derived: bool,
+    pub is_empty: bool,
+    pub is_col: bool,
+    pub ncols: c_int,
+    pub major: u16,
+    pub is_bm25: bool,
+    pub is_proj: bool,
 }
 sift_pg_base::from_zeros!(CInspRelInfo);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub(super) struct CInspScopeLens {
-    pub(super) has_cow: bool,
-    pub(super) em_len: u64,
-    pub(super) total_len: u64,
-    pub(super) l0: u64,
-    pub(super) l1: u64,
-    pub(super) l2: u64,
-    pub(super) dayblocks: u64,
-    pub(super) topk: u64,
-    pub(super) monthmap: u64,
+pub struct CInspScopeLens {
+    pub has_cow: bool,
+    pub em_len: u64,
+    pub total_len: u64,
+    pub l0: u64,
+    pub l1: u64,
+    pub l2: u64,
+    pub dayblocks: u64,
+    pub topk: u64,
+    pub monthmap: u64,
 }
 sift_pg_base::from_zeros!(CInspScopeLens);
 #[repr(C)]
@@ -331,6 +331,33 @@ fn with_insp_rel<T: Default>(
     f: impl FnOnce(&HostRel, &CInspRelInfo) -> Result<T, SiftError>,
 ) -> T {
     crate::storage::root::root_global_call_out(T::default(), || insp_open(relid, for_granules, f))
+}
+pub fn inspect_breakdown(fcinfo: &sift_abi::HostCallInfo, relid: u32, exact: bool) -> Result<(), SiftError> {
+    insp_open(relid, false, |rel, info| {
+        let mut c = Census::new(0, exact);
+        let (total, rows) = size_census(rel, info, &mut c)?;
+        sift_f2s3_insp_emit_breakdown_try(fcinfo, &c.bytes, total, rows)
+    })
+}
+pub fn inspect_sections(fcinfo: &sift_abi::HostCallInfo, relid: u32, exact: bool) -> Result<(), SiftError> {
+    insp_open(relid, false, |rel, info| {
+        let nleaf = if info.is_col { usize::try_from(info.ncols).unwrap_or(0) } else { 0 };
+        let mut c = Census::new(nleaf, exact);
+        let _ = size_census(rel, info, &mut c)?;
+        sift_f2s3_insp_emit_sections_try(fcinfo, rel, &c.leaf, &c.bytes)
+    })
+}
+pub fn inspect_shrink_detail(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> Result<Option<u64>, SiftError> {
+    insp_open(relid, false, |rel, info| {
+        let mut d = 0usize;
+        sift_f2s3_insp_shrink_detail_try(fcinfo, rel, info.is_empty, &mut d)?;
+        Ok((!info.is_empty).then_some(d as u64))
+    })
+}
+pub fn inspect_granules(fcinfo: &sift_abi::HostCallInfo, relid: u32) -> Result<(), SiftError> {
+    insp_open(relid, true, |rel, info| {
+        sift_f2s3_insp_granules_run_try(fcinfo, rel, info.is_proj, info.is_derived, info.major)
+    })
 }
 pub extern "C" fn sift_f2s3_inspect_breakdown_rs(fcinfo: &sift_abi::HostCallInfo, relid: u32, exact: bool) -> usize {
     with_insp_rel(relid, false, |rel, info| {

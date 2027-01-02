@@ -88,17 +88,23 @@ pub(super) fn sift_f2s3_wr_apply_del_bulk_try(
 pub(super) use crate::storage::root::dml::write_host::wr_ambulkdelete_rs as sift_f2s3_wr_ambulkdelete_try;
 
 #[cfg(feature = "testing")]
+pub fn test_stats_sql(fcinfo: &sift_abi::HostCallInfo, which: c_int, reset: bool) -> Result<u64, SiftError> {
+    use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
+    let datum = if which == 0 {
+        let fields = super::heap_probe::sift_f2s3_probe_stats_rs(reset).map(F2eField::i64);
+        emit_fields(fcinfo, false, &fields)?
+    } else {
+        let fields = super::write::sift_f2s3_vac_stats_rs(reset).map(F2eField::i64);
+        emit_fields(fcinfo, false, &fields)?
+    };
+    Ok(datum as u64)
+}
+
+#[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f2s3_test_stats_sql_rs(fcinfo: &sift_abi::HostCallInfo, which: c_int, reset: bool) -> usize {
     pg_global::result_out(0usize, |out| {
-        use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
-        if which == 0 {
-            let fields = super::heap_probe::sift_f2s3_probe_stats_rs(reset).map(F2eField::i64);
-            *out = emit_fields(fcinfo, false, &fields)?;
-        } else {
-            let fields = super::write::sift_f2s3_vac_stats_rs(reset).map(F2eField::i64);
-            *out = emit_fields(fcinfo, false, &fields)?;
-        }
+        *out = test_stats_sql(fcinfo, which, reset)? as usize;
         Ok(())
     })
 }

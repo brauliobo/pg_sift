@@ -4,5 +4,4 @@
 #   - A new site, or a COUNT above the row, fails. A fixed site lowers the actual count under the row and fails too until the row is lowered or deleted,
 #     so the list shrinks to zero. A new row is not the fix: the site gets the geometric growth, the cursor or the single sort.
 #   - Rows are sorted by RULE, then PATH (LC_ALL=C). Refresh: scripts/check/complexity.sh --list > scripts/check/complexity.allow
-manifest-unbounded	postgres/exec/store/sections.c	1	maintenance or inspection of a whole relation
 spinlock-loop	postgres/am/col/granule.c	1	a fixed number of slots of a shared table
