@@ -108,7 +108,7 @@ impl TopRows {
                 host_free_ptr(old.row.cells().as_ptr().cast_mut());
                 sift_down(self.rows_mut(), 0, worse);
             } else {
-                self.kept.add(self.count).write(kept);
+                opt_slice_mut(self.kept, self.count + 1)[self.count] = kept;
                 self.count += 1;
                 sift_up(self.rows_mut(), worse);
             }
@@ -123,15 +123,17 @@ impl TopRows {
         let copy = self.memory.alloc(bytes)?.cast::<CSiftCell>();
         // SAFETY: the allocation has room for the cells and all their texts.
         unsafe {
-            copy_opt(cells.as_ptr(), copy, cells.len());
-            let mut next = copy.add(cells.len()).cast::<u8>();
+            let cell_bytes = cells.len() * size_of::<CSiftCell>();
+            let (dst_cells, mut text) = opt_slice_mut(copy.cast::<u8>(), bytes).split_at_mut(cell_bytes);
+            copy_opt(cells.as_ptr(), dst_cells.as_mut_ptr().cast(), cells.len());
             for cell in opt_slice_mut(copy, cells.len()) {
                 (cell.xp, cell.xplen) = (ptr::null(), 0);
                 if !cell.isnull && !cell.s.is_null() {
                     let length = cell.slen as usize;
-                    copy_opt(cell.s.cast(), next, length);
-                    cell.s = next.cast();
-                    next = next.add(length);
+                    let (dst, rest) = text.split_at_mut(length);
+                    dst.copy_from_slice(opt_slice(cell.s.cast::<u8>(), length));
+                    cell.s = dst.as_ptr().cast();
+                    text = rest;
                 }
             }
             Ok(SortedRow::new(row.tid, opt_slice(copy, cells.len())))

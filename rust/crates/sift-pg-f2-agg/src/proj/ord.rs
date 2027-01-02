@@ -153,7 +153,7 @@ pub(crate) fn f2_scan_prepare_err(scan: &sift_abi::HostIndexScan, state: &ScanSt
                 nrows += 1;
                 byval_ok = false;
             } else {
-                sift_pg_base::guard::copy_opt(sk, plain.add(k - nrows), 1);
+                sift_pg_base::guard::opt_slice_mut(plain, k - nrows + 1)[k - nrows] = *sk;
                 if (flags & SK_SEARCHARRAY) != 0 {
                     byval_ok = false;
                 } else if (flags & (SK_ISNULL | SK_SEARCHNULL | SK_SEARCHNOTNULL)) == 0 {
@@ -235,7 +235,10 @@ pub(crate) fn f2_scan_prepare_err(scan: &sift_abi::HostIndexScan, state: &ScanSt
                 &mut *itupdesc.cast(),
                 &*row,
                 &mut *state.rowcmp[nrowcmp as usize].as_ptr(),
-                &mut *preds.cast::<sift_pg_col::host::types::CColPred>().add(np as usize),
+                &mut sift_pg_base::guard::opt_slice_mut(
+                    preds.cast::<sift_pg_col::host::types::CColPred>(),
+                    np as usize + 1,
+                )[np as usize],
                 &mut *lv.cast(),
             )? {
                 state.npred.set(np + 1);
@@ -540,7 +543,6 @@ pub(crate) fn f2_sort_tupdesc_err(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) f2_sort_alloc_state(state: &ScanState, ordered: Option<&OrderedScan>, fwd: bool, wm_div: c_int,) -> Result<(*mut c_void, *mut c_void, *mut c_void), SiftError> => {
-    {
         let nkey: c_int = ordered.map_or(0, |o| o.nkey);
         let (mut att, mut op, mut coll, mut nf) = ([0i16; 9], [0u32; 9], [0u32; 9], [false; 9]);
         let td = f2_sort_tupdesc_err(state, ordered, fwd, &mut att[..], &mut op[..], &mut coll[..], &mut nf[..])?;
@@ -563,7 +565,6 @@ crate::scan::pg_safe_fns! {
         };
         pg_try(|eb| sift_f2as_sort_begin(&mut tr, eb))?;
         Ok((sr1.slot.cast(), sr2.slot.cast(), tr.sort.cast()))
-    }
     };
 }
 pub(crate) unsafe fn f2_sort_begin_err(state: &ScanState, os: *const OrderedScan) -> Result<(), SiftError> {

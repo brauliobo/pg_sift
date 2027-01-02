@@ -250,14 +250,13 @@ pub(crate) fn agg_in_vec_parts(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) morsel_next_impl<'a>(c: &mut CF2MorselCursor, par: &'a CSiftSourceParState,) -> Option<(&'a CSiftParPartRef, u32)> => {
-    {
         let (cur, par) = (&mut *c, par);
         let atom = &*par.next_unit.cast::<AtomicU64>();
         let u = atom.fetch_add(1, Ordering::Relaxed);
         let (nrefs, stride) = (par.nrefs, par.ref_bytes as usize);
+        let refs = sift_pg_base::guard::opt_slice(par.refs.cast::<u8>(), (nrefs.max(0) as usize) * stride);
         while cur.r#ref < nrefs {
-            let pref = par.refs.byte_add((cur.r#ref as usize) * stride).cast::<CSiftParPartRef>();
-            let pr = &*pref;
+            let pr = &*refs[(cur.r#ref as usize) * stride..].as_ptr().cast::<CSiftParPartRef>();
             let ng = u64::from(pr.hdr.ngranules);
             if u < cur.base + ng {
                 return Some((pr, (u - cur.base) as u32));
@@ -266,7 +265,6 @@ crate::scan::pg_safe_fns! {
             cur.r#ref += 1;
         }
         None
-    }
     };
 }
 #[inline]
@@ -299,7 +297,6 @@ fn alloc_bm(cx: &HostMemCtx) -> Result<ptr::NonNull<u64>, SiftError> {
 }
 crate::scan::pg_safe_fns! {
     pub(super) load_run_zones(s: &CF2Src, r: &mut F2Run, owner: &HostMemCtx) -> Result<(), SiftError> => {
-    {
         let nb = s.quals.nbounds.max(0) as usize;
         r.zones = alloc_typed_in::<*mut SiftZone>(owner.as_ptr(), nb.max(1), true)?.cast();
         for (b, slot) in opt_slice_mut(r.zones, nb).iter_mut().enumerate() {
@@ -311,12 +308,10 @@ crate::scan::pg_safe_fns! {
             r.sip_zones = zout.cast();
         }
         Ok(())
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     pub(super) granule_skipped(s: &CF2Src, r: &F2Run, g: u32) -> bool => {
-    {
         let part = &*r.part;
         let gu = g as usize;
         let nrows = opt_slice(part.dir, gu + 1).last().map_or(0, |d| d.nrows as u32);
@@ -336,7 +331,6 @@ crate::scan::pg_safe_fns! {
                     s.in_r.sip_stats.cast(),
                 )
         })
-    }
     };
 }
 fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
@@ -411,7 +405,6 @@ crate::scan::pg_safe_fns! {
 }
 crate::scan::pg_safe_fns! {
     pub(crate) eval_slab_wanted(s: &CF2Src, tv: &CSiftPartTailView) -> bool => {
-    {
         if !s.possible {
             return false;
         }
@@ -419,7 +412,6 @@ crate::scan::pg_safe_fns! {
         let f = &*c.f;
         let sig = sift_f2_spec_key_sig(ptr::from_ref(&f.spec));
         sift_f2_l0_bounds_wanted(ptr::from_ref(tv).cast(), s.keys.as_ptr().cast(), ptr::from_ref(&s.win).cast(), sig)
-    }
     };
 }
 
@@ -469,7 +461,6 @@ fn leaves_of(s: &mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
 }
 crate::scan::pg_safe_fns! {
     time_window_init(s: &mut CF2Src) => {
-    {
         let f = &*(&*s.c).f;
         for b in 0..(s.quals.nbounds.max(0) as usize) {
             let bd = &s.quals.bound[b];
@@ -486,7 +477,6 @@ crate::scan::pg_safe_fns! {
                 }
             }
         }
-    }
     };
 }
 pub(crate) fn eval_new_impl<'a>(

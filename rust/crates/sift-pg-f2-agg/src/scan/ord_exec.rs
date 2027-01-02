@@ -78,7 +78,8 @@ pub(crate) fn ord_sink_impl(cursor: &mut OrderedCursor, b_ptr: &CF2Batch) -> Res
                 let r = w * 64 + bit;
                 let idx = cursor.nrows;
                 cursor.nrows = idx + 1;
-                let o_ptr = rows_base.add((idx as usize) * stride);
+                let row_bytes = &mut opt_slice_mut(rows_base, (idx as usize + 1) * stride)[(idx as usize) * stride..];
+                let o_ptr = row_bytes.as_mut_ptr();
                 let o = &mut *o_ptr.cast::<COrdRow>();
                 o.tid = bv.tid(r).unwrap_or(0);
                 let mb = (maybe_word >> (r & 63)) & 1;
@@ -137,7 +138,8 @@ pub(crate) fn ord_sink_impl(cursor: &mut OrderedCursor, b_ptr: &CF2Batch) -> Res
                     continue;
                 }
                 let cols = schema.cols();
-                let ret_arr = o_ptr.add(OFF_ORDROW_RET).cast::<u64>();
+                let ret_cap = stride.saturating_sub(OFF_ORDROW_RET) / size_of::<u64>();
+                let ret_arr = opt_slice_mut(row_bytes[OFF_ORDROW_RET..].as_mut_ptr().cast::<u64>(), ret_cap);
                 for j in 0..nret {
                     let slot = ordered.ret_slot[j];
                     if slot >= 0 {
@@ -148,7 +150,7 @@ pub(crate) fn ord_sink_impl(cursor: &mut OrderedCursor, b_ptr: &CF2Batch) -> Res
                                 ptr::from_ref(&cols[lf]).cast(),
                                 &views[lf],
                                 r as i32,
-                                ret_arr.add(slot as usize),
+                                ptr::from_mut(&mut ret_arr[slot as usize]),
                                 state.itupdesc.get().cast(),
                                 att - 1,
                                 eb,
@@ -285,7 +287,7 @@ crate::scan::pg_safe_fns! {
 }
 crate::scan::pg_safe_fns! {
     pub(crate) ord_slab_seek_impl(ordered: &mut OrderedScan, idx: usize, want: i64) -> Result<(), SiftError> => {
-        let cursor = &mut *ordered.cur.add(idx);
+        let cursor = &mut opt_slice_mut(ordered.cur, idx + 1)[idx];
         if cursor.slab_cursor != want || !cursor.slab_slot_valid {
             sift_f2as_pg_ord_slab_seek(ordered, cursor, want)?;
         }
@@ -360,7 +362,7 @@ pub(crate) fn ord_part_cursors_impl(
             let cur_base = (*ordered).cur;
             if want_slab {
                 let ncur = (*ordered).ncur;
-                let cursor = cur_base.add(ncur as usize);
+                let cursor = ptr::from_mut(&mut opt_slice_mut(cur_base, ncur as usize + 1)[ncur as usize]);
                 ord_cur_init(&mut *ordered, &mut *cursor, e_ref, None, tv_ref, mver, px.as_ref());
                 (*cursor).l0_head = l0_head;
                 (*ordered).ncur = ncur + 1;
@@ -391,7 +393,7 @@ pub(crate) fn ord_part_cursors_impl(
                     continue;
                 }
                 let ncur = (*ordered).ncur;
-                let cursor = cur_base.add(ncur as usize);
+                let cursor = ptr::from_mut(&mut opt_slice_mut(cur_base, ncur as usize + 1)[ncur as usize]);
                 ord_cur_init(&mut *ordered, &mut *cursor, e_ref, Some(&*d.cast()), tv_ref, mver, px.as_ref());
                 (*ordered).ncur = ncur + 1;
                 let pin = call_eb(|eb| sift_f2as_pg_pin_open(rel.cast(), d, part_id as u32, true, false, eb))?;

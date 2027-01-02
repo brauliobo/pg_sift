@@ -268,8 +268,7 @@ unsafe extern "C" fn zone_offer_cb(arg: *mut c_void, d: *const CSiftPartDesc, zo
                 for (col, z) in sr.cols.iter_mut().zip(zones) {
                     let buf = ensure_col_buf(McxtRef::from_raw(cx), col)?;
                     let v = &mut col.vec;
-                    ptr::write_unaligned(buf.as_ptr().cast::<i64>(), z.min);
-                    ptr::write_unaligned(buf.as_ptr().cast::<i64>().add(1), z.max);
+                    opt_slice_mut(buf.as_ptr().cast::<i64>(), 2).copy_from_slice(&[z.min, z.max]);
                     *v = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
                         data: buf.as_ptr().cast(),
                         r#type: SVEC_I64,

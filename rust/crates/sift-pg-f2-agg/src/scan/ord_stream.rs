@@ -37,7 +37,8 @@ const _: () = {
 };
 crate::scan::pg_safe_fns! {
     ord_row_at(cursor: &OrderedCursor, stride: usize, idx: c_int) -> ptr::NonNull<COrdRow> => {
-    { ptr::NonNull::new_unchecked(cursor.rows.add(idx as usize * stride).cast()) }
+        let off = idx as usize * stride;
+        ptr::NonNull::new_unchecked(sift_pg_base::guard::opt_slice_mut(cursor.rows, off + stride)[off..].as_mut_ptr().cast())
     };
 }
 crate::scan::pg_safe_fns! {
@@ -74,7 +75,6 @@ crate::scan::pg_safe_fns! {
 }
 crate::scan::pg_safe_fns! {
     ord_fill(ordered: &mut OrderedScan) -> Result<bool, SiftError> => {
-    {
         loop {
             if ordered.nheap != 0 {
                 return Ok(true);
@@ -90,7 +90,6 @@ crate::scan::pg_safe_fns! {
             ord_part_cursors_impl(ordered, part, 0, nparts)?;
             heap_prime(ordered)?;
         }
-    }
     };
 }
 fn ord_next(scan: &HostF2Scan, ordered: &mut OrderedScan) -> Result<bool, SiftError> {

@@ -40,7 +40,6 @@ const fn xdim_key_is_col(xd: &CSiftAggXDim, k: usize) -> bool {
 }
 crate::scan::pg_safe_fns! {
     pred_zone_all_true(s: &CAggScan<'_>, batch: &crate::views::ScanBatchView<'_>, pred: &CSiftPred,) -> Result<bool, sift_host::SiftError> => {
-    {
         let defs = s.schema.defs();
         let Some(leaf) = filter_pred_leaf(s.spec, |att| s.schema.first_leaf(att), defs, pred) else { return Ok(false) };
         let b = batch.raw;
@@ -55,7 +54,6 @@ crate::scan::pg_safe_fns! {
             return Ok(false);
         }
         Ok(sift_agg_filter_pred_zone_match(&defs[leaf as usize], leaf, pred, &z, nrows, true))
-    }
     };
 }
 fn clause_zone_all_true(
@@ -250,14 +248,13 @@ fn vec_raising(sr: &CAggScan<'_>, rr: &CAggRaises, addr: usize, i: c_int) -> c_i
 }
 crate::scan::pg_safe_fns! {
     derived_raising(sr: &CAggScan<'_>, rr: &CAggRaises, dvr: &CAggDerived, i: c_int) -> c_int => {
-    {
         let mut k = vec_raising(sr, rr, dvr.src.addr(), i);
         if k < 0
             && let Some(pref) = dvr.prefix.as_ref()
         {
             k = derived_raising(sr, rr, pref, i);
         }
-        let ncond = ptr::read_unaligned(dvr.d.add(56).cast::<c_int>());
+        let ncond = c_int::from_ne_bytes(opt_slice(dvr.d, 60)[56..60].try_into().unwrap_or([0; 4]));
         for &cv in &dvr.cond[..ncond.clamp(0, 4) as usize] {
             if k >= 0 {
                 break;
@@ -265,7 +262,7 @@ crate::scan::pg_safe_fns! {
             k = vec_raising(sr, rr, cv.addr(), i);
         }
         if !dvr.pg.is_null() {
-            let nin = ptr::read_unaligned(dvr.pg.add(64).cast::<c_int>());
+            let nin = c_int::from_ne_bytes(opt_slice(dvr.pg, 68)[64..68].try_into().unwrap_or([0; 4]));
             for &pv in &dvr.pgin[..nin.clamp(0, 256) as usize] {
                 if k >= 0 {
                     break;
@@ -274,7 +271,6 @@ crate::scan::pg_safe_fns! {
             }
         }
         k
-    }
     };
 }
 #[inline]
@@ -288,7 +284,6 @@ fn slot_raising(sr: &CAggScan<'_>, rr: &CAggRaises, slot: c_int, i: c_int) -> c_
 }
 crate::scan::pg_safe_fns! {
     conds_raising(sr: &CAggScan<'_>, rr: &CAggRaises, conds: Option<&sift_abi::PgNode>, conds2: Option<&sift_abi::PgNode>, i: c_int,) -> Result<c_int, SiftError> => {
-    {
         let mut atts = [0i32; 64];
         let n = sflt_pull_var_attnos(
             conds.map_or(ptr::null_mut(), |n| n.as_ptr().cast()),
@@ -303,14 +298,11 @@ crate::scan::pg_safe_fns! {
             }
         }
         Ok(-1)
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     col_lazy_jexpr(s: &CAggScan<'_>, k: c_int) -> bool => {
-    {
         k >= 0 && s.cols.get(k as usize).is_some_and(|c| c.jmember > 0 && c.member.as_ref().is_some_and(|m| m.length))
-    }
     };
 }
 unsafe extern "C" fn late_any_slot_raising_cb(arg: *const c_void, slot: c_int) -> c_int {
@@ -365,7 +357,6 @@ unsafe extern "C" fn scan_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_in
 }
 crate::scan::pg_safe_fns! {
     join_derive(s: &CAggScan<'_>, joined: &mut [bool], slot: c_int) => {
-    {
         let mut derived = usize::try_from(slot - s.cols.count()).ok().and_then(|k| s.derived.get(k));
         while let Some(dv) = derived {
             if let Some(k) = s.derived.element_offset(dv) {
@@ -373,7 +364,6 @@ crate::scan::pg_safe_fns! {
             }
             derived = dv.prefix.as_ref();
         }
-    }
     };
 }
 fn derive_joined(sr: &mut CAggScan<'_>, rr: &CAggRaises, i: c_int) -> Result<(), SiftError> {
@@ -396,8 +386,8 @@ fn derive_joined(sr: &mut CAggScan<'_>, rr: &CAggRaises, i: c_int) -> Result<(),
             for c in 0..(x.nrcol.max(0) as usize) {
                 join_derive(sr, &mut joined, p.rslot[c]);
             }
-            let fvec = spec.filter_vec();
-            for &slot in opt_slice(p.arg_slot.add(fvec), spec.nfcols.max(0) as usize) {
+            let (fvec, nf) = (spec.filter_vec(), spec.nfcols.max(0) as usize);
+            for &slot in &opt_slice(p.arg_slot, fvec + nf)[fvec..] {
                 if slot >= 0 {
                     join_derive(sr, &mut joined, slot);
                 }
@@ -405,8 +395,8 @@ fn derive_joined(sr: &mut CAggScan<'_>, rr: &CAggRaises, i: c_int) -> Result<(),
             (nd, none, joined)
         };
         for k in 0..nd {
-            let dv = sr.derived.as_mut_ptr().add(k);
-            let use_bs = joined[k] && derived_raising(sr, rr, &*dv, i) < 0;
+            let use_bs = joined[k] && derived_raising(sr, rr, &sr.derived[k], i) < 0;
+            let dv = ptr::from_mut(&mut sr.derived[k]);
             let bs_ptr = if use_bs { &raw mut sr.bs } else { &raw mut none };
             pg_try(|eb| leaf::preaggregate::agg_derived_eval(dv.cast(), bs_ptr.cast(), eb))?;
         }

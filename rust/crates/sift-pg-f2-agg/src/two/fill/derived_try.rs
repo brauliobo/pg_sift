@@ -238,7 +238,7 @@ fn bind_payload(
         Ok(ctx.pb.usable)
     }
 }
-type TryGranFn = unsafe fn(&mut CTwoPreaggCtx, &GranuleOffer<'_>) -> Result<bool, SiftError>;
+type TryGranFn = fn(&mut CTwoPreaggCtx, &GranuleOffer<'_>) -> Result<bool, SiftError>;
 fn bind_payload_cb(
     ctx: &mut CTwoPreaggCtx,
     try_fn: Option<TryGranFn>,

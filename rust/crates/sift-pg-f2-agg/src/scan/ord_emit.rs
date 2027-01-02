@@ -51,12 +51,14 @@ pub(crate) fn ord_emit_row_impl(
             );
         }
         let o = o_raw;
-        let ret_arr = core::ptr::from_ref(o_raw).cast::<u8>().add(OFF_ORDROW_RET).cast::<u64>();
+        let ret_off = OFF_ORDROW_RET / core::mem::size_of::<u64>();
+        let row_u64 =
+            sift_pg_base::guard::opt_slice(core::ptr::from_ref(o_raw).cast::<u64>(), ret_off + ordered.ret_slot.len());
         for j in 0..nret {
             let slot = ordered.ret_slot[j];
             if slot >= 0 {
                 let att = (state.ret_att[j].get() - 1) as usize;
-                vals[att] = *ret_arr.add(slot as usize);
+                vals[att] = row_u64[ret_off + slot as usize];
                 nulls[att] = ((o.retnull >> j) & 1) != 0;
             }
         }
@@ -156,7 +158,6 @@ pub(crate) fn ord_emit_row_impl(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) scan_sort_end_impl(state: &ScanState) -> Result<(), SiftError> => {
-    {
         if let Some(ordered) = state.ord.get().cast::<OrderedScan>().as_mut() {
             ord_end_slabs_impl(ordered)?;
         }
@@ -164,12 +165,10 @@ crate::scan::pg_safe_fns! {
             call_eb(|eb| sift_f2as_pg_scan_sort_end_pg(state.sort.get(), state.put.get(), state.get.get(), eb))?;
         }
         Ok(())
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     pub(crate) scan_sort_put_impl(state: &ScanState, schema: &sift_pg_f2_storage::storage::abi::structs::CSiftColSchema, tid: u64, maybe: bool, views: Option<&[CColView]>, r: c_int,) -> Result<(), SiftError> => {
-    {
         let key = (tid << 1) | u64::from(maybe);
         if state.sort.get().is_null()
             && state.nret.get() == 0
@@ -181,12 +180,10 @@ crate::scan::pg_safe_fns! {
             call_eb(|eb| sift_f2as_pg_scan_sort_drain_begin(state.host().as_ptr().cast(), eb))?;
         }
         sift_f2as_pg_scan_sort_put_row(state, schema, key, views.unwrap_or(&[]), r)
-    }
     };
 }
 crate::scan::pg_safe_fns! {
     pub(crate) ord_sorted_gettuple_impl(scan: &HostF2Scan, dir: c_int) -> Result<bool, SiftError> => {
-    {
         let state = scan_state(&*scan.as_ptr().cast());
         let fwd = (dir > 0) == (*state.ord.get().cast::<OrderedScan>()).sort_forward;
         let mut t = 0u64;
@@ -197,6 +194,5 @@ crate::scan::pg_safe_fns! {
         }
         call_eb(|eb| sift_f2as_pg_scan_emit_tid(scan.as_ptr().cast(), state.host().as_ptr().cast(), t, eb))?;
         Ok(true)
-    }
     };
 }

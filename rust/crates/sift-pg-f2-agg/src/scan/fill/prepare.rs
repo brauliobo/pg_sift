@@ -29,7 +29,6 @@ crate::scan::pg_safe_fns! {
 }
 crate::scan::pg_safe_fns! {
     fill_stage_cols(sr: &mut CAggScan<'_>, stage: u8, views: ColumnViews<'_>, tid: &[u64], score: &[f32], part_gen: u64, off: c_int, n: c_int, mask: &[u64], active: c_int, raises: &mut Vec<super::RaiseMask>,) -> Result<(), SiftError> => {
-    {
         let ncols = sr.cols.len();
         let all_true = sr.batch_filter_all_true;
         if sr.cur_batch.map(|b| b.as_ref()).is_some_and(|b| b.load_leaves.is_some()) {
@@ -50,7 +49,6 @@ crate::scan::pg_safe_fns! {
             }
         }
         Ok(())
-    }
     };
 }
 fn gate_raises_impl(sr: &mut CAggScan<'_>, raises: &mut [super::RaiseMask]) -> Result<(), SiftError> {
@@ -227,7 +225,7 @@ pub(crate) fn fold_prepare_impl(
                 if drv > 0 {
                     sift_pg_base::pg::error::pg_try(|eb| {
                         leaf::preaggregate::agg_derived_eval(
-                            sr.derived.as_ptr().cast_mut().add((drv - 1) as usize).cast(),
+                            ptr::from_mut(&mut sr.derived[(drv - 1) as usize]).cast(),
                             (&raw mut sr.bs).cast(),
                             eb,
                         )
@@ -327,7 +325,6 @@ pub(crate) fn fold_prepare_impl(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) refuse_nans_impl(sr: &CAggScan<'_>) -> Result<(), SiftError> => {
-    {
         for c in &*sr.cols {
             if !c.lane
                 && c.attno != SIFT_AGG_SCORE_ATTNO
@@ -346,6 +343,5 @@ crate::scan::pg_safe_fns! {
             }
         }
         Ok(())
-    }
     };
 }

@@ -150,7 +150,6 @@ fn lane_cols(sr: &mut CAggScan<'_>, head: c_int, headerless: bool) -> Result<(),
 }
 crate::scan::pg_safe_fns! {
     member_cols(sr: &mut CAggScan<'_>, col_idx: usize, c: &CSiftAggCol, headerless: bool) -> Result<(), SiftError> => {
-    {
         let m_ptr = member_new_impl(sr, &*c)?;
         let m = m_ptr.as_ref();
         if let Some(n) = sr.cols.get_mut(col_idx) {
@@ -163,7 +162,6 @@ crate::scan::pg_safe_fns! {
         }
         init_member_lane_col(sr, m.group, c.attno, INT8OID, false, headerless)?;
         init_member_lane_col(sr, m.key, c.attno, TEXTOID, true, headerless)
-    }
     };
 }
 fn init_member_lane_col(
@@ -260,7 +258,6 @@ pub(crate) fn col_for(
 }
 crate::scan::pg_safe_fns! {
     pub(crate) slot_of(sr: &mut CAggScan<'_>, c: &CSiftAggCol, takes_nan: bool, headerless: bool,) -> Result<c_int, SiftError> => {
-    {
         if c.derive > 0 {
             return Ok(sr.cols.count() + c.derive - 1);
         }
@@ -270,7 +267,6 @@ crate::scan::pg_safe_fns! {
         }
         let idx = col_for(sr, *c, false, AGG_DCAP_BLOCK, takes_nan, 0, headerless)?;
         Ok(idx as c_int)
-    }
     };
 }
 struct BqColsCtx<'a> {
@@ -281,7 +277,6 @@ struct BqColsCtx<'a> {
 }
 crate::scan::pg_safe_fns! {
     input_col_cb(b: &mut BqColsCtx<'_>, c: &CSiftAggInCol, takes_nan: bool) -> Option<core::ptr::NonNull<CSiftVec>> => {
-    {
         if b.err.is_some() {
             return None;
         }
@@ -305,7 +300,6 @@ crate::scan::pg_safe_fns! {
             cr.stage = b.stage;
         }
         Some(core::ptr::NonNull::from(&cr.vec))
-    }
     };
 }
 unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
@@ -438,7 +432,7 @@ fn setup_spec(sr: &mut CAggScan<'_>, headerless: bool) -> Result<(), SiftError> 
         (sr.bq, sr.bq_uncast) = scan_open_bq(sr, headerless)?;
         let s_raw = ptr::from_mut(sr);
         for k in 0..spec.nderive.max(0) as usize {
-            let dv = &mut *(&mut *s_raw).derived.as_mut_ptr().add(k);
+            let dv = &mut (&mut *s_raw).derived[k];
             let dr = &*dv.d.cast::<CSiftAggDerive>();
             if dr.kind == SVD_PG_EXPR {
                 let mut pg_ctx = BqColsCtx { s: s_raw, stage: SAGG_STAGE_ARG, headerless, err: None };
@@ -556,10 +550,8 @@ pub(crate) fn scan_end_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
 }
 crate::scan::pg_safe_fns! {
     pub sift_f2_agg_scan_end(s: Option<&mut CAggScan<'_>>) => {
-    {
         if let Some(sr) = s {
             pg_global::result(|| scan_end_impl(sr));
         }
-    }
     };
 }
