@@ -9,7 +9,7 @@ use crate::plan::host::{invoke, pg, snapshot};
 use crate::plan::s1::{RelationKind, ScanRelation};
 use sift_abi::PgNode;
 use sift_pg_base::pg::McxtRef;
-use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as pg_type;
 pub fn is_score_expr(a0: NodeOpt<'_>, a1: u64) -> Result<u64, SiftError> {

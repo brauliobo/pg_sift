@@ -15,7 +15,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::fmt::Write as _;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{PgList, PgNode};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};

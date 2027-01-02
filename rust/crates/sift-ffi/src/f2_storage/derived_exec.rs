@@ -135,10 +135,24 @@ sift_pg_base::pg_try_status_fns! {
         }
     };
     sift_pg_f2exec_agg_bounds_of(p_0: *mut PgNode, p_1: *mut SiftAggInput, p_2: *mut SiftAggBound, w_1: u32, s_1: *mut i32) => {
-        crate::agg::plan::qual::granule_bounds::sift_agg_bounds_of(p_0.cast(), w_1, ptr::null_mut(), p_1.cast(), s_1, p_2.cast());
+        crate::agg::plan::qual::granule_bounds::sift_agg_bounds_of(
+            PgRef::from_raw(p_0.cast()),
+            w_1,
+            None,
+            p_1.as_ref(),
+            s_1.as_mut(),
+            p_2.cast(),
+        );
     };
     sift_pg_f2exec_agg_or_ranges_of(p_0: *mut PgNode, p_1: *mut SiftAggInput, p_2: *mut SiftAggRangeSet, w_1: u32, b_0: *mut bool) => {
-        *b_0 = crate::agg::plan::qual::granule_bounds::sift_agg_or_ranges_of(CurrentMemoryContext.cast(), p_0.cast(), w_1, ptr::null_mut(), p_1.cast(), p_2.cast());
+        *b_0 = crate::agg::plan::qual::granule_bounds::sift_agg_or_ranges_of(
+            &*CurrentMemoryContext.cast::<HostMemCtx>(),
+            PgRef::from_raw(p_0.cast()),
+            w_1,
+            None,
+            p_1.as_ref(),
+            p_2.cast().as_mut(),
+        );
     };
     sift_pg_f2exec_agg_input_attno(p_0: *mut SiftAggInput, s_1: *mut i32) => {
         *s_1 = crate::agg::plan::expr::lower::sift_agg_input_attno(p_0.cast(), *s_1);

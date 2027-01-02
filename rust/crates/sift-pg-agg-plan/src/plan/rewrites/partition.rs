@@ -18,7 +18,6 @@ use crate::plan::rewrites::plan::{add_group_path_impl, compile_on_impl, index_us
 use crate::plan::tail::topn_cost::rows_add_impl;
 use crate::plan::tail::topn_rows::rows_compile_impl;
 use core::{ffi::CStr, ptr};
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource;

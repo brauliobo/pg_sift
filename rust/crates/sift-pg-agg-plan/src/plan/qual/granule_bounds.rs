@@ -12,9 +12,9 @@ use sift_agg_vexpr::datum::{bound_interval_for_cmp, bound_types_compatible, is_b
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_periodic::{CSiftAggBound, CSiftAggRange, CSiftAggRangeSet};
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::nodes::OperatorKind;
-use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::{
     BoolExpr, BoolExprType, CoalesceExpr, Const, Node, NullTest, NullTestType, OpExpr, Param, ParamListInfoData,
     RestrictInfo, ScalarArrayOpExpr, Var,

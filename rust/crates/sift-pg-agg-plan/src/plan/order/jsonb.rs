@@ -5,7 +5,6 @@ use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::join::pg::u64_p;
 use core::ptr;
-use sift_abi::PgNode;
 use sift_agg_vexpr::ast::{
     EK_BOOL_AND, EK_BOOL_NOT, EK_BOOL_OR, EK_CASE, EK_COALESCE, EK_JSONEXPR, EK_MINMAX, EK_ROWCMP, EK_VAR, PgAstHost,
     PgPtr,

@@ -8,7 +8,7 @@ use crate::plan::join::{asof_exec, batch_agg, batch_pipe, hash_exec, lookup_foun
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
-use sift_abi::{HostRel, PgList, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
