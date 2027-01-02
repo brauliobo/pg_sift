@@ -237,9 +237,9 @@ pub(crate) fn budget_reset(budget: &mut acc::CSiftAggBudget, total: u64) {
 }
 
 #[inline]
-pub(crate) fn par_attached(state: Ptr) -> Result<bool, SiftError> {
+pub(crate) fn par_attached(state: &sift_abi::handles::SiftAggState) -> Result<bool, SiftError> {
     unsafe {
-        let st = agg_state_tail(state.cast());
+        let st = agg_state_tail(state.as_ptr().cast());
         c_try(|| crate::hooks::sift_agg_par_node_attached(PgRef::from_raw(st.par.cast_const().cast())))
     }
 }
@@ -253,18 +253,21 @@ pub(crate) fn par_summary(state: &sift_abi::handles::SiftAggState, summary: Node
 }
 
 #[inline]
-pub(crate) fn par_set_alone(state: Ptr, alone: bool) -> Result<(), SiftError> {
+pub(crate) fn par_set_alone(state: &sift_abi::handles::SiftAggState, alone: bool) -> Result<(), SiftError> {
     unsafe {
-        let st = agg_state_tail(state.cast());
+        let st = agg_state_tail(state.as_ptr().cast());
         c_try(|| crate::hooks::sift_agg_par_node_set_alone(PgRef::from_raw(st.par.cast()), alone))
     }
 }
 
 #[inline]
-pub(crate) fn star_set_budget_one_pass(state: Ptr, budget: Ptr) -> Result<bool, SiftError> {
+pub(crate) fn star_set_budget_one_pass(
+    state: &sift_abi::handles::SiftAggState,
+    budget: Option<PgRef<'_, sift_abi::handles::SiftAggBudget>>,
+) -> Result<bool, SiftError> {
     unsafe {
-        let st = agg_state_tail(state.cast());
-        c_try(|| key_filters::sift_agg_star_set_budget(&mut *st.star.cast(), PgRef::from_raw(budget)))?;
+        let st = agg_state_tail(state.as_ptr().cast());
+        c_try(|| key_filters::sift_agg_star_set_budget(&mut *st.star.cast(), crate::pg::opt_abi(budget)))?;
         c_try(|| sift_agg_star_one_pass(st.star.cast_const().cast()))
     }
 }
@@ -278,17 +281,17 @@ pub(crate) fn star_close(state: Ptr) -> Result<(), SiftError> {
 }
 
 #[inline]
-pub(crate) fn star_cache(state: Ptr) -> Result<(u32, u32), SiftError> {
+pub(crate) fn star_cache(state: &sift_abi::handles::SiftAggState) -> Result<(u32, u32), SiftError> {
     let (mut hits, mut misses) = (0u32, 0u32);
     unsafe {
-        let st = agg_state_tail(state.cast());
+        let st = agg_state_tail(state.as_ptr().cast());
         let _ = c_try(|| key_filters::sift_agg_star_cache(&*st.star.cast(), &mut hits, &mut misses))?;
     }
     Ok((hits, misses))
 }
 
 #[inline]
-pub(crate) fn fuse_detach(state: NodeOpt<'_>) -> Result<(), SiftError> {
+pub(crate) fn fuse_detach(state: &sift_abi::handles::SiftAggState) -> Result<(), SiftError> {
     unsafe {
         let st = agg_state_tail(state.as_ptr().cast());
         c_try(|| scope::sift_agg_fuse_detach(&mut st.arm))
@@ -296,9 +299,9 @@ pub(crate) fn fuse_detach(state: NodeOpt<'_>) -> Result<(), SiftError> {
 }
 
 #[inline]
-pub(crate) fn fuse_parts_sig(state: Ptr) -> Result<u64, SiftError> {
+pub(crate) fn fuse_parts_sig(state: &sift_abi::handles::SiftAggState) -> Result<u64, SiftError> {
     unsafe {
-        let st = agg_state_tail(state.cast());
+        let st = agg_state_tail(state.as_ptr().cast());
         c_try(|| scope::sift_agg_fuse_parts_sig(&*st.spec.cast(), st.nsources))
     }
 }
@@ -325,15 +328,15 @@ pub(crate) fn scope_routers_equal(state: Ptr, other: Ptr) -> Result<bool, SiftEr
 }
 
 #[inline]
-pub(crate) fn gpu_end(state: Ptr) -> Result<(), SiftError> {
+pub(crate) fn gpu_end(state: &sift_abi::handles::SiftAggState) -> Result<(), SiftError> {
     unsafe {
-        let st = agg_state_tail(state.cast());
+        let st = agg_state_tail(state.as_ptr().cast());
         c_try(|| st.gpu.end())
     }
 }
 
 #[inline]
-pub(crate) fn rows_finish_skip(state: NodeOpt<'_>, skip: i64) -> Result<(), SiftError> {
+pub(crate) fn rows_finish_skip(state: &sift_abi::handles::SiftAggState, skip: i64) -> Result<(), SiftError> {
     unsafe {
         let st = agg_state_tail(state.as_ptr().cast());
         c_try(|| {
@@ -344,20 +347,23 @@ pub(crate) fn rows_finish_skip(state: NodeOpt<'_>, skip: i64) -> Result<(), Sift
 }
 
 #[inline]
-pub(crate) fn rows_next(state: Ptr) -> Result<Option<(u32, u64)>, SiftError> {
+pub(crate) fn rows_next(state: &sift_abi::handles::SiftAggState) -> Result<Option<(u32, u64)>, SiftError> {
     let (mut src, mut row) = (0u32, 0u64);
     let ok = unsafe {
-        let st = agg_state_tail(state.cast());
+        let st = agg_state_tail(state.as_ptr().cast());
         c_try(|| sift_agg_rows_next(st.rows.cast(), &raw mut src, &raw mut row))?
     };
     Ok(ok.then_some((src, row)))
 }
 
 #[inline]
-pub(crate) fn cohort_info(state: Ptr, cohort: Ptr) -> (Ptr, i32, bool) {
+pub(crate) fn cohort_info(
+    state: &sift_abi::handles::SiftAggState,
+    cohort: &sift_abi::handles::SiftAggFuseCohort,
+) -> (Ptr, i32, bool) {
     unsafe {
-        let st = agg_state_tail(state.cast());
-        let c = &mut *cohort.cast::<fuse_scope::CSiftAggFuseCohort>();
+        let st = agg_state_tail(state.as_ptr().cast());
+        let c = &mut *cohort.as_ptr().cast::<fuse_scope::CSiftAggFuseCohort>();
         let unnest = (&*st.spec).ext.as_ref().is_some_and(|ext| ext.unnest);
         ((&raw mut c.budget).cast(), c.narms, unnest)
     }

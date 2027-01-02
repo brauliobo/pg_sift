@@ -132,14 +132,8 @@ pub fn sift_rs_col_scan_opfamily_clause(
     clause: NodeOpt<'_>,
     relid: u32,
 ) -> Result<bool, SiftError> {
-    // SAFETY: the planner's records, which the handles name, live for this call.
-    let (root, index, clause) = unsafe {
-        (
-            root.and_then(|root| PgRef::from_raw(root.as_ptr().cast())),
-            ix.and_then(|ix| PgRef::from_raw(ix.as_ptr().cast())),
-            clause.and_then(|clause| PgRef::from_raw(clause.as_ptr().cast())),
-        )
-    };
+    let (root, index, clause) =
+        (crate::plan::pb::sys_ref(root), crate::plan::pb::sys_ref(ix), crate::pg::tagged(clause));
     let (Some(index), Some(clause)) = (index, clause) else { return Ok(false) };
     IndexScanKeys { root, index, relid }.takes(clause)
 }

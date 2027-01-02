@@ -1,6 +1,5 @@
 //! Live C-ABI cutover for `src/agg/ffi.h` (replaces `src/host_pg/agg_exec_datum.c`).
 use sift_pg_base::pg::McxtOps as _;
-use sift_pg_base::pg::borrow::PgRef;
 
 use crate::plan::node::ca;
 use core::ffi::{c_int, c_void};
@@ -278,20 +277,18 @@ pub unsafe extern "C" fn sift_agg_refuse_nan(v: *const CSiftVec, bs: *const CSif
 /// `v` and `isnull` must be valid pointers.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_vec_datum(
-    v: Option<PgRef<'_, CSiftVec>>,
+    v: Option<&CSiftVec>,
     r: u16,
     typid: u32,
     scale: c_int,
     isnull: Option<&mut bool>,
 ) -> usize {
     let (Some(v), Some(isnull)) = (v, isnull) else { return 0 };
-    unsafe {
-        rs_out(|| {
-            let (value, null) = vec_datum_res(&*v.as_ptr(), r, typid, scale)?;
-            *isnull = null;
-            Ok(value as usize)
-        })
-    }
+    rs_out(|| {
+        let (value, null) = vec_datum_res(v, r, typid, scale)?;
+        *isnull = null;
+        Ok(value as usize)
+    })
 }
 
 #[inline]

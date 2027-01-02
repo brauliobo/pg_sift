@@ -500,7 +500,7 @@ pub fn skipped(st: &SiftAggState) -> Result<Skipped<'_>, SiftError> {
 pub fn finish_skip(st: &SiftAggState, skip: i64) -> Result<bool, SiftError> {
     let rf = skipped(st)?;
     unsafe {
-        crate::plan::node::direct::rows_finish_skip(PgRef::from_raw(st.as_ptr().cast()), skip - rf.skipped as i64)?;
+        crate::plan::node::direct::rows_finish_skip(st, skip - rf.skipped as i64)?;
         if let Some(group) = rf.group {
             let gcx = need(rf.context, "group memory context")?;
             let naggs = (&*super::super::scan::req_spec(rf.spec)?.as_ptr()).calls.len();

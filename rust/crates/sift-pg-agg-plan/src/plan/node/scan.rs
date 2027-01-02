@@ -135,7 +135,7 @@ pub fn exec_run_prep<'a>(st: &'a SiftAggState, estate: &PgExecutorState) -> Resu
         ca::enter_source(false, st, Some(estate))?;
         let snap = ca::execution(st)?;
         if snap.path_avgs != 0 && !ca::retain(RetainOp::PathAvgs(st, estate))? {
-            super::direct::fuse_detach(PgRef::from_raw(st.as_ptr().cast()))?;
+            super::direct::fuse_detach(st)?;
             ca::enter_source(true, st, None)?;
             return Ok(RunPrep { _rcx: None, fallback: true, rows: false, lead: None });
         }
@@ -347,7 +347,7 @@ pub fn exec_end_scan(st: &SiftAggState, s: &CSiftAggScanStats, ran: bool) -> Res
             sift_r3_mcxt_delete(cx.as_ptr());
             ca::set_keys_ctx(st, None)?;
         }
-        super::direct::fuse_detach(PgRef::from_raw(st.as_ptr().cast()))?;
+        super::direct::fuse_detach(st)?;
         if let Some(fb) = snap.pg_fallback {
             ca::node_op(NodeOp::End(fb))?;
         }
@@ -384,7 +384,7 @@ pub fn exec_par_estimate(
     bind_params_local(st)?;
     if ca::execution(st)?.path_avgs != 0 {
         let estate = estate.ok_or_else(|| SiftError::invariant("missing executor state"))?;
-        super::direct::par_set_alone(st.as_ptr().cast(), !ca::retain(RetainOp::PathAvgs(st, estate))?)?;
+        super::direct::par_set_alone(st, !ca::retain(RetainOp::PathAvgs(st, estate))?)?;
     }
     Ok(ca::estimate(st, pcxt)? as usize)
 }
