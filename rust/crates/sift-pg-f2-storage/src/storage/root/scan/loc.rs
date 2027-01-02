@@ -260,16 +260,13 @@ pub(super) fn loc_point_rs(
                         sift_pg_base::pg::check_interrupts()?;
                         let entry = &(*v).partitions()[pi];
                         let parts_vec = (*v).parts_vec(rel, pi)?;
-                        let parts = parts_vec.as_ptr();
                         let np = parts_vec.len();
                         let hint_gen = LAST_LOC_PART_GEN.with(Cell::get);
-                        let hint_j = if np > 1 && hint_gen != 0 {
-                            (0..np).find(|&j| (*parts.add(j)).part_gen == hint_gen)
-                        } else {
-                            None
-                        };
+                        let hint_j = (np > 1 && hint_gen != 0)
+                            .then(|| parts_vec.iter().position(|d| d.part_gen == hint_gen))
+                            .flatten();
                         let probe_part = |j: usize| -> Result<bool, sift_host::SiftError> {
-                            let d = &*parts.add(j);
+                            let d = &parts_vec[j];
                             if d.tid_max != 0 && (d.tid_min > tid || d.tid_max < tid) {
                                 return Ok(false);
                             }

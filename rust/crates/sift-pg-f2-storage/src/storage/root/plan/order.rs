@@ -1,7 +1,7 @@
 use crate::f2::storage::source_root::{
     F2RsAutoCandSummaryC, sift_f2rs_auto_order_pick, sift_f2rs_ends_in_id, sift_f2rs_sample_range_blocks,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftColSample;
@@ -79,7 +79,7 @@ pub fn sift_col_sample_collect(heap: &HostRel, sample: &mut CSiftColSample, budg
     });
 }
 pub fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: &CSiftColSample) -> u32 {
-    crate::storage::root::root_call_out(index, 0u32, || unsafe {
+    crate::storage::root::root_call_out(index, 0u32, || {
         let prelude = order_auto_prelude(heap, index, sample)?;
         let paths_pending = prelude.paths_pending;
         let mut deferred = false;
@@ -89,11 +89,10 @@ pub fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: &CSiftColSa
             let ncu = usize::try_from(nc).unwrap_or(0);
             let rows = u32::try_from(sample.nrows).unwrap_or(0).min(F2_AUTO_SAMPLE);
             let mut sum = Vec::with_capacity(ncu);
-            if ncu > 0 && rows > 0 {
+            let (vals, nulls) = if ncu > 0 && rows > 0 {
                 let hatts: Vec<i16> = cands[..ncu].iter().map(|c| c.hatt).collect();
                 let total = (rows as usize) * ncu;
-                let mut vals = vec![0i64; total];
-                let mut nulls = vec![true; total];
+                let (mut vals, mut nulls) = (vec![0i64; total], vec![true; total]);
                 sift_pg_base::host_result!(sift_f2s3_order_sample_vals_try(
                     heap.as_ptr(),
                     sample,
@@ -103,9 +102,15 @@ pub fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: &CSiftColSa
                     vals.as_mut_ptr(),
                     nulls.as_mut_ptr(),
                 ))?;
-                for (ci, c) in cands[..ncu].iter().enumerate() {
-                    let mut seen = HashSet::new();
-                    let mut nn = 0u32;
+                (vals, nulls)
+            } else {
+                (Vec::new(), Vec::new())
+            };
+            let mut seen = HashSet::new();
+            for (ci, c) in cands[..ncu].iter().enumerate() {
+                seen.clear();
+                let mut nn = 0u32;
+                if !vals.is_empty() {
                     for r in 0..(rows as usize) {
                         let idx = r * ncu + ci;
                         if !nulls[idx] {
@@ -113,32 +118,17 @@ pub fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: &CSiftColSa
                             seen.insert(vals[idx]);
                         }
                     }
-                    let name_ptr = c.name.as_ptr().cast::<c_char>();
-                    let is_entity = c.is_fk || sift_f2rs_ends_in_id(CStr::from_ptr(name_ptr));
-                    sum.push(F2RsAutoCandSummaryC {
-                        hatt: c.hatt,
-                        is_time: c.is_time,
-                        is_entity,
-                        is_fk: c.is_fk,
-                        is_unique: c.is_unique,
-                        nn,
-                        ndv: seen.len() as u32,
-                    });
                 }
-            } else {
-                for c in &cands[..ncu] {
-                    let name_ptr = c.name.as_ptr().cast::<c_char>();
-                    let is_entity = c.is_fk || sift_f2rs_ends_in_id(CStr::from_ptr(name_ptr));
-                    sum.push(F2RsAutoCandSummaryC {
-                        hatt: c.hatt,
-                        is_time: c.is_time,
-                        is_entity,
-                        is_fk: c.is_fk,
-                        is_unique: c.is_unique,
-                        nn: 0,
-                        ndv: 0,
-                    });
-                }
+                let is_entity = c.is_fk || sift_f2rs_ends_in_id(CStr::from_bytes_until_nul(&c.name).unwrap_or(c""));
+                sum.push(F2RsAutoCandSummaryC {
+                    hatt: c.hatt,
+                    is_time: c.is_time,
+                    is_entity,
+                    is_fk: c.is_fk,
+                    is_unique: c.is_unique,
+                    nn,
+                    ndv: seen.len() as u32,
+                });
             }
             let catalog_only = rows < F2_AUTO_MIN_SAMPLE;
             let (mut ent, mut tm) = (-1i32, -1i32);
@@ -156,7 +146,6 @@ pub fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: &CSiftColSa
                 ))?;
             }
         }
-        let _ = CStr::from_bytes_with_nul;
         Ok(if deferred || paths_pending { SIFT_META_FLAG_AUTO_PENDING } else { 0 })
     })
 }

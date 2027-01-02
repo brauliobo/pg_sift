@@ -143,17 +143,16 @@ macro_rules! cost_prefix_sel {
     }};
 }
 
-macro_rules! copy_cstr_into {
-    ($src:expr, $dst:expr, $cap:expr) => {{
-        if $cap > 0 {
-            let bytes = sift_pg_base::cstr::cstr_bytes($src);
-            let n = bytes.len().min($cap - 1);
-            for (i, &b) in bytes[..n].iter().enumerate() {
-                *$dst.cast::<u8>().add(i) = b;
-            }
-            *$dst.cast::<u8>().add(n) = 0;
-        }
-    }};
+fn copy_cstr_bytes(src: &[u8], dst: &mut [u8]) {
+    if !dst.is_empty() {
+        let n = src.len().min(dst.len() - 1);
+        dst[..n].copy_from_slice(&src[..n]);
+        dst[n] = 0;
+    }
+}
+
+fn ptr_list(items: &[*mut core::ffi::c_void]) -> *mut List {
+    items.iter().fold(ptr::null_mut(), |l, &p| unsafe { pg::lappend(l, p) })
 }
 
 macro_rules! hook_fn {
@@ -232,9 +231,10 @@ f2r_try!(f2r_planner_indexes(root: *mut HostPlannerInfo, r: *mut RelOptInfo, out
     let n = list.len();
     let arr = if n > 0 { pg::palloc(n * size_of::<*mut IndexOptInfo>()).cast::<*mut IndexOptInfo>() } else { ptr::null_mut() };
     let mut k = 0;
+    let out_arr = if n > 0 { &mut *ptr::slice_from_raw_parts_mut(arr, n) } else { &mut [] };
     for ii in list.iter().flatten() {
         if (*ii.as_ptr()).relam == cam {
-            *arr.add(k) = ii.as_ptr();
+            out_arr[k] = ii.as_ptr();
             k += 1;
         }
     }
@@ -265,10 +265,12 @@ f2r_try!(f2r_ordered_paths(r: *mut RelOptInfo, out: *mut RootOrderedPaths) => {
     let ps = if np > 0 { pg::palloc(np * size_of::<*mut Path>()).cast::<*mut Path>() } else { ptr::null_mut() };
     let rs = if nr > 0 { pg::palloc(nr * size_of::<*mut RestrictInfo>()).cast::<*mut RestrictInfo>() } else { ptr::null_mut() };
     let (mut kp, mut kr) = (0, 0);
+    let ps_s = if np > 0 { &mut *ptr::slice_from_raw_parts_mut(ps, np) } else { &mut [] };
+    let rs_s = if nr > 0 { &mut *ptr::slice_from_raw_parts_mut(rs, nr) } else { &mut [] };
     for p_ref in plist.iter().flatten() {
         let p = p_ref.as_ptr();
         if (*p).type_ == NodeTag::T_IndexPath && !(*p).pathkeys.is_null() && (*p).param_info.is_null() && (*(*p.cast::<IndexPath>()).indexinfo).relam == cam {
-            *ps.add(kp) = p;
+            ps_s[kp] = p;
             kp += 1;
         }
     }
@@ -276,7 +278,7 @@ f2r_try!(f2r_ordered_paths(r: *mut RelOptInfo, out: *mut RootOrderedPaths) => {
         let ri = ri_ref.as_ptr();
         let cl = (*ri).clause.cast::<Node>();
         if (*ri).security_level == 0 && !cl.is_null() && (*cl).type_ == NodeTag::T_RowCompareExpr && !sift_pg_sys::version::row_compare_is_eq(cl.cast()) {
-            *rs.add(kr) = ri;
+            rs_s[kr] = ri;
             kr += 1;
         }
     }
@@ -297,8 +299,10 @@ f2r_try!(f2r_compare_types(root: *mut HostPlannerInfo, r: *mut RelOptInfo, ip: *
         lf = (*lf.cast::<RelabelType>()).arg.cast();
     }
     let rt = PgListRef::<Node>::from_raw((*rc).rargs.cast()).get(i as usize).map_or(ptr::null_mut(), PgRef::as_ptr);
-    let opno = (*(*(*rc).opnos).elements.add(i as usize)).oid_value;
-    let fam = *(*(*ip).indexinfo).opfamily.add(i as usize);
+    let ii = &*(*ip).indexinfo;
+    let opno = sift_pg_base::pg::borrow::PgOidList::from_raw((*rc).opnos.cast()).get(i as usize).unwrap_or(InvalidOid);
+    let fam = (&*ptr::slice_from_raw_parts(ii.opfamily, ii.nkeycolumns.max(0) as usize))[i as usize];
+    let key = (&*ptr::slice_from_raw_parts(ii.indexkeys, ii.ncolumns.max(0) as usize))[i as usize];
     (*out).left_type = pg::exprType(lf);
     (*out).right_type = pg::exprType(rt);
     if !lf.is_null() && (*lf).type_ == NodeTag::T_Var {
@@ -306,7 +310,7 @@ f2r_try!(f2r_compare_types(root: *mut HostPlannerInfo, r: *mut RelOptInfo, ip: *
         let relid = (*r).relid as c_int;
         if v.varno == relid
             && v.varlevelsup == 0
-            && c_int::from(v.varattno) == *(*(*ip).indexinfo).indexkeys.add(i as usize)
+            && c_int::from(v.varattno) == key
             && !pg::contain_volatile_functions(rt)
             && !pg::bms_is_member(relid, pg::pull_varnos(root.cast(), rt))
             && pg::get_op_opfamily_strategy(opno, fam) != 0
@@ -324,8 +328,9 @@ f2r_try!(f2r_compare_path(root: *mut HostPlannerInfo, ip: *mut IndexPath, ri: *m
     (*ic).type_ = NodeTag::T_IndexClause;
     (*irc).opfamilies = ptr::null_mut();
     let mut cols = ptr::null_mut();
+    let fams = &*ptr::slice_from_raw_parts((*(*ip).indexinfo).opfamily, (*(*ip).indexinfo).nkeycolumns.max(0) as usize);
     for k in 0..count {
-        (*irc).opfamilies = pg::lappend_oid((*irc).opfamilies, *(*(*ip).indexinfo).opfamily.add(k as usize));
+        (*irc).opfamilies = pg::lappend_oid((*irc).opfamilies, fams[k as usize]);
         cols = pg::lappend_int(cols, k);
     }
     let simple = pg::make_restrictinfo(root.cast(), irc.cast(), true, false, false, false, 0, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
@@ -366,9 +371,9 @@ f2r_try!(f2r_cost_inputs(root: *mut HostPlannerInfo, path: *mut sift_abi::PgNode
         for ri in PgListRef::<RestrictInfo>::from_raw((*rel).baserestrictinfo.cast()).iter().flatten() {
             pg::pull_varattnos((*ri.as_ptr()).clause.cast(), (*rel).relid, &raw mut used);
         }
-        for k in 0..(*index).ncolumns {
-            let att = *(*index).indexkeys.add(k as usize);
-            if att != 0 && cost_clauses_on!(ip, k).is_null() && pg::bms_is_member(c_int::from(att) - FirstLowInvalidHeapAttributeNumber, used) {
+        let keys = &*ptr::slice_from_raw_parts((*index).indexkeys, (*index).ncolumns.max(0) as usize);
+        for (k, &att) in keys.iter().enumerate() {
+            if att != 0 && cost_clauses_on!(ip, k as c_int).is_null() && pg::bms_is_member(c_int::from(att) - FirstLowInvalidHeapAttributeNumber, used) {
                 nr += 1;
             }
         }
@@ -407,7 +412,7 @@ f2r_try!(f2r_correlation(root: *mut HostPlannerInfo, path: *mut sift_abi::PgNode
     let rp = root.cast::<PlannerInfo>();
     let rti = (*(*index).rel).relid;
     let rte = if !(*rp).simple_rte_array.is_null() {
-        *(*rp).simple_rte_array.add(rti as usize)
+        (&*ptr::slice_from_raw_parts((*rp).simple_rte_array, (*rp).simple_rel_array_size.max(0) as usize))[rti as usize]
     } else {
         PgListRef::<RangeTblEntry>::from_raw((*(*rp).parse).rtable.cast()).get((rti - 1) as usize).map_or(ptr::null_mut(), PgRef::as_ptr)
     };
@@ -436,14 +441,15 @@ f2r_try!(f2r_column_clauses(root: *mut HostPlannerInfo, path: *mut sift_abi::PgN
     if n > 0 {
         let index = (*ip).indexinfo;
         let arr = pg::palloc(n * size_of::<*mut RestrictInfo>()).cast::<*mut RestrictInfo>();
+        let out_arr = &mut *ptr::slice_from_raw_parts_mut(arr, n);
         for (k, ri) in list.iter().flatten().enumerate() {
-            *arr.add(k) = ri.as_ptr();
+            out_arr[k] = ri.as_ptr();
         }
         let tle = PgListRef::<TargetEntry>::from_raw((*index).indextlist.cast()).get(col as usize).map_or(ptr::null_mut(), PgRef::as_ptr);
         (*out).clauses = arr;
         (*out).count = n as i32;
         (*out).expr_type = pg::exprType((*tle).expr.cast());
-        (*out).family = *(*index).opfamily.add(col as usize);
+        (*out).family = (&*ptr::slice_from_raw_parts((*index).opfamily, (*index).nkeycolumns.max(0) as usize))[col as usize];
         (*out).selectivity = pg::clauselist_selectivity(root.cast(), clauses, (*(*index).rel).relid as c_int, JoinType::JOIN_INNER, ptr::null_mut());
     }
 });
@@ -472,18 +478,12 @@ f2r_try!(f2r_filter_clause(root: *mut HostPlannerInfo, ri: *mut RestrictInfo, fa
 });
 
 f2r_try!(f2r_in_lists_cost(path: *mut sift_abi::PgNode, items: *const *mut core::ffi::c_void, count: i32, out: *mut f64) => {
-    let mut l: *mut List = ptr::null_mut();
-    for j in 0..count {
-        l = pg::lappend(l, (*items.add(j as usize)).cast());
-    }
+    let l = ptr_list(if items.is_null() || count <= 0 { &[] } else { &*ptr::slice_from_raw_parts(items, count as usize) });
     *out = agg!(sift_agg_in_lists_cost)(PgRef::from_raw((*path.cast::<IndexPath>()).indexinfo.cast()), PgListRef::from_raw(l.cast()));
 });
 
 f2r_try!(f2r_num_groups(root: *mut HostPlannerInfo, path: *mut sift_abi::PgNode, items: *const *mut core::ffi::c_void, count: i32, out: *mut f64) => {
-    let mut l: *mut List = ptr::null_mut();
-    for j in 0..count {
-        l = pg::lappend(l, (*items.add(j as usize)).cast());
-    }
+    let l = ptr_list(if items.is_null() || count <= 0 { &[] } else { &*ptr::slice_from_raw_parts(items, count as usize) });
     let tuples = (*(*(*path.cast::<IndexPath>()).indexinfo).rel).tuples.max(1.0);
     *out = pg::estimate_num_groups(root.cast(), l, tuples, ptr::null_mut(), ptr::null_mut());
 });
@@ -502,7 +502,7 @@ f2r_try!(f2r_card_range(path: *mut sift_abi::PgNode, irel: *mut HostRel, out: *m
                 ensure_fn(vw, col);
             }
             if !s.cols.is_null() {
-                let cs = &*s.cols.add(col as usize);
+                let cs = &(&*ptr::slice_from_raw_parts(s.cols, s.ncols as usize))[col as usize];
                 if (cs.flags & 1) != 0 {
                     ((*out).has_range, (*out).min_value, (*out).max_value) = (true, cs.min_i64, cs.max_i64);
                 }
@@ -521,9 +521,13 @@ f2r_try!(f2r_array_values(constant: *mut sift_abi::PgNode, values: *mut i64, cap
         pg::get_typlenbyvalalign(et, &raw mut el, &raw mut eb, &raw mut ea);
         pg::deconstruct_array(at, et, c_int::from(el), eb, ea, &raw mut elems, &raw mut nulls, &raw mut ne);
         if ne <= capacity {
-            for i in 0..ne {
-                if !*nulls.add(i as usize) {
-                    *values.add((*out).count as usize) = ord_value!(et, *elems.add(i as usize));
+            let ne = ne.max(0) as usize;
+            let ns = if ne > 0 { &*ptr::slice_from_raw_parts(nulls, ne) } else { &[] };
+            let es = if ne > 0 { &*ptr::slice_from_raw_parts(elems, ne) } else { &[] };
+            let vs = if ne > 0 { &mut *ptr::slice_from_raw_parts_mut(values, capacity.max(0) as usize) } else { &mut [] };
+            for (&is_null, &elem) in ns.iter().zip(es) {
+                if !is_null {
+                    vs[(*out).count as usize] = ord_value!(et, elem);
                     (*out).count += 1;
                 }
             }
@@ -579,7 +583,9 @@ f2r_try!(f2r_column_name(rel: *mut HostRel, col: i32, buf: *mut c_char, capacity
     } else {
         (*pg::TupleDescAttr((*rel.cast::<pg::RelationData>()).rd_att, (d.attno - 1) as usize)).attname.data.as_ptr()
     };
-    copy_cstr_into!(name, buf, capacity);
+    if !buf.is_null() && capacity > 0 {
+        copy_cstr_bytes(sift_pg_base::cstr::cstr_bytes(name), &mut *ptr::slice_from_raw_parts_mut(buf.cast::<u8>(), capacity));
+    }
 });
 
 f2r_try!(f2r_emit_choice(rsi: *mut ReturnSetInfo, qname: *const c_char, choice: *const c_char, value: *const c_char, cost: *const c_char, why: *const c_char, off: *const c_char) => {
@@ -638,10 +644,12 @@ f2r_try!(f2r_parents(rel: *mut HostRel, idx: *mut HostRel, tables: *mut u32, ind
     let sp = agg!(sift_conn_specs)(idx.as_ref());
     let mut rf = [CSiftConnParent { table: 0, index: 0, spec: ptr::null() }; 32];
     let n = sift_conn_parents(rel, idx, sp.cast(), rf.as_mut_ptr());
-    for i in 0..(n.max(0) as usize) {
-        *tables.add(i) = rf[i].table;
-        *indexes.add(i) = rf[i].index;
-        *atts.add(i) = pg::get_attnum(rf[i].table, (*rf[i].spec).parent_key);
+    let len = n.max(0) as usize;
+    if len > 0 {
+        let (ts, idxs, atts_s) = (&mut *ptr::slice_from_raw_parts_mut(tables, len), &mut *ptr::slice_from_raw_parts_mut(indexes, len), &mut *ptr::slice_from_raw_parts_mut(atts, len));
+        for i in 0..len {
+            (ts[i], idxs[i], atts_s[i]) = (rf[i].table, rf[i].index, pg::get_attnum(rf[i].table, (*rf[i].spec).parent_key));
+        }
     }
     if !sp.is_null() {
         agg!(sift_conn_specs_free)(sp);
@@ -721,14 +729,17 @@ f2r_try!(f2r_native_order(rel: *mut HostRel, cols: *mut NativeOrderCol, out: *mu
             if f.nkey() == nk as usize {
                 let sc = r.schema.cast::<CSiftColSchema>();
                 let kcols = f.key_cols();
-                let indkeys = (&raw const (*(*r_pg).rd_index).indkey.values).cast::<i16>();
-                for k in 0..(nk as usize) {
+                let nk_u = nk.max(0) as usize;
+                let indkeys = &*ptr::slice_from_raw_parts((&raw const (*(*r_pg).rd_index).indkey.values).cast::<i16>(), nk_u);
+                let indopts = &*ptr::slice_from_raw_parts((*r_pg).rd_indoption, nk_u);
+                let cols_s = if nk_u > 0 { &mut *ptr::slice_from_raw_parts_mut(cols, nk_u) } else { &mut [] };
+                for k in 0..nk_u {
                     let kc = usize::from(kcols[k]);
                     let d = &(*sc).cols()[kc];
-                    *cols.add(k) = NativeOrderCol {
+                    cols_s[k] = NativeOrderCol {
                         attno: d.attno,
-                        indkey: *indkeys.add(k),
-                        indoption: *(*r_pg).rd_indoption.add(k),
+                        indkey: indkeys[k],
+                        indoption: indopts[k],
                         flags: d.flags,
                         cell_kind: f.kinds()[kc],
                         col_type: d.r#type,
@@ -746,8 +757,8 @@ f2r_try!(f2r_native_order(rel: *mut HostRel, cols: *mut NativeOrderCol, out: *mu
 
 f2r_try!(f2r_visit_stored(rel: *mut HostRel, s: *const CSiftColSample, visit: SampleVisitFn, arg: *mut core::ffi::c_void) => {
     let slot = pg::MakeSingleTupleTableSlot((*rel.cast::<pg::RelationData>()).rd_att, &raw const pg::TTSOpsHeapTuple);
-    for i in 0..((*s).nrows as usize) {
-        let row = &*(*s).rows.add(i);
+    let rows = if (*s).nrows > 0 { &*ptr::slice_from_raw_parts((*s).rows, (*s).nrows as usize) } else { &[] };
+    for row in rows {
         pg::ExecStoreHeapTuple(row.tuple.cast(), slot, false);
         visit(slot.cast(), row.range, arg.cast());
     }
@@ -800,7 +811,8 @@ unsafe extern "C" fn ord_copy_cb(slot: *mut core::ffi::c_void, range: c_int, arg
             (*copy).bytes += bytes;
             let idx = (*(*copy).sample).nrows as usize;
             (*(*copy).sample).nrows += 1;
-            *(*copy).rows.add(idx) = CSiftColSampleRow { tuple: pg::heap_copytuple(tuple).cast(), range };
+            let rows = &mut *ptr::slice_from_raw_parts_mut((*copy).rows, (*(*copy).sample).capacity as usize);
+            rows[idx] = CSiftColSampleRow { tuple: pg::heap_copytuple(tuple).cast(), range };
         }
         if free_tuple {
             pg::heap_freetuple(tuple);
@@ -848,23 +860,23 @@ f2r_try!(f2r_auto_paths(rel: *mut HostRel, idx: *mut HostRel, sample: *const CSi
 
 f2r_try!(f2r_candidates(rel: *mut HostRel, idx: *mut HostRel, candidates: *mut CAutoCandInfo, capacity: i32, out: *mut i32) => {
     let idx_pg: Relation = idx.cast();
-    let natts = c_int::from((*(*idx_pg).rd_index).indnkeyatts);
-    let indkeys = (&raw const (*(*idx_pg).rd_index).indkey.values).cast::<i16>();
+    let natts_u = c_int::from((*(*idx_pg).rd_index).indnkeyatts).max(0) as usize;
+    let indkeys = if natts_u > 0 { &*ptr::slice_from_raw_parts((&raw const (*(*idx_pg).rd_index).indkey.values).cast::<i16>(), natts_u) } else { &[] };
+    let cands = if capacity > 0 { &mut *ptr::slice_from_raw_parts_mut(candidates, capacity as usize) } else { &mut [] };
     let mut n = 0;
-    for i in 0..natts {
+    for (i, &h) in indkeys.iter().enumerate() {
         if n >= capacity {
             break;
         }
-        let a = &*pg::TupleDescAttr((*idx_pg).rd_att, i as usize);
-        let h = *indkeys.add(i as usize);
+        let a = &*pg::TupleDescAttr((*idx_pg).rd_att, i);
         if h != 0 && ord_key_type!(a.atttypid) && !sift_pg_base::cstr::cstr_bytes(a.attname.data.as_ptr()).contains(&b',') {
-            let cand = &mut *candidates.add(n as usize);
+            let cand = &mut cands[n as usize];
             n += 1;
             cand.hatt = h;
             cand.is_time = matches!(a.atttypid, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID);
             cand.is_fk = sift_attr_is_fk(rel, h);
             cand.is_unique = sift_attr_is_unique(rel, h);
-            copy_cstr_into!(a.attname.data.as_ptr(), cand.name.as_mut_ptr(), cand.name.len());
+            copy_cstr_bytes(sift_pg_base::cstr::cstr_bytes(a.attname.data.as_ptr()), &mut cand.name);
         }
     }
     *out = n;
@@ -872,18 +884,23 @@ f2r_try!(f2r_candidates(rel: *mut HostRel, idx: *mut HostRel, candidates: *mut C
 
 f2r_try!(f2r_sample_values(rel: *mut HostRel, s: *const CSiftColSample, hatts: *const i16, nc: i32, rows: u32, vals: *mut i64, nulls: *mut bool) => {
     let desc = (*rel.cast::<pg::RelationData>()).rd_att;
+    let nc_u = nc.max(0) as usize;
+    let total = rows as usize * nc_u;
+    if total == 0 { return; }
+    let srows = &*ptr::slice_from_raw_parts((*s).rows, (*s).nrows as usize);
+    let hatts_s = &*ptr::slice_from_raw_parts(hatts, nc_u);
+    let nulls_s = &mut *ptr::slice_from_raw_parts_mut(nulls, total);
+    let vals_s = &mut *ptr::slice_from_raw_parts_mut(vals, total);
     for r in 0..rows {
-        let row_idx = ((u64::from(r) * (*s).nrows as u64) / u64::from(rows)) as usize;
-        let tup = (*(*s).rows.add(row_idx)).tuple.cast();
-        for i in 0..nc {
+        let tup = srows[((u64::from(r) * (*s).nrows as u64) / u64::from(rows)) as usize].tuple.cast();
+        for (i, &hatt) in hatts_s.iter().enumerate() {
             let mut isnull = false;
-            let hatt = *hatts.add(i as usize);
             let d = pg::heap_getattr(tup, c_int::from(hatt), desc, &mut isnull);
             let t = (*pg::TupleDescAttr(desc, (hatt - 1) as usize)).atttypid;
-            let idx = r as usize * nc as usize + i as usize;
-            *nulls.add(idx) = isnull;
+            let idx = r as usize * nc_u + i;
+            nulls_s[idx] = isnull;
             if !isnull {
-                *vals.add(idx) = ord_value!(t, d);
+                vals_s[idx] = ord_value!(t, d);
             }
         }
     }

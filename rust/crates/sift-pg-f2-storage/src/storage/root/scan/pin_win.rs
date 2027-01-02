@@ -295,52 +295,50 @@ pub unsafe extern "C" fn sift_pin_win_take(
             return false;
         }
         wr.refused += 1;
-        {
-            pg_rs_call_out(rel, false, |out, eb| {
-                run_ffi(eb, || {
-                    let mut ok = false;
-                    let mut preds = ptr::null();
-                    let mut npreds: c_int = 0;
-                    let mut tids_unneeded = false;
-                    sift_pg_base::host_result!(sift_f2s3_pin_win_take_check_try(
-                        s.cast(),
-                        pin,
-                        pp.cast(),
-                        g,
-                        decided,
-                        px.cast(),
-                        wr.part_ok,
-                        wr.part_arg,
-                        &mut ok,
-                        &mut preds,
-                        &mut npreds,
-                        &mut tids_unneeded
-                    ))?;
-                    if !ok {
-                        return Ok(());
-                    }
-                    let Some(part) = pp.as_ref() else {
-                        return Ok(());
-                    };
-                    let dec_sl = (!decided.is_null() && npreds > 0).then(|| opt_slice(decided, npreds as usize));
-                    if !list_granule(
-                        wr,
-                        &*rel,
-                        &*schema,
-                        &mut *pin,
-                        GranulePredicates { part, preds, count: npreds, tids_unneeded, host: ptr::null() },
-                        g,
-                        dec_sl,
-                    )? {
-                        return Ok(());
-                    }
-                    wr.scan = s.cast();
-                    wr.refused -= 1;
-                    *out = true;
-                    Ok(())
-                })
+        pg_rs_call_out(rel, false, |out, eb| {
+            run_ffi(eb, || {
+                let mut ok = false;
+                let mut preds = ptr::null();
+                let mut npreds: c_int = 0;
+                let mut tids_unneeded = false;
+                sift_pg_base::host_result!(sift_f2s3_pin_win_take_check_try(
+                    s.cast(),
+                    pin,
+                    pp.cast(),
+                    g,
+                    decided,
+                    px.cast(),
+                    wr.part_ok,
+                    wr.part_arg,
+                    &mut ok,
+                    &mut preds,
+                    &mut npreds,
+                    &mut tids_unneeded
+                ))?;
+                if !ok {
+                    return Ok(());
+                }
+                let Some(part) = pp.as_ref() else {
+                    return Ok(());
+                };
+                let dec_sl = (!decided.is_null() && npreds > 0).then(|| opt_slice(decided, npreds as usize));
+                if !list_granule(
+                    wr,
+                    &*rel,
+                    &*schema,
+                    &mut *pin,
+                    GranulePredicates { part, preds, count: npreds, tids_unneeded, host: ptr::null() },
+                    g,
+                    dec_sl,
+                )? {
+                    return Ok(());
+                }
+                wr.scan = s.cast();
+                wr.refused -= 1;
+                *out = true;
+                Ok(())
             })
-        }
+        })
     }
 }
 pub unsafe extern "C" fn sift_pin_win_table_preds(

@@ -188,17 +188,18 @@ fn slab_view_impl<'a>(
                 (*view).set_raw_partlists(plp.cast());
                 (*view).slabs_in_memory = true;
             }
-            let list = &mut *(*view).raw_partlists().add(i);
+            let list = &mut (&mut *ptr::slice_from_raw_parts_mut((*view).raw_partlists(), npart))[i];
             let old_n = usize::try_from(list.nparts).unwrap_or(0);
             let pp = alloc_typed_in::<CSiftPartDesc>(mcxt.as_ptr(), old_n + 1, false)?;
             let parts = pp.cast::<CSiftPartDesc>();
+            let parts_s = &mut *ptr::slice_from_raw_parts_mut(parts, old_n + 1);
             let mut at = 0;
             let _ = sr.visit_parts(rel, i, |part| {
-                parts.add(at).write(*part);
+                parts_s[at] = *part;
                 at += 1;
                 core::ops::ControlFlow::Continue::<()>(())
             })?;
-            *parts.add(old_n) = d;
+            parts_s[old_n] = d;
             list.parts = parts;
             list.nparts += 1;
         }

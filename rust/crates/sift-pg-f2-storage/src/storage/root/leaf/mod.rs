@@ -117,11 +117,10 @@ sift_pg_base::pg_plain_fns! {
     pub(super) f2r_close_hear(rel: *mut HostRel) -> () => sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::NO_LOCK);
     pub(super) f2r_close_heap(rel: *mut HostRel) -> () => sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
     pub(super) f2r_rel_locator(rel: *mut HostRel, out: *mut RootRelLocator) -> () => {
-        let l = sift_pg_base::sys::pg_layout();
-        let b = rel.cast::<u8>();
-        (*out).spc_oid = b.byte_add(l.relation_spc).cast::<u32>().read_unaligned();
-        (*out).db_oid = b.byte_add(l.relation_db).cast::<u32>().read_unaligned();
-        (*out).rel_number = b.byte_add(l.relation_number).cast::<u32>().read_unaligned();
+        let loc = sift_pg_base::pg::RelFields::locator(&*rel);
+        (*out).spc_oid = loc.spc_oid;
+        (*out).db_oid = loc.db_oid;
+        (*out).rel_number = loc.rel_number;
         (*out).temporary = sift_pg_base::sys::pg_pg_class_persistence(sift_pg_base::sys::pg_relation_class(rel.cast())) == b't';
     };
 }

@@ -2,9 +2,9 @@ use super::loc::slab_may_hold;
 use super::locate::*;
 use super::slab_view::sift_f2_slab_locate_tid;
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{corrupt_data_err, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::common::{corrupt_data_err, pg_mcxt_delete};
 use crate::f2::storage::part::base::api::sift_part_section;
-use crate::f2::storage::root::cache::{CSiftPlanSnapshot, sift_f2_manifest_meta, sift_plan_cache_get};
+use crate::f2::storage::root::cache::{CSiftPlanSnapshot, sift_plan_cache_get};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::f2::storage::root::tail::prims::{
     SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try,
@@ -488,7 +488,6 @@ pub(super) fn sift_f2s3_loc_indexed_probe_rs(
                 }
             }
         }
-        let _ = (sift_f2_manifest_meta, pg_mcxt_reset);
         Ok(found)
     }
 }

@@ -103,7 +103,6 @@ fn col_clustering_inner(
                 scored
             ))?;
         }
-        let _ = core::mem::size_of::<CClusterZone>();
         Ok(())
     }
 }

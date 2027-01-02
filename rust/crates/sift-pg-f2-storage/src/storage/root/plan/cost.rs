@@ -63,16 +63,6 @@ pub(super) struct CScatteredInArg {
 }
 sift_pg_base::from_zeros!(CScatteredInArg);
 use super::prims::{cost_count_parts, cost_native_order_cols, cost_visit, f2r_pages_fetched};
-#[inline]
-fn cost_clamp(v: f64, lo: f64, hi: f64) -> f64 {
-    if v < lo {
-        lo
-    } else if v > hi {
-        hi
-    } else {
-        v
-    }
-}
 fn cost_part_count(rel: &HostRel, loc: CRelFileLocator, version: u64) -> Result<CostPartStats, sift_host::SiftError> {
     unsafe {
         if let Some(s) = COST_PART_CACHE.with(|c| c.borrow().get(loc.spc_oid, loc.db_oid, loc.rel_number, version)) {
@@ -183,7 +173,7 @@ pub extern "C" fn sift_f2_amcostestimate(
         if loop_count > 1.0 {
             let pages = (out.bytes_read / 8192.0).max(1.0);
             let fetched = f2r_pages_fetched(root, path.cast(), pages * loop_count, inp.index_pages.max(1.0));
-            cp.io_reuse = cost_clamp(fetched / (pages * loop_count), 0.02, 1.0);
+            cp.io_reuse = (fetched / (pages * loop_count)).clamp(0.02, 1.0);
             out = compute_am_cost(&cp);
         }
         *index_startup_cost = out.startup;
@@ -196,7 +186,7 @@ pub extern "C" fn sift_f2_amcostestimate(
             let plan = point_cost_plan(rows, inp.sel, inp.lookups, share, *index_pages);
             let io_reuse = if loop_count > 1.0 {
                 let fetched = f2r_pages_fetched(root, path.cast(), plan.read * loop_count, inp.index_pages.max(1.0));
-                cost_clamp(fetched / (plan.read * loop_count), 0.02, 1.0)
+                (fetched / (plan.read * loop_count)).clamp(0.02, 1.0)
             } else {
                 1.0
             };

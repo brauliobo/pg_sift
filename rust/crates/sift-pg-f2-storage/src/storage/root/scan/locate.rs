@@ -20,7 +20,6 @@ use std::collections::HashMap;
 use std::rc::Rc;
 pub(super) const GRAN_INDEX_MIN_GRANULES: u32 = 16;
 pub(super) const GRAN_DIR_CANDIDATES: usize = 4;
-const TID_INDEX_MAX: usize = 64;
 pub(super) use crate::abi::consts::SEC_TID_HASH;
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
 struct LocateLocKey(u32, u32, u32);
@@ -350,7 +349,6 @@ pub(super) fn acquire_tid_index<'a>(
             (*p).visits -= 1;
             return Err(err_from_buf(st, &eb));
         }
-        let _ = TID_INDEX_MAX;
         Ok(TidVisit::Cached(
             sift_pg_base::pg::borrow::PgRef::from_raw(p)
                 .ok_or_else(|| sift_host::SiftError::invariant("missing visit"))?,

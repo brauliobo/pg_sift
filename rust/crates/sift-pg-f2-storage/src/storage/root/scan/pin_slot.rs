@@ -187,11 +187,13 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
         let mut npreds: c_int = 0;
         let (mut cf_base, mut cf_stride) = (ptr::null(), 0usize);
         sift_f2s3_pin_slot_part_preds(s.part.cast(), &mut npreds, &mut cf_base, &mut cf_stride);
+        let decided =
+            (!s.decided.is_null() && npreds > 0).then(|| &*ptr::slice_from_raw_parts(s.decided, npreds as usize));
         for k in 0..usize::try_from(npreds).unwrap_or(0) {
             if count == 0 {
                 break;
             }
-            if !s.decided.is_null() && *s.decided.add(k) {
+            if decided.is_some_and(|d| d[k]) {
                 continue;
             }
             let mut mask = [0u64; SIFT_PIN_ACTIVE_WORDS];

@@ -64,10 +64,12 @@ pub(in crate::storage::root) fn sift_f2s3_ord_withhold_rs(
             let n = bc.count as usize;
             let list_ptr: *mut *mut c_void = bc.indexes.cast();
             let mut res = Ok(());
-            for i in 0..n {
-                if let Err(e) = host_result!(leaf::f2r_withhold_order((*list_ptr.add(i)).cast())) {
-                    res = Err(e);
-                    break;
+            if !list_ptr.is_null() && n > 0 {
+                for &ii in &*ptr::slice_from_raw_parts(list_ptr, n) {
+                    if let Err(e) = host_result!(leaf::f2r_withhold_order(ii.cast())) {
+                        res = Err(e);
+                        break;
+                    }
                 }
             }
             if !list_ptr.is_null() {
@@ -94,8 +96,8 @@ pub(in crate::storage::root) fn sift_f2s3_ord_pathlist_rs(
             let nrinfos = c.nrestrictions as usize;
             let mut added: Vec<*mut c_void> = Vec::new();
             let res: Result<(), SiftError> = (|| {
-                for pi in 0..npaths {
-                    let p = *paths.add(pi);
+                let ps = if !paths.is_null() && npaths > 0 { &*ptr::slice_from_raw_parts(paths, npaths) } else { &[] };
+                for &p in ps {
                     let mut picked: *mut c_void = ptr::null_mut();
                     let mut picked_n: i32 = 0;
                     for &ri in sift_pg_base::guard::opt_slice(rinfos, nrinfos) {

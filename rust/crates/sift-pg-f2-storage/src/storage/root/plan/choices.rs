@@ -294,7 +294,7 @@ pub fn sift_f2s3_index_choices_rs(
                     label_buf.as_mut_ptr().cast(),
                     label_buf.len()
                 ))?;
-                let lbl = CStr::from_ptr(label_buf.as_ptr().cast()).to_string_lossy().into_owned();
+                let lbl = CStr::from_bytes_until_nul(&label_buf).unwrap_or(c"").to_string_lossy().into_owned();
                 let mut encs = [0u16; 4];
                 let mut cnts = [0u64; 4];
                 let shown = sift_f2rs_top_k_encodings(&ct.enc, &mut encs, &mut cnts) as usize;
