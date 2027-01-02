@@ -59,13 +59,13 @@ impl ZoneCache {
             Ok(self.at(i, g))
         }
     }
-    unsafe fn at(&self, i: usize, g: u32) -> Option<SiftZone> {
+    fn at(&self, i: usize, g: u32) -> Option<SiftZone> {
         if self.zones[i].is_null() {
             return None;
         }
         Some(unsafe { *self.zones[i].add(g as usize) }).filter(is_integer)
     }
-    pub(crate) unsafe fn granules_overlap(&mut self, o: &GranuleOffer<'_>, phys: c_int) -> Result<bool, SiftError> {
+    pub(crate) fn granules_overlap(&mut self, o: &GranuleOffer<'_>, phys: c_int) -> Result<bool, SiftError> {
         if o.record().part.is_null() {
             return Ok(false);
         }

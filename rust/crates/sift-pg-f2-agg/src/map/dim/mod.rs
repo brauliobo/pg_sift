@@ -52,7 +52,7 @@ fn ldim_lookup_impl(dim: StarDimView<'_>, key: i64) -> u32 {
 pub(crate) fn dim_has(dim: StarDimView<'_>, key: i64) -> bool {
     ldim_lookup_impl(dim, key) != 0
 }
-pub(crate) unsafe fn sift_agg_map_bind_notnull(
+pub(crate) fn sift_agg_map_bind_notnull(
     mr: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -120,7 +120,7 @@ pub(crate) unsafe fn exact_keys<'a>(pipe: &'a CSiftAggPipe, dc: &CMapDimCtx) -> 
         (!keys.is_empty()).then_some(keys)
     }
 }
-pub(crate) unsafe fn sift_agg_map_apply_exact_spans(
+pub(crate) fn sift_agg_map_apply_exact_spans(
     spec: &mut SiftPreaggReadSpec,
     d: c_int,
     keys: &[i64],
@@ -168,7 +168,7 @@ pub(crate) fn map_add_req_leaf_rs(dc: &mut CMapDimCtx, raw_leaf: c_int, is_str: 
     }
     idx
 }
-pub(crate) unsafe fn map_select_in_pred_rs(mr: &mut CMapPreagg<'_>, cols: &[CColDef]) -> c_int {
+pub(crate) fn map_select_in_pred_rs(mr: &mut CMapPreagg<'_>, cols: &[CColDef]) -> c_int {
     unsafe {
         let preds = mr.run.preds();
         let npred = preds.len();
@@ -214,7 +214,7 @@ pub(crate) unsafe fn map_select_in_pred_rs(mr: &mut CMapPreagg<'_>, cols: &[CCol
         best.pred_idx
     }
 }
-pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
+pub(crate) fn sift_agg_map_dim_bind_cube(
     mr: &CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -257,7 +257,7 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
         true
     }
 }
-pub(crate) unsafe fn map_dim_gran_ok_rs(
+pub(crate) fn map_dim_gran_ok_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     pruned: &mut bool,
@@ -320,10 +320,7 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
     }
 }
 /// The first day of the cell's month, or `None` in the inner value when the month is NULL. `None` when its unit has none.
-pub(crate) unsafe fn sift_agg_map_month_start_of_cell(
-    mr: &CMapPreagg<'_>,
-    cell: StoredCell<'_>,
-) -> Option<Option<i32>> {
+pub(crate) fn sift_agg_map_month_start_of_cell(mr: &CMapPreagg<'_>, cell: StoredCell<'_>) -> Option<Option<i32>> {
     if mr.has_const_month {
         return Some(Some(mr.const_month as i32));
     }
@@ -357,7 +354,7 @@ pub(crate) unsafe fn month_shift(m: &CMapPreagg<'_>, row: u32) -> Option<CPgInte
         sift_agg_rdim_shift_interval(dim, m.dim_ctx.month_iv_pay, row, &mut iv).then_some(iv)
     }
 }
-pub(crate) unsafe fn map_dim_verify_shift_rs(
+pub(crate) fn map_dim_verify_shift_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cells: PreaggCells<'_>,

@@ -51,39 +51,33 @@ pub(super) fn add_attr_slot_ex(mr: &mut CMapPreagg<'_>, slot: c_int, typid: u32,
     u.out().start(slot, u.out().vtype(slot), 0).is_ok()
 }
 /// Where a read column of an expression comes from: its source, its place there, and its type.
-unsafe fn bind_rcol(mr: &mut CMapPreagg<'_>, rc: &CSiftAggCol, attr_slot: c_int) -> Option<(u8, c_int, CMapAggPgIn)> {
-    unsafe {
-        let (ldim, kdim) = (mr.dim_ctx.ldim, mr.dim_ctx.kdim);
-        let of_dim = |dim: c_int| dim >= 0 && rc.derive == 0 && rc.src == SAGG_SRC_DIM && rc.dim == dim;
-        let (kind, pay) = if of_dim(ldim) || of_dim(kdim) {
-            let npay = mr.run.ext().dim[rc.dim as usize].npay;
-            if rc.slot < 0 || rc.slot >= npay.min(SIFT_STAR_MAX_PAY as c_int) {
-                return None;
-            }
-            let bit = 1u32 << (rc.slot as u32);
-            if of_dim(ldim) {
-                mr.dim_ctx.ldim_pay_used |= bit;
-                (MJ_SRC_LDIM, rc.slot)
-            } else {
-                mr.dim_ctx.kdim_pay_used |= bit;
-                (MJ_SRC_KDIM, rc.slot)
-            }
-        } else if rc.derive == 0
-            && rc.src == SAGG_SRC_ELEM
-            && rc.slot == 0
-            && sift_pg_map_base_type(rc.typid) == TEXTOID
-        {
-            (MJ_SRC_ELEM0, 0)
-        } else if sift_pg_map_cells_attr_input_ok(rc) && add_attr_slot_ex(mr, attr_slot, rc.typid, false) {
-            (MJ_SRC_ATTR, attr_slot)
-        } else {
+fn bind_rcol(mr: &mut CMapPreagg<'_>, rc: &CSiftAggCol, attr_slot: c_int) -> Option<(u8, c_int, CMapAggPgIn)> {
+    let (ldim, kdim) = (mr.dim_ctx.ldim, mr.dim_ctx.kdim);
+    let of_dim = |dim: c_int| dim >= 0 && rc.derive == 0 && rc.src == SAGG_SRC_DIM && rc.dim == dim;
+    let (kind, pay) = if of_dim(ldim) || of_dim(kdim) {
+        let npay = mr.run.ext().dim[rc.dim as usize].npay;
+        if rc.slot < 0 || rc.slot >= npay.min(SIFT_STAR_MAX_PAY as c_int) {
             return None;
-        };
-        Some((kind, pay, CMapAggPgIn { typid: rc.typid, scale: rc.scale }))
-    }
+        }
+        let bit = 1u32 << (rc.slot as u32);
+        if of_dim(ldim) {
+            mr.dim_ctx.ldim_pay_used |= bit;
+            (MJ_SRC_LDIM, rc.slot)
+        } else {
+            mr.dim_ctx.kdim_pay_used |= bit;
+            (MJ_SRC_KDIM, rc.slot)
+        }
+    } else if rc.derive == 0 && rc.src == SAGG_SRC_ELEM && rc.slot == 0 && sift_pg_map_base_type(rc.typid) == TEXTOID {
+        (MJ_SRC_ELEM0, 0)
+    } else if sift_pg_map_cells_attr_input_ok(rc) && add_attr_slot_ex(mr, attr_slot, rc.typid, false) {
+        (MJ_SRC_ATTR, attr_slot)
+    } else {
+        return None;
+    };
+    Some((kind, pay, CMapAggPgIn { typid: rc.typid, scale: rc.scale }))
 }
 /// Opens an expression over read columns, or answers `None` when a column of it has no source.
-pub(crate) unsafe fn open_rcol_expr(
+pub(crate) fn open_rcol_expr(
     mr: &mut CMapPreagg<'_>,
     e: *mut core::ffi::c_void,
     vars: *mut sift_abi::PgList,
@@ -112,7 +106,7 @@ pub(crate) unsafe fn open_rcol_expr(
         Ok((!opened.pg.is_null()).then_some(opened))
     }
 }
-pub(super) unsafe fn init_jexpr(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::SiftError> {
+pub(super) fn init_jexpr(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let u = mr.run;
         let spec = mr.run.spec();

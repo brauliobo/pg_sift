@@ -16,11 +16,7 @@ use core::ptr;
 use sift_abi::agg::SVEC_I64;
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_base::zero::FromZeros;
-pub(crate) unsafe fn prep_batch_rs(
-    mr: &mut CMapPreagg<'_>,
-    n: u32,
-    eval_derives: bool,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn prep_batch_rs(mr: &mut CMapPreagg<'_>, n: u32, eval_derives: bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let run = mr.run;
         let bs = run.out().batch();
@@ -98,7 +94,7 @@ pub(crate) unsafe fn prep_batch_rs(
         Ok(())
     }
 }
-pub(super) unsafe fn emit_group_rs(mr: &mut CMapPreagg<'_>, ndist: c_int, n: u32) -> Result<(), sift_host::SiftError> {
+pub(super) fn emit_group_rs(mr: &mut CMapPreagg<'_>, ndist: c_int, n: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let run = mr.run;
         let (p, bs) = (&*run.pipe(), run.out().batch());
@@ -120,7 +116,7 @@ pub(super) unsafe fn emit_group_rs(mr: &mut CMapPreagg<'_>, ndist: c_int, n: u32
     }
 }
 const CORRUPT_DIST_MSG: &str = "sift: a set of distinct values names more codes than its dictionary holds";
-pub(super) unsafe fn dist_values_buf_rs(
+pub(super) fn dist_values_buf_rs(
     rref: *const SiftPreaggDistRef,
     bytes: *const u8,
     dvals: *mut i64,
@@ -134,7 +130,7 @@ pub(super) unsafe fn dist_values_buf_rs(
         Ok(nv)
     }
 }
-pub(super) unsafe fn dist_read_one_rs(
+pub(super) fn dist_read_one_rs(
     gran: &CPreaggGran,
     rref: *const SiftPreaggDistRef,
     dvals: *mut i64,

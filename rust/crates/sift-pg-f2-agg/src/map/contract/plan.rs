@@ -40,10 +40,7 @@ use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 const SIFT_DATEBIN_HOUR: i64 = 3_600_000_000;
 const SIFT_DATEBIN_MINUTE: i64 = 60_000_000;
 #[inline]
-pub(crate) unsafe fn sift_pg_map_elem_filter_only(
-    spec: &CSiftAggSpec,
-    eev: *const sift_abi::handles::SiftAggElemEval,
-) -> u64 {
+pub(crate) fn sift_pg_map_elem_filter_only(spec: &CSiftAggSpec, eev: *const sift_abi::handles::SiftAggElemEval) -> u64 {
     unsafe {
         sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_filter_only(
             spec,
@@ -52,7 +49,7 @@ pub(crate) unsafe fn sift_pg_map_elem_filter_only(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_map_dist_notnull_elem(spec: &CSiftAggSpec, fclause: c_int) -> c_int {
+pub(crate) fn sift_pg_map_dist_notnull_elem(spec: &CSiftAggSpec, fclause: c_int) -> c_int {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_dist_notnull_elem(spec, fclause) }
 }
 #[inline]
@@ -110,7 +107,7 @@ pub(crate) fn map_cube_time_grain(cd: &CSiftPreaggCubeDesc, schema: &CSiftColSch
     }
     finest
 }
-pub(crate) unsafe fn map_preagg_spec_ok_rs(
+pub(crate) fn map_preagg_spec_ok_rs(
     spec: &CSiftAggSpec,
     eev: *const sift_abi::handles::SiftAggElemEval,
     dims_out: *mut u64,
@@ -132,7 +129,7 @@ pub(crate) unsafe fn map_preagg_spec_ok_rs(
         Ok(true)
     }
 }
-unsafe fn spec_col_leaf(spec: &CSiftAggSpec, schema: &CSiftColSchema, first: *const c_int, c: &CSiftAggCol) -> c_int {
+fn spec_col_leaf(spec: &CSiftAggSpec, schema: &CSiftColSchema, first: *const c_int, c: &CSiftAggCol) -> c_int {
     unsafe {
         if c.src == SAGG_SRC_ELEM {
             let el = &(*spec.ext).elem;
@@ -156,7 +153,7 @@ unsafe fn spec_col_leaf(spec: &CSiftAggSpec, schema: &CSiftColSchema, first: *co
         -1
     }
 }
-unsafe fn attno_leaf(schema: &CSiftColSchema, first: *const c_int, attno: c_int) -> c_int {
+fn attno_leaf(schema: &CSiftColSchema, first: *const c_int, attno: c_int) -> c_int {
     if map_vatt_is_json(attno) {
         return map_vatt_leaf(attno);
     }
@@ -168,7 +165,7 @@ unsafe fn attno_leaf(schema: &CSiftColSchema, first: *const c_int, attno: c_int)
     }
     -1
 }
-unsafe fn schema_zone_const_col_ok(sr: &CSiftColSchema, leaf: c_int) -> bool {
+fn schema_zone_const_col_ok(sr: &CSiftColSchema, leaf: c_int) -> bool {
     unsafe {
         let d = &sr.cols()[leaf as usize];
         d.parent < 0
@@ -199,7 +196,7 @@ fn cube_has_day_or_month_dim(
     }
     false
 }
-unsafe fn cube_req_leaf_ok(
+fn cube_req_leaf_ok(
     cd: &CSiftPreaggCubeDesc,
     schema: &CSiftColSchema,
     leaf: c_int,
@@ -228,7 +225,7 @@ unsafe fn cube_req_leaf_ok(
         false
     }
 }
-unsafe fn rcol_expr_req_dims_ok(
+fn rcol_expr_req_dims_ok(
     spec: &CSiftAggSpec,
     schema: &CSiftColSchema,
     first: *const c_int,
@@ -260,7 +257,7 @@ unsafe fn rcol_expr_req_dims_ok(
         Ok(true)
     }
 }
-pub(crate) unsafe fn map_cube_req_dims_ok_rs(
+pub(crate) fn map_cube_req_dims_ok_rs(
     spec: *const CSiftAggSpec,
     schema: &CSiftColSchema,
     first: *const c_int,
@@ -379,7 +376,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
         Ok(true)
     }
 }
-pub(crate) unsafe fn map_layout_req_dims_ok_rs(
+pub(crate) fn map_layout_req_dims_ok_rs(
     spec: *const CSiftAggSpec,
     base: *mut u8,
     schema: Option<&CSiftColSchema>,
@@ -403,7 +400,7 @@ pub(crate) unsafe fn map_layout_req_dims_ok_rs(
         Ok(false)
     }
 }
-unsafe fn leaf_cal_aligned(
+fn leaf_cal_aligned(
     schema: &CSiftColSchema,
     first: *const c_int,
     quals: *const sift_abi::PgList,
@@ -426,7 +423,7 @@ unsafe fn leaf_cal_aligned(
         Ok(sift_pg_map_quals_cal_aligned(quals, first, leaf)?)
     }
 }
-unsafe fn plan_cube_cal_aligned(
+fn plan_cube_cal_aligned(
     spec: &CSiftAggSpec,
     schema: &CSiftColSchema,
     first: *const c_int,
@@ -464,7 +461,7 @@ unsafe fn plan_cube_cal_aligned(
         Ok(true)
     }
 }
-unsafe fn plan_cube_covers_map_quals(
+fn plan_cube_covers_map_quals(
     spec: &CSiftAggSpec,
     base: *mut u8,
     schema: &CSiftColSchema,
@@ -513,7 +510,7 @@ pub(crate) struct PlanAstCtx<'a> {
     pub(super) first: *const c_int,
     pub(super) cube_stats: *const CMapPreaggCubeStats,
 }
-pub(super) unsafe fn plan_cube_ast_ok_rs(
+pub(super) fn plan_cube_ast_ok_rs(
     c: &PlanAstCtx<'_>,
     cd: &CSiftPreaggCubeDesc,
     is_map: bool,
@@ -693,7 +690,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
         );
     }
 }
-pub(crate) unsafe fn map_row_elems_for_cache_rs(
+pub(crate) fn map_row_elems_for_cache_rs(
     mr: &CMapPreagg<'_>,
     ce: *mut CMapStoredPartCache,
     cube: c_int,
@@ -729,6 +726,6 @@ pub(crate) unsafe fn map_row_elems_for_cache_rs(
         Ok(SIFT_PREAGG_RAW_ROW_ELEMS)
     }
 }
-pub(crate) unsafe fn map_row_elems_rs(mr: &CMapPreagg<'_>) -> Result<f64, sift_host::SiftError> {
-    unsafe { Ok(map_row_elems_for_cache_rs(mr, mr.cur_cache, mr.pb.cube)?) }
+pub(crate) fn map_row_elems_rs(mr: &CMapPreagg<'_>) -> Result<f64, sift_host::SiftError> {
+    map_row_elems_for_cache_rs(mr, mr.cur_cache, mr.pb.cube)
 }

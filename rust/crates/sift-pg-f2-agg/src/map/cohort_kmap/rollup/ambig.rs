@@ -58,7 +58,7 @@ pub(super) struct ResolveAmbiguousArgs<'a0, 'a1> {
     pub(super) zmask: *mut u64,
 }
 
-pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
+pub(super) fn resolve_ambiguous_null_sub_cells(
     ResolveAmbiguousArgs { ctx, o: offer, cd, gran, sub_dim, subtract, ambig, zmask }: ResolveAmbiguousArgs<'_, '_>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {

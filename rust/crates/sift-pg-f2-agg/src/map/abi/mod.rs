@@ -168,7 +168,7 @@ pub(crate) fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
     sift_pg_f2_scope::shared::make_str_view(p, len)
 }
 #[inline]
-pub(crate) unsafe fn budget_try_reserve(b: *mut CSiftAggBudget, comp: usize, bytes: u64) -> bool {
+pub(crate) fn budget_try_reserve(b: *mut CSiftAggBudget, comp: usize, bytes: u64) -> bool {
     if b.is_null() || bytes == 0 {
         return true;
     }
@@ -187,7 +187,7 @@ pub(crate) unsafe fn budget_try_reserve(b: *mut CSiftAggBudget, comp: usize, byt
     true
 }
 #[inline]
-pub(crate) unsafe fn budget_release(b: *mut CSiftAggBudget, comp: usize, bytes: u64) {
+pub(crate) fn budget_release(b: *mut CSiftAggBudget, comp: usize, bytes: u64) {
     if b.is_null() || bytes == 0 {
         return;
     }

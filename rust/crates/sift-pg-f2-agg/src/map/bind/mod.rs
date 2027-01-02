@@ -38,13 +38,7 @@ const MAP_SPEC_CACHE_SIZE: usize = 16;
 static SPEC_RING: Mutex<Option<MapSpecRingCache<[u8; BIND_LAYOUT_BYTES]>>> = Mutex::new(None);
 pub(crate) use sift_pg_f2_scope::scope::unnest::run::host::sift_agg_elem_eval_cols;
 #[inline]
-unsafe fn col_dim_rs(
-    m: &CMapPreagg<'_>,
-    o: &GranuleOffer<'_>,
-    cd: &CSiftPreaggCubeDesc,
-    pb: &CMapBind,
-    c: c_int,
-) -> c_int {
+fn col_dim_rs(m: &CMapPreagg<'_>, o: &GranuleOffer<'_>, cd: &CSiftPreaggCubeDesc, pb: &CMapBind, c: c_int) -> c_int {
     unsafe {
         let leaf = crate::two::fill::derived::sift_derived_list_elem_leaf(
             m.run.raw().cast::<CTwoUnRun>().as_ref(),
@@ -58,25 +52,23 @@ unsafe fn col_dim_rs(
 }
 /// The measure that tells the cells with only NULL inputs of a filtered distinct count, or -1 when none has to. `None` when
 /// the cube cannot tell them.
-unsafe fn dist_nn_meas(
+fn dist_nn_meas(
     m: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     fclause: c_int,
     dist: DistSource,
 ) -> Option<c_int> {
-    unsafe {
-        let nn_slot = sift_pg_map_dist_notnull_elem(m.run.spec(), fclause);
-        if nn_slot < 0 {
-            return Some(-1);
-        }
-        let nn_leaf = o.leaf(m.run.ext().elem.col_leaf[nn_slot as usize]);
-        if cd.bin_meas > 0 && c_int::from(cd.meas_leaf[(cd.bin_meas - 1) as usize]) == nn_leaf {
-            return Some(-1);
-        }
-        let mi = sift_agg_preagg_find_meas(cd, nn_leaf);
-        (matches!(dist, DistSource::Dim(_)) && mi >= 0).then_some(mi)
+    let nn_slot = sift_pg_map_dist_notnull_elem(m.run.spec(), fclause);
+    if nn_slot < 0 {
+        return Some(-1);
     }
+    let nn_leaf = o.leaf(m.run.ext().elem.col_leaf[nn_slot as usize]);
+    if cd.bin_meas > 0 && c_int::from(cd.meas_leaf[(cd.bin_meas - 1) as usize]) == nn_leaf {
+        return Some(-1);
+    }
+    let mi = sift_agg_preagg_find_meas(cd, nn_leaf);
+    (matches!(dist, DistSource::Dim(_)) && mi >= 0).then_some(mi)
 }
 pub(crate) unsafe extern "C" fn bin_pred_mask_cb(pred: *const u8, ctx: *const c_void, mask_out: *mut u8) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
@@ -99,7 +91,7 @@ pub(crate) unsafe extern "C" fn bin_pred_mask_cb(pred: *const u8, ctx: *const c_
         }
     })
 }
-pub(crate) unsafe fn bind_aggs_rs(
+pub(crate) fn bind_aggs_rs(
     mr: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -163,7 +155,7 @@ pub(crate) unsafe fn bind_aggs_rs(
         Ok(true)
     }
 }
-pub(crate) unsafe fn bind_dims_rs(
+pub(crate) fn bind_dims_rs(
     mr: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cdr: &CSiftPreaggCubeDesc,
@@ -266,7 +258,7 @@ pub(crate) unsafe fn bind_dims_rs(
         Ok((pb.pbind.nf_dim < 0 || pb.pbind.nf_want != 2).then_some((nf_covered, dim_score)))
     }
 }
-pub(crate) unsafe fn bind_bins_rs(
+pub(crate) fn bind_bins_rs(
     mr: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cdr: &CSiftPreaggCubeDesc,
@@ -371,7 +363,7 @@ pub(crate) unsafe fn bind_bins_rs(
         Ok(cdr.meas_kind[(cdr.bin_meas - 1) as usize] < SIFT_PMEAS_F4 || (cdr.bin_cut[0] < mid && mid < cdr.bin_cut[1]))
     }
 }
-pub(crate) unsafe fn spec_ring_get_rs(
+pub(crate) fn spec_ring_get_rs(
     oid: u32,
     base_oid: u32,
     inval: u64,
@@ -398,7 +390,7 @@ pub(crate) unsafe fn spec_ring_get_rs(
     }
     0
 }
-pub(crate) unsafe fn spec_ring_put_rs(
+pub(crate) fn spec_ring_put_rs(
     oid: u32,
     base_oid: u32,
     inval: u64,

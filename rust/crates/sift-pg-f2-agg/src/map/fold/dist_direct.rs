@@ -36,7 +36,7 @@ struct ResolvedCells {
 }
 
 #[inline]
-unsafe fn collect_fused_arms(g: &CSiftAggGroup, fused_id: i32, aggs: &[i32], pos: usize) -> u64 {
+fn collect_fused_arms(g: &CSiftAggGroup, fused_id: i32, aggs: &[i32], pos: usize) -> u64 {
     let mut mask = 0u64;
     for (idx, &a) in aggs.iter().enumerate() {
         let ds = unsafe { *g.dslot.add(a as usize) } as usize;
@@ -50,7 +50,7 @@ unsafe fn collect_fused_arms(g: &CSiftAggGroup, fused_id: i32, aggs: &[i32], pos
     mask
 }
 
-unsafe fn resolve_batch_slots(
+fn resolve_batch_slots(
     mr: &mut CMapPreagg<'_>,
     g: *mut CSiftAggGroup,
     set0: *mut CAggSet,
@@ -101,7 +101,7 @@ unsafe fn resolve_batch_slots(
     }
 }
 
-unsafe fn push_active_slots(
+fn push_active_slots(
     g: *mut CSiftAggGroup,
     set0: *mut CAggSet,
     bsr: &CSiftBatchSel,
@@ -141,7 +141,7 @@ unsafe fn push_active_slots(
     }
 }
 
-unsafe fn resolve_cell_targets(
+fn resolve_cell_targets(
     mr: &mut CMapPreagg<'_>,
     cells: PreaggCells<'_>,
     pl: &CMapCellPlan,
@@ -219,7 +219,7 @@ unsafe fn resolve_cell_targets(
     }
 }
 
-unsafe fn flush_direct_batch(
+fn flush_direct_batch(
     ctx: &mut DistDirectCtx<'_, '_>,
     aggs: &[i32],
     dict: *const CSiftKeyDict,
@@ -282,7 +282,7 @@ unsafe fn flush_direct_batch(
 }
 
 #[inline]
-unsafe fn push_direct_vals(
+fn push_direct_vals(
     ctx: &mut DistDirectCtx<'_, '_>,
     aggs: &[i32],
     dict: *const CSiftKeyDict,
@@ -341,7 +341,7 @@ impl DirectFusedBuf {
         }
     }
 
-    unsafe fn flush(
+    fn flush(
         &mut self,
         g: &mut CSiftAggGroup,
         index: sift_pg_agg_exec::spill::group::SetIndex,
@@ -366,7 +366,7 @@ impl DirectFusedBuf {
 }
 
 #[inline]
-unsafe fn single_fused_group(g: &CSiftAggGroup, aggs: &[i32]) -> Option<(i32, u64)> {
+fn single_fused_group(g: &CSiftAggGroup, aggs: &[i32]) -> Option<(i32, u64)> {
     if aggs.is_empty() || !group_dist_tiers(g) {
         return None;
     }
@@ -404,7 +404,7 @@ impl<'a> DistDirectCtx<'a, '_> {
         self.cells.get(unsafe { *self.pl.cells.add(ci) })
     }
 
-    unsafe fn push_list_bin(
+    fn push_list_bin(
         &mut self,
         slot: usize,
         aggs: &[i32],
@@ -493,7 +493,7 @@ impl<'a> DistDirectCtx<'a, '_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    unsafe fn push_nonlist_cells(
+    fn push_nonlist_cells(
         &mut self,
         dist: DistSource,
         dict: *const CSiftKeyDict,
@@ -502,36 +502,34 @@ impl<'a> DistDirectCtx<'a, '_> {
         bm: Option<u8>,
         nn_meas: i32,
     ) -> Result<(), sift_host::SiftError> {
-        unsafe {
-            let nc = self.pl.ncells as usize;
-            for ci in 0..nc {
-                let s0 = self.rc.cell_off[ci] as usize;
-                let s1 = self.rc.cell_off[ci + 1] as usize;
-                if s0 == s1 {
-                    continue;
-                }
-                let cell = self.cell(ci);
-                if cell_nn_meas_zero(cell, nn_meas) {
-                    continue;
-                }
-                let Some(value) = cell_value(cell, dist, zval) else {
-                    continue;
-                };
-                if let Some(mask) = bm
-                    && !cell_passes_bin_mask(cell, self.mr.pb.where_bin_mask, mask)
-                {
-                    continue;
-                }
-                push_direct_vals(self, aggs, dict, &[value], ci)?;
+        let nc = self.pl.ncells as usize;
+        for ci in 0..nc {
+            let s0 = self.rc.cell_off[ci] as usize;
+            let s1 = self.rc.cell_off[ci + 1] as usize;
+            if s0 == s1 {
+                continue;
             }
-            flush_direct_batch(self, aggs, dict)
+            let cell = self.cell(ci);
+            if cell_nn_meas_zero(cell, nn_meas) {
+                continue;
+            }
+            let Some(value) = cell_value(cell, dist, zval) else {
+                continue;
+            };
+            if let Some(mask) = bm
+                && !cell_passes_bin_mask(cell, self.mr.pb.where_bin_mask, mask)
+            {
+                continue;
+            }
+            push_direct_vals(self, aggs, dict, &[value], ci)?;
         }
+        flush_direct_batch(self, aggs, dict)
     }
 }
 
 /// Single-pass `cell -> group_slot` resolution + direct distinct-set insertion.
 /// Returns `true` if handled (or errored); `false` to fall back to the legacy path.
-pub(super) unsafe fn try_fold_dist_cells_direct_rs(
+pub(super) fn try_fold_dist_cells_direct_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cells: PreaggCells<'_>,

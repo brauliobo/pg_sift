@@ -55,7 +55,7 @@ fn update_no_cube_flags(mr: &mut CMapPreagg<'_>) {
         mr.part_no_cube = true;
     }
 }
-unsafe fn stored_rec_and_budget_rs(
+fn stored_rec_and_budget_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     mut st: NonNull<CSiftPreaggStored>,
@@ -126,7 +126,7 @@ pub(crate) fn classify_date_span_rs(
     *prefer_month_out = dec.prefer_month;
     *try_combine_out = dec.try_combine;
 }
-pub(crate) unsafe fn try_combine_month_day_rs(
+pub(crate) fn try_combine_month_day_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     lo_idx: c_int,
@@ -263,7 +263,7 @@ pub(crate) unsafe fn try_combine_month_day_rs(
         Ok(true)
     }
 }
-unsafe fn bind_granule_rs(
+fn bind_granule_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     miss: &mut Option<Miss>,
@@ -420,7 +420,7 @@ unsafe fn bind_granule_rs(
         Ok(false)
     }
 }
-unsafe fn try_granule(mr: &mut CMapPreagg<'_>, o: &GranuleOffer<'_>) -> Result<bool, sift_host::SiftError> {
+fn try_granule(mr: &mut CMapPreagg<'_>, o: &GranuleOffer<'_>) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let ok;
         let grp = mr.run.group();

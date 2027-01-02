@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_derived_list_close(derived: *mut SiftDerivedListPart) 
     unsafe { sift_pg_f2_scope::preagg::lookup::read_api::sift_derived_list_close(derived.cast()) };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_map_mcxt_reset(cx: *mut sift_abi::HostMemCtx, delete_children: bool) {
+pub(crate) fn sift_pg_map_mcxt_reset(cx: *mut sift_abi::HostMemCtx, delete_children: bool) {
     unsafe {
         if delete_children {
             MemoryContextDeleteChildren(cx);
@@ -51,7 +51,7 @@ pub(crate) unsafe fn sift_pg_map_mcxt_reset(cx: *mut sift_abi::HostMemCtx, delet
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_map_derived_list_release(derived_ptr: &mut *mut SiftDerivedListPart) {
+pub(crate) fn sift_pg_map_derived_list_release(derived_ptr: &mut *mut SiftDerivedListPart) {
     unsafe {
         let d = *derived_ptr;
         if !d.is_null() {
@@ -62,14 +62,14 @@ pub(crate) unsafe fn sift_pg_map_derived_list_release(derived_ptr: &mut *mut Sif
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_map_bms_free(bms: *mut sift_abi::PgBitmapset) {
+pub(crate) fn sift_pg_map_bms_free(bms: *mut sift_abi::PgBitmapset) {
     unsafe { bms_free(bms) };
 }
 #[inline]
-pub(crate) unsafe fn part_cache_drop_derived_rs(ce: *mut CMapStoredPartCache) {
+pub(crate) fn part_cache_drop_derived_rs(ce: *mut CMapStoredPartCache) {
     unsafe { sift_pg_map_derived_list_release(&mut (*ce).derived) };
 }
-pub(super) unsafe fn preopen_prep_rs(
+pub(super) fn preopen_prep_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     stored: &mut CSiftPreaggStored,
@@ -119,7 +119,7 @@ pub(super) unsafe fn preopen_prep_rs(
         Ok(None)
     }
 }
-pub(crate) unsafe fn map_plan_calendar_ok_rs(
+pub(crate) fn map_plan_calendar_ok_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -143,7 +143,7 @@ pub(crate) unsafe fn map_plan_calendar_ok_rs(
         Ok(match_periods(or, cx.as_ref(), rdim, mr.range_leaf, cd, rmd, pb, distinct, rows)?.is_some())
     }
 }
-pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
+pub(crate) fn map_plan_layout_preds_ok_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     layout: *const crate::map::abi::CSiftPreaggBindLayout,
@@ -179,7 +179,7 @@ pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
         Ok(false)
     }
 }
-pub(crate) unsafe fn map_stored_plan_preds_ok_rs(
+pub(crate) fn map_stored_plan_preds_ok_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     stored: &CSiftPreaggStored,
@@ -211,7 +211,7 @@ pub(crate) unsafe fn map_stored_plan_preds_ok_rs(
         Ok(ok)
     }
 }
-pub(crate) unsafe fn map_part_cache_at_rs(
+pub(crate) fn map_part_cache_at_rs(
     mr: &mut CMapPreagg<'_>,
     stored: *mut CSiftPreaggStored,
     idx: c_int,
@@ -242,7 +242,7 @@ pub(crate) unsafe fn map_part_cache_at_rs(
         Ok(ce)
     }
 }
-pub(crate) unsafe fn map_sort_stored_rs(
+pub(crate) fn map_sort_stored_rs(
     mr: &mut CMapPreagg<'_>,
     heap: &HostRel,
     base: *mut u8,
@@ -289,10 +289,7 @@ pub(crate) unsafe fn map_sort_stored_rs(
         )
     }
 }
-pub(crate) unsafe fn map_bind_part_rs(
-    mr: &mut CMapPreagg<'_>,
-    o: &GranuleOffer<'_>,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn map_bind_part_rs(mr: &mut CMapPreagg<'_>, o: &GranuleOffer<'_>) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nstored = sift_pg_map_list_len(mr.stored.cast::<sift_abi::PgList>().as_ref())
             + sift_pg_map_list_len(mr.lazy_stored.cast::<sift_abi::PgList>().as_ref());
@@ -325,7 +322,7 @@ pub(crate) unsafe fn map_bind_part_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn map_note_miss_rs(mr: &mut CMapPreagg<'_>, or: &GranuleOffer<'_>, miss: Option<Miss>) {
+pub(crate) fn map_note_miss_rs(mr: &mut CMapPreagg<'_>, or: &GranuleOffer<'_>, miss: Option<Miss>) {
     unsafe {
         let patched = or.has_patch();
         let spec = mr.run.spec();

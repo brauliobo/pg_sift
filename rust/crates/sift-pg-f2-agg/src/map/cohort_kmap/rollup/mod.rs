@@ -82,7 +82,7 @@ fn find_pair_rollup_cube(
         -1
     }
 }
-unsafe fn verify_null_sub_with_bins(
+fn verify_null_sub_with_bins(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cdr: &CSiftPreaggCubeDesc,
@@ -402,7 +402,7 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
     }
 }
 
-unsafe fn two_preagg_cell_passes(
+fn two_preagg_cell_passes(
     ctx: &mut CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cell: crate::preagg::cells::view::StoredCell<'_>,

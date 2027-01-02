@@ -58,7 +58,7 @@ pub(crate) fn sift_agg_map_ldim_distinct_ok(mr: &CMapPreagg<'_>) -> bool {
     }
     !pays.is_empty() && dim.head().iter().all(|&head| dim.next_row(head) == 0 || chain_distinct_ok(dim, &pays, head))
 }
-pub(crate) unsafe fn sift_agg_map_dim_kdim_first(mr: &CMapPreagg<'_>, cell: StoredCell<'_>) -> u32 {
+pub(crate) fn sift_agg_map_dim_kdim_first(mr: &CMapPreagg<'_>, cell: StoredCell<'_>) -> u32 {
     unsafe {
         let (dc, pb) = (&mr.dim_ctx, &mr.pb);
         let dim = mr.run.dim(dc.kdim);
@@ -216,7 +216,7 @@ fn inj_check_cell(
         cell.keys[key_dim],
     )
 }
-pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
+pub(crate) fn map_dim_kmap_gran_injective_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cells: PreaggCells<'_>,

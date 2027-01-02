@@ -109,7 +109,7 @@ fn inputs_equal(cols: &[MemoCol<'_>], a: usize, b: usize) -> bool {
     true
 }
 
-unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16]) -> Result<(), SiftError> {
+fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16]) -> Result<(), SiftError> {
     let (n, nw) = (usize::from(bs.n_raw), usize::from(bs.n_raw).div_ceil(64));
     let mut data = unsafe { SvecMut::from_raw(out.ty(), out.data_mut_ptr(), n) }?;
     let mask = (!bs.all_active).then_some(&bs.mask[..nw]);
@@ -120,10 +120,7 @@ unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16
     data.scatter_copies(&dup_src[..n], mask, valid, nan)
 }
 
-pub(super) unsafe fn eval_jexpr_memo_rs(
-    mr: &mut CMapPreagg<'_>,
-    bs: &CSiftBatchSel,
-) -> Result<(), sift_host::SiftError> {
+pub(super) fn eval_jexpr_memo_rs(mr: &mut CMapPreagg<'_>, bs: &CSiftBatchSel) -> Result<(), sift_host::SiftError> {
     unsafe {
         let run = mr.run;
         let dc = &mut mr.dim_ctx;

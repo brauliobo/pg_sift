@@ -56,7 +56,7 @@ fn save_span_flags(mr: &CMapPreagg<'_>, sp: &mut CMapCombineSpan) {
     sp.has_const_month = mr.has_const_month;
     sp.const_month = mr.const_month;
 }
-pub(crate) unsafe fn sift_agg_map_release_bound(mr: &mut CMapPreagg<'_>, sp: &mut CMapCombineSpan) {
+pub(crate) fn sift_agg_map_release_bound(mr: &mut CMapPreagg<'_>, sp: &mut CMapCombineSpan) {
     unsafe {
         if !sp.gran.span.is_null() {
             preagg_span_unref(core::ptr::NonNull::new(sp.gran.span));
@@ -68,7 +68,7 @@ pub(crate) unsafe fn sift_agg_map_release_bound(mr: &mut CMapPreagg<'_>, sp: &mu
         }
     }
 }
-unsafe fn pre_checks_rs(
+fn pre_checks_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -166,13 +166,13 @@ unsafe fn pre_checks_rs(
         Ok(rc)
     }
 }
-pub(crate) unsafe fn map_gran_live_dirty_or_err(
+pub(crate) fn map_gran_live_dirty_or_err(
     pb: &crate::map::abi::CMapBind,
     o: &GranuleOffer<'_>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe { sift_pg_map_gran_live_dirty(pb.stored, pb.record, o, pb.cd_att_bloom, pb.cd_inputs) }
 }
-unsafe fn read_gran_rs(
+fn read_gran_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -212,7 +212,7 @@ unsafe fn read_gran_rs(
         Ok(0)
     }
 }
-unsafe fn verify_and_plan_rs(
+fn verify_and_plan_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cells: PreaggCells<'_>,
@@ -237,7 +237,7 @@ unsafe fn verify_and_plan_rs(
         Ok(if planned { 0 } else { 3 })
     }
 }
-unsafe fn fold_with_ctx_rs(
+fn fold_with_ctx_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cells: PreaggCells<'_>,
@@ -269,7 +269,7 @@ unsafe fn fold_with_ctx_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn map_apply_bound_rs(
+pub(crate) fn map_apply_bound_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     sp: Option<&mut CMapCombineSpan>,
@@ -306,7 +306,7 @@ pub(crate) unsafe fn map_apply_bound_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn map_try_bound_rs(
+pub(crate) fn map_try_bound_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     sp: *mut CMapCombineSpan,

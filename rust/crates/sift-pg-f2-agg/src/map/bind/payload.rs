@@ -34,7 +34,7 @@ use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
 
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
-unsafe fn bind_cubes_rs(
+fn bind_cubes_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     part: Option<&CPreaggPart>,
@@ -195,7 +195,7 @@ unsafe fn bind_cubes_rs(
         Ok(schema_ok)
     }
 }
-pub(crate) unsafe fn map_key_eq_dict_bound_for_dim(
+pub(crate) fn map_key_eq_dict_bound_for_dim(
     mr: &CMapPreagg<'_>,
     dim_kind: &[u8],
     kd: i32,
@@ -215,7 +215,7 @@ pub(crate) unsafe fn map_key_eq_dict_bound_for_dim(
         map_key_eq_dict_bound(kd, dim_kind, loaded, offs, bytes, needle)
     }
 }
-unsafe fn resolve_key_eq_rs(mr: &mut CMapPreagg<'_>, pp: &CPreaggPart) -> Result<(), sift_host::SiftError> {
+fn resolve_key_eq_rs(mr: &mut CMapPreagg<'_>, pp: &CPreaggPart) -> Result<(), sift_host::SiftError> {
     mr.pb.key_eq_exact = false;
     mr.pb.key_eq_code = -1;
     if mr.eev.is_null() {
@@ -246,7 +246,7 @@ unsafe fn resolve_key_eq_rs(mr: &mut CMapPreagg<'_>, pp: &CPreaggPart) -> Result
         })
     }
 }
-pub(crate) unsafe fn map_bind_payload_rs(
+pub(crate) fn map_bind_payload_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     stored: *mut CSiftPreaggStored,

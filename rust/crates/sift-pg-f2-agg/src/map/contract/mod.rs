@@ -43,7 +43,7 @@ pub struct CMapCubeCoverage {
     pub cal_aligned: bool,
     pub refuse: u32,
 }
-unsafe fn load_enum_dict<'a>(
+fn load_enum_dict<'a>(
     o: &GranuleOffer<'_>,
     enum_leaf: c_int,
 ) -> Result<Option<(&'a [u32], &'a [u8], &'a CSiftPartDict)>, sift_host::SiftError> {
@@ -57,7 +57,7 @@ unsafe fn load_enum_dict<'a>(
         Ok(Some((offs, opt_slice(dict.bytes.cast(), blen), dict)))
     }
 }
-unsafe fn map_plan_match_cubes_rs(
+fn map_plan_match_cubes_rs(
     actx: &PlanAstCtx<'_>,
     cubes: &[CSiftPreaggCubeDesc],
     ncubes: c_int,
@@ -118,7 +118,7 @@ unsafe fn map_plan_match_cubes_rs(
         })
     }
 }
-pub(crate) unsafe fn map_read_soa_gran_rs(
+pub(crate) fn map_read_soa_gran_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -159,7 +159,7 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
         Ok(true)
     }
 }
-pub(crate) unsafe fn map_dense_rejects_rs(
+pub(crate) fn map_dense_rejects_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     cdr: &CSiftPreaggCubeDesc,
@@ -203,7 +203,7 @@ pub(crate) unsafe fn map_dense_rejects_rs(
         ))
     }
 }
-pub(crate) unsafe fn map_live_budget_rejects_rs(
+pub(crate) fn map_live_budget_rejects_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -245,7 +245,7 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
 }
 /// Whether the few values that the cells of `cd` count can answer the run, and whether they must count the rows with a
 /// measure.
-unsafe fn enum_needs_measure(
+fn enum_needs_measure(
     mr: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -268,7 +268,7 @@ fn reads_enum_leaf(mr: &CMapPreagg<'_>, o: &GranuleOffer<'_>, cd: &CSiftPreaggCu
     o.leaf(mr.run.ext().elem.col_leaf[col as usize]) == c_int::from(cd.enum_leaf)
 }
 /// Answers each filter `value = 'text'` from the few values that the cells count.
-pub(crate) unsafe fn bind_enum_filters(
+pub(crate) fn bind_enum_filters(
     mr: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -300,7 +300,7 @@ pub(crate) unsafe fn bind_enum_filters(
     }
 }
 /// Answers `WHERE value = 'text'` from the few values that the cells count.
-pub(crate) unsafe fn bind_enum_where(
+pub(crate) fn bind_enum_where(
     mr: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
@@ -329,30 +329,28 @@ pub(crate) unsafe fn bind_enum_where(
     }
 }
 /// Answers `GROUP BY value` from the few values that the cells count.
-pub(crate) unsafe fn bind_enum_group(
+pub(crate) fn bind_enum_group(
     mr: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     pb: &mut CMapBind,
     col: c_int,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let Some(need_nn) = enum_needs_measure(mr, o, cd, pb).filter(|_| only_counts_rows(mr)) else {
-            return Ok(false);
-        };
-        if pb.enum_group_col >= 0 || mr.ev[col as usize].ty() != SVEC_STRVIEW || !reads_enum_leaf(mr, o, cd, col) {
-            return Ok(false);
-        }
-        let Some((offs, bytes, dict)) = load_enum_dict(o, c_int::from(cd.enum_leaf))? else {
-            return Ok(false);
-        };
-        if !enum_dict_all_collision_free(offs, bytes) {
-            return Ok(false);
-        }
-        (pb.enum_direct, pb.enum_nn) = (true, need_nn);
-        (pb.enum_group_col, pb.enum_dict) = (col, ptr::from_ref(dict).cast());
-        Ok(true)
+    let Some(need_nn) = enum_needs_measure(mr, o, cd, pb).filter(|_| only_counts_rows(mr)) else {
+        return Ok(false);
+    };
+    if pb.enum_group_col >= 0 || mr.ev[col as usize].ty() != SVEC_STRVIEW || !reads_enum_leaf(mr, o, cd, col) {
+        return Ok(false);
     }
+    let Some((offs, bytes, dict)) = load_enum_dict(o, c_int::from(cd.enum_leaf))? else {
+        return Ok(false);
+    };
+    if !enum_dict_all_collision_free(offs, bytes) {
+        return Ok(false);
+    }
+    (pb.enum_direct, pb.enum_nn) = (true, need_nn);
+    (pb.enum_group_col, pb.enum_dict) = (col, ptr::from_ref(dict).cast());
+    Ok(true)
 }
 pub(crate) fn sift_agg_map_enum_hash_count(cell: StoredCell<'_>, th: u64, enum_nn: bool) -> u64 {
     let values = cell.values();

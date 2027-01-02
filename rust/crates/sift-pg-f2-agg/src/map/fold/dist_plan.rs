@@ -26,7 +26,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_vec::VEC_LEN;
-pub(crate) unsafe fn map_build_cell_plan_rs(
+pub(crate) fn map_build_cell_plan_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cells: PreaggCells<'_>,
@@ -338,7 +338,7 @@ pub(super) struct DistGroup {
     pub(super) cap: u32,
     pub(super) dict: *const CSiftKeyDict,
 }
-pub(super) unsafe fn next_dist_group(
+pub(super) fn next_dist_group(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     aggs: &[BoundAgg],
@@ -400,7 +400,7 @@ pub(super) fn cell_passes_bin_mask(cell: StoredCell<'_>, where_bin_mask: u8, bm:
         .is_some_and(|(counts, _)| map_bin_mask_sum(&counts, bm) > 0)
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn push_dist_bin(
+fn push_dist_bin(
     mr: &mut CMapPreagg<'_>,
     cell: StoredCell<'_>,
     dict: *const CSiftKeyDict,
@@ -435,7 +435,7 @@ unsafe fn push_dist_bin(
         Ok(n)
     }
 }
-pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
+pub(crate) fn sift_rs_map_fold_dist_cells(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cells: PreaggCells<'_>,
@@ -579,29 +579,27 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
         Ok(())
     }
 }
-unsafe fn kmap_fold_cell_rs(
+fn kmap_fold_cell_rs(
     mr: &mut CMapPreagg<'_>,
     cell: StoredCell<'_>,
     rows: CellRows,
     mut n: u32,
 ) -> Result<u32, SiftError> {
-    unsafe {
-        if mr.dim_ctx.kdim < 0 {
-            return fold_cell_one_impl(mr, cell, rows.periods, n);
-        }
-        let mut kr = rows.kdim;
-        loop {
-            mr.dim_ctx.kdim_row = kr;
-            n = fold_cell_one_impl(mr, cell, rows.periods, n)?;
-            kr = if kr != 0 { sift_agg_map_dim_kdim_next(mr, kr) } else { 0 };
-            if kr == 0 {
-                break;
-            }
-        }
-        Ok(n)
+    if mr.dim_ctx.kdim < 0 {
+        return fold_cell_one_impl(mr, cell, rows.periods, n);
     }
+    let mut kr = rows.kdim;
+    loop {
+        mr.dim_ctx.kdim_row = kr;
+        n = fold_cell_one_impl(mr, cell, rows.periods, n)?;
+        kr = if kr != 0 { sift_agg_map_dim_kdim_next(mr, kr) } else { 0 };
+        if kr == 0 {
+            break;
+        }
+    }
+    Ok(n)
 }
-pub(crate) unsafe fn map_fold_cells_rs(
+pub(crate) fn map_fold_cells_rs(
     mr: &mut CMapPreagg<'_>,
     cells: PreaggCells<'_>,
     pl: &CMapCellPlan,

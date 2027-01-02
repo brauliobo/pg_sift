@@ -35,7 +35,7 @@ pub(crate) unsafe fn cd_mark_eb_dims(
         }
     }
 }
-pub(crate) unsafe fn used_dim_mask_rs(mr: &CMapPreagg<'_>, pb: &CMapBind) -> u32 {
+pub(crate) fn used_dim_mask_rs(mr: &CMapPreagg<'_>, pb: &CMapBind) -> u32 {
     let mut dmask = 0u32;
     unsafe {
         let pbr = &*pb;
@@ -142,7 +142,7 @@ pub(crate) unsafe fn cd_mark_quals_and_filter(
         Ok(())
     }
 }
-pub(crate) unsafe fn map_cd_filter_rs(
+pub(crate) fn map_cd_filter_rs(
     mr: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     st: &CSiftPreaggStored,

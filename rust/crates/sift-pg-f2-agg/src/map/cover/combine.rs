@@ -55,7 +55,7 @@ pub(super) fn stored_is_day_for_leaf_rs(stored: Option<&CSiftPreaggStored>, date
     };
     st.plan_layout.ncubes > 0 && sift_agg_preagg_cube_is_day_for_leaf(&st.plan_layout.cube[0], date_leaf)
 }
-unsafe fn mark_stored_part_rejected(m: &mut CMapPreagg<'_>, stored: *const CSiftPreaggStored) {
+fn mark_stored_part_rejected(m: &mut CMapPreagg<'_>, stored: *const CSiftPreaggStored) {
     unsafe {
         for (idx, st) in sift_pg_base::pg::ast::list_iter_ptr::<CSiftPreaggStored>(m.stored.cast()).enumerate() {
             if st.cast_const() == stored {
@@ -67,7 +67,7 @@ unsafe fn mark_stored_part_rejected(m: &mut CMapPreagg<'_>, stored: *const CSift
         }
     }
 }
-pub(super) unsafe fn bind_payload_cb_rs(
+pub(super) fn bind_payload_cb_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     stored: *mut CSiftPreaggStored,
@@ -134,7 +134,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
         Ok(true)
     }
 }
-unsafe fn lazy_open_stored_rs(
+fn lazy_open_stored_rs(
     m: &mut CMapPreagg<'_>,
     cand: &mut CMapLazyStored,
     idx_out: &mut c_int,
@@ -161,7 +161,7 @@ unsafe fn lazy_open_stored_rs(
         Ok(st)
     }
 }
-pub(super) unsafe fn fold_raw_span_rs(
+pub(super) fn fold_raw_span_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     lo_idx: c_int,
@@ -183,7 +183,7 @@ pub(super) unsafe fn fold_raw_span_rs(
         Ok(())
     }
 }
-unsafe fn load_range_zone_rs(
+fn load_range_zone_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     z_out: &mut SiftZone,
@@ -202,7 +202,7 @@ unsafe fn load_range_zone_rs(
         Ok(true)
     }
 }
-pub(super) unsafe fn open_month_day_recs_rs(
+pub(super) fn open_month_day_recs_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     date_leaf: c_int,
@@ -285,7 +285,7 @@ pub(super) unsafe fn open_month_day_recs_rs(
 }
 /// Binds the payload of `rec`, then tries to answer the offer from it into `span`.
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn try_bound_with(
+pub(super) fn try_bound_with(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     stored: *mut CSiftPreaggStored,
@@ -294,11 +294,9 @@ pub(super) unsafe fn try_bound_with(
     span: *mut CMapCombineSpan,
     miss: &mut Option<Miss>,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        Ok(bind_payload_cb_rs(mr, o, stored, stored_idx, rec, ptr::null_mut())? && map_try_bound_rs(mr, o, span, miss)?)
-    }
+    Ok(bind_payload_cb_rs(mr, o, stored, stored_idx, rec, ptr::null_mut())? && map_try_bound_rs(mr, o, span, miss)?)
 }
-unsafe fn try_combine_range_month_day_rs(
+fn try_combine_range_month_day_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     rsplit: &CMapRangeMonthDaySplit,
@@ -451,7 +449,7 @@ unsafe fn try_combine_range_month_day_rs(
         Ok(true)
     }
 }
-pub(super) unsafe fn date_classify_rs(
+pub(super) fn date_classify_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     span_leaf_out: &mut c_int,

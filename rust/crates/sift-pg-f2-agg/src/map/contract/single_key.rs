@@ -19,7 +19,7 @@ pub(crate) struct SingleKeyMapSpec {
     pub(crate) jmember: c_int,
 }
 
-pub(super) unsafe fn jmember_single_key(spec: &CSiftAggSpec, jmember: c_int) -> Option<Vec<u8>> {
+pub(super) fn jmember_single_key(spec: &CSiftAggSpec, jmember: c_int) -> Option<Vec<u8>> {
     if jmember <= 0 {
         return None;
     }
@@ -49,7 +49,7 @@ pub(super) unsafe fn jmember_single_key(spec: &CSiftAggSpec, jmember: c_int) -> 
     }
 }
 
-unsafe fn find_map_key_leaf(schema: &CSiftColSchema, parent: c_int) -> c_int {
+fn find_map_key_leaf(schema: &CSiftColSchema, parent: c_int) -> c_int {
     let ncols = schema.ncols();
     let cols = unsafe {
         {
@@ -68,7 +68,7 @@ unsafe fn find_map_key_leaf(schema: &CSiftColSchema, parent: c_int) -> c_int {
     -1
 }
 
-pub(super) unsafe fn clause_implies_val_notnull(
+pub(super) fn clause_implies_val_notnull(
     spec: &CSiftAggSpec,
     fidx: c_int,
     val_jleaf: c_int,

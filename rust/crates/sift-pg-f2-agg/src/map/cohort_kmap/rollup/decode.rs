@@ -79,7 +79,7 @@ pub(super) fn build_col_plan(dim: usize, leaf: c_int, dk: u8, store: u8) -> Opti
     }
 }
 
-unsafe fn dict_entry_bytes<'a>(kd: &'a CSiftKeyDict, code: i64) -> Option<&'a [u8]> {
+fn dict_entry_bytes<'a>(kd: &'a CSiftKeyDict, code: i64) -> Option<&'a [u8]> {
     let idx = usize::try_from(code).ok()?;
     let n = usize::try_from(kd.d.n).ok()?;
     if idx >= n || kd.d.off.is_null() || kd.d.bytes.is_null() {
@@ -98,11 +98,11 @@ unsafe fn dict_entry_bytes<'a>(kd: &'a CSiftKeyDict, code: i64) -> Option<&'a [u
     }
 }
 
-pub(super) unsafe fn str_cell_bytes(sc: CSiftStrCell) -> Option<&'static [u8]> {
+pub(super) fn str_cell_bytes(sc: CSiftStrCell) -> Option<&'static [u8]> {
     if sc.isnull { None } else { Some(unsafe { opt_slice(sc.p.cast::<u8>(), sc.len as usize) }) }
 }
 
-pub(super) unsafe fn resolve_target<'a>(
+pub(super) fn resolve_target<'a>(
     dim: usize,
     is_str: bool,
     grp: &CSiftPreaggGroupHdr,
@@ -113,14 +113,14 @@ pub(super) unsafe fn resolve_target<'a>(
         if is_null {
             Some(TargetVal::Str(None))
         } else {
-            unsafe { dict_entry_bytes(&dict[dim], grp.keys[dim]) }.map(|b| TargetVal::Str(Some(b)))
+            dict_entry_bytes(&dict[dim], grp.keys[dim]).map(|b| TargetVal::Str(Some(b)))
         }
     } else {
         Some(TargetVal::Int(if is_null { None } else { Some(grp.keys[dim]) }))
     }
 }
 
-pub(super) unsafe fn read_col_nulls(
+pub(super) fn read_col_nulls(
     gv: &[u8],
     leaf: c_int,
     store: u8,
@@ -192,19 +192,19 @@ pub(super) unsafe fn decode_col(
     }
 }
 
-pub(super) unsafe fn col_matches(col: &DecodedCol, idx: usize, target: &TargetVal<'_>) -> bool {
+pub(super) fn col_matches(col: &DecodedCol, idx: usize, target: &TargetVal<'_>) -> bool {
     match (col, target) {
         (DecodedCol::Int(vals, isnull), TargetVal::Int(want)) => {
             let got = if isnull[idx] { None } else { Some(vals[idx]) };
             got == *want
         }
         (DecodedCol::NullFlag(isnull), TargetVal::Int(want)) => Some(i64::from(!isnull[idx])) == *want,
-        (DecodedCol::Str(cells), TargetVal::Str(want)) => unsafe { str_cell_bytes(cells[idx]) == *want },
+        (DecodedCol::Str(cells), TargetVal::Str(want)) => str_cell_bytes(cells[idx]) == *want,
         _ => false,
     }
 }
 
-pub(super) unsafe fn get_or_open_lookup_cache(
+pub(super) fn get_or_open_lookup_cache(
     list_bind: *mut CSiftDerivedListBindCtx,
     derived: *const sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart,
     offer: &GranuleOffer<'_>,

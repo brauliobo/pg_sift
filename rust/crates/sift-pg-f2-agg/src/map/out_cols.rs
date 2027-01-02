@@ -43,7 +43,7 @@ impl<'r> OutCols<'r> {
     ///
     /// # Safety
     /// `vec` is valid until the run ends or the column gets another vector.
-    pub(crate) unsafe fn replace_derived(&self, k: usize, vec: *mut CSiftVec) {
+    pub(crate) fn replace_derived(&self, k: usize, vec: *mut CSiftVec) {
         self.vecs[self.first_elem + self.elem_used.len() + k].set(vec);
     }
     pub(crate) fn vtype(&self, slot: c_int) -> u32 {

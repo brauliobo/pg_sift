@@ -40,7 +40,7 @@ pub struct CPreaggGranCount {
     pub prunable_dim_mask: u16,
 }
 use crate::map::cover::combine::zone_has_int_range;
-pub(crate) unsafe fn sift_agg_map_dim_emit_prep(mr: &mut CMapPreagg<'_>, n: u32) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_agg_map_dim_emit_prep(mr: &mut CMapPreagg<'_>, n: u32) -> Result<(), sift_host::SiftError> {
     let run = mr.run;
     let dc = &mut mr.dim_ctx;
     for i in 0..(dc.nattr.max(0) as usize) {
@@ -67,7 +67,7 @@ pub(crate) unsafe fn sift_agg_map_dim_emit_prep(mr: &mut CMapPreagg<'_>, n: u32)
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_agg_map_dim_build_keys(mr: &mut CMapPreagg<'_>, n: u32) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_agg_map_dim_build_keys(mr: &mut CMapPreagg<'_>, n: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let run = mr.run;
         let spec = run.spec();
@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_agg_map_dim_build_keys(mr: &mut CMapPreagg<'_>, n: u32
     }
     Ok(())
 }
-pub unsafe fn sift_agg_map_dim_batch_reset(mr: &mut CMapPreagg<'_>) {
+pub fn sift_agg_map_dim_batch_reset(mr: &mut CMapPreagg<'_>) {
     unsafe {
         let run = mr.run;
         let dc = &mr.dim_ctx;
@@ -132,10 +132,7 @@ pub unsafe fn sift_agg_map_dim_batch_reset(mr: &mut CMapPreagg<'_>) {
         }
     }
 }
-pub(crate) unsafe fn map_dim_eval_jexpr_rs(
-    mr: &mut CMapPreagg<'_>,
-    bs: &CSiftBatchSel,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn map_dim_eval_jexpr_rs(mr: &mut CMapPreagg<'_>, bs: &CSiftBatchSel) -> Result<(), sift_host::SiftError> {
     unsafe {
         {
             let run = mr.run;
@@ -193,7 +190,7 @@ fn apply_time_spans_impl(
         }
     }
 }
-pub(crate) unsafe fn map_time_frac_impl(
+pub(crate) fn map_time_frac_impl(
     mr: &mut CMapPreagg<'_>,
     pb: *const CMapBind,
     o: &GranuleOffer<'_>,
@@ -251,7 +248,7 @@ pub(crate) unsafe fn map_time_frac_impl(
         ))
     }
 }
-pub(crate) unsafe fn map_match_frac_impl(
+pub(crate) fn map_match_frac_impl(
     mr: &mut CMapPreagg<'_>,
     pb: *const CMapBind,
     o: &GranuleOffer<'_>,
@@ -283,7 +280,7 @@ pub(crate) unsafe fn map_match_frac_impl(
         ))
     }
 }
-pub(crate) unsafe fn map_build_read_spec_rs(
+pub(crate) fn map_build_read_spec_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
     cdr: &CSiftPreaggCubeDesc,

@@ -42,7 +42,7 @@ pub(crate) const SIFT_PAG_DIST_PACKED_MAX: u32 = 8192;
 pub(crate) use crate::consts::{SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PSCOPE_NONE};
 pub(crate) const SPILL_MEMORY_CLASS: u32 = 5;
 use batch::{dist_read_one_rs, dist_values_buf_rs, emit_group_rs, sift_pg_map_float_overflow, sift_pg_map_my_pid};
-pub(crate) unsafe fn sift_agg_map_dist_gran_ok(
+pub(crate) fn sift_agg_map_dist_gran_ok(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cells: PreaggCells<'_>,
@@ -56,24 +56,22 @@ pub(crate) unsafe fn sift_agg_map_dist_gran_ok(
         Ok(dist_zones_ok(o, aggs, &mr.pb.pbind, zones, loaded)? && dist_sets_ok(cells, sel, aggs, mr.pb.bin_direct))
     }
 }
-pub(crate) unsafe fn sift_agg_map_cell_passes(
+pub(crate) fn sift_agg_map_cell_passes(
     mr: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
     cell: StoredCell<'_>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let pb = &mr.pb;
-        if pb.key_eq_exact {
-            let kd = pb.key_dim as usize;
-            if cell.is_null(pb.key_dim) || cell.keys[kd] != i64::from(pb.key_eq_code) {
-                return Ok(false);
-            }
+    let pb = &mr.pb;
+    if pb.key_eq_exact {
+        let kd = pb.key_dim as usize;
+        if cell.is_null(pb.key_dim) || cell.keys[kd] != i64::from(pb.key_eq_code) {
+            return Ok(false);
         }
-        Ok(map_cell_weight(mr, o, cell)? != 0)
     }
+    Ok(map_cell_weight(mr, o, cell)? != 0)
 }
 #[inline(always)]
-unsafe fn mapped_elem_passes(mr: &CMapPreagg<'_>, cell: StoredCell<'_>) -> Result<bool, SiftError> {
+fn mapped_elem_passes(mr: &CMapPreagg<'_>, cell: StoredCell<'_>) -> Result<bool, SiftError> {
     unsafe {
         let Some(le) = mr.list_ext.as_ref() else {
             return Ok(true);
@@ -92,7 +90,7 @@ unsafe fn mapped_elem_passes(mr: &CMapPreagg<'_>, cell: StoredCell<'_>) -> Resul
     }
 }
 #[inline(always)]
-unsafe fn map_cell_weight(mr: &CMapPreagg<'_>, o: &GranuleOffer<'_>, cell: StoredCell<'_>) -> Result<u32, SiftError> {
+fn map_cell_weight(mr: &CMapPreagg<'_>, o: &GranuleOffer<'_>, cell: StoredCell<'_>) -> Result<u32, SiftError> {
     unsafe {
         if !mapped_elem_passes(mr, cell)? {
             return Ok(0);
@@ -131,7 +129,7 @@ pub(crate) unsafe fn batch_reset_impl(mr: &mut CMapPreagg<'_>) {
     }
 }
 #[inline]
-unsafe fn cell_acc_impl(
+fn cell_acc_impl(
     mr: &mut CMapPreagg<'_>,
     cell: StoredCell<'_>,
     (agg, bound): (&CSiftAggCall, &BoundAgg),
@@ -179,20 +177,14 @@ unsafe fn cell_acc_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn emit_cells_impl(
-    mr: &mut CMapPreagg<'_>,
-    ndist: c_int,
-    n: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        prep_batch_rs(mr, n, true)?;
-        if mr.run.out().none_active() {
-            return Ok(());
-        }
-        emit_group_rs(mr, ndist, n)
+pub(crate) fn emit_cells_impl(mr: &mut CMapPreagg<'_>, ndist: c_int, n: u32) -> Result<(), sift_host::SiftError> {
+    prep_batch_rs(mr, n, true)?;
+    if mr.run.out().none_active() {
+        return Ok(());
     }
+    emit_group_rs(mr, ndist, n)
 }
-unsafe fn batch_push_impl(mr: &mut CMapPreagg<'_>, mut n: u32) -> Result<u32, sift_host::SiftError> {
+fn batch_push_impl(mr: &mut CMapPreagg<'_>, mut n: u32) -> Result<u32, sift_host::SiftError> {
     n += 1;
     if (n as usize) < VEC_LEN {
         return Ok(n);
@@ -203,11 +195,7 @@ unsafe fn batch_push_impl(mr: &mut CMapPreagg<'_>, mut n: u32) -> Result<u32, si
     }
     Ok(0)
 }
-unsafe fn push_bins_impl(
-    mr: &mut CMapPreagg<'_>,
-    cell: StoredCell<'_>,
-    mut n: u32,
-) -> Result<u32, sift_host::SiftError> {
+fn push_bins_impl(mr: &mut CMapPreagg<'_>, cell: StoredCell<'_>, mut n: u32) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let bins = cell.bins();
         let (mut left, mut whole) = (cell.row_count, true);
@@ -234,7 +222,7 @@ unsafe fn push_bins_impl(
         Ok(n)
     }
 }
-unsafe fn fold_cell_count_only(
+fn fold_cell_count_only(
     mr: &mut CMapPreagg<'_>,
     cell: StoredCell<'_>,
     n: u32,
@@ -255,7 +243,7 @@ unsafe fn fold_cell_count_only(
         Ok(batch_push_impl(mr, n)?)
     }
 }
-unsafe fn fold_cell_enum_group(
+fn fold_cell_enum_group(
     mr: &mut CMapPreagg<'_>,
     cell: StoredCell<'_>,
     mut n: u32,
@@ -288,7 +276,7 @@ unsafe fn fold_cell_enum_group(
         Ok(n)
     }
 }
-pub(crate) unsafe fn fold_cell_one_impl(
+pub(crate) fn fold_cell_one_impl(
     map: &mut CMapPreagg<'_>,
     cell: StoredCell<'_>,
     cmatch: u32,

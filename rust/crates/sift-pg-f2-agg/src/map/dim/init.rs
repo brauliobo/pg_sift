@@ -42,18 +42,18 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::store::op_dispatch_scan::list_free;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
-pub(crate) unsafe fn sift_pg_map_cells_attr_input_ok(col: &CSiftAggCol) -> bool {
+pub(crate) fn sift_pg_map_cells_attr_input_ok(col: &CSiftAggCol) -> bool {
     sift_agg_cells_attr_input_ok(col)
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_map_cells_month_key_ok(spec: &CSiftAggSpec, idx: c_int) -> bool {
+pub(crate) fn sift_pg_map_cells_month_key_ok(spec: &CSiftAggSpec, idx: c_int) -> bool {
     sift_agg_cells_month_key_ok(spec, idx)
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_map_list_free(list: *mut sift_abi::PgList) {
+pub(crate) fn sift_pg_map_list_free(list: *mut sift_abi::PgList) {
     unsafe { list_free(list) };
 }
-pub(crate) unsafe fn map_notnull_col_rs(sr: &CSiftAggSpec) -> c_int {
+pub(crate) fn map_notnull_col_rs(sr: &CSiftAggSpec) -> c_int {
     unsafe {
         let x = &*sr.ext;
         let col = sift_pg_map_notnull_elem_var(x.elem_where.cast());
@@ -140,7 +140,7 @@ fn dim_kdim_ok(u: &MapRun<'_>, d: usize, kdim_out: &mut c_int) -> bool {
     *kdim_out = d as i32;
     true
 }
-unsafe fn dim_ok(
+fn dim_ok(
     mr: &mut CMapPreagg<'_>,
     u: &MapRun<'_>,
     d: usize,
@@ -210,7 +210,7 @@ fn rdim_intervals_finite(dim: StarDimView<'_>, pay: c_int) -> bool {
         !set || sift_agg_shift_interval_ok(&iv)
     })
 }
-unsafe fn init_dim_vecs(
+fn init_dim_vecs(
     u: &MapRun<'_>,
     dim_idx: c_int,
     pay_used: u32,
@@ -280,7 +280,7 @@ fn sort_in_vals(dc: &mut CMapDimCtx, p: &SiftColPred) -> Result<(), sift_host::S
     };
     Ok(())
 }
-pub(crate) unsafe fn map_dim_init_rs(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn map_dim_init_rs(mr: &mut CMapPreagg<'_>) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (u, spec) = (mr.run, mr.run.spec());
         let mut mdim: c_int = -1;
@@ -513,7 +513,7 @@ pub(crate) unsafe fn map_dim_init_rs(mr: &mut CMapPreagg<'_>) -> Result<bool, si
         Ok(true)
     }
 }
-pub(crate) unsafe fn map_dim_close_rs(mr: &mut CMapPreagg<'_>) {
+pub(crate) fn map_dim_close_rs(mr: &mut CMapPreagg<'_>) {
     unsafe {
         let dc = &mut mr.dim_ctx;
         for j in 0..(dc.njexpr.clamp(0, SIFT_AGG_MAX_KEYS as i32) as usize) {
