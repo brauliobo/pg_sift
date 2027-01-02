@@ -412,9 +412,9 @@ typedef struct SiftPartDicts
 	SiftPartDict *d;
 	struct SiftDictsEntry *dir;
 } SiftPartDicts;
-#define sift_granule_part_dict ((const SiftPartDict *(*)(const SiftGranuleView *v, int col, SiftDictKind kind)) sift_vtbl_f2_storage_host_pg[159])
+#define sift_granule_part_dict ((const SiftPartDict *(*)(const SiftGranuleView *v, int col, SiftDictKind kind)) sift_vtbl_f2_storage_host_pg[157])
 extern const SiftPartDict *sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind kind);
-#define sift_granule_prepare_dicts ((void (*)(SiftGranuleView *v, const bool *want)) sift_vtbl_f2_storage_host_pg[166])
+#define sift_granule_prepare_dicts ((void (*)(SiftGranuleView *v, const bool *want)) sift_vtbl_f2_storage_host_pg[164])
 #define sift_part_write_rows ((SiftPartDesc (*)(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier, const SiftRows *rows)) sift_vtbl_col_host_pg[64])
 typedef struct SiftLazyGranule
 {

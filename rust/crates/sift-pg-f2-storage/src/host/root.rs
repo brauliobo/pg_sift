@@ -14,6 +14,17 @@ pub struct RootHost {
     pub sift_cache_lru_touch: sift_pg_base::host_type!(c_unsafe, (*mut SiftCacheLru, *mut c_void), ()),
     pub sift_am_oid_is_derived: sift_pg_base::host_type!(c_unsafe, (u32), bool),
     pub sift_col_shred_reset_keys: sift_pg_base::host_type!(c_unsafe, (*mut SiftColShredAdapter), ()),
+    pub sift_col_shred_keep_payloads: sift_pg_base::host_type!(c_safe, (Option<&mut SiftColShredAdapter>), ()),
+    pub sift_col_datum_values: sift_pg_base::host_type!(
+        c_unsafe,
+        (
+            *const sift_pg_base::abi::sift_types::SiftColDef,
+            usize,
+            bool,
+            *mut sift_pg_core::sys::root::col::abi::SiftColValue
+        ),
+        ()
+    ),
     pub sift_col_values_datum: sift_pg_base::host_type!(
         c_unsafe,
         (

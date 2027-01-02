@@ -15,8 +15,6 @@
 1	sql	CREATE INDEX ON t (x) WHERE (%\n)
 12	struct	CF2StatusFill
 4	struct	HpStreamState
-10	struct	PColDefInfo
-14	struct	PRelBuildCtx
 4	struct	ScopeReloptions
 13	struct	SiftTierPgOp
 8	struct	WideBlkKey

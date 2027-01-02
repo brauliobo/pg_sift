@@ -262,6 +262,30 @@ pub struct PreaggHost {
         *mut CDerivedListCache
     ),
     pub sift_list_lookup_option: sift_pg_base::host_type!(c_safe, (&sift_abi::HostRel), *const c_char),
+    pub sift_list_lookup_journal_alter: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, u64), ()),
+    pub sift_list_lookup_reset: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, u64), ()),
+    pub sift_preagg_decl_parse: sift_pg_base::host_type!(
+        c_unsafe,
+        (
+            *const c_char,
+            *const sift_pg_base::abi::shared_types::CSiftColSchema<sift_pg_base::abi::sift_types::SiftColDef>,
+            bool,
+            *mut SiftPreaggDecl,
+            *mut bool
+        ),
+        *const c_char
+    ),
+    pub sift_preagg_buckets_parse: sift_pg_base::host_type!(
+        c_unsafe,
+        (
+            *const c_char,
+            *const sift_pg_base::abi::shared_types::CSiftColSchema<sift_pg_base::abi::sift_types::SiftColDef>,
+            bool,
+            *mut SiftPreaggDecl
+        ),
+        *const c_char
+    ),
+    pub sift_preagg_decl_any: sift_pg_base::host_type!(c_unsafe, (*const SiftPreaggDecl), bool),
     pub sift_derived_cache_probe: sift_pg_base::host_type!(
         rs_unsafe,
         (*mut CDerivedListCache, *const CPdlLookupKey, *mut CPdlLookupEntry),

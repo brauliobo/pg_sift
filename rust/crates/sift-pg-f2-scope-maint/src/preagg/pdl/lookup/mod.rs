@@ -41,6 +41,7 @@ pub(in crate::preagg::pdl) struct ExecFields {
     pub(in crate::preagg::pdl) qual_direct: bool,
 }
 mod alter;
+pub use alter::sift_list_lookup_journal_alter;
 mod entity;
 mod view;
 pub(super) use crate::f2::preagg::common::{DERIVED_DICT_BYTES, STR_POOL_BYTES};

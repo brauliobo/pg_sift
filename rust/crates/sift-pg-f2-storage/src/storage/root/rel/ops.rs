@@ -24,7 +24,7 @@ use crate::storage::root::rel::prims::{
     sift_f2s3_relops_alter_check_try, sift_f2s3_relops_init_rel_try, sift_f2s3_relops_inval_try,
 };
 pub extern "C" fn sift_f2_max_leaves() -> c_int {
-    unsafe { leaf::f2r_max_leaves() }
+    leaf::f2r_max_leaves()
 }
 pub unsafe extern "C" fn sift_f2_init_rel(
     index: *mut HostRel,
@@ -37,7 +37,7 @@ pub unsafe extern "C" fn sift_f2_init_rel(
         sift_pg_base::host_result!(sift_f2s3_relops_init_rel_try(index, r, names))
     });
 }
-pub extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
+pub(crate) fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
     let items = PENDING_HASHES.with(|c| {
         let mut v = c.borrow_mut();
         if v.is_empty() {
@@ -75,7 +75,7 @@ pub extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
         });
     }
 }
-pub extern "C" fn sift_f2s3_relops_subxact_cb_rs(event: c_int, my_subid: u32, parent_subid: u32) {
+pub(crate) fn sift_f2s3_relops_subxact_cb_rs(event: c_int, my_subid: u32, parent_subid: u32) {
     if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
         return;
     }

@@ -441,10 +441,10 @@ typedef enum SiftVisClass
 	SIFT_VIS_GRANULE_SETTLED,	/* the same, judged for one granule */
 	SIFT_VIS_PER_ROW			/* the inserters and deleters are asked one row at a time */
 } SiftVisClass;
-#define sift_vis_snap_xmin ((FullTransactionId (*)(Snapshot snap)) sift_vtbl_f2_storage_host_pg[199])
-#define sift_vis_inserted ((bool (*)(uint32 xmin, uint32 cmin, Snapshot snap)) sift_vtbl_f2_storage_host_pg[177])
+#define sift_vis_snap_xmin ((FullTransactionId (*)(Snapshot snap)) sift_vtbl_f2_storage_host_pg[197])
+#define sift_vis_inserted ((bool (*)(uint32 xmin, uint32 cmin, Snapshot snap)) sift_vtbl_f2_storage_host_pg[175])
 #define sift_vis_deleted ((bool (*)(TransactionId xmax, CommandId cmax, Snapshot snap)) sift_vtbl_f2_storage_host_pg[126])
-#define sift_vis_inserted_cached ((bool (*)(SiftXidCache *c, uint32 xmin, uint32 cmin)) sift_vtbl_f2_storage_host_pg[198])
+#define sift_vis_inserted_cached ((bool (*)(SiftXidCache *c, uint32 xmin, uint32 cmin)) sift_vtbl_f2_storage_host_pg[196])
 #define sift_vis_deleted_cached ((bool (*)(SiftXidCache *c, TransactionId xmax, CommandId cmax)) sift_vtbl_f2_storage_host_pg[129])
 #define SIFT_PART_IDX_MIN_PARTS	16
 typedef struct SiftPartGenIndex

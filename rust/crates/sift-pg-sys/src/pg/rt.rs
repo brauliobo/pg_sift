@@ -1,9 +1,9 @@
 use super::{
     AclMode, AclResult, ArrayType, AttrNumber, BackendState, BlockNumber, Buffer, BufferUsage, BulkWriteBuffer,
-    BulkWriteState, Datum, ExplainState, ForkNumber, HeapTuple, HeapTupleHeader, LOCKMODE, LOCKTAG, LWLockPadded, List,
-    ListCell, LockData, NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc, ReadBufferMode, RelFileLocator, Relation,
-    ScanDirection, ScanKeyData, SharedInvalidationMessage, Sharedsort, Size, Snapshot, TableScanDesc, Trigger,
-    WalUsage, dsm_segment,
+    BulkWriteState, Datum, ExplainState, ForkNumber, HeapTuple, HeapTupleHeader, JsonbContainer, JsonbValue, LOCKMODE,
+    LOCKTAG, LWLockPadded, List, ListCell, LockData, NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc,
+    ReadBufferMode, RelFileLocator, Relation, ScanDirection, ScanKeyData, SharedInvalidationMessage, Sharedsort, Size,
+    Snapshot, TableScanDesc, Trigger, WalUsage, dsm_segment,
 };
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int};
@@ -150,4 +150,9 @@ unsafe extern "C-unwind" {
         elmbyval: bool,
         elmalign: c_char,
     ) -> *mut ArrayType;
+    pub fn findJsonbValueFromContainer(
+        container: *mut JsonbContainer,
+        flags: u32,
+        key: *mut JsonbValue,
+    ) -> *mut JsonbValue;
 }

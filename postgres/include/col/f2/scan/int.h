@@ -208,7 +208,7 @@ typedef struct F2Unit
 	uint64		manifest_ver;
 } F2Unit;
 typedef void (*F2UnitFn) (F2Scan *s, Relation rel, const F2Unit *u, void *arg);
-#define walk_units ((void (*)(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap, const uint64 *staged, int nstaged, bool want_px, F2UnitFn fn, void *arg)) sift_vtbl_f2_storage_host_pg[183])
+#define walk_units ((void (*)(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap, const uint64 *staged, int nstaged, bool want_px, F2UnitFn fn, void *arg)) sift_vtbl_f2_storage_host_pg[181])
 static inline bool
 sift_f2_frontier_ready(const F2Scan *s)
 {
@@ -273,7 +273,7 @@ struct SiftStorePart
 	bool		has_col_delta;
 	int64		rank;			/* a scan with a bound: the rank of the best granule of the part (granule_rank), its place among the parts of the run */
 };
-#define sift_store_granule_prune ((SiftStorePrune (*)(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions)) sift_vtbl_f2_storage_host_pg[266])
+#define sift_store_granule_prune ((SiftStorePrune (*)(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions)) sift_vtbl_f2_storage_host_pg[264])
 #include "agg/engine.h"
 #include "agg/gen/gen.h"
 #include "agg/expr/pg.h"

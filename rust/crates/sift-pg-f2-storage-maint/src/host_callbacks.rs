@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<307> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<305> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const (),
     crate::storage::build::scan::load_rest as *const (),
     crate::manifest::rt::io_meta::sift_blk_pin as *const (),
@@ -151,8 +151,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<307> = sift_pg_ba
     crate::storage::root::scan::locate::sift_f2s3_loc_cache_count_rs as *const (),
     crate::storage::root::rel::meta::sift_f2s3_meta_seal_xact_cb_rs as *const (),
     crate::storage::root::rel::meta::sift_f2s3_meta_validate_rs as *const (),
-    crate::storage::root::rel::ops::sift_f2s3_relops_subxact_cb_rs as *const (),
-    crate::storage::root::rel::ops::sift_f2s3_relops_xact_cb_rs as *const (),
     crate::manifest::fsm::shrink::sift_fsm_tail_policy as *const (),
     crate::storage::granule::fsst::sift_fsst_chunk_close as *const (),
     crate::storage::granule::dec::exports::sift_granule_chunk_len_a as *const (),

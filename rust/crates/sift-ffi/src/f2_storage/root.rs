@@ -9,6 +9,8 @@ pub(super) const ROOT_HOST: RootHost = RootHost {
     sift_cache_lru_touch: crate::sys::root::cache::lru::sift_cache_lru_touch,
     sift_am_oid_is_derived: crate::f2::preagg::pdl::derived_bind::sift_am_oid_is_derived,
     sift_col_shred_reset_keys: crate::sys::root::col::jsonb::sift_col_shred_reset_keys,
+    sift_col_shred_keep_payloads: crate::sys::root::col::jsonb::sift_col_shred_keep_payloads,
+    sift_col_datum_values: crate::sys::root::col::types::sift_col_datum_values,
     sift_col_values_datum: crate::sys::root::col::types::sift_col_values_datum,
     sift_col_numeric_exception: crate::sys::root::col::types::sift_col_numeric_exception,
 };

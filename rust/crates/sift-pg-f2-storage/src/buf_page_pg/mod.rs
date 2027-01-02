@@ -2,6 +2,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 pub(crate) mod build;
+pub(crate) mod relops;
 pub(crate) mod track;
 
 pub(super) fn write_status(err: Option<&mut SiftErrBuf>, res: Result<(), SiftError>) -> SiftStatus {

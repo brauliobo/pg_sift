@@ -21,43 +21,43 @@ use sift_host::SiftError;
 use sift_pg_sys::pg::HeapTupleData;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
-pub(super) struct CColDefInfo {
-    pub(super) id: i16,
-    pub(super) parent: i16,
-    pub(super) kind: u8,
-    pub(super) store: u8,
-    pub(super) flags: u16,
-    pub(super) attno: i16,
-    pub(super) col_type: u8,
-    pub(super) scale: u8,
-    pub(super) lanes: u8,
-    pub(super) lane: u8,
-    pub(super) has_kinds: bool,
-    pub(super) is_present: bool,
-    pub(super) name: *const c_char,
-    pub(super) path: *const c_char,
-    pub(super) typid: u32,
+pub(crate) struct CColDefInfo {
+    pub(crate) id: i16,
+    pub(crate) parent: i16,
+    pub(crate) kind: u8,
+    pub(crate) store: u8,
+    pub(crate) flags: u16,
+    pub(crate) attno: i16,
+    pub(crate) col_type: u8,
+    pub(crate) scale: u8,
+    pub(crate) lanes: u8,
+    pub(crate) lane: u8,
+    pub(crate) has_kinds: bool,
+    pub(crate) is_present: bool,
+    pub(crate) name: *const c_char,
+    pub(crate) path: *const c_char,
+    pub(crate) typid: u32,
 }
 use sift_pg_table::types::CStageBy;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
-pub(super) struct CRelBuildCtx {
-    pub(super) cached: *mut CSiftF2Rel,
-    pub(super) indexcxt: *mut sift_abi::HostMemCtx,
-    pub(super) ncols: c_int,
-    pub(super) schema_ncols: c_int,
-    pub(super) nscope: c_int,
-    pub(super) scope_time_leaf: c_int,
-    pub(super) preagg: bool,
-    pub(super) preagg_decl: *const c_void,
-    pub(super) kll_ptr: *mut c_void,
-    pub(super) ko_n: c_int,
-    pub(super) ko_flags: [u8; SIFT_KEY_ORDER_MAX],
-    pub(super) ko_names: [*const c_char; SIFT_KEY_ORDER_MAX],
-    pub(super) rel_name: *const c_char,
-    pub(super) skip_opt: *const c_char,
-    pub(super) epoch_kind: c_int,
-    pub(super) epoch_mult: u32,
+pub(crate) struct CRelBuildCtx {
+    pub(crate) cached: *mut CSiftF2Rel,
+    pub(crate) indexcxt: *mut sift_abi::HostMemCtx,
+    pub(crate) ncols: c_int,
+    pub(crate) schema_ncols: c_int,
+    pub(crate) nscope: c_int,
+    pub(crate) scope_time_leaf: c_int,
+    pub(crate) preagg: bool,
+    pub(crate) preagg_decl: *const c_void,
+    pub(crate) kll_ptr: *mut c_void,
+    pub(crate) ko_n: c_int,
+    pub(crate) ko_flags: [u8; SIFT_KEY_ORDER_MAX],
+    pub(crate) ko_names: [*const c_char; SIFT_KEY_ORDER_MAX],
+    pub(crate) rel_name: *const c_char,
+    pub(crate) skip_opt: *const c_char,
+    pub(crate) epoch_kind: c_int,
+    pub(crate) epoch_mult: u32,
 }
 sift_pg_base::pg_backend_local! {
     static STAGE_SCRATCH: RefCell<(Vec<CSiftCell>, Vec<*mut CSiftCell>)> =

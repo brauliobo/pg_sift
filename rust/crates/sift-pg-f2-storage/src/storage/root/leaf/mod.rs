@@ -1,4 +1,4 @@
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, HostSlot, HostSnap, PgExecutorState, SiftErrBuf, SiftStatus};
 mod order_pg;
 pub(crate) use order_pg::sift_f2_index_choices;
@@ -14,6 +14,11 @@ pub(super) use order_pg::{
 };
 pub use order_pg::{install_f2_ord_plan, sift_pg_f1_col_set_option};
 mod outputs;
+pub(super) use crate::buf_page_pg::relops::{
+    f2r_bounds_spec, f2r_build_rel, f2r_def_info, f2r_hook_relops, f2r_key_values, f2r_make_row, f2r_max_leaves,
+    f2r_parse_options, f2r_publish_rel, f2r_reconcile, f2r_rel_sizes, f2r_rename_hash, f2r_root_key,
+    f2r_schema_def_info, f2r_schema_hash, f2r_scope_order, f2r_stage_row, f2r_time_value,
+};
 pub(super) use crate::buf_page_pg::track::{
     f2r_begin_memo, f2r_chain_tid, f2r_copy_target, f2r_diff_context, f2r_extract_key, f2r_flush_delete,
     f2r_live_target, f2r_memo_valid, f2r_mute_track, f2r_note_tid, f2r_prepare_track, f2r_publish_track,
@@ -74,10 +79,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn f2r_write_scope_map(map: *mut c_void, ord: i32, meta_gen: u64, schema_hash: u32, maps: *const sift_abi::handles::SiftScopeMapMeasures, dims: *const sift_abi::handles::SiftF2ScopeLayout, has_bins: bool, bins: *const sift_abi::handles::SiftScopeBaseBins);
     pub(super) fn f2r_pop_snapshot();
     pub(super) fn f2r_error_note(error: *const sift_abi::PgErrorData, msg: *mut u8, capacity: usize, out: *mut RootErrorNote);
-    pub(super) fn f2r_max_leaves() -> i32;
-    pub(super) fn f2r_def_info(def: *const c_void, info: *mut sift_abi::PgIndexInfo);
-    pub(super) fn f2r_schema_def_info(schema: *const sift_abi::handles::SiftColSchema, col: i32, info: *mut sift_abi::PgIndexInfo);
-    pub(super) fn f2r_rel_sizes(out: *mut RootRelSizes);
     pub(super) fn f2r_snapshot_info(snap: *mut HostSnap, out: *mut RootSnapshotInfo);
 }
 sift_pg_base::pg_status! {
@@ -96,20 +97,6 @@ sift_pg_base::pg_status! {
     pub(super) fn f2r_new_format(am: i32, out: *mut RootNewFormat);
     pub(super) fn f2r_refresh_info(rel: *mut HostRel, out: *mut RootRefreshInfo);
     pub(super) fn f2r_clear_refresh_error(rel: *mut HostRel);
-    pub(super) fn f2r_parse_options(rel: *mut HostRel, r: *mut c_void, names: *mut *mut c_char);
-    pub(super) fn f2r_hook_relops(rel: *mut HostRel, out: *mut RootHookRelops);
-    pub(super) fn f2r_rename_hash(sc: *const c_void, attno: i16, source: *const c_char, target: *const c_char, out: *mut RootRenameHash);
-    pub(super) fn f2r_schema_hash(rel: *mut HostRel, out: *mut RootSchemaHash);
-    pub(super) fn f2r_reconcile(rel: *mut HostRel, before: usize);
-    pub(super) fn f2r_scope_order(rel: *mut HostRel, r: *const c_void, out: *mut *const c_char);
-    pub(super) fn f2r_build_rel(rel: *mut HostRel, ctx: *mut c_void, out: *mut RootBuildRel);
-    pub(super) fn f2r_publish_rel(rel: *mut HostRel, f: *mut c_void);
-    pub(super) fn f2r_key_values(r: *const c_void, f: *const c_void, vals: *mut c_void, tid: *const c_void, values: *const usize, isnull: *const bool, out: *mut u64);
-    pub(super) fn f2r_root_key(cx: *mut HostMemCtx, values: *const usize, att: i32, cached: *mut c_void, key: *const c_char, len: u32, out: *mut RootJsonKey);
-    pub(super) fn f2r_make_row(rel: *mut HostRel, f: *mut c_void, rowcxt: *mut HostMemCtx, tid: *const c_void, values: *const usize, isnull: *const bool, writing: bool, out: *mut RootMakeRow);
-    pub(super) fn f2r_bounds_spec(rel: *mut HostRel, out: *mut RootBoundsSpec);
-    pub(super) fn f2r_time_value(rel: *mut HostRel, heap: *mut HostRel, tup: *mut sift_pg_sys::pg::HeapTupleData, values: *const usize, isnull: *const bool, val: *mut u8, col: i32, from_tuple: bool, out: *mut RootTimeValue);
-    pub(super) fn f2r_stage_row(rel: *mut HostRel, f: *const c_void, tid: *const c_void, out: *mut RootStageRow);
     pub(super) fn f2r_hear_info(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut RootHearInfo);
     pub(super) fn f2r_origin_evidence(rel: *mut HostRel, idx: *mut sift_abi::HostRel, check: bool, concurrent: bool, out: *mut RootOriginEvidence);
     pub(super) fn f2r_hear_step(rel: *mut HostRel, idx: *mut sift_abi::HostRel, out: *mut i32);

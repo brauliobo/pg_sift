@@ -325,7 +325,6 @@
 5	struct	RootReadScopeMap
 7	struct	RootReadiness
 5	struct	RootRefreshInfo
-5	struct	RootRelSizes
 5	struct	RootScopeMapKey
 6	struct	RootSealEligibility
 5	struct	RootSnapshotInfo

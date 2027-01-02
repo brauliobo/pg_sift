@@ -22,8 +22,10 @@
 1	const	CURSOR_MIN
 1	const	EV_CACHE
 1	const	HOST
+1	const	INDEX_KEYS_CAP
 1	const	INDOPTION_DESC
 1	const	INDOPTION_NULLS_FIRST
+1	const	JBV_STRING
 1	const	JPATH_CACHE_SLOTS
 1	const	LIST_ENUM_MAX
 1	const	LIST_MAX
@@ -89,6 +91,7 @@
 1	const	SIFT_F23_TRANSFORM_LOG
 1	const	SIFT_F24_COMPAT_LATEST
 1	const	SIFT_F24_FSM_STRUCT_HEAD
+1	const	SIFT_F2_MAX_COLS
 1	const	SIFT_F8_EXACT_INT
 1	const	SIFT_FSM_BLKNO
 1	const	SIFT_FSM_META_RESERVE
@@ -227,6 +230,7 @@
 5	fn	cell_kind_of
 8	fn	check_comp_hdr
 2	fn	chunk_cc_open_impl
+2	fn	col_def_has_kinds
 3	fn	col_eligible
 5	fn	col_f8_key
 9	fn	col_op_of
@@ -543,12 +547,9 @@
 5	struct	PackGroupC
 26	struct	PartitionTier
 15	struct	PreparedScan
-7	struct	RootBoundsSpec
 11	struct	RootCacheEnv
-9	struct	RootMakeRow
 8	struct	RootSealOpen
 8	struct	RootSealState
-7	struct	RootStageRow
 7	struct	RootTestSeal
 5	struct	RootTestTrackXid
 14	struct	SiftAdaptiveFilter
