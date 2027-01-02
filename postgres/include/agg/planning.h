@@ -640,8 +640,6 @@ struct SiftAggSource
 	void		(*granules) (SiftAggSource *s, SiftAggGranCounts *out);
 };
 #define sift_agg_vexpr_filter ((uint16 (*)(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out)) sift_vtbl_agg_plan_host_pg[271])
-extern SiftAggVexpr *sift_agg_vexpr_dup(MemoryContext cx, const SiftAggVexpr *quals);
-extern void sift_agg_vexpr_cover(const SiftAggVexpr *quals, const SiftAggInput *in, const SiftAggBatch *b);
 typedef struct SiftBatchIter
 {
 	const SiftBatchSel *bs;
@@ -699,11 +697,6 @@ extern PGDLLIMPORT const CustomPathMethods sift_agg_stream_path_methods;
 extern PGDLLIMPORT const CustomPathMethods sift_agg_topn_path_methods;
 extern PGDLLIMPORT const CustomPathMethods sift_agg_two_path_methods;
 extern PGDLLIMPORT const CustomPathMethods sift_agg_window_path_methods;
-extern bool sift_is_agg_scan(const CustomScan *cs);
-extern bool sift_is_agg_family_scan(const CustomScan *cs);
-extern bool sift_is_agg_scan_excl_join_filter(const CustomScan *cs);
-extern bool sift_is_scope_scan(const CustomScan *cs);
-extern bool sift_has_agg_spec(const CustomScan *cs);
 #define SIFT_AGG_ARM_SINGLE		"single"
 #define SIFT_AGG_ARM_TWO_LEVEL	"two_level"
 #define SIFT_AGG_REFUSALS(X) \
@@ -764,8 +757,6 @@ typedef struct SiftRefusalNote
 	double		coverage;
 	double		linked_ratio;
 } SiftRefusalNote;
-extern void sift_agg_arm_used(int level, const char *arm);
-extern double sift_agg_normal_cost(const RelOptInfo *rel, double k);
 typedef enum SiftAggRefusalCat
 {
 	SAGG_RCAT_SHAPE = 0,
@@ -773,18 +764,11 @@ typedef enum SiftAggRefusalCat
 	SAGG_RCAT_BUDGET,
 	SAGG_RCAT_CHILD_UNAVAIL
 } SiftAggRefusalCat;
-extern void sift_agg_arm_candidate_priced(const char *arm, const SiftRefusalCandidate *cand, double scan, double normal);
-extern void sift_agg_arm_candidate_refused(const char *arm, const SiftRefusalCandidate *cand, AggRefusal why, const char *detail, bool of_shape);
-extern void *sift_agg_arms_save(void);
-extern void sift_agg_arms_restore(void *saved, const char *cost_arm, unsigned propagate_mask, double scan_cost, double normal_cost);
 #define sift_agg_arms_noted ((bool (*)(void)) sift_vtbl_agg_plan_host_pg[20])
 extern bool sift_explain_refusals;
-extern void agg_explain_begin(void);
 #define agg_refusals_begin ((void (*)(void)) sift_vtbl_agg_plan_host_pg[9])
 struct PlannedStmt;
 #define agg_explain_planned ((void (*)(const struct PlannedStmt *ps)) sift_vtbl_agg_plan_host_pg[1])
-extern List *agg_explain_take(void);
-extern void sift_agg_note_preagg_used(Oid index_oid);
 #define SIFT_SIP_EXACT_MAX		64
 #define SIFT_SIP_MAX_FPR		0.30
 #define SIFT_SIP_FLAG_READY			(UINT32_C(1) << 0)	/* finalized: every other flag is valid */

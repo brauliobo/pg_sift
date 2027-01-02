@@ -125,11 +125,7 @@ typedef struct SiftAggParSummary
 } SiftAggParSummary;
 extern SiftAggParNode *sift_agg_par_node_begin(const SiftAggSpec *spec, TupleDesc desc, const SiftAggScanSrc *sources, int nsources, struct SiftAggStarRun *star, Snapshot snap, MemoryContext mcx, MemoryContext tuple_cx);
 extern Size sift_agg_par_node_estimate(SiftAggParNode *pn, ParallelContext *pcxt);
-extern bool sift_agg_par_node_next(SiftAggParNode *pn, Datum *values, bool *isnull);
 extern void sift_agg_par_node_rows(SiftAggParNode *pn, struct SiftAggRows *rows, SiftAggScanStats *stats);
-extern void sift_agg_par_node_end(SiftAggParNode *pn);
-extern void sift_agg_par_node_summary(const SiftAggParNode *pn, SiftAggParSummary *out);
-extern uint64 sift_agg_par_node_lookup_rows(const SiftAggParNode *pn);
 #define SIFT_PAR_WORD_AGGS	16
 typedef struct SiftParWordSlot
 {
@@ -200,9 +196,6 @@ typedef struct SiftParWinItem
 } SiftParWinItem;
 #define sift_par_win_run ((bool (*)(const SiftParWinSpec *sp, const SiftParWinItem *it, SiftErr *err)) sift_vtbl_agg_exec_host_pg[146])
 typedef struct SiftAggParScan SiftAggParScan;
-extern SiftAggParScan *sift_agg_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg);
-extern SiftPinWin *sift_agg_par_window(SiftAggParScan *p);
-extern void sift_agg_par_end(SiftAggParScan *p);
 struct ParLoad;
 typedef struct ParSrc
 {
@@ -214,9 +207,6 @@ typedef struct ParSrc
 #define par_src_strs ((void (*)(const ParSrc *s, const struct ParLoad *ld, SiftStrRef *out)) sift_vtbl_agg_exec_host_pg[14])
 typedef struct SiftAggGSink SiftAggGSink;
 typedef void (*SiftAggGSinkFold) (void *arg, const SiftParGroupRow *row);
-extern SiftAggGSink *sift_agg_gsink_new(MemoryContext cx, const SiftParGroupSpec *gs, int nthreads, size_t bytes);
-extern bool sift_agg_gsink_full(const SiftAggGSink *s);
-extern void sift_agg_gsink_drain(SiftAggGSink *s, SiftAggGSinkFold fold, void *arg);
 #define SIFT_PAR_ROWS_MAX_KEYS	SIFT_AGG_MAX_TOPK_ITEMS
 #define SIFT_PAR_ROWS_K_MAX		1024
 typedef struct SiftParRowsSpec
@@ -277,8 +267,6 @@ typedef struct SiftAggPinCol
 	int			leaf;
 	bool		plain_int;
 } SiftAggPinCol;
-extern SiftPinWin *sift_agg_pinrun_window(SiftAggPinRun *r);
-extern void sift_agg_pinrun_end(SiftAggPinRun *r);
 extern SiftAggPinRun *sift_agg_pin_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg,
 									   const SiftAggPipe *pipe, const SiftAggPinCol *cols, int ncols);
 struct SiftAggAggPrice;
@@ -579,7 +567,6 @@ sift_agg_datebin(const SiftAggBin *bin)
 }
 #define sift_datebin_raise ((void (*)(SiftDateBinStatus s)) sift_vtbl_agg_plan_host_pg[300])
 typedef struct SiftWinCarry SiftWinCarry;
-extern void sift_win_carry_put(SiftWinCarry *c, const SiftAggBatch *b);
 typedef struct SiftWinPsKey
 {
 	int			slot;			/* the column of the input */

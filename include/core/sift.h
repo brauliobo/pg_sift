@@ -71,7 +71,6 @@ sift_block_sb(BlockNumber blk)
 	return blk >> SIFT_SB_SHIFT;
 }
 #define SIFT_TSCONFIG_BYTES	128
-extern const char *sift_rel_label(Oid relid);
 typedef struct SiftMaintOptions
 {
 	int32		vl_len_;
@@ -168,8 +167,6 @@ extern const SiftCatalog *sift_catalog(void);
 		PG_END_TRY(); \
 	} while (0)
 extern void _PG_init(void);
-extern void sift_relopt_alias_notice(const char *old, const char *new);
-extern void sift_relopt_removed_notice(const char *name);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_segfmt;
 #endif
@@ -297,13 +294,8 @@ typedef struct SiftSpoolRef
 	uint64		mem;
 	Size		first;
 } SiftSpoolRef;
-extern Size sift_spool_arena_size(Size budget);
-extern Size sift_spool_arena_used(SiftSpoolArena *arena);
 #define sift_spool_budget ((SiftSpool *(*)(Size budget)) sift_vtbl_core_host[97])
 #define sift_spool_pool ((SiftSpool *(*)(SiftSpoolPool *pool)) sift_vtbl_core_host[102])
-extern SiftSpool *sift_spool_shared(SiftSpoolArena *arena, FileSet *fs, const char *name);
-extern SiftSpool *sift_spool_open(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref);
-extern void sift_spool_delete(SiftSpoolArena *arena, FileSet *fs, const char *name, SiftSpoolRef ref);
 #define sift_spool_begin ((SiftSpool * (*)(void)) sift_vtbl_core_host[96])
 #define sift_spool_write ((void (*)(SiftSpool *sp, const void *data, Size len)) sift_vtbl_core_host[106])
 #define sift_spool_len ((uint64 (*)(const SiftSpool *sp)) sift_vtbl_core_host[100])
@@ -535,7 +527,6 @@ extern const char *sift_index_ident(Relation index);
 					  errdetail(__VA_ARGS__), \
 					  errhint("REINDEX INDEX %s rebuilds it from the table.", sift_index_ident(index)))
 extern void sift_page_init(Page page, SiftPageType type, uint64 gen);
-extern void sift_log_pages(Relation index, Buffer *bufs, Page *srcs, int n);
 #include <setjmp.h>
 #include <stdatomic.h>
 #define SIFT_ARENA_ALIGN	64

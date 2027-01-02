@@ -233,7 +233,6 @@ StaticAssertDecl(sizeof(SiftFieldDlTrailer) == 272, "SiftFieldDlTrailer must be 
 extern void sift_wbuf_stage_init(void);
 extern uint64 sift_wbuf_seal(Relation index, bool force);
 extern uint64 sift_wbuf_seal_vacuum(Relation index);
-extern int64 sift_wbuf_bulkdelete(Relation index, const SiftSegEntry *entry, IndexBulkDeleteCallback cb, void *cbstate, IndexBulkDeleteResult *stats);
 #ifndef SIFT_PARALLEL_H
 #define SIFT_PARALLEL_H
 #include "core/sift.h"

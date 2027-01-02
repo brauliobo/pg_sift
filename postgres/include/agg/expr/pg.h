@@ -23,7 +23,6 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_batch_agg_plan_methods;
 #define sift_agg_batch_agg_paths ((void (*)(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra)) sift_vtbl_agg_plan_host_pg[23])
 extern PGDLLIMPORT const CustomScanMethods sift_agg_join_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_asof_plan_methods;
-extern bool sift_agg_join_path_info(const CustomPath *cp, JoinType *jointype, List **restrictlist);
 typedef enum SiftAsofDir
 {
 	SIFT_ASOF_BACKWARD			/* r.ts <= l.ts ORDER BY r.ts DESC LIMIT 1; 1 = forward */
@@ -83,8 +82,6 @@ typedef struct SiftPipeBatch
 _Static_assert(_Alignof(SiftPipeBatch) <= MAXIMUM_ALIGNOF, "SiftPipeBatch must fit in MAXALIGN storage (e.g. CustomScanState newNode)");
 typedef bool (*SiftBatchNextFn) (void *ctx, SiftPipeBatch *out);
 typedef void (*SiftBatchResetFn) (void *ctx);
-extern void sift_batch_register(EState *estate, PlanState *ps, const char *kind, SiftBatchNextFn next, SiftBatchResetFn reset, void *ctx);
-extern void sift_pipe_batch_append_slot(SiftPipeBatch *b, TupleTableSlot *slot);
 #define SIFT_JPAR_MAGIC		0x534A5032U
 typedef struct SiftJoinParDsm
 {
@@ -123,8 +120,6 @@ typedef struct SiftAggFoundFact
 	Relation	index;
 	Snapshot	snap;
 } SiftAggFoundFact;
-extern SiftAggCol sift_agg_found_col(const SiftAggFound *f);
-extern void sift_agg_found_explain(const SiftAggFoundStats *s, ExplainState *es);
 #ifdef SIFT_TESTING
 #define sift_agg_join_test_try_fact_calls ((int64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[255])
 #endif
@@ -142,7 +137,6 @@ typedef struct SiftLookupReads
 	double		index_scans;
 	double		probes;
 } SiftLookupReads;
-extern bool sift_lookup_reads(PlanState *ps, SiftLookupReads *r);
 #include "nodes/parsenodes.h"
 #include "nodes/plannodes.h"
 #include "nodes/bitmapset.h"
@@ -180,30 +174,18 @@ extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const C
 #define sift_agg_short_mutator ((Node *(*)(Node *n, Node *(*fn) (Node *, void *), void *ctx, const PlannerInfo *root, int *in_short)) sift_vtbl_agg_plan_host_pg[233])
 struct AggPlan;
 struct SiftAggAggPrice;
-extern bool sift_agg_compile_fact_source(struct AggPlan *p, GroupPathExtraData *extra, Relation rel);
-extern AttrNumber sift_agg_top_attno_of(PlannerInfo *root, const RelOptInfo *leaf, Index top, AttrNumber attno);
 extern const struct SiftAggAggPrice *sift_agg_plan_bound_scan(struct AggPlan *p);
-extern double sift_agg_plan_read_share(const struct AggPlan *p, double join_rows);
 extern Expr *sift_agg_guarded_qual(PlannerInfo *root, const RelOptInfo *rel, const RestrictInfo *ri);
 extern Expr *sift_agg_plan_json_vars(struct AggPlan *p, const Expr *e, bool values);
 #define sift_agg_json_cast_order_ok ((bool (*)(struct AggPlan *p)) sift_vtbl_agg_plan_host_pg[130])
-extern struct HTAB *sift_cte_folded_cache(void);
 #define sift_cte_float_agg_ok ((bool (*)(const Aggref *a, Query *q, bool quiet_args)) sift_vtbl_agg_plan_host_pg[296])
 extern PlannedStmt *sift_agg_try_adaptive_key_plan(SIFT_PLANNER_PARAMS, const Query *alt_snap, MemoryContext cx, MemoryContext caller, const PlannedStmt *plain, const PlannedStmt *rewritten, bool (*runs_agg) (const PlannedStmt *));
 typedef struct SiftFilterReg SiftFilterReg;
-extern SiftFilterReg *sift_freg_create(MemoryContext cx);
-extern int	sift_freg_add(SiftFilterReg *r, const void *canon, uint32 len);
-extern char *sift_agg_index_advice(Relation base, const SiftAggSpec *spec);
-extern double sift_agg_preagg_base_scan_rows(PlannerInfo *root, RelOptInfo *rel, Oid baserel, const SiftAggSpec *spec, const struct SiftAggAggPrice *scan);
-extern double sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec, double groups, double rows, Cost normal, Cost emit);
 struct SiftAggRelSource;
 extern Path *sift_agg_rows_store_path(PlannerInfo *root, RelOptInfo *rel);
-extern void sift_agg_rows_source_scan_price(PlannerInfo *root, RelOptInfo *rel, const struct SiftAggRelSource *s, const SiftAggSpec *spec, Cost *open, Cost *total);
-extern double sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, const SiftAggSpec *spec, Cost *open, Cost *scan, bool *walks);
 #define sift_agg_unnest_column ((bool (*)(struct AggPlan *p, const Expr *e, SiftAggCol *out)) sift_vtbl_agg_plan_host_pg[265])
 #define sift_agg_quals_in_order ((List *(*)(PlannerInfo *root, List *infos)) sift_vtbl_agg_plan_host_pg[194])
 extern bool sift_agg_unnest_test_ri(const struct AggPlan *p, const RestrictInfo *ri);
-extern Relids sift_agg_plan_base_relids(PlannerInfo *root, RelOptInfo *rel);
 typedef struct SiftAggCompileSnap
 {
 	int			nderive;
@@ -226,7 +208,6 @@ typedef struct SiftAggCompileSnap
 	bool		jexpr_unordered;
 	bool		heap_rows;
 } SiftAggCompileSnap;
-extern bool sift_agg_ec_equates(const EquivalenceClass *ec);
 typedef struct SiftAggResolver
 {
 	bool		(*column) (void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out);
@@ -236,11 +217,8 @@ typedef struct SiftAggResolver
 } SiftAggResolver;
 #define SIFT_ARITH_MAX_TOKENS	32
 #define SIFT_ARITH_MAX_STACK	8
-extern const Expr *sift_agg_date_trunc_source(const Expr *expr, int64 *stride_us);
 #define SIFT_LOCK_MAX_K	4096
 #define sift_agg_limit_of ((uint32 (*)(Query *q)) sift_vtbl_agg_plan_host_pg[147])
-extern List *sift_agg_derive_pack(List *ints, const SiftAggSpec *s);
-extern void sift_agg_derive_unpack(SiftAggSpec *s, const List *ints, int at);
 static inline RangeTblRef *
 sift_agg_rtr(Index rtindex)
 {
@@ -263,8 +241,6 @@ sift_agg_copy_custom_path(const CustomPath *cp)
 	return copy;
 }
 #define sift_agg_case_when ((Node * (*)(Node *cond, Node *e)) sift_vtbl_agg_plan_host_pg[43])
-extern Query *sift_agg_make_query(List *rtable, List *perminfos, List *from, Node *quals, List *tlist);
-extern SortGroupClause *sift_agg_add_sort_clause(TargetEntry *tle, List *tlist, bool need_lt);
 #define SIFT_U64_PTR(p) ((uint64) (uintptr_t) (p))
 #define SIFT_OUT2(o, a, b) do { (o)[0] = (a); (o)[1] = (b); } while (0)
 #define SIFT_OUT4(o, a, b, c, d) do { (o)[0] = (a); (o)[1] = (b); (o)[2] = (c); (o)[3] = (d); } while (0)
@@ -435,33 +411,17 @@ typedef struct AggPlan
 	Cost		dead_dim_total;
 	const struct SiftAggAggPrice *scan;	/* the price of the scan of its index, bound once its pruning and route are fixed (sift_agg_plan_bound_scan); NULL until then */
 } AggPlan;
-extern bool sift_agg_index_owned(const IndexOptInfo *ix);
-extern bool sift_agg_plan_table(AggPlan *p, Oid relid);
-extern void sift_agg_plan_index(AggPlan *p, Relation irel);
-extern SiftAggRel sift_agg_plan_rel(const AggPlan *p);
 #define sift_agg_resolve_column ((bool (*)(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out)) sift_vtbl_agg_plan_host_pg[206])
 #define SIFT_AGG_BQ_RELID	1
 typedef struct SiftAggBq SiftAggBq;
 struct SiftAggExec;
-extern bool sift_agg_bq_plan_ok(PlannerInfo *root, const SiftAggInput *in, const Expr *clause);
-extern int	sift_agg_bq_plan_stage(PlannerInfo *root, const SiftAggInput *in, const Expr *clause);
-extern int	sift_agg_bq_clause_stage(const SiftAggInput *in, const Expr *clause);
-extern bool sift_agg_bq_vx_stable(const SiftAggInput *in, const List *quals);
-extern int64 sift_agg_bq_step(const Expr *clause);
 typedef const SiftVec *(*SiftAggBqCol) (void *arg, const SiftAggInCol *col);
-extern SiftAggBq *sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec, bool ordered);
-extern List *sift_agg_bq_uncast(const List *quals);
-extern SiftAggBq *sift_agg_bq_open_uncast(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec, bool ordered);
-extern void sift_agg_bq_filter(SiftAggBq *bq, SiftBatchSel *bs);
-extern void sift_agg_bq_limit_text_pruning(SiftAggBq *bq, int safe_prefix, int nquals);
 typedef struct SiftAggStep
 {
 	int64		us;
 	ZoneOff    *zone;
 } SiftAggStep;
-extern int64 sift_agg_calendar_step(const Node *e, Index relid, const Var **col, bool *local);
 #define sift_agg_resolve_tz ((pg_tz * (*)(const char *name)) sift_vtbl_agg_plan_host_pg[207])
-extern const char *sift_agg_step_text(int64 us);
 extern SiftStrView sift_vx_strview(const uint8 *p, uint32 len);
 typedef struct SiftVxOut
 {
@@ -482,7 +442,6 @@ sift_vx_affine_check(const SiftAggSpec *spec, const SiftVec *key, const SiftBatc
 }
 #define SIFT_VN_MAX_FACTORS	3
 #define sift_vn_prefix_of ((bool (*)(const SiftAggDerive *a, const SiftAggDerive *b)) sift_vtbl_agg_plan_host_pg[293])
-extern Node *sift_vn_rewrite_aggs_opts(Node *expr, bool rewrite);
 #define SIFT_AGG_PGX_RELID		1
 typedef struct SiftValCache SiftValCache;
 typedef struct SiftAggPgIn
@@ -536,10 +495,7 @@ struct SiftAggDerived
 	const SiftVec *pgin[SIFT_AGG_MAX_COLS];
 	SiftVxOut	out;
 };
-extern bool sift_agg_pgexpr_exec(const Node *e);
 extern SiftAggPgExpr *sift_agg_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const SiftAggPgIn *in);
-extern void sift_agg_pgexpr_reset_cache(SiftAggPgExpr *x);
-extern void sift_agg_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs);
 extern void sift_agg_pgexpr_eval_one(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r);
 extern void sift_agg_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out);
 extern SiftAggPgExpr *sift_agg_pgexpr_bind(MemoryContext cx, const SiftAggSpec *s, const SiftAggDerive *d, SiftAggBqCol col, void *arg, const SiftVec **in);
@@ -550,34 +506,21 @@ typedef struct SiftAggPgItem
 	int			nin;
 	SiftAggCol	col[SIFT_AGG_MAX_COLS];
 } SiftAggPgItem;
-extern SiftAggPgExpr *sift_agg_pgexpr_of(MemoryContext cx, const SiftAggSpec *s, const SiftAggDerive *d, const SiftAggPgItem *it, const SiftAggPgIn *pin);
-extern bool sift_agg_pgexpr_sourceless(const SiftAggSpec *s, const SiftAggDerive *d);
 extern void sift_agg_pgexpr_item(const SiftAggSpec *s, const SiftAggDerive *d, SiftAggPgItem *out);
-extern SiftVecType sift_agg_derive_vec_type(const SiftAggSpec *s, const SiftAggDerive *d);
-extern void sift_agg_pgexpr_item_at(const SiftAggSpec *s, int at, SiftAggPgItem *out);
 extern bool sift_agg_pgexpr_vars(const Expr *e, Index relid, Index elem_relid, List **vars);
 extern Expr *sift_agg_pgexpr_renumber(const Expr *e, Index relid, Index elem_relid, const List *vars);
 #include "utils/memutils.h"
 #include "col/col.h"
 #pragma GCC visibility push(hidden)
-extern void vx_ext_num_arith(MemoryContext bcx, SiftVec *d, uint64 *buf, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f);
-extern void vx_ext_cast_to_datum(MemoryContext bcx, SiftVec *d, const SiftVec *a, SiftVecType from, int scale_from, const uint64 *chk, uint16 n);
-extern void vx_ext_cmp_str(const SiftVec *a, const SiftVec *b, const SiftStrView *bc, bool bk, SiftCmpOp cmp, Oid collid, const uint64 *act, uint16 n, uint64 *true_out);
-extern void vx_ext_cmp_numeric(const SiftVec *a, const SiftVec *b, SiftCmpOp cmp, const uint64 *act, uint16 n, uint64 *true_out);
 #define vx_ext_op_run ((void (*)(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bufs, uint8 *scratch, size_t reg_bytes, const SiftVecOp *op, const uint64 *act, uint16 n, uint64 *m_v, uint64 *m_k, Fail *f)) sift_vtbl_agg_plan_host_pg[235])
 #pragma GCC visibility pop
 #include "access/skey.h"
 #include "utils/rel.h"
 #include "nodes/params.h"
-extern int	sift_agg_calendar_grains(const Node *e, Index relid);
-extern int	sift_agg_qual_private_strategy(Oid opno, Oid opfamily);
 extern void sift_agg_qual_scankeys(PlanState *ps, List *jsonqual, Relation index, List *quals, int extra, ScanKey *keys, int *nkeys, IndexRuntimeKeyInfo **rtkeys, int *nrt);
-extern void sift_agg_json_append_scankeys(List *jsonqual, Oid reloid, bool is_table, ScanKey keys, int *nkeys);
 #define JQ_LENGTH	3
 struct SiftAggSpec;
 extern bool sift_agg_expr_has_jsonb(Node *n);
-extern bool sift_agg_qual_specialize_optional(struct SiftAggSpec *spec, Relation index, bool allow_ext_where);
-extern bool sift_agg_qual_plan_optional(const struct SiftAggSpec *spec, Relation index, List **indexqual_out, List **vqual_out, int *prune_n_out);
 typedef struct SiftTimeBound
 {
 	int			attno;			/* attribute number of Var (on SIFT_AGG_BQ_RELID) */
@@ -594,9 +537,6 @@ typedef struct SiftTimeBound
 	int64		safe_lo;		/* minimum finite column value that cannot raise */
 	int64		safe_hi;		/* maximum finite column value that cannot raise */
 } SiftTimeBound;
-extern bool sift_agg_time_bound_of(const Node *clause, Index relid, ParamListInfo params, SiftTimeBound *out);
-extern bool sift_agg_pgqual_plan_ok(PlannerInfo *root, const SiftAggInput *in, const Expr *clause);
-extern SiftAggPgExpr *sift_agg_pgqual_prepare(MemoryContext cx, PlanState *ps, const List *quals, bool ordered);
 #include "fmgr.h"
 #include "utils/jsonb.h"
 #include "core/cpu.h"
@@ -615,10 +555,7 @@ typedef struct SiftAggElemRte
 	List	   *kinds;			/* SAGG_E_PATH: whether the column is the kind of the member (SIFT_ELEM_KIND_*) and not its value, as int cells */
 } SiftAggElemRte;
 extern SiftAggCol sift_agg_elem_vatt_col(int attno, Oid typid);
-extern int	sift_agg_unnest_group_of(const SiftAggLeaves *r, int att, const char *key);
 #define sift_agg_elem_col_vec ((SiftVec (*)(const SiftAggXElem *e, int c, SiftVecType type, const void *data, const uint64 *valid, uint32 n, MemoryContext cx)) sift_vtbl_agg_plan_host_pg[63])
-extern void sift_agg_unnest_array_rte(const Expr *array, SiftAggElemRte *out);
-extern bool sift_agg_json_text_unambiguous(const char *s);
 typedef struct SiftAggRecFn
 {
 	FmgrInfo	flinfo;
@@ -665,28 +602,16 @@ struct SiftUnnestIn;
 struct SiftAggStarRun;
 struct SiftPred;
 typedef struct SiftAggElemEval SiftAggElemEval;
-extern SiftAggElemEval *sift_agg_elem_eval_open(MemoryContext cx, const List *quals);
 #define sift_agg_elem_eval_where_mask ((bool (*)(const SiftAggElemEval *ee, int col, bool (*pred_mask) (const struct SiftPred *p, const void *ctx, uint8 *mask_out), const void *ctx, uint8 *mask_out)) sift_vtbl_agg_plan_host_pg[67])
-extern bool sift_agg_elem_eval_where_eq_str(const SiftAggElemEval *ee, int col, const char **val_out, uint32 *len_out);
-extern void sift_agg_elem_eval(SiftAggElemEval *ee, const SiftVec *ev, uint32 lo, uint32 hi, const struct SiftUnnestIn *rows, uint64 *keep);
 typedef struct SiftAggRowTests SiftAggRowTests;
-extern SiftAggRowTests *sift_agg_row_tests_open_exec(MemoryContext cx, const SiftAggSpec *spec);
 typedef int (*SiftAggTestColumnSlot) (void *arg, const SiftAggCol *col);
-extern void sift_agg_row_tests_bind_dims(SiftAggRowTests *t, const struct SiftAggStarRun *star, SiftAggTestColumnSlot slot, void *arg);
 typedef struct SiftAggStreamIn
 {
 	const SiftArrayLayout *lay;
 	const uint64 *doc_valid;
 	const SiftVec *ev;
 } SiftAggStreamIn;
-extern void sift_agg_row_tests_eval(SiftAggRowTests *t, const SiftAggStreamIn *in, const SiftVec *col, const int *outer, const uint64 *rows, uint64 yes[][SIFT_VEC_WORDS], uint64 known[][SIFT_VEC_WORDS]);
-extern void sift_agg_row_tests_eval_mask(SiftAggRowTests *t, const SiftAggStreamIn *in, const SiftVec *col, const int *outer, const uint64 *rows, uint32 test_mask, uint64 yes[][SIFT_VEC_WORDS], uint64 known[][SIFT_VEC_WORDS]);
-extern bool sift_agg_row_test_one(SiftAggRowTests *t, int k, const SiftVec *ev, uint32 nel, const SiftVec *outer, const SiftVec *col, uint32 row, ErrorData *const *late, ErrorData **err);
-extern List *sift_agg_ext_required_elems(const SiftAggExt *x, int s, bool *calls);
-extern bool sift_agg_elem_leaf_pred(const SiftAggXElem *el, const OpExpr *eq, SiftColPred *p, SiftColValue *v);
 typedef struct SiftAggLateProbe SiftAggLateProbe;
-extern SiftAggLateProbe *sift_agg_late_probe_open(const List *items, const List *where, EState *estate, const SiftAggRecFn *rec);
-extern uint64 *sift_agg_late_keep(SiftAggLateProbe *lp, SiftAggElemEval *ee, SiftAggRecFn *rec, ExprContext *econtext, MemoryContext cx, SiftVec *ev, uint32 nel, ErrorData ***late);
 typedef struct SiftUnnestIn
 {
 	const SiftArrayLayout *lay;
@@ -697,10 +622,6 @@ typedef struct SiftUnnestIn
 	bool		left;			/* LEFT JOIN LATERAL ... ON true: a parent with no element is one pair with SIFT_UNNEST_NONE */
 } SiftUnnestIn;
 struct SiftAggElemEval;
-extern bool sift_agg_elem_cells_ok(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims);
-extern bool sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims, bool allow_vqual, bool allow_month);
-extern int sift_agg_cells_vqual_absent_leaf(const Node *clause);
-extern const Var *sift_agg_cells_vqual_dict_var(const Node *clause);
 typedef enum SiftMonthUnit
 {
 	SIFT_MUNIT_MONTH = 0,
@@ -709,7 +630,6 @@ typedef enum SiftMonthUnit
 	SIFT_MUNIT_DAY = 3,
 	SIFT_MUNIT_WEEK = 4
 } SiftMonthUnit;
-extern bool sift_agg_shift_date(int32 d0, const Interval *iv, int32 *out);
 #define SIFT_TWO_CELLS_MAX_AGGS	64
 #define SIFT_TWO_BIN_MAX_CLAUSES 4
 typedef enum SiftTwoAggSrc
@@ -756,9 +676,6 @@ typedef struct SiftTwoCellsPlan
 	int			naggs;
 	SiftTwoAggMap agg[SIFT_TWO_CELLS_MAX_AGGS];
 } SiftTwoCellsPlan;
-extern bool sift_agg_month_expr_derive(const SiftAggSpec *spec, int derive_idx, int rdim, SiftMonthUnit *unit_out, SiftAggCol *date_col_out, int *iv_pay_out, Interval *const_iv_out);
-extern bool sift_agg_month_invariant_derive(const SiftAggSpec *spec, int derive_idx);
 #define sift_agg_cells_pgexpr_ok ((bool (*)(const Node *e)) sift_vtbl_agg_plan_host_pg[44])
-extern bool sift_agg_month_expr_jexpr(const SiftAggSpec *spec, int jexpr_idx, int rdim, bool check_iv_bound, SiftMonthUnit *unit_out, int *date_rcol_out, int *iv_pay_out, Interval *const_iv_out);
 #define sift_agg_rdim_shift_interval ((bool (*)(const SiftStarDim *dim, int pay, uint32 row, Interval *out)) sift_vtbl_agg_exec_host_pg[67])
 #endif /* SIFT_AGG_EXPR_PG_H */

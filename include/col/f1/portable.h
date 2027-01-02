@@ -485,18 +485,12 @@ typedef struct SiftColSegment
 } SiftColSegment;
 extern SiftColSegment *sift_cseg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt);
 extern void sift_cseg_close(SiftColSegment *seg);		/* releases buffers only */
-extern void sift_cseg_zone(SiftColSegment *seg, int col, uint32 u, SiftCZone *z);
 extern void sift_cseg_verify_super(SiftColSegment *seg);
 #ifdef SIFT_TESTING
 extern uint64 sift_test_seg_flip_at;
 extern uint8 sift_test_seg_flip_mask;
 #endif
 extern void sift_cseg_probe_init(void);
-extern bool sift_cseg_dirty(SiftColSegment *seg, uint32 u);
-extern bool sift_cseg_net_due(SiftColSegment *seg);
-extern StringInfo sift_cseg_net_build(SiftColSegment *seg);
-extern uint64 sift_col_net_write(SiftWriteTarget *wt, SiftColSegment *seg, const SiftSegEntry *entry, StringInfo net, int *nextents);
-extern void sift_cseg_decode_unit_leaves(SiftColSegment *seg, uint32 u, const bool *want, SiftColBatch *dst);
 typedef bool (*SiftCsegDead) (const ItemPointerData *tid, void *arg);
 extern uint64 sift_cseg_verify(SiftColSegment *seg);
 extern void sift_cdict_retire(Relation index, const SiftDirSnapshot *snap);

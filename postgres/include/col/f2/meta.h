@@ -119,18 +119,13 @@ StaticAssertDecl(sizeof(SiftMetaInlineHeader) == 32, "SiftMetaInlineHeader must 
 StaticAssertDecl(sizeof(SiftColMetaPageData) + sizeof(SiftOwnerRoot) + sizeof(SiftMetaInlineHeader) + SIFT_META_INLINE_MAX_PARTS * sizeof(SiftPartitionEntry) <= SIFT_PAGE_PAYLOAD, "the inline summary fits block 0");
 #define SIFT_FIRST_SLAB_BLKNO	2
 #define SIFT_FIRST_SLAB_BLOCKS	8
-extern SiftShmIndexMeta sift_col_meta_shm(const Relation rel, const SiftColMetaPageData *m);
 extern Buffer sift_col_meta_lock(Relation rel, int lockmode);
 #define sift_col_meta_read ((SiftColMetaPageData (*)(Relation rel)) sift_vtbl_f2_storage_storage_root_rel[7])
-extern void sift_col_meta_plan_cache_invalidate(const RelFileLocator *locator);
 extern bool sift_col_meta_preagg_extrema(Relation rel);
-extern void sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n);
 #define sift_col_meta_read_inline ((SiftColMetaPageData (*)(Relation rel, SiftPartitionEntry **inline_entries, int *n)) sift_vtbl_f2_storage_storage_root_rel[8])
 #define sift_col_meta_read_tail ((SiftColMetaPageData (*)(Relation rel, void *tail_buf, Size tail_cap, Size *tail_len_out)) sift_vtbl_f2_storage_host_pg[35])
 #define sift_col_meta_read_tail_inline ((SiftColMetaPageData (*)(Relation rel, SiftPartitionEntry **inline_entries, int *n, void *tail_buf, Size tail_cap, Size *tail_len_out)) sift_vtbl_f2_storage_host_pg[36])
 #define sift_col_meta_init ((void (*)(Relation rel, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags)) sift_vtbl_f2_storage_storage_root_rel[3])
-extern void sift_col_meta_init_fork(Relation rel, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags);
-extern void sift_col_meta_init_smgr(SMgrRelation srel, ForkNumber fork, bool use_wal, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags);
 #define sift_col_meta_upgrade_minor ((void (*)(Relation rel, uint16 target_minor, uint64 add_compat_flags)) sift_vtbl_f2_storage_storage_root_rel[1])
 #define sift_col_meta_tail_apply ((void (*)(Page page, uint64 set_flag, uint64 clear_mask, void *wire, Size syn_bytes, Size crc_off, Size crc_from)) sift_vtbl_f2_storage_host_pg[37])
 typedef struct SiftStrChunk SiftStrChunk;
@@ -235,13 +230,10 @@ typedef struct SiftPlanSnapshot
 	bool		fingerprinted;
 	uint64		parts_fp, visibility_fp;
 } SiftPlanSnapshot;
-extern bool sift_plan_cache_peek_route(Relation rel, const uint8 *key, SiftManifestRoute *route);
 #define sift_plan_cache_get ((const SiftPlanSnapshot * (*)(Relation rel, MemoryContext mcxt)) sift_vtbl_f2_storage_host_pg[203])
-extern const SiftPlanSnapshot *sift_plan_hydrated_get(Relation rel, MemoryContext mcxt);
 struct SiftF2ScopeLayout;
 struct SiftScopeBaseBins;
 #define sift_plan_scope_map_get ((bool (*)(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out)) sift_vtbl_f2_storage_host_pg[205])
-extern void sift_plan_cache_forget(const RelFileLocator *locator);
 #ifdef SIFT_TESTING
 typedef struct SiftPlanCacheStats
 {
@@ -555,8 +547,6 @@ sift_part_desc_set_exact_mask(SiftPartDesc *d, const void *exc_data, uint64 exc_
 	d->variant_exact_mask = mask;
 	d->section_flags |= SIFT_PART_DESC_EXACT_MASK;
 }
-extern void sift_part_prefer_extents(Relation rel, const SiftExtent *ext, int n);
-extern void sift_part_release_preferred(Relation rel);
 extern SiftPartDesc sift_part_write(Relation rel, const SiftPartIn *in);
 #define SIFT_PACKED_MAX_SLOTS		16
 #define SIFT_COMPACT_FLOOR_BYTES	(256 * 1024)
@@ -630,7 +620,6 @@ extern void sift_tier_host_read(Relation rel, struct SiftTierRemote *remote, uin
 #define sift_part_page_block ((BlockNumber (*)(const SiftPart *part, uint64 page)) sift_vtbl_f2_storage_host_pg[189])
 extern const SiftSecDirEntry *sift_part_section(const SiftPart *part, uint16 tag);
 extern void *sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *len);
-extern void sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len, void *dst);
 extern void sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst);
 typedef struct SiftByteRange
 {
@@ -638,8 +627,6 @@ typedef struct SiftByteRange
 	uint32		len;
 	uint32		dst_off;
 } SiftByteRange;
-extern void sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst_base, SiftIoMode mode);
-extern SiftExtent *sift_part_blocks(const SiftPart *part, int *n);
 typedef struct SiftPartBuf
 {
 	char	   *data;

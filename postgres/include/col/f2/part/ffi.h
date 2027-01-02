@@ -122,11 +122,7 @@ typedef struct SiftF2Store
 	void	   *host_data;		/* sift_col: SiftColRel; sift_table: SiftTblF2Extra */
 } SiftF2Store;
 #define sift_f2_store_open ((SiftF2Store *(*)(Relation rel)) sift_vtbl_f2_storage_host_pg[119])
-extern SiftCompactCut sift_f2_store_cut(const SiftF2Store *s);
 extern void sift_f2_rel_invalidate(Oid relid);
-extern bool sift_f2_leaf_is_path(const SiftF2Store *s, int leaf);
-extern bool *sift_f2_path_key_leaves(const SiftF2Store *s);
-extern SiftCellKind sift_f2_kind_of_attribute(Form_pg_attribute att);
 static inline bool
 sift_f2_attr_is_virtual(Form_pg_attribute att)
 {
@@ -147,7 +143,6 @@ sift_f2_attr_has_leaf(Form_pg_attribute att)
 {
 	return !att->attisdropped && !sift_f2_attr_is_virtual(att);
 }
-extern void sift_f2_cell_of_datum(const SiftF2Store *store, Form_pg_attribute att, Datum d, MemoryContext row_cx, bool spill, SiftCell *c);
 extern Datum sift_f2_bare_datum(Form_pg_attribute att, const char *bytes, uint32 len, MemoryContext cx);
 extern Datum sift_f2_bare_datum_of(Oid typid, const char *bytes, uint32 len, MemoryContext cx);
 typedef void (*SiftF2Invalidator) (uint32 hashvalue);
@@ -155,16 +150,11 @@ extern void sift_f2_invalidator_register(SiftF2Invalidator fn);
 extern uint32 sift_f2_rel_hash(Relation rel);
 extern void sift_f2_invalidate_now(Relation rel);
 extern bool sift_f2_inval_hits(uint32 relhash, uint32 hashvalue);
-extern const int16 *sift_f2_store_part_phys(const SiftF2Store *store, const struct SiftF2ColMap *map, MemoryContext cx);
 extern PGDLLIMPORT const SiftF2HostOps sift_col_host_ops;
 extern PGDLLIMPORT const SiftF2HostOps sift_tbl_host_ops;
 extern const SiftStoreOps sift_f2_store_ops;
 extern const SiftScopeOps sift_f2_scope_ops;
 extern const SiftDictOps sift_f2_dict_ops;
-extern bool sift_f2_attr_num64(Form_pg_attribute att, uint8 *scale);
-extern void sift_f2_num64_cell(Datum d, uint8 scale, MemoryContext row_cx, SiftCell *c);
-extern Datum sift_f2_num64_datum(int64 key, uint8 scale);
-extern Datum sift_f2_num64_exception_datum(const char *payload, uint32 len, MemoryContext cx);
 static inline bool
 sift_f2_type_bare_bytes(Oid typid)
 {
@@ -175,7 +165,6 @@ sift_f2_attr_bare_bytes(Form_pg_attribute att)
 {
 	return sift_f2_type_bare_bytes(att->atttypid);
 }
-extern int	sift_f2_store_attr_leaves(const SiftF2Store *store, int att);
 #include "lib/stringinfo.h"
 #include "port/pg_bitutils.h"
 #include "utils/rel.h"
@@ -212,11 +201,7 @@ StaticAssertDecl(sizeof(SiftTidHashSlotV3) == 12, "a v3 address hash entry is 12
 StaticAssertDecl(offsetof(SiftTidHashSlotV3, granule_id) == 4, "granule_id is at byte 4");
 StaticAssertDecl(offsetof(SiftTidHashSlotV3, fp16) == 8, "fp16 is at byte 8");
 typedef struct SiftTidHashHit SiftTidHashHit;
-extern char *sift_tid_hash_build(const SiftRows *rows, uint16 level, const int *gstart, int ng, bool rpack, uint64 *len);
 typedef struct SiftTidHashBuild SiftTidHashBuild;
-extern void sift_tid_hash_build_begin(SiftTidHashBuild *b, uint64 nrows, uint32 ng, uint64 *len);
-extern void sift_tid_hash_build_add(SiftTidHashBuild *b, const uint64 *tids, uint32 n);
-extern char *sift_tid_hash_build_end(SiftTidHashBuild *b, const SiftGranuleDesc *dir, uint32 ng);
 #include "lib/ilist.h"
 #include "utils/memutils.h"
 #include "nodes/pg_list.h"
@@ -355,16 +340,11 @@ typedef struct SiftF2GranuleBuf
 	int			ext_holds;
 } SiftF2GranuleBuf;
 #define sift_f2_pin_open ((SiftF2PartPin *(*)(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_host_pg[105])
-extern const SiftDvGran *sift_f2_pin_dv_granule(Relation rel, SiftF2PartPin *pin, uint32 g);
 #define sift_f2_pin_tidx ((const SiftTidIndexEntry *(*)(Relation rel, SiftF2PartPin *pin)) sift_vtbl_f2_storage_host_pg[106])
-extern void sift_f2_pin_release(SiftF2PartPin *pin);
 #define sift_f2_pin_hold ((SiftF2PartPin *(*)(SiftF2PartPin *pin)) sift_vtbl_f2_storage_host_pg[104])
 #define sift_f2_pin_unhold ((void (*)(SiftF2PartPin *pin)) sift_vtbl_f2_storage_host_pg[107])
 #define sift_f2_gbuf_hold ((SiftF2GranuleBuf * (*)(SiftF2GranuleBuf *gb)) sift_vtbl_f2_storage_host_pg[75])
-extern SiftF2GranuleBuf *sift_f2_gbuf_hold_ref(SiftF2GranuleBuf *gb);
 #define sift_f2_gbuf_load ((SiftF2GranuleBuf *(*)(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g)) sift_vtbl_f2_storage_host_pg[77])
-extern SiftF2GranuleBuf *sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent);
-extern SiftF2GranuleBuf *sift_f2_gbuf_load_lazy(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent);
 typedef struct SiftF2Loc
 {
 	SiftPartitionEntry entry;
@@ -375,7 +355,6 @@ typedef struct SiftF2Loc
 struct SiftPlanSnapshot;
 typedef SiftF2GranuleBuf *(*SiftF2GranuleLoader) (Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
 extern void f2_gbuf_register_invalidation(void);
-extern void sift_f2_pin_uncache(SiftF2PartPin *pin);
 #include "core/host.h"
 #include "core/f2/ffi.h"
 #include "core/runtime.h"
@@ -682,8 +661,6 @@ typedef struct SiftF2GranCounts
 	uint64		dirty_rows;
 	uint64		sparse_decodes;	/* framed chunks read via partial frame-only I/O */
 } SiftF2GranCounts;
-extern void sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out);
-extern void sift_f2_scan_set_plan(IndexScanDesc scan, const struct SiftPlanSnapshot *plan);
 struct SiftColPred;
 #define SIFT_F2_PULL_MAX_CHILD	16
 typedef struct SiftF2PullCol

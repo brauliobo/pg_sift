@@ -234,8 +234,6 @@ struct ScopeChunkReader
 };
 #define sift_scope_cow_key ((void (*)(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key)) sift_vtbl_f2_scope_host_pg[114])
 #ifndef PGSHIM_H
-extern uint32 sift_scope_root_read(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, ScopeChunkExtent **out, uint32 *count);
-extern SiftPart *sift_scope_extent_open(Relation rel, const ScopeChunkExtent *ext);
 #endif
 #ifdef SIFT_TESTING
 typedef struct SiftScopeChunkStats
@@ -341,7 +339,6 @@ typedef struct ScopeCowDir
 	uint32		version;
 	ScopeCowSpan spans[FLEXIBLE_ARRAY_MEMBER];
 } ScopeCowDir;
-extern void sift_scope_cow_dead_bytes(Relation rel, const SiftPartDesc *root, uint64 *dead_bytes, uint64 *total_bytes);
 #define sift_scope_cow_size ((uint64 (*)(uint32 n)) sift_vtbl_f2_scope_host_pg[115])
 #define SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	64
 #define SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS	8
@@ -555,12 +552,6 @@ typedef struct CParBgPolicyEnv
 	int32		diag_configured_max;
 	int32		diag_effective_max;
 } CParBgPolicyEnv;
-extern void sift_rs_f2b_unnamed_xact_end(bool is_abort);
-extern void sift_rs_f2b_unnamed_subxact_end(bool is_abort_sub, bool is_commit_sub, SubTransactionId my_subid, SubTransactionId parent_subid);
-extern void sift_rs_f2b_xs_add(SiftScopeExecStats *into, const SiftScopeExecStats *x);
-extern void sift_rs_f2b_bridge_xact_end(void);
-extern void sift_rs_f2b_bridge_subxact_end(bool is_abort, bool is_commit, SubTransactionId my_subid, SubTransactionId parent_subid);
-extern void sift_rs_f2b_bridge_unlink(const void *owner);
 StaticAssertDecl(sizeof(ScopeOptSubEntry) == 32, "ScopeOptSubEntry Rust ABI parity");
 StaticAssertDecl(sizeof(ScopeCowSpan) == 56, "ScopeCowSpan Rust ABI parity");
 StaticAssertDecl(sizeof(ScopeCowDir) == 16, "ScopeCowDir Rust ABI parity");
@@ -656,7 +647,6 @@ typedef struct SiftSkipColDesc
 } SiftSkipColDesc;
 StaticAssertDecl(sizeof(SiftSkipColDesc) == 16, "SiftSkipColDesc must be 16 bytes");
 #define sift_skip_build ((bool (*)(const SiftRows *rows, const int *gstart, int ng, const SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[254])
-extern bool sift_skip_join(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *aux, SiftPartBuf *out);
 typedef enum SiftSkipVerdict
 {
 	SIFT_SKIP_PRUNE,			/* no row of the granule passes the predicate */

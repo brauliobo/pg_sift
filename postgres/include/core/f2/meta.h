@@ -383,15 +383,9 @@ typedef struct SiftFsmPageData
 StaticAssertDecl(offsetof(SiftFsmPageData, ext) == 24, "SiftFsmPageData header is 24 bytes");
 #define SIFT_FSM_PAGE_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftFsmPageData, ext)) / sizeof(SiftFsmExtent))
 struct SiftBulkRun;
-extern bool sift_fsm_try_bulk_extent(Relation rel, uint32 want_blocks, SiftExtent *out);
 extern BlockNumber sift_fsm_alloc_meta_page(Relation rel);
 extern void sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid);
-extern void sift_fsm_release_unpublished_blocks(Relation rel, const BlockNumber *blocks, int *n);
-extern void sift_fsm_release_unpublished_blocks_quiet(Relation rel, const BlockNumber *blocks, int *n);
-extern void sift_fsm_release_blocks_quiet(Relation rel, const BlockNumber *blks, int n);
 #define sift_fsm_sweep_orphans ((uint64 (*)(Relation rel)) sift_vtbl_f2_storage_manifest[31])
-extern void sift_fsm_mark_clean_init(Relation rel);
-extern void sift_fsm_note_orphans(const RelFileLocator *loc);
 extern void sift_fsm_track_alloc(Relation rel);
 typedef struct SiftFsmStats
 {
@@ -406,7 +400,6 @@ typedef struct SiftFsmStats
 	uint32		quarantine_extents;
 	uint32		pages;			/* blocks held by the lists themselves */
 } SiftFsmStats;
-extern SiftFsmStats sift_fsm_check(Relation rel);
 typedef struct SiftFsmQuarantinePeek
 {
 	uint64		blocks;
@@ -420,11 +413,6 @@ typedef struct SiftFsmQuarantinePeek
 	bool		struct_replay_blocked;
 } SiftFsmQuarantinePeek;
 #include "core/ffi.h"
-extern SiftFsmQuarantinePeek sift_fsm_quarantine_peek(Relation rel);
-extern const char *sift_fsm_reclaim_blocker(Relation rel, const SiftFsmQuarantinePeek *p);
-extern SiftShrinkBlock sift_fsm_tail_blocker(Relation rel);
-extern SiftShrinkBlock sift_fsm_shrink_block(Relation rel, uint16 shrink_blocked);
-extern uint64 sift_fsm_tail_blocks_fast(Relation rel, BlockNumber hw, BlockNumber nblocks);
 #define SIFT_TAIL_SHRINK_MIN_BLOCKS	4
 #define SIFT_TAIL_SHRINK_WAIT_MS	5
 #ifdef SIFT_TESTING
@@ -443,11 +431,6 @@ typedef struct SiftTailCoarse
 	uint64		total;			/* sum of the five above */
 } SiftTailCoarse;
 #define sift_fsm_tail_policy ((const char *(*)(void)) sift_vtbl_f2_storage_host_pg[152])
-extern bool sift_fsm_tail_enough(uint64 blocks, BlockNumber total, bool relocated);
-extern SiftTailCoarse sift_fsm_tail_coarse(Relation rel, BlockNumber hw, BlockNumber nblocks);
-extern bool sift_fsm_tail_coarse_eligible(const SiftTailCoarse *coarse, BlockNumber hw, bool relocated);
-extern uint64 sift_fsm_tail_pending_meta_blocks(Relation rel, BlockNumber end);
-extern uint64 sift_fsm_suffix_blocks(Relation rel, BlockNumber nblocks, uint64 *matured);
 extern bool sift_fsm_scanned_here(Relation rel);
 #define SIFT_PARTENTRY_TAIL_BACKED	(UINT32_C(1) << 8)
 typedef struct SiftL0Bounds
@@ -545,8 +528,6 @@ typedef struct SiftPartTailView
 #define sift_part_tail_read ((void (*)(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *out)) sift_vtbl_f2_storage_manifest[44])
 struct SiftStructRead;
 typedef bool (*SiftPlanPartMatch) (const struct SiftPartitionEntry *entry, void *arg);
-extern const struct SiftPlanSnapshot *sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg);
-extern void sift_plan_ensure_hydrated(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt);
 #ifdef SIFT_TESTING
 extern void sift_f2_note_plan_tail_hydration(const SiftPartTailView *tv);
 #endif
@@ -808,7 +789,6 @@ typedef struct SiftStructRead
 struct SiftColMetaPageData;
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);
 typedef bool (*SiftManifestMatch)(Relation rel, const SiftPartitionEntry *entry, void *arg);
-extern bool sift_manifest_any_partition(Relation rel, SiftManifestMatch match, void *arg);
 #define sift_manifest_find_entry_ver ((bool (*)(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out, uint64 *ver_out)) sift_vtbl_f2_storage_manifest[39])
 extern SiftPartDesc *sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *entry, int *nparts);
 #define sift_manifest_read_scopes ((SiftManifestScopeRef * (*)(Relation rel, const struct SiftColMetaPageData *meta, int *nscopes)) sift_vtbl_f2_storage_manifest[33])

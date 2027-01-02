@@ -508,8 +508,6 @@ typedef struct SiftPreaggDecl
 	double		bcut[SIFT_PREAGG_MAX_RLEAVES][2];
 } SiftPreaggDecl;
 struct SiftColSchema;
-extern bool sift_preagg_decl_disabled(const char *opt);
-extern const char *sift_preagg_decl_parse(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl, bool *off);
 #define sift_preagg_buckets_parse ((const char *(*)(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl)) sift_vtbl_f2_scope_host_pg[37])
 #define sift_preagg_decl_any ((bool (*)(const SiftPreaggDecl *decl)) sift_vtbl_f2_scope_host_pg[47])
 extern bool sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf);

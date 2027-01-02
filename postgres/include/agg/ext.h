@@ -201,7 +201,6 @@ typedef struct SiftCostInputs
 	Cost		qual_row;		/* what the tests of a row decoded cost beyond its decode: the quals PostgreSQL's executor runs (agg/qual/ffi.h), the search of an IN list */
 } SiftCostInputs;
 #define SIFT_COST_R_BW_CPU		12.0
-extern double sift_agg_cold_share(double pages);
 #define sift_agg_estimate_cost ((void (*)(const SiftCostInputs *in, double selectivity, bool is_preagg, bool is_streaming, double fixed_cost, int n_workers, Cost *startup_out, Cost *total_out)) sift_vtbl_agg_plan_host_pg[69])
 #define sift_agg_choose_workers ((int (*)(const SiftCostInputs *in, double selectivity, bool is_preagg, bool is_streaming, double fixed_cost, int max_workers, Cost *startup_out, Cost *total_out)) sift_vtbl_agg_plan_plan_pb[0])
 struct SiftPreaggIndexSpec;
@@ -223,7 +222,6 @@ typedef struct SiftAggCostIn
 	int			ncols_read;		/* the attributes of the host the statement reads: keys, aggregate arguments, quals */
 	int			natts;			/* the attributes of the relation, which its pages hold alike */
 } SiftAggCostIn;
-extern Cost sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, Oid relid, bool is_table);
 typedef struct SiftAggCardQuery
 {
 	SiftCardPred preds[SIFT_CARD_MAX_PREDS];
@@ -237,7 +235,6 @@ typedef struct SiftAggCardQuery
 #define sift_agg_card_query ((void (*)(const List *clauses, Index relid, const IndexOptInfo *ix, SiftAggCardQuery *out)) sift_vtbl_agg_plan_host_pg[41])
 #define sift_agg_card_rel ((bool (*)(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view)) sift_vtbl_agg_plan_host_pg[42])
 #define sift_agg_card_leaf ((int (*)(const IndexOptInfo *ix, int col)) sift_vtbl_agg_plan_host_pg[40])
-extern double sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, double rows);
 #define sift_agg_group_spill_cost ((Cost (*)(const SiftAggSpec *spec, double groups, double rows, double *need_bytes)) sift_vtbl_agg_plan_host_pg[114])
 typedef struct SiftAggAggPrice
 {
@@ -252,11 +249,7 @@ typedef struct SiftAggAggPrice
 } SiftAggAggPrice;
 extern SiftAggAggPrice sift_agg_agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec);
 #define sift_agg_price_cost ((void (*)(const SiftAggAggPrice *price, double groups, Cost *startup, Cost *total)) sift_vtbl_agg_plan_host_pg[190])
-extern void sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, AttrNumber key, const List *vqual, Cost *open, Cost *total);
 #define sift_agg_fetch_cost ((Cost (*)(bool is_table)) sift_vtbl_agg_plan_host_pg[79])
-extern uint32 sift_agg_const_array_len(const Node *e);
-extern Cost sift_agg_dim_cost(const PlannerInfo *root, const Path *child, const RelOptInfo *fact);
-extern double sift_agg_table_prune(PlannerInfo *root, Index relid, const List *clauses, AttrNumber lead_att);
 #include "access/tupdesc.h"
 #include "nodes/pg_list.h"
 #include "commands/explain.h"
@@ -440,11 +433,7 @@ sift_agg_ext_piped(const SiftAggExt *x)
 {
 	return x != NULL && (x->ndims > 0 || x->series.lo > 0);
 }
-extern SiftAggCol sift_agg_xdim_key_col(const SiftAggXDim *xd, int k);
-extern bool sift_agg_rel_owned(Oid relid, bool is_table);
-extern bool sift_agg_input_holds(const SiftAggInput *in, int att, SiftAggClass cls);
 extern const SiftCardStatsView *sift_agg_rel_card_view(Oid reloid, bool is_table);
-extern SiftAggSource *sift_agg_rel_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted);
 #define SIFT_AGG_MAX_BOUNDS	8
 typedef struct SiftAggBound
 {
@@ -479,35 +468,12 @@ struct SiftAggVexpr
 	int			nsets;
 	SiftAggRangeSet set[SIFT_AGG_MAX_SETS];
 };
-extern void sift_agg_input_init_info(SiftAggInput *in, const IndexOptInfo *ix);
 #define sift_agg_input_init_rel ((void (*)(SiftAggInput *in, Relation index)) sift_vtbl_agg_plan_host_pg[124])
 #define sift_agg_input_init_table ((void (*)(SiftAggInput *in, Relation tbl)) sift_vtbl_agg_plan_host_pg[125])
-extern int sift_agg_input_attno(const SiftAggInput *in, int col);
 #define sift_agg_input_bind ((void (*)(SiftAggInput *in, EState *estate)) sift_vtbl_agg_plan_host_pg[122])
-extern int	sift_agg_input_add_var(SiftAggInput *in, const Var *v);
-extern int	sift_agg_input_add_text(SiftAggInput *in, const Var *v);
-extern int	sift_agg_input_add_value(SiftAggInput *in, const Var *v);
-extern bool sift_agg_inset_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggInSet *out);
-extern void sift_agg_array_elems(ArrayType *a, Datum **elems, bool **nulls, int *n);
-extern bool sift_agg_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListInfo params, EState *estate, bool allow_unbound, const int64 **vals, int *n);
 extern bool sift_agg_param_value(ParamListInfo params, const Param *p, Datum *value, bool *isnull);
-extern Node *sift_agg_bind_param_node(Node *n, ParamListInfo params);
-extern void sift_agg_bind_params(SiftAggSpec *spec, ParamListInfo params);
-extern void sift_agg_bounds_of(const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, int *n, SiftAggBound *bound);
-extern bool sift_agg_or_ranges_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out);
-extern bool sift_agg_null_range_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out);
-extern bool sift_agg_ranges_of(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out);
 #define sift_agg_periodic_ranges ((bool (*)(MemoryContext keep, const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggRangeSet *out)) sift_vtbl_agg_plan_host_pg[168])
-extern bool sift_agg_vexpr_compile(MemoryContext cxt, const Node *e, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out);
 #define sift_agg_vexpr_quals ((bool (*)(MemoryContext cxt, const List *clauses, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)) sift_vtbl_agg_plan_host_pg[272])
-extern void sift_agg_explain_index(ExplainState *es, Oid relid, bool is_table);
-extern void sift_agg_explain_count(ExplainState *es, const char *label, int64 value);
-extern Path *sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups);
-extern void sift_agg_add_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths);
-extern Path *sift_agg_make_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths);
-extern Plan *sift_agg_plan_scan(PlannerInfo *root, CustomPath *best, List *tlist, const CustomScanMethods *methods, Oid indexoid, const Node *exprs);
-extern List *sift_agg_scan_tlist(const List *exprs, Index relid, NodeTag extra);
-extern Datum sift_agg_numeric_from_i128(SiftI128 v, int scale);
 #include "core/cachebudget.h"
 #include "col/hll.h"
 #include "col/col.h"
@@ -559,7 +525,6 @@ typedef struct SiftInSet
 	bool		has_null;
 	bool		has_nan;
 } SiftInSet;
-extern void sift_in_set_add_numeric(SiftInSet *set, Datum num, int scale);
 typedef struct SiftPred
 {
 	SiftPredOp	op;
@@ -584,9 +549,7 @@ extern void sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n
 #define SIFT_PIVOT_MAX_FILTERS	64
 typedef struct SiftFilterMasks SiftFilterMasks;
 #define sift_fmasks_bits ((const uint64 *(*)(const SiftFilterMasks *m, int f)) sift_vtbl_agg_exec_host[3])
-extern bool sift_agg_clause_make_params(MemoryContext cx, const List *quals, SiftAggSpec *spec, SiftClause *out, SiftBytes *canon);
 #define sift_agg_numeric_typmod_scale ((int (*)(int32 typmod)) sift_vtbl_agg_plan_host_pg[160])
-extern bool sift_agg_clause_bind(MemoryContext cx, const List *quals, const SiftAggSpec *spec, SiftClause *out);
 #include "core/compat.h"
 #include "core/span.h"
 #include "access/relscan.h"
@@ -624,5 +587,4 @@ typedef struct SiftAggStrIn
 	const char *p;
 	uint32		len;
 } SiftAggStrIn;
-extern void sift_agg_group_fold_rec(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key_nulls, const SiftAggAccIn *acc);
 #endif /* SIFT_AGG_EXT_H */

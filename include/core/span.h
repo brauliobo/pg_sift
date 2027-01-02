@@ -642,10 +642,7 @@ typedef struct SiftVis
 	int64		heap_pages;
 } SiftVis;
 extern BlockNumber sift_vis_nblocks(Relation heap);
-extern void sift_vis_count(Relation heap, BlockNumber nblocks, BlockNumber *visible, BlockNumber *clean);
-extern void sift_vis_scope(bool on);
 extern void sift_vis_begin(SiftVis *v, Relation heap, Snapshot snapshot, Relation index, uint32 dir_version);
-extern void sift_vis_end(SiftVis *v);
 extern void sift_vis_sb_mask(SiftVis *v, uint32 sb, uint64 *pagemask);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_vis_pause;
@@ -684,8 +681,6 @@ extern void sift_test_hold(int64 key);
 #endif
 extern int	sift_vis_filter_page(SiftVis *v, BlockNumber blk, uint64 *offmask);
 extern void sift_vis_stream_begin(SiftVis *v, SiftVisNext next, void *arg, bool whole);
-extern void sift_vis_stream_end(SiftVis *v);
-extern bool sift_vis_fetch(SiftVis *v, ItemPointer tid, TupleTableSlot *slot);
 #ifndef MAX_GENERIC_XLOG_PAGES
 #define MAX_GENERIC_XLOG_PAGES	4
 #endif

@@ -225,9 +225,7 @@ typedef struct SiftColDeltaPartMap
 	int			nlayers;		/* 1 + those of under */
 	Size		bytes;			/* of a shared map: what its context and those of the maps beneath it hold, which a shared map never changes */
 } SiftColDeltaPartMap;
-extern SiftColDeltaPartMap *sift_col_delta_build_gran_map_at_cut(SiftColDeltaChain *chain, uint64 part_gen, uint32 ngranules, uint32 granule, uint64 max_cut, const SiftColDeltaOps *ops, const char **why);
 extern void sift_col_delta_part_map_free(SiftColDeltaPartMap *map);
-extern const SiftColDeltaGranMap *sift_col_delta_gran_map(const SiftColDeltaPartMap *map, uint32 granule_id);
 #define SIFT_COL_DELTA_MAP_LAYERS	4
 typedef struct SiftColDeltaPatchIter
 {
@@ -235,7 +233,6 @@ typedef struct SiftColDeltaPatchIter
 	const SiftColDeltaPatch *at[SIFT_COL_DELTA_MAP_LAYERS];	/* the newest layer first */
 	const SiftColDeltaPatch *end[SIFT_COL_DELTA_MAP_LAYERS];
 } SiftColDeltaPatchIter;
-extern void sift_col_delta_patches_all(SiftColDeltaPatchIter *it, const SiftColDeltaGranMap *gm);
 static inline int
 sift_col_delta_cell_cmp(const SiftColDeltaPatch *a, const SiftColDeltaPatch *b)
 {
@@ -365,7 +362,6 @@ typedef struct SiftWalk
 	uint64		bound;
 } SiftWalk;
 typedef void (*SiftPagesFill) (char *img, int p, const BlockNumber *blks, int n, void *arg);
-extern void sift_f2_pages_write(Relation rel, const BlockNumber *blks, int n, SiftPagesFill fill, void *arg);
 typedef BlockNumber (*SiftChainPageFn) (Relation rel, BlockNumber blk, Page page, void *arg);
 typedef struct SiftChainReadSpec SiftChainReadSpec;
 typedef bool (*SiftF2PartitionFn) (Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, const SiftPartDesc *parts, int nparts, void *arg);
@@ -414,11 +410,6 @@ typedef struct SiftExtentListPageData
 StaticAssertDecl(offsetof(SiftExtentListPageData, ext) == 24, "SiftExtentListPageData header is 24 bytes");
 struct SiftUncommittedGuard;
 typedef struct SiftBulkRun SiftBulkRun;
-extern Oid	sift_bulk_run_set_building(Oid relid);
-extern bool sift_bulk_run_eligible(Relation rel);
-extern SiftBulkRun *sift_bulk_run_begin(Relation rel, const SiftExtent *ext, int next);
-extern SiftBulkRun *sift_bulk_run_start_fresh(Relation rel, const SiftExtent *ext, int next);
-extern bool sift_bulk_run_fresh(const SiftBulkRun *run, BlockNumber blk);
 extern Page sift_bulk_run_page(SiftBulkRun *run);
 extern void sift_bulk_run_write(SiftBulkRun *run, BlockNumber blk, Page page);
 extern void sift_bulk_run_end(SiftBulkRun *run);
@@ -435,7 +426,6 @@ extern void sift_bulk_extend(Relation rel, const SiftExtent *ext, int next);
 extern void sift_bulk_begin(SiftPartBulkWriter *w, Relation rel);
 extern Page sift_bulk_page(SiftPartBulkWriter *w, BlockNumber blk);
 extern void sift_bulk_end(SiftPartBulkWriter *w);
-extern void sift_bulk_abort(SiftPartBulkWriter *w, uint32 holdoff);
 typedef struct SiftVisF2Guard
 {
 	Relation	index;
@@ -452,7 +442,6 @@ typedef struct SiftVisF2Guard
 } SiftVisF2Guard;
 #define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[170])
 #define sift_vis_f2_manifest_now ((uint64 (*)(Relation index)) sift_vtbl_f2_storage_manifest[7])
-extern void sift_vis_f2_part(SiftVisF2Guard *g, const SiftPartitionEntry *e, const SiftPartDesc *d);
 #define sift_vis_f2_desc ((void (*)(SiftVisF2Guard *g, const SiftPartDesc *d)) sift_vtbl_f2_storage_manifest[6])
 #define sift_vis_f2_current ((bool (*)(SiftVisF2Guard *g)) sift_vtbl_f2_storage_manifest[5])
 typedef struct SiftParPartRef
@@ -536,14 +525,8 @@ StaticAssertDecl(offsetof(SiftXlVmClear, vblock) == 12, "SiftXlVmClear.vblock at
 StaticAssertDecl(offsetof(SiftXlVmClear, flags) == 16, "SiftXlVmClear.flags at offset 16");
 extern void sift_vm_xlog_init(void);
 extern bool sift_vm_rmgr_active(void);
-extern bool sift_vm_apply_set(Relation rel, Buffer vmbuf, uint8 flags, TransactionId horizon, const uint16 *word_idx, const uint64 *bit_or, int nwords);
-extern bool sift_vm_apply_clear(Relation rel, Buffer vmbuf, BlockNumber vblock);
-extern void sift_vm_apply_clear_words(Relation rel, Buffer vmbuf, const uint64 *words);
 struct XLogReaderState;
-extern void sift_l0_xlog_redo(struct XLogReaderState *r);
-extern void sift_l0_xlog_desc(StringInfo buf, struct XLogReaderState *r);
 #define sift_pd_xlog_redo ((void (*)(struct XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[197])
-extern void sift_fsm_struct_reuse_redo(struct XLogReaderState *r);
 #ifdef SIFT_TESTING
 #include "access/xlogreader.h"
 extern void sift_vm_redo_test(XLogReaderState *r);
@@ -551,17 +534,13 @@ extern void sift_vm_redo_test(XLogReaderState *r);
 #define SIFT_F2_PHASE_SCAN		11	/* scanning table */
 #define SIFT_F2_PHASE_TRACK		14	/* installing change tracking */
 #define sift_f2_ambuildphasename ((char *(*)(int64 phase)) sift_vtbl_f2_storage_host_pg[61])
-extern void sift_f2_progress_phase(int phase);
 #ifdef SIFT_TESTING
-extern void sift_f2_build_add_derived_temp(uint64 bytes);
 #endif
 typedef struct SiftF2RowTicker
 {
 	uint32		pending;
 } SiftF2RowTicker;
 #define sift_f2_progress_rows_flush ((void (*)(SiftF2RowTicker *t)) sift_vtbl_f2_storage_host_pg[108])
-extern void sift_f2_progress_scopes(Relation heap, Relation index);
-extern void sift_f2_progress_scopes_done(Relation heap, Relation index);
 typedef struct SiftF2Trace
 {
 	Relation	index;
@@ -571,12 +550,6 @@ typedef struct SiftF2Trace
 	bool		began;
 	bool		census;
 } SiftF2Trace;
-extern void sift_f2_trace_begin(SiftF2Trace *t, Relation index, SiftJob job, bool census);
-extern void sift_f2_trace_phase(const SiftF2Trace *t, const char *phase);
-extern void sift_f2_trace_step(int64 done, uint64 bytes);
-extern void sift_f2_trace_end(SiftF2Trace *t);
-extern void sift_f2_say_maintain(const SiftF2Trace *t);
-extern void sift_fsm_struct_reuse_log(Relation rel, const SiftFsmExtent *ext, uint32 n);
 typedef struct SiftQueueDirectory
 {
 	FullTransactionId min_safexid;
@@ -612,12 +585,6 @@ typedef struct SiftUncommittedGuard
 	bool		armed;
 	bool		may_orphan;
 } SiftUncommittedGuard;
-extern void sift_uncommitted_guard_init(SiftUncommittedGuard *g, Relation rel);
-extern void sift_uncommitted_guard_track_extents(SiftUncommittedGuard *g, const SiftExtent *ext, int n);
-extern void sift_uncommitted_guard_track_blocks(SiftUncommittedGuard *g, const BlockNumber *blks, int n);
-extern void sift_uncommitted_guard_disarm(SiftUncommittedGuard *g);
-extern void sift_uncommitted_guard_abort_quiet(SiftUncommittedGuard *g);
-extern void sift_uncommitted_guard_finish(SiftUncommittedGuard *g, bool committed);
 #include "core/pg.h"
 typedef struct SiftOwnerStats
 {
@@ -656,9 +623,6 @@ typedef struct SiftManifestWalk
 	uint32		npartitions;
 } SiftManifestWalk;
 typedef bool (*SiftManifestPartVisit)(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg);
-extern SiftManifestWalk sift_manifest_walk_open(const SiftStructRead *read);
-extern bool sift_manifest_walk_partitions(const SiftManifestWalk *walk, SiftManifestPartVisit visit, void *arg);
-extern void sift_manifest_walk_close(SiftManifestWalk *walk);
 typedef struct SiftSourceDelta
 {
 	uint64		gen;
@@ -696,5 +660,4 @@ typedef struct SiftSourcePage
 extern uint64 sift_test_manifest_partlist_reads;
 #endif
 static const uint8 sift_mf_zero_bound[SIFT_BOUND_BYTES];
-extern void sift_mf_xlog_init_page(Relation rel, BlockNumber blk, const char *image);
 #endif /* SIFT_CORE_F2_FFI_H */

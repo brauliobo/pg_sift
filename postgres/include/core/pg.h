@@ -13,11 +13,7 @@ typedef enum SiftMemAdmitState
 	SIFT_ADMIT_SPILL = 1,		/* >= 80% soft watermark: spill aggressively */
 	SIFT_ADMIT_DENY = 2			/* >= 100% hard limit: refuse/backpressure before OOM */
 } SiftMemAdmitState;
-extern Size sift_shm_server_memory_limit(void);
-extern Size sift_shm_server_memory_used(void);
 #define sift_shm_mem_pressure ((SiftMemAdmitState (*)(Size extra)) sift_vtbl_runtime_crt_host[52])
-extern bool sift_shm_mem_admit(Size bytes);
-extern void sift_shm_mem_release(Size bytes);
 #ifdef SIFT_TESTING
 #define sift_shm_backend_cache_reserved ((Size (*)(void)) sift_vtbl_runtime_host_pg_testing[13])
 #endif
@@ -52,7 +48,6 @@ sift_shm_drop_context(MemoryContext *cx)
 #else
 #include "utils/dsa.h"
 #include "utils/memutils.h"
-extern void sift_shm_exit_after_connect(void);
 extern void sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg);
 extern void sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg);
 extern bool sift_shm_is_exiting(void);
@@ -240,7 +235,6 @@ typedef struct SiftCombOps
 	uint32		gather_spins;	/* where the queue is hot, the leader waits for this many pauses for the writers that find the lock busy to join its batch (0: it does not) */
 	bool		apply_unlocked;	/* apply() is safe beside another of the group (it retries where one moved what it read): the queue lock is let go before it, so a batch's I/O holds no queue, and the writers park until it ends */
 } SiftCombOps;
-extern void sift_comb_submit(const SiftCombArena *arena, SiftCombQueue *q, const SiftCombOps *ops, void *ctx, SiftCombHdr *req, Size used);
 #include "storage/lmgr.h"
 #include "storage/lock.h"
 #include "storage/lwlock.h"
@@ -287,10 +281,7 @@ typedef struct SiftPartLockShm
 	SiftPartStripe stripe[SIFT_PART_LOCK_STRIPES];
 } SiftPartLockShm;
 StaticAssertDecl(sizeof(SiftPartLockShm) == 512 * 1024, "the partition lock stripes are 512 kB");
-extern uint32 sift_part_shard_stripe(const RelFileLocator *locator, uint64 part_id, uint32 shard);
-extern SiftPartStripe *sift_part_stripes(void);
 extern pg_atomic_uint64 *sift_part_append_counter(const RelFileLocator *locator, uint32 part_id);
-extern uint64 sift_part_appends(const RelFileLocator *locator, uint32 part_id);
 extern pg_atomic_uint64 *sift_part_cd_append_counter(const RelFileLocator *locator, uint32 part_id);
 typedef enum SiftPartLockKind
 {
@@ -349,7 +340,6 @@ StaticAssertDecl(sizeof(SiftMcSlot) % PG_CACHE_LINE_SIZE == 0, "slots are cache-
 StaticAssertDecl(offsetof(SiftManifestCommitCombiner, queues) == sizeof(SiftCombPool), "the queues follow the lines of the pool");
 StaticAssertDecl(SIFT_MC_MAX_BATCH <= SIFT_COMB_BATCH_MAX, "a batch cannot exceed the pool");
 typedef uint64 (*SiftMcPublishFn) (void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n);
-extern uint64 sift_mc_commit(SiftManifestCommitCombiner *mc, const RelFileLocator *rel, const SiftManifestEntryDelta *delta, SiftMcPublishFn publish, void *ctx);
 #if PG_VERSION_NUM >= 180000
 static inline int
 sift_plan_disabled(const Plan *plan, double *cost)
@@ -437,7 +427,6 @@ typedef struct SiftErrCtx
 } SiftErrCtx;
 #define sift_errctx_push ((void (*)(SiftErrCtx *ctx, Oid relid)) sift_vtbl_runtime_host_pg[25])
 #define sift_errctx_pop ((void (*)(SiftErrCtx *ctx)) sift_vtbl_runtime_host_pg[24])
-extern void sift_errctx_push_diagnostic(SiftErrCtx *ctx, Oid relid);
 static inline void
 sift_errctx_segment(SiftErrCtx *ctx, uint64 gen)
 {
@@ -447,8 +436,6 @@ sift_errctx_segment(SiftErrCtx *ctx, uint64 gen)
 #define sift_errctx_freeze ((void (*)(const void *owner)) sift_vtbl_runtime_host_pg[22])
 #define sift_errctx_thaw ((void (*)(const void *owner)) sift_vtbl_runtime_host_pg[26])
 #define sift_errctx_frozen_name ((const char *(*)(Oid relid)) sift_vtbl_runtime_host_pg[23])
-extern char *sift_errctx_name(Oid relid);
-extern void sift_lane_alter_refuse(Relation index, const char *what);
 static inline const char *
 sift_error_keep(const char *s)
 {

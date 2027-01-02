@@ -514,7 +514,6 @@ typedef struct SiftXlPdAppend
 	uint16		is_new;
 } SiftXlPdAppend;
 StaticAssertDecl(sizeof(SiftXlPdAppend) == 40, "SiftXlPdAppend must be 40 bytes");
-extern void sift_pd_apply(Page page, const SiftXlPdAppend *rec, const SiftPendDelRec *enc);
 extern Buffer sift_pd_lock_page(Relation rel, BlockNumber blk, uint32 part_id, int lockmode);
 extern void sift_pd_xlog_append(Relation rel, Buffer buf, const SiftXlPdAppend *rec, const SiftPendDelRec *enc);
 typedef struct SiftMetaNew

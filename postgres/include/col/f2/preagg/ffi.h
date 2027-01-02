@@ -97,7 +97,6 @@ struct SiftCompactLineageGran;
 struct SiftTransformCorrection;
 struct SiftPreaggCostSynopsis;
 struct SiftPreaggFamilyMeta;
-extern bool sift_preagg_index_kll(Relation heap, Oid indexoid, AttrNumber att, Snapshot snap, SiftKll *sketch);
 typedef struct SiftPreaggCellCountsHdr
 {
 	uint32		magic;
@@ -122,7 +121,6 @@ typedef struct SiftPreaggCellCounts
 	SiftPreaggGranCount entries[FLEXIBLE_ARRAY_MEMBER];
 } SiftPreaggCellCounts;
 extern void sift_preagg_cell_counts_build_sec(uint16 hdr_ver, SiftSecInput *secs, int *nsec);
-extern SiftPreaggCellCounts *sift_preagg_cell_counts_read(Relation rel, const SiftPart *part);
 typedef struct SiftPreaggDistinct
 {
 	uint16		n;
@@ -444,8 +442,6 @@ typedef struct SiftDerivedOps
 	{"refresh", RELOPT_TYPE_ENUM, offsetof(type, member.refresh)}
 extern const SiftDerivedOps sift_proj_derived_ops;
 extern const SiftDerivedOps sift_scope_derived_ops;
-extern bytea *sift_derived_parse_options(Datum opts, bool validate, relopt_kind kind, int size, const relopt_parse_elt *tab, int n);
-extern relopt_kind sift_derived_register_options(void);
 extern uint32 sift_derived_part_id(Relation index);
 typedef struct SiftDerivedPredicate
 {
@@ -455,18 +451,8 @@ typedef struct SiftDerivedPredicate
 	TupleTableSlot *slot;
 	Bitmapset  *attrs;
 } SiftDerivedPredicate;
-extern Datum sift_derived_scalar_datum(const SiftF2Store *store, Form_pg_attribute att, int leaf, SiftCell cell, MemoryContext cx);
-extern SiftDerivedPredicate sift_derived_predicate_begin(Relation heap, List *quals);
-extern bool sift_derived_predicate_pass(const SiftDerivedPredicate *p, const SiftDerivedBase *base, const SiftRowBuf *rows, int r, bool *unknown);
-extern void sift_derived_predicate_end(SiftDerivedPredicate *p);
 extern SiftAmKind sift_derived_kind(Oid am);
 extern IndexAmRoutine *sift_derived_routine(const SiftDerivedOps *ops);
-extern SiftDerivedBase sift_derived_base_of(Relation heap, Relation index, Relation rel, SiftF2Store *store);
-extern void sift_derived_note_unusable(Relation index, const SiftDerivedBase *base, const SiftDerivedLinkHeader *header, const char *arm);
-extern SiftDerivedBase sift_derived_bind(Relation heap, Relation index);
-extern SiftDerivedBase sift_derived_bound(Relation heap, Relation index, Relation rel);
-extern void sift_derived_base_close(SiftDerivedBase *base, Relation heap);
-extern SiftDerivedLinkHeader sift_derived_identity(const SiftDerivedBase *base, Relation index);
 #define sift_derived_same_base ((bool (*)(const SiftDerivedLinkHeader *a, const SiftDerivedLinkHeader *b)) sift_vtbl_f2_scope_host_pg[17])
 #define sift_derived_ledger_read ((void (*)(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only)) sift_vtbl_f2_scope_host_pg[9])
 #define sift_derived_ledger_write ((void (*)(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts)) sift_vtbl_f2_scope_host_pg[10])
@@ -476,7 +462,6 @@ extern SiftDerivedLinkHeader sift_derived_identity(const SiftDerivedBase *base, 
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_derived_change_audit;
 #endif
-extern bool sift_derived_quarantine_guard(Relation index, SiftSubxactFn fn, void *arg, MemoryContext run_cx, const char *what);
 #include "core/f2/meta.h"
 #include "col/f2/del/pend.h"
 #include "col/granule/filter.h"
@@ -546,9 +531,7 @@ typedef struct SiftProjPartServe
 } SiftProjPartServe;
 #define sift_proj_serve_part ((SiftProjPartServe (*)(const SiftProjServeIn *in)) sift_vtbl_f2_storage_host_pg[213])
 struct SiftF2Store;
-extern SiftProjColumns sift_proj_columns_of_store(Relation rel, const struct SiftF2Store *store);
 typedef struct SiftProjPartSpec SiftProjPartSpec;
-extern void sift_proj_part_spec(const struct SiftF2Store *store, const SiftProjSpec *s, const SiftProjColumns *cols, SiftProjPartSpec *out);
 typedef struct SiftProjCursor SiftProjCursor;
 typedef struct SiftProjRead SiftProjRead;
 #define sift_proj_read_open ((SiftProjRead *(*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_host_pg[212])

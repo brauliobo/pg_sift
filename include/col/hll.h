@@ -102,9 +102,6 @@ typedef struct SiftCc SiftCc;
 extern void sift_cc_encode_strs(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, SiftCcScan *scan);
 #define sift_cc_encode_strs_dict ((bool (*)(StringInfo out, const uint32 *off, const char *bytes, uint32 n, const SiftCcPolicy *pol, const void *cdict)) sift_vtbl_runtime_host[20])
 #define sift_cc_decode_strs ((void (*)(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off, char **bytes)) sift_vtbl_runtime_host[14])
-extern void sift_cc_decode_strs_dict(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off, char **bytes, const void *ddict);
-extern uint32 sift_cc_strs_bytes(const uint8 *blob, Size len, uint32 n);
-extern void sift_cc_decode_strs_into(const uint8 *blob, Size len, uint32 n, uint32 *off, char *bytes, Size capacity);
 #define sift_cc_encode_bits ((void (*)(StringInfo out, const uint64 *words, uint32 nbits, const SiftCcPolicy *pol)) sift_vtbl_runtime_host[19])
 #define sift_cc_decode_bits ((void (*)(const uint8 *blob, Size len, uint32 nbits, uint64 *words)) sift_vtbl_runtime_host[3])
 #define sift_cc_open_rows_a ((bool (*)(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, bool verify, uint32 nrows, SiftCc **cc)) sift_vtbl_runtime_host[32])

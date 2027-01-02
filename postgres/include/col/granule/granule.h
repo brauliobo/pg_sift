@@ -256,7 +256,6 @@ typedef bool (*SiftGranuleWideVisit) (const SiftGranuleView *v, int col, uint16 
 #define sift_granule_visit_wide ((bool (*)(const SiftGranuleView *v, int c0, int c1, const bool *cols, int r0, int r1, SiftGranuleWideVisit visit, void *arg)) sift_vtbl_col_host_pg[51])
 extern bool sift_key_row_present(bool isnull, uint8 tag);
 #define sift_granule_nonnull_rows ((uint16 (*)(const SiftGranuleView *v, int col, uint16 *out, uint16 cap)) sift_vtbl_col_host_pg[39])
-extern uint16 sift_part_read_nonnull_rows(Relation rel, const SiftPart *part, const SiftGranuleDesc *gdesc, int col, uint16 *out, uint16 cap);
 #define sift_granule_chunk_len ((int (*)(const SiftGranuleView *v, int col)) sift_vtbl_col_host_pg[29])
 #define sift_granule_decode_vec ((void (*)(const SiftGranuleView *v, int col, uint16 row_off, uint16 nrows, SiftVec *dst, const SiftVariantExcStream **exc_out)) sift_vtbl_col_host_pg[30])
 typedef enum SiftMaskState
@@ -419,9 +418,6 @@ typedef struct SiftPartDicts
 extern const SiftPartDict *sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind kind);
 #define sift_granule_prepare_dicts ((void (*)(SiftGranuleView *v, const bool *want)) sift_vtbl_f2_storage_host_pg[166])
 #define sift_part_write_rows ((SiftPartDesc (*)(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier, const SiftRows *rows)) sift_vtbl_col_host_pg[64])
-extern char *sift_part_read_granule(Relation rel, const SiftPart *part, uint32 g, SiftGranuleDesc *desc);
-extern char *sift_part_read_granule_cols(Relation rel, const SiftPart *part, uint32 g, const bool *want, SiftGranuleDesc *desc);
-extern void sift_part_read_granule_into(Relation rel, const SiftPart *part, uint32 g, const bool *want, const SiftGranuleDesc *d, char *rec);
 typedef struct SiftLazyGranule
 {
 	const SiftPart *part;
@@ -434,10 +430,7 @@ typedef struct SiftLazyGranule
 } SiftLazyGranule;
 #define sift_lazy_granule_open_desc ((void (*)(Relation rel, const SiftPart *part, uint32 g, const SiftGranuleDesc *gd, SiftLazyGranule *lg)) sift_vtbl_col_gran[14])
 #define SIFT_GRANULE_READ_BATCH 8
-extern void sift_lazy_granule_open_batch(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 *granules, int n, SiftLazyGranule *batch);
 #define sift_lazy_granule_load ((uint64 (*)(Relation rel, SiftLazyGranule *lg, const int *chunks, int n)) sift_vtbl_col_gran[11])
-extern uint64 sift_lazy_granule_load_framed(Relation rel, SiftLazyGranule *lg, const int *chunks, int n, const uint16 *rows, int nrows, uint64 *sparse_decodes);
-extern uint64 *sift_part_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g);
 #define sift_part_granule_dir ((SiftGranuleDesc * (*)(Relation rel, const SiftPart *part)) sift_vtbl_col_gran[1])
 #ifdef SIFT_TESTING
 extern uint64 sift_test_granule_dir_loads;	/* the granule directories this backend read: a test resets it */
@@ -447,7 +440,6 @@ typedef struct SiftRowVer
 	uint32		xmin;
 	uint32		cmin;
 } SiftRowVer;
-extern SiftRowVer *sift_part_read_vers(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g);
 typedef struct SiftTidIndexEntry
 {
 	uint64		tid_min;
@@ -459,7 +451,6 @@ sift_tid_block_bit(uint64 tid)
 {
 	return UINT64CONST(1) << (((tid >> 16) * UINT64CONST(0x9E3779B97F4A7C15)) >> 58);
 }
-extern SiftTimeStride *sift_part_read_tstride(Relation rel, const SiftPart *part, uint32 g, int *n);
 typedef struct SiftVariantExcSummary
 {
 	uint32		granule;

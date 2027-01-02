@@ -125,7 +125,6 @@ typedef struct SiftTailPick
 	BlockNumber below_part;		/* its rewrite goes below this block: below the part itself and the others */
 	BlockNumber below_cut;		/* when the free space under the part does not hold it: below the block at which a cut saves the share the move already requires */
 } SiftTailPick;
-extern bool sift_tail_pick(const SiftTailSpan *span, int n, BlockNumber hw, uint64 free_blocks, BlockNumber min_gap, SiftTailPick *out);
 static inline uint64
 sift_tail_blocks_from(const SiftExtent *ext, int n, BlockNumber cut)
 {
@@ -136,7 +135,6 @@ sift_tail_blocks_from(const SiftExtent *ext, int n, BlockNumber cut)
 	return blocks;
 }
 typedef struct SiftTailPart SiftTailPart;
-extern bool sift_tail_pick_cut(const SiftTailSpan *span, const SiftTailPart *part, int n, BlockNumber hw, bool require_end, uint64 free_blocks, BlockNumber min_gap, BlockNumber from, BlockNumber *cut);
 #define SIFT_PF_BUDGET_PAGES	8192	/* 64 MB of the stream */
 typedef struct SiftPfRun SiftPfRun;
 typedef struct SiftPfPlan

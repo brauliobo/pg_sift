@@ -181,7 +181,6 @@ extern PGDLLIMPORT bool sift_cache_stress;
 extern MemoryContext sift_cache_create_context(const char *name);
 extern MemoryContext sift_cache_create_context_in(MemoryContext parent, const char *name);
 extern void sift_cache_adopt_in(MemoryContext cx, MemoryContext parent);
-extern void sift_cache_resync_context(MemoryContext cx);
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 #define sift_cache_delete_context(cx) MemoryContextDelete(cx)
 #define sift_cache_free(ptr) pfree(ptr)
@@ -244,8 +243,6 @@ typedef struct SiftMemTracker
 	struct SiftMemTracker *parent;	/* server credit is held at the root */
 	Size		base;			/* what the tree held when the tracker began (sift_mem_rebase): not counted */
 } SiftMemTracker;
-extern int	sift_mem_maint_kb(void);
-extern Size sift_mem_raw_bytes(SiftBudgetClass cls);
 extern Size sift_mem_par_budget(SiftBudgetClass cls, int nparticipants, int noperators);
 extern Size sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators);
 static inline Size
@@ -254,24 +251,17 @@ sift_mem_pool_cap(Size budget, uint32 nshares)
 	const Size	share = budget / Max(nshares, 1U);
 	return Max((Size) BLCKSZ, Min(share, SIFT_MEM_POOL_MAX_INLINE));
 }
-extern void sift_mem_init(SiftMemTracker *t, const char *name, MemoryContext parent_cx, bool create_child, SiftBudgetClass cls, int nparticipants, int noperators);
-extern void sift_mem_init_slice(SiftMemTracker *t, const char *name, MemoryContext cx, bool owns_cx, SiftBudgetClass cls, Size budget);
 extern void sift_mem_init_sub(SiftMemTracker *t, const char *name, MemoryContext cx, bool owns_cx, Size slice_bytes);
 extern void sift_mem_rebase(SiftMemTracker *t);
-extern void sift_mem_commit(SiftMemGrant *grant, MemoryContext cx, Size bytes);
 extern void sift_mem_end(SiftMemTracker *t);
 extern Size sift_mem_used(SiftMemTracker *t);
 extern SiftMemPressure sift_mem_shared_pressure(const SiftMemTracker *t);
 extern SiftMemPressure sift_mem_pressure(SiftMemTracker *t, bool exact);
-extern bool sift_mem_would_exceed(SiftMemTracker *t, Size extra);
-extern void *sift_mem_alloc(SiftMemTracker *t, MemoryContext cx, Size bytes);
 extern MemoryContext sift_mem_allocset_create(MemoryContext parent, const char *name);
-extern MemoryContext sift_mem_generation_create(MemoryContext parent, const char *name);
 extern MemoryContext sift_mem_allocset_exact_create(MemoryContext parent, const char *name);
 extern void sift_mem_release_os(Size freed_bytes);
 extern void sift_mem_reset_release(MemoryContext cx);
 extern void sift_mem_delete_release(MemoryContext cx);
-extern void sift_mem_trim_os(void);
 extern void sift_mem_trim_if_free(Size min_free_bytes);
 typedef struct SiftRssReleaseReport SiftRssReleaseReport;
 static inline void

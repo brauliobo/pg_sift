@@ -20,8 +20,6 @@ typedef struct SiftDirChain
 	int			maxblocks;
 } SiftDirChain;
 typedef struct SiftDirPart SiftDirPart;
-extern int	sift_dirchain_parts(const SiftDirChain *chain, SiftDirPart **parts);
-extern int	sift_dirchain_read(Relation index, BlockNumber root, uint64 version, int room, SiftSegEntry **segs, SiftDirChain *chain);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_dir_flat_max;
 extern PGDLLIMPORT int sift_test_dir_leaf_max;
@@ -40,15 +38,8 @@ StaticAssertDecl(offsetof(SiftWbufPageHeaderData, next) == offsetof(SiftLanePage
 #define SiftLaneHdr(page)		((SiftWbufHeaderData *) SiftPageGetData(page))
 #define SiftLaneHead(page)		((SiftLanePageHead *) SiftPageGetData(page))
 #define SiftLaneRoom(page)		(SIFT_PAGE_PAYLOAD - SiftPageGetUsed(page))
-extern void sift_lane_init_page(Page page, Size hdrsize);
-extern uint32 sift_lane_npages(const SiftWbufHeaderData *hdr);
-extern Buffer sift_lane_read_locked(Relation index, BlockNumber blk, int mode);
-extern void sift_lane_read_header(Relation index, const SiftSegEntry *e, SiftWbufHeaderData *hdr);
 extern uint64 sift_lane_seal(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *));
-extern uint64 sift_lane_rotate(Relation index, Size hdrsize, uint16 format, uint16 flags);
-extern Buffer sift_lane_lock_tail(Relation index, uint64 gen, const BlockNumber *tail, int nlanes, int *lane);
 typedef void (*SiftLaneFill) (Page cur, Page np, Page hp, void *arg);
-extern Buffer sift_lane_grow(Relation index, uint64 gen, BlockNumber hdr_blk, int lane, Buffer cur, Size hdrsize, uint32 limit, SiftLaneFill fill, void *arg, bool *crossed);
 typedef void (*SiftLaneLinkFill) (Page cur, Page np, void *arg);
 #define SIFT_EDIT_HEAD	96
 #define SIFT_EDIT_EXTRA	64
@@ -72,8 +63,6 @@ StaticAssertDecl(sizeof(SiftPageEdit) == 232 && offsetof(SiftPageEdit, page) == 
 extern void sift_page_edit_begin(SiftPageEdit *e, Buffer buf, Size headlen);
 extern void sift_page_edit_extra(SiftPageEdit *e, Size off, Size len);
 extern void sift_page_edit_end(Relation index, SiftPageEdit *e, int n);
-extern BlockNumber *sift_lane_blocks(Relation index, const SiftSegEntry *entry, int *n);
-extern SiftExtent *sift_lane_extents(Relation index, const SiftSegEntry *entry, int *n);
 typedef struct SiftPartOf SiftPartOf;
 typedef struct SiftDirParts
 {
@@ -83,7 +72,6 @@ typedef struct SiftDirParts
 } SiftDirParts;
 extern void sift_dirpart_mutate(SiftDirParts *e, const SiftDirChange *chg, SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra);
 #define sift_dirpart_leave ((void (*)(SiftDirParts *e)) sift_vtbl_f1_host[16])
-extern int	sift_dir_parts_read(Relation index, const SiftDirSnapshot *snap, SiftSegEntry **segs, SiftDirPart **parts);
 #include "access/transam.h"
 #include "datatype/timestamp.h"
 #include "storage/bufmgr.h"
@@ -126,9 +114,6 @@ new_locked(Relation index, BlockNumber blkno)
 	return ReadBufferExtended(index, MAIN_FORKNUM, blkno, RBM_ZERO_AND_LOCK, sift_maint_ring);
 }
 extern Buffer lock_meta(Relation index, int mode);
-extern void store_update(Relation index, const SiftDirChange *chg, bool publish, SiftWriteTarget *published);
-extern BlockNumber alloc_blocks(Relation index, Buffer metabuf, uint32 want, uint32 min, uint32 *got);
-extern BlockNumber alloc_blocks_below(Relation index, Buffer metabuf, uint32 want, uint32 min, BlockNumber limit, uint32 *got);
 #include "postgres.h"
 #ifdef SIFT_TESTING
 #include "access/generic_xlog.h"

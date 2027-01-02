@@ -156,35 +156,14 @@ typedef enum SiftBaseChange
 	SIFT_BASE_REBUILT = 8,
 } SiftBaseChange;
 typedef void (*SiftDerivedPartFn)(Relation rel, uint64 part_id, const struct SiftPartDesc *part, void *arg);
-extern int sift_derived_inspect_parts(Relation index, const struct SiftColMetaPageData *meta, SiftDerivedPartFn visit, void *arg);
-extern bool sift_am_oid_is_derived(Oid am);
-extern bool sift_derived_predicate_ok(List *predicate, bool require_leakproof);
 #define sift_derived_check ((void (*)(struct SiftCheck *ck, Oid indexoid)) sift_vtbl_f2_scope_host_pg[4])
-extern Oid sift_derived_base_oid(Relation heap, Oid indexoid);
-extern Oid sift_derived_plan_base_oid(Relation heap, Oid indexoid);
 extern void sift_derived_status(struct StatusRow *row, Relation heap, Relation base, Relation index);
-extern bool sift_maintenance_option(const char *name);
-extern void sift_derived_alter_options(Relation heap, Relation index, bool rebind, bool tuning);
-extern void sift_derived_set_options(Relation index, const List *cmds);
-extern void sift_derived_localize_base(Relation index);
 extern void sift_derived_partition_ddl(Node *stmt);
-extern void sift_derived_sync_index_partitions(Oid oid);
-extern void sift_derived_sync_parent_depend(Relation index);
-extern List *sift_derived_drop_bases(Relation heap, List *drop, bool concurrent);
-extern void sift_derived_renamed_base(Relation heap, Oid base);
-extern bool sift_derived_capture_identity(Relation heap, Relation index, uint32 *base_schema_hash, uint32 *spec_hash);
-extern void sift_derived_rekey(Relation heap, Relation index, uint32 old_base_schema_hash, uint32 old_spec_hash);
 extern void sift_derived_check_base_alter(Relation heap, Relation base);
-extern bool sift_derived_wants_restart(Relation index);
-extern void sift_derived_request(Relation index);
-extern void sift_derived_request_delayed(Relation index);
-extern void sift_derived_request_for_base(Relation base);
 extern void sift_derived_request_for_base_part(Relation base, SiftBaseChange change, uint64 dirty);
 extern void sift_derived_queue_change(Relation base, SiftBaseChange change, SubTransactionId sub, uint64 rows, bool journal);
 #define sift_derived_step ((SiftMaintStep (*)(Oid indexoid)) sift_vtbl_f2_scope_preagg_derived_maint_api[4])
-extern void sift_derived_refresh_now(Relation heap, Relation index);
 #define sift_derived_reclaim ((SiftMaintStep (*)(Relation index, const SiftMaintClaim *claim)) sift_vtbl_f2_scope_host_pg[15])
-extern void sift_derived_maintain(Oid indexoid, struct MaintainResult *res);
 #define PROGRESS_PARTICIPANTS 5
 #define PROGRESS_CELLS 5
 #define PROGRESS_BUFFERS(X) \
@@ -273,13 +252,9 @@ typedef struct SiftParLeader
 	WalUsage   *walusage;
 	BufferUsage *bufferusage;
 } SiftParLeader;
-extern SiftParLeader *sift_par_enter(bool concurrent);
-extern bool sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers, Size shared_size, Size parts_size, Snapshot snapshot);
 extern PGDLLIMPORT int sift_test_par_workers;
 extern int sift_par_launch_workers(SiftParLeader *ldr);
-extern double sift_par_divisor(int nworkers);
 #define sift_par_wait ((void (*)(SiftParLeader *ldr)) sift_vtbl_runtime_host_pg[52])
-extern void sift_par_end(SiftParLeader *ldr);
 typedef struct SiftParWorker
 {
 	shm_toc    *toc;
@@ -293,8 +268,6 @@ typedef struct SiftParWorker
 	LOCKMODE	indexlock;
 	bool		restored;
 } SiftParWorker;
-extern void sift_par_worker_begin(SiftParWorker *w, shm_toc *toc);
-extern void sift_par_worker_end(SiftParWorker *w);
 typedef struct SiftParBarrier
 {
 	Barrier		barrier;
@@ -471,20 +444,12 @@ typedef struct SiftApiRel
 	SiftMetaPeek peek;
 	const struct SiftInspectOps *inspect;
 } SiftApiRel;
-extern SiftApiRel sift_api_open(Oid relid, LOCKMODE lock);
-extern void sift_api_close(SiftApiRel *r, LOCKMODE lock);
-extern const char *sift_api_am_name(SiftApiAm am);
 static inline bool
 sift_api_am_is_derived(SiftApiAm am)
 {
 	return am >= SIFT_API_PROJ && am <= SIFT_API_SCOPE;
 }
-extern bool sift_api_am_of(Relation rel, SiftApiAm *am);
-extern bool sift_api_am_by_oid(Oid amoid, SiftApiAm *am);
-extern void sift_api_check_desc(TupleDesc desc, const Oid *types, int nmin, int ncols);
 #define sift_api_percent ((Datum (*)(uint64 part, uint64 whole)) sift_vtbl_runtime_host_pg[3])
-extern Datum sift_api_ratio(uint64 num, uint64 den);
-extern const char *sift_api_shrink_blocked_by(uint16 shrink_blocked);
 typedef struct SiftApiSpace SiftApiSpace;
 enum PartCol
 {
@@ -643,10 +608,6 @@ typedef struct SiftInspectOps
 } SiftInspectOps;
 extern const SiftInspectOps sift_directory_inspect_ops;
 extern const SiftInspectOps sift_f1_table_inspect_ops;
-extern bool sift_inspect_lock_busy(const LOCKTAG *tag, LOCKMODE mode);
-extern void sift_inspect_maintain_table_acl(Relation rel);
-extern const SiftInspectOps *sift_meta_inspect_ops(SiftMetaPeek peek, bool table);
-extern const SiftInspectOps *sift_meta_quarantine_ops(SiftMetaPeek peek);
 struct SiftAnalyzerConfig;
 extern Datum sift_result_row(FunctionCallInfo fcinfo, Datum *values, bool *nulls);
 extern PGDLLEXPORT Datum sift_match(PG_FUNCTION_ARGS);			/* (text, text) bool */
@@ -672,6 +633,5 @@ extern Datum sift_worker_history_dir(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_quarantine_rows(PG_FUNCTION_ARGS);	/* () setof record: the index files recorded as damaged in this database */
 extern PGDLLEXPORT Datum sift_worker_history(PG_FUNCTION_ARGS);	/* (regclass) record: when the last step ended well, its job and time, the failures noted */
 extern PGDLLEXPORT Datum sift_json_build_object(PG_FUNCTION_ARGS);	/* (VARIADIC "any") json */
-extern void sift_json_build_object_swap(Query *q);	/* the calls of json_build_object in a query tree call sift.json_build_object */
 extern PGDLLEXPORT Datum sift_facet_counts(PG_FUNCTION_ARGS);	/* SRF */
 #endif /* SIFT_CORE_SCAN_TYPES_H */

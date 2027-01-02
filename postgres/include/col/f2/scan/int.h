@@ -25,8 +25,6 @@ typedef struct SiftRowBound
 } SiftRowBound;
 #define SIFT_ROW_BOUNDS_MAX	4
 #define sift_f2_native_order_matches ((bool (*)(Relation index)) sift_vtbl_f2_storage_host_pg[98])
-extern int	sift_f2_first_reaching(const struct SiftPlanSnapshot *plan, const uint8 *lo);
-extern int	sift_f2_last_overlapping(const struct SiftPlanSnapshot *plan, int from, const uint8 *hi);
 extern void sift_f2_ord_plan_init(void);
 #ifdef SIFT_TESTING
 #define F2_STAT_ADD(field, n)	(sift_f2_scan_stats.field += (n))
@@ -178,19 +176,12 @@ typedef struct PartPreds
 	int64		sub_time_lo;
 	int64		sub_time_hi;
 } PartPreds;
-extern void load_rest(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg, const bool *decided, bool need_tids);
 extern SiftStatus sift_f2_sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint64 *maybe, int r, SiftErrBuf *err);
 #define sift_f2_scan_append_ext ((int (*)(F2Scan *s, int kept)) sift_vtbl_f2_agg_host[39])
-extern bool sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int nexc, const SiftColPred *preds, int npreds, const bool *cf_ok, SiftCfiltPred *cf);
-extern bool sift_f2_select_entry(const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftF2KeySet *keys, const SiftF2TimeWin *time, SiftF2TimeWin *win);
 #define sift_f2_slab_wanted ((bool (*)(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, const SiftPartTailView *tv)) sift_vtbl_f2_storage_host_pg[117])
 #define sift_f2_scan_prepare ((void (*)(IndexScanDesc scan, F2Scan *s)) sift_vtbl_f2_agg_host[40])
-extern bool sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_unneeded);
 extern void sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s);
 #define sift_f2_scan_plan_get ((const struct SiftPlanSnapshot * (*)(Relation rel, const F2Scan *s)) sift_vtbl_f2_storage_host_pg[113])
-extern void sift_f2_scan_count(IndexScanDesc scan);
-extern void sift_f2_scan_sort_put(F2Scan *s, const SiftColSchema *schema, uint64 tid, bool maybe, const ColView *views, int r);
-extern HeapTuple sift_f2_returned_tuple(IndexScanDesc scan, F2Scan *s);
 static inline bool
 sift_f2_scan_whole_parts(const F2Scan *s)
 {
@@ -221,11 +212,6 @@ typedef struct F2Unit
 	uint64		manifest_ver;
 } F2Unit;
 typedef void (*F2UnitFn) (F2Scan *s, Relation rel, const F2Unit *u, void *arg);
-extern bool part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx);
-extern void scan_span(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp, uint32 lo, uint32 hi, const SiftPendDelIndex *px, Snapshot snap);
-extern void scan_slab(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, BlockNumber l0_head, const SiftPendDelIndex *px, Snapshot snap);
-extern void compile_preds(F2Scan *s, const SiftColSchema *schema);
-extern bool sift_f2_part_wanted(F2Scan *s, const SiftPartTailView *tv, const SiftPartDesc *d);
 #define walk_units ((void (*)(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap, const uint64 *staged, int nstaged, bool want_px, F2UnitFn fn, void *arg)) sift_vtbl_f2_storage_host_pg[183])
 static inline bool
 sift_f2_frontier_ready(const F2Scan *s)
@@ -259,7 +245,6 @@ typedef struct SiftDynPred SiftDynPred;
 typedef struct SiftStoreScanOpts SiftStoreScanOpts;
 typedef struct SiftStoreScan SiftStoreScan;
 typedef struct SiftStorePart SiftStorePart;
-extern void sift_f2_store_scan_close(SiftStoreScan *s);
 typedef struct SiftStoreRuntimeKey SiftStoreRuntimeKey;
 #ifndef SIFT_COL_F1_FFI_H
 typedef struct SiftStoreQuals
@@ -277,7 +262,6 @@ typedef struct SiftStoreQuals
 #else
 typedef struct SiftStoreQuals SiftStoreQuals;
 #endif
-extern void sift_f2_store_compile_quals(Relation rel, const SiftF2Store *store, const List *quals, List *jsonqual, MemoryContext cx, SiftStoreQuals *out);
 struct SiftStoreScan;
 typedef struct SiftPartRead SiftPartRead;
 struct SiftStorePart
@@ -297,7 +281,6 @@ struct SiftStorePart
 	int64		rank;			/* a scan with a bound: the rank of the best granule of the part (granule_rank), its place among the parts of the run */
 };
 #define sift_store_granule_prune ((SiftStorePrune (*)(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions)) sift_vtbl_f2_storage_host_pg[268])
-extern bool sift_store_granule_answered(SiftStorePart *p, uint32 g);
 #include "agg/engine.h"
 #include "agg/gen/gen.h"
 #include "agg/expr/pg.h"

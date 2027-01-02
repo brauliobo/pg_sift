@@ -447,7 +447,6 @@ typedef struct SiftVexprOut
 #define sift_vexpr_ctx_new ((SiftVexprCtx * (*)(MemoryContext cxt)) sift_vtbl_agg_exec_host_pg[204])
 #define sift_vexpr_ctx_free ((void (*)(SiftVexprCtx *ctx)) sift_vtbl_agg_exec_host_pg[203])
 #define sift_vexpr_eval ((void (*)(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, const uint64 *active, uint16 n, SiftVexprOut *out)) sift_vtbl_agg_exec_host_pg[205])
-extern uint16 sift_vexpr_filter(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, uint64 *active, uint16 n);
 static inline SiftStrView
 sift_vstr_make(const char *p, uint32 len)
 {
@@ -624,5 +623,4 @@ typedef bool (*SiftWinNext) (void *src, SiftWinBatch *out);
 typedef void (*SiftWinSkip) (void *src, const int64 *part_key, const bool *part_nulls);
 typedef void (*SiftWinEmit) (void *arg, const SiftWinRow *row);
 typedef struct SiftWindowExec SiftWindowExec;
-extern SiftWindowExec *sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_bytes, SiftWinNext next, SiftWinSkip skip, void *src, SiftWinEmit emit, void *emit_arg);
 #endif /* SIFT_AGG_VEC_H */

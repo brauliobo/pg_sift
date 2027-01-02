@@ -60,11 +60,6 @@ typedef struct SiftAggOrder SiftAggOrder;
 typedef bool (*SiftAggGroupNext) (void *arg, TupleTableSlot *slot);
 struct SiftAggSweep;
 struct SiftAggScanSrc;
-extern SiftAggOrder *sift_agg_order_run(MemoryContext cx, const SiftAggSpec *spec, TupleTableSlot *slot, struct SiftAggSweep *sweep, SiftAggGroupNext next, void *arg);
-extern struct SiftAggSweep *sift_agg_order_sweep(const SiftAggSpec *spec, const struct SiftAggScanSrc *src, int nsources, Snapshot snap, SiftAggScanStats *stats, TupleDesc desc);
-extern bool sift_agg_order_next(SiftAggOrder *o, TupleTableSlot *slot);
-extern void sift_agg_order_end(SiftAggOrder *o);
-extern void sift_agg_explain_groups(const SiftAggSpec *spec, const SiftAggOrder *o, uint64 spills, ExplainState *es);
 #define SIFT_TOPK_MAX_K		65536
 typedef Datum (*SiftTopKValue) (void *ctx, int item, bool *isnull);
 typedef int (*SiftTopKCompare) (void *ctx, int item, Datum worst, bool isnull, SortSupport order);
@@ -281,8 +276,6 @@ struct SiftAggGroup
 typedef bool (*GroupAccFn) (const SiftAggGroup *g, uint32 mask, const AggAcc *acc);
 #define group_acc_may_overflow ((bool (*)(const SiftAggGroup *g, uint32 mask, const AggAcc *acc)) sift_vtbl_agg_exec_host_pg[4])
 #define group_raise_overflow ((bool (*)(const SiftAggGroup *g, uint32 mask, const AggAcc *acc)) sift_vtbl_agg_exec_host_pg[11])
-extern bool group_ht_any(const SiftAggGroup *g, uint32 mask, const SiftSaltedHT *ht, GroupAccFn fn);
-extern bool group_bulk_any(const SiftAggGroup *g, GroupAccFn fn);
 #define group_tables_next ((bool (*)(SiftAggGroup *g, Datum *values, bool *isnull)) sift_vtbl_agg_plan_host_pg[12])
 #define sift_rs_rows_text_at ((void (*)(const SiftVec *v, uint16 row, const uint8 **ptr_out, uint32 *len_out)) sift_vtbl_agg_exec_host_pg[164])
 static inline bool
@@ -350,17 +343,8 @@ group_acc_op(const SiftAggCall *a)
 	}
 	return AGGA_NONE;
 }
-extern void group_filter_use(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec);
-extern void group_filter_use_mask(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *argvec, uint64 fclause_mask);
 extern bool sift_agg_group_takes_cells(const SiftAggGroup *g);
-extern void sift_agg_group_merge_cells(SiftAggGroup *g, SiftVec *const *keyvec, const AggAcc *acc, uint16 n);
 extern void sift_agg_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc);
-extern void sift_agg_group_update_cells_prov(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc, uint64 eval_fclause_mask, const uint8 *agg_mode);
-extern void sift_agg_group_merge_dist(SiftAggGroup *g, int agg, SiftVec *const *keyvec, SiftVec *arg, uint16 n);
-extern void sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, bool filters);
-extern void sift_agg_group_update_dist_cells_prov(SiftAggGroup *g, int agg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, uint64 eval_fclause_mask);
-extern void sift_agg_group_update_dist_batch(SiftAggGroup *g, const int *aggs, int naggs, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, bool filters);
-extern bool group_compact_any(const SiftAggGroup *g, const AggSet *set, GroupAccFn fn);
 static inline bool
 acc_nan_row(const SiftVec *v, uint16 r)
 {
@@ -510,7 +494,6 @@ typedef struct AggGen
 	uint64		last_direct;
 	uint32		mem_checks;
 } AggGen;
-extern void agg_gen_fold(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec, uint16 r);
 #define agg_gen_datum ((Datum (*)(AggGen *gen, int j, AggAcc *acc, bool *isnull)) sift_vtbl_agg_exec_host_pg[1])
 extern void agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull);
 typedef struct AggGenSort AggGenSort;

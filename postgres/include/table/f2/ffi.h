@@ -83,7 +83,6 @@ typedef struct SiftF2ColMap
 	bool	   *missing_null;
 	SiftCell   *missing_cell;
 } SiftF2ColMap;
-extern void sift_tbl_f2_flush_all_slabs(Relation rel);
 #define sift_tbl_f2_apply_key_order ((void (*)(Relation rel, SiftF2Store *store)) sift_vtbl_table_host_pg[25])
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_headered_strings;
@@ -99,8 +98,6 @@ struct SiftTblVis
 	uint64		pd_epoch;		/* of an MVCC snapshot: the epoch of its reads of the pending deletes (sift_pend_del_log), 0 for another kind */
 	CommandId	pd_cid;			/* the command the epoch sees to: a snapshot moved to a later one checks again */
 };
-extern void sift_tbl_f2_vis_begin(SiftTblVis *v, Relation rel, Snapshot snap);
-extern SiftPendDelIndex *sift_tbl_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head, Snapshot snap);
 #define sift_tbl_f2_fetch_filter_page ((int (*)(IndexFetchTableData *fetch, Snapshot snap, BlockNumber vblock, uint64 *offmask)) sift_vtbl_table_host_pg[28])
 extern const TableAmRoutine sift_tbl_v2_methods;
 extern const SiftTableFormatOps sift_tbl_v2_ops;
@@ -149,7 +146,6 @@ extern void sift_tbl_f2_multi_insert(Relation rel, TupleTableSlot **slots, int n
 extern void sift_tbl_f2_finish_bulk_insert(Relation rel, SiftTamOptions options);
 extern void sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bstrategy);
 extern void sift_tbl_f2_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bstrategy, bool explicit_maintain);
-extern void sift_tbl_f2_fold_col_deltas(Relation rel, const char *operation);
 #define sift_tbl_f2_scan_analyze_next_block ((bool (*)(TableScanDesc scan, ReadStream *stream)) sift_vtbl_table_host_pg[36])
 extern bool sift_tbl_f2_scan_analyze_next_tuple(TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *liverows, double *deadrows, TupleTableSlot *slot);
 #define sift_tbl_f2_rewrite_rows ((double (*)(Relation OldTable, Relation NewTable, TransactionId OldestXmin)) sift_vtbl_table_host_pg[35])
@@ -164,15 +160,9 @@ extern Datum sift_upgrade_table(PG_FUNCTION_ARGS);
 #include "core/cachebudget.h"
 #include "storage/buf.h"
 extern void sift_col_delta_ops_make(SiftColDeltaOps *ops, void *ctx, bool (*visible) (void *ctx, TransactionId xmin, CommandId cid));
-extern uint64 sift_col_delta_part_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftPartDesc *part, SiftTblVis *vis, uint64 manifest_ver, uint64 inputs);
-extern SiftColDeltaPartMap *sift_col_delta_load_part_map_view(Relation rel, const SiftPartitionEntry *entry, const struct SiftPartTailView *tv, uint64 part_gen, uint32 ngranules, SiftTblVis *vis, uint64 snap_manifest_ver);
 typedef struct SiftColDeltaScan SiftColDeltaScan;
-extern void sift_partition_check(Relation rel, const SiftPartitionEntry *entry);
-extern bool sift_col_delta_read_captured_chain(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftColDeltaPrune *prune, SiftColDeltaChain *chain);
 extern SiftColDeltaPartMap *sift_col_delta_load_map_pruned(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv,
 														const SiftColDeltaPrune *prune, uint32 ngranules, SiftTblVis *vis, uint64 manifest_ver, bool *settled);
-extern void sift_col_delta_append_redo(XLogReaderState *r);
-extern void sift_col_delta_append_desc(StringInfo buf, XLogReaderState *r);
 typedef struct SiftCdCoverage
 {
 	uint64		part_gen;
@@ -256,9 +246,7 @@ typedef struct SiftColDeltaDiskReader
 	uint64		snap_manifest_ver;
 	uint32	   *head_mask;
 } SiftColDeltaDiskReader;
-extern uint32 sift_col_delta_head_mask(SiftColDeltaDiskReader *d, const SiftPartTailView *tv);
 extern SiftColDeltaPageReader sift_col_delta_disk_reader(SiftColDeltaDiskReader *d);
-extern BlockNumber sift_col_delta_data_head(SiftColDeltaDiskReader *disk, const SiftPartTailView *tv);
 #define SIFT_XL_CDDIR_NEW_PAGE	(UINT16_C(1) << 0)	/* buf 0 is newly initialized with SiftXlCddirNewHdr */
 #define SIFT_XL_CDDIR_HAS_TAIL	(UINT16_C(1) << 1)	/* buf 1 is SIFT_PT_PART_TAIL updated atomically */
 #define SIFT_XL_CDDIR_V2_COV	(UINT16_C(1) << 8)	/* CDDIR v2 coverage records follow entries (uint32 ncov + SiftCdCoverage[ncov]) */

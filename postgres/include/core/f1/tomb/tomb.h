@@ -118,26 +118,14 @@ typedef struct SiftTombLog
 	void	   *runs;			/* the entries before ents and the chain members before hotm, in temp files (TombRuns in Rust) */
 } SiftTombLog;
 #define SIFT_PJ_TAG_WORDS		4
-extern void sift_tomb_init(SiftTombLog *t, MemoryContext cxt, SiftDirSnapshot **dir);
-extern const SiftSegEntry *sift_tomb_find_seg(const SiftDirSnapshot *dir);
-extern SiftSegEntry sift_tomb_new_segment(Relation rel, SiftSegKind kind, uint8 format);
-extern void sift_tomb_forget(SiftTombLog *t);
 extern void sift_tomb_sync(Relation rel, SiftTombLog *t);
 extern void sift_tomb_sync_header(Relation rel, SiftTombLog *t);
-extern uint64 sift_tomb_entries(Relation rel, const SiftDirSnapshot *dir);
-extern void sift_tomb_set_chan(Relation rel, SiftTombLog *t, const SiftTombChan *c);
-extern void sift_tomb_set_keys(Relation rel, SiftTombLog *t, const SiftTombKeys *k);
 typedef struct SiftTombAppend
 {
 	Buffer		head;
 	Buffer		tail;
 	int			count;
 } SiftTombAppend;
-extern SiftTombAppend sift_tomb_prepare_update(Relation rel, SiftTombLog *t, const SiftTomb *ent);
-extern void sift_tomb_edit(const SiftTombAppend *append, const SiftTomb *ents, SiftPageEdit *ed);
-extern void sift_tomb_release_update(Relation rel, const SiftTombAppend *append);
-extern void sift_tomb_append(Relation rel, SiftTombLog *t, uint64 key, TransactionId xid, CommandId cid, SiftTombKind kind, uint16 flags, uint64 succ);
-extern void sift_tomb_append_many(Relation rel, SiftTombLog *t, const SiftTomb *ents, int n);
 /*
  * Rewrites the tombstone segment without the entries keep() refuses, under the lock that keeps appenders out, and switches the
  * new segment in (the old pages are released with a safexid). Returns the entries kept.
@@ -145,7 +133,6 @@ extern void sift_tomb_append_many(Relation rel, SiftTombLog *t, const SiftTomb *
 typedef bool (*SiftTombKeep) (SiftTomb *e, void *arg);	/* may rewrite the entry it keeps */
 extern uint64 sift_tomb_rewrite(Relation rel, SiftTombLog *t, SiftTombKeep keep, void *arg);
 typedef bool (*SiftTombKeepDv) (SiftTomb *slots, uint32 n, void *arg);
-extern uint64 sift_tomb_rewrite_dv(Relation rel, SiftTombLog *t, SiftTombKeep keep, SiftTombKeepDv keep_dv, void *arg);
 extern bool sift_tomb_hot_pred(const SiftTombLog *t, uint64 key, uint64 *pred);
 static inline const uint64 *
 sift_tomb_hot_roots(const SiftTombLog *t, const uint64 *tag, int n, uint64 *out)
@@ -164,7 +151,6 @@ typedef enum SiftXidState
 	SIFT_XID_OPEN,
 	SIFT_XID_ABORTED
 } SiftXidState;
-extern SiftXidState sift_xid_state(TransactionId xid);
 /* Does the tombstone e (not a LOCK) delete its row for an MVCC snapshot: UNKNOWN when its transaction is beyond the commit log (nothing is claimed) */
 typedef enum SiftTombVerdict
 {

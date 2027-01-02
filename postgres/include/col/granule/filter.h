@@ -42,16 +42,8 @@ typedef enum SiftF2VacuumMode
 } SiftF2VacuumMode;
 extern IndexBulkDeleteResult *sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode);
 extern IndexBulkDeleteResult *sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode, SiftMaintStep *step_out);
-extern SiftMaintStep sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim);
 #define sift_f2_maint_request ((bool (*)(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo)) sift_vtbl_f2_storage_host_pg[95])
-extern SiftCompactPolicy sift_f2_compact_policy(Relation rel);
-extern void sift_f2_queue_refresh(Relation index, Oid base, SiftRefreshPolicy policy);
-extern void sift_f2_queue_refresh_wake(Relation index, Oid base, SiftRefreshPolicy policy);
 #define sift_f2_maint_wake ((bool (*)(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo)) sift_vtbl_f2_storage_host_pg[97])
-extern void sift_f2_maint_note_parts(Relation rel, const struct SiftPartitionEntry *entries, int n, bool after_fold);
-extern void sift_f2_maint_note_flushes(Relation rel, const struct SiftPartitionEntry *entries, int n);
-extern bool sift_f2_request_tail_if_due(Relation rel);
-extern void sift_f2_rescan_rel(Relation rel);
 extern bool sift_maint_par_commit_lock(void);
 extern void sift_maint_par_commit_unlock(uint32 holdoff);
 #if PG_VERSION_NUM >= 190000
@@ -59,7 +51,6 @@ extern void sift_maint_par_commit_unlock(uint32 holdoff);
 #else
 #define SIFT_VALIDATION_VM_FLAG VISIBILITYMAP_ALL_VISIBLE
 #endif
-extern BlockNumber sift_vm_dirty_capture(SiftVmDirtySet *ds, Relation heap, uint8 vm_flag, BlockNumber limit);
 #include "col/f2/preagg/v2.h"
 #include "core/store/ops.h"
 #include "col/f2/part/ffi.h"
@@ -85,7 +76,6 @@ typedef struct SiftF2DiffEnv
 } SiftF2DiffEnv;
 #endif
 typedef void (*SiftCdGroupCellFn) (uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *ctx);
-extern void sift_cdi_walk_group(const SiftColDeltaPatch *p, SiftCdGroupCellFn fn, void *ctx);
 typedef struct SiftCdRemapMap SiftCdRemapMap;
 #ifndef SIFT_S49_STANDALONE
 struct F2Scan;
@@ -93,14 +83,7 @@ struct SiftColSchema;
 typedef struct SiftCdiScan SiftCdiScan;
 typedef struct SiftCdiMapSlot SiftCdiMapSlot;
 #define sift_cdi_map_remap_tids ((void (*)(const SiftColDeltaPartMap *map, uint32 g, uint64 *tids, int n)) sift_vtbl_f2_storage_storage_col_delta[1])
-extern const SiftColDeltaGranMap *sift_cdi_map_granule(const SiftColDeltaPartMap *map, uint32 g);
-extern bool sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, struct SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged);
-extern void sift_cdi_flush_remapped_delete(Relation index, struct SiftTxnStage *st, uint64 tid);
 typedef struct SiftCdiValidation SiftCdiValidation;
-extern SiftCdiValidation *sift_cdi_validation_begin(Snapshot snapshot);
-extern void sift_cdi_validation_end(SiftCdiValidation *c);
-extern bool sift_cdi_validation_holds(Relation index, SiftCdiValidation *c, uint64 tid);
-extern void sift_f2_track_note_unchanged(Relation index, ItemPointer new_tid);
 typedef struct SiftDeltaPart
 {
 	Relation	rel;
@@ -118,9 +101,7 @@ sift_cdi_snapshot_map(SiftDeltaPart part)
 	sift_f2_delta_ops.open(&reader, &part);
 	return reader.source;
 }
-extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver);
 #endif
-extern uint64 *sift_cdi_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g, const SiftColDeltaGranMap *gm);
 static inline bool
 sift_cdi_gran_remaps(const SiftColDeltaGranMap *gm)
 {
@@ -162,7 +143,6 @@ typedef struct SiftTidBlockHeader
 	uint32		n_patches;		/* PFOR_MINI: the rows held apart */
 } SiftTidBlockHeader;
 StaticAssertDecl(sizeof(SiftTidBlockHeader) == 8, "SiftTidBlockHeader must be 8 bytes");
-extern void sift_chunk_tids_head(const SiftChunk *c, int n, int w, uint64 *out);
 typedef struct SiftChunkOpts
 {
 	SiftCompressTier tier;
@@ -176,13 +156,10 @@ typedef struct SiftChunkOpts
 #define sift_chunk_framed ((bool (*)(const SiftChunk *c)) sift_vtbl_f2_storage_host_pg[12])
 #define sift_put_cc_ints ((int (*)(StringInfo s, const int64 *vals, int n, const SiftChunkOpts *opt)) sift_vtbl_col_host_pg[67])
 #define sift_chunk_put ((void (*)(StringInfo body, const SiftColIn *col, int n, SiftChunkRef *ref, const SiftChunkOpts *opt)) sift_vtbl_col_host_pg[11])
-extern void sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChunkRef *ref, const SiftChunkOpts *opt);
 extern bool sift_promo_infer(const SiftColIn *col, int n, const SiftDictEnc *dict, SiftColPromo *out);
 extern void sift_promo_zone(const SiftColPromo *pm, const SiftColIn *col, int n, SiftZone *z);
 #define sift_promo_strs ((void (*)(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len)) sift_vtbl_col_host_pg[66])
 typedef struct SiftPromoPrefix SiftPromoPrefix;
-extern void sift_prefix_put_head(StringInfo s, const SiftPromoPrefix *cx);
-extern Size sift_prefix_get_head(const char *b, const char *end, SiftPromoPrefix *cx);
 #define sift_promo_prefix_infer ((bool (*)(const SiftColIn *col, int n, const SiftDictEnc *dict, SiftColPromo *out)) sift_vtbl_f2_storage_host_pg[215])
 extern uint32 sift_part_dict_max(uint64 nn);
 #define sift_dict_enc_build ((SiftDictEnc *(*)(const SiftColIn *col, int n)) sift_vtbl_col_host_pg[23])
@@ -221,7 +198,6 @@ typedef struct SiftDictPredCache
 	uint64	   *bits;
 	uint64	   *maybe_bits;		/* NULL unless the predicate is an extended one */
 } SiftDictPredCache;
-extern SiftDictPredCache *sift_dict_pred_prepare(const SiftColPred *p, uint32 n, const uint32 *off, const char *bytes);
 typedef struct SiftFsstPredCache SiftFsstPredCache;
 typedef struct SiftFsstChunk
 {
@@ -361,7 +337,6 @@ typedef struct SiftRangeZone
 } SiftRangeZone;
 StaticAssertDecl(sizeof(SiftRangeZone) == 48, "range zone must be 48 bytes");
 extern Oid *sift_range_zone_types(Relation rel, const struct SiftRows *rows);
-extern const SiftRangeZone *sift_range_zone_read(Relation rel, const struct SiftPart *part, int *n);
 static inline const SiftVariantExcEntry *
 sift_exc_entries(const SiftExcHeader *h)
 {

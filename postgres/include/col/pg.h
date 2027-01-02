@@ -83,7 +83,6 @@ typedef struct SiftColScanHeader
 } SiftColScanHeader;
 extern const SiftColFormatOps sift_col_f1_ops;
 #define sift_col_ops ((const SiftColFormatOps * (*)(Relation index)) sift_vtbl_col_am[27])
-extern const SiftColFormatOps *sift_col_ops_of_major(uint16 major);
 #include "access/tupdesc.h"
 #include "nodes/nodes.h"
 #include "col/col.h"
@@ -94,28 +93,11 @@ extern const SiftColFormatOps *sift_col_ops_of_major(uint16 major);
 #include "storage/buf.h"
 #include "utils/rel.h"
 #include "utils/snapshot.h"
-extern const SiftColLeafStats *sift_col_leaf_stats(Relation index, bool scope);
-extern const SiftColZones *sift_col_zones(Relation index, bool scope);
 typedef struct SiftColLeafMemo SiftColLeafMemo;
-extern SiftColIndexMeta *sift_col_index_meta(Relation index, SiftColLeafMemo *memo);
-extern const SiftColIndexMeta *sift_col_index_defs(Relation index);
-extern const char *sift_col_leaf_name(Relation index, const SiftColDef *def);
-extern uint8 sift_col_type_of_oid(Oid typid);
-extern bool sift_col_int_datum(Oid typid, Datum d, int64 *out);
-extern Oid	sift_col_def_typid(TupleDesc desc, const SiftColDef *def);
-extern char *sift_col_leaf_path(TupleDesc desc, const SiftColDef *def);
-extern char *sift_col_leaf_type(TupleDesc desc, const SiftColDef *def);
 #define sift_col_is_index ((bool (*)(Relation index)) sift_vtbl_col_am[23])
-extern bool sift_col_is_index_oid(Oid indexoid);
-extern Oid	sift_col_am_oid(void);
 extern PGDLLIMPORT int sift_col_format_minor;	/* the minor of the segments written: 4, or 3 to stay readable by 3.0 */
 typedef struct SiftColShredAdapter SiftColShredAdapter;
-extern SiftColShredAdapter *sift_col_shred_create_for(MemoryContext mcxt, TupleDesc desc, int natts, const char *paths);
-extern void sift_col_shred_reset_keys(SiftColShredAdapter *a);
-extern void sift_col_shred_keep_payloads(SiftColShredAdapter *a);
-extern void sift_col_shred_row(SiftColShredAdapter *a, const Datum *values, const bool *isnull, SiftColRow *row, const int *first, MemoryContext mcxt);
 struct SiftShredRecheck;
-extern void sift_col_shred_row_rc(SiftColShredAdapter *a, const Datum *values, const bool *isnull, SiftColRow *row, const int *first, MemoryContext mcxt, struct SiftShredRecheck *rc);
 enum
 {
 	SIFT_COL_DICT_AUTO,
@@ -184,8 +166,6 @@ typedef struct SiftColOptions
 } SiftColOptions;
 #define SIFT_COL_DEAD_AUTO	0
 extern const SiftColOptions *sift_col_options(Relation index);
-extern const char *sift_col_options_paths(Relation index);	/* "" when none; the shredder parses it */
-extern const char *sift_col_options_preagg(Relation index);	/* "" when none (default) */
 extern const char *sift_col_options_buckets(Relation index);	/* "" when none */
 extern const char *sift_col_options_rollup_leaves(Relation index);	/* "" when none (automatic) */
 extern const char *sift_col_options_rollup_columns(Relation index);	/* "" when none */
@@ -194,19 +174,13 @@ extern const char *sift_col_options_key_columns(Relation index);	/* NULL when th
 extern const char *sift_col_options_point_tid_columns(Relation index);	/* "" when none */
 extern const char *sift_col_options_connect(Relation index);	/* "" when none */
 extern const char *sift_col_options_row_key(Relation index);	/* "" when off, "auto" before the build has chosen the primary key */
-extern bool sift_col_is_scope_journal(Relation index);
 extern const char *sift_col_options_count_columns(Relation index);	/* "" when none */
-extern const char *sift_col_options_key_cut(Relation index);	/* "" when none */
-extern const char *sift_col_options_order_array_columns(Relation index);	/* NULL when not set: the build chooses */
 extern const char *sift_col_options_order_layout(Relation index);	/* "" when not set (auto) */
-extern const char *sift_col_options_order_array_group(Relation index);	/* "" when none */
 extern const char *sift_col_options_key_order(Relation index);	/* "" when none */
 extern const char *sift_col_options_hll_columns(Relation index);	/* "" when none */
 extern const char *sift_col_options_sketches(Relation index);	/* "" when none */
 extern const char *sift_col_options_skip_index(Relation index);	/* "" when none */
 extern const char *sift_col_options_time_slice(Relation index);	/* "" when none (off) */
-extern void sift_col_warn_f2_deprecated_relopts(Relation index, Datum before);
-extern void sift_col_warn_f2_build_relopts(Relation heap, Relation index);
 extern PGDLLEXPORT Datum sift_col_handler(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_f1_index_info(PG_FUNCTION_ARGS);	/* (index regclass): rows, segments, bytes, units, simd level name, ... */
 extern PGDLLEXPORT Datum sift_col_f1_extents(PG_FUNCTION_ARGS);	/* (index regclass): where every run of blocks of the file lies */
@@ -241,12 +215,6 @@ typedef struct SiftIxScan
 	TupleTableSlot *islot;		/* an index only row: the asked columns of the index tuple, every other column NULL */
 	Buffer		vmbuf;
 } SiftIxScan;
-extern int	sift_ix_att_pos(Relation ix, AttrNumber att);
-extern void sift_ixscan_init2(SiftIxScan *s, Relation rel, Relation ix, Snapshot snap, int nkeys, AttrNumber a, AttrNumber b);
-extern void sift_ixscan_rescan(SiftIxScan *s, ScanKey keys);
-extern TupleTableSlot *sift_ixscan_next_slot(SiftIxScan *s);
-extern bool sift_ixscan_next(SiftIxScan *s, Datum *a, bool *na, Datum *b, bool *nb);
-extern void sift_ixscan_end(SiftIxScan *s);
 #include "col/hll.h"
 #include "utils/array.h"
 #include "utils/jsonb.h"
@@ -300,9 +268,6 @@ typedef struct SiftConnSpecs
 	bool		automatic;		/* the option is 'auto: ..': the connections were chosen from the foreign keys (sift_conn_auto) */
 	SiftConnSpec *c[SIFT_CONN_MAX_CONNECTIONS];
 } SiftConnSpecs;
-extern AttrNumber sift_conn_index_column(Relation index, AttrNumber heap_att);
-extern bool sift_conn_integer_type(Oid typid);
-extern Oid	sift_conn_relation_oid(Oid index_table, const char *schema, const char *name, LOCKMODE lock, bool missing_ok);
 typedef enum SiftJournalIdentityStatus
 {
 	SIFT_JID_OK = 0,
@@ -319,16 +284,8 @@ typedef struct SiftJournalIdentity
 	AttrNumber	bound_attnum;
 } SiftJournalIdentity;
 #define sift_f2_journal_resolve ((SiftJournalIdentity (*)(Relation heap, Relation index, AttrNumber referenced_key, bool inspect_header)) sift_vtbl_f2_storage_host_pg[82])
-extern SiftJournalIdentity sift_f2_journal_bind_lock(Relation heap, Relation index, AttrNumber referenced_key, const char *context);
 #define sift_check_alter_table_deps ((void (*)(Node *parse, Oid named, LOCKMODE lock)) sift_vtbl_table_host_pg[6])
-extern SiftConnSpecs *sift_conn_specs(Relation child_index);
-extern void sift_conn_specs_free(SiftConnSpecs *all);
-extern AttrNumber sift_conn_parent_key(Relation child_index, Oid parent);
 struct SiftDependEdge;
-extern bool sift_conn_is_consumer_edge(const struct SiftDependEdge *e, Oid parent_heap);
-extern List *sift_conn_children(Oid parent_index);
-extern List *sift_conn_build_children(Relation heap, Relation index, Oid *origin_out);
-extern void sift_conn_depend(Relation child_index, Relation parent_index);
 extern void sift_conn_auto(Relation child_heap, Relation child_index);
 extern PGDLLIMPORT bool sift_col_auto_connect;
 typedef struct SiftConnProbe SiftConnProbe;
@@ -346,22 +303,10 @@ typedef struct SiftConnProbeScan
 	SiftIxScan	ix;
 } SiftConnProbeScan;
 typedef bool (*SiftConnProbeFn) (void *arg, TupleTableSlot *slot);
-extern SiftConnProbe *sift_conn_probe_begin_on(MemoryContext cx, Relation parent, Oid btree, AttrNumber key, Snapshot snap);
-extern void sift_conn_probe_reads(SiftConnProbe *p, AttrNumber a, AttrNumber b);
-extern void sift_conn_probe_open(SiftConnProbe *p, SiftConnProbeScan *s);
-extern void sift_conn_probe_key(SiftConnProbe *p, SiftConnProbeScan *s, int64 key, SiftConnProbeFn each, void *arg);
-extern void sift_conn_probe_close(SiftConnProbeScan *s);
 #define sift_keymap_type ((bool (*)(Oid typid)) sift_vtbl_agg_plan_host_pg[320])
-extern const char *sift_keymap_column_refusal(Oid typid, Oid collation);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_member_hash_bits;
 #endif
-extern SiftKeyMap *sift_keymap_transient(Relation rel, AttrNumber att);
-extern void sift_keymap_forget(SiftKeyMap *m);
-extern void sift_keymap_hold(SiftKeyMap *m);
-extern void sift_keymap_release(SiftKeyMap *m);
-extern const char *sift_keymap_bytes(SiftKeyMap *m, int64 code, uint32 *len);
-extern bool sift_keymap_find_bytes(SiftKeyMap *m, const char *s, uint32 len, int64 *code);
 extern void sift_list_lookup_reset(Relation index, Datum before);
 #include "utils/memutils.h"
 #include "core/cachebudget.h"
@@ -380,17 +325,10 @@ typedef struct SiftScopeMemoRing
 } SiftScopeMemoRing;
 #define SIFT_SCOPE_MEMO_RING(arr) {(arr), sizeof((arr)[0]), lengthof(arr)}
 #define SIFT_SCOPE_MEMO_KIND(kind_name, ring_ptr) {(kind_name), sift_scope_memo_oldest, sift_scope_memo_evict_oldest, NULL, NULL, NULL, (ring_ptr)}
-extern bool sift_scope_memo_publish(SiftScopeMemoSlot *slot, MemoryContext cx);
 extern uint64 sift_scope_memo_oldest(void *ctx);
 extern bool sift_scope_memo_evict_oldest(void *ctx);
-extern void sift_scope_memo_register(bool *registered, const SiftCacheKind *kind);
 extern void sift_scope_journal_fill(Oid heap, const List *journals, Snapshot snap);
-extern bool sift_rs_f2b_managed_journal_comment(const char *comment);
-extern void sift_rs_f2b_pending_journal_add(uint32 index_oid, uint32 subxid);
-extern void sift_rs_f2b_pending_journal_forget(uint32 index_oid);
-extern void sift_rs_f2b_pending_journal_subxact(bool is_abort, uint32 subxid, uint32 parent_subxid);
 #define sift_rs_f2b_plan_journal_fill ((void (*)(const int16 (*indkeys)[2], uint32 n, uint32 blocks, bool can_parallel, int32 max_pw, int32 max_pmw, int32 maint_kb, int16 *attrs_out, int32 *nattrs_out, int16 (*lanes_out)[2], int32 *workers_out, int32 *work_kb_out)) sift_vtbl_f2_scope_host_pg[96])
-extern uint32 sift_rs_f2b_journal_range_start(uint32 blocks, int32 workers, int32 worker);
 typedef struct SiftScopeRel
 {
 	char	   *schema;				/* NULL: the schema of the fact table */
@@ -415,14 +353,8 @@ typedef struct SiftScopeSpecs
 	int			n;
 	SiftScopeSpec *s[SIFT_SCOPE_MAX];
 } SiftScopeSpecs;
-extern SiftScopeSpecs *sift_scope_parse(const char *text, const char **err);
 extern const char *sift_scope_am_pairs(Relation index);
-extern SiftScopeSpecs *sift_scope_specs(Relation index);
-extern Oid	sift_scope_fact_oid(Relation owner);
-extern int	sift_scope_time_leaf(const SiftColDef *defs, int n);
 #define sift_scope_relation ((void (*)(Relation heap, Relation index, const SiftScopeSpec *s, Relation *rel, AttrNumber *member, AttrNumber *scope_key)) sift_vtbl_col_host_pg[73])
-extern Oid	sift_scope_relation_index(Relation heap, Relation index, const SiftScopeSpec *s, Relation *rel, AttrNumber *member, AttrNumber *scope_key);
-extern Oid	sift_scope_hop_index(Relation heap, Relation index, const SiftScopeSpec *s, int hop, Relation *rel, AttrNumber *a, AttrNumber *b);
 typedef enum SiftJournalMake
 {
 	SIFT_JOURNAL_PLAIN,
@@ -430,13 +362,8 @@ typedef enum SiftJournalMake
 	SIFT_JOURNAL_EMPTY
 } SiftJournalMake;
 extern void sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake make);
-extern List *sift_scope_keystore_needs(List *keys, Relation rel, AttrNumber member, AttrNumber key);
-extern void sift_scope_keystores(Relation heap, Relation index);
-extern List *sift_scope_users(Oid index);
-extern bool sift_scope_is_journal(Oid index);
 extern bool sift_col_journal_empty;
 extern bool sift_col_journal_validating;
-extern void sift_scope_journals_validate(void);
 #define sift_scope_journal_managed ((bool (*)(Oid index)) sift_vtbl_col_scope[11])
 #define sift_scope_journal_drop_unused ((void (*)(void)) sift_vtbl_col_host_pg[72])
 typedef struct SiftScopeLeg
@@ -452,34 +379,16 @@ typedef struct SiftScopeLeg
 	Oid			via_btree;
 	List	   *via_pred;
 } SiftScopeLeg;
-extern int	sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2]);
 #define sift_scope_njournals(s) ((s)->joined != NULL ? SIFT_SCOPE_JOURNALS : 1)
 extern List *sift_scope_index_predicate(Oid indexoid);
-extern bool sift_scope_has_journal(Relation index, int scope);
-extern bool sift_scope_stamp_key_of(Relation index, int ord);
-extern void sift_scope_start(Relation heap, Relation index, bool read_after);
-extern SiftConnWhy sift_scope_take(Relation index, int scope, Snapshot snap, SiftConnStamp *stamp);
-extern SiftConnWhy sift_scope_vouch(Relation index, int scope, const SiftConnStamp *stamp, Snapshot snap);
-extern SiftConnWhy sift_scope_changed(Relation index, int scope, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, SiftConnKeys *out);
 typedef struct SiftScopeStale SiftScopeStale;
 struct SiftColSegment;
 typedef struct SiftScopeStamps SiftScopeStamps;
-extern void sift_scope_floor_get(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out);
-extern bool sift_scope_am_stamps(Relation summary, SiftConnStamp *stamps, int max_stamps);
-extern bool sift_scope_f2_stamps(Relation user, int scope, SiftConnStamp *stamps, int max_stamps);
 #define SIFT_SCOPE_BATCH_MAX_ENTRIES	(UINT64CONST(1) << 31)	/* entries (a row and a key each) that one batch of rows expands to: the counts are 32 bits and the arrays double */
-extern uint64 sift_scope_paid(Relation index, const struct SiftMetaPageData *meta, int ord);
-extern void sift_scope_columns(Relation index, const char *key_name, int *kept, int *all);
-extern int64 *sift_scope_groups(Relation heap, Relation index, int ord, SiftKeyMap *km, Snapshot snap, const int64 *keys, uint32 nkeys, uint32 *n);
-extern int64 *sift_scope_members(Relation heap, Relation index, const char *key_name, SiftKeyMap *km, Snapshot snap, const int64 *keys, int nkeys, uint32 *n);
 #define sift_scope_word_type ((bool (*)(Oid typid)) sift_vtbl_agg_plan_host_pg[373])
-extern int64 sift_scope_key_code(Oid typid, SiftKeyMap *km, Datum d);
-extern Datum sift_scope_key_datum(Oid typid, SiftKeyMap *km, int64 code);
-extern void sift_scope_key_eq_init(ScanKey sk, AttrNumber attno, Oid typid, Oid collation, Datum value);
 extern PGDLLIMPORT bool sift_agg_scope;
 extern PGDLLIMPORT double sift_scope_max_multiplicity;
 extern PGDLLIMPORT int sift_col_scope_refresh_pct;
-extern void sift_scope_refuse(const char *what, double limit, uint64 entries, uint64 rows, bool estimated, double before, double added);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_scope_sample_blocks;
 extern int	sift_scope_journals_probe(Relation index, int scope, int fail_at, bool *failed);

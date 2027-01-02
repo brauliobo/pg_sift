@@ -341,7 +341,6 @@ typedef struct SiftColDict
 	const char *(*get) (const void *gctx, uint32 code, uint32 *len, char *buf);
 	const void *gctx;
 } SiftColDict;
-extern void sift_col_dict_full(const void *gctx, SiftColDict *self);
 #define SIFT_COL_DICT_LEN(d, c)		((d)->off[(c) + 1] - (d)->off[(c)])
 #define SIFT_COL_DICT_STR(d, c)		((d)->bytes + (d)->off[c])
 typedef struct SiftColVec
@@ -393,8 +392,6 @@ typedef struct SiftColUnit
 	int			except;			/* sift_col_unit_except: the leaf whose NULL rows the histograms and rollups of the unit answer for; -1: the unit's own rows */
 	void	   *priv;
 } SiftColUnit;
-extern bool sift_col_key_range(Relation index, const SiftColPred *preds, int npreds, SiftKeyRange *out);
-extern bool sift_col_rescan(SiftColSource *src);
 /*
  * The one hook between the engine and the table it indexes: which rows of a unit are visible. The index glue installs the
  * heap/visibility-map implementation (sift_vis) at open; the table AM (col-tam) installs its own. sb_mask: the pages of the superblock whose
@@ -409,7 +406,6 @@ typedef struct SiftColVisibility
 	void	   *arg;
 	void		(*stream) (void *arg, BlockNumber (*next) (void *nextarg), void *nextarg, bool whole);	/* reads the pages next gives through filter_page's reads, ahead and combined; next NULL ends it; may be NULL */
 } SiftColVisibility;
-extern const SiftColDef *sift_col_def(const SiftColSource *src, int col);
 /* Is the number of each stored unit the heap superblock of its rows? Not once a segment cuts its units by key or TID range */
 /*
  * Starts (or restarts) the iteration over the units of superblocks [sb_lo, sb_hi) (sb_hi exclusive, PG_UINT32_MAX = to the end). Units whose
@@ -438,8 +434,6 @@ typedef struct SiftColPrune
 	int64		safe_lo;
 	int64		safe_hi;
 } SiftColPrune;
-extern uint32 sift_col_sel_count(SiftColSel *sel);							/* recounts */
-extern uint32 sift_col_sel_idx(const SiftColSel *sel, uint32 *idx);		/* positions of the set bits (room for sel->count + SIFT_COL_IDXPAD) */
 typedef enum SiftColWVerdict
 {
 	SIFT_COLW_NONE,
@@ -486,12 +480,8 @@ typedef struct SiftColWTest
 	SiftColShape *shape;
 } SiftColWTest;
 extern int sift_colw_alts(const SiftColWTest *t, const SiftColPred *alt[2], int npred[2]);
-extern void sift_col_shape_values(const SiftColDef *def, Datum d, SiftColValue *v);
-extern void sift_col_shape_test(const SiftColDef *def, Oid typid, int op, Datum operand, MemoryContext mcxt, SiftColWTest *t);
-extern bool sift_col_shape_apply(const SiftColUnit *unit, const SiftColWTest *t, SiftColSel *sel);
 /* A TID of the bridge may be one of a row of the unit: a unit of one superblock (not key-cut) holds one only when the bridge has a TID in that superblock */
 struct SiftTidBridge;
-extern void sift_col_read(const SiftColUnit *unit, int col, const SiftColSel *sel, SiftColVec *vec);
 /* One entry of the head of a sorted run (col/f1/portable.h): the key of a row and its heap address (block << 16 | offset) */
 typedef struct SiftCHeadEnt
 {
@@ -499,7 +489,6 @@ typedef struct SiftCHeadEnt
 	uint64		addr;
 } SiftCHeadEnt;
 struct SiftMetaPageData;
-extern const struct SiftMetaPageData *sift_col_source_meta(const SiftColSource *src);
 typedef enum SiftArrKind
 {
 	SIFT_ARR_TEXT = 1,
@@ -765,7 +754,6 @@ typedef struct SiftListLookupDecl
 	char	   *where;
 	char	   *bypass;
 } SiftListLookupDecl;
-extern SiftListLookupDecl *sift_list_lookup_parse(const char *value, const char *unnest);
 typedef struct SiftColSchema
 {
 	int			ncols;

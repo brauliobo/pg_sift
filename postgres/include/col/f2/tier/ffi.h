@@ -64,15 +64,10 @@ sift_f2s_is_table(const SiftF2Store *store)
 #define sift_scope_validate_dims ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[119])
 #define sift_scope_validate_measures ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[120])
 #define sift_scope_validate_ring_cols ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[121])
-extern bool sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const SiftScopeOptions *options, SiftF2ScopeCfg *cfg, bool missing_ok);
-extern void sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2Store *store, int ord, SiftF2ScopeCfg *cfg);
 extern Bitmapset *sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
 #define sift_f2s_int_type ((bool (*)(Oid type)) sift_vtbl_f2_scope_host_pg[29])
 struct SiftColDeltaGranMap;
 enum { SIFT_F2S_NEED_MEMBER = 1, SIFT_F2S_NEED_TIME = 2, SIFT_F2S_NEED_DIMS = 4, SIFT_F2S_NEED_MEAS = 8, SIFT_F2S_NEED_ALL = 15 };
-extern SiftScopeReadiness sift_f2s_readiness(Relation rel, Snapshot snap);
-extern SiftScopeReadiness sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap);
-extern uint64 sift_f2s_overlay_rows(uint64 object_rows);
 typedef struct SiftScopeMultiKeyList
 {
 	int64	   *keys;
@@ -107,9 +102,6 @@ typedef struct SiftScopePck2Cursor
 	bool		have_prev_query;
 	int64		prev_query_mem;
 } SiftScopePck2Cursor;
-extern bool sift_f2s_list_value_leaf(const SiftF2Store *store, int leaf);
-extern bool sift_f2s_lists_possible(const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
-extern bool sift_f2s_lists_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta);
 struct SiftScopeCursor;
 struct SiftBuildSharedCodecs;
 typedef struct MapDispatch
@@ -262,9 +254,6 @@ typedef struct SiftCurlReq
 #define sift_curl_perform ((SiftTierStatus (*)(SiftCurl *c, SiftCurlReq *r, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[44])
 typedef struct SiftTierRawRange SiftTierRawRange;
 #define sift_tier_pf_open ((SiftTierPrefetch *(*)(const SiftTierVia *via, SiftTierRemote *r)) sift_vtbl_f2_storage_host_pg[295])
-extern void sift_tier_pf_close(SiftTierPrefetch *pf);
-extern void sift_tier_pf_enqueue(SiftTierPrefetch *pf, const SiftTierRawRange *raw, int nraw);
-extern void sift_tier_pf_advance(SiftTierPrefetch *pf, uint64 cursor_off);
 struct SiftF2PartPin;
 typedef struct SiftTierPolicy
 {
@@ -292,12 +281,10 @@ extern void sift_tier_define_gucs(void);
 #define sift_tier_backend ((SiftTierBackend *(*)(const SiftTierPolicy *p)) sift_vtbl_f2_storage_host_pg[284])
 #define sift_tier_cache ((SiftTierCache *(*)(const SiftTierPolicy *p)) sift_vtbl_f2_storage_host_pg[285])
 #define sift_tier_raise ((void (*)(SiftTierStatus st, const SiftTierErr *err, const char *what)) sift_vtbl_f2_storage_host_pg[297])
-extern void sift_tier_host_prime(Relation rel, const SiftPartDesc *const *parts, int n);
 #define sift_tier_refs ((const SiftTierPartRef *(*)(Relation rel, int *n)) sift_vtbl_f2_storage_host_pg[299])
 #define sift_tier_ref_find ((bool (*)(Relation rel, uint64 part_gen, SiftTierPartRef *out)) sift_vtbl_f2_storage_host_pg[298])
 #define sift_tier_refs_forget ((void (*)(const RelFileLocator *locator)) sift_vtbl_f2_storage_host_pg[300])
 #define sift_tier_cutoff ((int64 (*)(const SiftF2Store *store, int slot, TimestampTz now, int64 span_us)) sift_vtbl_f2_storage_host_pg[289])
-extern void sift_tier_check_remote(Relation rel);
 #ifndef CURLINC_CURL_H
 typedef void CURL;
 typedef int CURLcode;

@@ -44,16 +44,12 @@ typedef struct SiftScopeExecStats
 extern bool sift_scope_xs_on;
 extern SiftScopeExecStats sift_scope_xs;
 extern void sift_scope_xs_count(SiftScopeExecStats *into, void (*read) (void *), void *arg);
-extern void sift_scope_xs_explain(const SiftScopeExecStats *xs, struct ExplainState *es);
 #define SIFT_SCOPE_SPILL_BLK (64 * 1024)
 typedef struct SiftScopeSpill
 {
 	BufFile    *file;
 	uint64		rust[171];
 } SiftScopeSpill;
-extern void sift_f2s_bridge_finish(int slot, bool committed);
-extern bool sift_f2s_bridge_fence(Relation rel, BlockNumber start, uint32 nblocks, FullTransactionId release);
-extern bool sift_f2s_bridge_needed(Relation rel);
 struct SiftPendDelIndex;
 typedef struct SiftScopeStorage
 {
@@ -76,14 +72,10 @@ typedef struct SiftScopeOptions
 	List	   *predicate;
 	const SiftScopeSpec *spec;
 } SiftScopeOptions;
-extern bool sift_scope_storage_open(const SiftScopeStorage *storage, int ord, SiftScopeMeta *meta, uint32 flags);
 extern Relation sift_scope_am_owner(const SiftScopeStorage *storage);
 extern void sift_scope_am_options(Relation index, SiftScopeOptions *options);
-extern bool sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref);
-extern bool sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta);
 typedef struct SiftScopeRouter SiftScopeRouter;
 extern SiftScopeRouter *sift_f2_scope_member_router(Relation rel, Snapshot snap, const SiftColPred *preds, int npreds, MemoryContext mcxt);
-extern void sift_f2_scan_set_scope_router(IndexScanDesc scan, const SiftScopeRouter *router);
 #ifdef SIFT_TESTING
 #define sift_f2s_pair_fold ((void (*)(const SiftScopePairMap *pm, bool begin)) sift_vtbl_f2_scope_host_pg_testing[0])
 #endif
@@ -186,36 +178,18 @@ typedef struct SiftLiveCubeKey
 #define sift_scope_hot_cache_forget ((void (*)(const RelFileLocator *locator)) sift_vtbl_f2_scope_host_pg[116])
 struct SiftScopeMembers;
 extern void sift_f2s_key_members(Relation heap, Relation index, Relation summary, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, bool by_key, struct SiftScopeMembers *out);
-extern bool sift_f2_scoped(Relation rel);
 typedef struct SiftF2ScopeFuse SiftF2ScopeFuse;
 struct SiftBuildSharedCodecs;
 struct FileSet;
-extern SiftF2ScopeFuse *sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_participants);
-extern bool sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const struct SiftBuildSharedCodecs *codecs, int nparticipants);
 #define sift_f2_scope_fuse_share ((void (*)(SiftF2ScopeFuse *fz, void *at, struct FileSet *fs, struct ParallelContext *pcxt)) sift_vtbl_f2_scope_host_pg[24])
-extern SiftF2ScopeFuse *sift_f2_scope_fuse_attach(Relation heap, Relation index, void *at, struct FileSet *fs, int who);
 extern void sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const SiftPartDesc *d);
-extern void sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz);
-extern uint32 sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags);
-extern void sift_f2_scope_fuse_end(SiftF2ScopeFuse *fz);
-extern void sift_f2_scope_fuse_abort(SiftF2ScopeFuse *fz);
-extern void sift_f2_scope_build(Relation heap, Relation rel, uint32 done);
-extern void sift_f2_scope_prebuild(Relation heap, Relation rel, uint32 done);
-extern bool sift_f2_scope_pending(Relation rel, uint32 done);
 #define sift_f2_scope_prebuildable ((bool (*)(Relation rel)) sift_vtbl_f2_scope_host_pg[26])
-extern bool sift_f2_scope_validate(Relation heap, Relation rel);
 #define sift_f2_scope_request_refresh ((bool (*)(Relation rel)) sift_vtbl_f2_scope_host_pg[27])
-extern void sift_f2_scope_move(Relation rel, int ord);
-extern bool sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto);
-extern bool sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto, const SiftExtent *root_to, int nroot_to);
 #define sift_scope_part_blocks ((SiftExtent *(*)(Relation rel, const SiftPart *part, const SiftPart *keep, bool owned_only, int *n)) sift_vtbl_f2_scope_host_pg[118])
-extern bool sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
 #ifdef SIFT_TESTING
 extern bool sift_test_absorb_live_row;
 #endif
 typedef struct SiftF2Scope SiftF2Scope;
-extern SiftKeyMap *sift_f2_scope_plan_keymap(Relation rel, Oid summary_oid, int ord);
-extern bool sift_f2_scope_excl_ok(Relation rel, int ord, int col);
 typedef struct SiftF2ScopeCell
 {
 	int64		i;
@@ -236,8 +210,6 @@ extern void sift_f2_scope_note(const char *mode, bool built);
 #define SIFT_SCOPE_NOTE_VALIDATED() ((void) 0)
 #define SIFT_SCOPE_NOTE_MAP_SORT_PUT() ((void) 0)
 #endif
-extern bool sift_f2_scope_current(Relation rel, int ord);
-extern bool sift_f2_scope_current_nowait(Relation rel, int ord, bool *current);
 typedef struct SiftF2ScopeLayout
 {
 	uint64		summary_gen;
@@ -267,7 +239,6 @@ typedef struct SiftF2ScopeLayout
 } SiftF2ScopeLayout;
 #include <math.h>
 #include "storage/buffile.h"
-extern void sift_scube_widen(SiftScopeCubeAcc *a, const SiftScopeShape *to);
 #define SIFT_SCOPE_POOL_INLINE	(16 * 1024 * 1024)
 typedef struct SiftScopePoolRef SiftScopePoolRef;
 typedef struct SiftScopePool

@@ -221,20 +221,11 @@ typedef struct SiftMaintRelState
 	uint32		last_sqlstate;
 	char		err_detail[SIFT_MAINT_ERR_DETAIL_LEN];
 } SiftMaintRelState;
-extern bool sift_maint_rel_claimed(Oid rel);
-extern SiftMaintRelState sift_maint_rel_state(Oid rel);
-extern void sift_maint_clear_job_err(Oid rel, SiftMaintKind kind);
 #ifndef SIFT_SHM_STANDALONE
 #include "storage/lockdefs.h"
 #include "utils/relcache.h"
 #define sift_maint_wake_here ((void (*)(void)) sift_vtbl_runtime_maint[30])
 extern SiftMaintEnq sift_maint_enqueue_here(const SiftMaintReq *req);
-extern bool sift_maint_rel_vacuum_begin(Oid relid, bool capture_cutoff);
-extern void sift_maint_rel_vacuum_end(Oid relid, bool succeeded, bool keep_hold);
-extern bool sift_maint_here_available(void);
-extern bool sift_maint_workers_disabled(void);
-extern bool sift_maint_async_enabled(void);
-extern void sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total);
 #define sift_maint_written ((void (*)(uint64 bytes)) sift_vtbl_runtime_host_pg[39])
 #define sift_maint_note_tail_deferred ((void (*)(Oid db)) sift_vtbl_runtime_host_pg[36])
 extern void sift_maint_aux_workers(int change);
@@ -250,38 +241,23 @@ typedef struct SiftMaintDiag
 	int			legacy_workers;
 	bool		async_on;
 } SiftMaintDiag;
-extern SiftMaintDiag sift_maint_diag(void);
 #define sift_maint_collect_blockers ((int (*)(Relation rel, Datum *out)) sift_vtbl_runtime_host_pg[31])
 #define sift_maint_active_workers ((int (*)(void)) sift_vtbl_runtime_maint[26])
 extern PGDLLEXPORT void sift_maint_sched_worker_main(Datum main_arg);
 extern PGDLLEXPORT void sift_maint_sched_launcher_main(Datum main_arg);
 #define sift_maint_relation_step ((SiftMaintStep (*)(Relation rel, const SiftMaintClaim *claim)) sift_vtbl_runtime_maint[41])
-extern void sift_maint_step_failed(const SiftMaintClaim *claim, const ErrorData *err);
-extern SiftTailCursor sift_maint_tail_cursor(Oid rel);
-extern void sift_maint_tail_cursor_set(Oid rel, const SiftTailCursor *cursor);
-extern void sift_maint_rescan_db(void);
 #define sift_pacer_wal_rate_kbps ((int (*)(void)) sift_vtbl_runtime_maint[25])
 struct SiftRssReleaseReport;
-extern bool sift_maint_step_lock_waiter(void);
 #define sift_maint_step_spent ((bool (*)(uint64 budget)) sift_vtbl_runtime_maint[38])
-extern bool sift_maint_step_active(void);
 #define sift_maint_step_bytes ((uint64 (*)(void)) sift_vtbl_runtime_maint[34])
 #define sift_maint_step_can_write_est ((bool (*)(uint64 budget, uint64 bytes, bool indivisible)) sift_vtbl_runtime_maint[35])
-extern bool sift_maint_step_can_write_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started);
-extern void sift_maint_record_build(Oid rel);
 #endif
 #include "access/genam.h"
 #include "utils/snapmgr.h"
 #include "access/reloptions.h"
 #include "utils/rel.h"
 #include "core/cpu.h"
-extern uint64 sift_vacuum_rewrite_cap(void);
-extern uint64 sift_vacuum_rewrite_budget(bool aggressive);
-extern void sift_vacuum_say_deferred(int message_level, uint64 written);
 typedef void (*SiftVacuumSpace) (Relation index, const void *arg, int message_level);
-extern bool sift_vacuum_owes(IndexVacuumInfo *info, SiftVacuumSpace space, const void *arg);
-extern Snapshot sift_vacuum_maint_snap(bool latest);
-extern bool sift_vacuum_defer(IndexVacuumInfo *info, SiftVacuumSpace space, const void *arg);
 #define SIFT_MAINT_RELOPTS \
 	{"maintenance_enabled", RELOPT_TYPE_BOOL, offsetof(SiftMaintOptions, enabled)}, \
 	{"maintenance_cost_delay", RELOPT_TYPE_INT, offsetof(SiftMaintOptions, delay)}, \
@@ -293,8 +269,6 @@ sift_maint_options(Relation rel)
 	return rel->rd_rel->relkind == RELKIND_INDEX && rel->rd_options != NULL ?
 		(const SiftMaintOptions *) rel->rd_options : &defaults;
 }
-extern void sift_maint_register_options(relopt_kind kind);
-extern bool sift_maint_worker_options(Relation rel);
 extern int sift_maintenance_work_mem;
 extern int sift_derived_refresh_delay;
 extern int sift_derived_refresh_threshold;
@@ -324,26 +298,17 @@ typedef struct SiftMaintInputs
 	int			nrelease;
 	uint64		bytes;
 } SiftMaintInputs;
-extern SiftMaintInputs sift_maint_inputs(Relation index, const SiftSegEntry *in, int n);
-extern void sift_maint_replace(Relation index, SiftWriteTarget *wt, const uint64 *old, int nold, const SiftSegEntry *neu, SiftExtent *release, int nrelease, const char *what, TimestampTz start, int64 docs);
 #define sift_maint_replace_partitions ((void (*)(Relation index, const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, SiftExtent *release, int nrelease, const char *what, TimestampTz start, int64 docs, int part_first, int part_n, const uint8 (*part_lo)[SIFT_BOUND_BYTES])) sift_vtbl_runtime_host_pg[37])
-extern BlockNumber sift_maint_space_budget(Relation rel, int elevel, uint64 budget);
-extern void sift_maint_space_rounds(Relation rel, int elevel, uint64 budget);
 #define sift_maint_rescan_database ((void (*)(Oid db)) sift_vtbl_runtime_host_pg[32])
 extern PGDLLEXPORT void sift_maint_startup_rescan_main(Datum main_arg);
 #define SIFT_MAINT_DEFER_DBS_MAX 64
 typedef void (*StepFn) (Relation index, SiftWriteTarget *wt, const void *arg);
 extern bool claim(Relation index, uint64 gen, bool wait);
-extern void unclaim(Relation index, uint64 gen);
 extern SiftStepResult run_step(Relation index, bool propagate, StepFn fn, const void *arg);
 #define backoff_ms ((int64 (*)(const SiftMetaPageData *meta)) sift_vtbl_runtime_host_pg[0])
-extern int64 sift_maint_kind_backoff_ms(const SiftMetaPageData *meta, bool p0_drain);
-extern bool sift_maint_f1_has_sealed(Relation index);
 #define in_backoff ((bool (*)(const SiftMetaPageData *meta)) sift_vtbl_runtime_host_pg[1])
 #define sift_maint_schedule_f1_retry ((void (*)(Relation index, TimestampTz not_before)) sift_vtbl_runtime_maint[7])
-extern int promote_locked(const SiftMaintOps *ops, Relation index, bool seal_active, bool propagate);
 extern SiftStepResult promote_next(Relation index, bool propagate, uint64 *busy);
 extern int	merge_locked(Relation index, bool force);
 extern SiftStepResult merge_next(Relation index, bool force, SiftMergeGoal goal, bool propagate, uint64 *busy);
-extern void sift_bm25_report_exhaustion(Relation index);
 #endif /* SIFT_CORE_MAINT_FFI_H */

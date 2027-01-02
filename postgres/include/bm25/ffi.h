@@ -23,8 +23,6 @@ extern void (*const sift_vtbl_bm25_host_pg_testing[])(void);
 #include "access/toast_compression.h"
 #include "fmgr.h"
 #include "utils/relcache.h"
-extern text *sift_bm25_slot_doc(Relation heap, Relation index, IndexInfo *info, TupleTableSlot *slot, EState *estate);
-extern text *sift_bm25_assemble_doc(Relation index, const Datum *values, const bool *isnull, MemoryContext cx);
 #define SIFT_UNIQUE_TERM_BYTES 9
 extern IndexAmRoutine *sift_am_routine(int strategies, int support, bool multicol);
 extern IndexBulkDeleteResult *sift_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state);
@@ -84,20 +82,12 @@ extern PGDLLIMPORT const CustomScanMethods sift_count_plan_methods;
 extern Node *sift_create_scan_state(CustomScan *cscan);
 extern int64 sift_attr_datum(Oid type, Datum d);
 extern Datum sift_attr_to_datum(Oid type, int64 value);
-extern bool sift_index_matches_key(IndexOptInfo *index, Node *expr);
 #define sift_bm25_call_quiet ((bool (*)(Oid fid, List *args, const Query *in)) sift_vtbl_bm25_host_pg[2])
-extern void sift_finish_plan(PlannedStmt *stmt, bool scans);
-extern bool sift_is_score_expr(Node *expr, Index relid, bool *is_max);
-extern bool rel_secured(PlannerInfo *root, RelOptInfo *rel);
 typedef struct ScoreRefs
 {
 	Index		relid;
 	List	   *found;
 } ScoreRefs;
-extern bool score_walker(Node *node, ScoreRefs *refs);
-extern bool reads_score_of(Node *node, Index relid);
-extern List *score_exprs(PlannerInfo *root, RelOptInfo *rel);
-extern List *score_outputs(PlannerInfo *root, RelOptInfo *rel, List *tlist);
 #include "access/heapam.h"
 #include "access/parallel.h"
 #include "catalog/index.h"

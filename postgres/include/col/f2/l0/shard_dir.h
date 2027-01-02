@@ -33,9 +33,6 @@ typedef struct SiftF2BuildRange
 typedef struct SiftF2BuildRangeOut SiftF2BuildRangeOut;
 struct SiftF2StageStats;
 #ifdef SIFT_TESTING
-extern void sift_f2_build_stats_reset(void);
-extern void sift_f2_build_stats_monotonic(void);
-extern void sift_f2_build_set_stats(const struct SiftF2StageStats *stage, int32 partitions, int32 parts_written, int32 workers_launched);
 #endif
 #define SIFT_STAGE_FANIN_CAP			64
 #ifdef SIFT_TESTING
@@ -58,7 +55,6 @@ typedef struct SiftF2StageStats
 	pg_atomic_uint64 first_claim;	/* the partition a parallel merge claims first */
 } SiftF2StageStats;
 extern SiftF2StageStats *sift_f2_stage_stats_cur;
-extern void sift_f2_build_unique_stats_error(const SiftF2StageStats *stage);
 #define SIFT_STAGE_COUNT(field) \
 	do { if (sift_f2_stage_stats_cur != NULL) (void) pg_atomic_fetch_add_u64(&sift_f2_stage_stats_cur->field, 1); } while (0)
 #else

@@ -273,7 +273,6 @@ typedef struct ScopeShow
 	const char *fallback;
 } ScopeShow;
 struct ExplainState;
-extern const char *sift_agg_scope_repair_reason(bool distinct, bool minmax, bool updated);
 extern void sift_agg_scope_show(const ScopeShow *s, PlanState *ps, const List *ancestors, struct ExplainState *es);
 extern const char *const sift_agg_scope_why_subselect;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_scan_methods;
@@ -348,9 +347,6 @@ typedef struct SiftAggMarker
 	int64		members;
 	int64		units_skipped;
 } SiftAggMarker;
-extern List *sift_agg_marker_pack(const SiftAggMarker *m);
-extern SiftAggMarker *sift_agg_marker_unpack(const List *l);
-extern void sift_agg_marker_begin(SiftAggSpec *spec, EState *estate, int eflags);
 struct AggPlan;
 struct SiftAggStarRun;
 struct SiftScopeRouter;
@@ -372,16 +368,8 @@ typedef struct SiftAggScopeRoute
 	int64		total;
 	struct SiftAggScopeRoute *next; /* additional scope routes to intersect with this route */
 } SiftAggScopeRoute;
-extern double sift_agg_scope_plan_route_share(const struct AggPlan *p, double join_share);
-extern List *sift_agg_scope_route_pack(const SiftAggScopeRoute *r);
-extern SiftAggScopeRoute *sift_agg_scope_route_unpack(const List *l);
 #define sift_agg_scope_route_same ((bool (*)(const SiftAggScopeRoute *a, const SiftAggScopeRoute *b)) sift_vtbl_agg_plan_host_pg[230])
-extern int sift_agg_route_keys(Oid type, Datum value, int64 *stack, int capacity, int64 **out);
 extern bool sift_agg_defer_route_init;
-extern void sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags);
-extern void sift_agg_scope_route_bind_star(SiftAggSpec *spec, struct SiftAggScanSrc *sources, int nsources, struct SiftAggStarRun *star, Snapshot snap, MemoryContext cx);
-extern void sift_agg_scope_route_clear_star(SiftAggSpec *spec, struct SiftAggScanSrc *sources, int nsources);
-extern const struct SiftScopeRouter *sift_agg_scope_router(const SiftAggSpec *spec);
 static inline SiftRsRtiSpan
 sift_scope_rti_pool_add(SiftScopeRtiPool *pool, const Bitmapset *bms)
 {
@@ -446,7 +434,6 @@ extern PlannedStmt *cte_plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, Memo
 #include "access/genam.h"
 #include "utils/sortsupport.h"
 extern bool sift_agg_star_fit_raw_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush push, SiftStarPush *out);
-extern bool sift_agg_star_fit_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftStarPush *out);
 struct SiftStarDim;
 struct SiftStarProbe;
 typedef struct SiftStarLazy SiftStarLazy;
@@ -474,22 +461,7 @@ typedef enum SiftStarOpen
 	SSO_EMPTY,					/* the pass joins no fact row: an inner join of a dimension with no row of it */
 	SSO_SCAN					/* the dimensions of the pass are read: scan the fact table */
 } SiftStarOpen;
-extern SiftAggStarRun *sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, struct CustomScanState *css, struct SiftAggFirstRow *first, MemoryContext cx);
-extern void sift_agg_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoundFact *fact, const struct SiftAggScanSrc *src);
-extern bool sift_agg_star_found_col(const SiftAggStarRun *r, int d, SiftAggCol *col);
-extern SiftStarOpen sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans);
-extern void sift_agg_star_open_raw(SiftAggStarRun *r);
-extern bool sift_agg_star_next_raw(SiftAggStarRun *r);
-extern PlanState *sift_agg_star_dim_ps(const SiftAggStarRun *r, int d);
-extern const List *sift_agg_star_dim_states(const SiftAggStarRun *r);
-extern bool sift_agg_star_joins_none(const SiftAggStarRun *r);
-extern void sift_agg_star_scan_end(SiftAggStarRun *r, SiftAggPipe *p);
 extern ScanKey sift_agg_star_scan_keys(SiftAggStarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n);
-extern int	sift_agg_star_attr_pushes(const SiftAggStarRun *r, int *att, const SiftAggXDim **xdim, const SiftStarDim **dim, int *key, SiftStarPush *push);
-extern int	sift_agg_star_elem_pushes(const SiftAggStarRun *r, int *elem, const SiftStarDim **dim, int *key, SiftStarPush *push);
-extern void sift_agg_star_attach(const SiftAggStarRun *r, SiftAggPipe *p);
-extern bool sift_agg_star_one_pass(const SiftAggStarRun *r);
-extern const SiftStarDim *sift_agg_star_dim_try(const SiftAggStarRun *r, int d);
 #define STAR_MAX_PARTS	(1 << 16)
 typedef struct SiftAggFirstRow
 {

@@ -64,18 +64,9 @@ typedef struct SiftColRel
 	struct SiftF2Rel *f2;		/* what an index of format major 2 derives from the leaves (col/f2/f2.h), made by its first use */
 	MemoryContext rowcxt;		/* made by the first aminsert of the backend (sift_col_rel_rowcxt), reset after each */
 } SiftColRel;
-extern bool sift_col_row_key_on(Relation index);
-extern bool sift_col_track_ctid(Relation index);
 extern bool sift_col_track_on(Relation index);
-extern bool sift_col_row_key_notnull(Relation heap, AttrNumber att);
-extern Oid sift_col_primary_key(Relation heap, AttrNumber *pk);
-extern Oid sift_col_row_key_unique(Relation heap, AttrNumber att);
-extern AttrNumber sift_col_unique_key_att(Oid index, bool *primary);
-extern AttrNumber sift_col_row_key_attno(Relation index, Relation rel);
-extern AttrNumber sift_col_index_attno_in(Relation index, int att, Relation rel);
 extern void sift_list_lookup_check_type(Oid heap, const char *col);
 #define sift_col_track_deaf ((const char *(*)(Relation heap)) sift_vtbl_col_host_pg[21])
-extern bool sift_col_track_awaits_update(void);
 typedef struct SiftColTrackEntry
 {
 	Oid			trigger;
@@ -89,19 +80,6 @@ typedef struct SiftColTrackEntry
 	bool		muted;
 #endif
 } SiftColTrackEntry;
-extern SiftColTrackEntry *sift_col_track_entry(Oid trigger);
-extern Oid sift_col_track_trigger_index(Oid trigger);
-extern bool sift_col_track_index_live(Oid indexoid);
-extern void sift_col_track_orphan_fired(void);
-extern void sift_col_track_delete_trigger(Oid trigger);
-extern void sift_col_track_check(Relation heap, Relation index);
-extern void sift_col_drain_writers(Oid relid, LOCKMODE mode);
-extern Oid sift_col_ric_origin(Relation index);
-extern Oid sift_col_swap_origin(Relation heap, Relation index, bool triggered);
-extern void sift_col_track_made(Oid index);
-extern bool sift_col_track_made_before(Oid index, Snapshot snap);
-extern bool sift_col_track_rebaseline(Relation index, Relation heap);
-extern bool sift_col_updates_supersede(void);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_no_supersede;
 extern PGDLLIMPORT bool sift_test_tombs_at_once;
@@ -124,13 +102,7 @@ extern PGDLLIMPORT int64 sift_col_probe_dead;
 #define SIFT_CHOICE_CAP	4
 typedef void (*SiftChoiceFn) (void *ctx, const char *id, const char *value);
 extern void sift_col_option_error(const char *option, const char *value, const char *err) __attribute__((noreturn));
-extern const char *sift_col_final_name(Relation index);
-extern const char *sift_col_index_ref(Relation index);	/* quoted where it needs it, for a statement in a hint */
 extern void sift_col_caps(Relation index, SiftChoiceFn add, void *ctx);
-extern bool sift_col_options_key_order_auto(Relation index);
-extern bool sift_attr_is_fk(Relation heap, AttrNumber attno);
-extern bool sift_attr_is_unique(Relation heap, AttrNumber attno);
-extern bool sift_col_key_order_auto_pending(Relation index);
 typedef struct SiftColSampleRow
 {
 	HeapTuple	tuple;
@@ -147,14 +119,9 @@ typedef struct SiftColSample
 	SiftColSampleRow *rows;
 } SiftColSample;
 typedef bool (*SiftColSampleVisit) (TupleTableSlot *slot, int range, void *arg);
-extern void sift_col_sample_visit(Relation heap, const SiftColSample *sample, SiftColSampleVisit visit, void *arg);
-extern bool sift_col_options_key_cut_auto(Relation index);
-extern void sift_col_auto_paths(Relation heap, Relation index, const SiftColSample *sample);
 extern void sift_col_set_option(Relation index, const char *name, const char *value);
 extern void sift_col_set_options(Relation index, List *defs);
 extern const char *sift_col_options_paths_raw(Relation index);
-extern bool sift_col_paths_redecide(Relation index);
-extern bool keycols_col_stats(Relation heap, AttrNumber hatt, double *ndistinct, double *corr, int32 *width);
 #ifdef SIFT_TESTING
 extern int	sift_test_col_rollup_panic;
 extern int	sift_test_col_rollup_panic_armed;
@@ -173,22 +140,10 @@ typedef struct SiftKeyOrderItem
 	char	   *name;
 	uint8		flags;
 } SiftKeyOrderItem;
-extern void sift_col_validate_compression(const char *value);
-extern bool sift_col_numeric_scale(Form_pg_attribute att, uint8 *scale);
-extern bool sift_col_is_array_type(Oid typid);
-extern void sift_col_datum_values(const SiftColDef *def, Datum d, bool name, SiftColValue *v);
-extern void sift_col_datum_values_att(const SiftColDef *def, int16 attlen, bool attbyval, Datum d, bool name, SiftColValue *v);
-extern Datum sift_col_values_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyval, const SiftColValue *v, MemoryContext cx);
 #define sift_col_rel ((SiftColRel *(*)(Relation index)) sift_vtbl_col_host_pg[17])
-extern const SiftColRel *sift_col_rel_built(Relation index);
 #define sift_col_format_major ((uint16 (*)(Relation index)) sift_vtbl_col_am[18])
-extern uint16 sift_col_index_oid_engine(Oid indexoid);
 extern MemoryContext sift_col_rel_rowcxt(SiftColRel *r);
-extern SiftColRel *sift_col_rel_private(Relation index, MemoryContext mcxt);
-extern Relation sift_col_peer_open(Oid indexoid);
-extern void sift_col_peer_close(Relation peer);
 extern Oid	sift_col_building;
-extern bool sift_col_index_stale(Oid indexoid);
 typedef enum SiftColRound
 {
 	SIFT_COL_ROUND_NEAREST,
@@ -197,24 +152,12 @@ typedef enum SiftColRound
 } SiftColRound;
 extern int64 sift_col_numeric_key(int scale, Datum value, SiftColRound round);
 extern bool sift_col_numeric_key_fits(int scale, Datum value);
-extern bool sift_col_numeric_leaf_key(int scale, Datum value, int64 *key);
-extern Datum sift_col_key_numeric(int scale, int64 key);
-extern Datum sift_col_nan_numeric(void);
 extern Datum sift_col_numeric_exception(const char *xp, uint32 xplen);
-extern int	sift_col_numeric_wide_key(int scale, Datum value, SiftColRound round, int64 *hi, int64 *lo);
-extern Datum sift_col_w128_numeric(sift_w128 v, int scale);
-extern uint8 *sift_col_numeric_image(Datum value, uint32 *len, int32 *dscale);
 #define sift_col_image_numeric ((Datum (*)(const uint8 *img, uint32 len, int32 dscale)) sift_vtbl_col_host_pg[16])
-extern void sift_col_interval_lanes(const Interval *iv, int64 *hi, int64 *lo, int64 *md);
-extern Interval *sift_col_lanes_interval(int64 hi, int64 lo, int64 md);
 extern void sift_col_make_row(SiftColRel *r, ItemPointer tid, const Datum *values, const bool *isnull, SiftColRow *row, MemoryContext mcxt);
 extern bool sift_enable_col_scan;
 extern void sift_col_scan_init(void);
 extern void sift_col_ioss_want(QueryDesc *queryDesc);
-extern void sift_col_stmt_start(QueryDesc *queryDesc);
-extern void sift_col_stmt_finish(QueryDesc *queryDesc);
-extern void sift_col_stmt_loaded(void);
-extern void sift_col_flush_held(void);
 extern bool sift_col_amcanreturn(Relation index, int attno);
 extern bool sift_col_ioss_take(Relation index, bool *ordered, bool *ordpair, Bitmapset **want);
 #define COL_ORDERED_MARK "sift_ordered_scan"
@@ -243,7 +186,6 @@ extern PGDLLIMPORT bool sift_test_col_gkept_fail;	/* sift.test_col_gkept_fail: e
 #endif
 #define sift_col_plan_begin ((bool (*)(void)) sift_vtbl_table_col_am[4])
 #define sift_col_plan_end ((void (*)(bool started)) sift_vtbl_col_am[31])
-extern MemoryContext sift_col_plan_memo(uint64 *plan);
 typedef struct SiftPlanRelKey
 {
 	Oid			relid;
@@ -251,7 +193,6 @@ typedef struct SiftPlanRelKey
 	char		zero[3];		/* hashed as a blob: no padding bytes */
 } SiftPlanRelKey;
 StaticAssertDecl(sizeof(SiftPlanRelKey) == offsetof(SiftPlanRelKey, zero) + 3, "SiftPlanRelKey has padding");
-extern const SiftColRel *sift_col_plan_rel(Relation index);
 #ifdef SIFT_TESTING
 extern int64 sift_col_key_sorts;	/* the sorts of an IN list by the cost estimates */
 extern int64 sift_col_vet_offsets;	/* the row offsets decoded to check rows against the heap (sift_col_vet) */
@@ -259,7 +200,6 @@ extern int64 sift_col_vet_offsets;	/* the row offsets decoded to check rows agai
 #define COL_STRAT_JSONB_EXISTS	30
 #define COL_STRAT_ARRAY_OVERLAP	31
 #define COL_STRAT_JSONB_TYPE	32
-extern char *sift_names_rewrite_expr(const char *text, const char *from, const char *to);
 extern bool sift_colz_available(int alg);
 static inline void
 sift_colz_require(int alg, const char *what)
@@ -295,8 +235,6 @@ typedef struct SiftLeafClust
 	bool		has_corr;
 	const char *verdict;
 } SiftLeafClust;
-extern void sift_col_leaf_clustering(SiftClusterZone *za, int64 n, int64 nbad, double width, SiftLeafClust *o);
-extern void sift_col_emit_clustering_row(ReturnSetInfo *rsi, Relation index, int c, const SiftColDef *def, int64 units, const SiftLeafClust *lc, bool scored);
 typedef enum SiftChunkHint
 {
 	SIFT_CHINT_AUTO = 0,
@@ -329,19 +267,10 @@ typedef struct SiftSrcFoldArgs
 } SiftSrcFoldArgs;
 struct SiftAggBq;
 typedef SiftAggSource *(*SiftSrcOpen) (void *arg, const SiftAggInput *in, const SiftAggVexpr *quals, const struct SiftAggBq *texts);
-extern SiftSrcFold *sift_srcfold_new(const SiftSrcFoldArgs *a, MemoryContext cx);
-extern void sift_srcfold_run(SiftSrcFold *f, SiftSrcOpen open, void *open_arg);
-extern SiftAggSource *sift_srcfold_open(SiftSrcFold *f, SiftSrcOpen open, void *open_arg);
 extern bool sift_srcfold_joins_none(const SiftSrcFold *f);
-extern void sift_srcfold_drain(SiftSrcFold *f, SiftAggSource *src);
 extern void sift_srcfold_set_into(SiftSrcFold *f, struct SiftAggGroup *into);
-extern void sift_srcfold_finish(SiftSrcFold *f);
-extern void sift_srcfold_unmatched(SiftSrcFold *f);
-extern void sift_srcfold_count_chunk(struct SiftAggScanStats *stats, const struct SiftTidBridge *bridge);
 extern const SiftAggInput *sift_srcfold_input(const SiftSrcFold *f);
-extern void sift_srcfold_batch(SiftSrcFold *f, const SiftAggBatch *b);
 extern const uint64 *sift_srcfold_tags(const SiftSrcFold *f);
-extern void sift_srcfold_arms(struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, const SiftSrcFoldArgs *common, SiftSrcOpen open, void *open_arg);
 typedef struct SiftSrcBound
 {
 	int			slot;
@@ -356,7 +285,6 @@ typedef struct SiftSrcBound
 extern int	sift_srcfold_bounds(const SiftAggVexpr *quals, SiftSrcBound *out);
 extern int	sift_srcfold_range(const SiftAggVexpr *quals, int set, int range, SiftSrcBound *out);
 extern List *sift_srcfold_scankey_quals(Relation index, ScanKey keys, int nkeys);
-extern List *sift_srcfold_heap_quals(Relation host, const List *indexqual);
 #define HEAR_FUNCTION	"col_track_old_rows"
 #define HEAR_EVENT(e)	(1 << (e))
 #define HEAR_BOTH		(HEAR_EVENT(0) | HEAR_EVENT(1))
@@ -390,8 +318,6 @@ typedef struct HearPlan
 } HearPlan;
 #define sift_col_hear_find ((List *(*)(Relation index, bool row)) sift_vtbl_col_host_pg[13])
 #define sift_col_hear_read ((void (*)(Oid heapoid, Relation index, List *trigs, Hear h[2])) sift_vtbl_col_host_pg[15])
-extern bool sift_col_hear_lock_briefly(Oid relid, LOCKMODE mode);
-extern Relation sift_col_open_heap_briefly(Relation index, LOCKMODE mode, const char *what);
 #define sift_col_hear_plan_empty ((bool (*)(const HearPlan *plan)) sift_vtbl_col_host_pg[14])
 typedef struct SiftSwapOrigin
 {
@@ -408,9 +334,6 @@ typedef struct SiftSwapOrigin
 #define SIFT_KEYSTORE_AM_NAME		"sift_values"
 #define SIFT_KEYSTORE_LABEL			"sift_values"
 #define SIFT_KEYSTORE_MAX_CODES		(UINT64CONST(1) << 30)	/* keys of one store: a code is 32 bits (all ones: no code) */
-extern void sift_keystore_ensure_all(List *needs, Relation index);
-extern Oid	sift_keystore_find(Relation heap, AttrNumber attno);
-extern bool sift_keystore_is_store(Oid relid);
 typedef struct SiftDropStats
 {
 	uint64		events;
@@ -425,16 +348,10 @@ typedef struct SiftDropStats
 	uint64		peak_bytes;
 } SiftDropStats;
 extern SiftDropStats sift_drop_stats;
-extern void sift_keystore_note_drop(Oid heapoid);
 extern bool sift_keystore_finish_drops(void);
 typedef struct SiftKeyStore SiftKeyStore;
 struct SiftCDict;
-extern SiftKeyStore *sift_keystore_open(Oid store, LOCKMODE lock);
-extern void sift_keystore_close(SiftKeyStore *ks);
-extern void sift_keystore_refresh(SiftKeyStore *ks);
-extern int64 sift_keystore_find_code(SiftKeyStore *ks, const char *s, uint32 len);
 extern bool sift_keystore_word_codes(SiftKeyStore *ks, const int64 *words, uint32 nwords, int64 **out, uint32 *nout, uint32 *cap, bool *all_matched, uint32 limit);
-extern const char *sift_keystore_string(SiftKeyStore *ks, uint32 code, uint32 *len);
 #include "access/htup_details.h"
 #include "access/relscan.h"
 #include "catalog/pg_type_d.h"
@@ -448,7 +365,6 @@ typedef struct SiftChainRoots
 	bool		roots_read;
 	OffsetNumber roots[MaxHeapTuplesPerPage];
 } SiftChainRoots;
-extern OffsetNumber sift_chain_root(SiftChainRoots *memo, Relation heap, ItemPointer tid);
 typedef struct ColKeys
 {
 	const SiftColDef *defs;		/* the leaves of the index */
@@ -465,15 +381,6 @@ typedef struct ColKeys
 #define COL_STRAT_NE			6
 #define COL_STRAT_LIKE			7
 #define COL_STRAT_NOT_LIKE		9
-extern const Var *sift_col_or_consts(const Node *q, Oid *opno, Datum **vals, int *nvals);
-extern int	sift_col_shape_op(const SiftColDef *def, StrategyNumber s);
-extern void key_value(Oid argtype, int32 typmod, Datum d, SiftColValue *v);
-extern bool xtime_pair(Oid coltype, Oid argtype);
-extern int	xtime_bound(Oid coltype, Oid argtype, Datum d, int *strat, int64 *v);
-extern Selectivity sift_col_handed_sel(PlannerInfo *root, const IndexPath *path, bool infix);
-extern bool sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *preds);
-extern int	sift_col_preds_keep(SiftColPred *preds, int n);
-extern bool scan_preds(IndexScanDesc scan, ColKeys *k, SiftColPred *preds);
 typedef struct SiftColJournalOps
 {
 	bool		accepts_auto_key;
@@ -488,24 +395,13 @@ typedef struct SiftColJournalOps
 	void		(*alter) (Relation heap, Relation index);
 	Datum		(*fill) (Relation index, FunctionCallInfo fcinfo);
 } SiftColJournalOps;
-extern bool sift_jrnl_covers_rows(Relation heap, Relation index);
-extern SiftConnWhy sift_jrnl_take(Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp);
-extern SiftConnStamp sift_scope_journal_read_stamp(Relation rel, const SiftConnStamp *stamp, Snapshot snap);
-extern bool sift_jrnl_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
 typedef struct SiftConnParent
 {
 	Oid			table;
 	Oid			index;
 	const SiftConnSpec *spec;
 } SiftConnParent;
-extern int sift_conn_parents(Relation heap, Relation index, const SiftConnSpecs *specs, SiftConnParent *out);
-extern Oid	sift_conn_route_serving(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent);
-extern void sift_conn_route_check_parents(Relation heap, Relation index, uint16 major);
 extern uint64 am_leaf_plan;
-extern uint32 sift_col_sketch_columns(const char *sketches, SiftKllSpecCol *cols);
-extern void sift_col_parse_compression(Relation index, char **names, int n, SiftCcPolicy *policies);
-extern void sift_col_alter_reconcile(Relation index);
-extern void sift_list_lookup_format1(Relation index);
 extern bytea *	am_col_amoptions(Datum reloptions, bool validate);
 #ifdef SIFT_TESTING
 #endif
@@ -524,7 +420,6 @@ extern bytea *	am_col_amoptions(Datum reloptions, bool validate);
 typedef Cost (*SiftTblFetchPrice) (PlannerInfo *root, const IndexPath *path, double rows, double correlation);
 extern void sift_tbl_priced_index_cost(PlannerInfo *root, IndexPath *path, double loop_count, Cost *startup, Cost *total, Selectivity *selectivity, double *correlation, double *pages, SiftTblFetchPrice price);
 typedef void (*SiftTblOptionVisit)(const char *name, const char *value, void *arg);
-extern void sift_tbl_read_rows(Oid relid, bool missing_index_ok, SiftTblOptionVisit visit, void *arg);
 #define SIFT_TBL_RMGR_ID			152
 #define SIFT_TBL_RMGR_NAME			"sift_table"
 #define SIFT_TBL_LEGACY_RMGR_ID		RM_EXPERIMENTAL_ID
@@ -539,13 +434,8 @@ typedef enum SiftTblOp
 	SIFT_TBL_ACT_DELETE
 } SiftTblOp;
 extern void sift_tbl_init(void);
-extern bool sift_tbl_rmgr_active(void);
 extern bool sift_vm_rmgr_active(void);
 extern Datum sift_tbl_rmgr_registered(PG_FUNCTION_ARGS);
-extern bool sift_tbl_check_publication(Relation rel);
-extern void sift_tbl_log_key(Relation rel, SiftTblOp op, MinimalTuple newrow, HeapTuple key);
-extern HeapTuple sift_tbl_slot_old_key(Relation rel, TupleTableSlot *old);
-extern MinimalTuple sift_tbl_detoast_slot_tuple(Relation rel, TupleTableSlot *slot, bool *should_free);
 struct SiftCheck;
 typedef struct SiftTableFormatOps
 {
@@ -588,11 +478,8 @@ StaticAssertDecl(sizeof(SiftTblFetchHeader) <= 3 * sizeof(void *), "fetch header
 extern const SiftTableFormatOps sift_tbl_f1_ops;
 extern const SiftTableFormatOps sift_tbl_v2_ops;
 extern void sift_tbl_f1_init(void);
-extern void sift_tbl_v2_init(void);
 extern void sift_tbl_utility_init(void);
 extern const SiftTableFormatOps *sift_tbl_ops(Relation rel);
-extern const SiftTableFormatOps *sift_tbl_ops_of_major(uint16 major);
-extern const SiftTableFormatOps *sift_tbl_ops_for_new(void);
 extern const TableAmRoutine *sift_tbl_routine(void);
 extern bool sift_tbl_is_table(Relation rel);
 static inline Datum
@@ -601,10 +488,7 @@ sift_tbl_slot_getattr(Relation rel, TupleTableSlot *slot, int attnum, bool *isnu
 	const SiftTableFormatOps *ops = sift_tbl_is_table(rel) ? sift_tbl_ops(rel) : NULL;
 	return ops != NULL && ops->slot_getattr_single != NULL ? ops->slot_getattr_single(slot, attnum, isnull) : slot_getattr(slot, attnum, isnull);
 }
-extern bool sift_tbl_is_f2_oid(Oid relid);
-extern bool sift_tbl_is_f1_oid(Oid relid);
 #define sift_tbl_require ((void (*)(Relation rel)) sift_vtbl_table_am[8])
-extern Relation sift_tbl_open_verifiable(Oid relid);
 #ifndef SIFT_COLTAG_WIDE_BLOB
 #define SIFT_COLTAG_WIDE_BLOB		0xFE
 #endif
@@ -636,8 +520,4 @@ typedef struct SiftTblTidPool
 	OffsetNumber next_off;
 } SiftTblTidPool;
 struct SiftTblBulkState;
-extern void sift_tbl_track_reindex_build(Oid oid, bool concurrent);
-extern void sift_concurrent_validation_remember(Relation heap, Relation index, TableScanDesc scan);
-extern bool sift_concurrent_validation_start(Relation heap, Relation index);
-extern void sift_concurrent_validation_arm(Relation heap);
 #endif /* SIFT_COL_FFI_H */

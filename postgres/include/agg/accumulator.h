@@ -357,7 +357,6 @@ typedef struct SiftAggPipeGate
 	const bool *joined_off;		/* [njoined] the expressions of the joined rows that read a value the pairs do not hold: NULL for them (NULL: none) */
 	const bool *derive_on;		/* the derivations of the caller computed for the pairs (agg/unnest/cells_two.h; NULL: all) */
 } SiftAggPipeGate;
-extern SiftAggKeyExpr *sift_agg_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr *e);
 #define sift_agg_pipe_eval_expr ((void (*)(SiftAggPipe *p, SiftAggPipeBatch *b, Expr *e)) sift_vtbl_agg_exec_host_pg[62])
 struct SiftAggPipe
 {
@@ -412,18 +411,13 @@ struct SiftAggPipe
 	uint64		dim_probes;		/* total active rows probed via sift_star_probe */
 };
 #define sift_agg_pipe_new ((SiftAggPipe *(*)(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group, SiftAggRows *rows, int nfact, const SiftVecType *ftype)) sift_vtbl_agg_exec_host_pg[64])
-extern void sift_agg_pipe_take_emit(SiftAggPipe *p, SiftAggBatchFn *emit, void **emit_arg);
 #define sift_agg_pipe_clone ((SiftAggPipe *(*)(MemoryContext cx, const SiftAggPipe *p, SiftAggBatchFn sink, void *sink_arg)) sift_vtbl_agg_exec_host_pg[61])
 #define sift_agg_vec_col ((const SiftAggCol *(*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[267])
-extern bool sift_agg_key_takes_nan(const SiftAggSpec *spec, int i);
 #define sift_agg_vec_fclause ((int (*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[268])
 #define sift_agg_pipe_dim_slot ((int (*)(const SiftAggPipe *p, int dim, int pay)) sift_vtbl_agg_plan_host_pg[178])
-extern void sift_agg_pipe_semi_reset(SiftAggPipe *p);
 #define sift_agg_pipe_run ((void (*)(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)) sift_vtbl_agg_exec_host_pg[65])
 extern void sift_agg_pipe_gated(SiftAggPipe *p, const SiftAggPipeGate *g, void (*run) (void *), void *arg);
 extern void sift_agg_pipe_run_gated(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, const SiftAggPipeGate *g);
-extern void sift_agg_pipe_finish(SiftAggPipe *p);
-extern void sift_agg_pipe_unmatched(SiftAggPipe *p, int d, const SiftStarDim *dim);
 static inline int *
 sift_agg_pipe_filter_raising(const SiftAggPipe *p, int (*slot_fn) (void *, int), void *arg)
 {
@@ -479,7 +473,6 @@ extern SiftDuStats sift_du_stats;
 typedef struct SiftTieredSet SiftTieredSet;
 typedef struct SiftDistinct SiftDistinct;
 typedef SiftBytes SiftDistinctKey;
-extern bytea *sift_distinct_numeric_wire(Datum d);
 #define SIFT_DIST_CACHE_BYTES	64
 typedef struct SiftDistCache
 {
@@ -509,12 +502,8 @@ sift_fused_create(MemoryContext cx, uint64 budget_bytes)
 #endif
 	return f;
 }
-extern void sift_fused_set_budget(SiftFusedDistinct *f, uint64 budget_bytes);
-extern uint32 sift_fused_add_batch(SiftFusedDistinct *f, const uint32 *gids, const uint64 *vals, const uint64 *masks, uint32 n);
-extern void sift_fused_iter_init(SiftFusedDistinct *f, SiftFusedIter *it, bool drain);
 #define sift_fused_iter_init_ex ((void (*)(SiftFusedDistinct *f, SiftFusedIter *it, bool drain, uint64 final_scratch_limit)) sift_vtbl_agg_exec_host[8])
 #define sift_fused_iter_next ((bool (*)(SiftFusedDistinct *f, SiftFusedIter *it, uint32 *gid, uint64 *val, uint64 *mask)) sift_vtbl_agg_exec_host[9])
-extern void sift_fused_free(SiftFusedDistinct *f);
 static inline void
 sift_fused_each(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg)
 {
@@ -586,22 +575,12 @@ typedef struct SiftAggFuseRunScope
 	const EState *estate;
 	bool		bounded;
 } SiftAggFuseRunScope;
-extern bool sift_agg_fuse_run_active(void);
-extern void sift_agg_fuse_run_enter(SiftAggFuseRunScope *scope, const EState *estate, bool bounded);
-extern void sift_agg_fuse_run_leave(const SiftAggFuseRunScope *scope);
-extern SiftAggFuseReg *sift_agg_fuse_reg(EState *estate);
-extern void sift_agg_fuse_arm_add(EState *estate, SiftAggFuseArm *arm);
-extern bool sift_agg_fuse_const_params(EState *estate, const Plan *arm_plan);
-extern SiftAggFuseCohort *sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, bool explain_only);
-extern bool sift_agg_fuse_keep(SiftAggFuseCohort *c, const Bitmapset *keep);
 struct ExplainState;
-extern void sift_agg_fuse_explain(const SiftAggFuseArm *arm, struct ExplainState *es);
 typedef struct SiftAggFuseOps
 {
 	uint16		(*arm_mask) (void *ctx, int arm, const uint64 *live, uint64 *out);
 	void		(*consume) (void *ctx, int arm, const uint64 *mask, uint16 n_active);
 } SiftAggFuseOps;
-extern int	sift_agg_fuse_dispatch(SiftAggFuseCohort *c, const SiftAggFuseOps *ops, void *ctx, const uint64 *live, uint16 n_live);
 typedef struct PlanRaiseWalk
 {
 	EState	   *estate;
@@ -625,14 +604,5 @@ sift_agg_fuse_virtual_expr_may_raise(PlannerInfo *root, const Node *n)
 {
 	return n != NULL && agg_planned_virtual_expr_may_raise_opt(root, unconstify(Node *, n), false);
 }
-extern bool sift_agg_fuse_session_dependent(PlanState *arm);
-extern bool sift_agg_fuse_spec_may_raise(const SiftAggSpec *spec, uint8 target_raise_mask, bool *skip_kids);
-extern bool sift_agg_fuse_probe_spec_may_raise(const SiftAggSpec *spec, const struct SiftAggScanSrc *fact);
-extern bool sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask);
-extern bool sift_agg_fuse_plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target, uint8 target_raise_mask, bool check_siblings);
 struct SiftAggScanSrc;
-extern bool sift_agg_fuse_cursor_exec(const EState *estate, int eflags);
-extern bool sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const struct SiftAggScanSrc *sources, int nsources, PlanState *arm, int eflags, uint8 *raise_mask_out);
-extern void sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation rel, bool is_table, const SiftAggSpec *spec);
-extern ScanKey sift_agg_fuse_prep_pass(SiftAggFuseCohort *c, SiftAggScanArm *arms, PlanState *ps, MemoryContext cx, const struct SiftAggScanSrc *src, bool is_part, int *nkeys);
 #endif /* SIFT_AGG_ACCUMULATOR_H */

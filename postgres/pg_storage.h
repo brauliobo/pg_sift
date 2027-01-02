@@ -86,10 +86,6 @@ extern uint64 sift_r3_pin_cache_oldest(void *ctx);
 extern bool sift_r3_pin_cache_evict_one(void *ctx);
 extern void sift_r3_pin_cache_evict_all(void *ctx);
 #define sift_r3_pin_cache_invalidate ((void (*)(uint32 hashvalue)) sift_vtbl_f2_storage_host_pg[221])
-extern void sift_r3_gbuf_on_xact_end(void);
-extern void sift_r3_gbuf_on_subxact(bool is_commit, SubTransactionId mySubid, SubTransactionId parentSubid);
-extern void sift_r3_pin_hold_gone_cb(void *pin);
-extern void sift_r3_gbuf_hold_gone_cb(void *gb);
 extern bool sift_rs_proj_validate(Relation index, const SiftDerivedBase *base, bool creating);
 extern void *sift_rs_proj_prepare(Relation heap, Relation index, const SiftDerivedBase *base, bool creating);
 extern void sift_rs_proj_build_part_cb(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
@@ -167,7 +163,6 @@ extern bool sift_test_dsm_fails(const char *tag);
 extern SiftStatus sift_l0_log_append(Relation rel, Buffer buf, void *rec, uint32 rec_len, bool is_new, char *batch, uint32 batch_len, SiftErrBuf *err);
 #define sift_rs_l0_apply_page ((void (*)(char *page, const void *rec, const char *batch)) sift_vtbl_f2_storage_host_pg[239])
 #define sift_f2_scope_fuse_par_leader ((void (*)(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa, const SiftF2BuildRange *ranges, const SiftF2BuildRangeOut *range_out, int nranges, bool concurrent)) sift_vtbl_f2_scope_host_pg[23])
-extern void sift_f2_scope_fuse_par_worker(void *fuse_shm, SharedFileSet *sfs, dsa_area *dsa);
 #define sift_f2_scope_fuse_par_cleanup ((void (*)(void *fuse_shm, dsa_area *dsa)) sift_vtbl_f2_scope_host_pg[22])
 extern void sift_f2_progress_row(SiftF2RowTicker *t);
 extern Oid sift_bl_set_col_building(Oid oid);
