@@ -58,8 +58,8 @@ fn cur_pages_match(c: &mut SiftCur<'_>, gid: u32, mask: &PageMask) -> bool {
     let pages = if c.state == 1 && c.g.gid == gid { Some(c.g.pages) } else { sift_cur_peek_pages(c) };
     pages.is_none_or(|p| p.iter().zip(mask).any(|(a, b)| a & b != 0))
 }
+crate::pg_safe_fns! {
 pub(crate) fn rank_seek_eq_cand<'a>(c: &'a mut SiftCur<'_>, gid: u32, mask: Option<&PageMask>) -> Option<&'a SiftGrp> {
-    unsafe {
         if let Some(mask) = mask {
             if !cur_pages_match(c, gid, mask) {
                 return None;

@@ -60,8 +60,8 @@ pub(crate) fn live_rows_for(seg: &mut CSiftSegment, sb: u32, pages: &PageMask) -
         .filter(|g| g.pages[..pages.len()] == *pages && g.pages[pages.len()..].iter().all(|&w| w == 0))
         .ok_or_else(|| seg_corrupt_err(seg, c"The live rows of SB are not those of its pages."))
 }
+crate::pg_safe_fns! {
 pub(crate) fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<Option<SiftGrp>, SiftError> {
-    unsafe {
         let owner = core::ptr::from_mut(live2_rs(seg)?);
         let l2 = &mut *owner;
         if !l2.rok || l2.rsb != sb {
@@ -164,8 +164,8 @@ fn live2_count(seg: &mut CSiftSegment, g: &SiftGrp, pages: &GroupPages) -> Resul
     }
     sum_grp_page_masks(g, pages, |page, mask| live2_mask(seg, g.gid, page, mask))
 }
+crate::pg_safe_fns! {
 fn live_sb_bits<'a>(seg: &mut CSiftSegment, dm: &'a mut CDocMap, dc: &CSiftDocChunk) -> Result<&'a [u8], SiftError> {
-    unsafe {
         if !dm.live_ok || dm.live_sb != dc.sb {
             let l = seg_live_of(seg);
             let first = live_start(l.nsb) + dc.rank_base / 8;
@@ -187,14 +187,12 @@ fn live_sb_bits<'a>(seg: &mut CSiftSegment, dm: &'a mut CDocMap, dc: &CSiftDocCh
             ((dc.rank_base % 8 + u64::from(dc.ndocs)).div_ceil(8) as usize) + (PAGE_RANK_WORDS + 1) * size_of::<u64>(),
         ))
     }
-}
 pub(crate) fn seg_page_mask_live_rs(
     seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
     page: usize,
     mask: &mut OffsetMask,
 ) -> Result<c_int, SiftError> {
-    unsafe {
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
             return live2_mask(seg, dc.sb, page, mask);
         }
@@ -216,13 +214,11 @@ pub(crate) fn seg_page_mask_live_rs(
         }
         Ok(left)
     }
-}
 fn live_sb_offsets<'a>(
     seg: &mut CSiftSegment,
     dm: &'a mut CDocMap,
     dc: &CSiftDocChunk,
 ) -> Result<&'a [u64], SiftError> {
-    unsafe {
         let bits = live_sb_bits(seg, dm, dc)?.as_ptr().cast::<u64>();
         if dm.live_om_ok {
             return Ok(opt_slice(dm.live_om, dm.nwmax as usize * dm.np as usize));
@@ -242,9 +238,7 @@ fn live_sb_offsets<'a>(
         dm.live_om_ok = true;
         Ok(opt_slice(rows, np * nw))
     }
-}
 pub(crate) fn seg_live_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<Option<SiftGrp>, SiftError> {
-    unsafe {
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
             return live2_rows_rs(seg, sb);
         }
@@ -265,9 +259,7 @@ pub(crate) fn seg_live_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<Option
         legacy.pages[..SIFT_PAGEMASK_WORDS].copy_from_slice(&(*dm).pagemask);
         Ok(Some(legacy))
     }
-}
 pub(crate) fn seg_live_count_rs(seg: &mut CSiftSegment, g: &SiftGrp, pages: &GroupPages) -> Result<u64, SiftError> {
-    unsafe {
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
             return live2_count(seg, g, pages);
         }

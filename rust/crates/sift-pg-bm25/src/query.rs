@@ -34,17 +34,15 @@ pub(crate) fn qkind_to_u32(k: QKind) -> u32 {
 }
 #[cfg(feature = "host-pg")]
 impl SiftQuery {
-    pub(crate) fn root_mut(&mut self) -> &mut SiftQNode {
-        unsafe { &mut *self.root }
+    crate::pg_safe_methods! {
+    pub(crate) fn root_mut(&mut self) -> &mut SiftQNode { &mut *self.root }
     }
 }
 impl SiftQNode {
-    pub(crate) fn children(&self) -> impl Iterator<Item = &Self> {
-        unsafe { opt_slice(self.child, self.nchild.max(0) as usize).iter().map(|&p| &*p) }
-    }
+    crate::pg_safe_methods! {
+    pub(crate) fn children(&self) -> impl Iterator<Item = &Self> { opt_slice(self.child, self.nchild.max(0) as usize).iter().map(|&p| &*p) }
     #[cfg(feature = "host-pg")]
-    pub(crate) fn children_mut(&mut self) -> impl Iterator<Item = &mut Self> {
-        unsafe { opt_slice(self.child, self.nchild.max(0) as usize).iter().map(|&p| &mut *p) }
+    pub(crate) fn children_mut(&mut self) -> impl Iterator<Item = &mut Self> { opt_slice(self.child, self.nchild.max(0) as usize).iter().map(|&p| &mut *p) }
     }
     #[cfg(feature = "host-pg")]
     pub(crate) fn phrase_terms(&self) -> impl Iterator<Item = &[u8]> {
@@ -107,13 +105,13 @@ fn alloc_c_slice<'a, T>(n: usize) -> Result<&'a mut [T], SiftError> {
 fn query_lim_from_ptr(lim: Option<&SiftBm25Limits>) -> sift_bm25::query::QueryLimits {
     lim.copied().unwrap_or_default().to_query_limits()
 }
+crate::pg_safe_fns! {
 fn rust_node_to_c<'a>(
     n: &QNode,
     analyzed: bool,
     utf8: bool,
     compiled_res: &mut Vec<(Vec<u8>, &'a HostRegex)>,
 ) -> Result<&'a mut SiftQNode, SiftError> {
-    unsafe {
         let raw =
             &mut *host_alloc_checked(None, core::mem::size_of::<SiftQNode>(), true)?.as_mut_ptr().cast::<SiftQNode>();
         let text_ptr = if !n.text.is_empty()
@@ -204,13 +202,11 @@ fn rust_node_to_c<'a>(
         };
         Ok(raw)
     }
-}
 fn rust_query_to_c<'a>(
     q: &Query,
     utf8: bool,
     compiled_res: &mut Vec<(Vec<u8>, &HostRegex)>,
 ) -> Result<&'a mut SiftQuery, SiftError> {
-    unsafe {
         let cq =
             &mut *host_alloc_checked(None, core::mem::size_of::<SiftQuery>(), true)?.as_mut_ptr().cast::<SiftQuery>();
         let root = rust_node_to_c(&q.root, q.analyzed, utf8, compiled_res)?;
@@ -240,9 +236,9 @@ impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
         Ok(true)
     }
 }
+crate::pg_safe_fns! {
 /// The memory context that owns queries allocated by the parse helpers.
-pub fn sift_query_context<'a>() -> &'a HostMemCtx {
-    unsafe { &*crate::host::pg_mcxt_current() }
+pub fn sift_query_context<'a>() -> &'a HostMemCtx { &*crate::host::pg_mcxt_current() }
 }
 pub fn sift_rs_query_parse<'a>(
     cx: &'a HostMemCtx,

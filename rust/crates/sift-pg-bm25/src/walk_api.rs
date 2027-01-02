@@ -120,8 +120,8 @@ pub(super) struct Walk {
     pub(super) prevlen: c_int,
     pub(super) nslots: u32,
 }
+crate::pg_safe_fns! {
 fn walk_docs(w: &mut Walk) {
-    unsafe {
         let seg = w.seg;
         let dm = unwrap_or_raise(docmap_rs(&mut *seg));
         let st = &mut *w.st;
@@ -200,6 +200,7 @@ fn check_record(
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 fn walk_term(
     w: &mut Walk,
     set: &mut DocSet,
@@ -207,7 +208,6 @@ fn walk_term(
     tbytes: &[u8],
     info_ref: &SiftTermInfo,
 ) -> Result<bool, SiftError> {
-    unsafe {
         let (term, len, info) = (tbytes.as_ptr().cast::<c_char>(), tbytes.len() as c_int, ptr::from_ref(info_ref));
         let seg = &mut *w.seg;
         let seg_fmt = seg.fmt;
@@ -403,7 +403,6 @@ fn walk_term(
         pg_mcxt_reset(w.tcxt.as_ref());
         Ok(true)
     }
-}
 pub fn sift_seg_walk<T>(
     seg: &mut CSiftSegment,
     ref_p: &CSiftScoreRef,
@@ -412,7 +411,6 @@ pub fn sift_seg_walk<T>(
     visit: SiftWalkVisitFn,
     arg: &mut T,
 ) {
-    unsafe {
         let st_ref = &mut *st_out;
         *st_ref = sift_pg_base::zero::FromZeros::new_zeroed();
         let hdr = *seg.header();

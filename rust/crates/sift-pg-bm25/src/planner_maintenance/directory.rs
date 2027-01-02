@@ -24,21 +24,14 @@ pub(crate) struct IndexDirectory {
 }
 
 impl IndexDirectory {
+    crate::pg_safe_methods! {
     pub(crate) fn read(index: &HostRel) -> Result<Self, SiftError> {
-        // SAFETY: the index is open, and the snapshot is copied before it is freed.
-        unsafe {
             let snap = pg_try(|| sift_dir_read(index.as_ptr()))?;
             let directory = Self::copy_of(&*snap);
             pg_try(|| sift_dir_free(snap))?;
             Ok(directory)
         }
-    }
-
-    /// # Safety
-    /// `snap` must be a live snapshot.
     pub(crate) fn copy_of(snap: &CSiftDirSnapshot) -> Self {
-        // SAFETY: the caller's; `CSiftF1MetaPage` is the layout of `meta`.
-        unsafe {
             Self {
                 meta: ptr::read_unaligned((&raw const snap.meta).cast::<CSiftF1MetaPage>()),
                 version: snap.version,
@@ -78,10 +71,9 @@ impl IndexDirectory {
         CSiftScoreRef { k1: self.meta.k1, b: self.meta.b, avgdl: 0.0, avgdl_ref: [0.0; SIFT_MAX_FIELDS] }
     }
 
+    crate::pg_safe_methods! {
     /// Documents of write buffer `seg_gen` that searches have decoded.
-    pub(crate) fn decoded(&self, index: &TextIndex, seg_gen: u64) -> u64 {
-        // SAFETY: the metapage has the layout that the function reads.
-        unsafe { sift_cwbuf_decoded(index.as_ptr(), ptr::from_ref(&self.meta).cast(), seg_gen) }
+    pub(crate) fn decoded(&self, index: &TextIndex, seg_gen: u64) -> u64 { sift_cwbuf_decoded(index.as_ptr(), ptr::from_ref(&self.meta).cast(), seg_gen) }
     }
 
     /// Failures of maintenance since the last success.

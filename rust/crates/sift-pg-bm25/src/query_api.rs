@@ -15,9 +15,8 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_pg_base::guard::ErrorText;
-fn host_limit(name: &CStr, default: i64) -> i64 {
-    // SAFETY: the function reads the name.
-    unsafe { sift_host_limit_get(name.as_ptr(), default) }
+crate::pg_safe_fns! {
+fn host_limit(name: &CStr, default: i64) -> i64 { sift_host_limit_get(name.as_ptr(), default) }
 }
 pub(crate) fn read_bm25_limits() -> SiftBm25Limits {
     let d = SiftBm25Limits::default();

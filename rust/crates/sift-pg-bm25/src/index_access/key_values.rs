@@ -41,13 +41,12 @@ impl<'a> RowKeys<'a> {
         Ok(Self { keys, info, executor, expressions, slot, values, nulls })
     }
 
+    crate::pg_safe_methods! {
     /// Forms the values of the row that the slot holds.
     ///
     /// # Safety
     /// The slot must hold a row, which must stay in it while the values are used. Can raise an error.
     pub(crate) fn form(&mut self) {
-        // SAFETY: the parts belong together, and the values live until the next row is formed.
-        unsafe {
             pg::MemoryContextReset((*self.expressions.as_ptr()).ecxt_per_tuple_memory);
             let (values, nulls) = (self.values.as_mut_ptr().cast::<Datum>(), self.nulls.as_mut_ptr());
             pg::FormIndexDatum(self.info.as_ptr(), self.slot.as_ptr(), self.executor.as_ptr(), values, nulls);
@@ -63,10 +62,9 @@ impl<'a> RowKeys<'a> {
         self.keys.row(&self.values, &self.nulls)
     }
 
+    crate::pg_safe_methods! {
     /// The context of the values of one row.
-    pub(crate) fn context(&self) -> McxtRef<'_> {
-        // SAFETY: the context lives as long as the executor state, and only `form` resets it.
-        unsafe { McxtRef::from_raw((*self.expressions.as_ptr()).ecxt_per_tuple_memory.cast()) }
+    pub(crate) fn context(&self) -> McxtRef<'_> { McxtRef::from_raw((*self.expressions.as_ptr()).ecxt_per_tuple_memory.cast()) }
     }
 
     pub(crate) fn document(&self) -> Result<Option<Document<'_>>, PgError> {

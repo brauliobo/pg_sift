@@ -64,38 +64,34 @@ pub(crate) fn alloc_aligned<T>(
         Ok(opt_slice_mut(raw.cast(), count))
     }
 }
+crate::pg_safe_fns! {
 #[inline]
 pub(crate) fn repalloc_res(
     old: &mut [MaybeUninit<u8>],
     bytes: usize,
     huge: bool,
 ) -> Result<&mut [MaybeUninit<u8>], SiftError> {
-    unsafe {
         let raw =
             host_out(core::ptr::null_mut(), |out, eb| pg_repalloc(old.as_mut_ptr().cast(), bytes, huge, out, eb))?;
         Ok(opt_slice_mut(raw.cast(), bytes))
     }
-}
 #[inline]
 pub(crate) fn mcxt_create<'a>(
     parent: Option<&'a HostMemCtx>,
     name: &'static core::ffi::CStr,
     small: bool,
 ) -> Result<&'a HostMemCtx, SiftError> {
-    unsafe {
         let cx = host_out(core::ptr::null_mut(), |out, eb| {
             pg_mcxt_create(context_ptr(parent), name.as_ptr(), small, out, eb)
         })?;
         Ok(&*cx)
     }
-}
 #[inline]
 pub(crate) fn alloc_cur_pair<T>(
     cx: Option<&HostMemCtx>,
     buf_bytes: usize,
     align: usize,
 ) -> Result<(&mut T, &mut [MaybeUninit<u8>]), SiftError> {
-    unsafe {
         let raw = alloc_typed::<T>(cx, 1, true, false)?;
         let buf = alloc_aligned::<u8>(cx, buf_bytes, align, false)?;
         Ok((&mut *raw.as_mut_ptr().cast::<T>(), buf))
@@ -110,9 +106,9 @@ pub(crate) fn check_interrupts_err() -> Result<(), SiftError> {
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 #[inline]
 pub(crate) fn check_stack_err() -> Result<(), SiftError> {
-    unsafe {
         #[cfg(feature = "host-pg")]
         {
             crate::dispatch::host_try(|| sift_pg_sys::pg::check_stack_depth())
@@ -179,9 +175,9 @@ pub(crate) fn host_alloc_arr_checked<T>(
 pub(crate) fn host_alloc_zero_checked<T>(mcxt: Option<&HostMemCtx>) -> &mut [MaybeUninit<T>] {
     unwrap_or_raise(alloc_typed::<T>(mcxt, 1, true, false))
 }
+crate::pg_safe_fns! {
 #[inline]
 pub(crate) fn host_in_temp_mcxt<R>(name: &'static core::ffi::CStr, small: bool, f: impl FnOnce(&HostMemCtx) -> R) -> R {
-    unsafe {
         let cxt = host_mcxt_create_checked(pg_mcxt_current().as_ref(), name, small);
         let _old_mcxt = crate::dispatch::switch_context(Some(cxt));
         let res = f(cxt);
@@ -246,18 +242,18 @@ pub(crate) struct ContextBox<T> {
 }
 impl<T> core::ops::Deref for ContextBox<T> {
     type Target = T;
-    fn deref(&self) -> &T {
-        unsafe { self.value.as_ref() }
+    crate::pg_safe_methods! {
+    fn deref(&self) -> &T { self.value.as_ref() }
     }
 }
 impl<T> core::ops::DerefMut for ContextBox<T> {
-    fn deref_mut(&mut self) -> &mut T {
-        unsafe { self.value.as_mut() }
+    crate::pg_safe_methods! {
+    fn deref_mut(&mut self) -> &mut T { self.value.as_mut() }
     }
 }
 impl<T> ContextBox<T> {
-    pub(crate) fn finish(self) {
-        unsafe { crate::dispatch::rs_drop_handle_now(self.handle) }
+    crate::pg_safe_methods! {
+    pub(crate) fn finish(self) { crate::dispatch::rs_drop_handle_now(self.handle) }
     }
 
     /// # Safety

@@ -72,6 +72,7 @@ pub fn sift_seg_read_plan_admit(
         count
     }
 }
+crate::pg_safe_fns! {
 fn with_readers<T>(
     segs: &mut [&mut CSiftSegment],
     budget: usize,
@@ -79,7 +80,6 @@ fn with_readers<T>(
     lo: Option<&CSiftTermCut>,
     merge: impl FnOnce(&mut [CRunReader<'_>], bool) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    unsafe {
         let ns = segs.len();
         let rd = opt_slice_mut(
             alloc_typed::<CRunReader<'_>>(None, ns, true, false)?.as_mut_ptr().cast::<CRunReader<'_>>(),
@@ -187,6 +187,7 @@ pub fn sift_segs_write_range(
         })
     })
 }
+crate::pg_safe_fns! {
 pub fn sift_segs_write(
     segs: &mut [&mut CSiftSegment],
     budget: usize,
@@ -195,7 +196,6 @@ pub fn sift_segs_write(
     score: &CSiftScoreRef,
     entry: &mut SiftSegEntry,
 ) -> Result<(), SiftError> {
-    unsafe {
         let cxt = host_mcxt_create_checked(pg_mcxt_current().as_ref(), c"sift segment write", true);
         let result = (|| {
             let sw = sift_segs_write_docs(segs, budget, wt, seg_gen, score, cxt)?;
@@ -257,11 +257,11 @@ impl crate::livestream::SegmentSink for DumpState<'_> {
         self.append(&buf)
     }
 }
+crate::pg_safe_fns! {
 pub fn sift_run_from_segment<'cx>(
     seg: &mut CSiftSegment,
     mcxt: &'cx sift_abi::HostMemCtx,
 ) -> Option<&'cx mut CSiftRun> {
-    unsafe {
         let ndocs = unwrap_or_raise(live_docs(seg));
         if ndocs == 0 {
             return None;

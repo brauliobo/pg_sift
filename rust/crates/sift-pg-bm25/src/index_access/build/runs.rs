@@ -43,8 +43,8 @@ pub(crate) fn compute_group_ends(runs: &[RunMetric], lim: RunLimits) -> Vec<usiz
         .skip(1)
         .collect()
 }
+crate::pg_safe_fns! {
 pub(crate) fn build_scan_left(bs: &mut BuildCtx<'_>) -> usize {
-    unsafe {
         let inv_bytes = bs.inv.as_deref().map_or(0, |driver| driver.allocated_bytes());
         bs.scan_bytes = bm25a_mcxt_mem_allocated(bs.cxt.as_ptr(), true) + inv_bytes;
         bs.scan_budget.saturating_sub(bs.scan_bytes)

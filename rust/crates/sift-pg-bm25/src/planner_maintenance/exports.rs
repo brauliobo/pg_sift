@@ -16,9 +16,9 @@ use sift_pg_base::sys::pg;
 pub(super) fn call_void(rel: Option<&sift_abi::HostRel>, f: impl FnOnce() -> Result<(), SiftError>) {
     unsafe { pg_rs_call(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), |eb| run_ffi(eb, f)) };
 }
+crate::pg_safe_fns! {
 #[inline]
 pub(super) fn call_val<T>(rel: Option<&sift_abi::HostRel>, init: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
-    unsafe {
         pg_rs_call_out(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), init, |out, eb| {
             run_ffi(eb, || {
                 *out = f()?;

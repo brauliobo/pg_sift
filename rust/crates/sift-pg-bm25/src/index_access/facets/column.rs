@@ -111,9 +111,8 @@ impl<'a> Matches<'a> {
         Ok(())
     }
 
-    fn bytes(&self) -> usize {
-        // SAFETY: this value owns the rows.
-        unsafe { sift_tidbridge_bytes(self.rows) }
+    crate::pg_safe_methods! {
+    fn bytes(&self) -> usize { sift_tidbridge_bytes(self.rows) }
     }
 
     /// Ends the additions, and returns how many rows there are.

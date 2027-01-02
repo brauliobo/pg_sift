@@ -54,8 +54,8 @@ struct BoundScan<'a> {
     blk_tf: &'a mut Vec<u8>,
     dl: [*const u16; SIFT_BLK_PAGES],
 }
+crate::pg_safe_fns! {
 fn sb_dirty_blocks_res(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Result<u32, SiftError> {
-    unsafe {
         let r = docref_rs(&mut *seg, dm, i as u32)?;
         let sb = r.sb;
         load_sb_rs(&mut *seg, dm, i)?;
@@ -88,8 +88,8 @@ impl DirtyBlocks for DirtyScan<'_> {
         seg_live_copy(&self.live, live2_dirty_start(&self.h) + base, dst)
     }
 
+    crate::pg_safe_methods! {
     fn sb_dirty_blocks(&mut self, i: i64) -> Result<u32, SiftError> {
-        unsafe {
             let dm = core::ptr::from_mut(docmap_rs(self.seg)?);
             sb_dirty_blocks_res(self.seg, &mut *dm, i)
         }
@@ -145,8 +145,8 @@ impl LiveBoundsHost for BoundScan<'_> {
         Ok(has && self.dc.sb == gid)
     }
 
+    crate::pg_safe_methods! {
     fn grp_data(&self) -> (GroupPages, usize, &[u8]) {
-        unsafe {
             let g = &self.pc.cur.g;
             let np: usize = g.pages.iter().map(|w| w.count_ones() as usize).sum();
             (g.pages, g.w as usize, opt_slice(g.off, np * (g.w as usize)))
@@ -205,8 +205,8 @@ impl LiveBoundsHost for BoundScan<'_> {
         sift_bm25_row_max_bound(&self.bm, tm, tmc, tf, drow, max_q, cur_bound, rank)
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn sift_seg_refresh_bounds(seg: &mut CSiftSegment, score: &CSiftScoreRef) -> Result<(), SiftError> {
-    unsafe {
         let live = seg_live_of(seg);
         let h = seg_live2_header(&live)?;
         let Some(bh) = pg_live2_bounds_header(&live, &h)?.filter(|bh| bh.ndead != h.ndead) else {

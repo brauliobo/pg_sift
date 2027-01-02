@@ -246,10 +246,9 @@ pub(crate) fn indexes_of(relation: &HostRel) -> Result<Vec<u32>, SiftError> {
     Ok(indexes[..count].to_vec())
 }
 
+crate::pg_safe_fns! {
 /// The first byte of `text`, which C reads up to its end.
-fn first(text: &CStr) -> &c_char {
-    // SAFETY: the text has at least the byte that ends it, and lives as long as the borrow.
-    unsafe { &*text.as_ptr() }
+fn first(text: &CStr) -> &c_char { &*text.as_ptr() }
 }
 fn c_string(text: &str) -> Result<CString, SiftError> {
     CString::new(text).map_err(|_| SiftError::invariant("a message has a zero byte"))

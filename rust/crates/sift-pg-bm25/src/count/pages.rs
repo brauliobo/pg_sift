@@ -80,12 +80,12 @@ pub(super) fn visible_offsets(cc: &mut CountCtx, blk: u32, offmask: &mut OffsetM
         eval_vis_filter_page(&mut *cc.vis.cast(), blk, offmask)
     }
 }
+crate::pg_safe_fns! {
 fn recheck_page(
     cc: &mut CountCtx,
     pm: &mut CSiftPageMatch,
     verify: &mut impl FnMut(&CSiftPlan, &mut CItemPointerData, bool) -> Result<bool, SiftError>,
 ) -> Result<c_int, SiftError> {
-    unsafe {
         let attrs = (&*cc.plan).nattrs > 0;
         let mut sure = OffsetMask::default();
         let (mut any, mut n) = (0u64, 0);
@@ -119,7 +119,6 @@ fn recheck_page(
         }
         Ok(n)
     }
-}
 fn eval_pages_rs(
     plan: &mut CSiftPlan,
     vis: &mut sift_pg_base::abi::engine::CSiftVis,
@@ -127,7 +126,6 @@ fn eval_pages_rs(
     mut verify: impl FnMut(&CSiftPlan, &mut CItemPointerData, bool) -> Result<bool, SiftError>,
     mut emit: impl FnMut(u32, &OffsetMask) -> Result<bool, SiftError>,
 ) -> Result<i64, SiftError> {
-    unsafe {
         let (mut cc, it) = CountCtx::open(c"sift count", plan, vis)?;
         start(&mut *it);
         let mut n = 0i64;
@@ -156,7 +154,6 @@ fn eval_pages_rs(
         (&mut *plan).stats.verified = n;
         Ok(n)
     }
-}
 fn count_group_rs(
     cc: &mut CountCtx,
     seg: &mut CSiftSegment,
@@ -164,7 +161,6 @@ fn count_group_rs(
     fs: Option<&CSiftFilterSB>,
     delta: bool,
 ) -> Result<i64, SiftError> {
-    unsafe {
         let av = allvisible(cc, g.gid)?;
         let mut want = GroupPages::default();
         let mut bulk = GroupPages::default();
@@ -218,9 +214,7 @@ fn count_group_rs(
         seg_sr_release(&mut seg.sr);
         Ok(n)
     }
-}
 fn count_by_df(plan: &mut CSiftPlan) -> Result<i64, SiftError> {
-    unsafe {
         let root = &*plan.root;
         if root.kind != EN_LEAF || !plan.filter.is_null() {
             return Ok(-1);
@@ -245,14 +239,12 @@ fn count_by_df(plan: &mut CSiftPlan) -> Result<i64, SiftError> {
         }
         Ok(n)
     }
-}
 fn count_visible_rs(
     plan: &mut CSiftPlan,
     vis: &mut sift_pg_base::abi::engine::CSiftVis,
     next: NextRangeFn,
     next_arg: &crate::parallel::CSiftPar,
 ) -> Result<i64, SiftError> {
-    unsafe {
         eval_count_gate()?;
         let mut cc = CountCtx {
             plan: core::ptr::from_mut(plan),
@@ -306,7 +298,6 @@ fn count_visible_rs(
             }
         }
     }
-}
 pub(crate) fn pages_from(
     plan: &mut CSiftPlan,
     vis: &mut sift_pg_base::abi::engine::CSiftVis,
@@ -314,7 +305,6 @@ pub(crate) fn pages_from(
     verify: impl FnMut(&CSiftPlan, &mut CItemPointerData, bool) -> Result<bool, SiftError>,
     emit: impl FnMut(u32, &OffsetMask) -> Result<bool, SiftError>,
 ) -> Result<i64, SiftError> {
-    unsafe {
         let mut range = CSiftPlan { mcxt: pg_mcxt_current(), segments: core::mem::take(&mut plan.segments), ..*plan };
         let res = eval_pages_rs(&mut range, vis, |it| crate::iter::iter_start_at(it, first), verify, emit);
         plan.segments = range.segments;
@@ -323,7 +313,6 @@ pub(crate) fn pages_from(
         }
         res
     }
-}
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn count_ranges(
     plan: &mut CSiftPlan,
@@ -332,7 +321,6 @@ pub(crate) fn count_ranges(
     next: NextRangeFn,
     next_arg: &crate::parallel::CSiftPar,
 ) -> Result<i64, SiftError> {
-    unsafe {
         let p = &*plan;
         if !p.heap && p.bridge.is_null() && p.npleaf == 0 && p.nmhit == 0 && p.nattrs == 0 {
             count_visible_rs(plan, vis, next, next_arg)

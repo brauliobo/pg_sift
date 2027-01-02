@@ -74,8 +74,8 @@ pub(crate) fn seg_key_live_rs(s: &mut CSiftSegment, key: u64) -> Result<bool, Si
         && (off as usize) < SIFT_OFFMASK_WORDS * 64
         && ((live[(off as usize) / 64] >> ((off as usize) % 64)) & 1) != 0)
 }
+crate::pg_safe_fns! {
 pub(crate) fn seg_term_live_rs(s: &mut CSiftSegment, info: &SiftTermInfo) -> Result<bool, SiftError> {
-    unsafe {
         if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
             return Ok(true);
         }
@@ -118,9 +118,7 @@ pub(crate) fn seg_term_live_rs(s: &mut CSiftSegment, info: &SiftTermInfo) -> Res
         pg_mcxt_delete(Some(cx));
         res
     }
-}
 pub(crate) fn seg_live_rank_rs(s: &mut CSiftSegment, key: u64) -> Result<i64, SiftError> {
-    unsafe {
         let blk = sift_key_block(key);
         let page = (blk as usize) & (SIFT_SB_PAGES - 1);
         let off = (key & 0xFFFF) as i32 - 1;

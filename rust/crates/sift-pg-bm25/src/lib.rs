@@ -71,6 +71,36 @@ macro_rules! bm25_c_api {
     )+};
 }
 pub(crate) use bm25_c_api;
+/// Declares safe functions whose bodies run inside a single `unsafe` block (for internal FFI/ABI helpers).
+macro_rules! pg_safe_fns {
+    ($(
+        $(#[$meta:meta])*
+        $vis:vis fn $name:ident $(<$($lt:lifetime),* $(,)? $($ty:ident $(: $bound:path)?),* $(,)?>)? ($($arg:tt)*) $(-> $ret:ty)? {
+            $($body:tt)*
+        }
+    )+) => {$(
+        $(#[$meta])*
+        $vis fn $name $(<$($lt,)* $($ty $(: $bound)?,)*>)? ($($arg)*) $(-> $ret)? {
+            unsafe { $($body)* }
+        }
+    )+};
+}
+pub(crate) use pg_safe_fns;
+/// Declares safe inherent methods whose bodies run inside a single `unsafe` block.
+macro_rules! pg_safe_methods {
+    ($(
+        $(#[$meta:meta])*
+        $vis:vis fn $name:ident $(<$($lt:lifetime),* $(,)? $($ty:ident $(: $bound:path)?),* $(,)?>)? ($($arg:tt)*) $(-> $ret:ty)? {
+            $($body:tt)*
+        }
+    )+) => {$(
+        $(#[$meta])*
+        $vis fn $name $(<$($lt,)* $($ty $(: $bound)?,)*>)? ($($arg)*) $(-> $ret)? {
+            unsafe { $($body)* }
+        }
+    )+};
+}
+pub(crate) use pg_safe_methods;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::pg;
 pub(crate) use sift_pg_base::{c, guard};

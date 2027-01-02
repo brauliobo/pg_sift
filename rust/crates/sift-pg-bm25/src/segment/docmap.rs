@@ -37,8 +37,8 @@ fn read_docrefs(seg: &mut CSiftSegment, dm: &mut CDocMap, start: u32, n: u32) ->
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 pub(crate) fn docref_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32) -> Result<CSiftDocSBRef, SiftError> {
-    unsafe {
         if !seg.uncached {
             return Ok(*dm.dir.add(i as usize));
         }
@@ -115,8 +115,8 @@ fn docdir_cached(seg: &mut CSiftSegment, dm: &mut CDocMap, nsb: u32) -> Result<(
         Ok((cached, handle))
     }
 }
+crate::pg_safe_fns! {
 pub(super) fn docdir_rank(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32) -> Result<u64, SiftError> {
-    unsafe {
         let base = i / dm.rank_step;
         let mut at = base * dm.rank_step;
         let mut rank = *dm.rank_base.add(base as usize);
@@ -351,9 +351,9 @@ pub(crate) fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Re
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 #[cfg(feature = "host-pg")]
 pub(crate) fn note_sb_dirty(seg: &mut CSiftSegment, sb: u32) {
-    unsafe {
         let idx = sb - seg.header().sb_lo;
         if let Some(dm) = seg.docmap.as_mut() {
             dm.dirty_first = u32::MAX;

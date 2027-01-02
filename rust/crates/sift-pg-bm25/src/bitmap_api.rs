@@ -78,9 +78,9 @@ pub extern "C" fn sift_isa() -> c_int {
 pub extern "C" fn sift_isa_name(isa: c_int) -> *const c_char {
     if (0..=SIFT_SIMD_MAX_C).contains(&isa) { sift_simd_level_name(isa) } else { c"?".as_ptr() }
 }
+crate::pg_safe_fns! {
 #[inline]
 fn cur_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
-    unsafe {
         if st == SiftStatus::ErrCorruptData {
             sift_codec_corrupt(eb.message_buffer().as_ptr().cast::<c_char>());
         }
@@ -193,9 +193,9 @@ pub(crate) fn cur_next<'c>(c: &'c mut SiftCur<'_>) -> Option<&'c SiftGrp> {
     let target = if c.state != 0 { c.g.gid.wrapping_add(1) } else { 0 };
     cur_seek(c, target)
 }
+crate::pg_safe_fns! {
 #[inline]
-pub(crate) fn cur_seek<'c>(c: &'c mut SiftCur<'_>, target: u32) -> Option<&'c SiftGrp> {
-    unsafe { c.seek?(c, target).as_ref() }
+pub(crate) fn cur_seek<'c>(c: &'c mut SiftCur<'_>, target: u32) -> Option<&'c SiftGrp> { c.seek?(c, target).as_ref() }
 }
 pub(super) fn cur_seek_eq<'c>(c: &'c mut SiftCur<'_>, gid: u32) -> Option<&'c SiftGrp> {
     cur_call(|| cursor_ops::seek_group(c, gid, CurKind::Other))

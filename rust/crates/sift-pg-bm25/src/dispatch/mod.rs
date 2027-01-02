@@ -27,9 +27,9 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub fn rs_drop_handle_now(handle: *mut c_void);
 }
+crate::pg_safe_fns! {
 #[inline]
-pub fn host_try<T, F: FnOnce() -> T>(f: F) -> Result<T, sift_host::SiftError> {
-    unsafe { sift_pg_base::guard::try_result(pg_try, f) }
+pub fn host_try<T, F: FnOnce() -> T>(f: F) -> Result<T, sift_host::SiftError> { sift_pg_base::guard::try_result(pg_try, f) }
 }
 macro_rules! bm25_dual_try {
     ($(
@@ -128,9 +128,9 @@ sift_pg_base::pg_leaf!(Bm25Corrupt, sift_bm25_pg_corrupt, call(err: *mut SiftErr
 sift_pg_base::pg_leaf!(Bm25Cache, sift_bm25_pg_cache, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut sift_abi::ffi::CRelFileLocator, in p0: *mut c_void, out u0: u64, out u1: u64, out b0: bool);
 sift_pg_base::pg_leaf!(Bm25Directory, sift_bm25_pg_directory, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut c_void, out p1: *mut c_void, out i1: i64, out u0: u64, out u1: u64, out f0: f64, out f1: f64);
 sift_pg_base::pg_leaf!(Bm25Query, sift_bm25_pg_query, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, in p2: *mut c_void, out p0: *mut c_void, out p1: *mut c_void, out b0: bool);
+crate::pg_safe_fns! {
 #[cfg(feature = "host-pg")]
-pub(crate) fn switch_context(cx: Option<&HostMemCtx>) -> sift_pg_base::pg::PgMcxtGuard {
-    unsafe { sift_pg_base::pg::PgMcxtGuard::switch(crate::host::context_ptr(cx)) }
+pub(crate) fn switch_context(cx: Option<&HostMemCtx>) -> sift_pg_base::pg::PgMcxtGuard { sift_pg_base::pg::PgMcxtGuard::switch(crate::host::context_ptr(cx)) }
 }
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::pg::mcxt::mcxt_current as pg_mcxt_current;
@@ -226,10 +226,10 @@ pub(crate) fn pg_chunk_mcxt<T>(value: &T) -> Option<&HostMemCtx> {
         }
     }
 }
+crate::pg_safe_fns! {
 #[cfg(feature = "testing")]
 #[inline]
 pub(crate) fn pg_mcxt_allocated(cx: &HostMemCtx) -> usize {
-    unsafe {
         #[cfg(feature = "host-pg")]
         {
             sift_pg_base::pg::mcxt::mcxt_allocated(cx.as_ptr(), true)
@@ -362,11 +362,11 @@ pub(crate) fn regex_matches(re: Option<&HostRegex>, text: &[u8]) -> Result<bool,
         Ok(c.i2 == 0)
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn with_regex_prefix<T>(
     re: &HostRegex,
     use_prefix: impl FnOnce(&[u8]) -> T,
 ) -> Result<T, sift_host::SiftError> {
-    unsafe {
         let c = pg_leaf!(crate::dispatch::Bm25Regex; i0: 1, p0: re.as_ptr()).try_run()?;
         if !c.b0 {
             return Ok(use_prefix(&[]));

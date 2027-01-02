@@ -33,9 +33,9 @@ enum Hits {
 }
 use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
 use sift_pg_sys::pg::MCXT_ALLOC_NO_OOM;
+crate::pg_safe_fns! {
 #[inline]
-fn pg_cache_free(buf: SegmentBytes) {
-    unsafe { crate::bm25::sift_cache_free(buf.0.as_ptr().cast()) }
+fn pg_cache_free(buf: SegmentBytes) { crate::bm25::sift_cache_free(buf.0.as_ptr().cast()) }
 }
 #[inline]
 fn pg_cache_alloc_aligned_no_oom(cx: McxtRef<'_>, size: usize, align: usize) -> Option<SegmentBytes> {
@@ -65,8 +65,8 @@ sift_pg_base::pg_backend_local! {
     static SETS: RefCell<SemiCache<CachedSet>> = RefCell::default();
     static SEGMENTS: RefCell<SegCacheState<SegmentBytes>> = RefCell::default();
 }
+crate::pg_safe_fns! {
 fn pg_semi_vis_copy(snap: &sift_abi::HostSnap, cx: McxtRef<'_>, xbytes: usize) -> SiftSnapVisKey {
-    unsafe {
         let xids = unwrap_or_raise(cx.alloc_zeroed_slice::<u32>(xbytes / size_of::<u32>()));
         crate::bm25::sift_snap_vis_copy(snap, xids.as_mut_ptr())
     }

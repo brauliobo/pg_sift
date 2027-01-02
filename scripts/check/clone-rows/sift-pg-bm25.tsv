@@ -30,7 +30,6 @@
 5	fn	bm25a_support_sel_try
 11	fn	c_info_to_meta
 2	fn	call_void
-3	fn	children_mut
 4	fn	compare
 4	fn	compare_candidate
 8	fn	compile_one_regex
@@ -47,7 +46,6 @@
 3	fn	is_intlike
 5	fn	keep_scored_tie
 2	fn	key_of
-5	fn	list_tf_seek
 4	fn	live_docs
 6	fn	match_text_impl
 8	fn	max_merge_avx2
@@ -59,14 +57,12 @@
 6	fn	range
 2	fn	rank_note_stream
 4	fn	seg_live_of
-10	fn	seg_live_rows_rs
 3	fn	seg_note_stream_docs
 2	fn	shared
 6	fn	shared
 3	fn	sift_deadkeys_clear
 4	fn	sift_deadkeys_note
 2	fn	skip
-12	fn	tail_settled
 9	fn	term_mask
 3	fn	unpark_inv
 4	fn	wbuf_open_clear

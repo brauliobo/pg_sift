@@ -137,12 +137,12 @@ fn scope_to_field(n: &mut SiftQNode, field: u8) -> bool {
         _ => true,
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn sift_am_column_query<'a>(
     state: &'a mut crate::eval_abi::CSiftIndexState,
     attno: c_int,
     q: &[u8],
 ) -> Option<&'a mut SiftQuery> {
-    unsafe {
         let mut config = state.analyzer().config;
         config.clear_fields();
         let parsed = sift_query_parse(q.as_ptr().cast(), q.len() as c_int);

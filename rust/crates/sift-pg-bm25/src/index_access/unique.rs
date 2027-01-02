@@ -122,13 +122,9 @@ pub(crate) struct Prober {
     segs_valid: bool,
 }
 impl Prober {
-    fn index(&self) -> &sift_abi::HostRel {
-        // SAFETY: `Prober::open` requires `self.index` to stay open for `self`.
-        unsafe { &*self.state.index }
-    }
-    fn heap(&self) -> &sift_abi::HostRel {
-        // SAFETY: `Prober::open` requires `self.heap` to stay open for `self`.
-        unsafe { &*self.state.heap }
+    crate::pg_safe_methods! {
+    fn index(&self) -> &sift_abi::HostRel { &*self.state.index }
+    fn heap(&self) -> &sift_abi::HostRel { &*self.state.heap }
     }
     fn open(
         heap: &sift_abi::HostRel,

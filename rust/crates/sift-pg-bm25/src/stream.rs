@@ -23,9 +23,8 @@ impl StreamRef {
         u64::from(unsafe { (*self.0.as_ptr()).npages }) * (SIFT_PAGE_PAYLOAD as u64)
     }
 
-    pub(crate) fn read(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        // SAFETY: `new` guarantees an open reader; `dst` is writable for its length.
-        unsafe { seg_sr_read(&mut *self.0.as_ptr(), off, dst) }
+    crate::pg_safe_methods! {
+    pub(crate) fn read(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> { seg_sr_read(&mut *self.0.as_ptr(), off, dst) }
     }
 }
 

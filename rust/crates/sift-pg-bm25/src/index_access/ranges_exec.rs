@@ -50,11 +50,11 @@ thread_local! {
 fn fmt_rfile(buf: &mut [u8; 48], g: c_int, r: c_int, k: char) -> &CStr {
     fmt_cstr_buf(buf, format_args!("sift-range-{g}-{r}-{k}"))
 }
+crate::pg_safe_fns! {
 #[inline]
 pub(crate) fn mcxt_enter_small<'a>(
     name: &'static core::ffi::CStr,
 ) -> Result<(&'a sift_abi::HostMemCtx, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
-    unsafe {
         let cx = crate::host::mcxt_create(pg_mcxt_current().as_ref(), name, true)?;
         let guard = crate::dispatch::switch_context(Some(cx));
         Ok((cx, guard))
@@ -158,6 +158,7 @@ fn rwrite_terms(
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 pub(crate) fn ranges_write_one_rs(
     sh: &BuildShare,
     idx: &HostRel,
@@ -165,7 +166,6 @@ pub(crate) fn ranges_write_one_rs(
     i: c_int,
     budget: usize,
 ) -> Result<(), SiftError> {
-    unsafe {
         sift_pg_base::pg::pg_try_call(|| -> Result<_, sift_host::SiftError> {
             Ok({
                 let (cx, old) = mcxt_enter_small(c"sift range")?;
@@ -190,9 +190,7 @@ pub(crate) fn ranges_write_one_rs(
         })
         .flatten()
     }
-}
 pub(crate) fn ranges_write_fst_rs(sh: &BuildShare, g: c_int) -> Result<(), SiftError> {
-    unsafe {
         sift_pg_base::pg::pg_try_call(|| -> Result<_, sift_host::SiftError> {
             Ok({
                 let (cx, old) = mcxt_enter_small(c"sift range fst")?;
@@ -236,9 +234,7 @@ pub(crate) fn ranges_write_fst_rs(sh: &BuildShare, g: c_int) -> Result<(), SiftE
         })
         .flatten()
     }
-}
 pub(crate) fn ranges_stream_worker_rs(sh: &BuildShare, idx: &HostRel, seg: &DsmSegment) -> Result<(), SiftError> {
-    unsafe {
         sift_pg_base::pg::pg_try_call(|| -> Result<_, sift_host::SiftError> {
             Ok({
                 let rinfo = unwrap_or_raise(sh.ranges());
@@ -263,9 +259,7 @@ pub(crate) fn ranges_stream_worker_rs(sh: &BuildShare, idx: &HostRel, seg: &DsmS
         })
         .flatten()
     }
-}
 pub(crate) fn ranges_stitch_plan_fits_rs(sh: &BuildShare) -> Result<bool, SiftError> {
-    unsafe {
         let rinfo = sh.ranges()?;
         let BuildStorage { seg_ptr, budget, .. } = sh.storage();
         let mut plan = CSegReadPlan::default();
@@ -275,14 +269,12 @@ pub(crate) fn ranges_stitch_plan_fits_rs(sh: &BuildShare) -> Result<bool, SiftEr
         }
         Ok(sift_seg_read_plan_fits(&plan, cand))
     }
-}
 pub(crate) fn ranges_stitch_one_rs(
     sh: &BuildShare,
     writer: &mut CSiftSegmentWriter<'_>,
     g: c_int,
     i: c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
         sift_pg_base::pg::pg_try_call(|| -> Result<_, sift_host::SiftError> {
             Ok({
                 let rinfo = unwrap_or_raise(sh.ranges());

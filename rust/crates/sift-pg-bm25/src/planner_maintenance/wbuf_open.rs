@@ -38,9 +38,9 @@ fn open_table() -> Result<OpenTablePtr, SiftError> {
     WBUF_OPEN_SHM.with(|cell| cell.set(Some(t)));
     Ok(t)
 }
+crate::pg_safe_fns! {
 #[inline]
-fn slot_ref(t: OpenTablePtr, idx: usize) -> &'static WbufOpenSlot {
-    unsafe { &*(t.base.add((idx & (WBUF_OPEN_SLOTS - 1)) * t.stride).cast::<WbufOpenSlot>()) }
+fn slot_ref(t: OpenTablePtr, idx: usize) -> &'static WbufOpenSlot { &*(t.base.add((idx & (WBUF_OPEN_SLOTS - 1)) * t.stride).cast::<WbufOpenSlot>()) }
 }
 pub(crate) fn init_open_table(base: &mut [core::mem::MaybeUninit<u8>], stride: usize) {
     let t = OpenTablePtr { base: base.as_mut_ptr().cast(), stride };
@@ -73,10 +73,9 @@ pub(crate) fn wbuf_open_totals(loc: &CRelFileLocator, seg_gen: u64) -> Result<Op
     let t = open_table()?;
     Ok(wbuf_open_totals_with(wbuf_open_tag(loc, seg_gen), |i| slot_ref(t, i)))
 }
+crate::pg_safe_fns! {
 #[inline]
-pub(super) fn index_pages(index: &HostRel) -> PgPages<'_> {
-    // SAFETY: `index` stays open for the borrow; pins drop before the call returns.
-    unsafe { PgPages::new(RelHandle::from_raw(index.as_ptr()), |_, _, _, found| found) }
+pub(super) fn index_pages(index: &HostRel) -> PgPages<'_> { PgPages::new(RelHandle::from_raw(index.as_ptr()), |_, _, _, found| found) }
 }
 #[inline]
 pub(super) fn header_payload(page: &PageBytes, generation: u64) -> Option<&[u8]> {

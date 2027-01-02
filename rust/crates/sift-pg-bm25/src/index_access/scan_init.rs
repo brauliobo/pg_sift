@@ -71,13 +71,13 @@ struct RsKeyedPage {
     keyinclude: *const c_int,
     keytype: *const u32,
 }
+crate::pg_safe_fns! {
 pub(crate) fn csc_bind_queries_inner<'a>(
     pg_handles: &ScanHandles,
     st: &'a mut CSiftIndexState,
     mode: c_int,
     shared: Option<&crate::eval_abi::CSharedBind>,
 ) -> Option<&'a mut CSiftPlan> {
-    unsafe {
         let init = requests::ScanAction::run_checked(|r| {
             r.action = 1;
             r.index = -1;
@@ -116,12 +116,7 @@ pub(crate) fn csc_bind_queries_inner<'a>(
         let fl = if mode == SIFT_MODE_RANKED { SIFT_BIND_SCORE } else { 0 };
         Some(crate::host::unwrap_or_raise(crate::eval::bind_plan(st, opt_slice(qs.cast(), n), fl, shared, None)))
     }
-}
-/// # Safety
-/// `h.plan` and the slices pointed to by `kc` must be live for `h.nkeys` keys.
 fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
-    // SAFETY: the caller guarantees `h.plan` and `kc` buffers are live.
-    unsafe {
         let pl = &mut *h.plan;
         let blk = (key >> 16) as u32;
         let sb = blk >> SIFT_SB_SHIFT;

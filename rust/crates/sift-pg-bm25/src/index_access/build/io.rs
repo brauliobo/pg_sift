@@ -71,14 +71,13 @@ pub(crate) fn build_forget_file_rs(index: &HostRel) {
         crate::entry::misc_api::sift_estimate_drop_file(loc);
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn build_par_hand_over_rs(
     shared: &BuildShare,
     part: &mut CBuildPart,
     worker: c_int,
     runs: &[&mut CSiftRun],
 ) -> Result<(), SiftError> {
-    // SAFETY: the caller's.
-    unsafe {
         let spool = RunSpool::shared(shared.files(), &sift_run_file(worker, -1))?;
         for r in runs {
             let m = CBuildRun {
@@ -98,13 +97,11 @@ pub(crate) fn build_par_hand_over_rs(
         *part = CBuildPart { nruns: runs.len() as c_int, runs: spool.export()? };
         Ok(())
     }
-}
 pub(crate) fn build_par_adopt_runs_rs<'a>(
     ldr: &sift_abi::HostParallelLeader,
     cxt: &'a sift_abi::HostMemCtx,
     runs: &mut Vec<&'a mut CSiftRun>,
 ) -> Result<(), SiftError> {
-    unsafe {
         let a = requests::AdoptRuns { leader: ldr.as_ptr().cast(), ..Default::default() }.invoke()?;
         let sh = BuildShare::joined(a.home.cast::<BuildShare>().as_ref())?;
         let parts = a.runs.cast::<CBuildPart>();
@@ -141,7 +138,6 @@ pub(crate) fn build_par_adopt_runs_rs<'a>(
         }
         sh.test_step(TestStep::MemoryPeak)
     }
-}
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_unique_spool_write_rs(
     shared: &BuildShare,
@@ -153,8 +149,6 @@ pub(crate) fn build_unique_spool_write_rs(
     blk: u32,
     off: u16,
 ) -> Result<(), SiftError> {
-    // SAFETY: the caller's; the spool lives in `cxt`, and its owner drops it before the context is deleted.
-    unsafe {
         let spool = match slot {
             Some(spool) => spool,
             None => {
@@ -175,6 +169,7 @@ pub(crate) fn build_unique_spool_export_rs(
 ) -> Result<(), SiftError> {
     shared.set_unique_keys(worker, part, spool.export()?)
 }
+crate::pg_safe_fns! {
 /// Passes the keys that `source` wrote for a partition to `add` and deletes them.
 ///
 /// # Safety
@@ -185,8 +180,6 @@ pub(crate) fn read_unique_part(
     part: c_int,
     mut add: impl FnMut(u64, u32, u16) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    // SAFETY: the caller's, and every row was written from a `KeyRow`.
-    unsafe {
         let href = shared.unique_keys(source, part)?;
         let mut name = [0u8; 40];
         let name = fmt_ufile(&mut name, source, part);

@@ -492,6 +492,7 @@ fn union_emit_parts(u: &mut UnionCtx<'_>, mut parts: Vec<SpillPart>) -> Result<(
         res
     }
 }
+crate::pg_safe_fns! {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_union<'a>(
     seg: &mut CSiftSegment,
@@ -504,7 +505,6 @@ pub(crate) fn build_union<'a>(
     mcxt: Option<&'a sift_abi::HostMemCtx>,
     info: &mut SiftTermInfo,
 ) -> Result<(Option<&'a [u8]>, u8, u64), SiftError> {
-    unsafe {
         let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift prefix union", false)?;
         let tcxt = match mcxt_create(Some(cx), c"sift prefix term", false) {
             Ok(t) => t,

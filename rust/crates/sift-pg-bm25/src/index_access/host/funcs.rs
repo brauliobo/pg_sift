@@ -27,9 +27,8 @@ pub(crate) fn bm25a_query_parse_analyze_try<'a>(
         &*crate::query_api::sift_query_analyze(raw, analyzer)
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn bm25a_query_deparse_try(q: &SiftQuery) -> Result<Vec<u8>, SiftError> {
-    // SAFETY: `q` is live; `sift_query_deparse` returns a NUL-terminated C string in the current context.
-    unsafe {
         let dep = guarded_call(|| crate::query_api::sift_query_deparse(q))?;
         Ok(sift_pg_base::cstr::cstr_bytes(dep).to_vec())
     }

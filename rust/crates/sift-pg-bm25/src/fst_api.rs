@@ -7,8 +7,8 @@ pub use sift_bm25::dict::fst::FstHeader as CSiftFstHeader;
 pub(crate) struct FstStream(ContextBox<FstBuilder>);
 
 impl FstStream {
-    pub(crate) fn new() -> Result<Self, SiftError> {
-        unsafe { ContextBox::new(pg_mcxt_current().as_ref(), FstBuilder::new()).map(Self) }
+    crate::pg_safe_methods! {
+    pub(crate) fn new() -> Result<Self, SiftError> { ContextBox::new(pg_mcxt_current().as_ref(), FstBuilder::new()).map(Self) }
     }
 
     pub(crate) fn add(

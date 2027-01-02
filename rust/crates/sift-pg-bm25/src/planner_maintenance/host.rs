@@ -121,9 +121,8 @@ record!(WbufOptions, options: *mut c_void, narrow: bool, positions: bool, fields
 leaf!(wbuf_options(index: &HostRel) -> WbufOptions);
 record!(WbufLimit, limit: u64, unique: bool);
 leaf!(wbuf_limit(index: &HostRel) -> WbufLimit);
+crate::pg_safe_fns! {
 pub(crate) fn wbuf_cache(index: &HostRel) -> Result<&core::cell::Cell<super::wbuf::WbufHint>, SiftError> {
-    // SAFETY: `index` is a live `Relation`; `rd_amcache` and `rd_indexcxt` offsets come from `pg_layout`.
-    unsafe {
         let index = index.as_ptr();
         let slot = index.byte_add(sys::pg_layout().relation_cache).cast::<*mut u8>();
         let cur = slot.read();
@@ -565,8 +564,8 @@ guarded!(check_options(index: &HostRel, snapshot: *const CSiftDirSnapshot, confi
 record!(RawBytesArg, data: *mut c_void, len: u64);
 #[cfg(feature = "testing")]
 impl RawBytesArg {
-    fn bytes(self, _call: &HostCallInfo) -> &[u8] {
-        unsafe { sift_pg_base::guard::opt_slice(self.data.cast(), self.len as usize) }
+    crate::pg_safe_methods! {
+    fn bytes(self, _call: &HostCallInfo) -> &[u8] { sift_pg_base::guard::opt_slice(self.data.cast(), self.len as usize) }
     }
 }
 #[cfg(feature = "testing")]

@@ -177,11 +177,11 @@ pub(crate) fn add_docs(
 pub fn sift_rs_r3_segw_finish_docs(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     finish_docs_rs(w)
 }
+crate::pg_safe_fns! {
 pub(super) fn zero_slots<T: sift_pg_base::zero::FromZeros>(
     mcxt: Option<&sift_abi::HostMemCtx>,
     count: usize,
 ) -> Result<&mut [T], SiftError> {
-    unsafe {
         Ok(sift_pg_base::guard::opt_slice_mut(alloc_typed::<T>(mcxt, count, true, false)?.as_mut_ptr().cast(), count))
     }
 }

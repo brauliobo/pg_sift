@@ -151,12 +151,12 @@ impl CEvalLeaf {
         self.mtab.map(|table| unsafe { table.as_ref() })
     }
 
+    crate::pg_safe_methods! {
     pub(crate) fn wbuf_term(
         &mut self,
         context: Option<&sift_abi::HostMemCtx>,
         term: [u8; SIFT_MAX_TERM_BYTES + 1],
     ) -> Result<&mut CWbufTermEnt, sift_host::SiftError> {
-        unsafe {
             let table = match self.mtab.as_mut() {
                 Some(table) => table.as_mut(),
                 None => {
@@ -233,11 +233,9 @@ impl PlanSegments {
     pub(crate) fn len(&self) -> usize {
         self.slots().len()
     }
-    pub(crate) fn get(&self, i: usize) -> &CSiftSegment {
-        unsafe { self.slots()[i].0.as_ref() }
-    }
-    pub(crate) fn get_mut(&mut self, i: usize) -> &mut CSiftSegment {
-        unsafe { self.slots_mut()[i].0.as_mut() }
+    crate::pg_safe_methods! {
+    pub(crate) fn get(&self, i: usize) -> &CSiftSegment { self.slots()[i].0.as_ref() }
+    pub(crate) fn get_mut(&mut self, i: usize) -> &mut CSiftSegment { self.slots_mut()[i].0.as_mut() }
     }
     pub(crate) fn iter(&self) -> impl Iterator<Item = &CSiftSegment> {
         self.slots().iter().map(|slot| unsafe { slot.0.as_ref() })
@@ -245,9 +243,9 @@ impl PlanSegments {
     pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut CSiftSegment> {
         self.slots_mut().iter_mut().map(|slot| unsafe { slot.0.as_mut() })
     }
+    crate::pg_safe_methods! {
     /// Each directory entry has a separate segment. Plans bound to one state must run sequentially.
     pub(crate) fn bind(st: &mut CSiftIndexState) -> Result<(Self, crate::host::CxSlice<i32>), sift_host::SiftError> {
-        unsafe {
             let entries = crate::dispatch::live::pg_dir_segs(&*st.dir);
             let n = entries.len().max(1);
             let cx = st.mcxt.as_ref();
@@ -328,27 +326,21 @@ pub struct CSiftPlan {
     pub stats: CSiftPlanStats,
 }
 impl CSiftPlan {
+    crate::pg_safe_methods! {
     #[inline]
-    pub(crate) fn leaves_mut(&mut self) -> &mut [CEvalLeaf] {
-        unsafe { sift_pg_base::guard::opt_slice_mut(self.leaves, self.nleaves.max(0) as usize) }
-    }
+    pub(crate) fn leaves_mut(&mut self) -> &mut [CEvalLeaf] { sift_pg_base::guard::opt_slice_mut(self.leaves, self.nleaves.max(0) as usize) }
     #[inline]
-    pub(crate) fn mcxt_ref(&self) -> Option<&sift_abi::HostMemCtx> {
-        unsafe { self.mcxt.as_ref() }
-    }
+    pub(crate) fn mcxt_ref(&self) -> Option<&sift_abi::HostMemCtx> { self.mcxt.as_ref() }
     #[inline]
-    pub(crate) fn filter_ref(&self) -> Option<&CSiftFilter> {
-        unsafe { self.filter.as_ref() }
-    }
+    pub(crate) fn filter_ref(&self) -> Option<&CSiftFilter> { self.filter.as_ref() }
     #[inline]
-    pub(crate) fn bridge_ref(&self) -> Option<&CSiftTidBridge> {
-        unsafe { self.bridge.as_ref() }
+    pub(crate) fn bridge_ref(&self) -> Option<&CSiftTidBridge> { self.bridge.as_ref() }
     }
 }
 impl CEvalLeaf {
+    crate::pg_safe_methods! {
     #[inline]
-    pub(crate) fn nterms_at(&self, s: usize) -> usize {
-        unsafe { *self.nterms.add(s) as usize }
+    pub(crate) fn nterms_at(&self, s: usize) -> usize { *self.nterms.add(s) as usize }
     }
 }
 
@@ -507,13 +499,12 @@ pub fn eval_tidbridge_block_mask(br: &CSiftTidBridge, sb: &CSiftTidBridgeSB, blo
     };
 }
 
+crate::pg_safe_fns! {
 ///
 /// # Safety
 /// `br` must be a valid `SiftTidBridge` pointer.
 #[inline]
 pub fn eval_tidbridge_probe_tid(br: &CSiftTidBridge, key: u64) -> c_int {
-    // SAFETY: caller upholds `sift_tidbridge_probe_tid` contract.
-    unsafe {
         sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid(
             core::ptr::from_ref(br).cast_mut().cast(),
             key,

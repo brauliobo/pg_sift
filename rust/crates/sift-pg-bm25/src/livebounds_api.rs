@@ -31,12 +31,12 @@ pub(crate) fn seg_post_open<'a>(
         seg_post_open_local(seg, info, mcxt)
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn seg_post_open_local<'a>(
     seg: &mut CSiftSegment,
     info: &SiftTermInfo,
     mcxt: Option<&'a sift_abi::HostMemCtx>,
 ) -> &'a mut CSiftPostingCursor<'a> {
-    unsafe {
         if seg.uncached {
             sift_post_open_uncached(&mut seg.sr, info, mcxt)
         } else {
@@ -59,13 +59,13 @@ pub(crate) fn sift_seg_has_live_bounds(seg: &mut CSiftSegment) -> bool {
     }
     l2.nbounds > 0
 }
+crate::pg_safe_fns! {
 pub(crate) fn sift_seg_apply_live_bounds(
     seg: &mut CSiftSegment,
     post_off: u64,
     sb: u32,
     bounds: &mut [u8; SIFT_BLKS_PER_SB],
 ) -> bool {
-    unsafe {
         if !sift_seg_has_live_bounds(seg) {
             return false;
         }

@@ -65,6 +65,7 @@ pub(crate) fn build_attr_layout(index: &HostRel, types_out: &mut [u32; SIFT_ATTR
     Ok(numbers.fold(columns.count as u16, |layout, column| layout | 1 << (8 + column)))
 }
 /* ---- Direct C-linkage entrypoints (non-dlsym) ---- */
+crate::pg_safe_fns! {
 #[cfg(not(feature = "host-embed"))]
 fn text_of<'a>(
     index: &'a HostRel,
@@ -72,8 +73,6 @@ fn text_of<'a>(
     isnull: &'a [bool],
     cx: McxtRef<'a>,
 ) -> Result<Option<Document<'a>>, SiftError> {
-    // SAFETY: `index` is open, `values`/`isnull` cover its key columns, and `cx` is live.
-    unsafe {
         let row = KeyColumns::open(index, McxtRef::from_raw(ptr::null_mut()))?.row(values, isnull);
         Ok(row.document(cx)?)
     }

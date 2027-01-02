@@ -52,8 +52,8 @@ struct DeadScanCtx<'a> {
     nslots: u32,
     put: &'a mut dyn FnMut(u32, u32) -> Result<(), SiftError>,
 }
+crate::pg_safe_fns! {
 fn dead_term(seg: &mut CSiftSegment, ds: &mut DeadScanCtx<'_>, info: &SiftTermInfo) -> Result<bool, SiftError> {
-    unsafe {
         if info.slot < 0 {
             return Ok(true);
         }
@@ -126,12 +126,12 @@ fn dead_window_rs(seg: &mut CSiftSegment, ds: &mut DeadScanCtx<'_>, last: bool) 
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 pub(crate) fn scan_dead_rs(
     seg: &mut CSiftSegment,
     h: &CSiftLive2HeaderData,
     mut put: impl FnMut(u32, u32) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    unsafe {
         let l = seg_live_of(seg);
         let dm = core::ptr::from_mut(docmap_rs(seg)?);
         let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift dead postings", false)?;
@@ -209,10 +209,8 @@ pub(crate) fn scan_dead_rs(
         pg_mcxt_delete(Some(cx));
         res
     }
-}
 #[cfg(feature = "host-pg")]
 pub(crate) fn refresh_dead(s: &mut CSiftSegment, score: &CSiftScoreRef) -> Result<(), SiftError> {
-    unsafe {
         if s.fmt < SIFT_SEGFMT_LIVEROWS {
             return Ok(());
         }
@@ -256,12 +254,12 @@ impl VacuumCounts {
         stats.tuples_removed += self.removed as f64;
     }
 }
+crate::pg_safe_fns! {
 #[cfg(feature = "host-pg")]
 pub(crate) fn bulkdelete(
     s: &mut CSiftSegment,
     mut is_dead: impl FnMut(&mut CItemPointerData) -> Result<bool, SiftError>,
 ) -> Result<VacuumCounts, SiftError> {
-    unsafe {
         let rows_mode = s.fmt >= SIFT_SEGFMT_LIVEROWS;
         let mut dead: Vec<u64> = Vec::new();
         let mut counts = VacuumCounts::default();

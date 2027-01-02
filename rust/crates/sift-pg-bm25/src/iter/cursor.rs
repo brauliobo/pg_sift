@@ -11,6 +11,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+crate::pg_safe_fns! {
 fn leaf_cursor_rs<'a>(
     p: &mut CSiftPlan,
     s: usize,
@@ -19,8 +20,6 @@ fn leaf_cursor_rs<'a>(
     ic: Option<&CIterCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<Option<PostingCursorRef<'a>>, SiftError> {
-    // SAFETY: caller guarantees `p`, `cs`, `ic`, and `cx` are valid.
-    unsafe {
         let l = &opt_slice(p.leaves, p.nleaves as usize)[leaf_idx];
         let lv = crate::views::EvalLeafView::from_ref(l, p.segments.len());
         let terms_slice = lv.seg_terms(s);
@@ -90,6 +89,7 @@ fn make_phrase_cursor_rs<'a>(
     }
     Ok(c)
 }
+crate::pg_safe_fns! {
 pub(crate) fn seg_cursor_rs<'a>(
     p: &mut CSiftPlan,
     s: usize,
@@ -98,8 +98,6 @@ pub(crate) fn seg_cursor_rs<'a>(
     ic: Option<&CIterCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<Option<PostingCursorRef<'a>>, SiftError> {
-    // SAFETY: caller guarantees `p`, `n`, `cs`, `ic`, and `cx` are valid.
-    unsafe {
         check_stack_err()?;
         let Some(nv) = EvalNodeView::from_raw(n) else {
             return Ok(None);
@@ -172,7 +170,6 @@ pub(crate) fn seg_cursor_rs<'a>(
         }
         Ok(c)
     }
-}
 pub(crate) fn rank_cursor<'a>(
     plan: &mut CSiftPlan,
     s: usize,
@@ -180,7 +177,6 @@ pub(crate) fn rank_cursor<'a>(
     ic: Option<&CIterCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<crate::cursor_ops::CursorLink<'a>, SiftError> {
-    unsafe {
         let Some(mut root) = seg_cursor_rs(plan, s, plan.root.as_ref(), Some(cs), ic, cx)? else {
             return Ok(Default::default());
         };

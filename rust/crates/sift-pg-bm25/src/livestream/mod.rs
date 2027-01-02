@@ -93,8 +93,8 @@ pub struct CSiftSegCursor<'a> {
 pub fn sift_seg_cursor_nfields(c: &CSiftSegCursor<'_>) -> c_int {
     c.s.nf
 }
+crate::pg_safe_fns! {
 pub fn sift_seg_cursor_close(c: &mut CSiftSegCursor<'_>) {
-    unsafe {
         term_close(c);
         pg_mcxt_delete(c.cxt.as_ref());
     }

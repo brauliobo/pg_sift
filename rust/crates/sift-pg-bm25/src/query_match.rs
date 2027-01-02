@@ -11,8 +11,8 @@ use sift_bm25::{
 };
 use sift_host::SiftError;
 use std::collections::HashMap;
+crate::pg_safe_fns! {
 pub(crate) fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, SiftError> {
-    unsafe {
         let ltext = opt_slice(leaf.text.cast::<u8>(), leaf.textlen.max(0) as usize);
         match u32_to_qkind(leaf.kind) {
             QKind::Term => Ok(term == ltext),
@@ -115,8 +115,8 @@ impl RsDoc {
         }
         leaf_match_inner(leaf, word, self.utf8)
     }
+    crate::pg_safe_methods! {
     fn eval_phrase(&mut self, n: &SiftQNode) -> bool {
-        unsafe {
             if n.nterms <= 0 || n.terms.is_null() || n.termlens.is_null() {
                 return false;
             }
@@ -347,13 +347,13 @@ pub fn sift_rs_doc_match(doc: &mut RsDoc, node: &SiftQNode, max_term_bytes: c_in
 pub fn sift_rs_doc_recheck(query: &SiftQuery, doc: &mut RsDoc, max_term_bytes: c_int) -> Result<bool, SiftError> {
     doc.recheck(query, (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES))
 }
+crate::pg_safe_fns! {
 pub fn sift_rs_query_match_doc(
     q: &SiftQuery,
     an: &RsAnalyzer,
     text: &[u8],
     lim: &SiftBm25Limits,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
         if q.root.is_null() {
             return Ok(false);
         }

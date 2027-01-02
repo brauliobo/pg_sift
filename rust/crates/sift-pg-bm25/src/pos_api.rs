@@ -81,13 +81,12 @@ crate::bm25_c_api! {
     }
 }
 
+crate::pg_safe_fns! {
 pub(super) fn post_positions_rs(
     c: &mut CSiftPostingCursor<'_>,
     rank: u32,
     out: &mut SiftPosBuf,
 ) -> Result<(), SiftError> {
-    // SAFETY: `c` is a valid posting cursor and `out` is a valid `SiftPosBuf`.
-    unsafe {
         let cursor = &mut *c;
         if cursor.pos_cache.is_null() {
             cursor.pos_cache = Box::into_raw(sift_rs_pos_cache_new());
@@ -112,11 +111,9 @@ pub(super) fn post_positions_rs(
 }
 
 impl CSiftPosReader {
-    fn parts(&self) -> (&RsPosReader, PosCursorHost<'_, '_>) {
-        unsafe { (&*self.rs, PosCursorHost(&*self.c.cast())) }
-    }
-    fn parts_mut(&mut self) -> (&mut RsPosReader, PosCursorHost<'_, '_>) {
-        unsafe { (&mut *self.rs, PosCursorHost(&*self.c.cast())) }
+    crate::pg_safe_methods! {
+    fn parts(&self) -> (&RsPosReader, PosCursorHost<'_, '_>) { (&*self.rs, PosCursorHost(&*self.c.cast())) }
+    fn parts_mut(&mut self) -> (&mut RsPosReader, PosCursorHost<'_, '_>) { (&mut *self.rs, PosCursorHost(&*self.c.cast())) }
     }
 }
 pub(crate) fn next_record(r: &mut CSiftPosReader) -> Result<&[u8], SiftError> {

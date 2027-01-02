@@ -193,6 +193,7 @@ pub fn segment_mostly_dead(index: &HostRel, entry: &SiftSegEntry, pct: c_int) ->
         Ok(live? * 100 <= entry.ndocs * ((100 - pct) as u64))
     }
 }
+crate::pg_safe_fns! {
 /// # Safety
 /// `snap` must be a directory snapshot, and `sel` have room for all its segments.
 fn pick_into(
@@ -206,7 +207,6 @@ fn pick_into(
         &mut dyn FnMut(&SiftSegEntry) -> Result<bool, SiftError>,
     ) -> Result<Vec<SiftSegEntry>, SiftError>,
 ) -> Result<c_int, SiftError> {
-    unsafe {
         let segs = pg_dir_segs(&*core::ptr::from_ref(snap).cast());
         let picked = pick(&mut MergeQueue::new(segs, pol.max_merge_bytes), segs, &mut |entry| match pol.mostly_dead {
             Some(test) => crate::dispatch::host_try(|| test(ptr::from_ref(index).cast_mut().cast(), entry)),

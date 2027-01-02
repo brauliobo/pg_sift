@@ -66,9 +66,9 @@ fn c_info_to_meta(info: &SiftTermInfo) -> DecodedTermMeta {
     }
 }
 
+crate::pg_safe_fns! {
 #[inline]
-pub(crate) fn dict_block_bytes_limit() -> u32 {
-    unsafe { sift_host_limit_get(c"dict_block_bytes".as_ptr(), SIFT_DICT_BLOCK_MAX_BYTES) as u32 }
+pub(crate) fn dict_block_bytes_limit() -> u32 { sift_host_limit_get(c"dict_block_bytes".as_ptr(), SIFT_DICT_BLOCK_MAX_BYTES) as u32 }
 }
 fn alloc_dict_spool(pool: &mut CSiftSpoolPool, arena: Option<NonNull<SiftSpoolArena>>) -> Result<RunSpool, SiftError> {
     match arena {
@@ -78,6 +78,7 @@ fn alloc_dict_spool(pool: &mut CSiftSpoolPool, arena: Option<NonNull<SiftSpoolAr
 }
 
 impl TermDictionaryWriter {
+    crate::pg_safe_methods! {
     pub(crate) fn begin(
         sw: &CStreamWriter,
         packed: bool,
@@ -87,7 +88,6 @@ impl TermDictionaryWriter {
         pool: &mut CSiftSpoolPool,
         arena: Option<NonNull<SiftSpoolArena>>,
     ) -> Result<Self, SiftError> {
-        unsafe {
             if external && !fmt64 {
                 return Err(SiftError::invariant("sift: external FST requires a 64-bit dictionary"));
             }

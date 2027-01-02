@@ -135,9 +135,8 @@ fn wbuf_tab_find(p: &CSiftPlan, tab: &WbufTab, hash: u32, t: &[u8]) -> i32 {
     }
     -1
 }
+crate::pg_safe_fns! {
 fn doc_matches(p: &CSiftPlan, node: &CEvalNode, hit: &[bool], ph_ok: Option<&[bool]>) -> bool {
-    // SAFETY: caller guarantees `p` and `node` tree pointers are valid.
-    unsafe {
         let pv = Bm25PlanView::from_ref(p);
         let nv = EvalNodeView::from_ref(node);
         if nv.phrase() >= 0 {
@@ -239,8 +238,8 @@ fn wbuf_phrase_holds(
         false
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
-    unsafe {
         let nl = p.nleaves.max(0) as usize;
         let tab = wbuf_tab_build(p);
         let mut hit = vec![false; nl];

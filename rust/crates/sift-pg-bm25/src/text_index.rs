@@ -37,10 +37,9 @@ impl Deref for TextIndex {
     }
 }
 
+crate::pg_safe_fns! {
 /// Opens an index after its table is locked; `None` when it was dropped.
-pub(crate) fn try_open(oid: u32, lock: LockMode) -> Result<Option<OpenRel>, PgError> {
-    // SAFETY: the function takes no pointers, and hands over the relation that it opened.
-    unsafe { Ok(OpenRel::from_raw(guard(|| sift_try_open_index(oid, lock.as_raw()))?, lock)) }
+pub(crate) fn try_open(oid: u32, lock: LockMode) -> Result<Option<OpenRel>, PgError> { Ok(OpenRel::from_raw(guard(|| sift_try_open_index(oid, lock.as_raw()))?, lock)) }
 }
 
 /// Opens the index that a user names by `oid`.
@@ -52,8 +51,7 @@ pub(crate) fn open_named(oid: u32, lock: LockMode) -> Result<OpenRel<IndexRel>, 
     )
 }
 
+crate::pg_safe_fns! {
 /// The name of an open relation.
-pub(crate) fn name(rel: &HostRel) -> &CStr {
-    // SAFETY: the relation is open, and has its name as long as it is.
-    unsafe { CStr::from_ptr(sift_r3_host_rel_name(rel.as_ptr()).cast()) }
+pub(crate) fn name(rel: &HostRel) -> &CStr { CStr::from_ptr(sift_r3_host_rel_name(rel.as_ptr()).cast()) }
 }

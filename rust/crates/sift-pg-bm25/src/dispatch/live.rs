@@ -198,9 +198,9 @@ pub(crate) fn pg_segcache_get_sr(
     }?;
     Ok(Cached { hit, obj, handle: core::ptr::NonNull::new(pin).map(CachePin) })
 }
+crate::pg_safe_fns! {
 #[inline]
 pub(crate) fn segcache_has(sr: &CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
-    unsafe {
         #[cfg(feature = "host-pg")]
         {
             crate::entry::cache_api::sift_segcache_has(sr, kind, id, size)
@@ -231,8 +231,8 @@ pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
 pub(crate) fn pg_rel_locator(rel: &HostRel) -> &CRelFileLocator {
     unwrap_or_raise(relation_locator(rel).ok_or_else(|| sift_host::SiftError::invariant("missing index locator")))
 }
+crate::pg_safe_fns! {
 pub(crate) fn relation_locator(rel: &HostRel) -> Option<&CRelFileLocator> {
-    unsafe {
         unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; p0: rel.as_ptr()).try_run())
             .p1
             .cast::<CRelFileLocator>()
@@ -269,12 +269,11 @@ pub(crate) fn pg_cache_unlock() {
         sift_host_cache_unlock()
     };
 }
+crate::pg_safe_fns! {
 /// # Safety
 /// `snap` must be a directory snapshot that outlives the segments.
 #[inline]
 pub(crate) fn pg_dir_segs(snap: &sift_abi::handles::SiftDirSnapshot) -> &[SiftSegEntry] {
-    // SAFETY: the caller upholds the contract.
-    unsafe {
         #[cfg(feature = "host-pg")]
         {
             let snap = &*core::ptr::from_ref(snap).cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>();
@@ -301,9 +300,9 @@ pub(crate) fn index_analyzer_config(index: &HostRel) -> Result<SiftAnalyzerConfi
     crate::bm25_try! {embed_analyzer_config_from_index(index.as_ptr(), &raw mut config)}?;
     Ok(config)
 }
+crate::pg_safe_fns! {
 #[inline]
 pub(crate) fn pg_dir_version(dir: &sift_abi::handles::SiftDirSnapshot) -> u32 {
-    unsafe {
         #[cfg(feature = "host-pg")]
         {
             (*core::ptr::from_ref(dir).cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version

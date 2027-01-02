@@ -58,15 +58,9 @@ impl StepError {
         Ok(crate::pg_guard! { sift_damage_caught(self.data()) }?)
     }
 
-    fn warn(&self, kind: &CStr, name: &CStr, index: Option<&HostRel>, damaged: bool) -> Result<(), SiftError> {
-        // SAFETY: C reads the names and the error.
-        unsafe { host_status!(bm25_pg_warn_failure, kind.as_ptr(), name.as_ptr(), index, self.data(), damaged) }
-    }
-
-    /// Stores it in the metapage, which delays the next attempt.
-    fn record(&self, index: &HostRel) -> Result<(), SiftError> {
-        // SAFETY: C reads the error.
-        unsafe { host_status!(bm25_pg_record_failure, index, self.data()) }
+    crate::pg_safe_methods! {
+    fn warn(&self, kind: &CStr, name: &CStr, index: Option<&HostRel>, damaged: bool) -> Result<(), SiftError> { host_status!(bm25_pg_warn_failure, kind.as_ptr(), name.as_ptr(), index, self.data(), damaged) }
+    fn record(&self, index: &HostRel) -> Result<(), SiftError> { host_status!(bm25_pg_record_failure, index, self.data()) }
     }
 
     fn free(self) -> Result<(), SiftError> {
@@ -96,8 +90,8 @@ impl StepError {
     }
 }
 
+crate::pg_safe_fns! {
 pub(super) fn in_transaction<T>(body: impl FnOnce() -> Result<T, SiftError>) -> Result<T, SiftError> {
-    unsafe {
         guard(|| super::pg_syms::bm25_pg_start_xact_cmd())?;
         let done = body()?;
         guard(|| pg::CommitTransactionCommand())?;

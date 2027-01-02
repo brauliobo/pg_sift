@@ -135,6 +135,7 @@ unsafe extern "C" {
     pub(crate) fn sift_maint_make_room(index: *mut sift_abi::HostRel) -> bool;
 }
 /* ---- Typed thin wrappers over canonical `agg_pwt_ffi::pg_sys` / `pg::externs` ---- */
+crate::pg_safe_fns! {
 #[inline]
 pub(crate) fn make_const<'a>(
     consttype: u32,
@@ -145,7 +146,6 @@ pub(crate) fn make_const<'a>(
     constisnull: bool,
     constbyval: bool,
 ) -> &'a sift_abi::PgNode {
-    unsafe {
         &*crate::pg::server::makeConst(
             consttype,
             consttypmod,

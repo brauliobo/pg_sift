@@ -26,8 +26,8 @@ pub(super) struct Place {
     pub(super) positive: bool,
     pub(super) required: bool,
 }
+crate::pg_safe_fns! {
 pub(crate) fn state_segment(st: &mut CSiftIndexState, i: usize) -> Result<&mut CSiftSegment, SiftError> {
-    unsafe {
         let slot = &mut opt_slice_mut(st.priv_segs, i + 1)[i];
         if slot.is_null() {
             let entry = &crate::dispatch::live::pg_dir_segs(&*st.dir)[i];
@@ -59,6 +59,7 @@ pub(super) fn en_make<'a>(
     };
     Ok(alloc_typed::<CEvalNode>(cx, 1, false, false)?[0].write(node))
 }
+crate::pg_safe_fns! {
 fn en_leaf<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
     p: &mut CSiftPlan,
@@ -67,7 +68,6 @@ fn en_leaf<'a>(
     phrase: Option<&CSiftQNode>,
     field: u8,
 ) -> Result<&'a CEvalNode, SiftError> {
-    unsafe {
         let n = en_make(cx, EN_LEAF, &[], p.nleaves, -1)?;
         if p.nleaves == p.maxleaves {
             let old = opt_slice_mut(p.leaves.cast(), p.maxleaves as usize);
@@ -91,7 +91,6 @@ fn en_leaf<'a>(
         p.nleaves += 1;
         Ok(n)
     }
-}
 fn term_leaf<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
     p: &mut CSiftPlan,
@@ -100,7 +99,6 @@ fn term_leaf<'a>(
     at: Place,
     phrase: Option<&CSiftQNode>,
 ) -> Result<&'a CEvalNode, SiftError> {
-    unsafe {
         let t = &mut *alloc_typed::<CSiftQNode>(p.mcxt.as_ref(), 1, true, false)?.as_mut_ptr().cast::<CSiftQNode>();
         t.kind = SQ_TERM as i32;
         t.boost = n.boost;
@@ -208,6 +206,7 @@ fn relax_phrase<'a>(
         Ok(and)
     }
 }
+crate::pg_safe_fns! {
 pub(super) fn relax<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
     p: &mut CSiftPlan,
@@ -216,7 +215,6 @@ pub(super) fn relax<'a>(
     at: Place,
     sure: bool,
 ) -> Result<&'a CEvalNode, SiftError> {
-    unsafe {
         check_stack_err()?;
 
         match n.kind as u32 {
@@ -284,9 +282,7 @@ pub(super) fn relax<'a>(
             _ => en_leaf(cx, p, n, at, None, n.field),
         }
     }
-}
 pub(super) fn complement_branch(node: &CEvalNode) -> Result<bool, SiftError> {
-    unsafe {
         check_stack_err()?;
 
         match node.kind {
@@ -349,8 +345,8 @@ fn expand_add(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> Result<(),
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 fn expand_visit(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> Result<bool, SiftError> {
-    unsafe {
         if (e.n & 1023) == 0 {
             check_interrupts_err()?;
         }
@@ -377,7 +373,6 @@ fn expand_visit(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> Result<b
         expand_add(e, term, &live_info)?;
         Ok(true)
     }
-}
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn expand_bounded_rs(
     p: &mut CSiftPlan,
@@ -388,7 +383,6 @@ pub(crate) fn expand_bounded_rs(
     min_bound: c_int,
     left_out: Option<&mut u8>,
 ) -> Result<bool, SiftError> {
-    unsafe {
         let seg = p.segments.get_mut(s);
         let mut e = ExpandCtx {
             mcxt: p.mcxt,

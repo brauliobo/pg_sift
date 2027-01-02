@@ -17,8 +17,8 @@ use core::mem::size_of;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::walk_verify::{verify_live_legacy, verify_live2_page};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+crate::pg_safe_fns! {
 pub(super) fn verify_live(w: &mut Walk) {
-    unsafe {
         let seg = w.seg;
         let seg_ref = &*seg;
         let l = seg_live_of(seg_ref);
@@ -64,9 +64,7 @@ pub(super) fn verify_live(w: &mut Walk) {
             );
         }
     }
-}
 pub(super) fn verify_live2(w: &mut Walk) {
-    unsafe {
         let seg = w.seg;
         let seg_hdr = (*seg).header();
         let dirty_flag = ((&*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
@@ -171,9 +169,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
             pg_pfree(entries);
         }
     }
-}
 pub(super) fn verify_dead2(w: &mut Walk) {
-    unsafe {
         let seg = w.seg;
         let l = seg_live_of(&*seg);
         let h = crate::host::unwrap_or_raise(seg_live2_header(&l));

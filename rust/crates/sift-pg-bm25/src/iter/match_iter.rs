@@ -22,9 +22,8 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
+crate::pg_safe_fns! {
 pub fn iter_filter_sb<'c>(it: &'c CSiftMatchIter<'_>) -> Option<&'c CSiftFilterSB> {
-    // SAFETY: caller guarantees `it` and its `plan` are valid.
-    unsafe {
         let Some(fv) = FilterView::from_raw((&*it.plan).filter.as_ref()) else {
             return None;
         };
@@ -220,8 +219,8 @@ pub(crate) fn iter_start_at(it: &mut CSiftMatchIter<'_>, sb: u32) {
         }
     }
 }
+crate::pg_safe_fns! {
 fn iter_filter_seek(it: &mut CSiftMatchIter<'_>, sb: u32) -> bool {
-    unsafe {
         let f = &*(&*it.plan).filter;
         let sbs = opt_slice(f.sb, f.nsb.max(0) as usize);
         let (mut lo, mut step) = (it.flt_pos as usize, 1usize);
@@ -236,9 +235,7 @@ fn iter_filter_seek(it: &mut CSiftMatchIter<'_>, sb: u32) -> bool {
         it.flt_pos = lo as i64;
         lo < sbs.len()
     }
-}
 pub(crate) fn iter_find_sb_rs(it: &mut CSiftMatchIter<'_>, sbp: &mut u32) -> Result<bool, SiftError> {
-    unsafe {
         loop {
             let mut sb = u32::MAX;
             if let Some(nr_cb) = it.next_range
@@ -325,8 +322,8 @@ fn iter_next_page(it: &CSiftMatchIter<'_>) -> usize {
     }
     SIFT_SB_PAGES
 }
+crate::pg_safe_fns! {
 pub(crate) fn iter_begin_rs<'cx>(p: &mut CSiftPlan, zero: bool) -> Result<&'cx mut CSiftMatchIter<'cx>, SiftError> {
-    unsafe {
         crate::tail::widen(p, f32::NEG_INFINITY)?;
         let cx = p.mcxt.as_ref();
         let raw = alloc_typed::<CSiftMatchIter<'cx>>(cx, 1, true, false)?.as_mut_ptr().cast::<CSiftMatchIter<'cx>>();
@@ -395,9 +392,7 @@ pub(crate) fn iter_begin_rs<'cx>(p: &mut CSiftPlan, zero: bool) -> Result<&'cx m
         }
         Ok(it)
     }
-}
 pub(crate) fn iter_next_rs(it: &mut CSiftMatchIter<'_>, out: &mut CSiftPageMatch) -> Result<bool, SiftError> {
-    unsafe {
         let mut page = iter_next_page(it);
         if page == SIFT_SB_PAGES {
             let (mut loaded_sb, mut sb) = (false, 0u32);

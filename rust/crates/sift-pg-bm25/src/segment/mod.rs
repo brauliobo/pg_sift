@@ -42,11 +42,10 @@ impl CSiftSegment {
         unsafe { &*self.index }
     }
 
+    crate::pg_safe_methods! {
     /// # Safety
     /// The segment must be open and no other borrow of its dictionary may be live.
-    pub(crate) fn dict_mut(&mut self) -> &mut crate::dict::SegDict {
-        // SAFETY: an open segment owns an initialized dictionary.
-        unsafe { &mut *self.dict }
+    pub(crate) fn dict_mut(&mut self) -> &mut crate::dict::SegDict { &mut *self.dict }
     }
 }
 mod attrs;
@@ -90,8 +89,8 @@ pub(super) fn window_grow<'a, T>(
     Ok(new)
 }
 pub fn sift_seg_init() {}
+crate::pg_safe_fns! {
 pub fn sift_seg_release_sb(seg: &mut CSiftSegment) {
-    unsafe {
         let seg = &mut *seg;
         if !seg.docmap.is_null() {
             let dm = &mut *seg.docmap;
@@ -135,6 +134,7 @@ pub fn sift_seg_close(seg: &mut CSiftSegment) {
         sift_seg_release_sb(seg);
     }
 }
+crate::pg_safe_fns! {
 /// # Safety
 /// The context must remain live without resets for the lifetime of the segment.
 pub(crate) fn open_segment<'cx>(
@@ -143,7 +143,6 @@ pub(crate) fn open_segment<'cx>(
     mcxt: &'cx HostMemCtx,
     once: bool,
 ) -> Result<&'cx mut CSiftSegment, SiftError> {
-    unsafe {
         let _old_mcxt = crate::dispatch::switch_context(Some(mcxt));
         let mcxt = Some(mcxt);
         let raw = alloc_typed::<CSiftSegment>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CSiftSegment>();

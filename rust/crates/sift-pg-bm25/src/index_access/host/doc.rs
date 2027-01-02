@@ -3,9 +3,9 @@ use crate::index_access::requests;
 use crate::index_access::requests::Request;
 use sift_abi::{HostRel, HostSlot, PgExecutorState};
 use sift_host::SiftError;
+crate::pg_safe_fns! {
 #[inline]
-pub(crate) fn bm25a_attr_datum(typid: u32, d: u64) -> i64 {
-    unsafe { crate::planner_maintenance::pg_syms::sift_attr_datum(typid, d as usize) }
+pub(crate) fn bm25a_attr_datum(typid: u32, d: u64) -> i64 { crate::planner_maintenance::pg_syms::sift_attr_datum(typid, d as usize) }
 }
 #[cfg(not(feature = "host-embed"))]
 pub(crate) fn bm25a_doc_slot_values_try(

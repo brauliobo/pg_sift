@@ -279,8 +279,8 @@ fn rank_candidate(
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 fn term_seek_rs(p: &mut CSiftPlan, rs: &mut RankSeg<'_>, ti: usize, gid: u32) {
-    unsafe {
         let seg = p.segments.get_mut(rs.s);
         let (hlb, epoch) = (rs.has_live_bounds, rs.epoch);
         let t = &mut rs.term[ti];
@@ -505,8 +505,8 @@ pub(super) fn rank_wbuf_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 pub(super) fn rank_zero_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {
-    unsafe {
         let p = &*r.plan;
         if !p.score_root.is_null() && sift_kern_topk_theta(&raw const stg.tk) > 0.0 {
             return Ok(());

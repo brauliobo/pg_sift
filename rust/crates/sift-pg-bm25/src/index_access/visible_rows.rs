@@ -65,8 +65,8 @@ impl<'a> VisibleRows<'a> {
         Ok(Self { visibility, slot, keys })
     }
 
-    pub(crate) fn visibility(&mut self) -> &mut CSiftVis {
-        unsafe { &mut *self.visibility.as_ptr() }
+    crate::pg_safe_methods! {
+    pub(crate) fn visibility(&mut self) -> &mut CSiftVis { &mut *self.visibility.as_ptr() }
     }
 
     /// Reads the version that the snapshot sees of the row at `key`, and returns where it is.

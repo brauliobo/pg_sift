@@ -43,11 +43,9 @@ impl PostingStream {
     pub(super) fn new(state: PostStreamState, reader: &mut CSiftStreamReader, bytes: usize) -> Self {
         Self { state, reader: NonNull::from(Cell::from_mut(reader)), bytes }
     }
-    pub(super) fn host(&self) -> PostCursorHost<'_> {
-        unsafe { PostCursorHost::new(self.reader.as_ref(), self.bytes) }
-    }
-    pub(super) fn parts(&mut self) -> (&mut PostStreamState, PostCursorHost<'_>) {
-        unsafe { (&mut self.state, PostCursorHost::new(self.reader.as_ref(), self.bytes)) }
+    crate::pg_safe_methods! {
+    pub(super) fn host(&self) -> PostCursorHost<'_> { PostCursorHost::new(self.reader.as_ref(), self.bytes) }
+    pub(super) fn parts(&mut self) -> (&mut PostStreamState, PostCursorHost<'_>) { (&mut self.state, PostCursorHost::new(self.reader.as_ref(), self.bytes)) }
     }
     pub(super) fn bound(&mut self, i: u32) -> Result<&CGroupBounds, SiftError> {
         let (st, mut host) = self.parts();
@@ -116,8 +114,8 @@ impl PostingStream {
         }
     }
 }
+crate::pg_safe_fns! {
 fn bind_list_span(cur: &mut SiftCur<'_>, prev: u64, n: u32) {
-    unsafe {
         cur.u.ls.n = n;
         cur.u.ls.position(0, prev, 0);
         cur.state = 0;

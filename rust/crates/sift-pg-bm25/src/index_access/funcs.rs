@@ -189,8 +189,8 @@ fn has_regex_node(node: Option<&SiftQNode>) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-fn null_mcxt() -> McxtRef<'static> {
-    unsafe { McxtRef::from_raw(ptr::null_mut()) }
+crate::pg_safe_fns! {
+fn null_mcxt() -> McxtRef<'static> { McxtRef::from_raw(ptr::null_mut()) }
 }
 fn parse_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> {
     let args = fcinfo.args();

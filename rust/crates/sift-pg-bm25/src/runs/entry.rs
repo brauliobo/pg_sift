@@ -76,8 +76,8 @@ pub fn sift_merge_term_bytes(budget: usize) -> usize {
     sift_rs_merge_term_bytes(budget, knob)
 }
 pub use sift_pg_core::sys::shm::bm25_runs::sift_rs_run_file_fmt as sift_run_file;
+crate::pg_safe_fns! {
 pub fn run_new(mcxt: Option<&HostMemCtx>, files: RunFiles, worker: c_int, id: c_int, nfields: c_int) -> &mut CSiftRun {
-    unsafe {
         let total = size_of::<CSiftRun>();
         let run_ptr = unwrap_or_raise(pg_alloc_res(mcxt, total, true, false)).as_mut_ptr().cast::<CSiftRun>();
         let run = &mut *run_ptr;
@@ -88,9 +88,7 @@ pub fn run_new(mcxt: Option<&HostMemCtx>, files: RunFiles, worker: c_int, id: c_
         run.id = id;
         run
     }
-}
 pub fn run_new_home<'a>(mcxt: Option<&'a HostMemCtx>, home: &mut CRunHome, fields: c_int) -> &'a mut CSiftRun {
-    unsafe {
         let id = home.nfiles;
         home.nfiles += 1;
         let run_ptr = run_new(
@@ -136,12 +134,12 @@ fn run_close_local(run: &mut CSiftRun) -> Result<(), SiftError> {
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 pub fn sift_merge_to_run<'cx>(
     mut runs: Vec<&'cx mut CSiftRun>,
     budget: usize,
     home: &mut CRunHome,
 ) -> Result<&'cx mut CSiftRun, SiftError> {
-    unsafe {
         let out = &mut *run_new_home(pg_mcxt_current().as_ref(), home, runs[0].nfields);
         let cxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift run merge", true)?;
         let _old_mcxt = crate::dispatch::switch_context(Some(cxt));

@@ -38,9 +38,8 @@ impl TermMatcher {
         Ok(Self { leaf: NonNull::from(leaf), utf8: is_utf8(), state })
     }
 
-    fn leaf(&self) -> &SiftQNode {
-        // SAFETY: `new` requires the node to outlive the matcher unchanged.
-        unsafe { self.leaf.as_ref() }
+    crate::pg_safe_methods! {
+    fn leaf(&self) -> &SiftQNode { self.leaf.as_ref() }
     }
 
     pub(crate) fn bounds(&self) -> (&[u8], Option<&[u8]>) {

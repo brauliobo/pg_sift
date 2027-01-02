@@ -47,7 +47,7 @@ impl RunSpool {
     }
 
     pub(crate) fn local(bytes: usize) -> Result<Self, SiftError> {
-        Self::new(NonNull::new(host_try(|| sift_spool_budget(bytes))?))
+        Self::new(NonNull::new(crate::dispatch::host_try(|| sift_spool_budget(bytes))?))
     }
 
     /// # Safety
@@ -62,13 +62,10 @@ impl RunSpool {
         Self::new(NonNull::new(spool_try!(sift_spool_shared(arena.as_ptr(), none, unnamed))?))
     }
 
+    crate::pg_safe_methods! {
     /// Gives the spool to a consumer that closes it.
-    pub(crate) fn into_spool<'a>(self) -> &'a mut SiftSpool {
-        unsafe { &mut *core::mem::ManuallyDrop::new(self).0.as_ptr() }
-    }
-
-    pub(crate) fn spool(&self) -> &SiftSpool {
-        unsafe { self.0.as_ref() }
+    pub(crate) fn into_spool<'a>(self) -> &'a mut SiftSpool { &mut *core::mem::ManuallyDrop::new(self).0.as_ptr() }
+    pub(crate) fn spool(&self) -> &SiftSpool { self.0.as_ref() }
     }
 
     pub(crate) fn shared(files: RunFiles, name: &CStr) -> Result<Self, SiftError> {
@@ -124,12 +121,9 @@ impl RunSpool {
         spool_try!(sift_spool_rewind(self.0.as_ptr()))
     }
 
-    pub(crate) fn len(&self) -> u64 {
-        unsafe { sift_spool_len(self.0.as_ptr()) }
-    }
-
-    pub(crate) fn spilled(&self) -> bool {
-        unsafe { sift_spool_spilled(&*self.0.as_ptr().cast()) }
+    crate::pg_safe_methods! {
+    pub(crate) fn len(&self) -> u64 { sift_spool_len(self.0.as_ptr()) }
+    pub(crate) fn spilled(&self) -> bool { sift_spool_spilled(&*self.0.as_ptr().cast()) }
     }
 
     pub(crate) fn export(self) -> Result<CSiftSpoolRef, SiftError> {

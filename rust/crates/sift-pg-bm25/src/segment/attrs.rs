@@ -47,8 +47,8 @@ fn attr_dir_ref<'a>(seg: &mut CSiftSegment, dm: &'a mut CDocMap, i: i64, col: us
         Ok(opt_slice(dm.adir.add(pos), stride))
     }
 }
+crate::pg_safe_fns! {
 fn attr_ref(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64, col: usize) -> Result<CSiftAttrRef, SiftError> {
-    unsafe {
         let p = attr_dir_ref(seg, dm, i, col)?;
         let a = ptr::read_unaligned(p.as_ptr().cast::<CSiftAttrRef>());
         if a.off < dm.recs_end
@@ -211,8 +211,8 @@ pub(crate) fn attr_ncols(seg: &mut CSiftSegment) -> Result<c_int, SiftError> {
     }
     Ok(docmap_rs(seg)?.ncols as i32)
 }
+crate::pg_safe_fns! {
 pub(crate) fn attr_excludes(s: &mut CSiftSegment, sb: u32, tests: &[CSiftAttrTest]) -> Result<bool, SiftError> {
-    unsafe {
         if s.fmt < SIFT_SEGFMT_ATTR {
             return Ok(false);
         }
@@ -254,7 +254,6 @@ pub(crate) fn attr_excludes(s: &mut CSiftSegment, sb: u32, tests: &[CSiftAttrTes
         }
         Ok(false)
     }
-}
 pub(crate) fn block_attr(
     s: &mut CSiftSegment,
     dc: &CSiftDocChunk,
@@ -263,7 +262,6 @@ pub(crate) fn block_attr(
     col: c_int,
     ab: &mut CSiftAttrBlock,
 ) -> Result<(), SiftError> {
-    unsafe {
         let dm = core::ptr::from_mut(indexed_rs(s, dc)?);
         let h = attr_load(s, &mut *dm, col as usize)?;
         ab.base = h.base;

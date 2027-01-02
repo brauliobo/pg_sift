@@ -130,8 +130,8 @@ pub(super) fn kids_mask(rs: &RankSeg<'_>, b: usize, live: u32, wk: &mut RankWork
         }
     }
 }
+crate::pg_safe_fns! {
 fn term_bases(t: &mut RkTerm<'_>, g: &SiftGrp) {
-    unsafe {
         let mut n = 0u32;
         t.based = true;
         t.tf_whole = false;

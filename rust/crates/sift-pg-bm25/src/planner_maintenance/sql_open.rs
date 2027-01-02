@@ -76,9 +76,8 @@ pub(super) fn open_maintained(oid: u32) -> Result<Option<(OpenRel, bool)>, SiftE
     Ok(Some((rel, info.relkind == RELKIND_INDEX as u8)))
 }
 
-pub(super) fn in_recovery() -> bool {
-    // SAFETY: reads the state of the server.
-    unsafe { pg::RecoveryInProgress() }
+crate::pg_safe_fns! {
+pub(super) fn in_recovery() -> bool { pg::RecoveryInProgress() }
 }
 
 /// Whether another backend maintains the index now.

@@ -177,13 +177,11 @@ impl Ranker<'_> {
             None => &[],
         }
     }
+    crate::pg_safe_methods! {
     #[inline]
-    pub(crate) fn plan_ref(&self) -> &CSiftPlan {
-        unsafe { &*self.plan }
-    }
+    pub(crate) fn plan_ref(&self) -> &CSiftPlan { &*self.plan }
     #[inline]
-    pub(crate) fn plan_mut(&mut self) -> &mut CSiftPlan {
-        unsafe { &mut *self.plan }
+    pub(crate) fn plan_mut(&mut self) -> &mut CSiftPlan { &mut *self.plan }
     }
 }
 #[derive(Debug)]
@@ -310,9 +308,9 @@ pub(crate) fn rank_theta_rs(r: &Ranker<'_>, tk: &SiftTopK) -> f32 {
         _ => theta,
     }
 }
+crate::pg_safe_fns! {
 #[inline]
 pub fn rank_bridge_block_mask(br: &CSiftTidBridge, bsb: &CSiftTidBridgeSB, b: c_int, out: &mut BlockMask) -> u64 {
-    unsafe {
         sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_block_mask(
             core::ptr::from_ref(br).cast(),
             core::ptr::from_ref(bsb).cast(),

@@ -74,6 +74,7 @@ pub(crate) fn cscan_end_rs(pg_handles: ScanHandles, node: &sift_abi::PgNode) -> 
         pfree(pg_handles.0.as_ptr().cast());
     }
 }
+crate::pg_safe_fns! {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn cscan_explain_rs(
     node: &sift_abi::PgNode,
@@ -93,7 +94,6 @@ pub(crate) fn cscan_explain_rs(
     kpasses: i64,
     tot: &sift_bm25::planner_rules::CScanTotals,
 ) -> Result<(), SiftError> {
-    unsafe {
         let a = guarded_call(|| {
             requests::ExplainScan::run_checked(|r| {
                 r.node = node.as_ptr().cast();
@@ -608,12 +608,12 @@ pub(crate) fn cscan_verify_leaf_rs<'a>(
         (ok, PgRef::from_raw(doc.cast()))
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn cscan_epq_finish_rs(
     pg_handles: &ScanHandles,
     score: f32,
     max_score: f32,
 ) -> Result<ScanSlot<'_>, SiftError> {
-    unsafe {
         let q = requests::ScanExpression {
             action: 3,
             scan: pg_handles.0.as_ptr().cast(),
@@ -623,9 +623,7 @@ pub(crate) fn cscan_epq_finish_rs(
         };
         Ok(PgRef::from_raw(q.invoke()?.result.cast()))
     }
-}
 pub(crate) fn param_attrs<'a>(pg_handles: &ScanHandles, cx: McxtRef<'a>) -> Option<&'a [CSiftAttrTest]> {
-    unsafe {
         let h = pg_handles.0.as_ptr();
         let base = (*h).nattr_base;
         let src_sl = opt_slice((*h).attr_ptr, (*h).nattr as usize);

@@ -57,8 +57,8 @@ fn next_spilled(
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 fn rank_search_once(r: &mut Ranker<'_>) -> Result<(), SiftError> {
-    unsafe {
         let shared = r.par.filter(|_| !r.searched);
         r.hot.clear();
         rank_spill_end_rs(r);
@@ -326,11 +326,11 @@ pub fn rank_feedback(rk: &mut Ranker<'_>, read: i64, kept: i64, want: i64) {
     rk.fb_kept = kept;
     rk.fb_want = want;
 }
+crate::pg_safe_fns! {
 pub(crate) fn rank_dead_tid(
     verification: &crate::rank_abi::Verification,
     tid: CItemPointerData,
 ) -> Result<(), SiftError> {
-    unsafe {
         let key = sift_key_from_tid(tid);
         let p = &mut *verification.plan;
         if let Ok(i) = usize::try_from(verification.segment.get()) {

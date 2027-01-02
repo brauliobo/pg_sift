@@ -11,11 +11,11 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
 /* ---- Wide blended DF & top-term selection ---- */
+crate::pg_safe_fns! {
 pub(crate) fn tail_wbuf_terms_rs(
     l: &CEvalLeaf,
     out: &mut [core::mem::MaybeUninit<&mut CLeafTerm>],
 ) -> Result<usize, SiftError> {
-    unsafe {
         let Some(tab) = l.wbuf_terms().filter(|tab| !tab.is_empty()) else {
             return Ok(0);
         };
@@ -304,13 +304,13 @@ pub(crate) fn tail_wide_blended_df_rs(
     }
     Ok(acc.result())
 }
+crate::pg_safe_fns! {
 pub(crate) fn tail_weigh_top_rs(
     p: &mut CSiftPlan,
     l: &mut CEvalLeaf,
     tt: &mut CTopTerms,
     nterms: Option<&mut u64>,
 ) -> Result<f64, SiftError> {
-    unsafe {
         tt.e = eval_max_expansions().clamp(1, WIDE_MAX_MAX);
         tt.n = 0;
         tt.t = alloc_typed::<CTopTerm>(None, tt.e as usize, true, false)?.as_mut_ptr().cast::<CTopTerm>();

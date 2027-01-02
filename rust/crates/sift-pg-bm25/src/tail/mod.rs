@@ -9,8 +9,8 @@ pub(crate) use blended_df::{tail_top_install_rs, tail_wbuf_terms_rs, tail_weigh_
 use widen::{seg_settled, seg_ub_sums, widen_seg};
 pub(crate) use widen::{tail_conj_sb_span_rs, tail_defer_leaf_rs, tail_wide_key_rs, tail_widen_leaf_rs};
 
+crate::pg_safe_fns! {
 pub fn sift_plan_tail_doomed(plan: &CSiftPlan) -> bool {
-    unsafe {
         if plan.nleaves != 1 {
             return false;
         }
@@ -45,8 +45,8 @@ pub fn sift_plan_remember_theta(plan: &mut CSiftPlan, k: i64, theta: f32) {
         }
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn tail_settled(plan: &mut CSiftPlan, theta: f32) -> Result<bool, SiftError> {
-    unsafe {
         if plan.ndeferred == 0 {
             return Ok(true);
         }
@@ -63,9 +63,7 @@ pub(crate) fn tail_settled(plan: &mut CSiftPlan, theta: f32) -> Result<bool, Sif
         }
         Ok(true)
     }
-}
 pub(crate) fn widen(plan: &mut CSiftPlan, theta: f32) -> Result<(), SiftError> {
-    unsafe {
         if plan.ndeferred == 0 {
             return Ok(());
         }
@@ -83,9 +81,7 @@ pub(crate) fn widen(plan: &mut CSiftPlan, theta: f32) -> Result<(), SiftError> {
         }
         Ok(())
     }
-}
 pub(crate) fn warm_begin(plan: &mut CSiftPlan, k: i64) -> Result<bool, SiftError> {
-    unsafe {
         let mut sum: Option<Vec<f64>> = None;
         let mut widened = false;
         for i in 0..(plan.nleaves as usize) {

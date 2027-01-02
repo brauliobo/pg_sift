@@ -30,11 +30,11 @@ pub(super) fn term_close(c: &mut CSiftSegCursor<'_>) {
     c.pc = ptr::null_mut();
     c.pr = ptr::null_mut();
 }
+crate::pg_safe_fns! {
 fn term_open<'a>(
     c: &mut CSiftSegCursor<'a>,
     pool: &'a RefCell<Readers<'a>>,
 ) -> Result<&'a mut super::StreamWork<'a>, SiftError> {
-    unsafe {
         let mut pool = pool.borrow_mut();
         let w = if let Some(head) = pool.free.take() {
             pool.free = head.next.take();
@@ -56,13 +56,11 @@ fn term_open<'a>(
         c.rank = 0;
         Ok(w)
     }
-}
 pub(crate) fn open_cursor<'a>(
     seg: &'a mut CSiftSegment,
     pool: Option<&'a RefCell<Readers<'a>>>,
     lo: Option<&[u8]>,
 ) -> Result<&'a mut CSiftSegCursor<'a>, SiftError> {
-    unsafe {
         let seg = core::ptr::from_mut(seg);
         let cxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift cursor", true)?;
         let _old_mcxt = crate::dispatch::switch_context(Some(cxt));
@@ -91,8 +89,8 @@ pub(crate) fn open_cursor<'a>(
     }
 }
 impl CSiftSegCursor<'_> {
+    crate::pg_safe_methods! {
     pub(crate) fn next_doc(&mut self) -> Result<Option<(u64, u16, &[u16])>, SiftError> {
-        unsafe {
             let c = self;
             let seg = &mut *c.s.seg;
             if c.s.nf > 0 && !c.s.legacy.bound() && seg.fmt < SIFT_SEGFMT_FIELDDL {
@@ -149,9 +147,7 @@ impl CSiftSegCursor<'_> {
             }
             Ok(Some((k, dl, &c.fdl[..c.s.nf.max(0) as usize])))
         }
-    }
     pub(crate) fn next_term(&mut self) -> Result<Option<(&[u8], u64, bool)>, SiftError> {
-        unsafe {
             let c = self;
             let pool = c.pool.ok_or_else(|| SiftError::invariant("sift: document reader has no terms"))?;
             if c.work.is_some() {
@@ -178,9 +174,7 @@ impl CSiftSegCursor<'_> {
                 }
             }
         }
-    }
     pub(crate) fn next_posting(&mut self) -> Result<Option<(u64, u8, u16)>, SiftError> {
-        unsafe {
             let c = self;
             let pool = c.pool.ok_or_else(|| SiftError::invariant("sift: document reader has no postings"))?;
             let sw = if let Some(ref mut sw) = c.work {
@@ -219,9 +213,7 @@ impl CSiftSegCursor<'_> {
             c.ri += 1;
             Ok(Some((sw.keys[ri], sw.tf[ri], sw.dl[ri])))
         }
-    }
     pub(crate) fn posting_positions(&mut self) -> Result<&[u8], SiftError> {
-        unsafe {
             let c = self;
             let sw = c.work.as_deref().ok_or_else(|| SiftError::invariant("sift: no active posting for positions"))?;
             let ri = c.ri as usize - 1;

@@ -46,8 +46,8 @@ impl Xoshiro {
     }
 }
 use sift_abi::varint::put_varint;
+crate::pg_safe_fns! {
 pub(super) fn position_blocks(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
-    unsafe {
         let args = host::position_args(call);
         let mut rng = Xoshiro::new(args.value);
         let (n, mut bad) = (args.count as i32, 0i64);

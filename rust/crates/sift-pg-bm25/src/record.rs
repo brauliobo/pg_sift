@@ -19,11 +19,7 @@ unsafe impl Record for CSiftFieldDlTrailer {}
 unsafe impl Record for CSiftFstHeader {}
 unsafe impl Record for CSiftLive2RegionData {}
 
-pub(crate) fn bytes_of<T: Record>(record: &T) -> &[u8] {
-    // SAFETY: a record has no padding.
-    unsafe { opt_slice(ptr::from_ref(record).cast(), size_of::<T>()) }
-}
-pub(crate) fn bytes_of_mut<T: Record>(record: &mut T) -> &mut [u8] {
-    // SAFETY: a record has no padding, and any bytes are a value of it.
-    unsafe { opt_slice_mut(ptr::from_mut(record).cast(), size_of::<T>()) }
+crate::pg_safe_fns! {
+pub(crate) fn bytes_of<T: Record>(record: &T) -> &[u8] { opt_slice(ptr::from_ref(record).cast(), size_of::<T>()) }
+pub(crate) fn bytes_of_mut<T: Record>(record: &mut T) -> &mut [u8] { opt_slice_mut(ptr::from_mut(record).cast(), size_of::<T>()) }
 }

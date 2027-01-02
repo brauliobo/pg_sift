@@ -165,8 +165,8 @@ pub(super) fn score_ref_of(w: &CSiftSegmentWriter<'_>) -> CSiftScoreRef {
     }
     rf
 }
+crate::pg_safe_fns! {
 pub(super) fn finish_docs_rs(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
-    unsafe {
         let _old_mcxt = crate::dispatch::switch_context(w.mcxt);
         let res = (|| -> Result<(), SiftError> {
             if w.ndocs == 0 {
@@ -198,9 +198,7 @@ pub(super) fn finish_docs_rs(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftE
         drop(_old_mcxt);
         res
     }
-}
 pub(super) fn start_terms(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
-    unsafe {
         let _old_mcxt = crate::dispatch::switch_context(w.mcxt);
         let res = (|| -> Result<(), SiftError> {
             if w.slots.is_some() {

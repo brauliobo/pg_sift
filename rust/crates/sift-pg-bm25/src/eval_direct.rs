@@ -16,15 +16,13 @@ use core::ffi::c_int;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 impl CSiftIndexState {
+    crate::pg_safe_methods! {
     pub(crate) fn query(&mut self, q: &[u8]) -> &mut crate::SiftQuery {
-        unsafe {
             let parsed = sift_query_parse(q.as_ptr().cast(), q.len() as c_int);
             &mut *sift_query_analyze(parsed, core::ptr::from_ref(self.analyzer()).cast_mut())
         }
-    }
     #[cfg(feature = "host-pg")]
     pub(crate) fn query_any(&mut self, texts: &[&[u8]]) -> &mut crate::SiftQuery {
-        unsafe {
             &mut *sift_query_analyze(
                 core::ptr::from_ref(crate::query_api::sift_query_parse_any(texts)),
                 core::ptr::from_ref(self.analyzer()).cast_mut(),
@@ -42,21 +40,19 @@ pub(crate) fn field_term_in<'a>(cx: Option<&'a HostMemCtx>, field: u8, word: &[u
         Ok(crate::guard::opt_slice_mut(copy, term.len()))
     }
 }
+crate::pg_safe_fns! {
 #[inline]
 pub(crate) fn eval_post_open_blob_or_seg<'a>(
     seg: &mut CSiftSegment,
     term: &CLeafTerm,
     cx: Option<&'a HostMemCtx>,
 ) -> RankPosting<'a> {
-    unsafe {
         term.open_resident(cx).unwrap_or_else(|| {
             let pc = sift_post_open(&raw mut seg.sr, &term.info, crate::host::context_ptr(cx));
             RankPosting::bind(&mut *pc)
         })
     }
-}
 pub(crate) fn eval_post_bounds_span(seg: &mut CSiftSegment, term: &CLeafTerm) -> Result<Option<(u32, u32)>, SiftError> {
-    unsafe {
         let tcxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift conj sb", false)?;
         let mut pc = term
             .open_resident(Some(tcxt))

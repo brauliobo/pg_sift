@@ -72,8 +72,8 @@ pub(crate) fn cand_iter_init_rs(
         sb_hi: if sb_lo > sb_hi { 0 } else { sb_hi },
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn cand_iter_next_rs(it: &mut CandIter, plan: &CSiftPlan) -> u32 {
-    unsafe {
         let (filter, bridge) = (plan.filter.as_ref(), plan.bridge.as_ref());
         if let (Some(f), Some(b)) = (filter, bridge) {
             let fsbs = opt_slice(f.sb, f.nsb.max(0) as usize);
@@ -129,9 +129,9 @@ pub(crate) fn term_bound_find_rs(t: &RkTerm<'_>, gid: u32) -> Option<CSiftGroupB
     let i = crate::rank_stream::gb_lower(t, 0, gid);
     (i < t.ngb).then(|| rank_group_bound(t, i)).filter(|g| g.gid == gid)
 }
+crate::pg_safe_fns! {
 #[inline]
 pub(crate) fn ub_accum_max(ub: &mut [f32; SIFT_BLKS_PER_SB], bb: &[u8; SIFT_BLKS_PER_SB], ubw: f32) {
-    unsafe {
         let ub_accum = (&*sift_kern.load(AtomOrd::Acquire)).ub_accum;
         let mut v = [0.0f32; SIFT_BLKS_PER_SB];
         ub_accum(v.as_mut_ptr(), bb.as_ptr(), ubw, SIFT_BLKS_PER_SB as i32);
@@ -166,8 +166,8 @@ pub(crate) fn leaf_bound_at_rs(
         any
     }
 }
+crate::pg_safe_fns! {
 fn tree_present(p: &CSiftPlan, node: &CEvalNode, ubp: &[Option<[f32; SIFT_BLKS_PER_SB]>]) -> bool {
-    unsafe {
         match node.kind {
             EN_LEAF => {
                 !opt_slice(p.leaves, p.nleaves.max(0) as usize)[node.leaf as usize].scoring
@@ -193,14 +193,12 @@ fn tree_present(p: &CSiftPlan, node: &CEvalNode, ubp: &[Option<[f32; SIFT_BLKS_P
             _ => false,
         }
     }
-}
 pub(crate) fn unit_make_rs(
     p: &CSiftPlan,
     s: usize,
     gid: u32,
     ubp: &[Option<[f32; SIFT_BLKS_PER_SB]>],
 ) -> Option<CUnit> {
-    unsafe {
         let fs: *const crate::eval_abi::CSiftFilterSB = if !p.filter.is_null() {
             sift_pg_core::sys::root::filter::sift_filter_sb(p.filter.cast(), gid).cast()
         } else {
@@ -321,9 +319,9 @@ fn leaf_bounds_list(
         Ok(out)
     }
 }
+crate::pg_safe_fns! {
 /// The units of all segments, the best first.
 pub(crate) fn rank_make_units(r: &mut Ranker<'_>) -> Result<Vec<CUnit>, SiftError> {
-    unsafe {
         let p = &mut *r.plan;
         let nl = p.nleaves as usize;
         let nsegs = p.segments.len();

@@ -45,9 +45,8 @@ impl SiftTermInfo {
         field!(slot);
         data
     }
-    pub(crate) fn from_range_bytes(bytes: [u8; size_of::<Self>()]) -> Self {
-        // SAFETY: the range record contains native integers and a null position pointer.
-        unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast()) }
+    crate::pg_safe_methods! {
+    pub(crate) fn from_range_bytes(bytes: [u8; size_of::<Self>()]) -> Self { core::ptr::read_unaligned(bytes.as_ptr().cast()) }
     }
 }
 
@@ -155,9 +154,9 @@ impl core::fmt::Debug for SiftCur<'_> {
 #[unsafe(no_mangle)]
 pub static sift_k: core::sync::atomic::AtomicPtr<SiftKernels> =
     core::sync::atomic::AtomicPtr::new((&raw const sift_pg_core::bm25::simd::sift_kern_scalar).cast_mut());
+crate::pg_safe_fns! {
 #[inline]
-pub(crate) fn active_kernels() -> &'static SiftKernels {
-    unsafe { &*sift_k.load(core::sync::atomic::Ordering::Relaxed) }
+pub(crate) fn active_kernels() -> &'static SiftKernels { &*sift_k.load(core::sync::atomic::Ordering::Relaxed) }
 }
 #[inline]
 pub(crate) const fn swar_pc64(mut x: u64) -> u32 {

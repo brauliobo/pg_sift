@@ -131,8 +131,8 @@ fn max_blk_bound(blk: &[u8; SIFT_BLKS_PER_SB]) -> u8 {
 fn ub_max(ub: &[f32; SIFT_BLKS_PER_SB]) -> f32 {
     ub.iter().copied().fold(0.0f32, f32::max)
 }
+crate::pg_safe_fns! {
 fn leaf_required(p: &CSiftPlan, leaf: usize) -> bool {
-    unsafe {
         if (*p.root).kind != EN_AND {
             return false;
         }
@@ -556,8 +556,8 @@ pub(crate) fn unit_stream_open_range_rs(r: &mut Ranker<'_>, s: usize, sb_lo: u32
         ok
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn unit_stream_next_theta_rs(r: &mut Ranker<'_>, s: usize, theta: f32) -> Result<Option<CUnit>, SiftError> {
-    unsafe {
         let Some(mut st) = r.seg[s].stream.take() else {
             return Ok(None);
         };
@@ -660,8 +660,8 @@ pub(crate) fn unit_stream_batch_rs(
     sift_host::sort::sort_by(&mut batch[..], &mut |a, b| unit_cmp_rs(a, b));
     Ok(batch)
 }
+crate::pg_safe_fns! {
 pub(crate) fn rank_par_seg_plan_rs(r: &Ranker<'_>) -> (i64, c_int) {
-    unsafe {
         let nsegs = (&*r.plan).segments.len() as i32;
         if nsegs <= 0 {
             return (0, 1);

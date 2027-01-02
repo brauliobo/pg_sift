@@ -123,23 +123,21 @@ pub fn sift_dir_export<'a>(
 ) -> Result<&'a mut [core::mem::MaybeUninit<u8>], sift_host::SiftError> {
     export_bind(dir, None, context)
 }
+crate::pg_safe_fns! {
 pub fn sift_index_dir_export<'a>(
     index: &HostRel,
     context: &'a HostMemCtx,
 ) -> Result<&'a mut [core::mem::MaybeUninit<u8>], sift_host::SiftError> {
-    unsafe {
         let dir = crate::eval_abi::eval_dir_read(index)?;
         let result = sift_dir_export(dir, context);
         crate::host::pg_pfree(dir.as_ptr());
         result
     }
-}
 pub fn sift_state_open_shared<'a>(
     index: &'a HostRel,
     mcxt: Option<&'a HostMemCtx>,
     shared: Option<&CSharedBind>,
 ) -> &'a mut CSiftIndexState {
-    unsafe {
         let dir = shared.map(|header| &*sift_shared_dir(ptr::from_ref(header).cast()));
         unwrap_or_raise(crate::dispatch::eval::eval_state_open_dir(index, mcxt, dir))
     }
@@ -199,8 +197,8 @@ pub fn sift_leaf_ub_weight(p: &mut CSiftPlan, l: &CEvalLeaf, s: c_int, weight: f
     }
     sift_kern_ub_weight(weight, avg, if ref_v > 0.0 { ref_v } else { 1.0 }, p.nleaves)
 }
+crate::pg_safe_fns! {
 fn node_prob(p: &crate::views::Bm25PlanView<'_>, node: &CEvalNode, est: &mut CEstimate) -> f64 {
-    unsafe {
         crate::host::unwrap_or_raise(crate::host::check_stack_err());
         let n = crate::views::EvalNodeView::from_ref(node);
         let children = n.children.iter().map(|&child| node_prob(p, &*child, est));

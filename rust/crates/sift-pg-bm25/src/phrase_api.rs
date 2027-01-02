@@ -57,8 +57,8 @@ pub(crate) fn posctx_group<'p>(c: &mut CPosCtx<'p>, leaf: c_int, pc: RankPosting
         opt_slice_mut(c.wrank, n)[i] = 0;
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn posctx_create<'cx>(p_ref: &mut CSiftPlan) -> &'cx mut CPosCtx<'cx> {
-    unsafe {
         let (mcxt, n) = (p_ref.mcxt.as_ref(), p_ref.nleaves.max(1) as usize);
         let c_ptr = host_alloc_arr_checked::<CPosCtx<'_>>(mcxt, 1, true, false).as_mut_ptr().cast::<CPosCtx<'_>>();
         let c = &mut *c_ptr;
@@ -147,8 +147,8 @@ pub(crate) fn bind_leaf<'p>(
     posctx_group(ctx, leaf, posting, &cursor.g);
     Ok(())
 }
+crate::pg_safe_fns! {
 fn phrase_group(pc: &mut PhraseCur<'_>, g: &SiftGrp) -> bool {
-    unsafe {
         let ic = &*pc.ic;
         let ctx = &mut *ic.pos;
         let plan = &*ctx.plan;
@@ -202,6 +202,7 @@ unsafe extern "C" fn phrase_seek(c: *mut SiftCur<'_>, mut target: u32) -> *const
         }
     })
 }
+crate::pg_safe_fns! {
 pub(crate) fn phrase_cursor<'a>(
     p: &CSiftPlan,
     s: c_int,
@@ -210,7 +211,6 @@ pub(crate) fn phrase_cursor<'a>(
     ic: Option<&CIterCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Option<crate::cursor_ops::PostingCursorRef<'a>> {
-    unsafe {
         let kid = kid?;
         let phok = opt_slice(p.phok, ((s + 1).max(0) * p.nphr.max(0)) as usize)[(s * p.nphr + ph) as usize];
         let Some(ic) = ic.filter(|_| phok) else {
@@ -242,8 +242,8 @@ fn kern_bm25(w: f32, tf: u8, knorm: f32) -> f32 {
     let t = f32::from(tf);
     w * (t / (t + knorm))
 }
+crate::pg_safe_fns! {
 fn doc_leaf_score(l: &CEvalLeaf, d: &mut RsDoc, kn: f32) -> f32 {
-    unsafe {
         if !l.wide.is_null() {
             let tf = sift_doc_leaf_tf(d, &*l.node.cast::<SiftQNode>());
             if tf > 0 {
@@ -269,9 +269,7 @@ fn doc_leaf_score(l: &CEvalLeaf, d: &mut RsDoc, kn: f32) -> f32 {
         }
         best
     }
-}
 fn doc_score(p: &CSiftPlan, d: &mut RsDoc) -> f32 {
-    unsafe {
         let ntok = sift_doc_ntokens(Some(&*d)).min(c_int::from(SIFT_MAX_DL)).max(0) as u16;
         let kn = kern_knorm1(&p.bm, ntok);
         let mut score = 0.0f32;

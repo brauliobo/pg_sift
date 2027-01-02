@@ -66,20 +66,12 @@ impl<'p> CursorScratch<'p> {
 pub(super) struct CurRef<'r, 'p>(pub(super) &'r Cell<SiftCur<'p>>);
 pub(super) type PostingCursorRef<'p> = CurRef<'p, 'p>;
 impl<'p> CurRef<'_, 'p> {
-    pub(super) fn read(&self) -> &SiftCur<'p> {
-        unsafe { &*self.0.as_ptr() }
-    }
-    pub(super) fn write(&mut self) -> &mut SiftCur<'p> {
-        unsafe { &mut *self.0.as_ptr() }
-    }
-    fn op(&self) -> &super::SiftCurOp<'p> {
-        unsafe { &self.read().u.op }
-    }
-    fn op_mut(&mut self) -> &mut super::SiftCurOp<'p> {
-        unsafe { &mut self.write().u.op }
-    }
-    fn gr(&self) -> &super::SiftCurGr<'p> {
-        unsafe { &self.read().u.gr }
+    crate::pg_safe_methods! {
+    pub(super) fn read(&self) -> &SiftCur<'p> { &*self.0.as_ptr() }
+    pub(super) fn write(&mut self) -> &mut SiftCur<'p> { &mut *self.0.as_ptr() }
+    fn op(&self) -> &super::SiftCurOp<'p> { &self.read().u.op }
+    fn op_mut(&mut self) -> &mut super::SiftCurOp<'p> { &mut self.write().u.op }
+    fn gr(&self) -> &super::SiftCurGr<'p> { &self.read().u.gr }
     }
 }
 #[repr(transparent)]
@@ -139,8 +131,8 @@ impl<'p> SiftCur<'p> {
         self.stream = Default::default();
         self.ub1 = 255;
     }
-    pub(super) fn children(&self) -> &[PostingCursorRef<'p>] {
-        unsafe { self.u.op.kids.entries() }
+    crate::pg_safe_methods! {
+    pub(super) fn children(&self) -> &[PostingCursorRef<'p>] { self.u.op.kids.entries() }
     }
 
     pub(super) fn kind(&self) -> CurKind {
@@ -162,8 +154,8 @@ impl<'p> SiftCur<'p> {
     }
 }
 impl SiftCur<'_> {
+    crate::pg_safe_methods! {
     fn locate_gr(&mut self, target: u32) -> Result<Option<(u32, super::GroupEntry)>, SiftError> {
-        unsafe {
             let gr = &self.u.gr;
             let start = if self.state == 0 { 0 } else { gr.i + 1 };
             if let Some(stream) = self.stream.get_mut() {
@@ -311,11 +303,9 @@ impl<'r, 'p: 'r> CurHost for FfiCurHost<'r, 'p> {
     fn copy_grp(&mut self, mut dst: Self::Id, src: Self::Id) {
         dst.write().g = src.read().g;
     }
-    fn and_count2(&self, a: Self::Id, b: Self::Id) -> u64 {
-        unsafe { (active_kernels().and_count)(&a.read().g, &b.read().g) }
-    }
+    crate::pg_safe_methods! {
+    fn and_count2(&self, a: Self::Id, b: Self::Id) -> u64 { (active_kernels().and_count)(&a.read().g, &b.read().g) }
     fn grp_count(&self, id: Self::Id) -> u64 {
-        unsafe {
             let g = &id.read().g;
             if g.n != 0 {
                 u64::from(g.n)
@@ -338,8 +328,8 @@ impl<'r, 'p: 'r> CurHost for FfiCurHost<'r, 'p> {
     fn gr_total(&self, id: Self::Id) -> u64 {
         u64::from(id.gr().total)
     }
+    crate::pg_safe_methods! {
     fn ls_total(&self, id: Self::Id) -> u64 {
-        unsafe {
             let c = id.read();
             u64::from(c.stream.get().map_or_else(|| c.u.ls.n, |s| s.state.df))
         }

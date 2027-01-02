@@ -14,8 +14,8 @@ use sift_pg_base::abi::consts::SEEK_SET;
 use sift_pg_base::guard::opt_slice;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 use sift_pg_base::zero::FromZeros;
+crate::pg_safe_fns! {
 pub(crate) fn sift_posbuf_grow(out: &mut SiftPosBuf, n: u32) {
-    unsafe {
         let cap = n.max(64).max(out.cap.saturating_mul(2));
         let bytes = (cap as usize) * core::mem::size_of::<u32>();
         let nb = unwrap_or_raise(if out.v.is_null() {
@@ -26,9 +26,7 @@ pub(crate) fn sift_posbuf_grow(out: &mut SiftPosBuf, n: u32) {
         out.v = nb.as_mut_ptr().cast();
         out.cap = cap;
     }
-}
 fn posbytes_grow(b: &mut SiftPosBytes, need: usize) -> Result<(), SiftError> {
-    unsafe {
         if need <= b.cap {
             return Ok(());
         }
@@ -135,13 +133,13 @@ fn pos_stream_gaps(
     }
     Ok(flushed)
 }
+crate::pg_safe_fns! {
 pub(crate) fn posblk_stream(
     src: &mut sift_pg_base::abi::engine::CStreamWriter,
     dst: &RunSpool,
     len: usize,
     k: u32,
 ) -> Result<usize, SiftError> {
-    unsafe {
         let file = &mut *core::ptr::from_mut(src).cast::<HostBufFile>();
         let fnn = core::ptr::NonNull::from(&mut *file);
         buffile_seek_pos(fnn, 0, 0, SEEK_SET)?;

@@ -42,8 +42,8 @@ fn memo_eligible(p: &CSiftPlan, l: &CEvalLeaf) -> bool {
         && p.segments.len() > 0
         && l.wbuf_terms().is_none_or(std::collections::HashMap::is_empty)
 }
+crate::pg_safe_fns! {
 fn memo_name_key<'a>(p: &'a mut CSiftPlan, key: &[u8]) -> Result<&'a mut [u8], SiftError> {
-    unsafe {
         let (nsegs, klen) = (p.segments.len(), key.len());
         let total = size_of::<CRelFileLocator>()
             + size_of::<f64>()
@@ -85,9 +85,7 @@ fn memo_name_key<'a>(p: &'a mut CSiftPlan, key: &[u8]) -> Result<&'a mut [u8], S
         put(key);
         Ok(out)
     }
-}
 pub(crate) fn sift_wide_memo_check(p: &mut CSiftPlan, key: &[u8], lim: c_int) -> bool {
-    unsafe {
         let p = p;
         if pg_cache_limit_bytes() == 0 || key.is_empty() || p.segments.len() == 0 || !p.wbufno.is_empty() {
             return false;
@@ -97,9 +95,7 @@ pub(crate) fn sift_wide_memo_check(p: &mut CSiftPlan, key: &[u8], lim: c_int) ->
         pg_pfree(name.as_mut_ptr());
         hit
     }
-}
 fn with_memo_name(p: &mut CSiftPlan, l: &CEvalLeaf, f: impl FnOnce(&[u8])) {
-    unsafe {
         if !memo_eligible(p, l) {
             return;
         }
@@ -125,8 +121,8 @@ pub(crate) fn sift_wide_memo_store(p: &mut CSiftPlan, l: &CEvalLeaf, df_blend: f
 pub(crate) fn sift_wide_memo_hint(p: &mut CSiftPlan, l: &CEvalLeaf, k: i64, theta: f32) {
     with_memo_name(p, l, |name| sift_rs_wmemo_hint(name, k, theta));
 }
+crate::pg_safe_fns! {
 pub(crate) fn sift_wide_memo_warm(p: &mut CSiftPlan, l: &mut CEvalLeaf, df_blend: &mut f64) -> bool {
-    unsafe {
         if !memo_eligible(p, l) {
             return false;
         }
@@ -231,6 +227,7 @@ fn make_prefix_probe(
 fn seg_live_ndocs(seg: &mut CSiftSegment) -> Result<u64, SiftError> {
     seg_live_totals_rs(seg).map(|(docs, _)| docs)
 }
+crate::pg_safe_fns! {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prefix_union<'a>(
     seg: &mut CSiftSegment,
@@ -245,7 +242,6 @@ pub(crate) fn prefix_union<'a>(
     info: &mut SiftTermInfo,
     left_out: &mut u8,
 ) -> Result<(Option<&'a [u8]>, bool), SiftError> {
-    unsafe {
         let h = seg.header();
         let cached = !key.is_empty() && key.len() <= SIFT_PREFIX_KEY_MAX && pg_cache_limit_bytes() > 0;
         sb_lo = sb_lo.max(h.sb_lo);

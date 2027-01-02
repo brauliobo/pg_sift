@@ -211,9 +211,8 @@ fn skip_insert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
     }
     Ok(!indexed)
 }
+crate::pg_safe_fns! {
 fn begin_inserts<'a>(call: &InsertCall<'_>, info: &host::InsertInfo) -> Result<PgOwned<'a, InsertState>, SiftError> {
-    // SAFETY: `call` holds the arguments of `aminsert`, and `info` the contexts of its index.
-    unsafe {
         let mut config = index_analyzer_config(call.index)?;
         let cache = host::wbuf_cache(call.index)?;
         let wide = pg_try(|| {
@@ -242,16 +241,9 @@ fn begin_inserts<'a>(call: &InsertCall<'_>, info: &host::InsertInfo) -> Result<P
         host::set_insert_cache(call.info, state.as_opaque());
         Ok(state)
     }
-}
-/// The state of the inserts, or whether the row may be skipped.
-///
-/// # Safety
-/// `call` must hold the arguments of `aminsert`, and the state is borrowed once at a time.
 pub(super) fn insert_state<'a>(
     call: &InsertCall<'_>,
 ) -> Result<Result<(PgOwned<'a, InsertState>, host::InsertInfo), bool>, SiftError> {
-    // SAFETY: the caller passes the arguments of `aminsert`.
-    unsafe {
         let (info, stopped) = pg_try(|| {
             let info = host::insert_info(call.index.as_ptr(), call.info);
             let stopped = info.cache == (&raw const OOS_SENTINEL).cast_mut().cast();

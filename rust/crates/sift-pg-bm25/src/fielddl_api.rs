@@ -62,9 +62,9 @@ impl<'a> FdlCtx<'a> {
         Self { seg, nf, dc: FromZeros::new_zeroed() }
     }
 }
+crate::pg_safe_fns! {
 #[inline]
 pub(crate) fn doc_rank_local(dc: &CSiftDocChunk, dm: &CDocMap, page: c_int, off: c_int) -> u64 {
-    unsafe {
         let p = page as usize;
         let ix = &*dm.ix;
         let mask = dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
@@ -105,8 +105,8 @@ impl FieldDlHost<SIFT_BLK_PAGES> for FdlCtx<'_> {
         Ok(())
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn sift_seg_live_field_sums(seg: &mut CSiftSegment, sum_dl: &mut [u64; SIFT_MAX_FIELDS]) {
-    unsafe {
         let nf = unwrap_or_raise(seg_nfields_rs(seg));
         let nf_u = nf.max(0) as usize;
         unwrap_or_raise(seg_field_sums_rs(seg, sum_dl));
@@ -154,13 +154,13 @@ struct LegacyFields<'a> {
     tids: &'a mut [core::mem::MaybeUninit<u64>],
     tf: &'a mut [core::mem::MaybeUninit<u8>],
 }
+crate::pg_safe_fns! {
 fn add_legacy_term(
     seg: &mut CSiftSegment,
     lf: &mut LegacyFields<'_>,
     tbytes: &[u8],
     info: &SiftTermInfo,
 ) -> Result<bool, SiftError> {
-    unsafe {
         if tbytes.len() < 2 || tbytes[1] == SIFT_PREFIX_SEP {
             return Ok(true);
         }
@@ -204,13 +204,11 @@ fn add_legacy_term(
         pg_mcxt_reset(Some(lf.cx));
         Ok(true)
     }
-}
 pub(crate) fn sift_seg_legacy_field_dl(
     seg: &mut CSiftSegment,
     nf: c_int,
     mcxt: Option<&sift_abi::HostMemCtx>,
 ) -> CxSlice<u16> {
-    unsafe {
         let seg_ref = &*seg;
         let ndocs = seg_ref.header().ndocs as usize;
         let bytes = ndocs * (nf as usize) * size_of::<u16>();
@@ -246,9 +244,7 @@ pub(crate) fn sift_seg_legacy_field_dl(
         pg_pfree(tf_ptr);
         CxSlice::bind(lf.dl)
     }
-}
 pub(crate) fn sift_seg_field_avgdl_ref(seg: &mut CSiftSegment, field: c_int) -> f32 {
-    unsafe {
         let dm = core::ptr::from_mut(unwrap_or_raise(docmap_rs(seg)));
         let hdr = seg.header();
         let dm = &*dm;
@@ -302,8 +298,8 @@ pub(crate) fn sift_seg_doc_fields(
         *dst = sift_seg_doc_field_dl(seg, dc, page, off, field as c_int);
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn sift_seg_verify_fields(seg: &mut CSiftSegment) {
-    unsafe {
         let nf = unwrap_or_raise(seg_nfields_rs(seg));
         let nf_u = nf.max(0) as usize;
         let want = sift_seg_legacy_field_dl(seg, nf, pg_mcxt_current().as_ref());

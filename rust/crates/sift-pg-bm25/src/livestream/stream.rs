@@ -37,8 +37,8 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
+crate::pg_safe_fns! {
 pub(super) fn work_new_rs(parent: &HostMemCtx) -> Result<&mut StreamWork<'_>, SiftError> {
-    unsafe {
         let cxt = mcxt_create(Some(parent), c"sift stream work", true)?;
         let res = (|| {
             let raw = alloc_typed::<StreamWork<'_>>(Some(cxt), 1, false, false)?.as_mut_ptr().cast::<StreamWork<'_>>();
@@ -61,8 +61,6 @@ pub(super) fn work_new_rs(parent: &HostMemCtx) -> Result<&mut StreamWork<'_>, Si
         }
         res
     }
-}
-/// The slice is empty or owns its whole allocation in the work context.
 fn grow<'a, T: Copy>(
     cx: &'a HostMemCtx,
     values: &mut &'a mut [T],
@@ -70,7 +68,6 @@ fn grow<'a, T: Copy>(
     init: T,
     huge: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
         let old = core::mem::take(values);
         let len = old.len();
         let p = if len == 0 {
@@ -92,6 +89,7 @@ fn grow<'a, T: Copy>(
 fn grown(len: usize, need: usize) -> usize {
     need.max(256.max(len * 2)).min(STREAM_POSTINGS as usize)
 }
+crate::pg_safe_fns! {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn stream_slice_add(
     s: &mut CStream,
@@ -104,7 +102,6 @@ pub(super) fn stream_slice_add(
     mut pr: Option<&mut CSiftPosReader>,
     mut sink: Option<&mut dyn SegmentSink>,
 ) -> Result<u32, SiftError> {
-    unsafe {
         let mut mask = GroupPages::default();
         let word = (w_idx * STREAM_SLICE_PAGES) / 64;
         let bit_shift = (w_idx * STREAM_SLICE_PAGES) % 64;
@@ -231,6 +228,7 @@ pub(super) fn stream_live_count(s: &mut CStream, pc: &mut CSiftPostingCursor<'_>
     }
     Ok(live)
 }
+crate::pg_safe_fns! {
 fn stream_term(
     s: &mut CStream,
     sw: &mut StreamWork<'_>,
@@ -240,7 +238,6 @@ fn stream_term(
     tbytes: &[u8],
     info: &SiftTermInfo,
 ) -> Result<bool, SiftError> {
-    unsafe {
         let pc = seg_post_open(&mut *s.seg, info, Some(sw.tcxt), true);
         let mut live = *info;
         let haspos = (live.flags & SIFT_TERM_POS) != 0;

@@ -16,11 +16,11 @@ pub(crate) struct Verifier {
     pub callback: crate::rank_abi::VerifyFn,
     pub arg: *mut c_void,
 }
+crate::pg_safe_fns! {
 pub(crate) fn in_scratch(
     tmpcx: Option<&sift_abi::HostMemCtx>,
     run: impl FnOnce() -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    unsafe {
         let cx = crate::host::context_ptr(tmpcx);
         let old = crate::dispatch::switch_context(cx.as_ref());
         let result = run();

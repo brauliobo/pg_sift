@@ -1,5 +1,6 @@
 use super::{active_kernels, swar_pc64};
 use core::ffi::c_int;
+crate::pg_safe_fns! {
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_posctx_rank(
     group: &sift_pg_core::bm25::simd::SiftGrp,
@@ -9,7 +10,6 @@ pub fn sift_rs_posctx_rank(
     widx_io: &mut u32,
     wrank_io: &mut u32,
 ) -> u32 {
-    unsafe {
         let (pages, off_bytes, w, base) = (&group.pages, group.off, group.w, group.base);
         if page < *wpage_io {
             *wpage_io = 0;

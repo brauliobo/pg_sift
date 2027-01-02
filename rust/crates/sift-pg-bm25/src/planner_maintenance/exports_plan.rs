@@ -57,6 +57,7 @@ pub unsafe extern "C" fn score_walker(node: *mut sift_abi::PgNode, refs: *mut CS
     false
 }
 /* ---- Steps of the check of an index ---- */
+crate::pg_safe_fns! {
 /// Runs a step of the check with what the steps before it saw.
 ///
 /// # Safety
@@ -65,8 +66,6 @@ fn verify_step(
     check: &CBm25VerifyWrap,
     step: impl FnOnce(&CBm25VerifyWrap, &TextIndex, &mut VerifyCtx) -> Result<(), SiftError>,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: the caller's; the check holds its index open.
-    unsafe {
         sift_pg_base::pg::OnRelation::on_relation(
             (|| -> Result<_, sift_host::SiftError> {
                 let seen = (*check.seen).as_mut().ok_or_else(|| SiftError::invariant("a check has not begun"))?;

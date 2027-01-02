@@ -137,8 +137,8 @@ pub(super) fn io_seek_phys_rs(io: &mut InputIo<'_>, phys_off: u64) -> Result<(),
     io.phys_off = phys_off;
     Ok(())
 }
+crate::pg_safe_fns! {
 pub(super) fn io_refill_rs(io: &mut InputIo<'_>) -> Result<u8, SiftError> {
-    unsafe {
         if io.lz4 && pg_lz4_supported() {
             let mut hdr = [0u32; 2];
             let got = io_read_rs(io, crate::guard::opt_slice_mut(hdr.as_mut_ptr().cast(), size_of::<[u32; 2]>()))?;
@@ -178,10 +178,8 @@ pub(super) fn io_refill_rs(io: &mut InputIo<'_>) -> Result<u8, SiftError> {
         io.pos = 1;
         Ok(b)
     }
-}
 #[inline]
 pub(super) fn io_byte_rs(io: &mut InputIo<'_>) -> Result<u8, SiftError> {
-    unsafe {
         if io.pos == io.len {
             return io_refill_rs(io);
         }

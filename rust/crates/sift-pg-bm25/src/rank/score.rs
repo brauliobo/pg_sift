@@ -173,6 +173,7 @@ fn build_leaf_order_rest(r: &mut Ranker<'_>, nl: usize) -> usize {
     }
     n
 }
+crate::pg_safe_fns! {
 #[allow(clippy::too_many_arguments)]
 fn score_mask_and_select(
     p: &CSiftPlan,
@@ -183,7 +184,6 @@ fn score_mask_and_select(
     use_cand: bool,
     wk: &mut RankWork,
 ) -> Result<c_int, SiftError> {
-    unsafe {
         let kern = &*sift_kern.load(AtomOrd::Acquire);
         zero_rows(&mut wk.scores, if use_cand { &wk.cand } else { &wk.res });
         for i in 0..nl {
@@ -404,6 +404,7 @@ pub(crate) fn score_block_rs(
         Ok(nsel)
     }
 }
+crate::pg_safe_fns! {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn rank_seek_unit_pages_rs(
     r: &mut Ranker<'_>,
@@ -416,7 +417,6 @@ pub(crate) fn rank_seek_unit_pages_rs(
     gp: &mut Option<SiftGrp>,
     pages: &mut PageMask,
 ) -> bool {
-    unsafe {
         let p = &mut *r.plan;
         let seg = p.segments.get_mut(s);
         let mut cand = PageMask::default();
@@ -520,13 +520,7 @@ pub(crate) fn rank_seek_unit_pages_rs(
         }
         have
     }
-}
-/// Ends a search before its context does.
-///
-/// # Safety
-/// `rank` came from `rank_begin` and has not ended yet.
 pub(crate) fn rank_end(mut rank: ContextBox<Ranker<'_>>) {
-    unsafe {
         let rk = &mut *rank;
         let p = &mut *rk.plan;
         for s in 0..p.segments.len() {

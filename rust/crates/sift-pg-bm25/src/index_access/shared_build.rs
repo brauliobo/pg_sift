@@ -127,9 +127,8 @@ impl BuildShare {
         Ok(info)
     }
 
-    pub(crate) fn storage(&self) -> BuildStorage {
-        // SAFETY: the state is live, and C computes the addresses of its parts.
-        unsafe { bm25a_build_storage(self) }
+    crate::pg_safe_methods! {
+    pub(crate) fn storage(&self) -> BuildStorage { bm25a_build_storage(self) }
     }
 
     /// The arena and the file set that the spools of the build live in.

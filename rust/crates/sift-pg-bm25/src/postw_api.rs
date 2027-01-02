@@ -51,9 +51,9 @@ unsafe extern "C" {
     static sift_grouped_min_df: c_int;
 }
 
+crate::pg_safe_fns! {
 #[inline]
-pub(crate) fn grouped_min_df() -> u32 {
-    unsafe { sift_grouped_min_df as u32 }
+pub(crate) fn grouped_min_df() -> u32 { sift_grouped_min_df as u32 }
 }
 
 const POSTW_NSLOTS: usize = SpoolSlot::OutRestarts as usize + 1;
@@ -90,9 +90,9 @@ impl TermSpool {
 }
 
 impl PostingHost<'_> {
+    crate::pg_safe_methods! {
     #[inline]
-    fn sw_mut(&mut self) -> &mut CStreamWriter {
-        unsafe { &mut *self.output.sw }
+    fn sw_mut(&mut self) -> &mut CStreamWriter { &mut *self.output.sw }
     }
     #[inline]
     fn raw_io(&mut self, sub: i64, data: &[u8]) -> Result<(), SiftError> {
@@ -119,9 +119,8 @@ impl PostwHost for PostingHost<'_> {
         check_interrupts_err()
     }
 
-    fn sw_tell(&self) -> u64 {
-        // SAFETY: `self.output.sw` is a valid stream writer when `sw_tell` is called.
-        unsafe { seg_sw_tell(&*self.output.sw) }
+    crate::pg_safe_methods! {
+    fn sw_tell(&self) -> u64 { seg_sw_tell(&*self.output.sw) }
     }
 
     fn sw_write(&mut self, data: &[u8]) -> Result<(), SiftError> {

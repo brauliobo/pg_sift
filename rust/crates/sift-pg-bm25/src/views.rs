@@ -169,6 +169,7 @@ pub struct EvalLeafView<'a> {
 }
 
 impl<'a> EvalLeafView<'a> {
+    crate::pg_safe_methods! {
     /// Constructs a borrowed view of `leaf` with `nsegs` segment slots.
     ///
     /// # Safety
@@ -176,7 +177,6 @@ impl<'a> EvalLeafView<'a> {
     /// `wide_keylen` for `'a`.
     #[inline]
     pub fn from_ref(leaf: &'a CEvalLeaf, nsegs: usize) -> Self {
-        unsafe {
             Self {
                 raw: leaf,
                 nterms: opt_slice(leaf.nterms, nsegs),

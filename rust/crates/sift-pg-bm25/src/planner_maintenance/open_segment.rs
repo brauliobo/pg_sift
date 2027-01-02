@@ -50,8 +50,8 @@ impl<'cx> TextSegment<'cx> {
         Ok(Self { seg, home: PhantomData })
     }
 
-    pub(crate) fn segment(&mut self) -> &mut CSiftSegment {
-        unsafe { self.seg.as_mut() }
+    crate::pg_safe_methods! {
+    pub(crate) fn segment(&mut self) -> &mut CSiftSegment { self.seg.as_mut() }
     }
 
     pub(crate) const fn seg_ref(&self) -> &CSiftSegment {

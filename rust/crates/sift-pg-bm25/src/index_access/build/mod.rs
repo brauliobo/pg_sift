@@ -165,6 +165,7 @@ pub(crate) struct RunStorage<'a> {
     pub worker: c_int,
     pub resident_budget: usize,
 }
+crate::pg_safe_fns! {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_begin<'a>(
     index: &'a HostRel,
@@ -176,7 +177,6 @@ pub(crate) fn build_begin<'a>(
     is_worker: bool,
     storage: Option<RunStorage<'a>>,
 ) -> Result<BuildCtx<'a>, SiftError> {
-    unsafe {
         let parent_cx = bm25a_mcxt_current();
         let cxt = super::create_child_mcxt(sift_pg_base::pg::context(parent_cx), c"sift build", false)?;
         let res = cxt.switch(|| {
@@ -387,6 +387,7 @@ unsafe extern "C" fn table_scan_cb(
         crate::host::unwrap_or_raise(build_cb_impl(bs, blk, off, row, values, isnull, alive));
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn build_scan(
     bs: &mut BuildCtx<'_>,
     heap: &HostRel,
@@ -394,7 +395,6 @@ pub(crate) fn build_scan(
     use_parallel: bool,
     progress: bool,
 ) -> Result<f64, SiftError> {
-    unsafe {
         let mut reltuples = 0.0f64;
         let shared = bs
             .shared

@@ -63,8 +63,8 @@ impl super::SiftCurLs<'_> {
         Ok(())
     }
 }
+crate::pg_safe_fns! {
 fn ef_rank(b: EfBlock, bytes: &[u8], h: u64) -> (u32, u64) {
-    unsafe {
         let (_, highs) = b.streams(bytes);
         let mut pos = 0u64;
         let ones = (active_kernels().ef_rank)(highs.as_ptr(), highs.as_ptr_range().end, h, &mut pos);
@@ -282,8 +282,8 @@ fn list_extent(ls: &super::SiftCurLs<'_>) -> Result<(u64, u64, usize), &'static 
     Ok((first, prev, at))
 }
 
+crate::pg_safe_fns! {
 pub(super) fn sift_rs_cur_gid_span(c: &SiftCur<'_>) -> Result<(u32, u32), &'static CStr> {
-    unsafe {
         let ls = &c.u.ls;
         if !ls.tids.is_empty() {
             let ts = &ls.tids;

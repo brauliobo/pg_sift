@@ -64,6 +64,7 @@ fn sbdocs_layout(dm: &CDocMap, bits: usize, slots: &mut CSBDocSlots) -> u32 {
     }
     start
 }
+crate::pg_safe_fns! {
 fn sbdocs_mark_dead(
     seg: &mut CSiftSegment,
     dm: &CDocMap,
@@ -71,7 +72,6 @@ fn sbdocs_mark_dead(
     slots: &CSBDocSlots,
     dead: &mut [u8],
 ) -> Result<bool, SiftError> {
-    unsafe {
         let group = seg_live_rows_rs(seg, sb)?;
         let g_ref = group.as_ref();
         let mut row = g_ref.map_or(ptr::null(), |g| g.off);
@@ -115,13 +115,13 @@ impl DocSet {
         };
         Ok(Self { used, budget, shared, entries: mcxt.as_ptr(), share, buckets, nbuckets: n })
     }
+    crate::pg_safe_methods! {
     pub(crate) fn get<'a>(
         &'a mut self,
         spare: &'a mut Spare,
         seg: &mut CSiftSegment,
         sb: u32,
     ) -> Result<&'a CSBDocs, SiftError> {
-        unsafe {
             let generation = seg.entry.seg_gen;
             let idx =
                 ((u64::from(sb).wrapping_mul(0x9e37_79b1).wrapping_add(generation)) % self.nbuckets as u64) as usize;

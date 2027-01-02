@@ -32,9 +32,9 @@ pub(crate) mod visible_rows;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
+crate::pg_safe_fns! {
 #[inline]
 pub(crate) fn pg_call<T>(rel: Option<&HostRel>, f: impl FnOnce() -> Result<T, SiftError>) -> T {
-    unsafe {
         sift_pg_base::pg::entry::run(rel.map_or(core::ptr::null_mut(), HostRel::as_ptr), || f().map_err(Into::into))
     }
 }

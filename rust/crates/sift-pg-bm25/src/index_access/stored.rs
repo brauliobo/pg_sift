@@ -9,13 +9,12 @@ use sift_pg_base::sys::pg::{self, Oid, ToastCompressionId, varatt_external, vara
 const FETCH_BYTES: usize = 8192;
 const LENGTH_PREFIX: usize = size_of::<u32>();
 
+crate::pg_safe_fns! {
 /// The bytes of a value after its header.
 ///
 /// # Safety
 /// `value` must hold its bytes itself, uncompressed or read as they are stored, while borrowed.
 pub(crate) fn payload(value: &Varlena) -> &[u8] {
-    // SAFETY: the header holds the size of the value.
-    unsafe {
         let ptr = value.as_ptr().cast();
         opt_slice(pg::VARDATA_ANY(ptr).cast(), pg::VARSIZE_ANY_EXHDR(ptr))
     }
@@ -45,13 +44,12 @@ pub(crate) struct External {
 }
 
 impl<'r> Stored<'r> {
+    crate::pg_safe_methods! {
     /// Finds out how the value is held, or returns `None` for a value that is only expanded in memory.
     ///
     /// # Safety
     /// `value` must be a value of a type of variable length that lives for the lifetime of the result.
     pub(crate) fn of(value: &'r Varlena) -> Option<Self> {
-        // SAFETY: the caller passes a live value, and its header tells which of the forms it has.
-        unsafe {
             let ptr = value.as_ptr().cast::<core::ffi::c_void>();
             if !pg::VARATT_IS_EXTERNAL(ptr) {
                 return Some(Self::inline(value));
@@ -120,11 +118,10 @@ impl<'r> Stored<'r> {
 }
 
 impl Packing {
+    crate::pg_safe_methods! {
     /// # Safety
     /// `value` must be a live value of variable length.
     fn of(value: &Varlena) -> Option<Self> {
-        // SAFETY: both functions read only the header of the value.
-        unsafe {
             let compression = match pg::toast_get_compression_id(value.as_ptr().cast()) {
                 ToastCompressionId::TOAST_PGLZ_COMPRESSION_ID => Compression::Pglz,
                 ToastCompressionId::TOAST_LZ4_COMPRESSION_ID => Compression::Lz4,

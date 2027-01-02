@@ -170,6 +170,7 @@ fn attr_group_count_bits(
 
     Ok(added)
 }
+crate::pg_safe_fns! {
 #[allow(clippy::too_many_arguments)]
 fn count_group_grouped(
     cc: &mut CountCtx,
@@ -180,7 +181,6 @@ fn count_group_grouped(
     verify: &mut GroupVerify<'_>,
     gc: &mut CSiftGroupCounts,
 ) -> Result<i64, SiftError> {
-    unsafe {
         let plan = &*cc.plan;
         let seg_flags = seg.entry.flags;
         let dirty = (seg_flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(seg, g.gid)?;

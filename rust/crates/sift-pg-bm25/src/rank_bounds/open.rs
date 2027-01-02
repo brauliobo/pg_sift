@@ -20,8 +20,8 @@ use sift_pg_base::guard::opt_slice;
 use std::collections::HashMap;
 const RANK_SKEW: f32 = 2.5;
 const STAT_INVERTED_SEGS: c_int = 0;
+crate::pg_safe_fns! {
 fn rank_open_seg(r: &mut Ranker<'_>, s: usize) -> Result<(), SiftError> {
-    unsafe {
         let p = &mut *r.plan;
         let nl = p.nleaves.max(0) as usize;
         let ns = p.segments.len();
@@ -220,9 +220,7 @@ fn rank_open_seg(r: &mut Ranker<'_>, s: usize) -> Result<(), SiftError> {
         r.seg[s] = rs;
         Ok(())
     }
-}
 fn choose_mode_fast(r: &Ranker<'_>) -> c_int {
-    unsafe {
         let forced = rank_test_mode();
         if forced >= 0 {
             return forced;
@@ -313,23 +311,17 @@ pub(crate) fn rank_open_rs(r: &mut Ranker<'_>) -> Result<(), SiftError> {
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 pub(crate) fn rank_widen_rs(r: &mut Ranker<'_>, theta: f32) -> Result<(), SiftError> {
-    unsafe {
         widen(&mut *r.plan, theta)?;
         r.deferred = !tail_settled(&mut *r.plan, f32::NEG_INFINITY)?;
         rank_open_rs(r)
     }
-}
-/// Begins a search that ends with the context of its plan, or earlier through `rank_end`.
-///
-/// # Safety
-/// The plan and the verifier stay live through the search.
 pub(crate) fn rank_begin<'cx>(
     p: &mut CSiftPlan,
     k: i64,
     verify: crate::count::Verifier,
 ) -> Result<ContextBox<Ranker<'cx>>, SiftError> {
-    unsafe {
         let plan = core::ptr::from_mut(p);
         let tmpcx = mcxt_create(p.mcxt.as_ref(), c"sift candidate", false)?;
         let mut wk = RankWork::new_boxed();

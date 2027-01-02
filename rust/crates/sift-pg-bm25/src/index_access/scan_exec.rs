@@ -40,13 +40,11 @@ const PREFETCH_GAP: u32 = 8;
 pub(crate) type ScanSlot<'a> = Option<PgRef<'a, sift_abi::HostSlot>>;
 pub(crate) struct ScanHandles(pub(super) core::ptr::NonNull<CScanHead>);
 impl ScanHandles {
+    crate::pg_safe_methods! {
     #[inline]
-    pub(crate) fn get(&self) -> &CScanHead {
-        unsafe { self.0.as_ref() }
-    }
+    pub(crate) fn get(&self) -> &CScanHead { self.0.as_ref() }
     #[inline]
-    pub(crate) fn get_mut(&self) -> &mut CScanHead {
-        unsafe { &mut *self.0.as_ptr() }
+    pub(crate) fn get_mut(&self) -> &mut CScanHead { &mut *self.0.as_ptr() }
     }
 }
 /// C-ABI prefix of `CScanPg` in `src/host_pg/bm25_pg_a_scan.h`.
@@ -433,8 +431,8 @@ pub(crate) fn cscan_rank_next_rs(
         }
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn cscan_rank_reopen_rs(pg_handles: &ScanHandles) {
-    unsafe {
         let h = pg_handles.0.as_ptr();
         sift_rank_reopen(&mut *(*h).rank);
     }

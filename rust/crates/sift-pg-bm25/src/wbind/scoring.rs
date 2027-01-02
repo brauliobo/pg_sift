@@ -124,9 +124,8 @@ pub(crate) fn bind_scoring_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
-    // SAFETY: `p.leaves` and `p.mhit` are valid for `p.nleaves` and `p.nmhit` entries.
-    unsafe {
         let leaves = opt_slice(p.leaves, p.nleaves.max(0) as usize);
         let hits = opt_slice_mut(p.mhit, p.nmhit.max(0) as usize);
         for h in hits {
@@ -153,21 +152,18 @@ pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
 pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const SiftDirSnapshot {
     unsafe { shared.byte_add(size_of::<CSharedBind>()).cast() }
 }
+crate::pg_safe_fns! {
 pub fn leaf_weighed<'a>(leaf: &'a CEvalLeaf, term: &[c_char]) -> Option<&'a CLeafTerm> {
-    // SAFETY: caller guarantees `leaf.uniq` entries and their term pointers are valid.
-    unsafe {
         let uniq = opt_slice(leaf.uniq, leaf.nuniq.max(0) as usize);
         let key = opt_slice(term.as_ptr().cast::<u8>(), term.len());
         let idx = uniq.binary_search_by(|&lt| leaf_term_bytes(&*lt).cmp(key)).unwrap_or(0);
         uniq.get(idx).map(|&lt| &*lt)
     }
-}
 pub(crate) fn export_bind<'a>(
     dir: &SiftDirSnapshot,
     plan: Option<&CSiftPlan>,
     context: &'a sift_abi::HostMemCtx,
 ) -> Result<&'a mut [core::mem::MaybeUninit<u8>], SiftError> {
-    unsafe {
         let dir_len = eval_dir_bytes(dir)?;
         let pv = plan.map(|p| Bm25PlanView::from_ref(p));
         let h = if let Some(plan) = plan {

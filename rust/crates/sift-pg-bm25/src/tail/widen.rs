@@ -65,8 +65,8 @@ pub(super) fn tail_wide_names_rs(p: &CSiftPlan, l: &mut CEvalLeaf) -> Result<(),
     }
     Ok(())
 }
+crate::pg_safe_fns! {
 pub(crate) fn tail_conj_sb_span_rs(p: &mut CSiftPlan, l: &CEvalLeaf, s: usize) -> Result<(u32, u32), SiftError> {
-    unsafe {
         let seg = p.segments.get_mut(s);
         let h = seg.header();
         let (mut lo, mut hi) = (h.sb_lo, h.sb_hi);
@@ -142,9 +142,7 @@ pub(crate) fn tail_conj_sb_span_rs(p: &mut CSiftPlan, l: &CEvalLeaf, s: usize) -
         }
         Ok((lo, hi))
     }
-}
 fn leaf_release(l: &mut CEvalLeaf, s: usize) {
-    unsafe {
         let nterms = opt_slice_mut(l.nterms, s + 1);
         let terms = opt_slice_mut(l.terms, s + 1);
         let nt = nterms[s] as usize;
@@ -235,8 +233,8 @@ pub(crate) fn tail_defer_leaf_rs(p: &mut CSiftPlan, l: &mut CEvalLeaf) -> Result
 
     Ok(())
 }
+crate::pg_safe_fns! {
 fn leaf_ub_max(p: &mut CSiftPlan, l: &CEvalLeaf, s: usize) -> f32 {
-    unsafe {
         let mb = if l.deferred {
             opt_slice(l.all_mb, s + 1)[s]
         } else {
@@ -266,8 +264,8 @@ pub(super) fn seg_ub_sums(p: &mut CSiftPlan) -> Result<Vec<f64>, SiftError> {
     }
     Ok(sum)
 }
+crate::pg_safe_fns! {
 pub(super) fn seg_settled(p: &mut CSiftPlan, i: usize, s: usize, theta: f32, sum: &[f64]) -> bool {
-    unsafe {
         let lf = &opt_slice(p.leaves, p.nleaves.max(0) as usize)[i];
         let mb = opt_slice(lf.tail_mb, s + 1)[s];
         if mb == 0 {

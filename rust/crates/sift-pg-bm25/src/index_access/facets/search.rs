@@ -45,9 +45,8 @@ impl<'a> IndexState<'a> {
     pub(super) const fn get(&self) -> &CSiftIndexState {
         self.state
     }
-    pub(super) fn segments(&self) -> &[SiftSegEntry] {
-        // SAFETY: the state keeps its directory.
-        unsafe { pg_dir_segs(&*self.get().dir) }
+    crate::pg_safe_methods! {
+    pub(super) fn segments(&self) -> &[SiftSegEntry] { pg_dir_segs(&*self.get().dir) }
     }
 
     pub(super) fn plan(&mut self, query: &[u8]) -> Result<SearchPlan<'_>, SiftError> {

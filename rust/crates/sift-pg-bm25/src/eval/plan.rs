@@ -81,8 +81,8 @@ fn conj_selective_sibling(p: &CSiftPlan, l_ptr: &CEvalLeaf) -> bool {
         false
     }
 }
+crate::pg_safe_fns! {
 fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
-    unsafe {
         let l_ptr: *mut CEvalLeaf = &raw mut p.leaves_mut()[leaf_idx];
         let node = (*l_ptr).node;
         let node_ref = &*node;
@@ -409,8 +409,8 @@ pub(crate) fn bind_plan<'a>(
         Ok(p)
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn prefetch_blobs(p: &CSiftPlan) -> Result<(), SiftError> {
-    unsafe {
         let mut ranges = Vec::new();
         let nsegs = p.segments.len();
         for l in opt_slice(p.leaves, p.nleaves.max(0) as usize) {

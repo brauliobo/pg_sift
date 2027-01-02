@@ -38,8 +38,8 @@ pub fn sift_post_bmw128_ub(
     let best = sift_post_bmw128_ub_scan(raw.as_chunks().0, k1_1mb, k1_b_inv, w_scale);
     if best > 0.0 { best * (1.0 + 1e-5) } else { 0.0 }
 }
+crate::pg_safe_fns! {
 pub(super) fn post_rewind(c: &mut CSiftPostingCursor<'_>) {
-    unsafe {
         let mut slot = core::mem::take(&mut c.cur.stream);
         if let Some(stream) = slot.get_mut().filter(|s| s.state.is_list) {
             stream.state.list_span_idx = 0;
@@ -76,8 +76,8 @@ pub(super) fn post_rewind(c: &mut CSiftPostingCursor<'_>) {
 pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor<'_>) {
     unsafe { post_rewind(&mut *c) }
 }
+crate::pg_safe_fns! {
 fn uniform_bounds(c: &mut CSiftPostingCursor<'_>, gids: Option<&[u32]>, lo: u32, count: usize) {
-    unsafe {
         let raw =
             host_alloc_arr_checked::<CGroupBounds>(c.mcxt, count, false, true).as_mut_ptr().cast::<CGroupBounds>();
         let bounds = opt_slice_mut(raw, count);
@@ -100,8 +100,8 @@ pub unsafe extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor<'_>, n: *mu
         }
     }
 }
+crate::pg_safe_fns! {
 pub(super) fn post_bounds<'p>(c: &mut CSiftPostingCursor<'p>) -> Option<PostingSlice<'p, CGroupBounds>> {
-    unsafe {
         pg_post_phase(6);
         if c.bounds.bound() {
             return Some(c.bounds);
@@ -170,9 +170,7 @@ pub(super) fn post_bounds<'p>(c: &mut CSiftPostingCursor<'p>) -> Option<PostingS
         }
         Some(c.bounds)
     }
-}
 pub fn sift_post_group_all_tf1(c_ref: &mut CSiftPostingCursor<'_>) -> bool {
-    unsafe {
         if (c_ref.info.flags & SIFT_TERM_INLINE) != 0 {
             return false;
         }
@@ -188,8 +186,8 @@ pub fn sift_post_group_all_tf1(c_ref: &mut CSiftPostingCursor<'_>) -> bool {
     }
 }
 /* ---- TF decoding & verification (`bm25/posting/tf.h`) ---- */
+crate::pg_safe_fns! {
 fn list_tf_seek(c: &CSiftPostingCursor<'_>, r: u32) -> CTfPos {
-    unsafe {
         let data = &c.resident;
         let Ok(pos) =
             sift_bm25::posting::tf::list_tf_seek(c.next, r, &data.restarts, data.l1(), data.nibbles(), c.info.nnib)
@@ -198,9 +196,7 @@ fn list_tf_seek(c: &CSiftPostingCursor<'_>, r: u32) -> CTfPos {
         };
         pos
     }
-}
 fn tf_check_bounds(c: &CSiftPostingCursor<'_>, pos: CTfPos, n: u32) {
-    unsafe {
         let data = &c.resident;
         let rc = sift_bm25::posting::tf::tf_check_bounds(
             data.l1(),
@@ -220,7 +216,6 @@ fn tf_check_bounds(c: &CSiftPostingCursor<'_>, pos: CTfPos, n: u32) {
             sift_codec_corrupt(c"tf stream: the escape bytes of a group are not inside the stream".as_ptr());
         }
     }
-}
 fn decode_frequencies(
     c: &mut CSiftPostingCursor<'_>,
     n: u32,
@@ -229,7 +224,6 @@ fn decode_frequencies(
     tf: &mut [MaybeUninit<u8>],
     is_block: bool,
 ) {
-    unsafe {
         let base = c.cur.g.base;
         if c.info.flags & SIFT_TERM_INLINE != 0 {
             tf[..cnt as usize].write_copy_of_slice(&c.info.inline_tf[(base + off) as usize..][..cnt as usize]);

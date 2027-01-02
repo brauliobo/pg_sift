@@ -62,8 +62,8 @@ pub(crate) fn bm25a_mcxt_create_try<'a>(
 }
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated as bm25a_mcxt_mem_allocated;
 pub(crate) use crate::pg::externs::MemoryContextSetParent as bm25a_mcxt_set_parent;
-pub(crate) fn bm25a_work_mem_kb() -> c_int {
-    unsafe { work_mem }
+crate::pg_safe_fns! {
+pub(crate) fn bm25a_work_mem_kb() -> c_int { work_mem }
 }
 pub(crate) use crate::bm25::sift_mem_budget_bytes as bm25a_budget_bytes;
 /// Fails when `bytes` are more than `limit_kb`, the value of `setting`. `hint` is what helps besides a higher value.
@@ -97,12 +97,9 @@ pub(crate) fn bm25a_blcksz() -> usize {
 pub(crate) fn bm25a_alloc_small_max() -> usize {
     8 * 1024
 }
-pub(crate) fn bm25a_format_version() -> c_int {
-    unsafe { sift_format_version }
-}
-pub(crate) fn bm25a_rel_name(rel: &HostRel) -> &str {
-    // SAFETY: `rel` is a live `Relation`.
-    unsafe { sift_pg_base::guard::cstr_or_empty(crate::pg::externs::sift_r3_host_rel_name(rel.as_ptr())) }
+crate::pg_safe_fns! {
+pub(crate) fn bm25a_format_version() -> c_int { sift_format_version }
+pub(crate) fn bm25a_rel_name(rel: &HostRel) -> &str { sift_pg_base::guard::cstr_or_empty(crate::pg::externs::sift_r3_host_rel_name(rel.as_ptr())) }
 }
 pub(crate) fn bm25a_rel_oid_name_try<'a>(oid: u32) -> Result<Option<&'a str>, SiftError> {
     crate::bm25_try! { sift_pg_base::guard::opt_cstr(get_rel_name(oid)) }

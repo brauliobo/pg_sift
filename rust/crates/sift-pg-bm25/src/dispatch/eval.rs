@@ -108,16 +108,16 @@ pub struct CSiftIndexState {
 }
 
 impl CSiftIndexState {
-    pub(crate) fn analyzer(&self) -> &RsAnalyzer {
-        unsafe { self.analyzer.as_ref() }
+    crate::pg_safe_methods! {
+    pub(crate) fn analyzer(&self) -> &RsAnalyzer { self.analyzer.as_ref() }
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn eval_state_open_dir<'a>(
     index: &'a HostRel,
     mcxt: Option<&'a HostMemCtx>,
     dir: Option<&SiftDirSnapshot>,
 ) -> Result<&'a mut CSiftIndexState, SiftError> {
-    unsafe {
         let s = alloc_typed::<CSiftIndexState>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CSiftIndexState>();
         let _mcxt = crate::dispatch::switch_context(mcxt);
         let dir_ptr = host_try(|| {
@@ -150,9 +150,7 @@ pub(crate) fn eval_state_open_dir<'a>(
         });
         Ok(&mut *s)
     }
-}
 pub(crate) fn eval_sr_prefetch_multi(ranges: &[EvalMultiRange<'_>]) -> Result<(), SiftError> {
-    unsafe {
         for chunk in ranges.chunks(i32::MAX as usize) {
             let ptr = chunk.as_ptr();
             let take = chunk.len() as c_int;

@@ -108,8 +108,8 @@ pub(super) struct RangeQueue {
     handle: ptr::NonNull<sift_abi::handles::ShmMqHandle>,
     message: Option<ptr::NonNull<[u8]>>,
 }
+crate::pg_safe_fns! {
 pub(super) fn attach_queue(shared: &BuildShare, endpoint: QueueEndpoint<'_>) -> Result<RangeQueue, SiftError> {
-    unsafe {
         let args = requests::AttachQueue::run_ok(|r| {
             r.shared = core::ptr::from_ref(shared).cast_mut().cast();
             match endpoint {
@@ -190,8 +190,8 @@ pub(crate) fn build_wt_begin_rs<'a>(
         &*wt
     }
 }
+crate::pg_safe_fns! {
 pub(crate) fn support_make_match_idx_rs<'a>(req: PlanNode<'a>, analyzer_oid: u32) -> Result<PlanNode<'a>, SiftError> {
-    unsafe {
         let out = guarded_call(|| {
             let a = requests::Simplify::run_checked(|r| r.request = req.as_ptr().cast());
             let (match_idx_fn, args, inputcollid) = (a.function as u32, a.args, a.collation as u32);
@@ -203,9 +203,7 @@ pub(crate) fn support_make_match_idx_rs<'a>(req: PlanNode<'a>, analyzer_oid: u32
         })?;
         plan_live(out)
     }
-}
 pub(crate) fn support_make_index_cond_rs<'a>(req: PlanNode<'a>) -> Result<PlanNode<'a>, SiftError> {
-    unsafe {
         let out = guarded_call(|| {
             let a = requests::IndexCondition::run_checked(|r| r.request = req.as_ptr().cast());
             let op = make_opclause(a.operator as u32, 16, false, a.args.cast(), a.query.cast(), 0, a.collation as u32);

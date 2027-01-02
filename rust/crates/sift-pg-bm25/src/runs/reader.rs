@@ -182,11 +182,11 @@ pub(super) fn post_next_rs(rd: &mut CRunReader<'_>) -> Result<bool, SiftError> {
 
     Ok(true)
 }
+crate::pg_safe_fns! {
 pub fn sift_rs_r3_runs_open_readers<'a>(
     runs: &'a mut [&mut CSiftRun],
     budget: usize,
 ) -> Result<(&'a mut [CRunReader<'a>], bool, u64), SiftError> {
-    unsafe {
         let nr = runs.len();
         let nruns = nr as i32;
         let rd = alloc_typed::<CRunReader<'_>>(None, nr.max(1), true, false)?.as_mut_ptr().cast::<CRunReader<'_>>();

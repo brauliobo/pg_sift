@@ -33,10 +33,9 @@ impl<'a> SiftTermFreq<'a> {
         }
     }
 
+    crate::pg_safe_methods! {
     #[inline]
-    pub fn term(&self) -> &'a [u8] {
-        // SAFETY: the bytes were borrowed for `'a`, by `new` or by the C caller that lends the terms.
-        unsafe { opt_slice(self.term.cast(), self.length as usize) }
+    pub fn term(&self) -> &'a [u8] { opt_slice(self.term.cast(), self.length as usize) }
     }
 
     #[inline]
