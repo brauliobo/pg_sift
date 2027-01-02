@@ -365,9 +365,8 @@ pub unsafe fn sift_agg_par_add_rows(
             {
                 return Ok(c"the row scan has no fixed sorted bound or computes totals or a text search".as_ptr());
             }
-            let w_expr = c_try(|| sift_agg_spec_expr_serial_why(root, (&raw const sp).cast()))?;
-            if !w_expr.is_null() {
-                return Ok(w_expr);
+            if let Some(reason) = c_try(|| sift_agg_spec_expr_serial_why(root, (&raw const sp).cast()))? {
+                return Ok(reason.as_ptr());
             }
             let mut ch: *mut u8 = u64_p(pe[4]);
             if !sp.ext.is_null() {

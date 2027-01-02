@@ -17,9 +17,13 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
     n_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let heap = heap.map_or(ptr::null_mut(), HostRel::as_ptr);
-        let oids =
-            crate::scope::store::pg::pg_try_copy(|| crate::host::sift_preagg_stored_candidates(heap, 0, ptr::null()))?;
+        let oids = crate::scope::store::pg::pg_try_copy(|| {
+            crate::host::sift_preagg_stored_candidates(
+                heap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                0,
+                ptr::null(),
+            )
+        })?;
         let list = sift_pg_base::pg::borrow::PgRef::from_raw(oids.cast());
         let n = p_list_len(list);
         let arr = if n > 0 {

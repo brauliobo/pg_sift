@@ -100,15 +100,14 @@ impl<'a> ConvCtx<'a> {
         let a = self.conv(args.get(0))?;
 
         let b = self.conv(args.get(1))?;
-        if a.is_none_or(|v| v.r#type != lt) || b.is_none_or(|v| v.r#type != rt) {
+        let (Some(a), Some(b)) = (a, b) else { return Ok(None) };
+        if a.r#type != lt || b.r#type != rt {
             return Ok(None);
         }
         let n = self.alloc_node(kind, SVEC_STRVIEW)?;
-        {
-            n.args[0] = a.map_or(ptr::null(), ptr::from_ref);
-            n.args[1] = b.map_or(ptr::null(), ptr::from_ref);
-            n.nargs = 2;
-        }
+        n.args[0] = a;
+        n.args[1] = b;
+        n.nargs = 2;
         Ok(Some(n))
     }
     fn tcat_n(&mut self, args: PgListRef<'_, PgNode>) -> Result<Option<&'a CSiftVexprNode>, SiftError> {
@@ -143,9 +142,9 @@ impl<'a> ConvCtx<'a> {
             return Ok(None);
         }
         let a = self.conv(Some(l))?;
-        if a.is_none_or(|v| v.r#type != SVEC_STRVIEW) {
+        let Some(a) = a.filter(|v| v.r#type == SVEC_STRVIEW) else {
             return Ok(None);
-        }
+        };
         let mut collation_binary: bool = Default::default();
         let mut collation_deterministic: bool = Default::default();
         let mut collation_ctype: bool = Default::default();
@@ -221,15 +220,13 @@ impl<'a> ConvCtx<'a> {
             }
         }
         let n = self.alloc_node(SVX_STR_MATCH, SVEC_BOOL)?;
-        {
-            n.args[0] = a.map_or(ptr::null(), ptr::from_ref);
-            n.nargs = 1;
-            n.collid = collid;
-            n.flags = (if rx { VEXPR_FLAG_REGEX } else { 0 })
-                | (if ic { VEXPR_FLAG_ICASE } else { 0 })
-                | (if neg { VEXPR_FLAG_NEGATE } else { 0 });
-            n.ext = ptr::from_ref(pat).cast();
-        }
+        n.args[0] = a;
+        n.nargs = 1;
+        n.collid = collid;
+        n.flags = (if rx { VEXPR_FLAG_REGEX } else { 0 })
+            | (if ic { VEXPR_FLAG_ICASE } else { 0 })
+            | (if neg { VEXPR_FLAG_NEGATE } else { 0 });
+        n.ext = ptr::from_ref(pat).cast();
         Ok(Some(n))
     }
     pub fn ext_op_node(
@@ -282,16 +279,14 @@ impl<'a> ConvCtx<'a> {
                 return Ok(None);
             }
             let a = self.conv(Some(arg0))?;
-            if a.is_none_or(|v| v.r#type != SVEC_STRVIEW) {
+            let Some(a) = a.filter(|v| v.r#type == SVEC_STRVIEW) else {
                 return Ok(None);
-            }
+            };
             let n = self.alloc_node(SVX_STR_UNARY, SVEC_STRVIEW)?;
-            {
-                n.args[0] = a.map_or(ptr::null(), ptr::from_ref);
-                n.nargs = 1;
-                n.aux = i32::from(kind == ExtFuncKind::Upper);
-                n.collid = collid;
-            }
+            n.args[0] = a;
+            n.nargs = 1;
+            n.aux = i32::from(kind == ExtFuncKind::Upper);
+            n.collid = collid;
             return Ok(Some(n));
         }
         if kind == ExtFuncKind::Substr {
@@ -311,21 +306,20 @@ impl<'a> ConvCtx<'a> {
             let a = self.conv(Some(s))?;
             let b = self.conv(Some(st))?;
             let c = if let Some(ln_e) = ln { self.conv(Some(ln_e))? } else { None };
-            if a.is_none_or(|v| v.r#type != SVEC_STRVIEW)
-                || b.is_none_or(|v| v.r#type != SVEC_I32)
+            let (Some(a), Some(b)) = (a, b) else { return Ok(None) };
+            if a.r#type != SVEC_STRVIEW
+                || b.r#type != SVEC_I32
                 || (ln.is_some() && c.is_none_or(|v| v.r#type != SVEC_I32))
             {
                 return Ok(None);
             }
             let n = self.alloc_node(SVX_STR_SUBSTR, SVEC_STRVIEW)?;
-            {
-                n.args[0] = a.map_or(ptr::null(), ptr::from_ref);
-                n.args[1] = b.map_or(ptr::null(), ptr::from_ref);
-                n.nargs = 2;
-                if c.is_some() {
-                    n.args[2] = c.map_or(ptr::null(), ptr::from_ref);
-                    n.nargs = 3;
-                }
+            n.args[0] = a;
+            n.args[1] = b;
+            n.nargs = 2;
+            if let Some(c) = c {
+                n.args[2] = c;
+                n.nargs = 3;
             }
             return Ok(Some(n));
         }
@@ -372,24 +366,24 @@ impl<'a> ConvCtx<'a> {
                 if x.r#type != SVEC_STRVIEW {
                     return Ok(None);
                 }
-                if acc.is_none() {
-                    acc = Some(x);
-                } else {
+                if let Some(prev) = acc {
                     let n = self.alloc_node(SVX_STR_CONCAT, SVEC_STRVIEW)?;
-                    {
-                        n.args[0] = acc.map_or(ptr::null(), ptr::from_ref);
-                        n.args[1] = x;
-                        n.nargs = 2;
-                    }
+                    n.args[0] = prev;
+                    n.args[1] = x;
+                    n.nargs = 2;
                     acc = Some(n);
+                } else {
+                    acc = Some(x);
                 }
             }
-            if el_list.len() == 1 {
+            if let Some(prev) = acc
+                && el_list.len() == 1
+            {
                 let em = self.alloc_node(SVX_CONST, SVEC_STRVIEW)?;
                 let n = self.alloc_node(SVX_STR_CONCAT, SVEC_STRVIEW)?;
                 {
                     em.ext = ptr::from_ref(str_const_raw(self.keep, b"")?).cast();
-                    n.args[0] = acc.map_or(ptr::null(), ptr::from_ref);
+                    n.args[0] = prev;
                     n.args[1] = em;
                     n.nargs = 2;
                 }

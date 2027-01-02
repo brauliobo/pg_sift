@@ -14,7 +14,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_pgexpr_reset_cache(x: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_pgexpr_sourceless(s: *const core::ffi::c_void, d: *const core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_pgexpr_vars(e: *const core::ffi::c_void, relid: u32, elem_relid: u32, vars: *mut *mut sift_abi::PgList) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_spec_expr_serial_why(root: *mut sift_abi::HostPlannerInfo, s: *const core::ffi::c_void) -> *const core::ffi::c_char;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_spec_expr_serial_why(root: *mut sift_abi::HostPlannerInfo, s: *const core::ffi::c_void) -> Option<&'static core::ffi::CStr>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_spec_serial_why(root: *mut sift_abi::HostPlannerInfo, s: *const core::ffi::c_void) -> *const core::ffi::c_char;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_vn_derive(d: *const core::ffi::c_void, cond: *const *mut core::ffi::c_void, prefix: *const core::ffi::c_void, nprefix: core::ffi::c_int, bs: *const core::ffi::c_void, o: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [] safe fn s1_append(list: *mut core::ffi::c_void, item: *mut core::ffi::c_void) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;

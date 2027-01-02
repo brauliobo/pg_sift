@@ -262,8 +262,8 @@ pub fn vx_param_eval(
     estate: NodeOpt<'_>,
 ) -> Result<(bool, bool, u64), SiftError> {
     let (mut found, mut isnull, mut val) = (false, false, 0u64);
-    let params_p = params.map_or(ptr::null_mut(), PgRef::as_ptr);
-    let estate_p = estate.map_or(ptr::null_mut(), PgRef::as_ptr);
+    let params_p = params.as_ptr();
+    let estate_p = estate.as_ptr();
     // SAFETY: `p`, `params_p`, and `estate_p` are live PG handles (or null for optional params/estate).
     unsafe {
         sift_pg_base::host_result!(vx::sift_vx_param(
@@ -346,7 +346,7 @@ pub fn vx_qual_prepass(
     input: &mut CSiftAggInput,
 ) -> Result<bool, SiftError> {
     let mut added = false;
-    let params_p = params.map_or(ptr::null_mut(), PgRef::as_ptr);
+    let params_p = params.as_ptr();
     // SAFETY: `keep`, `clause`, `params_p`, `out`, and `input` are live handles for compilation.
     unsafe {
         sift_pg_base::host_result!(vx::sift_vx_bounds(

@@ -198,8 +198,7 @@ pub unsafe extern "C" fn sift_host_buffile_close(f: *mut HostBufFile) {
 #[test]
 fn test_acc_wide_overflow_err_ffi() {
     let mut eb = SiftErrBuf::default();
-    // SAFETY: the error buffer lives on the stack of this test.
-    assert_eq!(unsafe { sift_rs_acc_wide_overflow_err(&mut eb) }, SiftStatus::ErrRange);
+    assert_eq!(sift_rs_acc_wide_overflow_err(&mut eb), SiftStatus::ErrRange);
     assert!(eb.msg_str().contains("out of the range"));
     assert!(eb.hint_str().contains("sift.enable_agg"));
 }
@@ -279,14 +278,11 @@ fn test_calendar_ffi() {
     let chk = [0b111u64];
     let mut special = [0u64];
     let mut years = [0i64; 3];
+    assert_eq!(sift_rs_vcal_date_to_ts(&mut ts, &dates, &[], &[], &chk), -1);
+    assert_eq!(ts[0], 0);
+    assert_eq!(ts[2], i64::MAX);
     // SAFETY: all pointers reference valid stack/owned buffers for this test call.
     unsafe {
-        assert_eq!(
-            sift_rs_vcal_date_to_ts(ts.as_mut_ptr(), dates.as_ptr(), 3, ptr::null(), ptr::null(), 0, chk.as_ptr()),
-            -1
-        );
-        assert_eq!(ts[0], 0);
-        assert_eq!(ts[2], i64::MAX);
         // In-place date_trunc(YEAR) (unit = 7)
         ts[0] = 86_400_000_000 * 45; // 2000-02-15
         assert_eq!(

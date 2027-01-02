@@ -2,14 +2,12 @@
 14	block	compile_member_arm
 9	block	constant_array
 8	block	handle_dg_ext
-8	block	has_extern_param
-8	block	has_param_tree
+10	block	has_extern_param
 17	block	lazy_persist_bind
 8	block	match_arr_flag_call
 9	block	sift_un_late_row_gate
 10	block	try_two_level_list_cube_direct
 11	block	unnest_path_members_inner
-16	block	vx_ext_cmp_str
 1	const	BT_EQ
 1	const	BT_EQUAL_STRATEGY
 1	const	BT_EQ_STRAT
@@ -119,7 +117,6 @@
 3	fn	agg_ext_piped
 2	fn	agg_ext_stream
 6	fn	agg_mode_finish
-3	fn	agg_refused_at
 4	fn	aggregate_kind
 11	fn	ap_pb_mut_tramp
 2	fn	append_dim_str_node
@@ -138,7 +135,6 @@
 8	fn	begin_contexts
 3	fn	begin_final_call
 2	fn	begin_hybrid
-15	fn	bind_case_cb
 4	fn	bind_store_host
 3	fn	bitmap_node_info
 3	fn	block_all_visible
@@ -149,7 +145,6 @@
 8	fn	call_transition
 3	fn	card_leaf_value_rs
 5	fn	card_sample_kept_buf
-11	fn	case_conds_walk
 5	fn	case_expr
 16	fn	case_expression
 3	fn	case_type
@@ -158,7 +153,6 @@
 5	fn	clause_list_selectivity
 8	fn	col_to_rs
 15	fn	collect_sublinks
-9	fn	collect_vatt_tree
 4	fn	cols_read
 8	fn	column_definition
 3	fn	common_query
@@ -174,7 +168,6 @@
 7	fn	copy_transition_value
 3	fn	count
 10	fn	decode
-13	fn	deep_mutate
 3	fn	default
 7	fn	derive
 19	fn	derive_pack_rs
@@ -194,7 +187,7 @@
 7	fn	export_arm_cand_priced
 10	fn	export_explain_begin
 8	fn	export_refusals_begin
-26	fn	expr_has_jsonb_iter
+24	fn	expr_has_jsonb_iter
 3	fn	expr_key_equality
 12	fn	expression
 3	fn	expression_info
@@ -213,8 +206,10 @@
 4	fn	gj_bits_set
 3	fn	grouping_set_info
 6	fn	guc_costs
-10	fn	has_param_tree
+8	fn	has_extern_param
+9	fn	has_param_tree
 2	fn	has_unguarded_member
+7	fn	has_unstable_node
 10	fn	has_via_key
 5	fn	hash_value
 5	fn	hybrid_par_hdr_init_core
@@ -263,6 +258,7 @@
 5	fn	numeric_const_fits
 6	fn	on_assign_count
 11	fn	op_expr_fields
+7	fn	op_info
 4	fn	open
 5	fn	open_generic_aggregate
 3	fn	operator_strategy
@@ -313,7 +309,6 @@
 15	fn	resolve_const
 7	fn	resolve_ios_vars_node
 12	fn	resolve_outer_var
-6	fn	rest_outer_refs_and_quiet
 10	fn	result_vec_type_of
 5	fn	rinfos_may_raise_impl
 6	fn	route_exact_cache_get_rs
@@ -336,6 +331,7 @@
 4	fn	scope_cat_u6
 4	fn	scope_month_reads
 12	fn	scope_pg_call
+7	fn	score_outside
 3	fn	semi_joins
 3	fn	serial_function_info
 4	fn	serialize_state
@@ -366,8 +362,10 @@
 6	fn	sift_agg_marker_unpack
 14	fn	sift_agg_month_expr_derive
 18	fn	sift_agg_null_range_of
-7	fn	sift_agg_pgexpr_bind
-8	fn	sift_agg_pgexpr_open
+9	fn	sift_agg_pgexpr_bind
+8	fn	sift_agg_pgexpr_eval
+8	fn	sift_agg_pgexpr_eval_one
+10	fn	sift_agg_pgexpr_of
 7	fn	sift_agg_pgqual_prepare
 6	fn	sift_agg_prune_grouping_sets
 2	fn	sift_agg_refuse_enter_level
@@ -375,6 +373,7 @@
 14	fn	sift_agg_star_elem_pushes
 14	fn	sift_agg_star_open_raw
 16	fn	sift_agg_test_dim_keys_exact_safe
+27	fn	sift_agg_vexpr_quals
 6	fn	sift_batch_unregister
 3	fn	sift_f2_tid
 5	fn	sift_gspill_iter_end
@@ -383,8 +382,6 @@
 17	fn	sift_rs_ap_plan_lateral_share_alternative
 7	fn	sift_rs_par_win_elem_size
 3	fn	sift_rs_par_zone_bound_type
-13	fn	sift_rs_vcal_date_trunc
-11	fn	sift_rs_vexpr_compile
 6	fn	sift_star_chunks
 4	fn	sift_star_dense_shape
 8	fn	sift_star_gather_bits
@@ -419,6 +416,8 @@
 3	fn	tle_expr_by_resno
 14	fn	to_comb_mut
 15	fn	to_exec_mut_cb
+8	fn	tree_reads_numeric
+8	fn	tree_reads_raising
 5	fn	try_expr_children_fast
 7	fn	two_inner_raises
 10	fn	type_class

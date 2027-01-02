@@ -43,9 +43,8 @@ pub const PLAN_S1: PlanS1Hooks = {
             sift_agg_pgexpr_sourceless: exports::sift_agg_pgexpr_sourceless,
             sift_agg_pgexpr_vars: exports::sift_agg_pgexpr_vars,
             sift_agg_spec_expr_serial_why: |a0, a1| {
-                crate::agg::plan::s1::host::s1_pg_call(core::ptr::null(), || {
+                crate::agg::plan::s1::host::s1_pg_call(None, || {
                     crate::agg::plan::expr::compile::spec_expr_serial_why(PgRef::from_raw(a0.cast()), &*a1.cast())
-                        .map(|reason| reason.map_or(core::ptr::null(), core::ffi::CStr::as_ptr))
                 })
             },
             sift_agg_spec_serial_why: exports::sift_agg_spec_serial_why,

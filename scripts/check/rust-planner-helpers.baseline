@@ -4,7 +4,7 @@ node_ptr	1524
 p2u	142
 planner_ints	63
 planner_list	504
-planner_node	2314
+planner_node	2312
 planner_oids	57
 planner_operator	87
 required_node	529

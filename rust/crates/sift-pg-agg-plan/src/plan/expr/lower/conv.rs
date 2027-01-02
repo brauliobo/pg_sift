@@ -73,8 +73,8 @@ impl<'a> ConvCtx<'a> {
         }
         let n = self.alloc_node(kind, vtype)?;
 
-        for (i, &arg) in args.iter().enumerate() {
-            n.args[i] = arg.map_or(ptr::null(), ptr::from_ref);
+        for (i, &arg) in args.iter().flatten().enumerate() {
+            n.args[i] = arg;
         }
         n.nargs = args.len() as u16;
         Ok(Some(n))
