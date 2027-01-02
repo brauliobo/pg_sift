@@ -24,7 +24,6 @@ pg_class_aclcheck
 predicate_implied_by
 relation_open
 scope_options
-sift_add_path
 sift_agg_cte_init
 sift_agg_map_preagg_try_granule
 sift_agg_scan_run_ext
@@ -52,7 +51,6 @@ sift_crt_pg_cache_check
 sift_crt_pg_deterministic
 sift_crt_pg_limits_check
 sift_crt_pg_session_check
-sift_cte_scan_memo_table
 sift_f2_pg_epq_arm_xact
 sift_f2_pg_pr_init_hook
 sift_f2_pg_tranche
@@ -104,7 +102,6 @@ sift_host_log
 sift_host_mem_budget_bytes
 sift_host_mem_pressure
 sift_host_register_simd_guc
-sift_hybrid_init
 sift_jrnl_explicit
 sift_jrnl_memo_valid
 sift_jrnl_shm

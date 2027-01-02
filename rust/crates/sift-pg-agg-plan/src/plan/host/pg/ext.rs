@@ -195,75 +195,128 @@ pub(crate) struct ApPathVars {
 }
 pg_direct!(pub(crate) base_rel(root: Ptr, relid: i64) -> Ptr => externs::find_base_rel(root.cast(), relid as c_int).cast());
 pg_direct!(pub(crate) join_rel(root: Ptr, relids: Ptr) -> Ptr => externs::find_join_rel(root.cast(), relids.cast()).cast());
-pg_call!(placeholder_eval, sift_ap_placeholder_eval, (root:Ptr, var:Ptr), Ptr);
-pg_call!(pathkeys_contained, sift_ap_pathkeys_contained, (keys:Ptr, other:Ptr), u64);
-pg_call!(sort_pathkeys, sift_ap_sort_pathkeys, (root:Ptr, clauses:Ptr, targets:Ptr), Ptr);
-pg_call!(group_hashable, sift_ap_group_hashable, (group:Ptr), u64);
+pub(crate) use crate::plan_path_pg::cte::join_callback;
+pub(crate) use crate::plan_path_pg::cte::paths::{
+    assign_group_ref, base_plan, boolean_node, cheapest, compare_startup, compare_total, copy_custom, count_join,
+    deparse, disabled_nodes, disabled_sort_cost, group_clause, group_hashable, group_sets, grouping_path,
+    hashjoin_path, incremental_sort, join_clause, join_type, left_join_paths, outer_nulling, parallel_safe,
+    pathkeys_contained, placeholder_eval, project_path, pushed_down, restrict_info, set_disabled, sort_cost,
+    sort_expressions, sort_operator, sort_path, sort_pathkeys, sort_tle, subquery_path, target_member, unique_path,
+    unique_subpath,
+};
+#[inline]
+pub(crate) fn pathkeys_prefix(keys: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<ApPathPrefix, SiftError> {
+    crate::plan_path_pg::cte::paths::pathkeys_prefix(keys.as_ptr(), other.as_ptr())
+}
+#[inline]
+pub(crate) fn equivalent_members(group: NodeOpt<'_>, relid: i64) -> Result<Ptr, SiftError> {
+    crate::plan_path_pg::cte::paths::equivalent_members(group.as_ptr(), relid)
+}
+#[allow(clippy::too_many_arguments)]
+#[inline]
+pub(crate) fn aggregate_path(
+    root: NodeOpt<'_>,
+    rel: NodeOpt<'_>,
+    path: NodeOpt<'_>,
+    target: NodeOpt<'_>,
+    strategy: u64,
+    group: NodeOpt<'_>,
+    qual: NodeOpt<'_>,
+    groups: f64,
+) -> Result<Ptr, SiftError> {
+    crate::plan_path_pg::cte::paths::aggregate_path(
+        root.as_ptr(),
+        rel.as_ptr(),
+        path.as_ptr(),
+        target.as_ptr(),
+        strategy,
+        group.as_ptr(),
+        qual.as_ptr(),
+        groups,
+    )
+}
+#[inline]
+pub(crate) fn adjust_disabled(path: NodeOpt<'_>, lhs: NodeOpt<'_>, rhs: NodeOpt<'_>) -> Result<(), SiftError> {
+    crate::plan_path_pg::cte::paths::adjust_disabled(path.as_ptr(), lhs.as_ptr(), rhs.as_ptr())
+}
+#[inline]
+pub(crate) fn postgres_path(
+    root: NodeOpt<'_>,
+    rel: NodeOpt<'_>,
+    input: NodeOpt<'_>,
+    target: NodeOpt<'_>,
+    keys: NodeOpt<'_>,
+    rows: f64,
+) -> Result<Ptr, SiftError> {
+    crate::plan_path_pg::cte::paths::postgres_path(
+        root.as_ptr(),
+        rel.as_ptr(),
+        input.as_ptr(),
+        target.as_ptr(),
+        keys.as_ptr(),
+        rows,
+    )
+}
+#[inline]
+pub(crate) fn copy_path(path: NodeOpt<'_>) -> Result<Ptr, SiftError> {
+    crate::plan_path_pg::cte::paths::copy_path(path.as_ptr())
+}
+#[inline]
+pub(crate) fn index_operand(index: NodeOpt<'_>, expr: NodeOpt<'_>, column: i64) -> Result<u64, SiftError> {
+    crate::plan_path_pg::cte::paths::index_operand(index.as_ptr(), expr.as_ptr(), column)
+}
+#[inline]
+pub(crate) fn parallel_inner(paths: NodeOpt<'_>) -> Result<Ptr, SiftError> {
+    crate::plan_path_pg::cte::paths::parallel_inner(paths.as_ptr())
+}
+#[inline]
+pub(crate) fn materialize_paths(
+    planner: NodeOpt<'_>,
+    join_rel: NodeOpt<'_>,
+    inner_rel: NodeOpt<'_>,
+    extra: NodeOpt<'_>,
+    kind: u64,
+    paths: NodeOpt<'_>,
+    count: i64,
+) -> Result<(), SiftError> {
+    crate::plan_path_pg::cte::paths::materialize_paths(
+        planner.as_ptr(),
+        join_rel.as_ptr(),
+        inner_rel.as_ptr(),
+        extra.as_ptr(),
+        kind,
+        paths.as_ptr(),
+        count,
+    )
+}
+#[inline]
+pub(crate) fn compare_disabled(lhs: NodeOpt<'_>, rhs: NodeOpt<'_>) -> Result<ApDisabled, SiftError> {
+    crate::plan_path_pg::cte::paths::compare_disabled(lhs.as_ptr(), rhs.as_ptr())
+}
+#[inline]
+pub(crate) fn allow_materialize(extra: NodeOpt<'_>) -> Result<u64, SiftError> {
+    crate::plan_path_pg::cte::paths::allow_materialize(extra.as_ptr())
+}
 pub(crate) fn hash_limit() -> Result<u64, SiftError> {
     Ok(sift_pg_sys::pg::get_hash_memory_limit() as u64)
 }
-pg_call!(parallel_safe, sift_ap_parallel_safe, (root:Ptr, node:Ptr), u64);
 pg_direct!(pub(crate) sort_expression(clause: Ptr, targets: Ptr) -> Ptr => server::get_sortgroupclause_expr(clause.cast(), targets.cast()));
-pg_call!(sort_expressions, sift_ap_sort_expressions, (clauses:Ptr, targets:Ptr), Ptr);
-pg_call!(assign_group_ref, sift_ap_assign_group_ref, (entry:Ptr, targets:Ptr), u64);
-pg_call!(target_member, sift_ap_target_member, (expr:Ptr, targets:Ptr), Ptr);
 #[inline]
 pub(crate) fn nonjunk_count(targets: Ptr) -> Result<u64, SiftError> {
     // SAFETY: targets is NIL or a live list of target entries.
     let entries: PgListRef<'_, sys::TargetEntry> = crate::plan::host::invoke::opt_list!(targets);
     Ok(entries.iter().flatten().filter(|e| !e.resjunk()).count() as u64)
 }
-pg_call!(group_sets, sift_ap_group_sets, (sets:Ptr, distinct:u64, limit:i64), Ptr);
-pg_call!(group_clause, sift_ap_group_clause, (refno:u64, clauses:Ptr), Ptr);
-pg_call!(deparse, sift_ap_deparse, (expr:Ptr, oid:u64, prefix:u64, implicit:u64), Ptr);
-pg_call!(pathkeys_prefix, sift_ap_pathkeys_prefix, (keys: Borrowed, other: Borrowed), ApPathPrefix);
-pg_call!(equivalent_members, sift_ap_equivalent_members, (group: Borrowed, relid:i64), Ptr);
 pg_direct!(pub(crate) explain_text(state: Ptr, key: Ptr, value: Ptr) -> () => server::ExplainPropertyText(key.cast(), value.cast(), state.cast()));
 pg_direct!(pub(crate) explain_integer(state: Ptr, key: Ptr, value: i64) -> () => server::ExplainPropertyInteger(key.cast(), ptr::null(), value, state.cast()));
 pg_direct!(pub(crate) explain_list(state: Ptr, key: Ptr, value: Ptr) -> () => server::ExplainPropertyList(key.cast(), value.cast(), state.cast()));
-pg_action!(cheapest, sift_ap_cheapest, (rel:Ptr));
-pg_call!(sort_path, sift_ap_sort_path, (root:Ptr, rel:Ptr, path:Ptr, keys:Ptr, limit:f64), Ptr);
-pg_call!(incremental_sort, sift_ap_incremental_sort, (root:Ptr, rel:Ptr, path:Ptr, keys:Ptr, presorted:i64, limit:f64), Ptr);
-pg_call!(project_path, sift_ap_project_path, (root:Ptr, rel:Ptr, path:Ptr, target:Ptr), Ptr);
-pg_call!(subquery_path, sift_ap_subquery_path, (root:Ptr, rel:Ptr, path:Ptr, trivial:u64, keys:Ptr, outer:Ptr), Ptr);
-pg_call!(aggregate_path, sift_ap_aggregate_path, (root: Borrowed, rel: Borrowed, path: Borrowed, target: Borrowed, strategy:u64, group: Borrowed, qual: Borrowed, groups:f64), Ptr);
-pg_call!(grouping_path, sift_ap_grouping_path, (root:Ptr, rel:Ptr, path:Ptr, having:Ptr, strategy:u64, rollups:Ptr), Ptr);
 pg_direct!(pub(crate) empty_target() -> Ptr => server::create_empty_pathtarget().cast());
 pg_direct!(pub(crate) copy_target(target: Ptr) -> Ptr => externs::copy_pathtarget(target.cast()).cast());
 pg_direct!(pub(crate) add_column(target: Ptr, expr: Ptr, refno: u64) -> () => server::add_column_to_pathtarget(target.cast(), expr, refno as u32));
 pg_direct!(pub(crate) cost_target(root: Ptr, target: Ptr) -> () => server::set_pathtarget_cost_width(root.cast(), target.cast()));
-pg_action!(adjust_disabled, sift_ap_adjust_disabled, (path: Borrowed, lhs: Borrowed, rhs: Borrowed));
-pg_call!(sort_operator, sift_ap_sort_operator, (key:Ptr, ty:u64), u64);
-pg_call!(outer_nulling, sift_ap_outer_nulling, (root:Ptr, var:Ptr), Ptr);
-pg_call!(copy_custom, sift_ap_copy_custom, (path:Ptr), Ptr);
-pg_call!(hashjoin_path, sift_ap_hashjoin_path, (root:Ptr, rel:Ptr, kind:u64, outer:Ptr, inner:Ptr, extra:Ptr, clauses:Ptr, parallel:i64, aware:u64, restricts:Ptr, required:Ptr), Ptr);
 pg_direct!(pub(crate) target_from_list(targets: NodeOpt<'_>) -> Option<PgRef<'_, sys::pg::PathTarget>> => PgRef::from_raw(externs::make_pathtarget_from_tlist(targets.as_ptr().cast()).cast()));
-pg_call!(postgres_path, sift_ap_postgres_path, (root: Borrowed, rel: Borrowed, input: Borrowed, target: Borrowed, keys: Borrowed, rows:f64), Ptr);
-pg_call!(copy_path, sift_ap_copy_path, (path: Borrowed), Ptr);
-pg_call!(sort_tle, sift_ap_sort_tle, (clause:Ptr, targets:Ptr), Ptr);
-pg_call!(restrict_info, sift_ap_restrict_info, (root:Ptr, expr:Ptr), Ptr);
-pg_call!(join_clause, sift_ap_join_clause, (root:Ptr, lhs:Ptr, rhs:Ptr), u64);
-pg_call!(index_operand, sift_ap_index_operand, (index: Borrowed, expr: Borrowed, column:i64), u64);
-pg_call!(parallel_inner, sift_ap_parallel_inner, (paths: Borrowed), Ptr);
-pg_call!(compare_total, sift_ap_compare_total, (lhs:Ptr, rhs:Ptr), i64);
-pg_call!(compare_startup, sift_ap_compare_startup, (lhs:Ptr, rhs:Ptr, fractional:u64, fraction:f64), i64);
-pg_call!(sort_cost, sift_ap_sort_cost, (root:Ptr, input:f64, rows:f64, width:i64, comparison:f64, memory:i64, limit:f64), ApSortCost);
-pg_call!(disabled_sort_cost, sift_ap_disabled_sort_cost, (), f64);
-pg_call!(unique_path, sift_ap_unique_path, (root:Ptr, rel:Ptr, path:Ptr, info:Ptr), Ptr);
-pg_call!(boolean_node, sift_ap_boolean_node, (value:u64), Ptr);
-pg_call!(join_callback, sift_ap_join_callback, (index:u64), Ptr);
-pg_action!(left_join_paths, sift_ap_left_join_paths, (planner:Ptr, left_rel:Ptr, right_rel:Ptr, info:Ptr, ids:Ptr));
-pg_action!(materialize_paths, sift_ap_materialize_paths, (planner: Borrowed, join_rel: Borrowed, inner_rel: Borrowed, extra: Borrowed, kind:u64, paths: Borrowed, count:i64));
-pg_action!(count_join, sift_ap_count_join, ());
-pg_call!(disabled_nodes, sift_ap_disabled_nodes, (path:Ptr), u64);
-pg_call!(compare_disabled, sift_ap_compare_disabled, (lhs: Borrowed, rhs: Borrowed), ApDisabled);
-pg_action!(set_disabled, sift_ap_set_disabled, (path:Ptr, count:i64));
-pg_call!(allow_materialize, sift_ap_allow_materialize, (extra: Borrowed), u64);
-pg_call!(unique_subpath, sift_ap_unique_subpath, (path:Ptr), Ptr);
-pg_call!(join_type, sift_ap_join_type, (kind:u64), u64);
 pg_direct!(pub(crate) node_string(node: NodeOpt<'_>) -> Ptr => sift_pg_agg_exec::abi::pg_sys::nodeToString(node.as_ptr().cast()).cast());
 pg_direct!(pub(crate) format_type(oid: u64) -> Ptr => sift_pg_sys::pg::format_type_be(oid as u32).cast());
-pg_call!(pushed_down, sift_ap_pushed_down, (info:Ptr, ids:Ptr), u64);
 pg_action!(record_open, sift_ap_record_open, (record: Borrowed, value:u64, context: Borrowed, ordinal:i64, error: Borrowed));
 pg_call!(record_check, sift_ap_record_check, (record: Borrowed, value:u64, context: Borrowed), Ptr);
 #[repr(C)]
@@ -335,7 +388,6 @@ pub(crate) struct ApRegistration {
 }
 pg_call!(register_qual,sift_ap_register_qual,(plan:Ptr,quals:Ptr),ApRegistration);
 pg_call!(scope_layout,sift_ap_scope_layout,(scope:Ptr,rel:Ptr,ord:i32,layout:Ptr),bool);
-pg_call!(base_plan,sift_ap_base_plan,(query:Ptr,text:Ptr,options:i32,params:Ptr),Ptr);
 pg_call!(plan_resolver, sift_ap_plan_resolver, (plan:Ptr), crate::plan::abi::rewrite::CSiftAggResolver);
 pub(crate) fn open_scan_source(oid: u32, table: bool) -> Result<Ptr, SiftError> {
     let open = if table { table_open } else { index_open };

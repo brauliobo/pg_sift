@@ -474,3 +474,7 @@ void sift_host_register_simd_guc(int *var, int boot, void (*assign)(int, void *)
 SiftStatus sift_pg_try_call(void (*fn)(void *), void *arg, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(fn(arg));
 }
+#define LIMIT_NAME(id, macro, file, value, unit, what, behaviour, setting, hooked) #id,
+static const char *const ap_limit_names[] = { SIFT_LIMITS(LIMIT_NAME) };
+#undef LIMIT_NAME
+const char *sift_agg_limit_name(int lim) { return ap_limit_names[lim]; }

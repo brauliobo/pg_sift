@@ -1,4 +1,4 @@
-192299
+194714
 +1362	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +450	by_month all_dates generate_series and 2-col join support in two-level list-cube
 +5	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
@@ -41,3 +41,4 @@
 +1265	ci: lint: fix options/gen-docs/limits/messages/conflict-markers and host-embed build
 +2307	postgres: ast: port node.c to Rust and delete node.c
 +1	col,ci: gran/pg_port: replace all 48 numeric vtbl_call! slots with GranPortHost and fix PG17/19, arm64, musl TLS, release, and SiftStoreQuals CI reds
++2415	postgres: plan: port and delete path/cte.c

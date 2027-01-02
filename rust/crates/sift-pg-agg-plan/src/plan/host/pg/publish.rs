@@ -1,8 +1,14 @@
 use super::*;
 use crate::pg::required_node;
 use crate::plan::fields::set_fields;
-pg_action!(@emit pub(self), add_path, sift_ap_add_path, (rel:Ptr, path:Ptr));
-pg_action!(@emit pub(self), add_partial_path, sift_ap_add_partial_path, (rel:Ptr, path:Ptr));
+#[inline]
+fn add_path(rel: Ptr, path: Ptr) -> Result<(), SiftError> {
+    crate::plan_path_pg::cte::paths::add_path(rel, path)
+}
+#[inline]
+fn add_partial_path(rel: Ptr, path: Ptr) -> Result<(), SiftError> {
+    crate::plan_path_pg::cte::paths::add_partial_path(rel, path)
+}
 
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg::{Node, Path, PlannerInfo, RangeTblEntry, RelOptInfo};

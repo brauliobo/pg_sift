@@ -52,7 +52,10 @@ pg_operation!(pg_star_build, sift_ap_star_build, ApStarBuild);
 pub(crate) fn star_build(a: &mut ApStarBuild) -> Result<(), SiftError> {
     if exec::aggregate::handle(a)? || exec::leaf::star_build(a)? { Ok(()) } else { pg_star_build(a) }
 }
-pg_operation!(pg_star_exec, sift_ap_star_exec, ApStarExec);
+#[inline]
+pub(crate) fn pg_star_exec(a: &mut ApStarExec) -> Result<(), SiftError> {
+    crate::plan_path_pg::cte::semi_hyb::star_exec(a)
+}
 #[inline]
 pub(crate) fn star_exec(a: &mut ApStarExec) -> Result<(), SiftError> {
     if exec::leaf::star_exec(a)? || exec::hybrid::handle(a)? { Ok(()) } else { pg_star_exec(a) }

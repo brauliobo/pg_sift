@@ -523,7 +523,10 @@ pub(crate) fn deep_mutate(
 ) -> Result<Ptr, SiftError> {
     sift_pg_base::pg::tree::deep_mutate(node, is_query, flags, callback, context)
 }
-pg_call!(walk_lookup_reads, sift_ap_walk_lookup_reads, (ps: Ptr, reads: Ptr), bool);
+#[inline]
+pub(crate) fn walk_lookup_reads(ps: Ptr, reads: Ptr) -> Result<bool, SiftError> {
+    crate::plan_path_pg::cte::paths::walk_lookup_reads(ps, reads.cast())
+}
 pg_call!(raw_walk_expr, sift_ap_raw_walk_expr, (node: Ptr, context: Ptr), u64);
 pg_call!(mutate_query_buffer, sift_ap_mutate_query_buffer, (node: Ptr, buffer: Ptr, capacity: usize, apply: bool, flags: i32), u64);
 pg_call!(walk_query, sift_ap_walk_query, (node: Ptr, callback: Walk, context: Ptr, flags: i32), u64);

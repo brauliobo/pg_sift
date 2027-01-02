@@ -5,7 +5,7 @@ use sift_pg_base::pg::nodes::PgNodeType;
 use sift_pg_sys::pg as sys;
 pub use sift_plan_ir::pb_consts::*;
 pub mod backend;
-mod callbacks;
+pub(crate) mod callbacks;
 pub mod card;
 pub mod card_groups;
 pub mod card_prune;

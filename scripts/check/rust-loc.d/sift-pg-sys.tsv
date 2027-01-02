@@ -1,4 +1,4 @@
-4820
+5128
 +1	build fix: the position of a versioned datum is compared with the headers that have it
 +4	the archive names the PostgreSQL major it was built for
 +13	planner: check CTE query and subplan types before accessing their fields
@@ -30,3 +30,4 @@
 +13	postgres: test: port and delete col.c into Rust
 +29	storage: buf_page_pg: port and delete postgres/buf/page/write.c (empty postgres/buf/page/)
 +252	postgres: shim, layout: port 39 shims and node tag helper to Rust
++308	postgres: plan: port and delete path/cte.c

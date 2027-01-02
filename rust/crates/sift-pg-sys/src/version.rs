@@ -1280,3 +1280,285 @@ pub unsafe fn set_am_ordering(
         let _ = (translate_strategy, translate_cmptype);
     }
 }
+
+/// Calls `cost_sort` (internal sort) across PG 17 (9 args) and PG 18/19 (10 args).
+///
+/// # Safety
+/// Must be called from a PostgreSQL backend with valid planner arguments.
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn cost_internal_sort_call(
+    path: *mut pg::Path,
+    root: *mut pg::PlannerInfo,
+    input_cost: f64,
+    tuples: f64,
+    width: c_int,
+    comparison_cost: f64,
+    sort_mem: c_int,
+    limit_tuples: f64,
+) {
+    #[cfg(feature = "pg17")]
+    {
+        unsafe extern "C-unwind" {
+            fn cost_sort(
+                path: *mut pg::Path,
+                root: *mut pg::PlannerInfo,
+                pathkeys: *mut pg::List,
+                input_cost: f64,
+                tuples: f64,
+                width: c_int,
+                comparison_cost: f64,
+                sort_mem: c_int,
+                limit_tuples: f64,
+            );
+        }
+        unsafe {
+            cost_sort(path, root, null_mut(), input_cost, tuples, width, comparison_cost, sort_mem, limit_tuples);
+            let dis = sort_disabled_cost();
+            (*path).startup_cost -= dis;
+            (*path).total_cost -= dis;
+        }
+    }
+    #[cfg(not(feature = "pg17"))]
+    {
+        unsafe extern "C-unwind" {
+            fn cost_sort(
+                path: *mut pg::Path,
+                root: *mut pg::PlannerInfo,
+                pathkeys: *mut pg::List,
+                disabled_nodes: c_int,
+                input_cost: f64,
+                tuples: f64,
+                width: c_int,
+                comparison_cost: f64,
+                sort_mem: c_int,
+                limit_tuples: f64,
+            );
+        }
+        unsafe {
+            cost_sort(path, root, null_mut(), 0, input_cost, tuples, width, comparison_cost, sort_mem, limit_tuples);
+        }
+    }
+}
+
+/// Returns `sift_sort_disabled_cost()` (0.0 on PG 18+, `enable_sort ? 0.0 : disable_cost` on PG 17).
+///
+/// # Safety
+/// Must be called from a PostgreSQL backend.
+#[inline]
+pub unsafe fn sort_disabled_cost() -> f64 {
+    #[cfg(feature = "pg17")]
+    {
+        unsafe { if pg::enable_sort { 0.0 } else { pg::disable_cost } }
+    }
+    #[cfg(not(feature = "pg17"))]
+    {
+        0.0
+    }
+}
+
+/// Calls `create_unique_path` on PG 17/18, returns `path` unchanged on PG 19.
+///
+/// # Safety
+/// Must be called from a PostgreSQL backend with valid planner pointers.
+pub unsafe fn create_unique_path_call(
+    root: *mut pg::PlannerInfo,
+    rel: *mut pg::RelOptInfo,
+    path: *mut pg::Path,
+    sjinfo: *mut pg::SpecialJoinInfo,
+) -> *mut pg::Path {
+    #[cfg(feature = "pg19")]
+    {
+        let _ = (root, rel, sjinfo);
+        path
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        pg::create_unique_path(root, rel, path, sjinfo).cast()
+    }
+}
+
+/// Calls `create_material_path` across PG 17/18 (2 args) and PG 19 (3 args).
+///
+/// # Safety
+/// Must be called from a PostgreSQL backend with valid planner pointers.
+pub unsafe fn create_material_path_call(rel: *mut pg::RelOptInfo, subpath: *mut pg::Path) -> *mut pg::MaterialPath {
+    #[cfg(feature = "pg19")]
+    {
+        unsafe extern "C-unwind" {
+            fn create_material_path(
+                rel: *mut pg::RelOptInfo,
+                subpath: *mut pg::Path,
+                materialize_all: bool,
+            ) -> *mut pg::MaterialPath;
+        }
+        unsafe { create_material_path(rel, subpath, true) }
+    }
+    #[cfg(not(feature = "pg19"))]
+    {
+        unsafe extern "C-unwind" {
+            fn create_material_path(rel: *mut pg::RelOptInfo, subpath: *mut pg::Path) -> *mut pg::MaterialPath;
+        }
+        unsafe { create_material_path(rel, subpath) }
+    }
+}
+
+/// Calls `initial_cost_nestloop` for a materialized inner path across PG 17/18/19.
+///
+/// # Safety
+/// Must be called from a PostgreSQL backend with valid planner pointers.
+pub unsafe fn initial_cost_materialized_nestloop_call(
+    root: *mut pg::PlannerInfo,
+    ws: *mut pg::JoinCostWorkspace,
+    jointype: pg::JoinType,
+    outer: *mut pg::Path,
+    inner: *mut pg::Path,
+    extra: *mut pg::JoinPathExtraData,
+) {
+    unsafe extern "C-unwind" {
+        fn initial_cost_nestloop(
+            root: *mut pg::PlannerInfo,
+            workspace: *mut pg::JoinCostWorkspace,
+            jointype: pg::JoinType,
+            outer_path: *mut pg::Path,
+            inner_path: *mut pg::Path,
+            extra: *mut pg::JoinPathExtraData,
+        );
+    }
+    unsafe { initial_cost_nestloop(root, ws, jointype, outer, inner, extra) }
+}
+
+/// Returns whether materialized nestloop is allowed across PG 17/18/19.
+///
+/// # Safety
+/// `extra` must be a valid `JoinPathExtraData` pointer.
+#[inline]
+pub unsafe fn nestloop_materialize_allowed(extra: *const pg::JoinPathExtraData) -> bool {
+    #[cfg(feature = "pg19")]
+    {
+        const MASK: u32 = (1 << 5) | (1 << 6);
+        unsafe { ((*extra).pgs_mask & MASK) == MASK }
+    }
+    #[cfg(not(feature = "pg19"))]
+    {
+        let _ = extra;
+        unsafe { pg::enable_material }
+    }
+}
+
+/// Returns the sort operator OID for `pk` and `ty` across PG 17/18 (`pk_strategy`) and PG 19 (`pk_cmptype`).
+///
+/// # Safety
+/// `pk` must be a valid `PathKey` pointer.
+pub unsafe fn pathkey_sortop_call(pk: *const pg::PathKey, typ: pg::Oid) -> pg::Oid {
+    #[cfg(not(feature = "pg17"))]
+    {
+        unsafe extern "C-unwind" {
+            fn get_opfamily_member_for_cmptype(
+                opfamily: pg::Oid,
+                lefttype: pg::Oid,
+                righttype: pg::Oid,
+                cmptype: pg::CompareType,
+            ) -> pg::Oid;
+        }
+        unsafe { get_opfamily_member_for_cmptype((*pk).pk_opfamily, typ, typ, (*pk).pk_cmptype) }
+    }
+    #[cfg(feature = "pg17")]
+    {
+        unsafe extern "C-unwind" {
+            fn get_opfamily_member(opfamily: pg::Oid, lefttype: pg::Oid, righttype: pg::Oid, strategy: i16) -> pg::Oid;
+        }
+        unsafe { get_opfamily_member((*pk).pk_opfamily, typ, typ, (*pk).pk_strategy as i16) }
+    }
+}
+
+/// Adjusts `disabled_nodes` on `dst` by `add - sub` (PG 18+, no-op on PG 17).
+///
+/// # Safety
+/// Pointers must be valid `Path` pointers.
+#[inline]
+pub unsafe fn path_adjust_disabled(dst: *mut pg::Path, add: *const pg::Path, sub: *const pg::Path) {
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        (*dst).disabled_nodes += (*add).disabled_nodes - (*sub).disabled_nodes;
+    }
+    #[cfg(feature = "pg17")]
+    let _ = (dst, add, sub);
+}
+
+/// Returns `phv->phnullingrels` with `root->group_rtindex` removed on PG 18+ (or unchanged on PG 17).
+///
+/// # Safety
+/// `root` and `phv` must be valid pointers.
+#[inline]
+pub unsafe fn phv_outer_nulling(root: *mut pg::PlannerInfo, phv: *const pg::PlaceHolderVar) -> *mut pg::Bitmapset {
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        pg::bms_del_member(pg::bms_copy((*phv).phnullingrels), (*root).group_rtindex as c_int)
+    }
+    #[cfg(feature = "pg17")]
+    {
+        let _ = root;
+        unsafe { (*phv).phnullingrels }
+    }
+}
+
+/// Returns `disabled_nodes` count on PG 18+ (or disable_cost count on PG 17).
+///
+/// # Safety
+/// `p` must be null or a valid `Path` pointer.
+#[inline]
+pub unsafe fn path_disabled_nodes(p: *const pg::Path) -> i32 {
+    if p.is_null() {
+        return 0;
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        (*p).disabled_nodes
+    }
+    #[cfg(feature = "pg17")]
+    {
+        unsafe {
+            if (*p).total_cost >= pg::disable_cost { ((*p).total_cost / pg::disable_cost).floor() as i32 } else { 0 }
+        }
+    }
+}
+
+/// Sets `disabled_nodes` on PG 18+ (no-op on PG 17).
+///
+/// # Safety
+/// `p` must be null or a valid `Path` pointer.
+#[inline]
+pub unsafe fn path_set_disabled_nodes(p: *mut pg::Path, n: i32) {
+    if p.is_null() {
+        return;
+    }
+    #[cfg(not(feature = "pg17"))]
+    unsafe {
+        (*p).disabled_nodes = n;
+    }
+    #[cfg(feature = "pg17")]
+    let _ = n;
+}
+
+/// Returns the inner subpath if `path` is a sorted unique path (`UniquePath` on PG 17/18, `UpperUniquePath` on PG 19).
+///
+/// # Safety
+/// `path` must be null or a valid `Path` pointer.
+#[inline]
+pub unsafe fn unique_subpath(path: *const pg::Path) -> *mut pg::Path {
+    if path.is_null() {
+        return null_mut();
+    }
+    #[cfg(feature = "pg19")]
+    unsafe {
+        if (*path).type_ == pg::NodeTag::T_UpperUniquePath {
+            (*path.cast::<pg::UpperUniquePath>()).subpath
+        } else {
+            null_mut()
+        }
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        if (*path).type_ == pg::NodeTag::T_UniquePath { (*path.cast::<pg::UniquePath>()).subpath } else { null_mut() }
+    }
+}

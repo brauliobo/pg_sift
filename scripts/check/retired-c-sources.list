@@ -3426,3 +3426,4 @@ postgres/test/core.c
 postgres/exec/agg/topn.c
 postgres/am/table/leaf.c
 postgres/am/table/dml.c
+postgres/plan/path/cte.c

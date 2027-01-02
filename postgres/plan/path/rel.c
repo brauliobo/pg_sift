@@ -24,7 +24,7 @@
 #include "col/ffi.h"
 #include "core/ffi.h"
 #include "core/runtime.h"
-#include "postgres/pg_plan.h"
+#include "postgres/pg_plan_calls.h"
 #include "postgres/pg_exec_group.h"
 #include "executor/spi.h"
 #include "table/f1/ffi.h"
@@ -821,4 +821,4 @@ ap_e_s1_gen(ApStarBuild *a)
 		}
 	}
 }
-AP_PG_CALL(sift_ap_star_build, (ApStarBuild *a, SiftErrBuf *err), ap_e_s1_gen(a))
+SiftStatus sift_ap_star_build(ApStarBuild *a, SiftErrBuf *err) { SIFT_LEAF_TRY(ap_e_s1_gen(a)); }
