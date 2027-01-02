@@ -88,33 +88,35 @@ pub(crate) fn leaf_at(a: &SiftScopeCubeAccC, m: u32) -> SiftScopeLeafAggC {
     }
 }
 
-#[inline]
-pub(crate) fn ext_sub2_rec(
-    s: &SiftScopeShapeC,
-    m: u32,
-    has_s: bool,
-    d_nn: u64,
-    dex: &mut crate::f2::cube::abi::SiftScopeGroupExtC,
-    sex: &crate::f2::cube::abi::SiftScopeGroupExtC,
-) -> bool {
-    ext_sub2_raw(
-        mm_test(s.float_meas, m),
-        has_s,
-        d_nn,
-        &mut dex.min,
-        &mut dex.max,
-        &mut dex.min_cnt,
-        &mut dex.max_cnt,
-        &mut dex.min2_pack,
-        &mut dex.max2_pack,
-        sex.min,
-        sex.max,
-        sex.min_cnt,
-        sex.max_cnt,
-        sex.min2_pack,
-        sex.max2_pack,
-    )
+macro_rules! impl_ext_sub2 {
+    ($vis:vis fn $name:ident($ty:ty)) => {
+        #[inline]
+        $vis fn $name(s: &SiftScopeShapeC, m: u32, has_s: bool, d_nn: u64, dex: &mut $ty, sex: &$ty) -> bool {
+            let (smin, smax, smin_c, smax_c, smin2_p, smax2_p) =
+                (sex.min, sex.max, sex.min_cnt, sex.max_cnt, sex.min2_pack, sex.max2_pack);
+            ext_sub2_raw(
+                mm_test(s.float_meas, m),
+                has_s,
+                d_nn,
+                &mut dex.min,
+                &mut dex.max,
+                &mut dex.min_cnt,
+                &mut dex.max_cnt,
+                &mut dex.min2_pack,
+                &mut dex.max2_pack,
+                smin,
+                smax,
+                smin_c,
+                smax_c,
+                smin2_p,
+                smax2_p,
+            )
+        }
+    };
 }
+
+impl_ext_sub2!(pub(crate) fn ext_sub2_rec(crate::f2::cube::abi::SiftScopeGroupExtC));
+impl_ext_sub2!(pub(crate) fn ext_sub2_leaf(SiftScopeLeafAggC));
 
 #[inline]
 fn ext_merge2_leaf(
@@ -143,36 +145,4 @@ fn ext_merge2_leaf(
         smin2_p,
         smax2_p,
     );
-}
-
-#[inline]
-pub(crate) fn ext_sub2_leaf(
-    s: &SiftScopeShapeC,
-    m: u32,
-    has_s: bool,
-    d_nn: u64,
-    dex: &mut SiftScopeLeafAggC,
-    sex: &SiftScopeLeafAggC,
-) -> bool {
-    let (smin, smax, smin_c, smax_c, smin2_p, smax2_p) =
-        (sex.min, sex.max, sex.min_cnt, sex.max_cnt, sex.min2_pack, sex.max2_pack);
-    let (dmin_c, dmax_c, dmin2_p, dmax2_p) =
-        (&mut dex.min_cnt, &mut dex.max_cnt, &mut dex.min2_pack, &mut dex.max2_pack);
-    ext_sub2_raw(
-        mm_test(s.float_meas, m),
-        has_s,
-        d_nn,
-        &mut dex.min,
-        &mut dex.max,
-        dmin_c,
-        dmax_c,
-        dmin2_p,
-        dmax2_p,
-        smin,
-        smax,
-        smin_c,
-        smax_c,
-        smin2_p,
-        smax2_p,
-    )
 }

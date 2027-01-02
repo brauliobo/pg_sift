@@ -1,5 +1,5 @@
 pub use crate::f2::consts::SIFT_EXT_TOP2_CNT_SAT;
-use crate::f2::cube::abi::{SIFT_SLA_SKIP, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC};
+use crate::f2::cube::abi::{SIFT_SLA_SKIP, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeLeafAggC};
 pub use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::f2::cube::extrema::{
     dim_rec, leaf_at, meas_cmp_shape, mm_andnot, mm_any, mm_or, mm_set, mm_test, rec_ext_mut, rec_m_mut,
@@ -283,25 +283,41 @@ pub fn get_time_counts(c: &mut WireCursor<'_>, a: &mut SiftScopeCubeAccC) {
         c.bad = true;
     }
 }
-pub fn put_leaf_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
+fn collect_leaf_ext_masks(
+    a: &SiftScopeCubeAccC,
+    min_nn: u64,
+    skip_float: bool,
+    mut want: impl FnMut(&SiftScopeLeafAggC) -> (bool, bool),
+) -> (SiftMeasMaskC, SiftMeasMaskC) {
     let (mut min_mask, mut max_mask) = (SiftMeasMaskC::default(), SiftMeasMaskC::default());
     for m in 0..u32::from(a.shape.nmeas) {
         let l = leaf_at(a, m);
-        if a.row_count <= l.nnull || (l.zflags & SIFT_SLA_SKIP) != 0 || meas_cmp_shape(&a.shape, m, l.min, l.max) == 0 {
+        if a.row_count < l.nnull.saturating_add(min_nn)
+            || (l.zflags & SIFT_SLA_SKIP) != 0
+            || (skip_float && mm_test(a.shape.float_meas, m))
+            || meas_cmp_shape(&a.shape, m, l.min, l.max) == 0
+        {
             continue;
         }
-        if l.min_cnt >= 2 {
+        let (wmin, wmax) = want(&l);
+        if wmin {
             mm_set(&mut min_mask, m);
         }
-        if l.max_cnt >= 2 {
+        if wmax {
             mm_set(&mut max_mask, m);
         }
     }
-    put_mm(out, min_mask, u32::from(a.shape.nmeas));
-    put_mm(out, max_mask, u32::from(a.shape.nmeas));
+    (min_mask, max_mask)
+}
+
+pub fn put_leaf_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
+    let nmeas = u32::from(a.shape.nmeas);
+    let (min_mask, max_mask) = collect_leaf_ext_masks(a, 1, false, |l| (l.min_cnt >= 2, l.max_cnt >= 2));
+    put_mm(out, min_mask, nmeas);
+    put_mm(out, max_mask, nmeas);
     for side in 0..2 {
         let mask = if side == 0 { min_mask } else { max_mask };
-        for m in 0..u32::from(a.shape.nmeas) {
+        for m in 0..nmeas {
             if mm_test(mask, m) {
                 let l = leaf_at(a, m);
                 let cnt = if side == 0 { l.min_cnt } else { l.max_cnt };
@@ -401,24 +417,13 @@ fn get_top2_pack(c: &mut WireCursor<'_>, max_cnt2: u64, pack: &mut u32) {
     *pack = ext_pack_make(d as u32, (v + 1) as u8);
 }
 pub fn put_leaf_ext_top2(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, top2_min: u32) {
-    let (nmeas, mut min2_mask) = (u32::from(a.shape.nmeas), SiftMeasMaskC::default());
-    let mut max2_mask = SiftMeasMaskC::default();
-    for m in 0..nmeas {
-        let l = leaf_at(a, m);
-        if a.row_count < l.nnull.saturating_add(u64::from(top2_min))
-            || (l.zflags & SIFT_SLA_SKIP) != 0
-            || mm_test(a.shape.float_meas, m)
-            || meas_cmp_shape(&a.shape, m, l.min, l.max) == 0
-        {
-            continue;
-        }
-        if ext_want_top2_bound(u64::from(l.min_cnt), u64::from(ext_pack_cnt(l.min2_pack))) {
-            mm_set(&mut min2_mask, m);
-        }
-        if ext_want_top2_bound(u64::from(l.max_cnt), u64::from(ext_pack_cnt(l.max2_pack))) {
-            mm_set(&mut max2_mask, m);
-        }
-    }
+    let nmeas = u32::from(a.shape.nmeas);
+    let (min2_mask, max2_mask) = collect_leaf_ext_masks(a, u64::from(top2_min), true, |l| {
+        (
+            ext_want_top2_bound(u64::from(l.min_cnt), u64::from(ext_pack_cnt(l.min2_pack))),
+            ext_want_top2_bound(u64::from(l.max_cnt), u64::from(ext_pack_cnt(l.max2_pack))),
+        )
+    });
     put_mm(out, min2_mask, nmeas);
     put_mm(out, max2_mask, nmeas);
     for m in 0..nmeas {

@@ -292,6 +292,19 @@ pub fn sift_tbl_cd_test_classify_entry(
         result
     }
 }
+macro_rules! fo_reset_trail {
+    ($f:expr) => {
+        if let Some(idx) = &mut $f.idx {
+            idx.reset();
+        }
+        trail_free(&mut $f.trail);
+    };
+}
+
+fn fo_plan_is_empty(plan: &CSiftColDeltaCompactPlan) -> bool {
+    plan.nfolded == 0 && plan.ndropped == 0 && plan.nwant == 0
+}
+
 pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
     fold: *mut FoldState,
     pid: u64,
@@ -301,10 +314,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
 ) {
     unsafe {
         let f = &mut *fold;
-        if let Some(idx) = &mut f.idx {
-            idx.reset();
-        }
-        trail_free(&mut f.trail);
+        fo_reset_trail!(f);
         sift_pg_base::pg::frame::pg_result(f.rel, || {
             let entry = crate::cd::io::sift_rs_col_delta_fresh_entry(sift_pg_base::pg::held(f.rel), pid, &*klo.cast())?;
             f.pre_entry.cast::<crate::types::CSiftPartitionEntry>().write(entry);
@@ -323,7 +333,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
         sift_pg_cd_fo_hz_reinit(&mut *f.hz.ctx);
         let mut plan = CSiftColDeltaCompactPlan::default();
         sift_col_delta_compact_stream(&src, &f.gens, &f.pre_live, &f.hz, f.nrecords, false, &mut plan);
-        if plan.nfolded == 0 && plan.ndropped == 0 && plan.nwant == 0 {
+        if fo_plan_is_empty(&plan) {
             drop(plan);
             trail_free(&mut f.pre);
             return;
@@ -359,10 +369,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
     unsafe {
         let f = &mut *fold;
         let next = sift_pg_cd_read_next_fxid();
-        if let Some(idx) = &mut f.idx {
-            idx.reset();
-        }
-        trail_free(&mut f.trail);
+        fo_reset_trail!(f);
         let mut t = crate::cd::fold_orch::Trail::default();
         let pre_ref = if f.out.is_some() { Some(&f.pre) } else { None };
         if !trail_open(&mut t, sift_pg_base::pg::held(f.rel), &*e.cast(), pre_ref) {
@@ -396,7 +403,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
         sift_col_delta_compact_stream(&src, &f.gens, &live, &f.hz, fl, false, &mut plan);
         let mut rw = true;
         let mut pl = true;
-        if f.out.is_none() && plan.nfolded == 0 && plan.ndropped == 0 && plan.nwant == 0 {
+        if f.out.is_none() && fo_plan_is_empty(&plan) {
             drop(plan);
             rw = false;
         } else {

@@ -111,26 +111,35 @@ impl VarsState<'_> {
         crate::plan::cte::cols_api::member_vatt_rs(self.member_plan, expr)
     }
 }
+fn expr_node_jsonb_verdict(n: u64) -> Result<Option<bool>, SiftError> {
+    let tag = pg_fields::tag(planner_node(&node_ptr(n)));
+    if tag == TAG_VAR {
+        let att = ((pg_fields::var_info(planner_node(&node_ptr(n))) >> 16) & 0xffff) as i16;
+        let vt = pg_fields::var_type(planner_node(&node_ptr(n))) as u32;
+        return Ok(Some(vt == JSONBOID || att > MAX_TUPLE_ATTR || att < 0));
+    }
+    if tag == TAG_CONST {
+        return Ok(Some((pg_fields::const_info(planner_node(&node_ptr(n))) as u32) == JSONBOID));
+    }
+    if tag == TAG_PARAM {
+        return Ok(Some(((native_ast::param(n as *const _) >> 32) as u32) == JSONBOID));
+    }
+    if tag == TAG_FUNCEXPR && (pg_fields::result_type(planner_node(&node_ptr(n))) as u32) == JSONBOID {
+        return Ok(Some(true));
+    }
+    if tag == 54 && jsonb::subscriptingref_refcontainertype(n)? != 0 {
+        return Ok(Some(true));
+    }
+    Ok(None)
+}
+
 fn expr_has_jsonb_rec(mut n: u64, depth: u32) -> Result<bool, SiftError> {
     loop {
         if n == 0 {
             return Ok(false);
         }
-        let tag = pg_fields::tag(planner_node(&node_ptr(n)));
-        if tag == TAG_VAR {
-            let att = ((pg_fields::var_info(planner_node(&node_ptr(n))) >> 16) & 0xffff) as i16;
-            let vt = pg_fields::var_type(planner_node(&node_ptr(n))) as u32;
-            return Ok(vt == JSONBOID || att > MAX_TUPLE_ATTR || att < 0);
-        } else if tag == TAG_CONST {
-            return Ok((pg_fields::const_info(planner_node(&node_ptr(n))) as u32) == JSONBOID);
-        } else if tag == TAG_PARAM {
-            return Ok(((native_ast::param(n as *const _) >> 32) as u32) == JSONBOID);
-        } else if tag == TAG_FUNCEXPR {
-            if (pg_fields::result_type(planner_node(&node_ptr(n))) as u32) == JSONBOID {
-                return Ok(true);
-            }
-        } else if tag == 54 && jsonb::subscriptingref_refcontainertype(n)? != 0 {
-            return Ok(true);
+        if let Some(verdict) = expr_node_jsonb_verdict(n)? {
+            return Ok(verdict);
         }
         if depth >= 64 {
             return expr_has_jsonb_iter(n);
@@ -182,30 +191,11 @@ fn expr_has_jsonb_iter(root: u64) -> Result<bool, SiftError> {
     let mut stack = sift_host::StackVec::<u64, 32>::new();
     stack.push(root);
     while let Some(n) = stack.pop() {
-        let tag = pg_fields::tag(planner_node(&node_ptr(n)));
-        if tag == TAG_VAR {
-            let att = ((pg_fields::var_info(planner_node(&node_ptr(n))) >> 16) & 0xffff) as i16;
-            let vt = pg_fields::var_type(planner_node(&node_ptr(n))) as u32;
-            if vt == JSONBOID || att > MAX_TUPLE_ATTR || att < 0 {
+        if let Some(verdict) = expr_node_jsonb_verdict(n)? {
+            if verdict {
                 return Ok(true);
             }
             continue;
-        } else if tag == TAG_CONST {
-            if (pg_fields::const_info(planner_node(&node_ptr(n))) as u32) == JSONBOID {
-                return Ok(true);
-            }
-            continue;
-        } else if tag == TAG_PARAM {
-            if ((native_ast::param(n as *const _) >> 32) as u32) == JSONBOID {
-                return Ok(true);
-            }
-            continue;
-        } else if tag == TAG_FUNCEXPR {
-            if (pg_fields::result_type(planner_node(&node_ptr(n))) as u32) == JSONBOID {
-                return Ok(true);
-            }
-        } else if tag == 54 && jsonb::subscriptingref_refcontainertype(n)? != 0 {
-            return Ok(true);
         }
         if crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(
             node_ptr(n),

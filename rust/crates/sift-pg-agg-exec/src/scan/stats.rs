@@ -160,46 +160,58 @@ pub fn sift_agg_explain_scan_stats(s: &CSiftAggScanStats, ex: &mut CSiftAggExpla
     ex.actual_preagg_cube = s.derived_preagg_cube;
     ex.actual_preagg_cube_set = s.derived_preagg_cube_set;
 }
+macro_rules! fold_scan_stat_fields {
+    ($dst:expr, $src:expr, $add:expr, [$($field:ident),* $(,)?]) => {
+        $( $add(&mut $dst.$field, $src.$field); )*
+    };
+}
+
 pub fn sift_agg_par_fold_stats(st: &mut CSiftAggParWorkerStats, c: &CSiftAggScanStats, s: &CSiftAggScanStats) {
-    st.rows_scanned = st.rows_scanned.wrapping_add(c.rows.wrapping_sub(s.rows));
-    st.grans_scanned = st.grans_scanned.wrapping_add(c.grans.wrapping_sub(s.grans));
-    st.grans_pruned_zone = st.grans_pruned_zone.wrapping_add(c.grans_pruned_zone.wrapping_sub(s.grans_pruned_zone));
-    st.grans_pruned_bloom = st.grans_pruned_bloom.wrapping_add(c.grans_pruned_bloom.wrapping_sub(s.grans_pruned_bloom));
-    st.grans_pruned_skip = st.grans_pruned_skip.wrapping_add(c.grans_pruned_skip.wrapping_sub(s.grans_pruned_skip));
-    st.grans_pruned_search =
-        st.grans_pruned_search.wrapping_add(c.grans_pruned_search.wrapping_sub(s.grans_pruned_search));
-    st.grans_pruned_dict = st.grans_pruned_dict.wrapping_add(c.grans_pruned_dict.wrapping_sub(s.grans_pruned_dict));
-    st.grans_pruned_tid = st.grans_pruned_tid.wrapping_add(c.grans_pruned_tid.wrapping_sub(s.grans_pruned_tid));
-    st.grans_pruned_router =
-        st.grans_pruned_router.wrapping_add(c.grans_pruned_router.wrapping_sub(s.grans_pruned_router));
-    st.l0_slabs_read = st.l0_slabs_read.wrapping_add(c.l0_slabs_read.wrapping_sub(s.l0_slabs_read));
-    st.bytes_compressed = st.bytes_compressed.wrapping_add(c.bytes_compressed.wrapping_sub(s.bytes_compressed));
-    st.bytes_decoded = st.bytes_decoded.wrapping_add(c.bytes_decoded.wrapping_sub(s.bytes_decoded));
+    let add_delta = |dst: &mut u64, cur: u64, start: u64| *dst = dst.wrapping_add(cur.wrapping_sub(start));
+    add_delta(&mut st.rows_scanned, c.rows, s.rows);
+    add_delta(&mut st.grans_scanned, c.grans, s.grans);
+    macro_rules! fold_delta {
+        ($($field:ident),* $(,)?) => {
+            $( add_delta(&mut st.$field, c.$field, s.$field); )*
+        };
+    }
+    fold_delta!(
+        grans_pruned_zone,
+        grans_pruned_bloom,
+        grans_pruned_skip,
+        grans_pruned_search,
+        grans_pruned_dict,
+        grans_pruned_tid,
+        grans_pruned_router,
+        l0_slabs_read,
+        bytes_compressed,
+        bytes_decoded,
+        grans_preagg,
+        grans_preagg_delta,
+        grans_preagg_super,
+        grans_preagg_net,
+        grans_except_read,
+        point_rows,
+        heap_reread_rows,
+        heap_vet_rows,
+        log_vet_rows,
+        heap_rows_dead,
+        heap_vet_blocks,
+        aio_batches,
+        aio_blocks,
+        dirty_rows,
+    );
     for i in 0..SIFT_CACHE_CLS_COUNT {
-        st.cache_hits[i] = st.cache_hits[i].wrapping_add(c.cache.hits[i].wrapping_sub(s.cache.hits[i]));
-        st.cache_misses[i] = st.cache_misses[i].wrapping_add(c.cache.misses[i].wrapping_sub(s.cache.misses[i]));
+        add_delta(&mut st.cache_hits[i], c.cache.hits[i], s.cache.hits[i]);
+        add_delta(&mut st.cache_misses[i], c.cache.misses[i], s.cache.misses[i]);
     }
-    st.coverage_direct = st.coverage_direct.wrapping_add(c.coverage.direct.wrapping_sub(s.coverage.direct));
-    st.coverage_parts = st.coverage_parts.wrapping_add(c.coverage.parts.wrapping_sub(s.coverage.parts));
-    st.coverage_granules = st.coverage_granules.wrapping_add(c.coverage.granules.wrapping_sub(s.coverage.granules));
-    st.coverage_residual = st.coverage_residual.wrapping_add(c.coverage.residual.wrapping_sub(s.coverage.residual));
-    st.grans_preagg = st.grans_preagg.wrapping_add(c.grans_preagg.wrapping_sub(s.grans_preagg));
-    st.grans_preagg_delta = st.grans_preagg_delta.wrapping_add(c.grans_preagg_delta.wrapping_sub(s.grans_preagg_delta));
-    st.grans_preagg_super = st.grans_preagg_super.wrapping_add(c.grans_preagg_super.wrapping_sub(s.grans_preagg_super));
-    st.grans_preagg_net = st.grans_preagg_net.wrapping_add(c.grans_preagg_net.wrapping_sub(s.grans_preagg_net));
-    st.grans_except_read = st.grans_except_read.wrapping_add(c.grans_except_read.wrapping_sub(s.grans_except_read));
-    st.point_rows = st.point_rows.wrapping_add(c.point_rows.wrapping_sub(s.point_rows));
-    st.heap_reread_rows = st.heap_reread_rows.wrapping_add(c.heap_reread_rows.wrapping_sub(s.heap_reread_rows));
-    st.heap_vet_rows = st.heap_vet_rows.wrapping_add(c.heap_vet_rows.wrapping_sub(s.heap_vet_rows));
-    st.log_vet_rows = st.log_vet_rows.wrapping_add(c.log_vet_rows.wrapping_sub(s.log_vet_rows));
-    st.heap_rows_dead = st.heap_rows_dead.wrapping_add(c.heap_rows_dead.wrapping_sub(s.heap_rows_dead));
-    st.heap_vet_blocks = st.heap_vet_blocks.wrapping_add(c.heap_vet_blocks.wrapping_sub(s.heap_vet_blocks));
+    add_delta(&mut st.coverage_direct, c.coverage.direct, s.coverage.direct);
+    add_delta(&mut st.coverage_parts, c.coverage.parts, s.coverage.parts);
+    add_delta(&mut st.coverage_granules, c.coverage.granules, s.coverage.granules);
+    add_delta(&mut st.coverage_residual, c.coverage.residual, s.coverage.residual);
     for w in 0..SIFT_VET_NWHY {
-        st.heap_vet_why[w] = st.heap_vet_why[w].wrapping_add(c.heap_vet_why[w].wrapping_sub(s.heap_vet_why[w]));
+        add_delta(&mut st.heap_vet_why[w], c.heap_vet_why[w], s.heap_vet_why[w]);
     }
-    st.aio_batches = st.aio_batches.wrapping_add(c.aio_batches.wrapping_sub(s.aio_batches));
-    st.aio_blocks = st.aio_blocks.wrapping_add(c.aio_blocks.wrapping_sub(s.aio_blocks));
-    st.dirty_rows = st.dirty_rows.wrapping_add(c.dirty_rows.wrapping_sub(s.dirty_rows));
 }
 pub fn sift_rs_par_worker_to_summary(
     strategy: &'static core::ffi::CStr,
@@ -258,17 +270,36 @@ pub fn sift_rs_par_summary_to_explain(ps: &CSiftAggParSummary, ex: &mut CSiftAgg
     ex.par_strategy = ps.strategy;
     ex.par_ran = ps.ran;
     ex.par_escalated = ps.escalated;
-    ex.grans_scanned += ps.grans_scanned;
-    ex.grans_pruned_zone += ps.grans_pruned_zone;
-    ex.grans_pruned_bloom += ps.grans_pruned_bloom;
-    ex.grans_pruned_skip += ps.grans_pruned_skip;
-    ex.grans_pruned_search += ps.grans_pruned_search;
-    ex.grans_pruned_dict += ps.grans_pruned_dict;
-    ex.grans_pruned_tid += ps.grans_pruned_tid;
-    ex.grans_pruned_router += ps.grans_pruned_router;
-    ex.l0_slabs_read += ps.l0_slabs_read;
-    ex.bytes_compressed += ps.bytes_compressed;
-    ex.bytes_decoded += ps.bytes_decoded;
+    fold_scan_stat_fields!(
+        ex,
+        ps,
+        |d: &mut u64, v: u64| *d += v,
+        [
+            grans_scanned,
+            grans_pruned_zone,
+            grans_pruned_bloom,
+            grans_pruned_skip,
+            grans_pruned_search,
+            grans_pruned_dict,
+            grans_pruned_tid,
+            grans_pruned_router,
+            l0_slabs_read,
+            bytes_compressed,
+            bytes_decoded,
+            grans_preagg,
+            grans_preagg_delta,
+            grans_preagg_super,
+            grans_preagg_net,
+            grans_except_read,
+            point_rows,
+            heap_vet_rows,
+            log_vet_rows,
+            heap_rows_dead,
+            heap_vet_blocks,
+            aio_batches,
+            aio_blocks,
+        ]
+    );
     for i in 0..SIFT_CACHE_CLS_COUNT {
         ex.cache.hits[i] += ps.cache.hits[i];
         ex.cache.misses[i] += ps.cache.misses[i];
@@ -277,21 +308,9 @@ pub fn sift_rs_par_summary_to_explain(ps: &CSiftAggParSummary, ex: &mut CSiftAgg
     ex.coverage.parts += ps.coverage_parts;
     ex.coverage.granules += ps.coverage_granules;
     ex.coverage.residual += ps.coverage_residual;
-    ex.grans_preagg += ps.grans_preagg;
-    ex.grans_preagg_delta += ps.grans_preagg_delta;
-    ex.grans_preagg_super += ps.grans_preagg_super;
-    ex.grans_preagg_net += ps.grans_preagg_net;
-    ex.grans_except_read += ps.grans_except_read;
-    ex.point_rows += ps.point_rows;
-    ex.heap_vet_rows += ps.heap_vet_rows;
-    ex.log_vet_rows += ps.log_vet_rows;
-    ex.heap_rows_dead += ps.heap_rows_dead;
-    ex.heap_vet_blocks += ps.heap_vet_blocks;
     for w in 0..SIFT_VET_NWHY {
         ex.heap_vet_why[w] += ps.heap_vet_why[w];
     }
-    ex.aio_batches += ps.aio_batches;
-    ex.aio_blocks += ps.aio_blocks;
     ex.par_morsels_stolen = ps.morsels_stolen;
     ex.par_radix_parts = ps.radix_parts;
     ex.par_partial_recs = ps.partial_recs;
