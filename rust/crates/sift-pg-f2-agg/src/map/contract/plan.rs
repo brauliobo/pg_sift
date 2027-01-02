@@ -48,7 +48,7 @@ pub(crate) unsafe fn sift_pg_map_elem_filter_only(
 }
 #[inline]
 pub(crate) fn sift_pg_map_dist_notnull_elem(spec: &CSiftAggSpec, fclause: c_int) -> c_int {
-    unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_dist_notnull_elem(spec, fclause) }
+    sift_pg_agg_plan::plan::unnest::cells::sift_agg_dist_notnull_elem(spec, fclause)
 }
 #[inline]
 pub(crate) fn map_physical_cost(

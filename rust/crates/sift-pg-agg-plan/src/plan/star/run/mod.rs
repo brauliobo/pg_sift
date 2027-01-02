@@ -391,7 +391,7 @@ fn star_load_radix(r: &mut CSiftAggStarRun, d: usize, budget: u64, pass: u32) ->
 }
 fn finish_cached_dim_hit(r: &mut CSiftAggStarRun, d: usize, is_shared: bool) -> Result<(), SiftError> {
     if let Some(reader) = ptr::NonNull::new(r.keyed_read) {
-        unsafe { crate::plan::dim::keyed_open::dimcache_keyed_close(reader.cast()) }?;
+        crate::plan::dim::keyed_open::dimcache_keyed_close(reader.cast())?;
         r.keyed_read = ptr::null_mut();
     }
     if is_shared {
@@ -415,7 +415,7 @@ pub fn star_set_pair_empty(r: &mut CSiftAggStarRun, pushes: &[bool; SIFT_STAR_MA
         found: (r.found.as_ptr() as *const *const sift_abi::PgNode).cast(),
         budget: r.budget,
     };
-    r.pair_empty = unsafe { sift_star_intersect_empty(&isin) };
+    r.pair_empty = sift_star_intersect_empty(&isin);
     Ok(())
 }
 pub fn star_shape_preserves_dim(m: u32) -> bool {

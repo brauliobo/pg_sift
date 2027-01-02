@@ -422,7 +422,7 @@ pub(crate) fn unique_row_bound(rel: Rel<'_>) -> Result<Option<u32>, SiftError> {
         }
         let count = match array.value() {
             // SAFETY: the planner keeps the constant array.
-            Some(value) => unsafe { super::inset::array_count(value as u64)? as u32 },
+            Some(value) => super::inset::array_count(value as u64)? as u32,
             None => 0,
         };
         best = Some(count.min(best.unwrap_or(u32::MAX)));

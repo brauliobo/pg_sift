@@ -8,7 +8,7 @@ pub(crate) fn sift_r3_rs_agg_scan_set_dyn(
     spec: &sift_abi::handles::SiftAggSpec,
     index: &HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         let preds = sift_f2as_pg_agg_dyn_preds(spec, index)?;
         if !preds.is_empty() {
             let state = crate::scan::layout::scan_state(scan);

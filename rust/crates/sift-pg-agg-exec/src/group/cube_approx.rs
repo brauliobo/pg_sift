@@ -132,38 +132,34 @@ pub fn sift_agg_spec_path_avgs(spec: &CSiftAggSpec) -> c_int {
     spec.calls.iter().filter(path_avg).count() as i32
 }
 fn agg_cubeable(spec: &CSiftAggSpec, a: &CSiftAggCall, sketches: bool, paths: bool) -> bool {
-    unsafe {
-        let cls = agg_class(a.arg.typid);
-        if a.kind == SAGG_GROUPING {
-            return true;
+    let cls = agg_class(a.arg.typid);
+    if a.kind == SAGG_GROUPING {
+        return true;
+    }
+    if a.nxcols != 0 || a.arg.src != SAGG_SRC_ATTR || (!paths && a.arg.jleaf > 0) {
+        return false;
+    }
+    if a.arg.derive > 0 {
+        return sift_agg_agg_linear(spec, a).is_some();
+    }
+    match a.kind {
+        SAGG_COUNT_STAR => true,
+        SAGG_COUNT => a.arg.attno > 0,
+        SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX => cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64,
+        SAGG_BOOL_OR | SAGG_BOOL_AND => cls == SAGG_C_BOOL && if a.arg.jleaf == 0 { a.arg.attno > 0 } else { paths },
+        SAGG_COUNT_DISTINCT => {
+            cls == SAGG_C_I32
+                || cls == SAGG_C_I64
+                || cls == SAGG_C_TEXT
+                || a.arg.typid == UUIDOID
+                || a.arg.typid == BYTEAOID
+                || cls == SAGG_C_BOOL
         }
-        if a.nxcols != 0 || a.arg.src != SAGG_SRC_ATTR || (!paths && a.arg.jleaf > 0) {
-            return false;
-        }
-        if a.arg.derive > 0 {
-            return sift_agg_agg_linear(spec, a).is_some();
-        }
-        match a.kind {
-            SAGG_COUNT_STAR => true,
-            SAGG_COUNT => a.arg.attno > 0,
-            SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX => cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64,
-            SAGG_BOOL_OR | SAGG_BOOL_AND => {
-                cls == SAGG_C_BOOL && if a.arg.jleaf == 0 { a.arg.attno > 0 } else { paths }
-            }
-            SAGG_COUNT_DISTINCT => {
-                cls == SAGG_C_I32
-                    || cls == SAGG_C_I64
-                    || cls == SAGG_C_TEXT
-                    || a.arg.typid == UUIDOID
-                    || a.arg.typid == BYTEAOID
-                    || cls == SAGG_C_BOOL
-            }
-            SAGG_GEN_PG => sketches && sift_agg_agg_sketch(spec, a),
-            _ => false,
-        }
+        SAGG_GEN_PG => sketches && sift_agg_agg_sketch(spec, a),
+        _ => false,
     }
 }
-pub unsafe fn agg_preagg_star_ok_inner(spec: Option<&CSiftAggSpec>) -> bool {
+pub fn agg_preagg_star_ok_inner(spec: Option<&CSiftAggSpec>) -> bool {
     unsafe {
         let Some(spec) = spec else {
             return false;
@@ -255,7 +251,7 @@ pub fn sift_agg_key_cubeable(spec: &CSiftAggSpec, i: c_int) -> bool {
 fn spec_cube_aggs(spec: &CSiftAggSpec, sketches: bool, paths: bool, sets: bool, allow_text_covered: bool) -> bool {
     let sp = spec;
     if ((sp.sets.count() != 0 || !sp.funcs.is_empty()) && !sets)
-        || (!sp.ext.is_null() && (!sets || !unsafe { agg_preagg_star_ok_inner(Some(spec)) }))
+        || (!sp.ext.is_null() && (!sets || !agg_preagg_star_ok_inner(Some(spec))))
         || (!sp.text_queries.is_null() && (!allow_text_covered || spec_reads_score(sp)))
         || !sp.jsonqual.is_null()
         || sp.lock_k != 0
@@ -279,7 +275,7 @@ pub fn sift_agg_spec_cube_aggs(spec: &CSiftAggSpec, sketches: bool) -> bool {
     let sp = spec;
     sp.calls.count() != 0 && spec_cube_aggs(spec, sketches, false, false, false)
 }
-pub unsafe fn agg_spec_cubeable_inner(spec: Option<&CSiftAggSpec>, sketches: bool, paths: bool, sets: bool) -> bool {
+pub fn agg_spec_cubeable_inner(spec: Option<&CSiftAggSpec>, sketches: bool, paths: bool, sets: bool) -> bool {
     let Some(spec) = spec else {
         return false;
     };

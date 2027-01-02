@@ -24,7 +24,7 @@ fn cmp_proj_const(kind: u32, a: &CSiftProjConst, b: &CSiftProjConst) -> Ordering
     }
     a.i.cmp(&b.i)
 }
-pub unsafe fn sift_agg_in_seek_values<'a>(
+pub fn sift_agg_in_seek_values<'a>(
     pred: &CSiftProjPred,
     out: &'a mut [MaybeUninit<CSiftProjConst>],
 ) -> &'a [CSiftProjConst] {

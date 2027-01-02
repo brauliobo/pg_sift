@@ -64,7 +64,7 @@ pub(crate) fn read_zone_at(
         flags: sift_abi::bytes::u32_at(&raw, 20),
     }))
 }
-pub(crate) unsafe fn residual_has_zones_sec(or: &GranuleOffer<'_>) -> bool {
+pub(crate) fn residual_has_zones_sec(or: &GranuleOffer<'_>) -> bool {
     unsafe { sift_pg_col::host::types::OpenPart::borrow(or.record().part).ok().map(PartViewRef::from) }
         .and_then(zone_section)
         .is_some()
@@ -90,7 +90,7 @@ pub(crate) fn map_counts(spec: &CSiftAggSpec, rows: u64, acc: &mut [Acc]) {
     }
 }
 #[inline]
-pub(crate) unsafe fn star_gather_col(
+pub(crate) fn star_gather_col(
     dim: &CSiftStarDim,
     slot: i32,
     rows: &[u32],

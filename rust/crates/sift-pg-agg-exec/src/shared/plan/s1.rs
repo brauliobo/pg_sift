@@ -3,7 +3,7 @@ use core::ffi::c_void;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
-pub unsafe fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
+pub fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut out = default;
     unsafe {
         pg_global::call(|eb| {
@@ -80,10 +80,8 @@ impl S1Io {
     }
 }
 pub fn s1_enter(entry: impl FnOnce(&mut S1Io) -> Result<(), SiftError>, mut io: S1Io) -> [u64; 4] {
-    unsafe {
-        s1_pg_call([0u64; 4], || {
-            entry(&mut io)?;
-            Ok(io.out)
-        })
-    }
+    s1_pg_call([0u64; 4], || {
+        entry(&mut io)?;
+        Ok(io.out)
+    })
 }

@@ -319,7 +319,7 @@ impl<'pg> OwnedBlockSort<'pg> {
     }
 
     pub(super) fn get_mut(&mut self) -> Result<&mut BlockSort, SiftError> {
-        unsafe { bsort_mut(Some(self.0)) }
+        bsort_mut(Some(self.0))
     }
 
     pub(super) fn end(self) {
@@ -364,7 +364,7 @@ impl<'pg> OwnedBlockSort<'pg> {
 }
 /// # Safety
 /// The caller has exclusive access to a live block sort for the borrow.
-pub unsafe fn bsort_mut(s: NodeOpt<'_>) -> Result<&mut BlockSort, SiftError> {
+pub fn bsort_mut(s: NodeOpt<'_>) -> Result<&mut BlockSort, SiftError> {
     unsafe { PgOwned::<BlockSort>::from_opaque(s.as_ptr().cast()) }?
         .into_mut()
         .ok_or_else(|| SiftError::invariant("block sort already ended"))
@@ -437,7 +437,7 @@ pub unsafe extern "C" fn sift_bsort_bytes_cmp(
 
 /// # Safety
 /// The comparator and its argument must stay valid until the sort ends.
-pub unsafe fn bsort_begin_raw_impl<'pg>(
+pub fn bsort_begin_raw_impl<'pg>(
     parent: McxtRef<'pg>,
     budget: u64,
     bound: i64,

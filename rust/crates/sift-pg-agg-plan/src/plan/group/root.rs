@@ -62,7 +62,7 @@ pub struct SiftRsStatsMissGetArgs {
     pub advice_buf: *mut c_char,
     pub advice_cap: usize,
 }
-pub unsafe fn sift_rs_stats_miss_get(
+pub fn sift_rs_stats_miss_get(
     SiftRsStatsMissGetArgs {
         idx,
         rel_out,

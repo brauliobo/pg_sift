@@ -106,7 +106,7 @@ fn map_cell_weight(mr: &CMapPreagg<'_>, o: &GranuleOffer<'_>, cell: StoredCell<'
         if weight != 0 && CellFilter::mapped(mr, mr.run.preds()).passes(o, cell)? { Ok(weight) } else { Ok(0) }
     }
 }
-pub(crate) unsafe fn batch_reset_impl(mr: &mut CMapPreagg<'_>) {
+pub(crate) fn batch_reset_impl(mr: &mut CMapPreagg<'_>) {
     unsafe {
         let u = mr.run;
         let nel = u.nel().max(0) as usize;
@@ -189,7 +189,7 @@ fn batch_push_impl(mr: &mut CMapPreagg<'_>, mut n: u32) -> Result<u32, sift_host
     if (n as usize) < VEC_LEN {
         return Ok(n);
     }
-    unsafe {
+    {
         emit_cells_impl(mr, 0, n)?;
         batch_reset_impl(mr);
     }
@@ -225,7 +225,7 @@ fn push_bins_impl(mr: &mut CMapPreagg<'_>, cell: StoredCell<'_>, mut n: u32) -> 
         if cnt == 0 {
             continue;
         }
-        unsafe {
+        {
             crate::map_helpers::map_cell_dims_rs(mr, cell, n)?;
             crate::map_helpers::map_bin_value_range(mr, cell.cube(), b as i32, n as usize..n as usize + 1)?;
         }
@@ -243,7 +243,7 @@ fn fold_cell_count_only(
     if cnt == 0 {
         return Ok(n);
     }
-    unsafe { crate::map_helpers::map_cell_dims_rs(mr, cell, n)? };
+    crate::map_helpers::map_cell_dims_rs(mr, cell, n)?;
     acc_cell_row(mr, cell, n, cnt, cnt, false)
 }
 fn fold_cell_enum_group(

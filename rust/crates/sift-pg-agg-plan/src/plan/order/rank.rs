@@ -179,7 +179,7 @@ fn rank_key_grow(key_bytes: &mut usize, k: &mut RankKeyState<'_>) {
     k.cap = ncap;
 }
 
-unsafe fn rank_intern(
+fn rank_intern(
     rowcxt: McxtRef<'_>,
     key_bytes: &mut usize,
     k: &mut RankKeyState<'_>,

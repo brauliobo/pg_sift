@@ -38,7 +38,7 @@ pub(crate) type GjBits = Box<sift_pg_agg_exec::group::gj_bits::RsGjBits>;
 pub fn gj_bits_open(cx: McxtRef<'_>) -> Result<PgOwned<'_, GjBits>, SiftError> {
     cx.switch(|| cx.own(crate::hooks::sift_rs_gj_bits_open()?))
 }
-pub unsafe fn gj_bits_get(b: NodeOpt<'_>, ord: u64) -> Result<bool, SiftError> {
+pub fn gj_bits_get(b: NodeOpt<'_>, ord: u64) -> Result<bool, SiftError> {
     // SAFETY: the frame keeps the owner live and serializes access to it.
     let mut owned = unsafe { PgOwned::<GjBits>::from_opaque(b.as_ptr().cast()) }?;
     owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?.get(ord)
@@ -80,8 +80,8 @@ pub unsafe extern "C" fn sift_star_probe(d: *const CSiftStarDim, p: *const CSift
 }
 /// # Safety
 /// As for `with_intersect`; the dimensions own their columns.
-pub unsafe fn sift_star_intersect_empty(input: &CSiftStarIntersectIn) -> bool {
-    unsafe { with_intersect(input, sift_rs_star_intersect_empty) }
+pub fn sift_star_intersect_empty(input: &CSiftStarIntersectIn) -> bool {
+    with_intersect(input, sift_rs_star_intersect_empty)
 }
 pub fn sift_star_intersect_pushes(
     inp: &CSiftStarIntersectIn,

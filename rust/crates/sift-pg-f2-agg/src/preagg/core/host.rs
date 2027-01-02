@@ -109,7 +109,7 @@ pub(crate) const fn sift_preagg_delta_ok(nrows: u32, n: u16) -> bool {
 pub(crate) use crate::preagg::elem_month::pag_month_first_day as sift_pag_month_first_day;
 pub(crate) use sift_pg_agg_exec::sift_host_current_mcxt;
 #[inline]
-pub(crate) unsafe fn run_pg_res<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
+pub(crate) fn run_pg_res<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {
         sift_pg_base::pg::frame::global::result_out(default, |out| {
             *out = f()?;
@@ -328,7 +328,7 @@ pub(crate) fn pg_ix_info(ix: &sift_abi::HostIndexOptInfo) -> Result<(u32, u32, b
     Ok((oid, am, flags & 1 != 0, flags & 2 != 0, flags & 4 != 0))
 }
 #[inline]
-pub(crate) unsafe fn pg_snapshot_is_mvcc(snap: Option<&sift_abi::HostSnap>) -> bool {
+pub(crate) fn pg_snapshot_is_mvcc(snap: Option<&sift_abi::HostSnap>) -> bool {
     snap.is_some_and(|snap| unsafe { core::ptr::read_unaligned(snap.as_ptr().cast::<u32>()) == PG_SNAPSHOT_MVCC })
 }
 #[inline]

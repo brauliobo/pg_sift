@@ -58,7 +58,7 @@ pub(crate) use sift_pg_base::pg::externs::bms_free;
 pub unsafe fn sift_r3_pg_mcxt_bytes(cx: *mut HostMemCtx) -> usize {
     unsafe { MemoryContextMemAllocated(cx, true) }
 }
-pub unsafe fn sift_r3_pg_mcxt_alloc_bytes(recursive: bool) -> usize {
+pub fn sift_r3_pg_mcxt_alloc_bytes(recursive: bool) -> usize {
     unsafe { MemoryContextMemAllocated(f2_cur_mcxt(), recursive) }
 }
 pub unsafe fn sift_r3_pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {

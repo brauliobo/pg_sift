@@ -192,7 +192,7 @@ fn local_room(l: &mut CSiftRadixLocal<'_>, kl: u32) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe fn sift_radix_local_upsert(
+pub fn sift_radix_local_upsert(
     l: &mut CSiftRadixLocal<'_>,
     h: u64,
     k: &CSiftInlineKey16,
@@ -209,7 +209,7 @@ pub unsafe fn sift_radix_local_upsert(
         })
     }
 }
-pub unsafe fn sift_radix_local_upsert_wide(
+pub fn sift_radix_local_upsert_wide(
     l: &mut CSiftRadixLocal<'_>,
     h: u64,
     k: &[u8],
@@ -334,7 +334,7 @@ pub unsafe fn sift_radix_spill_reader_free(sr: *mut CSiftRadixSpillReader) {
 }
 /// # Safety
 /// Every writer of the exchange has passed the scan barrier.
-pub unsafe fn radix_scan_part_inner(
+pub fn radix_scan_part_inner(
     c: ParCoord<'_>,
     sr_in: Option<&mut CSiftRadixSpillReader>,
     part: u32,

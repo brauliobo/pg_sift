@@ -15,7 +15,7 @@ pub use crate::win::partsort::CSiftAggBatch;
 pub fn sift_rs_win_carry_type_ok(typid: u32, vec_type: u32) -> bool {
     win_carry_type_ok(typid, vec_type)
 }
-pub unsafe fn sift_rs_win_carry_create(spec: &CSiftWinCarrySpec) -> WinCarryTable {
+pub fn sift_rs_win_carry_create(spec: &CSiftWinCarrySpec) -> WinCarryTable {
     let (col_slot, typid, max_bytes) = unsafe {
         let s = spec;
         let nvars = s.nvars as usize;

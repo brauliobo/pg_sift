@@ -23,7 +23,7 @@ impl<F> core::fmt::Debug for MatchIndexKeysPtrs<F> {
 ///
 /// # Safety
 /// Each pointer covers the length its count names, or is null when that count is 0.
-pub unsafe fn match_index_keys_ptrs<F>(args: MatchIndexKeysPtrs<F>) -> bool
+pub fn match_index_keys_ptrs<F>(args: MatchIndexKeysPtrs<F>) -> bool
 where
     F: FnMut(usize, u32) -> u32,
 {

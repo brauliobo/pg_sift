@@ -67,35 +67,35 @@ fn unnest_core_expand_weights_semi_codes_and_float_int() {
     let mut eidx = [0u32; 8];
     let mut fb = [0u64; 1];
     // SAFETY: valid buffers covering all 3 parents and 5 elements.
-    let n = unsafe { sift_unnest_expand(&inp, &mut cur, &mut pidx, &mut eidx, Some(&mut fb)) };
+    let n = sift_unnest_expand(&inp, &mut cur, &mut pidx, &mut eidx, Some(&mut fb));
     // Parent 0 -> elem 0; Parent 1 -> empty -> left NULL (u32::MAX); Parent 2 -> elems 2, 4.
     assert_eq!(n, 4);
     assert_eq!(&pidx[..4], &[0, 1, 2, 2]);
     assert_eq!(&eidx[..4], &[0, u32::MAX, 2, 4]);
     // SAFETY: valid pointers.
-    assert!(unsafe { sift_unnest_done(&inp, &cur) });
+    assert!(sift_unnest_done(&inp, &cur));
 
     let mut weights = [0u32; 3];
     // SAFETY: valid buffers.
-    let total = unsafe { sift_unnest_weights(&inp, &mut weights, Some(&mut fb)) };
+    let total = sift_unnest_weights(&inp, &mut weights, Some(&mut fb));
     assert_eq!(total, 4);
     assert_eq!(weights, [1, 1, 2]);
 
     let mut em_out = [0u64; 1];
 
     // SAFETY: valid buffers.
-    let (em_cnt, lo, hi) = unsafe { sift_unnest_elem_mask(&inp, &mut em_out) };
+    let (em_cnt, lo, hi) = sift_unnest_elem_mask(&inp, &mut em_out);
     assert_eq!((lo, hi, em_cnt, em_out[0]), (0, 5, 3, 0b10101));
     assert_eq!(sift_planner::unnest_exec::unnest_count_bits(Some(&em_out), 1, 5), 2);
 
     let mut hit_out = [0u64; 1];
     // SAFETY: valid buffers.
-    let semi_n = unsafe { sift_unnest_semi(&inp, &mut hit_out, Some(&mut fb)) };
+    let semi_n = sift_unnest_semi(&inp, &mut hit_out, Some(&mut fb));
     assert_eq!((semi_n, hit_out[0]), (2, 0b101));
 
     let (mut t_out, mut k_out) = ([0u64; 1], [0u64; 1]);
     // SAFETY: valid buffers.
-    unsafe {
+    {
         sift_unnest_any(&lay, Some(&elem_mask), Some(&parent_mask), Some(&doc_valid), &mut t_out, &mut k_out);
     }
     assert_eq!((t_out[0], k_out[0]), (0b101, 0b111));
@@ -142,7 +142,7 @@ fn unnest_mask_uses_absolute_offsets_across_word_boundaries() {
         left: false,
     };
     let mut out = [u64::MAX; 2];
-    assert_eq!(unsafe { sift_unnest_elem_mask(&input, &mut out) }, (2, 63, 66));
+    assert_eq!(sift_unnest_elem_mask(&input, &mut out), (2, 63, 66));
     assert_eq!(out, mask);
 }
 

@@ -203,7 +203,7 @@ fn preagg_cube_calendar_and_zone_bounds() {
     let (mut lo, mut hi, mut leaf) = (-1, -1, -1);
     let mut decided = false;
     // SAFETY: both predicates refer to the date column and live scalar values.
-    unsafe {
+    {
         assert!(sift_agg_preagg_find_date_span(&preds, Some(&schema), &mut lo, &mut hi, &mut leaf, &mut split));
         assert_eq!((lo, hi, leaf), (0, 1, 0));
         assert!(split.has_interior);

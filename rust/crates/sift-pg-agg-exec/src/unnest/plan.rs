@@ -82,13 +82,13 @@ pub fn sift_un_fn_late(xe: &CSiftAggExt) -> bool {
     let modes: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].mode);
     unnest_fn_late(xe.elem.semi, &modes[..nd])
 }
-pub unsafe fn sift_un_emit_row_numbers(e: &CSiftUnEmit, m: u32) {
+pub fn sift_un_emit_row_numbers(e: &CSiftUnEmit, m: u32) {
     let rs = e.row_slot as usize;
     unsafe {
         sift_rs_un_emit_row_numbers(e.pidx, *e.out_data.add(rs), *e.out_valid.add(rs), e.outv.add(rs), m);
     }
 }
-unsafe fn gather_fact(e: &CSiftUnEmit, facts: &[CSiftVec], m: u32) -> Result<(), sift_host::SiftError> {
+fn gather_fact(e: &CSiftUnEmit, facts: &[CSiftVec], m: u32) -> Result<(), sift_host::SiftError> {
     let nc = e.ncols.max(0) as usize;
     unsafe {
         sift_rs_un_bs_set_all(e.obs, m);
@@ -178,7 +178,7 @@ pub unsafe fn sift_un_derive_clear(di: *const CSiftUnDeriveIns, read: *const *co
         );
     }
 }
-pub unsafe fn sift_rs_un_gather_pair_vecs(
+pub fn sift_rs_un_gather_pair_vecs(
     e: &CSiftUnEmit,
     fact: Option<&[CSiftVec]>,
     elems: &[CSiftVec],
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_un_gather_pair_vecs(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_un_gather_pair_tail(e: &CSiftUnEmit, m: u32) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_un_gather_pair_tail(e: &CSiftUnEmit, m: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         if e.row_slot >= 0 {
             sift_un_emit_row_numbers(e, m);

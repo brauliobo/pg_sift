@@ -180,5 +180,5 @@ pub fn star_dim_bytes(
     if pt.len() > crate::plan::abi::star::SIFT_STAR_MAX_PAY {
         return Err(SiftError::invalid("too many star payload types"));
     }
-    Ok(unsafe { crate::plan::ir::emit_cost::star_dim_bytes(a, b, pt, value2, value3 as f64, value4, value5) }.to_bits())
+    Ok(crate::plan::ir::emit_cost::star_dim_bytes(a, b, pt, value2, value3 as f64, value4, value5).to_bits())
 }

@@ -250,7 +250,7 @@ pub fn preagg_span_ref(span: Option<&mut CPreaggSpan>) {
     }
 }
 #[inline]
-pub unsafe fn preagg_span_unref(span: Option<ptr::NonNull<CPreaggSpan>>) {
+pub fn preagg_span_unref(span: Option<ptr::NonNull<CPreaggSpan>>) {
     if let Some(mut span) = span {
         let s = unsafe { span.as_mut() };
         s.refs -= 1;

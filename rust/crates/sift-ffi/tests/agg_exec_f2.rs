@@ -506,7 +506,7 @@ fn f2_proj_and_gpu() {
     let pred = CSiftProjPred { leaf: 0, op: 6, kind: 1, nvals: 3, vals: vals.as_ptr() };
     let mut scratch = [core::mem::MaybeUninit::uninit(); 3];
     // SAFETY: valid buffers.
-    let uniq = unsafe { sift_agg_in_seek_values(&pred, &mut scratch) };
+    let uniq = sift_agg_in_seek_values(&pred, &mut scratch);
     assert_eq!(uniq.len(), 2);
     assert_eq!((uniq[0].i, uniq[1].i), (10, 30));
     let pred_idx = sift_agg_in_seek_pred_index(&order, &use_info, &[pred]);

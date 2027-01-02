@@ -44,7 +44,7 @@ pub(crate) unsafe fn sift_pg_map_sink_is_scope(sink: *const c_void) -> bool {
     let a = unsafe { leaf::preaggregate::Value::new(sink.cast_mut()).query() };
     a.flag0
 }
-pub(crate) unsafe fn sift_pg_map_float_overflow() -> Result<(), SiftError> {
+pub(crate) fn sift_pg_map_float_overflow() -> Result<(), SiftError> {
     let mut a = leaf::primitives::FloatOverflowError::default();
     pg_try(|eb| unsafe { a.call(eb) })
 }

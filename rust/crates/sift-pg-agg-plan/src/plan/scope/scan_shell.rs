@@ -134,7 +134,7 @@ fn sift_jpar_detach(dsm: PgRef<'_, SiftJoinParDsm>, attached: &mut bool) {
         crate::plan::bridge::support::pg_call(|| planner::barrier_detach(dsm));
     }
 }
-pub unsafe fn sift_jpar_guard_push(dsm: NodeOpt<'_>, attached: &mut bool, is_builder: bool) {
+pub fn sift_jpar_guard_push(dsm: NodeOpt<'_>, attached: &mut bool, is_builder: bool) {
     let need_hook = JPAR_GUARDS.with(|g| !g.borrow().hooked);
     if need_hook {
         unsafe {
@@ -443,7 +443,7 @@ pub fn star_read(ext: &CSiftAggExt, d: usize, budget: u64, r: &mut CStarRead) ->
 ///
 /// # Safety
 /// The slot holds a row of the plan that `r` describes.
-pub unsafe fn star_take_row(
+pub fn star_take_row(
     xd: &CSiftAggXDim,
     r: &CStarRead,
     slot: NodeOpt<'_>,

@@ -263,7 +263,7 @@ pub fn sift_star_dim_flat_bytes(d: &CSiftStarDim) -> u64 {
     });
     at
 }
-pub unsafe fn sift_star_dim_flat_write(d: &CSiftStarDim, dst: &mut [core::mem::MaybeUninit<u8>]) {
+pub fn sift_star_dim_flat_write(d: &CSiftStarDim, dst: &mut [core::mem::MaybeUninit<u8>]) {
     let dst = dst.as_mut_ptr();
     unsafe {
         let head = &mut *dst.cast::<CSiftStarDim>();

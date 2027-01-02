@@ -584,23 +584,21 @@ pub extern "C" fn sift_agg_rows_index_price(
     scan: Option<&mut f64>,
     walks: Option<&mut bool>,
 ) -> f64 {
-    unsafe {
-        run_pg(0.0, || {
-            let (Some(planner), Some(base), Some(index), Some(sp), Some(open), Some(scan)) =
-                (root, rel, ix, spec, open, scan)
-            else {
-                return Ok(0.0);
-            };
-            let (mut o, mut sc, mut w) = (*open, *scan, false);
-            let fed = rows_index_price_impl(planner, base, index, sp, &mut o, &mut sc, &mut w)?;
-            *open = o;
-            *scan = sc;
-            if let Some(walks) = walks {
-                *walks = w;
-            }
-            Ok(fed)
-        })
-    }
+    run_pg(0.0, || {
+        let (Some(planner), Some(base), Some(index), Some(sp), Some(open), Some(scan)) =
+            (root, rel, ix, spec, open, scan)
+        else {
+            return Ok(0.0);
+        };
+        let (mut o, mut sc, mut w) = (*open, *scan, false);
+        let fed = rows_index_price_impl(planner, base, index, sp, &mut o, &mut sc, &mut w)?;
+        *open = o;
+        *scan = sc;
+        if let Some(walks) = walks {
+            *walks = w;
+        }
+        Ok(fed)
+    })
 }
 pub extern "C" fn sift_agg_rows_store_path(
     root: Option<PgRef<'_, HostPlannerInfo>>,

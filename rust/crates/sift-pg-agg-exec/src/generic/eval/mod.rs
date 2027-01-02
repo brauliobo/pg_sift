@@ -233,7 +233,7 @@ pub unsafe fn gen_advance(
         Ok(())
     }
 }
-pub unsafe fn gen_combine(ag: &mut CAggGen, j: c_int, da: &mut Acc, sa: &Acc) -> Result<(), SiftError> {
+pub fn gen_combine(ag: &mut CAggGen, j: c_int, da: &mut Acc, sa: &Acc) -> Result<(), SiftError> {
     let ga = unsafe { (*ag.agg.add(j as usize)).cast::<c_void>() };
     if (sa.n & AGGGEN_INIT) == 0 {
         return Ok(());
@@ -349,7 +349,7 @@ pub unsafe fn gen_final(ag: &mut CAggGen, ga: *mut c_void, acc: &mut Acc) -> Res
     crate::host::s1_reset_expression_context(ag.tmp)?;
     Ok(())
 }
-pub unsafe fn gen_state_put(ag: &mut CAggGen, j: c_int, acc: &Acc, buf: &mut CSiftHugeBytes) -> Result<(), SiftError> {
+pub fn gen_state_put(ag: &mut CAggGen, j: c_int, acc: &Acc, buf: &mut CSiftHugeBytes) -> Result<(), SiftError> {
     if gen_carries_value(acc.n) {
         let ga = unsafe { *ag.agg.add(j as usize) };
         crate::host::s1_serialize_state(ptr::from_mut(ag).cast(), ga.cast(), acc.v0, p_u64(ptr::from_mut(buf)))?;

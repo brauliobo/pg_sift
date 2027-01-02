@@ -648,7 +648,7 @@ pub fn sift_agg_union_scans_safe(stmt: Option<PgRef<'_, sys::Node>>, relations: 
     if relations.is_empty() {
         return true;
     }
-    unsafe {
+    {
         run_pg(false, || {
             let raw = stmt.as_ptr().cast();
             let stmt = required_node::<sift_pg_sys::pg::PlannedStmt>(&raw)?;

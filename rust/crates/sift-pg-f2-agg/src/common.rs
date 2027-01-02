@@ -192,7 +192,7 @@ impl Drop for DateBounds {
     }
 }
 
-pub(crate) unsafe fn set_batch_rows(vec: &mut sift_pg_agg_exec::CSiftVec, n: u32) -> Result<(), sift_host::SiftError> {
+pub(crate) fn set_batch_rows(vec: &mut sift_pg_agg_exec::CSiftVec, n: u32) -> Result<(), sift_host::SiftError> {
     assert!(n as usize <= sift_vec::VEC_LEN);
     *vec = unsafe {
         sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts { len: n as u16, ..vec.parts() })
@@ -200,7 +200,7 @@ pub(crate) unsafe fn set_batch_rows(vec: &mut sift_pg_agg_exec::CSiftVec, n: u32
     Ok(())
 }
 
-pub(crate) unsafe fn relation_fields(
+pub(crate) fn relation_fields(
     rel: &sift_abi::HostRel,
 ) -> Result<sift_pg_f2_storage::host::ScanRelationFields, sift_host::SiftError> {
     sift_pg_base::guard::host_out(Default::default(), |out, eb| unsafe {

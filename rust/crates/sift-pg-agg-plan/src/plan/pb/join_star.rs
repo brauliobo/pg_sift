@@ -444,7 +444,7 @@ pub(crate) fn export_star_lazy_match_keys(
         return Ok(false);
     }
     let (na, nk) = (indnkeyatts as usize, nk as usize);
-    unsafe {
+    {
         Ok(sift_pg_agg_exec::star_lazy::match_index_keys_ptrs(sift_pg_agg_exec::star_lazy::MatchIndexKeysPtrs {
             indnkeyatts: na,
             offset: of as usize,

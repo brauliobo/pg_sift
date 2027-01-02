@@ -438,7 +438,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
     }
     Ok(of.arg0)
 }
-pub(crate) unsafe fn sift_f2pg_two_bind_filter_clause(ctx: &mut CTwoPreaggCtx, j: c_int) -> Result<bool, SiftError> {
+pub(crate) fn sift_f2pg_two_bind_filter_clause(ctx: &mut CTwoPreaggCtx, j: c_int) -> Result<bool, SiftError> {
     let cr = &mut *ctx;
     let fc = unsafe { (&*cr.ext).agg_fclause[j as usize] };
     let Some(pi) = (unsafe {
@@ -518,7 +518,7 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
         Ok(d)
     }
 }
-pub(crate) unsafe fn two_slot_begin(ctx: &CTwoPreaggCtx) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
+pub(crate) fn two_slot_begin(ctx: &CTwoPreaggCtx) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
     let slot = ctx.sp.probe_slot;
     let per_tup: *mut HostMemCtx = unsafe { ptr::read_unaligned(ctx.sp.spine_cx.cast::<*mut HostMemCtx>().add(5)) };
     let old = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(per_tup) };
@@ -554,12 +554,7 @@ pub(crate) unsafe fn two_slot_set_const(ctx: &CTwoPreaggCtx, att: c_int, node: *
     Ok(())
 }
 
-pub(crate) unsafe fn two_slot_set_datum(
-    ctx: &CTwoPreaggCtx,
-    att: c_int,
-    val: u64,
-    isnull: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn two_slot_set_datum(ctx: &CTwoPreaggCtx, att: c_int, val: u64, isnull: bool) -> Result<(), SiftError> {
     let slot = ctx.sp.probe_slot;
     let mut sl = leaf::custom_scan::TtsValues::new(21, slot.cast());
     pg_try(|eb| unsafe { sl.call(eb) })?;
@@ -589,12 +584,12 @@ pub(crate) unsafe fn two_slot_set_str(
     Ok(())
 }
 
-pub(crate) unsafe fn two_slot_store_virtual(ctx: &CTwoPreaggCtx) -> Result<(), SiftError> {
+pub(crate) fn two_slot_store_virtual(ctx: &CTwoPreaggCtx) -> Result<(), SiftError> {
     let mut a = leaf::custom_scan::ExecStoreVirtualTuple::new(ctx.sp.probe_slot.cast());
     pg_try(|eb| unsafe { a.call(eb) })
 }
 
-pub(crate) unsafe fn two_slot_end(ctx: &CTwoPreaggCtx, old_cx: sift_pg_base::pg::PgMcxtGuard) -> Result<(), SiftError> {
+pub(crate) fn two_slot_end(ctx: &CTwoPreaggCtx, old_cx: sift_pg_base::pg::PgMcxtGuard) -> Result<(), SiftError> {
     let mut a = leaf::custom_scan::ResetExprContext::new(ctx.sp.spine_cx.cast());
     let res = pg_try(|eb| unsafe { a.call(eb) });
     drop(old_cx);

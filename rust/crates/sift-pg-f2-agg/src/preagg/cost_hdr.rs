@@ -121,66 +121,64 @@ pub(crate) fn sift_rs_agg_preagg_cached_header(
     out: &mut SiftDerivedLinkHeader,
     stats_out: &mut CPreaggCubeStatsCache,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let key = read_cost_hdr_key(index, meta);
-        let CostHdrKey { loc, link_blk, nlinks, link_gen } = key;
-        if find_matching_entry(&key, true, |e| {
-            *out = e.header;
-            *stats_out = e.cube_stats;
-            true
-        }) {
-            return Ok(());
-        }
-        let mut fm: SiftPreaggFamilyMeta = FromZeros::new_zeroed();
-        let mut syn_flags = 0u32;
-        *stats_out = CPreaggCubeStatsCache::default();
-        sift_f2e_pg_cost_hdr_load_miss(index, meta, syn, out, stats_out, &mut syn_flags, &mut fm)?;
-        if let Ok(mut guard) = HDR_CACHE.lock() {
-            let cache = guard.get_or_insert_with(HdrCache::new);
-            let mut slot = -1i8;
-            for i in 0..cache.nused {
-                if cache.entries[i].valid && cache.entries[i].locator == loc {
-                    slot = i as i8;
-                    break;
-                }
-            }
-            let was_match = slot >= 0;
-            let chosen = if was_match {
-                cache.unlink(slot);
-                slot
-            } else if cache.nused < DERIVED_HDR_CACHE_SIZE {
-                let s = cache.nused as i8;
-                cache.nused += 1;
-                s
-            } else if cache.cold.head >= 0 {
-                let s = cache.cold.head;
-                cache.unlink(s);
-                s
-            } else {
-                let s = cache.hot.tail;
-                cache.unlink(s);
-                s
-            };
-            let has_fm = syn.is_some() && (syn_flags & SIFT_PSYN_HAS_FAMILY_META) != 0;
-            cache.entries[chosen as usize] = CacheEntry {
-                locator: loc,
-                link_blk,
-                nlinks,
-                link_gen,
-                header: *out,
-                cube_stats: *stats_out,
-                family_meta_loaded: has_fm,
-                family_meta_global: has_fm && (syn_flags & SIFT_PSYN_IS_GLOBAL) != 0,
-                family_meta: has_fm.then(|| Box::new(fm)),
-                prev: -1,
-                next: -1,
-                queue: HDR_Q_NONE,
-                valid: true,
-            };
-            cache.push_front(if was_match { HDR_Q_HOT } else { HDR_Q_COLD }, chosen);
-        }
-        Ok(())
+    let key = read_cost_hdr_key(index, meta);
+    let CostHdrKey { loc, link_blk, nlinks, link_gen } = key;
+    if find_matching_entry(&key, true, |e| {
+        *out = e.header;
+        *stats_out = e.cube_stats;
+        true
+    }) {
+        return Ok(());
     }
+    let mut fm: SiftPreaggFamilyMeta = FromZeros::new_zeroed();
+    let mut syn_flags = 0u32;
+    *stats_out = CPreaggCubeStatsCache::default();
+    sift_f2e_pg_cost_hdr_load_miss(index, meta, syn, out, stats_out, &mut syn_flags, &mut fm)?;
+    if let Ok(mut guard) = HDR_CACHE.lock() {
+        let cache = guard.get_or_insert_with(HdrCache::new);
+        let mut slot = -1i8;
+        for i in 0..cache.nused {
+            if cache.entries[i].valid && cache.entries[i].locator == loc {
+                slot = i as i8;
+                break;
+            }
+        }
+        let was_match = slot >= 0;
+        let chosen = if was_match {
+            cache.unlink(slot);
+            slot
+        } else if cache.nused < DERIVED_HDR_CACHE_SIZE {
+            let s = cache.nused as i8;
+            cache.nused += 1;
+            s
+        } else if cache.cold.head >= 0 {
+            let s = cache.cold.head;
+            cache.unlink(s);
+            s
+        } else {
+            let s = cache.hot.tail;
+            cache.unlink(s);
+            s
+        };
+        let has_fm = syn.is_some() && (syn_flags & SIFT_PSYN_HAS_FAMILY_META) != 0;
+        cache.entries[chosen as usize] = CacheEntry {
+            locator: loc,
+            link_blk,
+            nlinks,
+            link_gen,
+            header: *out,
+            cube_stats: *stats_out,
+            family_meta_loaded: has_fm,
+            family_meta_global: has_fm && (syn_flags & SIFT_PSYN_IS_GLOBAL) != 0,
+            family_meta: has_fm.then(|| Box::new(fm)),
+            prev: -1,
+            next: -1,
+            queue: HDR_Q_NONE,
+            valid: true,
+        };
+        cache.push_front(if was_match { HDR_Q_HOT } else { HDR_Q_COLD }, chosen);
+    }
+    Ok(())
 }
 struct CostHdrKey {
     loc: CRelFileLocator,
@@ -228,31 +226,29 @@ pub(crate) fn sift_rs_agg_preagg_cached_family_meta(
     is_global: bool,
     out: &mut SiftPreaggFamilyMeta,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let key = read_cost_hdr_key(index, meta);
-        let mut found = false;
-        if find_matching_entry(&key, false, |e| {
-            if !e.family_meta_loaded || e.family_meta_global != is_global {
-                return false;
-            }
-            if let Some(fm) = &e.family_meta {
-                *out = **fm;
-                found = true;
-            }
-            true
-        }) {
-            return Ok(found);
+    let key = read_cost_hdr_key(index, meta);
+    let mut found = false;
+    if find_matching_entry(&key, false, |e| {
+        if !e.family_meta_loaded || e.family_meta_global != is_global {
+            return false;
         }
-        *out = FromZeros::new_zeroed();
-        let has = sift_f2e_pg_cost_hdr_sample_family_meta(index, meta, is_global, out)?;
-        if let Ok(mut guard) = HDR_CACHE.lock() {
-            let cache = guard.get_or_insert_with(HdrCache::new);
-            if let Some(e) = cache.entries[..cache.nused].iter_mut().find(|e| key.matches(e)) {
-                e.family_meta = has.then(|| Box::new(*out));
-                e.family_meta_global = is_global;
-                e.family_meta_loaded = true;
-            }
+        if let Some(fm) = &e.family_meta {
+            *out = **fm;
+            found = true;
         }
-        Ok(has)
+        true
+    }) {
+        return Ok(found);
     }
+    *out = FromZeros::new_zeroed();
+    let has = sift_f2e_pg_cost_hdr_sample_family_meta(index, meta, is_global, out)?;
+    if let Ok(mut guard) = HDR_CACHE.lock() {
+        let cache = guard.get_or_insert_with(HdrCache::new);
+        if let Some(e) = cache.entries[..cache.nused].iter_mut().find(|e| key.matches(e)) {
+            e.family_meta = has.then(|| Box::new(*out));
+            e.family_meta_global = is_global;
+            e.family_meta_loaded = true;
+        }
+    }
+    Ok(has)
 }

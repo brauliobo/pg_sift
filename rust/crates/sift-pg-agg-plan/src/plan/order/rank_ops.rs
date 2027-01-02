@@ -63,7 +63,7 @@ sift_pg_base::pg_status! {
 
 /// # Safety
 /// Each `ssup` is the live sort support of its key for `'cx`.
-unsafe fn rank_keys<'cx>(keys_init: &[CRankKeyInit]) -> Result<Vec<RankKeyState<'cx>>, SiftError> {
+fn rank_keys<'cx>(keys_init: &[CRankKeyInit]) -> Result<Vec<RankKeyState<'cx>>, SiftError> {
     keys_init
         .iter()
         .map(|ki| {
@@ -106,7 +106,7 @@ unsafe fn rank_keys<'cx>(keys_init: &[CRankKeyInit]) -> Result<Vec<RankKeyState<
 
 /// # Safety
 /// `inputs` and `keys` are what `sift_rank_begin_pg` filled in, and `'cx` ends with the scan.
-unsafe fn rank_new<'cx>(inputs: &RankInputs, keys: &[CRankKeyInit]) -> Result<RankState<'cx>, SiftError> {
+fn rank_new<'cx>(inputs: &RankInputs, keys: &[CRankKeyInit]) -> Result<RankState<'cx>, SiftError> {
     // SAFETY: the contexts, descriptor, child and slot of the scan live as long as its state.
     unsafe {
         let child = PgRef::from_raw(inputs.child);

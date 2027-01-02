@@ -365,7 +365,7 @@ pub(crate) fn stored_close_list_inner(stored: Option<&sift_abi::PgList>) -> Resu
     }
 }
 pub unsafe extern "C" fn sift_preagg_stored_close_list(stored: Option<&sift_abi::PgList>) {
-    unsafe { run_pg_res((), || stored_close_list_inner(stored)) }
+    run_pg_res((), || stored_close_list_inner(stored))
 }
 use core::ptr::NonNull;
 use sift_pg_f2_storage::storage::l0::delvec::{CDv, CDvGran};

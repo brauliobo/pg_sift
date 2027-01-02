@@ -394,7 +394,7 @@ fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) -> Resul
 }
 #[inline]
 fn cast_rows_mask<'a>(s: &CAggScan<'_>, c: &CAggCol, r: &'a CAggRaises) -> &'a [u64; VEC_WORDS] {
-    if s.bq.is_none() || unsafe { sift_pg_sf_quals_read(s, c) } { &r.uncast.mask } else { &r.kept.mask }
+    if s.bq.is_none() || sift_pg_sf_quals_read(s, c) { &r.uncast.mask } else { &r.kept.mask }
 }
 pub(crate) fn col_raises_impl(sr: &CAggScan<'_>, rr: &CAggRaises, k: c_int, i: c_int) -> bool {
     if k < 0 || i < 0 {
@@ -421,7 +421,7 @@ pub(crate) fn raise_at_impl(
     if i < 0 {
         return Ok(());
     }
-    unsafe {
+    {
         let found = {
             let cols = &*sr.cols;
             find_first_raising_col(cols.len(), i as usize, |k, ri| {

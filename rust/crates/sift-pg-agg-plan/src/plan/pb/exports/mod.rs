@@ -276,7 +276,7 @@ pub fn sift_agg_arm_priced_spill(
     let (arm, detail) = (super::cstr_node_ref(ar), super::cstr_node_ref(dt));
     refuse::arm_priced_spill(arm.unwrap_or(""), rw, sc, nm, sp, detail)
 }
-pub unsafe fn sift_agg_arm_refused_rows(ar: NodeOpt<'_>, w: u32, dt: NodeOpt<'_>, rw: f64) -> Result<(), SiftError> {
+pub fn sift_agg_arm_refused_rows(ar: NodeOpt<'_>, w: u32, dt: NodeOpt<'_>, rw: f64) -> Result<(), SiftError> {
     let (arm, detail) = (super::cstr_node_ref(ar), super::cstr_node_ref(dt));
     refuse::arm_refused_rs(arm.unwrap_or(""), w, detail, false, rw)
 }

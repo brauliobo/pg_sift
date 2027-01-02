@@ -378,7 +378,7 @@ pub fn elem_var<'un>(
     if n.is_none() {
         return Ok(None);
     }
-    let Some(col) = (unsafe { unnest_column_inner(p, n)? }) else { return Ok(None) };
+    let Some(col) = unnest_column_inner(p, n)? else { return Ok(None) };
     if col.src != SAGG_SRC_ELEM || (!late_ok && col_late(p, col.slot)?) {
         return Ok(None);
     }
@@ -395,7 +395,7 @@ fn elem_reads_mut_node<'un>(n: NodeOpt<'un>, c: &mut ElemReadsCtx<'un>) -> PlanR
     }
     let skip = c.in_short > 0 && !c.p.in_filter_case && agg_node_may_raise(planner_node(&n.as_ptr().cast()))?;
     if !skip
-        && let Some(col) = unsafe { unnest_column_inner(c.p, n)? }
+        && let Some(col) = unnest_column_inner(c.p, n)?
         && col.src == SAGG_SRC_ELEM
     {
         let relid = c.p.inputs().element.map_or(0, |r| r.relid());

@@ -135,31 +135,29 @@ pub(crate) fn two_preagg_bind_jexpr_part(
     pb: &mut CTwoPartBind,
     score_io: &mut c_int,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        for i in 0..(ctx.sp.njattr.max(0) as usize) {
-            let raw = ctx.sp.jattr[i].raw_leaf;
-            let phys = o.leaf(raw);
-            let is_str = ctx.sp.jattr[i].is_str;
-            let kind = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
-            let mut d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(kind));
-            if d < 0 && !is_str && ctx.sp.jattr[i].typid == TWO_PG_DATEOID && raw >= 0 {
-                if o.columns().get(raw as usize).is_some_and(|c| c.col_type == TWO_COLT_DATE) {
-                    d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(TWO_PDIM_DATE_DAY));
-                }
-            }
-            pb.jattr_dim[i] = -1;
-            pb.jattr_zleaf[i] = -1;
-            if d >= 0 {
-                pb.jattr_dim[i] = d;
-            } else if !is_str && sift_agg_preagg_zone_const_part_ok(o, raw, phys)? {
-                pb.jattr_zleaf[i] = phys;
-                *score_io += 50;
-            } else {
-                return Ok(false);
+    for i in 0..(ctx.sp.njattr.max(0) as usize) {
+        let raw = ctx.sp.jattr[i].raw_leaf;
+        let phys = o.leaf(raw);
+        let is_str = ctx.sp.jattr[i].is_str;
+        let kind = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
+        let mut d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(kind));
+        if d < 0 && !is_str && ctx.sp.jattr[i].typid == TWO_PG_DATEOID && raw >= 0 {
+            if o.columns().get(raw as usize).is_some_and(|c| c.col_type == TWO_COLT_DATE) {
+                d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(TWO_PDIM_DATE_DAY));
             }
         }
-        Ok(true)
+        pb.jattr_dim[i] = -1;
+        pb.jattr_zleaf[i] = -1;
+        if d >= 0 {
+            pb.jattr_dim[i] = d;
+        } else if !is_str && sift_agg_preagg_zone_const_part_ok(o, raw, phys)? {
+            pb.jattr_zleaf[i] = phys;
+            *score_io += 50;
+        } else {
+            return Ok(false);
+        }
     }
+    Ok(true)
 }
 pub(crate) fn two_preagg_verify_jexpr_gran(
     ctx: &mut CTwoPreaggCtx,

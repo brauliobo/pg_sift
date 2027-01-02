@@ -354,7 +354,7 @@ pub extern "C" fn sift_rs_sql_approx_final(
         })
     }
 }
-pub(crate) unsafe fn sift_agg_agg_sketch(sp: &CSiftAggSpec, call: &CSiftAggCall) -> bool {
+pub(crate) fn sift_agg_agg_sketch(sp: &CSiftAggSpec, call: &CSiftAggCall) -> bool {
     if call.kind != SAGG_GEN_PG {
         return false;
     }

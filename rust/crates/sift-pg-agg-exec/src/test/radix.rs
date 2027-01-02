@@ -126,7 +126,7 @@ fn make_radix_shape(mode: u32) -> CSiftRadixShape {
     }
     sh
 }
-unsafe fn radix_scan_morsels(c: ParCoord<'_>, sh: &CSiftRadixShape, p: &RadixParams) {
+fn radix_scan_morsels(c: ParCoord<'_>, sh: &CSiftRadixShape, p: &RadixParams) {
     unsafe {
         let l_ptr = sift_radix_local_new(c, sh);
         let l = &mut *l_ptr;

@@ -388,7 +388,7 @@ pub fn sift_agg_scan_paths(
     output_rel: PgRef<'_, sys::RelOptInfo>,
     group_exprs: PgListRef<'_, sys::Node>,
 ) {
-    unsafe { run_pg((), || scan_paths_impl(root, input_rel, output_rel, None, group_exprs)) }
+    run_pg((), || scan_paths_impl(root, input_rel, output_rel, None, group_exprs))
 }
 pub fn sift_agg_upper_paths(
     root: PgRef<'_, sys::PlannerInfo>,
@@ -397,5 +397,5 @@ pub fn sift_agg_upper_paths(
     output_rel: PgRef<'_, sys::RelOptInfo>,
     extra: Option<PgRef<'_, sys::Node>>,
 ) {
-    unsafe { run_pg((), || upper_paths_impl(root, stage, input_rel, output_rel, extra)) }
+    run_pg((), || upper_paths_impl(root, stage, input_rel, output_rel, extra))
 }

@@ -14,9 +14,7 @@ use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_mcxt_alloc, pg_mcxt_current};
 
-pub(crate) unsafe fn sift_f2e_pg_colstat_alloc_slots(
-    bytes: usize,
-) -> Result<(*mut c_void, *mut HostMemCtx), SiftError> {
+pub(crate) fn sift_f2e_pg_colstat_alloc_slots(bytes: usize) -> Result<(*mut c_void, *mut HostMemCtx), SiftError> {
     let mut r = leaf::preaggregate::CacheRoom::new(bytes as u64);
     pg_try(|eb| unsafe { r.call(eb) })?;
     if !r.flag0 {

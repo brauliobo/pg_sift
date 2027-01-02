@@ -619,7 +619,7 @@ pub extern "C" fn sift_ile_sip_rescan(node: *mut sift_abi::PgCustomScanState) {
     })
 }
 
-unsafe fn with_sip_state<T>(raw: u64, f: impl FnOnce(&mut RsSipState) -> Result<T, SiftError>) -> Result<T, SiftError> {
+fn with_sip_state<T>(raw: u64, f: impl FnOnce(&mut RsSipState) -> Result<T, SiftError>) -> Result<T, SiftError> {
     // SAFETY: caller provides a live `PgOwned<RsSipState>` installed by `sift_ile_sip_begin`.
     let mut owned = unsafe { PgOwned::<RsSipState>::from_opaque(u64_ptr(raw))? };
     let st = owned.get().ok_or_else(|| SiftError::invariant("sip state already closed"))?;
@@ -845,7 +845,7 @@ pub unsafe extern "C" fn sift_ile_sip_explain(
     ile_pg_entry!((), {
         let raw = native::custom_state_raw(node.cast(), 0, ptr::null_mut())?[0];
         // SAFETY: `raw` holds a live `PgOwned<RsSipState>`.
-        unsafe {
+        {
             with_sip_state(raw, |st| {
                 let ss = if st.has_par_totals { &st.par_totals } else { &st.stats };
                 let ints = st.parameters();

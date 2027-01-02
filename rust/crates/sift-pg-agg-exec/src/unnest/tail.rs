@@ -38,7 +38,7 @@ struct CSiftAggPgExprHead {
     pub nin: c_int,
 }
 /* ---- 1. Direct C-ABI exports for month_shift.c & pairs_host.c (0 C lines!) ---- */
-pub unsafe fn sift_agg_ldim_keys_unique(d: &CSiftStarDim) -> bool {
+pub fn sift_agg_ldim_keys_unique(d: &CSiftStarDim) -> bool {
     if d.shape.nkeys == 0 {
         return d.nrows <= 1;
     }
@@ -269,7 +269,7 @@ pub struct SiftRsUnPairsGatherArgs {
     pub bs: *mut crate::abi::vec::CSiftBatchSel,
     pub m: u32,
 }
-pub unsafe fn sift_rs_un_pairs_gather(
+pub fn sift_rs_un_pairs_gather(
     SiftRsUnPairsGatherArgs {
         ncols,
         nel,

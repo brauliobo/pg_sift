@@ -298,7 +298,7 @@ pub fn agg_osa_put(ga: &AggGenAgg, sid: u32, out: &mut Acc, buf: &mut CSiftHugeB
 
 /// # Safety
 /// The input contains a complete record produced by `agg_osa_put`, including every serialized datum.
-pub(crate) unsafe fn agg_osa_take(
+pub(crate) fn agg_osa_take(
     agen: &AggGen,
     ga: &AggGenAgg,
     dst: &mut Acc,

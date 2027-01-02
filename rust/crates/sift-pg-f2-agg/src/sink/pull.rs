@@ -647,7 +647,7 @@ impl Pull {
     }
 }
 
-unsafe fn pull_begin_with(
+fn pull_begin_with(
     rel: &HostRel,
     snap: Option<&HostSnap>,
     spec: &CSiftF2PullSpec,

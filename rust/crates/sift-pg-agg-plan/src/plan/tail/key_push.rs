@@ -788,7 +788,7 @@ pub fn sift_agg_normalize_or_membership(query: PgRef<'_, PgNode>) {
     if !crate::plan::bridge::ast_helpers::sift_agg_query_has_or(query) {
         return;
     }
-    unsafe {
+    {
         run_pg((), || {
             let host = PtRestHost::new(&prednorm_ext);
             let mut out = [0u64; 2];

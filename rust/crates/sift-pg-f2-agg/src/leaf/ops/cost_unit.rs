@@ -22,7 +22,7 @@ use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::pg_mcxt_current;
 use sift_pg_table::col::api::SiftColSchema;
 
-pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
+pub(crate) fn sift_f2e_pg_cost_hdr_load_miss(
     index: &HostRel,
     meta: &crate::preagg::core::abi::CSiftColMetaPageData,
     syn: Option<&sift_pg_f2_scope::preagg::corr::SiftPreaggCostSynopsisC>,
@@ -205,7 +205,7 @@ fn accum_part_family_meta(
     }
 }
 
-pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
+pub(crate) fn sift_f2e_pg_cost_hdr_sample_family_meta(
     index: &HostRel,
     meta: &crate::preagg::core::abi::CSiftColMetaPageData,
     is_global: bool,
@@ -445,7 +445,7 @@ fn read_directory_sample(
     pg_try(|eb| unsafe { r.call(eb) })
 }
 
-pub(crate) unsafe fn sift_f2e_pg_tz_date_trunc_eq(d0: i32, d1: i32, stride: i64) -> bool {
+pub(crate) fn sift_f2e_pg_tz_date_trunc_eq(d0: i32, d1: i32, stride: i64) -> bool {
     let mut a = leaf::primitives::CalendarUnitName::new(d0, d1, stride);
     unsafe { crate::preagg::core::host::run_pg_res((), || pg_try(|eb| a.call(eb))) };
     a.flag0

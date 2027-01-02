@@ -23,7 +23,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_vec::VEC_LEN;
 const STACK_PCOLS_CAP: usize = 64;
-pub unsafe fn sift_agg_map_budget_dominated(mr: &CMapPreagg<'_>, st: &CSiftPreaggStored) -> bool {
+pub fn sift_agg_map_budget_dominated(mr: &CMapPreagg<'_>, st: &CSiftPreaggStored) -> bool {
     unsafe {
         if !mr.dim_ctx.has_mem_filter || sift_pg_map_force_agg() {
             return false;

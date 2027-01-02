@@ -197,9 +197,9 @@ pub fn sift_agg_window_step(r: NodeOpt<'_>) -> bool {
 pub fn sift_numavg_datum(a: NodeOpt<'_>) -> u64 {
     planner_entry(|| crate::plan::pb::range_win::export_numavg_datum(a))
 }
-pub unsafe fn sift_agg_scope_union_key_col(u: NodeOpt<'_>, lg: NodeOpt<'_>) -> Result<i16, SiftError> {
+pub fn sift_agg_scope_union_key_col(u: NodeOpt<'_>, lg: NodeOpt<'_>) -> Result<i16, SiftError> {
     Ok(crate::plan::pb::backend::win_scope::union_column(crate::plan::pb::typed(u), lg) as i16)
 }
-pub unsafe fn sift_agg_scope_out_float_sum_has_nan(r: NodeOpt<'_>, o: PlanRelOpt<'_>) -> Result<bool, SiftError> {
+pub fn sift_agg_scope_out_float_sum_has_nan(r: NodeOpt<'_>, o: PlanRelOpt<'_>) -> Result<bool, SiftError> {
     crate::plan::pb::scope::scope_out_float_sum_has_nan_rs(crate::plan::pb::typed(r), crate::plan::pb::sys_ref(o))
 }

@@ -317,8 +317,7 @@ pub(crate) fn unnest_test_elem_col_impl(
     v: PgRef<'_, sift_pg_sys::pg::Var>,
 ) -> PlanResult<Option<CSiftAggCol>> {
     let (own, own_map, own_stream) = (p.elem_rel, p.elem_map, p.elem_stream);
-    // SAFETY: `p` holds live planner state.
-    let Some(info) = (unsafe { unnest_test_info_inner(p, dim, true)? }) else { return Ok(None) };
+    let Some(info) = unnest_test_info_inner(p, dim, true)? else { return Ok(None) };
     p.elem_rel = info.elem_rel;
     p.elem_map = info.elem_map;
     p.elem_stream = info.stream;

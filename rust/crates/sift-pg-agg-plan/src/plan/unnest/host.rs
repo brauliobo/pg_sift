@@ -223,7 +223,7 @@ pub fn mcxt_alloc_aligned<'un>(
 ) -> PlanResult<NodeOpt<'un>> {
     map_node!(pg::aligned(cx.map_or(ptr::null_mut(), |c| c.as_ptr().cast()), sz as u64, align as u64, flags.into()))
 }
-pub unsafe fn mcxt_pfree(ptr: NodeOpt<'_>) -> PlanResult<()> {
+pub fn mcxt_pfree(ptr: NodeOpt<'_>) -> PlanResult<()> {
     if ptr.is_none() {
         return Ok(());
     }

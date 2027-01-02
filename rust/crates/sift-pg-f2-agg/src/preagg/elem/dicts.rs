@@ -119,7 +119,7 @@ pub(crate) fn sift_agg_preagg_dist_dict(
         Ok(true)
     }
 }
-pub unsafe fn sift_agg_preagg_dict_str_vec(
+pub fn sift_agg_preagg_dict_str_vec(
     v: &CSiftVec,
     dict: Option<&CSiftKeyDict>,
     code_key: i64,

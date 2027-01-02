@@ -39,7 +39,7 @@ pub struct CSiftWinCarry {
 pub unsafe extern "C" fn sift_win_carry_put(c: *mut CSiftWinCarry, b: *const CSiftAggBatch) {
     unsafe { sift_rs_win_carry_put(&mut *(*c).rs.cast(), &*b) };
 }
-pub unsafe fn sift_win_carry_take(c: &mut CSiftWinCarry, tag: u64, values: &mut [u64], nulls: &mut [bool]) -> bool {
+pub fn sift_win_carry_take(c: &mut CSiftWinCarry, tag: u64, values: &mut [u64], nulls: &mut [bool]) -> bool {
     unsafe {
         c.rs.cast::<sift_agg_exec::win::carry::WinCarryTable>().as_mut().is_some_and(|table| {
             table.take(tag, crate::guard::opt_slice_mut(values.as_mut_ptr().cast(), values.len()), nulls)

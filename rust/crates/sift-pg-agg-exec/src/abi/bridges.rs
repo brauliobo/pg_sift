@@ -14,23 +14,21 @@ pub fn sift_rs_win_func_result_oid(kind: u32, arg_oid: u32) -> u32 {
     win_func_result_oid(kind, arg_oid)
 }
 pub fn sift_rs_win_order_free(spec: &CSiftWindowSpec) -> bool {
-    unsafe {
-        with_win_func_flags(
-            spec,
-            |fs| fs.range_frame,
-            |sp, kinds, ranges| {
-                let fr = FrameDesc {
-                    mode: sp.frame.mode,
-                    start_kind: sp.frame.start_kind,
-                    end_kind: sp.frame.end_kind,
-                    exclude: sp.frame.exclude,
-                    start_off: sp.frame.start_off,
-                    end_off: sp.frame.end_off,
-                };
-                win_spec_order_free(sp.has_frame, fr, kinds, ranges)
-            },
-        )
-    }
+    with_win_func_flags(
+        spec,
+        |fs| fs.range_frame,
+        |sp, kinds, ranges| {
+            let fr = FrameDesc {
+                mode: sp.frame.mode,
+                start_kind: sp.frame.start_kind,
+                end_kind: sp.frame.end_kind,
+                exclude: sp.frame.exclude,
+                start_off: sp.frame.start_off,
+                end_off: sp.frame.end_off,
+            };
+            win_spec_order_free(sp.has_frame, fr, kinds, ranges)
+        },
+    )
 }
 pub fn sift_rs_win_validate_rolling_frame(f: CSiftWinFrame, limit: i32) -> Option<(i32, i32)> {
     let desc = FrameDesc {

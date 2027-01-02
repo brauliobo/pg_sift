@@ -103,7 +103,7 @@ pub fn sift_r3_rs_num64_datum(k: i64, sc: u8) -> Result<u64, SiftError> {
     Ok(r.datum)
 }
 pub extern "C" fn sift_f2_num64_datum(k: i64, sc: u8) -> usize {
-    unsafe { crate::preagg::core::host::run_pg_res(0, || sift_r3_rs_num64_datum(k, sc)) as usize }
+    crate::preagg::core::host::run_pg_res(0, || sift_r3_rs_num64_datum(k, sc)) as usize
 }
 pub unsafe fn sift_r3_rs_num64_exc_datum_inner(
     p: *const c_char,

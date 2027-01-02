@@ -21,7 +21,7 @@ pub fn sift_r3_tf_put_strview(input: &TwoIn, r: u16, d: usize) -> Result<(), sif
     }
 }
 pub fn sift_r3_tf_datum_copy(d: usize, typbyval: bool, typlen: i16) -> Result<usize, SiftError> {
-    let res = unsafe { crate::abi::pg_sys::datum_copy_try(d as u64, typbyval, typlen.into())? };
+    let res = crate::abi::pg_sys::datum_copy_try(d as u64, typbyval, typlen.into())?;
     Ok(res as usize)
 }
 pub fn sift_r3_tf_flush(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
@@ -172,7 +172,7 @@ pub fn sift_r3_tf_run_raw(
     }
 }
 pub unsafe fn sift_r3_ps_collate_is_c(collid: u32) -> bool {
-    unsafe { crate::abi::inline::sift_collate_is_c(collid) }
+    crate::abi::inline::sift_collate_is_c(collid)
 }
 pub fn sift_r3_ps_varstr_cmp(va: &[u8], vb: &[u8], collid: u32) -> Result<i32, sift_host::SiftError> {
     unsafe {
@@ -227,7 +227,7 @@ unsafe extern "C" {
     );
 }
 pub fn sift_r3_gtopk_work_budget() -> u64 {
-    unsafe { crate::abi::inline::sift_work_budget() }
+    crate::abi::inline::sift_work_budget()
 }
 pub fn sift_r3_gtopk_init_pg(t: &mut CSiftGTopK) -> Result<(), SiftError> {
     let mut attributes = 0;

@@ -62,7 +62,7 @@ pub(super) fn store_dimension(
     offset: usize,
     count: usize,
 ) -> Result<(), SiftError> {
-    let (values, nulls) = unsafe { crate::abi::pg_leaves::row_cells(slot) };
+    let (values, nulls) = crate::abi::pg_leaves::row_cells(slot);
     for i in 0..count {
         let datum = source.map(|s| s.value(i)).transpose()?.flatten();
         values[offset + i].set(datum.unwrap_or_default());

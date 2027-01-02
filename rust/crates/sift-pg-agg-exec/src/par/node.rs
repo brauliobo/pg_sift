@@ -99,7 +99,7 @@ pub unsafe extern "C" fn sift_agg_par_node_begin(
         })
     }
 }
-pub unsafe fn sift_agg_par_node_attached(pn: &CSiftAggParNode) -> bool {
+pub fn sift_agg_par_node_attached(pn: &CSiftAggParNode) -> bool {
     unsafe { !pn.hdr.is_null() && (is_parallel_worker() || !ParHdr::from_raw(pn.hdr).alone.load(Ordering::Relaxed)) }
 }
 pub fn sift_agg_par_node_set_alone(pn: &mut CSiftAggParNode, a: bool) {

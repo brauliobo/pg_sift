@@ -523,7 +523,7 @@ impl JsonbExactHost for IleExactBridge<'_> {
                 FLOAT8OID => f64_val = f64::from_bits(leaf::constant_value(node_ptr(n))?),
                 TEXTARRAYOID => {
                     let raw = leaf::constant_value(node_ptr(n))?;
-                    is_empty_text_array = unsafe { super::inset::array_count(raw)? } == 0;
+                    is_empty_text_array = super::inset::array_count(raw)? == 0;
                 }
                 _ => {}
             }

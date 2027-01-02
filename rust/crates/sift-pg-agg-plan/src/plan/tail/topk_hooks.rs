@@ -448,13 +448,13 @@ fn pg_hooks_ext(
     Ok(out)
 }
 pub fn sift_agg_rows_count_of(q: NodeOpt<'_>) -> NodeOpt<'_> {
-    unsafe { run_pg(None, || rows_count_of_impl(q)) }
+    run_pg(None, || rows_count_of_impl(q))
 }
 pub fn sift_agg_topk_of(q: NodeOpt<'_>) -> u32 {
-    unsafe { run_pg(0, || topk_of_impl(q)) }
+    run_pg(0, || topk_of_impl(q))
 }
 pub extern "C" fn sift_agg_limit_of(q: Option<PgRef<'_, sys::Query>>) -> u32 {
-    unsafe { run_pg(0, || limit_of_impl(opt_abi(q))) }
+    run_pg(0, || limit_of_impl(opt_abi(q)))
 }
 pub fn sift_agg_topk_items(
     q: Option<PgRef<'_, sys::Query>>,

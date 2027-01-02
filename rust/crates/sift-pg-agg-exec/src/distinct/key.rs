@@ -58,7 +58,7 @@ pub unsafe fn sift_dkey_free(k: *mut CSiftBytes) {
         *kb = CSiftBytes { cx: ptr::null_mut(), buf: ptr::null_mut(), len: 0, cap: 0 };
     }
 }
-pub(crate) unsafe fn append(k: &mut CSiftBytes, data: &[u8]) -> Result<(), SiftError> {
+pub(crate) fn append(k: &mut CSiftBytes, data: &[u8]) -> Result<(), SiftError> {
     unsafe {
         let need = u64::from(k.len) + (data.len() as u64);
         if need > u64::from(k.cap) {
@@ -85,7 +85,7 @@ pub(crate) fn integer(k: &mut CSiftBytes, v: i64) -> Result<(), SiftError> {
     let mut tmp = [0u8; 9];
     tmp[0] = 1;
     tmp[1..].copy_from_slice(&v.to_ne_bytes());
-    unsafe { append(k, &tmp) }
+    append(k, &tmp)
 }
 pub(crate) unsafe fn bytes(k: &mut CSiftBytes, p: *const c_void, len: u32) -> Result<(), SiftError> {
     let mut hdr = [0u8; 5];
@@ -103,7 +103,7 @@ pub(crate) fn fixed16(k: &mut CSiftBytes, bytes: &[u8; 16]) -> Result<(), SiftEr
     let mut tmp = [0u8; 17];
     tmp[0] = 1;
     tmp[1..].copy_from_slice(bytes);
-    unsafe { append(k, &tmp) }
+    append(k, &tmp)
 }
 fn fixed16_pair(k: &mut CSiftBytes, a: [u8; 8], b: [u8; 8]) -> Result<(), SiftError> {
     let mut tmp = [0u8; 16];

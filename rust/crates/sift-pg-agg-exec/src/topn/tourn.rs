@@ -51,7 +51,7 @@ pub extern "C" fn sift_tourn_free(t: Option<sift_pg_base::pg::PgBox<'_, CSiftTou
         sift_host_free(t.into_raw());
     }
 }
-pub unsafe fn sift_tourn_stats(t: &CSiftTournament) -> Option<sift_pg_base::pg::borrow::PgRef<'_, SiftTournStats>> {
+pub fn sift_tourn_stats(t: &CSiftTournament) -> Option<sift_pg_base::pg::borrow::PgRef<'_, SiftTournStats>> {
     unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(&raw mut (*t.rs.as_ptr()).core.st) }
 }
 pub extern "C" fn sift_tourn_page_frontier(t: &CSiftTournament, capacity: u32) {

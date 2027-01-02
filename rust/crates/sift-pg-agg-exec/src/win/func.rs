@@ -62,7 +62,7 @@ fn lag_value(n: PgRef<'_, c_void>, typid: u32, arg_type: u32, fs: &mut CSiftWinF
     if arg_type == SVEC_NUM64 || arg_type == SVEC_NUM128 {
         return Ok(false);
     }
-    unsafe {
+    {
         let value = cf[2];
         fs.has_default = true;
         if typid == FLOAT8OID {

@@ -86,8 +86,7 @@ fn fcol_dim(star_ok: bool, fc: &CSiftAggCol, ndims: c_int) -> bool {
 pub fn sift_agg_preagg_fcols_cubeable(plan: &CSiftAggSpec) -> bool {
     let ndims = unsafe { plan.ext.as_ref() }.map_or(0, |e| e.ndims);
     plan.fcol[..plan.nfcols.max(0) as usize].iter().all(|fc| {
-        let star =
-            fc.src == SAGG_SRC_DIM && unsafe { sift_pg_agg_exec::cube_approx::agg_preagg_star_ok_inner(Some(plan)) };
+        let star = fc.src == SAGG_SRC_DIM && sift_pg_agg_exec::cube_approx::agg_preagg_star_ok_inner(Some(plan));
         fcol_dim(star, fc, ndims)
     })
 }

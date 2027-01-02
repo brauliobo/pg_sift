@@ -86,7 +86,7 @@ unsafe fn f2as_gather_pay(
         Ok(())
     }
 }
-pub(crate) unsafe fn map_dim_cell(
+pub(crate) fn map_dim_cell(
     state: &mut CMapPreagg<'_>,
     cell: StoredCell<'_>,
     n: u32,
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn sift_preagg_stored_implied_preds(
         })
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
+pub(crate) fn sift_agg_preagg_dpred_eval_mask(
     dp: &CSiftPreaggDictPred,
     dict: &sift_pg_agg_exec::CSiftGranuleDict,
     owner: &sift_abi::HostMemCtx,

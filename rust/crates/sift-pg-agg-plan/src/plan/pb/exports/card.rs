@@ -191,16 +191,16 @@ pub fn sift_agg_index_prune(
 ) -> Result<f64, SiftError> {
     crate::plan::pb::price::index_prune_rs(planner_root(r), l, ix, node_list(cl))
 }
-pub unsafe fn sift_agg_index_parts(ix: PlanIndexOpt<'_>) -> Result<f64, SiftError> {
+pub fn sift_agg_index_parts(ix: PlanIndexOpt<'_>) -> Result<f64, SiftError> {
     crate::plan::pb::price::with_index_view(ix, |view| Ok(crate::plan::pb::price::stats_parts(view)))
 }
-pub unsafe fn sift_agg_scope_join_cost(c: NodeOpt<'_>, f: u32) -> Result<f64, SiftError> {
+pub fn sift_agg_scope_join_cost(c: NodeOpt<'_>, f: u32) -> Result<f64, SiftError> {
     crate::plan::pb::read_plan::enabled_dim_price(None, typed(c), true, f, None)
 }
-pub unsafe fn sift_gset_having_safe(q: NodeOpt<'_>) -> Result<bool, SiftError> {
+pub fn sift_gset_having_safe(q: NodeOpt<'_>) -> Result<bool, SiftError> {
     crate::plan::pb::gsets::gset_having_safe_rs(typed(q))
 }
-pub unsafe fn sift_agg_scope_index_advice(p: NodeOpt<'_>, d: NodeOpt<'_>, f: i16, m: i16) -> Result<(), SiftError> {
+pub fn sift_agg_scope_index_advice(p: NodeOpt<'_>, d: NodeOpt<'_>, f: i16, m: i16) -> Result<(), SiftError> {
     crate::plan::pb::gsets::scope_index_advice_rs(p, typed(d), f, m)
 }
 pub use crate::plan::pb::backend::cte_gsets::gsets::score_column as sift_agg_score_col;

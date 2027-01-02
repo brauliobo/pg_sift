@@ -309,7 +309,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_close(p: *mut CSiftStorePart) -> 
 struct F2Scans;
 impl StoreScans for F2Scans {
     fn begin<'a>(&self, args: ScanArgs<'a>) -> Result<&'a mut dyn StoreScan<'a>, SiftError> {
-        let scan = unsafe { open_scan(args) }?;
+        let scan = open_scan(args)?;
         Ok(scan)
     }
 
@@ -468,7 +468,7 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
         first: u32,
         n: u32,
     ) -> Result<(), SiftError> {
-        unsafe { read_unit(self, into, unit, first, n) }
+        read_unit(self, into, unit, first, n)
     }
 
     fn unmatched(&mut self) -> Result<(), SiftError> {
@@ -482,7 +482,7 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
     }
 
     fn end(&'a mut self) -> Result<(), SiftError> {
-        unsafe { release(self) }
+        release(self)
     }
 }
 

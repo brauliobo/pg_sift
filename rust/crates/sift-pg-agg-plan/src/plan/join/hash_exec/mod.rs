@@ -332,10 +332,10 @@ fn key_of_batch_row(
     if any_null {
         sift_dkey_reset(&mut st.kb);
         // SAFETY: `st.kb` is initialized in `join_start`.
-        unsafe { sift_dkey_null_res(&mut st.kb)? };
+        sift_dkey_null_res(&mut st.kb)?;
     } else {
         // SAFETY: `st.kb` is initialized and slices have length >= `st.nkeys`.
-        unsafe {
+        {
             sift_distinct_row_key_res(
                 &mut st.kb,
                 &st.ktyp[side][..st.nkeys],

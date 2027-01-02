@@ -231,6 +231,6 @@ pub unsafe fn string_to_node_try(s: *const c_char) -> Result<*mut PgNode, sift_h
     unsafe { super::pg_leaves::c_try(|| stringToNode(s)) }
 }
 #[inline]
-pub unsafe fn datum_copy_try(val: u64, byval: bool, len: c_int) -> Result<u64, sift_host::SiftError> {
+pub fn datum_copy_try(val: u64, byval: bool, len: c_int) -> Result<u64, sift_host::SiftError> {
     unsafe { super::pg_leaves::c_try(|| datumCopy(val, byval, len)) }
 }

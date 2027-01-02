@@ -173,7 +173,7 @@ pub(crate) fn quiet_subplan(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64
     subplan_is_quiet(node, other).map(u64::from)
 }
 pub(crate) fn having_safe(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(unsafe { sift_gset_having_safe(node) }.map(u64::from)?)
+    Ok(sift_gset_having_safe(node).map(u64::from)?)
 }
 pub(crate) fn strip_arithmetic<'pg>(query: NodeOpt<'pg>, expr: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     crate::plan::pb::gsets::strip_bounded_arith_mut(crate::pg::tagged(expr), query).map(opt_abi)

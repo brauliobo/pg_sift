@@ -352,7 +352,7 @@ pub(crate) fn card_fold_mstats_joints_impl(
     }
     nj as u32
 }
-pub unsafe fn sift_agg_preagg_granule_cells(
+pub fn sift_agg_preagg_granule_cells(
     view: Option<&sift_abi::handles::SiftCardStatsView>,
     ix: Option<&sift_abi::HostIndexOptInfo>,
     spec: &sift_abi::handles::SiftAggSpec,

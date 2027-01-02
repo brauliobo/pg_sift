@@ -303,7 +303,7 @@ pub unsafe fn sift_f2as_pg_pa_call_zone_sink(
 ) -> bool {
     unsafe { pa_call_sink_at(s, ScanState::of(&*s.cast()).zone_sink.get(), d, crate::common::host_arg(zone), err) }
 }
-pub unsafe fn sift_f2as_pg_work_mem_kb() -> usize {
+pub fn sift_f2as_pg_work_mem_kb() -> usize {
     cbs_ext().work_mem as usize
 }
 pub unsafe fn sift_f2as_pg_ord_check_interrupts(err: *mut SiftErrBuf) {
@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_f2as_pg_ord_sort_begin(s: *mut c_void, os: *const Orde
         crate::common::result_to_status(err, crate::preagg::ord::f2_sort_begin_err(ScanState::of(&*s.cast()), os))
     };
 }
-pub unsafe fn sift_f2as_pg_ord_sink_fn() -> *const c_void {
+pub fn sift_f2as_pg_ord_sink_fn() -> *const c_void {
     cbs_main()[0]
 }
 pub unsafe fn sift_f2as_pg_view_datum_idx(

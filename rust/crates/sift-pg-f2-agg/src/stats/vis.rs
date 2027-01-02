@@ -42,7 +42,7 @@ impl VisMap {
     /// Trusts the pages for the parts that version `manifest_ver` of `index` has.
     pub fn fence(&mut self, index: &HostRel, snap: Option<&HostSnap>, manifest_ver: u64) {
         self.0.fenced = true;
-        self.0.mvcc = unsafe { pg_snapshot_is_mvcc(snap) };
+        self.0.mvcc = pg_snapshot_is_mvcc(snap);
         sift_vis_f2_begin(&mut self.0.guard, Some(index), manifest_ver);
     }
 
@@ -248,7 +248,7 @@ pub extern "C" fn sift_agg_vis_range_all_visible(
     tid_max: u64,
     sparse_max: u32,
 ) -> bool {
-    unsafe { run_pg_res(false, || VisMap::from_agg_mut(m).sees_range(heap, d, (tid_min, tid_max), sparse_max)) }
+    run_pg_res(false, || VisMap::from_agg_mut(m).sees_range(heap, d, (tid_min, tid_max), sparse_max))
 }
 pub unsafe extern "C" fn sift_agg_vis_part_visible(
     m: *mut AggVisMap,

@@ -43,7 +43,7 @@ pub fn sift_agg_star_flat_write(r: &CSiftAggStarRun, dst: &mut [core::mem::Maybe
             sift_agg_found_flat_write(found, &mut dst[at as usize..][..len]);
         } else if dim.lazy.is_null() {
             let len = sift_star_dim_flat_bytes(dim) as usize;
-            unsafe { sift_star_dim_flat_write(dim, &mut dst[at as usize..][..len]) };
+            sift_star_dim_flat_write(dim, &mut dst[at as usize..][..len]);
             rows += u64::from(dim.nrows);
         }
         at += dim_flat_bytes(r, d);

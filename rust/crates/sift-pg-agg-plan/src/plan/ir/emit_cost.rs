@@ -284,7 +284,7 @@ fn star_str_bytes(sh: &CSiftStarShape, width: f64) -> f64 {
     let max_align = max_align_f64();
     sift_rs_star_str_bytes(&kcls[..sh.nkeys as usize], &pcls[..sh.npay as usize], width, max_align)
 }
-pub(crate) unsafe fn star_dim_bytes(
+pub(crate) fn star_dim_bytes(
     mode: u32,
     ktype: u32,
     ptypes: &[u32],

@@ -158,11 +158,7 @@ pub fn gen_serial_why_entry(r: &mut S1Io) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe fn agg_gen_new(
-    spec: &CSiftAggSpec,
-    context: &sift_abi::HostMemCtx,
-    limit: u64,
-) -> Result<*mut CAggGen, SiftError> {
+pub fn agg_gen_new(spec: &CSiftAggSpec, context: &sift_abi::HostMemCtx, limit: u64) -> Result<*mut CAggGen, SiftError> {
     unsafe {
         let cx = context.as_ptr();
         let kb = sort_kb_of(spec)?;
@@ -237,7 +233,7 @@ pub unsafe fn agg_gen_new(
         Ok(ptr::from_mut(ag))
     }
 }
-pub unsafe fn agg_gen_free(ag: &mut CAggGen) -> Result<(), SiftError> {
+pub fn agg_gen_free(ag: &mut CAggGen) -> Result<(), SiftError> {
     unsafe {
         for &ga in ag.calls() {
             if !ga.is_null() {
@@ -340,11 +336,7 @@ pub(crate) unsafe fn agg_gen_fold_entry(
     }
     Ok(())
 }
-pub(crate) unsafe fn agg_gen_datum_entry(
-    ag: &mut CAggGen,
-    index: c_int,
-    acc: &mut Acc,
-) -> Result<(u64, bool), SiftError> {
+pub(crate) fn agg_gen_datum_entry(ag: &mut CAggGen, index: c_int, acc: &mut Acc) -> Result<(u64, bool), SiftError> {
     unsafe {
         let ga = (*ag.agg.add(index as usize)).cast::<c_void>();
         if (acc.n & AGGGEN_DONE) != 0 {
@@ -370,7 +362,7 @@ pub(crate) unsafe fn agg_gen_datum_entry(
         }
     }
 }
-pub unsafe fn agg_gen_finish(ag: &mut CAggGen, group: &mut crate::group::abi::CSiftAggGroup) -> Result<(), SiftError> {
+pub fn agg_gen_finish(ag: &mut CAggGen, group: &mut crate::group::abi::CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
         let g = ptr::from_mut(group);
         let naggs = ag.spec().calls.count();
@@ -439,7 +431,7 @@ pub unsafe fn agg_gen_finish(ag: &mut CAggGen, group: &mut crate::group::abi::CS
     }
     Ok(())
 }
-pub unsafe fn agg_gen_state_stream(
+pub fn agg_gen_state_stream(
     ag: &mut CAggGen,
     j: c_int,
     acc: &Acc,

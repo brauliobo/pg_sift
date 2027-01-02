@@ -281,7 +281,7 @@ pub(crate) unsafe fn pp_expr_pred_key_value(typid: u32, val: u64, out: *mut Sift
     Ok(())
 }
 
-pub(crate) unsafe fn pp_expr_array_values(
+pub(crate) fn pp_expr_array_values(
     elem_type: u32,
     val: u64,
     lim: u32,

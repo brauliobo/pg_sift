@@ -50,7 +50,7 @@ pub fn dist_by_row(a: &CSiftAggCall) -> bool {
 }
 #[inline]
 pub fn dist_valued(g: &CSiftAggGroup, slot: u32) -> bool {
-    unsafe { crate::abi::inline::group_dist_valued(g, slot) }
+    crate::abi::inline::group_dist_valued(g, slot)
 }
 pub fn dist_set_budget(g_ref: &CSiftAggGroup, set: &CAggSet) -> u64 {
     unsafe {
@@ -73,7 +73,7 @@ pub fn dist_set_budget(g_ref: &CSiftAggGroup, set: &CAggSet) -> u64 {
         share.min(room).max(32 * 1024)
     }
 }
-pub unsafe fn sift_rs_group_dist_init(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_group_dist_init(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g_ref = &mut *g;
         let spec = &*g_ref.spec;

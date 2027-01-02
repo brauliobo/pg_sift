@@ -44,7 +44,7 @@ pub fn scope_legs(
     Ok(crate::plan::pb::core::scope_legs_rs(target, value0 as i32, value1)? as i64 as u64)
 }
 pub fn scope_union_key_col(target: Option<PgRef<'_, sys::Query>>, value0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    unsafe { sift_agg_scope_union_key_col(opt_abi(target), value0) }.map(|v| i64::from(v) as u64)
+    sift_agg_scope_union_key_col(opt_abi(target), value0).map(|v| i64::from(v) as u64)
 }
 pub fn card_group_estimate(
     target: NodeOpt<'_>,
@@ -87,10 +87,10 @@ pub fn scope_out_float_sum_has_nan(
     target: Option<PgRef<'_, sys::PlannerInfo>>,
     value0: Option<PgRef<'_, sys::RelOptInfo>>,
 ) -> Result<u64, SiftError> {
-    unsafe { sift_agg_scope_out_float_sum_has_nan(opt_abi(target), crate::plan::pb::host_ref(value0)) }.map(u64::from)
+    sift_agg_scope_out_float_sum_has_nan(opt_abi(target), crate::plan::pb::host_ref(value0)).map(u64::from)
 }
 pub fn scope_join_cost(target: Option<PgRef<'_, sys::Path>>, value0: u64) -> Result<u64, SiftError> {
-    unsafe { sift_agg_scope_join_cost(opt_abi(target), value0 as u32) }.map(f64::to_bits)
+    sift_agg_scope_join_cost(opt_abi(target), value0 as u32).map(f64::to_bits)
 }
 pub fn top_attno_of(
     target: Option<PgRef<'_, sys::PlannerInfo>>,
@@ -101,7 +101,7 @@ pub fn top_attno_of(
     Ok(crate::plan::rewrites::partition::top_attno_of_impl(target, value0, value1 as u32, value2 as i16)? as i64 as u64)
 }
 pub fn scope_index_advice(target: NodeOpt<'_>, value0: NodeOpt<'_>, value1: u64, value2: u64) -> Result<(), SiftError> {
-    unsafe { sift_agg_scope_index_advice(target, value0, (value1) as i16, (value2) as i16) }?;
+    sift_agg_scope_index_advice(target, value0, (value1) as i16, (value2) as i16)?;
     Ok(())
 }
 pub fn scope_fact_oid(target: Option<PgRef<'_, sift_abi::HostRel>>) -> Result<u64, SiftError> {

@@ -112,7 +112,7 @@ fn preagg_dict_str_vec_narrow_widths_no_overflow() {
         .unwrap()
     };
     // SAFETY: `bvec` points to a 16-byte buffer; writing 4 SVEC_BOOL lanes must only touch bytes 0..4.
-    unsafe {
+    {
         sift_agg_preagg_dict_str_vec(&mut bvec, None, 1, 0).unwrap();
         sift_agg_preagg_dict_str_vec(&mut bvec, None, 0, 1).unwrap();
         sift_agg_preagg_dict_str_vec(&mut bvec, None, 7, 2).unwrap();
@@ -135,7 +135,7 @@ fn preagg_dict_str_vec_narrow_widths_no_overflow() {
         .unwrap()
     };
     // SAFETY: `dvec` points to 4 u32 lanes; writing 2 SVEC_DICT32 lanes must only touch lanes 0..2.
-    unsafe {
+    {
         sift_agg_preagg_dict_str_vec(&mut dvec, None, 42, 0).unwrap();
         sift_agg_preagg_dict_str_vec(&mut dvec, None, 99, 1).unwrap();
     }
@@ -156,7 +156,7 @@ fn preagg_dict_str_vec_rejects_layouts_it_cannot_write() {
         let mut v =
             unsafe { CSiftVec::from_parts(CSiftVecParts { data, len: 0, r#type: tag, ..Default::default() }) }.unwrap();
         // SAFETY: every layout is rejected before the vector storage is touched.
-        assert!(unsafe { sift_agg_preagg_dict_str_vec(&mut v, None, 7, 0) }.is_err());
+        assert!(sift_agg_preagg_dict_str_vec(&mut v, None, 7, 0).is_err());
     }
     assert_eq!(words, [0; 4]);
 }
@@ -192,7 +192,7 @@ fn preagg_text_codes_outside_the_dictionary_are_corruption() {
         .unwrap()
     };
     // SAFETY: `v` covers two text lanes, and every dictionary outlives the calls.
-    unsafe {
+    {
         for (keys, code) in [(Some(&dict), 2), (Some(&dict), -1), (Some(&empty), 0), (None, 0)] {
             let error = sift_agg_preagg_dict_str_vec(&mut v, keys, code, 1).unwrap_err();
             assert_eq!(error.status(), SiftStatus::ErrCorruptData);

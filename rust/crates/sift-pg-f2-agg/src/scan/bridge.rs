@@ -79,7 +79,7 @@ pub struct SiftF2ScanBridgeProbeArgs {
     pub any_dead_out: *mut bool,
     pub dv_done_out: *mut bool,
 }
-pub unsafe fn sift_f2_scan_bridge_probe(
+pub fn sift_f2_scan_bridge_probe(
     SiftF2ScanBridgeProbeArgs {
         rel,
         s,

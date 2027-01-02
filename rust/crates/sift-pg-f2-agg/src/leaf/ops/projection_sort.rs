@@ -155,7 +155,7 @@ pub(crate) unsafe fn ps_expr_type_check(
     }
 }
 
-pub(crate) unsafe fn ps_op_strategy(opno: u32) -> Result<Option<(c_int, c_int)>, SiftError> {
+pub(crate) fn ps_op_strategy(opno: u32) -> Result<Option<(c_int, c_int)>, SiftError> {
     unsafe {
         let mut a = leaf::primitives::OpStrategies { oid1: opno, ..Default::default() };
         pg_try(|eb| a.call(eb))?;

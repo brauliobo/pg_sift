@@ -151,7 +151,7 @@ pub(crate) fn split_month_day(lo: i32, hi: i32) -> Option<CSiftPreaggMonthDaySpl
     add_boundary(&mut res, after, hi);
     Some(res)
 }
-pub unsafe fn sift_agg_preagg_find_date_span(
+pub fn sift_agg_preagg_find_date_span(
     preds: &[SiftColPred],
     schema: Option<&SiftColSchema>,
     lo_idx_out: &mut c_int,

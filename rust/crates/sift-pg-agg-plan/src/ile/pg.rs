@@ -87,7 +87,7 @@ where
 }
 /* ---- Shared AST / List / Catalog convenience wrappers ---- */
 #[inline]
-pub(super) unsafe fn with_packed_bytes<T>(value: sys::Datum, read: impl FnOnce(&[u8]) -> T) -> Result<T, SiftError> {
+pub(super) fn with_packed_bytes<T>(value: sys::Datum, read: impl FnOnce(&[u8]) -> T) -> Result<T, SiftError> {
     let raw = sys::DatumGetPointer(value);
     unsafe {
         let packed = guard(|| sys::pg_detoast_datum_packed(raw))?;
@@ -201,7 +201,7 @@ pub fn make_subquery_dim_rel<'a>(
     unsafe { planner::live(relation) }
 }
 #[inline]
-pub unsafe fn index_opt_keys<'a>(ptr: u64, len: usize) -> &'a [i32] {
+pub fn index_opt_keys<'a>(ptr: u64, len: usize) -> &'a [i32] {
     unsafe { crate::guard::opt_slice(u64_ptr::<i32>(ptr), len) }
 }
 pub use crate::plan::consts::TAG_LIST_INT as TAG_LIST;

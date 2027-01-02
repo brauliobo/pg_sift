@@ -181,7 +181,7 @@ pub fn dimension_query<'a>(
         if let Some(ix) = ix {
             let ix5 = native::index_facts_raw(ix.as_ptr())?;
             let nk = ix5[1] as usize;
-            let iks = unsafe { index_opt_keys(ix5[7], nk) };
+            let iks = index_opt_keys(ix5[7], nk);
             let r1 = pg_fields::rte(planner_node(&q.cast()), 1).as_ptr();
             let relid = pg_fields::relid(planner_node(&r1.cast()));
             for &ik in iks {

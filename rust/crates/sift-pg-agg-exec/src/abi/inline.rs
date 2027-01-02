@@ -42,7 +42,7 @@ pub fn sift_mem_fits(budget: usize, held: usize, growth: usize) -> bool {
     held <= budget && growth <= budget - held
 }
 #[inline]
-pub unsafe fn sift_work_budget() -> u64 {
+pub fn sift_work_budget() -> u64 {
     let wm = unsafe { work_mem };
     (wm.max(1) as u64) * 1024
 }
@@ -76,13 +76,13 @@ pub unsafe fn sift_par_budget_close(b: *mut c_void, consumers: u32) -> bool {
     unsafe { sift_fast_budget_close(b.cast(), u64::from(consumers)) != 0 }
 }
 #[inline]
-pub unsafe fn sift_collate_is_c(collid: u32) -> bool {
+pub fn sift_collate_is_c(collid: u32) -> bool {
     unsafe {
         pwt_pg_entry(|| crate::abi::pg_leaves::c_try(|| crate::shared::externs::sift_f2e_pg_collate_is_c(collid)))
     }
 }
 #[inline]
-pub unsafe fn sift_collation_deterministic(collid: u32) -> bool {
+pub fn sift_collation_deterministic(collid: u32) -> bool {
     unsafe {
         pwt_pg_entry(|| {
             let mut ok = false;
@@ -110,7 +110,7 @@ pub fn sift_hbytes_init(cx: &HostMemCtx) -> CSiftHugeBytes {
     CSiftHugeBytes { cx: cx.as_ptr(), buf: ptr::null_mut(), len: 0, cap: 0 }
 }
 #[inline]
-pub unsafe fn sift_hbytes_free(b: &mut CSiftHugeBytes) {
+pub fn sift_hbytes_free(b: &mut CSiftHugeBytes) {
     if !b.buf.is_null() {
         unsafe { pfree(b.buf.cast()) };
     }
@@ -121,7 +121,7 @@ pub fn sift_hbytes_reset(b: &mut CSiftHugeBytes) {
     b.len = 0;
 }
 #[inline]
-pub unsafe fn sift_hbytes_room(b: &mut CSiftHugeBytes, more: usize) -> &mut [MaybeUninit<u8>] {
+pub fn sift_hbytes_room(b: &mut CSiftHugeBytes, more: usize) -> &mut [MaybeUninit<u8>] {
     unsafe {
         let need = b.len.wrapping_add(more);
         if need < b.len {
@@ -150,9 +150,9 @@ pub unsafe fn sift_hbytes_room(b: &mut CSiftHugeBytes, more: usize) -> &mut [May
     }
 }
 #[inline]
-pub unsafe fn sift_hbytes_put(b: &mut CSiftHugeBytes, bytes: &[u8]) {
+pub fn sift_hbytes_put(b: &mut CSiftHugeBytes, bytes: &[u8]) {
     let n = bytes.len();
-    unsafe { sift_hbytes_room(b, n) }.write_copy_of_slice(bytes);
+    sift_hbytes_room(b, n).write_copy_of_slice(bytes);
     b.len += n;
 }
 #[inline]
@@ -164,7 +164,7 @@ pub fn sift_bytes_reset(b: &mut CSiftBytes) {
     b.len = 0;
 }
 #[inline]
-pub unsafe fn sift_bytes_room(b: &mut CSiftBytes, more: usize) -> &mut [MaybeUninit<u8>] {
+pub fn sift_bytes_room(b: &mut CSiftBytes, more: usize) -> &mut [MaybeUninit<u8>] {
     unsafe {
         let need = u64::from(b.len) + more as u64;
         if need > u64::from(b.cap) {
@@ -186,8 +186,8 @@ pub unsafe fn sift_bytes_room(b: &mut CSiftBytes, more: usize) -> &mut [MaybeUni
     }
 }
 #[inline]
-pub unsafe fn sift_bytes_put(b: &mut CSiftBytes, bytes: &[u8]) {
-    unsafe { sift_bytes_room(b, bytes.len()) }.write_copy_of_slice(bytes);
+pub fn sift_bytes_put(b: &mut CSiftBytes, bytes: &[u8]) {
+    sift_bytes_room(b, bytes.len()).write_copy_of_slice(bytes);
     b.len += bytes.len() as u32;
 }
 #[inline]
@@ -232,7 +232,7 @@ pub unsafe fn sift_dist_cache_seen(cache: *mut c_void, hash: u64, tag: u32, byte
     }
 }
 #[inline]
-pub unsafe fn sift_rec_table_init(ht: &mut CSiftSaltedHT, slots: u32, s: &CSiftRadixShape) {
+pub fn sift_rec_table_init(ht: &mut CSiftSaltedHT, slots: u32, s: &CSiftRadixShape) {
     unsafe {
         if !(s.ext_dist_off == SIFT_HT_NO_EXT || (!s.inline_ext && s.flush.is_null())) {
             let _ = c_try(|| {
@@ -317,11 +317,11 @@ pub fn fold_error(e: FoldErr) -> sift_host::SiftError {
     }
 }
 #[inline]
-pub unsafe fn group_dist_live_bytes(g: &CSiftAggGroup) -> u64 {
+pub fn group_dist_live_bytes(g: &CSiftAggGroup) -> u64 {
     unsafe { crate::group::dist_tiered::group_dist_live_bytes(g) }
 }
 #[inline]
-pub unsafe fn group_dist_valued(g: &CSiftAggGroup, slot: u32) -> bool {
+pub fn group_dist_valued(g: &CSiftAggGroup, slot: u32) -> bool {
     unsafe {
         let w = (slot >> 6) as usize;
         w < (g.dvalued_words as usize) && ((*g.dvalued.add(w) >> (slot & 63)) & 1) != 0

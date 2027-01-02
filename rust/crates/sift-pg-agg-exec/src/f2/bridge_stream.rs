@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_f2_stream_finish(s_raw: *mut F2Scan) {
         }
     }
 }
-pub unsafe fn sift_f2_stream_next(scan: &sift_abi::HostF2Scan, dir: c_int) -> Option<u64> {
+pub fn sift_f2_stream_next(scan: &sift_abi::HostF2Scan, dir: c_int) -> Option<u64> {
     if dir == 0 {
         return None;
     }

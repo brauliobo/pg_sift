@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
         })
     }
 }
-pub(crate) unsafe fn open_scan<'a>(args: ScanArgs<'a>) -> Result<&'a mut CAggScan<'a>, SiftError> {
+pub(crate) fn open_scan<'a>(args: ScanArgs<'a>) -> Result<&'a mut CAggScan<'a>, SiftError> {
     unsafe {
         let spec = args.spec;
         spec.check_counts()?;
@@ -149,7 +149,7 @@ pub(crate) unsafe fn open_scan<'a>(args: ScanArgs<'a>) -> Result<&'a mut CAggSca
         Ok(sr)
     }
 }
-pub(crate) unsafe fn read_unit(
+pub(crate) fn read_unit(
     sr: &mut CAggScan<'_>,
     into: Option<&mut CSiftAggGroup>,
     unit: ParUnit<'_>,
@@ -201,7 +201,7 @@ pub(crate) unsafe fn read_unit(
         res
     }
 }
-pub(crate) unsafe fn release(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
+pub(crate) fn release(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
     unsafe {
         let cubes = sr.emit.is_some() && sr.rows.is_none() && !spec_distinct(&*sr.spec);
         pg_try(|eb| {

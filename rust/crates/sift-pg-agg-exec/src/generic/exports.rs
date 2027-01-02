@@ -10,8 +10,8 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
 use sift_pg_core::sys::crt::host_cb as native_ast;
-pub unsafe fn agg_gen_bytes(ag: &CAggGen) -> u64 {
-    unsafe { s1_pg_call(0, || gen_mem_bytes(ag)) }
+pub fn agg_gen_bytes(ag: &CAggGen) -> u64 {
+    s1_pg_call(0, || gen_mem_bytes(ag))
 }
 fn gen_mem_bytes(ag: &CAggGen) -> Result<u64, SiftError> {
     unsafe {
@@ -41,8 +41,8 @@ fn gen_mem_bytes(ag: &CAggGen) -> Result<u64, SiftError> {
         }
     }
 }
-pub unsafe fn agg_gen_can_spill(ag: &CAggGen) -> bool {
-    unsafe { s1_pg_call(false, || gen_can_spill(ag)) }
+pub fn agg_gen_can_spill(ag: &CAggGen) -> bool {
+    s1_pg_call(false, || gen_can_spill(ag))
 }
 fn gen_can_spill(ag: &CAggGen) -> Result<bool, SiftError> {
     unsafe {
@@ -114,7 +114,7 @@ fn eval_const_arg(expr: *mut u8, cx: *mut u8, typid: u32) -> Result<(u64, bool),
 fn var_attno(var: *mut sift_abi::PgNode) -> c_int {
     c_int::from(((native_ast::var_info(var.cast_const()) >> 16) & 0xffff) as i16)
 }
-pub(crate) unsafe fn gen_agg_new(ag: &mut CAggGen, aref: u64, j: usize) -> Result<*mut CAggGenAggHead, SiftError> {
+pub(crate) fn gen_agg_new(ag: &mut CAggGen, aref: u64, j: usize) -> Result<*mut CAggGenAggHead, SiftError> {
     unsafe {
         let rargs = u64_p::<sift_abi::PgList>(native_ast::agg_args(aref as *const _));
         let mut ntrans = 0i64;

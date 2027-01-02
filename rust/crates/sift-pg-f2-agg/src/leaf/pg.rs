@@ -66,7 +66,7 @@ pub unsafe fn pdel_may_hit(px: *const sift_abi::HostPendingIndex, ix: *const CSi
     e.tid_max >= p.tid_min && e.tid_min <= p.tid_max && (e.blk_bloom & p.blk_bloom) != 0
 }
 #[inline]
-pub unsafe fn cd_patch_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDeltaPatch {
+pub fn cd_patch_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDeltaPatch {
     while it.n > 0 {
         let i = (it.n - 1) as usize;
         if it.at[i] < it.end[i] {

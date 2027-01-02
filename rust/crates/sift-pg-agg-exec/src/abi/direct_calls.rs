@@ -6,7 +6,7 @@ pub(crate) use crate::leaf::grp_compact::{
 };
 pub(crate) use crate::win::partsort_exec::sift_win_partsort_open;
 use sift_host::SiftError;
-pub unsafe fn group_reset_state(g: &mut CSiftAggGroup, mode: u32) -> Result<(), SiftError> {
+pub fn group_reset_state(g: &mut CSiftAggGroup, mode: u32) -> Result<(), SiftError> {
     unsafe { crate::spill::group::reset_state(g, mode as i32) }
 }
 pub(crate) use crate::group::dist::group_dist_dict_drain;

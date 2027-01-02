@@ -37,7 +37,7 @@ pub struct CSiftBatchIter {
 }
 
 #[inline]
-pub unsafe fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
+pub fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
     unsafe { VecView::with_len(v, r + 1) }.is_nan(r)
 }
 
@@ -297,7 +297,7 @@ pub extern "C" fn sift_agg_vec_datum(
 #[inline]
 pub fn vec_datum_res(vec: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<(u64, bool), SiftError> {
     let idx = usize::from(r);
-    let value = if unsafe { vec_nan_at(vec, idx) } {
+    let value = if vec_nan_at(vec, idx) {
         datum_numeric_nan_res()?
     } else if !vec.valid_at(idx) {
         return Ok((0, true));

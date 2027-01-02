@@ -188,19 +188,17 @@ fn load_range_zone_rs(
     o: &GranuleOffer<'_>,
     z_out: &mut SiftZone,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let phys = if mr.range_leaf >= 0 { o.leaf(mr.range_leaf) } else { -1 };
-        if phys < 0 || !o.gd().is_some() {
-            return Ok(false);
-        }
-        map_ensure_part_exc(mr, o)?;
-        let Some(zone) = sift_agg_preagg_load_range_zone(o, phys, &mut mr.part_preds)? else { return Ok(false) };
-        if zone.flags & sift_abi::format::SIFT_ZONE_NONE != 0 || !zone_has_int_range(&zone) {
-            return Ok(false);
-        }
-        *z_out = zone;
-        Ok(true)
+    let phys = if mr.range_leaf >= 0 { o.leaf(mr.range_leaf) } else { -1 };
+    if phys < 0 || !o.gd().is_some() {
+        return Ok(false);
     }
+    map_ensure_part_exc(mr, o)?;
+    let Some(zone) = sift_agg_preagg_load_range_zone(o, phys, &mut mr.part_preds)? else { return Ok(false) };
+    if zone.flags & sift_abi::format::SIFT_ZONE_NONE != 0 || !zone_has_int_range(&zone) {
+        return Ok(false);
+    }
+    *z_out = zone;
+    Ok(true)
 }
 pub(super) fn open_month_day_recs_rs(
     mr: &mut CMapPreagg<'_>,

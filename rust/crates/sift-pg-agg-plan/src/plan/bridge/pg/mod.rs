@@ -181,7 +181,7 @@ pub fn vec_to_list<'pg>(v: &[u64]) -> Result<NodeOpt<'pg>, SiftError> {
     Ok(l)
 }
 #[inline]
-pub unsafe fn run_pg<T: Copy, F>(default: T, f: F) -> T
+pub fn run_pg<T: Copy, F>(default: T, f: F) -> T
 where
     F: FnOnce() -> Result<T, SiftError>,
 {

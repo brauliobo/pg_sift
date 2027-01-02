@@ -63,7 +63,7 @@ fn reads_late(n: NodeOpt<'_>, p: &mut CAggPlan) -> PlanResult<bool> {
     if n.is_none() {
         return Ok(false);
     }
-    if let Some(col) = unsafe { unnest_column_inner(p, n)? }
+    if let Some(col) = unnest_column_inner(p, n)?
         && col.src == SAGG_SRC_ELEM
     {
         return Ok(p.seed().is_some_and(|x| elem_is_late(&x.elem, col.slot)));

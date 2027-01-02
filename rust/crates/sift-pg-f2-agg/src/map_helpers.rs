@@ -35,7 +35,7 @@ pub(crate) const fn preagg_is_date_month_dim(dim_kind: u8) -> bool {
     dim_kind == SIFT_PDIM_MONTH || dim_kind == SIFT_PDIM_DATE_MONTH
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn map_cell_dims_rs(
+pub(crate) fn map_cell_dims_rs(
     mr: &mut crate::map::abi::CMapPreagg<'_>,
     cell: crate::preagg::cells::view::StoredCell<'_>,
     n: u32,
@@ -75,7 +75,7 @@ pub(crate) unsafe fn map_cell_dims_rs(
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn map_bin_value_range(
+pub(crate) fn map_bin_value_range(
     mr: &mut crate::map::abi::CMapPreagg<'_>,
     cd: &elem_month::CSiftPreaggCubeDesc,
     b: core::ffi::c_int,
@@ -201,7 +201,7 @@ unsafe extern "C" {
     ) -> *mut core::ffi::c_void;
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn map_ensure_part_exc(
+pub(crate) fn map_ensure_part_exc(
     mr: &mut crate::map::abi::CMapPreagg<'_>,
     o: &sift_pg_f2_storage::host::GranuleOffer<'_>,
 ) -> Result<(), sift_host::SiftError> {

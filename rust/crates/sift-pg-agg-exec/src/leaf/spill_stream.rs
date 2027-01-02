@@ -11,7 +11,7 @@ pub fn sift_r3_sp_arena_limit() -> u64 {
     unsafe { super::direct::sift_leaf_spill_limit() }
 }
 pub(crate) fn append_bytes(hb: &mut CSiftHugeBytes, bytes: &[u8]) -> Result<(), sift_host::SiftError> {
-    super::direct::try_pg(|| unsafe { crate::abi::inline::sift_hbytes_put(hb, bytes) })
+    super::direct::try_pg(|| crate::abi::inline::sift_hbytes_put(hb, bytes))
 }
 pub(crate) fn append_text_key(buf: &mut CSiftHugeBytes, text: &[u8]) -> Result<(), sift_host::SiftError> {
     append_bytes(buf, &(text.len() as u32).to_ne_bytes())?;

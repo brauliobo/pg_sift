@@ -10,13 +10,13 @@ unsafe extern "C" {
 }
 pub(crate) fn coll_is_c(collid: u32) -> bool {
     // SAFETY: `sift_collate_is_c` takes a plain collation OID.
-    unsafe { crate::abi::inline::sift_collate_is_c(collid) }
+    crate::abi::inline::sift_collate_is_c(collid)
 }
 pub(crate) fn coll_name(collid: u32) -> Result<Option<String>, SiftError> {
     // SAFETY: PostgreSQL `get_collation_name` takes a plain collation OID.
     unsafe { Ok(sift_pg_base::guard::opt_cstr(c_try(|| get_collation_name(collid))?).map(str::to_owned)) }
 }
-pub(crate) unsafe fn vexpr_raise_special(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftError> {
+pub(crate) fn vexpr_raise_special(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftError> {
     use crate::vexpr::kern::{E_FDIV0, E_FOVF, E_FUNF};
     // SAFETY: `fail.host` is a live `ErrorData` when `fail.kind` is not a float error.
     unsafe {

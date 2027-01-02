@@ -59,7 +59,7 @@ pub extern "C" fn sift_vec_gather(
         gather_rows(out, out_valid, out_data, src, indices, n)
     });
 }
-pub unsafe fn gather_rows(
+pub fn gather_rows(
     out: Option<&mut MaybeUninit<CSiftVec>>,
     out_valid: Option<&mut [MaybeUninit<u64>; VEC_WORDS]>,
     out_data: Option<PgRef<'_, MaybeUninit<u8>>>,

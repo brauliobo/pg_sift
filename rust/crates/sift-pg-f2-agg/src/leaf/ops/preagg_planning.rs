@@ -104,7 +104,7 @@ pub(crate) unsafe fn pp_agg_key_bin(spec: *const u8, u0: u64) -> Result<*const u
     Ok(result.cast_const())
 }
 
-pub(crate) unsafe fn pp_agg_correction_view(
+pub(crate) fn pp_agg_correction_view(
     offer: &sift_pg_f2_storage::host::GranuleOffer<'_>,
     want: &[bool],
 ) -> Result<sift_pg_f2_storage::storage::abi::granule::CGranuleView, SiftError> {

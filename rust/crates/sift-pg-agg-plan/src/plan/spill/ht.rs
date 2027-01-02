@@ -366,6 +366,6 @@ pub fn sift_genkey_new<'a>(
         RsGenKey::new(cx, typid, collid).map(Some)
     })
 }
-pub unsafe fn sift_genkey_intern(k: &mut RsGenKey<'_>, value: usize) -> u32 {
+pub fn sift_genkey_intern(k: &mut RsGenKey<'_>, value: usize) -> u32 {
     rs_out(|| k.intern(value))
 }

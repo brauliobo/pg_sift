@@ -249,5 +249,5 @@ pub(crate) fn refuse_single(plan: NodeOpt<'_>, detail: NodeOpt<'_>) -> Result<()
     let tup = plan.inputs().base.map_or(0., |v| v.tuples());
     // SAFETY: the arm is a static string.
     let arm = unsafe { PgRef::from_raw(c"single".as_ptr().cast_mut().cast()) };
-    unsafe { sift_agg_arm_refused_rows(arm, why as u32, detail, tup) }
+    sift_agg_arm_refused_rows(arm, why as u32, detail, tup)
 }

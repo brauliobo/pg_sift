@@ -322,23 +322,21 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
     elig: bool,
     scanned: u64,
 ) {
-    unsafe {
-        run_pg_res((), || {
-            if let Some(par) = pa {
-                return preagg_end_inner(par);
-            }
-            let (Some(sr), Some(index)) = (spec, index) else {
-                return Ok(());
-            };
-            if !elig || scanned == 0 {
-                return Ok(());
-            }
-            let cubeable = sift_agg_spec_cubeable(sr, sr.derived_preagg != 0, true, true);
-            let slug = preagg_finish_slug(sr.tid_range, sr.nfilters, cubeable);
-            sift_stats_rollup_miss(index.oid(), Some(slug), false, 1, scanned as i64);
-            pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, scanned)
-        });
-    }
+    run_pg_res((), || {
+        if let Some(par) = pa {
+            return preagg_end_inner(par);
+        }
+        let (Some(sr), Some(index)) = (spec, index) else {
+            return Ok(());
+        };
+        if !elig || scanned == 0 {
+            return Ok(());
+        }
+        let cubeable = sift_agg_spec_cubeable(sr, sr.derived_preagg != 0, true, true);
+        let slug = preagg_finish_slug(sr.tid_range, sr.nfilters, cubeable);
+        sift_stats_rollup_miss(index.oid(), Some(slug), false, 1, scanned as i64);
+        pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, scanned)
+    });
 }
 pub(crate) fn bind_cube(
     par: &CSiftAggPreagg,

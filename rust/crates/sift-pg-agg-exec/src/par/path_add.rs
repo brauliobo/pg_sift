@@ -57,7 +57,7 @@ unsafe fn unsafe_wk(
             || !c_try(|| is_parallel_safe(r, hv.cast()))?)
     }
 }
-pub unsafe fn sift_agg_par_distinct_why(sp: &CSiftAggSpec) -> *const c_char {
+pub fn sift_agg_par_distinct_why(sp: &CSiftAggSpec) -> *const c_char {
     unsafe {
         let (mut nd, mut ht) = (0u32, false);
         for j in 0..sp.calls.len() {

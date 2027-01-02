@@ -287,10 +287,7 @@ fn project_hash_col(
 }
 /// # Safety
 /// `input` holds one dimension, flag and lookup pointer for each dimension of `input.x`, each with live columns and keys.
-pub(in crate::plan) unsafe fn with_intersect<T>(
-    input: &CSiftStarIntersectIn,
-    f: impl FnOnce(StarIntersect<'_>) -> T,
-) -> T {
+pub(in crate::plan) fn with_intersect<T>(input: &CSiftStarIntersectIn, f: impl FnOnce(StarIntersect<'_>) -> T) -> T {
     unsafe {
         let x = &*input.x;
         let nd = (x.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);

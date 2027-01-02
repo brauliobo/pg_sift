@@ -63,7 +63,7 @@ pub fn planner_settings(
             && ext.is_null()
             && crate::plan::expr::compile::spec_serial_why(super::super::opt_nodes!(a0.cast())[0], sp_ref)?.is_none()
             && !(ex_fl && crate::plan::expr::compile::has_float_sum_avg(sp_ref)?)
-            && unsafe { sift_agg_par_distinct_why(sp_ref) }.is_null();
+            && sift_agg_par_distinct_why(sp_ref).is_null();
         let ok = g0.max_workers > 0
             && spar
             && cpar

@@ -221,15 +221,15 @@ pub const fn int_width_of_oid(typid: u32) -> u8 {
     }
 }
 #[inline]
-pub unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
+pub fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
     unsafe { VecView::with_len(v, r + 1) }.int_at(r)
 }
 #[inline]
-pub unsafe fn vec_is_valid(v: &CSiftVec, r: usize) -> bool {
+pub fn vec_is_valid(v: &CSiftVec, r: usize) -> bool {
     unsafe { VecView::with_len(v, r + 1) }.is_valid(r)
 }
 #[inline]
-pub unsafe fn vec_is_nan(v: &CSiftVec, r: usize) -> bool {
+pub fn vec_is_nan(v: &CSiftVec, r: usize) -> bool {
     unsafe { VecView::with_len(v, r + 1) }.is_nan(r)
 }
 #[inline]
@@ -325,7 +325,7 @@ fn agg_item_reads_input(kind: u32, nxcols: c_int) -> bool {
 ///
 /// # Safety
 /// The pointers in `spec` are valid.
-pub unsafe fn vec_takes_nan(spec: &CSiftAggSpec, v: i32) -> bool {
+pub fn vec_takes_nan(spec: &CSiftAggSpec, v: i32) -> bool {
     let Ok(at) = usize::try_from(v) else {
         return false;
     };

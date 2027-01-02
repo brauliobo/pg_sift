@@ -43,7 +43,7 @@ impl ScopePlan<'_> {
             };
             (open, scan) = scan_price_rs(planner_root, table, index, 0, vqual)?;
             // SAFETY: `index` is a live `IndexOptInfo` from the planner.
-            parts = unsafe { sift_agg_index_parts(index) }?;
+            parts = sift_agg_index_parts(index)?;
         } else {
             let table = self.spec.relid;
             // SAFETY: the nodes are live, and the two prices are locals.

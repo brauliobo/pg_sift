@@ -45,7 +45,7 @@ pub(crate) fn scaled_numeric(lo: u64, hi: i64, scale: i32) -> Result<u64, SiftEr
 
 #[inline]
 pub(crate) fn datum_copy(val: u64, byval: bool, typlen: i16) -> Result<u64, SiftError> {
-    unsafe { datum_copy_try(val, byval, i32::from(typlen)) }
+    datum_copy_try(val, byval, i32::from(typlen))
 }
 
 #[inline]

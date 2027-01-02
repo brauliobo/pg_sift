@@ -191,7 +191,7 @@ pub fn sift_agg_preagg_zone_const_col_ok(o: &GranuleOffer<'_>, raw_leaf: c_int, 
             && d.store == SIFT_COLS_INT
     }
 }
-pub unsafe fn sift_agg_preagg_zone_const_part_ok(
+pub fn sift_agg_preagg_zone_const_part_ok(
     o: &GranuleOffer<'_>,
     raw_leaf: c_int,
     phys_leaf: c_int,

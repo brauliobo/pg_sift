@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_agg_preagg_star_ok(spec: *const CSiftAggSpec) -> b
 }
 
 pub fn sift_agg_spec_cubeable(spec: &CSiftAggSpec, sketches: bool, paths: bool, sets: bool) -> bool {
-    unsafe { agg_spec_cubeable_inner(Some(spec), sketches, paths, sets) }
+    agg_spec_cubeable_inner(Some(spec), sketches, paths, sets)
 }
 
 #[inline]

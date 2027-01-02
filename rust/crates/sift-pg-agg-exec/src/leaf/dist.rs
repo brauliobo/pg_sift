@@ -116,12 +116,10 @@ impl<'a> DistinctInput<'a> {
     }
 
     pub(crate) fn append(self, key: &mut CSiftBytes, row: u16) -> Result<(), sift_host::SiftError> {
-        unsafe {
-            for v in core::iter::once(self.first).chain(self.extra.iter().copied()) {
-                crate::vexpr::dkey::sift_dkey_vec(key, v, row)?;
-            }
-            Ok(())
+        for v in core::iter::once(self.first).chain(self.extra.iter().copied()) {
+            crate::vexpr::dkey::sift_dkey_vec(key, v, row)?;
         }
+        Ok(())
     }
 }
 pub(crate) fn call_dist_put(

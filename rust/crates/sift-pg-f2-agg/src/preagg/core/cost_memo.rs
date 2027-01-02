@@ -565,5 +565,5 @@ pub unsafe extern "C" fn sift_agg_derived_preagg_catalog_def(
     index: &HostRel,
     base: &sift_abi::HostRel,
 ) -> *const CSiftPreaggIndexSpec {
-    unsafe { run_pg_res(ptr::null(), || Ok(catalog_def_inner(heap, index, base)?.map_or(ptr::null(), ptr::from_ref))) }
+    run_pg_res(ptr::null(), || Ok(catalog_def_inner(heap, index, base)?.map_or(ptr::null(), ptr::from_ref)))
 }

@@ -5,7 +5,7 @@ pub use sift_pg_agg_exec::compat::execution_kernels::c_api::{
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::c_api::{sift_agg_rows_finish, sift_agg_rows_next};
 use sift_pg_base::pg::borrow::PgRefOpt;
-pub unsafe fn sift_agg_rows_skip(a0: NodeOpt<'_>, a1: i64) {
+pub fn sift_agg_rows_skip(a0: NodeOpt<'_>, a1: i64) {
     unsafe { sift_pg_agg_exec::compat::execution_kernels::c_api::sift_agg_rows_skip(a0.as_ptr().cast(), a1) }
 }
 pub use sift_pg_agg_exec::compat::execution_kernels::c_api::{sift_str_batch_upsert, sift_wide_batch_init};

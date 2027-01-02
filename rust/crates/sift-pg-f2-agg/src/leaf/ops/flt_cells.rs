@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     Ok(true)
 }
 
-pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
+pub(crate) fn sift_f2e_pg_residual_sample_frac(
     heap: &HostRel,
     base: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,

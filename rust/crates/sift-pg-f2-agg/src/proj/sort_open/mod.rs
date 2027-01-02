@@ -232,7 +232,7 @@ impl SortScan {
     /// The memory that the scan holds, with that of its cursors when `children` is set.
     fn held_bytes(&self, children: bool) -> usize {
         // SAFETY: the memory of the scan is current while it opens.
-        let held = unsafe { sift_r3_pg_mcxt_alloc_bytes(children) };
+        let held = sift_r3_pg_mcxt_alloc_bytes(children);
         held + self.streams.capacity() * (size_of::<PartStream>() + HEAD_BYTES)
     }
 

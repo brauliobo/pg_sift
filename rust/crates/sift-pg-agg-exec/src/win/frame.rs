@@ -123,7 +123,7 @@ pub fn frame_row_cell_mut(row: &mut [u8], f: usize) -> &mut FrameCell {
     unsafe { &mut *row.as_mut_ptr().add(off).cast::<FrameCell>() }
 }
 use crate::common::{vec_int_at, vec_is_valid as vec_valid_at};
-pub unsafe fn with_win_func_flags<R>(
+pub fn with_win_func_flags<R>(
     sp: &CSiftWindowSpec,
     flag_of: impl Fn(&CSiftWinFuncSpec) -> bool,
     f: impl FnOnce(&CSiftWindowSpec, &[u32], &[bool]) -> R,
@@ -143,13 +143,11 @@ pub unsafe fn with_win_func_flags<R>(
     f(sp, &kvec, &fvec)
 }
 pub fn sift_win_needs_frame_buf(spec: &CSiftWindowSpec) -> bool {
-    unsafe {
-        with_win_func_flags(
-            spec,
-            |fs| matches!(fs.arg_type, SVEC_I32 | SVEC_I64 | SVEC_F64),
-            |sp, kinds, fast| safe_needs_frame_buf(sp.mode, sp.has_frame, kinds, fast),
-        )
-    }
+    with_win_func_flags(
+        spec,
+        |fs| matches!(fs.arg_type, SVEC_I32 | SVEC_I64 | SVEC_F64),
+        |sp, kinds, fast| safe_needs_frame_buf(sp.mode, sp.has_frame, kinds, fast),
+    )
 }
 pub fn sift_rs_win_frame_create<'a>(
     cxt: McxtRef<'a>,

@@ -42,8 +42,8 @@ use sift_abi::handles::{SiftAggSpec, SiftTwoExtPlan};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::ExprState;
-pub unsafe fn group_dist_init(g: &mut CSiftAggGroup) {
-    crate::common::pg_run_void(|| unsafe { sift_rs_group_dist_init(g) });
+pub fn group_dist_init(g: &mut CSiftAggGroup) {
+    crate::common::pg_run_void(|| sift_rs_group_dist_init(g));
 }
 pub unsafe extern "C" fn sift_agg_group_merge_cells(
     g: *mut CSiftAggGroup,
@@ -417,7 +417,7 @@ pub unsafe fn sift_str_batch_upsert(
 ) {
     unsafe { crate::common::pg_run_void(|| str_batch_upsert(ht, &*kv, sl, n, h, s)) };
 }
-pub unsafe fn group_sets_settle(g: &mut CSiftAggGroup) {
+pub fn group_sets_settle(g: &mut CSiftAggGroup) {
     unsafe { crate::common::pg_run_void(|| group_sets_settle_rs(g)) };
 }
 pub unsafe fn group_compact_batch(

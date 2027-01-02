@@ -99,7 +99,7 @@ impl GjCursor {
     ) -> Result<(), SiftError> {
         let mut next = 0;
         if let Some(table) = tab.filter(|t| t.hcap != 0) {
-            let skip = jtype == SGJ_SEMI && bits.is_some() && unsafe { sift_agg2_gj_bits_get(bits, ord) }?;
+            let skip = jtype == SGJ_SEMI && bits.is_some() && sift_agg2_gj_bits_get(bits, ord)?;
             if !skip {
                 let buckets = unsafe { crate::guard::opt_slice(table.head, table.hcap as usize) };
                 next = buckets[((hash as u32) & (table.hcap - 1)) as usize];

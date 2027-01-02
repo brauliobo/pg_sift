@@ -83,7 +83,7 @@ fn sort_begin(o: &mut SiftAggOrder) -> Result<(), SiftError> {
         }
     }
 }
-unsafe fn sort_groups(
+fn sort_groups(
     o: &mut SiftAggOrder,
     slot: &sift_abi::HostSlot,
     next: Option<SiftAggGroupNext>,

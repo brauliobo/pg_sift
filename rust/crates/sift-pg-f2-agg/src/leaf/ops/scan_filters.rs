@@ -46,14 +46,14 @@ pub(crate) unsafe fn sift_pg_scan_rel_meta(rel: *mut HostRel, is_table: bool) ->
     })
 }
 
-pub(crate) unsafe fn sift_pg_sf_quals_read(s: &CAggScan<'_>, c: &CAggCol) -> bool {
+pub(crate) fn sift_pg_sf_quals_read(s: &CAggScan<'_>, c: &CAggCol) -> bool {
     let a = unsafe {
         leaf::preaggregate::AggMemberVatt::new(crate::common::host_arg(s.spec), crate::common::host_arg(c)).query()
     };
     a.flag0
 }
 
-pub(crate) unsafe fn sift_pg_sf_bind_gates(sr: &mut CAggScan<'_>, any_only: bool) -> Result<bool, SiftError> {
+pub(crate) fn sift_pg_sf_bind_gates(sr: &mut CAggScan<'_>, any_only: bool) -> Result<bool, SiftError> {
     let mut a9 = leaf::preaggregate::AggSpecNvec::new(
         9,
         ptr::null_mut(),
@@ -195,16 +195,12 @@ pub(crate) unsafe fn sf_json_array_length_raise(
     pg_try(|eb| unsafe { a.call(eb) })
 }
 
-pub(crate) unsafe fn sf_json_float_int_raise(typid: u32, fval: f64) -> Result<(), SiftError> {
+pub(crate) fn sf_json_float_int_raise(typid: u32, fval: f64) -> Result<(), SiftError> {
     let mut a = leaf::preaggregate::AggJsonFloatIntRaise::new(typid, fval);
     pg_try(|eb| unsafe { a.call(eb) })
 }
 
-pub(crate) unsafe fn sift_pg_mem_init_info(
-    sr: &CAggScan<'_>,
-    cr: &CSiftAggCol,
-    mr: &mut CAggMember,
-) -> Result<(), SiftError> {
+pub(crate) fn sift_pg_mem_init_info(sr: &CAggScan<'_>, cr: &CSiftAggCol, mr: &mut CAggMember) -> Result<(), SiftError> {
     let spec_p = core::ptr::from_ref(sr.spec).cast_mut();
     let mut mp = leaf::preaggregate::AggMemberPath::new(i32::from(cr.jmember), spec_p.cast());
     pg_try(|eb| unsafe { mp.call(eb) })?;
@@ -375,7 +371,7 @@ pub(crate) unsafe fn mem_jb_make_array_length_expr(
     Ok(mf.arg0.cast())
 }
 
-pub(crate) unsafe fn mem_jb_numeric_match_val(c: &CAggCol) -> i64 {
+pub(crate) fn mem_jb_numeric_match_val(c: &CAggCol) -> i64 {
     let nm = unsafe { (*c.member).numeric_match };
     unsafe { node_view(nm.cast::<sift_abi::PgNode>().as_ref(), false) }.value as i64
 }

@@ -460,7 +460,7 @@ pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
         sift_f2as_pg_vet_end(vet, err);
     }
 }
-pub unsafe fn sift_f2as_pg_preagg_try_granule_fn() -> *const c_void {
+pub fn sift_f2as_pg_preagg_try_granule_fn() -> *const c_void {
     cbs_main()[3]
 }
 pub unsafe fn sift_f2as_pg_agg_store_key_preds(

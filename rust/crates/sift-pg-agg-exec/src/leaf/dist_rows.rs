@@ -20,7 +20,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::PgSlice;
 fn put_group_key(key: &mut CSiftBytes, nulls: u64, bytes: &[u8]) -> Result<(), SiftError> {
     let plen = size_of::<u64>() as u32 + bytes.len() as u32;
-    unsafe {
+    {
         append(key, &plen.to_ne_bytes())?;
         append(key, &nulls.to_ne_bytes())?;
         append(key, bytes)

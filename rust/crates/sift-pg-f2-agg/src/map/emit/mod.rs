@@ -48,7 +48,7 @@ pub(crate) fn sift_agg_map_dim_emit_prep(mr: &mut CMapPreagg<'_>, n: u32) -> Res
     }
     if dc.month_shifted {
         if dc.month_in_jexpr {
-            unsafe { set_batch_rows(&mut dc.shift_vec, n)? };
+            set_batch_rows(&mut dc.shift_vec, n)?;
         } else {
             run.out().set_rows(dc.month_date_slot, n)?;
         }
@@ -57,13 +57,13 @@ pub(crate) fn sift_agg_map_dim_emit_prep(mr: &mut CMapPreagg<'_>, n: u32) -> Res
     while mask != 0 {
         let p = mask.trailing_zeros() as usize;
         mask &= mask - 1;
-        unsafe { set_batch_rows(&mut dc.lvec[p], n)? };
+        set_batch_rows(&mut dc.lvec[p], n)?;
     }
     let mut mask = dc.kdim_pay_used;
     while mask != 0 {
         let p = mask.trailing_zeros() as usize;
         mask &= mask - 1;
-        unsafe { set_batch_rows(&mut dc.kvec[p], n)? };
+        set_batch_rows(&mut dc.kvec[p], n)?;
     }
     Ok(())
 }

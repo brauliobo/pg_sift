@@ -78,7 +78,7 @@ impl core::fmt::Debug for RsAggGenKeys {
     }
 }
 #[inline]
-unsafe fn key_datum_image<'a>(g: &RsAggGenKeys, k: usize, datum: &'a [u8; size_of::<usize>()]) -> Option<&'a [u8]> {
+fn key_datum_image<'a>(g: &RsAggGenKeys, k: usize, datum: &'a [u8; size_of::<usize>()]) -> Option<&'a [u8]> {
     unsafe {
         if g.typbyval[k] {
             return Some(datum);
@@ -193,7 +193,7 @@ fn key_native_code(g: &mut RsAggGenKeys, k: usize, v: &CSiftVec, r: u16, insert:
     }
 }
 fn key_row_code(g: &mut RsAggGenKeys, k: usize, v: &CSiftVec, r: u16, insert: bool) -> Result<u32, SiftError> {
-    if unsafe { vec_nan_at(v, usize::from(r)) } {
+    if vec_nan_at(v, usize::from(r)) {
         if insert && g.nan_code[k] == 0 {
             let nan = datum_numeric_nan_res()?;
             g.nan_code[k] = g.key_mut(k)?.intern(nan)?;
@@ -400,7 +400,7 @@ pub fn sift_agg_genkeys_vec_hash(g: &RsAggGenKeys, k: c_int, v: &CSiftVec, r: u1
     if ki >= g.nkeys || idx >= usize::from(v.len()) {
         return 0;
     }
-    if unsafe { vec_nan_at(v, idx) } {
+    if vec_nan_at(v, idx) {
         if g.nan_code[ki] != 0 {
             return rs_out(|| Ok(g.key(ki)?.table().code_hash(g.nan_code[ki])));
         }

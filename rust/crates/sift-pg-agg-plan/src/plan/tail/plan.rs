@@ -14,7 +14,7 @@ use sift_planner::plan_tail::{
 ///
 /// # Safety
 /// The current memory context must live for as long as `spec`.
-pub unsafe fn place_date_shift_keys(
+pub fn place_date_shift_keys(
     spec: &mut CSiftAggSpec,
     base: &CSiftAggCol,
     has_base: bool,

@@ -116,7 +116,7 @@ fn column(p: &mut CAggPlan, sh: &Shape, d: i32, v: Var<'_>) -> Result<Option<CSi
 fn expression(p: &mut CAggPlan, sh: &Shape, d: usize, k: usize, probe: Node<'_>) -> Found {
     let saved = (p.elem_rel, p.elem_map, p.elem_stream);
     // SAFETY: test metadata borrows the current plan and the expression is copied into the planner context.
-    let e = unsafe {
+    let e = {
         if !sh.test_dims.is_null() && d as i32 >= sh.nmain {
             let Some(info) = tests::unnest_test_info_inner(p, d as i32, true)? else { return Ok(false) };
             p.elem_rel = info.elem_rel.cast();

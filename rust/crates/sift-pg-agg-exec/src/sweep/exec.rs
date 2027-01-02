@@ -82,7 +82,7 @@ unsafe fn merge_accumulators(group: *mut CSiftAggGroup, dst: *mut Acc, src: *con
     }
     Ok(())
 }
-unsafe fn rec_absorb_table(
+fn rec_absorb_table(
     into: &mut CSiftAggGroup,
     from: &CSiftAggGroup,
     fs: &CAggSet,
@@ -111,7 +111,7 @@ unsafe fn rec_absorb_table(
     }
     Ok(())
 }
-unsafe fn compact_absorb_local(into_r: &mut CAggSet, from_r: &CAggSet) -> Result<(), SiftError> {
+fn compact_absorb_local(into_r: &mut CAggSet, from_r: &CAggSet) -> Result<(), SiftError> {
     unsafe {
         let (g, Some(c)) = (into_r.owner, from_r.compact()) else { return Ok(()) };
         let naggs = (&*(*g).spec).calls.len();
@@ -126,7 +126,7 @@ unsafe fn compact_absorb_local(into_r: &mut CAggSet, from_r: &CAggSet) -> Result
     }
     Ok(())
 }
-unsafe fn agg_group_absorb_local(into: &mut CSiftAggGroup, from: &mut CSiftAggGroup) -> Result<bool, SiftError> {
+fn agg_group_absorb_local(into: &mut CSiftAggGroup, from: &mut CSiftAggGroup) -> Result<bool, SiftError> {
     unsafe {
         let is_ptr = into.set_ptr(0);
         let fs_ptr = from.set_ptr(0);
@@ -165,7 +165,7 @@ unsafe fn agg_group_absorb_local(into: &mut CSiftAggGroup, from: &mut CSiftAggGr
         Ok(!into.spilled)
     }
 }
-unsafe fn sweep_band_group(w: &mut SiftAggSweep, b: u32) -> Result<(&mut CSiftAggGroup, &CSiftBatchSel), SiftError> {
+fn sweep_band_group(w: &mut SiftAggSweep, b: u32) -> Result<(&mut CSiftAggGroup, &CSiftBatchSel), SiftError> {
     unsafe {
         let slot = w.band.add(b as usize);
         if (*slot).is_null() {

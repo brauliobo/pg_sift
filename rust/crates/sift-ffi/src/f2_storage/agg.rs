@@ -119,7 +119,7 @@ pub(super) const AGG_HOST: AggHost = AggHost {
                                 tids_out,
                                 dead_out,
                                 any_dead_out,
-                                dv_done_out| unsafe {
+                                dv_done_out| {
         crate::f2::agg::scan::bridge::sift_f2_scan_bridge_probe(
             crate::f2::agg::scan::bridge::SiftF2ScanBridgeProbeArgs {
                 rel,

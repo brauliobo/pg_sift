@@ -40,7 +40,7 @@ const _: () = {
     assert!(offset_of!(CF2AggGranState, gran) == 192);
 };
 fn stats(t: &CSiftTournament) -> Result<ptr::NonNull<SiftTournStats>, SiftError> {
-    unsafe { pg_tourn::sift_tourn_stats(t) }
+    pg_tourn::sift_tourn_stats(t)
         .and_then(|st| ptr::NonNull::new(st.as_ptr()))
         .ok_or_else(|| SiftError::invariant("missing tournament statistics"))
 }

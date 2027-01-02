@@ -21,7 +21,7 @@ pub(crate) unsafe fn scan_mask_empty_rs(mask: *const u64, nrows: c_int) -> bool 
     let words = (nrows.max(0) as usize).div_ceil(64);
     unsafe { sift_pg_base::guard::opt_slice(mask, words) }.iter().all(|&w| w == 0)
 }
-pub unsafe fn sift_f2as_pg_stat_add(kind: c_int, n: u64) {
+pub fn sift_f2as_pg_stat_add(kind: c_int, n: u64) {
     let mut r = expr::F2AsScanStat { statistic: kind, amount: n };
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_f2as_scan_stat(&mut r, &mut eb) };
@@ -436,7 +436,7 @@ pub unsafe fn sift_f2as_pg_inj_run_derive(
 pub fn sift_f2as_pg_max_scale() -> c_int {
     cbs_ext().max_scale
 }
-pub unsafe fn sift_f2as_pg_col_def_datum_ok(cd: &CColDef, nleaves: c_int) -> bool {
+pub fn sift_f2as_pg_col_def_datum_ok(cd: &CColDef, nleaves: c_int) -> bool {
     use sift_abi::col::*;
     unsafe {
         let arrlen_head = cd.r#type == SIFT_COLT_VARLENA && cd.lanes == 2 && (cd.flags & 0x0004) == 0;

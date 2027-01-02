@@ -105,7 +105,7 @@ fn win_carry_and_par_distinct_bits_or() {
     let mut typids = [INT4OID];
     let spec = CSiftWinCarrySpec { nvars: 1, slot: slots.as_mut_ptr(), typid: typids.as_mut_ptr(), max_bytes: 65_536 };
     // SAFETY: valid spec pointer.
-    let mut c = unsafe { sift_rs_win_carry_create(&spec) };
+    let mut c = sift_rs_win_carry_create(&spec);
     let mut vals = [0usize];
     let mut nulls = [false];
     assert!(!c.take(42, &mut vals, &mut nulls));

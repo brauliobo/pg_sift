@@ -145,7 +145,7 @@ pub extern "C" fn agg_index_complete(index: Option<PgRef<'_, sys::IndexOptInfo>>
 pub(crate) fn index_col_impl(index: Option<PgRef<'_, sys::IndexOptInfo>>, column: i16) -> i32 {
     let words = fields::index(index.as_ptr().cast());
     // SAFETY: the words give the keys of the index and their number.
-    let keys = unsafe { crate::ile::pg::index_opt_keys(words[4], words[3] as usize) };
+    let keys = crate::ile::pg::index_opt_keys(words[4], words[3] as usize);
     let at = keys.iter().position(|&key| key == i32::from(column)).filter(|_| column > 0);
     at.map_or(-1, |at| at as i32)
 }

@@ -354,7 +354,7 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
     }
     Ok(n)
 }
-pub(crate) unsafe fn sift_pg_map_load_part_dict<'a>(
+pub(crate) fn sift_pg_map_load_part_dict<'a>(
     o: &GranuleOffer<'_>,
     leaf: c_int,
 ) -> Result<Option<&'a CSiftPartDict>, SiftError> {
@@ -560,7 +560,7 @@ pub(crate) unsafe fn sift_pg_map_pull_only_granule<U>(
     let mut a = leaf::preaggregate::F2PullBegin::new(u.cast(), o_m.cast(), sp_m.cast());
     pg_try(|eb| unsafe { a.call(eb) })
 }
-pub(crate) unsafe fn sift_pg_map_inline_ok(o: &GranuleOffer<'_>) -> bool {
+pub(crate) fn sift_pg_map_inline_ok(o: &GranuleOffer<'_>) -> bool {
     let o_m = core::ptr::from_ref(o.record()).cast_mut();
     let a = unsafe { leaf::preaggregate::F2Rel::new(o_m.cast()).query() };
     a.flag0

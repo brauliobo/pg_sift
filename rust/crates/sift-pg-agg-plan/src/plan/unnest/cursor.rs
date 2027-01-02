@@ -34,10 +34,10 @@ fn borrow_unnest_in(inp: &CSiftUnnestIn) -> UnnestSlices<'_> {
         }
     }
 }
-pub unsafe fn sift_unnest_done(input: &CSiftUnnestIn, cur: &CSiftUnnestCursor) -> bool {
+pub fn sift_unnest_done(input: &CSiftUnnestIn, cur: &CSiftUnnestCursor) -> bool {
     unsafe { cur.parent >= (*input.lay).n_parents }
 }
-pub unsafe fn sift_unnest_expand(
+pub fn sift_unnest_expand(
     input: &CSiftUnnestIn,
     cur: &mut CSiftUnnestCursor,
     parents: &mut [u32],
@@ -47,7 +47,7 @@ pub unsafe fn sift_unnest_expand(
     let u = borrow_unnest_in(input);
     unnest_expand(u.n_parents, u.offsets, u.pmask, u.emask, u.poison, u.dvalid, u.left, cur, parents, elems, fallback)
 }
-pub unsafe fn sift_unnest_any(
+pub fn sift_unnest_any(
     lay: &CSiftArrayLayout,
     hits: Option<&[u64]>,
     parents: Option<&[u64]>,
@@ -58,16 +58,16 @@ pub unsafe fn sift_unnest_any(
     let offsets = unsafe { c_slice(lay.offsets, lay.n_parents as usize + 1) };
     unnest_any(lay.n_parents, offsets, hits, parents, valid, truth, known);
 }
-pub unsafe fn sift_unnest_weights(input: &CSiftUnnestIn, weight: &mut [u32], fallback: Option<&mut [u64]>) -> u64 {
+pub fn sift_unnest_weights(input: &CSiftUnnestIn, weight: &mut [u32], fallback: Option<&mut [u64]>) -> u64 {
     let u = borrow_unnest_in(input);
     unnest_weights(u.n_parents, u.offsets, u.pmask, u.emask, u.poison, u.dvalid, u.left, weight, fallback)
 }
-pub unsafe fn sift_unnest_elem_mask(input: &CSiftUnnestIn, out: &mut [u64]) -> (u32, u32, u32) {
+pub fn sift_unnest_elem_mask(input: &CSiftUnnestIn, out: &mut [u64]) -> (u32, u32, u32) {
     let u = borrow_unnest_in(input);
     let elems = unsafe { (!input.elem_mask.is_null()).then(|| crate::guard::opt_slice(input.elem_mask, out.len())) };
     unnest_elem_mask(u.n_parents, u.offsets, u.pmask, elems, u.poison, u.dvalid, out)
 }
-pub unsafe fn sift_unnest_semi(input: &CSiftUnnestIn, hits: &mut [u64], fallback: Option<&mut [u64]>) -> u32 {
+pub fn sift_unnest_semi(input: &CSiftUnnestIn, hits: &mut [u64], fallback: Option<&mut [u64]>) -> u32 {
     let u = borrow_unnest_in(input);
     unnest_semi(u.n_parents, u.offsets, u.pmask, u.emask, u.poison, u.dvalid, hits, fallback)
 }

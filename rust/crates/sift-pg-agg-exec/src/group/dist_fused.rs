@@ -222,22 +222,20 @@ pub fn sift_rs_group_dist_fused_plain_arms(
     bs: &CSiftBatchSel,
     frows: Option<&[u64]>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        ensure_fused_arrays(g, set_index)?;
-        g.with_fused_group(f, |g, fg| {
-            let mut t = FusedTile::new();
-            crate::group::dist_ops::for_each_mask_bit(&bs.mask, usize::from(bs.n_raw), |ru| {
-                let r = ru as u16;
-                let mask = if frows.is_none() { arms } else { row_arm_mask(fg, frows, r) & arms };
-                if mask == 0 || !vec_is_valid(vref, ru) {
-                    return Ok(());
-                }
-                let val = vec_int_at(vref, ru) as u64;
-                fused_emit_or_push(g, set_index, f, &mut t, None, val, mask, r)
-            })?;
-            fused_finish_tile(g, set_index, f, &t)
-        })
-    }
+    ensure_fused_arrays(g, set_index)?;
+    g.with_fused_group(f, |g, fg| {
+        let mut t = FusedTile::new();
+        crate::group::dist_ops::for_each_mask_bit(&bs.mask, usize::from(bs.n_raw), |ru| {
+            let r = ru as u16;
+            let mask = if frows.is_none() { arms } else { row_arm_mask(fg, frows, r) & arms };
+            if mask == 0 || !vec_is_valid(vref, ru) {
+                return Ok(());
+            }
+            let val = vec_int_at(vref, ru) as u64;
+            fused_emit_or_push(g, set_index, f, &mut t, None, val, mask, r)
+        })?;
+        fused_finish_tile(g, set_index, f, &t)
+    })
 }
 enum FusedMode<'a> {
     Group(u16),

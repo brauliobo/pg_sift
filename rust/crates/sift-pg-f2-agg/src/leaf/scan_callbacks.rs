@@ -304,7 +304,7 @@ pub extern "C" fn sift_f2_pull_next(p: Option<&mut sift_abi::handles::SiftF2Pull
     }
 }
 pub unsafe extern "C" fn sift_f2_ops_leaf_holds(r: u32, t: bool, a: c_int, c: c_int) -> bool {
-    unsafe { crate::preagg::core::host::run_pg_res(false, || sift_r3_rs_ops_leaf_holds(r, t, a, c)) }
+    crate::preagg::core::host::run_pg_res(false, || sift_r3_rs_ops_leaf_holds(r, t, a, c))
 }
 pub unsafe extern "C" fn sift_f2_ops_sorted_by(r: u32, t: bool, a: *const c_int, n: c_int) -> bool {
     unsafe {

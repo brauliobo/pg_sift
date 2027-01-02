@@ -63,12 +63,12 @@ pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_scope::{
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::topn_plan::{
     sift_agg_topn_bound, sift_agg_topn_desc, sift_agg_topn_explain,
 };
-pub unsafe fn sift_agg_par_node_attached(node: NodeOpt<'_>) -> bool {
+pub fn sift_agg_par_node_attached(node: NodeOpt<'_>) -> bool {
     node.is_some_and(|node| unsafe {
         sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_attached(&*node.as_ptr().cast())
     })
 }
-pub unsafe fn sift_agg_par_node_set_alone(node: NodeOpt<'_>, alone: bool) {
+pub fn sift_agg_par_node_set_alone(node: NodeOpt<'_>, alone: bool) {
     if let Some(node) = node {
         unsafe {
             sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_set_alone(

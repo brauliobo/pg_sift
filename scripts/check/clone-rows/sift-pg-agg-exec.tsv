@@ -160,7 +160,7 @@
 8	fn	sift_rs_two_plan_header_ok
 3	fn	sift_rs_un_input_of_joins
 10	fn	sift_rs_un_key_leaf
-11	fn	sift_rs_un_seed_object_keys
+6	fn	sift_rs_un_seed_each
 6	fn	sift_rs_win_validate_rolling_frame
 2	fn	sift_un_fn_late
 3	fn	slice_bit

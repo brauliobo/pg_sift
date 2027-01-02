@@ -195,7 +195,7 @@ fn cal_start_date_slow(tz: usize, slot: usize, d0: i32, stride: i64) -> bool {
     };
     let ok = i64::from(d0) >= SIFT_PAG_MONTH_DAY_MIN
         && i64::from(d1) <= SIFT_PAG_MONTH_DAY_MAX
-        && unsafe { sift_f2e_pg_tz_date_trunc_eq(d0, d1, stride) };
+        && sift_f2e_pg_tz_date_trunc_eq(d0, d1, stride);
     if tz != 0 {
         TZ_TRUNC_CACHE.with(|c| {
             c.borrow_mut()[slot] = TzTruncCacheEntry { tz, d0, stride, ok };

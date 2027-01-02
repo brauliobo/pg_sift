@@ -233,7 +233,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
         }
     }
     if let Some(reader) = core::ptr::NonNull::new(r.keyed_read) {
-        unsafe { keyed_open::dimcache_keyed_close(reader.cast()) }?;
+        keyed_open::dimcache_keyed_close(reader.cast())?;
         r.keyed_read = ptr::null_mut();
     }
     drop(dim_mcxt);

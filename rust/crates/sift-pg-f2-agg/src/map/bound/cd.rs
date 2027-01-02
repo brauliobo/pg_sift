@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::format::SIFT_PCUBE_ELEM_ENUM;
 use sift_f2_agg::bound_agg::DistSource;
 use sift_pg_f2_storage::host::GranuleOffer;
-pub(crate) unsafe fn cd_mark_eb_dims(
+pub(crate) fn cd_mark_eb_dims(
     eb: &crate::preagg::dist::CSiftPreaggElemBind,
     npred: c_int,
     mark: &mut impl FnMut(c_int),
@@ -37,7 +37,7 @@ pub(crate) unsafe fn cd_mark_eb_dims(
 }
 pub(crate) fn used_dim_mask_rs(mr: &CMapPreagg<'_>, pb: &CMapBind) -> u32 {
     let mut dmask = 0u32;
-    unsafe {
+    {
         let pbr = &*pb;
         let mut mark = |d: c_int| {
             if (0..32).contains(&d) {

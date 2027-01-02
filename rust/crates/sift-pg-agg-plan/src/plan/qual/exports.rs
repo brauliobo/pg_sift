@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_agg_bq_plan_ok(
 }
 pub unsafe extern "C" fn sift_agg_bq_step(clause: *const PgNode) -> i64 {
     // SAFETY: caller passes a live clause pointer.
-    unsafe { s1_pg_call(0, || batch::bq_step(u64_p(clause))) }
+    s1_pg_call(0, || batch::bq_step(u64_p(clause)))
 }
 pub unsafe extern "C" fn sift_agg_bq_clause_stage(inp: *const PgNode, clause: *const PgNode) -> c_int {
     // SAFETY: caller passes live input and clause pointers.
@@ -144,7 +144,7 @@ pub unsafe extern "C" fn sift_agg_bq_limit_text_pruning(bq: *mut PgNode, safe_pr
 }
 pub unsafe extern "C" fn sift_agg_qual_private_strategy(opno: u32, opfamily: u32) -> c_int {
     // SAFETY: pure catalog lookup wrapped in PG error boundary.
-    unsafe { s1_pg_call(0, || batch::qual_private_strategy_rs(opno, opfamily)) }
+    s1_pg_call(0, || batch::qual_private_strategy_rs(opno, opfamily))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_qual_scankeys(
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_agg_json_doc_att(rel: *const PgNode, e: *const PgN
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_expr_has_jsonb(n: *mut PgNode) -> bool {
     // SAFETY: caller passes a live expression pointer.
-    unsafe { s1_pg_call(false, || expr_has_jsonb(u64_p(n))) }
+    s1_pg_call(false, || expr_has_jsonb(u64_p(n)))
 }
 pub unsafe extern "C" fn sift_agg_json_member(
     e: *const PgNode,

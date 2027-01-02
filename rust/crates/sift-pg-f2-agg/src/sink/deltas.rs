@@ -30,7 +30,7 @@ unsafe fn set_valid_bit(bits: *mut u64, ju: usize, set: bool) {
 }
 
 /// Walks a group-replace patch and invokes `f` for every non-element root cell (`!is_elem && elem_idx == 0`).
-unsafe fn walk_group_root_cells(
+fn walk_group_root_cells(
     patch: &CSiftColDeltaPatch,
     f: &mut dyn FnMut(u16, &CdCell) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {

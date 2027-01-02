@@ -130,7 +130,7 @@ impl RsWinx {
         if r >= usize::from(v.len()) {
             return None;
         }
-        unsafe {
+        {
             if !crate::common::vec_is_valid(v, r) {
                 return None;
             }

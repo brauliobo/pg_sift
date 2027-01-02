@@ -49,7 +49,7 @@ fn source(plan: &mut CAggPlan, n: Node<'_>) -> Result<Option<CSiftAggCol>, SiftE
         let rels = planner::varnos(inputs.planner, n)?;
         if inputs.element.is_some_and(|r| rels.words().eq(r.relids().words())) {
             // SAFETY: the current plan owns the element mapping.
-            return unsafe { crate::plan::unnest::jsonb_seed::unnest_column_inner(plan, opt_abi(Some(n))) };
+            return crate::plan::unnest::jsonb_seed::unnest_column_inner(plan, opt_abi(Some(n)));
         }
         if var.is_none() {
             let (p_node, raw_node) = unsafe { (borrow_node(p), borrow_node(raw)) };
@@ -87,7 +87,7 @@ impl PairCtx<'_> {
         let Some(src) = (unsafe { PgRef::<sys::Node>::from_raw(p_u64(raw)) }) else { return Ok(None) };
         if src.tag() != sys::NodeTag::T_Var && !crate::plan::tail::rows_out::ph_below_join(opt_abi(Some(src))) {
             // SAFETY: the expression and element mapping belong to the current plan.
-            let each = unsafe { crate::plan::unnest::jsonb_seed::each_value_read_impl(self.plan, opt_abi(Some(src)))? };
+            let each = crate::plan::unnest::jsonb_seed::each_value_read_impl(self.plan, opt_abi(Some(src)))?;
             if !each
                 && (!matches!(
                     src.tag(),

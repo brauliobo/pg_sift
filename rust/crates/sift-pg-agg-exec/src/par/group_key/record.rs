@@ -115,13 +115,7 @@ pub fn pgk_put(
         }
     }
 }
-pub unsafe fn pgk_put_to(
-    sp: &CSiftParGroupSpec,
-    o: &mut RadixOut,
-    part: u32,
-    partial: bool,
-    row: &CSiftParGroupRow,
-) -> bool {
+pub fn pgk_put_to(sp: &CSiftParGroupSpec, o: &mut RadixOut, part: u32, partial: bool, row: &CSiftParGroupRow) -> bool {
     if sp.strs != 0 { put_mixed(o, part, sp, partial, row, &[0; 32]) } else { put_words(o, part, sp, partial, row) }
 }
 /// Reads the record at the start of `rec` and returns its words. The texts of `row` point into `rec`.

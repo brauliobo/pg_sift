@@ -130,7 +130,7 @@ pub fn sift_rs_un_prep_cells_sel(keep_s: &[u64], eidx_s: &mut [u32], bs_ref: &mu
 pub unsafe extern "C" fn sift_rs_un_pair_buf_drop(p: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<UnnestPairBuf>()) };
 }
-pub unsafe fn sift_rs_un_pair_buf_flush(
+pub fn sift_rs_un_pair_buf_flush(
     buf: &mut UnnestPairBuf,
     mut flush: impl FnMut(&[u32], &[u32], &[CSiftVec]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
@@ -170,7 +170,7 @@ pub unsafe fn sift_rs_un_pair_buf_flush(
         result
     }
 }
-pub unsafe fn sift_rs_un_pair_buf_push(
+pub fn sift_rs_un_pair_buf_push(
     buf: &mut UnnestPairBuf,
     evs: &[CSiftVec],
     row: u32,

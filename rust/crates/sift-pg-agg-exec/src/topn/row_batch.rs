@@ -162,7 +162,7 @@ fn copy_slot_attr(
     b.nulls[p][i] = val.is_none();
     b.vals[p][i] = match val {
         None => 0,
-        Some(v) => unsafe { datum_copy_try(v as u64, b.typbyval[i], i32::from(b.typlen[i])) }?,
+        Some(v) => datum_copy_try(v as u64, b.typbyval[i], i32::from(b.typlen[i]))?,
     };
     Ok(())
 }

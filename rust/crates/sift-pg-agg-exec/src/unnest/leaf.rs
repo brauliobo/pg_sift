@@ -192,7 +192,7 @@ pub unsafe extern "C" fn sift_agg_unnest_group_of(r: *const CSiftAggLeaves, att:
     }
     group
 }
-pub unsafe fn sift_agg_unnest_member_leaf(r: &CSiftAggLeaves, att: c_int, group: c_int, name: &CStr) -> c_int {
+pub fn sift_agg_unnest_member_leaf(r: &CSiftAggLeaves, att: c_int, group: c_int, name: &CStr) -> c_int {
     let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
         return -1;
     };
@@ -253,18 +253,13 @@ fn seed_map_elem(
     el.ncols = 2;
     true
 }
-pub unsafe fn sift_rs_un_seed_each(
-    r: &CSiftAggLeaves,
-    el: &mut CSiftAggXElem,
-    mkey: Option<&CStr>,
-    att: c_int,
-) -> bool {
+pub fn sift_rs_un_seed_each(r: &CSiftAggLeaves, el: &mut CSiftAggXElem, mkey: Option<&CStr>, att: c_int) -> bool {
     let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
         return false;
     };
     seed_map_elem(&lv, el, mkey.map(CStr::to_bytes), att, true)
 }
-pub unsafe fn sift_rs_un_seed_object_keys(
+pub fn sift_rs_un_seed_object_keys(
     r: &CSiftAggLeaves,
     el: &mut CSiftAggXElem,
     mkey: Option<&CStr>,
@@ -275,7 +270,7 @@ pub unsafe fn sift_rs_un_seed_object_keys(
     };
     seed_map_elem(&lv, el, mkey.map(CStr::to_bytes), att, false)
 }
-pub unsafe fn sift_rs_un_seed_unnest_array(
+pub fn sift_rs_un_seed_unnest_array(
     r: &CSiftAggLeaves,
     el: &mut CSiftAggXElem,
     elem_oid: u32,
@@ -311,7 +306,7 @@ pub unsafe fn sift_rs_un_seed_unnest_array(
     el.ncols = 1;
     el.col_leaf[0] >= 0 || (!is_table && el.group_leaf < 0 && seed_image_elems(&lv, el, elem_oid, att))
 }
-pub unsafe fn sift_rs_un_present_leaf(r: &CSiftAggLeaves, att: c_int) -> c_int {
+pub fn sift_rs_un_present_leaf(r: &CSiftAggLeaves, att: c_int) -> c_int {
     let Some(lv) = (att > 0).then(|| unsafe { AttLeaves::from_leaves(r, att) }).flatten() else {
         return -1;
     };
@@ -347,7 +342,7 @@ pub fn sift_rs_un_each_kind_slot(el: &mut CSiftAggXElem) -> c_int {
 pub fn sift_agg_elem_fn_oid(elem_fn: u32) -> u32 {
     elem_fn_oid(elem_fn)
 }
-pub unsafe fn sift_agg_elems_leaf(r: &CSiftAggLeaves, att: c_int, group: c_int) -> c_int {
+pub fn sift_agg_elems_leaf(r: &CSiftAggLeaves, att: c_int, group: c_int) -> c_int {
     let Some(lv) = (unsafe { AttLeaves::from_leaves(r, att) }) else {
         return -1;
     };
@@ -464,7 +459,7 @@ pub fn sift_rs_un_input_of_joins(xe: &CSiftAggExt) -> bool {
     let modes: [u32; SIFT_STAR_MAX_DIMS] = core::array::from_fn(|i| xe.dim[i].mode);
     unnest_input_of_joins(&modes[..nd])
 }
-pub unsafe fn sift_agg_two_dim_deferred(sp: &CSiftAggSpec, nsources: c_int) -> c_int {
+pub fn sift_agg_two_dim_deferred(sp: &CSiftAggSpec, nsources: c_int) -> c_int {
     if nsources != 1 || sp.ext.is_null() || sp.derived_list_preagg == 0 || sp.rows {
         return -1;
     }

@@ -40,9 +40,9 @@ sift_pg_base::pg_extern! {
 }
 use crate::common::{ERRCODE_DATETIME_RANGE, ERRCODE_DIV_ZERO, ERRCODE_SUBSTRING, pg_run_void};
 use crate::pipe::pg_exec::{CalExtractSrc, vcal_date_to_ts_impl, vcal_date_trunc_impl, vcal_extract_impl};
-pub unsafe fn sift_dkey_null_res(k: &mut CSiftBytes) -> Result<(), SiftError> {
+pub fn sift_dkey_null_res(k: &mut CSiftBytes) -> Result<(), SiftError> {
     // SAFETY: caller passes a valid initialized `CSiftBytes`.
-    unsafe { key::append(k, &[0]) }
+    key::append(k, &[0])
 }
 pub(crate) fn sift_dkey_i64(k: &mut CSiftBytes, v: i64) {
     pg_run_void(|| key::integer(k, v));
@@ -97,7 +97,7 @@ fn dkey_datum_inner(k: &mut CSiftBytes, typid: u32, d: u64) -> Result<(), SiftEr
         }
     }
 }
-pub(crate) unsafe fn sift_dkey_vec(k: &mut CSiftBytes, v: &CSiftVec, row: u16) -> Result<(), SiftError> {
+pub(crate) fn sift_dkey_vec(k: &mut CSiftBytes, v: &CSiftVec, row: u16) -> Result<(), SiftError> {
     unsafe {
         if key::vector(k, v, u32::from(row), ptr::null())? {
             let r = usize::from(row);
@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_dkey_vec(k: &mut CSiftBytes, v: &CSiftVec, row: u16) -
         Ok(())
     }
 }
-pub unsafe fn sift_distinct_row_key_res(
+pub fn sift_distinct_row_key_res(
     k: &mut CSiftBytes,
     typids: &[u32],
     values: &[u64],
@@ -115,7 +115,7 @@ pub unsafe fn sift_distinct_row_key_res(
     sift_dkey_reset(k);
     for (c, &typid) in typids.iter().enumerate() {
         if nulls[c] {
-            unsafe { sift_dkey_null_res(k)? };
+            sift_dkey_null_res(k)?;
         } else {
             dkey_datum_inner(k, typid, values[c])?;
         }
@@ -184,7 +184,7 @@ fn vexpr_fail_to_err(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftEr
         8 => Err(sqlstate_err(ERRCODE_DATETIME_RANGE, "date out of range for timestamp")),
         9 => Err(sqlstate_err(ERRCODE_SUBSTRING, "negative substring length not allowed")),
         // SAFETY: caller guarantees `fail.host` is a live `ErrorData` when `fail.kind` is a host error.
-        _ => unsafe { crate::pipe::callbacks::vexpr_raise_special(fail) },
+        _ => crate::pipe::callbacks::vexpr_raise_special(fail),
     }
 }
 pub unsafe extern "C" fn sift_vexpr_ctx_new(cxt: *mut HostMemCtx) -> *mut CSiftVexprCtx {

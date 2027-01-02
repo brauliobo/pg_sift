@@ -37,7 +37,7 @@ pub(super) fn varlena_slice_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 #[inline]
-pub(super) unsafe fn varlena_raw_slice(datum: &usize) -> &[u8] {
+pub(super) fn varlena_raw_slice(datum: &usize) -> &[u8] {
     // SAFETY: caller provides a valid detoasted non-external PostgreSQL varlena pointer.
     unsafe {
         let p = *datum as *const u8;
@@ -52,7 +52,7 @@ pub(super) unsafe fn varlena_raw_slice(datum: &usize) -> &[u8] {
 }
 
 #[inline]
-pub(super) unsafe fn datum_raw_bytes(typlen: i16, d: &usize) -> &[u8] {
+pub(super) fn datum_raw_bytes(typlen: i16, d: &usize) -> &[u8] {
     // SAFETY: caller provides a non-null pass-by-reference Datum of type `typlen`.
     unsafe { if typlen == -1 { varlena_raw_slice(d) } else { opt_slice(*d as *const u8, typlen.max(0) as usize) } }
 }
@@ -198,7 +198,7 @@ struct TailRow {
     isnull: bool,
 }
 
-unsafe fn compare_raw_key(
+fn compare_raw_key(
     rowcxt: McxtRef<'_>,
     k: &RankKeyState<'_>,
     da: usize,

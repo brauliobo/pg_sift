@@ -278,7 +278,7 @@ pub(super) struct CellRows {
     pub(super) kdim: u32,
     pub(super) periods: u32,
 }
-pub(super) unsafe fn cell_rows(mr: &mut CMapPreagg<'_>, pl: &CMapCellPlan, ncells: u32, ci: usize) -> CellRows {
+pub(super) fn cell_rows(mr: &mut CMapPreagg<'_>, pl: &CMapCellPlan, ncells: u32, ci: usize) -> CellRows {
     unsafe {
         let ldim = if pl.ldim_first.is_null() { 0 } else { *pl.ldim_first.add(ci) };
         let kdim = if mr.dim_ctx.kdim < 0 { 0 } else { *pl.cells.add(ncells as usize + ci) };

@@ -150,7 +150,7 @@ pub(super) fn read_col_nulls(
     }
 }
 
-pub(super) unsafe fn decode_col(
+pub(super) fn decode_col(
     gv: &[u8],
     plan: ColPlan,
     n: usize,

@@ -59,7 +59,7 @@ fn wide_sweep_key(spec: &CSiftAggSpec) -> bool {
     bytes > SIFT_PACK_MAX_BYTES
 }
 
-pub(crate) unsafe fn sift_rs_sweep_plan_new(
+pub(crate) fn sift_rs_sweep_plan_new(
     spec: &CSiftAggSpec,
     lead: &CSiftAggSweepLead,
     zones: &[UnitZoneEntry],
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_rs_sweep_plan_new(
         RsSweepPlan::build(lead.desc, lead.nulls_first, units, total_rows, inexact_clamped)
     }
 }
-pub(crate) unsafe fn route_batch(
+pub(crate) fn route_batch(
     plan: &mut RsSweepPlan,
     sel: &CSiftBatchSel,
     v: &CSiftVec,
@@ -149,14 +149,7 @@ pub(crate) unsafe fn route_batch(
     masks: &mut [u64],
     counts: &mut [u16],
 ) -> u32 {
-    plan.route_batch_with(
-        sel.n_raw,
-        &sel.mask,
-        |r| unsafe { vec_is_valid(v, r).then(|| vec_int_at(v, r)) },
-        bands,
-        masks,
-        counts,
-    )
+    plan.route_batch_with(sel.n_raw, &sel.mask, |r| vec_is_valid(v, r).then(|| vec_int_at(v, r)), bands, masks, counts)
 }
 
 pub fn sift_agg_sweep_lead_col(spec: &CSiftAggSpec, c: &CSiftAggCol, key: c_int) -> Option<CSiftAggSweepLead> {

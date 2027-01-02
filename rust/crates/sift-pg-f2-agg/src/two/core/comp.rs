@@ -157,38 +157,36 @@ fn bind_attr_key(
     zleaf_out: &mut c_int,
     score_io: Option<&mut c_int>,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let phys = o.leaf(raw_leaf);
-        let is_str = agg_class(typid) == TWO_SAGG_C_TEXT;
-        let kind = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
-        let mut d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(kind));
-        if d < 0 && !is_str && typid == TWO_PG_DATEOID && raw_leaf >= 0 {
-            if o.columns().get(raw_leaf as usize).is_some_and(|c| c.col_type == TWO_COLT_DATE) {
-                d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(TWO_PDIM_DATE_DAY));
-            }
+    let phys = o.leaf(raw_leaf);
+    let is_str = agg_class(typid) == TWO_SAGG_C_TEXT;
+    let kind = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
+    let mut d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(kind));
+    if d < 0 && !is_str && typid == TWO_PG_DATEOID && raw_leaf >= 0 {
+        if o.columns().get(raw_leaf as usize).is_some_and(|c| c.col_type == TWO_COLT_DATE) {
+            d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(TWO_PDIM_DATE_DAY));
         }
-        *dim_out = -1;
-        *zleaf_out = -1;
-        if d >= 0 {
-            *dim_out = d;
+    }
+    *dim_out = -1;
+    *zleaf_out = -1;
+    if d >= 0 {
+        *dim_out = d;
+        return Ok(true);
+    }
+    if !is_str {
+        let zok = if require_const {
+            sift_agg_preagg_zone_const_part_ok(o, raw_leaf, phys)?
+        } else {
+            sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys)
+        };
+        if zok {
+            if let Some(sc) = score_io {
+                *sc += 50;
+            }
+            *zleaf_out = phys;
             return Ok(true);
         }
-        if !is_str {
-            let zok = if require_const {
-                sift_agg_preagg_zone_const_part_ok(o, raw_leaf, phys)?
-            } else {
-                sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys)
-            };
-            if zok {
-                if let Some(sc) = score_io {
-                    *sc += 50;
-                }
-                *zleaf_out = phys;
-                return Ok(true);
-            }
-        }
-        Ok(false)
     }
+    Ok(false)
 }
 fn match_companion_cube(
     ctx: &CTwoPreaggCtx,

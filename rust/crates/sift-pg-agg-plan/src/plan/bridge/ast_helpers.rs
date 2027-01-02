@@ -523,7 +523,7 @@ pub fn collect_sublinks_impl(n: NodeOpt<'_>, mode: i32) -> Result<PgListRef<'_, 
 
 pub fn sift_agg_query_has_or(q: PgRef<'_, PgNode>) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
+    {
         run_pg(false, || {
             tree_any(Some(q), 0, &|n, t| t == TAG_BOOL_EXPR && nodes::boolean(tagged(n).and_then(PgRef::cast))[0] == 1)
         })

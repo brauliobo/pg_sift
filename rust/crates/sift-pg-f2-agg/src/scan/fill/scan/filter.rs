@@ -78,81 +78,79 @@ fn clause_zone_all_true(
     Ok(clause_groups_all_true(&groups[..n], &ok[..n]))
 }
 pub(crate) fn filter_proof_setup_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
-    unsafe {
-        let spec = &*sr.spec;
-        let fvec = spec.filter_vec();
-        if spec.nfilters <= 0
-            || spec.nfilters > 64
-            || sr.pipe.is_some()
-            || sr.emit.is_some()
-            || sr.rows.is_some()
-            || sr.gate.is_some()
-        {
-            return Ok(());
-        }
-        for c in &mut *sr.cols {
-            if c.stage < SAGG_STAGE_GROUP_FILTER || c.gates != 0 || c.attno == SIFT_AGG_SCORE_ATTNO {
-                c.non_filter_use = true;
-            }
-        }
-        let keys = sr.keyvec.iter().map(|v| v.cast_const());
-        let args = sr.argvec.iter().take(fvec).map(|v| v.cast_const());
-        let bins = sr.bins.iter().map(|bn| bn.src);
-        let derived = sr.derived.iter().map(|dv| &raw const dv.out_vec);
-        for v in keys.chain(args).chain(bins).chain(derived).chain(sr.scope_member().map(core::ptr::from_ref)) {
-            visit_source_columns(&mut sr.cols, &sr.derived, v.addr(), &mut |c| c.non_filter_use = true);
-        }
-        if sr.gate_clause.is_empty() && !sift_pg_sf_bind_gates(sr, false)? {
-            return Ok(());
-        }
-        let mut any_provable = false;
-        let fvecs = sr.argvec.get(fvec..).unwrap_or_default();
-        let cols = &mut *sr.cols;
-        for (f, cl) in sr.gate_clause.iter().enumerate() {
-            let mut provable = false;
-            if cl.npred > 0 && (cl.npred as usize) <= SIFT_CLAUSE_MAX_PREDS {
-                let np = cl.npred as usize;
-                let mut groups = [0i32; SIFT_CLAUSE_MAX_PREDS];
-                let mut ok = [false; SIFT_CLAUSE_MAX_PREDS];
-                for p in 0..np {
-                    groups[p] = cl.pred[p].group;
-                    ok[p] = filter_pred_leaf(sr.spec, |att| sr.schema.first_leaf(att), sr.schema.defs(), &cl.pred[p])
-                        .is_some();
-                }
-                provable = clause_groups_all_true(&groups[..np], &ok[..np]);
-            }
-            if provable {
-                sr.fclause_provable |= 1u64 << f;
-                any_provable = true;
-            }
-            for p in 0..(cl.npred.max(0) as usize) {
-                let vec = cl.pred[p].vec;
-                if vec < 0 {
-                    continue;
-                }
-                let Some(&target) = fvecs.get(vec as usize) else {
-                    continue;
-                };
-                for ck in cols.iter_mut() {
-                    if ptr::addr_of!(ck.vec).cast_mut() == target {
-                        ck.fclause_reads |= 1u64 << f;
-                    }
-                }
-            }
-        }
-        if !any_provable {
-            return Ok(());
-        }
-        let (mut prev_nf, mut prev_fr) = (false, 0u64);
-        for (k, ck) in cols.iter_mut().enumerate() {
-            if ck.lane && k > 0 {
-                ck.non_filter_use = prev_nf;
-                ck.fclause_reads = prev_fr;
-            }
-            (prev_nf, prev_fr) = (ck.non_filter_use, ck.fclause_reads);
-        }
-        Ok(())
+    let spec = &*sr.spec;
+    let fvec = spec.filter_vec();
+    if spec.nfilters <= 0
+        || spec.nfilters > 64
+        || sr.pipe.is_some()
+        || sr.emit.is_some()
+        || sr.rows.is_some()
+        || sr.gate.is_some()
+    {
+        return Ok(());
     }
+    for c in &mut *sr.cols {
+        if c.stage < SAGG_STAGE_GROUP_FILTER || c.gates != 0 || c.attno == SIFT_AGG_SCORE_ATTNO {
+            c.non_filter_use = true;
+        }
+    }
+    let keys = sr.keyvec.iter().map(|v| v.cast_const());
+    let args = sr.argvec.iter().take(fvec).map(|v| v.cast_const());
+    let bins = sr.bins.iter().map(|bn| bn.src);
+    let derived = sr.derived.iter().map(|dv| &raw const dv.out_vec);
+    for v in keys.chain(args).chain(bins).chain(derived).chain(sr.scope_member().map(core::ptr::from_ref)) {
+        visit_source_columns(&mut sr.cols, &sr.derived, v.addr(), &mut |c| c.non_filter_use = true);
+    }
+    if sr.gate_clause.is_empty() && !sift_pg_sf_bind_gates(sr, false)? {
+        return Ok(());
+    }
+    let mut any_provable = false;
+    let fvecs = sr.argvec.get(fvec..).unwrap_or_default();
+    let cols = &mut *sr.cols;
+    for (f, cl) in sr.gate_clause.iter().enumerate() {
+        let mut provable = false;
+        if cl.npred > 0 && (cl.npred as usize) <= SIFT_CLAUSE_MAX_PREDS {
+            let np = cl.npred as usize;
+            let mut groups = [0i32; SIFT_CLAUSE_MAX_PREDS];
+            let mut ok = [false; SIFT_CLAUSE_MAX_PREDS];
+            for p in 0..np {
+                groups[p] = cl.pred[p].group;
+                ok[p] =
+                    filter_pred_leaf(sr.spec, |att| sr.schema.first_leaf(att), sr.schema.defs(), &cl.pred[p]).is_some();
+            }
+            provable = clause_groups_all_true(&groups[..np], &ok[..np]);
+        }
+        if provable {
+            sr.fclause_provable |= 1u64 << f;
+            any_provable = true;
+        }
+        for p in 0..(cl.npred.max(0) as usize) {
+            let vec = cl.pred[p].vec;
+            if vec < 0 {
+                continue;
+            }
+            let Some(&target) = fvecs.get(vec as usize) else {
+                continue;
+            };
+            for ck in cols.iter_mut() {
+                if ptr::addr_of!(ck.vec).cast_mut() == target {
+                    ck.fclause_reads |= 1u64 << f;
+                }
+            }
+        }
+    }
+    if !any_provable {
+        return Ok(());
+    }
+    let (mut prev_nf, mut prev_fr) = (false, 0u64);
+    for (k, ck) in cols.iter_mut().enumerate() {
+        if ck.lane && k > 0 {
+            ck.non_filter_use = prev_nf;
+            ck.fclause_reads = prev_fr;
+        }
+        (prev_nf, prev_fr) = (ck.non_filter_use, ck.fclause_reads);
+    }
+    Ok(())
 }
 impl CAggScan<'_> {
     pub(crate) fn begin_batch(&mut self, batch: Option<&crate::views::ScanBatchView<'_>>) -> Result<(), SiftError> {

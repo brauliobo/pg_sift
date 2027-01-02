@@ -601,11 +601,11 @@ pub fn sift_agg_postgres_serial_path<'pg>(
     having: Option<PgRef<'pg, sys::Node>>,
     groups: f64,
 ) -> crate::pg::NodeOpt<'pg> {
-    unsafe { run_pg(None, || postgres_path_for(root, input_rel, out, target, having, groups, true)) }
+    run_pg(None, || postgres_path_for(root, input_rel, out, target, having, groups, true))
 }
 pub fn sift_agg_price_distinct_sorts(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
     out: Option<PgRef<'_, sys::RelOptInfo>>,
 ) {
-    unsafe { run_pg((), || price_distinct_sorts_impl(root, out)) }
+    run_pg((), || price_distinct_sorts_impl(root, out))
 }

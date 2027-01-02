@@ -363,7 +363,7 @@ pub fn pwt_pg_entry<T: Default + Copy>(f: impl FnOnce() -> Result<T, SiftError>)
     crate::common::pg_run(T::default(), f)
 }
 
-pub(crate) unsafe fn row_cells(slot: &sift_abi::HostSlot) -> (&[core::cell::Cell<usize>], &[core::cell::Cell<bool>]) {
+pub(crate) fn row_cells(slot: &sift_abi::HostSlot) -> (&[core::cell::Cell<usize>], &[core::cell::Cell<bool>]) {
     use sift_pg_base::{
         guard::opt_slice,
         pg::{exec::*, executor::Slot},

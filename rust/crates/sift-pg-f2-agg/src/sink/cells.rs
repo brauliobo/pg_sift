@@ -52,7 +52,7 @@ pub(crate) fn jtype_view(tag: u8, isnull: bool, jbase: u8, ok: &mut bool) -> CSi
 }
 
 /// Builds a `CColView` pointing at column `leaf` of a slab `CSiftRowBuf`.
-pub(crate) unsafe fn rowbuf_col_view(rb: &CSiftRowBuf, leaf: usize) -> CColView {
+pub(crate) fn rowbuf_col_view(rb: &CSiftRowBuf, leaf: usize) -> CColView {
     // SAFETY: `leaf` is a valid column index in `rb`; optional column arrays may be null.
     unsafe {
         let pick = |arr: *const *mut u8| -> *const u8 {

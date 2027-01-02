@@ -369,7 +369,7 @@ pub(crate) fn place_keys(
     let has_base = scan_tlist_has(plan.scan_targets(), base)?;
     let has_shift = shift.map_or(Ok(false), |s| scan_tlist_has(plan.scan_targets(), s))?;
     let Some((add_base, add_shift)) =
-        (unsafe { place_date_shift_keys(&mut plan.spec, &base_col, has_base, shift_col.as_ref(), has_shift) })?
+        (place_date_shift_keys(&mut plan.spec, &base_col, has_base, shift_col.as_ref(), has_shift))?
     else {
         return Ok(false);
     };

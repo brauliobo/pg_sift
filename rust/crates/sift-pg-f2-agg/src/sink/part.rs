@@ -34,7 +34,7 @@ pub fn plan_next_entry(plan: Option<&CSiftPlanSnapshot>, ent: c_int) -> Option<(
 }
 
 #[inline]
-pub(crate) unsafe fn pull_col_schema(rel: &HostRel) -> Result<*const SiftColSchema, SiftError> {
+pub(crate) fn pull_col_schema(rel: &HostRel) -> Result<*const SiftColSchema, SiftError> {
     // SAFETY: `rel` is a live relation.
     unsafe {
         let cr = call_eb(|eb| sift_f2as_pg_col_rel(rel.as_ptr(), false, ptr::null_mut(), eb))?;

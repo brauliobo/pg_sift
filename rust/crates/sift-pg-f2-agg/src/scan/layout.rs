@@ -207,7 +207,7 @@ impl ScanState {
 /// # Safety
 /// `scan` is such a scan.
 #[inline]
-pub(crate) unsafe fn scan_state(scan: &sift_abi::HostIndexScan) -> &ScanState {
+pub(crate) fn scan_state(scan: &sift_abi::HostIndexScan) -> &ScanState {
     unsafe { &*(*scan.as_ptr().cast::<sift_pg_sys::pg::IndexScanDescData>()).opaque.cast::<ScanState>() }
 }
 #[repr(C)]

@@ -134,8 +134,7 @@ impl Cand<'_> {
 #[inline]
 fn refresh_count_bar(r: &CSiftAggTopKRun, bar: &mut CountBar) {
     let (mut worst, mut worst_null) = (0u64, false);
-    bar.set =
-        r.count_agg >= 0 && unsafe { sift_gtopk_worst(r.heap.get(), 0, &mut worst, &mut worst_null) } && !worst_null;
+    bar.set = r.count_agg >= 0 && sift_gtopk_worst(r.heap.get(), 0, &mut worst, &mut worst_null) && !worst_null;
     if bar.set {
         bar.worst = worst as i64;
     }
@@ -354,7 +353,7 @@ pub(crate) fn sift_rs_topk_run_offer_groups(
 }
 
 pub fn sift_agg_topk_run_worst(r: &CSiftAggTopKRun, item: i32, value: &mut u64, isnull: &mut bool) -> bool {
-    unsafe { sift_gtopk_worst(r.heap.get(), item, value, isnull) }
+    sift_gtopk_worst(r.heap.get(), item, value, isnull)
 }
 
 pub fn sift_rs_topk_run_next(r: &mut CSiftAggTopKRun) -> Result<Option<(&[u64], &[bool])>, SiftError> {
@@ -403,9 +402,9 @@ pub fn sift_agg_topk_run_dropped(r: &CSiftAggTopKRun) -> u64 {
 }
 
 pub fn sift_rs_topk_run_finish(r: &mut CSiftAggTopKRun) -> Result<(), SiftError> {
-    unsafe { sift_rs_gtopk_finish(r.heap.get_mut()) }
+    sift_rs_gtopk_finish(r.heap.get_mut())
 }
 
 pub fn sift_agg_topk_run_end(r: &mut CSiftAggTopKRun) {
-    unsafe { sift_gtopk_end(r.heap.get_mut()) }
+    sift_gtopk_end(r.heap.get_mut())
 }

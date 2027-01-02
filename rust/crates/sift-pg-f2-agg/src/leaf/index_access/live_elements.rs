@@ -9,7 +9,7 @@ pub unsafe fn sift_r3_pg_live_elem_is_group_replace(p: *const CSiftColDeltaPatch
     let flags: u8 = unsafe { (*p).flags }; // SiftColDeltaPatch.flags
     (flags & 0x20) != 0 // SIFT_CDCOL_GROUP_REPLACE == (1 << 5)
 }
-pub unsafe fn sift_r3_pg_live_elem_part_ncols(o: &GranuleOffer<'_>) -> c_int {
+pub fn sift_r3_pg_live_elem_part_ncols(o: &GranuleOffer<'_>) -> c_int {
     let part = o.record().part;
     unsafe { (*part).hdr().ncols as c_int }
 }

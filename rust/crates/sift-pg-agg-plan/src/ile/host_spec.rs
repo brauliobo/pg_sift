@@ -33,7 +33,7 @@ use sift_pg_base::pg::{McxtOps, PgBox};
 use sift_pg_sys::pg as sys;
 /* ---- 2. SiftAggSpec & SiftAggExt pack / unpack / source remap ---- */
 #[inline]
-unsafe fn cast_slice<A, B>(items: &[A]) -> &[B] {
+fn cast_slice<A, B>(items: &[A]) -> &[B] {
     const {
         assert!(mem::size_of::<A>() == mem::size_of::<B>());
         assert!(mem::align_of::<A>() >= mem::align_of::<B>());
@@ -42,7 +42,7 @@ unsafe fn cast_slice<A, B>(items: &[A]) -> &[B] {
     unsafe { opt_slice(typed, items.len()) }
 }
 #[inline]
-unsafe fn cast_slice_mut<A, B>(items: &mut [A]) -> &mut [B] {
+fn cast_slice_mut<A, B>(items: &mut [A]) -> &mut [B] {
     const {
         assert!(mem::size_of::<A>() == mem::size_of::<B>());
         assert!(mem::align_of::<A>() >= mem::align_of::<B>());

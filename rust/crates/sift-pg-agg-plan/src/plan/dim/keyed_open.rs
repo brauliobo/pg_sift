@@ -380,7 +380,7 @@ pub(crate) fn keyed_next(k: &mut RsKeyedDim<'_>) -> Result<Option<NonNull<sift_a
     k.local_cache = cache;
     result
 }
-pub(crate) unsafe fn dimcache_keyed_close(mut k_ptr: NonNull<RsKeyedDim<'_>>) -> Result<(), SiftError> {
+pub(crate) fn dimcache_keyed_close(mut k_ptr: NonNull<RsKeyedDim<'_>>) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `k_ptr` is a live `RsKeyedDim` being closed.
     unsafe {
         let k = k_ptr.as_mut();

@@ -23,12 +23,12 @@ pub extern "C" fn sift_agg_inset_index(keep: McxtRef<'_>, s: Option<&mut CSiftAg
     let Some(s) = s else { return };
     ile_pg_entry!((), { unsafe { host_result!(sift_rs_agg_inset_index(keep.as_ptr(), s)) } })
 }
-pub(super) unsafe fn array<'p>(value: u64) -> Result<PgRef<'p, sys::ArrayType>, SiftError> {
+pub(super) fn array<'p>(value: u64) -> Result<PgRef<'p, sys::ArrayType>, SiftError> {
     unsafe { planner::live(sift_pg_base::pg::guard(|| sys::pg_detoast_datum(sys::DatumGetPointer(value as usize)))?) }
 }
 
-pub(super) unsafe fn array_count(value: u64) -> Result<i32, SiftError> {
-    let array = unsafe { array(value)? };
+pub(super) fn array_count(value: u64) -> Result<i32, SiftError> {
+    let array = array(value)?;
     let count = planner::array_len(array)?;
     if array.as_ptr() != sys::DatumGetPointer(value as usize) {
         leaf::free(array.as_ptr().cast())?;

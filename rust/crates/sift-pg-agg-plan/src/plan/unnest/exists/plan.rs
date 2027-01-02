@@ -359,7 +359,7 @@ pub struct TestInfo {
     pub(in crate::plan::unnest) index: c_int,
 }
 
-pub unsafe fn unnest_test_info_inner(p: &CAggPlan, at: c_int, by_dim: bool) -> PlanResult<Option<TestInfo>> {
+pub fn unnest_test_info_inner(p: &CAggPlan, at: c_int, by_dim: bool) -> PlanResult<Option<TestInfo>> {
     let tests = p.tests_slice()?;
     let mut dims = [0i32; SIFT_AGG_XTESTS];
     let mut ndims = [0i32; SIFT_AGG_XTESTS];

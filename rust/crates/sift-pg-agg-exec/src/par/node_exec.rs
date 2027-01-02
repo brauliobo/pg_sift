@@ -354,7 +354,7 @@ fn par_node_end_inner(pn: &mut CSiftAggParNode) -> Result<(), SiftError> {
 pub unsafe extern "C" fn sift_agg_par_node_end(pn: *mut CSiftAggParNode) {
     unsafe { pwt_pg_entry(|| par_node_end_inner(&mut *pn)) };
 }
-pub unsafe fn sift_agg_par_node_shutdown(pn: &mut CSiftAggParNode) {
+pub fn sift_agg_par_node_shutdown(pn: &mut CSiftAggParNode) {
     unsafe {
         pwt_pg_entry(|| {
             let h_ptr = pn.hdr;

@@ -323,15 +323,13 @@ pub(crate) fn synopsis_load_view_impl(
     }
 }
 pub fn sift_col_plan_synopsis_stats(rel: &HostRel, live_rows_out: &mut u64) -> bool {
-    unsafe {
-        crate::preagg::core::host::run_pg_res(false, || {
-            let Some(inl) = load_inline_col_synopsis(rel, 0, 0, true, true, false)? else {
-                return Ok(false);
-            };
-            *live_rows_out = inl.live;
-            Ok(true)
-        })
-    }
+    crate::preagg::core::host::run_pg_res(false, || {
+        let Some(inl) = load_inline_col_synopsis(rel, 0, 0, true, true, false)? else {
+            return Ok(false);
+        };
+        *live_rows_out = inl.live;
+        Ok(true)
+    })
 }
 pub unsafe fn sift_col_plan_synopsis_has_preagg_meta(rel: &HostRel, known_out: *mut bool) -> bool {
     unsafe {

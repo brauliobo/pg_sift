@@ -75,11 +75,9 @@ pub fn unnest_member_type_inner(
     }
 }
 pub fn unnest_doc_leaf_inner(p: &CAggPlan, rte: &CSiftAggElemRte, leaf: &mut c_int) -> PlanResult<bool> {
-    unsafe {
-        let (att, key) = if !rte.key.is_null() && !p.is_table { rte_column(p, rte)? } else { (0, None) };
-        *leaf = if key.is_some() { sift_rs_un_present_leaf(&p.leaves, att) } else { -1 };
-        Ok(rte.key.is_null() || *leaf >= 0)
-    }
+    let (att, key) = if !rte.key.is_null() && !p.is_table { rte_column(p, rte)? } else { (0, None) };
+    *leaf = if key.is_some() { sift_rs_un_present_leaf(&p.leaves, att) } else { -1 };
+    Ok(rte.key.is_null() || *leaf >= 0)
 }
 fn fn_seed<'un>(
     p: &CAggPlan,
@@ -330,7 +328,7 @@ fn present_column(p: &CAggPlan) -> PlanResult<Option<CSiftAggCol>> {
 pub fn each_value_inner(p: &CAggPlan, n: NodeOpt<'_>) -> PlanResult<bool> {
     Ok(p.elem_stream == 0 && p.seed().is_some_and(|x| x.elem.r#fn == SAGG_E_EACH) && is_value_var(p, n, JSONBOID)?)
 }
-pub(crate) unsafe fn each_value_read_impl(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<bool> {
+pub(crate) fn each_value_read_impl(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<bool> {
     let (Some(_), Some(seed)) = (p.inputs().element, p.seed()) else {
         return Ok(false);
     };
@@ -350,7 +348,7 @@ pub fn each_kind_slot_inner(p: &mut CAggPlan, n: NodeOpt<'_>) -> PlanResult<c_in
     }
     Ok(sift_rs_un_each_kind_slot(&mut p.seed_mut()?.elem))
 }
-pub unsafe fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<Option<CSiftAggCol>> {
+pub fn unnest_column_inner(p: &mut CAggPlan, e: NodeOpt<'_>) -> PlanResult<Option<CSiftAggCol>> {
     unsafe {
         let (Some(elem_rel), Some(seed)) = (p.inputs().element, p.seed()) else {
             return Ok(None);
@@ -454,7 +452,7 @@ pub extern "C" fn sift_agg_unnest_column(
 ) -> bool {
     pg_call_ret(false, || {
         let (Some(p), Some(out)) = (p, out) else { return Ok(false) };
-        let Some(col) = (unsafe { unnest_column_inner(p, crate::pg::opt_abi(e))? }) else { return Ok(false) };
+        let Some(col) = unnest_column_inner(p, crate::pg::opt_abi(e))? else { return Ok(false) };
         *out = col;
         Ok(true)
     })

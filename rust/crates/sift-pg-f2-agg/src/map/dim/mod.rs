@@ -105,14 +105,14 @@ pub(crate) fn sift_agg_map_budget_note_reject(
         c.rej_has_dist = has_dist;
     }
 }
-pub(crate) unsafe fn sift_agg_map_in_zone_bounds(p: &SiftColPred, z: &SiftZone) -> Option<(i64, i64)> {
+pub(crate) fn sift_agg_map_in_zone_bounds(p: &SiftColPred, z: &SiftZone) -> Option<(i64, i64)> {
     if p.op != SIFT_COL_CMP_IN {
         return None;
     }
     let vals: Vec<i64> = unsafe { opt_slice(p.vals, p.nvals.max(0) as usize).iter().map(|v| v.v.i).collect() };
     Some(in_zone_bounds(&vals, z.min_bits as i64, z.max_bits as i64))
 }
-pub(crate) unsafe fn exact_keys<'a>(pipe: &'a CSiftAggPipe, dc: &CMapDimCtx) -> Option<&'a [i64]> {
+pub(crate) fn exact_keys<'a>(pipe: &'a CSiftAggPipe, dc: &CMapDimCtx) -> Option<&'a [i64]> {
     unsafe {
         let ldim = (dc.ldim >= 0).then(|| pipe.dim[dc.ldim as usize].cast::<CSiftStarDim>().as_ref()).flatten();
         let joined = ldim.map_or(&[][..], |dim| opt_slice(dim.exact, dim.nexact as usize));
@@ -344,7 +344,7 @@ pub(crate) fn cell_periods(mr: &mut CMapPreagg<'_>, cell: StoredCell<'_>) -> Opt
     rows.filter(|&n| n > 0)
 }
 /// The interval that moves the month of a cell: a constant, or a column of the range table's row. `None` is NULL.
-pub(crate) unsafe fn month_shift(m: &CMapPreagg<'_>, row: u32) -> Option<CPgInterval> {
+pub(crate) fn month_shift(m: &CMapPreagg<'_>, row: u32) -> Option<CPgInterval> {
     if m.dim_ctx.month_iv_pay < 0 {
         return Some(m.dim_ctx.month_const_iv);
     }
