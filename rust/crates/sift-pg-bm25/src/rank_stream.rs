@@ -43,35 +43,21 @@ pub(crate) unsafe fn gb_lower(t: &RkTerm<'_>, pos: c_int, target: u32) -> c_int 
         hi
     }
 }
-fn lbcur_settle(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], start: u32) {
+fn lbcur_seek_terms(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], target: u32, reset: bool) {
     let mut min_g = u32::MAX;
     unsafe {
         for i in 0..c.nterms {
             let t = &terms[c.first_term + i];
-            let pos = if start != 0 { gb_lower(t, 0, start) } else { 0 };
-            c.tpos[i] = pos;
-            if pos < t.ngb {
-                let g = rank_group_bound(t, pos).gid;
-                if g < min_g {
-                    min_g = g;
-                }
-            }
-        }
-    }
-    c.cur_gid = min_g;
-}
-fn lbcur_advance_to(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], target: u32) {
-    if c.cur_gid >= target {
-        return;
-    }
-    let mut min_g = u32::MAX;
-    unsafe {
-        for i in 0..c.nterms {
-            let t = &terms[c.first_term + i];
-            let mut pos = c.tpos[i];
+            let mut pos = if reset {
+                let p = if target != 0 { gb_lower(t, 0, target) } else { 0 };
+                c.tpos[i] = p;
+                p
+            } else {
+                c.tpos[i]
+            };
             if pos < t.ngb {
                 let mut g = rank_group_bound(t, pos).gid;
-                if g < target {
+                if !reset && g < target {
                     pos = gb_lower(t, pos, target);
                     c.tpos[i] = pos;
                     g = if pos < t.ngb { rank_group_bound(t, pos).gid } else { u32::MAX };
@@ -83,6 +69,14 @@ fn lbcur_advance_to(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], target: u32) {
         }
     }
     c.cur_gid = min_g;
+}
+fn lbcur_settle(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], start: u32) {
+    lbcur_seek_terms(c, terms, start, true);
+}
+fn lbcur_advance_to(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], target: u32) {
+    if c.cur_gid < target {
+        lbcur_seek_terms(c, terms, target, false);
+    }
 }
 fn lbcur_ub(
     seg: &mut CSiftSegment,

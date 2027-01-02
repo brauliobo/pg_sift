@@ -212,22 +212,7 @@ pub struct CPhraseCheck {
 }
 
 pub use sift_bm25::eval_wire_types::{CSharedHit, CSiftPlanStats};
-pub use sift_pg_base::abi::engine::SiftFilterSB as CSiftFilterSB;
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftFilter {
-    pub sb: *mut CSiftFilterSB,
-    pub nsb: i64,
-    pub row: *mut OffsetMask,
-    pub nrow: i64,
-    pub exact_pages: i64,
-    pub lossy_pages: i64,
-    pub tuples: i64,
-    pub mcxt: *mut sift_abi::HostMemCtx,
-    pub capsb: i64,
-    pub caprow: i64,
-}
+pub use sift_pg_base::abi::engine::{SiftFilter as CSiftFilter, SiftFilterSB as CSiftFilterSB};
 
 pub use sift_pg_base::abi::shared_types::{CSiftPageMatch, CSiftTidBridge, CSiftTidBridgeMap, CSiftTidBridgeSB};
 

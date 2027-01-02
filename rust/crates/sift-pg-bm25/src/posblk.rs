@@ -151,7 +151,7 @@ fn unary_seek_in_place(bk: &mut SiftPosBlk, bytes: &[u8], g: u64) -> bool {
         }
         let sh = bk.upos & 7;
         let mut x = br_load64(bytes, (bk.upos >> 3) as usize) >> sh;
-        let c = u64::from(swar_popcount64(x));
+        let c = u64::from(crate::swar_pc64(x));
         if c < skip {
             skip -= c;
             bk.upos += 64 - sh;
@@ -165,12 +165,6 @@ fn unary_seek_in_place(bk: &mut SiftPosBlk, bytes: &[u8], g: u64) -> bool {
         skip = 0;
     }
     bk.upos <= bk.nbits
-}
-#[inline]
-const fn swar_popcount64(mut x: u64) -> u32 {
-    x -= (x >> 1) & 0x5555_5555_5555_5555;
-    x = (x & 0x3333_3333_3333_3333) + ((x >> 2) & 0x3333_3333_3333_3333);
-    (((x + (x >> 4)) & 0x0F0F_0F0F_0F0F_0F0F).wrapping_mul(0x0101_0101_0101_0101) >> 56) as u32
 }
 #[inline]
 fn next_gap_in_place(bk: &mut SiftPosBlk, bytes: &[u8], rbp: &mut u64) -> Option<u32> {

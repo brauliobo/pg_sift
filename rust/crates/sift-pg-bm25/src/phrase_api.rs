@@ -291,35 +291,37 @@ fn doc_score(p: &CSiftPlan, d: &mut RsDoc) -> f32 {
         score
     }
 }
-pub(crate) fn doc_pass(p: &CSiftPlan, doc: &sift_abi::handles::Varlena, score: Option<&mut f32>) -> bool {
+fn eval_doc_queries(p: &CSiftPlan, doc: &sift_abi::handles::Varlena, recheck: bool, score: Option<&mut f32>) -> bool {
     unsafe {
         let bytes = pos_text_slice(doc);
         let d = sift_doc_open(Some((&*p.st).analyzer()), bytes);
         for &q in opt_slice(p.queries, p.nqueries.max(0) as usize) {
-            if !sift_doc_recheck(&*q.cast::<SiftQuery>(), d) {
+            let ok = if recheck {
+                sift_doc_recheck(&*q.cast::<SiftQuery>(), d)
+            } else {
+                sift_doc_match(d, &*(&*q).root.cast::<SiftQNode>())
+            };
+            if !ok {
                 return false;
             }
         }
-        if let Some(score) = score
-            && p.rescore
-        {
-            *score = doc_score(p, d);
+        if let Some(score) = score {
+            if recheck {
+                if p.rescore {
+                    *score = doc_score(p, d);
+                }
+            } else {
+                *score = if p.scoring { doc_score(p, d) } else { 0.0 };
+            }
         }
     }
     true
 }
+pub(crate) fn doc_pass(p: &CSiftPlan, doc: &sift_abi::handles::Varlena, score: Option<&mut f32>) -> bool {
+    eval_doc_queries(p, doc, true, score)
+}
 pub fn sift_plan_eval_doc(p: &CSiftPlan, doc: &sift_abi::handles::Varlena, score: &mut f32) -> bool {
-    unsafe {
-        let bytes = pos_text_slice(&*doc);
-        let d = sift_doc_open(Some((&*p.st).analyzer()), bytes);
-        for &q in opt_slice(p.queries, p.nqueries.max(0) as usize) {
-            if !sift_doc_match(d, &*(&*q).root.cast::<SiftQNode>()) {
-                return false;
-            }
-        }
-        *score = if p.scoring { doc_score(p, d) } else { 0.0 };
-    }
-    true
+    eval_doc_queries(p, doc, false, Some(score))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_recheck(plan: *mut CSiftPlan, doc: *mut sift_abi::handles::Varlena) -> bool {

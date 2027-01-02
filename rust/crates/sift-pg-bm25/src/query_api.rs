@@ -11,7 +11,6 @@ use crate::query_match::{
 };
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
 use core::ffi::{CStr, c_char, c_int};
-use core::fmt::Write as _;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
@@ -70,58 +69,23 @@ pub(crate) fn checked_call(call: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
     let status = call(&mut err);
     check_r3(status, &err);
 }
-struct QueryStackFmt<'a> {
-    buf: &'a mut [u8],
-    pos: usize,
-}
-impl core::fmt::Write for QueryStackFmt<'_> {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let bytes = s.as_bytes();
-        let avail = self.buf.len().saturating_sub(self.pos);
-        let take = bytes.len().min(avail);
-        self.buf[self.pos..self.pos + take].copy_from_slice(&bytes[..take]);
-        self.pos += take;
-        Ok(())
-    }
-}
-fn format_limit_err(msg: &str, detail: &str, hint: &str) -> SiftErrBuf {
+fn raise_query_limit(msg: &str, detail: &str, hint: &str) -> ! {
     let mut eb = SiftErrBuf::default();
     eb.set(SiftStatus::ErrLimit, msg, detail, hint);
-    eb
-}
-fn raise_query_too_long(len: c_int, max_bytes: i64) -> ! {
-    let mut detail_buf = [0u8; 160];
-    let detail_len = {
-        let mut f = QueryStackFmt { buf: &mut detail_buf, pos: 0 };
-        let _ = write!(f, "The query has {} bytes, the maximum is {}.", len, max_bytes as i32);
-        f.pos
-    };
-    let detail = core::str::from_utf8(&detail_buf[..detail_len]).unwrap_or("");
-    let eb = format_limit_err("sift query is too long", detail, "");
     unsafe { bm25_raise(SiftStatus::ErrLimit, &eb) };
 }
-fn raise_query_array_too_long(total_bytes: i64, max_bytes: i64) -> ! {
-    let mut detail_buf = [0u8; 160];
-    let detail_len = {
-        let mut f = QueryStackFmt { buf: &mut detail_buf, pos: 0 };
-        let _ = write!(f, "The queries have {} bytes, the maximum is {}.", total_bytes, max_bytes);
-        f.pos
-    };
-    let detail = core::str::from_utf8(&detail_buf[..detail_len]).unwrap_or("");
-    let eb = format_limit_err("sift query array is too long", detail, "Search fewer terms or split the query.");
-    unsafe { bm25_raise(SiftStatus::ErrLimit, &eb) };
+fn check_query_bytes(bytes: &[u8], max_bytes: i64) {
+    if bytes.len() as i64 > max_bytes {
+        let detail = format!("The query has {} bytes, the maximum is {}.", bytes.len(), max_bytes as i32);
+        raise_query_limit("sift query is too long", &detail, "");
+    }
+    crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(bytes));
 }
 pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mut SiftQuery {
     unsafe {
         let lim = read_bm25_limits();
-        if i64::from(len) > lim.query_bytes {
-            raise_query_too_long(len, lim.query_bytes);
-        }
-        crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(crate::guard::opt_slice(
-            src.cast(),
-            len.max(0) as usize,
-        )));
         let bytes = crate::guard::opt_slice(src.cast(), len.max(0) as usize);
+        check_query_bytes(bytes, lim.query_bytes);
         let cx = crate::query::sift_query_context();
         core::ptr::from_mut(crate::host::unwrap_or_raise(sift_rs_query_parse(cx, bytes, &lim, is_utf8())))
     }
@@ -130,15 +94,12 @@ pub fn sift_query_parse_any<'a>(sources: &[&[u8]]) -> &'a mut SiftQuery {
     let lim = read_bm25_limits();
     let mut total_bytes = 0i64;
     for &bytes in sources {
-        let l = bytes.len() as c_int;
-        total_bytes += i64::from(l);
+        total_bytes += bytes.len() as i64;
         if total_bytes > lim.query_any_bytes {
-            raise_query_array_too_long(total_bytes, lim.query_any_bytes);
+            let detail = format!("The queries have {} bytes, the maximum is {}.", total_bytes, lim.query_any_bytes);
+            raise_query_limit("sift query array is too long", &detail, "Search fewer terms or split the query.");
         }
-        if i64::from(l) > lim.query_bytes {
-            raise_query_too_long(l, lim.query_bytes);
-        }
-        crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(bytes));
+        check_query_bytes(bytes, lim.query_bytes);
         crate::host::unwrap_or_raise(crate::host::check_interrupts_err());
     }
     let cx = unsafe { crate::query::sift_query_context() };

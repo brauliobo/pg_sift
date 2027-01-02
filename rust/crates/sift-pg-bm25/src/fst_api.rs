@@ -2,14 +2,7 @@ use crate::host::{ContextBox, pg_mcxt_current};
 use sift_bm25::dict::fst::FstBuilder;
 use sift_host::SiftError;
 const FST_FLUSH_CHUNK: usize = 4096;
-/// C-ABI mirror of `SiftFstHeader` in `src/bm25/dict/fst.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftFstHeader {
-    pub magic: u32,
-    pub version: u32,
-    pub fst_bytes: u64,
-}
+pub use sift_bm25::dict::fst::FstHeader as CSiftFstHeader;
 #[derive(Debug)]
 pub(crate) struct FstStream(ContextBox<FstBuilder>);
 

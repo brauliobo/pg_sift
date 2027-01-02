@@ -4,7 +4,6 @@ use crate::consts::{SIFT_FST_MAGIC, SIFT_FST_VERSION, SIFT_SEC_DICT, SIFT_SEC_DI
 use crate::dispatch::io::pg_dict_max;
 use crate::fst_api::{CSiftFstHeader, FstStream};
 use crate::host::{ContextBox, pg_mcxt_current};
-use crate::record::bytes_of;
 use crate::runs::RunSpool;
 use crate::seg_abi::{CSiftSegHeaderData, CSiftSpoolPool, seg_sw_tell, seg_sw_write};
 use core::ptr::NonNull;
@@ -155,7 +154,7 @@ impl TermDictionaryWriter {
                 version: SIFT_FST_VERSION,
                 fst_bytes: spool.as_ref().map_or(0, RunSpool::len),
             };
-            seg_sw_write(sw, bytes_of(&header))?;
+            seg_sw_write(sw, &header.to_le_bytes())?;
             if let Some(spool) = spool {
                 unsafe { spool.drain_into(sw) }?;
             }

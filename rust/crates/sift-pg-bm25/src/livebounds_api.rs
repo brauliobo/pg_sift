@@ -8,24 +8,14 @@ use crate::seg_abi::{CSiftSegment, SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS};
 use sift_pg_base::guard::opt_slice;
 #[cfg(feature = "host-pg")]
 mod refresh;
-#[cfg(feature = "host-pg")]
-pub(crate) use refresh::sift_seg_refresh_bounds;
-/// C-ABI mirror of `SiftLive2BoundsHdr` in `src/core/f1/page.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLive2BoundsHdr {
-    pub magic: u32,
-    pub cap: u32,
-    pub nentries: u32,
-    pub ndead: u32,
-    pub checksum: u32,
-    pub pad: u32,
-}
 use crate::dispatch::io::pg_live2_bounds_read;
 #[cfg(feature = "host-pg")]
 pub(super) use crate::dispatch::io::pg_seg_index_nfields_pg;
 pub(super) use crate::dispatch::io::{pg_budget_check_label, pg_live2_dead_fields};
 pub(super) use crate::dispatch::io::{seg_corrupt_msg, seg_maint_budget, segcache_get};
+#[cfg(feature = "host-pg")]
+pub(crate) use refresh::sift_seg_refresh_bounds;
+pub use sift_host::engine_abi_types::SiftLive2BoundsHdrC as CSiftLive2BoundsHdr;
 
 pub(crate) use crate::seg_abi::seg_live_of;
 #[inline]

@@ -60,26 +60,27 @@ pub(super) use crate::dispatch::stats::pg_post_stat;
 fn blob_keep_min() -> usize {
     unsafe { sift_host_limit_get(c"blob_keep_min".as_ptr(), BLOB_KEEP_MIN) as usize }
 }
-pub(super) fn raise_corrupt_blob(info: &SiftTermInfo) -> ! {
-    let mut eb = SiftErrBuf::default();
-    eb.status = SiftStatus::ErrCorruptIndex as u32;
-    let off = (info).post_off;
-    let msg = format!("sift: term blob at {off} does not match its dictionary entry");
-    eb.set_msg(msg.as_bytes());
-    drop(msg);
-    unsafe { crate::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb) }
-}
-fn raise_malformed_blob(info: &SiftTermInfo, detail: &CStr) -> ! {
+fn raise_blob_err(info: &SiftTermInfo, detail: Option<&CStr>) -> ! {
     let mut eb = SiftErrBuf::default();
     eb.status = SiftStatus::ErrCorruptIndex as u32;
     let off = info.post_off;
-    let msg = format!("sift: term blob at {off} is malformed");
+    let msg = if detail.is_some() {
+        format!("sift: term blob at {off} is malformed")
+    } else {
+        format!("sift: term blob at {off} does not match its dictionary entry")
+    };
     eb.set_msg(msg.as_bytes());
     drop(msg);
-    if let Ok(ds) = detail.to_str() {
+    if let Some(ds) = detail.and_then(|d| d.to_str().ok()) {
         eb.set_detail(format!("{ds}.").as_bytes());
     }
     unsafe { crate::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb) }
+}
+pub(super) fn raise_corrupt_blob(info: &SiftTermInfo) -> ! {
+    raise_blob_err(info, None)
+}
+fn raise_malformed_blob(info: &SiftTermInfo, detail: &CStr) -> ! {
+    raise_blob_err(info, Some(detail))
 }
 pub(crate) fn blob_len_checked(info: &SiftTermInfo) -> usize {
     let Some(len) = post_blob_len(info.flags, info.post_len, info.pos_len) else { raise_corrupt_blob(info) };

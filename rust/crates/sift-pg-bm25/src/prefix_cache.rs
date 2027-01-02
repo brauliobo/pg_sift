@@ -76,24 +76,21 @@ impl PrefixCache {
             self.by_key.remove(&e.key);
         }
     }
+    fn unindex(by_key: &mut HashMap<PrefixKey, u64>, e: &PrefixEntry) {
+        if !e.stale {
+            by_key.remove(&e.key);
+        }
+    }
     fn evict_one(&mut self) -> bool {
         let by_key = &mut self.by_key;
-        self.lru.evict_one_with(|e| {
-            if !e.stale {
-                by_key.remove(&e.key);
-            }
-        })
+        self.lru.evict_one_with(|e| Self::unindex(by_key, e))
     }
     fn evict_all(&mut self) {
         while self.evict_one() {}
     }
     fn ensure_room(&mut self, limit_bytes: usize, need: usize, stress: bool) -> bool {
         let by_key = &mut self.by_key;
-        self.lru.ensure_room_with(limit_bytes, limit_bytes / 2, need, stress, |e| {
-            if !e.stale {
-                by_key.remove(&e.key);
-            }
-        })
+        self.lru.ensure_room_with(limit_bytes, limit_bytes / 2, need, stress, |e| Self::unindex(by_key, e))
     }
     fn find_id(
         &self,
