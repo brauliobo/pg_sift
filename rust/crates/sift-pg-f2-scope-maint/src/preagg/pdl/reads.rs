@@ -154,11 +154,8 @@ read!(sift_pdl_first_key(p0: *const HostRel) -> i32);
 read!(sift_pdl_compact_globals(p0: *mut u64) -> u64);
 #[cfg(feature = "testing")]
 read!(sift_pdl_request_keys() -> *mut u64);
-#[inline]
-pub(super) fn strip_relabel_const(p0: Option<&PgNode>) -> *const PgNode {
-    let node = p0.and_then(|n| unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(n.as_ptr().cast()) });
-    node.and_then(sift_pg_base::pg::exprs::unrelabeled).map_or(core::ptr::null(), |n| n.as_ptr().cast())
-}
+pg_read_fn!(strip_relabel_const(node: Option<&PgNode>) -> *const PgNode =>
+    sift_pg_agg_exec::abi::inline::sift_strip_relabel(node.map_or(core::ptr::null_mut(), PgNode::as_ptr)).cast_const());
 read!(sift_pdl_pg_is_notclause(p0: *const PgNode) -> u64);
 read!(sift_pdl_pg_get_notclausearg(p0: *const PgNode) -> u64);
 read!(sift_pdl_pg_index_ready(p0: *const HostRel) -> u64);

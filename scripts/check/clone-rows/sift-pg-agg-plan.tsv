@@ -132,8 +132,7 @@
 14	fn	arms_restore_rs
 9	fn	array_query_finish
 16	fn	array_query_step
-28	fn	asof_plan_path
-5	fn	ast_copy
+30	fn	asof_plan_path
 4	fn	ast_type_layout
 4	fn	attribute_layout
 8	fn	begin_contexts
@@ -145,7 +144,6 @@
 3	fn	block_all_visible
 6	fn	bq_clause_stage_impl
 3	fn	btree_strategy_function
-2	fn	build_expr_copy
 2	fn	build_sum1_unless_none
 9	fn	call_combine
 8	fn	call_transition
@@ -153,12 +151,11 @@
 5	fn	card_sample_kept_buf
 11	fn	case_conds_walk
 5	fn	case_expr
-15	fn	case_expression
+16	fn	case_expression
 3	fn	case_type
 8	fn	cast_slice_mut
 17	fn	cells_jexpr_inputs_ok_inner
 5	fn	clause_list_selectivity
-3	fn	coalesce
 8	fn	col_to_rs
 15	fn	collect_sublinks
 9	fn	collect_vatt_tree
@@ -183,7 +180,7 @@
 19	fn	derive_pack_rs
 3	fn	deserialize_state
 8	fn	dimcache_journal_stamp
-17	fn	dimension_cache_find
+18	fn	dimension_cache_find
 9	fn	dir_to_u32
 9	fn	dist_notnull_elem_inner
 4	fn	dlen
@@ -251,19 +248,16 @@
 2	fn	lazy_loc_eq
 4	fn	lc_where_str_mask
 5	fn	lens
-4	fn	limitpath_limitoffset_fields
+2	fn	limitpath_limitoffset_fields
 3	fn	local_column
 4	fn	lock_relation_predicate
-9	fn	make_case
-3	fn	make_null_test
-3	fn	make_range_table_ref
+12	fn	make_case
 5	fn	make_zero_or_one
 6	fn	member_equality
 6	fn	mode_spill_res
 9	fn	mutate_vars_state
 4	fn	next_part
 5	fn	next_raw
-3	fn	null_if_expression
 3	fn	nulltest_info
 4	fn	nulltest_info
 5	fn	numeric_const_fits
@@ -287,7 +281,7 @@
 11	fn	parse_pred_kind
 11	fn	part_equalities
 9	fn	passed_on
-6	fn	path_declared
+5	fn	path_declared
 2	fn	pathtarget_exprs
 7	fn	pattern_array
 10	fn	pg_call_ret
@@ -351,7 +345,6 @@
 4	fn	set_output_tid
 3	fn	set_reference_names
 3	fn	set_u_slice
-4	fn	shallow_query
 6	fn	shell_operation
 3	fn	shell_pointers
 13	fn	sift_agg_bq_open_uncast
@@ -419,7 +412,6 @@
 8	fn	sublinks
 4	fn	table_quals
 15	fn	take
-2	fn	target_fields
 2	fn	target_head
 10	fn	text_in_fn
 2	fn	text_query_given
@@ -498,6 +490,7 @@
 5	struct	CSiftAggFuseRunScope
 24	struct	CSiftAggJoinDim
 24	struct	CSiftAggJoinShape
+11	struct	CSiftAggMarker
 11	struct	CSiftAggRel
 38	struct	CSiftAggStarRun
 8	struct	CSiftAsofBatch
@@ -606,6 +599,9 @@
 1	text	hybrid state is being updated
 1	text	interior NUL in planner string
 1	text	invalid scope error text
+1	text	missing ParallelContext
+1	text	missing ParallelContext
+1	text	missing ParallelContext
 1	text	missing aggregate spe
 1	text	missing aggregate spe
 1	text	missing aggregate spe
