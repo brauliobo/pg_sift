@@ -120,11 +120,15 @@ fzautolink = LC_ALL=C $(fzlink) $(LDLIBS) 2>$@.log || { $(COMMON)/autostub.sh --
 $(OUT)/colchunk: $(OUT)/c/colchunk.o $(OBJ) $(DRIVER) $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
 	$(fzautolink)
 
-$(OUT)/bm25: $(OUT)/c/bm25.o $(BM25OBJ) $(OBJ) $(DRIVER) $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
-	$(fzautolink)
+$(OUT)/bm25: FORCE
+	@mkdir -p $(@D)
+	cargo build --manifest-path $(ROOT)/rust/Cargo.toml -p sift-bm25 --bin bm25_fuzz --target-dir $(OUT)/cargo
+	@cmp -s $(OUT)/cargo/debug/bm25_fuzz $@ || cp $(OUT)/cargo/debug/bm25_fuzz $@
 
-$(OUT)/shred: $(OUT)/c/shred.o $(SHREDOBJ) $(OBJ) $(DRIVER) $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
-	$(fzautolink)
+$(OUT)/shred: FORCE
+	@mkdir -p $(@D)
+	cargo build --manifest-path $(ROOT)/rust/Cargo.toml -p sift-shred --bin shred_fuzz --target-dir $(OUT)/cargo
+	@cmp -s $(OUT)/cargo/debug/shred_fuzz $@ || cp $(OUT)/cargo/debug/shred_fuzz $@
 
 # the Format 2 decoders, which include the server's headers: the symbols of the server they do not reach link as stubs (test/common/autostub.sh: functions trap, variables are zeroed),
 # with the granule fixture and its storage stand-ins of test/unit/col/granule
@@ -182,10 +186,10 @@ $(OUT)/tools/analyze: $(OUT)/tool/analyze.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
 	$(TOOL_AUTOLINK)
 
-$(OUT)/tools/query:
+$(OUT)/tools/query: FORCE
 	@mkdir -p $(@D)
 	cargo build --manifest-path $(ROOT)/rust/Cargo.toml -p sift-bm25 --bin query_fuzz --target-dir $(OUT)/cargo
-	cp $(OUT)/cargo/debug/query_fuzz $@
+	@cmp -s $(OUT)/cargo/debug/query_fuzz $@ || cp $(OUT)/cargo/debug/query_fuzz $@
 
 # every file of regress/ is an input that crashed a target before its fix, named TARGET-what: replays them, fails if one comes back
 # (FZ_STRICT: an error of a class other than corruption is a failure too)
@@ -195,4 +199,6 @@ regress: all
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all clean regress
+FORCE:
+
+.PHONY: all clean regress FORCE

@@ -1,2 +1,3 @@
-4227
+4629
 +1	storage: write/maintain: speed up relation cache, quarantine, rowbuf and preagg hot paths
++402	test: fuzz: port bm25.c and shred.c to safe Rust binaries

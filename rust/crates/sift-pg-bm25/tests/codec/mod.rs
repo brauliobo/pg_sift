@@ -8,13 +8,9 @@ use std::ffi::CStr;
 use std::ptr;
 
 mod canon;
-#[cfg(feature = "host-pg")]
-mod corpus;
 mod differential;
 mod limited;
 mod properties;
-#[cfg(feature = "host-pg")]
-mod seeds;
 
 use crate::consts::SIFT_GRP_MAXTIDS as MAX_GROUP;
 
