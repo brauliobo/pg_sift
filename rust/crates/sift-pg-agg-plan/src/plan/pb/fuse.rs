@@ -262,7 +262,7 @@ pub fn fuse_prep_pass_rs<'a>(
     let shared = if !same_keys { Some(QualSet::build(common)?) } else { None };
     for i in 0..narms {
         let own = if let Some(ref sh) = shared { own_quals_from_sets(&qsets[i], sh)? } else { PgListRef::NIL };
-        let arms_n = unsafe { PgRef::from_raw(arms.as_ptr().cast()) };
+        let arms_n = crate::plan::join::pg::opt_ref_cast(arms);
         crate::plan::host::exec::bridge::set_arm_gate(cx, arms_n, planner_list(&own.as_ptr().cast()), i as i64)?;
     }
     // SAFETY: `keys` is null or a live `ScanKeyData` array returned by `scan_keys`.

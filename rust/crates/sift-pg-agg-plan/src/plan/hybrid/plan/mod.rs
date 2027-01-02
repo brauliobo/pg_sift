@@ -120,7 +120,7 @@ impl S1HybPlanHost<'_> {
             )?;
             return Ok(hyb_col_holds(true, attno, typid, (bits & 1) != 0, (bits & 2) != 0, false, false));
         }
-        let ixi = crate::plan::s1::hybrid::store_ops_may_own(unsafe { PgRef::from_raw(node_ptr(ix)) })?;
+        let ixi = crate::plan::s1::hybrid::store_ops_may_own(crate::plan::join::pg::u64_node(ix))?;
         let nkey = (ixi.1 >> 32) as usize;
         let keys = unsafe { opt_slice(crate::pg::u64_const::<c_int>(ixi.2), nkey) };
         let Some(col) = keys.iter().position(|&k| k == c_int::from(attno)) else {

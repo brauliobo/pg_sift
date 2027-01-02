@@ -386,7 +386,7 @@ pub fn expression(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     nodes::scope_expr(a, b, c)
 }
 pub fn node_fields(a: u64, _: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    nodes::scope_node(unsafe { PgRef::from_raw(crate::pg::node_ptr(a)) }, c)
+    nodes::scope_node(crate::plan::join::pg::u64_node(a), c)
 }
 pub fn bms_intersect(a: u64, b: PgSet<'_>) -> Result<u64, SiftError> {
     Ok(u64_p(pg::bms_intersect(u2p(a), b.as_ptr().cast())?))

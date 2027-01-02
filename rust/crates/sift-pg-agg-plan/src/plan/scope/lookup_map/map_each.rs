@@ -196,7 +196,7 @@ pub fn map_key_safe(pl: &ScopePlan<'_>, n: NodeOpt<'_>, require_var: bool) -> Re
     Ok(!bad && (!require_var || saw_var))
 }
 pub fn eval_map_key_expr(map_relid: u32, key: &core::ffi::CStr, expr: u64) -> Result<u64, SiftError> {
-    let node = unsafe { sift_pg_base::pg::planner::live(node_ptr(expr))? };
+    let node = crate::plan::join::pg::u64_live(expr)?;
     let sub = replace_map_key(node, map_relid, key)?;
     cat::eval_const(opt_abi(Some(sub)), expr)
 }

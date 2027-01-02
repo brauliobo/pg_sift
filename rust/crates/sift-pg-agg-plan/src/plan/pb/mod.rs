@@ -210,7 +210,7 @@ pub(crate) use crate::plan::fields::typed;
 /// A planner node handle as the PostgreSQL node it is.
 pub(crate) fn expr_ref(node: NodeOpt<'_>) -> Expr<'_> {
     // SAFETY: `PgNode` is the ABI handle of a PostgreSQL node.
-    unsafe { PgRef::from_raw(node.as_ptr().cast()) }
+    crate::plan::join::pg::opt_ref_cast(node)
 }
 
 /// The folder's code of a node tag, for the tags that the bindings do not name.
@@ -247,12 +247,12 @@ planner_structs! {
 /// The fields of what a planner handle names.
 pub(crate) fn sys_ref<H: PlannerHandle>(handle: Option<PgRef<'_, H>>) -> Option<PgRef<'_, H::Struct>> {
     // SAFETY: `PlannerStruct` pairs the handle with its struct.
-    unsafe { PgRef::from_raw(handle.as_ptr().cast()) }
+    crate::plan::join::pg::opt_ref_cast(handle)
 }
 /// The handle of a planner struct.
 pub(crate) fn host_ref<S: PlannerStruct>(node: Option<PgRef<'_, S>>) -> Option<PgRef<'_, S::Handle>> {
     // SAFETY: `PlannerStruct` pairs the struct with its handle.
-    unsafe { PgRef::from_raw(node.as_ptr().cast()) }
+    crate::plan::join::pg::opt_ref_cast(node)
 }
 
 /// A planner node handle as the planner state; `None` when it is no `PlannerInfo`.

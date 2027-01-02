@@ -628,7 +628,7 @@ pub fn eval_quals(sh: HybShell<'_>, st: &mut RustHybState, work_mem_kb: i64) -> 
     let (rt_ec, cxt_ptr, store_index, keys, rtkeys, nkeys, nrt, nhint, sizeof_sk, est_rows) = (
         opt_abi(unsafe { st.rt_econtext.borrow() }),
         node_ptr(st.cxt),
-        unsafe { PgRef::from_raw(node_ptr(st.store_index)) },
+        crate::plan::join::pg::u64_node(st.store_index),
         st.keys,
         st.rtkeys,
         st.nkeys,

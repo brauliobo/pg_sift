@@ -104,7 +104,7 @@ fn route_build_one<'cx>(
     let Some(summary) = opened.as_ref().map(|r| &***r).or(index) else { return Ok(None) };
     let router = store::build_router(ops, by_member, index, summary, ord, snap, keys, cx)?;
     if !index.is_some_and(|i| ptr::eq(i, summary)) && router.is_some() {
-        crate::plan::host::inlines::pgstat_count_index_scan(unsafe { PgRef::from_raw(summary.as_ptr().cast()) })?;
+        crate::plan::host::inlines::pgstat_count_index_scan(crate::plan::join::pg::rel_as_node(summary))?;
     }
     Ok(router)
 }
@@ -383,8 +383,7 @@ pub fn explain_route(rt: &CSiftAggScopeRoute, indexoid: u32, out: &impl Explain)
     Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_extra_children(p: *const c_void) -> *mut c_void {
-    let plan = unsafe { PgRef::<Plan>::from_raw(p.cast()) };
+pub extern "C" fn sift_plan_extra_children(plan: Option<PgRef<'_, Plan>>) -> *mut c_void {
     plan.map_or(ptr::null_mut(), |plan| extra_plans(plan).as_ptr().cast())
 }
 

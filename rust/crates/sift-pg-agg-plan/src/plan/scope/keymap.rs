@@ -455,7 +455,7 @@ pub extern "C" fn sift_scope_keystore_needs(
     member: i16,
     key: i16,
 ) -> crate::pg::NodeOpt<'static> {
-    let mut keys = unsafe { PgListRef::<pg_sys::Node>::from_raw(keys.as_ptr().cast()) };
+    let mut keys = crate::plan::join::pg::ref_as_list(keys);
     if let Some(rel) = rel {
         crate::plan::bridge::support::pg_call(|| {
             let rel_ref = unsafe { &*rel.as_ptr() };

@@ -182,7 +182,7 @@ pub(crate) fn union_day_shifts<'a>(
         return Ok(None);
     };
     // SAFETY: the words are the nodes that the rewrite made in the planner context.
-    let node = |word| unsafe { PgRef::from_raw(crate::pg::node_ptr(word)) };
+    let node = |word| crate::plan::join::pg::u64_node(word);
     Ok(Some((node(base), values.into_iter().map(node).collect())))
 }
 pub(crate) fn place_date_shift_key_rs(

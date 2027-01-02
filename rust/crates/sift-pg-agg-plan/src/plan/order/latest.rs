@@ -204,11 +204,7 @@ impl LatestHost for RsLatestHost {
         let arr_ok = arr_t != 0 && (tf & 1) == 0;
         let is_rt = (tf & 2) != 0;
         let is_re = pg_fields::tag(planner_node(&node_ptr(expr))) == LATEST_TAG_ROW_EXPR;
-        let fc = if is_re {
-            unsafe { PgRef::<Node>::from_raw(node_ptr(expr).cast()) }.map_or(1, field_count_res)
-        } else {
-            1
-        };
+        let fc = if is_re { crate::plan::join::pg::u64_node(expr).map_or(1, field_count_res) } else { 1 };
         Ok((arr_ok, is_rt, is_re, fc))
     }
     fn build_cut_query(
@@ -472,7 +468,7 @@ impl LatestHost for RsLatestHost {
         }
     }
     fn topk_precheck(&mut self, q: u64) -> Result<Option<(i32, u64, u64)>, SiftError> {
-        let Some(q_r) = (unsafe { PgRef::<Query>::from_raw(node_ptr(q).cast()) }) else {
+        let Some(q_r) = crate::plan::join::pg::u64_node(q) else {
             return Ok(None);
         };
         let k = ca::query_limit(q_r)? as i32;
@@ -491,7 +487,7 @@ impl LatestHost for RsLatestHost {
         Ok(lsup == 0 && attno > 0)
     }
     fn topk_unique_check(&mut self, q: u64, sort_clause: u64, tlist: u64) -> Result<Option<bool>, SiftError> {
-        let clauses = unsafe { PgListRef::<Node>::from_raw(node_ptr(sort_clause).cast()) };
+        let clauses = crate::plan::join::pg::u64_list(sort_clause);
         let mut keys = Vec::with_capacity(clauses.len());
         for sc in clauses.of::<SortGroupClause>() {
             let (_, eqop, _, _) = sgc_meta(sc);
@@ -562,7 +558,7 @@ impl LatestHost for RsLatestHost {
         Ok(((native_ast::query_flags(sub as *const _) >> 2) & 1) != 0)
     }
     fn row_bound(&mut self, qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError> {
-        let Some(q_r) = (unsafe { PgRef::<Node>::from_raw(node_ptr(qual).cast()) }) else {
+        let Some(q_r) = crate::plan::join::pg::u64_node(qual) else {
             return Ok(None);
         };
         row_bound_res(q_r, rti)
@@ -601,5 +597,5 @@ pub(crate) fn grouped_topk_impl(
     unique: bool,
 ) -> Result<crate::pg::NodeOpt<'_>, SiftError> {
     let query = run_grouped_topk(&mut RsLatestHost, u64_p(sub.as_ptr()), k, unique)?;
-    Ok(unsafe { PgRef::from_raw(node_ptr(query)) })
+    Ok(crate::plan::join::pg::u64_node(query))
 }

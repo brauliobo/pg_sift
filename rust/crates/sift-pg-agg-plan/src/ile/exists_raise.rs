@@ -81,7 +81,7 @@ fn repeats_elements(root: Root<'_>, shape: &CSiftAggJoinShape, own: &KeyShape<'_
 fn whole_input(path: Path<'_>) -> Result<Expr<'_>, SiftError> {
     let input = path_whole_sub(crate::pg::planner_node(&path.as_ptr().cast()), 0)?;
     // SAFETY: a path keeps its input.
-    Ok(unsafe { PgRef::from_raw(crate::pg::u64_const::<Node>(input)) })
+    Ok(crate::plan::join::pg::u64_node(input))
 }
 fn source_path(path: Path<'_>, through_memoize: bool) -> Result<Path<'_>, SiftError> {
     let mut path = path;

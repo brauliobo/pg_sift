@@ -208,7 +208,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         relids: NodeOpt<'pg>,
     ) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         // SAFETY: the handle of a relation's members is a bitmap set.
-        let relids = unsafe { PgSet::from_raw(relids.as_ptr().cast()) };
+        let relids = crate::plan::join::pg::ref_as_set(relids);
         let mut members = Vec::new();
         for class in planner.eq_classes().iter().flatten().filter_map(PgRef::cast::<sys::EquivalenceClass>) {
             if !class.ec_has_const()

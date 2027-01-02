@@ -400,7 +400,7 @@ fn compile_leaves<'a>(
         first.retain_source(parent)?;
         drop(sources);
         // SAFETY: a list of nodes is a list of pointers.
-        let pruned = unsafe { PgListRef::from_raw(list.as_ptr()) };
+        let pruned = crate::plan::join::pg::list_cast(list);
         sift_agg_part_prune_plan(tree.root, parent, pruned, &mut first.spec)?;
         first.set_leaves(list);
         Ok(true)

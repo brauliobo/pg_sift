@@ -501,6 +501,6 @@ pub(crate) fn plan_bind_impl(p: NodeOpt<'_>, s: &CSiftAggRelSource, rel: NodeOpt
 }
 fn prune_fraction(root: Root<'_>, relation: &[u64; 8], lead: i16) -> Result<f64, SiftError> {
     // SAFETY: the facts of the relation name its restrictions.
-    let clauses = unsafe { PgListRef::from_raw(u64_ptr(relation[6])) };
+    let clauses = crate::plan::join::pg::u64_list(relation[6]);
     table_prune_rs(host_ref(Some(root)), relation[0] as u32, clauses, lead)
 }

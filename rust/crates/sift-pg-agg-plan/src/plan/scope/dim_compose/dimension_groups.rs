@@ -285,7 +285,7 @@ pub fn dim_rel_source_ok(
     let r0 = scope_pg::range_entry(planner_node(&rte.cast()));
     let r2 = scope_pg::range_details(planner_node(&rte.cast()));
     if (r0.0 & 0xF) == 2 && r0.1 != 0 && (r0.0 & (256 | 32)) == 0 {
-        let query = unsafe { sift_pg_base::pg::planner::live(crate::pg::node_ptr(r0.1))? };
+        let query = crate::plan::join::pg::u64_live(r0.1)?;
         if !union_all_query_ok(query)? {
             return Ok(false);
         }
@@ -300,8 +300,7 @@ pub fn dim_rel_source_ok(
             let arr_sz = (r8.0 >> 33) as u32;
             let apps = r8.3;
             for item in crate::plan::scope::pg_leaf::list_ptrs(apps) {
-                let app =
-                    nodes::appendrelinfo_parent_relid_fields(unsafe { PgRef::from_raw(crate::pg::node_ptr(item)) })?;
+                let app = nodes::appendrelinfo_parent_relid_fields(crate::plan::join::pg::u64_node(item))?;
                 if app.0 as u32 != dr_id {
                     continue;
                 }

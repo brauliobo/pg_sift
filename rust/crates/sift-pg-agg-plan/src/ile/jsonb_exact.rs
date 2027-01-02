@@ -539,14 +539,14 @@ impl JsonbExactHost for IleExactBridge<'_> {
         Ok((w[0], w[1] as i64 as i16))
     }
     fn make_text_const_path(&mut self, const_node: PgPtr) -> Result<PgPtr, SiftError> {
-        let expr = unsafe { PgRef::<sift_pg_sys::Node>::from_raw(u64_ptr(const_node)) };
+        let expr = crate::plan::join::pg::u64_node::<sift_pg_sys::pg::Node>(const_node);
         let Some(value) = expr.and_then(|expr| expr.cast::<sift_pg_sys::pg::Const>()) else { return Ok(0) };
         let Some(path) = sift_pg_base::pg::exprs::text_node(value)? else { return Ok(0) };
         Ok(u64_p(list_append(PgListRef::NIL, Some(path.node()))?.as_ptr()))
     }
     fn schema_covers_path(&mut self, att: i16, path: PgPtr, is_srf: bool) -> Result<bool, SiftError> {
         let c = self.1.ok_or_else(|| SiftError::invariant("missing exact query index"))?;
-        exact_schema_covers_path_impl(c.ir, c.ops, c.cs, att, unsafe { PgListRef::from_raw(u64_ptr(path)) }, is_srf)
+        exact_schema_covers_path_impl(c.ir, c.ops, c.cs, att, crate::plan::join::pg::u64_list(path), is_srf)
     }
     fn first_union_arm(&mut self, sub: PgPtr) -> Result<PgPtr, SiftError> {
         first_union_arm(sub)

@@ -306,8 +306,8 @@ fn keyed_attribute(sh: &CSiftAggJoinShape, jd: &CSiftAggJoinDim) -> Result<Optio
     if (native::rel_info_raw(jd.rel as *mut _)?[3] & 1) == 0 {
         return Ok(None);
     }
-    let Some(var) =
-        unsafe { PgRef::from_raw(jd.probe[0].cast()) }.and_then(crate::plan::bridge::ast_helpers::plain_var)
+    let Some(var) = crate::plan::join::pg::opt_ref_cast(crate::plan::join::pg::dim_probe(&jd, 0))
+        .and_then(crate::plan::bridge::ast_helpers::plain_var)
     else {
         return Ok(None);
     };
@@ -529,7 +529,7 @@ fn push_key_to_leaves(
             };
             let mut any = false;
             // SAFETY: Append stores only Plan children, including subclasses without a binding.
-            let children = unsafe { PgListRef::<sys::Plan>::from_raw(ap.appendplans().as_ptr()) };
+            let children = crate::plan::join::pg::list_cast::<_, sys::Plan>(ap.appendplans());
             for item in children.iter() {
                 any |= push_key_to_leaves(item, col_idx, fact, fatt)?;
             }

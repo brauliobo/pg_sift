@@ -238,7 +238,7 @@ fn difference<'p>(
 fn arm_text(c: Option<Expr<'_>>, varno: i32, rel: u32) -> Result<String, SiftError> {
     let e = copy_obj(crate::plan::scope::pg_leaf::p2u(c.as_ptr()))?;
     cat::change_vars(e, varno as u64, 1)?;
-    cat::deparse(unsafe { PgRef::from_raw(crate::pg::node_ptr(e).cast()) }, rel, false)
+    cat::deparse(crate::plan::join::pg::u64_node(e), rel, false)
 }
 fn arm_predicate_why(
     pred: Predicates<'_>,

@@ -585,7 +585,7 @@ pub fn push_cscan_exec<'pg>(
     }
 }
 fn explain_text(es: PgRef<'_, sys::Node>, k: &CStr, v: &CStr) -> Result<(), SiftError> {
-    join_host::explain_text(Some(es), k, unsafe { PgRef::from_raw(v.as_ptr().cast()) })
+    join_host::explain_text(Some(es), k, crate::plan::join::pg::cstr_as_node(v))
 }
 fn explain_int(es: PgRef<'_, sys::Node>, k: &CStr, val: i64) -> Result<(), SiftError> {
     join_host::explain_integer(Some(es), k, None, val)

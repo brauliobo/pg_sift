@@ -84,7 +84,7 @@ pub(crate) fn probe_quals<'a>(
         None => ptr::null_mut(),
     };
     // SAFETY: the fact relation belongs to the live shape.
-    let fact = unsafe { PgRef::<sys::RelOptInfo>::from_raw(shape.fact.cast()) };
+    let fact = crate::plan::join::pg::shape_fact(shape);
     if let Some(rel) = fact.filter(|r| !r.baserestrictinfo().is_empty()) {
         quals = pg::concat(quals, pg::ast_actual_clauses(rel.baserestrictinfo().as_ptr().cast(), 0)?)?;
     }

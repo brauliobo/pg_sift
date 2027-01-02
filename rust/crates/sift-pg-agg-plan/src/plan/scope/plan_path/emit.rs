@@ -188,7 +188,7 @@ pub(crate) fn with_summary_paths_detached(
     for candidate in detached {
         let path = candidate.path();
         let custom = path.node().cast::<sys::CustomPath>().ok_or_else(|| SiftError::invariant("missing scope path"))?;
-        let children = unsafe { PgListRef::<sys::Path>::from_raw(custom.custom_paths().as_ptr()) };
+        let children = crate::plan::join::pg::list_cast::<_, sys::Path>(custom.custom_paths());
         let alt = match children.get(0) {
             Some(old) if !nan_float_sum => scope_sift_fallback(rel, path, old.total_cost())?,
             _ => None,

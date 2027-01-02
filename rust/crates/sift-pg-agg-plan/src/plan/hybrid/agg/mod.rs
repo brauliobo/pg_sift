@@ -118,7 +118,7 @@ fn fold_rows(sh: HybShell<'_>, cols: &[CSiftAggFoldCol]) -> Result<(), SiftError
         (st.dir, st.plan)
     })?;
     // SAFETY: `plan2` is the live BM25 plan handle owned by `sh` (or null).
-    let plan_docs = hyb_plan_docs(unsafe { PgRef::from_raw(crate::pg::node_ptr(plan2)) })?;
+    let plan_docs = hyb_plan_docs(crate::plan::join::pg::u64_node(plan2))?;
     let pc_ok = sh.with_state_mut(|st| setup_point_cols(sh, st, cols))??;
     if cur_dir == SIFT_HYB_COL_TO_BM25 {
         let a_run =

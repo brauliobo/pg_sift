@@ -141,7 +141,7 @@ struct Lister<'a> {
 impl<'a> Lister<'a> {
     fn new(rel: u32) -> Self {
         // SAFETY: values are made in the memory context that is current now, which planning uses for its nodes.
-        let reader = NodeReader::new(unsafe { McxtRef::from_raw(ptr::null_mut()) });
+        let reader = NodeReader::new(crate::plan::join::pg::current_mcxt());
         Self { exprs: Exprs::default(), reader, rel }
     }
 

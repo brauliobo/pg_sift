@@ -410,7 +410,7 @@ pub(crate) fn touch_transaction() -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) fn extra_children(plan: PgRef<'_, sys::Plan>) -> Result<PgListRef<'_, sys::Node>, SiftError> {
-    Ok(unsafe { PgListRef::from_raw(pg_try_call(|| sift_plan_extra_children(plan.as_ptr().cast()))?.cast()) })
+    Ok(unsafe { PgListRef::from_raw(pg_try_call(|| sift_plan_extra_children(Some(plan)))?.cast()) })
 }
 pub(crate) fn tuple_count(store: PgRef<'_, sys::Tuplestorestate>) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| tuplestore_tuple_count(store.as_ptr()) as u64) }

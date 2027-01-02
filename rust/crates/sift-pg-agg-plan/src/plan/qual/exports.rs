@@ -52,9 +52,8 @@ pub unsafe extern "C" fn sift_agg_bq_plan_ok(
     // SAFETY: caller passes live planner/input/clause pointers.
     unsafe { pg_call_ret(false, || batch::bq_plan_ok(PgRef::from_raw(root.cast()), &*inp.cast(), u64_p(clause))) }
 }
-pub unsafe extern "C" fn sift_agg_bq_step(clause: *const PgNode) -> i64 {
-    // SAFETY: caller passes a live clause pointer.
-    pg_call_ret(0, || batch::bq_step(u64_p(clause)))
+pub extern "C" fn sift_agg_bq_step(clause: Option<PgRef<'_, PgNode>>) -> i64 {
+    pg_call_ret(0, || batch::bq_step(u64_p(clause.as_ptr())))
 }
 pub unsafe extern "C" fn sift_agg_bq_clause_stage(inp: *const PgNode, clause: *const PgNode) -> c_int {
     // SAFETY: caller passes live input and clause pointers.
@@ -261,9 +260,8 @@ pub unsafe extern "C" fn sift_agg_json_doc_att(rel: *const PgNode, e: *const PgN
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_expr_has_jsonb(n: *mut PgNode) -> bool {
-    // SAFETY: caller passes a live expression pointer.
-    pg_call_ret(false, || expr_has_jsonb(u64_p(n)))
+pub extern "C" fn sift_agg_expr_has_jsonb(n: Option<PgRef<'_, PgNode>>) -> bool {
+    pg_call_ret(false, || expr_has_jsonb(u64_p(n.as_ptr())))
 }
 pub unsafe extern "C" fn sift_agg_json_member(
     e: *const PgNode,

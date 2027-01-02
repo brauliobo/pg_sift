@@ -431,7 +431,7 @@ fn start_ctx<'a>(
 }
 fn scratch_ctx() -> Result<PgMemCtx<'static>, SiftError> {
     // SAFETY: null parent allocates a child of `CurrentMemoryContext` owned by `PgMemCtx`.
-    Ok(PgMemCtx::small(unsafe { McxtRef::from_raw(ptr::null_mut()) }, c"sift agg vexpr nodes")?)
+    Ok(PgMemCtx::small(crate::plan::join::pg::current_mcxt(), c"sift agg vexpr nodes")?)
 }
 pub fn compile_single(
     keep: PgRef<'_, HostMemCtx>,

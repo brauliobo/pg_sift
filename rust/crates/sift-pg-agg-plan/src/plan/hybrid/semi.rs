@@ -65,7 +65,7 @@ pub fn is_exists_clause(mut n: u64) -> Result<bool, SiftError> {
         return Ok(false);
     }
     if pg_fields::tag(planner_node(&node_ptr(n))) == TAG_BOOLTEST {
-        let bt = ast::booleantest_arg_fields(unsafe { PgRef::from_raw(node_ptr(n)) })?;
+        let bt = ast::booleantest_arg_fields(crate::plan::join::pg::u64_node(n))?;
         if bt.0 == BOOL_IS_TRUE {
             n = bt.1;
         }
@@ -232,7 +232,7 @@ impl HybridQualsHost for S1HybQualsHost {
     }
     fn commuted_op(&self, op: u64) -> Result<u64, SiftError> {
         // SAFETY: the qualification walker passes a live OpExpr from its current clause.
-        commuted_op(unsafe { sift_pg_base::pg::planner::live(node_ptr(op))? })
+        commuted_op(crate::plan::join::pg::u64_live(op)?)
     }
     fn op_strat_int(&self, opno: u32) -> Result<i32, SiftError> {
         Ok(hybrid::integer_operator_strategy(u64::from(opno))? as i32)
@@ -242,7 +242,7 @@ impl HybridQualsHost for S1HybQualsHost {
     }
     fn numeric_stored_and_fits(&self, col: i32, rhs: u64) -> Result<bool, SiftError> {
         Ok(hybrid::numeric_const_fits(
-            unsafe { PgRef::from_raw(node_ptr(self.indexrel)) },
+            crate::plan::join::pg::u64_node(self.indexrel),
             opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(rhs))),
             col as u32 as u64,
         )? != 0)

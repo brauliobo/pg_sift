@@ -579,7 +579,7 @@ impl ScopeScan {
             }
             let bytes = slots * size_of::<CSiftScopeMemberWeight>();
             weights.entries = sift_pg_base::pg::mcxt::with_current(|cx| {
-                exec::huge_zero(unsafe { PgRef::from_raw(cx.as_ptr().cast()) }, bytes as u64)
+                exec::huge_zero(crate::plan::join::pg::mcxt_as_node(cx), bytes as u64)
             })?
             .cast();
             weights.mask = (slots - 1) as u32;

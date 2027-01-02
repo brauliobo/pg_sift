@@ -21,7 +21,9 @@ use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_planner::fusion_safety;
 struct OrderBridge<'a>(PgAstBridge, &'a CAggPlan);
 fn has_jsonb(node: PgPtr) -> Result<bool, SiftError> {
-    unsafe { pg_try_call(|| crate::plan::qual::exports::sift_agg_expr_has_jsonb(node as *mut _)) }
+    unsafe {
+        pg_try_call(|| crate::plan::qual::exports::sift_agg_expr_has_jsonb(crate::plan::join::pg::u64_node(node)))
+    }
 }
 impl OrderBridge<'_> {
     fn walk_short_circuits(&mut self, n: PgPtr) -> Result<bool, SiftError> {

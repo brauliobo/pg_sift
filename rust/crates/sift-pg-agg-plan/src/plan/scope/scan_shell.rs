@@ -103,7 +103,7 @@ pub fn sift_jpar_dsm_estimate(est_build_bytes: u64, nworkers: c_int) -> usize {
 #[inline]
 fn dsm_ref(dsm: NodeOpt<'_>) -> Option<PgRef<'_, SiftJoinParDsm>> {
     // SAFETY: `dsm` is a live `SiftJoinParDsm` handle passed as an opaque `NodeOpt`.
-    unsafe { PgRef::from_raw(dsm.as_ptr().cast()) }
+    crate::plan::join::pg::opt_ref_cast(dsm)
 }
 pub fn sift_jpar_dsm_init(coordinate: NodeOpt<'_>, est_build_bytes: u64, nworkers: c_int) {
     let npart = (nworkers + 1).max(1) as u32;

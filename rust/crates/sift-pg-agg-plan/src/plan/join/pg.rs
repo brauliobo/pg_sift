@@ -130,43 +130,73 @@ use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
 use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::PgSet;
 use sift_pg_sys::pg::{Path, RelOptInfo};
-pub(in crate::plan) fn u64_node<'a, T>(raw: u64) -> Option<PgRef<'a, T>> {
+pub(crate) fn u64_node<'a, T>(raw: u64) -> Option<PgRef<'a, T>> {
     unsafe { PgRef::from_raw(node_ptr(raw).cast()) }
 }
-pub(in crate::plan) fn u64_live<'a, T>(raw: u64) -> Result<PgRef<'a, T>, SiftError> {
+pub(crate) fn u64_live<'a, T>(raw: u64) -> Result<PgRef<'a, T>, SiftError> {
     unsafe { sift_pg_base::pg::planner::live(node_ptr(raw).cast::<T>()) }
 }
-pub(in crate::plan) fn u64_list<'a, T>(raw: u64) -> PgListRef<'a, T> {
+pub(crate) fn u64_list<'a, T>(raw: u64) -> PgListRef<'a, T> {
     unsafe { PgListRef::from_raw(crate::pg::u64_const(raw)) }
 }
-pub(in crate::plan) fn u64_set<'a>(raw: u64) -> PgSet<'a> {
+pub(crate) fn u64_set<'a>(raw: u64) -> PgSet<'a> {
     unsafe { PgSet::from_raw(crate::pg::u64_ptr(raw)) }
 }
-pub(in crate::plan) fn ref_as_node<'a, T, U>(r: &'a T) -> Option<PgRef<'a, U>> {
+pub(crate) fn ref_as_node<'a, T, U>(r: &'a T) -> Option<PgRef<'a, U>> {
     unsafe { PgRef::from_raw(ptr::from_ref(r).cast()) }
 }
-pub(in crate::plan) fn switch_mcxt(cx: crate::pg::NodeOpt<'_>) -> sift_pg_base::pg::PgMcxtGuard {
+pub(crate) fn switch_mcxt(cx: crate::pg::NodeOpt<'_>) -> sift_pg_base::pg::PgMcxtGuard {
     unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast()) }
 }
-pub(in crate::plan) fn mcxt_as_node<'a>(cx: sift_pg_base::pg::McxtRef<'a>) -> crate::pg::NodeOpt<'a> {
+pub(crate) fn mcxt_as_node<'a>(cx: sift_pg_base::pg::McxtRef<'a>) -> crate::pg::NodeOpt<'a> {
     unsafe { PgRef::from_raw(cx.as_ptr().cast()) }
 }
-pub(in crate::plan::join) fn dim_probe<'a>(d: &'a CSiftAggJoinDim, k: usize) -> crate::pg::NodeOpt<'a> {
+pub(crate) fn current_mcxt<'a>() -> sift_pg_base::pg::McxtRef<'a> {
+    unsafe { sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()) }
+}
+pub(crate) fn ref_cast<'a, T, U>(r: PgRef<'a, T>) -> Option<PgRef<'a, U>> {
+    unsafe { PgRef::from_raw(r.as_ptr().cast()) }
+}
+pub(crate) fn opt_ref_cast<'a, T, U>(r: Option<PgRef<'a, T>>) -> Option<PgRef<'a, U>> {
+    unsafe { PgRef::from_raw(r.as_ptr().cast()) }
+}
+pub(crate) fn list_cast<'a, T, U>(l: PgListRef<'a, T>) -> PgListRef<'a, U> {
+    unsafe { PgListRef::from_raw(l.as_ptr().cast()) }
+}
+pub(crate) fn ref_as_list<'a, T, U>(r: Option<PgRef<'a, T>>) -> PgListRef<'a, U> {
+    unsafe { PgListRef::from_raw(r.as_ptr().cast()) }
+}
+pub(crate) fn cstr_as_node<'a, U>(s: &'a CStr) -> Option<PgRef<'a, U>> {
+    unsafe { PgRef::from_raw(s.as_ptr().cast()) }
+}
+pub(crate) fn slice_as_node<'a, T, U>(s: &'a [T]) -> Option<PgRef<'a, U>> {
+    (!s.is_empty()).then(|| unsafe { PgRef::from_raw(s.as_ptr().cast()) }).flatten()
+}
+pub(crate) fn rel_as_node<'a, U>(r: &'a HostRel) -> Option<PgRef<'a, U>> {
+    unsafe { PgRef::from_raw(r.as_ptr().cast()) }
+}
+pub(crate) fn ref_as_set<'a, T>(r: Option<PgRef<'a, T>>) -> PgSet<'a> {
+    unsafe { PgSet::from_raw(r.as_ptr().cast()) }
+}
+pub(crate) fn dim_probe<'a>(d: &'a CSiftAggJoinDim, k: usize) -> crate::pg::NodeOpt<'a> {
     unsafe { PgRef::from_raw(d.probe[k].cast_mut().cast()) }
 }
-pub(in crate::plan::join) fn dim_rels<'a>(d: &'a CSiftAggJoinDim) -> PgSet<'a> {
+pub(crate) fn dim_rels<'a>(d: &'a CSiftAggJoinDim) -> PgSet<'a> {
     unsafe { PgSet::from_raw(d.rels.cast()) }
 }
-pub(in crate::plan::join) fn dim_rel<'a>(d: &CSiftAggJoinDim) -> Result<PgRef<'a, RelOptInfo>, SiftError> {
+pub(crate) fn dim_rel<'a>(d: &CSiftAggJoinDim) -> Result<PgRef<'a, RelOptInfo>, SiftError> {
     unsafe { sift_pg_base::pg::planner::live(d.rel) }
 }
 pub(in crate::plan::join) fn dim_rel_opt<'a>(d: &CSiftAggJoinDim) -> Option<PgRef<'a, RelOptInfo>> {
     unsafe { PgRef::from_raw(d.rel.cast()) }
 }
-pub(in crate::plan::join) fn dim_path<'a>(d: &CSiftAggJoinDim) -> Option<PgRef<'a, Path>> {
+pub(crate) fn dim_path<'a>(d: &CSiftAggJoinDim) -> Option<PgRef<'a, Path>> {
     unsafe { PgRef::from_raw(d.path.cast()) }
 }
-pub(in crate::plan::join) fn shape_fact<'a>(sh: &'a CSiftAggJoinShape) -> Option<PgRef<'a, RelOptInfo>> {
+pub(crate) fn dim_on<'a>(d: &'a CSiftAggJoinDim) -> PgListRef<'a, sift_pg_sys::pg::Node> {
+    unsafe { PgListRef::from_raw(d.on.cast()) }
+}
+pub(crate) fn shape_fact<'a>(sh: &CSiftAggJoinShape) -> Option<PgRef<'a, RelOptInfo>> {
     unsafe { PgRef::from_raw(sh.fact.cast()) }
 }
 pub use crate::pg::u64_const as pc_u64;
@@ -189,7 +219,7 @@ pub(crate) fn bms_members(bms: client::Bitmap) -> Vec<u32> {
 }
 pub fn bms_from_u32s(ids: &[u32]) -> Result<Option<PgRef<'_, sift_abi::PgBitmapset>>, SiftError> {
     let vals: Vec<u64> = ids.iter().map(|&x| u64::from(x)).collect();
-    join_host::complex::make_bitmap(&vals).map(|v| unsafe { PgRef::from_raw(v.as_ptr().cast()) })
+    join_host::complex::make_bitmap(&vals).map(opt_ref_cast)
 }
 pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
     let p = join_host::node_string(opt_abi(planner_node::<sift_pg_sys::Node>(&node_ptr(n))))?;

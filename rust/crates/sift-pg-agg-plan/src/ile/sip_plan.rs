@@ -575,7 +575,7 @@ pub(super) fn sip_begin_attrs_vec(
     let csw = native::custom_state_raw(cs.as_ptr().cast(), 2, ptr::null_mut())?;
     let mut exprs = PgListRef::NIL;
     for &node in &csw[..2] {
-        exprs = list_append(exprs, unsafe { PgRef::from_raw(u64_ptr(node)) })?;
+        exprs = list_append(exprs, crate::plan::join::pg::u64_node(node))?;
     }
     sip_read_attrs_vec(rel, exprs, csw[2] as u32)
 }

@@ -233,8 +233,7 @@ fn lp_ext_dispatch(
                 let te_u = u64_p(te);
                 let t = nodes::target_entry(te_u);
                 let rn = t[1] as i64 as i32;
-                let kept_col =
-                    all || (read.is_some() && bms_is_member(rn, unsafe { PgSet::from_raw(read.as_ptr().cast()) })?);
+                let kept_col = all || (read.is_some() && bms_is_member(rn, crate::plan::join::pg::ref_as_set(read))?);
                 if (t[2] >> 32) != 0 || kept_col || throwing::sublink(node_ptr(t[0]))? != 0 {
                     kept = lappend(planner_list(&kept.cast()), te_u)?.as_ptr().cast();
                 }

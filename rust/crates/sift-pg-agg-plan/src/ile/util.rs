@@ -328,7 +328,7 @@ fn session_value_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
         _ => {}
     }
     for child in children_of(n, 0, 0)? {
-        if session_value_walk(unsafe { PgRef::from_raw(u64_ptr(child)) })? {
+        if session_value_walk(crate::plan::join::pg::u64_node(child))? {
             return Ok(true);
         }
     }

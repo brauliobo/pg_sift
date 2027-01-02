@@ -447,7 +447,7 @@ impl<'pg> HybShell<'pg> {
     /// `io.subject` must identify a live PostgreSQL `HybShell` custom scan state for the duration of use.
     #[inline]
     pub(super) fn from_callback(io: &'pg crate::plan::s1::host::S1Io) -> Result<Self, SiftError> {
-        unsafe { PgRef::from_raw(crate::pg::node_ptr(io.subject)) }
+        crate::plan::join::pg::u64_node(io.subject)
             .map(Self)
             .ok_or_else(|| SiftError::invalid("sift: null hybrid shell"))
     }
@@ -584,12 +584,12 @@ pub(super) fn ref_node_mut<T>(r: &mut T) -> NodeOpt<'_> {
 #[inline]
 pub(super) fn slice_node<T>(s: &[T]) -> NodeOpt<'_> {
     // SAFETY: a non-empty slice pointer is valid and live for `'_`; empty maps to `None`.
-    if s.is_empty() { None } else { unsafe { PgRef::from_raw(s.as_ptr().cast()) } }
+    crate::plan::join::pg::slice_as_node(s)
 }
 #[inline]
 pub(super) fn cstr_node(s: &core::ffi::CStr) -> NodeOpt<'_> {
     // SAFETY: a `&CStr` pointer is non-null and NUL-terminated for `'_`.
-    unsafe { PgRef::from_raw(s.as_ptr().cast_mut().cast()) }
+    crate::plan::join::pg::cstr_as_node(s)
 }
 pub fn hyb_explain_cstr(
     es: PgRef<'_, PgNode>,

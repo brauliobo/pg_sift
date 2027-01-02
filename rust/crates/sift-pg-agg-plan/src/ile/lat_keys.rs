@@ -390,7 +390,7 @@ pub fn keys_order(
             if icw[0] as usize != c || icw[1] != 0 {
                 continue;
             }
-            let iqs = unsafe { PgListRef::<Node>::from_raw(u64_ptr(icw[2])) };
+            let iqs = crate::plan::join::pg::u64_list(icw[2]);
             for item in iqs.of::<sift_pg_sys::pg::RestrictInfo>() {
                 let Some((a0, rhs, mut opno, _)) = opexpr_binary(item.clause()) else {
                     continue;

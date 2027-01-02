@@ -62,7 +62,7 @@ fn find_unmapped_entity_rel(
     lc_lat: u64,
 ) -> Result<Option<(PgRef<'_, sift_pg_sys::pg::RelOptInfo>, i32)>, SiftError> {
     let jinfo = scope_pg::planner_join_info(crate::plan::pb::sys_ref(subroot)).1;
-    for er in unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) } {
+    for er in super::two_level_union::bms_iter_u64(rem) {
         if bms_is_member(er, lc_lat)? {
             continue;
         }

@@ -346,7 +346,7 @@ impl LateralMemoHost for IleMemoBridge {
         if node_tag(planner_node(&loop_p)) == TAG_NEST_PATH {
             let lw = native::path_info_raw(loop_p)?;
             // SAFETY: the facts of a nested loop name its live inner path.
-            let run = probe_run_cost_rs(unsafe { PgRef::from_raw(crate::pg::u64_ptr(lw[5])) })?;
+            let run = probe_run_cost_rs(crate::plan::join::pg::u64_node(lw[5]))?;
             if run >= 0.0 {
                 return Ok((
                     true,

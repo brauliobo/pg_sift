@@ -36,7 +36,7 @@ fn test_plan(mut node: PgRef<'_, Node>) -> Option<PgRef<'_, pg::SubPlan>> {
     exists_plan(node)
 }
 fn guarded<'a>(root: Root<'a>, sh: &CSiftAggJoinShape, ri: Clause<'a>) -> Result<Expr<'a>, SiftError> {
-    Ok(crate::pg::tagged(guarded_qual_impl(Some(root), unsafe { PgRef::from_raw(sh.fact.cast()) }, Some(ri))?))
+    Ok(crate::pg::tagged(guarded_qual_impl(Some(root), crate::plan::join::pg::shape_fact(sh), Some(ri))?))
 }
 pub(crate) fn exists_test_subplan_impl<'a>(
     root: Root<'a>,

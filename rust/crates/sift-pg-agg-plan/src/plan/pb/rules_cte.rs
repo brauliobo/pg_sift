@@ -409,6 +409,6 @@ pub fn shared_reduce_ext(op: u32, a: u64, b: u64, c: u64, d: i32, u: &[u64], i: 
 
 pub fn all_rewrite_ext(_: u32, a: u64, b: u64, _: u64, _: i32, _: &[u64], _: &[i32]) -> Result<[u64; 4], SiftError> {
     // SAFETY: the rewrite passes the range table entry of the column.
-    let rte = unsafe { PgRef::from_raw(crate::pg::u64_const(a)) };
+    let rte = crate::plan::join::pg::u64_node(a);
     Ok([u64::from(rel_att_notnull(rte, b as i16)?), 0, 0, 0])
 }

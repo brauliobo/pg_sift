@@ -38,7 +38,7 @@ pub(super) struct MemberArmMeta<'p> {
 }
 
 fn bms_vec(bms: u64) -> Vec<i32> {
-    unsafe { sift_pg_base::pg::ast::bms_iter(bms as *const _).collect() }
+    super::two_level_union::bms_iter_u64(bms).collect()
 }
 
 fn member_joined_to_fact(
@@ -374,7 +374,7 @@ pub(super) fn build_member_subquery_path<'p>(
     for &de in &meta.dim_exprs {
         let pe = copy_obj(de)?;
         dim_types.push(expr_type_mod_coll(pe)?);
-        planner::add_to_target(inner_pt, unsafe { planner::live(crate::pg::node_ptr(pe))? })?;
+        planner::add_to_target(inner_pt, crate::plan::join::pg::u64_live(pe)?)?;
     }
     let proj = cat::project_path(meta.subroot, meta.member_rel, inner_pt)?;
 
@@ -395,6 +395,6 @@ pub(super) fn build_member_subquery_path<'p>(
         ptr_addr(proj.as_ptr()),
         proj.total_cost().to_bits(),
     )?;
-    unsafe { planner::live(crate::pg::node_ptr(subq_path)) }
+    crate::plan::join::pg::u64_live(subq_path)
 }
 use crate::plan::fields::field;

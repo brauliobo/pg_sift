@@ -128,11 +128,11 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         Ok((self.is_table, self.tbl_relid))
     }
     fn open_col_index(&mut self, ix: HybPtr) -> Result<HybPtr, SiftError> {
-        let oid = hybrid::store_ops_may_own(unsafe { PgRef::from_raw(node_ptr(ix.0)) })?.0 & 0xffff_ffff;
+        let oid = hybrid::store_ops_may_own(crate::plan::join::pg::u64_node(ix.0))?.0 & 0xffff_ffff;
         Ok(HybPtr(u64_p(star_leaves::index_open(oid)?.0.node().as_ptr())))
     }
     fn close_col_index(&mut self, rel: HybPtr) -> Result<(), SiftError> {
-        let _ = star_leaves::index_close(unsafe { PgRef::from_raw(node_ptr(rel.0)) })?;
+        let _ = star_leaves::index_close(crate::plan::join::pg::u64_node(rel.0))?;
         Ok(())
     }
     fn count_held_vars(

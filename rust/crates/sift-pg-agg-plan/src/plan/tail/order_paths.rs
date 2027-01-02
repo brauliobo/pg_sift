@@ -160,7 +160,7 @@ fn make_ordered_copy<'pg>(
     unsafe { PathCandidate::new(top) }
 }
 fn allocation<T>(items: &[T]) -> Option<PgRef<'_, T>> {
-    items.first().and_then(|item| unsafe { PgRef::from_raw(ptr::from_ref(item)) })
+    items.first().and_then(|item| crate::plan::join::pg::ref_as_node(item))
 }
 #[derive(Debug)]
 pub struct OwnedAggSpec(core::ptr::NonNull<CSiftAggSpec>);

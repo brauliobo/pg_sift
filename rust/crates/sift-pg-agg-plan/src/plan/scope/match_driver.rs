@@ -175,7 +175,7 @@ fn attach_mat_cte_member_lookup(pl: &mut ScopePlan<'_>, fk: i16) -> Result<bool,
 /// The semi join of `rels` that the pairs make redundant, 0 when there is none.
 pub fn folded_semi(root: PlanRootOpt<'_>, rels: NodeOpt<'_>) -> Result<u32, SiftError> {
     let Some(root) = sys_ref(root) else { return Ok(0) };
-    let rels = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(rels.as_ptr().cast()) };
+    let rels = crate::plan::join::pg::ref_as_set(rels);
     let Some(semi) = match_folded_semi_target(root, rels)? else { return Ok(0) };
     let member = semi.relid();
     for rti in rels.iter().filter(|&rti| rti != member) {

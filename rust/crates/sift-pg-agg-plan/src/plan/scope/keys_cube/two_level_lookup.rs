@@ -64,7 +64,7 @@ pub(super) fn find_lmap_subquery(
     rem: u64,
 ) -> Result<Option<(PgRef<'_, RelOptInfo>, i32, u64)>, SiftError> {
     let mut found: Option<(PgRef<'_, RelOptInfo>, i32, u64)> = None;
-    for r in unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) } {
+    for r in super::two_level_union::bms_iter_u64(rem) {
         let Some(rel) = sys_ref(subroot).and_then(|root| root.rel(r as u32)) else { continue };
         let rte = opt_abi(sys_ref(subroot).and_then(|root| root.rte(r as u32))).as_ptr();
         let r0 = scope_pg::range_entry(planner_node(&rte));
@@ -112,7 +112,7 @@ pub(super) fn detect_lookup_rels<'p>(
     // 2. Find plain entity table (`entity_rel`) referenced by `lmap_rel` but not by `lc_rel`.
     let mut entity_rel = None;
     let mut entity_rti = 0i32;
-    for r in unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) } {
+    for r in super::two_level_union::bms_iter_u64(rem) {
         if r == lmap_rti || !bms_is_member(r, lmap_lat)? || bms_is_member(r, lc_lat)? {
             continue;
         }

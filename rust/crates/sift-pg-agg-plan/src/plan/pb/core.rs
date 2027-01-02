@@ -53,10 +53,9 @@ impl<'a> CardStatsExt<'a> for CardStatsView<'a> {
     }
     #[inline]
     fn leaf_stats(self, leaf: i32) -> Result<Option<&'a SiftColCardStats>, SiftError> {
-        let col =
-            crate::plan::host::inlines::sift_card_col(unsafe { PgRef::from_raw(self.as_ptr().cast()) }, leaf as u64)?
-                .as_ptr()
-                .cast::<PgNode>();
+        let col = crate::plan::host::inlines::sift_card_col(crate::plan::join::pg::ref_cast(self), leaf as u64)?
+            .as_ptr()
+            .cast::<PgNode>();
         Ok(unsafe { col.cast::<SiftColCardStats>().as_ref() })
     }
 }

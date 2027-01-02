@@ -61,7 +61,7 @@ pub(super) fn sift_star_keep_exact(d: &mut CSiftStarDim) -> Result<(), SiftError
     vals.dedup();
     let m = vals.len();
     let alloc_n = m.max(1);
-    d.exact = unsafe { McxtRef::from_raw(ptr::null_mut()) }.copy_slice(&vals)?.leak().as_mut_ptr();
+    d.exact = crate::plan::join::pg::current_mcxt().copy_slice(&vals)?.leak().as_mut_ptr();
     d.nexact = m as u32;
     d.bytes += (alloc_n as u64) * 8;
     Ok(())
@@ -218,7 +218,7 @@ pub fn star_push(d: &CSiftStarDim, k: c_int) -> Result<CSiftStarPush, SiftError>
         push.hi = d.hull_max;
     } else if sh.kcls[ku] != SSC_F64 && !d.dense {
         return push_hash_col_with(
-            unsafe { McxtRef::from_raw(ptr::null_mut()) },
+            crate::plan::join::pg::current_mcxt(),
             &Column::borrow(d, ku),
             view.head(),
             sh.kcls[ku] == SSC_INT,

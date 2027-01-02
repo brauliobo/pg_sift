@@ -44,7 +44,7 @@ pub fn tb_eval_const(n: PgRef<'_, pg_sys::Node>, params: NodeOpt<'_>) -> Option<
         return (!c.constisnull()).then(|| (c.consttype(), c.constvalue()));
     }
     let p = n.cast::<pg_sys::Param>()?;
-    let params = params.and_then(|p| unsafe { PgRef::from_raw(p.as_ptr().cast()) });
+    let params = params.and_then(|p| crate::plan::join::pg::ref_cast(p));
     let (val, isnull) = crate::plan::node::rs_out(|| super::granule_bounds::param_value_res(params, p))?;
     (!isnull).then(|| (p.paramtype(), val))
 }

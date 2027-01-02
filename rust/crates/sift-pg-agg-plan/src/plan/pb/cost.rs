@@ -155,11 +155,7 @@ pub fn preagg_answered_rs(
     for restriction in restrictions.of::<sys::RestrictInfo>() {
         quals = pg_lappend_ref(quals, probe_qual_mut(restriction.clause(), relid)?)?;
     }
-    let ans = backend::sift_range::index_paths::index_selectivity(
-        ix,
-        unsafe { PgRef::from_raw(ptr::from_ref(spec).cast_mut().cast()) },
-        quals,
-    )?;
+    let ans = backend::sift_range::index_paths::index_selectivity(ix, crate::plan::join::pg::ref_as_node(spec), quals)?;
     Ok(ans)
 }
 pub fn cte_root_rs<'a>(root: PlanRootOpt<'a>, rte: Option<PgRef<'a, sys::RangeTblEntry>>) -> PlanRootOpt<'a> {

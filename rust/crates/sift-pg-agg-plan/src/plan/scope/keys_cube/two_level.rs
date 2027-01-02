@@ -153,7 +153,7 @@ pub(in crate::plan::scope) fn selects_only(parse: scope_pg::Query<'_>, allowed: 
 
 pub(super) fn strip_oj_relids(root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>, raw: u64) -> Result<u64, SiftError> {
     let mut out = bms_copy(raw)?;
-    for r in unsafe { sift_pg_base::pg::ast::bms_iter(raw as *const _) } {
+    for r in super::two_level_union::bms_iter_u64(raw) {
         if root.rel(r as u32).is_none() {
             out = bms_del(out, r)?;
         }

@@ -93,7 +93,7 @@ impl<'a> Periods<'a> {
             if time_col == 0 { (0, 0) } else { (fact_attno(plan, time_col)?, opfamily(plan, time_col)?) };
         let periods = plan.period_rel.map(|rel| rel.relid());
         // SAFETY: the planner's current memory context lives as long as `plan`.
-        let reader = NodeReader::new(unsafe { McxtRef::from_raw(ptr::null_mut()) });
+        let reader = NodeReader::new(crate::plan::join::pg::current_mcxt());
         Ok(Self {
             exprs: Exprs::default(),
             host: Catalog { reader, root: plan.root, time_family },

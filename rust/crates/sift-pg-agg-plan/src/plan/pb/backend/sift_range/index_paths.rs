@@ -304,8 +304,7 @@ pub fn read_columns(
     } else {
         m
     };
-    let bq =
-        crate::plan::qual::batch::bq_pg_clauses(opt_abi(index), unsafe { PgListRef::from_raw(quals.as_ptr().cast()) })?;
+    let bq = crate::plan::qual::batch::bq_pg_clauses(opt_abi(index), crate::plan::join::pg::ref_as_list(quals))?;
     Ok(ReadColumnsResult { filter: f.cast(), measure: m.cast(), combined: m2.cast(), clauses: bq.as_ptr().cast() })
 }
 pub fn compatible_types(left: Expr<'_>, right: Expr<'_>) -> Result<u64, SiftError> {

@@ -244,7 +244,7 @@ impl LatPlanHost for IleLatHost<'_> {
         need_gate_key: bool,
     ) -> Result<(), SiftError> {
         // SAFETY: the driver only returns expression handles registered during this planner invocation.
-        let expr = |p: LatPtr| unsafe { planner::live::<Node, _>(u64_ptr::<PgNode>(p.0)) };
+        let expr = |p: LatPtr| crate::plan::join::pg::u64_live(p.0);
         if need_gate_key {
             let one = native::constant_ptr(u64::from(INT4OID), -1i32 as i64 as u64, 0, 4, 1, 0, 1)?;
             // SAFETY: the new constant is a planner expression.

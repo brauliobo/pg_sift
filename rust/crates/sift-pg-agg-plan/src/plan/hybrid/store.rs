@@ -310,7 +310,7 @@ fn survey_granules(sh: HybShell<'_>, st: &RustHybState) -> Result<f64, SiftError
     let (mut gs, mut gsk, mut ps) = (st.granules_seen, st.granules_skipped, st.parts_skipped);
     let scan = scan_struct_of(st, None, &mut gs, &mut gsk, &mut ps);
     let mut sio_f: [f64; 4] = [0.0; 4];
-    exec::survey_rows(sh, unsafe { PgRef::from_raw(node_ptr(st.ops)) }, ref_node(&scan), &mut sio_f)?;
+    exec::survey_rows(sh, crate::plan::join::pg::u64_node(st.ops), ref_node(&scan), &mut sio_f)?;
     Ok(sio_f[0])
 }
 pub fn hybrid_runtime_route(sh: HybShell<'_>, agg: bool) -> Result<bool, SiftError> {

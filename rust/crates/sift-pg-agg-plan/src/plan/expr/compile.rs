@@ -398,7 +398,7 @@ pub fn case_count_pred(e: NodeOpt<'_>, sum: bool) -> Result<(NodeOpt<'_>, NodeOp
 }
 pub fn pgexpr_vars(e: NodeOpt<'_>, relid: u32, elem_relid: u32) -> Result<(bool, PgListRef<'_, sys::Var>), SiftError> {
     let (vars, ok) = expr_collect_vars(u64_p(e.as_ptr()), relid, elem_relid)?;
-    Ok((ok, unsafe { PgListRef::from_raw(u64_ptr(vars)) }))
+    Ok((ok, crate::plan::join::pg::u64_list(vars)))
 }
 #[allow(clippy::too_many_arguments)]
 pub fn pgexpr_derive_of(

@@ -92,68 +92,61 @@ pub(crate) fn integer_datum(x: i64, typid: u32, scale: i32) -> Result<usize, Sif
 }
 
 pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<usize, SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    let idx = usize::from(r);
+    // SAFETY: `v` holds at least `idx + 1` initialized slots matching `v.ty()`, and allocations live in current PG context.
     unsafe {
-        let idx = usize::from(r);
+        let view = VecView::with_len(v, idx + 1);
         match v.ty() {
             SVEC_BOOL | SVEC_I32 | SVEC_I64 => integer_datum(v.int_at(idx), typid, scale),
             SVEC_F64 => {
-                let x = ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(idx));
+                let x = view.f64s()[idx];
                 if typid == FLOAT4OID { Ok(sift_pg_base::pg::float4::datum(x)) } else { Ok(x.to_bits() as usize) }
             }
             SVEC_NUM64 => {
-                let x = ptr::read_unaligned(v.data_mut_ptr().cast::<i64>().add(idx));
+                let x = view.i64s()[idx];
                 numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale)
             }
             SVEC_NUM128 => {
-                let x = *v.data_mut_ptr().cast::<CSiftI128>().add(idx);
-                numeric_scaled(x.lo, x.hi, scale)
+                let x = view.i128s()[idx];
+                numeric_scaled(x as u64, (x >> 64) as i64, scale)
             }
             SVEC_STRVIEW => {
-                let sv = &*v.data_mut_ptr().cast::<CSiftStrView>().add(idx);
-                let bytes = sv.as_bytes();
+                let bytes = view.strviews()[idx].as_bytes();
                 if typid == BYTEAOID {
                     let total = 4 + bytes.len();
-                    let b = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), total, 4, false)?
+                    let dst = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), total, 4, false)?
                         .into_raw()
                         .cast::<u8>();
-                    let hdr = (total as u32) << 2;
-
-                    ptr::write_unaligned(b.cast::<u32>(), hdr);
-                    if !bytes.is_empty() {
-                        sift_pg_base::guard::write_slice(b.add(4), bytes.as_ref());
-                    }
-
-                    Ok(b as usize)
+                    let slice = sift_pg_base::guard::opt_slice_mut(dst, total);
+                    slice[..4].copy_from_slice(&((total as u32) << 2).to_ne_bytes());
+                    slice[4..].copy_from_slice(&bytes);
+                    Ok(dst as usize)
                 } else {
-                    super::direct::cstring_to_text(bytes.as_ref())
+                    super::direct::cstring_to_text(&bytes)
                 }
             }
             SVEC_UUID => {
-                let u = *v.data_mut_ptr().cast::<CSiftUuid16>().add(idx);
+                let u = sift_pg_base::guard::opt_slice(v.data_mut_ptr().cast::<CSiftUuid16>(), idx + 1)[idx];
                 let out = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), 16, 4, false)?
                     .into_raw()
                     .cast::<u8>();
-                let mut raw = [0u8; 16];
-                raw[..8].copy_from_slice(&u.hi.to_be_bytes());
-                raw[8..].copy_from_slice(&u.lo.to_be_bytes());
-                sift_pg_base::guard::copy_opt(raw.as_ptr(), out, 16);
+                let dst = sift_pg_base::guard::opt_slice_mut(out, 16);
+                dst[..8].copy_from_slice(&u.hi.to_be_bytes());
+                dst[8..].copy_from_slice(&u.lo.to_be_bytes());
                 Ok(out as usize)
             }
             SVEC_INTERVAL => {
-                let iv = *v.data_mut_ptr().cast::<CSiftInterval16>().add(idx);
+                let iv = sift_pg_base::guard::opt_slice(v.data_mut_ptr().cast::<CSiftInterval16>(), idx + 1)[idx];
                 let out = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), 16, 8, false)?
                     .into_raw()
                     .cast::<CSiftInterval16>();
                 ptr::write_unaligned(out, iv);
                 Ok(out as usize)
             }
-            SVEC_DATUM => Ok(ptr::read_unaligned(v.data_mut_ptr().cast::<usize>().add(idx))),
+            SVEC_DATUM => Ok(sift_pg_base::guard::opt_slice(v.data_mut_ptr().cast::<usize>(), idx + 1)[idx]),
             SVEC_DICT32 => {
                 let d = &*v.dict_ptr().cast::<CSiftGranuleDict>();
-                let code = ptr::read_unaligned(v.data_mut_ptr().cast::<u32>().add(idx)) as usize;
-                let bytes = DictView::new(d).entry(code);
-                super::direct::cstring_to_text(bytes)
+                super::direct::cstring_to_text(DictView::new(d).entry(view.u32s()[idx] as usize))
             }
             _ => Err(SiftError::invariant("a vector of a numeric product past 128 bits is not turned into datums")),
         }

@@ -354,7 +354,7 @@ impl ExistsPlanHost for IleExHost<'_> {
     }
     fn push_root_resid(&mut self, is_td: bool, ri: ExPtr) -> Result<bool, SiftError> {
         // SAFETY: clause_meta registered this live restriction with the EXISTS driver.
-        let source = unsafe { planner::live(u64_ptr::<PgNode>(ri.0))? };
+        let source = crate::plan::join::pg::u64_live(ri.0)?;
         let Some(clause) = self.in_root(source)? else { return Ok(false) };
         let c = clause.as_ptr().cast();
         if is_td {
@@ -507,7 +507,7 @@ impl ExistsPlanHost for IleExHost<'_> {
             let jd = &s.dim[d_idx];
             let mut on_ok = true;
             // SAFETY: the join shape holds live planner restrictions and expressions.
-            let on = unsafe { PgListRef::from_raw(jd.on.cast()) };
+            let on = crate::plan::join::pg::dim_on(&jd);
             for item in clauses(on) {
                 let Some(clause) = item.clause() else {
                     on_ok = false;

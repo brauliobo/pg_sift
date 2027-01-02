@@ -122,7 +122,7 @@ impl KeyMembers {
         let scratch = PgMemCtx::growing(memory, c"sift scope union member read")?;
         scratch.mcxt().switch(|| {
             let heap = OpenRel::<sift_abi::HostRel>::open(
-                summary::scope_fact_oid(unsafe { PgRef::from_raw(scope_ix.as_ptr().cast()) })? as u32,
+                summary::scope_fact_oid(crate::plan::join::pg::rel_as_node(scope_ix))? as u32,
                 PG_LOCK_ACCESS_SHARE,
             )?;
             let heap = heap.as_ptr().cast::<PgNode>();
