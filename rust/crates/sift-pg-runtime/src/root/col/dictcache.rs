@@ -175,8 +175,10 @@ pub(super) fn find_and_pin(key: &DictKey, mcxt: Option<McxtRef<'_>>) -> Option<C
     let found = cache().pin_lookup(key, || sift_cache_tick());
     unsafe { sift_flip7_dc_note_hit(found.is_some()) };
     let (id, obj) = found?;
-    let mcxt_ptr = mcxt.map_or(core::ptr::null_mut(), |m| m.as_ptr());
-    let reg = unsafe { sift_flip7_dc_pin_register(McxtRef::from_raw(mcxt_ptr), id, on_unpin) };
+    let reg = match mcxt {
+        Some(m) => sift_flip7_dc_pin_register(m, id, on_unpin),
+        None => sift_pg_base::pg::mcxt::with_current(|m| sift_flip7_dc_pin_register(m, id, on_unpin)),
+    };
     finish_find_pin(id, obj, reg, unpin_entry)
 }
 #[test]

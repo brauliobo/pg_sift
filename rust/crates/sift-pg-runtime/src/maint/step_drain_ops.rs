@@ -16,7 +16,7 @@ use crate::maint::vacuum::cut_free_end;
 use crate::maint::{EXCLUSIVE_LOCK, mops_of};
 use crate::shm::manifest_epoch::sift_shm_manifest_invalidate_db;
 use core::cell::Cell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::HostRel;
@@ -174,55 +174,55 @@ fn terminate_sift_workers(db: u32) -> c_int {
     });
     n
 }
-pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
-    unsafe {
-        pg_call(|| {
-            let pstmt = *uargs.cast::<*mut c_void>();
-            let (kind, db) = pg::cast_node(pstmt.cast())?;
-            let Some(table) = (db != 0).then(sift_maint_table).flatten() else {
-                pg::prev_utility(uargs.cast())?;
-                if kind == 1 {
-                    sift_maint_wake_here();
-                }
-                return Ok(());
-            };
-            if sift_rs_drain_stack_full() {
-                return Err(sift_pg_agg_plan::plan::bridge::support::err_limit(
-                    "more than 8 nested statements drop, copy or move a database",
-                    "Run the statement outside the event trigger or function that runs it.",
-                ));
+pub extern "C" fn sift_rs_maint_drain_utility_cb(uargs: Option<&mut *mut u8>) {
+    let Some(uargs) = uargs else { return };
+    let uargs_p = ptr::from_mut(uargs).cast::<u8>();
+    pg_call(|| {
+        let pstmt = *uargs;
+        let (kind, db) = unsafe { pg::cast_node(pstmt) }?;
+        let Some(table) = (db != 0).then(sift_maint_table).flatten() else {
+            unsafe { pg::prev_utility(uargs_p) }?;
+            if kind == 1 {
+                sift_maint_wake_here();
             }
-            if !DRAIN_HOOKED.with(Cell::get) {
-                pg::shm_register_before_exit(4)?;
-                DRAIN_HOOKED.with(|h| h.set(true));
+            return Ok(());
+        };
+        if sift_rs_drain_stack_full() {
+            return Err(sift_pg_agg_plan::plan::bridge::support::err_limit(
+                "more than 8 nested statements drop, copy or move a database",
+                "Run the statement outside the event trigger or function that runs it.",
+            ));
+        }
+        if !DRAIN_HOOKED.with(Cell::get) {
+            pg::shm_register_before_exit(4)?;
+            DRAIN_HOOKED.with(|h| h.set(true));
+        }
+        let held = table.write().db_hold(db);
+        let _ = sift_rs_drain_stack_push(if held { db } else { 0 });
+        let body = (|| -> Result<(), sift_host::SiftError> {
+            let until = now_ts() + 5_000_000;
+            while terminate_sift_workers(db) + table.read().db_workers(db) > 0 && now_ts() < until {
+                let _ = pg::wait_event(10, true)?;
             }
-            let held = table.write().db_hold(db);
-            let _ = sift_rs_drain_stack_push(if held { db } else { 0 });
-            let body = (|| -> Result<(), sift_host::SiftError> {
-                let until = now_ts() + 5_000_000;
-                while terminate_sift_workers(db) + table.read().db_workers(db) > 0 && now_ts() < until {
-                    let _ = pg::wait_event(10, true)?;
-                }
-                pg::prev_utility(uargs.cast())?;
-                if kind == 2 || kind == 3 {
-                    table.write().purge_db(db);
-                    sift_shm_manifest_invalidate_db(db)?;
-                    if kind == 3 {
-                        sift_pacer_forget_db(db);
-                    }
-                }
-                Ok(())
-            })();
-            if drain_release_one() {
-                if body.is_err() {
-                    sift_maint_wake_quiet();
-                } else {
-                    sift_maint_wake_here();
+            unsafe { pg::prev_utility(uargs_p) }?;
+            if kind == 2 || kind == 3 {
+                table.write().purge_db(db);
+                sift_shm_manifest_invalidate_db(db)?;
+                if kind == 3 {
+                    sift_pacer_forget_db(db);
                 }
             }
-            body
-        });
-    }
+            Ok(())
+        })();
+        if drain_release_one() {
+            if body.is_err() {
+                sift_maint_wake_quiet();
+            } else {
+                sift_maint_wake_here();
+            }
+        }
+        body
+    });
 }
 pub(crate) fn sift_maint_drain_install() {
     pg_call(pg::prev_utility_install);
@@ -295,21 +295,20 @@ pub extern "C" fn sift_maint_rescan_database(db: u32) {
     }
 }
 #[cfg(feature = "host-pg")]
+fn require_writable(what: &core::ffi::CStr) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::crt::host::sql_inspect::sift_require_writable(what.as_ptr())) }
+}
+#[cfg(feature = "host-pg")]
 pub(super) fn sift_mops_sql_promote(
     ops: &sift_abi::HostMaintOps,
     call: &SqlCall<'_>,
 ) -> Result<i32, sift_host::SiftError> {
-    // SAFETY: the index stays open and locked while it is maintained.
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::crt::host::sql_inspect::sift_require_writable(c"sift.promote()".as_ptr());
-        })?;
-        let index = open_maintain(ops, call.value(0))?;
-        maint_lock_mode(&index, true, EXCLUSIVE_LOCK);
-        let res = named_in_errors(&index, || sift_rs_mops_promote_locked(ops, &index, true, true));
-        maint_unlock_mode(&index, EXCLUSIVE_LOCK);
-        res
-    }
+    require_writable(c"sift.promote()")?;
+    let index = open_maintain(ops, call.value(0))?;
+    maint_lock_mode(&index, true, EXCLUSIVE_LOCK);
+    let res = named_in_errors(&index, || sift_rs_mops_promote_locked(ops, &index, true, true));
+    maint_unlock_mode(&index, EXCLUSIVE_LOCK);
+    res
 }
 #[cfg(feature = "host-pg")]
 pub(super) fn sift_mops_sql_merge(
@@ -318,43 +317,31 @@ pub(super) fn sift_mops_sql_merge(
 ) -> Result<i32, sift_host::SiftError> {
     let mut n: c_int = 0;
     let force: bool = call.value(1);
-    // SAFETY: the index stays open and locked while it is maintained.
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::crt::host::sql_inspect::sift_require_writable(c"sift.merge()".as_ptr());
-        })?;
-        let index = open_maintain(ops, call.value(0))?;
-        let force_seals = ops_head(ops).force_seals;
-        maint_lock_mode(&index, true, EXCLUSIVE_LOCK);
-        let res = named_in_errors(&index, || -> Result<(), sift_host::SiftError> {
-            let _ = sift_rs_mops_promote_locked(ops, &index, force && force_seals, true)?;
-            let has_ml = maintenance_reads::has_merge_callback(ptr::from_ref(ops).cast()) != 0;
-            if has_ml {
-                n = pg::merge_locked(ops, &index, force)?;
-            } else {
-                loop {
-                    let (mut step, mut busy) = (u64::from(force && n == 0), 0u64);
-                    sift_pg_base::host_result!(pg::sift_pg_maint_merge_next(
-                        ops,
-                        &index,
-                        i64::from(SIFT_GOAL_ANY),
-                        &mut step,
-                        1,
-                        &mut busy,
-                    ))?;
-                    if step as i32 != SIFT_STEP_DONE {
-                        break;
-                    }
-                    n += 1;
-                    pg::check_for_interrupts()?;
+    require_writable(c"sift.merge()")?;
+    let index = open_maintain(ops, call.value(0))?;
+    let force_seals = ops_head(ops).force_seals;
+    maint_lock_mode(&index, true, EXCLUSIVE_LOCK);
+    let res = named_in_errors(&index, || -> Result<(), sift_host::SiftError> {
+        let _ = sift_rs_mops_promote_locked(ops, &index, force && force_seals, true)?;
+        let has_ml = unsafe { maintenance_reads::has_merge_callback(ptr::from_ref(ops).cast()) } != 0;
+        if has_ml {
+            n = pg::merge_locked(ops, &index, force)?;
+        } else {
+            loop {
+                let (mut step, mut busy) = (u64::from(force && n == 0), 0u64);
+                pg::merge_next(ops, &index, i64::from(SIFT_GOAL_ANY), &mut step, 1, &mut busy)?;
+                if step as i32 != SIFT_STEP_DONE {
+                    break;
                 }
+                n += 1;
+                pg::check_for_interrupts()?;
             }
-            Ok(())
-        });
-        maint_unlock_mode(&index, EXCLUSIVE_LOCK);
-        cut_free_end(ops, &index, false);
-        res.map(|()| n)
-    }
+        }
+        Ok(())
+    });
+    maint_unlock_mode(&index, EXCLUSIVE_LOCK);
+    cut_free_end(ops, &index, false);
+    res.map(|()| n)
 }
 pub(super) fn ops_of_oid(indexoid: u32) -> Result<&'static sift_abi::HostMaintOps, sift_host::SiftError> {
     let index = OpenRel::<HostRel>::open(pg::rel_must_exist(indexoid)?, LockMode::ACCESS_SHARE)?;

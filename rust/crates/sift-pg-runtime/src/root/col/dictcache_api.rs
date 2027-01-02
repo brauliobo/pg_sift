@@ -52,9 +52,14 @@ struct SegmentSlot<'a> {
 impl<'a> SegmentSlot<'a> {
     fn of(seg: &'a SiftColSegment, col: c_int, unit: u32) -> Self {
         let (mut key, mut mcxt) = (DictKey::default(), ptr::null_mut());
-        unsafe { sift_flip7_dc_seg_key(seg, col, unit, &mut key, &mut mcxt) };
-        let mcxt = (!mcxt.is_null()).then(|| unsafe { McxtRef::from_raw(mcxt) });
+        let mcxt = unsafe {
+            sift_flip7_dc_seg_key(seg, col, unit, &mut key, &mut mcxt);
+            (!mcxt.is_null()).then(|| McxtRef::from_raw(mcxt))
+        };
         Self { key, mcxt }
+    }
+    fn of_c(seg: &'a sift_pg_col::host::types::SiftColSegmentC, col: c_int, unit: u32) -> Self {
+        Self::of(unsafe { &*ptr::from_ref(seg).cast::<SiftColSegment>() }, col, unit)
     }
     /// The object, pinned in `mcxt`, or None.
     fn find(&self) -> Option<CachedObj> {
@@ -71,13 +76,18 @@ impl<'a> SegmentSlot<'a> {
         }
     }
     /// The object, made by `make` in a context of its own when the cache has none.
-    fn find_or_make(self, make: impl FnOnce(McxtRef<'a>) -> Option<CacheChunk<'a>>) -> Option<CachedObj> {
+    fn find_or_make(self, make: impl FnOnce(McxtRef<'_>) -> Option<CacheChunk<'_>>) -> Option<CachedObj> {
         if let Some(found) = self.find() {
             return Some(found);
         }
-        let parent = self.mcxt.unwrap_or_else(|| unsafe { McxtRef::from_raw(ptr::null_mut()) });
-        let (cx, made, _) = make(parent)?.into_raw_parts();
-        let obj = CachedObj::from_raw(made)?;
+        let (cx, obj_raw, _) = match self.mcxt {
+            Some(parent) => make(parent)?.into_raw_parts(),
+            None => sift_pg_base::pg::mcxt::with_current(|p| {
+                Ok::<_, sift_host::SiftError>(make(p).map(CacheChunk::into_raw_parts))
+            })
+            .ok()??,
+        };
+        let obj = CachedObj::from_raw(obj_raw)?;
         self.keep(unsafe { McxtRef::from_raw(cx) }, obj);
         Some(obj)
     }
@@ -371,7 +381,7 @@ pub fn sift_cseg_lens_find(
     col: c_int,
     arena: Option<&HostMemCtx>,
 ) -> *const c_void {
-    let slot = SegmentSlot::of(unsafe { &*ptr::from_ref(seg).cast::<SiftColSegment>() }, col, unit);
+    let slot = SegmentSlot::of_c(seg, col, unit);
     let found = SegmentSlot { mcxt: arena, ..slot }.find();
     #[cfg(feature = "testing")]
     if found.is_some() {
@@ -387,18 +397,20 @@ pub fn sift_cseg_lens_keep(
     nelems: u32,
 ) {
     let _ = ensure_init();
-    let slot = SegmentSlot::of(unsafe { &*ptr::from_ref(seg).cast::<SiftColSegment>() }, col, unit);
+    let slot = SegmentSlot::of_c(seg, col, unit);
     if counts.iter().any(|&c| c > u16::MAX.into())
         || !vacate_key(&slot.key)
         || !has_room(16 + counts.len() * size_of::<u16>())
     {
         return;
     }
-    let parent = unsafe { McxtRef::from_raw(ptr::null_mut()) };
-    let Some(chunk) = sift_flip7_dc_alloc_lens(parent, counts, nelems) else {
+    let Some((cx, lens, size)) = sift_pg_base::pg::mcxt::with_current(|parent| {
+        Ok::<_, sift_host::SiftError>(sift_flip7_dc_alloc_lens(parent, counts, nelems).map(CacheChunk::into_raw_parts))
+    })
+    .ok()
+    .flatten() else {
         return;
     };
-    let (cx, lens, size) = chunk.into_raw_parts();
     if let Some(obj) = CachedObj::from_raw(lens) {
         #[cfg(feature = "testing")]
         sift_cdict_cache_stats.loads.fetch_add(1, Ordering::Relaxed);

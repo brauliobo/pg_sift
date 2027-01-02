@@ -174,16 +174,16 @@ pub extern "C" fn sift_col_leaf_path(desc: Option<&sift_abi::PgTupleDesc>, def: 
     }
 }
 pub extern "C" fn sift_col_leaf_type(desc: Option<&sift_abi::PgTupleDesc>, def: Option<&SiftColDef>) -> *mut c_char {
+    let typid = sift_col_def_typid(desc, def);
+    let base = pg_global::result_out(ptr::null_mut(), |out| {
+        *out = sift_flip7_types_format_type(typid)?;
+        Ok(())
+    });
+    let lane = def.map_or(0, |d| d.lane);
+    if lane == 0 || base.is_null() {
+        return base;
+    }
     unsafe {
-        let typid = sift_col_def_typid(desc, def);
-        let base = pg_global::result_out(ptr::null_mut(), |out| {
-            *out = sift_flip7_types_format_type(typid)?;
-            Ok(())
-        });
-        let lane = def.map_or(0, |d| d.lane);
-        if lane == 0 || base.is_null() {
-            return base;
-        }
         let base_str = CStr::from_ptr(base).to_str().unwrap_or("");
         let formatted = format!("{base_str} (lane {lane})");
         host_strdup_bytes(ptr::null_mut(), formatted.as_bytes())
@@ -209,30 +209,28 @@ pub extern "C" fn sift_col_is_array_type(typid: u32) -> bool {
     unsafe { sift_flip7_types_is_array(typid) }
 }
 fn make_lanes(attname: &str, defs: &mut [SiftColDef], lanes: usize) -> c_int {
-    unsafe {
-        let head_type = defs[0].col_type;
-        let head_scale = defs[0].scale;
-        let head_flags = defs[0].flags;
-        for (k, d) in defs.iter_mut().take(lanes).enumerate() {
-            d.parent = -1;
-            d.kind = SIFT_COLK_SCALAR;
-            d.col_type = head_type;
-            d.scale = head_scale;
-            if k > 0 {
-                d.flags = head_flags & SIFT_COLD_SHAPE;
-                d.store = SIFT_COLS_INT;
-            }
-            d.lanes = if k == 0 && lanes > 1 { lanes as u8 } else { 0 };
-            d.lane = k as u8;
-            if k == 0 {
-                d.set_path(core::ptr::NonNull::new(c"".as_ptr().cast_mut()));
-            } else {
-                let p = format!("{attname}#{k}");
-                d.set_path(core::ptr::NonNull::new(host_strdup_bytes(ptr::null_mut(), p.as_bytes())));
-            }
+    let head_type = defs[0].col_type;
+    let head_scale = defs[0].scale;
+    let head_flags = defs[0].flags;
+    for (k, d) in defs.iter_mut().take(lanes).enumerate() {
+        d.parent = -1;
+        d.kind = SIFT_COLK_SCALAR;
+        d.col_type = head_type;
+        d.scale = head_scale;
+        if k > 0 {
+            d.flags = head_flags & SIFT_COLD_SHAPE;
+            d.store = SIFT_COLS_INT;
         }
-        lanes as i32
+        d.lanes = if k == 0 && lanes > 1 { lanes as u8 } else { 0 };
+        d.lane = k as u8;
+        if k == 0 {
+            d.set_path(core::ptr::NonNull::new(c"".as_ptr().cast_mut()));
+        } else {
+            let p = format!("{attname}#{k}");
+            d.set_path(core::ptr::NonNull::new(unsafe { host_strdup_bytes(ptr::null_mut(), p.as_bytes()) }));
+        }
     }
+    lanes as i32
 }
 pub fn sift_col_att_leaves(
     att: &sift_pg_sys::pg::FormData_pg_attribute,
