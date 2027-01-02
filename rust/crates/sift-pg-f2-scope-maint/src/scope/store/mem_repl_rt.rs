@@ -45,17 +45,24 @@ pub(crate) fn sift_f2b_hook_mem_bytes_run(
     ptr_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     let m = &*m_ptr;
-    unsafe { sift_pg_mem_bytes_raw(m.map, m.store.cast(), code, len, ptr_out) }
+    unsafe {
+        sift_pg_mem_bytes_raw(
+            m.map.as_mut(),
+            m.store.cast::<sift_abi::handles::SiftF2Store>().as_mut(),
+            code,
+            len,
+            ptr_out,
+        )
+    }
 }
 pub(crate) fn sift_f2b_hook_mem_code_lookup(m: &CSiftF2Mem, bytes: &[u8]) -> Result<(bool, i64), sift_host::SiftError> {
     let mut code = 0;
     let mut found = false;
     unsafe {
         sift_pg_mem_code_lookup_raw(
-            m.map,
-            m.store.cast(),
-            bytes.as_ptr().cast(),
-            bytes.len() as u32,
+            m.map.as_mut(),
+            m.store.cast::<sift_abi::handles::SiftF2Store>().as_mut(),
+            bytes,
             &mut code,
             &mut found,
         )

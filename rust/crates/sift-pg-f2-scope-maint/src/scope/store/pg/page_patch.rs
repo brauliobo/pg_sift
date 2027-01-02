@@ -49,10 +49,8 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         let h = fz.h;
         let fs = h.add(1).cast::<CFuseScope>().add(s_idx as usize);
         let plcx = crate::scope::store::pg::pg_cur_mcxt();
-        let (scx, prev) = crate::scope::store::pg::pg_mcxt_enter(
-            sift_pg_base::pg::context(plcx),
-            c"sift scope fused par check".as_ptr(),
-        )?;
+        let (scx, prev) =
+            crate::scope::store::pg::pg_mcxt_enter(sift_pg_base::pg::context(plcx), c"sift scope fused par check")?;
         let res: Result<(), sift_host::SiftError> = (|| {
             let mut cfg = CScopeCfgFull::default();
             let mut pm = crate::scope::store::pg::bridge::sift_pg_fuse_pm_view(h.cast(), &*fs)?;

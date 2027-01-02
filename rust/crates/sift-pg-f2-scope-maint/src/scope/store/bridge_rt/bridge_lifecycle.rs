@@ -154,7 +154,13 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
             let mut dir: *const sift_abi::ffi::CSiftGranuleDesc = ptr::null();
             super::super::slot_abi::sift_pg_w5a_part_granule_dir(rel, &mut *part, &mut dir)?;
             let mut dv = ptr::null_mut();
-            super::super::absorb_rt::sift_pg_dv_read_for_part(rel, desc_ptr.cast(), part_id as u32, part, &mut dv)?;
+            super::super::absorb_rt::sift_pg_dv_read_for_part(
+                rel,
+                &*desc_ptr.cast(),
+                part_id as u32,
+                &mut *part,
+                &mut dv,
+            )?;
             if dv.is_null() {
                 return Ok(true);
             }

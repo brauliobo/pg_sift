@@ -303,7 +303,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
             let d = {
                 let mut __ho_val = 0usize;
                 let output = &mut __ho_val;
-                (sift_f2b_hook_scope_key_datum(member_type, r.map, row.id, output)).map(|()| __ho_val)
+                (sift_f2b_hook_scope_key_datum(member_type, r.map.as_mut(), row.id, &mut *output)).map(|()| __ho_val)
             }?;
             {
                 let m = &mut *r.out.add(row.group as usize);
@@ -331,7 +331,21 @@ pub(crate) fn sift_rs_f2b_key_members(
     out: *mut CScopeMemberArrays,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_f2b_hook_key_members_exec(heap, index, summary, ord, snap, km, keys, nkeys, member_type, by_key, out)
+        let keys_s = sift_pg_base::guard::opt_slice(keys, nkeys as usize);
+        let groups = if by_key { nkeys } else { 1 };
+        let out_s = sift_pg_base::guard::opt_slice_mut(out, groups as usize);
+        sift_f2b_hook_key_members_exec(
+            heap,
+            index,
+            summary.cast::<sift_abi::HostRel>().as_ref(),
+            ord,
+            snap,
+            km.as_mut(),
+            keys_s,
+            member_type,
+            by_key,
+            out_s,
+        )
     }
 }
 

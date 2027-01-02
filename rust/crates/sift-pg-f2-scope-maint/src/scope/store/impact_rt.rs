@@ -40,8 +40,8 @@ unsafe fn plan_base_impact(
         let bloom = sift_pg_cur_delta_and_bloom(
             &*base.cast::<sift_abi::HostRel>(),
             index,
-            core::ptr::from_ref(meta).cast(),
-            plan_ptr.cast(),
+            Some(&*core::ptr::from_ref(meta).cast()),
+            &*plan_ptr.cast(),
             &mut delta_only,
         )?;
         if delta_only {
@@ -62,7 +62,7 @@ unsafe fn plan_base_impact(
         if diff.nretired > 0 {
             let st = sift_pg_cur_lineage_handoff_extra(
                 &*base.cast::<sift_abi::HostRel>(),
-                core::ptr::from_ref(meta).cast(),
+                &*core::ptr::from_ref(meta).cast(),
                 &diff,
                 bloom,
                 &mut have_handoff,
@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
             let (mut keys_ptr, mut nkeys, mut edits) = (ptr::null_mut(), 0u32, ptr::null_mut());
             sift_pg_cur_lock_and_edits(
                 index,
-                (&raw const meta).cast(),
+                &*(&raw const meta).cast(),
                 SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
                 &mut busy,
                 &mut have_snap,

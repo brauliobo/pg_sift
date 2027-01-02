@@ -46,7 +46,7 @@ pub(crate) fn member_mask_probe_rust(
 ) -> Result<(), sift_host::SiftError> {
     let p = p_ptr;
     let (sc, store) = (p.cfg(), p.f2_store());
-    let def = unsafe { (*store.schema).cols.add(sc.member_leaf as usize) }.cast();
+    let def = unsafe { (*store.schema).cols.add(sc.member_leaf as usize) };
     let mem = sc.mem;
     let cx = sift_host_current_mcxt().cast::<u8>();
     let mut batch = ptr::null_mut();
@@ -87,12 +87,11 @@ pub(crate) fn member_mask_probe_rust(
             status = unsafe {
                 sift_pg_mc_skip_open(
                     p.relation(),
-                    part,
-                    def,
+                    &mut *part,
+                    &*def,
                     true,
                     leaf,
-                    values.as_ptr(),
-                    chunk as u32,
+                    &values[..chunk],
                     sift_pg_base::pg::context(batch),
                     &mut sk,
                     &mut q,
@@ -108,8 +107,16 @@ pub(crate) fn member_mask_probe_rust(
                         *kept = true;
                     } else {
                         let mut pruned = false;
-                        status =
-                            unsafe { sift_pg_mc_skip_probe(p.relation(), part, sk, q, local + g as u32, &mut pruned) };
+                        status = unsafe {
+                            sift_pg_mc_skip_probe(
+                                p.relation(),
+                                &mut *part,
+                                &mut *sk,
+                                &mut *q,
+                                local + g as u32,
+                                &mut pruned,
+                            )
+                        };
                         if status.is_err() {
                             break;
                         }
@@ -190,7 +197,7 @@ unsafe fn members_cubes_scan_inner(
             &mut kp_ok,
         )?;
         if kp_ok {
-            let def = (*store.schema).cols.add(sc.member_leaf as usize).cast();
+            let def = (*store.schema).cols.add(sc.member_leaf as usize);
             for i in 0..p.n.get().max(0) as usize {
                 let s = &p.slots()[i];
                 if s.part_gen == 0
@@ -212,11 +219,11 @@ unsafe fn members_cubes_scan_inner(
                         used_spans = true;
                         ns = sift_pg_mc_gran_spans(
                             p.relation(),
-                            part,
-                            f_buf.as_ptr().cast(),
-                            keys_buf.as_ptr().cast(),
-                            plan_buf.as_ptr().cast(),
-                            sp_buf.as_mut_ptr().cast(),
+                            &mut *part,
+                            &f_buf,
+                            &keys_buf,
+                            &plan_buf,
+                            &mut sp_buf,
                             &mut items,
                         )?;
                     }
@@ -224,12 +231,11 @@ unsafe fn members_cubes_scan_inner(
                         let (mut sk, mut q, mut skip_all) = (ptr::null_mut(), ptr::null_mut(), false);
                         sift_pg_mc_skip_open(
                             p.relation(),
-                            part,
-                            def,
+                            &mut *part,
+                            &*def,
                             !mem.is_null(),
                             lf,
-                            vals.as_ptr(),
-                            n,
+                            &vals[..n as usize],
                             sift_pg_base::pg::context(out_cx.cast()),
                             &mut sk,
                             &mut q,
@@ -258,10 +264,9 @@ unsafe fn members_cubes_scan_inner(
                                         let mz = sift_f2s_slot_zone(p, s, sc.member_leaf, g);
                                         let nrows = (*gdir.add(g as usize)).nrows;
                                         let is_none = sift_pg_mc_zone_verdict(
-                                            def,
+                                            &*def,
                                             lf,
-                                            vals.as_ptr(),
-                                            n,
+                                            &vals[..n as usize],
                                             &mz,
                                             nrows,
                                             sift_pg_base::pg::context(out_cx.cast()),
@@ -272,7 +277,14 @@ unsafe fn members_cubes_scan_inner(
                                     }
                                     if !q.is_null() {
                                         let mut pruned = false;
-                                        sift_pg_mc_skip_probe(p.relation(), part, sk, q, g, &mut pruned)?;
+                                        sift_pg_mc_skip_probe(
+                                            p.relation(),
+                                            &mut *part,
+                                            &mut *sk,
+                                            &mut *q,
+                                            g,
+                                            &mut pruned,
+                                        )?;
                                         if pruned {
                                             continue;
                                         }

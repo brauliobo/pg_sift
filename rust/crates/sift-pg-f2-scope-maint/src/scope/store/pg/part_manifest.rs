@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_pg_col_meta_read_tail(
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let m = crate::host::sift_col_meta_read_tail(index.as_ptr(), buf.cast(), cap, tlen_out);
-            super::pg_copy_val(&m, meta_out.cast());
+            super::pg_copy_val(&m, &mut *meta_out.cast::<sift_f2_manifest::wire::SiftColMetaPageData>());
         })
     }
 }

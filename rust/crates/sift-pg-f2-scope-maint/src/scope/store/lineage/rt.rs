@@ -148,7 +148,22 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_prepare_run(
         if no <= 0 {
             return Ok(());
         }
-        sift_pg_transform_prepare_generic(rel, pid, in_p, st, no, o.cast(), nn, pgo, dd, ad, fd, fb, pr.cast())
+        let in_bytes = sift_pg_base::guard::opt_slice(in_p, (no.max(0) as usize) * st);
+        let o_s = sift_pg_base::guard::opt_slice(o.cast(), nn.max(0) as usize);
+        sift_pg_transform_prepare_generic(
+            rel,
+            pid,
+            in_bytes,
+            st,
+            no,
+            o_s,
+            pgo,
+            dd,
+            ad,
+            fd,
+            fb.as_ref(),
+            &mut *pr.cast(),
+        )
     }
 }
 unsafe fn attach_prepared_to_edit(
@@ -210,7 +225,8 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_attach_run(
         let populated = !dr.is_null() && *dr;
         let rs = if populated {
             *(pr.cast::<CLineagePrepared>()) = sift_pg_base::zero::FromZeros::new_zeroed();
-            sift_pg_transform_attach_draft(rel, pid, dr.cast(), in_p, st, no, fb, pr.cast())
+            let in_bytes = sift_pg_base::guard::opt_slice(in_p, (no.max(0) as usize) * st);
+            sift_pg_transform_attach_draft(rel, pid, &mut *dr.cast(), in_bytes, st, no, fb.as_ref(), &mut *pr.cast())
         } else {
             sift_rs_f2b_lineage_prepare(rel, pid, in_p, st, no, o, nn, pgo, dd, ad, fd, fb, pr)
         };

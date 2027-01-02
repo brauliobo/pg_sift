@@ -308,9 +308,11 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                         || (cand.stored.granularity != SIFT_PREAGG_PART as u32
                             && cand.stored.granularity != SIFT_PREAGG_GRANULE as u32);
                     if !bad_shape {
-                        if let Err(e) =
-                            sift_pg_w4_preagg_pred_exact(cand.stored.index.cast(), sc.predicate.cast(), &mut pred_ok)
-                        {
+                        if let Err(e) = sift_pg_w4_preagg_pred_exact(
+                            &*cand.stored.index.cast(),
+                            sc.predicate.cast::<sift_abi::PgList>().as_ref(),
+                            &mut pred_ok,
+                        ) {
                             sift_preagg_stored_close(&mut cand.stored);
                             return Err(e);
                         }

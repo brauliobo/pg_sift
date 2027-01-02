@@ -115,17 +115,23 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
+pub(crate) fn sift_pg_manifest_find_part_descs(
     base: &sift_abi::HostRel,
-    gens: *const u64,
-    ngen: u32,
-    descs_out: *mut CSiftPartDesc,
-    pids_out: *mut u32,
-    found_out: *mut bool,
+    gens: &[u64],
+    descs_out: &mut [CSiftPartDesc],
+    pids_out: &mut [u32],
+    found_out: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
+    let n = gens.len().min(descs_out.len()).min(pids_out.len()).min(found_out.len()) as u32;
     unsafe {
         sift_pg_base::guard::call_host(|err| {
-            let mut ctx = AbsFindCtx { gens, n: ngen, descs: descs_out, pids: pids_out, found: found_out };
+            let mut ctx = AbsFindCtx {
+                gens: gens.as_ptr(),
+                n,
+                descs: descs_out.as_mut_ptr(),
+                pids: pids_out.as_mut_ptr(),
+                found: found_out.as_mut_ptr(),
+            };
 
             crate::scope::store::pg::access::sift_f2s_pg_manifest_any_partition(
                 base.as_ptr(),
@@ -135,27 +141,27 @@ pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
         })
     }
 }
-pub(crate) unsafe fn sift_pg_dv_read_for_part(
+pub(crate) fn sift_pg_dv_read_for_part(
     base: &sift_abi::HostRel,
-    d: *const CSiftPartDesc,
+    d: &CSiftPartDesc,
     part_id: u32,
-    part: *mut sift_pg_col::host::types::CSiftPart,
+    part: &mut sift_pg_col::host::types::CSiftPart,
     dv_out: &mut *mut CScopeDv,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *dv_out = ptr::null_mut();
-        if (*d).dv_blk == INVALID_BLOCK_NUMBER {
+        if d.dv_blk == INVALID_BLOCK_NUMBER {
             return Ok(());
         }
         let mut dir = ptr::null();
-        sift_pg_w5a_part_granule_dir(base, &mut *part, &mut dir)?;
-        let ng = ((*(part)).hdr().ngranules) as usize;
+        sift_pg_w5a_part_granule_dir(base, part, &mut dir)?;
+        let ng = part.hdr().ngranules as usize;
         let mut grows = vec![0u16; ng.max(1)];
         for (g, slot) in grows.iter_mut().enumerate().take(ng) {
             *slot = (*dir.add(g)).nrows;
         }
         let st2 = crate::scope::store::pg::pg_try_copy(|| {
-            *dv_out = crate::host::sift_dv_read(base, &*d.cast(), part_id, &grows).into_raw().cast()
+            *dv_out = crate::host::sift_dv_read(base, &*ptr::from_ref(d).cast(), part_id, &grows).into_raw().cast()
         });
         drop(grows);
         st2
@@ -230,9 +236,9 @@ pub(crate) fn sift_pg_deltas_unread_part(
 }
 /// # Safety
 /// `e` is a partition of the open index `rel`. The answer lives in the current context.
-pub(crate) unsafe fn settled_deltas<'a>(
+pub(crate) fn settled_deltas<'a>(
     rel: &HostRel,
-    e: *const CSiftPartitionEntry,
+    e: &CSiftPartitionEntry,
     version: u64,
     part_gen: u64,
     ngranules: u32,
@@ -244,11 +250,11 @@ pub(crate) unsafe fn settled_deltas<'a>(
     prune.part_gen = part_gen;
     unsafe {
         let read = crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_part_tail_read(rel.as_ptr(), e.cast(), &raw mut tail);
+            crate::host::sift_part_tail_read(rel.as_ptr(), ptr::from_ref(e).cast(), &raw mut tail);
             tail.has_col_delta
                 && crate::host::sift_col_delta_read_captured_chain(
                     rel.as_ptr(),
-                    e.cast(),
+                    ptr::from_ref(e).cast(),
                     (&raw const tail).cast(),
                     version,
                     &prune,

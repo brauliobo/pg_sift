@@ -84,41 +84,40 @@ pub(crate) fn pg_alloc_copy<T: Copy>(src: &[T]) -> Result<*mut T, sift_host::Sif
     }
 }
 #[inline]
-pub(crate) unsafe fn pg_alloc_pair_copy<A: Copy, B: Copy>(
+pub(crate) fn pg_alloc_pair_copy<A: Copy, B: Copy>(
     a: &[A],
     b: &[B],
-    a_out: *mut *mut A,
-    b_out: *mut *mut B,
-    n_out: *mut u32,
+    a_out: &mut *mut A,
+    b_out: &mut *mut B,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let pa = { pg_alloc_copy(a)? };
-    let pb = match { pg_alloc_copy(b) } {
+    let pa = pg_alloc_copy(a)?;
+    let pb = match pg_alloc_copy(b) {
         Ok(p) => p,
         Err(e) => {
             unsafe { crate::c::sift_host_free(pa) };
             return Err(e);
         }
     };
-    unsafe {
-        *a_out = pa;
-        *b_out = pb;
-        *n_out = a.len() as u32;
-    }
+    *a_out = pa;
+    *b_out = pb;
+    *n_out = a.len() as u32;
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn pg_open_keymap_rel(
+pub(crate) fn pg_open_keymap_rel(
     sub: u64,
     heap: &HostRel,
     ix: &sift_abi::HostRel,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: Option<&sift_abi::handles::SiftAggSpec>,
     second_att: bool,
     write: bool,
-    out: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    oid_out: *mut u32,
+    out: &mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    oid_out: Option<&mut u32>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = ptr::null_mut();
+        let spec_p = spec.map_or(ptr::null(), |s| ptr::from_ref(s).cast());
         let mut a_i1: i64 = 0;
         let mut a_i2: i64 = 0;
         let mut a_p3 = core::ptr::null_mut();
@@ -127,7 +126,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
             12 => crate::scope::store::pg::storage::sift_f2s_pg_scope_relation(
                 heap.as_ptr(),
                 ix.as_ptr(),
-                spec.cast(),
+                spec_p,
                 &raw mut a_i1,
                 &raw mut a_i2,
                 &raw mut a_p3,
@@ -136,7 +135,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
             13 => crate::scope::store::pg::storage::sift_f2s_pg_scope_relation_index(
                 heap.as_ptr(),
                 ix.as_ptr(),
-                spec.cast(),
+                spec_p,
                 &raw mut a_i1,
                 &raw mut a_i2,
                 &raw mut a_p3,
@@ -149,7 +148,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
         let att = if second_att { a_i2 } else { a_i1 } as i16;
         let res: Result<(), sift_host::SiftError> = (|| {
             crate::scope::store::pg::pg_try_copy(|| *out = crate::host::sift_keymap_open(rel.cast(), att, write))?;
-            if !oid_out.is_null() {
+            if let Some(oid_out) = oid_out {
                 let mut ks_u1: u64 = 0;
                 sift_pg_base::guard::call_host(|err| {
                     crate::scope::store::pg::storage::sift_f2s_pg_keystore_find(
@@ -168,39 +167,37 @@ pub(crate) unsafe fn pg_open_keymap_rel(
     }
 }
 #[inline]
-pub(crate) unsafe fn pg_copy_val<T>(val: &T, dst: *mut u8) {
+pub(crate) fn pg_copy_val<T, D>(val: &T, dst: &mut D) {
     unsafe {
         sift_pg_base::guard::copy_opt(
             core::ptr::from_ref(val).cast::<u8>(),
-            dst.cast::<u8>(),
+            core::ptr::from_mut(dst).cast::<u8>(),
             core::mem::size_of::<T>(),
         );
     }
 }
 #[inline]
-pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
+pub(crate) fn pg_copy_slice_out<T: Copy>(
     src: &[T],
-    ptr_out: *mut *mut T,
-    n_out: *mut u32,
+    ptr_out: &mut *mut T,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if src.is_empty() {
-            return Ok(());
-        }
-        let out = pg_alloc_copy(src)?;
-        *ptr_out = out;
-        *n_out = src.len() as u32;
-        Ok(())
+    if src.is_empty() {
+        return Ok(());
     }
+    let out = pg_alloc_copy(src)?;
+    *ptr_out = out;
+    *n_out = src.len() as u32;
+    Ok(())
 }
 #[inline]
-pub(crate) unsafe fn pg_mcxt_enter(
+pub(crate) fn pg_mcxt_enter(
     parent: &HostMemCtx,
-    name: *const core::ffi::c_char,
+    name: &'static core::ffi::CStr,
 ) -> Result<(*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
     let mut scx = ptr::null_mut();
     sift_pg_base::guard::call_host(|err| unsafe {
-        crate::scope::store::pg::phase_stats::sift_pg_mcxt_create(parent, name, false, &mut scx, err)
+        crate::scope::store::pg::phase_stats::sift_pg_mcxt_create(parent, name.as_ptr(), false, &mut scx, err)
     })?;
     let prev = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scx) };
     Ok((scx, prev))

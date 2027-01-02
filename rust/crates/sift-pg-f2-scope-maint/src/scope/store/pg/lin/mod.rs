@@ -108,22 +108,22 @@ pub(crate) fn sift_pg_transform_find_lineage_ref(
         }
     })
 }
-pub(crate) unsafe fn sift_pg_transform_prepare_generic(
+pub(crate) fn sift_pg_transform_prepare_generic(
     rel: &HostRel,
     pid: u64,
-    in_p: *const u8,
+    in_bytes: &[u8],
     st_sz: usize,
     no: i32,
-    o: *const u8,
-    nn: i32,
+    o: &[sift_pg_base::abi::sift_types::CSiftPartDesc],
     pgo: bool,
     dd: u64,
     ad: u64,
     fd: bool,
-    fb: *const CSiftLineageFoldBuf,
-    pr: *mut ScopeLineagePrepared,
+    fb: Option<&CSiftLineageFoldBuf>,
+    pr: &mut ScopeLineagePrepared,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let in_p = in_bytes.as_ptr();
         crate::scope::store::pg::pg_try_copy(|| {
             let mut d: shared::CSiftTransformDraft = sift_pg_base::zero::FromZeros::new_zeroed();
             crate::host::sift_transform_draft_capture_generic(crate::host::SiftTransformDraftCaptureGenericArgs {
@@ -132,52 +132,50 @@ pub(crate) unsafe fn sift_pg_transform_prepare_generic(
                 part_id: pid,
                 inputs: (0..no.max(0) as usize)
                     .map(|i| &*in_p.add(i * st_sz).cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>()),
-                outputs: guard::opt_slice(o.cast(), nn.max(0) as usize),
+                outputs: o,
                 pure_granule_order: pgo,
                 dead_dropped: dd,
                 aborted_dropped: ad,
                 folded_deltas: fd,
-                fold_buf: fb.as_ref(),
+                fold_buf: fb,
             });
             if d.populated {
-                let prep = &mut *pr;
-                prep.xform = crate::host::sift_transform_prepare_batch(&*rel, core::slice::from_ref(&d));
-                prep.active = prep.xform.active;
+                pr.xform = crate::host::sift_transform_prepare_batch(&*rel, core::slice::from_ref(&d));
+                pr.active = pr.xform.active;
                 crate::host::sift_transform_draft_free(&mut d);
             }
         })
     }
 }
-pub(crate) unsafe fn sift_pg_transform_attach_draft(
+pub(crate) fn sift_pg_transform_attach_draft(
     rel: &HostRel,
     pid: u64,
-    dr_raw: *mut u8,
-    in_p: *const u8,
+    dr: &mut shared::CSiftTransformDraft,
+    in_bytes: &[u8],
     st_sz: usize,
     no: i32,
-    fb: *const CSiftLineageFoldBuf,
-    pr: *mut ScopeLineagePrepared,
+    fb: Option<&CSiftLineageFoldBuf>,
+    pr: &mut ScopeLineagePrepared,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let dr = dr_raw.cast::<shared::CSiftTransformDraft>();
+        let in_p = in_bytes.as_ptr();
         let mut drafts = crate::scope::store::pg::pg_try_copy(|| {
-            (*dr).part_id = pid;
-            crate::host::sift_transform_draft_add_folds(&mut *dr, fb.as_ref());
+            dr.part_id = pid;
+            crate::host::sift_transform_draft_add_folds(dr, fb);
             crate::host::sift_transform_collect_inline_inputs(
                 &*rel,
                 (0..no.max(0) as usize)
                     .map(|i| &*in_p.add(i * st_sz).cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>()),
             )
         })?;
-        let prep = &mut *pr;
         drafts.push(*dr);
         crate::scope::store::pg::pg_try_copy(|| {
-            prep.xform = crate::host::sift_transform_prepare_batch(&*rel, &drafts);
+            pr.xform = crate::host::sift_transform_prepare_batch(&*rel, &drafts);
             drafts.pop();
             for draft in &mut drafts {
                 crate::host::sift_transform_draft_free(draft);
             }
-            prep.active = prep.xform.active;
+            pr.active = pr.xform.active;
         })
     }
 }

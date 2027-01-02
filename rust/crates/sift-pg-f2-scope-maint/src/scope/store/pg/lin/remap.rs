@@ -48,26 +48,27 @@ pub(crate) fn sift_pg_w4_preagg_candidates(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
-    derived: *mut u8,
-    scope_pred: *const u8,
+pub(crate) fn sift_pg_w4_preagg_pred_exact(
+    derived: &HostRel,
+    scope_pred: Option<&sift_abi::PgList>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut pp = ptr::null_mut();
     sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_relation_get_index_predicate(derived.cast(), &raw mut pp, err)
+        storage::sift_f2s_pg_relation_get_index_predicate(derived.as_ptr().cast(), &raw mut pp, err)
     })?;
-    if scope_pred.is_null() {
+    let Some(scope_pred) = scope_pred else {
         *ok_out = pp.is_null();
         return Ok(());
-    }
+    };
     if pp.is_null() {
         *ok_out = false;
         return Ok(());
     }
+    let scope_pred_p = ptr::from_ref(scope_pred).cast();
     let mut a1_u1: u64 = 0;
     sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_predicate_implied_by(pp, scope_pred.cast(), &raw mut a1_u1, err)
+        storage::sift_f2s_pg_predicate_implied_by(pp, scope_pred_p, &raw mut a1_u1, err)
     })?;
     if a1_u1 == 0 {
         *ok_out = false;
@@ -75,16 +76,15 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     }
     let mut a2_u1: u64 = 0;
     sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_predicate_implied_by(scope_pred.cast(), pp, &raw mut a2_u1, err)
+        storage::sift_f2s_pg_predicate_implied_by(scope_pred_p, pp, &raw mut a2_u1, err)
     })?;
     *ok_out = a2_u1 != 0;
     Ok(())
 }
-pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
+pub(crate) fn sift_pg_w6a_validate_index_shape(
     index: &HostRel,
     creating: bool,
-    pred_attnos: *mut i16,
-    max_attnos: i32,
+    pred_attnos: &mut [i16],
     nattnos_out: &mut i32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -138,8 +138,8 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         }
         let columns =
             crate::scope::store::pg::pred::clause_columns(pred.cast_const().cast::<sift_abi::PgList>().as_ref())?;
-        let n = columns.len().min(max_attnos.max(0) as usize);
-        sift_pg_base::guard::opt_slice_mut(pred_attnos, n).copy_from_slice(&columns[..n]);
+        let n = columns.len().min(pred_attnos.len());
+        pred_attnos[..n].copy_from_slice(&columns[..n]);
         *nattnos_out = n as i32;
         *ok_out = true;
         Ok(())

@@ -239,11 +239,11 @@ pub(crate) unsafe fn sift_pg_key_map_open_rel(
             sub,
             heap,
             &*ix.cast::<sift_abi::HostRel>(),
-            spec.cast(),
+            spec.cast::<sift_abi::handles::SiftAggSpec>().as_ref(),
             true,
             write,
-            out,
-            ptr::null_mut(),
+            &mut *out,
+            None,
         )
     }
 }

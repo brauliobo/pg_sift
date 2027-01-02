@@ -146,7 +146,10 @@ pub(crate) fn sift_rs_f2b_map_part_code(
     let part = { s.open_part(p_ptr)? }.as_ptr();
     let (rel, m) = (p_ptr.relation().as_ptr(), &*m_ptr);
     let mut code = -1i32;
-    unsafe { sift_pg_part_dict_code(sift_pg_base::pg::held(rel), part, key_leaf, m.key.as_ptr().cast(), &mut code)? };
+    unsafe {
+        let key = core::ffi::CStr::from_ptr(m.key.as_ptr().cast());
+        sift_pg_part_dict_code(sift_pg_base::pg::held(rel), &mut *part, key_leaf, key, &mut code)?;
+    }
     let slot_u = usize::from(m.slot);
     s.map_code[slot_u].set(code);
     if code >= 0 {

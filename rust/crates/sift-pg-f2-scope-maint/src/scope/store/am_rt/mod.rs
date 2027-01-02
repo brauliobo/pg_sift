@@ -134,7 +134,7 @@ pub extern "C" fn sift_rs_f2b_am_validate(
         let mut attnos = [0i16; 256];
         let (mut nattnos, mut ok) = (0i32, false);
         crate::pg_result(index.as_ptr(), || {
-            sift_pg_w6a_validate_index_shape(index, creating, attnos.as_mut_ptr(), 256, &mut nattnos, &mut ok)
+            sift_pg_w6a_validate_index_shape(index, creating, &mut attnos, &mut nattnos, &mut ok)
         });
         if !ok {
             return false;

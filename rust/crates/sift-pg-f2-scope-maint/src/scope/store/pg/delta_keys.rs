@@ -47,21 +47,23 @@ pub(crate) fn sift_pg_keystore_open_refresh(oid: u32, out: &mut *mut c_void) -> 
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_keystore_close(s: *mut c_void) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::storage::sift_f2s_pg_keystore_close(s.cast(), err) });
 }
-pub(crate) unsafe fn sift_pg_mem_bytes_raw(
-    map: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    store: *mut sift_abi::handles::SiftF2Store,
+pub(crate) fn sift_pg_mem_bytes_raw(
+    map: Option<&mut sift_pg_base::abi::engine::CSiftKeyMap>,
+    store: Option<&mut sift_abi::handles::SiftF2Store>,
     code: i64,
     len: &mut u32,
     ptr_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
+    let map_p = map.map_or(ptr::null_mut(), ptr::from_mut);
+    let store_p = store.map_or(ptr::null_mut(), |s| ptr::from_mut(s).cast());
     sift_pg_base::guard::call_host(|err| {
         let mut a_p2 = core::ptr::null_mut();
         let mut a_u1: u64 = 0;
         let st = unsafe {
             crate::scope::store::pg::storage::sift_f2s_pg_keymap_bytes(
                 code,
-                map,
-                store.cast(),
+                map_p,
+                store_p,
                 &raw mut a_p2,
                 &raw mut a_u1,
                 err,
@@ -77,23 +79,24 @@ pub(crate) unsafe fn sift_pg_mem_bytes_raw(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_keymap_bytes(map: *const sift_pg_base::abi::engine::CSiftKeyMap, code: i64, len: &mut u32, ptr_out: &mut *const c_char) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *ptr_out = crate::host::sift_keymap_bytes(map.cast_mut(), code, len) });
 }
-pub(crate) unsafe fn sift_pg_mem_code_lookup_raw(
-    map: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    store: *mut sift_abi::handles::SiftF2Store,
-    s: *const c_char,
-    len: u32,
+pub(crate) fn sift_pg_mem_code_lookup_raw(
+    map: Option<&mut sift_pg_base::abi::engine::CSiftKeyMap>,
+    store: Option<&mut sift_abi::handles::SiftF2Store>,
+    s: &[u8],
     code: &mut i64,
     found: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
+    let map_p = map.map_or(ptr::null_mut(), ptr::from_mut);
+    let store_p = store.map_or(ptr::null_mut(), |s| ptr::from_mut(s).cast());
     sift_pg_base::guard::call_host(|err| {
         let mut a_i0: i64 = 0;
         let mut a_u2: u64 = 0;
         let st = unsafe {
             crate::scope::store::pg::storage::sift_f2s_pg_keystore_find_code(
-                map,
-                store.cast(),
-                s.cast(),
-                u64::from(len),
+                map_p,
+                store_p,
+                s.as_ptr().cast(),
+                s.len() as u64,
                 &raw mut a_i0,
                 &raw mut a_u2,
                 err,
@@ -138,7 +141,7 @@ pub(crate) unsafe fn sift_pg_keystore_word_codes(
     })
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_mem_open_rel(heap: *mut HostRel, index: *mut HostRel, spec: *const sift_abi::handles::SiftAggSpec, write: bool, map: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap, oid: *mut u32) -> Result<(), sift_host::SiftError> => super::pg_open_keymap_rel(12, sift_pg_base::pg::held(heap), sift_pg_base::pg::held(index), spec, false, write, map, oid);
+    pub(crate) sift_pg_mem_open_rel(heap: *mut HostRel, index: *mut HostRel, spec: *const sift_abi::handles::SiftAggSpec, write: bool, map: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap, oid: *mut u32) -> Result<(), sift_host::SiftError> => super::pg_open_keymap_rel(12, sift_pg_base::pg::held(heap), sift_pg_base::pg::held(index), spec.as_ref(), false, write, &mut *map, oid.as_mut());
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w4_cdict_create(cx: *mut sift_abi::HostMemCtx, out: *mut *mut c_void) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| *out = crate::host::sift_cdict_create(cx).cast());
@@ -164,11 +167,11 @@ pub(crate) unsafe fn sift_pg_cdict_intern(
         st
     })
 }
-pub(crate) unsafe fn sift_pg_part_dict_code(
+pub(crate) fn sift_pg_part_dict_code(
     rel: &HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
+    part: &mut sift_pg_col::host::types::CSiftPart,
     key_leaf: i32,
-    key: *const c_char,
+    key: &core::ffi::CStr,
     code_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     let mut dict = ptr::null();
@@ -177,29 +180,25 @@ pub(crate) unsafe fn sift_pg_part_dict_code(
     if st.is_ok() && !dict.is_null() {
         unsafe {
             let d = &*dict;
-            *code_out = crate::scope::store::map_rows::sift_scope_dict_code(
-                d.n,
-                d.off,
-                d.bytes,
-                sift_pg_base::cstr::cstr_bytes(key),
-            );
+            *code_out = crate::scope::store::map_rows::sift_scope_dict_code(d.n, d.off, d.bytes, key.to_bytes());
         }
     }
     st
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_scope_key_datum(
+pub(crate) fn sift_pg_scope_key_datum(
     typ: u32,
-    map: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    map: Option<&mut sift_pg_base::abi::engine::CSiftKeyMap>,
     id: i64,
-    datum_out: *mut usize,
+    datum_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
+    let map_p = map.map_or(ptr::null_mut(), ptr::from_mut);
     unsafe {
         sift_pg_base::guard::call_host(|err| {
             let mut a_u2: u64 = 0;
             let st = crate::scope::store::pg::storage::sift_f2s_pg_scope_key_datum(
                 id,
-                map,
+                map_p,
                 u64::from(typ),
                 &raw mut a_u2,
                 err,

@@ -55,14 +55,7 @@ pub(crate) fn sift_f2b_hook_absorbed_verify_run(
         let mut descs = vec![<CSiftPartDesc as FromZeros>::new_zeroed(); gens.len()];
         let mut pids = vec![0u32; gens.len()];
         let mut found = vec![false; gens.len()];
-        sift_pg_manifest_find_part_descs(
-            base,
-            gens.as_ptr(),
-            gens.len() as u32,
-            descs.as_mut_ptr(),
-            pids.as_mut_ptr(),
-            found.as_mut_ptr(),
-        )?;
+        sift_pg_manifest_find_part_descs(base, &gens, &mut descs, &mut pids, &mut found)?;
         for i in 0..gens.len() {
             if !found[i] {
                 continue;
@@ -70,7 +63,7 @@ pub(crate) fn sift_f2b_hook_absorbed_verify_run(
             let part_ptr = sift_pg_part_open_desc(Some(base), &descs[i], pids[i])?.as_ptr();
             Phase::VerifyPartRows.visit();
             let mut dv_ptr = ptr::null_mut();
-            sift_pg_dv_read_for_part(base, &descs[i], pids[i], part_ptr, &mut dv_ptr)?;
+            sift_pg_dv_read_for_part(base, &descs[i], pids[i], &mut *part_ptr, &mut dv_ptr)?;
             let ngran = (*part_ptr).hdr().ngranules;
             for g in 0..ngran {
                 let (mut n, mut bad) = (0u32, 0u16);
@@ -218,7 +211,7 @@ pub(crate) fn sift_f2b_hook_absorb_deltas_run(
                     };
                     let part_ptr = s.open_part(p)?.as_ptr();
                     let ng = (*part_ptr).hdr().ngranules;
-                    let deltas = settled_deltas(p.relation(), entry, p.mr.version, s.part_gen, ng, horizon_u64)?;
+                    let deltas = settled_deltas(p.relation(), &*entry, p.mr.version, s.part_gen, ng, horizon_u64)?;
                     if let Some(deltas) = deltas {
                         cnt = true;
                         for changed in deltas.granules() {
