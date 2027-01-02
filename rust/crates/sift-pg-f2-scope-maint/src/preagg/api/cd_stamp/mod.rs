@@ -76,60 +76,29 @@ pub(super) struct SourceDeltas<'a> {
 }
 
 impl SourceDeltas<'_> {
-    /// # Safety
-    /// The map is one of the base or null, and a guard catches the errors that PostgreSQL raises.
-    pub(super) fn digest(&self, granule: u32) -> CdDigest {
-        if self.map.is_null() {
-            return CdDigest::default();
+    crate::scope::store::pg::pg_safe_methods! {
+            /// # Safety
+            /// The map is one of the base or null, and a guard catches the errors that PostgreSQL raises.
+            pub(super) digest(&self, granule: u32) -> CdDigest => {
+    if self.map.is_null() {
+                return CdDigest::default();
+            }
+            let (spec, store) = (self.spec, self.base.store.cast());
+            // SAFETY: the caller upholds the same contract.
+            {
+                let changes = sift_col_delta_gran_map(self.map.cast(), granule).cast();
+                sift_preagg_cd_granule_digest(changes, spec.att_bloom, spec.input_leaves, store)
+            }
+            };
         }
-        let (spec, store) = (self.spec, self.base.store.cast());
-        // SAFETY: the caller upholds the same contract.
-        unsafe {
-            let changes = sift_col_delta_gran_map(self.map.cast(), granule).cast();
-            sift_preagg_cd_granule_digest(changes, spec.att_bloom, spec.input_leaves, store)
-        }
-    }
 }
 
-/// Reads the stamps of a part into the current context, or returns null if it has none.
-///
-/// # Safety
-/// The index is open, and `part` is the part of `record`.
-pub(super) fn read_stamps(
-    index: &HostRel,
-    record: &SiftDerivedRecord,
-    part: &CSiftPart,
-) -> Result<*mut c_void, SiftError> {
-    f2c_phase_visit(F2C_PV_CD_READ);
-    if record.link.flags & SIFT_DERIVED_BATCH_CD == 0 {
-        return Ok(ptr::null_mut());
-    }
-    if let Some(section) = read_granule_states(index, Some(part))? {
-        return Ok(section.into_raw().cast());
-    }
-    let mut len = 0;
-    let old = guard(|| unsafe {
-        sift_part_read_section(index.as_ptr(), part, SiftSectionTag::SecPreaggCdStamps as u16, &mut len).cast::<u8>()
-    })?;
-    if old.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let states: Option<Vec<_>> = unsafe {
-        let states = legacy_cd_states(opt_slice(old, len as usize)).map(Iterator::collect);
-        sift_host_free(old);
-        states
-    };
-    if let Some(states) = states {
-        return Ok(unsafe { write_granule_states(&states, &[], SIFT_GSTATE_HDR_APPLIED)?.leak().as_mut_ptr().cast() });
-    }
-    let detail = c"The pre-aggregate column delta stamp section is invalid.";
-    Ok(guard(|| unsafe {
-        sift_host_derived_seg_corrupt(
-            index.as_ptr(),
-            (*ptr::from_ref(part).cast::<CPart>()).hdr().part_gen,
-            detail.as_ptr(),
-        )
-    })?)
+crate::scope::store::pg::pg_safe_fns! {
+    /// Reads the stamps of a part into the current context, or returns null if it has none.
+    ///
+    /// # Safety
+    /// The index is open, and `part` is the part of `record`.
+    pub(super) read_stamps(index: &HostRel, record: &SiftDerivedRecord, part: &CSiftPart,) -> Result<*mut c_void, SiftError> => { f2c_phase_visit(F2C_PV_CD_READ); if record.link.flags & SIFT_DERIVED_BATCH_CD == 0 { return Ok(ptr::null_mut()); } if let Some(section) = read_granule_states(index, Some(part))? { return Ok(section.into_raw().cast()); } let mut len = 0; let old = guard(|| { sift_part_read_section(index.as_ptr(), part, SiftSectionTag::SecPreaggCdStamps as u16, &mut len).cast::<u8>() })?; if old.is_null() { return Ok(ptr::null_mut()); } let states: Option<Vec<_>> = { let states = legacy_cd_states(opt_slice(old, len as usize)).map(Iterator::collect); sift_host_free(old); states }; if let Some(states) = states { return Ok({ write_granule_states(&states, &[], SIFT_GSTATE_HDR_APPLIED)?.leak().as_mut_ptr().cast() }); } let detail = c"The pre-aggregate column delta stamp section is invalid."; Ok(guard(|| { sift_host_derived_seg_corrupt( index.as_ptr(), (*ptr::from_ref(part).cast::<CPart>()).hdr().part_gen, detail.as_ptr(), ) })?) };
 }
 
 pub unsafe extern "C" fn sift_preagg_cd_read(
@@ -216,17 +185,8 @@ pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
         .cast()
     }
 }
-pub(crate) fn read_derived_part_section(
-    index: &HostRel,
-    rec: &SiftDerivedRecord,
-    tag: u16,
-    len_out: &mut u64,
-) -> (*mut CSiftPart, *mut c_void) {
-    unsafe {
-        let part = sift_part_open_desc(index.as_ptr(), &(*rec).part, SIFT_DERIVED_PART_ID);
-        let data = sift_part_read_section(index.as_ptr(), part, tag, len_out);
-        (part, data)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) read_derived_part_section(index: &HostRel, rec: &SiftDerivedRecord, tag: u16, len_out: &mut u64,) -> (*mut CSiftPart, *mut c_void) => { { let part = sift_part_open_desc(index.as_ptr(), &(*rec).part, SIFT_DERIVED_PART_ID); let data = sift_part_read_section(index.as_ptr(), part, tag, len_out); (part, data) } };
 }
 /// Merges the summaries of the granules of a part into the one of the part. Returns `None` if they cannot be merged.
 ///

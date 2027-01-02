@@ -72,17 +72,17 @@ fn listed(v: &[c_int], n: c_int, leaf: c_int) -> bool {
     let len = (n.max(0) as usize).min(v.len());
     v[..len].contains(&leaf)
 }
-#[inline]
-pub(crate) fn rows_cols(rows: &SiftRows) -> &[SiftColIn] {
-    unsafe { crate::guard::opt_slice(rows.cols, rows.ncols.max(0) as usize) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) rows_cols(rows: &SiftRows) -> &[SiftColIn] => { { crate::guard::opt_slice(rows.cols, rows.ncols.max(0) as usize) } };
 }
-#[inline]
-pub(crate) fn rows_map_keys(rows: &SiftRows) -> &[bool] {
-    unsafe { crate::guard::opt_slice(rows.map_key, rows.ncols.max(0) as usize) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) rows_map_keys(rows: &SiftRows) -> &[bool] => { { crate::guard::opt_slice(rows.map_key, rows.ncols.max(0) as usize) } };
 }
-#[inline]
-pub(crate) fn rows_decl(rows: &SiftRows) -> Option<&SiftPreaggDecl> {
-    unsafe { rows.preagg_decl.as_ref() }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) rows_decl(rows: &SiftRows) -> Option<&SiftPreaggDecl> => { { rows.preagg_decl.as_ref() } };
 }
 #[inline]
 fn col_plain(c: &SiftColIn) -> bool {
@@ -92,38 +92,8 @@ fn col_plain(c: &SiftColIn) -> bool {
         && c.hint != SIFT_CHINT_KEY_PRESENT
         && c.hint != SIFT_CHINT_DOC_PRESENT
 }
-pub unsafe fn sift_pag_sample_distinct(col: *const SiftColIn, n: c_int, cap: u32) -> u32 {
-    unsafe {
-        if col.is_null() || n <= 0 {
-            return 0;
-        }
-        let (c, nu) = (&*col, n as usize);
-        let size = ((cap as usize).saturating_mul(4)).next_power_of_two().max(1);
-        let mask = size - 1;
-        let step = (nu / PAG_SAMPLE_ROWS).max(1);
-        let mut vals = vec![0i64; size];
-        let mut used = vec![false; size];
-        let mut nd = 0u32;
-        for r in (0..nu).step_by(step) {
-            if nd > cap {
-                break;
-            }
-            if !c.isnull.is_null() && *c.isnull.add(r) {
-                continue;
-            }
-            let v = *c.i.add(r);
-            let mut h = (fmix64(v as u64) as usize) & mask;
-            while used[h] && vals[h] != v {
-                h = (h + 1) & mask;
-            }
-            if !used[h] {
-                used[h] = true;
-                vals[h] = v;
-                nd += 1;
-            }
-        }
-        nd
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_pag_sample_distinct(col: *const SiftColIn, n: c_int, cap: u32) -> u32 => { { if col.is_null() || n <= 0 { return 0; } let (c, nu) = (&*col, n as usize); let size = ((cap as usize).saturating_mul(4)).next_power_of_two().max(1); let mask = size - 1; let step = (nu / PAG_SAMPLE_ROWS).max(1); let mut vals = vec![0i64; size]; let mut used = vec![false; size]; let mut nd = 0u32; for r in (0..nu).step_by(step) { if nd > cap { break; } if !c.isnull.is_null() && *c.isnull.add(r) { continue; } let v = *c.i.add(r); let mut h = (fmix64(v as u64) as usize) & mask; while used[h] && vals[h] != v { h = (h + 1) & mask; } if !used[h] { used[h] = true; vals[h] = v; nd += 1; } } nd } };
 }
 pub(crate) fn sift_pag_dict_codes_kept(c: &SiftColIn, dict: Option<&SiftDictEnc>) -> bool {
     dict.is_some_and(|d| !c.dcode.is_null() || !c.pdict.is_null() || !d.row_codes.is_null())
@@ -136,144 +106,17 @@ fn sample_sparse(nulls: &[bool]) -> bool {
     }
     nonnull > 0 && nonnull * 100 <= nulls.len().div_ceil(step) as u32 * PAG_SPARSE_PERCENT
 }
-fn sample_astext_tags(col: &SiftColIn, n: usize) -> (u32, u32) {
-    unsafe {
-        let step = (n / PAG_SAMPLE_ROWS).max(1);
-        let (mut nonnull, mut bad) = (0u32, 0u32);
-        for r in (0..n).step_by(step) {
-            if !col.isnull.is_null() && *col.isnull.add(r) {
-                continue;
-            }
-            nonnull += 1;
-            if !col.tag.is_null() {
-                let t = *col.tag.add(r);
-                if t != 0 && t != SIFT_COLTAG_JNULL {
-                    bad += 1;
-                }
-            }
-        }
-        (nonnull, bad)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    sample_astext_tags(col: &SiftColIn, n: usize) -> (u32, u32) => { { let step = (n / PAG_SAMPLE_ROWS).max(1); let (mut nonnull, mut bad) = (0u32, 0u32); for r in (0..n).step_by(step) { if !col.isnull.is_null() && *col.isnull.add(r) { continue; } nonnull += 1; if !col.tag.is_null() { let t = *col.tag.add(r); if t != 0 && t != SIFT_COLTAG_JNULL { bad += 1; } } } (nonnull, bad) } };
 }
-fn col_info(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], c: usize) -> ColInfo {
-    unsafe {
-        let (col, dc) = (&*rows.cols.add(c), rows.preagg_decl.as_ref());
-        let buckets = dc.is_some_and(|d| d.nbuckets > 0);
-        let distinct = sift_preagg_decl_distinct(rows.preagg_decl, c as i32);
-        let astext_str = col.group1 == 0
-            && col.kind == SIFT_CELL_STR
-            && col.astext
-            && col.hint == SIFT_CHINT_AUTO
-            && col.promo.is_null();
-        let mut ci = ColInfo::default();
-        if !col_plain(col) && !astext_str {
-            return ci;
-        }
-        let mut ax_bad = 0u32;
-        if astext_str {
-            let (ax_nn, bad) = sample_astext_tags(col, rows.nrows.max(0) as usize);
-            ax_bad = bad;
-            if ax_bad * 20 > ax_nn.max(1) {
-                return ci;
-            }
-        }
-        if col.kind == SIFT_CELL_INT && col.hint != SIFT_CHINT_NUM128 {
-            let num = col.hint == SIFT_CHINT_NUM64;
-            ci.numeric = !(col.key_leaf && col.hint == SIFT_CHINT_BOOL);
-            ci.mkind = if num { SIFT_PMEAS_NUM64 } else { SIFT_PMEAS_INT64 };
-            if !num {
-                let declared_dim = dc.is_some_and(|d| listed(&d.dim, d.ndims, c as i32));
-                let sparse = (buckets || declared_dim)
-                    && sample_sparse(crate::guard::opt_slice(col.isnull, rows.nrows.max(0) as usize));
-                ci.dkind = if sparse { SIFT_PDIM_NULLFLAG } else { SIFT_PDIM_INT64 };
-                ci.card = if sparse {
-                    2
-                } else if buckets {
-                    sift_pag_sample_distinct(col, rows.nrows, PAG_BUCKET_DIST_MAX_CARD)
-                } else {
-                    0
-                };
-                ci.dist = distinct || (!sparse && ci.card > 0 && ci.card <= PAG_BUCKET_DIST_MAX_CARD);
-            }
-        } else if col.kind == SIFT_CELL_F8 {
-            ci.numeric = true;
-            ci.mkind = if col.hint == SIFT_CHINT_F4 { SIFT_PMEAS_F4 } else { SIFT_PMEAS_F8 };
-        } else if col.kind == SIFT_CELL_STR && col.hint == SIFT_CHINT_AUTO && !dicts.is_empty() {
-            if let Some(dict) = dicts[c].filter(|d| sift_pag_dict_codes_kept(col, Some(d))) {
-                ci.card = dict.n;
-                ci.dkind = SIFT_PDIM_DICT32;
-                ci.dist = (distinct || !astext_str || ax_bad == 0)
-                    && ci.card > 0
-                    && (ci.card as usize) <= SIFT_PAG_DIST_BM_BITS;
-            }
-        }
-        ci
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    col_info(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], c: usize) -> ColInfo => { { let (col, dc) = (&*rows.cols.add(c), rows.preagg_decl.as_ref()); let buckets = dc.is_some_and(|d| d.nbuckets > 0); let distinct = sift_preagg_decl_distinct(rows.preagg_decl, c as i32); let astext_str = col.group1 == 0 && col.kind == SIFT_CELL_STR && col.astext && col.hint == SIFT_CHINT_AUTO && col.promo.is_null(); let mut ci = ColInfo::default(); if !col_plain(col) && !astext_str { return ci; } let mut ax_bad = 0u32; if astext_str { let (ax_nn, bad) = sample_astext_tags(col, rows.nrows.max(0) as usize); ax_bad = bad; if ax_bad * 20 > ax_nn.max(1) { return ci; } } if col.kind == SIFT_CELL_INT && col.hint != SIFT_CHINT_NUM128 { let num = col.hint == SIFT_CHINT_NUM64; ci.numeric = !(col.key_leaf && col.hint == SIFT_CHINT_BOOL); ci.mkind = if num { SIFT_PMEAS_NUM64 } else { SIFT_PMEAS_INT64 }; if !num { let declared_dim = dc.is_some_and(|d| listed(&d.dim, d.ndims, c as i32)); let sparse = (buckets || declared_dim) && sample_sparse(crate::guard::opt_slice(col.isnull, rows.nrows.max(0) as usize)); ci.dkind = if sparse { SIFT_PDIM_NULLFLAG } else { SIFT_PDIM_INT64 }; ci.card = if sparse { 2 } else if buckets { sift_pag_sample_distinct(col, rows.nrows, PAG_BUCKET_DIST_MAX_CARD) } else { 0 }; ci.dist = distinct || (!sparse && ci.card > 0 && ci.card <= PAG_BUCKET_DIST_MAX_CARD); } } else if col.kind == SIFT_CELL_F8 { ci.numeric = true; ci.mkind = if col.hint == SIFT_CHINT_F4 { SIFT_PMEAS_F4 } else { SIFT_PMEAS_F8 }; } else if col.kind == SIFT_CELL_STR && col.hint == SIFT_CHINT_AUTO && !dicts.is_empty() { if let Some(dict) = dicts[c].filter(|d| sift_pag_dict_codes_kept(col, Some(d))) { ci.card = dict.n; ci.dkind = SIFT_PDIM_DICT32; ci.dist = (distinct || !astext_str || ax_bad == 0) && ci.card > 0 && (ci.card as usize) <= SIFT_PAG_DIST_BM_BITS; } } ci } };
 }
-pub(crate) fn sift_pag_plan_key(c: &SiftColIn, dict: Option<&SiftDictEnc>, kind: u32, r: c_int) -> Option<i64> {
-    unsafe {
-        let ru = r as usize;
-        if kind == u32::from(SIFT_PDIM_NULLFLAG) {
-            return Some(i64::from(c.isnull.is_null() || !*c.isnull.add(ru)));
-        }
-        if !c.isnull.is_null() && *c.isnull.add(ru) {
-            return Some(-1);
-        }
-        if kind == u32::from(SIFT_PDIM_MONTH) {
-            let v = *c.i.add(ru);
-            return Some(if !(SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&v) {
-                i64::MIN
-            } else {
-                i64::from(pag_date_month(v as i32))
-            });
-        }
-        if c.kind == SIFT_CELL_STR {
-            let code = if !c.dcode.is_null() { *c.dcode.add(ru) } else { *dict?.row_codes.add(ru) };
-            Some(i64::from(code))
-        } else {
-            Some(*c.i.add(ru))
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_pag_plan_key(c: &SiftColIn, dict: Option<&SiftDictEnc>, kind: u32, r: c_int) -> Option<i64> => { { let ru = r as usize; if kind == u32::from(SIFT_PDIM_NULLFLAG) { return Some(i64::from(c.isnull.is_null() || !*c.isnull.add(ru))); } if !c.isnull.is_null() && *c.isnull.add(ru) { return Some(-1); } if kind == u32::from(SIFT_PDIM_MONTH) { let v = *c.i.add(ru); return Some(if !(SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&v) { i64::MIN } else { i64::from(pag_date_month(v as i32)) }); } if c.kind == SIFT_CELL_STR { let code = if !c.dcode.is_null() { *c.dcode.add(ru) } else { *dict?.row_codes.add(ru) }; Some(i64::from(code)) } else { Some(*c.i.add(ru)) } } };
 }
-fn groups_fit(
-    rows: &SiftRows,
-    dicts: &[Option<&SiftDictEnc>],
-    ci: &[ColInfo],
-    cols: &[c_int],
-    gstart: &[c_int],
-    ng: usize,
-    limit: u32,
-) -> bool {
-    unsafe {
-        let size = ((limit as usize + 1) * 2).next_power_of_two();
-        let mut seen = vec![0u64; size];
-        let nsample = ng.min(4);
-        for i in 0..nsample {
-            let g = (i * ng.saturating_sub(1)) / nsample.saturating_sub(1).max(1);
-            let mut groups = 0u32;
-            seen.fill(0);
-            for r in gstart[g]..gstart[g + 1] {
-                if groups > limit {
-                    break;
-                }
-                let mut h = 0u64;
-                for (k, &leaf) in cols.iter().enumerate() {
-                    let lu = leaf as usize;
-                    let cp = &*rows.cols.add(lu);
-                    let dp = dicts.get(lu).copied().flatten();
-                    let Some(key) = sift_pag_plan_key(cp, dp, u32::from(ci[lu].dkind), r) else { return false };
-                    h = fmix64(h ^ (key as u64)).wrapping_add(k as u64);
-                }
-                if super::hash_insert_unique(&mut seen, h) {
-                    groups += 1;
-                }
-            }
-            if groups > limit {
-                return false;
-            }
-        }
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    groups_fit(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], ci: &[ColInfo], cols: &[c_int], gstart: &[c_int], ng: usize, limit: u32,) -> bool => { { let size = ((limit as usize + 1) * 2).next_power_of_two(); let mut seen = vec![0u64; size]; let nsample = ng.min(4); for i in 0..nsample { let g = (i * ng.saturating_sub(1)) / nsample.saturating_sub(1).max(1); let mut groups = 0u32; seen.fill(0); for r in gstart[g]..gstart[g + 1] { if groups > limit { break; } let mut h = 0u64; for (k, &leaf) in cols.iter().enumerate() { let lu = leaf as usize; let cp = &*rows.cols.add(lu); let dp = dicts.get(lu).copied().flatten(); let Some(key) = sift_pag_plan_key(cp, dp, u32::from(ci[lu].dkind), r) else { return false }; h = fmix64(h ^ (key as u64)).wrapping_add(k as u64); } if super::hash_insert_unique(&mut seen, h) { groups += 1; } } if groups > limit { return false; } } true } };
 }
 fn cube_payload(cd: &mut SiftPreaggCubeDesc, dc: &SiftPreaggDecl, ci: &[ColInfo], nc: usize, dims: &[c_int]) {
     for pass in 0..2 {
@@ -423,14 +266,8 @@ pub(crate) fn sift_pag_derived_dist(
     let info: Vec<_> = (0..nc).map(|c| col_info(rows, dicts, c)).collect();
     bucket_dist(rows, &info, nc, &[0, rows.nrows], 1, dist)
 }
-pub unsafe fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan) {
-    unsafe {
-        let plan = &mut *plan;
-        *plan = sift_pg_base::zero::FromZeros::new_zeroed();
-        plan.ncubes = 1;
-        plan.ncols = ncols;
-        plan.cube[0].max_groups_per_gran = 1;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan) => { { let plan = &mut *plan; *plan = sift_pg_base::zero::FromZeros::new_zeroed(); plan.ncubes = 1; plan.ncols = ncols; plan.cube[0].max_groups_per_gran = 1; } };
 }
 fn plan_rows(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], gstart: &[c_int], ng: usize, plan: &mut SiftPreaggPlan) {
     unsafe {

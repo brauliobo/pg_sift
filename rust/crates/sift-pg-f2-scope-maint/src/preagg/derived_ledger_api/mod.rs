@@ -43,20 +43,10 @@ pub unsafe extern "C" fn sift_derived_get(
         r
     }
 }
-/// The record that `find` finds, in the ledger when it is in memory there and in the current context otherwise.
-fn found_record(
-    ledger: &SiftDerivedLedger,
-    find: impl FnOnce(&SiftDerivedLedger) -> Result<Option<(usize, SiftDerivedRecord)>, SiftError>,
-) -> *const SiftDerivedRecord {
-    unsafe {
-        crate::pg_result_val(None, || {
-            Ok(match find(ledger)? {
-                None => ptr::null(),
-                Some((at, _)) if ledger.spool().is_none() => &raw const ledger.records[at],
-                Some((_, record)) => ptr::from_mut(McxtRef::from_raw(ptr::null_mut()).alloc(record)?),
-            })
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// The record that `find` finds, in the ledger when it is in memory there and in the current context otherwise.
+    found_record(ledger: &SiftDerivedLedger, find: impl FnOnce(&SiftDerivedLedger) -> Result<Option<(usize, SiftDerivedRecord)>, SiftError>,
+) -> *const SiftDerivedRecord => { { crate::pg_result_val(None, || { Ok(match find(ledger)? { None => ptr::null(), Some((at, _)) if ledger.spool().is_none() => &raw const ledger.records[at], Some((_, record)) => ptr::from_mut(McxtRef::from_raw(ptr::null_mut()).alloc(record)?), }) }) } };
 }
 pub unsafe extern "C" fn sift_derived_record(
     ledger: *const SiftDerivedLedger,

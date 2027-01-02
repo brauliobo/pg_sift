@@ -71,15 +71,17 @@ pub(super) struct PriorCubes<'a> {
 }
 
 impl PriorCubes<'_> {
-    /// # Safety
-    /// The payload has the granule `slot`.
-    fn is_stale(&self, slot: u32) -> bool {
-        if self.lookup.is_null() || self.lookup_current {
-            return false;
+    crate::scope::store::pg::pg_safe_methods! {
+            /// # Safety
+            /// The payload has the granule `slot`.
+            is_stale(&self, slot: u32) -> bool => {
+    if self.lookup.is_null() || self.lookup_current {
+                return false;
+            }
+            // SAFETY: the map has a bit for each granule of the payload.
+            self.lookup_stale.is_null() || { *self.lookup_stale.add(slot as usize / 8) } & 1 << (slot % 8) != 0
+            };
         }
-        // SAFETY: the map has a bit for each granule of the payload.
-        self.lookup_stale.is_null() || unsafe { *self.lookup_stale.add(slot as usize / 8) } & 1 << (slot % 8) != 0
-    }
 }
 
 pub(super) enum Carried {
@@ -105,65 +107,67 @@ impl<'a> CubeBuilder<'a> {
         Ok(ledger.find_granule(self.job.part.part_gen, granule)?.map(|(_, record)| record))
     }
 
-    /// Links the stored payload at `start` once more, as far as its granules did not change.
-    pub(super) fn carry(&mut self, start: u32, build: &mut SiftDerivedBuild<'_>) -> Result<Carried, SiftError> {
-        let (spec, end) = (self.job.spec, self.job.end);
-        let linked = self.layout.by_granule || (self.layout.partials && self.links_granules());
-        if self.job.stage.is_some() || self.old.is_none() || !linked {
-            return Ok(Carried::Not(end));
-        }
-        let record = self.stored_record(start)?;
-        let Some(record) = record.filter(|record| record.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD == 0) else {
-            return Ok(Carried::Not(end));
-        };
-        let range = record.payload_range();
-        if range.payload_id == 0 {
-            return Ok(Carried::Not(end));
-        }
-        let (record_end, reach) = (range.end(), end.min(range.end()));
-        let whole = start == range.logical_start && reach == record_end;
-        let scattered = self.repack.as_ref().is_some_and(|repack| repack.contains(range.payload_id));
-        if !scattered
-            && whole
-            && spec.lookup.decl.is_null()
-            && record.link.flags & SIFT_DERIVED_BATCH_DV != 0
-            && planned_clean(&build.plan_dirty, start..record_end)
-        {
-            return self.link(&record, start..record_end, false, build);
-        }
-        if !range.contains(start) {
-            return Ok(Carried::Not(end));
-        }
-        if scattered {
-            return Ok(Carried::Not(self.rebuild_stop(reach)?));
-        }
-        // SAFETY: the caller upholds the same contract.
-        unsafe {
-            self.open_prior(Some(record), false, build)?;
-            let Some(prior) = self.prior.cubes.as_ref().filter(|prior| prior.can_carry) else {
-                return Ok(Carried::Not(self.rebuild_stop(reach)?));
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Links the stored payload at `start` once more, as far as its granules did not change.
+            pub(super) carry(&mut self, start: u32, build: &mut SiftDerivedBuild<'_>) -> Result<Carried, SiftError> => {
+    let (spec, end) = (self.job.spec, self.job.end);
+            let linked = self.layout.by_granule || (self.layout.partials && self.links_granules());
+            if self.job.stage.is_some() || self.old.is_none() || !linked {
+                return Ok(Carried::Not(end));
+            }
+            let record = self.stored_record(start)?;
+            let Some(record) = record.filter(|record| record.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD == 0) else {
+                return Ok(Carried::Not(end));
             };
-            let certify = !prior.lookup.is_null() && !prior.lookup_current;
-            let can_slice = sift_format_write_ceiling >= i32::from(SIFT_F2_FMT_2_4)
-                && prior.own_deletes
-                && prior.ngranules <= u32::from(u16::MAX);
-            let mut clean_end = start;
-            for g in start..reach {
-                if !self.is_clean(prior, &record, g)? {
-                    break;
+            let range = record.payload_range();
+            if range.payload_id == 0 {
+                return Ok(Carried::Not(end));
+            }
+            let (record_end, reach) = (range.end(), end.min(range.end()));
+            let whole = start == range.logical_start && reach == record_end;
+            let scattered = self.repack.as_ref().is_some_and(|repack| repack.contains(range.payload_id));
+            if !scattered
+                && whole
+                && spec.lookup.decl.is_null()
+                && record.link.flags & SIFT_DERIVED_BATCH_DV != 0
+                && planned_clean(&build.plan_dirty, start..record_end)
+            {
+                return self.link(&record, start..record_end, false, build);
+            }
+            if !range.contains(start) {
+                return Ok(Carried::Not(end));
+            }
+            if scattered {
+                return Ok(Carried::Not(self.rebuild_stop(reach)?));
+            }
+            // SAFETY: the caller upholds the same contract.
+            {
+                self.open_prior(Some(record), false, build)?;
+                let Some(prior) = self.prior.cubes.as_ref().filter(|prior| prior.can_carry) else {
+                    return Ok(Carried::Not(self.rebuild_stop(reach)?));
+                };
+                let certify = !prior.lookup.is_null() && !prior.lookup_current;
+                let can_slice = sift_format_write_ceiling >= i32::from(SIFT_F2_FMT_2_4)
+                    && prior.own_deletes
+                    && prior.ngranules <= u32::from(u16::MAX);
+                let mut clean_end = start;
+                for g in start..reach {
+                    if !self.is_clean(prior, &record, g)? {
+                        break;
+                    }
+                    clean_end = g + 1;
                 }
-                clean_end = g + 1;
+                if (whole && clean_end == reach) || (can_slice && clean_end > start) {
+                    return self.link(&record, start..clean_end, certify, build);
+                }
+                let mut dirty_end = start + 1;
+                while can_slice && dirty_end < reach && !self.is_clean(prior, &record, dirty_end)? {
+                    dirty_end += 1;
+                }
+                Ok(Carried::Not(if can_slice && dirty_end < reach { dirty_end } else { self.rebuild_stop(reach)? }))
             }
-            if (whole && clean_end == reach) || (can_slice && clean_end > start) {
-                return self.link(&record, start..clean_end, certify, build);
-            }
-            let mut dirty_end = start + 1;
-            while can_slice && dirty_end < reach && !self.is_clean(prior, &record, dirty_end)? {
-                dirty_end += 1;
-            }
-            Ok(Carried::Not(if can_slice && dirty_end < reach { dirty_end } else { self.rebuild_stop(reach)? }))
+            };
         }
-    }
 
     /// Appends a stored record for `granules`, all or some of those that it has.
     fn link(
@@ -455,15 +459,11 @@ impl<'a> CubeBuilder<'a> {
     }
 }
 
-/// Loads the dictionaries of `leaves` from a stored payload. Returns `false` if it lacks one.
-fn load_dicts(
-    index: &HostRel,
-    part: &sift_pg_col::host::types::CSiftPart,
-    leaves: Option<&sift_abi::PgBitmapset>,
-    dicts: &[Cell<*const SiftDictEnc>],
-) -> Result<bool, SiftError> {
-    // SAFETY: the caller has the part open.
-    for leaf in unsafe { bms_iter(leaves.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast()) } {
+crate::scope::store::pg::pg_safe_fns! {
+    /// Loads the dictionaries of `leaves` from a stored payload. Returns `false` if it lacks one.
+    load_dicts(index: &HostRel, part: &sift_pg_col::host::types::CSiftPart, leaves: Option<&sift_abi::PgBitmapset>, dicts: &[Cell<*const SiftDictEnc>],) -> Result<bool, SiftError> => {
+// SAFETY: the caller has the part open.
+    for leaf in { bms_iter(leaves.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast()) } {
         // SAFETY: as above.
         let dict = part_dictionary(index, part, leaf)?;
         dicts[leaf as usize].set(dict);
@@ -472,6 +472,7 @@ fn load_dicts(
         }
     }
     Ok(true)
+    };
 }
 
 /// The payloads of a source part that hold too little that is still in use, or are too many.

@@ -34,13 +34,14 @@ const CLAIM_BYTES: usize = 256 * 1024;
 
 pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
     // SAFETY: PostgreSQL starts the worker with its own segment and table of contents.
-    pg_call(|| unsafe { derived_build_worker(seg, toc) });
+    pg_call(|| derived_build_worker(seg, toc));
 }
 
-unsafe fn derived_build_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: the leader filled the areas with `SharedBuild::create`, and everything opened here lives until
+crate::scope::store::pg::pg_safe_fns! {
+    derived_build_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) -> Result<(), SiftError> => {
+// SAFETY: the leader filled the areas with `SharedBuild::create`, and everything opened here lives until
     // the worker ends.
-    unsafe {
+    {
         let mut worker = BuildWorker::begin(toc)?;
         let shared = SharedBuild::attach(worker.shared, worker.area);
         let config = shared.config();
@@ -54,45 +55,11 @@ unsafe fn derived_build_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mu
         built?;
         worker.end(&base)
     }
+    };
 }
 
-fn build_as_worker(
-    worker: &BuildWorker,
-    shared: &SharedBuild,
-    base: &CDerivedBase,
-    build: &mut SiftDerivedBuild<'_>,
-) -> Result<(), SiftError> {
-    let config = shared.config();
-    unsafe {
-        let cx = build.guard.context().as_ptr();
-        if config.view_bytes > 0 {
-            build.lookup_view = Some(shared.open_view(&*worker.snapshot, sift_pg_base::pg::context(cx))?);
-        }
-        let built = worker.with_snapshot(|| {
-            if config.has_patched {
-                build.plan = pg_try_call(|| {
-                    let mut plan = crate::host::sift_plan_cache_get(base.rel, cx);
-                    crate::host::sift_plan_ensure_hydrated(base.rel, (&raw mut plan).cast(), cx);
-                    plan.cast::<CPlanSnapshot>().as_ref()
-                })?;
-            }
-            let ops = derived_ops_rs(worker.index.cast::<sift_abi::HostRel>().as_ref())?;
-            let creating = config.ndirty == 0 && config.nranges > 0;
-            let env = BuildEnv {
-                heap: worker.heap,
-                index: worker.index,
-                base,
-                spec: call_ops_prepare(ops, &*worker.heap, &*worker.index, base, creating)?
-                    .map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
-                build: ptr::from_mut(build).cast(),
-            };
-            let participant = Participant::new(env, shared, true);
-            participant.run().map(|()| participant)
-        });
-        let view = build.lookup_view.take().map(|v| v.handle).as_ptr();
-        pg_try_call(|| sift_derived_list_view_end(view))?;
-        built?.finish_worker()
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    build_as_worker(worker: &BuildWorker, shared: &SharedBuild, base: &CDerivedBase, build: &mut SiftDerivedBuild<'_>,) -> Result<(), SiftError> => { let config = shared.config(); { let cx = build.guard.context().as_ptr(); if config.view_bytes > 0 { build.lookup_view = Some(shared.open_view(&*worker.snapshot, sift_pg_base::pg::context(cx))?); } let built = worker.with_snapshot(|| { if config.has_patched { build.plan = pg_try_call(|| { let mut plan = crate::host::sift_plan_cache_get(base.rel, cx); crate::host::sift_plan_ensure_hydrated(base.rel, (&raw mut plan).cast(), cx); plan.cast::<CPlanSnapshot>().as_ref() })?; } let ops = derived_ops_rs(worker.index.cast::<sift_abi::HostRel>().as_ref())?; let creating = config.ndirty == 0 && config.nranges > 0; let env = BuildEnv { heap: worker.heap, index: worker.index, base, spec: call_ops_prepare(ops, &*worker.heap, &*worker.index, base, creating)? .map_or(ptr::null_mut(), |p| p.as_ptr().cast()), build: ptr::from_mut(build).cast(), }; let participant = Participant::new(env, shared, true); participant.run().map(|()| participant) }); let view = build.lookup_view.take().map(|v| v.handle).as_ptr(); pg_try_call(|| sift_derived_list_view_end(view))?; built?.finish_worker() } };
 }
 
 pub(crate) fn sift_derived_refresh_max_workers(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> c_int {
@@ -197,17 +164,14 @@ impl Run<'_> {
     }
 }
 
-/// Builds the summaries of `parts` with workers; `false` leaves the build to the caller.
-///
-/// # Safety
-/// `info` is null for a refresh; every pointer of `env` is live and used by nobody else during the call.
-pub(crate) fn sift_derived_parallel_build(
-    env: BuildEnv,
-    info: Option<&sift_abi::PgIndexInfo>,
-    parts: &[SiftDerivedSourcePart],
-) -> bool {
-    // SAFETY: as required of the caller.
-    pg_call_val(|| unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    /// Builds the summaries of `parts` with workers; `false` leaves the build to the caller.
+    ///
+    /// # Safety
+    /// `info` is null for a refresh; every pointer of `env` is live and used by nobody else during the call.
+    pub(crate) sift_derived_parallel_build(env: BuildEnv, info: Option<&sift_abi::PgIndexInfo>, parts: &[SiftDerivedSourcePart],) -> bool => {
+// SAFETY: as required of the caller.
+    pg_call_val(|| {
         f2c_phase_visit(148);
         let refresh = info.is_none();
         let requested = if refresh {
@@ -258,6 +222,7 @@ pub(crate) fn sift_derived_parallel_build(
         }
         Ok(built)
     })
+    };
 }
 
 /// Rebuilds the `dirty` ranges of `parts` with workers, reusing `priors`; `false` leaves them to the caller.

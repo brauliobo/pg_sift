@@ -65,9 +65,9 @@ pub struct SiftPreaggPaths {
     pub bypass: c_int,
 }
 sift_pg_base::from_zeros!(SiftPreaggPaths);
-#[inline]
-unsafe fn opt_cstr(p: *const c_char) -> Option<String> {
-    if p.is_null() { None } else { Some(unsafe { cstr_str(p) }.to_owned()) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    opt_cstr(p: *const c_char) -> Option<String> => { if p.is_null() { None } else { Some({ cstr_str(p) }.to_owned()) } };
 }
 fn measure_fn_from_u32(v: u32) -> MeasureFn {
     match v {
@@ -80,44 +80,11 @@ fn measure_fn_from_u32(v: u32) -> MeasureFn {
         _ => MeasureFn::CountDistinct,
     }
 }
-pub unsafe fn sift_preagg_find_group(base: *const SiftColSchema, name: *const c_char) -> c_int {
-    unsafe {
-        if name.is_null() {
-            return -1;
-        }
-        let Some(sr) = base.as_ref() else {
-            return -1;
-        };
-        let nm = cstr_str(name);
-        let wildcard_prefix = nm.strip_suffix(".*");
-        let cols_c = sr.cols();
-        let mut array = -1;
-        for (i, leaf) in cols_c.iter().enumerate() {
-            if leaf.kind != SIFT_COLK_GROUP || !leaf.has_path() {
-                continue;
-            }
-            let path = cstr_str(leaf.path().map_or(core::ptr::null(), core::ffi::CStr::as_ptr));
-            if path.is_empty() {
-                continue;
-            }
-            if path == nm || path.strip_suffix("[]") == Some(nm) {
-                return i as i32;
-            }
-            if let Some(prefix) = wildcard_prefix
-                && path.strip_suffix("[]") == Some(prefix)
-            {
-                array = i as i32;
-            }
-        }
-        array
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_find_group(base: *const SiftColSchema, name: *const c_char) -> c_int => { { if name.is_null() { return -1; } let Some(sr) = base.as_ref() else { return -1; }; let nm = cstr_str(name); let wildcard_prefix = nm.strip_suffix(".*"); let cols_c = sr.cols(); let mut array = -1; for (i, leaf) in cols_c.iter().enumerate() { if leaf.kind != SIFT_COLK_GROUP || !leaf.has_path() { continue; } let path = cstr_str(leaf.path().map_or(core::ptr::null(), core::ffi::CStr::as_ptr)); if path.is_empty() { continue; } if path == nm || path.strip_suffix("[]") == Some(nm) { return i as i32; } if let Some(prefix) = wildcard_prefix && path.strip_suffix("[]") == Some(prefix) { array = i as i32; } } array } };
 }
-pub unsafe fn sift_preagg_dimension_kind(d: *const SiftColDef) -> u32 {
-    let Some(dr) = (unsafe { d.as_ref() }) else {
-        return 0;
-    };
-    let col = c_col_to_safe_meta(dr);
-    dimension_kind(&col).map_or(0, |k| k as u32)
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_dimension_kind(d: *const SiftColDef) -> u32 => { let Some(dr) = ({ d.as_ref() }) else { return 0; }; let col = c_col_to_safe_meta(dr); dimension_kind(&col).map_or(0, |k| k as u32) };
 }
 pub(crate) fn sift_preagg_filter_kind(d: Option<&SiftColDef>) -> u32 {
     let Some(dr) = d else {

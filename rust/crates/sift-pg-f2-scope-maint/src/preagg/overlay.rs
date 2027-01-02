@@ -41,26 +41,8 @@ const fn value_code(kind: CondValKind) -> u8 {
 pub(crate) fn sift_preagg_cond_op(name: Option<&CStr>, swapped: bool) -> u8 {
     name.and_then(|n| comparison(n.to_bytes(), swapped)).map_or(0, op_code)
 }
-pub(crate) fn sift_preagg_cond_value(term: &mut SiftPreaggCondTerm, store: u8, ty: u8, lit: &SiftCondLiteral) -> bool {
-    let (term, lit) = (&mut *term, &*lit);
-    let bytes = unsafe { opt_slice(lit.s.cast::<u8>(), lit.len) };
-    let literal = match lit.kind {
-        1 => Literal::Int(lit.i),
-        2 => Literal::Bool(lit.i != 0),
-        3 => Literal::Temporal(lit.i),
-        4 => Literal::Numeral { text: core::str::from_utf8(bytes).unwrap_or_default(), value: lit.f },
-        5 => Literal::Float(lit.f),
-        6 => Literal::Text(bytes),
-        _ => return false,
-    };
-    let Some(value) = term_value(store, ty, literal) else {
-        return false;
-    };
-    term.val_kind = value_code(value.kind);
-    term.val_i64 = value.num;
-    term.str_len = value.text.len() as u32;
-    term.str_val[..value.text.len()].copy_from_slice(value.text);
-    true
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_preagg_cond_value(term: &mut SiftPreaggCondTerm, store: u8, ty: u8, lit: &SiftCondLiteral) -> bool => { let (term, lit) = (&mut *term, &*lit); let bytes = { opt_slice(lit.s.cast::<u8>(), lit.len) }; let literal = match lit.kind { 1 => Literal::Int(lit.i), 2 => Literal::Bool(lit.i != 0), 3 => Literal::Temporal(lit.i), 4 => Literal::Numeral { text: core::str::from_utf8(bytes).unwrap_or_default(), value: lit.f }, 5 => Literal::Float(lit.f), 6 => Literal::Text(bytes), _ => return false, }; let Some(value) = term_value(store, ty, literal) else { return false; }; term.val_kind = value_code(value.kind); term.val_i64 = value.num; term.str_len = value.text.len() as u32; term.str_val[..value.text.len()].copy_from_slice(value.text); true };
 }
 pub(crate) fn sift_preagg_mask_rows(rows: &[u16], dead: &mut [u64]) {
     mask_rows(rows, dead);

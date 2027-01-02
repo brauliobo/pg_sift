@@ -42,38 +42,15 @@ pub(crate) fn publish_diff(
         full_rebuild,
     }
 }
-/// Puts the records in ledger order and marks sources that got several summaries.
-///
-/// # Safety
-/// Nothing reads the records through a copy of the ledger during the call.
-pub(crate) fn order_ledger(l: &mut SiftDerivedLedger) {
-    let mode = l.header.link_mode;
-    let order = |a: &SiftDerivedRecord, b: &SiftDerivedRecord| {
-        compare_ledger_records(
-            mode,
-            a.link.src_gen,
-            a.link.derived_gen,
-            a.granule,
-            b.link.src_gen,
-            b.link.derived_gen,
-            b.granule,
-        )
-        .cmp(&0)
-    };
-    let records = unsafe { l.records.as_mut_slice() };
-    if !records.is_sorted_by(|a, b| order(a, b).is_le()) {
-        sift_host::sort::sort_unstable_by(records, &mut |a, b| order(a, b));
-    }
-    if mode != SiftDerivedLinkMode::GranuleLinks as u8
-        && records.windows(2).any(|w| w[0].link.src_gen == w[1].link.src_gen)
-    {
-        l.header.link_mode = SiftDerivedLinkMode::MultiGen as u8;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// Puts the records in ledger order and marks sources that got several summaries.
+    ///
+    /// # Safety
+    /// Nothing reads the records through a copy of the ledger during the call.
+    pub(crate) order_ledger(l: &mut SiftDerivedLedger) => { let mode = l.header.link_mode; let order = |a: &SiftDerivedRecord, b: &SiftDerivedRecord| { compare_ledger_records( mode, a.link.src_gen, a.link.derived_gen, a.granule, b.link.src_gen, b.link.derived_gen, b.granule, ) .cmp(&0) }; let records = { l.records.as_mut_slice() }; if !records.is_sorted_by(|a, b| order(a, b).is_le()) { sift_host::sort::sort_unstable_by(records, &mut |a, b| order(a, b)); } if mode != SiftDerivedLinkMode::GranuleLinks as u8 && records.windows(2).any(|w| w[0].link.src_gen == w[1].link.src_gen) { l.header.link_mode = SiftDerivedLinkMode::MultiGen as u8; } };
 }
-pub(crate) fn decode_record(rec: &SiftDerivedRecord) -> Result<DerivedRecord, SiftError> {
-    const { assert!(size_of::<SiftDerivedRecord>() == DerivedRecord::WIRE_SIZE) };
-    let bytes = unsafe { opt_slice(core::ptr::from_ref(rec).cast::<u8>(), DerivedRecord::WIRE_SIZE) };
-    DerivedRecord::decode(bytes)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) decode_record(rec: &SiftDerivedRecord) -> Result<DerivedRecord, SiftError> => { const { assert!(size_of::<SiftDerivedRecord>() == DerivedRecord::WIRE_SIZE) }; let bytes = { opt_slice(core::ptr::from_ref(rec).cast::<u8>(), DerivedRecord::WIRE_SIZE) }; DerivedRecord::decode(bytes) };
 }
 pub(crate) fn slack_bytes(records: &[SiftDerivedRecord]) -> u64 {
     records.iter().map(|r| payload_slack_bytes(r.link.derived_gen, r.part.nbytes)).sum()

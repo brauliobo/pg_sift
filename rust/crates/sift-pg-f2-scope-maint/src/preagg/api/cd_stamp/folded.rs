@@ -30,36 +30,32 @@ fn has_delta(state: &&CSiftGranuleState) -> bool {
 }
 
 impl<'a> FoldedDeltas<'a> {
-    /// Returns `None` when it is not known what the granules of `part` took in.
-    ///
-    /// # Safety
-    /// The relations stay open for `'a`, `part` is an open part of the base, and `lineage` is what is known of it.
-    /// The current context outlives `'a`.
-    pub(crate) unsafe fn open(
-        index: *mut HostRel,
-        spec: &CPreaggIndexSpec,
-        base_rel: *mut HostRel,
-        part: *const CSiftPart,
-        lineage: &CSiftCompactLineageView,
-    ) -> Result<Option<Self>, SiftError> {
-        let att_bloom = spec.att_bloom;
-        let header = &lineage.hdr;
-        if header.flags & SIFT_CLNG_DELTA_FOLDED == 0 || header.folded_att_bloom & att_bloom == 0 {
-            return Ok(Some(Self { index, att_bloom, states: None }));
-        }
-        let known = lineage.event_folded_gs.cast_const();
-        // SAFETY: the caller upholds the same contract.
-        let states = unsafe {
-            let header = if known.is_null() {
-                read_granule_states(&*base_rel, part.as_ref())?
-                    .and_then(|data| sift_pg_base::pg::borrow::PgRef::from_raw(data.into_raw().cast()))
-            } else {
-                sift_pg_base::pg::borrow::PgRef::from_raw(known.cast())
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Returns `None` when it is not known what the granules of `part` took in.
+            ///
+            /// # Safety
+            /// The relations stay open for `'a`, `part` is an open part of the base, and `lineage` is what is known of it.
+            /// The current context outlives `'a`.
+            pub(crate) open(index: *mut HostRel, spec: &CPreaggIndexSpec, base_rel: *mut HostRel, part: *const CSiftPart, lineage: &CSiftCompactLineageView,) -> Result<Option<Self>, SiftError> => {
+    let att_bloom = spec.att_bloom;
+            let header = &lineage.hdr;
+            if header.flags & SIFT_CLNG_DELTA_FOLDED == 0 || header.folded_att_bloom & att_bloom == 0 {
+                return Ok(Some(Self { index, att_bloom, states: None }));
+            }
+            let known = lineage.event_folded_gs.cast_const();
+            // SAFETY: the caller upholds the same contract.
+            let states = {
+                let header = if known.is_null() {
+                    read_granule_states(&*base_rel, part.as_ref())?
+                        .and_then(|data| sift_pg_base::pg::borrow::PgRef::from_raw(data.into_raw().cast()))
+                } else {
+                    sift_pg_base::pg::borrow::PgRef::from_raw(known.cast())
+                };
+                GranuleStates::from_section(header)
             };
-            GranuleStates::from_section(header)
-        };
-        Ok(states.map(|states| Self { index, att_bloom, states: Some(states) }))
-    }
+            Ok(states.map(|states| Self { index, att_bloom, states: Some(states) }))
+            };
+        }
 
     pub(crate) const fn is_relevant(&self) -> bool {
         self.states.is_some()
@@ -210,16 +206,12 @@ pub(crate) fn deletes_aligned(
     Ok(covered == source.ngranules && seen_target && dead == u64::from(source.ndead))
 }
 
-/// How many rows some granules of a stored part left out, unless its deletes cannot be compared with those of `source`.
-fn slice_dead_rows(
-    index: &HostRel,
-    record: &SiftDerivedRecord,
-    source: &CSiftCompactLineageSrc,
-    slots: Range<u32>,
-) -> Result<Option<u64>, SiftError> {
-    let (tag, mut len) = (SiftSectionTag::SecDelvec as u16, 0);
+crate::scope::store::pg::pg_safe_fns! {
+    /// How many rows some granules of a stored part left out, unless its deletes cannot be compared with those of `source`.
+    slice_dead_rows(index: &HostRel, record: &SiftDerivedRecord, source: &CSiftCompactLineageSrc, slots: Range<u32>,) -> Result<Option<u64>, SiftError> => {
+let (tag, mut len) = (SiftSectionTag::SecDelvec as u16, 0);
     // SAFETY: the caller has the index open.
-    let (listed, list) = guard(|| unsafe {
+    let (listed, list) = guard(|| {
         let part = sift_part_open_desc(index.as_ptr(), &record.part, SIFT_DERIVED_PART_ID);
         let listed = !sift_part_section(part, tag).is_null();
         (listed, if listed { sift_part_read_section(index.as_ptr(), part, tag, &mut len) } else { ptr::null_mut() })
@@ -228,9 +220,10 @@ fn slice_dead_rows(
         return Ok(Some(0));
     }
     // SAFETY: the list was read with its length, and nothing refers to it afterwards.
-    unsafe {
+    {
         let dead = settled_dead_rows(opt_slice(list.cast(), len as usize), source.src_gen, source.dv_gen, slots);
         free_opt(list);
         Ok(dead)
     }
+    };
 }

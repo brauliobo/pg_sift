@@ -144,13 +144,15 @@ impl PublishedContrib {
     }
 }
 
-fn count_inputs(n: usize) {
-    sift_stat_add(GLOBAL_ROLLUP_INPUTS, n as i64);
+crate::scope::store::pg::pg_safe_fns! {
+    count_inputs(n: usize) => {
+sift_stat_add(GLOBAL_ROLLUP_INPUTS, n as i64);
     #[cfg(feature = "testing")]
     // SAFETY: a counter of this backend.
-    unsafe {
+    {
         sift_preagg_refresh_stats.contrib_children_merged += n as i64;
     }
+    };
 }
 
 /// The nodes that a refresh makes, and their blocks until the build takes them.
@@ -420,10 +422,11 @@ impl TreeBuild<'_> {
     }
 }
 
-/// Lowest and highest group keys of a part, or empty bounds if it has no groups.
-fn key_bounds(index: &HostRel, part: &CSiftPart) -> (ContribKeyBound, ContribKeyBound) {
-    // SAFETY: the caller passes an open part, and the cells of a granule have their number.
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    /// Lowest and highest group keys of a part, or empty bounds if it has no groups.
+    key_bounds(index: &HostRel, part: &CSiftPart) -> (ContribKeyBound, ContribKeyBound) => {
+// SAFETY: the caller passes an open part, and the cells of a granule have their number.
+    {
         let Some(summary) = sift_preagg_part_open(index.as_ptr(), part).as_ref() else {
             return Default::default();
         };
@@ -446,15 +449,13 @@ fn key_bounds(index: &HostRel, part: &CSiftPart) -> (ContribKeyBound, ContribKey
         sift_host_free(granule.cells);
         bounds
     }
+    };
 }
 
-/// Marks the records of the build that the summary of the whole index has in it, or none of them.
-pub(crate) fn mark_global_members(
-    build: &mut SiftDerivedBuild<'_>,
-    is_written: bool,
-    skip_synthetic: bool,
-) -> Result<(), SiftError> {
-    f2c_phase_visit(F2C_PV_MARK_GLOBAL_MEMBERS);
+crate::scope::store::pg::pg_safe_fns! {
+    /// Marks the records of the build that the summary of the whole index has in it, or none of them.
+    pub(crate) mark_global_members(build: &mut SiftDerivedBuild<'_>, is_written: bool, skip_synthetic: bool,) -> Result<(), SiftError> => {
+f2c_phase_visit(F2C_PV_MARK_GLOBAL_MEMBERS);
     let mark = |record: &mut SiftDerivedRecord| {
         let link = &mut record.link;
         link.flags &= !SIFT_DERIVED_GLOBAL_MEMBER;
@@ -465,7 +466,7 @@ pub(crate) fn mark_global_members(
     };
     let Some(records) = build.ledger.output.records else {
         // SAFETY: the build owns its records.
-        unsafe { build.ledger.records.as_mut_slice() }.iter_mut().for_each(mark);
+        { build.ledger.records.as_mut_slice() }.iter_mut().for_each(mark);
         return Ok(());
     };
     // SAFETY: the spool lives for the rest of the build.
@@ -477,22 +478,19 @@ pub(crate) fn mark_global_members(
         updated.push(&record)?;
     }
     // SAFETY: the old spool is replaced immediately.
-    unsafe { records.close() };
+    { records.close() };
     build.ledger.output.records = Some(updated);
     Ok(())
+    };
 }
 
-/// Appends the tree of summaries over the parts of a refreshed index. Returns `false` if it has none.
-///
-/// # Safety
-/// The index is open, and both ledgers are its own.
-pub(crate) fn contrib_tree_finish(
-    index: &HostRel,
-    spec: &CPreaggIndexSpec,
-    previous: Option<&SiftDerivedLedger>,
-    build: &mut SiftDerivedBuild<'_>,
-) -> Result<bool, SiftError> {
-    f2c_phase_visit(F2C_PV_CONTRIB_TREE_FINISH);
+crate::scope::store::pg::pg_safe_fns! {
+    /// Appends the tree of summaries over the parts of a refreshed index. Returns `false` if it has none.
+    ///
+    /// # Safety
+    /// The index is open, and both ledgers are its own.
+    pub(crate) contrib_tree_finish(index: &HostRel, spec: &CPreaggIndexSpec, previous: Option<&SiftDerivedLedger>, build: &mut SiftDerivedBuild<'_>,) -> Result<bool, SiftError> => {
+f2c_phase_visit(F2C_PV_CONTRIB_TREE_FINISH);
     let mut leaves = Vec::new();
     for at in 0..build.ledger.len() {
         let record = build.ledger.record(at)?;
@@ -514,7 +512,7 @@ pub(crate) fn contrib_tree_finish(
         #[cfg(feature = "testing")]
         if nodes.is_ok() {
             // SAFETY: a counter of this backend.
-            unsafe { sift_preagg_refresh_stats.contrib_tree_fallbacks += 1 };
+            { sift_preagg_refresh_stats.contrib_tree_fallbacks += 1 };
         }
         return nodes.map(|_| false);
     };
@@ -524,4 +522,5 @@ pub(crate) fn contrib_tree_finish(
         build.append(record, *is_carried)?;
     }
     Ok(true)
+    };
 }

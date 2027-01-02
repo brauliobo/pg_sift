@@ -253,37 +253,8 @@ pub(super) fn preagg_spec(
         Ok(None)
     }
 }
-pub(crate) fn preagg_index_uses_part_partials_rs(
-    base: Option<&CDerivedBase>,
-    index: &sift_abi::HostRel,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let index = index.as_ptr();
-        if preagg_index_granularity_rs(&*index.cast::<sift_abi::HostRel>()) != PDL_PREAGG_PART {
-            return Ok(false);
-        }
-        if base.is_some_and(|base| !base.rel.is_null() && rel_kind(base.rel.cast()) == PDL_RELKIND_RELATION) {
-            return Ok(true);
-        }
-        let Some(opt) = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>().as_ref() else {
-            return Ok(false);
-        };
-        let mut d = PreaggDecl::default();
-        if read_decl(Some(opt), &mut d)?.is_some() {
-            return Ok(false);
-        }
-        if !d.paths.list_lookup.is_null()
-            || (!d.paths.unnest.is_null() && (!d.paths.element_enum.is_null() || d.paths.per_fact))
-        {
-            return Ok(true);
-        }
-        for m in 0..(d.paths.nmeasures as usize) {
-            if d.measures[m].func == SPM_MIN || d.measures[m].func == SPM_MAX {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) preagg_index_uses_part_partials_rs(base: Option<&CDerivedBase>, index: &sift_abi::HostRel,) -> Result<bool, SiftError> => { { let index = index.as_ptr(); if preagg_index_granularity_rs(&*index.cast::<sift_abi::HostRel>()) != PDL_PREAGG_PART { return Ok(false); } if base.is_some_and(|base| !base.rel.is_null() && rel_kind(base.rel.cast()) == PDL_RELKIND_RELATION) { return Ok(true); } let Some(opt) = rel_options(index.cast()).cast::<CPdlPreaggIndexOptions>().as_ref() else { return Ok(false); }; let mut d = PreaggDecl::default(); if read_decl(Some(opt), &mut d)?.is_some() { return Ok(false); } if !d.paths.list_lookup.is_null() || (!d.paths.unnest.is_null() && (!d.paths.element_enum.is_null() || d.paths.per_fact)) { return Ok(true); } for m in 0..(d.paths.nmeasures as usize) { if d.measures[m].func == SPM_MIN || d.measures[m].func == SPM_MAX { return Ok(true); } } Ok(false) } };
 }
 /* ---- C-ABI Exports ---- */
 pub unsafe extern "C" fn sift_preagg_validate_measures(value: *const c_char) {

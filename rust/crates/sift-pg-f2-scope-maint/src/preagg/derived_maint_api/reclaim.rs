@@ -61,125 +61,14 @@ pub(crate) fn derived_fresh_tail(
         is_fresh_tail(nblocks, blocks_before, hw, post_free, SIFT_TAIL_SHRINK_MIN_BLOCKS)
     }
 }
-fn derived_tail_pinned(index: Option<&sift_abi::HostRel>, meta: &CColMetaPageData, cut: u32) -> bool {
-    unsafe {
-        let mut previous = SiftDerivedLedger::default();
-        sift_derived_previous(index, meta, &mut previous);
-        let pn = previous.n;
-        let (rgens, rhdrs, cidx) = if pn > 0 {
-            let n = pn as usize;
-            let rg = host_alloc_array::<u64>(n, false);
-            let rh = host_alloc_array::<u32>(n, false);
-            let ci = host_alloc_array::<c_int>(n, false);
-            let mut r = SiftDerivedRecord::default();
-            for i in 0..pn {
-                let rec = sift_derived_get(&previous, i, &raw mut r);
-                rg.add(i as usize).write((*rec).link.derived_gen);
-                rh.add(i as usize).write((*rec).part.header_blk);
-            }
-            (rg, rh, ci)
-        } else {
-            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
-        };
-        let len = pn.max(0) as usize;
-        let check = precheck_tail_pinned(
-            previous.header.derived_state,
-            &previous.blocks,
-            opt_slice(rgens, len),
-            opt_slice(rhdrs, len),
-            cut,
-        );
-        let mut pinned = check.already_pinned;
-        let ncheck = check.check_indices.len();
-        for (dst, &i) in opt_slice_mut(cidx, len).iter_mut().zip(&check.check_indices) {
-            *dst = i as c_int;
-        }
-        drop(check);
-        let mut r = SiftDerivedRecord::default();
-        for &i in opt_slice(cidx.cast_const(), ncheck) {
-            if pinned {
-                break;
-            }
-            let rec = sift_derived_get(&previous, i, &raw mut r);
-            let p = sift_host_derived_open_part_rec(index, &*rec);
-            pinned = sift_derived_part_touches_tail(p, cut, ptr::null_mut());
-        }
-        if !rgens.is_null() {
-            sift_host_free(rgens);
-            sift_host_free(rhdrs);
-            sift_host_free(cidx);
-        }
-        if let Some(input) = previous.input {
-            input.close();
-        }
-        pinned
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    derived_tail_pinned(index: Option<&sift_abi::HostRel>, meta: &CColMetaPageData, cut: u32) -> bool => { { let mut previous = SiftDerivedLedger::default(); sift_derived_previous(index, meta, &mut previous); let pn = previous.n; let (rgens, rhdrs, cidx) = if pn > 0 { let n = pn as usize; let rg = host_alloc_array::<u64>(n, false); let rh = host_alloc_array::<u32>(n, false); let ci = host_alloc_array::<c_int>(n, false); let mut r = SiftDerivedRecord::default(); for i in 0..pn { let rec = sift_derived_get(&previous, i, &raw mut r); rg.add(i as usize).write((*rec).link.derived_gen); rh.add(i as usize).write((*rec).part.header_blk); } (rg, rh, ci) } else { (ptr::null_mut(), ptr::null_mut(), ptr::null_mut()) }; let len = pn.max(0) as usize; let check = precheck_tail_pinned( previous.header.derived_state, &previous.blocks, opt_slice(rgens, len), opt_slice(rhdrs, len), cut, ); let mut pinned = check.already_pinned; let ncheck = check.check_indices.len(); for (dst, &i) in opt_slice_mut(cidx, len).iter_mut().zip(&check.check_indices) { *dst = i as c_int; } drop(check); let mut r = SiftDerivedRecord::default(); for &i in opt_slice(cidx.cast_const(), ncheck) { if pinned { break; } let rec = sift_derived_get(&previous, i, &raw mut r); let p = sift_host_derived_open_part_rec(index, &*rec); pinned = sift_derived_part_touches_tail(p, cut, ptr::null_mut()); } if !rgens.is_null() { sift_host_free(rgens); sift_host_free(rhdrs); sift_host_free(cidx); } if let Some(input) = previous.input { input.close(); } pinned } };
 }
-fn rehome_tail_meta_slabs(index: &sift_abi::HostRel) -> bool {
-    unsafe {
-        let (meta_buf, nblocks, _) = sift_host_derived_tail_coarse(index);
-        let raw_hw = meta_buf.high_water;
-        let hw = sift_fsm_effective_high_water(&*index.as_ptr(), raw_hw, nblocks);
-        let top = sift_fsm_slab_rehome_start(&*index.as_ptr(), raw_hw);
-        if top == INVALID_BLOCK_NUMBER
-            || hw == 0
-            || hw > nblocks
-            || sift_maint_standby_blocks_tail()
-            || sift_xid_unassignable()
-        {
-            return false;
-        }
-        let cut = sift_fsm_rehome_cut(&*index.as_ptr(), top, hw);
-        if cut >= hw {
-            return false;
-        }
-        let pinned = derived_tail_pinned(index.as_ptr().cast::<sift_abi::HostRel>().as_ref(), &meta_buf, cut);
-        sift_host_derived_rehome_meta_slabs_pg(index, cut, hw, pinned)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    rehome_tail_meta_slabs(index: &sift_abi::HostRel) -> bool => { { let (meta_buf, nblocks, _) = sift_host_derived_tail_coarse(index); let raw_hw = meta_buf.high_water; let hw = sift_fsm_effective_high_water(&*index.as_ptr(), raw_hw, nblocks); let top = sift_fsm_slab_rehome_start(&*index.as_ptr(), raw_hw); if top == INVALID_BLOCK_NUMBER || hw == 0 || hw > nblocks || sift_maint_standby_blocks_tail() || sift_xid_unassignable() { return false; } let cut = sift_fsm_rehome_cut(&*index.as_ptr(), top, hw); if cut >= hw { return false; } let pinned = derived_tail_pinned(index.as_ptr().cast::<sift_abi::HostRel>().as_ref(), &meta_buf, cut); sift_host_derived_rehome_meta_slabs_pg(index, cut, hw, pinned) } };
 }
-pub(crate) fn derived_reclaim_after(
-    index: &sift_abi::HostRel,
-    claim: Option<&SiftMaintClaim>,
-    skip_gen_from: u64,
-) -> c_int {
-    unsafe {
-        if let Some(claim) = claim
-            && sift_host_derived_reclaim_pacer_defer(index.as_ptr().cast::<sift_abi::HostRel>().as_ref(), claim)
-        {
-            return SIFT_MSTEP_DEFERRED;
-        }
-        if !derived_reclaim_due(index) {
-            return SIFT_MSTEP_DONE;
-        }
-        let (mut standby_skipped, mut lock_skipped) = (false, false);
-        let _ = sift_host_derived_tail_shrink(index, false, &mut standby_skipped, &mut lock_skipped);
-        if standby_skipped {
-            sift_fsm_reclaim_maintenance(&*index.as_ptr());
-        }
-        let mut has_relocate = false;
-        if lock_skipped || standby_skipped || sift_host_derived_step_budget_spent() {
-            return SIFT_MSTEP_DONE;
-        }
-        let moved = sift_host_derived_move_ready_tail(index, skip_gen_from, &mut has_relocate);
-        if !has_relocate {
-            return SIFT_MSTEP_DONE;
-        }
-        let mut truncated = 0u64;
-        if moved {
-            truncated += sift_host_derived_tail_shrink(index, true, &mut standby_skipped, &mut lock_skipped);
-        }
-        if rehome_tail_meta_slabs(index) {
-            truncated += sift_host_derived_tail_shrink(index, true, &mut standby_skipped, &mut lock_skipped);
-        }
-        if !moved && truncated == 0 {
-            return SIFT_MSTEP_DONE;
-        }
-        if !sift_host_derived_step_budget_spent() && derived_reclaim_due(index) {
-            SIFT_MSTEP_MORE
-        } else {
-            SIFT_MSTEP_DONE
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) derived_reclaim_after(index: &sift_abi::HostRel, claim: Option<&SiftMaintClaim>, skip_gen_from: u64,) -> c_int => { { if let Some(claim) = claim && sift_host_derived_reclaim_pacer_defer(index.as_ptr().cast::<sift_abi::HostRel>().as_ref(), claim) { return SIFT_MSTEP_DEFERRED; } if !derived_reclaim_due(index) { return SIFT_MSTEP_DONE; } let (mut standby_skipped, mut lock_skipped) = (false, false); let _ = sift_host_derived_tail_shrink(index, false, &mut standby_skipped, &mut lock_skipped); if standby_skipped { sift_fsm_reclaim_maintenance(&*index.as_ptr()); } let mut has_relocate = false; if lock_skipped || standby_skipped || sift_host_derived_step_budget_spent() { return SIFT_MSTEP_DONE; } let moved = sift_host_derived_move_ready_tail(index, skip_gen_from, &mut has_relocate); if !has_relocate { return SIFT_MSTEP_DONE; } let mut truncated = 0u64; if moved { truncated += sift_host_derived_tail_shrink(index, true, &mut standby_skipped, &mut lock_skipped); } if rehome_tail_meta_slabs(index) { truncated += sift_host_derived_tail_shrink(index, true, &mut standby_skipped, &mut lock_skipped); } if !moved && truncated == 0 { return SIFT_MSTEP_DONE; } if !sift_host_derived_step_budget_spent() && derived_reclaim_due(index) { SIFT_MSTEP_MORE } else { SIFT_MSTEP_DONE } } };
 }
 pub unsafe extern "C" fn sift_derived_reclaim(index: *mut sift_abi::HostRel, claim: *const SiftMaintClaim) -> c_int {
     unsafe { derived_reclaim_after(&*index, claim.as_ref(), 0) }

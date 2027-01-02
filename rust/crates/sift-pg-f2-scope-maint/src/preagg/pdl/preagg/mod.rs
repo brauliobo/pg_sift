@@ -45,42 +45,11 @@ pub use sift_pg_f2_storage::host::SiftJournalVerdict;
 pub(super) fn fold64(h: u64, v: u64) -> u64 {
     fmix64(h ^ v.wrapping_mul(0x9e3779b97f4a7c15))
 }
-pub(crate) fn preagg_index_granularity_rs(index: &sift_abi::HostRel) -> c_int {
-    let opt = rel_options(index.as_ptr()).cast::<CPdlPreaggIndexOptions>();
-    if opt.is_null() { PDL_PREAGG_PART } else { unsafe { (*opt).granularity } }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) preagg_index_granularity_rs(index: &sift_abi::HostRel) -> c_int => { let opt = rel_options(index.as_ptr()).cast::<CPdlPreaggIndexOptions>(); if opt.is_null() { PDL_PREAGG_PART } else { { (*opt).granularity } } };
 }
-pub(crate) fn preagg_request_lookup_rs(journal: *mut c_void) -> Result<(), SiftError> {
-    f2c_phase_visit(168);
-    let my_heap = rel_indrelid(journal.cast());
-    let db = sift_pdl_my_database();
-    depend_scan_each(rel_oid(journal.cast()), |edge| {
-        if edge.deptype != PDL_DEPENDENCY_NORMAL || edge.subid != 0 || edge.rel_subid != 0 {
-            return Ok(());
-        }
-        let am_a = sift_pdl_pg_relid_relam(u64::from(edge.rel))?;
-        if derived_kind_rs(am_a as u32) != PDL_AM_PREAGG {
-            return Ok(());
-        }
-        let index = sift_pdl_pg_try_index_open_nowait(u64::from(edge.rel), PDL_ACCESS_SHARE_LOCK)?;
-        if index.is_null() {
-            return Ok(());
-        }
-        let r = (|| -> Result<(), SiftError> {
-            let index_r = unsafe { &*index.cast::<sift_abi::HostRel>() };
-            if rel_indrelid(index.cast()) != my_heap
-                && (rel_indflags(Some(index_r)) & 3) == 3
-                && !list_lookup_option_ptr(index_r).is_null()
-                && derived_refresh_mode_rs(index_r) == PDL_DERIVED_ASYNC
-            {
-                crate::host::sift_maint_rel_obs_note_trigger(db, edge.rel, PDL_DTRIG_LOOKUP_JOURNAL);
-
-                derived_request_delayed_rs(index_r)?;
-            }
-            Ok(())
-        })();
-        let _ = sift_pdl_pg_relation_close(index, PDL_ACCESS_SHARE_LOCK);
-        r
-    })
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) preagg_request_lookup_rs(journal: *mut c_void) -> Result<(), SiftError> => { f2c_phase_visit(168); let my_heap = rel_indrelid(journal.cast()); let db = sift_pdl_my_database(); depend_scan_each(rel_oid(journal.cast()), |edge| { if edge.deptype != PDL_DEPENDENCY_NORMAL || edge.subid != 0 || edge.rel_subid != 0 { return Ok(()); } let am_a = sift_pdl_pg_relid_relam(u64::from(edge.rel))?; if derived_kind_rs(am_a as u32) != PDL_AM_PREAGG { return Ok(()); } let index = sift_pdl_pg_try_index_open_nowait(u64::from(edge.rel), PDL_ACCESS_SHARE_LOCK)?; if index.is_null() { return Ok(()); } let r = (|| -> Result<(), SiftError> { let index_r = { &*index.cast::<sift_abi::HostRel>() }; if rel_indrelid(index.cast()) != my_heap && (rel_indflags(Some(index_r)) & 3) == 3 && !list_lookup_option_ptr(index_r).is_null() && derived_refresh_mode_rs(index_r) == PDL_DERIVED_ASYNC { crate::host::sift_maint_rel_obs_note_trigger(db, edge.rel, PDL_DTRIG_LOOKUP_JOURNAL); derived_request_delayed_rs(index_r)?; } Ok(()) })(); let _ = sift_pdl_pg_relation_close(index, PDL_ACCESS_SHARE_LOCK); r }) };
 }
 /* ---- Conditional predicate AST walker (formerly f2_preagg_pg.c) ---- */
 pub(super) struct CondParseCtx {
@@ -91,48 +60,8 @@ pub(super) struct CondParseCtx {
     first: *const c_int,
     phys_map: *const i16,
 }
-pub(super) fn resolve_cond_leaf(
-    node: Option<&sift_abi::PgNode>,
-    ctx: &CondParseCtx,
-    schema_leaf_out: &mut i32,
-) -> Result<i32, SiftError> {
-    unsafe {
-        let ncols = (*ctx.schema).ncols;
-        if ctx.is_raw {
-            let name = raw_col_name_node(node);
-            if name.is_null() {
-                return Ok(-1);
-            }
-            let an = sift_pdl_pg_get_attnum(name.cast(), u64::from(rel_oid(ctx.heap.cast())))?;
-            let att = an as i16;
-            let leaf = if att > 0 { i32::from(*ctx.att_leaf.add(att as usize)) } else { -1 };
-            if leaf < 0 || leaf >= ncols {
-                return Ok(-1);
-            }
-            *schema_leaf_out = leaf;
-            return Ok(leaf);
-        }
-        let n = strip_relabel_const(node);
-        if n.is_null() || sift_pdl_node_tag(n) != 1 {
-            return Ok(-1);
-        }
-        let mut vo = [0u64; 4];
-        sift_pdl_var(n, vo.as_mut_ptr().cast());
-        let att = vo[2] as i32;
-        if att <= 0 {
-            return Ok(-1);
-        }
-        let fleaf = *ctx.first.add(att as usize);
-        if fleaf < 0 || fleaf >= ncols {
-            return Ok(-1);
-        }
-        *schema_leaf_out = fleaf;
-        if !ctx.phys_map.is_null() {
-            let pm = i32::from(*ctx.phys_map.add(fleaf as usize));
-            return Ok(if pm >= 0 { pm } else { -1 });
-        }
-        Ok(fleaf)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) resolve_cond_leaf(node: Option<&sift_abi::PgNode>, ctx: &CondParseCtx, schema_leaf_out: &mut i32,) -> Result<i32, SiftError> => { { let ncols = (*ctx.schema).ncols; if ctx.is_raw { let name = raw_col_name_node(node); if name.is_null() { return Ok(-1); } let an = sift_pdl_pg_get_attnum(name.cast(), u64::from(rel_oid(ctx.heap.cast())))?; let att = an as i16; let leaf = if att > 0 { i32::from(*ctx.att_leaf.add(att as usize)) } else { -1 }; if leaf < 0 || leaf >= ncols { return Ok(-1); } *schema_leaf_out = leaf; return Ok(leaf); } let n = strip_relabel_const(node); if n.is_null() || sift_pdl_node_tag(n) != 1 { return Ok(-1); } let mut vo = [0u64; 4]; sift_pdl_var(n, vo.as_mut_ptr().cast()); let att = vo[2] as i32; if att <= 0 { return Ok(-1); } let fleaf = *ctx.first.add(att as usize); if fleaf < 0 || fleaf >= ncols { return Ok(-1); } *schema_leaf_out = fleaf; if !ctx.phys_map.is_null() { let pm = i32::from(*ctx.phys_map.add(fleaf as usize)); return Ok(if pm >= 0 { pm } else { -1 }); } Ok(fleaf) } };
 }
 pub(super) fn parse_cond_binop(
     node: Option<&sift_abi::PgNode>,
@@ -294,21 +223,8 @@ pub(super) fn parse_cond_node(
     }
     Ok(false)
 }
-pub(crate) fn preagg_cond_parse_raw_rs(
-    raw_expr: *const c_void,
-    heap: &sift_abi::HostRel,
-    att_leaf: *const i16,
-    schema: &CColSchema,
-    out: &mut SiftPreaggCondPredC,
-) -> Result<bool, SiftError> {
-    *out = <SiftPreaggCondPredC as sift_pg_base::zero::FromZeros>::new_zeroed();
-    let ctx =
-        CondParseCtx { is_raw: true, heap: heap.as_ptr(), att_leaf, schema, first: ptr::null(), phys_map: ptr::null() };
-    if !parse_cond_node(unsafe { raw_expr.cast::<sift_abi::PgNode>().as_ref() }, &ctx, out)? || out.nterms == 0 {
-        return Ok(false);
-    }
-    sift_preagg_cond_canonicalize(out);
-    Ok(true)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) preagg_cond_parse_raw_rs(raw_expr: *const c_void, heap: &sift_abi::HostRel, att_leaf: *const i16, schema: &CColSchema, out: &mut SiftPreaggCondPredC,) -> Result<bool, SiftError> => { *out = <SiftPreaggCondPredC as sift_pg_base::zero::FromZeros>::new_zeroed(); let ctx = CondParseCtx { is_raw: true, heap: heap.as_ptr(), att_leaf, schema, first: ptr::null(), phys_map: ptr::null() }; if !parse_cond_node({ raw_expr.cast::<sift_abi::PgNode>().as_ref() }, &ctx, out)? || out.nterms == 0 { return Ok(false); } sift_preagg_cond_canonicalize(out); Ok(true) };
 }
 /* ---- C-ABI Exports & Rust-internal Bridge Helpers ---- */
 #[unsafe(no_mangle)]
@@ -377,25 +293,8 @@ pub(crate) fn sift_host_preagg_verdict_cert_set(
     v.certified_completions = so[1];
     v.certified_cid = so[2] as u32;
 }
-pub(crate) fn sift_preagg_verdict(index: Option<&sift_abi::HostRel>) -> *mut SiftJournalVerdict {
-    pg_call_val(|| {
-        f2c_phase_visit(167);
-        let opt =
-            rel_options(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()).cast::<CPdlPreaggIndexOptions>();
-        if opt.is_null() || unsafe { (*opt).list_lookup == 0 } {
-            return Ok(ptr::null_mut());
-        }
-        let cache = palloc_pg(size_of::<SiftJournalVerdict>(), true)?.cast::<SiftJournalVerdict>();
-        let hc = sift_pdl_pg_hash_create(
-            8,
-            c"sift lookup verdicts".as_ptr().cast(),
-            sift_pdl_current_context().cast(),
-            size_of::<JournalKey>() as u64,
-            size_of::<JournalEntry>() as u64,
-        )?;
-        unsafe { (*cache).entries = hc.cast() };
-        Ok(cache)
-    })
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_preagg_verdict(index: Option<&sift_abi::HostRel>) -> *mut SiftJournalVerdict => { pg_call_val(|| { f2c_phase_visit(167); let opt = rel_options(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()).cast::<CPdlPreaggIndexOptions>(); if opt.is_null() || { (*opt).list_lookup == 0 } { return Ok(ptr::null_mut()); } let cache = palloc_pg(size_of::<SiftJournalVerdict>(), true)?.cast::<SiftJournalVerdict>(); let hc = sift_pdl_pg_hash_create( 8, c"sift lookup verdicts".as_ptr().cast(), sift_pdl_current_context().cast(), size_of::<JournalKey>() as u64, size_of::<JournalEntry>() as u64, )?; { (*cache).entries = hc.cast() }; Ok(cache) }) };
 }
 pub(crate) fn sift_preagg_verdict_certify(v: &mut SiftJournalVerdict, stamps: Option<&[SiftConnStamp; 2]>) {
     v.lookup_certified = stamps.is_some();
@@ -405,39 +304,8 @@ pub(crate) fn sift_preagg_verdict_certify(v: &mut SiftJournalVerdict, stamps: Op
         v.certified_lookup = *stamps;
     }
 }
-pub unsafe fn sift_derived_list_stamps_current(
-    verdict: *mut SiftJournalVerdict,
-    lookup: *const SiftDerivedListPart,
-    snap: *mut sift_abi::HostSnap,
-) -> bool {
-    unsafe {
-        pg_call_val(|| {
-            let mut so = [0u64; 4];
-            sift_pdl_snapshot(snap, so.as_mut_ptr().cast());
-            let mut key = <JournalKey as sift_pg_base::zero::FromZeros>::new_zeroed();
-            key.snapshot = snap;
-            key.completions = so[1];
-            key.cid = so[2] as u32;
-            sift_pg_base::guard::copy_opt(
-                (&raw const (*lookup).hdr).cast::<u8>(),
-                key.stamps.as_mut_ptr(),
-                STAMPS_PREFIX_LEN,
-            );
-            let hs = sift_pdl_pg_hash_search(true, (*verdict).entries.cast(), (&raw mut key).cast())?;
-            let entry = &mut *hs.0.cast::<JournalEntry>();
-            if hs.1 == 0 {
-                if sift_pdl_parallel_worker() == 0 {
-                    crate::host::sift_f2_journal_flush();
-                }
-                let cur = sift_derived_list_mvcc_ok(lookup, snap);
-                entry.current = cur;
-                if cur {
-                    sift_derived_list_unlock(lookup);
-                }
-            }
-            Ok(entry.current)
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_derived_list_stamps_current(verdict: *mut SiftJournalVerdict, lookup: *const SiftDerivedListPart, snap: *mut sift_abi::HostSnap,) -> bool => { { pg_call_val(|| { let mut so = [0u64; 4]; sift_pdl_snapshot(snap, so.as_mut_ptr().cast()); let mut key = <JournalKey as sift_pg_base::zero::FromZeros>::new_zeroed(); key.snapshot = snap; key.completions = so[1]; key.cid = so[2] as u32; sift_pg_base::guard::copy_opt( (&raw const (*lookup).hdr).cast::<u8>(), key.stamps.as_mut_ptr(), STAMPS_PREFIX_LEN, ); let hs = sift_pdl_pg_hash_search(true, (*verdict).entries.cast(), (&raw mut key).cast())?; let entry = &mut *hs.0.cast::<JournalEntry>(); if hs.1 == 0 { if sift_pdl_parallel_worker() == 0 { crate::host::sift_f2_journal_flush(); } let cur = sift_derived_list_mvcc_ok(lookup, snap); entry.current = cur; if cur { sift_derived_list_unlock(lookup); } } Ok(entry.current) }) } };
 }
 pub unsafe extern "C" fn sift_preagg_cond_parse_expr(
     quals: *const sift_abi::PgList,

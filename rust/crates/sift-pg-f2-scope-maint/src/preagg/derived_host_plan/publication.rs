@@ -89,51 +89,16 @@ pub(crate) fn sift_host_derived_l1_parts_current_pg(
         count == prev_gens
     }
 }
-pub(crate) fn sift_host_derived_plan_get(
-    base_rel: Option<&sift_abi::HostRel>,
-    hydrate: bool,
-    count_hydration: bool,
-    manifest_ver_out: &mut u64,
-    total_rows_out: &mut u64,
-) -> *const c_void {
-    unsafe {
-        let mut plan = sift_plan_cache_get::<CPlanSnapshot>(
-            base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-            sift_f2c_current_mem_ctx(),
-        );
-        #[cfg(feature = "testing")]
-        if count_hydration && !(*plan).has_tails() {
-            sift_test_derived_plan_hydrations += 1;
-        }
-        #[cfg(not(feature = "testing"))]
-        let _ = count_hydration;
-        if hydrate {
-            crate::host::sift_plan_ensure_hydrated(
-                base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                (&raw mut plan).cast(),
-                sift_f2c_current_mem_ctx(),
-            );
-        }
-        *manifest_ver_out = (*plan).manifest_version;
-        *total_rows_out = (*plan).total_rows;
-        plan.cast()
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_host_derived_plan_get(base_rel: Option<&sift_abi::HostRel>, hydrate: bool, count_hydration: bool, manifest_ver_out: &mut u64, total_rows_out: &mut u64,) -> *const c_void => { { let mut plan = sift_plan_cache_get::<CPlanSnapshot>( base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), sift_f2c_current_mem_ctx(), ); #[cfg(feature = "testing")] if count_hydration && !(*plan).has_tails() { sift_test_derived_plan_hydrations += 1; } #[cfg(not(feature = "testing"))] let _ = count_hydration; if hydrate { crate::host::sift_plan_ensure_hydrated( base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), (&raw mut plan).cast(), sift_f2c_current_mem_ctx(), ); } *manifest_ver_out = (*plan).manifest_version; *total_rows_out = (*plan).total_rows; plan.cast() } };
 }
-#[inline]
-pub(crate) fn sift_host_derived_plan_hydrate(base_rel: Option<&sift_abi::HostRel>, plan_ptr: &mut *const c_void) {
-    unsafe {
-        crate::host::sift_plan_ensure_hydrated(
-            base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-            ptr::from_mut(plan_ptr).cast(),
-            sift_f2c_current_mem_ctx(),
-        );
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_plan_hydrate(base_rel: Option<&sift_abi::HostRel>, plan_ptr: &mut *const c_void) => { { crate::host::sift_plan_ensure_hydrated( base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), ptr::from_mut(plan_ptr).cast(), sift_f2c_current_mem_ctx(), ); } };
 }
-#[inline]
-pub(crate) fn sift_host_derived_scope_snapshot_end(build: &SiftDerivedBuild<'_>) {
-    unsafe {
-        build.mem.finish();
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_scope_snapshot_end(build: &SiftDerivedBuild<'_>) => { { build.mem.finish(); } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_scope_post_publish(
@@ -147,15 +112,13 @@ pub(crate) fn sift_host_derived_scope_post_publish(
         }
     }
 }
-#[inline]
-pub(crate) fn sift_host_derived_scope_needs_repack(index: &sift_abi::HostRel, build: &SiftDerivedBuild<'_>) -> bool {
-    (*build).ledger.records.first().is_some_and(|root| unsafe {
-        crate::f2::scope::store::cow::api::sift_scope_cow_needs_repack(index, &root.part)
-    })
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_scope_needs_repack(index: &sift_abi::HostRel, build: &SiftDerivedBuild<'_>) -> bool => { (*build).ledger.records.first().is_some_and(|root| { crate::f2::scope::store::cow::api::sift_scope_cow_needs_repack(index, &root.part) }) };
 }
-#[inline]
-pub(crate) fn sift_host_derived_is_preagg_global(index: &sift_abi::HostRel) -> bool {
-    unsafe { sift_preagg_index_granularity(index.as_ptr()) == SIFT_PREAGG_GLOBAL }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_is_preagg_global(index: &sift_abi::HostRel) -> bool => { { sift_preagg_index_granularity(index.as_ptr()) == SIFT_PREAGG_GLOBAL } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_backpressure(index: &sift_abi::HostRel) -> bool {
@@ -169,9 +132,9 @@ pub(crate) fn sift_host_derived_backpressure(index: &sift_abi::HostRel) -> bool 
 pub(crate) fn sift_host_derived_pub_can_write(cost: u64) -> bool {
     sift_maint_step_can_write_est(sift_f2_step_budget(), cost, true)
 }
-#[inline]
-pub(crate) fn sift_host_derived_progress_phase(name: &core::ffi::CStr, total: u64) {
-    unsafe { sift_progress_build_phase(name.as_ptr(), total) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_progress_phase(name: &core::ffi::CStr, total: u64) => { { sift_progress_build_phase(name.as_ptr(), total) } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_stat_add_rescanned(rows: u64) {
@@ -181,39 +144,37 @@ pub(crate) fn sift_host_derived_stat_add_rescanned(rows: u64) {
 pub(crate) fn sift_host_derived_step_watch_rel(oid: u32) {
     sift_maint_step_watch_rel(oid)
 }
-#[inline]
-pub(crate) fn sift_host_derived_index_quarantined(index: &sift_abi::HostRel) -> bool {
-    unsafe { sift_index_quarantined(index.as_ptr()) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_index_quarantined(index: &sift_abi::HostRel) -> bool => { { sift_index_quarantined(index.as_ptr()) } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_skip_dep_quarantined() {
     crate::host::sift_maint_skip(SKIP_QUARANTINED_DEPENDENCY as _)
 }
-#[inline]
-pub(crate) fn sift_host_derived_progress_begin_rollup(index: &sift_abi::HostRel) -> bool {
-    unsafe { sift_progress_begin(index.as_ptr(), SIFT_JOB_ROLLUP) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_progress_begin_rollup(index: &sift_abi::HostRel) -> bool => { { sift_progress_begin(index.as_ptr(), SIFT_JOB_ROLLUP) } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_progress_end_more(began: bool, more: bool) {
     sift_progress_end_more(began, more)
 }
-#[inline]
-pub(crate) fn sift_host_derived_new_gen(index: &sift_abi::HostRel) -> u64 {
-    unsafe { sift_manifest_new_gen(index.as_ptr(), 1) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_new_gen(index: &sift_abi::HostRel) -> u64 => { { sift_manifest_new_gen(index.as_ptr(), 1) } };
 }
-#[inline]
-pub(crate) fn sift_host_derived_tail_shrink_standby(index: &sift_abi::HostRel) -> bool {
-    unsafe { pod_cast::<_, CTailShrinkRes>(crate::host::sift_fsm_tail_shrink(&*index.as_ptr(), false)).standby_skipped }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_tail_shrink_standby(index: &sift_abi::HostRel) -> bool => { { pod_cast::<_, CTailShrinkRes>(crate::host::sift_fsm_tail_shrink(&*index.as_ptr(), false)).standby_skipped } };
 }
-#[inline]
-pub(crate) fn sift_host_derived_request_tail_shrink(index: &sift_abi::HostRel) {
-    unsafe {
-        let _ = crate::host::sift_f2_maint_request(index.as_ptr(), SIFT_MK_TAIL_SHRINK, 0, ptr::null());
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_request_tail_shrink(index: &sift_abi::HostRel) => { { let _ = crate::host::sift_f2_maint_request(index.as_ptr(), SIFT_MK_TAIL_SHRINK, 0, ptr::null()); } };
 }
-#[inline]
-pub(crate) fn sift_host_derived_meta_note_ok(index: &sift_abi::HostRel, start_ts: i64) {
-    unsafe { sift_col_meta_note_ok(&*index.as_ptr(), SIFT_JOB_ROLLUP, start_ts, false) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_meta_note_ok(index: &sift_abi::HostRel, start_ts: i64) => { { sift_col_meta_note_ok(&*index.as_ptr(), SIFT_JOB_ROLLUP, start_ts, false) } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_maint_budget_bytes() -> u64 {

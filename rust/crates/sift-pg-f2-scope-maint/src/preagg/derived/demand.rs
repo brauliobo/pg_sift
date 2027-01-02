@@ -77,28 +77,8 @@ pub(crate) fn sift_derived_plan_base_put(index: u32, heap: u32, inval: u64, cid:
         r.put(key, base, |k| k.index == index && k.heap == heap);
     });
 }
-pub(crate) unsafe fn sift_derived_order_prefix(
-    nkey: c_int,
-    indkey: *const i16,
-    indoption: *const i16,
-    sort_flags: *const u8,
-    key_cols: *const u16,
-    leaf: *const i16,
-) -> c_int {
-    unsafe {
-        let n = nkey.max(0) as usize;
-        let (indkey, indoption, sort_flags, key_cols) =
-            (opt_slice(indkey, n), opt_slice(indoption, n), opt_slice(sort_flags, n), opt_slice(key_cols, n));
-        let top = indkey.iter().copied().max().unwrap_or(0).max(0) as usize;
-        let leaf = opt_slice(leaf, top + 1);
-        let same = |i: &usize| {
-            let att = indkey[*i];
-            att > 0
-                && leaf.get(att as usize).map(|&l| i32::from(l)) == Some(i32::from(key_cols[*i]))
-                && u16::from(sort_flags[*i]) & 3 == indoption[*i] as u16 & 3
-        };
-        (0..n).take_while(same).count() as i32
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_derived_order_prefix(nkey: c_int, indkey: *const i16, indoption: *const i16, sort_flags: *const u8, key_cols: *const u16, leaf: *const i16,) -> c_int => { { let n = nkey.max(0) as usize; let (indkey, indoption, sort_flags, key_cols) = (opt_slice(indkey, n), opt_slice(indoption, n), opt_slice(sort_flags, n), opt_slice(key_cols, n)); let top = indkey.iter().copied().max().unwrap_or(0).max(0) as usize; let leaf = opt_slice(leaf, top + 1); let same = |i: &usize| { let att = indkey[*i]; att > 0 && leaf.get(att as usize).map(|&l| i32::from(l)) == Some(i32::from(key_cols[*i])) && u16::from(sort_flags[*i]) & 3 == indoption[*i] as u16 & 3 }; (0..n).take_while(same).count() as i32 } };
 }
 pub unsafe extern "C" fn sift_derived_same_base(
     a: *const SiftDerivedLinkHeader,

@@ -58,11 +58,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::{SiftError, SqlState};
 use sift_pg_core::sys::runtime::quarantine::sift_rs_quar_consume_damage;
 use std::ffi::CString;
-#[inline]
-pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
-    unsafe {
-        pg_global::call(|eb| crate::guard::run_ffi(eb, || f()));
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) pg_call(f: impl FnOnce() -> Result<(), SiftError>) => { { pg_global::call(|eb| crate::guard::run_ffi(eb, || f())); } };
 }
 #[inline]
 pub(crate) fn pg_call_val<T: Default>(f: impl FnOnce() -> Result<T, SiftError>) -> T {
@@ -102,9 +100,9 @@ pub(crate) fn warn_failed(error: &SiftError, what: &str) -> Result<(), SiftError
     ereport_pg(PDL_ELEVEL_WARNING, SqlState::new(b"01000").0 as u64, what, Some(&detail), None)
 }
 pub(crate) use sift_pg_base::guard::cstr_or_empty as cstr_to_str;
-#[inline]
-pub(crate) fn rel_name(rel: *const sift_abi::HostRel) -> String {
-    unsafe { cstr_to_str(rel_name_ptr(rel)).to_owned() }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) rel_name(rel: *const sift_abi::HostRel) -> String => { { cstr_to_str(rel_name_ptr(rel)).to_owned() } };
 }
 #[inline]
 pub(crate) fn rel_indflags(rel: Option<&sift_abi::HostRel>) -> u64 {
@@ -172,9 +170,9 @@ pub(crate) fn extract_fid_args(node: &sift_abi::PgNode, tag: u64) -> Option<(u32
     };
     Some((o[fid_i] as u32, (o[arg_i] as *mut u8).cast()))
 }
-#[inline]
-pub(crate) fn opt_str_at(base: *const u8, off: c_int) -> *const c_char {
-    if base.is_null() || off <= 0 { ptr::null() } else { unsafe { base.byte_add(off as usize).cast::<c_char>() } }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) opt_str_at(base: *const u8, off: c_int) -> *const c_char => { if base.is_null() || off <= 0 { ptr::null() } else { { base.byte_add(off as usize).cast::<c_char>() } } };
 }
 #[inline]
 pub(crate) fn palloc_pg(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {

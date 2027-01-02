@@ -36,99 +36,14 @@ use sift_f2_derived::host_io::epochs::{read_epoch_chain_io, read_epoch_tree_io};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::spool::RecordSpool;
-pub(crate) fn derived_epochs_current(
-    index: Option<&sift_abi::HostRel>,
-    pr: &SiftDerivedLedger,
-    cr: &SiftDerivedLedger,
-) -> bool {
-    let Some(index) = index else {
-        return false;
-    };
-    unsafe {
-        if pr.validated.count != cr.validated.count || pr.has_dv != cr.has_dv {
-            return false;
-        }
-        if pr.validated.count == 0 {
-            return true;
-        }
-        if !pr.epochs.is_empty() {
-            return pr.epochs[..] == cr.epochs[..];
-        }
-        let check = (!cr.epochs.is_empty()).then_some(&cr.epochs[..]);
-        let mut same = true;
-        crate::pg_result(index.as_ptr(), || {
-            let pages = &mut DirPages::reading(index);
-            let pages_read;
-            (same, pages_read) = if pr.epoch_levels != 0 {
-                let levels = pr.epoch_levels;
-                let read = read_epoch_tree_io(pages, &CAbiHost, &pr.validated, levels, pr.epoch_pages, check, false)?;
-                (read.same, read.pages_read)
-            } else {
-                let read = read_epoch_chain_io(pages, &pr.validated, check, false)?;
-                (read.same, read.pages_read)
-            };
-            #[cfg(feature = "testing")]
-            {
-                sift_test_epoch_pages_read += pages_read;
-            }
-            #[cfg(not(feature = "testing"))]
-            let _: u64 = pages_read;
-            Ok(())
-        });
-        same
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) derived_epochs_current(index: Option<&sift_abi::HostRel>, pr: &SiftDerivedLedger, cr: &SiftDerivedLedger,) -> bool => { let Some(index) = index else { return false; }; { if pr.validated.count != cr.validated.count || pr.has_dv != cr.has_dv { return false; } if pr.validated.count == 0 { return true; } if !pr.epochs.is_empty() { return pr.epochs[..] == cr.epochs[..]; } let check = (!cr.epochs.is_empty()).then_some(&cr.epochs[..]); let mut same = true; crate::pg_result(index.as_ptr(), || { let pages = &mut DirPages::reading(index); let pages_read; (same, pages_read) = if pr.epoch_levels != 0 { let levels = pr.epoch_levels; let read = read_epoch_tree_io(pages, &CAbiHost, &pr.validated, levels, pr.epoch_pages, check, false)?; (read.same, read.pages_read) } else { let read = read_epoch_chain_io(pages, &pr.validated, check, false)?; (read.same, read.pages_read) }; #[cfg(feature = "testing")] { sift_test_epoch_pages_read += pages_read; } #[cfg(not(feature = "testing"))] let _: u64 = pages_read; Ok(()) }); same } };
 }
-pub(crate) unsafe fn sift_derived_ledger_first(
-    index: Option<&sift_abi::HostRel>,
-    meta: *const c_void,
-    header: *mut SiftDerivedLinkHeader,
-    first: *mut SiftDerivedRecord,
-) -> bool {
-    unsafe {
-        header.write(SiftDerivedLinkHeader::default());
-        let mut mi = CDerivedMetaInfo::default();
-        sift_host_derived_meta_info(index, &*meta.cast(), &mut mi);
-        if mi.derived_link_blk == INVALID_BLOCK_NUMBER {
-            return false;
-        }
-        if mi.has_dir {
-            let mut ledger = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
-            sift_derived_dir_read(
-                index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                meta.cast(),
-                &mut ledger,
-                true,
-                first,
-            );
-            header.write(ledger.header);
-            return mi.derived_links > 0;
-        }
-        sift_host_derived_chain_read_first(index, &*meta.cast(), &mut *header, first.as_mut())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_derived_ledger_first(index: Option<&sift_abi::HostRel>, meta: *const c_void, header: *mut SiftDerivedLinkHeader, first: *mut SiftDerivedRecord,) -> bool => { { header.write(SiftDerivedLinkHeader::default()); let mut mi = CDerivedMetaInfo::default(); sift_host_derived_meta_info(index, &*meta.cast(), &mut mi); if mi.derived_link_blk == INVALID_BLOCK_NUMBER { return false; } if mi.has_dir { let mut ledger = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed(); sift_derived_dir_read( index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), meta.cast(), &mut ledger, true, first, ); header.write(ledger.header); return mi.derived_links > 0; } sift_host_derived_chain_read_first(index, &*meta.cast(), &mut *header, first.as_mut()) } };
 }
-pub(crate) unsafe fn sift_derived_scope_root(
-    index: &sift_abi::HostRel,
-    meta: *const c_void,
-    header: *mut SiftDerivedLinkHeader,
-    root: *mut SiftDerivedRecord,
-) -> bool {
-    unsafe {
-        if !sift_derived_ledger_first(Some(index), meta, header, root) {
-            return false;
-        }
-        let rr = &*root;
-        if rr.link.src_gen != 1
-            || rr.link.derived_gen == 0
-            || rr.link.derived_gen != rr.part.part_gen
-            || (rr.part.flags & (SIFT_PART_FLAG_SCOPE as u16)) == 0
-        {
-            sift_host_derived_corrupt(
-                index.as_ptr(),
-                c"The derived scope ledger has an invalid summary root.".as_ptr(),
-            );
-        }
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_derived_scope_root(index: &sift_abi::HostRel, meta: *const c_void, header: *mut SiftDerivedLinkHeader, root: *mut SiftDerivedRecord,) -> bool => { { if !sift_derived_ledger_first(Some(index), meta, header, root) { return false; } let rr = &*root; if rr.link.src_gen != 1 || rr.link.derived_gen == 0 || rr.link.derived_gen != rr.part.part_gen || (rr.part.flags & (SIFT_PART_FLAG_SCOPE as u16)) == 0 { sift_host_derived_corrupt( index.as_ptr(), c"The derived scope ledger has an invalid summary root.".as_ptr(), ); } true } };
 }
 #[inline]
 const fn derived_ledger_should_spool(nrecords: u64, record_bytes: u64, budget_bytes: u64) -> bool {
@@ -141,60 +56,8 @@ const fn derived_ledger_should_spool(nrecords: u64, record_bytes: u64, budget_by
     }
 }
 
-fn read_ledger(
-    index: Option<&sift_abi::HostRel>,
-    meta: &crate::preagg::api::abi::CColMetaPageData,
-    ledger: &mut SiftDerivedLedger,
-    header_only: bool,
-    stream: bool,
-) {
-    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_LEDGER);
-    unsafe {
-        let mut mi = CDerivedMetaInfo::default();
-        sift_host_derived_meta_info(index, meta, &mut mi);
-        *ledger = sift_pg_base::zero::FromZeros::new_zeroed();
-        ledger.links_base_rows = (mi.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0;
-        ledger.scope_absorbed = (mi.compat_flags & SIFT_F24_SCOPE_ABSORBED) != 0;
-        if mi.derived_link_blk == INVALID_BLOCK_NUMBER {
-            return;
-        }
-        if header_only && !mi.has_dir {
-            let _ =
-                sift_derived_ledger_first(index, ptr::from_ref(meta).cast(), &raw mut ledger.header, ptr::null_mut());
-            return;
-        }
-        let spool_budget = sift_host_derived_maint_budget_div(2);
-        let use_spool = stream
-            && !header_only
-            && derived_ledger_should_spool(
-                u64::from(mi.derived_links),
-                size_of::<SiftDerivedRecord>() as u64,
-                spool_budget as u64,
-            );
-        if use_spool {
-            ledger.input = Some(crate::pg_result_val(index, || RecordSpool::begin(spool_budget)));
-        }
-        if !header_only && mi.is_preagg {
-            ledger.verdict = crate::preagg::pdl::preagg::sift_preagg_verdict(index).cast();
-        }
-        if mi.has_dir {
-            sift_derived_dir_read(
-                index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                ptr::from_ref(meta).cast(),
-                ledger,
-                header_only,
-                ptr::null_mut(),
-            );
-            if let Some(verdict) = ledger.verdict.cast::<sift_pg_f2_storage::host::SiftJournalVerdict>().as_mut() {
-                crate::preagg::pdl::preagg::sift_preagg_verdict_certify(
-                    verdict,
-                    ledger.lookup_certified.then_some(&ledger.certified_lookup),
-                );
-            }
-            return;
-        }
-        sift_host_derived_chain_read_full(index, meta, ledger);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    read_ledger(index: Option<&sift_abi::HostRel>, meta: &crate::preagg::api::abi::CColMetaPageData, ledger: &mut SiftDerivedLedger, header_only: bool, stream: bool,) => { crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_LEDGER); { let mut mi = CDerivedMetaInfo::default(); sift_host_derived_meta_info(index, meta, &mut mi); *ledger = sift_pg_base::zero::FromZeros::new_zeroed(); ledger.links_base_rows = (mi.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0; ledger.scope_absorbed = (mi.compat_flags & SIFT_F24_SCOPE_ABSORBED) != 0; if mi.derived_link_blk == INVALID_BLOCK_NUMBER { return; } if header_only && !mi.has_dir { let _ = sift_derived_ledger_first(index, ptr::from_ref(meta).cast(), &raw mut ledger.header, ptr::null_mut()); return; } let spool_budget = sift_host_derived_maint_budget_div(2); let use_spool = stream && !header_only && derived_ledger_should_spool( u64::from(mi.derived_links), size_of::<SiftDerivedRecord>() as u64, spool_budget as u64, ); if use_spool { ledger.input = Some(crate::pg_result_val(index, || RecordSpool::begin(spool_budget))); } if !header_only && mi.is_preagg { ledger.verdict = crate::preagg::pdl::preagg::sift_preagg_verdict(index).cast(); } if mi.has_dir { sift_derived_dir_read( index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), ptr::from_ref(meta).cast(), ledger, header_only, ptr::null_mut(), ); if let Some(verdict) = ledger.verdict.cast::<sift_pg_f2_storage::host::SiftJournalVerdict>().as_mut() { crate::preagg::pdl::preagg::sift_preagg_verdict_certify( verdict, ledger.lookup_certified.then_some(&ledger.certified_lookup), ); } return; } sift_host_derived_chain_read_full(index, meta, ledger); } };
 }
 pub unsafe extern "C" fn sift_derived_ledger_read(
     index: *mut sift_abi::HostRel,
@@ -454,19 +317,8 @@ pub unsafe fn sift_rs_derived_retire_records(
         }
     }
 }
-pub(crate) fn derived_ledger_write_cost(index: &sift_abi::HostRel, previous: &SiftDerivedLedger) -> u64 {
-    use crate::f2::consts::LINK_CAP;
-    unsafe {
-        let mut extents = previous.blocks.len() as u64;
-        for r in &previous.records[..] {
-            if r.link.derived_gen != 0 {
-                extents += sift_host_derived_part_extents_cost(index, &r.part);
-            }
-        }
-        let chain_pages = ((previous.n as u64).max(1) + 1 + LINK_CAP as u64 - 1) / LINK_CAP as u64;
-        let releases = (extents + (SIFT_FSM_QUEUE_CAP as u64) - 1) / (SIFT_FSM_QUEUE_CAP as u64);
-        sift_maint_page_write_cost(Some(index), 4 + chain_pages + 5 * releases)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) derived_ledger_write_cost(index: &sift_abi::HostRel, previous: &SiftDerivedLedger) -> u64 => { use crate::f2::consts::LINK_CAP; { let mut extents = previous.blocks.len() as u64; for r in &previous.records[..] { if r.link.derived_gen != 0 { extents += sift_host_derived_part_extents_cost(index, &r.part); } } let chain_pages = ((previous.n as u64).max(1) + 1 + LINK_CAP as u64 - 1) / LINK_CAP as u64; let releases = (extents + (SIFT_FSM_QUEUE_CAP as u64) - 1) / (SIFT_FSM_QUEUE_CAP as u64); sift_maint_page_write_cost(Some(index), 4 + chain_pages + 5 * releases) } };
 }
 pub(crate) fn sift_derived_ledger_write_below(
     index: &sift_abi::HostRel,

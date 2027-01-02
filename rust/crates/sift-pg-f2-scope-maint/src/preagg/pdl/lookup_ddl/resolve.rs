@@ -119,74 +119,13 @@ pub(super) fn find_journal(
     }
     Ok(found)
 }
-pub(super) fn resolve_col(rel: &sift_abi::HostRel, col: &CStr, integer: bool, ddl: bool) -> Result<i16, SiftError> {
-    let rel = rel.as_ptr();
-    let col = col.as_ptr();
-    unsafe {
-        let an = sift_pdl_pg_attname_att_num(rel.cast(), col.cast())?;
-        let att = an as i16;
-        if att <= 0 {
-            if ddl {
-                ereport_err(
-                    PDL_ERR_UNDEF_COL,
-                    &format!("list_lookup: column {}.{} does not exist", rel_name(rel.cast()), cstr_to_str(col)),
-                    None,
-                    None,
-                )?;
-            }
-            return Ok(0);
-        }
-        let raw_ty = sift_pdl_atttype(rel.cast(), (att - 1) as usize);
-        let bt = sift_pdl_pg_get_base_type(raw_ty)?;
-        let ty = bt as u32;
-        let bad_ty =
-            if integer { sift_pdl_integer_type(ty as usize) == 0 } else { ty != PDL_TEXTOID && ty != PDL_VARCHAROID };
-        if bad_ty {
-            if ddl {
-                let kind = if integer { "integer" } else { "text or varchar" };
-                ereport_err(
-                    PDL_ERR_DATATYPE_MISMATCH,
-                    &format!(
-                        "list_lookup: {}.{} must be an existing {kind} column",
-                        rel_name(rel.cast()),
-                        cstr_to_str(col)
-                    ),
-                    None,
-                    None,
-                )?;
-            }
-            return Ok(0);
-        }
-        if !integer {
-            let co = sift_pdl_pg_attcollation(i64::from(att), rel.cast())?;
-            let det = sift_pdl_pg_get_collation_isdeterministic(co)?;
-            if det == 0 {
-                if ddl {
-                    ereport_err(
-                        PDL_ERR_FEATURE_NOT_SUPPORTED,
-                        &format!(
-                            "list_lookup column {}.{} must have deterministic collation",
-                            rel_name(rel.cast()),
-                            cstr_to_str(col)
-                        ),
-                        None,
-                        Some("Use a deterministic collation on list_lookup columns."),
-                    )?;
-                }
-                return Ok(0);
-            }
-        }
-        Ok(att)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) resolve_col(rel: &sift_abi::HostRel, col: &CStr, integer: bool, ddl: bool) -> Result<i16, SiftError> => { let rel = rel.as_ptr(); let col = col.as_ptr(); { let an = sift_pdl_pg_attname_att_num(rel.cast(), col.cast())?; let att = an as i16; if att <= 0 { if ddl { ereport_err( PDL_ERR_UNDEF_COL, &format!("list_lookup: column {}.{} does not exist", rel_name(rel.cast()), cstr_to_str(col)), None, None, )?; } return Ok(0); } let raw_ty = sift_pdl_atttype(rel.cast(), (att - 1) as usize); let bt = sift_pdl_pg_get_base_type(raw_ty)?; let ty = bt as u32; let bad_ty = if integer { sift_pdl_integer_type(ty as usize) == 0 } else { ty != PDL_TEXTOID && ty != PDL_VARCHAROID }; if bad_ty { if ddl { let kind = if integer { "integer" } else { "text or varchar" }; ereport_err( PDL_ERR_DATATYPE_MISMATCH, &format!( "list_lookup: {}.{} must be an existing {kind} column", rel_name(rel.cast()), cstr_to_str(col) ), None, None, )?; } return Ok(0); } if !integer { let co = sift_pdl_pg_attcollation(i64::from(att), rel.cast())?; let det = sift_pdl_pg_get_collation_isdeterministic(co)?; if det == 0 { if ddl { ereport_err( PDL_ERR_FEATURE_NOT_SUPPORTED, &format!( "list_lookup column {}.{} must have deterministic collation", rel_name(rel.cast()), cstr_to_str(col) ), None, Some("Use a deterministic collation on list_lookup columns."), )?; } return Ok(0); } } Ok(att) } };
 }
-pub(super) fn match_leaf(
-    base: &sift_abi::HostRel,
-    s: &CColSchema,
-    name: &CStr,
-    parent: c_int,
-) -> Result<c_int, SiftError> {
-    let base = base.as_ptr();
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) match_leaf(base: &sift_abi::HostRel, s: &CColSchema, name: &CStr, parent: c_int,) -> Result<c_int, SiftError> => {
+let base = base.as_ptr();
+    {
         let ncols = (s.ncols).max(0) as usize;
         let mut metas = Vec::with_capacity(ncols.max(1));
         for i in 0..ncols {
@@ -202,6 +141,7 @@ pub(super) fn match_leaf(
         }
         Ok(crate::host::sift_rs_lookup_match_leaf(&metas, name, parent))
     }
+    };
 }
 pub(super) fn open_lookup_heap(
     fact: u32,

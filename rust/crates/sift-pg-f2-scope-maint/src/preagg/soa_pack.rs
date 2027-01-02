@@ -58,27 +58,8 @@ fn decode_c_aos_cells_into(
     }
     Ok(true)
 }
-pub unsafe fn sift_preagg_soa_should_use(ncubes: c_int, ng: u32, first: *const *mut u32) -> bool {
-    unsafe {
-        if ncubes <= 0 || ng == 0 || first.is_null() {
-            return false;
-        }
-        let nc = ncubes as usize;
-        let ng_u = ng as usize;
-        let ptrs = sift_pg_base::guard::opt_slice(first, nc);
-        for &fp in ptrs {
-            if fp.is_null() {
-                continue;
-            }
-            let offs = sift_pg_base::guard::opt_slice(fp, ng_u + 1);
-            for g in 0..ng_u {
-                if offs[g + 1].saturating_sub(offs[g]) as usize >= SIFT_PAG_SOA_MIN_CELLS {
-                    return true;
-                }
-            }
-        }
-        false
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_soa_should_use(ncubes: c_int, ng: u32, first: *const *mut u32) -> bool => { { if ncubes <= 0 || ng == 0 || first.is_null() { return false; } let nc = ncubes as usize; let ng_u = ng as usize; let ptrs = sift_pg_base::guard::opt_slice(first, nc); for &fp in ptrs { if fp.is_null() { continue; } let offs = sift_pg_base::guard::opt_slice(fp, ng_u + 1); for g in 0..ng_u { if offs[g + 1].saturating_sub(offs[g]) as usize >= SIFT_PAG_SOA_MIN_CELLS { return true; } } } false } };
 }
 fn soa_gran_pack_with_scratch(
     c_cd: &SiftPreaggCubeDesc,
@@ -133,33 +114,8 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_pack(
         });
     }
 }
-pub(crate) fn sift_preagg_soa_cube_pack(
-    cd: &SiftPreaggCubeDesc,
-    ng: u32,
-    first: &[u32],
-    cells: &SiftPartBuf,
-    wdir: &mut [u32],
-    packed: &mut SiftPartBuf,
-) {
-    let csize = cd.cell_size();
-    let ng_u = ng as usize;
-    unsafe {
-        sift_pg_base::pg::frame::global::result(|| {
-            let mut parsed = Vec::new();
-            let mut buf = Vec::new();
-            for g in 0..ng_u {
-                wdir[g] = packed.len as u32;
-                let start = first[g] as usize;
-                let n = first[g + 1].saturating_sub(first[g]) as usize;
-                if n > 0 && !cells.data.is_null() {
-                    let bytes = sift_pg_base::guard::opt_slice(cells.data.add(start * csize), n * csize);
-                    soa_gran_pack_with_scratch(cd, bytes, n, packed, &mut parsed, &mut buf)?;
-                }
-            }
-            wdir[ng_u] = packed.len as u32;
-            Ok(())
-        });
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_preagg_soa_cube_pack(cd: &SiftPreaggCubeDesc, ng: u32, first: &[u32], cells: &SiftPartBuf, wdir: &mut [u32], packed: &mut SiftPartBuf,) => { let csize = cd.cell_size(); let ng_u = ng as usize; { sift_pg_base::pg::frame::global::result(|| { let mut parsed = Vec::new(); let mut buf = Vec::new(); for g in 0..ng_u { wdir[g] = packed.len as u32; let start = first[g] as usize; let n = first[g + 1].saturating_sub(first[g]) as usize; if n > 0 && !cells.data.is_null() { let bytes = sift_pg_base::guard::opt_slice(cells.data.add(start * csize), n * csize); soa_gran_pack_with_scratch(cd, bytes, n, packed, &mut parsed, &mut buf)?; } } wdir[ng_u] = packed.len as u32; Ok(()) }); } };
 }
 pub(crate) fn sift_preagg_gran_nulls_add(g: &mut SiftPreaggGranNulls, mask: u16) {
     f2c_phase_visit(F2C_PV_NULLS_ADD);
@@ -198,54 +154,11 @@ fn cube_nulls_into(cd: &SiftPreaggCubeDesc, ng: usize, first: &[u32], cells: &[u
         }
     }
 }
-pub unsafe fn sift_preagg_cube_nulls(
-    cd: *const SiftPreaggCubeDesc,
-    cells: *const c_char,
-    n: u32,
-    out: *mut SiftPreaggGranNulls,
-) {
-    unsafe {
-        if cd.is_null() || cells.is_null() || out.is_null() || n == 0 {
-            return;
-        }
-        let (c_cd, out_s) = (&*cd, sift_pg_base::guard::opt_slice_mut(out, 1));
-        let first = [0u32, n];
-        let bytes = sift_pg_base::guard::opt_slice(cells.cast::<u8>(), (n as usize) * c_cd.cell_size());
-        cube_nulls_into(c_cd, 1, &first, bytes, out_s);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_cube_nulls(cd: *const SiftPreaggCubeDesc, cells: *const c_char, n: u32, out: *mut SiftPreaggGranNulls,) => { { if cd.is_null() || cells.is_null() || out.is_null() || n == 0 { return; } let (c_cd, out_s) = (&*cd, sift_pg_base::guard::opt_slice_mut(out, 1)); let first = [0u32, n]; let bytes = sift_pg_base::guard::opt_slice(cells.cast::<u8>(), (n as usize) * c_cd.cell_size()); cube_nulls_into(c_cd, 1, &first, bytes, out_s); } };
 }
-fn compact_cube_pack(
-    c_cd: &SiftPreaggCubeDesc,
-    ng: usize,
-    first: &[u32],
-    cells: &SiftPartBuf,
-    wdir: &mut [u32],
-    packed: &mut SiftPartBuf,
-) {
-    unsafe {
-        let csize = c_cd.cell_size();
-        let mut parsed = Vec::new();
-        let mut tmp = Vec::new();
-        for g in 0..ng {
-            wdir[g] = packed.len as u32;
-            let start = first[g] as usize;
-            let n = first[g + 1].saturating_sub(first[g]) as usize;
-            if n > 0 && !cells.data.is_null() {
-                let bytes = sift_pg_base::guard::opt_slice(cells.data.add(start * csize), n * csize);
-                if sift_pg_base::pg::frame::global::result_out(false, |ok| {
-                    *ok = decode_c_aos_cells_into(c_cd, bytes, n, &mut parsed)?;
-                    Ok(())
-                }) {
-                    tmp.clear();
-                    pack_granule(c_cd, &parsed, &mut tmp);
-                    if !tmp.is_empty() {
-                        let _ = part_buf_append(packed, &tmp);
-                    }
-                }
-            }
-        }
-        wdir[ng] = packed.len as u32;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    compact_cube_pack(c_cd: &SiftPreaggCubeDesc, ng: usize, first: &[u32], cells: &SiftPartBuf, wdir: &mut [u32], packed: &mut SiftPartBuf,) => { { let csize = c_cd.cell_size(); let mut parsed = Vec::new(); let mut tmp = Vec::new(); for g in 0..ng { wdir[g] = packed.len as u32; let start = first[g] as usize; let n = first[g + 1].saturating_sub(first[g]) as usize; if n > 0 && !cells.data.is_null() { let bytes = sift_pg_base::guard::opt_slice(cells.data.add(start * csize), n * csize); if sift_pg_base::pg::frame::global::result_out(false, |ok| { *ok = decode_c_aos_cells_into(c_cd, bytes, n, &mut parsed)?; Ok(()) }) { tmp.clear(); pack_granule(c_cd, &parsed, &mut tmp); if !tmp.is_empty() { let _ = part_buf_append(packed, &tmp); } } } } wdir[ng] = packed.len as u32; } };
 }
 #[derive(Debug)]
 pub struct SiftPreaggV2AssemblePackedArgs {

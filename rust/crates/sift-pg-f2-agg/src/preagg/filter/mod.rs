@@ -114,7 +114,7 @@ fn bind_one_fcol(
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
 ) -> Option<c_int> {
-    unsafe {
+    {
         if fc.src == SAGG_SRC_DIM {
             return Some(-2);
         }

@@ -83,24 +83,11 @@ pub(crate) fn walk_qual_needs_sec(node: Option<&sift_abi::PgNode>) -> bool {
     }
     sift_pdl_pg_expression_tree_walker(3, node.as_ptr().cast(), core::ptr::null_mut()).map(|a| a != 0).unwrap_or(true)
 }
-pub(crate) fn derived_qual_direct_rs(qual: Option<&sift_abi::PgList>) -> bool {
-    qual.is_none()
-        || !walk_qual_needs_sec(unsafe {
-            qual.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast::<sift_abi::PgNode>().as_ref()
-        })
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) derived_qual_direct_rs(qual: Option<&sift_abi::PgList>) -> bool => { qual.is_none() || !walk_qual_needs_sec({ qual.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast::<sift_abi::PgNode>().as_ref() }) };
 }
-pub(super) fn lookup_qual_fits(c: &CDerivedListCache, slot: &sift_abi::HostSlot) -> Result<bool, SiftError> {
-    let r = unsafe { &*(&raw const c.r).cast::<CPdlListLookupResolved>() };
-    for att in unsafe { sift_pg_base::pg::ast::bms_iter(r.where_value_atts.cast()) } {
-        let ga = sift_pdl_pg_slot_getattr(i64::from(att), slot.as_ptr().cast())?;
-        if ga.1 == 0 {
-            let sz = sift_pdl_pg_toast_raw_datum_size(ga.0)?;
-            if (sz as usize) > DERIVED_DICT_BYTES {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) lookup_qual_fits(c: &CDerivedListCache, slot: &sift_abi::HostSlot) -> Result<bool, SiftError> => { let r = { &*(&raw const c.r).cast::<CPdlListLookupResolved>() }; for att in { sift_pg_base::pg::ast::bms_iter(r.where_value_atts.cast()) } { let ga = sift_pdl_pg_slot_getattr(i64::from(att), slot.as_ptr().cast())?; if ga.1 == 0 { let sz = sift_pdl_pg_toast_raw_datum_size(ga.0)?; if (sz as usize) > DERIVED_DICT_BYTES { return Ok(false); } } } Ok(true) };
 }
 pub(super) fn lookup_qual_exec(ef: &ExecFields) -> Result<bool, SiftError> {
     if ef.qual.is_null() {
@@ -109,50 +96,11 @@ pub(super) fn lookup_qual_exec(ef: &ExecFields) -> Result<bool, SiftError> {
     let eq = sift_pdl_pg_get_per_tuple_expr_context(ef.estate.cast(), ef.slot.cast(), ef.qual.cast())?;
     Ok(eq != 0)
 }
-pub(super) fn slot_col_matches(slot: &sift_abi::HostSlot, att: i16, expected: &[u8]) -> Result<bool, SiftError> {
-    let ga = sift_pdl_pg_slot_getattr(i64::from(att), slot.as_ptr().cast())?;
-    if ga.1 != 0 {
-        return Ok(false);
-    }
-    let sz = sift_pdl_pg_toast_raw_datum_size(ga.0)?;
-    if (sz as usize).saturating_sub(4) != expected.len() {
-        return Ok(false);
-    }
-    let dt = sift_pdl_pg_datum_get_text_pp(ga.0)?;
-    let eq =
-        expected.is_empty() || unsafe { sift_pg_base::guard::opt_slice(dt.1.cast::<u8>(), expected.len()) == expected };
-    if dt.3 != 0 {
-        pfree_pg(dt.0)?;
-    }
-    Ok(eq)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) slot_col_matches(slot: &sift_abi::HostSlot, att: i16, expected: &[u8]) -> Result<bool, SiftError> => { let ga = sift_pdl_pg_slot_getattr(i64::from(att), slot.as_ptr().cast())?; if ga.1 != 0 { return Ok(false); } let sz = sift_pdl_pg_toast_raw_datum_size(ga.0)?; if (sz as usize).saturating_sub(4) != expected.len() { return Ok(false); } let dt = sift_pdl_pg_datum_get_text_pp(ga.0)?; let eq = expected.is_empty() || { sift_pg_base::guard::opt_slice(dt.1.cast::<u8>(), expected.len()) == expected }; if dt.3 != 0 { pfree_pg(dt.0)?; } Ok(eq) };
 }
-pub(super) fn lookup_add(
-    c: &mut CDerivedListCache,
-    slot: &sift_abi::HostSlot,
-    e: &mut CPdlLookupEntry,
-) -> Result<(), SiftError> {
-    if e.found {
-        e.invalid = true;
-        return Ok(());
-    }
-    e.found = true;
-    unsafe {
-        let r = &*(&raw const c.r).cast::<CPdlListLookupResolved>();
-        let n_out = (*(&raw const c.h).cast::<CPdlDerivedListHdr>()).n_out as usize;
-        let scratch_cx = c.scratch_cx;
-        for i in 0..n_out {
-            let ga = sift_pdl_pg_slot_getattr(i64::from(r.out[i]), slot.as_ptr().cast())?;
-            if ga.1 != 0 {
-                continue;
-            }
-            e.out[i] = derived_str_intern_datum_rs(ptr::from_mut(c).cast(), ga.0, scratch_cx.as_ref(), 0)?;
-            if e.out[i].is_null() {
-                e.invalid = true;
-                return Ok(());
-            }
-        }
-    }
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) lookup_add(c: &mut CDerivedListCache, slot: &sift_abi::HostSlot, e: &mut CPdlLookupEntry,) -> Result<(), SiftError> => { if e.found { e.invalid = true; return Ok(()); } e.found = true; { let r = &*(&raw const c.r).cast::<CPdlListLookupResolved>(); let n_out = (*(&raw const c.h).cast::<CPdlDerivedListHdr>()).n_out as usize; let scratch_cx = c.scratch_cx; for i in 0..n_out { let ga = sift_pdl_pg_slot_getattr(i64::from(r.out[i]), slot.as_ptr().cast())?; if ga.1 != 0 { continue; } e.out[i] = derived_str_intern_datum_rs(ptr::from_mut(c).cast(), ga.0, scratch_cx.as_ref(), 0)?; if e.out[i].is_null() { e.invalid = true; return Ok(()); } } } Ok(()) };
 }
 #[repr(C)]
 pub(crate) struct ScanLookupArg {
@@ -233,37 +181,11 @@ pub(crate) fn owner_scan_lookup_cb(arg: &mut ScanLookupArg) {
         Ok(())
     });
 }
-pub(super) fn run_in_owner_ctx(c: &mut CDerivedListCache, arg: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        let ptrs = cache_ptrs(ptr::from_mut(c).cast());
-        let ef = &*ptrs[9].cast::<ExecFields>();
-        if ef.qual_direct || ef.qual.is_null() {
-            sift_rs_pdl_owner_cb(arg);
-            return Ok(());
-        }
-        let owner = core::ptr::read_unaligned(ptrs[10].cast::<u32>());
-        sift_pdl_pg_eval_qual(c.snap.cast(), arg, u64::from(owner))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) run_in_owner_ctx(c: &mut CDerivedListCache, arg: *mut c_void) -> Result<(), SiftError> => { { let ptrs = cache_ptrs(ptr::from_mut(c).cast()); let ef = &*ptrs[9].cast::<ExecFields>(); if ef.qual_direct || ef.qual.is_null() { sift_rs_pdl_owner_cb(arg); return Ok(()); } let owner = core::ptr::read_unaligned(ptrs[10].cast::<u32>()); sift_pdl_pg_eval_qual(c.snap.cast(), arg, u64::from(owner)) } };
 }
-pub(crate) fn derived_scan_lookup_rs(c: &mut CDerivedListCache) -> Result<bool, SiftError> {
-    unsafe {
-        let c_ptr = ptr::from_mut(c);
-        let r = &*(&raw const c.r).cast::<CPdlListLookupResolved>();
-        let ptrs = cache_ptrs(c_ptr.cast());
-        let ef = &*ptrs[9].cast::<ExecFields>();
-        let bs = sift_pdl_pg_table_beginscan(r.heap[1].cast(), c.snap.cast())?;
-        let scan = bs;
-        let scratch_cx = c.scratch_cx;
-        let mut arg = ScanLookupArg { kind: 0, ok: false, c: c_ptr, scan };
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch_cx);
-        let res = run_in_owner_ctx(c, (&raw mut arg).cast());
-        let _ = sift_pdl_pg_exec_clear_tuple(ef.slot.cast());
-        let _ = sift_pdl_pg_table_endscan(scan);
-        drop(_mcxt);
-        let _ = mcxt_reset(scratch_cx);
-        res?;
-        Ok(arg.ok)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) derived_scan_lookup_rs(c: &mut CDerivedListCache) -> Result<bool, SiftError> => { { let c_ptr = ptr::from_mut(c); let r = &*(&raw const c.r).cast::<CPdlListLookupResolved>(); let ptrs = cache_ptrs(c_ptr.cast()); let ef = &*ptrs[9].cast::<ExecFields>(); let bs = sift_pdl_pg_table_beginscan(r.heap[1].cast(), c.snap.cast())?; let scan = bs; let scratch_cx = c.scratch_cx; let mut arg = ScanLookupArg { kind: 0, ok: false, c: c_ptr, scan }; let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch_cx); let res = run_in_owner_ctx(c, (&raw mut arg).cast()); let _ = sift_pdl_pg_exec_clear_tuple(ef.slot.cast()); let _ = sift_pdl_pg_table_endscan(scan); drop(_mcxt); let _ = mcxt_reset(scratch_cx); res?; Ok(arg.ok) } };
 }
 pub(super) fn index_col_matches(
     arg: Option<&sift_abi::PgNode>,

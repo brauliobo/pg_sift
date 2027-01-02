@@ -175,8 +175,7 @@ impl SourceRefresh<'_> {
             }
             let record = &record;
             // SAFETY: the caller upholds the same contract.
-            stale |=
-                !guard(|| unsafe { sift_host_derived_ops_reuse_check(ops, index, source, record, previous.verdict) })?;
+            stale |= !guard(|| sift_host_derived_ops_reuse_check(ops, index, source, record, previous.verdict))?;
             build.append(record, true)?;
             covered = end.min(limit);
         }
@@ -254,12 +253,14 @@ impl SourceRefresh<'_> {
     }
 }
 
-#[cfg_attr(not(feature = "testing"), expect(unused_variables))]
-fn note_reused_source(build: &mut SiftDerivedBuild<'_>, ngranules: u32, preagg: bool) {
-    build.reused_batches += 1;
+crate::scope::store::pg::pg_safe_fns! {
+    #[cfg_attr(not(feature = "testing"), expect(unused_variables))]
+    note_reused_source(build: &mut SiftDerivedBuild<'_>, ngranules: u32, preagg: bool) => {
+build.reused_batches += 1;
     #[cfg(feature = "testing")]
     if preagg {
         // SAFETY: a counter of this backend.
-        unsafe { sift_preagg_refresh_stats.summary_granules_reused += i64::from(ngranules) };
+        { sift_preagg_refresh_stats.summary_granules_reused += i64::from(ngranules) };
     }
+    };
 }

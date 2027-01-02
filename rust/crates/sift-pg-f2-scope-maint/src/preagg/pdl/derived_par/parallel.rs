@@ -29,33 +29,12 @@ impl BuildLeader {
         Self { raw: ptr::null_mut(), index, phase }
     }
 
-    /// Enters parallel mode and maps the shared areas; `false` when no worker can be registered.
-    ///
-    /// # Safety
-    /// `snapshot` is null or a live snapshot.
-    pub(super) fn setup(
-        &mut self,
-        concurrent: bool,
-        worker: &CStr,
-        nworkers: c_int,
-        snapshot: Option<&HostSnap>,
-        shared_bytes: usize,
-        area_bytes: usize,
-    ) -> Result<bool, SiftError> {
-        unsafe { sift_pg_base::pg::pg_try_call(|| crate::host::sift_f2_journal_flush()) }?;
-        self.raw = sift_pdl_pg_par_enter(u64::from(concurrent))?;
-        let ready = sift_pdl_pg_par_setup(
-            i64::from(nworkers),
-            self.raw,
-            worker.as_ptr(),
-            snapshot.map_or(ptr::null_mut(), |s| s.as_ptr()),
-            shared_bytes as u64,
-            area_bytes as u64,
-        )?;
-        if ready == 0 {
-            self.raw = ptr::null_mut();
-        }
-        Ok(ready != 0)
+    crate::scope::store::pg::pg_safe_methods! {
+        /// Enters parallel mode and maps the shared areas; `false` when no worker can be registered.
+        ///
+        /// # Safety
+        /// `snapshot` is null or a live snapshot.
+        pub(super) setup(&mut self, concurrent: bool, worker: &CStr, nworkers: c_int, snapshot: Option<&HostSnap>, shared_bytes: usize, area_bytes: usize,) -> Result<bool, SiftError> => { { sift_pg_base::pg::pg_try_call(|| crate::host::sift_f2_journal_flush()) }?; self.raw = sift_pdl_pg_par_enter(u64::from(concurrent))?; let ready = sift_pdl_pg_par_setup( i64::from(nworkers), self.raw, worker.as_ptr(), snapshot.map_or(ptr::null_mut(), |s| s.as_ptr()), shared_bytes as u64, area_bytes as u64, )?; if ready == 0 { self.raw = ptr::null_mut(); } Ok(ready != 0) };
     }
 
     /// Starts the workers; `false` when none started, which ends the run.
@@ -132,43 +111,15 @@ pub(super) struct BuildWorker {
 }
 
 impl BuildWorker {
-    /// # Safety
-    /// `toc` is the table of contents PostgreSQL passed to this worker's entry point.
-    pub(super) unsafe fn begin(toc: *mut c_void) -> Result<Self, SiftError> {
-        let raw = palloc_pg(sift_pdl_worker_size(), true)?.cast::<SiftParMember>();
-        sift_pdl_pg_par_worker_begin(raw, toc)?;
-        let mut fields = [0u64; 6];
-        sift_pdl_worker(raw.cast(), fields.as_mut_ptr());
-        let [shared, area, heap, index, snapshot, restored] = fields;
-        Ok(Self {
-            raw,
-            shared: shared as *mut u8,
-            area: area as *mut u8,
-            heap: heap as *mut HostRel,
-            index: index as *mut HostRel,
-            snapshot: snapshot as *mut HostSnap,
-            restored: restored != 0,
-        })
+    crate::scope::store::pg::pg_safe_methods! {
+        /// # Safety
+        /// `toc` is the table of contents PostgreSQL passed to this worker's entry point.
+        pub(super) begin(toc: *mut c_void) -> Result<Self, SiftError> => { let raw = palloc_pg(sift_pdl_worker_size(), true)?.cast::<SiftParMember>(); sift_pdl_pg_par_worker_begin(raw, toc)?; let mut fields = [0u64; 6]; sift_pdl_worker(raw.cast(), fields.as_mut_ptr()); let [shared, area, heap, index, snapshot, restored] = fields; Ok(Self { raw, shared: shared as *mut u8, area: area as *mut u8, heap: heap as *mut HostRel, index: index as *mut HostRel, snapshot: snapshot as *mut HostSnap, restored: restored != 0, }) };
     }
 
-    /// Opens the relation the index derives from; a refresh names its table in `refresh_heap`.
-    pub(super) fn open_base(&mut self, refresh_heap: u32, base_oid: u32) -> Result<CDerivedBase, SiftError> {
-        if refresh_heap != 0 {
-            self.heap = sift_pdl_pg_table_open(u64::from(refresh_heap), PDL_ACCESS_SHARE_LOCK, 0)?.cast();
-            sift_pdl_worker_heap(self.raw.cast(), self.heap);
-        }
-        let rel = if base_oid == rel_oid(self.heap) {
-            self.heap
-        } else {
-            sift_pdl_pg_index_open(u64::from(base_oid), PDL_ACCESS_SHARE_LOCK, 0)?.cast()
-        };
-        let store = sift_pdl_pg_f2_store_open(rel)?;
-        derived_base_of_rs(
-            unsafe { &*self.heap },
-            unsafe { &*self.index },
-            unsafe { sift_pg_base::pg::held(rel) },
-            store.cast(),
-        )
+    crate::scope::store::pg::pg_safe_methods! {
+        /// Opens the relation the index derives from; a refresh names its table in `refresh_heap`.
+        pub(super) open_base(&mut self, refresh_heap: u32, base_oid: u32) -> Result<CDerivedBase, SiftError> => { if refresh_heap != 0 { self.heap = sift_pdl_pg_table_open(u64::from(refresh_heap), PDL_ACCESS_SHARE_LOCK, 0)?.cast(); sift_pdl_worker_heap(self.raw.cast(), self.heap); } let rel = if base_oid == rel_oid(self.heap) { self.heap } else { sift_pdl_pg_index_open(u64::from(base_oid), PDL_ACCESS_SHARE_LOCK, 0)?.cast() }; let store = sift_pdl_pg_f2_store_open(rel)?; derived_base_of_rs( { &*self.heap }, { &*self.index }, { sift_pg_base::pg::held(rel) }, store.cast(), ) };
     }
 
     pub(super) fn with_snapshot<R>(&self, body: impl FnOnce() -> Result<R, SiftError>) -> Result<R, SiftError> {

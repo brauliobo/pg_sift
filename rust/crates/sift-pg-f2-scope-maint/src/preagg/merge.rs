@@ -19,14 +19,9 @@ pub struct SiftPreaggMergeDictsC {
     pub nderived: c_int,
 }
 impl SiftPreaggMergeDictsC {
-    /// Returns the number of strings in the merged dictionary of `leaf`, or `None` if the leaf has no dictionary.
-    pub(crate) fn dict_len(&self, leaf: u16) -> Option<u32> {
-        let (dicts, n, at) = if leaf >= SIFT_DERIVED_LEAF_BASE {
-            (self.derived, self.nderived, leaf - SIFT_DERIVED_LEAF_BASE)
-        } else {
-            (self.base, self.ncols, leaf)
-        };
-        unsafe { opt_slice(dicts, n.max(0) as usize).get(usize::from(at))?.as_ref().map(|d| d.n) }
+    crate::scope::store::pg::pg_safe_methods! {
+        /// Returns the number of strings in the merged dictionary of `leaf`, or `None` if the leaf has no dictionary.
+        pub(crate) dict_len(&self, leaf: u16) -> Option<u32> => { let (dicts, n, at) = if leaf >= SIFT_DERIVED_LEAF_BASE { (self.derived, self.nderived, leaf - SIFT_DERIVED_LEAF_BASE) } else { (self.base, self.ncols, leaf) }; { opt_slice(dicts, n.max(0) as usize).get(usize::from(at))?.as_ref().map(|d| d.n) } };
     }
 }
 /// Maps the dictionary codes of one input part to the merged dictionaries. A null map keeps the codes.
@@ -38,15 +33,8 @@ pub(crate) struct PartCodes {
     pub derived: [*const u32; 2],
 }
 impl PartCodes {
-    pub(crate) fn map(&self, leaf: u16, code: u32) -> u32 {
-        unsafe {
-            let map = if leaf >= SIFT_DERIVED_LEAF_BASE {
-                self.derived.get(usize::from(leaf - SIFT_DERIVED_LEAF_BASE)).copied().unwrap_or(ptr::null())
-            } else {
-                *self.base.add(usize::from(leaf))
-            };
-            if map.is_null() { code } else { *map.add(code as usize) }
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) map(&self, leaf: u16, code: u32) -> u32 => { { let map = if leaf >= SIFT_DERIVED_LEAF_BASE { self.derived.get(usize::from(leaf - SIFT_DERIVED_LEAF_BASE)).copied().unwrap_or(ptr::null()) } else { *self.base.add(usize::from(leaf)) }; if map.is_null() { code } else { *map.add(code as usize) } } };
     }
 }
 /// Reads the distinct sets and sketches that the cells of one granule refer to.
@@ -55,24 +43,16 @@ pub(crate) struct SidecarReader {
     gran: *const CPreaggGran,
 }
 impl SidecarReader {
-    /// # Safety
-    /// `rel` must be the open relation of `gran`, and both must outlive the reader.
-    pub(crate) unsafe fn new(rel: *mut sift_abi::HostRel, gran: *const CPreaggGran) -> Self {
-        Self { rel, gran }
+    crate::scope::store::pg::pg_safe_methods! {
+        /// # Safety
+        /// `rel` must be the open relation of `gran`, and both must outlive the reader.
+        pub(crate) new(rel: *mut sift_abi::HostRel, gran: *const CPreaggGran) -> Self => { Self { rel, gran } };
     }
-    pub(crate) fn sketch(&self, off: u32, len: u32) -> Result<Vec<u8>, SiftError> {
-        unsafe {
-            let data = PreaggSection::new(&*self.rel, &*(*self.gran).pp).values(u64::from(off), u64::from(len))?;
-            Ok(data.as_deref().unwrap_or_default().to_vec())
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) sketch(&self, off: u32, len: u32) -> Result<Vec<u8>, SiftError> => { { let data = PreaggSection::new(&*self.rel, &*(*self.gran).pp).values(u64::from(off), u64::from(len))?; Ok(data.as_deref().unwrap_or_default().to_vec()) } };
     }
-    pub(crate) fn distinct(&self, dref: PreaggDistRef) -> Result<Vec<u8>, SiftError> {
-        let cref = SiftPreaggDistRef { off: dref.off, len: dref.len, mode: dref.mode, count: dref.count };
-        unsafe {
-            let data = distinct_values(&*self.gran, &cref)?;
-            let bytes = data.to_vec();
-            Ok(bytes)
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        pub(crate) distinct(&self, dref: PreaggDistRef) -> Result<Vec<u8>, SiftError> => { let cref = SiftPreaggDistRef { off: dref.off, len: dref.len, mode: dref.mode, count: dref.count }; { let data = distinct_values(&*self.gran, &cref)?; let bytes = data.to_vec(); Ok(bytes) } };
     }
 }
 /// Appends the merged groups to `cells` and `dist` and empties `groups`.

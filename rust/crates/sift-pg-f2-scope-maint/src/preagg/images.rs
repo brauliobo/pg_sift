@@ -119,39 +119,31 @@ pub(crate) struct StringRows<'r> {
 }
 
 impl<'r> StringRows<'r> {
-    /// # Safety
-    /// The arrays of `column` and `selected` that are not null have an entry for each of `len` rows. A row that is
-    /// selected, not null and has no tag has its string, behind a varlena header if `has_header` is set.
-    pub(crate) fn new(column: &'r CColIn, len: usize, selected: Option<&'r [bool]>, has_header: bool) -> Self {
-        unsafe {
-            Self {
-                len,
-                starts: opt_slice(column.s, len),
-                lengths: opt_slice(column.slen, len),
-                selected,
-                nulls: (!column.isnull.is_null()).then(|| opt_slice(column.isnull, len)),
-                tags: (!column.tag.is_null()).then(|| opt_slice(column.tag, len)),
-                has_header,
-            }
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        /// # Safety
+        /// The arrays of `column` and `selected` that are not null have an entry for each of `len` rows. A row that is
+        /// selected, not null and has no tag has its string, behind a varlena header if `has_header` is set.
+        pub(crate) new(column: &'r CColIn, len: usize, selected: Option<&'r [bool]>, has_header: bool) -> Self => { { Self { len, starts: opt_slice(column.s, len), lengths: opt_slice(column.slen, len), selected, nulls: (!column.isnull.is_null()).then(|| opt_slice(column.isnull, len)), tags: (!column.tag.is_null()).then(|| opt_slice(column.tag, len)), has_header, } } };
     }
 
     pub(crate) const fn len(&self) -> usize {
         self.len
     }
 
-    /// Gives each row that has a string its code. Returns `false` at the first string without one.
-    pub(crate) fn encode(&self, codes: &mut [u32], mut code_of: impl FnMut(&[u8]) -> Option<u32>) -> bool {
-        codes[..self.len].iter_mut().enumerate().all(|(row, code)| {
-            let is_out = self.selected.is_some_and(|selected| !selected[row])
-                || self.tags.is_some_and(|tags| tags[row] != 0)
-                || self.nulls.is_some_and(|nulls| nulls[row]);
-            if is_out {
-                return true;
-            }
-            // SAFETY: the row has its string, as `new` was promised.
-            let string = unsafe { opt_slice(self.starts[row].cast::<u8>(), self.lengths[row] as usize) };
-            code_of(strip_pg_varlena(string, self.has_header)).inspect(|&found| *code = found).is_some()
-        })
-    }
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Gives each row that has a string its code. Returns `false` at the first string without one.
+            pub(crate) encode(&self, codes: &mut [u32], mut code_of: impl FnMut(&[u8]) -> Option<u32>) -> bool => {
+    codes[..self.len].iter_mut().enumerate().all(|(row, code)| {
+                let is_out = self.selected.is_some_and(|selected| !selected[row])
+                    || self.tags.is_some_and(|tags| tags[row] != 0)
+                    || self.nulls.is_some_and(|nulls| nulls[row]);
+                if is_out {
+                    return true;
+                }
+                // SAFETY: the row has its string, as `new` was promised.
+                let string = { opt_slice(self.starts[row].cast::<u8>(), self.lengths[row] as usize) };
+                code_of(strip_pg_varlena(string, self.has_header)).inspect(|&found| *code = found).is_some()
+            })
+            };
+        }
 }

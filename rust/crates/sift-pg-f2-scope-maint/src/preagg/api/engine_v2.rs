@@ -27,14 +27,16 @@ unsafe extern "C" {
     static mut sift_test_preagg_cancel_runs: c_int;
     static mut sift_preagg_engine_probes: i64;
 }
-/// Counts how often folds looked for the group of a row.
-#[cfg_attr(not(feature = "testing"), expect(unused_variables))]
-pub(crate) fn count_probes(probes: u64) {
-    #[cfg(feature = "testing")]
+crate::scope::store::pg::pg_safe_fns! {
+    /// Counts how often folds looked for the group of a row.
+    #[cfg_attr(not(feature = "testing"), expect(unused_variables))]
+    pub(crate) count_probes(probes: u64) => {
+#[cfg(feature = "testing")]
     // SAFETY: a counter of this backend.
-    unsafe {
+    {
         sift_preagg_engine_probes += probes as i64;
     }
+    };
 }
 /// Cancels the query after the number of runs that a test asks for.
 #[cfg(feature = "testing")]
@@ -85,21 +87,8 @@ pub unsafe extern "C" fn sift_preagg_part_open_embedded(
         })
     }
 }
-pub unsafe fn sift_preagg_part_open_section(
-    rel: Option<&sift_abi::HostRel>,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-) -> *mut CPreaggPart {
-    unsafe {
-        crate::pg_result_val(rel, || {
-            section::open_section(
-                rel.ok_or_else(|| sift_host::SiftError::invariant("missing preaggregate relation"))?,
-                &*part,
-                tag,
-            )
-            .map(|p| p.map_or(ptr::null_mut(), ptr::from_mut))
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_part_open_section(rel: Option<&sift_abi::HostRel>, part: *const sift_pg_col::host::types::CSiftPart, tag: u16,) -> *mut CPreaggPart => { { crate::pg_result_val(rel, || { section::open_section( rel.ok_or_else(|| sift_host::SiftError::invariant("missing preaggregate relation"))?, &*part, tag, ) .map(|p| p.map_or(ptr::null_mut(), ptr::from_mut)) }) } };
 }
 pub unsafe extern "C" fn sift_preagg_part_open(
     rel: *mut sift_abi::HostRel,
@@ -191,11 +180,11 @@ pub unsafe fn sift_preagg_v2_finish_ng<'a>(b: *mut CPreaggBuild, ng: u32) -> Opt
         })
     }
 }
-pub unsafe fn sift_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) {
-    unsafe { pg_global::result(|| sift_rs_preagg_v2_grow(&mut *b, new_ng)) };
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) => { { pg_global::result(|| sift_rs_preagg_v2_grow(&mut *b, new_ng)) }; };
 }
-pub(crate) fn sift_preagg_v2_skip_granule(b: &mut CPreaggBuild, g: u32) {
-    unsafe { pg_global::result(|| sift_rs_preagg_v2_skip_granule(&mut *b, g)) };
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_preagg_v2_skip_granule(b: &mut CPreaggBuild, g: u32) => { { pg_global::result(|| sift_rs_preagg_v2_skip_granule(&mut *b, g)) }; };
 }
 pub unsafe extern "C" fn sift_preagg_v2_add_selected(
     b: *mut CPreaggBuild,
@@ -234,14 +223,8 @@ pub unsafe extern "C" fn sift_preagg_v2_add_granule(
 ) -> bool {
     unsafe { sift_preagg_v2_add_selected(b, g, cols, nrows, dicts, ptr::null(), granule_bytes) }
 }
-pub(crate) fn sift_preagg_v2_remap_images(b: &mut CPreaggBuild, ng: u32, dicts: &[*const SiftDictEnc]) -> bool {
-    let mut fits = false;
-    unsafe {
-        pg_global::result(|| {
-            sift_rs_preagg_v2_remap_images(b, ng, opt_slice(dicts.as_ptr().cast(), dicts.len()), &mut fits)
-        });
-    }
-    fits
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_preagg_v2_remap_images(b: &mut CPreaggBuild, ng: u32, dicts: &[*const SiftDictEnc]) -> bool => { let mut fits = false; { pg_global::result(|| { sift_rs_preagg_v2_remap_images(b, ng, opt_slice(dicts.as_ptr().cast(), dicts.len()), &mut fits) }); } fits };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_begin(
@@ -285,31 +268,17 @@ pub struct SiftPreaggV2CubeGranuleArgs {
     pub ncells: *mut u32,
     pub cflags: *mut u8,
 }
-pub fn sift_preagg_v2_cube_granule(
-    SiftPreaggV2CubeGranuleArgs {
-        cd,
-        sketches,
-        cols,
-        ncols,
-        nrows,
-        dicts,
-        selected,
-        plan,
-        budget,
-        cells,
-        dist,
-        ncells,
-        cflags,
-    }: SiftPreaggV2CubeGranuleArgs,
-) -> bool {
-    // SAFETY: the caller upholds the same contract.
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_v2_cube_granule(SiftPreaggV2CubeGranuleArgs { cd, sketches, cols, ncols, nrows, dicts, selected, plan, budget, cells, dist, ncells, cflags, }: SiftPreaggV2CubeGranuleArgs,) -> bool => {
+// SAFETY: the caller upholds the same contract.
+    {
         crate::pg_result_val(None, || {
             sift_rs_preagg_v2_cube_granule(
                 cd, sketches, cols, ncols, nrows, dicts, selected, &*plan, budget, cells, dist, ncells, cflags,
             )
         })
     }
+    };
 }
 pub unsafe extern "C" fn sift_preagg_v2_join(
     rel: *mut sift_abi::HostRel,

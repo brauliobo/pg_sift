@@ -19,51 +19,44 @@ pub(crate) struct RowFilter<'a> {
 }
 
 impl RowFilter<'_> {
-    /// Opens the predicate in the current context.
-    ///
-    /// # Safety
-    /// The relations and the part are open, the part stores its columns as `remap` says, and the current context
-    /// outlives the filter.
-    pub(crate) unsafe fn open(
-        heap: *mut HostRel,
-        base: *const CDerivedBase,
-        spec: &CPreaggIndexSpec,
-        part: *const CPart,
-        remap: *const CSiftColRemap,
-    ) -> Result<Self, SiftError> {
-        // SAFETY: the caller upholds the same contract.
-        let cx = unsafe { McxtRef::from_raw(ptr::null_mut()) };
-        // SAFETY: as above.
-        let predicate = cx.alloc(guard(|| unsafe { sift_derived_predicate_begin(heap, spec.predicate) })?)?;
-        let (dv, cd_map, local_dicts) = (ptr::null(), ptr::null_mut(), ptr::null_mut());
-        let input = CPreaggPartInput { base, part, remap, predicate, dv, cd_map, local_dicts };
-        let wanted_slice = cx.alloc_zeroed_slice(spec.plan.ncols.max(1) as usize)?;
-        let wanted = wanted_slice.as_mut_ptr();
-        // SAFETY: `wanted` has an entry for each column.
-        let stored = guard(|| {
-            sift_preagg_want_predicate(&input, wanted_slice);
-            sift_preagg_physical_columns(&input, wanted_slice)
-        })?;
-        Ok(Self { input, columns: (wanted, stored), scratch: cx.child(c"sift predicate of deleted rows")? })
-    }
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Opens the predicate in the current context.
+            ///
+            /// # Safety
+            /// The relations and the part are open, the part stores its columns as `remap` says, and the current context
+            /// outlives the filter.
+            pub(crate) open(heap: *mut HostRel, base: *const CDerivedBase, spec: &CPreaggIndexSpec, part: *const CPart, remap: *const CSiftColRemap,) -> Result<Self, SiftError> => {
+    // SAFETY: the caller upholds the same contract.
+            let cx = { McxtRef::from_raw(ptr::null_mut()) };
+            // SAFETY: as above.
+            let predicate = cx.alloc(guard(|| { sift_derived_predicate_begin(heap, spec.predicate) })?)?;
+            let (dv, cd_map, local_dicts) = (ptr::null(), ptr::null_mut(), ptr::null_mut());
+            let input = CPreaggPartInput { base, part, remap, predicate, dv, cd_map, local_dicts };
+            let wanted_slice = cx.alloc_zeroed_slice(spec.plan.ncols.max(1) as usize)?;
+            let wanted = wanted_slice.as_mut_ptr();
+            // SAFETY: `wanted` has an entry for each column.
+            let stored = guard(|| {
+                sift_preagg_want_predicate(&input, wanted_slice);
+                sift_preagg_physical_columns(&input, wanted_slice)
+            })?;
+            Ok(Self { input, columns: (wanted, stored), scratch: cx.child(c"sift predicate of deleted rows")? })
+            };
+        }
 
-    /// Moves the rows of a granule that pass to the front, and returns their number.
-    /// Returns `None` if the predicate cannot be asked.
-    ///
-    /// # Safety
-    /// `desc` is the granule of the part, and the rows are in it.
-    pub(crate) fn retain(
-        &self,
-        granule: u32,
-        desc: &CSiftGranuleDesc,
-        rows: &mut [u16],
-    ) -> Result<Option<usize>, SiftError> {
-        let (input, columns, scratch) = (&self.input, self.columns, self.scratch.as_ptr());
-        // SAFETY: the caller upholds the same contract, and the part is open.
-        guard(|| unsafe {
-            retain_passing_rows(input, columns, granule, desc, rows, sift_pg_base::pg::context(scratch))
-        })?
-    }
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Moves the rows of a granule that pass to the front, and returns their number.
+            /// Returns `None` if the predicate cannot be asked.
+            ///
+            /// # Safety
+            /// `desc` is the granule of the part, and the rows are in it.
+            pub(crate) retain(&self, granule: u32, desc: &CSiftGranuleDesc, rows: &mut [u16],) -> Result<Option<usize>, SiftError> => {
+    let (input, columns, scratch) = (&self.input, self.columns, self.scratch.as_ptr());
+            // SAFETY: the caller upholds the same contract, and the part is open.
+            guard(|| {
+                retain_passing_rows(input, columns, granule, desc, rows, sift_pg_base::pg::context(scratch))
+            })?
+            };
+        }
 
     /// Whether no row passes that `deletes` have in a granule and `stored` lack in `stored_slot`.
     ///

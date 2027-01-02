@@ -13,109 +13,15 @@ use sift_pg_f2_storage::host::SiftPreaggSketchRef;
 const fn join_sec_within(base: u64, off: u64, len: u64, slen: u64) -> bool {
     base <= slen && off <= slen - base && len <= (slen - base) - off
 }
-pub unsafe fn sift_preagg_same_cube(a: *const SiftPreaggCubeDesc, b: *const SiftPreaggCubeDesc) -> bool {
-    let (ca, cb) = unsafe { (&*a, &*b) };
-    let mask = SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN;
-    ((ca.flags ^ cb.flags) & mask) == 0
-        && ((ca.flags & SIFT_PCUBE_ELEM_ENUM) == 0 || ca.enum_leaf == cb.enum_leaf)
-        && ca.ndims == cb.ndims
-        && ca.nmeasures == cb.nmeasures
-        && ca.ndistinct == cb.ndistinct
-        && ca.nsketches == cb.nsketches
-        && ca.max_groups_per_gran == cb.max_groups_per_gran
-        && ca.dim_leaf == cb.dim_leaf
-        && ca.dim_kind == cb.dim_kind
-        && ca.meas_kind == cb.meas_kind
-        && ca.meas_leaf == cb.meas_leaf
-        && ca.dist_leaf == cb.dist_leaf
-        && ca.bin_meas == cb.bin_meas
-        && ca.bin_cut[0].to_bits() == cb.bin_cut[0].to_bits()
-        && ca.bin_cut[1].to_bits() == cb.bin_cut[1].to_bits()
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_same_cube(a: *const SiftPreaggCubeDesc, b: *const SiftPreaggCubeDesc) -> bool => { let (ca, cb) = { (&*a, &*b) }; let mask = SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN; ((ca.flags ^ cb.flags) & mask) == 0 && ((ca.flags & SIFT_PCUBE_ELEM_ENUM) == 0 || ca.enum_leaf == cb.enum_leaf) && ca.ndims == cb.ndims && ca.nmeasures == cb.nmeasures && ca.ndistinct == cb.ndistinct && ca.nsketches == cb.nsketches && ca.max_groups_per_gran == cb.max_groups_per_gran && ca.dim_leaf == cb.dim_leaf && ca.dim_kind == cb.dim_kind && ca.meas_kind == cb.meas_kind && ca.meas_leaf == cb.meas_leaf && ca.dist_leaf == cb.dist_leaf && ca.bin_meas == cb.bin_meas && ca.bin_cut[0].to_bits() == cb.bin_cut[0].to_bits() && ca.bin_cut[1].to_bits() == cb.bin_cut[1].to_bits() };
 }
-pub unsafe fn sift_preagg_copy_sketches(
-    cd: *const SiftPreaggCubeDesc,
-    group: *mut SiftPreaggGroupHdr,
-    sec: *const c_char,
-    len: u64,
-    data: *mut SiftPartBuf,
-) -> bool {
-    unsafe {
-        let c = &*cd;
-        if c.nsketches == 0 {
-            return true;
-        }
-        let hdr: SiftPreaggSecHdr = super::read_pod(sec.cast::<u8>());
-        let sk_off = c.refs_offset();
-        let (sk_ptr, out) = (group.byte_add(sk_off).cast::<SiftPreaggSketchRef>(), &mut *data);
-        let sk_ptr_s = sift_pg_base::guard::opt_slice_mut(sk_ptr, usize::from(c.nsketches));
-        for s in 0..usize::from(c.nsketches) {
-            let r = &mut sk_ptr_s[s];
-            if r.len == 0 {
-                continue;
-            }
-            let (off, rlen) = (u64::from(r.off), u64::from(r.len));
-            if hdr.dist_off == 0 || !join_sec_within(hdr.dist_off, off, rlen, len) {
-                return false;
-            }
-            r.off = out.len as u32;
-            let bytes =
-                sift_pg_base::guard::opt_slice(sec.cast::<u8>().add((hdr.dist_off + off) as usize), r.len as usize);
-            let _ = part_buf_append(out, bytes);
-        }
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_copy_sketches(cd: *const SiftPreaggCubeDesc, group: *mut SiftPreaggGroupHdr, sec: *const c_char, len: u64, data: *mut SiftPartBuf,) -> bool => { { let c = &*cd; if c.nsketches == 0 { return true; } let hdr: SiftPreaggSecHdr = super::read_pod(sec.cast::<u8>()); let sk_off = c.refs_offset(); let (sk_ptr, out) = (group.byte_add(sk_off).cast::<SiftPreaggSketchRef>(), &mut *data); let sk_ptr_s = sift_pg_base::guard::opt_slice_mut(sk_ptr, usize::from(c.nsketches)); for s in 0..usize::from(c.nsketches) { let r = &mut sk_ptr_s[s]; if r.len == 0 { continue; } let (off, rlen) = (u64::from(r.off), u64::from(r.len)); if hdr.dist_off == 0 || !join_sec_within(hdr.dist_off, off, rlen, len) { return false; } r.off = out.len as u32; let bytes = sift_pg_base::guard::opt_slice(sec.cast::<u8>().add((hdr.dist_off + off) as usize), r.len as usize); let _ = part_buf_append(out, bytes); } true } };
 }
-pub unsafe fn sift_preagg_v2_bytes_fit(
-    ncubes: c_int,
-    cube: *const SiftPreaggCubeDesc,
-    ng: u32,
-    cell_bytes: *const u64,
-    dist_len: u64,
-    ncells: u64,
-) -> bool {
-    unsafe {
-        let nc = ncubes.max(0) as usize;
-        let off_max = sift_f2c_limit_preagg_off_max();
-        let dir_bytes = align8((u64::from(ng) + 1) * 4);
-        let mut dir_off =
-            (size_of::<SiftPreaggSecHdr>() as u64) + (nc as u64) * (size_of::<SiftPreaggCubeDesc>() as u64);
-        let cube_s = if nc == 0 { &[] } else { sift_pg_base::guard::opt_slice(cube, nc) };
-        let cb_s = if nc == 0 { &[] } else { sift_pg_base::guard::opt_slice(cell_bytes, nc) };
-        for j in 0..nc.saturating_sub(1) {
-            dir_off +=
-                dir_bytes + u64::from(cube_s[j].nsketches) * (size_of::<SiftPreaggSketchSpec>() as u64) + cb_s[j];
-        }
-        let last_cube = if nc > 0 {
-            dir_bytes + u64::from(cube_s[nc - 1].nsketches) * (size_of::<SiftPreaggSketchSpec>() as u64) + cb_s[nc - 1]
-        } else {
-            0
-        };
-        let total = dir_off + last_cube + dist_len;
-        ncells <= u64::from(u32::MAX)
-            && dist_len <= off_max
-            && dir_off <= off_max
-            && total <= u64::from(u32::MAX)
-            && total <= SIFT_PAG_AGG_CAP
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_v2_bytes_fit(ncubes: c_int, cube: *const SiftPreaggCubeDesc, ng: u32, cell_bytes: *const u64, dist_len: u64, ncells: u64,) -> bool => { { let nc = ncubes.max(0) as usize; let off_max = sift_f2c_limit_preagg_off_max(); let dir_bytes = align8((u64::from(ng) + 1) * 4); let mut dir_off = (size_of::<SiftPreaggSecHdr>() as u64) + (nc as u64) * (size_of::<SiftPreaggCubeDesc>() as u64); let cube_s = if nc == 0 { &[] } else { sift_pg_base::guard::opt_slice(cube, nc) }; let cb_s = if nc == 0 { &[] } else { sift_pg_base::guard::opt_slice(cell_bytes, nc) }; for j in 0..nc.saturating_sub(1) { dir_off += dir_bytes + u64::from(cube_s[j].nsketches) * (size_of::<SiftPreaggSketchSpec>() as u64) + cb_s[j]; } let last_cube = if nc > 0 { dir_bytes + u64::from(cube_s[nc - 1].nsketches) * (size_of::<SiftPreaggSketchSpec>() as u64) + cb_s[nc - 1] } else { 0 }; let total = dir_off + last_cube + dist_len; ncells <= u64::from(u32::MAX) && dist_len <= off_max && dir_off <= off_max && total <= u64::from(u32::MAX) && total <= SIFT_PAG_AGG_CAP } };
 }
-pub unsafe fn sift_preagg_v2_cells_fit(
-    ncubes: c_int,
-    cube: *const SiftPreaggCubeDesc,
-    ng: u32,
-    cells: *const SiftPartBuf,
-    dist: *const SiftPartBuf,
-    ncells: u64,
-) -> bool {
-    unsafe {
-        let nc = (ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
-        let mut bytes = [0u64; SIFT_PREAGG_MAX_CUBES];
-        if nc > 0 && !cells.is_null() {
-            let cs = sift_pg_base::guard::opt_slice(cells, nc);
-            for (dst, src) in bytes.iter_mut().zip(cs.iter()) {
-                *dst = src.len;
-            }
-        }
-        let dlen = (*dist).len;
-        sift_preagg_v2_bytes_fit(ncubes, cube, ng, bytes.as_ptr(), dlen, ncells)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_v2_cells_fit(ncubes: c_int, cube: *const SiftPreaggCubeDesc, ng: u32, cells: *const SiftPartBuf, dist: *const SiftPartBuf, ncells: u64,) -> bool => { { let nc = (ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES); let mut bytes = [0u64; SIFT_PREAGG_MAX_CUBES]; if nc > 0 && !cells.is_null() { let cs = sift_pg_base::guard::opt_slice(cells, nc); for (dst, src) in bytes.iter_mut().zip(cs.iter()) { *dst = src.len; } } let dlen = (*dist).len; sift_preagg_v2_bytes_fit(ncubes, cube, ng, bytes.as_ptr(), dlen, ncells) } };
 }

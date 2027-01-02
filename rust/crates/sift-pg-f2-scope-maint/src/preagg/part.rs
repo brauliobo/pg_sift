@@ -82,15 +82,8 @@ pub(crate) fn part_buf_reserve(b: &mut SiftPartBuf, extra: u64) {
         }
     }
 }
-pub(crate) fn part_buf_append(b: &mut SiftPartBuf, src: &[u8]) {
-    if src.is_empty() {
-        return;
-    }
-    unsafe {
-        part_buf_reserve(b, src.len() as u64);
-        sift_pg_base::guard::copy_opt(src.as_ptr(), b.data.add(b.len as usize), src.len());
-        b.len += src.len() as u64;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) part_buf_append(b: &mut SiftPartBuf, src: &[u8]) => { if src.is_empty() { return; } { part_buf_reserve(b, src.len() as u64); sift_pg_base::guard::copy_opt(src.as_ptr(), b.data.add(b.len as usize), src.len()); b.len += src.len() as u64; } };
 }
 #[inline]
 pub(crate) fn preagg_wire_layout_buf(slice: &[u8]) -> u32 {
@@ -99,22 +92,8 @@ pub(crate) fn preagg_wire_layout_buf(slice: &[u8]) -> u32 {
     }
     wire_layout_buf(slice)
 }
-pub(crate) fn preagg_cube_desc_unpack(
-    ver: u16,
-    bytes: &[u8],
-    dst: &mut SiftPreaggCubeDesc,
-) -> Result<(), sift_host::SiftError> {
-    if ver > 4 {
-        let len = size_of::<SiftPreaggCubeDesc>();
-        if bytes.len() >= len {
-            unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), ptr::from_mut(dst).cast::<u8>(), len) };
-        }
-        return Ok(());
-    }
-    if bytes.len() >= 88 {
-        *dst = PreaggCubeDesc::decode(WireLayout::LegacyV2, &bytes[..88])?;
-    }
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) preagg_cube_desc_unpack(ver: u16, bytes: &[u8], dst: &mut SiftPreaggCubeDesc,) -> Result<(), sift_host::SiftError> => { if ver > 4 { let len = size_of::<SiftPreaggCubeDesc>(); if bytes.len() >= len { { sift_pg_base::guard::copy_opt(bytes.as_ptr(), ptr::from_mut(dst).cast::<u8>(), len) }; } return Ok(()); } if bytes.len() >= 88 { *dst = PreaggCubeDesc::decode(WireLayout::LegacyV2, &bytes[..88])?; } Ok(()) };
 }
 pub(crate) fn preagg_part_cube_stats(pp: &CPreaggPart, k: c_int) -> (u64, f64) {
     let (p, ku) = (&*pp, k as usize);
@@ -139,77 +118,15 @@ pub(crate) fn preagg_part_cube_stats(pp: &CPreaggPart, k: c_int) -> (u64, f64) {
     };
     (bytes, est_cells)
 }
-pub(crate) fn preagg_inputs_att_bloom(inputs: Option<&sift_abi::PgBitmapset>, store: &CF2Store) -> u64 {
-    unsafe {
-        let (st, mut bloom) = (&*store, 0u64);
-        let is_table = !st.host.is_null() && (*st.host).host_kind == crate::f2::consts::SIFT_F2_HOST_TABLE;
-        for leaf in
-            sift_pg_base::pg::ast::bms_iter(inputs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast())
-        {
-            let attno = *st.leaf_attno.add(leaf as usize);
-            let att0 = if is_table { attno } else { (leaf + 1) as i16 };
-            bloom |= cd_att_bit(att0);
-            let first = *st.att_first.add(attno as usize);
-            let att1 = if is_table { *st.leaf_attno.add(first as usize) } else { (first + 1) as i16 };
-            bloom |= cd_att_bit(att1);
-        }
-        let _ = detect_wire_layout;
-        bloom
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) preagg_inputs_att_bloom(inputs: Option<&sift_abi::PgBitmapset>, store: &CF2Store) -> u64 => { { let (st, mut bloom) = (&*store, 0u64); let is_table = !st.host.is_null() && (*st.host).host_kind == crate::f2::consts::SIFT_F2_HOST_TABLE; for leaf in sift_pg_base::pg::ast::bms_iter(inputs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast()) { let attno = *st.leaf_attno.add(leaf as usize); let att0 = if is_table { attno } else { (leaf + 1) as i16 }; bloom |= cd_att_bit(att0); let first = *st.att_first.add(attno as usize); let att1 = if is_table { *st.leaf_attno.add(first as usize) } else { (first + 1) as i16 }; bloom |= cd_att_bit(att1); } let _ = detect_wire_layout; bloom } };
 }
-pub(crate) unsafe fn preagg_patch_points(
-    gm: *const c_void,
-    leaf: c_int,
-    rows: *const u16,
-    n: u16,
-    want: u8,
-    vals: *mut c_void,
-    nulls: *mut bool,
-    strs: *mut SiftStrCellC,
-) -> bool {
-    if gm.is_null() || n == 0 {
-        return true;
-    }
-    unsafe {
-        let rows_s = sift_pg_base::guard::opt_slice(rows, usize::from(n));
-        let nulls_s = sift_pg_base::guard::opt_slice_mut(nulls, usize::from(n));
-        for i in 0..usize::from(n) {
-            let Some(pr) = sift_col_delta_find_row(
-                gm.cast::<sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap>().as_ref(),
-                (leaf + 1) as i16,
-                rows_s[i],
-            ) else {
-                continue;
-            };
-            let isnull = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
-            if !isnull && col_kind(pr.flags) != u32::from(want) {
-                return false;
-            }
-            if !strs.is_null() {
-                let sptr = *(&raw const pr.val_bits).cast::<*const core::ffi::c_char>();
-                *strs.add(i) = if isnull {
-                    SiftStrCellC { p: ptr::null(), len: 0, isnull: true }
-                } else {
-                    SiftStrCellC { p: sptr, len: u32::from(pr.vlen), isnull: false }
-                };
-            } else {
-                nulls_s[i] = isnull;
-                if u32::from(want) == SIFT_CELL_INT {
-                    core::ptr::write_unaligned(vals.cast::<i64>().add(i), if isnull { 0 } else { pr.val_bits as i64 });
-                } else {
-                    core::ptr::write_unaligned(
-                        vals.cast::<f64>().add(i),
-                        if isnull { 0.0 } else { f64::from_bits(pr.val_bits) },
-                    );
-                }
-            }
-        }
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) preagg_patch_points(gm: *const c_void, leaf: c_int, rows: *const u16, n: u16, want: u8, vals: *mut c_void, nulls: *mut bool, strs: *mut SiftStrCellC,) -> bool => { if gm.is_null() || n == 0 { return true; } { let rows_s = sift_pg_base::guard::opt_slice(rows, usize::from(n)); let nulls_s = sift_pg_base::guard::opt_slice_mut(nulls, usize::from(n)); for i in 0..usize::from(n) { let Some(pr) = sift_col_delta_find_row( gm.cast::<sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap>().as_ref(), (leaf + 1) as i16, rows_s[i], ) else { continue; }; let isnull = (pr.flags & SIFT_CDCOL_IS_NULL) != 0; if !isnull && col_kind(pr.flags) != u32::from(want) { return false; } if !strs.is_null() { let sptr = *(&raw const pr.val_bits).cast::<*const core::ffi::c_char>(); *strs.add(i) = if isnull { SiftStrCellC { p: ptr::null(), len: 0, isnull: true } } else { SiftStrCellC { p: sptr, len: u32::from(pr.vlen), isnull: false } }; } else { nulls_s[i] = isnull; if u32::from(want) == SIFT_CELL_INT { core::ptr::write_unaligned(vals.cast::<i64>().add(i), if isnull { 0 } else { pr.val_bits as i64 }); } else { core::ptr::write_unaligned( vals.cast::<f64>().add(i), if isnull { 0.0 } else { f64::from_bits(pr.val_bits) }, ); } } } true } };
 }
-#[inline]
-pub(crate) unsafe fn col_delta_patch_next(it: *mut c_void) -> *const CColDeltaPatch {
-    unsafe { patch_next(&mut *it.cast()).map_or(core::ptr::null(), core::ptr::from_ref) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) col_delta_patch_next(it: *mut c_void) -> *const CColDeltaPatch => { { patch_next(&mut *it.cast()).map_or(core::ptr::null(), core::ptr::from_ref) } };
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) fn excl_union_u16(mut a_rest: &[u16], mut b_rest: &[u16], out: &mut [u16]) -> u16 {

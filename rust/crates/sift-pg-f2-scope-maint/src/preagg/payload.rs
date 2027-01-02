@@ -49,11 +49,13 @@ impl<'a> PayloadSection<'a> {
         (!input.data.is_null() || input.fill.is_some()).then_some(Self { input, bytes: PhantomData })
     }
 
-    /// The bytes, or `None` if they are made while the payload is written.
-    pub fn bytes(&self) -> Option<&'a [u8]> {
-        // SAFETY: `new` and `from_input` have the bytes in place for `'a`.
-        (!self.input.data.is_null()).then(|| unsafe { opt_slice(self.input.data, self.input.len as usize) })
-    }
+    crate::scope::store::pg::pg_safe_methods! {
+            /// The bytes, or `None` if they are made while the payload is written.
+            pub bytes(&self) -> Option<&'a [u8]> => {
+    // SAFETY: `new` and `from_input` have the bytes in place for `'a`.
+            (!self.input.data.is_null()).then(|| { opt_slice(self.input.data, self.input.len as usize) })
+            };
+        }
 
     pub const fn tag(&self) -> u16 {
         self.input.tag
@@ -67,14 +69,16 @@ impl<'a> PayloadSection<'a> {
         if self.input.fill.is_some() { self.input.fill_arg.cast() } else { ptr::null_mut() }
     }
 
-    /// Whether lookup dependencies come with the granules of each key.
-    fn has_reverse_deps(&self) -> bool {
-        match self.bytes() {
-            Some(bytes) => section_flags(bytes) & SIFT_LDEP_HDR_HAS_RDEP != 0,
-            // SAFETY: `from_input` requires a live writer.
-            None => unsafe { sift_deps_writer_has_rdep(self.writer().as_ref()) },
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Whether lookup dependencies come with the granules of each key.
+            has_reverse_deps(&self) -> bool => {
+    match self.bytes() {
+                Some(bytes) => section_flags(bytes) & SIFT_LDEP_HDR_HAS_RDEP != 0,
+                // SAFETY: `from_input` requires a live writer.
+                None => { sift_deps_writer_has_rdep(self.writer().as_ref()) },
+            }
+            };
         }
-    }
 
     /// Ends the writer of the section, if one makes it.
     pub fn close(self) -> Result<(), SiftError> {
@@ -128,29 +132,26 @@ impl<'a> Payload<'a> {
         Ok(())
     }
 
-    /// Adds the dictionaries of the `ncols` columns, if there are any.
-    ///
-    /// # Safety
-    /// `dicts` has `ncols` dictionaries or nulls, and the current context outlives the payload.
-    pub unsafe fn push_dicts(
-        &mut self,
-        dicts: *const *const SiftDictEnc,
-        ncols: c_int,
-        compress_alg: c_int,
-    ) -> Result<(), SiftError> {
-        // SAFETY: the caller upholds the same contract.
-        let encs: Vec<_> = unsafe { opt_slice(dicts, ncols as usize) }
-            .iter()
-            .map(|d| unsafe { d.cast::<sift_pg_f2_storage::storage::abi::base::CDictEnc>().as_ref() })
-            .collect();
-        let made = guard(|| sift_dicts_section(&encs, compress_alg, &Default::default()))?;
-        if made.len > 0 {
-            // SAFETY: the buffer has its length, and nobody else has it.
-            let bytes = unsafe { opt_slice(made.data.cast::<u8>(), made.len as usize) };
-            self.push(PayloadSection::new(SiftSectionTag::SecDicts, bytes));
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Adds the dictionaries of the `ncols` columns, if there are any.
+            ///
+            /// # Safety
+            /// `dicts` has `ncols` dictionaries or nulls, and the current context outlives the payload.
+            pub push_dicts(&mut self, dicts: *const *const SiftDictEnc, ncols: c_int, compress_alg: c_int,) -> Result<(), SiftError> => {
+    // SAFETY: the caller upholds the same contract.
+            let encs: Vec<_> = { opt_slice(dicts, ncols as usize) }
+                .iter()
+                .map(|d| { d.cast::<sift_pg_f2_storage::storage::abi::base::CDictEnc>().as_ref() })
+                .collect();
+            let made = guard(|| sift_dicts_section(&encs, compress_alg, &Default::default()))?;
+            if made.len > 0 {
+                // SAFETY: the buffer has its length, and nobody else has it.
+                let bytes = { opt_slice(made.data.cast::<u8>(), made.len as usize) };
+                self.push(PayloadSection::new(SiftSectionTag::SecDicts, bytes));
+            }
+            Ok(())
+            };
         }
-        Ok(())
-    }
 
     pub fn iter(&self) -> impl Iterator<Item = PayloadSection<'a>> {
         self.sections[..self.len].iter().map(|&input| PayloadSection { input, bytes: PhantomData })
@@ -191,7 +192,7 @@ impl<'a> Payload<'a> {
         }
         if let Some(deps) = self.iter().find(|section| section.is(SiftSectionTag::SecLookupDeps)) {
             // SAFETY: as above.
-            guard(|| unsafe { sift_lookup_deps_note_written(index.as_ptr(), deps.has_reverse_deps()) })?;
+            guard(|| sift_lookup_deps_note_written(index.as_ptr(), deps.has_reverse_deps()))?;
         }
         Ok(())
     }
@@ -275,13 +276,15 @@ pub(crate) fn next_generation(index: &HostRel) -> Result<u64, SiftError> {
     new_gen_inner(index, 1)
 }
 
-/// Opens a payload in the current context.
-///
-/// # Safety
-/// `part` is a payload of `index`, and nobody uses it once the current context is gone.
-pub(crate) fn open_payload(index: &HostRel, part: &SiftPartDesc) -> Result<*const CSiftPart, SiftError> {
-    // SAFETY: the caller upholds the same contract.
-    Ok(guard(|| unsafe { sift_part_open_desc(index.as_ptr(), part, SIFT_DERIVED_PART_ID).cast_const() })?)
+crate::scope::store::pg::pg_safe_fns! {
+    /// Opens a payload in the current context.
+    ///
+    /// # Safety
+    /// `part` is a payload of `index`, and nobody uses it once the current context is gone.
+    pub(crate) open_payload(index: &HostRel, part: &SiftPartDesc) -> Result<*const CSiftPart, SiftError> => {
+// SAFETY: the caller upholds the same contract.
+    Ok(guard(|| { sift_part_open_desc(index.as_ptr(), part, SIFT_DERIVED_PART_ID).cast_const() })?)
+    };
 }
 
 #[cfg(feature = "testing")]

@@ -126,48 +126,10 @@ fn encode_aos_cells(cd: &SiftPreaggCubeDesc, cells: &[PreaggCell], raw: &mut [u8
     }
     fits
 }
-/// Subtracts excluded rows from the encoded `cells`, whose new distinct lists go to `patch_dist`.
-/// Returns false if the cells do not keep enough state to subtract the rows.
-pub(crate) fn subtract_cells(
-    cd: &SiftPreaggCubeDesc,
-    raw_cells: &mut [u8],
-    dist_base: u32,
-    patch_dist: &mut SiftPartBuf,
-    rv: &SiftDeltaRowValsC,
-    rows: &[u16],
-    nerows: u32,
-    elem_offsets: Option<&[u32]>,
-    edim: &[bool; SIFT_PREAGG_MAX_DIMS],
-    emeas: &[bool; SIFT_PREAGG_MAX_MEAS],
-    edist: [bool; SIFT_PREAGG_MAX_DIST],
-    eenum: bool,
-    reads: &SiftPreaggReadsC,
-    sidecars: &SidecarReader,
-) -> Result<bool, SiftError> {
-    let mut cells = decode_aos_cells(cd, raw_cells)?;
-    let rv = build_row_vals(rv, rows.len(), nerows as usize, edim, emeas, edist, eenum);
-    let mut failed = None;
-    let new_dist = subtract_granule_cells(
-        cd,
-        &mut cells,
-        &rv,
-        rows,
-        elem_offsets,
-        edim,
-        emeas,
-        edist,
-        eenum,
-        &reads.into(),
-        dist_base,
-        |dref| sidecars.distinct(dref).map_err(|err| failed = Some(err)).ok(),
-    );
-    if let Some(err) = failed {
-        return Err(err);
-    }
-    let Some(new_dist) = new_dist? else {
-        return Ok(false);
-    };
-    Ok(unsafe { pg_try_call(|| part_buf_append(patch_dist, &new_dist)) }? && encode_aos_cells(cd, &cells, raw_cells))
+crate::scope::store::pg::pg_safe_fns! {
+    /// Subtracts excluded rows from the encoded `cells`, whose new distinct lists go to `patch_dist`.
+    /// Returns false if the cells do not keep enough state to subtract the rows.
+    pub(crate) subtract_cells(cd: &SiftPreaggCubeDesc, raw_cells: &mut [u8], dist_base: u32, patch_dist: &mut SiftPartBuf, rv: &SiftDeltaRowValsC, rows: &[u16], nerows: u32, elem_offsets: Option<&[u32]>, edim: &[bool; SIFT_PREAGG_MAX_DIMS], emeas: &[bool; SIFT_PREAGG_MAX_MEAS], edist: [bool; SIFT_PREAGG_MAX_DIST], eenum: bool, reads: &SiftPreaggReadsC, sidecars: &SidecarReader,) -> Result<bool, SiftError> => { let mut cells = decode_aos_cells(cd, raw_cells)?; let rv = build_row_vals(rv, rows.len(), nerows as usize, edim, emeas, edist, eenum); let mut failed = None; let new_dist = subtract_granule_cells( cd, &mut cells, &rv, rows, elem_offsets, edim, emeas, edist, eenum, &reads.into(), dist_base, |dref| sidecars.distinct(dref).map_err(|err| failed = Some(err)).ok(), ); if let Some(err) = failed { return Err(err); } let Some(new_dist) = new_dist? else { return Ok(false); }; Ok({ pg_try_call(|| part_buf_append(patch_dist, &new_dist)) }? && encode_aos_cells(cd, &cells, raw_cells)) };
 }
 /// Replaces the values of measure `m` in the encoded `cells`; false if a cell cannot take them.
 pub(crate) fn repatch_cells(

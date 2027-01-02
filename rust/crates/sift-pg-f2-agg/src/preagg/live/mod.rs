@@ -238,7 +238,7 @@ pub(crate) fn live_dv_masks(
     prior: &mut [u64; SIFT_DV_MASK_WORDS],
     dead: &mut [u64; SIFT_DV_MASK_WORDS],
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         if let Some(baseline) = baseline {
             sift_r3_dv_mask64(baseline.raw(), None, prior);
         }

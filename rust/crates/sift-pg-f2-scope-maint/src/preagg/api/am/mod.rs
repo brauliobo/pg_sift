@@ -72,9 +72,9 @@ unsafe extern "C" {
 }
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 use crate::host::sift_mem_allocset_create;
-#[inline]
-pub(crate) fn sift_col_meta_read(rel: &HostRel) -> crate::preagg::api::abi::CColMetaPageData {
-    unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_col_meta_read(rel.as_ptr())) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_col_meta_read(rel: &HostRel) -> crate::preagg::api::abi::CColMetaPageData => { { crate::f2::preagg::common::pod_cast(crate::host::sift_col_meta_read(rel.as_ptr())) } };
 }
 /* ---- 1. AM freshness & DV helpers (formerly col/f2/preagg/am.c) ---- */
 const fn record_source(record: &SiftDerivedRecord) -> RecordSource {
@@ -131,44 +131,8 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
         dv.cast()
     }
 }
-fn read_list_hdr(
-    index: &HostRel,
-    desc: &SiftPartDesc,
-    hdr: &mut CDerivedListHdr,
-    part_out: Option<&mut *mut sift_pg_col::host::types::CSiftPart>,
-) -> *mut c_char {
-    unsafe {
-        let index_p = index.as_ptr();
-        let part = sift_part_open_desc(index_p, desc, sift_derived_part_id(index_p));
-        let sec = sift_part_section(part, sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16);
-        if sec.is_null() {
-            sift_host_derived_corrupt(index_p, c"A lookup preaggregate part has no list header.".as_ptr());
-        }
-        sift_part_read_section_prefix(
-            index,
-            &*part,
-            &*sec,
-            sift_pg_base::guard::opt_slice_mut(ptr::from_mut(hdr).cast(), size_of::<CDerivedListHdr>()),
-        );
-        let mut where_str: *mut c_char = ptr::null_mut();
-        if hdr.where_str_len > 0 {
-            let wlen = hdr.where_str_len as usize;
-            where_str = callback_result(alloc_typed::<c_char>(wlen + 1, false));
-            sift_part_read_section_bytes(
-                index_p,
-                part,
-                sec,
-                u64::from(hdr.where_str_off),
-                u64::from(hdr.where_str_len),
-                where_str.cast(),
-            );
-            *where_str.add(wlen) = 0;
-        }
-        if let Some(out) = part_out {
-            *out = part;
-        }
-        where_str
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    read_list_hdr(index: &HostRel, desc: &SiftPartDesc, hdr: &mut CDerivedListHdr, part_out: Option<&mut *mut sift_pg_col::host::types::CSiftPart>,) -> *mut c_char => { { let index_p = index.as_ptr(); let part = sift_part_open_desc(index_p, desc, sift_derived_part_id(index_p)); let sec = sift_part_section(part, sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16); if sec.is_null() { sift_host_derived_corrupt(index_p, c"A lookup preaggregate part has no list header.".as_ptr()); } sift_part_read_section_prefix( index, &*part, &*sec, sift_pg_base::guard::opt_slice_mut(ptr::from_mut(hdr).cast(), size_of::<CDerivedListHdr>()), ); let mut where_str: *mut c_char = ptr::null_mut(); if hdr.where_str_len > 0 { let wlen = hdr.where_str_len as usize; where_str = callback_result(alloc_typed::<c_char>(wlen + 1, false)); sift_part_read_section_bytes( index_p, part, sec, u64::from(hdr.where_str_off), u64::from(hdr.where_str_len), where_str.cast(), ); *where_str.add(wlen) = 0; } if let Some(out) = part_out { *out = part; } where_str } };
 }
 pub(crate) fn sift_preagg_certified_lookup_current(
     index: Option<&HostRel>,
@@ -387,23 +351,8 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_build_sec(hdr_ver: u16, secs: *
         *nsec = n + 1;
     }
 }
-pub(super) fn read_optional_sec(
-    rel: &HostRel,
-    part: Option<&sift_abi::handles::SiftPart>,
-    tag: u16,
-    len_out: &mut u64,
-) -> *mut c_void {
-    let Some(part) = part else {
-        *len_out = 0;
-        return ptr::null_mut();
-    };
-    unsafe {
-        if sift_part_section(ptr::from_ref(part).cast(), tag).is_null() {
-            *len_out = 0;
-            return ptr::null_mut();
-        }
-        sift_part_read_section(rel.as_ptr(), ptr::from_ref(part).cast(), tag, len_out)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) read_optional_sec(rel: &HostRel, part: Option<&sift_abi::handles::SiftPart>, tag: u16, len_out: &mut u64,) -> *mut c_void => { let Some(part) = part else { *len_out = 0; return ptr::null_mut(); }; { if sift_part_section(ptr::from_ref(part).cast(), tag).is_null() { *len_out = 0; return ptr::null_mut(); } sift_part_read_section(rel.as_ptr(), ptr::from_ref(part).cast(), tag, len_out) } };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_cell_counts_read(
@@ -452,14 +401,8 @@ pub unsafe extern "C" fn sift_preagg_family_meta_read(
         ok
     }
 }
-pub(crate) fn sift_preagg_family_meta_ensure_compat(index: &HostRel) {
-    use sift_f2_wire::caps::SIFT_F24_CUBE_FAMILY_META;
-    unsafe {
-        let meta = sift_col_meta_read(index);
-        if meta.format_minor < SIFT_F2_FMT_2_4 || (meta.compat_flags & SIFT_F24_CUBE_FAMILY_META) == 0 {
-            sift_col_meta_upgrade_minor(index.as_ptr(), SIFT_F2_FMT_2_4, SIFT_F24_CUBE_FAMILY_META);
-        }
-    };
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_preagg_family_meta_ensure_compat(index: &HostRel) => { use sift_f2_wire::caps::SIFT_F24_CUBE_FAMILY_META; { let meta = sift_col_meta_read(index); if meta.format_minor < SIFT_F2_FMT_2_4 || (meta.compat_flags & SIFT_F24_CUBE_FAMILY_META) == 0 { sift_col_meta_upgrade_minor(index.as_ptr(), SIFT_F2_FMT_2_4, SIFT_F24_CUBE_FAMILY_META); } }; };
 }
 mod cond;
 pub use crate::preagg::api::am::cond::*;

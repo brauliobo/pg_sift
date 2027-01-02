@@ -24,53 +24,8 @@ unsafe extern "C" {
     static mut sift_link_reused: u64;
 }
 use crate::pg::externs::FreeExecutorState;
-pub(crate) fn sift_derived_v4_dir_write(
-    index: &sift_abi::HostRel,
-    ledger: &SiftDerivedLedger,
-    previous: Option<&SiftDerivedLedger>,
-    generation: u64,
-    guard: &mut UncommittedGuard,
-    blocks: &mut *mut u32,
-    nblocks: &mut c_int,
-    below: u32,
-) -> u32 {
-    unsafe {
-        let mut pages = DirPages::writing(index, guard);
-        let allow_lz4 = colz::available(SIFT_CC_ALG_LZ4);
-        let (mut root, mut reused) = (INVALID_BLOCK_NUMBER, 0u64);
-        if let Some(sort) = ledger.output.sort.filter(|_| ledger.n > 0).map(RecordSort::raw) {
-            crate::pg_result(index.as_ptr(), || {
-                sift_rs_derived_v4_dir_write_stream(
-                    &mut pages, ledger, sort, generation, allow_lz4, blocks, nblocks, &mut root,
-                )
-            });
-            return root;
-        }
-        let prev_old = previous.filter(|prev| prev.v4 && !prev.leaf_ends.is_empty());
-        let validate = below == INVALID_BLOCK_NUMBER
-            && ledger.input.is_some()
-            && prev_old.is_some_and(|prev| ledger.input == prev.input);
-        crate::pg_result(index.as_ptr(), || {
-            sift_rs_derived_v4_dir_write_cow(
-                &mut pages,
-                ledger,
-                previous,
-                validate,
-                generation,
-                below,
-                allow_lz4,
-                blocks,
-                nblocks,
-                &mut reused,
-                &mut root,
-            )
-        });
-        #[cfg(feature = "testing")]
-        {
-            sift_link_reused += reused;
-        }
-        root
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_derived_v4_dir_write(index: &sift_abi::HostRel, ledger: &SiftDerivedLedger, previous: Option<&SiftDerivedLedger>, generation: u64, guard: &mut UncommittedGuard, blocks: &mut *mut u32, nblocks: &mut c_int, below: u32,) -> u32 => { { let mut pages = DirPages::writing(index, guard); let allow_lz4 = colz::available(SIFT_CC_ALG_LZ4); let (mut root, mut reused) = (INVALID_BLOCK_NUMBER, 0u64); if let Some(sort) = ledger.output.sort.filter(|_| ledger.n > 0).map(RecordSort::raw) { crate::pg_result(index.as_ptr(), || { sift_rs_derived_v4_dir_write_stream( &mut pages, ledger, sort, generation, allow_lz4, blocks, nblocks, &mut root, ) }); return root; } let prev_old = previous.filter(|prev| prev.v4 && !prev.leaf_ends.is_empty()); let validate = below == INVALID_BLOCK_NUMBER && ledger.input.is_some() && prev_old.is_some_and(|prev| ledger.input == prev.input); crate::pg_result(index.as_ptr(), || { sift_rs_derived_v4_dir_write_cow( &mut pages, ledger, previous, validate, generation, below, allow_lz4, blocks, nblocks, &mut reused, &mut root, ) }); #[cfg(feature = "testing")] { sift_link_reused += reused; } root } };
 }
 pub unsafe extern "C" fn sift_derived_quarantine_guard(
     index: *mut sift_abi::HostRel,

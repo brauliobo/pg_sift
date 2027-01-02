@@ -147,7 +147,7 @@ pub(crate) fn sift_preagg_bind_same_layout(
 ) -> bool {
     let Some(part) = part else { return layout.ncubes == 0 };
     layout.ncubes == c_int::from(part.ncubes)
-        && (0..part.ncubes as usize).all(|k| unsafe { sift_preagg_same_cube(&layout.cube[k], &part.cube[k]) })
+        && (0..part.ncubes as usize).all(|k| sift_preagg_same_cube(&layout.cube[k], &part.cube[k]))
 }
 pub fn sift_preagg_bind_save_layout(layout: &mut CSiftPreaggBindLayout, part: Option<&super::abi::CSiftPreaggPart>) {
     layout.ncubes = part.map_or(0, |p| c_int::from(p.ncubes));

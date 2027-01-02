@@ -94,43 +94,37 @@ pub(super) struct SharedBuild {
 }
 
 impl SharedBuild {
-    /// Fills the areas of `leader` for its workers.
-    ///
-    /// # Safety
-    /// `leader` was set up with [`shared_bytes`] of the view and the part area `config` describes, its workers
-    /// have not started, and `view` takes `config.view_bytes` when it is packed.
-    pub(super) fn create(
-        leader: &BuildLeader,
-        common: ParCommonHead,
-        config: BuildConfig,
-        parts: &[SiftDerivedSourcePart],
-        dirty: &[DirtyRange],
-        priors: &[SiftDerivedRecord],
-        view: Option<LookupView<'_>>,
-    ) -> Result<Self, SiftError> {
-        let head = leader.shared().cast::<Header>();
-        // SAFETY: no worker runs yet, so the areas are exclusively ours; `attach` derives the offsets of
-        // every array from the counts in `config`, the lengths of the slices copied here.
-        unsafe {
-            (&raw mut (*head).common).cast::<ParCommonHead>().write(common);
-            (&raw mut (*head).config).write(config);
-            (&raw mut (*head).progress).write(Progress::default());
-            if let Some(view) = view.filter(|_| config.view_bytes > 0) {
-                pg_try_call(|| sift_derived_list_view_pack(&*view.handle.as_ptr(), head.add(1).cast()))?;
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Fills the areas of `leader` for its workers.
+            ///
+            /// # Safety
+            /// `leader` was set up with [`shared_bytes`] of the view and the part area `config` describes, its workers
+            /// have not started, and `view` takes `config.view_bytes` when it is packed.
+            pub(super) create(leader: &BuildLeader, common: ParCommonHead, config: BuildConfig, parts: &[SiftDerivedSourcePart], dirty: &[DirtyRange], priors: &[SiftDerivedRecord], view: Option<LookupView<'_>>,) -> Result<Self, SiftError> => {
+    let head = leader.shared().cast::<Header>();
+            // SAFETY: no worker runs yet, so the areas are exclusively ours; `attach` derives the offsets of
+            // every array from the counts in `config`, the lengths of the slices copied here.
+            {
+                (&raw mut (*head).common).cast::<ParCommonHead>().write(common);
+                (&raw mut (*head).config).write(config);
+                (&raw mut (*head).progress).write(Progress::default());
+                if let Some(view) = view.filter(|_| config.view_bytes > 0) {
+                    pg_try_call(|| sift_derived_list_view_pack(&*view.handle.as_ptr(), head.add(1).cast()))?;
+                }
+                let build = Self::attach(head.cast(), leader.area());
+                build.area.cast::<SiftDerivedSourcePart>().copy_from_nonoverlapping(parts.as_ptr(), parts.len());
+                build.at::<DirtyRange>(build.at.ranges_off).copy_from_nonoverlapping(dirty.as_ptr(), dirty.len());
+                build.at::<SiftDerivedRecord>(build.at.priors_off).copy_from_nonoverlapping(priors.as_ptr(), priors.len());
+                for slot in build.range_slots() {
+                    slot.get().write(PreaggRange::default());
+                }
+                if config.has_files() {
+                    sift_pdl_pg_shared_file_set_init(build.files().cast(), leader.segment())?;
+                }
+                Ok(build)
             }
-            let build = Self::attach(head.cast(), leader.area());
-            build.area.cast::<SiftDerivedSourcePart>().copy_from_nonoverlapping(parts.as_ptr(), parts.len());
-            build.at::<DirtyRange>(build.at.ranges_off).copy_from_nonoverlapping(dirty.as_ptr(), dirty.len());
-            build.at::<SiftDerivedRecord>(build.at.priors_off).copy_from_nonoverlapping(priors.as_ptr(), priors.len());
-            for slot in build.range_slots() {
-                slot.get().write(PreaggRange::default());
-            }
-            if config.has_files() {
-                sift_pdl_pg_shared_file_set_init(build.files().cast(), leader.segment())?;
-            }
-            Ok(build)
+            };
         }
-    }
 
     /// # Safety
     /// `shared` and `area` map a build [`SharedBuild::create`] filled and stay mapped for the value's life.
@@ -303,33 +297,35 @@ pub(crate) struct RangeStage<'a> {
 }
 
 impl RangeStage<'_> {
-    /// Keeps `range` and its section for the leader. Returns `false` when the caller has to write it itself.
-    pub(crate) fn stage(&self, section: &[u8], mut range: PreaggRange) -> Result<bool, SiftError> {
-        range.len = section.len() as u64;
-        let by_granule = self.build.shares_records();
-        let whole = range.first == self.first && range.ngranules == self.end - self.first;
-        if by_granule && (range.len == 0 || !whole) {
-            return Ok(false);
-        }
-        if !section.is_empty() {
-            range.format_flags = u32::from(section_flags(section));
-            match self.build.reserve(range.len) {
-                Some(offset) => {
-                    range.buffer_offset = offset;
-                    // SAFETY: `reserve` returned a free span of this length.
-                    unsafe { write_slice(self.build.range_bytes(offset), section) };
-                }
-                None if by_granule => return Ok(false),
-                None => {
-                    range.buffer_offset = SPILLED;
-                    self.spill(section)?;
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Keeps `range` and its section for the leader. Returns `false` when the caller has to write it itself.
+            pub(crate) stage(&self, section: &[u8], mut range: PreaggRange) -> Result<bool, SiftError> => {
+    range.len = section.len() as u64;
+            let by_granule = self.build.shares_records();
+            let whole = range.first == self.first && range.ngranules == self.end - self.first;
+            if by_granule && (range.len == 0 || !whole) {
+                return Ok(false);
+            }
+            if !section.is_empty() {
+                range.format_flags = u32::from(section_flags(section));
+                match self.build.reserve(range.len) {
+                    Some(offset) => {
+                        range.buffer_offset = offset;
+                        // SAFETY: `reserve` returned a free span of this length.
+                        { write_slice(self.build.range_bytes(offset), section) };
+                    }
+                    None if by_granule => return Ok(false),
+                    None => {
+                        range.buffer_offset = SPILLED;
+                        self.spill(section)?;
+                    }
                 }
             }
+            // SAFETY: this participant claimed range `at`, so nobody else touches its slot before the leader waits.
+            { self.build.range_slots()[self.at as usize].get().write(range) };
+            Ok(true)
+            };
         }
-        // SAFETY: this participant claimed range `at`, so nobody else touches its slot before the leader waits.
-        unsafe { self.build.range_slots()[self.at as usize].get().write(range) };
-        Ok(true)
-    }
 
     fn spill(&self, section: &[u8]) -> Result<(), SiftError> {
         sift_pdl_pg_buf_file_create_file_set(
@@ -368,21 +364,23 @@ impl Finished<'_> {
         spilled.map(|r| r.len)
     }
 
-    /// The bytes of range `at`, read back from its file when they did not fit the shared buffer.
-    ///
-    /// # Safety
-    /// Nobody uses the bytes once the current context is gone.
-    pub(super) fn range_data(&self, at: usize) -> Result<&[u8], SiftError> {
-        let range = &self.ranges()[at];
-        if range.buffer_offset != SPILLED {
-            // SAFETY: `stage` put the range there, and nobody writes to it after `wait`.
-            return Ok(unsafe { opt_slice(self.0.range_bytes(range.buffer_offset), range.len as usize) });
+    crate::scope::store::pg::pg_safe_methods! {
+            /// The bytes of range `at`, read back from its file when they did not fit the shared buffer.
+            ///
+            /// # Safety
+            /// Nobody uses the bytes once the current context is gone.
+            pub(super) range_data(&self, at: usize) -> Result<&[u8], SiftError> => {
+    let range = &self.ranges()[at];
+            if range.buffer_offset != SPILLED {
+                // SAFETY: `stage` put the range there, and nobody writes to it after `wait`.
+                return Ok({ opt_slice(self.0.range_bytes(range.buffer_offset), range.len as usize) });
+            }
+            let name = file_name("granules", at as i32)?;
+            let data = sift_pdl_pg_read_range(self.0.files().cast(), name.as_ptr(), range.len)?;
+            // SAFETY: the file had this many bytes, and the caller keeps the context.
+            Ok({ opt_slice(data.cast::<u8>(), range.len as usize) })
+            };
         }
-        let name = file_name("granules", at as i32)?;
-        let data = sift_pdl_pg_read_range(self.0.files().cast(), name.as_ptr(), range.len)?;
-        // SAFETY: the file had this many bytes, and the caller keeps the context.
-        Ok(unsafe { opt_slice(data.cast::<u8>(), range.len as usize) })
-    }
 
     /// The rescanned rows and records worker `at` left in its file.
     pub(super) fn links(&self, at: c_int) -> Result<(u64, PgRecords), SiftError> {
@@ -396,10 +394,12 @@ impl Finished<'_> {
 pub(super) struct PgRecords(*mut SiftDerivedRecord, usize);
 
 impl PgRecords {
-    pub(super) fn as_slice(&self) -> &[SiftDerivedRecord] {
-        // SAFETY: `links` read this many records into the allocation.
-        unsafe { opt_slice(self.0, self.1) }
-    }
+    crate::scope::store::pg::pg_safe_methods! {
+            pub(super) as_slice(&self) -> &[SiftDerivedRecord] => {
+    // SAFETY: `links` read this many records into the allocation.
+            { opt_slice(self.0, self.1) }
+            };
+        }
 
     pub(super) fn free(self) -> Result<(), SiftError> {
         pfree_pg(self.0.cast())

@@ -53,16 +53,11 @@ pub unsafe extern "C" fn sift_list_lookup_open_index(oid: u32, ddl: bool, index:
         Ok(ok)
     })
 }
-pub(crate) unsafe fn sift_list_lookup_resolved_close(r: *mut CPdlListLookupResolved, lock: c_int) {
-    pg_call(|| list_lookup_resolved_close_rs(unsafe { &mut *r }, lock as u64));
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_list_lookup_resolved_close(r: *mut CPdlListLookupResolved, lock: c_int) => { pg_call(|| list_lookup_resolved_close_rs({ &mut *r }, lock as u64)); };
 }
-pub(crate) unsafe fn sift_list_lookup_resolve(
-    source: &CListLookupSource,
-    r: &mut CPdlListLookupResolved,
-    ddl: bool,
-    journals: *const u32,
-) -> c_int {
-    unsafe { pg_call_val(|| list_lookup_resolve_rs(&*source, &mut *r, ddl, journals.cast::<[u32; 2]>().as_ref())) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_list_lookup_resolve(source: &CListLookupSource, r: &mut CPdlListLookupResolved, ddl: bool, journals: *const u32,) -> c_int => { { pg_call_val(|| list_lookup_resolve_rs(&*source, &mut *r, ddl, journals.cast::<[u32; 2]>().as_ref())) } };
 }
 pub unsafe extern "C" fn sift_list_lookup_format1(index: *mut sift_abi::HostRel) {
     if !list_lookup_option_ptr(unsafe { &*index.cast::<sift_abi::HostRel>() }).is_null() {

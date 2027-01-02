@@ -92,23 +92,19 @@ pub(crate) struct ReadRows<'r> {
 }
 
 impl<'r> ReadRows<'r> {
-    /// # Safety
-    /// For `'r`, `columns` has `ncols` entries and `dicts` is null or has as many, each null or an open dictionary.
-    /// `selected` and the arrays of a column are null or have an entry for each row, or for each element of a row.
-    pub(crate) unsafe fn new(
-        columns: *const SiftColIn,
-        ncols: c_int,
-        nrows: c_int,
-        dicts: *const *const SiftDictEnc,
-        selected: *const bool,
-    ) -> Self {
-        let (ncols, len) = (ncols.max(0) as usize, nrows.max(0) as usize);
-        // SAFETY: the caller upholds the same contract.
-        unsafe {
-            let selected = sift_pg_base::guard::some_slice(selected, len);
-            Self { columns: opt_slice(columns, ncols), dicts: opt_slice(dicts, ncols), selected, len }
+    crate::scope::store::pg::pg_safe_methods! {
+            /// # Safety
+            /// For `'r`, `columns` has `ncols` entries and `dicts` is null or has as many, each null or an open dictionary.
+            /// `selected` and the arrays of a column are null or have an entry for each row, or for each element of a row.
+            pub(crate) new(columns: *const SiftColIn, ncols: c_int, nrows: c_int, dicts: *const *const SiftDictEnc, selected: *const bool,) -> Self => {
+    let (ncols, len) = (ncols.max(0) as usize, nrows.max(0) as usize);
+            // SAFETY: the caller upholds the same contract.
+            {
+                let selected = sift_pg_base::guard::some_slice(selected, len);
+                Self { columns: opt_slice(columns, ncols), dicts: opt_slice(dicts, ncols), selected, len }
+            }
+            };
         }
-    }
 
     pub(crate) const fn len(&self) -> usize {
         self.len
@@ -127,14 +123,16 @@ impl<'r> ReadRows<'r> {
         self.borrow(&needs)
     }
 
-    fn borrow(&self, needs: &Needs) -> FoldRows<'r> {
-        // SAFETY: `new` was promised that the arrays have their entries.
-        let dicts: Vec<Option<&'r SiftDictEnc>> = self.dicts.iter().map(|&d| unsafe { d.as_ref() }).collect();
-        FoldRows {
-            columns: borrow_cols_filtered(self.columns, self.len, &needs.strings),
-            dicts: borrow_dicts_filtered(&dicts, self.columns.len(), &needs.dict_entries),
+    crate::scope::store::pg::pg_safe_methods! {
+            borrow(&self, needs: &Needs) -> FoldRows<'r> => {
+    // SAFETY: `new` was promised that the arrays have their entries.
+            let dicts: Vec<Option<&'r SiftDictEnc>> = self.dicts.iter().map(|&d| { d.as_ref() }).collect();
+            FoldRows {
+                columns: borrow_cols_filtered(self.columns, self.len, &needs.strings),
+                dicts: borrow_dicts_filtered(&dicts, self.columns.len(), &needs.dict_entries),
+            }
+            };
         }
-    }
 }
 
 /// The rows of a granule as folds read them.

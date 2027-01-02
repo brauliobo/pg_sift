@@ -2,7 +2,7 @@ use sift_pg_f2_storage::host::PreaggHost;
 pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     visit_derived: crate::f2::preagg::derived_ledger_api::read::visit_derived,
     count_derived_payloads: crate::f2::preagg::derived_ledger_api::read::count_derived_payloads,
-    read_ready_ledger: |index, base, ledger, header_only| unsafe {
+    read_ready_ledger: |index, base, ledger, header_only| {
         crate::f2::preagg::derived_ledger_api::read::read_ready_ledger(index, base, ledger, header_only)
     },
     sift_preagg_gran_read: crate::f2::preagg::api::engine_v2::sift_preagg_gran_read,
@@ -104,15 +104,13 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     sift_derived_list_raw_cube: crate::f2::preagg::lookup::read_api::sift_derived_list_raw_cube,
     sift_derived_list_refs_match: crate::f2::preagg::lookup::read_api::sift_derived_list_refs_match,
     sift_lookup_route_validate_header: crate::f2::preagg::lookup::route::sift_lookup_route_validate_header,
-    sift_derived_base_has_derived: |a0| unsafe {
-        crate::f2::preagg::pdl::derived_am::sift_derived_base_has_derived(a0.cast())
-    },
+    sift_derived_base_has_derived: |a0| crate::f2::preagg::pdl::derived_am::sift_derived_base_has_derived(a0.cast()),
     sift_derived_request_for_base: crate::f2::preagg::pdl::derived_am::sift_derived_request_for_base,
     sift_derived_request_for_base_part: crate::f2::preagg::pdl::derived_am::sift_derived_request_for_base_part,
     sift_derived_queue_change: crate::f2::preagg::pdl::derived_am::sift_derived_queue_change,
     sift_derived_base_oid: crate::f2::preagg::pdl::derived_bind::sift_derived_base_oid,
     sift_am_is_derived: crate::f2::preagg::pdl::derived_bind::is_derived_am,
-    sift_derived_has_preagg: |a0| unsafe { crate::f2::preagg::pdl::derived_bind::sift_derived_has_preagg(a0.cast()) },
+    sift_derived_has_preagg: |a0| crate::f2::preagg::pdl::derived_bind::sift_derived_has_preagg(a0.cast()),
     sift_host_derived_corrupt: crate::f2::preagg::pdl::lookup::sift_host_lookup_corrupt,
     sift_host_derived_seg_corrupt: crate::f2::preagg::pdl::derived_run::sift_host_derived_seg_corrupt,
     sift_derived_list_decode: crate::f2::preagg::pdl::lookup::sift_derived_list_decode,

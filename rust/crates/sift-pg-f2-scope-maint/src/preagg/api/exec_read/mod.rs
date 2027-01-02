@@ -67,198 +67,46 @@ struct RowBufGroupPatchCtx {
     elem_span_set: bool,
     _pad2: [u8; 3],
 }
-#[inline]
-pub(super) unsafe fn sift_granule_open_part(
-    rel: Option<&sift_abi::HostRel>,
-    part: *const CPart,
-    bytes: *const c_char,
-    len: u32,
-    gd: *const CSiftGranuleDesc,
-) -> CGranuleView {
-    unsafe {
-        let v = crate::host::sift_granule_open_part(
-            rel.map_or(ptr::null_mut(), |r| r.as_ptr()),
-            part.cast(),
-            bytes,
-            len,
-            gd.cast(),
-        );
-        core::ptr::read(&raw const v)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(super) sift_granule_open_part(rel: Option<&sift_abi::HostRel>, part: *const CPart, bytes: *const c_char, len: u32, gd: *const CSiftGranuleDesc,) -> CGranuleView => { { let v = crate::host::sift_granule_open_part( rel.map_or(ptr::null_mut(), |r| r.as_ptr()), part.cast(), bytes, len, gd.cast(), ); core::ptr::read(&raw const v) } };
 }
 use crate::host::sift_granule_tags;
-#[inline]
-fn sift_granule_array_layout(v: &CGranuleView, len_col: c_int, lay: &mut CArrayLayout) -> bool {
-    unsafe { crate::host::sift_granule_array_layout(ptr::from_ref(v).cast(), len_col, ptr::from_mut(lay).cast()) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    sift_granule_array_layout(v: &CGranuleView, len_col: c_int, lay: &mut CArrayLayout) -> bool => { { crate::host::sift_granule_array_layout(ptr::from_ref(v).cast(), len_col, ptr::from_mut(lay).cast()) } };
 }
 use crate::f2::preagg::common::{MemoryContextAllocZero, MemoryContextReset, bms_is_member, sift_f2c_phase_visit};
-#[inline]
-unsafe fn sift_part_read_granule_into(
-    rel: Option<&sift_abi::HostRel>,
-    part: *const CPart,
-    g: u32,
-    want: *const bool,
-    gd: *const CSiftGranuleDesc,
-    dst: *mut c_char,
-) {
-    unsafe { crate::f2::preagg::common::sift_part_read_granule_into(rel, part.cast(), g, want, gd.cast(), dst) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    sift_part_read_granule_into(rel: Option<&sift_abi::HostRel>, part: *const CPart, g: u32, want: *const bool, gd: *const CSiftGranuleDesc, dst: *mut c_char,) => { { crate::f2::preagg::common::sift_part_read_granule_into(rel, part.cast(), g, want, gd.cast(), dst) } };
 }
 use crate::f2::preagg::common::sift_granule_chunk_len;
 use crate::host::granule_cd_att_bit as cd_att_bit;
-#[inline]
-fn f2_delta_attnum(store: &CF2Store, leaf: c_int) -> i16 {
-    unsafe {
-        let store = &*store;
-        if (*store.host).host_kind == SIFT_F2_HOST_TABLE {
-            *store.leaf_attno.add(leaf as usize)
-        } else {
-            (leaf + 1) as i16
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    f2_delta_attnum(store: &CF2Store, leaf: c_int) -> i16 => { { let store = &*store; if (*store.host).host_kind == SIFT_F2_HOST_TABLE { *store.leaf_attno.add(leaf as usize) } else { (leaf + 1) as i16 } } };
 }
-#[inline]
-fn preagg_input_has_att(inputs: Option<&sift_abi::PgBitmapset>, store: &CF2Store, attno: c_int) -> bool {
-    unsafe {
-        sift_pg_base::pg::ast::bms_iter(inputs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast())
-            .any(|leaf| c_int::from(*(*store).leaf_attno.add(leaf as usize)) == attno)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    preagg_input_has_att(inputs: Option<&sift_abi::PgBitmapset>, store: &CF2Store, attno: c_int) -> bool => { { sift_pg_base::pg::ast::bms_iter(inputs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast()) .any(|leaf| c_int::from(*(*store).leaf_attno.add(leaf as usize)) == attno) } };
 }
-#[inline]
-fn patch_leaf(store: Option<&CF2Store>, attnum: i16) -> c_int {
-    let Some(store) = store else {
-        return -1;
-    };
-    if attnum <= 0 {
-        return -1;
-    }
-    unsafe {
-        let store = &*store;
-        if (*store.host).host_kind == SIFT_F2_HOST_TABLE {
-            if c_int::from(attnum) <= store.natts { *store.att_first.add(attnum as usize) } else { -1 }
-        } else if c_int::from(attnum - 1) < store.ncols {
-            c_int::from(attnum - 1)
-        } else {
-            -1
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    patch_leaf(store: Option<&CF2Store>, attnum: i16) -> c_int => { let Some(store) = store else { return -1; }; if attnum <= 0 { return -1; } { let store = &*store; if (*store.host).host_kind == SIFT_F2_HOST_TABLE { if c_int::from(attnum) <= store.natts { *store.att_first.add(attnum as usize) } else { -1 } } else if c_int::from(attnum - 1) < store.ncols { c_int::from(attnum - 1) } else { -1 } } };
 }
-#[inline]
-fn patch_relevant(
-    p: &CColDeltaPatch,
-    att_bloom: u64,
-    inputs: Option<&sift_abi::PgBitmapset>,
-    store: Option<&CF2Store>,
-) -> bool {
-    unsafe {
-        let p = &*p;
-        if p.attnum == SIFT_CD_ATT_TID_REMAP || (cd_att_bit(p.attnum) & att_bloom) == 0 {
-            return false;
-        }
-        let Some(store) = store else {
-            return true;
-        };
-        if inputs.is_none() {
-            return true;
-        }
-        let leaf = patch_leaf(Some(store), p.attnum);
-        if leaf < 0 {
-            return false;
-        }
-        bms_is_member(leaf, inputs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()))
-            || (((p.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 || (*(*store).host).host_kind == SIFT_F2_HOST_TABLE)
-                && preagg_input_has_att(inputs, store, c_int::from(*(*store).leaf_attno.add(leaf as usize))))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    patch_relevant(p: &CColDeltaPatch, att_bloom: u64, inputs: Option<&sift_abi::PgBitmapset>, store: Option<&CF2Store>,) -> bool => { { let p = &*p; if p.attnum == SIFT_CD_ATT_TID_REMAP || (cd_att_bit(p.attnum) & att_bloom) == 0 { return false; } let Some(store) = store else { return true; }; if inputs.is_none() { return true; } let leaf = patch_leaf(Some(store), p.attnum); if leaf < 0 { return false; } bms_is_member(leaf, inputs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const())) || (((p.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 || (*(*store).host).host_kind == SIFT_F2_HOST_TABLE) && preagg_input_has_att(inputs, store, c_int::from(*(*store).leaf_attno.add(leaf as usize)))) } };
 }
-pub(super) fn cd_granule_digest_exec(
-    gm: Option<&CColDeltaGranMap>,
-    att_bloom: u64,
-    inputs: Option<&sift_abi::PgBitmapset>,
-    store: Option<&CF2Store>,
-) -> CdDigest {
-    unsafe {
-        sift_f2c_phase_visit(66);
-        let Some(gm) = gm else {
-            return CdDigest::default();
-        };
-        if att_bloom == 0 || (gm.attnum_bloom & att_bloom) == 0 {
-            return CdDigest::default();
-        }
-        let mut it = [0u8; 72];
-        let mut cols = Vec::new();
-        sift_col_delta_patches_all(it.as_mut_ptr().cast(), ptr::from_ref(gm).cast());
-        loop {
-            let p = sift_col_delta_patch_next(it.as_mut_ptr().cast());
-            if p.is_null() {
-                break;
-            }
-            if !patch_relevant(&*p, att_bloom, inputs, store) {
-                continue;
-            }
-            sift_granule_state_digest_col_patch(&mut cols, &*p);
-        }
-        if cols.is_empty() {
-            return CdDigest::default();
-        }
-        let (mut h0, mut h1) = (0u64, 0u64);
-        for c in cols {
-            let (lo, hi) = sift_f2_part::granule_state::finish_digest((c.hash_lo, c.hash_hi));
-            h0 ^= lo;
-            h1 ^= hi;
-        }
-        CdDigest { delta_cut: gm.delta_cut, h0: if h0 == 0 && h1 == 0 { 1 } else { h0 }, h1 }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) cd_granule_digest_exec(gm: Option<&CColDeltaGranMap>, att_bloom: u64, inputs: Option<&sift_abi::PgBitmapset>, store: Option<&CF2Store>,) -> CdDigest => { { sift_f2c_phase_visit(66); let Some(gm) = gm else { return CdDigest::default(); }; if att_bloom == 0 || (gm.attnum_bloom & att_bloom) == 0 { return CdDigest::default(); } let mut it = [0u8; 72]; let mut cols = Vec::new(); sift_col_delta_patches_all(it.as_mut_ptr().cast(), ptr::from_ref(gm).cast()); loop { let p = sift_col_delta_patch_next(it.as_mut_ptr().cast()); if p.is_null() { break; } if !patch_relevant(&*p, att_bloom, inputs, store) { continue; } sift_granule_state_digest_col_patch(&mut cols, &*p); } if cols.is_empty() { return CdDigest::default(); } let (mut h0, mut h1) = (0u64, 0u64); for c in cols { let (lo, hi) = sift_f2_part::granule_state::finish_digest((c.hash_lo, c.hash_hi)); h0 ^= lo; h1 ^= hi; } CdDigest { delta_cut: gm.delta_cut, h0: if h0 == 0 && h1 == 0 { 1 } else { h0 }, h1 } } };
 }
-fn rowbuf_write_cell_val(
-    rb: &mut CRowBuf,
-    leaf_idx: u16,
-    idx: u32,
-    arr_len: u32,
-    kind: c_int,
-    isnull: bool,
-    tag: u8,
-    iv: i64,
-    fv: f64,
-    s: Option<&[u8]>,
-) {
-    unsafe {
-        let rb = &*rb;
-        let (li, iu) = (leaf_idx as usize, idx as usize);
-        *(*rb.isnull.add(li)).add(iu) = isnull;
-        if tag != 0 && (*rb.tag.add(li)).is_null() {
-            *rb.tag.add(li) = MemoryContextAllocZero(rb.cx.cast(), arr_len.max(1) as usize).cast();
-        }
-        if !(*rb.tag.add(li)).is_null() {
-            *(*rb.tag.add(li)).add(iu) = tag;
-        }
-        if kind == SIFT_CELL_INT as i32 {
-            *(*rb.i.add(li)).add(iu) = if isnull { 0 } else { iv };
-        } else if kind == SIFT_CELL_F8 as i32 {
-            *(*rb.f.add(li)).add(iu) = if isnull { 0.0 } else { fv };
-        } else {
-            let bytes = s.unwrap_or(&[]);
-            *(*rb.slen.add(li)).add(iu) = if isnull { 0 } else { bytes.len() as u32 };
-            if isnull {
-                *(*rb.s.add(li)).add(iu) = ptr::null();
-            } else {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rb.cx.cast());
-                *(*rb.s.add(li)).add(iu) = pnstrdup(bytes.as_ptr().cast(), bytes.len());
-                drop(_mcxt);
-            }
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    rowbuf_write_cell_val(rb: &mut CRowBuf, leaf_idx: u16, idx: u32, arr_len: u32, kind: c_int, isnull: bool, tag: u8, iv: i64, fv: f64, s: Option<&[u8]>,) => { { let rb = &*rb; let (li, iu) = (leaf_idx as usize, idx as usize); *(*rb.isnull.add(li)).add(iu) = isnull; if tag != 0 && (*rb.tag.add(li)).is_null() { *rb.tag.add(li) = MemoryContextAllocZero(rb.cx.cast(), arr_len.max(1) as usize).cast(); } if !(*rb.tag.add(li)).is_null() { *(*rb.tag.add(li)).add(iu) = tag; } if kind == SIFT_CELL_INT as i32 { *(*rb.i.add(li)).add(iu) = if isnull { 0 } else { iv }; } else if kind == SIFT_CELL_F8 as i32 { *(*rb.f.add(li)).add(iu) = if isnull { 0.0 } else { fv }; } else { let bytes = s.unwrap_or(&[]); *(*rb.slen.add(li)).add(iu) = if isnull { 0 } else { bytes.len() as u32 }; if isnull { *(*rb.s.add(li)).add(iu) = ptr::null(); } else { let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rb.cx.cast()); *(*rb.s.add(li)).add(iu) = pnstrdup(bytes.as_ptr().cast(), bytes.len()); drop(_mcxt); } } } };
 }
-fn rowbuf_elem_parent(rb: &CRowBuf, leaf_idx: u16) -> i16 {
-    unsafe {
-        let rb = &*rb;
-        if rb.parent.is_null() || rb.estart.is_null() {
-            return -1;
-        }
-        let pcol = *rb.parent.add(leaf_idx as usize);
-        if pcol < 0 || c_int::from(pcol) >= rb.ncols || (*rb.estart.add(pcol as usize)).is_null() {
-            return -1;
-        }
-        pcol
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    rowbuf_elem_parent(rb: &CRowBuf, leaf_idx: u16) -> i16 => { { let rb = &*rb; if rb.parent.is_null() || rb.estart.is_null() { return -1; } let pcol = *rb.parent.add(leaf_idx as usize); if pcol < 0 || c_int::from(pcol) >= rb.ncols || (*rb.estart.add(pcol as usize)).is_null() { return -1; } pcol } };
 }
 /// Moves column array `*slot` into a copy whose elements `off..off + old_cnt` of `total` become `new_cnt` long.
 fn resize_elem_slot<T: Copy + sift_pg_base::zero::FromZeros>(
@@ -483,99 +331,14 @@ pub(super) fn cd_apply_rowbuf_exec(
         true
     }
 }
-fn selected_rows(base: &CDerivedBase, p: &CDerivedPredicate, rb: &CRowBuf, unknown: &mut bool) -> *mut bool {
-    unsafe {
-        if p.qual.is_null() {
-            return ptr::null_mut();
-        }
-        let n = rb.n;
-        let selected = callback_result(alloc_typed::<bool>(n.max(1) as usize, false));
-        let rows = sift_pg_base::guard::opt_slice_mut(selected.cast::<MaybeUninit<bool>>(), n.max(0) as usize);
-        for (r, dst) in rows.iter_mut().enumerate() {
-            if *unknown {
-                break;
-            }
-            dst.write(crate::f2::preagg::pdl::derived_run::sift_derived_predicate_pass(
-                p,
-                base,
-                ptr::from_ref(rb).cast(),
-                r as i32,
-                unknown,
-            ));
-        }
-        selected
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    selected_rows(base: &CDerivedBase, p: &CDerivedPredicate, rb: &CRowBuf, unknown: &mut bool) -> *mut bool => { { if p.qual.is_null() { return ptr::null_mut(); } let n = rb.n; let selected = callback_result(alloc_typed::<bool>(n.max(1) as usize, false)); let rows = sift_pg_base::guard::opt_slice_mut(selected.cast::<MaybeUninit<bool>>(), n.max(0) as usize); for (r, dst) in rows.iter_mut().enumerate() { if *unknown { break; } dst.write(crate::f2::preagg::pdl::derived_run::sift_derived_predicate_pass( p, base, ptr::from_ref(rb).cast(), r as i32, unknown, )); } selected } };
 }
-fn leaf_has_cd_patch(store: &CF2Store, gm: Option<&CColDeltaGranMap>, leaf: c_int) -> bool {
-    let Some(gm) = gm else {
-        return false;
-    };
-    unsafe {
-        let store_ref = &*store;
-        let gm = &*gm;
-        let a0 = f2_delta_attnum(store, leaf);
-        if a0 > 0 && (gm.attnum_bloom & cd_att_bit(a0)) != 0 {
-            return true;
-        }
-        if !store_ref.spec.parent.is_null() {
-            let par = *store_ref.spec.parent.add(leaf as usize);
-            if par >= 0 {
-                let ap = f2_delta_attnum(store, c_int::from(par));
-                if ap > 0 && (gm.attnum_bloom & cd_att_bit(ap)) != 0 {
-                    return true;
-                }
-            }
-        }
-        let attno = *store_ref.leaf_attno.add(leaf as usize) as usize;
-        let first_leaf = *store_ref.att_first.add(attno);
-        let af = f2_delta_attnum(store, first_leaf);
-        af > 0 && (gm.attnum_bloom & cd_att_bit(af)) != 0
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    leaf_has_cd_patch(store: &CF2Store, gm: Option<&CColDeltaGranMap>, leaf: c_int) -> bool => { let Some(gm) = gm else { return false; }; { let store_ref = &*store; let gm = &*gm; let a0 = f2_delta_attnum(store, leaf); if a0 > 0 && (gm.attnum_bloom & cd_att_bit(a0)) != 0 { return true; } if !store_ref.spec.parent.is_null() { let par = *store_ref.spec.parent.add(leaf as usize); if par >= 0 { let ap = f2_delta_attnum(store, c_int::from(par)); if ap > 0 && (gm.attnum_bloom & cd_att_bit(ap)) != 0 { return true; } } } let attno = *store_ref.leaf_attno.add(leaf as usize) as usize; let first_leaf = *store_ref.att_first.add(attno); let af = f2_delta_attnum(store, first_leaf); af > 0 && (gm.attnum_bloom & cd_att_bit(af)) != 0 } };
 }
-fn try_passthrough_dcode(
-    view: &CGranuleView,
-    phys: c_int,
-    dict: Option<&SiftDictEnc>,
-    col: &mut CColIn,
-    n: c_int,
-) -> bool {
-    unsafe {
-        let Some(dict) = dict else {
-            return false;
-        };
-        if phys < 0 || phys >= c_int::from((*(*view).hdr).nchunks) - 1 {
-            return false;
-        }
-        let cref = &*(granule_hdr_chunk((*view).hdr, (phys + 1) as usize));
-        if (cref.enc & SIFT_ENC_MASK) != SIFT_CENC_DICT_CODE || (cref.enc & SIFT_ENC_PART_DICT) == 0 {
-            return false;
-        }
-        if sift_granule_chunk_len(view, phys) != n {
-            return false;
-        }
-        let cap = n.max(1) as usize;
-        let codes = host_alloc_array::<u32>(cap, false);
-        let isnull = host_alloc_array::<bool>(cap, false);
-        let mut gdict = <CGranuleDict as FromZeros>::new_zeroed();
-        if !crate::host::sift_granule_str_codes(view, phys, codes, isnull, core::ptr::from_mut(&mut gdict).cast())
-            || !gdict.part
-            || gdict.n != dict.n
-        {
-            return false;
-        }
-        col.dcode = codes;
-        col.isnull = isnull;
-        col.s = ptr::null();
-        col.slen = ptr::null();
-        if (cref.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) != 0 {
-            let tags = callback_result(alloc_typed::<u8>(cap, false));
-            let _ = sift_granule_tags(view, phys, tags);
-            col.tag = tags;
-        } else {
-            col.tag = ptr::null();
-        }
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    try_passthrough_dcode(view: &CGranuleView, phys: c_int, dict: Option<&SiftDictEnc>, col: &mut CColIn, n: c_int,) -> bool => { { let Some(dict) = dict else { return false; }; if phys < 0 || phys >= c_int::from((*(*view).hdr).nchunks) - 1 { return false; } let cref = &*(granule_hdr_chunk((*view).hdr, (phys + 1) as usize)); if (cref.enc & SIFT_ENC_MASK) != SIFT_CENC_DICT_CODE || (cref.enc & SIFT_ENC_PART_DICT) == 0 { return false; } if sift_granule_chunk_len(view, phys) != n { return false; } let cap = n.max(1) as usize; let codes = host_alloc_array::<u32>(cap, false); let isnull = host_alloc_array::<bool>(cap, false); let mut gdict = <CGranuleDict as FromZeros>::new_zeroed(); if !crate::host::sift_granule_str_codes(view, phys, codes, isnull, core::ptr::from_mut(&mut gdict).cast()) || !gdict.part || gdict.n != dict.n { return false; } col.dcode = codes; col.isnull = isnull; col.s = ptr::null(); col.slen = ptr::null(); if (cref.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) != 0 { let tags = callback_result(alloc_typed::<u8>(cap, false)); let _ = sift_granule_tags(view, phys, tags); col.tag = tags; } else { col.tag = ptr::null(); } true } };
 }
 unsafe fn encode_dictionaries(
     input: &CPreaggPartInput,

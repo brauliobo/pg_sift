@@ -25,42 +25,11 @@ fn sort_keeps(s: &SiftProjSpec, cols: &[SiftProjColumn], c: usize) -> bool {
     }
     keep
 }
-pub unsafe fn sift_proj_layout_width(s: *const SiftProjSpec, cols: *const SiftProjColumns) -> c_int {
-    unsafe {
-        let (spec, cdesc) = (&*s, &*cols);
-        let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(cdesc.col, cdesc.n.max(0) as usize)
-        };
-        let mut n = spec.nkeys;
-        for c in 0..cslice.len() {
-            if sort_keeps(spec, cslice, c) {
-                n += 1;
-            }
-        }
-        n
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_proj_layout_width(s: *const SiftProjSpec, cols: *const SiftProjColumns) -> c_int => { { let (spec, cdesc) = (&*s, &*cols); let cslice = if cdesc.n <= 0 || cdesc.col.is_null() { &[] } else { sift_pg_base::guard::opt_slice(cdesc.col, cdesc.n.max(0) as usize) }; let mut n = spec.nkeys; for c in 0..cslice.len() { if sort_keeps(spec, cslice, c) { n += 1; } } n } };
 }
-pub(crate) fn sift_proj_layout(spec: &SiftProjSpec, cdesc: &SiftProjColumns, out: &mut [SiftProjLayoutCol]) -> c_int {
-    let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
-        &[]
-    } else {
-        unsafe { sift_pg_base::guard::opt_slice(cdesc.col, cdesc.n.max(0) as usize) }
-    };
-    let mut n = 0usize;
-    for i in 0..(spec.nkeys.max(0) as usize) {
-        let leaf = spec.key[i].leaf;
-        out[n] = SiftProjLayoutCol { role: SPR_KEY, kind: cslice[leaf as usize].kind, leaf };
-        n += 1;
-    }
-    for c in 0..cslice.len() {
-        if sort_keeps(spec, cslice, c) {
-            out[n] = SiftProjLayoutCol { role: SPR_INCLUDE, kind: cslice[c].kind, leaf: c as i16 };
-            n += 1;
-        }
-    }
-    n as i32
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_proj_layout(spec: &SiftProjSpec, cdesc: &SiftProjColumns, out: &mut [SiftProjLayoutCol]) -> c_int => { let cslice = if cdesc.n <= 0 || cdesc.col.is_null() { &[] } else { { sift_pg_base::guard::opt_slice(cdesc.col, cdesc.n.max(0) as usize) } }; let mut n = 0usize; for i in 0..(spec.nkeys.max(0) as usize) { let leaf = spec.key[i].leaf; out[n] = SiftProjLayoutCol { role: SPR_KEY, kind: cslice[leaf as usize].kind, leaf }; n += 1; } for c in 0..cslice.len() { if sort_keeps(spec, cslice, c) { out[n] = SiftProjLayoutCol { role: SPR_INCLUDE, kind: cslice[c].kind, leaf: c as i16 }; n += 1; } } n as i32 };
 }
 pub unsafe extern "C" fn sift_proj_part_spec(
     store: *const sift_abi::handles::SiftF2Store,

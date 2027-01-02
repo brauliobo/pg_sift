@@ -154,17 +154,14 @@ pub unsafe extern "C" fn sift_preagg_index_part(
     }
 }
 
-/// Makes the summaries of a source: links the stored ones, folds its changes into them, or reads it again.
-/// A refresh that stopped in the source goes on from there.
-///
-/// # Safety
-/// The relations of the job are open, the job is all of the source, and `build` is a refresh of its index.
-pub(crate) fn index_source(
-    job: &CubeJob<'_>,
-    patched: bool,
-    build: &mut SiftDerivedBuild<'_>,
-) -> Result<(), SiftError> {
-    let &CubeJob { heap, index, base, spec, part, record, .. } = job;
+crate::scope::store::pg::pg_safe_fns! {
+    /// Makes the summaries of a source: links the stored ones, folds its changes into them, or reads it again.
+    /// A refresh that stopped in the source goes on from there.
+    ///
+    /// # Safety
+    /// The relations of the job are open, the job is all of the source, and `build` is a refresh of its index.
+    pub(crate) index_source(job: &CubeJob<'_>, patched: bool, build: &mut SiftDerivedBuild<'_>,) -> Result<(), SiftError> => {
+let &CubeJob { heap, index, base, spec, part, record, .. } = job;
     let previous = build.previous;
     let old = previous.map(|ledger| ledger.find(part.part_gen)).transpose()?.flatten();
     let (by_granule, unsettled) =
@@ -180,7 +177,7 @@ pub(crate) fn index_source(
     if let (0, Some(ledger), Some((at, old))) = (first, previous, &old) {
         let carries = unsettled && !patched && unsettled_carry_ok(ledger, part.part_gen, granule_links)?;
         // SAFETY: as above.
-        let is_current = |verdict| unsafe {
+        let is_current = |verdict| {
             sift_preagg_index_source_current(index.as_ptr(), ptr::from_ref(base).cast(), old, verdict)
         };
         if carries && guard(|| is_current(ledger.verdict.cast()))? {
@@ -201,6 +198,7 @@ pub(crate) fn index_source(
     }
     // SAFETY: as above.
     build_cubes(&job.only(first..part.ngranules), build)
+    };
 }
 
 /// Appends the stored records of a source again, whose new deletes are not settled yet.

@@ -64,24 +64,20 @@ struct Compared<'a> {
 }
 
 impl<'a> DeleteDiff<'a> {
-    /// # Safety
-    /// The relations are open, and what the records point to is valid. The current context outlives the value.
-    pub(super) fn open(
-        inputs: &'a DerivedPlanInputs<'a>,
-        spec: &'a CPreaggIndexSpec,
-        previous: &'a SiftDerivedLedger,
-        source: &'a SiftDerivedSourcePart,
-        by_granule: bool,
-    ) -> Result<Self, SiftError> {
-        let desc = &source.part;
-        // SAFETY: the caller upholds the same contract. A part has as many directory entries as granules.
-        let (part, granules) = guard(|| unsafe {
-            let part = sift_part_open_desc(inputs.base.rel, desc, source.part_id);
-            (part, opt_slice(sift_part_granule_dir(&*inputs.base.rel, &*part), desc.ngranules.max(1) as usize))
-        })?;
-        let unsettled = desc.dv_blk != INVALID_BLOCK_NUMBER && desc.flags & SIFT_PART_FLAG_DV_SETTLED as u16 == 0;
-        Ok(Self { inputs, spec, previous, source, by_granule, unsettled, part, granules })
-    }
+    crate::scope::store::pg::pg_safe_methods! {
+            /// # Safety
+            /// The relations are open, and what the records point to is valid. The current context outlives the value.
+            pub(super) open(inputs: &'a DerivedPlanInputs<'a>, spec: &'a CPreaggIndexSpec, previous: &'a SiftDerivedLedger, source: &'a SiftDerivedSourcePart, by_granule: bool,) -> Result<Self, SiftError> => {
+    let desc = &source.part;
+            // SAFETY: the caller upholds the same contract. A part has as many directory entries as granules.
+            let (part, granules) = guard(|| {
+                let part = sift_part_open_desc(inputs.base.rel, desc, source.part_id);
+                (part, opt_slice(sift_part_granule_dir(&*inputs.base.rel, &*part), desc.ngranules.max(1) as usize))
+            })?;
+            let unsettled = desc.dv_blk != INVALID_BLOCK_NUMBER && desc.flags & SIFT_PART_FLAG_DV_SETTLED as u16 == 0;
+            Ok(Self { inputs, spec, previous, source, by_granule, unsettled, part, granules })
+            };
+        }
 
     /// The bytes that opening the part read.
     pub(super) const fn bytes_read(&self) -> u64 {
@@ -133,54 +129,56 @@ impl<'a> DeleteDiff<'a> {
 }
 
 impl<'a> Compared<'a> {
-    fn open(diff: &'a DeleteDiff<'a>, first: usize) -> Result<Self, SiftError> {
-        let DeleteDiff { inputs, spec, source, part, .. } = *diff;
-        let desc = &source.part;
-        // SAFETY: what is opened stays in the current context, which outlives `diff`.
-        let cx = unsafe { McxtRef::from_raw(ptr::null_mut()) };
-        let dicts = cx.alloc_slice(&vec![ptr::null::<SiftDictEnc>(); spec.plan.ncols.max(1) as usize])?;
-        let rows: Vec<u16> = diff.granules.iter().map(|granule| granule.nrows).collect();
-        // SAFETY: `DeleteDiff::open` promises that the inputs are valid, and there is an entry of `dicts` for each column.
-        let (remap, local, shares_dicts, deletes) = guard(|| unsafe {
-            let base = inputs.base;
-            let remap: *const CSiftColRemap = match (*(*base.store).host).build_col_remap {
-                Some(remap) => remap(base.store.cast(), base.rel.cast(), part.cast(), cx.as_ptr().cast()).cast(),
-                None => ptr::null(),
+    crate::scope::store::pg::pg_safe_methods! {
+            open(diff: &'a DeleteDiff<'a>, first: usize) -> Result<Self, SiftError> => {
+    let DeleteDiff { inputs, spec, source, part, .. } = *diff;
+            let desc = &source.part;
+            // SAFETY: what is opened stays in the current context, which outlives `diff`.
+            let cx = { McxtRef::from_raw(ptr::null_mut()) };
+            let dicts = cx.alloc_slice(&vec![ptr::null::<SiftDictEnc>(); spec.plan.ncols.max(1) as usize])?;
+            let rows: Vec<u16> = diff.granules.iter().map(|granule| granule.nrows).collect();
+            // SAFETY: `DeleteDiff::open` promises that the inputs are valid, and there is an entry of `dicts` for each column.
+            let (remap, local, shares_dicts, deletes) = guard(|| {
+                let base = inputs.base;
+                let remap: *const CSiftColRemap = match (*(*base.store).host).build_col_remap {
+                    Some(remap) => remap(base.store.cast(), base.rel.cast(), part.cast(), cx.as_ptr().cast()).cast(),
+                    None => ptr::null(),
+                };
+                let local = sift_preagg_part_dicts(
+                    sift_pg_base::pg::held(base.rel),
+                    &*part,
+                    remap.as_ref(),
+                    spec,
+                    Cell::from_mut(&mut *dicts).as_slice_of_cells(),
+                )?;
+                let shares_dicts = bms_iter(spec.dict_leaves.cast()).any(|leaf| !bms_is_member(leaf, local));
+                let deletes = if desc.dv_blk != INVALID_BLOCK_NUMBER && !diff.unsettled {
+                    Some(Deletes::from_ref(
+                        crate::host::sift_dv_read(&*base.rel, &*core::ptr::from_ref(desc).cast(), source.part_id, &rows)
+                            .leak(),
+                    ))
+                } else {
+                    None
+                };
+                Ok::<_, SiftError>((remap, local.cast_const(), shares_dicts, deletes))
+            })??;
+            let mut compared = Self {
+                diff,
+                remap,
+                dicts,
+                local,
+                shares_dicts,
+                deletes,
+                prior: None,
+                payloads: Vec::new(),
+                predicate: None,
             };
-            let local = sift_preagg_part_dicts(
-                sift_pg_base::pg::held(base.rel),
-                &*part,
-                remap.as_ref(),
-                spec,
-                Cell::from_mut(&mut *dicts).as_slice_of_cells(),
-            )?;
-            let shares_dicts = bms_iter(spec.dict_leaves.cast()).any(|leaf| !bms_is_member(leaf, local));
-            let deletes = if desc.dv_blk != INVALID_BLOCK_NUMBER && !diff.unsettled {
-                Some(Deletes::from_ref(
-                    crate::host::sift_dv_read(&*base.rel, &*core::ptr::from_ref(desc).cast(), source.part_id, &rows)
-                        .leak(),
-                ))
-            } else {
-                None
+            if let Some(first) = diff.previous.next_of(desc.part_gen, &mut { first })? {
+                compared.prior = compared.prior_deletes(&first)?;
+            }
+            Ok(compared)
             };
-            Ok::<_, SiftError>((remap, local.cast_const(), shares_dicts, deletes))
-        })??;
-        let mut compared = Self {
-            diff,
-            remap,
-            dicts,
-            local,
-            shares_dicts,
-            deletes,
-            prior: None,
-            payloads: Vec::new(),
-            predicate: None,
-        };
-        if let Some(first) = diff.previous.next_of(desc.part_gen, &mut { first })? {
-            compared.prior = compared.prior_deletes(&first)?;
         }
-        Ok(compared)
-    }
 
     fn prior_deletes(&mut self, first: &SiftDerivedRecord) -> Result<Option<Deletes<'a>>, SiftError> {
         let other = SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_DV | SIFT_DERIVED_UNSETTLED_DV;
@@ -212,7 +210,7 @@ impl<'a> Compared<'a> {
             None => {
                 let index = self.diff.inputs.index.as_ptr();
                 // SAFETY: the index is open, and the record describes one of its parts.
-                let part = guard(|| unsafe { sift_part_open_desc(index, &record.part, 0) })?;
+                let part = guard(|| sift_part_open_desc(index, &record.part, 0))?;
                 self.payloads.push(DeletePayload { derived_gen, part, dicts_match: None, deletes: None });
                 self.payloads.len() - 1
             }
@@ -235,7 +233,7 @@ impl<'a> Compared<'a> {
         }
         let index = diff.inputs.index.as_ptr();
         // SAFETY: `DeleteDiff::open` promises that the inputs are valid, and the payload is open.
-        let same = unsafe { dicts_match(index, record, payload.part, diff.spec, local, dicts) }?;
+        let same = dicts_match(index, record, payload.part, diff.spec, local, dicts)?;
         payload.dicts_match = Some(same);
         Ok(same)
     }
@@ -324,7 +322,7 @@ impl<'a> Compared<'a> {
         if self.predicate.is_none() {
             let DeleteDiff { inputs, spec, part, .. } = *self.diff;
             // SAFETY: the part is open, as in `open`, and the heap is there.
-            let filter = unsafe { RowFilter::open(inputs.heap, inputs.base, spec, part.cast(), self.remap) }?;
+            let filter = RowFilter::open(inputs.heap, inputs.base, spec, part.cast(), self.remap)?;
             self.predicate = Some(filter);
         }
         let Some(rows) = &self.predicate else {

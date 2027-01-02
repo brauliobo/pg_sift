@@ -132,27 +132,8 @@ pub unsafe extern "C" fn sift_derived_drop_bases(
     })
     .cast()
 }
-pub unsafe fn sift_derived_restore_bases(
-    heap: &sift_abi::HostRel,
-    base: &sift_abi::HostRel,
-    changed: *mut sift_abi::PgList,
-) {
-    pg_call(|| {
-        for binding in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(changed.cast()) } {
-            let oid = list_nth_oid(binding.cast(), 0);
-            let repl = list_nth_oid(binding.cast(), 1);
-            if derived_base_oid_rs(heap, oid)? == repl {
-                let index = sift_pdl_pg_index_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
-                derived_depend_rs(
-                    unsafe { sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()) },
-                    repl,
-                    base.as_ptr().cast(),
-                )?;
-                sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
-            }
-        }
-        Ok(())
-    });
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_derived_restore_bases(heap: &sift_abi::HostRel, base: &sift_abi::HostRel, changed: *mut sift_abi::PgList,) => { pg_call(|| { for binding in { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(changed.cast()) } { let oid = list_nth_oid(binding.cast(), 0); let repl = list_nth_oid(binding.cast(), 1); if derived_base_oid_rs(heap, oid)? == repl { let index = sift_pdl_pg_index_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?; derived_depend_rs( { sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()) }, repl, base.as_ptr().cast(), )?; sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?; } } Ok(()) }); };
 }
 pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut sift_abi::HostRel, base: u32) {
     pg_call(|| unsafe {
@@ -378,8 +359,8 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuildempty(index: *mut sift_abi::HostRel)
 pub unsafe extern "C" fn sift_derived_request(index: *mut sift_abi::HostRel) {
     pg_call(|| derived_request_rs(unsafe { &*index }));
 }
-pub unsafe fn sift_derived_options_async_refresh(opts: *const CPdlDerivedOptions) -> bool {
-    opts.is_null() || unsafe { (*opts).refresh == PDL_DERIVED_ASYNC }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_derived_options_async_refresh(opts: *const CPdlDerivedOptions) -> bool => { opts.is_null() || { (*opts).refresh == PDL_DERIVED_ASYNC } };
 }
 pub fn sift_derived_allows_async_refresh(index: &sift_abi::HostRel) -> bool {
     pg_call_val(|| derived_allows_async_refresh_rs(index))
@@ -426,8 +407,8 @@ pub unsafe extern "C" fn sift_derived_request_for_base_part(base: *mut sift_abi:
 pub unsafe extern "C" fn sift_derived_request_for_base(base: *mut sift_abi::HostRel) {
     unsafe { sift_derived_request_for_base_part(base, PDL_BASE_COMPRESSED, 0) };
 }
-pub unsafe fn sift_derived_base_has_derived(base: *mut u8) -> bool {
-    pg_call_val(|| visit_derived_deps(base.cast(), None))
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_derived_base_has_derived(base: *mut u8) -> bool => { pg_call_val(|| visit_derived_deps(base.cast(), None)) };
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_scope_preagg_pdl_pg_derived_am_part1: sift_pg_base::FnTable<12> = sift_pg_base::FnTable([

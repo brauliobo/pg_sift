@@ -135,66 +135,11 @@ pub unsafe extern "C" fn sift_test_for_each_part(
         }
     }
 }
-fn read_preagg_section_raw(
-    rel: &sift_abi::HostRel,
-    part: &CPart,
-    tag: u16,
-) -> Option<(*mut c_void, u64, WireLayout, SiftPreaggSecHdr)> {
-    unsafe {
-        let mut raw_len: u64 = 0;
-        let raw_ptr = sift_part_read_section(rel.as_ptr(), ptr::from_ref(part).cast(), tag, &mut raw_len);
-        if raw_ptr.is_null() || (raw_len as usize) < size_of::<SiftPreaggSecHdr>() {
-            return None;
-        }
-        let raw = sift_pg_base::guard::opt_slice(raw_ptr.cast::<u8>(), raw_len as usize);
-        let Ok(layout) = detect_wire_layout(raw) else {
-            host_free(raw_ptr);
-            return None;
-        };
-        let hdr = ptr::read_unaligned(raw_ptr.cast::<SiftPreaggSecHdr>());
-        Some((raw_ptr, raw_len, layout, hdr))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    read_preagg_section_raw(rel: &sift_abi::HostRel, part: &CPart, tag: u16,) -> Option<(*mut c_void, u64, WireLayout, SiftPreaggSecHdr)> => { { let mut raw_len: u64 = 0; let raw_ptr = sift_part_read_section(rel.as_ptr(), ptr::from_ref(part).cast(), tag, &mut raw_len); if raw_ptr.is_null() || (raw_len as usize) < size_of::<SiftPreaggSecHdr>() { return None; } let raw = sift_pg_base::guard::opt_slice(raw_ptr.cast::<u8>(), raw_len as usize); let Ok(layout) = detect_wire_layout(raw) else { host_free(raw_ptr); return None; }; let hdr = ptr::read_unaligned(raw_ptr.cast::<SiftPreaggSecHdr>()); Some((raw_ptr, raw_len, layout, hdr)) } };
 }
-fn accum_preagg_section(rel: &sift_abi::HostRel, part: &CPart, tag: u16, agg: &mut CPreaggBreakdownAgg) {
-    unsafe {
-        let sec = sift_part_section(ptr::from_ref(part).cast(), tag);
-        if sec.is_null() {
-            return;
-        }
-        let sec = &*sec;
-        agg.parts += 1;
-        agg.rows += part.hdr().nrows as i64;
-        agg.stored_bytes += sec.len as i64;
-        if (sec.flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0 {
-            agg.compressed = true;
-        }
-        let Some((raw_ptr, raw_len, layout, hdr)) = read_preagg_section_raw(rel, part, tag) else {
-            return;
-        };
-        let raw = sift_pg_base::guard::opt_slice(raw_ptr.cast::<u8>(), raw_len as usize);
-        agg.version = agg.version.max(i32::from(hdr.version));
-        agg.raw_bytes += raw_len as i64;
-        let dist_bytes = if hdr.dist_off != 0 && hdr.dist_off <= raw_len { raw_len - hdr.dist_off } else { 0 };
-        let cd_size = if layout == WireLayout::LegacyV2 { 88u64 } else { 152u64 };
-        let is_byte_dir = matches!(layout, WireLayout::Compact | WireLayout::Soa);
-        let mut cell_bytes = 0u64;
-        for k in 0..u64::from(hdr.ncubes) {
-            let off = (hdr.cubes_off + k * cd_size) as usize;
-            sift_pg_base::pg::frame::global::result(|| {
-                let cd = PreaggCubeDesc::decode(layout, &raw[off..off + cd_size as usize])?;
-                let gdir_last = cd.gran_dir_off as usize + (hdr.ngranules as usize) * size_of::<u32>();
-                let last =
-                    u32::from_le_bytes([raw[gdir_last], raw[gdir_last + 1], raw[gdir_last + 2], raw[gdir_last + 3]]);
-                cell_bytes +=
-                    if !is_byte_dir { u64::from(last) * (cd.wire_cell_size(layout) as u64) } else { u64::from(last) };
-                Ok(())
-            });
-        }
-        agg.dist_bytes += dist_bytes as i64;
-        agg.cell_bytes += cell_bytes as i64;
-        agg.header_bytes += (raw_len - cell_bytes - dist_bytes) as i64;
-        host_free(raw_ptr);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    accum_preagg_section(rel: &sift_abi::HostRel, part: &CPart, tag: u16, agg: &mut CPreaggBreakdownAgg) => { { let sec = sift_part_section(ptr::from_ref(part).cast(), tag); if sec.is_null() { return; } let sec = &*sec; agg.parts += 1; agg.rows += part.hdr().nrows as i64; agg.stored_bytes += sec.len as i64; if (sec.flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0 { agg.compressed = true; } let Some((raw_ptr, raw_len, layout, hdr)) = read_preagg_section_raw(rel, part, tag) else { return; }; let raw = sift_pg_base::guard::opt_slice(raw_ptr.cast::<u8>(), raw_len as usize); agg.version = agg.version.max(i32::from(hdr.version)); agg.raw_bytes += raw_len as i64; let dist_bytes = if hdr.dist_off != 0 && hdr.dist_off <= raw_len { raw_len - hdr.dist_off } else { 0 }; let cd_size = if layout == WireLayout::LegacyV2 { 88u64 } else { 152u64 }; let is_byte_dir = matches!(layout, WireLayout::Compact | WireLayout::Soa); let mut cell_bytes = 0u64; for k in 0..u64::from(hdr.ncubes) { let off = (hdr.cubes_off + k * cd_size) as usize; sift_pg_base::pg::frame::global::result(|| { let cd = PreaggCubeDesc::decode(layout, &raw[off..off + cd_size as usize])?; let gdir_last = cd.gran_dir_off as usize + (hdr.ngranules as usize) * size_of::<u32>(); let last = u32::from_le_bytes([raw[gdir_last], raw[gdir_last + 1], raw[gdir_last + 2], raw[gdir_last + 3]]); cell_bytes += if !is_byte_dir { u64::from(last) * (cd.wire_cell_size(layout) as u64) } else { u64::from(last) }; Ok(()) }); } agg.dist_bytes += dist_bytes as i64; agg.cell_bytes += cell_bytes as i64; agg.header_bytes += (raw_len - cell_bytes - dist_bytes) as i64; host_free(raw_ptr); } };
 }
 fn accum_soa_section(rel: &sift_abi::HostRel, part: &CPart, tag: u16, agg: &mut CPreaggSoaInfoAgg) {
     unsafe {
@@ -298,218 +243,26 @@ unsafe extern "C" fn visit_soa_cb(
         visit_preagg_sections(&*rel, part_id, &*pd, &mut *arg.cast::<[CPreaggSoaInfoAgg; 2]>(), accum_soa_section)
     };
 }
-pub fn sift_rs_test_preagg_storage_breakdown(rel: &sift_abi::HostRel, agg_out: &mut [CPreaggBreakdownAgg; 2]) {
-    unsafe { sift_test_for_each_part(rel.as_ptr(), visit_breakdown_cb, agg_out.as_mut_ptr().cast()) };
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_test_preagg_storage_breakdown(rel: &sift_abi::HostRel, agg_out: &mut [CPreaggBreakdownAgg; 2]) => { { sift_test_for_each_part(rel.as_ptr(), visit_breakdown_cb, agg_out.as_mut_ptr().cast()) }; };
 }
-pub fn sift_rs_test_preagg_soa_info(rel: &sift_abi::HostRel, agg_out: &mut [CPreaggSoaInfoAgg; 2]) {
-    unsafe { sift_test_for_each_part(rel.as_ptr(), visit_soa_cb, agg_out.as_mut_ptr().cast()) };
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_test_preagg_soa_info(rel: &sift_abi::HostRel, agg_out: &mut [CPreaggSoaInfoAgg; 2]) => { { sift_test_for_each_part(rel.as_ptr(), visit_soa_cb, agg_out.as_mut_ptr().cast()) }; };
 }
-pub fn sift_rs_test_preagg_contrib_tree_state(rel: &sift_abi::HostRel, fallbacks: i64, vals_out: &mut [i64]) {
-    unsafe {
-        let vals = vals_out;
-        vals.fill(0);
-        let meta = sift_col_meta_read(rel.as_ptr());
-        let mut ledger = SiftDerivedLedger::default();
-        sift_derived_ledger_read(rel.as_ptr(), (&raw const meta).cast(), &mut ledger, false);
-        for r in &ledger.records[..] {
-            let is_contrib = (r.link.flags & SIFT_DERIVED_CONTRIB_NODE) != 0;
-            if r.link.src_gen == SIFT_DERIVED_GLOBAL_GEN {
-                vals[0] = 1;
-                if is_contrib {
-                    vals[1] = 1;
-                    vals[2] = i64::from(r.link.src_ndead >> 16);
-                }
-            }
-            if is_contrib {
-                vals[3] += 1;
-                vals[5] = vals[5].max(i64::from(r.link.src_ndead & 0xFFFF));
-            } else if r.link.src_gen < SIFT_DERIVED_CONTRIB_GEN_BASE {
-                vals[4] += 1;
-            }
-        }
-        vals[6] = fallbacks;
-        ledger.records.free();
-        ledger.blocks.free();
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_test_preagg_contrib_tree_state(rel: &sift_abi::HostRel, fallbacks: i64, vals_out: &mut [i64]) => { { let vals = vals_out; vals.fill(0); let meta = sift_col_meta_read(rel.as_ptr()); let mut ledger = SiftDerivedLedger::default(); sift_derived_ledger_read(rel.as_ptr(), (&raw const meta).cast(), &mut ledger, false); for r in &ledger.records[..] { let is_contrib = (r.link.flags & SIFT_DERIVED_CONTRIB_NODE) != 0; if r.link.src_gen == SIFT_DERIVED_GLOBAL_GEN { vals[0] = 1; if is_contrib { vals[1] = 1; vals[2] = i64::from(r.link.src_ndead >> 16); } } if is_contrib { vals[3] += 1; vals[5] = vals[5].max(i64::from(r.link.src_ndead & 0xFFFF)); } else if r.link.src_gen < SIFT_DERIVED_CONTRIB_GEN_BASE { vals[4] += 1; } } vals[6] = fallbacks; ledger.records.free(); ledger.blocks.free(); } };
 }
-pub fn sift_rs_test_derived_granule_coverage(rel: &sift_abi::HostRel, target_gen: u64, vals_out: &mut [i64]) {
-    unsafe {
-        let vals = vals_out;
-        vals.fill(0);
-        let meta = sift_col_meta_read(rel.as_ptr());
-        let mut ledger = SiftDerivedLedger::default();
-        sift_derived_ledger_read(rel.as_ptr(), (&raw const meta).cast(), &mut ledger, false);
-        let mut max_end = 0u32;
-        for r in &ledger.records[..] {
-            if r.link.src_gen != target_gen {
-                continue;
-            }
-            vals[0] += 1;
-            max_end = max_end.max(r.granule + r.granule_span());
-        }
-        if max_end > 0 {
-            let cov = host_alloc_array::<u32>(max_end as usize, true);
-            for r in &ledger.records[..] {
-                if r.link.src_gen != target_gen {
-                    continue;
-                }
-                let start = r.granule;
-                let end = start + r.granule_span();
-                for g in start..end {
-                    *cov.add(g as usize) += 1;
-                }
-            }
-            vals[1] = i64::from(max_end);
-            vals[5] = i64::from(*cov);
-            for &c in opt_slice(cov, max_end as usize) {
-                if c > 1 {
-                    vals[2] += 1;
-                } else if c == 0 {
-                    vals[3] += 1;
-                }
-                vals[4] = vals[4].max(i64::from(c));
-                vals[5] = vals[5].min(i64::from(c));
-            }
-            host_free(cov);
-        }
-        ledger.records.free();
-        ledger.blocks.free();
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_test_derived_granule_coverage(rel: &sift_abi::HostRel, target_gen: u64, vals_out: &mut [i64]) => { { let vals = vals_out; vals.fill(0); let meta = sift_col_meta_read(rel.as_ptr()); let mut ledger = SiftDerivedLedger::default(); sift_derived_ledger_read(rel.as_ptr(), (&raw const meta).cast(), &mut ledger, false); let mut max_end = 0u32; for r in &ledger.records[..] { if r.link.src_gen != target_gen { continue; } vals[0] += 1; max_end = max_end.max(r.granule + r.granule_span()); } if max_end > 0 { let cov = host_alloc_array::<u32>(max_end as usize, true); for r in &ledger.records[..] { if r.link.src_gen != target_gen { continue; } let start = r.granule; let end = start + r.granule_span(); for g in start..end { *cov.add(g as usize) += 1; } } vals[1] = i64::from(max_end); vals[5] = i64::from(*cov); for &c in opt_slice(cov, max_end as usize) { if c > 1 { vals[2] += 1; } else if c == 0 { vals[3] += 1; } vals[4] = vals[4].max(i64::from(c)); vals[5] = vals[5].min(i64::from(c)); } host_free(cov); } ledger.records.free(); ledger.blocks.free(); } };
 }
-pub fn sift_rs_test_f2_preagg_run(
-    rel: &sift_abi::HostRel,
-    d: &SiftPartDesc,
-    part_id: u32,
-    g: u32,
-    out: &mut CTestPreaggRunOut,
-) -> bool {
-    unsafe {
-        let d_ref = &*d;
-        let o = &mut *out;
-        *o = CTestPreaggRunOut::default();
-        let p = (crate::host::sift_part_open(rel.as_ptr(), d_ref.header_blk, d_ref.part_gen, part_id)).cast::<CPart>();
-        let pp = sift_preagg_part_open(rel.as_ptr(), p.cast());
-        let dv = part_deletes(rel, d_ref, part_id, &*p);
-        let dg = dv.as_ref().and_then(|v| sift_dv_granule(v, g));
-        let mut gd = CSiftGranuleDesc::default();
-        let rec = crate::host::sift_part_read_granule(rel.as_ptr(), p.cast(), g, (&raw mut gd).cast());
-        let v = sift_granule_open_part(Some(rel), p, rec, gd.data_len, &gd);
-        let (Some(pp), Some(dg)) = (pp.as_ref(), dg) else { return false };
-        let Some(k) = pp.cube[..usize::from(pp.hdr.ncubes)].iter().position(|cube| cube.ndims == 1) else {
-            return false;
-        };
-        let cd = &pp.cube[k];
-        let k = k as c_int;
-        let mut gran = CPreaggGran::default();
-        sift_preagg_gran_read(rel.as_ptr(), pp, k, g, &mut gran);
-        let reads = all_reads();
-        if !sift_preagg_v2_subtract(cd, &mut gran, (&raw const v), dg.rows, dg.ndead as u16, &reads) {
-            o.fallback = true;
-            o.ndead = dg.ndead;
-            o.nrows = c_int::from(gd.nrows);
-            let cap = 1228u32.min((u32::from(gd.nrows) * 15) / 100);
-            o.delta_ok = c_int::from((dg.ndead as u32) <= cap);
-            return true;
-        }
-        let dead = callback_result(alloc_typed::<bool>(usize::from(gd.nrows).max(1), true));
-        let rows_s = sift_pg_base::guard::opt_slice(dg.rows, dg.ndead as usize);
-        for i in 0..(dg.ndead as usize) {
-            *dead.add(usize::from(rows_s[i])) = true;
-        }
-        let csz = cd.cell_size();
-        let mut cells: c_int = 0;
-        let mut live: c_int = 0;
-        for c in 0..(gran.ncells as usize) {
-            let gh = &*gran.cells.byte_add(c * csz).cast::<SiftPreaggGroupHdr>();
-            if gh.row_count > 0 && gh.dim_null_mask == 0 {
-                cells += 1;
-            }
-            live += gh.row_count as i32;
-        }
-        o.ok =
-            sift_rs_test_preagg_cube_diff(rel, &*pp, k, &gran, &v, Some(opt_slice(dead, usize::from(gd.nrows)))) == 0;
-        o.cells = cells;
-        o.live = live;
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_test_f2_preagg_run(rel: &sift_abi::HostRel, d: &SiftPartDesc, part_id: u32, g: u32, out: &mut CTestPreaggRunOut,) -> bool => { { let d_ref = &*d; let o = &mut *out; *o = CTestPreaggRunOut::default(); let p = (crate::host::sift_part_open(rel.as_ptr(), d_ref.header_blk, d_ref.part_gen, part_id)).cast::<CPart>(); let pp = sift_preagg_part_open(rel.as_ptr(), p.cast()); let dv = part_deletes(rel, d_ref, part_id, &*p); let dg = dv.as_ref().and_then(|v| sift_dv_granule(v, g)); let mut gd = CSiftGranuleDesc::default(); let rec = crate::host::sift_part_read_granule(rel.as_ptr(), p.cast(), g, (&raw mut gd).cast()); let v = sift_granule_open_part(Some(rel), p, rec, gd.data_len, &gd); let (Some(pp), Some(dg)) = (pp.as_ref(), dg) else { return false }; let Some(k) = pp.cube[..usize::from(pp.hdr.ncubes)].iter().position(|cube| cube.ndims == 1) else { return false; }; let cd = &pp.cube[k]; let k = k as c_int; let mut gran = CPreaggGran::default(); sift_preagg_gran_read(rel.as_ptr(), pp, k, g, &mut gran); let reads = all_reads(); if !sift_preagg_v2_subtract(cd, &mut gran, (&raw const v), dg.rows, dg.ndead as u16, &reads) { o.fallback = true; o.ndead = dg.ndead; o.nrows = c_int::from(gd.nrows); let cap = 1228u32.min((u32::from(gd.nrows) * 15) / 100); o.delta_ok = c_int::from((dg.ndead as u32) <= cap); return true; } let dead = callback_result(alloc_typed::<bool>(usize::from(gd.nrows).max(1), true)); let rows_s = sift_pg_base::guard::opt_slice(dg.rows, dg.ndead as usize); for i in 0..(dg.ndead as usize) { *dead.add(usize::from(rows_s[i])) = true; } let csz = cd.cell_size(); let mut cells: c_int = 0; let mut live: c_int = 0; for c in 0..(gran.ncells as usize) { let gh = &*gran.cells.byte_add(c * csz).cast::<SiftPreaggGroupHdr>(); if gh.row_count > 0 && gh.dim_null_mask == 0 { cells += 1; } live += gh.row_count as i32; } o.ok = sift_rs_test_preagg_cube_diff(rel, &*pp, k, &gran, &v, Some(opt_slice(dead, usize::from(gd.nrows)))) == 0; o.cells = cells; o.live = live; true } };
 }
-pub fn sift_rs_test_f2_tstride_verify(
-    rel: &sift_abi::HostRel,
-    part: &CPart,
-    n: c_int,
-    good_out: &mut c_int,
-    strides_out: &mut c_int,
-) {
-    unsafe {
-        let mut good: c_int = 0;
-        let mut strides: c_int = 0;
-        for g in 0..(*part).hdr().ngranules {
-            let cnt = (n - (g as i32) * (SIFT_GRANULE_ROWS as i32)).min(SIFT_GRANULE_ROWS as i32);
-            let mut m: c_int = 0;
-            let st = crate::host::sift_part_read_tstride(rel.as_ptr(), ptr::from_ref(part).cast(), g, &mut m)
-                .cast::<CTimeStride>();
-            let mut ok = m == (cnt + SIFT_TSTRIDE_ROWS - 1) / SIFT_TSTRIDE_ROWS;
-            let st_s = sift_pg_base::guard::opt_slice(st, (m) as usize);
-            for k in 0..m {
-                if !ok {
-                    break;
-                }
-                let first = i64::from(g) * (SIFT_GRANULE_ROWS as i64) + i64::from(k) * i64::from(SIFT_TSTRIDE_ROWS);
-                let end = (first + i64::from(SIFT_TSTRIDE_ROWS))
-                    .min(i64::from(g) * (SIFT_GRANULE_ROWS as i64) + i64::from(cnt));
-                let s = &st_s[k as usize];
-                ok = s.time_min == first && s.time_max == end - 1;
-            }
-            if ok {
-                good += 1;
-            }
-            strides += m;
-        }
-        *good_out = good;
-        *strides_out = strides;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_test_f2_tstride_verify(rel: &sift_abi::HostRel, part: &CPart, n: c_int, good_out: &mut c_int, strides_out: &mut c_int,) => { { let mut good: c_int = 0; let mut strides: c_int = 0; for g in 0..(*part).hdr().ngranules { let cnt = (n - (g as i32) * (SIFT_GRANULE_ROWS as i32)).min(SIFT_GRANULE_ROWS as i32); let mut m: c_int = 0; let st = crate::host::sift_part_read_tstride(rel.as_ptr(), ptr::from_ref(part).cast(), g, &mut m) .cast::<CTimeStride>(); let mut ok = m == (cnt + SIFT_TSTRIDE_ROWS - 1) / SIFT_TSTRIDE_ROWS; let st_s = sift_pg_base::guard::opt_slice(st, (m) as usize); for k in 0..m { if !ok { break; } let first = i64::from(g) * (SIFT_GRANULE_ROWS as i64) + i64::from(k) * i64::from(SIFT_TSTRIDE_ROWS); let end = (first + i64::from(SIFT_TSTRIDE_ROWS)) .min(i64::from(g) * (SIFT_GRANULE_ROWS as i64) + i64::from(cnt)); let s = &st_s[k as usize]; ok = s.time_min == first && s.time_max == end - 1; } if ok { good += 1; } strides += m; } *good_out = good; *strides_out = strides; } };
 }
-pub fn sift_rs_test_f2_part_digest_one(
-    rel: &sift_abi::HostRel,
-    pd: &SiftPartDesc,
-    part_id: u32,
-    ngranules_out: &mut u32,
-) -> u32 {
-    unsafe {
-        let pd = &*pd;
-        let part = (crate::host::sift_part_open(rel.as_ptr(), pd.header_blk, pd.part_gen, part_id)).cast::<CPart>();
-        let mut dlen = 0u64;
-        let dicts = sift_part_read_section(rel.as_ptr(), part.cast(), SEC_DICTS, &mut dlen);
-        let mut cap: usize = (dlen as usize).max(4096);
-        let mut buf = callback_result(alloc_typed::<u8>(cap, false));
-        let mut len = 0usize;
-        if !dicts.is_null() && dlen > 0 {
-            sift_pg_base::guard::copy_opt(dicts.cast::<u8>(), buf, dlen as usize);
-            len = dlen as usize;
-        }
-        let ng = (*part).hdr().ngranules;
-        for g in 0..ng {
-            let mut gd = CSiftGranuleDesc::default();
-            let rec = crate::host::sift_part_read_granule(rel.as_ptr(), part.cast(), g, (&raw mut gd).cast());
-            let need = len + gd.data_len as usize;
-            if need > cap {
-                cap = need.next_power_of_two().max(cap);
-                let nb = callback_result(alloc_typed::<u8>(cap, false));
-                if len > 0 {
-                    sift_pg_base::guard::copy_opt(buf, nb, len);
-                }
-                host_free(buf);
-                buf = nb;
-            }
-            sift_pg_base::guard::copy_opt(rec.cast::<u8>(), buf.add(len), gd.data_len as usize);
-            len += gd.data_len as usize;
-            host_free(rec);
-        }
-        let crc = sift_crc32c(buf.cast(), len);
-        host_free(buf);
-        *ngranules_out = ng;
-        crc
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_test_f2_part_digest_one(rel: &sift_abi::HostRel, pd: &SiftPartDesc, part_id: u32, ngranules_out: &mut u32,) -> u32 => { { let pd = &*pd; let part = (crate::host::sift_part_open(rel.as_ptr(), pd.header_blk, pd.part_gen, part_id)).cast::<CPart>(); let mut dlen = 0u64; let dicts = sift_part_read_section(rel.as_ptr(), part.cast(), SEC_DICTS, &mut dlen); let mut cap: usize = (dlen as usize).max(4096); let mut buf = callback_result(alloc_typed::<u8>(cap, false)); let mut len = 0usize; if !dicts.is_null() && dlen > 0 { sift_pg_base::guard::copy_opt(dicts.cast::<u8>(), buf, dlen as usize); len = dlen as usize; } let ng = (*part).hdr().ngranules; for g in 0..ng { let mut gd = CSiftGranuleDesc::default(); let rec = crate::host::sift_part_read_granule(rel.as_ptr(), part.cast(), g, (&raw mut gd).cast()); let need = len + gd.data_len as usize; if need > cap { cap = need.next_power_of_two().max(cap); let nb = callback_result(alloc_typed::<u8>(cap, false)); if len > 0 { sift_pg_base::guard::copy_opt(buf, nb, len); } host_free(buf); buf = nb; } sift_pg_base::guard::copy_opt(rec.cast::<u8>(), buf.add(len), gd.data_len as usize); len += gd.data_len as usize; host_free(rec); } let crc = sift_crc32c(buf.cast(), len); host_free(buf); *ngranules_out = ng; crc } };
 }
 pub fn sift_rs_test_f2_order_scan(
     rel: &sift_abi::HostRel,

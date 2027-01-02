@@ -46,7 +46,7 @@ pub fn sift_agg_preagg_scope_bind(
     if !sift_agg_preagg_row_dim(sd) {
         return None;
     }
-    let skind = unsafe { sift_preagg_dimension_kind(sd) };
+    let skind = sift_preagg_dimension_kind(sd);
     if skind != u32::from(SIFT_PDIM_INT64) && skind != u32::from(SIFT_PDIM_DICT32) {
         return None;
     }

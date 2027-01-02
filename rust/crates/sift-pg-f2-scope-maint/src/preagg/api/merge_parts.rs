@@ -66,88 +66,29 @@ pub unsafe extern "C" fn sift_preagg_merge_dictionary(
         ok
     }
 }
-pub(crate) unsafe fn sift_preagg_union_part_dicts(
-    index: Option<&sift_abi::HostRel>,
-    leaf: c_int,
-    parts: *const *const sift_pg_col::host::types::CSiftPart,
-    n: c_int,
-    image: bool,
-    out: *mut *mut SiftDictEnc,
-    part_codes: *mut *const u32,
-) -> bool {
-    unsafe {
-        let nu = n.max(0) as usize;
-        let source = host_alloc_array::<*const SiftPartDictC>(nu, false);
-        let empty = SiftPartDictC::default();
-        let source_s = sift_pg_base::guard::opt_slice_mut(source, nu);
-        let parts_s = sift_pg_base::guard::opt_slice(parts, nu);
-        for p in 0..nu {
-            let d = load_part_dict(index, &*parts_s[p], leaf);
-            if d.is_null() {
-                if !image {
-                    return false;
-                }
-                source_s[p] = &empty;
-            } else {
-                source_s[p] = d;
-            }
-        }
-        if !sift_preagg_merge_dictionary(source, n, out) {
-            return false;
-        }
-        if !(*out).is_null() {
-            sift_stat_add(SIFT_STAT_PREAGG_DICT_MERGE_VALUES, i64::from((**out).nrows));
-            let mut at = 0usize;
-            let part_codes_s = sift_pg_base::guard::opt_slice_mut(part_codes, nu);
-            let source_s = sift_pg_base::guard::opt_slice(source, nu);
-            for p in 0..nu {
-                part_codes_s[p] = (**out).row_codes.add(at);
-                at += (*source_s[p]).n as usize;
-            }
-        }
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_preagg_union_part_dicts(index: Option<&sift_abi::HostRel>, leaf: c_int, parts: *const *const sift_pg_col::host::types::CSiftPart, n: c_int, image: bool, out: *mut *mut SiftDictEnc, part_codes: *mut *const u32,) -> bool => { { let nu = n.max(0) as usize; let source = host_alloc_array::<*const SiftPartDictC>(nu, false); let empty = SiftPartDictC::default(); let source_s = sift_pg_base::guard::opt_slice_mut(source, nu); let parts_s = sift_pg_base::guard::opt_slice(parts, nu); for p in 0..nu { let d = load_part_dict(index, &*parts_s[p], leaf); if d.is_null() { if !image { return false; } source_s[p] = &empty; } else { source_s[p] = d; } } if !sift_preagg_merge_dictionary(source, n, out) { return false; } if !(*out).is_null() { sift_stat_add(SIFT_STAT_PREAGG_DICT_MERGE_VALUES, i64::from((**out).nrows)); let mut at = 0usize; let part_codes_s = sift_pg_base::guard::opt_slice_mut(part_codes, nu); let source_s = sift_pg_base::guard::opt_slice(source, nu); for p in 0..nu { part_codes_s[p] = (**out).row_codes.add(at); at += (*source_s[p]).n as usize; } } true } };
 }
-pub unsafe fn sift_preagg_cell_merge(cd: *const SiftPreaggCubeDesc, out: *mut c_void, inp: *const c_void) -> bool {
-    unsafe {
-        let cd = &*cd;
-        let out = opt_slice_mut(out.cast::<u8>(), cd.cell_size());
-        crate::pg_result_val(None, || {
-            let mut cell = PreaggCell::decode_aos(cd, WireLayout::LegacyRc8, out)?;
-            let other = PreaggCell::decode_aos(cd, WireLayout::LegacyRc8, opt_slice(inp.cast::<u8>(), cd.cell_size()))?;
-            let mut enc = Vec::with_capacity(out.len());
-            if !merge_cell(cd, &mut cell, &other) {
-                return Ok(false);
-            }
-            cell.encode_aos_into(cd, WireLayout::LegacyRc8, &mut enc);
-            let fits = enc.len() == out.len();
-            if fits {
-                out.copy_from_slice(&enc);
-            }
-            Ok(fits)
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_cell_merge(cd: *const SiftPreaggCubeDesc, out: *mut c_void, inp: *const c_void) -> bool => { { let cd = &*cd; let out = opt_slice_mut(out.cast::<u8>(), cd.cell_size()); crate::pg_result_val(None, || { let mut cell = PreaggCell::decode_aos(cd, WireLayout::LegacyRc8, out)?; let other = PreaggCell::decode_aos(cd, WireLayout::LegacyRc8, opt_slice(inp.cast::<u8>(), cd.cell_size()))?; let mut enc = Vec::with_capacity(out.len()); if !merge_cell(cd, &mut cell, &other) { return Ok(false); } cell.encode_aos_into(cd, WireLayout::LegacyRc8, &mut enc); let fits = enc.len() == out.len(); if fits { out.copy_from_slice(&enc); } Ok(fits) }) } };
 }
-/// Opens a section that is in no part yet, or returns null if it is not one of a preaggregate.
-///
-/// # Safety
-/// The index of the opener is open, and the part lives in the current context.
-pub(crate) fn sift_preagg_section_open(
-    op: &CPreaggSectionOpener,
-    section: &[u8],
-    rows: u64,
-    ngranules: u32,
-) -> *mut CPreaggPart {
-    let shape =
+crate::scope::store::pg::pg_safe_fns! {
+    /// Opens a section that is in no part yet, or returns null if it is not one of a preaggregate.
+    ///
+    /// # Safety
+    /// The index of the opener is open, and the part lives in the current context.
+    pub(crate) sift_preagg_section_open(op: &CPreaggSectionOpener, section: &[u8], rows: u64, ngranules: u32,) -> *mut CPreaggPart => {
+let shape =
         PayloadShape { level: u16::from(op.level), ncols: op.ncols, rows, ngranules, granule_rows: op.granule_rows };
     let payload = Payload::new(PayloadSection::new(SiftSectionTag::SecPreagg, section));
     // SAFETY: the caller upholds the same contract.
-    unsafe {
+    {
         let (part, _) = crate::pg_result_val(op.index.cast::<sift_abi::HostRel>().as_ref(), || {
             payload.in_memory(&*op.index, shape)
         });
         sift_preagg_part_open(op.index, part)
     }
+    };
 }
 fn merge_state(cube: SiftPreaggCubeDesc, sketches: &[SiftPreaggSketchSpec], packed: bool) -> MergeGroupsState {
     let used = sketches.iter().take(usize::from(cube.nsketches));

@@ -84,55 +84,19 @@ pub use sift_abi::hash::fmix64;
 pub(crate) const fn mult_add(a: u32, b: u32) -> u32 {
     if a >= SIFT_PDIST_MULT_SAT - b { SIFT_PDIST_MULT_SAT } else { a + b }
 }
-#[inline]
-pub(crate) fn dist_mult_ptr(a: &SiftPreaggDistinct) -> *mut u32 {
-    unsafe { a.vals.add(usize::from(a.cap)).cast::<u32>() }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) dist_mult_ptr(a: &SiftPreaggDistinct) -> *mut u32 => { { a.vals.add(usize::from(a.cap)).cast::<u32>() } };
 }
-#[inline]
-pub(crate) fn dist_slots_ptr(a: &SiftPreaggDistinct) -> *mut u16 {
-    unsafe { dist_mult_ptr(a).add(usize::from(a.cap)).cast::<u16>() }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) dist_slots_ptr(a: &SiftPreaggDistinct) -> *mut u16 => { { dist_mult_ptr(a).add(usize::from(a.cap)).cast::<u16>() } };
 }
-pub(crate) fn dist_probe(a: &SiftPreaggDistinct, v: i64) -> usize {
-    unsafe {
-        let mask = 2 * usize::from(a.cap) - 1;
-        let slots = dist_slots_ptr(a);
-        let mut at = (fmix64(v as u64) as usize) & mask;
-        loop {
-            let s = *slots.add(at);
-            if s == 0 || *a.vals.add(usize::from(s - 1)) == v {
-                return at;
-            }
-            at = (at + 1) & mask;
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) dist_probe(a: &SiftPreaggDistinct, v: i64) -> usize => { { let mask = 2 * usize::from(a.cap) - 1; let slots = dist_slots_ptr(a); let mut at = (fmix64(v as u64) as usize) & mask; loop { let s = *slots.add(at); if s == 0 || *a.vals.add(usize::from(s - 1)) == v { return at; } at = (at + 1) & mask; } } };
 }
-pub(crate) fn dist_grow(a: &mut SiftPreaggDistinct) {
-    unsafe {
-        let cap: u16 = if a.cap == 0 { 4 } else { a.cap * 2 };
-        let extra = if a.packed { 2 * size_of::<u16>() } else { 0 };
-        let bytes = usize::from(cap) * (size_of::<i64>() + size_of::<u32>() + extra);
-        let vals = callback_result(alloc_typed::<u8>(bytes, false)).cast::<i64>();
-        if a.n > 0 && !a.vals.is_null() {
-            let n = usize::from(a.n);
-            sift_pg_base::guard::copy_opt(a.vals, vals, n);
-            let old_mult = dist_mult_ptr(a);
-            let new_mult = vals.add(usize::from(cap)).cast::<u32>();
-            sift_pg_base::guard::copy_opt(old_mult, new_mult, n);
-            host_free_ptr(a.vals);
-        }
-        a.vals = vals;
-        a.cap = cap;
-        if a.packed {
-            let slots = dist_slots_ptr(a);
-            sift_pg_base::guard::opt_slice_mut(slots, 2 * usize::from(cap)).fill(0);
-            let vals_s = sift_pg_base::guard::opt_slice(a.vals, usize::from(a.n));
-            for i in 0..a.n {
-                let v = vals_s[usize::from(i)];
-                let at = dist_probe(a, v);
-                *slots.add(at) = i + 1;
-            }
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) dist_grow(a: &mut SiftPreaggDistinct) => { { let cap: u16 = if a.cap == 0 { 4 } else { a.cap * 2 }; let extra = if a.packed { 2 * size_of::<u16>() } else { 0 }; let bytes = usize::from(cap) * (size_of::<i64>() + size_of::<u32>() + extra); let vals = callback_result(alloc_typed::<u8>(bytes, false)).cast::<i64>(); if a.n > 0 && !a.vals.is_null() { let n = usize::from(a.n); sift_pg_base::guard::copy_opt(a.vals, vals, n); let old_mult = dist_mult_ptr(a); let new_mult = vals.add(usize::from(cap)).cast::<u32>(); sift_pg_base::guard::copy_opt(old_mult, new_mult, n); host_free_ptr(a.vals); } a.vals = vals; a.cap = cap; if a.packed { let slots = dist_slots_ptr(a); sift_pg_base::guard::opt_slice_mut(slots, 2 * usize::from(cap)).fill(0); let vals_s = sift_pg_base::guard::opt_slice(a.vals, usize::from(a.n)); for i in 0..a.n { let v = vals_s[usize::from(i)]; let at = dist_probe(a, v); *slots.add(at) = i + 1; } } } };
 }
 pub unsafe extern "C" fn sift_preagg_dist_iter_init(
     it: *mut SiftPreaggDistIter,

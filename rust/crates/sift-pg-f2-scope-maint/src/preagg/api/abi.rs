@@ -227,10 +227,9 @@ pub struct CDerivedOps {
         Option<unsafe extern "C" fn(*mut c_void, &SiftDerivedLedger, &mut UncommittedGuard, u64) -> bool>,
 }
 const _: () = assert!(size_of::<CDerivedOps>() == 160);
-#[inline]
-pub(crate) unsafe fn granule_hdr_chunk(hdr: *const CGranuleHeader, idx: usize) -> *const CChunkRef {
-    const _: () = assert!(size_of::<CGranuleHeader>() == 16);
-    unsafe { hdr.add(1).cast::<CChunkRef>().add(idx) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) granule_hdr_chunk(hdr: *const CGranuleHeader, idx: usize) -> *const CChunkRef => { const _: () = assert!(size_of::<CGranuleHeader>() == 16); { hdr.add(1).cast::<CChunkRef>().add(idx) } };
 }
 /// C-ABI mirror of `SiftColMetaPageData` (`src/col/f2/meta.h`, 432 bytes).
 #[repr(C)]

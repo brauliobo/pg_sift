@@ -102,22 +102,8 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
         n
     }
 }
-fn compute_derived_state(index: &sift_abi::HostRel, base: Option<&CDerivedBase>, header: &SiftDerivedLinkHeader) -> u8 {
-    let Some(base) = base else {
-        return SIFT_DERIVED_DETACHED;
-    };
-    if !sift_host_derived_base_has_rel(Some(base)) || header.derived_state == SIFT_DERIVED_DETACHED {
-        return SIFT_DERIVED_DETACHED;
-    }
-    if header.derived_state == 0 {
-        return SIFT_DERIVED_BUILDING;
-    }
-    let mut identity = SiftDerivedLinkHeader::default();
-    sift_host_derived_identity(base, Some(index), &mut identity);
-    if !unsafe { sift_derived_same_base(header, &identity) } {
-        return SIFT_DERIVED_STALE;
-    }
-    header.derived_state
+crate::scope::store::pg::pg_safe_fns! {
+    compute_derived_state(index: &sift_abi::HostRel, base: Option<&CDerivedBase>, header: &SiftDerivedLinkHeader) -> u8 => { let Some(base) = base else { return SIFT_DERIVED_DETACHED; }; if !sift_host_derived_base_has_rel(Some(base)) || header.derived_state == SIFT_DERIVED_DETACHED { return SIFT_DERIVED_DETACHED; } if header.derived_state == 0 { return SIFT_DERIVED_BUILDING; } let mut identity = SiftDerivedLinkHeader::default(); sift_host_derived_identity(base, Some(index), &mut identity); if !{ sift_derived_same_base(header, &identity) } { return SIFT_DERIVED_STALE; } header.derived_state };
 }
 pub unsafe extern "C" fn sift_derived_note_unusable(
     index: *mut sift_abi::HostRel,

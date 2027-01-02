@@ -93,9 +93,11 @@ pub(crate) unsafe fn merge_global(
     }
 }
 
-fn close(runs: Option<Runs>) -> Result<(), SiftError> {
-    // SAFETY: the merge owns its spools, and is done with this one.
-    Ok(runs.map_or(Ok(()), |runs| guard(|| unsafe { runs.close() }))?)
+crate::scope::store::pg::pg_safe_fns! {
+    close(runs: Option<Runs>) -> Result<(), SiftError> => {
+// SAFETY: the merge owns its spools, and is done with this one.
+    Ok(runs.map_or(Ok(()), |runs| guard(|| { runs.close() }))?)
+    };
 }
 
 impl GlobalMerge<'_> {
@@ -123,61 +125,56 @@ impl GlobalMerge<'_> {
         Ok(Some(longest as u64))
     }
 
-    /// Merges the inputs from the one at `first` on. A guard catches the errors that PostgreSQL raises.
-    fn merge_some(
-        &mut self,
-        pass: &GlobalPass,
-        first: usize,
-        cx: McxtRef<'_>,
-        record: &mut SiftDerivedRecord,
-        build: &mut SiftDerivedBuild<'_>,
-    ) -> Result<bool, SiftError> {
-        let (index, ncols) = (self.index, self.spec.plan.ncols);
-        let parts = cx.alloc_zeroed_slice::<*const CSiftPart>(pass.fan.min(pass.count - first))?;
-        let (mut charge, mut rows) = (parts.len() as u64 * pass.input_bytes, 0);
-        sift_host_preagg_check_interrupts();
-        sift_host_preagg_mem_commit(cx.as_ptr().cast(), charge);
-        // SAFETY: the caller upholds the same contract.
-        unsafe {
-            for (at, part) in parts.iter_mut().enumerate() {
-                let (opened, nrows) = match pass.from {
-                    Some(runs) => read_run(index, runs, ncols, cx)?,
-                    None => self.input(first + at, build)?,
-                };
-                (*part, rows) = (opened, rows + nrows);
-                let section = sift_part_section(opened, SiftSectionTag::SecPreagg as u16).as_ref();
-                let packed = SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED;
-                if let Some(section) = section.filter(|section| section.flags & packed != 0) {
-                    charge += sift_part_decoded_size(index, &*opened.cast(), section);
-                    if charge > pass.limit {
-                        return Ok(false);
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Merges the inputs from the one at `first` on. A guard catches the errors that PostgreSQL raises.
+            merge_some(&mut self, pass: &GlobalPass, first: usize, cx: McxtRef<'_>, record: &mut SiftDerivedRecord, build: &mut SiftDerivedBuild<'_>,) -> Result<bool, SiftError> => {
+    let (index, ncols) = (self.index, self.spec.plan.ncols);
+            let parts = cx.alloc_zeroed_slice::<*const CSiftPart>(pass.fan.min(pass.count - first))?;
+            let (mut charge, mut rows) = (parts.len() as u64 * pass.input_bytes, 0);
+            sift_host_preagg_check_interrupts();
+            sift_host_preagg_mem_commit(cx.as_ptr().cast(), charge);
+            // SAFETY: the caller upholds the same contract.
+            {
+                for (at, part) in parts.iter_mut().enumerate() {
+                    let (opened, nrows) = match pass.from {
+                        Some(runs) => read_run(index, runs, ncols, cx)?,
+                        None => self.input(first + at, build)?,
+                    };
+                    (*part, rows) = (opened, rows + nrows);
+                    let section = sift_part_section(opened, SiftSectionTag::SecPreagg as u16).as_ref();
+                    let packed = SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED;
+                    if let Some(section) = section.filter(|section| section.flags & packed != 0) {
+                        charge += sift_part_decoded_size(index, &*opened.cast(), section);
+                        if charge > pass.limit {
+                            return Ok(false);
+                        }
                     }
                 }
+                sift_host_preagg_mem_commit(cx.as_ptr().cast(), charge);
+                let mut inputs = MergeInputs::of_open(cx, index, self.spec, parts)?;
+                if !inputs.unite_dicts()? {
+                    return Ok(false);
+                }
+                let merged = inputs.merge_sections(|_| SiftSectionTag::SecPreagg, SIFT_PREAGG_PART as u8, None)?;
+                let Some(summary) = merged else {
+                    return Ok(false);
+                };
+                let mut payload = Payload::new(PayloadSection::new(SiftSectionTag::SecPreagg, summary));
+                inputs.push_dicts(&mut payload)?;
+                if let Some(runs) = pass.to {
+                    write_run(runs, rows, &payload)?;
+                    return Ok(true);
+                }
+                if build.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
+                    record.link.flags |= SIFT_DERIVED_BATCH_DV;
+                }
+                let ngranules = section_granules(summary);
+                let shape = PayloadShape { level: 1, ncols, rows, ngranules, granule_rows: 0 };
+                payload.write(index, shape, record, &mut build.guard)?;
             }
-            sift_host_preagg_mem_commit(cx.as_ptr().cast(), charge);
-            let mut inputs = MergeInputs::of_open(cx, index, self.spec, parts)?;
-            if !inputs.unite_dicts()? {
-                return Ok(false);
-            }
-            let merged = inputs.merge_sections(|_| SiftSectionTag::SecPreagg, SIFT_PREAGG_PART as u8, None)?;
-            let Some(summary) = merged else {
-                return Ok(false);
+            Ok(true)
             };
-            let mut payload = Payload::new(PayloadSection::new(SiftSectionTag::SecPreagg, summary));
-            inputs.push_dicts(&mut payload)?;
-            if let Some(runs) = pass.to {
-                write_run(runs, rows, &payload)?;
-                return Ok(true);
-            }
-            if build.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
-                record.link.flags |= SIFT_DERIVED_BATCH_DV;
-            }
-            let ngranules = section_granules(summary);
-            let shape = PayloadShape { level: 1, ncols, rows, ngranules, granule_rows: 0 };
-            payload.write(index, shape, record, &mut build.guard)?;
         }
-        Ok(true)
-    }
 
     /// Opens the input at `at`, and returns also its rows: first what is kept, then the members of the ledger.
     fn input(&mut self, at: usize, build: &SiftDerivedBuild<'_>) -> Result<(*const CSiftPart, u64), SiftError> {

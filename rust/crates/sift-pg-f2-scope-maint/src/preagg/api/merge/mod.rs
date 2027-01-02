@@ -56,24 +56,30 @@ struct MergeLineage<'a> {
 }
 
 impl<'a> MergeLineage<'a> {
-    /// # Safety
-    /// The view was filled, and stays in place for `'a`.
-    fn new(view: &'a CSiftCompactLineageView) -> Self {
-        // SAFETY: a filled view has this many sources.
-        Self { view, sources: unsafe { opt_slice(view.sources, view.hdr.nsources as usize) } }
-    }
+    crate::scope::store::pg::pg_safe_methods! {
+            /// # Safety
+            /// The view was filled, and stays in place for `'a`.
+            new(view: &'a CSiftCompactLineageView) -> Self => {
+    // SAFETY: a filled view has this many sources.
+            Self { view, sources: { opt_slice(view.sources, view.hdr.nsources as usize) } }
+            };
+        }
 
-    /// Which column values each granule of the part was written with, if that is known.
-    fn blooms(&self) -> Option<&'a [u64]> {
-        let of_parts = self.view.gran_att_bloom;
-        // SAFETY: a filled view has one for each granule, or none.
-        (!of_parts.is_null()).then(|| unsafe { opt_slice(of_parts, self.view.hdr.ngranules as usize) })
-    }
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Which column values each granule of the part was written with, if that is known.
+            blooms(&self) -> Option<&'a [u64]> => {
+    let of_parts = self.view.gran_att_bloom;
+            // SAFETY: a filled view has one for each granule, or none.
+            (!of_parts.is_null()).then(|| { opt_slice(of_parts, self.view.hdr.ngranules as usize) })
+            };
+        }
 
-    fn granules(&self) -> Option<&'a [CSiftCompactLineageGran]> {
-        // SAFETY: as in `blooms`.
-        (!self.view.grans.is_null()).then(|| unsafe { opt_slice(self.view.grans, self.view.hdr.ngranules as usize) })
-    }
+    crate::scope::store::pg::pg_safe_methods! {
+            granules(&self) -> Option<&'a [CSiftCompactLineageGran]> => {
+    // SAFETY: as in `blooms`.
+            (!self.view.grans.is_null()).then(|| { opt_slice(self.view.grans, self.view.hdr.ngranules as usize) })
+            };
+        }
 
     fn codes(&self, source: u32, leaf: c_int) -> DictMapLookup {
         sift_compact_lineage_dict_map(self.view, source, leaf as u16)
@@ -113,32 +119,36 @@ impl<'a> PreaggMergeJob<'a> {
         unsafe { bms_iter(self.cubes.spec.dict_leaves.cast()) }
     }
 
-    fn granules(&self) -> Result<&'a [CSiftGranuleDesc], SiftError> {
-        if let Some(granules) = self.dir.get() {
-            return Ok(granules);
+    crate::scope::store::pg::pg_safe_methods! {
+            granules(&self) -> Result<&'a [CSiftGranuleDesc], SiftError> => {
+    if let Some(granules) = self.dir.get() {
+                return Ok(granules);
+            }
+            let (rel, part) = (self.cubes.base.rel, self.part);
+            // SAFETY: the base is open, and its part has a descriptor for each granule.
+            let granules = guard(|| {
+                opt_slice(
+                    sift_part_granule_dir(sift_pg_base::pg::held(rel), &*ptr::from_ref(part).cast()),
+                    part.hdr().ngranules as usize,
+                )
+            })?;
+            Ok(self.dir.get_or_init(|| granules))
+            };
         }
-        let (rel, part) = (self.cubes.base.rel, self.part);
-        // SAFETY: the base is open, and its part has a descriptor for each granule.
-        let granules = guard(|| unsafe {
-            opt_slice(
-                sift_part_granule_dir(sift_pg_base::pg::held(rel), &*ptr::from_ref(part).cast()),
-                part.hdr().ngranules as usize,
-            )
-        })?;
-        Ok(self.dir.get_or_init(|| granules))
-    }
 
     fn rows(&self, granules: Range<u32>) -> Result<u64, SiftError> {
         let of_range = &self.granules()?[granules.start as usize..granules.end as usize];
         Ok(of_range.iter().map(|granule| u64::from(granule.nrows)).sum())
     }
 
-    /// The dictionary that the part has for a column, or null.
-    fn dictionary(&self, leaf: c_int) -> Result<*mut SiftDictEnc, SiftError> {
-        let (rel, part) = (self.cubes.base.rel, ptr::from_ref(self.part).cast());
-        // SAFETY: the base is open, and the part is one of it.
-        unsafe { part_dictionary(&*rel, &*part, leaf) }
-    }
+    crate::scope::store::pg::pg_safe_methods! {
+            /// The dictionary that the part has for a column, or null.
+            dictionary(&self, leaf: c_int) -> Result<*mut SiftDictEnc, SiftError> => {
+    let (rel, part) = (self.cubes.base.rel, ptr::from_ref(self.part).cast());
+            // SAFETY: the base is open, and the part is one of it.
+            { part_dictionary(&*rel, &*part, leaf) }
+            };
+        }
 
     fn shape(&self, rows: u64, ngranules: u32) -> PayloadShape {
         PayloadShape {
@@ -250,16 +260,13 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
     }
 }
 
-/// Appends the summaries of a part to the ledger, if they can be made from those of its sources.
-fn merge_source(
-    cubes: CubeJob<'_>,
-    previous: &SiftDerivedLedger,
-    build: &mut SiftDerivedBuild<'_>,
-) -> Result<bool, SiftError> {
-    let CubeJob { index, base, spec, part: desc, part_id, .. } = cubes;
+crate::scope::store::pg::pg_safe_fns! {
+    /// Appends the summaries of a part to the ledger, if they can be made from those of its sources.
+    merge_source(cubes: CubeJob<'_>, previous: &SiftDerivedLedger, build: &mut SiftDerivedBuild<'_>,) -> Result<bool, SiftError> => {
+let CubeJob { index, base, spec, part: desc, part_id, .. } = cubes;
     let mut view = CSiftCompactLineageView::default();
     // SAFETY: the caller upholds the same contract, and the current context outlives the call.
-    unsafe {
+    {
         let (cx, base_desc) = (McxtRef::from_raw(ptr::null_mut()), ptr::from_ref(desc).cast());
         if !guard(|| sift_compact_lineage_read_desc(&*base.rel, &*base_desc, part_id, Some(previous), &mut view))? {
             return Ok(false);
@@ -287,6 +294,7 @@ fn merge_source(
 
         Ok(merged)
     }
+    };
 }
 
 /// Takes over a stored record for the part `desc`, in which its granules have no deletes.
@@ -298,14 +306,10 @@ const fn moved(record: &SiftDerivedRecord, desc: &SiftPartDesc) -> SiftDerivedRe
     moved
 }
 
-/// Links the summaries of the one source of a part, if only columns that the index does not read were changed.
-fn carry_unread_columns(
-    cubes: &CubeJob<'_>,
-    lineage: MergeLineage<'_>,
-    previous: &SiftDerivedLedger,
-    build: &mut SiftDerivedBuild<'_>,
-) -> Result<bool, SiftError> {
-    const MERGE_UNUSABLE: u32 =
+crate::scope::store::pg::pg_safe_fns! {
+    /// Links the summaries of the one source of a part, if only columns that the index does not read were changed.
+    carry_unread_columns(cubes: &CubeJob<'_>, lineage: MergeLineage<'_>, previous: &SiftDerivedLedger, build: &mut SiftDerivedBuild<'_>,) -> Result<bool, SiftError> => {
+const MERGE_UNUSABLE: u32 =
         SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BATCH_CD;
     let (spec, desc, hdr) = (cubes.spec, cubes.part, &lineage.view.hdr);
     if spec.att_bloom == 0
@@ -333,7 +337,7 @@ fn carry_unread_columns(
         }
         if link.flags & SIFT_DERIVED_BASE_DICT_REF != 0 {
             // SAFETY: the set belongs to the spec.
-            for leaf in unsafe { bms_iter(spec.dict_leaves.cast()) } {
+            for leaf in { bms_iter(spec.dict_leaves.cast()) } {
                 if !matches!(lineage.codes(source, leaf), DictMapLookup::Identity) {
                     return Ok(false);
                 }
@@ -351,6 +355,7 @@ fn carry_unread_columns(
     }
     build.count_carried_rows(desc.nrows);
     Ok(true)
+    };
 }
 
 /// Merges the one summary that each source has.

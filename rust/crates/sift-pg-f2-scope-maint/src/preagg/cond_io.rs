@@ -93,57 +93,11 @@ fn cell_key_hash(nullmask: u16, keys: &[i64], ndims: usize) -> u64 {
 fn cmp_cond_entry(a: &SiftPreaggCondEntry, b: &SiftPreaggCondEntry) -> Ordering {
     (a.cube_idx, a.granule, a.cell_idx, a.stream_idx).cmp(&(b.cube_idx, b.granule, b.cell_idx, b.stream_idx))
 }
-fn row_dim_key(c: &SiftColIn, kind: u8, r: usize) -> Option<i64> {
-    unsafe {
-        if kind == SIFT_PDIM_NULLFLAG {
-            let nonnull = c.isnull.is_null() || !*c.isnull.add(r);
-            return Some(i64::from(nonnull));
-        }
-        if !c.isnull.is_null() && *c.isnull.add(r) {
-            return None;
-        }
-        if kind == SIFT_PDIM_MONTH {
-            let day = (*c.i.add(r)) as i32;
-            return Some(i64::from(date_month(day)));
-        }
-        let raw = if c.kind == SIFT_CELL_STR { i64::from(*c.dcode.add(r)) } else { *c.i.add(r) };
-        if let Some(dk) = DimKind::from_u8(kind)
-            && trunc_stride(dk) != 0
-        {
-            return trunc_value(dk, raw);
-        }
-        Some(raw)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    row_dim_key(c: &SiftColIn, kind: u8, r: usize) -> Option<i64> => { { if kind == SIFT_PDIM_NULLFLAG { let nonnull = c.isnull.is_null() || !*c.isnull.add(r); return Some(i64::from(nonnull)); } if !c.isnull.is_null() && *c.isnull.add(r) { return None; } if kind == SIFT_PDIM_MONTH { let day = (*c.i.add(r)) as i32; return Some(i64::from(date_month(day))); } let raw = if c.kind == SIFT_CELL_STR { i64::from(*c.dcode.add(r)) } else { *c.i.add(r) }; if let Some(dk) = DimKind::from_u8(kind) && trunc_stride(dk) != 0 { return trunc_value(dk, raw); } Some(raw) } };
 }
-unsafe fn cond_entry_add_row(
-    e: &mut SiftPreaggCondEntry,
-    sd: &SiftPreaggCondStreamDesc,
-    cols: *const SiftColIn,
-    row: usize,
-) {
-    unsafe {
-        e.row_count += 1;
-        if sd.meas_leaf == SIFT_PREAGG_COND_COUNT_STAR {
-            return;
-        }
-        let mc = &*cols.add(usize::from(sd.meas_leaf));
-        if !mc.isnull.is_null() && *mc.isnull.add(row) {
-            return;
-        }
-        let mut pm = PreaggMeasure::from(e.meas);
-        if sd.meas_kind == SIFT_PMEAS_INT64 || sd.meas_kind == SIFT_PMEAS_NUM64 {
-            if sd.meas_kind == SIFT_PMEAS_NUM64 {
-                pm.flags |= SIFT_PM_IS_NUM64;
-                pm.scale_or_special = u32::from(mc.scale);
-            }
-            let v = *mc.i.add(row);
-            pm.add_i64(v);
-        } else if sd.meas_kind == SIFT_PMEAS_F4 || sd.meas_kind == SIFT_PMEAS_F8 {
-            let v = *mc.f.add(row);
-            pm.add_f8(v, true);
-        }
-        e.meas = SiftPreaggMeasure::from(pm);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    cond_entry_add_row(e: &mut SiftPreaggCondEntry, sd: &SiftPreaggCondStreamDesc, cols: *const SiftColIn, row: usize,) => { { e.row_count += 1; if sd.meas_leaf == SIFT_PREAGG_COND_COUNT_STAR { return; } let mc = &*cols.add(usize::from(sd.meas_leaf)); if !mc.isnull.is_null() && *mc.isnull.add(row) { return; } let mut pm = PreaggMeasure::from(e.meas); if sd.meas_kind == SIFT_PMEAS_INT64 || sd.meas_kind == SIFT_PMEAS_NUM64 { if sd.meas_kind == SIFT_PMEAS_NUM64 { pm.flags |= SIFT_PM_IS_NUM64; pm.scale_or_special = u32::from(mc.scale); } let v = *mc.i.add(row); pm.add_i64(v); } else if sd.meas_kind == SIFT_PMEAS_F4 || sd.meas_kind == SIFT_PMEAS_F8 { let v = *mc.f.add(row); pm.add_f8(v, true); } e.meas = SiftPreaggMeasure::from(pm); } };
 }
 fn cond_entry_merge(dst: &mut SiftPreaggCondEntry, src: &SiftPreaggCondEntry, sd: &SiftPreaggCondStreamDesc) {
     dst.row_count += src.row_count;
@@ -159,44 +113,11 @@ fn cond_entry_merge(dst: &mut SiftPreaggCondEntry, src: &SiftPreaggCondEntry, sd
     let _ = dm.merge(&sm);
     dst.meas = SiftPreaggMeasure::from(dm);
 }
-fn cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if cb.nentries == cb.cap {
-            let max_cap = (MAX_ALLOC_SIZE / size_of::<SiftPreaggCondEntry>()) as u32;
-            let next_cap = if cb.cap == 0 { 64 } else { cb.cap.saturating_mul(2).min(max_cap) };
-            let bytes = (next_cap as usize) * size_of::<SiftPreaggCondEntry>();
-            let dst = sift_pg_base::pg::mcxt::pg_alloc_in(cb.cx, bytes, false)?.cast::<SiftPreaggCondEntry>();
-            if !cb.entries.is_null() && cb.nentries > 0 {
-                sift_pg_base::guard::copy_opt(cb.entries, dst, cb.nentries as usize);
-                host_free_ptr(cb.entries);
-            }
-            cb.entries = dst;
-            cb.cap = next_cap;
-        }
-        *cb.entries.add(cb.nentries as usize) = e;
-        cb.nentries += 1;
-    }
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) -> Result<(), sift_host::SiftError> => { { if cb.nentries == cb.cap { let max_cap = (MAX_ALLOC_SIZE / size_of::<SiftPreaggCondEntry>()) as u32; let next_cap = if cb.cap == 0 { 64 } else { cb.cap.saturating_mul(2).min(max_cap) }; let bytes = (next_cap as usize) * size_of::<SiftPreaggCondEntry>(); let dst = sift_pg_base::pg::mcxt::pg_alloc_in(cb.cx, bytes, false)?.cast::<SiftPreaggCondEntry>(); if !cb.entries.is_null() && cb.nentries > 0 { sift_pg_base::guard::copy_opt(cb.entries, dst, cb.nentries as usize); host_free_ptr(cb.entries); } cb.entries = dst; cb.cap = next_cap; } *cb.entries.add(cb.nentries as usize) = e; cb.nentries += 1; } Ok(()) };
 }
-pub(crate) fn sift_preagg_cond_build_begin(
-    plan: &SiftPreaggPlan,
-    streams: &[SiftPreaggCondStreamDesc],
-    ngranules: u32,
-) -> *mut SiftPreaggCondBuild {
-    unsafe {
-        let cb = host_alloc_array::<SiftPreaggCondBuild>(1, true);
-        if cb.is_null() {
-            return ptr::null_mut();
-        }
-        let b = &mut *cb;
-        b.ncubes = (*plan).ncubes as u16;
-        b.nstreams = streams.len() as u16;
-        b.ngranules = ngranules;
-        b.cx = sift_f2c_current_mem_ctx();
-        let ns = streams.len().min(SIFT_PREAGG_COND_MAX_STREAMS);
-        b.streams[..ns].copy_from_slice(&streams[..ns]);
-        cb
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_preagg_cond_build_begin(plan: &SiftPreaggPlan, streams: &[SiftPreaggCondStreamDesc], ngranules: u32,) -> *mut SiftPreaggCondBuild => { { let cb = host_alloc_array::<SiftPreaggCondBuild>(1, true); if cb.is_null() { return ptr::null_mut(); } let b = &mut *cb; b.ncubes = (*plan).ncubes as u16; b.nstreams = streams.len() as u16; b.ngranules = ngranules; b.cx = sift_f2c_current_mem_ctx(); let ns = streams.len().min(SIFT_PREAGG_COND_MAX_STREAMS); b.streams[..ns].copy_from_slice(&streams[..ns]); cb } };
 }
 pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
     cb: Option<&mut SiftPreaggCondBuild>,
@@ -318,56 +239,8 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
     }
     Ok(())
 }
-pub(crate) fn sift_preagg_cond_build_finish(cb: Option<&mut SiftPreaggCondBuild>, len_out: &mut u64) -> *mut c_void {
-    unsafe {
-        *len_out = 0;
-        let Some(cb) = cb else {
-            return ptr::null_mut();
-        };
-        let b = &mut *cb;
-        if b.nstreams == 0 {
-            return ptr::null_mut();
-        }
-        if b.nentries > 1 && !b.entries.is_null() {
-            let es = sift_pg_base::guard::opt_slice_mut(b.entries, b.nentries as usize);
-            sift_host::sort::sort_by(&mut es[..], &mut |a, b| cmp_cond_entry(a, b));
-            let mut out_n = 0usize;
-            for i in 0..es.len() {
-                if out_n > 0 && cmp_cond_entry(&es[out_n - 1], &es[i]) == Ordering::Equal {
-                    let sidx = usize::from(es[i].stream_idx);
-                    let src = es[i];
-                    cond_entry_merge(&mut es[out_n - 1], &src, &b.streams[sidx]);
-                } else {
-                    es[out_n] = es[i];
-                    out_n += 1;
-                }
-            }
-            b.nentries = out_n as u32;
-        }
-        let hdr = SiftPreaggCondSecHdr {
-            magic: SIFT_PAG_COND_MAGIC,
-            version: SIFT_PAG_COND_VERSION,
-            ncubes: b.ncubes,
-            nstreams: b.nstreams,
-            pad0: 0,
-            ngranules: b.ngranules,
-            nentries: b.nentries,
-            flags: 0,
-        };
-        let sbytes = usize::from(b.nstreams) * size_of::<SiftPreaggCondStreamDesc>();
-        let ebytes = (b.nentries as usize) * size_of::<SiftPreaggCondEntry>();
-        let total = size_of::<SiftPreaggCondSecHdr>() + sbytes + ebytes;
-        let buf = sift_pg_base::pg::error::callback_result(alloc_typed::<u8>(total, false));
-        sift_pg_base::guard::copy_opt((&raw const hdr).cast::<u8>(), buf, size_of::<SiftPreaggCondSecHdr>());
-        let mut off = size_of::<SiftPreaggCondSecHdr>();
-        sift_pg_base::guard::copy_opt(b.streams.as_ptr().cast::<u8>(), buf.add(off), sbytes);
-        off += sbytes;
-        if ebytes > 0 && !b.entries.is_null() {
-            sift_pg_base::guard::copy_opt(b.entries.cast::<u8>(), buf.add(off), ebytes);
-        }
-        *len_out = total as u64;
-        buf.cast()
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_preagg_cond_build_finish(cb: Option<&mut SiftPreaggCondBuild>, len_out: &mut u64) -> *mut c_void => { { *len_out = 0; let Some(cb) = cb else { return ptr::null_mut(); }; let b = &mut *cb; if b.nstreams == 0 { return ptr::null_mut(); } if b.nentries > 1 && !b.entries.is_null() { let es = sift_pg_base::guard::opt_slice_mut(b.entries, b.nentries as usize); sift_host::sort::sort_by(&mut es[..], &mut |a, b| cmp_cond_entry(a, b)); let mut out_n = 0usize; for i in 0..es.len() { if out_n > 0 && cmp_cond_entry(&es[out_n - 1], &es[i]) == Ordering::Equal { let sidx = usize::from(es[i].stream_idx); let src = es[i]; cond_entry_merge(&mut es[out_n - 1], &src, &b.streams[sidx]); } else { es[out_n] = es[i]; out_n += 1; } } b.nentries = out_n as u32; } let hdr = SiftPreaggCondSecHdr { magic: SIFT_PAG_COND_MAGIC, version: SIFT_PAG_COND_VERSION, ncubes: b.ncubes, nstreams: b.nstreams, pad0: 0, ngranules: b.ngranules, nentries: b.nentries, flags: 0, }; let sbytes = usize::from(b.nstreams) * size_of::<SiftPreaggCondStreamDesc>(); let ebytes = (b.nentries as usize) * size_of::<SiftPreaggCondEntry>(); let total = size_of::<SiftPreaggCondSecHdr>() + sbytes + ebytes; let buf = sift_pg_base::pg::error::callback_result(alloc_typed::<u8>(total, false)); sift_pg_base::guard::copy_opt((&raw const hdr).cast::<u8>(), buf, size_of::<SiftPreaggCondSecHdr>()); let mut off = size_of::<SiftPreaggCondSecHdr>(); sift_pg_base::guard::copy_opt(b.streams.as_ptr().cast::<u8>(), buf.add(off), sbytes); off += sbytes; if ebytes > 0 && !b.entries.is_null() { sift_pg_base::guard::copy_opt(b.entries.cast::<u8>(), buf.add(off), ebytes); } *len_out = total as u64; buf.cast() } };
 }
 pub unsafe extern "C" fn sift_preagg_cond_find_stream(
     streams: *const SiftPreaggCondStreamDesc,

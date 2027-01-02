@@ -46,16 +46,18 @@ pub(super) fn section_granules(section: &[u8]) -> u32 {
     u32::from_ne_bytes([section[8], section[9], section[10], section[11]])
 }
 
-/// Whether two lists were made with the same tables, columns and condition.
-pub(super) fn same_lookup(a: &SiftDerivedListPart, b: &SiftDerivedListPart) -> bool {
-    let key = |list: &SiftDerivedListPart| {
+crate::scope::store::pg::pg_safe_fns! {
+    /// Whether two lists were made with the same tables, columns and condition.
+    pub(super) same_lookup(a: &SiftDerivedListPart, b: &SiftDerivedListPart) -> bool => {
+let key = |list: &SiftDerivedListPart| {
         let hdr = &list.hdr;
         (hdr.entity_relid, hdr.lookup_relid, hdr.fk_leaf, hdr.list_group1, hdr.bypass_leaf, hdr.n_out)
     };
     // SAFETY: the condition of an open list is null or a string.
     let condition =
-        |list: &SiftDerivedListPart| unsafe { (!list.where_str.is_null()).then(|| CStr::from_ptr(list.where_str)) };
+        |list: &SiftDerivedListPart| { (!list.where_str.is_null()).then(|| CStr::from_ptr(list.where_str)) };
     key(a) == key(b) && a.hdr.n_out <= 2 && condition(a) == condition(b)
+    };
 }
 
 /// Open payloads whose summaries become one, and the dictionaries of the result.
@@ -84,31 +86,16 @@ impl<'a> MergeInputs<'a> {
         let opened = cx.alloc_zeroed_slice::<*const CSiftPart>(parts.len())?;
         for (slot, part) in opened.iter_mut().zip(parts) {
             // SAFETY: the caller upholds the same contract.
-            *slot = unsafe { sift_part_open_desc(index.as_ptr(), part, SIFT_DERIVED_PART_ID) };
+            *slot = sift_part_open_desc(index.as_ptr(), part, SIFT_DERIVED_PART_ID);
         }
         // SAFETY: as above.
-        unsafe { Self::of_open(cx, index, spec, opened) }
+        Self::of_open(cx, index, spec, opened)
     }
 
-    /// # Safety
-    /// As for [`open`](Self::open), and the parts are open.
-    pub unsafe fn of_open(
-        cx: McxtRef<'a>,
-        index: &'a HostRel,
-        spec: &'a CPreaggIndexSpec,
-        parts: &'a [*const CSiftPart],
-    ) -> Result<Self, SiftError> {
-        let ncols = spec.plan.ncols.max(0) as usize;
-        Ok(Self {
-            cx,
-            index,
-            spec,
-            parts,
-            dicts: cx.alloc_zeroed_slice(ncols)?,
-            maps: cx.alloc_zeroed_slice(ncols * parts.len())?,
-            derived_dicts: [ptr::null_mut(); 2],
-            derived_maps: cx.alloc_zeroed_slice(parts.len())?,
-        })
+    crate::scope::store::pg::pg_safe_methods! {
+        /// # Safety
+        /// As for [`open`](Self::open), and the parts are open.
+        pub of_open(cx: McxtRef<'a>, index: &'a HostRel, spec: &'a CPreaggIndexSpec, parts: &'a [*const CSiftPart],) -> Result<Self, SiftError> => { let ncols = spec.plan.ncols.max(0) as usize; Ok(Self { cx, index, spec, parts, dicts: cx.alloc_zeroed_slice(ncols)?, maps: cx.alloc_zeroed_slice(ncols * parts.len())?, derived_dicts: [ptr::null_mut(); 2], derived_maps: cx.alloc_zeroed_slice(parts.len())?, }) };
     }
 
     pub const fn parts(&self) -> &'a [*const CSiftPart] {
@@ -427,6 +414,6 @@ impl<'a> MergeInputs<'a> {
     /// Adds the dictionaries of the result to its payload.
     pub fn push_dicts(&self, payload: &mut Payload<'_>) -> Result<(), SiftError> {
         // SAFETY: the caller upholds the same contract.
-        unsafe { payload.push_dicts(self.dicts.as_ptr().cast(), self.dicts.len() as c_int, 0) }
+        payload.push_dicts(self.dicts.as_ptr().cast(), self.dicts.len() as c_int, 0)
     }
 }

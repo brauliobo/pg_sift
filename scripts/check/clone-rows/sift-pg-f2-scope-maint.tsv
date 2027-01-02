@@ -142,10 +142,8 @@
 23	fn	mpost_validate_block
 6	fn	new
 11	fn	new
-6	fn	part_buf_append
 4	fn	payload_pages
 48	fn	plan_dirty_key
-8	fn	preagg_cond_parse_raw_rs
 2	fn	preagg_part_delta_ok
 8	fn	prior_deletes
 6	fn	put_hops
@@ -178,7 +176,6 @@
 12	fn	sift_f2s_lists_want
 3	fn	sift_f8_quiet
 3	fn	sift_hdr_rings
-6	fn	sift_host_derived_open_part_rec
 8	fn	sift_list_lookup_source
 8	fn	sift_lookup_bloom_mask
 15	fn	sift_pck2_overlay_pairmap
@@ -190,7 +187,6 @@
 4	fn	sift_pg_w6b_mem_pool_cap
 9	fn	sift_preagg_gran_read_view
 2	fn	sift_preagg_plan_keeps_fact_lists
-11	fn	sift_preagg_same_cube
 15	fn	sift_rs_f2a_emit_stream_stitch_root
 14	fn	sift_rs_f2a_sbld_cut_excl_l1_meas
 16	fn	sift_rs_f2a_scope_excl_days_cubes_stored

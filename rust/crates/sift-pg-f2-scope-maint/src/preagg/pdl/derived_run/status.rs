@@ -105,30 +105,8 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
 pub(crate) fn sift_host_derived_note_building(index: &sift_abi::HostRel, is_scope: bool) {
     crate::host::sift_maint_note_derived_building(rel_oid(index.as_ptr().cast()), is_scope);
 }
-pub(crate) fn sift_host_derived_publish_hooks(
-    info: Option<&sift_abi::PgIndexInfo>,
-    is_proj: bool,
-    has_prev: bool,
-    is_more: bool,
-    after: bool,
-) {
-    pg_call(|| {
-        if !after {
-            if info.is_some() {
-                sift_pdl_pg_f2_progress_phase(12)?;
-            }
-            sift_pdl_pg_ledger_crash(u64::from(is_proj && has_prev))?;
-        } else {
-            unsafe {
-                crate::host::sift_progress_build_count(1, 1);
-                crate::host::sift_progress_build_phase(
-                    if is_more { c"checkpoint".as_ptr() } else { c"publish".as_ptr() },
-                    0,
-                );
-            }
-        }
-        Ok(())
-    });
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_host_derived_publish_hooks(info: Option<&sift_abi::PgIndexInfo>, is_proj: bool, has_prev: bool, is_more: bool, after: bool,) => { pg_call(|| { if !after { if info.is_some() { sift_pdl_pg_f2_progress_phase(12)?; } sift_pdl_pg_ledger_crash(u64::from(is_proj && has_prev))?; } else { { crate::host::sift_progress_build_count(1, 1); crate::host::sift_progress_build_phase( if is_more { c"checkpoint".as_ptr() } else { c"publish".as_ptr() }, 0, ); } } Ok(()) }); };
 }
 pub(crate) fn sift_host_derived_now_and_io(io: Option<&mut [u64; 32]>) -> i64 {
     pg_call_val(|| sift_pdl_pg_get_current_timestamp(io.map_or(ptr::null_mut(), |buf| buf.as_mut_ptr().cast())))

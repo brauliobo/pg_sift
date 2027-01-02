@@ -118,19 +118,13 @@ fn write_range(
     }
     build.append(&record, false)
 }
-/// Writes the summary of `source` from its staged `ranges`.
-///
-/// # Safety
-/// The index is open, the ranges are sections of `spec`, and the current context outlives the call.
-pub(crate) fn sift_preagg_write_ranges(
-    index: &HostRel,
-    source: &SiftDerivedSourcePart,
-    spec: &CPreaggIndexSpec,
-    ranges: &[PreaggRange],
-    read: ReadRange<'_, '_>,
-    build: &mut SiftDerivedBuild<'_>,
-) -> Result<(), SiftError> {
-    let (part, granule_rows) = (&source.part, ranges[0].granule_rows);
+crate::scope::store::pg::pg_safe_fns! {
+    /// Writes the summary of `source` from its staged `ranges`.
+    ///
+    /// # Safety
+    /// The index is open, the ranges are sections of `spec`, and the current context outlives the call.
+    pub(crate) sift_preagg_write_ranges(index: &HostRel, source: &SiftDerivedSourcePart, spec: &CPreaggIndexSpec, ranges: &[PreaggRange], read: ReadRange<'_, '_>, build: &mut SiftDerivedBuild<'_>,) -> Result<(), SiftError> => {
+let (part, granule_rows) = (&source.part, ranges[0].granule_rows);
     let plan = plan_write_ranges(spec.granularity as u8, build.ledger.header.link_mode, part.ngranules, ranges);
     let mut whole = PreaggRange {
         granule_rows,
@@ -143,7 +137,7 @@ pub(crate) fn sift_preagg_write_ranges(
     let mut payload = None;
     if plan.should_merge {
         // SAFETY: the caller upholds the same contract.
-        let merged = guard(|| unsafe { merge_ranges(&*index.as_ptr(), spec, ranges, read) })?;
+        let merged = guard(|| { merge_ranges(&*index.as_ptr(), spec, ranges, read) })?;
         payload = merged.map(summary);
         if plan.part_partials
             && let Some(partials) = merged
@@ -152,7 +146,7 @@ pub(crate) fn sift_preagg_write_ranges(
             let shape = PayloadShape { level, ncols, rows: part.nrows, ngranules: part.ngranules, granule_rows };
             // SAFETY: as above. There are no dictionaries.
             let rolled =
-                guard(|| unsafe { sift_preagg_rollup_partials(&*index.as_ptr(), ptr::null(), shape, partials) })?;
+                guard(|| { sift_preagg_rollup_partials(&*index.as_ptr(), ptr::null(), shape, partials) })?;
             payload = rolled.map(summary);
             match &mut payload {
                 Some(payload) => payload.push(PayloadSection::new(SiftSectionTag::SecPreaggRollup, partials)),
@@ -167,16 +161,18 @@ pub(crate) fn sift_preagg_write_ranges(
         write_range(index, part, spec, *range, Some(&summary(read(at)?)), build)?;
     }
     Ok(())
+    };
 }
-/// Collects the columns that the summaries of `spec` and its predicate read.
-///
-/// # Safety
-/// The base has an open store, and the current context outlives the spec.
-pub(crate) fn sift_preagg_spec_mark_inputs(spec: &mut CPreaggIndexSpec, base: &CDerivedBase) {
-    f2c_phase_visit(F2C_PV_MARK_INPUTS);
+crate::scope::store::pg::pg_safe_fns! {
+    /// Collects the columns that the summaries of `spec` and its predicate read.
+    ///
+    /// # Safety
+    /// The base has an open store, and the current context outlives the spec.
+    pub(crate) sift_preagg_spec_mark_inputs(spec: &mut CPreaggIndexSpec, base: &CDerivedBase) => {
+f2c_phase_visit(F2C_PV_MARK_INPUTS);
     let plan = &spec.plan;
     // SAFETY: the caller upholds the same contract.
-    unsafe {
+    {
         let store = &*base.store.cast::<super::api::abi::CF2Store>();
         let mut leaves = spec.input_leaves;
         for k in 0..plan.ncubes.max(0) as usize {
@@ -212,6 +208,7 @@ pub(crate) fn sift_preagg_spec_mark_inputs(spec: &mut CPreaggIndexSpec, base: &C
         }
         spec.input_leaves = leaves;
     }
+    };
 }
 pub unsafe extern "C" fn sift_preagg_index_finish(
     index: *mut HostRel,
@@ -232,18 +229,14 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
         });
     }
 }
-/// Brings the summaries of a preaggregate of the whole index up to the parts that a refresh has recorded.
-fn finish_global(
-    index: &HostRel,
-    spec: &CPreaggIndexSpec,
-    previous: Option<&SiftDerivedLedger>,
-    build: &mut SiftDerivedBuild<'_>,
-) -> Result<(), SiftError> {
-    if spec.granularity != SIFT_PREAGG_GLOBAL || build.ledger.is_empty() {
+crate::scope::store::pg::pg_safe_fns! {
+    /// Brings the summaries of a preaggregate of the whole index up to the parts that a refresh has recorded.
+    finish_global(index: &HostRel, spec: &CPreaggIndexSpec, previous: Option<&SiftDerivedLedger>, build: &mut SiftDerivedBuild<'_>,) -> Result<(), SiftError> => {
+if spec.granularity != SIFT_PREAGG_GLOBAL || build.ledger.is_empty() {
         return Ok(());
     }
     // SAFETY: the caller upholds the same contract.
-    unsafe {
+    {
         if build.partial_step {
             return previous.map_or(Ok(()), |previous| carry_global_nodes(previous, build));
         }
@@ -256,6 +249,7 @@ fn finish_global(
         mark_global_members(build, is_written, false)?;
         if is_written { build.append(&root, false) } else { Ok(()) }
     }
+    };
 }
 /// Keeps the global summaries a partial step leaves valid.
 fn carry_global_nodes(previous: &SiftDerivedLedger, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {

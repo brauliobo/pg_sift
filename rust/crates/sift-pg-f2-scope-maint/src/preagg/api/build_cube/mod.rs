@@ -202,16 +202,17 @@ struct CubeBuilder<'a> {
     slices_partials: bool,
 }
 
-/// Makes the summaries of the granules of `job`, and appends their records to the ledger of `build`.
-///
-/// # Safety
-/// The relations of the job are open, and `build` is a refresh of its index.
-pub(crate) fn build_cubes(job: &CubeJob<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
-    // SAFETY: the current context outlives this call.
-    let outer = unsafe { McxtRef::from_raw(ptr::null_mut()) };
+crate::scope::store::pg::pg_safe_fns! {
+    /// Makes the summaries of the granules of `job`, and appends their records to the ledger of `build`.
+    ///
+    /// # Safety
+    /// The relations of the job are open, and `build` is a refresh of its index.
+    pub(crate) build_cubes(job: &CubeJob<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> => {
+// SAFETY: the current context outlives this call.
+    let outer = { McxtRef::from_raw(ptr::null_mut()) };
     let (input, granules) = open_input(job, outer, build)?;
     // SAFETY: as above, and the input was just opened.
-    unsafe {
+    {
         CubeBuilder::open(*job, input, granules, outer, build)?.run(outer, build)?;
         guard(|| {
             if !input.cd_map.is_null() {
@@ -221,6 +222,7 @@ pub(crate) fn build_cubes(job: &CubeJob<'_>, build: &mut SiftDerivedBuild<'_>) -
         })?;
     }
     Ok(())
+    };
 }
 
 /// Opens the base part of a job in the current context, with its deletes and changed columns.
@@ -752,12 +754,14 @@ impl<'a> CubeBuilder<'a> {
     }
 }
 
-/// Counts granules whose stored summary is kept.
-#[cfg_attr(not(feature = "testing"), expect(unused_variables))]
-pub(super) fn count_reused(granules: u32) {
-    #[cfg(feature = "testing")]
+crate::scope::store::pg::pg_safe_fns! {
+    /// Counts granules whose stored summary is kept.
+    #[cfg_attr(not(feature = "testing"), expect(unused_variables))]
+    pub(super) count_reused(granules: u32) => {
+#[cfg(feature = "testing")]
     // SAFETY: a counter of this backend.
-    unsafe {
+    {
         sift_preagg_refresh_stats.summary_granules_reused += i64::from(granules);
     }
+    };
 }

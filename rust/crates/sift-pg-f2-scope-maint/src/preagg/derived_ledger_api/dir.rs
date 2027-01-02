@@ -118,22 +118,9 @@ fn record_end(ledger: &SiftDerivedLedger, r: &SiftDerivedRecord) -> u64 {
         1
     }
 }
-/// Pages per level, the first page of each level, the level count and the page count of a directory.
-pub(crate) fn dir_levels(
-    fan: c_int,
-    leaves: c_int,
-) -> ([c_int; GRANULE_DIR_LEVELS], [c_int; GRANULE_DIR_LEVELS], c_int, c_int) {
-    let mut found = Default::default();
-    unsafe {
-        pg_global::result(|| {
-            let (count, offset, levels, npages) = compute_tree_shape_levels(fan, GRANULE_DIR_LEVELS, leaves)?;
-            found = ([0; GRANULE_DIR_LEVELS], [0; GRANULE_DIR_LEVELS], levels, npages);
-            found.0.copy_from_slice(&count);
-            found.1.copy_from_slice(&offset);
-            Ok(())
-        });
-    }
-    found
+crate::scope::store::pg::pg_safe_fns! {
+    /// Pages per level, the first page of each level, the level count and the page count of a directory.
+    pub(crate) dir_levels(fan: c_int, leaves: c_int,) -> ([c_int; GRANULE_DIR_LEVELS], [c_int; GRANULE_DIR_LEVELS], c_int, c_int) => { let mut found = Default::default(); { pg_global::result(|| { let (count, offset, levels, npages) = compute_tree_shape_levels(fan, GRANULE_DIR_LEVELS, leaves)?; found = ([0; GRANULE_DIR_LEVELS], [0; GRANULE_DIR_LEVELS], levels, npages); found.0.copy_from_slice(&count); found.1.copy_from_slice(&offset); Ok(()) }); } found };
 }
 pub(super) fn shape_of(
     n: c_int,
@@ -297,24 +284,8 @@ pub unsafe extern "C" fn sift_derived_cursor_open(
         cursor
     }
 }
-fn seek_node(
-    cursor: &mut CSiftDerivedCursor,
-    leaves: &mut [SiftDerivedRecord],
-    ledger: &SiftDerivedLedger,
-    level: usize,
-    at: c_int,
-) {
-    unsafe {
-        if cursor.ordinal[level] == at && (level != 0 || cursor.fence[at as usize % 64].ordinal == at + 1) {
-            return;
-        }
-        let fan = cursor.shape.fan;
-        seek_node(cursor, leaves, ledger, level + 1, at / fan);
-        let blk = cursor.branch.v2[level][(at % fan) as usize];
-        let mut page = SiftDerivedLedger::default();
-        page.header = ledger.header;
-        read_cursor_node(cursor, leaves, &mut page, blk, level as i32, at);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    seek_node(cursor: &mut CSiftDerivedCursor, leaves: &mut [SiftDerivedRecord], ledger: &SiftDerivedLedger, level: usize, at: c_int,) => { { if cursor.ordinal[level] == at && (level != 0 || cursor.fence[at as usize % 64].ordinal == at + 1) { return; } let fan = cursor.shape.fan; seek_node(cursor, leaves, ledger, level + 1, at / fan); let blk = cursor.branch.v2[level][(at % fan) as usize]; let mut page = SiftDerivedLedger::default(); page.header = ledger.header; read_cursor_node(cursor, leaves, &mut page, blk, level as i32, at); } };
 }
 pub unsafe extern "C" fn sift_derived_cursor_find(
     cursor: *mut CSiftDerivedCursor,
@@ -433,45 +404,21 @@ pub unsafe extern "C" fn sift_derived_dir_read(
         }
     }
 }
-/// Copies `record` into `sort`, which orders records by their source.
-///
-/// # Safety
-/// The sort is live and of records.
-pub fn sift_derived_sort_put(sort: NonNull<SiftBlockSort>, record: &SiftDerivedRecord) -> Result<(), SiftError> {
-    // SAFETY: the caller upholds the same contract, and the record has the length that is given.
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    /// Copies `record` into `sort`, which orders records by their source.
+    ///
+    /// # Safety
+    /// The sort is live and of records.
+    pub sift_derived_sort_put(sort: NonNull<SiftBlockSort>, record: &SiftDerivedRecord) -> Result<(), SiftError> => {
+// SAFETY: the caller upholds the same contract, and the record has the length that is given.
+    {
         let handle = sift_pg_base::pg::borrow::PgRef::from_raw(sort.as_ptr().cast());
         let bytes = sift_pg_base::guard::opt_slice(ptr::from_ref(record).cast(), size_of::<SiftDerivedRecord>());
         sift_pg_agg_plan::plan::order::bsort::bsort_mut(handle)?.put_raw(record.link.src_gen, bytes)
     }
+    };
 }
-/// Ends the output of a build. When the build was not published its payloads give back their blocks.
-pub(crate) fn sift_derived_output_end(build: &mut SiftDerivedBuild<'_>) {
-    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_OUTPUT_END);
-    unsafe {
-        let guard = &(*build).guard;
-        let out = core::mem::take(&mut (*build).ledger.output);
-        if let Some(pending) = out.pending {
-            if guard.is_armed() {
-                let cleanup =
-                    sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift unpublished granule".as_ptr());
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cleanup.cast());
-                pg_global::result(|| pending.rewind());
-                for _ in 0..pending.count() {
-                    let part = crate::pg_result_val(None, || pending.read());
-                    sift_fsm_release_part_quiet(guard.relation(), part.block, part.pgen, 1);
-                    MemoryContextReset(cleanup.cast());
-                }
-                drop(_mcxt);
-                MemoryContextDelete(cleanup.cast());
-            }
-            pending.close();
-        }
-        if let Some(records) = out.records {
-            records.close();
-        }
-        if let Some(sort) = out.sort {
-            sift_bsort_end(sort.raw().as_ptr().cast());
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// Ends the output of a build. When the build was not published its payloads give back their blocks.
+    pub(crate) sift_derived_output_end(build: &mut SiftDerivedBuild<'_>) => { crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_OUTPUT_END); { let guard = &(*build).guard; let out = core::mem::take(&mut (*build).ledger.output); if let Some(pending) = out.pending { if guard.is_armed() { let cleanup = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift unpublished granule".as_ptr()); let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cleanup.cast()); pg_global::result(|| pending.rewind()); for _ in 0..pending.count() { let part = crate::pg_result_val(None, || pending.read()); sift_fsm_release_part_quiet(guard.relation(), part.block, part.pgen, 1); MemoryContextReset(cleanup.cast()); } drop(_mcxt); MemoryContextDelete(cleanup.cast()); } pending.close(); } if let Some(records) = out.records { records.close(); } if let Some(sort) = out.sort { sift_bsort_end(sort.raw().as_ptr().cast()); } } };
 }

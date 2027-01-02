@@ -76,114 +76,43 @@ struct CollectBaseCtx {
 }
 use crate::f2::preagg::common::sift_part_granule_dir;
 use crate::pg::externs::{ReadNextFullTransactionId, bms_free};
-#[inline]
-fn sift_manifest_read_parts(base: &sift_abi::HostRel, entry: &CPartEntry, np: &mut c_int) -> *mut SiftPartDesc {
-    unsafe { crate::f2::preagg::common::sift_manifest_read_parts(base.as_ptr(), ptr::from_ref(entry).cast(), np) }
-        .cast()
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    sift_manifest_read_parts(base: &sift_abi::HostRel, entry: &CPartEntry, np: &mut c_int) -> *mut SiftPartDesc => { { crate::f2::preagg::common::sift_manifest_read_parts(base.as_ptr(), ptr::from_ref(entry).cast(), np) } .cast() };
 }
-#[inline]
-pub(crate) unsafe fn sift_col_meta_read(rel: *mut sift_abi::HostRel) -> CColMetaPageData {
-    unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_col_meta_read(rel)) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_col_meta_read(rel: *mut sift_abi::HostRel) -> CColMetaPageData => { { crate::f2::preagg::common::pod_cast(crate::host::sift_col_meta_read(rel)) } };
 }
 
 use sift_pg_base::abi::counted::CountedArray;
-#[inline]
-pub(crate) fn sift_host_derived_ops_parallel_ok(
-    ops: &CDerivedOps,
-    spec: &crate::preagg::api::abi::CPreaggIndexSpec,
-) -> bool {
-    unsafe { ops.parallel && ops.allow_parallel.is_none_or(|f| f(spec)) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_ops_parallel_ok(ops: &CDerivedOps, spec: &crate::preagg::api::abi::CPreaggIndexSpec,) -> bool => { { ops.parallel && ops.allow_parallel.is_none_or(|f| f(spec)) } };
 }
-#[inline]
-pub(crate) fn sift_host_derived_ops_prepare(
-    ops: &CDerivedOps,
-    heap: &sift_abi::HostRel,
-    index: &sift_abi::HostRel,
-    base: &CDerivedBase,
-) -> *mut crate::preagg::api::abi::CPreaggIndexSpec {
-    unsafe {
-        let f = ops.prepare.unwrap_unchecked();
-        f(heap.as_ptr().cast(), index.as_ptr().cast(), ptr::from_ref(base).cast(), false)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_ops_prepare(ops: &CDerivedOps, heap: &sift_abi::HostRel, index: &sift_abi::HostRel, base: &CDerivedBase,) -> *mut crate::preagg::api::abi::CPreaggIndexSpec => { { let f = ops.prepare.unwrap_unchecked(); f(heap.as_ptr().cast(), index.as_ptr().cast(), ptr::from_ref(base).cast(), false) } };
 }
-#[inline]
-pub(crate) unsafe fn sift_host_derived_ops_reuse_check(
-    ops: &CDerivedOps,
-    index: &sift_abi::HostRel,
-    s: &SiftDerivedSourcePart,
-    r: &SiftDerivedRecord,
-    v: *mut c_void,
-) -> bool {
-    unsafe {
-        ops.reuse_part.unwrap_unchecked()(index.as_ptr().cast(), s, r)
-            && ops.check_source.is_none_or(|f| f(index.as_ptr().cast(), ptr::null(), r, v))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_ops_reuse_check(ops: &CDerivedOps, index: &sift_abi::HostRel, s: &SiftDerivedSourcePart, r: &SiftDerivedRecord, v: *mut c_void,) -> bool => { { ops.reuse_part.unwrap_unchecked()(index.as_ptr().cast(), s, r) && ops.check_source.is_none_or(|f| f(index.as_ptr().cast(), ptr::null(), r, v)) } };
 }
-#[inline]
-pub(crate) fn sift_host_derived_ops_refresh_needed(
-    ops: &CDerivedOps,
-    base_rel: Option<&sift_abi::HostRel>,
-    index: &sift_abi::HostRel,
-    prev: &SiftDerivedLedger,
-    for_refresh: bool,
-) -> bool {
-    unsafe {
-        match ops.refresh_needed {
-            Some(f) => f(
-                base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
-                index.as_ptr().cast(),
-                prev,
-                for_refresh,
-            ),
-            None => false,
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_ops_refresh_needed(ops: &CDerivedOps, base_rel: Option<&sift_abi::HostRel>, index: &sift_abi::HostRel, prev: &SiftDerivedLedger, for_refresh: bool,) -> bool => { { match ops.refresh_needed { Some(f) => f( base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(), index.as_ptr().cast(), prev, for_refresh, ), None => false, } } };
 }
-pub(crate) fn sift_host_derived_ops_build_or_merge_one(
-    ops: &CDerivedOps,
-    heap: &sift_abi::HostRel,
-    index: &sift_abi::HostRel,
-    base: &CDerivedBase,
-    spec: Option<&crate::preagg::api::abi::CPreaggIndexSpec>,
-    s: &SiftDerivedSourcePart,
-    previous: Option<&SiftDerivedLedger>,
-    build: &mut SiftDerivedBuild<'_>,
-    dirty: CountedArray<u64>,
-    building: bool,
-) -> bool {
-    unsafe {
-        let base_p = ptr::from_ref(base).cast();
-        let spec_p = spec.map_or(ptr::null(), ptr::from_ref);
-        let bp = ptr::from_mut(build);
-        (*bp).plan_dirty = dirty;
-        let merged = if !building {
-            match ops.merge_part {
-                Some(m) => m(heap.as_ptr().cast(), index.as_ptr().cast(), base_p, spec_p, s, previous, bp),
-                None => false,
-            }
-        } else {
-            false
-        };
-        if !merged {
-            let b = ops.build_part.unwrap_unchecked();
-            b(heap.as_ptr().cast(), index.as_ptr().cast(), base_p, spec_p, s, bp);
-        }
-        (*bp).plan_dirty = CountedArray::default();
-        merged
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_host_derived_ops_build_or_merge_one(ops: &CDerivedOps, heap: &sift_abi::HostRel, index: &sift_abi::HostRel, base: &CDerivedBase, spec: Option<&crate::preagg::api::abi::CPreaggIndexSpec>, s: &SiftDerivedSourcePart, previous: Option<&SiftDerivedLedger>, build: &mut SiftDerivedBuild<'_>, dirty: CountedArray<u64>, building: bool,) -> bool => { { let base_p = ptr::from_ref(base).cast(); let spec_p = spec.map_or(ptr::null(), ptr::from_ref); let bp = ptr::from_mut(build); (*bp).plan_dirty = dirty; let merged = if !building { match ops.merge_part { Some(m) => m(heap.as_ptr().cast(), index.as_ptr().cast(), base_p, spec_p, s, previous, bp), None => false, } } else { false }; if !merged { let b = ops.build_part.unwrap_unchecked(); b(heap.as_ptr().cast(), index.as_ptr().cast(), base_p, spec_p, s, bp); } (*bp).plan_dirty = CountedArray::default(); merged } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_alloc_build<'a>() -> *mut SiftDerivedBuild<'a> {
     unsafe { callback_result(alloc_typed::<SiftDerivedBuild<'_>>(1, true)) }
 }
 /* ---- 2. Misc direct wrappers ---- */
-#[inline]
-pub(crate) unsafe fn sift_host_derived_pstrdup(s: *const core::ffi::c_char) -> *mut core::ffi::c_char {
-    unsafe {
-        callback_result(crate::pg::pg_try_call(|| {
-            crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s)
-        }))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_pstrdup(s: *const core::ffi::c_char) -> *mut core::ffi::c_char => { { callback_result(crate::pg::pg_try_call(|| { crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s) })) } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_base_rel(base: Option<&CDerivedBase>) -> *mut c_void {
@@ -196,48 +125,29 @@ pub(crate) fn sift_host_derived_base_rel(base: Option<&CDerivedBase>) -> *mut c_
 pub(crate) fn sift_host_derived_base_has_rel(base: Option<&CDerivedBase>) -> bool {
     !sift_host_derived_base_rel(base).is_null()
 }
-#[inline]
-pub(crate) fn sift_host_derived_identity(
-    base: &CDerivedBase,
-    index: Option<&sift_abi::HostRel>,
-    out: &mut SiftDerivedLinkHeader,
-) {
-    unsafe { *out = sift_derived_identity(base, index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_identity(base: &CDerivedBase, index: Option<&sift_abi::HostRel>, out: &mut SiftDerivedLinkHeader,) => { { *out = sift_derived_identity(base, index.map_or(::core::ptr::null_mut(), |r| r.as_ptr())) } };
 }
-#[inline]
-pub(crate) fn sift_host_derived_bind_cleanup(heap: &sift_abi::HostRel, base_buf: &mut CDerivedBase) {
-    unsafe {
-        sift_derived_base_close(base_buf, heap.as_ptr());
-        let b = &*base_buf;
-        sift_pg_base::guard::free_opt(b.leaf);
-        bms_free(b.required.cast());
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_bind_cleanup(heap: &sift_abi::HostRel, base_buf: &mut CDerivedBase) => { { sift_derived_base_close(base_buf, heap.as_ptr()); let b = &*base_buf; sift_pg_base::guard::free_opt(b.leaf); bms_free(b.required.cast()); } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_maint_budget_div(div: c_int) -> usize {
     sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / (div as usize)
 }
-#[inline]
-pub(crate) fn sift_host_derived_bsort_begin(budget: usize) -> *mut c_void {
-    unsafe {
-        sift_bsort_begin_raw(
-            sift_f2c_current_mem_ctx().cast(),
-            budget,
-            -1,
-            false,
-            false,
-            crate::host::sift_bsort_bytes_cmp,
-            ptr::null_mut(),
-        )
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_bsort_begin(budget: usize) -> *mut c_void => { { sift_bsort_begin_raw( sift_f2c_current_mem_ctx().cast(), budget, -1, false, false, crate::host::sift_bsort_bytes_cmp, ptr::null_mut(), ) } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_step_budget_spent() -> bool {
     sift_maint_step_spent(sift_f2_step_budget())
 }
-#[inline]
-pub(crate) fn sift_host_derived_maint_can_write_pages(index: Option<&sift_abi::HostRel>, pages: u64) -> bool {
-    unsafe { sift_maint_step_can_write_est(sift_f2_step_budget(), sift_maint_page_write_cost(index, pages), false) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_host_derived_maint_can_write_pages(index: Option<&sift_abi::HostRel>, pages: u64) -> bool => { { sift_maint_step_can_write_est(sift_f2_step_budget(), sift_maint_page_write_cost(index, pages), false) } };
 }
 #[inline]
 pub(crate) fn sift_host_derived_spec_is_global(ops: &CDerivedOps, spec: &CPreaggIndexSpec) -> bool {

@@ -237,28 +237,30 @@ fn append_written(record: &SiftDerivedRecord, build: &mut SiftDerivedBuild<'_>) 
 }
 
 impl<'a> Relink<'_, 'a> {
-    /// Cuts the part into runs. Returns `None` if the stored summaries of the sources cannot be used.
-    fn plan(&self, granules: &[CSiftCompactLineageGran]) -> Result<Option<Vec<GranuleRun>>, SiftError> {
-        let job = self.job;
-        let opts = MergeRunPlanOpts {
-            has_lookup: job.has_lookup(),
-            has_corrs_complete: job.corrections.is_some_and(|corrections| corrections.complete),
-            relevant_fold: job.folded.is_relevant(),
-            spec_att_bloom: job.cubes.spec.att_bloom,
-            // SAFETY: a setting of this backend.
-            write_ceiling: unsafe { sift_format_write_ceiling },
-        };
-        // SAFETY: the caller upholds the same contract.
-        let lookups = if opts.has_lookup { LookupCheck::open(job, self.view)? } else { None };
-        let mut stored = StoredRuns { job, lookups, records: Vec::new() };
-        let blooms = job.lineage.blooms().filter(|blooms| blooms.len() == granules.len());
-        let plans = build_gran_runs(&mut stored, job.lineage.sources, granules, blooms, job.folded.states(), opts)?;
-        let run = |plan: PlannedGranRun| {
-            let record = plan.rec_slot.map_or_else(SiftDerivedRecord::default, |at| stored.records[at]);
-            GranuleRun { plan, record, written: None }
-        };
-        Ok(plans.map(|plans| plans.into_iter().map(run).collect()))
-    }
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Cuts the part into runs. Returns `None` if the stored summaries of the sources cannot be used.
+            plan(&self, granules: &[CSiftCompactLineageGran]) -> Result<Option<Vec<GranuleRun>>, SiftError> => {
+    let job = self.job;
+            let opts = MergeRunPlanOpts {
+                has_lookup: job.has_lookup(),
+                has_corrs_complete: job.corrections.is_some_and(|corrections| corrections.complete),
+                relevant_fold: job.folded.is_relevant(),
+                spec_att_bloom: job.cubes.spec.att_bloom,
+                // SAFETY: a setting of this backend.
+                write_ceiling: { sift_format_write_ceiling },
+            };
+            // SAFETY: the caller upholds the same contract.
+            let lookups = if opts.has_lookup { LookupCheck::open(job, self.view)? } else { None };
+            let mut stored = StoredRuns { job, lookups, records: Vec::new() };
+            let blooms = job.lineage.blooms().filter(|blooms| blooms.len() == granules.len());
+            let plans = build_gran_runs(&mut stored, job.lineage.sources, granules, blooms, job.folded.states(), opts)?;
+            let run = |plan: PlannedGranRun| {
+                let record = plan.rec_slot.map_or_else(SiftDerivedRecord::default, |at| stored.records[at]);
+                GranuleRun { plan, record, written: None }
+            };
+            Ok(plans.map(|plans| plans.into_iter().map(run).collect()))
+            };
+        }
 
     /// Writes the runs that cannot be linked as they are. Blocks are given back unless all of them are written.
     fn rewrite(

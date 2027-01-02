@@ -50,46 +50,37 @@ pub(crate) fn dict_enc<'a>(
         nrows: row_codes.len() as i32,
     })
 }
-/// The stored dictionary of a part for the strings of a column, or null. It raises errors.
-///
-/// # Safety
-/// As for [`part_dictionary`].
-pub(crate) fn load_part_dict(rel: Option<&HostRel>, part: &CSiftPart, leaf: c_int) -> *const SiftPartDictC {
-    // SAFETY: the caller upholds the same contract.
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    /// The stored dictionary of a part for the strings of a column, or null. It raises errors.
+    ///
+    /// # Safety
+    /// As for [`part_dictionary`].
+    pub(crate) load_part_dict(rel: Option<&HostRel>, part: &CSiftPart, leaf: c_int) -> *const SiftPartDictC => {
+// SAFETY: the caller upholds the same contract.
+    {
         sift_part_dict_load(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), part, leaf, SIFT_DICT_KIND_STR as i32)
     }
     .cast()
+    };
 }
-/// The dictionary that a stored part has for a column, or null. It stays valid as long as the current context.
-///
-/// # Safety
-/// The part is one of `rel`, and stays open as long.
-pub(crate) fn part_dictionary(rel: &HostRel, part: &CSiftPart, leaf: c_int) -> Result<*mut SiftDictEnc, SiftError> {
-    // SAFETY: the caller upholds the same contract.
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    /// The dictionary that a stored part has for a column, or null. It stays valid as long as the current context.
+    ///
+    /// # Safety
+    /// The part is one of `rel`, and stays open as long.
+    pub(crate) part_dictionary(rel: &HostRel, part: &CSiftPart, leaf: c_int) -> Result<*mut SiftDictEnc, SiftError> => {
+// SAFETY: the caller upholds the same contract.
+    {
         let Some(stored) = guard(|| load_part_dict(Some(rel), part, leaf))?.as_ref() else {
             return Ok(ptr::null_mut());
         };
         Ok(dict_enc(McxtRef::from_raw(ptr::null_mut()), &part_dict_strings(stored), &[])?)
     }
+    };
 }
-/// Merges sorted part dictionaries into one whose `row_codes` map the codes of all sources in order.
-/// Returns `None` if a source is not sorted or the result has more than `max_dict` strings,
-/// and a null dictionary if there are no strings.
-pub(crate) fn merge_part_dicts(
-    sources: &[&SiftPartDictC],
-    max_dict: usize,
-) -> Result<Option<*mut SiftDictEnc>, SiftError> {
-    unsafe {
-        let strings: Vec<Vec<&[u8]>> = sources.iter().map(|&d| part_dict_strings(d)).collect();
-        let Some((order, row_codes)) = kway_merge_dict_order(&strings, max_dict) else {
-            return Ok(None);
-        };
-        if order.is_empty() {
-            return Ok(Some(ptr::null_mut()));
-        }
-        let unique: Vec<&[u8]> = order.iter().map(|&(part, code)| strings[part][code]).collect();
-        Ok(Some(dict_enc(McxtRef::from_raw(ptr::null_mut()), &unique, &row_codes)?))
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// Merges sorted part dictionaries into one whose `row_codes` map the codes of all sources in order.
+    /// Returns `None` if a source is not sorted or the result has more than `max_dict` strings,
+    /// and a null dictionary if there are no strings.
+    pub(crate) merge_part_dicts(sources: &[&SiftPartDictC], max_dict: usize,) -> Result<Option<*mut SiftDictEnc>, SiftError> => { { let strings: Vec<Vec<&[u8]>> = sources.iter().map(|&d| part_dict_strings(d)).collect(); let Some((order, row_codes)) = kway_merge_dict_order(&strings, max_dict) else { return Ok(None); }; if order.is_empty() { return Ok(Some(ptr::null_mut())); } let unique: Vec<&[u8]> = order.iter().map(|&(part, code)| strings[part][code]).collect(); Ok(Some(dict_enc(McxtRef::from_raw(ptr::null_mut()), &unique, &row_codes)?)) } };
 }

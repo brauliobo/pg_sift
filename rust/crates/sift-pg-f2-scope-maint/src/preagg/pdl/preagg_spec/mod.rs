@@ -53,36 +53,14 @@ impl Default for PreaggDecl {
         }
     }
 }
-pub(super) fn option_items(value: Option<&CStr>) -> Result<Option<PgRef<'_, sift_pg_sys::pg::List>>, SiftError> {
-    let Some(value) = value else { return Ok(None) };
-    let a = sift_pdl_pg_parse_select(value.as_ptr())?;
-    if a.is_null() {
-        ereport_err(PDL_ERR_INVALID_PARAM, "expected a list of preaggregate declarations", None, None)?;
-    }
-    Ok(unsafe { PgRef::from_raw(a.cast()) })
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) option_items(value: Option<&CStr>) -> Result<Option<PgRef<'_, sift_pg_sys::pg::List>>, SiftError> => { let Some(value) = value else { return Ok(None) }; let a = sift_pdl_pg_parse_select(value.as_ptr())?; if a.is_null() { ereport_err(PDL_ERR_INVALID_PARAM, "expected a list of preaggregate declarations", None, None)?; } Ok({ PgRef::from_raw(a.cast()) }) };
 }
-pub(super) fn call_name(funcname: Option<&sift_abi::PgList>) -> &'static str {
-    let funcname_ptr = funcname.map_or(core::ptr::null_mut(), |n| n.as_ptr());
-    if list_len(funcname_ptr.cast()) == 1 {
-        let f0 = list_nth_ptr(funcname_ptr.cast(), 0);
-        if sift_pdl_node_tag(f0.cast()) == 19 {
-            return unsafe { cstr_to_str(sift_pdl_string(f0.cast())) };
-        }
-    }
-    ""
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) call_name(funcname: Option<&sift_abi::PgList>) -> &'static str => { let funcname_ptr = funcname.map_or(core::ptr::null_mut(), |n| n.as_ptr()); if list_len(funcname_ptr.cast()) == 1 { let f0 = list_nth_ptr(funcname_ptr.cast(), 0); if sift_pdl_node_tag(f0.cast()) == 19 { return { cstr_to_str(sift_pdl_string(f0.cast())) }; } } "" };
 }
-pub(crate) fn walk_filter_columns(node: Option<&sift_abi::PgNode>, list: &mut Vec<CString>) -> bool {
-    let Some(node) = node else { return false };
-    if sift_pdl_node_tag(node.as_ptr().cast()) != 14 {
-        return sift_pdl_pg_raw_expression_tree_walker(5, node.as_ptr().cast(), ptr::from_mut(list).cast())
-            .map(|a| a != 0)
-            .unwrap_or(true);
-    }
-    let Some(name) = (unsafe { opt_c_str(raw_col_name_node(Some(node))) }) else { return true };
-    if !list.iter().any(|old| old.as_c_str() == name) {
-        list.push(name.to_owned());
-    }
-    false
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) walk_filter_columns(node: Option<&sift_abi::PgNode>, list: &mut Vec<CString>) -> bool => { let Some(node) = node else { return false }; if sift_pdl_node_tag(node.as_ptr().cast()) != 14 { return sift_pdl_pg_raw_expression_tree_walker(5, node.as_ptr().cast(), ptr::from_mut(list).cast()) .map(|a| a != 0) .unwrap_or(true); } let Some(name) = ({ opt_c_str(raw_col_name_node(Some(node))) }) else { return true }; if !list.iter().any(|old| old.as_c_str() == name) { list.push(name.to_owned()); } false };
 }
 pub(super) fn read_cut(node: Option<&sift_abi::PgNode>, cut: &mut f64) -> bool {
     let Some(node) = node else { return false };
@@ -101,27 +79,8 @@ pub(super) fn read_cut(node: Option<&sift_abi::PgNode>, cut: &mut f64) -> bool {
         false
     }
 }
-pub(super) fn read_buckets(
-    d: &mut PreaggDecl,
-    args: Option<&sift_abi::PgList>,
-    agg_filter: *const c_void,
-    distinct: bool,
-) -> bool {
-    let args_ptr = args.map_or(core::ptr::null_mut(), |n| n.as_ptr());
-    if list_len(args_ptr.cast()) != 3 || !d.paths.bucket.is_null() || !agg_filter.is_null() || distinct {
-        return false;
-    }
-    unsafe {
-        let leaf = raw_col_name_node((list_nth_ptr(args_ptr.cast(), 0)).cast::<sift_abi::PgNode>().as_ref());
-        if leaf.is_null()
-            || !read_cut((list_nth_ptr(args_ptr.cast(), 1)).cast::<sift_abi::PgNode>().as_ref(), &mut d.paths.cuts[0])
-            || !read_cut((list_nth_ptr(args_ptr.cast(), 2)).cast::<sift_abi::PgNode>().as_ref(), &mut d.paths.cuts[1])
-        {
-            return false;
-        }
-        d.paths.bucket = leaf;
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) read_buckets(d: &mut PreaggDecl, args: Option<&sift_abi::PgList>, agg_filter: *const c_void, distinct: bool,) -> bool => { let args_ptr = args.map_or(core::ptr::null_mut(), |n| n.as_ptr()); if list_len(args_ptr.cast()) != 3 || !d.paths.bucket.is_null() || !agg_filter.is_null() || distinct { return false; } { let leaf = raw_col_name_node((list_nth_ptr(args_ptr.cast(), 0)).cast::<sift_abi::PgNode>().as_ref()); if leaf.is_null() || !read_cut((list_nth_ptr(args_ptr.cast(), 1)).cast::<sift_abi::PgNode>().as_ref(), &mut d.paths.cuts[0]) || !read_cut((list_nth_ptr(args_ptr.cast(), 2)).cast::<sift_abi::PgNode>().as_ref(), &mut d.paths.cuts[1]) { return false; } d.paths.bucket = leaf; true } };
 }
 pub(super) fn read_measure(d: &mut PreaggDecl, node: Option<&sift_abi::PgNode>) -> bool {
     let node_ptr = node.map_or(core::ptr::null_mut(), |n| n.as_ptr());
@@ -202,61 +161,19 @@ pub(super) fn read_measure(d: &mut PreaggDecl, node: Option<&sift_abi::PgNode>) 
         true
     }
 }
-pub(super) fn dimension_names(value: Option<&CStr>) -> Result<Option<PgRef<'_, sift_pg_sys::pg::List>>, SiftError> {
-    let Some(value) = value else { return Ok(None) };
-    let a = sift_pdl_pg_split_identifier_string(value.as_ptr(), u64::from(b','))?;
-    if a.1 == 0 || (list_len(a.0.cast()) as usize) > SIFT_PREAGG_MAX_DIMS {
-        ereport_err(PDL_ERR_INVALID_PARAM, "invalid preaggregate dimension list", None, None)?;
-    }
-    Ok(unsafe { PgRef::from_raw(a.0.cast()) })
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) dimension_names(value: Option<&CStr>) -> Result<Option<PgRef<'_, sift_pg_sys::pg::List>>, SiftError> => { let Some(value) = value else { return Ok(None) }; let a = sift_pdl_pg_split_identifier_string(value.as_ptr(), u64::from(b','))?; if a.1 == 0 || (list_len(a.0.cast()) as usize) > SIFT_PREAGG_MAX_DIMS { ereport_err(PDL_ERR_INVALID_PARAM, "invalid preaggregate dimension list", None, None)?; } Ok({ PgRef::from_raw(a.0.cast()) }) };
 }
-pub(super) fn read_measures(d: &mut PreaggDecl, value: Option<&CStr>) -> Result<bool, SiftError> {
-    let items = option_items(value)?;
-    unsafe {
-        for item in sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(items.as_ptr().cast()) {
-            let mut ro = [0u64; 2];
-            sift_pdl_target(item.cast(), ro.as_mut_ptr());
-            if ro[0] != 0
-                || !read_measure(
-                    d,
-                    <*mut sift_abi::PgNode>::as_ref(core::ptr::with_exposed_provenance_mut(ro[1] as usize)),
-                )
-            {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) read_measures(d: &mut PreaggDecl, value: Option<&CStr>) -> Result<bool, SiftError> => { let items = option_items(value)?; { for item in sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(items.as_ptr().cast()) { let mut ro = [0u64; 2]; sift_pdl_target(item.cast(), ro.as_mut_ptr()); if ro[0] != 0 || !read_measure( d, <*mut sift_abi::PgNode>::as_ref(core::ptr::with_exposed_provenance_mut(ro[1] as usize)), ) { return Ok(false); } } } Ok(true) };
 }
-#[inline]
-pub(super) fn pa_opt_str(
-    opt: Option<&CPdlPreaggIndexOptions>,
-    field: impl FnOnce(&CPdlPreaggIndexOptions) -> c_int,
-) -> Option<&CStr> {
-    let o = opt?;
-    unsafe { opt_c_str(opt_str_at(ptr::from_ref(o).cast(), field(o))) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(super) pa_opt_str(opt: Option<&CPdlPreaggIndexOptions>, field: impl FnOnce(&CPdlPreaggIndexOptions) -> c_int,
+) -> Option<&CStr> => { let o = opt?; { opt_c_str(opt_str_at(ptr::from_ref(o).cast(), field(o))) } };
 }
-pub(super) fn read_decl(opt: Option<&CPdlPreaggIndexOptions>, d: &mut PreaggDecl) -> Result<Option<String>, SiftError> {
-    let dims = pa_opt_str(opt, |o| o.dims);
-    let measures = pa_opt_str(opt, |o| o.measures);
-    let lookup = pa_opt_str(opt, |o| o.list_lookup);
-    let names = dimension_names(dims)?;
-    d.paths.unnest = pa_opt_str(opt, |o| o.unnest).map_or(ptr::null(), CStr::as_ptr);
-    d.paths.element_enum = pa_opt_str(opt, |o| o.element_enum).map_or(ptr::null(), CStr::as_ptr);
-    if let Some(lookup) = lookup {
-        d.paths.list_lookup = list_lookup_parse_rs(lookup.as_ptr(), d.paths.unnest)?;
-    }
-    for nm in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(names.as_ptr().cast()) } {
-        let idx = d.paths.ndims as usize;
-        d.dims[idx] = nm;
-        d.paths.ndims += 1;
-    }
-    if !read_measures(d, measures)? {
-        return Ok(Some(
-            "Expected count, sum, avg, min, max, count(DISTINCT ...), buckets, or per_fact in measures.".to_owned(),
-        ));
-    }
-    Ok(None)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) read_decl(opt: Option<&CPdlPreaggIndexOptions>, d: &mut PreaggDecl) -> Result<Option<String>, SiftError> => { let dims = pa_opt_str(opt, |o| o.dims); let measures = pa_opt_str(opt, |o| o.measures); let lookup = pa_opt_str(opt, |o| o.list_lookup); let names = dimension_names(dims)?; d.paths.unnest = pa_opt_str(opt, |o| o.unnest).map_or(ptr::null(), CStr::as_ptr); d.paths.element_enum = pa_opt_str(opt, |o| o.element_enum).map_or(ptr::null(), CStr::as_ptr); if let Some(lookup) = lookup { d.paths.list_lookup = list_lookup_parse_rs(lookup.as_ptr(), d.paths.unnest)?; } for nm in { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(names.as_ptr().cast()) } { let idx = d.paths.ndims as usize; d.dims[idx] = nm; d.paths.ndims += 1; } if !read_measures(d, measures)? { return Ok(Some( "Expected count, sum, avg, min, max, count(DISTINCT ...), buckets, or per_fact in measures.".to_owned(), )); } Ok(None) };
 }
 pub(super) fn stride_dimension(stride: i64, vartype: u32) -> i32 {
     for kind in PDL_PDIM_TS_DAY..=PDL_PDIM_TS_YEAR {
@@ -266,52 +183,8 @@ pub(super) fn stride_dimension(stride: i64, vartype: u32) -> i32 {
     }
     0
 }
-pub(super) fn date_bin_dimension(expr: Option<&sift_abi::PgNode>, att_out: &mut i16) -> Result<i32, SiftError> {
-    let Some(expr) = expr else { return Ok(0) };
-    if sift_pdl_node_tag(expr.as_ptr().cast()) != 11 {
-        return Ok(0);
-    }
-    let mut fo = [0u64; 2];
-    sift_pdl_function(expr.as_ptr().cast(), fo.as_mut_ptr().cast());
-    let args = fo[1] as *const u8;
-    if list_len(args.cast()) != 3 {
-        return Ok(0);
-    }
-    let ns = sift_pdl_pg_get_func_namespace(fo[0])?;
-    if ns != PDL_PG_CATALOG_NS {
-        return Ok(0);
-    }
-    let fn_a = sift_pdl_pg_get_func_name(fo[0])?;
-    if fn_a.is_null() || unsafe { cstr_to_str(fn_a) } != "date_bin" {
-        return Ok(0);
-    }
-    let a0 = list_nth_ptr(args.cast(), 0);
-    let a1 = list_nth_ptr(args.cast(), 1);
-    let a2 = list_nth_ptr(args.cast(), 2);
-    if sift_pdl_node_tag(a0.cast()) != 2 || sift_pdl_node_tag(a1.cast()) != 1 || sift_pdl_node_tag(a2.cast()) != 2 {
-        return Ok(0);
-    }
-    let mut c0 = [0u64; 5];
-    let mut v1 = [0u64; 4];
-    let mut c2 = [0u64; 5];
-    sift_pdl_constant(a0.cast(), c0.as_mut_ptr());
-    sift_pdl_var(a1.cast(), v1.as_mut_ptr());
-    sift_pdl_constant(a2.cast(), c2.as_mut_ptr());
-    if c0[1] != 0 || c2[1] != 0 || (v1[2] as i16) <= 0 {
-        return Ok(0);
-    }
-    let mut iv = [0i64; 3];
-    sift_pdl_interval((c0[2]) as usize, iv.as_mut_ptr().cast());
-    if iv[0] != 0 {
-        return Ok(0);
-    }
-    let stride = iv[2] + iv[1] * SIFT_DATEBIN_DAY;
-    let origin = c2[2] as i64;
-    if stride <= 0 || origin % stride != 0 {
-        return Ok(0);
-    }
-    *att_out = v1[2] as i16;
-    Ok(stride_dimension(stride, v1[3] as u32))
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) date_bin_dimension(expr: Option<&sift_abi::PgNode>, att_out: &mut i16) -> Result<i32, SiftError> => { let Some(expr) = expr else { return Ok(0) }; if sift_pdl_node_tag(expr.as_ptr().cast()) != 11 { return Ok(0); } let mut fo = [0u64; 2]; sift_pdl_function(expr.as_ptr().cast(), fo.as_mut_ptr().cast()); let args = fo[1] as *const u8; if list_len(args.cast()) != 3 { return Ok(0); } let ns = sift_pdl_pg_get_func_namespace(fo[0])?; if ns != PDL_PG_CATALOG_NS { return Ok(0); } let fn_a = sift_pdl_pg_get_func_name(fo[0])?; if fn_a.is_null() || { cstr_to_str(fn_a) } != "date_bin" { return Ok(0); } let a0 = list_nth_ptr(args.cast(), 0); let a1 = list_nth_ptr(args.cast(), 1); let a2 = list_nth_ptr(args.cast(), 2); if sift_pdl_node_tag(a0.cast()) != 2 || sift_pdl_node_tag(a1.cast()) != 1 || sift_pdl_node_tag(a2.cast()) != 2 { return Ok(0); } let mut c0 = [0u64; 5]; let mut v1 = [0u64; 4]; let mut c2 = [0u64; 5]; sift_pdl_constant(a0.cast(), c0.as_mut_ptr()); sift_pdl_var(a1.cast(), v1.as_mut_ptr()); sift_pdl_constant(a2.cast(), c2.as_mut_ptr()); if c0[1] != 0 || c2[1] != 0 || (v1[2] as i16) <= 0 { return Ok(0); } let mut iv = [0i64; 3]; sift_pdl_interval((c0[2]) as usize, iv.as_mut_ptr().cast()); if iv[0] != 0 { return Ok(0); } let stride = iv[2] + iv[1] * SIFT_DATEBIN_DAY; let origin = c2[2] as i64; if stride <= 0 || origin % stride != 0 { return Ok(0); } *att_out = v1[2] as i16; Ok(stride_dimension(stride, v1[3] as u32)) };
 }
 pub(super) fn expression_dimension(expr: Option<&sift_abi::PgNode>, att_out: &mut i16) -> Result<i32, SiftError> {
     let dt = sift_pdl_pg_agg_date_trunc_source(expr.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast())?;
@@ -327,27 +200,6 @@ pub(super) fn expression_dimension(expr: Option<&sift_abi::PgNode>, att_out: &mu
     }
     date_bin_dimension(expr, att_out)
 }
-pub(super) fn sketch_leaf(item: *const c_void, kll: &mut bool) -> *const c_char {
-    let mut ro = [0u64; 2];
-    sift_pdl_target(item.cast(), ro.as_mut_ptr());
-    let val = ro[1] as *const u8;
-    if val.is_null() || sift_pdl_node_tag(val.cast()) != 15 {
-        return ptr::null();
-    }
-    let mut fo = [0u64; 4];
-    sift_pdl_func_call(val.cast(), fo.as_mut_ptr().cast());
-    unsafe {
-        let name = call_name(<*const sift_abi::PgList>::as_ref(fo[0] as *const _));
-        let args = fo[1] as *const u8;
-        *kll = name == "kll";
-        if (!*kll && name != "hll")
-            || list_len(args.cast()) != 1
-            || fo[2] != 0
-            || (fo[3] & (1 | 2 | 32)) != 0
-            || ro[0] != 0
-        {
-            return ptr::null();
-        }
-        raw_col_name_node((list_nth_ptr(args.cast(), 0)).cast::<sift_abi::PgNode>().as_ref())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) sketch_leaf(item: *const c_void, kll: &mut bool) -> *const c_char => { let mut ro = [0u64; 2]; sift_pdl_target(item.cast(), ro.as_mut_ptr()); let val = ro[1] as *const u8; if val.is_null() || sift_pdl_node_tag(val.cast()) != 15 { return ptr::null(); } let mut fo = [0u64; 4]; sift_pdl_func_call(val.cast(), fo.as_mut_ptr().cast()); { let name = call_name(<*const sift_abi::PgList>::as_ref(fo[0] as *const _)); let args = fo[1] as *const u8; *kll = name == "kll"; if (!*kll && name != "hll") || list_len(args.cast()) != 1 || fo[2] != 0 || (fo[3] & (1 | 2 | 32)) != 0 || ro[0] != 0 { return ptr::null(); } raw_col_name_node((list_nth_ptr(args.cast(), 0)).cast::<sift_abi::PgNode>().as_ref()) } };
 }

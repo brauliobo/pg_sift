@@ -18,63 +18,26 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_core::sys::runtime::spool::RecordSpool;
-/// # Safety
-/// Nothing reads the epochs through a copy of the ledger during the call.
-pub(crate) fn sort_epochs(l: &mut SiftDerivedLedger) {
-    let epochs = unsafe { l.epochs.as_mut_slice() };
-    sift_host::sort::sort_unstable_by(epochs, &mut |a, b| cmp_epoch(a, b));
+crate::scope::store::pg::pg_safe_fns! {
+    /// # Safety
+    /// Nothing reads the epochs through a copy of the ledger during the call.
+    pub(crate) sort_epochs(l: &mut SiftDerivedLedger) => { let epochs = { l.epochs.as_mut_slice() }; sift_host::sort::sort_unstable_by(epochs, &mut |a, b| cmp_epoch(a, b)); };
 }
 pub(crate) const fn derived_epoch_of(part_id: u32, p: &SiftPartDesc) -> SiftDerivedEpoch {
     epoch_of_part(part_id, p.part_gen, p.dv_blk, p.dv_gen, p.ndead, p.flags)
 }
-/// # Safety
-/// `cx` lives for as long as the ledger, whose epochs come from this function and have no other reader.
-pub(crate) fn derived_epoch_add(
-    l: &mut SiftDerivedLedger,
-    cx: McxtRef<'_>,
-    part_id: u32,
-    part: &SiftPartDesc,
-) -> Result<(), SiftError> {
-    l.has_dv |= part.dv_blk != sift_abi::pg::INVALID_BLOCK_NUMBER;
+crate::scope::store::pg::pg_safe_fns! {
+    /// # Safety
+    /// `cx` lives for as long as the ledger, whose epochs come from this function and have no other reader.
+    pub(crate) derived_epoch_add(l: &mut SiftDerivedLedger, cx: McxtRef<'_>, part_id: u32, part: &SiftPartDesc,) -> Result<(), SiftError> => {
+l.has_dv |= part.dv_blk != sift_abi::pg::INVALID_BLOCK_NUMBER;
     l.validated.count += 1;
     // SAFETY: the caller upholds the same contract.
-    unsafe { l.epochs.push_sole(cx, derived_epoch_of(part_id, part)) }
+    { l.epochs.push_sole(cx, derived_epoch_of(part_id, part)) }
+    };
 }
-pub(crate) fn derived_preserve_validated(
-    next: &mut SiftDerivedLedger,
-    pr: &SiftDerivedLedger,
-    same: bool,
-    settled: &[SiftDerivedEpoch],
-) {
-    unsafe {
-        if next.header.synced_base_manifest_version != 0 && next.header.derived_state == SIFT_DERIVED_READY {
-            return;
-        }
-        if same
-            && next.header.derived_state == SIFT_DERIVED_READY
-            && pr.v3
-            && pr.validated.version != 0
-            && next.resume.src_gen != 0
-        {
-            next.validated = pr.validated;
-            next.has_dv = pr.has_dv;
-            next.epochs = pr.epochs;
-            if !settled.is_empty() {
-                crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MERGE_SETTLED_EPOCHS);
-                pg_global::result(|| {
-                    let (merged, has_dv) = merge_settled_epochs(&pr.epochs, settled);
-                    next.epochs = CountedArray::copy_in(McxtRef::from_raw(ptr::null_mut()), &merged)?;
-                    next.has_dv |= has_dv;
-                    next.validated.count = merged.len() as u32;
-                    Ok(())
-                });
-            }
-        } else {
-            next.validated = SiftDerivedWatermark::default();
-            next.epochs = CountedArray::default();
-            next.has_dv = false;
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) derived_preserve_validated(next: &mut SiftDerivedLedger, pr: &SiftDerivedLedger, same: bool, settled: &[SiftDerivedEpoch],) => { { if next.header.synced_base_manifest_version != 0 && next.header.derived_state == SIFT_DERIVED_READY { return; } if same && next.header.derived_state == SIFT_DERIVED_READY && pr.v3 && pr.validated.version != 0 && next.resume.src_gen != 0 { next.validated = pr.validated; next.has_dv = pr.has_dv; next.epochs = pr.epochs; if !settled.is_empty() { crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MERGE_SETTLED_EPOCHS); pg_global::result(|| { let (merged, has_dv) = merge_settled_epochs(&pr.epochs, settled); next.epochs = CountedArray::copy_in(McxtRef::from_raw(ptr::null_mut()), &merged)?; next.has_dv |= has_dv; next.validated.count = merged.len() as u32; Ok(()) }); } } else { next.validated = SiftDerivedWatermark::default(); next.epochs = CountedArray::default(); next.has_dv = false; } } };
 }
 pub(crate) fn derived_retire_push(
     index: Option<&sift_abi::HostRel>,
@@ -93,20 +56,18 @@ pub(crate) fn derived_retire_push(
         batch[at] = e;
     }
 }
-/// The generations, sorted, that the sources in `pending` were made from.
-///
-/// # Safety
-/// `base_rel` is open, and the sources are parts of it.
-fn retained_gens(
-    base_rel: &sift_abi::HostRel,
-    pending: RecordSpool<SiftDerivedSourcePart>,
-) -> Result<Vec<u64>, SiftError> {
-    let mut gens = Vec::new();
+crate::scope::store::pg::pg_safe_fns! {
+    /// The generations, sorted, that the sources in `pending` were made from.
+    ///
+    /// # Safety
+    /// `base_rel` is open, and the sources are parts of it.
+    retained_gens(base_rel: &sift_abi::HostRel, pending: RecordSpool<SiftDerivedSourcePart>,) -> Result<Vec<u64>, SiftError> => {
+let mut gens = Vec::new();
     pending.rewind()?;
     for _ in 0..pending.count() {
         let source = pending.read()?;
         // SAFETY: the part and its lineage live in a context of their own, which nothing uses after it is gone.
-        unsafe {
+        {
             let cx = McxtRef::from_raw(ptr::null_mut()).child(c"sift retain lineage")?;
             let made_from = cx.switch(|| {
                 let part = guard(|| sift_part_open_desc(base_rel.as_ptr(), &source.part, source.part_id))?;
@@ -125,6 +86,7 @@ fn retained_gens(
     gens.sort_unstable();
     gens.dedup();
     Ok(gens)
+    };
 }
 /// Keeps the records of sources that a pending source replaces, until that one has its own.
 ///
@@ -158,13 +120,10 @@ pub(super) fn derived_retain_superseded(
     }
     Ok(())
 }
-/// Puts the superseded records whose sources are in `retain` between the new ones, in the order of their sources.
-fn merge_retained(
-    previous: &SiftDerivedLedger,
-    build: &mut SiftDerivedBuild<'_>,
-    retain: &[u64],
-) -> Result<(), SiftError> {
-    let Some(records) = build.ledger.output.records else { return Ok(()) };
+crate::scope::store::pg::pg_safe_fns! {
+    /// Puts the superseded records whose sources are in `retain` between the new ones, in the order of their sources.
+    merge_retained(previous: &SiftDerivedLedger, build: &mut SiftDerivedBuild<'_>, retain: &[u64],) -> Result<(), SiftError> => {
+let Some(records) = build.ledger.output.records else { return Ok(()) };
     // SAFETY: the current context is the one of the build, like for the spool that this one replaces.
     let merged = RecordSpool::begin((build.budget / 16) as usize)?;
     let (mut next, mut kept) = (None, None);
@@ -205,6 +164,7 @@ fn merge_retained(
     build.ledger.n = merged.count() as c_int;
     build.ledger.output.records = Some(merged);
     // SAFETY: the output had the only copy in use.
-    unsafe { records.close() };
+    { records.close() };
     Ok(())
+    };
 }

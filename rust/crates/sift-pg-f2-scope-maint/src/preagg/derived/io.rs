@@ -25,10 +25,11 @@ impl DerivedRecStream for CRecStream {
         unsafe { sift_pg_base::pg::pg_try_call(|| crate::preagg::common::next_sorted(self.0))? }
     }
 }
-fn root_meta(led: &SiftDerivedLedger) -> V4RootMeta<'_> {
-    let mut lh = [0u8; 48];
+crate::scope::store::pg::pg_safe_fns! {
+    root_meta(led: &SiftDerivedLedger) -> V4RootMeta<'_> => {
+let mut lh = [0u8; 48];
     // SAFETY: the header is 48 bytes without padding.
-    unsafe {
+    {
         sift_pg_base::guard::copy_opt(
             ptr::from_ref::<SiftDerivedLinkHeader>(&led.header).cast::<u8>(),
             lh.as_mut_ptr(),
@@ -54,6 +55,7 @@ fn root_meta(led: &SiftDerivedLedger) -> V4RootMeta<'_> {
         epoch_digest: sift_derived_epoch_digest(&led.epochs),
         ext_write_allowed: format_24_ext_write_allowed(),
     }
+    };
 }
 fn write_dir_out_result(
     blocks: &[u32],
@@ -68,15 +70,8 @@ fn write_dir_out_result(
     *reused_out = reused;
     *root_out = root_blk;
 }
-fn copy_blocks_out(blocks: &[u32], blocks_out: &mut *mut u32, nblocks_out: &mut c_int) {
-    unsafe {
-        let ptr = callback_result(alloc_typed::<u32>(blocks.len().max(1), false));
-        if !blocks.is_empty() {
-            opt_slice_mut(ptr, blocks.len()).copy_from_slice(blocks);
-        }
-        *blocks_out = ptr;
-        *nblocks_out = blocks.len() as i32;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    copy_blocks_out(blocks: &[u32], blocks_out: &mut *mut u32, nblocks_out: &mut c_int) => { { let ptr = callback_result(alloc_typed::<u32>(blocks.len().max(1), false)); if !blocks.is_empty() { opt_slice_mut(ptr, blocks.len()).copy_from_slice(blocks); } *blocks_out = ptr; *nblocks_out = blocks.len() as i32; } };
 }
 pub(crate) fn sift_rs_derived_v4_dir_write_stream(
     pages: &mut DirPages<'_>,

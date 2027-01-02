@@ -212,7 +212,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
         }
         let parts = &*cx.alloc_slice(&self.stored.iter().map(|stored| stored.part).collect::<Vec<_>>())?;
         // SAFETY: as above.
-        let mut inputs = unsafe { MergeInputs::of_open(cx, index, spec, parts)? };
+        let mut inputs = MergeInputs::of_open(cx, index, spec, parts)?;
         let has_dicts = !spec.dict_leaves.is_null();
         let base_dicts = has_dicts && self.stored[0].has_base_dicts();
         if has_dicts && !(base_dicts && inputs.take_base_dicts(job, |at| self.stored[at].source)?) {
@@ -352,34 +352,29 @@ impl<'c> ListGranuleReader<'c> {
         Ok(Self { input, spec, columns, scratch: PgMemCtx::growing(cx, c"sift merge lookup granule")? })
     }
 
-    fn add(
-        &mut self,
-        list: &mut SiftDerivedListBuild,
-        g: u32,
-        desc: &CSiftGranuleDesc,
-        inputs: &MergeInputs<'_>,
-        build: &mut SiftDerivedBuild<'_>,
-    ) -> Result<bool, SiftError> {
-        let Self { input, spec, columns, scratch } = self;
-        let dicts = inputs.dicts().as_ptr().cast();
-        let added = scratch.mcxt().switch(|| {
-            guard(|| unsafe {
-                let cubes = ptr::null_mut();
-                sift_preagg_add_granule(cubes, None, ptr::from_mut(list), g, g, desc, input, spec, columns, dicts, None)
-            })
-        })??;
-        scratch.reset()?;
-        let rows = u64::from(desc.nrows);
-        build.granules_read += 1;
-        build.base_rows_rescanned += rows;
-        build.scanned_bytes += u64::from(desc.data_len);
-        #[cfg(feature = "testing")]
-        // SAFETY: a counter of this backend.
-        unsafe {
-            crate::preagg::sift_preagg_refresh_stats.base_rows_rescanned += rows as i64;
+    crate::scope::store::pg::pg_safe_methods! {
+            add(&mut self, list: &mut SiftDerivedListBuild, g: u32, desc: &CSiftGranuleDesc, inputs: &MergeInputs<'_>, build: &mut SiftDerivedBuild<'_>,) -> Result<bool, SiftError> => {
+    let Self { input, spec, columns, scratch } = self;
+            let dicts = inputs.dicts().as_ptr().cast();
+            let added = scratch.mcxt().switch(|| {
+                guard(|| {
+                    let cubes = ptr::null_mut();
+                    sift_preagg_add_granule(cubes, None, ptr::from_mut(list), g, g, desc, input, spec, columns, dicts, None)
+                })
+            })??;
+            scratch.reset()?;
+            let rows = u64::from(desc.nrows);
+            build.granules_read += 1;
+            build.base_rows_rescanned += rows;
+            build.scanned_bytes += u64::from(desc.data_len);
+            #[cfg(feature = "testing")]
+            // SAFETY: a counter of this backend.
+            {
+                crate::preagg::sift_preagg_refresh_stats.base_rows_rescanned += rows as i64;
+            }
+            Ok(added)
+            };
         }
-        Ok(added)
-    }
 }
 
 type FinishedList<'s> = (PayloadSection<'s>, Option<PayloadSection<'s>>, u32);
@@ -407,12 +402,7 @@ fn finish_list<'s>(list: &mut SiftDerivedListBuild, ngranules: u32) -> Result<Op
     }
 }
 
-/// Whether some summaries count different values of a column that is stored as codes.
-fn has_dict_distinct(cubes: &CPreaggPart, spec: &CPreaggIndexSpec) -> bool {
-    unsafe {
-        cubes.cube[..usize::from(cubes.hdr.ncubes)].iter().any(|cube| {
-            let leaves = &cube.dist_leaf[..usize::from(cube.ndistinct)];
-            leaves.iter().any(|&leaf| bms_is_member(c_int::from(leaf), spec.dict_leaves.cast()))
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// Whether some summaries count different values of a column that is stored as codes.
+    has_dict_distinct(cubes: &CPreaggPart, spec: &CPreaggIndexSpec) -> bool => { { cubes.cube[..usize::from(cubes.hdr.ncubes)].iter().any(|cube| { let leaves = &cube.dist_leaf[..usize::from(cube.ndistinct)]; leaves.iter().any(|&leaf| bms_is_member(c_int::from(leaf), spec.dict_leaves.cast())) }) } };
 }

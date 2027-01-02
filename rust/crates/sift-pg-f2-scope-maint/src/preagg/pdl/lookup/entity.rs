@@ -158,21 +158,9 @@ pub struct SiftHostLookupBeginForIndexArgs {
     pub schema_out: *mut *const CColSchema,
     pub row_card_out: *mut *mut u8,
 }
-pub fn sift_host_lookup_begin_for_index(
-    SiftHostLookupBeginForIndexArgs {
-        index,
-        ncols,
-        _decl,
-        view,
-        int_card,
-        rows,
-        cx,
-        owns_cache_out,
-        schema_out,
-        row_card_out,
-    }: SiftHostLookupBeginForIndexArgs,
-) -> *mut CDerivedListCache {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_host_lookup_begin_for_index(SiftHostLookupBeginForIndexArgs { index, ncols, _decl, view, int_card, rows, cx, owns_cache_out, schema_out, row_card_out, }: SiftHostLookupBeginForIndexArgs,) -> *mut CDerivedListCache => {
+{
         pg_call_val(|| {
             *row_card_out = ptr::null_mut();
             if list_lookup_option_ptr(sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>())).is_null() {
@@ -229,21 +217,20 @@ pub fn sift_host_lookup_begin_for_index(
             Ok(cache)
         })
     }
+    };
 }
-pub unsafe fn sift_derived_str_hash(p: *const c_char, len: u32) -> u32 {
-    sift_pdl_hash_bytes(p.cast(), len as usize)
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_derived_str_hash(p: *const c_char, len: u32) -> u32 => { sift_pdl_hash_bytes(p.cast(), len as usize) };
 }
-pub(crate) unsafe fn sift_host_lookup_entity_full_find(entity_full: *mut c_void, key: i64) -> *const c_void {
-    pg_call_val(|| {
-        let hs = sift_pdl_pg_hash_search(false, entity_full, (&raw const key).cast())?;
-        if hs.0.is_null() { Ok(ENTITY_ATTR_NULL) } else { Ok(unsafe { (*hs.0.cast::<EntityFullEntry>()).attr }) }
-    })
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_host_lookup_entity_full_find(entity_full: *mut c_void, key: i64) -> *const c_void => { pg_call_val(|| { let hs = sift_pdl_pg_hash_search(false, entity_full, (&raw const key).cast())?; if hs.0.is_null() { Ok(ENTITY_ATTR_NULL) } else { Ok({ (*hs.0.cast::<EntityFullEntry>()).attr }) } }) };
 }
 pub(crate) fn sift_host_lookup_free_estate(estate: &sift_abi::PgExecutorState) {
     pg_call(|| sift_pdl_pg_exec_reset_tuple_table(estate.as_ptr().cast()));
 }
-pub(crate) unsafe fn sift_host_lookup_entity_probe_one(c: *mut CDerivedListCache, key: i64) -> *const c_void {
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_host_lookup_entity_probe_one(c: *mut CDerivedListCache, key: i64) -> *const c_void => {
+{
         pg_call_val(|| {
             let eidx = (*c).entity_idx;
             if eidx.is_null() {
@@ -295,6 +282,7 @@ pub(crate) unsafe fn sift_host_lookup_entity_probe_one(c: *mut CDerivedListCache
             Ok(attr)
         })
     }
+    };
 }
 pub unsafe fn sift_derived_cache_prefetch_fks(
     c: *mut CDerivedListCache,

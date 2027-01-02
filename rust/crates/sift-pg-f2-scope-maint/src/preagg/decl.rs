@@ -30,13 +30,8 @@ const C_COLT_UUID: u8 = 13;
 pub use crate::abi::sift_types::SiftColDef;
 /// C-ABI mirror of `SiftColSchema` in `src/col/api/predicate.h`.
 pub use crate::shared::SiftColSchema;
-pub(crate) fn host_alloc_cstr(s: &str) -> *const c_char {
-    let bytes = s.as_bytes();
-    unsafe {
-        let dst = sift_pg_base::pg::error::callback_result(alloc_typed::<u8>(bytes.len() + 1, false));
-        sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
-        dst.cast::<c_char>()
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) host_alloc_cstr(s: &str) -> *const c_char => { let bytes = s.as_bytes(); { let dst = sift_pg_base::pg::error::callback_result(alloc_typed::<u8>(bytes.len() + 1, false)); sift_pg_base::guard::write_cstr(dst, bytes.as_ref()); dst.cast::<c_char>() } };
 }
 pub(crate) unsafe fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
     if p.is_null() { &[] } else { unsafe { CStr::from_ptr(p).to_bytes() } }
@@ -99,12 +94,8 @@ pub(crate) fn c_col_to_safe_meta(d: &SiftColDef) -> ColDef {
     }
 }
 
-pub(crate) fn c_col_to_safe(d: &SiftColDef) -> ColDef {
-    let (name_b, path_b) = unsafe { (d.name_bytes(), d.path_bytes()) };
-    let mut col = c_col_to_safe_meta(d);
-    col.name = bytes_to_string(name_b);
-    col.path = (!path_b.is_empty()).then(|| bytes_to_string(path_b));
-    col
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) c_col_to_safe(d: &SiftColDef) -> ColDef => { let (name_b, path_b) = { (d.name_bytes(), d.path_bytes()) }; let mut col = c_col_to_safe_meta(d); col.name = bytes_to_string(name_b); col.path = (!path_b.is_empty()).then(|| bytes_to_string(path_b)); col };
 }
 pub(crate) fn c_schema_to_safe(s: Option<&SiftColSchema>) -> Option<ColSchema> {
     let sr = s?;
@@ -157,16 +148,8 @@ pub unsafe extern "C" fn sift_preagg_decl_parse(
         }
     }
 }
-pub(crate) unsafe fn sift_preagg_bucket_check(
-    d: *const SiftColDef,
-    name: *const c_char,
-    cut: *const f64,
-) -> *const c_char {
-    let (col, nm, cuts) = unsafe { (c_col_to_safe(&*d), cstr_str(name), [*cut, *cut.add(1)]) };
-    match bucket_check(&col, nm, cuts) {
-        Ok(()) => ptr::null(),
-        Err(e) => host_alloc_cstr(&e.to_string()),
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_preagg_bucket_check(d: *const SiftColDef, name: *const c_char, cut: *const f64,) -> *const c_char => { let (col, nm, cuts) = { (c_col_to_safe(&*d), cstr_str(name), [*cut, *cut.add(1)]) }; match bucket_check(&col, nm, cuts) { Ok(()) => ptr::null(), Err(e) => host_alloc_cstr(&e.to_string()), } };
 }
 pub unsafe extern "C" fn sift_preagg_buckets_parse(
     opt: *const c_char,
@@ -205,13 +188,8 @@ pub unsafe extern "C" fn sift_preagg_decl_distinct(decl: *const SiftPreaggDecl, 
     let n = (d.ndist.max(0) as usize).min(d.dist.len());
     d.dist.get(..n).is_some_and(|s| s.contains(&leaf))
 }
-pub unsafe fn sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf: c_int) -> bool {
-    let Some(d) = (unsafe { decl.as_ref() }) else {
-        return false;
-    };
-    let nd = (d.ndims.max(0) as usize).min(d.dim.len());
-    let nr = (d.nrdims.max(0) as usize).min(d.rdim.len());
-    d.dim[..nd].contains(&leaf) || d.rdim[..nr].contains(&leaf)
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_decl_dim(decl: *const SiftPreaggDecl, leaf: c_int) -> bool => { let Some(d) = ({ decl.as_ref() }) else { return false; }; let nd = (d.ndims.max(0) as usize).min(d.dim.len()); let nr = (d.nrdims.max(0) as usize).min(d.rdim.len()); d.dim[..nd].contains(&leaf) || d.rdim[..nr].contains(&leaf) };
 }
 pub unsafe extern "C" fn sift_preagg_cube_declared(decl: *const SiftPreaggDecl, cd: *const SiftPreaggCubeDesc) -> bool {
     unsafe {

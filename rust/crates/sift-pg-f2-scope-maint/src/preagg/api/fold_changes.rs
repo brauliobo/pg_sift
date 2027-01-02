@@ -67,21 +67,9 @@ impl GlobalDeletes {
         unsafe { build.am_state.cast::<Self>().as_ref() }
     }
 
-    /// Copies `part` into the context of the refresh.
-    fn keep(build: &mut SiftDerivedBuild<'_>, base: &HostRel, part: &DeadPart) -> Result<(), SiftError> {
-        unsafe {
-            let cx = McxtRef::from_raw(build.guard.context().as_ptr());
-            let mut granules = part.granules.to_vec();
-            for dead in &mut granules {
-                dead.rows = CountedArray::copy_in(cx, &dead.rows)?;
-            }
-            let part = DeadPart { granules: CountedArray::copy_in(cx, &granules)?, ..*part };
-            if build.am_state.is_null() {
-                build.am_state =
-                    ptr::from_mut(cx.alloc(Self { base: base.as_ptr(), parts: CountedArray::default() })?).cast();
-            }
-            (*build.am_state.cast::<Self>()).parts.push_sole(cx, part)
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        /// Copies `part` into the context of the refresh.
+        keep(build: &mut SiftDerivedBuild<'_>, base: &HostRel, part: &DeadPart) -> Result<(), SiftError> => { { let cx = McxtRef::from_raw(build.guard.context().as_ptr()); let mut granules = part.granules.to_vec(); for dead in &mut granules { dead.rows = CountedArray::copy_in(cx, &dead.rows)?; } let part = DeadPart { granules: CountedArray::copy_in(cx, &granules)?, ..*part }; if build.am_state.is_null() { build.am_state = ptr::from_mut(cx.alloc(Self { base: base.as_ptr(), parts: CountedArray::default() })?).cast(); } (*build.am_state.cast::<Self>()).parts.push_sole(cx, part) } };
     }
 }
 
@@ -92,46 +80,48 @@ pub(super) struct ChangeFold<'a> {
 }
 
 impl<'a> ChangeFold<'a> {
-    /// Takes in the changed columns. Returns `false` if the part has to be read again.
-    ///
-    /// # Safety
-    /// Here and below: the relations of the job are open, the record is one of the index, `build` is a refresh of
-    /// it, and the current context outlives the call.
-    pub(super) fn columns(&self, build: &mut SiftDerivedBuild<'_>) -> Result<bool, SiftError> {
-        let CubeJob { base, spec, part, part_id, .. } = *self.job;
-        let (link, has_deletes) = (&self.old.link, part.dv_blk != INVALID_BLOCK_NUMBER);
-        let (dv_gen, ndead) = if has_deletes { (part.dv_gen, part.ndead) } else { (0, 0) };
-        if spec.granularity == SIFT_PREAGG_GLOBAL
-            || spec.ncond_streams > 0
-            || !spec.predicate.is_null()
-            || !spec.dict_leaves.is_null()
-            || link.derived_gen == 0
-            || self.old.part.ngranules != 1
-            || link.flags & FOLD_UNUSABLE != 0
-            || (link.src_dv_gen, u64::from(link.src_ndead)) != (dv_gen, ndead)
-        {
-            return Ok(false);
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Takes in the changed columns. Returns `false` if the part has to be read again.
+            ///
+            /// # Safety
+            /// Here and below: the relations of the job are open, the record is one of the index, `build` is a refresh of
+            /// it, and the current context outlives the call.
+            pub(super) columns(&self, build: &mut SiftDerivedBuild<'_>) -> Result<bool, SiftError> => {
+    let CubeJob { base, spec, part, part_id, .. } = *self.job;
+            let (link, has_deletes) = (&self.old.link, part.dv_blk != INVALID_BLOCK_NUMBER);
+            let (dv_gen, ndead) = if has_deletes { (part.dv_gen, part.ndead) } else { (0, 0) };
+            if spec.granularity == SIFT_PREAGG_GLOBAL
+                || spec.ncond_streams > 0
+                || !spec.predicate.is_null()
+                || !spec.dict_leaves.is_null()
+                || link.derived_gen == 0
+                || self.old.part.ngranules != 1
+                || link.flags & FOLD_UNUSABLE != 0
+                || (link.src_dv_gen, u64::from(link.src_ndead)) != (dv_gen, ndead)
+            {
+                return Ok(false);
+            }
+            // SAFETY: the caller upholds the same contract, and a plan of a refresh is a snapshot of the base.
+            let (cx, snapshot, opened) = {
+                let cx = McxtRef::from_raw(ptr::null_mut());
+                (cx, build.plan, self.job.open_part(cx)?)
+            };
+            let (stored, granules, remap) = opened;
+            if !remap.is_null() {
+                return Ok(false);
+            }
+            let count = granules.len() as u32;
+            // SAFETY: as above.
+            let changes =
+                { load_column_deltas(&*base.rel, snapshot, part_id, part.part_gen, count, spec.att_bloom) }?;
+            if changes.is_null() {
+                return Ok(false);
+            }
+            let work = PgMemCtx::growing(cx, c"sift preagg cd fold")?;
+            // SAFETY: as above.
+            work.mcxt().switch(|| { self.fold_columns(work.mcxt(), stored.cast(), granules, changes, build) })
+            };
         }
-        // SAFETY: the caller upholds the same contract, and a plan of a refresh is a snapshot of the base.
-        let (cx, snapshot, opened) = unsafe {
-            let cx = McxtRef::from_raw(ptr::null_mut());
-            (cx, build.plan, self.job.open_part(cx)?)
-        };
-        let (stored, granules, remap) = opened;
-        if !remap.is_null() {
-            return Ok(false);
-        }
-        let count = granules.len() as u32;
-        // SAFETY: as above.
-        let changes =
-            unsafe { load_column_deltas(&*base.rel, snapshot, part_id, part.part_gen, count, spec.att_bloom) }?;
-        if changes.is_null() {
-            return Ok(false);
-        }
-        let work = PgMemCtx::growing(cx, c"sift preagg cd fold")?;
-        // SAFETY: as above.
-        work.mcxt().switch(|| unsafe { self.fold_columns(work.mcxt(), stored.cast(), granules, changes, build) })
-    }
 
     unsafe fn fold_columns(
         &self,

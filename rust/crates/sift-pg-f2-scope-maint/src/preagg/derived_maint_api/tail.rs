@@ -7,20 +7,9 @@ pub(crate) use crate::host::{
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps, McxtRef};
-#[inline]
-pub(crate) fn sift_fsm_alloc_below(
-    index: Option<&sift_abi::HostRel>,
-    want: u64,
-    cut: u32,
-    meta: bool,
-    to: &mut [CSiftExtent],
-) -> c_int {
-    let Some(index) = index else {
-        return 0;
-    };
-    unsafe {
-        crate::host::sift_fsm_alloc_below(index.as_ptr(), want, cut, meta, to.as_mut_ptr().cast(), to.len() as c_int)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_fsm_alloc_below(index: Option<&sift_abi::HostRel>, want: u64, cut: u32, meta: bool, to: &mut [CSiftExtent],) -> c_int => { let Some(index) = index else { return 0; }; { crate::host::sift_fsm_alloc_below(index.as_ptr(), want, cut, meta, to.as_mut_ptr().cast(), to.len() as c_int) } };
 }
 use super::super::derived_ledger_api::sift_derived_get;
 pub(crate) use super::reclaim::*;
@@ -75,79 +64,15 @@ pub(super) use crate::pg::externs::sift_xid_unassignable;
 fn part_tail_info<'a>(p: &'a CSiftPart) -> CPartTailInfo<'a> {
     sift_host_derived_part_tail_info(unsafe { &*ptr::from_ref(p).cast() })
 }
-fn live_tail_part(
-    index: &sift_abi::HostRel,
-    previous: &SiftDerivedLedger,
-    hw: u32,
-    skip_gen_from: u64,
-    tail_dir: &mut bool,
-) -> *const CSiftPart {
-    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIVE_TAIL_PART);
-    *tail_dir = false;
-    unsafe {
-        let (mut ptype, mut pgen) = (0u16, 0u64);
-        sift_host_derived_tail_page_peek(index, hw - 1, &mut ptype, &mut pgen);
-        let mut item = SiftDerivedRecord::default();
-        let gens = (0..previous.n).map(|i| (*sift_derived_get(previous, i, &raw mut item)).link.derived_gen);
-        let dir_blocks = &previous.blocks[..];
-        let (action, at) = classify_live_tail_page(ptype, pgen, skip_gen_from, hw, dir_blocks, gens);
-        match action {
-            LiveTailPageAction::None => return ptr::null(),
-            LiveTailPageAction::TailDir => {
-                *tail_dir = true;
-                return ptr::null();
-            }
-            LiveTailPageAction::CheckRecord => {
-                let rec = sift_derived_get(previous, at as c_int, &raw mut item);
-                let part = sift_host_derived_open_part_rec(Some(index), &*rec);
-                let pi = part_tail_info(&*part);
-                if live_tail_part_owns_hw(
-                    ptype,
-                    hw,
-                    pi.is_packed,
-                    pi.is_remote,
-                    pi.stream_hi,
-                    pi.header_blk,
-                    pi.extlist_pages,
-                ) {
-                    return part;
-                }
-                if pi.is_packed || pi.is_remote {
-                    return ptr::null();
-                }
-            }
-            LiveTailPageAction::CheckMetaBlock => {}
-        }
-        *tail_dir = ptype != SIFT_PT_PACKED_PART
-            && ptype != SIFT_PT_FSM_SLABS
-            && sift_fsm_is_meta_block(&*index.as_ptr(), hw - 1);
-        ptr::null()
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    live_tail_part(index: &sift_abi::HostRel, previous: &SiftDerivedLedger, hw: u32, skip_gen_from: u64, tail_dir: &mut bool,) -> *const CSiftPart => { crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIVE_TAIL_PART); *tail_dir = false; { let (mut ptype, mut pgen) = (0u16, 0u64); sift_host_derived_tail_page_peek(index, hw - 1, &mut ptype, &mut pgen); let mut item = SiftDerivedRecord::default(); let gens = (0..previous.n).map(|i| (*sift_derived_get(previous, i, &raw mut item)).link.derived_gen); let dir_blocks = &previous.blocks[..]; let (action, at) = classify_live_tail_page(ptype, pgen, skip_gen_from, hw, dir_blocks, gens); match action { LiveTailPageAction::None => return ptr::null(), LiveTailPageAction::TailDir => { *tail_dir = true; return ptr::null(); } LiveTailPageAction::CheckRecord => { let rec = sift_derived_get(previous, at as c_int, &raw mut item); let part = sift_host_derived_open_part_rec(Some(index), &*rec); let pi = part_tail_info(&*part); if live_tail_part_owns_hw( ptype, hw, pi.is_packed, pi.is_remote, pi.stream_hi, pi.header_blk, pi.extlist_pages, ) { return part; } if pi.is_packed || pi.is_remote { return ptr::null(); } } LiveTailPageAction::CheckMetaBlock => {} } *tail_dir = ptype != SIFT_PT_PACKED_PART && ptype != SIFT_PT_FSM_SLABS && sift_fsm_is_meta_block(&*index.as_ptr(), hw - 1); ptr::null() } };
 }
-pub(crate) unsafe fn sift_derived_part_touches_tail(p: *const CSiftPart, cut: u32, pwant: *mut u64) -> bool {
-    unsafe {
-        let pi = part_tail_info(&*p);
-        let want = sift_host_derived_tail_blocks_from(pi.extents, cut);
-        if !pwant.is_null() {
-            pwant.write(want);
-        }
-        part_touches_tail(pi.header_blk, want, pi.extlist_pages, cut)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_derived_part_touches_tail(p: *const CSiftPart, cut: u32, pwant: *mut u64) -> bool => { { let pi = part_tail_info(&*p); let want = sift_host_derived_tail_blocks_from(pi.extents, cut); if !pwant.is_null() { pwant.write(want); } part_touches_tail(pi.header_blk, want, pi.extlist_pages, cut) } };
 }
-/// Puts the next `want` blocks of `room` into an array in the current memory context.
-pub(crate) fn take_tail_room(room: &mut TailRoom<'_>, want: u64) -> (*mut CSiftExtent, c_int) {
-    if want == 0 {
-        return (ptr::null_mut(), 0);
-    }
-    unsafe {
-        let out = host_alloc_array::<CSiftExtent>(room.remaining(), false);
-        let mut n = 0;
-        for extent in room.take(want) {
-            out.add(n).write(extent);
-            n += 1;
-        }
-        (out, n as c_int)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    /// Puts the next `want` blocks of `room` into an array in the current memory context.
+    pub(crate) take_tail_room(room: &mut TailRoom<'_>, want: u64) -> (*mut CSiftExtent, c_int) => { if want == 0 { return (ptr::null_mut(), 0); } { let out = host_alloc_array::<CSiftExtent>(room.remaining(), false); let mut n = 0; for extent in room.take(want) { out.add(n).write(extent); n += 1; } (out, n as c_int) } };
 }
 pub(crate) fn sift_derived_part_hi_block(p: &CSiftPart) -> u32 {
     let pi = part_tail_info(p);
@@ -160,58 +85,8 @@ pub(super) fn tail_rehome_start(index: &sift_abi::HostRel, hw: u32, reusable: u6
     }
     top
 }
-pub(crate) fn sift_derived_tail_cut(index: &sift_abi::HostRel, hw: u32, cut_out: &mut u32) -> bool {
-    let mut nblocks = 0u32;
-    let _ = sift_host_derived_meta_hw(index, &mut nblocks);
-    let eff_hw = sift_fsm_effective_high_water(index, hw, nblocks);
-    let (mut reusable, mut has_pending) = (0u64, false);
-    let mut top = tail_rehome_start(index, hw, 0);
-    let avail = sift_host_derived_reclaimable_blocks(index, hw, top, &mut reusable, &mut has_pending);
-    top = tail_rehome_start(index, hw, reusable);
-    let avail = if top != INVALID_BLOCK_NUMBER {
-        sift_host_derived_reclaimable_blocks(index, hw, top, &mut reusable, &mut has_pending)
-    } else {
-        avail
-    };
-    if !sift_f2_derived::schedule_exec::tail_cut_precheck(
-        avail,
-        eff_hw,
-        nblocks,
-        top != INVALID_BLOCK_NUMBER,
-        SIFT_TAIL_SHRINK_MIN_BLOCKS,
-        SIFT_TAIL_SHRINK_FREE_PCT,
-        SIFT_TAIL_PIECES_PCT,
-    ) || sift_maint_standby_blocks_tail()
-        || unsafe { sift_xid_unassignable() }
-    {
-        return false;
-    }
-    if has_pending {
-        reusable = sift_host_derived_reclaim_pending(index);
-        top = tail_rehome_start(index, hw, reusable);
-    }
-    let avail2 = if top != INVALID_BLOCK_NUMBER {
-        let (mut dummy_r, mut dummy_p) = (0u64, false);
-        sift_host_derived_reclaimable_blocks(index, hw, top, &mut dummy_r, &mut dummy_p)
-    } else {
-        0
-    };
-    let rcut = if top != INVALID_BLOCK_NUMBER { sift_fsm_rehome_cut(index, top, eff_hw) } else { INVALID_BLOCK_NUMBER };
-    let found = eval_tail_cut_final(EvalTailCutFinalArgs {
-        eff_hw,
-        reusable,
-        avail2,
-        top,
-        rehome_cut: rcut,
-        min_blocks: SIFT_TAIL_SHRINK_MIN_BLOCKS,
-        pieces_pct: SIFT_TAIL_PIECES_PCT,
-        free_pct: SIFT_TAIL_SHRINK_FREE_PCT,
-        move_blocks: SIFT_TAIL_MOVE_BLOCKS,
-    });
-    if let Some(cut) = found {
-        *cut_out = cut;
-    }
-    found.is_some()
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_derived_tail_cut(index: &sift_abi::HostRel, hw: u32, cut_out: &mut u32) -> bool => { let mut nblocks = 0u32; let _ = sift_host_derived_meta_hw(index, &mut nblocks); let eff_hw = sift_fsm_effective_high_water(index, hw, nblocks); let (mut reusable, mut has_pending) = (0u64, false); let mut top = tail_rehome_start(index, hw, 0); let avail = sift_host_derived_reclaimable_blocks(index, hw, top, &mut reusable, &mut has_pending); top = tail_rehome_start(index, hw, reusable); let avail = if top != INVALID_BLOCK_NUMBER { sift_host_derived_reclaimable_blocks(index, hw, top, &mut reusable, &mut has_pending) } else { avail }; if !sift_f2_derived::schedule_exec::tail_cut_precheck( avail, eff_hw, nblocks, top != INVALID_BLOCK_NUMBER, SIFT_TAIL_SHRINK_MIN_BLOCKS, SIFT_TAIL_SHRINK_FREE_PCT, SIFT_TAIL_PIECES_PCT, ) || sift_maint_standby_blocks_tail() || { sift_xid_unassignable() } { return false; } if has_pending { reusable = sift_host_derived_reclaim_pending(index); top = tail_rehome_start(index, hw, reusable); } let avail2 = if top != INVALID_BLOCK_NUMBER { let (mut dummy_r, mut dummy_p) = (0u64, false); sift_host_derived_reclaimable_blocks(index, hw, top, &mut dummy_r, &mut dummy_p) } else { 0 }; let rcut = if top != INVALID_BLOCK_NUMBER { sift_fsm_rehome_cut(index, top, eff_hw) } else { INVALID_BLOCK_NUMBER }; let found = eval_tail_cut_final(EvalTailCutFinalArgs { eff_hw, reusable, avail2, top, rehome_cut: rcut, min_blocks: SIFT_TAIL_SHRINK_MIN_BLOCKS, pieces_pct: SIFT_TAIL_PIECES_PCT, free_pct: SIFT_TAIL_SHRINK_FREE_PCT, move_blocks: SIFT_TAIL_MOVE_BLOCKS, }); if let Some(cut) = found { *cut_out = cut; } found.is_some() };
 }
 pub unsafe fn sift_rs_derived_move_tail_attempts(
     index: *mut sift_abi::HostRel,

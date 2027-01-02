@@ -19,14 +19,14 @@ impl<'a> PreaggSchemaView<'a> {
         Self(raw)
     }
 
-    /// Borrows `ptr` as a `PreaggSchemaView` if non-null.
-    ///
-    /// # Safety
-    /// If non-null, `ptr` must point to a valid, initialized `CColSchema`
-    /// whose `cols` array outlives `'a`.
-    #[inline]
-    pub unsafe fn from_ptr(ptr: *const CColSchema) -> Option<Self> {
-        if ptr.is_null() { None } else { Some(Self(unsafe { &*ptr })) }
+    crate::scope::store::pg::pg_safe_methods! {
+        /// Borrows `ptr` as a `PreaggSchemaView` if non-null.
+        ///
+        /// # Safety
+        /// If non-null, `ptr` must point to a valid, initialized `CColSchema`
+        /// whose `cols` array outlives `'a`.
+        #[inline]
+        pub from_ptr(ptr: *const CColSchema) -> Option<Self> => { if ptr.is_null() { None } else { Some(Self({ &*ptr })) } };
     }
 
     #[inline]
@@ -39,9 +39,9 @@ impl<'a> PreaggSchemaView<'a> {
         self.0.ncols.max(0) as usize
     }
 
-    #[inline]
-    pub fn cols(&self) -> &'a [CColDef] {
-        unsafe { opt_slice(self.0.cols, self.ncols()) }
+    crate::scope::store::pg::pg_safe_methods! {
+        #[inline]
+        pub cols(&self) -> &'a [CColDef] => { { opt_slice(self.0.cols, self.ncols()) } };
     }
 
     #[inline]
@@ -65,14 +65,14 @@ impl<'a> PlanSnapshotView<'a> {
         Self(raw)
     }
 
-    /// Borrows `ptr` as a `PlanSnapshotView` if non-null.
-    ///
-    /// # Safety
-    /// If non-null, `ptr` must point to a valid, initialized `CPlanSnapshot`
-    /// whose partition arrays outlive `'a`.
-    #[inline]
-    pub unsafe fn from_ptr(ptr: *const CPlanSnapshot) -> Option<Self> {
-        if ptr.is_null() { None } else { Some(Self(unsafe { &*ptr })) }
+    crate::scope::store::pg::pg_safe_methods! {
+        /// Borrows `ptr` as a `PlanSnapshotView` if non-null.
+        ///
+        /// # Safety
+        /// If non-null, `ptr` must point to a valid, initialized `CPlanSnapshot`
+        /// whose partition arrays outlive `'a`.
+        #[inline]
+        pub from_ptr(ptr: *const CPlanSnapshot) -> Option<Self> => { if ptr.is_null() { None } else { Some(Self({ &*ptr })) } };
     }
 
     #[inline]

@@ -62,22 +62,11 @@ pub(crate) fn elem_cube_flags(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], c
     }
     if list_group(rows, key.group1) { SIFT_PCUBE_KIND } else { 0 }
 }
-fn elem_values(rows: &SiftRows, group1: u16, n: usize) -> c_int {
-    let len = &rows_cols(rows)[usize::from(group1 - 1)];
-    unsafe {
-        let (e0, en) = (*len.eoff, *len.eoff.add(n));
-        (en - e0) as i32
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    elem_values(rows: &SiftRows, group1: u16, n: usize) -> c_int => { let len = &rows_cols(rows)[usize::from(group1 - 1)]; { let (e0, en) = (*len.eoff, *len.eoff.add(n)); (en - e0) as i32 } };
 }
-fn int_dim(rows: &SiftRows, c: usize) -> bool {
-    let col = &rows_cols(rows)[c];
-    let is_list = list_group(rows, col.group1);
-    if col.kind != SIFT_CELL_INT || !is_list || map_measure(col).is_none() {
-        return false;
-    }
-    let nvals = elem_values(rows, col.group1, rows.nrows.max(0) as usize);
-    let nd = unsafe { sift_pag_sample_distinct(col, nvals, PAG_MAP_GROUPS) };
-    nd > 0 && nd < PAG_MAP_GROUPS
+crate::scope::store::pg::pg_safe_fns! {
+    int_dim(rows: &SiftRows, c: usize) -> bool => { let col = &rows_cols(rows)[c]; let is_list = list_group(rows, col.group1); if col.kind != SIFT_CELL_INT || !is_list || map_measure(col).is_none() { return false; } let nvals = elem_values(rows, col.group1, rows.nrows.max(0) as usize); let nd = { sift_pag_sample_distinct(col, nvals, PAG_MAP_GROUPS) }; nd > 0 && nd < PAG_MAP_GROUPS };
 }
 fn decl_leaves_in_group(rows: &SiftRows, leaves: &[c_int], group1: u16) -> bool {
     let cols = rows_cols(rows);
@@ -171,55 +160,8 @@ fn add_cube(
     let g1 = rows_cols(rows)[dims[dims.len() - 1] as usize].group1;
     add_cube_group(rows, plan, flags, g1, dims, dkind, groups, dist);
 }
-pub(crate) fn joint_fits_group(
-    rows: &SiftRows,
-    dicts: &[Option<&SiftDictEnc>],
-    flags: u8,
-    group1: u16,
-    dims: &[c_int],
-    dkind: &[u8],
-    cap: u32,
-) -> bool {
-    unsafe {
-        let len = &*rows.cols.add(usize::from(group1 - 1));
-        let row_dim =
-            (flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && (*rows.cols.add(dims[0] as usize)).group1 == 0;
-        let n = (rows.nrows.max(0) as usize).min(SIFT_GRANULE_ROWS);
-        let size = ((cap as usize) * 2).next_power_of_two().max(1);
-        let mut seen = vec![0u64; size];
-        let offsets = sift_pg_base::guard::opt_slice(len.eoff, n + 1);
-        let (mut groups, base_eoff) = (0u32, offsets[0]);
-        for (r, pair) in offsets.windows(2).enumerate() {
-            if groups >= cap {
-                break;
-            }
-            let first = (pair[0] - base_eoff) as i32;
-            let end = (pair[1] - base_eoff) as i32;
-            for e in (first - c_int::from(row_dim))..end {
-                if groups >= cap {
-                    break;
-                }
-                let mut h = u64::from(e < first);
-                for (d, &leaf) in dims.iter().enumerate() {
-                    let lu = leaf as usize;
-                    let c = &*rows.cols.add(lu);
-                    let key = if c.group1 != 0 && e < first {
-                        0
-                    } else {
-                        let dp = dicts.get(lu).copied().flatten();
-                        let idx = if c.group1 == 0 { r as i32 } else { e };
-                        let Some(key) = sift_pag_plan_key(c, dp, u32::from(dkind[d]), idx) else { return false };
-                        key
-                    };
-                    h = fmix64(h ^ (key as u64)).wrapping_add(d as u64);
-                }
-                if super::hash_insert_unique(&mut seen, h) {
-                    groups += 1;
-                }
-            }
-        }
-        groups < cap
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) joint_fits_group(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], flags: u8, group1: u16, dims: &[c_int], dkind: &[u8], cap: u32,) -> bool => { { let len = &*rows.cols.add(usize::from(group1 - 1)); let row_dim = (flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && (*rows.cols.add(dims[0] as usize)).group1 == 0; let n = (rows.nrows.max(0) as usize).min(SIFT_GRANULE_ROWS); let size = ((cap as usize) * 2).next_power_of_two().max(1); let mut seen = vec![0u64; size]; let offsets = sift_pg_base::guard::opt_slice(len.eoff, n + 1); let (mut groups, base_eoff) = (0u32, offsets[0]); for (r, pair) in offsets.windows(2).enumerate() { if groups >= cap { break; } let first = (pair[0] - base_eoff) as i32; let end = (pair[1] - base_eoff) as i32; for e in (first - c_int::from(row_dim))..end { if groups >= cap { break; } let mut h = u64::from(e < first); for (d, &leaf) in dims.iter().enumerate() { let lu = leaf as usize; let c = &*rows.cols.add(lu); let key = if c.group1 != 0 && e < first { 0 } else { let dp = dicts.get(lu).copied().flatten(); let idx = if c.group1 == 0 { r as i32 } else { e }; let Some(key) = sift_pag_plan_key(c, dp, u32::from(dkind[d]), idx) else { return false }; key }; h = fmix64(h ^ (key as u64)).wrapping_add(d as u64); } if super::hash_insert_unique(&mut seen, h) { groups += 1; } } } groups < cap } };
 }
 fn joint_fits(
     rows: &SiftRows,
@@ -527,32 +469,9 @@ fn plain_auto_int_col(rows: &SiftRows, c: c_int, skip_a: c_int, skip_b: c_int) -
     let col = rows_cols(rows).get(c as usize)?;
     (col.kind == SIFT_CELL_INT && col.hint == SIFT_CHINT_AUTO && !col.astext && col.group1 == 0).then_some(col)
 }
-pub(crate) fn sort_entity_leaf(rows: &SiftRows, nf_leaf: c_int) -> c_int {
-    if rows.nsort <= 0 || rows.sort_cols.is_null() {
-        return -1;
-    }
-    let c = c_int::from(unsafe { *rows.sort_cols });
-    if plain_auto_int_col(rows, c, nf_leaf, rows.time_cols[0] - 1).is_some() { c } else { -1 }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sort_entity_leaf(rows: &SiftRows, nf_leaf: c_int) -> c_int => { if rows.nsort <= 0 || rows.sort_cols.is_null() { return -1; } let c = c_int::from({ *rows.sort_cols }); if plain_auto_int_col(rows, c, nf_leaf, rows.time_cols[0] - 1).is_some() { c } else { -1 } };
 }
-pub(crate) fn date_time_leaf(rows: &SiftRows, nf_leaf: c_int, ent_leaf: c_int) -> c_int {
-    let c = rows.time_cols[0] - 1;
-    let Some(col) = plain_auto_int_col(rows, c, nf_leaf, ent_leaf) else {
-        return -1;
-    };
-    let nrows = rows.nrows.max(0) as usize;
-    let step = (nrows / 16384).max(1);
-    let mut nonnull = 0usize;
-    unsafe {
-        for r in (0..nrows).step_by(step) {
-            if !col.isnull.is_null() && *col.isnull.add(r) {
-                continue;
-            }
-            let v = *col.i.add(r);
-            if !(SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&v) {
-                return -1;
-            }
-            nonnull += 1;
-        }
-    }
-    if nonnull > 0 { c } else { -1 }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) date_time_leaf(rows: &SiftRows, nf_leaf: c_int, ent_leaf: c_int) -> c_int => { let c = rows.time_cols[0] - 1; let Some(col) = plain_auto_int_col(rows, c, nf_leaf, ent_leaf) else { return -1; }; let nrows = rows.nrows.max(0) as usize; let step = (nrows / 16384).max(1); let mut nonnull = 0usize; { for r in (0..nrows).step_by(step) { if !col.isnull.is_null() && *col.isnull.add(r) { continue; } let v = *col.i.add(r); if !(SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&v) { return -1; } nonnull += 1; } } if nonnull > 0 { c } else { -1 } };
 }

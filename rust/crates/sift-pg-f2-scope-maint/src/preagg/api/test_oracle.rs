@@ -102,18 +102,17 @@ pub(super) fn all_reads() -> SiftPreaggReadsC {
         peak_bytes: ptr::null_mut(),
     }
 }
-#[inline]
-unsafe fn pag_group(cd: &SiftPreaggCubeDesc, cells: *const c_void, c: u32) -> *const SiftPreaggGroupHdr {
-    unsafe { cells.byte_add((c as usize) * cd.cell_size()).cast() }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pag_group(cd: &SiftPreaggCubeDesc, cells: *const c_void, c: u32) -> *const SiftPreaggGroupHdr => { { cells.byte_add((c as usize) * cd.cell_size()).cast() } };
 }
-#[inline]
-fn pag_measure(gh: &SiftPreaggGroupHdr, m: usize) -> *const SiftPreaggMeasure {
-    unsafe { ptr::from_ref(gh).add(1).cast::<SiftPreaggMeasure>().add(m) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pag_measure(gh: &SiftPreaggGroupHdr, m: usize) -> *const SiftPreaggMeasure => { { ptr::from_ref(gh).add(1).cast::<SiftPreaggMeasure>().add(m) } };
 }
-#[inline]
-fn pag_dist_ref(cd: &SiftPreaggCubeDesc, gh: &SiftPreaggGroupHdr, d: usize, b: usize) -> *const SiftPreaggDistRef {
-    let nb = if cd.bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 };
-    unsafe { ptr::from_ref(gh).cast::<u8>().add(cd.refs_offset()).cast::<SiftPreaggDistRef>().add(d * nb + b) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pag_dist_ref(cd: &SiftPreaggCubeDesc, gh: &SiftPreaggGroupHdr, d: usize, b: usize) -> *const SiftPreaggDistRef => { let nb = if cd.bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 }; { ptr::from_ref(gh).cast::<u8>().add(cd.refs_offset()).cast::<SiftPreaggDistRef>().add(d * nb + b) } };
 }
 #[inline]
 fn sum_add_i128(lo: &mut u64, hi: &mut i64, x: i64) {
@@ -121,194 +120,23 @@ fn sum_add_i128(lo: &mut u64, hi: &mut i64, x: i64) {
     *lo = s as u64;
     *hi = (s >> 64) as i64;
 }
-fn dict_code(pd: &SiftPartDictC, q: &[u8]) -> i64 {
-    unsafe {
-        for c in 0..(pd.n as usize) {
-            let o0 = *pd.off.add(c);
-            let o1 = *pd.off.add(c + 1);
-            if (o1 - o0) as usize == q.len() {
-                let s = sift_pg_base::guard::opt_slice(pd.bytes.cast::<u8>().add(o0 as usize), q.len());
-                if s == q {
-                    return c as i64;
-                }
-            }
-        }
-        -1
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    dict_code(pd: &SiftPartDictC, q: &[u8]) -> i64 => { { for c in 0..(pd.n as usize) { let o0 = *pd.off.add(c); let o1 = *pd.off.add(c + 1); if (o1 - o0) as usize == q.len() { let s = sift_pg_base::guard::opt_slice(pd.bytes.cast::<u8>().add(o0 as usize), q.len()); if s == q { return c as i64; } } } -1 } };
 }
-fn oracle_ints(v: &CGranuleView, leaf: c_int, is_dict: bool, nr: c_int, out: &mut *mut i64, isnull: &mut *mut bool) {
-    unsafe {
-        let n = sift_granule_chunk_len(v, leaf);
-        let cn = nr.max(n).max(1) as usize;
-        *out = callback_result(alloc_typed::<i64>(cn, true));
-        *isnull = callback_result(alloc_typed::<u8>(cn, true)).cast();
-        if !is_dict {
-            sift_granule_ints(v, leaf, *out, *isnull);
-        } else {
-            let sc = host_alloc_array::<CStrCell>(cn, true);
-            let pd = sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).cast::<SiftPartDictC>();
-            crate::f2::preagg::common::sift_granule_strs(v, leaf, sc.cast());
-            for (r, cell) in sift_pg_base::guard::opt_slice(sc, n.max(0) as usize).iter().enumerate() {
-                *(*isnull).add(r) = cell.isnull;
-                *(*out).add(r) = if cell.isnull {
-                    0
-                } else {
-                    dict_code(&*pd, sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize))
-                };
-            }
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    oracle_ints(v: &CGranuleView, leaf: c_int, is_dict: bool, nr: c_int, out: &mut *mut i64, isnull: &mut *mut bool) => { { let n = sift_granule_chunk_len(v, leaf); let cn = nr.max(n).max(1) as usize; *out = callback_result(alloc_typed::<i64>(cn, true)); *isnull = callback_result(alloc_typed::<u8>(cn, true)).cast(); if !is_dict { sift_granule_ints(v, leaf, *out, *isnull); } else { let sc = host_alloc_array::<CStrCell>(cn, true); let pd = sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).cast::<SiftPartDictC>(); crate::f2::preagg::common::sift_granule_strs(v, leaf, sc.cast()); for (r, cell) in sift_pg_base::guard::opt_slice(sc, n.max(0) as usize).iter().enumerate() { *(*isnull).add(r) = cell.isnull; *(*out).add(r) = if cell.isnull { 0 } else { dict_code(&*pd, sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize)) }; } } } };
 }
-fn oracle_read(cd: &SiftPreaggCubeDesc, v: &CGranuleView, oc: &mut OracleCols) {
-    unsafe {
-        let nr = oc.nr;
-        for d in 0..usize::from(cd.ndims) {
-            let dk = cd.dim_kind[d];
-            oracle_ints(v, c_int::from(cd.dim_leaf[d]), dk == SIFT_PDIM_DICT32, nr, &mut oc.dim[d], &mut oc.dnull[d]);
-            if dk == SIFT_PDIM_NULLFLAG {
-                for r in 0..(nr as usize) {
-                    *oc.dim[d].add(r) = i64::from(!*oc.dnull[d].add(r));
-                    *oc.dnull[d].add(r) = false;
-                }
-            } else if dk == SIFT_PDIM_MONTH {
-                for r in 0..(nr as usize) {
-                    if !*oc.dnull[d].add(r) {
-                        let dv = *oc.dim[d].add(r) as i32;
-                        *oc.dim[d].add(r) = i64::from(sift_pag_date_month_rs(dv));
-                    }
-                }
-            }
-        }
-        for m in 0..usize::from(cd.nmeasures) {
-            let leaf = c_int::from(cd.meas_leaf[m]);
-            let cn = nr.max(sift_granule_chunk_len(v, leaf)).max(1) as usize;
-            oc.mnull[m] = callback_result(alloc_typed::<u8>(cn, true)).cast();
-            if cd.meas_kind[m] >= SIFT_PMEAS_F4 {
-                oc.fval[m] = callback_result(alloc_typed::<f64>(cn, true));
-                sift_granule_f8(v, leaf, oc.fval[m], oc.mnull[m]);
-            } else {
-                oc.ival[m] = callback_result(alloc_typed::<i64>(cn, true));
-                sift_granule_ints(v, leaf, oc.ival[m], oc.mnull[m]);
-            }
-        }
-        for d in 0..usize::from(cd.ndistinct) {
-            let leaf = c_int::from(cd.dist_leaf[d]);
-            let is_d = !sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).is_null();
-            oracle_ints(v, leaf, is_d, nr, &mut oc.dist[d], &mut oc.distnull[d]);
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    oracle_read(cd: &SiftPreaggCubeDesc, v: &CGranuleView, oc: &mut OracleCols) => { { let nr = oc.nr; for d in 0..usize::from(cd.ndims) { let dk = cd.dim_kind[d]; oracle_ints(v, c_int::from(cd.dim_leaf[d]), dk == SIFT_PDIM_DICT32, nr, &mut oc.dim[d], &mut oc.dnull[d]); if dk == SIFT_PDIM_NULLFLAG { for r in 0..(nr as usize) { *oc.dim[d].add(r) = i64::from(!*oc.dnull[d].add(r)); *oc.dnull[d].add(r) = false; } } else if dk == SIFT_PDIM_MONTH { for r in 0..(nr as usize) { if !*oc.dnull[d].add(r) { let dv = *oc.dim[d].add(r) as i32; *oc.dim[d].add(r) = i64::from(sift_pag_date_month_rs(dv)); } } } } for m in 0..usize::from(cd.nmeasures) { let leaf = c_int::from(cd.meas_leaf[m]); let cn = nr.max(sift_granule_chunk_len(v, leaf)).max(1) as usize; oc.mnull[m] = callback_result(alloc_typed::<u8>(cn, true)).cast(); if cd.meas_kind[m] >= SIFT_PMEAS_F4 { oc.fval[m] = callback_result(alloc_typed::<f64>(cn, true)); sift_granule_f8(v, leaf, oc.fval[m], oc.mnull[m]); } else { oc.ival[m] = callback_result(alloc_typed::<i64>(cn, true)); sift_granule_ints(v, leaf, oc.ival[m], oc.mnull[m]); } } for d in 0..usize::from(cd.ndistinct) { let leaf = c_int::from(cd.dist_leaf[d]); let is_d = !sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).is_null(); oracle_ints(v, leaf, is_d, nr, &mut oc.dist[d], &mut oc.distnull[d]); } } };
 }
-fn omeas_add(a: &mut OMeas, cd: &SiftPreaggCubeDesc, m: usize, oc: &OracleCols, r: usize) {
-    unsafe {
-        if *oc.mnull[m].add(r) {
-            return;
-        }
-        a.cnt += 1;
-        if cd.meas_kind[m] < SIFT_PMEAS_F4 {
-            let x = *oc.ival[m].add(r);
-            if a.cnt == 1 {
-                a.mn = x;
-                a.mx = x;
-            } else {
-                if x < a.mn {
-                    a.mn = x;
-                }
-                if x > a.mx {
-                    a.mx = x;
-                }
-            }
-            sum_add_i128(&mut a.sum_lo, &mut a.sum_hi, x);
-            return;
-        }
-        let x = *oc.fval[m].add(r);
-        if x.is_nan() || a.nanv.is_nan() {
-            a.nanv = if a.cnt == 1 {
-                x
-            } else {
-                sift_host_test_nan_add(cd.meas_kind[m] == SIFT_PMEAS_F4, if a.nanv.is_nan() { a.nanv } else { 0.0 }, x)
-            };
-        }
-        if x.is_nan() {
-            return;
-        }
-        a.pinf |= x.is_infinite() && x > 0.0;
-        a.ninf |= x.is_infinite() && x < 0.0;
-        if !x.is_infinite() {
-            a.fsum += x;
-        }
-        if !a.nonnan || x < a.fmin {
-            a.fmin = x;
-        }
-        if !a.nonnan || x > a.fmax {
-            a.fmax = x;
-        }
-        a.nonnan = true;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    omeas_add(a: &mut OMeas, cd: &SiftPreaggCubeDesc, m: usize, oc: &OracleCols, r: usize) => { { if *oc.mnull[m].add(r) { return; } a.cnt += 1; if cd.meas_kind[m] < SIFT_PMEAS_F4 { let x = *oc.ival[m].add(r); if a.cnt == 1 { a.mn = x; a.mx = x; } else { if x < a.mn { a.mn = x; } if x > a.mx { a.mx = x; } } sum_add_i128(&mut a.sum_lo, &mut a.sum_hi, x); return; } let x = *oc.fval[m].add(r); if x.is_nan() || a.nanv.is_nan() { a.nanv = if a.cnt == 1 { x } else { sift_host_test_nan_add(cd.meas_kind[m] == SIFT_PMEAS_F4, if a.nanv.is_nan() { a.nanv } else { 0.0 }, x) }; } if x.is_nan() { return; } a.pinf |= x.is_infinite() && x > 0.0; a.ninf |= x.is_infinite() && x < 0.0; if !x.is_infinite() { a.fsum += x; } if !a.nonnan || x < a.fmin { a.fmin = x; } if !a.nonnan || x > a.fmax { a.fmax = x; } a.nonnan = true; } };
 }
-fn odist_add(g: &mut OGrp, d: usize, x: i64) {
-    unsafe {
-        let nd = g.nd[d] as usize;
-        for i in 0..nd {
-            if *g.dv[d].add(i) == x {
-                return;
-            }
-        }
-        if nd == 0 {
-            g.dv[d] = callback_result(alloc_typed::<i64>(SIFT_GRANULE_ROWS, false));
-        }
-        *g.dv[d].add(nd) = x;
-        g.nd[d] += 1;
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    odist_add(g: &mut OGrp, d: usize, x: i64) => { { let nd = g.nd[d] as usize; for i in 0..nd { if *g.dv[d].add(i) == x { return; } } if nd == 0 { g.dv[d] = callback_result(alloc_typed::<i64>(SIFT_GRANULE_ROWS, false)); } *g.dv[d].add(nd) = x; g.nd[d] += 1; } };
 }
-fn oracle_groups(cd: &SiftPreaggCubeDesc, oc: &OracleCols, excluded: Option<&[bool]>, ng: &mut usize) -> *mut OGrp {
-    unsafe {
-        let grp = host_alloc_array::<OGrp>(ORACLE_MAX_GROUPS, true);
-        let mut n = 0usize;
-        for r in 0..(oc.nr as usize) {
-            if excluded.is_some_and(|ex| ex[r]) {
-                continue;
-            }
-            let mut mask = 0u16;
-            let mut key = [0i64; SIFT_PREAGG_MAX_DIMS];
-            for d in 0..usize::from(cd.ndims) {
-                if *oc.dnull[d].add(r) {
-                    mask |= 1u16 << d;
-                } else {
-                    key[d] = *oc.dim[d].add(r);
-                }
-            }
-            let mut g_idx = None;
-            for (i, gi) in sift_pg_base::guard::opt_slice(grp, n).iter().enumerate() {
-                if gi.mask == mask && gi.key == key {
-                    g_idx = Some(i);
-                    break;
-                }
-            }
-            let idx = match g_idx {
-                Some(i) => i,
-                None => {
-                    let i = n;
-                    n += 1;
-                    let gi = &mut *grp.add(i);
-                    gi.mask = mask;
-                    gi.key = key;
-                    i
-                }
-            };
-            let g = &mut *grp.add(idx);
-            g.rows += 1;
-            for m in 0..usize::from(cd.nmeasures) {
-                omeas_add(&mut g.m[m], cd, m, oc, r);
-            }
-            for d in 0..usize::from(cd.ndistinct) {
-                if !*oc.distnull[d].add(r) {
-                    odist_add(g, d, *oc.dist[d].add(r));
-                }
-            }
-        }
-        *ng = n;
-        grp
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    oracle_groups(cd: &SiftPreaggCubeDesc, oc: &OracleCols, excluded: Option<&[bool]>, ng: &mut usize) -> *mut OGrp => { { let grp = host_alloc_array::<OGrp>(ORACLE_MAX_GROUPS, true); let mut n = 0usize; for r in 0..(oc.nr as usize) { if excluded.is_some_and(|ex| ex[r]) { continue; } let mut mask = 0u16; let mut key = [0i64; SIFT_PREAGG_MAX_DIMS]; for d in 0..usize::from(cd.ndims) { if *oc.dnull[d].add(r) { mask |= 1u16 << d; } else { key[d] = *oc.dim[d].add(r); } } let mut g_idx = None; for (i, gi) in sift_pg_base::guard::opt_slice(grp, n).iter().enumerate() { if gi.mask == mask && gi.key == key { g_idx = Some(i); break; } } let idx = match g_idx { Some(i) => i, None => { let i = n; n += 1; let gi = &mut *grp.add(i); gi.mask = mask; gi.key = key; i } }; let g = &mut *grp.add(idx); g.rows += 1; for m in 0..usize::from(cd.nmeasures) { omeas_add(&mut g.m[m], cd, m, oc, r); } for d in 0..usize::from(cd.ndistinct) { if !*oc.distnull[d].add(r) { odist_add(g, d, *oc.dist[d].add(r)); } } } *ng = n; grp } };
 }
 #[inline]
 fn sift_f8_quiet(x: f64) -> f64 {
@@ -347,115 +175,11 @@ fn meas_matches(pm: &SiftPreaggMeasure, o: &OMeas, is_float: bool) -> bool {
     };
     val_ok && (!nonnan || min_f == o.fmin)
 }
-fn dist_matches(
-    rel: &sift_abi::HostRel,
-    pp: &CPreaggPart,
-    cd: &SiftPreaggCubeDesc,
-    gh: &SiftPreaggGroupHdr,
-    o: &OGrp,
-    d: usize,
-) -> bool {
-    unsafe {
-        let mut vals = [0i64; SIFT_GRANULE_ROWS];
-        let mut n = 0usize;
-        let nb = if cd.bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 };
-        for b in 0..nb {
-            let r = pag_dist_ref(cd, gh, d, b);
-            let mode = (*r).mode & SIFT_PDIST_MODE_MASK;
-            if mode == SIFT_PDIST_OVERFLOW {
-                return o.nd[d] > SIFT_PAG_DIST_LIST_MAX;
-            }
-            if mode == SIFT_PDIST_EMPTY {
-                continue;
-            }
-            let mut bvals = [0i64; SIFT_GRANULE_ROWS];
-            let raw = sift_preagg_dist_read(rel.as_ptr(), pp, r);
-            let bn = sift_preagg_dist_values(r, raw, bvals.as_mut_ptr(), SIFT_GRANULE_ROWS as u32);
-            if bn > SIFT_GRANULE_ROWS as u32 {
-                return false;
-            }
-            for i in 0..(bn as usize) {
-                let v = bvals[i];
-                if !vals[..n].contains(&v) {
-                    if n == SIFT_GRANULE_ROWS {
-                        return false;
-                    }
-                    vals[n] = v;
-                    n += 1;
-                }
-            }
-        }
-        if n != o.nd[d] as usize {
-            return false;
-        }
-        if n == 0 {
-            return true;
-        }
-        vals[..n].sort_unstable();
-        let mut want = [0i64; SIFT_GRANULE_ROWS];
-        sift_pg_base::guard::copy_opt(o.dv[d], want.as_mut_ptr(), n);
-        want[..n].sort_unstable();
-        vals[..n] == want[..n]
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    dist_matches(rel: &sift_abi::HostRel, pp: &CPreaggPart, cd: &SiftPreaggCubeDesc, gh: &SiftPreaggGroupHdr, o: &OGrp, d: usize,) -> bool => { { let mut vals = [0i64; SIFT_GRANULE_ROWS]; let mut n = 0usize; let nb = if cd.bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 }; for b in 0..nb { let r = pag_dist_ref(cd, gh, d, b); let mode = (*r).mode & SIFT_PDIST_MODE_MASK; if mode == SIFT_PDIST_OVERFLOW { return o.nd[d] > SIFT_PAG_DIST_LIST_MAX; } if mode == SIFT_PDIST_EMPTY { continue; } let mut bvals = [0i64; SIFT_GRANULE_ROWS]; let raw = sift_preagg_dist_read(rel.as_ptr(), pp, r); let bn = sift_preagg_dist_values(r, raw, bvals.as_mut_ptr(), SIFT_GRANULE_ROWS as u32); if bn > SIFT_GRANULE_ROWS as u32 { return false; } for i in 0..(bn as usize) { let v = bvals[i]; if !vals[..n].contains(&v) { if n == SIFT_GRANULE_ROWS { return false; } vals[n] = v; n += 1; } } } if n != o.nd[d] as usize { return false; } if n == 0 { return true; } vals[..n].sort_unstable(); let mut want = [0i64; SIFT_GRANULE_ROWS]; sift_pg_base::guard::copy_opt(o.dv[d], want.as_mut_ptr(), n); want[..n].sort_unstable(); vals[..n] == want[..n] } };
 }
-pub fn sift_rs_test_preagg_cube_diff(
-    rel: &sift_abi::HostRel,
-    pp: &CPreaggPart,
-    k: c_int,
-    gran: &CPreaggGran,
-    v: &CGranuleView,
-    excluded: Option<&[bool]>,
-) -> c_int {
-    unsafe {
-        let cd = &(*pp).cube[k as usize];
-        let mut oc = OracleCols {
-            nr: c_int::from((*(*v).hdr).nrows),
-            dim: [ptr::null_mut(); SIFT_PREAGG_MAX_DIMS],
-            dnull: [ptr::null_mut(); SIFT_PREAGG_MAX_DIMS],
-            ival: [ptr::null_mut(); SIFT_PREAGG_MAX_MEAS],
-            fval: [ptr::null_mut(); SIFT_PREAGG_MAX_MEAS],
-            mnull: [ptr::null_mut(); SIFT_PREAGG_MAX_MEAS],
-            dist: [ptr::null_mut(); SIFT_PREAGG_MAX_DIST],
-            distnull: [ptr::null_mut(); SIFT_PREAGG_MAX_DIST],
-        };
-        oracle_read(cd, v, &mut oc);
-        let mut ng = 0usize;
-        let grp = oracle_groups(cd, &oc, excluded, &mut ng);
-        let mut bad: c_int = 0;
-        let mut cells = 0usize;
-        for c in 0..gran.ncells {
-            let gh = pag_group(cd, gran.cells, c);
-            let gh_ref = &*gh;
-            if gh_ref.row_count == 0 {
-                continue;
-            }
-            cells += 1;
-            let mut found: *const OGrp = ptr::null();
-            for gi in sift_pg_base::guard::opt_slice(grp, ng) {
-                if gi.mask == gh_ref.dim_null_mask && gi.key == gh_ref.keys {
-                    found = gi;
-                    break;
-                }
-            }
-            if found.is_null() || (*found).rows != gh_ref.row_count {
-                bad += 1;
-                continue;
-            }
-            for m in 0..usize::from(cd.nmeasures) {
-                if !meas_matches(&*pag_measure(gh_ref, m), &(*found).m[m], cd.meas_kind[m] >= SIFT_PMEAS_F4) {
-                    bad += 1;
-                }
-            }
-            if excluded.is_none() {
-                for d in 0..usize::from(cd.ndistinct) {
-                    if !dist_matches(rel, pp, cd, &*gh, &*found, d) {
-                        bad += 1;
-                    }
-                }
-            }
-        }
-        bad + (cells as i32 - ng as i32).abs()
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_test_preagg_cube_diff(rel: &sift_abi::HostRel, pp: &CPreaggPart, k: c_int, gran: &CPreaggGran, v: &CGranuleView, excluded: Option<&[bool]>,) -> c_int => { { let cd = &(*pp).cube[k as usize]; let mut oc = OracleCols { nr: c_int::from((*(*v).hdr).nrows), dim: [ptr::null_mut(); SIFT_PREAGG_MAX_DIMS], dnull: [ptr::null_mut(); SIFT_PREAGG_MAX_DIMS], ival: [ptr::null_mut(); SIFT_PREAGG_MAX_MEAS], fval: [ptr::null_mut(); SIFT_PREAGG_MAX_MEAS], mnull: [ptr::null_mut(); SIFT_PREAGG_MAX_MEAS], dist: [ptr::null_mut(); SIFT_PREAGG_MAX_DIST], distnull: [ptr::null_mut(); SIFT_PREAGG_MAX_DIST], }; oracle_read(cd, v, &mut oc); let mut ng = 0usize; let grp = oracle_groups(cd, &oc, excluded, &mut ng); let mut bad: c_int = 0; let mut cells = 0usize; for c in 0..gran.ncells { let gh = pag_group(cd, gran.cells, c); let gh_ref = &*gh; if gh_ref.row_count == 0 { continue; } cells += 1; let mut found: *const OGrp = ptr::null(); for gi in sift_pg_base::guard::opt_slice(grp, ng) { if gi.mask == gh_ref.dim_null_mask && gi.key == gh_ref.keys { found = gi; break; } } if found.is_null() || (*found).rows != gh_ref.row_count { bad += 1; continue; } for m in 0..usize::from(cd.nmeasures) { if !meas_matches(&*pag_measure(gh_ref, m), &(*found).m[m], cd.meas_kind[m] >= SIFT_PMEAS_F4) { bad += 1; } } if excluded.is_none() { for d in 0..usize::from(cd.ndistinct) { if !dist_matches(rel, pp, cd, &*gh, &*found, d) { bad += 1; } } } } bad + (cells as i32 - ng as i32).abs() } };
 }
 pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
     rel: *mut sift_abi::HostRel,
@@ -515,14 +239,8 @@ fn dim_cube(pp: Option<&CPreaggPart>, dim: c_int) -> c_int {
     }
     -1
 }
-fn dead_rows(dv: Option<&CDv>, g: u32) -> &[u16] {
-    unsafe {
-        let Some(dv) = dv else { return &[] };
-        let Some(gran) = sift_dv_granule(&*dv, g) else {
-            return &[];
-        };
-        sift_pg_base::guard::opt_slice(gran.rows, gran.ndead.max(0) as usize)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    dead_rows(dv: Option<&CDv>, g: u32) -> &[u16] => { { let Some(dv) = dv else { return &[] }; let Some(gran) = sift_dv_granule(&*dv, g) else { return &[]; }; sift_pg_base::guard::opt_slice(gran.rows, gran.ndead.max(0) as usize) } };
 }
 fn mark_dead(mask: &mut [bool], rows: &[u16]) {
     for &row in rows {

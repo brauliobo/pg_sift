@@ -137,141 +137,24 @@ use crate::f2::scope::store::types::CSourcePage;
 const _: () = assert!(size_of::<CSourcePage>() == 5000);
 use crate::f2::preagg::common::{MemoryContextAllocZero, MemoryContextDelete, MemoryContextReset};
 use sift_pg_core::sys::runtime::spool::{RecordSpool, sift_spool_arena_init, sift_spool_arena_size, sift_spool_shared};
-#[inline]
-fn window_head(w: &mut CClaimWindow) -> *mut c_int {
-    unsafe { ptr::from_mut(w).add(1).cast::<c_int>() }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    window_head(w: &mut CClaimWindow) -> *mut c_int => { { ptr::from_mut(w).add(1).cast::<c_int>() } };
 }
 pub fn sift_rs_derived_sched_window_bytes(workers: c_int) -> usize {
     size_of::<CClaimWindow>() + ((workers + 1) as usize) * size_of::<c_int>()
 }
-pub fn sift_rs_derived_sched_execute_claims(p: &mut CParticipant) {
-    unsafe {
-        sift_host_sched_phase_visit(0);
-        let w = p.window;
-        let head = window_head(&mut *w);
-        let mut i = *head.add(p.who as usize);
-        while i >= 0 {
-            let claim = &mut (*w).claims[i as usize];
-            let src = &claim.source;
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
-            let mut storage: SiftDerivedBuild<'_> = sift_pg_base::zero::FromZeros::new_zeroed();
-            storage.guard = UncommittedGuard::unarmed();
-            let b = &raw mut storage;
-            let build = &mut *b;
-            build.budget = (*w).budget as u64;
-            build.mem = BuildMem::new(&mut p.mem);
-            build.no_yield = true;
-            build.ledger.header.link_mode = (*w).link_mode;
-            let records = sift_host_sched_claim_spool_create(p, i);
-            build.ledger.output = SiftDerivedOutput { records: Some(records), open: true, ..Default::default() };
-            crate::pg_result(p.index, || {
-                let job = CubeJob::new(p.heap, &*p.index, &*p.base.cast(), &*p.spec.cast(), &*src);
-                if claim.first == 0 && claim.end == src.part.ngranules {
-                    index_source(&job, src.patched, &mut *b)
-                } else {
-                    build_cubes(&job.only(claim.first..claim.end), &mut *b)
-                }
-            });
-            let build = &*b;
-            claim.rows = build.base_rows_rescanned;
-            claim.reads = build.granules_read;
-            claim.records = sift_pg_core::sys::runtime::spool::SpoolOwner::from_raw(records.as_ptr()).export();
-            p.granules += u64::from(claim.end - claim.first);
-            let _ = sift_mem_used((&raw mut p.mem).cast());
-            drop(_mcxt);
-            MemoryContextReset(p.cx);
-            i = claim.next;
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_derived_sched_execute_claims(p: &mut CParticipant) => { { sift_host_sched_phase_visit(0); let w = p.window; let head = window_head(&mut *w); let mut i = *head.add(p.who as usize); while i >= 0 { let claim = &mut (*w).claims[i as usize]; let src = &claim.source; let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx); let mut storage: SiftDerivedBuild<'_> = sift_pg_base::zero::FromZeros::new_zeroed(); storage.guard = UncommittedGuard::unarmed(); let b = &raw mut storage; let build = &mut *b; build.budget = (*w).budget as u64; build.mem = BuildMem::new(&mut p.mem); build.no_yield = true; build.ledger.header.link_mode = (*w).link_mode; let records = sift_host_sched_claim_spool_create(p, i); build.ledger.output = SiftDerivedOutput { records: Some(records), open: true, ..Default::default() }; crate::pg_result(p.index, || { let job = CubeJob::new(p.heap, &*p.index, &*p.base.cast(), &*p.spec.cast(), &*src); if claim.first == 0 && claim.end == src.part.ngranules { index_source(&job, src.patched, &mut *b) } else { build_cubes(&job.only(claim.first..claim.end), &mut *b) } }); let build = &*b; claim.rows = build.base_rows_rescanned; claim.reads = build.granules_read; claim.records = sift_pg_core::sys::runtime::spool::SpoolOwner::from_raw(records.as_ptr()).export(); p.granules += u64::from(claim.end - claim.first); let _ = sift_mem_used((&raw mut p.mem).cast()); drop(_mcxt); MemoryContextReset(p.cx); i = claim.next; } } };
 }
-fn part_done(s: &mut CSchedule, rows: u64) {
-    unsafe {
-        s.completed += 1;
-        if s.progress {
-            crate::host::sift_f2_progress_part_done(&*s.leader.index, rows);
-        } else {
-            sift_progress_build_rows(rows as u32);
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    part_done(s: &mut CSchedule, rows: u64) => { { s.completed += 1; if s.progress { crate::host::sift_f2_progress_part_done(&*s.leader.index, rows); } else { sift_progress_build_rows(rows as u32); } } };
 }
-fn flush_claims(s: &mut CSchedule) {
-    unsafe {
-        sift_host_sched_phase_visit(1);
-        let p = &mut s.leader;
-        let w = p.window;
-        let joined = p.phase.joined;
-        if joined {
-            sift_host_sched_barrier_lead(&mut p.phase);
-        }
-        sift_rs_derived_sched_execute_claims(p);
-        if joined {
-            sift_host_sched_barrier_lead(&mut p.phase);
-        }
-        for i in 0..((*w).n as usize) {
-            let c = &(*w).claims[i];
-            let records = sift_host_sched_claim_spool_open(&s.leader, i as c_int, &c.records);
-            for _ in 0..c.records.len as usize / size_of::<SiftDerivedRecord>() {
-                let record =
-                    crate::pg_result_val(s.leader.index.cast::<sift_abi::HostRel>().as_ref(), || records.read());
-                pg_global::result(|| (*s.build).append(&record, false));
-            }
-            (*s.build).base_rows_rescanned += c.rows;
-            (*s.build).granules_read += c.reads;
-            records.close();
-            sift_host_sched_claim_spool_delete(&s.leader, i as c_int, &c.records);
-            #[cfg(feature = "testing")]
-            if c.records.len > c.records.mem {
-                sift_f2_build_add_derived_temp(c.records.len - c.records.mem);
-            }
-            if c.end == c.source.part.ngranules {
-                part_done(s, c.source.part.nrows);
-            }
-        }
-        if s.progress && s.completed == CLAIM_CAP as u64 {
-            sift_host_sched_build_gate(s.completed);
-        }
-        (*w).n = 0;
-        let head = window_head(&mut *w);
-        opt_slice_mut(head, s.participants as usize).fill(-1);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    flush_claims(s: &mut CSchedule) => { { sift_host_sched_phase_visit(1); let p = &mut s.leader; let w = p.window; let joined = p.phase.joined; if joined { sift_host_sched_barrier_lead(&mut p.phase); } sift_rs_derived_sched_execute_claims(p); if joined { sift_host_sched_barrier_lead(&mut p.phase); } for i in 0..((*w).n as usize) { let c = &(*w).claims[i]; let records = sift_host_sched_claim_spool_open(&s.leader, i as c_int, &c.records); for _ in 0..c.records.len as usize / size_of::<SiftDerivedRecord>() { let record = crate::pg_result_val(s.leader.index.cast::<sift_abi::HostRel>().as_ref(), || records.read()); pg_global::result(|| (*s.build).append(&record, false)); } (*s.build).base_rows_rescanned += c.rows; (*s.build).granules_read += c.reads; records.close(); sift_host_sched_claim_spool_delete(&s.leader, i as c_int, &c.records); #[cfg(feature = "testing")] if c.records.len > c.records.mem { sift_f2_build_add_derived_temp(c.records.len - c.records.mem); } if c.end == c.source.part.ngranules { part_done(s, c.source.part.nrows); } } if s.progress && s.completed == CLAIM_CAP as u64 { sift_host_sched_build_gate(s.completed); } (*w).n = 0; let head = window_head(&mut *w); opt_slice_mut(head, s.participants as usize).fill(-1); } };
 }
-fn assign_claim(s: &mut CSchedule, src: &SiftDerivedSourcePart, owner: usize, first: u32, end: u32) {
-    unsafe {
-        if s.participants == 1 {
-            let p = &mut s.leader;
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
-            (*s.build).mem = BuildMem::new(&mut p.mem);
-            crate::pg_result(p.index, || {
-                let job = CubeJob::new(p.heap, &*p.index, &*p.base.cast(), &*p.spec.cast(), src);
-                index_source(&job, src.patched, &mut *s.build)
-            });
-            (*s.build).mem = BuildMem::default();
-            s.claimed += u64::from(end);
-            p.granules += u64::from(end);
-            drop(_mcxt);
-            MemoryContextReset(p.cx);
-            part_done(s, src.part.nrows);
-            return;
-        }
-        let head = opt_slice_mut(window_head(&mut *s.leader.window), s.participants as usize);
-        let tail = opt_slice_mut(s.tail, s.participants as usize);
-        let w = &mut *s.leader.window;
-        let i = w.n;
-        w.n += 1;
-        w.claims[i as usize] =
-            CClaim { source: *src, first, end, rows: 0, reads: 0, next: -1, _pad0: 0, records: CSpoolRef::default() };
-        if head[owner] < 0 {
-            head[owner] = i;
-        } else {
-            let tail_i = tail[owner] as usize;
-            w.claims[tail_i].next = i;
-        }
-        tail[owner] = i;
-        s.claimed += u64::from(end - first);
-        if w.n == CLAIM_CAP as c_int {
-            flush_claims(s);
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    assign_claim(s: &mut CSchedule, src: &SiftDerivedSourcePart, owner: usize, first: u32, end: u32) => { { if s.participants == 1 { let p = &mut s.leader; let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx); (*s.build).mem = BuildMem::new(&mut p.mem); crate::pg_result(p.index, || { let job = CubeJob::new(p.heap, &*p.index, &*p.base.cast(), &*p.spec.cast(), src); index_source(&job, src.patched, &mut *s.build) }); (*s.build).mem = BuildMem::default(); s.claimed += u64::from(end); p.granules += u64::from(end); drop(_mcxt); MemoryContextReset(p.cx); part_done(s, src.part.nrows); return; } let head = opt_slice_mut(window_head(&mut *s.leader.window), s.participants as usize); let tail = opt_slice_mut(s.tail, s.participants as usize); let w = &mut *s.leader.window; let i = w.n; w.n += 1; w.claims[i as usize] = CClaim { source: *src, first, end, rows: 0, reads: 0, next: -1, _pad0: 0, records: CSpoolRef::default() }; if head[owner] < 0 { head[owner] = i; } else { let tail_i = tail[owner] as usize; w.claims[tail_i].next = i; } tail[owner] = i; s.claimed += u64::from(end - first); if w.n == CLAIM_CAP as c_int { flush_claims(s); } } };
 }
 unsafe extern "C" fn record_order_cb(
     a: *const u8,
@@ -289,20 +172,11 @@ unsafe extern "C" fn record_order_cb(
         sift_f2_derived::schedule_exec::record_order_cmp(ak, x, bk, y)
     }
 }
-fn least_loaded(s: &CSchedule) -> usize {
-    sift_host_sched_phase_visit(2);
-    least_loaded_worker(unsafe { opt_slice_mut(s.loads, s.participants.max(0) as usize) })
+crate::scope::store::pg::pg_safe_fns! {
+    least_loaded(s: &CSchedule) -> usize => { sift_host_sched_phase_visit(2); least_loaded_worker({ opt_slice_mut(s.loads, s.participants.max(0) as usize) }) };
 }
-fn assign_split(s: &mut CSchedule, src: &SiftDerivedSourcePart) {
-    unsafe {
-        sift_host_sched_phase_visit(3);
-        let ng = src.part.ngranules;
-        let loads = opt_slice_mut(s.loads, s.participants.max(0) as usize);
-        for claim in plan_split_claims(ng, loads, s.cap, s.vst.split) {
-            assign_claim(s, src, claim.owner, claim.first, claim.end);
-        }
-        s.vst.split -= u64::from(ng);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    assign_split(s: &mut CSchedule, src: &SiftDerivedSourcePart) => { { sift_host_sched_phase_visit(3); let ng = src.part.ngranules; let loads = opt_slice_mut(s.loads, s.participants.max(0) as usize); for claim in plan_split_claims(ng, loads, s.cap, s.vst.split) { assign_claim(s, src, claim.owner, claim.first, claim.end); } s.vst.split -= u64::from(ng); } };
 }
 pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
     rel: *mut sift_abi::HostRel,
@@ -389,15 +263,17 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
         false
     }
 }
-/// The leader may be in a scratch context here, and the ledger lives as long as its guard.
-fn add_epoch(build: &mut SiftDerivedBuild<'_>, source: &SiftDerivedSourcePart) {
-    // SAFETY: the context of the guard outlives the build, and only the leader has its ledger.
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    /// The leader may be in a scratch context here, and the ledger lives as long as its guard.
+    add_epoch(build: &mut SiftDerivedBuild<'_>, source: &SiftDerivedSourcePart) => {
+// SAFETY: the context of the guard outlives the build, and only the leader has its ledger.
+    {
         pg_global::result(|| {
             let cx = McxtRef::from_raw(build.guard.context().as_ptr());
             derived_epoch_add(&mut build.ledger, cx, source.part_id, &source.part)
         });
     }
+    };
 }
 pub(crate) fn sift_rs_derived_sched_dispatch(s: &mut CSchedule, walk: &CManifestWalk, use_sort: bool) {
     unsafe {

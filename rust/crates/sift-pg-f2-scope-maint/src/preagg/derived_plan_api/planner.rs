@@ -191,42 +191,38 @@ impl PlanTotals {
 }
 
 impl<'a> DirtyPlan<'a> {
-    /// Plans what to do with `sources`, which are in the order of their generations.
-    ///
-    /// # Safety
-    /// The relations are open, and what the inputs point to is valid for `'a`.
-    pub(crate) fn build(
-        inputs: DerivedPlanInputs<'a>,
-        sources: &[SiftDerivedSourcePart],
-        purpose: Purpose,
-    ) -> Result<Self, SiftError> {
-        // SAFETY: the plan ends before the context that its caller works in.
-        let cx = unsafe { McxtRef::from_raw(ptr::null_mut()) }.child(c"sift derived dirty plan")?;
-        cx.switch(|| Planner::new(inputs, sources.len(), purpose, cx)?.run(sources))
-    }
-
-    /// [`build`](Self::build) for the sources that `sorted` gives, which ends here.
-    ///
-    /// # Safety
-    /// As for `build`, and `sorted` is a finished sort of source parts.
-    pub(crate) fn from_sorted(
-        inputs: DerivedPlanInputs<'a>,
-        sorted: core::ptr::NonNull<SiftBlockSort>,
-        purpose: Purpose,
-    ) -> Result<Self, SiftError> {
-        let mut sources = Vec::<SiftDerivedSourcePart>::new();
-        // SAFETY: the caller upholds the same contract, and each entry of the sort is one part.
-        unsafe {
-            guard(|| {
-                while let Some(source) = next_sorted(sorted)? {
-                    sources.push(source);
-                }
-                sift_bsort_end(sorted.as_ptr().cast());
-                Ok::<_, SiftError>(())
-            })??;
-            Self::build(inputs, &sources, purpose)
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Plans what to do with `sources`, which are in the order of their generations.
+            ///
+            /// # Safety
+            /// The relations are open, and what the inputs point to is valid for `'a`.
+            pub(crate) build(inputs: DerivedPlanInputs<'a>, sources: &[SiftDerivedSourcePart], purpose: Purpose,) -> Result<Self, SiftError> => {
+    // SAFETY: the plan ends before the context that its caller works in.
+            let cx = { McxtRef::from_raw(ptr::null_mut()) }.child(c"sift derived dirty plan")?;
+            cx.switch(|| Planner::new(inputs, sources.len(), purpose, cx)?.run(sources))
+            };
         }
-    }
+
+    crate::scope::store::pg::pg_safe_methods! {
+            /// [`build`](Self::build) for the sources that `sorted` gives, which ends here.
+            ///
+            /// # Safety
+            /// As for `build`, and `sorted` is a finished sort of source parts.
+            pub(crate) from_sorted(inputs: DerivedPlanInputs<'a>, sorted: core::ptr::NonNull<SiftBlockSort>, purpose: Purpose,) -> Result<Self, SiftError> => {
+    let mut sources = Vec::<SiftDerivedSourcePart>::new();
+            // SAFETY: the caller upholds the same contract, and each entry of the sort is one part.
+            {
+                guard(|| {
+                    while let Some(source) = next_sorted(sorted)? {
+                        sources.push(source);
+                    }
+                    sift_bsort_end(sorted.as_ptr().cast());
+                    Ok::<_, SiftError>(())
+                })??;
+                Self::build(inputs, &sources, purpose)
+            }
+            };
+        }
 
     /// Frees the plan and everything that was read for it.
     pub(crate) fn free(self) {
@@ -236,33 +232,35 @@ impl<'a> DirtyPlan<'a> {
 }
 
 impl<'a> Planner<'a> {
-    fn new(inputs: DerivedPlanInputs<'a>, nparts: usize, purpose: Purpose, cx: McxtRef<'a>) -> Result<Self, SiftError> {
-        #[cfg(feature = "testing")]
-        // SAFETY: a counter of this backend.
-        unsafe {
-            super::sift_test_dirty_plan_builds += 1;
-        }
-        let (cursor, cap, may_reuse) = match purpose {
-            Purpose::Refresh { cursor, scan_cap } => {
-                let capped = sift_maint_step_active() && scan_cap > 0 && scan_cap < u64::MAX;
-                (cursor, if capped { scan_cap.max(MIN_PLAN_READ) } else { 0 }, inputs.previous.is_some())
+    crate::scope::store::pg::pg_safe_methods! {
+            new(inputs: DerivedPlanInputs<'a>, nparts: usize, purpose: Purpose, cx: McxtRef<'a>) -> Result<Self, SiftError> => {
+    #[cfg(feature = "testing")]
+            // SAFETY: a counter of this backend.
+            {
+                super::sift_test_dirty_plan_builds += 1;
             }
-            Purpose::Health { ready } => (SiftDerivedResumeCursor::default(), 0, ready),
-        };
-        let by_granule = inputs.spec.is_some_and(|spec| {
-            spec.granularity == SIFT_PREAGG_GRANULE as i32
-                || !spec.lookup.decl.is_null()
-                || inputs.previous.is_some_and(|ledger| ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
-        });
-        let parts = cx.alloc_zeroed_slice(nparts)?;
-        let plan = DirtyPlan { cx, parts, totals: PlanTotals::default(), cursor, target_gen: 0 };
-        let budget: &PlanBudget = cx.alloc(PlanBudget::new(cap))?;
-        let (lookups, window_started, sources_found) = (LookupPlan::default(), false, 0);
-        let mut planner =
-            Self { inputs, purpose, may_reuse, by_granule, budget, lookups, plan, sources_found, window_started };
-        planner.open_lookups()?;
-        Ok(planner)
-    }
+            let (cursor, cap, may_reuse) = match purpose {
+                Purpose::Refresh { cursor, scan_cap } => {
+                    let capped = sift_maint_step_active() && scan_cap > 0 && scan_cap < u64::MAX;
+                    (cursor, if capped { scan_cap.max(MIN_PLAN_READ) } else { 0 }, inputs.previous.is_some())
+                }
+                Purpose::Health { ready } => (SiftDerivedResumeCursor::default(), 0, ready),
+            };
+            let by_granule = inputs.spec.is_some_and(|spec| {
+                spec.granularity == SIFT_PREAGG_GRANULE as i32
+                    || !spec.lookup.decl.is_null()
+                    || inputs.previous.is_some_and(|ledger| ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+            });
+            let parts = cx.alloc_zeroed_slice(nparts)?;
+            let plan = DirtyPlan { cx, parts, totals: PlanTotals::default(), cursor, target_gen: 0 };
+            let budget: &PlanBudget = cx.alloc(PlanBudget::new(cap))?;
+            let (lookups, window_started, sources_found) = (LookupPlan::default(), false, 0);
+            let mut planner =
+                Self { inputs, purpose, may_reuse, by_granule, budget, lookups, plan, sources_found, window_started };
+            planner.open_lookups()?;
+            Ok(planner)
+            };
+        }
 
     fn open_lookups(&mut self) -> Result<(), SiftError> {
         let (Some(spec), Some(ledger), true) = (self.inputs.spec, self.inputs.previous, self.may_reuse) else {

@@ -78,21 +78,8 @@ pub(super) fn return_i64_row_rs(fcinfo: &sift_abi::HostCallInfo, vals: &[i64]) -
     }
     result_row_op(fcinfo.as_ptr(), 2, &dvals, &nulls)
 }
-pub(super) fn return_stats_ptrs(
-    fcinfo: &sift_abi::HostCallInfo,
-    ptrs: &[*mut i64],
-    reset: bool,
-) -> Result<u64, SiftError> {
-    unsafe {
-        let mut vals = [0i64; 16];
-        for (i, &p) in ptrs.iter().enumerate() {
-            vals[i] = *p;
-            if reset {
-                *p = 0;
-            }
-        }
-        return_i64_row_rs(fcinfo, &vals[..ptrs.len()])
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) return_stats_ptrs(fcinfo: &sift_abi::HostCallInfo, ptrs: &[*mut i64], reset: bool,) -> Result<u64, SiftError> => { { let mut vals = [0i64; 16]; for (i, &p) in ptrs.iter().enumerate() { vals[i] = *p; if reset { *p = 0; } } return_i64_row_rs(fcinfo, &vals[..ptrs.len()]) } };
 }
 pub(super) fn f2t_open_index_rs(
     fcinfo: &sift_abi::HostCallInfo,
@@ -119,36 +106,8 @@ pub(super) fn f2t_find_parts_rs(
     let a = sift_pdl_pg_f2t_find_parts(1, 2, fcinfo.as_ptr().cast(), rel.as_ptr().cast(), entry.as_mut_ptr().cast())?;
     Ok((a.1.cast(), a.0 as i32))
 }
-pub(super) fn read_derived_state(
-    relid: u32,
-    ledger: &mut SiftDerivedLedger,
-    levels_out: &mut i32,
-    nleaves_out: &mut i32,
-) -> Result<(), SiftError> {
-    let index = sift_pdl_pg_index_open(u64::from(relid), PDL_ACCESS_SHARE_LOCK, u64::from(true))?;
-    let hg = sift_pdl_pg_horizon_read_guard(index)?;
-    let guarded = hg != 0;
-    let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
-    sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
-    *levels_out = 0;
-    *nleaves_out = 0;
-    let result = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            if sift_derived_meta_has_dir_rs(meta.compat_flags) {
-                let cursor = sift_derived_cursor_open(index.cast(), (&raw const meta).cast(), ledger);
-                let shape = &(*cursor).shape;
-                *levels_out = shape.levels;
-                *nleaves_out = shape.count[0];
-                crate::c::sift_host_free(cursor);
-            } else {
-                sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), ledger, true);
-            }
-        })
-    };
-    let _ = sift_pdl_pg_horizon_read_unguard(index, u64::from(guarded));
-    let _ = sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK);
-    result?;
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) read_derived_state(relid: u32, ledger: &mut SiftDerivedLedger, levels_out: &mut i32, nleaves_out: &mut i32,) -> Result<(), SiftError> => { let index = sift_pdl_pg_index_open(u64::from(relid), PDL_ACCESS_SHARE_LOCK, u64::from(true))?; let hg = sift_pdl_pg_horizon_read_guard(index)?; let guarded = hg != 0; let mut meta = <CColMetaPageData as FromZeros>::new_zeroed(); sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?; *levels_out = 0; *nleaves_out = 0; let result = { sift_pg_base::pg::pg_try_call(|| { if sift_derived_meta_has_dir_rs(meta.compat_flags) { let cursor = sift_derived_cursor_open(index.cast(), (&raw const meta).cast(), ledger); let shape = &(*cursor).shape; *levels_out = shape.levels; *nleaves_out = shape.count[0]; crate::c::sift_host_free(cursor); } else { sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), ledger, true); } }) }; let _ = sift_pdl_pg_horizon_read_unguard(index, u64::from(guarded)); let _ = sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK); result?; Ok(()) };
 }
 #[repr(C)]
 pub(super) struct ListVisitCtx {

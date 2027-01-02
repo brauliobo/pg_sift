@@ -443,36 +443,8 @@ pub(super) fn checked_epochs_cb(
     }
     derived_epochs_current(index, previous, check)
 }
-pub(super) fn unchanged_sources_cb(
-    index: &sift_abi::HostRel,
-    ops: &crate::preagg::api::abi::CDerivedOps,
-    plan: Option<&CPlanSnapshot>,
-    previous: &SiftDerivedLedger,
-    fresh: &SiftDerivedLedger,
-) -> CountedArray<u64> {
-    crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_UNCHANGED_SOURCES);
-    unsafe {
-        if !ledger_facts(previous).can_skip_unchanged()
-            || previous.epochs.is_empty()
-            || fresh.epochs.is_empty()
-            || !derived_epochs_sufficient(Some(index), ops, None, previous)
-        {
-            return CountedArray::default();
-        }
-        let Some(plan) = plan else {
-            return CountedArray::default();
-        };
-        let cd = plan_col_delta_parts(ops, plan);
-        if cd.nparts < 0 {
-            return CountedArray::default();
-        }
-        pg_global::result_out(CountedArray::default(), |kept| {
-            let mut gens = compute_unchanged_source_gens(&previous.epochs, &fresh.epochs, &cd.parts);
-            gens.sort_unstable();
-            *kept = CountedArray::copy_in(McxtRef::from_raw(ptr::null_mut()), &gens)?;
-            Ok(())
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) unchanged_sources_cb(index: &sift_abi::HostRel, ops: &crate::preagg::api::abi::CDerivedOps, plan: Option<&CPlanSnapshot>, previous: &SiftDerivedLedger, fresh: &SiftDerivedLedger,) -> CountedArray<u64> => { crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_UNCHANGED_SOURCES); { if !ledger_facts(previous).can_skip_unchanged() || previous.epochs.is_empty() || fresh.epochs.is_empty() || !derived_epochs_sufficient(Some(index), ops, None, previous) { return CountedArray::default(); } let Some(plan) = plan else { return CountedArray::default(); }; let cd = plan_col_delta_parts(ops, plan); if cd.nparts < 0 { return CountedArray::default(); } pg_global::result_out(CountedArray::default(), |kept| { let mut gens = compute_unchanged_source_gens(&previous.epochs, &fresh.epochs, &cd.parts); gens.sort_unstable(); *kept = CountedArray::copy_in(McxtRef::from_raw(ptr::null_mut()), &gens)?; Ok(()) }) } };
 }
 pub(super) fn l1_parts_current_cb(
     heap: &sift_abi::HostRel,

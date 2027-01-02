@@ -5,24 +5,9 @@ use crate::preagg::pdl::test_sql::*;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 
-fn with_derived_ledger<R>(
-    oid: u32,
-    lock: u64,
-    guard_horizon: bool,
-    f: impl FnOnce(*mut sift_abi::HostRel, &mut CColMetaPageData, &mut SiftDerivedLedger) -> Result<R, SiftError>,
-) -> Result<R, SiftError> {
-    let index = sift_pdl_pg_index_open(u64::from(oid), lock, u64::from(true))?;
-    let guarded = if guard_horizon { sift_pdl_pg_horizon_read_guard(index)? != 0 } else { false };
-    let mut meta = <CColMetaPageData as FromZeros>::new_zeroed();
-    sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?;
-    let mut ledger = <SiftDerivedLedger as FromZeros>::new_zeroed();
-    unsafe { sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), &mut ledger, false) };
-    let res = f(index, &mut meta, &mut ledger);
-    if guard_horizon {
-        let _ = sift_pdl_pg_horizon_read_unguard(index, u64::from(guarded));
-    }
-    let _ = sift_pdl_pg_index_close(index, lock);
-    res
+crate::scope::store::pg::pg_safe_fns! {
+    with_derived_ledger<R>(oid: u32, lock: u64, guard_horizon: bool, f: impl FnOnce(*mut sift_abi::HostRel, &mut CColMetaPageData, &mut SiftDerivedLedger) -> Result<R, SiftError>,
+) -> Result<R, SiftError> => { let index = sift_pdl_pg_index_open(u64::from(oid), lock, u64::from(true))?; let guarded = if guard_horizon { sift_pdl_pg_horizon_read_guard(index)? != 0 } else { false }; let mut meta = <CColMetaPageData as FromZeros>::new_zeroed(); sift_pdl_pg_col_meta_read(index, (&raw mut meta).cast())?; let mut ledger = <SiftDerivedLedger as FromZeros>::new_zeroed(); { sift_derived_ledger_read(index.cast(), (&raw const meta).cast(), &mut ledger, false) }; let res = f(index, &mut meta, &mut ledger); if guard_horizon { let _ = sift_pdl_pg_horizon_read_unguard(index, u64::from(guarded)); } let _ = sift_pdl_pg_index_close(index, lock); res };
 }
 
 pub(super) fn dispatch_sql(fcinfo: &sift_abi::HostCallInfo, id: i32) -> Result<u64, SiftError> {

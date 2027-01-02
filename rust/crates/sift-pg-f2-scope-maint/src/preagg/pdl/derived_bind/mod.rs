@@ -37,36 +37,8 @@ pub(crate) fn derived_kind_rs(am: u32) -> c_int {
     }
     0
 }
-pub(super) fn map_leaves(heap: &sift_abi::HostRel, base: &mut CDerivedBase) -> bool {
-    unsafe {
-        let natts = rel_natts(heap.as_ptr());
-        sift_pg_base::guard::opt_slice_mut(base.leaf, (natts + 1).max(0) as usize).fill(-1);
-        let store = base.store.cast();
-        let snatts = sift_pdl_store_natts(store);
-        let att_first = sift_pdl_store_first(store);
-        let indkey = if core::ptr::eq(base.rel.cast_const(), heap.as_ptr().cast()) {
-            ptr::null()
-        } else {
-            sift_pdl_indkey(base.rel.cast())
-        };
-        for a in 1..=snatts {
-            let att = if core::ptr::eq(base.rel.cast_const(), heap.as_ptr().cast()) {
-                a
-            } else {
-                i32::from(*indkey.add((a - 1) as usize))
-            };
-            if att > 0 {
-                *base.leaf.add(att as usize) = (*att_first.add(a as usize)) as i16;
-            }
-        }
-        for bit in sift_pg_base::pg::ast::bms_iter(base.required.cast()) {
-            let att = bit + PDL_FIRST_LOW_ATTNO;
-            if att <= 0 || *base.leaf.add(att as usize) < 0 {
-                return false;
-            }
-        }
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) map_leaves(heap: &sift_abi::HostRel, base: &mut CDerivedBase) -> bool => { { let natts = rel_natts(heap.as_ptr()); sift_pg_base::guard::opt_slice_mut(base.leaf, (natts + 1).max(0) as usize).fill(-1); let store = base.store.cast(); let snatts = sift_pdl_store_natts(store); let att_first = sift_pdl_store_first(store); let indkey = if core::ptr::eq(base.rel.cast_const(), heap.as_ptr().cast()) { ptr::null() } else { sift_pdl_indkey(base.rel.cast()) }; for a in 1..=snatts { let att = if core::ptr::eq(base.rel.cast_const(), heap.as_ptr().cast()) { a } else { i32::from(*indkey.add((a - 1) as usize)) }; if att > 0 { *base.leaf.add(att as usize) = (*att_first.add(a as usize)) as i16; } } for bit in sift_pg_base::pg::ast::bms_iter(base.required.cast()) { let att = bit + PDL_FIRST_LOW_ATTNO; if att <= 0 || *base.leaf.add(att as usize) < 0 { return false; } } true } };
 }
 #[derive(Default)]
 pub(super) struct BaseReject {
@@ -75,35 +47,11 @@ pub(super) struct BaseReject {
     detail: Option<String>,
     hint: Option<String>,
 }
-pub(super) fn required_columns(
-    heap: &sift_abi::HostRel,
-    required: Option<&sift_abi::PgBitmapset>,
-    leaf: Option<&[i16]>,
-) -> Result<String, SiftError> {
-    let heap = heap.as_ptr();
-    let required = required.map_or(ptr::null(), ptr::from_ref);
-    let mut out = String::new();
-    for bit in unsafe { sift_pg_base::pg::ast::bms_iter(required.cast()) } {
-        let att = bit + PDL_FIRST_LOW_ATTNO;
-        if att > 0 && leaf.and_then(|s| s.get(att as usize).copied()).is_some_and(|v| v >= 0) {
-            continue;
-        }
-        if !out.is_empty() {
-            out.push_str(", ");
-        }
-        if att > 0 {
-            let attname = sift_pdl_attname(heap.cast(), (att - 1) as usize).cast_mut().cast::<u8>();
-            let qa_a = sift_pdl_pg_quote_identifier(attname.cast())?;
-            out.push_str(unsafe { cstr_to_str(qa_a) });
-        } else {
-            out.push_str("whole row or system column");
-        }
-    }
-    Ok(out)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) required_columns(heap: &sift_abi::HostRel, required: Option<&sift_abi::PgBitmapset>, leaf: Option<&[i16]>,) -> Result<String, SiftError> => { let heap = heap.as_ptr(); let required = required.map_or(ptr::null(), ptr::from_ref); let mut out = String::new(); for bit in { sift_pg_base::pg::ast::bms_iter(required.cast()) } { let att = bit + PDL_FIRST_LOW_ATTNO; if att > 0 && leaf.and_then(|s| s.get(att as usize).copied()).is_some_and(|v| v >= 0) { continue; } if !out.is_empty() { out.push_str(", "); } if att > 0 { let attname = sift_pdl_attname(heap.cast(), (att - 1) as usize).cast_mut().cast::<u8>(); let qa_a = sift_pdl_pg_quote_identifier(attname.cast())?; out.push_str({ cstr_to_str(qa_a) }); } else { out.push_str("whole row or system column"); } } Ok(out) };
 }
-pub(super) fn index_ident_str(rel: Option<&sift_abi::HostRel>) -> Result<String, SiftError> {
-    let a = sift_pdl_pg_index_ident(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast())?;
-    Ok(unsafe { cstr_to_str(a) }.to_owned())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) index_ident_str(rel: Option<&sift_abi::HostRel>) -> Result<String, SiftError> => { let a = sift_pdl_pg_index_ident(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast())?; Ok({ cstr_to_str(a) }.to_owned()) };
 }
 pub(super) fn covering(
     heap: &sift_abi::HostRel,
@@ -247,16 +195,8 @@ pub(super) fn covering(
         Ok(true)
     }
 }
-pub(super) fn order_prefix(index: &sift_abi::HostRel, base: &CDerivedBase) -> i32 {
-    let store = base.store.cast();
-    let nkey = sift_pdl_store_nkey(store);
-    let ikeys = sift_pdl_index_nkeys(index.as_ptr().cast()) as i32;
-    let n = nkey.min(ikeys);
-    let indkey = sift_pdl_indkey(index.as_ptr().cast());
-    let indopt = sift_pdl_indoption(index.as_ptr().cast());
-    let sflags = sift_pdl_store_sort(store);
-    let kcols = sift_pdl_store_keys(store);
-    unsafe { sift_derived_order_prefix(n, indkey, indopt, sflags, kcols, base.leaf) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) order_prefix(index: &sift_abi::HostRel, base: &CDerivedBase) -> i32 => { let store = base.store.cast(); let nkey = sift_pdl_store_nkey(store); let ikeys = sift_pdl_index_nkeys(index.as_ptr().cast()) as i32; let n = nkey.min(ikeys); let indkey = sift_pdl_indkey(index.as_ptr().cast()); let indopt = sift_pdl_indoption(index.as_ptr().cast()); let sflags = sift_pdl_store_sort(store); let kcols = sift_pdl_store_keys(store); { sift_derived_order_prefix(n, indkey, indopt, sflags, kcols, base.leaf) } };
 }
 pub(crate) fn derived_base_oid_rs(heap: &sift_abi::HostRel, indexoid: u32) -> Result<u32, SiftError> {
     if rel_am(heap.as_ptr().cast()) == sift_pdl_tbl_am() {
@@ -265,20 +205,8 @@ pub(crate) fn derived_base_oid_rs(heap: &sift_abi::HostRel, indexoid: u32) -> Re
     let a = sift_pdl_pg_find_base(heap.as_ptr().cast(), u64::from(indexoid))?;
     Ok(a as u32)
 }
-pub(super) fn required_attrs(index: &sift_abi::HostRel) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
-    let pr = sift_pdl_pg_relation_get_index_predicate(index.as_ptr().cast())?;
-    let attrs = sift_pdl_pg_pull_varattnos(pr.cast(), ptr::null_mut())?;
-    let ex = sift_pdl_pg_relation_get_index_expressions(index.as_ptr().cast())?;
-    let mut req = sift_pdl_pg_pull_varattnos(ex.cast(), attrs)?;
-    let natts = sift_pdl_index_natts(index.as_ptr().cast()) as i32;
-    let indkey = sift_pdl_indkey(index.as_ptr().cast());
-    for i in 0..natts {
-        let k = i32::from(unsafe { *indkey.add(i as usize) });
-        if k != 0 {
-            req = bms_add_pg(req, k - PDL_FIRST_LOW_ATTNO)?;
-        }
-    }
-    Ok(req)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) required_attrs(index: &sift_abi::HostRel) -> Result<*mut sift_abi::PgBitmapset, SiftError> => { let pr = sift_pdl_pg_relation_get_index_predicate(index.as_ptr().cast())?; let attrs = sift_pdl_pg_pull_varattnos(pr.cast(), ptr::null_mut())?; let ex = sift_pdl_pg_relation_get_index_expressions(index.as_ptr().cast())?; let mut req = sift_pdl_pg_pull_varattnos(ex.cast(), attrs)?; let natts = sift_pdl_index_natts(index.as_ptr().cast()) as i32; let indkey = sift_pdl_indkey(index.as_ptr().cast()); for i in 0..natts { let k = i32::from({ *indkey.add(i as usize) }); if k != 0 { req = bms_add_pg(req, k - PDL_FIRST_LOW_ATTNO)?; } } Ok(req) };
 }
 pub(crate) fn derived_base_of_rs(
     heap: &sift_abi::HostRel,
@@ -296,42 +224,11 @@ pub(crate) fn derived_base_of_rs(
     let _ = map_leaves(heap, &mut base);
     Ok(base)
 }
-pub(crate) fn derived_bound_rs(
-    heap: &sift_abi::HostRel,
-    index: &sift_abi::HostRel,
-    rel: Option<&sift_abi::HostRel>,
-) -> Result<CDerivedBase, SiftError> {
-    let mut base = CDerivedBase {
-        rel: rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-        store: ptr::null_mut(),
-        leaf: ptr::null_mut(),
-        required: ptr::null_mut(),
-    };
-    if !rel.is_none() {
-        let natts = rel_natts(heap.as_ptr().cast());
-        base.required = required_attrs(index)?.cast();
-        base.leaf = palloc_pg(((natts + 1) as usize) * size_of::<i16>(), false)?.cast();
-        let pr = sift_pdl_pg_relation_get_index_predicate(index.as_ptr().cast())?;
-        if !covering(unsafe { &*heap.as_ptr() }, unsafe { &*index.as_ptr() }, &mut base, pr.cast(), None)? {
-            base.rel = ptr::null_mut();
-        }
-    }
-    Ok(base)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) derived_bound_rs(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, rel: Option<&sift_abi::HostRel>,) -> Result<CDerivedBase, SiftError> => { let mut base = CDerivedBase { rel: rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), store: ptr::null_mut(), leaf: ptr::null_mut(), required: ptr::null_mut(), }; if !rel.is_none() { let natts = rel_natts(heap.as_ptr().cast()); base.required = required_attrs(index)?.cast(); base.leaf = palloc_pg(((natts + 1) as usize) * size_of::<i16>(), false)?.cast(); let pr = sift_pdl_pg_relation_get_index_predicate(index.as_ptr().cast())?; if !covering({ &*heap.as_ptr() }, { &*index.as_ptr() }, &mut base, pr.cast(), None)? { base.rel = ptr::null_mut(); } } Ok(base) };
 }
-pub(crate) fn derived_bind_rs(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> Result<CDerivedBase, SiftError> {
-    let oid = derived_base_oid_rs(heap, rel_oid(index.as_ptr().cast()))?;
-    let rel = if oid == rel_oid(heap.as_ptr().cast()) {
-        heap.as_ptr()
-    } else if oid != 0 {
-        sift_pdl_pg_try_relation_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?.cast()
-    } else {
-        ptr::null_mut()
-    };
-    let base = derived_bound_rs(heap, index, unsafe { rel.cast::<sift_abi::HostRel>().as_ref() })?;
-    if base.rel.is_null() && !rel.is_null() && rel != heap.as_ptr() {
-        sift_pdl_pg_relation_close(rel.cast(), PDL_ACCESS_SHARE_LOCK)?;
-    }
-    Ok(base)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) derived_bind_rs(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> Result<CDerivedBase, SiftError> => { let oid = derived_base_oid_rs(heap, rel_oid(index.as_ptr().cast()))?; let rel = if oid == rel_oid(heap.as_ptr().cast()) { heap.as_ptr() } else if oid != 0 { sift_pdl_pg_try_relation_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?.cast() } else { ptr::null_mut() }; let base = derived_bound_rs(heap, index, { rel.cast::<sift_abi::HostRel>().as_ref() })?; if base.rel.is_null() && !rel.is_null() && rel != heap.as_ptr() { sift_pdl_pg_relation_close(rel.cast(), PDL_ACCESS_SHARE_LOCK)?; } Ok(base) };
 }
 pub(crate) fn derived_depend_rs(index: &sift_abi::HostRel, old: u32, base: *mut u8) -> Result<(), SiftError> {
     let target = rel_oid(base.cast());
@@ -358,79 +255,11 @@ pub(crate) fn derived_base_names_rs(name: Option<&CStr>) -> Result<*mut c_void, 
     }
     Ok(names.cast())
 }
-pub(crate) fn derived_named_base_rs(heap: &sift_abi::HostRel, name: &CStr) -> Result<u32, SiftError> {
-    let names = derived_base_names_rs(Some(name))?;
-    let nlen = list_len(names.cast());
-    let schema = if nlen == 2 {
-        let ns = sift_pdl_pg_get_namespace_oid(list_nth_ptr(names.cast(), 0).cast(), 1)?;
-        if ns == 0 {
-            return Ok(0);
-        }
-        ns as u32
-    } else {
-        0
-    };
-    let mk = sift_pdl_pg_list_make1_oid(u64::from(rel_oid(heap.as_ptr().cast())))?;
-    let mut heaps = mk;
-    if sift_pdl_is_partition(heap.as_ptr().cast()) != 0 {
-        let anc = sift_pdl_pg_get_partition_ancestors(u64::from(rel_oid(heap.as_ptr().cast())))?;
-        let cc = sift_pdl_pg_list_concat(heaps.cast(), anc)?;
-        heaps = cc;
-    }
-    let last_name = list_nth_ptr(names.cast(), nlen - 1);
-    let col_am = sift_pdl_col_am();
-    let mut base = 0u32;
-    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(heaps.cast()) } {
-        let ns_oid = if schema != 0 {
-            schema
-        } else {
-            let n = sift_pdl_pg_get_rel_namespace(u64::from(oid))?;
-            n as u32
-        };
-        let rl = sift_pdl_pg_get_relname_relid(last_name.cast(), u64::from(ns_oid))?;
-        let idx = rl as u32;
-        if idx != 0 {
-            let am_a = sift_pdl_pg_relid_relam(u64::from(idx))?;
-            let hr = sift_pdl_pg_index_get_relation(u64::from(idx), 1)?;
-            if am_a as u32 == col_am && hr as u32 == oid {
-                base = idx;
-                break;
-            }
-        }
-    }
-    list_free_pg(heaps.cast())?;
-    Ok(base)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) derived_named_base_rs(heap: &sift_abi::HostRel, name: &CStr) -> Result<u32, SiftError> => { let names = derived_base_names_rs(Some(name))?; let nlen = list_len(names.cast()); let schema = if nlen == 2 { let ns = sift_pdl_pg_get_namespace_oid(list_nth_ptr(names.cast(), 0).cast(), 1)?; if ns == 0 { return Ok(0); } ns as u32 } else { 0 }; let mk = sift_pdl_pg_list_make1_oid(u64::from(rel_oid(heap.as_ptr().cast())))?; let mut heaps = mk; if sift_pdl_is_partition(heap.as_ptr().cast()) != 0 { let anc = sift_pdl_pg_get_partition_ancestors(u64::from(rel_oid(heap.as_ptr().cast())))?; let cc = sift_pdl_pg_list_concat(heaps.cast(), anc)?; heaps = cc; } let last_name = list_nth_ptr(names.cast(), nlen - 1); let col_am = sift_pdl_col_am(); let mut base = 0u32; for oid in { sift_pg_base::pg::ast::list_iter_oid(heaps.cast()) } { let ns_oid = if schema != 0 { schema } else { let n = sift_pdl_pg_get_rel_namespace(u64::from(oid))?; n as u32 }; let rl = sift_pdl_pg_get_relname_relid(last_name.cast(), u64::from(ns_oid))?; let idx = rl as u32; if idx != 0 { let am_a = sift_pdl_pg_relid_relam(u64::from(idx))?; let hr = sift_pdl_pg_index_get_relation(u64::from(idx), 1)?; if am_a as u32 == col_am && hr as u32 == oid { base = idx; break; } } } list_free_pg(heaps.cast())?; Ok(base) };
 }
-pub(crate) fn derived_partition_base_rs(base: u32, heap: &sift_abi::HostRel) -> Result<u32, SiftError> {
-    if base == 0 {
-        return Ok(0);
-    }
-    let hr = sift_pdl_pg_index_get_relation(u64::from(base), 0)?;
-    if hr as u32 == rel_oid(heap.as_ptr().cast()) {
-        return Ok(base);
-    }
-    let il = sift_pdl_pg_relation_get_index_list(heap.as_ptr().cast())?;
-    let indexes = il;
-    let col_am = sift_pdl_col_am();
-    let mut result = 0u32;
-    for idx in unsafe { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } {
-        let ip = sift_pdl_pg_get_rel_relispartition(u64::from(idx))?;
-        let am_a = sift_pdl_pg_relid_relam(u64::from(idx))?;
-        if ip != 0 && am_a as u32 == col_am {
-            let pa = sift_pdl_pg_get_partition_ancestors(u64::from(idx))?;
-            let parents = pa;
-            let mem = sift_pdl_pg_list_member_oid(parents.cast(), u64::from(base));
-            if mem != 0 {
-                result = idx;
-            }
-            list_free_pg(parents.cast())?;
-            if result != 0 {
-                break;
-            }
-        }
-    }
-    list_free_pg(indexes.cast())?;
-    Ok(result)
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) derived_partition_base_rs(base: u32, heap: &sift_abi::HostRel) -> Result<u32, SiftError> => { if base == 0 { return Ok(0); } let hr = sift_pdl_pg_index_get_relation(u64::from(base), 0)?; if hr as u32 == rel_oid(heap.as_ptr().cast()) { return Ok(base); } let il = sift_pdl_pg_relation_get_index_list(heap.as_ptr().cast())?; let indexes = il; let col_am = sift_pdl_col_am(); let mut result = 0u32; for idx in { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } { let ip = sift_pdl_pg_get_rel_relispartition(u64::from(idx))?; let am_a = sift_pdl_pg_relid_relam(u64::from(idx))?; if ip != 0 && am_a as u32 == col_am { let pa = sift_pdl_pg_get_partition_ancestors(u64::from(idx))?; let parents = pa; let mem = sift_pdl_pg_list_member_oid(parents.cast(), u64::from(base)); if mem != 0 { result = idx; } list_free_pg(parents.cast())?; if result != 0 { break; } } } list_free_pg(indexes.cast())?; Ok(result) };
 }
 pub(crate) fn derived_base_close_rs(base: &mut CDerivedBase, heap: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     if !base.rel.is_null() && base.rel != heap {

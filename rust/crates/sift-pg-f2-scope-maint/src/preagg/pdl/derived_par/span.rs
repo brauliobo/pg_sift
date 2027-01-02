@@ -27,54 +27,21 @@ pub(crate) fn sift_host_sched_build_gate(_completed: u64) {
 fn claim_name(index: c_int) -> Result<CString, SiftError> {
     CString::new(format!("claim-{index}")).map_err(|_| SiftError::invariant("invalid claim name"))
 }
-unsafe fn claim_spool(
-    p: &CParticipant,
-    i: c_int,
-    open: impl FnOnce(
-        *mut sift_abi::handles::SiftSpoolArena,
-        *mut sift_abi::PgSharedFileSet,
-        *const c_char,
-    ) -> Result<*mut sift_abi::handles::SiftSpool, SiftError>,
-) -> RecordSpool<SiftDerivedRecord> {
-    unsafe {
-        crate::pg_result_val(None, || {
-            let nm = claim_name(i)?;
-            let raw = open(p.arena.cast(), (&raw mut (*p.window).files).cast(), nm.as_ptr())?;
-            Ok(RecordSpool::from_raw(raw.cast()))
-        })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    claim_spool(p: &CParticipant, i: c_int, open: impl FnOnce( *mut sift_abi::handles::SiftSpoolArena, *mut sift_abi::PgSharedFileSet, *const c_char,) -> Result<*mut sift_abi::handles::SiftSpool, SiftError>,
+) -> RecordSpool<SiftDerivedRecord> => { { crate::pg_result_val(None, || { let nm = claim_name(i)?; let raw = open(p.arena.cast(), (&raw mut (*p.window).files).cast(), nm.as_ptr())?; Ok(RecordSpool::from_raw(raw.cast())) }) } };
 }
-pub(crate) fn sift_host_sched_claim_spool_create(p: &CParticipant, i: c_int) -> RecordSpool<SiftDerivedRecord> {
-    unsafe { claim_spool(p, i, |arena, files, nm| sift_pdl_pg_spool_shared(arena, files, nm)) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_host_sched_claim_spool_create(p: &CParticipant, i: c_int) -> RecordSpool<SiftDerivedRecord> => { { claim_spool(p, i, |arena, files, nm| sift_pdl_pg_spool_shared(arena, files, nm)) } };
 }
-pub(crate) fn sift_host_sched_claim_spool_open(
-    p: &CParticipant,
-    i: c_int,
-    rf: &CSpoolRef,
-) -> RecordSpool<SiftDerivedRecord> {
-    unsafe { claim_spool(p, i, |arena, files, nm| sift_pdl_pg_spool_open(arena, files, nm, ptr::from_ref(rf).cast())) }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_host_sched_claim_spool_open(p: &CParticipant, i: c_int, rf: &CSpoolRef,) -> RecordSpool<SiftDerivedRecord> => { { claim_spool(p, i, |arena, files, nm| sift_pdl_pg_spool_open(arena, files, nm, ptr::from_ref(rf).cast())) } };
 }
-pub(crate) fn sift_host_sched_claim_spool_delete(p: &CParticipant, i: c_int, rf: &CSpoolRef) {
-    pg_call(|| unsafe {
-        let nm = claim_name(i)?;
-        sift_pdl_pg_spool_delete(
-            p.arena.cast(),
-            (&raw mut (*p.window).files).cast(),
-            nm.as_ptr(),
-            ptr::from_ref(rf).cast(),
-        )
-    });
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_host_sched_claim_spool_delete(p: &CParticipant, i: c_int, rf: &CSpoolRef) => { pg_call(|| { let nm = claim_name(i)?; sift_pdl_pg_spool_delete( p.arena.cast(), (&raw mut (*p.window).files).cast(), nm.as_ptr(), ptr::from_ref(rf).cast(), ) }); };
 }
-pub(super) fn participant_begin(p: &mut CParticipant) -> Result<(), SiftError> {
-    let cur = sift_pdl_current_context();
-    let cx = mcxt_create(cur, c"sift derived source part", false)?;
-    p.cx = cx;
-    sift_pdl_pg_mem_init_sub((&raw mut p.mem).cast(), c"preagg_par_build".as_ptr().cast(), cx.cast(), 0, unsafe {
-        (*p.window).budget
-    } as u64)?;
-    #[cfg(feature = "testing")]
-    crate::f2::scope::store::pg_leaf::reset_directory_loads();
-    Ok(())
+crate::scope::store::pg::pg_safe_fns! {
+    pub(super) participant_begin(p: &mut CParticipant) -> Result<(), SiftError> => { let cur = sift_pdl_current_context(); let cx = mcxt_create(cur, c"sift derived source part", false)?; p.cx = cx; sift_pdl_pg_mem_init_sub((&raw mut p.mem).cast(), c"preagg_par_build".as_ptr().cast(), cx.cast(), 0, { (*p.window).budget } as u64)?; #[cfg(feature = "testing")] crate::f2::scope::store::pg_leaf::reset_directory_loads(); Ok(()) };
 }
 pub(super) fn participant_end(p: &mut CParticipant) -> Result<(), SiftError> {
     #[cfg(feature = "testing")]
@@ -88,12 +55,13 @@ pub(super) fn participant_end(p: &mut CParticipant) -> Result<(), SiftError> {
 pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
     f2c_phase_visit(149);
     // SAFETY: PostgreSQL starts the worker with its own segment and table of contents.
-    pg_call(|| unsafe { span_worker(seg, toc) });
+    pg_call(|| span_worker(seg, toc));
 }
 
-unsafe fn span_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: the leader filled the claim window before it started this worker.
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    span_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) -> Result<(), SiftError> => {
+// SAFETY: the leader filled the claim window before it started this worker.
+    {
         let mut worker = BuildWorker::begin(toc)?;
         let window = worker.shared.cast::<CClaimWindow>();
         let base = worker.open_base((*window).refresh_heap, (*window).base)?;
@@ -124,12 +92,14 @@ unsafe fn span_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void)
         }
         worker.end(&base)
     }
+    };
 }
 
-/// Executes the claims of every window the leader fills until it finishes the phase.
-fn work_on_claims(participant: &mut CParticipant) -> Result<(), SiftError> {
-    // SAFETY: `span_worker` owns the participant, whose window and base it keeps live.
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    /// Executes the claims of every window the leader fills until it finishes the phase.
+    work_on_claims(participant: &mut CParticipant) -> Result<(), SiftError> => {
+// SAFETY: `span_worker` owns the participant, whose window and base it keeps live.
+    {
         let window = participant.window;
         let barrier = (&raw mut (*window).barrier).cast();
         sift_pdl_pg_par_barrier_join((&raw mut participant.phase).cast(), barrier, ptr::null_mut())?;
@@ -159,4 +129,5 @@ fn work_on_claims(participant: &mut CParticipant) -> Result<(), SiftError> {
         }
         Ok(())
     }
+    };
 }

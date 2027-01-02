@@ -97,64 +97,6 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
         sift_derived_list_close(dl);
     }
 }
-pub unsafe fn sift_rs_test_derived_list_report_cubes(
-    rel: &sift_abi::HostRel,
-    part: *const CPart,
-    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
-) {
-    unsafe {
-        let dl = sift_derived_list_open(rel.as_ptr(), part.cast());
-        let sec = sift_part_section(part.cast(), SEC_DERIVED_LIST);
-        if dl.is_null() {
-            return;
-        }
-        let fk_leaf = (*dl).hdr.fk_leaf as u16;
-        let preagg_off = (*dl).hdr.preagg_off;
-        let preagg_len = (*dl).hdr.preagg_len;
-        let pa = &*(*dl).preagg.cast::<CPreaggPart>();
-        let ng = pa.hdr.ngranules;
-        let bytes = ((ng as usize) + 1) * size_of::<u32>();
-        for k in 0..usize::from(pa.hdr.ncubes) {
-            let cd = &pa.cube[k];
-            let dir = callback_result(alloc_typed::<u8>(bytes, false)).cast::<u32>();
-            sift_part_read_section_bytes(
-                rel.as_ptr(),
-                part.cast(),
-                sec,
-                u64::from(preagg_off) + u64::from(cd.gran_dir_off),
-                bytes as u64,
-                dir.cast(),
-            );
-            let mut covered = 0i32;
-            for g in 0..(ng as usize) {
-                if *dir.add(g + 1) > *dir.add(g) {
-                    covered += 1;
-                }
-            }
-            let (mut derived, mut fk, mut month) = (0i32, false, false);
-            for d in 0..usize::from(cd.ndims) {
-                if cd.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE {
-                    derived += 1;
-                }
-                if cd.dim_leaf[d] == fk_leaf {
-                    fk = true;
-                }
-                if cd.dim_kind[d] == SIFT_PDIM_MONTH {
-                    month = true;
-                }
-            }
-            let nd = i32::from(cd.ndims);
-            let ok = nd == derived || (fk && month && nd == derived + 2);
-            sift_host_test_list_emit_cube(
-                &mut *rsi,
-                (*part).hdr().part_gen as i64,
-                ng as i32,
-                covered,
-                ok,
-                preagg_len as i64,
-            );
-            host_free(dir);
-        }
-        sift_derived_list_close(dl);
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_rs_test_derived_list_report_cubes(rel: &sift_abi::HostRel, part: *const CPart, rsi: *mut sift_pg_sys::pg::ReturnSetInfo,) => { { let dl = sift_derived_list_open(rel.as_ptr(), part.cast()); let sec = sift_part_section(part.cast(), SEC_DERIVED_LIST); if dl.is_null() { return; } let fk_leaf = (*dl).hdr.fk_leaf as u16; let preagg_off = (*dl).hdr.preagg_off; let preagg_len = (*dl).hdr.preagg_len; let pa = &*(*dl).preagg.cast::<CPreaggPart>(); let ng = pa.hdr.ngranules; let bytes = ((ng as usize) + 1) * size_of::<u32>(); for k in 0..usize::from(pa.hdr.ncubes) { let cd = &pa.cube[k]; let dir = callback_result(alloc_typed::<u8>(bytes, false)).cast::<u32>(); sift_part_read_section_bytes( rel.as_ptr(), part.cast(), sec, u64::from(preagg_off) + u64::from(cd.gran_dir_off), bytes as u64, dir.cast(), ); let mut covered = 0i32; for g in 0..(ng as usize) { if *dir.add(g + 1) > *dir.add(g) { covered += 1; } } let (mut derived, mut fk, mut month) = (0i32, false, false); for d in 0..usize::from(cd.ndims) { if cd.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE { derived += 1; } if cd.dim_leaf[d] == fk_leaf { fk = true; } if cd.dim_kind[d] == SIFT_PDIM_MONTH { month = true; } } let nd = i32::from(cd.ndims); let ok = nd == derived || (fk && month && nd == derived + 2); sift_host_test_list_emit_cube( &mut *rsi, (*part).hdr().part_gen as i64, ng as i32, covered, ok, preagg_len as i64, ); host_free(dir); } sift_derived_list_close(dl); } };
 }

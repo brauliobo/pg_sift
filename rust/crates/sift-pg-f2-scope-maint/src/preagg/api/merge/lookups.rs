@@ -201,14 +201,11 @@ impl<'a> LookupCheck<'a> {
     }
 }
 
-/// Finds the granules of a list with a changed key, in the current context.
-fn changed_keys(
-    list: &mut SiftDerivedListPart,
-    ngranules: u32,
-    cache: Option<&sift_abi::HostLookupCache>,
-) -> ChangedKeys {
-    // SAFETY: the caller has the list open, and the cache is that of the view.
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    /// Finds the granules of a list with a changed key, in the current context.
+    changed_keys(list: &mut SiftDerivedListPart, ngranules: u32, cache: Option<&sift_abi::HostLookupCache>,) -> ChangedKeys => {
+// SAFETY: the caller has the list open, and the cache is that of the view.
+    {
         sift_derived_list_load_deps(list);
         let list = &*list;
         if list.is_bypass_only() {
@@ -219,15 +216,18 @@ fn changed_keys(
         let count = sift_lookup_rdep_dirty_granules(list, ngranules, dirty, &mut bits);
         ChangedKeys { bypass_only: false, count, bits }
     }
+    };
 }
 
-/// A granule that is current. `compared` says that its keys were compared, not only stamps.
-fn current(compared: bool) -> LookupState {
-    #[cfg(feature = "testing")]
+crate::scope::store::pg::pg_safe_fns! {
+    /// A granule that is current. `compared` says that its keys were compared, not only stamps.
+    current(compared: bool) -> LookupState => {
+#[cfg(feature = "testing")]
     // SAFETY: a counter of this backend.
-    unsafe {
+    {
         crate::preagg::sift_preagg_refresh_stats.lookup_exact_matches += i64::from(compared);
     }
     let _ = compared;
     LookupState::Current
+    };
 }

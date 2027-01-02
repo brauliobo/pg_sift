@@ -134,47 +134,11 @@ pub(super) unsafe fn read_rows(
     }
 }
 /* ---- 4. Contrib patching replacing col/f2/preagg/contrib_patch.c ---- */
-fn load_patch_inputs(
-    index: &sift_abi::HostRel,
-    parts: &[&sift_pg_col::host::types::CSiftPart],
-    ncols: c_int,
-) -> Option<*mut SiftContribPatchInputC> {
-    if parts.is_empty() {
-        return Some(ptr::null_mut());
-    }
-    unsafe {
-        let inputs = host_alloc_array::<SiftContribPatchInputC>(parts.len(), true);
-        let slots = sift_pg_base::guard::opt_slice_mut(inputs, parts.len());
-        for (slot, &part) in slots.iter_mut().zip(parts) {
-            *slot = load_patch_input(index, part, ncols)?;
-        }
-        Some(inputs)
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    load_patch_inputs(index: &sift_abi::HostRel, parts: &[&sift_pg_col::host::types::CSiftPart], ncols: c_int,) -> Option<*mut SiftContribPatchInputC> => { if parts.is_empty() { return Some(ptr::null_mut()); } { let inputs = host_alloc_array::<SiftContribPatchInputC>(parts.len(), true); let slots = sift_pg_base::guard::opt_slice_mut(inputs, parts.len()); for (slot, &part) in slots.iter_mut().zip(parts) { *slot = load_patch_input(index, part, ncols)?; } Some(inputs) } };
 }
-fn load_patch_input(
-    index: &sift_abi::HostRel,
-    part: &sift_pg_col::host::types::CSiftPart,
-    ncols: c_int,
-) -> Option<SiftContribPatchInputC> {
-    unsafe {
-        let mut len = 0u64;
-        let sec = sift_part_read_section(
-            index.as_ptr(),
-            part,
-            sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16,
-            &mut len,
-        );
-        if sec.is_null() || len == 0 {
-            return None;
-        }
-        let dicts =
-            if ncols > 0 { host_alloc_array::<*const SiftPartDictC>(ncols as usize, true) } else { ptr::null_mut() };
-        let dicts_s = sift_pg_base::guard::opt_slice_mut(dicts, (ncols) as usize);
-        for c in 0..ncols {
-            dicts_s[c as usize] = load_part_dict(Some(index), part, c);
-        }
-        Some(SiftContribPatchInputC { sec_data: sec.cast(), sec_len: len, dicts, ndicts: ncols })
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    load_patch_input(index: &sift_abi::HostRel, part: &sift_pg_col::host::types::CSiftPart, ncols: c_int,) -> Option<SiftContribPatchInputC> => { { let mut len = 0u64; let sec = sift_part_read_section( index.as_ptr(), part, sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16, &mut len, ); if sec.is_null() || len == 0 { return None; } let dicts = if ncols > 0 { host_alloc_array::<*const SiftPartDictC>(ncols as usize, true) } else { ptr::null_mut() }; let dicts_s = sift_pg_base::guard::opt_slice_mut(dicts, (ncols) as usize); for c in 0..ncols { dicts_s[c as usize] = load_part_dict(Some(index), part, c); } Some(SiftContribPatchInputC { sec_data: sec.cast(), sec_len: len, dicts, ndicts: ncols }) } };
 }
 /// The section of a merged part once `retired` parts have left it and `added` ones have come.
 ///

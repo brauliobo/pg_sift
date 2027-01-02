@@ -15,71 +15,17 @@ pub unsafe extern "C" fn sift_test_return_i64_row(
         return_i64_row_rs(unsafe { &*fcinfo }, sl)
     })
 }
-pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut c_void, _ng: u32) {
-    unsafe { (*pa.cast::<crate::shared::CPreaggBuild>()).reverse_dims = true };
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_test_lookup_reverse_cubes(pa: *mut c_void, _ng: u32) => { { (*pa.cast::<crate::shared::CPreaggBuild>()).reverse_dims = true }; };
 }
 pub(crate) fn sift_host_derived_test_add_pages_records(pages: u64, records: u64) {
     sift_pdl_note_reads(pages as usize, records as usize);
 }
-pub(crate) fn sift_host_derived_test_track_retired(part_cx: &sift_abi::HostMemCtx, live: &mut u64) {
-    pg_call(|| {
-        sift_pdl_pg_palloc_object(part_cx.as_ptr().cast(), core::ptr::from_mut(live).cast())?;
-        *live += 1;
-        unsafe {
-            if *live > sift_retired_peak {
-                sift_retired_peak = *live;
-            }
-        }
-        Ok(())
-    });
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_host_derived_test_track_retired(part_cx: &sift_abi::HostMemCtx, live: &mut u64) => { pg_call(|| { sift_pdl_pg_palloc_object(part_cx.as_ptr().cast(), core::ptr::from_mut(live).cast())?; *live += 1; { if *live > sift_retired_peak { sift_retired_peak = *live; } } Ok(()) }); };
 }
-pub(crate) unsafe fn sift_host_test_list_emit_cell(
-    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
-    p0: *const c_char,
-    l0: u32,
-    n0: bool,
-    p1: *const c_char,
-    l1: u32,
-    n1: bool,
-    fact_cnt: i64,
-    has_meas: bool,
-    fsum: f64,
-    has_bins: bool,
-    bins: *const u32,
-    current: bool,
-    is_enum: bool,
-) {
-    pg_call(|| {
-        let mut v = [0u64; 7];
-        let n = [n0, false, !has_meas, !has_bins, false, false, n1];
-        if !n0 {
-            let t = sift_pdl_pg_test_text(i64::from(l0), p0.cast())?;
-            v[0] = t;
-        }
-        if !n1 {
-            let t = sift_pdl_pg_test_text(i64::from(l1), p1.cast())?;
-            v[6] = t;
-        }
-        v[1] = fact_cnt as u64;
-        if has_meas {
-            v[2] = fsum.to_bits();
-        }
-        if has_bins {
-            let mut bv = [0u64; SIFT_PAG_NBINS];
-            for i in 0..SIFT_PAG_NBINS {
-                bv[i] = u64::from(unsafe { *bins.add(i) });
-            }
-            let arr = sift_pdl_pg_construct_array_builtin(
-                SIFT_PAG_NBINS as i64,
-                bv.as_mut_ptr().cast(),
-                u64::from(PDL_INT4OID),
-            )?;
-            v[3] = arr;
-        }
-        v[4] = u64::from(current);
-        v[5] = u64::from(is_enum);
-        f2t_srf_put_rs(rsi, &v, &n)
-    });
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_host_test_list_emit_cell(rsi: *mut sift_pg_sys::pg::ReturnSetInfo, p0: *const c_char, l0: u32, n0: bool, p1: *const c_char, l1: u32, n1: bool, fact_cnt: i64, has_meas: bool, fsum: f64, has_bins: bool, bins: *const u32, current: bool, is_enum: bool,) => { pg_call(|| { let mut v = [0u64; 7]; let n = [n0, false, !has_meas, !has_bins, false, false, n1]; if !n0 { let t = sift_pdl_pg_test_text(i64::from(l0), p0.cast())?; v[0] = t; } if !n1 { let t = sift_pdl_pg_test_text(i64::from(l1), p1.cast())?; v[6] = t; } v[1] = fact_cnt as u64; if has_meas { v[2] = fsum.to_bits(); } if has_bins { let mut bv = [0u64; SIFT_PAG_NBINS]; for i in 0..SIFT_PAG_NBINS { bv[i] = u64::from({ *bins.add(i) }); } let arr = sift_pdl_pg_construct_array_builtin( SIFT_PAG_NBINS as i64, bv.as_mut_ptr().cast(), u64::from(PDL_INT4OID), )?; v[3] = arr; } v[4] = u64::from(current); v[5] = u64::from(is_enum); f2t_srf_put_rs(rsi, &v, &n) }); };
 }
 pub(crate) fn sift_host_test_list_emit_cube(
     rsi: &mut sift_pg_sys::pg::ReturnSetInfo,

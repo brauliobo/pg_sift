@@ -41,10 +41,12 @@ impl<'a> Participant<'a> {
         Self { env, shared, worker }
     }
 
-    fn read<T>(&self, get: impl FnOnce(&SiftDerivedBuild<'_>) -> T) -> T {
-        // SAFETY: `new` requires a live build; the borrow ends with `get`.
-        get(unsafe { &*self.env.build })
-    }
+    crate::scope::store::pg::pg_safe_methods! {
+            read<T>(&self, get: impl FnOnce(&SiftDerivedBuild<'_>) -> T) -> T => {
+    // SAFETY: `new` requires a live build; the borrow ends with `get`.
+            get({ &*self.env.build })
+            };
+        }
 
     fn update(&self, change: impl FnOnce(&mut SiftDerivedBuild<'_>)) {
         // SAFETY: as for `read`; the borrow ends with `change`.
@@ -64,24 +66,26 @@ impl<'a> Participant<'a> {
         }
     }
 
-    /// Runs `unit` in a context of its own, then shares the records it emitted.
-    fn run_unit(&self, cx: &HostMemCtx, unit: impl FnOnce() -> Result<(), SiftError>) -> Result<(), SiftError> {
-        // SAFETY: `cx` is live, and the units keep only plain values across PostgreSQL calls.
-        unsafe {
-            let entered = PgMcxtGuard::switch(cx.as_ptr());
-            let ran = pg_try_call(unit);
-            drop(entered);
-            ran??;
-            if self.worker && self.shared.shares_records() {
-                let mut records = self.read(|b| b.ledger.records);
-                self.shared.share(&records)?;
-                self.update(|b| (b.ledger.n, b.ledger.records) = (0, CountedArray::default()));
-                records.free();
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Runs `unit` in a context of its own, then shares the records it emitted.
+            run_unit(&self, cx: &HostMemCtx, unit: impl FnOnce() -> Result<(), SiftError>) -> Result<(), SiftError> => {
+    // SAFETY: `cx` is live, and the units keep only plain values across PostgreSQL calls.
+            {
+                let entered = PgMcxtGuard::switch(cx.as_ptr());
+                let ran = pg_try_call(unit);
+                drop(entered);
+                ran??;
+                if self.worker && self.shared.shares_records() {
+                    let mut records = self.read(|b| b.ledger.records);
+                    self.shared.share(&records)?;
+                    self.update(|b| (b.ledger.n, b.ledger.records) = (0, CountedArray::default()));
+                    records.free();
+                }
+                mcxt_reset(cx.as_ptr())?;
+                pg_try_call(|| sift_host_derived_trim_part_scratch())
             }
-            mcxt_reset(cx.as_ptr())?;
-            pg_try_call(|| sift_host_derived_trim_part_scratch())
+            };
         }
-    }
 
     /// Claims units below `limit` until none is left or a session waits for the lock.
     fn run_units(
@@ -248,38 +252,40 @@ impl<'a> Participant<'a> {
 }
 
 impl Finished<'_> {
-    /// Adds what the workers built to the ledger of `env`.
-    ///
-    /// # Safety
-    /// Every pointer of `env` is live and used by nobody else during the call.
-    pub(super) fn collect(&self, env: BuildEnv, workers: c_int) -> Result<(), SiftError> {
-        let shared = self.build();
-        let (config, totals) = (shared.config(), shared.progress());
-        let total = |n: &AtomicU64| n.load(Ordering::SeqCst);
-        // SAFETY: `env.build` is live.
-        unsafe {
-            (*env.build).base_rows_rescanned += total(&totals.rows_rescanned);
-            #[cfg(feature = "testing")]
+    crate::scope::store::pg::pg_safe_methods! {
+            /// Adds what the workers built to the ledger of `env`.
+            ///
+            /// # Safety
+            /// Every pointer of `env` is live and used by nobody else during the call.
+            pub(super) collect(&self, env: BuildEnv, workers: c_int) -> Result<(), SiftError> => {
+    let shared = self.build();
+            let (config, totals) = (shared.config(), shared.progress());
+            let total = |n: &AtomicU64| n.load(Ordering::SeqCst);
+            // SAFETY: `env.build` is live.
             {
-                sift_preagg_refresh_stats.summary_granules_reused += total(&totals.summary_reused) as i64;
+                (*env.build).base_rows_rescanned += total(&totals.rows_rescanned);
+                #[cfg(feature = "testing")]
+                {
+                    sift_preagg_refresh_stats.summary_granules_reused += total(&totals.summary_reused) as i64;
+                }
+                append_records(env, self.records(), shared.priors())?;
+                if config.ndirty > 0 {
+                    (*env.build).granules_read += total(&totals.granules_read);
+                    (*env.build).scanned_bytes += total(&totals.bytes_decoded);
+                    (*env.build).count_copied_rows(total(&totals.rows_copied));
+                    (*env.build).count_carried_rows(total(&totals.rows_carried));
+                    (*env.build).report_rows(total(&totals.rows_rescanned));
+                    Ok(())
+                } else if config.nranges > 0 {
+                    self.write_ranges(env)
+                } else if shared.shares_records() {
+                    Ok(())
+                } else {
+                    self.collect_links(env, workers)
+                }
             }
-            append_records(env, self.records(), shared.priors())?;
-            if config.ndirty > 0 {
-                (*env.build).granules_read += total(&totals.granules_read);
-                (*env.build).scanned_bytes += total(&totals.bytes_decoded);
-                (*env.build).count_copied_rows(total(&totals.rows_copied));
-                (*env.build).count_carried_rows(total(&totals.rows_carried));
-                (*env.build).report_rows(total(&totals.rows_rescanned));
-                Ok(())
-            } else if config.nranges > 0 {
-                self.write_ranges(env)
-            } else if shared.shares_records() {
-                Ok(())
-            } else {
-                self.collect_links(env, workers)
-            }
+            };
         }
-    }
 
     fn write_ranges(&self, env: BuildEnv) -> Result<(), SiftError> {
         let part = &self.build().parts()[0];
@@ -307,10 +313,11 @@ impl Finished<'_> {
     }
 }
 
-/// Appends `records` to the ledger of `env`, tracking the new parts until the build publishes them.
-fn append_records(env: BuildEnv, records: &[SiftDerivedRecord], priors: &[SiftDerivedRecord]) -> Result<(), SiftError> {
-    // SAFETY: as for `Finished::collect`.
-    let (part_id, build) = unsafe { (derived_part_id_rs(&*env.index), &mut *env.build) };
+crate::scope::store::pg::pg_safe_fns! {
+    /// Appends `records` to the ledger of `env`, tracking the new parts until the build publishes them.
+    append_records(env: BuildEnv, records: &[SiftDerivedRecord], priors: &[SiftDerivedRecord]) -> Result<(), SiftError> => {
+// SAFETY: as for `Finished::collect`.
+    let (part_id, build) = { (derived_part_id_rs(&*env.index), &mut *env.build) };
     let carried = |generation| priors.iter().any(|p| p.link.derived_gen == generation);
     for record in records {
         let generation = record.link.derived_gen;
@@ -321,4 +328,5 @@ fn append_records(env: BuildEnv, records: &[SiftDerivedRecord], priors: &[SiftDe
         }
     }
     Ok(())
+    };
 }

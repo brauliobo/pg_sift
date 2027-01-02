@@ -201,9 +201,10 @@ impl<'a> CubeStream<'a> {
     }
 }
 
-/// Reads the next run into the current context, or the first one if `at` is zero.
-fn read_run(runs: RecordSpool<u8>, opener: &CPreaggSectionOpener, at: usize) -> Result<CPreaggMergePart, SiftError> {
-    f2c_phase_visit(F2C_PV_PSTREAM_READ_RUN);
+crate::scope::store::pg::pg_safe_fns! {
+    /// Reads the next run into the current context, or the first one if `at` is zero.
+    read_run(runs: RecordSpool<u8>, opener: &CPreaggSectionOpener, at: usize) -> Result<CPreaggMergePart, SiftError> => {
+f2c_phase_visit(F2C_PV_PSTREAM_READ_RUN);
     if at == 0 {
         runs.rewind()?;
     }
@@ -211,9 +212,10 @@ fn read_run(runs: RecordSpool<u8>, opener: &CPreaggSectionOpener, at: usize) -> 
     runs.read_into(&mut len)?;
     runs.read_into(&mut rows)?;
     // SAFETY: the caller of the merge keeps the current context for as long as it uses the run.
-    let section = unsafe { McxtRef::from_raw(ptr::null_mut()) }.alloc_zeroed_slice(u64::from_ne_bytes(len) as usize)?;
+    let section = { McxtRef::from_raw(ptr::null_mut()) }.alloc_zeroed_slice(u64::from_ne_bytes(len) as usize)?;
     runs.read_into(section)?;
     // SAFETY: the index of the opener is open.
     let part = guard(|| sift_preagg_section_open(opener, section, u64::from_ne_bytes(rows), 1))?;
     Ok(CPreaggMergePart::whole(opener.index, part, ptr::null()))
+    };
 }

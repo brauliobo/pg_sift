@@ -32,87 +32,11 @@ impl DerivedRecSink for CRecSink<'_> {
         Ok(())
     }
 }
-fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) {
-    unsafe {
-        sift_pg_base::guard::copy_opt(root.link_header_bytes.as_ptr(), ptr::from_mut(&mut led.header).cast::<u8>(), 48);
-    }
-    led.keyed = root.keyed;
-    led.v3 = root.v3;
-    led.v4 = root.v4;
-    led.root_blk = root.root_blk;
-    let f = &root.fields;
-    led.has_dv = f.has_dv;
-    led.lookup_certified = f.lookup_certified;
-    led.has_diag = f.has_diag;
-    led.total_slack_bytes = f.total_slack_bytes;
-    led.diag_flags = f.diag_flags;
-    led.diag_dirty_granules = f.diag_dirty_granules;
-    led.next_slice_id = f.next_slice_id;
-    led.corr_ack_seq = f.corr_ack_seq;
-    led.epoch_digest = root.epoch_digest;
-    led.epoch_levels = root.epoch_levels;
-    led.epoch_pages = root.epoch_pages;
-    led.validated = f.validated;
-    led.resume = f.resume;
-    led.certified_lookup = f.certified_lookup;
+crate::scope::store::pg::pg_safe_fns! {
+    apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) => { { sift_pg_base::guard::copy_opt(root.link_header_bytes.as_ptr(), ptr::from_mut(&mut led.header).cast::<u8>(), 48); } led.keyed = root.keyed; led.v3 = root.v3; led.v4 = root.v4; led.root_blk = root.root_blk; let f = &root.fields; led.has_dv = f.has_dv; led.lookup_certified = f.lookup_certified; led.has_diag = f.has_diag; led.total_slack_bytes = f.total_slack_bytes; led.diag_flags = f.diag_flags; led.diag_dirty_granules = f.diag_dirty_granules; led.next_slice_id = f.next_slice_id; led.corr_ack_seq = f.corr_ack_seq; led.epoch_digest = root.epoch_digest; led.epoch_levels = root.epoch_levels; led.epoch_pages = root.epoch_pages; led.validated = f.validated; led.resume = f.resume; led.certified_lookup = f.certified_lookup; };
 }
-pub(crate) fn sift_rs_derived_dir_read_io(
-    pages: &mut DirPages<'_>,
-    root_blk: u32,
-    root_gen: u64,
-    nrecords: u32,
-    packed: bool,
-    slices: bool,
-    expect_v3: bool,
-    expect_v4: bool,
-    header_only: bool,
-    first_out: Option<&mut SiftDerivedRecord>,
-    ledger: &mut SiftDerivedLedger,
-    pages_read_out: &mut u64,
-    epoch_pages_read_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let cx = McxtRef::from_raw(ptr::null_mut());
-        let spool = ledger.input;
-        let in_memory = if header_only || spool.is_some() { 0 } else { nrecords as usize };
-        let mut sink = CRecSink { spool, records: cx.alloc_zeroed_slice(in_memory)?, pos: 0 };
-        let res = read_dir_io(
-            pages,
-            &CAbiHost,
-            &mut sink,
-            root_blk,
-            root_gen,
-            nrecords as usize,
-            packed,
-            slices,
-            expect_v3,
-            expect_v4,
-            header_only,
-            first_out.is_some(),
-        )?;
-
-        apply_decoded_root(ledger, &res.root);
-        ledger.epochs = CountedArray::copy_in(cx, &res.epochs)?;
-        if let (Some(r0), Some(dst)) = (res.first_record, first_out) {
-            *dst = r0.into();
-        }
-        if !header_only {
-            ledger.records =
-                sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&sink.records[..sink.pos])?.into_raw();
-            ledger.blocks = CountedArray::copy_in(cx, &res.blocks)?;
-            ledger.leaf_ends = CountedArray::copy_in(cx, &res.leaf_ends)?;
-            ledger.epoch_leaf_ends = CountedArray::copy_in(cx, &res.epoch_leaf_ends)?;
-            ledger.epochs_rev = res.epochs_rev;
-            ledger.n = res.nrecords as i32;
-            ledger.gens.set(res.gens);
-            ledger.has_batch_cd = res.has_batch_cd;
-            ledger.gens_valid.set(true);
-        }
-        *pages_read_out = res.pages_read;
-        *epoch_pages_read_out = res.epoch_pages_read;
-
-        Ok(())
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub(crate) sift_rs_derived_dir_read_io(pages: &mut DirPages<'_>, root_blk: u32, root_gen: u64, nrecords: u32, packed: bool, slices: bool, expect_v3: bool, expect_v4: bool, header_only: bool, first_out: Option<&mut SiftDerivedRecord>, ledger: &mut SiftDerivedLedger, pages_read_out: &mut u64, epoch_pages_read_out: &mut u64,) -> Result<(), sift_host::SiftError> => { { let cx = McxtRef::from_raw(ptr::null_mut()); let spool = ledger.input; let in_memory = if header_only || spool.is_some() { 0 } else { nrecords as usize }; let mut sink = CRecSink { spool, records: cx.alloc_zeroed_slice(in_memory)?, pos: 0 }; let res = read_dir_io( pages, &CAbiHost, &mut sink, root_blk, root_gen, nrecords as usize, packed, slices, expect_v3, expect_v4, header_only, first_out.is_some(), )?; apply_decoded_root(ledger, &res.root); ledger.epochs = CountedArray::copy_in(cx, &res.epochs)?; if let (Some(r0), Some(dst)) = (res.first_record, first_out) { *dst = r0.into(); } if !header_only { ledger.records = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&sink.records[..sink.pos])?.into_raw(); ledger.blocks = CountedArray::copy_in(cx, &res.blocks)?; ledger.leaf_ends = CountedArray::copy_in(cx, &res.leaf_ends)?; ledger.epoch_leaf_ends = CountedArray::copy_in(cx, &res.epoch_leaf_ends)?; ledger.epochs_rev = res.epochs_rev; ledger.n = res.nrecords as i32; ledger.gens.set(res.gens); ledger.has_batch_cd = res.has_batch_cd; ledger.gens_valid.set(true); } *pages_read_out = res.pages_read; *epoch_pages_read_out = res.epoch_pages_read; Ok(()) } };
 }
 pub(crate) fn sift_rs_derived_cursor_read_node_io(
     pages: &mut DirPages<'_>,
@@ -178,17 +102,8 @@ pub(crate) fn ledgers_equal(
 }
 struct CRetireSink(NonNull<SiftBlockSort>);
 impl CRetireSink {
-    fn put_bytes(&mut self, derived_gen: u64, bytes: &[u8]) -> Result<(), SiftError> {
-        unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::f2::preagg::common::sift_bsort_put_raw(
-                    self.0.as_ptr().cast(),
-                    derived_gen,
-                    bytes.as_ptr(),
-                    bytes.len() as u32,
-                );
-            })
-        }
+    crate::scope::store::pg::pg_safe_methods! {
+        put_bytes(&mut self, derived_gen: u64, bytes: &[u8]) -> Result<(), SiftError> => { { sift_pg_base::pg::pg_try_call(|| { crate::f2::preagg::common::sift_bsort_put_raw( self.0.as_ptr().cast(), derived_gen, bytes.as_ptr(), bytes.len() as u32, ); }) } };
     }
 }
 impl RetireDiffSink for CRetireSink {

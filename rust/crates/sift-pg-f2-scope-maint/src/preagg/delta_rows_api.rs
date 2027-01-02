@@ -49,55 +49,24 @@ struct OfferRowInfo {
     is_per_row: bool,
     nrows: u16,
 }
-#[inline]
-fn offer_info(o: &CF2GranOffer) -> OfferRowInfo {
-    unsafe {
-        let offer = &*o;
-        let gm = if offer.vis == SIFT_GVIS_HEAP { offer.patch } else { ptr::null() };
-        OfferRowInfo {
-            has_gd: !offer.gd.is_null(),
-            has_px: !offer.px.is_null(),
-            has_dead: !offer.dead.is_null(),
-            pend_hit: offer.pend_hit,
-            gran_remaps: !gm.is_null() && ((*gm).attnum_bloom & SIFT_CD_ATT_TID_REMAP_BIT) != 0,
-            is_per_row: offer.vis == SIFT_GVIS_PER_ROW,
-            nrows: if !offer.gd.is_null() { (*offer.gd).nrows } else { 0 },
-        }
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    offer_info(o: &CF2GranOffer) -> OfferRowInfo => { { let offer = &*o; let gm = if offer.vis == SIFT_GVIS_HEAP { offer.patch } else { ptr::null() }; OfferRowInfo { has_gd: !offer.gd.is_null(), has_px: !offer.px.is_null(), has_dead: !offer.dead.is_null(), pend_hit: offer.pend_hit, gran_remaps: !gm.is_null() && ((*gm).attnum_bloom & SIFT_CD_ATT_TID_REMAP_BIT) != 0, is_per_row: offer.vis == SIFT_GVIS_PER_ROW, nrows: if !offer.gd.is_null() { (*offer.gd).nrows } else { 0 }, } } };
 }
-pub unsafe fn sift_preagg_has_pending_row(o: *const c_void) -> bool {
-    unsafe {
-        let info = offer_info(&*o.cast());
-        if !info.pend_hit && !(info.has_px && info.gran_remaps) {
-            return false;
-        }
-        if !info.has_gd || !info.has_px {
-            return true;
-        }
-        sift_preagg_host_pending_rows(o, ptr::null_mut(), 0) != 0
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_has_pending_row(o: *const c_void) -> bool => { { let info = offer_info(&*o.cast()); if !info.pend_hit && !(info.has_px && info.gran_remaps) { return false; } if !info.has_gd || !info.has_px { return true; } sift_preagg_host_pending_rows(o, ptr::null_mut(), 0) != 0 } };
 }
-pub unsafe fn sift_preagg_pending_mask(o: *const c_void, dead: *mut u64) -> bool {
-    unsafe {
-        let mut rows = [0u16; PREAGG_DEAD_MAX];
-        let n = sift_preagg_host_pending_rows(o, rows.as_mut_ptr(), PREAGG_DEAD_MAX as u16);
-        sift_preagg_host_pending_mask_visit();
-        if usize::from(n) > PREAGG_DEAD_MAX {
-            return false;
-        }
-        let rows = &rows[..usize::from(n)];
-        let words = rows.iter().max().map_or(0, |&r| usize::from(r) / 64 + 1);
-        sift_preagg_mask_rows(rows, sift_pg_base::guard::opt_slice_mut(dead, words));
-        true
-    }
+crate::scope::store::pg::pg_safe_fns! {
+    pub sift_preagg_pending_mask(o: *const c_void, dead: *mut u64) -> bool => { { let mut rows = [0u16; PREAGG_DEAD_MAX]; let n = sift_preagg_host_pending_rows(o, rows.as_mut_ptr(), PREAGG_DEAD_MAX as u16); sift_preagg_host_pending_mask_visit(); if usize::from(n) > PREAGG_DEAD_MAX { return false; } let rows = &rows[..usize::from(n)]; let words = rows.iter().max().map_or(0, |&r| usize::from(r) / 64 + 1); sift_preagg_mask_rows(rows, sift_pg_base::guard::opt_slice_mut(dead, words)); true } };
 }
-/// Writes the rows of a granule that are not to be read, and returns their number or `None` if there are too many.
-///
-/// # Safety
-/// The offer and what it points to are valid.
-pub unsafe fn sift_preagg_dead_rows(o: *const CF2GranOffer, dead: &mut [u16; PREAGG_DEAD_MAX]) -> Option<usize> {
-    // SAFETY: the caller upholds the same contract, and each buffer has the size that is passed.
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    /// Writes the rows of a granule that are not to be read, and returns their number or `None` if there are too many.
+    ///
+    /// # Safety
+    /// The offer and what it points to are valid.
+    pub sift_preagg_dead_rows(o: *const CF2GranOffer, dead: &mut [u16; PREAGG_DEAD_MAX]) -> Option<usize> => {
+// SAFETY: the caller upholds the same contract, and each buffer has the size that is passed.
+    {
         let info = offer_info(&*o);
         if !info.has_gd {
             return Some(0);
@@ -117,14 +86,16 @@ pub unsafe fn sift_preagg_dead_rows(o: *const CF2GranOffer, dead: &mut [u16; PRE
         let pending_len = sift_preagg_host_pending_rows(o.cast(), pending.as_mut_ptr(), cap);
         merge_excluded(deleted, pending.get(..usize::from(pending_len))?, u32::from(info.nrows), dead)
     }
+    };
 }
-/// Like [`sift_preagg_dead_rows`], with the rows that the snapshot does not see yet.
-///
-/// # Safety
-/// As there.
-pub unsafe fn sift_preagg_excl_rows(o: *const CF2GranOffer, excluded: &mut [u16; PREAGG_DEAD_MAX]) -> Option<usize> {
-    // SAFETY: the caller upholds the same contract, and the buffer has room for `cap` rows.
-    unsafe {
+crate::scope::store::pg::pg_safe_fns! {
+    /// Like [`sift_preagg_dead_rows`], with the rows that the snapshot does not see yet.
+    ///
+    /// # Safety
+    /// As there.
+    pub sift_preagg_excl_rows(o: *const CF2GranOffer, excluded: &mut [u16; PREAGG_DEAD_MAX]) -> Option<usize> => {
+// SAFETY: the caller upholds the same contract, and the buffer has room for `cap` rows.
+    {
         let info = offer_info(&*o);
         if !info.is_per_row {
             return sift_preagg_dead_rows(o, excluded);
@@ -135,4 +106,5 @@ pub unsafe fn sift_preagg_excl_rows(o: *const CF2GranOffer, excluded: &mut [u16;
         let nunseen = sift_preagg_host_unseen_rows(o.cast(), unseen.as_mut_ptr(), excluded_cap(nrows) as u16);
         merge_excluded(&dead[..ndead], unseen.get(..usize::try_from(nunseen).ok()?)?, nrows, excluded)
     }
+    };
 }

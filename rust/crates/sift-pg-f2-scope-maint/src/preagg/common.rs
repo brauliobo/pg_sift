@@ -12,9 +12,9 @@ use core::ptr;
 pub use sift_f2_preagg::maint_common_consts::*;
 use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::mem::alloc_typed;
-#[inline]
-pub(crate) fn host_alloc_array<T>(n: usize, zeroed: bool) -> *mut T {
-    unsafe { callback_result(alloc_typed::<T>(n.max(1), zeroed)) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) host_alloc_array<T>(n: usize, zeroed: bool) -> *mut T => { { callback_result(alloc_typed::<T>(n.max(1), zeroed)) } };
 }
 #[inline]
 pub(crate) unsafe fn read_pod<T: Default>(src: *const u8) -> T {
@@ -72,16 +72,14 @@ pub fn f2c_phase_visit(which: c_int) {
 #[cfg(not(feature = "testing"))]
 #[inline]
 pub fn f2c_phase_visit(_which: c_int) {}
-#[inline]
-pub fn format_24_ext_write_allowed() -> bool {
-    unsafe { sift_format_version >= 4 && sift_format_write_ceiling >= 4 && sift_format_24_compat >= 1 }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub format_24_ext_write_allowed() -> bool => { { sift_format_version >= 4 && sift_format_write_ceiling >= 4 && sift_format_24_compat >= 1 } };
 }
-/// Converts between two identical-size `#[repr(C)]` mirrors of the same C struct without `transmute`.
-#[inline]
-pub(crate) fn pod_cast<A, B>(v: A) -> B {
-    const { assert!(size_of::<A>() == size_of::<B>()) };
-    let md = core::mem::ManuallyDrop::new(v);
-    unsafe { ptr::read(ptr::from_ref(&*md).cast::<B>()) }
+crate::scope::store::pg::pg_safe_fns! {
+    /// Converts between two identical-size `#[repr(C)]` mirrors of the same C struct without `transmute`.
+    #[inline]
+    pub(crate) pod_cast<A, B>(v: A) -> B => { const { assert!(size_of::<A>() == size_of::<B>()) }; let md = core::mem::ManuallyDrop::new(v); { ptr::read(ptr::from_ref(&*md).cast::<B>()) } };
 }
 pub use crate::pg::server::{MemoryContextAlloc, MemoryContextAllocZero, bms_add_member};
 unsafe extern "C" {
@@ -108,20 +106,13 @@ pub use crate::pg::externs::{
     MemoryContextMemAllocated, MemoryContextRegisterResetCallback, MemoryContextReset, UnregisterSnapshot,
     bms_is_member, index_close, sift_crc32c, sift_manifest_new_gen,
 };
-#[inline]
-pub fn sift_part_granule_dir(
-    a0: &sift_abi::HostRel,
-    a1: &sift_pg_col::host::types::CSiftPart,
-) -> *const sift_abi::ffi::CSiftGranuleDesc {
-    unsafe { crate::host::sift_part_granule_dir(a0.as_ptr(), a1).cast_const().cast() }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub sift_part_granule_dir(a0: &sift_abi::HostRel, a1: &sift_pg_col::host::types::CSiftPart,) -> *const sift_abi::ffi::CSiftGranuleDesc => { { crate::host::sift_part_granule_dir(a0.as_ptr(), a1).cast_const().cast() } };
 }
-#[inline]
-pub(crate) unsafe fn sift_part_open_desc(
-    rel: *mut sift_abi::HostRel,
-    desc: *const crate::shared::SiftPartDesc,
-    part_id: u32,
-) -> *mut sift_pg_col::host::types::CSiftPart {
-    unsafe { crate::host::sift_part_open_desc(rel, desc.cast(), part_id) }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_part_open_desc(rel: *mut sift_abi::HostRel, desc: *const crate::shared::SiftPartDesc, part_id: u32,) -> *mut sift_pg_col::host::types::CSiftPart => { { crate::host::sift_part_open_desc(rel, desc.cast(), part_id) } };
 }
 #[cfg(feature = "testing")]
 #[inline]
@@ -139,17 +130,11 @@ pub(crate) fn part_deletes(
         crate::host::sift_dv_read(rel, &*core::ptr::from_ref(desc).cast(), part_id, &rows).into_raw()
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_bsort_begin_raw(
-    cx: *mut c_void,
-    budget: usize,
-    limit: i64,
-    dedup: bool,
-    in_mem: bool,
-    cmp: unsafe extern "C" fn(*const u8, u32, u64, *const u8, u32, u64, *mut c_void) -> c_int,
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_bsort_begin_raw(cx: *mut c_void, budget: usize, limit: i64, dedup: bool, in_mem: bool, cmp: unsafe extern "C" fn(*const u8, u32, u64, *const u8, u32, u64, *mut c_void) -> c_int,
     arg: *mut c_void,
-) -> *mut c_void {
-    unsafe { crate::host::sift_bsort_begin_raw(cx.cast(), budget as _, limit, dedup, in_mem, Some(cmp), arg).cast() }
+) -> *mut c_void => { { crate::host::sift_bsort_begin_raw(cx.cast(), budget as _, limit, dedup, in_mem, Some(cmp), arg).cast() } };
 }
 pub(crate) use crate::host::{sift_bsort_finish, sift_bsort_put_raw};
 
@@ -167,29 +152,13 @@ pub(crate) fn next_sorted<T: Copy>(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn sift_plan_cache_get<T>(rel: *mut sift_abi::HostRel, cx: *mut sift_abi::HostMemCtx) -> *const T {
-    unsafe { crate::host::sift_plan_cache_get(rel, cx).cast() }
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub(crate) sift_plan_cache_get<T>(rel: *mut sift_abi::HostRel, cx: *mut sift_abi::HostMemCtx) -> *const T => { { crate::host::sift_plan_cache_get(rel, cx).cast() } };
 }
-#[inline]
-pub unsafe fn sift_part_read_granule_into(
-    a0: Option<&sift_abi::HostRel>,
-    a1: *const sift_abi::handles::SiftPart,
-    a2: u32,
-    a3: *const bool,
-    a4: *const core::ffi::c_void,
-    a5: *mut core::ffi::c_char,
-) {
-    unsafe {
-        crate::host::sift_part_read_granule_into(
-            a0.map_or(ptr::null_mut(), |r| r.as_ptr()),
-            a1.cast(),
-            a2,
-            a3,
-            a4.cast(),
-            a5.cast(),
-        )
-    };
+crate::scope::store::pg::pg_safe_fns! {
+    #[inline]
+    pub sift_part_read_granule_into(a0: Option<&sift_abi::HostRel>, a1: *const sift_abi::handles::SiftPart, a2: u32, a3: *const bool, a4: *const core::ffi::c_void, a5: *mut core::ffi::c_char,) => { { crate::host::sift_part_read_granule_into( a0.map_or(ptr::null_mut(), |r| r.as_ptr()), a1.cast(), a2, a3, a4.cast(), a5.cast(), ) }; };
 }
 pub use crate::abi::consts::ACCESS_SHARE_LOCK;
 pub use crate::abi::consts::NO_LOCK;
