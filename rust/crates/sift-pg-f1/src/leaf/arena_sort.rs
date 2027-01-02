@@ -31,14 +31,14 @@ impl OwnedTuplesort {
         Ok(Self(unsafe { NonNull::new_unchecked(sort) }))
     }
     pub(crate) fn put(&mut self, rec: &[u8]) -> Result<(), SiftError> {
-        unsafe { pg::sort_datum_put(rec.len() as u64, rec.as_ptr().cast(), self.0.as_ptr()) }
+        unsafe { pg::sort_datum_put(rec.len() as u64, rec.as_ptr().cast(), self.0.as_mut()) }
     }
     pub(crate) fn sort(&mut self) -> Result<(), SiftError> {
         unsafe { sift_pg_base::pg::tuplesort_performsort(&mut *self.0.as_ptr()) }
     }
     pub(crate) fn next(&mut self) -> Result<Option<OwnedSortRec>, SiftError> {
         unsafe {
-            let (found, ptr, len) = pg::tuplesort_getdatum(self.0.as_ptr())?;
+            let (found, ptr, len) = pg::tuplesort_getdatum(self.0.as_mut())?;
             Ok((found != 0).then(|| {
                 let bytes = NonNull::slice_from_raw_parts(NonNull::new_unchecked(ptr), len as usize);
                 OwnedSortRec(bytes)
@@ -89,8 +89,7 @@ pub(crate) fn cbatch_add_try(b: &mut SiftColBatchC, row: &SiftColRowC) -> Result
     unsafe { pg::cbatch_add(ptr::from_mut(b).cast(), ptr::from_ref(row).cast()) }
 }
 pub(crate) fn cbatch_mark_dead_try(b: &mut SiftColBatchC, keys: &[u64]) -> Result<(), SiftError> {
-    // SAFETY: caller passes valid batch and `n` keys.
-    unsafe { pg::cbatch_mark_dead(ptr::from_mut(b).cast(), keys.as_ptr().cast(), keys.len() as i64) }
+    unsafe { pg::cbatch_mark_dead(ptr::from_mut(b).cast(), keys.as_ptr(), keys.len() as i64) }
 }
 pub(crate) fn cache_create_context_try(name: &'static CStr) -> Result<McxtRef<'static>, SiftError> {
     // SAFETY: a cache context lives until the cache drops it.
