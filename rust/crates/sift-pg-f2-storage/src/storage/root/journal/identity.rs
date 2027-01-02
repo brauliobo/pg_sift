@@ -1,7 +1,7 @@
 use super::prims::{
-    CJournalIdentity, CJrnlColRelCache, SIFT_JID_AMBIGUOUS, SIFT_JID_CONFLICT, SIFT_JID_NONE, SIFT_JID_NOT_INTEGER,
-    SIFT_JID_OK, rel_or_att_name, sift_f2s3_jrnl_col_rel_get_try, sift_f2s3_jrnl_peek_pages_try,
-    sift_f2s3_jrnl_sole_unique_cands_try, sift_f2s3_jrnl_visit,
+    CJournalIdentity, SIFT_JID_AMBIGUOUS, SIFT_JID_CONFLICT, SIFT_JID_NONE, SIFT_JID_NOT_INTEGER, SIFT_JID_OK,
+    jrnl_col_rel_get, jrnl_visit, rel_or_att_name, sift_f2s3_jrnl_peek_pages_try,
+    sift_f2s3_jrnl_sole_unique_cands_try,
 };
 use crate::f2::storage::common::{pg_rs_call_out, unsupported_err};
 use crate::guard::run_ffi;
@@ -13,33 +13,30 @@ use sift_f2_wire::key_journal::identity::{
 };
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
-pub(crate) unsafe fn peek_bound_att(index: &HostRel) -> Result<i16, SiftError> {
-    unsafe {
-        sift_f2s3_jrnl_visit(11, 1);
-        if (crate::host::bindings().agg.sift_index_quarantined)(index.as_ptr()) {
-            return Ok(0);
-        }
-        let mut eb = SiftErrBuf::default();
-        let (st, rf) = (crate::host::bindings().agg.f2_rel_fields)(index.as_ptr(), true, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        let nblocks = rf.blocks as u32;
-        let (mut has_r, mut r) = (false, CJrnlColRelCache::default());
-        sift_pg_base::host_result!(sift_f2s3_jrnl_col_rel_get_try(index.as_ptr(), true, &mut has_r, &mut r))?;
-        if has_r && r.known {
-            return Ok(if r.lineage != 0 { r.key_att } else { 0 });
-        }
-        if nblocks == 0 {
-            return Ok(0);
-        }
-        let mut page = [0u8; BLCKSZ];
-        sift_f2s3_jrnl_peek_pages_try(index, 0, &mut page)?;
-        let jrnl_blk = peek_meta_jrnl_blk(&page, nblocks);
-        if jrnl_blk == INVALID_BLOCK_NUMBER {
-            return Ok(0);
-        }
-        sift_f2s3_jrnl_peek_pages_try(index, jrnl_blk, &mut page)?;
-        Ok(peek_jrnl_bound_att(&page))
+pub(crate) fn peek_bound_att(index: &HostRel) -> Result<i16, SiftError> {
+    jrnl_visit(11, 1);
+    if unsafe { (crate::host::bindings().agg.sift_index_quarantined)(index.as_ptr()) } {
+        return Ok(0);
     }
+    let mut eb = SiftErrBuf::default();
+    let (st, rf) = unsafe { (crate::host::bindings().agg.f2_rel_fields)(index.as_ptr(), true, &mut eb) };
+    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let nblocks = rf.blocks as u32;
+    let (has_r, r) = jrnl_col_rel_get(index, true)?;
+    if has_r && r.known {
+        return Ok(if r.lineage != 0 { r.key_att } else { 0 });
+    }
+    if nblocks == 0 {
+        return Ok(0);
+    }
+    let mut page = [0u8; BLCKSZ];
+    sift_f2s3_jrnl_peek_pages_try(index, 0, &mut page)?;
+    let jrnl_blk = peek_meta_jrnl_blk(&page, nblocks);
+    if jrnl_blk == INVALID_BLOCK_NUMBER {
+        return Ok(0);
+    }
+    sift_f2s3_jrnl_peek_pages_try(index, jrnl_blk, &mut page)?;
+    Ok(peek_jrnl_bound_att(&page))
 }
 fn check_eligible_att(heap: &HostRel, att: i16, require_notnull: bool) -> Result<(c_int, u32), SiftError> {
     let mut oid = 0u32;
@@ -48,100 +45,96 @@ fn check_eligible_att(heap: &HostRel, att: i16, require_notnull: bool) -> Result
     })?;
     Ok((status, oid))
 }
-pub unsafe fn resolve_identity(
+pub fn resolve_identity(
     heap: &HostRel,
     index: &HostRel,
     referenced_key: i16,
     inspect_header: bool,
 ) -> Result<CJournalIdentity, SiftError> {
-    unsafe {
-        sift_f2s3_jrnl_visit(12, 1);
-        let explicit_att = sift_jrnl_explicit(index.as_ptr());
-        let bound_att = if inspect_header { peek_bound_att(index)? } else { 0 };
-        let named = select_named_att(bound_att, explicit_att, referenced_key);
-        if named != 0 {
-            if named_att_conflicts(named, explicit_att, referenced_key) {
-                return Ok(CJournalIdentity {
-                    status: SIFT_JID_CONFLICT,
-                    attnum: 0,
-                    unique_oid: 0,
-                    bound_attnum: named,
-                });
-            }
-            let (status, uoid) = check_eligible_att(heap, named, explicit_att == 0)?;
+    jrnl_visit(12, 1);
+    let explicit_att = unsafe { sift_jrnl_explicit(index.as_ptr()) };
+    let bound_att = if inspect_header { peek_bound_att(index)? } else { 0 };
+    let named = select_named_att(bound_att, explicit_att, referenced_key);
+    if named != 0 {
+        if named_att_conflicts(named, explicit_att, referenced_key) {
             return Ok(CJournalIdentity {
-                status,
-                attnum: if status == SIFT_JID_OK { named } else { 0 },
-                unique_oid: uoid,
+                status: SIFT_JID_CONFLICT,
+                attnum: 0,
+                unique_oid: 0,
+                bound_attnum: named,
+            });
+        }
+        let (status, uoid) = check_eligible_att(heap, named, explicit_att == 0)?;
+        return Ok(CJournalIdentity {
+            status,
+            attnum: if status == SIFT_JID_OK { named } else { 0 },
+            unique_oid: uoid,
+            bound_attnum: 0,
+        });
+    }
+    let mut pk_oid = 0u32;
+    let pk_att = sift_pg_base::guard::host_out(0i16, |output, eb| unsafe {
+        sift_jrnl_primary(heap.as_ptr(), &mut pk_oid, output, eb)
+    })?;
+    let mut pk_status = SIFT_JID_NONE;
+    if pk_oid != 0 {
+        let (pst, _) = check_eligible_att(heap, pk_att, true)?;
+        pk_status = pst;
+        if pk_status == SIFT_JID_OK {
+            return Ok(CJournalIdentity {
+                status: SIFT_JID_OK,
+                attnum: pk_att,
+                unique_oid: pk_oid,
                 bound_attnum: 0,
             });
         }
-        let mut pk_oid = 0u32;
-        let pk_att = sift_pg_base::guard::host_out(0i16, |output, eb| {
-            sift_jrnl_primary(heap.as_ptr(), &mut pk_oid, output, eb)
-        })?;
-        let mut pk_status = SIFT_JID_NONE;
-        if pk_oid != 0 {
-            let (pst, _) = check_eligible_att(heap, pk_att, true)?;
-            pk_status = pst;
-            if pk_status == SIFT_JID_OK {
-                return Ok(CJournalIdentity {
-                    status: SIFT_JID_OK,
-                    attnum: pk_att,
-                    unique_oid: pk_oid,
-                    bound_attnum: 0,
-                });
-            }
-        }
-        let (st_enum, att, uoid) = resolve_sole_unique(&sift_f2s3_jrnl_sole_unique_cands_try(heap)?);
-        let mut status = st_enum as i32;
-        if status == SIFT_JID_NONE && pk_status == SIFT_JID_NOT_INTEGER {
-            status = SIFT_JID_NOT_INTEGER;
-        }
-        Ok(CJournalIdentity { status, attnum: att, unique_oid: uoid, bound_attnum: 0 })
     }
+    let (st_enum, att, uoid) = resolve_sole_unique(&sift_f2s3_jrnl_sole_unique_cands_try(heap)?);
+    let mut status = st_enum as i32;
+    if status == SIFT_JID_NONE && pk_status == SIFT_JID_NOT_INTEGER {
+        status = SIFT_JID_NOT_INTEGER;
+    }
+    Ok(CJournalIdentity { status, attnum: att, unique_oid: uoid, bound_attnum: 0 })
 }
-pub(super) unsafe fn bind_lock_identity(
+pub(super) fn bind_lock_identity(
     heap: &HostRel,
     index: &HostRel,
     referenced_key: i16,
     context: &str,
 ) -> Result<CJournalIdentity, SiftError> {
-    unsafe {
-        let id = resolve_identity(heap, index, referenced_key, true)?;
-        if id.status != SIFT_JID_OK {
-            let idx_name = rel_or_att_name(index, 0)?;
-            let heap_name = rel_or_att_name(heap, 0)?;
-            return Err(match id.status {
-                SIFT_JID_AMBIGUOUS => SiftError::invalid(format!(
-                    "{context}: table \"{heap_name}\" has multiple eligible unique integer columns for journal index \"{idx_name}\""
-                )),
-                SIFT_JID_CONFLICT => {
-                    let col_name = rel_or_att_name(heap, id.bound_attnum)?;
-                    SiftError::invalid(format!(
-                        "{context}: journal on index \"{idx_name}\" is already bound to column \"{col_name}\""
-                    ))
-                }
-                SIFT_JID_NOT_INTEGER => unsupported_err(
-                    format!("index \"{idx_name}\" cannot be connected: its key column is not an integer"),
-                    "The key of the parent index is an int2, int4 or int8 column.",
-                ),
-                _ => unsupported_err(
-                    format!("index \"{idx_name}\" cannot be connected: it does not track a key column"),
-                    "Use a table with an integer primary key or a sole non-null integer unique column, or set track_changes.",
-                ),
-            });
-        }
-        sift_pg_base::host_result!(sift_jrnl_lock_key(id.unique_oid))?;
-        let recheck = resolve_identity(heap, index, referenced_key, true)?;
-        if recheck.status != SIFT_JID_OK || recheck.attnum != id.attnum || recheck.unique_oid != id.unique_oid {
-            let idx_name = rel_or_att_name(index, 0)?;
-            return Err(SiftError::invalid(format!(
-                "{context}: journal key of index \"{idx_name}\" changed during binding"
-            )));
-        }
-        Ok(id)
+    let id = resolve_identity(heap, index, referenced_key, true)?;
+    if id.status != SIFT_JID_OK {
+        let idx_name = rel_or_att_name(index, 0)?;
+        let heap_name = rel_or_att_name(heap, 0)?;
+        return Err(match id.status {
+            SIFT_JID_AMBIGUOUS => SiftError::invalid(format!(
+                "{context}: table \"{heap_name}\" has multiple eligible unique integer columns for journal index \"{idx_name}\""
+            )),
+            SIFT_JID_CONFLICT => {
+                let col_name = rel_or_att_name(heap, id.bound_attnum)?;
+                SiftError::invalid(format!(
+                    "{context}: journal on index \"{idx_name}\" is already bound to column \"{col_name}\""
+                ))
+            }
+            SIFT_JID_NOT_INTEGER => unsupported_err(
+                format!("index \"{idx_name}\" cannot be connected: its key column is not an integer"),
+                "The key of the parent index is an int2, int4 or int8 column.",
+            ),
+            _ => unsupported_err(
+                format!("index \"{idx_name}\" cannot be connected: it does not track a key column"),
+                "Use a table with an integer primary key or a sole non-null integer unique column, or set track_changes.",
+            ),
+        });
     }
+    unsafe { sift_pg_base::host_result!(sift_jrnl_lock_key(id.unique_oid)) }?;
+    let recheck = resolve_identity(heap, index, referenced_key, true)?;
+    if recheck.status != SIFT_JID_OK || recheck.attnum != id.attnum || recheck.unique_oid != id.unique_oid {
+        let idx_name = rel_or_att_name(index, 0)?;
+        return Err(SiftError::invalid(format!(
+            "{context}: journal key of index \"{idx_name}\" changed during binding"
+        )));
+    }
+    Ok(id)
 }
 pub unsafe extern "C" fn sift_f2_journal_resolve(
     heap: *mut HostRel,

@@ -16,7 +16,7 @@ pub(crate) fn derived_cache_prepare_view_rs(
         return Ok(view);
     }
     if sift_pdl_parallel_worker() == 0 {
-        unsafe { crate::host::sift_f2_journal_flush() };
+        crate::host::sift_f2_journal_flush();
     }
     view.status = PDL_LOOKUP_JOURNAL;
     let mut why = take_stamps(r, snap, false, &mut view.stamps.stamp)?;

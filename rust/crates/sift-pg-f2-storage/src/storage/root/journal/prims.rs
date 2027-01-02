@@ -2,10 +2,10 @@
 use crate::f2::manifest::edit::{Lock, PgBuf, PgXlog};
 use crate::f2::manifest::page::Page;
 use crate::f2::storage::abi::base::CRelFileLocator;
+pub(super) use crate::f2::storage::root::journal::host::JrnlShmView;
 pub use crate::f2::storage::root::journal::host::{
-    sift_f2s3_jrnl_added_extract, sift_f2s3_jrnl_check_drop_nn_try, sift_f2s3_jrnl_consumer_key_try,
-    sift_f2s3_jrnl_discover_specs_try, sift_f2s3_jrnl_ended_keys_try, sift_f2s3_jrnl_shm_lookup,
-    sift_f2s3_jrnl_shm_publish, sift_f2s3_jrnl_sole_unique_cands_try,
+    sift_f2s3_jrnl_check_drop_nn_try, sift_f2s3_jrnl_consumer_key_try, sift_f2s3_jrnl_discover_specs_try,
+    sift_f2s3_jrnl_sole_unique_cands_try,
 };
 use core::ffi::{CStr, c_char, c_int};
 pub use sift_abi::format::SIFT_F2_FMT_2_1;
@@ -71,12 +71,164 @@ pub const fn age_horizon_from(next_xid: u32) -> u32 {
     let h = next_xid.wrapping_sub(SIFT_KJ_AGE_MAX);
     if xid_is_normal(h) { h } else { u32::MAX }
 }
-pub unsafe fn rel_or_att_name(rel: &HostRel, att: i16) -> Result<String, SiftError> {
+pub fn rel_or_att_name(rel: &HostRel, att: i16) -> Result<String, SiftError> {
+    let mut buf = [0u8; 128];
+    // SAFETY: `rel` is a valid open relation and `buf` has capacity `buf.len()`.
     unsafe {
-        let mut buf = [0u8; 128];
         sift_jrnl_attname(rel.as_ptr(), att, buf.as_mut_ptr().cast(), buf.len());
         // SAFETY: NUL-terminated by `strlcpy`.
-        Ok({ CStr::from_ptr(buf.as_ptr().cast::<c_char>()) }.to_string_lossy().into_owned())
+        Ok(CStr::from_ptr(buf.as_ptr().cast::<c_char>()).to_string_lossy().into_owned())
+    }
+}
+#[inline]
+pub(crate) fn jrnl_visit(tag: c_int, count: u32) {
+    // SAFETY: increments a testing-only telemetry counter; takes no pointers and cannot raise.
+    unsafe { sift_f2s3_jrnl_visit(tag, count) };
+}
+#[inline]
+pub(crate) fn jrnl_xid_info(need_cur: bool, need_top: bool, need_latest: bool) -> Result<CJrnlXactInfo, SiftError> {
+    let mut info = CJrnlXactInfo::default();
+    unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_xid_info_try(need_cur, need_top, need_latest, &mut info)) }?;
+    Ok(info)
+}
+#[inline]
+pub(crate) fn jrnl_rel_meta(
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
+    need_minor: bool,
+) -> Result<CJrnlRelMeta, SiftError> {
+    let mut meta = CJrnlRelMeta::default();
+    let hp = heap.map_or(core::ptr::null_mut(), HostRel::as_ptr);
+    let ip = index.map_or(core::ptr::null_mut(), HostRel::as_ptr);
+    unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(hp, ip, need_minor, &mut meta)) }?;
+    Ok(meta)
+}
+#[inline]
+pub(crate) fn jrnl_col_rel_get(index: &HostRel, built_only: bool) -> Result<(bool, CJrnlColRelCache), SiftError> {
+    let (mut has, mut rc) = (false, CJrnlColRelCache::default());
+    unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_col_rel_get_try(index.as_ptr(), built_only, &mut has, &mut rc)) }?;
+    Ok((has, rc))
+}
+#[inline]
+pub(crate) fn jrnl_cache_key(index: &HostRel, lineage: u64, att: i16) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_jrnl_cache_key(index.as_ptr(), lineage, att)) }
+}
+#[inline]
+pub(crate) fn jrnl_forget_key(index: &HostRel) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_jrnl_forget_key(index.as_ptr())) }
+}
+#[inline]
+pub(crate) fn jrnl_reset_hint(index: &HostRel, lineage: u64) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_jrnl_reset_hint(index.as_ptr(), lineage)) }
+}
+#[inline]
+pub(crate) fn jrnl_set_full_mask(index: &HostRel, mask: u16) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_jrnl_set_full_mask(index.as_ptr(), mask)) }
+}
+#[inline]
+pub(crate) fn jrnl_xact_hook() -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_xact_hook_try()) }
+}
+#[inline]
+pub(crate) fn jrnl_memo_begin(map_specs: bool) -> Result<u64, SiftError> {
+    let mut gen_val = 0u64;
+    unsafe { sift_pg_base::host_result!(sift_jrnl_memo_begin(map_specs, &mut gen_val)) }?;
+    Ok(gen_val)
+}
+#[inline]
+pub(crate) fn jrnl_memo_valid(map_specs: bool, generation: u64) -> bool {
+    unsafe { sift_jrnl_memo_valid(map_specs, generation) }
+}
+#[inline]
+pub(crate) fn jrnl_hear_deaf(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
+    let mut deaf = true;
+    unsafe {
+        sift_pg_base::host_result!(sift_f2s3_jrnl_hear_check_try(
+            heap.as_ptr(),
+            index.as_ptr(),
+            &mut deaf,
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+        ))
+    }?;
+    Ok(deaf)
+}
+#[inline]
+pub(crate) fn jrnl_hear_witnesses(heap: &HostRel, index: &HostRel) -> Result<([bool; 2], [u32; 2]), SiftError> {
+    let mut ok = [false; 2];
+    let mut witness = [0u32; 2];
+    unsafe {
+        sift_pg_base::host_result!(sift_f2s3_jrnl_hear_check_try(
+            heap.as_ptr(),
+            index.as_ptr(),
+            core::ptr::null_mut(),
+            ok.as_mut_ptr(),
+            witness.as_mut_ptr(),
+            core::ptr::null_mut(),
+        ))
+    }?;
+    Ok((ok, witness))
+}
+#[inline]
+pub(crate) fn jrnl_hear_swap_witness(heap: &HostRel, index: &HostRel) -> Result<([u32; 2], bool), SiftError> {
+    let mut witness = [0u32; 2];
+    let mut swap_ok = false;
+    unsafe {
+        sift_pg_base::host_result!(sift_f2s3_jrnl_hear_check_try(
+            heap.as_ptr(),
+            index.as_ptr(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            witness.as_mut_ptr(),
+            &mut swap_ok,
+        ))
+    }?;
+    Ok((witness, swap_ok))
+}
+#[inline]
+pub(crate) fn jrnl_send_inval(index: &HostRel, shared: bool) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_send_inval_try(index.as_ptr(), shared)) }
+}
+#[inline]
+pub(crate) fn jrnl_changed_attrs(
+    heap: &HostRel,
+    old: &HeapTupleData,
+    repl: &HeapTupleData,
+) -> Result<u64, SiftError> {
+    let (mut old_head, mut new_head) = (*old, *repl);
+    let mut attrs = u64::MAX;
+    unsafe {
+        sift_pg_base::host_result!(sift_f2s3_jrnl_changed_attrs_try(
+            heap.as_ptr(),
+            &raw mut old_head,
+            &raw mut new_head,
+            &mut attrs,
+        ))
+    }?;
+    Ok(attrs)
+}
+#[inline]
+pub(crate) fn jrnl_strong_rand_u64() -> Result<u64, SiftError> {
+    let mut val = 0u64;
+    unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_strong_rand_u64_try(&mut val)) }?;
+    Ok(val)
+}
+pub(crate) struct JournalShareLock<'a> {
+    index: &'a HostRel,
+}
+impl<'a> JournalShareLock<'a> {
+    pub(crate) fn try_acquire(index: &'a HostRel) -> Result<Option<Self>, SiftError> {
+        let mut got = false;
+        unsafe { sift_pg_base::host_result!(sift_jrnl_lock(index.as_ptr(), &mut got)) }?;
+        Ok(got.then_some(Self { index }))
+    }
+}
+impl Drop for JournalShareLock<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            sift_pg_base::pg::externs::UnlockRelation(self.index.as_ptr(), sift_pg_base::abi::consts::SHARE_LOCK);
+        }
     }
 }
 pub(crate) use crate::f2::storage::root::journal::host::jrnl_test_add_rs as sift_f2s3_jrnl_test_add;
@@ -149,8 +301,7 @@ fn write_journal_page(
 }
 /// Call it while the page is still locked, so that no reader brings the old copy back.
 fn forget_shared_copy(index: &HostRel) {
-    // SAFETY: the locator is a value of this frame.
-    unsafe { crate::f2::storage::root::journal::host::sift_f2s3_jrnl_shm_inval_rs(&index.locator()) };
+    JrnlShmView::invalidate(&index.locator());
 }
 /// Stores `payload` on the page of a slot, and releases it.
 pub(super) fn store_slot_page(index: &HostRel, buf: PgBuf, payload: &[u8]) -> Result<(), SiftError> {
@@ -297,11 +448,7 @@ sift_pg_base::pg_status! {
     pub fn sift_f2s3_jrnl_strong_rand_u64_try(out: *mut u64);
 }
 #[inline]
-pub(crate) unsafe fn sift_jrnl_unlock(index: &HostRel) {
-    unsafe { sift_pg_base::pg::externs::UnlockRelation(index.as_ptr(), sift_pg_base::abi::consts::SHARE_LOCK) };
-}
-#[inline]
-pub unsafe fn sift_f2s3_jrnl_snap_info_try(
+pub fn sift_f2s3_jrnl_snap_info_try(
     snap: &sift_abi::HostSnap,
     baseline_xid: u32,
 ) -> Result<CJrnlSnapInfo, SiftError> {

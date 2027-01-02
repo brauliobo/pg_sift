@@ -5,21 +5,19 @@ pub mod ops;
 pub mod prims;
 use self::identity::resolve_identity;
 use self::prims::{
-    CJrnlColRelCache, CJrnlRelMeta, CJrnlXactInfo, SIFT_JID_OK, SIFT_KJ_HDR_EMPTY, SIFT_KJ_SLOTS, age_horizon_from,
-    kj_hdr_key_att, lock_journal_page, sift_f2s3_jrnl_col_rel_get_try, sift_f2s3_jrnl_hear_check_try,
-    sift_f2s3_jrnl_raise_trim_try, sift_f2s3_jrnl_rel_meta_try, sift_f2s3_jrnl_test_add, sift_f2s3_jrnl_visit,
-    sift_f2s3_jrnl_xact_hook_try, sift_f2s3_jrnl_xid_info_try, sift_jrnl_memo_begin, sift_jrnl_memo_valid,
-    sift_jrnl_reset_hint, sift_jrnl_set_full_mask, store_slot_page, with_journal_index, xid_is_normal, xid_precedes,
+    SIFT_JID_OK, SIFT_KJ_HDR_EMPTY, SIFT_KJ_SLOTS, age_horizon_from, jrnl_col_rel_get, jrnl_hear_deaf,
+    jrnl_hear_witnesses, jrnl_memo_begin, jrnl_memo_valid, jrnl_rel_meta, jrnl_reset_hint, jrnl_set_full_mask,
+    jrnl_visit, jrnl_xact_hook, jrnl_xid_info, kj_hdr_key_att, lock_journal_page, sift_f2s3_jrnl_raise_trim_try,
+    sift_f2s3_jrnl_test_add, store_slot_page, with_journal_index, xid_is_normal, xid_precedes,
 };
 use crate::f2::manifest::edit::{Lock, PgBuf};
 use crate::f2::manifest::journal_pack::sift_rs_journal_read_header;
 use core::cell::RefCell;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_manifest::journal::SiftKeyJrnlHeader;
 use sift_f2_wire::key_journal::held::{Held, resolve_changes};
-use sift_f2_wire::key_journal::read::{self, Cache as JrnlShmCache};
+use sift_f2_wire::key_journal::read;
 use sift_f2_wire::key_journal::write::{Append, Trimmer, Writer};
 use sift_f2_wire::key_journal::{Pages, Xids};
 use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
@@ -102,15 +100,12 @@ impl PgJournal<'_> {
 }
 impl Writer for PgJournal<'_> {
     fn horizon(&mut self) -> Result<u32, SiftError> {
-        let mut info = CJrnlXactInfo::default();
-        unsafe { sift_pg_base::host_result!(sift_f2s3_jrnl_xid_info_try(false, false, false, &mut info)) }?;
+        let info = jrnl_xid_info(false, false, false)?;
         Ok(age_horizon_from(info.next_xid))
     }
     fn wrote(&mut self, payload: Option<&[u8]>, compared: u32) -> Result<(), SiftError> {
-        unsafe {
-            sift_f2s3_jrnl_visit(1, 1);
-            sift_f2s3_jrnl_visit(8, compared);
-        }
+        jrnl_visit(1, 1);
+        jrnl_visit(8, compared);
         match payload {
             Some(bytes) => self.store_held(bytes),
             None => {
@@ -149,63 +144,39 @@ pub(crate) fn read_header(index: &HostRel) -> Result<Option<SiftKeyJrnlHeader>, 
     sift_rs_journal_read_header(unsafe { &*index.as_ptr() }, &mut hdr, &mut present)?;
     Ok(present.then_some(hdr))
 }
-pub(crate) unsafe fn track_state(
+pub(crate) fn track_state(
     heap: &HostRel,
     index: &HostRel,
     key_att: i16,
 ) -> Result<(bool, [bool; 2], [u32; 2]), SiftError> {
-    unsafe {
-        let mut gen_val = 0u64;
-        sift_pg_base::host_result!(sift_jrnl_memo_begin(false, &mut gen_val))?;
-        let (mut hm, mut im) = (CJrnlRelMeta::default(), CJrnlRelMeta::default());
-        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(heap.as_ptr(), ptr::null_mut(), false, &mut hm))?;
-        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index.as_ptr(), false, &mut im))?;
-        let cached = TRACK_MEMO.with(|cell| {
-            let (arr, _) = *cell.borrow();
-            arr.iter()
-                .find(|e| e.heap == hm.relid && e.index == im.relid && e.key_att == key_att && e.gen_val == gen_val)
-                .copied()
-        });
-        if let Some(c) = cached {
-            return Ok((c.trackable, c.ok, c.witness));
-        }
-        let id = resolve_identity(heap, index, key_att, true)?;
-        let mut deaf = true;
-        sift_pg_base::host_result!(sift_f2s3_jrnl_hear_check_try(
-            heap.as_ptr(),
-            index.as_ptr(),
-            &mut deaf,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut()
-        ))?;
-        let trackable = id.status == SIFT_JID_OK && !deaf;
-        let mut ok = [false; 2];
-        let mut witness = [0u32; 2];
-        if trackable {
-            sift_pg_base::host_result!(sift_f2s3_jrnl_hear_check_try(
-                heap.as_ptr(),
-                index.as_ptr(),
-                ptr::null_mut(),
-                ok.as_mut_ptr(),
-                witness.as_mut_ptr(),
-                ptr::null_mut()
-            ))?;
-        }
-        let valid = sift_jrnl_memo_valid(false, gen_val);
-        if valid {
-            let entry = JournalTrackEntry { heap: hm.relid, index: im.relid, key_att, gen_val, trackable, ok, witness };
-            TRACK_MEMO.with(|cell| {
-                let (arr, pos) = &mut *cell.borrow_mut();
-                arr[*pos % TRACK_MEMO_SLOTS] = entry;
-                *pos = pos.wrapping_add(1);
-            });
-        }
-        Ok((trackable, ok, witness))
+    let gen_val = jrnl_memo_begin(false)?;
+    let hm = jrnl_rel_meta(Some(heap), None, false)?;
+    let im = jrnl_rel_meta(None, Some(index), false)?;
+    let cached = TRACK_MEMO.with(|cell| {
+        let (arr, _) = *cell.borrow();
+        arr.iter()
+            .find(|e| e.heap == hm.relid && e.index == im.relid && e.key_att == key_att && e.gen_val == gen_val)
+            .copied()
+    });
+    if let Some(c) = cached {
+        return Ok((c.trackable, c.ok, c.witness));
     }
+    let id = resolve_identity(heap, index, key_att, true)?;
+    let deaf = jrnl_hear_deaf(heap, index)?;
+    let trackable = id.status == SIFT_JID_OK && !deaf;
+    let (ok, witness) = if trackable { jrnl_hear_witnesses(heap, index)? } else { ([false; 2], [0u32; 2]) };
+    if jrnl_memo_valid(false, gen_val) {
+        let entry = JournalTrackEntry { heap: hm.relid, index: im.relid, key_att, gen_val, trackable, ok, witness };
+        TRACK_MEMO.with(|cell| {
+            let (arr, pos) = &mut *cell.borrow_mut();
+            arr[*pos % TRACK_MEMO_SLOTS] = entry;
+            *pos = pos.wrapping_add(1);
+        });
+    }
+    Ok((trackable, ok, witness))
 }
-pub(crate) unsafe fn triggers_match(heap: &HostRel, index: &HostRel, h: &SiftKeyJrnlHeader) -> Result<bool, SiftError> {
-    let (trackable, ok, witness) = unsafe { track_state(heap, index, kj_hdr_key_att(h.flags))? };
+pub(crate) fn triggers_match(heap: &HostRel, index: &HostRel, h: &SiftKeyJrnlHeader) -> Result<bool, SiftError> {
+    let (trackable, ok, witness) = track_state(heap, index, kj_hdr_key_att(h.flags))?;
     Ok(trackable && ok[0] && ok[1] && witness[0] == h.witness[0] && witness[1] == h.witness[1])
 }
 pub(crate) fn journal_trim_xid(index: &HostRel, h: &SiftKeyJrnlHeader) -> Result<u32, SiftError> {
@@ -215,64 +186,55 @@ pub(crate) fn journal_trim_xid(index: &HostRel, h: &SiftKeyJrnlHeader) -> Result
     let mut j = PgJournal::new(index, h);
     read::max_trim(&mut j, h.lineage, h.trim)
 }
-pub(crate) unsafe fn append_run(
+pub(crate) fn append_run(
     index: &HostRel,
     h: &SiftKeyJrnlHeader,
     start_slot: usize,
     run: &[Held],
     flushed: &mut i32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
-            sift_f2s3_jrnl_raise_trim_try(index, 0)?;
-        }
-        let (mut has, mut rc) = (false, CJrnlColRelCache::default());
-        sift_pg_base::host_result!(sift_f2s3_jrnl_col_rel_get_try(index.as_ptr(), false, &mut has, &mut rc))?;
-        let mut full_mask = if rc.hint_lineage != h.lineage {
-            sift_pg_base::host_result!(sift_jrnl_reset_hint(index.as_ptr(), h.lineage))?;
-            0u16
-        } else {
-            rc.full_mask
-        };
-        let mut j = PgJournal::new(index, h);
-        let mut app = Append { lineage: h.lineage, version: h.version, full_mask: &mut full_mask, flushed, probes: 0 };
-        let res = app.run(&mut j, start_slot, run);
-        let probes = app.probes;
-        sift_pg_base::host_result!(sift_jrnl_set_full_mask(index.as_ptr(), full_mask))?;
-        sift_f2s3_jrnl_test_add(0, probes);
-        res
+    if (h.flags & SIFT_KJ_HDR_EMPTY) != 0 {
+        sift_f2s3_jrnl_raise_trim_try(index, 0)?;
     }
+    let (_, rc) = jrnl_col_rel_get(index, false)?;
+    let mut full_mask = if rc.hint_lineage != h.lineage {
+        jrnl_reset_hint(index, h.lineage)?;
+        0u16
+    } else {
+        rc.full_mask
+    };
+    let mut j = PgJournal::new(index, h);
+    let mut app = Append { lineage: h.lineage, version: h.version, full_mask: &mut full_mask, flushed, probes: 0 };
+    let res = app.run(&mut j, start_slot, run);
+    let probes = app.probes;
+    jrnl_set_full_mask(index, full_mask)?;
+    sift_f2s3_jrnl_test_add(0, probes);
+    res
 }
 pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
-    unsafe {
-        let mut work = HELD.with(|cell| {
-            let mut st = cell.borrow_mut();
-            if st.recs.is_empty() || st.flushing {
-                return None;
-            }
-            st.flushing = true;
-            st.flushed = 0;
-            Some(core::mem::take(&mut st.recs))
-        });
-        let Some(ref mut recs) = work else {
-            return Ok(());
-        };
-        sift_f2s3_jrnl_visit(7, 1);
-        let n = resolve_changes(recs);
-        recs.truncate(n);
-        let mut flushed = 0i32;
+    let mut work = HELD.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if st.recs.is_empty() || st.flushing {
+            return None;
+        }
+        st.flushing = true;
+        st.flushed = 0;
+        Some(core::mem::take(&mut st.recs))
+    });
+    let Some(ref mut recs) = work else {
+        return Ok(());
+    };
+    jrnl_visit(7, 1);
+    let n = resolve_changes(recs);
+    recs.truncate(n);
+    let mut flushed = 0i32;
 
-        let flush_res = sift_pg_base::pg::pg_try_call(|| -> Result<(), SiftError> {
+    let flush_res = unsafe {
+        sift_pg_base::pg::pg_try_call(|| -> Result<(), SiftError> {
             for grp in recs.chunk_by(|a, b| a.index == b.index) {
                 let idx_oid = grp[0].index;
                 if !with_journal_index(idx_oid, |rel| {
-                    let mut meta = CJrnlRelMeta::default();
-                    sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(
-                        ptr::null_mut(),
-                        rel.as_ptr(),
-                        false,
-                        &mut meta
-                    ))?;
+                    let meta = jrnl_rel_meta(None, Some(rel), false)?;
                     if meta.skip_write {
                         flushed += grp.len() as i32;
                         return Ok(());
@@ -291,20 +253,20 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
             }
             Ok(())
         })
-        .flatten();
-        let done = usize::try_from(flushed).unwrap_or(0).min(recs.len());
-        recs.drain(0..done);
-        HELD.with(|cell| {
-            let mut st = cell.borrow_mut();
-            if !recs.is_empty() {
-                recs.append(&mut st.recs);
-                st.recs = core::mem::take(recs);
-            }
-            st.flushing = false;
-            st.flushed = 0;
-        });
-        flush_res
     }
+    .flatten();
+    let done = usize::try_from(flushed).unwrap_or(0).min(recs.len());
+    recs.drain(0..done);
+    HELD.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if !recs.is_empty() {
+            recs.append(&mut st.recs);
+            st.recs = core::mem::take(recs);
+        }
+        st.flushing = false;
+        st.flushed = 0;
+    });
+    flush_res
 }
 
 pub(crate) fn hold_edit_impl(
@@ -319,38 +281,35 @@ pub(crate) fn hold_edit_impl(
     tid: u64,
     attrs: u64,
 ) -> Result<(), SiftError> {
-    unsafe {
-        sift_f2s3_jrnl_visit(6, 1);
-        let mut xinfo = CJrnlXactInfo::default();
-        sift_pg_base::host_result!(sift_f2s3_jrnl_xid_info_try(true, false, false, &mut xinfo))?;
-        sift_pg_base::host_result!(sift_f2s3_jrnl_xact_hook_try())?;
-        let full = HELD.with(|cell| cell.borrow().recs.len() >= KJ_HOLD_MAX);
-        if full {
-            flush_held_impl()?;
-        }
-        HELD.with(|cell| {
-            cell.borrow_mut().recs.push(Held {
-                index,
-                slot: xinfo.cur_xid % (SIFT_KJ_SLOTS as u32),
-                kind,
-                xid: xinfo.cur_xid,
-                subid: xinfo.cur_subid,
-                key: before_key,
-                after_key,
-                spec,
-                edit_flags,
-                operation: op,
-                domain,
-                tid,
-                attrs,
-            });
-        });
-        Ok(())
+    jrnl_visit(6, 1);
+    let xinfo = jrnl_xid_info(true, false, false)?;
+    jrnl_xact_hook()?;
+    let full = HELD.with(|cell| cell.borrow().recs.len() >= KJ_HOLD_MAX);
+    if full {
+        flush_held_impl()?;
     }
+    HELD.with(|cell| {
+        cell.borrow_mut().recs.push(Held {
+            index,
+            slot: xinfo.cur_xid % (SIFT_KJ_SLOTS as u32),
+            kind,
+            xid: xinfo.cur_xid,
+            subid: xinfo.cur_subid,
+            key: before_key,
+            after_key,
+            spec,
+            edit_flags,
+            operation: op,
+            domain,
+            tid,
+            attrs,
+        });
+    });
+    Ok(())
 }
-pub unsafe extern "C" fn sift_f2s3_jrnl_xact_cb_rs(event: c_int) {
+pub extern "C" fn sift_f2s3_jrnl_xact_cb_rs(event: c_int) {
     if event == XACT_EVENT_PRE_COMMIT || event == XACT_EVENT_PRE_PREPARE {
-        unsafe { sift_f2_journal_flush() };
+        sift_f2_journal_flush();
     } else if event == XACT_EVENT_COMMIT || event == XACT_EVENT_PREPARE || event == XACT_EVENT_ABORT {
         HELD.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -360,8 +319,8 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_xact_cb_rs(event: c_int) {
         });
     }
 }
-pub unsafe extern "C" fn sift_f2s3_jrnl_subxact_cb_rs(event: c_int, mysubid: u32, parentsubid: u32) {
-    unsafe { sift_f2s3_jrnl_visit(5, 1) };
+pub extern "C" fn sift_f2s3_jrnl_subxact_cb_rs(event: c_int, mysubid: u32, parentsubid: u32) {
+    jrnl_visit(5, 1);
     if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
         return;
     }
