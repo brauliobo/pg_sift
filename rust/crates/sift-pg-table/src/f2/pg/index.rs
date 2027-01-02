@@ -46,7 +46,7 @@ pg_try! {
     };
     packed_value(in_datum: usize) -> PackedValue => {
         let tx = sift_pg_sys::pg::pg_detoast_datum_packed(in_datum as *mut sift_pg_sys::pg::varlena);
-        PackedValue { data: tx.cast(), length: sift_pg_sys::pg::VARSIZE_ANY_EXHDR(tx.cast()) }
+        PackedValue { data: tx.cast(), length: sift_pg_sys::pg::VARSIZE_ANY(tx.cast()) }
     };
     distinct_stats(in_oid: u32, in_int16: i16) -> DistinctStats => {
         let tp = sift_pg_sys::pg::SearchSysCache3(sift_pg_sys::pg::SysCacheIdentifier::STATRELATTINH, in_oid as usize, isize::from(in_int16) as usize, 0);
