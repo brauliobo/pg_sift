@@ -272,6 +272,11 @@ pub extern "C" fn sift_scope_am_ref(
         true
     }
 }
+fn copy_stamps(meta: &SiftScopeMetaC, stamps: &mut [[u8; 16]]) {
+    for (dst, src) in stamps.iter_mut().zip(meta.hdr.stamps.iter()) {
+        dst.copy_from_slice(&src[..16]);
+    }
+}
 pub unsafe extern "C" fn sift_scope_f2_stamps(
     user: *mut sift_abi::HostRel,
     scope: i32,
@@ -292,9 +297,7 @@ pub unsafe extern "C" fn sift_scope_f2_stamps(
         return false;
     }
     unsafe {
-        for j in 0..max_stamps.max(0) as usize {
-            sift_pg_base::guard::copy_opt(meta.hdr.stamps[j].as_ptr(), stamps.cast::<u8>().add(j * 16), 16);
-        }
+        copy_stamps(&meta, sift_pg_base::guard::opt_slice_mut(stamps.cast(), max_stamps.max(0) as usize));
         sift_scope_meta_close(&mut meta);
     }
     true
@@ -327,9 +330,7 @@ pub unsafe extern "C" fn sift_scope_am_stamps(
                 &mut meta,
                 SIFT_SMETA_OPEN_LAZY_TOPK,
             );
-            for j in 0..max_stamps.max(0) as usize {
-                sift_pg_base::guard::copy_opt(meta.hdr.stamps[j].as_ptr(), stamps.cast::<u8>().add(j * 16), 16);
-            }
+            copy_stamps(&meta, sift_pg_base::guard::opt_slice_mut(stamps.cast(), max_stamps.max(0) as usize));
             sift_scope_meta_close(&mut meta);
             ok = true;
         }
@@ -370,7 +371,7 @@ pub extern "C" fn sift_scope_am_current(
     summary: Option<&sift_abi::HostRel>,
     meta: Option<&SiftScopeMetaC>,
 ) -> bool {
-    let (Some(base), Some(summary)) = (base, summary) else {
+    let (Some(base), Some(summary), Some(meta)) = (base, summary, meta) else {
         return false;
     };
     unsafe {
@@ -391,8 +392,8 @@ pub extern "C" fn sift_scope_am_current(
             ledger.header.derived_state == SIFT_DERIVED_READY
                 && (sift_pg_w6a_rel_is_index(base.as_ptr()) || !has_l0)
                 && (ledger.header.synced_base_manifest_version == (*plan).manifest_version
-                    || sift_f2s_delta_only(base, summary, meta, &*plan))
-                && sift_f2s_pairs_unchanged(summary.as_ptr(), 0, meta.map_or(ptr::null(), ptr::from_ref), snap.as_ptr())
+                    || sift_f2s_delta_only(base, summary, Some(meta), &*plan))
+                && sift_f2s_pairs_unchanged(summary.as_ptr(), 0, meta, snap.as_ptr())
         })
     }
 }

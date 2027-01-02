@@ -182,21 +182,22 @@ pub(crate) fn sift_f2b_hook_map_decode_val_col(
     }
     Ok((values, nulls))
 }
-pub(crate) fn sift_f2b_hook_map_slab_check_exact(
+fn map_slab_check(
     p: &CScopeParts,
-    rb_ptr: &CRowBuf,
-    m_ptr: &CSiftScopeMapMeasure,
-    span_ptr: &CSiftScopeSpan,
+    rb: &CRowBuf,
+    m: &CSiftScopeMapMeasure,
+    span: &CSiftScopeSpan,
+    row_ok: impl Fn(usize, usize) -> bool,
+    elem_ok: impl Fn(usize, usize, usize) -> bool,
 ) -> bool {
     unsafe {
-        let (st, sc, rb, m, span) = (p.f2_store(), p.cfg(), &*rb_ptr, m_ptr, span_ptr);
+        let (st, sc) = (p.f2_store(), p.cfg());
         let par = i32::from((*(*st.schema).cols.add(usize::from(m.val_leaf))).parent);
         let tl = sc.time_leaf;
-        if !sift_pg_rowbuf_is_group(core::ptr::from_ref(rb_ptr).cast(), par) {
+        if !sift_pg_rowbuf_is_group(core::ptr::from_ref(rb).cast(), par) {
             return false;
         }
-        let (par_u, kl_u) = (par as usize, usize::from(m.key_leaf));
-        let vl_u = usize::from(m.val_leaf);
+        let (par_u, kl_u, vl_u) = (par as usize, usize::from(m.key_leaf), usize::from(m.val_leaf));
         for r in 0..rb.n.max(0) as usize {
             if !span.all && tl >= 0 {
                 let t_nl = *(*rb.isnull.add(tl as usize)).add(r);
@@ -205,13 +206,13 @@ pub(crate) fn sift_f2b_hook_map_slab_check_exact(
                     continue;
                 }
             }
-            if !tag_exact(*(*rb.tag.add(par_u)).add(r)) {
+            if !row_ok(par_u, r) {
                 return false;
             }
             let e0 = (*(*rb.estart.add(par_u)).add(r)) as usize;
             let e1 = (*(*rb.estart.add(par_u)).add(r + 1)) as usize;
             for e in e0..e1 {
-                if !tag_exact(*(*rb.tag.add(kl_u)).add(e)) || !tag_exact(*(*rb.tag.add(vl_u)).add(e)) {
+                if !elem_ok(kl_u, vl_u, e) {
                     return false;
                 }
             }
@@ -219,56 +220,53 @@ pub(crate) fn sift_f2b_hook_map_slab_check_exact(
         true
     }
 }
-pub(crate) fn sift_f2b_hook_map_slab_check_complete(
+pub(crate) fn sift_f2b_hook_map_slab_check_exact(
     p: &CScopeParts,
-    rb_ptr: &CRowBuf,
-    span_ptr: &CSiftScopeSpan,
+    rb: &CRowBuf,
+    m: &CSiftScopeMapMeasure,
+    span: &CSiftScopeSpan,
 ) -> bool {
+    map_slab_check(
+        p,
+        rb,
+        m,
+        span,
+        |par_u, r| unsafe { tag_exact(*(*rb.tag.add(par_u)).add(r)) },
+        |kl_u, vl_u, e| unsafe { tag_exact(*(*rb.tag.add(kl_u)).add(e)) && tag_exact(*(*rb.tag.add(vl_u)).add(e)) },
+    )
+}
+pub(crate) fn sift_f2b_hook_map_slab_check_complete(p: &CScopeParts, rb: &CRowBuf, span: &CSiftScopeSpan) -> bool {
     unsafe {
-        let (st, sc, rb, span) = (p.f2_store(), p.cfg(), &*rb_ptr, span_ptr);
+        let sc = p.cfg();
         if sc.map_meas.is_null() {
             return true;
         }
-        let (maps, tl) = (&*sc.map_meas, sc.time_leaf);
+        let maps = &*sc.map_meas;
         for i in 0..usize::from(maps.n) {
             let m = &maps.entry[i];
-            if !p.map_meas.test(u32::from(m.slot)) {
+            if !p.map_meas.test(u32::from(m.slot))
+                || !(0..i)
+                    .all(|j| !p.map_meas.test(u32::from(maps.entry[j].slot)) || maps.entry[j].val_leaf != m.val_leaf)
+            {
                 continue;
             }
-            let first =
-                (0..i).all(|j| !p.map_meas.test(u32::from(maps.entry[j].slot)) || maps.entry[j].val_leaf != m.val_leaf);
-            if !first {
-                continue;
-            }
-            let par = i32::from((*(*st.schema).cols.add(usize::from(m.val_leaf))).parent);
-            if m.complete == 0 || !sift_pg_rowbuf_is_group(core::ptr::from_ref(rb_ptr).cast(), par) {
+            if m.complete == 0
+                || !map_slab_check(
+                    p,
+                    rb,
+                    m,
+                    span,
+                    |par_u, r| tag_clean(rb, par_u, r),
+                    |kl_u, vl_u, e| {
+                        tag_clean(rb, kl_u, e)
+                            && tag_clean(rb, vl_u, e)
+                            && !*(*rb.isnull.add(kl_u)).add(e)
+                            && !*(*rb.isnull.add(vl_u)).add(e)
+                            && maps_have_key(maps, m.val_leaf, *(*rb.s.add(kl_u)).add(e), *(*rb.slen.add(kl_u)).add(e))
+                    },
+                )
+            {
                 return false;
-            }
-            let (par_u, kl_u) = (par as usize, usize::from(m.key_leaf));
-            let vl_u = usize::from(m.val_leaf);
-            for r in 0..rb.n.max(0) as usize {
-                if !span.all && tl >= 0 {
-                    let t_nl = *(*rb.isnull.add(tl as usize)).add(r);
-                    let t_v = scale_time(*(*rb.i.add(tl as usize)).add(r), sc.time_unit);
-                    if t_nl || !span_has(span, t_v, false) {
-                        continue;
-                    }
-                }
-                if !tag_clean(rb, par_u, r) {
-                    return false;
-                }
-                let e0 = (*(*rb.estart.add(par_u)).add(r)) as usize;
-                let e1 = (*(*rb.estart.add(par_u)).add(r + 1)) as usize;
-                for e in e0..e1 {
-                    if !tag_clean(rb, kl_u, e)
-                        || !tag_clean(rb, vl_u, e)
-                        || *(*rb.isnull.add(kl_u)).add(e)
-                        || *(*rb.isnull.add(vl_u)).add(e)
-                        || !maps_have_key(maps, m.val_leaf, *(*rb.s.add(kl_u)).add(e), *(*rb.slen.add(kl_u)).add(e))
-                    {
-                        return false;
-                    }
-                }
             }
         }
         true

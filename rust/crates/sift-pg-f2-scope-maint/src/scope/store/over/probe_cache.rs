@@ -286,11 +286,12 @@ pub(crate) fn sift_rs_f2b_gone_cache_put(
         Ok(())
     }
 }
-pub(crate) fn sift_f2s_gone_cache_has(
+fn gone_cache_lookup(
     p: &crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
-) -> bool {
+    count_xs: bool,
+) -> Option<*mut c_void> {
     unsafe {
         let mut pk = CGonePartsKey::default();
         sift_f2b_hook_gone_parts_key(p, &mut pk);
@@ -299,17 +300,30 @@ pub(crate) fn sift_f2s_gone_cache_has(
             let pool = &raw mut *st.pool;
             for c in st.slots.iter_mut() {
                 if gone_slot_matches(c, &pk, false) && !c.cubes.is_null() {
-                    if (*c.cubes).contains_key(&gk) {
+                    if let Some(ent) = (*c.cubes).get(&gk) {
                         st.counts.hits += 1;
+                        if count_xs && xs_on() {
+                            (*sift_scope_xs.as_ptr()).gone.hit += 1;
+                        }
                         sift_pin_cache_touch(pool, &raw mut c.slot);
-                        return true;
+                        return Some(ent.cube);
                     }
                 }
             }
             st.counts.misses += 1;
-            false
+            if count_xs && xs_on() {
+                (*sift_scope_xs.as_ptr()).gone.miss += 1;
+            }
+            None
         })
     }
+}
+pub(crate) fn sift_f2s_gone_cache_has(
+    p: &crate::scope::store::structs::CScopeParts,
+    key: i64,
+    span: CSiftScopeSpan,
+) -> bool {
+    gone_cache_lookup(p, key, span, false).is_some()
 }
 pub(crate) fn sift_rs_f2b_gone_cache_get(
     p: &crate::scope::store::structs::CScopeParts,
@@ -318,40 +332,14 @@ pub(crate) fn sift_rs_f2b_gone_cache_get(
     out: &mut crate::cube::abi::SiftScopeCubeAccC,
     result_out: &mut i32,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let mut pk = CGonePartsKey::default();
-        sift_f2b_hook_gone_parts_key(p, &mut pk);
-        let gk = GoneKey::from_span(key, span);
-        let hit_cube: Option<*mut c_void> = with_gone(|st| {
-            let pool = &raw mut *st.pool;
-            for c in st.slots.iter_mut() {
-                if gone_slot_matches(c, &pk, false) && !c.cubes.is_null() {
-                    if let Some(ent) = (*c.cubes).get(&gk) {
-                        let cb = ent.cube;
-                        st.counts.hits += 1;
-                        if xs_on() {
-                            (*sift_scope_xs.as_ptr()).gone.hit += 1;
-                        }
-                        sift_pin_cache_touch(pool, &raw mut c.slot);
-                        return Some(cb);
-                    }
-                }
-            }
-            st.counts.misses += 1;
-            if xs_on() {
-                (*sift_scope_xs.as_ptr()).gone.miss += 1;
-            }
-            None
-        });
-        let Some(cb) = hit_cube else {
-            return Ok(false);
-        };
-        *result_out = if cb.is_null() { 0 } else { 1 };
-        if !cb.is_null() {
-            *out = crate::cube::cube::sift_scube_copy(&*cb.cast())?;
-        }
-        Ok(true)
+    let Some(cb) = gone_cache_lookup(p, key, span, true) else {
+        return Ok(false);
+    };
+    *result_out = i32::from(!cb.is_null());
+    if !cb.is_null() {
+        *out = unsafe { crate::cube::cube::sift_scube_copy(&*cb.cast())? };
     }
+    Ok(true)
 }
 /* ---- 3. probe_cache.c ---- */
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]

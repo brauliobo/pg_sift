@@ -1,5 +1,5 @@
 //! The pairs of members and keys of a scope key, read from its relations.
-use super::mem_replace::sift_f2s_mem_map;
+use super::mem_replace::{CSiftF2Mem, sift_f2s_mem_map};
 use super::pair_pages_rt::pair_pages;
 #[cfg(feature = "testing")]
 use super::pg_leaf::debug1_str;
@@ -331,14 +331,7 @@ pub(crate) unsafe fn load_pairs(
 ) -> Result<*mut SiftScopePairMapC, SiftError> {
     // SAFETY: the caller answers for all of them.
     let reader = unsafe {
-        PairReader::new(
-            heap,
-            index,
-            &*sc.spec,
-            &*snap,
-            sift_f2s_mem_map(sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref()),
-            keys,
-        )
+        PairReader::new(heap, index, &*sc.spec, &*snap, sift_f2s_mem_map(sc.mem.cast::<CSiftF2Mem>().as_ref()), keys)
     };
     let direct = reader.direct()?;
     // SAFETY: the declaration has a name.
@@ -379,14 +372,7 @@ pub(crate) unsafe fn probe_pairs(
     }
     // SAFETY: the caller answers for all of them.
     let reader = unsafe {
-        PairReader::new(
-            heap,
-            index,
-            &*sc.spec,
-            &*snap,
-            sift_f2s_mem_map(sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref()),
-            key_map,
-        )
+        PairReader::new(heap, index, &*sc.spec, &*snap, sift_f2s_mem_map(sc.mem.cast::<CSiftF2Mem>().as_ref()), key_map)
     };
     let direct = reader.direct()?;
     // SAFETY: the declaration has a name.
@@ -414,7 +400,7 @@ pub(crate) fn probe_edited(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, Si
     let (reader, changed, wanted) = unsafe {
         let sc = p.cfg();
         let owner = p.owner();
-        let members = sift_f2s_mem_map(sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref());
+        let members = sift_f2s_mem_map(sc.mem.cast::<CSiftF2Mem>().as_ref());
         let reader = PairReader::new(&*p.heap, owner, &*sc.spec, &*p.snap, members, p.km);
         let wanted = (!p.keys.is_empty()).then(|| &*p.keys);
         (reader, &*p.pair_changed, wanted)
