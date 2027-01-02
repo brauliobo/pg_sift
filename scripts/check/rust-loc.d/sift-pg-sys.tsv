@@ -1,6 +1,7 @@
-1338
+1397
 +1	build fix: the position of a versioned datum is compared with the headers that have it
 +4	the archive names the PostgreSQL major it was built for
 +13	planner: check CTE query and subplan types before accessing their fields
 +5	bug fix: finalize tuple descriptors on PostgreSQL 19 after initializing every field
 +119	version and rt helpers for ported C files
++59	postgres: plan: port partition pruning to Rust and delete qual/prune.c
