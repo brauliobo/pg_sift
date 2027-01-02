@@ -555,9 +555,9 @@ pub(crate) fn upsert_lenpfx_lazy(
     hash: u64,
     bytes: &[u8],
 ) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
-    let len = bytes.len() as u32;
     #[cfg(target_arch = "x86_64")]
-    if len <= 32 && sift_ht_use_simd.load(Ordering::Relaxed) {
+    if bytes.len() <= 32 && sift_ht_use_simd.load(Ordering::Relaxed) {
+        let len = bytes.len() as u32;
         let ht_r = &*ht;
         unsafe {
             sse2_first_group_hit!(ht_r, hash, |s| {
