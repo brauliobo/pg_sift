@@ -97,12 +97,12 @@ impl StepError {
 }
 
 pub(super) fn in_transaction<T>(body: impl FnOnce() -> Result<T, SiftError>) -> Result<T, SiftError> {
-    // SAFETY: the function takes no pointers.
-    guard(|| unsafe { super::pg_syms::bm25_pg_start_xact_cmd() })?;
-    let done = body()?;
-    // SAFETY: as above.
-    guard(|| unsafe { pg::CommitTransactionCommand() })?;
-    Ok(done)
+    unsafe {
+        guard(|| super::pg_syms::bm25_pg_start_xact_cmd())?;
+        let done = body()?;
+        guard(|| pg::CommitTransactionCommand())?;
+        Ok(done)
+    }
 }
 
 extern "C" fn call_step<F: FnMut(&HostWriteTarget) -> Result<(), SiftError>>(
@@ -133,32 +133,29 @@ pub(super) struct MaintenanceStep {
 }
 pub(super) fn run_step_callback(index: &HostRel, propagate: bool, step: MaintenanceStep) -> Result<i32, SiftError> {
     let mut error = ptr::null_mut();
-    // SAFETY: the index is open.
-    let writer = guard(|| unsafe {
-        sift_recycle(index.as_ptr());
-        sift_wt_begin(index.as_ptr(), SIFT_WRITE_SHARED)
-    })?;
-    // SAFETY: the caller's.
-    unsafe { host_status!(bm25_pg_run_subxact, index, writer, step.callback, step.arg, &raw mut error) }?;
-    let Some(error) = NonNull::new(error).map(StepError) else { return Ok(SIFT_STEP_DONE) };
-    // SAFETY: the step has ended, and the error is live.
-    let rethrow = guard(|| unsafe {
-        sift_wt_abort(writer);
-        sift_subxact_must_rethrow(error.data())
-    })?;
-    let damaged = error.damaged()?;
-    if propagate || rethrow {
-        // SAFETY: the function takes over the error, and does not return.
-        guard(|| unsafe { sift_subxact_rethrow(error.0.as_ptr()) })?;
-        return Err(SiftError::invariant("an error of maintenance was lost"));
+    unsafe {
+        let writer = guard(|| {
+            sift_recycle(index.as_ptr());
+            sift_wt_begin(index.as_ptr(), SIFT_WRITE_SHARED)
+        })?;
+        host_status!(bm25_pg_run_subxact, index, writer, step.callback, step.arg, &raw mut error)?;
+        let Some(error) = NonNull::new(error).map(StepError) else { return Ok(SIFT_STEP_DONE) };
+        let rethrow = guard(|| {
+            sift_wt_abort(writer);
+            sift_subxact_must_rethrow(error.data())
+        })?;
+        let damaged = error.damaged()?;
+        if propagate || rethrow {
+            guard(|| sift_subxact_rethrow(error.0.as_ptr()))?;
+            return Err(SiftError::invariant("an error of maintenance was lost"));
+        }
+        if damaged {
+            guard(|| sift_quarantine_stopped(index.as_ptr(), SIFT_SKIP_VACUUM))?;
+        } else {
+            error.warn(c"sift", text_index::name(index), Some(index), false)?;
+            error.record(index)?;
+        }
+        error.free()?;
+        Ok(SIFT_STEP_FAILED)
     }
-    if damaged {
-        // SAFETY: the index is open.
-        guard(|| unsafe { sift_quarantine_stopped(index.as_ptr(), SIFT_SKIP_VACUUM) })?;
-    } else {
-        error.warn(c"sift", text_index::name(index), Some(index), false)?;
-        error.record(index)?;
-    }
-    error.free()?;
-    Ok(SIFT_STEP_FAILED)
 }

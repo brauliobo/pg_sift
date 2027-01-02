@@ -4,7 +4,7 @@ sift-pg-agg-exec	7	158
 sift-pg-agg-plan	7	104
 sift-pg-agg-plan-cold	0	2
 sift-pg-base	1	2
-sift-pg-bm25	0	88
+sift-pg-bm25	0	83
 sift-pg-col	0	19
 sift-pg-core	8	38
 sift-pg-f1	0	166

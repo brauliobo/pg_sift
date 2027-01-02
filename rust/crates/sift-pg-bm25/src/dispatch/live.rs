@@ -179,33 +179,37 @@ pub(crate) fn pg_segcache_get_sr(
     mcxt: Option<&sift_abi::HostMemCtx>,
 ) -> Result<Cached, SiftError> {
     let (mut obj, mut pin) = (ptr::null_mut(), ptr::null_mut());
-    #[cfg(feature = "host-pg")]
     let hit = host_try(|| unsafe {
-        crate::entry::cache_api::sift_segcache_get(
-            sr,
-            kind,
-            id,
-            size,
-            crate::host::context_ptr(mcxt),
-            &mut obj,
-            &mut pin,
-        )
-    })?;
-    #[cfg(not(feature = "host-pg"))]
-    let hit = host_try(|| unsafe {
-        embed_segcache_get(sr, kind, id, size, crate::host::context_ptr(mcxt), &mut obj, &mut pin)
+        #[cfg(feature = "host-pg")]
+        {
+            crate::entry::cache_api::sift_segcache_get(
+                sr,
+                kind,
+                id,
+                size,
+                crate::host::context_ptr(mcxt),
+                &mut obj,
+                &mut pin,
+            )
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            embed_segcache_get(sr, kind, id, size, crate::host::context_ptr(mcxt), &mut obj, &mut pin)
+        }
     })?;
     Ok(Cached { hit, obj, handle: core::ptr::NonNull::new(pin).map(CachePin) })
 }
 #[inline]
 pub(crate) fn segcache_has(sr: &CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
-    #[cfg(feature = "host-pg")]
-    {
-        unsafe { crate::entry::cache_api::sift_segcache_has(sr, kind, id, size) }
-    }
-    #[cfg(not(feature = "host-pg"))]
     unsafe {
-        embed_segcache_has(sr, kind, id, size)
+        #[cfg(feature = "host-pg")]
+        {
+            crate::entry::cache_api::sift_segcache_has(sr, kind, id, size)
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            embed_segcache_has(sr, kind, id, size)
+        }
     }
 }
 #[inline]
@@ -237,16 +241,20 @@ pub(crate) fn relation_locator(rel: &HostRel) -> Option<&CRelFileLocator> {
     }
 }
 #[inline]
+fn cache_state() -> crate::dispatch::Bm25Cache {
+    unsafe { unwrap_or_raise(crate::dispatch::Bm25Cache::default().try_run()) }
+}
+#[inline]
 pub(crate) fn pg_cache_limit_bytes() -> usize {
-    unsafe { unwrap_or_raise(crate::dispatch::Bm25Cache::default().try_run()) }.u0 as usize
+    cache_state().u0 as usize
 }
 #[inline]
 pub(crate) fn pg_cache_tick() -> u64 {
-    unsafe { unwrap_or_raise(crate::dispatch::Bm25Cache::default().try_run()) }.u1
+    cache_state().u1
 }
 #[inline]
 pub(crate) fn pg_cache_stress() -> bool {
-    unsafe { unwrap_or_raise(crate::dispatch::Bm25Cache::default().try_run()) }.b0
+    cache_state().b0
 }
 #[inline]
 pub(crate) fn pg_cache_lock() {
@@ -296,18 +304,18 @@ pub(crate) fn index_analyzer_config(index: &HostRel) -> Result<SiftAnalyzerConfi
 }
 #[inline]
 pub(crate) fn pg_dir_version(dir: &sift_abi::handles::SiftDirSnapshot) -> u32 {
-    #[cfg(feature = "host-pg")]
-    {
-        unsafe { (*core::ptr::from_ref(dir).cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version }
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        unsafe {
+    unsafe {
+        #[cfg(feature = "host-pg")]
+        {
+            (*core::ptr::from_ref(dir).cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
             unwrap_or_raise(
                 pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: core::ptr::from_ref(dir).cast_mut()).try_run(),
             )
+            .u0 as u32
         }
-        .u0 as u32
     }
 }
 #[cfg(feature = "host-pg")]

@@ -71,7 +71,6 @@ pub(super) fn opclause_sel(
 }
 pub(super) fn sections_elems<'a>(args: PlanList<'a>, func: u64) -> Result<PlanList<'a>, SiftError> {
     let fid = func as u32;
-    let mut output_value = ptr::null_mut();
     let is_sections = pg_try(|| unsafe {
         let fn_p = get_func_name(fid);
         if fn_p.is_null() {
@@ -85,11 +84,10 @@ pub(super) fn sections_elems<'a>(args: PlanList<'a>, func: u64) -> Result<PlanLi
         if args.len() == 1 {
             let a0 = node_inspect(args.get(0).as_ptr().cast::<sift_abi::PgNode>());
             if a0.tag == NT_ARRAYEXPR {
-                output_value = a0.child;
+                return Ok(a0.child_list());
             }
         }
-        // SAFETY: `output_value` is null or the `elements` list of `ArrayExpr`.
-        return Ok(unsafe { PlanList::from_raw(output_value.cast()) });
+        return Ok(PlanList::NIL);
     }
     if fid == F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT && args.len() >= 3 {
         let [a0, a1, a2] = [0, 1, 2].map(|i| node_inspect(args.get(i).as_ptr().cast::<sift_abi::PgNode>()));
@@ -100,38 +98,36 @@ pub(super) fn sections_elems<'a>(args: PlanList<'a>, func: u64) -> Result<PlanLi
                 pos_text_slice(&*s1.cast()) == [SIFT_FIELD_SEP] && pos_text_slice(&*s2.cast()).is_empty()
             })?;
             if sep_ok {
-                output_value = a0.child;
+                return Ok(a0.child_list());
             }
         }
     }
-    // SAFETY: `output_value` is null or the `elements` list of `ArrayExpr`.
-    Ok(unsafe { PlanList::from_raw(output_value.cast()) })
+    Ok(PlanList::NIL)
 }
 pub(super) fn build_text_array<'a>(queries: PlanList<'a>, constant: bool) -> Result<PlanNode<'a>, SiftError> {
     let queries_p = queries.as_ptr().cast();
-    if !constant {
-        let first = queries.get(0).as_ptr().cast::<sift_abi::PgNode>();
-        let coll = pg_try(|| unsafe { exprCollation(first) })?;
-        let output_value = host::array_expr(queries_p, u64::from(coll))?;
-        // SAFETY: `host::array_expr` returns a live `ArrayExpr` node.
-        return unsafe { plan_live(output_value) };
-    }
-    let mut ts: Vec<usize> = Vec::with_capacity(queries.len());
-    let mut coll = 0u32;
-    for (i, q) in queries.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()).enumerate() {
-        let ni = node_inspect(q);
-        if i == 0 {
-            coll = ni.collation as u32;
+    unsafe {
+        if !constant {
+            let first = queries.get(0).as_ptr().cast::<sift_abi::PgNode>();
+            let coll = pg_try(|| exprCollation(first))?;
+            let output_value = host::array_expr(queries_p, u64::from(coll))?;
+            return plan_live(output_value);
         }
-        ts.push(ni.value as usize);
+        let mut ts: Vec<usize> = Vec::with_capacity(queries.len());
+        let mut coll = 0u32;
+        for (i, q) in queries.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()).enumerate() {
+            let ni = node_inspect(q);
+            if i == 0 {
+                coll = ni.collation as u32;
+            }
+            ts.push(ni.value as usize);
+        }
+        let node = pg_try(|| {
+            let arr = construct_array(ts.as_mut_ptr(), ts.len() as c_int, TEXTOID, -1, false, b'i' as c_char);
+            make_const(TEXTARRAYOID, -1, coll, -1, arr as usize, false, false).as_ptr()
+        })?;
+        plan_live(node)
     }
-    // SAFETY: `ts` holds `ts.len()` text datums copied by `construct_array`.
-    let node = pg_try(|| unsafe {
-        let arr = construct_array(ts.as_mut_ptr(), ts.len() as c_int, TEXTOID, -1, false, b'i' as c_char);
-        make_const(TEXTARRAYOID, -1, coll, -1, arr as usize, false, false).as_ptr()
-    })?;
-    // SAFETY: `make_const` returns a live `Const` node.
-    unsafe { plan_live(node) }
 }
 pub(super) struct AmcostEst {
     pub quarantine: bool,
@@ -226,15 +222,13 @@ pub(super) fn gather_agg_path(
 ) -> Result<(), SiftError> {
     const AGGSPLIT_INITIAL_SERIAL: c_int = 2 | 4;
     let exprs = host::rel_target(relation.as_ptr().cast()).exprs;
-    let pt = pg_try(|| unsafe { create_empty_pathtarget() })?;
-    for agg in unsafe { PlanList::from_raw(exprs.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
-        pg_try(|| unsafe {
+    pg_try(|| unsafe {
+        let pt = create_empty_pathtarget();
+        for agg in PlanList::from_raw(exprs.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
             let p = copyObjectImpl(agg);
             mark_partial_aggref(p.cast(), AGGSPLIT_INITIAL_SERIAL);
             add_column_to_pathtarget(pt.cast(), p.cast(), 0);
-        })?;
-    }
-    pg_try(|| unsafe {
+        }
         set_pathtarget_cost_width(root.as_ptr().cast(), pt.cast());
         let rows = (workers as f64) + 1.0;
         host::add_agg(root.as_ptr().cast(), relation.as_ptr().cast(), path.as_ptr().cast(), pt, rows);
@@ -250,32 +244,30 @@ pub(super) fn build_scan_tlist<'a>(
     let rel_inf = host::rel_target(relation.as_ptr().cast());
     let reltarget_exprs = rel_inf.exprs;
     let rel_id = rel_inf.relid as i64;
-    let vars = pg_try(|| unsafe {
-        let l1 = list_concat_copy(reltarget_exprs, residual.as_ptr().cast());
-        let l2 = list_concat(l1, list_copy(keys.as_ptr().cast()));
-        let l3 = list_concat(l2, list_copy(cuts.as_ptr().cast()));
-        pull_var_clause(l3.cast(), pg_layout().pvc_recurse_placeholders)
-    })?;
-    // SAFETY: `vars` and `scores` are live PostgreSQL lists in the planner context.
-    let tl = pg_try(|| unsafe {
-        let mut exprs = ptr::null_mut();
-        for v in PlanList::from_raw(vars.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
-            let ni = node_inspect(v);
-            if ni.tag == NT_VAR && ni.kind == rel_id {
-                exprs = list_append_unique(exprs, v.cast());
+    unsafe {
+        let tl = pg_try(|| {
+            let l1 = list_concat_copy(reltarget_exprs, residual.as_ptr().cast());
+            let l2 = list_concat(l1, list_copy(keys.as_ptr().cast()));
+            let l3 = list_concat(l2, list_copy(cuts.as_ptr().cast()));
+            let vars = pull_var_clause(l3.cast(), pg_layout().pvc_recurse_placeholders);
+            let mut exprs = ptr::null_mut();
+            for v in PlanList::from_raw(vars.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
+                let ni = node_inspect(v);
+                if ni.tag == NT_VAR && ni.kind == rel_id {
+                    exprs = list_append_unique(exprs, v.cast());
+                }
             }
-        }
-        exprs = list_concat(exprs, scores.as_ptr().cast());
-        let mut tl = ptr::null_mut();
-        for (i, e) in
-            PlanList::from_raw(exprs.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()).enumerate()
-        {
-            tl = lappend(tl, makeTargetEntry(e.cast(), (i + 1) as i16, ptr::null_mut(), false).cast());
-        }
-        tl
-    })?;
-    // SAFETY: `tl` is NIL or a live list of `TargetEntry` nodes.
-    Ok(unsafe { PlanList::from_raw(tl.cast()) })
+            exprs = list_concat(exprs, scores.as_ptr().cast());
+            let mut tl = ptr::null_mut();
+            for (i, e) in
+                PlanList::from_raw(exprs.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()).enumerate()
+            {
+                tl = lappend(tl, makeTargetEntry(e.cast(), (i + 1) as i16, ptr::null_mut(), false).cast());
+            }
+            tl
+        })?;
+        Ok(PlanList::from_raw(tl.cast()))
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn join_agg_paths(

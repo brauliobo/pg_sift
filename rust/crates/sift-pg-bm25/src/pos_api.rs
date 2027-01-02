@@ -93,7 +93,7 @@ pub(super) fn post_positions_rs(
 }
 
 pub unsafe extern "C" fn sift_post_positions(c: *mut SiftPostingCursor, rank: u32, out: *mut SiftPosBuf) {
-    unwrap_or_raise(post_positions_rs(unsafe { &mut *c.cast::<CSiftPostingCursor<'_>>() }, rank, unsafe { &mut *out }));
+    unwrap_or_raise(unsafe { post_positions_rs(&mut *c.cast::<CSiftPostingCursor<'_>>(), rank, &mut *out) });
 }
 
 pub unsafe extern "C" fn sift_post_pos_reader(c: *mut SiftPostingCursor, mcxt: *mut HostMemCtx) -> *mut CSiftPosReader {
@@ -121,22 +121,27 @@ pub unsafe extern "C" fn sift_post_pos_next(r: *mut CSiftPosReader, len: *mut u3
         bytes.as_ptr()
     }
 }
+impl CSiftPosReader {
+    fn parts(&self) -> (&RsPosReader, PosCursorHost<'_, '_>) {
+        unsafe { (&*self.rs, PosCursorHost(&*self.c.cast())) }
+    }
+    fn parts_mut(&mut self) -> (&mut RsPosReader, PosCursorHost<'_, '_>) {
+        unsafe { (&mut *self.rs, PosCursorHost(&*self.c.cast())) }
+    }
+}
 pub(crate) fn next_record(r: &mut CSiftPosReader) -> Result<&[u8], SiftError> {
-    unsafe { sift_rs_pr_next(&mut *r.rs, &mut PosCursorHost(&*r.c.cast())) }
+    let (rs, mut host) = r.parts_mut();
+    sift_rs_pr_next(rs, &mut host)
 }
 pub(crate) fn sift_post_pos_record(r: &mut CSiftPosReader, rank: u32) -> Result<&[u8], SiftError> {
-    unsafe { sift_rs_pr_record(&mut *r.rs, &mut PosCursorHost(&*r.c.cast()), rank) }
+    let (rs, mut host) = r.parts_mut();
+    sift_rs_pr_record(rs, &mut host, rank)
 }
 pub(crate) fn sift_post_pos_ckpt_ok(r: &CSiftPosReader, rank: u32) -> bool {
-    // SAFETY: `r` is valid.
-    unsafe {
-        let r = r;
-        let mut host = PosCursorHost(&*r.c.cast::<CSiftPostingCursor<'_>>());
-        unwrap_or_raise(sift_rs_pr_ckpt_ok(&*r.rs, &mut host, rank))
-    }
+    let (rs, mut host) = r.parts();
+    unwrap_or_raise(sift_rs_pr_ckpt_ok(rs, &mut host, rank))
 }
 
 pub(crate) fn sift_post_pos_rest(r: &CSiftPosReader) -> u64 {
-    // SAFETY: `r` is valid.
-    unsafe { sift_rs_pr_rest(&*(r).rs) }
+    sift_rs_pr_rest(r.parts().0)
 }

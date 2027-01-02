@@ -1,10 +1,9 @@
 use crate::analyze::RsAnalyzer;
 use crate::analyze_api::analyzer_in;
-use crate::dispatch::host_try;
 use crate::dispatch::io::{bm25_budget_check, host_phase_visit};
 use crate::dispatch::live::index_analyzer_config;
+use crate::dispatch::{bm25_leaf_run, bm25_leaf_try, bm25_leaf_try_run, host_try};
 use crate::host::alloc_typed;
-use crate::host::unwrap_or_raise;
 use crate::seg_abi::CSiftSegment;
 #[cfg(feature = "host-pg")]
 use crate::seg_abi::OffsetMask;
@@ -27,7 +26,7 @@ pub(crate) struct EvalMultiRange<'a> {
 macro_rules! eval_limits {
     ($($name:ident => ($sub:expr, $field:ident, $ty:ty)),* $(,)?) => {
         $(#[inline] pub(crate) fn $name() -> $ty {
-            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Limits; i0: $sub).try_run()) }.$field as $ty
+            bm25_leaf_run!(crate::dispatch::Bm25Limits; i0: $sub).$field as $ty
         })*
     };
 }
@@ -46,15 +45,12 @@ eval_limits! {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn eval_count_gate() -> Result<(), SiftError> {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 0).try_call() }
+    bm25_leaf_try!(crate::dispatch::Bm25Limits; i0: 2, i1: 0)
 }
 #[inline]
 pub(crate) fn eval_dir_bytes(dir: &SiftDirSnapshot) -> Result<usize, SiftError> {
-    unsafe {
-        let result =
-            pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: core::ptr::from_ref(dir).cast_mut()).try_run()?;
-        Ok(result.u1 as usize)
-    }
+    let result = bm25_leaf_try_run!(crate::dispatch::Bm25Directory; i0: 0, p0: core::ptr::from_ref(dir).cast_mut())?;
+    Ok(result.u1 as usize)
 }
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
@@ -88,25 +84,19 @@ pub(crate) fn eval_dir_read(index: &HostRel) -> Result<&mut SiftDirSnapshot, Sif
 /// `dir` must be a live directory snapshot.
 #[inline]
 pub(crate) fn eval_dir_k1_b(dir: &SiftDirSnapshot) -> (f32, f32) {
-    // SAFETY: the caller upholds the contract.
-    let c = unsafe {
-        unwrap_or_raise(
-            pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: core::ptr::from_ref(dir).cast_mut()).try_run(),
-        )
-    };
+    let c = bm25_leaf_run!(crate::dispatch::Bm25Directory; i0: 0, p0: core::ptr::from_ref(dir).cast_mut());
     (c.f0 as f32, c.f1 as f32)
 }
 /// # Safety
 /// `index` must be an open index.
 #[inline]
 pub(crate) fn eval_index_k1_b(index: &HostRel) -> (f32, f32) {
-    // SAFETY: the caller upholds the contract.
-    let c = unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 2, p0: index.as_ptr()).try_run()) };
+    let c = bm25_leaf_run!(crate::dispatch::Bm25Directory; i0: 2, p0: index.as_ptr());
     (c.f0 as f32, c.f1 as f32)
 }
 #[inline]
 pub(crate) fn eval_query_leaves_err(max_leaves: c_int) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 0, i1: i64::from(max_leaves)).try_call() }
+    bm25_leaf_try!(crate::dispatch::Bm25Query; i0: 0, i1: i64::from(max_leaves))
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -217,8 +207,7 @@ pub(crate) fn rank_bridge_intersect_pages(
     out: &mut PageMask,
 ) -> bool {
     let (bsb, fs, out) = (core::ptr::from_ref(bsb).cast_mut(), fs_pages.as_ptr().cast_mut(), out.as_mut_ptr());
-    // SAFETY: the host reads one bridge and one page mask and writes one page mask.
-    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Query; i0: 3, p0: bsb, p1: fs, p2: out).try_run()) }.b0
+    bm25_leaf_run!(crate::dispatch::Bm25Query; i0: 3, p0: bsb, p1: fs, p2: out).b0
 }
 #[cfg(feature = "host-pg")]
 pub(crate) use crate::entry::cache_api::HitSpill;
@@ -257,7 +246,7 @@ pub(crate) fn rank_hitspill_begin(
 }
 #[inline]
 pub(crate) fn runs_limit_resident(cur: usize) -> usize {
-    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Limits; i0: 1, u0: cur as u64).try_run()) }.u0 as usize
+    bm25_leaf_run!(crate::dispatch::Bm25Limits; i0: 1, u0: cur as u64).u0 as usize
 }
 #[inline]
 pub(crate) fn runs_visit_finish() {
@@ -265,7 +254,7 @@ pub(crate) fn runs_visit_finish() {
 }
 #[inline]
 pub(crate) fn runs_test_merge_term(nterms: u32, df: u64) -> Result<(), SiftError> {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 1, u0: u64::from(nterms), u1: df).try_call() }
+    bm25_leaf_try!(crate::dispatch::Bm25Limits; i0: 2, i1: 1, u0: u64::from(nterms), u1: df)
 }
 #[inline]
 pub(crate) fn runs_report_progress(cb: unsafe extern "C" fn(u64, u64), done: u64, total: u64) -> Result<(), SiftError> {

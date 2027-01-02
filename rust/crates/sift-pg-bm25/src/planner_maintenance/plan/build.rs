@@ -50,61 +50,59 @@ pub(crate) fn plan_scan<'a>(
         if scan_match_clause(root, rinfo, ii, ranked)?.is_some() {
             continue;
         }
-        let cl = node_inspect(rinfo.as_ptr().cast()).child;
-        // SAFETY: `cl` is the live clause inside `RestrictInfo`.
-        if reads_score_of(unsafe { PlanNode::from_raw(cl.cast()) }, relid)? {
+        if reads_score_of(node_inspect(rinfo.as_ptr().cast()).child_node(), relid)? {
             cuts = list_append(cuts, rinfo.as_ptr().cast())?;
         } else {
             residual = list_append(residual, rinfo.as_ptr().cast())?;
         }
     }
-    // SAFETY: `residual` and `cuts` are NIL or live planner lists.
-    let (residual_l, cuts_l) = unsafe { (PlanList::from_raw(residual.cast()), PlanList::from_raw(cuts.cast())) };
-    let res_exprs = planner::actual_clauses(residual_l)?;
-    let cut_exprs = planner::actual_clauses(cuts_l)?;
-    let out_tlist = score_outputs(root, rel, tlist)?.as_ptr().cast();
-    let mut sscores = score_exprs(root, rel)?;
-    // SAFETY: `cut_exprs` is NIL or a live list (which is a `Node`).
-    sscores = score_walker_collect(unsafe { PlanNode::from_raw(cut_exprs.as_ptr().cast()) }, relid, sscores)?;
-    // SAFETY: `keys` is NIL or a live list of key expressions.
-    let keys_l = unsafe { PlanList::from_raw(keys.cast()) };
-    let scan_tl = planner_costs::build_scan_tlist(rel, res_exprs, keys_l, cut_exprs, sscores)?.as_ptr().cast();
-    let cpriv = list_copy_head(bpriv.as_ptr().cast(), SIFT_NPRIV as usize)?;
-    let qpk = crate::planner_maintenance::plan::ast::root_info(root_p).pathkeys;
-    let use_lp = plan_use_limit_params(cuts_from_above(cuts_l, relid)?, k, mode, !bpi.child.is_null(), !qpk.is_null());
-    let lp = if use_lp { param_limits(root)? } else { PlanList::NIL };
-    let mut cexprs = ptr::null_mut();
-    cexprs = list_append(cexprs, copy_object(bpriv.get(SIFT_NPRIV as usize).as_ptr().cast::<sift_abi::PgNode>())?)?;
-    cexprs = list_append(cexprs, res_exprs.as_ptr().cast())?;
-    cexprs = list_append(cexprs, lp.as_ptr().cast())?;
-    cexprs = list_append(cexprs, copy_object(keys)?)?;
-    cexprs = list_append(cexprs, cut_exprs.as_ptr().cast())?;
-    cexprs =
-        list_append(cexprs, copy_object(bpriv.get((SIFT_NPRIV + 2) as usize).as_ptr().cast::<sift_abi::PgNode>())?)?;
-    if rel_secured(root, rel)? {
-        cexprs = list_append(cexprs, ptr::null_mut())?;
-    }
-    let cs = host::custom_scan(
-        root_p,
-        out_tlist,
-        scan_tl,
-        cpriv,
-        cexprs,
-        custom_plans.as_ptr().cast(),
-        u64::from(relid),
-        u64::from(idx_oid),
-        bpi.oid,
-        false,
-    )?;
-    if !custom_plans.is_empty() {
-        let child_bm = node_inspect(cs).lists;
-        if !child_bm.is_null() {
-            // SAFETY: first element of `child_bm` is a live `Plan` node.
-            filter_plan_deps(root, unsafe { PlanList::from_raw(child_bm.cast()) }.get(0))?;
+    unsafe {
+        let (residual_l, cuts_l) = (PlanList::from_raw(residual.cast()), PlanList::from_raw(cuts.cast()));
+        let res_exprs = planner::actual_clauses(residual_l)?;
+        let cut_exprs = planner::actual_clauses(cuts_l)?;
+        let out_tlist = score_outputs(root, rel, tlist)?.as_ptr().cast();
+        let mut sscores = score_exprs(root, rel)?;
+        sscores = score_walker_collect(PlanNode::from_raw(cut_exprs.as_ptr().cast()), relid, sscores)?;
+        let keys_l = PlanList::from_raw(keys.cast());
+        let scan_tl = planner_costs::build_scan_tlist(rel, res_exprs, keys_l, cut_exprs, sscores)?.as_ptr().cast();
+        let cpriv = list_copy_head(bpriv.as_ptr().cast(), SIFT_NPRIV as usize)?;
+        let qpk = crate::planner_maintenance::plan::ast::root_info(root_p).pathkeys;
+        let use_lp =
+            plan_use_limit_params(cuts_from_above(cuts_l, relid)?, k, mode, !bpi.child.is_null(), !qpk.is_null());
+        let lp = if use_lp { param_limits(root)? } else { PlanList::NIL };
+        let mut cexprs = ptr::null_mut();
+        cexprs = list_append(cexprs, copy_object(bpriv.get(SIFT_NPRIV as usize).as_ptr().cast::<sift_abi::PgNode>())?)?;
+        cexprs = list_append(cexprs, res_exprs.as_ptr().cast())?;
+        cexprs = list_append(cexprs, lp.as_ptr().cast())?;
+        cexprs = list_append(cexprs, copy_object(keys)?)?;
+        cexprs = list_append(cexprs, cut_exprs.as_ptr().cast())?;
+        cexprs = list_append(
+            cexprs,
+            copy_object(bpriv.get((SIFT_NPRIV + 2) as usize).as_ptr().cast::<sift_abi::PgNode>())?,
+        )?;
+        if rel_secured(root, rel)? {
+            cexprs = list_append(cexprs, ptr::null_mut())?;
         }
+        let cs = host::custom_scan(
+            root_p,
+            out_tlist,
+            scan_tl,
+            cpriv,
+            cexprs,
+            custom_plans.as_ptr().cast(),
+            u64::from(relid),
+            u64::from(idx_oid),
+            bpi.oid,
+            false,
+        )?;
+        if !custom_plans.is_empty() {
+            let child_bm = node_inspect(cs).lists_list();
+            if !child_bm.is_empty() {
+                filter_plan_deps(root, child_bm.get(0))?;
+            }
+        }
+        plan_live(cs)
     }
-    // SAFETY: `host::custom_scan` returns a live `CustomScan` node in the planner context.
-    unsafe { plan_live(cs) }
 }
 pub(crate) fn plan_count<'a>(
     root: PlanRoot<'a>,

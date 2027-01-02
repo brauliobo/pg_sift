@@ -274,13 +274,14 @@ pub(crate) unsafe extern "C" fn expand_scalar_rs(
     nwords: c_int,
 ) -> c_int {
     let nw = nwords.max(0) as usize;
-    let total: u32 = unsafe { sift_pg_base::guard::opt_slice(base, nw) }.iter().map(|b| b.count_ones()).sum();
-    let rb = if total == 0 { 0 } else { (pos as usize + total as usize).div_ceil(64) };
     unsafe {
+        let base_sl = sift_pg_base::guard::opt_slice(base, nw);
+        let total: u32 = base_sl.iter().map(|b| b.count_ones()).sum();
+        let rb = if total == 0 { 0 } else { (pos as usize + total as usize).div_ceil(64) };
         call_expand(
             sift_pg_base::guard::opt_slice_mut(out, nw),
             sift_pg_base::guard::opt_slice(mask, nw),
-            sift_pg_base::guard::opt_slice(base, nw),
+            base_sl,
             sift_pg_base::guard::opt_slice(rankbits, rb),
             pos,
             sift_simd::bm25::expand_pdep_scalar,

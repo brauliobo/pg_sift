@@ -1,6 +1,6 @@
 use crate::SiftSegEntry;
 use crate::bm25::sift_wt_write_seghdr;
-use crate::dispatch::host_try;
+use crate::dispatch::{bm25_leaf_try, host_try};
 use crate::seg_abi::{CSiftSegHeaderData, CSiftStreamReader};
 use core::ffi::c_int;
 #[cfg(not(feature = "host-pg"))]
@@ -12,7 +12,6 @@ use sift_host::SiftError;
 use sift_pg_base::abi::engine::CStreamWriter;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::{context, mcxt::mcxt_current};
-use sift_pg_base::pg_leaf;
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
     #[link_name = "sift_wt_bm25_f21"]
@@ -48,10 +47,7 @@ unsafe extern "C" {
 /* ---- Segment error reporters (op 30) ---- */
 #[inline]
 pub(crate) fn seg_corrupt_msg(index: &HostRel, seg_gen: u64, msg: &core::ffi::CStr) -> Result<(), SiftError> {
-    unsafe {
-        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 0, p0: index.as_ptr(), u0: seg_gen, p1: msg.as_ptr().cast_mut())
-            .try_call()
-    }
+    bm25_leaf_try!(crate::dispatch::Bm25Corrupt; i0: 0, p0: index.as_ptr(), u0: seg_gen, p1: msg.as_ptr().cast_mut())
 }
 #[inline]
 #[allow(clippy::too_many_arguments)]
@@ -64,29 +60,25 @@ pub(crate) fn seg_corrupt_hdr(
     sb_hi: u32,
     avgdl_ref: f32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 1, p0: index.as_ptr(), u0: seg_gen, u1: h_gen, u2: ndocs, u3: u64::from(sb_lo), u4: u64::from(sb_hi), f0: f64::from(avgdl_ref))
-        .try_call()
-    }
+    bm25_leaf_try!(crate::dispatch::Bm25Corrupt; i0: 1, p0: index.as_ptr(), u0: seg_gen, u1: h_gen, u2: ndocs, u3: u64::from(sb_lo), u4: u64::from(sb_hi), f0: f64::from(avgdl_ref))
 }
 #[inline]
 pub(crate) fn seg_bad_format_err(index: &HostRel, fmt: u8, max_fmt: u8) -> Result<(), SiftError> {
-    unsafe {
-        pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 2, p0: index.as_ptr(), u0: u64::from(fmt), u1: u64::from(max_fmt))
-            .try_call()
-    }
+    bm25_leaf_try!(crate::dispatch::Bm25Corrupt; i0: 2, p0: index.as_ptr(), u0: u64::from(fmt), u1: u64::from(max_fmt))
 }
 /* ---- Stream writer & reader (direct under pg_try) ---- */
 #[inline]
 pub(crate) fn seg_wt_bm25_f21(wt: Option<&sift_abi::HostWriteTarget>) -> bool {
     let Some(wt) = wt else { return false };
-    #[cfg(feature = "host-pg")]
-    {
-        unsafe { crate::bm25::sift_wt_bm25_f21(wt) }
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        unsafe { embed_wt_bm25_f21(wt) }
+    unsafe {
+        #[cfg(feature = "host-pg")]
+        {
+            crate::bm25::sift_wt_bm25_f21(wt)
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            embed_wt_bm25_f21(wt)
+        }
     }
 }
 crate::dispatch::bm25_dual_try! {

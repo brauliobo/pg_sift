@@ -36,7 +36,6 @@
 10	fn	new
 3	fn	overlaps
 7	fn	shape
-8	fn	store
 6	fn	wide
 1	fn	write_error
 19	fn	zstd_dctx_get

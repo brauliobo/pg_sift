@@ -124,7 +124,7 @@ pub(crate) fn query_estimate(
 }
 fn qual_query_exprs<'a>(path: PlanNode<'a>) -> Result<PlanList<'a>, SiftError> {
     let pi = node_inspect(path.as_ptr().cast());
-    let mut queries = ptr::null_mut();
+    let mut queries = PlanList::NIL;
     for item in pi.detail_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
         let ic = crate::planner_maintenance::plan::ast::index_clause_info(item);
         for q in ic.quals_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
@@ -133,11 +133,11 @@ fn qual_query_exprs<'a>(path: PlanNode<'a>) -> Result<PlanList<'a>, SiftError> {
             if ci.tag != NT_OPEXPR {
                 return Ok(PlanList::NIL);
             }
-            queries = list_append(queries, ci.child_list().get(1).as_ptr().cast())?;
+            queries =
+                crate::planner_maintenance::plan::ast::plan_append(queries, ci.child_list().get(1).as_ptr().cast())?;
         }
     }
-    // SAFETY: `queries` is NIL or a live list built in the planner context.
-    Ok(unsafe { PlanList::from_raw(queries.cast()) })
+    Ok(queries)
 }
 pub(crate) fn amcostestimate(root: PlanRoot<'_>, path: PlanNode<'_>, loop_count: f64) -> Result<[f64; 5], SiftError> {
     let pi = node_inspect(path.as_ptr().cast());
@@ -424,10 +424,10 @@ pub(super) fn add_scan_paths<'a>(
     } else {
         planner::add_plan(rel, cp, false)?;
     }
-    let qpk = crate::planner_maintenance::plan::ast::root_info(root.as_ptr().cast()).pathkeys;
+    let qpk = crate::planner_maintenance::plan::ast::root_info(root.as_ptr().cast()).pathkeys_list();
     let shared_hits = if mode != SIFT_MODE_RANKED {
         0.0
-    } else if unsafe { PlanList::from_raw(qpk.cast()) }.len() > 1 {
+    } else if qpk.len() > 1 {
         (k as f64).max(est.sc.docs)
     } else {
         k as f64
@@ -525,15 +525,12 @@ pub(super) fn unknown_query_path<'a>(
         return add_scan_paths(paths, &def, false, best, best_partial);
     };
     let cp = scan_path(paths, &def, false, 0)?;
-    let priv_l = node_inspect(cp.as_ptr().cast()).detail;
+    let priv_l = node_inspect(cp.as_ptr().cast()).detail_list();
     host::attach_child(
         cp.as_ptr().cast(),
         filter.as_ptr().cast::<sift_abi::PgNode>(),
-        unsafe { PlanList::from_raw(priv_l.cast()) }.get(SIFT_PRIV_GATE as usize).as_ptr().cast::<sift_abi::PgNode>(),
-        unsafe { PlanList::from_raw(priv_l.cast()) }
-            .get(SIFT_PRIV_GATE_TO as usize)
-            .as_ptr()
-            .cast::<sift_abi::PgNode>(),
+        priv_l.get(SIFT_PRIV_GATE as usize).as_ptr().cast::<sift_abi::PgNode>(),
+        priv_l.get(SIFT_PRIV_GATE_TO as usize).as_ptr().cast::<sift_abi::PgNode>(),
         from,
         to,
     )?;

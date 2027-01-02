@@ -164,138 +164,129 @@ pub(crate) fn tail_wide_blended_df_rs(
     let mut acc = WideAcc { ndocs: p.stats.ndocs, max_df: 0.0, none: 0.0, first: 0.0, n: 0, saturated: false };
     let mut heap_top: BinaryHeap<TopItem> = BinaryHeap::new();
     let top_cap = tt_opt.as_ref().map_or(0, |t| t.e.max(0) as usize);
-    // SAFETY: `l.m` is a live `TermMatcher` owned by the plan context.
-    let (lo, hi) = unsafe { (*l.m).bounds() };
-    let mut streams = Vec::with_capacity(ns + 1);
-    for seg in p.segments.iter_mut() {
-        let it = seg.dict_mut().iter(Some(lo))?;
+    unsafe {
+        let (lo, hi) = (*l.m).bounds();
+        let mut streams = Vec::with_capacity(ns + 1);
+        for seg in p.segments.iter_mut() {
+            let it = seg.dict_mut().iter(Some(lo))?;
+            streams.push(TermStream {
+                reader: Some((seg, it)),
+                wb: Vec::new(),
+                iwb: 0,
+                more: false,
+                term: Vec::new(),
+                ldf: 0.0,
+                info: FromZeros::new_zeroed(),
+            });
+        }
+        let mut wb_terms: Vec<(Vec<u8>, f64)> = Vec::new();
+        if let Some(tab) = l.wbuf_terms() {
+            for e in tab.values() {
+                let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
+                wb_terms.push((e.term[..tlen].to_vec(), f64::from(e.df)));
+            }
+            sift_host::sort::sort_by(&mut wb_terms[..], &mut |a, b| a.0.cmp(&b.0));
+        }
         streams.push(TermStream {
-            reader: Some((seg, it)),
-            wb: Vec::new(),
+            reader: None,
+            wb: wb_terms,
             iwb: 0,
             more: false,
             term: Vec::new(),
             ldf: 0.0,
             info: FromZeros::new_zeroed(),
         });
-    }
-    let mut wb_terms: Vec<(Vec<u8>, f64)> = Vec::new();
-    if let Some(tab) = l.wbuf_terms() {
-        for e in tab.values() {
-            let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
-            wb_terms.push((e.term[..tlen].to_vec(), f64::from(e.df)));
-        }
-        sift_host::sort::sort_by(&mut wb_terms[..], &mut |a, b| a.0.cmp(&b.0));
-    }
-    streams.push(TermStream {
-        reader: None,
-        wb: wb_terms,
-        iwb: 0,
-        more: false,
-        term: Vec::new(),
-        ldf: 0.0,
-        info: FromZeros::new_zeroed(),
-    });
-    let mcxt = unsafe { p.mcxt.as_ref() };
-    let res = (|| -> Result<(), SiftError> {
-        for ts in &mut streams {
-            stream_next(ts, l, hi)?;
-        }
-        let mut steps = 0u32;
-        loop {
-            steps = steps.wrapping_add(1);
-            if (steps & 1023) == 0 {
-                check_interrupts_err()?;
+        let mcxt = p.mcxt.as_ref();
+        let res = (|| -> Result<(), SiftError> {
+            for ts in &mut streams {
+                stream_next(ts, l, hi)?;
             }
-            let mut min_idx: Option<usize> = None;
-            for (i, ts) in streams.iter().enumerate() {
-                if !ts.more {
-                    continue;
+            let mut steps = 0u32;
+            loop {
+                steps = steps.wrapping_add(1);
+                if (steps & 1023) == 0 {
+                    check_interrupts_err()?;
                 }
-                if min_idx.is_none_or(|mi| ts.term < streams[mi].term) {
-                    min_idx = Some(i);
+                let mut min_idx: Option<usize> = None;
+                for (i, ts) in streams.iter().enumerate() {
+                    if !ts.more {
+                        continue;
+                    }
+                    if min_idx.is_none_or(|mi| ts.term < streams[mi].term) {
+                        min_idx = Some(i);
+                    }
                 }
-            }
-            let Some(mi) = min_idx else { break };
-            let cur_term = streams[mi].term.clone();
-            let mut df = 0.0f64;
-            let mut present: Vec<usize> = Vec::new();
-            let mut cur_info: Vec<SiftTermInfo> = vec![FromZeros::new_zeroed(); ns];
-            for (i, ts) in streams.iter_mut().enumerate() {
-                if ts.more && ts.term == cur_term {
-                    df += ts.ldf;
-                    if i < ns && ts.ldf > 0.0 {
-                        present.push(i);
-                        cur_info[i] = ts.info;
-                        if (cur_info[i].flags & SIFT_TERM_INLINE) != 0 && cur_info[i].pos_len > 0 {
-                            let pbuf = pg_alloc_res(mcxt, cur_info[i].pos_len as usize, false, false)?
-                                .as_mut_ptr()
-                                .cast::<u8>();
-                            unsafe {
+                let Some(mi) = min_idx else { break };
+                let cur_term = streams[mi].term.clone();
+                let mut df = 0.0f64;
+                let mut present: Vec<usize> = Vec::new();
+                let mut cur_info: Vec<SiftTermInfo> = vec![FromZeros::new_zeroed(); ns];
+                for (i, ts) in streams.iter_mut().enumerate() {
+                    if ts.more && ts.term == cur_term {
+                        df += ts.ldf;
+                        if i < ns && ts.ldf > 0.0 {
+                            present.push(i);
+                            cur_info[i] = ts.info;
+                            if (cur_info[i].flags & SIFT_TERM_INLINE) != 0 && cur_info[i].pos_len > 0 {
+                                let pbuf = pg_alloc_res(mcxt, cur_info[i].pos_len as usize, false, false)?
+                                    .as_mut_ptr()
+                                    .cast::<u8>();
                                 sift_pg_base::guard::copy_opt(
                                     cur_info[i].inline_pos,
                                     pbuf,
                                     cur_info[i].pos_len as usize,
                                 );
+                                cur_info[i].inline_pos = pbuf;
                             }
-                            cur_info[i].inline_pos = pbuf;
                         }
+                        stream_next(ts, l, hi)?;
                     }
-                    stream_next(ts, l, hi)?;
                 }
-            }
-            if df > 0.0 {
-                if top_cap > 0 && !present.is_empty() {
-                    let mut mb = 0u8;
-                    for &s in &present {
-                        mb = mb.max(cur_info[s].max_bound);
-                        unsafe {
+                if df > 0.0 {
+                    if top_cap > 0 && !present.is_empty() {
+                        let mut mb = 0u8;
+                        for &s in &present {
+                            mb = mb.max(cur_info[s].max_bound);
                             let slot = l.all_mb.add(s);
                             *slot = (*slot).max(cur_info[s].max_bound);
                         }
-                    }
-                    if heap_top.len() < top_cap {
-                        heap_top.push(TopItem { term: cur_term, mb, ldf: df, info: cur_info });
-                    } else if let Some(worst) = heap_top.peek()
-                        && top_beats(mb, df, &cur_term, worst)
-                    {
-                        if let Some(evicted) = heap_top.pop() {
-                            for (s, inf) in evicted.info.iter().enumerate() {
-                                if inf.ldf > 0 {
-                                    unsafe {
+                        if heap_top.len() < top_cap {
+                            heap_top.push(TopItem { term: cur_term, mb, ldf: df, info: cur_info });
+                        } else if let Some(worst) = heap_top.peek()
+                            && top_beats(mb, df, &cur_term, worst)
+                        {
+                            if let Some(evicted) = heap_top.pop() {
+                                for (s, inf) in evicted.info.iter().enumerate() {
+                                    if inf.ldf > 0 {
                                         let slot = l.tail_mb.add(s);
                                         *slot = (*slot).max(inf.max_bound);
                                     }
                                 }
                             }
-                        }
-                        heap_top.push(TopItem { term: cur_term, mb, ldf: df, info: cur_info });
-                    } else {
-                        for &s in &present {
-                            unsafe {
+                            heap_top.push(TopItem { term: cur_term, mb, ldf: df, info: cur_info });
+                        } else {
+                            for &s in &present {
                                 let slot = l.tail_mb.add(s);
                                 *slot = (*slot).max(cur_info[s].max_bound);
                             }
                         }
                     }
+                    acc.add(df);
                 }
-                acc.add(df);
             }
+            Ok(())
+        })();
+        for (seg, _) in streams.into_iter().filter_map(|ts| ts.reader) {
+            seg_sr_release(&mut seg.sr);
         }
-        Ok(())
-    })();
-    for (seg, _) in streams.into_iter().filter_map(|ts| ts.reader) {
-        seg_sr_release(&mut seg.sr);
-    }
-    res?;
-    if let Some(tt) = tt_opt {
-        let items: Vec<TopItem> = heap_top.into_vec();
-        tt.n = items.len() as i32;
-        for (idx, item) in items.into_iter().enumerate() {
-            let raw_t = pg_alloc_res(mcxt, item.term.len().max(1), false, false)?.as_mut_ptr().cast::<u8>();
-            let raw_i = alloc_typed::<SiftTermInfo>(mcxt, ns.max(1), false, false)?.as_mut_ptr().cast::<SiftTermInfo>();
-            // SAFETY: `raw_t`, `raw_i`, and `tt.t` have room for `item.term.len()`, `ns`, and `tt.n` elements.
-            unsafe {
+        res?;
+        if let Some(tt) = tt_opt {
+            let items: Vec<TopItem> = heap_top.into_vec();
+            tt.n = items.len() as i32;
+            for (idx, item) in items.into_iter().enumerate() {
+                let raw_t = pg_alloc_res(mcxt, item.term.len().max(1), false, false)?.as_mut_ptr().cast::<u8>();
+                let raw_i =
+                    alloc_typed::<SiftTermInfo>(mcxt, ns.max(1), false, false)?.as_mut_ptr().cast::<SiftTermInfo>();
                 sift_pg_base::guard::copy_opt(item.term.as_ptr(), raw_t, item.term.len());
                 sift_pg_base::guard::copy_opt(item.info.as_ptr(), raw_i, ns);
                 *tt.t.add(idx) = CTopTerm {

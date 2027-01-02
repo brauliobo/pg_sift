@@ -6,8 +6,8 @@ use crate::planner_maintenance::plan::ast::{
     NT_CONST, NT_INDEXPATH, NT_NULLTEST, NT_OPEXPR, NT_PARAM, NT_SAOP, NT_VAR, PlanIndex, PlanList, PlanNode, PlanRel,
     PlanRoot, PlanSet, SIFT_AT_EQ, SIFT_AT_ISNULL, SIFT_AT_NE, SIFT_AT_NOT_IN, SIFT_AT_NOTNULL, SIFT_ATTR_MAXCOLS,
     SIFT_PUSHDOWN_OFF, bms_add_member, bms_is_member, bms_is_singleton, bms_singleton_member, copy_object, idx_info,
-    index_clause_info, list_append, list_truncate, make_int8_const, make_oid_const, node_inspect, planner_globals,
-    root_info, strip_implicit, strip_relabel,
+    index_clause_info, list_append, make_int8_const, make_oid_const, node_inspect, plan_append, plan_truncate,
+    planner_globals, root_info, strip_implicit, strip_relabel,
 };
 use crate::planner_maintenance::plan_match::rinfo_pushable;
 use core::ptr;
@@ -67,21 +67,18 @@ fn cmp_op(opno: u32, coltype: u32) -> Result<i32, SiftError> {
     Ok(attr_op_from_btree_strat(strat))
 }
 fn add_test<'a>(
-    tests: PlanList<'a>,
+    mut tests: PlanList<'a>,
     col: i32,
     op: i32,
     v: i64,
     set: &[i64],
     param_idx: i32,
 ) -> Result<PlanList<'a>, SiftError> {
-    let mut tests = tests.as_ptr().cast();
-    tests = list_append(tests, make_int8_const(i64::from(col))?)?;
-    tests = list_append(tests, make_int8_const(i64::from(op))?)?;
-    tests = list_append(tests, make_int8_const(v)?)?;
-    tests = list_append(tests, host::make_set(set)?.as_ptr().cast())?;
-    tests = list_append(tests, make_int8_const(i64::from(param_idx))?)?;
-    // SAFETY: `tests` is a live planner list.
-    Ok(unsafe { PlanList::from_raw(tests.cast()) })
+    tests = plan_append(tests, make_int8_const(i64::from(col))?)?;
+    tests = plan_append(tests, make_int8_const(i64::from(op))?)?;
+    tests = plan_append(tests, make_int8_const(v)?)?;
+    tests = plan_append(tests, host::make_set(set)?.as_ptr().cast())?;
+    plan_append(tests, make_int8_const(i64::from(param_idx))?)
 }
 fn attr_param_node<'a>(n: Option<PlanNode<'a>>, coltype: u32, array: bool) -> Result<Option<PlanNode<'a>>, SiftError> {
     let base = strip_relabel(n)?;
@@ -105,9 +102,7 @@ fn add_param_test<'a>(
 ) -> Result<bool, SiftError> {
     let Some(param) = param else { return Ok(false) };
     *tests = add_test(*tests, col, op, 0, &[], params.len() as i32)?;
-    let next = list_append(params.as_ptr().cast(), copy_object(param.as_ptr().cast())?)?;
-    // SAFETY: list_append returns a live list in the planner context.
-    *params = unsafe { PlanList::from_raw(next.cast()) };
+    *params = plan_append(*params, copy_object(param.as_ptr().cast())?)?;
     Ok(true)
 }
 fn qual_test<'a>(
@@ -230,14 +225,12 @@ pub(crate) fn scan_attr_tests<'a>(
     }
     let mut tests = PlanList::NIL;
     let mut params = PlanList::NIL;
-    let mut tested = ptr::null_mut();
+    let mut tested = PlanList::NIL;
     let nres = residual.len();
     for rinfo in residual.iter().flatten() {
-        let clause = node_inspect(rinfo.as_ptr().cast()).child;
+        let clause_ref = node_inspect(rinfo.as_ptr().cast()).child_node();
         let before = tests;
         let pbefore = params.len();
-        // SAFETY: `clause` is the live expression of `rinfo`.
-        let clause_ref = unsafe { PlanNode::from_raw(clause.cast()) };
         let volatile = planner::volatile(clause_ref)?;
         let matched = if volatile {
             false
@@ -248,20 +241,14 @@ pub(crate) fn scan_attr_tests<'a>(
         };
         if !matched {
             tests = before;
-            // SAFETY: `list_truncate` returns NIL or a live planner list.
-            params = unsafe { PlanList::from_raw(list_truncate(params.as_ptr().cast(), pbefore)?.cast()) };
+            params = plan_truncate(params, pbefore)?;
         } else {
-            tested = list_append(tested, rinfo.as_ptr().cast())?;
+            tested = plan_append(tested, rinfo.as_ptr().cast())?;
         }
     }
     let relid = host::rel_info(rel).relid;
-    let sel = if !tested.is_null() {
-        // SAFETY: `tested` is a live planner list.
-        planner::selectivity(root, unsafe { PlanList::from_raw(tested.cast()) }, u64::from(relid))?
-    } else {
-        1.0
-    };
-    let all = !tested.is_null() && unsafe { PlanList::from_raw(tested.cast()) }.len() == nres;
+    let sel = if !tested.is_empty() { planner::selectivity(root, tested, u64::from(relid))? } else { 1.0 };
+    let all = !tested.is_empty() && tested.len() == nres;
     Ok((tests, params, sel, all))
 }
 #[allow(clippy::too_many_arguments)]
@@ -586,15 +573,14 @@ fn saop_saving_calc(root: PlanRoot<'_>, rel: PlanRel<'_>, path: PlanNode<'_>) ->
     for item in pi.detail_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
         let ic = index_clause_info(item);
         for q in ic.quals_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
-            let clause = node_inspect(q).child;
-            let ci = node_inspect(clause);
+            let clause_ref = node_inspect(q).child_node();
+            let ci = node_inspect(clause_ref.as_ptr().cast());
             if ci.tag == NT_SAOP {
                 // SAFETY: second argument of `ScalarArrayOpExpr` is its array expression.
                 scans *= planner::array_length(root, ci.child_list().get(1))?;
-                // SAFETY: `clause` is a live `ScalarArrayOpExpr`.
                 if ic.column == 0
                     && key0 != 0
-                    && let Some(c_ref) = unsafe { PlanNode::from_raw(clause.cast()) }
+                    && let Some(c_ref) = clause_ref
                 {
                     let vals = qual_span(root, rel, ii_ref, c_ref)?;
                     range = range.min((vals.hi - vals.lo).max(0.0));
@@ -628,7 +614,7 @@ pub(crate) fn filter_estimate(root: PlanRoot<'_>, rel: PlanRel<'_>, bp: PlanNode
         index_cost -= saop_saving_calc(root, rel, bq)?;
         let bqi = node_inspect(bq.as_ptr().cast());
         let corr = if bqi.tag == NT_INDEXPATH
-            && let Some(ii) = unsafe { PlanIndex::from_raw(bqi.child.cast()) }
+            && let Some(ii) = bqi.child_index()
         {
             index_correlation(root, rel, ii)?
         } else {
@@ -663,7 +649,7 @@ pub(crate) fn filter_plan_deps(root: PlanRoot<'_>, bitmap: Option<PlanNode<'_>>)
             host::depend_on(root.as_ptr().cast(), bi.oid)?;
         }
         NT_BITMAPAND | NT_BITMAPOR => {
-            for child in unsafe { PlanList::from_raw(bi.child.cast()) }.iter() {
+            for child in bi.child_list().iter() {
                 filter_plan_deps(root, child)?;
             }
         }

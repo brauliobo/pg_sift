@@ -102,20 +102,19 @@ fn cur_call<T: Default>(call: impl FnOnce() -> Result<T, SiftError>) -> T {
     }
     out
 }
-pub(super) unsafe extern "C" fn gr_seek(c: *mut SiftCur<'_>, target: u32) -> *const SiftGrp {
-    cur_call(|| unsafe { cursor_ops::seek_group(&mut *c, target, CurKind::Grouped) }).map_or(ptr::null(), ptr::from_ref)
+macro_rules! seek_fn {
+    ($($name:ident => $kind:expr;)+) => {$(
+        pub(super) unsafe extern "C" fn $name(c: *mut SiftCur<'_>, target: u32) -> *const SiftGrp {
+            cur_call(|| unsafe { cursor_ops::seek_group(&mut *c, target, $kind) }).map_or(ptr::null(), ptr::from_ref)
+        }
+    )+};
 }
-pub(super) unsafe extern "C" fn ls_seek(c: *mut SiftCur<'_>, target: u32) -> *const SiftGrp {
-    cur_call(|| unsafe { cursor_ops::seek_group(&mut *c, target, CurKind::List) }).map_or(ptr::null(), ptr::from_ref)
-}
-pub(super) unsafe extern "C" fn and_seek(c: *mut SiftCur<'_>, target: u32) -> *const SiftGrp {
-    cur_call(|| unsafe { cursor_ops::seek_group(&mut *c, target, CurKind::And) }).map_or(ptr::null(), ptr::from_ref)
-}
-pub(super) unsafe extern "C" fn or_seek(c: *mut SiftCur<'_>, target: u32) -> *const SiftGrp {
-    cur_call(|| unsafe { cursor_ops::seek_group(&mut *c, target, CurKind::Or) }).map_or(ptr::null(), ptr::from_ref)
-}
-pub(super) unsafe extern "C" fn andnot_seek(c: *mut SiftCur<'_>, target: u32) -> *const SiftGrp {
-    cur_call(|| unsafe { cursor_ops::seek_group(&mut *c, target, CurKind::AndNot) }).map_or(ptr::null(), ptr::from_ref)
+seek_fn! {
+    gr_seek => CurKind::Grouped;
+    ls_seek => CurKind::List;
+    and_seek => CurKind::And;
+    or_seek => CurKind::Or;
+    andnot_seek => CurKind::AndNot;
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blob_n(blob: *const u8) -> u32 {

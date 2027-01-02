@@ -122,7 +122,6 @@
 2	fn	ip_to_key
 3	fn	ip_to_key
 3	fn	is_ov
-2	fn	is_speculative_impl
 3	fn	key_from_tid
 4	fn	key_of
 3	fn	keys

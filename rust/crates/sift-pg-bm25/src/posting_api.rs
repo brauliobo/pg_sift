@@ -245,8 +245,8 @@ fn post_attach<'a>(
         c.nbmw = (resident.bmw.len() / core::mem::size_of::<crate::SiftBmw128>()) as u32;
         c.resident = resident;
         sift_post_rewind(c_ptr);
+        &mut *c_ptr
     }
-    unsafe { &mut *c_ptr }
 }
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum PostOpenMode {

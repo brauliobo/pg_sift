@@ -32,9 +32,10 @@ pub(crate) fn pg_alloc_res(
     huge: bool,
 ) -> Result<&mut [MaybeUninit<u8>], SiftError> {
     let bytes = bytes.max(1);
-    let raw =
-        host_out(core::ptr::null_mut(), |out, eb| unsafe { pg_alloc(context_ptr(cx), bytes, zero, huge, out, eb) })?;
-    Ok(unsafe { opt_slice_mut(raw.cast(), bytes) })
+    unsafe {
+        let raw = host_out(core::ptr::null_mut(), |out, eb| pg_alloc(context_ptr(cx), bytes, zero, huge, out, eb))?;
+        Ok(opt_slice_mut(raw.cast(), bytes))
+    }
 }
 #[inline]
 pub(crate) fn alloc_typed<T>(
@@ -57,10 +58,11 @@ pub(crate) fn alloc_aligned<T>(
 ) -> Result<&mut [MaybeUninit<T>], SiftError> {
     let count = count.max(1);
     let bytes = checked_array_bytes::<T>(count)?;
-    let raw = host_out(core::ptr::null_mut(), |out, eb| unsafe {
-        pg_alloc_aligned(context_ptr(cx), bytes, align, zero, out, eb)
-    })?;
-    Ok(unsafe { opt_slice_mut(raw.cast(), count) })
+    unsafe {
+        let raw =
+            host_out(core::ptr::null_mut(), |out, eb| pg_alloc_aligned(context_ptr(cx), bytes, align, zero, out, eb))?;
+        Ok(opt_slice_mut(raw.cast(), count))
+    }
 }
 #[inline]
 pub(crate) fn repalloc_res(
@@ -68,10 +70,11 @@ pub(crate) fn repalloc_res(
     bytes: usize,
     huge: bool,
 ) -> Result<&mut [MaybeUninit<u8>], SiftError> {
-    let raw = host_out(core::ptr::null_mut(), |out, eb| unsafe {
-        pg_repalloc(old.as_mut_ptr().cast(), bytes, huge, out, eb)
-    })?;
-    Ok(unsafe { opt_slice_mut(raw.cast(), bytes) })
+    unsafe {
+        let raw =
+            host_out(core::ptr::null_mut(), |out, eb| pg_repalloc(old.as_mut_ptr().cast(), bytes, huge, out, eb))?;
+        Ok(opt_slice_mut(raw.cast(), bytes))
+    }
 }
 #[inline]
 pub(crate) fn mcxt_create<'a>(
@@ -79,10 +82,12 @@ pub(crate) fn mcxt_create<'a>(
     name: &'static core::ffi::CStr,
     small: bool,
 ) -> Result<&'a HostMemCtx, SiftError> {
-    host_out(core::ptr::null_mut(), |out, eb| unsafe {
-        pg_mcxt_create(context_ptr(parent), name.as_ptr(), small, out, eb)
-    })
-    .map(|cx| unsafe { &*cx })
+    unsafe {
+        let cx = host_out(core::ptr::null_mut(), |out, eb| {
+            pg_mcxt_create(context_ptr(parent), name.as_ptr(), small, out, eb)
+        })?;
+        Ok(&*cx)
+    }
 }
 #[inline]
 pub(crate) fn alloc_cur_pair<T>(
@@ -107,13 +112,15 @@ pub(crate) fn check_interrupts_err() -> Result<(), SiftError> {
 }
 #[inline]
 pub(crate) fn check_stack_err() -> Result<(), SiftError> {
-    #[cfg(feature = "host-pg")]
     unsafe {
-        crate::dispatch::host_try(|| sift_pg_sys::pg::check_stack_depth())
-    }
-    #[cfg(not(feature = "host-pg"))]
-    unsafe {
-        crate::dispatch::StackCheck {}.try_call()
+        #[cfg(feature = "host-pg")]
+        {
+            crate::dispatch::host_try(|| sift_pg_sys::pg::check_stack_depth())
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            crate::dispatch::StackCheck {}.try_call()
+        }
     }
 }
 #[inline]

@@ -1,4 +1,5 @@
 4	fn	bm25_make_bytea
+2	fn	f1_dir_cb
 3	fn	f1_next_tramp
 6	fn	f1_open_tramp
 4	fn	f1_tbl_bm_price

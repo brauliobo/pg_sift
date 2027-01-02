@@ -31,11 +31,12 @@ pub(crate) use sift_pg_base::abi::consts::BTEQUAL_STRAT;
 pub(crate) use sift_pg_base::abi::consts::INTERNALOID;
 pub(crate) use sift_pg_base::abi::consts::{BTREE_AM_OID, TEXTARRAYOID};
 pg_function!(list_append(list: *mut sift_abi::PgList, elem: *mut sift_abi::PgNode) -> *mut sift_abi::PgList => pg::lappend(list, elem.cast()));
-pg_function!(list_concat(a: *mut sift_abi::PgList, b: *mut sift_abi::PgList) -> *mut sift_abi::PgList => pg::list_concat(a, b));
-pg_function!(list_concat_unique(a: *mut sift_abi::PgList, b: *mut sift_abi::PgList) -> *mut sift_abi::PgList => pg::list_concat_unique(a, b));
+pg_function!(plan_append<'a>(list: PlanList<'a>, elem: *mut sift_abi::PgNode) -> PlanList<'a> => PlanList::from_raw(pg::lappend(list.as_ptr().cast(), elem.cast()).cast()));
+pg_function!(plan_concat<'a>(a: PlanList<'a>, b: PlanList<'a>) -> PlanList<'a> => PlanList::from_raw(pg::list_concat(a.as_ptr().cast(), b.as_ptr().cast()).cast()));
+pg_function!(plan_concat_unique<'a>(a: PlanList<'a>, b: PlanList<'a>) -> PlanList<'a> => PlanList::from_raw(pg::list_concat_unique(a.as_ptr().cast(), b.as_ptr().cast()).cast()));
 pg_function!(list_delete_ptr(list: *mut sift_abi::PgList, elem: *mut sift_abi::PgNode) -> *mut sift_abi::PgList => pg::list_delete_ptr(list, elem.cast()));
 pg_function!(list_copy_head(list: *mut sift_abi::PgList, len: usize) -> *mut sift_abi::PgList => pg::list_copy_head(list, len as i32));
-pg_function!(list_truncate(list: *mut sift_abi::PgList, len: usize) -> *mut sift_abi::PgList => pg::list_truncate(list, len as i32));
+pg_function!(plan_truncate<'a>(list: PlanList<'a>, len: usize) -> PlanList<'a> => PlanList::from_raw(pg::list_truncate(list.as_ptr().cast(), len as i32).cast()));
 pg_function!(copy_object(obj: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode => pg::copyObjectImpl(obj));
 pg_function!(node_equal(a: *mut sift_abi::PgNode, b: *mut c_void) -> bool => pg::equal(a, b.cast()));
 pg_function!(bms_is_member(x: i32, a: *mut sift_abi::PgBitmapset) -> bool => pg::bms_is_member(x, a));
@@ -52,12 +53,10 @@ pg_function!(safe make_float8_const(v: f64) -> *mut sift_abi::PgNode =>
 #[inline]
 pub(crate) fn strip_relabel(node: Option<PlanNode<'_>>) -> Result<Option<PlanNode<'_>>, SiftError> {
     let Some(node) = node else { return Ok(None) };
-    let expr = pg_try(|| unsafe { crate::bm25::sift_strip_relabel(node.as_ptr().cast()) })?;
-    Ok(unsafe { PlanNode::from_raw(expr.cast()) })
+    pg_try(|| unsafe { PlanNode::from_raw(crate::bm25::sift_strip_relabel(node.as_ptr().cast()).cast()) })
 }
 #[inline]
 pub(crate) fn strip_implicit(node: Option<PlanNode<'_>>) -> Result<Option<PlanNode<'_>>, SiftError> {
     let Some(node) = node else { return Ok(None) };
-    let expr = pg_try(|| unsafe { pg::strip_implicit_coercions(node.as_ptr().cast()) })?;
-    Ok(unsafe { PlanNode::from_raw(expr.cast()) })
+    pg_try(|| unsafe { PlanNode::from_raw(pg::strip_implicit_coercions(node.as_ptr().cast()).cast()) })
 }

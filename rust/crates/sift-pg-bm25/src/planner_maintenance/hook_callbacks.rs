@@ -163,7 +163,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
     if !has_am {
         return;
     }
-    crate::index_access::pg_call(None, || {
+    crate::index_access::pg_call(None, || unsafe {
         let q = host::query_info(parse.cast());
         let cmd = q.command;
         if enable_scan
@@ -185,15 +185,12 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
                 host::materialize_score(cte)?;
             }
             if cmd == i64::from(pg_layout().cmd_merge) {
-                // SAFETY: `parse`, `q.actions`, and `q.targets` are live planner objects for this call.
-                unsafe {
-                    append_score_target_entries(
-                        plan_live(parse)?,
-                        PlanNode::from_raw(q.actions.cast()),
-                        PlanList::from_raw(q.targets.cast()),
-                        false,
-                    )?;
-                }
+                append_score_target_entries(
+                    plan_live(parse)?,
+                    PlanNode::from_raw(q.actions.cast()),
+                    PlanList::from_raw(q.targets.cast()),
+                    false,
+                )?;
             }
         }
         let add_ret = |qp: PlanQuery<'_>| -> Result<(), SiftError> {
@@ -203,22 +200,17 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
             {
                 return Ok(());
             }
-            // SAFETY: `qi.returning` and `qi.targets` belong to the live query `qp`.
-            unsafe {
-                append_score_target_entries(
-                    qp,
-                    PlanNode::from_raw(qi.returning.cast()),
-                    PlanList::from_raw(qi.targets.cast()),
-                    true,
-                )
-            }
+            append_score_target_entries(
+                qp,
+                PlanNode::from_raw(qi.returning.cast()),
+                PlanList::from_raw(qi.targets.cast()),
+                true,
+            )
         };
-        // SAFETY: `parse` is the live query passed by PostgreSQL.
-        add_ret(unsafe { plan_live(parse)? })?;
+        add_ret(plan_live(parse)?)?;
         for cte in q.ctes_list().iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
             let cq = host::cte_query(cte);
-            // SAFETY: each CTE query lives with `parse`.
-            if let Some(cq) = unsafe { PlanQuery::from_raw(cq.cast()) } {
+            if let Some(cq) = PlanQuery::from_raw(cq.cast()) {
                 add_ret(cq)?;
             }
         }

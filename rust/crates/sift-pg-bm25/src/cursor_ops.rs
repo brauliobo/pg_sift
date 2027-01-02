@@ -72,6 +72,15 @@ impl<'p> CurRef<'_, 'p> {
     pub(super) fn write(&mut self) -> &mut SiftCur<'p> {
         unsafe { &mut *self.0.as_ptr() }
     }
+    fn op(&self) -> &super::SiftCurOp<'p> {
+        unsafe { &self.read().u.op }
+    }
+    fn op_mut(&mut self) -> &mut super::SiftCurOp<'p> {
+        unsafe { &mut self.write().u.op }
+    }
+    fn gr(&self) -> &super::SiftCurGr<'p> {
+        unsafe { &self.read().u.gr }
+    }
 }
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -184,10 +193,10 @@ impl<'r, 'p: 'r> CurHost for FfiCurHost<'r, 'p> {
         id.read().g.pages
     }
     fn kids_len(&self, id: Self::Id) -> usize {
-        unsafe { id.read().u.op.kids.len }
+        id.op().kids.len
     }
     fn kid(&self, id: Self::Id, idx: usize) -> Self::Id {
-        unsafe { CurRef((&*id.0.as_ptr()).children()[idx].0) }
+        CurRef(id.read().children()[idx].0)
     }
     fn gr_locate_and_decode(&mut self, mut id: Self::Id, target: u32) -> Result<bool, SiftError> {
         let c = id.write();
@@ -235,43 +244,44 @@ impl<'r, 'p: 'r> CurHost for FfiCurHost<'r, 'p> {
     }
     fn leaf_seek(&mut self, id: Self::Id, target: u32) -> Result<bool, SiftError> {
         let c = id.0.as_ptr();
-        if self.kind(id) == CurKind::List {
-            return unsafe { (&mut *c).seek_list(target) };
-        }
+        let is_list = self.kind(id) == CurKind::List;
         unsafe {
+            if is_list {
+                return (&mut *c).seek_list(target);
+            }
             let Some(seek) = (*c).seek else { return Ok(false) };
             host_try(|| seek(c, target)).map(|g| !g.is_null())
         }
     }
     fn or_has_heap(&self, id: Self::Id) -> bool {
-        unsafe { id.read().u.op.heap.storage.is_some() }
+        id.op().heap.storage.is_some()
     }
     fn or_heapified(&self, id: Self::Id) -> bool {
-        unsafe { id.read().u.op.heapified != 0 }
+        id.op().heapified != 0
     }
     fn set_or_heapified(&mut self, mut id: Self::Id, v: bool) {
-        id.write().u.op.heapified = u8::from(v);
+        id.op_mut().heapified = u8::from(v);
     }
     fn or_hlen(&self, id: Self::Id) -> usize {
-        unsafe { id.read().u.op.hlen.max(0) as usize }
+        id.op().hlen.max(0) as usize
     }
     fn set_or_hlen(&mut self, mut id: Self::Id, n: usize) {
-        id.write().u.op.hlen = n as i32;
+        id.op_mut().hlen = n as i32;
     }
     fn or_heap_build(&mut self, mut id: Self::Id) -> usize {
-        unsafe { sift_rs_or_heap_build(&mut id.write().u.op) }
+        sift_rs_or_heap_build(id.op_mut())
     }
     fn or_heap_top(&self, id: Self::Id) -> Self::Id {
-        unsafe { CurRef((&*id.0.as_ptr()).u.op.heap.entries()[0].0) }
+        CurRef(id.op().heap.entries()[0].0)
     }
     fn or_heap_sift_down(&mut self, mut id: Self::Id, hlen: usize, i: usize) {
-        unsafe { sift_rs_or_sift_down(&mut id.write().u.op.heap.entries_mut()[..hlen], i) };
+        sift_rs_or_sift_down(&mut id.op_mut().heap.entries_mut()[..hlen], i);
     }
     fn or_heap_park_top(&mut self, mut id: Self::Id, new_hlen: usize) {
-        unsafe { id.write().u.op.heap.entries_mut().swap(0, new_hlen) };
+        id.op_mut().heap.entries_mut().swap(0, new_hlen);
     }
-    fn or_merge_at(&mut self, id: Self::Id, mg: u32, hlen: usize) {
-        unsafe { sift_rs_or_merge_at(&mut *id.0.as_ptr(), mg, hlen as i32) };
+    fn or_merge_at(&mut self, mut id: Self::Id, mg: u32, hlen: usize) {
+        sift_rs_or_merge_at(id.write(), mg, hlen as i32);
     }
     fn and2_into(&mut self, mut dst: Self::Id, a: Self::Id, b: Self::Id, mask: GroupPages) {
         let dc = dst.write();
@@ -326,7 +336,7 @@ impl<'r, 'p: 'r> CurHost for FfiCurHost<'r, 'p> {
         }
     }
     fn gr_total(&self, id: Self::Id) -> u64 {
-        unsafe { u64::from(id.read().u.gr.total) }
+        u64::from(id.gr().total)
     }
     fn ls_total(&self, id: Self::Id) -> u64 {
         unsafe {
@@ -335,7 +345,7 @@ impl<'r, 'p: 'r> CurHost for FfiCurHost<'r, 'p> {
         }
     }
     fn op_est(&self, id: Self::Id) -> u64 {
-        unsafe { id.read().u.op.est }
+        id.op().est
     }
 }
 pub(super) enum Op {

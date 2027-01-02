@@ -91,6 +91,10 @@ impl TermSpool {
 
 impl PostingHost<'_> {
     #[inline]
+    fn sw_mut(&mut self) -> &mut CStreamWriter {
+        unsafe { &mut *self.output.sw }
+    }
+    #[inline]
     fn raw_io(&mut self, sub: i64, data: &[u8]) -> Result<(), SiftError> {
         crate::host::call_host(|eb| unsafe {
             pg_leaf!(
@@ -121,14 +125,12 @@ impl PostwHost for PostingHost<'_> {
     }
 
     fn sw_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        // SAFETY: `self.output.sw` and `data` are valid for the duration of the write.
-        unsafe { seg_sw_write(&mut *self.output.sw, crate::guard::opt_slice(data.as_ptr().cast(), data.len())) }
+        seg_sw_write(self.sw_mut(), data)
     }
 
     fn sw_write_spool(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
         let spool = self.output.spool.taken(slot)?;
-        // SAFETY: the stream is open while its posting writer is.
-        unsafe { spool.drain_into(&mut *self.output.sw) }
+        spool.drain_into(self.sw_mut())
     }
 
     fn sw_write_spool32(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
@@ -256,12 +258,7 @@ impl PostwHost for PostingHost<'_> {
 
     fn rawfile_close(&mut self) {
         if !self.output.rawfile.is_null() {
-            // SAFETY: closes open `self.output.rawfile`.
-            unsafe {
-                crate::host::unwrap_or_raise(
-                    pg_leaf!(crate::dispatch::Bm25Spool; i0: 5, p0: self.output.rawfile).try_run(),
-                );
-            }
+            crate::dispatch::bm25_leaf_run!(crate::dispatch::Bm25Spool; i0: 5, p0: self.output.rawfile);
             self.output.rawfile = ptr::null_mut();
         }
     }

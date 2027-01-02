@@ -510,12 +510,11 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
         build_begin(index, &idx_info, inv_budget, workspace, total_budget, f21, false, None)?
     };
     let build_cxt = bs.cxt;
-    let res = build_cxt.switch(|| {
+    let res = build_cxt.switch(|| unsafe {
         let mut unique_cxt = ptr::null_mut();
         if unique && parallel.is_none() {
             unique_cxt = super::create_child_mcxt(bs.cxt, c"sift build unique keys", false)?.as_ptr();
-            // SAFETY: the keys are checked before the context is deleted.
-            bs.uniq = Some(UniqueBuilder::begin(heap, index, unsafe { McxtRef::from_raw(unique_cxt) }, reserve)?);
+            bs.uniq = Some(UniqueBuilder::begin(heap, index, McxtRef::from_raw(unique_cxt), reserve)?);
         }
         let mt_budget = if shared.is_some() { bs.shared_budget * bs.nparticipants } else { total_budget };
         let tracker = crate::planner_maintenance::Budget::build(c"bm25_build", bs.cxt, mt_budget)?;
@@ -525,7 +524,7 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
         }
         if shared.is_none() {
             let mut nblocks = 0u32;
-            bm25a_vis_nblocks_try(unsafe { sift_pg_base::pg::held(heap.as_ptr()) }, &mut nblocks)?;
+            bm25a_vis_nblocks_try(sift_pg_base::pg::held(heap.as_ptr()), &mut nblocks)?;
             bs.bounds = build_bounds(nblocks, idx_info.build_segments.max(0) as usize);
             bs.wt = Some(build_wt_begin_rs(index, false, total_budget / 16, &bs.cfg)?);
         }
@@ -537,8 +536,8 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
         }
         let mut index_tuples = bs.indexed;
         if let Some(keys) = bs.uniq.take() {
-            unsafe { McxtRef::from_raw(unique_cxt) }.switch(|| keys.finish())?;
-            bm25a_mcxt_delete(unsafe { unique_cxt.as_ref() });
+            McxtRef::from_raw(unique_cxt).switch(|| keys.finish())?;
+            bm25a_mcxt_delete(unique_cxt.as_ref());
         }
         if let Some(p) = &parallel {
             let shared = p.shared;
@@ -562,7 +561,7 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
         }
         bs.scanned = true;
         bs.write_docs = index_tuples as u64;
-        let hblocks = bm25a_rel_nblocks_try(unsafe { sift_pg_base::pg::held(heap.as_ptr()) })?;
+        let hblocks = bm25a_rel_nblocks_try(sift_pg_base::pg::held(heap.as_ptr()))?;
         bs.write_blocks = u64::from(hblocks.max(1));
         end_segment(&mut bs)?;
         tracker.check()?;

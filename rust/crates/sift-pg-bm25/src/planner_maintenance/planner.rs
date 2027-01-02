@@ -58,43 +58,45 @@ pg_function!(varnos<'a>(root: PlanRoot<'a>, node: Option<PlanNode<'a>>) -> PlanS
 pg_function!(volatile_or_subplan<'a>(node: Option<PlanNode<'a>>) -> bool => { let p = node.as_ptr().cast::<sift_abi::PgNode>(); contain_volatile_functions(p) || contain_subplans(p) });
 pub(super) fn estimate_src(queries: PlanList<'_>, index: u64, tablespace: u64) -> Result<EstimateSrc, SiftError> {
     let mut sources = Vec::with_capacity(queries.len());
-    for raw in queries.iter() {
-        let arg = super::plan::ast::strip_relabel(raw)?.as_ptr().cast::<sift_abi::PgNode>();
-        let ni = node_inspect(arg);
-        if ni.tag != NT_CONST || ni.is_null {
-            return Ok(EstimateSrc::default());
-        }
-        let val = ni.value as usize;
-        let is_arr = pg_try(|| unsafe { get_element_type(exprType(arg)) != 0 })?;
-        if is_arr {
-            let texts = crate::index_access::doc::query_texts(val)?;
-            if texts.is_empty() {
+    unsafe {
+        for raw in queries.iter() {
+            let arg = super::plan::ast::strip_relabel(raw)?.as_ptr().cast::<sift_abi::PgNode>();
+            let ni = node_inspect(arg);
+            if ni.tag != NT_CONST || ni.is_null {
                 return Ok(EstimateSrc::default());
             }
-            sources.push(QuerySource::Any(texts));
-        } else {
-            let bytes = pg_try(|| unsafe {
-                crate::dispatch::pos_text_slice(&*pg_detoast_datum_packed((val as *mut u8).cast()).cast())
-            })?;
-            sources.push(QuerySource::One(bytes));
+            let val = ni.value as usize;
+            let is_arr = pg_try(|| get_element_type(exprType(arg)) != 0)?;
+            if is_arr {
+                let texts = crate::index_access::doc::query_texts(val)?;
+                if texts.is_empty() {
+                    return Ok(EstimateSrc::default());
+                }
+                sources.push(QuerySource::Any(texts));
+            } else {
+                let bytes = pg_try(|| {
+                    crate::dispatch::pos_text_slice(&*pg_detoast_datum_packed((val as *mut u8).cast()).cast())
+                })?;
+                sources.push(QuerySource::One(bytes));
+            }
         }
+        let idx = OpenRel::<sift_pg_base::pg::IndexRel>::open(index as u32, LockMode::ACCESS_SHARE)?;
+        let est = sift_estimate_cached_src(sift_pg_base::pg::held(idx.as_ptr()), &sources)?;
+        let (random_cost, sc) = pg_try(|| {
+            let (mut rc, mut sc) = (0.0f64, 0.0f64);
+            get_tablespace_page_costs(tablespace as u32, &mut rc, &mut sc);
+            (rc, sc)
+        })?;
+        Ok(EstimateSrc {
+            valid: true,
+            seq_cost: (sc * 1e6) as u64,
+            docs: (est.docs * 1e6) as u64,
+            terms: est.terms,
+            range_terms: est.range_terms,
+            postings: est.postings,
+            random_cost,
+        })
     }
-    let idx = OpenRel::<sift_pg_base::pg::IndexRel>::open(index as u32, LockMode::ACCESS_SHARE)?;
-    let est = unsafe { sift_estimate_cached_src(sift_pg_base::pg::held(idx.as_ptr()), &sources) }?;
-    let (random_cost, sc) = pg_try(|| unsafe {
-        let (mut rc, mut sc) = (0.0f64, 0.0f64);
-        get_tablespace_page_costs(tablespace as u32, &mut rc, &mut sc);
-        (rc, sc)
-    })?;
-    Ok(EstimateSrc {
-        valid: true,
-        seq_cost: (sc * 1e6) as u64,
-        docs: (est.docs * 1e6) as u64,
-        terms: est.terms,
-        range_terms: est.range_terms,
-        postings: est.postings,
-        random_cost,
-    })
 }
 pub(super) fn any_array(queries: PlanList<'_>) -> Result<bool, SiftError> {
     for q in queries.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
@@ -126,7 +128,7 @@ pub(super) fn add_plan(rel: PlanRel<'_>, path: PlanNode<'_>, partial: bool) -> R
 pg_function!(groups<'a>(root: PlanRoot<'a>, exprs: PlanList<'a>, rows: f64) -> f64 =>
     clamp_row_est(estimate_num_groups(root.as_ptr().cast(), exprs.as_ptr().cast(), rows, ptr::null_mut(), ptr::null_mut())));
 pg_function!(actual_clauses<'a>(clauses: PlanList<'a>) -> PlanList<'a> => PlanList::from_raw(extract_actual_clauses(clauses.as_ptr().cast(), false).cast()));
-pg_function!(safe sift_table(oid: u64) -> bool => unsafe { bm25a_relid_is_sift_table(oid as u32) });
+pg_function!(sift_table(oid: u64) -> bool => bm25a_relid_is_sift_table(oid as u32));
 pub(super) fn append_target<'a>(targets: PlanList<'a>, expr: PlanNode<'a>) -> Result<PlanList<'a>, SiftError> {
     pg_try(|| unsafe {
         let targets_p = targets.as_ptr().cast();
@@ -154,9 +156,10 @@ pub(super) fn best_score_of_partitions() -> SiftError {
 }
 /// The error of a query for the best score of `relid`, which has rows that the role may not see.
 pub(super) fn best_score_with_hidden_rows(relid: u32) -> Result<SiftError, SiftError> {
-    let name = pg_try(|| unsafe { get_rel_name(relid) })?;
-    // SAFETY: the name is null or lives in the context of the planner.
-    let name = String::from_utf8_lossy(unsafe { crate::guard::opt_cstr_bytes(name) });
+    let name = unsafe {
+        let raw = pg_try(|| get_rel_name(relid))?;
+        String::from_utf8_lossy(crate::guard::opt_cstr_bytes(raw))
+    };
     let name = if name.is_empty() { "(unknown)" } else { &*name };
     let subject = format!("sift.max_score() is not available on \"{name}\"");
     let message = format!("{subject} while row-level security or a security barrier view applies");

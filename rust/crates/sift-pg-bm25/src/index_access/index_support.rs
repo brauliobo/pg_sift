@@ -194,25 +194,28 @@ pub(crate) fn build_wt_begin_rs<'a>(
     }
 }
 pub(crate) fn support_make_match_idx_rs<'a>(req: PlanNode<'a>, analyzer_oid: u32) -> Result<PlanNode<'a>, SiftError> {
-    let out = guarded_call(|| unsafe {
-        let a = requests::Simplify::run_checked(|r| r.request = req.as_ptr().cast());
-        let (match_idx_fn, args, inputcollid) = (a.function as u32, a.args, a.collation as u32);
-        let cnst =
-            crate::planner_maintenance::pg_syms::make_const(26, -1, 0, 4, analyzer_oid as usize, false, true).as_ptr();
-        let new_args = lappend(list_copy(args.cast()), cnst.cast());
-        makeFuncExpr(match_idx_fn, 16, new_args.cast(), 0, inputcollid, 0)
-    })?;
-    // SAFETY: `makeFuncExpr` returns a live `FuncExpr` node.
-    unsafe { plan_live(out) }
+    unsafe {
+        let out = guarded_call(|| {
+            let a = requests::Simplify::run_checked(|r| r.request = req.as_ptr().cast());
+            let (match_idx_fn, args, inputcollid) = (a.function as u32, a.args, a.collation as u32);
+            let cnst =
+                crate::planner_maintenance::pg_syms::make_const(26, -1, 0, 4, analyzer_oid as usize, false, true)
+                    .as_ptr();
+            let new_args = lappend(list_copy(args.cast()), cnst.cast());
+            makeFuncExpr(match_idx_fn, 16, new_args.cast(), 0, inputcollid, 0)
+        })?;
+        plan_live(out)
+    }
 }
 pub(crate) fn support_make_index_cond_rs<'a>(req: PlanNode<'a>) -> Result<PlanNode<'a>, SiftError> {
-    let out = guarded_call(|| unsafe {
-        let a = requests::IndexCondition::run_checked(|r| r.request = req.as_ptr().cast());
-        let op = make_opclause(a.operator as u32, 16, false, a.args.cast(), a.query.cast(), 0, a.collation as u32);
-        lappend(ptr::null_mut(), op.cast())
-    })?;
-    // SAFETY: `lappend` returns a live `List` node.
-    unsafe { plan_live(out) }
+    unsafe {
+        let out = guarded_call(|| {
+            let a = requests::IndexCondition::run_checked(|r| r.request = req.as_ptr().cast());
+            let op = make_opclause(a.operator as u32, 16, false, a.args.cast(), a.query.cast(), 0, a.collation as u32);
+            lappend(ptr::null_mut(), op.cast())
+        })?;
+        plan_live(out)
+    }
 }
 pub(crate) fn keyed_indexes_rs(
     root: PlanRoot<'_>,
@@ -267,23 +270,25 @@ fn conjunct_matches_rs(n: Option<PlanNode<'_>>, varno: i64, functions: [sift_pg_
     };
     let n_p = n.as_ptr().cast();
     let mut a = requests::Conjunction::run_checked(|r| r.node = n_p);
-    match a.kind {
-        1 => unsafe { list_iter_ptr::<PgNode>(a.args.cast()) }
-            .any(|elem| conjunct_matches_rs(unsafe { PlanNode::from_raw(elem.cast()) }, varno, functions)),
-        2 => {
-            if a.count == 1 {
-                unsafe { set_opfuncid(n_p.cast()) };
-                a.oid = requests::Conjunction::run_checked(|r| r.node = n_p).oid;
+    unsafe {
+        match a.kind {
+            1 => list_iter_ptr::<PgNode>(a.args.cast())
+                .any(|elem| conjunct_matches_rs(PlanNode::from_raw(elem.cast()), varno, functions)),
+            2 => {
+                if a.count == 1 {
+                    set_opfuncid(n_p.cast());
+                    a.oid = requests::Conjunction::run_checked(|r| r.node = n_p).oid;
+                }
+                if !functions.contains(&(a.oid as u32)) {
+                    return false;
+                }
+                let arg0 = list_iter_ptr::<PgNode>(a.args.cast()).next().unwrap_or(ptr::null_mut());
+                let vars = pull_vars_of_level(arg0, 0);
+                let nv = list_len(vars.cast());
+                nv > 0 && list_iter_ptr::<PgNode>(vars.cast()).all(|v| node_inspect(v).kind == varno)
             }
-            if !functions.contains(&(a.oid as u32)) {
-                return false;
-            }
-            let arg0 = unsafe { list_iter_ptr::<PgNode>(a.args.cast()) }.next().unwrap_or(ptr::null_mut());
-            let vars = unsafe { pull_vars_of_level(arg0, 0) };
-            let nv = unsafe { list_len(vars.cast()) };
-            nv > 0 && unsafe { list_iter_ptr::<PgNode>(vars.cast()) }.all(|v| node_inspect(v).kind == varno)
+            _ => false,
         }
-        _ => false,
     }
 }
 pub(crate) enum QuietCheck<'a> {

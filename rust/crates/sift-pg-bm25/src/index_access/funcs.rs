@@ -102,9 +102,13 @@ fn with_match_cache<R>(
     index: u32,
     body: impl FnOnce(&mut MatchCache, &SiftQuery, McxtRef<'_>) -> Result<R, SiftError>,
 ) -> Result<R, SiftError> {
-    let info = unsafe { &mut *(*fcinfo.as_ptr().cast::<sift_pg_sys::pg::FunctionCallInfoBaseData>()).flinfo };
-    let parent = unsafe { McxtRef::from_raw(info.fn_mcxt.cast()) };
-    let slot = match unsafe { info.fn_extra.cast::<MatchSlot<'_>>().as_mut() } {
+    let (info, parent, slot) = unsafe {
+        let info = &mut *(*fcinfo.as_ptr().cast::<sift_pg_sys::pg::FunctionCallInfoBaseData>()).flinfo;
+        let parent = McxtRef::from_raw(info.fn_mcxt.cast());
+        let slot = info.fn_extra.cast::<MatchSlot<'_>>().as_mut();
+        (info, parent, slot)
+    };
+    let slot = match slot {
         Some(slot) => slot,
         None => {
             let state = parent.own(MatchCache {
@@ -178,12 +182,15 @@ fn has_regex_node(node: Option<&SiftQNode>) -> Result<bool, SiftError> {
         return Ok(true);
     }
     // SAFETY: `n` is a live `SiftQNode` with valid child array.
-    for &child in unsafe { opt_slice(n.child, n.nchild.max(0) as usize) } {
-        if has_regex_node(unsafe { child.as_ref() })? {
+    for child in unsafe { opt_slice(n.child, n.nchild.max(0) as usize).iter().map(|c| c.as_ref()) } {
+        if has_regex_node(child)? {
             return Ok(true);
         }
     }
     Ok(false)
+}
+fn null_mcxt() -> McxtRef<'static> {
+    unsafe { McxtRef::from_raw(ptr::null_mut()) }
 }
 fn parse_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> {
     let args = fcinfo.args();
@@ -197,7 +204,7 @@ fn parse_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError
     let q = bm25a_query_parse_analyze_try(q_text.bytes(), &mut analyzer)?;
     // SAFETY: `q` was just returned by `bm25a_query_parse_analyze_try`.
     let dep = bm25a_query_deparse_try(q)?;
-    bm25a_cstring_to_text_try(&dep, unsafe { McxtRef::from_raw(ptr::null_mut()) }).map(Some)
+    bm25a_cstring_to_text_try(&dep, null_mcxt()).map(Some)
 }
 fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError> {
     let args = fcinfo.args();
@@ -239,7 +246,7 @@ fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError
         }
         bm25a_query_parse_analyze_try(&dep_bytes, &mut RsAnalyzer::open(cfg)?)?;
     }
-    bm25a_cstring_to_text_try(&dep_bytes, unsafe { McxtRef::from_raw(ptr::null_mut()) }).map(Some)
+    bm25a_cstring_to_text_try(&dep_bytes, null_mcxt()).map(Some)
 }
 fn match_text_impl(fcinfo: &HostCallInfo, with_index: bool) -> Result<bool, SiftError> {
     let args = fcinfo.args();
@@ -353,9 +360,7 @@ fn match_support_impl<'a>(req: PlanNode<'a>) -> Result<Option<PlanNode<'a>>, Sif
             if !info.has_root || !info.is_match_func {
                 return Ok(None);
             }
-            // SAFETY: `info.root` and `info.arg0` are live planner nodes inside `req`.
-            let root = unsafe { plan_live(info.root)? };
-            let arg0 = unsafe { PlanNode::from_raw(info.arg0.cast()) };
+            let (root, arg0) = unsafe { (plan_live(info.root)?, PlanNode::from_raw(info.arg0.cast())) };
             let mut oids = [0u32; 256];
             let n = keyed_indexes_rs(root, arg0, &mut oids)?;
             if n == 0 {

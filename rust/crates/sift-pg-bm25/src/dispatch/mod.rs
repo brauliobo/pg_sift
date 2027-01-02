@@ -82,6 +82,24 @@ macro_rules! bm25_dual_try {
     )*};
 }
 pub(crate) use bm25_dual_try;
+macro_rules! bm25_leaf_run {
+    ($($op:ident)::+; $($field:ident : $val:expr),* $(,)?) => {
+        unsafe { $crate::host::unwrap_or_raise(sift_pg_base::pg_leaf!($($op)::+; $($field: $val),*).try_run()) }
+    };
+}
+macro_rules! bm25_leaf_try {
+    ($($op:ident)::+; $($field:ident : $val:expr),* $(,)?) => {
+        unsafe { sift_pg_base::pg_leaf!($($op)::+; $($field: $val),*).try_call() }
+    };
+}
+macro_rules! bm25_leaf_try_run {
+    ($($op:ident)::+; $($field:ident : $val:expr),* $(,)?) => {
+        unsafe { sift_pg_base::pg_leaf!($($op)::+; $($field: $val),*).try_run() }
+    };
+}
+pub(crate) use bm25_leaf_run;
+pub(crate) use bm25_leaf_try;
+pub(crate) use bm25_leaf_try_run;
 #[cfg(not(feature = "host-pg"))]
 sift_pg_base::pg_leaf!(ContextReset, sift_host_context_reset, call(err: *mut SiftErrBuf) -> SiftStatus, in cx: *mut HostMemCtx);
 #[cfg(not(feature = "host-pg"))]
@@ -175,72 +193,70 @@ sift_pg_base::pg_extern! {
 pub(crate) fn pg_mcxt_reset(cx: Option<&HostMemCtx>) {
     let Some(cx) = cx else { return };
     let cx = cx.as_ptr();
-    #[cfg(feature = "host-pg")]
-    // SAFETY: `cx` is a live `MemoryContext` or null.
     unsafe {
-        sift_pg_base::pg::mcxt::mcxt_reset(cx)
-    };
-    #[cfg(not(feature = "host-pg"))]
-    unsafe {
-        unwrap_or_raise(ContextReset { cx }.try_call())
-    };
+        #[cfg(feature = "host-pg")]
+        sift_pg_base::pg::mcxt::mcxt_reset(cx);
+        #[cfg(not(feature = "host-pg"))]
+        unwrap_or_raise(ContextReset { cx }.try_call());
+    }
 }
 #[inline]
 pub(crate) fn pg_mcxt_delete(cx: Option<&HostMemCtx>) {
     let Some(cx) = cx else { return };
     let cx = cx.as_ptr();
-    #[cfg(feature = "host-pg")]
-    // SAFETY: `cx` is a live `MemoryContext` or null.
     unsafe {
-        sift_pg_base::pg::mcxt::mcxt_delete(cx)
-    };
-    #[cfg(not(feature = "host-pg"))]
-    unsafe {
-        unwrap_or_raise(ContextDelete { cx }.try_call())
-    };
+        #[cfg(feature = "host-pg")]
+        sift_pg_base::pg::mcxt::mcxt_delete(cx);
+        #[cfg(not(feature = "host-pg"))]
+        unwrap_or_raise(ContextDelete { cx }.try_call());
+    }
 }
 #[inline]
 pub(crate) fn pg_chunk_mcxt<T>(value: &T) -> Option<&HostMemCtx> {
     let ptr = core::ptr::from_ref(value).cast_mut().cast::<u8>();
-    #[cfg(feature = "host-pg")]
-    // SAFETY: `ptr` is a palloc'd chunk.
     unsafe {
-        sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr).as_ref()
-    }
-    #[cfg(not(feature = "host-pg"))]
-    unsafe {
-        unwrap_or_raise(ChunkContext { ptr: ptr.cast(), ..Default::default() }.try_run()).context.as_ref()
+        #[cfg(feature = "host-pg")]
+        {
+            sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr).as_ref()
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            unwrap_or_raise(ChunkContext { ptr: ptr.cast(), ..Default::default() }.try_run()).context.as_ref()
+        }
     }
 }
 #[cfg(feature = "testing")]
 #[inline]
 pub(crate) fn pg_mcxt_allocated(cx: &HostMemCtx) -> usize {
-    #[cfg(feature = "host-pg")]
-    // SAFETY: `cx` is a live `MemoryContext` or null.
     unsafe {
-        sift_pg_base::pg::mcxt::mcxt_allocated(cx.as_ptr(), true)
-    }
-    #[cfg(not(feature = "host-pg"))]
-    unsafe {
-        unwrap_or_raise(ContextAllocated { cx: cx.as_ptr(), ..Default::default() }.try_run()).bytes
+        #[cfg(feature = "host-pg")]
+        {
+            sift_pg_base::pg::mcxt::mcxt_allocated(cx.as_ptr(), true)
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            unwrap_or_raise(ContextAllocated { cx: cx.as_ptr(), ..Default::default() }.try_run()).bytes
+        }
     }
 }
 #[inline]
 pub(crate) fn pg_mem_chunk_space<T>(value: &T) -> usize {
     let ptr = core::ptr::from_ref(value).cast_mut();
-    #[cfg(all(feature = "host-pg", feature = "testing"))]
-    // SAFETY: `ptr` is a palloc'd chunk.
-    unsafe {
-        sift_pg_sys::pg::GetMemoryChunkSpace(ptr.cast())
-    }
     #[cfg(all(feature = "host-pg", not(feature = "testing")))]
     {
         let _ = ptr;
         0
     }
-    #[cfg(not(feature = "host-pg"))]
+    #[cfg(any(not(feature = "host-pg"), feature = "testing"))]
     unsafe {
-        unwrap_or_raise(ChunkSpace { ptr: ptr.cast(), ..Default::default() }.try_run()).bytes
+        #[cfg(all(feature = "host-pg", feature = "testing"))]
+        {
+            sift_pg_sys::pg::GetMemoryChunkSpace(ptr.cast())
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            unwrap_or_raise(ChunkSpace { ptr: ptr.cast(), ..Default::default() }.try_run()).bytes
+        }
     }
 }
 #[inline]
@@ -270,21 +286,24 @@ pub(crate) fn float_shortest(f: f32) -> String {
 }
 fn compile_one_regex<'a>(pat: &[u8], loc: c_int) -> Result<(&'a HostRegex, bool), sift_host::SiftError> {
     let mut rmsg = [0u8; 128];
-    let c = unsafe {
-        pg_leaf!(crate::dispatch::Bm25Regex; i0: 0, p0: pat.as_ptr().cast_mut(), i1: pat.len() as i64, p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
-        .try_run()?
-    };
-    if c.i2 != 0 {
-        let rstr = unsafe { CStr::from_ptr(rmsg.as_ptr().cast()) }.to_str().unwrap_or("invalid regex");
-        return Err(sift_host::SiftError::syntax(format!(
-            "sift query: invalid regular expression: {rstr} at position {loc}"
-        )));
+    unsafe {
+        let c = pg_leaf!(crate::dispatch::Bm25Regex; i0: 0, p0: pat.as_ptr().cast_mut(), i1: pat.len() as i64, p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
+            .try_run()?;
+        if c.i2 != 0 {
+            let rstr = CStr::from_ptr(rmsg.as_ptr().cast()).to_str().unwrap_or("invalid regex");
+            return Err(sift_host::SiftError::syntax(format!(
+                "sift query: invalid regular expression: {rstr} at position {loc}"
+            )));
+        }
+        Ok((&*c.p1.cast(), c.b1))
     }
-    Ok((unsafe { &*c.p1.cast() }, c.b1))
 }
 pub(crate) fn compile_regex<'a>(slice: &[u8], loc: c_int) -> Result<Option<&'a HostRegex>, sift_host::SiftError> {
+    let free_re = |re: &HostRegex| {
+        bm25_leaf_run!(crate::dispatch::Bm25Regex; i0: 3, p0: re.as_ptr());
+    };
     let (raw_re, backref) = compile_one_regex(slice, loc)?;
-    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: raw_re.as_ptr()).try_run()) };
+    free_re(raw_re);
     if backref {
         return Err(sift_host::SiftError::syntax(format!(
             "sift query: back-references are not supported in a regular expression at position {loc}"
@@ -303,22 +322,26 @@ pub(crate) fn compile_regex<'a>(slice: &[u8], loc: c_int) -> Result<Option<&'a H
     anchored.extend_from_slice(&slice[opt..]);
     anchored.extend_from_slice(b")$");
     let (re, _) = compile_one_regex(&anchored, loc)?;
-    let pc = match unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 1, p0: re.as_ptr()).try_run() } {
-        Ok(pc) => pc,
-        Err(e) => {
-            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re.as_ptr()).try_run()) };
-            return Err(e);
+    let (pc, check_res) = unsafe {
+        let pc = match pg_leaf!(crate::dispatch::Bm25Regex; i0: 1, p0: re.as_ptr()).try_run() {
+            Ok(pc) => pc,
+            Err(e) => {
+                free_re(re);
+                return Err(e);
+            }
+        };
+        if pc.b0 {
+            pg_pfree(pc.p1);
+            if (pc.i2 as usize) > SIFT_MAX_TERM_BYTES {
+                free_re(re);
+                return Ok(None);
+            }
         }
+        (pc, pg_leaf!(crate::dispatch::Bm25Regex; i0: 4, p0: re.as_ptr()).try_run())
     };
-    if pc.b0 {
-        unsafe { pg_pfree(pc.p1) };
-        if (pc.i2 as usize) > SIFT_MAX_TERM_BYTES {
-            unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re.as_ptr()).try_run()) };
-            return Ok(None);
-        }
-    }
-    if let Err(e) = unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 4, p0: re.as_ptr()).try_run() } {
-        unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: re.as_ptr()).try_run()) };
+    let _ = pc;
+    if let Err(e) = check_res {
+        free_re(re);
         return Err(e);
     }
     Ok(Some(re))
@@ -326,17 +349,17 @@ pub(crate) fn compile_regex<'a>(slice: &[u8], loc: c_int) -> Result<Option<&'a H
 pub(crate) fn regex_matches(re: Option<&HostRegex>, text: &[u8]) -> Result<bool, sift_host::SiftError> {
     let Some(re) = re else { return Ok(false) };
     let mut rmsg = [0u8; 128];
-    let c = unsafe {
-        pg_leaf!(crate::dispatch::Bm25Regex; i0: 2, p0: re.as_ptr(), p1: text.as_ptr().cast_mut(), i1: text.len() as i64, p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
-        .try_run()?
-    };
-    if c.i2 == 2 {
-        let rstr = unsafe { CStr::from_ptr(rmsg.as_ptr().cast()) }.to_str().unwrap_or("regex error");
-        return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Regex {
-            msg: format!("regular expression failed: {rstr}"),
-        }));
+    unsafe {
+        let c = pg_leaf!(crate::dispatch::Bm25Regex; i0: 2, p0: re.as_ptr(), p1: text.as_ptr().cast_mut(), i1: text.len() as i64, p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
+            .try_run()?;
+        if c.i2 == 2 {
+            let rstr = CStr::from_ptr(rmsg.as_ptr().cast()).to_str().unwrap_or("regex error");
+            return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Regex {
+                msg: format!("regular expression failed: {rstr}"),
+            }));
+        }
+        Ok(c.i2 == 0)
     }
-    Ok(c.i2 == 0)
 }
 pub(crate) fn with_regex_prefix<T>(
     re: &HostRegex,
@@ -354,16 +377,14 @@ pub(crate) fn with_regex_prefix<T>(
 }
 #[inline]
 pub(crate) fn sift_bm25_host_is_utf8() -> bool {
-    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Encoding; i0: 0).try_run()) }.b0
+    bm25_leaf_run!(crate::dispatch::Bm25Encoding; i0: 0).b0
 }
 #[inline]
 pub(crate) fn sift_bm25_host_check_encoding() -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 4).try_run()? };
-    Ok(c.b0)
+    Ok(bm25_leaf_try_run!(crate::dispatch::Bm25Encoding; i0: 4)?.b0)
 }
 #[inline]
 pub(crate) fn sift_bm25_host_verify_mbstr_try(src: &[u8]) -> Result<(), sift_host::SiftError> {
     let (text, len) = (src.as_ptr().cast::<c_char>().cast_mut(), src.len() as i64);
-    // SAFETY: the host reads `len` bytes.
-    unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 6, p0: text.cast::<c_void>(), i1: len).try_call() }
+    bm25_leaf_try!(crate::dispatch::Bm25Encoding; i0: 6, p0: text.cast::<c_void>(), i1: len)
 }

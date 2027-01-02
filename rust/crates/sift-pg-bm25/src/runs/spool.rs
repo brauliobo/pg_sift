@@ -33,6 +33,12 @@ use sift_pg_core::sys::runtime::spool::{
     sift_spool_shared, sift_spool_spilled, sift_spool_write,
 };
 
+macro_rules! spool_try {
+    ($body:expr) => {
+        unsafe { host_try(|| $body) }
+    };
+}
+
 /// A run owns its spool until export or close. Readers can share a spool of sample windows.
 #[derive(Debug)]
 #[repr(transparent)]
@@ -44,19 +50,19 @@ impl RunSpool {
     }
 
     pub(crate) fn local(bytes: usize) -> Result<Self, SiftError> {
-        Self::new(NonNull::new(unsafe { host_try(|| sift_spool_budget(bytes)) }?))
+        Self::new(NonNull::new(spool_try!(sift_spool_budget(bytes))?))
     }
 
     /// # Safety
     /// `pool` stays where it is until the spool closes.
     pub(crate) fn pooled(pool: &mut CSiftSpoolPool) -> Result<Self, SiftError> {
-        Self::new(NonNull::new(unsafe { host_try(|| sift_spool_pool(pool)) }?))
+        Self::new(NonNull::new(spool_try!(sift_spool_pool(pool))?))
     }
 
     /// An unnamed spool in the shared memory of `arena`.
     pub(crate) fn in_arena(arena: NonNull<SiftSpoolArena>) -> Result<Self, SiftError> {
         let (none, unnamed) = (core::ptr::null_mut(), core::ptr::null());
-        Self::new(NonNull::new(unsafe { host_try(|| sift_spool_shared(arena.as_ptr(), none, unnamed)) }?))
+        Self::new(NonNull::new(spool_try!(sift_spool_shared(arena.as_ptr(), none, unnamed))?))
     }
 
     /// Gives the spool to a consumer that closes it.
@@ -69,65 +75,56 @@ impl RunSpool {
     }
 
     pub(crate) fn shared(files: RunFiles, name: &CStr) -> Result<Self, SiftError> {
-        Self::new(NonNull::new(unsafe {
-            host_try(|| {
-                sift_spool_shared(
-                    files.arena.map_or(core::ptr::null_mut(), NonNull::as_ptr),
-                    files.fileset.map_or(core::ptr::null_mut(), NonNull::as_ptr),
-                    name.as_ptr(),
-                )
-            })
-        }?))
+        Self::new(NonNull::new(spool_try!(sift_spool_shared(
+            files.arena.map_or(core::ptr::null_mut(), NonNull::as_ptr),
+            files.fileset.map_or(core::ptr::null_mut(), NonNull::as_ptr),
+            name.as_ptr(),
+        ))?))
     }
 
     pub(crate) fn open(files: RunFiles, name: &CStr, storage: CSiftSpoolRef) -> Result<Self, SiftError> {
-        Self::new(NonNull::new(unsafe {
-            host_try(|| {
-                sift_spool_open(
-                    files.arena.map_or(core::ptr::null_mut(), NonNull::as_ptr),
-                    files.fileset.map_or(core::ptr::null_mut(), NonNull::as_ptr),
-                    name.as_ptr(),
-                    storage,
-                )
-            })
-        }?))
+        Self::new(NonNull::new(spool_try!(sift_spool_open(
+            files.arena.map_or(core::ptr::null_mut(), NonNull::as_ptr),
+            files.fileset.map_or(core::ptr::null_mut(), NonNull::as_ptr),
+            name.as_ptr(),
+            storage,
+        ))?))
     }
 
     pub(crate) fn limit(&mut self, bytes: usize) -> Result<(), SiftError> {
-        unsafe { host_try(|| sift_spool_limit_resident(&mut *self.0.as_ptr().cast(), bytes)) }
+        spool_try!(sift_spool_limit_resident(&mut *self.0.as_ptr().cast(), bytes))
     }
 
     pub(crate) fn write(&self, data: &[u8]) -> Result<(), SiftError> {
-        unsafe { host_try(|| sift_spool_write(self.0.as_ptr(), data.as_ptr(), data.len())) }
+        spool_try!(sift_spool_write(self.0.as_ptr(), data.as_ptr(), data.len()))
     }
 
     pub(crate) fn read(&self, out: &mut [u8]) -> Result<(), SiftError> {
-        unsafe { host_try(|| sift_spool_read(self.0.as_ptr(), out.as_mut_ptr(), out.len())) }
+        spool_try!(sift_spool_read(self.0.as_ptr(), out.as_mut_ptr(), out.len()))
     }
 
     #[cfg(feature = "host-pg")]
     pub(crate) fn skip(&self, bytes: usize) -> Result<(), SiftError> {
-        unsafe { host_try(|| sift_spool_read(self.0.as_ptr(), core::ptr::null_mut(), bytes)) }
+        spool_try!(sift_spool_read(self.0.as_ptr(), core::ptr::null_mut(), bytes))
     }
 
     #[cfg(feature = "host-pg")]
     pub(crate) fn begin_stream(&mut self) -> Result<&mut sift_pg_base::abi::engine::CStreamWriter, SiftError> {
-        let stream = unsafe { host_try(|| crate::bm25::sift_sw_begin_spool(self.0.as_ptr().cast()))? };
-        Ok(unsafe { &mut *stream })
+        spool_try!(&mut *crate::bm25::sift_sw_begin_spool(self.0.as_ptr().cast()))
     }
 
     pub(crate) fn drain_into(self, stream: &mut sift_pg_base::abi::engine::CStreamWriter) -> Result<(), SiftError> {
         // The write closes the spool; after an error its context reclaims it.
         let spool = core::mem::ManuallyDrop::new(self);
-        unsafe { host_try(|| crate::bm25::sift_sw_write_spool(stream, spool.0.as_ptr())) }
+        spool_try!(crate::bm25::sift_sw_write_spool(stream, spool.0.as_ptr()))
     }
 
     pub(crate) fn seek(&self, offset: u64) -> Result<(), SiftError> {
-        unsafe { host_try(|| sift_spool_seek(&mut *self.0.as_ptr().cast(), offset)) }
+        spool_try!(sift_spool_seek(&mut *self.0.as_ptr().cast(), offset))
     }
 
     pub(crate) fn rewind(&self) -> Result<(), SiftError> {
-        unsafe { host_try(|| sift_spool_rewind(self.0.as_ptr())) }
+        spool_try!(sift_spool_rewind(self.0.as_ptr()))
     }
 
     pub(crate) fn len(&self) -> u64 {
@@ -140,13 +137,13 @@ impl RunSpool {
 
     pub(crate) fn export(self) -> Result<CSiftSpoolRef, SiftError> {
         let spool = self.into_spool();
-        unsafe { host_try(|| SpoolOwner::from_raw(spool).export()) }
+        spool_try!(SpoolOwner::from_raw(spool).export())
     }
 }
 
 impl Drop for RunSpool {
     fn drop(&mut self) {
         // SAFETY: this is the last owner, and exported spools never reach Drop.
-        let _ = unsafe { host_try(|| sift_spool_close(self.0.as_ptr())) };
+        let _ = spool_try!(sift_spool_close(self.0.as_ptr()));
     }
 }

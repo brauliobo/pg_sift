@@ -291,7 +291,7 @@ pub(crate) fn cscan_dsm_op_rs(
     mode: c_int,
     size_out: &mut usize,
 ) -> Result<(), SiftError> {
-    guarded_call(|| {
+    guarded_call(|| unsafe {
         let h = pg_handles.get();
         if op == 0 {
             let nw = csc_op20(4, |a| {
@@ -317,7 +317,7 @@ pub(crate) fn cscan_dsm_op_rs(
         let nw = res.count as c_int;
         let nb = res.value as u32;
         let hsbs = if nb > 0 { (nb - 1) / (SIFT_SB_PAGES as u32) + 1 } else { 0 };
-        let par = unsafe { &*h.par_ptr };
+        let par = &*h.par_ptr;
         if op == 2 {
             sift_par_reinit(par.sh.cast(), par.area.cast(), nw, hsbs);
         } else {
@@ -325,25 +325,21 @@ pub(crate) fn cscan_dsm_op_rs(
         }
         if mode == SIFT_MODE_RANKED {
             crate::host::unwrap_or_raise(in_context(c"sift parallel bind", false, |tmp| {
-                let ist = unsafe { sift_state_open(h.index, tmp.as_ptr()) };
+                let ist = sift_state_open(h.index, tmp.as_ptr());
                 if let Some(pl) =
-                    crate::index_access::scan_init::csc_bind_queries_inner(pg_handles, unsafe { &mut *ist }, mode, None)
+                    crate::index_access::scan_init::csc_bind_queries_inner(pg_handles, &mut *ist, mode, None)
                 {
                     let mut len = 0usize;
-                    let d = unsafe { sift_plan_export(pl, &mut len) };
-                    unsafe { sift_par_set_bind(par.sh.cast(), par.area.cast(), d.cast(), len) };
+                    let d = sift_plan_export(pl, &mut len);
+                    sift_par_set_bind(par.sh.cast(), par.area.cast(), d.cast(), len);
                 }
-                unsafe { sift_state_close(ist) };
+                sift_state_close(ist);
                 Ok(())
             }));
         } else {
-            let data = unwrap_or_raise(sift_index_dir_export(unsafe { &*h.index }, unsafe {
-                &*crate::host::pg_mcxt_current()
-            }));
-            unsafe {
-                sift_par_set_bind(par.sh.cast(), par.area.cast(), data.as_ptr().cast(), data.len());
-                pg_pfree(data.as_mut_ptr());
-            }
+            let data = unwrap_or_raise(sift_index_dir_export(&*h.index, &*crate::host::pg_mcxt_current()));
+            sift_par_set_bind(par.sh.cast(), par.area.cast(), data.as_ptr().cast(), data.len());
+            pg_pfree(data.as_mut_ptr());
             let _ = csc_op20(4, |a| a.index = 9);
         }
     })
@@ -354,21 +350,21 @@ pub(crate) fn cscan_iter_next_rs(
     pm_out: &mut CSiftPageMatch,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    guarded_call(|| {
+    guarded_call(|| unsafe {
         let h = pg_handles.get_mut();
         if !need_heap || !h.heap_is_pg_heap {
-            *ok_out = unsafe { sift_iter_next(h.it, pm_out) };
+            *ok_out = sift_iter_next(h.it, pm_out);
             return;
         }
         let pref = csc_op20(5, |a| a.index = 0).is_null;
         if !pref {
-            *ok_out = unsafe { sift_iter_next(h.it, pm_out) };
+            *ok_out = sift_iter_next(h.it, pm_out);
             return;
         }
         while (h.ahead_n as usize) < PREFETCH_PAGES && !h.ahead_done {
             let idx = ((h.ahead_pos + h.ahead_n) as usize) % PREFETCH_PAGES;
             let pm = &mut h.ahead[idx];
-            if !unsafe { sift_iter_next(h.it, pm) } {
+            if !sift_iter_next(h.it, pm) {
                 h.ahead_done = true;
             } else {
                 if pm.blk.wrapping_sub(h.ahead_blk) > PREFETCH_GAP {
@@ -421,14 +417,14 @@ pub(crate) fn cscan_rank_next_rs(
     score_out: &mut f32,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    guarded_call(|| {
-        let rank = unsafe { (*pg_handles.0.as_ptr()).rank };
+    guarded_call(|| unsafe {
+        let rank = (*pg_handles.0.as_ptr()).rank;
         if late {
-            sift_rank_feedback(unsafe { &mut *rank }, nread, nkept, want);
+            sift_rank_feedback(&mut *rank, nread, nkept, want);
         }
         let mut tid = CItemPointerData::new(0, 0);
         let mut sc = 0.0f32;
-        let ok = unsafe { sift_rank_next(rank, &mut tid, &mut sc) };
+        let ok = sift_rank_next(rank, &mut tid, &mut sc);
         *ok_out = ok;
         if ok {
             *blk_out = tid.block();
@@ -450,39 +446,38 @@ pub(crate) fn cscan_count_rs(
     gcounts_out: &mut CSiftGroupCounts,
     scalar_out: &mut i64,
 ) -> Result<(), SiftError> {
-    *scalar_out = guarded_call(|| {
+    *scalar_out = guarded_call(|| unsafe {
         let h_ptr = pg_handles.0.as_ptr();
-        let h = unsafe { &*h_ptr };
+        let h = &*h_ptr;
         if empty {
             return Ok(0);
         }
         if grouped {
-            return unsafe { McxtRef::from_raw(h.cxt) }.switch(|| {
+            return McxtRef::from_raw(h.cxt).switch(|| {
                 crate::count::count_grouped(
-                    unsafe { &mut *h.plan },
-                    unsafe { &mut *h.vis_ptr.cast() },
+                    &mut *h.plan,
+                    &mut *h.vis_ptr.cast(),
                     &h.gcol[..h.ngcols as usize],
                     &mut |tid, needs_doc, keys, nulls| {
                         let mut doc = ptr::null_mut();
-                        let found = crate::dispatch::host_try(|| unsafe {
+                        let found = crate::dispatch::host_try(|| {
                             bm25a_csc_group_verify(h_ptr.cast(), tid, needs_doc, &mut doc, keys.as_mut_ptr(), nulls)
                         })?;
-                        Ok(found
-                            && (!needs_doc || crate::phrase_api::doc_pass(unsafe { &*h.plan }, unsafe { &*doc }, None)))
+                        Ok(found && (!needs_doc || crate::phrase_api::doc_pass(&*h.plan, &*doc, None)))
                     },
                     gcounts_out,
                 )
             });
         }
-        let par = unsafe { &*h.par_ptr };
+        let par = &*h.par_ptr;
         let next = if par.sh.is_null() {
             None
         } else {
             Some(sift_par_next_range as unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool)
         };
         crate::count::count_ranges(
-            unsafe { &mut *h.plan },
-            unsafe { &mut *h.vis_ptr.cast() },
+            &mut *h.plan,
+            &mut *h.vis_ptr.cast(),
             crate::count::Verifier { callback: h.vcb, arg: h.varg },
             next,
             par,

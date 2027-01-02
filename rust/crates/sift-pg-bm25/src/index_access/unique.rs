@@ -38,52 +38,50 @@ fn scan_seg_candidates(
     let Some(info) = (crate::liveness::seg_lookup_rs(seg, term))? else {
         return Ok(());
     };
-    // SAFETY: `seg` is open and `cx` outlives the posting cursor.
-    let (cur, mut sb) = guarded_call(|| {
-        let sr = &raw mut seg.sr;
-        let pc = unsafe { crate::posting_api::sift_post_open(sr, &info, cx.as_ptr()) };
-        (unsafe { crate::posting_api::sift_post_cursor(pc) }, seg.header().sb_lo)
-    })?;
-    loop {
-        // SAFETY: `cur` is a live posting cursor in `cx`.
-        let Some(gr) = guarded_call(|| unsafe { crate::bitmap_api::cur_seek(&mut *cur, sb) })? else {
-            break;
-        };
-        let gid = gr.gid;
-        let gw = gr.w as usize;
-        let total_pages: usize = gr.pages.iter().map(|w| w.count_ones() as usize).sum();
-        // SAFETY: `gr.off` holds `total_pages` packed rows of `gw` bytes each while the page is pinned.
-        let off_bytes = unsafe { opt_slice(gr.off, total_pages.saturating_mul(gw)) };
-        let mut row_off = 0usize;
-        for (w, &word) in gr.pages.iter().enumerate() {
-            let mut pages = word;
-            while pages != 0 {
-                let page = w * 64 + (pages.trailing_zeros() as usize);
-                pages &= pages - 1;
-                let mut mask = OffsetMask::default();
-                let row = off_bytes.get(row_off..row_off + gw).unwrap_or_default();
-                row_off += gw;
-                for (j, word_out) in mask.iter_mut().enumerate() {
-                    if let Some(chunk) = row.get(j * 8..) {
-                        *word_out = sift_abi::bytes::word_at_le(chunk);
+    unsafe {
+        let (cur, mut sb) = guarded_call(|| {
+            let sr = &raw mut seg.sr;
+            let pc = crate::posting_api::sift_post_open(sr, &info, cx.as_ptr());
+            (crate::posting_api::sift_post_cursor(pc), seg.header().sb_lo)
+        })?;
+        loop {
+            let Some(gr) = guarded_call(|| crate::bitmap_api::cur_seek(&mut *cur, sb))? else {
+                break;
+            };
+            let gid = gr.gid;
+            let gw = gr.w as usize;
+            let total_pages: usize = gr.pages.iter().map(|w| w.count_ones() as usize).sum();
+            let off_bytes = opt_slice(gr.off, total_pages.saturating_mul(gw));
+            let mut row_off = 0usize;
+            for (w, &word) in gr.pages.iter().enumerate() {
+                let mut pages = word;
+                while pages != 0 {
+                    let page = w * 64 + (pages.trailing_zeros() as usize);
+                    pages &= pages - 1;
+                    let mut mask = OffsetMask::default();
+                    let row = off_bytes.get(row_off..row_off + gw).unwrap_or_default();
+                    row_off += gw;
+                    for (j, word_out) in mask.iter_mut().enumerate() {
+                        if let Some(chunk) = row.get(j * 8..) {
+                            *word_out = sift_abi::bytes::word_at_le(chunk);
+                        }
                     }
-                }
-                crate::liveness::seg_live_mask_rs(seg, gid, page as c_int, &mut mask)?;
-                let base = (u64::from(gid) * (1u64 << sift_bm25::SIFT_SB_SHIFT) + page as u64) << 16;
-                for (j, &mw) in mask.iter().enumerate() {
-                    let mut m = mw;
-                    while m != 0 {
-                        let off = (j * 64 + (m.trailing_zeros() as usize) + 1) as u64;
-                        found.push(base | off);
-                        m &= m - 1;
+                    crate::liveness::seg_live_mask_rs(seg, gid, page as c_int, &mut mask)?;
+                    let base = (u64::from(gid) * (1u64 << sift_bm25::SIFT_SB_SHIFT) + page as u64) << 16;
+                    for (j, &mw) in mask.iter().enumerate() {
+                        let mut m = mw;
+                        while m != 0 {
+                            let off = (j * 64 + (m.trailing_zeros() as usize) + 1) as u64;
+                            found.push(base | off);
+                            m &= m - 1;
+                        }
                     }
                 }
             }
+            crate::bm25::sift_sr_unlock((&raw mut seg.sr).cast());
+            check_interrupts()?;
+            sb = gid + 1;
         }
-        // SAFETY: `seg` is open; release its pinned buffer before checking interrupts.
-        unsafe { crate::bm25::sift_sr_unlock((&raw mut seg.sr).cast()) };
-        check_interrupts()?;
-        sb = gid + 1;
     }
     Ok(())
 }
@@ -223,53 +221,49 @@ fn scan_candidates(
     if seen.is_some_and(|s| s.version != meta.version) {
         count_visit(VISIT_UNIQUE_SEEN_GENS);
     }
-    if let Some(scx) = p.segcx
-        && (!p.segs_valid || p.dir_version != meta.version)
-    {
-        // SAFETY: `p.segcx` is a live dedicated child context owned by the prober's statement context.
-        unsafe {
+    unsafe {
+        if let Some(scx) = p.segcx
+            && (!p.segs_valid || p.dir_version != meta.version)
+        {
             bm25a_mcxt_reset(Some(scx.as_ref()));
             p.held = bm25a_mcxt_mem_allocated(scx.as_ptr(), false);
-        }
-        p.segs.clear();
-        p.segs_valid = nsegs.max(1) * core::mem::size_of::<*mut c_void>() <= budget;
-        if p.segs_valid {
-            p.segs.resize_with(nsegs, || None);
-        }
-        p.dir_version = meta.version;
-    }
-    let (mut found, mut cur_gens) = (Vec::new(), HashSet::new());
-    // SAFETY: `p.index` is an open text index for the lifetime of `p`.
-    let text_index = unsafe { TextIndex::from_rel(&*p.index().as_ptr()) };
-    for (i, e) in entries[..nsegs].iter().enumerate() {
-        if e.kind == SIFT_SEG_IMMUTABLE {
-            cur_gens.insert(e.seg_gen);
-            if seen.is_some_and(|s| s.version == meta.version || s.imm_gens.contains(&e.seg_gen)) {
-                continue;
+            p.segs.clear();
+            p.segs_valid = nsegs.max(1) * core::mem::size_of::<*mut c_void>() <= budget;
+            if p.segs_valid {
+                p.segs.resize_with(nsegs, || None);
             }
-            let (seg, dedicated) = if p.segs_valid
-                && let Some(mut cs) = p.segs.get_mut(i).and_then(Option::take)
-            {
-                // SAFETY: cached segment's context stays live under `p.segcx`.
-                p.held = p.held.saturating_sub(unsafe { bm25a_mcxt_mem_allocated(cs.mcxt.as_ptr(), false) });
-                (unsafe { cs.seg.as_mut() }, Some(cs.mcxt))
-            } else {
-                let once = !(p.segs_valid && p.held < budget);
-                let parent = segcx.mcxt();
-                let cx =
-                    if once { parent } else { &*crate::host::mcxt_create(Some(parent), c"sift unique reader", false)? };
-                let seg = open_segment(p.index(), e, cx, once)?;
-                (seg, (!once).then(|| NonNull::from(cx)))
-            };
-            // SAFETY: `seg` is a live open segment and `segcx` stays alive for the scan.
-            let scan_res = {
-                let res = scan_seg_candidates(seg, &term, segcx.mcxt(), &mut found);
-                sift_seg_close(seg);
-                res
-            };
-            if let Some(mc) = dedicated {
-                // SAFETY: `mc` is a dedicated segment reader context opened above.
-                unsafe {
+            p.dir_version = meta.version;
+        }
+        let (mut found, mut cur_gens) = (Vec::new(), HashSet::new());
+        let text_index = TextIndex::from_rel(&*p.index().as_ptr());
+        for (i, e) in entries[..nsegs].iter().enumerate() {
+            if e.kind == SIFT_SEG_IMMUTABLE {
+                cur_gens.insert(e.seg_gen);
+                if seen.is_some_and(|s| s.version == meta.version || s.imm_gens.contains(&e.seg_gen)) {
+                    continue;
+                }
+                let (seg, dedicated) = if p.segs_valid
+                    && let Some(mut cs) = p.segs.get_mut(i).and_then(Option::take)
+                {
+                    p.held = p.held.saturating_sub(bm25a_mcxt_mem_allocated(cs.mcxt.as_ptr(), false));
+                    (cs.seg.as_mut(), Some(cs.mcxt))
+                } else {
+                    let once = !(p.segs_valid && p.held < budget);
+                    let parent = segcx.mcxt();
+                    let cx = if once {
+                        parent
+                    } else {
+                        &*crate::host::mcxt_create(Some(parent), c"sift unique reader", false)?
+                    };
+                    let seg = open_segment(p.index(), e, cx, once)?;
+                    (seg, (!once).then(|| NonNull::from(cx)))
+                };
+                let scan_res = {
+                    let res = scan_seg_candidates(seg, &term, segcx.mcxt(), &mut found);
+                    sift_seg_close(seg);
+                    res
+                };
+                if let Some(mc) = dedicated {
                     let bytes = bm25a_mcxt_mem_allocated(mc.as_ptr(), false);
                     if scan_res.is_ok()
                         && p.held + bytes <= budget
@@ -283,14 +277,14 @@ fn scan_candidates(
                         bm25a_mcxt_delete(Some(mc.as_ref()));
                     }
                 }
+                scan_res?;
+            } else if all || seen.is_some() {
+                scan_wbuf_candidates(text_index, e, &term, hash, &mut found)?;
             }
-            scan_res?;
-        } else if all || seen.is_some() {
-            scan_wbuf_candidates(text_index, e, &term, hash, &mut found)?;
+            segcx.reset()?;
         }
-        segcx.reset()?;
+        Ok((found, DirSnapshotInfo { version: meta.version, imm_gens: cur_gens }))
     }
-    Ok((found, DirSnapshotInfo { version: meta.version, imm_gens: cur_gens }))
 }
 struct LockedProbeHost<'a, 'cx> {
     p: &'a mut Prober,
@@ -507,13 +501,12 @@ impl Prober {
         index: &sift_abi::HostRel,
         cx: McxtRef<'p>,
     ) -> Result<&'p mut Self, SiftError> {
-        cx.switch(|| {
-            let parent = unsafe { sift_pg_base::pg::context(cx.as_ptr()) };
+        cx.switch(|| unsafe {
+            let parent = sift_pg_base::pg::context(cx.as_ptr());
             let segcx = super::create_child_mcxt(parent, c"sift unique segments", true)?;
             let prober = Self::open(heap, index, Some(segcx))?;
             let cleanup = super::create_child_mcxt(parent, c"sift unique probe cleanup", false)?;
-            // SAFETY: the context is new, and goes before the ones that the prober uses.
-            Ok(unsafe { &mut *sift_pg_base::pg::mcxt::pg_own_box(cleanup.as_ptr(), prober)?.0 })
+            Ok(&mut *sift_pg_base::pg::mcxt::pg_own_box(cleanup.as_ptr(), prober)?.0)
         })
     }
 
