@@ -425,7 +425,7 @@ pub fn exists_inits_cost_inner(root: PgRef<'_, pg::PlannerInfo>, inits: PgListRe
     }
     Ok(cost)
 }
-pub(crate) unsafe fn exists_adopt_inits_impl(root: PlanRootOpt<'_>, ext: Option<&mut CSiftAggExt>) -> PlanResult<()> {
+pub(crate) fn exists_adopt_inits_impl(root: PlanRootOpt<'_>, ext: Option<&mut CSiftAggExt>) -> PlanResult<()> {
     let Some(ext) = ext else { return Ok(()) };
     // SAFETY: caller provides live `root` and `ext`.
     unsafe {

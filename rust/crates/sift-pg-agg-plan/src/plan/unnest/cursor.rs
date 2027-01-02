@@ -16,7 +16,7 @@ struct UnnestSlices<'a> {
     poison: Option<&'a [u64]>,
     dvalid: Option<&'a [u64]>,
 }
-unsafe fn borrow_unnest_in(inp: &CSiftUnnestIn) -> UnnestSlices<'_> {
+fn borrow_unnest_in(inp: &CSiftUnnestIn) -> UnnestSlices<'_> {
     unsafe {
         let lay = &*inp.lay;
         let np = lay.n_parents as usize;
@@ -44,7 +44,7 @@ pub unsafe fn sift_unnest_expand(
     elems: &mut [u32],
     fallback: Option<&mut [u64]>,
 ) -> u32 {
-    let u = unsafe { borrow_unnest_in(input) };
+    let u = borrow_unnest_in(input);
     unnest_expand(u.n_parents, u.offsets, u.pmask, u.emask, u.poison, u.dvalid, u.left, cur, parents, elems, fallback)
 }
 pub unsafe fn sift_unnest_any(
@@ -59,16 +59,16 @@ pub unsafe fn sift_unnest_any(
     unnest_any(lay.n_parents, offsets, hits, parents, valid, truth, known);
 }
 pub unsafe fn sift_unnest_weights(input: &CSiftUnnestIn, weight: &mut [u32], fallback: Option<&mut [u64]>) -> u64 {
-    let u = unsafe { borrow_unnest_in(input) };
+    let u = borrow_unnest_in(input);
     unnest_weights(u.n_parents, u.offsets, u.pmask, u.emask, u.poison, u.dvalid, u.left, weight, fallback)
 }
 pub unsafe fn sift_unnest_elem_mask(input: &CSiftUnnestIn, out: &mut [u64]) -> (u32, u32, u32) {
-    let u = unsafe { borrow_unnest_in(input) };
+    let u = borrow_unnest_in(input);
     let elems = unsafe { (!input.elem_mask.is_null()).then(|| crate::guard::opt_slice(input.elem_mask, out.len())) };
     unnest_elem_mask(u.n_parents, u.offsets, u.pmask, elems, u.poison, u.dvalid, out)
 }
 pub unsafe fn sift_unnest_semi(input: &CSiftUnnestIn, hits: &mut [u64], fallback: Option<&mut [u64]>) -> u32 {
-    let u = unsafe { borrow_unnest_in(input) };
+    let u = borrow_unnest_in(input);
     unnest_semi(u.n_parents, u.offsets, u.pmask, u.emask, u.poison, u.dvalid, hits, fallback)
 }
 pub use sift_planner::agg2::unnest_float_to_int;

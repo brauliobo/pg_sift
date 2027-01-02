@@ -15,7 +15,7 @@ pub fn sift_rs_un_bs_set_all(b: &mut CSiftBatchSel, m: u32) {
     b.all_active = true;
     b.has_sel = false;
 }
-pub unsafe fn sift_rs_un_gather_dict_strview(
+pub fn sift_rs_un_gather_dict_strview(
     out: &mut CSiftVec,
     out_valid: &mut [u64],
     out_data: NodeOpt<'_>,
@@ -50,7 +50,7 @@ pub unsafe fn sift_rs_un_gather_dict_strview(
         .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_STRVIEW));
     }
 }
-pub unsafe fn sift_rs_un_emit_row_numbers(
+pub fn sift_rs_un_emit_row_numbers(
     pidx: &[u32],
     out_data: NodeOpt<'_>,
     out_valid: &mut [u64],
