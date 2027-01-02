@@ -144,7 +144,6 @@
 11	fn	two
 7	fn	two_bt_eq
 13	fn	two_preagg_bind_jexpr_part
-38	fn	two_preagg_cell_accs_with_descs
 16	fn	two_preagg_lookup_init_mult
 5	fn	two_slot_set_datum
 9	fn	win_before

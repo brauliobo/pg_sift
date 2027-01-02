@@ -42,16 +42,7 @@ pub(super) fn del_bulk_locked<'a>(
         };
         (&raw mut entry).cast::<sift_f2_manifest::SiftPartitionEntry>().write(now);
         let key_lo = &now.key_lo;
-        let mut pend_rb = PendRollbackGuard {
-            rel,
-            part_id,
-            key_lo: Some(key_lo),
-            pend_head: INVALID_BLOCK_NUMBER,
-            pend_base: INVALID_BLOCK_NUMBER,
-            settled: INVALID_BLOCK_NUMBER,
-            settled_pages: Vec::new(),
-            active: true,
-        };
+        let mut pend_rb = PendRollbackGuard::new(rel, part_id, key_lo);
         let mut tv = CPartTailViewBuf([0; 264]);
         sift_r3_del_part_tail_read_try(rel, &*(&raw const entry).cast::<CPartitionEntryBuf>(), &mut tv)?;
         if fold && tv.pd_head() != INVALID_BLOCK_NUMBER {
@@ -67,12 +58,9 @@ pub(super) fn del_bulk_locked<'a>(
         } else {
             PendingChain::empty(tv.pd_head())
         };
-        (pend_rb.settled, pend_rb.settled_pages) = trim_settled_impl(rel, part_id as u32, chain.settled)?;
         let comb = combine_recs(&chain.records, recs_in)?;
         let nsettle = if fold { comb.keep.len() as c_int } else { 0 };
-        let pages = if pend_rb.settled_pages.is_empty() { chain.pages.as_slice() } else { &[] };
-        let (nin_recs, npin, pend_base) = compute_pend_settleable(rel, part_id, pages, nsettle, pend_rb.settled)?;
-        pend_rb.pend_base = pend_base;
+        let (nin_recs, npin) = prepare_pending_settle(rel, part_id, &chain, nsettle, true, &mut pend_rb)?;
         let mut done = vec![false; comb.recs.len().max(1)];
         let (mut resolved, mut slab_busy) = (0, false);
         if tv.l0_head() != INVALID_BLOCK_NUMBER && !comb.recs.is_empty() {
@@ -156,17 +144,13 @@ pub(super) fn del_bulk_locked<'a>(
             &updated,
             &release,
             fold,
-            &comb.keep[nin_recs as usize..nsettle as usize],
+            (&comb.keep, nin_recs, nsettle),
             waiting,
             wait,
             (&[], 0),
             &mut guard,
             &mut pend_rb,
         )?;
-        append_pd_recs(rel, part_id, key_lo, &comb.keep[nsettle as usize..], 0)?;
-        if !fold {
-            append_pd_recs(rel, part_id, key_lo, waiting, wait)?;
-        }
         mem.note_usage();
         Ok(LockedDelete::Done(resolved))
     }

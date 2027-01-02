@@ -24,7 +24,6 @@ use sift_pg_base::c::sift_host_alloc;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::guard::err_from_buf;
 #[cfg(feature = "host-pg")]
-use sift_pg_base::guard::opt_slice;
 #[cfg(feature = "host-pg")]
 use sift_table_f2::lock::RowLockKey;
 #[cfg(feature = "host-pg")]

@@ -133,61 +133,14 @@ fn read_unaligned_at<T: Copy>(bytes: &[u8], off: usize) -> Option<T> {
     Some(unsafe { ptr::read_unaligned(slice.as_ptr().cast()) })
 }
 pub fn wire_layout_buf(sec: &[u8]) -> u32 {
-    let Some(hdr) = read_unaligned_at::<SiftPreaggSecHdr>(sec, 0) else {
-        return SIFT_PAG_WIRE_INVALID;
-    };
-    let slen = sec.len() as u64;
-    if hdr.magic != SIFT_PREAGG_MAGIC
-        || !version_ok(hdr.version)
-        || hdr.ncubes < 1
-        || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
-    {
-        return SIFT_PAG_WIRE_INVALID;
+    use sift_f2_preagg::wire::WireLayout;
+    match sift_f2_preagg::wire::cube::detect_wire_layout(sec) {
+        Ok(WireLayout::Soa) => SIFT_PAG_WIRE_SOA,
+        Ok(WireLayout::Compact) => SIFT_PAG_WIRE_COMPACT,
+        Ok(WireLayout::LegacyRc8) => SIFT_PAG_WIRE_LEGACY_RC8,
+        Ok(WireLayout::LegacyV2) => SIFT_PAG_WIRE_LEGACY_V2,
+        Err(_) => SIFT_PAG_WIRE_INVALID,
     }
-    if version_is_soa(hdr.version) {
-        return SIFT_PAG_WIRE_SOA;
-    }
-    if !version_is_legacy(hdr.version) {
-        if hdr.cubes_off <= slen && u64::from(hdr.ncubes) * 152 <= slen - hdr.cubes_off {
-            for k in 0..usize::from(hdr.ncubes) {
-                let Some(cd) = read_unaligned_at::<SiftPreaggCubeDesc>(sec, (hdr.cubes_off as usize) + k * 152) else {
-                    break;
-                };
-                let gdo = u64::from(cd.gran_dir_off);
-                if gdo > slen || (u64::from(hdr.ngranules) + 1) * 4 > slen - gdo {
-                    break;
-                }
-                let ld_off = (gdo + u64::from(hdr.ngranules) * 4) as usize;
-                let last_dir = u32::from_le_bytes([sec[ld_off], sec[ld_off + 1], sec[ld_off + 2], sec[ld_off + 3]]);
-                if last_dir == 0 {
-                    continue;
-                }
-                let next_off = if k + 1 < usize::from(hdr.ncubes) {
-                    let Some(ncd) =
-                        read_unaligned_at::<SiftPreaggCubeDesc>(sec, (hdr.cubes_off as usize) + (k + 1) * 152)
-                    else {
-                        break;
-                    };
-                    u64::from(ncd.gran_dir_off)
-                } else if hdr.dist_off != 0 {
-                    hdr.dist_off
-                } else {
-                    slen
-                };
-                if cd.cells_off <= next_off && next_off <= slen {
-                    return v5_layout_from_span(&cd, last_dir, next_off - cd.cells_off);
-                }
-                break;
-            }
-        }
-        return SIFT_PAG_WIRE_COMPACT;
-    }
-    if hdr.cubes_off > slen || slen - hdr.cubes_off < 8 {
-        return SIFT_PAG_WIRE_INVALID;
-    }
-    let foff = (hdr.cubes_off + 4) as usize;
-    let first_gdir = u32::from_le_bytes([sec[foff], sec[foff + 1], sec[foff + 2], sec[foff + 3]]);
-    wire_layout_from_hdr(&hdr, first_gdir)
 }
 pub(crate) fn unpack_cube_desc(layout: u32, raw: &[u8]) -> SiftPreaggCubeDesc {
     use sift_pg_base::zero::FromZeros;

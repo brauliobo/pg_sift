@@ -8,7 +8,7 @@ use crate::col_delta_abi::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
 use crate::common::{sift_col_delta_check_link, sift_col_delta_page_check};
 use crate::host_helpers::host_free;
 use crate::leaf::cd_fold::{PageVisit, ReverseVisitFn};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 
 use sift_abi::SIFT_RS_BLCKSZ;

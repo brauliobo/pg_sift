@@ -135,6 +135,20 @@ pub(super) struct PendRollbackGuard<'a> {
     pub settled_pages: Vec<u32>,
     pub active: bool,
 }
+impl<'a> PendRollbackGuard<'a> {
+    pub(super) fn new(rel: &'a HostRel, part_id: u64, key_lo: &'a BoundBytes) -> Self {
+        Self {
+            rel,
+            part_id,
+            key_lo: Some(key_lo),
+            pend_head: INVALID_BLOCK_NUMBER,
+            pend_base: INVALID_BLOCK_NUMBER,
+            settled: INVALID_BLOCK_NUMBER,
+            settled_pages: Vec::new(),
+            active: true,
+        }
+    }
+}
 impl Drop for PendRollbackGuard<'_> {
     fn drop(&mut self) {
         if self.active {

@@ -101,9 +101,9 @@ pub(super) fn accumulate_cell_direct(
     dst: &mut [Acc],
 ) -> Result<(), FoldErr> {
     unsafe {
-        let grpr = stored.header();
         let fcnt = two_preagg_cell_fcnt(pb, stored);
         let measure = |m: c_int| stored.aggregate_measure(m, pb.is_list);
+        let eval = super::par::CellEvalCtx { pb, comp, stored, cell, fcnt, null_sub_overrides };
         let mut bins_cached = None;
         for &aj in active_aggs {
             let j = aj as usize;
@@ -115,82 +115,46 @@ pub(super) fn accumulate_cell_direct(
                 continue;
             }
             let d = &mut dst[j];
-            match desc.src {
-                STWO_AGG_FACT_COUNT => {
-                    add_count_or_dist(d, fcnt, is_dist_id, op, nan, is_new)?;
-                }
-                STWO_AGG_DIM_COUNT => {
-                    let dim = pb.cdim.get(desc.ecol as usize).copied().unwrap_or(-1);
-                    if dim < 0 || ((grpr.dim_null_mask >> (dim as u32)) & 1) == 0 {
-                        add_count_or_dist(d, fcnt, is_dist_id, op, nan, is_new)?;
-                    }
-                }
-                STWO_AGG_FACT_NONNULL => {
-                    let nn = measure(desc.meas).count_nonnull;
-                    add_count_or_dist(d, nn, is_dist_id, op, nan, is_new)?;
-                }
-                STWO_AGG_ELEM_CNT_STAR => {
-                    let cnt = super::par::elem_cnt_star_val(pb, comp, stored, desc, j);
-                    add_sum_or_count(d, cnt, fcnt, true, is_dist_id, op, nan, is_new)?;
-                }
-                STWO_AGG_ELEM_CNT_COL => {
-                    let cnt = stored.measure(desc.meas).count_nonnull;
-                    add_sum_or_count(d, cnt, fcnt, true, is_dist_id, op, nan, is_new)?;
-                }
-                STWO_AGG_BIN_COUNT => {
-                    let sum = cell_bin_count_sum(
-                        stored,
-                        pb,
-                        cell,
-                        j as u8,
-                        desc.bin_mask,
-                        fcnt,
-                        null_sub_overrides,
-                        &mut bins_cached,
-                    );
-                    add_sum_or_count(d, sum, fcnt, desc.outer_kind == SAGG_SUM, is_dist_id, op, nan, is_new)?;
-                }
-                STWO_AGG_FACT_AVG | STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX | STWO_AGG_ELEM_SUM_AVG => {
-                    let pm = if desc.src == STWO_AGG_FACT_AVG { measure(desc.meas) } else { stored.measure(desc.meas) };
-                    let pmr = pm;
-                    if desc.arg_cls == SAGG_C_F64
-                        && !exact_float
-                        && op == 5
-                        && (pmr.flags & SIFT_PM_SPECIAL_MASK) == 0
-                        && (desc.outer_kind == SAGG_SUM || desc.outer_kind == SAGG_AVG)
-                    {
-                        if pmr.count_nonnull == 0 {
-                            if desc.src == STWO_AGG_ELEM_SUM_AVG {
-                                add_fsum_count(d, measure(desc.meas).count_nonnull);
-                            }
-                            continue;
+            if matches!(desc.src, STWO_AGG_FACT_AVG | STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX | STWO_AGG_ELEM_SUM_AVG)
+                && desc.arg_cls == SAGG_C_F64
+                && !exact_float
+                && op == 5
+                && (desc.outer_kind == SAGG_SUM || desc.outer_kind == SAGG_AVG)
+            {
+                let pm = if desc.src == STWO_AGG_FACT_AVG { measure(desc.meas) } else { stored.measure(desc.meas) };
+                if (pm.flags & SIFT_PM_SPECIAL_MASK) == 0 {
+                    if pm.count_nonnull == 0 {
+                        if desc.src == STWO_AGG_ELEM_SUM_AVG {
+                            add_fsum_count(d, measure(desc.meas).count_nonnull);
                         }
-                        let fv = pmr.u.f;
-                        if fv.sum_hi.is_finite() && fv.sum_lo.is_finite() && ((d.n as u64) & FSUM_NAN_BIT) == 0 {
-                            let cnt = if desc.src == STWO_AGG_ELEM_SUM_AVG {
-                                measure(desc.meas).count_nonnull
-                            } else {
-                                pmr.count_nonnull
-                            };
-                            if is_new || d.n == 0 {
-                                group_acc_of_f64_sum_finite(fv.sum_hi, fv.sum_lo, cnt as i64, false, d);
-                            } else {
-                                d.fsum_put(fv.sum_hi);
-                                if fv.sum_lo != 0.0 {
-                                    d.fsum_put(fv.sum_lo);
-                                }
-                                add_fsum_count(d, cnt);
+                        continue;
+                    }
+                    let fv = pm.u.f;
+                    if fv.sum_hi.is_finite() && fv.sum_lo.is_finite() && ((d.n as u64) & FSUM_NAN_BIT) == 0 {
+                        let cnt = if desc.src == STWO_AGG_ELEM_SUM_AVG {
+                            measure(desc.meas).count_nonnull
+                        } else {
+                            pm.count_nonnull
+                        };
+                        if is_new || d.n == 0 {
+                            group_acc_of_f64_sum_finite(fv.sum_hi, fv.sum_lo, cnt as i64, false, d);
+                        } else {
+                            d.fsum_put(fv.sum_hi);
+                            if fv.sum_lo != 0.0 {
+                                d.fsum_put(fv.sum_lo);
                             }
-                            continue;
+                            add_fsum_count(d, cnt);
                         }
+                        continue;
                     }
-                    let mut tmp = Acc::default();
-                    if !two_try_meas_acc(ctx, j, desc, pm, exact_float, &mut tmp) {
-                        return Err(FoldErr::FloatOverflow);
-                    }
-                    if desc.src == STWO_AGG_ELEM_SUM_AVG {
-                        super::par::apply_elem_sum_avg_n(&mut tmp, desc, exact_float, measure(desc.meas).count_nonnull);
-                    }
+                }
+            }
+            match eval.eval_step(ctx, j, desc, exact_float, &mut bins_cached).map_err(|()| FoldErr::FloatOverflow)? {
+                super::par::CellStep::Count(n) => add_count_or_dist(d, n, is_dist_id, op, nan, is_new)?,
+                super::par::CellStep::Sum(sum, is_sum) => {
+                    add_sum_or_count(d, sum, fcnt, is_sum, is_dist_id, op, nan, is_new)?
+                }
+                super::par::CellStep::Meas(mut tmp) => {
                     if is_dist_id {
                         tmp.v0 = tmp.n as u64;
                     }
@@ -200,7 +164,7 @@ pub(super) fn accumulate_cell_direct(
                         sift_agg_acc_combine(op.into(), nan.into(), d, &tmp)?;
                     }
                 }
-                _ => {}
+                super::par::CellStep::Skip => {}
             }
         }
         Ok(())

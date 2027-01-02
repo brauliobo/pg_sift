@@ -164,6 +164,21 @@ pub(super) fn append_pd_recs(
     sift_r3_del_pd_append_try(rel, part_id, key_lo, recs, waiting).map(|_| ())
 }
 
+fn prepare_pending_settle(
+    rel: &HostRel,
+    part_id: u64,
+    chain: &PendingChain,
+    nsettle: c_int,
+    suffix_empty: bool,
+    pend_rb: &mut PendRollbackGuard<'_>,
+) -> Result<(c_int, usize), SiftError> {
+    (pend_rb.settled, pend_rb.settled_pages) = trim_settled_impl(rel, part_id as u32, chain.settled)?;
+    let pages = if pend_rb.settled_pages.is_empty() && suffix_empty { chain.pages.as_slice() } else { &[] };
+    let (nin_recs, npin, pend_base) = compute_pend_settleable(rel, part_id, pages, nsettle, pend_rb.settled)?;
+    pend_rb.pend_base = pend_base;
+    Ok((nin_recs, npin))
+}
+
 fn build_stage_and_commit(
     rel: &HostRel,
     part_id: u64,
@@ -172,7 +187,7 @@ fn build_stage_and_commit(
     updated: &[CSiftPartDesc],
     release: &SiftExtVec,
     fold: bool,
-    keep: &[CPendDelRec],
+    keep: (&[CPendDelRec], c_int, c_int),
     waiting: &[CPendDelRec],
     wait: u16,
     tail: (&[CPendDelRec], u16),
@@ -181,6 +196,7 @@ fn build_stage_and_commit(
 ) -> Result<(), SiftError> {
     {
         let (entry, tv) = current;
+        let (keep_all, nin_recs, nsettle) = keep;
         let mut ed = CDelCommitEdit {
             part_id,
             key_lo: key_lo.as_ptr(),
@@ -200,7 +216,7 @@ fn build_stage_and_commit(
                 tv,
                 &mut ed,
                 pend_rb.pend_base,
-                keep,
+                &keep_all[nin_recs as usize..nsettle as usize],
                 waiting,
                 wait,
                 tail.0,
@@ -208,7 +224,12 @@ fn build_stage_and_commit(
                 &mut pend_rb.pend_head,
             )?;
         }
-        commit_edit_and_disarm(rel, entry, tv, &ed, guard, pend_rb)
+        commit_edit_and_disarm(rel, entry, tv, &ed, guard, pend_rb)?;
+        append_pd_recs(rel, part_id, key_lo, &keep_all[nsettle as usize..], 0)?;
+        if !fold {
+            append_pd_recs(rel, part_id, key_lo, waiting, wait)?;
+        }
+        Ok(())
     }
 }
 pub(super) struct PartScanArgs<'a> {

@@ -169,28 +169,14 @@ pub(super) fn lf_attempt(
             drop(guard);
             return Ok(false);
         }
-        let mut nsettle = 0;
-        let (mut npin, mut nin_recs) = (0, 0);
-        let mut pend_rb = PendRollbackGuard {
-            rel,
-            part_id,
-            key_lo: Some(key_lo),
-            pend_head: INVALID_BLOCK_NUMBER,
-            pend_base: INVALID_BLOCK_NUMBER,
-            settled: INVALID_BLOCK_NUMBER,
-            settled_pages: Vec::new(),
-            active: true,
+        let mut pend_rb = PendRollbackGuard::new(rel, part_id, key_lo);
+        let (nsettle, nin_recs, npin) = if fold_pd {
+            let ns = comb.keep.len() as c_int;
+            let (ir, np) = prepare_pending_settle(rel, part_id, &chain, ns, suffix.is_empty(), &mut pend_rb)?;
+            (ns, ir, np)
+        } else {
+            (0, 0, 0)
         };
-        if fold_pd {
-            (pend_rb.settled, pend_rb.settled_pages) = trim_settled_impl(rel, part_id as u32, chain.settled)?;
-            nsettle = comb.keep.len() as c_int;
-            let pages =
-                if pend_rb.settled_pages.is_empty() && suffix.is_empty() { chain.pages.as_slice() } else { &[] };
-            let (ir, np, pb) = compute_pend_settleable(rel, part_id, pages, nsettle, pend_rb.settled)?;
-            nin_recs = ir;
-            npin = np;
-            pend_rb.pend_base = pb;
-        }
         let mut updated = Vec::with_capacity(work.len());
         let mut release = pending_extents(&chain.pages[npin..], &pend_rb.settled_pages)?;
         for w in &work {
@@ -211,17 +197,13 @@ pub(super) fn lf_attempt(
             &updated,
             &release,
             fold_pd,
-            &comb.keep[nin_recs as usize..nsettle as usize],
+            (&comb.keep, nin_recs, nsettle),
             waiting,
             wait,
             (&suffix, snap.tail_wait),
             &mut guard,
             &mut pend_rb,
         )?;
-        if !fold_pd {
-            append_pd_recs(rel, part_id, key_lo, &comb.keep, 0)?;
-            append_pd_recs(rel, part_id, key_lo, waiting, wait)?;
-        }
         mem.note_usage();
         drop(lock_guard);
         *resolved_out = resolved;

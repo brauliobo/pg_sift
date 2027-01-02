@@ -2,6 +2,31 @@ use super::*;
 use crate::cube::cube::{CubeGuard, dim_at, dim_at_mut};
 use crate::f2::cube::views::{CubeAccView, CubeAccViewMut};
 use sift_pg_base::zero::FromZeros;
+macro_rules! for_each_repair_dset {
+    ($ar:expr, $lr:expr, |$di:ident| $body:block) => {
+        for d in 0..u32::from($ar.shape.ndsets) {
+            if (($lr.dsets >> d) & 1) != 0 {
+                let $di = d as usize;
+                $body
+            }
+        }
+    };
+}
+
+macro_rules! for_each_repair_dim_rec {
+    ($ar:expr, $lr:expr, $nmeas:expr, |$d:ident| $body:block) => {
+        if mm_any(mm_or($lr.groups, $lr.float_groups)) {
+            let total_d = u32::from($ar.shape.ndims) + u32::from($ar.shape.nrollups);
+            for $d in 0..total_d {
+                if dim_at($ar, $d).overflow {
+                    continue;
+                }
+                $body
+            }
+        }
+    };
+}
+
 pub(in crate::cube) fn sift_scope_fold_repair(
     repair: &mut SiftScopeCubeAccC,
     src: &SiftScopeCubeAccC,
@@ -23,52 +48,41 @@ pub(in crate::cube) fn sift_scope_fold_repair(
                 scube_leaf_add_f(leaf, sleaf.sum_f);
             }
         });
-        if mm_any(mm_or(lr.groups, lr.float_groups)) {
-            let total_d = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
-            for d in 0..total_d {
-                if dim_at(ar, d).overflow {
-                    continue;
-                }
-                let sd = dim_at(sr, d);
-                let rsh = rr.shape;
-                let dd = dim_at_mut(rr, d);
-                let dd_nk = u32::from(dd.nk);
-                let (sd_nk, ash, ssh) = (u32::from(sd.nk), ar.shape, sr.shape);
-                for j in 0..sd.ngroups {
-                    let from = dim_rec(&ssh, sd, j);
-                    let key = sift_pg_base::guard::opt_slice(crate::cube::extrema::rec_key(from), sd_nk as usize);
-                    let Some(at) = sift_sdim_group_for(&rsh, dd, key)? else { break };
-                    let to = dim_rec(&rsh, dd, at);
-                    let sm = rec_m(from, sd_nk);
-                    let se = rec_ext(&ssh, from, sd_nk);
-                    let dm = rec_m(to, dd_nk);
-                    let de = rec_ext(&rsh, to, dd_nk);
-                    for m in 0..nmeas {
-                        let mi = m as usize;
-                        let (sm_m, dm_m) = (
-                            &sift_pg_base::guard::opt_slice(sm, nmeas as usize)[mi],
-                            &mut sift_pg_base::guard::opt_slice_mut(dm, nmeas as usize)[mi],
+        for_each_repair_dim_rec!(ar, lr, nmeas, |d| {
+            let sd = dim_at(sr, d);
+            let rsh = rr.shape;
+            let dd = dim_at_mut(rr, d);
+            let (dd_nk, sd_nk, ssh) = (u32::from(dd.nk), u32::from(sd.nk), sr.shape);
+            for j in 0..sd.ngroups {
+                let from = dim_rec(&ssh, sd, j);
+                let key = sift_pg_base::guard::opt_slice(crate::cube::extrema::rec_key(from), sd_nk as usize);
+                let Some(at) = sift_sdim_group_for(&rsh, dd, key)? else { break };
+                let to = dim_rec(&rsh, dd, at);
+                let (sm, se) = (rec_m(from, sd_nk), rec_ext(&ssh, from, sd_nk));
+                let (dm, de) = (rec_m(to, dd_nk), rec_ext(&rsh, to, dd_nk));
+                for m in 0..nmeas {
+                    let mi = m as usize;
+                    let (sm_m, dm_m) = (
+                        &sift_pg_base::guard::opt_slice(sm, nmeas as usize)[mi],
+                        &mut sift_pg_base::guard::opt_slice_mut(dm, nmeas as usize)[mi],
+                    );
+                    if mm_test(lr.groups, m) && sm_m.nn > 0 {
+                        let (se_m, de_m) = (
+                            &sift_pg_base::guard::opt_slice(se, nmeas as usize)[mi],
+                            &mut sift_pg_base::guard::opt_slice_mut(de, nmeas as usize)[mi],
                         );
-                        if mm_test(lr.groups, m) && sm_m.nn > 0 {
-                            let (se_m, de_m) = (
-                                &sift_pg_base::guard::opt_slice(se, nmeas as usize)[mi],
-                                &mut sift_pg_base::guard::opt_slice_mut(de, nmeas as usize)[mi],
-                            );
-                            crate::f2::cube::extrema::ext_merge_group(&ash, m, dm_m.nn > 0, de_m, se_m);
-                            dm_m.nn = 1;
-                        }
-                        if mm_test(lr.float_groups, m) {
-                            dm_m.val.sum_f += sm_m.val.sum_f;
-                        }
+                        crate::f2::cube::extrema::ext_merge_group(&ash, m, dm_m.nn > 0, de_m, se_m);
+                        dm_m.nn = 1;
+                    }
+                    if mm_test(lr.float_groups, m) {
+                        dm_m.val.sum_f += sm_m.val.sum_f;
                     }
                 }
             }
-        }
-        for d in 0..u32::from(ar.shape.ndsets) {
-            if ((lr.dsets >> d) & 1) != 0 {
-                crate::cube::cube::ops::dset_fold(rr, sr, d as usize)?;
-            }
-        }
+        });
+        for_each_repair_dset!(ar, lr, |di| {
+            crate::cube::cube::ops::dset_fold(rr, sr, di)?;
+        });
     }
     Ok(())
 }
@@ -93,50 +107,38 @@ pub(in crate::cube) fn sift_scope_apply_repair(
                 al.max_cnt = rl.max_cnt;
             }
         });
-        if mm_any(mm_or(lr.groups, lr.float_groups)) {
-            let total_d = u32::from(ar.shape.ndims) + u32::from(ar.shape.nrollups);
-            let (ash, rsh) = (ar.shape, rr.shape);
-            for d in 0..total_d {
-                let sd = dim_at(rr, d);
-                let dd = dim_at(ar, d);
-                if dd.overflow {
-                    continue;
-                }
-                sift_sdim_sort(&rsh, sd);
-                let (dd_ng, dd_nk, sd_nk) = (dd.ngroups, u32::from(dd.nk), u32::from(sd.nk));
-                for j in 0..dd_ng {
-                    let to = dim_rec(&ash, dd, j);
-                    let key = {
-                        let ptr: *const i64 = to.cast();
-                        sift_pg_base::guard::opt_slice(ptr, sd_nk as usize)
-                    };
-                    if let Ok(idx) = sift_sdim_search(&rsh, sd, key) {
-                        let from = dim_rec(&rsh, sd, idx);
-                        let se = rec_ext(&rsh, from, sd_nk);
-                        let de = rec_ext(&ash, to, dd_nk);
-                        let sm = rec_m(from, sd_nk);
-                        let dm = rec_m(to, dd_nk);
-                        for m in 0..nmeas {
-                            let mi = m as usize;
-                            if mm_test(lr.groups, m) {
-                                sift_pg_base::guard::opt_slice_mut(de, nmeas as usize)[mi] =
-                                    sift_pg_base::guard::opt_slice(se, nmeas as usize)[mi];
-                            }
-                            if mm_test(lr.float_groups, m) {
-                                sift_pg_base::guard::opt_slice_mut(dm, nmeas as usize)[mi].val.sum_f =
-                                    sift_pg_base::guard::opt_slice(sm, nmeas as usize)[mi].val.sum_f;
-                            }
+        let (ash, rsh) = (ar.shape, rr.shape);
+        for_each_repair_dim_rec!(ar, lr, nmeas, |d| {
+            let (sd, dd) = (dim_at(rr, d), dim_at(ar, d));
+            sift_sdim_sort(&rsh, sd);
+            let (dd_ng, dd_nk, sd_nk) = (dd.ngroups, u32::from(dd.nk), u32::from(sd.nk));
+            for j in 0..dd_ng {
+                let to = dim_rec(&ash, dd, j);
+                let key = {
+                    let ptr: *const i64 = to.cast();
+                    sift_pg_base::guard::opt_slice(ptr, sd_nk as usize)
+                };
+                if let Ok(idx) = sift_sdim_search(&rsh, sd, key) {
+                    let from = dim_rec(&rsh, sd, idx);
+                    let (se, de) = (rec_ext(&rsh, from, sd_nk), rec_ext(&ash, to, dd_nk));
+                    let (sm, dm) = (rec_m(from, sd_nk), rec_m(to, dd_nk));
+                    for m in 0..nmeas {
+                        let mi = m as usize;
+                        if mm_test(lr.groups, m) {
+                            sift_pg_base::guard::opt_slice_mut(de, nmeas as usize)[mi] =
+                                sift_pg_base::guard::opt_slice(se, nmeas as usize)[mi];
+                        }
+                        if mm_test(lr.float_groups, m) {
+                            sift_pg_base::guard::opt_slice_mut(dm, nmeas as usize)[mi].val.sum_f =
+                                sift_pg_base::guard::opt_slice(sm, nmeas as usize)[mi].val.sum_f;
                         }
                     }
                 }
             }
-        }
-        for d in 0..u32::from(ar.shape.ndsets) {
-            if ((lr.dsets >> d) & 1) != 0 {
-                let di = d as usize;
-                core::mem::swap(&mut ar.dset[di], &mut rr.dset[di]);
-            }
-        }
+        });
+        for_each_repair_dset!(ar, lr, |di| {
+            core::mem::swap(&mut ar.dset[di], &mut rr.dset[di]);
+        });
     }
 }
 pub fn sift_rs_f2a_scope_sub_state_init(

@@ -5,7 +5,7 @@ use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR};
 use crate::host::{sift_cache_limit_bytes, sift_cache_scan_bytes};
 pub use crate::types::CSiftColDeltaTarget;
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_abi::hash::SIFT_FIB64;
 use sift_host::SiftError;

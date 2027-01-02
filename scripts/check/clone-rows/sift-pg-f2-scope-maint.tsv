@@ -2,6 +2,7 @@
 13	block	patch_desc_section
 12	block	read_excl_month_range_stored
 12	block	refresh_try_delta_journal
+12	block	repair_node_from_days
 15	block	sift_scope_absorbed_set_cells
 11	block	stitch_roots_and_topk
 1	const	C_COLD_DERIVED
@@ -179,12 +180,11 @@
 16	fn	sift_rs_f2a_scope_excl_days_cubes_stored
 15	fn	sift_rs_f2a_scope_excl_year_cube_mask_stored
 9	fn	sift_rs_f2a_scope_rmask_members
-26	fn	sift_rs_f2a_scope_take_rows
 9	fn	sift_rs_f2b_am_covers
 4	fn	sift_rs_f2b_lineage_eval_folded
 4	fn	sift_rs_f2b_mm_key_known
 24	fn	sift_rs_test_preagg_index_part
-32	fn	sift_scope_apply_repair
+24	fn	sift_scope_apply_repair
 14	fn	sift_scope_cube_live
 6	fn	sift_scope_day_end
 9	fn	sift_scope_key_year_cube

@@ -113,6 +113,31 @@ fn finish_patch_plan(
         Ok(true)
     }
 }
+fn new_delta<'a>(
+    spec: &'a crate::cube::abi::SiftScopeBuildSpecC,
+    pm: &'a SiftScopePairMapC,
+    key: i64,
+    l2: &SiftKeySubStateC,
+    dsets: bool,
+    sub_granules: &'a mut u64,
+) -> Delta<'a> {
+    Delta {
+        spec_shape: spec.shape,
+        bin_cut: &spec.bin_cut,
+        moves: spec.moves,
+        pm,
+        key,
+        dsets,
+        shape: l2.shape,
+        has_time: l2.has_time,
+        parts: Vec::new(),
+        rows: Vec::new(),
+        moved: Vec::new(),
+        slices: Vec::new(),
+        sub_granules,
+    }
+}
+
 pub(in crate::cube) fn sift_rs_f2a_scope_take_rows(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
@@ -139,21 +164,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_take_rows(
             return Ok(());
         }
         with_l2_and_psub(old, pr, |p, l2, psub| {
-            let mut dl = Delta {
-                spec_shape: spec.shape,
-                bin_cut: &spec.bin_cut,
-                moves: spec.moves,
-                pm,
-                key: p.key,
-                dsets: l2.shape.ndsets > 0,
-                shape: l2.shape,
-                has_time: l2.has_time,
-                parts: Vec::new(),
-                rows: Vec::new(),
-                moved: Vec::new(),
-                slices: Vec::new(),
-                sub_granules: &mut job.sub_granules,
-            };
+            let mut dl = new_delta(spec, pm, p.key, l2, l2.shape.ndsets > 0, &mut job.sub_granules);
             if let Err(e) = dl.delta_part(0) {
                 sift_scope_sub_state_free(l2);
                 return Err(e);
@@ -452,21 +463,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_patch_membership(
         }
         with_l2_and_psub(old, pr, |p, l2, psub| {
             let mut next_new_sid = oldr.hdr.nl0_slices + job.new_l0_slices;
-            let mut dl = Delta {
-                spec_shape: spec.shape,
-                bin_cut: &spec.bin_cut,
-                moves: spec.moves,
-                pm,
-                key: p.key,
-                dsets: false,
-                shape: l2.shape,
-                has_time: l2.has_time,
-                parts: Vec::new(),
-                rows: Vec::new(),
-                moved: Vec::new(),
-                slices: Vec::new(),
-                sub_granules: &mut job.sub_granules,
-            };
+            let mut dl = new_delta(spec, pm, p.key, l2, false, &mut job.sub_granules);
             let (l1_first, l1_count) = (p.old_root.l1_first, p.old_root.l1_count);
             let hits_s = hits;
             let gone = sift_dset_gone_dirty(d);

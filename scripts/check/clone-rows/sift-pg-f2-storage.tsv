@@ -239,7 +239,6 @@
 3	fn	default
 11	fn	default
 13	fn	default
-64	fn	del_bulk_locked
 2	fn	drain_retired
 3	fn	dvd_part_takes
 5	fn	edit_index_meta
@@ -449,7 +448,6 @@
 5	fn	watch_transactions
 10	fn	why_to_u8
 4	fn	window_forget
-27	fn	wire_layout_buf
 8	fn	with_cache
 4	fn	with_victim
 13	fn	zone_admits

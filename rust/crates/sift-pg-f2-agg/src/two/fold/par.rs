@@ -261,6 +261,75 @@ pub(super) fn apply_elem_sum_avg_n(acc: &mut Acc, desc: &TwoAggDesc, exact_float
     };
 }
 
+pub(super) enum CellStep {
+    Count(u64),
+    Sum(u64, bool),
+    Meas(Acc),
+    Skip,
+}
+
+pub(super) struct CellEvalCtx<'a> {
+    pub pb: &'a CTwoPartBind,
+    pub comp: &'a CTwoCompIndex,
+    pub stored: crate::preagg::cells::view::StoredCell<'a>,
+    pub cell: u32,
+    pub fcnt: u64,
+    pub null_sub_overrides: &'a [NullSubBinOverride],
+}
+
+impl CellEvalCtx<'_> {
+    #[inline]
+    pub(super) fn eval_step(
+        &self,
+        ctx: &CTwoPreaggCtx,
+        j: usize,
+        desc: &TwoAggDesc,
+        exact_float: bool,
+        bins_cached: &mut Option<[u32; 5]>,
+    ) -> Result<CellStep, ()> {
+        let m_agg = |m| self.stored.aggregate_measure(m, self.pb.is_list);
+        Ok(match desc.src {
+            STWO_AGG_FACT_COUNT => CellStep::Count(self.fcnt),
+            STWO_AGG_DIM_COUNT => {
+                let d = self.pb.cdim.get(desc.ecol as usize).copied().unwrap_or(-1);
+                if d >= 0 && ((self.stored.header().dim_null_mask >> (d as u32)) & 1) != 0 {
+                    CellStep::Skip
+                } else {
+                    CellStep::Count(self.fcnt)
+                }
+            }
+            STWO_AGG_FACT_NONNULL => CellStep::Count(m_agg(desc.meas).count_nonnull),
+            STWO_AGG_ELEM_CNT_STAR => CellStep::Sum(elem_cnt_star_val(self.pb, self.comp, self.stored, desc, j), true),
+            STWO_AGG_ELEM_CNT_COL => CellStep::Sum(self.stored.measure(desc.meas).count_nonnull, true),
+            STWO_AGG_BIN_COUNT => CellStep::Sum(
+                cell_bin_count_sum(
+                    self.stored,
+                    self.pb,
+                    self.cell,
+                    j as u8,
+                    desc.bin_mask,
+                    self.fcnt,
+                    self.null_sub_overrides,
+                    bins_cached,
+                ),
+                desc.outer_kind == SAGG_SUM,
+            ),
+            STWO_AGG_FACT_AVG | STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX | STWO_AGG_ELEM_SUM_AVG => {
+                let pm = if desc.src == STWO_AGG_FACT_AVG { m_agg(desc.meas) } else { self.stored.measure(desc.meas) };
+                let mut acc = Acc::default();
+                if !two_try_meas_acc(ctx, j, desc, pm, exact_float, &mut acc) {
+                    return Err(());
+                }
+                if desc.src == STWO_AGG_ELEM_SUM_AVG {
+                    apply_elem_sum_avg_n(&mut acc, desc, exact_float, m_agg(desc.meas).count_nonnull);
+                }
+                CellStep::Meas(acc)
+            }
+            _ => CellStep::Skip,
+        })
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn two_preagg_cell_accs_with_descs(
     ctx: &CTwoPreaggCtx,
@@ -275,75 +344,39 @@ pub(crate) fn two_preagg_cell_accs_with_descs(
     descs: &[TwoAggDesc],
     outs: &mut [Acc],
 ) -> bool {
-    {
-        let grpr = stored.header();
-        let fcnt = two_preagg_cell_fcnt(pb, stored);
-
-        let measure = |m: c_int| stored.aggregate_measure(m, pb.is_list);
-        let mut bins_cached = None;
-        for (j, (acc, desc)) in outs.iter_mut().zip(descs.iter()).enumerate() {
-            if desc.src == 0 {
-                if zero_unused {
-                    *acc = Acc::default();
-                }
-                continue;
+    let fcnt = two_preagg_cell_fcnt(pb, stored);
+    let eval = CellEvalCtx { pb, comp, stored, cell, fcnt, null_sub_overrides };
+    let mut bins_cached = None;
+    for (j, (acc, desc)) in outs.iter_mut().zip(descs.iter()).enumerate() {
+        if desc.src == 0 {
+            if zero_unused {
+                *acc = Acc::default();
             }
-            match desc.src {
-                STWO_AGG_FACT_COUNT => *acc = Acc { n: fcnt as i64, ..Acc::default() },
-                STWO_AGG_DIM_COUNT => {
-                    let d = pb.cdim.get(desc.ecol as usize).copied().unwrap_or(-1);
-                    let is_null = d >= 0 && ((grpr.dim_null_mask >> (d as u32)) & 1) != 0;
-                    *acc = Acc { n: if is_null { 0 } else { fcnt as i64 }, ..Acc::default() };
-                }
-                STWO_AGG_FACT_NONNULL => {
-                    *acc = Acc { n: measure(desc.meas).count_nonnull as i64, ..Acc::default() };
-                }
-                STWO_AGG_FACT_AVG | STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX | STWO_AGG_ELEM_SUM_AVG => {
-                    let pm = if desc.src == STWO_AGG_FACT_AVG { measure(desc.meas) } else { stored.measure(desc.meas) };
-                    if !two_try_meas_acc(ctx, j, desc, pm, exact_float, acc) {
-                        return false;
-                    }
-                    if desc.src == STWO_AGG_ELEM_SUM_AVG {
-                        apply_elem_sum_avg_n(acc, desc, exact_float, measure(desc.meas).count_nonnull);
-                    }
-                }
-                STWO_AGG_ELEM_CNT_STAR => {
-                    let v0 = elem_cnt_star_val(pb, comp, stored, desc, j);
-                    *acc = Acc { n: fcnt as i64, v0, ..Acc::default() };
-                }
-                STWO_AGG_ELEM_CNT_COL => {
-                    *acc = Acc { n: fcnt as i64, v0: stored.measure(desc.meas).count_nonnull, ..Acc::default() };
-                }
-                STWO_AGG_BIN_COUNT => {
-                    let sum = cell_bin_count_sum(
-                        stored,
-                        pb,
-                        cell,
-                        j as u8,
-                        desc.bin_mask,
-                        fcnt,
-                        null_sub_overrides,
-                        &mut bins_cached,
-                    );
-                    *acc = Acc {
-                        n: if desc.outer_kind == SAGG_SUM { fcnt as i64 } else { sum as i64 },
-                        v0: if desc.outer_kind == SAGG_SUM { sum } else { 0 },
-                        ..Acc::default()
-                    };
-                }
-                _ => *acc = Acc::default(),
-            }
-            if desc.rewrite_dist_id && desc.outer_kind == SAGG_COUNT_DISTINCT {
-                if j < 64 && ((zero_mask >> j) & 1) != 0 {
-                    acc.n = 0;
-                    acc.v0 = 0;
-                } else {
-                    acc.v0 = acc.n as u64;
-                }
+            continue;
+        }
+        let Ok(step) = eval.eval_step(ctx, j, desc, exact_float, &mut bins_cached) else {
+            return false;
+        };
+        *acc = match step {
+            CellStep::Count(n) => Acc { n: n as i64, ..Acc::default() },
+            CellStep::Sum(sum, is_sum) => Acc {
+                n: if is_sum { fcnt as i64 } else { sum as i64 },
+                v0: if is_sum { sum } else { 0 },
+                ..Acc::default()
+            },
+            CellStep::Meas(a) => a,
+            CellStep::Skip => Acc::default(),
+        };
+        if desc.rewrite_dist_id && desc.outer_kind == SAGG_COUNT_DISTINCT {
+            if j < 64 && ((zero_mask >> j) & 1) != 0 {
+                acc.n = 0;
+                acc.v0 = 0;
+            } else {
+                acc.v0 = acc.n as u64;
             }
         }
-        true
     }
+    true
 }
 crate::scan::pg_safe_fns! {
     pub(crate) two_preagg_scale_accs(ctx: &CTwoPreaggCtx, ac: &mut [Acc], mult: u64) -> Result<(), SiftError> => {
