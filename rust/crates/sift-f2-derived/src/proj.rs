@@ -38,13 +38,7 @@ pub struct ProjColumn {
 }
 
 /// Sort key specification (`SiftProjKey`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct ProjKey {
-    pub leaf: i16,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub notnull: bool,
-}
+pub use sift_f2_wire::derived_core_abi_types::SiftProjKey as ProjKey;
 
 /// Projection index definition (`SiftProjSpec`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -122,16 +116,7 @@ pub enum ProjHostVis {
 }
 
 /// Visibility inputs (`SiftProjVisIn`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct ProjVisIn {
-    pub inserts_settled: bool,
-    pub has_dv: bool,
-    pub dv_settled: bool,
-    pub heap_host: bool,
-    pub sort_kind: bool,
-    pub has_envelope: bool,
-    pub dirty_vm: bool,
-}
+pub use sift_f2_wire::derived_core_abi_types::SiftProjVisIn as ProjVisIn;
 
 /// Mirrors `sift_proj_vis_class()` in `src/col/f2/proj/overlay.c`.
 pub const fn proj_vis_class(input: &ProjVisIn) -> ProjHostVis {

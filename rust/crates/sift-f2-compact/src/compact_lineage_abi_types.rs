@@ -3,17 +3,7 @@
 use core::mem::size_of;
 
 /// C-ABI mirror of `SiftCompactLineageDict` (`src/col/f2/f2.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftCompactLineageDict {
-    pub src_idx: u16,
-    pub leaf: u16,
-    pub ncodes: u32,
-    pub off: u32,
-    pub flags: u32,
-}
-
-const _: () = assert!(size_of::<CSiftCompactLineageDict>() == 16);
+pub use crate::digest::CompactLineageDict as CSiftCompactLineageDict;
 
 /// C-ABI mirror of `SiftTransformPart` (`src/col/f2/journal.h`, 48 bytes).
 #[repr(C)]
@@ -31,15 +21,4 @@ pub struct CSiftTransformPart {
 const _: () = assert!(size_of::<CSiftTransformPart>() == 48);
 
 /// C-ABI mirror of `SiftTransformRun` (`src/col/f2/journal.h`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTransformRun {
-    pub src_idx: u32,
-    pub src_first: u32,
-    pub dst_idx: u32,
-    pub dst_first: u32,
-    pub count: u32,
-    pub flags: u32,
-}
-
-const _: () = assert!(size_of::<CSiftTransformRun>() == 24);
+pub use sift_f2_wire::transform_log::SiftTransformRun as CSiftTransformRun;

@@ -2,31 +2,8 @@
 
 use core::ffi::c_int;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColDeltaLast {
-    pub found: bool,
-    pub xid: u32,
-    pub cid: u32,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColDeltaPageData {
-    pub magic: u32,
-    pub flags: u16,
-    pub nentries: u16,
-    pub crc32c: u32,
-    pub prev_blk: u32,
-    pub version: u16,
-    pub chain_pages: u16,
-    pub chain_mask: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub part_gen_bloom: u64,
-    pub attnum_bloom: u64,
-    pub tid_bloom: u64,
-}
+pub use crate::col_delta::EpqAckLast as CSiftColDeltaLast;
+pub use sift_f2_manifest::col_delta::SiftColDeltaPageData as CSiftColDeltaPageData;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -84,11 +61,4 @@ pub struct CSiftF2Counts {
     pub parts: i64,
     pub slabs: i64,
     pub partitions: c_int,
-}
-
-impl From<CSiftColDeltaLast> for crate::col_delta::EpqAckLast {
-    #[inline]
-    fn from(v: CSiftColDeltaLast) -> Self {
-        Self { found: v.found, xid: v.xid, cid: v.cid }
-    }
 }

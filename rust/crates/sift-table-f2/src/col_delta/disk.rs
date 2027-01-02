@@ -46,6 +46,7 @@ pub(crate) const fn dir_entry_from_batch(b: &BatchDirSummary) -> DirEntryItem {
 }
 
 /// WAL append payload matching `SiftXlCddirAppend` (24 bytes).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct XlCddirAppendRec {
     pub min_xid: u64,

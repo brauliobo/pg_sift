@@ -33,6 +33,7 @@ pub(crate) enum DvKind {
 }
 
 /// Wire 72-byte `SiftDvHeaderData`.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct DvHeader {
     pub magic: u32,
@@ -103,6 +104,7 @@ impl DvHeader {
 }
 
 /// Wire 16-byte `SiftDvCoverage` (v2 dirty-granule coverage header).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct DvCoverage {
     pub nwords: u32,

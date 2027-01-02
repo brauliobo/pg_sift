@@ -457,7 +457,7 @@ sift_f2_wire::impl_seq_wire_codec!(
 /// 24-byte `SiftFsmPageData` header (excluding flexible `ext[]` array).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct SiftFsmPageHeader {
+pub struct SiftFsmPageHeader {
     pub magic: u32,
     pub flags: u16,
     pub size_class: u16,

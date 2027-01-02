@@ -3,13 +3,7 @@
 use core::ffi::c_int;
 
 /// C-ABI mirror of `SiftPendDelRec` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CPendDelRec {
-    pub tid: u64,
-    pub xmax: u32,
-    pub cmax: u32,
-}
+pub use sift_f2_wire::common::PendDelRec as CPendDelRec;
 
 pub const SIFT_F2_MAX_RANGES: usize = 16;
 

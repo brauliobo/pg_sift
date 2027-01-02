@@ -32,31 +32,10 @@ pub const SIFT_CLNG_DICT_UNMAPPED: u32 = 1u32 << 0;
 pub use sift_abi::ffi::CSiftCompactLineageHdr as CompactLineageHdr;
 
 /// 40-byte compaction lineage source entry (`SiftCompactLineageSrc`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CompactLineageSrc {
-    pub src_gen: u64,
-    pub dv_gen: u64,
-    pub live_rows: u64,
-    pub ndead: u32,
-    pub ngranules: u32,
-    pub flags: u32,
-    pub reserved: u32,
-}
-
-const _: () = assert!(core::mem::size_of::<CompactLineageSrc>() == 40);
+pub use sift_f2_wire::abi_structs_abi_types::CSiftCompactLineageSrc as CompactLineageSrc;
 
 /// 16-byte per-granule lineage entry (`SiftCompactLineageGran`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CompactLineageGran {
-    pub src_idx: u32,
-    pub src_granule: u32,
-    pub flags: u32,
-    pub reserved: u32,
-}
-
-const _: () = assert!(core::mem::size_of::<CompactLineageGran>() == 16);
+pub use sift_f2_wire::abi_structs_abi_types::CSiftCompactLineageGran as CompactLineageGran;
 
 /// 16-byte per-dictionary remap entry (`SiftCompactLineageDict`).
 #[repr(C)]

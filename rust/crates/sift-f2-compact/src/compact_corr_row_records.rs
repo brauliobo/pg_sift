@@ -10,14 +10,7 @@ pub const SIFT_CORR_ROW_F_HAS_ELEMS: u16 = 1;
 
 use sift_f2_wire::transform_log::{SIFT_TRANSFORM_CORR_CAP, SiftTransformCorrection, transform_corr_payload_stride};
 
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCorrVal {
-    pub leaf: u16,
-    pub kind: u8,
-    pub isnull: u8,
-    pub str_len: u32,
-    pub val: i64,
-}
+pub use sift_f2_wire::common::CorrVal as CCorrVal;
 
 #[derive(Debug, Default)]
 pub struct CorrRows {

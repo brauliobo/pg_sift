@@ -208,6 +208,7 @@ pub const fn tail_enough(blocks: u64, total: u32, relocated: bool) -> bool {
 }
 
 /// Coarse O(1) free-space summary (`SiftTailCoarse`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct TailCoarse {
     pub reusable: u64,

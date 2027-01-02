@@ -1,34 +1,10 @@
 //! Pure-Rust C-ABI value structs for Format 2 deletion-vector storage (`#![forbid(unsafe_code)]`).
 
 /// C-ABI mirror of `SiftDvHeaderData` (72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDvHeaderData {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub crc32c: u32,
-    pub ngranules: u32,
-    pub part_gen: u64,
-    pub dv_gen: u64,
-    pub xid_min: u64,
-    pub xid_max: u64,
-    pub ndead_total: u64,
-    pub ndirty_granules: u32,
-    pub stream_len: u32,
-    pub nextents: u32,
-    pub pad: u32,
-}
+pub use crate::delvec::DvHeader as CDvHeaderData;
 
 /// C-ABI mirror of `SiftDvCoverage` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDvCoverage {
-    pub nwords: u32,
-    pub bitmap_crc: u32,
-    pub entries_off: u32,
-    pub coverage_flags: u32,
-}
+pub use crate::delvec::DvCoverage as CDvCoverage;
 
 /// C-ABI mirror of `SiftDvGranuleEntry` (24 bytes).
 #[repr(C)]

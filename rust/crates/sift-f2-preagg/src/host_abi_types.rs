@@ -34,23 +34,7 @@ impl DerivedPayloadRange {
     }
 }
 
-pub use sift_f2_wire::caps::SiftDerivedLinkEntry;
-
-/// C-ABI mirror of `SiftDerivedLinkHeader` in `src/core/f2/meta.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftDerivedLinkHeader {
-    pub base_relnumber: u32,
-    pub base_spc_oid: u32,
-    pub base_schema_hash: u32,
-    pub spec_hash: u32,
-    pub derived_state: u8,
-    pub link_mode: u8,
-    pub global_derived_bytes: [u8; 6],
-    pub synced_base_manifest_version: u64,
-    pub total_linked_rows: u64,
-    pub total_derived_bytes: u64,
-}
+pub use sift_f2_wire::caps::{SiftDerivedLinkEntry, SiftDerivedLinkHeader};
 
 /// C-ABI mirror of `SiftVmClearRange` in `src/table/f2/ffi.h`.
 #[repr(C)]
@@ -89,14 +73,4 @@ pub struct SiftPreaggGranNulls {
 }
 
 /// C-ABI mirror of `SiftPreaggSecHdr` in `src/col/f2/preagg/v2.h` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPreaggSecHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub ncubes: u16,
-    pub ngranules: u32,
-    pub flags: u32,
-    pub cubes_off: u64,
-    pub dist_off: u64,
-}
+pub use crate::wire::PreaggSecHdr as SiftPreaggSecHdr;

@@ -1,15 +1,7 @@
 //! Pure-Rust C-ABI value types and constants extracted from `sift-pg-f2-storage` (`#![forbid(unsafe_code)]`).
 
 /// C-ABI mirror of `SiftLineageFoldedRow` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLineageFoldedRow {
-    pub old_gen: u64,
-    pub tid: u64,
-    pub old_granule: u32,
-    pub old_row: u16,
-    pub flags: u16,
-}
+pub use sift_f2_wire::common::LineageFoldedRow as CSiftLineageFoldedRow;
 
 /// C-ABI mirror of `SiftLineagePartRef` (32 bytes).
 #[repr(C)]
@@ -33,8 +25,6 @@ pub struct CSiftLineageGranMap {
     pub new_granule: u32,
     pub flags: u32,
 }
-
-const _: () = assert!(core::mem::size_of::<CSiftLineageFoldedRow>() == 24);
 
 const _: () = assert!(core::mem::size_of::<CSiftLineagePartRef>() == 32);
 

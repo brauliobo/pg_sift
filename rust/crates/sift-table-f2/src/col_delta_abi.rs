@@ -4,15 +4,7 @@
 use core::mem::{offset_of, size_of};
 
 /// C-ABI `SiftCdCoverage` matching `src/table/f2/col_delta/ffi.h` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftCdCoverage {
-    pub part_gen: u64,
-    pub word_no: u32,
-    pub page_ordinal: u16,
-    pub flags: u16,
-    pub granules: u64,
-}
+pub use crate::col_delta::dir_cov::CdCoverage as CSiftCdCoverage;
 const _: () = assert!(size_of::<CSiftCdCoverage>() == 24);
 const _: () = assert!(offset_of!(CSiftCdCoverage, part_gen) == 0);
 const _: () = assert!(offset_of!(CSiftCdCoverage, word_no) == 8);
@@ -63,34 +55,3 @@ pub struct CSiftParCdViewHdr {
     pub flags: u32,
 }
 const _: () = assert!(size_of::<CSiftParCdViewHdr>() == 16);
-
-impl crate::col_delta::dir_cov::CdCovItem for CSiftCdCoverage {
-    #[inline]
-    fn part_gen(self) -> u64 {
-        self.part_gen
-    }
-    #[inline]
-    fn word_no(self) -> u32 {
-        self.word_no
-    }
-    #[inline]
-    fn page_ordinal(self) -> u16 {
-        self.page_ordinal
-    }
-    #[inline]
-    fn flags(self) -> u16 {
-        self.flags
-    }
-    #[inline]
-    fn granules(self) -> u64 {
-        self.granules
-    }
-    #[inline]
-    fn set_granules(&mut self, granules: u64) {
-        self.granules = granules;
-    }
-    #[inline]
-    fn from_parts(part_gen: u64, word_no: u32, page_ordinal: u16, flags: u16, granules: u64) -> Self {
-        Self { part_gen, word_no, page_ordinal, flags, granules }
-    }
-}

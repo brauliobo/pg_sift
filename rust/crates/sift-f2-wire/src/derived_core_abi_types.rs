@@ -2,7 +2,7 @@
 
 /// C-ABI mirror of `SiftProjKey` in `src/col/f2/proj/proj.h` (6 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftProjKey {
     pub leaf: i16,
     pub desc: bool,
@@ -14,7 +14,7 @@ const _: () = assert!(core::mem::size_of::<SiftProjKey>() == 6);
 
 /// C-ABI mirror of `SiftProjVisIn` in `src/col/f2/proj/proj.h` (7 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftProjVisIn {
     pub inserts_settled: bool,
     pub has_dv: bool,

@@ -18,17 +18,8 @@ pub struct CPartWriteOut {
 }
 
 /// C-ABI mirror of `SiftWideAdaptiveMark` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CWideAdaptiveMark {
-    pub row_start: u64,
-    pub cum_bytes: u64,
-    pub first_granule: u32,
-    pub ngranules: u32,
-}
+pub use crate::wide::SiftWideAdaptiveMark as CWideAdaptiveMark;
 
 const _: () = assert!(core::mem::size_of::<CPartWriteOut>() == 16);
-
-const _: () = assert!(core::mem::size_of::<CWideAdaptiveMark>() == 24);
 
 pub const SIZEOF_SIFT_PART: usize = 264;

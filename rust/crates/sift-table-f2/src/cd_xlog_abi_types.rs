@@ -25,15 +25,7 @@ pub struct CSiftXlCdAppend {
 const _: () = assert!(size_of::<CSiftXlCdAppend>() == 72);
 
 /// C-ABI mirror of `SiftXlCddirAppend` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftXlCddirAppend {
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub prev_total_delta_pages: u32,
-    pub nentries: u16,
-    pub flags: u16,
-}
+pub use crate::col_delta::disk::XlCddirAppendRec as CSiftXlCddirAppend;
 
 const _: () = assert!(size_of::<CSiftXlCddirAppend>() == 24);
 
@@ -50,17 +42,6 @@ pub struct CSiftXlCddirNewHdr {
 const _: () = assert!(core::mem::offset_of!(CSiftXlCddirNewHdr, prefix) == 16);
 
 /// C-ABI mirror of `SiftColDeltaAnchor` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColDeltaAnchor {
-    pub magic: u32,
-    pub version: u16,
-    pub npages: u16,
-    pub delta_head_blkno: u32,
-    pub flags: u16,
-    pub pad: u16,
-    pub min_xid: u64,
-    pub max_xid: u64,
-}
+pub use sift_f2_manifest::wire::SiftColDeltaAnchor as CSiftColDeltaAnchor;
 
 const _: () = assert!(size_of::<CSiftColDeltaAnchor>() == 32);

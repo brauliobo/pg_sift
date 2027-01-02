@@ -10,13 +10,13 @@ use sift_host::SiftError;
 
 use crate::{corrupt, invalid, le};
 
-pub(crate) const SIFT_WIDE_META_MAGIC: u32 = 0x5346_5750; // "SFWP"
-pub(crate) const SIFT_WIDE_STREAM_MAGIC: u32 = 0x5346_5753; // "SFWS"
-pub(crate) const SIFT_WIDE_IDX_MAGIC: u32 = 0x5346_5749; // "SFWI"
-pub(crate) const SIFT_WIDE_FORMAT_VER_1: u16 = 1;
-pub(crate) const SIFT_WIDE_FORMAT_VER: u16 = 3;
+pub const SIFT_WIDE_META_MAGIC: u32 = 0x5346_5750; // "SFWP"
+pub const SIFT_WIDE_STREAM_MAGIC: u32 = 0x5346_5753; // "SFWS"
+pub const SIFT_WIDE_IDX_MAGIC: u32 = 0x5346_5749; // "SFWI"
+pub const SIFT_WIDE_FORMAT_VER_1: u16 = 1;
+pub const SIFT_WIDE_FORMAT_VER: u16 = 3;
 pub(crate) const SIFT_WIDE_BLOCK_SIZE: u32 = 65_536;
-pub(crate) const SIFT_WIDE_STREAM_HDR: u32 = u32::MAX;
+pub const SIFT_WIDE_STREAM_HDR: u32 = u32::MAX;
 
 /// 80-byte inline `SEC_WIDE_STREAMS` metadata header (`SiftWideMeta`).
 #[repr(C)]
@@ -119,7 +119,7 @@ impl SiftWideStreamLoc {
 /// 40-byte per-column stream header (`SFWS`, `SiftWideStreamHdr`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct SiftWideStreamHdr {
+pub struct SiftWideStreamHdr {
     pub magic: u32,
     pub version: u16,
     pub pad: u16,
@@ -169,7 +169,7 @@ impl SiftWideStreamHdr {
 /// 24-byte 64 KiB block descriptor inside a wide stream (`SiftWideBlockDesc`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct SiftWideBlockDesc {
+pub struct SiftWideBlockDesc {
     pub file_off: u64,
     pub comp_len: u32,
     pub raw_len: u32,
@@ -334,7 +334,7 @@ impl SiftWideAdaptiveMark {
 /// 32-byte wide footer index header (`SFWI`, `WideIdxHdr`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct WideIdxHdr {
+pub struct WideIdxHdr {
     pub magic: u32,
     pub version: u16,
     pub pad: u16,

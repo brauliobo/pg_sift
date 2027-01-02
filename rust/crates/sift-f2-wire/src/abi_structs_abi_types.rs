@@ -27,45 +27,14 @@ pub struct CSiftPreaggSecHdr {
 }
 
 /// C-ABI mirror of `SiftTransformEvent` (`src/col/f2/journal.h`, 80 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTransformEvent {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub bytes: u32,
-    pub crc32c: u32,
-    pub seq: u64,
-    pub manifest_before: u64,
-    pub manifest_after: u64,
-    pub part_id: u64,
-    pub nsrc: u32,
-    pub nout: u32,
-    pub nruns: u32,
-    pub nstates: u32,
-    pub ndicts: u32,
-    pub ncodes: u32,
-    pub ncorrections: u32,
-    pub ncol_digests: u32,
-}
+pub use crate::transform_log::SiftTransformEvent as CSiftTransformEvent;
 
 /// C-ABI mirror of `SiftTransformState` (`src/col/f2/journal.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTransformState {
-    pub src_idx: u32,
-    pub granule: u32,
-    pub dv_gen: u64,
-    pub delta_cut: u64,
-    pub delta_hash_lo: u64,
-    pub delta_hash_hi: u64,
-    pub ndead: u32,
-    pub flags: u32,
-}
+pub use crate::transform_log::SiftTransformState as CSiftTransformState;
 
 /// C-ABI mirror of `SiftCompactLineageSrc` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftCompactLineageSrc {
     pub src_gen: u64,
     pub dv_gen: u64,
@@ -78,7 +47,7 @@ pub struct CSiftCompactLineageSrc {
 
 /// C-ABI mirror of `SiftCompactLineageGran` (`src/col/f2/f2.h`, 16 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftCompactLineageGran {
     pub src_idx: u32,
     pub src_granule: u32,
@@ -87,21 +56,8 @@ pub struct CSiftCompactLineageGran {
 }
 
 const _: () = assert!(core::mem::size_of::<CSiftDerivedListHdr>() == 168);
-
 const _: () = assert!(core::mem::size_of::<CSiftPreaggSecHdr>() == 32);
-
-const _: () = assert!(core::mem::size_of::<CSiftTransformEvent>() == 80);
-
-const _: () = assert!(core::mem::size_of::<CSiftTransformState>() == 48);
-
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageSrc>() == 40);
-
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageGran>() == 16);
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftByteRange {
-    pub off: u64,
-    pub len: u32,
-    pub dst_off: u32,
-}
+pub use sift_abi::ffi::CByteRange as CSiftByteRange;

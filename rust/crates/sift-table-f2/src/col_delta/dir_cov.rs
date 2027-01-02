@@ -46,6 +46,7 @@ pub trait CdCovItem: Copy {
 }
 
 /// Safe native representation of a 24-byte `SiftCdCoverage` item.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CdCoverage {
     pub part_gen: u64,
@@ -112,6 +113,7 @@ impl CdCoverage {
 pub use sift_f2_manifest::col_delta::SiftColDeltaDirHdr as DirHdr;
 
 /// Decoded `SiftCdCovHdr` (16 bytes).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CovHdr {
     pub magic: u32,

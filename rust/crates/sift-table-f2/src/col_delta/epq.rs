@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use sift_shm::RelFileLocator;
 
 /// Latest non-aborted delta writer seen for a row (`SiftColDeltaLast`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct EpqAckLast {
     pub found: bool,

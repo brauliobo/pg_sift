@@ -40,10 +40,4 @@ pub struct CTailIoSnap {
     pub temp_written: i64,
 }
 
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CTailOwnerCounters {
-    pub list_pages: u64,
-    pub page_writes: u64,
-    pub owner_writes: u64,
-    pub owner_peak: u64,
-}
+pub use crate::tail_pass::rehome::Counters as CTailOwnerCounters;

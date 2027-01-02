@@ -26,16 +26,7 @@ pub struct F2RsPartKeyC {
     pub header_blk: u32,
 }
 
-#[derive(Copy, Clone, Debug)]
-pub struct F2RsPartFpEntryC {
-    pub part_gen: u64,
-    pub header_blk: u32,
-    pub min_xid: u64,
-    pub dv_blk: u32,
-    pub dv_gen: u64,
-    pub flags: u16,
-    pub ext_flags: u8,
-}
+pub use crate::f2_root::cache_plan::PlanPartFpEntry as F2RsPartFpEntryC;
 
 #[derive(Copy, Clone, Debug)]
 pub struct F2RsPlanPartStatInC {
@@ -44,12 +35,7 @@ pub struct F2RsPlanPartStatInC {
     pub has_tail: bool,
 }
 
-#[derive(Copy, Clone, Debug, Default)]
-pub struct F2RsPlanPartStatsOutC {
-    pub nparts: u64,
-    pub uncompacted: u64,
-    pub tails: u64,
-}
+pub use sift_f2_wire::cost_est::CostPartStats as F2RsPlanPartStatsOutC;
 
 #[derive(Copy, Clone, Debug)]
 pub struct F2RsAutoCandSummaryC {
@@ -65,15 +51,7 @@ pub struct F2RsAutoCandSummaryC {
 impl From<&F2RsPartFpEntryC> for crate::f2_root::cache_plan::PlanPartFpEntry {
     #[inline]
     fn from(e: &F2RsPartFpEntryC) -> Self {
-        Self {
-            part_gen: e.part_gen,
-            header_blk: e.header_blk,
-            min_xid: e.min_xid,
-            dv_blk: e.dv_blk,
-            dv_gen: e.dv_gen,
-            flags: e.flags,
-            ext_flags: e.ext_flags,
-        }
+        *e
     }
 }
 

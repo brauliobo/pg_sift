@@ -323,6 +323,7 @@ impl WireLayout {
 }
 
 /// 32-byte section header (`SiftPreaggSecHdr`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct PreaggSecHdr {
     pub magic: u32,
