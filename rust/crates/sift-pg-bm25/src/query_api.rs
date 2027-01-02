@@ -69,15 +69,15 @@ pub(crate) fn checked_call(call: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
     let status = call(&mut err);
     check_r3(status, &err);
 }
-fn raise_query_limit(msg: &str, detail: &str, hint: &str) -> ! {
+fn raise_query_limit(msg: &str, detail: core::fmt::Arguments<'_>, hint: &str) -> ! {
     let mut eb = SiftErrBuf::default();
-    eb.set(SiftStatus::ErrLimit, msg, detail, hint);
+    eb.set(SiftStatus::ErrLimit, msg, &format!("{detail}"), hint);
     unsafe { bm25_raise(SiftStatus::ErrLimit, &eb) };
 }
 fn check_query_bytes(bytes: &[u8], max_bytes: i64) {
     if bytes.len() as i64 > max_bytes {
-        let detail = format!("The query has {} bytes, the maximum is {}.", bytes.len(), max_bytes as i32);
-        raise_query_limit("sift query is too long", &detail, "");
+        let args = format_args!("The query has {} bytes, the maximum is {}.", bytes.len(), max_bytes as i32);
+        raise_query_limit("sift query is too long", args, "");
     }
     crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(bytes));
 }
@@ -96,8 +96,8 @@ pub fn sift_query_parse_any<'a>(sources: &[&[u8]]) -> &'a mut SiftQuery {
     for &bytes in sources {
         total_bytes += bytes.len() as i64;
         if total_bytes > lim.query_any_bytes {
-            let detail = format!("The queries have {} bytes, the maximum is {}.", total_bytes, lim.query_any_bytes);
-            raise_query_limit("sift query array is too long", &detail, "Search fewer terms or split the query.");
+            let args = format_args!("The queries have {} bytes, the maximum is {}.", total_bytes, lim.query_any_bytes);
+            raise_query_limit("sift query array is too long", args, "Search fewer terms or split the query.");
         }
         check_query_bytes(bytes, lim.query_bytes);
         crate::host::unwrap_or_raise(crate::host::check_interrupts_err());

@@ -241,12 +241,12 @@ test_weighted_fold_mixed_aggs(void)
 	uint64		i32_valid[SIFT_VEC_WORDS] = {0x17};	/* row 3 is NULL */
 	uint64		num_valid[SIFT_VEC_WORDS] = {0x1B};	/* row 2 is NaN (invalid + nan bit) */
 	uint64		num_nan[SIFT_VEC_WORDS] = {0x04};
-	SiftVec		v_mem = {.type = SVEC_I64,.all_valid = true,.data = members_data};
-	SiftVec		v_i32 = {.type = SVEC_I32,.all_valid = false,.data = i32_data,.valid = i32_valid};
-	SiftVec		v_i64 = {.type = SVEC_I64,.all_valid = true,.data = i64_data};
-	SiftVec		v_f64 = {.type = SVEC_F64,.all_valid = true,.data = f64_data};
-	SiftVec		v_n64 = {.type = SVEC_NUM64,.all_valid = false,.data = n64_data,.valid = num_valid,.nan = num_nan};
-	SiftVec		v_wide = {.type = SVEC_NUM128,.all_valid = true,.data = n128_data};
+	SiftVec		v_mem = {.type = SVEC_I64,.len = 5,.all_valid = true,.data = members_data};
+	SiftVec		v_i32 = {.type = SVEC_I32,.len = 5,.all_valid = false,.data = i32_data,.valid = i32_valid};
+	SiftVec		v_i64 = {.type = SVEC_I64,.len = 5,.all_valid = true,.data = i64_data};
+	SiftVec		v_f64 = {.type = SVEC_F64,.len = 5,.all_valid = true,.data = f64_data};
+	SiftVec		v_n64 = {.type = SVEC_NUM64,.len = 5,.all_valid = false,.data = n64_data,.valid = num_valid,.nan = num_nan};
+	SiftVec		v_wide = {.type = SVEC_NUM128,.len = 5,.all_valid = true,.data = n128_data};
 	SiftAggCall aggs[10] = {
 		{.kind = SAGG_COUNT_STAR},
 		{.kind = SAGG_COUNT,.arg = {.typid = INT4OID}},
@@ -316,8 +316,8 @@ test_idempotent_only_single_pass(void)
 	SiftScopeWeights w = {.col = {.attno = 1,.typid = INT8OID},.entries = entries,.mask = 7,.byval = true};
 	int64		mem_data[2] = {1, 2};
 	int64		val_data[2] = {42, -9};
-	SiftVec		v_mem = {.type = SVEC_I64,.all_valid = true,.data = mem_data};
-	SiftVec		v_val = {.type = SVEC_I64,.all_valid = true,.data = val_data};
+	SiftVec		v_mem = {.type = SVEC_I64,.len = 2,.all_valid = true,.data = mem_data};
+	SiftVec		v_val = {.type = SVEC_I64,.len = 2,.all_valid = true,.data = val_data};
 	SiftAggCall aggs[3] = {
 		{.kind = SAGG_MIN,.arg = {.typid = INT8OID}},
 		{.kind = SAGG_MAX,.arg = {.typid = INT8OID}},
@@ -343,8 +343,8 @@ test_fallback_frozen_and_stddev(void)
 	SiftScopeWeights w = {.col = {.attno = 1,.typid = INT8OID},.entries = entries,.mask = 7,.byval = true};
 	int64		mem_data[1] = {7};
 	double		val_data[1] = {2.5};
-	SiftVec		v_mem = {.type = SVEC_I64,.all_valid = true,.data = mem_data};
-	SiftVec		v_val = {.type = SVEC_F64,.all_valid = true,.data = val_data};
+	SiftVec		v_mem = {.type = SVEC_I64,.len = 1,.all_valid = true,.data = mem_data};
+	SiftVec		v_val = {.type = SVEC_F64,.len = 1,.all_valid = true,.data = val_data};
 	SiftAggCall aggs[2] = {
 		{.kind = SAGG_COUNT_STAR},
 		{.kind = SAGG_SUM,.arg = {.typid = FLOAT8OID}},
@@ -389,8 +389,8 @@ test_emit_repeats_weighted_rows(void)
 	SiftScopeWeights w = {.col = {.attno = 1,.typid = INT8OID},.entries = entries,.mask = 15,.byval = true};
 	int64		mem_data[4] = {1, 2, 3, 99};
 	int64		val_data[4] = {10, -4, 7, 1000};
-	SiftVec		v_mem = {.type = SVEC_I64,.all_valid = true,.data = mem_data};
-	SiftVec		v_val = {.type = SVEC_I64,.all_valid = true,.data = val_data};
+	SiftVec		v_mem = {.type = SVEC_I64,.len = 4,.all_valid = true,.data = mem_data};
+	SiftVec		v_val = {.type = SVEC_I64,.len = 4,.all_valid = true,.data = val_data};
 	SiftAggCall aggs[5] = {
 		{.kind = SAGG_COUNT_STAR},
 		{.kind = SAGG_SUM,.arg = {.typid = INT8OID}},
