@@ -365,7 +365,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mcxt_of(ptr: *const crate::scope::store::structs::CScopeParts) -> *mut sift_abi::HostMemCtx => sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr as *mut _);
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_mcxt_set_parent(cx: &sift_abi::HostMemCtx, parent: &sift_abi::HostMemCtx) {
+pub(crate) fn sift_pg_w6b_mcxt_set_parent(cx: &sift_abi::HostMemCtx, parent: &sift_abi::HostMemCtx) {
     unsafe {
         sift_pg_base::pg::externs::MemoryContextSetParent(cx.as_ptr(), parent.as_ptr());
     }

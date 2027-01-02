@@ -40,7 +40,7 @@ pub(crate) struct PreaggFloorCtx {
 /* ---- Dim Plan FileSet I/O ---- */
 /// # Safety
 /// The values of `plan` have its lengths.
-pub(crate) unsafe fn sift_pg_dim_plan_write_fs(
+pub(crate) fn sift_pg_dim_plan_write_fs(
     files: FileSetRef<'_>,
     name: &CStr,
     plan: &CScopeDimPlan,

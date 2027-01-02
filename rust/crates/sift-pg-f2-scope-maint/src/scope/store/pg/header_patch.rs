@@ -115,7 +115,7 @@ pub(crate) struct PatchedPart<'a> {
 impl<'a> PatchedPart<'a> {
     /// # Safety
     /// The part is an open part of the relation.
-    pub(crate) unsafe fn new(rel: &'a HostRel, part: &'a CSiftPart) -> Self {
+    pub(crate) fn new(rel: &'a HostRel, part: &'a CSiftPart) -> Self {
         Self { rel, part }
     }
     fn damaged(&self, block: u32, what: &str) -> SiftError {

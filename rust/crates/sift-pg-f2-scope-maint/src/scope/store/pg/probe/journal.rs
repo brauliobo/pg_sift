@@ -48,7 +48,7 @@ impl JournalRows<'_, '_, '_> {
             return Ok(());
         }
         // SAFETY: the values are those of the two columns.
-        let (a, b) = unsafe { (code.code(a)?, key.code(b)?) };
+        let (a, b) = { (code.code(a)?, key.code(b)?) };
         self.visits += 1;
         self.out.put(a, b)
     }

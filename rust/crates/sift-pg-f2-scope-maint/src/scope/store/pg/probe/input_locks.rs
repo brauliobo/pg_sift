@@ -26,7 +26,7 @@ impl InputLocks {
     ///
     /// # Safety
     /// The relation is an index of scope summaries.
-    pub(crate) unsafe fn of_scope(index: &HostRel, scope: i32) -> Result<Option<Self>, SiftError> {
+    pub(crate) fn of_scope(index: &HostRel, scope: i32) -> Result<Option<Self>, SiftError> {
         // SAFETY: the caller answers for the relation, whose declarations live as long as it is open.
         unsafe {
             let Some(specs) = scope_specs(index.as_ptr()).as_ref().filter(|specs| scope < specs.n) else {
@@ -47,7 +47,7 @@ impl InputLocks {
     ///
     /// # Safety
     /// The relation is an index of one of these kinds on the table `heap`.
-    pub(crate) unsafe fn of_derived(heap: &HostRel, index: &HostRel) -> Result<Option<Self>, SiftError> {
+    pub(crate) fn of_derived(heap: &HostRel, index: &HostRel) -> Result<Option<Self>, SiftError> {
         // SAFETY: the caller answers for the relations.
         unsafe {
             if sift_pg_w5b_rel_is_scope_am(index.as_ptr()) {

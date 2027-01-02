@@ -38,7 +38,7 @@ struct Resolver<'a> {
 /// # Safety
 /// The pointers are the live parts, plan snapshot and open summary of one read, and `p` was
 /// allocated in the current memory context.
-pub(crate) unsafe fn add_named_parts(
+pub(crate) fn add_named_parts(
     p: &mut CScopeParts,
     plan: &CPlanSnapshot,
     meta: &SiftScopeMetaC,

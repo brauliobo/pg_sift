@@ -88,7 +88,7 @@ impl<'m> PairColumn<'m> {
     }
     /// # Safety
     /// The datum is a value of this column.
-    pub(crate) unsafe fn code(&self, datum: u64) -> Result<i64, SiftError> {
+    pub(crate) fn code(&self, datum: u64) -> Result<i64, SiftError> {
         let mut code = 0;
         // SAFETY: the caller answers for the datum.
         call_host(|err| unsafe {
@@ -290,11 +290,11 @@ pub(crate) struct PairRow<'r, 'a> {
 impl PairRow<'_, '_> {
     pub(crate) fn a(&self) -> Result<i64, SiftError> {
         // SAFETY: the scan stays on the row while this value lives.
-        unsafe { self.columns.0.code(self.a) }
+        self.columns.0.code(self.a)
     }
     pub(crate) fn b(&self) -> Result<i64, SiftError> {
         // SAFETY: as in `a`.
-        unsafe { self.columns.1.code(self.b) }
+        self.columns.1.code(self.b)
     }
 }
 

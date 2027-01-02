@@ -105,7 +105,7 @@ pub(crate) fn sift_f2b_hook_mm_reads(st_ptr: &CF2Store, c_ptr: &CScopeCfgFull, l
     }
     false
 }
-pub(crate) unsafe fn sift_f2b_hook_mm_bind_from(c: &mut CScopeCfgFull, st: &CF2Store, fr: i32) {
+pub(crate) fn sift_f2b_hook_mm_bind_from(c: &mut CScopeCfgFull, st: &CF2Store, fr: i32) {
     unsafe {
         let (ms, cols) = (&*c.map_meas, (*st.schema).cols);
         for i in (fr.max(0) as usize)..usize::from(ms.n) {
@@ -124,9 +124,11 @@ pub(crate) unsafe fn sift_f2b_hook_mm_bind_from(c: &mut CScopeCfgFull, st: &CF2S
         }
     }
 }
-unsafe fn bind_maps_inner(c: &mut CScopeCfgFull, st: &CF2Store, ms_ptr: &CScopeMapMeasures) {
+fn bind_maps_inner(c: &mut CScopeCfgFull, st: &CF2Store, ms_ptr: &CScopeMapMeasures) {
     c.map_meas = core::ptr::from_ref(ms_ptr).cast();
-    unsafe { sift_f2b_hook_mm_bind_from(c, st, 0) };
+    {
+        sift_f2b_hook_mm_bind_from(c, st, 0)
+    };
     c.dset_filter_meas = unsafe {
         sift_dset_filter_pick(
             core::ptr::from_ref(ms_ptr).cast::<SiftScopeMapMeasuresC>().as_ref(),
@@ -154,7 +156,9 @@ pub(crate) fn sift_f2b_hook_mm_bind(c: &mut CScopeCfgFull, st: &CF2Store, ms: &C
             return false;
         }
     }
-    unsafe { bind_maps_inner(c, st, ms) };
+    {
+        bind_maps_inner(c, st, ms)
+    };
     true
 }
 pub(crate) fn sift_f2b_hook_mm_cuts_match(c: &CScopeCfgFull, ms: &CScopeMapMeasures) -> bool {

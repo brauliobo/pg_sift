@@ -198,7 +198,7 @@ fn unopened() -> SiftError {
 impl<'r, 'cx> Opener<'r, 'cx> {
     /// # Safety
     /// The relations of the read are open and its snapshot is live while the opened scope is used.
-    unsafe fn new(read: &'r ScopeRead<'r, 'r>, store: &'cx mut CF2Store) -> Result<Self, SiftError> {
+    fn new(read: &'r ScopeRead<'r, 'r>, store: &'cx mut CF2Store) -> Result<Self, SiftError> {
         let mut plan = ptr::null();
         // SAFETY: the relation of the read is open; `cx` holds the handle, the plan and the reference.
         unsafe {

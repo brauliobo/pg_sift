@@ -130,7 +130,7 @@ pub(crate) fn sift_rs_f2b_rowset_room(
     let rs = &mut *a;
     grow_rowset_inner(rs, extra, has_time, nrings as usize, usize::from(ndims), usize::from(nmeas))
 }
-pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
+pub(crate) fn sift_rs_f2b_rowset_put_rows(
     a: &mut CScopeRowSet,
     src_r: &SiftScopeRowsFullC,
     rows: impl Iterator<Item = (usize, u32)>,
@@ -180,7 +180,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
+pub(crate) fn sift_rs_f2b_rowset_finish_cols(
     a: &mut CScopeRowSet,
     nrings: u32,
     ndims: u16,
@@ -261,7 +261,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_rowset_copy_cached_part(
+pub(crate) fn sift_rs_f2b_rowset_copy_cached_part(
     a: &mut CScopeRowSet,
     c: &CSiftSlabCacheEntry,
     slot: i32,
@@ -319,12 +319,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_copy_cached_part(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_rowset_to_cache_entry(
-    a: &CScopeRowSet,
-    at: u32,
-    nrings: u8,
-    out: &mut CSiftSlabCacheEntry,
-) {
+pub(crate) fn sift_rs_f2b_rowset_to_cache_entry(a: &CScopeRowSet, at: u32, nrings: u8, out: &mut CSiftSlabCacheEntry) {
     unsafe {
         let (rs, off) = (a, at as usize);
         *out = sift_pg_base::zero::FromZeros::new_zeroed();

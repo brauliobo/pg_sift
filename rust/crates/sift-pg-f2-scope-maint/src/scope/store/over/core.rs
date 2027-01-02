@@ -68,7 +68,7 @@ pub(crate) fn span_month(month: i32) -> CSiftScopeSpan {
     from_span_bounds(SpanBounds::from_month(month))
 }
 /* ---- 1. over_index.c ---- */
-pub(crate) unsafe fn sift_rs_f2b_rowset_index(
+pub(crate) fn sift_rs_f2b_rowset_index(
     p: &crate::scope::store::structs::CScopeParts,
     a: &mut crate::scope::store::structs::CScopeRowSet,
 ) -> Result<(), sift_host::SiftError> {
@@ -211,7 +211,7 @@ pub fn sift_f2s_sink_take(sink: &mut CSiftF2sSink, d: i32) -> *mut c_void {
         c
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_rowset_run_sink(
+pub(crate) fn sift_rs_f2b_rowset_run_sink(
     a: &crate::scope::store::structs::CScopeRowSet,
     run: u32,
     span: CSiftScopeSpan,
@@ -231,14 +231,14 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_run_sink(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_rowset_sink(
+pub(crate) fn sift_rs_f2b_rowset_sink(
     p: &crate::scope::store::structs::CScopeParts,
     a: &crate::scope::store::structs::CScopeRowSet,
     scope_key: i64,
     span: CSiftScopeSpan,
     k: &mut CSiftF2sSink,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         super::rt::key_runs(p, a, scope_key)?.into_iter().try_for_each(|run| {
             crate::pg::check_interrupts()?;
             sift_rs_f2b_rowset_run_sink(a, run, span, k)

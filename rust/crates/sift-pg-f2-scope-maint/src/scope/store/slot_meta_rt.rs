@@ -270,8 +270,8 @@ pub(crate) unsafe fn sift_f2s_slot_gdir(p_ptr: &CScopeParts, s: &CScopeSlot) -> 
         s.gdir.get()
     }
 }
-pub(crate) unsafe fn sift_f2s_slot_gdesc<'a>(p_ptr: &CScopeParts, s: &'a CScopeSlot, g: u32) -> &'a CSiftGranuleDesc {
-    unsafe { &granule_window(p_ptr, s, g)[0] }
+pub(crate) fn sift_f2s_slot_gdesc(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32) -> CSiftGranuleDesc {
+    unsafe { granule_window(p_ptr, s, g)[0] }
 }
 /// # Safety
 /// The window is valid until the next directory load for this slot.
@@ -423,7 +423,7 @@ unsafe fn slot_col_zones(p_ptr: &CScopeParts, s: &CScopeSlot, phys: i32) -> *mut
     }
 }
 fn missing_zone(p_ptr: &CScopeParts, s: &CScopeSlot, mn: bool, g: u32) -> CSiftZone {
-    unsafe {
+    {
         CSiftZone {
             lo_bits: 0,
             hi_bits: 0,

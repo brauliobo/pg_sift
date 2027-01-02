@@ -310,7 +310,7 @@ pub(crate) fn sift_f2s_bridge_build_end(slot: i32, defer_to_xact: bool) {
     bridge_build_release_slot(slot);
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2s_bridge_drop_part(rel: &HostRel, part_id: u64) -> i32 {
+pub(crate) fn sift_f2s_bridge_drop_part(rel: &HostRel, part_id: u64) -> i32 {
     unsafe {
         let s = bridge_get(false);
         if s.is_null() {

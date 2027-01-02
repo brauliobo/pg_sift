@@ -161,7 +161,7 @@ pub(crate) unsafe fn sift_f2b_hook_snapshot_run(
 }
 impl CScopeCursor {
     pub(crate) fn capture(&mut self, mr: &CManifestRead, flags: u32) -> Result<(), sift_host::SiftError> {
-        unsafe {
+        {
             Phase::Capture.visit();
             let scan = self;
             let mut out = InputWriter::new()?;
@@ -172,7 +172,7 @@ impl CScopeCursor {
             Ok(())
         }
     }
-    pub(crate) unsafe fn bind_source(&mut self) {
+    pub(crate) fn bind_source(&mut self) {
         let scan = self;
         let inp = unsafe { &*scan.input };
         let pa =
@@ -190,7 +190,7 @@ impl CScopeCursor {
             pad1: [0; 7],
         };
     }
-    unsafe fn release_part(&mut self) -> Result<(), sift_host::SiftError> {
+    fn release_part(&mut self) -> Result<(), sift_host::SiftError> {
         if self.part.is_null() {
             return Ok(());
         }
@@ -203,15 +203,17 @@ impl CScopeCursor {
         self.part = ptr::null_mut();
         result
     }
-    pub(crate) unsafe fn close(&mut self) -> Result<(), sift_host::SiftError> {
-        unsafe {
+    pub(crate) fn close(&mut self) -> Result<(), sift_host::SiftError> {
+        {
             self.release_part()?;
             self.file = None;
             Ok(())
         }
     }
     pub(crate) fn begin_pass(&mut self) -> Result<(), sift_host::SiftError> {
-        unsafe { self.close()? };
+        {
+            self.close()?
+        };
         self.opened = 0;
         self.windows = 0;
         self.max_window = 0;
@@ -414,7 +416,7 @@ impl CScopeCursor {
         unsafe {
             sift_pg_scan_pair_fold(scan.pm.cast(), false);
         }
-        unsafe { scan.close() }?;
+        { scan.close() }?;
         #[cfg(feature = "testing")]
         if unsafe { (*scan.cfg).report_progress } {
             let pid = unsafe { sift_pg_base::pg::externs::MyProcPid };

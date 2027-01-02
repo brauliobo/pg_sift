@@ -209,7 +209,7 @@ impl PairRel {
 ///
 /// # Safety
 /// The configuration is one of the index.
-pub(crate) unsafe fn pairs_lead(
+pub(crate) fn pairs_lead(
     heap: &HostRel,
     index: &HostRel,
     sc: &CScopeCfgFull,

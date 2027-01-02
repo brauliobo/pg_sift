@@ -372,7 +372,7 @@ pub(crate) fn sift_f2b_hook_delta_read_period_cube(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_dset_cand_ids<'a>(
+pub(crate) fn sift_f2b_hook_delta_dset_cand_ids<'a>(
     sc: &ScopeHandle,
     cand: &'a SiftScopeCubeAccC,
     out: &mut SiftScopeCubeAccC,
@@ -522,7 +522,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
+pub(crate) fn sift_f2b_hook_added_keyset_member_apply(
     p_ptr: &CScopeParts,
     f: &[u64; 39],
     ml: i32,

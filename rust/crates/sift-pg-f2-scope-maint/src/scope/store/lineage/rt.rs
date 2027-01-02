@@ -359,7 +359,7 @@ pub(crate) fn sift_f2b_hook_commit_lineage_cas_run(
     or: &CSiftManifestScopeRef,
     release: &[sift_abi::ffi::CSiftExtent],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         let mut app = false;
         sift_pg_manifest_commit_scopes(
             rel,

@@ -220,7 +220,7 @@ fn read_granule_cube(p: &CScopeParts, gidx: u32, month: i32) -> Result<Option<Si
 impl<'a> ScopeEntity<'a> {
     /// # Safety
     /// `parts` are those of an open scope: its relations stay open and its snapshot live for `'a`.
-    pub(crate) unsafe fn new(parts: &'a CScopeParts) -> Self {
+    pub(crate) fn new(parts: &'a CScopeParts) -> Self {
         Self { parts }
     }
     /// Runs a read that raises its errors.

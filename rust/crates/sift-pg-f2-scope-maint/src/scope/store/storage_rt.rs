@@ -91,7 +91,7 @@ fn refs_extents(
         Ok(out)
     }
 }
-unsafe fn release_made_inner(rel: &HostRel, refs: &mut [CSiftManifestScopeRef]) -> Result<(), sift_host::SiftError> {
+fn release_made_inner(rel: &HostRel, refs: &mut [CSiftManifestScopeRef]) -> Result<(), sift_host::SiftError> {
     {
         let made = refs_extents(rel, refs, None)?;
         for r in refs.iter_mut() {
@@ -103,7 +103,7 @@ unsafe fn release_made_inner(rel: &HostRel, refs: &mut [CSiftManifestScopeRef]) 
         Ok(())
     }
 }
-pub(crate) unsafe fn release_made_quiet(rel: &HostRel, refs: &mut [CSiftManifestScopeRef]) {
+pub(crate) fn release_made_quiet(rel: &HostRel, refs: &mut [CSiftManifestScopeRef]) {
     unsafe {
         if release_made_inner(rel, refs).is_err() {
             sift_pg_fsm_note_orphans(rel.as_ptr());

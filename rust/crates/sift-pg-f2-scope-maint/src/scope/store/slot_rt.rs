@@ -289,7 +289,7 @@ pub(crate) fn sift_f2s_build_view(
         if !p.batch.get().covers(slot_idx, g) {
             read_headers(p, s, g, hdrlen);
         }
-        let gd = *sift_f2s_slot_gdesc(p, s, g);
+        let gd = sift_f2s_slot_gdesc(p, s, g);
         *gd_out = gd;
         let batch = p.batch.get();
         let rec = batch.headers.add(((g - batch.first) as usize) * (hdrlen as usize));
@@ -549,7 +549,7 @@ pub(crate) unsafe fn sift_f2s_slot_granule_cols(
     unsafe {
         let part = slot_part_open(p_ptr, s);
         Phase::SlotGranuleCols.visit();
-        let gd = *sift_f2s_slot_gdesc(p_ptr, s, g);
+        let gd = sift_f2s_slot_gdesc(p_ptr, s, g);
         *gd_out = gd;
         let mut rec = ptr::null_mut();
         let p_ptr = p_ptr;

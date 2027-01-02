@@ -222,7 +222,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
     fn named_parts(&mut self) -> Result<NamedParts, SiftError> {
         let parts = self.p.as_deref_mut().ok_or_else(unopened)?;
         // SAFETY: `open_parts` made the parts in the context of the reader.
-        unsafe { add_named_parts(parts, self.plan, &self.sc.meta) }
+        add_named_parts(parts, self.plan, &self.sc.meta)
     }
     fn manifest_moved(&mut self) -> Result<bool, SiftError> {
         let mut version = 0;

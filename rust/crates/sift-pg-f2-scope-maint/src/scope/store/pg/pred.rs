@@ -132,7 +132,7 @@ impl CScopeParts {
     ///
     /// # Safety
     /// The slot is one of these parts.
-    unsafe fn stored_column(&self, slot: &CScopeSlot, leaf: i32) -> Result<i32, SiftError> {
+    fn stored_column(&self, slot: &CScopeSlot, leaf: i32) -> Result<i32, SiftError> {
         // SAFETY: the caller answers for the slot.
         {
             let column = slot.column(self, leaf)?.direct_leaf();
@@ -171,15 +171,10 @@ impl ScopePredicate {
     ///
     /// # Safety
     /// The slot is one of the parts.
-    pub(crate) unsafe fn mark_read(
-        &self,
-        p: &CScopeParts,
-        slot: &CScopeSlot,
-        want: &mut [bool],
-    ) -> Result<(), SiftError> {
+    pub(crate) fn mark_read(&self, p: &CScopeParts, slot: &CScopeSlot, want: &mut [bool]) -> Result<(), SiftError> {
         for leaf in self.columns.iter().flat_map(|column| column.leaf..column.leaf + column.lanes) {
             // SAFETY: the caller answers for the slot.
-            want[unsafe { p.stored_column(slot, leaf) }? as usize] = true;
+            want[{ p.stored_column(slot, leaf) }? as usize] = true;
         }
         Ok(())
     }
@@ -265,7 +260,7 @@ impl ScopePredicate {
     ///
     /// # Safety
     /// As for [`Self::filter`].
-    unsafe fn decode(
+    fn decode(
         &self,
         p: &CScopeParts,
         slot: &CScopeSlot,
@@ -332,7 +327,7 @@ impl ClauseTest {
     }
     /// # Safety
     /// The cells have the row.
-    unsafe fn passes(
+    fn passes(
         &self,
         p: &CScopeParts,
         columns: &[ClauseColumn],
@@ -397,16 +392,21 @@ impl Validity<'_> {
         }
     }
 }
-/// # Safety
-/// The granule has the column.
-unsafe fn chunk_flags(granule: &CGranuleView, column: i32) -> u16 {
-    // SAFETY: the caller answers for the column; chunk 0 holds the row ids.
-    unsafe { (*granule.hdr.add(1).cast::<CChunkRef>().add(column as usize + 1)).flags }
+fn chunk_flags(granule: &CGranuleView, column: i32) -> u16 {
+    let Ok(idx) = usize::try_from(column).map(|c| c + 1) else {
+        return 0;
+    };
+    // SAFETY: `granule.hdr` is followed by `nchunks` `CChunkRef` records.
+    let chunks = unsafe {
+        let ptr: *const CChunkRef = granule.hdr.add(1).cast();
+        opt_slice(ptr, usize::from((*granule.hdr).nchunks))
+    };
+    chunks.get(idx).map_or(0, |c| c.flags)
 }
 impl OpenChunk {
     /// # Safety
     /// The granule is a complete record.
-    unsafe fn of(granule: &CGranuleView, column: i32) -> Result<Self, SiftError> {
+    fn of(granule: &CGranuleView, column: i32) -> Result<Self, SiftError> {
         let mut chunk = CChunk::default();
         sift_r3_chunk_open(granule, column + 1, &mut chunk)?;
         Ok(Self(chunk))

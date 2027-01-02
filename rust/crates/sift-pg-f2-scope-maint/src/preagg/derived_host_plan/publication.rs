@@ -145,7 +145,7 @@ pub(crate) fn sift_host_derived_scope_post_publish(
     superseded: &SiftPartDesc,
     build: &SiftDerivedBuild<'_>,
 ) {
-    unsafe {
+    {
         if let Some(root) = (*build).ledger.records.first() {
             sift_scope_am_release_superseded(index, superseded, &root.part);
         }

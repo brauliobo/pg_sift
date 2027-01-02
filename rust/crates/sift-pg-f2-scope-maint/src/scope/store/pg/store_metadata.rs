@@ -331,7 +331,7 @@ pub(crate) fn sift_pg_w6b_progress_par_incr_part() {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_pgstat_progress_parallel_incr_param() };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_progress_set_parts_total(heap: &HostRel, total: i64, is_part_out: &mut bool) {
+pub(crate) fn sift_pg_w6b_progress_set_parts_total(heap: &HostRel, total: i64, is_part_out: &mut bool) {
     unsafe {
         *is_part_out =
             crate::scope::store::pg::reads::sift_f2s_pg_w6b_progress_set_parts_total(total, heap.as_ptr()) != 0;

@@ -491,7 +491,7 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p: &CScopeParts) -> u64 {
     }
 }
 pub(crate) unsafe fn sift_f2s_granule_done(p: &CScopeParts, slot: &CScopeSlot, g: u32) {
-    unsafe {
+    {
         let rows = u32::from(sift_f2s_slot_gdesc(p, slot, g).nrows);
         let report = p.cfg().report_progress;
         let blocks = if report {

@@ -86,7 +86,7 @@ pub(crate) struct InputWriter<'m> {
 impl InputWriter<'_> {
     /// # Safety
     /// The current memory context outlives the writer.
-    pub(crate) unsafe fn new() -> Result<Self, SiftError> {
+    pub(crate) fn new() -> Result<Self, SiftError> {
         let input = NonNull::new(host_palloc(size_of::<CScopeInput>(), false)?.cast::<CScopeInput>());
         let input = input.ok_or_else(|| SiftError::invariant("a scope input without memory"))?;
         let empty = CScopeInput {

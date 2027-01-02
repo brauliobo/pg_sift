@@ -166,7 +166,7 @@ fn merge_passes(s: &mut ScopeSpool<'_>, run_rows: u32) -> Result<(), SiftError> 
 impl<'m> ScopeSpool<'m> {
     /// # Safety
     /// The tracker has started, and it outlives the spool.
-    unsafe fn new(tracker: &'m UnsafeCell<CMemTracker>, spooled: Spooled) -> Result<Self, SiftError> {
+    fn new(tracker: &'m UnsafeCell<CMemTracker>, spooled: Spooled) -> Result<Self, SiftError> {
         const ROW: usize = size_of::<CSiftScopeMemberKey>();
         // SAFETY: the caller answers for the tracker.
         unsafe {
@@ -365,7 +365,7 @@ pub(crate) struct SpoolMemory<'m>(pub(crate) &'m UnsafeCell<CMemTracker>);
 impl<'m> SpoolMemory<'m> {
     pub(crate) fn spool(self, spooled: Spooled) -> Result<ScopeSpool<'m>, SiftError> {
         // SAFETY: the tracker lives for `'m`.
-        unsafe { ScopeSpool::new(self.0, spooled) }
+        ScopeSpool::new(self.0, spooled)
     }
 }
 /// Puts the pairs of `groups` and `hop` that meet in one group into `out`.

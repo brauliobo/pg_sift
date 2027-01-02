@@ -195,7 +195,7 @@ pub(crate) fn sift_f2s_unseen_rows(p_ptr: &CScopeParts, s: &CScopeSlot, g: u32, 
     rows[..k].copy_from_slice(&merged[..k]);
     k as u32
 }
-pub(crate) unsafe fn sift_f2s_rowset_room(a_ptr: &mut CScopeRowSet, sc: &CScopeCfgFull, extra: u32) {
+pub(crate) fn sift_f2s_rowset_room(a_ptr: &mut CScopeRowSet, sc: &CScopeCfgFull, extra: u32) {
     unsafe {
         pg_global::result(|| {
             sift_rs_f2b_rowset_room(
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_f2s_rowset_new(p: &CScopeParts, owned_only: bool) -> *
         a
     }
 }
-pub(crate) unsafe fn sift_f2s_rowset_append(
+pub(crate) fn sift_f2s_rowset_append(
     a_ptr: &mut CScopeRowSet,
     sc: &CScopeCfgFull,
     r_ptr: &SiftScopeRowsFullC,
@@ -373,7 +373,7 @@ pub(crate) fn sift_f2s_added_rows(
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_rowset_finish(p_ptr: &CScopeParts, a_ptr: &mut CScopeRowSet) {
+pub(crate) fn sift_f2s_rowset_finish(p_ptr: &CScopeParts, a_ptr: &mut CScopeRowSet) {
     unsafe {
         let a = &mut *a_ptr;
         let sc = p_ptr.cfg();
@@ -389,12 +389,7 @@ pub(crate) unsafe fn sift_f2s_rowset_finish(p_ptr: &CScopeParts, a_ptr: &mut CSc
         });
     }
 }
-pub(crate) unsafe fn sift_f2s_rowset_member_sink(
-    a: &CScopeRowSet,
-    member: i64,
-    span: CSiftScopeSpan,
-    k: &mut CSiftF2sSink,
-) {
+pub(crate) fn sift_f2s_rowset_member_sink(a: &CScopeRowSet, member: i64, span: CSiftScopeSpan, k: &mut CSiftF2sSink) {
     unsafe {
         if a.nruns == 0 || a.member.is_null() {
             return;

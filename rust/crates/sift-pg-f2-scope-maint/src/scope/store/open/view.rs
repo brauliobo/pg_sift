@@ -29,7 +29,7 @@ impl ScopeHandle {
     }
     pub fn entity(&self) -> ScopeEntity<'_> {
         // SAFETY: the relations and the snapshot of an open scope stay open with it.
-        unsafe { ScopeEntity::new(self.parts()) }
+        ScopeEntity::new(self.parts())
     }
     pub(crate) fn cfg(&self) -> &CScopeCfgFull {
         // SAFETY: the opener stored the configuration, which it no longer changes and which lives as long as the handle.

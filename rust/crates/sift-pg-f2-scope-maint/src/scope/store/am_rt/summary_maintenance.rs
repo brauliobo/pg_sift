@@ -395,11 +395,7 @@ fn superseded_blocks(
         Ok(blocks)
     }
 }
-pub(crate) unsafe fn sift_scope_am_release_superseded(
-    index: &sift_abi::HostRel,
-    old: &SiftPartDesc,
-    new: &SiftPartDesc,
-) {
+pub(crate) fn sift_scope_am_release_superseded(index: &sift_abi::HostRel, old: &SiftPartDesc, new: &SiftPartDesc) {
     unsafe {
         crate::pg_result(index.as_ptr(), || {
             let (cx, guard) = crate::scope::store::pg_leaf::enter_temp_mcxt(c"sift scope release superseded".as_ptr())?;

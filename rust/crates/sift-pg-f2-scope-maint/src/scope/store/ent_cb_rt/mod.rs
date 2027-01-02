@@ -25,7 +25,7 @@ pub(super) use crate::scope::store::dims::ent_slot::sift_rs_f2b_tail_ring_topk;
 pub(super) use core::ptr;
 pub(super) use sift_abi::format::SIFT_ZONE_NONE;
 use sift_host::SiftError;
-pub(super) unsafe fn with_reset_gcx<R>(p: &CScopeParts, f: impl FnOnce() -> R) -> R {
+pub(super) fn with_reset_gcx<R>(p: &CScopeParts, f: impl FnOnce() -> R) -> R {
     unsafe {
         let gcx = crate::pg_result_val(p.base_relation(), || p.granule_cx());
         let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
@@ -43,7 +43,7 @@ pub(super) fn zone_of(z: &CSiftZone, unit: i64) -> SiftScopeZoneC {
     }
 }
 fn src_head(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranHeadC, SiftError> {
-    unsafe {
+    {
         let sc = p.cfg();
         let (s, g) = p.require_granule(gidx);
         let mut h = SiftScopeGranHeadC {
@@ -121,7 +121,7 @@ fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, SiftError>
     }
 }
 fn src_rows(p: &CScopeParts, gidx: u32, r: &mut SiftScopeRowsFullC) -> Result<(), SiftError> {
-    unsafe {
+    {
         let (s, g) = p.require_granule(gidx);
         let flags = DEC_BATCH | DEC_REUSE_MEMBER | DEC_MEMBER_FIRST;
         with_reset_gcx(p, || {

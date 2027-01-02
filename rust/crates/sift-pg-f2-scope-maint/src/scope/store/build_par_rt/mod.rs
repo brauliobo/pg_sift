@@ -491,9 +491,13 @@ pub(super) unsafe fn participate(
                 let _ = sift_pg_w6b_mem_used(&mut *mem);
             }
         }
-        unsafe { scan.close()? };
+        {
+            scan.close()?
+        };
     } else {
-        unsafe { scan.bind_source() };
+        {
+            scan.bind_source()
+        };
         let mut spec = unsafe { (*sh).spec };
         let mut maps_local: CScopeMapMeasures = FromZeros::new_zeroed();
         unsafe { sift_pg_base::guard::copy_opt(&(*sh).maps, &mut maps_local, 1) };
