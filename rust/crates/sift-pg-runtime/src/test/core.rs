@@ -378,7 +378,7 @@ struct ParMemBudget {
     lock: u8,
 }
 
-unsafe fn ct_set_in_vacuum(on: bool) {
+fn ct_set_in_vacuum(on: bool) {
     const PROC_IN_VACUUM: u8 = 0x02;
     // SAFETY: acquires `ProcArrayLock`, updates `MyProc->statusFlags` and `ProcGlobal->statusFlags`, releases lock.
     unsafe {
@@ -390,7 +390,9 @@ unsafe fn ct_set_in_vacuum(on: bool) {
         } else {
             (*mp).statusFlags &= !PROC_IN_VACUUM;
         }
-        *(*pg_sys::ProcGlobal).statusFlags.add((*mp).pgxactoff as usize) = (*mp).statusFlags;
+        let pg_hdr = &*pg_sys::ProcGlobal;
+        sift_pg_base::guard::opt_slice_mut(pg_hdr.statusFlags, pg_hdr.allProcCount as usize)
+            [(*mp).pgxactoff as usize] = (*mp).statusFlags;
         pg_sys::LWLockRelease(lock);
     }
 }

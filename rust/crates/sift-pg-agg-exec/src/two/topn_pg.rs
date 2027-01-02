@@ -65,47 +65,41 @@ fn write_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus 
 }
 
 #[inline]
-unsafe fn list_len(l: *const pg::List) -> usize {
+fn list_len(l: *const pg::List) -> usize {
     if l.is_null() { 0 } else { unsafe { sift_pg_sys::pg_list_len(l.cast()).max(0) as usize } }
 }
 
 #[inline]
-unsafe fn list_nth_ptr<T>(l: *const pg::List, i: usize) -> *mut T {
+fn list_nth_ptr<T>(l: *const pg::List, i: usize) -> *mut T {
     unsafe { sift_pg_base::pg::list_nth::<T>(l.cast(), i).unwrap_or(ptr::null_mut()) }
 }
 
 #[inline]
-unsafe fn is_dummy_rel(rel: *const RelOptInfo) -> bool {
+fn is_dummy_rel(rel: Option<&RelOptInfo>) -> bool {
+    let Some(rel) = rel.filter(|r| !r.pathlist.is_null() && list_len(r.pathlist) == 1) else { return false };
+    let p = list_nth_ptr::<Node>(rel.pathlist, 0);
     unsafe {
-        if rel.is_null() || (*rel).pathlist.is_null() {
-            return false;
-        }
-        let n = list_len((*rel).pathlist);
-        if n != 1 {
-            return false;
-        }
-        let p = list_nth_ptr::<Node>((*rel).pathlist, 0);
         !p.is_null() && (*p).type_ == NodeTag::T_AppendPath && list_len((*p.cast::<pg::AppendPath>()).subpaths) == 0
     }
 }
 
 #[inline]
-unsafe fn planner_rt_fetch(rti: u32, root: *const PlannerInfo) -> *mut pg::RangeTblEntry {
-    unsafe { *(*root).simple_rte_array.add(rti as usize) }
+fn planner_rt_fetch(rti: u32, root: &PlannerInfo) -> *mut pg::RangeTblEntry {
+    unsafe {
+        opt_slice(root.simple_rte_array, root.simple_rel_array_size.max(0) as usize)
+            .get(rti as usize)
+            .copied()
+            .unwrap_or(ptr::null_mut())
+    }
 }
 
 #[inline]
-unsafe fn varlena_unpack(v: *const pg::varlena) -> (*const u8, u32) {
+fn simple_rel_at(root: &PlannerInfo, rti: usize) -> *mut RelOptInfo {
     unsafe {
-        let b0 = *v.cast::<u8>();
-        if (b0 & 0x01) != 0 {
-            let total = u32::from(b0 >> 1);
-            (v.cast::<u8>().add(1), total.saturating_sub(1))
-        } else {
-            let hdr = v.cast::<u32>().read_unaligned();
-            let total = hdr >> 2;
-            (v.cast::<u8>().add(4), total.saturating_sub(4))
-        }
+        opt_slice(root.simple_rel_array, root.simple_rel_array_size.max(0) as usize)
+            .get(rti)
+            .copied()
+            .unwrap_or(ptr::null_mut())
     }
 }
 
@@ -140,28 +134,25 @@ unsafe extern "C-unwind" fn two_strip_nulling_m(n: *mut Node, cx: *mut c_void) -
 }
 
 #[inline]
-unsafe fn notclause_arg(q: *const Node) -> *mut Node {
+fn notclause_arg(q: Option<&Node>) -> *mut Node {
+    let Some(q) = q.filter(|q| q.type_ == NodeTag::T_BoolExpr) else { return ptr::null_mut() };
     unsafe {
-        if !q.is_null() && (*q).type_ == NodeTag::T_BoolExpr {
-            let be = &*q.cast::<pg::BoolExpr>();
-            if be.boolop == pg::BoolExprType::NOT_EXPR && list_len(be.args) == 1 {
-                return list_nth_ptr::<Node>(be.args, 0);
-            }
+        let be = &*ptr::from_ref(q).cast::<pg::BoolExpr>();
+        if be.boolop == pg::BoolExprType::NOT_EXPR && list_len(be.args) == 1 {
+            list_nth_ptr::<Node>(be.args, 0)
+        } else {
+            ptr::null_mut()
         }
-        ptr::null_mut()
     }
 }
 
-unsafe fn two_expr_all_side0_c(t: *const CTwoPlanHead, e: *mut Node) -> bool {
+fn two_expr_all_side0_c(t: &CTwoPlanHead, e: *mut Node) -> bool {
     unsafe {
         let vars = pg::pull_var_clause(e, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS);
-        for i in 0..list_len(vars) {
+        (0..list_len(vars)).all(|i| {
             let v = list_nth_ptr::<Var>(vars, i);
-            if (*v).varlevelsup != 0 || (*v).varattno <= 0 || (*v).varno != (*t).srti as i32 {
-                return false;
-            }
-        }
-        true
+            (*v).varlevelsup == 0 && (*v).varattno > 0 && (*v).varno == t.srti as i32
+        })
     }
 }
 
@@ -170,10 +161,10 @@ unsafe extern "C-unwind" fn two_phvs_m(n: *mut Node, cx: *mut c_void) -> *mut No
         if n.is_null() {
             return ptr::null_mut();
         }
-        let t = cx.cast::<CTwoPlanHead>();
+        let t = &*cx.cast::<CTwoPlanHead>();
         if (*n).type_ == NodeTag::T_PlaceHolderVar {
             let p = n.cast::<pg::PlaceHolderVar>();
-            if !pg::bms_overlap((*p).phnullingrels, (*(*t).root).outer_join_rels)
+            if !pg::bms_overlap((*p).phnullingrels, (*t.root).outer_join_rels)
                 || (crate::host::agg_node_null_on_null(PgRef::from_raw((*p).phexpr.cast()))
                     && two_expr_all_side0_c(t, (*p).phexpr.cast()))
             {
@@ -193,12 +184,15 @@ unsafe extern "C-unwind" fn tgv_dim_vars_m(n: *mut Node, cx: *mut c_void) -> *mu
         if (*n).type_ == NodeTag::T_Var {
             let vn = &*n.cast::<Var>();
             if vn.varlevelsup == 0 && vn.varattno > 0 {
+                let nd = ctx.ndims.max(0) as usize;
+                let (rels, tlists, offs) =
+                    (opt_slice(ctx.rels, nd), opt_slice(ctx.tlists, nd), opt_slice(ctx.offs, nd));
                 for d in 0..ctx.ndims {
                     let du = d as usize;
-                    if !pge::bms_is_member(vn.varno as c_int, (*ctx.rels.add(du)).cast()) {
+                    if !pge::bms_is_member(vn.varno as c_int, rels[du].cast()) {
                         continue;
                     }
-                    let tl = *ctx.tlists.add(du);
+                    let tl = tlists[du];
                     for j in 0..list_len(tl) {
                         let te = list_nth_ptr::<pg::TargetEntry>(tl, j);
                         let mut e: *const Node = (*te).expr.cast();
@@ -218,7 +212,7 @@ unsafe extern "C-unwind" fn tgv_dim_vars_m(n: *mut Node, cx: *mut c_void) -> *mu
                                 if nv != 0 {
                                     let v = pg::copyObjectImpl(n.cast()).cast::<Var>();
                                     (*v).varno = nv;
-                                    let off = if d == ctx.outer_dim { 0 } else { *ctx.offs.add(du) };
+                                    let off = if d == ctx.outer_dim { 0 } else { offs[du] };
                                     (*v).varattno = (off + c_int::from((*te).resno)) as i16;
                                     (*v).varnullingrels = ptr::null_mut();
                                     return v.cast();
@@ -233,7 +227,7 @@ unsafe extern "C-unwind" fn tgv_dim_vars_m(n: *mut Node, cx: *mut c_void) -> *mu
     }
 }
 
-unsafe fn tgv_row_col(mut e: *mut Node) -> *const Var {
+fn tgv_row_col(mut e: *mut Node) -> *const Var {
     unsafe {
         while !e.is_null()
             && ((*e).type_ == NodeTag::T_RelabelType
@@ -256,21 +250,21 @@ unsafe fn tgv_row_col(mut e: *mut Node) -> *const Var {
     }
 }
 
-unsafe fn tgv_var_notnull(rel: *const RelOptInfo, v: *const Var) -> bool {
+fn tgv_var_notnull(rel: &RelOptInfo, v: &Var) -> bool {
     unsafe {
-        if pge::bms_is_member(c_int::from((*v).varattno), (*rel).notnullattnums.cast()) {
+        if pge::bms_is_member(c_int::from(v.varattno), rel.notnullattnums.cast()) {
             return true;
         }
         let nn = pg::palloc0(core::mem::size_of::<pg::NullTest>()).cast::<pg::NullTest>();
         (*nn).xpr.type_ = NodeTag::T_NullTest;
-        (*nn).arg = v.cast_mut().cast();
+        (*nn).arg = ptr::from_ref(v).cast_mut().cast();
         (*nn).nulltesttype = pg::NullTestType::IS_NOT_NULL;
         let pred = pgs::lappend(ptr::null_mut(), nn.cast());
-        pg::predicate_implied_by(pred.cast(), (*rel).baserestrictinfo, false)
+        pg::predicate_implied_by(pred.cast(), rel.baserestrictinfo, false)
     }
 }
 
-unsafe fn tgv_qlist(q: *mut Node) -> *mut pg::List {
+fn tgv_qlist(q: *mut Node) -> *mut pg::List {
     unsafe {
         if q.is_null() {
             ptr::null_mut()
@@ -282,45 +276,41 @@ unsafe fn tgv_qlist(q: *mut Node) -> *mut pg::List {
     }
 }
 
-unsafe fn tgv_collect_uncond(jt: *const Node, out: &mut *mut pg::List) {
+fn tgv_collect_uncond(jt: Option<&Node>, out: &mut *mut pg::List) {
+    let Some(jt) = jt.filter(|n| n.type_ != NodeTag::T_RangeTblRef) else { return };
     unsafe {
-        if jt.is_null() || (*jt).type_ == NodeTag::T_RangeTblRef {
-            return;
-        }
-        if (*jt).type_ == NodeTag::T_FromExpr {
-            let fe = &*jt.cast::<pg::FromExpr>();
+        if jt.type_ == NodeTag::T_FromExpr {
+            let fe = &*ptr::from_ref(jt).cast::<pg::FromExpr>();
             *out = pgs::list_concat((*out).cast(), tgv_qlist(fe.quals).cast()).cast();
             for i in 0..list_len(fe.fromlist) {
-                tgv_collect_uncond(list_nth_ptr::<Node>(fe.fromlist, i), out);
+                tgv_collect_uncond(list_nth_ptr::<Node>(fe.fromlist, i).as_ref(), out);
             }
-        } else if (*jt).type_ == NodeTag::T_JoinExpr {
-            let je = &*jt.cast::<pg::JoinExpr>();
+        } else if jt.type_ == NodeTag::T_JoinExpr {
+            let je = &*ptr::from_ref(jt).cast::<pg::JoinExpr>();
             if je.jointype == pg::JoinType::JOIN_INNER {
                 *out = pgs::list_concat((*out).cast(), tgv_qlist(je.quals).cast()).cast();
-                tgv_collect_uncond(je.larg, out);
-                tgv_collect_uncond(je.rarg, out);
+                tgv_collect_uncond(je.larg.as_ref(), out);
+                tgv_collect_uncond(je.rarg.as_ref(), out);
             } else if je.jointype == pg::JoinType::JOIN_LEFT {
-                tgv_collect_uncond(je.larg, out);
+                tgv_collect_uncond(je.larg.as_ref(), out);
             }
         }
     }
 }
 
-unsafe fn tgv_qual_nn(mut q: *const Node, norm: *const Node) -> bool {
+fn tgv_qual_nn(mut q: *const Node, norm: *const Node) -> bool {
     unsafe {
         while !q.is_null() && (*q).type_ == NodeTag::T_RelabelType {
             q = (*q.cast::<pg::RelabelType>()).arg.cast();
         }
-        if q.is_null() {
-            return false;
-        }
-        if (*q).type_ == NodeTag::T_NullTest {
+        let Some(qr) = q.as_ref() else { return false };
+        if qr.type_ == NodeTag::T_NullTest {
             let nt = &*q.cast::<pg::NullTest>();
             return !nt.argisrow
                 && nt.nulltesttype == pg::NullTestType::IS_NOT_NULL
                 && pg::equal(two_strip_nulling_m(nt.arg.cast(), ptr::null_mut()).cast(), norm.cast());
         }
-        let not_arg = notclause_arg(q);
+        let not_arg = notclause_arg(Some(qr));
         if !not_arg.is_null() {
             let mut inner: *const Node = not_arg;
             while !inner.is_null() && (*inner).type_ == NodeTag::T_RelabelType {
@@ -334,7 +324,7 @@ unsafe fn tgv_qual_nn(mut q: *const Node, norm: *const Node) -> bool {
             }
             return false;
         }
-        if (*q).type_ == NodeTag::T_OpExpr && pg::op_strict((*q.cast::<pg::OpExpr>()).opno) {
+        if qr.type_ == NodeTag::T_OpExpr && pg::op_strict((*q.cast::<pg::OpExpr>()).opno) {
             let args = (*q.cast::<pg::OpExpr>()).args;
             for i in 0..list_len(args) {
                 let arg = list_nth_ptr::<Node>(args, i);
@@ -343,7 +333,7 @@ unsafe fn tgv_qual_nn(mut q: *const Node, norm: *const Node) -> bool {
                 }
             }
         }
-        if (*q).type_ == NodeTag::T_ScalarArrayOpExpr {
+        if qr.type_ == NodeTag::T_ScalarArrayOpExpr {
             let sa = &*q.cast::<pg::ScalarArrayOpExpr>();
             if sa.useOr && list_len(sa.args) == 2 && pg::op_strict(sa.opno) {
                 let first = list_nth_ptr::<Node>(sa.args, 0);
@@ -354,7 +344,7 @@ unsafe fn tgv_qual_nn(mut q: *const Node, norm: *const Node) -> bool {
     }
 }
 
-unsafe fn tgv_expr_nn(sub: *mut PlannerInfo, e: *mut Node) -> bool {
+fn tgv_expr_nn(sub: &mut PlannerInfo, e: *mut Node) -> bool {
     unsafe {
         if e.is_null() || pg::contain_volatile_functions(e) || pg::contain_subplans(e) {
             return false;
@@ -371,22 +361,18 @@ unsafe fn tgv_expr_nn(sub: *mut PlannerInfo, e: *mut Node) -> bool {
         }
         if (*s).type_ == NodeTag::T_Var {
             let v = &*s.cast::<Var>();
-            if v.varlevelsup == 0
-                && v.varattno > 0
-                && v.varnullingrels.is_null()
-                && !(*sub).simple_rel_array.is_null()
-                && v.varno >= 1
-                && (v.varno as c_int) < (*sub).simple_rel_array_size
-            {
-                let r = *(*sub).simple_rel_array.add(v.varno as usize);
-                if !r.is_null() && (*r).reloptkind == pg::RelOptKind::RELOPT_BASEREL && tgv_var_notnull(r, v) {
+            if v.varlevelsup == 0 && v.varattno > 0 && v.varnullingrels.is_null() && v.varno >= 1 {
+                if let Some(r) = simple_rel_at(sub, v.varno as usize).as_ref()
+                    && r.reloptkind == pg::RelOptKind::RELOPT_BASEREL
+                    && tgv_var_notnull(r, v)
+                {
                     return true;
                 }
             }
         }
         let mut quals: *mut pg::List = ptr::null_mut();
-        tgv_collect_uncond((*(*sub).parse).jointree.cast(), &mut quals);
-        quals = pgs::list_concat(quals.cast(), tgv_qlist((*(*sub).parse).havingQual).cast()).cast();
+        tgv_collect_uncond((*sub.parse).jointree.cast::<Node>().as_ref(), &mut quals);
+        quals = pgs::list_concat(quals.cast(), tgv_qlist((*sub.parse).havingQual).cast()).cast();
         if quals.is_null() {
             return false;
         }
@@ -472,7 +458,7 @@ pub(crate) fn sift_two_pg_join(
         unsafe {
             pg_try_call(|| {
                 let c: *mut Node = (*arg0).clause.cast();
-                let not_arg = notclause_arg(c);
+                let not_arg = notclause_arg(c.as_ref());
                 let ns = !not_arg.is_null() && (*not_arg).type_ == NodeTag::T_DistinctExpr;
                 let oe: *const pg::OpExpr = if ns {
                     not_arg.cast()
@@ -600,51 +586,51 @@ pub(crate) fn sift_two_pg_groups(
                     let sgc = list_nth_ptr::<pg::SortGroupClause>(q.groupClause, i);
                     grps = pgs::lappend(grps.cast(), pg::get_sortgroupclause_expr(sgc, q.targetList).cast()).cast();
                 }
-                if !(*sub).simple_rel_array.is_null() {
-                    let nrels = (*sub).simple_rel_array_size.max(0) as usize;
-                    for i in 1..nrels {
-                        let rel = *(*sub).simple_rel_array.add(i);
-                        if rel.is_null() || (*rel).reloptkind != pg::RelOptKind::RELOPT_BASEREL {
+                for rel in opt_slice((*sub).simple_rel_array, (*sub).simple_rel_array_size.max(0) as usize)
+                    .iter()
+                    .skip(1)
+                    .copied()
+                {
+                    if rel.is_null() || (*rel).reloptkind != pg::RelOptKind::RELOPT_BASEREL {
+                        continue;
+                    }
+                    for j in 0..list_len((*rel).indexlist) {
+                        let ix = &*list_nth_ptr::<pg::IndexOptInfo>((*rel).indexlist, j);
+                        if !ix.unique || !ix.immediate || ix.hypothetical || (!ix.indpred.is_null() && !ix.predOK) {
                             continue;
                         }
-                        for j in 0..list_len((*rel).indexlist) {
-                            let ix = &*list_nth_ptr::<pg::IndexOptInfo>((*rel).indexlist, j);
-                            if !ix.unique || !ix.immediate || ix.hypothetical || (!ix.indpred.is_null() && !ix.predOK) {
-                                continue;
+                        let nnd = index_nulls_not_distinct(ix);
+                        let mut id: *mut pg::List = ptr::null_mut();
+                        let nkeys = ix.nkeycolumns.max(0) as usize;
+                        let ikeys = opt_slice(ix.indexkeys, nkeys);
+                        let icolls = opt_slice(ix.indexcollations, nkeys);
+                        for k in 0..nkeys {
+                            let att = ikeys[k];
+                            if att <= 0 {
+                                id = ptr::null_mut();
+                                break;
                             }
-                            let nnd = index_nulls_not_distinct(ix);
-                            let mut id: *mut pg::List = ptr::null_mut();
-                            let nkeys = ix.nkeycolumns.max(0) as usize;
-                            let ikeys = opt_slice(ix.indexkeys, nkeys);
-                            let icolls = opt_slice(ix.indexcollations, nkeys);
-                            for k in 0..nkeys {
-                                let att = ikeys[k];
-                                if att <= 0 {
-                                    id = ptr::null_mut();
+                            let mut key: *mut Node = ptr::null_mut();
+                            for g in 0..list_len(grps) {
+                                let e = list_nth_ptr::<Node>(grps, g);
+                                let v = tgv_row_col(e);
+                                if !v.is_null()
+                                    && (*v).varno == (*rel).relid as i32
+                                    && (*v).varattno == att as i16
+                                    && (*v).varcollid == icolls[k]
+                                {
+                                    key = e;
                                     break;
                                 }
-                                let mut key: *mut Node = ptr::null_mut();
-                                for g in 0..list_len(grps) {
-                                    let e = list_nth_ptr::<Node>(grps, g);
-                                    let v = tgv_row_col(e);
-                                    if !v.is_null()
-                                        && (*v).varno == (*rel).relid as i32
-                                        && (*v).varattno == att as i16
-                                        && (*v).varcollid == icolls[k]
-                                    {
-                                        key = e;
-                                        break;
-                                    }
-                                }
-                                if key.is_null() || (!nnd && !tgv_var_notnull(rel, tgv_row_col(key))) {
-                                    id = ptr::null_mut();
-                                    break;
-                                }
-                                id = pgs::lappend(id.cast(), key.cast()).cast();
                             }
-                            if !id.is_null() && (best.is_null() || list_len(id) < list_len(best)) {
-                                best = id;
+                            if key.is_null() || (!nnd && !tgv_var_notnull(&*rel, &*tgv_row_col(key))) {
+                                id = ptr::null_mut();
+                                break;
                             }
+                            id = pgs::lappend(id.cast(), key.cast()).cast();
+                        }
+                        if !id.is_null() && (best.is_null() || list_len(id) < list_len(best)) {
+                            best = id;
                         }
                     }
                 }
@@ -697,15 +683,23 @@ pub(crate) fn sift_two_pg_literal(
                     } else if matches!(c.consttype, TEXTOID | VARCHAROID) {
                         let orig = c.constvalue as *mut pg::varlena;
                         let x = pg::pg_detoast_datum_packed(orig);
-                        let (tp, tl) = varlena_unpack(x);
+                        let xb = x.cast::<u8>();
+                        let b0 = opt_slice(xb, 1)[0];
+                        let (hdr, total) = if (b0 & 0x01) != 0 {
+                            (1usize, usize::from(b0 >> 1))
+                        } else {
+                            let h = opt_slice(xb, 4);
+                            (4usize, (u32::from_ne_bytes([h[0], h[1], h[2], h[3]]) >> 2) as usize)
+                        };
+                        let payload = &opt_slice(xb, total.max(hdr))[hdr..];
                         cell.kind = 5;
-                        cell.text_ptr = tp;
-                        cell.text_len = tl;
+                        cell.text_ptr = payload.as_ptr();
+                        cell.text_len = payload.len() as u32;
                         if x != orig {
                             *arg3 = x.cast();
                         }
                     }
-                } else if tgv_expr_nn(arg0.cast(), arg1.cast()) {
+                } else if tgv_expr_nn(&mut *arg0.cast::<PlannerInfo>(), arg1.cast()) {
                     cell.kind = 2;
                 }
             })
@@ -727,7 +721,7 @@ pub(crate) fn sift_two_pg_subquery(
         unsafe {
             pg_try_call(|| {
                 let rel = arg0.cast::<RelOptInfo>();
-                let ok = !(*rel).subroot.is_null() && !is_dummy_rel(rel) && (*rel).lateral_relids.is_null();
+                let ok = !(*rel).subroot.is_null() && !is_dummy_rel(rel.as_ref()) && (*rel).lateral_relids.is_null();
                 *flag0 = ok;
                 if ok {
                     let subroot = (*rel).subroot;
@@ -813,13 +807,12 @@ pub(crate) fn sift_two_pg_append(
                     let in_bounds = !(*r).simple_rel_array.is_null()
                         && ai.child_relid >= 1
                         && (ai.child_relid as c_int) < (*r).simple_rel_array_size;
-                    let cr = if in_bounds { planner_rt_fetch(ai.child_relid, r) } else { ptr::null_mut() };
-                    let ch =
-                        if in_bounds { *(*r).simple_rel_array.add(ai.child_relid as usize) } else { ptr::null_mut() };
+                    let cr = if in_bounds { planner_rt_fetch(ai.child_relid, &*r) } else { ptr::null_mut() };
+                    let ch = if in_bounds { simple_rel_at(&*r, ai.child_relid as usize) } else { ptr::null_mut() };
                     let mut ok = in_bounds
                         && (*cr).rtekind == pg::RTEKind::RTE_SUBQUERY
                         && !ch.is_null()
-                        && !is_dummy_rel(ch)
+                        && !is_dummy_rel(ch.as_ref())
                         && (*ch).lateral_relids.is_null();
                     let tv_len = list_len(ai.translated_vars);
                     if ok && pvars.is_null() {
@@ -879,7 +872,7 @@ pub(crate) fn sift_two_pg_columns(
     write_status(
         unsafe {
             pg_try_call(|| {
-                let rte = planner_rt_fetch(value0 as u32, arg0.cast());
+                let rte = planner_rt_fetch(value0 as u32, &*arg0.cast::<PlannerInfo>());
                 let nc = list_len((*(*rte).eref).colnames);
                 *index1 = nc as i64;
                 *flag0 = (*rte).inh;
@@ -997,15 +990,11 @@ pub(crate) fn sift_two_pg_notnull(
                 let sub = arg0.cast::<PlannerInfo>();
                 let v = tgv_row_col(arg1.cast());
                 *flag0 = false;
-                if !v.is_null()
-                    && !(*sub).simple_rel_array.is_null()
-                    && (*v).varno >= 1
-                    && ((*v).varno as c_int) < (*sub).simple_rel_array_size
+                if let Some(vr) = v.as_ref()
+                    && vr.varno >= 1
+                    && let Some(rel) = simple_rel_at(&*sub, vr.varno as usize).as_ref()
                 {
-                    let rel = *(*sub).simple_rel_array.add((*v).varno as usize);
-                    *flag0 = !rel.is_null()
-                        && (*rel).reloptkind == pg::RelOptKind::RELOPT_BASEREL
-                        && tgv_var_notnull(rel, v);
+                    *flag0 = rel.reloptkind == pg::RelOptKind::RELOPT_BASEREL && tgv_var_notnull(rel, vr);
                 }
             })
         },
@@ -1025,12 +1014,12 @@ pub(crate) fn sift_two_pg_base_rel(
             pg_try_call(|| {
                 let r = arg0.cast::<PlannerInfo>();
                 let rel = pge::find_base_rel(r, index1 as c_int);
-                let rte = planner_rt_fetch(index1 as u32, r);
+                let rte = planner_rt_fetch(index1 as u32, &*r);
                 *arg1 = rel.cast();
                 *flag0 = (*rel).reloptkind == pg::RelOptKind::RELOPT_BASEREL
                     && (*rte).rtekind == pg::RTEKind::RTE_SUBQUERY
                     && (*rel).lateral_relids.is_null()
-                    && !is_dummy_rel(rel)
+                    && !is_dummy_rel(rel.as_ref())
                     && ((*rte).inh
                         || (!(*rte).subquery.is_null()
                             && ((*(*rte).subquery).hasAggs || !(*(*rte).subquery).groupClause.is_null())));
@@ -1058,9 +1047,10 @@ pub(crate) fn sift_two_pg_relkind(
         };
         *index1 = kind;
         if kind == 1 {
-            let rte = planner_rt_fetch((*rel).relid, arg0.cast());
-            *flag0 =
-                (*rte).rtekind == pg::RTEKind::RTE_SUBQUERY && (*rel).lateral_relids.is_null() && !is_dummy_rel(rel);
+            let rte = planner_rt_fetch((*rel).relid, &*arg0.cast::<PlannerInfo>());
+            *flag0 = (*rte).rtekind == pg::RTEKind::RTE_SUBQUERY
+                && (*rel).lateral_relids.is_null()
+                && !is_dummy_rel(rel.as_ref());
         } else if kind == 2 {
             *arg2 = crate::host::sift_agg_plan_base_relids(arg0, arg1);
         }
@@ -1192,7 +1182,7 @@ pub(crate) fn sift_two_pg_eligible(
     arg4: *mut *mut c_void,
 ) -> SiftStatus {
     unsafe {
-        *flag0 = (*(*arg0.cast::<PlannerInfo>()).parse).hasAggs && !is_dummy_rel(arg1.cast());
+        *flag0 = (*(*arg0.cast::<PlannerInfo>()).parse).hasAggs && !is_dummy_rel(arg1.cast::<RelOptInfo>().as_ref());
         *arg4 =
             if arg3.is_null() { ptr::null_mut() } else { (*arg3.cast::<pg::GroupPathExtraData>()).havingQual.cast() };
     }

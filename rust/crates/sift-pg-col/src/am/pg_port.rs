@@ -11,7 +11,8 @@ use core::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, Ordering};
 use sift_abi::handles::SiftColOptions;
 use sift_abi::pg::{INT8OID, TEXTOID};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgList, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::shm::col_track::{
     sift_rs_col_track_bump_gen, sift_rs_col_track_end_xact, sift_rs_ioss_add, sift_rs_ioss_cur, sift_rs_ioss_remove,
@@ -246,18 +247,18 @@ unsafe extern "C" {
 }
 
 #[inline]
-unsafe fn vtbl_fn<F: Copy>(tbl: *const ConstHandle, idx: usize) -> F {
+unsafe fn vtbl_fn<F: Copy>(tbl: &[ConstHandle], idx: usize) -> F {
     // SAFETY: `idx` is a verified index into the C-ABI `FnTable` static.
-    unsafe { *tbl.add(idx).cast::<F>() }
+    unsafe { *(&raw const tbl[idx]).cast::<F>() }
 }
 
 macro_rules! vtbl_call {
     ($tbl:ident, $idx:expr, ($($arg:expr => $ty:ty),* $(,)?) -> $ret:ty) => {{
-        let f: extern "C" fn($($ty),*) -> $ret = vtbl_fn($tbl.as_ptr(), $idx);
+        let f: extern "C" fn($($ty),*) -> $ret = vtbl_fn(&$tbl, $idx);
         f($($arg),*)
     }};
     ($tbl:ident, $idx:expr, ($($arg:expr => $ty:ty),* $(,)?)) => {{
-        let f: extern "C" fn($($ty),*) = vtbl_fn($tbl.as_ptr(), $idx);
+        let f: extern "C" fn($($ty),*) = vtbl_fn(&$tbl, $idx);
         f($($arg),*)
     }};
 }
@@ -653,57 +654,55 @@ extern_c_unwind_fns! {
         if (*node).type_ == pg::NodeTag::T_ColumnRef {
             let cr = &*node.cast::<pg::ColumnRef>();
             let len = pg::list_length(cr.fields);
-            if len > 0 {
-                let last = (*(*cr.fields).elements.add((len - 1) as usize)).ptr_value.cast::<pg::Node>();
-                if !last.is_null()
-                    && (*last).type_ == pg::NodeTag::T_String
-                    && CStr::from_ptr((*last.cast::<pg::String>()).sval) == CStr::from_ptr(refs.from)
-                {
-                    if refs.n == refs.cap {
-                        if !refs.locs.is_null() {
-                            refs.cap *= 2;
-                            refs.locs = pg::repalloc(refs.locs.cast(), (refs.cap as usize) * size_of::<c_int>()).cast();
-                        } else {
-                            refs.cap = 16;
-                            refs.locs = pg::palloc((refs.cap as usize) * size_of::<c_int>()).cast();
-                        }
+            if len > 0
+                && let Some(last) = PgListRef::<pg::Node>::from_raw(cr.fields).get((len - 1) as usize)
+                && (*last.as_ptr()).type_ == pg::NodeTag::T_String
+                && CStr::from_ptr((*last.as_ptr().cast::<pg::String>()).sval) == CStr::from_ptr(refs.from)
+            {
+                if refs.n == refs.cap {
+                    if !refs.locs.is_null() {
+                        refs.cap *= 2;
+                        refs.locs = pg::repalloc(refs.locs.cast(), (refs.cap as usize) * size_of::<c_int>()).cast();
+                    } else {
+                        refs.cap = 16;
+                        refs.locs = pg::palloc((refs.cap as usize) * size_of::<c_int>()).cast();
                     }
-                    *refs.locs.add(refs.n as usize) = cr.location;
-                    refs.n += 1;
                 }
+                opt_slice_mut(refs.locs, refs.cap.max(0) as usize)[refs.n as usize] = cr.location;
+                refs.n += 1;
             }
             return false;
         }
         pg::raw_expression_tree_walker_impl(node, Some(collect_expr_refs), context)
     };
     route_amrescan(s: pg::IndexScanDesc, k: pg::ScanKey, nk: c_int, o: pg::ScanKey, no: c_int) -> () => {
-        let ops = *(*s).opaque.cast::<*const u8>();
-        let f: extern "C-unwind" fn(pg::IndexScanDesc, pg::ScanKey, c_int, pg::ScanKey, c_int) = *ops.add(160).cast();
+        let ops = opt_slice(*(*s).opaque.cast::<*const u8>(), 216);
+        let f: extern "C-unwind" fn(pg::IndexScanDesc, pg::ScanKey, c_int, pg::ScanKey, c_int) = *(&raw const ops[160]).cast();
         f(s, k, nk, o, no);
     };
     route_amgetbitmap(s: pg::IndexScanDesc, t: *mut pg::TIDBitmap) -> i64 => {
-        let ops = *(*s).opaque.cast::<*const u8>();
-        let f: extern "C-unwind" fn(pg::IndexScanDesc, *mut pg::TIDBitmap) -> i64 = *ops.add(168).cast();
+        let ops = opt_slice(*(*s).opaque.cast::<*const u8>(), 216);
+        let f: extern "C-unwind" fn(pg::IndexScanDesc, *mut pg::TIDBitmap) -> i64 = *(&raw const ops[168]).cast();
         f(s, t)
     };
     route_amgettuple(s: pg::IndexScanDesc, d: pg::ScanDirection) -> bool => {
-        let ops = *(*s).opaque.cast::<*const u8>();
-        let f: extern "C-unwind" fn(pg::IndexScanDesc, pg::ScanDirection) -> bool = *ops.add(176).cast();
+        let ops = opt_slice(*(*s).opaque.cast::<*const u8>(), 216);
+        let f: extern "C-unwind" fn(pg::IndexScanDesc, pg::ScanDirection) -> bool = *(&raw const ops[176]).cast();
         f(s, d)
     };
     route_amendscan(s: pg::IndexScanDesc) -> () => {
-        let ops = *(*s).opaque.cast::<*const u8>();
-        let f: extern "C-unwind" fn(pg::IndexScanDesc) = *ops.add(184).cast();
+        let ops = opt_slice(*(*s).opaque.cast::<*const u8>(), 216);
+        let f: extern "C-unwind" fn(pg::IndexScanDesc) = *(&raw const ops[184]).cast();
         f(s);
     };
     route_ammarkpos(s: pg::IndexScanDesc) -> () => {
-        let ops = *(*s).opaque.cast::<*const u8>();
-        let f: extern "C-unwind" fn(pg::IndexScanDesc) = *ops.add(200).cast();
+        let ops = opt_slice(*(*s).opaque.cast::<*const u8>(), 216);
+        let f: extern "C-unwind" fn(pg::IndexScanDesc) = *(&raw const ops[200]).cast();
         f(s);
     };
     route_amrestrpos(s: pg::IndexScanDesc) -> () => {
-        let ops = *(*s).opaque.cast::<*const u8>();
-        let f: extern "C-unwind" fn(pg::IndexScanDesc) = *ops.add(208).cast();
+        let ops = opt_slice(*(*s).opaque.cast::<*const u8>(), 216);
+        let f: extern "C-unwind" fn(pg::IndexScanDesc) = *(&raw const ops[208]).cast();
         f(s);
     };
     col_translatestrategy(s: pg::StrategyNumber, _f: pg::Oid) -> c_int =>
@@ -789,10 +788,11 @@ sift_pg_base::pg_plain_fns! {
         all_pos
     };
     oids_from_list(lst: *mut pg::List, n_out: *mut c_int) -> *mut pg::Oid => {
-        let n = pg::list_length(lst).max(0) as usize;
+        let oids = PgOidList::from_raw(lst);
+        let n = oids.len();
         let arr = if n > 0 { pg::palloc(n * size_of::<pg::Oid>()).cast::<pg::Oid>() } else { ptr::null_mut() };
-        for i in 0..n {
-            *arr.add(i) = (*(*lst).elements.add(i)).oid_value;
+        for (dst, oid) in opt_slice_mut(arr, n).iter_mut().zip(oids) {
+            *dst = oid;
         }
         pg::list_free(lst);
         *n_out = n as c_int;
@@ -853,13 +853,13 @@ sift_pg_base::pg_plain_fns! {
         let scan = pg::systable_beginscan(trel, pg::TriggerOidIndexId, true, ptr::null_mut(), 1, key.as_mut_ptr());
         let tp = pg::systable_getnext(scan);
         if !tp.is_null() {
-            let tg_ptr = (*tp).t_data.cast::<u8>().add(usize::from((*(*tp).t_data).t_hoff));
-            let tg = &*tg_ptr.cast::<pg::FormData_pg_trigger>();
+            let tg_bytes = &opt_slice((*tp).t_data.cast::<u8>(), (*tp).t_len as usize)[usize::from((*(*tp).t_data).t_hoff)..];
+            let tg = &*tg_bytes.as_ptr().cast::<pg::FormData_pg_trigger>();
             if (i32::from(tg.tgtype) & (pg::TRIGGER_TYPE_DELETE | pg::TRIGGER_TYPE_UPDATE)) != 0 {
                 let h = pg::palloc0(size_of::<HearTrigC>()).cast::<HearTrigC>();
-                let tgdeferrable = *tg_ptr.add(96) != 0;
-                let tgenabled = *tg_ptr.add(82);
-                let tgattr_dim1 = i32::from_ne_bytes([*tg_ptr.add(116), *tg_ptr.add(117), *tg_ptr.add(118), *tg_ptr.add(119)]);
+                let tgdeferrable = tg_bytes[96] != 0;
+                let tgenabled = tg_bytes[82];
+                let tgattr_dim1 = i32::from_ne_bytes([tg_bytes[116], tg_bytes[117], tg_bytes[118], tg_bytes[119]]);
                 let shape = tg.tgfoid == funcoid
                     && !tgdeferrable
                     && (i32::from(tg.tgtype) & (pg::TRIGGER_TYPE_BEFORE as i32 | pg::TRIGGER_TYPE_INSTEAD)) == 0
@@ -936,36 +936,39 @@ sift_pg_base::pg_plain_fns! {
     };
     pub sift_r3_shm_notes_copy(copy: *mut CR3ShmNote) -> c_int => crate::gran::pg_port::sift_shm_notes_snapshot(copy.cast());
     pub sift_r3_opt_apply_aliases(o: *mut SiftColOptions) -> () => {
-        let base = o.cast::<u8>();
-        let rollup = *base.add(52).cast::<c_int>();
-        let rleaves = *base.add(56).cast::<c_int>();
-        if rollup != 0 && *base.add(rollup as usize) != 0 && !(rleaves != 0 && *base.add(rleaves as usize) != 0) {
-            *base.add(56).cast::<c_int>() = rollup;
+        let b = opt_slice_mut(o.cast::<u8>(), pg::VARSIZE(o.cast()));
+        let read_i32 = |s: &[u8], off: usize| i32::from_ne_bytes([s[off], s[off + 1], s[off + 2], s[off + 3]]);
+        let rollup = read_i32(b, 52);
+        let rleaves = read_i32(b, 56);
+        if rollup != 0 && b[rollup as usize] != 0 && !(rleaves != 0 && b[rleaves as usize] != 0) {
+            b[56..60].copy_from_slice(&rollup.to_ne_bytes());
         }
-        let rdims = *base.add(64).cast::<c_int>();
-        let rcols = *base.add(68).cast::<c_int>();
-        if rdims != 0 && *base.add(rdims as usize) != 0 && !(rcols != 0 && *base.add(rcols as usize) != 0) {
-            *base.add(68).cast::<c_int>() = rdims;
+        let rdims = read_i32(b, 64);
+        let rcols = read_i32(b, 68);
+        if rdims != 0 && b[rdims as usize] != 0 && !(rcols != 0 && b[rcols as usize] != 0) {
+            b[68..72].copy_from_slice(&rdims.to_ne_bytes());
         }
     };
     pub sift_cm_option_fields(p0: Handle) -> CmOptionFields => {
-        let b = p0.cast::<u8>();
-        let ko = *b.add(164).cast::<c_int>();
-        let trk = *b.add(124).cast::<c_int>();
+        let b = opt_slice(p0.cast::<u8>(), pg::VARSIZE(p0.cast()));
+        let read_i32 = |off: usize| i32::from_ne_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]);
+        let ko = read_i32(164);
+        let trk = read_i32(124);
         CmOptionFields {
-            threshold: i64::from(*b.add(16).cast::<c_int>()),
-            scale: *b.add(24).cast::<f64>(),
-            superunit: i64::from(*b.add(236).cast::<c_int>()),
-            order: if ko != 0 { b.add(ko as usize).cast() } else { ptr::null_mut() },
-            changes: if trk != 0 { b.add(trk as usize).cast() } else { ptr::null_mut() },
+            threshold: i64::from(read_i32(16)),
+            scale: f64::from_ne_bytes([b[24], b[25], b[26], b[27], b[28], b[29], b[30], b[31]]),
+            superunit: i64::from(read_i32(236)),
+            order: if ko != 0 { b[ko as usize..].as_ptr().cast_mut().cast() } else { ptr::null_mut() },
+            changes: if trk != 0 { b[trk as usize..].as_ptr().cast_mut().cast() } else { ptr::null_mut() },
         }
     };
     pub sift_cm_option_string(p0: Handle, field_id: i64) -> CmOptionString => {
-        let b = p0.cast::<u8>();
-        let off = *b.add(COL_OPT_OFFS[field_id as usize]).cast::<c_int>();
+        let b = opt_slice(p0.cast::<u8>(), pg::VARSIZE(p0.cast()));
+        let o = COL_OPT_OFFS[field_id as usize];
+        let off = i32::from_ne_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
         CmOptionString {
             offset: i64::from(off),
-            value: if off != 0 { b.add(off as usize).cast() } else { ptr::null_mut() },
+            value: if off != 0 { b[off as usize..].as_ptr().cast_mut().cast() } else { ptr::null_mut() },
         }
     };
     pub cm_rel_info(rel: *mut HostRel) -> RelationInfo => {
@@ -997,8 +1000,8 @@ sift_pg_base::pg_plain_fns! {
     };
     pub sift_cm_backend_pid(number: i32) -> i32 => {
         if number >= 0 && number != pg::INVALID_PROC_NUMBER {
-            let proc = (*pg::ProcGlobal).allProcs.add(number as usize);
-            if !proc.is_null() { (*proc).pid } else { 0 }
+            let hdr = &*pg::ProcGlobal;
+            opt_slice(hdr.allProcs, hdr.allProcCount as usize).get(number as usize).map_or(0, |p| p.pid)
         } else {
             0
         }
@@ -1077,11 +1080,7 @@ sift_pg_base::pg_try_status_fns! {
                 if x < 0 { break; }
                 let target = (x + pg::FirstLowInvalidHeapAttributeNumber) as i16;
                 let ix = &*(*idx).rd_index;
-                let mut h = false;
-                for i in 0..(ix.indnatts.max(0) as usize) {
-                    if *ix.indkey.values.as_ptr().add(i) == target { h = true; }
-                }
-                holds = h;
+                holds = opt_slice(ix.indkey.values.as_ptr(), ix.indnatts.max(0) as usize).contains(&target);
             }
             *result_out = if pred.is_null() {
                 holds
@@ -1128,7 +1127,7 @@ sift_pg_base::pg_try_status_fns! {
             let resolved = vtbl_call!(sift_vtbl_runtime_crt_host, 19, (ck => Handle, CHECK_WHOLE => c_int, sql_check_step_cb => extern "C" fn(Handle), (&raw mut arg).cast() => Handle) -> bool);
             vtbl_call!(sift_vtbl_runtime_host_pg, 24, (ctx.as_mut_ptr().cast() => Handle));
             if resolved {
-                let check_fn: extern "C-unwind" fn(Handle, pg::Oid, bool) = *arg.ops.cast::<u8>().add(272).cast();
+                let check_fn: extern "C-unwind" fn(Handle, pg::Oid, bool) = *(&raw const opt_slice(arg.ops.cast::<u8>(), 280)[272]).cast();
                 check_fn(ck, arg.indexoid, heapallindexed);
             }
         }
@@ -1145,7 +1144,7 @@ sift_pg_base::pg_try_status_fns! {
         *flags = CmIndexFlags { live: false, unique: false, pair: false };
         let tuple = pg::SearchSysCache1(pg::SysCacheIdentifier::INDEXRELID, pg::ObjectIdGetDatum(oid));
         if !tuple.is_null() {
-            let ix = &*(*tuple).t_data.cast::<u8>().add(usize::from((*(*tuple).t_data).t_hoff)).cast::<pg::FormData_pg_index>();
+            let ix = &*opt_slice((*tuple).t_data.cast::<u8>(), (*tuple).t_len as usize)[usize::from((*(*tuple).t_data).t_hoff)..].as_ptr().cast::<pg::FormData_pg_index>();
             let plain = pg::heap_attisnull(tuple, pg::Anum_pg_index_indpred, ptr::null_mut());
             (*flags).live = ix.indislive;
             (*flags).unique = plain && ix.indisunique && ix.indnatts == 1 && *ix.indkey.values.as_ptr() == attno;
@@ -1178,12 +1177,11 @@ sift_pg_base::pg_try_status_fns! {
         }
     };
     pub sift_cm_option_pairs(rc: u64, out_p0: *mut Handle, out_i1: *mut i64) => {
-        let l = pg::untransformRelOptions(rc as usize);
-        let n = pg::list_length(l).max(0) as usize;
+        let defs = PgListRef::<pg::DefElem>::from_raw(pg::untransformRelOptions(rc as usize));
+        let n = defs.len();
         let arr = if n > 0 { pg::palloc(n * size_of::<CDefPair>()).cast::<CDefPair>() } else { ptr::null_mut() };
-        for i in 0..n {
-            let def = (*(*l).elements.add(i)).ptr_value.cast::<pg::DefElem>();
-            arr.add(i).write(CDefPair { name: (*def).defname, val: pg::defGetString(def) });
+        for (dst, def) in opt_slice_mut(arr, n).iter_mut().zip(defs.iter().flatten()) {
+            *dst = CDefPair { name: (*def.as_ptr()).defname, val: pg::defGetString(def.as_ptr()) };
         }
         (*out_p0, *out_i1) = (arr.cast(), n as i64);
     };
@@ -1261,7 +1259,7 @@ sift_pg_base::pg_try_status_fns! {
     };
     pub sift_cm_register_reset() => {
         let ap = pg::ActivePortal;
-        let pcx = if !ap.is_null() { *ap.cast::<u8>().add(16).cast::<pg::MemoryContext>() } else { ptr::null_mut() };
+        let pcx = if !ap.is_null() { (*ap).portalContext } else { ptr::null_mut() };
         let cx = if !pcx.is_null() { pcx } else { sift_pg_base::pg::externs::TopTransactionContext.cast() };
         let cb = pg::MemoryContextAlloc(cx, size_of::<pg::MemoryContextCallback>()).cast::<pg::MemoryContextCallback>();
         cb.write(pg::MemoryContextCallback { func: Some(r3_clear_ric_cb), arg: ptr::null_mut(), next: ptr::null_mut() });
@@ -1304,7 +1302,7 @@ sift_pg_base::pg_try_status_fns! {
         loop {
             let tup = pg::systable_getnext(scan);
             if tup.is_null() { break; }
-            let inh = &*(*tup).t_data.cast::<u8>().add(usize::from((*(*tup).t_data).t_hoff)).cast::<pg::FormData_pg_inherits>();
+            let inh = &*opt_slice((*tup).t_data.cast::<u8>(), (*tup).t_len as usize)[usize::from((*(*tup).t_data).t_hoff)..].as_ptr().cast::<pg::FormData_pg_inherits>();
             dir = pg::lappend_oid(dir, inh.inhparent);
         }
         let mut n: c_int = 0;
@@ -1334,7 +1332,7 @@ sift_pg_base::pg_try_status_fns! {
                 loop {
                     let tup = pg::systable_getnext(scan);
                     if tup.is_null() { break; }
-                    let d = &*(*tup).t_data.cast::<u8>().add(usize::from((*(*tup).t_data).t_hoff)).cast::<pg::FormData_pg_depend>();
+                    let d = &*opt_slice((*tup).t_data.cast::<u8>(), (*tup).t_len as usize)[usize::from((*(*tup).t_data).t_hoff)..].as_ptr().cast::<pg::FormData_pg_depend>();
                     if d.refobjsubid == 0
                         && ((pass == 0 && d.refclassid == pg::TriggerRelationId && d.deptype == b'n' as c_char)
                             || (pass == 1 && d.classid == pg::TriggerRelationId && d.deptype == b'a' as c_char))
@@ -1353,10 +1351,8 @@ sift_pg_base::pg_try_status_fns! {
         if *done_out && !pg::get_index_isvalid(origin) {
             let copy = pg::index_open(copy_oid, pg::NoLock as c_int);
             let sw = crate::track::host::sift_col_hear_find(copy.cast::<HostRel>().as_ref(), false).cast::<pg::List>();
-            let n = pg::list_length(sw).max(0) as usize;
-            for i in 0..n {
-                let t = (*(*sw).elements.add(i)).ptr_value.cast::<HearTrigC>();
-                move_trigger_dep(copy_oid, origin, (*t).oid);
+            for t in PgListRef::<HearTrigC>::from_raw(sw).iter().flatten() {
+                move_trigger_dep(copy_oid, origin, (*t.as_ptr()).oid);
             }
             for &trig in opt_slice(triggers, ntriggers.max(0) as usize) {
                 move_trigger_dep(origin, copy_oid, trig);
