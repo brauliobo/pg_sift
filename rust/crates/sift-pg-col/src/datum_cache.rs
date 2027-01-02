@@ -129,13 +129,8 @@ pub fn sift_flip7_dc_pin_register(
     })
 }
 
-pub fn sift_flip7_dc_rel_exists(spc_oid: u32, rel_number: u32) -> bool {
-    unsafe {
-        sift_pg_base::pg::frame::global::result_out(true, |out| {
-            *out = crate::leaves::safe::dc_rel_exists(spc_oid, rel_number)?;
-            Ok(())
-        })
-    }
+pub fn sift_flip7_dc_rel_exists(spc_oid: u32, rel_number: u32) -> Result<bool, SiftError> {
+    crate::leaves::safe::dc_rel_exists(spc_oid, rel_number)
 }
 
 pub fn sift_flip7_dc_retire_ring_slot() -> u32 {

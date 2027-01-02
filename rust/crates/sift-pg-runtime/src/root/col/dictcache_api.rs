@@ -97,9 +97,16 @@ fn head_key(index: &sift_abi::HostRel, entry: &sift_abi::handles::SiftSegEntry) 
     key
 }
 fn drop_removed_relations() {
-    let rels: Vec<RelLoc> = cache().by_rel.keys().copied().collect();
-    for rel in rels.into_iter().filter(|rel| !sift_flip7_dc_rel_exists(rel.spc_oid, rel.rel_number)) {
-        drop_rel_unpinned(rel, None);
+    unsafe {
+        sift_pg_base::pg::frame::global::result(|| {
+            let rels: Vec<RelLoc> = cache().by_rel.keys().copied().collect();
+            for rel in rels {
+                if !sift_flip7_dc_rel_exists(rel.spc_oid, rel.rel_number)? {
+                    drop_rel_unpinned(rel, None);
+                }
+            }
+            Ok(())
+        });
     }
 }
 #[unsafe(no_mangle)]
@@ -113,17 +120,19 @@ pub unsafe extern "C" fn sift_cdict_retire(
     if RELATIONS_CHANGED.swap(false, Ordering::AcqRel) {
         drop_removed_relations();
     }
-    // SAFETY: C passes an open index and its directory.
-    let (at, version, nsegs) = unsafe { ((*index).locator(), (*snap).version, (*snap).nsegs) };
-    let loc = RelLoc { spc_oid: at.spc_oid, db_oid: at.db_oid, rel_number: at.rel_number };
-    let has_entries = {
-        let mut st = cache();
-        st.is_newer(loc, version, RETIRE_MEMO, || sift_flip7_dc_retire_ring_slot() as usize)
-            && st.by_rel.contains_key(&loc)
-    };
-    if has_entries {
-        let live: HashSet<u64> = (0..nsegs).map(|i| unsafe { sift_flip7_dc_snap_gen(snap, i) }).collect();
-        drop_rel_unpinned(loc, Some(&live));
+    unsafe {
+        // SAFETY: C passes an open index and its directory.
+        let (at, version, nsegs) = ((*index).locator(), (*snap).version, (*snap).nsegs);
+        let loc = RelLoc { spc_oid: at.spc_oid, db_oid: at.db_oid, rel_number: at.rel_number };
+        let has_entries = {
+            let mut st = cache();
+            st.is_newer(loc, version, RETIRE_MEMO, || sift_flip7_dc_retire_ring_slot() as usize)
+                && st.by_rel.contains_key(&loc)
+        };
+        if has_entries {
+            let live: HashSet<u64> = (0..nsegs).map(|i| sift_flip7_dc_snap_gen(snap, i)).collect();
+            drop_rel_unpinned(loc, Some(&live));
+        }
     }
 }
 #[unsafe(no_mangle)]

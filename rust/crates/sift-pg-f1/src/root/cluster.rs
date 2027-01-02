@@ -104,8 +104,9 @@ fn col_f1_clustering_impl(
             }
             Ok(())
         })();
+        let mut res = res;
         for seg in open_segs {
-            let _ = cseg_close_impl(seg);
+            res = res.and(cseg_close_impl(seg));
         }
 
         res
@@ -213,8 +214,9 @@ pub(crate) fn col_key_cut_note_impl(index: &HostRel) -> Result<Option<std::ffi::
             }
             Ok(())
         })();
+        let mut body_res = body_res;
         for seg in open_segs {
-            let _ = cseg_close_impl(seg);
+            body_res = body_res.and(cseg_close_impl(seg));
         }
         drop(held);
         drop(_old_cx_mcxt);
