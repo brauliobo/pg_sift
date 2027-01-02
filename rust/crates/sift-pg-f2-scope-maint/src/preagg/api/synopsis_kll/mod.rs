@@ -630,7 +630,7 @@ fn fold_quantile(
                 break 'done;
             }
             let identity = sift_derived_identity(base, index.as_ptr());
-            let meta = sift_col_meta_read(index.as_ptr());
+            let meta = sift_col_meta_read(index);
             let (visible, _) = crate::pg_result_val(Some(index), || {
                 crate::host::sift_agg_preagg_visible_parts(
                     heap,
@@ -722,7 +722,7 @@ pub unsafe extern "C" fn sift_preagg_index_kll(
             })
         });
         let ok = read && covered;
-        sift_host_preagg_kll_close(heap, base.cast(), index, ok);
+        sift_host_preagg_kll_close(&*heap, &*base, &*index, ok);
         ok
     }
 }

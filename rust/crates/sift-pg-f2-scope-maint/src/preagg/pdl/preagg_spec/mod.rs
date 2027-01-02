@@ -111,103 +111,96 @@ pub(super) fn read_buckets(
     if list_len(args_ptr.cast()) != 3 || !d.paths.bucket.is_null() || !agg_filter.is_null() || distinct {
         return false;
     }
-    let leaf = raw_col_name_node(unsafe { (list_nth_ptr(args_ptr.cast(), 0)).cast::<sift_abi::PgNode>().as_ref() });
-    if leaf.is_null()
-        || !read_cut(
-            unsafe { (list_nth_ptr(args_ptr.cast(), 1)).cast::<sift_abi::PgNode>().as_ref() },
-            &mut d.paths.cuts[0],
-        )
-        || !read_cut(
-            unsafe { (list_nth_ptr(args_ptr.cast(), 2)).cast::<sift_abi::PgNode>().as_ref() },
-            &mut d.paths.cuts[1],
-        )
-    {
-        return false;
+    unsafe {
+        let leaf = raw_col_name_node((list_nth_ptr(args_ptr.cast(), 0)).cast::<sift_abi::PgNode>().as_ref());
+        if leaf.is_null()
+            || !read_cut((list_nth_ptr(args_ptr.cast(), 1)).cast::<sift_abi::PgNode>().as_ref(), &mut d.paths.cuts[0])
+            || !read_cut((list_nth_ptr(args_ptr.cast(), 2)).cast::<sift_abi::PgNode>().as_ref(), &mut d.paths.cuts[1])
+        {
+            return false;
+        }
+        d.paths.bucket = leaf;
+        true
     }
-    d.paths.bucket = leaf;
-    true
 }
 pub(super) fn read_measure(d: &mut PreaggDecl, node: Option<&sift_abi::PgNode>) -> bool {
     let node_ptr = node.map_or(core::ptr::null_mut(), |n| n.as_ptr());
     const AGG_FUNC_NAMES: [&str; 7] = ["count", "count", "sum", "avg", "min", "max", "count"];
-    if sift_pdl_node_tag(node_ptr.cast()) == 14 {
-        let name = raw_col_name_node(node);
-        if !name.is_null() && unsafe { cstr_to_str(name) } == "per_fact" {
-            d.paths.per_fact = true;
-            return true;
-        }
-    }
-    if sift_pdl_node_tag(node_ptr.cast()) != 15 || (d.paths.nmeasures as usize) == SIFT_PREAGG_MAX_MEAS {
-        return false;
-    }
-    let mut fo = [0u64; 4];
-    sift_pdl_func_call(node_ptr.cast(), fo.as_mut_ptr().cast());
-    let name = call_name(unsafe { <*const sift_abi::PgList>::as_ref(fo[0] as *const _) });
-    let args = fo[1] as *const u8;
-    let agg_filter = fo[2] as *mut u8;
-    let fl = fo[3];
-    if (fl & (1 | 2 | 4 | 8)) != 0 {
-        return false;
-    }
-    if !agg_filter.is_null() {
-        let mut tmp: Vec<CString> = Vec::new();
-        if walk_filter_columns(unsafe { agg_filter.cast::<sift_abi::PgNode>().as_ref() }, &mut tmp) {
-            return false;
-        }
-    }
-    let distinct = (fl & 32) != 0;
-    if name == "buckets" {
-        return read_buckets(
-            d,
-            unsafe { args.cast::<sift_abi::PgList>().as_ref() },
-            agg_filter.cast_const().cast(),
-            distinct,
-        );
-    }
-    let mut fact = false;
-    let (leaf, func) = if (fl & 16) != 0 {
-        (ptr::null(), SPM_COUNT_STAR)
-    } else {
-        if list_len(args.cast()) != 1 {
-            return false;
-        }
-        let a0 = list_nth_ptr(args.cast(), 0);
-        if sift_pdl_node_tag(a0.cast()) != 14 {
-            return false;
-        }
-        let mut lf = raw_col_name_node(unsafe { a0.cast::<sift_abi::PgNode>().as_ref() });
-        let fields = sift_pdl_column_fields(a0.cast());
-        if distinct && list_len(fields.cast()) == 2 {
-            let f0 = list_nth_ptr(fields.cast(), 0);
-            let f1 = list_nth_ptr(fields.cast(), 1);
-            if sift_pdl_node_tag(f0.cast()) == 19
-                && sift_pdl_node_tag(f1.cast()) == 19
-                && unsafe { cstr_to_str(sift_pdl_string(f0.cast())) } == "fact"
-            {
-                fact = true;
-                lf = sift_pdl_string(f1.cast());
+    unsafe {
+        if sift_pdl_node_tag(node_ptr.cast()) == 14 {
+            let name = raw_col_name_node(node);
+            if !name.is_null() && cstr_to_str(name) == "per_fact" {
+                d.paths.per_fact = true;
+                return true;
             }
         }
-        if lf.is_null() {
+        if sift_pdl_node_tag(node_ptr.cast()) != 15 || (d.paths.nmeasures as usize) == SIFT_PREAGG_MAX_MEAS {
             return false;
         }
-        let mut f = if distinct { SPM_COUNT_DISTINCT } else { SPM_COUNT };
-        while !distinct && f < SPM_COUNT_DISTINCT && AGG_FUNC_NAMES[f as usize] != name {
-            f += 1;
-        }
-        if !distinct && f == SPM_COUNT_DISTINCT {
+        let mut fo = [0u64; 4];
+        sift_pdl_func_call(node_ptr.cast(), fo.as_mut_ptr().cast());
+        let name = call_name(<*const sift_abi::PgList>::as_ref(fo[0] as *const _));
+        let args = fo[1] as *const u8;
+        let agg_filter = fo[2] as *mut u8;
+        let fl = fo[3];
+        if (fl & (1 | 2 | 4 | 8)) != 0 {
             return false;
         }
-        (lf, f)
-    };
-    if AGG_FUNC_NAMES[func as usize] != name {
-        return false;
+        if !agg_filter.is_null() {
+            let mut tmp: Vec<CString> = Vec::new();
+            if walk_filter_columns(agg_filter.cast::<sift_abi::PgNode>().as_ref(), &mut tmp) {
+                return false;
+            }
+        }
+        let distinct = (fl & 32) != 0;
+        if name == "buckets" {
+            return read_buckets(d, args.cast::<sift_abi::PgList>().as_ref(), agg_filter.cast_const().cast(), distinct);
+        }
+        let mut fact = false;
+        let (leaf, func) = if (fl & 16) != 0 {
+            (ptr::null(), SPM_COUNT_STAR)
+        } else {
+            if list_len(args.cast()) != 1 {
+                return false;
+            }
+            let a0 = list_nth_ptr(args.cast(), 0);
+            if sift_pdl_node_tag(a0.cast()) != 14 {
+                return false;
+            }
+            let mut lf = raw_col_name_node(a0.cast::<sift_abi::PgNode>().as_ref());
+            let fields = sift_pdl_column_fields(a0.cast());
+            if distinct && list_len(fields.cast()) == 2 {
+                let f0 = list_nth_ptr(fields.cast(), 0);
+                let f1 = list_nth_ptr(fields.cast(), 1);
+                if sift_pdl_node_tag(f0.cast()) == 19
+                    && sift_pdl_node_tag(f1.cast()) == 19
+                    && cstr_to_str(sift_pdl_string(f0.cast())) == "fact"
+                {
+                    fact = true;
+                    lf = sift_pdl_string(f1.cast());
+                }
+            }
+            if lf.is_null() {
+                return false;
+            }
+            let mut f = if distinct { SPM_COUNT_DISTINCT } else { SPM_COUNT };
+            while !distinct && f < SPM_COUNT_DISTINCT && AGG_FUNC_NAMES[f as usize] != name {
+                f += 1;
+            }
+            if !distinct && f == SPM_COUNT_DISTINCT {
+                return false;
+            }
+            (lf, f)
+        };
+        if AGG_FUNC_NAMES[func as usize] != name {
+            return false;
+        }
+        let idx = d.paths.nmeasures as usize;
+        d.filter_expr[idx] = agg_filter.cast();
+        d.measures[idx] = CPdlPathMeasure { name: leaf, func, fact, _pad: [0; 3] };
+        d.paths.nmeasures += 1;
+        true
     }
-    let idx = d.paths.nmeasures as usize;
-    d.filter_expr[idx] = agg_filter.cast();
-    d.measures[idx] = CPdlPathMeasure { name: leaf, func, fact, _pad: [0; 3] };
-    d.paths.nmeasures += 1;
-    true
 }
 pub(super) fn dimension_names(value: Option<&CStr>) -> Result<Option<PgRef<'_, sift_pg_sys::pg::List>>, SiftError> {
     let Some(value) = value else { return Ok(None) };

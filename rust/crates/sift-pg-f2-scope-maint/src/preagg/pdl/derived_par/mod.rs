@@ -160,7 +160,7 @@ impl Run<'_> {
                 self.concurrent,
                 c"sift_derived_build_worker",
                 self.nworkers,
-                snapshot,
+                snapshot.as_ref(),
                 shared_bytes(self.config.view_bytes),
                 self.area_bytes as usize,
             )?;

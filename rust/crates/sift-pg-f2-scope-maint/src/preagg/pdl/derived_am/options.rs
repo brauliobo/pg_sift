@@ -96,11 +96,11 @@ pub unsafe extern "C" fn sift_derived_drop_bases(
     drop: *mut sift_abi::PgList,
     concurrent: bool,
 ) -> *mut sift_abi::PgList {
-    pg_call_val(|| {
-        let heap_r = unsafe { &*heap };
+    pg_call_val(|| unsafe {
+        let heap_r = &*heap;
         let mut changed = ptr::null_mut();
         let indexes = sift_pdl_pg_relation_get_index_list(heap.cast())?;
-        for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } {
+        for oid in sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) {
             let am_a = sift_pdl_pg_relid_relam(u64::from(oid))?;
             let m1 = sift_pdl_pg_list_member_oid(drop.cast(), u64::from(oid));
             if !crate::preagg::pdl::derived_bind::is_derived_am(am_a as u32) || m1 != 0 {
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_derived_drop_bases(
                 continue;
             }
             let index = sift_pdl_pg_index_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
-            let idx_r = unsafe { sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()) };
+            let idx_r = sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>());
             if derived_base_name(idx_r).is_none() {
                 let mut base = derived_choose_base_rs(heap_r, idx_r, drop.cast(), false, false)?;
                 if !base.rel.is_null() && derived_validate_spec(heap_r, idx_r, &base, false, false)? {
@@ -155,13 +155,13 @@ pub unsafe fn sift_derived_restore_bases(
     });
 }
 pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut sift_abi::HostRel, base: u32) {
-    pg_call(|| {
-        let heap_r = unsafe { &*heap };
+    pg_call(|| unsafe {
+        let heap_r = &*heap;
         let na = sift_pdl_pg_rel_name(u64::from(base))?;
         let name_ptr = na as *const c_char;
-        let name_str = unsafe { cstr_to_str(name_ptr) }.to_owned();
+        let name_str = cstr_to_str(name_ptr).to_owned();
         let indexes = sift_pdl_pg_relation_get_index_list(heap.cast())?;
-        for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } {
+        for oid in sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) {
             let am_a = sift_pdl_pg_relid_relam(u64::from(oid))?;
             if !crate::preagg::pdl::derived_bind::is_derived_am(am_a as u32)
                 || derived_base_oid_rs(heap_r, oid)? != base
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut sift_abi::HostRel,
                 continue;
             }
             let index = sift_pdl_pg_index_open(u64::from(oid), PDL_SHARE_UPDATE_EXCL_LOCK, u64::from(false))?;
-            let idx_r = unsafe { sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()) };
+            let idx_r = sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>());
             if let Some(name) = derived_base_name(idx_r) {
                 let names = derived_base_names_rs(Some(&name))?;
                 let qualified = list_len(names.cast()) == 2 || name_str == "auto";
@@ -248,26 +248,24 @@ pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
     info: *mut IndexVacuumInfo,
     mut stats: *mut sift_pg_sys::pg::IndexBulkDeleteResult,
 ) -> *mut sift_pg_sys::pg::IndexBulkDeleteResult {
-    pg_call_val(|| {
+    pg_call_val(|| unsafe {
         let (index, heap) = vacuum_rels(info);
         if vacuum_analyze_only(info) {
             return Ok(stats);
         }
-        let (heap_r, idx_r) = unsafe {
-            (
-                sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()),
-                sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()),
-            )
-        };
+        let (heap_r, idx_r) = (
+            sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()),
+            sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()),
+        );
         let skipped = sift_pdl_pg_quarantine_skips(index.cast(), PDL_SKIP_VACUUM)? != 0;
         if !skipped && derived_refresh_mode_rs(idx_r) != PDL_DERIVED_MANUAL {
-            let needed = subxact_or_warn(idx_r, "could not be checked during vacuum cleanup", || unsafe {
+            let needed = subxact_or_warn(idx_r, "could not be checked during vacuum cleanup", || {
                 sift_pg_base::pg::pg_try_call(|| sift_derived_needs_refresh(heap_r, idx_r))
             })?;
             let async_avail =
                 derived_refresh_mode_rs(idx_r) == PDL_DERIVED_ASYNC && crate::host::sift_maint_here_available();
             if needed.is_none() {
-                if !unsafe { crate::host::sift_index_quarantined(index.cast()) } && async_avail {
+                if !crate::host::sift_index_quarantined(index.cast()) && async_avail {
                     derived_request_delayed_rs(idx_r)?;
                 }
             } else if needed == Some(true) {
@@ -275,7 +273,7 @@ pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
                     derived_request_delayed_rs(idx_r)?;
                 } else if sift_pdl_pg_vacuum_defer(info.cast())? == 0 {
                     let oid = rel_oid(index.cast());
-                    subxact_or_warn(idx_r, "could not be refreshed during vacuum cleanup", || unsafe {
+                    subxact_or_warn(idx_r, "could not be refreshed during vacuum cleanup", || {
                         sift_pg_base::pg::pg_try_call(|| sift_derived_step(oid))
                     })?;
                 }
@@ -284,7 +282,7 @@ pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
         if stats.is_null() {
             stats = palloc_pg(128, true)?.cast();
         }
-        let total_rows = if skipped || unsafe { crate::host::sift_index_quarantined(index.cast()) } {
+        let total_rows = if skipped || crate::host::sift_index_quarantined(index.cast()) {
             0
         } else {
             subxact_or_warn(idx_r, "metadata could not be read during vacuum cleanup", || {

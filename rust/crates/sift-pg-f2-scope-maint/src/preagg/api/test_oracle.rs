@@ -658,7 +658,11 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             if !naive_ok {
                 t.naive_mismatched += 1;
             }
-            let nun = sift_excl_union_u16(rows.as_ptr(), nd, all, c_int::from(nall), un, cap);
+            let nun = sift_excl_union_u16(
+                &rows[..nd.max(0) as usize],
+                sift_pg_base::guard::opt_slice(all, usize::from(nall)),
+                sift_pg_base::guard::opt_slice_mut(un, usize::from(cap)),
+            );
             if nun > cap
                 || !sift_preagg_excl_ok(nr as u32, u32::from(nun), nd as u32, 1)
                 || !sift_preagg_v2_subtract(cd, &mut gran, (&raw const v), un, nun, &reads)

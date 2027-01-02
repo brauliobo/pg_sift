@@ -367,37 +367,34 @@ pub(super) fn request_derived_index(
         return Ok(());
     }
     let res = (|| -> Result<(), SiftError> {
-        if (rel_indflags(unsafe { index.cast::<sift_abi::HostRel>().as_ref() }) & 3) == 3
-            && (compressed || !derived_uses_lookup(unsafe { &*index.cast::<sift_abi::HostRel>() }))
-        {
+        let index_r = unsafe { &*index.cast::<sift_abi::HostRel>() };
+        if (rel_indflags(Some(index_r)) & 3) == 3 && (compressed || !derived_uses_lookup(index_r)) {
             let trig = if compressed { PDL_DTRIG_BASE_DV } else { PDL_DTRIG_BASE_L0 };
-            if wake && derived_refresh_mode_rs(unsafe { &*index.cast::<sift_abi::HostRel>() }) == PDL_DERIVED_ASYNC {
+            if wake && derived_refresh_mode_rs(index_r) == PDL_DERIVED_ASYNC {
                 if compressed && !*have_live {
                     let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
                     sift_pdl_pg_col_meta_read(base.cast(), (&raw mut meta).cast())?;
                     *live = meta.total_rows.saturating_sub(u64::from_ne_bytes(meta._mid3));
                     *have_live = true;
                 }
-                let mut pol = derived_policy_rs(unsafe { &*index.cast::<sift_abi::HostRel>() }, *live, dirty);
+                let mut pol = derived_policy_rs(index_r, *live, dirty);
                 if !compressed {
                     pol.trigger = f64::MAX;
                 }
                 if (changes & PDL_BASE_REBUILT) != 0 {
-                    pol.flags = derived_building_flag(unsafe { &*index.cast::<sift_abi::HostRel>() });
+                    pol.flags = derived_building_flag(index_r);
                 }
                 let db = sift_pdl_my_database();
 
                 crate::host::sift_maint_rel_obs_note_trigger(db, oid, trig);
 
                 sift_pdl_pg_f2_queue_refresh(index, (&raw const pol).cast(), u64::from(rel_oid(base.cast())))?;
-            } else if derived_async_build_rs(unsafe { &*index.cast::<sift_abi::HostRel>() })
-                && derived_is_building(unsafe { &*index.cast::<sift_abi::HostRel>() })?
-            {
+            } else if derived_async_build_rs(index_r) && derived_is_building(index_r)? {
                 let db = sift_pdl_my_database();
 
                 crate::host::sift_maint_rel_obs_note_trigger(db, oid, trig);
 
-                derived_request_rs(unsafe { &*index.cast::<sift_abi::HostRel>() })?;
+                derived_request_rs(index_r)?;
             }
         }
         Ok(())

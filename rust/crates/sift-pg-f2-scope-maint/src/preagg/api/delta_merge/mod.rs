@@ -45,22 +45,22 @@ use sift_pg_f2_storage::host::SiftPartDictC;
 pub(super) const SIFT_STAT_PREAGG_DICT_MERGE_VALUES: c_int = 33;
 pub(super) use crate::host::{sift_granule_point_f8, sift_granule_point_ints};
 #[inline]
-pub(super) unsafe fn sift_granule_point_strs(
+pub(super) fn sift_granule_point_strs(
     v: &sift_pg_col::host::types::CGranuleView,
     col: c_int,
-    rows: *const u16,
-    n: u16,
-    out: *mut SiftStrCellC,
+    rows: &[u16],
+    out: &mut [SiftStrCellC],
 ) {
-    unsafe { crate::host::sift_granule_point_strs(v, col, rows, n, out.cast()) };
+    let n = rows.len().min(out.len()) as u16;
+    unsafe { crate::host::sift_granule_point_strs(v, col, rows.as_ptr(), n, out.as_mut_ptr().cast()) };
 }
 pub(super) use crate::f2::preagg::common::sift_part_granule_dir;
 pub(super) use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 pub(super) use crate::f2::preagg::common::{sift_granule_chunk_len, sift_granule_f8, sift_granule_ints};
 use crate::preagg::dict::load_part_dict;
 #[inline]
-pub(super) unsafe fn sift_granule_strs(v: &sift_pg_col::host::types::CGranuleView, col: c_int, out: *mut SiftStrCellC) {
-    unsafe { crate::f2::preagg::common::sift_granule_strs(v, col, out.cast()) }
+pub(super) fn sift_granule_strs(v: &sift_pg_col::host::types::CGranuleView, col: c_int, out: &mut [SiftStrCellC]) {
+    unsafe { crate::f2::preagg::common::sift_granule_strs(v, col, out.as_mut_ptr().cast()) }
 }
 pub(super) use crate::f2::preagg::common::MemoryContextMemAllocated;
 pub(crate) use crate::host::sift_mem_allocset_create;
@@ -70,15 +70,15 @@ fn gather_rows<T: Copy>(rows: &[u32], values: &[MaybeUninit<T>], output: &mut [M
         *slot = values[row as usize];
     }
 }
-unsafe fn read_elem_col(
+fn read_elem_col(
     v: &sift_pg_col::host::types::CGranuleView,
     col: c_int,
     rows: &[u32],
     kind: u32,
-    iout: *mut i64,
-    fout: *mut f64,
-    isnull: *mut bool,
-    sout: *mut SiftStrCellC,
+    iout: Option<&mut [i64]>,
+    fout: Option<&mut [f64]>,
+    isnull: Option<&mut [bool]>,
+    sout: Option<&mut [SiftStrCellC]>,
 ) -> bool {
     unsafe {
         let Some(&last) = rows.last() else {
@@ -96,11 +96,15 @@ unsafe fn read_elem_col(
                 dst.write(row as u16);
             }
             if kind == SIFT_CELL_INT {
-                sift_granule_point_ints(v, col, r16, n as u16, iout, isnull);
+                let iout_p = iout.map_or(ptr::null_mut(), |s| s.as_mut_ptr());
+                let isnull_p = isnull.map_or(ptr::null_mut(), |s| s.as_mut_ptr());
+                sift_granule_point_ints(v, col, r16, n as u16, iout_p, isnull_p);
             } else if kind == SIFT_CELL_F8 {
-                sift_granule_point_f8(v, col, r16, n as u16, fout, isnull);
-            } else {
-                sift_granule_point_strs(v, col, r16, n as u16, sout);
+                let fout_p = fout.map_or(ptr::null_mut(), |s| s.as_mut_ptr());
+                let isnull_p = isnull.map_or(ptr::null_mut(), |s| s.as_mut_ptr());
+                sift_granule_point_f8(v, col, r16, n as u16, fout_p, isnull_p);
+            } else if let Some(sout) = sout {
+                sift_granule_point_strs(v, col, opt_slice(r16, n), sout);
             }
             sift_host_free(r16);
             return true;
@@ -108,23 +112,35 @@ unsafe fn read_elem_col(
         let cl = clen as usize;
         if kind == SIFT_CELL_STR {
             let all = host_alloc_array::<SiftStrCellC>(cl, false);
-            sift_granule_strs(v, col, all);
-            gather_rows::<SiftStrCellC>(rows, opt_slice(all.cast(), cl), opt_slice_mut(sout.cast(), n));
+            sift_granule_strs(v, col, opt_slice_mut(all, cl));
+            if let Some(sout) = sout {
+                gather_rows::<SiftStrCellC>(
+                    rows,
+                    opt_slice(all.cast(), cl),
+                    opt_slice_mut(sout.as_mut_ptr().cast(), n),
+                );
+            }
             sift_host_free(all);
         } else {
             let anull = host_alloc_array::<bool>(cl, false);
             if kind == SIFT_CELL_INT {
                 let all = host_alloc_array::<i64>(cl, false);
                 sift_granule_ints(v, col, all, anull);
-                gather_rows::<i64>(rows, opt_slice(all.cast(), cl), opt_slice_mut(iout.cast(), n));
+                if let Some(iout) = iout {
+                    gather_rows::<i64>(rows, opt_slice(all.cast(), cl), opt_slice_mut(iout.as_mut_ptr().cast(), n));
+                }
                 sift_host_free(all);
             } else {
                 let all = host_alloc_array::<f64>(cl, false);
                 sift_granule_f8(v, col, all, anull);
-                gather_rows::<f64>(rows, opt_slice(all.cast(), cl), opt_slice_mut(fout.cast(), n));
+                if let Some(fout) = fout {
+                    gather_rows::<f64>(rows, opt_slice(all.cast(), cl), opt_slice_mut(fout.as_mut_ptr().cast(), n));
+                }
                 sift_host_free(all);
             }
-            gather_rows::<bool>(rows, opt_slice(anull.cast(), cl), opt_slice_mut(isnull.cast(), n));
+            if let Some(isnull) = isnull {
+                gather_rows::<bool>(rows, opt_slice(anull.cast(), cl), opt_slice_mut(isnull.as_mut_ptr().cast(), n));
+            }
             sift_host_free(anull);
         }
         true
@@ -150,16 +166,17 @@ unsafe fn read_col_points(
         if count == 0 {
             return true;
         }
+        let n = count as usize;
         if is_elem {
             return read_elem_col(
                 v,
                 leaf,
                 sift_pg_base::guard::opt_slice(erows, nerows as usize),
                 kind,
-                iout,
-                fout,
-                isnull,
-                sout,
+                (!iout.is_null()).then(|| opt_slice_mut(iout, n)),
+                (!fout.is_null()).then(|| opt_slice_mut(fout, n)),
+                (!isnull.is_null()).then(|| opt_slice_mut(isnull, n)),
+                (!sout.is_null()).then(|| opt_slice_mut(sout, n)),
             );
         }
         if kind == SIFT_CELL_INT {
@@ -167,7 +184,12 @@ unsafe fn read_col_points(
         } else if kind == SIFT_CELL_F8 {
             sift_granule_point_f8(v, leaf, rows, nrows, fout, isnull);
         } else {
-            sift_granule_point_strs(v, leaf, rows, nrows, sout);
+            sift_granule_point_strs(
+                v,
+                leaf,
+                opt_slice(rows, usize::from(nrows)),
+                opt_slice_mut(sout, usize::from(nrows)),
+            );
         }
         let val_ptr = if kind == SIFT_CELL_INT { iout.cast() } else { fout.cast() };
         sift_preagg_patch_points((*reads).prior_patch, leaf, rows, nrows, kind as u8, val_ptr, isnull, sout)
@@ -181,13 +203,13 @@ pub(super) struct PointReadCtx {
     pub(super) erows: *const u32,
     pub(super) nerows: u32,
 }
-pub(super) unsafe fn read_int_points(
+pub(super) fn read_int_points(
     ctx: &PointReadCtx,
     leaf: c_int,
     is_elem: bool,
     cap: usize,
-    iout: *mut *const i64,
-    isnull: *mut *const bool,
+    iout: &mut *const i64,
+    isnull: &mut *const bool,
 ) -> bool {
     unsafe {
         let ib = host_alloc_array::<i64>(cap, false);

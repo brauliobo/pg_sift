@@ -66,14 +66,15 @@ pub(crate) fn preagg_request_lookup_rs(journal: *mut c_void) -> Result<(), SiftE
             return Ok(());
         }
         let r = (|| -> Result<(), SiftError> {
+            let index_r = unsafe { &*index.cast::<sift_abi::HostRel>() };
             if rel_indrelid(index.cast()) != my_heap
-                && (rel_indflags(unsafe { index.cast::<sift_abi::HostRel>().as_ref() }) & 3) == 3
-                && !list_lookup_option_ptr(unsafe { &*index.cast::<sift_abi::HostRel>() }).is_null()
-                && derived_refresh_mode_rs(unsafe { &*index.cast::<sift_abi::HostRel>() }) == PDL_DERIVED_ASYNC
+                && (rel_indflags(Some(index_r)) & 3) == 3
+                && !list_lookup_option_ptr(index_r).is_null()
+                && derived_refresh_mode_rs(index_r) == PDL_DERIVED_ASYNC
             {
                 crate::host::sift_maint_rel_obs_note_trigger(db, edge.rel, PDL_DTRIG_LOOKUP_JOURNAL);
 
-                derived_request_delayed_rs(unsafe { &*index.cast::<sift_abi::HostRel>() })?;
+                derived_request_delayed_rs(index_r)?;
             }
             Ok(())
         })();
@@ -95,41 +96,43 @@ pub(super) fn resolve_cond_leaf(
     ctx: &CondParseCtx,
     schema_leaf_out: &mut i32,
 ) -> Result<i32, SiftError> {
-    let ncols = unsafe { (*ctx.schema).ncols };
-    if ctx.is_raw {
-        let name = raw_col_name_node(node);
-        if name.is_null() {
+    unsafe {
+        let ncols = (*ctx.schema).ncols;
+        if ctx.is_raw {
+            let name = raw_col_name_node(node);
+            if name.is_null() {
+                return Ok(-1);
+            }
+            let an = sift_pdl_pg_get_attnum(name.cast(), u64::from(rel_oid(ctx.heap.cast())))?;
+            let att = an as i16;
+            let leaf = if att > 0 { i32::from(*ctx.att_leaf.add(att as usize)) } else { -1 };
+            if leaf < 0 || leaf >= ncols {
+                return Ok(-1);
+            }
+            *schema_leaf_out = leaf;
+            return Ok(leaf);
+        }
+        let n = strip_relabel_const(node);
+        if n.is_null() || sift_pdl_node_tag(n) != 1 {
             return Ok(-1);
         }
-        let an = sift_pdl_pg_get_attnum(name.cast(), u64::from(rel_oid(ctx.heap.cast())))?;
-        let att = an as i16;
-        let leaf = if att > 0 { i32::from(unsafe { *ctx.att_leaf.add(att as usize) }) } else { -1 };
-        if leaf < 0 || leaf >= ncols {
+        let mut vo = [0u64; 4];
+        sift_pdl_var(n, vo.as_mut_ptr().cast());
+        let att = vo[2] as i32;
+        if att <= 0 {
             return Ok(-1);
         }
-        *schema_leaf_out = leaf;
-        return Ok(leaf);
+        let fleaf = *ctx.first.add(att as usize);
+        if fleaf < 0 || fleaf >= ncols {
+            return Ok(-1);
+        }
+        *schema_leaf_out = fleaf;
+        if !ctx.phys_map.is_null() {
+            let pm = i32::from(*ctx.phys_map.add(fleaf as usize));
+            return Ok(if pm >= 0 { pm } else { -1 });
+        }
+        Ok(fleaf)
     }
-    let n = strip_relabel_const(node);
-    if n.is_null() || sift_pdl_node_tag(n) != 1 {
-        return Ok(-1);
-    }
-    let mut vo = [0u64; 4];
-    sift_pdl_var(n, vo.as_mut_ptr().cast());
-    let att = vo[2] as i32;
-    if att <= 0 {
-        return Ok(-1);
-    }
-    let fleaf = unsafe { *ctx.first.add(att as usize) };
-    if fleaf < 0 || fleaf >= ncols {
-        return Ok(-1);
-    }
-    *schema_leaf_out = fleaf;
-    if !ctx.phys_map.is_null() {
-        let pm = i32::from(unsafe { *ctx.phys_map.add(fleaf as usize) });
-        return Ok(if pm >= 0 { pm } else { -1 });
-    }
-    Ok(fleaf)
 }
 pub(super) fn parse_cond_binop(
     node: Option<&sift_abi::PgNode>,

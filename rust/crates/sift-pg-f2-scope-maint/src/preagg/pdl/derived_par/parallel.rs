@@ -33,12 +33,12 @@ impl BuildLeader {
     ///
     /// # Safety
     /// `snapshot` is null or a live snapshot.
-    pub(super) unsafe fn setup(
+    pub(super) fn setup(
         &mut self,
         concurrent: bool,
         worker: &CStr,
         nworkers: c_int,
-        snapshot: *mut HostSnap,
+        snapshot: Option<&HostSnap>,
         shared_bytes: usize,
         area_bytes: usize,
     ) -> Result<bool, SiftError> {
@@ -48,7 +48,7 @@ impl BuildLeader {
             i64::from(nworkers),
             self.raw,
             worker.as_ptr(),
-            snapshot,
+            snapshot.map_or(ptr::null_mut(), |s| s.as_ptr()),
             shared_bytes as u64,
             area_bytes as u64,
         )?;

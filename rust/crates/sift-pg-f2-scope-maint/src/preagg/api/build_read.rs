@@ -40,17 +40,16 @@ pub(crate) fn sift_preagg_want_predicate(input: &CPreaggPartInput, want: &mut [b
         }
     }
 }
-pub(crate) unsafe fn sift_preagg_physical_columns(input: *const c_void, want: *const bool) -> *mut bool {
+pub(crate) fn sift_preagg_physical_columns(input: &CPreaggPartInput, want: &[bool]) -> *mut bool {
     unsafe {
-        let inp = &*input.cast::<CPreaggPartInput>();
-        let inp = &*inp;
-        let store_ncols = (*(*inp.base).store).spec.ncols;
-        let part_ncols = if !inp.part.is_null() { c_int::from((*inp.part).hdr().ncols) } else { 0 };
-        let remap = (!inp.remap.is_null() && !(*inp.remap).phys.is_null())
-            .then(|| opt_slice((*inp.remap).phys, store_ncols.max(0) as usize));
+        let store_ncols = (*(*input.base).store).spec.ncols;
+        let part_ncols = if !input.part.is_null() { c_int::from((*input.part).hdr().ncols) } else { 0 };
+        let remap = (!input.remap.is_null() && !(*input.remap).phys.is_null())
+            .then(|| opt_slice((*input.remap).phys, store_ncols.max(0) as usize));
         let phys_want = callback_result(alloc_typed::<bool>(part_ncols.max(1) as usize, true));
         let phys = opt_slice_mut(phys_want, part_ncols.max(0) as usize);
-        for c in physical_columns(opt_slice(want, store_ncols.max(0) as usize), remap) {
+        let n = (store_ncols.max(0) as usize).min(want.len());
+        for c in physical_columns(&want[..n], remap) {
             if let Some(slot) = phys.get_mut(c) {
                 *slot = true;
             }
@@ -83,7 +82,8 @@ impl ReadColumns {
                 }
                 wanted
             };
-            let stored = |wanted| sift_preagg_physical_columns(ptr::from_ref(input).cast(), wanted).cast_const();
+            let stored =
+                |wanted: *const bool| sift_preagg_physical_columns(input, opt_slice(wanted, ncols)).cast_const();
             let wanted = mask(false);
             let mut columns = Self { wanted, stored: stored(wanted), predicate: None };
             if input.predicate.as_ref().is_some_and(|predicate| !predicate.qual.is_null()) {

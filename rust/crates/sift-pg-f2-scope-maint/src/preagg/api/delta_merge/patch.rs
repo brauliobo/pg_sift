@@ -23,7 +23,7 @@ pub(super) unsafe fn read_rows(
             let cap = n.max(1) as usize;
             let leaf = c_int::from(cdr.dim_leaf[d]);
             if cdr.dim_kind[d] != SIFT_PDIM_DICT32 {
-                if !read_int_points(&ctx, leaf, edim[d], cap, &raw mut (*rv).dim[d], &raw mut (*rv).dnull[d]) {
+                if !read_int_points(&ctx, leaf, edim[d], cap, &mut (*rv).dim[d], &mut (*rv).dnull[d]) {
                     return false;
                 }
                 let vals = opt_slice_mut((*rv).dim[d].cast_mut(), n as usize);
@@ -104,7 +104,7 @@ pub(super) unsafe fn read_rows(
                 return false;
             }
             let cap = (if edist[d] { nerows } else { u32::from(nrows) }).max(1) as usize;
-            if !read_int_points(&ctx, leaf, edist[d], cap, &raw mut (*rv).dist[d], &raw mut (*rv).distnull[d]) {
+            if !read_int_points(&ctx, leaf, edist[d], cap, &mut (*rv).dist[d], &mut (*rv).distnull[d]) {
                 return false;
             }
         }

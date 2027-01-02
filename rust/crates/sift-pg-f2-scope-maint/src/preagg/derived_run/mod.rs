@@ -77,12 +77,9 @@ struct CollectBaseCtx {
 use crate::f2::preagg::common::sift_part_granule_dir;
 use crate::pg::externs::{ReadNextFullTransactionId, bms_free};
 #[inline]
-unsafe fn sift_manifest_read_parts(
-    base: *mut sift_abi::HostRel,
-    entry: *const CPartEntry,
-    np: *mut c_int,
-) -> *mut SiftPartDesc {
-    unsafe { crate::f2::preagg::common::sift_manifest_read_parts(base, entry.cast(), np) }.cast()
+fn sift_manifest_read_parts(base: &sift_abi::HostRel, entry: &CPartEntry, np: &mut c_int) -> *mut SiftPartDesc {
+    unsafe { crate::f2::preagg::common::sift_manifest_read_parts(base.as_ptr(), ptr::from_ref(entry).cast(), np) }
+        .cast()
 }
 #[inline]
 pub(crate) unsafe fn sift_col_meta_read(rel: *mut sift_abi::HostRel) -> CColMetaPageData {
@@ -142,24 +139,26 @@ pub(crate) fn sift_host_derived_ops_refresh_needed(
         }
     }
 }
-pub(crate) unsafe fn sift_host_derived_ops_build_or_merge_one(
+pub(crate) fn sift_host_derived_ops_build_or_merge_one(
     ops: &CDerivedOps,
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
-    base: *const u8,
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    base: &CDerivedBase,
+    spec: Option<&crate::preagg::api::abi::CPreaggIndexSpec>,
     s: &SiftDerivedSourcePart,
     previous: Option<&SiftDerivedLedger>,
-    build: *mut SiftDerivedBuild<'_>,
+    build: &mut SiftDerivedBuild<'_>,
     dirty: CountedArray<u64>,
     building: bool,
 ) -> bool {
     unsafe {
-        let bp = build;
+        let base_p = ptr::from_ref(base).cast();
+        let spec_p = spec.map_or(ptr::null(), ptr::from_ref);
+        let bp = ptr::from_mut(build);
         (*bp).plan_dirty = dirty;
         let merged = if !building {
             match ops.merge_part {
-                Some(m) => m(heap.as_ptr().cast(), index.as_ptr().cast(), base.cast(), spec, s, previous, bp),
+                Some(m) => m(heap.as_ptr().cast(), index.as_ptr().cast(), base_p, spec_p, s, previous, bp),
                 None => false,
             }
         } else {
@@ -167,7 +166,7 @@ pub(crate) unsafe fn sift_host_derived_ops_build_or_merge_one(
         };
         if !merged {
             let b = ops.build_part.unwrap_unchecked();
-            b(heap.as_ptr().cast(), index.as_ptr().cast(), base.cast(), spec, s, bp);
+            b(heap.as_ptr().cast(), index.as_ptr().cast(), base_p, spec_p, s, bp);
         }
         (*bp).plan_dirty = CountedArray::default();
         merged

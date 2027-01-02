@@ -209,40 +209,29 @@ pub(crate) unsafe fn col_delta_patch_next(it: *mut c_void) -> *const CColDeltaPa
     unsafe { patch_next(&mut *it.cast()).map_or(core::ptr::null(), core::ptr::from_ref) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn excl_union_u16(
-    a: *const u16,
-    na: c_int,
-    b: *const u16,
-    nb: c_int,
-    out: *mut u16,
-    cap: u16,
-) -> u16 {
-    unsafe {
-        let (na, nb, cap) = (na.max(0) as usize, nb.max(0) as usize, usize::from(cap));
-        let mut a_rest = crate::guard::opt_slice(a, na);
-        let mut b_rest = crate::guard::opt_slice(b, nb);
-        let mut n = 0usize;
-        while !a_rest.is_empty() || !b_rest.is_empty() {
-            let v = match (a_rest.first(), b_rest.first()) {
-                (Some(&av), Some(&bv)) => av.min(bv),
-                (Some(&av), None) => av,
-                (None, Some(&bv)) => bv,
-                (None, None) => break,
-            };
-            if n == cap {
-                return (cap + 1) as u16;
-            }
-            *out.add(n) = v;
-            n += 1;
-            if a_rest.first() == Some(&v) {
-                a_rest = &a_rest[1..];
-            }
-            if b_rest.first() == Some(&v) {
-                b_rest = &b_rest[1..];
-            }
+pub(crate) fn excl_union_u16(mut a_rest: &[u16], mut b_rest: &[u16], out: &mut [u16]) -> u16 {
+    let cap = out.len();
+    let mut n = 0usize;
+    while !a_rest.is_empty() || !b_rest.is_empty() {
+        let v = match (a_rest.first(), b_rest.first()) {
+            (Some(&av), Some(&bv)) => av.min(bv),
+            (Some(&av), None) => av,
+            (None, Some(&bv)) => bv,
+            (None, None) => break,
+        };
+        if n == cap {
+            return (cap + 1) as u16;
         }
-        n as u16
+        out[n] = v;
+        n += 1;
+        if a_rest.first() == Some(&v) {
+            a_rest = &a_rest[1..];
+        }
+        if b_rest.first() == Some(&v) {
+            b_rest = &b_rest[1..];
+        }
     }
+    n as u16
 }
 pub(crate) use sift_pg_f2_storage::storage::root::tail::prims::tail_blocks_from;
 pub(crate) fn tail_stream_hi(stream: &[CSiftExtent]) -> u32 {

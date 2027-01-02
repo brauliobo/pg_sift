@@ -136,18 +136,20 @@ pub(super) fn lookup_add(
         return Ok(());
     }
     e.found = true;
-    let r = unsafe { &*(&raw const c.r).cast::<CPdlListLookupResolved>() };
-    let n_out = unsafe { (*(&raw const c.h).cast::<CPdlDerivedListHdr>()).n_out } as usize;
-    let scratch_cx = c.scratch_cx;
-    for i in 0..n_out {
-        let ga = sift_pdl_pg_slot_getattr(i64::from(r.out[i]), slot.as_ptr().cast())?;
-        if ga.1 != 0 {
-            continue;
-        }
-        e.out[i] = derived_str_intern_datum_rs(ptr::from_mut(c).cast(), ga.0, unsafe { scratch_cx.as_ref() }, 0)?;
-        if e.out[i].is_null() {
-            e.invalid = true;
-            return Ok(());
+    unsafe {
+        let r = &*(&raw const c.r).cast::<CPdlListLookupResolved>();
+        let n_out = (*(&raw const c.h).cast::<CPdlDerivedListHdr>()).n_out as usize;
+        let scratch_cx = c.scratch_cx;
+        for i in 0..n_out {
+            let ga = sift_pdl_pg_slot_getattr(i64::from(r.out[i]), slot.as_ptr().cast())?;
+            if ga.1 != 0 {
+                continue;
+            }
+            e.out[i] = derived_str_intern_datum_rs(ptr::from_mut(c).cast(), ga.0, scratch_cx.as_ref(), 0)?;
+            if e.out[i].is_null() {
+                e.invalid = true;
+                return Ok(());
+            }
         }
     }
     Ok(())
@@ -160,12 +162,12 @@ pub(crate) struct ScanLookupArg {
     scan: *mut c_void,
 }
 pub(crate) fn owner_scan_lookup_cb(arg: &mut ScanLookupArg) {
-    pg_call(|| {
+    pg_call(|| unsafe {
         let c = arg.c;
         let ptrs = cache_ptrs(c.cast());
-        let ef = unsafe { &*ptrs[9].cast::<ExecFields>() };
+        let ef = &*ptrs[9].cast::<ExecFields>();
         let (r, slot) =
-            unsafe { (&*(&raw const (*c).r).cast::<CPdlListLookupResolved>(), &*ef.slot.cast::<sift_abi::HostSlot>()) };
+            (&*(&raw const (*c).r).cast::<CPdlListLookupResolved>(), &*ef.slot.cast::<sift_abi::HostSlot>());
         let atts = [r.lk_attr, r.key[0], r.key[1]];
         let nk = if r.key[1] != 0 { 3 } else { 2 };
         let mut skip = false;
@@ -174,7 +176,7 @@ pub(crate) fn owner_scan_lookup_cb(arg: &mut ScanLookupArg) {
             if nx == 0 {
                 break;
             }
-            mcxt_reset(unsafe { (*c).scratch_cx })?;
+            mcxt_reset((*c).scratch_cx)?;
             let mut key = CPdlLookupKey::default();
             let mut nulls = [false; 3];
             let mut vals = [0u64; 3];
@@ -192,14 +194,14 @@ pub(crate) fn owner_scan_lookup_cb(arg: &mut ScanLookupArg) {
                 key.len[i] = (sz as u32).saturating_sub(4);
                 need += (key.len[i] as usize) + 1;
             }
-            if need > DERIVED_DICT_BYTES || !lookup_qual_fits(unsafe { &*c }, slot)? {
+            if need > DERIVED_DICT_BYTES || !lookup_qual_fits(&*c, slot)? {
                 skip = true;
                 break;
             }
             if !lookup_qual_exec(ef)? {
                 continue;
             }
-            if sift_pdl_cache_room(unsafe { (*c).lookup_cx.cast() }, need) == 0 {
+            if sift_pdl_cache_room((*c).lookup_cx.cast(), need) == 0 {
                 skip = true;
                 break;
             }
@@ -211,17 +213,15 @@ pub(crate) fn owner_scan_lookup_cb(arg: &mut ScanLookupArg) {
                 key.p[i] = dt.1.cast();
                 copied[i] = dt.3 != 0;
             }
-            let e = unsafe { sift_rs_lookup_find_entry(&*c, &*(&raw const key).cast()) };
+            let e = sift_rs_lookup_find_entry(&*c, &*(&raw const key).cast());
             if !e.is_null() {
-                unsafe { (*e).invalid = true };
+                (*e).invalid = true;
             } else {
                 let mut value = CPdlLookupEntry::default();
-                lookup_add(unsafe { &mut *c }, slot, &mut value)?;
+                lookup_add(&mut *c, slot, &mut value)?;
                 skip = value.invalid
-                    || unsafe {
-                        sift_rs_lookup_cache_key_insert(&*c, &*(&raw const key).cast(), &*(&raw const value).cast())
-                    }
-                    .is_null();
+                    || sift_rs_lookup_cache_key_insert(&*c, &*(&raw const key).cast(), &*(&raw const value).cast())
+                        .is_null();
             }
             for i in 0..nk {
                 if copied[i] {

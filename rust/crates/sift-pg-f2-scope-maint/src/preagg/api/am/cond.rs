@@ -66,7 +66,8 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         for lf in sift_pg_base::pg::ast::bms_iter(cspec.input_leaves.cast()) {
             *want.add(lf as usize) = true;
         }
-        let phys_want = sift_preagg_physical_columns(input, want);
+        let phys_want =
+            sift_preagg_physical_columns(&*input.cast(), sift_pg_base::guard::opt_slice(want, ncols.max(0) as usize));
         let cols = alloc_typed::<SiftColIn>(ncols.max(1) as usize, true)?;
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let gran_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg cond build".as_ptr());

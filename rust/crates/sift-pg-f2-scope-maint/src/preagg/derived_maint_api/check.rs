@@ -167,13 +167,13 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                 bp_found = host_alloc_array::<bool>(cap, true);
                                 bp_descs = host_alloc_array::<SiftPartDesc>(cap, true);
                                 bp_pids = host_alloc_array::<u32>(cap, true);
+                                let ng = bp_ngens.max(0) as usize;
                                 sift_host_derived_check_collect_base_parts(
                                     dv_info.rel.cast::<sift_abi::HostRel>().as_ref(),
-                                    bp_gens,
-                                    bp_ngens,
-                                    bp_found,
-                                    bp_descs,
-                                    bp_pids,
+                                    opt_slice(bp_gens, ng),
+                                    opt_slice_mut(bp_found, ng),
+                                    opt_slice_mut(bp_descs, ng),
+                                    opt_slice_mut(bp_pids, ng),
                                 );
                                 #[cfg(feature = "testing")]
                                 {
@@ -238,11 +238,18 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                 }
                             }
                         }
-                        sift_host_derived_check_packed_dv(&*index, r, part, extent.ngranules, extent.nrows, dir);
+                        sift_host_derived_check_packed_dv(
+                            &*index,
+                            r,
+                            &mut *part,
+                            extent.ngranules,
+                            extent.nrows,
+                            dir.cast::<sift_abi::ffi::CSiftGranuleDesc>().as_ref(),
+                        );
                     }
                 }
             } else if kind == SIFT_AM_PROJ {
-                sift_host_derived_check_proj_part(&*index, proj_layout, &r.part);
+                sift_host_derived_check_proj_part(&*index, &*proj_layout.cast(), &r.part);
             } else {
                 sift_host_derived_check_scope_cow_part(&*index, &mut *part);
             }

@@ -208,7 +208,7 @@ pub(super) fn cd_granule_digest_exec(
         CdDigest { delta_cut: gm.delta_cut, h0: if h0 == 0 && h1 == 0 { 1 } else { h0 }, h1 }
     }
 }
-unsafe fn rowbuf_write_cell_val(
+fn rowbuf_write_cell_val(
     rb: &mut CRowBuf,
     leaf_idx: u16,
     idx: u32,
@@ -218,8 +218,7 @@ unsafe fn rowbuf_write_cell_val(
     tag: u8,
     iv: i64,
     fv: f64,
-    s: *const c_char,
-    slen: u32,
+    s: Option<&[u8]>,
 ) {
     unsafe {
         let rb = &*rb;
@@ -236,12 +235,13 @@ unsafe fn rowbuf_write_cell_val(
         } else if kind == SIFT_CELL_F8 as i32 {
             *(*rb.f.add(li)).add(iu) = if isnull { 0.0 } else { fv };
         } else {
-            *(*rb.slen.add(li)).add(iu) = if isnull { 0 } else { slen };
+            let bytes = s.unwrap_or(&[]);
+            *(*rb.slen.add(li)).add(iu) = if isnull { 0 } else { bytes.len() as u32 };
             if isnull {
                 *(*rb.s.add(li)).add(iu) = ptr::null();
             } else {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rb.cx.cast());
-                *(*rb.s.add(li)).add(iu) = pnstrdup(s, slen as usize);
+                *(*rb.s.add(li)).add(iu) = pnstrdup(bytes.as_ptr().cast(), bytes.len());
                 drop(_mcxt);
             }
         }
@@ -343,6 +343,8 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             }
             (u32::from(g.row), (&*rb).max as u32)
         };
+        let s_bytes = (!cell.isnull && kind != SIFT_CELL_INT && kind != SIFT_CELL_F8)
+            .then(|| opt_slice(cell.s.cast::<u8>(), cell.slen as usize));
         rowbuf_write_cell_val(
             &mut *rb,
             leaf_idx,
@@ -353,8 +355,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             cell.tag,
             cell.i,
             cell.f,
-            cell.s,
-            cell.slen,
+            s_bytes,
         );
         let iu = idx as usize;
         if !cell.xp.is_null() {
@@ -462,6 +463,9 @@ pub(super) fn cd_apply_rowbuf_exec(
                 if !isnull && pkind != kind {
                     return false;
                 }
+                let s_bytes = (!isnull && kind != SIFT_CELL_INT as i32 && kind != SIFT_CELL_F8 as i32).then(|| {
+                    opt_slice(core::ptr::with_exposed_provenance::<u8>(p.val_bits as usize), usize::from(p.vlen))
+                });
                 rowbuf_write_cell_val(
                     rb,
                     leaf as u16,
@@ -472,8 +476,7 @@ pub(super) fn cd_apply_rowbuf_exec(
                     p.tag,
                     p.val_bits as i64,
                     f64::from_bits(p.val_bits),
-                    core::ptr::with_exposed_provenance(p.val_bits as usize),
-                    u32::from(p.vlen),
+                    s_bytes,
                 );
             }
         }

@@ -356,11 +356,13 @@ pub(crate) fn sift_host_lookup_validation_room(cache: *mut c_void, bytes: usize)
     sift_pdl_validation_room(cache, bytes) != 0
 }
 pub(crate) unsafe fn sift_host_lookup_locators_match(r: &CPdlListLookupResolved, h: *const SiftDerivedListHdr) -> bool {
-    let (rv, hv) = unsafe { (&*r, &*h.cast::<CPdlDerivedListHdr>()) };
-    rel_loc_eq(hv.entity_rel_loc, unsafe { sift_pg_base::pg::held(rv.heap[0].cast::<sift_abi::HostRel>()) })
-        && rel_loc_eq(hv.entity_jrnl_loc, unsafe { sift_pg_base::pg::held(rv.journal[0].cast::<sift_abi::HostRel>()) })
-        && rel_loc_eq(hv.lookup_rel_loc, unsafe { &*rv.heap[1].cast::<sift_abi::HostRel>() })
-        && rel_loc_eq(hv.lookup_jrnl_loc, unsafe { &*rv.journal[1].cast::<sift_abi::HostRel>() })
+    unsafe {
+        let hv = &*h.cast::<CPdlDerivedListHdr>();
+        rel_loc_eq(hv.entity_rel_loc, sift_pg_base::pg::held(r.heap[0].cast::<sift_abi::HostRel>()))
+            && rel_loc_eq(hv.entity_jrnl_loc, sift_pg_base::pg::held(r.journal[0].cast::<sift_abi::HostRel>()))
+            && rel_loc_eq(hv.lookup_rel_loc, &*r.heap[1].cast::<sift_abi::HostRel>())
+            && rel_loc_eq(hv.lookup_jrnl_loc, &*r.journal[1].cast::<sift_abi::HostRel>())
+    }
 }
 pub(crate) unsafe fn sift_host_lookup_mvcc_lock(
     dlp: *const SiftDerivedListPart,

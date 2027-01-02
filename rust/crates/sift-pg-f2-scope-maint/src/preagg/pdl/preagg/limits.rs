@@ -169,13 +169,13 @@ pub(crate) struct CPdlDvHeaderData {
 }
 const _: () = assert!(size_of::<CPdlDvHeaderData>() == 72);
 const _: () = assert!(core::mem::offset_of!(CPdlDvHeaderData, ndead_total) == 48);
-pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
+pub(crate) fn sift_host_preagg_packed_dv_deser(
     index: &sift_abi::HostRel,
     part: &CPart,
-    hdr: *const CPdlDvHeaderData,
+    hdr: &CPdlDvHeaderData,
     len: u64,
     rows: u64,
-    dir: *const c_void,
+    dir: Option<&CSiftGranuleDesc>,
 ) -> *mut CDv {
     pg_call_val(|| {
         let mut grow = (*part).hdr().granule_rows;
@@ -183,7 +183,8 @@ pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
             let gr = sift_pdl_pg_f2_granule_rows();
             grow = gr as u32;
         }
-        let a = sift_pdl_pg_decode_dv(hdr.cast(), dir.cast_mut(), len, rows, u64::from(grow))?;
+        let dir_p = dir.map_or(ptr::null(), ptr::from_ref);
+        let a = sift_pdl_pg_decode_dv(ptr::from_ref(hdr).cast(), dir_p.cast_mut().cast(), len, rows, u64::from(grow))?;
         let dv = a.1.cast::<CDv>();
         let pgen = (*part).hdr().part_gen;
         if dv.is_null() {
@@ -196,12 +197,13 @@ pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
             sift_pdl_pg_seg_corrupt(index.as_ptr().cast(), msg.as_ptr().cast(), pgen)?;
         }
         let mut dead = 0u64;
-        let ndirty = unsafe { (*dv).ndirty };
-        for i in 0..(ndirty as usize) {
-            dead += unsafe { (*(*dv).gran.add(i)).ndead } as u64;
+        unsafe {
+            let ndirty = (*dv).ndirty;
+            for i in 0..(ndirty as usize) {
+                dead += (*(*dv).gran.add(i)).ndead as u64;
+            }
         }
-        let ndead_total = unsafe { (*hdr).ndead_total };
-        if dead != ndead_total {
+        if dead != hdr.ndead_total {
             sift_pdl_pg_seg_corrupt(
                 index.as_ptr().cast(),
                 c"The packed pre-aggregate deletion vector has an inconsistent row count.".as_ptr().cast_mut().cast(),
@@ -310,19 +312,19 @@ pub(crate) fn sift_host_preagg_kll_open(
         Ok(Some((base, index.cast(), bnd, leaf)))
     })
 }
-pub(crate) unsafe fn sift_host_preagg_kll_close(
-    heap: *mut sift_abi::HostRel,
-    base: *mut u8,
-    index: *mut sift_abi::HostRel,
+pub(crate) fn sift_host_preagg_kll_close(
+    heap: &sift_abi::HostRel,
+    base: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     ok: bool,
 ) {
     pg_call(|| {
         if ok {
-            sift_pdl_pg_pgstat_count_index_scan(index.cast())?;
+            sift_pdl_pg_pgstat_count_index_scan(index.as_ptr().cast())?;
         }
-        sift_pdl_pg_index_close(index.cast(), PDL_ACCESS_SHARE_LOCK)?;
-        if base != heap.cast() {
-            sift_pdl_pg_index_close(base.cast(), PDL_ACCESS_SHARE_LOCK)?;
+        sift_pdl_pg_index_close(index.as_ptr().cast(), PDL_ACCESS_SHARE_LOCK)?;
+        if base.as_ptr() != heap.as_ptr() {
+            sift_pdl_pg_index_close(base.as_ptr().cast(), PDL_ACCESS_SHARE_LOCK)?;
         }
         Ok(())
     });

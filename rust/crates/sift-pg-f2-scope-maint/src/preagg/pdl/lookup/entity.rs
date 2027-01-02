@@ -7,22 +7,22 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
     snap: Option<&sift_abi::HostSnap>,
     h: *const SiftDerivedListHdr,
 ) -> bool {
-    pg_call_val(|| {
-        if !unsafe { sift_host_lookup_locators_match(r, h) } {
+    pg_call_val(|| unsafe {
+        if !sift_host_lookup_locators_match(r, h) {
             return Ok(false);
         }
-        let (rv, hv) = unsafe { (&*r, &*h.cast::<CPdlDerivedListHdr>()) };
+        let (rv, hv) = (r, &*h.cast::<CPdlDerivedListHdr>());
         let ent_attrs = journal_attr(hv.entity_pk_attnum) | journal_attr(hv.entity_attr_attnum);
         let spec_sig = sift_lookup_spec_sig(hv.lk_attr_attnum, hv.lk_key_attnum[0], hv.lk_key_attnum[1]);
         let spec64 = kj_make_spec(hv.lk_attr_attnum, hv.lk_key_attnum[0], hv.lk_key_attnum[1]);
         let jk = sift_pdl_pg_f2_journal_key(rv.heap[0].cast(), rv.journal[0].cast())?;
-        let ev = unsafe { &mut *entry.cast::<crate::f2::preagg::lookup::deps::SiftLookupDirtyView>() };
+        let ev = &mut *entry.cast::<crate::f2::preagg::lookup::deps::SiftLookupDirtyView>();
         let copy_bloom = |src: &[u8; 40], dst: *mut u8, do_bloom: bool, bloom: &mut u64| -> Result<(), SiftError> {
-            unsafe { sift_pg_base::guard::copy_opt(src.as_ptr(), dst, 40) };
+            sift_pg_base::guard::copy_opt(src.as_ptr(), dst, 40);
             if do_bloom {
                 let (keys_p, keys_n) =
-                    unsafe { (*(dst.cast::<*const i64>()), core::ptr::read_unaligned(dst.add(24).cast::<u32>())) };
-                *bloom = sift_f2_part::lookup::cache::lookup_bloom_union(unsafe { opt_slice(keys_p, keys_n as usize) });
+                    (*(dst.cast::<*const i64>()), core::ptr::read_unaligned(dst.add(24).cast::<u32>()));
+                *bloom = sift_f2_part::lookup::cache::lookup_bloom_union(opt_slice(keys_p, keys_n as usize));
             }
             Ok(())
         };
@@ -49,19 +49,18 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
             ev.entity_unkeyed_add = ent.has_unkeyed_add;
             ev.entity_unchanged = ent.unchanged;
             copy_bloom(
-                unsafe { &*(&raw const ent.keys).cast() },
+                &*(&raw const ent.keys).cast(),
                 (&raw mut ev.entity_ids).cast(),
                 ev.entity_exact && !ev.entity_unchanged,
                 &mut ev.entity_bloom_union,
             )?;
         }
-        let lk_mask =
-            lookup_attrs_mask(hv, None, None, rv.where_str, unsafe { rv.qual.cast::<sift_abi::PgList>().as_ref() })?;
+        let lk_mask = lookup_attrs_mask(hv, None, None, rv.where_str, rv.qual.cast::<sift_abi::PgList>().as_ref())?;
         if let Some(mut lk) = fetch_dirty(1, &raw const hv.lookup_stamp, [lk_mask, u64::from(spec_sig), spec64])? {
             ev.lookup_exact = lk.ok && lk.map_exact;
             ev.lookup_unchanged = lk.unchanged;
             copy_bloom(
-                unsafe { &*(&raw const lk.map_hashes).cast() },
+                &*(&raw const lk.map_hashes).cast(),
                 (&raw mut ev.map_hashes).cast(),
                 ev.lookup_exact && !ev.lookup_unchanged,
                 &mut ev.map_bloom_union,

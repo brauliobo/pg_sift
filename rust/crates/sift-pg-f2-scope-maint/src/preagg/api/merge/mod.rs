@@ -273,7 +273,7 @@ fn merge_source(
         let Some(folded) = FoldedDeltas::open(index.as_ptr(), spec, base.rel, base_part, &view)? else {
             return Ok(false);
         };
-        let stored = if guard(|| sift_col_meta_read(base.rel).compat_flags & SIFT_F24_LOGICAL_LINEAGE != 0)? {
+        let stored = if guard(|| sift_col_meta_read(&*base.rel).compat_flags & SIFT_F24_LOGICAL_LINEAGE != 0)? {
             sift_transform_read_preagg_corrs(&*base.rel, part.hdr().part_gen, previous)?
         } else {
             None

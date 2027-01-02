@@ -233,9 +233,9 @@ pub(crate) fn sift_host_derived_check_preagg_part(
         crate::host::sift_part_dicts_verify(&*index.as_ptr(), &*part);
     }
 }
-pub(crate) unsafe fn sift_host_derived_check_proj_part(
+pub(crate) fn sift_host_derived_check_proj_part(
     index: &sift_abi::HostRel,
-    proj_layout: *const c_void,
+    proj_layout: &crate::shared::CSiftPartSpec,
     desc: &SiftPartDesc,
 ) {
     unsafe {
@@ -243,8 +243,8 @@ pub(crate) unsafe fn sift_host_derived_check_proj_part(
         e.part_id = u64::from(sift_derived_part_id(index.as_ptr()));
         let (mut granules, mut part_rows) = (0u64, 0u64);
         crate::host::sift_f2_check_part(
-            &*index.as_ptr(),
-            &*proj_layout.cast(),
+            index,
+            proj_layout,
             &*(&raw const e).cast(),
             &*(&raw const *desc).cast(),
             &mut granules,
@@ -273,23 +273,24 @@ pub(crate) fn sift_host_derived_check_part_blocks(part: &mut sift_pg_col::host::
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_check_packed_dv(
+pub(crate) fn sift_host_derived_check_packed_dv(
     index: &sift_abi::HostRel,
-    rec: *const SiftDerivedRecord,
-    part: *mut sift_pg_col::host::types::CSiftPart,
+    rec: &SiftDerivedRecord,
+    part: &mut sift_pg_col::host::types::CSiftPart,
     ngranules: u32,
     nrows: u64,
-    dir: *const c_void,
+    dir: Option<&CSiftGranuleDesc>,
 ) {
     unsafe {
-        let _ = sift_preagg_packed_dv(index.as_ptr(), rec, part, ngranules, nrows, dir.cast());
+        let _ =
+            sift_preagg_packed_dv(index.as_ptr(), rec, part, ngranules, nrows, dir.map_or(ptr::null(), ptr::from_ref));
     }
 }
 unsafe extern "C" fn collect_base_part_cb(base: *mut c_void, entry: *const CPartEntry, arg: *mut c_void) -> bool {
     unsafe {
         let c = &*arg.cast::<CollectBaseCtx>();
         let mut np = 0;
-        let parts = sift_manifest_read_parts(base.cast(), entry, &mut np);
+        let parts = sift_manifest_read_parts(&*base.cast(), &*entry, &mut np);
         for pd in opt_slice(parts, np.max(0) as usize) {
             let found_s = sift_pg_base::guard::opt_slice_mut(c.found, c.ngens as usize);
             let gens_s = sift_pg_base::guard::opt_slice(c.gens, c.ngens as usize);
@@ -308,16 +309,22 @@ unsafe extern "C" fn collect_base_part_cb(base: *mut c_void, entry: *const CPart
         false
     }
 }
-pub(crate) unsafe fn sift_host_derived_check_collect_base_parts(
+pub(crate) fn sift_host_derived_check_collect_base_parts(
     base_rel: Option<&sift_abi::HostRel>,
-    gens: *const u64,
-    ngens: c_int,
-    found: *mut bool,
-    descs: *mut SiftPartDesc,
-    pids: *mut u32,
+    gens: &[u64],
+    found: &mut [bool],
+    descs: &mut [SiftPartDesc],
+    pids: &mut [u32],
 ) {
+    let ngens = gens.len().min(found.len()).min(descs.len()).min(pids.len()) as c_int;
     unsafe {
-        let mut ctx = CollectBaseCtx { gens, ngens, found, descs, pids };
+        let mut ctx = CollectBaseCtx {
+            gens: gens.as_ptr(),
+            ngens,
+            found: found.as_mut_ptr(),
+            descs: descs.as_mut_ptr(),
+            pids: pids.as_mut_ptr(),
+        };
         let _ = crate::host::sift_manifest_any_partition(
             base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
             (collect_base_part_cb as *const u8).cast(),

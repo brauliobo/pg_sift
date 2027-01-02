@@ -64,10 +64,11 @@ fn dispatch(
         let refresh = info.is_none();
         let mut parallel = false;
         if plan.workers > 0 {
-            let snapshot = if refresh { sift_pdl_pg_active_snapshot_set()?.cast() } else { ptr::null_mut() };
+            let snapshot: *mut sift_abi::HostSnap =
+                if refresh { sift_pdl_pg_active_snapshot_set()?.cast() } else { ptr::null_mut() };
             let concurrent = info.is_some_and(|i| sift_pdl_concurrent(i.as_ptr()) != 0);
             let worker = c"sift_preagg_span_worker";
-            if leader.setup(concurrent, worker, plan.workers, snapshot, window_bytes, arena_bytes)? {
+            if leader.setup(concurrent, worker, plan.workers, snapshot.as_ref(), window_bytes, arena_bytes)? {
                 let heap = rel_oid(s.leader.heap);
                 let window = leader.shared().cast::<CClaimWindow>();
                 window.cast::<ParCommonHead>().write(ParCommonHead {
