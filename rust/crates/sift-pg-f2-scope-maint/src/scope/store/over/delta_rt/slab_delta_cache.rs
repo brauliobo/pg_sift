@@ -38,12 +38,13 @@ crate::scope::store::pg::pg_safe_fns! {
     mut batch: crate::scope::store::map_cells::CellBatch<'_>,
 ) -> Result<(), sift_host::SiftError> => {
         let a = &*p.added.get();
-        let sref = &*a.cslabs.add(slab);
+        let sref = &opt_slice(a.cslabs, a.ncslabs as usize)[slab];
         let spec = &p.store().spec;
         let mut rb = ptr::null_mut();
         sift_pg_w5a_rowbuf_new(p.store_ptr().cast(), &mut rb)?;
         if sref.is_href {
-            let tids: Vec<_> = batch.rows.iter().map(|&(_, r)| *a.tid.add(r as usize)).collect();
+            let tid_s = opt_slice(a.tid, a.n as usize);
+            let tids: Vec<_> = batch.rows.iter().map(|&(_, r)| tid_s[r as usize]).collect();
             show_heap_rows(p.relation(), spec, p.snap.as_ref(), &tids, &mut *rb.cast())?;
             let Ok(indices) =
                 sift_f2_scope_store::over_exec::match_cached_slab_tids(&tids, opt_slice((&*rb).tid, (&*rb).n as usize))
@@ -55,8 +56,9 @@ crate::scope::store::pg::pg_safe_fns! {
             }
         } else {
             show_slab(p.relation(), sref.part_id, sref.slab_blk, spec, p.snap.as_ref(), None, false, &mut *rb.cast())?;
+            let row_s = opt_slice(a.row, a.n as usize);
             for &(idx, r) in batch.rows {
-                let raw = *a.row.add(r as usize);
+                let raw = row_s[r as usize];
                 if raw >= (&*rb).n as u32 {
                     return sift_pg_invariant_fail(c"scope cached slab: row out of range".as_ptr());
                 }
@@ -86,13 +88,14 @@ crate::scope::store::pg::pg_safe_fns! {
                 0
             };
         let member_s = sift_pg_base::guard::opt_slice(e.member, e.nrows as usize);
+        let time_s = sift_pg_base::guard::opt_slice(e.time, e.nrows as usize);
         let time_null_s = sift_pg_base::guard::opt_slice(e.time_null, e.nrows as usize);
         for i in 0..e.nrows as usize {
             if !sift_f2s_owns(p, member_s[i], scope_key) {
                 continue;
             }
-            let t = if !e.time.is_null() { *e.time.add(i) } else { 0 };
-            if !span.all && (e.time.is_null() || !span_has(&span, t, time_null_s[i] != 0)) {
+            let t = if !time_s.is_empty() { time_s[i] } else { 0 };
+            if !span.all && (time_s.is_empty() || !span_has(&span, t, time_null_s[i] != 0)) {
                 continue;
             }
             sift_pg_base::pg::frame::global::result(|| sift_rs_f2b_sink_add(k, &rows, i as u32, t));
@@ -214,7 +217,7 @@ crate::scope::store::pg::pg_safe_fns! {
                         let dv = &*s.dv.get();
                         let mut total = 0u32;
                         for d in 0..dv.ndirty.max(0) as usize {
-                            total += sift_f2s_granule_gone(p_ptr, s, (*dv.gran.add(d)).granule_id).len() as u32;
+                            total += sift_f2s_granule_gone(p_ptr, s, opt_slice(dv.gran, dv.ndirty as usize)[d].granule_id).len() as u32;
                             if total > SIFT_DV_PART_CACHE_MAX_ROWS {
                                 built_ok = false;
                                 break;
@@ -335,7 +338,7 @@ crate::scope::store::pg::pg_safe_fns! {
                         cd_sig = mix_sig_u64(cd_sig, r);
                     }
                     if s.partition.get() >= 0 && !p.tails.is_null() {
-                        let tv = &*p.tails.add(s.partition.get() as usize);
+                        let tv = &opt_slice(p.tails, p.mr.n.max(0) as usize)[s.partition.get() as usize];
                         cd_sig = mix_sig_u64(cd_sig, tv.tail_gen);
                         cd_sig = mix_sig_u64(cd_sig, tv.tail_seq);
                         cd_sig = mix_sig_u64(cd_sig, u64::from(tv.col_delta.delta_head_blkno));

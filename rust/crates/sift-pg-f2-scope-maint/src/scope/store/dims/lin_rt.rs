@@ -117,17 +117,13 @@ crate::scope::store::pg::pg_safe_fns! {
             return Ok(true);
         }
         let ncols = st.ncols.max(0) as usize;
-        let cols = (*st.schema).cols;
+        let cols = crate::scope::store::cfg::rt::store_cols(st);
+        let key_leaf_s = sift_pg_base::guard::opt_slice(st.spec.key_leaf, ncols);
         let mut cm = Vec::with_capacity(ncols.max(1));
-        for i in 0..ncols {
-            let d = &*cols.add(i);
+        for (i, d) in cols.iter().take(ncols).enumerate() {
             let has_path = !d.path.is_null() && *d.path != 0;
-            let is_jkey = d.parent < 0
-                && d.kind == SIFT_COLK_SCALAR
-                && has_path
-                && !st.spec.key_leaf.is_null()
-                && *st.spec.key_leaf.add(i);
-            let parent_kind = if d.parent >= 0 { (*cols.add(d.parent as usize)).kind } else { 0 };
+            let is_jkey = d.parent < 0 && d.kind == SIFT_COLK_SCALAR && has_path && !key_leaf_s.is_empty() && key_leaf_s[i];
+            let parent_kind = if d.parent >= 0 { cols[d.parent as usize].kind } else { 0 };
             cm.push(DimColMetaFfi {
                 parent: i32::from(d.parent),
                 flags: u32::from(d.flags),
@@ -167,7 +163,7 @@ crate::scope::store::pg::pg_safe_fns! {
 ) -> Result<bool, sift_host::SiftError> => {
         let p = p_ptr;
         let st = p.f2_store();
-        let cols = { (*st.schema).cols };
+        let cols = crate::scope::store::cfg::rt::store_cols(st);
         let mut ok = true;
         for d in 0..usize::from(spec.shape.ndims) {
             if !ok {
@@ -179,7 +175,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 ok = false;
                 break;
             }
-            let col = { &*cols.add(lf as usize) };
+            let col = &cols[lf as usize];
             let rs = match desc.kind {
                 SIFT_SDIM_INT => sift_pg_dims_hold_leaf(p_ptr, lf, 0, &mut ok),
                 SIFT_SDIM_DICT => {
@@ -214,7 +210,7 @@ crate::scope::store::pg::pg_safe_fns! {
         if meta.ndims_meta == 0 {
             return Ok(());
         }
-        let cols = { (*st.schema).cols };
+        let cols = crate::scope::store::cfg::rt::store_cols(st);
         let n = usize::from(meta.ndims_meta).min(SIFT_SCOPE_LAYOUT_DIMS);
         let mut ok = true;
         for d in 0..n {
@@ -224,7 +220,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 ok = false;
                 break;
             }
-            let col = { &*cols.add(lf as usize) };
+            let col = &cols[lf as usize];
             let ld = &mut out.dims[d];
             ld.col = i32::from(col.attno);
             ld.path = if (!col.path.is_null() && { *col.path != 0 }) || col.parent >= 0 { lf + 1 } else { 0 };

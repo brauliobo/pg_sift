@@ -130,10 +130,11 @@ crate::scope::store::pg::pg_safe_fns! {
         let Some(mri) = (rcnt != 0).then(|| p.part_id_map.find(sp.partition_id + 1)).flatten() else {
             return Err(sift_host::SiftError::invariant("lazy v3 scope slot partition missing"));
         };
-        if *p.lazy_loaded.add(mri as usize) {
+        let loaded = sift_pg_base::guard::opt_slice_mut(p.lazy_loaded, p.mr.n.max(0) as usize);
+        if loaded[mri as usize] {
             return Err(sift_host::SiftError::invariant("lazy v3 scope partition already loaded"));
         }
-        *p.lazy_loaded.add(mri as usize) = true;
+        loaded[mri as usize] = true;
         let pts = sift_pg_manifest_read_parts(p.base_relation(), &p.mr.entries()[mri as usize])?;
         let pts_s = pts.as_deref().unwrap_or_default();
         let mut pdm = CGenMap::new(pts_s.len().max(1) as u32)?;
@@ -155,11 +156,12 @@ crate::scope::store::pg::pg_safe_fns! {
                 let (desc, base) = (&pts_s[pj as usize], rn.local_base as u32);
                 let sl =
                     p.add_slot(CScopeSlot::new(desc, sp.partition_id, base, rn.granule_count, rn.physical_first))?;
-                while pos > 0 && p.slots()[*p.slot_order.add(pos - 1) as usize].base > sl.base {
-                    *p.slot_order.add(pos) = *p.slot_order.add(pos - 1);
+                let order = sift_pg_base::guard::opt_slice_mut(p.slot_order, pos + 1);
+                while pos > 0 && p.slots()[order[pos - 1] as usize].base > sl.base {
+                    order[pos] = order[pos - 1];
                     pos -= 1;
                 }
-                *p.slot_order.add(pos) = idx;
+                order[pos] = idx;
             }
         }
         pdm.release();

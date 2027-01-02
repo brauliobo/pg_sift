@@ -93,33 +93,34 @@ pub unsafe fn sift_scope_l1_exact_delta(
                 moved = true;
             }
             let at = (l1_off + u64::from(bloom_off) - off) as usize;
+            let to_s = sift_pg_base::guard::opt_slice_mut(to, len as usize);
+            let from_s = sift_pg_base::guard::opt_slice(from, len as usize);
             tmp.clear();
             tmp.resize(nm, 0);
             if put {
                 let mut prev = 0u64;
                 for (j, slot) in tmp.iter_mut().enumerate() {
-                    let v = read_u64(at + j * 8);
+                    let v = u64::from_le_bytes(from_s[at + j * 8..at + j * 8 + 8].try_into().unwrap_or([0; 8]));
                     *slot = v.wrapping_sub(prev);
                     prev = v;
                 }
                 for (j, &val) in tmp.iter().enumerate() {
-                    let bytes = val.to_le_bytes();
-                    for (b, &byte) in bytes.iter().enumerate() {
-                        *to.add(at + b * nm + j) = byte;
+                    for (b, &byte) in val.to_le_bytes().iter().enumerate() {
+                        to_s[at + b * nm + j] = byte;
                     }
                 }
             } else {
                 for (j, slot) in tmp.iter_mut().enumerate() {
                     let mut bytes = [0u8; 8];
                     for (b, dst) in bytes.iter_mut().enumerate() {
-                        *dst = *from.add(at + b * nm + j);
+                        *dst = from_s[at + b * nm + j];
                     }
                     *slot = u64::from_le_bytes(bytes);
                 }
                 let mut acc = 0u64;
                 for (j, &delta) in tmp.iter().enumerate() {
                     acc = acc.wrapping_add(delta);
-                    sift_pg_base::guard::copy_opt(acc.to_le_bytes().as_ptr(), to.add(at + j * 8), 8);
+                    to_s[at + j * 8..at + j * 8 + 8].copy_from_slice(&acc.to_le_bytes());
                 }
             }
         }

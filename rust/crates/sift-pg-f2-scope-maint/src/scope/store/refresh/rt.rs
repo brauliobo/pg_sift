@@ -232,15 +232,21 @@ pub(crate) unsafe fn diff_parts(
                         0
                     };
                     d.absorbable_rows += ab_r;
-                    if ab_r > 0 && (d.nabsorbing == 0 || *d.absorbing.add((d.nabsorbing - 1) as usize) != pid) {
-                        *d.absorbing.add(d.nabsorbing as usize) = pid;
+                    if ab_r > 0
+                        && (d.nabsorbing == 0
+                            || sift_pg_base::guard::opt_slice(d.absorbing, d.nabsorbing as usize)
+                                [(d.nabsorbing - 1) as usize]
+                                != pid)
+                    {
+                        sift_pg_base::guard::opt_slice_mut(d.absorbing, d.nabsorbing as usize + 1)
+                            [d.nabsorbing as usize] = pid;
                         d.nabsorbing += 1;
                     }
                 } else {
                     let idx = d.nadded as usize;
                     added_rows[idx] = nr;
-                    *d.added_bytes.add(idx) = pd.nbytes;
-                    *d.added.add(idx) = CScopeNewPart {
+                    sift_pg_base::guard::opt_slice_mut(d.added_bytes, idx + 1)[idx] = pd.nbytes;
+                    sift_pg_base::guard::opt_slice_mut(d.added, idx + 1)[idx] = CScopeNewPart {
                         part_gen: pd.part_gen,
                         ngranules: ng,
                         _pad0: 0,
@@ -257,7 +263,7 @@ pub(crate) unsafe fn diff_parts(
             let gen_id =
                 if let Some(scan) = &scan { scan.runs[e as usize].part_gen } else { part_at(old, e)?.part_gen };
             if gen_id != 0 && !seen[e as usize] && !live.contains(&gen_id) {
-                *d.retired.add(d.nretired as usize) = gen_id;
+                sift_pg_base::guard::opt_slice_mut(d.retired, d.nretired as usize + 1)[d.nretired as usize] = gen_id;
                 d.nretired += 1;
             }
         }
@@ -271,9 +277,8 @@ pub(crate) unsafe fn diff_parts(
                 named.generations(),
             )? {
                 d.nbridged = d.nretired;
-                for i in 0..(d.nadded as usize) {
-                    let g = (*d.added.add(i)).part_gen;
-                    if covered.contains(&g) {
+                for (i, np) in sift_pg_base::guard::opt_slice(d.added, d.nadded as usize).iter().enumerate() {
+                    if covered.contains(&np.part_gen) {
                         d.bridged_rows += added_rows[i];
                     }
                 }

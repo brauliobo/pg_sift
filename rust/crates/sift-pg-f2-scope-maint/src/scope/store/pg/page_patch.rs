@@ -91,14 +91,16 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                 } else {
                     &raw const ro.desc
                 };
-                let rid = (*ranges.add(r)).id;
-                for k in 0..np as usize {
-                    let pt = sift_pg_part_open_desc(fz.index.as_ref(), &*ds.add(k).cast(), rid as u32)?.as_ptr();
+                let ds_s = sift_pg_base::guard::opt_slice(ds, np as usize);
+                let rid = sift_pg_base::guard::opt_slice(ranges, r + 1)[r].id;
+                for desc in ds_s {
+                    let pt = sift_pg_part_open_desc(fz.index.as_ref(), &*core::ptr::from_ref(desc).cast(), rid as u32)?
+                        .as_ptr();
                     let ng = (*(pt)).hdr().ngranules;
                     if ng == 0 {
                         continue;
                     }
-                    (*p_ptr).add_slot(CScopeSlot::new(&*ds.add(k), rid, bs, ng, 0))?.part.set(pt);
+                    (*p_ptr).add_slot(CScopeSlot::new(desc, rid, bs, ng, 0))?.part.set(pt);
                     bs += ng;
                 }
             }
@@ -136,8 +138,8 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                     if (*pl_io).is_null() {
                         let _pl_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plcx);
                         let arr = crate::scope::store::pg::pg_alloc_raw::<CSiftScopePartMapEntry>(n, false)?;
-                        for (i, sl) in slots.iter().enumerate() {
-                            *arr.add(i) = CSiftScopePartMapEntry {
+                        for (dst, sl) in sift_pg_base::guard::opt_slice_mut(arr, n).iter_mut().zip(slots) {
+                            *dst = CSiftScopePartMapEntry {
                                 part_gen: sl.part_gen,
                                 base_granule_idx: sl.base,
                                 ngranules: sl.ng,

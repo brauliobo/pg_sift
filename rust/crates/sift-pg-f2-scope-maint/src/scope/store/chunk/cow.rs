@@ -52,16 +52,17 @@ crate::scope::store::pg::pg_safe_fns! {
         let raw = (sift_scope_cow_size(n) as usize) - hdr;
         let bound = colz::bound(SIFT_CC_ALG_ZSTD, raw);
         let cap = if bound <= MAX_ALLOC_SIZE - hdr { bound } else { 0 };
-        let bytes = host_palloc(hdr + raw.max(cap), false)?.cast::<u8>();
-        sift_pg_base::guard::copy_opt(dir.cast::<u8>(), bytes, hdr);
+        let total = hdr + raw.max(cap);
+        let bytes = host_palloc(total, false)?.cast::<u8>();
+        let out_s = sift_pg_base::guard::opt_slice_mut(bytes, total);
+        out_s[..hdr].copy_from_slice(sift_pg_base::guard::opt_slice(dir.cast::<u8>(), hdr));
         let src = sift_pg_base::guard::opt_slice(dir.add(1).cast::<u8>(), raw);
-        let dst = sift_pg_base::guard::opt_slice_mut(bytes.add(hdr), cap);
-        let packed = colz::shrink(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_LEVEL, src, dst);
+        let packed = colz::shrink(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_LEVEL, src, &mut out_s[hdr..hdr + cap]);
         let body_len = if let Some(len) = packed {
             len
         } else {
             if raw > 0 {
-                sift_pg_base::guard::copy_opt(dir.add(1).cast::<u8>(), bytes.add(hdr), raw);
+                out_s[hdr..hdr + raw].copy_from_slice(src);
             }
             raw
         };

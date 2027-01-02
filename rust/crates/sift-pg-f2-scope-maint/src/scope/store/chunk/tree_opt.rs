@@ -201,7 +201,7 @@ crate::scope::store::pg::pg_safe_fns! {
     };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    read_opt_entry(r: &mut CScopeChunkReader, slot: usize, idx: u32) -> Result<CScopeOptSubEntry, SiftError> => { let oc: &CScopeOptCache = &r.opt_cache[slot]; if oc.has_entries { let ptr = if !oc.ext_entries.is_null() { oc.ext_entries } else { oc.entries.as_ptr() }; return Ok(*ptr.add(idx as usize)); } let idx_off = oc.idx_off; let mut raw = [0u8; size_of::<CScopeOptSubEntry>()]; packed_read(r, idx_off + u64::from(idx) * (size_of::<CScopeOptSubEntry>() as u64), &mut raw)?; Ok(ptr::read_unaligned(raw.as_ptr().cast::<CScopeOptSubEntry>())) };
+    read_opt_entry(r: &mut CScopeChunkReader, slot: usize, idx: u32) -> Result<CScopeOptSubEntry, SiftError> => { let oc: &CScopeOptCache = &r.opt_cache[slot]; if oc.has_entries { let ents = if !oc.ext_entries.is_null() { sift_pg_base::guard::opt_slice(oc.ext_entries, idx as usize + 1) } else { &oc.entries[..] }; return Ok(ents[idx as usize]); } let idx_off = oc.idx_off; let mut raw = [0u8; size_of::<CScopeOptSubEntry>()]; packed_read(r, idx_off + u64::from(idx) * (size_of::<CScopeOptSubEntry>() as u64), &mut raw)?; Ok(ptr::read_unaligned(raw.as_ptr().cast::<CScopeOptSubEntry>())) };
 }
 fn opt_blob_read(
     r: &mut CScopeChunkReader,
@@ -332,7 +332,7 @@ fn opt_dir_read(r: &mut CScopeChunkReader, b: CScopePackedRange, off: u64, dst: 
     Ok(take)
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_scope_ctree_opt_blob_valid(r: &CScopeChunkReader, b_ptr: &CScopePackedRange, raw_lim: u64, packed_len: u64,) -> bool => { let b = *b_ptr; if b.raw_len == 0 { return true; } if !range_within(b.raw_off, b.raw_len, raw_lim) { return false; } if (b.blob_off & SIFT_SCOPE_EXTENT_BIT) != 0 { let slot = ((b.blob_off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32; let local = u64::from(b.blob_off as u32); if slot >= r.nextents || r.extents.is_null() { return false; } let ext = *r.extents.add(slot as usize); return ext.len > 0 && range_within(local, b.blob_len, ext.len); } range_within(b.blob_off, b.blob_len, packed_len) };
+    pub(crate) sift_scope_ctree_opt_blob_valid(r: &CScopeChunkReader, b_ptr: &CScopePackedRange, raw_lim: u64, packed_len: u64,) -> bool => { let b = *b_ptr; if b.raw_len == 0 { return true; } if !range_within(b.raw_off, b.raw_len, raw_lim) { return false; } if (b.blob_off & SIFT_SCOPE_EXTENT_BIT) != 0 { let slot = ((b.blob_off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32; let local = u64::from(b.blob_off as u32); if slot >= r.nextents || r.extents.is_null() { return false; } let ext = sift_pg_base::guard::opt_slice(r.extents, r.nextents as usize)[slot as usize]; return ext.len > 0 && range_within(local, b.blob_len, ext.len); } range_within(b.blob_off, b.blob_len, packed_len) };
 }
 fn em_span_ok(s: CScopeEmSpan, cubes: u64, packed: u64) -> bool {
     if s.raw_off != cubes || s.blob_off != packed || s.raw_len == 0 || s.blob_len == 0 || s.encoded_len == 0 {
@@ -479,7 +479,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 let c = hstarts[1..].partition_point(|&v| v <= rel_off);
                 let s0 = hstarts[c];
                 let s1 = hstarts[c + 1];
-                let ch = *r.chunks.add(c);
+                let ch = sift_pg_base::guard::opt_slice(r.chunks, nchunks)[c];
                 take = len.min(s1 - rel_off);
                 let pbase = r.cold_end + s0;
                 read_chunk_plane(
@@ -495,7 +495,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 let c = cstarts[1..].partition_point(|&v| v <= off);
                 let c0 = cstarts[c];
                 let c1 = cstarts[c + 1];
-                let ch = *r.chunks.add(c);
+                let ch = sift_pg_base::guard::opt_slice(r.chunks, nchunks)[c];
                 let mut t = len.min(c1 - off);
                 if r.monthmap.raw_len > 0 && off < r.monthmap.raw_off {
                     t = t.min(r.monthmap.raw_off - off);

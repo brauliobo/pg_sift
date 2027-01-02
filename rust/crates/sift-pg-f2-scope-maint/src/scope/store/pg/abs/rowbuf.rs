@@ -51,19 +51,27 @@ crate::scope::store::pg::pg_safe_fns! {
         sift_pg_base::guard::call_host(|err| {
             crate::scope::store::pg::storage::sift_f2s_pg_granule_tids((&raw const v).cast(), tid.cast(), err)
         })?;
-        let cols = (*store.schema).cols;
+        let cols = crate::scope::store::cfg::rt::store_cols(store);
         let point_rows = rows.filter(|r| (r.len() as u32) < MAX_POINT_ROWS);
         let rb_n = rb.n;
         let rb_ncols = rb.ncols;
         let want_s = &want[..rb_ncols as usize];
+        let views_s = sift_pg_base::guard::opt_slice_mut(views, ncols as usize);
         crate::scope::store::pg::pg_try_copy(|| {
             for c in 0..rb_ncols {
                 if want_s[c as usize] {
                     let idx = (sift_pg_f2_delta_attnum(p.store_ptr(), c) - 1) as usize;
-                    let cv = crate::host::decode_column(&*cols.add(c as usize).cast(), &v, c, rb_n, false, point_rows);
+                    let cv = crate::host::decode_column(
+                        &*core::ptr::from_ref(&cols[c as usize]).cast(),
+                        &v,
+                        c,
+                        rb_n,
+                        false,
+                        point_rows,
+                    );
                     sift_pg_base::guard::copy_opt(
                         (&raw const cv).cast::<u8>(),
-                        views.add(idx).cast::<u8>(),
+                        core::ptr::from_mut(&mut views_s[idx]).cast::<u8>(),
                         size_of::<CColView>(),
                     );
                 }
@@ -74,7 +82,7 @@ crate::scope::store::pg::pg_safe_fns! {
             crate::host::sift_cdi_patch_granule(
                 gm,
                 Some(parent),
-                sift_pg_base::guard::opt_slice_mut(views, ncols as usize),
+                views_s,
                 (!tid.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(tid, rb_n as usize)),
                 rb_n,
                 cx,
@@ -95,7 +103,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 continue;
             }
             let idx = (sift_pg_f2_delta_attnum(p.store_ptr(), c as i32) - 1) as usize;
-            let vw = &*views.add(idx);
+            let vw = &views_s[idx];
             i_s[c] = vw.i.cast_mut();
             f_s[c] = vw.f.cast_mut();
             s_s[c] = vw.s.cast_mut();
@@ -178,7 +186,7 @@ pub(crate) fn sift_pg_granule_open_cols(
     Ok((view, gd.nrows as usize))
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_granule_tags_exact(v: *const CGranuleView, ph: i32, n: u32,) -> Result<bool, sift_host::SiftError> => { let mut ok = true; let flags = { let chunks = (*v).hdr.add(1).cast::<CChunkRef>(); (*chunks.add((ph + 1) as usize)).flags }; if (flags & (sift_pg_base::abi::consts_shared::SIFT_CHUNK_HAS_OVERFLOW | 4)) == 0 { return Ok(ok); } let mut tags = vec![0u8; (n as usize).max(1)]; { sift_pg_w4_granule_tags(v, ph, tags.as_mut_ptr()) }?; for &t in &tags[..n as usize] { if !sift_f2_scope_store::list_meas::path_tag_exact(t) { ok = false; break; } } Ok(ok) };
+    pub(crate) sift_pg_granule_tags_exact(v: *const CGranuleView, ph: i32, n: u32,) -> Result<bool, sift_host::SiftError> => { let mut ok = true; let hdr = &*(*v).hdr; let flags = sift_pg_base::guard::opt_slice((*v).hdr.add(1).cast::<CChunkRef>(), hdr.nchunks as usize)[(ph + 1) as usize].flags; if (flags & (sift_pg_base::abi::consts_shared::SIFT_CHUNK_HAS_OVERFLOW | 4)) == 0 { return Ok(ok); } let mut tags = vec![0u8; (n as usize).max(1)]; { sift_pg_w4_granule_tags(v, ph, tags.as_mut_ptr()) }?; for &t in &tags[..n as usize] { if !sift_f2_scope_store::list_meas::path_tag_exact(t) { ok = false; break; } } Ok(ok) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_pg_f2_key_set_bounds(rel: &HostRel, f: &[u64; 39], col: i32, hlo: bool, lo: i64, hhi: bool, hi: i64, ks: &mut sift_pg_table::types::CF2KeySet, ok_out: &mut bool,) -> Result<(), sift_host::SiftError> => { *ok_out = false; let mut vl = [<CColVal as FromZeros>::new_zeroed(); 2]; let mut pr = [<CColPred as FromZeros>::new_zeroed(); 2]; let mut np = 0usize; if hlo { vl[np].v = lo as u64; pr[np].col = col; pr[np].op = COL_CMP_GE; pr[np].nvals = 1; pr[np].vals = (&raw const vl[np]).cast(); np += 1; } if hhi { vl[np].v = hi as u64; pr[np].col = col; pr[np].op = COL_CMP_LE; pr[np].nvals = 1; pr[np].vals = (&raw const vl[np]).cast(); np += 1; } let pr_ptr = pr.as_ptr(); { crate::scope::store::pg::pg_try_copy(|| { *ok_out = crate::host::sift_f2_key_set( rel.as_ptr(), f.as_ptr().cast(), pr_ptr, np as i32, ptr::from_mut(ks).cast(), ) }) } };

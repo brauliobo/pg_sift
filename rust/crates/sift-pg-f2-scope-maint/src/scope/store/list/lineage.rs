@@ -67,11 +67,13 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
         let cnt_nl_s = sift_pg_base::guard::opt_slice_mut(cnt_nl, nr);
         let avg_meas_s = sift_pg_base::guard::opt_slice_mut(avg_meas, nr);
         let cnt_meas_s = sift_pg_base::guard::opt_slice_mut(cnt_meas, nr);
+        let max_row = at_sl.map_or(nr, |a| a.iter().copied().max().map_or(0, |m| usize::from(m) + 1));
+        let ptags_s = opt_slice(ptags, max_row);
+        let eoff_s = opt_slice(eoff, max_row + 1);
         for i in 0..nr {
             let row = at_sl.map_or(i, |a| usize::from(a[i]));
-            let parent_aside = !ptags.is_null() && *ptags.add(row) != 0;
-            let e0 = *eoff.add(row) as usize;
-            let e1 = *eoff.add(row + 1) as usize;
+            let parent_aside = !ptags_s.is_empty() && ptags_s[row] != 0;
+            let (e0, e1) = (eoff_s[row] as usize, eoff_s[row + 1] as usize);
             let folded = fold_list_row_range(
                 e0,
                 e1,
@@ -84,7 +86,8 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
                 |e| {
                     el_sl.iter().any(|d| {
                         d.phys < 0
-                            || (!d.tags.is_null() && !sift_f2_scope_store::list_meas::path_tag_exact(*d.tags.add(e)))
+                            || (!d.tags.is_null()
+                                && !sift_f2_scope_store::list_meas::path_tag_exact(opt_slice(d.tags, ne)[e]))
                     })
                 },
                 nen,
@@ -95,9 +98,11 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
                     }
                     let d = &el_sl[k as usize];
                     if d.is_code {
-                        !*d.cnull.add(e) && d.target_code[j] >= 0 && *d.code.add(e) == d.target_code[j] as u32
+                        !opt_slice(d.cnull, ne)[e]
+                            && d.target_code[j] >= 0
+                            && opt_slice(d.code, ne)[e] == d.target_code[j] as u32
                     } else {
-                        let cell = &*d.cells.add(e);
+                        let cell = &opt_slice(d.cells, ne)[e];
                         let len_j = ev_lens[j];
                         !cell.isnull
                             && cell.len == len_j
@@ -116,7 +121,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
                 }
                 for j in 0..nen {
                     if want_en[j] {
-                        *enl_ptrs[j].add(i) = MEAS_ASIDE;
+                        sift_pg_base::guard::opt_slice_mut(enl_ptrs[j], nr)[i] = MEAS_ASIDE;
                     }
                 }
             } else if folded.cnt > 0 {
@@ -130,8 +135,8 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
                 }
                 for j in 0..nen {
                     if want_en[j] {
-                        *em_ptrs[j].add(i) = folded.ecnt[j] as i64;
-                        *enl_ptrs[j].add(i) = 0;
+                        sift_pg_base::guard::opt_slice_mut(em_ptrs[j], nr)[i] = folded.ecnt[j] as i64;
+                        sift_pg_base::guard::opt_slice_mut(enl_ptrs[j], nr)[i] = 0;
                     }
                 }
             }

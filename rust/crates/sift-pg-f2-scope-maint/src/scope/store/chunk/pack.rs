@@ -352,17 +352,20 @@ crate::scope::store::pg::pg_safe_fns! {
             let mut old_cow_ptr = ptr::null();
             if !old_ctree.is_null() {
                 let oct = &*old_ctree;
+                let oct_n = usize::from(oct.hdr.nchunks);
+                let oct_chunks = sift_pg_base::guard::opt_slice(oct.chunks, oct_n);
+                let oct_hot = sift_pg_base::guard::opt_slice(oct.hot_start, oct_n);
+                let oct_cold = sift_pg_base::guard::opt_slice(oct.cold_start, oct_n);
                 old_has_cow = !oct.cow.is_null();
                 old_cow_ptr = oct.cow;
-                let had = prev < usize::from(oct.hdr.nchunks) && (reused != 0 || !selected[prev]);
-                if reused != 0 && prev < usize::from(oct.hdr.nchunks) {
-                    source_off =
-                        if is_hot { oct.cold_end + *oct.hot_start.add(prev) } else { *oct.cold_start.add(prev) };
+                let had = prev < oct_n && (reused != 0 || !selected[prev]);
+                if reused != 0 && prev < oct_n {
+                    source_off = if is_hot { oct.cold_end + oct_hot[prev] } else { oct_cold[prev] };
                 }
-                let dirty_bit = had && !chunk_dirty.is_null() && { *chunk_dirty.add(prev) };
+                let dirty_bit = had && !chunk_dirty.is_null() && sift_pg_base::guard::opt_slice(chunk_dirty, oct_n)[prev];
                 let dirty = dirty_bit && !stable_cow && (is_hot || !hot_segs.get(c).is_some_and(|hs| hs.has_keys));
                 if had && !old_compact && !dirty {
-                    let w = *oct.chunks.add(prev);
+                    let w = oct_chunks[prev];
                     was = Some(w);
                     let was_raw = if is_hot { w.hot_raw_len } else { w.cold_raw_len };
                     let was_len = if is_hot { w.hot_len } else { w.cold_len };
@@ -376,8 +379,8 @@ crate::scope::store::pg::pg_safe_fns! {
                         );
                     }
                 }
-                if c < usize::from(oct.hdr.nchunks) {
-                    let oc = *oct.chunks.add(c);
+                if c < oct_n {
+                    let oc = oct_chunks[c];
                     old_stream_off += u64::from(if is_hot { oc.hot_raw_len } else { oc.cold_raw_len });
                 }
             }
