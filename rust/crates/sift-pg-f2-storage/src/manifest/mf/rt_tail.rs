@@ -397,24 +397,25 @@ fn read_plan_tails<'a>(
     filter: Option<&PartitionFilter<'_>>,
 ) -> Result<PgSlice<'a, CSiftPartTailView>, SiftError> {
     let mut tails = mcxt.zeroed_slice(pv.parts.len().max(1))?;
-    unsafe {
-        for (e, tv) in pv.parts.iter().zip(tails.iter_mut()) {
-            if let Some(matches) = filter
-                && !matches(e)?
-            {
-                *tv = CSiftPartTailView::none(is_tail_backed(e));
-                continue;
-            }
-            part_tail_read_captured_inner(rel, e, pv.ver, tv)?;
-            if mode != TailLoad::Stats {
-                #[cfg(feature = "testing")]
-                sift_f2_note_plan_tail_hydration(tv);
-                let (inputs_mode, inputs) = if let TailLoad::Inputs(mask) = mode { (true, mask) } else { (false, 0) };
-                sift_mf_pg_cddir_load_try(rel, e.part_id as u32, pv.ver, tv, mcxt, inputs_mode, inputs)?;
-            }
+    for (e, tv) in pv.parts.iter().zip(tails.iter_mut()) {
+        if let Some(matches) = filter
+            && !matches(e)?
+        {
+            *tv = CSiftPartTailView::none(is_tail_backed(e));
+            continue;
         }
-        Ok(tails)
+        part_tail_read_captured_inner(rel, e, pv.ver, tv)?;
+        if mode != TailLoad::Stats {
+            #[cfg(feature = "testing")]
+            // SAFETY: `tv` is a live partition tail view initialized above.
+            unsafe {
+                sift_f2_note_plan_tail_hydration(tv);
+            }
+            let (inputs_mode, inputs) = if let TailLoad::Inputs(mask) = mode { (true, mask) } else { (false, 0) };
+            sift_mf_pg_cddir_load_try(rel, e.part_id as u32, pv.ver, tv, mcxt, inputs_mode, inputs)?;
+        }
     }
+    Ok(tails)
 }
 fn plan_tails_inner<'a>(
     rel: &sift_abi::HostRel,
