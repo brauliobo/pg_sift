@@ -1,4 +1,5 @@
 1	const	READ_STREAM_USE_BATCHING
+4	fn	VARSIZE_ANY_EXHDR
 2	fn	from
 2	fn	from
 3	fn	read_ptr

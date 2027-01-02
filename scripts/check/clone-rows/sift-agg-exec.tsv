@@ -110,10 +110,8 @@
 8	fn	agg_class_of_typid
 5	fn	cells_vqual_array_oid_ok
 5	fn	commute_cmp_op
-12	fn	eval_bool_cmp_mask
-12	fn	eval_i64_cmp_mask
-11	fn	extract_active_u16
 8	fn	f64_order_i64
+7	fn	for_each_active_bit
 11	fn	for_each_active_row
 1	fn	hull
 8	fn	insert_slot
@@ -124,8 +122,7 @@
 8	fn	reserve_slot
 3	fn	topn_int_order_type
 9	fn	tseries_window_mask
-9	fn	unnest_prep_cells_sel
-19	fn	unpack_dist_accs
+12	fn	unpack_dist_accs
 6	struct	BsEntry
 9	struct	BsFirstKey
 15	struct	CSiftAdaptOp

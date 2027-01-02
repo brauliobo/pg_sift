@@ -155,7 +155,7 @@
 1	const	TOURN_MAX_KEYS
 5	fn	admit
 8	fn	arith_div
-20	fn	bagg_fill_count_filt
+10	fn	bagg_fill_count_filt
 5	fn	block_slice_mut
 3	fn	dim_filter
 2	fn	hybrid_table_output_type
@@ -164,7 +164,6 @@
 12	fn	map_subset
 6	fn	opt_bit_at
 15	fn	promote_slab_to_bitset
-20	fn	promote_slab_to_gflat
 5	fn	push_i64
 4	fn	rank_lsd_radix_sort_64
 4	fn	run_union_partials

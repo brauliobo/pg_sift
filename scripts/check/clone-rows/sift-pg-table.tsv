@@ -22,7 +22,6 @@
 1	const	SIFT_CDDIR_MAX_ENTRIES
 1	const	SIFT_CDDIR_VER_V2
 1	const	SIFT_CDD_FLAG_TID_ONLY
-1	const	SIFT_CGORD_POS_MAX_GAP
 1	const	SIFT_COLW_N_EQ
 1	const	SIFT_COLW_N_SUB
 1	const	SIFT_COLW_R_EQ
@@ -93,10 +92,9 @@
 2	fn	rel_loc_eq
 5	fn	row_at
 2	fn	seek_upgrade
-13	fn	sift_cddir_chain_entries
+12	fn	sift_cddir_chain_entries
 9	fn	sift_cgord_ends
 3	fn	sift_cgord_pos_decode
-6	fn	sift_concurrent_validation_remember
 15	fn	sift_cpoint_build_tids
 4	fn	sift_cset_pres_leaf_ok
 3	fn	sift_esc_drop_db
@@ -120,8 +118,10 @@
 8	fn	sift_rs_util_reindex_remove
 6	fn	sift_rs_util_reindex_track
 21	fn	sift_tbl_cd_fo_prepare
-8	fn	sift_tbl_f2_scan_analyze_next_block
-8	fn	sift_tbl_f2_scan_getnextslot
+10	fn	sift_tbl_f2_scan_analyze_next_block
+14	fn	sift_tbl_f2_scan_analyze_next_tuple_rs
+10	fn	sift_tbl_f2_scan_sample_next_block
+7	fn	sift_tbl_paths_trg_rs
 4	fn	sift_tbl_vm_orphan_clear
 6	fn	sift_tbl_vm_orphan_note
 4	fn	sift_touched_key

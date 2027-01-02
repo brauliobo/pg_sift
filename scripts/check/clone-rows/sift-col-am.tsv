@@ -85,15 +85,11 @@
 10	fn	cmp_op_holds
 9	fn	cpu_level_from_flags
 6	fn	has_dec
-15	fn	join_clause
-8	fn	list_items
-6	fn	list_pair
-6	fn	list_pair
+9	fn	join_clause
 2	fn	mask_count
 4	fn	null_test_arg
 11	fn	record_census
 8	fn	run_pgexpr_exec
-21	fn	run_plan_optional
 9	fn	unlink_and_drop_id
 6	struct	CoalPlanArg
 12	struct	LeafClusterSummary

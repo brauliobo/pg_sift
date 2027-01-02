@@ -38,7 +38,6 @@
 1	const	SKIP_NKINDS
 1	const	SKIP_VERSION
 1	const	TID_PATCH_BYTES
-13	fn	array_layout_from_lengths
 3	fn	from_bytes
 7	fn	from_bytes
 16	fn	host_compress

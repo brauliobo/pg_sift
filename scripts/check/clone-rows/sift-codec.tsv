@@ -8,11 +8,9 @@
 4	fn	alp_f8
 8	fn	alp_keys_f4
 9	fn	colz_decompress
-6	fn	decode
 4	fn	decode_all
-6	fn	decode_f8
 9	fn	decode_sel
-6	fn	decode_u32
+2	fn	decode_u32
 8	fn	emit_forbit
 3	fn	f8_key
 7	fn	filter_live

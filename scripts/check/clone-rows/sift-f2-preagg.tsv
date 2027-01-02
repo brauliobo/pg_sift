@@ -125,7 +125,6 @@
 12	fn	add_cube_dim
 2	fn	cell_ndist
 5	fn	children_by_group
-19	fn	decode_u64_stream_or_zero
 3	fn	dict_bsearch_bytes
 4	fn	elem_group_leaf
 4	fn	encode_into
@@ -149,7 +148,6 @@
 9	fn	read_mixed_eq_mask_into
 6	fn	rebuild_slots
 11	fn	resolve_stream
-5	fn	resolve_stream_slice
 4	fn	skip_sub_vec
 10	fn	unpack_measures_into_aos
 19	struct	CCubeDescV2
@@ -212,7 +210,6 @@
 1	text	invalid soa measure stream
 1	text	invalid soa measure stream
 1	text	invalid soa measure stream
-1	text	invalid soa rows stream
 1	text	invalid soa rows stream
 1	text	invalid soa rows stream
 1	text	malformed compact cell record

@@ -48,6 +48,26 @@ pub fn init_open_slots<'a>(mut slot_at: impl FnMut(usize) -> &'a WbufOpenSlot) {
     }
 }
 
+fn wbuf_backoff(attempt: usize) {
+    if attempt >= 16 {
+        std::thread::yield_now();
+    } else {
+        spin_loop();
+    }
+}
+
+fn wbuf_slot_try_publish(s: &WbufOpenSlot, expected: u64, tag: u64, ndocs: u64, sum_dl: u64) -> bool {
+    if s.tag.compare_exchange(expected, 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+        s.ndocs.store(ndocs, Ordering::Relaxed);
+        s.sum_dl.store(sum_dl, Ordering::Relaxed);
+        fence(Ordering::Release);
+        s.tag.store(tag, Ordering::Release);
+        true
+    } else {
+        false
+    }
+}
+
 pub fn wbuf_open_add_with<'a>(tag: u64, ndocs: u64, sum_dl: u64, slot_at: impl Fn(usize) -> &'a WbufOpenSlot) {
     let base = ((tag >> 1) as usize) & (WBUF_OPEN_SLOTS - 1);
     for i in 0..WBUF_OPEN_PROBES {
@@ -76,20 +96,11 @@ pub fn wbuf_open_add_with<'a>(tag: u64, ndocs: u64, sum_dl: u64, slot_at: impl F
             }
         }
         if saw_busy {
-            if attempt >= 16 {
-                std::thread::yield_now();
-            } else {
-                spin_loop();
-            }
+            wbuf_backoff(attempt);
             continue;
         }
         if let Some(i) = first_empty {
-            let s = slot_at(base + i);
-            if s.tag.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
-                s.ndocs.store(ndocs, Ordering::Relaxed);
-                s.sum_dl.store(sum_dl, Ordering::Relaxed);
-                fence(Ordering::Release);
-                s.tag.store(tag, Ordering::Release);
+            if wbuf_slot_try_publish(slot_at(base + i), 0, tag, ndocs, sum_dl) {
                 return;
             }
             spin_loop();
@@ -102,11 +113,7 @@ pub fn wbuf_open_add_with<'a>(tag: u64, ndocs: u64, sum_dl: u64, slot_at: impl F
             s.sum_dl.fetch_add(sum_dl, Ordering::Relaxed);
             return;
         }
-        if (cur & 1) == 0 && s.tag.compare_exchange(cur, 1, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
-            s.ndocs.store(ndocs, Ordering::Relaxed);
-            s.sum_dl.store(sum_dl, Ordering::Relaxed);
-            fence(Ordering::Release);
-            s.tag.store(tag, Ordering::Release);
+        if (cur & 1) == 0 && wbuf_slot_try_publish(s, cur, tag, ndocs, sum_dl) {
             return;
         }
         spin_loop();
@@ -151,11 +158,7 @@ pub fn wbuf_open_totals_with<'a>(tag: u64, slot_at: impl Fn(usize) -> &'a WbufOp
         if !retry {
             return found.then_some((tot_nd, tot_dl));
         }
-        if attempt >= 16 {
-            std::thread::yield_now();
-        } else {
-            spin_loop();
-        }
+        wbuf_backoff(attempt);
     }
     None
 }

@@ -110,7 +110,6 @@
 5	fn	to_le_bytes
 2	fn	unexpected_tok_err
 8	fn	wbuf_accum_recs_fields
-19	fn	wbuf_open_totals_with
 7	struct	Bm25Params
 5	struct	Bm25aColDesc
 6	struct	Bm25aDirMeta

@@ -86,17 +86,24 @@ fn simple_subquery(host: &impl SemiPlanHost, sub: u64, need_quals: bool) -> Resu
         && host.node_tag(host.list_nth(from, 0)?)? == TAG_RTR)
 }
 
+fn binary_builtin_op(host: &impl SemiPlanHost, node: u64) -> Result<Option<(u32, u64, u64)>, SiftError> {
+    if host.node_tag(node)? != TAG_OPEXPR {
+        return Ok(None);
+    }
+    let (opno, args) = host.op_info(node)?;
+    if host.list_len(args)? != 2 || opno >= FIRST_NORMAL_OID {
+        return Ok(None);
+    }
+    let l = host.peel(host.list_nth(args, 0)?)?;
+    let r = host.peel(host.list_nth(args, 1)?)?;
+    Ok(Some((opno, l, r)))
+}
+
 fn join_clause(host: &impl SemiPlanHost, quals: u64) -> Result<Option<(u64, u64, u64)>, SiftError> {
     for q in host.list_items(quals)? {
-        if host.node_tag(q)? != TAG_OPEXPR {
+        let Some((opno, l, r)) = binary_builtin_op(host, q)? else {
             continue;
-        }
-        let (opno, args) = host.op_info(q)?;
-        if host.list_len(args)? != 2 || opno >= FIRST_NORMAL_OID {
-            continue;
-        }
-        let l = host.peel(host.list_nth(args, 0)?)?;
-        let r = host.peel(host.list_nth(args, 1)?)?;
+        };
         if host.node_tag(l)? != TAG_VAR || host.node_tag(r)? != TAG_VAR {
             continue;
         }
@@ -117,15 +124,9 @@ fn join_clause(host: &impl SemiPlanHost, quals: u64) -> Result<Option<(u64, u64,
 }
 
 fn any_clause(host: &impl SemiPlanHost, testexpr: u64, sub: u64) -> Result<Option<(u64, u64, u64)>, SiftError> {
-    if host.node_tag(testexpr)? != TAG_OPEXPR {
+    let Some((opno, l, r)) = binary_builtin_op(host, testexpr)? else {
         return Ok(None);
-    }
-    let (opno, args) = host.op_info(testexpr)?;
-    if host.list_len(args)? != 2 || opno >= FIRST_NORMAL_OID {
-        return Ok(None);
-    }
-    let l = host.peel(host.list_nth(args, 0)?)?;
-    let r = host.peel(host.list_nth(args, 1)?)?;
+    };
     if host.node_tag(l)? != TAG_VAR || host.node_tag(r)? != TAG_PARAM {
         return Ok(None);
     }

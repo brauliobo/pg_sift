@@ -61,7 +61,6 @@
 2	fn	is_date_ts_cast_func
 11	fn	key_skew
 4	fn	leaves_bit_set
-8	fn	list_collect
 4	fn	list_ints
 4	fn	list_oids
 6	fn	nonjunk_nth

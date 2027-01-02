@@ -60,8 +60,7 @@
 5	fn	add_claimed
 10	fn	derived_trigger_name
 2	fn	due_soon
-10	fn	format_check_line
-11	fn	format_upgrade_line
+10	fn	format_upgrade_summary
 12	fn	has_deleted_in
 9	fn	heap_sift_up
 9	struct	CMaintCursor

@@ -233,40 +233,17 @@ fn decode_block_aos(
         let use_sparse = nsel * 2 < n;
 
         let body_res = (|| -> Result<(), SiftError> {
-            let rows_sparse = if let Some(sel_sl) = sel
-                && use_sparse
-            {
-                ensure_len(&mut scratch.rows, nsel);
-                compact_aos::decode_u64_stream_sparse_or_zero(
-                    entries,
-                    id_to_idx,
-                    payload,
-                    SIFT_SOA_STR_ROWS,
-                    n,
-                    sel_sl,
-                    verified,
-                    stats,
-                    &mut scratch.rows[..nsel],
-                    true,
-                    "invalid soa rows stream",
-                )?;
-                true
-            } else {
-                ensure_len(&mut scratch.rows, n);
-                compact_aos::decode_u64_stream_or_zero(
-                    entries,
-                    id_to_idx,
-                    payload,
-                    SIFT_SOA_STR_ROWS,
-                    n,
-                    verified,
-                    stats,
-                    &mut scratch.rows[..n],
-                    true,
-                    "invalid soa rows stream",
-                )?;
-                false
-            };
+            let rows_sel = sel.filter(|_| use_sparse);
+            let rows_sparse = rows_sel.is_some();
+            let rows_len = if rows_sparse { nsel } else { n };
+            ensure_len(&mut scratch.rows, rows_len);
+            compact_aos::decode_u64_stream_or_zero(
+                (entries, id_to_idx, payload),
+                (SIFT_SOA_STR_ROWS, n, rows_sel),
+                (verified, stats),
+                &mut scratch.rows[..rows_len],
+                (true, "invalid soa rows stream"),
+            )?;
 
             let proj_meas_mask = spec.map_or(u16::MAX, |s| s.meas_mask);
             let need_bins = spec.is_none_or(|s| s.need_bins);

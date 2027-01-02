@@ -75,12 +75,10 @@
 1	const	SIP_FLAG_HAS_RANGE
 1	const	SIP_FLAG_READY
 1	const	SIP_MAX_FPR
-1	const	TWOLEVEL_THRESHOLD
 11	fn	ext_bytes_mut
 6	fn	find_empty_for_rehash
 2	fn	get
 4	fn	hash_bytes
-17	fn	hyb_point_type
 3	fn	inline
 11	fn	new
 3	fn	prev_power2_u32

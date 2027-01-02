@@ -236,7 +236,6 @@
 1	const	SIFT_SLAB_DUE
 1	const	SIFT_SLAB_WAITING
 1	const	SIFT_SMETA_OPEN_LAZY_TOPK
-1	const	SIFT_STAGE_CHUNK_ROWS
 1	const	SIFT_TAIL_SHRINK_MIN_BLOCKS
 1	const	SIFT_TID_HASH_MIN_ROWS
 1	const	SIFT_TIER_FETCH_BATCH
@@ -272,15 +271,14 @@
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
 6	enum	SiftKeyVal
-13	fn	add_granule
 4	fn	array
 3	fn	attr_mask
 5	fn	check_synopsis_len
-7	fn	count_records
 2	fn	decode
 6	fn	decode
 6	fn	decode
 4	fn	dv_extents_hi
+4	fn	empty_trim
 4	fn	encode
 4	fn	encode
 4	fn	encode
@@ -289,7 +287,6 @@
 29	fn	finish
 2	fn	for_each_key
 4	fn	lo
-8	fn	max_trim
 13	fn	numeric_spans
 6	fn	put
 4	fn	sub_hi

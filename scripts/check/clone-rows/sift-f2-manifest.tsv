@@ -50,18 +50,14 @@
 1	const	SIFT_UX_LINE
 1	const	WIRE_SIZE
 6	enum	ColDeltaValue
-11	fn	decode_dir_interior
-6	fn	decode_int_keys
-7	fn	decode_leaf_entries
 7	fn	destroy_snapshot_entry
-16	fn	find_key_at
+6	fn	dir_pack_count_from_page
 3	fn	int_search
 4	fn	is_sane
 3	fn	mark_live
 9	fn	retire
 8	fn	summarize_interior_keys
 3	fn	unlink_for_refresh
-16	fn	validate_partdir_page_buf
 26	fn	visit_range_rec
 3	fn	vm_page_clear_block
 21	struct	CSiftOwnerStats
@@ -87,10 +83,8 @@
 20	struct	SiftPartitionEntry
 14	struct	SiftTierPartRef
 5	struct	TierDirRead
-1	text	Block %: a partition directory page of level % holds % entri
 1	text	Block %: the packing candidate count for partition directory
 1	text	Block %: the packing candidate count for partition directory
-1	text	Block %: the packing candidate count of the partition direct
 1	text	Block %: the part list of partition % has mismatched header.
 1	text	Block %: the part list of partition % has mismatched header.
 1	text	Block 0 is not a metapage.

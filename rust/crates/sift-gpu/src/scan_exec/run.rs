@@ -315,19 +315,19 @@ impl GpuScanDriver {
         Ok(Ok(None))
     }
 
-    /// Drives a full GPU aggregate scan (`sift_gpu_agg` in `src/agg/gpu/scan.c`).
-    pub fn drive_agg<E, H: GpuScanHost<E>>(
+    fn drive_with<E, H: GpuScanHost<E>>(
         &mut self,
         host: &mut H,
         translated_why: Option<&str>,
-    ) -> Result<GpuDriveOutcome, E> {
+        run: impl FnOnce(&mut Self, &mut H) -> Result<Result<Option<String>, ProgErrDesc>, E>,
+    ) -> Result<Result<bool, GpuDriveOutcome>, E> {
         let mut ok = self.setup(host, if self.cfg.gpu_built { translated_why } else { None })?;
         if ok {
-            match self.run_units(host)? {
+            match run(self, host)? {
                 Err(pe) => {
                     host.close_conn();
                     self.run.used = false;
-                    return Ok(GpuDriveOutcome::ProgramError(pe));
+                    return Ok(Err(GpuDriveOutcome::ProgramError(pe)));
                 }
                 Ok(Some(why)) => {
                     ok = false;
@@ -342,6 +342,19 @@ impl GpuScanDriver {
             }
         }
         host.close_conn();
+        Ok(Ok(ok))
+    }
+
+    /// Drives a full GPU aggregate scan (`sift_gpu_agg` in `src/agg/gpu/scan.c`).
+    pub fn drive_agg<E, H: GpuScanHost<E>>(
+        &mut self,
+        host: &mut H,
+        translated_why: Option<&str>,
+    ) -> Result<GpuDriveOutcome, E> {
+        let ok = match self.drive_with(host, translated_why, Self::run_units)? {
+            Ok(ok) => ok,
+            Err(outcome) => return Ok(outcome),
+        };
         self.run.used = ok;
         Ok(GpuDriveOutcome::Finished)
     }
@@ -368,28 +381,13 @@ impl GpuScanDriver {
             self.decline(host, "the top-N candidates exceed the host memory budget".into());
             return Ok((GpuDriveOutcome::Finished, Vec::new()));
         }
-        let mut ok = self.setup(host, if self.cfg.gpu_built { translated_why } else { None })?;
-        if ok {
+        let mut ok = match self.drive_with(host, translated_why, |this, h| {
             let mut opt_buf = Some(&mut cbuf);
-            match self.run_all(host, JOB_MAIN, self.glo, TakeMode::Cands, &mut opt_buf)? {
-                Err(pe) => {
-                    host.close_conn();
-                    self.run.used = false;
-                    return Ok((GpuDriveOutcome::ProgramError(pe), Vec::new()));
-                }
-                Ok(Some(why)) => {
-                    ok = false;
-                    if why != self.run.why {
-                        self.decline(host, why);
-                    }
-                    if self.cfg.gpu_mode == GPU_MODE_ON {
-                        self.run.warn_cpu_fallback = true;
-                    }
-                }
-                Ok(None) => {}
-            }
-        }
-        host.close_conn();
+            this.run_all(h, JOB_MAIN, this.glo, TakeMode::Cands, &mut opt_buf)
+        })? {
+            Ok(ok) => ok,
+            Err(outcome) => return Ok((outcome, Vec::new())),
+        };
         if ok && (cbuf.cands.len() as u32) < k && !nulls_first && self.plan.rows > cbuf.cands.len() as u64 {
             ok = self
                 .decline(host, "fewer rows than the LIMIT have a sort key, and the rows without one sort last".into());

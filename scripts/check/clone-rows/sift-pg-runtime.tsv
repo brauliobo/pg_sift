@@ -86,12 +86,12 @@
 1	fn	sift_dsm_why
 8	fn	sift_extend_zeroed_to_bas
 4	fn	sift_f2_pace_advance_wal
-2	fn	sift_horizon_vacuum_read_end
 5	fn	sift_index_set_state
 6	fn	sift_maint_assign_naptime
 5	fn	sift_maint_clean_set
 2	fn	sift_maint_tail_cursor
 8	fn	sift_mem_delete_release
+4	fn	sift_meta_resolve_minor
 5	fn	sift_mops_bulkdelete
 8	fn	sift_pin_cache_drop_if
 1	fn	sift_progress_spill
@@ -138,7 +138,6 @@
 8	struct	SiftCDictCacheStats
 5	struct	SiftStreamDictStats
 1	text	A relation holds at most 32 TB with 8 kB blocks: partition t
-1	text	A value is a number from 0 to the default, %.
 1	text	Bad metapage (magic 0x%, % bytes).
 1	text	Block 0 is not a metapage.
 1	text	Install the pg_sift release that wrote the index, or REINDEX
@@ -152,15 +151,12 @@
 1	text	Split rows across multiple granules.
 1	text	The file of the pg_sift library was replaced while the serve
 1	text	Use \"%\"; the older name keeps working.
-1	text	Use id=value, separated by commas.
 1	text	Use the index of one of its partitions.
 1	text	\"%\" is a partitioned index, which holds no data
 1	text	\"%\" is not a sift index
 1	text	\"%\" is not a sift index
 1	text	eloption \"%\" is deprecated and ignored
 1	text	eloption \"%\" is the older name of \"%\
-1	text	invalid item \"%\" in sift.test_limits
-1	text	invalid value \"%\" for limit \"%\
 1	text	pg_sift build % of this worker differs from build % of the p
 1	text	sift index \"%\" cannot grow past % blocks
 1	text	sift maintenance launche

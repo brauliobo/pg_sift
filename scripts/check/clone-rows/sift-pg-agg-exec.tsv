@@ -167,7 +167,7 @@
 9	fn	sift_r3_vet_vm_all_visible
 10	fn	sift_radix_local_upsert
 16	fn	sift_rs_group_dist_fused_plain
-10	fn	sift_rs_two_plan_header_ok
+8	fn	sift_rs_two_plan_header_ok
 3	fn	sift_rs_un_input_of_joins
 10	fn	sift_rs_un_key_leaf
 11	fn	sift_rs_un_seed_object_keys

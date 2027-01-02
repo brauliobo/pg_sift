@@ -35,7 +35,6 @@
 1	const	LOOKUP_IMPACT_UNUSED
 1	const	SAGG_KIND_COUNT_STAR
 1	const	SEC_PREAGG_CONTRIB
-1	const	SIFT_ALPRD_HAS_EXC
 1	const	SIFT_ALP_RD_DICT
 1	const	SIFT_CCN_ALP
 1	const	SIFT_CCN_CONST
@@ -130,7 +129,6 @@
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
-16	fn	assemble_raw_cube_section
 9	fn	compress_bound
 3	fn	cube_dims_subset
 3	fn	decode
@@ -139,7 +137,6 @@
 5	fn	evict_lru
 11	fn	extract_bypass_column
 2	fn	f64_key
-14	fn	get_into_vec_with
 9	fn	host_alg_available
 2	fn	is_dependent
 3	fn	key_f64

@@ -48,7 +48,7 @@
 1	const	SIFT_SKIP_VERSION
 1	const	SIFT_TSTRIDE_ROWS
 1	const	XFORM_DIR_HDR_BYTES
-18	fn	compute_zone_int
+9	fn	compute_zone_int
 5	fn	l0_due
 13	fn	lookup_by_ref
 12	struct	CSiftLineageEventHdr

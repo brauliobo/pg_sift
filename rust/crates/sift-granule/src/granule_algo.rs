@@ -112,24 +112,22 @@ pub fn dict_set_equal_codes(bits: &mut [u64], needles: &[&[u8]], bytes: &[u8], o
     }
 }
 
-/// Builds per-parent array `lengths`, `offsets`, and 64-row `blocks` prefix sums
-/// from `(lens, isnull)`. Returns `Ok(total_elems)` or `Err((row, bad_len, acc))`.
-pub fn array_layout_from_lengths(
+fn array_layout_build(
     lens: &[i64],
-    isnull: &[bool],
+    isnull: Option<&[bool]>,
     lengths: &mut [u32],
     offsets: &mut [u32],
     blocks: &mut [u32],
 ) -> Result<u32, (usize, i64, u32)> {
-    let nu = lens.len().min(isnull.len());
+    let nu = lens.len();
     let nblocks = nu.div_ceil(64) + 1;
     let mut acc = 0u32;
     offsets[0] = 0;
-    for i in 0..nu {
+    for (i, &raw) in lens.iter().enumerate() {
         if (i & 63) == 0 {
             blocks[i >> 6] = acc;
         }
-        let l = if isnull[i] { 0 } else { lens[i] };
+        let l = if isnull.is_some_and(|nu| nu[i]) { 0 } else { raw };
         if l < 0 || l > i64::from(u32::MAX - acc) {
             return Err((i, l, acc));
         }
@@ -140,6 +138,19 @@ pub fn array_layout_from_lengths(
     }
     blocks[nblocks - 1] = acc;
     Ok(acc)
+}
+
+/// Builds per-parent array `lengths`, `offsets`, and 64-row `blocks` prefix sums
+/// from `(lens, isnull)`. Returns `Ok(total_elems)` or `Err((row, bad_len, acc))`.
+pub fn array_layout_from_lengths(
+    lens: &[i64],
+    isnull: &[bool],
+    lengths: &mut [u32],
+    offsets: &mut [u32],
+    blocks: &mut [u32],
+) -> Result<u32, (usize, i64, u32)> {
+    let nu = lens.len().min(isnull.len());
+    array_layout_build(&lens[..nu], Some(&isnull[..nu]), lengths, offsets, blocks)
 }
 
 /// Marks the lowest `n` bits of `doc_valid` as valid (preserving existing bits in partial tail word).
@@ -166,26 +177,7 @@ pub fn array_layout_from_dense_vals(
     if let Some(dv) = doc_valid {
         set_doc_valid_all(dv, n);
     }
-    let nwords = n.div_ceil(64);
-    let mut acc = 0u32;
-    offsets[0] = 0;
-    for (b, blk_slot) in blocks.iter_mut().enumerate().take(nwords) {
-        *blk_slot = acc;
-        let base = b << 6;
-        let end = (base + 64).min(n);
-        for (i, &l) in vals[base..end].iter().enumerate() {
-            let row = base + i;
-            if l < 0 || l > i64::from(u32::MAX - acc) {
-                return Err((row, l, acc));
-            }
-            let lu = l as u32;
-            acc += lu;
-            lengths[row] = lu;
-            offsets[row + 1] = acc;
-        }
-    }
-    blocks[nwords] = acc;
-    Ok(acc)
+    array_layout_build(&vals[..n], None, lengths, offsets, blocks)
 }
 
 /// Sums string lengths across non-null rows.

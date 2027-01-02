@@ -204,6 +204,31 @@ impl SfbsBlockCache {
         self.get_slice_with(key, in_blk, dst, max_bytes, |_, _| false)
     }
 
+    fn read_cached_slot(
+        &mut self,
+        key: &SfbsBlockKey,
+        max_bytes: usize,
+        read: impl FnOnce(&SfbsPayload) -> Option<bool>,
+    ) -> bool {
+        let Some(slot) = self.lookup_slot(key, max_bytes) else {
+            return false;
+        };
+        let Some(entry) = self.slots.get(slot as usize).and_then(|s| s.as_ref()) else {
+            return false;
+        };
+        match read(&entry.payload) {
+            None => false,
+            Some(false) => {
+                self.remove_slot(slot);
+                false
+            }
+            Some(true) => {
+                self.touch_hit(slot, max_bytes);
+                true
+            }
+        }
+    }
+
     pub fn get_slice_with(
         &mut self,
         key: &SfbsBlockKey,
@@ -212,48 +237,34 @@ impl SfbsBlockCache {
         max_bytes: usize,
         mut decompress: impl FnMut(&[u8], &mut [u8]) -> bool,
     ) -> bool {
-        let Some(slot) = self.lookup_slot(key, max_bytes) else {
-            return false;
-        };
         let Some(end) = in_blk.checked_add(dst.len()) else {
             return false;
         };
-        let ok = {
-            let Some(entry) = self.slots.get(slot as usize).and_then(|s| s.as_ref()) else {
-                return false;
-            };
-            match &entry.payload {
-                SfbsPayload::Raw(data) => {
-                    if end > data.len() {
-                        return false;
-                    }
-                    dst.copy_from_slice(&data[in_blk..end]);
-                    true
+        self.read_cached_slot(key, max_bytes, |payload| match payload {
+            SfbsPayload::Raw(data) => {
+                if end > data.len() {
+                    return None;
                 }
-                SfbsPayload::Compressed { raw_len, data } => {
-                    if end > *raw_len {
-                        return false;
-                    }
-                    if in_blk == 0 && dst.len() == *raw_len {
-                        decompress(data, dst)
+                dst.copy_from_slice(&data[in_blk..end]);
+                Some(true)
+            }
+            SfbsPayload::Compressed { raw_len, data } => {
+                if end > *raw_len {
+                    return None;
+                }
+                if in_blk == 0 && dst.len() == *raw_len {
+                    Some(decompress(data, dst))
+                } else {
+                    let mut tmp = vec![0u8; *raw_len];
+                    if decompress(data, &mut tmp) {
+                        dst.copy_from_slice(&tmp[in_blk..end]);
+                        Some(true)
                     } else {
-                        let mut tmp = vec![0u8; *raw_len];
-                        if decompress(data, &mut tmp) {
-                            dst.copy_from_slice(&tmp[in_blk..end]);
-                            true
-                        } else {
-                            false
-                        }
+                        Some(false)
                     }
                 }
             }
-        };
-        if !ok {
-            self.remove_slot(slot);
-            return false;
-        }
-        self.touch_hit(slot, max_bytes);
-        true
+        })
     }
 
     /// Copies the entire cached payload into `dst` on hit, without requiring
@@ -269,32 +280,21 @@ impl SfbsBlockCache {
         max_bytes: usize,
         mut decompress: impl FnMut(&[u8], &mut [u8]) -> bool,
     ) -> bool {
-        let Some(slot) = self.lookup_slot(key, max_bytes) else {
-            return false;
-        };
-        let ok = {
-            let Some(entry) = self.slots.get(slot as usize).and_then(|s| s.as_ref()) else {
-                return false;
-            };
-            match &entry.payload {
-                SfbsPayload::Raw(data) => {
-                    dst.clear();
-                    dst.extend_from_slice(data);
-                    true
-                }
-                SfbsPayload::Compressed { raw_len, data } => {
-                    dst.resize(*raw_len, 0);
-                    decompress(data, &mut dst[..*raw_len])
-                }
+        let ok = self.read_cached_slot(key, max_bytes, |payload| match payload {
+            SfbsPayload::Raw(data) => {
+                dst.clear();
+                dst.extend_from_slice(data);
+                Some(true)
             }
-        };
+            SfbsPayload::Compressed { raw_len, data } => {
+                dst.resize(*raw_len, 0);
+                Some(decompress(data, &mut dst[..*raw_len]))
+            }
+        });
         if !ok {
             dst.clear();
-            self.remove_slot(slot);
-            return false;
         }
-        self.touch_hit(slot, max_bytes);
-        true
+        ok
     }
 
     pub fn insert(&mut self, key: SfbsBlockKey, rel_hash: u32, data: Box<[u8]>, max_bytes: usize) {

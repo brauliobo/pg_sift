@@ -371,16 +371,11 @@ pub(crate) fn ensure_aos_meas_flat(
             let mut buf = core::mem::take(&mut scratch.tmp4);
             ensure_len(&mut buf, n);
             compact_aos::decode_u64_stream_or_zero(
-                entries,
-                id_to_idx,
-                payload,
-                SIFT_SOA_STR_ROWS,
-                n,
-                verified,
-                stats,
+                (entries, id_to_idx, payload),
+                (SIFT_SOA_STR_ROWS, n, None),
+                (verified, stats),
                 &mut buf[..n],
-                true,
-                "invalid soa rows stream",
+                (true, "invalid soa rows stream"),
             )?;
             Some(buf)
         } else {

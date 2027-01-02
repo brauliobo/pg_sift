@@ -536,28 +536,18 @@ fn decode_block(
     let mut tmp_vec = vec![0u64; n];
 
     aos::compact_aos::decode_u64_stream_or_zero(
-        entries,
-        &id_to_idx,
-        payload,
-        SIFT_SOA_STR_ROWS,
-        n,
-        &mut verified,
-        stats,
+        (entries, &id_to_idx, payload),
+        (SIFT_SOA_STR_ROWS, n, None),
+        (&mut verified, stats),
         &mut rows,
-        false,
-        "invalid soa rows stream",
+        (false, "invalid soa rows stream"),
     )?;
     aos::compact_aos::decode_u64_stream_or_zero(
-        entries,
-        &id_to_idx,
-        payload,
-        SIFT_SOA_STR_FLAGS,
-        n,
-        &mut verified,
-        stats,
+        (entries, &id_to_idx, payload),
+        (SIFT_SOA_STR_FLAGS, n, None),
+        (&mut verified, stats),
         &mut flags_vec,
-        false,
-        "invalid soa flags stream",
+        (false, "invalid soa flags stream"),
     )?;
 
     let mut aos = aos_dst;

@@ -51,7 +51,6 @@
 1	const	SIFT_VK_UNGROUPED
 1	const	SIFT_VK_UNGROUPED
 1	const	VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
-13	fn	drive_agg
 8	fn	from_u32
 8	fn	local_host_budget
 2	fn	oldest
