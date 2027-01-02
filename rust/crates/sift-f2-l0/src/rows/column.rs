@@ -169,7 +169,7 @@ impl Column {
 
     /// Appends `cell` and returns the bytes its text and payload take. A value of another kind
     /// than the column's counts as the zero of the column.
-    #[inline]
+    #[inline(always)]
     pub(super) fn push(&mut self, arena: &mut Arena, cell: &Cell<'_>) -> Result<usize, Full> {
         let at = self.nulls.len();
         self.nulls.push(cell.value.is_none())?;
@@ -186,11 +186,11 @@ impl Column {
             }
             (Values::Text(values), _) => values.push(Span::default())?,
         }
-        if !cell.payload.is_empty() && self.payloads.is_empty() {
-            self.payloads.reserve_exact(self.cap)?;
-            self.payloads.resize(at, Span::default())?;
-        }
         if !cell.payload.is_empty() || !self.payloads.is_empty() {
+            if self.payloads.is_empty() {
+                self.payloads.reserve_exact(self.cap)?;
+                self.payloads.resize(at, Span::default())?;
+            }
             self.payloads.push(arena.copy(cell.payload)?)?;
         }
         Ok(bytes)

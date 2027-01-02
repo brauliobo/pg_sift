@@ -1,4 +1,3 @@
-use super::buf::*;
 use super::*;
 use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{CGranuleView, CStrCell};
@@ -162,22 +161,56 @@ impl RowBufGranuleReader<'_> {
         // SAFETY: the context is that of one column at a time.
         let cx = unsafe { PgMcxtGuard::switch(self.column_cx.cast()) };
         let d = self.decode(rb, c, pc, at)?;
-        let as_text = !rb.is_int(c) && !rb.is_float(c);
-        for (i, r) in at.clone().enumerate() {
-            let mut cell = CSiftCell { tag: d.tags[r], isnull: d.nulls[r], ..CSiftCell::default() };
-            if as_text {
-                (cell.isnull, cell.s, cell.slen) = (d.texts[i].isnull, d.texts[i].p, d.texts[i].len);
+        let count = at.len();
+        let has_tags = d.tags[at.clone()].iter().any(|&t| t != 0);
+        let has_xpay = rb.entry_at(NonNull::new(rb.0.xpay), c).is_some_and(|p| !p.is_null());
+        // SAFETY: `d` holds `at`, and the text/payloads live in the column context or granule.
+        unsafe {
+            let is_num = rb.is_int(c) || rb.is_float(c);
+            if is_num && !has_tags && !has_xpay && count > 0 {
+                let room = rb.room_of(c);
+                if first + count > room {
+                    return Err(super::buf::cap_exceeded());
+                }
+                let isnull_p = rb.entry_at(NonNull::new(rb.0.isnull), c).unwrap_or(ptr::null_mut());
+                let tag_p = rb.entry_at(NonNull::new(rb.0.tag), c).unwrap_or(ptr::null_mut());
+                if isnull_p.is_null() || tag_p.is_null() {
+                    return Err(super::buf::cap_exceeded());
+                }
+                sift_pg_base::zero::fill_bytes(tag_p.add(first), 0, count);
+                let src_null = &d.nulls[at.clone()];
+                write_slice(isnull_p.add(first), src_null);
+                if rb.is_int(c) {
+                    let dst = rb.entry_at(NonNull::new(rb.0.i), c).unwrap_or(ptr::null_mut()).add(first);
+                    let src = &d.ints[at.clone()];
+                    for i in 0..count {
+                        dst.add(i).write(if src_null[i] { 0 } else { src[i] });
+                    }
+                } else {
+                    let dst = rb.entry_at(NonNull::new(rb.0.f), c).unwrap_or(ptr::null_mut()).add(first);
+                    let src = &d.floats[at.clone()];
+                    for i in 0..count {
+                        dst.add(i).write(if src_null[i] { 0.0 } else { src[i] });
+                    }
+                }
             } else {
-                cell.i = d.ints.get(r).copied().unwrap_or(0);
-                cell.f = d.floats.get(r).copied().unwrap_or(0.0);
+                let as_text = !rb.is_int(c) && !rb.is_float(c);
+                for (i, r) in at.clone().enumerate() {
+                    let mut cell = CSiftCell { tag: d.tags[r], isnull: d.nulls[r], ..CSiftCell::default() };
+                    if as_text {
+                        (cell.isnull, cell.s, cell.slen) = (d.texts[i].isnull, d.texts[i].p, d.texts[i].len);
+                    } else {
+                        cell.i = d.ints.get(r).copied().unwrap_or(0);
+                        cell.f = d.floats.get(r).copied().unwrap_or(0.0);
+                    }
+                    if cell.tag != 0
+                        && let Some(pay) = exc_payload_one(self.view.as_raw(), pc, r as c_int)?
+                    {
+                        (cell.xp, cell.xplen) = (pay.as_ptr().cast(), pay.len() as u32);
+                    }
+                    rb.set_host_cell(c, first + i, &cell)?;
+                }
             }
-            if cell.tag != 0
-                && let Some(pay) = exc_payload_one(self.view.as_raw(), pc, r as c_int)?
-            {
-                (cell.xp, cell.xplen) = (pay.as_ptr().cast(), pay.len() as u32);
-            }
-            // SAFETY: the text and the payload are in the context of the column or in the granule.
-            unsafe { rb.set_host_cell(c, first + i, &cell)? };
         }
         drop(cx);
         // SAFETY: what the column had in its context was copied.
@@ -292,17 +325,50 @@ impl CRowBuf {
     /// Sets the keys of the rows after the last one, whose values and addresses are set.
     fn set_keys(&mut self, spec: &CSiftPartSpec, tids: &[u64]) -> Result<(), SiftError> {
         let base = self.rows();
-        let mut cells = vec![CSiftCell::default(); self.columns()];
         // SAFETY: a spec has a column for each of its sort columns, the keys have room for these rows, and their values are set.
         unsafe {
             let keys = self.0.keys.wrapping_add(base).cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>();
-            let (sort_cols, keys) =
-                (opt_slice(spec.sort_cols, spec.nsort.max(0) as usize), opt_slice_mut(keys, tids.len()));
+            let keys = opt_slice_mut(keys, tids.len());
+            if spec.nsort == 0 {
+                keys.fill(MaybeUninit::new([0; SIFT_BOUND_BYTES]));
+                return Ok(());
+            }
+            let ncomp = (spec_int_keys(spec) as usize).min(SIFT_BOUND_COMPS);
+            let sort_cols = opt_slice(spec.sort_cols, ncomp);
+            let mut null_ptrs = [ptr::null::<bool>(); SIFT_BOUND_COMPS];
+            let mut int_ptrs = [ptr::null::<i64>(); SIFT_BOUND_COMPS];
+            for (k, &col) in sort_cols.iter().enumerate() {
+                let c = usize::from(col);
+                null_ptrs[k] = self.entry_at(NonNull::new(self.0.isnull), c).unwrap_or(ptr::null_mut());
+                int_ptrs[k] = self.entry_at(NonNull::new(self.0.i), c).unwrap_or(ptr::null_mut());
+                assert!(!null_ptrs[k].is_null() && !int_ptrs[k].is_null(), "sift: missing sort column {c}");
+            }
+            let push_tid = ncomp >= spec.nsort as usize;
+            let mut bound: sift_pg_core::sys::root::range::SiftBound = FromZeros::new_zeroed();
             for (i, (&tid, key)) in tids.iter().zip(keys).enumerate() {
-                for col in sort_cols.iter().map(|&col| usize::from(col)) {
-                    cells[col] = self.written_cell(col, base + i);
+                let at = base + i;
+                sift_pg_core::sys::root::range::sift_bound_clear(&mut bound);
+                let mut pushed = true;
+                for k in 0..ncomp {
+                    let flags = u32::from(spec.sort_flags[k]);
+                    pushed = if *null_ptrs[k].add(at) {
+                        sift_pg_core::sys::root::range::sift_bound_push_key_null(&mut bound, flags)
+                    } else {
+                        sift_pg_core::sys::root::range::sift_bound_push_key_i64(&mut bound, *int_ptrs[k].add(at), flags)
+                    };
+                    if !pushed {
+                        break;
+                    }
                 }
-                key.write(pack_row_key(spec, &cells, Some(tid))?);
+                if pushed && push_tid {
+                    pushed = sift_pg_core::sys::root::range::sift_bound_push_tid(&mut bound, tid);
+                }
+                if !pushed {
+                    return Err(super::buf::key_bound_err());
+                }
+                let mut out = [0u8; SIFT_BOUND_BYTES];
+                sift_pg_core::sys::root::range::sift_bound_pack(&bound, out.as_mut_ptr());
+                key.write(out);
             }
         }
         Ok(())

@@ -62,8 +62,12 @@ impl<T> RowArray<'_, T> {
     }
 }
 #[inline]
+pub(super) fn cap_exceeded() -> SiftError {
+    SiftError::invariant("row buffer capacity exceeded")
+}
+#[inline]
 unsafe fn put<T>(array: Option<NonNull<T>>, room: usize, at: usize, value: T) -> Result<(), SiftError> {
-    let slot = array.filter(|_| at < room).ok_or_else(|| SiftError::invariant("row buffer capacity exceeded"))?;
+    let slot = array.filter(|_| at < room).ok_or_else(cap_exceeded)?;
     unsafe { slot.add(at).write(value) };
     Ok(())
 }
@@ -250,18 +254,40 @@ impl CRowBuf {
     ///
     /// # Safety
     /// The text and the payload of `cell` must be readable.
+    #[inline]
     pub(super) unsafe fn set_host_cell(&mut self, c: usize, at: usize, cell: &CSiftCell) -> Result<(), SiftError> {
         let room = self.room_of(c);
+        if at >= room {
+            return Err(cap_exceeded());
+        }
         // SAFETY: the arrays of a column have room for as many values, and the caller promises the rest.
         unsafe {
-            let column = self.column(c);
-            put(NonNull::new(column.isnull.cast_mut()), room, at, cell.isnull)?;
-            put(NonNull::new(column.tag.cast_mut()), room, at, cell.tag)?;
-            if self.is_int(c) {
-                put(NonNull::new(column.i.cast_mut()), room, at, if cell.isnull { 0 } else { cell.i })?;
-            } else if self.is_float(c) {
-                put(NonNull::new(column.f.cast_mut()), room, at, if cell.isnull { 0.0 } else { cell.f })?;
+            let isnull_p = self.entry_at(NonNull::new(self.0.isnull), c).unwrap_or(ptr::null_mut());
+            let tag_p = self.entry_at(NonNull::new(self.0.tag), c).unwrap_or(ptr::null_mut());
+            if isnull_p.is_null() || tag_p.is_null() {
+                return Err(cap_exceeded());
+            }
+            isnull_p.add(at).write(cell.isnull);
+            tag_p.add(at).write(cell.tag);
+            let kind = self.kind(c);
+            if kind == SIFT_CELL_INT as c_int {
+                let p = self.entry_at(NonNull::new(self.0.i), c).unwrap_or(ptr::null_mut());
+                if p.is_null() {
+                    return Err(cap_exceeded());
+                }
+                p.add(at).write(if cell.isnull { 0 } else { cell.i });
+            } else if kind == SIFT_CELL_F8 as c_int {
+                let p = self.entry_at(NonNull::new(self.0.f), c).unwrap_or(ptr::null_mut());
+                if p.is_null() {
+                    return Err(cap_exceeded());
+                }
+                p.add(at).write(if cell.isnull { 0.0 } else { cell.f });
             } else {
+                let sp = self.entry_at(NonNull::new(self.0.s), c).unwrap_or(ptr::null_mut());
+                let lp = self.entry_at(NonNull::new(self.0.slen), c).unwrap_or(ptr::null_mut());
+                if sp.is_null() || lp.is_null() {
+                    return Err(cap_exceeded());
+                }
                 let (mut text, mut len) = (ptr::null(), 0);
                 if !cell.isnull {
                     text = sift_str_arena_copy(
@@ -273,10 +299,11 @@ impl CRowBuf {
                     len = cell.slen;
                     self.0.mem_bytes += u64::from(len) + 1;
                 }
-                put(NonNull::new(column.s.cast_mut()), room, at, text)?;
-                put(NonNull::new(column.slen.cast_mut()), room, at, len)?;
+                sp.add(at).write(text);
+                lp.add(at).write(len);
             }
-            if cell.xplen > 0 || !column._res0.is_null() {
+            let has_xpay = self.entry_at(NonNull::new(self.0.xpay), c).is_some_and(|p| !p.is_null());
+            if cell.xplen > 0 || has_xpay {
                 let (cx, nc) = (self.0.cx, self.columns());
                 let payloads = &mut opt_slice_mut(self.0.xpay, nc)[c];
                 let lens = &mut opt_slice_mut(self.0.xplen, nc)[c];
@@ -402,10 +429,45 @@ impl CRowBuf {
     /// Adds row `r` of `from`, a buffer of the same columns, with the versions of `head`.
     pub fn copy_row(&mut self, from: &Self, r: usize, [xmin, cmin, subxid]: [u32; 3]) -> Result<(), SiftError> {
         let row = self.begin_row(RowHead { tid: from.tids()[r], xmin, cmin, subxid }, &from.keys()[r])?;
-        for c in 0..self.columns() {
-            if self.group_of(c).is_none() {
-                // SAFETY: the cell points into `from`.
-                unsafe { self.set_host_cell(c, row, &from.cell(c, r))? };
+        let nc = self.columns();
+        let has_groups = !self.groups().is_empty();
+        // SAFETY: `row < self.0.max`, `r < from.rows()`, and both buffers share the same column layout.
+        unsafe {
+            let from_rows = from.rows();
+            assert!(r < from_rows, "sift: row {r} out of range for row buffer");
+            for c in 0..nc {
+                if has_groups && self.group_of(c).is_some() {
+                    continue;
+                }
+                let from_xpay = from.entry_at(NonNull::new(from.0.xpay), c).is_some_and(|p| !p.is_null());
+                let self_xpay = self.entry_at(NonNull::new(self.0.xpay), c).is_some_and(|p| !p.is_null());
+                if from_xpay || self_xpay {
+                    self.set_host_cell(c, row, &from.written_cell(c, r))?;
+                    continue;
+                }
+                let src_null_p = from.entry_at(NonNull::new(from.0.isnull), c).unwrap_or(ptr::null_mut());
+                let dst_null_p = self.entry_at(NonNull::new(self.0.isnull), c).unwrap_or(ptr::null_mut());
+                let dst_tag_p = self.entry_at(NonNull::new(self.0.tag), c).unwrap_or(ptr::null_mut());
+                if src_null_p.is_null() || dst_null_p.is_null() || dst_tag_p.is_null() {
+                    self.set_host_cell(c, row, &from.written_cell(c, r))?;
+                    continue;
+                }
+                let isnull = *src_null_p.add(r);
+                dst_null_p.add(row).write(isnull);
+                let src_tag_p = from.entry_at(NonNull::new(from.0.tag), c).unwrap_or(ptr::null_mut());
+                dst_tag_p.add(row).write(if src_tag_p.is_null() { 0 } else { *src_tag_p.add(r) });
+                let kind = self.kind(c);
+                if kind == SIFT_CELL_INT as c_int {
+                    let src_p = from.entry_at(NonNull::new(from.0.i), c).unwrap_or(ptr::null_mut());
+                    let dst_p = self.entry_at(NonNull::new(self.0.i), c).unwrap_or(ptr::null_mut());
+                    dst_p.add(row).write(if isnull { 0 } else { *src_p.add(r) });
+                } else if kind == SIFT_CELL_F8 as c_int {
+                    let src_p = from.entry_at(NonNull::new(from.0.f), c).unwrap_or(ptr::null_mut());
+                    let dst_p = self.entry_at(NonNull::new(self.0.f), c).unwrap_or(ptr::null_mut());
+                    dst_p.add(row).write(if isnull { 0.0 } else { *src_p.add(r) });
+                } else {
+                    self.set_host_cell(c, row, &from.written_cell(c, r))?;
+                }
             }
         }
         for at in 0..self.groups().len() {
@@ -424,6 +486,12 @@ impl CRowBuf {
         self.0.n += 1;
         Ok(())
     }
+}
+
+pub(super) fn key_bound_err() -> SiftError {
+    invalid_err(
+        "the bound of a row holds its leading integer key columns, at most SIFT_BOUND_COMPS, and, with no more, its address",
+    )
 }
 
 /// The key of a row: the bound of its leading integer key columns and, when these are all, of its address.
@@ -450,9 +518,7 @@ pub(crate) fn pack_row_key(spec: &CSiftPartSpec, cells: &[CSiftCell], tid: Optio
             pushed = sift_bound_push_tid(&mut bound, tid);
         }
         if !pushed {
-            return Err(invalid_err(
-                "the bound of a row holds its leading integer key columns, at most SIFT_BOUND_COMPS, and, with no more, its address",
-            ));
+            return Err(key_bound_err());
         }
         sift_bound_pack(&bound, key.as_mut_ptr());
     }

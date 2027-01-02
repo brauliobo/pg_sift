@@ -81,7 +81,7 @@ impl Arena {
     }
 
     pub(crate) fn alloc_aligned(&self, bytes: usize, align: usize, zero: bool) -> Result<*mut u8, SiftError> {
-        let mut eb = SiftErrBuf::default();
+        let mut eb = SiftErrBuf::uninit_header();
         // SAFETY: `self.0` is a live context; `sift_host_alloc` returns aligned memory or null with `eb`.
         let p = unsafe { sift_host_alloc(self.0, ptr::null_mut(), bytes.max(1), align, zero, &mut eb) };
         if p.is_null() {
@@ -91,7 +91,7 @@ impl Arena {
     }
 
     pub(crate) fn alloc_huge(&self, bytes: usize, align: usize, zero: bool) -> Result<*mut u8, SiftError> {
-        let mut eb = SiftErrBuf::default();
+        let mut eb = SiftErrBuf::uninit_header();
         // SAFETY: `self.0` is a live context; `sift_host_alloc_huge` returns memory or null with `eb`.
         let p = unsafe { sift_host_alloc_huge(self.0, bytes.max(1), align, zero, &mut eb) };
         if p.is_null() {

@@ -253,6 +253,7 @@ pub struct CSiftCell {
     pub xplen: u32,
 }
 impl Default for CSiftCell {
+    #[inline]
     fn default() -> Self {
         Self { isnull: false, tag: 0, i: 0, f: 0.0, s: core::ptr::null(), slen: 0, xp: core::ptr::null(), xplen: 0 }
     }

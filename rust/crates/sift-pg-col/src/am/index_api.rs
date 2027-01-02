@@ -20,6 +20,7 @@ use sift_abi::{HostSnap, ffi::CSiftConnStamp};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::externs::index_close;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_pg_base::pg::guard;
@@ -55,10 +56,10 @@ pub unsafe extern "C" fn sift_col_rel(idx: *mut HostRel) -> *mut c_void {
         let Some(idx_ref) = idx.as_ref() else {
             return ptr::null_mut();
         };
-        let info = cm_rel_info(idx);
-        if !info.cache.is_null() {
-            return info.cache;
+        if let Some(cache) = idx_ref.am_cache() {
+            return cache.as_ptr().cast();
         }
+        let info = cm_rel_info(idx);
         let r = pg_rs_call_out(idx, ptr::null_mut(), |out, eb| {
             sift_rs_col_build_rel(idx_ref, &*info.index_context, out, eb)
         });
@@ -67,13 +68,12 @@ pub unsafe extern "C" fn sift_col_rel(idx: *mut HostRel) -> *mut c_void {
     }
 }
 pub unsafe extern "C" fn sift_col_rel_built(idx: *mut HostRel) -> *const c_void {
-    unsafe { cm_rel_info(idx) }.cache
+    unsafe { idx.as_ref().and_then(RelFields::am_cache).map_or(ptr::null(), |p| p.as_ptr().cast()) }
 }
 pub unsafe extern "C" fn sift_col_ops(idx: *mut HostRel) -> *const c_void {
     unsafe {
-        let info = cm_rel_info(idx);
-        if !info.cache.is_null() {
-            return *(info.cache.cast::<*const c_void>());
+        if let Some(cache) = idx.as_ref().and_then(RelFields::am_cache) {
+            return *(cache.as_ptr().cast::<*const c_void>());
         }
         pg_result_out(idx, ptr::null(), |out| {
             *out = cm_col_ops(&*idx)?;

@@ -475,13 +475,16 @@ impl CSiftShred {
         Ok(owner)
     }
 
+    #[inline]
     pub fn spec(&self) -> ShredSpecView<'_> {
         // SAFETY: `self.spec` stays valid for the lifetime of `self`.
         unsafe { ShredSpecView::from_ref(&*self.spec) }
     }
+    #[inline]
     pub const fn doc(&self) -> &CSiftShredDoc {
         &self.doc
     }
+    #[inline]
     #[cfg(feature = "host-pg")]
     pub(super) fn context(&self) -> &HostMemCtx {
         unsafe { self.mcxt.0.as_ref() }
@@ -490,14 +493,17 @@ impl CSiftShred {
         self.dict = ptr::null_mut();
         self.dict_cx = None;
     }
+    #[inline]
     pub fn text_bytes(&self) -> &[u8] {
         // SAFETY: `self.doc.text` has `self.doc.ntext` initialized bytes.
         unsafe { self.doc.text.slice(self.doc.ntext as usize) }
     }
+    #[inline]
     pub fn text_slice(&self, s: CSiftShredStr) -> &[u8] {
         self.text_bytes().get(s.off as usize..s.off as usize + s.len as usize).unwrap_or(&[])
     }
 
+    #[inline]
     pub fn group(&self, grp: usize) -> ShredGroupView<'_> {
         // SAFETY: `self.doc.grp` has `ngroups` entries and each buffer matches `n`/`pn`.
         unsafe {

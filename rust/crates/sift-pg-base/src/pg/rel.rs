@@ -7,7 +7,7 @@ use core::ptr::NonNull;
 use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::NAMEDATALEN;
-use sift_pg_sys::pg::{self, ForkNumber, LOCKMODE, NameData, Oid, RelFileLocator, Relation, RelationData};
+use sift_pg_sys::pg::{self, ForkNumber, LOCKMODE, Oid, Relation, RelationData};
 
 use super::rel_kind::narrow;
 use super::{LockMode, PgError, RelKind, SqlState, guard};
@@ -102,6 +102,7 @@ pub trait RelFields {
     fn made_here(&self) -> MadeHere;
     fn needs_wal(&self) -> bool;
     fn access_method(&self) -> u32;
+    fn am_cache(&self) -> Option<NonNull<u8>>;
     fn column_count(&self) -> usize;
     /// Column `index`, counted from 0.
     fn column(&self, index: usize) -> Option<TableColumn>;
@@ -114,11 +115,7 @@ pub trait RelFields {
 
 /// What an open relation says about itself, copied.
 pub(super) struct RelFacts {
-    oid: u32,
-    kind: u8,
     pub(super) method: u32,
-    name: NameData,
-    at: RelFileLocator,
     table: Option<u32>,
 }
 
@@ -130,28 +127,24 @@ impl RelFacts {
         unsafe {
             let data = rel.as_ptr().cast::<RelationData>();
             let (class, index) = ((*data).rd_rel, sift_pg_sys::pg_relation_index(data.cast()));
-            Self {
-                oid: (*data).rd_id,
-                kind: (*class).relkind as u8,
-                method: (*class).relam,
-                name: (*class).relname,
-                at: (*data).rd_locator,
-                table: (!index.is_null()).then(|| sift_pg_sys::pg_pg_index_indrelid(index)),
-            }
+            Self { method: (*class).relam, table: (!index.is_null()).then(|| sift_pg_sys::pg_pg_index_indrelid(index)) }
         }
     }
 }
 
+#[inline(always)]
 fn entry(rel: &HostRel) -> &pg::RelationData {
     // SAFETY: an open relation has an initialized entry, and only this thread writes it.
     unsafe { &*rel.as_ptr().cast() }
 }
 
+#[inline(always)]
 fn class(rel: &HostRel) -> &pg::FormData_pg_class {
     // SAFETY: as in `entry`; an open relation has its row of pg_class.
     unsafe { &*entry(rel).rd_rel }
 }
 
+#[inline(always)]
 fn index_row(rel: &HostRel) -> Option<&pg::FormData_pg_index> {
     // SAFETY: as in `entry`; the row of pg_index is null or complete.
     unsafe { entry(rel).rd_index.as_ref() }
@@ -160,22 +153,22 @@ fn index_row(rel: &HostRel) -> Option<&pg::FormData_pg_index> {
 impl RelFields for HostRel {
     #[inline]
     fn oid(&self) -> u32 {
-        RelFacts::of(self).oid
+        entry(self).rd_id
     }
 
     #[inline]
     fn kind(&self) -> u8 {
-        RelFacts::of(self).kind
+        class(self).relkind as u8
     }
 
     fn name(&self) -> String {
-        let name = RelFacts::of(self).name.data.map(|c| c as u8);
+        let name = class(self).relname.data.map(|c| c as u8);
         String::from_utf8_lossy(name.split(|&c| c == 0).next().unwrap_or_default()).into_owned()
     }
 
     #[inline]
     fn locator(&self) -> CRelFileLocator {
-        let at = RelFacts::of(self).at;
+        let at = entry(self).rd_locator;
         CRelFileLocator { spc_oid: at.spcOid, db_oid: at.dbOid, rel_number: at.relNumber }
     }
 
@@ -206,6 +199,7 @@ impl RelFields for HostRel {
         narrow(self)
     }
 
+    #[inline]
     fn persistence(&self) -> u8 {
         class(self).relpersistence as u8
     }
@@ -234,8 +228,14 @@ impl RelFields for HostRel {
         self.persistence() == b'p' && (archived || !(made.relation || made.first_file))
     }
 
+    #[inline]
     fn access_method(&self) -> u32 {
         class(self).relam
+    }
+
+    #[inline]
+    fn am_cache(&self) -> Option<NonNull<u8>> {
+        NonNull::new(entry(self).rd_amcache.cast())
     }
 
     fn column_count(&self) -> usize {
@@ -259,6 +259,7 @@ impl RelFields for HostRel {
         })
     }
 
+    #[inline]
     fn index(&self) -> Option<IndexShape> {
         let at = index_row(self)?;
         Some(IndexShape {

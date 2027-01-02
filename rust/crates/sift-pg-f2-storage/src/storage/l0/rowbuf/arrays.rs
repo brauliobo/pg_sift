@@ -99,9 +99,9 @@ impl CRowBuf {
         // SAFETY: a row buffer has a kind per column.
         unsafe { opt_slice(self.0.kinds, self.columns()) }
     }
-    #[inline]
-    fn entry_at<T: Copy>(&self, table: fn(&RowBufArrays) -> Option<core::ptr::NonNull<T>>, c: usize) -> Option<T> {
-        let p = table(&self.0)?;
+    #[inline(always)]
+    pub(super) fn entry_at<T: Copy>(&self, table: Option<NonNull<T>>, c: usize) -> Option<T> {
+        let p = table?;
         // SAFETY: `table` selects one of this buffer's per-column tables.
         (c < self.columns()).then(|| unsafe { p.add(c).read() })
     }
@@ -120,11 +120,11 @@ impl CRowBuf {
     /// The group whose elements column `c` holds.
     #[inline]
     pub fn group_of(&self, c: usize) -> Option<usize> {
-        self.entry_at(|a| core::ptr::NonNull::new(a.parent), c).and_then(|group| usize::try_from(group).ok())
+        self.entry_at(NonNull::new(self.0.parent), c).and_then(|group| usize::try_from(group).ok())
     }
     #[inline]
     pub fn is_group(&self, c: usize) -> bool {
-        !self.column(c).eoff.is_null()
+        self.entry_at(NonNull::new(self.0.estart), c).is_some_and(|p| !p.is_null())
     }
     /// The columns that are groups.
     #[inline]
@@ -145,13 +145,15 @@ impl CRowBuf {
     /// The elements that the rows have in group `g`.
     #[inline]
     pub fn elems(&self, g: usize) -> usize {
-        self.entry_at(|a| core::ptr::NonNull::new(a.nelem), g).map_or(0, |elems| elems as usize)
+        self.entry_at(NonNull::new(self.0.nelem), g).map_or(0, |elems| elems as usize)
     }
     /// The first element of each row in group `g`, and after them the number of all elements.
     #[inline]
     pub fn starts(&self, g: usize) -> &[u32] {
         // SAFETY: a group has them set for each row and for the end.
-        unsafe { opt_slice(self.column(g).eoff, self.rows() + 1) }
+        unsafe {
+            opt_slice(self.entry_at(NonNull::new(self.0.estart), g).unwrap_or(core::ptr::null_mut()), self.rows() + 1)
+        }
     }
 
     /// The values of column `c`: one per row, or one per element of its group.
@@ -163,25 +165,24 @@ impl CRowBuf {
     #[inline]
     pub(super) fn room_of(&self, c: usize) -> usize {
         match self.group_of(c) {
-            Some(group) => self
-                .entry_at(|a| core::ptr::NonNull::new(a.ecap), c)
-                .map_or(0, |room| room as usize)
-                .max(self.elems(group)),
+            Some(group) => {
+                self.entry_at(NonNull::new(self.0.ecap), c).map_or(0, |room| room as usize).max(self.elems(group))
+            }
             None => self.0.max.max(0) as usize,
         }
     }
     #[inline]
     pub(super) fn column(&self, c: usize) -> CColIn {
         CColIn {
-            i: self.entry_at(|a| NonNull::new(a.i), c).unwrap_or_default().cast(),
-            f: self.entry_at(|a| NonNull::new(a.f), c).unwrap_or_default().cast(),
-            s: self.entry_at(|a| NonNull::new(a.s), c).unwrap_or_default().cast(),
-            slen: self.entry_at(|a| NonNull::new(a.slen), c).unwrap_or_default().cast(),
-            isnull: self.entry_at(|a| NonNull::new(a.isnull), c).unwrap_or_default().cast(),
-            tag: self.entry_at(|a| NonNull::new(a.tag), c).unwrap_or_default().cast(),
-            eoff: self.entry_at(|a| NonNull::new(a.estart), c).unwrap_or_default().cast(),
-            _res0: self.entry_at(|a| NonNull::new(a.xpay), c).unwrap_or_default().cast(),
-            _res1: self.entry_at(|a| NonNull::new(a.xplen), c).unwrap_or_default().cast(),
+            i: self.entry_at(NonNull::new(self.0.i), c).unwrap_or(core::ptr::null_mut()).cast_const(),
+            f: self.entry_at(NonNull::new(self.0.f), c).unwrap_or(core::ptr::null_mut()).cast_const(),
+            s: self.entry_at(NonNull::new(self.0.s), c).unwrap_or(core::ptr::null_mut()).cast_const(),
+            slen: self.entry_at(NonNull::new(self.0.slen), c).unwrap_or(core::ptr::null_mut()).cast_const(),
+            isnull: self.entry_at(NonNull::new(self.0.isnull), c).unwrap_or(core::ptr::null_mut()).cast_const(),
+            tag: self.entry_at(NonNull::new(self.0.tag), c).unwrap_or(core::ptr::null_mut()).cast_const(),
+            eoff: self.entry_at(NonNull::new(self.0.estart), c).unwrap_or(core::ptr::null_mut()).cast_const(),
+            _res0: self.entry_at(NonNull::new(self.0.xpay), c).unwrap_or(core::ptr::null_mut()).cast(),
+            _res1: self.entry_at(NonNull::new(self.0.xplen), c).unwrap_or(core::ptr::null_mut()).cast(),
             ..Default::default()
         }
     }
@@ -192,21 +193,27 @@ impl CRowBuf {
     }
     #[inline]
     pub fn nulls(&self, c: usize) -> &[bool] {
-        unsafe { opt_slice(self.column(c).isnull, self.len_of(c)) }
+        unsafe {
+            opt_slice(self.entry_at(NonNull::new(self.0.isnull), c).unwrap_or(core::ptr::null_mut()), self.len_of(c))
+        }
     }
     #[inline]
     pub fn ints(&self, c: usize) -> &[i64] {
-        unsafe { opt_slice(self.column(c).i, self.len_of(c)) }
+        unsafe { opt_slice(self.entry_at(NonNull::new(self.0.i), c).unwrap_or(core::ptr::null_mut()), self.len_of(c)) }
     }
     #[inline]
     pub fn floats(&self, c: usize) -> &[f64] {
-        unsafe { opt_slice(self.column(c).f, self.len_of(c)) }
+        unsafe { opt_slice(self.entry_at(NonNull::new(self.0.f), c).unwrap_or(core::ptr::null_mut()), self.len_of(c)) }
     }
     #[inline]
     pub fn texts(&self, c: usize) -> Texts<'_> {
-        let column = self.column(c);
         let len = self.len_of(c);
-        unsafe { Texts { from: opt_slice(column.s, len), lens: opt_slice(column.slen, len) } }
+        unsafe {
+            Texts {
+                from: opt_slice(self.entry_at(NonNull::new(self.0.s), c).unwrap_or(core::ptr::null_mut()), len),
+                lens: opt_slice(self.entry_at(NonNull::new(self.0.slen), c).unwrap_or(core::ptr::null_mut()), len),
+            }
+        }
     }
 
     #[inline]
@@ -250,30 +257,33 @@ impl CRowBuf {
         assert!(at < room, "sift: a row buffer has no value {at} in column {c}");
         // SAFETY: each column array has room for `room` values, and the caller promises `at` is set.
         unsafe {
-            let column = self.column(c);
-            let isnull_p = column.isnull;
+            let isnull_p = self.entry_at(NonNull::new(self.0.isnull), c).unwrap_or(core::ptr::null_mut());
             assert!(!isnull_p.is_null(), "sift: a row buffer has no value {at} in column {c}");
-            let mut cell = CSiftCell { isnull: *isnull_p.add(at), ..CSiftCell::default() };
-            let tag_p = column.tag;
-            if !tag_p.is_null() {
-                cell.tag = *tag_p.add(at);
-            }
-            if self.is_int(c) {
-                let p = column.i;
+            let tag_p = self.entry_at(NonNull::new(self.0.tag), c).unwrap_or(core::ptr::null_mut());
+            let mut cell = CSiftCell {
+                isnull: *isnull_p.add(at),
+                tag: if tag_p.is_null() { 0 } else { *tag_p.add(at) },
+                ..CSiftCell::default()
+            };
+            let kind = self.kind(c);
+            if kind == SIFT_CELL_INT as c_int {
+                let p = self.entry_at(NonNull::new(self.0.i), c).unwrap_or(core::ptr::null_mut());
                 assert!(!p.is_null(), "sift: a row buffer has no value {at} in column {c}");
                 cell.i = *p.add(at);
-            } else if self.is_float(c) {
-                let p = column.f;
+            } else if kind == SIFT_CELL_F8 as c_int {
+                let p = self.entry_at(NonNull::new(self.0.f), c).unwrap_or(core::ptr::null_mut());
                 assert!(!p.is_null(), "sift: a row buffer has no value {at} in column {c}");
                 cell.f = *p.add(at);
             } else {
-                let (sp, lp) = (column.s, column.slen);
+                let sp = self.entry_at(NonNull::new(self.0.s), c).unwrap_or(core::ptr::null_mut());
+                let lp = self.entry_at(NonNull::new(self.0.slen), c).unwrap_or(core::ptr::null_mut());
                 assert!(!sp.is_null() && !lp.is_null(), "sift: a row buffer has no value {at} in column {c}");
                 (cell.s, cell.slen) = (*sp.add(at), *lp.add(at));
             }
-            let xp = column._res0.cast::<*const c_char>();
-            if !xp.is_null() {
-                let xlp = column._res1.cast::<u32>();
+            if let Some(xp) = self.entry_at(NonNull::new(self.0.xpay), c)
+                && !xp.is_null()
+            {
+                let xlp = self.entry_at(NonNull::new(self.0.xplen), c).unwrap_or(core::ptr::null_mut());
                 assert!(!xlp.is_null(), "sift: a row buffer has no value {at} in column {c}");
                 (cell.xp, cell.xplen) = (*xp.add(at), *xlp.add(at));
             }

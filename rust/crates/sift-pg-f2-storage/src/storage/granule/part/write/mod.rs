@@ -191,7 +191,20 @@ pub fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, SiftErr
         let nrows = rows.nrows as usize;
         let cols = opt_slice(rows.cols, nc);
         let lim = cap.min(from + max_rows);
-        let mut flat_lens: Vec<&[u32]> = Vec::new();
+        fn push_lens<'a>(inline: &mut [&'a [u32]; 8], n: &mut usize, spill: &mut Vec<&'a [u32]>, slice: &'a [u32]) {
+            if *n < inline.len() {
+                inline[*n] = slice;
+                *n += 1;
+            } else {
+                if spill.is_empty() {
+                    spill.extend_from_slice(inline);
+                }
+                spill.push(slice);
+            }
+        }
+        let mut flat_inline: [&[u32]; 8] = [&[]; 8];
+        let mut flat_inline_n = 0usize;
+        let mut flat_spill: Vec<&[u32]> = Vec::new();
         let mut has_groups = false;
         for col in cols {
             if !col.eoff.is_null() {
@@ -203,20 +216,31 @@ pub fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, SiftErr
                 continue;
             }
             if !col.slen.is_null() {
-                flat_lens.push(opt_slice(col.slen, nrows));
+                push_lens(&mut flat_inline, &mut flat_inline_n, &mut flat_spill, opt_slice(col.slen, nrows));
             }
             let xplen = col_in_xplen(col, nrows);
             if !xplen.is_empty() {
-                flat_lens.push(xplen);
+                push_lens(&mut flat_inline, &mut flat_inline_n, &mut flat_spill, xplen);
             }
         }
         if !has_groups {
+            let flat_lens: &[&[u32]] = if flat_spill.is_empty() { &flat_inline[..flat_inline_n] } else { &flat_spill };
             if flat_lens.is_empty() {
                 to = lim;
+            } else if let [only] = flat_lens {
+                let start = from as usize;
+                let end = lim as usize;
+                for (off, &len) in only[start..end].iter().enumerate() {
+                    bytes += u64::from(len);
+                    if off > 0 && bytes > max_bytes {
+                        break;
+                    }
+                    to = from + off as i32 + 1;
+                }
             } else {
                 for cur in from..lim {
                     let cu = cur as usize;
-                    for lens in &flat_lens {
+                    for lens in flat_lens {
                         bytes += u64::from(lens[cu]);
                     }
                     if cur > from && bytes > max_bytes {

@@ -10,7 +10,7 @@ use crate::plan::quarantine::pg::{
 };
 use crate::plan::quarantine::pg_entry::{
     current_timestamp, entry_pg_quarantine_info, in_recovery, is_parallel_worker, pg_try, quar_host_on_corruption,
-    quar_host_peek, quar_table, rel_fields, sift_quar_entries, sift_quar_is_sift_index, under_postmaster,
+    quar_host_peek, quar_table, sift_quar_entries, sift_quar_is_sift_index, under_postmaster,
 };
 use core::ffi::{CStr, c_char};
 use core::ptr;
@@ -39,13 +39,15 @@ struct Session {
     now_us: i64,
 }
 pub(crate) fn rel_info(index: &HostRel) -> QuarIndexInfo {
-    let r = rel_fields(index);
+    use sift_pg_base::pg::RelFields as _;
+    let loc = index.locator();
+    let ix = index.index();
     QuarIndexInfo {
-        key: QuarKey { db: r.db, spc: r.spc, rel: r.rel },
-        oid: r.oid,
-        is_temp: r.is_temp,
-        is_ready: r.is_ready,
-        is_unique: r.is_unique,
+        key: QuarKey { db: loc.db_oid, spc: loc.spc_oid, rel: loc.rel_number },
+        oid: index.oid(),
+        is_temp: index.is_temporary(),
+        is_ready: ix.is_some_and(|i| i.ready),
+        is_unique: ix.is_some_and(|i| i.unique),
     }
 }
 fn session() -> Session {

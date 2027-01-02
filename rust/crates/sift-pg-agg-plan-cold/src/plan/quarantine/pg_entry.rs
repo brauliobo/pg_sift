@@ -149,7 +149,7 @@ pub(crate) struct QuarantineWorkerRes {
 pub const ERRCODE_FEATURE_NOT_SUPP: i32 = 1088;
 pub const ERRCODE_SERIALIZATION_FAIL: i32 = 16777220;
 pub(crate) fn rel_fields(index: &HostRel) -> RelLocatorInfo {
-    let (mut info, mut eb) = (RelLocatorInfo::default(), SiftErrBuf::default());
+    let (mut info, mut eb) = (RelLocatorInfo::default(), SiftErrBuf::uninit_header());
     // SAFETY: `index` is an open relation and each slot is a field of `info`; a failed call leaves the defaults.
     let _ = unsafe {
         sift_entry_pg_locator(
@@ -274,13 +274,13 @@ pub(crate) fn current_timestamp() -> i64 {
     GetCurrentTimestamp()
 }
 pub fn sift_quar_is_sift_index(rel: &HostRel) -> bool {
-    let r = rel_fields(rel);
-    if r.kind != i32::from(b'i') {
+    use sift_pg_base::pg::RelFields as _;
+    if !rel.is_index() {
         return false;
     }
     // SAFETY: the access method OIDs of the extension, which live as long as the backend.
     let cat = unsafe { &*sift_catalog() };
-    let am = r.am;
+    let am = rel.access_method();
     am == cat.am || am == cat.col_am || am == cat.preagg_am || am == cat.proj_am || am == cat.scope_am
 }
 pub fn quar_host_file_current(e: &CQuarEntry) -> Result<bool, SiftError> {

@@ -32,10 +32,32 @@ use crate::wire::{
 use exact::{FactSums, SIFT_PSK_HLL32, SIFT_PSK_HLL64, cube_exact, elem_group_leaf, kll_scaled_value, sketch_exact};
 
 type FxHashMap<K, V> = HashMap<K, V, FxBuildHasher>;
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Debug)]
 struct GroupKey {
+    ndims: u8,
     nullmask: u16,
     key: [i64; SIFT_PREAGG_MAX_DIMS],
+}
+
+impl PartialEq for GroupKey {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        let n = usize::from(self.ndims);
+        self.nullmask == other.nullmask && self.key[..n] == other.key[..n]
+    }
+}
+
+impl Eq for GroupKey {}
+
+impl core::hash::Hash for GroupKey {
+    #[inline]
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        let n = usize::from(self.ndims);
+        state.write_u16(self.nullmask);
+        for &v in &self.key[..n] {
+            state.write_i64(v);
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -173,7 +195,8 @@ impl GranFoldAcc {
     }
 
     fn group_of(&mut self, nullmask: u16, key: [i64; SIFT_PREAGG_MAX_DIMS]) -> Option<usize> {
-        if self.cd.ndims == 0 {
+        let ndims = usize::from(self.cd.ndims);
+        if ndims == 0 {
             if self.groups.is_empty() {
                 self.init_group(0, [0; SIFT_PREAGG_MAX_DIMS])?;
             }
@@ -181,12 +204,12 @@ impl GranFoldAcc {
         }
         if let Some((lm, lk, id)) = self.last_group
             && lm == nullmask
-            && lk == key
+            && lk[..ndims] == key[..ndims]
         {
             return (self.approx_bytes <= SIFT_PAG_AGG_CAP).then_some(id);
         }
         self.probes += 1;
-        let gkey = GroupKey { nullmask, key };
+        let gkey = GroupKey { ndims: self.cd.ndims, nullmask, key };
         if let Some(&id) = self.index.get(&gkey) {
             self.last_group = Some((nullmask, key, id));
             return (self.approx_bytes <= SIFT_PAG_AGG_CAP).then_some(id);

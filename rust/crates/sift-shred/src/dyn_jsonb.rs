@@ -1,6 +1,7 @@
 //! `SEC_DYN_JSONB` Format 2.1/2.5 dynamic-key builder, key-directory lookup,
 //! and JSONB row reconstruction matching `src/col/shred/dyn.c` and `dyn_io.c`.
 
+use sift_abi::hash::FxBuildHasher;
 use sift_abi::hash::fmix64;
 use std::collections::HashMap;
 
@@ -143,7 +144,7 @@ pub struct DynBuilder {
     cfg: DynConfig,
     key_names: Vec<u8>,
     keys: Vec<DynKeyStat>,
-    key_map: HashMap<Vec<u8>, u32>,
+    key_map: HashMap<Vec<u8>, u32, FxBuildHasher>,
     arena: Vec<u8>,
     arena_dedup: Vec<DedupSlot>,
     cells: Vec<DynCell>,
@@ -170,7 +171,7 @@ impl DynBuilder {
             cfg,
             key_names: Vec::new(),
             keys: Vec::new(),
-            key_map: HashMap::new(),
+            key_map: HashMap::with_hasher(FxBuildHasher::default()),
             arena: Vec::new(),
             arena_dedup: vec![DedupSlot::default(); DYN_STR_DEDUP_SLOTS],
             cells: Vec::new(),

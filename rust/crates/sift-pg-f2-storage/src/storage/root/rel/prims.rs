@@ -304,33 +304,35 @@ pub(crate) unsafe fn rel_make_row(
                 }
             }
         }
-        for k in 0..ncols {
-            let g = parents[k];
-            if g >= 0 {
-                let group = &cells[g as usize];
-                if !group.isnull && group.i > sift_abi::format::SIFT_GRANULE_ROWS as i64 {
-                    crate::f2::storage::root::rel::rel::sift_f2_overflow_large_groups(
-                        c.schema.cast(),
-                        f.ncols() as i32,
-                        cells.as_mut_ptr().cast(),
-                    );
-                }
-                let gc = &cells[g as usize];
-                let n = if gc.isnull { 0i64 } else { gc.i };
-                if n > 0 {
-                    let mut slots = crate::manifest::common::try_alloc::<CSiftCell>(
-                        rowcxt.unwrap_or_else(|| &*sift_pg_base::pg::mcxt_current()),
-                        n as usize,
-                        false,
-                    )?;
-                    let src = sift_pg_base::guard::opt_slice(row_elems, ncols)[k];
-                    let kind = kinds[k];
-                    for (j, value) in sift_pg_base::guard::opt_slice(src, n as usize).iter().enumerate() {
-                        slots[j].write(rel_val_info(value, kind));
+        if f.has_groups {
+            for k in 0..ncols {
+                let g = parents[k];
+                if g >= 0 {
+                    let group = &cells[g as usize];
+                    if !group.isnull && group.i > sift_abi::format::SIFT_GRANULE_ROWS as i64 {
+                        crate::f2::storage::root::rel::rel::sift_f2_overflow_large_groups(
+                            c.schema.cast(),
+                            f.ncols() as i32,
+                            cells.as_mut_ptr().cast(),
+                        );
                     }
-                    elem[k].write(sift_pg_base::pg::borrow::PgRef::from_raw(slots.into_raw().cast()));
-                } else {
-                    elem[k].write(None);
+                    let gc = &cells[g as usize];
+                    let n = if gc.isnull { 0i64 } else { gc.i };
+                    if n > 0 {
+                        let mut slots = crate::manifest::common::try_alloc::<CSiftCell>(
+                            rowcxt.unwrap_or_else(|| &*sift_pg_base::pg::mcxt_current()),
+                            n as usize,
+                            false,
+                        )?;
+                        let src = sift_pg_base::guard::opt_slice(row_elems, ncols)[k];
+                        let kind = kinds[k];
+                        for (j, value) in sift_pg_base::guard::opt_slice(src, n as usize).iter().enumerate() {
+                            slots[j].write(rel_val_info(value, kind));
+                        }
+                        elem[k].write(sift_pg_base::pg::borrow::PgRef::from_raw(slots.into_raw().cast()));
+                    } else {
+                        elem[k].write(None);
+                    }
                 }
             }
         }

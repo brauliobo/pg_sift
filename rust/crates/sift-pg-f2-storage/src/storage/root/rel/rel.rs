@@ -118,6 +118,13 @@ pub unsafe fn sift_f2_def_map_key(d: &sift_abi::ffi::CSiftColDef) -> bool {
 }
 pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
     unsafe {
+        if let Some(built) = index.as_ref().and_then(|rel| rel.am_cache()) {
+            let cached =
+                (*built.as_ptr().cast::<sift_pg_col::am::index_options::CSiftColRel>()).f2.cast::<CSiftF2Rel>();
+            if !cached.is_null() {
+                return cached;
+            }
+        }
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             run_ffi(eb, || {
                 let (ctx, defs, is_json) = rel_build_prep(&*index)?;
@@ -514,8 +521,6 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                         pg_mcxt_reset(sr.rowcxt);
                         return res;
                     }
-                    cells[..nc].fill(CSiftCell::default());
-                    elems[..nc].fill(ptr::null_mut());
                     let res = rel_make_row(
                         index,
                         &*f,

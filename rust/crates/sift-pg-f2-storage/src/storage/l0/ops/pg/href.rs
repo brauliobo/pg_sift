@@ -121,9 +121,12 @@ impl HeapRowProjector<'_> {
     ) -> Result<(), SiftError> {
         unsafe {
             call_host(|err| sift_href_project(self.cur, err))?;
-            self.cells.fill(CSiftCell::default());
-            self.elem.fill(ptr::null_mut());
-            self.key = [0; size_of::<RowKey>()];
+            if (*self.f).has_groups {
+                self.elem.fill(ptr::null_mut());
+            }
+            if !staged {
+                self.key = [0; size_of::<RowKey>()];
+            }
             let n = self.index.column_count();
             let row = IndexValues {
                 values: crate::guard::opt_slice(self.values.cast(), n),

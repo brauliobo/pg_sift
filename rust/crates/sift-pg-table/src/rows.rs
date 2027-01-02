@@ -118,12 +118,12 @@ impl<'a> HostRow<'a> {
 }
 
 impl RowSource for HostRow<'_> {
-    #[inline]
+    #[inline(always)]
     fn cell(&self, col: usize) -> Cell<'_> {
         // SAFETY: `new` was promised it.
         unsafe { cell_of(&self.cells[col], kind_of(self.kinds[col])) }
     }
-    #[inline]
+    #[inline(always)]
     fn elem(&self, _group: usize, col: usize, at: usize) -> Cell<'_> {
         // SAFETY: as above, and a member has as many elements as the cell of its group counts.
         unsafe { cell_of(&*self.elems[col].add(at), kind_of(self.kinds[col])) }

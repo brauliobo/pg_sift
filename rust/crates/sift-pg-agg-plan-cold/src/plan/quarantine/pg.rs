@@ -35,8 +35,7 @@ pub fn quar_host_meta_flagged_try(index: &HostRel, live_now: bool) -> Result<boo
         let (_, _, _, live_flags) = entry_pg_meta_format(index, true)?;
         return Ok((live_flags & SIFT_META_QUARANTINED) != 0);
     }
-    let rf = rel_fields(index);
-    let relid = rf.oid;
+    let relid = index.oid();
     let lru = flags_lru_ptr();
     // SAFETY: the cache of this backend, and a key of its key size.
     unsafe {
@@ -46,6 +45,7 @@ pub fn quar_host_meta_flagged_try(index: &HostRel, live_now: bool) -> Result<boo
             return Ok(memo.flagged);
         }
     }
+    let rf = rel_fields(index);
     let (_, flags, _, _) = entry_pg_meta_format(index, false)?;
     let flagged = (flags & SIFT_META_QUARANTINED) != 0;
     // SAFETY: the new entry and the callback record live in the cache and in the memory context of the index.
