@@ -33,7 +33,7 @@ struct StagingWorker {
 }
 
 impl StagingWorker {
-    unsafe fn run(&mut self, build: &mut Build<'_>) -> Result<(), SiftError> {
+    fn run(&mut self, build: &mut Build<'_>) -> Result<(), SiftError> {
         let shared = self.shared;
         // SAFETY: the leader keeps what it shares until this worker has ended.
         unsafe {
@@ -87,7 +87,7 @@ impl StagingWorker {
     }
 
     /// Waits until the leader has the codecs. Returns false when it has given up.
-    unsafe fn leader_is_ready(&mut self, build: &mut Build<'_>) -> Result<bool, SiftError> {
+    fn leader_is_ready(&mut self, build: &mut Build<'_>) -> Result<bool, SiftError> {
         // SAFETY: the worker has joined the barrier.
         unsafe {
             if !sift_r3_par_barrier_arrive_try(&mut self.phase)? {
@@ -119,7 +119,7 @@ impl StagingWorker {
         Ok(())
     }
 
-    unsafe fn end(&mut self, mut build: Build<'_>, unwind: bool) {
+    fn end(&mut self, mut build: Build<'_>, unwind: bool) {
         cancel_wait();
         // SAFETY: the build lets go of what is shared before that is detached.
         unsafe {

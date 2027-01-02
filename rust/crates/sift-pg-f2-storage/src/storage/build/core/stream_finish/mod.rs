@@ -35,7 +35,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, page_set_used};
 use sift_host::SiftError;
 impl StreamWriter<'_> {
-    unsafe fn end_run(&mut self) -> Result<(), SiftError> {
+    fn end_run(&mut self) -> Result<(), SiftError> {
         if let Some(mut run) = self.bulk_run {
             unsafe {
                 bulk::bulk_run_end_inner(run.as_mut())?;
@@ -45,7 +45,7 @@ impl StreamWriter<'_> {
         }
         Ok(())
     }
-    pub(super) unsafe fn abort_run(&mut self) {
+    pub(super) fn abort_run(&mut self) {
         if let Some(run) = self.bulk_run.take() {
             unsafe { bulk::sift_bulk_run_abort(run.as_ptr()) };
         }
@@ -58,7 +58,7 @@ impl StreamWriter<'_> {
         Ok(())
     }
 }
-unsafe fn stream_emit_page_impl(
+fn stream_emit_page_impl(
     w: &mut StreamWriter<'_>,
     payload: &[u8],
     finishing: bool,
@@ -133,7 +133,7 @@ unsafe fn stream_emit_page_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn stream_write_bytes_impl(
+pub(crate) fn stream_write_bytes_impl(
     w: &mut StreamWriter<'_>,
     data: &[u8],
     finishing: bool,
@@ -171,15 +171,13 @@ pub(crate) unsafe fn stream_write_bytes_impl(
         Ok(())
     }
 }
-unsafe fn stream_pad8(w: &mut StreamWriter<'_>, finishing: bool, tail_pages: u64) -> Result<(), SiftError> {
-    unsafe {
-        let zeros = [0u8; 8];
-        let pad = (8 - ((w.stream_off & 7) as u32)) & 7;
-        if pad > 0 {
-            stream_write_bytes_impl(w, &zeros[..pad as usize], finishing, tail_pages)?;
-        }
-        Ok(())
+fn stream_pad8(w: &mut StreamWriter<'_>, finishing: bool, tail_pages: u64) -> Result<(), SiftError> {
+    let zeros = [0u8; 8];
+    let pad = (8 - ((w.stream_off & 7) as u32)) & 7;
+    if pad > 0 {
+        stream_write_bytes_impl(w, &zeros[..pad as usize], finishing, tail_pages)?;
     }
+    Ok(())
 }
 unsafe fn grow_huge(p: *mut c_void, old: usize, new: usize) -> Result<*mut c_void, SiftError> {
     unsafe {
@@ -200,7 +198,7 @@ unsafe fn grow_huge(p: *mut c_void, old: usize, new: usize) -> Result<*mut c_voi
         Ok(q)
     }
 }
-pub(crate) unsafe fn ensure_gran_arrays_impl(w: &mut StreamWriter<'_>, g: u32) -> Result<(), SiftError> {
+pub(crate) fn ensure_gran_arrays_impl(w: &mut StreamWriter<'_>, g: u32) -> Result<(), SiftError> {
     unsafe {
         if g < w.gcap {
             return Ok(());
@@ -223,7 +221,7 @@ pub(crate) unsafe fn ensure_gran_arrays_impl(w: &mut StreamWriter<'_>, g: u32) -
         Ok(())
     }
 }
-unsafe fn zones_by_column(w: &mut StreamWriter<'_>, nc: usize) -> Result<*mut CZone, SiftError> {
+fn zones_by_column(w: &mut StreamWriter<'_>, nc: usize) -> Result<*mut CZone, SiftError> {
     unsafe {
         let ng = w.ngranules as usize;
         let out = scope_alloc_huge(nc * ng * core::mem::size_of::<CZone>())?.leak().as_mut_ptr().cast::<CZone>();
@@ -236,17 +234,10 @@ unsafe fn zones_by_column(w: &mut StreamWriter<'_>, nc: usize) -> Result<*mut CZ
         Ok(out)
     }
 }
-pub(crate) unsafe fn part_stream_release_parts_impl(
-    rel: &HostRel,
-    part_id: u64,
-    descs: *const CPartDesc,
-    nparts: c_int,
-) {
-    unsafe {
-        for d in sift_pg_base::guard::opt_slice(descs, nparts.max(0) as usize) {
-            if d.header_blk != INVALID_BLOCK_NUMBER {
-                sift_r3_bs_release_one_part_quiet(rel, part_id, d.header_blk, d.part_gen);
-            }
+pub(crate) fn part_stream_release_parts_impl(rel: &HostRel, part_id: u64, descs: &[CPartDesc]) {
+    for d in descs {
+        if d.header_blk != INVALID_BLOCK_NUMBER {
+            sift_r3_bs_release_one_part_quiet(rel, part_id, d.header_blk, d.part_gen);
         }
     }
 }

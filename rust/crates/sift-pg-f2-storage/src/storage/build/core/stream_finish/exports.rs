@@ -16,7 +16,7 @@ fn append_buf_sec(sections: &mut [CSecInput], count: &mut c_int, tag: u16, buf: 
         append_section(sections, count, tag, 0, buf.data.cast(), buf.len);
     }
 }
-pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
+pub(crate) fn sift_r3_part_stream_finish<'a>(
     w: &'a mut StreamWriter<'_>,
     desc_out: &mut CPartDesc,
 ) -> Result<&'a [CPendDelRec], SiftError> {
@@ -422,10 +422,10 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
 }
 pub unsafe extern "C" fn sift_part_stream_abort(w: *mut SiftPartStreamWriter) {
     if let Some(w) = unsafe { w.cast::<StreamWriter<'_>>().as_mut() } {
-        unsafe { sift_r3_part_stream_abort(w) }
+        sift_r3_part_stream_abort(w)
     }
 }
-pub(crate) unsafe fn sift_r3_part_stream_abort(w: &mut StreamWriter<'_>) {
+pub(crate) fn sift_r3_part_stream_abort(w: &mut StreamWriter<'_>) {
     unsafe {
         w.abort_run();
         if w.fallback_open {

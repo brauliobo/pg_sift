@@ -64,10 +64,7 @@ impl Build<'_> {
     }
 
     /// Scans the heap and writes the parts, with workers if there are any.
-    ///
-    /// # Safety
-    /// `info` must be that of the index.
-    unsafe fn run(&mut self, info: &mut sift_pg_sys::pg::IndexInfo) -> Result<CIndexBuildResult, SiftError> {
+    fn run(&mut self, info: &mut sift_pg_sys::pg::IndexInfo) -> Result<CIndexBuildResult, SiftError> {
         // SAFETY: the caller promises it, and the relations are open.
         unsafe {
             if let Some(counts) = build_parallel(self, info)? {

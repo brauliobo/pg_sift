@@ -223,7 +223,7 @@ impl Build<'_> {
     ///
     /// # Safety
     /// `info` must be that of the index.
-    unsafe fn sample_bounds(
+    fn sample_bounds(
         &mut self,
         info: &mut sift_pg_sys::pg::IndexInfo,
         plan: &CColSample,
@@ -269,7 +269,7 @@ impl Build<'_> {
     ///
     /// # Safety
     /// `info` must be that of the index.
-    pub unsafe fn split(&mut self, info: &mut sift_pg_sys::pg::IndexInfo, plan: &CColSample) -> Result<(), SiftError> {
+    pub fn split(&mut self, info: &mut sift_pg_sys::pg::IndexInfo, plan: &CColSample) -> Result<(), SiftError> {
         if !has_int_key(self) || plan.pages == 0 || plan.tuples < 2.0 {
             return Ok(());
         }

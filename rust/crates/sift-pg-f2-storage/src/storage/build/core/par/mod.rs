@@ -268,32 +268,29 @@ pub fn sift_r3_f2_build_workers(
 ///
 /// # Safety
 /// `info` must be that of the index.
-pub unsafe fn build_parallel(
+pub fn build_parallel(
     build: &mut Build<'_>,
     info: &mut sift_pg_sys::pg::IndexInfo,
 ) -> Result<Option<CIndexBuildResult>, SiftError> {
-    // SAFETY: the caller promises it.
-    unsafe {
-        let flags = sift_r3_bld_info_flags(info);
-        if flags.workers < 1 {
-            return Ok(None);
-        }
-        let is_staged = build.ranges.len() > 1 || flags.is_unique;
-        if is_staged {
-            build.fuse_begin()?;
-        }
-        let mut leader = Leader {
-            at: sift_r3_par_enter_try(flags.is_concurrent)?,
-            phase: EMPTY_MEMBER,
-            sort: CSortCoordinateData::of_worker(ptr::null_mut()),
-            area: None,
-            is_entered: true,
-            is_live: false,
-        };
-        let done = leader.run(build, (info, flags), is_staged);
-        leader.end(build, done.is_err());
-        done
+    let flags = sift_r3_bld_info_flags(info);
+    if flags.workers < 1 {
+        return Ok(None);
     }
+    let is_staged = build.ranges.len() > 1 || flags.is_unique;
+    if is_staged {
+        build.fuse_begin()?;
+    }
+    let mut leader = Leader {
+        at: sift_r3_par_enter_try(flags.is_concurrent)?,
+        phase: EMPTY_MEMBER,
+        sort: CSortCoordinateData::of_worker(ptr::null_mut()),
+        area: None,
+        is_entered: true,
+        is_live: false,
+    };
+    let done = leader.run(build, (info, flags), is_staged);
+    leader.end(build, done.is_err());
+    done
 }
 
 struct Leader {
@@ -317,7 +314,7 @@ impl Leader {
         unsafe { sift_r3_par_pcxt_seg((*self.at).pcxt) }
     }
 
-    unsafe fn run(
+    fn run(
         &mut self,
         build: &mut Build<'_>,
         (info, flags): (&mut sift_pg_sys::pg::IndexInfo, BuildInfo),
@@ -379,7 +376,7 @@ impl Leader {
     }
 
     /// Starts the workers, or returns `None` when there are none to be had.
-    unsafe fn launch(
+    fn launch(
         &mut self,
         build: &Build<'_>,
         flags: BuildInfo,
@@ -414,7 +411,7 @@ impl Leader {
     }
 
     /// Fills the shared memory of a new parallel context.
-    unsafe fn share(
+    fn share(
         &mut self,
         build: &Build<'_>,
         places: Places,
@@ -578,7 +575,7 @@ impl Leader {
     }
 
     /// Looks for equal keys in the sort of all participants, if there is one.
-    unsafe fn check_sorted_keys(&mut self, build: &Build<'_>, participants: c_int) -> Result<(), SiftError> {
+    fn check_sorted_keys(&mut self, build: &Build<'_>, participants: c_int) -> Result<(), SiftError> {
         if self.sort.sharedsort.is_null() {
             return Ok(());
         }
@@ -588,7 +585,7 @@ impl Leader {
         sorted.map_or(Ok(()), |keys| keys.finish(false))
     }
 
-    unsafe fn end(&mut self, build: &mut Build<'_>, unwind: bool) {
+    fn end(&mut self, build: &mut Build<'_>, unwind: bool) {
         // SAFETY: the workers stop before what they share goes away, and nothing is used after it is freed.
         unsafe {
             if self.is_live {

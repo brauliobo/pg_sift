@@ -92,10 +92,7 @@ impl Build<'_> {
         };
         for (at, range) in self.ranges.iter().enumerate() {
             if let Ok(parts) = outs.parts(at) {
-                // SAFETY: the index is open, and nobody else knows the parts.
-                unsafe {
-                    part_stream_release_parts_impl(self.index, range.id, parts.as_ptr(), parts.len() as c_int);
-                }
+                part_stream_release_parts_impl(self.index, range.id, parts);
             }
             // The error that ended the build is the one to report.
             let _ = outs.clear(at);

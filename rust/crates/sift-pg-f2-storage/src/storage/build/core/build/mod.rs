@@ -99,7 +99,7 @@ pub struct Build<'r> {
     tick: crate::manifest::prog_vm_rt::CSiftF2RowTicker,
     pub participants: c_int,
     unique: Option<KeySort<'r>>,
-    pub hand: Option<Hand>,
+    pub(super) hand: Option<Hand>,
     pub gens: Option<&'static CBuildGens>,
     /// The ranges whose first part took the generation reserved for it.
     gens_taken: Vec<bool>,
@@ -110,7 +110,7 @@ pub struct Build<'r> {
     pub stage: Option<BuildStage<'r>>,
     /// Whether a part is small enough to be packed with others.
     pub tiny: bool,
-    pub fuse: *mut sift_abi::handles::SiftF2ScopeFuse,
+    pub(super) fuse: *mut sift_abi::handles::SiftF2ScopeFuse,
     pub scopes_fused: u32,
     pub parts_written: c_int,
 
@@ -118,9 +118,7 @@ pub struct Build<'r> {
 }
 
 impl<'r> Build<'r> {
-    /// # Safety
-    /// The relations must be open for as long as the build, in whose current memory context it allocates.
-    pub unsafe fn begin(heap: &'r HostRel, index: &'r HostRel, participants: c_int) -> Result<Self, SiftError> {
+    pub fn begin(heap: &'r HostRel, index: &'r HostRel, participants: c_int) -> Result<Self, SiftError> {
         // SAFETY: the caller promises it.
         let cx = unsafe { sift_pg_base::pg::context(sift_r3_mcxt_current()) };
         let rel = unsafe { &*crate::storage::root::rel::rel::sift_f2_rel(index.as_ptr()).cast::<CSiftF2Rel>() };
