@@ -76,8 +76,7 @@ fn open_listed(oid: u32) -> Result<Result<OpenRel, Seen>, SiftError> {
     Ok(rel.ok_or(if busy { Seen::Locked } else { Seen::Gone }))
 }
 fn size_of_rel(rel: &HostRel) -> Result<i64, SiftError> {
-    // SAFETY: the relation is open.
-    Ok(i64::from(unsafe { pg::sift_crt_pg_nblocks(rel.as_ptr().cast()) }?) * BLCKSZ as i64)
+    Ok(i64::from(pg::sift_crt_pg_nblocks(rel)?) * BLCKSZ as i64)
 }
 fn ratio(num: i64, den: i64) -> Result<usize, SiftError> {
     ratio_datum(num.max(0) as u64, den as u64)

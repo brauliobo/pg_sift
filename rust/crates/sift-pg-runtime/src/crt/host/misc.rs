@@ -36,7 +36,7 @@ super::host_fns! { safe
     pub(crate) fn sift_r3_host_coll_ctype_is_c(collid: u32) -> bool => pg::sift_crt_pg_ctype_c(collid);
     pub(crate) fn sift_r3_host_coll_is_utf8_det(collid: u32) -> bool => pg::sift_crt_pg_deterministic(collid);
     pub(crate) fn sift_r3_host_opclass_memo_begin() -> u64 => pg::sift_crt_pg_memo_begin();
-    pub(crate) fn sift_r3_host_opclass_memo_valid(gen_id: u64) -> bool => pg::sift_crt_pg_memo_valid((&raw const gen_id).cast()) != 0;
+    pub(crate) fn sift_r3_host_opclass_memo_valid(gen_id: u64) -> bool => pg::sift_crt_pg_memo_valid(&gen_id) != 0;
     pub(crate) fn sift_r3_host_opclass_memo_slot() -> usize => pg::sift_crt_pg_opclass_slot() as usize;
     pub(crate) fn sift_r3_host_get_opclass_family(opclass: u32) -> u32 => sift_pg_sys::pg::get_opclass_family(opclass);
     pub(crate) fn sift_r3_host_census_kb() -> i32 => pg_syms::sift_r3_census_kb_val;
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn sift_explain_resource(es: *mut PgExplainState, id: c_in
     unsafe { pg_global::result(|| explain_resource(&*es, id)) };
 }
 pub unsafe extern "C" fn sift_explain_wanted(es: *mut PgExplainState) -> bool {
-    unsafe { pg::sift_crt_pg_explain_state(es) != 0 }
+    unsafe { es.as_ref() }.is_some_and(|es| pg::sift_crt_pg_explain_state(es) != 0)
 }
 pub unsafe fn sift_explain_index(es: *mut PgExplainState, indexoid: u32) {
     unsafe {

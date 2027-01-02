@@ -319,7 +319,7 @@ fn open_worker_relations(w: &mut CSiftParWorker, common: &CParCommonHead) -> Res
                 let index =
                     crate::crt::host::leaf::op::open_index_lock(common.indexrelid, LockMode::from_raw(w.indexlock))?;
                 w.index = index.into_raw().cast();
-                w.info = pg::sift_crt_pg_build_info(w.index.cast(), u64::from(common.isconcurrent))?.cast();
+                w.info = pg::sift_crt_pg_build_info(&*w.index, u64::from(common.isconcurrent))?.cast();
             }
         }
     }

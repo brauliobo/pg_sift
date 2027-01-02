@@ -43,19 +43,17 @@ pub(crate) fn may_inspect_rel_inner(rel: u32) -> Result<bool, SiftError> {
     may_inspect_inner(heap_of_rel(rel))
 }
 pub(crate) fn inspect_require_ready_inner(index: &HostRel) -> Result<(), SiftError> {
-    unsafe {
-        if pg::sift_crt_pg_index_ready(index.as_ptr().cast()) == 0 {
-            let name = cstr_or_empty(sift_r3_host_rel_name(index.as_ptr()));
-            let msg = format!("sift index \"{name}\" is not ready to be read");
-            return Err(pg_err(
-                ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
-                &msg,
-                Some("Its CREATE INDEX CONCURRENTLY or REINDEX CONCURRENTLY has not finished building it."),
-                Some("Wait for the build to finish, or DROP INDEX the one a failed build left."),
-            ));
-        }
-        Ok(())
+    if pg::sift_crt_pg_index_ready(index) == 0 {
+        let name = unsafe { cstr_or_empty(sift_r3_host_rel_name(index.as_ptr())) };
+        let msg = format!("sift index \"{name}\" is not ready to be read");
+        return Err(pg_err(
+            ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
+            &msg,
+            Some("Its CREATE INDEX CONCURRENTLY or REINDEX CONCURRENTLY has not finished building it."),
+            Some("Wait for the build to finish, or DROP INDEX the one a failed build left."),
+        ));
     }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_inspect_require_ready(index: *mut HostRel) {
     let Some(index) = (unsafe { index.as_ref() }) else { return };
@@ -276,17 +274,11 @@ fn require_rel_acl(
     }
 }
 pub(crate) fn sift_crt_require_select(oid: u32) -> Result<(), SiftError> {
-    unsafe {
-        if oid == 0 {
-            return Err(pg_err(ERRCODE_UNDEFINED_TABLE, "the relation does not exist", None, None));
-        }
-        let user = sift_pg_sys::pg::GetOuterUserId();
-        require_rel_acl(
-            oid,
-            |rel| pg::sift_crt_pg_acl_check(u64::from(user), rel, 1 << 1),
-            pg::sift_crt_pg_access_denied,
-        )
+    if oid == 0 {
+        return Err(pg_err(ERRCODE_UNDEFINED_TABLE, "the relation does not exist", None, None));
     }
+    let user = sift_pg_sys::pg::GetOuterUserId();
+    require_rel_acl(oid, |rel| pg::sift_crt_pg_acl_check(u64::from(user), rel, 1 << 1), pg::sift_crt_pg_access_denied)
 }
 pub unsafe extern "C" fn sift_check_catalog_trigger(
     fcinfo: *mut HostCallInfo,

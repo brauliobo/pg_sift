@@ -6,7 +6,6 @@ use crate::crt::host::pg;
 use crate::crt::host::pg_err;
 use crate::crt::host::pg_syms::NO_LOCK;
 use crate::crt::host::{shm, sql_inspect};
-use core::ffi::CStr;
 use sift_host::SiftError;
 use sift_pg_base::pg::SqlCall;
 use sift_pg_base::pg::rel::OpenRel;
@@ -66,12 +65,12 @@ pub(crate) fn index_analyzer_options(index: u32) -> Result<SiftAnalyzerConfig, S
     unsafe {
         let verified = pg::sift_crt_pg_must_exist(u64::from(index))?;
         let idx = op::open_index_lock(verified, LockMode::ACCESS_SHARE)?;
-        let mut info_buf = [0u8; 80];
-        pg::sift_crt_pg_relation_info(idx.as_ptr().cast(), info_buf.as_mut_ptr().cast());
-        let relam = u32::from_ne_bytes([info_buf[12], info_buf[13], info_buf[14], info_buf[15]]);
+        let mut info = [0u32; 20];
+        pg::sift_crt_pg_relation_info(Some(&idx), &mut info);
+        let relam = info[3];
         let sift_am = (*crate::crt::host::pg_syms::sift_catalog()).am;
         if relam != sift_am {
-            let rname = CStr::from_bytes_until_nul(&info_buf[16..]).unwrap_or_default().to_string_lossy().into_owned();
+            let rname = crate::crt::cstr_or_empty(crate::crt::host::sift_r3_host_rel_name(idx.as_ptr()));
             return Err(pg_err(
                 crate::crt::host::ERRCODE_WRONG_OBJECT_TYPE,
                 &format!("\"{rname}\" is not a sift index"),

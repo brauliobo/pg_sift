@@ -30,7 +30,7 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 use sift_pg_f2_storage::storage::meta::plan;
 super::host_fns! { safe
     pub(crate) fn sift_r3_host_verify_hwm(index: &HostRel) -> Result<u32, SiftError> => pg::sift_crt_pg_walk_freelist(index.as_ptr().cast(), ptr::null_mut(), ptr::null_mut()).map(|v| v as u32);
-    pub(crate) fn sift_r3_host_store_removable(index: &HostRel, fxid: u64) -> Result<bool, SiftError> => pg::sift_crt_pg_removable(index.as_ptr().cast(), fxid);
+    pub(crate) fn sift_r3_host_store_removable(index: &HostRel, fxid: u64) -> Result<bool, SiftError> => pg::sift_crt_pg_removable(index, fxid);
 }
 super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_verify_freelist_walk(index: &HostRel, cb: unsafe extern "C" fn(u32, *const CFreeExtent, u32, *mut c_void) -> bool, arg: *mut u8) -> Result<u32, SiftError> => pg::sift_crt_pg_walk_freelist(index.as_ptr().cast(), (cb as *mut u8).cast(), arg.cast()).map(|v| v as u32);
@@ -102,8 +102,7 @@ impl<'a> DirView<'a> {
     }
     /// A copy of the directory in the current context.
     pub(crate) fn copy(index: &'a HostRel) -> Result<Self, SiftError> {
-        // SAFETY: the relation is open.
-        let snap = unsafe { pg::sift_crt_pg_read_dir(index.as_ptr().cast())? };
+        let snap = pg::sift_crt_pg_read_dir(index)?;
         Self::owned(index, snap.cast(), true)
     }
     fn owned(index: &'a HostRel, snap: *mut CSiftDirSnapshot, copied: bool) -> Result<Self, SiftError> {
@@ -226,8 +225,7 @@ fn test_create_format1() -> bool {
 }
 pub(crate) fn sift_r3_host_meta_rel_info(rel: &HostRel) -> CMetaRelInfoOut {
     let mut o = [0u32; 5];
-    // SAFETY: the relation is open, and the record is writable.
-    unsafe { pg::sift_crt_pg_locator(rel.as_ptr().cast(), o.as_mut_ptr().cast()) };
+    pg::sift_crt_pg_locator(rel, &mut o);
     CMetaRelInfoOut {
         oid: o[0],
         loc: CRelFileLocator { spc_oid: o[1], db_oid: o[2], rel_number: o[3] },
@@ -254,7 +252,7 @@ pub(crate) fn peek_meta_page(rel: &HostRel) -> Result<CMetaPeek, SiftError> {
     let index = rel.as_ptr().cast();
     // SAFETY: the relation is open, and the buffers hold what the calls write.
     unsafe {
-        if pg::sift_crt_pg_nblocks(index)? == 0 {
+        if pg::sift_crt_pg_nblocks(rel)? == 0 {
             return Ok(CMetaPeek { status: SIFT_FMT_EMPTY, ..Default::default() });
         }
         let held = mf_rt_read::sift_struct_read_meta(rel.as_ptr().cast());
@@ -301,14 +299,11 @@ super::host_fns! { safe
     };
 }
 pub fn sift_maint_storage_step(rel: &HostRel, claim: &SiftMaintClaim) -> c_int {
-    // SAFETY: the relation is open, and the claim lives through the step.
-    unsafe {
-        let is_ts = pg::sift_crt_pg_track_seal(ptr::from_ref(claim).cast_mut().cast());
-        sift_pg_base::pg::frame::pg_result_out_on(Some(rel), 0, |out| {
-            *out = sift_rs_r3_maint_storage_step(rel, claim, is_ts)?;
-            Ok(())
-        })
-    }
+    let is_ts = pg::sift_crt_pg_track_seal(claim);
+    sift_pg_base::pg::frame::pg_result_out_on(Some(rel), 0, |out| {
+        *out = sift_rs_r3_maint_storage_step(rel, claim, is_ts)?;
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_quar_meta_info(
     index: *mut HostRel,
@@ -364,21 +359,23 @@ pub fn sift_meta_restart_maintenance(index: &HostRel, col: bool) {
                 let mut wants = false;
                 pg::sift_crt_pg_restart_derived(index.as_ptr(), &mut wants)?;
                 if wants {
-                    return pg::sift_crt_pg_derived_request(index.as_ptr().cast());
+                    return pg::sift_crt_pg_derived_request(index);
                 }
                 return Ok(());
             }
-            if col && sift_r3_host_meta_peek_block0(&*index.as_ptr())?.major == SIFT_FORMAT2_MAJOR {
-                return pg::sift_crt_pg_rescan(index.as_ptr().cast());
+            if col && sift_r3_host_meta_peek_block0(index)?.major == SIFT_FORMAT2_MAJOR {
+                return pg::sift_crt_pg_rescan(index);
             }
-            pg::sift_crt_pg_request_worker(index.as_ptr().cast(), u64::from(col))
+            pg::sift_crt_pg_request_worker(index, u64::from(col))
         });
     }
 }
+super::host_fns! {
+    pub(crate) fn sift_r3_host_verify_rel_nblocks(index: &HostRel) -> Result<u32, SiftError> => pg::sift_crt_pg_nblocks(index);
+    pub(crate) fn sift_r3_host_col_f1_track_step(rel: &HostRel) -> Result<i32, SiftError> => pg::sift_crt_pg_track_step(rel);
+    pub(crate) fn sift_r3_host_col_meta_note_failure(rel: &HostRel, ed: &PgErrorData) -> Result<(), SiftError> => pg::sift_crt_pg_col_failure(rel, ed);
+    pub(crate) fn sift_r3_host_f2_quarantine_info(index: &HostRel, sqlerrcode: &mut i32, reason: &mut [c_char]) -> Result<bool, SiftError> => pg::sift_crt_pg_quarantine_info(index, sqlerrcode, reason);
+}
 super::host_fns! { safe
-    pub(crate) fn sift_r3_host_verify_rel_nblocks(index: &HostRel) -> Result<u32, SiftError> => pg::sift_crt_pg_nblocks(index.as_ptr().cast());
-    pub(crate) fn sift_r3_host_col_f1_track_step(rel: &HostRel) -> Result<i32, SiftError> => pg::sift_crt_pg_track_step(rel.as_ptr().cast());
-    pub(crate) fn sift_r3_host_col_meta_note_failure(rel: &HostRel, ed: &PgErrorData) -> Result<(), SiftError> => pg::sift_crt_pg_col_failure(rel.as_ptr().cast(), ptr::from_ref(ed).cast_mut().cast());
     pub(crate) fn sift_r3_host_f2_maint_step(rel: &HostRel, claim: &SiftMaintClaim) -> Result<i32, SiftError> => pg::sift_crt_pg_maint_step(rel.as_ptr().cast(), ptr::from_ref(claim).cast_mut().cast()).map(|v| v as i32);
-    pub(crate) fn sift_r3_host_f2_quarantine_info(index: &HostRel, sqlerrcode: &mut i32, reason: &mut [c_char]) -> Result<bool, SiftError> => pg::sift_crt_pg_quarantine_info(index.as_ptr().cast(), ptr::from_mut(sqlerrcode).cast(), reason.as_mut_ptr().cast(), reason.len() as u64);
 }

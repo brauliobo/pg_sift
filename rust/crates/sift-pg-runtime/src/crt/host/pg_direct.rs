@@ -10,11 +10,12 @@ use sift_abi::pg::NAMEDATALEN;
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, HostSnap, HostWriteTarget, PgErrorData, PgNode, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{externs, mcxt_current, server};
 use sift_pg_base::sys;
 use sift_pg_bm25::planner_maintenance::pg_syms as bm25_pg;
 use sift_pg_f2_storage::consts::{SIFT_MEM_INIT_BLOCK, SIFT_MEM_MAX_BLOCK};
-use sift_pg_sys::pg::{Aggref, Expr, ParallelContext};
+use sift_pg_sys::pg::{Aggref, ParallelContext};
 
 const ALLOCSET_SMALL_MINSIZE: usize = 0;
 const ALLOCSET_SMALL_INITSIZE: usize = 1024;
@@ -37,12 +38,6 @@ unsafe fn strip_relabel(mut n: *mut sys::Node) -> *mut sys::Node {
 }
 
 #[inline]
-fn put_u32s(out: &mut [u8], vals: &[u32]) {
-    for (dst, v) in out.chunks_exact_mut(4).zip(vals) {
-        dst.copy_from_slice(&v.to_ne_bytes());
-    }
-}
-#[inline]
 fn is_mvcc_snap(snap: &HostSnap) -> bool {
     unsafe { (*snap.as_ptr().cast::<sys::pg::SnapshotData>()).snapshot_type == sys::pg::SnapshotType::SNAPSHOT_MVCC }
 }
@@ -50,8 +45,8 @@ fn is_mvcc_snap(snap: &HostSnap) -> bool {
 sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_create_allocset(p0: *mut HostMemCtx, p1: *const c_char) -> *mut HostMemCtx => sys::pg::AllocSetContextCreateInternal(or_cur(p0).cast(), p1, SIFT_MEM_INIT_BLOCK, SIFT_MEM_INIT_BLOCK, SIFT_MEM_MAX_BLOCK as usize).cast();
     pub(crate) sift_crt_pg_create_cache_child(p0: *mut HostMemCtx, p1: *const c_char) -> *mut HostMemCtx => sys::pg::AllocSetContextCreateInternal(p0.cast(), p1, ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, CACHE_BLOCK_MAX).cast();
-    pub(crate) sift_crt_pg_try_index(u0: u64, i1: i64) -> *mut HostRel => server::try_index_open(u0 as u32, i1 as c_int);
-    pub(crate) sift_crt_pg_try_relation(u0: u64, i1: i64) -> *mut HostRel => {
+    pub(crate) safe sift_crt_pg_try_index(u0: u64, i1: i64) -> *mut HostRel => server::try_index_open(u0 as u32, i1 as c_int);
+    pub(crate) safe sift_crt_pg_try_relation(u0: u64, i1: i64) -> *mut HostRel => {
         let mut rel = externs::try_relation_open(u0 as u32, i1 as c_int);
         if !rel.is_null() {
             let r = rel.cast::<sys::RelationData>();
@@ -67,16 +62,16 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_alloc_aligned(p0: *mut HostMemCtx, u0: u64, u1: u64, u2: u64) -> *mut u8 => server::MemoryContextAllocAligned(or_cur(p0), u0 as usize, u1 as usize, u2 as c_int).cast();
     pub(crate) sift_crt_pg_strdup(p0: *const c_char) -> *mut c_char => externs::MemoryContextStrdup(mcxt_current(), p0);
     pub(crate) sift_crt_pg_alloc_owner(p0: *mut HostWriteTarget, u0: u64) -> *mut u8 => server::MemoryContextAlloc(externs::sift_r3_host_mcxt_chunk_ctx(p0.cast()), u0 as usize).cast();
-    pub(crate) sift_crt_pg_default_class(u0: u64) -> u32 => sift_pg_sys::pg::GetDefaultOpClass(u0 as u32, BTREE_AM_OID);
+    pub(crate) safe sift_crt_pg_default_class(u0: u64) -> u32 => sift_pg_sys::pg::GetDefaultOpClass(u0 as u32, BTREE_AM_OID);
     pub(crate) sift_crt_pg_check_direct(step: CCheckStepFn, arg: *mut u8) -> () => step(arg.cast());
     pub(crate) sift_crt_pg_cstring_text(p0: *const c_char) -> usize => server::cstring_to_text_with_len(p0, sift_pg_base::cstr::cstr_bytes(p0).len() as c_int).addr();
     pub(crate) sift_crt_pg_write_bytes(p0: *mut u8, p1: *mut u8, p2: *const u8, u0: u64) -> () => { let f: unsafe extern "C" fn(*mut u8, *const u8, usize) = *(&raw const p0).cast(); f(p1, p2, u0 as usize); };
-    pub(crate) sift_crt_pg_open_index(u0: u64, i1: i64) -> *mut HostRel => server::index_open(u0 as u32, i1 as c_int);
-    pub(crate) sift_crt_pg_nblocks(p0: *mut HostRel) -> u32 => server::RelationGetNumberOfBlocksInFork(p0, 0);
-    pub(crate) sift_crt_pg_unlock_oid(oid: u64, lock: i64) -> () => sift_pg_sys::pg::UnlockRelationOid(oid as u32, lock as c_int);
+    pub(crate) safe sift_crt_pg_open_index(u0: u64, i1: i64) -> *mut HostRel => server::index_open(u0 as u32, i1 as c_int);
+    pub(crate) safe sift_crt_pg_nblocks(p0: &HostRel) -> u32 => server::RelationGetNumberOfBlocksInFork(p0.as_ptr(), 0);
+    pub(crate) safe sift_crt_pg_unlock_oid(oid: u64, lock: i64) -> () => sift_pg_sys::pg::UnlockRelationOid(oid as u32, lock as c_int);
     pub(crate) sift_crt_pg_agg_name(agg: *const Aggref) -> *mut c_char => sift_pg_sys::pg::get_func_name(sys::pg_agg_fnoid(agg.cast()));
-    pub(crate) sift_crt_pg_open_relation(u0: u64, i1: i64) -> *mut HostRel => server::relation_open(u0 as u32, i1 as c_int);
-    pub(crate) sift_crt_pg_open_table(u0: u64, i1: i64) -> *mut HostRel => server::table_open(u0 as u32, i1 as c_int);
+    pub(crate) safe sift_crt_pg_open_relation(u0: u64, i1: i64) -> *mut HostRel => server::relation_open(u0 as u32, i1 as c_int);
+    pub(crate) safe sift_crt_pg_open_table(u0: u64, i1: i64) -> *mut HostRel => server::table_open(u0 as u32, i1 as c_int);
     pub(crate) sift_crt_pg_append_text(p0: *mut sift_abi::ffi::CStringInfoData, u0: u64) -> () => {
         let t = server::pg_detoast_datum_packed(ptr::with_exposed_provenance_mut(u0 as usize));
         let mut len = 0u32;
@@ -86,15 +81,15 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_drop_snapshot(p0: *mut HostSnap) -> () => { if is_mvcc_snap(sift_pg_base::pg::held(p0)) { externs::UnregisterSnapshot(p0); } };
     pub(crate) sift_crt_pg_unregister_snapshot(p0: *mut HostSnap) -> () => { externs::UnregisterSnapshot(p0); };
     pub(crate) sift_crt_pg_parallel_destroy(p0: *mut ParallelContext) -> () => sys::pg::DestroyParallelContext(p0);
-    pub(crate) sift_crt_pg_exit_parallel() -> () => sys::pg::ExitParallelMode();
-    pub(crate) sift_crt_pg_build_info(p0: *mut HostRel, u0: u64) -> *mut u8 => {
-        let ii = server::BuildIndexInfo(p0);
+    pub(crate) safe sift_crt_pg_exit_parallel() -> () => sys::pg::ExitParallelMode();
+    pub(crate) safe sift_crt_pg_build_info(p0: &HostRel, u0: u64) -> *mut u8 => {
+        let ii = server::BuildIndexInfo(p0.as_ptr());
         (*ii.cast::<sys::pg::IndexInfo>()).ii_Concurrent = u0 != 0;
         ii.cast()
     };
-    pub(crate) sift_crt_pg_expr_type(p0: *mut PgNode) -> u32 => server::exprType(p0);
-    pub(crate) sift_crt_pg_copy_opexpr(p0: *mut PgNode) -> (*mut PgNode, *mut PgNode, *mut PgNode, u64, i64) => {
-        let q = server::copyObjectImpl(p0);
+    pub(crate) safe sift_crt_pg_expr_type(p0: PgRef<'_, PgNode>) -> u32 => server::exprType(p0.as_ptr());
+    pub(crate) safe sift_crt_pg_copy_opexpr(p0: PgRef<'_, PgNode>) -> (*mut PgNode, *mut PgNode, *mut PgNode, u64, i64) => {
+        let q = server::copyObjectImpl(p0.as_ptr());
         let opno = u64::from(sys::pg_op_no(q.cast()));
         let args = sys::pg_op_args(q.cast());
         let len = sys::pg_list_len(args);
@@ -108,38 +103,38 @@ sift_pg_base::pg_try_res_fns! {
         };
         (q, a0, a1, opno, len as i64)
     };
-    pub(crate) sift_crt_pg_qual_left(p0: *mut PgNode, p1: *mut PgNode) -> *mut PgNode => {
-        let cp = server::copyObjectImpl(p0);
+    pub(crate) safe sift_crt_pg_qual_left(p0: PgRef<'_, PgNode>, p1: PgRef<'_, PgNode>) -> *mut PgNode => {
+        let cp = server::copyObjectImpl(p0.as_ptr());
         if let Some(cell) = sys::pg_list_nth_cell(sys::pg_saop_args(cp.cast()), 0) {
-            (*cell.cast::<sys::pg::ListCell>()).ptr_value = strip_relabel(p1.cast()).cast();
+            (*cell.cast::<sys::pg::ListCell>()).ptr_value = strip_relabel(p1.as_ptr().cast()).cast();
         }
         cp
     };
-    pub(crate) sift_crt_pg_bm25_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_stats(&*p0, &mut *p1.cast());
-    pub(crate) sift_crt_pg_end_scan_tx() -> () => { sift_pg_sys::pg::PopActiveSnapshot(); sift_pg_sys::pg::CommitTransactionCommand(); };
+    pub(crate) safe sift_crt_pg_bm25_stats(p0: &HostRel, p1: &mut SiftIndexStats) -> () => sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_stats(p0, &mut *ptr::from_mut(p1).cast());
+    pub(crate) safe sift_crt_pg_end_scan_tx() -> () => { sift_pg_sys::pg::PopActiveSnapshot(); sift_pg_sys::pg::CommitTransactionCommand(); };
     pub(crate) sift_crt_pg_lwlock_acquire(p0: *mut sift_pg_sys::pg::LWLock, i1: i64) -> () => externs::sift_shm_host_lwlock_acq(p0.cast(), i1 == 0);
     pub(crate) sift_crt_pg_must_exist(u0: u64) -> u32 => bm25_pg::bm25a_rel_must_exist(u0 as u32);
-    pub(crate) sift_crt_pg_not_owner(u0: u64) -> () => server::aclcheck_error(2, bm25_pg::get_relkind_objtype(sift_pg_sys::pg::get_rel_relkind(u0 as u32)), sift_pg_sys::pg::get_rel_name(u0 as u32));
-    pub(crate) sift_crt_pg_access_denied(u0: u64) -> () => server::aclcheck_error(1, bm25_pg::get_relkind_objtype(sift_pg_sys::pg::get_rel_relkind(u0 as u32)), sift_pg_sys::pg::get_rel_name(u0 as u32));
-    pub(crate) sift_crt_pg_lock_oid(u0: u64, i1: i64) -> () => { sift_pg_sys::pg::LockRelationOid(u0 as u32, i1 as c_int); };
-    pub(crate) sift_crt_pg_acl_check(u0: u64, u1: u64, u2: u64) -> bool => bm25_pg::pg_class_aclcheck(u1 as u32, u0 as u32, u2) == 0;
-    pub(crate) sift_crt_pg_pop_snapshot() -> () => { sift_pg_sys::pg::PopActiveSnapshot(); };
-    pub(crate) sift_crt_pg_push_snapshot() -> bool => if !sift_pg_sys::pg::ActiveSnapshotSet() { bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot()); true } else { false };
-    pub(crate) sift_crt_pg_f2_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_f2_storage::storage::root::maint::inspect::sift_f2_index_stats(&*p0, &mut *p1.cast());
-    pub(crate) sift_crt_pg_col_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_f1::maint::maintenance_exports::sift_col_stats(p0, p1);
-    pub(crate) sift_crt_pg_removable(p0: *mut HostRel, u0: u64) -> bool => sift_pg_f1::store::directory_exports::sift_store_removable(&*p0, u0);
-    pub(crate) sift_crt_pg_read_dir(p0: *mut HostRel) -> *mut u8 => sift_pg_f1::store::abi::sift_dir_read(p0).cast();
-    pub(crate) sift_crt_pg_col_failure(p0: *mut HostRel, p1: *mut PgErrorData) -> () => sift_pg_f2_storage::storage::root::rel::meta_api::sift_col_meta_note_failure(&*p0, &*p1);
-    pub(crate) sift_crt_pg_track_step(p0: *mut HostRel) -> c_int => sift_pg_f1::maint::maintenance_exports::sift_col_f1_track_step( sift_pg_base::pg::held(p0) );
-    pub(crate) sift_crt_pg_quarantine_info(p0: *mut HostRel, p1: *mut i32, p2: *mut c_char, u0: u64) -> bool => sift_pg_f2_storage::manifest::rt::inspect::sift_f2_quarantine_info(&*p0, p1.as_mut(), sift_pg_base::view::counted_mut(p2.cast(),u0));
-    pub(crate) sift_crt_pg_request_worker(p0: *mut HostRel, u0: u64) -> () => { crate::maint::core_ops_req::sift_maint_request_worker(p0, if u0 != 0 { 2 } else { 0 }); };
+    pub(crate) safe sift_crt_pg_not_owner(u0: u64) -> () => server::aclcheck_error(2, bm25_pg::get_relkind_objtype(sift_pg_sys::pg::get_rel_relkind(u0 as u32)), sift_pg_sys::pg::get_rel_name(u0 as u32));
+    pub(crate) safe sift_crt_pg_access_denied(u0: u64) -> () => server::aclcheck_error(1, bm25_pg::get_relkind_objtype(sift_pg_sys::pg::get_rel_relkind(u0 as u32)), sift_pg_sys::pg::get_rel_name(u0 as u32));
+    pub(crate) safe sift_crt_pg_lock_oid(u0: u64, i1: i64) -> () => { sift_pg_sys::pg::LockRelationOid(u0 as u32, i1 as c_int); };
+    pub(crate) safe sift_crt_pg_acl_check(u0: u64, u1: u64, u2: u64) -> bool => bm25_pg::pg_class_aclcheck(u1 as u32, u0 as u32, u2) == 0;
+    pub(crate) safe sift_crt_pg_pop_snapshot() -> () => { sift_pg_sys::pg::PopActiveSnapshot(); };
+    pub(crate) safe sift_crt_pg_push_snapshot() -> bool => if !sift_pg_sys::pg::ActiveSnapshotSet() { bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot()); true } else { false };
+    pub(crate) safe sift_crt_pg_f2_stats(p0: &HostRel, p1: &mut SiftIndexStats) -> () => sift_pg_f2_storage::storage::root::maint::inspect::sift_f2_index_stats(p0, &mut *ptr::from_mut(p1).cast());
+    pub(crate) safe sift_crt_pg_col_stats(p0: &HostRel, p1: &mut SiftIndexStats) -> () => sift_pg_f1::maint::maintenance_exports::sift_col_stats(p0.as_ptr(), ptr::from_mut(p1));
+    pub(crate) safe sift_crt_pg_removable(p0: &HostRel, u0: u64) -> bool => sift_pg_f1::store::directory_exports::sift_store_removable(p0, u0);
+    pub(crate) safe sift_crt_pg_read_dir(p0: &HostRel) -> *mut u8 => sift_pg_f1::store::abi::sift_dir_read(p0.as_ptr()).cast();
+    pub(crate) safe sift_crt_pg_col_failure(p0: &HostRel, p1: &PgErrorData) -> () => sift_pg_f2_storage::storage::root::rel::meta_api::sift_col_meta_note_failure(p0, p1);
+    pub(crate) safe sift_crt_pg_track_step(p0: &HostRel) -> c_int => sift_pg_f1::maint::maintenance_exports::sift_col_f1_track_step(p0);
+    pub(crate) safe sift_crt_pg_quarantine_info(p0: &HostRel, p1: &mut i32, p2: &mut [c_char]) -> bool => sift_pg_f2_storage::manifest::rt::inspect::sift_f2_quarantine_info(p0, Some(p1), sift_pg_base::view::counted_mut(p2.as_mut_ptr().cast(), p2.len() as u64));
+    pub(crate) safe sift_crt_pg_request_worker(p0: &HostRel, u0: u64) -> () => { crate::maint::core_ops_req::sift_maint_request_worker(p0.as_ptr(), if u0 != 0 { 2 } else { 0 }); };
     pub(crate) sift_crt_pg_spool_write(p0: *mut SiftSpool, p1: *const u8, u0: u64) -> () => sift_pg_core::sys::runtime::spool::sift_spool_write(p0.cast(), p1, u0 as usize);
-    pub(crate) sift_crt_pg_init_catalog() -> () => { let _ = crate::crt::catalog_callbacks::sift_catalog(); };
-    pub(crate) sift_crt_pg_check_table(p0: *mut SiftCheck, u0: u64) -> () => sift_pg_table::am::router::sift_tbl_check(p0.as_ref(), u0 as u32);
-    pub(crate) sift_crt_pg_check_col(p0: *mut SiftCheck, u0: u64, u1: u64) -> () => sift_pg_col::am::connection_api::sift_col_check(p0.as_mut(), u0 as u32, u1 != 0);
-    pub(crate) sift_crt_pg_check_bm25(p0: *mut SiftCheck, u0: u64, u1: u64) -> () => sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_check(p0.as_ref(), u0 as u32, u1 != 0);
+    pub(crate) safe sift_crt_pg_init_catalog() -> () => { let _ = crate::crt::catalog_callbacks::sift_catalog(); };
+    pub(crate) safe sift_crt_pg_check_table(p0: Option<&SiftCheck>, u0: u64) -> () => sift_pg_table::am::router::sift_tbl_check(p0, u0 as u32);
+    pub(crate) safe sift_crt_pg_check_col(p0: Option<&mut SiftCheck>, u0: u64, u1: u64) -> () => sift_pg_col::am::connection_api::sift_col_check(p0, u0 as u32, u1 != 0);
+    pub(crate) safe sift_crt_pg_check_bm25(p0: Option<&SiftCheck>, u0: u64, u1: u64) -> () => sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_check(p0, u0 as u32, u1 != 0);
     pub(crate) sift_crt_pg_publish_dir(p0: *mut HostWriteTarget, p1: *mut SiftDirChange) -> () => sift_pg_f1::store::directory_exports::sift_dir_publish(&*(*p0.cast::<super::pg_syms::CSiftWriteTarget>()).index, &*p1.cast(), p0.as_ref());
-    pub(crate) sift_crt_pg_pace_pay() -> () => crate::maint::pace_crash::sift_f2_pace_pay();
+    pub(crate) safe sift_crt_pg_pace_pay() -> () => crate::maint::pace_crash::sift_f2_pace_pay();
     pub(crate) sift_crt_pg_par_rethrow(p0: *mut HostRel, p1: *mut SiftErr) -> () => sift_pg_core::sys::runtime::arena::sift_err_rethrow(p0, p1.cast());
     pub(crate) sift_crt_pg_wait_workers(p0: *mut ParallelContext) -> () => sift_pg_agg_exec::abi::pg_sys::WaitForParallelWorkersToFinish(p0);
 }
@@ -154,60 +149,60 @@ pub(crate) fn sift_crt_pg_resize(p0: core::ptr::NonNull<HostWriteTarget>, u0: u6
 }
 
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_crt_pg_mvcc(p0: *const HostSnap) -> u64 => u64::from(is_mvcc_snap(sift_pg_base::pg::held(p0)));
-    pub(crate) sift_crt_pg_parallel_worker() -> u64 => u64::from(externs::sift_pg_is_parallel_worker());
-    pub(crate) sift_crt_pg_opno(p0: *const PgNode) -> u64 => u64::from(sys::pg_op_no(p0.cast()));
+    pub(crate) safe sift_crt_pg_mvcc(p0: &HostSnap) -> u64 => u64::from(is_mvcc_snap(p0));
+    pub(crate) safe sift_crt_pg_parallel_worker() -> u64 => u64::from(externs::sift_pg_is_parallel_worker());
+    pub(crate) safe sift_crt_pg_opno(p0: PgRef<'_, PgNode>) -> u64 => u64::from(sys::pg_op_no(p0.as_ptr().cast()));
     pub(crate) sift_crt_pg_collation(p0: *const HostCallInfo) -> u64 => u64::from(sys::pg_fcinfo_collation(p0.cast()));
-    pub(crate) sift_crt_pg_index_ready(p0: *const HostRel) -> u64 => u64::from(sys::pg_pg_index_isready(sys::pg_relation_index(p0.cast())));
-    pub(crate) sift_crt_pg_track_seal(claim: *const SiftMaintClaim) -> bool => (*claim.cast::<sift_pg_f2_storage::host::CMaintClaim>()).kind == 9;
-    pub(crate) sift_crt_pg_check_interrupts() -> Result<(), SiftError> => sift_pg_base::pg::check_interrupts();
-    pub(crate) sift_crt_pg_hold_interrupts() -> u64 => { sift_pg_sys::pg::InterruptHoldoffCount = sift_pg_sys::pg::InterruptHoldoffCount.wrapping_add(1); 0 };
-    pub(crate) sift_crt_pg_resume_interrupts() -> u64 => { sift_pg_sys::pg::InterruptHoldoffCount = sift_pg_sys::pg::InterruptHoldoffCount.wrapping_sub(1); 0 };
-    pub(crate) sift_crt_pg_interrupts() -> u64 => u64::from(sift_pg_sys::pg::InterruptHoldoffCount == 0 && ((sift_pg_sys::pg::QueryCancelPending != 0 && sift_pg_sys::pg::QueryCancelHoldoffCount == 0) || sift_pg_sys::pg::ProcDiePending != 0));
-    pub(crate) sift_crt_pg_clause_kind(p0: *const PgNode) -> u64 => {
-        let (tag, l) = (sys::pg_node_tag(p0.cast()), sys::pg_layout());
+    pub(crate) safe sift_crt_pg_index_ready(p0: &HostRel) -> u64 => u64::from(sys::pg_pg_index_isready(sys::pg_relation_index(p0.as_ptr().cast())));
+    pub(crate) safe sift_crt_pg_track_seal(claim: &SiftMaintClaim) -> bool => (*ptr::from_ref(claim).cast::<sift_pg_f2_storage::host::CMaintClaim>()).kind == 9;
+    pub(crate) safe sift_crt_pg_check_interrupts() -> Result<(), SiftError> => sift_pg_base::pg::check_interrupts();
+    pub(crate) safe sift_crt_pg_hold_interrupts() -> u64 => { sift_pg_sys::pg::InterruptHoldoffCount = sift_pg_sys::pg::InterruptHoldoffCount.wrapping_add(1); 0 };
+    pub(crate) safe sift_crt_pg_resume_interrupts() -> u64 => { sift_pg_sys::pg::InterruptHoldoffCount = sift_pg_sys::pg::InterruptHoldoffCount.wrapping_sub(1); 0 };
+    pub(crate) safe sift_crt_pg_interrupts() -> u64 => u64::from(sift_pg_sys::pg::InterruptHoldoffCount == 0 && ((sift_pg_sys::pg::QueryCancelPending != 0 && sift_pg_sys::pg::QueryCancelHoldoffCount == 0) || sift_pg_sys::pg::ProcDiePending != 0));
+    pub(crate) safe sift_crt_pg_clause_kind(p0: PgRef<'_, PgNode>) -> u64 => {
+        let (tag, l) = (sys::pg_node_tag(p0.as_ptr().cast()), sys::pg_layout());
         if tag == l.t_var || tag == l.t_boolexpr { 1 } else if tag == l.t_opexpr { 2 } else if tag == l.t_scalararrayopexpr { 3 } else if tag == l.t_nulltest { 4 } else { 0 }
     };
-    pub(crate) sift_crt_pg_strip_lhs(p0: *const PgNode, p1: *const PgNode) -> u64 => {
-        if let Some(cell) = sys::pg_list_nth_cell(sys::pg_op_args(p0.cast()), 0) {
-            (*cell.cast::<sys::pg::ListCell>()).ptr_value = strip_relabel(crate::ffi_ptr(p1)).cast();
+    pub(crate) safe sift_crt_pg_strip_lhs(p0: PgRef<'_, PgNode>, p1: PgRef<'_, PgNode>) -> u64 => {
+        if let Some(cell) = sys::pg_list_nth_cell(sys::pg_op_args(p0.as_ptr().cast()), 0) {
+            (*cell.cast::<sys::pg::ListCell>()).ptr_value = strip_relabel(p1.as_ptr().cast()).cast();
         }
         0
     };
-    pub(crate) sift_crt_pg_null_test(p0: *const PgNode, p1: *const Expr) -> u64 => {
-        let nt = p0.cast::<sys::NullTest>();
-        p1.cast::<*mut sys::Expr>().cast_mut().write(sys::pg_null_arg(nt));
-        u64::from(sys::pg_null_row(nt))
+    pub(crate) safe sift_crt_pg_null_test(p0: PgRef<'_, PgNode>) -> (bool, *mut u8) => {
+        let nt = p0.as_ptr().cast::<sys::NullTest>();
+        (sys::pg_null_row(nt), sys::pg_null_arg(nt).cast())
     };
-    pub(crate) sift_crt_pg_relation_info(p0: *const HostRel, p1: *const c_char) -> u64 => {
-        let rel = &*p0.cast::<sys::RelationData>();
+    pub(crate) safe sift_crt_pg_relation_info(p0: Option<&HostRel>, p1: &mut [u32; 20]) -> u64 => {
+        let Some(p0) = p0 else { return 0 };
+        let rel = &*p0.as_ptr().cast::<sys::RelationData>();
         let rd_rel = &*rel.rd_rel;
-        let out = opt_slice_mut(p1.cast_mut().cast::<u8>(), 16 + NAMEDATALEN);
         let heap = if rel.rd_index.is_null() { rel.rd_id } else { (*rel.rd_index).indrelid };
-        put_u32s(&mut out[..16], &[rel.rd_id, heap, rel.rd_locator.relNumber, rd_rel.relam]);
-        out[16..].copy_from_slice(opt_slice(rd_rel.relname.data.as_ptr().cast::<u8>(), NAMEDATALEN));
+        p1[..4].copy_from_slice(&[rel.rd_id, heap, rel.rd_locator.relNumber, rd_rel.relam]);
+        let dst = opt_slice_mut(p1[4..].as_mut_ptr().cast::<u8>(), NAMEDATALEN);
+        dst.copy_from_slice(opt_slice(rd_rel.relname.data.as_ptr().cast::<u8>(), NAMEDATALEN));
         0
     };
-    pub(crate) sift_crt_pg_locator(p0: *const HostRel, p1: *const u8) -> u64 => {
-        let rel = &*p0.cast::<sys::RelationData>();
+    pub(crate) safe sift_crt_pg_locator(p0: &HostRel, p1: &mut [u32; 5]) -> u64 => {
+        let rel = &*p0.as_ptr().cast::<sys::RelationData>();
         let rd_rel = &*rel.rd_rel;
         let (rk, rp) = (rd_rel.relkind as u8, rd_rel.relpersistence as u8);
         let flags = u32::from(rk) | (u32::from(rp) << 8) | (u32::from(matches!(rk, b'r' | b'i' | b'S' | b't' | b'm')) << 16);
         let loc = &rel.rd_locator;
-        put_u32s(opt_slice_mut(p1.cast_mut(), 20), &[rel.rd_id, loc.spcOid, loc.dbOid, loc.relNumber, flags]);
+        *p1 = [rel.rd_id, loc.spcOid, loc.dbOid, loc.relNumber, flags];
         0
     };
-    pub(crate) sift_crt_pg_const_fields(p0: *const PgNode, p1: *const u64) -> u64 => {
-        let (out, ok) = (opt_slice_mut(p1.cast_mut(), 4), !p0.is_null() && sys::pg_node_tag(p0.cast()) == sys::pg_layout().t_const);
+    pub(crate) safe sift_crt_pg_const_fields(p0: PgRef<'_, PgNode>, out: &mut [u64; 4]) -> u64 => {
+        let ok = sys::pg_node_tag(p0.as_ptr().cast()) == sys::pg_layout().t_const;
         out[0] = u64::from(ok);
         if ok {
-            let c = &*p0.cast::<sys::pg::Const>();
+            let c = &*p0.as_ptr().cast::<sys::pg::Const>();
             (out[1], out[2], out[3]) = (u64::from(c.constisnull), u64::from(c.consttype), c.constvalue as u64);
         }
         0
     };
-    pub(crate) sift_crt_pg_var_fields(p0: *const PgNode, p1: *const u64) -> u64 => {
-        let (out, e) = (opt_slice_mut(p1.cast_mut(), 3), strip_relabel(crate::ffi_ptr(p0)));
+    pub(crate) safe sift_crt_pg_var_fields(p0: PgRef<'_, PgNode>, out: &mut [u64; 3]) -> u64 => {
+        let e = strip_relabel(p0.as_ptr().cast());
         let ok = !e.is_null() && sys::pg_node_tag(e) == sys::pg_layout().t_var;
         out[0] = u64::from(ok);
         if ok {
@@ -216,8 +211,8 @@ sift_pg_base::pg_plain_fns! {
         }
         0
     };
-    pub(crate) sift_crt_pg_array_fields(p0: *const PgNode, p1: *const u64) -> u64 => {
-        let (sa, out) = (&*p0.cast::<sys::pg::ScalarArrayOpExpr>(), opt_slice_mut(p1.cast_mut(), 3));
+    pub(crate) safe sift_crt_pg_array_fields(p0: PgRef<'_, PgNode>, out: &mut [u64; 3]) -> u64 => {
+        let sa = &*p0.as_ptr().cast::<sys::pg::ScalarArrayOpExpr>();
         out[0] = sys::pg_list_nth_ptr::<sys::Node>(sa.args.cast(), 0).unwrap_or(ptr::null_mut()).addr() as u64;
         out[1] = sys::pg_list_nth_ptr::<sys::Node>(sa.args.cast(), 1).unwrap_or(ptr::null_mut()).addr() as u64;
         out[2] = (u64::from(sa.useOr) << 32) | u64::from(sa.opno);

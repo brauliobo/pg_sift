@@ -142,10 +142,7 @@ super::host_fns! { safe
 }
 fn relation_info(rel: Option<&HostRel>) -> [u32; 20] {
     let mut raw = [0u32; 20];
-    // SAFETY: the relation is null or open, and the record is writable.
-    unsafe {
-        pg::sift_crt_pg_relation_info(rel.map_or(ptr::null_mut(), HostRel::as_ptr).cast(), raw.as_mut_ptr().cast())
-    };
+    pg::sift_crt_pg_relation_info(rel, &mut raw);
     raw
 }
 /// The name that `relation_info` puts after its ids.
@@ -370,18 +367,18 @@ pub unsafe extern "C" fn sift_cache_free(ptr: *mut c_void) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cache_total_bytes() -> usize {
-    unsafe { pg_global::call_out(0usize, |out, eb| sift_rs_r3_cache_total_bytes(out, eb)) }
+    pg_global::call_out(0usize, |out, eb| unsafe { sift_rs_r3_cache_total_bytes(out, eb) })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cache_room(need: usize) -> bool {
-    unsafe { pg_global::call_out(false, |out, eb| sift_rs_r3_cache_room(need, out, eb)) }
+    pg_global::call_out(false, |out, eb| unsafe { sift_rs_r3_cache_room(need, out, eb) })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cache_commit() -> bool {
-    unsafe { pg_global::call_out(false, |out, eb| sift_rs_r3_cache_commit(out, eb)) }
+    pg_global::call_out(false, |out, eb| unsafe { sift_rs_r3_cache_commit(out, eb) })
 }
 pub extern "C" fn sift_cache_discard_all() {
-    unsafe { pg_global::call(|eb| sift_rs_r3_cache_discard_all(eb)) };
+    pg_global::call(|eb| unsafe { sift_rs_r3_cache_discard_all(eb) });
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_cache as sift_cache_budget_define_gucs;
 pub(crate) fn sift_r3_host_cache_create_root() -> Result<*mut HostMemCtx, SiftError> {

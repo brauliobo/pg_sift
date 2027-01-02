@@ -75,12 +75,12 @@ fn rescan_one(relid: u32, is_derived: &mut bool) -> Result<(), SiftError> {
             let mut restart = false;
             pg::sift_crt_pg_derived_wants_restart(index, &mut restart)?;
             if restart {
-                let _ = pg::sift_crt_pg_derived_request(index);
+                let _ = pg::sift_crt_pg_derived_request(&*index);
             }
             return Ok(());
         }
         if io_meta::peek_meta_page(&rel)?.major == SIFT_FORMAT2_MAJOR {
-            pg::sift_crt_pg_rescan(index)?;
+            pg::sift_crt_pg_rescan(&rel)?;
         }
         Ok(())
     }
@@ -243,14 +243,18 @@ pub(crate) unsafe extern "C" fn guard_exec_start(qd: *mut sift_pg_sys::pg::Query
 }
 pub(crate) unsafe extern "C" fn per_plan(es: *mut PgExplainState) {
     unsafe {
-        if pg::sift_crt_pg_explain_state(es) != 0 {
-            pg_global::result(|| misc::sift_crt_explain_print_refusals(&*es));
+        if let Some(es) = es.as_ref()
+            && pg::sift_crt_pg_explain_state(es) != 0
+        {
+            pg_global::result(|| misc::sift_crt_explain_print_refusals(es));
         }
     }
 }
 pub(crate) unsafe extern "C" fn per_node(ps: *mut c_void, es: *mut PgExplainState) {
     unsafe {
-        if pg::sift_crt_pg_explain_state(es) != 0 {
+        if let Some(es_ref) = es.as_ref()
+            && pg::sift_crt_pg_explain_state(es_ref) != 0
+        {
             use sift_pg_sys::pg as sys_pg;
             let plan = (*ps.cast::<sys_pg::PlanState>()).plan;
             let idx = match (*plan).type_ {

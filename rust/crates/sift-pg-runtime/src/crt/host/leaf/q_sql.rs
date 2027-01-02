@@ -85,5 +85,5 @@ pub(crate) fn par_colz_fini() -> u64 {
     0
 }
 pub(crate) fn par_should_cancel() -> u64 {
-    unsafe { pg::sift_crt_pg_interrupts() }
+    pg::sift_crt_pg_interrupts()
 }
