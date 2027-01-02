@@ -198,13 +198,13 @@ pub(crate) fn block_terms_rs(
     unsafe {
         let seg = p.segments.get_mut(rs.s);
         let seg_nf = seg_nfields_rs(seg)?;
-        for (i, ub_i) in ub.iter_mut().enumerate().take(nl) {
+        let leaves = sift_pg_base::guard::opt_slice(p.leaves, nl);
+        for (i, (ub_i, l)) in ub.iter_mut().zip(leaves).enumerate() {
             *ub_i = 0.0;
-            let l = &*p.leaves.add(i);
             if !l.scoring {
                 continue;
             }
-            let nt = *l.nterms.add(rs.s) as usize;
+            let nt = l.nterms_at(rs.s);
             let first = rs.first[i];
             for j in 0..nt {
                 let t = &mut rs.term[first + j];
@@ -362,8 +362,8 @@ pub(super) fn leaf_accum(
     wk: &mut RankWork,
 ) -> Result<(), SiftError> {
     unsafe {
-        let l = &*p.leaves.add(leaf);
-        let nt = *l.nterms.add(rs.s) as usize;
+        let l = &sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize)[leaf];
+        let nt = l.nterms_at(rs.s);
         let first = rs.first[leaf];
         let knorm = if l.field != 0 { wk.lknorm[usize::from(l.field - 1)] } else { wk.knorm.as_ptr() };
         let (cand_in, dst) = match pass {

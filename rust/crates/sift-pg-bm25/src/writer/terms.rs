@@ -224,9 +224,9 @@ pub fn sift_rs_r3_segw_finish(w: &mut CSiftSegmentWriter<'_>, entry: &mut SiftSe
         if w.liverows.is_some() {
             let fields = w.fmt >= SIFT_SEGFMT_FIELDLIVE && w.nf > 0;
             (w.hdr.live_first, w.hdr.live_npages) =
-                seg_live2_write(w.wt, w.seg_gen, nsb, nslots, taken(&mut w.reg)?, taken(&mut w.liverows)?, fields)?;
+                seg_live2_write(&*w.wt, w.seg_gen, nsb, nslots, taken(&mut w.reg)?, taken(&mut w.liverows)?, fields)?;
         } else {
-            (w.hdr.live_first, w.hdr.live_npages) = seg_live_write(w.wt, w.seg_gen, nsb, w.ndocs)?;
+            (w.hdr.live_first, w.hdr.live_npages) = seg_live_write(&*w.wt, w.seg_gen, nsb, w.ndocs)?;
         }
         w.hdr.seg_gen = w.seg_gen;
         w.hdr.ndocs = w.ndocs;

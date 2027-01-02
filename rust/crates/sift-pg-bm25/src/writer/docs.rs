@@ -34,7 +34,7 @@ pub fn sift_rs_r3_segw_begin<'cx>(
         w.rf = *rf;
         w.positions = positions;
         w.pool.budget = crate::runs::entry::merge_writer_bytes(budget);
-        w.sw = unsafe { seg_sw_begin(wt.as_ptr(), seg_gen)? };
+        w.sw = seg_sw_begin(wt, seg_gen)?;
         let offmask = zero_slots(mcxt, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS)?;
         w.slotcap = SIFT_MAX_OFFSET as u32;
         w.slots = Some(DocSlots { offmask, dl: zero_slots(mcxt, w.slotcap as usize)?, fdl: &mut [] });

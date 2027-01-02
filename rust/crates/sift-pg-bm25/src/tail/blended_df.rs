@@ -197,6 +197,8 @@ pub(crate) fn tail_wide_blended_df_rs(
             info: FromZeros::new_zeroed(),
         });
         let mcxt = p.mcxt.as_ref();
+        let all_mb = sift_pg_base::guard::opt_slice_mut(l.all_mb, ns);
+        let tail_mb = sift_pg_base::guard::opt_slice_mut(l.tail_mb, ns);
         let res = (|| -> Result<(), SiftError> {
             for ts in &mut streams {
                 stream_next(ts, l, hi)?;
@@ -247,8 +249,7 @@ pub(crate) fn tail_wide_blended_df_rs(
                         let mut mb = 0u8;
                         for &s in &present {
                             mb = mb.max(cur_info[s].max_bound);
-                            let slot = l.all_mb.add(s);
-                            *slot = (*slot).max(cur_info[s].max_bound);
+                            all_mb[s] = all_mb[s].max(cur_info[s].max_bound);
                         }
                         if heap_top.len() < top_cap {
                             heap_top.push(TopItem { term: cur_term, mb, ldf: df, info: cur_info });
@@ -258,16 +259,14 @@ pub(crate) fn tail_wide_blended_df_rs(
                             if let Some(evicted) = heap_top.pop() {
                                 for (s, inf) in evicted.info.iter().enumerate() {
                                     if inf.ldf > 0 {
-                                        let slot = l.tail_mb.add(s);
-                                        *slot = (*slot).max(inf.max_bound);
+                                        tail_mb[s] = tail_mb[s].max(inf.max_bound);
                                     }
                                 }
                             }
                             heap_top.push(TopItem { term: cur_term, mb, ldf: df, info: cur_info });
                         } else {
                             for &s in &present {
-                                let slot = l.tail_mb.add(s);
-                                *slot = (*slot).max(cur_info[s].max_bound);
+                                tail_mb[s] = tail_mb[s].max(cur_info[s].max_bound);
                             }
                         }
                     }
@@ -283,13 +282,14 @@ pub(crate) fn tail_wide_blended_df_rs(
         if let Some(tt) = tt_opt {
             let items: Vec<TopItem> = heap_top.into_vec();
             tt.n = items.len() as i32;
-            for (idx, item) in items.into_iter().enumerate() {
+            let dst = sift_pg_base::guard::opt_slice_mut(tt.t, items.len());
+            for (slot, item) in dst.iter_mut().zip(items) {
                 let raw_t = pg_alloc_res(mcxt, item.term.len().max(1), false, false)?.as_mut_ptr().cast::<u8>();
                 let raw_i =
                     alloc_typed::<SiftTermInfo>(mcxt, ns.max(1), false, false)?.as_mut_ptr().cast::<SiftTermInfo>();
                 sift_pg_base::guard::copy_opt(item.term.as_ptr(), raw_t, item.term.len());
                 sift_pg_base::guard::copy_opt(item.info.as_ptr(), raw_i, ns);
-                *tt.t.add(idx) = CTopTerm {
+                *slot = CTopTerm {
                     term: raw_t.cast(),
                     len: item.term.len() as i32,
                     mb: item.mb,
@@ -334,25 +334,29 @@ pub(crate) fn tail_top_install_rs(
             let sb = sift_pg_base::guard::opt_slice(b.term.cast::<u8>(), b.len.max(0) as usize);
             sa.cmp(sb)
         });
-        for s in 0..p.segments.len() {
-            let n = items.iter().filter(|it| (*it.info.add(s)).ldf > 0).count();
-            *l.nterms.add(s) = n as i32;
+        let nsegs = p.segments.len();
+        let nterms_sl = sift_pg_base::guard::opt_slice_mut(l.nterms, nsegs);
+        let terms_sl = sift_pg_base::guard::opt_slice_mut(l.terms, nsegs);
+        for s in 0..nsegs {
+            let n = items.iter().filter(|it| sift_pg_base::guard::opt_slice(it.info, nsegs)[s].ldf > 0).count();
+            nterms_sl[s] = n as i32;
             if n == 0 {
-                *l.terms.add(s) = ptr::null_mut();
+                terms_sl[s] = ptr::null_mut();
                 continue;
             }
             let dst = alloc_typed::<CLeafTerm>(p.mcxt.as_ref(), n, true, false)?.as_mut_ptr().cast::<CLeafTerm>();
-            *l.terms.add(s) = dst;
+            terms_sl[s] = dst;
+            let dst_sl = sift_pg_base::guard::opt_slice_mut(dst, n);
             let mut idx = 0usize;
             for it in items.iter() {
-                let inf = *it.info.add(s);
+                let inf = sift_pg_base::guard::opt_slice(it.info, nsegs)[s];
                 if inf.ldf == 0 {
                     continue;
                 }
                 let tbuf =
                     pg_alloc_res(p.mcxt.as_ref(), (it.len as usize).max(1), false, false)?.as_mut_ptr().cast::<u8>();
                 sift_pg_base::guard::copy_opt(it.term.cast::<u8>(), tbuf, it.len.max(0) as usize);
-                let slot = &mut *dst.add(idx);
+                let slot = &mut dst_sl[idx];
                 slot.term = tbuf.cast();
                 slot.len = it.len;
                 slot.info = inf;

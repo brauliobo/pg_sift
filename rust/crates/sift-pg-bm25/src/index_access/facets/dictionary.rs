@@ -234,9 +234,9 @@ impl<'a> PostingCounter<'a> {
         let most = forward_dict_threshold(rows.chunk_cut, superblocks, start, end, first, blocks.into(), matches);
         let mut terms = 0;
         for entry in values.segments().iter().filter(|entry| entry.kind == SIFT_SEG_IMMUTABLE) {
-            // SAFETY: the index is open, and the header is a copy that is freed here.
+            let header = seg_read_header(relations.values(), entry)?;
+            // SAFETY: the header is a fresh copy from `seg_read_header` that is freed here.
             unsafe {
-                let header = seg_read_header(relations.values().as_ptr(), entry)?;
                 terms += (*header).nterms;
                 pg_pfree(header);
             }

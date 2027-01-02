@@ -181,11 +181,12 @@ pub(crate) fn scan_dead_rs(
                 let rows = live_rows_for(seg, sb, &(*dm).pagemask)?;
                 let nw = (rows.w / 8) as usize;
                 let np = (*dm).np as usize;
+                let om_all = sift_pg_base::guard::opt_slice((*dm).om, np * SIFT_OFFMASK_WORDS);
                 let mut buf = vec![0u64; np * nw];
                 let r_u64 = rows.off.cast::<u64>();
                 for k in 0..np {
                     for wd in 0..SIFT_OFFMASK_WORDS {
-                        let om = *(*dm).om.add(k * SIFT_OFFMASK_WORDS + wd);
+                        let om = om_all[k * SIFT_OFFMASK_WORDS + wd];
                         if wd >= nw {
                             if om != 0 {
                                 return Err(seg_corrupt_err(seg, c"The live rows of SB are narrower than its docs."));

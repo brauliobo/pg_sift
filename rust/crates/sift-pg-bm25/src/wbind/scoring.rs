@@ -50,18 +50,19 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
             all_ptr = alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), total, false, true)?
                 .as_mut_ptr()
                 .cast::<*mut CLeafTerm>();
+            let all_slice = opt_slice_mut(all_ptr, total);
             let mut idx = 0usize;
             for (&nt_raw, &ts) in lv.nterms.iter().zip(lv.terms.iter()) {
                 let nt = nt_raw.max(0) as usize;
-                for j in 0..nt {
-                    *all_ptr.add(idx) = ts.add(j);
+                for t in opt_slice_mut(ts, nt) {
+                    all_slice[idx] = ptr::from_mut(t);
                     idx += 1;
                 }
             }
-            idx += tail_wbuf_terms_rs(l, crate::guard::opt_slice_mut(all_ptr.add(idx).cast(), total - idx))?;
+            idx += tail_wbuf_terms_rs(l, opt_slice_mut(all_slice[idx..].as_mut_ptr().cast(), total - idx))?;
             n_all = idx;
-            let all_slice = opt_slice_mut(all_ptr, n_all);
-            sift_host::sort::sort_by(&mut all_slice[..], &mut |&a, &b| leaf_term_bytes(&*a).cmp(leaf_term_bytes(&*b)));
+            let all_slice = &mut all_slice[..n_all];
+            sift_host::sort::sort_by(all_slice, &mut |&a, &b| leaf_term_bytes(&*a).cmp(leaf_term_bytes(&*b)));
             let ldf: Vec<f64> = all_slice
                 .chunk_by(|&a, &b| leaf_term_bytes(&*a) == leaf_term_bytes(&*b))
                 .filter_map(|grp| {
@@ -83,9 +84,10 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
                     tail_top_install_rs(p, l, &mut tt, w)?;
                 }
             } else {
-                for s in 0..p.segments.len() {
-                    if *l.nterms.add(s) > 0 {
-                        (*(*l.terms.add(s))).w = w;
+                let nsegs = p.segments.len();
+                for (&nt, &ts) in opt_slice(l.nterms, nsegs).iter().zip(opt_slice(l.terms, nsegs)) {
+                    if nt > 0 {
+                        (*ts).w = w;
                     }
                 }
             }
@@ -98,14 +100,15 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
         l.uniq = all_ptr;
         let term_bytes = |t: *mut CLeafTerm| sift_pg_base::guard::opt_slice((*t).term.cast::<u8>(), (*t).len as usize);
         let mut nuniq = 0usize;
-        let slice = sift_pg_base::guard::opt_slice(all_ptr, n_all);
-        for group in slice.chunk_by(|&a, &b| term_bytes(a) == term_bytes(b)) {
+        let mut uniq_heads = Vec::new();
+        for group in opt_slice(all_ptr, n_all).chunk_by(|&a, &b| term_bytes(a) == term_bytes(b)) {
             for &tj in group {
                 (*tj).w = w;
             }
-            *all_ptr.add(nuniq) = group[0];
+            uniq_heads.push(group[0]);
             nuniq += 1;
         }
+        opt_slice_mut(all_ptr, nuniq).copy_from_slice(&uniq_heads);
         l.nuniq = nuniq as i32;
     }
     Ok(())
@@ -116,8 +119,8 @@ pub(crate) fn bind_scoring_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
         let avgdl = if p.stats.avgdl > 0.0 { p.stats.avgdl as f32 } else { 1.0f32 };
         sift_kern_bm25_init(&raw mut p.bm, k1, b, avgdl);
         crate::eval_api::bind_field_params(p, k1, b);
-        for i in 0..(p.nleaves as usize) {
-            if (*p.leaves.add(i)).scoring {
+        for i in 0..(p.nleaves.max(0) as usize) {
+            if opt_slice(p.leaves, p.nleaves.max(0) as usize)[i].scoring {
                 weigh_leaf(p, i)?;
             }
         }

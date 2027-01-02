@@ -4,12 +4,14 @@ use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, pg_mcxt_delet
 use crate::iter::{filter_page_mask, iter_begin_rs, iter_filter_sb, iter_find_sb_rs, iter_next_rs, sift_iter_end};
 use crate::liveness::{seg_live_mask_rs, seg_page_live_rs};
 use crate::seg_abi::{
-    CItemPointerData, CSiftAttrBlock, CSiftDocChunk, CSiftSegment, SIFT_ATTR_MAXCOLS, SIFT_ATTR_RAW, SIFT_AV_NULL,
-    SIFT_AV_UNKNOWN, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, seg_sr_release,
-    sift_block_sb, sift_key_block,
+    CItemPointerData, CSiftAttrBlock, CSiftDocChunk, CSiftSegment, SIFT_ATTR_MAXCOLS, SIFT_AV_NULL, SIFT_AV_UNKNOWN,
+    SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, seg_sr_release, sift_block_sb,
+    sift_key_block,
 };
 use crate::seg_abi::{OffsetMask, PageMask};
-use crate::segment::{attr_excludes, attr_ncols, block_attr, seg_docs_rs, seg_sb_dirty_rs, sift_seg_attr_page_mask};
+use crate::segment::{
+    attr_block_get, attr_excludes, attr_ncols, block_attr, seg_docs_rs, seg_sb_dirty_rs, sift_seg_attr_page_mask,
+};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -96,29 +98,6 @@ fn group_counts_add(gc: &mut CSiftGroupCounts, keys: &[i64], nullmask: u8) -> Re
     }
     Ok(())
 }
-fn attr_get_val(ab: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
-    if ab.norows || ab.row[pg].is_null() || slot >= ab.nslots[pg] {
-        return (SIFT_AV_UNKNOWN, 0);
-    }
-    unsafe {
-        let row = ab.row[pg];
-        if ab.width == c_int::from(SIFT_ATTR_RAW) {
-            let s = slot as usize;
-            let v = ptr::read_unaligned(row.add(s * 8).cast::<i64>());
-            return (*row.add((ab.nslots[pg] as usize) * 8 + s), v);
-        }
-        let bit = (slot as u64) * (ab.width as u64);
-        let raw = ptr::read_unaligned(row.add((bit >> 3) as usize).cast::<u64>());
-        let code = (raw >> (bit & 7)) & ((1u64 << (ab.width as u32)) - 1);
-        if code == 0 {
-            (SIFT_AV_NULL, 0)
-        } else if code == ab.unk {
-            (SIFT_AV_UNKNOWN, 0)
-        } else {
-            (0, (ab.base as u64).wrapping_add(code).wrapping_sub(1) as i64)
-        }
-    }
-}
 #[allow(clippy::too_many_arguments)]
 fn attr_group_count_bits(
     attr_blk: &[CSiftAttrBlock; SIFT_ATTR_MAXCOLS],
@@ -143,7 +122,7 @@ fn attr_group_count_bits(
             let slot = (k * 64 + bit) as i32;
             let (mut nm, mut known) = (0u8, true);
             for (i, &col) in gcols.iter().enumerate() {
-                let (st, v) = attr_get_val(&attr_blk[col as usize], pg, slot);
+                let (st, v) = attr_block_get(&attr_blk[col as usize], pg, slot);
                 if st == SIFT_AV_UNKNOWN {
                     known = false;
                     break;

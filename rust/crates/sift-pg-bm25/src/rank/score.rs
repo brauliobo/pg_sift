@@ -127,7 +127,7 @@ fn tighten_dirty_block(
             if !l.scoring {
                 continue;
             }
-            let nt = *l.nterms.add(rs.s) as usize;
+            let nt = l.nterms_at(rs.s);
             for t in &mut rs.term[first..first + nt] {
                 if !t.act || t.post_off == u64::MAX || !t.present || t.eff_bb[b] == 0 {
                     continue;
@@ -186,8 +186,9 @@ fn score_mask_and_select(
 ) -> Result<c_int, SiftError> {
         let kern = &*sift_kern.load(AtomOrd::Acquire);
         zero_rows(&mut wk.scores, if use_cand { &wk.cand } else { &wk.res });
-        for i in 0..nl {
-            if (*p.leaves.add(i)).scoring {
+        let leaves = opt_slice(p.leaves, nl);
+        for (i, l) in leaves.iter().enumerate() {
+            if l.scoring {
                 if (i & 63) == 0 {
                     check_interrupts_err()?;
                 }

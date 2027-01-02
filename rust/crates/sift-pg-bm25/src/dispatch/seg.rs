@@ -82,19 +82,15 @@ pub(crate) fn seg_wt_bm25_f21(wt: Option<&sift_abi::HostWriteTarget>) -> bool {
     }
 }
 crate::dispatch::bm25_dual_try! {
-    out seg_sw_begin(wt: *mut sift_abi::HostWriteTarget, seg_gen: u64) -> *mut sift_pg_base::abi::engine::CStreamWriter
-        => pg: crate::bm25::sift_sw_begin(wt, seg_gen);
-           embed: embed_sw_begin(wt, seg_gen);
-    out seg_read_header(index: *mut HostRel, entry: *const SiftSegEntry) -> *mut CSiftSegHeaderData
-        => pg: crate::bm25::sift_seg_read_header(&*index, &*entry.cast(), context(mcxt_current())).as_mut_ptr().cast();
-           embed: embed_seg_read_header(index, entry);
-}
-crate::dispatch::bm25_dual_try! {
-    void seg_sr_init(sr: *mut CSiftStreamReader, index: *mut HostRel, extents: *const CSiftExtent, nextents: c_int, seg_gen: u64)
-        => pg: crate::bm25::sift_sr_init(sr.cast(), index, extents, nextents, seg_gen);
-           embed: embed_sr_init(sr, index, extents, nextents, seg_gen);
-}
-crate::dispatch::bm25_dual_try! {
+    safe seg_sw_begin(wt: &sift_abi::HostWriteTarget, seg_gen: u64) -> *mut sift_pg_base::abi::engine::CStreamWriter
+        => pg: crate::bm25::sift_sw_begin(wt.as_ptr(), seg_gen);
+           embed: embed_sw_begin(wt.as_ptr(), seg_gen);
+    safe seg_read_header(index: &HostRel, entry: &SiftSegEntry) -> *mut CSiftSegHeaderData
+        => pg: crate::bm25::sift_seg_read_header(index, &*ptr::from_ref(entry).cast(), context(mcxt_current())).as_mut_ptr().cast();
+           embed: embed_seg_read_header(index.as_ptr(), entry);
+    safe seg_sr_init(sr: &mut CSiftStreamReader, index: &HostRel, extents: &[CSiftExtent], seg_gen: u64) -> ()
+        => pg: crate::bm25::sift_sr_init(ptr::from_mut(sr).cast(), index.as_ptr(), extents.as_ptr(), extents.len() as c_int, seg_gen);
+           embed: embed_sr_init(sr, index.as_ptr(), extents.as_ptr(), extents.len() as c_int, seg_gen);
     safe seg_sw_write(sw: &mut CStreamWriter, src: &[u8]) -> ()
         => pg: crate::bm25::sift_sw_write(sw, src.as_ptr().cast(), src.len());
            embed: embed_sw_write(sw, src.as_ptr(), src.len());

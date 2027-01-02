@@ -44,7 +44,7 @@ pub fn sift_seg_read_plan_fits(plan: &CSegReadPlan, budget: usize) -> bool {
 pub fn sift_seg_read_plan_admit(
     segs: &[SiftSegEntry],
     max_workers: c_int,
-    budget_for: unsafe fn(c_int) -> usize,
+    budget_for: fn(c_int) -> usize,
     out_workers: &mut c_int,
     out_stream: &mut bool,
 ) -> c_int {
@@ -55,22 +55,20 @@ pub fn sift_seg_read_plan_admit(
     }
     let mut ranges = [(0, 0); MAX_MERGE_FANIN];
     let cnt = segs.len().min(MAX_MERGE_FANIN);
-    unsafe {
-        for (range, seg) in ranges.iter_mut().zip(segs) {
-            *range = (seg.sb_lo, seg.sb_hi);
-        }
-        let (count, workers, stream) = sift_rs_seg_read_plan_admit(
-            &ranges[..cnt],
-            max_workers,
-            sift_seg_input_bytes(),
-            sift_seg_term_bytes(),
-            sift_seg_sb_bytes(),
-            |n| budget_for(n),
-        );
-        *out_workers = workers;
-        *out_stream = stream;
-        count
+    for (range, seg) in ranges.iter_mut().zip(segs) {
+        *range = (seg.sb_lo, seg.sb_hi);
     }
+    let (count, workers, stream) = sift_rs_seg_read_plan_admit(
+        &ranges[..cnt],
+        max_workers,
+        sift_seg_input_bytes(),
+        sift_seg_term_bytes(),
+        sift_seg_sb_bytes(),
+        budget_for,
+    );
+    *out_workers = workers;
+    *out_stream = stream;
+    count
 }
 crate::pg_safe_fns! {
 fn with_readers<T>(

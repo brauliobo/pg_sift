@@ -106,8 +106,8 @@ impl<'cx> TextSegment<'cx> {
 
     /// How many documents of a segment are dead. Reads its header and the count, but does not open it.
     pub(crate) fn dead_docs(index: &TextIndex, entry: &SiftSegEntry) -> Result<u64, SiftError> {
+        let header = seg_read_header(index, entry)?;
         let live = unsafe {
-            let header = seg_read_header(index.as_ptr(), entry)?;
             let h = &*header;
             let live = CSiftLive {
                 index: index.as_ptr(),

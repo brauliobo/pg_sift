@@ -189,8 +189,11 @@ fn rank_candidate(
 ) -> Result<(), SiftError> {
     unsafe {
         let p = &mut *r.plan;
-        let heap =
-            if seg == -1 { p.recheck || p.wbuf_heap } else { seg >= 0 && p.nphr > 0 && *p.segheap.add(seg as usize) };
+        let heap = if seg == -1 {
+            p.recheck || p.wbuf_heap
+        } else {
+            seg >= 0 && p.nphr > 0 && sift_pg_base::guard::opt_slice(p.segheap, p.segments.len())[seg as usize]
+        };
         let min_key = (key & !0xFFFFu64) | 1;
         if !topk_admits(&stg.tk, score, min_key) && !tie_hit(r, &stg.tk, score) {
             return Ok(());

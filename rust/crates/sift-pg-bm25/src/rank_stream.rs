@@ -131,76 +131,67 @@ fn max_blk_bound(blk: &[u8; SIFT_BLKS_PER_SB]) -> u8 {
 fn ub_max(ub: &[f32; SIFT_BLKS_PER_SB]) -> f32 {
     ub.iter().copied().fold(0.0f32, f32::max)
 }
-crate::pg_safe_fns! {
 fn leaf_required(p: &CSiftPlan, leaf: usize) -> bool {
-        if (*p.root).kind != EN_AND {
-            return false;
-        }
-        let root = &*p.root;
-        for i in 0..(root.nchild as usize) {
-            let ch = &*(*root.child.add(i));
-            if ch.kind == EN_LEAF && ch.leaf == leaf as i32 {
-                return true;
-            }
-        }
-        false
-    }
+    let root = unsafe { crate::views::EvalNodeView::from_ref(&*p.root) };
+    root.kind() == EN_AND
+        && root.children.iter().any(|&ch| {
+            let ch = unsafe { &*ch };
+            ch.kind == EN_LEAF && ch.leaf == leaf as i32
+        })
 }
 fn make_stream(p: &CSiftPlan, rs: &RankSeg<'_>, mode: c_int) -> UnitStream {
     let mut cur = Vec::new();
     let (mut seg_ub, mut seg_ub_d, mut dead) = (0.0f32, 0.0f64, false);
-    unsafe {
-        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize).iter().enumerate() {
-            if !l.scoring {
-                continue;
-            }
-            seg_ub += rs.lmax[i];
-            seg_ub_d += f64::from(rs.lmax[i]);
-            let nt = *l.nterms.add(rs.s) as usize;
-            if nt == 0 {
-                dead |= mode == SIFT_RM_CONJUNCTIVE && leaf_required(p, i);
-                continue;
-            }
-            cur.push(LeafBoundCur {
-                leaf: i,
-                lmax: rs.lmax[i],
-                first_term: rs.first[i],
-                nterms: nt,
-                tpos: vec![0; nt],
-                cur_gid: u32::MAX,
-            });
+    for (i, l) in crate::views::Bm25PlanView::from_ref(p).leaves.iter().enumerate() {
+        if !l.scoring {
+            continue;
         }
-        sift_host::sort::sort_by(&mut cur[..], &mut |a, b| {
-            if a.lmax != b.lmax {
-                if a.lmax < b.lmax { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater }
-            } else {
-                a.leaf.cmp(&b.leaf)
-            }
+        seg_ub += rs.lmax[i];
+        seg_ub_d += f64::from(rs.lmax[i]);
+        let nt = l.nterms_at(rs.s);
+        if nt == 0 {
+            dead |= mode == SIFT_RM_CONJUNCTIVE && leaf_required(p, i);
+            continue;
+        }
+        cur.push(LeafBoundCur {
+            leaf: i,
+            lmax: rs.lmax[i],
+            first_term: rs.first[i],
+            nterms: nt,
+            tpos: vec![0; nt],
+            cur_gid: u32::MAX,
         });
-        let mut req = Vec::new();
-        if mode == SIFT_RM_CONJUNCTIVE {
-            for (k, c) in cur.iter().enumerate() {
-                if leaf_required(p, c.leaf) {
-                    req.push(k);
-                }
+    }
+    sift_host::sort::sort_by(&mut cur[..], &mut |a, b| {
+        if a.lmax != b.lmax {
+            if a.lmax < b.lmax { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater }
+        } else {
+            a.leaf.cmp(&b.leaf)
+        }
+    });
+    let mut req = Vec::new();
+    if mode == SIFT_RM_CONJUNCTIVE {
+        for (k, c) in cur.iter().enumerate() {
+            if leaf_required(p, c.leaf) {
+                req.push(k);
             }
         }
-        UnitStream {
-            _s: rs.s,
-            seed: Vec::new(),
-            seed_i: 0,
-            cur,
-            pivot: 0,
-            below: 0.0,
-            req,
-            exhausted: false,
-            dead,
-            seg_ub,
-            seg_ub_d,
-            sb_lo: 0,
-            sb_hi: u32::MAX,
-            cand: cand_iter_init_rs(None, None, 1, 0),
-        }
+    }
+    UnitStream {
+        _s: rs.s,
+        seed: Vec::new(),
+        seed_i: 0,
+        cur,
+        pivot: 0,
+        below: 0.0,
+        req,
+        exhausted: false,
+        dead,
+        seg_ub,
+        seg_ub_d,
+        sb_lo: 0,
+        sb_hi: u32::MAX,
+        cand: cand_iter_init_rs(None, None, 1, 0),
     }
 }
 fn unit_at(
@@ -212,17 +203,15 @@ fn unit_at(
     let nl = p.nleaves as usize;
     ubp.resize(nl, None);
     ubp.fill(None);
-    unsafe {
-        for (i, slot) in ubp.iter_mut().enumerate() {
-            if (*p.leaves.add(i)).scoring {
-                let mut buf = [0.0f32; SIFT_BLKS_PER_SB];
-                if leaf_bound_at_rs(p, rs, i, gid, &mut buf) {
-                    *slot = Some(buf);
-                }
+    for (i, slot) in ubp.iter_mut().enumerate() {
+        if p.leaves_mut()[i].scoring {
+            let mut buf = [0.0f32; SIFT_BLKS_PER_SB];
+            if leaf_bound_at_rs(p, rs, i, gid, &mut buf) {
+                *slot = Some(buf);
             }
         }
-        unit_make_rs(p, rs.s, gid, ubp)
     }
+    unit_make_rs(p, rs.s, gid, ubp)
 }
 fn term_win_max_bound(t: &RkTerm<'_>, wi: u32) -> c_int {
     if t.gb.is_none() {

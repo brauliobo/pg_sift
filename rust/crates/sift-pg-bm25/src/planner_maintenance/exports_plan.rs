@@ -9,11 +9,9 @@ use super::sql_open::maintenance_busy;
 use super::{plan, plan_match};
 use crate::SiftSegEntry;
 use crate::bm25::{sift_dir_read, sift_store_verify};
-use crate::guard::opt_slice;
 use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, plan_live};
 use crate::planner_maintenance::plan::{build, path};
 use crate::text_index::TextIndex;
-use core::ffi::c_int;
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
 use sift_host::SiftError;
@@ -162,7 +160,6 @@ pub static sift_vtbl_bm25_planner_maintenance_exports_plan: sift_pg_base::FnTabl
 ]);
 use super::exports::bm25_exports;
 bm25_exports! {
-    pub unsafe fn sift_key_is_whole(nkey: c_int, keys: *const c_int, exprs: *const sift_abi::PgList, relid: u32, expr: *mut sift_abi::PgNode) -> bool => val(ptr::null_mut(), false, { let ks = opt_slice(keys, nkey.max(0) as usize); plan_match::key_is_whole(ks.len(), ks, PlanList::from_raw(exprs.cast()), relid, PlanNode::from_raw(expr.cast())) });
     pub unsafe fn is_partition(rel: *mut sift_abi::HostRelOptInfo) -> bool => val(ptr::null_mut(), false, plan_match::is_partition(plan_live(rel)?));
     pub unsafe fn sorted_by_score(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, pk: *mut *mut sift_abi::PgNode) -> bool => val(ptr::null_mut(), false, { if let Some(p) = plan_match::sorted_by_score(plan_live(root)?, plan_live(rel)?)? { *pk = p.as_ptr().cast(); Ok(true) } else { Ok(false) } });
     pub unsafe fn scan_limit(root: *mut sift_abi::HostPlannerInfo, ranked: bool) -> i64 => val(ptr::null_mut(), 0, plan_match::scan_limit(plan_live(root)?, ranked));

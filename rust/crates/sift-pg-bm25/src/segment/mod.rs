@@ -52,7 +52,6 @@ mod attrs;
 mod docmap;
 mod rows;
 #[cfg(feature = "host-pg")]
-#[cfg(feature = "testing")]
 pub(crate) use attrs::attr_block_get;
 pub use attrs::sift_seg_attr_page_mask;
 pub(crate) use attrs::{attr_excludes, attr_ncols, block_attr};
@@ -158,7 +157,7 @@ pub(crate) fn open_segment<'cx>(
         if ent.format > SIFT_BM25_SEGFMT_MAX {
             seg_bad_format_err(index, ent.format, SIFT_BM25_SEGFMT_MAX)?;
         }
-        seg.hdr = seg_read_header(index.as_ptr(), entry)?;
+        seg.hdr = seg_read_header(index, entry)?;
         seg.uncached = once;
         let h = &*seg.hdr;
         let avg_ok = h.avgdl_ref > 0.0 || (h.avgdl_ref == 0.0 && h.sum_dl == 0);
@@ -174,8 +173,8 @@ pub(crate) fn open_segment<'cx>(
         {
             seg_corrupt_hdr(index, seg.entry.seg_gen, h.seg_gen, h.ndocs, h.sb_lo, h.sb_hi, h.avgdl_ref)?;
         }
-        let ext_ptr = (&raw const (*seg.hdr).nextents).add(1).cast();
-        seg_sr_init(&raw mut seg.sr, index.as_ptr(), ext_ptr, h.nextents as i32, ent.seg_gen)?;
+        let extents = crate::guard::opt_slice((&raw const (*seg.hdr).nextents).add(1).cast(), h.nextents as usize);
+        seg_sr_init(&mut seg.sr, index, extents, ent.seg_gen)?;
         let (size, s) = (u64::from(seg.sr.npages) * (SIFT_PAGE_PAYLOAD as u64), &h.sections);
         if s[SIFT_SEC_DOCMAP].off != 0
             || s[SIFT_SEC_DOCMAP].len < size_of::<u32>() as u64

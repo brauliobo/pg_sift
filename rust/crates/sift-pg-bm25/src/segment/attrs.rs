@@ -75,9 +75,10 @@ fn attr_load(seg: &mut CSiftSegment, dm: &mut CDocMap, col: usize) -> Result<CSi
             dm.arec[col] = window_grow::<u8>(seg.context(), old, cap, SIFT_KERN_PAD)?.as_mut_ptr().cast();
             dm.arecap[col] = cap;
         }
-        seg_read_rs(seg, a.off, a.len as usize, crate::guard::opt_slice_mut(dm.arec[col], a.len as usize))?;
-        sift_pg_base::guard::opt_slice_mut(dm.arec[col].add(a.len as usize), SIFT_KERN_PAD).fill(0);
-        let h = ptr::read_unaligned(dm.arec[col].cast::<CSiftAttrColHdr>());
+        let rec = crate::guard::opt_slice_mut(dm.arec[col], a.len as usize + SIFT_KERN_PAD);
+        seg_read_rs(seg, a.off, a.len as usize, &mut rec[..a.len as usize])?;
+        rec[a.len as usize..].fill(0);
+        let h = ptr::read_unaligned(rec.as_ptr().cast::<CSiftAttrColHdr>());
         dm.ahdr[col] = h;
         if (h.flags & SIFT_ATTR_NOROWS) == 0 {
             if h.width == 0 || (h.width > SIFT_ATTR_MAXWIDTH && h.width != SIFT_ATTR_RAW) {
@@ -87,14 +88,15 @@ fn attr_load(seg: &mut CSiftSegment, dm: &mut CDocMap, col: usize) -> Result<CSi
                 dm.arow[col] =
                     alloc_typed::<u32>(seg.context(), SIFT_SB_PAGES, false, false)?.as_mut_ptr().cast::<u32>();
             }
+            let arow = crate::guard::opt_slice_mut(dm.arow[col], SIFT_SB_PAGES);
             let ix = &*dm.ix;
             let mut off = size_of::<CSiftAttrColHdr>() as u64;
-            for p in 0..SIFT_SB_PAGES {
-                *dm.arow[col].add(p) = 0;
+            for (p, slot) in arow.iter_mut().enumerate() {
+                *slot = 0;
                 if ix.rows[p].is_null() {
                     continue;
                 }
-                *dm.arow[col].add(p) = off as u32;
+                *slot = off as u32;
                 off += attr_row_bytes(ix.rowlen[p] as usize, h.width);
             }
             if off > u64::from(a.len) {

@@ -53,7 +53,7 @@ pub(crate) fn sift_seg_has_live_bounds(seg: &mut CSiftSegment) -> bool {
     let l = seg_live_of(seg);
     let l2 = unwrap_or_raise(live2_rs(seg));
     if !l2.bounds_loaded {
-        let (bounds, n) = unwrap_or_raise(unsafe { pg_live2_bounds_read(&l, &l2.h, mcxt) });
+        let (bounds, n) = unwrap_or_raise(pg_live2_bounds_read(&l, &l2.h, unsafe { mcxt.as_ref() }));
         (l2.bounds, l2.nbounds) = (bounds.cast(), n);
         l2.bounds_loaded = true;
     }

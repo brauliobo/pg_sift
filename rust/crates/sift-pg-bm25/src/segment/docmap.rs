@@ -24,69 +24,66 @@ const SIFT_SEGCACHE_DOCDIR: c_int = 0;
 unsafe extern "C" {
     static sift_docdir_min_sb: c_int;
 }
+crate::pg_safe_fns! {
 fn read_docrefs(seg: &mut CSiftSegment, dm: &mut CDocMap, start: u32, n: u32) -> Result<(), SiftError> {
     let bytes = (n as usize) * size_of::<CSiftDocSBRef>();
-    unsafe {
-        seg_read_rs(
-            seg,
-            dm.dir_off + u64::from(start) * (size_of::<CSiftDocSBRef>() as u64),
-            bytes,
-            crate::guard::opt_slice_mut(dm.dir.cast(), bytes),
-        )?;
-        seg_note_docdir_read(bytes);
-    }
+    seg_read_rs(
+        seg,
+        dm.dir_off + u64::from(start) * (size_of::<CSiftDocSBRef>() as u64),
+        bytes,
+        crate::guard::opt_slice_mut(dm.dir.cast(), bytes),
+    )?;
+    seg_note_docdir_read(bytes);
     Ok(())
 }
-crate::pg_safe_fns! {
 pub(crate) fn docref_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32) -> Result<CSiftDocSBRef, SiftError> {
-        if !seg.uncached {
-            return Ok(*dm.dir.add(i as usize));
-        }
-        if i < dm.dir_first || i - dm.dir_first >= SIFT_DOCDIR_WINDOW {
-            dm.dir_first = (i / SIFT_DOCDIR_WINDOW) * SIFT_DOCDIR_WINDOW;
-            let count = SIFT_DOCDIR_WINDOW.min(dm.nsb - dm.dir_first);
-            read_docrefs(seg, dm, dm.dir_first, count)?;
-        }
-        Ok(*dm.dir.add((i - dm.dir_first) as usize))
+    if !seg.uncached {
+        return Ok(crate::guard::opt_slice(dm.dir, dm.nsb as usize)[i as usize]);
     }
+    if i < dm.dir_first || i - dm.dir_first >= SIFT_DOCDIR_WINDOW {
+        dm.dir_first = (i / SIFT_DOCDIR_WINDOW) * SIFT_DOCDIR_WINDOW;
+        let count = SIFT_DOCDIR_WINDOW.min(dm.nsb - dm.dir_first);
+        read_docrefs(seg, dm, dm.dir_first, count)?;
+    }
+    Ok(crate::guard::opt_slice(dm.dir, SIFT_DOCDIR_WINDOW as usize)[(i - dm.dir_first) as usize])
+}
 }
 fn docmap_read(seg: &mut CSiftSegment, dm: &mut CDocMap, handle: Option<CachePin>) -> Result<(), SiftError> {
     let (mut prev, mut rank) = (CSiftDocSBRef::default(), 0u64);
-    unsafe {
-        let h = seg.header();
-        let (lo, hi, ndocs, start) = (h.sb_lo, h.sb_hi, h.ndocs, h.sections[SIFT_SEC_DOCMAP].off);
-        if !seg.uncached {
-            read_docrefs(seg, dm, 0, dm.nsb)?;
+    let h = seg.header();
+    let (lo, hi, ndocs, start) = (h.sb_lo, h.sb_hi, h.ndocs, h.sections[SIFT_SEC_DOCMAP].off);
+    if !seg.uncached {
+        read_docrefs(seg, dm, 0, dm.nsb)?;
+    }
+    let ranks_len = if seg.uncached { SIFT_DOCDIR_RANKS as usize } else { dm.nsb as usize + 1 };
+    for i in 0..dm.nsb {
+        let r = docref_rs(seg, dm, i)?;
+        let min_off = if i > 0 { prev.off + 8 } else { start };
+        if r.sb < lo
+            || r.sb > hi
+            || (i > 0 && r.sb <= prev.sb)
+            || (r.off & 3) != 0
+            || r.off < min_off
+            || dm.recs_end < 8
+            || r.off > dm.recs_end - 8
+            || r.ndocs == 0
+        {
+            return Err(seg_corrupt_err(seg, c"DOCMAP entry is out of order."));
         }
-        for i in 0..dm.nsb {
-            let r = docref_rs(seg, dm, i)?;
-            let min_off = if i > 0 { prev.off + 8 } else { start };
-            if r.sb < lo
-                || r.sb > hi
-                || (i > 0 && r.sb <= prev.sb)
-                || (r.off & 3) != 0
-                || r.off < min_off
-                || dm.recs_end < 8
-                || r.off > dm.recs_end - 8
-                || r.ndocs == 0
-            {
-                return Err(seg_corrupt_err(seg, c"DOCMAP entry is out of order."));
-            }
-            if i % dm.rank_step == 0 {
-                *dm.rank_base.add((i / dm.rank_step) as usize) = rank;
-            }
-            rank += u64::from(r.ndocs);
-            prev = r;
-            if i % SIFT_DOCDIR_WINDOW == 0 {
-                check_interrupts_err()?;
-            }
+        if i % dm.rank_step == 0 {
+            unsafe { opt_slice_mut(dm.rank_base, ranks_len)[(i / dm.rank_step) as usize] = rank };
         }
-        if rank != ndocs {
-            return Err(seg_corrupt_err(seg, c"DOCMAP document count does not match header."));
+        rank += u64::from(r.ndocs);
+        prev = r;
+        if i % SIFT_DOCDIR_WINDOW == 0 {
+            check_interrupts_err()?;
         }
-        if let Some(pin) = handle {
-            pin.ready();
-        }
+    }
+    if rank != ndocs {
+        return Err(seg_corrupt_err(seg, c"DOCMAP document count does not match header."));
+    }
+    if let Some(pin) = handle {
+        pin.ready();
     }
     Ok(())
 }
@@ -248,6 +245,7 @@ pub(crate) fn index_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap) -> Result<()
             dm.ix = alloc_typed::<CDocIndex>(dm.mcxt.as_ref(), 1, true, false)?.as_mut_ptr().cast::<CDocIndex>();
         }
         let ix = &mut *dm.ix;
+        let om_all = crate::guard::opt_slice(dm.om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS);
         let mut row = dm.row0;
         let (mut k, mut ndocs, mut nslots) = (0usize, 0u32, 0u32);
         for p in 0..SIFT_SB_PAGES {
@@ -255,13 +253,9 @@ pub(crate) fn index_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap) -> Result<()
             if ((dm.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
                 continue;
             }
-            let om = dm.om.add(k * SIFT_OFFMASK_WORDS);
-            let mut wd = dm.nwmax - 1;
-            while wd >= 0 && *om.add(wd as usize) == 0 {
-                wd -= 1;
-            }
+            let om = &om_all[k * SIFT_OFFMASK_WORDS..][..dm.nwmax.max(0) as usize];
             let maxoff =
-                if wd >= 0 { (wd as usize) * 64 + 64 - ((*om.add(wd as usize)).leading_zeros() as usize) } else { 0 };
+                om.iter().rposition(|&w| w != 0).map_or(0, |wd| wd * 64 + 64 - (om[wd].leading_zeros() as usize));
             if maxoff == 0 || maxoff > SIFT_MAX_OFFSET {
                 return Err(seg_corrupt_err(seg, c"DOCMAP record has an empty or oversized page."));
             }
@@ -273,9 +267,7 @@ pub(crate) fn index_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap) -> Result<()
             ix.xoff[p] = nslots;
             nslots += ((maxoff + 15) & !15) as u32;
             row = row.add(dl_row_bytes(dm.dlcode, maxoff));
-            for j in 0..=(wd as usize) {
-                ndocs += pc64(*om.add(j));
-            }
+            ndocs += om.iter().map(|&w| pc64(w)).sum::<u32>();
         }
         if ndocs != dm.current.ndocs {
             return Err(seg_corrupt_err(seg, c"DOCMAP record doc count does not match directory entry."));
@@ -313,12 +305,12 @@ pub(crate) fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Re
         }
         seg_read_rs(seg, r.off, len as usize, crate::guard::opt_slice_mut(dm.rec, len as usize))?;
         sift_pg_base::guard::opt_slice_mut(dm.rec.add(len as usize), 16).fill(0);
-        let h = dm.rec.cast::<u32>();
-        let h0_raw = *h;
-        let h1 = *h.add(1);
+        let rec_bytes = crate::guard::opt_slice_mut(dm.rec, len as usize);
+        let h0_raw = u32::from_ne_bytes(rec_bytes[0..4].try_into().unwrap_or([0; 4]));
+        let h1 = u32::from_ne_bytes(rec_bytes[4..8].try_into().unwrap_or([0; 4]));
         dm.dlcode = (h0_raw >> SIFT_DL_CODE_SHIFT) as i32;
         let h0 = h0_raw & ((1u32 << SIFT_DL_CODE_SHIFT) - 1);
-        *h = h0;
+        rec_bytes[0..4].copy_from_slice(&h0.to_ne_bytes());
         if h0 != r.ndocs || 8 + u64::from(h1) > len || h1 < 4 {
             let msg = std::ffi::CString::new(format!(
                 "DOCMAP record of SB {} has {} docs and a chunk of {} bytes.",
@@ -330,7 +322,7 @@ pub(crate) fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Re
         if dm.dlcode > 2 {
             return Err(seg_corrupt_err(seg, c"DOCMAP record has invalid dl width code."));
         }
-        let chunk = crate::guard::opt_slice(dm.rec.add(8), h1 as usize);
+        let chunk = &rec_bytes[8..8 + h1 as usize];
         if chunk_count(chunk) != h0 {
             return Err(seg_corrupt_err(seg, c"DOCMAP chunk count does not match doc count."));
         }
@@ -381,16 +373,18 @@ pub(super) fn sb_bit_dirty(seg: &mut CSiftSegment, sb: u32) -> Result<bool, Sift
             }
             return Ok((((*dm).dirty[(byte - (*dm).dirty_first) as usize] >> (idx % 8)) & 1) != 0);
         }
+        let nbytes = l.nsb.div_ceil(8) as usize;
         if seg.live.is_null() {
-            seg.live = pg_alloc_res(seg.context(), l.nsb.div_ceil(8) as usize, false, false)?.as_mut_ptr().cast();
+            seg.live = pg_alloc_res(seg.context(), nbytes, false, false)?.as_mut_ptr().cast();
+            let dst = opt_slice_mut(seg.live.cast(), nbytes);
             if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
                 let h = (*live2_rs(seg)?).h;
-                seg_live2_dirty(&l, &h, opt_slice_mut(seg.live.cast(), l.nsb.div_ceil(8) as usize))?;
+                seg_live2_dirty(&l, &h, dst)?;
             } else {
-                seg_live_dirty(&l, opt_slice_mut(seg.live.cast(), l.nsb.div_ceil(8) as usize))?;
+                seg_live_dirty(&l, dst)?;
             }
         }
-        let b = *seg.live.cast::<u8>().add(byte as usize);
+        let b = crate::guard::opt_slice(seg.live.cast::<u8>(), nbytes)[byte as usize];
         Ok(((b >> (idx % 8)) & 1) != 0)
     }
 }

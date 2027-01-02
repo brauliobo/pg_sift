@@ -49,38 +49,6 @@ macro_rules! bm25_dual_try {
             }
         }
     )*};
-    ($(
-        void $name:ident($($arg:ident: $ty:ty),* $(,)?) => pg: $pg:expr; embed: $emb:expr;
-    )*) => {$(
-        #[inline]
-        #[allow(clippy::too_many_arguments)]
-        pub(crate) unsafe fn $name($($arg: $ty),*) -> Result<(), sift_host::SiftError> {
-            unsafe {
-                $crate::dispatch::host_try(|| {
-                    #[cfg(feature = "host-pg")]
-                    { $pg; }
-                    #[cfg(not(feature = "host-pg"))]
-                    { $emb; }
-                })
-            }
-        }
-    )*};
-    ($(
-        out $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $out_ty:ty => pg: $pg:expr; embed: $emb:expr;
-    )*) => {$(
-        #[inline]
-        #[allow(clippy::too_many_arguments)]
-        pub(crate) unsafe fn $name($($arg: $ty),*) -> Result<$out_ty, sift_host::SiftError> {
-            unsafe {
-                $crate::dispatch::host_try(|| {
-                    #[cfg(feature = "host-pg")]
-                    { $pg }
-                    #[cfg(not(feature = "host-pg"))]
-                    { $emb }
-                })
-            }
-        }
-    )*};
 }
 pub(crate) use bm25_dual_try;
 macro_rules! bm25_leaf_run {

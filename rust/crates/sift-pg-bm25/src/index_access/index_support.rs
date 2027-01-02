@@ -236,22 +236,22 @@ pub(crate) fn keyed_indexes_rs(
         if !info.is_sift_am || !info.is_valid || info.has_pred {
             continue;
         }
-        // SAFETY: the index is open, and has at most as many keys as there is room for.
-        let is_key = crate::bm25_try! {
+        let (keys, nkeys, exprs) = crate::bm25_try! {
             let mut keys = [0i32; 32];
             let expressions = requests::IndexKeys::run_checked(|r| {
                 r.index = index.as_ptr().cast();
                 r.keys = keys.as_mut_ptr().cast();
             });
             ChangeVarNodes(expressions.descriptor.cast(), 1, relation.relid as c_int, 0);
-            crate::planner_maintenance::exports_plan::sift_key_is_whole(
-                info.nkeyatts,
-                keys.as_ptr(),
-                expressions.descriptor.cast(),
-                relation.relid as u32,
-                expr_p,
-            )
+            (keys, (info.nkeyatts.max(0) as usize).min(keys.len()), PlanList::from_raw(expressions.descriptor.cast()))
         }?;
+        let is_key = crate::planner_maintenance::plan_match::key_is_whole(
+            nkeys,
+            &keys[..nkeys],
+            exprs,
+            relation.relid as u32,
+            expr,
+        )?;
         if is_key && count < oids_out.len() {
             oids_out[count] = oid;
             count += 1;

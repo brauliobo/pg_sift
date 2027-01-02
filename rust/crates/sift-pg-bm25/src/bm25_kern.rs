@@ -295,17 +295,13 @@ crate::bm25_c_api! {
         bm: *const SiftBm25,
     ) {
         let b = &*bm;
-        let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
-        for w in 0..nwords {
-            let mut m = *mask.add(w);
-            while m != 0 {
-                let s = w * 64 + m.trailing_zeros() as usize;
-                let row = *dl.add(s / SIFT_KERN_SLOTS);
-                let d = *row.add(s % SIFT_KERN_SLOTS);
-                *knorm.add(s) = b.c0 + b.c1 * f32::from(d);
-                m &= m - 1;
-            }
-        }
+        let np = npages.max(0) as usize;
+        let knorm_sl = sift_pg_base::guard::opt_slice_mut(knorm, np * SIFT_KERN_SLOTS);
+        let dl_sl = sift_pg_base::guard::opt_slice(dl, np);
+        for_each_mask_bit(sift_pg_base::guard::opt_slice(mask, np * SIFT_OFFMASK_WORDS), |_, _, s| {
+            let row = sift_pg_base::guard::opt_slice(dl_sl[s / SIFT_KERN_SLOTS], SIFT_KERN_SLOTS);
+            knorm_sl[s] = b.c0 + b.c1 * f32::from(row[s % SIFT_KERN_SLOTS]);
+        });
     }
     pub(crate) unsafe extern "C" fn bm25_sel_scalar_rs(
         scores: *mut f32,
@@ -317,11 +313,15 @@ crate::bm25_c_api! {
         w: f32,
     ) -> c_int {
         let mut r = 0usize;
-        let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
+        let np = npages.max(0) as usize;
+        let nwords = np * SIFT_OFFMASK_WORDS;
+        let scores_sl = sift_pg_base::guard::opt_slice_mut(scores, np * SIFT_KERN_SLOTS);
+        let knorm_sl = sift_pg_base::guard::opt_slice(knorm, np * SIFT_KERN_SLOTS);
+        let cand_sl = sift_pg_base::guard::opt_slice(cand, nwords);
         for_each_mask_bit(sift_pg_base::guard::opt_slice(mask, nwords), |word, bit, s| {
-            if ((*cand.add(word) >> bit) & 1) != 0 {
+            if ((cand_sl[word] >> bit) & 1) != 0 {
                 let t = if tf.is_null() { 1 } else { *tf.add(r) };
-                *scores.add(s) += bm25_one(w, t, *knorm.add(s));
+                scores_sl[s] += bm25_one(w, t, knorm_sl[s]);
             }
             r += 1;
         });
@@ -334,20 +334,22 @@ crate::bm25_c_api! {
         thr: f32,
     ) -> c_int {
         let mut n = 0i32;
-        let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
-        for word in 0..nwords {
-            let mut m = *cand.add(word);
+        let np = npages.max(0) as usize;
+        let cand_sl = sift_pg_base::guard::opt_slice_mut(cand, np * SIFT_OFFMASK_WORDS);
+        let scores_sl = sift_pg_base::guard::opt_slice(scores, np * SIFT_KERN_SLOTS);
+        for (word, slot) in cand_sl.iter_mut().enumerate() {
+            let mut m = *slot;
             let mut keep = m;
             while m != 0 {
                 let bit = m.trailing_zeros() as usize;
-                if *scores.add(word * 64 + bit) > thr {
+                if scores_sl[word * 64 + bit] > thr {
                     n += 1;
                 } else {
                     keep &= !(1u64 << bit);
                 }
                 m &= m - 1;
             }
-            *cand.add(word) = keep;
+            *slot = keep;
         }
         n
     }
@@ -357,10 +359,12 @@ crate::bm25_c_api! {
         mask: *const u64,
         npages: c_int,
     ) {
-        let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
-        for_each_mask_bit(sift_pg_base::guard::opt_slice(mask, nwords), |_, _, s| {
-            let (a, b) = (*scores.add(s), *other.add(s));
-            *scores.add(s) = if a > b { a } else { b };
+        let np = npages.max(0) as usize;
+        let scores_sl = sift_pg_base::guard::opt_slice_mut(scores, np * SIFT_KERN_SLOTS);
+        let other_sl = sift_pg_base::guard::opt_slice(other, np * SIFT_KERN_SLOTS);
+        for_each_mask_bit(sift_pg_base::guard::opt_slice(mask, np * SIFT_OFFMASK_WORDS), |_, _, s| {
+            let (a, b) = (scores_sl[s], other_sl[s]);
+            scores_sl[s] = if a > b { a } else { b };
         });
     }
     pub(crate) unsafe extern "C" fn select_gt_scalar_rs(
@@ -372,12 +376,16 @@ crate::bm25_c_api! {
         theta: f32,
     ) -> c_int {
         let mut n = 0usize;
-        let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
-        for_each_mask_bit(sift_pg_base::guard::opt_slice(mask, nwords), |_, _, s| {
-            let v = *scores.add(s);
+        let np = npages.max(0) as usize;
+        let nslots = np * SIFT_KERN_SLOTS;
+        let slot_sl = sift_pg_base::guard::opt_slice_mut(slot, nslots);
+        let vals_sl = sift_pg_base::guard::opt_slice_mut(vals, nslots);
+        let scores_sl = sift_pg_base::guard::opt_slice(scores, nslots);
+        for_each_mask_bit(sift_pg_base::guard::opt_slice(mask, np * SIFT_OFFMASK_WORDS), |_, _, s| {
+            let v = scores_sl[s];
             if v > theta {
-                *slot.add(n) = s as u16;
-                *vals.add(n) = v;
+                slot_sl[n] = s as u16;
+                vals_sl[n] = v;
                 n += 1;
             }
         });
@@ -399,14 +407,17 @@ crate::bm25_c_api! {
         let len1 = codes.hi1.wrapping_sub(codes.lo1);
         let len2 = codes.hi2.wrapping_sub(codes.lo2);
         let nslots_u = nslots.max(0) as usize;
-        for w in 0..nslots_u.div_ceil(64) {
+        let mask_sl = sift_pg_base::guard::opt_slice_mut(mask, nslots_u.div_ceil(64));
+        let table_sl =
+            (!codes.table.is_null()).then(|| sift_pg_base::guard::opt_slice(codes.table, codes.unk as usize + 1));
+        for (w, mslot) in mask_sl.iter_mut().enumerate() {
             let mut pass = !0u64;
             for i in 0..64.min(nslots_u - w * 64) {
                 let bit = ((w * 64 + i) as u64) * u64::from(wbits);
                 let raw = ld64(sift_pg_base::guard::opt_slice(row.add((bit >> 3) as usize), 8));
                 let code = (raw >> (bit & 7)) & lim;
-                let ok = if !codes.table.is_null() {
-                    *codes.table.add(code.min(codes.unk) as usize) != 0
+                let ok = if let Some(tab) = table_sl {
+                    tab[code.min(codes.unk) as usize] != 0
                 } else {
                     code.wrapping_sub(codes.lo1) <= len1 || code.wrapping_sub(codes.lo2) <= len2
                 };
@@ -414,7 +425,7 @@ crate::bm25_c_api! {
                     pass &= !(1u64 << i);
                 }
             }
-            *mask.add(w) &= pass;
+            *mslot &= pass;
         }
     }
 }

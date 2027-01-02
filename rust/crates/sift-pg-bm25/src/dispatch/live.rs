@@ -133,24 +133,24 @@ crate::dispatch::bm25_dual_try! {
 }
 // The callers of these keep the host handles that they pass open.
 crate::dispatch::bm25_dual_try! {
-    out seg_live_write(wt: *mut sift_abi::HostWriteTarget, seg_gen: u64, nsb: u32, nbits: u64) -> (u32, u32)
-        => pg: { let mut at = (0, 0); crate::bm25::sift_live_write(wt, seg_gen, nsb, nbits, &raw mut at.0, &raw mut at.1); at };
-           embed: { let mut at = (0, 0); embed_live_write(wt, seg_gen, nsb, nbits, &raw mut at.0, &raw mut at.1); at };
-    out seg_live2_write(wt: *mut sift_abi::HostWriteTarget, seg_gen: u64, nsb: u32, nslots: u32, reg: RunSpool, rows: RunSpool, fields: bool) -> (u32, u32)
-        => pg: { let mut at = (0, 0); sift_live2_write(wt, seg_gen, nsb, nslots, reg.into_spool().as_ptr().cast(), rows.into_spool().as_ptr().cast(), fields, &raw mut at.0, &raw mut at.1); at };
-           embed: { let mut at = (0, 0); embed_live2_write(wt, seg_gen, nsb, nslots, reg.into_spool().as_ptr().cast(), rows.into_spool().as_ptr().cast(), fields, &raw mut at.0, &raw mut at.1); at };
-    out pg_live2_bounds_read(l: &CSiftLive, h: &CSiftLive2HeaderData, mcxt: *mut sift_abi::HostMemCtx) -> (*mut c_void, u32)
+    safe seg_live_write(wt: &sift_abi::HostWriteTarget, seg_gen: u64, nsb: u32, nbits: u64) -> (u32, u32)
+        => pg: { let mut at = (0, 0); crate::bm25::sift_live_write(wt.as_ptr(), seg_gen, nsb, nbits, &raw mut at.0, &raw mut at.1); at };
+           embed: { let mut at = (0, 0); embed_live_write(wt.as_ptr(), seg_gen, nsb, nbits, &raw mut at.0, &raw mut at.1); at };
+    safe seg_live2_write(wt: &sift_abi::HostWriteTarget, seg_gen: u64, nsb: u32, nslots: u32, reg: RunSpool, rows: RunSpool, fields: bool) -> (u32, u32)
+        => pg: { let mut at = (0, 0); sift_live2_write(wt.as_ptr(), seg_gen, nsb, nslots, reg.into_spool().as_ptr().cast(), rows.into_spool().as_ptr().cast(), fields, &raw mut at.0, &raw mut at.1); at };
+           embed: { let mut at = (0, 0); embed_live2_write(wt.as_ptr(), seg_gen, nsb, nslots, reg.into_spool().as_ptr().cast(), rows.into_spool().as_ptr().cast(), fields, &raw mut at.0, &raw mut at.1); at };
+    safe pg_live2_bounds_read(l: &CSiftLive, h: &CSiftLive2HeaderData, mcxt: Option<&sift_abi::HostMemCtx>) -> (*mut c_void, u32)
         => pg: {
             let read = sift_live2_bounds_read(&*ptr::from_ref(l).cast(), &*ptr::from_ref(h).cast());
             let mut kept = ptr::null_mut();
             if !read.is_empty() {
                 let bytes = read.as_flattened();
-                kept = unwrap_or_raise(sift_pg_base::pg::mem::palloc_aligned_in_checked(mcxt, bytes.len(), 8, false));
+                kept = unwrap_or_raise(sift_pg_base::pg::mem::palloc_aligned_in_checked(crate::host::context_ptr(mcxt), bytes.len(), 8, false));
                 sift_pg_base::guard::write_slice(kept, bytes);
             }
             (kept.cast(), read.len() as u32)
         };
-           embed: { let mut b = ptr::null_mut::<c_void>(); let n = embed_live2_bounds_read(l, h, &raw mut b, mcxt); (b, n) };
+           embed: { let mut b = ptr::null_mut::<c_void>(); let n = embed_live2_bounds_read(l, h, &raw mut b, crate::host::context_ptr(mcxt)); (b, n) };
 }
 /* ---- Cache, docdir, segcache, dir, misc ---- */
 /// A shared cache entry: whether it was there, the object and the pin to mark it ready.
