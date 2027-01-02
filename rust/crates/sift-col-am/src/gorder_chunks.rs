@@ -12,7 +12,6 @@ pub const SIFT_CGORD_COMPACT_FLAG: u32 = 2;
 pub const SIFT_CGORD_TIES_FLAG: u32 = 4;
 pub const SIFT_CGORD_RUNS_SHIFT_BITS: u32 = 16;
 pub const SIFT_GQ_QUANT_DIV: u32 = 4;
-pub const SIFT_CGORD_POS_MAX_GAP_DEFAULT: i64 = 1024;
 const SIFT_CGORD_TIE_RUN: u32 = 8;
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]

@@ -101,6 +101,15 @@ struct ScopeCteWalk<'a, N> {
     twice: bool,
 }
 
+#[inline]
+fn is_target_cte_ref<N: Copy + PartialEq>(ri: &crate::pg_ast::PgRteInfo<N>, w: &ScopeCteWalk<'_, N>) -> bool {
+    ri.kind == PG_RTE_CTE
+        && (ri.flags & PG_RTE_SELF_REF) == 0
+        && ri.ctename == w.name
+        && (ri.ctelevelsup as usize) < w.stack.len()
+        && w.stack[ri.ctelevelsup as usize] == w.owner
+}
+
 fn scope_cte_refs_sublink<H: CteScopeHost>(
     h: &mut H,
     sl: Node<H>,
@@ -123,13 +132,7 @@ fn scope_cte_refs_sublink<H: CteScopeHost>(
     if sub.is_some() && !own_scan && info.is_any_or_exists {
         w.stack.insert(0, sl);
         for rte in h.list_items(h.query_info(sub).rtable) {
-            let ri = h.rte_info(rte);
-            if ri.kind == PG_RTE_CTE
-                && (ri.flags & PG_RTE_SELF_REF) == 0
-                && ri.ctename == w.name
-                && (ri.ctelevelsup as usize) < w.stack.len()
-                && w.stack[ri.ctelevelsup as usize] == w.owner
-            {
+            if is_target_cte_ref(&h.rte_info(rte), w) {
                 w.cur_refs += 1;
             }
         }
@@ -162,12 +165,7 @@ fn scope_cte_refs_query<H: CteScopeHost>(h: &mut H, q: Node<H>, w: &mut ScopeCte
     w.stack.insert(0, q);
     for rte in h.list_items(qi.rtable) {
         let ri = h.rte_info(rte);
-        if ri.kind == PG_RTE_CTE
-            && (ri.flags & PG_RTE_SELF_REF) == 0
-            && ri.ctename == w.name
-            && (ri.ctelevelsup as usize) < w.stack.len()
-            && w.stack[ri.ctelevelsup as usize] == w.owner
-        {
+        if is_target_cte_ref(&ri, w) {
             w.cur_refs += 1;
         } else if ri.kind == PG_RTE_SUBQUERY && ri.subquery.is_some() {
             scope_cte_refs_query(h, ri.subquery, w)?;

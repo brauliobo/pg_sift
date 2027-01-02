@@ -58,7 +58,6 @@ pub const SAGG_STAGE_UNCAST_WHERE: u8 = 0;
 pub const SAGG_STAGE_WHERE: u8 = 1;
 pub const SIFT_AGG_CARD_PARTS: usize = 16;
 pub const F2_MAX_SCAN_BOUNDS: usize = 8;
-pub const ARRAY_END: i32 = 0;
 pub const CARD_HIST_BUCKETS: usize = 16;
 pub const SIFT_CARD_MAX_PREDS: usize = 32;
 pub const SIFT_CSTAT_HAS_HIST: u16 = 1 << 3;

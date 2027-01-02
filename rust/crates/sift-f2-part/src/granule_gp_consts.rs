@@ -41,7 +41,6 @@ pub const SIFT_KP_ARRAY16: u16 = 1;
 pub const SIFT_KP_NEG_ARRAY16: u16 = 2;
 pub const SIFT_KP_BITMAP: u16 = 3;
 pub const SIFT_ALP_RD_DICT: usize = 8;
-pub const SIFT_ALPRD_HAS_EXC: u8 = 1;
 pub const SIFT_CFT_SET: c_int = 4;
 pub const SIFT_CFT_MEMBER: c_int = 6;
 pub const FILTER_NONE: c_int = 0;

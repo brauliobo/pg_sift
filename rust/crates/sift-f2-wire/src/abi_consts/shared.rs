@@ -112,7 +112,6 @@ pub const SIFT_SEC_FLAG_REQUIRED: u16 = crate::tags::SIFT_SEC_FLAG_REQUIRED;
 pub const SIFT_SEC_TOPK_BLOCKS: u32 = 1 << 1;
 pub const SHRINK_LOCK_BUSY: i32 = 2;
 pub const SHRINK_ON_STANDBY: i32 = 1;
-pub const SIFT_STAGE_CHUNK_ROWS: i32 = 8192;
 pub const SIFT_STAGE_FLUSH: u64 = 1;
 pub const SIFT_TAIL_SHRINK_MIN_BLOCKS: u64 = 4;
 pub const SIFT_TID_HASH_MIN_ROWS: u64 = 4096;

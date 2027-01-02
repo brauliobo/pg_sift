@@ -118,7 +118,6 @@ pub(crate) const NTAG_VAR: u32 = 1;
 pub const NTAG_CONST: u32 = 2;
 pub const NTAG_OPEXPR: u32 = 4;
 pub(crate) const NTAG_FUNCEXPR: u32 = 5;
-pub const NTAG_RELABEL: u32 = 6;
 pub(crate) const NTAG_ALT_SUBPLAN: u32 = 9;
 pub(crate) const NTAG_ROWCOMPARE: u32 = 19;
 pub(crate) const NTAG_AND: u32 = 21;

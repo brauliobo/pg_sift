@@ -69,7 +69,6 @@ pub const REWRITE_TAG_PROJ_PATH: u64 = 52;
 pub const TAG_SUBQ_PATH: u64 = 54;
 pub const REWRITE_TAG_SORT_PATH: u64 = 55;
 pub const REWRITE_TAG_INCSORT_PATH: u64 = 56;
-pub const REWRITE_TAG_GATHER_MERGE_PATH: u64 = 58;
 pub const REWRITE_TAG_AGG_PATH: u64 = 59;
 pub const TAG_GROUP_PATH: u64 = 60;
 pub const TAG_GSETS_PATH: u64 = 61;

@@ -10,7 +10,6 @@ pub const PIPE_JOINED_DIM: usize = PIPE_MAX_DIMS;
 pub const PIPE_SERIES_DIM: usize = PIPE_MAX_DIMS + 1;
 pub(crate) const PIPE_RESID_JOIN: i32 = -1;
 
-pub const JMODE_INNER_EQUI: i32 = 1;
 pub const JMODE_LEFT_EQUI: i32 = 2;
 pub(crate) const JMODE_SEMI_EQUI: i32 = 3;
 pub(crate) const JMODE_ANTI_EQUI: i32 = 4;

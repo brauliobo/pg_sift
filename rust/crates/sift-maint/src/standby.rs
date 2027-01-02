@@ -108,6 +108,3 @@ pub fn evaluate_senders(insert_lsn: u64, senders: &[WalSenderSample], sync_only:
 pub const fn blocks_tail(standby_conflicts: bool, status: StandbyStatus) -> bool {
     standby_conflicts && status.should_defer
 }
-
-/// Hysteresis threshold for resuming after standby lag deferral (32 MiB).
-pub const STANDBY_DRAIN_LAG: u64 = STANDBY_DEFER_LAG / 2;

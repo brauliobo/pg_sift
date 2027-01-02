@@ -119,6 +119,34 @@ pub struct ScopeDimMeasure {
 
 impl ScopeAggAccState {
     #[inline]
+    fn accumulate_minmax_or_sum(
+        &mut self,
+        agg_kind: u32,
+        nn: u64,
+        is_float: bool,
+        minmax: Option<(i64, i64)>,
+        sum: i128,
+        sum_f: f64,
+    ) -> bool {
+        if agg_kind == SAGG_MIN || agg_kind == SAGG_MAX {
+            if nn > 0
+                && let Some((emin, emax)) = minmax
+            {
+                merge_minmax(&mut self.min_bits, &mut self.max_bits, emin, emax, is_float, self.cnt == 0);
+                self.cnt = self.cnt.wrapping_add(nn);
+            }
+            return true;
+        }
+        self.cnt = self.cnt.wrapping_add(nn);
+        if is_float {
+            sift_f2_cube::shape::f8_add(&mut self.sum_f, sum_f)
+        } else {
+            self.sum = self.sum.wrapping_add(sum);
+            true
+        }
+    }
+
+    #[inline]
     pub fn accumulate_leaf_exact(
         &mut self,
         agg: &ScopeAggregate,
@@ -160,27 +188,14 @@ impl ScopeAggAccState {
             }
             return true;
         }
-        if agg.kind == SAGG_MIN || agg.kind == SAGG_MAX {
-            if nn > 0 {
-                merge_minmax(
-                    &mut self.min_bits,
-                    &mut self.max_bits,
-                    leaf.min,
-                    leaf.max,
-                    (leaf.zflags & SIFT_SLA_FLOAT) != 0,
-                    self.cnt == 0,
-                );
-                self.cnt = self.cnt.wrapping_add(nn);
-            }
-            return true;
-        }
-        self.cnt = self.cnt.wrapping_add(nn);
-        if (leaf.zflags & SIFT_SLA_FLOAT) != 0 {
-            sift_f2_cube::shape::f8_add(&mut self.sum_f, leaf.sum_f)
-        } else {
-            self.sum = self.sum.wrapping_add(leaf.sum);
-            true
-        }
+        self.accumulate_minmax_or_sum(
+            agg.kind,
+            nn,
+            (leaf.zflags & SIFT_SLA_FLOAT) != 0,
+            Some((leaf.min, leaf.max)),
+            leaf.sum,
+            leaf.sum_f,
+        )
     }
 
     #[inline]
@@ -202,22 +217,14 @@ impl ScopeAggAccState {
             self.cnt = self.cnt.wrapping_add(measure.bin_count);
             return true;
         }
-        if agg.kind == SAGG_MIN || agg.kind == SAGG_MAX {
-            if measure.non_null > 0
-                && let Some((emin, emax)) = measure.minmax
-            {
-                merge_minmax(&mut self.min_bits, &mut self.max_bits, emin, emax, measure.is_float, self.cnt == 0);
-                self.cnt = self.cnt.wrapping_add(measure.non_null);
-            }
-            return true;
-        }
-        self.cnt = self.cnt.wrapping_add(measure.non_null);
-        if measure.is_float {
-            sift_f2_cube::shape::f8_add(&mut self.sum_f, measure.sum_f)
-        } else {
-            self.sum = self.sum.wrapping_add(measure.sum);
-            true
-        }
+        self.accumulate_minmax_or_sum(
+            agg.kind,
+            measure.non_null,
+            measure.is_float,
+            measure.minmax,
+            measure.sum,
+            measure.sum_f,
+        )
     }
 }
 

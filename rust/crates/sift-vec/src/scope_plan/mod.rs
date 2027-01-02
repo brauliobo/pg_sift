@@ -87,8 +87,6 @@ pub const ST_SUBLINK: u64 = 8;
 pub const ST_PARAM: u64 = 9;
 pub const ST_AGGREF: u64 = 21;
 pub const ST_LIST: u64 = 28;
-pub const ST_JOINEXPR: u64 = 32;
-pub const ST_FROMEXPR: u64 = 33;
 pub const ST_RTREF: u64 = 34;
 
 /// Subops for `SP_EXPR`.
