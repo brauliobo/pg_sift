@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! Full text search for MariaDB: the functions of `mariadb/sql/functions.sql` over indexes kept in files of their own.
 
 mod build;

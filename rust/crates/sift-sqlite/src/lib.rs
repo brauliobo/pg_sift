@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The SQLite extension.
 
 #[cfg(feature = "extension")]

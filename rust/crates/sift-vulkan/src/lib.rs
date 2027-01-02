@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 //! The jobs of `sift.gpu` on a Vulkan device: opening it, the chunks it keeps, and the kernels that aggregate them.
 //! It needs no PostgreSQL. Only the calls into Vulkan are unsafe.
 pub mod adapter;
