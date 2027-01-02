@@ -224,6 +224,7 @@
 5	fn	cell_kind_of
 8	fn	check_comp_hdr
 2	fn	chunk_cc_open_impl
+3	fn	col_eligible
 5	fn	col_f8_key
 9	fn	col_op_of
 9	fn	cost_clamp
@@ -288,7 +289,6 @@
 3	fn	page_mut
 9	fn	pairs_unchanged
 7	fn	par_est_work
-7	fn	part_buf_append
 8	fn	part_pd_head
 14	fn	part_zones_time_bounds
 2	fn	partentry_disk_tail_blk

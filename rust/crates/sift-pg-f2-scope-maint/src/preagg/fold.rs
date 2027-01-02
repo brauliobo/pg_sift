@@ -129,11 +129,10 @@ impl<'r> ReadRows<'r> {
 
     fn borrow(&self, needs: &Needs) -> FoldRows<'r> {
         // SAFETY: `new` was promised that the arrays have their entries.
-        unsafe {
-            FoldRows {
-                columns: borrow_cols_filtered(self.columns, self.len, &needs.strings),
-                dicts: borrow_dicts_filtered(self.dicts, self.columns.len(), &needs.dict_entries),
-            }
+        let dicts: Vec<Option<&'r SiftDictEnc>> = self.dicts.iter().map(|&d| unsafe { d.as_ref() }).collect();
+        FoldRows {
+            columns: borrow_cols_filtered(self.columns, self.len, &needs.strings),
+            dicts: borrow_dicts_filtered(&dicts, self.columns.len(), &needs.dict_entries),
         }
     }
 }
@@ -185,30 +184,25 @@ fn plan_extrema_counts(plan: &SiftPreaggPlan) -> bool {
 fn plan_keep_rollups(plan: &SiftPreaggPlan) -> u64 {
     plan.keep_rollups
 }
-unsafe fn borrow_dicts_filtered<'a>(
-    dicts: &[*const SiftDictEnc],
+fn borrow_dicts_filtered<'a>(
+    dicts: &[Option<&'a SiftDictEnc>],
     ncols: usize,
     need_entries: &[bool],
 ) -> Vec<Option<BorrowedDict<'a>>> {
-    unsafe {
-        if dicts.is_empty() || ncols == 0 {
-            return (0..ncols).map(|_| None).collect();
-        }
-        dicts
-            .iter()
-            .enumerate()
-            .map(|(col, &dp)| {
-                if dp.is_null() {
-                    return None;
-                }
-                let d = &*dp;
-                if !need_entries.get(col).copied().unwrap_or(false) {
-                    return Some(BorrowedDict::LenOnly(d.n));
-                }
-                Some(BorrowedDict::Entries(dict_enc_strings(d)))
-            })
-            .collect()
+    if dicts.is_empty() || ncols == 0 {
+        return (0..ncols).map(|_| None).collect();
     }
+    dicts
+        .iter()
+        .enumerate()
+        .map(|(col, &dp)| {
+            let d = dp?;
+            if !need_entries.get(col).copied().unwrap_or(false) {
+                return Some(BorrowedDict::LenOnly(d.n));
+            }
+            Some(BorrowedDict::Entries(dict_enc_strings(d)))
+        })
+        .collect()
 }
 fn borrow_cols_filtered<'a>(cslice: &'a [SiftColIn], nrows: usize, need_str_vals: &[bool]) -> Vec<FoldCol<'a>> {
     let ncols = cslice.len();

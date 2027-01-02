@@ -77,12 +77,12 @@ pub(crate) fn part_dictionary(rel: &HostRel, part: &CSiftPart, leaf: c_int) -> R
 /// Merges sorted part dictionaries into one whose `row_codes` map the codes of all sources in order.
 /// Returns `None` if a source is not sorted or the result has more than `max_dict` strings,
 /// and a null dictionary if there are no strings.
-pub(crate) unsafe fn merge_part_dicts(
-    sources: &[*const SiftPartDictC],
+pub(crate) fn merge_part_dicts(
+    sources: &[&SiftPartDictC],
     max_dict: usize,
 ) -> Result<Option<*mut SiftDictEnc>, SiftError> {
     unsafe {
-        let strings: Vec<Vec<&[u8]>> = sources.iter().map(|&d| part_dict_strings(&*d)).collect();
+        let strings: Vec<Vec<&[u8]>> = sources.iter().map(|&d| part_dict_strings(d)).collect();
         let Some((order, row_codes)) = kway_merge_dict_order(&strings, max_dict) else {
             return Ok(None);
         };

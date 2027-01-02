@@ -83,31 +83,28 @@ pub(crate) fn sift_host_derived_tail_coarse(index: &sift_abi::HostRel) -> (CColM
         (meta, nblocks, coarse)
     }
 }
-pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
-    index: *mut sift_abi::HostRel,
+pub(crate) fn sift_host_derived_relocate_batch_exec(
+    index: &sift_abi::HostRel,
     previous: &SiftDerivedLedger,
     next: &mut SiftDerivedLedger,
-    parts: *const *const sift_pg_col::host::types::CSiftPart,
-    nparts: c_int,
+    parts: &[&sift_pg_col::host::types::CSiftPart],
     cut: u32,
-    to: *const CSiftExtent,
-    nto: c_int,
+    to: &[CSiftExtent],
     guard: &mut UncommittedGuard,
 ) {
     unsafe {
-        let np = nparts.max(0) as usize;
+        let np = parts.len();
         let moves = if np > 0 { host_alloc_array::<CPartMove>(np, true) } else { ptr::null_mut() };
-        let mut room = TailRoom::new(opt_slice(to, nto.max(0) as usize));
-        let parts_s = sift_pg_base::guard::opt_slice(parts, np);
+        let mut room = TailRoom::new(to);
         let moves_s = sift_pg_base::guard::opt_slice_mut(moves, np);
-        for i in 0..np {
-            let p = parts_s[i].cast::<CPart>();
+        for (i, &part) in parts.iter().enumerate() {
+            let p = ptr::from_ref(part).cast::<CPart>();
             let pwant =
                 sift_tail_blocks_from(opt_slice((*p).extents_ptr().cast(), (*p).hdr().total_extents as usize), cut);
             let (pto, pnto) = take_tail_room(&mut room, pwant);
             let mv: CPartMove = pod_cast(crate::host::sift_part_move_tail_guarded(
-                &*index,
-                &*p.cast(),
+                index,
+                part,
                 cut,
                 opt_slice(pto.cast(), pnto.max(0) as usize),
                 Some(&mut *(&raw mut *guard).cast()),
@@ -120,7 +117,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
             }
         }
         crate::preagg::derived_ledger_api::dir::sift_derived_ledger_write_below(
-            &*index,
+            index,
             next,
             Some(previous),
             guard,
@@ -129,7 +126,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
         sift_host_derived_crash_tail_move_post_p2();
         let hz = ReadNextFullTransactionId();
         for mv in opt_slice(moves, np) {
-            crate::host::sift_fsm_release(&*index, opt_slice(mv.freed, mv.nfreed.max(0) as usize), hz);
+            crate::host::sift_fsm_release(index, opt_slice(mv.freed, mv.nfreed.max(0) as usize), hz);
         }
     }
 }

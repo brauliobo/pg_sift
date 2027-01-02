@@ -134,9 +134,9 @@ pub(super) unsafe fn read_rows(
     }
 }
 /* ---- 4. Contrib patching replacing col/f2/preagg/contrib_patch.c ---- */
-unsafe fn load_patch_inputs(
+fn load_patch_inputs(
     index: &sift_abi::HostRel,
-    parts: &[*const sift_pg_col::host::types::CSiftPart],
+    parts: &[&sift_pg_col::host::types::CSiftPart],
     ncols: c_int,
 ) -> Option<*mut SiftContribPatchInputC> {
     if parts.is_empty() {
@@ -146,7 +146,7 @@ unsafe fn load_patch_inputs(
         let inputs = host_alloc_array::<SiftContribPatchInputC>(parts.len(), true);
         let slots = sift_pg_base::guard::opt_slice_mut(inputs, parts.len());
         for (slot, &part) in slots.iter_mut().zip(parts) {
-            *slot = load_patch_input(index, &*part, ncols)?;
+            *slot = load_patch_input(index, part, ncols)?;
         }
         Some(inputs)
     }
@@ -200,10 +200,12 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts<'a>(
             let Some(prior_in) = load_patch_input(index, &*prior_part, ncols) else {
                 break 'done;
             };
-            let Some(added_in) = load_patch_inputs(index, added, ncols) else {
+            let added_refs: Vec<&sift_pg_col::host::types::CSiftPart> = added.iter().map(|&p| &*p).collect();
+            let Some(added_in) = load_patch_inputs(index, &added_refs, ncols) else {
                 break 'done;
             };
-            let Some(retired_in) = load_patch_inputs(index, retired, ncols) else {
+            let retired_refs: Vec<&sift_pg_col::host::types::CSiftPart> = retired.iter().map(|&p| &*p).collect();
+            let Some(retired_in) = load_patch_inputs(index, &retired_refs, ncols) else {
                 break 'done;
             };
             _mcxt.take();

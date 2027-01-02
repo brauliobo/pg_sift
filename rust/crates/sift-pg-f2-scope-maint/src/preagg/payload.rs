@@ -121,7 +121,7 @@ impl<'a> Payload<'a> {
     /// # Safety
     /// `part` is an open part of `index`, and the current context outlives the payload.
     pub fn push_copy(&mut self, index: &HostRel, part: &'a CSiftPart, tag: SiftSectionTag) -> Result<(), SiftError> {
-        let bytes = unsafe { part_section(index, part, tag as u16) }?;
+        let bytes = part_section(index, part, tag as u16)?;
         if let Some(bytes) = bytes.filter(|bytes| !bytes.is_empty()) {
             self.push(PayloadSection::new(tag, bytes));
         }

@@ -34,8 +34,9 @@ pub(crate) fn derived_cache_prepare_view_rs(
         return Ok(view);
     }
     if why == PDL_CONN_OK {
+        let snap_ref = unsafe { snap.cast::<sift_abi::HostSnap>().as_ref() };
         let mut entity = ptr::null_mut();
-        if !entity_open_index(r, unsafe { snap.cast::<sift_abi::HostSnap>().as_ref() }, &mut entity)? {
+        if !entity_open_index(r, snap_ref, &mut entity)? {
             view.status = PDL_LOOKUP_BUSY;
             return Ok(view);
         }
@@ -44,13 +45,7 @@ pub(crate) fn derived_cache_prepare_view_rs(
         view.snapshot = rs.cast();
         view.owns_snapshot = true;
         view.header = crate::f2::preagg::common::pod_cast(derived_header(r, &view));
-        view.probe = derived_lookup_plan_rs(
-            r,
-            unsafe { snap.cast::<sift_abi::HostSnap>().as_ref() },
-            cx,
-            &mut view.probe_bytes,
-            &mut view.status,
-        )?;
+        view.probe = derived_lookup_plan_rs(r, snap_ref, cx, &mut view.probe_bytes, &mut view.status)?;
         if !entity.is_null() {
             view.stamps.entity = rel_oid(entity.cast());
             let lk = if !view.probe.is_null() { PDL_NO_LOCK } else { PDL_ACCESS_SHARE_LOCK };
@@ -369,9 +364,9 @@ pub(crate) unsafe fn sift_host_lookup_mvcc_lock(
     snap: &sift_abi::HostSnap,
     dependent: bool,
 ) -> bool {
-    pg_call_val(|| {
+    pg_call_val(|| unsafe {
         f2c_phase_visit(160);
-        let h = unsafe { &*(&raw const (*dlp).hdr).cast::<CPdlDerivedListHdr>() };
+        let h = &*(&raw const (*dlp).hdr).cast::<CPdlDerivedListHdr>();
         let ent_attrs = journal_attr(h.entity_pk_attnum) | journal_attr(h.entity_attr_attnum);
         if !unchanged_rel(
             h.entity_relid,
@@ -393,7 +388,7 @@ pub(crate) unsafe fn sift_host_lookup_mvcc_lock(
             dependent.then_some(&h.lookup_stamp),
             snap,
             0,
-            unsafe { dlp.as_ref() },
+            dlp.as_ref(),
         )? {
             return Ok(true);
         }

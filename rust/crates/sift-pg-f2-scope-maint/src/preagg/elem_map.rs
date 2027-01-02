@@ -6,7 +6,7 @@ use super::elem::{
 };
 use super::plan::{
     SIFT_CELL_INT, SIFT_CHINT_AUTO, SIFT_PAG_DECLARED_GROUPS, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH,
-    SIFT_PDIM_NULLFLAG, SiftPreaggPlan, SiftRows, sift_pag_derived_dist, sift_pag_dict_codes_kept,
+    SIFT_PDIM_NULLFLAG, SiftPreaggPlan, SiftRows, rows_cols, sift_pag_derived_dist, sift_pag_dict_codes_kept,
 };
 use core::ffi::c_int;
 use sift_f2_preagg::wire::{
@@ -199,34 +199,31 @@ fn add_elem_combo(
     groups: u32,
     dist: &[c_int],
 ) {
-    unsafe {
-        let g1 = (*rows.cols.add(elem_leaf as usize)).group1;
-        add_elem_combo_group(rows, plan, flags, g1, nf_leaf, d0, k0, d1, k1, elem_leaf, elem_kind, groups, dist);
-    }
+    let g1 = rows_cols(rows)[elem_leaf as usize].group1;
+    add_elem_combo_group(rows, plan, flags, g1, nf_leaf, d0, k0, d1, k1, elem_leaf, elem_kind, groups, dist);
 }
 fn is_primary_bucket_cube(rows: &SiftRows, plan: &SiftPreaggPlan, k: usize) -> bool {
-    unsafe {
-        let cd = &plan.cube[k];
-        if cd.ndims != 1 || cd.bin_meas == 0 {
-            return false;
-        }
-        if (cd.flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS {
-            return true;
-        }
-        if (cd.flags & SIFT_PCUBE_KIND) != SIFT_PCUBE_KIND {
-            return false;
-        }
-        let g1 = (*rows.cols.add(usize::from(cd.dim_leaf[0]))).group1;
-        for j in 0..k {
-            let cj = &plan.cube[j];
-            if cj.ndims == 1 && (cj.flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_KIND {
-                if (*rows.cols.add(usize::from(cj.dim_leaf[0]))).group1 == g1 {
-                    return false;
-                }
+    let cd = &plan.cube[k];
+    if cd.ndims != 1 || cd.bin_meas == 0 {
+        return false;
+    }
+    if (cd.flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS {
+        return true;
+    }
+    if (cd.flags & SIFT_PCUBE_KIND) != SIFT_PCUBE_KIND {
+        return false;
+    }
+    let cols = rows_cols(rows);
+    let g1 = cols[usize::from(cd.dim_leaf[0])].group1;
+    for j in 0..k {
+        let cj = &plan.cube[j];
+        if cj.ndims == 1 && (cj.flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_KIND {
+            if cols[usize::from(cj.dim_leaf[0])].group1 == g1 {
+                return false;
             }
         }
-        true
     }
+    true
 }
 fn add_map_row_dim_cubes(
     rows: &SiftRows,

@@ -55,8 +55,9 @@ pub unsafe extern "C" fn sift_preagg_merge_dictionary(
             return false;
         }
         let mut ok = false;
+        let source_refs: Vec<&SiftPartDictC> = source_s.iter().map(|&d| &*d).collect();
         pg_global::result(|| {
-            if let Some(merged) = merge_part_dicts(source_s, SIFT_DICT_PART_MAX as usize)? {
+            if let Some(merged) = merge_part_dicts(&source_refs, SIFT_DICT_PART_MAX as usize)? {
                 *out = merged;
                 ok = true;
             }

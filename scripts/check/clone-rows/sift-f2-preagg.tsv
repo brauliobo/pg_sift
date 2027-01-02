@@ -126,7 +126,6 @@
 2	fn	cell_ndist
 5	fn	children_by_group
 3	fn	dict_bsearch_bytes
-4	fn	elem_group_leaf
 4	fn	encode_into
 11	fn	ensure_aos_bins
 16	fn	ensure_bins_flat

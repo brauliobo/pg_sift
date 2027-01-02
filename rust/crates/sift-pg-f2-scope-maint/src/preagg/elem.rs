@@ -4,7 +4,8 @@ use super::plan::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_F4, SIFT_CHINT_LIST,
     SIFT_PAG_DECLARED_GROUPS, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
     SIFT_PDIM_NULLFLAG, SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PREAGG_V2_MAX_DIST, SiftColIn,
-    SiftPreaggPlan, SiftRows, fmix64, sift_pag_dict_codes_kept, sift_pag_plan_key, sift_pag_sample_distinct,
+    SiftPreaggPlan, SiftRows, fmix64, rows_cols, rows_decl, rows_map_keys, sift_pag_dict_codes_kept, sift_pag_plan_key,
+    sift_pag_sample_distinct,
 };
 pub(crate) use crate::f2::consts::SIFT_PAG_DERIVED_CARD;
 use crate::shared::SiftPreaggCubeDesc;
@@ -38,58 +39,52 @@ fn map_measure(c: &SiftColIn) -> Option<u8> {
     }
 }
 fn map_group(rows: &SiftRows, group1: u16) -> bool {
-    let n = rows.ncols.max(0) as usize;
-    let keys = unsafe { crate::guard::opt_slice(rows.map_key, n) };
+    let keys = rows_map_keys(rows);
     if keys.is_empty() {
         return false;
     }
-    let cols = unsafe { sift_pg_base::guard::opt_slice(rows.cols, n) };
-    keys.iter().zip(cols).any(|(&key, col)| key && col.group1 == group1)
+    keys.iter().zip(rows_cols(rows)).any(|(&key, col)| key && col.group1 == group1)
 }
 fn list_group(rows: &SiftRows, group1: u16) -> bool {
     if group1 == 0 {
         return false;
     }
-    let parent_g1 = unsafe { (*rows.cols.add(usize::from(group1 - 1))).group1 };
-    parent_g1 == 0 && !map_group(rows, group1)
+    rows_cols(rows)[usize::from(group1 - 1)].group1 == 0 && !map_group(rows, group1)
 }
 pub(crate) fn elem_cube_flags(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], c: usize) -> u8 {
-    unsafe {
-        let key = &*rows.cols.add(c);
-        let dp = dicts.get(c).copied().flatten();
-        if key.kind != SIFT_CELL_STR || key.group1 == 0 || !sift_pag_dict_codes_kept(key, dp) {
-            return 0;
-        }
-        if !rows.map_key.is_null() && *rows.map_key.add(c) {
-            return SIFT_PCUBE_ELEMENTS;
-        }
-        if list_group(rows, key.group1) { SIFT_PCUBE_KIND } else { 0 }
+    let key = &rows_cols(rows)[c];
+    let dp = dicts.get(c).copied().flatten();
+    if key.kind != SIFT_CELL_STR || key.group1 == 0 || !sift_pag_dict_codes_kept(key, dp) {
+        return 0;
     }
+    if rows_map_keys(rows).get(c).copied().unwrap_or(false) {
+        return SIFT_PCUBE_ELEMENTS;
+    }
+    if list_group(rows, key.group1) { SIFT_PCUBE_KIND } else { 0 }
 }
 fn elem_values(rows: &SiftRows, group1: u16, n: usize) -> c_int {
+    let len = &rows_cols(rows)[usize::from(group1 - 1)];
     unsafe {
-        let len = &*rows.cols.add(usize::from(group1 - 1));
         let (e0, en) = (*len.eoff, *len.eoff.add(n));
         (en - e0) as i32
     }
 }
 fn int_dim(rows: &SiftRows, c: usize) -> bool {
-    unsafe {
-        let col = &*rows.cols.add(c);
-        let is_list = list_group(rows, col.group1);
-        if col.kind != SIFT_CELL_INT || !is_list || map_measure(col).is_none() {
-            return false;
-        }
-        let nvals = elem_values(rows, col.group1, rows.nrows.max(0) as usize);
-        let nd = sift_pag_sample_distinct(col, nvals, PAG_MAP_GROUPS);
-        nd > 0 && nd < PAG_MAP_GROUPS
+    let col = &rows_cols(rows)[c];
+    let is_list = list_group(rows, col.group1);
+    if col.kind != SIFT_CELL_INT || !is_list || map_measure(col).is_none() {
+        return false;
     }
+    let nvals = elem_values(rows, col.group1, rows.nrows.max(0) as usize);
+    let nd = unsafe { sift_pag_sample_distinct(col, nvals, PAG_MAP_GROUPS) };
+    nd > 0 && nd < PAG_MAP_GROUPS
 }
 fn decl_leaves_in_group(rows: &SiftRows, leaves: &[c_int], group1: u16) -> bool {
-    leaves.iter().any(|&l| l >= 0 && l < rows.ncols && unsafe { (*rows.cols.add(l as usize)).group1 == group1 })
+    let cols = rows_cols(rows);
+    leaves.iter().any(|&l| l >= 0 && (l as usize) < cols.len() && cols[l as usize].group1 == group1)
 }
 fn declared_meas(rows: &SiftRows, group1: u16, leaf: c_int) -> bool {
-    let Some(dc) = (unsafe { rows.preagg_decl.as_ref() }) else {
+    let Some(dc) = rows_decl(rows) else {
         return true;
     };
     let rmeas = &dc.rmeas[..dc.nrmeas.max(0) as usize];
@@ -119,49 +114,47 @@ pub(crate) fn add_cube_group(
     groups: u32,
     dist: &[c_int],
 ) {
-    unsafe {
-        debug_assert!((plan.ncubes as usize) < SIFT_PREAGG_MAX_CUBES);
-        let idx = plan.ncubes as usize;
-        plan.ncubes += 1;
-        let cd = &mut plan.cube[idx];
-        *cd = sift_pg_base::zero::FromZeros::new_zeroed();
-        cd.ndims = dims.len() as u8;
-        cd.flags = flags;
-        cd.max_groups_per_gran = groups;
-        for d in 0..dims.len() {
-            cd.dim_leaf[d] = dims[d] as u16;
-            cd.dim_kind[d] = dkind[d];
+    debug_assert!((plan.ncubes as usize) < SIFT_PREAGG_MAX_CUBES);
+    let idx = plan.ncubes as usize;
+    plan.ncubes += 1;
+    let cd = &mut plan.cube[idx];
+    *cd = sift_pg_base::zero::FromZeros::new_zeroed();
+    cd.ndims = dims.len() as u8;
+    cd.flags = flags;
+    cd.max_groups_per_gran = groups;
+    for d in 0..dims.len() {
+        cd.dim_leaf[d] = dims[d] as u16;
+        cd.dim_kind[d] = dkind[d];
+    }
+    for (v, col) in rows_cols(rows).iter().enumerate() {
+        if usize::from(cd.nmeasures) >= SIFT_PREAGG_MAX_MEAS {
+            break;
         }
-        for (v, col) in crate::guard::opt_slice(rows.cols, rows.ncols.max(0) as usize).iter().enumerate() {
-            if usize::from(cd.nmeasures) >= SIFT_PREAGG_MAX_MEAS {
+        if !listed(dims, v as i32)
+            && col.group1 == group1
+            && let Some(kind) = map_measure(col)
+        {
+            if declared_meas(rows, group1, v as i32) {
+                let m = usize::from(cd.nmeasures);
+                cd.meas_leaf[m] = v as u16;
+                cd.meas_kind[m] = kind;
+                cd.nmeasures += 1;
+            }
+        }
+    }
+    add_bins(rows_decl(rows), cd);
+    if cd.bin_meas != 0 {
+        if (flags & SIFT_PCUBE_LIST) != 0 {
+            cd.flags |= SIFT_PCUBE_PER_FACT;
+        }
+        for &dl in dist {
+            if usize::from(cd.ndistinct) >= SIFT_PREAGG_V2_MAX_DIST {
                 break;
             }
-            if !listed(dims, v as i32)
-                && col.group1 == group1
-                && let Some(kind) = map_measure(col)
-            {
-                if declared_meas(rows, group1, v as i32) {
-                    let m = usize::from(cd.nmeasures);
-                    cd.meas_leaf[m] = v as u16;
-                    cd.meas_kind[m] = kind;
-                    cd.nmeasures += 1;
-                }
-            }
-        }
-        add_bins(rows.preagg_decl.as_ref(), cd);
-        if cd.bin_meas != 0 {
-            if (flags & SIFT_PCUBE_LIST) != 0 {
-                cd.flags |= SIFT_PCUBE_PER_FACT;
-            }
-            for &dl in dist {
-                if usize::from(cd.ndistinct) >= SIFT_PREAGG_V2_MAX_DIST {
-                    break;
-                }
-                if !listed(dims, dl) {
-                    let di = usize::from(cd.ndistinct);
-                    cd.dist_leaf[di] = dl as u16;
-                    cd.ndistinct += 1;
-                }
+            if !listed(dims, dl) {
+                let di = usize::from(cd.ndistinct);
+                cd.dist_leaf[di] = dl as u16;
+                cd.ndistinct += 1;
             }
         }
     }
@@ -175,7 +168,7 @@ fn add_cube(
     groups: u32,
     dist: &[c_int],
 ) {
-    let g1 = unsafe { (*rows.cols.add(dims[dims.len() - 1] as usize)).group1 };
+    let g1 = rows_cols(rows)[dims[dims.len() - 1] as usize].group1;
     add_cube_group(rows, plan, flags, g1, dims, dkind, groups, dist);
 }
 pub(crate) fn joint_fits_group(
@@ -236,10 +229,8 @@ fn joint_fits(
     dkind: &[u8],
     cap: u32,
 ) -> bool {
-    unsafe {
-        let g1 = (*rows.cols.add(dims[dims.len() - 1] as usize)).group1;
-        joint_fits_group(rows, dicts, flags, g1, dims, dkind, cap)
-    }
+    let g1 = rows_cols(rows)[dims[dims.len() - 1] as usize].group1;
+    joint_fits_group(rows, dicts, flags, g1, dims, dkind, cap)
 }
 fn joint_prefix(
     rows: &SiftRows,
@@ -264,16 +255,11 @@ fn joint_prefix(
     n
 }
 fn declared_dim(rows: &SiftRows, c: c_int) -> bool {
-    unsafe { rows.preagg_decl.as_ref() }.is_some_and(|dc| listed(&dc.rdim[..dc.nrdims.max(0) as usize], c))
+    rows_decl(rows).is_some_and(|dc| listed(&dc.rdim[..dc.nrdims.max(0) as usize], c))
 }
 fn list_declared(rows: &SiftRows, l: usize) -> bool {
     let g1 = (l + 1) as u16;
-    for c in 0..(rows.ncols.max(0) as usize) {
-        if unsafe { (*rows.cols.add(c)).group1 } == g1 && declared_dim(rows, c as i32) {
-            return true;
-        }
-    }
-    false
+    rows_cols(rows).iter().enumerate().any(|(c, col)| col.group1 == g1 && declared_dim(rows, c as i32))
 }
 fn list_dims(
     rows: &SiftRows,
@@ -283,64 +269,56 @@ fn list_dims(
     dims: &mut [c_int; SIFT_PREAGG_MAX_DIMS],
     dkind: &mut [u8; SIFT_PREAGG_MAX_DIMS],
 ) -> usize {
-    unsafe {
-        let g1 = (l + 1) as u16;
-        let mut nd = 0usize;
-        let cols_s = sift_pg_base::guard::opt_slice(rows.cols, rows.ncols.max(0) as usize);
-        for c in 0..(rows.ncols.max(0) as usize) {
-            if nd >= SIFT_PREAGG_MAX_DIMS {
-                break;
-            }
-            let col = &cols_s[c];
-            let is_str = col.group1 == g1 && elem_cube_flags(rows, dicts, c) != 0;
-            if declared && !declared_dim(rows, c as i32) {
-                continue;
-            }
-            let is_int = if col.group1 == g1 {
-                if declared { col.kind == SIFT_CELL_INT && map_measure(col).is_some() } else { int_dim(rows, c) }
-            } else {
-                false
-            };
-            if is_str || is_int {
-                dims[nd] = c as i32;
-                dkind[nd] = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
-                nd += 1;
-            }
+    let g1 = (l + 1) as u16;
+    let mut nd = 0usize;
+    for (c, col) in rows_cols(rows).iter().enumerate() {
+        if nd >= SIFT_PREAGG_MAX_DIMS {
+            break;
         }
-        nd
+        let is_str = col.group1 == g1 && elem_cube_flags(rows, dicts, c) != 0;
+        if declared && !declared_dim(rows, c as i32) {
+            continue;
+        }
+        let is_int = if col.group1 == g1 {
+            if declared { col.kind == SIFT_CELL_INT && map_measure(col).is_some() } else { int_dim(rows, c) }
+        } else {
+            false
+        };
+        if is_str || is_int {
+            dims[nd] = c as i32;
+            dkind[nd] = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
+            nd += 1;
+        }
     }
+    nd
 }
 fn group_has_buckets(rows: &SiftRows, group1: u16) -> bool {
-    unsafe { rows.preagg_decl.as_ref() }
-        .is_some_and(|dc| decl_leaves_in_group(rows, &dc.bleaf[..dc.nbuckets.max(0) as usize], group1))
+    rows_decl(rows).is_some_and(|dc| decl_leaves_in_group(rows, &dc.bleaf[..dc.nbuckets.max(0) as usize], group1))
 }
 pub(crate) fn pick_enum_leaf(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], group1: u16, dims: &[c_int]) -> c_int {
-    unsafe {
-        if dicts.is_empty() {
-            return -1;
-        }
-        let mut best: c_int = -1;
-        let mut best_card = u32::MAX;
-        let cols_s = sift_pg_base::guard::opt_slice(rows.cols, rows.ncols.max(0) as usize);
-        for c in 0..(rows.ncols.max(0) as usize) {
-            if cols_s[c].group1 != group1 || listed(dims, c as i32) {
-                continue;
-            }
-            if elem_cube_flags(rows, dicts, c) != SIFT_PCUBE_KIND {
-                continue;
-            }
-            let Some(dict) = dicts[c] else { continue };
-            let n = dict.n;
-            if n == 0 || (n as usize) > SIFT_PAG_ENUM_SLOTS {
-                continue;
-            }
-            if n <= best_card {
-                best_card = n;
-                best = c as i32;
-            }
-        }
-        best
+    if dicts.is_empty() {
+        return -1;
     }
+    let mut best: c_int = -1;
+    let mut best_card = u32::MAX;
+    for (c, col) in rows_cols(rows).iter().enumerate() {
+        if col.group1 != group1 || listed(dims, c as i32) {
+            continue;
+        }
+        if elem_cube_flags(rows, dicts, c) != SIFT_PCUBE_KIND {
+            continue;
+        }
+        let Some(dict) = dicts[c] else { continue };
+        let n = dict.n;
+        if n == 0 || (n as usize) > SIFT_PAG_ENUM_SLOTS {
+            continue;
+        }
+        if n <= best_card {
+            best_card = n;
+            best = c as i32;
+        }
+    }
+    best
 }
 pub(crate) fn attach_elem_enum(
     rows: &SiftRows,
@@ -416,8 +394,7 @@ fn add_list_cubes(
     }
 }
 fn group_has_rollup(rows: &SiftRows, group1: u16) -> bool {
-    unsafe { rows.preagg_decl.as_ref() }
-        .is_some_and(|dc| decl_leaves_in_group(rows, &dc.rdim[..dc.nrdims.max(0) as usize], group1))
+    rows_decl(rows).is_some_and(|dc| decl_leaves_in_group(rows, &dc.rdim[..dc.nrdims.max(0) as usize], group1))
 }
 fn elem_group_tier(rows: &SiftRows, group1: u16) -> c_int {
     if group_has_buckets(rows, group1) {
@@ -435,45 +412,42 @@ pub(crate) fn add_tier_cubes(
     dist: &[c_int],
     tier: c_int,
 ) {
-    unsafe {
-        let cols = crate::guard::opt_slice(rows.cols, rows.ncols.max(0) as usize);
-        for (c, col) in cols.iter().enumerate() {
-            if (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
-                break;
-            }
-            let flags = elem_cube_flags(rows, dicts, c);
-            let g1 = col.group1;
-            let tier_match = flags != 0 && elem_group_tier(rows, g1) == tier;
-            let decl_ok =
-                flags != SIFT_PCUBE_KIND || !list_declared(rows, usize::from(g1 - 1)) || declared_dim(rows, c as i32);
-            if tier_match && decl_ok {
-                let groups = if declared_dim(rows, c as i32) { SIFT_PAG_DECLARED_GROUPS } else { PAG_MAP_GROUPS };
-                add_cube(rows, plan, flags, &[c as i32], &[SIFT_PDIM_DICT32], groups, dist);
-            }
+    let cols = rows_cols(rows);
+    for (c, col) in cols.iter().enumerate() {
+        if (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
+            break;
         }
-        for (l, col) in cols.iter().enumerate() {
-            if (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
-                break;
-            }
-            let hint = col.hint;
-            let g1 = (l + 1) as u16;
-            let is_lg = hint == SIFT_CHINT_LIST && list_group(rows, g1);
-            if is_lg && elem_group_tier(rows, g1) == tier {
-                add_list_cubes(rows, dicts, plan, l, dist);
-            }
+        let flags = elem_cube_flags(rows, dicts, c);
+        let g1 = col.group1;
+        let tier_match = flags != 0 && elem_group_tier(rows, g1) == tier;
+        let decl_ok =
+            flags != SIFT_PCUBE_KIND || !list_declared(rows, usize::from(g1 - 1)) || declared_dim(rows, c as i32);
+        if tier_match && decl_ok {
+            let groups = if declared_dim(rows, c as i32) { SIFT_PAG_DECLARED_GROUPS } else { PAG_MAP_GROUPS };
+            add_cube(rows, plan, flags, &[c as i32], &[SIFT_PDIM_DICT32], groups, dist);
+        }
+    }
+    for (l, col) in cols.iter().enumerate() {
+        if (plan.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
+            break;
+        }
+        let hint = col.hint;
+        let g1 = (l + 1) as u16;
+        let is_lg = hint == SIFT_CHINT_LIST && list_group(rows, g1);
+        if is_lg && elem_group_tier(rows, g1) == tier {
+            add_list_cubes(rows, dicts, plan, l, dist);
         }
     }
 }
 fn cube_group1(rows: &SiftRows, cd: &SiftPreaggCubeDesc) -> u16 {
-    unsafe {
-        for d in (0..usize::from(cd.ndims)).rev() {
-            let g1 = (*rows.cols.add(usize::from(cd.dim_leaf[d]))).group1;
-            if g1 != 0 {
-                return g1;
-            }
+    let cols = rows_cols(rows);
+    for d in (0..usize::from(cd.ndims)).rev() {
+        let g1 = cols[usize::from(cd.dim_leaf[d])].group1;
+        if g1 != 0 {
+            return g1;
         }
-        if cd.nmeasures > 0 { (*rows.cols.add(usize::from(cd.meas_leaf[0]))).group1 } else { 0 }
     }
+    if cd.nmeasures > 0 { cols[usize::from(cd.meas_leaf[0])].group1 } else { 0 }
 }
 pub(crate) fn cube_exists_group(
     rows: Option<&SiftRows>,
@@ -547,10 +521,10 @@ pub(crate) fn best_nullflag_leaf(plan: &SiftPreaggPlan, row_first: usize, row_la
     -1
 }
 fn plain_auto_int_col(rows: &SiftRows, c: c_int, skip_a: c_int, skip_b: c_int) -> Option<&SiftColIn> {
-    if c < 0 || c >= rows.ncols || c == skip_a || c == skip_b {
+    if c < 0 || c == skip_a || c == skip_b {
         return None;
     }
-    let col = unsafe { &*rows.cols.add(c as usize) };
+    let col = rows_cols(rows).get(c as usize)?;
     (col.kind == SIFT_CELL_INT && col.hint == SIFT_CHINT_AUTO && !col.astext && col.group1 == 0).then_some(col)
 }
 pub(crate) fn sort_entity_leaf(rows: &SiftRows, nf_leaf: c_int) -> c_int {

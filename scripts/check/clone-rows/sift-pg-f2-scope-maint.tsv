@@ -79,7 +79,6 @@
 1	const	TWO_STAR_MAX_KEYS
 1	const	TWO_STAR_MAX_PAY
 5	enum	OldMember
-12	fn	add_cube
 9	fn	block_end
 4	fn	bridge_reap_dead_builds
 3	fn	cd_equal
@@ -114,16 +113,18 @@
 5	fn	fill
 3	fn	fmt
 3	fn	from_map
+5	fn	gather_rows
 12	fn	get_var_bits
 7	fn	gf2_matrix_times
 4	fn	gone_need_covers
-3	fn	group_has_rollup
+2	fn	group_has_rollup
 9	fn	has_map
 3	fn	has_u16
 5	fn	hash_u32
 9	fn	ht_put
 5	fn	in_file_set
 3	fn	join_sec_within
+11	fn	joint_fits
 8	fn	key_takes_part
 5	fn	l1_can_serve
 8	fn	leaf_bin_merge
@@ -143,6 +144,7 @@
 23	fn	mpost_validate_block
 6	fn	new
 11	fn	new
+6	fn	part_buf_append
 4	fn	payload_pages
 48	fn	plan_dirty_key
 8	fn	preagg_cond_parse_raw_rs
@@ -168,8 +170,7 @@
 3	fn	shape_needs_pcontrib
 3	fn	shape_needs_pcontrib
 3	fn	shape_needs_pcontrib
-13	fn	sift_derived_base_of
-11	fn	sift_derived_bind
+9	fn	sift_derived_bound
 4	fn	sift_derived_predicate_end
 10	fn	sift_f2_scope_fuse_finish
 4	fn	sift_f2a_handoff_finish
@@ -196,7 +197,6 @@
 9	fn	sift_preagg_gran_read_view
 2	fn	sift_preagg_plan_keeps_fact_lists
 11	fn	sift_preagg_same_cube
-14	fn	sift_preagg_v2_remap_images
 15	fn	sift_rs_f2a_emit_stream_stitch_root
 14	fn	sift_rs_f2a_sbld_cut_excl_l1_meas
 16	fn	sift_rs_f2a_scope_excl_days_cubes_stored

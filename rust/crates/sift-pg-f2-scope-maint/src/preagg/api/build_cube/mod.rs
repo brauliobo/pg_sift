@@ -255,34 +255,33 @@ impl<'a> CubeBuilder<'a> {
         build: &SiftDerivedBuild<'a>,
     ) -> Result<Self, SiftError> {
         let CubeJob { heap, index, base, spec, part, .. } = job;
-        // SAFETY: the caller has all of them open.
-        let (previous, hdr) = unsafe { (build.previous, (*input.part).hdr()) };
-        let mut old =
-            previous.map(|ledger| ledger.find(part.part_gen)).transpose()?.flatten().map(|(_, record)| record);
         let (by_granule, has_lookup) = (spec.granularity == SIFT_PREAGG_GRANULE as i32, !spec.lookup.decl.is_null());
         let granule_links = build.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
         let has_partials = |old: &SiftDerivedRecord| old.link.flags & SIFT_DERIVED_PART_PARTIALS != 0;
         let span = if job.stage.is_some() { part.ngranules } else { job.end - job.first };
-        let partials = !by_granule
-            && (has_lookup
-                || (span > 1
-                    && (spec.stream_caps.summary_flags & 2 != 0
-                        || sift_preagg_plan_keeps_fact_lists(&spec.plan)
-                        || !input.cd_map.is_null()
-                        || (spec.granularity == SIFT_PREAGG_PART as i32 && base.rel == heap)
-                        || old.as_ref().is_some_and(has_partials))));
-        old = old.filter(|old| {
-            by_granule
-                || (partials
-                    && (has_partials(old)
-                        || (has_lookup && old.part.ngranules == hdr.ngranules)
-                        || (granule_links && old.link.flags & SIFT_DERIVED_BATCH_DV != 0)))
-        });
-        let mut old_deletes = None;
-        let keeps_deletes = SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_DV;
-        if let Some(record) = old.filter(|old| old.link.derived_gen != 0 && old.link.flags & keeps_deletes == 0) {
-            // SAFETY: the record is one of the index.
-            unsafe {
+        // SAFETY: the caller has all of them open; the record is one of the index.
+        let (previous, hdr, old, old_deletes, dicts, columns, partials) = unsafe {
+            let (previous, hdr) = (build.previous, (*input.part).hdr());
+            let mut old =
+                previous.map(|ledger| ledger.find(part.part_gen)).transpose()?.flatten().map(|(_, record)| record);
+            let partials = !by_granule
+                && (has_lookup
+                    || (span > 1
+                        && (spec.stream_caps.summary_flags & 2 != 0
+                            || sift_preagg_plan_keeps_fact_lists(&spec.plan)
+                            || !input.cd_map.is_null()
+                            || (spec.granularity == SIFT_PREAGG_PART as i32 && base.rel == heap)
+                            || old.as_ref().is_some_and(has_partials))));
+            old = old.filter(|old| {
+                by_granule
+                    || (partials
+                        && (has_partials(old)
+                            || (has_lookup && old.part.ngranules == hdr.ngranules)
+                            || (granule_links && old.link.flags & SIFT_DERIVED_BATCH_DV != 0)))
+            });
+            let mut old_deletes = None;
+            let keeps_deletes = SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_DV;
+            if let Some(record) = old.filter(|old| old.link.derived_gen != 0 && old.link.flags & keeps_deletes == 0) {
                 if by_granule {
                     let (stored, granules) = (open_payload(index, &record.part)?, granules.as_ptr());
                     let raw: *const sift_pg_f2_storage::storage::l0::delvec::CDv = guard(|| {
@@ -296,11 +295,7 @@ impl<'a> CubeBuilder<'a> {
                     old = old.filter(|_| record.link.src_dv_gen == 0 || old_deletes.is_some());
                 }
             }
-        }
-        // SAFETY: as above.
-        let dicts = &*Cell::from_mut(outer.alloc_zeroed_slice(spec.plan.ncols as usize)?).as_slice_of_cells();
-        // SAFETY: as above.
-        let columns = unsafe {
+            let dicts = &*Cell::from_mut(outer.alloc_zeroed_slice(spec.plan.ncols as usize)?).as_slice_of_cells();
             input.local_dicts = sift_preagg_part_dicts(
                 sift_pg_base::pg::held(base.rel),
                 &*input.part.cast(),
@@ -308,7 +303,8 @@ impl<'a> CubeBuilder<'a> {
                 spec,
                 dicts,
             )?;
-            guard(|| ReadColumns::new(input, spec))?
+            let columns = guard(|| ReadColumns::new(input, spec))?;
+            (previous, hdr, old, old_deletes, dicts, columns, partials)
         };
         let slices_partials = partials
             && !has_lookup
@@ -603,9 +599,9 @@ impl<'a> CubeBuilder<'a> {
     /// Summarizes the rows of the next granule.
     fn scan(&self, batch: &mut CubeBatch<'_>, build: &mut SiftDerivedBuild<'_>) -> Result<(), SiftError> {
         let desc = &self.source.granules[batch.next as usize];
-        // SAFETY: the caller upholds the same contract.
-        batch.complete &= unsafe {
-            sift_preagg_add_granule(
+        // SAFETY: the caller upholds the same contract; `sift_preagg_refresh_stats` is a backend counter.
+        unsafe {
+            batch.complete &= sift_preagg_add_granule(
                 batch.cubes,
                 batch.stream.as_mut(),
                 batch.lookup,
@@ -617,17 +613,16 @@ impl<'a> CubeBuilder<'a> {
                 &self.columns,
                 self.source.dicts,
                 batch.images.as_mut(),
-            )
-        }?;
-        let rows = u64::from(desc.nrows);
-        build.granules_read += 1;
-        build.base_rows_rescanned += rows;
-        build.scanned_bytes += u64::from(desc.data_len);
-        batch.decoded_rows += rows;
-        #[cfg(feature = "testing")]
-        // SAFETY: a counter of this backend.
-        unsafe {
-            sift_preagg_refresh_stats.base_rows_rescanned += rows as i64;
+            )?;
+            let rows = u64::from(desc.nrows);
+            build.granules_read += 1;
+            build.base_rows_rescanned += rows;
+            build.scanned_bytes += u64::from(desc.data_len);
+            batch.decoded_rows += rows;
+            #[cfg(feature = "testing")]
+            {
+                sift_preagg_refresh_stats.base_rows_rescanned += rows as i64;
+            }
         }
         Ok(())
     }

@@ -215,11 +215,13 @@ impl<'a> Participant<'a> {
         let stage = self.shared.stage(at);
         self.update(|b| b.budget = self.shared.config().budget);
         // SAFETY: `new` requires live arguments.
-        self.run_unit(unsafe { sift_pg_base::pg::context(cx) }, || unsafe {
-            let part = &self.shared.parts()[0];
-            let job = CubeJob::new(env.heap, &*env.index, &*env.base, &*env.spec, part);
-            build_cubes(&job.only(stage.first..stage.end).staged(&stage), &mut *env.build)
-        })
+        unsafe {
+            self.run_unit(sift_pg_base::pg::context(cx), || {
+                let part = &self.shared.parts()[0];
+                let job = CubeJob::new(env.heap, &*env.index, &*env.base, &*env.spec, part);
+                build_cubes(&job.only(stage.first..stage.end).staged(&stage), &mut *env.build)
+            })
+        }
     }
 
     /// Leaves the totals of this worker, and the records it could not share, to the leader.
@@ -307,10 +309,9 @@ impl Finished<'_> {
 
 /// Appends `records` to the ledger of `env`, tracking the new parts until the build publishes them.
 fn append_records(env: BuildEnv, records: &[SiftDerivedRecord], priors: &[SiftDerivedRecord]) -> Result<(), SiftError> {
-    let part_id = derived_part_id_rs(unsafe { &*env.index });
-    let carried = |generation| priors.iter().any(|p| p.link.derived_gen == generation);
     // SAFETY: as for `Finished::collect`.
-    let build = unsafe { &mut *env.build };
+    let (part_id, build) = unsafe { (derived_part_id_rs(&*env.index), &mut *env.build) };
+    let carried = |generation| priors.iter().any(|p| p.link.derived_gen == generation);
     for record in records {
         let generation = record.link.derived_gen;
         let carried = generation != 0 && carried(generation);

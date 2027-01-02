@@ -309,34 +309,37 @@ pub(super) fn visit_derived_deps(
     let mut overflow = false;
     ndeps = 0;
     let mut res: Result<(), SiftError> = Ok(());
-    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } {
-        let am_a = match sift_pdl_pg_relid_relam(u64::from(oid)) {
-            Ok(am) => am,
-            Err(e) => {
-                res = Err(e);
-                break;
-            }
-        };
-        if crate::preagg::pdl::derived_bind::is_derived_am(am_a as u32) {
-            match derived_base_oid_rs(unsafe { sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()) }, oid) {
-                Ok(b) if b == baseoid => {
-                    if (ndeps as usize) < DERIVED_DEPS_MAX {
-                        deps[ndeps as usize] = oid;
-                        ndeps += 1;
-                    } else {
-                        overflow = true;
-                    }
-                    if let Some(ref mut f) = cb {
-                        if let Err(e) = f(base, oid) {
-                            res = Err(e);
-                            break;
-                        }
-                    }
-                }
-                Ok(_) => {}
+    unsafe {
+        let heap_r = sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>());
+        for oid in sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) {
+            let am_a = match sift_pdl_pg_relid_relam(u64::from(oid)) {
+                Ok(am) => am,
                 Err(e) => {
                     res = Err(e);
                     break;
+                }
+            };
+            if crate::preagg::pdl::derived_bind::is_derived_am(am_a as u32) {
+                match derived_base_oid_rs(heap_r, oid) {
+                    Ok(b) if b == baseoid => {
+                        if (ndeps as usize) < DERIVED_DEPS_MAX {
+                            deps[ndeps as usize] = oid;
+                            ndeps += 1;
+                        } else {
+                            overflow = true;
+                        }
+                        if let Some(ref mut f) = cb {
+                            if let Err(e) = f(base, oid) {
+                                res = Err(e);
+                                break;
+                            }
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        res = Err(e);
+                        break;
+                    }
                 }
             }
         }

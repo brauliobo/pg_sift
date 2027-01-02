@@ -73,6 +73,18 @@ fn listed(v: &[c_int], n: c_int, leaf: c_int) -> bool {
     v[..len].contains(&leaf)
 }
 #[inline]
+pub(crate) fn rows_cols(rows: &SiftRows) -> &[SiftColIn] {
+    unsafe { crate::guard::opt_slice(rows.cols, rows.ncols.max(0) as usize) }
+}
+#[inline]
+pub(crate) fn rows_map_keys(rows: &SiftRows) -> &[bool] {
+    unsafe { crate::guard::opt_slice(rows.map_key, rows.ncols.max(0) as usize) }
+}
+#[inline]
+pub(crate) fn rows_decl(rows: &SiftRows) -> Option<&SiftPreaggDecl> {
+    unsafe { rows.preagg_decl.as_ref() }
+}
+#[inline]
 fn col_plain(c: &SiftColIn) -> bool {
     c.group1 == 0
         && !c.astext
@@ -491,68 +503,63 @@ fn plan_rows(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], gstart: &[c_int], 
     }
 }
 fn leaf_holds(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], leaf: usize, is_str: bool, is_flt: bool) -> bool {
-    unsafe {
-        if leaf >= rows.ncols.max(0) as usize {
+    let Some(c) = rows_cols(rows).get(leaf) else {
+        return false;
+    };
+    if is_str {
+        if c.kind != SIFT_CELL_STR || dicts.is_empty() {
             return false;
         }
-        let c = &*rows.cols.add(leaf);
-        if is_str {
-            if c.kind != SIFT_CELL_STR || dicts.is_empty() {
-                return false;
-            }
-            return sift_pag_dict_codes_kept(c, dicts[leaf]);
-        }
-        c.kind == if is_flt { SIFT_CELL_F8 } else { SIFT_CELL_INT }
+        return sift_pag_dict_codes_kept(c, dicts[leaf]);
     }
+    c.kind == if is_flt { SIFT_CELL_F8 } else { SIFT_CELL_INT }
 }
 fn plan_holds(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], plan: &SiftPreaggPlan) -> bool {
-    unsafe {
-        let nc = rows.ncols.max(0) as usize;
-        for k in 0..(plan.ncubes.max(0) as usize) {
-            let cd = &plan.cube[k];
-            for d in 0..usize::from(cd.ndims) {
-                if cd.dim_kind[d] == SIFT_PDIM_NULLFLAG {
-                    continue;
-                }
-                let leaf = usize::from(cd.dim_leaf[d]);
-                if !leaf_holds(rows, dicts, leaf, cd.dim_kind[d] == SIFT_PDIM_DICT32, false) {
-                    return false;
-                }
-                if cd.dim_kind[d] == SIFT_PDIM_MONTH {
-                    let col = &*rows.cols.add(leaf);
-                    if col.hint != SIFT_CHINT_AUTO || col.astext || col.group1 != 0 {
-                        return false;
-                    }
-                }
+    let cols = rows_cols(rows);
+    for k in 0..(plan.ncubes.max(0) as usize) {
+        let cd = &plan.cube[k];
+        for d in 0..usize::from(cd.ndims) {
+            if cd.dim_kind[d] == SIFT_PDIM_NULLFLAG {
+                continue;
             }
-            for m in 0..usize::from(cd.nmeasures) {
-                let leaf = usize::from(cd.meas_leaf[m]);
-                if !leaf_holds(rows, dicts, leaf, false, cd.meas_kind[m] >= SIFT_PMEAS_F4) {
-                    return false;
-                }
+            let leaf = usize::from(cd.dim_leaf[d]);
+            if !leaf_holds(rows, dicts, leaf, cd.dim_kind[d] == SIFT_PDIM_DICT32, false) {
+                return false;
             }
-            for d in 0..usize::from(cd.ndistinct) {
-                let leaf = usize::from(cd.dist_leaf[d]);
-                let is_str = leaf < nc && (*rows.cols.add(leaf)).kind == SIFT_CELL_STR;
-                if !leaf_holds(rows, dicts, leaf, is_str, false) {
-                    return false;
-                }
-                if is_str && dicts[leaf].is_none_or(|d| d.n as usize > SIFT_PAG_DIST_BM_BITS) {
-                    return false;
-                }
-            }
-            if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-                let el = usize::from(cd.enum_leaf);
-                if !leaf_holds(rows, dicts, el, true, false) {
-                    return false;
-                }
-                if dicts[el].is_none_or(|d| d.n as usize > SIFT_PAG_ENUM_SLOTS) {
+            if cd.dim_kind[d] == SIFT_PDIM_MONTH {
+                let col = &cols[leaf];
+                if col.hint != SIFT_CHINT_AUTO || col.astext || col.group1 != 0 {
                     return false;
                 }
             }
         }
-        true
+        for m in 0..usize::from(cd.nmeasures) {
+            let leaf = usize::from(cd.meas_leaf[m]);
+            if !leaf_holds(rows, dicts, leaf, false, cd.meas_kind[m] >= SIFT_PMEAS_F4) {
+                return false;
+            }
+        }
+        for d in 0..usize::from(cd.ndistinct) {
+            let leaf = usize::from(cd.dist_leaf[d]);
+            let is_str = cols.get(leaf).is_some_and(|c| c.kind == SIFT_CELL_STR);
+            if !leaf_holds(rows, dicts, leaf, is_str, false) {
+                return false;
+            }
+            if is_str && dicts[leaf].is_none_or(|d| d.n as usize > SIFT_PAG_DIST_BM_BITS) {
+                return false;
+            }
+        }
+        if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
+            let el = usize::from(cd.enum_leaf);
+            if !leaf_holds(rows, dicts, el, true, false) {
+                return false;
+            }
+            if dicts[el].is_none_or(|d| d.n as usize > SIFT_PAG_ENUM_SLOTS) {
+                return false;
+            }
+        }
     }
+    true
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_plan(

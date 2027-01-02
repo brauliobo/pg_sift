@@ -300,8 +300,15 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                             sift_fsm_move_meta_below(&*index, cut, target)
                         });
                     if meta_ok {
+                        let part_refs: Vec<&CSiftPart> = batch.iter().map(|&p| &*p).collect();
                         sift_host_derived_relocate_batch_exec(
-                            index, previous, next, parts, nparts, cut, to, nto, guard,
+                            &*index,
+                            previous,
+                            next,
+                            &part_refs,
+                            cut,
+                            opt_slice(to.cast_const(), nto.max(0) as usize),
+                            guard,
                         );
                         return true;
                     }

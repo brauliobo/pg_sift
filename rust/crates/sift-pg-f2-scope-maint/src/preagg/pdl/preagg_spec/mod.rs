@@ -212,15 +212,18 @@ pub(super) fn dimension_names(value: Option<&CStr>) -> Result<Option<PgRef<'_, s
 }
 pub(super) fn read_measures(d: &mut PreaggDecl, value: Option<&CStr>) -> Result<bool, SiftError> {
     let items = option_items(value)?;
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(items.as_ptr().cast()) } {
-        let mut ro = [0u64; 2];
-        sift_pdl_target(item.cast(), ro.as_mut_ptr());
-        if ro[0] != 0
-            || !read_measure(d, unsafe {
-                <*mut sift_abi::PgNode>::as_ref(core::ptr::with_exposed_provenance_mut(ro[1] as usize))
-            })
-        {
-            return Ok(false);
+    unsafe {
+        for item in sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(items.as_ptr().cast()) {
+            let mut ro = [0u64; 2];
+            sift_pdl_target(item.cast(), ro.as_mut_ptr());
+            if ro[0] != 0
+                || !read_measure(
+                    d,
+                    <*mut sift_abi::PgNode>::as_ref(core::ptr::with_exposed_provenance_mut(ro[1] as usize)),
+                )
+            {
+                return Ok(false);
+            }
         }
     }
     Ok(true)
@@ -333,12 +336,18 @@ pub(super) fn sketch_leaf(item: *const c_void, kll: &mut bool) -> *const c_char 
     }
     let mut fo = [0u64; 4];
     sift_pdl_func_call(val.cast(), fo.as_mut_ptr().cast());
-    let name = call_name(unsafe { <*const sift_abi::PgList>::as_ref(fo[0] as *const _) });
-    let args = fo[1] as *const u8;
-    *kll = name == "kll";
-    if (!*kll && name != "hll") || list_len(args.cast()) != 1 || fo[2] != 0 || (fo[3] & (1 | 2 | 32)) != 0 || ro[0] != 0
-    {
-        return ptr::null();
+    unsafe {
+        let name = call_name(<*const sift_abi::PgList>::as_ref(fo[0] as *const _));
+        let args = fo[1] as *const u8;
+        *kll = name == "kll";
+        if (!*kll && name != "hll")
+            || list_len(args.cast()) != 1
+            || fo[2] != 0
+            || (fo[3] & (1 | 2 | 32)) != 0
+            || ro[0] != 0
+        {
+            return ptr::null();
+        }
+        raw_col_name_node((list_nth_ptr(args.cast(), 0)).cast::<sift_abi::PgNode>().as_ref())
     }
-    raw_col_name_node(unsafe { (list_nth_ptr(args.cast(), 0)).cast::<sift_abi::PgNode>().as_ref() })
 }
