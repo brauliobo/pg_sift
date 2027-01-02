@@ -122,25 +122,28 @@ pub extern "C" fn sift_rs_b2_cb_u64(
     u0: u64,
     _c: Option<PgRef<'_, c_void>>,
 ) -> u64 {
-    let a = a.map_or(ptr::null_mut(), PgRef::as_ptr);
-    let b = b.map_or(ptr::null(), |p| p.as_ptr().cast_const());
     unsafe {
         match id {
-            0 => u64::from(pg_result_out(a.cast(), false, |o| {
-                *o = mrg_mostly_dead_rs(&*a.cast(), &*b.cast())?;
-                Ok(())
-            })),
+            0 => {
+                let (Some(a), Some(b)) = (a, b) else { return 0 };
+                u64::from(pg_result_out(a.as_ptr().cast(), false, |o| {
+                    *o = mrg_mostly_dead_rs(&*a.as_ptr().cast(), &*b.as_ptr().cast())?;
+                    Ok(())
+                }))
+            }
             1 => {
+                let Some(a) = a else { return 0 };
                 let mut o = false;
-                sift_pg_base::pg::frame::pg_result(a.cast(), || {
-                    crate::maint::merge::driver::sift_rs_maint_wbuf_read_due_idx(&*a.cast()).map(|due| o = due)
+                sift_pg_base::pg::frame::pg_result(a.as_ptr().cast(), || {
+                    crate::maint::merge::driver::sift_rs_maint_wbuf_read_due_idx(&*a.as_ptr().cast()).map(|due| o = due)
                 });
                 u64::from(o)
             }
             2 => {
+                let Some(a) = a else { return 0 };
                 let mut o = false;
-                sift_pg_base::pg::frame::pg_result(a.cast(), || {
-                    crate::maint::fold::sift_rs_col_fold_due(&*a.cast()).map(|due| o = due)
+                sift_pg_base::pg::frame::pg_result(a.as_ptr().cast(), || {
+                    crate::maint::fold::sift_rs_col_fold_due(&*a.as_ptr().cast()).map(|due| o = due)
                 });
                 u64::from(o)
             }
@@ -348,7 +351,7 @@ pub(crate) fn seg_set_xstamp_entry(e: &mut SiftSegEntry, st: SiftXStampC) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_col_stamps_sql(fcinfo: &sift_abi::HostCallInfo, err: &mut SiftErrBuf) -> SiftStatus {
-    let rsi = match unsafe { init_srf(fcinfo) } {
+    let rsi = match init_srf(fcinfo) {
         Ok(rows) => rows.as_ptr(),
         Err(e) => return unsafe { sift_pg_base::guard::write_error(err, &e) },
     };

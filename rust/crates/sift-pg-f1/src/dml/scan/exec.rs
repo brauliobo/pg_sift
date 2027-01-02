@@ -389,9 +389,7 @@ pub(crate) fn scan_next_stored_rs(s: &mut SiftTblScan<'_>) -> Result<Option<CSif
 }
 /* ---- Index fetch, visibility filter, chains, tuple ops ---- */
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_f1_index_fetch_begin(
-    rel: &HostRel,
-) -> *mut sift_pg_base::sys::pg::IndexFetchTableData {
+pub extern "C" fn sift_rs_f1_index_fetch_begin(rel: &HostRel) -> *mut sift_pg_base::sys::pg::IndexFetchTableData {
     // SAFETY: PostgreSQL passes an open relation.
     unsafe {
         tbl_pg_ptr(rel.as_ptr(), || {

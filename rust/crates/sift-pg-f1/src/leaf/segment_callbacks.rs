@@ -83,8 +83,10 @@ pub extern "C" fn sift_rs_b1_cb_u64(
     u0: u64,
     c: Option<PgRef<'_, c_void>>,
 ) -> u64 {
-    let a = a.map_or(ptr::null(), |p| p.as_ptr().cast_const());
-    let b = b.map_or(ptr::null(), |p| p.as_ptr().cast_const());
+    let Some(a) = a else { return 0 };
+    let a = a.as_ptr().cast_const();
+    let b_opt = b;
+    let b = b_opt.map_or(ptr::null(), |p| p.as_ptr().cast_const());
     let c = c.map_or(ptr::null_mut(), PgRef::as_ptr);
     unsafe {
         match id {
@@ -147,9 +149,10 @@ pub extern "C" fn sift_rs_b1_cb_u64(
                 result
             }
             6 | 7 => {
+                let Some(b) = b_opt else { return 0 };
                 let mut o_u64 = 0u64;
                 seg_result(Segment::from_ref(&*a.cast()), |s| {
-                    let g = &mut *b.cast::<crate::seg::GOrdLeafC<'_>>().cast_mut();
+                    let g = &mut *b.as_ptr().cast::<crate::seg::GOrdLeafC<'_>>();
                     if id == 6 {
                         o_u64 = u64::from(crate::seg::probe::probe_ok(s, g, i0 as c_int)?);
                     } else {

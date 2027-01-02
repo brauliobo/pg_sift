@@ -149,12 +149,7 @@ pub(crate) fn dict_places_range(
     dict_places(&mut l, op, c).map(Some)
 }
 
-pub(crate) fn dict_count(
-    seg: Segment<'_>,
-    col: c_int,
-    op: c_int,
-    c: &SiftColValueC,
-) -> Result<Option<u64>, SiftError> {
+pub(crate) fn dict_count(seg: Segment<'_>, col: c_int, op: c_int, c: &SiftColValueC) -> Result<Option<u64>, SiftError> {
     if !seg.is_str(col) {
         return Ok(None);
     }

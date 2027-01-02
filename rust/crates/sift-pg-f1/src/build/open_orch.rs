@@ -419,11 +419,7 @@ fn open_append(env: &mut ColBuild<'_>, o: &mut ColOpenRs, i: usize) -> Result<()
         Ok(())
     }
 }
-pub(crate) fn open_take_inner(
-    env: &mut ColBuild<'_>,
-    o: &mut ColOpenRs,
-    row: &SiftColRowC,
-) -> Result<(), SiftError> {
+pub(crate) fn open_take_inner(env: &mut ColBuild<'_>, o: &mut ColOpenRs, row: &SiftColRowC) -> Result<(), SiftError> {
     unsafe {
         let mut i = sift_rs_colb_range_of_val(&o.g, &*(*row).val.add(o.g.leaf as usize)).max(0) as usize;
         if open_mut(1) && (o.rows & 1) != 0 {

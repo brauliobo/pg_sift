@@ -501,7 +501,10 @@ pub extern "C" fn sift_rs_cunit_keyed_walk_batch(
         })
     }
 }
-pub extern "C" fn sift_rs_cunit_keyed_walk_end(w: Option<&SiftCKeyedWalkC>, err: Option<&mut SiftErrBuf>) -> SiftStatus {
+pub extern "C" fn sift_rs_cunit_keyed_walk_end(
+    w: Option<&SiftCKeyedWalkC>,
+    err: Option<&mut SiftErrBuf>,
+) -> SiftStatus {
     unsafe {
         let err = err.map_or(ptr::null_mut(), core::ptr::from_mut);
         crate::guard::run_ffi(err, || match w {

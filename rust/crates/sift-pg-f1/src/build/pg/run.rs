@@ -408,11 +408,7 @@ pub(crate) fn colb_begin<'i>(
         Ok(b)
     }
 }
-pub(crate) fn colb_scan(
-    b: &mut ColBuild<'_>,
-    heap: &HostRel,
-    info: &sift_abi::PgIndexInfo,
-) -> Result<f64, SiftError> {
+pub(crate) fn colb_scan(b: &mut ColBuild<'_>, heap: &HostRel, info: &sift_abi::PgIndexInfo) -> Result<f64, SiftError> {
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(b.cxt.mcxt().as_ptr()) };
     let res = (|| -> Result<f64, SiftError> {
         if b.btree != 0 {

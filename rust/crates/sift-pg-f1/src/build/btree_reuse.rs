@@ -73,11 +73,7 @@ fn replaced_locator(index: &HostRel) -> Result<Option<(u32, u32, u32)>, SiftErro
         }))
     }
 }
-pub(super) fn open_old_index(
-    heap: &HostRel,
-    index: &HostRel,
-    info: &PgIndexInfo,
-) -> Result<Option<ColOld>, SiftError> {
+pub(super) fn open_old_index(heap: &HostRel, index: &HostRel, info: &PgIndexInfo) -> Result<Option<ColOld>, SiftError> {
     #[cfg(feature = "testing")]
     {
         crate::build::SIFT_TEST_COL_FROM_INDEX_USED.store(0, Ordering::Relaxed);

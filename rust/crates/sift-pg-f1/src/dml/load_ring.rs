@@ -194,12 +194,7 @@ struct LoadMapping<H, P> {
 impl<H, P> LoadMapping<H, P> {
     /// # Safety
     /// The worker must use this layout, with at least one H in bytes. H must accept zeroes and both types fit MAXALIGN.
-    fn setup(
-        worker: &core::ffi::CStr,
-        bytes: usize,
-        count: usize,
-        nw: c_int,
-    ) -> Result<Option<Self>, SiftError> {
+    fn setup(worker: &core::ffi::CStr, bytes: usize, count: usize, nw: c_int) -> Result<Option<Self>, SiftError> {
         crate::table::f2::pg::current_xid()?;
         let ldr = crate::table::f2::pg::parallel_enter(false)?;
         if !crate::table::f2::pg::parallel_setup(ldr, worker.as_ptr().cast_mut(), bytes, count * size_of::<P>(), nw)? {
@@ -437,7 +432,8 @@ pub(crate) fn ring_start(
     // SAFETY: `cxt` is the owning load memory context.
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.mcxt().as_ptr()) };
     let start_res = (|| -> Result<Option<LoadRingLeader>, SiftError> {
-        let mapping = LoadMapping::<CLoadRing, u64>::setup(c"sift_tbl_load_ring_worker", head + ns as usize * cap, 1, nw)?;
+        let mapping =
+            LoadMapping::<CLoadRing, u64>::setup(c"sift_tbl_load_ring_worker", head + ns as usize * cap, 1, nw)?;
         if let Some(mut mapping) = mapping {
             let ldr = mapping.leader.as_ptr().cast();
             // SAFETY: only this leader can access the header and slots before launch.

@@ -25,7 +25,10 @@ pub extern "C" fn sift_cver_decode(p: Option<&u8>, len: usize, n: u32, out: Opti
         return false;
     }
     let (raw, dst) = unsafe {
-        (crate::guard::opt_slice(core::ptr::from_ref(p), len), crate::guard::opt_slice_mut(core::ptr::from_mut(out), n as usize))
+        (
+            crate::guard::opt_slice(core::ptr::from_ref(p), len),
+            crate::guard::opt_slice_mut(core::ptr::from_mut(out), n as usize),
+        )
     };
     cver_decode(raw, dst)
 }

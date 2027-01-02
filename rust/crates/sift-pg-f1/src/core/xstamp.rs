@@ -24,9 +24,7 @@ pub fn sift_xwait_note(wr: &mut SiftXWaitC, x: u32) -> bool {
     ok
 }
 pub extern "C" fn sift_xstamp_pack(top: u32, xid: Option<&u32>, n: c_int) -> SiftXStampC {
-    let xs = unsafe {
-        crate::guard::opt_slice(xid.map_or(core::ptr::null(), core::ptr::from_ref), n.max(0) as usize)
-    };
+    let xs = unsafe { crate::guard::opt_slice(xid.map_or(core::ptr::null(), core::ptr::from_ref), n.max(0) as usize) };
     let s = xstamp_pack(top, xs);
     SiftXStampC { next: s.next, base: s.base, open: s.open }
 }

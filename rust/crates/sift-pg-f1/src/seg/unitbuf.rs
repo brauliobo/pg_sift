@@ -92,11 +92,7 @@ fn take_spare(need: usize) -> Option<ManuallyDrop<UnitBuffer>> {
 }
 /// # Safety
 /// The state must live through its context's reset callback.
-pub(crate) fn unit_room<'s>(
-    mcxt: McxtRef<'_>,
-    state: &'s SegPriv<'_>,
-    len: u32,
-) -> Result<UnitHold<'s>, SiftError> {
+pub(crate) fn unit_room<'s>(mcxt: McxtRef<'_>, state: &'s SegPriv<'_>, len: u32) -> Result<UnitHold<'s>, SiftError> {
     let need = len as usize + SIFT_COL_PAD;
     let mut held = UnitHold::of(state);
     let cap = held.len();

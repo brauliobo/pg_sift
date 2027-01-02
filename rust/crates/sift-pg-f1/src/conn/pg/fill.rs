@@ -214,7 +214,8 @@ impl StaleParents {
 pub extern "C" fn sift_conn_slot_word(slot: &mut sift_abi::HostSlot, att: i16, w: &mut i64) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |ok| {
-            if let Some(v) = conn_slot_word_rs(sift_pg_base::pg::TableRow::new(&mut *ptr::from_mut(slot).cast()), att)? {
+            if let Some(v) = conn_slot_word_rs(sift_pg_base::pg::TableRow::new(&mut *ptr::from_mut(slot).cast()), att)?
+            {
                 *w = v;
                 *ok = true;
             }

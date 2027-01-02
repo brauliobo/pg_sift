@@ -325,7 +325,6 @@ pub(super) fn look_cum(seg: Segment<'_>, l: &DictLookC<'_>, pos: u32) -> Result<
     Ok(base)
 }
 pub(super) fn dict_places(l: &mut DictLookC<'_>, op: c_int, c: &SiftColValueC) -> Result<(u32, u32), SiftError> {
-    // SAFETY: the caller holds the search key and the segment for the duration of the lookup.
-    let (mut search, key) = unsafe { (Bisection::new(l), c.str_bytes()) };
+    let (mut search, key) = (Bisection::new(l), c.str_bytes());
     if op as u32 == SIFT_COL_CMP_EQ { search.equal(key) } else { search.range(op, key) }
 }

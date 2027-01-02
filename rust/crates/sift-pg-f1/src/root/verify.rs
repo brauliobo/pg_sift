@@ -93,12 +93,7 @@ fn hash_one_value(rh: &mut RowHashC, def: &SiftColDef, v: &crate::table::col::di
         rh.known &= tag != SIFT_COLTAG_UNKNOWN;
     }
 }
-pub(crate) fn vfy_row_hash_impl(
-    sc: &SiftColSchema,
-    row: &SiftColRowC,
-    key: u64,
-    kept: Option<&[bool]>,
-) -> RowHashC {
+pub(crate) fn vfy_row_hash_impl(sc: &SiftColSchema, row: &SiftColRowC, key: u64, kept: Option<&[bool]>) -> RowHashC {
     unsafe {
         let mut rh = RowHashC { key, known: true, sleaf: -1, ..RowHashC::default() };
         for (c, def) in sc.cols().iter().enumerate() {

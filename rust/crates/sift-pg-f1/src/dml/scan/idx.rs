@@ -48,11 +48,7 @@ pub(crate) extern "C" fn sift_tbl_tuple_tid_valid(s: &mut SiftTblScan<'_>, tid: 
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_tbl_tuple_satisfies_snapshot(
-    rel: &HostRel,
-    slot: &mut HostSlot,
-    snap: &HostSnap,
-) -> bool {
+pub extern "C" fn sift_tbl_tuple_satisfies_snapshot(rel: &HostRel, slot: &mut HostSlot, snap: &HostSnap) -> bool {
     // SAFETY: PostgreSQL passes an open relation, live slot, and snapshot.
     unsafe {
         tbl_pg_val(rel.as_ptr(), || {

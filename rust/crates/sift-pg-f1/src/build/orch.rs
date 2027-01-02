@@ -178,10 +178,7 @@ pub(crate) fn sift_rs_colb_spill_batch(spill: &mut ColSpill, batch: &SiftColBatc
         Ok(())
     }
 }
-pub(crate) fn sift_rs_colb_spill_finish_drain(
-    mut spill: ColSpill,
-    build: &mut ColBuild<'_>,
-) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_colb_spill_finish_drain(mut spill: ColSpill, build: &mut ColBuild<'_>) -> Result<(), SiftError> {
     unsafe {
         let target = build.spill_run_rows;
         let rows_sl = &spill.rows;

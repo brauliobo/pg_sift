@@ -583,10 +583,7 @@ pub(super) fn rc_index_meta_read_rs(
         snap,
     ))
 }
-pub(crate) fn stmt_note_pg_rs(
-    qd: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
-    late: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn stmt_note_pg_rs(qd: sift_pg_base::pg::borrow::PgRef<'_, c_void>, late: bool) -> Result<(), SiftError> {
     unsafe {
         let r_qd = pg_leaf!(RootQuery; i32s_0: 0, p0: qd.as_ptr()).try_run()?;
         let (estate, plan_tree, subplans, ps) = (r_qd.p1, r_qd.p2, r_qd.p3, r_qd.p4);

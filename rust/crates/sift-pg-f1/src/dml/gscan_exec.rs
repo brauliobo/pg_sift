@@ -131,11 +131,7 @@ pub(crate) fn sb_is_plain(
     let lo = u64::from(sb) * SB_KEYS;
     Ok(!table.log().any(lo, lo + SB_KEYS - 1)? && versions.superblock_state(snap, sb)? == VerState::All)
 }
-extern "C" fn gscan_vis_pg(
-    v: &VisArg<'_>,
-    blk: u32,
-    om: &mut [u64; crate::dml::leaf::SIFT_OFFMASK_WORDS],
-) -> c_int {
+extern "C" fn gscan_vis_pg(v: &VisArg<'_>, blk: u32, om: &mut [u64; crate::dml::leaf::SIFT_OFFMASK_WORDS]) -> c_int {
     // SAFETY: column source passes back `VisArg` and `SIFT_OFFMASK_WORDS` words.
     unsafe {
         tbl_pg_val(v.rel.as_ptr(), || {

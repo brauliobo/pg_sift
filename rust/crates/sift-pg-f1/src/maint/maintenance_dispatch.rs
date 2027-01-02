@@ -42,11 +42,7 @@ pub(super) struct HeapDeadRs<'a> {
     ord: Option<&'a c_int>,
     scx: &'a sift_abi::HostMemCtx,
 }
-pub(crate) fn adopt_prep(
-    relation: &HostRel,
-    tried_idx: u32,
-    tried_ver: u64,
-) -> Result<Option<Directory>, SiftError> {
+pub(crate) fn adopt_prep(relation: &HostRel, tried_idx: u32, tried_ver: u64) -> Result<Option<Directory>, SiftError> {
     let index = relation.as_ptr();
     unsafe {
         let q = crate::leaf::helpers::maintenance_index_info(relation);
