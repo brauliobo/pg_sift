@@ -33,7 +33,6 @@ use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::externs::BufFileClose;
 use sift_pg_base::pg::externs::table_close;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::guard;
 use sift_pg_base::pg::server::BufFileCreateTemp;
@@ -335,12 +334,10 @@ pub(super) fn due_marks(log: &sift_abi::HostF1Log) -> Result<(LogMarks<TombEach<
     ))
 }
 pub extern "C" fn sift_col_dv_settle_begin<'a>(index: &'a HostRel) -> *mut DvSettleC<'a> {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), ptr::null_mut(), |out| {
-            *out = Box::into_raw(dv_settle_begin_rs(index)?);
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(index), ptr::null_mut(), |out| {
+        *out = Box::into_raw(dv_settle_begin_rs(index)?);
+        Ok(())
+    })
 }
 pub extern "C" fn sift_col_dv_settle_end(st: Option<sift_pg_base::pg::borrow::PgRef<'_, DvSettleC<'_>>>) {
     unsafe {
@@ -398,11 +395,15 @@ pub extern "C" fn sift_col_net_write(
     net: &mut StringInfoDataC,
     nextents: &mut c_int,
 ) -> u64 {
-    unsafe {
-        pg_global::result_out(0u64, |out| {
-            let wt = wt.ok_or_else(|| SiftError::invariant("missing write transaction"))?;
-            *out = crate::maint::maintenance_hooks::col_net_write_rs(wt, Segment::from_ref(seg), entry, net, nextents)?;
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(0u64, |out| {
+        let wt = wt.ok_or_else(|| SiftError::invariant("missing write transaction"))?;
+        *out = crate::maint::maintenance_hooks::col_net_write_rs(
+            wt,
+            unsafe { Segment::from_ref(seg) },
+            entry,
+            net,
+            nextents,
+        )?;
+        Ok(())
+    })
 }

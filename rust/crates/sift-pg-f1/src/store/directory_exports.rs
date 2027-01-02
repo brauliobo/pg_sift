@@ -28,7 +28,7 @@ pub unsafe extern "C" fn sift_meta_update(
     };
 }
 pub fn sift_wal_flush_inserted() {
-    unsafe { pg_global::result(|| pg_leaf!(StoreWal; n0: 5).try_call()) };
+    crate::common::global_result(|| crate::store::host::store_wal(pg_leaf!(StoreWal; n0: 5)).map(drop));
 }
 pub(crate) fn dir_pin_rs(index: &sift_abi::HostRel) -> Result<i32, SiftError> {
     Ok(try_read_buf(index, SIFT_DIRECTORY_BLKNO, 3, 0)?.into_buffer())
@@ -69,12 +69,10 @@ pub fn sift_store_meta_has_flag(index: &sift_abi::HostRel, flag: u32) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_dir_alloc(n: c_int) -> *mut CSiftDirSnapshot {
     let sz = size_of::<CSiftDirSnapshot>() + n.max(0) as usize * size_of::<CSiftSegEntry>();
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = crate::common::pg_alloc_aligned(None, sz, 8, true)?.as_mut_ptr().cast();
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(ptr::null_mut(), |out| {
+        *out = unsafe { crate::common::pg_alloc_aligned(None, sz, 8, true) }?.as_mut_ptr().cast();
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_copy(snap: *const CSiftDirSnapshot) -> *mut CSiftDirSnapshot {
@@ -107,17 +105,16 @@ pub extern "C" fn sift_freelist_walk(
     visit: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     arg: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) {
-    unsafe {
-        let visit = visit.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
-        let arg = arg.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
-        pg_result(index.as_ptr(), || {
-            try_freelist_walk(index, metabuf, |blk, fl, _| {
-                Ok(pg_leaf!(StoreCallback; n0: 12, n1: blk, p0: visit, p1: fl.as_ptr().cast_mut(), p2: arg)
-                    .try_run()?
-                    .b0)
-            })
-        });
-    }
+    let visit = visit.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+    let arg = arg.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+    crate::common::rel_result(Some(index), || {
+        try_freelist_walk(index, metabuf, |blk, fl, _| {
+            Ok(crate::store::host::store_callback(
+                pg_leaf!(StoreCallback; n0: 12, n1: blk, p0: visit, p1: fl.as_ptr().cast_mut(), p2: arg),
+            )?
+            .b0)
+        })
+    });
 }
 pub unsafe extern "C" fn sift_store_free_stats(index: *mut sift_abi::HostRel) -> CFreeStats {
     unsafe {

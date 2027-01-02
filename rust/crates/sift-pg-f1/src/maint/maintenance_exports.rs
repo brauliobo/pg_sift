@@ -95,12 +95,10 @@ pub extern "C" fn sift_col_amvacuumcleanup(
     }
 }
 pub fn sift_col_f1_track_step(index: &HostRel) -> c_int {
-    unsafe {
-        pg_global::result_out(0, |o| {
-            *o = sift_rs_col_f1_track_step(&*index.as_ptr())?;
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(0, |o| {
+        *o = sift_rs_col_f1_track_step(index)?;
+        Ok(())
+    })
 }
 pub extern "C" fn sift_col_maint_worker_main(arg: usize) {
     crate::common::global_result(|| sift_rs_col_maint_worker(arg, 0));

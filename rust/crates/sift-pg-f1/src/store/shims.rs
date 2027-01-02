@@ -172,8 +172,7 @@ pub(crate) fn sift_f1s_wt_finish_try(wt: &sift_abi::HostWriteTarget) -> Result<(
 }
 pub(crate) use crate::store::shims::prelude::f1s_read_checked_page_rs as sift_f1s_read_checked_page_try;
 pub(crate) fn sift_f1s_test_shrink_gate_try() -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(StoreGate; n0: 0);
-    unsafe { a.try_call() }
+    crate::store::host::store_gate(pg_leaf!(StoreGate; n0: 0)).map(drop)
 }
 pub(crate) use crate::store::space_relocation::{
     cut_say_relocated_rs as sift_cut_say_relocated, cut_say_truncated_rs as sift_cut_say_truncated,

@@ -417,7 +417,7 @@ fn feed_peek(f: &mut BtFeed) -> Result<bool, SiftError> {
     if f.done {
         return Ok(false);
     }
-    let r = unsafe { pg_leaf!(RootPage; i32s_0: 6, p0:f.scan.as_ptr()).try_run()? };
+    let r = crate::engine::pg::gorder::run_root_page(pg_leaf!(RootPage; i32s_0: 6, p0:f.scan.as_ptr()))?;
     if !r.b0 {
         f.done = true;
         return Ok(false);

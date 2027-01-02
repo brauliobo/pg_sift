@@ -72,24 +72,22 @@ pub(crate) fn open_parent(index: &HostRel, table_oid: u32, pindex_oid: u32, star
 pub(crate) fn drop_parents(index: &HostRel, keep: &[u32]) -> Result<(), SiftError> {
     let child = index.oid();
     let mut stale = Vec::new();
-    unsafe {
-        SiftDependScanC::each(child, false, |e| {
-            if e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && !keep.contains(&e.rel) {
-                let rci =
-                    pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: e.rel, b1: true).try_run()?;
-                if rci.b0 {
-                    let rsj =
-                        pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: e.rel, b2: true).try_run()?;
-                    if !rsj.b0 {
-                        stale.push(e.rel);
-                    }
-                }
+    SiftDependScanC::each(child, false, |e| {
+        if e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && !keep.contains(&e.rel) {
+            if super::io::run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: e.rel, b1: true))?
+                .b0
+                && !super::io::run_build(
+                    pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 4, u32s_0: e.rel, b2: true),
+                )?
+                .b0
+            {
+                stale.push(e.rel);
             }
-            Ok(())
-        })?;
-        for old in stale {
-            pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 4, u32s_0: child, u32s_1: old).try_run()?;
         }
+        Ok(())
+    })?;
+    for old in stale {
+        super::io::run_build(pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 2, i32s_2: 4, u32s_0: child, u32s_1: old))?;
     }
     Ok(())
 }
@@ -99,8 +97,9 @@ pub(crate) fn open_table_of(index: &HostRel) -> Result<OpenRel<TableRel>, SiftEr
 }
 pub(crate) fn check_index(index: &HostRel, fk_name: &CStr) -> Result<i16, SiftError> {
     let im = rel_meta_info(index)?;
-    let ran =
-        unsafe { pg_leaf!(RootFormat; i32s_0: 10, u32s_0: im.indrelid, p0: fk_name.as_ptr().cast_mut()).try_run()? };
+    let ran = crate::build::pg::ops::run_root_format(
+        pg_leaf!(RootFormat; i32s_0: 10, u32s_0: im.indrelid, p0: fk_name.as_ptr().cast_mut()),
+    )?;
     conn_index_column_impl(index, ran.i32s_2 as i16)
 }
 pub(crate) fn connection_keys(
@@ -294,11 +293,11 @@ pub(crate) fn explain_connection(index: &HostRel, cnm: &str, s: &SiftConnSpecC) 
     )
 }
 pub(crate) fn set_connect_option(index: &HostRel, val: &CStr) -> Result<(), SiftError> {
-    let dup = sift_pg_base::pg::pstrdup_bytes_in_checked(core::ptr::null_mut(), (&val).to_bytes())?;
-    let _r = unsafe {
-        pg_leaf!(RootFormat; i32s_0: 16, p0: index.as_ptr(), p2: c"connect".as_ptr().cast_mut(), p3: dup).try_run()?
-    };
-    Ok(())
+    let dup = sift_pg_base::pg::pstrdup_bytes_in_checked(core::ptr::null_mut(), val.to_bytes())?;
+    crate::build::pg::ops::run_root_format(
+        pg_leaf!(RootFormat; i32s_0: 16, p0: index.as_ptr(), p2: c"connect".as_ptr().cast_mut(), p3: dup),
+    )
+    .map(drop)
 }
 pub(crate) fn check_key_for_enable(heap: &HostRel, index: &HostRel, tag_att: i16) -> Result<(bool, bool), SiftError> {
     check_key(heap, index)?;
@@ -335,8 +334,7 @@ pub(crate) fn directory_snapshot(index: &HostRel) -> Result<crate::store::ops::D
     })
 }
 pub(crate) fn init_fill_srf(fcinfo: &sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    let _r = unsafe { pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b5: true).try_run()? };
-    Ok(())
+    crate::build::pg::ops::run_root_arg(pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b5: true)).map(drop)
 }
 pub(crate) fn put_fill_srf_row(
     fcinfo: &sift_abi::HostCallInfo,
@@ -344,14 +342,12 @@ pub(crate) fn put_fill_srf_row(
     segments: i64,
     filled: i64,
 ) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 1, p0: fcinfo.as_ptr(), i32s_3: conn_idx, i64s_0: segments, i64s_1: filled);
-    unsafe { r.try_call() }
+    super::io::run_build(pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 1, p0: fcinfo.as_ptr(), i32s_3: conn_idx, i64s_0: segments, i64s_1: filled))
+        .map(drop)
 }
 pub(crate) fn set_stamp_horizon(stamp: &mut crate::abi::bm::SiftConnStampC, hz: u32) -> Result<(), SiftError> {
-    let _r = unsafe {
-        pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 2, p0: ptr::from_mut(stamp), u32s_0: hz).try_run()?
-    };
-    Ok(())
+    super::io::run_build(pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 2, p0: ptr::from_mut(stamp), u32s_0: hz))
+        .map(drop)
 }
 pub(crate) fn track_segment_inserted(index: &HostRel, e: &SiftSegEntry, xmin: u32) -> Result<u64, SiftError> {
     let seg = ptr::from_ref(e);

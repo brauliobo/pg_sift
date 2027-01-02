@@ -114,6 +114,12 @@ pub(crate) fn store_lock(op: StoreLock) -> Result<StoreLock, SiftError> {
 pub(crate) fn store_column(op: StoreColumn) -> Result<StoreColumn, SiftError> {
     unsafe { op.try_run() }
 }
+pub(crate) fn store_gate(op: StoreGate) -> Result<StoreGate, SiftError> {
+    unsafe { op.try_run() }
+}
+pub(crate) fn store_callback(op: StoreCallback) -> Result<StoreCallback, SiftError> {
+    unsafe { op.try_run() }
+}
 pub fn sift_stat_add(id: u32, delta: i64) {
     inspect_runtime(pg_leaf!(InspectRuntime; n0: 26, n1: id, i0: delta));
 }

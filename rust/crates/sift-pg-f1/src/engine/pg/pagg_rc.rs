@@ -121,9 +121,9 @@ pub(crate) fn key_text(index: &HostRel, def: &SiftColDef, key: i64) -> Result<us
     }
 }
 pub(crate) fn w128_numeric(value: crate::core::wide::SiftW128C, scale: c_int) -> Result<usize, SiftError> {
-    let r = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 4, u64s_0: value.lo, i64s_0: value.hi, i32s_2: scale).try_run()?
-    };
+    let r = super::cube_rd::run_planner(
+        pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 4, u64s_0: value.lo, i64s_0: value.hi, i32s_2: scale),
+    )?;
     Ok(r.u64s_0 as usize)
 }
 fn unit_preaggs(fcinfo: &sift_abi::HostCallInfo, hist: bool) -> Result<(), SiftError> {

@@ -56,26 +56,28 @@ impl SiftF1SrcC<'_> {
         crate::engine::pg::cube_rd::unit_request(self.reader(), self.source(), &self.unit, op)
     }
     pub(super) fn filter_types(&self, leaf: c_int, mask: u32, bits: &mut [u64]) -> Result<Option<bool>, SiftError> {
-        let r = ParallelPlanner { i32s_3: leaf, u32s_0: mask, p3: bits.as_mut_ptr().cast(), ..self.unit_request(16) };
-        let result = unsafe { r.try_run()? };
+        let result = super::cube_rd::run_planner(ParallelPlanner {
+            i32s_3: leaf,
+            u32s_0: mask,
+            p3: bits.as_mut_ptr().cast(),
+            ..self.unit_request(16)
+        })?;
         Ok(result.b1.then_some(result.b0))
     }
 }
 pub(super) fn src_fetch_row_impl(s: &mut SiftF1SrcC<'_>, tag: u64) -> Result<bool, SiftError> {
-    unsafe {
-        let blk = (tag >> 16) as u32;
-        let off = (tag & 0xFFFF) as u32;
-        if s.index_fetch().is_some() {
-            let r = pg_leaf!(RootPage; i32s_0: 9, p0: s.index_fetch().as_ptr(), p1: s.snap().as_ptr(), p2: s.fslot().as_ptr(), u32s_0: blk, u32s_1: off)
-                .try_run()?;
-            Ok(r.b0)
-        } else {
-            let r =
-            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 7, p0: s.rels.heap, p1: s.snap().as_ptr(), p2: s.fslot().as_ptr(), u32s_0: blk, u32s_1: off).try_run()?
-        ;
-            Ok(r.b0)
-        }
-    }
+    let (blk, off) = ((tag >> 16) as u32, (tag & 0xFFFF) as u32);
+    Ok(if s.index_fetch().is_some() {
+        super::gorder::run_root_page(
+            pg_leaf!(RootPage; i32s_0: 9, p0: s.index_fetch().as_ptr(), p1: s.snap().as_ptr(), p2: s.fslot().as_ptr(), u32s_0: blk, u32s_1: off),
+        )?
+        .b0
+    } else {
+        super::cube_rd::run_json(
+            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 7, p0: s.rels.heap, p1: s.snap().as_ptr(), p2: s.fslot().as_ptr(), u32s_0: blk, u32s_1: off),
+        )?
+        .b0
+    })
 }
 pub extern "C" fn sift_f1_src_fetch_row(s: &mut SiftF1SrcC<'_>, tag: u64) -> bool {
     crate::common::global_result_out(false, |out| Ok(*out = src_fetch_row_impl(s, tag)?))
@@ -95,11 +97,10 @@ fn fetch_columns<const N: usize>(
     if atts.len() > N {
         return Err(SiftError::invariant("too many document columns"));
     }
-    let r = unsafe {
+    let r = super::cube_rd::run_json(
         pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: ptr::addr_of_mut!(s.base), u64s_0: tag,
-            p1: atts.as_ptr().cast_mut(), i32s_3: atts.len() as c_int, p2: vals.as_mut_ptr(), p3: nulls.as_mut_ptr())
-        .try_run()?
-    };
+            p1: atts.as_ptr().cast_mut(), i32s_3: atts.len() as c_int, p2: vals.as_mut_ptr(), p3: nulls.as_mut_ptr()),
+    )?;
     Ok(r.b3)
 }
 fn heap_column(s: &mut SiftF1SrcC<'_>, tag: u64, att: i16) -> Result<Document, SiftError> {
@@ -154,8 +155,10 @@ pub(super) fn fetch_doc(s: &mut SiftF1SrcC<'_>, tag: u64, att: c_int) -> Result<
     }
 }
 fn doc_type(doc: usize, leaf: &SiftSrcLeafC) -> Result<u8, SiftError> {
-    let r = unsafe { pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 0, u64s_0: doc as u64, p0: leaf.path).try_run()? };
-    Ok(r.i32s_2 as u8)
+    Ok(
+        super::cube_rd::run_json(pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 0, u64s_0: doc as u64, p0: leaf.path))?
+            .i32s_2 as u8,
+    )
 }
 fn fetch_types(
     s: &mut SiftF1SrcC<'_>,

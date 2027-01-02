@@ -45,29 +45,30 @@ fn in_tid_range(s: &mut SiftF1SrcC<'_>, tag: u64) -> Result<bool, SiftError> {
         if !src_fetch_row_impl(s, tag)? {
             return Ok(false);
         }
-        let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: s.fslot().as_ptr(), b4: true);
-        unsafe { rs.try_call()? };
+        let rs = super::cube_rd::run_planner(
+            pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: s.fslot().as_ptr(), b4: true),
+        )?;
         (u64::from(rs.u32s_0) << 16) | u64::from(rs.u32s_1)
     };
     Ok((s.tid_lo..s.tid_hi).contains(&key))
 }
 pub extern "C" fn sift_f1_src_tid_pages(s: &mut SiftF1SrcC<'_>) -> *const SiftFilter {
-    unsafe {
-        pg_global::result_out(ptr::null(), |out| {
-            let rn = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 20, p0: ptr::from_ref(s.reader().ops()).cast_mut(), p1: s.source().as_ptr())
-                .try_run()?;
-            let nblocks = u64::from(rn.u32s_0) * SIFT_SB_PAGES as u64;
-            let (lo, hi) = if s.tid_lo < s.tid_hi && nblocks > 0 {
-                (s.tid_lo >> 16, (s.tid_hi >> 16).min(nblocks - 1))
-            } else {
-                (1, 0)
-            };
-            let rf = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 2, p0: s.memory().as_ptr(), u64s_0: lo, u64s_1: hi)
-                .try_run()?;
-            *out = rf.p1.cast();
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(ptr::null(), |out| {
+        let rn = super::cube_rd::run_planner(
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 20, p0: ptr::from_ref(s.reader().ops()).cast_mut(), p1: s.source().as_ptr()),
+        )?;
+        let nblocks = u64::from(rn.u32s_0) * SIFT_SB_PAGES as u64;
+        let (lo, hi) = if s.tid_lo < s.tid_hi && nblocks > 0 {
+            (s.tid_lo >> 16, (s.tid_hi >> 16).min(nblocks - 1))
+        } else {
+            (1, 0)
+        };
+        let rf = super::cube_rd::run_json(
+            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 2, p0: s.memory().as_ptr(), u64s_0: lo, u64s_1: hi),
+        )?;
+        *out = rf.p1.cast();
+        Ok(())
+    })
 }
 pub fn sift_f1_src_tid_narrow(s: &mut SiftF1SrcC<'_>, b: &mut SiftAggBatchC) -> bool {
     unsafe {
@@ -99,17 +100,16 @@ fn test_documents(
     rows: &[u32],
     passed: &mut [u64],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let tags = crate::engine::pg::src_docs::row_tags(s, rows)?;
-        for (&row, tag) in rows.iter().zip(tags) {
-            if let Document::Value(doc) = fetch_doc(s, tag, attno)? {
-                let re = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 0, u64s_0: doc as u64, u64s_1: key)
-                    .try_run()?;
-                passed[row as usize >> 6] |= u64::from(re.b0) << (row & 63);
-            }
+    let tags = crate::engine::pg::src_docs::row_tags(s, rows)?;
+    for (&row, tag) in rows.iter().zip(tags) {
+        if let Document::Value(doc) = fetch_doc(s, tag, attno)? {
+            let re = super::cube_rd::run_json(
+                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 0, u64s_0: doc as u64, u64s_1: key),
+            )?;
+            passed[row as usize >> 6] |= u64::from(re.b0) << (row & 63);
         }
-        Ok(())
     }
+    Ok(())
 }
 fn src_filter_key_impl(s: &mut SiftF1SrcC<'_>, t: &SiftF1TypeTestC, bits: &mut RowMask<'_>) -> Result<bool, SiftError> {
     unsafe {

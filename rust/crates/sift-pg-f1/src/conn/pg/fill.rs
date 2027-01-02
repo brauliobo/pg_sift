@@ -291,12 +291,10 @@ pub fn sift_conn_probe_batch(p: &mut SiftConnProbeC, keys: &[i64], nulls: &[u64]
 }
 pub extern "C" fn sift_conn_rows_of(rel: Option<&HostRel>) -> f64 {
     let Some(rel) = rel else { return 0.0 };
-    unsafe {
-        sift_pg_base::pg::frame::global::result_out(0.0f64, |out| {
-            *out = sift_r3_scope_parent_rows(rel)?;
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(0.0f64, |out| {
+        *out = sift_r3_scope_parent_rows(rel)?;
+        Ok(())
+    })
 }
 pub fn sift_conn_fill_end(fill: Option<&mut SiftColFillC>) {
     if let Some(fill) = fill

@@ -115,10 +115,18 @@ pub(crate) fn col_rel_info(index: &HostRel, private_cx: Option<McxtRef<'_>>) -> 
         })
     }
 }
-pub(super) fn run_worker_leaf(op: ParallelWorker) -> Result<ParallelWorker, SiftError> {
+pub(crate) fn run_worker_leaf(op: ParallelWorker) -> Result<ParallelWorker, SiftError> {
     unsafe { op.try_run() }
 }
-pub(super) fn run_root_format(op: RootFormat) -> Result<RootFormat, SiftError> {
+pub(crate) fn run_root_format(op: RootFormat) -> Result<RootFormat, SiftError> {
+    unsafe { op.try_run() }
+}
+pub(crate) fn run_root_desc(op: RootDescriptor) -> Result<RootDescriptor, SiftError> {
+    unsafe { op.try_run() }
+}
+pub(crate) fn run_root_arg(
+    op: crate::abi::pg_req::RootArgument,
+) -> Result<crate::abi::pg_req::RootArgument, SiftError> {
     unsafe { op.try_run() }
 }
 pub(crate) fn pg_make_row(
@@ -394,7 +402,7 @@ pub extern "C" fn sift_col_ambuild(
     out.cast()
 }
 pub extern "C" fn sift_col_ambuildempty(index: &HostRel) {
-    unsafe { pg_global::result(|| sift_r3_bld_init_meta(index, true)) };
+    crate::common::global_result(|| sift_r3_bld_init_meta(index, true));
 }
 pub extern "C" fn sift_scope_refuse(
     what: Option<PgRef<'_, c_char>>,

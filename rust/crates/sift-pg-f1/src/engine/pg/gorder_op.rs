@@ -361,9 +361,9 @@ pub(crate) fn release_rows(
     if answered {
         for (tid, values, nulls) in w.rows(nkeys) {
             let (values, nulls) = (values.as_ptr().cast_mut(), nulls.as_ptr().cast_mut());
-            unsafe {
-                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: rows.as_ptr(), p1: values, p2: nulls, u64s_0: tid, b0: true).try_run()?
-            };
+            super::cube_rd::run_json(
+                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: rows.as_ptr(), p1: values, p2: nulls, u64s_0: tid, b0: true),
+            )?;
         }
     }
     stats.batches += u64::from(answered);

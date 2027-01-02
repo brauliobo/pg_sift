@@ -187,14 +187,15 @@ impl<'a> HybridSource<'a> {
         Some(unsafe { sift_tidbridge_probe_vec(bridge.as_ptr().cast(), rows, live, n, kept, score) }.max(0) as usize)
     }
     pub(crate) fn close(self) -> Result<(), SiftError> {
-        unsafe {
-            if self.source.is_some() {
-                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: self.source.as_ptr(), b1: true)
-                    .try_run()?;
-            }
-            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: self.relation.as_ptr(), b0: false).try_run()?;
+        if self.source.is_some() {
+            super::cube_rd::run_json(
+                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: self.source.as_ptr(), b1: true),
+            )?;
         }
-        Ok(())
+        super::cube_rd::run_planner(
+            pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: self.relation.as_ptr(), b0: false),
+        )
+        .map(drop)
     }
 }
 /// The column of `att` in an input, added when it is not there yet.
@@ -226,11 +227,11 @@ impl RowFold {
         let mut b = SiftAggBatchC::default();
         (b.n, b.col) = (n as u16, columns.as_mut_ptr().cast());
         (b.mask, b.tag) = (mask.as_ptr(), tags.as_ptr());
-        unsafe {
-            self.stats.add(|s| s.rows += n as u64);
-            let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 2, p0: self.fold.as_ptr(), p1: ptr::from_mut(&mut b), b0: false);
-            r.try_call()
-        }
+        self.stats.add(|s| s.rows += n as u64);
+        super::cube_rd::run_json(
+            pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 2, p0: self.fold.as_ptr(), p1: ptr::from_mut(&mut b), b0: false),
+        )
+        .map(drop)
     }
 }
 /// An input column of a fold.
@@ -314,9 +315,8 @@ pub(crate) fn open_row_fold(
 }
 /// The numeric `x / 10^scale` in the current context.
 pub(crate) fn scaled_numeric(x: i64, scale: c_int) -> Result<usize, SiftError> {
-    let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 6, i64s_0: x, i32s_3: scale);
-    unsafe { r.try_call() }?;
-    Ok(r.u64s_0 as usize)
+    Ok(super::cube_rd::run_json(pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 6, i64s_0: x, i32s_3: scale))?
+        .u64s_0 as usize)
 }
 /* ---- `f1_hybrid_ops` vtable callbacks ---- */
 pub extern "C" fn sift_rs_f1_hyb_scan_entry(
@@ -325,15 +325,15 @@ pub extern "C" fn sift_rs_f1_hyb_scan_entry(
     arg: Option<PgRef<'_, c_void>>,
 ) {
     let arg = arg.map_or(ptr::null_mut(), PgRef::as_ptr);
-    unsafe {
-        pg_result(ptr::null_mut(), || {
-            sift_rs_f1_hybrid_scan(s, |batch| {
-                let batch = ptr::from_ref(batch).cast_mut();
-                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 6, p0: sink as *mut (), p1: arg, p2: batch)
-                    .try_call()
-            })
+    crate::common::rel_result(None, || {
+        sift_rs_f1_hybrid_scan(s, |batch| {
+            let batch = ptr::from_ref(batch).cast_mut();
+            super::cube_rd::run_json(
+                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 6, p0: sink as *mut (), p1: arg, p2: batch),
+            )
+            .map(drop)
         })
-    };
+    });
 }
 pub extern "C" fn sift_rs_f1_hyb_survey_entry(s: Option<&HybridScan>) -> u64 {
     let Some(s) = s else { return 1 };

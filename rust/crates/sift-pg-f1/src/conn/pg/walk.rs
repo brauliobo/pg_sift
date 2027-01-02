@@ -138,8 +138,7 @@ pub(crate) fn sift_r3_conn_xid_aborted(xid: u32, out: &mut bool) {
     unsafe { *out = sift_xid_state(xid) == SIFT_XID_ABORTED };
 }
 pub(crate) fn sift_r3_conn_tags_fill_cb(tags: &mut SiftConnTagsC) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 7, p0: ptr::from_mut(tags));
-    unsafe { r.try_call() }
+    super::io::run_build(pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 7, p0: ptr::from_mut(tags))).map(drop)
 }
 /// The rows of a write buffer, or none for another segment.
 pub(crate) fn sift_r3_conn_wbuf_rows(index: &HostRel, e: &SiftSegEntry) -> Result<Option<u64>, SiftError> {
@@ -152,13 +151,12 @@ pub(crate) fn sift_r3_conn_wbuf_rows(index: &HostRel, e: &SiftSegEntry) -> Resul
 /// The rows inserted since `st`, or none when the stamp does not say.
 pub(crate) fn sift_r3_conn_stamp_inserted_since(st: &SiftConnStampC, horizon: u32) -> Option<u64> {
     let st = ptr::from_ref(st).cast_mut();
-    unsafe {
-        sift_pg_base::pg::frame::global::result_out(None, |out| {
-            let r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: st, u32s_0: horizon).try_run()?;
-            *out = r.b0.then_some(r.u64s_0);
-            Ok(())
-        })
-    }
+    crate::common::global_result_out(None, |out| {
+        let r =
+            super::io::run_build(pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: st, u32s_0: horizon))?;
+        *out = r.b0.then_some(r.u64s_0);
+        Ok(())
+    })
 }
 /* ---- Public C connection entrypoints ---- */
 pub extern "C" fn sift_conn_inserted_rows(_heap: Option<&HostRel>, index: &HostRel, stamp: &SiftConnStampC) -> u64 {

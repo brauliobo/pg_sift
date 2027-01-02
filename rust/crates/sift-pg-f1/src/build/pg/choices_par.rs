@@ -398,7 +398,7 @@ pub(crate) fn say_final_layout(
     Ok(())
 }
 pub(crate) fn open_choices_srf(fcinfo: &HostCallInfo) -> Result<(OpenRel, OpenRel<TableRel>, CString), SiftError> {
-    let ra = unsafe { pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b0: true, b5: true).try_run()? };
+    let ra = super::ops::run_root_arg(pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b0: true, b5: true))?;
     let idx = crate::root::pg_callbacks::col_open_inspect(ra.u32s_0)?;
     let im = rel_meta_info(&idx)?;
     let heap = OpenRel::<TableRel>::open(im.indrelid, LockMode::ACCESS_SHARE)?;

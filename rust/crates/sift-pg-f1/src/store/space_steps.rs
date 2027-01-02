@@ -38,10 +38,9 @@ impl Step<'_> {
             Self::Shrink { .. } => 2,
             Self::Chain(_) => 3,
         };
-        let r = unsafe {
-            pg_leaf!(StoreCallback; p1: ptr::from_mut(&mut self).cast::<c_void>(), p0: rel.as_ptr(), n1: id, n0: 13)
-                .try_run()?
-        };
+        let r = crate::store::host::store_callback(
+            pg_leaf!(StoreCallback; p1: ptr::from_mut(&mut self).cast::<c_void>(), p0: rel.as_ptr(), n1: id, n0: 13),
+        )?;
         Ok(r.b0)
     }
     fn execute(&mut self, rel: &HostRel, wt: &HostWriteTarget) -> Result<(), SiftError> {

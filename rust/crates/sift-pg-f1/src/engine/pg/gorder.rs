@@ -80,7 +80,7 @@ impl Winners {
 /// A slot for rows of a table. Dropping it gives it back.
 #[derive(Debug)]
 pub(crate) struct HeapRowSlot(NonNull<HostSlot>);
-fn run_root_page(op: RootPage) -> Result<RootPage, SiftError> {
+pub(crate) fn run_root_page(op: RootPage) -> Result<RootPage, SiftError> {
     unsafe { op.try_run() }
 }
 impl HeapRowSlot {
@@ -293,7 +293,9 @@ pub(crate) fn ucol_add(p: &mut WalkHost<'_>, att: i16) -> Result<bool, SiftError
         if leaf < 0 {
             return Ok(None);
         }
-        let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: p.heap.as_ptr()).try_run()? };
+        let rtd = crate::build::pg::ops::run_root_desc(
+            pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: p.heap.as_ptr()),
+        )?;
         Ok(Some((leaf, rtd.u32s_0)))
     })
 }

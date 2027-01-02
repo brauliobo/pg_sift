@@ -201,12 +201,9 @@ struct TopNSrc<'a> {
     _cx: PgMemCtx<'a>,
 }
 unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {
-    unsafe {
-        pg_global::result(|| {
-            let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 4, p0: t, b0: true);
-            r.try_call()
-        });
-    }
+    crate::common::global_result(|| {
+        super::cube_rd::run_json(pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 4, p0: t, b0: true)).map(drop)
+    });
 }
 unsafe extern "C" fn topn_unused_tramp(_src: *mut c_void, _t: *mut c_void, _tok: *const c_void) {
     crate::common::global_result(|| {
