@@ -191,7 +191,7 @@ impl<'a> Facts<'a> {
     }
 }
 
-pub(super) extern "C" fn agg_date_in_range(node: Expr<'_>, low: i32, high: i32) -> bool {
+pub extern "C" fn agg_date_in_range(node: Expr<'_>, low: i32, high: i32) -> bool {
     ile_pg_entry!(false, { Facts::NONE.has_date_in(node, Range::new(low.into(), high.into()), false) })
 }
 pub(super) extern "C" fn agg_int_const_in(node: Expr<'_>, low: i64, high: i64, null_ok: bool) -> bool {

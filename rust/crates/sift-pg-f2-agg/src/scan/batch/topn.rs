@@ -530,11 +530,9 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                         };
                         if s.time_slot[k] >= 0 && spec_r.order[k].nulls_first {
                             let hatt = sift_agg_input_attno(in_p, spec_r.key[k].attno);
-                            let mut nn = false;
-                            sift_pg_base::pg::error::pg_try(|e| {
-                                leaf::primitives::tuple_desc_attr_42_1(c.heap, c.snap, hatt, &mut nn, e)
-                            })?;
-                            s.time_not_null[k] = nn;
+                            let mut req = leaf::primitives::TupleDescAttr421::new(c.heap, c.snap, hatt);
+                            sift_pg_base::pg::error::pg_try(|e| req.call(&mut *e))?;
+                            s.time_not_null[k] = req.flag0;
                         }
                     }
                     s.lead_key = f.nkey() > 0

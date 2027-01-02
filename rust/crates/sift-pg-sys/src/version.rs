@@ -225,3 +225,66 @@ pub unsafe fn make_partition_pruneinfo(
         (*(*list).elements.add(at as usize)).ptr_value.cast()
     }
 }
+
+/// Converts date/timestamp values (`0`=date->tz, `1`=date->ts, `2`=ts->tz), returning `(value, overflow)` across PG 17/18/19.
+pub unsafe fn time_to_tz(op: core::ffi::c_int, v: i64) -> (i64, core::ffi::c_int) {
+    #[cfg(feature = "pg19")]
+    unsafe {
+        let mut esc = pg::ErrorSaveContext {
+            type_: pg::NodeTag::T_ErrorSaveContext,
+            error_occurred: false,
+            details_wanted: false,
+            error_data: null_mut(),
+        };
+        let esc_p = (&raw mut esc).cast();
+        let t = match op {
+            0 => pg::date2timestamptz_safe(v as pg::DateADT, esc_p),
+            1 => pg::date2timestamp_safe(v as pg::DateADT, esc_p),
+            _ => pg::timestamp2timestamptz_safe(v, esc_p),
+        };
+        (t, if esc.error_occurred { if v < 0 { -1 } else { 1 } } else { 0 })
+    }
+    #[cfg(not(feature = "pg19"))]
+    unsafe {
+        let mut ovf = 0;
+        let t = match op {
+            0 => pg::date2timestamptz_opt_overflow(v as pg::DateADT, &raw mut ovf),
+            1 => pg::date2timestamp_opt_overflow(v as pg::DateADT, &raw mut ovf),
+            _ => pg::timestamp2timestamptz_opt_overflow(v, &raw mut ovf),
+        };
+        (t, ovf)
+    }
+}
+
+/// Whether `attnum` of `rel` has a validated NOT NULL constraint visible to `snap`.
+pub unsafe fn att_notnull_visible(rel: pg::Relation, snap: pg::Snapshot, attnum: pg::AttrNumber) -> bool {
+    let precedes = |a: u32, b: u32| if a < 3 || b < 3 { a < b } else { (a.wrapping_sub(b) as i32) < 0 };
+    unsafe {
+        if !(*pg::TupleDescAttr((*rel).rd_att, (attnum - 1) as usize)).attnotnull {
+            return false;
+        }
+        let hoid = (*(*rel).rd_rel).oid;
+        #[cfg(not(feature = "pg17"))]
+        {
+            let tup = pg::findNotNullConstraintAttnum(hoid, attnum);
+            if tup.is_null() {
+                return false;
+            }
+            let con = &*pg::GETSTRUCT::<pg::FormData_pg_constraint>(tup);
+            let ok = con.convalidated && precedes(pg::HeapTupleHeaderGetXmin((*tup).t_data), (*snap).xmin);
+            pg::heap_freetuple(tup);
+            ok
+        }
+        #[cfg(feature = "pg17")]
+        {
+            let tup = pg::SearchSysCache2(
+                pg::SysCacheIdentifier::ATTNUM,
+                pg::ObjectIdGetDatum(hoid),
+                pg::Int16GetDatum(attnum),
+            );
+            let ok = precedes(pg::HeapTupleHeaderGetXmin((*tup).t_data), (*snap).xmin);
+            pg::ReleaseSysCache(tup);
+            ok
+        }
+    }
+}

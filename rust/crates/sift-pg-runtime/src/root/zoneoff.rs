@@ -89,6 +89,31 @@ pub unsafe extern "C" fn zone_open(cxt: *mut HostMemCtx, tz: *const c_void) -> *
 pub unsafe extern "C" fn zone_is_utc(tz: *const c_void) -> bool {
     unsafe { tz_is_utc(tz.cast()) }
 }
+pub fn zone_day_window(
+    tz: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::pg_tz>,
+    cxt: sift_pg_base::pg::McxtRef<'_>,
+    t: i64,
+) -> Result<(i64, i64, i64, i32), SiftError> {
+    let mut z = ZoneOff {
+        tz: tz.as_ptr().cast(),
+        cxt: cxt.as_ptr(),
+        lo: i64::MAX,
+        hi: i64::MIN,
+        reach: i64::MAX,
+        n: 0,
+        cap: 0,
+        from: core::ptr::null_mut(),
+        off: core::ptr::null_mut(),
+    };
+    let span = 2 * USECS_PER_DAY;
+    cover(&mut z, t - span, t + span)?;
+    let (from, off) = pieces(&z);
+    let i0 = if z.n > 1 { from[1] } else { 0 };
+    let i1 = off[0];
+    let i2 = if z.n > 1 { off[1] } else { off[0] };
+    let s0 = if t >= z.reach || z.n > 2 { -1 } else { z.n };
+    Ok((i0, i1, i2, s0))
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zone_cover(z: *mut ZoneOff, lo: i64, hi: i64) {
     unsafe { pg_global::result(|| z.as_mut().map_or(Ok(()), |z| cover(z, lo, hi))) };

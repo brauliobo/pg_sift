@@ -1,5 +1,5 @@
 use sift_pg_base::pg::frame::global as pg_global;
-pub(crate) mod bounds;
+pub mod bounds;
 pub mod dim_keys;
 pub mod exists_plan;
 mod exists_raise;

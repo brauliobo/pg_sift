@@ -175,4 +175,22 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_col_plan_synopsis_has_preagg_meta: crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_has_preagg_meta,
     sift_col_plan_synopsis_refresh: crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_refresh,
     fmix64: crate::f2::agg::two::core::spine::fmix64,
+    sift_agg_qual_private_strategy: sift_pg_agg_plan::plan::qual::exports::sift_agg_qual_private_strategy,
+    sift_op_strategies: |opno| {
+        Ok(sift_pg_agg_plan::plan::host::inlines::sift_op_strategies(u64::from(opno))?.as_ptr().cast())
+    },
+    sift_agg_json_text_unambiguous: sift_pg_agg_plan::plan::qual::exports::sift_agg_json_text_unambiguous,
+    sift_store_deconstruct_array: sift_pg_runtime::crt::host::store::sift_store_deconstruct_array,
+    sift_agg_scaled_numeric: sift_pg_agg_exec::abi::host_shims::sift_agg_scaled_numeric,
+    zone_day_window: sift_pg_runtime::root::zoneoff::zone_day_window,
+    zone_is_utc: sift_pg_runtime::root::zoneoff::zone_is_utc,
+    sift_numeric_int8: sift_pg_agg_plan::plan::host::inlines::sift_numeric_int8,
+    sift_text_bytes_equal: sift_pg_agg_exec::vexpr::host::sift_text_bytes_equal,
+    agg_node_quiet: sift_pg_agg_plan::ile::safety::agg_node_quiet,
+    agg_node_may_raise: sift_pg_agg_plan::ile::safety::agg_node_may_raise,
+    agg_node_has_exec_param: sift_pg_agg_plan::ile::safety::agg_node_has_exec_param,
+    agg_node_alone: sift_pg_agg_plan::ile::safety::agg_node_alone,
+    sift_agg_cells_pgexpr_ok: sift_pg_agg_plan::plan::unnest::cells::sift_agg_cells_pgexpr_ok,
+    agg_coll_det: |coll| sift_pg_agg_plan::plan::host::inlines::agg_coll_det(u64::from(coll)),
+    agg_date_in_range: sift_pg_agg_plan::ile::bounds::agg_date_in_range,
 };

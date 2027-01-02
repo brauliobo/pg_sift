@@ -276,4 +276,33 @@ pub struct AggHost {
         sift_pg_base::host_type!(rs_unsafe, (&sift_abi::HostRel, *mut bool), bool),
     pub sift_col_plan_synopsis_refresh: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, bool, bool), ()),
     pub fmix64: sift_pg_base::host_type!(rs_safe, (u64), u64),
+    pub sift_agg_qual_private_strategy: sift_pg_base::host_type!(c_unsafe, (u32, u32), c_int),
+    pub sift_op_strategies:
+        sift_pg_base::host_type!(rs_safe, (u32), Result<*mut sift_abi::PgList, sift_host::SiftError>),
+    pub sift_agg_json_text_unambiguous: sift_pg_base::host_type!(c_unsafe, (*const c_char), bool),
+    pub sift_store_deconstruct_array: sift_pg_base::host_type!(
+        c_unsafe,
+        (*mut sift_pg_sys::pg::ArrayType, u32, *mut *mut usize, *mut *mut bool, *mut c_int),
+        ()
+    ),
+    pub sift_agg_scaled_numeric: sift_pg_base::host_type!(c_unsafe, (sift_abi::ffi::CSiftI128, c_int), u64),
+    pub zone_day_window: sift_pg_base::host_type!(
+        rs_safe,
+        (PgRef<'_, sift_pg_sys::pg::pg_tz>, sift_pg_base::pg::McxtRef<'_>, i64),
+        Result<(i64, i64, i64, i32), sift_host::SiftError>
+    ),
+    pub zone_is_utc: sift_pg_base::host_type!(c_unsafe, (*const c_void), bool),
+    pub sift_numeric_int8: sift_pg_base::host_type!(
+        rs_safe,
+        (Option<PgRef<'_, sift_pg_sys::pg::NumericData>>),
+        Result<(i64, bool), sift_host::SiftError>
+    ),
+    pub sift_text_bytes_equal: sift_pg_base::host_type!(c_safe, (u32), bool),
+    pub agg_node_quiet: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::PgNode), bool),
+    pub agg_node_may_raise: sift_pg_base::host_type!(c_safe, (Option<PgRef<'_, sift_pg_sys::pg::Node>>), bool),
+    pub agg_node_has_exec_param: sift_pg_base::host_type!(c_unsafe, (*const sift_abi::PgNode), bool),
+    pub agg_node_alone: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::PgNode), bool),
+    pub sift_agg_cells_pgexpr_ok: sift_pg_base::host_type!(c_safe, (Option<PgRef<'_, sift_abi::PgNode>>), bool),
+    pub agg_coll_det: sift_pg_base::host_type!(rs_safe, (u32), Result<bool, sift_host::SiftError>),
+    pub agg_date_in_range: sift_pg_base::host_type!(c_safe, (Option<PgRef<'_, sift_pg_sys::pg::Node>>, i32, i32), bool),
 }

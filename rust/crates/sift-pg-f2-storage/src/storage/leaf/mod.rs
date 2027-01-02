@@ -1,12 +1,40 @@
+pub(super) trait LeafOut {
+    fn into_err(self) -> Option<sift_host::SiftError>;
+}
+impl LeafOut for () {
+    #[inline]
+    fn into_err(self) -> Option<sift_host::SiftError> {
+        None
+    }
+}
+impl LeafOut for Result<(), sift_host::SiftError> {
+    #[inline]
+    fn into_err(self) -> Option<sift_host::SiftError> {
+        self.err()
+    }
+}
 macro_rules! leaf_try {
     ($name:ident, |$r:ident| $body:expr) => {
         impl super::$name {
             pub(super) unsafe fn run(mut self, err: Option<&mut SiftErrBuf>) -> (SiftStatus, Self) {
                 let $r = &mut self;
+                let mut out = None;
+                let err_p = err.map_or(core::ptr::null_mut(), core::ptr::from_mut);
                 let status = unsafe {
-                    sift_pg_base::pg::pg_try_eb(err.map_or(core::ptr::null_mut(), core::ptr::from_mut), || {
-                        $body;
-                    })
+                    let st = sift_pg_base::pg::pg_try_eb(err_p, || {
+                        out = Some((|| $body)());
+                    });
+                    if st != SiftStatus::Ok {
+                        st
+                    } else if let Some(e) = out.and_then(crate::storage::leaf::LeafOut::into_err) {
+                        if err_p.is_null() {
+                            SiftStatus::ErrInvariant
+                        } else {
+                            crate::guard::write_error(&mut *err_p, &e)
+                        }
+                    } else {
+                        SiftStatus::Ok
+                    }
                 };
                 (status, self)
             }
@@ -215,9 +243,10 @@ pub unsafe fn pg_placeholder_datum(
             };
         }
         if typid == 1700 && non_empty_text {
-            let mut datum = 0u64;
-            let status = primitives::relations::sift_pg_f2agg_direct_function_call1_33_4_5(&mut datum, err);
-            return (status, datum);
+            return match primitives::f2s_pg_datum_op(13, 0.0, 0, 0, 0, 0, 0) {
+                Ok(datum) => (SiftStatus::Ok, datum as u64),
+                Err(e) => (crate::guard::write_error(err, &e), 0),
+            };
         }
         let (status, info) = primitives::GetTyplenbyvalalign::new(typid).with_status(err);
         *ok_out = info.flag0;

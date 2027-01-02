@@ -19,6 +19,7 @@ AND_EXPR
 ANYELEMENTOID
 ANY_SUBLINK
 ARRAY_SUBLINK
+ATTNUM
 ATTSTATSSLOT_NUMBERS
 ATTSTATSSLOT_VALUES
 AbortCurrentTransaction
@@ -279,6 +280,7 @@ EquivalenceClass
 EquivalenceMember
 ErrorContextCallback
 ErrorData
+ErrorSaveContext
 EstimateSnapshotSpace
 EstimationInfo
 EvalPlanQual
@@ -403,6 +405,7 @@ ForeignPath
 ForkNumber
 FormData_pg_attribute
 FormData_pg_class
+FormData_pg_constraint
 FormData_pg_index
 FormData_pg_statistic
 FormIndexDatum
@@ -1305,6 +1308,7 @@ adjust_appendrel_attrs_multilevel
 amvalidate
 appendBinaryStringInfo
 appendStringInfoString
+array_contains_nulls
 array_create_iterator
 array_free_iterator
 array_in
@@ -1355,6 +1359,7 @@ build_expression_pathkey
 build_reloptions
 build_simple_rel
 bytea
+canonicalize_qual
 checkExprHasSubLink
 check_enable_rls
 check_functions_in_node
@@ -1405,6 +1410,10 @@ creating_extension
 cstring_to_text
 cstring_to_text_with_len
 date2j
+date2timestamp_opt_overflow
+date2timestamp_safe
+date2timestamptz_opt_overflow
+date2timestamptz_safe
 date_pl_interval
 date_timestamp
 date_timestamptz
@@ -1486,6 +1495,7 @@ expression_tree_mutator_impl
 expression_tree_walker_impl
 extract_actual_clauses
 fetch_upper_rel
+findNotNullConstraintAttnum
 find_all_inheritors
 find_base_rel
 find_inheritance_children
@@ -1551,6 +1561,7 @@ get_namespace_name
 get_namespace_oid
 get_negator
 get_op_hash_functions
+get_op_opfamily_properties
 get_op_opfamily_strategy
 get_opclass_family
 get_opcode
@@ -1632,6 +1643,7 @@ init_dummy_sjinfo
 initial_cost_nestloop
 int2in
 int32
+int4_numeric
 int4in
 int64
 int64_to_numeric
@@ -1654,6 +1666,7 @@ jsonb_bool
 jsonb_exists
 jsonb_float4
 jsonb_float8
+jsonb_in
 jsonb_int2
 jsonb_int4
 jsonb_int8
@@ -1920,9 +1933,13 @@ text_to_cstring
 textlen
 time_out
 time_t_to_timestamptz
+timestamp2timestamptz_opt_overflow
+timestamp2timestamptz_safe
 timestamp2tm
+timestamp_date
 timestamp_pl_interval
 timestamp_trunc
+timestamptz_date
 timestamptz_pl_interval
 timestamptz_pl_interval_at_zone
 timestamptz_timestamp
