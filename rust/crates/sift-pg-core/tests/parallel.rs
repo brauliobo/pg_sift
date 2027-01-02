@@ -30,7 +30,7 @@ fn compact_queue_claims_only_nonempty_parts() {
     assert!(queue.init(&[0, 5, 0, 3, 0], Some(&[0, 1, 0, 9, 0]), 4));
     let mut claimed = Vec::new();
     let mut out = MaybeUninit::uninit();
-    while unsafe { sift_morsel_claim(head, 0, out.as_mut_ptr()) } {
+    while sift_morsel_claim(unsafe { head.as_ref() }, 0, Some(&mut out)) {
         let m = unsafe { out.assume_init() };
         claimed.extend((m.first..m.first + m.n).map(|i| (m.part, i)));
     }

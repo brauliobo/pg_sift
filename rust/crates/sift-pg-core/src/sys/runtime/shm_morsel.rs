@@ -13,10 +13,15 @@ pub unsafe fn morsel_queue_from_raw<'a>(head: *const MorselHead, parts: Option<u
     }
 }
 
-pub unsafe extern "C" fn sift_morsel_claim(head: *const MorselHead, participant: u32, m: *mut Morsel) -> bool {
-    let claimed = unsafe { morsel_queue_from_raw(head, None) }.claim(participant);
+pub extern "C" fn sift_morsel_claim(
+    head: Option<&MorselHead>,
+    participant: u32,
+    m: Option<&mut core::mem::MaybeUninit<Morsel>>,
+) -> bool {
+    let (Some(head), Some(m)) = (head, m) else { return false };
+    let claimed = unsafe { morsel_queue_from_raw(core::ptr::from_ref(head), None) }.claim(participant);
     if let Some(run) = claimed {
-        unsafe { m.write(run) };
+        m.write(run);
     }
     claimed.is_some()
 }

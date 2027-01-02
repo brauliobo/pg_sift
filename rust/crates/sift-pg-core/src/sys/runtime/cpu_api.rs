@@ -23,7 +23,7 @@ fn apply_level() {
     });
     run_rebinds();
 }
-unsafe extern "C" fn simd_assign(newval: c_int, _extra: *mut c_void) {
+extern "C" fn simd_assign(newval: c_int, _extra: *mut c_void) {
     SIMD_GUC.store(newval, Ordering::Relaxed);
     apply_level();
 }

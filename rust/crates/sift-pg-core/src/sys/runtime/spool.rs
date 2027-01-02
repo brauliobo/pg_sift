@@ -290,7 +290,8 @@ pub unsafe fn sift_spool_arena_init(arena: *mut SiftSpoolArena, budget: usize) {
         });
     }
 }
-pub unsafe extern "C" fn sift_spool_arena_used(arena: *mut SiftSpoolArena) -> usize {
+pub extern "C" fn sift_spool_arena_used(arena: Option<&SiftSpoolArena>) -> usize {
+    let arena = arena.map_or(core::ptr::null_mut(), |a| core::ptr::from_ref(a).cast_mut());
     unsafe { SpoolArena::from_raw(arena) }.map_or(0, SpoolArena::used)
 }
 pub fn sift_spool_resident(sref: CSiftSpoolRef) -> usize {
@@ -344,7 +345,7 @@ fn spool_begin_try<'a>(budget: usize) -> Result<*mut CSiftSpool<'a>, SiftError> 
 pub unsafe extern "C" fn sift_spool_budget(budget: usize) -> *mut SiftSpool {
     raise_if_err(spool_begin_try(budget)).cast()
 }
-pub unsafe extern "C" fn sift_spool_begin() -> *mut c_void {
+pub extern "C" fn sift_spool_begin() -> *mut c_void {
     unsafe { sift_spool_budget(sift_host_mem_budget_bytes(BUDGET_MAINT_MEM, 1, 1) / SPOOL_SHARES).cast() }
 }
 pub unsafe extern "C" fn sift_spool_pool(pool: *mut CSiftSpoolPool) -> *mut SiftSpool {
