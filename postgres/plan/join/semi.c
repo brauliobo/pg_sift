@@ -952,7 +952,7 @@ sift_ap_join_catalog(uint64 *out, SiftErrBuf *err)
 		ap_read_join_catalog(out);
 		return SIFT_STATUS_OK;
 	}
-	SIFT_LEAF_TRY(ap_read_join_catalog(out););
+	SIFT_LEAF_TRY(ap_read_join_catalog(out));
 }
 AP_PG_CALL(sift_ap_star_build, (ApStarBuild *a, SiftErrBuf *err), ap_e_s1_gen(a))
 AP_PG_CALL(sift_ap_star_exec, (ApStarExec *a, SiftErrBuf *err), ap_e_s1_exec(a))

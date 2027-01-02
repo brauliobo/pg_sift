@@ -210,7 +210,7 @@ void sift_ap_count_specs(void) { SIFT_PLAN_COUNT(specs); }
 void sift_ap_count_legs(void) { SIFT_PLAN_COUNT(legs); }
 SiftStatus sift_ap_parent_members(const EquivalenceClass *ec, uint64 *out, SiftErrBuf *err) {
 #if PG_VERSION_NUM < 180000
-	SIFT_LEAF_TRY(*out = SIFT_U64_PTR(sift_ec_parent_members(ec)););
+	SIFT_LEAF_TRY(*out = SIFT_U64_PTR(sift_ec_parent_members(ec)));
 #else
 	*out = SIFT_U64_PTR(ec->ec_members);
 	return SIFT_STATUS_OK;

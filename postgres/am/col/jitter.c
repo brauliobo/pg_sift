@@ -500,7 +500,7 @@ SiftStatus sift_pg_f1_test_order_fail(SiftErrBuf *err) {
 	);
 }
 SiftStatus sift_pg_f1_open_gate(SiftErrBuf *err) {
-	SIFT_TEST_LEAF_TRY(SIFT_COL_OPEN_GATE(););
+	SIFT_TEST_LEAF_TRY(SIFT_COL_OPEN_GATE());
 }
 SiftStatus sift_pg_f1_paranoid_read(void *heap, void *snap_p, const char *unit, uint64 blk, uint64 off, SiftErrBuf *err) {
 	SIFT_TEST_LEAF_TRY(

@@ -467,16 +467,16 @@ SiftStatus sift_pg_f1_table_index_fetch_begin(void *heap, uint64 *out_result, vo
 SiftStatus sift_pg_f1_table_index_fetch_end(void *ptr, SiftErrBuf *err) { CF_TRY(err, table_index_fetch_end(ptr)); }
 SiftStatus sift_pg_f1_run_step(void *idx, void *step, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) run_step(idx, false, r3_net_write_cb, step)); }
 SiftStatus sift_pg_f1_repair_gate(int64 num, SiftErrBuf *err) {
-	SIFT_TEST_LEAF_TRY(SIFT_TEST_GATE(sift_test_repair_gate, (int) num););
+	SIFT_TEST_LEAF_TRY(SIFT_TEST_GATE(sift_test_repair_gate, (int) num));
 }
 SiftStatus sift_pg_f1_fill_wait(SiftErrBuf *err) {
-	SIFT_TEST_LEAF_TRY(sift_test_phase_wait(SIFT_TEST_PHASE_COL_FILL););
+	SIFT_TEST_LEAF_TRY(sift_test_phase_wait(SIFT_TEST_PHASE_COL_FILL));
 }
 SiftStatus sift_pg_f1_test_inval(void *ptr, SiftErrBuf *err) {
-	SIFT_TEST_LEAF_TRY(sift_col_test_inval(ptr););
+	SIFT_TEST_LEAF_TRY(sift_col_test_inval(ptr));
 }
 SiftStatus sift_pg_f1_merge_panic(SiftErrBuf *err) {
-	SIFT_TEST_LEAF_TRY(elog(PANIC, "sift test: the merge stops before the segments replace the old ones"););
+	SIFT_TEST_LEAF_TRY(elog(PANIC, "sift test: the merge stops before the segments replace the old ones"));
 }
 SiftStatus sift_pg_f1_refresh_gate(bool flag, SiftErrBuf *err) {
 	SIFT_TEST_LEAF_TRY(
@@ -501,13 +501,13 @@ SiftStatus sift_pg_f1_rollup_gate(SiftErrBuf *err) {
 	);
 }
 SiftStatus sift_pg_f1_clear_point(SiftErrBuf *err) {
-	SIFT_TEST_LEAF_TRY(SIFT_CLEAR_TEST_POINT(););
+	SIFT_TEST_LEAF_TRY(SIFT_CLEAR_TEST_POINT());
 }
 SiftStatus sift_pg_f1_track_gate(int64 gate_kind, SiftErrBuf *err) {
-	SIFT_TEST_LEAF_TRY(sift_test_hold(gate_kind == 0 ? sift_test_col_track_gate : sift_test_col_track_decided_gate););
+	SIFT_TEST_LEAF_TRY(sift_test_hold(gate_kind == 0 ? sift_test_col_track_gate : sift_test_col_track_decided_gate));
 }
 SiftStatus sift_pg_f1_delete_wait(SiftErrBuf *err) {
-	SIFT_TEST_LEAF_TRY(sift_test_phase_wait(SIFT_TEST_PHASE_COL_DELETE););
+	SIFT_TEST_LEAF_TRY(sift_test_phase_wait(SIFT_TEST_PHASE_COL_DELETE));
 }
 SiftStatus sift_pg_f1_orphan_gate(uint64 *out_result, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
@@ -523,7 +523,7 @@ SiftStatus sift_pg_f1_orphan_gate(uint64 *out_result, SiftErrBuf *err) {
 	return status;
 }
 SiftStatus sift_pg_f1_track_wait(SiftErrBuf *err) {
-	SIFT_TEST_LEAF_TRY(SIFT_TEST_GATE(sift_test_cleanup_gate, 11););
+	SIFT_TEST_LEAF_TRY(SIFT_TEST_GATE(sift_test_cleanup_gate, 11));
 }
 void sift_pg_f1_test_mutant(bool *armed) {
 	*armed = false;

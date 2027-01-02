@@ -64,7 +64,7 @@ SiftStatus sift_ast_equal(const Node *node, const Node *other, uint64 *out, Sift
 			return SIFT_STATUS_OK;
 		}
 	}
-	SIFT_LEAF_TRY(*out = equal(node, other););
+	SIFT_LEAF_TRY(*out = equal(node, other));
 }
 SiftStatus
 sift_ast_copy(const Node *node, uint64 *out, SiftErrBuf *err)
@@ -74,7 +74,7 @@ sift_ast_copy(const Node *node, uint64 *out, SiftErrBuf *err)
 		*out = 0;
 		return SIFT_STATUS_OK;
 	}
-	SIFT_LEAF_TRY(*out = SIFT_U64_PTR(copyObject(node)););
+	SIFT_LEAF_TRY(*out = SIFT_U64_PTR(copyObject(node)));
 }
 NODE_READ(sift_ast_strip(Node *node),
     SIFT_U64_PTR(sift_strip_relabel(node)))
@@ -110,7 +110,7 @@ SiftStatus sift_ast_type(const Node *node, uint64 *out, SiftErrBuf *err)
             *out = BOOLOID;
             break;
         default:
-            SIFT_LEAF_TRY(*out = exprType(node););
+            SIFT_LEAF_TRY(*out = exprType(node));
     }
     return SIFT_STATUS_OK;
 }
@@ -135,7 +135,7 @@ SiftStatus sift_ast_typmod(const Node *node, uint64 *out, SiftErrBuf *err) {
 		default:
 			break;
 	}
-	SIFT_LEAF_TRY(*out = (uint64) (int64) exprTypmod(node););
+	SIFT_LEAF_TRY(*out = (uint64) (int64) exprTypmod(node));
 }
 SiftStatus sift_ast_collation(const Node *node, uint64 *out, SiftErrBuf *err) {
 	if (node == NULL) {
@@ -164,7 +164,7 @@ SiftStatus sift_ast_collation(const Node *node, uint64 *out, SiftErrBuf *err) {
 		default:
 			break;
 	}
-	SIFT_LEAF_TRY(*out = exprCollation(node););
+	SIFT_LEAF_TRY(*out = exprCollation(node));
 }
 extern SiftStatus sift_ast_base_type(Oid id, uint64 *out, SiftErrBuf *err);
 SiftStatus
@@ -180,7 +180,7 @@ sift_ast_base_type(Oid id, uint64 *out, SiftErrBuf *err)
 		*out = id;
 		return SIFT_STATUS_OK;
 	}
-	SIFT_LEAF_TRY(*out = getBaseType(id););
+	SIFT_LEAF_TRY(*out = getBaseType(id));
 }
 NODE_CALL(sift_ast_implicit(Expr *node, uint64 *out, SiftErrBuf *err),
     (node ? SIFT_U64_PTR(make_ands_implicit(node)) : 0))
@@ -197,7 +197,7 @@ SiftStatus sift_ast_subplans(Node *node, uint64 *out, SiftErrBuf *err) {
 		*out = 0;
 		return SIFT_STATUS_OK;
 	}
-	SIFT_LEAF_TRY(*out = contain_subplans(node););
+	SIFT_LEAF_TRY(*out = contain_subplans(node));
 }
 NODE_CALL(sift_ast_raises(Node *node, uint64 *out, SiftErrBuf *err), agg_node_may_raise(node))
 NODE_CALL(sift_ast_quiet(Node *node, uint64 *out, SiftErrBuf *err), agg_node_quiet(node))
@@ -226,7 +226,7 @@ sift_ast_opcode(const OpExpr *node, uint64 *out, SiftErrBuf *err)
 		*out = node->opfuncid;
 		return SIFT_STATUS_OK;
 	}
-	SIFT_LEAF_TRY(*out = get_opcode(node->opno););
+	SIFT_LEAF_TRY(*out = get_opcode(node->opno));
 }
 NODE_READ(sift_ast_function(const FuncExpr *node),
     ((uint64) node->funcid |
@@ -317,7 +317,7 @@ sift_ast_rte_flags(const RangeTblEntry *node, uint64 *out, SiftErrBuf *err)
 		*out = base;
 		return SIFT_STATUS_OK;
 	}
-	SIFT_LEAF_TRY(*out = base | ((uint64) has_subclass(node->relid) << 20););
+	SIFT_LEAF_TRY(*out = base | ((uint64) has_subclass(node->relid) << 20));
 }
 NODE_READ(sift_ast_relid(const RangeTblEntry *node),
     node->relid)
@@ -390,7 +390,7 @@ sift_ast_mergeable(Oid id, Oid other, uint64 *out, SiftErrBuf *err)
 		
 		);
 	}
-	SIFT_LEAF_TRY(*out = op_mergejoinable(id, other););
+	SIFT_LEAF_TRY(*out = op_mergejoinable(id, other));
 }
 NODE_CALL(sift_ast_typlen(Oid id, uint64 *out, SiftErrBuf *err),
     (uint64) (int64) get_typlen(id))
@@ -426,7 +426,7 @@ sift_ast_type_flags(Oid id, uint64 *out, SiftErrBuf *err)
 		
 		);
 	}
-	SIFT_LEAF_TRY(*out = ((uint64) type_is_array(id) | ((uint64) type_is_rowtype(id) << 1)););
+	SIFT_LEAF_TRY(*out = ((uint64) type_is_array(id) | ((uint64) type_is_rowtype(id) << 1)));
 }
 NODE_CALL(sift_ast_byte_equal(Oid id, uint64 *out, SiftErrBuf *err),
     sift_text_bytes_equal(id))

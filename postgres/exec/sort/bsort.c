@@ -394,7 +394,7 @@ SiftStatus sift_tgv_bsort_tuple_sort(void *tuple_ctx, const uint8 *arena, void *
 }
 SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0, bool anull, const uint8 *b, uint64 bk0, bool bnull, int *cmp_out, SiftErrBuf *err)
 {
-	SIFT_LEAF_TRY(*cmp_out = bsort_tuple_cmp_inner((BsTupleCtx *)tuple_ctx, a, ak0, anull, b, bk0, bnull););
+	SIFT_LEAF_TRY(*cmp_out = bsort_tuple_cmp_inner((BsTupleCtx *)tuple_ctx, a, ak0, anull, b, bk0, bnull));
 }
 SiftStatus sift_tgv_bsort_put_slot_extract(void *tuple_ctx, void *cx, void *slot_p, uint64 *k0_out, uint32 *flags_out, uint8 **mt_out, uint32 *len_out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		BsTupleCtx *tc = (BsTupleCtx *)tuple_ctx;

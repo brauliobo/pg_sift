@@ -117,7 +117,7 @@ sift_ap_copy_tail(List *list, int64 index, List **out, SiftErrBuf *err)
 			return SIFT_STATUS_OK;
 		}
 	}
-	SIFT_LEAF_TRY(*out = list_copy_tail(list, (int) index););
+	SIFT_LEAF_TRY(*out = list_copy_tail(list, (int) index));
 }
 
 SiftStatus
@@ -157,7 +157,7 @@ sift_ap_ast_ands_implicit(Node *n, void **out, SiftErrBuf *err)
 			return SIFT_STATUS_OK;
 		}
 	}
-	SIFT_LEAF_TRY(*out = (void *) make_ands_implicit((Expr *) n););
+	SIFT_LEAF_TRY(*out = (void *) make_ands_implicit((Expr *) n));
 }
 
 static bool

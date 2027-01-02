@@ -525,7 +525,7 @@ MultiXactId sift_mx_lowered(const SiftMxMembers *s, TransactionId xid, int keep_
 	return out;
 }
 SiftStatus sift_mx_lowered_try(const SiftMxMembers *s, TransactionId xid, int keep_mode, MultiXactId *out, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(*out = sift_mx_lowered(s, xid, keep_mode););
+	SIFT_LEAF_TRY(*out = sift_mx_lowered(s, xid, keep_mode));
 }
 static dsa_area *ovf_area_try(pg_atomic_uint32 *handle, int tranche, bool make, bool allow_shortage) {
 	MemoryContext cx = CurrentMemoryContext;

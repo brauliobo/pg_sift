@@ -2,7 +2,7 @@
 
 SiftStatus sift_host_buffile_create_temp(bool inter_xact, HostBufFile **out, SiftErrBuf *err) {
 	*out = NULL;
-	SIFT_LEAF_TRY(*out = (HostBufFile *) BufFileCreateTemp(inter_xact););
+	SIFT_LEAF_TRY(*out = (HostBufFile *) BufFileCreateTemp(inter_xact));
 }
 SiftStatus sift_host_buffile_write(HostBufFile *f, const uint8_t *data, size_t len, SiftErrBuf *err)
 {

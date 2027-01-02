@@ -258,7 +258,11 @@ SiftStatus sift_pg_f2exec_contain_volatile_functions(void **p_0, bool *b_0, Sift
 SiftStatus sift_pg_f2exec_planner_rt_fetch(void **p_0, void **p_1, void **p_2, void **p_3, uint32 *w_0, int32 *s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (*b_0) {
 			*p_0 = ((const IndexOptInfo *) (*p_2))->indpred;
-			*p_1 = 0; *p_2 = 0; *p_3 = 0; *s_0 = 0; *w_0 = 0;
+			*p_1 = 0;
+			*p_2 = 0;
+			*p_3 = 0;
+			*s_0 = 0;
+			*w_0 = 0;
 		} else {
 			RelOptInfo *rl = (RelOptInfo *) (*p_1);
 			*w_0 = planner_rt_fetch(rl->relid, (PlannerInfo *) (*p_0))->relid;

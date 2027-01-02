@@ -160,25 +160,32 @@ static void pdl_check_fsm_cb(void *arg) { (void) sift_fsm_check(arg); }
 static void pdl_check_blocks_cb(void *arg) { sift_f2_check_blocks(arg); }
 static bool pdl_bad_pred_fn(Oid fn, void *arg) { return fn >= FirstNormalObjectId || (*(const bool *) arg && !get_func_leakproof(fn)) || func_volatile(fn) != PROVOLATILE_IMMUTABLE; }
 static bool pdl_bad_pred_walk(Node *node, void *arg) { return node != NULL && (check_functions_in_node(node, pdl_bad_pred_fn, arg) || expression_tree_walker(node, pdl_bad_pred_walk, arg)); }
-static void
-pdl_read_link_page(Relation idx, void *dst, BlockNumber blk, uint64 gen, bool verify, uint64 *out_sum_ok, uint64 *out_used)
-{
-	Buffer		buf = sift_blk_read(idx, blk, SIFT_BUF_LOCK_SHARE);
-
-	memcpy(dst, BufferGetPage(buf), BLCKSZ);
-	UnlockReleaseBuffer(buf);
-	sift_page_expect(idx, dst, blk, SIFT_PT_DERIVED_LINK, gen, 0);
-	*out_sum_ok = sift_page_sum_ok(dst);
-	*out_used = SiftPageGetUsed(dst);
-	if (verify && (!*out_sum_ok || *(const uint32 *) SiftPageGetData(dst) != SIFT_DERIVED_LINK_MAGIC))
-		SIFT_CORRUPT(idx, "Block %u has an invalid derived link page checksum or magic.", blk);
-}
 PG_LEAF(
 	SiftStatus sift_pdl_pg_read_link(void *p0, void *p1, uint64 u0, uint64 u1, uint64 *out_u2, uint64 *out_u3, SiftErrBuf *error),
-	pdl_read_link_page(p0, p1, (BlockNumber) u0, u1, false, out_u2, out_u3);)
+	Relation idx = p0;
+	BlockNumber blk = (BlockNumber) u0;
+	Buffer buf = sift_blk_read(idx, blk, SIFT_BUF_LOCK_SHARE);
+	Page pg = BufferGetPage(buf); {
+		memcpy(p1, pg, BLCKSZ);
+		UnlockReleaseBuffer(buf);
+		sift_page_expect(idx, p1, blk, SIFT_PT_DERIVED_LINK, u1, 0);
+		(*out_u2) = sift_page_sum_ok(p1);
+		(*out_u3) = SiftPageGetUsed(p1);
+	})
 PG_LEAF(
 	SiftStatus sift_pdl_pg_verify_link(void *p0, void *p1, uint64 u0, uint64 u1, uint64 *out_u2, uint64 *out_u3, SiftErrBuf *error),
-	pdl_read_link_page(p0, p1, (BlockNumber) u0, u1, true, out_u2, out_u3);)
+	Relation idx = p0;
+	BlockNumber blk = (BlockNumber) u0;
+	Buffer buf = sift_blk_read(idx, blk, SIFT_BUF_LOCK_SHARE);
+	Page pg = BufferGetPage(buf); {
+		memcpy(p1, pg, BLCKSZ);
+		UnlockReleaseBuffer(buf);
+		sift_page_expect(idx, p1, blk, SIFT_PT_DERIVED_LINK, u1, 0);
+		(*out_u2) = sift_page_sum_ok(p1);
+		(*out_u3) = SiftPageGetUsed(p1);
+		if ((!(*out_u2) || *(const uint32 *) SiftPageGetData(p1) != SIFT_DERIVED_LINK_MAGIC))
+			SIFT_CORRUPT(idx, "Block %u has an invalid derived link page checksum or magic.", blk);
+	})
 PG_LEAF(
 	SiftStatus sift_pdl_pg_page_type(void *p0, uint64 u0, uint64 *out_u2, uint64 *out_u3, SiftErrBuf *error),
 	Relation idx = p0;

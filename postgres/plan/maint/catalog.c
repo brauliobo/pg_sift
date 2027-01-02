@@ -120,7 +120,7 @@ sift_ile_catalog(uint64 *out, SiftErrBuf *err)
 		out[0] = p3(out, cat->am, cat->col_am, cat->json_build_object_func);
 		return SIFT_STATUS_OK;
 	}
-	SIFT_LEAF_TRY(out[0] = p3(out, sift_catalog()->am, sift_catalog()->col_am, sift_catalog()->json_build_object_func););
+	SIFT_LEAF_TRY(out[0] = p3(out, sift_catalog()->am, sift_catalog()->col_am, sift_catalog()->json_build_object_func));
 }
 
 SiftStatus
@@ -132,7 +132,7 @@ sift_ile_store(uint64 arg0, uint64 *out, SiftErrBuf *err)
 		out[0] = sift_store_ops_any();
 		return SIFT_STATUS_OK;
 	}
-	SIFT_LEAF_TRY(out[0] = sift_db_has_extension(););
+	SIFT_LEAF_TRY(out[0] = sift_db_has_extension());
 }
 
 SiftStatus sift_ile_guc(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(

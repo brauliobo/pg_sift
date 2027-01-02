@@ -262,7 +262,7 @@ sift_pdl_pg_equal(void *p0, void *p1, uint64 *out_u0, SiftErrBuf *error)
 				   a->varlevelsup == b->varlevelsup && bms_equal(a->varnullingrels, b->varnullingrels));
 		return SIFT_STATUS_OK;
 	}
-	SIFT_LEAF_TRY_ERR(error, *out_u0 = equal(p0, p1););
+	SIFT_LEAF_TRY_ERR(error, *out_u0 = equal(p0, p1));
 }
 uint64 sift_pdl_pg_is_notclause(void *p0) { return is_notclause(p0); }
 uint64 sift_pdl_pg_get_notclausearg(void *p0) { return (uintptr_t) get_notclausearg(p0); }

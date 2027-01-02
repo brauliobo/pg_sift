@@ -265,7 +265,7 @@ sift_ap_expression_info(const Node *node, ApExpressionInfo *out, SiftErrBuf *err
 
 	if (ap_expr_info_fast(node, out))
 		return SIFT_STATUS_OK;
-	SIFT_LEAF_TRY(*out = (ApExpressionInfo) {exprType(node), exprCollation(node), exprInputCollation(node), exprTypmod(node)};);
+	SIFT_LEAF_TRY(*out = (ApExpressionInfo) {exprType(node), exprCollation(node), exprInputCollation(node), exprTypmod(node)});
 }
 
 typedef struct ApProcCache

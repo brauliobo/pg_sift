@@ -210,7 +210,7 @@ SiftStatus sift_ap_type_byval(Oid oid, uint64 *out, SiftErrBuf *err) {
 			return SIFT_STATUS_OK;
 		}
 	}
-	SIFT_LEAF_TRY(*out = get_typbyval(oid););
+	SIFT_LEAF_TRY(*out = get_typbyval(oid));
 }
 SiftStatus sift_ap_equal_image(Oid oid, uint64 *out, SiftErrBuf *err) {
 	if (oid != InvalidOid && oid < FirstNormalObjectId) {

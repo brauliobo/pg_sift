@@ -177,9 +177,19 @@ SiftStatus sift_pg_f2store_kind(void **p_0, void **p_1, int64 *i_0, uint32 *w_0,
 			*b_1 = pr->set.empty;
 			*b_2 = pr->set.has_nan;
 		} else {
-			*b_0 = 0; *b_1 = 0; *b_2 = 0; *f_0 = 0; *i_0 = 0;
-			*p_0 = 0; *p_1 = 0; *s_1 = 0; *s_2 = 0;
-			*w_0 = 0; *w_1 = 0; *w_2 = 0; *w_3 = 0;
+			*b_0 = 0;
+			*b_1 = 0;
+			*b_2 = 0;
+			*f_0 = 0;
+			*i_0 = 0;
+			*p_0 = 0;
+			*p_1 = 0;
+			*s_1 = 0;
+			*s_2 = 0;
+			*w_0 = 0;
+			*w_1 = 0;
+			*w_2 = 0;
+			*w_3 = 0;
 		}
 	);
 }
@@ -225,7 +235,9 @@ SiftStatus sift_pg_f2store_unconstify(void **p_0, void **p_1, void **p_2, uint32
 				? part->zone_cache[*s_1] : NULL;
 			*w_0 = part->hdr.ncols;
 			*w_1 = part->hdr.ngranules;
-			*b_0 = 0; *b_1 = 0; *s_1 = 0;
+			*b_0 = 0;
+			*b_1 = 0;
+			*s_1 = 0;
 		}
 	);
 }

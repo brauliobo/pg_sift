@@ -211,14 +211,29 @@ SiftStatus sift_pg_f2store_view(void **p_0, void **p_1, void **p_2, void **p_3, 
 			*s_1 = (int32) v->n_joints;
 			*s_2 = 0;
 			*b_0 = fv->all_parts;
-			*b_1 = 0; *b_2 = 0; *b_3 = 0; *b_4 = 0;
+			*b_1 = 0;
+			*b_2 = 0;
+			*b_3 = 0;
+			*b_4 = 0;
 		} else {
-			fv->is_table = (*b_1); fv->all_parts = (*b_2); fv->needs_chosen = (*w_4) > 0;
-			fv->has_shm_key = (*b_3); fv->shm_key = (*b_3) ? *(const CardShmKey *) (*p_1) : fv->shm_key;
-			fv->nchosen = (*w_4); fv->granules = (*w_5); fv->stride = (uint32) (*s_0);
-			fv->live = v->total_live_rows = (*u_0); fv->represented_rows = (*u_3); v->total_granules = (*u_1);
-			v->total_bytes = (*u_2); v->ncols = (*w_1); v->nparts = (*w_2); v->nfiles = (*w_3);
-			v->n_sample = (uint32) (*s_2); v->has_l0 = (*b_4); v->n_joints = (uint32) (*s_1);
+			fv->is_table = (*b_1);
+			fv->all_parts = (*b_2);
+			fv->needs_chosen = (*w_4) > 0;
+			fv->has_shm_key = (*b_3);
+			fv->shm_key = (*b_3) ? *(const CardShmKey *) (*p_1) : fv->shm_key;
+			fv->nchosen = (*w_4);
+			fv->granules = (*w_5);
+			fv->stride = (uint32) (*s_0);
+			fv->live = v->total_live_rows = (*u_0);
+			fv->represented_rows = (*u_3);
+			v->total_granules = (*u_1);
+			v->total_bytes = (*u_2);
+			v->ncols = (*w_1);
+			v->nparts = (*w_2);
+			v->nfiles = (*w_3);
+			v->n_sample = (uint32) (*s_2);
+			v->has_l0 = (*b_4);
+			v->n_joints = (uint32) (*s_1);
 			v->joints = v->n_joints > 0 ? fv->joints : v->joints;
 		}
 	); }
@@ -304,13 +319,24 @@ SiftStatus sift_pg_f2store_plan_part_anchor(void **p_0, uint64 *u_0, uint32 *w_0
 		const SiftPlanSnapshot *sp = (const SiftPlanSnapshot *) (*p_0);
 		for (int i = 0; i < sp->npartitions; i++)
 			sift_plan_part_anchor(&sp->partlists[i], &fg, &fb, &tp);
-		*p_0 = 0; *u_0 = fg; *w_0 = fb; *w_1 = tp;
+		*p_0 = 0;
+		*u_0 = fg;
+		*w_0 = fb;
+		*w_1 = tp;
 	); }
 SiftStatus sift_pg_f2store_agg_card_leaf(void **p_0, void **p_1, void **p_2, uint32 *w_0, uint32 *w_1, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, bool *b_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (*b_0) {
 			const CardRel *cr = (const CardRel *) (*p_0);
-			*w_0 = cr->schema_hash; *s_0 = cr->ncols; *b_0 = cr->timed;
-			*b_1 = 0; *p_0 = 0; *p_1 = 0; *p_2 = 0; *s_1 = 0; *s_2 = 0; *w_1 = 0;
+			*w_0 = cr->schema_hash;
+			*s_0 = cr->ncols;
+			*b_0 = cr->timed;
+			*b_1 = 0;
+			*p_0 = 0;
+			*p_1 = 0;
+			*p_2 = 0;
+			*s_1 = 0;
+			*s_2 = 0;
+			*w_1 = 0;
 		} else if (*b_1) {
 			*s_1 = -1;
 			*p_0 = (void *) ((const IndexOptInfo *) (*p_1))->indexkeys;
