@@ -15,12 +15,13 @@ type Expr<'a> = PgRef<'a, Node>;
 type List<'a> = PgListRef<'a, Node>;
 
 /// The type of the values of an expression; 0 for an absent one.
+#[inline]
 pub fn type_of(expr: Option<Expr<'_>>) -> Result<u32, SiftError> {
     let Some(node) = expr else { return Ok(0) };
+    if let Some(vt) = leaf_value_type(node) {
+        return Ok(vt.typid);
+    }
     let known = match node.tag() {
-        NodeTag::T_Var => node.cast::<sys::Var>().map(PgRef::<sys::Var>::vartype),
-        NodeTag::T_Const => node.cast::<sys::Const>().map(PgRef::<sys::Const>::consttype),
-        NodeTag::T_Param => node.cast::<sys::Param>().map(PgRef::<sys::Param>::paramtype),
         NodeTag::T_OpExpr => node.cast::<sys::OpExpr>().map(PgRef::<sys::OpExpr>::opresulttype),
         NodeTag::T_FuncExpr => node.cast::<sys::FuncExpr>().map(PgRef::<sys::FuncExpr>::funcresulttype),
         NodeTag::T_Aggref => node.cast::<sys::Aggref>().map(PgRef::<sys::Aggref>::aggtype),
@@ -89,7 +90,21 @@ pub struct ValueType {
     pub typmod: i32,
     pub collation: u32,
 }
+#[inline]
+fn leaf_value_type(expr: Expr<'_>) -> Option<ValueType> {
+    let (typid, typmod, collation) = match expr.tag() {
+        NodeTag::T_Var => expr.cast::<sys::Var>().map(|v| (v.vartype(), v.vartypmod(), v.varcollid()))?,
+        NodeTag::T_Const => expr.cast::<sys::Const>().map(|c| (c.consttype(), c.consttypmod(), c.constcollid()))?,
+        NodeTag::T_Param => expr.cast::<sys::Param>().map(|p| (p.paramtype(), p.paramtypmod(), p.paramcollid()))?,
+        _ => return None,
+    };
+    Some(ValueType { typid, typmod, collation })
+}
+#[inline]
 pub fn value_type(expr: Expr<'_>) -> Result<ValueType, SiftError> {
+    if let Some(vt) = leaf_value_type(expr) {
+        return Ok(vt);
+    }
     let node = raw(expr);
     // SAFETY: the expression is live.
     Ok(guard(|| unsafe {
@@ -114,13 +129,26 @@ pub fn has_equality(family: u32, typid: u32) -> Result<bool, SiftError> {
     // SAFETY: a catalog lookup by value.
     Ok(guard(|| unsafe { sys::get_opfamily_member(family, typid, typid, equal) })? != 0)
 }
+#[inline]
 pub fn is_deterministic(collation: u32) -> Result<bool, SiftError> {
-    Ok(collation == 0 || deterministic(collation)?)
+    Ok(matches!(collation, 0 | 950 | 951) || deterministic(collation)?)
 }
 /// Whether the node itself gives and compares strings only with deterministic collations.
+#[inline]
 pub fn is_deterministic_node(expr: Expr<'_>) -> Result<bool, SiftError> {
-    if matches!(expr.tag(), NodeTag::T_List | NodeTag::T_TargetEntry | NodeTag::T_CaseWhen) {
+    if matches!(
+        expr.tag(),
+        NodeTag::T_List
+            | NodeTag::T_TargetEntry
+            | NodeTag::T_CaseWhen
+            | NodeTag::T_BoolExpr
+            | NodeTag::T_NullTest
+            | NodeTag::T_BooleanTest
+    ) {
         return Ok(true);
+    }
+    if let Some(vt) = leaf_value_type(expr) {
+        return is_deterministic(vt.collation);
     }
     let node = raw(expr);
     // SAFETY: the expression is live.
@@ -274,9 +302,19 @@ pub fn may_read(query: PgRef<'_, sys::Query>) -> Result<bool, SiftError> {
 }
 
 /// Whether two expressions are the same but for their place in the text of the query.
+#[inline]
 pub fn equal(a: Option<Expr<'_>>, b: Option<Expr<'_>>) -> Result<bool, SiftError> {
-    // SAFETY: the expressions are live, or null.
-    Ok(guard(|| unsafe { sys::equal(raw_node(a).cast(), raw_node(b).cast()) })?)
+    let (Some(a), Some(b)) = (a, b) else {
+        return Ok(a.is_none() && b.is_none());
+    };
+    if a.as_ptr() == b.as_ptr() {
+        return Ok(true);
+    }
+    if a.tag() != b.tag() {
+        return Ok(false);
+    }
+    // SAFETY: the expressions are live.
+    Ok(guard(|| unsafe { sys::equal(raw(a).cast(), raw(b).cast()) })?)
 }
 /// Whether two constants have the same value; NULL is equal only to NULL.
 pub fn same_value(a: PgRef<'_, sys::Const>, b: PgRef<'_, sys::Const>) -> Result<bool, SiftError> {

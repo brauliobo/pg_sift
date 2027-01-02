@@ -1,6 +1,7 @@
 //! Pure-Rust scope route selectivity (Yao granule spread), memoization caches,
 //! and multi-route candidate ranking (`src/agg/scope/route_plan.c`).
 
+use sift_abi::hash::FxBuildHasher;
 use std::collections::HashMap;
 
 /// Above this share, scope routing does not activate and every granule is read.
@@ -77,12 +78,12 @@ pub(crate) struct RouteExactMemoEntry {
 #[derive(Debug)]
 struct EpochMap<V> {
     epoch: u64,
-    map: HashMap<RouteMemoKey, V>,
+    map: HashMap<RouteMemoKey, V, FxBuildHasher>,
 }
 
 impl<V> Default for EpochMap<V> {
     fn default() -> Self {
-        Self { epoch: 0, map: HashMap::new() }
+        Self { epoch: 0, map: HashMap::default() }
     }
 }
 

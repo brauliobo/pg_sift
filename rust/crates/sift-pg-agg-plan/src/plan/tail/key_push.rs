@@ -446,7 +446,8 @@ fn build_or_saop_from_vals(
     let mut nulls = sift_host::StackVec::<bool, 32>::with_capacity(vals.len());
     let mut has_null = false;
     let use_map = vals.len() > 16;
-    let mut buckets: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
+    let mut buckets: std::collections::HashMap<u32, Vec<usize>, sift_abi::hash::FxBuildHasher> =
+        std::collections::HashMap::default();
     for &vp in vals {
         let k = nodes::constant(planner_node(&node_ptr(vp)));
         if ((k[2] >> 32) & 1) != 0 {
@@ -560,7 +561,8 @@ fn build_key_filter_rs(
 ) -> Result<u64, SiftError> {
     let mut uniq = sift_host::StackVec::<NodeOpt<'_>, 32>::with_capacity(key_consts.len());
     let use_map = key_consts.len() > 16;
-    let mut buckets: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
+    let mut buckets: std::collections::HashMap<u32, Vec<usize>, sift_abi::hash::FxBuildHasher> =
+        std::collections::HashMap::default();
     for &cp in key_consts {
         let k = nodes::constant(planner_node(&node_ptr(cp)));
         if ((k[2] >> 32) & 1) != 0 {

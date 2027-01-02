@@ -1,6 +1,7 @@
 //! Partition planning: maps attribute numbers between partitions and their parents, collects the live leaf
 //! partitions and finds one plan template that the sources of every leaf compile to.
 
+use sift_abi::hash::FxBuildHasher;
 use std::{collections::HashMap, ffi::CStr};
 
 /// A live partition of a partitioned relation.
@@ -97,12 +98,12 @@ pub trait PartTemplate {
 /// Whether a signature compiled to the layout of the template.
 #[derive(Debug)]
 pub struct PartSigCache<K> {
-    entries: HashMap<Vec<u8>, Vec<(K, bool)>>,
+    entries: HashMap<Vec<u8>, Vec<(K, bool)>, FxBuildHasher>,
 }
 
 impl<K: Copy> Default for PartSigCache<K> {
     fn default() -> Self {
-        Self { entries: HashMap::new() }
+        Self { entries: HashMap::default() }
     }
 }
 
