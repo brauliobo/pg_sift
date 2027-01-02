@@ -17,6 +17,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_sys::pg;
 use sift_vec::VEC_WORDS;
 
 use super::stream_exec::{
@@ -33,31 +34,7 @@ pub(super) type ExecStateRef<'a> = PgRef<'a, PgExecutorState>;
 pub(super) type ExplainStateRef<'a> = PgRef<'a, PgExplainState>;
 
 unsafe extern "C" {
-    fn sift_sql_pg_owned(rel: *mut c_void, owned: *mut bool);
-    fn sift_sql_pg_groups(root: *mut c_void, groups: *mut *mut c_void, enabled: *mut bool);
-    fn sift_sql_pg_bin(
-        input: *mut c_void,
-        f: *mut c_void,
-        kind: *mut i64,
-        slot: *mut i64,
-        time: *mut u64,
-        calendar: *mut u64,
-        origin: *mut u64,
-        stride_null: *mut bool,
-        origin_null: *mut bool,
-        detail: *mut *mut c_void,
-    );
-    fn sift_sql_pg_aggregate(
-        agg: *mut c_void,
-        input: *mut c_void,
-        name: *mut *mut c_void,
-        filter: *mut *mut c_void,
-        valid: *mut bool,
-        star: *mut bool,
-        typid: *mut u64,
-        count: *mut i64,
-        slot: *mut i64,
-    );
+    static sift_agg_stream_path_methods: c_void;
     fn sift_sql_pg_targets(
         rel: *mut c_void,
         out: *mut c_void,
@@ -86,15 +63,6 @@ unsafe extern "C" {
         parallel: *mut bool,
         exact: *mut f64,
     );
-    fn sift_sql_pg_path(
-        root: *mut HostPlannerInfo,
-        rel: *mut c_void,
-        list: *mut c_void,
-        startup: f64,
-        total: f64,
-        groups: f64,
-        parallel: bool,
-    );
     fn sift_sql_pg_plan(root: *mut HostPlannerInfo, best: *mut c_void, target: *mut c_void, plan: *mut *mut c_void);
     fn sift_sql_pg_fifo(cs: *mut c_void, rs: *mut c_void, fifo: *mut c_void, ctx: *mut c_void);
     fn sift_sql_pg_open(
@@ -107,16 +75,6 @@ unsafe extern "C" {
         source: *mut *mut c_void,
         filters: *mut *mut c_void,
     );
-    fn sift_sql_pg_init(
-        stream: *mut c_void,
-        emit: *mut c_void,
-        next: *mut c_void,
-        arg: *mut c_void,
-        source: *mut c_void,
-        keys: i64,
-        values: i64,
-        ctx: *mut c_void,
-    );
     fn sift_sql_pg_get(cs: *mut c_void, fifo: *mut c_void, slot: *mut *mut c_void);
     fn sift_sql_pg_rescan(cs: *mut c_void, fifo: *mut c_void);
     fn sift_sql_pg_explain(list: *mut c_void, es: *mut PgExplainState, analyze: bool, groups: u64);
@@ -128,7 +86,6 @@ unsafe extern "C" {
         nulls: *mut c_void,
         emit: bool,
     );
-    fn sift_sql_pg_average(lo: u64, hi: i64, scale: i64, count: u64, result: *mut u64);
 }
 
 pub(super) struct BinFields<'a> {
@@ -173,9 +130,16 @@ pub(super) fn stream_sort_expression<'a>(
 }
 
 pub(super) fn stream_group_clauses<'a>(root: PlanRoot<'a>) -> Result<(PgRawList<'a>, bool), SiftError> {
-    let (mut groups, mut enabled) = (ptr::null_mut(), false);
+    // SAFETY: `root` is a live `PlannerInfo` with valid `parse`.
     unsafe {
-        sift_sql_pg_groups(root.as_ptr().cast(), &mut groups, &mut enabled);
+        let r = &*root.as_ptr().cast::<pg::PlannerInfo>();
+        let groups = r.processed_groupClause;
+        let parse = &*r.parse;
+        let enabled = crate::abi::inline::agg_enabled()
+            && !parse.hasTargetSRFs
+            && parse.groupingSets.is_null()
+            && !groups.is_null()
+            && parse.hasAggs;
         Ok((PgListRef::from_raw(groups.cast()), enabled))
     }
 }
@@ -229,43 +193,93 @@ pub(super) fn stream_relation_sources<'a>(
 }
 
 pub(super) fn stream_relation_owned(rel: PlanRel<'_>) -> Result<bool, SiftError> {
-    let mut owned = false;
-    unsafe { c_try(|| sift_sql_pg_owned(rel.as_ptr().cast(), &mut owned))? };
-    Ok(owned)
+    // SAFETY: `rel` is a live `RelOptInfo`; its `indexlist` contains `IndexOptInfo` pointers.
+    unsafe {
+        let mut owned = false;
+        let list = (*rel.as_ptr().cast::<pg::RelOptInfo>()).indexlist;
+        for ix in list_iter_ptr::<pg::IndexOptInfo>(list.cast()) {
+            owned |= c_try(|| crate::host::sift_agg_rel_owned((*ix).indexoid, false))?;
+        }
+        Ok(owned)
+    }
 }
 
 pub(super) fn stream_bin_fields<'a>(
     in_data: &mut CSiftAggInput,
     expr: PgNodeRef<'a>,
 ) -> Result<BinFields<'a>, SiftError> {
-    let (mut kind, mut slot, mut time, mut cal, mut origin) = (0i64, 0i64, 0u64, 0u64, 0u64);
-    let (mut stride_null, mut origin_null, mut detail) = (false, false, ptr::null_mut());
+    let mut out = BinFields {
+        kind: 0,
+        slot: -1,
+        time: 0,
+        day: 0,
+        month: 0,
+        origin: 0,
+        stride_null: false,
+        origin_null: false,
+        detail: None,
+    };
+    // SAFETY: `expr` is a live PG `Node` for `'a`.
     unsafe {
-        c_try(|| {
-            sift_sql_pg_bin(
-                ptr::from_mut(in_data).cast(),
-                expr.as_ptr(),
-                &mut kind,
-                &mut slot,
-                &mut time,
-                &mut cal,
-                &mut origin,
-                &mut stride_null,
-                &mut origin_null,
-                &mut detail,
-            )
-        })?;
-        Ok(BinFields {
-            kind,
-            slot: slot as c_int,
-            time: time as i64,
-            day: (cal >> 32) as i32,
-            month: cal as i32,
-            origin: origin as i64,
-            stride_null,
-            origin_null,
-            detail: PgRef::from_raw(detail),
-        })
+        let l = sift_pg_base::sys::pg_layout();
+        if sift_pg_base::sys::pg_node_tag(expr.as_ptr().cast()) != l.t_funcexpr {
+            return Ok(out);
+        }
+        let f = &*expr.as_ptr().cast::<pg::FuncExpr>();
+        let (ns, nm) = c_try(|| (pg::get_func_namespace(f.funcid), pg::get_func_name(f.funcid)))?;
+        if ns != pg::PG_CATALOG_NAMESPACE as pg::Oid || nm.is_null() {
+            return Ok(out);
+        }
+        let name = CStr::from_ptr(nm).to_bytes();
+        let nargs = if f.args.is_null() { 0 } else { sift_pg_base::sys::pg_list_length(f.args.cast()) };
+        if name == b"date_bin" && nargs == 3 {
+            let a0 = list_nth_ptr(f.args.cast::<PgList>().as_ref(), 0);
+            let a1 = list_nth_ptr(f.args.cast::<PgList>().as_ref(), 1);
+            let a2 = list_nth_ptr(f.args.cast::<PgList>().as_ref(), 2);
+            if sift_pg_base::sys::pg_node_tag(a1.cast()) == l.t_var
+                && sift_pg_base::sys::pg_node_tag(a0.cast()) == l.t_const
+                && sift_pg_base::sys::pg_node_tag(a2.cast()) == l.t_const
+            {
+                let sl = c_try(|| crate::host::sift_agg_input_add_var(ptr::from_mut(in_data).cast(), a1.cast()))?;
+                if sl >= 0 {
+                    let sd = &*a0.cast::<pg::Const>();
+                    let og = &*a2.cast::<pg::Const>();
+                    let v = &*a1.cast::<pg::Var>();
+                    out.kind = 1;
+                    out.slot = sl;
+                    out.stride_null = sd.constisnull;
+                    out.origin_null = og.constisnull;
+                    if !sd.constisnull {
+                        let iv = &*pg::DatumGetPointer::<pg::Interval>(sd.constvalue);
+                        out.time = iv.time;
+                        out.day = iv.day;
+                        out.month = iv.month;
+                    }
+                    out.origin = if og.constisnull { 0 } else { og.constvalue as i64 };
+                    let match_ty =
+                        (v.vartype == pg::TIMESTAMPOID || v.vartype == pg::TIMESTAMPTZOID) && og.consttype == v.vartype;
+                    out.detail = if match_ty { PgRef::from_raw(core::ptr::without_provenance_mut(1)) } else { None };
+                }
+            }
+        } else if name == b"date_trunc" && nargs == 2 {
+            let a0 = list_nth_ptr(f.args.cast::<PgList>().as_ref(), 0);
+            let a1 = list_nth_ptr(f.args.cast::<PgList>().as_ref(), 1);
+            if sift_pg_base::sys::pg_node_tag(a0.cast()) == l.t_const
+                && sift_pg_base::sys::pg_node_tag(a1.cast()) == l.t_var
+                && !(*a0.cast::<pg::Const>()).constisnull
+                && (*a1.cast::<pg::Var>()).vartype == pg::TIMESTAMPOID
+            {
+                let sl = c_try(|| crate::host::sift_agg_input_add_var(ptr::from_mut(in_data).cast(), a1.cast()))?;
+                if sl >= 0 {
+                    let raw = pg::DatumGetPointer((*a0.cast::<pg::Const>()).constvalue);
+                    let cs = c_try(|| pg::text_to_cstring(pg::pg_detoast_datum_packed(raw).cast()))?;
+                    out.kind = 2;
+                    out.slot = sl;
+                    out.detail = PgRef::from_raw(cs.cast());
+                }
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -285,30 +299,34 @@ pub(super) fn stream_aggregate_fields<'a>(
     agg: PgNodeRef<'a>,
     in_data: &mut CSiftAggInput,
 ) -> Result<AggFields<'a>, SiftError> {
-    let (mut name, mut filter, mut valid, mut star, mut typid, mut count, mut slot) =
-        (ptr::null_mut(), ptr::null_mut(), false, false, 0u64, 0i64, 0i64);
+    // SAFETY: `agg` is a live PG `Aggref` for `'a`.
     unsafe {
-        c_try(|| {
-            sift_sql_pg_aggregate(
-                agg.as_ptr(),
-                ptr::from_mut(in_data).cast(),
-                &mut name,
-                &mut filter,
-                &mut valid,
-                &mut star,
-                &mut typid,
-                &mut count,
-                &mut slot,
-            )
-        })?;
+        let a = &*agg.as_ptr().cast::<pg::Aggref>();
+        let (name_p, ns) = c_try(|| (pg::get_func_name(a.aggfnoid), pg::get_func_namespace(a.aggfnoid)))?;
+        let valid = !name_p.is_null()
+            && ns == pg::PG_CATALOG_NAMESPACE as pg::Oid
+            && a.aggorder.is_null()
+            && a.aggdistinct.is_null()
+            && a.aggkind == pg::AGGKIND_NORMAL
+            && !a.aggvariadic
+            && a.agglevelsup == 0;
+        let count = if a.args.is_null() { 0 } else { sift_pg_base::sys::pg_list_length(a.args.cast()) };
+        let mut slot = -1;
+        if valid && !a.aggstar && count == 1 {
+            let te = list_nth_ptr(a.args.cast::<PgList>().as_ref(), 0).cast::<pg::TargetEntry>();
+            let e = (*te).expr;
+            if !e.is_null() && sift_pg_base::sys::pg_node_tag(e.cast()) == sift_pg_base::sys::pg_layout().t_var {
+                slot = c_try(|| crate::host::sift_agg_input_add_var(ptr::from_mut(in_data).cast(), e.cast()))?;
+            }
+        }
         Ok(AggFields {
-            name: (!name.is_null()).then(|| CStr::from_ptr(name.cast())),
-            filter: PgRef::from_raw(filter),
+            name: (!name_p.is_null()).then(|| CStr::from_ptr(name_p)),
+            filter: PgRef::from_raw(a.aggfilter.cast()),
             valid,
-            star,
-            typid: typid as u32,
-            count: count as c_int,
-            slot: slot as c_int,
+            star: a.aggstar,
+            typid: a.aggtype,
+            count,
+            slot,
         })
     }
 }
@@ -390,17 +408,22 @@ pub(super) fn stream_add_path(
     groups: f64,
     parallel: bool,
 ) -> Result<(), SiftError> {
+    // SAFETY: `root` and `out` are live planner nodes; `sift_agg_make_path` returns a `Path`.
     unsafe {
         c_try(|| {
-            sift_sql_pg_path(
-                root.as_ptr(),
-                out.as_ptr().cast(),
-                priv_list.as_ptr().cast(),
+            let group_pathkeys = (*root.as_ptr().cast::<pg::PlannerInfo>()).group_pathkeys;
+            let path = crate::host::sift_agg_make_path(
+                out.as_ptr(),
+                &raw const sift_agg_stream_path_methods,
                 startup,
                 total,
                 groups,
-                parallel,
-            )
+                group_pathkeys.cast(),
+                priv_list.as_ptr().cast(),
+                ptr::null_mut(),
+            );
+            (*path.cast::<pg::Path>()).parallel_safe = parallel;
+            crate::two::ops::sift_add_path(out.as_ptr().cast(), path);
         })
     }
 }
@@ -502,20 +525,27 @@ pub(super) fn stream_begin_run(
     source: &mut FeedRs,
     keys: c_int,
     values: c_int,
-    ctx: McxtRef<'_>,
 ) -> Result<(), SiftError> {
+    // SAFETY: `stream`, `arg`, and `source` are live for the duration of the stream.
     unsafe {
         c_try(|| {
-            sift_sql_pg_init(
-                ptr::from_mut(stream).cast(),
-                sift_stream_emit_rs as *const () as *mut c_void,
-                sift_stream_feed_next_rs as *const () as *mut c_void,
+            crate::abi::entry::sift_stream_init(
+                ptr::from_mut(stream),
+                keys,
+                values,
+                false,
+                false,
+                0,
+                u64::MAX,
+                Some(sift_stream_emit_rs),
+                None,
                 ptr::from_mut(arg).cast(),
+            );
+            crate::abi::entry::sift_stream_add_source(
+                ptr::from_mut(stream),
+                Some(sift_stream_feed_next_rs),
                 ptr::from_mut(source).cast(),
-                i64::from(keys),
-                i64::from(values),
-                ctx.as_ptr().cast(),
-            )
+            );
         })
     }
 }
@@ -606,9 +636,15 @@ pub(super) fn stream_numeric_average_datum(avg: &CSiftNumAvg) -> Result<u64, Sif
 }
 
 pub(super) fn stream_average_datum(lo: u64, hi: i64, scale: i32, count: u64) -> Result<u64, SiftError> {
-    let mut res = 0u64;
-    unsafe { c_try(|| sift_sql_pg_average(lo, hi, i64::from(scale), count, &mut res))? };
-    Ok(res)
+    let v = sift_abi::ffi::CSiftI128 { lo, hi };
+    // SAFETY: `sift_agg_numeric_from_i128`, `int8_numeric`, and `numeric_div` run under `c_try`.
+    unsafe {
+        c_try(|| {
+            let num = crate::host::sift_agg_numeric_from_i128(v, scale) as pg::Datum;
+            let den = pg::DirectFunctionCall1Coll(Some(pg::int8_numeric), pg::InvalidOid, count as pg::Datum);
+            pg::DirectFunctionCall2Coll(Some(pg::numeric_div), pg::InvalidOid, num, den) as u64
+        })
+    }
 }
 
 pub(super) fn stream_scaled_sum_datum(v: i64, scale: i32) -> Result<u64, SiftError> {

@@ -47,7 +47,7 @@ unsafe extern "C" {
         d4: *mut c_void,
         d5: *mut PgList,
     ) -> *mut PgList;
-    fn sift_add_path(rel: *mut c_void, path: *mut c_void);
+    pub(crate) fn sift_add_path(rel: *mut c_void, path: *mut c_void);
     static sift_agg_two_path_methods: c_void;
 }
 fn path_rows_get(path: &sift_abi::PgNode) -> f64 {

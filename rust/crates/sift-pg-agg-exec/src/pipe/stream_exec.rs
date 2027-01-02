@@ -369,7 +369,7 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         }
         (*r).fd = fd;
         let (nkeys, nvals) = (st.spec.nkeys, st.spec.nvals);
-        stream_begin_run(&mut (*r).se, st, f, nkeys, nvals, old_mcxt)?;
+        stream_begin_run(&mut (*r).se, st, f, nkeys, nvals)?;
         st.run = r;
         st.groups = 0;
         st.started = true;

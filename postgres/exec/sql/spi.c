@@ -49,18 +49,12 @@
 #include "postgres/callbacks/exec.h"
 extern Datum sift_approx_trans(PG_FUNCTION_ARGS);
 extern const CustomScanMethods sift_agg_stream_plan_methods;
-extern const CustomPathMethods sift_agg_stream_path_methods;
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) StatsShard {
 	pg_atomic_uint64 stat[SIFT_STAT_COUNT], refused[AGG_REFUSE_COUNT], limit[SIFT_LIM_COUNT];
 } StatsShard;
 typedef struct SharedStats {
 	StatsShard shard[32];
 } SharedStats;
-typedef struct ApproxHash {
-	int kind;
-	Oid collid;
-	FmgrInfo fn;
-} ApproxHash;
 int64 sift_stat_v[SIFT_STAT_COUNT];
 static SharedStats *shared_stats;
 static bool stats_unavail;
@@ -121,80 +115,6 @@ void sift_sql_pg_limit(SharedStats *t, int64 index, bool local, const char **nam
 	*name = sift_agg_limit_name(index);
 	*value = local ? 0 : shard_sum(t, 2, index);
 }
-void sift_sql_pg_row(FunctionCallInfo fcinfo, const char *name, int64 count) {
-	ReturnSetInfo *rsi = (ReturnSetInfo *)fcinfo->resultinfo;
-	tuplestore_putvalues(rsi->setResult, rsi->setDesc,
-						 (Datum[2]){CStringGetTextDatum(name), Int64GetDatum(count)}, (bool[2]){0});
-}
-void sift_sql_pg_suggest(FunctionCallInfo fcinfo, const char *name, int64 count, uint64 index, uint64 rel, int64 bytes, const char *ddl) {
-	ReturnSetInfo *rsi = (ReturnSetInfo *)fcinfo->resultinfo;
-	if (!get_rel_name(index) || !get_rel_name(rel) || pg_class_aclcheck(rel, GetUserId(), ACL_MAINTAIN) != ACLCHECK_OK)
-		return;
-	tuplestore_putvalues(rsi->setResult, rsi->setDesc,
-						 (Datum[5]){ObjectIdGetDatum(rel), CStringGetTextDatum(name), Int64GetDatum(count),
-									Int64GetDatum(bytes), CStringGetTextDatum(ddl)},
-						 (bool[5]){0});
-}
-void sift_sql_pg_miss(FunctionCallInfo fcinfo, const char *name, int64 count, uint64 rel, bool exact, int64 bytes) {
-	ReturnSetInfo *rsi = (ReturnSetInfo *)fcinfo->resultinfo;
-	tuplestore_putvalues(rsi->setResult, rsi->setDesc,
-						 (Datum[5]){ObjectIdGetDatum(rel), CStringGetTextDatum(name), BoolGetDatum(exact),
-									Int64GetDatum(count), Int64GetDatum(bytes)},
-						 (bool[5]){0});
-}
-void sift_sql_pg_context(FunctionCallInfo fcinfo, MemoryContext *ctx, bool *aggregate) { *aggregate = AggCheckCallContext(fcinfo, ctx); }
-SiftStatus sift_sql_pg_hash_init(FunctionCallInfo fcinfo, int64 kind, uint64 typid, uint64 collid, ApproxHash **result, char **reason, bool *ok, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY({
-		ApproxHash *ah = MemoryContextAllocZero(fcinfo->flinfo->fn_mcxt, sizeof(ApproxHash));
-		ah->kind = kind;
-		ah->collid = collid;
-		if (!kind) {
-			TypeCacheEntry *tc = lookup_type_cache(typid, TYPECACHE_HASH_EXTENDED_PROC_FINFO);
-			if (!OidIsValid(tc->hash_extended_proc)) {
-				*ok = false;
-				*reason = format_type_be(typid);
-			} else {
-				fmgr_info_copy(&ah->fn, &tc->hash_extended_proc_finfo, fcinfo->flinfo->fn_mcxt);
-				fcinfo->flinfo->fn_extra = ah;
-				*result = ah;
-			}
-		} else {
-			fcinfo->flinfo->fn_extra = ah;
-			*result = ah;
-		}
-	});
-}
-void sift_sql_pg_hash_info(FunctionCallInfo fcinfo, ApproxHash **result, int64 *kind, uint64 *typid, uint64 *collid, bool *missing, bool *deterministic) {
-	ApproxHash *ah = fcinfo->flinfo->fn_extra;
-	*missing = !ah;
-	if (ah) {
-		*result = ah;
-		*kind = ah->kind;
-		return;
-	}
-	*typid = get_fn_expr_argtype(fcinfo->flinfo, 1);
-	*collid = PG_GET_COLLATION();
-	*deterministic = !OidIsValid(*collid) || get_collation_isdeterministic(*collid);
-}
-void sift_sql_pg_text(Datum value, char **bytes, uint64 *size) {
-	text *v = DatumGetTextPP(value);
-	*bytes = VARDATA_ANY(v);
-	*size = VARSIZE_ANY_EXHDR(v);
-}
-SiftStatus sift_sql_pg_encode(FunctionCallInfo fcinfo, Datum *value, SiftErrBuf *err) {
-	SIFT_LEAF_TRY({
-		StringInfoData out;
-		initStringInfo(&out);
-		(void)sift_hll_encode((SiftHll *)PG_GETARG_POINTER(0), &out);
-		*value = PointerGetDatum(cstring_to_text_with_len(out.data, out.len));
-	});
-}
-void sift_sql_pg_decode(FunctionCallInfo fcinfo, char **bytes, uint64 *size) {
-	bytea *v = DatumGetByteaPP(fcinfo->args[0].value);
-	*bytes = VARDATA_ANY(v);
-	*size = VARSIZE_ANY_EXHDR(v);
-}
 SiftStatus sift_sql_pg_reference(List *refs, int64 index, int64 *count, uint64 *flags, SiftErrBuf *err) {
 	SIFT_LEAF_TRY({
 		const Aggref *ref = list_nth_node(Aggref, refs, index);
@@ -220,65 +140,6 @@ void sift_sql_pg_vector(const AggGenAgg *agg, int64 *count, uint64 *typid, uint6
 		((uint64)(*count == 1 && agg->arg[0].expr) << 3) |
 		((uint64)(!OidIsValid(agg->ref->inputcollid) || get_collation_isdeterministic(agg->ref->inputcollid))
 		 << 4);
-}
-void sift_sql_pg_argument(FunctionCallInfo fcinfo, int64 index, bool *isnull, Datum *value) {
-	*isnull = fcinfo->args[index].isnull;
-	*value = *isnull ? 0 : fcinfo->args[index].value;
-}
-void sift_sql_pg_owned(RelOptInfo *rel, bool *owned) {
-	*owned = false;
-	foreach_node(IndexOptInfo, ix, rel->indexlist)
-		*owned |= sift_agg_rel_owned(ix->indexoid, false);
-}
-void sift_sql_pg_groups(PlannerInfo *root, List **groups, bool *enabled) {
-	*groups = root->processed_groupClause;
-	*enabled = sift_enable_agg && !root->parse->hasTargetSRFs && !root->parse->groupingSets && *groups &&
-			   root->parse->hasAggs;
-}
-void sift_sql_pg_bin(SiftAggInput *input, const FuncExpr *f, int64 *kind, int64 *slot, uint64 *time, uint64 *calendar, uint64 *origin, bool *stride_null, bool *origin_null, void **detail) {
-	const char *nm;
-	int sl = -1;
-	*kind = 0;
-	if (IsA(f, FuncExpr) && get_func_namespace(f->funcid) == PG_CATALOG_NAMESPACE && (nm = get_func_name(f->funcid)) != NULL) {
-		if (!strcmp(nm, "date_bin") && list_length(f->args) == 3 && IsA(lsecond(f->args), Var) && IsA(linitial(f->args), Const) && IsA(lthird(f->args), Const) && (sl = sift_agg_input_add_var(input, lsecond(f->args))) >= 0) {
-			const Const *sd = linitial(f->args);
-			const Const *og = lthird(f->args);
-			const Interval *iv = sd->constisnull ? NULL : DatumGetIntervalP(sd->constvalue);
-			*kind = 1;
-			*slot = sl;
-			*stride_null = sd->constisnull;
-			*origin_null = og->constisnull;
-			*time = iv ? (uint64)iv->time : 0;
-			*calendar = iv ? (((uint64)(uint32)iv->day << 32) | (uint32)iv->month) : 0;
-			*origin = og->constisnull ? 0 : (uint64)DatumGetInt64(og->constvalue);
-			*detail = ((((const Var *)lsecond(f->args))->vartype == TIMESTAMPOID || ((const Var *)lsecond(f->args))->vartype == TIMESTAMPTZOID) && og->consttype == ((const Var *)lsecond(f->args))->vartype)
-						  ? (void *)1
-						  : NULL;
-		} else if (!strcmp(nm, "date_trunc") && list_length(f->args) == 2 && IsA(linitial(f->args), Const) &&
-				 IsA(lsecond(f->args), Var) && !((const Const *)linitial(f->args))->constisnull &&
-				 ((const Var *)lsecond(f->args))->vartype == TIMESTAMPOID &&
-				 (sl = sift_agg_input_add_var(input, lsecond(f->args))) >= 0) {
-			*kind = 2;
-			*slot = sl;
-			*detail = TextDatumGetCString(((const Const *)linitial(f->args))->constvalue);
-		}
-	}
-}
-void sift_sql_pg_aggregate(const Aggref *agg, SiftAggInput *input, char **name, Expr **filter, bool *valid, bool *star, uint64 *typid, int64 *count, int64 *slot) {
-	*name = get_func_name(agg->aggfnoid);
-	*valid = *name && get_func_namespace(agg->aggfnoid) == PG_CATALOG_NAMESPACE && !agg->aggorder &&
-			 !agg->aggdistinct && agg->aggkind == AGGKIND_NORMAL && !agg->aggvariadic &&
-			 agg->agglevelsup == 0;
-	*star = agg->aggstar;
-	*typid = agg->aggtype;
-	*count = list_length(agg->args);
-	*slot = -1;
-	if (*valid && !*star && *count == 1) {
-		Expr *e = linitial_node(TargetEntry, agg->args)->expr;
-		if (IsA(e, Var))
-			*slot = sift_agg_input_add_var(input, (Var *)e);
-	}
-	*filter = agg->aggfilter;
 }
 void sift_sql_pg_targets(RelOptInfo *rel, RelOptInfo *out, GroupPathExtraData *ex, List *keys, uint64 oid, bool is_tbl, bool *valid, List **result, List **clauses, List **target) {
 	List *aggs = NIL, *tl = NIL, *quals = NIL,
@@ -340,12 +201,6 @@ void sift_sql_pg_cost(PlannerInfo *r, RelOptInfo *rel, const SiftAggRelSource *s
 		*exact = sift_agg_exact_float ? 1.0 : 0.0;
 	}
 }
-void sift_sql_pg_path(PlannerInfo *root, RelOptInfo *rel, List *list, double startup, double total, double groups, bool parallel) {
-	Path *path = (Path *)sift_agg_make_path(rel, &sift_agg_stream_path_methods, startup, total, groups,
-											root->group_pathkeys, list, NIL);
-	path->parallel_safe = parallel;
-	sift_add_path(rel, path);
-}
 void sift_sql_pg_plan(PlannerInfo *root, CustomPath *best, List *target, Plan **plan) {
 	List *list = best->custom_private;
 	*plan = (Plan *)sift_agg_plan_scan(
@@ -372,12 +227,6 @@ void sift_sql_pg_open(MemoryContext cx, EState *estate, SiftAggStreamSpec *sp, S
 	*filters = fl;
 	MemoryContextSwitchTo(cx);
 }
-void sift_sql_pg_init(SiftStreamExec *stream, void *emit, void *next, void *arg, void *source, int64 keys, int64 values, MemoryContext ctx) {
-	sift_stream_init(stream, keys, values, false, false, 0, SIFT_STREAM_NO_LIMIT,
-					 (void (*)(void *, const SiftStreamGroup *))emit, NULL, arg);
-	sift_stream_add_source(stream, (SiftStreamNext)next, source);
-	MemoryContextSwitchTo(ctx);
-}
 void sift_sql_pg_get(FirstWrapState *cs, SiftAggFifo *fifo, TupleTableSlot **slot) { *slot = sift_agg_fifo_get(fifo, cs->css.ss.ss_ScanTupleSlot); }
 void sift_sql_pg_rescan(CustomScanState *cs, SiftAggFifo *fifo) {
 	sift_agg_fifo_clear(fifo);
@@ -394,10 +243,5 @@ void sift_sql_pg_put(FirstWrapState *cs, MemoryContext ctx, SiftAggFifo *fifo, c
 	MemoryContextSwitchTo(ctx);
 	if (emit)
 		sift_agg_fifo_put(fifo, cs->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, values, nulls);
-}
-void sift_sql_pg_average(uint64 lo, int64 hi, int64 scale, uint64 count, Datum *result) {
-	*result =
-		DirectFunctionCall2(numeric_div, sift_agg_numeric_from_i128((SiftI128){.lo = lo, .hi = hi}, scale),
-							DirectFunctionCall1(int8_numeric, Int64GetDatum((int64)count)));
 }
 

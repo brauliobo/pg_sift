@@ -2,7 +2,7 @@ use crate::abi::pg_leaves::c_try;
 use crate::abi::pg_sys::FunctionCall2Coll;
 use crate::abi::spec::CSiftAggSpec;
 use crate::shared::externs::InitMaterializedSRF;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 use sift_abi::HostCallInfo;
@@ -11,6 +11,16 @@ use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_sys::pg;
+
+const HLL_ENCODE_CAP: usize = 8 + (1 << 14) * 6 / 8;
+
+#[repr(C)]
+pub(super) struct CApproxHash {
+    kind: c_int,
+    collid: u32,
+    fn_info: pg::FmgrInfo,
+}
 
 unsafe extern "C" {
     fn sift_sql_pg_share(index: i64, amount: i64);
@@ -29,44 +39,6 @@ unsafe extern "C" {
     fn sift_sql_pg_stat(t: *mut c_void, index: i64, local: bool, name: *mut *mut c_void, value: *mut i64);
     fn sift_sql_pg_refused(t: *mut c_void, index: i64, value: *mut i64);
     fn sift_sql_pg_limit(t: *mut c_void, index: i64, local: bool, name: *mut *mut c_void, value: *mut i64);
-    fn sift_sql_pg_row(fcinfo: *mut HostCallInfo, name: *mut c_void, count: i64);
-    fn sift_sql_pg_suggest(
-        fcinfo: *mut HostCallInfo,
-        name: *mut c_void,
-        count: i64,
-        index: u64,
-        rel: u64,
-        bytes: i64,
-        ddl: *mut c_void,
-    );
-    fn sift_sql_pg_miss(fcinfo: *mut HostCallInfo, name: *mut c_void, count: i64, rel: u64, exact: bool, bytes: i64);
-    fn sift_sql_pg_context(fcinfo: *mut HostCallInfo, ctx: *mut *mut c_void, aggregate: *mut bool);
-    fn sift_sql_pg_hash_init(
-        fcinfo: *mut HostCallInfo,
-        kind: i64,
-        typid: u64,
-        collid: u64,
-        result: *mut *mut c_void,
-        reason: *mut *mut c_void,
-        ok: *mut bool,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    fn sift_sql_pg_hash_info(
-        fcinfo: *mut HostCallInfo,
-        result: *mut *mut c_void,
-        kind: *mut i64,
-        typid: *mut u64,
-        collid: *mut u64,
-        missing: *mut bool,
-        deterministic: *mut bool,
-    );
-    fn sift_sql_pg_text(value: u64, bytes: *mut *mut c_void, size: *mut u64);
-    fn sift_sql_pg_encode(
-        fcinfo: *mut HostCallInfo,
-        value: *mut u64,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus;
-    fn sift_sql_pg_decode(fcinfo: *mut HostCallInfo, bytes: *mut *mut c_void, size: *mut u64);
     fn sift_sql_pg_reference(
         refs: *mut c_void,
         index: i64,
@@ -75,7 +47,6 @@ unsafe extern "C" {
         err: *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus;
     fn sift_sql_pg_vector(agg: *mut c_void, count: *mut i64, typid: *mut u64, flags: *mut u64);
-    fn sift_sql_pg_argument(fcinfo: *mut HostCallInfo, index: i64, isnull: *mut bool, value: *mut u64);
 }
 
 #[derive(Copy, Clone)]
@@ -87,7 +58,7 @@ pub(super) struct StatsTable<'a> {
 }
 #[derive(Copy, Clone)]
 pub(super) struct ApproxHash<'a> {
-    ptr: NonNull<c_void>,
+    ptr: NonNull<CApproxHash>,
     _lt: PhantomData<&'a ()>,
 }
 pub(super) struct StatsPrep<'a> {
@@ -108,17 +79,12 @@ pub(super) struct ApproxHashInfo<'a> {
 }
 impl<'a> ApproxHash<'a> {
     pub(super) fn hash_extended(self, datum: u64) -> Result<u64, SiftError> {
-        #[repr(C)]
-        struct CApproxHashHead {
-            _kind: c_int,
-            collid: u32,
-            fn_off: u8,
-        }
+        // SAFETY: `self.ptr` points to a live `CApproxHash` in `fn_mcxt`.
         unsafe {
-            let ah = &mut *self.ptr.as_ptr().cast::<CApproxHashHead>();
+            let ah = &mut *self.ptr.as_ptr();
             let collid = ah.collid;
-            let finfo = (&raw mut ah.fn_off).cast::<c_void>();
-            c_try(|| FunctionCall2Coll(finfo.cast(), collid, datum, 0))
+            let finfo = &raw mut ah.fn_info;
+            c_try(|| FunctionCall2Coll(finfo, collid, datum, 0))
         }
     }
 }
@@ -132,7 +98,16 @@ impl<'a> PipeSqlCall<'a> {
         unsafe { c_try(|| InitMaterializedSRF(self.0.as_ptr().cast(), 0)) }
     }
     pub(super) fn put_stat_cstr(self, name: &CStr, count: i64) -> Result<(), SiftError> {
-        unsafe { c_try(|| sift_sql_pg_row(self.0.as_ptr(), name.as_ptr().cast_mut().cast(), count)) }
+        // SAFETY: `self.0` has an initialized `ReturnSetInfo` from `materialize`.
+        unsafe {
+            c_try(|| {
+                let rsi =
+                    &*(*self.0.as_ptr().cast::<pg::FunctionCallInfoBaseData>()).resultinfo.cast::<pg::ReturnSetInfo>();
+                let mut vals = [pg::PointerGetDatum(pg::cstring_to_text(name.as_ptr())), count as pg::Datum];
+                let mut nulls = [false; 2];
+                pg::tuplestore_putvalues(rsi.setResult, rsi.setDesc, vals.as_mut_ptr(), nulls.as_mut_ptr());
+            })
+        }
     }
     pub(super) fn put_suggest(
         self,
@@ -143,17 +118,27 @@ impl<'a> PipeSqlCall<'a> {
         units: i64,
         ddl: &CStr,
     ) -> Result<(), SiftError> {
+        // SAFETY: `self.0` has an initialized `ReturnSetInfo` from `materialize`.
         unsafe {
             c_try(|| {
-                sift_sql_pg_suggest(
-                    self.0.as_ptr(),
-                    name.as_ptr().cast_mut().cast(),
-                    count,
-                    u64::from(index),
-                    u64::from(rel),
-                    units,
-                    ddl.as_ptr().cast_mut().cast(),
-                )
+                if pg::get_rel_name(index).is_null()
+                    || pg::get_rel_name(rel).is_null()
+                    || pg::pg_class_aclcheck(rel, pg::GetUserId(), pg::ACL_MAINTAIN as pg::AclMode)
+                        != pg::AclResult::ACLCHECK_OK
+                {
+                    return;
+                }
+                let rsi =
+                    &*(*self.0.as_ptr().cast::<pg::FunctionCallInfoBaseData>()).resultinfo.cast::<pg::ReturnSetInfo>();
+                let mut vals = [
+                    rel as pg::Datum,
+                    pg::PointerGetDatum(pg::cstring_to_text(name.as_ptr())),
+                    count as pg::Datum,
+                    units as pg::Datum,
+                    pg::PointerGetDatum(pg::cstring_to_text(ddl.as_ptr())),
+                ];
+                let mut nulls = [false; 5];
+                pg::tuplestore_putvalues(rsi.setResult, rsi.setDesc, vals.as_mut_ptr(), nulls.as_mut_ptr());
             })
         }
     }
@@ -165,29 +150,36 @@ impl<'a> PipeSqlCall<'a> {
         fixable: bool,
         units: i64,
     ) -> Result<(), SiftError> {
+        // SAFETY: `self.0` has an initialized `ReturnSetInfo` from `materialize`.
         unsafe {
             c_try(|| {
-                sift_sql_pg_miss(
-                    self.0.as_ptr(),
-                    name.as_ptr().cast_mut().cast(),
-                    count,
-                    u64::from(rel),
-                    fixable,
-                    units,
-                )
+                let rsi =
+                    &*(*self.0.as_ptr().cast::<pg::FunctionCallInfoBaseData>()).resultinfo.cast::<pg::ReturnSetInfo>();
+                let mut vals = [
+                    rel as pg::Datum,
+                    pg::PointerGetDatum(pg::cstring_to_text(name.as_ptr())),
+                    pg::Datum::from(fixable),
+                    count as pg::Datum,
+                    units as pg::Datum,
+                ];
+                let mut nulls = [false; 5];
+                pg::tuplestore_putvalues(rsi.setResult, rsi.setDesc, vals.as_mut_ptr(), nulls.as_mut_ptr());
             })
         }
     }
     pub(super) fn argument(self, idx: i64) -> Result<(bool, u64), SiftError> {
-        let (mut isnull, mut value) = (false, 0u64);
-        unsafe { sift_sql_pg_argument(self.0.as_ptr(), idx, &mut isnull, &mut value) };
-        Ok((isnull, value))
+        // SAFETY: caller guarantees `idx` is within `fcinfo.nargs`.
+        unsafe {
+            let fc = self.0.as_ptr().cast::<pg::FunctionCallInfoBaseData>();
+            let arg = *(*fc).args.as_ptr().add(idx as usize);
+            Ok((arg.isnull, if arg.isnull { 0 } else { arg.value as u64 }))
+        }
     }
     pub(super) fn approx_context(self) -> Result<McxtRef<'a>, SiftError> {
-        let (mut ctx, mut is_agg) = (ptr::null_mut(), false);
+        let mut ctx: pg::MemoryContext = ptr::null_mut();
+        // SAFETY: `self.0` is a live `FunctionCallInfo`.
         unsafe {
-            sift_sql_pg_context(self.0.as_ptr(), &mut ctx, &mut is_agg);
-            if !is_agg {
+            if pg::AggCheckCallContext(self.0.as_ptr().cast(), &raw mut ctx) == 0 {
                 return Err(SiftError::unsupported(
                     "the support functions of sift.approx_count_distinct run only inside the aggregate",
                     "Call sift.approx_count_distinct(x).",
@@ -197,29 +189,28 @@ impl<'a> PipeSqlCall<'a> {
         }
     }
     pub(super) fn approx_hash_info(self) -> Result<ApproxHashInfo<'a>, SiftError> {
-        let (mut state, mut kind, mut typid, mut collid, mut missing, mut deterministic) =
-            (ptr::null_mut(), 0i64, 0u64, 0u64, false, false);
+        // SAFETY: `self.0` is a live `FunctionCallInfo` with valid `flinfo`.
         unsafe {
-            c_try(|| {
-                sift_sql_pg_hash_info(
-                    self.0.as_ptr(),
-                    &mut state,
-                    &mut kind,
-                    &mut typid,
-                    &mut collid,
-                    &mut missing,
-                    &mut deterministic,
-                )
+            let fc = &*self.0.as_ptr().cast::<pg::FunctionCallInfoBaseData>();
+            let ah = (*fc.flinfo).fn_extra.cast::<CApproxHash>();
+            if let Some(ptr) = NonNull::new(ah) {
+                return Ok(ApproxHashInfo {
+                    missing: false,
+                    deterministic: false,
+                    kind: ptr.as_ref().kind,
+                    typid: 0,
+                    collid: 0,
+                    state: Some(ApproxHash { ptr, _lt: PhantomData }),
+                });
+            }
+            let collid = fc.fncollation;
+            let (typid, deterministic) = c_try(|| {
+                let typid = pg::get_fn_expr_argtype(fc.flinfo, 1);
+                let det = collid == pg::InvalidOid || pg::get_collation_isdeterministic(collid);
+                (typid, det)
             })?;
+            Ok(ApproxHashInfo { missing: true, deterministic, kind: 0, typid, collid, state: None })
         }
-        Ok(ApproxHashInfo {
-            missing,
-            deterministic,
-            kind: kind as c_int,
-            typid: typid as u32,
-            collid: collid as u32,
-            state: NonNull::new(state).map(|ptr| ApproxHash { ptr, _lt: PhantomData }),
-        })
     }
     pub(super) fn approx_hash_init(
         self,
@@ -227,37 +218,56 @@ impl<'a> PipeSqlCall<'a> {
         typid: u32,
         collid: u32,
     ) -> Result<Result<Option<ApproxHash<'a>>, String>, SiftError> {
-        let (mut result, mut reason, mut ok) = (ptr::null_mut(), ptr::null_mut(), true);
+        // SAFETY: `self.0` is a live `FunctionCallInfo` with valid `flinfo.fn_mcxt`.
         unsafe {
-            crate::guard::call_host(|err| {
-                sift_sql_pg_hash_init(
-                    self.0.as_ptr(),
-                    i64::from(kind),
-                    u64::from(typid),
-                    u64::from(collid),
-                    &mut result,
-                    &mut reason,
-                    &mut ok,
-                    err,
-                )
+            let fc = &*self.0.as_ptr().cast::<pg::FunctionCallInfoBaseData>();
+            let flinfo = fc.flinfo;
+            let (ah, reason) = c_try(|| {
+                let ah = pg::MemoryContextAllocZero((*flinfo).fn_mcxt, size_of::<CApproxHash>()).cast::<CApproxHash>();
+                (*ah).kind = kind;
+                (*ah).collid = collid;
+                if kind == 0 {
+                    let tc = pg::lookup_type_cache(typid, pg::TYPECACHE_HASH_EXTENDED_PROC_FINFO);
+                    if (*tc).hash_extended_proc == pg::InvalidOid {
+                        return (ptr::null_mut(), pg::format_type_be(typid));
+                    }
+                    pg::fmgr_info_copy(
+                        &raw mut (*ah).fn_info,
+                        &raw mut (*tc).hash_extended_proc_finfo,
+                        (*flinfo).fn_mcxt,
+                    );
+                }
+                (*flinfo).fn_extra = ah.cast();
+                (ah, ptr::null_mut())
             })?;
-            if ok {
-                Ok(Ok(NonNull::new(result).map(|ptr| ApproxHash { ptr, _lt: PhantomData })))
+            if reason.is_null() {
+                Ok(Ok(NonNull::new(ah).map(|ptr| ApproxHash { ptr, _lt: PhantomData })))
             } else {
-                Ok(Err(cstr_or_empty(reason.cast::<c_char>()).to_owned()))
+                Ok(Err(cstr_or_empty(reason).to_owned()))
             }
         }
     }
     pub(super) fn approx_serialize(self) -> Result<u64, SiftError> {
-        let mut value = 0u64;
-        crate::guard::call_host(|err| unsafe { sift_sql_pg_encode(self.0.as_ptr(), &mut value, err) })?;
-        Ok(value)
+        let mut buf = vec![0u8; HLL_ENCODE_CAP];
+        // SAFETY: argument 0 is a live `SiftHll` pointer; `cstring_to_text_with_len` runs under `c_try`.
+        unsafe {
+            let fc = self.0.as_ptr().cast::<pg::FunctionCallInfoBaseData>();
+            let h = pg::DatumGetPointer((*(*fc).args.as_ptr()).value);
+            let n = sift_pg_core::sys::hll::sift_hll_encode_buf(h, buf.as_mut_ptr(), buf.len() as u32);
+            let txt = c_try(|| pg::cstring_to_text_with_len(buf.as_ptr().cast(), n as c_int))?;
+            Ok(pg::PointerGetDatum(txt) as u64)
+        }
     }
     pub(super) fn approx_deserialize(self) -> Result<&'a [u8], SiftError> {
-        let (mut bytes, mut size) = (ptr::null_mut(), 0u64);
+        // SAFETY: argument 0 is a `bytea` datum; detoasted slice lives for `'a`.
         unsafe {
-            c_try(|| sift_sql_pg_decode(self.0.as_ptr(), &mut bytes, &mut size))?;
-            Ok(sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), size as usize))
+            let fc = self.0.as_ptr().cast::<pg::FunctionCallInfoBaseData>();
+            let raw = pg::DatumGetPointer((*(*fc).args.as_ptr()).value);
+            let packed = c_try(|| pg::pg_detoast_datum_packed(raw))?;
+            Ok(sift_pg_base::guard::opt_slice(
+                pg::VARDATA_ANY(packed.cast()).cast(),
+                pg::VARSIZE_ANY_EXHDR(packed.cast()),
+            ))
         }
     }
     pub(super) fn stats_prepare(self, local: bool) -> Result<StatsPrep<'a>, SiftError> {
@@ -326,10 +336,12 @@ pub(super) fn stats_reset() -> Result<(), SiftError> {
     Ok(())
 }
 pub(super) fn approx_text_hash(datum: u64) -> Result<u64, SiftError> {
-    let (mut bytes, mut size) = (ptr::null_mut(), 0u64);
+    // SAFETY: `datum` is a PostgreSQL `text` datum.
     unsafe {
-        c_try(|| sift_sql_pg_text(datum, &mut bytes, &mut size))?;
-        Ok(sift_pg_core::sys::hll::sift_hll_hash_bytes(sift_pg_base::guard::opt_slice(bytes.cast(), size as usize)))
+        let packed = c_try(|| pg::pg_detoast_datum_packed(pg::DatumGetPointer(datum as pg::Datum)))?;
+        let bytes =
+            sift_pg_base::guard::opt_slice(pg::VARDATA_ANY(packed.cast()).cast(), pg::VARSIZE_ANY_EXHDR(packed.cast()));
+        Ok(sift_pg_core::sys::hll::sift_hll_hash_bytes(bytes))
     }
 }
 pub(super) fn sketch_reference(spec: &CSiftAggSpec, index: usize) -> Result<(i32, u64), SiftError> {
