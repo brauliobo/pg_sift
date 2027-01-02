@@ -196,13 +196,15 @@ pub fn group_may_overflow_run(g: Option<&CSiftAggGroup>) -> Result<bool, SiftErr
     held_any(grp, false)
 }
 fn held_any(gr: &CSiftAggGroup, raise: bool) -> Result<bool, SiftError> {
-    let g = unsafe { &*ptr::from_ref(gr).cast() };
-    for s in 0..(gr.nsets().max(0) as usize) {
-        if ca::overflow(raise, false, g, Some(unsafe { &*gr.set_ptr(s).cast() }), None)? {
-            return Ok(true);
+    unsafe {
+        let g = &*ptr::from_ref(gr).cast();
+        for s in 0..(gr.nsets().max(0) as usize) {
+            if ca::overflow(raise, false, g, Some(&*gr.set_ptr(s).cast()), None)? {
+                return Ok(true);
+            }
         }
+        ca::overflow(raise, true, g, None, None)
     }
-    ca::overflow(raise, true, g, None, None)
 }
 #[inline]
 pub(crate) fn tables_next_inner(
@@ -332,7 +334,7 @@ pub fn group_free_run(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
                 if !set.it.is_null() {
                     sift_gspill_iter_end(set.it.cast());
                 }
-                sift_gspill_free(set.spill.cast());
+                sift_gspill_free(&mut *set.spill.cast());
             }
         }
         if !grp.gkeys.is_null() {

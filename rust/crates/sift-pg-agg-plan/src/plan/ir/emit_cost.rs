@@ -191,8 +191,8 @@ pub(crate) fn plan_bound_scan(
     }
     Ok(p.inputs().price)
 }
-pub unsafe extern "C" fn sift_agg_plan_bound_scan(p: *mut CAggPlan) -> *const sift_abi::PgNode {
-    let Some(plan) = (unsafe { p.as_mut() }) else { return ptr::null() };
+pub extern "C" fn sift_agg_plan_bound_scan(p: Option<&mut CAggPlan>) -> *const sift_abi::PgNode {
+    let Some(plan) = p else { return ptr::null() };
     let mut price = ptr::null();
     pg_call(|| {
         price = plan_bound_scan(plan)?.map_or(ptr::null(), |v| v.as_ptr().cast_const().cast());
@@ -386,32 +386,39 @@ fn rank_sort_ok(
     let sort_ops = sort.sort_operators();
     let colls = sort.collations();
     let mut keys_ok = (1..=RANK_MAX_KEYS).contains(&num_cols);
-    for i in 0..(num_cols.max(0) as usize) {
-        if !keys_ok {
-            break;
+    let single_int_cmp = unsafe {
+        let ops = opt_slice(sort_ops, num_cols.max(0) as usize);
+        let atts = opt_slice(col_idx, num_cols.max(0) as usize);
+        for (&op, &att) in ops.iter().zip(atts.iter()) {
+            if !keys_ok {
+                break;
+            }
+            if op == 0 {
+                keys_ok = false;
+                break;
+            }
+            let mut found = 0;
+            planner::call_host(|e| {
+                planner::sift_pg_plan_get_tle_by_resno(child.as_ptr().cast(), i64::from(att), &mut found, e)
+            })?;
+            if found == 0 {
+                keys_ok = false;
+            }
         }
-        let op = unsafe { opt_slice(sort_ops, num_cols as usize) }[i];
-        let att = unsafe { opt_slice(col_idx, num_cols as usize) }[i];
-        if op == 0 {
-            keys_ok = false;
-            break;
+        if keys_ok && num_cols == 1 {
+            let mut ok_cmp = 0;
+            planner::call_host(|e| {
+                planner::sift_pg_plan_prepare_sort_support_ordering(
+                    u64::from(*sort_ops),
+                    u64::from(*colls),
+                    &mut ok_cmp,
+                    e,
+                )
+            })?;
+            ok_cmp != 0
+        } else {
+            false
         }
-        let mut found = 0;
-        planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_get_tle_by_resno(child.as_ptr().cast(), i64::from(att), &mut found, e)
-        })?;
-        if found == 0 {
-            keys_ok = false;
-        }
-    }
-    let single_int_cmp = if keys_ok && num_cols == 1 {
-        let mut ok_cmp = 0;
-        planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_prepare_sort_support_ordering(u64::from(*sort_ops), u64::from(*colls), &mut ok_cmp, e)
-        })?;
-        ok_cmp != 0
-    } else {
-        false
     };
     Ok(sift_rs_rank_sort_eligible(crate::plan::cte::trial::SiftRsRankSortEligibleArgs {
         bound,
@@ -473,15 +480,17 @@ fn rank_walk<'a>(
         && let Some(child) = lt
         && rank_sort_ok(sort, child, bound, par)?
     {
-        let mut node = ptr::null_mut();
-        planner::call_host(|e| unsafe { planner::sift_pg_plan_make_node(p.as_ptr().cast(), &mut node, e) })?;
-        return Ok(unsafe { PgRef::from_raw(node.cast()) });
+        return unsafe {
+            let mut node = ptr::null_mut();
+            planner::call_host(|e| planner::sift_pg_plan_make_node(p.as_ptr().cast(), &mut node, e))?;
+            Ok(PgRef::from_raw(node.cast()))
+        };
     }
     Ok(Some(p))
 }
-pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut sys::PlannedStmt) {
+pub extern "C" fn sift_agg_rank_sorts(stmt: Option<PgRef<'_, sys::PlannedStmt>>) {
     pg_call(|| {
-        let Some(stmt) = (unsafe { PgRef::<sys::PlannedStmt>::from_raw(stmt.cast()) }) else {
+        let Some(stmt) = stmt else {
             return Ok(());
         };
         let top = rank_walk(stmt.plan_tree(), false, false)?;

@@ -8,7 +8,7 @@ use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::cte::tree::WalkCtrl;
 use crate::plan::host::rewrite::{set, throwing};
 use core::ffi::{c_char, c_void};
-use sift_abi::{PgList, PgNode};
+use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
@@ -101,31 +101,34 @@ pub fn single_rel_query_impl<'a>(
     quals: u64,
     tlist: PgListRef<'a, Node>,
 ) -> Result<PgRef<'a, sys::Query>, SiftError> {
-    let table = unsafe { PgListRef::from_raw(list_make1(rte.as_ptr())?.cast()) };
-    let from = unsafe { PgRef::from_raw(list_make1(node_ptr(make_rtr(1)?))?) };
+    let (table, from) = unsafe {
+        (PgListRef::from_raw(list_make1(rte.as_ptr())?.cast()), PgRef::from_raw(list_make1(node_ptr(make_rtr(1)?))?))
+    };
     make_query_impl(table, p2u(perminfos.as_ptr()), from, quals, tlist)
 }
 pub fn sort_clause_impl<'a>(q: PgRef<'_, sys::Query>, tle: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
     let expr = read::tle_expr(tagged(tle).and_then(PgRef::cast)).cast::<PgNode>();
-    let typ = expr_type_mod_coll(unsafe { PgRef::from_raw(expr) })?.0;
-    let tc1 = crate::plan::host::rewrite::catalog::type_cache(
-        u64::from(typ),
-        (TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_HASH_PROC) as u64,
-    )?;
-    let tc2 = crate::plan::host::rewrite::catalog::pg_try_cat_type_cache(
-        u64::from(typ),
-        (TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_HASH_PROC) as u64,
-    )?;
-    let (eq_opr, lt_opr, hash_proc) = (tc1.0 as u32, tc1.1 as u32, tc2.0 as u32);
-    if lt_opr == 0 || eq_opr == 0 {
-        return Ok(None);
+    unsafe {
+        let typ = expr_type_mod_coll(PgRef::from_raw(expr))?.0;
+        let tc1 = crate::plan::host::rewrite::catalog::type_cache(
+            u64::from(typ),
+            (TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_HASH_PROC) as u64,
+        )?;
+        let tc2 = crate::plan::host::rewrite::catalog::pg_try_cat_type_cache(
+            u64::from(typ),
+            (TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_HASH_PROC) as u64,
+        )?;
+        let (eq_opr, lt_opr, hash_proc) = (tc1.0 as u32, tc1.1 as u32, tc2.0 as u32);
+        if lt_opr == 0 || eq_opr == 0 {
+            return Ok(None);
+        }
+        let sgc = crate::plan::host::pg::make_or_copy(7, core::ptr::null_mut())?;
+        let tl = q.target_list().as_ptr().cast();
+        let sref = throwing::assign_group_ref(tle.as_ptr(), tl)? as u32;
+        set::sort_operators(required_node(&sgc)?, u64::from(sref), u64::from(eq_opr) | (u64::from(lt_opr) << 32));
+        set::hashable(required_node(&sgc)?, u64::from(hash_proc != 0));
+        Ok(PgRef::from_raw(sgc))
     }
-    let sgc = crate::plan::host::pg::make_or_copy(7, core::ptr::null_mut())?;
-    let tl = q.target_list().as_ptr().cast();
-    let sref = throwing::assign_group_ref(tle.as_ptr(), tl)? as u32;
-    set::sort_operators(required_node(&sgc)?, u64::from(sref), u64::from(eq_opr) | (u64::from(lt_opr) << 32));
-    set::hashable(required_node(&sgc)?, u64::from(hash_proc != 0));
-    Ok(unsafe { PgRef::from_raw(sgc) })
 }
 
 pub fn add_sort_clause_impl(tle: NodeOpt<'_>, tlist: PgListRef<'_, Node>, need_lt: bool) -> Result<u64, SiftError> {
@@ -320,14 +323,12 @@ where
         return Ok(true);
     }
     let flags = (t == TAG_QUERY).then_some(qtw_flags);
-    crate::plan::cte::tree_walk::deep_walk(n, flags, 0, false, &mut |raw| {
-        let raw = PgRefOpt::as_ptr(raw);
-        let x = unsafe { PgRef::from_raw(raw) };
+    crate::plan::cte::tree_walk::deep_walk(n, flags, 0, false, &mut |x| {
         let xt = tag_of(tagged(x));
         if pred(x, xt) {
             return Ok(WalkCtrl::Stop);
         }
-        if xt == TAG_QUERY && raw != n.as_ptr() {
+        if xt == TAG_QUERY && x.as_ptr() != n.as_ptr() {
             return Ok(if tree_any(x, qtw_flags, pred)? { WalkCtrl::Stop } else { WalkCtrl::Skip });
         }
         Ok(WalkCtrl::Recurse)
@@ -467,40 +468,24 @@ pub(super) fn collect_node_tag(
     Ok(())
 }
 
-pub unsafe extern "C" fn sift_agg_case_when(cond: *mut PgNode, e: *mut PgNode) -> *mut PgNode {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { node_ptr(run_pg(0u64, || case_when_impl(p2u(cond), PgRef::from_raw(e)))) }
+pub extern "C" fn sift_agg_case_when(cond: NodeOpt<'_>, e: NodeOpt<'_>) -> *mut PgNode {
+    node_ptr(run_pg(0u64, || case_when_impl(p2u(cond.as_ptr()), e)))
 }
 
-pub unsafe extern "C" fn sift_agg_make_query(
-    rtable: *mut PgList,
-    perminfos: *mut PgNode,
-    from: *mut PgNode,
-    quals: *mut PgNode,
-    tlist: *mut PgList,
+pub extern "C" fn sift_agg_make_query(
+    rtable: PgListRef<'_, Node>,
+    perminfos: NodeOpt<'_>,
+    from: NodeOpt<'_>,
+    quals: NodeOpt<'_>,
+    tlist: PgListRef<'_, Node>,
 ) -> *mut PgNode {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(core::ptr::null_mut(), || {
-            make_query_impl(
-                PgListRef::from_raw(rtable.cast()),
-                p2u(perminfos),
-                PgRef::from_raw(from),
-                p2u(quals),
-                PgListRef::from_raw(tlist.cast()),
-            )
-            .map(|q| q.as_ptr().cast())
-        })
-    }
+    run_pg(core::ptr::null_mut(), || {
+        make_query_impl(rtable, p2u(perminfos.as_ptr()), from, p2u(quals.as_ptr()), tlist).map(|q| q.as_ptr().cast())
+    })
 }
 
-pub unsafe extern "C" fn sift_agg_add_sort_clause(tle: *mut PgNode, tlist: *mut PgList, need_lt: bool) -> *mut PgNode {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        node_ptr(run_pg(0u64, || {
-            add_sort_clause_impl(PgRef::from_raw(tle), PgListRef::from_raw(tlist.cast()), need_lt)
-        }))
-    }
+pub extern "C" fn sift_agg_add_sort_clause(tle: NodeOpt<'_>, tlist: PgListRef<'_, Node>, need_lt: bool) -> *mut PgNode {
+    node_ptr(run_pg(0u64, || add_sort_clause_impl(tle, tlist, need_lt)))
 }
 
 pub fn collect_sublinks_impl(n: NodeOpt<'_>, mode: i32) -> Result<PgListRef<'_, Node>, SiftError> {

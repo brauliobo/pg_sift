@@ -30,21 +30,21 @@ use sift_pg_sys::pg::{Node, PlanState};
 sift_pg_base::pg_backend_local! {
     pub static CACHE_CX: Cell<*mut sift_abi::PgNode> = const { Cell::new(ptr::null_mut()) };
 }
-unsafe extern "C" fn dimcache_oldest_cb(_ctx: *mut c_void) -> u64 {
+extern "C" fn dimcache_oldest_cb(_ctx: *mut c_void) -> u64 {
     dimcache_oldest_inner()
 }
-unsafe extern "C" fn dimcache_evict_one_cb(_ctx: *mut c_void) -> bool {
+extern "C" fn dimcache_evict_one_cb(_ctx: *mut c_void) -> bool {
     dimcache_evict_one_inner()
 }
-pub unsafe extern "C" fn dimcache_inval_cb(_arg: usize, _cacheid: i32, hash: u32) {
+pub extern "C" fn dimcache_inval_cb(_arg: usize, _cacheid: i32, hash: u32) {
     dimcache_inval_inner(hash);
     crate::plan::star::lazy::lazy_persist_inval(hash);
 }
-pub unsafe extern "C" fn keyed_expr_inval_cb(_arg: usize, _cacheid: i32, _hash: u32) {
+pub extern "C" fn keyed_expr_inval_cb(_arg: usize, _cacheid: i32, _hash: u32) {
     let _ = bump_expr_epoch();
     shm_bump_expr();
 }
-pub unsafe extern "C" fn dim_type_inval_cb(_arg: usize, _cacheid: i32, _hash: u32) {
+pub extern "C" fn dim_type_inval_cb(_arg: usize, _cacheid: i32, _hash: u32) {
     let _ = bump_type_epoch();
     shm_bump_type();
 }

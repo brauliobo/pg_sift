@@ -388,11 +388,13 @@ pub extern "C" fn sift_agg_genkeys_apply(
     insert: bool,
 ) -> Option<PgRef<'static, Option<PgRef<'static, CSiftVec>>>> {
     let (Some(g), Some(bs)) = (g, bs) else { return None };
-    let raw = rs_out(|| unsafe {
-        let keys = crate::guard::opt_slice(keyvec.as_ptr().cast(), (*g.as_ptr()).nkeys);
-        Ok(genkeys_apply_res(&mut *g.as_ptr(), &*bs.as_ptr(), keys, insert)?.as_ptr().cast::<*const CSiftVec>())
-    });
-    unsafe { PgRef::from_raw(raw.cast()) }
+    unsafe {
+        let raw = rs_out(|| {
+            let keys = crate::guard::opt_slice(keyvec.as_ptr().cast(), (*g.as_ptr()).nkeys);
+            Ok(genkeys_apply_res(&mut *g.as_ptr(), &*bs.as_ptr(), keys, insert)?.as_ptr().cast::<*const CSiftVec>())
+        });
+        PgRef::from_raw(raw.cast())
+    }
 }
 pub fn sift_agg_genkeys_vec_hash(g: &RsAggGenKeys, k: c_int, v: &CSiftVec, r: u16) -> u32 {
     let ki = k as usize;

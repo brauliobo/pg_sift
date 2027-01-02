@@ -60,20 +60,22 @@ impl CtePolicyHost for PlannerTree<'_> {
             let idxs = expressions::relation_indexes(rel)?;
             let mut has_expr_index = false;
             let mut lead_attnos = Vec::new();
-            for idxoid in planner_oids(&(idxs as *mut sift_abi::PgNode)).iter() {
-                let ir = expressions::index_open(u64::from(idxoid))?;
-                let index = inspect::index_relation(unsafe { sift_pg_base::pg::planner::live(ir)? });
-                pg::index_close(ir, sift_pg_base::pg::LockMode::NO_LOCK)?;
-                if index.valid_lead {
-                    let lead = index.first_key;
-                    if lead == 0 {
-                        has_expr_index = true;
-                        break;
+            unsafe {
+                for idxoid in planner_oids(&(idxs as *mut sift_abi::PgNode)).iter() {
+                    let ir = expressions::index_open(u64::from(idxoid))?;
+                    let index = inspect::index_relation(sift_pg_base::pg::planner::live(ir)?);
+                    pg::index_close(ir, sift_pg_base::pg::LockMode::NO_LOCK)?;
+                    if index.valid_lead {
+                        let lead = index.first_key;
+                        if lead == 0 {
+                            has_expr_index = true;
+                            break;
+                        }
+                        lead_attnos.push(lead);
                     }
-                    lead_attnos.push(lead);
                 }
+                p_list_free(borrow_node(idxs));
             }
-            p_list_free(unsafe { borrow_node(idxs) });
             Ok(RelIndexLeads { has_expr_index, lead_attnos })
         })();
         let _ = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);

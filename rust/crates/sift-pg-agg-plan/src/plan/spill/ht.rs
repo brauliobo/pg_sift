@@ -33,16 +33,16 @@ pub struct RsGenKey<'a> {
 impl<'a> RsGenKey<'a> {
     pub(crate) fn new(cx: PgRef<'a, HostMemCtx>, typid: u32, collid: u32) -> Result<PgRef<'a, Self>, SiftError> {
         let cx_p = cx.as_ptr();
-        let context = unsafe { &*cx_p };
-        let finfos =
-            pg_alloc_cx(context, size_of::<Functions>(), align_of::<Functions>(), true)?.into_raw().cast::<Functions>();
-        let tc = ca::type_info(typid, Some(unsafe { (&mut *finfos, context) }))?;
-        let k = pg_alloc_cx(context, size_of::<Self>(), align_of::<Self>(), true)?.into_raw().cast::<Self>();
-        // SAFETY: `cx_p` is a live PostgreSQL memory context and `k` is freshly allocated in it.
-        let (tbl, owned) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx_p, GenKeyTable::new()) }?;
-        let vcx = pg_mcxt_create(0, Some(context), c"sift generic key values")?.as_ptr();
-        // SAFETY: `k` points to uninitialized space for one `RsGenKey`.
+        // SAFETY: `cx_p` is a live PostgreSQL memory context; `finfos`, `k`, and `tbl` are freshly allocated in it.
         unsafe {
+            let context = &*cx_p;
+            let finfos = pg_alloc_cx(context, size_of::<Functions>(), align_of::<Functions>(), true)?
+                .into_raw()
+                .cast::<Functions>();
+            let tc = ca::type_info(typid, Some((&mut *finfos, context)))?;
+            let k = pg_alloc_cx(context, size_of::<Self>(), align_of::<Self>(), true)?.into_raw().cast::<Self>();
+            let (tbl, owned) = sift_pg_base::pg::mcxt::pg_own_box(cx_p, GenKeyTable::new())?;
+            let vcx = pg_mcxt_create(0, Some(context), c"sift generic key values")?.as_ptr();
             k.write(Self {
                 rs: NonNull::new(tbl).ok_or_else(|| SiftError::invariant("missing generic key table"))?,
                 owned: NonNull::new(owned).ok_or_else(|| SiftError::invariant("missing generic key owner"))?,
@@ -54,29 +54,28 @@ impl<'a> RsGenKey<'a> {
                 finfos: PgRef::from_raw(finfos).ok_or_else(|| SiftError::invariant("missing key functions"))?,
                 vcx: PgRef::from_raw(vcx).ok_or_else(|| SiftError::invariant("missing key values context"))?,
             });
+            sift_pg_base::pg::planner::live(k)
         }
-        unsafe { sift_pg_base::pg::planner::live(k) }
     }
 
     pub(crate) fn value_hash(&self, value: usize) -> Result<u32, SiftError> {
-        if self.by_image && self.typbyval {
-            // SAFETY: `self.typlen` bytes of `value` hold the by-value datum image.
-            return Ok(unsafe { hash_bytes(opt_slice((&raw const value).cast::<u8>(), self.typlen as usize)) });
-        }
         if self.by_image {
-            let p = value as *const u8;
-            // SAFETY: `value` is a detoasted varlena pointer.
-            let b0 = unsafe { *p };
-            let (data, len) = if (b0 & 0x01) != 0 {
-                // SAFETY: 1-byte varlena header followed by `(b0 >> 1) - 1` payload bytes.
-                (unsafe { p.add(1) }, usize::from(b0 >> 1) - 1)
-            } else {
-                // SAFETY: 4-byte varlena header followed by `(hdr >> 2) - 4` payload bytes.
-                let hdr = unsafe { ptr::read_unaligned(p.cast::<u32>()) };
-                (unsafe { p.add(4) }, ((hdr >> 2) as usize) - 4)
-            };
-            // SAFETY: `data` holds `len` varlena payload bytes.
-            return Ok(unsafe { hash_bytes(opt_slice(data, len)) });
+            // SAFETY: either `self.typlen` bytes of `value` hold a by-value datum, or `value` is a detoasted varlena pointer.
+            return Ok(unsafe {
+                if self.typbyval {
+                    hash_bytes(opt_slice((&raw const value).cast::<u8>(), self.typlen as usize))
+                } else {
+                    let p = value as *const u8;
+                    let b0 = *p;
+                    let (data, len) = if (b0 & 0x01) != 0 {
+                        (p.add(1), usize::from(b0 >> 1) - 1)
+                    } else {
+                        let hdr = ptr::read_unaligned(p.cast::<u32>());
+                        (p.add(4), ((hdr >> 2) as usize) - 4)
+                    };
+                    hash_bytes(opt_slice(data, len))
+                }
+            });
         }
         crate::plan::node::direct::fn_call1_coll(self.finfos.as_ptr().cast(), self.collid, value as u64)
     }
@@ -144,12 +143,8 @@ impl<'a> RsGenKey<'a> {
         let Some(key) = key else { return };
         let k_ptr = key.as_ptr();
         // SAFETY: caller transfers ownership of `k_ptr` allocated in `RsGenKey::new`.
-        let (vcx, owned, finfos) = unsafe {
-            let k = &*k_ptr;
-            (k.vcx, k.owned, k.finfos)
-        };
-        // SAFETY: `vcx` and `owned` belong exclusively to `k_ptr`.
         unsafe {
+            let (vcx, owned, finfos) = ((*k_ptr).vcx, (*k_ptr).owned, (*k_ptr).finfos);
             sift_r3_mcxt_delete(vcx.as_ptr());
             sift_pg_base::pg::externs::sift_rs_owned_drop(owned.as_ptr());
             sift_pg_base::guard::free_opt(finfos.as_ptr());
@@ -282,17 +277,20 @@ pub unsafe extern "C" fn sift_gspill_put_ht(sp: *mut sift_abi::handles::SiftGrou
         });
     }
 }
+#[inline]
+fn switch_spill_cx(cxt: SpillContext<'_>) -> sift_pg_base::pg::PgMcxtGuard {
+    // SAFETY: the spill owns its context until it is closed.
+    unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr()) }
+}
 pub fn sift_gspill_put_bucket_ht(s: &mut RsGroupSpill<'_>, bucket: u32, ht: &CSiftSaltedHT) {
     rs_void(|| {
-        // SAFETY: the spill owns its context until it is closed.
-        let _guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(s.cxt.as_ptr()) };
+        let _guard = switch_spill_cx(s.cxt);
         s.put_bucket_ht(bucket, ht)
     });
 }
 pub fn sift_gspill_flush(s: &mut RsGroupSpill<'_>) {
     rs_void(|| {
-        // SAFETY: the spill owns its context until it is closed.
-        let _guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(s.cxt.as_ptr()) };
+        let _guard = switch_spill_cx(s.cxt);
         s.flush()
     });
 }
@@ -301,12 +299,12 @@ pub fn gspill_iter_begin_res<'a, 'shape>(
     budget: u64,
     consume: bool,
 ) -> Result<NonNull<RsGroupSpillIter<'a, 'shape>>, SiftError> {
-    let cxt = sp.cxt.as_ptr();
-    // SAFETY: `cxt` is the live spill memory context owned by `sp`.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt) };
+    let cxt = sp.cxt;
+    let _old_mcxt = switch_spill_cx(cxt);
     let it = Box::leak(RsGroupSpillIter::begin(sp, budget, consume)?);
-    let slot =
-        unsafe { sift_pg_base::pg::mcxt::register_owned_wrap(cxt, ptr::from_mut(it).cast(), drop_gspill_iter_cb)? };
+    let slot = unsafe {
+        sift_pg_base::pg::mcxt::register_owned_wrap(cxt.as_ptr(), ptr::from_mut(it).cast(), drop_gspill_iter_cb)?
+    };
     it.owner = Registration::new(slot);
     Ok(NonNull::from(it))
 }
@@ -322,8 +320,7 @@ pub unsafe extern "C" fn sift_gspill_iter_begin(
     })
 }
 pub fn gspill_iter_next_res<'a>(it: &'a mut RsGroupSpillIter<'_, '_>) -> Result<Option<&'a CSiftSaltedHT>, SiftError> {
-    // SAFETY: `it.sp.cxt.as_ptr()` is the live spill memory context.
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(it.sp.cxt.as_ptr()) };
+    let _old_mcxt = switch_spill_cx(it.sp.cxt);
     it.next_ht()
 }
 pub unsafe extern "C" fn sift_gspill_iter_next(it: *mut SiftGroupSpillIter) -> *const CSiftSaltedHT {
@@ -343,11 +340,9 @@ pub unsafe extern "C" fn sift_gspill_iter_end(it: *mut SiftGroupSpillIter) {
         }
     }
 }
-pub unsafe extern "C" fn sift_gspill_free(sp: *mut sift_abi::handles::SiftGroupSpill) {
-    let sp = sp.cast::<RsGroupSpill<'_>>();
-    // SAFETY: caller transfers ownership of `sp` created by `sift_gspill_new`.
+pub extern "C" fn sift_gspill_free(s: &mut RsGroupSpill<'_>) {
+    // SAFETY: caller transfers ownership of `s` created by `sift_gspill_new`.
     unsafe {
-        let s = &mut *sp;
         let cxt = s.cxt.as_ptr();
         s.close();
         if let Some(slot) = s.owner.take() {

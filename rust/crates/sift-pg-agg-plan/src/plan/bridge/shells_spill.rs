@@ -33,20 +33,16 @@ pub fn sift_gjoin_create(
     est_build_bytes: u64,
 ) -> Result<PgRef<'_, CSiftGraceJoin>, SiftError> {
     let j = pg_alloc_in(cx.as_ptr().cast(), size_of::<CSiftGraceJoin>(), true)?.cast::<CSiftGraceJoin>();
-    let rs = Box::into_raw(sift_rs_gjoin_create(
-        unsafe { PgRef::from_raw(cx.as_ptr()) },
-        jtype,
-        hash_mem_bytes,
-        est_build_bytes,
-    ));
     unsafe {
+        let rs =
+            Box::into_raw(sift_rs_gjoin_create(PgRef::from_raw(cx.as_ptr()), jtype, hash_mem_bytes, est_build_bytes));
         let owned = sift_pg_base::pg::pg_try_call(|| {
             sift_pg_base::pg::server::sift_rs_own(cx.as_ptr().cast(), rs.cast(), sift_rs_gjoin_drop)
         })?;
         (*j).rs = rs;
         (*j).owned = owned;
+        sift_pg_base::pg::planner::live(j)
     }
-    unsafe { sift_pg_base::pg::planner::live(j) }
 }
 pub fn sift_gjoin_free(j: Option<PgRef<'_, CSiftGraceJoin>>) {
     let Some(j) = j else { return };
@@ -187,23 +183,27 @@ fn length_lane(funcid: u32, args: PgListRef<'_, pg_sys::Node>) -> c_int {
     }
     0
 }
-pub unsafe extern "C" fn sift_rs_plan_length_vars_node(n: *mut c_void, p: *mut c_void) -> *mut c_void {
-    unsafe {
-        let mut out = ptr::null_mut();
-        crate::plan::bridge::support::pg_call(|| {
-            if let Some(fe) = PgRef::<pg_sys::Node>::from_raw(n.cast()).and_then(PgRef::cast::<pg_sys::FuncExpr>) {
-                let args = fe.args();
-                let lane = length_lane(fe.funcid(), args);
-                if lane != 0
-                    && let Some(var) = args.get(0).and_then(PgRef::cast::<pg_sys::Var>)
-                {
-                    let pi = agg_plan_seed_fields(&*p.cast::<CAggPlan>());
-                    let relid = pi[4] as u32;
-                    let (varno, varattno, levelsup) = (var.varno() as u32, var.varattno(), var.varlevelsup());
-                    if varno == relid && levelsup == 0 && varattno > 0 {
-                        let nc = (pi[5] as usize).min(INDEX_MAX_KEYS);
-                        let ikeys = crate::pg::u64_const::<c_int>(pi[6]);
-                        let first_p = crate::pg::u64_const::<c_int>(pi[8]);
+pub extern "C" fn sift_rs_plan_length_vars_node(
+    n: Option<PgRef<'_, pg_sys::Node>>,
+    p: Option<&CAggPlan>,
+) -> *mut c_void {
+    let mut out = ptr::null_mut();
+    crate::plan::bridge::support::pg_call(|| {
+        if let Some(fe) = n.and_then(PgRef::cast::<pg_sys::FuncExpr>) {
+            let args = fe.args();
+            let lane = length_lane(fe.funcid(), args);
+            if lane != 0
+                && let Some(var) = args.get(0).and_then(PgRef::cast::<pg_sys::Var>)
+                && let Some(plan) = p
+            {
+                let pi = agg_plan_seed_fields(plan);
+                let relid = pi[4] as u32;
+                let (varno, varattno, levelsup) = (var.varno() as u32, var.varattno(), var.varlevelsup());
+                if varno == relid && levelsup == 0 && varattno > 0 {
+                    let nc = (pi[5] as usize).min(INDEX_MAX_KEYS);
+                    let ikeys = crate::pg::u64_const::<c_int>(pi[6]);
+                    let first_p = crate::pg::u64_const::<c_int>(pi[8]);
+                    let leaf = unsafe {
                         let schema_ref = PgRef::<SiftColSchemaRef>::from_raw(crate::pg::u64_const(pi[9]));
                         let mut first = [0; INDEX_MAX_KEYS];
                         let mut arrlen = [false; INDEX_MAX_KEYS];
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(n: *mut c_void, p: *mut c
                             arrlen[a_i] = schema_ref.is_some_and(|sc| column_has_array_length(sc, f as usize));
                         }
                         let ikeys_s = if ikeys.is_null() { &[] } else { sift_pg_base::guard::opt_slice(ikeys, nc) };
-                        let leaf = sift_rs_un_resolve_length_leaf(SiftRsUnResolveLengthLeafArgs {
+                        sift_rs_un_resolve_length_leaf(SiftRsUnResolveLengthLeafArgs {
                             is_table: ikeys.is_null(),
                             varattno,
                             elem_attno: pi[3] as c_int,
@@ -222,35 +222,40 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(n: *mut c_void, p: *mut c
                             index_keys: ikeys_s,
                             first_leaves: &first[..nc],
                             is_arrlen_head: &arrlen[..nc],
-                        });
-                        if (0..SIFT_AGG_JVIRT_SPAN).contains(&leaf) {
-                            out = crate::plan::host::pg::make_var(
-                                u64::from(relid),
-                                i64::from(SIFT_AGG_JHELD_VATT + leaf),
-                                u64::from(INT4OID),
-                                -1,
-                                0,
-                                0,
-                            )?;
-                            return Ok(());
-                        }
+                        })
+                    };
+                    if (0..SIFT_AGG_JVIRT_SPAN).contains(&leaf) {
+                        out = crate::plan::host::pg::make_var(
+                            u64::from(relid),
+                            i64::from(SIFT_AGG_JHELD_VATT + leaf),
+                            u64::from(INT4OID),
+                            -1,
+                            0,
+                            0,
+                        )?;
+                        return Ok(());
                     }
                 }
             }
-            let mut v = 0u64;
-            crate::guard::call_host(|e| planner::sift_pg_plan_expression_tree_mutator(n.cast(), p.cast(), &mut v, e))?;
-            out = crate::pg::node_ptr(v);
-            Ok(())
-        });
-        out.cast()
-    }
+        }
+        let mut v = 0u64;
+        crate::guard::call_host(|e| unsafe {
+            planner::sift_pg_plan_expression_tree_mutator(
+                n.as_ptr().cast(),
+                p.map_or(ptr::null_mut(), |plan| ptr::from_ref(plan).cast_mut().cast()),
+                &mut v,
+                e,
+            )
+        })?;
+        out = crate::pg::node_ptr(v);
+        Ok(())
+    });
+    out.cast()
 }
 pub fn sift_agg_unnest_length_vars<'a>(p: &mut CAggPlan, qual: NodeOpt<'a>) -> NodeOpt<'a> {
-    unsafe {
-        let pi = agg_plan_seed_fields(p);
-        if pi[0] == 0 || (pi[1] as u32) != SAGG_E_UNNEST || (pi[2] as i64) < 0 {
-            return qual;
-        }
-        PgRef::from_raw(sift_rs_plan_length_vars_node(qual.as_ptr().cast(), ptr::from_mut(p).cast()).cast())
+    let pi = agg_plan_seed_fields(p);
+    if pi[0] == 0 || (pi[1] as u32) != SAGG_E_UNNEST || (pi[2] as i64) < 0 {
+        return qual;
     }
+    unsafe { PgRef::from_raw(sift_rs_plan_length_vars_node(crate::pg::tagged(qual), Some(p)).cast()) }
 }

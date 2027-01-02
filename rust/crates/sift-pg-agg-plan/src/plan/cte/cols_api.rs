@@ -159,18 +159,20 @@ pub fn plan_rows_notnull_rs(ap: &CAggPlan) -> Result<NodeOpt<'_>, SiftError> {
 }
 pub fn plan_opfamily_rs(p: NodeOpt<'_>, att: i32) -> u32 {
     let Some(ap) = column_plan(p) else { return 0 };
-    if ap.is_table {
-        unsafe { crate::guard::opt_slice(ap.sch.att_opfamily, ap.sch.natts as usize + 1) }
-            .get(att as usize)
-            .copied()
-            .unwrap_or_default()
-    } else {
-        ap.inputs().source_index.map_or(0, |idx| {
-            unsafe { crate::guard::opt_slice(idx.opfamily(), idx.nkeycolumns() as usize) }
-                .get((att - 1) as usize)
+    unsafe {
+        if ap.is_table {
+            crate::guard::opt_slice(ap.sch.att_opfamily, ap.sch.natts as usize + 1)
+                .get(att as usize)
                 .copied()
                 .unwrap_or_default()
-        })
+        } else {
+            ap.inputs().source_index.map_or(0, |idx| {
+                crate::guard::opt_slice(idx.opfamily(), idx.nkeycolumns() as usize)
+                    .get((att - 1) as usize)
+                    .copied()
+                    .unwrap_or_default()
+            })
+        }
     }
 }
 pub fn plan_table_rs(ap: &mut CAggPlan, relid: u32) -> Result<bool, SiftError> {
@@ -245,7 +247,12 @@ pub fn plan_index_rs(ap: &mut CAggPlan, index: &sift_abi::HostRel) -> Result<(),
     let irel = index.as_ptr().cast();
     let colrel = expressions::index_relation(irel)?;
     ap.colrel = colrel.cast();
-    let colrel = unsafe { colrel.cast::<sift_pg_col::am::index_options::CSiftColRel>().as_ref() };
+    let (colrel, irid) = unsafe {
+        (
+            colrel.cast::<sift_pg_col::am::index_options::CSiftColRel>().as_ref(),
+            crate::plan::host::inspect::relation_info(sift_pg_base::pg::planner::live(irel)?).oid,
+        )
+    };
     if let Some(cr) = colrel {
         ap.leaves = CSiftAggLeaves {
             schema: cr.schema.cast(),
@@ -254,7 +261,6 @@ pub fn plan_index_rs(ap: &mut CAggPlan, index: &sift_abi::HostRel) -> Result<(),
             json: cr.json.cast(),
         };
     }
-    let irid = crate::plan::host::inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(irel)? }).oid;
     let ops = if colrel.is_some_and(|cr| cr.stale) {
         ptr::null_mut::<PgNode>()
     } else {

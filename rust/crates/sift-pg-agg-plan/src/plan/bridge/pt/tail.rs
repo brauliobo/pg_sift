@@ -20,10 +20,12 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         node: u64,
         f: &mut dyn FnMut(u64) -> Result<Option<u64>, SiftError>,
     ) -> Result<u64, SiftError> {
-        tree::mutate(unsafe { borrow_node(node_ptr(node)) }, None, |x| {
-            Ok(f(u64_p(x.as_ptr()))?.map(|v| unsafe { borrow_node(node_ptr(v)) }))
-        })
-        .map(|p| u64_p(p.as_ptr()))
+        unsafe {
+            tree::mutate(borrow_node(node_ptr(node)), None, |x| {
+                Ok(f(u64_p(x.as_ptr()))?.map(|v| borrow_node(node_ptr(v))))
+            })
+            .map(|p| u64_p(p.as_ptr()))
+        }
     }
     fn inspect_tag(&self, a: u64, b: u64) -> Result<(u64, u64), Self::Error> {
         let raw = node_ptr(a);
@@ -179,24 +181,18 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         })
     }
     fn expr_func_name_kind(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok({
-            let mut out = [0u64; 4];
-            {
-                let fi = catalog::function_info(a)?;
-                let nm = node_ptr(fi.0);
-                out[0] = if nm.is_null() {
-                    0
-                } else {
-                    // SAFETY: `get_func_name` returns a valid C string.
-                    pt_func_name_code(unsafe { sift_pg_base::cstr::cstr_bytes(nm.cast::<c_char>()) })
-                };
-                out[1] = fi.1;
-                if !nm.is_null() {
-                    pfree(unsafe { PgRef::from_raw(nm) })?;
-                }
+        let mut out = [0u64; 4];
+        let fi = catalog::function_info(a)?;
+        let nm = node_ptr(fi.0);
+        out[1] = fi.1;
+        if !nm.is_null() {
+            // SAFETY: `get_func_name` returns a valid C string allocated in PG memory.
+            unsafe {
+                out[0] = pt_func_name_code(sift_pg_base::cstr::cstr_bytes(nm.cast::<c_char>()));
+                pfree(PgRef::from_raw(nm))?;
             }
-            out
-        })
+        }
+        Ok(out)
     }
     fn expr_func_props(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok({
@@ -609,7 +605,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64_p(crate::plan::host::pg::sort_expression(node_ptr(a), node_ptr(b))?))
     }
     fn expr_str_eq(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(cstr_eq(unsafe { PgRef::from_raw(node_ptr(a)) }, unsafe { PgRef::from_raw(node_ptr(b)) })))
+        Ok(u64::from(unsafe { cstr_eq(PgRef::from_raw(node_ptr(a)), PgRef::from_raw(node_ptr(b))) }))
     }
     fn expr_tle_by_resno(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(crate::plan::host::pg::ast_tle_by_resno(node_ptr(a), b as i64)))

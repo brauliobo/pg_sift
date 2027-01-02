@@ -174,27 +174,27 @@ fn keyed_shape<'a>(
         return Ok(None);
     }
     let mut params_bms = std::collections::BTreeSet::new();
-    for p in unsafe { sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::pg::Node>::from_raw(nlp.secondary.cast()) }
-        .of::<sift_pg_sys::pg::NestLoopParam>()
-    {
-        let paramno = p.paramno();
-        let vpacked = pg_fields::var_info(p.paramval());
-        let varno = (vpacked & 0xffff) as i32;
-        let varattno = ((vpacked >> 16) & 0xffff) as i16;
-        if (varno != 65534 && varno != 65001) || varattno <= 0 {
+    // SAFETY: the nested-loop params, pruning set, and index scan relations stay live for the executor lifetime.
+    unsafe {
+        for p in sift_pg_base::pg::borrow::PgListRef::<sift_pg_sys::pg::Node>::from_raw(nlp.secondary.cast())
+            .of::<sift_pg_sys::pg::NestLoopParam>()
+        {
+            let paramno = p.paramno();
+            let vpacked = pg_fields::var_info(p.paramval());
+            let varno = (vpacked & 0xffff) as i32;
+            let varattno = ((vpacked >> 16) & 0xffff) as i16;
+            if (varno != 65534 && varno != 65001) || varattno <= 0 {
+                return Ok(None);
+            }
+            params_bms.insert(paramno as u32);
+        }
+        let ip0 = snapshot::plan_tree(ia.plan, ptr::null_mut())?;
+        let subset = sift_pg_base::pg::borrow::PgSet::from_raw(ip0.pruning_or_params.cast())
+            .iter()
+            .all(|id| params_bms.contains(&id));
+        if !subset {
             return Ok(None);
         }
-        params_bms.insert(paramno as u32);
-    }
-    let ip0 = snapshot::plan_tree(ia.plan, ptr::null_mut())?;
-    let subset = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(ip0.pruning_or_params.cast()) }
-        .iter()
-        .all(|id| params_bms.contains(&id));
-    if !subset {
-        return Ok(None);
-    }
-    // SAFETY: the index scan holds both relations open for the executor lifetime.
-    unsafe {
         let (Some(heap), Some(btree)) =
             (PgRef::from_raw(sb.relation.cast()), PgRef::from_raw(sb.child_or_index.cast()))
         else {
@@ -216,87 +216,84 @@ fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Res
     let Some((loop_ps, inner, heap, btree)) = keyed_shape(ps, &mut wrappers)? else {
         return Ok(false);
     };
-    // SAFETY: both the active snapshot and the open relation belong to this scan.
-    let (Some(snap), Some(heap_ref)) =
-        (unsafe { (psa.snapshot.cast::<sift_abi::HostSnap>().as_ref(), heap.as_ptr().as_ref()) })
-    else {
-        return Ok(false);
-    };
-    if !dimcache_journal_try(&mut k.t, heap_ref, snap)? {
-        return Ok(false);
-    }
-    let state = snapshot::plan_state(loop_ps.as_ptr().cast(), false)?;
-    let params = snapshot::plan_details(state.plan)?.secondary;
-    let ia = snapshot::plan_state(inner.as_ptr().cast(), false)?;
-    let scan_ps = ia.outer;
-    let id_a = snapshot::scan_state(scan_ps, params)?;
-    if id_a.identity.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: `id_a.identity` is a NUL-terminated C string allocated by `scan_state`.
-    let sig = unsafe { CStr::from_ptr(id_a.identity.cast::<c_char>()) }.to_string_lossy().into_owned();
-    let (ha, loc_h, loc_b) = heap_btree_meta(heap, btree)?;
-    if shm_attach(true)?
-        && let Some((se, st)) = shm_epochs()
-    {
-        k.t.type_sensitive = keyed_is_type_sensitive(inner, &ha)?;
-        let natts = ha.index0.max(0) as usize;
-        let desc = ha.arg3;
-        let mut attrs = Vec::with_capacity(natts);
-        for i in 0..natts {
-            let aa = ca::Attr { oid0: 3, index0: i as i32, arg0: desc, ..Default::default() }.run()?;
-            attrs.push(ScopeAttrDesc {
-                atttypid: aa.oid1,
-                atttypmod: aa.index1,
-                attcollation: aa.oid2,
-                attnotnull: aa.flag0,
-                attisdropped: aa.flag1,
-                atthasdef: aa.flag2,
-                atthasmissing: aa.flag3,
-                attgenerated: aa.oid3 as u8,
-                attidentity: aa.oid4 as u8,
-            });
-        }
-        let h1 = hash_bytes_seeded(sig.as_bytes(), 0);
-        let h2 = hash_bytes_seeded(sig.as_bytes(), SIFT_FIB64);
-        let (skey, set) = build_scope_key(sift_agg_vexpr::dim_cache_keyed::BuildScopeKeyArgs {
-            h1,
-            h2,
-            natts: ha.index0,
-            tdtypeid: ha.oid1,
-            tdtypmod: ha.index1,
-            num_defval: ha.oid2,
-            attrs: &attrs,
-            heap_loc: RelLoc { spc_oid: loc_h.spc_oid, db_oid: loc_h.db_oid, rel_number: loc_h.rel_number },
-            btree_loc: RelLoc { spc_oid: loc_b.spc_oid, db_oid: loc_b.db_oid, rel_number: loc_b.rel_number },
-            index_loc: RelLoc {
-                spc_oid: k.t.index_loc.spc_oid,
-                db_oid: k.t.index_loc.db_oid,
-                rel_number: k.t.index_loc.rel_number,
-            },
-        });
-        k.shm_expr_epoch = se;
-        k.shm_type_epoch = st;
-        let c_skey: CShmKeyedScopeKey = skey.into();
-        // SAFETY: reads the backend cache limit GUC.
-        let limit = sift_cache_limit_bytes();
-        let Some((generation, stamp, lcache)) = keyed_shm_open_run(k, set, &c_skey, se, st, k.t.type_sensitive, limit)?
+    // SAFETY: snapshot, open relation, scan identity, slots, and scratch context stay live for this keyed read.
+    unsafe {
+        let (Some(snap), Some(heap_ref)) = (psa.snapshot.cast::<sift_abi::HostSnap>().as_ref(), heap.as_ptr().as_ref())
         else {
             return Ok(false);
         };
-        k.shm_gen = generation;
-        k.shm_stamp = stamp;
-        k.local_cache = Some(lcache);
-        k.shm_active = true;
-    } else {
-        k.t.key = format!("{}:{}:{}:{}", sig, loc_b.spc_oid, loc_b.db_oid, loc_b.rel_number);
-        if !keyed_fallback_open_run(k)? {
+        if !dimcache_journal_try(&mut k.t, heap_ref, snap)? {
             return Ok(false);
         }
-    }
-    let (mut key, mut hit) = (ptr::null_mut(), ptr::null_mut());
-    // SAFETY: the slots and scratch context stay live until this keyed read closes.
-    unsafe {
+        let state = snapshot::plan_state(loop_ps.as_ptr().cast(), false)?;
+        let params = snapshot::plan_details(state.plan)?.secondary;
+        let ia = snapshot::plan_state(inner.as_ptr().cast(), false)?;
+        let scan_ps = ia.outer;
+        let id_a = snapshot::scan_state(scan_ps, params)?;
+        if id_a.identity.is_null() {
+            return Ok(false);
+        }
+        let sig = CStr::from_ptr(id_a.identity.cast::<c_char>()).to_string_lossy().into_owned();
+        let (ha, loc_h, loc_b) = heap_btree_meta(heap, btree)?;
+        if shm_attach(true)?
+            && let Some((se, st)) = shm_epochs()
+        {
+            k.t.type_sensitive = keyed_is_type_sensitive(inner, &ha)?;
+            let natts = ha.index0.max(0) as usize;
+            let desc = ha.arg3;
+            let mut attrs = Vec::with_capacity(natts);
+            for i in 0..natts {
+                let aa = ca::Attr { oid0: 3, index0: i as i32, arg0: desc, ..Default::default() }.run()?;
+                attrs.push(ScopeAttrDesc {
+                    atttypid: aa.oid1,
+                    atttypmod: aa.index1,
+                    attcollation: aa.oid2,
+                    attnotnull: aa.flag0,
+                    attisdropped: aa.flag1,
+                    atthasdef: aa.flag2,
+                    atthasmissing: aa.flag3,
+                    attgenerated: aa.oid3 as u8,
+                    attidentity: aa.oid4 as u8,
+                });
+            }
+            let h1 = hash_bytes_seeded(sig.as_bytes(), 0);
+            let h2 = hash_bytes_seeded(sig.as_bytes(), SIFT_FIB64);
+            let (skey, set) = build_scope_key(sift_agg_vexpr::dim_cache_keyed::BuildScopeKeyArgs {
+                h1,
+                h2,
+                natts: ha.index0,
+                tdtypeid: ha.oid1,
+                tdtypmod: ha.index1,
+                num_defval: ha.oid2,
+                attrs: &attrs,
+                heap_loc: RelLoc { spc_oid: loc_h.spc_oid, db_oid: loc_h.db_oid, rel_number: loc_h.rel_number },
+                btree_loc: RelLoc { spc_oid: loc_b.spc_oid, db_oid: loc_b.db_oid, rel_number: loc_b.rel_number },
+                index_loc: RelLoc {
+                    spc_oid: k.t.index_loc.spc_oid,
+                    db_oid: k.t.index_loc.db_oid,
+                    rel_number: k.t.index_loc.rel_number,
+                },
+            });
+            k.shm_expr_epoch = se;
+            k.shm_type_epoch = st;
+            let c_skey: CShmKeyedScopeKey = skey.into();
+            let limit = sift_cache_limit_bytes();
+            let Some((generation, stamp, lcache)) =
+                keyed_shm_open_run(k, set, &c_skey, se, st, k.t.type_sensitive, limit)?
+            else {
+                return Ok(false);
+            };
+            k.shm_gen = generation;
+            k.shm_stamp = stamp;
+            k.local_cache = Some(lcache);
+            k.shm_active = true;
+        } else {
+            k.t.key = format!("{}:{}:{}:{}", sig, loc_b.spc_oid, loc_b.db_oid, loc_b.rel_number);
+            if !keyed_fallback_open_run(k)? {
+                return Ok(false);
+            }
+        }
+        let (mut key, mut hit) = (ptr::null_mut(), ptr::null_mut());
         let scratch = pg_mcxt_create(
             5,
             (k.t.mcx.borrow().as_ptr()).cast::<sift_abi::HostMemCtx>().as_ref(),

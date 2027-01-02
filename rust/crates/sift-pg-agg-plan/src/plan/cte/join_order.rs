@@ -49,8 +49,9 @@ fn quiet_sort_rs(plan: Node<'_>) -> Result<bool, SiftError> {
         node.cast::<sys::Sort>().ok_or_else(|| SiftError::invariant("expected sort plan"))?
     };
     let ncols = sort.num_cols() as usize;
-    let ops = unsafe { crate::guard::opt_slice(sort.sort_operators(), ncols) };
-    let idxs = unsafe { crate::guard::opt_slice(sort.sort_col_idx(), ncols) };
+    let (ops, idxs) = unsafe {
+        (crate::guard::opt_slice(sort.sort_operators(), ncols), crate::guard::opt_slice(sort.sort_col_idx(), ncols))
+    };
     let tlist = sort.plan().targetlist().as_ptr().cast();
     for (&op, &col) in ops.iter().zip(idxs) {
         if op >= PL_FIRST_NORMAL_OID {

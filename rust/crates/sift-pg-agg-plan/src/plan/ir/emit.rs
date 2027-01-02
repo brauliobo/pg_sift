@@ -131,26 +131,28 @@ fn cte_plan_dim_alt<'pg>(
     let mut context = saved.as_ref().and_then(|p| p.context).as_ptr();
     let (po, pcx) =
         if saved.is_some() { (&raw mut stmt, &raw mut context) } else { (ptr::null_mut(), ptr::null_mut()) };
-    let result = planner::call_host(|e| unsafe {
-        planner::sift_pg_plan_cte_plan_dimension_alternative(
-            pctx.as_ptr(),
-            q.as_ptr().cast(),
-            orig.as_ptr(),
-            ptr::from_mut(w).cast(),
-            cx.as_ptr(),
-            plain.as_ptr(),
-            po.cast(),
-            pcx.cast(),
-            &mut v,
-            e,
-        )
-    });
-    if let Some(saved) = saved {
-        // The caller owns both outputs, including when a later planning step fails.
-        *saved = unsafe { PlainPlan { stmt: PgRef::from_raw(stmt), context: PgRef::from_raw(context) } };
+    unsafe {
+        let result = planner::call_host(|e| {
+            planner::sift_pg_plan_cte_plan_dimension_alternative(
+                pctx.as_ptr(),
+                q.as_ptr().cast(),
+                orig.as_ptr(),
+                ptr::from_mut(w).cast(),
+                cx.as_ptr(),
+                plain.as_ptr(),
+                po.cast(),
+                pcx.cast(),
+                &mut v,
+                e,
+            )
+        });
+        if let Some(saved) = saved {
+            // The caller owns both outputs, including when a later planning step fails.
+            *saved = PlainPlan { stmt: PgRef::from_raw(stmt), context: PgRef::from_raw(context) };
+        }
+        result?;
+        Ok(crate::pg::borrow_node(crate::pg::node_ptr(v)))
     }
-    result?;
-    Ok(unsafe { crate::pg::borrow_node(crate::pg::node_ptr(v)) })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -299,7 +301,7 @@ pub fn plan_statement_impl<'pg>(
             let has_cte = discovery.has_cte;
             let mut postgres: *mut PgNode = ptr::null_mut();
             if has_cte && cmd == CMD_SELECT {
-                let jo = planner::pg_try(|| crate::plan::cte::exports::sift_cte_mark_join_origins(parse.as_ptr()))?
+                let jo = planner::pg_try(|| crate::plan::cte::exports::sift_cte_mark_join_origins(Some(parse)))?
                     .cast_const();
                 w.join_origins = jo;
                 dw.join_origins = jo;
@@ -313,7 +315,7 @@ pub fn plan_statement_impl<'pg>(
             let mut tree = PlannerTree::default();
             if cmd == CMD_SELECT {
                 if has_cte || has_sub_links || query_has_lateral_rte(rtable) {
-                    planner::pg_try(|| crate::plan::cte::exports::sift_agg_drop_unused_laterals(parse.as_ptr()))?;
+                    planner::pg_try(|| crate::plan::cte::exports::sift_agg_drop_unused_laterals(Some(parse)))?;
                 }
                 if has_cte || has_sub_links || has_gsets {
                     planner::pg_try(|| run_plain_grouping_sets(&mut tree, Some(parse)))??;
@@ -549,14 +551,17 @@ pub fn plan_statement_impl<'pg>(
         run_res?;
         if !dw.join_origins.is_null() {
             planner::pg_try(|| {
-                crate::plan::cte::exports::sift_cte_restore_join_origins(best, dw.join_origins.cast_mut())
+                crate::plan::cte::exports::sift_cte_restore_join_origins(
+                    PgRef::from_raw(best),
+                    PgRef::from_raw(dw.join_origins.cast_mut()),
+                )
             })?;
         }
         Ok(crate::pg::borrow_node(best))
     }
 }
-pub unsafe extern "C" fn sift_rs_plan_statement(parse: *mut PgNode, pctx: *mut PgNode) -> *mut PgNode {
-    let (Some(parse_r), Some(pctx_r)) = (unsafe { (PgRef::from_raw(parse), PgRef::from_raw(pctx)) }) else {
+pub extern "C" fn sift_rs_plan_statement(parse: NodeOpt<'_>, pctx: NodeOpt<'_>) -> *mut PgNode {
+    let (Some(parse_r), Some(pctx_r)) = (parse, pctx) else {
         return ptr::null_mut();
     };
     let mut out = ptr::null_mut();

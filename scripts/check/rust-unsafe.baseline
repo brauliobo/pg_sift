@@ -4,9 +4,9 @@ sift-ffi	206	20
 sift-mariadb	41	28
 sift-pg-agg-abi	0	8
 sift-pg-agg-exec	2411	1186
-sift-pg-agg-plan	3722	533
+sift-pg-agg-plan	3566	483
 sift-pg-agg-plan-cold	45	23
-sift-pg-base	711	312
+sift-pg-base	712	312
 sift-pg-bm25	1423	250
 sift-pg-col	578	227
 sift-pg-core	280	225

@@ -38,15 +38,9 @@ pub unsafe extern "C" fn sift_agg_scope_show(
             let es = &*es;
             let [summary_w, rel_w, ord_w, key_rel_w, key_w, nkeys_w, once_w, show_grp_w, fallback_w] =
                 scope_show_fields(s_ref);
-            let summary_oid = summary_w as u32;
-            let rel = crate::pg::node_ptr(rel_w);
-            let ord = ord_w as c_int;
-            let key_rel = key_rel_w != 0;
-            let key = u64_const::<PgNode>(key_w);
-            let nkeys = nkeys_w as i64;
-            let once = once_w != 0;
-            let show_grp = show_grp_w != 0;
-            let fallback = u64_const::<c_char>(fallback_w);
+            let (summary_oid, rel, ord) = (summary_w as u32, crate::pg::node_ptr(rel_w), ord_w as c_int);
+            let (key_rel, key, nkeys) = (key_rel_w != 0, u64_const::<PgNode>(key_w), nkeys_w as i64);
+            let (once, show_grp, fallback) = (once_w != 0, show_grp_w != 0, u64_const::<c_char>(fallback_w));
             let summary = if summary_oid != 0 {
                 planner::pg_try(|| {
                     sift_pg_base::pg::server::index_open(summary_oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK)
@@ -137,18 +131,21 @@ pub(crate) fn sift_agg_scope_show_scan(
         es.integer(c"Workers Launched", i64::from(workers))?;
     }
     explain_uint(c"Rows Checked Against Heap", stats.heap_vet_rows, es)?;
-    let wanted = unsafe { sift_explain_wanted(es.as_ptr()) };
-    if stats.heap_vet_rows > 0 && wanted {
-        planner::call_host(|e| unsafe {
-            planner::sift_pg_plan_agg_explain_heap_checks(
-                es.as_ptr(),
-                stats.heap_vet_why.as_ptr(),
-                stats.heap_vet_blocks,
-                stats.heap_rows_dead,
-                e,
-            )
-        })?;
-    }
+    let wanted = unsafe {
+        let wanted = sift_explain_wanted(es.as_ptr());
+        if stats.heap_vet_rows > 0 && wanted {
+            planner::call_host(|e| {
+                planner::sift_pg_plan_agg_explain_heap_checks(
+                    es.as_ptr(),
+                    stats.heap_vet_why.as_ptr(),
+                    stats.heap_vet_blocks,
+                    stats.heap_rows_dead,
+                    e,
+                )
+            })?;
+        }
+        wanted
+    };
     if unnest || stats.heap_reread_rows > 0 {
         explain_uint(c"Rows Reread From Heap", stats.heap_reread_rows, es)?;
     }
@@ -168,27 +165,18 @@ pub(crate) fn json_length_qual<'pg>(
     clause: Option<PgRef<'pg, pg_sys::OpExpr>>,
 ) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     let mut out = ptr::null_mut();
-    let Some(op) = clause else {
-        return Ok(None);
-    };
-    let Some(BinaryOperator { mut opno, left: mut l, right: mut r, .. }) = binary_operator(op) else {
+    let Some(BinaryOperator { mut opno, left: mut l, right: mut r, .. }) = clause.and_then(binary_operator) else {
         return Ok(None);
     };
     if l.cast::<pg_sys::Const>().is_some() {
         core::mem::swap(&mut l, &mut r);
         opno = planner::get_commutator(opno)?;
     }
-    let Some(rc) = (opno != 0).then(|| r.cast::<pg_sys::Const>()).flatten() else {
+    let Some(rc) = (opno != 0).then(|| r.cast::<pg_sys::Const>()).flatten().filter(|c| !c.constisnull()) else {
         return Ok(None);
     };
-    if rc.constisnull() {
-        return Ok(None);
-    }
     let ctype = rc.consttype();
-    let raw = match ctype {
-        INT2OID | INT4OID | INT8OID => const_int_value(rc) as i64,
-        _ => 0,
-    };
+    let raw = if matches!(ctype, INT2OID | INT4OID | INT8OID) { const_int_value(rc) as i64 } else { 0 };
     let mut n_i32 = 0i32;
     if !sift_rs_json_len_int4_const(ctype, raw, &mut n_i32) {
         return Ok(None);
@@ -202,33 +190,41 @@ pub(crate) fn json_length_qual<'pg>(
             strat = COL_STRAT_NE;
         }
     }
-    let Some(fe) = (strat != 0).then(|| l.cast::<pg_sys::FuncExpr>()).flatten() else {
-        return Ok(None);
-    };
+    let Some(fe) = (strat != 0).then(|| l.cast::<pg_sys::FuncExpr>()).flatten() else { return Ok(None) };
     let mut leaves = CSiftAggLeaves::default();
-    if !bind_relation_leaves(rel, &mut leaves) {
-        return Ok(None);
-    }
-    if fe.funcid() != F_JSONB_ARRAY_LENGTH {
+    if fe.funcid() != F_JSONB_ARRAY_LENGTH || !bind_relation_leaves(rel, &mut leaves) {
         return Ok(None);
     }
     let farg0 = fe.args().get(0).map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     let (mut chain_p, mut att_i, mut found_v) = (ptr::null_mut(), 0, 0);
-    planner::call_host(|e| unsafe {
-        planner::sift_pg_plan_agg_doc_chain(farg0, ptr::from_ref(rel).cast(), &mut chain_p, &mut att_i, &mut found_v, e)
-    })?;
-    if found_v == 0 {
-        return Ok(None);
+    unsafe {
+        planner::call_host(|e| {
+            planner::sift_pg_plan_agg_doc_chain(
+                farg0,
+                ptr::from_ref(rel).cast(),
+                &mut chain_p,
+                &mut att_i,
+                &mut found_v,
+                e,
+            )
+        })?;
+        let att = att_i as c_int;
+        let leaf = if found_v != 0 { sift_agg_unnest_group_of(&raw const leaves, att, chain_p.cast()) } else { -1 };
+        if leaf < 0 {
+            return Ok(None);
+        }
+        planner::call_host(|e| {
+            planner::sift_pg_plan_list_make5(
+                &mut out,
+                i64::from(att),
+                i64::from(leaf),
+                i64::from(strat),
+                n_i32 as u64,
+                e,
+            )
+        })?;
+        Ok(crate::pg::borrow_node(out))
     }
-    let att = att_i as c_int;
-    let leaf = unsafe { sift_agg_unnest_group_of((&raw const leaves), att, chain_p.cast()) };
-    if leaf < 0 {
-        return Ok(None);
-    }
-    planner::call_host(|e| unsafe {
-        planner::sift_pg_plan_list_make5(&mut out, i64::from(att), i64::from(leaf), i64::from(strat), n_i32 as u64, e)
-    })?;
-    Ok(unsafe { crate::pg::borrow_node(out) })
 }
 pub unsafe extern "C" fn sift_agg_json_array_length(
     payload: *const c_char,

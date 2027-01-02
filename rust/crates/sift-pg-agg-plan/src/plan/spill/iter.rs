@@ -188,59 +188,55 @@ impl RsGroupSpillIter<'_, '_> {
         let mut slot: *mut CSiftAggSlot64 = ptr::null_mut();
         let (mut key, mut value) = (Vec::<u8>::new(), Vec::<u8>::new());
         let (mut hash, mut nulls, mut count, mut kind) = (0u64, 0u64, 0u64, 0u32);
-        let res: Result<(), SiftError> = (|| {
-            loop {
-                let pending = self.sp.run.as_ref().is_some_and(|r| r.pending);
-                if !pending && !self.sort_read()? {
-                    break;
-                }
-                check_interrupts()?;
-                let next = rec_hash(&self.rec);
-                // SAFETY: `shape` and `self.rec` are valid; `k.key`/`k.value` borrow from `self.rec`.
-                let (k, k_bytes) = unsafe {
+        // SAFETY: `shape`, `self.rec`, `m.ext_copy`, `slot`, and `self.ht` are valid for this merge pass.
+        unsafe {
+            let res: Result<(), SiftError> = (|| {
+                loop {
+                    let pending = self.sp.run.as_ref().is_some_and(|r| r.pending);
+                    if !pending && !self.sort_read()? {
+                        break;
+                    }
+                    check_interrupts()?;
+                    let next = rec_hash(&self.rec);
                     let k = sift_rec_order_key(shape, self.rec.as_ptr());
-                    let kb = if k.klen > 0 { opt_slice(k.key, k.klen as usize) } else { &[] };
-                    (k, kb)
-                };
-                if !slot.is_null() && (next != hash || k.nulls != nulls || key.as_slice() != k_bytes) {
-                    self.set_pending(true);
-                    break;
-                }
-                self.set_pending(false);
-                if slot.is_null() {
-                    hash = next;
-                    nulls = k.nulls;
-                    key.clear();
-                    key.extend_from_slice(k_bytes);
-                }
-                if k.value.is_null() {
-                    slot = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(sift_r3_rec_merge_state(&mut m, &self.rec)?);
-                } else {
-                    // SAFETY: `k.value` holds `k.vlen` bytes inside `self.rec`.
-                    let v_bytes = if k.vlen > 0 { unsafe { opt_slice(k.value, k.vlen as usize) } } else { &[] };
-                    if kind != k.kind || value.as_slice() != v_bytes {
-                        count += 1;
-                        kind = k.kind;
-                        value.clear();
-                        value.extend_from_slice(v_bytes);
+                    let k_bytes = if k.klen > 0 { opt_slice(k.key, k.klen as usize) } else { &[] };
+                    if !slot.is_null() && (next != hash || k.nulls != nulls || key.as_slice() != k_bytes) {
+                        self.set_pending(true);
+                        break;
+                    }
+                    self.set_pending(false);
+                    if slot.is_null() {
+                        hash = next;
+                        nulls = k.nulls;
+                        key.clear();
+                        key.extend_from_slice(k_bytes);
+                    }
+                    if k.value.is_null() {
+                        slot = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(sift_r3_rec_merge_state(&mut m, &self.rec)?);
+                    } else {
+                        let v_bytes = if k.vlen > 0 { opt_slice(k.value, k.vlen as usize) } else { &[] };
+                        if kind != k.kind || value.as_slice() != v_bytes {
+                            count += 1;
+                            kind = k.kind;
+                            value.clear();
+                            value.extend_from_slice(v_bytes);
+                        }
                     }
                 }
+                Ok(())
+            })();
+            if !m.ext_copy.is_null() {
+                sift_host_free(m.ext_copy);
             }
-            Ok(())
-        })();
-        if !m.ext_copy.is_null() {
-            // SAFETY: `m.ext_copy` was allocated by `rec_merge_state`.
-            unsafe { sift_host_free(m.ext_copy) };
-        }
-        res?;
-        if let Some(slot_ref) = unsafe { slot.as_mut() } {
-            if count > 0 {
-                sift_r3_rec_distinct_count(&mut m, slot_ref, count)?;
+            res?;
+            if let Some(slot_ref) = slot.as_mut() {
+                if count > 0 {
+                    sift_r3_rec_distinct_count(&mut m, slot_ref, count)?;
+                }
+                return Ok(true);
             }
-            return Ok(true);
+            sift_ht_destroy(&mut self.ht);
         }
-        // SAFETY: `self.ht` was initialized by `init_sort_merge`.
-        unsafe { sift_ht_destroy(&mut self.ht) };
         self.sort_end();
         Ok(false)
     }
@@ -270,16 +266,17 @@ impl RsGroupSpillIter<'_, '_> {
             }
             Ok(())
         })();
-        if !m.ext_copy.is_null() {
-            // SAFETY: `m.ext_copy` was allocated by `rec_merge`.
-            unsafe { sift_host_free(m.ext_copy) };
+        // SAFETY: `m.ext_copy` and `self.ht` were initialized by `init_sort_merge` / `rec_merge`.
+        unsafe {
+            if !m.ext_copy.is_null() {
+                sift_host_free(m.ext_copy);
+            }
+            res?;
+            if yielded || n > 0 {
+                return Ok(true);
+            }
+            sift_ht_destroy(&mut self.ht);
         }
-        res?;
-        if yielded || n > 0 {
-            return Ok(true);
-        }
-        // SAFETY: `self.ht` was initialized by `init_sort_merge`.
-        unsafe { sift_ht_destroy(&mut self.ht) };
         self.sort_end();
         Ok(false)
     }

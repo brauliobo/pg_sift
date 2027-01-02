@@ -111,89 +111,91 @@ impl PgFuseHost<'_> {
         let s = self.spec()?;
         let root = crate::pg::opt_abi(root);
         let mut date_raises = false;
-        let bad = |kind, field| self.expr_bad(kind, root, unsafe { crate::pg::borrow_node(field) });
-        if s.affine || bad(1, s.vqual)? || bad(1, s.filter)? || bad(1, s.indexqual)? {
-            return Ok((false, false));
-        }
-        for b in 0..s.nbins.max(0) as usize {
-            if s.bin[b].status != FS_SDB_OK {
+        unsafe {
+            let bad = |kind, field| self.expr_bad(kind, root, crate::pg::borrow_node(field));
+            if s.affine || bad(1, s.vqual)? || bad(1, s.filter)? || bad(1, s.indexqual)? {
+                return Ok((false, false));
+            }
+            for b in 0..s.nbins.max(0) as usize {
+                if s.bin[b].status != FS_SDB_OK {
+                    return Ok((false, date_raises));
+                }
+                date_raises = true;
+            }
+            for k in 0..s.nderive.max(0) as usize {
+                let dk = s.derive[k].kind;
+                if dk == FS_SVD_ARITH || dk == FS_SVD_NUM_EXPR {
+                    return Ok((false, date_raises));
+                }
+            }
+            if !s.pgexpr.is_null() {
+                let [raises, date] = self.raises(6, root, crate::pg::borrow_node(s.pgexpr), false)?;
+                if raises {
+                    return Ok((false, date_raises));
+                }
+                date_raises |= date;
+            }
+            let use_written = root.is_some() && !s.gen_written.is_null();
+            let gen_list = if use_written { s.gen_written } else { s.genref };
+            if !gen_list.is_null() {
+                let [raises, _] = self.raises(3, root, crate::pg::borrow_node(gen_list), use_written)?;
+                if raises {
+                    return Ok((false, date_raises));
+                }
+            }
+            if s.ext.is_null() {
+                return Ok((true, date_raises));
+            }
+            let x = &*s.ext;
+            if (x.series.lo > 0 && x.series.step == 0) || bad(1, x.kexpr)? || bad(1, x.jexpr)? || bad(1, x.resid)? {
                 return Ok((false, date_raises));
             }
-            date_raises = true;
-        }
-        for k in 0..s.nderive.max(0) as usize {
-            let dk = s.derive[k].kind;
-            if dk == FS_SVD_ARITH || dk == FS_SVD_NUM_EXPR {
+            for d in 0..x.ndims.clamp(0, 16) as usize {
+                if bad(1, x.on[d])? {
+                    return Ok((false, date_raises));
+                }
+            }
+            if !x.unnest {
+                return Ok((true, date_raises));
+            }
+            if bad(5, x.elem_where)?
+                || bad(1, x.r#where)?
+                || bad(0, x.heap_where)?
+                || bad(1, x.late_where)?
+                || bad(4, x.test_quals)?
+                || bad(0, x.elem_array)?
+                || bad(0, x.stream_arrays)?
+            {
                 return Ok((false, date_raises));
             }
+            Ok((true, date_raises))
         }
-        if !s.pgexpr.is_null() {
-            let [raises, date] = self.raises(6, root, unsafe { crate::pg::borrow_node(s.pgexpr) }, false)?;
-            if raises {
-                return Ok((false, date_raises));
-            }
-            date_raises |= date;
-        }
-        let use_written = root.is_some() && !s.gen_written.is_null();
-        let gen_list = if use_written { s.gen_written } else { s.genref };
-        if !gen_list.is_null() {
-            let [raises, _] = self.raises(3, root, unsafe { crate::pg::borrow_node(gen_list) }, use_written)?;
-            if raises {
-                return Ok((false, date_raises));
-            }
-        }
-        if s.ext.is_null() {
-            return Ok((true, date_raises));
-        }
-        let x = unsafe { &*s.ext };
-        if (x.series.lo > 0 && x.series.step == 0) || bad(1, x.kexpr)? || bad(1, x.jexpr)? || bad(1, x.resid)? {
-            return Ok((false, date_raises));
-        }
-        for d in 0..x.ndims.clamp(0, 16) as usize {
-            if bad(1, x.on[d])? {
-                return Ok((false, date_raises));
-            }
-        }
-        if !x.unnest {
-            return Ok((true, date_raises));
-        }
-        if bad(5, x.elem_where)?
-            || bad(1, x.r#where)?
-            || bad(0, x.heap_where)?
-            || bad(1, x.late_where)?
-            || bad(4, x.test_quals)?
-            || bad(0, x.elem_array)?
-            || bad(0, x.stream_arrays)?
-        {
-            return Ok((false, date_raises));
-        }
-        Ok((true, date_raises))
     }
     pub(super) fn group_order_raises(&self) -> Result<bool, SiftError> {
         let s = self.spec()?;
         if s.nord <= 0 {
             return Ok(false);
         }
-        if self.expr_bad(1, None, unsafe { crate::pg::borrow_node(s.ord_expr) })? {
-            return Ok(true);
-        }
-        let keys = &*s.keys;
-        for i in 0..s.nord.clamp(0, 12) as usize {
-            let pos = s.ord[i].pos;
-            let key_typid = if pos >= 0 && (pos as usize) < keys.len() { keys[pos as usize].typid } else { 0 };
-            let mut operators = [s.ord[i].sortop, key_typid, 0];
-            let mut user_compared = false;
-            unsafe {
+        unsafe {
+            if self.expr_bad(1, None, crate::pg::borrow_node(s.ord_expr))? {
+                return Ok(true);
+            }
+            let keys = &*s.keys;
+            for i in 0..s.nord.clamp(0, 12) as usize {
+                let pos = s.ord[i].pos;
+                let key_typid = if pos >= 0 && (pos as usize) < keys.len() { keys[pos as usize].typid } else { 0 };
+                let mut operators = [s.ord[i].sortop, key_typid, 0];
+                let mut user_compared = false;
                 sift_pg_base::host_result!(api::sift_fuse_ordering(
                     &mut s.ord_expr.cast_const().cast(),
                     &mut (i as i64),
                     &mut user_compared,
                     operators.as_mut_ptr(),
                 ))?;
-            }
-            let [sortop, opcode, ty] = operators;
-            if !fuse_sort_op_safe(sortop, opcode, ty, user_compared) {
-                return Ok(true);
+                let [sortop, opcode, ty] = operators;
+                if !fuse_sort_op_safe(sortop, opcode, ty, user_compared) {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)
@@ -204,29 +206,30 @@ impl FuseSafetyHost for PgFuseHost<'_> {
         let s = self.spec()?;
         let (plan_ok, plan_dr) = if check_arm { (true, false) } else { self.plan_ok(None)? };
         let group_order_bad = self.group_order_raises()?;
-        let bad = |kind, field| self.expr_bad(kind, None, unsafe { crate::pg::borrow_node(field) });
         let has_ext = !s.ext.is_null();
-        let (unnest, ext_probe_bad, late_probe_raises) = if has_ext {
-            let x = unsafe { &*s.ext };
-            let lp = x.unnest && bad(1, x.late_probe)?;
-            let pb = x.key_raises
-                || x.jexpr_row
-                || x.late_joined
-                || !x.test_inits.is_null()
-                || bad(0, x.first_quals)?
-                || bad(1, x.late_probe)?;
-            (x.unnest, pb, lp)
-        } else {
-            (false, false, false)
-        };
-        let mut flags = [check_arm, has_ext, false, false];
-        let mut cursor = 0;
-        unsafe {
+        let (unnest, ext_probe_bad, late_probe_raises, flags, cursor, arm_early_bad) = unsafe {
+            let bad = |kind, field| self.expr_bad(kind, None, crate::pg::borrow_node(field));
+            let (unnest, ext_probe_bad, late_probe_raises) = if has_ext {
+                let x = &*s.ext;
+                let lp = x.unnest && bad(1, x.late_probe)?;
+                let pb = x.key_raises
+                    || x.jexpr_row
+                    || x.late_joined
+                    || !x.test_inits.is_null()
+                    || bad(0, x.first_quals)?
+                    || bad(1, x.late_probe)?;
+                (x.unnest, pb, lp)
+            } else {
+                (false, false, false)
+            };
+            let mut flags = [check_arm, has_ext, false, false];
+            let mut cursor = 0;
             sift_pg_base::host_result!(api::sift_fuse_arm(self.ctx, flags.as_mut_ptr(), &mut cursor,))?;
-        }
-        let [has_ops, session_dependent, custom_plans_raise, has_planned] = flags;
-        let arm_early_bad = check_arm
-            && (s.may_raise || session_dependent || bad(0, s.vqual)? || bad(0, s.filter)? || bad(0, s.indexqual)?);
+            let arm_early_bad =
+                check_arm && (s.may_raise || flags[1] || bad(0, s.vqual)? || bad(0, s.filter)? || bad(0, s.indexqual)?);
+            (unnest, ext_probe_bad, late_probe_raises, flags, cursor, arm_early_bad)
+        };
+        let [has_ops, _session_dependent, custom_plans_raise, has_planned] = flags;
         let disqualified_spec = s.topk != 0
             || s.ntopk > 0
             || !s.topk_count.is_null()
@@ -367,21 +370,21 @@ impl FuseSafetyHost for PgFuseHost<'_> {
         if !s.parts.is_empty() || s.ext.is_null() || fs.ext.is_null() {
             return Ok(None);
         }
-        let (x, o) = unsafe { (&*s.ext, &*fs.ext) };
-        if x.ntests != 0 || x.nstreams != 0 || x.elem.key.is_null() != o.elem.key.is_null() {
-            return Ok(None);
-        }
-        if !x.elem.key.is_null() && !o.elem.key.is_null() {
-            let (k1, k2) = unsafe { (CStr::from_ptr(x.elem.key), CStr::from_ptr(o.elem.key)) };
-            if k1 != k2 {
+        unsafe {
+            let (x, o) = (&*s.ext, &*fs.ext);
+            if x.ntests != 0 || x.nstreams != 0 || x.elem.key.is_null() != o.elem.key.is_null() {
                 return Ok(None);
             }
-        }
-        let mut compatible = false;
-        unsafe {
+            if !x.elem.key.is_null()
+                && !o.elem.key.is_null()
+                && CStr::from_ptr(x.elem.key) != CStr::from_ptr(o.elem.key)
+            {
+                return Ok(None);
+            }
+            let mut compatible = false;
             sift_pg_base::host_result!(api::sift_fuse_compatible(self.ctx, &mut compatible))?;
+            Ok(compatible.then(|| (elem_from_c(&x.elem), elem_from_c(&o.elem))))
         }
-        Ok(compatible.then(|| (elem_from_c(&x.elem), elem_from_c(&o.elem))))
     }
     fn probe_recordset_exact(&mut self, leaves: &[i32]) -> Result<bool, SiftError> {
         let mut exact = false;
@@ -399,72 +402,74 @@ impl FuseSafetyHost for PgFuseHost<'_> {
         let mut arm_ext = Vec::new();
         let mut init_ext = Vec::new();
         let mut init_set = Vec::new();
-        let mut roots = [core::ptr::null(); 2];
-        call_host(|_| unsafe { api::sift_fuse_root(self.ctx, roots.as_mut_ptr()) })?;
-        let [root_plan, ext] = roots;
-        let mut buf = [0u32; 64];
-        let mut read_bms = |bms_ptr: *const PgNode, is_list: bool| -> Result<Vec<u32>, SiftError> {
-            if bms_ptr.is_null() {
-                return Ok(Vec::new());
-            }
-            let mut out = Vec::new();
-            let mut off = 0i64;
-            loop {
-                let mut range = [off, 64];
-                let mut more = is_list;
-                call_host(|_| unsafe {
-                    api::sift_fuse_params(
-                        [bms_ptr, buf.as_mut_ptr().cast()].as_mut_ptr().cast(),
-                        range.as_mut_ptr(),
-                        &mut more,
-                    )
-                })?;
-                let [count, _] = range;
-                let got = count.clamp(0, 64) as usize;
-                out.extend_from_slice(&buf[..got]);
-                if !more {
-                    break;
+        unsafe {
+            let mut roots = [core::ptr::null(); 2];
+            call_host(|_| api::sift_fuse_root(self.ctx, roots.as_mut_ptr()))?;
+            let [root_plan, ext] = roots;
+            let mut buf = [0u32; 64];
+            let mut read_bms = |bms_ptr: *const PgNode, is_list: bool| -> Result<Vec<u32>, SiftError> {
+                if bms_ptr.is_null() {
+                    return Ok(Vec::new());
                 }
-                off += got as i64;
-            }
-            Ok(out)
-        };
-        arm_ext.extend(read_bms(ext.cast(), false)?);
-        let mut stack = vec![root_plan];
-        while let Some(p) = stack.pop() {
-            if p.is_null() {
-                continue;
-            }
-            let mut children = [p, core::ptr::null(), core::ptr::null(), core::ptr::null()];
-            let mut counts = [0; 2];
-            call_host(|_| unsafe { api::sift_fuse_children(children.as_mut_ptr(), counts.as_mut_ptr()) })?;
-            let [left, right, kids_list, inits_list] = children;
-            let [inits, kids] = counts;
-            let n_inits = inits.max(0) as usize;
-            let n_kids = kids.max(0) as usize;
-            if !right.is_null() {
-                stack.push(right);
-            }
-            if !left.is_null() {
-                stack.push(left);
-            }
-            for ki in 0..n_kids {
-                let mut child = kids_list;
-                call_host(|_| unsafe { api::sift_fuse_item((&raw mut child).cast(), &mut (ki as i64)) })?;
-                if !child.is_null() {
-                    stack.push(child);
+                let mut out = Vec::new();
+                let mut off = 0i64;
+                loop {
+                    let mut range = [off, 64];
+                    let mut more = is_list;
+                    call_host(|_| {
+                        api::sift_fuse_params(
+                            [bms_ptr, buf.as_mut_ptr().cast()].as_mut_ptr().cast(),
+                            range.as_mut_ptr(),
+                            &mut more,
+                        )
+                    })?;
+                    let [count, _] = range;
+                    let got = count.clamp(0, 64) as usize;
+                    out.extend_from_slice(&buf[..got]);
+                    if !more {
+                        break;
+                    }
+                    off += got as i64;
                 }
-            }
-            for ii in 0..n_inits {
-                let mut params = [inits_list, core::ptr::null()];
-                let mut found = true;
-                call_host(|_| unsafe {
-                    api::sift_fuse_subplan(self.ctx, params.as_mut_ptr().cast(), &mut (ii as i64), &mut found)
-                })?;
-                let [external, set] = params;
-                if found {
-                    init_ext.push(read_bms(external.cast(), false)?);
-                    init_set.push(read_bms(set.cast(), true)?);
+                Ok(out)
+            };
+            arm_ext.extend(read_bms(ext.cast(), false)?);
+            let mut stack = vec![root_plan];
+            while let Some(p) = stack.pop() {
+                if p.is_null() {
+                    continue;
+                }
+                let mut children = [p, core::ptr::null(), core::ptr::null(), core::ptr::null()];
+                let mut counts = [0; 2];
+                call_host(|_| api::sift_fuse_children(children.as_mut_ptr(), counts.as_mut_ptr()))?;
+                let [left, right, kids_list, inits_list] = children;
+                let [inits, kids] = counts;
+                let n_inits = inits.max(0) as usize;
+                let n_kids = kids.max(0) as usize;
+                if !right.is_null() {
+                    stack.push(right);
+                }
+                if !left.is_null() {
+                    stack.push(left);
+                }
+                for ki in 0..n_kids {
+                    let mut child = kids_list;
+                    call_host(|_| api::sift_fuse_item((&raw mut child).cast(), &mut (ki as i64)))?;
+                    if !child.is_null() {
+                        stack.push(child);
+                    }
+                }
+                for ii in 0..n_inits {
+                    let mut params = [inits_list, core::ptr::null()];
+                    let mut found = true;
+                    call_host(|_| {
+                        api::sift_fuse_subplan(self.ctx, params.as_mut_ptr().cast(), &mut (ii as i64), &mut found)
+                    })?;
+                    let [external, set] = params;
+                    if found {
+                        init_ext.push(read_bms(external.cast(), false)?);
+                        init_set.push(read_bms(set.cast(), true)?);
+                    }
                 }
             }
         }

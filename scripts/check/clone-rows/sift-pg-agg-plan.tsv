@@ -250,6 +250,7 @@
 2	fn	rows_k_of_impl
 10	fn	rs_out
 4	fn	rte_fn_raises
+2	fn	run_cte_out
 6	fn	run_pipe
 3	fn	same
 3	fn	same_value
@@ -275,9 +276,9 @@
 5	fn	sift_agg_distinct_key_presence
 7	fn	sift_agg_fuse_plan_may_raise
 12	fn	sift_agg_fuse_session_dependent
+8	fn	sift_agg_fuse_spec_may_raise
 3	fn	sift_agg_genkeys_hash
 5	fn	sift_agg_group_next
-12	fn	sift_agg_guarded_qual
 4	fn	sift_agg_having_filter_push
 5	fn	sift_agg_invert_parents
 10	fn	sift_agg_join_paths
@@ -286,7 +287,6 @@
 4	fn	sift_agg_nulled_placeholder
 8	fn	sift_agg_pgexpr_bind
 7	fn	sift_agg_pgqual_prepare
-6	fn	sift_agg_prune_grouping_sets
 2	fn	sift_agg_refuse_leave_level
 19	fn	sift_agg_vexpr_quals
 6	fn	sift_batch_unregister
@@ -582,5 +582,7 @@
 1	text	the stored summary cannot cover the scan under SERIALIZABLE
 1	text	the stored summary cannot cover this transaction's staged wr
 1	text	the stored summary is unavailable to this snapshot
+1	text	unexpected planner node type
+1	text	unexpected planner node type
 1	text	unexpected planner node type
 1	text	unexpected planner node type

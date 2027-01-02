@@ -26,8 +26,10 @@ impl StatsSlot {
         attnum: i16,
     ) -> Result<(), SiftError> {
         let out = self.0.as_ptr().cast::<PgNode>();
-        unsafe { core::ptr::addr_of_mut!((*out.cast::<pg_sys::VariableStatData>()).rel).write(rel.as_ptr()) };
-        pg::attribute_statistics(crate::pg::opt_abi(Some(rte)), unsafe { PgRef::from_raw(out) }, i64::from(attnum))
+        unsafe {
+            core::ptr::addr_of_mut!((*out.cast::<pg_sys::VariableStatData>()).rel).write(rel.as_ptr());
+            pg::attribute_statistics(crate::pg::opt_abi(Some(rte)), PgRef::from_raw(out), i64::from(attnum))
+        }
     }
 
     /// Lets an earlier hook answer first.
@@ -56,23 +58,25 @@ pub unsafe extern "C" fn probe_once_relation_stats(
     stats: *mut PgNode,
 ) -> bool {
     let Some(out) = NonNull::new(stats.cast()) else { return false };
-    #[cfg(feature = "testing")]
-    let (slot, saved) = {
-        let slot = unsafe { core::ptr::addr_of_mut!((*stats.cast::<pg_sys::VariableStatData>()).rel) }
-            .cast::<MaybeUninit<*mut pg_sys::RelOptInfo>>();
-        let poison = core::ptr::without_provenance_mut(0x7f7f_7f7f_7f7f);
-        // SAFETY: preserve the field as uninitialized storage, including when PostgreSQL never wrote it.
-        (slot, unsafe { slot.replace(MaybeUninit::new(poison)) })
-    };
-    let answered = planner_entry(|| {
-        let (root_r, rte_r) = unsafe { (PgRef::from_raw(root.cast()), PgRef::from_raw(rte.cast())) };
-        probe_once_stats_hook_rs(root_r, rte_r, attnum, StatsSlot(out))
-    });
-    #[cfg(feature = "testing")]
-    if !answered {
-        unsafe { slot.write(saved) };
+    unsafe {
+        #[cfg(feature = "testing")]
+        let (slot, saved) = {
+            let slot = core::ptr::addr_of_mut!((*stats.cast::<pg_sys::VariableStatData>()).rel)
+                .cast::<MaybeUninit<*mut pg_sys::RelOptInfo>>();
+            let poison = core::ptr::without_provenance_mut(0x7f7f_7f7f_7f7f);
+            // SAFETY: preserve the field as uninitialized storage, including when PostgreSQL never wrote it.
+            (slot, slot.replace(MaybeUninit::new(poison)))
+        };
+        let answered = planner_entry(|| {
+            let (root_r, rte_r) = (PgRef::from_raw(root.cast()), PgRef::from_raw(rte.cast()));
+            probe_once_stats_hook_rs(root_r, rte_r, attnum, StatsSlot(out))
+        });
+        #[cfg(feature = "testing")]
+        if !answered {
+            slot.write(saved);
+        }
+        answered
     }
-    answered
 }
 
 use sift_pg_base::pg::borrow::PgRefOpt;

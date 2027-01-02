@@ -259,9 +259,9 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
                     let replace = rk == PG_RTE_SUBQUERY
                         || (rk == PG_RTE_CTE
                             && !planner_node::<sys::RangeTblEntry>(&r.as_ptr()).is_some_and(|v| v.self_reference()));
-                    rt = p_lappend(unsafe { borrow_node(rt) }, unsafe {
-                        borrow_node(if replace { dummy.as_ptr() } else { r.as_ptr() })
-                    })
+                    rt = unsafe {
+                        p_lappend(borrow_node(rt), borrow_node(if replace { dummy.as_ptr() } else { r.as_ptr() }))
+                    }
                     .map(PgRefOpt::as_ptr)?;
                 }
                 set_fields!(c, Query, rtable = rt.cast());

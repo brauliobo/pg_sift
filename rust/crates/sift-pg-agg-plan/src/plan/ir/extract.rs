@@ -18,16 +18,18 @@ pub use sift_abi::agg::{
 pub const F_TIMEZONE_TEXT_TIMESTAMPTZ: u32 = 1159;
 pub use crate::abi::consts::F_TIMESTAMPTZ_DATE;
 /* ---- 1. PG path disabled comparators ---- */
-pub unsafe extern "C" fn sift_pg_path_more_disabled(
-    a: *const sift_pg_sys::pg::Path,
-    b: *const sift_pg_sys::pg::Path,
+pub extern "C" fn sift_pg_path_more_disabled(
+    a: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Path>>,
+    b: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Path>>,
 ) -> bool {
-    unsafe { sift_pg_path_disabled_nodes(a.cast()) > sift_pg_path_disabled_nodes(b.cast()) }
+    use sift_pg_base::pg::borrow::PgRefOpt;
+    unsafe { sift_pg_path_disabled_nodes(a.as_ptr().cast()) > sift_pg_path_disabled_nodes(b.as_ptr().cast()) }
 }
-pub unsafe extern "C" fn sift_pg_path_less_disabled(
-    a: *const sift_pg_sys::pg::Path,
-    b: *const sift_pg_sys::pg::Path,
+pub extern "C" fn sift_pg_path_less_disabled(
+    a: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Path>>,
+    b: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Path>>,
 ) -> bool {
-    unsafe { sift_pg_path_disabled_nodes(a.cast()) < sift_pg_path_disabled_nodes(b.cast()) }
+    use sift_pg_base::pg::borrow::PgRefOpt;
+    unsafe { sift_pg_path_disabled_nodes(a.as_ptr().cast()) < sift_pg_path_disabled_nodes(b.as_ptr().cast()) }
 }
 pub use crate::plan::ir::extract_grain::*;

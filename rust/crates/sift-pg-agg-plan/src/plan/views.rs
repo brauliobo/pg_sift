@@ -45,7 +45,7 @@ impl<'a> UnnestPipeView<'a> {
     #[inline]
     pub fn ext(&self) -> Option<&'a CSiftAggExt> {
         // SAFETY: `CSiftUnEmit::x` and `CSiftAggSpec::ext` are null or valid for `'a`.
-        unsafe { self.em.x.as_ref() }.or_else(|| self.spec().and_then(|s| unsafe { s.ext.as_ref() }))
+        unsafe { self.em.x.as_ref().or_else(|| self.em.spec.as_ref().and_then(|s| s.ext.as_ref())) }
     }
 
     #[inline]

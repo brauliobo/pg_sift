@@ -109,6 +109,7 @@
 8	fn	int_width_of_oid
 2	fn	key_has_bin
 10	fn	key_slot
+13	fn	leader_plan
 3	fn	leading_key_ordered
 15	fn	load_row
 8	fn	mask_new
@@ -174,7 +175,6 @@
 2	fn	ts_plain
 6	fn	tslot_offer
 6	fn	two_hash_next
-12	fn	unwrap_subquery_path
 6	fn	window_emit_vals_cb
 5	struct	ApWindowInput
 5	struct	CAggDistBatch

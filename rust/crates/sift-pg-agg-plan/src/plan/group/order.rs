@@ -328,8 +328,8 @@ pub extern "C" fn sift_agg_order_sweep(
             out = begin_handle;
             SiftStatus::Ok
         });
+        PgRef::from_raw(out.cast())
     }
-    unsafe { PgRef::from_raw(out.cast()) }
 }
 fn explain_groups_inner(
     spec: Option<&CSiftAggSpec>,

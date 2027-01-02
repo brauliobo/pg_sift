@@ -121,12 +121,15 @@ pub(crate) fn window_has_offsets(plan: PgRef<'_, sift_pg_sys::pg::Plan>) -> bool
 
 pub(crate) fn bitmap_plans(plan: PgRef<'_, sift_pg_sys::pg::Plan>) -> NodeOpt<'_> {
     let p = plan.as_ptr().cast();
-    let list = match crate::plan::host::client::node_tags(p, false).2 {
-        23 => unsafe { sift_pg_sys::pg_bitmap_and_plans(p.cast()) },
-        24 => unsafe { sift_pg_sys::pg_bitmap_or_plans(p.cast()) },
-        _ => return None,
-    };
-    unsafe { PgRef::from_raw(list.cast()) }
+    let tag = crate::plan::host::client::node_tags(p, false).2;
+    unsafe {
+        let list = match tag {
+            23 => sift_pg_sys::pg_bitmap_and_plans(p.cast()),
+            24 => sift_pg_sys::pg_bitmap_or_plans(p.cast()),
+            _ => return None,
+        };
+        PgRef::from_raw(list.cast())
+    }
 }
 
 #[cfg(feature = "testing")]

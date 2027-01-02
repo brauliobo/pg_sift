@@ -7,7 +7,7 @@ use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::normalize::{
     SiftRsCalendarGrainStepArgs, sift_rs_calendar_grain_step, sift_rs_calendar_grain_unit, sift_rs_date_trunc_unit,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
@@ -20,8 +20,10 @@ struct GrainChain {
     keep: i32,
     stays: i32,
 }
+#[doc(hidden)]
 #[repr(C)]
-struct GrainWalkCtx {
+#[derive(Debug)]
+pub struct GrainWalkCtx {
     relid: u32,
     keep: i32,
     any: bool,
@@ -72,7 +74,7 @@ fn grain_chain_of(n: PgRef<'_, sys::Node>, relid: u32) -> Result<Option<GrainCha
                 let Some(tz) = args.get(2) else {
                     return Ok(None);
                 };
-                if !unsafe { sift_agg_utc_zone(PgRef::from_raw(tz.as_ptr().cast())) } {
+                if !sift_agg_utc_zone(crate::pg::opt_abi(Some(tz))) {
                     return Ok(None);
                 }
                 let Some((kp, st)) = grain_unit_from_const(args, false)? else {
@@ -105,7 +107,7 @@ fn grain_chain_of(n: PgRef<'_, sys::Node>, relid: u32) -> Result<Option<GrainCha
                 let Some(tz) = (nargs == 2).then(|| args.get(0)).flatten() else {
                     return Ok(None);
                 };
-                if !unsafe { sift_agg_utc_zone(PgRef::from_raw(tz.as_ptr().cast())) } {
+                if !sift_agg_utc_zone(crate::pg::opt_abi(Some(tz))) {
                     return Ok(None);
                 }
             }
@@ -154,13 +156,15 @@ fn grain_chain_of(n: PgRef<'_, sys::Node>, relid: u32) -> Result<Option<GrainCha
         stays: ALL_CELLS,
     }))
 }
-pub unsafe extern "C" fn sift_rs_plan_grain_walker_node(n: *mut c_void, ctx: *mut c_void) -> bool {
-    let Some(node) = (unsafe { PgRef::<sys::Node>::from_raw(n.cast()) }) else {
+pub extern "C" fn sift_rs_plan_grain_walker_node(
+    node: Option<PgRef<'_, sys::Node>>,
+    c: Option<&mut GrainWalkCtx>,
+) -> bool {
+    let (Some(node), Some(c)) = (node, c) else {
         return false;
     };
     let mut stop = false;
     crate::plan::bridge::support::pg_call(|| {
-        let c = unsafe { &mut *ctx.cast::<GrainWalkCtx>() };
         if let Some(ch) = grain_chain_of(node, c.relid)? {
             c.keep &= ch.keep;
             c.any = true;
@@ -177,9 +181,9 @@ pub unsafe extern "C" fn sift_rs_plan_grain_walker_node(n: *mut c_void, ctx: *mu
     });
     stop
 }
-pub unsafe extern "C" fn sift_agg_calendar_grains(e: *const sift_abi::PgNode, relid: u32) -> c_int {
+pub extern "C" fn sift_agg_calendar_grains(e: Option<PgRef<'_, sys::Node>>, relid: u32) -> c_int {
     let mut c = GrainWalkCtx { relid, keep: ALL_CELLS, any: false };
-    let _ = unsafe { sift_rs_plan_grain_walker_node(e.cast_mut().cast(), (&raw mut c).cast()) };
+    let _ = sift_rs_plan_grain_walker_node(e, Some(&mut c));
     if c.any { c.keep } else { 0 }
 }
 fn const_text_eq(node: PgRef<'_, sys::Node>, expected: &str) -> Result<bool, SiftError> {
@@ -236,15 +240,16 @@ pub fn date_trunc_source(
     }
     Ok(date_trunc_unit(Some(unit))?.map(|stride| (src, stride)))
 }
-pub unsafe extern "C" fn sift_agg_date_trunc_source(
-    expr: *const sift_abi::PgNode,
-    stride_us: *mut i64,
+pub extern "C" fn sift_agg_date_trunc_source(
+    expr: Option<PgRef<'_, sys::Node>>,
+    stride_us: Option<&mut i64>,
 ) -> *const sift_abi::PgNode {
     let mut source = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
-        if let Some((found, stride)) = date_trunc_source(unsafe { PgRef::from_raw(expr.cast()) })? {
-            // SAFETY: C passes the address of its result.
-            unsafe { *stride_us = stride };
+        if let Some((found, stride)) = date_trunc_source(expr)? {
+            if let Some(out) = stride_us {
+                *out = stride;
+            }
             source = found.as_ptr().cast_const();
         }
         Ok(())
@@ -264,12 +269,9 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(
             let Some(plan) = p.cast::<crate::plan::abi::rewrite::CAggPlan>().as_mut() else { return Ok(()) };
             let groups = crate::plan::pb::core::group_exprs_of_rs(PgRef::from_raw(plan.root.cast()))?;
             if !plan.index.is_null() {
-                planner::pg_try(|| {
-                    crate::plan::cte::exports::sift_agg_plan_index(ptr::from_mut(plan).cast(), rel.cast())
-                })?;
-            } else if !planner::pg_try(|| {
-                crate::plan::cte::exports::sift_agg_plan_table(ptr::from_mut(plan).cast(), plan.relid)
-            })? {
+                let rel_ref = &*rel.cast::<sift_abi::HostRel>();
+                planner::pg_try(|| crate::plan::cte::exports::sift_agg_plan_index(plan, rel_ref))?;
+            } else if !planner::pg_try(|| crate::plan::cte::exports::sift_agg_plan_table(plan, plan.relid))? {
                 return Ok(());
             }
             (plan, PgRef::from_raw(extra.cast()), groups)
@@ -306,15 +308,17 @@ pub(crate) fn distinct_paths_impl(
         return Ok(());
     }
     planner::pg_try(|| crate::plan::rewrites::path_build::sift_agg_stage_target(root, 5, output_rel))?;
-    let mut keys: *mut sift_abi::PgNode = ptr::null_mut();
-    let tlist = q.target_list().as_ptr();
-    for item in q.distinct_clause().iter().flatten() {
-        keys = planner::pg_try(|| unsafe {
-            let expr = sift_pg_base::pg::server::get_sortgroupclause_expr(item.as_ptr().cast(), tlist.cast());
-            sift_pg_base::pg::server::lappend(keys.cast(), expr.cast()).cast()
-        })?;
-    }
-    let keys = unsafe { PgListRef::from_raw(keys.cast()) };
+    let keys = unsafe {
+        let mut raw_keys: *mut sift_abi::PgNode = ptr::null_mut();
+        let tlist = q.target_list().as_ptr();
+        for item in q.distinct_clause().iter().flatten() {
+            raw_keys = planner::pg_try(|| {
+                let expr = sift_pg_base::pg::server::get_sortgroupclause_expr(item.as_ptr().cast(), tlist.cast());
+                sift_pg_base::pg::server::lappend(raw_keys.cast(), expr.cast()).cast()
+            })?;
+        }
+        PgListRef::from_raw(raw_keys.cast())
+    };
     let lookup = || {
         planner::pg_try(|| {
             crate::plan::join::plan::lookup::sift_agg_lookup_paths(root, input_rel, output_rel, None, keys)
@@ -347,8 +351,10 @@ pub(crate) fn distinct_paths_impl(
     }
     Ok(())
 }
+#[doc(hidden)]
 #[repr(C)]
-struct DistinctScopeWalk {
+#[derive(Debug)]
+pub struct DistinctScopeWalk {
     found: bool,
     in_sublink: c_int,
 }
@@ -385,64 +391,58 @@ fn distinct_scope_ok(q: PgRef<'_, sys::Query>) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(n: *mut c_void, ctx: *mut c_void) -> bool {
-    unsafe {
-        let Some(node) = PgRef::<sys::Node>::from_raw(n.cast()) else {
-            return false;
-        };
-        if node.list().and_then(|l| l.get(0)).is_some_and(|e| e.cast::<sys::Const>().is_some()) {
-            return false;
+pub extern "C" fn sift_rs_plan_distinct_walker_node(
+    node: Option<PgRef<'_, sys::Node>>,
+    w: Option<&mut DistinctScopeWalk>,
+) -> bool {
+    let (Some(node), Some(w)) = (node, w) else {
+        return false;
+    };
+    if node.list().and_then(|l| l.get(0)).is_some_and(|e| e.cast::<sys::Const>().is_some()) {
+        return false;
+    }
+    let mut ret = false;
+    crate::plan::bridge::support::pg_call(|| {
+        if let Some(sl) = node.cast::<sys::SubLink>() {
+            let delta = i32::from(matches!(
+                sl.sub_link_type(),
+                sys::SubLinkType::ANY_SUBLINK | sys::SubLinkType::EXISTS_SUBLINK
+            ));
+            w.in_sublink += delta;
+            let r = planner::expr_tree_walker_23_1(node, w);
+            w.in_sublink -= delta;
+            ret = r?;
+            return Ok(());
         }
-        let mut ret = false;
-        crate::plan::bridge::support::pg_call(|| {
-            let w = &mut *ctx.cast::<DistinctScopeWalk>();
-            if let Some(sl) = node.cast::<sys::SubLink>() {
-                let delta = i32::from(matches!(
-                    sl.sub_link_type(),
-                    sys::SubLinkType::ANY_SUBLINK | sys::SubLinkType::EXISTS_SUBLINK
-                ));
-                w.in_sublink += delta;
-                let r = planner::expr_tree_walker_23_1(node, w);
-                w.in_sublink -= delta;
-                ret = r?;
-                return Ok(());
+        let Some(q) = node.cast::<sys::Query>() else {
+            ret = planner::expr_tree_walker_23_1(node, w)?;
+            return Ok(());
+        };
+        if w.in_sublink == 0 && distinct_scope_ok(q)? {
+            w.found = true;
+            if let Some(dcl) = q.distinct_clause().node() {
+                let cpy = crate::plan::pb::pg_copy_ref(Some(dcl))?;
+                group_by_distinct(q, cpy.and_then(|n| n.list()).unwrap_or_default());
             }
-            let Some(q) = node.cast::<sys::Query>() else {
-                ret = planner::expr_tree_walker_23_1(node, w)?;
-                return Ok(());
-            };
-            if w.in_sublink == 0 && distinct_scope_ok(q)? {
-                w.found = true;
-                if let Some(dcl) = q.distinct_clause().node() {
-                    let cpy = crate::plan::pb::pg_copy_ref(Some(dcl))?;
-                    group_by_distinct(q, cpy.and_then(|n| n.list()).unwrap_or_default());
-                }
-            }
-            for cte in q.cte_list().of::<sys::CommonTableExpr>() {
+        }
+        for cte in q.cte_list().of::<sys::CommonTableExpr>() {
+            let saved = w.in_sublink;
+            w.in_sublink = 0;
+            let _ = sift_rs_plan_distinct_walker_node(cte.ctequery(), Some(w));
+            w.in_sublink = saved;
+        }
+        for rte in q.rtable().of::<sys::RangeTblEntry>() {
+            if rte.rtekind() == sys::RTEKind::RTE_SUBQUERY && !rte.security_barrier() {
                 let saved = w.in_sublink;
                 w.in_sublink = 0;
-                let _ = sift_rs_plan_distinct_walker_node(
-                    cte.ctequery().map_or(ptr::null_mut(), |q| q.as_ptr().cast()),
-                    ctx,
-                );
+                let _ = sift_rs_plan_distinct_walker_node(rte.subquery().map(PgRef::node), Some(w));
                 w.in_sublink = saved;
             }
-            for rte in q.rtable().of::<sys::RangeTblEntry>() {
-                if rte.rtekind() == sys::RTEKind::RTE_SUBQUERY && !rte.security_barrier() {
-                    let saved = w.in_sublink;
-                    w.in_sublink = 0;
-                    let _ = sift_rs_plan_distinct_walker_node(
-                        rte.subquery().map_or(ptr::null_mut(), |sq| sq.as_ptr().cast()),
-                        ctx,
-                    );
-                    w.in_sublink = saved;
-                }
-            }
-            ret = crate::plan::bridge::support::walk_ast_sub(2, node, w)?;
-            Ok(())
-        });
-        ret
-    }
+        }
+        ret = crate::plan::bridge::support::walk_ast_sub(2, node, w)?;
+        Ok(())
+    });
+    ret
 }
 pub fn sift_agg_distinct_semi_scope(query: Option<PgRef<'_, sys::Query>>) -> bool {
     let Some(query) = query else { return false };
@@ -450,6 +450,6 @@ pub fn sift_agg_distinct_semi_scope(query: Option<PgRef<'_, sys::Query>>) -> boo
         return false;
     }
     let mut w = DistinctScopeWalk { found: false, in_sublink: 0 };
-    let _ = unsafe { sift_rs_plan_distinct_walker_node(query.as_ptr().cast(), (&raw mut w).cast()) };
+    let _ = sift_rs_plan_distinct_walker_node(Some(query.node()), Some(&mut w));
     w.found
 }

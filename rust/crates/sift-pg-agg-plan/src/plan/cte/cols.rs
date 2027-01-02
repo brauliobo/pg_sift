@@ -90,28 +90,30 @@ fn index_expression_column(plan: NodeOpt<'_>, expr: NodeOpt<'_>, json_only: bool
     if expressions.is_empty() {
         return Ok(None);
     }
-    let keys = unsafe { crate::guard::opt_slice(index.indexkeys(), index.ncolumns() as usize) };
-    let mut entries = expressions.iter();
-    for (i, &key) in keys.iter().enumerate() {
-        if key != 0 {
-            continue;
-        }
-        let Some(key) = entries.next() else { return Err(SiftError::invalid("missing index expression")) };
-        if !pg_equal(expr, opt_abi(key))? {
-            continue;
-        }
-        if json_only {
-            let Some(cr) = (unsafe { ap.colrel.cast::<sift_pg_col::am::index_options::CSiftColRel>().as_ref() }) else {
-                return Ok(None);
-            };
-            let json = unsafe { crate::guard::opt_slice(cr.json, keys.len() + 1) };
-            if !json.get(i + 1).copied().unwrap_or_default() {
+    unsafe {
+        let keys = crate::guard::opt_slice(index.indexkeys(), index.ncolumns() as usize);
+        let mut entries = expressions.iter();
+        for (i, &key) in keys.iter().enumerate() {
+            if key != 0 {
                 continue;
             }
+            let Some(key) = entries.next() else { return Err(SiftError::invalid("missing index expression")) };
+            if !pg_equal(expr, opt_abi(key))? {
+                continue;
+            }
+            if json_only {
+                let Some(cr) = ap.colrel.cast::<sift_pg_col::am::index_options::CSiftColRel>().as_ref() else {
+                    return Ok(None);
+                };
+                let json = crate::guard::opt_slice(cr.json, keys.len() + 1);
+                if !json.get(i + 1).copied().unwrap_or_default() {
+                    continue;
+                }
+            }
+            return Ok((!unmatched_ns(plan, expr)?).then_some((i + 1) as i32));
         }
-        return Ok((!unmatched_ns(plan, expr)?).then_some((i + 1) as i32));
+        Ok(None)
     }
-    Ok(None)
 }
 
 pub fn col_mut_rs<'pg>(p: NodeOpt<'_>, node: NodeOpt<'pg>, mode: i32) -> Result<NodeOpt<'pg>, SiftError> {
@@ -215,71 +217,71 @@ pub fn plan_unnest_keys_rs(p: NodeOpt<'_>) -> Result<bool, SiftError> {
 
 pub fn load_generated_cols_rs<'pg>(p: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let ap = column_plan(p).ok_or_else(|| SiftError::invariant("missing column plan"))?;
-    let generated = unsafe { PgRef::from_raw(ap.generated.cast()) };
-    if ap.generated_loaded {
-        return Ok(generated);
+    unsafe {
+        let generated = PgRef::from_raw(ap.generated.cast());
+        if ap.generated_loaded {
+            return Ok(generated);
+        }
+        let relid = u64::from(ap.relid);
+        let rel = expressions::table_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;
+        let res = (|| -> Result<NodeOpt<'_>, SiftError> {
+            let natts = inspect::relation_info(sift_pg_base::pg::planner::live(rel)?).natts as usize;
+            let mp = expressions::attrmap(natts as u64)?;
+            let attnums = run::attr_numbers(PgRef::from_raw(mp))?.as_ptr().cast::<PgNode>();
+            let attnums = crate::guard::opt_slice_mut::<i16>(attnums.cast(), natts);
+            let base = ap.inputs().base;
+            if ap.tab_att.is_null() {
+                for (i, value) in attnums.iter_mut().enumerate() {
+                    *value = (i + 1) as i16;
+                }
+            } else {
+                attnums.fill(0);
+                let max_attr = base.map_or(0, |v| v.max_attr() as usize);
+                for (i, &ta) in crate::guard::opt_slice(ap.tab_att, max_attr).iter().enumerate() {
+                    if ta > 0 {
+                        attnums[ta as usize - 1] = (i + 1) as i16;
+                    }
+                }
+            }
+            let mut gen_list = generated;
+            let rti = base.map_or(0, |v| v.relid());
+            for i in 1..=natts {
+                let mapped_att = attnums[i - 1];
+                if mapped_att == 0 {
+                    continue;
+                }
+                let ai = inspect::relation_attr(sift_pg_base::pg::planner::live(rel)?, i as i64);
+                if ai.flags & 4 == 0 {
+                    continue;
+                }
+                let ex = expressions::column_default(rel, i as u64)?;
+                let ats = pg::ast_varattnos(ex, 1)?;
+                let first_low = consts::FIRST_LOW_INVALID_HEAP_ATT;
+                let mut ok = true;
+                for k in p_bms_members(borrow_node(ats)) {
+                    let att = (k as i32) + first_low;
+                    if att <= 0 || attnums[att as usize - 1] == 0 {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok {
+                    continue;
+                }
+                let me = pg::ast_map_attnos(ex, mp, 0, 1, 0)?;
+                pg::ast_change_vars(me, 1, u64::from(rti), 0)?;
+                let v = make_var(rti, mapped_att, ai.ty as u32, ai.typmod as i32, ai.collation as u32, 0)?;
+                gen_list =
+                    expressions::append(gen_list, crate::plan::bridge::pg_ast::pg_list_from([borrow_node(me), v])?)?;
+            }
+            let dest = &mut *p.as_ptr().cast::<crate::plan::abi::rewrite::CAggPlan>();
+            dest.generated = gen_list.as_ptr().cast();
+            dest.generated_loaded = true;
+            Ok(gen_list)
+        })();
+        let _ = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
+        res
     }
-    let relid = u64::from(ap.relid);
-    let rel = expressions::table_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;
-    let res = (|| -> Result<NodeOpt<'_>, SiftError> {
-        let natts = inspect::relation_info(unsafe { sift_pg_base::pg::planner::live(rel)? }).natts as usize;
-        let mp = expressions::attrmap(natts as u64)?;
-        let attnums = run::attr_numbers(unsafe { PgRef::from_raw(mp) })?.as_ptr().cast::<PgNode>();
-        let attnums = unsafe { crate::guard::opt_slice_mut::<i16>(attnums.cast(), natts) };
-        let base = ap.inputs().base;
-        if ap.tab_att.is_null() {
-            for (i, value) in attnums.iter_mut().enumerate() {
-                *value = (i + 1) as i16;
-            }
-        } else {
-            attnums.fill(0);
-            let max_attr = base.map_or(0, |v| v.max_attr() as usize);
-            for (i, &ta) in unsafe { crate::guard::opt_slice(ap.tab_att, max_attr) }.iter().enumerate() {
-                if ta > 0 {
-                    attnums[ta as usize - 1] = (i + 1) as i16;
-                }
-            }
-        }
-        let mut gen_list = generated;
-        let rti = base.map_or(0, |v| v.relid());
-        for i in 1..=natts {
-            let mapped_att = attnums[i - 1];
-            if mapped_att == 0 {
-                continue;
-            }
-            let ai = inspect::relation_attr(unsafe { sift_pg_base::pg::planner::live(rel)? }, i as i64);
-            if ai.flags & 4 == 0 {
-                continue;
-            }
-            let ex = expressions::column_default(rel, i as u64)?;
-            let ats = pg::ast_varattnos(ex, 1)?;
-            let first_low = consts::FIRST_LOW_INVALID_HEAP_ATT;
-            let mut ok = true;
-            for k in p_bms_members(unsafe { borrow_node(ats) }) {
-                let att = (k as i32) + first_low;
-                if att <= 0 || attnums[att as usize - 1] == 0 {
-                    ok = false;
-                    break;
-                }
-            }
-            if !ok {
-                continue;
-            }
-            let me = pg::ast_map_attnos(ex, mp, 0, 1, 0)?;
-            pg::ast_change_vars(me, 1, u64::from(rti), 0)?;
-            let v = make_var(rti, mapped_att, ai.ty as u32, ai.typmod as i32, ai.collation as u32, 0)?;
-            gen_list = expressions::append(
-                gen_list,
-                crate::plan::bridge::pg_ast::pg_list_from([unsafe { borrow_node(me) }, v])?,
-            )?;
-        }
-        let dest = unsafe { &mut *p.as_ptr().cast::<crate::plan::abi::rewrite::CAggPlan>() };
-        dest.generated = gen_list.as_ptr().cast();
-        dest.generated_loaded = true;
-        Ok(gen_list)
-    })();
-    let _ = pg::table_close(rel, sift_pg_base::pg::LockMode::NO_LOCK);
-    res
 }
 
 fn commit_derive_col(
@@ -468,71 +470,73 @@ pub(super) fn member(plan: NodeOpt<'_>, expr: NodeOpt<'_>, dst: &mut CSiftAggCol
     let jfl = expressions::json_features(ap)?;
     let mut path = None;
     let mut len = false;
-    if is_len_call && (jfl & 4) != 0 {
-        let a0 = p_list_nth(crate::plan::fields::child!(expr, FuncExpr, args), 0);
-        let (doc, doc_path) = shape::doc_chain(a0)?;
-        path = unsafe { borrow_node(doc_path) };
-        if !doc.is_null() && p_list_len(path) <= 1 {
-            let s0 = p_list_nth(path, 0);
-            if let Some((att, grp)) = shape::doc_unnest_group(plan, unsafe { PgRef::from_raw(doc) }, s0)?
-                && grp >= 0
-            {
-                *dst = CSiftAggCol { attno: att, typid: INT4OID, jleaf: grp + 1, ..zero_col() };
-                len = true;
+    unsafe {
+        if is_len_call && (jfl & 4) != 0 {
+            let a0 = p_list_nth(crate::plan::fields::child!(expr, FuncExpr, args), 0);
+            let (doc, doc_path) = shape::doc_chain(a0)?;
+            path = borrow_node(doc_path);
+            if !doc.is_null() && p_list_len(path) <= 1 {
+                let s0 = p_list_nth(path, 0);
+                if let Some((att, grp)) = shape::doc_unnest_group(plan, PgRef::from_raw(doc), s0)?
+                    && grp >= 0
+                {
+                    *dst = CSiftAggCol { attno: att, typid: INT4OID, jleaf: grp + 1, ..zero_col() };
+                    len = true;
+                }
             }
         }
-    }
-    let matched = len
-        || ((ap.members || (jfl & 2) != 0)
-            && if let Some(mm_path) = shape::json_map_member(plan, expr, false, dst)? {
-                path = unsafe { borrow_node(mm_path) };
-                true
-            } else {
-                false
-            });
-    if !matched {
-        return Ok(false);
-    }
-    let (lp, sk) = if !len { shape::json_rel_leaf(plan, dst)? } else { (-1, 0) };
-    let plen = p_list_len(path);
-    let last_const = plen > 0 && node_tags(p_list_nth(path, plen - 1)).1 == NK_CONST;
-    let unnest = ap.seed().is_some_and(|x| x.unnest);
-    if !rules::unnest_member_allowed(
-        unnest,
-        plan_unnest_keys_rs(plan)?,
-        len,
-        last_const,
-        dst.jsonb_cast,
-        dst.typid,
-        lp,
-        sk,
-    ) {
-        return Ok(false);
-    }
-    if path.is_none() && !len {
-        return Ok(true);
-    }
-    let head = crate::plan::bridge::pg_ast::pg_list_from([
-        expressions::make_integer(dst.attno as u64)?,
-        expressions::make_integer((dst.jleaf - 1) as u64)?,
-        expressions::make_integer(dst.typid.into())?,
-    ])?;
-    let mem_node = expressions::concat(head, path)?;
-    let jmembers = ap.spec.jmembers.cast::<PgNode>();
-    let members = unsafe { PgListRef::<PgNode>::from_raw(jmembers.cast()) };
-    for (idx, kn) in members.iter().enumerate() {
-        if pg_equal(kn, mem_node)? {
-            dst.jmember = (idx + 1) as i32;
+        let matched = len
+            || ((ap.members || (jfl & 2) != 0)
+                && if let Some(mm_path) = shape::json_map_member(plan, expr, false, dst)? {
+                    path = borrow_node(mm_path);
+                    true
+                } else {
+                    false
+                });
+        if !matched {
+            return Ok(false);
+        }
+        let (lp, sk) = if !len { shape::json_rel_leaf(plan, dst)? } else { (-1, 0) };
+        let plen = p_list_len(path);
+        let last_const = plen > 0 && node_tags(p_list_nth(path, plen - 1)).1 == NK_CONST;
+        let unnest = ap.seed().is_some_and(|x| x.unnest);
+        if !rules::unnest_member_allowed(
+            unnest,
+            plan_unnest_keys_rs(plan)?,
+            len,
+            last_const,
+            dst.jsonb_cast,
+            dst.typid,
+            lp,
+            sk,
+        ) {
+            return Ok(false);
+        }
+        if path.is_none() && !len {
             return Ok(true);
         }
+        let head = crate::plan::bridge::pg_ast::pg_list_from([
+            expressions::make_integer(dst.attno as u64)?,
+            expressions::make_integer((dst.jleaf - 1) as u64)?,
+            expressions::make_integer(dst.typid.into())?,
+        ])?;
+        let mem_node = expressions::concat(head, path)?;
+        let jmembers = ap.spec.jmembers.cast::<PgNode>();
+        let members = PgListRef::<PgNode>::from_raw(jmembers.cast());
+        for (idx, kn) in members.iter().enumerate() {
+            if pg_equal(kn, mem_node)? {
+                dst.jmember = (idx + 1) as i32;
+                return Ok(true);
+            }
+        }
+        if members.len() >= PL_MAX_JMEMBERS {
+            return Ok(false);
+        }
+        let nj = p_lappend(crate::plan::fields::list_node(members), mem_node)?;
+        (*p.cast::<CAggPlan>()).spec.jmembers = nj.as_ptr().cast();
+        dst.jmember = p_list_len(nj) as i32;
+        Ok(true)
     }
-    if members.len() >= PL_MAX_JMEMBERS {
-        return Ok(false);
-    }
-    let nj = p_lappend(crate::plan::fields::list_node(members), mem_node)?;
-    unsafe { (*p.cast::<CAggPlan>()).spec.jmembers = nj.as_ptr().cast() };
-    dst.jmember = p_list_len(nj) as i32;
-    Ok(true)
 }
 pub(super) fn gen_raises(aggs: NodeOpt<'_>) -> Result<bool, SiftError> {
     for agg in node_list(aggs).iter() {
@@ -556,14 +560,15 @@ pub(super) fn gen_raises(aggs: NodeOpt<'_>) -> Result<bool, SiftError> {
 }
 pub(crate) fn keeps_fact(plan: &CAggPlan, seed: &sift_pg_agg_abi::agg::CSiftAggExt) -> Result<bool, SiftError> {
     let root = opt_abi(plan.inputs().planner);
-    let join = unsafe { borrow_node(seed.jexpr) };
+    let (join, written, genref) =
+        unsafe { (borrow_node(seed.jexpr), borrow_node(plan.spec.gen_written), borrow_node(plan.spec.genref)) };
     let raises = join.is_some()
         && if root.is_some() { checks::virtual_opt(root, join)? != 0 } else { checks::may_raise(join)? != 0 };
     if seed.series.lo > 0 || !seed.resid.is_null() || !seed.kexpr.is_null() || raises {
         return Ok(false);
     }
-    for aggs in [plan.spec.gen_written, plan.spec.genref] {
-        if gen_raises(unsafe { borrow_node(aggs) })? {
+    for aggs in [written, genref] {
+        if gen_raises(aggs)? {
             return Ok(false);
         }
     }
@@ -607,103 +612,106 @@ pub(super) fn derive(
     dst: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
     let p = ptr::from_mut(ap).cast::<PgNode>();
-    let plan = unsafe { borrow_node(p) };
-    let mut d = zero_derive();
-    if !postgres {
-        if ap.pg_derive || !join_derive_ok(ap, e)? {
+    unsafe {
+        let plan = borrow_node(p);
+        let mut d = zero_derive();
+        if !postgres {
+            if ap.pg_derive || !join_derive_ok(ap, e)? {
+                return Ok(false);
+            }
+            let Some(rtype) = run::derive_column(plan, e, &mut d, false, key)? else {
+                return Ok(false);
+            };
+            let scale = if d.kind as u64 == PL_SVD_NUM_EXPR { d.aux as i32 } else { 0 };
+            return commit_derive_col(ap, e, &d, rtype, scale, 0, dst);
+        }
+        if ap.inputs().source_index.is_some_and(|idx| !idx.indexprs().is_empty()) {
+            e = col_mut_rs(plan, e, 1)?;
+        }
+        if !ap.elem_rel.is_null() && ap.seed().is_some_and(|x| x.elem.r#fn as i32 >= PL_SAGG_E_EACH) {
+            e = col_mut_rs(plan, e, 3)?;
+        }
+        if expressions::planner_enabled()? == 0 || !doc_check_rs(plan, e, 1)? {
+            let sp = checks::tests_split(plan, e)?;
+            let jv = shape::json_vars(plan, sp, true, false)?.as_ptr();
+            let ev = checks::elem_reads(plan, borrow_node(jv))?;
+            e = col_mut_rs(plan, ev, 2)?;
+            if doc_check_rs(plan, e, 0)? {
+                return Ok(false);
+            }
+        } else {
             return Ok(false);
         }
-        let Some(rtype) = run::derive_column(plan, e, &mut d, false, key)? else {
+        if !join_derive_ok(ap, e)? {
+            return Ok(!ap.unmatched_null
+                && checks::placeholder_below(e)? == 0
+                && shape::joined_column(plan, e, key, dst)?);
+        }
+        let below = !pg_equal(e, crate::plan::tail::rows_out::placeholder_above_join(e)?)?;
+        let ex = expressions::strip_below_join(e.as_ptr())?.cast::<PgNode>();
+        let ex = borrow_node(ex);
+        let allow = !below && (key || !ap.xseed.is_null());
+        let Some(rt) = run::derive_column(plan, ex, &mut d, true, allow)? else {
             return Ok(false);
         };
-        let scale = if d.kind as u64 == PL_SVD_NUM_EXPR { d.aux as i32 } else { 0 };
-        return commit_derive_col(ap, e, &d, rtype, scale, 0, dst);
-    }
-    if ap.inputs().source_index.is_some_and(|idx| !idx.indexprs().is_empty()) {
-        e = col_mut_rs(plan, e, 1)?;
-    }
-    if !ap.elem_rel.is_null() && ap.seed().is_some_and(|x| x.elem.r#fn as i32 >= PL_SAGG_E_EACH) {
-        e = col_mut_rs(plan, e, 3)?;
-    }
-    if expressions::planner_enabled()? == 0 || !doc_check_rs(plan, e, 1)? {
-        let sp = checks::tests_split(plan, e)?;
-        let jv = shape::json_vars(plan, sp, true, false)?.as_ptr();
-        let ev = checks::elem_reads(plan, unsafe { borrow_node(jv) })?;
-        e = col_mut_rs(plan, ev, 2)?;
-        if doc_check_rs(plan, e, 0)? {
+        let tf = checks::type_support(rt.into())?;
+        let native = tf & 1 != 0;
+        let dm = !key && !native && tf & 4 != 0;
+        if !(native || dm || (key && tf & 10 == 10)) {
             return Ok(false);
         }
-    } else {
-        return Ok(false);
+        let coll = expressions::expression_info(ex)?[2] as u32;
+        commit_derive_col(ap, ex, &d, rt, if dm { PL_SCALE_DATUM } else { 0 }, coll, dst)
     }
-    if !join_derive_ok(ap, e)? {
-        return Ok(!ap.unmatched_null
-            && checks::placeholder_below(e)? == 0
-            && shape::joined_column(plan, e, key, dst)?);
-    }
-    let below = !pg_equal(e, crate::plan::tail::rows_out::placeholder_above_join(e)?)?;
-    let ex = expressions::strip_below_join(e.as_ptr())?.cast::<PgNode>();
-    // SAFETY: `ex` is the expression just stripped, live in the planner context.
-    let ex = unsafe { borrow_node(ex) };
-    let allow = !below && (key || !ap.xseed.is_null());
-    let Some(rt) = run::derive_column(plan, ex, &mut d, true, allow)? else {
-        return Ok(false);
-    };
-    let tf = checks::type_support(rt.into())?;
-    let native = tf & 1 != 0;
-    let dm = !key && !native && tf & 4 != 0;
-    if !(native || dm || (key && tf & 10 == 10)) {
-        return Ok(false);
-    }
-    let coll = expressions::expression_info(ex)?[2] as u32;
-    commit_derive_col(ap, ex, &d, rt, if dm { PL_SCALE_DATUM } else { 0 }, coll, dst)
 }
 pub(super) fn refused(plan: NodeOpt<'_>) -> Result<(), SiftError> {
     if expressions::arms_noted()? == 0 {
         return Ok(());
     }
     let Some(ap) = column_plan(plan) else { return Ok(()) };
-    let wa = unsafe { PgRef::from_raw(ap.why_at) };
-    let mut dt = ptr::null_mut::<PgNode>();
-    if ap.why == AGG_REFUSE_WHERE && wa.is_some() {
-        let inputs = ap.inputs();
-        let relid = inputs.base.map_or(0, |r| r.relid());
-        let mut unheld = 0;
-        super::tree::visit_nodes(wa, None, |node, kind| {
-            if kind == super::leaf::NK_QUERY {
-                return Ok(WalkCtrl::Skip);
+    unsafe {
+        let wa = PgRef::from_raw(ap.why_at);
+        let mut dt = ptr::null_mut::<PgNode>();
+        if ap.why == AGG_REFUSE_WHERE && wa.is_some() {
+            let inputs = ap.inputs();
+            let relid = inputs.base.map_or(0, |r| r.relid());
+            let mut unheld = 0;
+            super::tree::visit_nodes(wa, None, |node, kind| {
+                if kind == super::leaf::NK_QUERY {
+                    return Ok(WalkCtrl::Skip);
+                }
+                if kind != NK_VAR {
+                    return Ok(WalkCtrl::Recurse);
+                }
+                let v = crate::plan::bridge::pg_ast::var_fields(node);
+                if v.varno == relid && v.levelsup == 0 && v.varattno > 0 && host_att(plan, v.varattno) == 0 {
+                    unheld = v.varattno;
+                    return Ok(WalkCtrl::Stop);
+                }
+                Ok(WalkCtrl::Skip)
+            })?;
+            if unheld > 0 {
+                dt = run::missing_column(inputs.base_entry().map_or(0, |r| r.relid()), unheld as i16)?
+                    .as_ptr()
+                    .cast::<PgNode>()
+            } else if expressions::volatile(wa)? != 0 {
+                dt = with_cstr(
+                    "the condition calls a volatile function, which PostgreSQL evaluates for every row",
+                    |s| expressions::copy_string(s.as_ptr().cast_mut().cast()),
+                )?
+                .cast();
             }
-            if kind != NK_VAR {
-                return Ok(WalkCtrl::Recurse);
-            }
-            let v = crate::plan::bridge::pg_ast::var_fields(node);
-            if v.varno == relid && v.levelsup == 0 && v.varattno > 0 && host_att(plan, v.varattno) == 0 {
-                unheld = v.varattno;
-                return Ok(WalkCtrl::Stop);
-            }
-            Ok(WalkCtrl::Skip)
-        })?;
-        if unheld > 0 {
-            dt = run::missing_column(inputs.base_entry().map_or(0, |r| r.relid()), unheld as i16)?
-                .as_ptr()
-                .cast::<PgNode>()
-        } else if expressions::volatile(wa)? != 0 {
-            dt = with_cstr("the condition calls a volatile function, which PostgreSQL evaluates for every row", |s| {
-                expressions::copy_string(s.as_ptr().cast_mut().cast())
-            })?
-            .cast();
         }
-    }
-    if dt.is_null() && wa.is_some() && checks::pgexpr_exec(wa)? == 0 {
-        let vn_node = expressions::varnos(wa)?;
+        if dt.is_null() && wa.is_some() && checks::pgexpr_exec(wa)? == 0 {
+            let vn_node = expressions::varnos(wa)?;
 
-        let relids = ap.inputs().base.and_then(|r| set_node(r.relids()));
-        if expressions::bitmap_subset(vn_node, relids)? != 0 {
-            dt = shape::why_text(plan)?.as_ptr().cast::<PgNode>();
+            let relids = ap.inputs().base.and_then(|r| set_node(r.relids()));
+            if expressions::bitmap_subset(vn_node, relids)? != 0 {
+                dt = shape::why_text(plan)?.as_ptr().cast::<PgNode>();
+            }
         }
+        shape::refuse_single(plan, borrow_node(dt))?;
     }
-    // SAFETY: `dt` is null or one of the NUL-terminated texts made above.
-    shape::refuse_single(plan, unsafe { borrow_node(dt) })?;
     Ok(())
 }
 pub(super) fn json_vars<'pg>(

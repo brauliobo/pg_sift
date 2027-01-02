@@ -63,12 +63,14 @@ struct DeepWalkState<V> {
 /// `cx` must be the `DynVisitor` that `deep_expr_fallback` or `deep_walk_with` handed to C.
 unsafe extern "C-unwind" fn visit_dyn(node: *mut PgNode, cx: *mut PgNode) -> u32 {
     // SAFETY: caller contract; the walker never re-enters the same `DynVisitor`.
-    let cx = unsafe { &mut *cx.cast::<DynVisitor<'_, '_>>() };
-    match (cx.f)(unsafe { borrow_node(node) }) {
-        Ok(ctrl) => ctrl as u32,
-        Err(e) => {
-            cx.err = Some(e);
-            WalkCtrl::Stop as u32
+    unsafe {
+        let cx = &mut *cx.cast::<DynVisitor<'_, '_>>();
+        match (cx.f)(borrow_node(node)) {
+            Ok(ctrl) => ctrl as u32,
+            Err(e) => {
+                cx.err = Some(e);
+                WalkCtrl::Stop as u32
+            }
         }
     }
 }
@@ -303,18 +305,19 @@ unsafe extern "C-unwind" fn mut_visit<'pg, F>(node: *mut PgNode, cx: *mut PgNode
 where
     F: FnMut(NodeOpt<'pg>) -> Result<Option<NodeOpt<'pg>>, SiftError>,
 {
-    // SAFETY: caller contract; the mutator never re-enters the same `MutVisitor`.
-    let cx = unsafe { &mut *cx.cast::<MutVisitor<'_, F>>() };
-    match (cx.f)(unsafe { borrow_node(node) }) {
-        Ok(None) => 0,
-        Ok(Some(r)) => {
-            // SAFETY: `repl_out` is a valid stack pointer from `ap_deep_mut_cb`.
-            unsafe { *repl_out = r.as_ptr() };
-            1
-        }
-        Err(e) => {
-            cx.err = Some(e);
-            2
+    // SAFETY: caller contract; the mutator never re-enters the same `MutVisitor` and `repl_out` is a valid stack pointer.
+    unsafe {
+        let cx = &mut *cx.cast::<MutVisitor<'_, F>>();
+        match (cx.f)(borrow_node(node)) {
+            Ok(None) => 0,
+            Ok(Some(r)) => {
+                *repl_out = r.as_ptr();
+                1
+            }
+            Err(e) => {
+                cx.err = Some(e);
+                2
+            }
         }
     }
 }

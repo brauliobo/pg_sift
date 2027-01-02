@@ -129,8 +129,10 @@ pub(crate) fn with_keystore_bytes<T>(
     read: impl FnOnce(&[u8]) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
     let mut len = 0;
-    let data = unsafe { pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_string(vs.as_ptr(), code, &mut len))? };
-    read(unsafe { crate::guard::opt_slice(data.cast(), len as usize) })
+    unsafe {
+        let data = pg_try_call(|| sift_pg_col::ks_catalog::sift_keystore_string(vs.as_ptr(), code, &mut len))?;
+        read(crate::guard::opt_slice(data.cast(), len as usize))
+    }
 }
 pub(crate) fn keystore_need<'a>(
     keys: PgListRef<'a, sys::Node>,
@@ -163,20 +165,22 @@ pub(crate) fn keystore_find(
     find_store: bool,
 ) -> Result<(&CStr, &CStr, u32, u32, u32), SiftError> {
     let (mut p1, mut p2, mut u0, mut u1, mut u2) = (core::ptr::null_mut(), core::ptr::null_mut(), 0, 0, 0);
-    call_host(|e| unsafe {
-        sift_pg_plan_keystore_find(
-            rel.as_ptr().cast(),
-            &mut p1,
-            &mut p2,
-            i64::from(att),
-            &mut u0,
-            &mut u1,
-            &mut u2,
-            u64::from(find_store),
-            e,
-        )
-    })?;
-    Ok((unsafe { CStr::from_ptr(p1.cast()) }, unsafe { CStr::from_ptr(p2.cast()) }, u0 as u32, u1 as u32, u2 as u32))
+    unsafe {
+        call_host(|e| {
+            sift_pg_plan_keystore_find(
+                rel.as_ptr().cast(),
+                &mut p1,
+                &mut p2,
+                i64::from(att),
+                &mut u0,
+                &mut u1,
+                &mut u2,
+                u64::from(find_store),
+                e,
+            )
+        })?;
+        Ok((CStr::from_ptr(p1.cast()), CStr::from_ptr(p2.cast()), u0 as u32, u1 as u32, u2 as u32))
+    }
 }
 pub(crate) fn date_to_ts(n0: i64, mut mode: u64) -> Result<(i64, i64, u64), SiftError> {
     let (mut n1, mut n2) = (0, 0);
@@ -184,14 +188,16 @@ pub(crate) fn date_to_ts(n0: i64, mut mode: u64) -> Result<(i64, i64, u64), Sift
     Ok((n1, n2, mode))
 }
 pub(crate) fn with_text_datum<T>(mut datum: u64, read: impl FnOnce(&CStr) -> T) -> Result<T, SiftError> {
-    call_host(|e| unsafe { sift_pg_plan_text_datum_get_cstring(&mut datum, e) })?;
-    let text = crate::pg::u64_ptr::<c_char>(datum);
-    if text.is_null() {
-        return Err(SiftError::invariant("TextDatumGetCString returned null"));
+    unsafe {
+        call_host(|e| sift_pg_plan_text_datum_get_cstring(&mut datum, e))?;
+        let text = crate::pg::u64_ptr::<c_char>(datum);
+        if text.is_null() {
+            return Err(SiftError::invariant("TextDatumGetCString returned null"));
+        }
+        let value = read(CStr::from_ptr(text));
+        crate::c::sift_host_free(text);
+        Ok(value)
     }
-    let value = read(unsafe { CStr::from_ptr(text) });
-    unsafe { crate::c::sift_host_free(text) };
-    Ok(value)
 }
 pub(crate) fn datum_get_interval(v: u64) -> Result<Option<(i32, i32, i64)>, SiftError> {
     let (mut m, mut d, mut t, mut ok) = (0, 0, 0, 0);

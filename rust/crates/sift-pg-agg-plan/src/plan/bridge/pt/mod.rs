@@ -150,15 +150,14 @@ pub fn plan_bridge_dispatch(
             if b == 0 {
                 let fl = if c != 0 { QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES } else { 0 };
                 collect_node_tag(crate::pg::opt_abi(node), TAG_QUERY, Some(fl), &mut acc)?;
-            } else if b == 3 {
-                acc = unsafe { PgListRef::from_raw(throwing::walk_expr_children(crate::pg::node_ptr(a))?.cast()) };
-            } else if b == 4 {
-                let flags = PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
-                acc = unsafe {
-                    PgListRef::from_raw(
-                        crate::plan::host::pg::ast_var_clause(crate::pg::node_ptr(a), flags as i64)?.cast(),
-                    )
+            } else if b == 3 || b == 4 {
+                let raw = if b == 3 {
+                    throwing::walk_expr_children(crate::pg::node_ptr(a))?
+                } else {
+                    let flags = PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
+                    crate::plan::host::pg::ast_var_clause(crate::pg::node_ptr(a), flags as i64)?
                 };
+                acc = unsafe { PgListRef::from_raw(raw.cast()) };
             } else if b == 1 || b == 2 {
                 collect_node_tag(crate::pg::opt_abi(node), if b == 1 { TAG_AGGREF } else { TAG_VAR }, None, &mut acc)?;
             }

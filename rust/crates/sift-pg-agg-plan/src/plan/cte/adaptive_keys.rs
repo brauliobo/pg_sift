@@ -496,24 +496,23 @@ fn adaptive_ext(
             }
         }
         4 => out[0] = expressions::runs_agg(ac, a)?,
-        5 => {
+        5 | 6 => {
             let context = host_pg::cte_plan_context(ac)?;
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
-            let probe_alt_node = expressions::copy_node(a)?;
-            let mut host = PgCteHost::default();
-            run_move_readers(&mut host, probe_alt_node)?;
-            out[0] = u64_p(host_pg::cte_plan(ac, probe_alt_node, b)?);
-        }
-        6 => {
-            let context = host_pg::cte_plan_context(ac)?;
-            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
-            let adaptive = build_adaptive_query(a, b, d, c as i64)?;
-            if adaptive.is_some() {
+            if op == 5 {
+                let probe_alt_node = expressions::copy_node(a)?;
                 let mut host = PgCteHost::default();
-                run_prune_materialized_outputs(&mut host, adaptive)?;
-                run_move_readers(&mut host, adaptive)?;
+                run_move_readers(&mut host, probe_alt_node)?;
+                out[0] = u64_p(host_pg::cte_plan(ac, probe_alt_node, b)?);
+            } else {
+                let adaptive = build_adaptive_query(a, b, d, c as i64)?;
+                if adaptive.is_some() {
+                    let mut host = PgCteHost::default();
+                    run_prune_materialized_outputs(&mut host, adaptive)?;
+                    run_move_readers(&mut host, adaptive)?;
+                }
+                out[0] = u64_p(adaptive.as_ptr());
             }
-            out[0] = u64_p(adaptive.as_ptr());
         }
         7 => {
             let prev = ADAPTIVE_ROUTING_ACTIVE.swap(b.is_some(), Ordering::Relaxed);
@@ -534,14 +533,8 @@ pub fn try_adaptive_key_plan_rs(
     rewritten: NodeOpt<'_>,
 ) -> Result<u64, SiftError> {
     let _ext = PtRestHost::bind(|op, a, b, c, d, _, _| {
-        adaptive_ext(
-            ac,
-            op,
-            unsafe { borrow_node(crate::pg::node_ptr(a)) },
-            unsafe { borrow_node(crate::pg::node_ptr(b)) },
-            c,
-            d,
-        )
+        let (a_n, b_n) = unsafe { (borrow_node(crate::pg::node_ptr(a)), borrow_node(crate::pg::node_ptr(b))) };
+        adaptive_ext(ac, op, a_n, b_n, c, d)
     });
     let host = PtRestHost::new(&_ext);
     run_try_adaptive_key_plan(
@@ -656,7 +649,8 @@ fn shadow_rel_for_rs(
             let index = required_node::<sys::IndexOptInfo>(&idx)?;
             if index.unique() && index.nkeycolumns() as u64 == 1 && index.indpred().is_empty() {
                 let u = expressions::shallow_copy(index)?;
-                let key = sift_pg_base::pg::mem::alloc_slice_current(&[unsafe { *index.indexkeys() }])?;
+                let (key, u_node) =
+                    unsafe { (sift_pg_base::pg::mem::alloc_slice_current(&[*index.indexkeys()])?, borrow_node(u)) };
                 set_fields!(
                     u,
                     IndexOptInfo,
@@ -664,7 +658,7 @@ fn shadow_rel_for_rs(
                     sortopfamily = core::ptr::null_mut(),
                     hypothetical = true
                 );
-                il = p_lappend(il, unsafe { borrow_node(u) })?;
+                il = p_lappend(il, u_node)?;
             }
         }
         set_fields!(sh, RelOptInfo, indexlist = il.as_ptr().cast());

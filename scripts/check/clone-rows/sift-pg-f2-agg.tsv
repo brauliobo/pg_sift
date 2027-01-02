@@ -58,7 +58,6 @@
 14	fn	cube_info
 4	fn	day_is_month_end
 2	fn	dvd_part_takes
-11	fn	empty
 2	fn	f2_card_lane
 8	fn	f2_type_oid
 8	fn	f64_order_i64

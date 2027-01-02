@@ -133,12 +133,12 @@ fn plan_session_dep(ps: PgRef<'_, PlanState>, visited: &mut Vec<usize>) -> Resul
         Ok(false)
     }
 }
-pub unsafe extern "C" fn sift_agg_fuse_session_dependent(arm: *mut sift_pg_sys::pg::PlanState) -> bool {
+pub extern "C" fn sift_agg_fuse_session_dependent(arm: Option<PgRef<'_, sift_pg_sys::pg::PlanState>>) -> bool {
+    let Some(arm_ps) = arm else {
+        return false;
+    };
     rs_out(|| unsafe {
-        let Some(arm_ps) = PgRef::<PlanState>::from_raw(arm.cast()) else {
-            return Ok(false);
-        };
-        let a = snapshot::plan_state(arm.cast(), false)?;
+        let a = snapshot::plan_state(arm_ps.as_ptr().cast(), false)?;
         let Some(plan) = PgRef::<Plan>::from_raw(a.plan.cast()) else {
             return Ok(false);
         };
@@ -637,8 +637,9 @@ impl FusePlanHost for RsFusePlanHost {
     }
     fn agg_chain_sort_cols_bad(&mut self, agg: PlanId, ch: PlanId) -> Result<bool, SiftError> {
         let p0 = snapshot::plan_tree(crate::pg::node_ptr(agg.0), ptr::null_mut())?;
-        let p2 = snapshot::sort_keys(unsafe { PgRef::from_raw(crate::pg::node_ptr(ch.0)) }, false)?;
-        ordering_may_raise(unsafe { PgRef::from_raw(p0.left) }, &p2)
+        let (ch_ref, left_ref) = unsafe { (PgRef::from_raw(crate::pg::node_ptr(ch.0)), PgRef::from_raw(p0.left)) };
+        let p2 = snapshot::sort_keys(ch_ref, false)?;
+        ordering_may_raise(left_ref, &p2)
     }
     fn probe_spec_raises(&mut self, keys_cs: PlanId) -> Result<bool, SiftError> {
         let p1 = snapshot::plan_details(crate::pg::node_ptr(keys_cs.0))?;
@@ -657,14 +658,14 @@ fn make_plan_walker(w: &CPlanRaiseWalk) -> (RsFusePlanHost, FusePlanWalker) {
         FusePlanWalker::new(w.target_mask, w.reject_volatile, w.allow_cte_subplan),
     )
 }
-pub unsafe extern "C" fn sift_agg_fuse_plan_may_raise(
-    w_ptr: *mut CPlanRaiseWalk,
-    plan: *const sift_pg_sys::pg::Plan,
+pub extern "C" fn sift_agg_fuse_plan_may_raise(
+    w: &mut CPlanRaiseWalk,
+    plan: Option<PgRef<'_, sift_pg_sys::pg::Plan>>,
     target_raise_mask: u8,
 ) -> bool {
     rs_out(|| {
-        let (mut host, mut walker) = make_plan_walker(unsafe { &*w_ptr });
-        walker.plan_may_raise(&mut host, PlanId((plan.cast_mut()) as usize as u64), target_raise_mask)
+        let (mut host, mut walker) = make_plan_walker(w);
+        walker.plan_may_raise(&mut host, PlanId(plan.as_ptr() as usize as u64), target_raise_mask)
     })
 }
 pub fn lookup_skip_unsafe(state: NodeOpt<'_>, probed: bool, fact: NodeOpt<'_>) -> Result<bool, sift_host::SiftError> {
@@ -673,12 +674,8 @@ pub fn lookup_skip_unsafe(state: NodeOpt<'_>, probed: bool, fact: NodeOpt<'_>) -
     let mut walker = FusePlanWalker::new(0, true, false);
     walker.lookup_skip_unsafe(&mut host, PlanId((a.plan) as usize as u64), probed)
 }
-pub unsafe extern "C" fn agg_lookup_skip_unsafe(
-    state: *const sift_pg_sys::pg::PlanState,
-    probed: bool,
-    fact: *const sift_abi::PgNode,
-) -> bool {
-    rs_out(|| unsafe { lookup_skip_unsafe(PgRef::from_raw(state.cast()), probed, PgRef::from_raw(fact.cast())) })
+pub extern "C" fn agg_lookup_skip_unsafe(state: NodeOpt<'_>, probed: bool, fact: NodeOpt<'_>) -> bool {
+    rs_out(|| lookup_skip_unsafe(state, probed, fact))
 }
 pub(crate) fn subplan_is_quiet(planned: NodeOpt<'_>, plan: NodeOpt<'_>) -> Result<bool, SiftError> {
     let (Some(planned), Some(plan)) = (planned, plan) else {
@@ -692,19 +689,19 @@ pub(crate) fn subplan_is_quiet(planned: NodeOpt<'_>, plan: NodeOpt<'_>) -> Resul
     let mut walker = FusePlanWalker::new(0, true, true);
     Ok(!walker.plan_may_raise(&mut host, PlanId(plan.as_ptr() as usize as u64), 0)?)
 }
-pub unsafe extern "C" fn sift_agg_fuse_plan_exec_unconditional(
-    w_ptr: *mut CPlanRaiseWalk,
-    plan: *const sift_pg_sys::pg::Plan,
-    target: *const sift_pg_sys::pg::Plan,
+pub extern "C" fn sift_agg_fuse_plan_exec_unconditional(
+    w: &mut CPlanRaiseWalk,
+    plan: Option<PgRef<'_, sift_pg_sys::pg::Plan>>,
+    target: Option<PgRef<'_, sift_pg_sys::pg::Plan>>,
     target_raise_mask: u8,
     check_siblings: bool,
 ) -> bool {
     rs_out(|| {
-        let (mut host, mut walker) = make_plan_walker(unsafe { &*w_ptr });
+        let (mut host, mut walker) = make_plan_walker(w);
         walker.plan_exec_unconditional(
             &mut host,
-            PlanId((plan.cast_mut()) as usize as u64),
-            PlanId((target.cast_mut()) as usize as u64),
+            PlanId(plan.as_ptr() as usize as u64),
+            PlanId(target.as_ptr() as usize as u64),
             target_raise_mask,
             check_siblings,
         )
