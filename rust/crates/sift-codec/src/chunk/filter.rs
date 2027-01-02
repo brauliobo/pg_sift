@@ -173,6 +173,19 @@ fn filter_forbit_ranges(
     Ok(())
 }
 
+#[inline]
+fn map_ranges<T: Copy + Default>(ranges: &[(i64, i64)], f: impl Fn(i64, i64) -> Option<T>) -> ([T; 2], usize) {
+    let mut out = [T::default(); 2];
+    let mut n = 0usize;
+    for &(lo, hi) in ranges {
+        if let Some(pair) = f(lo, hi) {
+            out[n] = pair;
+            n += 1;
+        }
+    }
+    (out, n)
+}
+
 fn filter_forbyte_ranges(
     nd: &CcNode<'_>,
     ranges: &[(i64, i64)],
@@ -183,14 +196,7 @@ fn filter_forbyte_ranges(
         return Ok(false);
     }
     let maxoff = if nd.b == 8 { u64::MAX } else { (1u64 << (8 * u32::from(nd.b))) - 1 };
-    let mut offs = [(0u64, 0u64); 2];
-    let mut noff = 0usize;
-    for &(lo, hi) in ranges {
-        if let Some(pair) = off_range(nd.base, maxoff, lo, hi) {
-            offs[noff] = pair;
-            noff += 1;
-        }
-    }
+    let (offs, noff) = map_ranges(ranges, |lo, hi| off_range(nd.base, maxoff, lo, hi));
     if noff == 0 {
         set_zeros(bits, nd.n);
         return Ok(true);
@@ -502,16 +508,11 @@ fn nd_filter_ranges(
             Ok(())
         }
         CcTag::Dict => {
-            let mut sub_ranges = [(0i64, 0i64); 2];
-            let mut nsub = 0usize;
-            for &(lo, hi) in ranges {
+            let (sub_ranges, nsub) = map_ranges(ranges, |lo, hi| {
                 let cl = nd.dict.partition_point(|&v| v < lo);
                 let ch = nd.dict.partition_point(|&v| v <= hi);
-                if cl < ch {
-                    sub_ranges[nsub] = (cl as i64, (ch - 1) as i64);
-                    nsub += 1;
-                }
-            }
+                (cl < ch).then_some((cl as i64, (ch - 1) as i64))
+            });
             if nsub == 0 {
                 set_zeros(bits, nd.n);
                 Ok(())
@@ -520,15 +521,10 @@ fn nd_filter_ranges(
             }
         }
         CcTag::Alp => {
-            let mut sub_ranges = [(0i64, 0i64); 2];
-            let mut nsub = 0usize;
-            for &(lo, hi) in ranges {
+            let (sub_ranges, nsub) = map_ranges(ranges, |lo, hi| {
                 let (dlo, dhi) = alp_digit_range(nd, lo, hi);
-                if dlo <= dhi {
-                    sub_ranges[nsub] = (dlo, dhi);
-                    nsub += 1;
-                }
-            }
+                (dlo <= dhi).then_some((dlo, dhi))
+            });
             if nsub == 0 {
                 set_zeros(bits, nd.n);
             } else {
@@ -554,14 +550,7 @@ fn nd_filter_ranges(
         }
         CcTag::Scale => {
             let g = nd.mind as u64;
-            let mut sub_ranges = [(0i64, 0i64); 2];
-            let mut nsub = 0usize;
-            for &(lo, hi) in ranges {
-                if let Some(pair) = scale_range(nd.base, g, lo, hi) {
-                    sub_ranges[nsub] = pair;
-                    nsub += 1;
-                }
-            }
+            let (sub_ranges, nsub) = map_ranges(ranges, |lo, hi| scale_range(nd.base, g, lo, hi));
             if nsub == 0 {
                 set_zeros(bits, nd.n);
                 Ok(())

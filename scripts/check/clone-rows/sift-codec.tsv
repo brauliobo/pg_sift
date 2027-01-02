@@ -16,7 +16,6 @@
 6	fn	decode_u32
 8	fn	emit_forbit
 3	fn	f8_key
-17	fn	filter_forbit_ranges
 7	fn	filter_live
 8	fn	filter_scratch
 5	fn	from_u8
