@@ -1,5 +1,10 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
+sift_pg_base::pg_plain_fns! {
+    pub sift_pg_f2store_agg_bq_filter(p_0: *mut sift_pg_sys::pg::RawVoid, p_1: *mut sift_pg_sys::pg::RawVoid, eb: *mut SiftErrBuf) -> SiftStatus => {
+        crate::host::derived_exec::sift_pg_f2exec_agg_bq_filter(p_0.cast(), p_1.cast(), eb)
+    };
+}
 sift_pg_base::pg_status! {
     pub fn sift_pg_f2store_preagg_v2_subtract(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void, p_3: *mut c_void, u_0: u64, u_1: u64, b_0: *mut bool);
     pub fn sift_pg_f2store_derived_base_of(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostRel, p_3: *mut *mut c_void, u_0: u64);
@@ -18,8 +23,6 @@ sift_pg_base::pg_status! {
     pub fn sift_pg_f2store_agg_arm_candidate_refused(p_1: *mut c_void, p_2: *mut c_void, p_3: *mut c_void, p_4: *mut core::ffi::c_char, f_0: f64);
     pub fn sift_pg_f2store_derived_predicate_begin(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::PgList, p_2: *mut *mut c_void);
     pub fn sift_pg_f2store_derived_scalar_datum(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void, p_3: *mut c_void, p_4: *mut c_void, s_1: i32, b_0: *mut bool);
-    #[link_name = "sift_pg_f2exec_agg_bq_filter"]
-    pub fn sift_pg_f2store_agg_bq_filter(p_0: *mut c_void, p_1: *mut c_void);
     pub fn sift_pg_f2store_agg_derived_eval(p_0: *mut c_void, p_1: *mut c_void);
     pub fn sift_pg_f2store_agg_refuse_nan(p_0: *mut c_void, p_1: *mut c_void);
     pub fn sift_pg_f2store_agg_pipe_filter_raising(p_0: *mut *mut c_void, p_1: *mut c_void, p_2: *mut c_void);

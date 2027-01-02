@@ -1,9 +1,10 @@
+pub use super::plan_pg::*;
 pub use crate::pg::externs::{
     BufFileClose, MemoryContextAllocExtended, MemoryContextMemAllocated, MemoryContextReset, bms_is_member,
     index_close, table_close, work_mem,
 };
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::handles::{PwtScopeUsage, SiftAggRelSource};
+use sift_abi::handles::PwtScopeUsage;
 use sift_abi::{HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode, SiftErrBuf, SiftStatus};
 pub use sift_pg_base::abi::externs::MemoryContextDelete;
 pub use sift_pg_base::pg::server::WaitForParallelWorkersToAttach;
@@ -19,10 +20,8 @@ pub use sift_pg_base::pg::server::{
     table_slot_create,
 };
 use sift_pg_sys::pg::{
-    Aggref, ArrayType, CaseExpr, Const, CustomPath, ExprState, FmgrInfo, FuncExpr, IndexFetchTableData, IndexPath,
-    IndexRuntimeKeyInfo, LimitPath, MinimalTupleData, NullTest, OpExpr, ParallelContext, Param, ParamListInfoData,
-    Path, Query, RestrictInfo, ScalarArrayOpExpr, ScanKeyData, SortGroupClause, TargetEntry, Var, WindowClause,
-    WindowFunc, WindowFuncRunCondition,
+    Aggref, ArrayType, FmgrInfo, IndexFetchTableData, IndexRuntimeKeyInfo, MinimalTupleData, ParallelContext,
+    ScanKeyData,
 };
 pub use sift_pg_sys::pg::{
     cpu_operator_cost, cpu_tuple_cost, debug_parallel_query, nodeToString, parallel_setup_cost, parallel_tuple_cost,
@@ -80,49 +79,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_pwt_key_set(keys: *mut IndexRuntimeKeyInfo, idx: c_int, value: u64, isnull: bool);
     pub fn sift_pwt_rescan(state: *mut sift_abi::PgCustomScanState);
     pub fn sift_pwt_progress(rel: *mut sift_abi::HostRel, limit: u64);
-    pub fn sift_plan_read_var(p: *const Var, r: *mut u64);
-    pub fn sift_plan_read_constant(p: *const Const, r: *mut u64);
-    pub fn sift_plan_read_param(p: *const Param, r: *mut u64);
-    pub fn sift_plan_read_operator(p: *const OpExpr, r: *mut u64);
-    pub fn sift_plan_read_function(p: *const FuncExpr, r: *mut u64);
-    pub fn sift_plan_read_nulltest(p: *const NullTest, r: *mut u64);
-    pub fn sift_plan_read_scalar_array(p: *const ScalarArrayOpExpr, r: *mut u64);
-    pub fn sift_plan_read_case(p: *const CaseExpr, r: *mut u64);
-    pub fn sift_plan_read_target(p: *const TargetEntry, r: *mut u64);
-    pub fn sift_plan_read_window(p: *const WindowFunc, r: *mut u64);
-    pub fn sift_plan_read_condition(p: *const WindowFuncRunCondition, r: *mut u64);
-    pub fn sift_plan_read_clause(p: *const WindowClause, r: *mut u64);
-    pub fn sift_plan_read_sort(p: *const SortGroupClause, r: *mut u64);
-    pub fn sift_plan_read_restrict(p: *const RestrictInfo, r: *mut u64);
-    pub fn sift_plan_read_aggregate(p: *const Aggref, r: *mut u64);
-    pub fn sift_plan_read_path(p: *const Path, r: *mut u64);
-    pub fn sift_plan_read_path_data(pt: *const Path, r: *mut u64);
-    pub fn sift_plan_read_relation(p: *const sift_abi::HostRelOptInfo, r: *mut u64);
-    pub fn sift_plan_read_rel_target(p: *const sift_abi::HostRelOptInfo, r: *mut u64);
-    pub fn sift_plan_read_root(p: *const sift_abi::HostPlannerInfo, r: *mut u64);
-    pub fn sift_plan_query_properties(p: *const Query, r: *mut u64);
-    pub fn sift_plan_read_grouping(p: *const sift_abi::HostPlannerInfo, r: *mut u64);
-    pub fn sift_plan_read_unwrap(p: *const sift_abi::PgNode, r: *mut u64);
-    pub fn sift_plan_param(params: *mut ParamListInfoData, id: c_int, r: *mut u64);
-    pub fn sift_plan_rte(root: *mut HostPlannerInfo, estate: *mut sift_abi::PgExecutorState, index: u32, att: c_int, r: *mut u64);
-    pub fn sift_plan_distinct(root: *mut HostPlannerInfo, expr: *mut sift_abi::PgNode, r: *mut u64);
-    pub fn sift_plan_qual_cost(expr: *mut sift_abi::PgNode, root: *mut HostPlannerInfo) -> f64;
-    pub fn sift_plan_price(path: *mut Path, startup: f64, total: f64);
-    pub fn sift_plan_copy(path: *const CustomPath) -> *mut CustomPath;
-    pub fn sift_plan_parallel(path: *mut CustomPath, workers: c_int, startup: f64, total: f64, paths: *mut PgList, private_data: *mut PgList);
-    pub fn sift_plan_keys(path: *mut Path, keys: *mut PgList);
-    pub fn sift_plan_limit(limit: *mut LimitPath, pushed: *mut CustomPath, private_data: *mut PgList, offset: *mut sift_abi::PgNode);
-    pub fn sift_plan_width(root: *const HostPlannerInfo, relid: u32, att: i16, width: i32) -> i32;
-    pub fn sift_plan_index_cost(root: *mut HostPlannerInfo, path: *mut IndexPath) -> f64;
-    pub fn sift_plan_init(node: *mut sift_abi::PgNode, root: *mut HostPlannerInfo) -> *mut sift_abi::PgNode;
-    pub fn sift_plan_nulltest(expr: *mut NullTest, var: *mut Var) -> *mut sift_abi::PgNode;
-    pub fn sift_plan_operator(expr: *mut OpExpr, var: *mut Var, op: u32, rhs: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode;
-    pub fn sift_plan_array(expr: *mut ScalarArrayOpExpr, var: *mut Var, rhs: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode;
-    pub fn sift_plan_eval(state: *mut ExprState, ctx: *mut sift_abi::PgExprContext, r: *mut u64);
-    pub fn sift_plan_reset(ctx: *mut sift_abi::PgExprContext);
-    pub fn sift_plan_row(node: *mut sift_abi::PgNode, place: *mut c_void, arg: *mut c_void) -> *mut sift_abi::PgNode;
-    pub fn sift_plan_source_cost(root: *mut HostPlannerInfo, rel: *const sift_abi::HostRelOptInfo, exprs: *mut PgList, source: *const SiftAggRelSource, r: *mut u64);
-    pub fn sift_plan_sort_cost(root: *mut HostPlannerInfo, cost: f64, rows: f64, width: c_int, memory: c_int, limit: f64, r: *mut u64);
     fn repalloc_huge(p: *mut u8, sz: usize) -> *mut u8;
     pub fn float_overflow_error() -> !;
     pub fn BarrierArriveAndWait(b: *mut sift_pg_base::sys::pg::Barrier, ev: u32) -> bool;

@@ -125,7 +125,6 @@ postgres/exec/agg/state.c	callback	ca_shape_init
 postgres/exec/agg/state.c	loop	sift_ca_expression
 postgres/exec/agg/state.c	sql	sift_approx_combine sift_approx_final
 postgres/exec/store/mem.c	allocate*2 loop	sift_ile_close
-postgres/exec/agg/derived.c	allocate	sift_plan_limit
 postgres/exec/store/loc.c		f2e_loc_begin sift_f2s3_loc_visit_build sift_f2s3_par_visit_window sift_f2s3_slab_visit_keep
 postgres/exec/store/loc.c	allocate	sift_agg_correction_view
 postgres/exec/store/loc.c	loop	sift_f2_agg_strip_relabel_node

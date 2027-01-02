@@ -27,9 +27,9 @@ pub(crate) const ERRCODE_DATA_CORRUPTED: c_int =
     sift_f1_store::store_host_wire_types::make_sqlstate(*b"XX001") as c_int;
 const ERRCODE_INTERNAL_ERROR: c_int = sift_f1_store::store_host_wire_types::make_sqlstate(*b"XX000") as c_int;
 const ERRCODE_UNDEFINED_TABLE: c_int = sift_f1_store::store_host_wire_types::make_sqlstate(*b"42P01") as c_int;
-const SIFT_STEP_DONE: c_int = 0;
+const SIFT_STEP_DONE: c_int = 1;
 const SIFT_PAGE_SPECIAL_OFFSET: u16 = (BLCKSZ - 16) as u16;
-const SIFT_PT_FSM_META: u16 = 11;
+const SIFT_PT_FSM_META: u16 = 39;
 
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -77,7 +77,7 @@ struct SiftDirChangeHead {
 }
 #[repr(C)]
 struct SiftMaintOpsPrefix {
-    _h: [*const u8; 4],
+    _h: [*const u8; 3],
     _m0: [*const u8; 3],
     merge_next: Option<extern "C-unwind" fn(Relation, bool, c_int, bool, *mut u64) -> c_int>,
     _m1: [*const u8; 13],

@@ -42,6 +42,7 @@ pub(in crate::preagg::pdl) struct ExecFields {
 }
 mod alter;
 pub use alter::sift_list_lookup_journal_alter;
+pub use entity::sift_derived_cache_open;
 mod entity;
 mod view;
 pub(super) use crate::f2::preagg::common::{DERIVED_DICT_BYTES, STR_POOL_BYTES};

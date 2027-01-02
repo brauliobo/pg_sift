@@ -3,6 +3,7 @@ mod agg;
 mod crt;
 mod csys;
 mod cube;
+mod derived_exec;
 mod f1;
 mod maint;
 mod preagg;
@@ -24,6 +25,7 @@ static TABLE: F2StorageHost = F2StorageHost {
     root: crate::f2_storage::root::ROOT_HOST,
     runtime: crate::f2_storage::runtime::RUNTIME_HOST,
     shm: crate::f2_storage::shm::SHM_HOST,
+    derived_exec: crate::f2_storage::derived_exec::DERIVED_EXEC_HOST,
 };
 pub(crate) fn register() {
     host::register_host(&TABLE);

@@ -36,6 +36,10 @@ mod cube_types;
 #[cfg(feature = "host-pg")]
 pub use cube_types::*;
 #[cfg(feature = "host-pg")]
+pub mod derived_exec;
+#[cfg(feature = "host-pg")]
+pub use derived_exec::DerivedExecHost;
+#[cfg(feature = "host-pg")]
 mod derived_list;
 #[cfg(feature = "host-pg")]
 pub use derived_list::*;
@@ -293,6 +297,7 @@ pub struct F2StorageHost {
     pub root: RootHost,
     pub runtime: StorageRuntimeHost,
     pub shm: ShmHost,
+    pub derived_exec: DerivedExecHost,
 }
 #[cfg(feature = "host-pg")]
 static HOST: OnceLock<&'static F2StorageHost> = OnceLock::new();

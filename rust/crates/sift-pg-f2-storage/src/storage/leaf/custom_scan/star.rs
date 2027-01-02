@@ -1,10 +1,5 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
-sift_pg_base::pg_status! {
-    pub fn sift_pg_f2exec_agg_star_open_raw(p_0: *mut c_void, p_1: *mut c_void);
-    pub fn sift_pg_f2exec_agg_star_next_raw(p_0: *mut c_void, b_0: *mut bool);
-    pub fn sift_pg_f2exec_agg_star_attach(p_0: *mut c_void, p_1: *mut c_void);
-}
 unsafe extern "C" {
     fn sift_agg_vet_begin(
         v: *mut c_void,

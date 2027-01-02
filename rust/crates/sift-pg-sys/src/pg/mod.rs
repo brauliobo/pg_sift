@@ -27,6 +27,7 @@ macro_rules! of_live {
 
 mod catalog;
 mod datum;
+mod exec;
 mod fmgr;
 mod node;
 mod page;
@@ -109,6 +110,7 @@ pub unsafe fn apply_sort_comparator(
 }
 pub use catalog::*;
 pub use datum::*;
+pub use exec::*;
 pub use fmgr::*;
 pub use node::*;
 pub use page::*;
