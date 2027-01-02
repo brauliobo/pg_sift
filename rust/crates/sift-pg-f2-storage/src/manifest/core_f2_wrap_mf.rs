@@ -176,11 +176,20 @@ pub(crate) fn sift_mf_pg_store_open_meta_try(rel: &HostRel, page: &[u8; SIFT_RS_
     .map(|_| ())
 }
 #[inline]
-pub(crate) fn sift_mf_pg_standby_recycled(rel: &HostRel, blk: u32, stamp: u64, snap_ver: u64) -> bool {
-    crate::manifest::rt::io_meta::standby_recycled_inner(rel, blk, stamp, snap_ver).unwrap_or(false)
+pub(crate) fn sift_mf_pg_standby_recycled(
+    rel: &HostRel,
+    blk: u32,
+    stamp: u64,
+    snap_ver: u64,
+) -> Result<bool, SiftError> {
+    crate::manifest::rt::io_meta::standby_recycled_inner(rel, blk, stamp, snap_ver)
 }
 #[inline]
-pub(crate) fn sift_mf_pg_standby_recycled_cd(rel: &HostRel, cd: &SiftColDeltaAnchor, snap_ver: u64) -> bool {
+pub(crate) fn sift_mf_pg_standby_recycled_cd(
+    rel: &HostRel,
+    cd: &SiftColDeltaAnchor,
+    snap_ver: u64,
+) -> Result<bool, SiftError> {
     let stamp = sift_pg_base::delta_anchor_stamp!(cd);
     sift_mf_pg_standby_recycled(rel, cd.delta_head_blkno, stamp, snap_ver)
 }

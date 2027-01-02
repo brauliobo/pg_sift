@@ -88,16 +88,10 @@ pub fn part_tail_page_check_inner(
     )?;
     if !page_sum_ok(page) {
         let lsn = PgPageHeader::decode(page).lsn();
-        if sift_mf_pg_standby_recycled(rel, blk, lsn, snap_manifest_ver) {
-            return Err(serialization_err(
-                format!(
-                    "sift index \"{}\": a partition tail page was recycled during the scan, retry",
-                    rel_name_str(rel)
-                ),
-                "Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.",
-            ));
-        }
-        return Ok(Some(c"a partition tail page does not match its checksum"));
+        return tail_checksum_err(
+            &rel_name_str(rel),
+            sift_mf_pg_standby_recycled(rel, blk, lsn, snap_manifest_ver),
+        );
     }
     Ok(tail_payload_error(page))
 }
@@ -303,7 +297,7 @@ pub(crate) fn cddir_handle_error_inner(
     snap_ver: u64,
     why: &CStr,
 ) -> Result<(), SiftError> {
-    if sift_mf_pg_standby_recycled_cd(rel, cd, snap_ver) {
+    if sift_mf_pg_standby_recycled_cd(rel, cd, snap_ver)? {
         return Err(serialization_err(
             format!(
                 "sift index \"{}\": a column delta directory page was recycled during the scan, retry",
@@ -314,6 +308,21 @@ pub(crate) fn cddir_handle_error_inner(
     }
     let w = why.to_string_lossy();
     Err(SiftError::corrupt_index(format!("{w} (partition {part_id}).")))
+}
+fn tail_checksum_err(rel_name: &str, recycled: Result<bool, SiftError>) -> Result<Option<&'static CStr>, SiftError> {
+    if recycled? {
+        return Err(serialization_err(
+            format!("sift index \"{rel_name}\": a partition tail page was recycled during the scan, retry"),
+            "Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.",
+        ));
+    }
+    Ok(Some(c"a partition tail page does not match its checksum"))
+}
+#[test]
+fn standby_recycled_error_is_propagated_not_corrupt() {
+    assert!(tail_checksum_err("idx", Err(SiftError::canceled())).is_err());
+    assert!(tail_checksum_err("idx", Ok(false)).is_ok_and(|msg| msg.is_some()));
+    assert!(tail_checksum_err("idx", Ok(true)).is_err());
 }
 /* ---- Plan snapshot hydration ---- */
 #[derive(Copy, Clone, Eq, PartialEq)]
