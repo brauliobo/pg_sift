@@ -146,7 +146,7 @@ pub(crate) unsafe fn colb_spill_price(
             }),
         )?;
         let tmpcx = PgMemCtx::small(unsafe { sift_pg_base::pg::context(cx) }, c"sift_col build price row")?;
-        let share = unsafe { sift_rs_colb_budget(1) };
+        let share = { sift_rs_colb_budget(1) };
         let mut p = PriceState {
             cr: cr.cr,
             batch: None,
@@ -284,7 +284,7 @@ pub(crate) fn spill_run(b: &mut ColBuild<'_>) -> Result<(), SiftError> {
 pub(crate) unsafe fn colb_spill_batch(b: &mut ColBuild<'_>, batch: &SiftColBatchC) -> Result<(), SiftError> {
     let s = b.spill.as_mut().ok_or_else(|| SiftError::invariant("colb_spill_batch without spill"))?;
     let mut mt = SiftMemTrackerC::default();
-    pg_mem_init_sub(&mut mt, c"col_build_spool", s.cx.mcxt(), unsafe { sift_rs_colb_budget(1) })?;
+    pg_mem_init_sub(&mut mt, c"col_build_spool", s.cx.mcxt(), { sift_rs_colb_budget(1) })?;
     unsafe {
         sift_rs_colb_spill_batch(s, batch)?;
     }
@@ -471,7 +471,7 @@ pub(crate) unsafe fn colb_spill_sample(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_ch_scope_report(
+pub(crate) fn sift_r3_ch_scope_report(
     index: &HostRel,
     s: c_int,
     rows: u64,
@@ -479,12 +479,12 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
     before: u64,
     added: u64,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let cr = col_rel_info(index, None)?;
         let sl = cr.scope_leaf(s as usize);
-        let path_s = (cr.schema().cols()[sl as usize]).path().and_then(|p| p.to_str().ok()).unwrap_or("");
+        let path_s = unsafe { (cr.schema().cols()[sl as usize]).path() }.and_then(|p| p.to_str().ok()).unwrap_or("");
         let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
-        let rsp = pg::scope_multiplicity(index.as_ptr().cast(), s)?;
+        let rsp = unsafe { pg::scope_multiplicity(index.as_ptr().cast(), s) }?;
         let limit = rsp.1;
         scope_report_msg(stripped, limit, rows, entries, before, added)
     }

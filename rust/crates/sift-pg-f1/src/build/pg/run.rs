@@ -237,12 +237,12 @@ impl BuildRows for ColBuild<'_> {
         Ok(())
     }
 }
-unsafe fn heap_tuples_est(heap: &HostRel, pages: u32) -> Result<f64, SiftError> {
+fn heap_tuples_est(heap: &HostRel, pages: u32) -> Result<f64, SiftError> {
     let take = pages.min(64);
     let mut rows = 0u64;
     for i in 0..take {
         let blk = (u64::from(i) * u64::from(pages) / u64::from(take)) as u32;
-        let r = unsafe { pg::scan_read_buffer(heap.as_ptr(), blk) }?;
+        let r = { unsafe { pg::scan_read_buffer(heap.as_ptr(), blk) } }?;
         rows += r;
     }
     Ok(if take > 0 { rows as f64 * f64::from(pages) / f64::from(take) } else { 0.0 })

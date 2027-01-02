@@ -4,9 +4,9 @@ use sift_abi::HostRel;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgBox};
-pub(crate) unsafe fn sift_rs_f1_close(src: PgBox<'_, SiftF1SrcC<'_>>) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_f1_close(src: PgBox<'_, SiftF1SrcC<'_>>) -> Result<(), SiftError> {
     let base = src.into_raw();
-    unsafe { delta_close_try(base.cast()) }?;
+    { unsafe { delta_close_try(base.cast()) } }?;
     unsafe { f1_close_pg_try(base.cast()) }
 }
 pub(crate) unsafe fn sift_rs_f1_open_reader(

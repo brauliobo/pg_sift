@@ -241,7 +241,7 @@ pub(crate) unsafe fn update_scope(
         })
     }
 }
-pub(crate) unsafe fn begin_connection<'a>(
+pub(crate) fn begin_connection<'a>(
     index: &HostRel,
     cx: &'a HostMemCtx,
     carry: &crate::scope::fill::ScopeCarry,
@@ -249,14 +249,12 @@ pub(crate) unsafe fn begin_connection<'a>(
     nconn: c_int,
     scoped: bool,
 ) -> Result<Option<&'a mut crate::abi::bm::SiftColFillC>, SiftError> {
-    {
-        let mut fill = conn_fill_begin_rs(index, cx, rows)?;
-        if scoped {
-            let sf = sift_rs_scope_fill_carry(index, cx, carry)?;
-            fill = Some(sift_scope_fill_hook(sf, fill, nconn));
-        }
-        Ok(fill)
+    let mut fill = conn_fill_begin_rs(index, cx, rows)?;
+    if scoped {
+        let sf = sift_rs_scope_fill_carry(index, cx, carry)?;
+        fill = Some(sift_scope_fill_hook(sf, fill, nconn));
     }
+    Ok(fill)
 }
 pub(crate) unsafe fn check_memory(
     a: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,

@@ -108,28 +108,26 @@ pub(crate) fn sift_rs_scope_floor_lower(index: &HostRel, mine: &SiftScopeStampsC
     }
     Ok(())
 }
-pub unsafe fn sift_scope_floor_raise(
+pub fn sift_scope_floor_raise(
     meta: &mut sift_abi::handles::SiftMetaPageData,
     dir: &crate::store::types::CSiftF1DirHeader,
     mr: &SiftScopeStampsC,
     ent_sl: &[u64],
 ) {
-    {
-        let segs = dir.entries();
-        for e in segs {
-            if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 {
-                continue;
-            }
-            if !ent_sl.contains(&e.seg_gen) {
-                return;
-            }
+    let segs = dir.entries();
+    for e in segs {
+        if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 {
+            continue;
         }
-        for s in 0..(mr.n as usize) {
-            let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-            let nj = mr.nj[s] as usize;
-            next[..nj].copy_from_slice(&mr.stamp[s][..nj]);
-            sift_r3_meta_floor_put(meta, s as c_int, &next);
+        if !ent_sl.contains(&e.seg_gen) {
+            return;
         }
+    }
+    for s in 0..(mr.n as usize) {
+        let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
+        let nj = mr.nj[s] as usize;
+        next[..nj].copy_from_slice(&mr.stamp[s][..nj]);
+        sift_r3_meta_floor_put(meta, s as c_int, &next);
     }
 }
 pub(crate) fn with_switched_mcxt<T>(

@@ -17,7 +17,7 @@ pub fn sift_rs_col_ambuildphasename(phase: i64) -> Option<&'static CStr> {
 
 /// # Safety
 /// Caller must uphold the FFI and backend state invariants for this call.
-pub unsafe fn sift_rs_colb_budget(nslots: c_int) -> usize {
+pub fn sift_rs_colb_budget(nslots: c_int) -> usize {
     #[cfg(feature = "testing")]
     {
         let kb = crate::build::SIFT_TEST_COL_SEGMENT_KB.load(core::sync::atomic::Ordering::Relaxed);

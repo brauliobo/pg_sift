@@ -43,10 +43,11 @@ pub(super) struct ColOld {
     pub(super) rows: u64,
     pub(super) blocks: u32,
 }
-unsafe fn replaced_locator(index: &HostRel) -> Result<Option<(u32, u32, u32)>, SiftError> {
-    unsafe {
+fn replaced_locator(index: &HostRel) -> Result<Option<(u32, u32, u32)>, SiftError> {
+    {
         let mut vers: Vec<ClsVer> = Vec::new();
-        let r = (pg::reindex_is_processing_index(index.as_ptr().cast(), true, ptr::from_mut(&mut vers).cast()))?;
+        let r =
+            unsafe { pg::reindex_is_processing_index(index.as_ptr().cast(), true, ptr::from_mut(&mut vers).cast()) }?;
         let (my_spc, my_db) = (r.1, r.2);
         let im = rel_meta_info(index)?;
         let mut cur_idx = match vers.iter().position(|v| v.self_tid == v.next_tid) {
@@ -97,7 +98,7 @@ pub(super) unsafe fn open_old_index(
     if !im.indisvalid || !im.is_ready || !rh.2 {
         return Ok(None);
     }
-    let Some((spc, db, relnum)) = (unsafe { replaced_locator(index)? }) else {
+    let Some((spc, db, relnum)) = ({ replaced_locator(index)? }) else {
         return Ok(None);
     };
     let rvw = unsafe {
@@ -282,7 +283,7 @@ pub(super) unsafe fn compute_reuse_plan(
 ) -> Result<ReusePlanResult, SiftError> {
     let mut out = ReusePlanResult::default();
     let (rows, hblks, participants, caller) = (init.rows, init.hblks, init.participants, init.caller);
-    let budget = unsafe { super::run::sift_rs_colb_budget(1) };
+    let budget = { super::run::sift_rs_colb_budget(1) };
     let cr = col_rel_info(index, None)?;
     if sift_rs_colb_spill_leaf_of(cr.schema(), cr.cut(), u64::from(hblks), rows, budget) >= 0 {
         let mut nm = String::new();

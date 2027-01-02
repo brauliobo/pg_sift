@@ -68,26 +68,27 @@ pub(crate) struct BtRange {
 pub(super) fn btree_probe_next_cb(blocks: &mut core::slice::Iter<'_, u32>) -> u32 {
     blocks.next().copied().unwrap_or(INVALID_BLOCK_NUMBER)
 }
-unsafe fn probe_read_us(rel: &HostRel, blk: &[u32]) -> Result<f64, SiftError> {
-    unsafe {
+fn probe_read_us(rel: &HostRel, blk: &[u32]) -> Result<f64, SiftError> {
+    {
         let mut feed = blk.iter();
-        let rb = pg::scan_get_access_strategy(true, rel.as_ptr(), false, ptr::from_mut(&mut feed).cast(), 0)?;
+        let rb =
+            unsafe { pg::scan_get_access_strategy(true, rel.as_ptr(), false, ptr::from_mut(&mut feed).cast(), 0) }?;
         let (strat, st) = (rb.0, rb.1);
-        let rt0 = pg::instr_time_set_current(0, false, 0);
+        let rt0 = unsafe { pg::instr_time_set_current(0, false, 0) };
         let (bef_reads, t0) = (rt0.0, rt0.1);
         let loop_res = (|| -> Result<(), SiftError> {
             loop {
-                let rn = pg::read_stream_next_buffer(st, false)?;
+                let rn = unsafe { pg::read_stream_next_buffer(st, false) }?;
                 if !rn.1 {
                     break;
                 }
-                pg::read_stream_end(true, false, rn.0, core::ptr::null_mut(), core::ptr::null_mut())?;
+                unsafe { pg::read_stream_end(true, false, rn.0, core::ptr::null_mut(), core::ptr::null_mut()) }?;
             }
             Ok(())
         })();
-        let rt1 = pg::instr_time_set_current(0, false, 0);
+        let rt1 = unsafe { pg::instr_time_set_current(0, false, 0) };
 
-        let _ = pg::read_stream_end(false, false, 0, st, strat);
+        let _ = unsafe { pg::read_stream_end(false, false, 0, st, strat) };
 
         loop_res?;
         let reads = rt1.0.saturating_sub(bef_reads);
@@ -99,8 +100,8 @@ fn prng_range(lo: u64, hi: u64) -> u64 {
     let r = unsafe { pg::instr_time_set_current(lo, true, hi) };
     r.2
 }
-unsafe fn seq_probe_us(rel: &HostRel) -> Result<f64, SiftError> {
-    unsafe {
+fn seq_probe_us(rel: &HostRel) -> Result<f64, SiftError> {
+    {
         let nb = pg_rel_nblocks(rel)?;
         let n = (nb / 4).min(512) as usize;
         let first = if n > 0 { prng_range(0, u64::from(nb - n as u32)) as u32 } else { 0 };
@@ -108,7 +109,7 @@ unsafe fn seq_probe_us(rel: &HostRel) -> Result<f64, SiftError> {
         probe_read_us(rel, &blk)
     }
 }
-pub(crate) unsafe fn colb_seq_us(rel: &HostRel) -> Result<f64, SiftError> {
+pub(crate) fn colb_seq_us(rel: &HostRel) -> Result<f64, SiftError> {
     #[cfg(feature = "testing")]
     {
         let ov = f64::from_bits(crate::build::sift_test_col_pick_seq_us.load(Ordering::Relaxed));
@@ -116,11 +117,11 @@ pub(crate) unsafe fn colb_seq_us(rel: &HostRel) -> Result<f64, SiftError> {
             return Ok(ov);
         }
     }
-    let us = unsafe { seq_probe_us(rel)? };
+    let us = { seq_probe_us(rel)? };
     Ok(sift_rs_bld_clamp_us(us))
 }
-unsafe fn colb_btree_costs(heap: &HostRel) -> Result<BtCostsC, SiftError> {
-    unsafe {
+fn colb_btree_costs(heap: &HostRel) -> Result<BtCostsC, SiftError> {
+    {
         #[cfg(feature = "testing")]
         {
             let rv = f64::from_bits(crate::build::sift_test_col_pick_random_us.load(Ordering::Relaxed));

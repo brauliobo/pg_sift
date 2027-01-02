@@ -400,7 +400,7 @@ need / 1_048_576.0
         SpillStorage::Files(files)
     };
     let mut spill = Box::new(ColSpill { g, storage, rows: vec![0; gn], cx });
-    let b1 = unsafe { sift_rs_colb_budget(1) };
+    let b1 = { sift_rs_colb_budget(1) };
     for ba in held {
         unsafe {
             sift_rs_colb_spill_batch(&mut spill, ba)?;
