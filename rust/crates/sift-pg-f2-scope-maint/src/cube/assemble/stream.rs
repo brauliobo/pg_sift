@@ -313,16 +313,17 @@ pub(super) fn refresh_run_stream_assembly(
             merge_mpost_checked(old, fresh, job, &mut mp_pool, &mut em.member_postings)?;
             sift_rs_f2a_emit_stream_finish(st_ptr, em)
         });
+        let mut fin_res = fin_res;
         if mp_inited {
             sift_scpool_close(&mut mp_pool);
         }
         if track_pcontrib {
-            let _ = sift_rs_f2a_pcw_close(&mut pcw);
+            fin_res = fin_res.and(sift_rs_f2a_pcw_close(&mut pcw));
         }
         if have_em_pool {
             sift_scpool_close(&mut em_pool);
         }
-        let _ = sift_rs_f2a_scope_meta_close(&mut windowed);
+        fin_res = fin_res.and(sift_rs_f2a_scope_meta_close(&mut windowed));
         if own_scratch {
             sift_scpool_close(scratch_pool);
         }

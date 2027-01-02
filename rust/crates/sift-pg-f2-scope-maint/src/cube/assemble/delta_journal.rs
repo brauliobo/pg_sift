@@ -191,9 +191,9 @@ pub(super) fn refresh_try_delta_journal(
         }
         sift_f2a_mcxt_delete(key_cx);
         if res.is_err() || journal.kept.exceeded() {
-            let _ = sift_rs_f2a_pcw_close(delta_pcw);
+            let close_res = sift_rs_f2a_pcw_close(delta_pcw);
             PgBytes::from_mut(sinfo.delta_out.cast()).clear();
-            return res.map(|()| false);
+            return res.and(close_res).map(|()| false);
         }
         let pcw_res = sift_rs_f2a_pcw_finish(
             delta_pcw,
@@ -205,14 +205,14 @@ pub(super) fn refresh_try_delta_journal(
         match pcw_res {
             Ok(sec) => delta_em.part_contrib.set(sec),
             Err(e) => {
-                let _ = sift_rs_f2a_pcw_close(delta_pcw);
+                let close_res = sift_rs_f2a_pcw_close(delta_pcw);
                 PgBytes::from_mut(sinfo.delta_out.cast()).clear();
-                return Err(e);
+                return Err::<(), _>(e).and(close_res).map(|()| false);
             }
         }
         let fin_res = sift_rs_f2a_emit_stream_finish(dst, &mut delta_em);
-        let _ = sift_rs_f2a_pcw_close(delta_pcw);
-        fin_res?;
+        let close_res = sift_rs_f2a_pcw_close(delta_pcw);
+        fin_res.and(close_res)?;
         let raw_buf = journal.kept.as_slice();
         if journal.kept.exceeded() || out_keys == 0 || raw_buf.is_empty() {
             PgBytes::from_mut(sinfo.delta_out.cast()).clear();

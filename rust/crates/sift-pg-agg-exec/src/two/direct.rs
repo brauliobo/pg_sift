@@ -575,17 +575,20 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                         next[p] = ht[slot_b];
                         ht[slot_b] = p as i64;
                     }
-                    let _ = c_try(|| MemoryContextReset(tmp_cx));
+                    c_try(|| MemoryContextReset(tmp_cx))?;
                     drop(_tmp_mcxt);
                 }
                 Ok(uniq)
             })();
             let clear = (&*h.slot.cast::<sift_abi::HostSlot>()).clear();
             drop(_old_mcxt);
-            let _ = c_try(|| MemoryContextReset(h.eval_cx));
-            let _ = c_try(|| MemoryContextDelete(tmp_cx));
+            let r1 = c_try(|| MemoryContextReset(h.eval_cx));
+            let r2 = c_try(|| MemoryContextDelete(tmp_cx));
+            let uniq = res?;
             clear?;
-            res
+            r1?;
+            r2?;
+            Ok(uniq)
         })
     }
 }

@@ -211,9 +211,10 @@ fn fill_dim_batch(
             }
             Ok(())
         })();
+        let mut res = res;
         if buf != INVALID_BUFFER {
-            let _ = (&*dim.slot).clear();
-            let _ = c_try(|| sift_pg_base::pg::buf::release_buffer(buf));
+            res = res.and((&*dim.slot).clear().map_err(SiftError::from));
+            res = res.and(c_try(|| sift_pg_base::pg::buf::release_buffer(buf)));
         }
         res
     }

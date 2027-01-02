@@ -145,7 +145,7 @@ pub(in crate::cube) fn sift_rs_f2a_scope_refresh_dirty(
         pfree(pass);
         job.plans = plans;
         job.nplans = ndirty;
-        let _ = sift_rs_f2a_refresh_free_plans(job);
+        status = status.and(sift_rs_f2a_refresh_free_plans(job));
 
         pfree(parts);
         pfree(part_ids);

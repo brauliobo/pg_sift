@@ -186,7 +186,7 @@ fn finish_part_swap_job(
 
         pfree(pass);
 
-        let _ = sift_rs_f2a_refresh_free_plans(job);
+        status = status.and(sift_rs_f2a_refresh_free_plans(job));
         pfree(job.parts);
         pfree(job.part_ids);
         pfree(job.part_phys_first);

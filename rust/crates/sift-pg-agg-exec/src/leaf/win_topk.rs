@@ -43,7 +43,7 @@ pub fn sift_r3_tf_flush(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
             bs.has_sel = false;
             crate::host::sift_agg_group_update(f.group.cast(), bs, f.keyvec.cast(), f.argvec.cast());
             crate::pg::externs::MemoryContextReset(f.bcx);
-            let _ = crate::abi::pg_leaves::c_try(|| crate::abi::pg_leaves::sift_plan_reset(f.econtext.cast()));
+            crate::abi::pg_leaves::sift_plan_reset(f.econtext.cast());
         })
     }
 }

@@ -99,12 +99,13 @@ fn sql_dispatch_stored(sql_fn: c_int, fcinfo: &HostCallInfo) -> Result<Option<us
             host_out(false, |out, eb| sift_r3_lock_conditional_oid_try(relid, ACCESS_SHARE_LOCK, out, eb))?
         };
         let rel = if locked {
-            let result = host_out(ptr::null_mut(), |out, eb| {
+            let mut result = host_out(ptr::null_mut(), |out, eb| {
                 access::sift_cm_try_open(u64::from(relid), i64::from(NO_LOCK), out, eb)
             })
             .map(|raw| OpenRel::from_raw(raw.cast(), LockMode::ACCESS_SHARE));
             if !matches!(result, Ok(Some(_))) {
-                let _ = sift_r3_lock_unlock_oid_try(relid, ACCESS_SHARE_LOCK);
+                let unlock = sift_r3_lock_unlock_oid_try(relid, ACCESS_SHARE_LOCK);
+                result = result.and_then(|opt| unlock.map(|()| opt));
             }
             result?
         } else {

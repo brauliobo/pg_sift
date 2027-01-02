@@ -292,8 +292,8 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                     drop(_old_mcxt);
                     match setup_res {
                         Err(e) => {
-                            let _ = c_try(|| MemoryContextDelete(cx.cast()));
-                            return Err(e);
+                            let del = c_try(|| MemoryContextDelete(cx.cast()));
+                            return Err::<(), _>(e).and(del);
                         }
                         Ok(_) if (*r).grp.is_null() => {
                             c_try(|| MemoryContextDelete(cx.cast()))?;
@@ -348,8 +348,8 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
             })();
             let win = (*r).win;
             let end = c_try(|| sift_pin_win_end(win.cast()));
-            let _ = c_try(|| pfree(r.cast()));
-            body_res.and(end)
+            let free_r = c_try(|| pfree(r.cast()));
+            body_res.and(end).and(free_r)
         });
     }
 }

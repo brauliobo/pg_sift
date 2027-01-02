@@ -457,8 +457,8 @@ pub extern "C" fn sift_rs_pwt_win_end(
             fast_set_state(&*node.cast(), 0);
             let r = window_release(st);
             let rcx = st.row_cx;
-            let _ = c_try(|| MemoryContextDelete(rcx));
-            r
+            let del = c_try(|| MemoryContextDelete(rcx));
+            r.and(del)
         })
     }
 }

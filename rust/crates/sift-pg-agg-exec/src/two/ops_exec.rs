@@ -113,8 +113,8 @@ pub(super) unsafe fn preaggregate(
                 Ok(g) => g,
                 Err(e) => {
                     _mcxt = None;
-                    let _ = c_try(|| MemoryContextDelete(icx.cast()));
-                    return Err(e);
+                    let del = c_try(|| MemoryContextDelete(icx.cast()));
+                    return Err::<bool, _>(e).and(del.map(|()| false));
                 }
             };
             let (mut uf, mut keys, mut nk, mut bi) = (false, src.keys, src.nkeys, false);

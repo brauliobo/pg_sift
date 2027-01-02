@@ -236,10 +236,11 @@ pub fn sift_jpar_run_build(
                     join_dsm_set_error(dsm_ref);
                 }
                 sift_jpar_guard_pop();
+                let mut res = Err::<(), _>(e);
                 if attached {
-                    let _ = planner::barrier_detach(dsm_ref);
+                    res = res.and(planner::barrier_detach(dsm_ref));
                 }
-                return Err(e);
+                return res;
             }
             Ok(pstate) => {
                 sift_jpar_guard_pop();

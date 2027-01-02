@@ -574,10 +574,11 @@ fn run_one_cohort(
                 arm_star_close_inner(&mut *ctx.ists[arm as usize].cast())?;
             }
         } else {
-            let run_res =
+            let mut run_res =
                 run_multi(&mut *ist0.cast(), &mut *ctx.estate, sift_pg_base::guard::opt_slice_mut(sarms, ncohort));
             for &arm in cohort[..n_opened].iter().rev() {
-                let _ = arm_star_close_inner(&mut *ctx.ists[arm as usize].cast());
+                let close_res = arm_star_close_inner(&mut *ctx.ists[arm as usize].cast());
+                run_res = run_res.and_then(|ok| close_res.map(|()| ok));
             }
             ok_multi = run_res?;
             if !ok_multi && ncohort > 1 {

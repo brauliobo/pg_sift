@@ -377,8 +377,8 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                 drop(_old_mcxt);
                 let done = match exec_res {
                     Err(e) => {
-                        let _ = c_try(|| MemoryContextDelete(cx.cast()));
-                        return Err(e);
+                        let del = c_try(|| MemoryContextDelete(cx.cast()));
+                        return Err::<(), _>(e).and(del);
                     }
                     Ok(d) => d,
                 };

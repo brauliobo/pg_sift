@@ -297,11 +297,11 @@ pub fn sift_rs_f2a_refresh_run(
         if fast_done {
             sift_scpool_close(pool);
             sift_scpool_close(entries_pool);
-            let _ = sift_rs_f2a_scope_meta_close(fresh);
+            let close_res = sift_rs_f2a_scope_meta_close(fresh);
             if own_scratch {
                 sift_scpool_close(&mut scratch_pool);
             }
-            return Ok(());
+            return close_res;
         }
         super::stream::refresh_run_stream_assembly(
             job,

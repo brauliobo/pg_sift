@@ -281,8 +281,8 @@ fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: &CSiftTournament) -> Result<(), Si
             Ok(())
         })();
         drop(_old_mcxt);
-        let _ = c_try(|| MemoryContextDelete(scx.cast()));
-        res
+        let del_res = c_try(|| MemoryContextDelete(scx.cast()));
+        res.and(del_res)
     }
 }
 unsafe extern "C" fn tbl_fetch_cb(

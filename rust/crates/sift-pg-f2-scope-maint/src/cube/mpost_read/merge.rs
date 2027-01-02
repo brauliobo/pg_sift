@@ -261,8 +261,8 @@ pub fn sift_rs_f2a_mpost_merge_sources(
                         }
                         Ok(())
                     })();
-                    let _ = sift_rs_f2a_mpost_close(acc);
-                    dec_res?;
+                    let close_res = sift_rs_f2a_mpost_close(acc);
+                    dec_res.and(close_res)?;
                 }
                 for entry in &plan {
                     if !ok {
@@ -298,8 +298,8 @@ pub fn sift_rs_f2a_mpost_merge_sources(
             if tmp_pool_open {
                 sift_scpool_close(&mut tmp_pool);
             }
-            let _ = sift_rs_f2a_mpost_mw_close(w);
-            inner_res
+            let close_res = sift_rs_f2a_mpost_mw_close(w);
+            inner_res.and(close_res)
         })();
         res?;
         *ok_out = ok;
@@ -465,8 +465,8 @@ pub(in crate::cube) fn sift_rs_f2a_mpost_refresh_merge(
                         }
                         Ok(())
                     })();
-                    let _ = sift_rs_f2a_mpost_close(acc);
-                    dec_res?;
+                    let close_res = sift_rs_f2a_mpost_close(acc);
+                    dec_res.and(close_res)?;
                 }
             }
             if ok && w.nparts > 0 {
@@ -474,8 +474,8 @@ pub(in crate::cube) fn sift_rs_f2a_mpost_refresh_merge(
             }
             Ok(())
         })();
-        let _ = sift_rs_f2a_mpost_mw_close(w);
-        run_res?;
+        let close_res = sift_rs_f2a_mpost_mw_close(w);
+        run_res.and(close_res)?;
         *ok_out = ok;
         Ok(())
     }

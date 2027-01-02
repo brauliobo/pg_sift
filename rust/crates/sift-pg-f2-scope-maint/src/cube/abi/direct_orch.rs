@@ -265,12 +265,12 @@ pub(in crate::cube) fn sift_f2a_refresh_compact_rebuild(
             }
         }
         { crate::cube::build::pass::build_pass_common(&mut *b, &src, None) }?;
-        let st = crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
+        let mut st = crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
             &mut *b,
             stats.as_deref_mut().map_or(ptr::null_mut(), |s| ptr::from_mut(s).cast()),
         );
         if !mat.is_null() {
-            let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(mat);
+            st = st.and(crate::f2::cube::pairmap::sift_rs_f2a_spm_free(mat));
         }
         if st.is_ok() {
             {

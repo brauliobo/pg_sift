@@ -291,9 +291,9 @@ impl<'a> AggScanRun<'a> {
                     text: text.map_or(ptr::null_mut(), |t| t.as_ptr().cast()),
                 };
                 let skip = opt_slice(st.gpu.skip, st.gpu.nskip.max(0) as usize);
-                let res = c_try(|| run_scan(&pass, snap, skip, &out));
+                let mut res = c_try(|| run_scan(&pass, snap, skip, &out));
                 if let Some(text) = text {
-                    let _ = c_try(|| sift_agg_text_close(text.as_ptr().cast()));
+                    res = res.and(c_try(|| sift_agg_text_close(text.as_ptr().cast())));
                 }
                 res?;
             }
@@ -312,8 +312,10 @@ impl<'a> AggScanRun<'a> {
                 crate::abi::pg_leaves::fn_ptr((*(*src.ops).jsonb).float8_paths_bounded.cast());
             let (rel, is_tbl) = if src.index.is_null() { (src.heap, true) } else { (src.index, false) };
             let res = c_try(|| f(rel.cast(), is_tbl, paths.cast(), f64::from_bits(0x58F0_0000_0000_0000)));
-            let _ = c_try(|| bms_free(paths));
-            res
+            let free_res = c_try(|| bms_free(paths));
+            let ok = res?;
+            free_res?;
+            Ok(ok)
         }
     }
     pub(crate) fn probe_path_avg_scan(
@@ -337,28 +339,26 @@ impl<'a> AggScanRun<'a> {
                 let mut bounded = *src;
                 bounded.spec = probe;
                 let out = ScanOutput { group: g, stats: &raw mut stats, star: ptr::null_mut(), text: ptr::null_mut() };
-                let res_scan = c_try(|| {
-                    run_scan(&bounded, snap, &[], &out);
-                    sift_agg_group_finish(g);
-                });
-                if let Err(e) = res_scan {
-                    let _ = c_try(|| sift_agg_group_free(g));
-                    return Err(e);
-                }
-                let got = c_try(|| sift_agg_group_next(g, vals.cast(), nulls.as_mut_ptr()))?;
-                if !got {
-                    let _ = c_try(|| sift_agg_group_free(g));
-                    return invariant_check(false, "the average bounds have no row");
-                }
-                for ((out_f, &is_null), &raw_v) in fvals.iter_mut().zip(nulls.iter()).zip(opt_slice(vals, n)) {
-                    *out_f = if is_null { 0.0 } else { f64::from_bits(raw_v) };
-                }
-                let _ = c_try(|| sift_agg_group_free(g));
-                Ok(())
+                let scan_res = (|| -> Result<(), SiftError> {
+                    c_try(|| {
+                        run_scan(&bounded, snap, &[], &out);
+                        sift_agg_group_finish(g);
+                    })?;
+                    let got = c_try(|| sift_agg_group_next(g, vals.cast(), nulls.as_mut_ptr()))?;
+                    if !got {
+                        return invariant_check(false, "the average bounds have no row");
+                    }
+                    for ((out_f, &is_null), &raw_v) in fvals.iter_mut().zip(nulls.iter()).zip(opt_slice(vals, n)) {
+                        *out_f = if is_null { 0.0 } else { f64::from_bits(raw_v) };
+                    }
+                    Ok(())
+                })();
+                let free_res = c_try(|| sift_agg_group_free(g));
+                scan_res.and(free_res)
             })();
             drop(_old_mcxt);
-            let _ = cx.delete();
-            res
+            let del_res = cx.delete();
+            res.and(del_res)
         }
     }
     pub(crate) fn open_star_initial(self, snap: &HostSnap, defer: c_int) -> Result<(i64, bool), SiftError> {

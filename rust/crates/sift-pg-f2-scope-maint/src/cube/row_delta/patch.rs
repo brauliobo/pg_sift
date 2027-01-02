@@ -233,7 +233,7 @@ fn run_l1_patch_loop(
             }
         }
         if let Err(e) = step_err {
-            let _ = finish_patch_plan(
+            let fin = finish_patch_plan(
                 exact_hits,
                 old,
                 &mut *p,
@@ -247,7 +247,7 @@ fn run_l1_patch_loop(
                 &time_lost,
                 expect_found,
             );
-            return Err(e);
+            return Err::<(), _>(e).and(fin);
         }
         finish_patch_plan(
             exact_hits,

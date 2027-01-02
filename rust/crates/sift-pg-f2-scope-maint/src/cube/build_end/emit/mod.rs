@@ -486,11 +486,11 @@ fn build_end_emit(
             if mp_active {
                 sift_scpool_close(&mut mp_pool);
             }
-            let _ = sift_rs_f2a_pcw_close(&mut out_pcw);
-            let _ = sift_rs_f2a_pcw_close(&mut b.pcw);
+            let r1 = sift_rs_f2a_pcw_close(&mut out_pcw);
+            let r2 = sift_rs_f2a_pcw_close(&mut b.pcw);
             sift_scsort_close(&mut *homes_parts);
-            let _ = sift_rs_f2a_mpost_close(&mut b.mpost);
-            fin_res
+            let r3 = sift_rs_f2a_mpost_close(&mut b.mpost);
+            fin_res.and(r1).and(r2).and(r3)
         })();
         drop(_run_mcxt);
         res
