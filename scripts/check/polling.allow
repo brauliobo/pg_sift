@@ -1,7 +1,7 @@
 # FILE	text of the line	why the wait is a timer (a new row needs a reason that an event cannot do the work)
 postgres/exec/agg/window.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, (int)num0,	sift_nap host hook for agg exec wait/backoff
 postgres/exec/agg/gpu.c	WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, timeout, PG_WAIT_EXTENSION)	GPU worker idle and job wait: a backend that posts a job sets its latch, the slice lets the waiter see a worker that died or stopped beating, which sets no latch
-postgres/am/col/maint.c	pg_usleep(sift_test_col_refresh	test hook, SIFT_TESTING only
+postgres/am/scope/memo.c	pg_usleep(sift_test_col_refresh	test hook, SIFT_TESTING only
 postgres/am/col/jitter.c	pg_usleep(pg_prng_uint64_range	test jitter, SIFT_TESTING only
 postgres/am/table/keystore.c	sift_worker_nap((int) nap_ms)	bounded exponential backoff while retrying a 20ms AccessExclusiveLock probe on a busy table after DROP INDEX CONCURRENTLY; nothing announces when writers release RowExclusiveLock, and a new drop sets the latch
 postgres/buf/wal/journal.c	pg_usleep(1000);	test wait after releasing SIFT_F2_GATE_L0_SHARD until leader sets test_gathering, SIFT_TESTING only

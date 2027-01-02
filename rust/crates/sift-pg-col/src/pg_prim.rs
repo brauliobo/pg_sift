@@ -140,7 +140,7 @@ unsafe extern "C" {
         ch: &sift_abi::handles::SiftTombChan,
         err: &mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_mem_allocset_create(parent: *mut HostMemCtx, name: *const c_char) -> *mut HostMemCtx;
+    pub fn sift_mem_allocset_create(parent: *mut HostMemCtx, name: *const c_char) -> *mut HostMemCtx;
     fn sift_entry_pg_report(
         elevel: i32,
         code: i32,

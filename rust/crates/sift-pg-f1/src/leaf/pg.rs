@@ -24,8 +24,8 @@ use sift_pg_base::abi::engine::{CSiftDirSnapshot, CSiftKeyMap, CSiftVis};
 use sift_pg_base::pg::build_scan::IndexBuildCallback;
 use sift_pg_sys::pg::{
     ArrayType, BitmapHeapPath, BufferAccessStrategyData, ErrorContextCallback, Expr, FmgrInfo, HeapTupleData,
-    IndexBuildResult, IndexBulkDeleteResult, IndexFetchTableData, IndexPath, IndexTupleData, IndexVacuumInfo, Path,
-    RestrictInfo, ScanKeyData, TableScanDescData, Tuplesortstate,
+    IndexBuildResult, IndexBulkDeleteResult, IndexPath, IndexTupleData, IndexVacuumInfo, Path, RestrictInfo,
+    ScanKeyData, TableScanDescData, Tuplesortstate,
 };
 pub(crate) fn run<T: Default>(call: impl FnOnce(&mut SiftErrBuf) -> (SiftStatus, T)) -> Result<T, SiftError> {
     crate::common::host_out(T::default(), |out, err| {
@@ -67,6 +67,7 @@ macro_rules! leaves {
     ($($(#[$attr:meta])* $kind:ident $name:ident = $symbol:ident($($arg:ident: $ty:ty),*) -> ($($out:ident: $ret:ty),*);)*) => {
         $( $(#[$attr])* leaves!(@$kind $name = $symbol($($arg: $ty),*) -> ($($out: $ret),*));)*
         pub(crate) mod raw {
+            pub(crate) use super::super::pg_direct::raw::*;
             use super::*;
             $( $(#[$attr])* leaves!(@raw $kind $name = $symbol($($arg: $ty),*) -> ($($out: $ret),*));)*
         }
@@ -139,12 +140,9 @@ leaves! {
     status directory_change = sift_pg_f1_directory_change(ptr: *mut HostRel, ma: *mut c_void, ic: *mut CSiftExtent, num: i64, num2: i64, flag: bool) -> ();
     result col_marks_paid = sift_pg_f1_col_marks_paid(ptr: *mut HostRel, snap: *mut HostSnap, value: u64) -> (out_result: u64);
     result maint_bulkdelete_tomb = sift_pg_f1_maint_bulkdelete_tomb(ptr: *mut HostRel, ptr2: *mut SiftSegEntry, ptr3: *mut c_void, ptr4: *mut IndexBulkDeleteResult) -> ();
-    status conditional_lock_relation_oid = sift_pg_f1_conditional_lock_relation_oid(heapoid: u64, num: i64) -> (out_result: u64);
     result set_locktag_advisory = sift_pg_f1_set_locktag_advisory(flag: bool) -> (out_result: u64);
     result lock_release = sift_pg_f1_lock_release() -> (out_result: u64);
     result wal_snapshot_conflict = sift_pg_f1_wal_snapshot_conflict(ptr: *mut HostRel, newest: u64) -> (out_result: u64);
-    result get_oldest_non_removable_transaction_id = sift_pg_f1_get_oldest_non_removable_transaction_id() -> (out_result: u64);
-    safe_result get_top_transaction_id = sift_pg_f1_get_top_transaction_id() -> (out_result: u64);
     result maint_promote_n = sift_pg_f1_maint_promote_n(ps: *mut HostRel, value: u64, value2: u64, ptr: *const SiftSegEntry, num: i64, pages: *mut CSiftExtent, npages: i64, num2: i64, value3: u64) -> ();
     status maint_inputs = sift_pg_f1_maint_inputs(ptr: *mut HostRel, ptr2: *const SiftSegEntry, num: i64, ptr3: *const SiftSegEntry, num2: i64, num3: i64, value: u64, num4: i64, num5: i64, ptr4: *const c_void) -> ();
     result maint_inputs_read = sift_pg_f1_maint_inputs_read(ptr: *mut c_void, ptr2: *const c_void, num: i64) -> (out_result: u64, out_ptr: *mut c_void, out_ptr2: *mut c_void, out_num2: i64);
@@ -166,12 +164,9 @@ leaves! {
     status mops_cut_free_end = sift_pg_f1_mops_cut_free_end(idx: *mut HostRel) -> ();
     result mops_rewrite = sift_pg_f1_mops_rewrite(idx: *mut HostRel) -> (out_result: u64);
     result merge_transaction = sift_pg_f1_merge_transaction(workers: i64, ptr: *mut HostRel) -> (out_result: u64);
-    status set_current_statement_start_timestamp = sift_pg_f1_set_current_statement_start_timestamp() -> ();
     status commit_transaction_command = sift_pg_commit_transaction() -> ();
     result command_counter_increment = sift_pg_command_counter_increment() -> ();
-    status active_snapshot_set = sift_pg_f1_active_snapshot_set(flag: bool) -> (out_result: u64);
     status pop_active_snapshot = sift_pg_pop_active_snapshot() -> ();
-    result prevent_command_if_read_only = sift_pg_f1_prevent_command_if_read_only(ptr: *const c_char) -> ();
     result worker_transaction = sift_pg_f1_worker_transaction(indexoid: u64, ptr: *mut HostMemCtx, name: *mut c_char, ws: *mut c_void, kind: i64) -> (out_result: u64);
     status try_open_index = sift_pg_f1_try_open_index(oid: u64, lockmode: i64) -> (out_result: *mut HostRel);
     result wt_publish = sift_pg_f1_wt_publish(ptr: *const u64, fresh: *mut SiftSegEntry, wt: *mut HostWriteTarget, rel_p: *mut CSiftExtent, nrel: i64) -> ();
@@ -183,7 +178,6 @@ leaves! {
     status inspect_expect = sift_pg_f1_inspect_expect(relid: u64, bm25_use: *const c_char) -> (out_result: *mut HostRel);
     status require_writable = sift_pg_f1_require_writable(ptr: *const c_char) -> ();
     status pgstat_fetch_stat_tabentry = sift_pg_f1_pgstat_fetch_stat_tabentry(ptr: *mut HostRel) -> (out_result: u64, out_num: i64, out_num2: i64, out_num3: i64);
-    result construct_array = sift_pg_f1_construct_array(ptr: *const u64, num: i64) -> (out_result: u64);
     status merge_pick = sift_pg_f1_merge_pick(ptr: *mut HostRel, ptr2: *mut SiftDirSnapshot, flag: bool, ptr3: *mut SiftSegEntry) -> (out_result: u64);
     status merge_pick_dead = sift_pg_f1_merge_pick_dead(ptr: *mut HostRel, ptr2: *mut SiftDirSnapshot, ptr3: *mut SiftSegEntry) -> (out_result: u64);
     result merge_policy = sift_pg_f1_merge_policy(ptr: *mut HostRel) -> (out_result: *mut SiftMergePolicy);
@@ -191,16 +185,10 @@ leaves! {
     result scans_paid = sift_pg_f1_scans_paid(ptr: *mut HostRel, ptr2: *mut SiftMetaPageData) -> (out_result: u64);
     result scans_note = sift_pg_f1_scans_note(ptr: &HostRel, src: *mut sift_abi::HostColSource) -> ();
     result reads_flush = sift_pg_f1_reads_flush(ptr: *mut HostRel) -> ();
-    status maint_segment_cx = sift_pg_f1_maint_segment_cx() -> (out_result: *mut HostMemCtx);
-    status buffer_get_block_number = sift_pg_f1_buffer_get_block_number(num: i64, value: u64, value2: u64, ptr: *mut HostRel) -> (out_result: u64, out_num: i64);
     result run_in_subxact = sift_pg_f1_run_in_subxact(ptr: *mut HostRel, heap: *mut HostRel) -> (out_result: u64);
     result table_index_fetch_begin = sift_pg_f1_table_index_fetch_begin(heap: *mut HostRel) -> (out_result: u64, out_ptr: *mut c_void);
-    result table_index_fetch_end = sift_pg_f1_table_index_fetch_end(ptr: *mut IndexFetchTableData) -> ();
     status run_step = sift_pg_f1_run_step(idx: *mut HostRel, step: *mut c_void) -> (out_result: u64);
-    result repair_gate = sift_pg_f1_repair_gate(num: i64) -> ();
     result fill_wait = sift_pg_f1_fill_wait() -> ();
-    #[cfg(feature = "testing")]
-    result test_inval = sift_pg_f1_test_inval(ptr: *mut HostRel) -> ();
     #[cfg(feature = "testing")]
     result merge_panic = sift_pg_f1_merge_panic() -> ();
     #[cfg(feature = "testing")]
@@ -211,11 +199,9 @@ leaves! {
     safe_result track_gate = sift_pg_f1_track_gate(gate_kind: i64) -> ();
     result delete_wait = sift_pg_f1_delete_wait() -> ();
     safe_result orphan_gate = sift_pg_f1_orphan_gate() -> (out_result: u64);
-    result track_wait = sift_pg_f1_track_wait() -> ();
     status private_relation = sift_pg_f1_private_relation(ptr: *mut c_void, flag: bool, cx: *mut c_void) -> (out_result: u64, out_ptr: *mut c_void, out_cx: *mut sift_pg_col::host::types::SiftColSchema, out_ptr2: *mut SiftCcPolicy, out_ptr3: *mut SiftCPaggSpec, out_ptr4: *mut i32, out_ptr5: *mut i32, out_num: i64, out_num2: i64, out_num3: i64, out_flag: bool, out_flag2: bool);
     result relation_info = sift_pg_f1_relation_info(ptr: &HostRel, old_rel: &HostRel) -> (out_num: i64, out_ptr2: *mut CSiftColDef, out_flag: bool, out_num2: i64);
     result track_info = sift_pg_f1_track_info(ptr: &HostRel, heap: &HostRel) -> (out_result: u64);
-    result quote_literal_cstr = sift_pg_f1_quote_literal_cstr(ptr: *mut HostRel) -> (out_result: *mut c_char);
     result col_track_made_before = sift_pg_f1_col_track_made_before(snap: &HostSnap, own: bool, indexoid: u64, base_xid: u64) -> (out_result: u64);
     result slot_getsomeattrs = sift_pg_f1_slot_getsomeattrs(slot: &HostSlot, upto: i64, cut_att: i64, cut_def: *const CSiftColDef, cut_name: bool) -> (out_flag: bool, out_num: i64);
     result track_hash = sift_pg_f1_track_hash(idx: u64) -> (out_result: u64, out_value: u64, out_value2: u64);

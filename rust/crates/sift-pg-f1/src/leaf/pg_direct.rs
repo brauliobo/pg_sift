@@ -382,6 +382,62 @@ sift_pg_base::pg_try_res_fns! {
         si.cast()
     };
     pub(crate) safe col_int_datum(typid: u64, datum: u64) -> (u64, i64) => match crate::host::sift_col_int_datum(typid as u32, datum as usize) { Some(v) => (1, v), None => (0, 0) };
+    pub(crate) get_oldest_non_removable_transaction_id() -> u64 => u64::from(sift_pg_sys::pg::GetOldestNonRemovableTransactionId(ptr::null_mut()));
+    pub(crate) safe get_top_transaction_id() -> u64 => u64::from(sift_pg_sys::pg::GetTopTransactionId());
+    pub(crate) prevent_command_if_read_only(ptr: *const core::ffi::c_char) -> () => {
+        sift_pg_sys::pg::PreventCommandIfReadOnly(ptr);
+        sift_pg_sys::pg::PreventCommandDuringRecovery(ptr);
+    };
+    pub(crate) construct_array(ptr: *const u64, num: i64) -> *mut sift_pg_sys::pg::ArrayType => sift_pg_sys::pg::construct_array(ptr.cast_mut().cast(), num as c_int, 25, -1, false, b'i' as core::ffi::c_char);
+    pub(crate) table_index_fetch_end(ptr: *mut sift_pg_sys::pg::IndexFetchTableData) -> () => {
+        if let Some(f) = (*(*(*ptr).rel).rd_tableam).index_fetch_end { f(ptr); }
+    };
+    pub(crate) repair_gate(num: i64) -> () => {
+        #[cfg(feature = "testing")]
+        { unsafe extern "C" { static sift_test_repair_gate: bool; fn sift_test_wait(key: c_int); } if sift_test_repair_gate { sift_test_wait(num as c_int); } }
+        #[cfg(not(feature = "testing"))]
+        let _ = num;
+    };
+    pub(crate) test_inval(ptr: *mut HostRel) -> () => {
+        #[cfg(feature = "testing")]
+        sift_pg_col::pg_prim::sift_col_test_inval(&*ptr);
+        #[cfg(not(feature = "testing"))]
+        let _ = ptr;
+    };
+    pub(crate) track_wait() -> () => {
+        #[cfg(feature = "testing")]
+        { unsafe extern "C" { static sift_test_cleanup_gate: bool; fn sift_test_wait(key: c_int); } if sift_test_cleanup_gate { sift_test_wait(11); } }
+    };
+    pub(crate) quote_literal_cstr(ptr: *mut HostRel) -> *mut core::ffi::c_char => sift_pg_sys::pg::quote_literal_cstr(sift_pg_col::am::tramps::sift_col_options_row_key(ptr));
+}
+
+pub(crate) mod raw {
+    use super::*;
+    sift_pg_base::pg_try_eb_pair_fns! {
+        pub(crate) conditional_lock_relation_oid(heapoid: u64, num: i64) -> (u64, 0) => u64::from(sift_pg_sys::pg::ConditionalLockRelationOid(heapoid as u32, num as c_int));
+        pub(crate) set_current_statement_start_timestamp() -> ((), ()) => {
+            sift_pg_sys::pg::SetCurrentStatementStartTimestamp();
+            sift_pg_sys::pg::StartTransactionCommand();
+        };
+        pub(crate) active_snapshot_set(flag: bool) -> (u64, 0) => {
+            if flag && sift_pg_sys::pg::ActiveSnapshotSet() { 0 } else { sift_pg_sys::pg::PushActiveSnapshot(sift_pg_sys::pg::GetTransactionSnapshot()); 1 }
+        };
+        pub(crate) maint_segment_cx() -> (*mut sift_abi::HostMemCtx, ptr::null_mut()) => sift_pg_col::pg_prim::sift_mem_allocset_create(pg_externs::CurrentMemoryContext, c"sift_col maintenance segment".as_ptr());
+        pub(crate) buffer_get_block_number(num: i64, value: u64, value2: u64, ptr: *mut HostRel) -> ((u64, i64), (0, 0)) => {
+            let (mut buf, blk, off) = (num as c_int, value as u32, value2 as u16);
+            if buf == 0 || sift_pg_sys::pg::BufferGetBlockNumber(buf) != blk {
+                if buf != 0 { sift_pg_sys::pg::ReleaseBuffer(buf); }
+                buf = sift_pg_sys::pg::ReadBuffer(ptr.cast(), blk);
+            }
+            sift_pg_sys::pg::LockBuffer(buf, sift_pg_sys::pg::BufferLockMode::BUFFER_LOCK_SHARE);
+            let page = sift_pg_sys::pg::BufferGetPage(buf);
+            let hdr = page.cast::<sift_pg_sys::pg::PageHeaderData>();
+            let maxoff = if usize::from((*hdr).pd_lower) <= 24 { 0u16 } else { ((usize::from((*hdr).pd_lower) - 24) / 4) as u16 };
+            let dead = off <= maxoff && (*sift_pg_sys::pg::PageGetItemId(page, off)).lp_flags() == 3;
+            sift_pg_sys::pg::LockBuffer(buf, sift_pg_sys::pg::BufferLockMode::BUFFER_LOCK_UNLOCK);
+            (u64::from(dead), i64::from(buf))
+        };
+    }
 }
 
 #[repr(C)]
