@@ -9,15 +9,14 @@ F2_TESTS += col/f2/scope/cow
 F2_TESTS += col/f2/wide_visit
 F2_TESTS += col/f2/f24_exact_validation col/f2/f24_d_compact_encodings
 
-TESTS += col/f2/preagg_join col/f2/preagg_buckets col/f2/prefetch_plan $(F2_TESTS)
-AUTOSTUB += col/f2/preagg_join col/f2/preagg_buckets $(F2_TESTS)
+TESTS += col/f2/preagg_join col/f2/prefetch_plan $(F2_TESTS)
+AUTOSTUB += col/f2/preagg_join $(F2_TESTS)
 PREAGG_SKETCH =
 PDL_BRIDGE =
 PREAGG_BUILD = $(PDL_BRIDGE) postgres/buf/tier/gbuf.c $(PREAGG_SKETCH)
 
 LIB_col/f2/preagg_join = $(PDL_BRIDGE) postgres/buf/tier/gbuf.c
 XFLAGS_col/f2/preagg_join = -DSIFT_TESTING
-LIB_col/f2/preagg_buckets = $(PDL_BRIDGE)
 LIB_core/xid_cache = postgres/rt/session.c
 LIB_col/f2/prefetch_plan =
 LIB_col/f2/vis_snapshots = postgres/buf/wal/xlog.c postgres/buf/tier/gbuf.c postgres/rt/session.c
@@ -66,10 +65,6 @@ TESTS += col/f2/preagg/merge
 AUTOSTUB += col/f2/preagg/merge
 XFLAGS_col/f2/preagg/merge = -DSIFT_TESTING
 LIB_col/f2/preagg/merge = $(PREAGG_BUILD) postgres/rt/session.c
-
-TESTS += col/f2/preagg/path
-AUTOSTUB += col/f2/preagg/path
-LIB_col/f2/preagg/path = $(PDL_BRIDGE)
 
 LIB_col/f2/scope/cow = postgres/buf/scope/options.c
 LIB_col/f2/f24_exact_validation = $(SCOPE_CUBE_BASE) postgres/buf/page/pin.c postgres/buf/scope/options.c postgres/buf/derived/vacuum.c

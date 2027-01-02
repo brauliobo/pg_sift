@@ -207,3 +207,49 @@ pub unsafe extern "C" fn sift_fsst_decode_strs(
         true
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ref_safe_prefix(t: &SiftFsst, s: &[u8]) -> (Vec<u8>, u32) {
+        let mut out = Vec::new();
+        let mut i = 0usize;
+        while i < s.len() && i + usize::from(t.maxlen[usize::from(s[i])]) <= s.len() {
+            let mut best: Option<(u8, usize)> = None;
+            for c in 0..t.nsym as usize {
+                let sym = &t.sym[c][..usize::from(t.len[c])];
+                if s[i..].starts_with(sym) && best.is_none_or(|(_, blen)| sym.len() > blen) {
+                    best = Some((c as u8, sym.len()));
+                }
+            }
+            if let Some((code, len)) = best {
+                out.push(code);
+                i += len;
+            } else {
+                out.push(FSST_ESCAPE);
+                out.push(s[i]);
+                i += 1;
+            }
+        }
+        (out, i as u32)
+    }
+
+    #[test]
+    fn encode_safe_prefix_matches_reference() {
+        let mut t = SiftFsst { nsym: 4, ..SiftFsst::default() };
+        set_symbol(&mut t, 0, b"a");
+        set_symbol(&mut t, 1, b"ab");
+        set_symbol(&mut t, 2, b"abcd");
+        set_symbol(&mut t, 3, b"bc");
+        index_table(&mut t);
+
+        for input in [b"".as_slice(), b"a", b"ab", b"abc", b"abcd", b"abcdef", b"zabcdx", b"ab\0cd\xff"] {
+            let mut got = Vec::new();
+            let (raw, written) = encode(&t, input, true, |_, b| got.push(b));
+            let (want, want_raw) = ref_safe_prefix(&t, input);
+            assert_eq!(written as usize, got.len());
+            assert_eq!((got, raw), (want, want_raw), "input {input:?}");
+        }
+    }
+}

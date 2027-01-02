@@ -8,8 +8,6 @@ TESTS += col/codec/chunk col/codec/decoders
 LIB_col/codec/chunk = $(CODEC_SRC)
 FX_col/codec/chunk     = $(CPU)
 LIB_col/codec/decoders =
-TESTS += col/fsst
-LIB_col/fsst =
 
 TESTS += col/codec/basic
 LIB_col/codec/basic = $(CODEC_SRC)

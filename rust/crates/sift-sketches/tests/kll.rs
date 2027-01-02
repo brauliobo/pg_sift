@@ -1,4 +1,4 @@
-use sift_sketches::kll::{KLL_WIRE_HDR_LEN, Kll, dirty_ok};
+use sift_sketches::kll::{KLL_WIRE_HDR_LEN, Kll, KllSpecCol, dirty_ok};
 
 const CRC32C_POLY: u32 = 0x82F6_3B78;
 
@@ -108,4 +108,32 @@ fn dirty_ok_exact_integer_arithmetic() {
     assert!(dirty_ok(0, 0, 10_000));
     assert!(!dirty_ok(0, 1, 10_000));
     assert!(dirty_ok(u64::MAX, 0, 10_000));
+}
+
+#[test]
+fn kll_merge_adopts_larger_k_and_spec_parse() {
+    let mut events = Kll::new(64).unwrap();
+    let mut facts = Kll::new(400).unwrap();
+    for i in 0..256 {
+        facts.add_i64(i);
+    }
+    events.merge(&facts);
+    assert_eq!(events.k(), facts.k());
+    assert_eq!(events.count(), 256);
+    assert_eq!(events.size(), 256);
+
+    let cols = KllSpecCol::parse_spec(r#"kll("Mixed Case"(k=200), kll); hll("a""b")"#, false).unwrap();
+    assert_eq!(cols.len(), 3);
+    assert!(cols[0].is_kll && cols[0].k == 200);
+    assert!(cols[0].matches_name("Mixed Case") && !cols[0].matches_name("mixed case"));
+    assert!(cols[1].matches_name("kll") && !cols[1].matches_name("kl"));
+    assert!(!cols[2].is_kll && cols[2].matches_name("a\"b") && !cols[2].matches_name("a\"\"b"));
+
+    for (input, want) in [
+        (r#"kll("open)"#, "a quoted column name is not closed or is empty"),
+        (r#"kll("")"#, "a quoted column name is not closed or is empty"),
+        (r#"kll("a", "a")"#, "a column is listed once in kll(...)"),
+    ] {
+        assert_eq!(KllSpecCol::parse_spec(input, false).unwrap_err().reported_message(), want);
+    }
 }

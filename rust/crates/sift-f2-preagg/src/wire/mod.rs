@@ -479,3 +479,113 @@ pub mod measure;
 
 pub use cube::{PreaggCell, PreaggCubeDesc, PreaggGroupHdr, detect_wire_layout};
 pub use measure::PreaggMeasure;
+
+#[cfg(test)]
+mod tests {
+    use super::PreaggBins;
+    use std::cmp::Ordering;
+
+    fn pg_cmp(a: f64, b: f64) -> Ordering {
+        if a.is_nan() {
+            if b.is_nan() { Ordering::Equal } else { Ordering::Greater }
+        } else if b.is_nan() {
+            Ordering::Less
+        } else if a < b {
+            Ordering::Less
+        } else if a > b {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        }
+    }
+
+    fn bin_rep_f8(cut: [f64; 2], b: usize) -> f64 {
+        match b {
+            0 => f64::NEG_INFINITY,
+            1 => cut[0],
+            2 => cut[0] + (cut[1] - cut[0]) * 0.5,
+            3 => cut[1],
+            _ => f64::INFINITY,
+        }
+    }
+
+    fn bin_rep_i64(cut: [f64; 2], b: usize) -> i64 {
+        let (c0, c1) = (cut[0] as i64, cut[1] as i64);
+        match b {
+            0 => c0 - 1,
+            1 => c0,
+            2 => c0 + 1,
+            3 => c1,
+            _ => c1 + 1,
+        }
+    }
+
+    fn check_ops(cmp_v: Ordering, cmp_rep: Ordering) {
+        for op in 0..6 {
+            let eval = |c: Ordering| match op {
+                0 => c == Ordering::Less,
+                1 => c != Ordering::Greater,
+                2 => c == Ordering::Equal,
+                3 => c != Ordering::Equal,
+                4 => c == Ordering::Greater,
+                _ => c != Ordering::Less,
+            };
+            assert_eq!(eval(cmp_v), eval(cmp_rep));
+        }
+    }
+
+    #[test]
+    fn bin_f8_and_i64_match_representatives() {
+        let cut = [6.0, 8.0];
+        let zero = [-0.5, 0.0];
+        let icut = [2.0, 5.0];
+        let edges = [
+            f64::NEG_INFINITY,
+            -1e308,
+            5.999_999_999,
+            6.0,
+            6.000_000_001,
+            7.0,
+            7.999_999,
+            8.0,
+            8.000_000_1,
+            1e308,
+            f64::INFINITY,
+            f64::NAN,
+            -0.0,
+            0.0,
+        ];
+        assert_eq!(PreaggBins::bin_f8(cut, 5.0), 0);
+        assert_eq!(PreaggBins::bin_f8(cut, 6.0), 1);
+        assert_eq!(PreaggBins::bin_f8(cut, 7.0), 2);
+        assert_eq!(PreaggBins::bin_f8(cut, 8.0), 3);
+        assert_eq!(PreaggBins::bin_f8(cut, 9.0), 4);
+        assert_eq!(PreaggBins::bin_f8(cut, f64::NAN), 4);
+        assert_eq!(PreaggBins::bin_f8(zero, -0.0), 3);
+        assert_eq!(PreaggBins::bin_f8(zero, 0.0), 3);
+        assert_eq!((1..=6).map(|v| PreaggBins::bin_i64(icut, v)).collect::<Vec<_>>(), vec![0, 1, 2, 2, 3, 4]);
+
+        let check_f8 = |c: [f64; 2], v: f64| {
+            let b = PreaggBins::bin_f8(c, v);
+            let rep = bin_rep_f8(c, b);
+            assert_eq!(PreaggBins::bin_f8(c, rep), b);
+            for &edge in &c {
+                check_ops(pg_cmp(v, edge), pg_cmp(rep, edge));
+            }
+        };
+        for &v in &edges {
+            check_f8(cut, v);
+            check_f8(zero, v);
+        }
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+        for _ in 0..200_000 {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            check_f8(cut, ((state >> 40) as i64) as f64 / 65_536.0);
+            let v = ((state >> 59) as i64) - 8;
+            let rep = bin_rep_i64(icut, PreaggBins::bin_i64(icut, v));
+            for &edge in &icut {
+                check_ops(v.cmp(&(edge as i64)), rep.cmp(&(edge as i64)));
+            }
+        }
+    }
+}
