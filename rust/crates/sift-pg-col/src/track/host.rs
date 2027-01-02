@@ -299,9 +299,11 @@ sift_pg_base::pg_try_status_fns! {
         }
         *out_list = l;
     };
+    pub sift_r3_th_list_append_ptr(list: *mut PgList, p: *mut u8, unique: bool, out_list: *mut *mut sift_abi::PgList) => {
+        *out_list = if unique { sift_pg_sys::pg::list_append_unique_ptr(list.cast(), p.cast()).cast() } else { sift_pg_base::pg::server::lappend(list, p.cast()) };
+    };
 }
 sift_pg_base::pg_status! {
-    pub fn sift_r3_th_list_append_ptr(list: *mut PgList, p: *mut u8, unique: bool, out_list: *mut *mut sift_abi::PgList);
     pub fn sift_r3_th_find_trigs(index: *mut HostRel, row: bool, out_list: *mut *mut sift_abi::PgList);
     pub fn sift_r3_th_create_trigger(relid: u32, index: *mut HostRel, events: c_int);
     pub fn sift_r3_th_enable_trigger(heap: *mut HostRel, relid: u32, name: *const c_char);

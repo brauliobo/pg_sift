@@ -228,6 +228,16 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_r3_col_default_opclass_present_try(out: *mut bool) => *out = sift_pg_sys::pg::GetDefaultOpClass(sift_pg_sys::pg::ANYELEMENTOID, sift_pg_sys::pg::get_index_am_oid(c"sift_col".as_ptr(), true)) != 0;
     pub sift_r3_col_ops_buildphasename_try(ops: *const SiftColFormatOps, phase: i64, out: *mut *mut c_char) => *out = ((*ops.cast::<crate::am::relation_access::ColFormatOpsVtbl>()).ambuildphasename)(phase);
     pub sift_r3_lock_child_relid_try(stmt: *const IndexStmt, mode: c_int, out_oid: *mut u32) => *out_oid = sift_pg_sys::pg::RangeVarGetRelidExtended((*stmt).relation, mode, 1, Some(sift_pg_sys::pg::RangeVarCallbackOwnsRelation), ptr::null_mut());
+    pub sift_r3_lock_conditional_oid_try(oid: u32, mode: c_int, out_ok: *mut bool) => *out_ok = sift_pg_sys::pg::ConditionalLockRelationOid(oid, mode);
+    pub sift_r3_lock_is_plain_heap_try(oid: u32, out_plain: *mut bool) => {
+        let t = sift_pg_sys::pg::SearchSysCache1(sift_pg_sys::pg::SysCacheIdentifier::RELOID, oid as usize);
+        *out_plain = !t.is_null() && {
+            let c = sift_pg_sys::pg::GETSTRUCT::<sift_pg_sys::pg::FormData_pg_class>(t);
+            let ok = (*c).relkind == b'r' as c_char && (*c).relam == 2 && !(*c).relispartition;
+            sift_pg_sys::pg::ReleaseSysCache(t);
+            ok
+        };
+    };
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_col_ambeginscan_run_try(index: *mut HostRel, nkeys: c_int, norderbys: c_int, quar_flag: u32, out: *mut *mut sift_abi::HostIndexScan);
@@ -235,9 +245,7 @@ sift_pg_base::pg_status! {
     pub fn sift_r3_lock_log_waiting_try(relid: u32, count: c_int, detail: *const c_char);
     pub fn sift_r3_lock_db_has_extension_try(out: *mut bool);
     pub fn sift_r3_lock_build_option_try(stmt: *const IndexStmt, name: *const c_char, out: *mut *const c_char);
-    pub fn sift_r3_lock_conditional_oid_try(oid: u32, mode: c_int, out_ok: *mut bool);
     pub fn sift_r3_lock_wait_for_lockers_try(relid: u32, mode: c_int);
-    pub fn sift_r3_lock_is_plain_heap_try(oid: u32, out_plain: *mut bool);
 }
 
 #[inline]

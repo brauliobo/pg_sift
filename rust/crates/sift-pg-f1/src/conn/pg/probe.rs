@@ -17,7 +17,7 @@ pub(crate) type PairFn<'f> = &'f mut dyn FnMut(i64, i64) -> Result<(), SiftError
 pub(crate) type SlotFn<'f> = &'f mut dyn FnMut(&mut TupleTableSlot) -> Result<bool, SiftError>;
 pub(crate) type SiftConnProbeFn = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
 fn conn_int_code(typid: u32, datum: u64) -> Result<Option<i64>, SiftError> {
-    let ic = unsafe { pg::run(|eb| pg::raw::col_int_datum(u64::from(typid), datum, eb))? };
+    let ic = pg::col_int_datum(u64::from(typid), datum)?;
     Ok((ic.0 != 0).then_some(ic.1))
 }
 fn open_scan(
@@ -31,9 +31,8 @@ fn open_scan(
 }
 fn conn_ix_each_slot(ix: &mut CSiftIxScan, each: SlotFn<'_>) -> Result<(), SiftError> {
     loop {
-        let Some(slot) = (unsafe {
-            pg::run(|eb| pg::raw::ixscan_next_slot(ptr::from_mut(ix).cast(), eb))?.cast::<TupleTableSlot>().as_mut()
-        }) else {
+        let Some(slot) = (unsafe { pg::ixscan_next_slot(ptr::from_mut(ix).cast())?.cast::<TupleTableSlot>().as_mut() })
+        else {
             break;
         };
         if !each(slot)? {
@@ -151,7 +150,7 @@ pub(crate) fn conn_probe_begin_on_rs<'a>(
     snap: &sift_abi::HostSnap,
 ) -> Result<&'a mut SiftConnProbeC, SiftError> {
     unsafe {
-        let c = pg::run(|eb| pg::raw::seg_index_open(parent.as_ptr().cast(), u64::from(btree), i64::from(key), eb))?;
+        let c = pg::seg_index_open(parent.as_ptr().cast(), u64::from(btree), i64::from(key))?;
         let seen = crate::pg::mcxt::pg_own_box(cx.as_ptr(), crate::conn::keys_probe::SeenKeys::with_capacity(1024))?.0;
         cx.alloc(SiftConnProbeC {
             parent: c.2 as u32,
@@ -226,20 +225,17 @@ fn scan_probe_keys(
     let ix = ptr::from_mut(&mut scan.ix).cast();
     unsafe {
         let collation = pr.km.map_or(0, |km| pg::keymap_collation(km.as_ptr()));
-        pg::run(|eb| {
-            pg::raw::scan_key_entry_initialize(
-                !values.is_empty(),
-                i64::from(pr.pos),
-                collation,
-                u64::from(eq),
-                key,
-                u64::from(pr.keytype),
-                values.as_mut_ptr().cast(),
-                values.len() as i64,
-                ix,
-                eb,
-            )
-        })?;
+        pg::scan_key_entry_initialize(
+            !values.is_empty(),
+            i64::from(pr.pos),
+            collation,
+            u64::from(eq),
+            key,
+            u64::from(pr.keytype),
+            values.as_mut_ptr().cast(),
+            values.len() as i64,
+            ix,
+        )?;
         conn_ix_each_slot(&mut scan.ix, each)
     }
 }

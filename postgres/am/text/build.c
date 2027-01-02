@@ -12,7 +12,26 @@
 #include "storage/predicate.h"
 #include "storage/proc.h"
 #include "storage/procarray.h"
+#include "nodes/supportnodes.h"
+#include "utils/selfuncs.h"
 #include "tsearch/ts_cache.h"
+#ifdef SIFT_HAVE_LZ4
+#include <lz4.h>
+#define SIFT_LZ4_VER LZ4_versionString()
+#else
+#define SIFT_LZ4_VER "no"
+#endif
+#ifdef SIFT_HAVE_ZSTD
+#include <zstd.h>
+#define SIFT_ZSTD_VER ZSTD_versionString()
+#else
+#define SIFT_ZSTD_VER "no"
+#endif
+#ifdef USE_ASSERT_CHECKING
+#define SIFT_ASSERTS_STR "on"
+#else
+#define SIFT_ASSERTS_STR "off"
+#endif
 #include "tsearch/ts_public.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
@@ -629,4 +648,97 @@ BM25_REQUEST_BEGIN(bm25_pg_attach_queue, Bm25PgAttachQueue)
 		int w = a->action == 0 ? (int) a->worker : ParallelWorkerNumber;
 		ParallelContext *pcxt = a->action == 0 ? a->leader : NULL;
 		*a = (Bm25PgAttachQueue){.shared = 0, .leader = 0, .queue = rqueue(sh, w), .process = MyProc, .segment = pcxt ? pcxt->seg : a->leader, .handle = pcxt ? pcxt->worker[w].bgwhandle : NULL, .size = RANGE_QUEUE_BYTES};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_key_equal, Bm25PgKeyEqual)
+	TypeCacheEntry *tc = lookup_type_cache((Oid) a->type_id, TYPECACHE_EQ_OPR_FINFO);
+	if (!OidIsValid(tc->eq_opr)) ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("could not identify an equality operator for type %s", format_type_be((Oid) a->type_id))));
+	a->equal = DatumGetBool(FunctionCall2Coll(&tc->eq_opr_finfo, (Oid) a->collation, (Datum) a->left, (Datum) a->right));
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_quiet_check, Bm25PgQuietCheck)
+	const SiftCatalog *cat = sift_catalog(); Oid fid = (Oid) a->function; List *args = a->args; const Query *q = a->query; a->kind = 0;
+	if (fid == cat->score_func || fid == cat->max_score_func) {
+		const Var *v = linitial(args);
+		const RangeTblRef *only = (q && q->jointree && q->jointree->quals && list_length(q->jointree->fromlist) == 1 && IsA(v, Var) && v->varlevelsup == 0 && v->varattno == SelfItemPointerAttributeNumber) ? linitial(q->jointree->fromlist) : NULL;
+		const RangeTblEntry *rte = (only && IsA(only, RangeTblRef) && only->rtindex == (int) v->varno && v->varno >= 1 && v->varno <= (Index) list_length(q->rtable)) ? rt_fetch(v->varno, q->rtable) : NULL;
+		if (rte && rte->rtekind == RTE_RELATION && rte->tablesample == NULL)
+			*a = (Bm25PgQuietCheck){.args = 0, .query = 0, .result = q->jointree->quals, .function = rte->relid, .oid = cat->match_func, .value = cat->match_idx_func, .kind = 1, .count = v->varno, .valid = rte->inh, .flag = fid == cat->max_score_func};
+	} else {
+		const Const *qc = list_length(args) >= 2 ? lsecond(args) : NULL, *ic = fid == cat->match_idx_func && list_length(args) == 3 ? lthird(args) : NULL;
+		if ((fid == cat->match_func || ic != NULL) && qc && IsA(qc, Const) && qc->consttype == TEXTOID && (!ic || (IsA(ic, Const) && !ic->constisnull && ic->consttype == OIDOID)) && !IsInParallelMode())
+			*a = (Bm25PgQuietCheck){.function = qc->constisnull ? 0 : (uint64) qc->constvalue, .oid = ic ? DatumGetObjectId(ic->constvalue) : InvalidOid, .kind = 2, .valid = qc->constisnull};
+	}
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_conjunction, Bm25PgConjunction)
+	Node *n = a->node; bool is_and = IsA(n, BoolExpr) && ((BoolExpr *) n)->boolop == AND_EXPR;
+	*a = (is_and || IsA(n, List)) ? (Bm25PgConjunction){.node = n, .args = is_and ? ((BoolExpr *) n)->args : (List *) n, .kind = 1}
+		: IsA(n, OpExpr) ? (Bm25PgConjunction){.node = n, .args = ((OpExpr *) n)->args, .oid = ((OpExpr *) n)->opfuncid, .kind = 2, .count = 1}
+		: IsA(n, FuncExpr) ? (Bm25PgConjunction){.node = n, .args = ((FuncExpr *) n)->args, .oid = ((FuncExpr *) n)->funcid, .kind = 2, .count = 0}
+		: (Bm25PgConjunction){.kind = 0};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_list_oid, Bm25PgListOid)
+	a->oid = list_nth_oid(a->list, (int) a->index);
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_selectivity, Bm25PgSelectivity)
+	RelOptInfo *rel = a->relation; int n = 0; a->tuples = rel->tuples;
+	if (rel->rtekind == RTE_RELATION && planner_rt_fetch(rel->relid, (PlannerInfo *) a->root)->securityQuals == NIL && !rel_secured(a->root, rel)) {
+		SIFT_LINEAR_WALK(walk, list_length(rel->indexlist));
+		foreach_node(IndexOptInfo, ii, rel->indexlist) { SIFT_WALK_STEP(walk); if (ii->indpred == NIL && !ii->hypothetical && sift_index_matches_key(ii, a->indexes) && n < (int) a->capacity) ((Oid *) a->output)[n++] = ii->indexoid; }
+	}
+	a->count = n;
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_restriction, Bm25PgRestriction)
+	VariableStatData *vd = palloc0(sizeof(VariableStatData)); Node *other = NULL; bool left = false;
+	bool ok = get_restriction_variable(a->root, a->args, (int) a->relid, vd, &other, &left);
+	bool hit = ok && left && vd->rel && IsA(other, Const) && !((Const *) other)->constisnull;
+	*a = (Bm25PgRestriction){.root = 0, .args = 0, .rel = hit ? vd->rel : NULL, .expr = hit ? vd->var : NULL, .query = hit ? DatumGetTextPP(((Const *) other)->constvalue) : NULL, .vardata = vd, .valid = ok};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_release_stats, Bm25PgReleaseStats)
+	if (a->stats) { ReleaseVariableStats(*(VariableStatData *) a->stats); pfree(a->stats); a->stats = NULL; }
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_inspect_support, Bm25PgInspectSupport)
+	Node *req = a->request; const SiftCatalog *cat = sift_catalog();
+	if (IsA(req, SupportRequestSimplify)) {
+		SupportRequestSimplify *r = (SupportRequestSimplify *) req;
+		*(Bm25aSupportInfo *) a->info = (Bm25aSupportInfo){.kind = 1, .funcid = r->fcall->funcid, .is_match_func = r->fcall->funcid == cat->match_func, .has_root = r->root != NULL, .root = r->root, .arg0 = list_length(r->fcall->args) >= 1 ? linitial(r->fcall->args) : NULL};
+	} else if (IsA(req, SupportRequestIndexCondition)) {
+		SupportRequestIndexCondition *r = (SupportRequestIndexCondition *) req; List *args = ((FuncExpr *) r->node)->args; bool c2 = list_length(args) >= 3 && IsA(lthird(args), Const);
+		*(Bm25aSupportInfo *) a->info = (Bm25aSupportInfo){.kind = 2, .funcid = r->funcid, .is_match_func = r->funcid == cat->match_func, .is_match_idx_func = r->funcid == cat->match_idx_func, .idx_matches_am_single = r->index->relam == cat->am && r->index->nkeycolumns == 1 && r->indexarg == 0, .idx_oid = r->index->indexoid, .idx_collation = r->indexcollation, .arg2_is_const = c2, .arg2_oid = c2 ? DatumGetObjectId(((Const *) lthird(args))->constvalue) : InvalidOid};
+	} else if (IsA(req, SupportRequestSelectivity)) {
+		SupportRequestSelectivity *r = (SupportRequestSelectivity *) req; Node *q = list_length(r->args) >= 2 ? lsecond(r->args) : NULL, *i3 = list_length(r->args) >= 3 ? lthird(r->args) : NULL; bool c2 = i3 && IsA(i3, Const);
+		*(Bm25aSupportInfo *) a->info = (Bm25aSupportInfo){.kind = 3, .funcid = r->funcid, .is_match_idx_func = r->funcid == cat->match_idx_func, .is_join = r->is_join, .root = r->root, .var_relid = r->varRelid, .arg1_is_nonnull_const = q && IsA(q, Const) && !((Const *) q)->constisnull, .arg2_is_const = c2, .arg2_oid = c2 ? DatumGetObjectId(((Const *) i3)->constvalue) : InvalidOid};
+	} else memset(a->info, 0, sizeof(Bm25aSupportInfo));
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_keyed_relation, Bm25PgKeyedRelation)
+	PlannerInfo *root = a->root; int relid;
+	a->valid = bms_get_singleton_member(pull_varnos(root, a->expression), &relid) && rt_fetch(relid, root->parse->rtable)->rtekind == RTE_RELATION;
+	if (a->valid) *a = (Bm25PgKeyedRelation){.oid = rt_fetch(relid, root->parse->rtable)->relid, .type_id = sift_catalog()->am, .relid = relid, .valid = true};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_simplify, Bm25PgSimplify)
+	SupportRequestSimplify *r = a->request;
+	*a = (Bm25PgSimplify){.request = r, .args = r->fcall->args, .function = sift_catalog()->match_idx_func, .collation = r->fcall->inputcollid};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_index_condition, Bm25PgIndexCondition)
+	SupportRequestIndexCondition *r = a->request; List *args = ((FuncExpr *) r->node)->args; r->lossy = false;
+	*a = (Bm25PgIndexCondition){.request = r, .args = linitial(args), .query = lsecond(args), .operator = sift_catalog()->match_op, .collation = r->indexcollation};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_support_stats, Bm25PgSupportStats)
+	SupportRequestSelectivity *r = a->request; VariableStatData *vd = palloc0(sizeof(VariableStatData));
+	examine_variable(r->root, linitial(r->args), r->varRelid, vd);
+	*a = (Bm25PgSupportStats){.request = r, .rel = vd->rel, .expr = vd->var, .query = DatumGetTextPP(((Const *) lsecond(r->args))->constvalue), .vardata = vd};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_set_selectivity, Bm25PgSetSelectivity)
+	((SupportRequestSelectivity *) a->request)->selectivity = a->selectivity;
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_build_info_rows, Bm25PgBuildInfoRows)
+	ReturnSetInfo *rs = (ReturnSetInfo *) ((FunctionCallInfo) a->call)->resultinfo; InitMaterializedSRF(a->call, 0);
+	*a = (Bm25PgBuildInfoRows){.call = a->call, .store = rs->setResult, .descriptor = rs->setDesc, .context = (void *) SIFT_MODULE_VERSION, .values = (void *) PG_VERSION, .nulls = (void *) SIFT_LZ4_VER, .data = (void *) SIFT_ZSTD_VER, .result = (void *) SIFT_ASSERTS_STR};
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_list_indexes, Bm25PgListIndexes)
+	int n = 0; List *indexes = RelationGetIndexList((Relation) a->relation); SIFT_LINEAR_WALK(walk, list_length(indexes));
+	foreach_oid(oid, indexes) { SIFT_WALK_STEP(walk); if (n < (int) a->capacity) ((Oid *) a->indexes)[n++] = oid; }
+	a->count = n;
+BM25_REQUEST_END
+BM25_REQUEST_BEGIN(bm25_pg_index_keys, Bm25PgIndexKeys)
+	Relation idx = a->index; for (int k = 0; k < idx->rd_index->indnkeyatts; k++) ((int *) a->keys)[k] = idx->rd_index->indkey.values[k];
+	a->descriptor = RelationGetIndexExpressions(idx);
 BM25_REQUEST_END

@@ -66,6 +66,20 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_cm_stored_layout(p0: Handle, p1: Handle, out_b0: *mut bool, out_u0: *mut u32, out_u1: *mut u32) => *out_b0 = ((*p0.cast::<ColOps>()).stored_layout)(p1.cast(), out_u0, out_u1);
     pub sift_cm_take_leaves(p0: Handle, p1: Handle, out: *mut bool) => *out = (*p0.cast::<ColOps>()).take_leaves.is_some_and(|f| f(p1.cast()));
     pub sift_cm_track_trigger(p0: Handle, fcinfo: Handle, out: *mut u64) => *out = ((*p0.cast::<ColOps>()).track_trigger)(fcinfo.cast());
+    pub sift_cm_try_lock(parent: Handle, mode: i64, out: *mut bool) => *out = pg::ConditionalLockRelation(parent.cast(), mode as c_int);
+    pub sift_cm_unchanged(p1: Handle, heap: Handle, stamp: &sift_abi::ffi::CSiftConnStamp, snap: Handle, out_b1: &mut bool, out_b0: &mut bool) => {
+        let f = (*(*crate::am::index_api::sift_col_ops(p1.cast::<sift_abi::HostRel>().as_ref()).cast::<ColOps>()).journal).unchanged;
+        *out_b1 = f.is_some();
+        *out_b0 = f.is_some_and(|cb| cb(heap.cast(), p1.cast(), core::ptr::from_ref(stamp).cast(), snap.cast()));
+    };
+    pub sift_cm_names_catalog_exists(p0: Handle, out: *mut bool) => {
+        let schema = pg::get_namespace_oid(c"sift".as_ptr(), true);
+        *out = schema != 0 && pg::get_relname_relid(p0.cast(), schema) != 0;
+    };
+    pub sift_cm_names_qualified_names(ch: Handle, p1: Handle, p2: Handle, p3: Handle, out_p4: *mut Handle, out_p5: *mut Handle) => {
+        *out_p4 = pg::quote_qualified_identifier(ch.cast(), p1.cast()).cast();
+        *out_p5 = pg::quote_qualified_identifier(p2.cast(), p3.cast()).cast();
+    };
 }
 
 sift_pg_base::pg_extern! {
@@ -97,7 +111,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_names_append_option(p1: Handle, text: Handle, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_before_ddl(fcinfo: Handle, out_u0: *mut u64, out_p1: *mut Handle, out_p2: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_capture_identity(heap: Handle, p1: Handle, out_b0: *mut bool, out_u0: *mut u64, out_u1: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_catalog_exists(p0: Handle, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_change_info(p0: *const sift_pg_sys::pg::Node, u0: u64, out_i0: *mut i64, out_p1: *mut Handle, out_p2: *mut Handle, out_p3: *mut Handle, out_u1: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_check_rename(p0: Handle, follow_ddl: sift_pg_base::host_type!(c_unsafe, (Handle, ErrorBuf), Status), eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_expression_refs(p1: *const core::ffi::c_char, text: *const core::ffi::c_char, out_p2: *mut Handle, out_p3: *mut Handle, out_i0: *mut i64, eb: ErrorBuf) -> Status;
@@ -106,7 +119,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_names_namespace(host: u64, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_parse_options(p0: Handle, from: Handle, to: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_positions(indexoid: u64, attno: i64, p0: Handle, out_p1: *mut Handle, out_i1: *mut i64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_qualified_names(ch: Handle, p1: Handle, p2: Handle, p3: Handle, out_p4: *mut Handle, out_p5: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_rekey(heap: Handle, p1: Handle, bhash: u64, shash: u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_rename_attribute(indexoid: u64, pos: i64, p0: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_names_sample(p0: Handle, p1: Handle, p2: Handle, sift_rs_suggest_walk_doc: Handle, i0: i64, i1: i64, eb: ErrorBuf) -> Status;
@@ -144,8 +156,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_th_register_swap_xact(b0: bool);
     pub fn sift_cm_track_context(out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_trigger_info(fcinfo: Handle) -> CmTriggerInfo;
-    pub fn sift_cm_try_lock(parent: Handle, mode: i64, out: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_unchanged(p1: Handle, heap: Handle, stamp: &sift_abi::ffi::CSiftConnStamp, snap: Handle, out_b1: &mut bool, out_b0: &mut bool, eb: ErrorBuf) -> Status;
 }
 pub use sift_col_api::leaves_access_wire_types::{CmFormatFlags, CmIndexFlags, CmSnapshot};
 #[repr(C)]
