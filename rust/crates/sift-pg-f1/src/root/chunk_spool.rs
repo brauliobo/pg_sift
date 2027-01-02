@@ -1,8 +1,6 @@
 use crate::codec_policy::{SiftCcPolicy, sift_cc_policy_parse};
 use crate::col::compress::sift_colz_available;
-use crate::col::pg_prim::{
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_disarm_drop, sift_host_buffile_write,
-};
+use crate::col::pg_prim::{sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_disarm_drop};
 use crate::common::host_out;
 use crate::core::batch::{SiftColRowRefC, sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset};
 use crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
@@ -84,15 +82,9 @@ fn put_chunk(file: Option<&sift_abi::HostBufFile>, data: &[u8]) -> Result<(), Si
     let Some(file) = file else {
         return Ok(());
     };
-    let len = data.len() as u32;
-    unsafe {
-        sift_pg_base::host_result!(sift_host_buffile_write(
-            file.as_ptr().cast(),
-            (&raw const len).cast(),
-            size_of::<u32>()
-        ))?;
-        sift_pg_base::host_result!(sift_host_buffile_write(file.as_ptr().cast(), data.as_ptr().cast(), data.len()))
-    }
+    let fnn = core::ptr::NonNull::from(file);
+    sift_pg_base::c::buffile_write_bytes(fnn, &(data.len() as u32).to_ne_bytes())?;
+    sift_pg_base::c::buffile_write_bytes(fnn, data)
 }
 fn create_spool_inner<'a>(
     parent: &'a HostMemCtx,

@@ -83,7 +83,7 @@ pub extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         bulk.add_tuple(&*tup.cast())?;
                     }
-                    crate::table::f2::pg::end_sort(sort)?;
+                    crate::table::f2::pg::end_sort(core::ptr::NonNull::new(sort))?;
                 } else if mode == 2 {
                     let iscan = crate::table::f2::pg::begin_index_scan(
                         old_table.as_ptr().cast(),

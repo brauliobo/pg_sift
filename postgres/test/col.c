@@ -384,6 +384,27 @@ SiftStatus sift_cm_test_eq_selectivity(void *p0, uint64 *result_out, SiftErrBuf 
 			(*result_out = DirectFunctionCall4Coll(eqsel, PG_GET_COLLATION(), PG_GETARG_DATUM(0),
 												   PG_GETARG_DATUM(1), PG_GETARG_DATUM(2), PG_GETARG_DATUM(3)))));
 }
+typedef struct FlipCtx {
+	Relation index;
+	const SiftSegEntry *entry;
+	uint64 at;
+	uint8 mask;
+	MemoryContext cx;
+	bool super_only;
+} FlipCtx;
+static void sift_test_flip_segment(void *arg) {
+	FlipCtx *ctx = arg;
+	SiftColSegment *seg;
+	sift_test_seg_flip_at = ctx->at;
+	sift_test_seg_flip_mask = ctx->mask;
+	seg = sift_cseg_open(ctx->index, ctx->entry, ctx->cx);
+	if (ctx->super_only)
+		sift_cseg_verify_super(seg);
+	else
+		sift_cseg_verify(seg);
+	sift_test_seg_flip_at = UINT64_MAX;
+	sift_cseg_close(seg);
+}
 SiftStatus sift_cm_test_flip_refused(void *p0, void *entry, uint64 off, uint64 u1, bool which, bool *result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "segment damage");
 	SiftErrCtx errctx;

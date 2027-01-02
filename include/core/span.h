@@ -83,11 +83,6 @@ size_t		sift_host_mem_budget_bytes(uint8_t budget_class, int32_t npart, int32_t 
 void		sift_host_pin_heap(void);
 SiftStatus sift_host_buf_read(HostRel *rel, uint32_t blkno, uint8_t lock_mode, HostBuf *out, SiftErrBuf *err);
 void		sift_host_buf_release(HostBuf *buf);
-SiftStatus	sift_host_buffile_create_temp(bool inter_xact, HostBufFile **out, SiftErrBuf *err);
-SiftStatus	sift_host_buffile_write(HostBufFile *f, const uint8_t *data, size_t len, SiftErrBuf *err);
-SiftStatus	sift_host_buffile_read_exact(HostBufFile *f, uint8_t *dst, size_t len, SiftErrBuf *err);
-SiftStatus sift_host_buffile_seek(HostBufFile *f, int32_t fileno, int64_t offset, int32_t whence, SiftErrBuf *err);
-void		sift_host_buffile_close(HostBufFile *f);
 uint32_t	sift_host_hash_bytes(const uint8_t *data, size_t len);
 uint64_t	sift_host_hash_bytes_ext(const uint8_t *data, size_t len, uint64_t seed);
 uint64_t	sift_host_hash_u32_ext(uint32_t k, uint64_t seed);

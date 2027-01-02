@@ -65,8 +65,13 @@ impl<'a> HybFill<'a> {
                     .ok_or_else(crate::storage::common::oom_err)?;
                 if len > 0 {
                     let (fileno, foff) = sift_f2_compact::hybrid_ops::HybridSpillCursor::seek_pos(og.spill_off);
-                    sift_pg_base::c::buffile_seek(hx.spill_file, fileno, foff, 0)?;
-                    sift_pg_base::c::buffile_read_exact(hx.spill_file, record.as_mut_ptr().cast(), len)?;
+                    let fnn = core::ptr::NonNull::new(hx.spill_file)
+                        .ok_or_else(|| sift_host::SiftError::invariant("missing hybrid spill file"))?;
+                    sift_pg_base::c::buffile_seek_pos(fnn, fileno, foff, 0)?;
+                    sift_pg_base::c::buffile_read_bytes(
+                        fnn,
+                        sift_pg_base::guard::opt_slice_mut(record.as_mut_ptr().cast(), len),
+                    )?;
                 }
                 Ok(record)
             } else if og.remapped {

@@ -8,10 +8,7 @@ use super::seg_abi::{
 use super::segment::{field_block, seg_corrupt_err, seg_docs_rs, seg_nfields_rs, seg_page_rs, seg_sb_dirty_rs};
 use crate::SiftTermInfo;
 use crate::bitmap_api::{cur_next, cur_seek};
-use crate::c::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
-    sift_host_buffile_write,
-};
+use crate::c::{buffile_close_file, buffile_create_temp, buffile_read_bytes, buffile_seek_pos, buffile_write_bytes};
 use crate::livebounds_api::seg_post_open;
 use crate::matcher::TermMatcher;
 use crate::posting_tf_api::sift_post_group_tf;
@@ -21,7 +18,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 use std::collections::BTreeMap;
 const SLOT_BITS: usize = 17;
@@ -143,10 +139,10 @@ fn spill_write(p: &mut SpillPart, recs: &[SpillRec]) -> Result<(), SiftError> {
     }
     unsafe {
         if p.file.is_null() {
-            host_result!(sift_host_buffile_create_temp(false, &raw mut p.file))?;
+            p.file = buffile_create_temp(false)?.as_ptr();
         }
-        let bytes = core::mem::size_of_val(recs);
-        host_result!(sift_host_buffile_write(p.file, recs.as_ptr().cast(), bytes))?;
+        let bytes = sift_pg_base::guard::opt_slice(recs.as_ptr().cast::<u8>(), core::mem::size_of_val(recs));
+        buffile_write_bytes(ptr::NonNull::new_unchecked(p.file), bytes)?;
         p.n += recs.len() as u64;
     }
     Ok(())
@@ -154,7 +150,7 @@ fn spill_write(p: &mut SpillPart, recs: &[SpillRec]) -> Result<(), SiftError> {
 fn spill_close_all(parts: &mut [SpillPart]) {
     for p in parts {
         if !p.file.is_null() {
-            unsafe { sift_host_buffile_close(p.file) };
+            buffile_close_file(ptr::NonNull::new(p.file));
             p.file = ptr::null_mut();
         }
     }
@@ -394,18 +390,21 @@ fn union_emit_parts(u: &mut UnionCtx<'_>, mut parts: Vec<SpillPart>) -> Result<(
                 if rem == 0 {
                     continue;
                 }
-                host_result!(sift_host_buffile_seek(sp.file, 0, 0, 0))?;
+                let fnn = ptr::NonNull::new_unchecked(sp.file);
+                buffile_seek_pos(fnn, 0, 0, 0)?;
                 if sp.lo < sp.hi && rem * 4 > u.budget {
                     let (mut sub, subw) = spill_init(sp.lo, sp.hi);
                     let mut out = [[SpillRec::default(); 64]; SPILL_PARTS];
                     let mut nout = [0usize; SPILL_PARTS];
                     while rem > 0 {
                         let n = (rem as usize).min(SPILL_IO_CAP);
-                        if let Err(e) = host_result!(sift_host_buffile_read_exact(
-                            sp.file,
-                            buf.as_mut_ptr().cast(),
-                            n * size_of::<SpillRec>()
-                        )) {
+                        if let Err(e) = buffile_read_bytes(
+                            fnn,
+                            sift_pg_base::guard::opt_slice_mut(
+                                buf.as_mut_ptr().cast::<u8>(),
+                                n * size_of::<SpillRec>(),
+                            ),
+                        ) {
                             spill_close_all(&mut sub);
                             return Err(e);
                         }
@@ -431,7 +430,7 @@ fn union_emit_parts(u: &mut UnionCtx<'_>, mut parts: Vec<SpillPart>) -> Result<(
                             return Err(e);
                         }
                     }
-                    sift_host_buffile_close(sp.file);
+                    buffile_close_file(Some(fnn));
                     sp.file = ptr::null_mut();
                     union_emit_parts(u, sub)?;
                     continue;
@@ -448,19 +447,22 @@ fn union_emit_parts(u: &mut UnionCtx<'_>, mut parts: Vec<SpillPart>) -> Result<(
                     mut f: impl FnMut(&SpillRec),
                 ) -> Result<(), SiftError> {
                     unsafe {
+                        let fnn = ptr::NonNull::new_unchecked(sp.file);
                         while rem > 0 {
                             let n = (rem as usize).min(SPILL_IO_CAP);
-                            host_result!(sift_host_buffile_read_exact(
-                                sp.file,
-                                buf.as_mut_ptr().cast(),
-                                n * size_of::<SpillRec>()
-                            ))?;
+                            buffile_read_bytes(
+                                fnn,
+                                sift_pg_base::guard::opt_slice_mut(
+                                    buf.as_mut_ptr().cast::<u8>(),
+                                    n * size_of::<SpillRec>(),
+                                ),
+                            )?;
                             for rec in &buf[..n] {
                                 f(rec);
                             }
                             rem -= n as u64;
                         }
-                        sift_host_buffile_close(sp.file);
+                        buffile_close_file(Some(fnn));
                         sp.file = ptr::null_mut();
                     }
                     Ok(())

@@ -2,7 +2,7 @@ use crate::abi::agg::CSiftHugeBytes;
 use crate::abi::par::{SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE};
 use crate::abi::pg_leaves::{
     MemoryContextAlloc, PG_MAX_ALLOC_SIZE, c_try, ereport_err, float_overflow_error, pwt_pg_entry, repalloc_huge_try,
-    sift_fast_budget_close, sift_fast_budget_join, sift_fast_budget_leave, sift_pwt_invariant, u64_p,
+    sift_pwt_invariant, u64_p,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggExt};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_NO_EXT};
@@ -64,16 +64,62 @@ pub unsafe fn sift_alloc_grow(cap: usize, need: usize, what: *const c_char) -> u
     }
 }
 #[inline]
+fn with_budget_lock<R>(
+    budget: &crate::abi::par::CSiftParMemBudget,
+    f: impl FnOnce(&crate::abi::par::CSiftParMemBudget) -> R,
+) -> R {
+    let lock = (&raw const budget.lock).cast::<sift_pg_sys::pg::slock_t>().cast_mut();
+    // SAFETY: `budget` is initialized in shared memory.
+    unsafe {
+        sift_pg_base::pg::externs::sift_shm_host_spin_lock(lock);
+        let res = f(budget);
+        sift_pg_base::pg::externs::sift_shm_host_spin_unlock(lock);
+        res
+    }
+}
+#[inline]
 pub unsafe fn sift_par_budget_join(b: *mut c_void, gen_v: u32) -> bool {
-    unsafe { sift_fast_budget_join(b.cast(), u64::from(gen_v)) != 0 }
+    // SAFETY: caller provides a valid `CSiftParMemBudget` pointer.
+    with_budget_lock(unsafe { &*b.cast() }, |budget| {
+        let active = budget.active_workers.load(Ordering::Relaxed);
+        let claimed = budget.claimed.load(Ordering::Relaxed);
+        let slots = budget.slots.load(Ordering::Relaxed);
+        let ok = gen_v == budget.generation.load(Ordering::Relaxed) && claimed < slots && budget.slot_bytes > 0;
+        if ok {
+            let reserved = budget.reserved_bytes.load(Ordering::Relaxed) + u64::from(active + 1) * budget.slot_bytes;
+            debug_assert!(reserved <= budget.total_budget);
+            budget.claimed.store(claimed + 1, Ordering::Relaxed);
+            let peak = budget.peak_reserved.load(Ordering::Relaxed).max(reserved);
+            budget.peak_reserved.store(peak, Ordering::Relaxed);
+            budget.active_workers.store(active + 1, Ordering::Relaxed);
+        }
+        ok
+    })
 }
 #[inline]
 pub unsafe fn sift_par_budget_leave(b: *mut c_void, gen_v: u32) -> bool {
-    unsafe { sift_fast_budget_leave(b.cast(), u64::from(gen_v)) != 0 }
+    // SAFETY: caller provides a valid `CSiftParMemBudget` pointer.
+    with_budget_lock(unsafe { &*b.cast() }, |budget| {
+        let active = budget.active_workers.load(Ordering::Relaxed);
+        let ok = gen_v == budget.generation.load(Ordering::Relaxed) && active > 0;
+        if ok {
+            budget.active_workers.store(active - 1, Ordering::Relaxed);
+        }
+        ok
+    })
 }
 #[inline]
 pub unsafe fn sift_par_budget_close(b: *mut c_void, consumers: u32) -> bool {
-    unsafe { sift_fast_budget_close(b.cast(), u64::from(consumers)) != 0 }
+    // SAFETY: caller provides a valid `CSiftParMemBudget` pointer.
+    with_budget_lock(unsafe { &*b.cast() }, |budget| {
+        let claimed = budget.claimed.load(Ordering::Relaxed);
+        let slots = budget.slots.load(Ordering::Relaxed);
+        let ok = consumers >= claimed && consumers <= slots;
+        if ok {
+            budget.slots.store(consumers, Ordering::Relaxed);
+        }
+        ok
+    })
 }
 #[inline]
 pub fn sift_collate_is_c(collid: u32) -> bool {

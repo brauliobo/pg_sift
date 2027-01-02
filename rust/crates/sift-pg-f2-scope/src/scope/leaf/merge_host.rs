@@ -199,7 +199,7 @@ impl MergeHost {
     pub(crate) fn finish_input(&mut self) -> Result<(), SiftError> {
         let sort = self.sort()?;
         // SAFETY: the sort is open.
-        call_host_init(scan::TuplesortPerformsort::new(sort.state.cast()), |r, e| unsafe { r.call(e) }).map(drop)
+        unsafe { sift_pg_base::pg::tuplesort_performsort(&mut *sort.state.cast()) }
     }
 
     /// The next row in the order of key and month. The key lives until the next call.
@@ -234,7 +234,9 @@ impl Drop for MergeHost {
         let Some(sort) = self.sort.take() else { return };
         // SAFETY: the sort and its slots belong to this merge alone, and their memory is still there.
         unsafe {
-            scan::EndSort::new(sort.state.cast()).query();
+            if let Some(st) = core::ptr::NonNull::new(sort.state.cast()) {
+                let _ = sift_pg_base::pg::tuplesort_end(st);
+            }
             for slot in [sort.put, sort.get] {
                 scan::ExecDropSingleTupleTableSlot::new(slot.cast()).query();
             }

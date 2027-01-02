@@ -2,7 +2,7 @@
 
 use core::ffi::CStr;
 use core::marker::PhantomData;
-use core::ptr::{self, NonNull};
+use core::ptr::NonNull;
 
 use sift_abi::HostBufFile;
 use sift_host::SiftError;
@@ -10,11 +10,7 @@ use sift_pg_sys::pg::FileSet;
 
 use super::spill::SEEK_SET;
 use super::{FileSetRef, SharedSpill, SpillFile, SpillPos};
-use crate::c::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
-    sift_host_buffile_write,
-};
-use crate::host_result;
+use crate::c::{buffile_close_file, buffile_create_temp, buffile_read_bytes, buffile_seek_pos, buffile_write_bytes};
 
 /// Dropping a file removes it. Between a write and a read there must be a seek.
 pub(super) type Handle = NonNull<HostBufFile>;
@@ -22,12 +18,7 @@ pub(super) type Set = ();
 
 impl SpillFile {
     pub fn for_query() -> Result<Self, SiftError> {
-        let mut file = ptr::null_mut();
-        // SAFETY: the host fills the pointer or reports an error.
-        unsafe { host_result!(sift_host_buffile_create_temp(false, &raw mut file)) }?;
-        NonNull::new(file)
-            .map(|file| Self(file, PhantomData))
-            .ok_or_else(|| SiftError::invariant("the host made no spill file"))
+        Ok(Self(buffile_create_temp(false)?, PhantomData))
     }
 
     pub fn open_in(_set: FileSetRef<'_>, _name: &CStr) -> Result<Self, SiftError> {
@@ -36,19 +27,16 @@ impl SpillFile {
 
     /// Writes at the position and moves it.
     pub fn write(&self, bytes: &[u8]) -> Result<(), SiftError> {
-        // SAFETY: the file is open.
-        unsafe { host_result!(sift_host_buffile_write(self.0.as_ptr(), bytes.as_ptr(), bytes.len())) }
+        buffile_write_bytes(self.0, bytes)
     }
 
     /// Fills `dst` from the position and moves it. A file that ends before is an error.
     pub fn read(&self, dst: &mut [u8]) -> Result<(), SiftError> {
-        // SAFETY: the file is open and `dst` has room for its length.
-        unsafe { host_result!(sift_host_buffile_read_exact(self.0.as_ptr(), dst.as_mut_ptr(), dst.len())) }
+        buffile_read_bytes(self.0, dst)
     }
 
     pub fn seek(&self, to: SpillPos) -> Result<(), SiftError> {
-        // SAFETY: the file is open.
-        unsafe { host_result!(sift_host_buffile_seek(self.0.as_ptr(), to.part, to.at, SEEK_SET)) }
+        buffile_seek_pos(self.0, to.part, to.at, SEEK_SET)
     }
 
     pub fn rewind(&self) -> Result<(), SiftError> {
@@ -58,8 +46,7 @@ impl SpillFile {
 
 impl Drop for SpillFile {
     fn drop(&mut self) {
-        // SAFETY: the file is open, and nobody uses it after this.
-        unsafe { sift_host_buffile_close(self.0.as_ptr()) };
+        buffile_close_file(Some(self.0));
     }
 }
 

@@ -31,33 +31,108 @@ unsafe extern "C" {
     pub fn sift_host_mem_pressure(tracker: *mut HostMemTracker, exact: bool) -> u8;
     pub fn sift_host_mem_budget_bytes(budget_class: u8, npart: i32, nops: i32) -> usize;
     pub fn sift_host_pin_heap();
-    pub fn sift_host_buffile_create_temp(
-        inter_xact: bool,
-        out: *mut *mut HostBufFile,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_buffile_write(
-        f: *mut HostBufFile,
-        data: *const u8,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_buffile_read_exact(
-        f: *mut HostBufFile,
-        dst: *mut u8,
-        len: usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_buffile_seek(
+    pub fn sift_host_limit_get(name: *const core::ffi::c_char, def: i64) -> i64;
+    pub fn sift_host_log(level: u8, msg: *const u8, len: usize);
+}
+#[cfg(not(feature = "host-pg"))]
+unsafe extern "C" {
+    fn sift_host_buffile_create_temp(inter_xact: bool, out: *mut *mut HostBufFile, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_host_buffile_write(f: *mut HostBufFile, data: *const u8, len: usize, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_host_buffile_read_exact(f: *mut HostBufFile, dst: *mut u8, len: usize, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_host_buffile_seek(
         f: *mut HostBufFile,
         fileno: i32,
         offset: i64,
         whence: i32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_host_buffile_close(f: *mut HostBufFile);
-    pub fn sift_host_limit_get(name: *const core::ffi::c_char, def: i64) -> i64;
-    pub fn sift_host_log(level: u8, msg: *const u8, len: usize);
+    fn sift_host_buffile_close(f: *mut HostBufFile);
+}
+pub fn buffile_create_temp(inter_xact: bool) -> Result<core::ptr::NonNull<HostBufFile>, SiftError> {
+    // SAFETY: `BufFileCreateTemp` / `sift_host_buffile_create_temp` allocates in the current context.
+    let raw: *mut HostBufFile = unsafe {
+        #[cfg(feature = "host-pg")]
+        {
+            crate::pg::pg_try_call(|| sift_pg_sys::pg::BufFileCreateTemp(inter_xact))?.cast()
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            let mut out = core::ptr::null_mut();
+            crate::host_result!(sift_host_buffile_create_temp(inter_xact, &raw mut out))?;
+            out
+        }
+    };
+    core::ptr::NonNull::new(raw).ok_or_else(|| SiftError::invariant("no temporary file"))
+}
+pub fn buffile_write_bytes(file: core::ptr::NonNull<HostBufFile>, data: &[u8]) -> Result<(), SiftError> {
+    // SAFETY: `file` is an open `BufFile` and `data` is readable for `data.len()` bytes.
+    unsafe {
+        #[cfg(feature = "host-pg")]
+        {
+            crate::pg::pg_try_call(|| {
+                sift_pg_sys::pg::BufFileWrite(file.as_ptr().cast(), data.as_ptr().cast(), data.len());
+            })
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            crate::host_result!(sift_host_buffile_write(file.as_ptr(), data.as_ptr(), data.len()))
+        }
+    }
+}
+pub fn buffile_read_bytes(file: core::ptr::NonNull<HostBufFile>, dst: &mut [u8]) -> Result<(), SiftError> {
+    // SAFETY: `file` is an open `BufFile` and `dst` is writable for `dst.len()` bytes.
+    unsafe {
+        #[cfg(feature = "host-pg")]
+        {
+            crate::pg::pg_try_call(|| {
+                sift_pg_sys::pg::BufFileReadExact(file.as_ptr().cast(), dst.as_mut_ptr().cast(), dst.len());
+            })
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            crate::host_result!(sift_host_buffile_read_exact(file.as_ptr(), dst.as_mut_ptr(), dst.len()))
+        }
+    }
+}
+pub fn buffile_seek_pos(
+    file: core::ptr::NonNull<HostBufFile>,
+    fileno: i32,
+    offset: i64,
+    whence: i32,
+) -> Result<(), SiftError> {
+    // SAFETY: `file` is an open `BufFile`.
+    let rc: i32 = unsafe {
+        #[cfg(feature = "host-pg")]
+        {
+            crate::pg::pg_try_call(|| sift_pg_sys::pg::BufFileSeek(file.as_ptr().cast(), fileno, offset as _, whence))?
+        }
+        #[cfg(not(feature = "host-pg"))]
+        {
+            crate::host_result!(sift_host_buffile_seek(file.as_ptr(), fileno, offset, whence))?;
+            0
+        }
+    };
+    if rc != 0 {
+        #[cfg(feature = "host-pg")]
+        return Err(SiftError::host_sqlstate(
+            sift_pg_sys::pg::ERRCODE_IO_ERROR as u32,
+            "could not seek temporary spill file",
+        ));
+        #[cfg(not(feature = "host-pg"))]
+        return Err(SiftError::invariant("could not seek temporary spill file"));
+    }
+    Ok(())
+}
+pub fn buffile_close_file(file: Option<core::ptr::NonNull<HostBufFile>>) {
+    if let Some(file) = file {
+        // SAFETY: `file` is an open `BufFile` not used again after this call.
+        unsafe {
+            #[cfg(feature = "host-pg")]
+            sift_pg_sys::pg::BufFileClose(file.as_ptr().cast());
+            #[cfg(not(feature = "host-pg"))]
+            sift_host_buffile_close(file.as_ptr());
+        }
+    }
 }
 #[inline]
 fn c_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
@@ -117,16 +192,6 @@ impl Host for CAbiHost {
         unsafe { sift_host_log(level, msg.as_ptr(), msg.len()) }
     }
 }
-pub unsafe fn buffile_write(file: *mut HostBufFile, data: *const u8, len: usize) -> Result<(), SiftError> {
-    unsafe { crate::host_result!(sift_host_buffile_write(file, data, len)) }
-}
-pub unsafe fn buffile_read_exact(file: *mut HostBufFile, dst: *mut u8, len: usize) -> Result<(), SiftError> {
-    unsafe { crate::host_result!(sift_host_buffile_read_exact(file, dst, len)) }
-}
-pub unsafe fn buffile_seek(file: *mut HostBufFile, fileno: i32, offset: i64, whence: i32) -> Result<(), SiftError> {
-    unsafe { crate::host_result!(sift_host_buffile_seek(file, fileno, offset, whence)) }
-}
-
 /// The limit `name`, or `def` when no test has changed it.
 pub fn limit_of(name: &core::ffi::CStr, def: i64) -> i64 {
     // SAFETY: C compares the terminated name with its table of limits and keeps no pointer.

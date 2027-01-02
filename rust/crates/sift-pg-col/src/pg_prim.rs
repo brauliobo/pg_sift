@@ -182,7 +182,6 @@ sift_pg_base::pg_plain_fns! {
     };
     pub sift_cpg_mem_budget(kind: c_int, npart: c_int, div: c_int) -> usize => sift_mem_budget_bytes(kind, npart, div);
 }
-pub use crate::pg::externs::{sift_host_buffile_read_exact, sift_host_buffile_write};
 pub type Rows<'a> = sift_pg_base::pg::borrow::PgRef<'a, sift_pg_base::sys::pg::ReturnSetInfo>;
 pub fn rel_must_exist(oid: u32) -> Result<u32, SiftError> {
     crate::leaves::safe::rel_must_exist(oid)

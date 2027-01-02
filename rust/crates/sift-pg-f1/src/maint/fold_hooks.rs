@@ -3,7 +3,6 @@ use crate::abi::consts::ACCESS_SHARE_LOCK;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mem_budget,
-    sift_host_buffile_write,
 };
 use crate::common::host_out;
 use crate::leaf::pg;
@@ -290,7 +289,10 @@ impl FoldHost for Fold<'_> {
                 self.spill = ptr::NonNull::new(guard(|| BufFileCreateTemp(false))?.cast());
             }
             let spill = self.spill.ok_or_else(|| SiftError::invariant("missing fold spill"))?;
-            host_result!(sift_host_buffile_write(spill.as_ptr().cast(), self.keys.cast().as_ptr(), n as usize * 8))
+            sift_pg_base::c::buffile_write_bytes(
+                spill.cast(),
+                sift_pg_base::guard::opt_slice(self.keys.cast().as_ptr(), n as usize * 8),
+            )
         }
     }
     fn rewind_spill(&mut self) -> Result<(), SiftError> {

@@ -88,7 +88,7 @@ pub struct CSiftParMemBudget {
     pub peak_reserved: AtomicU64,
     pub generation: AtomicU32,
     pub claimed: AtomicU32,
-    lock: SharedBytes<72>,
+    pub(crate) lock: SharedBytes<72>,
 }
 /// C-ABI mirror of `SiftAggParDsmHdr` (`src/agg/gen/gen.h`, size 1536, align 128).
 #[repr(C, align(128))]

@@ -199,7 +199,7 @@ pub use sift_pg_macros::pg_entry;
 #[cfg(feature = "host-pg")]
 pub use snapshot::{RegisteredSnap, SnapFields, active_snapshot};
 #[cfg(feature = "host-pg")]
-pub use sort::RowSorter;
+pub use sort::{RowSorter, tuplesort_end, tuplesort_performsort};
 pub use spill::{FileSetRef, SharedSpill, SpillFile};
 pub use spill_pos::SpillPos;
 #[cfg(feature = "host-pg")]
@@ -221,4 +221,18 @@ pub use vec::PgVec;
 pub fn pg_special_vars() -> (u32, u32, u32) {
     let pg = sift_pg_sys::pg_layout();
     (pg.inner_var as u32, pg.outer_var as u32, pg.index_var as u32)
+}
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub fn path_disabled(path: &sift_pg_sys::pg::Path) -> bool {
+    #[cfg(feature = "pg17")]
+    // SAFETY: `disable_cost` is a PostgreSQL planner global.
+    {
+        path.startup_cost >= unsafe { sift_pg_sys::pg::disable_cost }
+    }
+    #[cfg(not(feature = "pg17"))]
+    {
+        path.disabled_nodes > 0
+    }
 }

@@ -1,7 +1,7 @@
 use crate::abi::agg::CSiftAggVexpr;
 use crate::abi::pg_leaves::{
-    c_try, fast_estate, fast_scan, fast_state, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_cur,
-    sift_fast_set_state, u64_p,
+    c_try, fast_estate, fast_scan, fast_set_state, fast_state, invariant_check, mcxt_alloc, mcxt_alloc_aligned,
+    mcxt_alloc0, mcxt_cur, u64_p,
 };
 use crate::abi::pg_sys::{ExecShutdownNode, bms_add_member};
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
@@ -680,7 +680,7 @@ pub(crate) fn pull_qual_columns(bq_clauses: PgListRef<'_, c_void>) -> Result<PgS
     Ok(unsafe { PgSet::from_raw(attrs.cast()) })
 }
 pub(super) fn bind_column_state(node: PgRef<'_, PgCustomScanState>, state: PgRef<'_, super::col::ColScanStateRs>) {
-    let _ = unsafe { sift_fast_set_state(node.as_ptr().cast(), state.as_ptr().cast()) };
+    fast_set_state(unsafe { &*node.as_ptr().cast() }, state.as_ptr().expose_provenance());
 }
 pub(crate) fn open_column_run<'a>(
     ss: PgRef<'_, PgCustomScanState>,

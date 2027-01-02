@@ -1,7 +1,4 @@
-use core::{
-    marker::PhantomData,
-    ptr::{self, NonNull},
-};
+use core::{marker::PhantomData, ptr::NonNull};
 
 use sift_abi::HostBufFile;
 use sift_host::SiftError;
@@ -18,34 +15,26 @@ pub struct TempFile<'m> {
 
 impl<'m> TempFile<'m> {
     pub fn create(owner: McxtRef<'m>) -> Result<Self, SiftError> {
-        let mut file = ptr::null_mut();
-        // SAFETY: the buffer is allocated in the borrowed context, and this owner is its only user.
-        owner.switch(|| unsafe { crate::host_result!(c::sift_host_buffile_create_temp(false, &raw mut file)) })?;
-        let file = NonNull::new(file).ok_or_else(|| SiftError::invariant("no temporary file"))?;
+        let file = owner.switch(|| c::buffile_create_temp(false))?;
         Ok(Self { file, owner: PhantomData })
     }
     pub fn write(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
-        // SAFETY: this owner keeps the file open.
-        unsafe { c::buffile_write(self.file.as_ptr(), bytes.as_ptr(), bytes.len()) }
+        c::buffile_write_bytes(self.file, bytes)
     }
     pub fn rewind(&mut self) -> Result<(), SiftError> {
-        // SAFETY: this owner keeps the file open.
-        unsafe { c::buffile_seek(self.file.as_ptr(), 0, 0, 0) }
+        c::buffile_seek_pos(self.file, 0, 0, 0)
     }
     /// Moves to `offset` bytes from the start.
     pub fn seek(&mut self, offset: i64) -> Result<(), SiftError> {
-        // SAFETY: this owner keeps the file open.
-        unsafe { c::buffile_seek(self.file.as_ptr(), 0, offset, 0) }
+        c::buffile_seek_pos(self.file, 0, offset, 0)
     }
     pub fn read_exact(&mut self, bytes: &mut [u8]) -> Result<(), SiftError> {
-        // SAFETY: this owner keeps the file open.
-        unsafe { c::buffile_read_exact(self.file.as_ptr(), bytes.as_mut_ptr(), bytes.len()) }
+        c::buffile_read_bytes(self.file, bytes)
     }
 }
 
 impl Drop for TempFile<'_> {
     fn drop(&mut self) {
-        // SAFETY: this owner is unique and the file is still open.
-        unsafe { c::sift_host_buffile_close(self.file.as_ptr()) };
+        c::buffile_close_file(Some(self.file));
     }
 }

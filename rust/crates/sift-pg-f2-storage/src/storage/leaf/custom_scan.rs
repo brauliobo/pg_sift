@@ -1,7 +1,7 @@
 use core::ffi::c_void;
 use sift_abi::handles::UnRun;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_sys::pg::{PlanState, Tuplesortstate, Tuplestorestate};
+use sift_pg_sys::pg::{PlanState, Tuplestorestate};
 mod explain;
 mod paths;
 leaf_request!(ExplainPropertyText(state, label, value), rust, in state: *mut sift_abi::PgExplainState, in label: *mut core::ffi::c_char, in value: *mut core::ffi::c_char);
@@ -106,7 +106,6 @@ leaf_request!(TableSlotCreate(arg0), rust, out arg0: *mut sift_abi::HostRel);
 leaf_request!(TtsValues(index0, arg0), ffi sift_pg_f2exec_tts_values, out arg0: *mut sift_abi::HostSlot, out arg1: *mut bool, out arg2: *mut sift_abi::PgTupleDesc, out index0: i32);
 leaf_request!(TuplesortBeginHeap(index1, arg0, arg1, arg2, arg3, arg4), ffi sift_pg_f2exec_tuplesort_begin_heap, out arg0: *mut sift_abi::PgTupleDesc, in arg1: *mut i16, in arg2: *mut u32, in arg3: *mut u32, in arg4: *mut bool, in index1: i32, in index2: i32);
 leaf_request!(TuplesortGettupleslot(arg0, arg1), rust, in arg0: *mut sift_pg_sys::pg::Tuplesortstate, in arg1: *mut sift_abi::HostSlot, out flag0: bool);
-leaf_request!(TuplesortPerformsort(arg0), ffi sift_pg_tuplesort_perform, in arg0: *mut Tuplesortstate);
 leaf_request!(TuplesortPuttupleslot(arg0, arg1), rust, in arg0: *mut sift_pg_sys::pg::Tuplesortstate, in arg1: *mut sift_abi::HostSlot);
 leaf_request!(TuplestoreBeginHeap, rust, out arg0: *mut Tuplestorestate);
 leaf_request!(TuplestorePutvalues(arg0, arg1, arg2, arg3), rust, in arg0: *mut sift_pg_sys::pg::Tuplestorestate, in arg1: *mut sift_abi::PgTupleDesc, in arg2: *mut u64, in arg3: *mut bool);
@@ -163,7 +162,6 @@ leaf_request!(EmitChunk(buffer, emit, fact, elements, keep, late, elements_len, 
 leaf_request!(NewUnnest(state, shared, pipe, used, threads, columns, elements, left), ffi sift_pg_f2exec_par_unnest_new, out state: *mut sift_abi::HostMemCtx, in shared: *mut sift_abi::handles::SiftParWordShape, in pipe: *mut sift_abi::handles::SiftAggPipe, in used: u32, in threads: i32, in columns: i32, in elements: i32, in left: bool);
 leaf_request!(NewGroupSink(sink, shared, bytes, threads), ffi sift_pg_f2exec_agg_gsink_new, out sink: *mut sift_abi::HostMemCtx, in shared: *mut sift_abi::handles::SiftParWordShape, in bytes: u64, in threads: i32);
 leaf_request!(CreateArenas(arenas, bytes, threads), ffi sift_pg_f2exec_par_arenas_create, out arenas: *mut sift_abi::HostMemCtx, in bytes: u64, in threads: i32);
-leaf_request!(EndSort(sort), ffi sift_pg_tuplesort_end, in sort: *mut sift_pg_sys::pg::Tuplesortstate);
 pub use explain::sift_pg_f2exec_agg_route_keys as agg_route_keys;
 pub use explain::sift_pg_f2exec_derived_list_close as derived_list_close;
 pub use explain::sift_pg_f2exec_derived_list_load_deps as derived_list_load_deps;

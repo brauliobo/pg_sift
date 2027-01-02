@@ -25,9 +25,8 @@ use sift_abi::{HostBufFile, HostMemCtx};
 use sift_codec::CcPolicy;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_GQ_Q;
-use sift_pg_base::c::{sift_host_buffile_create_temp, sift_host_buffile_write};
+use sift_pg_base::c::{buffile_create_temp, buffile_write_bytes};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 pub use sift_pg_col::host::types::StringInfoDataC;
 pub const SIFT_ESET_BLOCK: usize = 512;
 /// C-ABI mirror of `SiftEnt` in `src/col/f1/portable.h`.
@@ -282,9 +281,9 @@ fn build_block(
             sink_len += cb.len() as u64;
             if sink_mem.len() >= mem_limit {
                 if sink_file.is_null() {
-                    host_result!(sift_host_buffile_create_temp(false, &mut sink_file))?;
+                    sink_file = buffile_create_temp(false)?.as_ptr();
                 }
-                host_result!(sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(),))?;
+                buffile_write_bytes(core::ptr::NonNull::new_unchecked(sink_file), &sink_mem)?;
                 sink_mem.clear();
             }
         }
@@ -312,9 +311,9 @@ fn build_block(
         let out = blob.as_ptr();
         let head_si: *mut u8 = (&raw mut (*out).head).cast();
         si_append(head_si.cast(), &head_bytes)?;
-        let last_si = if !sink_file.is_null() {
+        let last_si = if let Some(fnn) = core::ptr::NonNull::new(sink_file) {
             if !sink_mem.is_empty() {
-                host_result!(sift_host_buffile_write(sink_file, sink_mem.as_ptr(), sink_mem.len(),))?;
+                buffile_write_bytes(fnn, &sink_mem)?;
             }
             let output = blob.as_mut();
             output.file = sink_file;

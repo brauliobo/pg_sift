@@ -9,7 +9,7 @@ use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
 use sift_col_am::spool::stream_align_step;
 
 use crate::abi::consts::{SEEK_SET, SIFT_PAGE_DATA_OFFSET, SIFT_PT_SEGHEADER};
-use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_seek};
+use crate::c::{buffile_read_bytes, buffile_seek_pos};
 use crate::runtime::arena::{StackFmt, sift_util_raise};
 use crate::runtime::spool::{sift_spool_close, sift_spool_len, spool_read_try, spool_rewind_try};
 
@@ -191,18 +191,16 @@ fn sw_write_file_inner(
     file: &mut HostBufFile,
     mut len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `file` is a valid borrowed `HostBufFile`.
-    unsafe {
-        sift_pg_base::guard::call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))?;
-        let mut buf = vec![0u8; SPOOL_CHUNK];
-        while len > 0 {
-            let n = len.min(SPOOL_CHUNK as u64) as usize;
-            sift_pg_base::guard::call_host(|eb| sift_host_buffile_read_exact(file, buf.as_mut_ptr(), n, eb))?;
-            sw_write_try(sw, &buf[..n])?;
-            len -= n as u64;
-        }
-        Ok(())
+    let fnn = core::ptr::NonNull::from(file);
+    buffile_seek_pos(fnn, 0, 0, SEEK_SET)?;
+    let mut buf = vec![0u8; SPOOL_CHUNK];
+    while len > 0 {
+        let n = len.min(SPOOL_CHUNK as u64) as usize;
+        buffile_read_bytes(fnn, &mut buf[..n])?;
+        sw_write_try(sw, &buf[..n])?;
+        len -= n as u64;
     }
+    Ok(())
 }
 
 /// Copies `len` bytes from `file` (rewound to offset 0) into `sw`.

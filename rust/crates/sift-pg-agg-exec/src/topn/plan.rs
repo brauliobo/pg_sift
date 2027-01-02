@@ -6,10 +6,10 @@ use crate::abi::par::{
 };
 use crate::abi::pg_leaves::{
     ExplainPropertyBool, ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, agg_enabled,
-    alloc_null_safe_cstr, c_try, contain_volatile_functions, copyObjectImpl, exprCollation, exprType,
+    alloc_null_safe_cstr, c_try, contain_volatile_functions, copyObjectImpl, exprCollation, exprType, fast_disabled,
     get_equality_op_for_ordering_op, get_opcode, get_sortgroupclause_expr, get_sortgroupref_clause_noerr, lappend,
-    list_copy_head, list_iter_ptr, list_len, makeString, mcxt_cur, node_fields, node_tag, plan_param,
-    sift_fast_disabled, sift_plan_init, sift_strip_relabel, u64_p,
+    list_copy_head, list_iter_ptr, list_len, makeString, mcxt_cur, node_fields, node_tag, plan_param, sift_plan_init,
+    sift_strip_relabel, u64_p,
 };
 use crate::abi::win_topn::{CSiftAggTopNSpec, CSiftTournKey};
 use crate::consts::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
@@ -311,7 +311,7 @@ fn pg_reads_in_order(out: PgRef<'_, sift_pg_sys::pg::RelOptInfo>) -> Result<bool
                 cur = u64_p(node_fields::path_data(live(cur)?)[3]);
             }
             if node_tag(PgRef::from_raw(path.cast())) != PWT_TAG_CUSTOMPATH
-                && sift_fast_disabled(path.cast()) == 0
+                && !fast_disabled(&*path.cast())
                 && node_tag(PgRef::from_raw(cur.cast())) != PWT_TAG_SORTPATH
             {
                 return Ok(true);

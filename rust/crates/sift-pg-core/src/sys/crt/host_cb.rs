@@ -4,7 +4,6 @@ use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 sift_pg_base::pg_status! {
-    fn sift_agg_node_list(nodes: *const u64, count: c_int, conjunction: bool, out: *mut u64);
     pub fn sift_agg_pg_children(node: u64, kind: c_int, flags: c_int, skip_const_list: bool, out: *mut u64, cap: c_int, n_out: *mut c_int);
 }
 
@@ -128,7 +127,23 @@ ast_id2_try! {
 
 #[inline]
 pub fn pg_node_list(nodes: &[u64], conjunction: bool) -> Result<u64, SiftError> {
-    ast_result(|out, eb| unsafe { sift_agg_node_list(nodes.as_ptr(), nodes.len() as i32, conjunction, out, eb) })
+    if nodes.is_empty() {
+        return Ok(0);
+    }
+    // SAFETY: `nodes` holds valid PostgreSQL node pointers; `lappend` and `make_ands_explicit` run in a single `PG_TRY`.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let mut list: *mut sift_pg_base::sys::pg::List = core::ptr::null_mut();
+            for &node in nodes {
+                list = sift_pg_base::sys::pg::lappend(list, core::ptr::with_exposed_provenance_mut(node as usize));
+            }
+            if conjunction && !list.is_null() {
+                sift_pg_base::sys::pg::make_ands_explicit(list).addr() as u64
+            } else {
+                list.addr() as u64
+            }
+        })
+    }
 }
 
 #[derive(Debug)]

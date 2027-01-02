@@ -326,15 +326,6 @@ elem_count(const SiftColValue *v)
 	return v->isnull ? 0 : v->v.i;
 }
 extern void wbuf_put_piece(Page page, const void *pieces, Size count);
-typedef struct FlipCtx {
-	Relation index;
-	const SiftSegEntry *entry;
-	uint64 at;
-	uint8 mask;
-	MemoryContext cx;
-	bool super_only;
-} FlipCtx;
-extern void sift_test_flip_segment(void *arg);
 typedef struct OrderCtx OrderCtx;
 typedef struct BoundKey BoundKey;
 #ifdef SIFT_TESTING

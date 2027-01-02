@@ -170,7 +170,7 @@ pub extern "C" fn sift_agg_inset_of(
     out: Option<&mut CSiftAggInSet>,
 ) -> bool {
     let (Some(inp), Some(out)) = (inp, out) else { return false };
-    let clause = clause.map_or(ptr::null(), |n| n.as_ptr().cast::<c_void>());
+    let clause = clause.map_or(ptr::null(), |n| n.as_ptr());
     let keep = keep.as_ptr();
     let params = params.map_or(ptr::null_mut(), |p| p.as_ptr().cast::<c_void>());
     let inp: *mut SiftAggInputC = inp;

@@ -1,42 +1,6 @@
 #include "postgres.h"
 #include "postgres/pg_exec_group.h"
 #include "postgres/pg_plan.h"
-static inline bool sift_par_budget_close(SiftParMemBudget *b, uint32 launched) {
-	bool		ok;
-	SpinLockAcquire(&b->lock);
-	ok = launched >= b->claimed && launched <= b->slots;
-	if (ok)
-		b->slots = launched;
-	SpinLockRelease(&b->lock);
-	return ok;
-}
-static inline bool sift_par_budget_join(SiftParMemBudget *b, uint32 generation) {
-	bool		ok;
-	uint32		active;
-	SpinLockAcquire(&b->lock);
-	active = pg_atomic_read_u32(&b->active_workers);
-	ok = generation == b->generation && b->claimed < b->slots && b->slot_bytes > 0;
-	if (ok) {
-		const uint64 reserved = pg_atomic_read_u64(&b->reserved_bytes) + (active + 1) * b->slot_bytes;
-		Assert(reserved <= b->total_budget);
-		b->claimed++;
-		b->peak_reserved = Max(b->peak_reserved, reserved);
-		pg_atomic_write_u32(&b->active_workers, active + 1);
-	}
-	SpinLockRelease(&b->lock);
-	return ok;
-}
-static inline bool sift_par_budget_leave(SiftParMemBudget *b, uint32 generation) {
-	bool		ok;
-	uint32		active;
-	SpinLockAcquire(&b->lock);
-	active = pg_atomic_read_u32(&b->active_workers);
-	ok = generation == b->generation && active > 0;
-	if (ok)
-		pg_atomic_write_u32(&b->active_workers, active - 1);
-	SpinLockRelease(&b->lock);
-	return ok;
-}
 StaticAssertDecl(sizeof(SiftSipStats) == 32 && sizeof(SiftSipProbeState) == 80 &&
 					 sizeof(SiftAggBatch) == 48 && sizeof(SiftAggSource) == 48 && sizeof(SiftAggCol) == 44 &&
 					 sizeof(SiftAggBin) == 32 && sizeof(SiftAggBound) == 32 && sizeof(SiftAggRange) == 264 &&
@@ -49,7 +13,6 @@ StaticAssertDecl(jpiNull == 0 && jpiEqual == 8 && jpiNotEqual == 9 && jpiLess ==
 					 jpiFilter == 29 && jpiExists == 30 && jpiType == 31 && jpiStartsWith == 41 &&
 					 sizeof(JsonPathItem) <= 64,
 				 "JsonPathItem ABI");
-typedef SiftStatus (*IleMutCb)(void *node, void *ctx, void **res_out, bool *recurse_out, SiftErrBuf *err);
 typedef struct ChildBuf {
 	uint64 *out;
 	int n, cap;
@@ -182,45 +145,6 @@ SiftStatus sift_agg_pg_children(uint64 node, int kind, int flags, bool skip_cons
 	
 	);
 }
-typedef struct IleMutCtx {
-	IleMutCb cb;
-	void *ctx;
-	SiftStatus st;
-	SiftErrBuf *err;
-} IleMutCtx;
-static Node * ile_mut_trampoline(Node *n, IleMutCtx *m) {
-	void *res = NULL;
-	bool rec = false;
-	return (m->st != SIFT_STATUS_OK || n == NULL)								? NULL
-		   : ((m->st = m->cb(n, m->ctx, &res, &rec, m->err)) != SIFT_STATUS_OK) ? NULL
-		   : rec ? expression_tree_mutator(n, ile_mut_trampoline, m)
-				 : (Node *)res;
-}
-SiftStatus sift_ile_tree_mutate(void *node, bool is_query, int flags, IleMutCb cb, void *ctx, void **out, SiftErrBuf *err) {
-	SiftStatus st = SIFT_STATUS_OK;
-	IleMutCtx m = {.cb = cb, .ctx = ctx, .st = SIFT_STATUS_OK, .err = err};
-	*out = NULL;
-	SIFT_HOST_TRY(err, st) {
-		*out = is_query ? (void *)query_tree_mutator((Query *)node, ile_mut_trampoline, &m, flags)
-						: (void *)ile_mut_trampoline((Node *)node, &m);
-	}
-	SIFT_HOST_CATCH();
-	return st != SIFT_STATUS_OK ? st : m.st;
-}
-SiftStatus sift_agg_node_list(const uint64 *nodes, int count, bool conjunction, uint64 *out, SiftErrBuf *err)
-{
-	if (count <= 0) {
-		*out = 0;
-		return SIFT_STATUS_OK;
-	}
-	SIFT_LEAF_TRY(
-		List *list = NIL;
-		for (int i = 0; i < count; i++)
-			list = lappend(list, P(void, nodes[i]));
-		*out = conjunction && list ? U(make_ands_explicit(list)) : U(list);
-	
-	);
-}
 static const SiftResourceId pwt_phase_res[18] = {
 	sift_resource_id(agg_parallel_fold, batch_growth_visits, count),
 	sift_resource_id(agg_parallel_fold, batch_to_local_visits, count),
@@ -245,40 +169,6 @@ uint64 sift_fast_phase(uint64 index) {
 		sift_phase_visit(pwt_phase_res[index]);
 	return index < 18 ? (uint64)pwt_phase_res[index] : (uint64)SIFT_PHASE_agg_topn_f2_expand;
 }
-uint64 sift_fast_mvcc(Snapshot snap) { return IsMVCCSnapshot(snap); }
-uint64 sift_fast_disabled(const Path *path) { return sift_path_disabled(path); }
-uint64 sift_fast_size(const void *datum) { return VARSIZE(datum); }
-uint64 sift_fast_window_path(void) { return U(&sift_agg_window_path_methods); }
-uint64 sift_fast_window_plan(void) { return U(&sift_agg_window_plan_methods); }
-uint64 sift_fast_state(const SiftRsScanState *node) { return U(node->rs); }
-uint64 sift_fast_set_state(SiftRsScanState *node, void *state) {
-	node->rs = state;
-	return 0;
-}
-uint64 sift_fast_scan(const CustomScanState *node, uint64 *out) {
-	const EState *es = node->ss.ps.state;
-	p4(out, U(((const CustomScan *)node->ss.ps.plan)->custom_private), U(node->ss.ss_ScanTupleSlot), U(es),
-	   U(node->ss.ps.ps_ExprContext));
-	out[4] = U(node->ss.ps.chgParam);
-	p4(out + 5, es ? U(es->es_query_cxt) : 0, es ? U(es->es_snapshot) : 0, es ? U(es->es_param_list_info) : 0,
-	   es ? (uint64)(es->es_instrument != 0) : 0);
-	return 0;
-}
-uint64 sift_fast_relation(RelationData *node, uint64 *out) {
-	p4(out, node->rd_index != NULL ? (uint64)node->rd_index->indrelid : 0,
-	   F64U((double)node->rd_rel->reltuples), (uint64)(int64)RelationGetNumberOfAttributes(node),
-	   (uint64)(node->rd_tableam == GetHeapamTableAmRoutine()));
-	return 0;
-}
-uint64 sift_fast_workers(const ParallelContext *node, uint64 *out) {
-	p4(out, (uint64)(int64)node->nworkers, (uint64)(int64)node->nworkers_launched, U(node->seg),
-	   U(node->toc));
-	return 0;
-}
-uint64 sift_fast_worker(const ParallelContext *node, uint64 index) { return U(node->worker[(int)index].bgwhandle); }
-uint64 sift_fast_budget_join(SiftParMemBudget *budget, uint64 slot) { return sift_par_budget_join(budget, slot); }
-uint64 sift_fast_budget_leave(SiftParMemBudget *budget, uint64 slot) { return sift_par_budget_leave(budget, slot); }
-uint64 sift_fast_budget_close(SiftParMemBudget *budget, uint64 slot) { return sift_par_budget_close(budget, slot); }
 uint64 sift_fast_grant(SiftParMemBudget *b) {
 	SiftPhaseInputs in = sift_phase_inputs();
 	SiftBoundValue gr;

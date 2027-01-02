@@ -313,8 +313,6 @@ leaves! {
     safe_result fetch_reset = sift_pg_f1_fetch_reset(env: &mut B3RefFetchEnv) -> ();
     safe_result fetch_end = sift_pg_f1_fetch_end(env: &mut B3RefFetchEnv) -> ();
     safe_result tuplesort_begin_datum = sift_pg_f1_tuplesort_begin_datum(budget_kb: i64) -> (out_result: *mut Tuplesortstate);
-    result tuplesort_performsort = sift_pg_tuplesort_perform(ts: *mut Tuplesortstate) -> ();
-    result tuplesort_end = sift_pg_tuplesort_end(ts: *mut Tuplesortstate) -> ();
     result arena_open = sift_pg_f1_arena_open(size_of: u64) -> (out_result: *mut c_void);
     result arena_segment = sift_pg_f1_arena_segment(idx: i64, value: u64) -> (out_result: u64);
     result arena_sleep = sift_pg_f1_arena_sleep(ptr: *mut B3ArenaHead) -> ();
@@ -329,8 +327,6 @@ leaves! {
     result ord_sort_create = sift_pg_f1_ord_sort_create(desc: bool, pair: bool, cxt: *mut HostMemCtx, mem_kb: u64) -> (out_ptr: *mut HostSlot, out_ptr2: *mut HostSlot, out_ptr3: *mut Tuplesortstate);
     result ord_sort_put = sift_pg_f1_ord_sort_put(sput: *mut HostSlot, num: i64, num2: i64, tid: u64, knull: bool, sort: *mut Tuplesortstate) -> ();
     result ord_sort_next = sift_pg_f1_ord_sort_next(sget: *mut HostSlot, sort: *mut Tuplesortstate) -> (out_flag: bool, out_num: i64, out_flag2: bool, out_num2: i64, out_value: u64);
-    result ord_sort_end = sift_pg_tuplesort_end(sort: *mut Tuplesortstate) -> ();
-    result ord_sort_perform = sift_pg_tuplesort_perform(sort: *mut Tuplesortstate) -> ();
     result genericcostestimate = sift_pg_f1_genericcostestimate(root: *mut HostPlannerInfo, path: *mut IndexPath, loop_count: f64) -> (out_value: f64, out_value2: f64, out_value3: f64);
     result clause_selectivity = sift_pg_f1_clause_selectivity(root: *mut HostPlannerInfo, clause: *mut sift_abi::PgNode, relid: u32) -> (value: f64);
     result array_length = sift_pg_f1_array_length(root: *mut HostPlannerInfo, expr: *mut sift_abi::PgNode) -> (value: f64);

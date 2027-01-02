@@ -69,8 +69,7 @@ pub struct HeapVisibilityProbe<'a> {
 use crate::storage::root::dml::prims::{
     PinnedBuf, sift_f2s3_hp_begin_try, sift_f2s3_hp_build_gate_21_try, sift_f2s3_hp_end, sift_f2s3_hp_ended_try,
     sift_f2s3_hp_row_gone_try, sift_f2s3_hp_tuplesort_next_try, sift_f2s3_hp_tuplesort_put_try,
-    sift_f2s3_hp_tuplesort_reset_try, sift_f2s3_hp_tuplesort_sort_try, sift_f2s3_hp_vm_check_try,
-    sift_f2s3_hp_vm_contains,
+    sift_f2s3_hp_tuplesort_reset_try, sift_f2s3_hp_vm_check_try, sift_f2s3_hp_vm_contains,
 };
 pub unsafe extern "C" fn sift_f2s3_hp_stream_next_rs(
     entries: *const ProbeEntryC,
@@ -311,7 +310,7 @@ impl<'a> HeapVisibilityProbe<'a> {
         }
         self.entries.clear();
         if !self.ordered.is_null() {
-            unsafe { sift_pg_base::host_result!(sift_f2s3_hp_tuplesort_sort_try(self.ordered.cast())) }?;
+            unsafe { sift_pg_base::pg::tuplesort_performsort(&mut *self.ordered.cast()) }?;
         } else {
             self.packed.sort_unstable();
         }

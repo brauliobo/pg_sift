@@ -104,7 +104,12 @@ pg_call!(begin_scan(
 pg_call!(put_tuple(in_sort: *mut Tuplesortstate, in_tuple: *mut HeapTupleData) => sift_table_pg_put_tuple);
 pg_call!(finish_scan(in_scan: *mut TableScanDescData, in_sort: *mut Tuplesortstate) => sift_table_pg_finish_scan);
 pg_call!(get_tuple(in_sort: *mut Tuplesortstate) -> *mut HeapTupleData => sift_table_pg_get_tuple);
-pg_call!(#[link_name = "sift_pg_tuplesort_end"] end_sort(in_sort: *mut Tuplesortstate) => sift_table_pg_end_sort);
+pub fn end_sort(in_sort: Option<core::ptr::NonNull<Tuplesortstate>>) -> Result<(), sift_host::SiftError> {
+    let Some(sort) = in_sort else {
+        return Ok(());
+    };
+    sift_pg_base::pg::tuplesort_end(sort)
+}
 pg_call!(begin_index_scan(
     in_relation: *mut sift_abi::HostRel,
     in_relation2: *mut sift_abi::HostRel

@@ -1,4 +1,3 @@
-use crate::guard::run_ffi;
 use crate::hooks::pg_fields;
 use crate::ile::native;
 use crate::pg::NodeOpt;
@@ -6,9 +5,9 @@ use crate::plan::fields::Child as _;
 use crate::plan::host::client;
 
 use crate::plan::join::pg::u64_p;
-use core::ffi::c_int;
+use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::inline::sift_f2_granule_rows;
 use sift_pg_base::pg::borrow::{PgCell, PgCells, PgIntList, PgListRef, PgOidList, PgRef, PgRefOpt};
@@ -16,24 +15,8 @@ use sift_pg_base::pg::{PgBox, guard, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
 pub(crate) use sift_plan_ir::ile_pg_consts::*;
-pub type IleMutCb = unsafe extern "C" fn(
-    node: *mut PgNode,
-    ctx: *mut PgNode,
-    res_out: *mut *mut PgNode,
-    recurse_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
 unsafe extern "C" {
     static sift_planning_without_sift_agg: bool;
-    fn sift_ile_tree_mutate(
-        node: *mut PgNode,
-        is_query: bool,
-        flags: c_int,
-        cb: IleMutCb,
-        ctx: *mut PgNode,
-        out: *mut *mut PgNode,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
 pub use crate::pg::p2u as ptr_u64;
 pub use crate::pg::u64_ptr;
@@ -51,39 +34,51 @@ pub(crate) fn tree_mutate<'a, F>(
     node: super::key_rels::Expr<'a>,
     is_query: bool,
     flags: c_int,
-    mut f: F,
+    f: F,
 ) -> Result<super::key_rels::Expr<'a>, SiftError>
 where
     F: FnMut(super::key_rels::Expr<'a>) -> Result<MutAction<'a>, SiftError>,
 {
-    unsafe extern "C" fn tramp<'a, F>(
-        node: *mut PgNode,
-        ctx: *mut PgNode,
-        res_out: *mut *mut PgNode,
-        recurse_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus
+    struct MutCtx<F> {
+        f: F,
+        err: Option<SiftError>,
+    }
+    unsafe extern "C-unwind" fn tramp<'a, F>(node: *mut sys::Node, ctx: *mut c_void) -> *mut sys::Node
     where
         F: FnMut(super::key_rels::Expr<'a>) -> Result<MutAction<'a>, SiftError>,
     {
+        // SAFETY: `ctx` points to our live `MutCtx<F>` and `node` is a valid PG `Node` for `'a`.
         unsafe {
-            run_ffi(err, || {
-                let func = &mut *ctx.cast::<F>();
-                let action = func(PgRef::from_raw(node.cast()))?;
-                *recurse_out = matches!(action, MutAction::Recurse);
-                *res_out = match action {
-                    MutAction::Replace(node) => node.as_ptr().cast(),
-                    MutAction::Recurse => ptr::null_mut(),
-                };
-                Ok(())
-            })
+            let m = &mut *ctx.cast::<MutCtx<F>>();
+            if m.err.is_some() || node.is_null() {
+                return ptr::null_mut();
+            }
+            match (m.f)(PgRef::from_raw(node)) {
+                Ok(MutAction::Replace(out)) => out.as_ptr(),
+                Ok(MutAction::Recurse) => sys::expression_tree_mutator_impl(node, Some(tramp::<'a, F>), ctx),
+                Err(e) => {
+                    m.err = Some(e);
+                    ptr::null_mut()
+                }
+            }
         }
     }
-    let f_ptr = (&raw mut f).cast::<PgNode>();
-    let out = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_ile_tree_mutate(node.as_ptr().cast(), is_query, flags, tramp::<F>, f_ptr, out, eb)
-    })?;
-    Ok(unsafe { PgRef::from_raw(out.cast()) })
+    let mut ctx = MutCtx { f, err: None };
+    let ctx_ptr = (&raw mut ctx).cast::<c_void>();
+    // SAFETY: `node` is valid for `'a` and PG mutators run under a single `PG_TRY`.
+    unsafe {
+        let out = sift_pg_base::pg::pg_try_call(|| {
+            if is_query {
+                sys::query_tree_mutator_impl(node.as_ptr().cast(), Some(tramp::<'a, F>), ctx_ptr, flags).cast()
+            } else {
+                tramp::<'a, F>(node.as_ptr(), ctx_ptr)
+            }
+        })?;
+        if let Some(e) = ctx.err {
+            return Err(e);
+        }
+        Ok(PgRef::from_raw(out))
+    }
 }
 /* ---- Shared AST / List / Catalog convenience wrappers ---- */
 #[inline]

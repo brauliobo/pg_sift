@@ -3,7 +3,7 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_HASH, SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_TSIG, SiftSectionRefC, sift_r3_mcxt_current,
     sift_r3_si_init, sift_r3_sw_write,
 };
-use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_mem_budget_bytes};
+use crate::c::{buffile_close_file, buffile_create_temp, buffile_write_bytes, sift_host_mem_budget_bytes};
 use crate::common::zero_si;
 use crate::core::f1_limit;
 use crate::host::{sift_cdict_cache_budget, sift_cdict_parsed_bytes};
@@ -18,7 +18,6 @@ use core::ptr;
 use sift_abi::HostBufFile;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CStreamWriter;
-use sift_pg_base::host_result;
 const CDICT_TSIG_MIN_KB: i64 = 1024;
 const CDICT_BLOCKS_BUDGET_DENOM: usize = 33;
 const CDICT_BLOCKS_CLEAR_DENOM: usize = 6;
@@ -110,27 +109,23 @@ struct DictSpool {
 }
 impl DictSpool {
     fn write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        unsafe {
-            if self.file.is_none() && self.mem.len() + data.len() > self.limit {
-                let mut raw = ptr::null_mut();
-                host_result!(sift_host_buffile_create_temp(false, &mut raw))?;
-                self.file =
-                    Some(ptr::NonNull::new(raw).ok_or_else(|| SiftError::invariant("missing dictionary spool"))?);
-                if !self.mem.is_empty() {
-                    sift_pg_base::c::buffile_write(raw, self.mem.as_ptr(), self.mem.len())?;
-                    self.mem.clear();
-                }
+        if self.file.is_none() && self.mem.len() + data.len() > self.limit {
+            let raw = buffile_create_temp(false)?;
+            self.file = Some(raw);
+            if !self.mem.is_empty() {
+                buffile_write_bytes(raw, &self.mem)?;
+                self.mem.clear();
             }
-            if let Some(file) = self.file {
-                if !data.is_empty() {
-                    sift_pg_base::c::buffile_write(file.as_ptr(), data.as_ptr(), data.len())?;
-                }
-            } else {
-                self.mem.extend_from_slice(data);
-            }
-            self.total += data.len() as u64;
-            Ok(())
         }
+        if let Some(file) = self.file {
+            if !data.is_empty() {
+                buffile_write_bytes(file, data)?;
+            }
+        } else {
+            self.mem.extend_from_slice(data);
+        }
+        self.total += data.len() as u64;
+        Ok(())
     }
     fn flush(self, sw: &mut CStreamWriter) -> Result<(), SiftError> {
         unsafe {
@@ -146,9 +141,7 @@ impl DictSpool {
 }
 impl Drop for DictSpool {
     fn drop(&mut self) {
-        if let Some(file) = self.file {
-            unsafe { sift_host_buffile_close(file.as_ptr()) };
-        }
+        buffile_close_file(self.file);
     }
 }
 pub(crate) fn segw_write_dicts(w: &mut ColSegWriter, sec: &mut SiftSectionRefC) -> Result<(), SiftError> {

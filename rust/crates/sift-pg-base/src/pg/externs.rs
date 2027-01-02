@@ -4,7 +4,7 @@ pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_ho
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use crate::abi::pg_types::CMallinfo2;
 use crate::abi::pg_types::{CRusage, PgExitCb, PgSubXactCb, PgSyscacheCb, PgXactCb};
-pub use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write};
+pub use crate::c::{buffile_read_bytes, buffile_write_bytes};
 use core::ffi::{c_char, c_int, c_long, c_void};
 use sift_abi::handles::SiftFfiFrame;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgBitmapset, PgDsaArea, SiftErrBuf, SiftStatus};

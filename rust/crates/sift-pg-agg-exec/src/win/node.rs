@@ -1,9 +1,9 @@
 use crate::abi::handles::{CSiftWinCarry, sift_win_carry_free, sift_win_carry_open, sift_win_carry_take};
 use crate::abi::par::PWT_TAG_VAR;
 use crate::abi::pg_leaves::{
-    c_try, check_interrupts, equal, fast_flags, fast_scan, fast_state, invariant_check, list_iter_ptr, list_len,
-    list_nth_i32, list_nth_ptr, mcxt_alloc_aligned, mcxt_create_small, mcxt_cur, node_fields, node_tag, pwt_pg_entry,
-    sift_agg_release_src_cx, sift_fast_set_state, sift_pwt_rescan, sift_win_partsort_open, sift_work_budget, u64_p,
+    c_try, check_interrupts, equal, fast_flags, fast_scan, fast_set_state, fast_state, invariant_check, list_iter_ptr,
+    list_len, list_nth_i32, list_nth_ptr, mcxt_alloc_aligned, mcxt_create_small, mcxt_cur, node_fields, node_tag,
+    pwt_pg_entry, sift_agg_release_src_cx, sift_pwt_rescan, sift_win_partsort_open, sift_work_budget, u64_p,
 };
 use crate::abi::win_topn::CSiftAggSplitQuals;
 use crate::guard::run_ffi;
@@ -386,7 +386,7 @@ pub extern "C" fn sift_rs_pwt_win_begin(
                 done: false,
             };
             let (st, _) = sift_pg_base::pg::mcxt::pg_own_box(qcx, state)?;
-            sift_fast_set_state(node.cast(), st.cast());
+            fast_set_state(&*node.cast(), st.expose_provenance());
             Ok(())
         })
     }
@@ -454,7 +454,7 @@ pub extern "C" fn sift_rs_pwt_win_end(
             let Some(st) = p.as_mut() else {
                 return Ok(());
             };
-            sift_fast_set_state(node.cast(), core::ptr::null_mut());
+            fast_set_state(&*node.cast(), 0);
             let r = window_release(st);
             let rcx = st.row_cx;
             let _ = c_try(|| MemoryContextDelete(rcx));

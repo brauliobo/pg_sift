@@ -53,11 +53,24 @@ pub fn fast_window_tag(a0: u64) -> u64 {
     let l = pg::pg_layout();
     if a0 != 0 { l.t_windowfunc as u64 } else { l.t_invalid as u64 }
 }
+#[repr(C)]
+struct CSiftRsScanState {
+    css: pg::pg::CustomScanState,
+    rs: *mut core::ffi::c_void,
+}
+
 pub fn fast_mvcc(snap: &HostSnap) -> u64 {
-    unsafe { sift_fast_mvcc(snap.as_ptr()) }
+    // SAFETY: `snap` is a live PostgreSQL `SnapshotData`.
+    u64::from(unsafe {
+        (*snap.as_ptr().cast::<pg::pg::SnapshotData>()).snapshot_type == pg::pg::SnapshotType::SNAPSHOT_MVCC
+    })
+}
+pub fn fast_disabled(path: &pg::pg::Path) -> bool {
+    sift_pg_base::pg::path_disabled(path)
 }
 pub fn fast_size(datum: &pg::pg::varlena) -> u64 {
-    unsafe { sift_fast_size((datum as *const pg::pg::varlena).cast_mut().cast()) }
+    // SAFETY: 4-byte aligned varlena header (matches PG `VARSIZE` on little-endian).
+    u64::from(unsafe { (datum as *const pg::pg::varlena).cast::<u32>().read() >> 2 })
 }
 pub fn fast_string(s: &pg::pg::String) -> u64 {
     p_u64(unsafe { pg::pg_str_value((s as *const pg::pg::String).cast()) })
@@ -66,12 +79,42 @@ pub fn fast_natts(rel: &HostRel) -> u64 {
     unsafe { pg::pg_tupdesc_natts(pg::pg_relation_desc(rel.as_ptr().cast())) as i64 as u64 }
 }
 pub fn fast_state(node: &SiftRsScanState) -> u64 {
-    unsafe { sift_fast_state(node.as_ptr()) }
+    // SAFETY: `SiftRsScanState` has layout `CSiftRsScanState`.
+    p_u64(unsafe { (*node.as_ptr().cast::<CSiftRsScanState>()).rs })
+}
+pub fn fast_set_state(node: &SiftRsScanState, state: usize) {
+    // SAFETY: `SiftRsScanState` has layout `CSiftRsScanState`.
+    unsafe { (*node.as_ptr().cast::<CSiftRsScanState>()).rs = core::ptr::with_exposed_provenance_mut(state) };
 }
 pub fn fast_scan(node: &PgCustomScanState) -> [u64; 9] {
-    let mut out = [0u64; 9];
-    unsafe { sift_fast_scan(node.as_ptr(), out.as_mut_ptr()) };
-    out
+    // SAFETY: `node` is a live `CustomScanState` whose plan is a `CustomScan`.
+    unsafe {
+        let css = &*node.as_ptr().cast::<pg::pg::CustomScanState>();
+        let es = css.ss.ps.state;
+        let cscan = &*css.ss.ps.plan.cast::<pg::pg::CustomScan>();
+        let (qcx, snap, params, instr) = if es.is_null() {
+            (0, 0, 0, 0)
+        } else {
+            let es = &*es;
+            (
+                p_u64(es.es_query_cxt),
+                p_u64(es.es_snapshot),
+                p_u64(es.es_param_list_info),
+                u64::from(es.es_instrument != 0),
+            )
+        };
+        [
+            p_u64(cscan.custom_private),
+            p_u64(css.ss.ss_ScanTupleSlot),
+            p_u64(es),
+            p_u64(css.ss.ps.ps_ExprContext),
+            p_u64(css.ss.ps.chgParam),
+            qcx,
+            snap,
+            params,
+            instr,
+        ]
+    }
 }
 pub fn fast_flags(es: &PgExplainState) -> u64 {
     u64::from(es.verbose()) | (u64::from(es.analyze()) << 1)
@@ -80,20 +123,25 @@ pub fn fast_grant(budget: &crate::abi::par::CSiftParMemBudget) -> u64 {
     unsafe { sift_fast_grant((budget as *const crate::abi::par::CSiftParMemBudget).cast_mut().cast()) }
 }
 pub fn fast_relation(rel: &HostRel) -> [u64; 4] {
-    let mut out = [0u64; 4];
-    unsafe { sift_fast_relation(rel.as_ptr(), out.as_mut_ptr()) };
-    out
+    // SAFETY: `rel` is a live `RelationData` with non-null `rd_rel`.
+    unsafe {
+        let r = &*rel.as_ptr().cast::<pg::pg::RelationData>();
+        let indrelid = if r.rd_index.is_null() { 0 } else { u64::from((*r.rd_index).indrelid) };
+        let reltuples = f64::from((*r.rd_rel).reltuples).to_bits();
+        let natts = i64::from((*r.rd_rel).relnatts) as u64;
+        let is_heap = u64::from(r.rd_tableam == pg::pg::GetHeapamTableAmRoutine());
+        [indrelid, reltuples, natts, is_heap]
+    }
 }
 pub fn fast_workers(pcxt: &pg::pg::ParallelContext) -> [u64; 4] {
-    let mut out = [0u64; 4];
-    unsafe { sift_fast_workers((pcxt as *const pg::pg::ParallelContext).cast_mut(), out.as_mut_ptr()) };
-    out
+    [i64::from(pcxt.nworkers) as u64, i64::from(pcxt.nworkers_launched) as u64, p_u64(pcxt.seg), p_u64(pcxt.toc)]
 }
 pub fn fast_worker(pcxt: &pg::pg::ParallelContext, idx: usize) -> u64 {
     if idx >= pcxt.nworkers_launched.max(0) as usize {
         return 0;
     }
-    unsafe { sift_fast_worker((pcxt as *const pg::pg::ParallelContext).cast_mut(), idx as u64) }
+    // SAFETY: `idx < pcxt.nworkers_launched`, so `worker[idx]` is in bounds.
+    p_u64(unsafe { (*pcxt.worker.add(idx)).bgwhandle })
 }
 pub fn fast_estate(es: &PgExecutorState) -> [u64; 2] {
     [es.snapshot().map_or(0, |s| p_u64(s.as_ptr())), p_u64(es.parameters())]
@@ -346,11 +394,11 @@ pub fn mcxt_alloc_zeroed<T>(cx: McxtRef<'_>) -> Result<*mut T, SiftError> {
 }
 #[inline]
 pub fn window_path_methods() -> *const u8 {
-    u64_p(unsafe { sift_fast_window_path() })
+    (&raw const sift_agg_window_path_methods).cast()
 }
 #[inline]
 pub fn window_plan_methods() -> *const u8 {
-    u64_p(unsafe { sift_fast_window_plan() })
+    (&raw const sift_agg_window_plan_methods).cast()
 }
 #[inline]
 pub fn pg_type_len_byval(typid: u32) -> Result<(i16, bool), SiftError> {

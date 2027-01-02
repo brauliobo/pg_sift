@@ -218,13 +218,11 @@ fn decode_rewrites(
     }
 }
 fn close_hybrid_spill(hx: &mut CSiftHybridCtx<'_>) {
-    unsafe {
-        let f = hx.spill_file;
-        if !f.is_null() {
-            hx.spill_file = ptr::null_mut();
-            hx.spill_pos = 0;
-            sift_pg_base::c::sift_host_buffile_close(f);
-        }
+    let f = hx.spill_file;
+    if !f.is_null() {
+        hx.spill_file = ptr::null_mut();
+        hx.spill_pos = 0;
+        sift_pg_base::c::buffile_close_file(ptr::NonNull::new(f));
     }
 }
 

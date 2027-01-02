@@ -199,3 +199,13 @@ fn inline_bytes<'a>(value: super::borrow::PgRef<'a, u8>) -> &'a [u8] {
         opt_slice(value.add(header), len - header)
     }
 }
+
+pub fn tuplesort_end(sort: core::ptr::NonNull<pg::Tuplesortstate>) -> Result<(), SiftError> {
+    // SAFETY: `sort` is a live `Tuplesortstate`.
+    unsafe { super::pg_try_call(|| pg::tuplesort_end(sort.as_ptr())) }
+}
+
+pub fn tuplesort_performsort(sort: &mut pg::Tuplesortstate) -> Result<(), SiftError> {
+    // SAFETY: `sort` is a live `Tuplesortstate`.
+    unsafe { super::pg_try_call(|| pg::tuplesort_performsort(sort)) }
+}

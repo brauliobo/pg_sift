@@ -93,7 +93,7 @@ fn batch_reg_insert(
     ctx: Option<PgRef<'_, sys::Node>>,
 ) -> bool {
     let key = estate.as_ptr() as usize;
-    let ps_p: *mut c_void = ps.as_ptr().cast();
+    let ps_p = ps.as_ptr().cast();
     let prod = CSiftBatchProducer {
         ps: ps_p,
         kind: kind.map_or(ptr::null(), CStr::as_ptr),
@@ -185,7 +185,7 @@ pub fn sift_batch_unregister(estate: Option<PgRef<'_, sift_abi::PgExecutorState>
         return;
     };
     let key = estate.as_ptr() as usize;
-    let ps_p: *mut c_void = ps.as_ptr().cast();
+    let ps_p = ps.as_ptr().cast();
     BATCH_REGS.with_data(|regs| {
         if let Some(entry) = regs.iter_mut().find(|e| e.estate == key) {
             entry.prods.retain(|p| p.ps != ps_p);

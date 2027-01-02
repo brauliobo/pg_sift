@@ -343,7 +343,7 @@ impl OrdSort {
     }
     pub(super) fn perform(&mut self) -> Result<(), SiftError> {
         // SAFETY: the sort is open.
-        unsafe { pg::ord_sort_perform(self.state.as_ptr().cast()) }
+        unsafe { sift_pg_base::pg::tuplesort_performsort(&mut *self.state.as_ptr().cast()) }
     }
     pub(super) fn next(&mut self) -> Result<Option<OrdRow>, SiftError> {
         // SAFETY: the sort is performed.
@@ -355,7 +355,7 @@ impl OrdSort {
         let mut get = pg_leaf!(RootPage; i32s_0: 7, p0: self.get.as_ptr(), b1: true);
         // SAFETY: the sort and its slots end once.
         unsafe {
-            let _ = pg::ord_sort_end(self.state.as_ptr().cast());
+            let _ = sift_pg_base::pg::tuplesort_end(self.state.cast());
             let _ = put.try_call();
             let _ = get.try_call();
         }

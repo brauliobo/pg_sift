@@ -5,7 +5,7 @@ use crate::abi::bm::{
     SIFT_CPOINT_RECLEN, SIFT_CPOINT_VERSION, SIFT_CPOINT_VERSION_ORD, SIFT_CPOINT_VERSION_ROWS, SiftSectionRefC,
     sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write,
 };
-use crate::c::{sift_host_buffile_close, sift_host_buffile_seek};
+use crate::c::{buffile_close_file, buffile_read_bytes, buffile_seek_pos};
 use crate::common::corrupt_err;
 use crate::core::f1_limit;
 use crate::core::spool::{EntrySet, source};
@@ -34,7 +34,6 @@ use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
-use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CStreamWriter;
 use sift_pg_base::guard::opt_slice;
@@ -57,9 +56,7 @@ pub(crate) fn blob_init(b: &mut SiftBlobC, cxt: &sift_abi::HostMemCtx, mem: usiz
 }
 pub(crate) fn blob_free(b: &mut SiftBlobC) {
     unsafe {
-        if !b.file.is_null() {
-            sift_host_buffile_close(b.file);
-        }
+        buffile_close_file(ptr::NonNull::new(b.file));
         host_free(b.head.data);
         host_free(b.tail.data);
         *b = FromZeros::new_zeroed();
@@ -436,20 +433,18 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
     }
 }
 fn blob_write(sw: &mut CStreamWriter, b: &SiftBlobC) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
     if b.head.len > 0 {
         unsafe { sift_r3_sw_write(sw, crate::guard::opt_slice(b.head.data.cast(), b.head.len as usize)) }?;
     }
-    if !b.file.is_null() {
-        let st = unsafe { sift_host_buffile_seek(b.file, 0, 0, SEEK_SET, &mut eb) };
-        if st != sift_abi::SiftStatus::Ok {
+    if let Some(fnn) = ptr::NonNull::new(b.file) {
+        if buffile_seek_pos(fnn, 0, 0, SEEK_SET).is_err() {
             return Err(corrupt_err("sift: could not rewind a spool file"));
         }
         let mut buf = vec![0u8; BLOB_COPY];
         let mut left = b.flen;
         while left > 0 {
             let n = (left as usize).min(BLOB_COPY);
-            unsafe { sift_pg_base::c::buffile_read_exact(b.file, buf.as_mut_ptr(), n) }?;
+            buffile_read_bytes(fnn, &mut buf[..n])?;
             sift_r3_sw_write(sw, &buf[..n])?;
             left -= n as u64;
         }

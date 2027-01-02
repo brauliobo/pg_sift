@@ -296,7 +296,7 @@ pub fn broken_chain(info: &mut sift_abi::PgIndexInfo) {
     unsafe { wr_at::<bool>(ptr::from_mut(info), pg_layout().index_broken, true) };
 }
 pub fn drop_sort(state: HeapSort) -> Result<(), SiftError> {
-    crate::f2::pg::drop_slot(state.slot).and(crate::f2::pg::end_sort(state.sort))
+    crate::f2::pg::drop_slot(state.slot).and(crate::f2::pg::end_sort(core::ptr::NonNull::new(state.sort)))
 }
 pub fn put_root(state: &RootSort, root: u64, own: u64) -> Result<(), SiftError> {
     let put = state.input;
@@ -313,7 +313,7 @@ pub fn put_root(state: &RootSort, root: u64, own: u64) -> Result<(), SiftError> 
 pub fn drop_roots(state: RootSort) -> Result<(), SiftError> {
     crate::f2::pg::drop_slot(state.input)
         .and(crate::f2::pg::drop_slot(state.output))
-        .and(crate::f2::pg::end_sort(state.sort))
+        .and(crate::f2::pg::end_sort(core::ptr::NonNull::new(state.sort)))
 }
 pub fn has_triggers(relation: &sift_abi::HostRel) -> Result<u64, SiftError> {
     unsafe { Ok(u64::from(!rd_at::<*mut c_void>(relation.as_ptr(), pg_layout().relation_triggers).is_null())) }

@@ -3,7 +3,7 @@ pub use crate::pg::externs::{
     index_close, table_close, work_mem,
 };
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::handles::{PwtScopeUsage, SiftAggRelSource, SiftParMemBudget, SiftRsScanState};
+use sift_abi::handles::{PwtScopeUsage, SiftAggRelSource, SiftParMemBudget};
 use sift_abi::{HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode, SiftErrBuf, SiftStatus};
 pub use sift_pg_base::abi::externs::MemoryContextDelete;
 pub use sift_pg_base::pg::server::WaitForParallelWorkersToAttach;
@@ -41,6 +41,8 @@ unsafe extern "C" {
     /* ---- Sift exported globals ---- */
     pub static sift_parallel_scan: bool;
     pub static sift_agg_par_min_rows: c_int;
+    pub static sift_agg_window_path_methods: c_void;
+    pub static sift_agg_window_plan_methods: c_void;
     #[cfg(feature = "testing")]
     pub static sift_test_phase_gate: c_int;
     #[cfg(feature = "testing")]
@@ -54,20 +56,6 @@ unsafe extern "C" {
     ) -> u64;
 }
 sift_pg_base::pg_extern! {
-    pub fn sift_fast_mvcc(snap: *mut HostSnap) -> u64;
-    pub fn sift_fast_disabled(path: *mut Path) -> u64;
-    pub fn sift_fast_size(datum: *mut c_void) -> u64;
-    pub fn sift_fast_window_path() -> u64;
-    pub fn sift_fast_window_plan() -> u64;
-    pub fn sift_fast_state(node: *mut SiftRsScanState) -> u64;
-    pub fn sift_fast_set_state(node: *mut SiftRsScanState, state: *mut c_void) -> u64;
-    pub fn sift_fast_scan(node: *mut sift_abi::PgCustomScanState, out: *mut u64) -> u64;
-    pub fn sift_fast_relation(node: *mut sift_abi::HostRel, out: *mut u64) -> u64;
-    pub fn sift_fast_workers(node: *mut ParallelContext, out: *mut u64) -> u64;
-    pub fn sift_fast_worker(node: *mut ParallelContext, index: u64) -> u64;
-    pub fn sift_fast_budget_join(budget: *mut SiftParMemBudget, slot: u64) -> u64;
-    pub fn sift_fast_budget_leave(budget: *mut SiftParMemBudget, slot: u64) -> u64;
-    pub fn sift_fast_budget_close(budget: *mut SiftParMemBudget, slot: u64) -> u64;
     pub fn sift_fast_grant(b: *mut SiftParMemBudget) -> u64;
     pub fn sift_pwt_log(level: c_int, message: *const c_char);
     pub fn sift_pwt_error(code: c_int, message: *const c_char, detail: *const c_char, hint: *const c_char);

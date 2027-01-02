@@ -1,3 +1,5 @@
+#[path = "common/mem_files.rs"]
+mod mem_files;
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
 
@@ -7,7 +9,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
-use sift_abi::{HostBufFile, HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan::plan::common::HostBuffer;
 use sift_pg_agg_plan::plan::cost::model::{
     SiftCardEst, SiftCardMcv, SiftCardPartition, SiftCardPred, SiftCardQuery, SiftCardScopeRoot, SiftCardStatsView,
@@ -94,93 +96,6 @@ pub unsafe extern "C" fn sift_host_free(ptr_raw: *mut c_void) {
         let total = ptr::read(user.sub(16).cast::<usize>());
         let a = ptr::read(user.sub(8).cast::<usize>());
         dealloc(user.sub(a), Layout::from_size_align(total, a).unwrap());
-    }
-}
-
-struct MemBufFile {
-    data: Vec<u8>,
-    pos: usize,
-}
-
-/// # Safety
-/// Test-only in-memory `HostBufFile` stub.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_buffile_create_temp(
-    _inter_xact: bool,
-    out: *mut *mut HostBufFile,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let f = Box::into_raw(Box::new(MemBufFile { data: Vec::new(), pos: 0 }));
-    // SAFETY: `out` is writable.
-    // SAFETY: all pointers reference valid stack/owned buffers for this test call.
-    unsafe { *out = f.cast() };
-    SiftStatus::Ok
-}
-
-/// # Safety
-/// Test-only `HostBufFile` write stub.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_buffile_write(
-    f: *mut HostBufFile,
-    data: *const u8,
-    len: usize,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `f` came from `sift_host_buffile_create_temp` and `data` has `len` bytes.
-    // SAFETY: all pointers reference valid stack/owned buffers for this test call.
-    unsafe {
-        let mf = &mut *f.cast::<MemBufFile>();
-        mf.data.extend_from_slice(core::slice::from_raw_parts(data, len));
-    }
-    SiftStatus::Ok
-}
-
-/// # Safety
-/// Test-only `HostBufFile` read stub.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_buffile_read_exact(
-    f: *mut HostBufFile,
-    dst: *mut u8,
-    len: usize,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `f` is valid and `dst` holds `len` bytes.
-    // SAFETY: all pointers reference valid stack/owned buffers for this test call.
-    unsafe {
-        let mf = &mut *f.cast::<MemBufFile>();
-        if mf.pos + len > mf.data.len() {
-            return SiftStatus::ErrCorruptData;
-        }
-        ptr::copy_nonoverlapping(mf.data.as_ptr().add(mf.pos), dst, len);
-        mf.pos += len;
-    }
-    SiftStatus::Ok
-}
-
-/// # Safety
-/// Test-only `HostBufFile` seek stub.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_buffile_seek(
-    f: *mut HostBufFile,
-    _fileno: i32,
-    offset: i64,
-    _whence: i32,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `f` is valid.
-    // SAFETY: all pointers reference valid stack/owned buffers for this test call.
-    unsafe { (*f.cast::<MemBufFile>()).pos = offset.max(0) as usize };
-    SiftStatus::Ok
-}
-
-/// # Safety
-/// Test-only `HostBufFile` close stub.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_host_buffile_close(f: *mut HostBufFile) {
-    if !f.is_null() {
-        // SAFETY: `f` came from `Box::into_raw`.
-        // SAFETY: all pointers reference valid stack/owned buffers for this test call.
-        unsafe { drop(Box::from_raw(f.cast::<MemBufFile>())) };
     }
 }
 

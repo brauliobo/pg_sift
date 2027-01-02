@@ -34,7 +34,7 @@ impl OwnedTuplesort {
         unsafe { pg::sort_datum_put(rec.len() as u64, rec.as_ptr().cast(), self.0.as_ptr()) }
     }
     pub(crate) fn sort(&mut self) -> Result<(), SiftError> {
-        unsafe { pg::tuplesort_performsort(self.0.as_ptr()) }
+        unsafe { sift_pg_base::pg::tuplesort_performsort(&mut *self.0.as_ptr()) }
     }
     pub(crate) fn next(&mut self) -> Result<Option<OwnedSortRec>, SiftError> {
         unsafe {
@@ -50,12 +50,12 @@ impl OwnedTuplesort {
     }
     pub(crate) fn end(self) -> Result<(), SiftError> {
         let ts = core::mem::ManuallyDrop::new(self).0;
-        unsafe { pg::tuplesort_end(ts.as_ptr()) }
+        sift_pg_base::pg::tuplesort_end(ts)
     }
 }
 impl Drop for OwnedTuplesort {
     fn drop(&mut self) {
-        let _ = unsafe { pg::tuplesort_end(self.0.as_ptr()) };
+        let _ = sift_pg_base::pg::tuplesort_end(self.0);
     }
 }
 /// Owned PG-allocated record buffer freed on drop.

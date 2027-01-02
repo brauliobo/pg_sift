@@ -134,8 +134,6 @@ impl Drop for PinnedBuf {
 sift_pg_base::pg_status! {
     pub(super) fn sift_f2s3_hp_begin_try(heap: *mut HostRel, skip_visible: bool, sift_table_out: *mut bool, oldest_out: *mut u32, vm_ptr_out: *mut *mut SiftVmDirtySet, vm_heap_blocks_out: *mut u32, vm_nheap_blocks_out: *mut u32, ordered_out: *mut *mut Tuplesortstate, max_entries_out: *mut usize, max_packed_out: *mut usize, hit_max_out: *mut usize, vm_pages_start_out: *mut u64);
     pub(super) fn sift_f2s3_hp_tuplesort_put_try(ordered: *mut Tuplesortstate, val: i64);
-    #[link_name = "sift_pg_tuplesort_perform"]
-    pub(super) fn sift_f2s3_hp_tuplesort_sort_try(ordered: *mut Tuplesortstate);
     pub(super) fn sift_f2s3_hp_tuplesort_next_try(ordered: *mut Tuplesortstate, has_out: *mut bool, val_out: *mut i64);
     pub(super) fn sift_f2s3_hp_vm_check_try(heap: *mut HostRel, blk: u32, vm_buf_inout: *mut c_int, visible_out: *mut bool);
     pub(super) fn sift_f2s3_hp_ended_try(heap: *mut HostRel, tid: u64, xmin_out: *mut u32, cmin_out: *mut u32, del_out: *mut PendDelRecC, ended_out: *mut bool);
