@@ -112,9 +112,7 @@ pub unsafe extern "C" fn sift_daymask_add_granule(b: *mut SiftDaymaskBuilder, co
                 single.add_granule_slices(vals, isnull, tags);
             }
         }
-        let Ok(blob) = single.finish() else {
-            return;
-        };
+        let blob = single.finish().unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
         let Some(gran_tail) = blob.get(SiftDaymaskHdr::WIRE_SIZE..) else {
             return;
         };

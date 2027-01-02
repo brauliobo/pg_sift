@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_f2_kll_add_section(
 ) {
     unsafe {
         pg_global::result(|| {
-            if let Some(sec) = sift_rs_f2_kll_add_section(&mut *b) {
+            if let Some(sec) = sift_rs_f2_kll_add_section(&mut *b)? {
                 secs.cast::<CSecInput>().add(*nsec as usize).write(sec);
                 *nsec += 1;
             }
@@ -223,12 +223,14 @@ pub unsafe extern "C" fn sift_f2_kll_add_section(
         });
     }
 }
-pub fn sift_rs_f2_kll_add_section(build: &mut CSiftF2KllBuild<'_>) -> Option<CSecInput> {
+pub fn sift_rs_f2_kll_add_section(build: &mut CSiftF2KllBuild<'_>) -> Result<Option<CSecInput>, SiftError> {
     let inputs =
         build.cols.col.iter().zip(build.sketches.iter()).map(|(&col, sketch)| (col, SIFT_KLL_WHOLE_PART, sketch));
-    let section = sift_kll_sec_build(inputs)?;
-    let data = build.cxt.alloc_slice(&section).ok()?;
-    Some(CSecInput { tag: 0x020C, data: data.as_ptr(), len: data.len() as u64, ..CSecInput::default() })
+    let Some(section) = sift_kll_sec_build(inputs)? else {
+        return Ok(None);
+    };
+    let data = build.cxt.alloc_slice(&section)?;
+    Ok(Some(CSecInput { tag: 0x020C, data: data.as_ptr(), len: data.len() as u64, ..CSecInput::default() }))
 }
 /// The current context must stay live until the returned section is dropped.
 pub fn sift_rs_f2_kll_load<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Result<Option<PgSlice<'a, u8>>, SiftError> {

@@ -56,9 +56,7 @@ pub unsafe extern "C" fn sift_pf_plan(
 ) -> *mut CSiftPfPlan {
     unsafe {
         let cx = sift_host_current_mcxt();
-        let Ok(p_raw) = allocate(cx, size_of::<CSiftPfPlan>(), 8, true) else {
-            return ptr::null_mut();
-        };
+        let p_raw = sift_pg_base::pg::error::callback_result(allocate(cx, size_of::<CSiftPfPlan>(), 8, true));
         let plan_p = p_raw.cast::<CSiftPfPlan>();
         let plan = &mut *plan_p;
         let (mut cap, mut ngranules) = (0u32, 0u32);

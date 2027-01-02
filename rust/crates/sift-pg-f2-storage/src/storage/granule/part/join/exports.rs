@@ -321,7 +321,7 @@ pub fn sift_r3_part_write_joined(
                 CSecInput::optional(SEC_SKIP_INDEX, skipsec.data.cast(), skipsec.len),
             );
         }
-        if let Some(section) = kll.and_then(crate::host::sift_rs_f2_kll_add_section) {
+        if let Some(section) = kll.map(crate::host::sift_rs_f2_kll_add_section).transpose()?.flatten() {
             secs[nsec as usize] = section;
             nsec += 1;
         }

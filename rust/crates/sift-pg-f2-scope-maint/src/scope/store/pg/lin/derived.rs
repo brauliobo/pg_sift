@@ -238,29 +238,29 @@ crate::scope::store::pg::pg_safe_fns! {
                     km_p.as_mut(),
                 );
                 drop(_scratch_mcxt);
-                let _ = sift_pg_base::guard::call_host(|err| {
+                let del_res = sift_pg_base::guard::call_host(|err| {
                     crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scratch, err)
                 });
-                read_res?;
+                read_res.and(del_res)?;
             }
             let fin_res = sift_pg_base::guard::call_host(|err| {
                 crate::guard::run_ffi(err, || sift_rs_f2b_member_finish(&mut r, member_type, groups))
             });
             let mut ua_u1: u64 = 0;
-            let _ = sift_pg_base::guard::call_host(|err| {
+            let used_res = sift_pg_base::guard::call_host(|err| {
                 crate::scope::store::pg::access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
                     (&raw mut r.mem).cast(),
                     &raw mut ua_u1,
                     err,
                 )
             });
-            let _ = sift_pg_base::guard::call_host(|err| {
+            let close_res = sift_pg_base::guard::call_host(|err| {
                 crate::scope::store::pg::access::sift_f2s_pg_spool_close(r.rows.cast(), err)
             });
-            let _ = sift_pg_base::guard::call_host(|err| {
+            let end_res = sift_pg_base::guard::call_host(|err| {
                 crate::scope::store::pg::access::sift_f2s_pg_mem_end((&raw mut r.mem).cast(), err)
             });
-            fin_res
+            fin_res.and(used_res).and(close_res).and(end_res)
         })();
         drop(_mcxt);
         run_res

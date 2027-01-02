@@ -293,8 +293,10 @@ pub unsafe extern "C" fn sift_rs_bridge_upper_hook(
 ) {
     let en = BRIDGE_ENABLED.load(Ordering::Relaxed);
     if (en & 7) != 0 {
-        let _ = crate::guard::call_host(|err| unsafe {
-            sift_check_upper(en, root, i64::from(stage), input_rel.cast(), output_rel.cast(), extra, err)
+        crate::common::pg_run_void(|| {
+            crate::guard::call_host(|err| unsafe {
+                sift_check_upper(en, root, i64::from(stage), input_rel.cast(), output_rel.cast(), extra, err)
+            })
         });
     }
 }

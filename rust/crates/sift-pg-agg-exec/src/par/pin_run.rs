@@ -347,9 +347,9 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                 Ok(())
             })();
             let win = (*r).win;
-            let _ = c_try(|| sift_pin_win_end(win.cast()));
+            let end = c_try(|| sift_pin_win_end(win.cast()));
             let _ = c_try(|| pfree(r.cast()));
-            body_res
+            body_res.and(end)
         });
     }
 }

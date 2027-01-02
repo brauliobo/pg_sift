@@ -209,12 +209,12 @@ pub(super) unsafe fn preaggregate(
                 Ok(())
             })();
             drop(_mcxt);
-            let _ = c_try(|| {
+            let end = c_try(|| {
                 crate::two::exec::sift_two_note_inner_group(state, ig.as_ref());
                 sift_agg_group_free(ig);
                 MemoryContextDelete(icx.cast());
             });
-            body_res?;
+            body_res.and(end)?;
             if bi {
                 completed = false;
                 break;

@@ -122,10 +122,7 @@ pub fn run_ht_ext(fcinfo: &HostCallInfo) -> TestResult<(u64, bool)> {
     let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
     for _ in 0..cases.max(0) as usize {
-        let Ok(mut ht) = SaltedHt::with_config(HtConfig::wide(64).with_ext_stride(16)) else {
-            bad += 1;
-            continue;
-        };
+        let mut ht = SaltedHt::with_config(HtConfig::wide(64).with_ext_stride(16))?;
         let mut ref_map: BTreeMap<(Vec<u8>, u64), (i64, i64)> = BTreeMap::new();
         let pool = 1 + (rng.next() % 180) as usize;
         let nrows = 50 + (rng.next() % 1200) as usize;

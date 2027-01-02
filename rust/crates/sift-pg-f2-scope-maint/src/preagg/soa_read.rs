@@ -157,12 +157,15 @@ pub(crate) fn sift_preagg_soa_gran_lead_keys(
     if bytes.is_empty() {
         return true;
     }
-    let Ok((nblocks, lead_keys)) = soa_gran_lead_keys(cd, bytes) else {
-        return false;
-    };
-    *nblocks_out = nblocks_out.wrapping_add(nblocks);
-    *lead_keys_out = lead_keys_out.wrapping_add(lead_keys);
-    true
+    unsafe {
+        sift_pg_base::pg::frame::global::result_out(false, |ok| {
+            let (nblocks, lead_keys) = soa_gran_lead_keys(cd, bytes)?;
+            *nblocks_out = nblocks_out.wrapping_add(nblocks);
+            *lead_keys_out = lead_keys_out.wrapping_add(lead_keys);
+            *ok = true;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
     cd: *const SiftPreaggCubeDesc,
@@ -224,18 +227,23 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
             bytes[0] != SIFT_SOA_SLICE_ROW && !soa_out.is_null() && r_spec.as_ref().is_some_and(|s| s.soa_only);
         if !want_soa {
             let mut raw_ptr: *mut u8 = ptr::null_mut();
-            let Ok(res) = soa_gran_unpack_projected_into(c_cd, bytes, r_spec.as_ref(), |total_bytes| {
+            let unpacked = soa_gran_unpack_projected_into(c_cd, bytes, r_spec.as_ref(), |total_bytes| {
                 let p = sift_pg_base::pg::error::callback_result(alloc_typed::<u8>(total_bytes, false));
                 if p.is_null() {
                     return None;
                 }
                 raw_ptr = p;
                 Some(sift_pg_base::guard::opt_slice_mut(p, total_bytes))
-            }) else {
-                if !raw_ptr.is_null() {
-                    host_free_ptr(raw_ptr);
+            });
+            let res = match unpacked {
+                Ok(res) => res,
+                Err(e) => {
+                    if !raw_ptr.is_null() {
+                        host_free_ptr(raw_ptr);
+                    }
+                    sift_pg_base::pg::frame::global::result(|| Err(e));
+                    return false;
                 }
-                return false;
             };
             if finish_empty_or_budget(
                 res.budget_exceeded,
@@ -265,11 +273,9 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
             record_soa_decode_phase(c_cd, slice_kind, res.ncells);
             return true;
         }
-        SOA_SCRATCH.with(|cell| {
+        let soa_res = SOA_SCRATCH.with(|cell| -> Result<bool, sift_host::SiftError> {
             let mut soa = cell.borrow_mut();
-            let Ok(res) = soa_gran_unpack_projected_into_soa(c_cd, bytes, r_spec.as_ref(), &mut soa) else {
-                return false;
-            };
+            let res = soa_gran_unpack_projected_into_soa(c_cd, bytes, r_spec.as_ref(), &mut soa)?;
             if finish_empty_or_budget(
                 res.budget_exceeded,
                 res.pruned_all,
@@ -286,7 +292,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
                 #[cfg(feature = "testing")]
                 res.stats.stream_bytes_decoded,
             ) {
-                return true;
+                return Ok(true);
             }
             let out_g = &mut *soa_out;
             out_g.ncells = soa.ncells as u32;
@@ -322,7 +328,11 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
             *ncells_out = res.ncells as u32;
             #[cfg(feature = "testing")]
             record_soa_decode_phase(c_cd, slice_kind, res.ncells);
-            true
+            Ok(true)
+        });
+        sift_pg_base::pg::frame::global::result_out(false, |ok| {
+            *ok = soa_res?;
+            Ok(())
         })
     }
 }
@@ -353,39 +363,40 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_into(
         #[cfg(feature = "testing")]
         let slice_kind = bytes[0];
         let mut written_bytes = 0usize;
-        let Ok(res) = soa_gran_unpack_projected_into(r_cd, bytes, None, |total_bytes| {
-            if !part_buf_reserve(&mut *cells_buf, total_bytes as u64) {
-                return None;
+        sift_pg_base::pg::frame::global::result_out(false, |ok| {
+            let res = soa_gran_unpack_projected_into(r_cd, bytes, None, |total_bytes| {
+                if !part_buf_reserve(&mut *cells_buf, total_bytes as u64) {
+                    return None;
+                }
+                written_bytes = total_bytes;
+                let dst = cells_buf.data.add(cells_buf.len as usize);
+                Some(sift_pg_base::guard::opt_slice_mut(dst, total_bytes))
+            })?;
+            #[cfg(feature = "testing")]
+            {
+                sift_preagg_refresh_stats.blocks_read += i64::from(res.stats.blocks_decoded);
+                sift_preagg_refresh_stats.blocks_pruned += i64::from(res.stats.blocks_pruned);
+                sift_preagg_refresh_stats.stream_bytes_decoded += res.stats.stream_bytes_decoded as i64;
+                if res.ncells > 0 && slice_kind != SIFT_SOA_SLICE_ROW {
+                    let c_cd = &*cd;
+                    if c_cd.nmeasures > 0 {
+                        f2c_phase_visit(F2C_PV_SOA_GET_MEAS_HEAD);
+                    }
+                    if c_cd.bin_meas != 0 {
+                        f2c_phase_visit(F2C_PV_SOA_UNPACK_BINS);
+                    }
+                    if (c_cd.flags & sift_f2_preagg::wire::SIFT_PCUBE_PER_FACT) != 0 {
+                        f2c_phase_visit(F2C_PV_SOA_UNPACK_FACT);
+                    }
+                    sift_preagg_read_stats.soa_cells_decoded += res.ncells as u64;
+                }
             }
-            written_bytes = total_bytes;
-            let dst = cells_buf.data.add(cells_buf.len as usize);
-            Some(sift_pg_base::guard::opt_slice_mut(dst, total_bytes))
-        }) else {
-            return false;
-        };
-        #[cfg(feature = "testing")]
-        {
-            sift_preagg_refresh_stats.blocks_read += i64::from(res.stats.blocks_decoded);
-            sift_preagg_refresh_stats.blocks_pruned += i64::from(res.stats.blocks_pruned);
-            sift_preagg_refresh_stats.stream_bytes_decoded += res.stats.stream_bytes_decoded as i64;
-            if res.ncells > 0 && slice_kind != SIFT_SOA_SLICE_ROW {
-                let c_cd = &*cd;
-                if c_cd.nmeasures > 0 {
-                    f2c_phase_visit(F2C_PV_SOA_GET_MEAS_HEAD);
-                }
-                if c_cd.bin_meas != 0 {
-                    f2c_phase_visit(F2C_PV_SOA_UNPACK_BINS);
-                }
-                if (c_cd.flags & sift_f2_preagg::wire::SIFT_PCUBE_PER_FACT) != 0 {
-                    f2c_phase_visit(F2C_PV_SOA_UNPACK_FACT);
-                }
-                sift_preagg_read_stats.soa_cells_decoded += res.ncells as u64;
+            if res.ncells > 0 {
+                cells_buf.len += written_bytes as u64;
             }
-        }
-        if res.ncells > 0 {
-            cells_buf.len += written_bytes as u64;
-        }
-        *ncells_out = res.ncells as u32;
-        true
+            *ncells_out = res.ncells as u32;
+            *ok = true;
+            Ok(())
+        })
     }
 }

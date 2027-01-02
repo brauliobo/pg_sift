@@ -144,7 +144,7 @@ fn range_of(r: &LeadRange, flags: u32) -> CF2KeyRange {
     }
     k
 }
-fn key_ranges(fr: &CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
+fn key_ranges(fr: &CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let nkey = fr.nkey();
         let lead_col = fr.key_cols().first().copied().map_or(0, c_int::from);
@@ -152,7 +152,7 @@ fn key_ranges(fr: &CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
         let flags = if nkey > 0 { u32::from(fr.spec.sort_flags[0]) } else { 0 };
         if sift_f2d_spec_int_keys(&fr.spec) == 0 {
             ks.n = 1;
-            return true;
+            return Ok(true);
         }
         let mut r = LeadRange { lo: i64::MIN, hi: i64::MAX, ints_only: false, null_only: false, nan };
         for p in preds {
@@ -161,7 +161,7 @@ fn key_ranges(fr: &CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
             }
         }
         if (r.null_only && r.ints_only) || (r.lo > r.hi && !r.nan) {
-            return false;
+            return Ok(false);
         }
         if r.lo > r.hi {
             r = LeadRange { lo: 0, hi: 0, ints_only: false, null_only: true, nan: false };
@@ -176,7 +176,7 @@ fn key_ranges(fr: &CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
         let Some(inp) = in_pred else {
             ks.n = 1;
             ks.range[0] = ks.hull;
-            return true;
+            return Ok(true);
         };
         let mut vals = Vec::with_capacity(inp.nvals.max(0) as usize);
         for &cv in sift_pg_base::guard::opt_slice(inp.vals, inp.nvals.max(0) as usize) {
@@ -191,24 +191,22 @@ fn key_ranges(fr: &CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
         }
         vals.dedup();
         if vals.is_empty() {
-            return false;
+            return Ok(false);
         }
         if (inp.nvals as usize) > SIFT_F2_MAX_RANGES {
-            let Ok(buf) = alloc_typed::<i64>(vals.len(), false) else {
-                return false;
-            };
+            let buf = alloc_typed::<i64>(vals.len(), false)?;
             sift_pg_base::guard::write_slice(buf, vals.as_ref());
             ks.extra.in_vals = buf;
             ks.n_in_vals = vals.len() as u32;
             ks.flags = flags;
-            return true;
+            return Ok(true);
         }
         for &v in &vals {
             let lr = LeadRange { lo: v, hi: v, ints_only: true, null_only: false, nan: false };
             ks.range[ks.n as usize] = range_of(&lr, flags);
             ks.n += 1;
         }
-        true
+        Ok(true)
     }
 }
 pub unsafe extern "C" fn sift_f2_key_set(
@@ -240,7 +238,7 @@ pub fn sift_rs_f2_key_set(
         *ks = sift_pg_base::zero::FromZeros::new_zeroed();
         let sig = sift_f2_spec_key_sig(ptr::from_ref(&f.spec));
         ks.trusted_gen = sift_f2d_key_trusted_gen_try(rel, sig)?;
-        let ok = key_ranges(f, preds, ks);
+        let ok = key_ranges(f, preds, ks)?;
         if ok && ks.trusted_gen != 0 {
             ks.hull = CF2KeyRange { ilo: i64::MIN, ihi: i64::MAX, ..CF2KeyRange::default() };
         }

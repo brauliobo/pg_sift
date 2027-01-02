@@ -242,7 +242,7 @@ fn serving_index_impl(parent: &HostRel, key: i16, want_major: u16) -> Result<u32
             }
             pfree(raw.cast());
         }
-        let want = if want_major == 0 { None } else { FormatMajor::from_u16(want_major).ok() };
+        let want = if want_major == 0 { None } else { Some(FormatMajor::from_u16(want_major)?) };
         Ok(select_serving_index(&cands, HostAttrNum(key), want).map_or(INVALID_OID, |(oid, _)| oid.0))
     }
 }

@@ -288,9 +288,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                 if pay.is_empty() || !pay.len().is_multiple_of(SBBF_BLOCK_BYTES) {
                     return SIFT_SKIP_MAY_MATCH;
                 }
-                let Ok(view) = SbbfView::from_bytes(pay) else {
-                    return SIFT_SKIP_MAY_MATCH;
-                };
+                let view = SbbfView::from_bytes(pay).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
                 if d.kind == 4 {
                     let qh = q.view().hashes;
                     if view.probe_any(qh) { SIFT_SKIP_MAY_MATCH } else { SIFT_SKIP_PRUNE }

@@ -151,10 +151,10 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             Ok(())
         })();
         drop(prev);
-        let _ = sift_pg_base::guard::call_host(|err| {
+        let del_res = sift_pg_base::guard::call_host(|err| {
             crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scx, err)
         });
-        res
+        res.and(del_res)
     }
 }
 pub(crate) fn sift_pg_pck2_iter_diff_live(

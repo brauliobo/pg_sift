@@ -189,12 +189,15 @@ impl InspectedIndex {
             let plain = sift_pg_base::pg::pg_try_call(|| crate::store::directory_exports::sift_dir_alloc(dir.nsegs))?;
             let free = pg::store_free_stats(index.cast())?;
             let recovery = pg::recovery_in_progress() != 0;
-            let busy = (!recovery).then(|| {
-                sift_pg_base::pg::pg_try_call(|| {
-                    u64::from(sift_pg_bm25::planner_maintenance::exports_plan::sift_maintenance_busy(index.cast()))
-                })
-                .is_ok_and(|busy| busy != 0)
-            });
+            let busy = if recovery {
+                None
+            } else {
+                Some(
+                    sift_pg_base::pg::pg_try_call(|| {
+                        u64::from(sift_pg_bm25::planner_maintenance::exports_plan::sift_maintenance_busy(index.cast()))
+                    })? != 0,
+                )
+            };
             let mut size = IndexSize {
                 simd: name_of(PgRef::from_raw(ptr::with_exposed_provenance(free.0 as usize))).unwrap_or_default(),
                 free_blocks: [free.1, free.2, free.3],

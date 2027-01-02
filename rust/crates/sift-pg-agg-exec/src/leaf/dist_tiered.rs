@@ -211,10 +211,10 @@ pub(crate) fn dt_tiered_drain_slot(
         sift_dkey_free(&raw mut k);
         if !ts.is_null() {
             group_dist_note_peak(g);
-            let _ = super::direct::try_pg(|| {
-                crate::group::dist_tiered::sift_tiered_free(ts);
-            });
             *set.get(g).dstate.tiered.add(slot as usize) = ptr::null_mut();
+            super::direct::try_pg(|| {
+                crate::group::dist_tiered::sift_tiered_free(ts);
+            })?;
         }
         Ok(())
     }

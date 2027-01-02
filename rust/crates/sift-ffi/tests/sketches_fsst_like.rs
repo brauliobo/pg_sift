@@ -220,7 +220,7 @@ fn kll_ffi_roundtrip_merge_section_and_spec() {
         assert!((q[1] - 500.0).abs() <= 25.0);
         assert_eq!(q[2], 1000.0);
 
-        let section = sift_kll_sec_build(core::iter::once((3, u32::MAX, &*a_ptr))).unwrap();
+        let section = sift_kll_sec_build(core::iter::once((3, u32::MAX, &*a_ptr))).unwrap().unwrap();
         assert!(sec_check(&section).is_ok());
         let found = sec_find(&section, 3, u32::MAX).unwrap().unwrap();
         assert_eq!(found.n, 1000);

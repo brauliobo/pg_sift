@@ -37,8 +37,10 @@ pub unsafe extern "C" fn sift_dvd_base_crc(bytes: *const c_char, base_len: u32) 
     if bytes.is_null() || (base_len as usize) < SIFT_DV_HDR_SIZE {
         return 0;
     }
-    let buf = unsafe { sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), base_len as usize) };
-    dv_base_crc(buf, base_len as usize).unwrap_or(0)
+    unsafe {
+        let buf = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), base_len as usize);
+        dv_base_crc(buf, base_len as usize).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e))
+    }
 }
 pub fn sift_dvd_check_stream(buf: &[u8], part_gen: u64, dv_gen: u64) -> Result<(usize, usize), &'static CStr> {
     let Ok(hdr) = DvHeader::decode(buf) else {

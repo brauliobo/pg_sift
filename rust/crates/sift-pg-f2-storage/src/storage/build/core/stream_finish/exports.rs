@@ -219,7 +219,7 @@ pub(crate) fn sift_r3_part_stream_finish<'a>(
         }
         crate::f2::storage::build::stream::point::sift_stream_point_free(w);
         if w.has_kll && (crate::f2::storage::meta::aux_budget::sift_aux_kll_k(&aux, u32::from(u16::MAX)) as u16) > 0 {
-            if let Some(section) = crate::host::sift_rs_f2_kll_add_section(&mut *w.kll.cast())
+            if let Some(section) = crate::host::sift_rs_f2_kll_add_section(&mut *w.kll.cast())?
                 && crate::f2::storage::meta::aux_budget::sift_aux_charge(Some(&mut aux), section.len)
             {
                 secs[nsec as usize] = section;

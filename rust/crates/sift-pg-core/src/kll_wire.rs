@@ -56,14 +56,14 @@ fn kll_encode_slice(levels: KllLevels<'_>, out: &mut [u8]) -> u32 {
     buf[52..56].copy_from_slice(&crc.to_le_bytes());
     len as u32
 }
-fn kll_to_rust(s: KllLevels<'_>) -> Option<Kll> {
+fn kll_to_rust(s: KllLevels<'_>) -> Result<Option<Kll>, sift_host::SiftError> {
     let wlen = sift_kll_wire_size(s.sketch) as usize;
     let mut buf = vec![0u8; wlen];
     let written = kll_encode_slice(s, &mut buf) as usize;
     if written != wlen {
-        return None;
+        return Ok(None);
     }
-    Kll::decode(&buf).ok()
+    Kll::decode(&buf).map(Some)
 }
 pub unsafe extern "C" fn sift_kll_quantiles(s: *const SiftKll, ps: *const f64, np: u32, out: *mut f64) -> bool {
     unsafe {
@@ -71,7 +71,7 @@ pub unsafe extern "C" fn sift_kll_quantiles(s: *const SiftKll, ps: *const f64, n
             return false;
         }
         let ps_slice = if np == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(ps, np as usize) };
-        let Some(kll) = kll_to_rust((*s).levels()) else {
+        let Ok(Some(kll)) = kll_to_rust((*s).levels()) else {
             return false;
         };
         let Ok(res) = kll.quantiles(ps_slice) else {
@@ -162,16 +162,22 @@ pub unsafe extern "C" fn sift_kll_decode(s: *mut SiftKll, blob: *const u8, len: 
     }
 }
 /// Each input must be an initialized sketch with live item storage.
-pub fn sift_kll_sec_build<'a>(input: impl Iterator<Item = (u16, u32, &'a SiftKll)>) -> Option<Vec<u8>> {
-    let owned = input
-        .map(|(col, granule, sketch)| Some((col, granule, kll_to_rust(unsafe { sketch.levels() })?)))
-        .collect::<Option<Vec<_>>>()?;
+pub fn sift_kll_sec_build<'a>(
+    input: impl Iterator<Item = (u16, u32, &'a SiftKll)>,
+) -> Result<Option<Vec<u8>>, sift_host::SiftError> {
+    let mut owned = Vec::new();
+    for (col, granule, sketch) in input {
+        let Some(kll) = kll_to_rust(unsafe { sketch.levels() })? else {
+            return Ok(None);
+        };
+        owned.push((col, granule, kll));
+    }
     if owned.is_empty() {
-        return None;
+        return Ok(None);
     }
     let entries: Vec<_> =
         owned.iter().map(|&(col, granule, ref sketch)| KllSecInput { col, granule, sketch }).collect();
-    sec_build(&entries).ok()
+    sec_build(&entries).map(Some)
 }
 pub unsafe extern "C" fn sift_kll_spec_col_is(c: *const SiftKllSpecCol, name: *const c_char) -> bool {
     unsafe {

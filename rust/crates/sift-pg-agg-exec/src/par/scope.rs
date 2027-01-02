@@ -489,11 +489,11 @@ pub unsafe fn sift_agg_par_run(
                         if launched == 0 { c"no background worker was free to launch".as_ptr() } else { ptr::null() };
                     Ok(())
                 })();
-                let _ = c_try(|| {
+                let end = c_try(|| {
                     DestroyParallelContext(pcxt);
                     ExitParallelMode();
                 });
-                inner
+                inner.and(end)
             })();
             drop(_old_mcxt);
             c_try(|| MemoryContextDelete(cx.cast()))?;

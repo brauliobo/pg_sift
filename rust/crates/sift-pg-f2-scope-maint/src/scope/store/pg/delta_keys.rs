@@ -225,7 +225,7 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
             );
         });
         let mut ma_u1: u64 = 0;
-        let _ = sift_pg_base::guard::call_host(|err| {
+        let used_res = sift_pg_base::guard::call_host(|err| {
             crate::scope::store::pg::access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
                 (&raw mut mem).cast(),
                 &raw mut ma_u1,
@@ -233,9 +233,9 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
             )
         });
         *pk_io = (*pk_io).max(ma_u1);
-        let _ = sift_pg_base::guard::call_host(|err| {
+        let end_res = sift_pg_base::guard::call_host(|err| {
             crate::scope::store::pg::access::sift_f2s_pg_mem_end((&raw mut mem).cast(), err)
         });
-        res
+        res.and(used_res).and(end_res)
     }
 }

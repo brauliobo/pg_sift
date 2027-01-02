@@ -419,11 +419,11 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                 c_try(|| MemoryContextDelete(cx.cast()))
             })();
             let (win, pcx) = ((*p).win, (*p).cx.cast::<HostMemCtx>());
-            let _ = c_try(|| {
+            let end = c_try(|| {
                 sift_pin_win_end(win.cast());
                 MemoryContextDelete(pcx);
             });
-            body_res
+            body_res.and(end)
         });
     }
 }
