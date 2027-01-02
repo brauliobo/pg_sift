@@ -1,6 +1,7 @@
 use super::*;
 use crate::hooks::pg_fields;
 use crate::pg::{node_ptr, opt_abi, planner_list, planner_node, u64_const};
+use crate::plan::host::client as host_client;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::exec::star_leaves;
 use crate::plan::s1::{ast, hybrid};
@@ -82,26 +83,26 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         clause: HybPtr,
         text_ix: HybPtr,
     ) -> Result<Option<(HybPtr, bool, bool, bool)>, SiftError> {
-        // SAFETY: `clause` and `text_ix` are live planner nodes for this planning call.
-        let (Some(node), Some(index)) = (unsafe {
-            (
+        unsafe {
+            // SAFETY: `clause` and `text_ix` are live planner nodes for this planning call.
+            let (Some(node), Some(index)) = (
                 PgRef::from_raw(crate::pg::node_ptr(clause.0).cast()),
                 PgRef::from_raw(crate::pg::node_ptr(text_ix.0).cast()),
-            )
-        }) else {
-            return Ok(None);
-        };
-        let Some(q) = match_clause(node, index)? else { return Ok(None) };
-        let q = q.as_ptr().cast::<sift_abi::PgNode>();
-        let rt = hybrid::const_isnull(unsafe { PgRef::from_raw(q.cast()) })? != 0;
-        let is_const_nn =
-            pg_fields::tag(planner_node(&q.cast())) == 2 && (pg_fields::const_info(planner_node(&q.cast())) >> 32) == 0;
-        let hp = has_param_tree(u64_p(q))?;
-        Ok(Some((HybPtr(u64_p(q)), rt, is_const_nn, hp)))
+            ) else {
+                return Ok(None);
+            };
+            let Some(q) = match_clause(node, index)? else { return Ok(None) };
+            let q = q.as_ptr().cast::<sift_abi::PgNode>();
+            let rt = hybrid::const_isnull(PgRef::from_raw(q.cast()))? != 0;
+            let is_const_nn = pg_fields::tag(planner_node(&q.cast())) == 2
+                && (pg_fields::const_info(planner_node(&q.cast())) >> 32) == 0;
+            let hp = has_param_tree(u64_p(q))?;
+            Ok(Some((HybPtr(u64_p(q)), rt, is_const_nn, hp)))
+        }
     }
     fn or_args(&mut self, clause: HybPtr) -> Result<Vec<HybPtr>, SiftError> {
         let args = u64_const::<sift_pg_sys::List>(native_ast::bool_args(clause.0 as *const _));
-        Ok(crate::plan::host::client::list_ptrs(args.cast()).map(|p| HybPtr(u64_p(p))).collect())
+        Ok(host_client::list_ptrs(args.cast()).map(|p| HybPtr(u64_p(p))).collect())
     }
     fn and_conjuncts(&mut self, expr: HybPtr) -> Result<(Vec<HybPtr>, bool), SiftError> {
         let ls =
@@ -110,7 +111,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
             } else {
                 u64_const::<sift_pg_sys::List>(ast::single_item_list(expr.0)?)
             };
-        let iter = crate::plan::host::client::list_ptrs(ls.cast());
+        let iter = host_client::list_ptrs(ls.cast());
         let mut out = Vec::with_capacity(iter.len());
         let mut any_bad = false;
         for c in iter {
@@ -160,12 +161,12 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         }
         let vars = ast::var_clause(exprs, PVC_RECURSE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS)?;
         let mut needed = ptr::null_mut::<PgList>();
-        for v in crate::plan::host::client::list_ptrs(vars.cast()) {
+        for v in host_client::list_ptrs(vars.cast()) {
             if (pg_fields::var_info(planner_node(&v.cast())) & 0xffff) == self.relid {
                 needed = hybrid::custom_scan::append_unique(needed.cast(), v.cast())?.cast();
             }
         }
-        let iter = crate::plan::host::client::list_ptrs(needed.cast());
+        let iter = host_client::list_ptrs(needed.cast());
         let n_need = iter.len() as i32;
         let mut held = 0i32;
         for v in iter {
@@ -266,158 +267,161 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         clauses: &[HybPtr],
         residuals: &[HybPtr],
     ) -> Result<HybEstInput, SiftError> {
-        let has_quals = !quals.is_empty();
-        let has_key_set = first_keyset_saop.0 != 0;
-        let key_set_cap = if has_key_set { self.key_set_cap(first_keyset_saop)? } else { 0 };
-        let mut cov = agg_mode;
-        if !cov {
-            cov = true;
-            let rel_tlist = self.rel.reltarget().map(|t| t.exprs()).unwrap_or_default().as_ptr().cast::<c_void>();
-            let cls_l = node_ptr(ptrs_to_pg_list(clauses)?);
-            let combined = ast::concat(ast::copy_list(rel_tlist.cast())?, cls_l)?;
-            let vars = ast::var_clause(combined, PVC_RECURSE_PLACEHOLDERS)?;
-            for v in crate::plan::host::client::list_ptrs(vars.cast()) {
-                if (pg_fields::var_info(planner_node(&v.cast())) & 0xffff) == self.relid
-                    && !self.col_holds_var(col_ix.0, colrel.0, unsafe { sift_pg_base::pg::planner::live(v)? })?
-                {
-                    cov = false;
-                    break;
-                }
-            }
-        }
-        let (mut r_ex, mut r_non) = (false, false);
-        for &rc in residuals {
-            let ex = is_exists_clause(rc.0)?;
-            r_ex |= ex;
-            r_non |= !ex;
-        }
-        let mut pushed_vec = Vec::new();
-        if !disjunct {
-            for restriction in self.rel.baserestrictinfo().of::<sys::RestrictInfo>() {
-                let ri = restriction.as_ptr().cast::<PgNode>();
-                let cl = PgRefOpt::as_ptr(restriction.clause()).cast::<PgNode>();
-                if !match_ris.iter().any(|m| node_ptr(m.0) == ri) && !residuals.iter().any(|rc| node_ptr(rc.0) == cl) {
-                    pushed_vec.push(HybPtr(u64_p(ri)));
-                }
-            }
-        }
-        let kinit = if first_keyset_saop.0 != 0 {
-            let args = node_ptr(native_ast::scalar_args(first_keyset_saop.0 as *const _));
-            initplan_info(self.root, planner_list(&args).get(1)).map_or(0.0, |info| info.1)
-        } else {
-            0.0
-        };
-        let mut gio_f: [f64; 4] = [0.0; 4];
-        let gio_out = hybrid::planner_settings(&mut gio_f)?;
-        let nl_ix = (gio_out.2 & (1 << 32)) != 0;
-        let mut prows = 0.0f64;
-        if keyset_clause.0 != 0 && !params && !ranked && !self.has_score_exprs()? && nl_ix {
-            let sa = node_ptr(ast::booleantest_arg_fields(unsafe { PgRef::from_raw(node_ptr(keyset_clause.0)) })?.1);
-            let sa_args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(sa.cast_const()));
-            let col = pg_fields::strip(planner_node(&(opt_abi(planner_list(&sa_args.cast()).get(0)).as_ptr()).cast()))
-                .as_ptr()
-                .cast::<PgNode>();
-            let sa_args_node = sa_args.cast::<PgNode>();
-            let set_ref = planner_list(&sa_args_node).get(1);
-            let set = opt_abi(set_ref).as_ptr().cast::<PgNode>();
-            if pg_fields::tag(planner_node(&col.cast())) == TAG_VAR
-                && pg_fields::tag(planner_node(&set.cast())) == TAG_PARAM
-            {
-                let catt = ((pg_fields::var_info(planner_node(&col.cast())) >> 16) & 0xffff) as i32;
-                for ix in self.rel.indexlist().of::<sys::IndexOptInfo>() {
-                    let ir = hybrid::store_ops_may_own(opt_abi(Some(ix)))?;
-                    if (ir.1 & 4) != 0 && (ir.1 >> 32) > 0 && unsafe { *u64_const::<c_int>(ir.2) } == catt {
-                        prows = initplan_info(self.root, set_ref).map_or(0.0, |info| info.1);
+        unsafe {
+            let has_quals = !quals.is_empty();
+            let has_key_set = first_keyset_saop.0 != 0;
+            let key_set_cap = if has_key_set { self.key_set_cap(first_keyset_saop)? } else { 0 };
+            let mut cov = agg_mode;
+            if !cov {
+                cov = true;
+                let rel_tlist = self.rel.reltarget().map(|t| t.exprs()).unwrap_or_default().as_ptr().cast::<c_void>();
+                let cls_l = node_ptr(ptrs_to_pg_list(clauses)?);
+                let combined = ast::concat(ast::copy_list(rel_tlist.cast())?, cls_l)?;
+                let vars = ast::var_clause(combined, PVC_RECURSE_PLACEHOLDERS)?;
+                for v in host_client::list_ptrs(vars.cast()) {
+                    if (pg_fields::var_info(planner_node(&v.cast())) & 0xffff) == self.relid
+                        && !self.col_holds_var(col_ix.0, colrel.0, sift_pg_base::pg::planner::live(v)?)?
+                    {
+                        cov = false;
                         break;
                     }
                 }
             }
-        }
-        let text_ix_ref = unsafe { PgRef::from_raw(node_ptr(text_ix.0)) };
-        let tx_meta = hybrid::store_ops_may_own(text_ix_ref)?;
-        let mut sel_bm25 = 1.0f64;
-        for &me in match_exprs {
-            let mut sio_f: [f64; 4] = [0.0; 4];
-            hybrid::clause_selectivity(
-                opt_abi(Some(self.root)),
-                unsafe { PgRef::from_raw(node_ptr(me.0)) },
-                self.relid,
-                &mut sio_f,
-            )?;
-            sel_bm25 *= sio_f[0];
-        }
-        let quals_sel = if !quals.is_empty() {
-            let mut sio_f: [f64; 4] = [0.0; 4];
-            hybrid::clause_list_selectivity(
-                opt_abi(Some(self.root)),
-                unsafe { PgRef::from_raw(node_ptr(ptrs_to_pg_list(quals)?)) },
-                self.relid,
-                &mut sio_f,
-            )?;
-            sio_f[0]
-        } else {
-            1.0
-        };
-        let mut qio_f: [f64; 4] = [sel_bm25, 0.0, 0.0, 0.0];
-        let qio_out = unsafe {
-            hybrid::query_estimate(
+            let (mut r_ex, mut r_non) = (false, false);
+            for &rc in residuals {
+                let ex = is_exists_clause(rc.0)?;
+                r_ex |= ex;
+                r_non |= !ex;
+            }
+            let mut pushed_vec = Vec::new();
+            if !disjunct {
+                for restriction in self.rel.baserestrictinfo().of::<sys::RestrictInfo>() {
+                    let ri = restriction.as_ptr().cast::<PgNode>();
+                    let cl = PgRefOpt::as_ptr(restriction.clause()).cast::<PgNode>();
+                    if !match_ris.iter().any(|m| node_ptr(m.0) == ri)
+                        && !residuals.iter().any(|rc| node_ptr(rc.0) == cl)
+                    {
+                        pushed_vec.push(HybPtr(u64_p(ri)));
+                    }
+                }
+            }
+            let kinit = if first_keyset_saop.0 != 0 {
+                let args = node_ptr(native_ast::scalar_args(first_keyset_saop.0 as *const _));
+                initplan_info(self.root, planner_list(&args).get(1)).map_or(0.0, |info| info.1)
+            } else {
+                0.0
+            };
+            let mut gio_f: [f64; 4] = [0.0; 4];
+            let gio_out = hybrid::planner_settings(&mut gio_f)?;
+            let nl_ix = (gio_out.2 & (1 << 32)) != 0;
+            let mut prows = 0.0f64;
+            if keyset_clause.0 != 0 && !params && !ranked && !self.has_score_exprs()? && nl_ix {
+                let sa = node_ptr(ast::booleantest_arg_fields(PgRef::from_raw(node_ptr(keyset_clause.0)))?.1);
+                let sa_args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(sa.cast_const()));
+                let col =
+                    pg_fields::strip(planner_node(&(opt_abi(planner_list(&sa_args.cast()).get(0)).as_ptr()).cast()))
+                        .as_ptr()
+                        .cast::<PgNode>();
+                let sa_args_node = sa_args.cast::<PgNode>();
+                let set_ref = planner_list(&sa_args_node).get(1);
+                let set = opt_abi(set_ref).as_ptr().cast::<PgNode>();
+                if pg_fields::tag(planner_node(&col.cast())) == TAG_VAR
+                    && pg_fields::tag(planner_node(&set.cast())) == TAG_PARAM
+                {
+                    let catt = ((pg_fields::var_info(planner_node(&col.cast())) >> 16) & 0xffff) as i32;
+                    for ix in self.rel.indexlist().of::<sys::IndexOptInfo>() {
+                        let ir = hybrid::store_ops_may_own(opt_abi(Some(ix)))?;
+                        if (ir.1 & 4) != 0 && (ir.1 >> 32) > 0 && { *u64_const::<c_int>(ir.2) } == catt {
+                            prows = initplan_info(self.root, set_ref).map_or(0.0, |info| info.1);
+                            break;
+                        }
+                    }
+                }
+            }
+            let text_ix_ref = PgRef::from_raw(node_ptr(text_ix.0));
+            let tx_meta = hybrid::store_ops_may_own(text_ix_ref)?;
+            let mut sel_bm25 = 1.0f64;
+            for &me in match_exprs {
+                let mut sio_f: [f64; 4] = [0.0; 4];
+                hybrid::clause_selectivity(
+                    opt_abi(Some(self.root)),
+                    PgRef::from_raw(node_ptr(me.0)),
+                    self.relid,
+                    &mut sio_f,
+                )?;
+                sel_bm25 *= sio_f[0];
+            }
+            let quals_sel = if !quals.is_empty() {
+                let mut sio_f: [f64; 4] = [0.0; 4];
+                hybrid::clause_list_selectivity(
+                    opt_abi(Some(self.root)),
+                    PgRef::from_raw(node_ptr(ptrs_to_pg_list(quals)?)),
+                    self.relid,
+                    &mut sio_f,
+                )?;
+                sio_f[0]
+            } else {
+                1.0
+            };
+            let mut qio_f: [f64; 4] = [sel_bm25, 0.0, 0.0, 0.0];
+            let qio_out = (hybrid::query_estimate(
                 opt_abi(Some(self.rel)),
                 text_ix_ref,
                 PgRef::from_raw(node_ptr(ptrs_to_pg_list(queries)?)),
                 &mut qio_f,
-            )
-        }?;
-        let has_qest = qio_out.0 != 0;
-        let rel_tuples = f64::from_bits(qio_out.2);
-        let mut pio_f: [f64; 4] = [1.0, 0.0, 0.0, 0.0];
-        if !disjunct {
-            hybrid::pushdown_estimate(
-                opt_abi(Some(self.root)),
-                opt_abi(Some(self.rel)),
-                unsafe { PgRef::from_raw(node_ptr(ptrs_to_pg_list(&pushed_vec)?)) },
-                if is_table { u64::from(self.tbl_relid) } else { col_ix.0 },
-                is_table.then_some(self.relid as u32),
-                &mut pio_f,
-            )?;
+            ))?;
+            let has_qest = qio_out.0 != 0;
+            let rel_tuples = f64::from_bits(qio_out.2);
+            let mut pio_f: [f64; 4] = [1.0, 0.0, 0.0, 0.0];
+            if !disjunct {
+                hybrid::pushdown_estimate(
+                    opt_abi(Some(self.root)),
+                    opt_abi(Some(self.rel)),
+                    PgRef::from_raw(node_ptr(ptrs_to_pg_list(&pushed_vec)?)),
+                    if is_table { u64::from(self.tbl_relid) } else { col_ix.0 },
+                    is_table.then_some(self.relid as u32),
+                    &mut pio_f,
+                )?;
+            }
+            Ok(HybEstInput {
+                is_table,
+                disjunct,
+                ranked,
+                has_quals,
+                covered: cov,
+                has_key_set,
+                params,
+                has_residual_non_exists: r_non,
+                has_residual_exists: r_ex,
+                reads_score,
+                is_partition: self.is_partition()?,
+                is_singleton_rel: self.single_relation(),
+                has_query_est: has_qest,
+                text_has_pred: (tx_meta.1 & 8) != 0,
+                nqueries: queries.len() as i32,
+                format_version: crate::plan::host::snapshot::store_settings().format_version as i32,
+                key_set_cap,
+                blk_pages: ((gio_out.2 >> 40) & 0xffff) as i32,
+                limit_k,
+                work_mem_kb: gio_out.0 as i64,
+                effective_cache_pages: gio_out.1 as i64,
+                granule_rows: gio_f[0],
+                rel_tuples,
+                rel_pages: qio_out.1 as f64,
+                rel_allvisfrac: qio_f[3],
+                quals_sel,
+                sel_bm25_raw: sel_bm25,
+                est_docs: qio_f[0],
+                est_postings: qio_f[1],
+                bm25_dict_cost: qio_f[2],
+                store_prune: pio_f[0],
+                granule_hit: hybrid_granule_hit(quals_sel, gio_f[0]),
+                key_init_rows: kinit,
+                probe_rows: prows,
+                cpu_operator_cost: gio_f[1],
+                random_page_cost: gio_f[2],
+            })
         }
-        Ok(HybEstInput {
-            is_table,
-            disjunct,
-            ranked,
-            has_quals,
-            covered: cov,
-            has_key_set,
-            params,
-            has_residual_non_exists: r_non,
-            has_residual_exists: r_ex,
-            reads_score,
-            is_partition: self.is_partition()?,
-            is_singleton_rel: self.single_relation(),
-            has_query_est: has_qest,
-            text_has_pred: (tx_meta.1 & 8) != 0,
-            nqueries: queries.len() as i32,
-            format_version: crate::plan::host::snapshot::store_settings().format_version as i32,
-            key_set_cap,
-            blk_pages: ((gio_out.2 >> 40) & 0xffff) as i32,
-            limit_k,
-            work_mem_kb: gio_out.0 as i64,
-            effective_cache_pages: gio_out.1 as i64,
-            granule_rows: gio_f[0],
-            rel_tuples,
-            rel_pages: qio_out.1 as f64,
-            rel_allvisfrac: qio_f[3],
-            quals_sel,
-            sel_bm25_raw: sel_bm25,
-            est_docs: qio_f[0],
-            est_postings: qio_f[1],
-            bm25_dict_cost: qio_f[2],
-            store_prune: pio_f[0],
-            granule_hit: hybrid_granule_hit(quals_sel, gio_f[0]),
-            key_init_rows: kinit,
-            probe_rows: prows,
-            cpu_operator_cost: gio_f[1],
-            random_page_cost: gio_f[2],
-        })
     }
     fn eval_costs(&mut self, c: &HybEstCalc, agg_mode: bool, disjunct: bool) -> Result<HybCostEval, SiftError> {
         let est = HybridEst {
@@ -550,7 +554,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         if disjunct && !reads_score {
             let vars =
                 ast::var_clause(self.scan_tlist.as_ptr().cast(), PVC_RECURSE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS)?;
-            let iter = crate::plan::host::client::list_ptrs(vars.cast());
+            let iter = host_client::list_ptrs(vars.cast());
             let (mut atts, mut tys) = (Vec::with_capacity(iter.len()), Vec::with_capacity(iter.len()));
             for v in iter {
                 let vp = pg_fields::var_info(planner_node(&v.cast()));
@@ -610,7 +614,7 @@ impl HybPlanHost for S1HybPlanHost<'_> {
         }
         let mut atlist = ast::copy_list(self.scan_tlist.as_ptr().cast())?;
         let vars = ast::var_clause(exprs, PVC_RECURSE_PLACEHOLDERS)?;
-        for v in crate::plan::host::client::list_ptrs(vars.cast()) {
+        for v in host_client::list_ptrs(vars.cast()) {
             if (pg_fields::var_info(planner_node(&v.cast())) & 0xffff) == self.relid {
                 let (atlist_ref, v_ref) = unsafe { (PgRef::from_raw(atlist), PgRef::from_raw(v.cast())) };
                 if hybrid::custom_scan::target_member(atlist_ref, v_ref)? == 0 {

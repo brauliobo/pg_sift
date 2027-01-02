@@ -26,34 +26,34 @@ use sift_plan_ir::query::RelSet;
 type Path<'a> = PgRef<'a, Node>;
 
 fn returns_same_elements(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result<bool, SiftError> {
-    if outer.r#fn != inner.r#fn
-        || !nodes_equal(
-            crate::pg::planner_node(&outer.array.cast_mut().cast()),
-            crate::pg::planner_node(&inner.array.cast_mut().cast()),
-        )?
-    {
-        return Ok(false);
-    }
-    if outer.r#fn != SAGG_E_RECORDSET {
-        return Ok(true);
-    }
-    // SAFETY: the shape keeps the names and the types of its columns.
-    let columns = |rte: &CSiftAggElemRte| unsafe {
-        list_iter_ptr::<PgNode>(rte.names.cast()).zip(list_iter_oid(rte.types.cast()))
-    };
-    let str_val =
-        |p| -> Result<_, SiftError> { Ok(unsafe { crate::guard::opt_cstr(native::string_value_ptr(p)?.cast()) }) };
-    for (name, kind) in columns(inner).filter(|&(_, kind)| kind != TEXTOID && kind != JSONBOID) {
-        let name = str_val(name)?;
-        let mut found = false;
-        for (other, _) in columns(outer).filter(|&(_, other)| other == kind) {
-            found = found || str_val(other)? == name;
-        }
-        if !found {
+    unsafe {
+        if outer.r#fn != inner.r#fn
+            || !nodes_equal(
+                crate::pg::planner_node(&outer.array.cast_mut().cast()),
+                crate::pg::planner_node(&inner.array.cast_mut().cast()),
+            )?
+        {
             return Ok(false);
         }
+        if outer.r#fn != SAGG_E_RECORDSET {
+            return Ok(true);
+        }
+        // SAFETY: the shape keeps the names and the types of its columns.
+        let columns =
+            |rte: &CSiftAggElemRte| list_iter_ptr::<PgNode>(rte.names.cast()).zip(list_iter_oid(rte.types.cast()));
+        let str_val = |p| -> Result<_, SiftError> { Ok(crate::guard::opt_cstr(native::string_value_ptr(p)?.cast())) };
+        for (name, kind) in columns(inner).filter(|&(_, kind)| kind != TEXTOID && kind != JSONBOID) {
+            let name = str_val(name)?;
+            let mut found = false;
+            for (other, _) in columns(outer).filter(|&(_, other)| other == kind) {
+                found = found || str_val(other)? == name;
+            }
+            if !found {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }
 /// The last test of a join that is not a semijoin.
 fn last_test(shape: &CSiftAggJoinShape) -> Option<PgRef<'_, CSiftAggExistsTestDim>> {

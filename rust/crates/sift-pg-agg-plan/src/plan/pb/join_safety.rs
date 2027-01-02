@@ -67,53 +67,53 @@ pub(crate) fn join_memoize_params_may_raise_impl(
     root: Root<'_>,
     sh: &crate::plan::abi::join::CSiftAggJoinShape,
 ) -> Result<bool, SiftError> {
-    use crate::ile::safety::planned_expression_raises;
-    use backend::jstar_fuse::join_inputs;
-    // SAFETY: the shape retains all four inputs for the duration of the join search.
-    let (residual, fact, series, element) = unsafe {
-        (
+    unsafe {
+        use crate::ile::safety::planned_expression_raises;
+        use backend::jstar_fuse::join_inputs;
+        // SAFETY: the shape retains all four inputs for the duration of the join search.
+        let (residual, fact, series, element) = (
             PgListRef::from_raw(sh.resid.cast()),
             PgRef::<sys::RelOptInfo>::from_raw(sh.fact.cast()),
             PgRef::from_raw(sh.series),
             PgRef::<sys::RelOptInfo>::from_raw(sh.elem.cast()),
-        )
-    };
-    if rinfos_memoize_may_raise(root, residual)?
-        || rinfos_memoize_may_raise(root, fact.map_or(PgListRef::NIL, |r| r.joininfo()))?
-        || super::join_star::join_eclasses_raise_typed(Some(root), root.all_baserels())?
-    {
-        return Ok(true);
-    }
-    if let Some(args) = series.and_then(|f| f.args().node()) {
-        if planned_expression_raises(root, Some(args))? {
-            return Ok(true);
-        }
-    } else if let Some(elem) = element {
-        if rinfos_memoize_may_raise(root, elem.joininfo())? {
-            return Ok(true);
-        }
-        if let Some(rte) = root.rte(elem.relid()) {
-            for rtf in rte.functions().of::<sys::RangeTblFunction>() {
-                let expr = rtf.funcexpr().and_then(|e| e.cast::<sys::FuncExpr>().map_or(Some(e), |f| f.args().node()));
-                if planned_expression_raises(root, expr)? {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-    let quals = join_inputs::probe_quals(root, sh)?;
-    for dim in sh.dim.iter().take(sh.nd as usize) {
-        // SAFETY: each dimension borrows its ON clauses and relation from the planner.
-        let (on, rel) =
-            unsafe { (PgListRef::from_raw(dim.on.cast()), PgRef::<sys::RelOptInfo>::from_raw(dim.rel.cast())) };
-        if rinfos_memoize_may_raise(root, on)?
-            || rinfos_memoize_may_raise(root, rel.map_or(PgListRef::NIL, |r| r.joininfo()))?
-            || join_inputs::probes_raise(root, dim, quals)?
+        );
+        if rinfos_memoize_may_raise(root, residual)?
+            || rinfos_memoize_may_raise(root, fact.map_or(PgListRef::NIL, |r| r.joininfo()))?
+            || super::join_star::join_eclasses_raise_typed(Some(root), root.all_baserels())?
         {
             return Ok(true);
         }
+        if let Some(args) = series.and_then(|f| f.args().node()) {
+            if planned_expression_raises(root, Some(args))? {
+                return Ok(true);
+            }
+        } else if let Some(elem) = element {
+            if rinfos_memoize_may_raise(root, elem.joininfo())? {
+                return Ok(true);
+            }
+            if let Some(rte) = root.rte(elem.relid()) {
+                for rtf in rte.functions().of::<sys::RangeTblFunction>() {
+                    let expr =
+                        rtf.funcexpr().and_then(|e| e.cast::<sys::FuncExpr>().map_or(Some(e), |f| f.args().node()));
+                    if planned_expression_raises(root, expr)? {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        let quals = join_inputs::probe_quals(root, sh)?;
+        for dim in sh.dim.iter().take(sh.nd as usize) {
+            // SAFETY: each dimension borrows its ON clauses and relation from the planner.
+            let (on, rel) = (PgListRef::from_raw(dim.on.cast()), PgRef::<sys::RelOptInfo>::from_raw(dim.rel.cast()));
+            if rinfos_memoize_may_raise(root, on)?
+                || rinfos_memoize_may_raise(root, rel.map_or(PgListRef::NIL, |r| r.joininfo()))?
+                || join_inputs::probes_raise(root, dim, quals)?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
-    Ok(false)
 }
 fn split_mut<'a>(n: Option<PgRef<'a, sys::Node>>, p: NodeOpt<'a>) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {
     if n.is_some()

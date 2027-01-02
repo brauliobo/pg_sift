@@ -412,123 +412,123 @@ pub(super) fn agg_price_rs(
     ix: PlanIndexOpt<'_>,
     spec: AggSpecRef<'_>,
 ) -> Result<CSiftAggAggPrice, SiftError> {
-    let sp = spec.get();
-    let columns = super::cost_scan::spec_cols_keys_derive_rs(root, ix, spec)?;
-    let (filter, filter_leaves, read, keys) = (columns.filter, columns.filter_leaves, columns.read, columns.keys);
-    let (vqual, indexqual) = (sp.vqual, sp.indexqual);
-    // SAFETY: the spec holds its clause lists while it is priced.
-    let (vquals, indexquals) = unsafe { (PgListRef::from_raw(vqual.cast()), PgListRef::from_raw(indexqual.cast())) };
-    let pg_vquals = backend::sift_range::index_paths::base_clauses(ix, vquals)?;
-    let key_share = sp.key_share;
-    let nparts = i64::from(sp.parts.count());
-    let key_runs = sp.key_runs as i64;
-    let mut n_datum_keys = 0i64;
-    for &kc in &*sp.keys {
-        let is_datum = kc.scale == -1 || kc.typid == 3802; // SIFT_AGG_SCALE_DATUM || JSONBOID
-        if is_datum {
-            n_datum_keys += 1;
-        }
-    }
-    let has_route = !sp.route.is_null();
-    let bare_scan = indexqual.is_null() && sp.jsonqual.is_null() && sp.ext.is_null();
-    let lead = lead_heap_att_rs(ix)?;
-    with_index_view(ix, |view| {
-        let mut b = scan_bytes_init(root, rel, ix, lead, view)?;
-        let ix_oid = sys_ref(ix).map_or(0, |index| index.indexoid());
-        let base = open_cost_rs(root, rel, sp, ix_oid, false)?;
-        let range_share = if nparts == 0 { range_prune_rs(ix_oid, vquals)? } else { 1.0 };
-        let join_range_share = range_join_prune_rs(root, rel, ix, sp, b.view, b.granules)?;
-        b.f_prune = b.f_prune.min(range_share.min(join_range_share));
-        let range_prune = b.f_prune;
-        let mut open_prune = b.f_prune;
-        let keep = card_undecided_rs(root, rel, ix, b.view)?;
-        let target = sys_ref(rel);
-        let restrictions = target.map_or(PgListRef::NIL, |rel| rel.baserestrictinfo());
-        if nparts > 0 {
-            let (tuples, rows, relid) = target.map_or((0.0, 0.0, 0), |rel| (rel.tuples(), rel.rows(), rel.relid()));
-            let sel = if tuples > 0.0 {
-                rows / tuples
-            } else {
-                pg::clauselist_selectivity(
-                    root.as_ptr().cast(),
-                    restrictions.as_ptr().cast(),
-                    relid.into(),
-                    0,
-                    core::ptr::null_mut(),
-                )?
-            };
-            b.surv = (sel * b.table_rows).max(1.0).min(b.table_rows);
-        }
-        if join_range_share < 1.0 {
-            b.surv = b.surv.min((b.f_prune * b.table_rows).max(1.0));
-        }
-        if key_runs > 0 {
-            let (okp, sel) = off_key_prune_rs(root, rel, ix, join_range_share)?;
-            b.f_prune = b.f_prune.min((key_share * okp + (key_runs as f64) / b.granules).min(1.0));
-            b.surv = b.surv.min((key_share * sel * b.table_rows).max(1.0));
-            if has_route {
-                open_prune = b.f_prune;
+    unsafe {
+        let sp = spec.get();
+        let columns = super::cost_scan::spec_cols_keys_derive_rs(root, ix, spec)?;
+        let (filter, filter_leaves, read, keys) = (columns.filter, columns.filter_leaves, columns.read, columns.keys);
+        let (vqual, indexqual) = (sp.vqual, sp.indexqual);
+        // SAFETY: the spec holds its clause lists while it is priced.
+        let (vquals, indexquals) = (PgListRef::from_raw(vqual.cast()), PgListRef::from_raw(indexqual.cast()));
+        let pg_vquals = backend::sift_range::index_paths::base_clauses(ix, vquals)?;
+        let key_share = sp.key_share;
+        let nparts = i64::from(sp.parts.count());
+        let key_runs = sp.key_runs as i64;
+        let mut n_datum_keys = 0i64;
+        for &kc in &*sp.keys {
+            let is_datum = kc.scale == -1 || kc.typid == 3802; // SIFT_AGG_SCALE_DATUM || JSONBOID
+            if is_datum {
+                n_datum_keys += 1;
             }
         }
-        let budget_rows = (b.f_prune * b.table_rows).max(b.surv);
-        let answered = preagg_answered_rs(root, rel, ix, sp)?;
-        if answered > 0.0 {
-            let g_rows = b.table_rows / b.granules;
-            let gc_a = unsafe {
-                crate::hooks::sift_agg_preagg_granule_cells(
+        let has_route = !sp.route.is_null();
+        let bare_scan = indexqual.is_null() && sp.jsonqual.is_null() && sp.ext.is_null();
+        let lead = lead_heap_att_rs(ix)?;
+        with_index_view(ix, |view| {
+            let mut b = scan_bytes_init(root, rel, ix, lead, view)?;
+            let ix_oid = sys_ref(ix).map_or(0, |index| index.indexoid());
+            let base = open_cost_rs(root, rel, sp, ix_oid, false)?;
+            let range_share = if nparts == 0 { range_prune_rs(ix_oid, vquals)? } else { 1.0 };
+            let join_range_share = range_join_prune_rs(root, rel, ix, sp, b.view, b.granules)?;
+            b.f_prune = b.f_prune.min(range_share.min(join_range_share));
+            let range_prune = b.f_prune;
+            let mut open_prune = b.f_prune;
+            let keep = card_undecided_rs(root, rel, ix, b.view)?;
+            let target = sys_ref(rel);
+            let restrictions = target.map_or(PgListRef::NIL, |rel| rel.baserestrictinfo());
+            if nparts > 0 {
+                let (tuples, rows, relid) = target.map_or((0.0, 0.0, 0), |rel| (rel.tuples(), rel.rows(), rel.relid()));
+                let sel = if tuples > 0.0 {
+                    rows / tuples
+                } else {
+                    pg::clauselist_selectivity(
+                        root.as_ptr().cast(),
+                        restrictions.as_ptr().cast(),
+                        relid.into(),
+                        0,
+                        core::ptr::null_mut(),
+                    )?
+                };
+                b.surv = (sel * b.table_rows).max(1.0).min(b.table_rows);
+            }
+            if join_range_share < 1.0 {
+                b.surv = b.surv.min((b.f_prune * b.table_rows).max(1.0));
+            }
+            if key_runs > 0 {
+                let (okp, sel) = off_key_prune_rs(root, rel, ix, join_range_share)?;
+                b.f_prune = b.f_prune.min((key_share * okp + (key_runs as f64) / b.granules).min(1.0));
+                b.surv = b.surv.min((key_share * sel * b.table_rows).max(1.0));
+                if has_route {
+                    open_prune = b.f_prune;
+                }
+            }
+            let budget_rows = (b.f_prune * b.table_rows).max(b.surv);
+            let answered = preagg_answered_rs(root, rel, ix, sp)?;
+            if answered > 0.0 {
+                let g_rows = b.table_rows / b.granules;
+                let gc_a = (crate::hooks::sift_agg_preagg_granule_cells(
                     b.view.map(|v| &*v.as_ptr().cast()),
                     ix.as_ptr().as_ref(),
                     &*spec.as_ptr().cast(),
                     g_rows,
-                )
-            }?;
-            let scale = preagg_scale_exact(answered, gc_a, g_rows);
-            b.f_prune *= scale;
-            b.surv = (b.surv * scale).max(1.0);
-        }
-        let rows_in_units = (b.f_prune * b.table_rows).max(b.surv);
-        let md = pg::bms_difference(read.as_ptr().cast(), filter.as_ptr().cast())?;
-        let ml = pg::bms_del_members(columns.measure_leaves.as_ptr().cast(), filter_leaves.as_ptr().cast())?;
-        // SAFETY: these sets and this list stay in the planner context while the price is made.
-        let (measure, measure_leaves, pg_vquals_l) =
-            unsafe { (PgSet::from_raw(md.cast()), PgSet::from_raw(ml.cast()), pg_vquals) };
-        let mut inp = fill_scan_price_inputs(
-            root,
-            rel,
-            ix,
-            &b,
-            filter,
-            filter_leaves,
-            read,
-            measure,
-            measure_leaves,
-            keys,
-            keys,
-            true,
-            keep.as_deref(),
-            pg_vquals_l,
-            indexquals,
-        )?;
-        let gc = query::guc_costs();
-        let gran_rows = gc.granule_rows as f64;
-        let cpu_op = gc.operator_cost;
-        let selectivity = (b.surv / (inp.g_eff * gran_rows)).min(1.0);
-        inp.qual_row += columns.derive_row * selectivity
-            + pg_qual_rows_cost(root, rel, pg_vquals_l, selectivity)?
-            + (n_datum_keys as f64) * 3.0 * cpu_op * selectivity;
-        let extra_parts = open_prune * (stats_parts(b.view) - f64::from(restrictions.is_empty() && bare_scan));
-        let open = parts_open_cost_exact(base, extra_parts, b.table_rows, gran_rows, cpu_op);
-        Ok(CSiftAggAggPrice {
-            inp,
-            selectivity,
-            open,
-            rows_in_units,
-            budget_rows,
-            granule_rows: b.table_rows / b.granules,
-            answered,
-            range_prune,
+                ))?;
+                let scale = preagg_scale_exact(answered, gc_a, g_rows);
+                b.f_prune *= scale;
+                b.surv = (b.surv * scale).max(1.0);
+            }
+            let rows_in_units = (b.f_prune * b.table_rows).max(b.surv);
+            let md = pg::bms_difference(read.as_ptr().cast(), filter.as_ptr().cast())?;
+            let ml = pg::bms_del_members(columns.measure_leaves.as_ptr().cast(), filter_leaves.as_ptr().cast())?;
+            // SAFETY: these sets and this list stay in the planner context while the price is made.
+            let (measure, measure_leaves, pg_vquals_l) =
+                (PgSet::from_raw(md.cast()), PgSet::from_raw(ml.cast()), pg_vquals);
+            let mut inp = fill_scan_price_inputs(
+                root,
+                rel,
+                ix,
+                &b,
+                filter,
+                filter_leaves,
+                read,
+                measure,
+                measure_leaves,
+                keys,
+                keys,
+                true,
+                keep.as_deref(),
+                pg_vquals_l,
+                indexquals,
+            )?;
+            let gc = query::guc_costs();
+            let gran_rows = gc.granule_rows as f64;
+            let cpu_op = gc.operator_cost;
+            let selectivity = (b.surv / (inp.g_eff * gran_rows)).min(1.0);
+            inp.qual_row += columns.derive_row * selectivity
+                + pg_qual_rows_cost(root, rel, pg_vquals_l, selectivity)?
+                + (n_datum_keys as f64) * 3.0 * cpu_op * selectivity;
+            let extra_parts = open_prune * (stats_parts(b.view) - f64::from(restrictions.is_empty() && bare_scan));
+            let open = parts_open_cost_exact(base, extra_parts, b.table_rows, gran_rows, cpu_op);
+            Ok(CSiftAggAggPrice {
+                inp,
+                selectivity,
+                open,
+                rows_in_units,
+                budget_rows,
+                granule_rows: b.table_rows / b.granules,
+                answered,
+                range_prune,
+            })
         })
-    })
+    }
 }
 pub fn agg_cost_rs(
     root: PlanRootOpt<'_>,

@@ -352,27 +352,27 @@ pub(super) fn scope_parse_rs<'a>(
     cx: McxtRef<'a>,
     text: &CStr,
 ) -> Result<Result<PgRef<'a, SiftScopeSpecs>, std::ffi::CString>, SiftError> {
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let Some(parsed) = checked_scope(Some(text), &mut eb) else {
-        let msg = sift_pg_base::guard::ErrorText::msg_str(&eb);
-        let msg = if msg.is_empty() { "invalid scope option" } else { msg };
-        return Ok(Err(std::ffi::CString::new(msg).map_err(|_| SiftError::invariant("invalid scope error text"))?));
-    };
-    cx.switch(|| {
-        let all = unsafe {
-            sift_pg_base::pg::planner::live(crate::plan::host::pg::alloc_zero(
-                crate::plan::host::client::struct_size(crate::plan::host::fields::SZ_SIFTSCOPESPECS),
-            )?)?
+    unsafe {
+        let mut eb = sift_abi::SiftErrBuf::default();
+        let Some(parsed) = checked_scope(Some(text), &mut eb) else {
+            let msg = sift_pg_base::guard::ErrorText::msg_str(&eb);
+            let msg = if msg.is_empty() { "invalid scope option" } else { msg };
+            return Ok(Err(std::ffi::CString::new(msg).map_err(|_| SiftError::invariant("invalid scope error text"))?));
         };
-        for spec in parsed.iter().take(SIFT_SCOPE_MAX) {
-            let mut columns = PgListBuf::<PgRef<'_, c_char>>::new_in(cx);
-            for col in &spec.cols {
-                columns.push(unsafe { PgRef::from_raw(pstrdup_checked(col)?) })?;
+        cx.switch(|| {
+            let all = sift_pg_base::pg::planner::live(crate::plan::host::pg::alloc_zero(
+                crate::plan::host::client::struct_size(crate::plan::host::fields::SZ_SIFTSCOPESPECS),
+            )?)?;
+            for spec in parsed.iter().take(SIFT_SCOPE_MAX) {
+                let mut columns = PgListBuf::<PgRef<'_, c_char>>::new_in(cx);
+                for col in &spec.cols {
+                    columns.push(PgRef::from_raw(pstrdup_checked(col)?))?;
+                }
+                backend::run::path_properties::materialize_scope(all, spec, columns.into_list())?;
             }
-            backend::run::path_properties::materialize_scope(all, spec, columns.into_list())?;
-        }
-        Ok(Ok(all))
-    })
+            Ok(Ok(all))
+        })
+    }
 }
 #[derive(Default)]
 struct ScopeMemoState {

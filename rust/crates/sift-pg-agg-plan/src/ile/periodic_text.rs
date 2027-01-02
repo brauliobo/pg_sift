@@ -91,27 +91,28 @@ struct PeriodicStep<'p> {
 
 impl PeriodicStep<'_> {
     fn compare(&self, value: i64) -> Result<i32, SiftError> {
-        let result = self.function.funcresulttype();
-        let format = self.format.value().ok_or_else(|| SiftError::invariant("periodic format is non-null"))?;
-        let (a, b) = if result == TEXTOID { (value as usize, format) } else { (format, value as usize) };
-        let actual = guard(|| unsafe { sys::OidFunctionCall2Coll(self.function.funcid(), 0, a, b) })?;
-        Ok(match result {
-            TEXTOID => unsafe {
-                let (left, right) = guard(|| {
-                    (sys::text_to_cstring(actual as *const _), sys::text_to_cstring(self.operand as *const _))
-                })?;
-                cstr_bytes(left).cmp(cstr_bytes(right)) as i32
-            },
-            NUMERICOID => {
-                let cmp =
-                    guard(|| unsafe { sys::DirectFunctionCall2Coll(Some(sys::numeric_cmp), 0, actual, self.operand) })?;
-                (cmp as i32).signum()
-            }
-            _ => {
-                let (left, right) = (f64::from_bits(actual as u64), f64::from_bits(self.operand as u64));
-                i32::from(left > right) - i32::from(left < right)
-            }
-        })
+        unsafe {
+            let result = self.function.funcresulttype();
+            let format = self.format.value().ok_or_else(|| SiftError::invariant("periodic format is non-null"))?;
+            let (a, b) = if result == TEXTOID { (value as usize, format) } else { (format, value as usize) };
+            let actual = guard(|| sys::OidFunctionCall2Coll(self.function.funcid(), 0, a, b))?;
+            Ok(match result {
+                TEXTOID => {
+                    let (left, right) = guard(|| {
+                        (sys::text_to_cstring(actual as *const _), sys::text_to_cstring(self.operand as *const _))
+                    })?;
+                    cstr_bytes(left).cmp(cstr_bytes(right)) as i32
+                }
+                NUMERICOID => {
+                    let cmp = guard(|| sys::DirectFunctionCall2Coll(Some(sys::numeric_cmp), 0, actual, self.operand))?;
+                    (cmp as i32).signum()
+                }
+                _ => {
+                    let (left, right) = (f64::from_bits(actual as u64), f64::from_bits(self.operand as u64));
+                    i32::from(left > right) - i32::from(left < right)
+                }
+            })
+        }
     }
 
     fn window(&self, win: c_int, value: i64, next: bool) -> Result<i64, SiftError> {

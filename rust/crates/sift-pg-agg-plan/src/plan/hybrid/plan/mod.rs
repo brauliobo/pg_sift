@@ -179,13 +179,13 @@ fn run_hybrid_plan(r: &S1Io, for_agg: bool) -> Result<(), SiftError> {
     }
 }
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
-    match entry {
-        210 => run_hybrid_plan(r, false)?,
-        211 => run_hybrid_plan(r, true)?,
-        212 => {
-            // SAFETY: PlanCustomPath keeps its planner, relation, path, targets and restrictions live for this call.
-            r.out[0] = u64_p(unsafe {
-                sift_pg_base::pg::planning::planning(u64_ptr(r.subject), |query| {
+    unsafe {
+        match entry {
+            210 => run_hybrid_plan(r, false)?,
+            211 => run_hybrid_plan(r, true)?,
+            212 => {
+                // SAFETY: PlanCustomPath keeps its planner, relation, path, targets and restrictions live for this call.
+                r.out[0] = u64_p(sift_pg_base::pg::planning::planning(u64_ptr(r.subject), |query| {
                     sift_pg_base::pg::mcxt::with_current(|memory| {
                         build_scan_plan(
                             memory,
@@ -197,54 +197,54 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         )
                         .map(|node| node.as_ptr())
                     })
-                })?
-            })
-        }
-        213 => {
-            // SAFETY: PlanCustomPath supplies both arguments for this planning call.
-            r.out[0] = u64_p(unsafe {
-                sift_pg_base::pg::planning::planning(u64_ptr(r.subject), |query| {
-                    sift_pg_base::pg::mcxt::with_current(|memory| {
-                        build_agg_plan(
-                            memory,
-                            opt_abi(Some(query.root())),
-                            query.given(node_ptr(r.input)),
-                            PgListRef::from_raw(u64_ptr(r.context)),
-                        )
-                        .map(|node| node.as_ptr())
-                    })
-                })
-            }?)
-        }
-        214 => {
-            let (parse, bound_params) = (r.subject, r.input);
-            let st = custom_scan::query_has_extern_param(unsafe { PgRef::from_raw(node_ptr(parse)) })?;
-            let alt = if st.0 != 0 { run_exists_as_arrays(&S1SemiHost, parse)? } else { 0 };
-            r.out[0] = alt;
-            r.out[1] = u64::from(alt != 0 && bound_params == 0 && st.1 != 0);
-        }
-        215 => {
-            let (hyb_pt, std_pt) = (r.subject, r.input);
-            let take_hyb = if is_hybrid_plan_tree(hyb_pt)? {
-                if std_pt == 0 {
-                    true
+                })?)
+            }
+            213 => {
+                // SAFETY: PlanCustomPath supplies both arguments for this planning call.
+                r.out[0] = u64_p(
+                    (sift_pg_base::pg::planning::planning(u64_ptr(r.subject), |query| {
+                        sift_pg_base::pg::mcxt::with_current(|memory| {
+                            build_agg_plan(
+                                memory,
+                                opt_abi(Some(query.root())),
+                                query.given(node_ptr(r.input)),
+                                PgListRef::from_raw(u64_ptr(r.context)),
+                            )
+                            .map(|node| node.as_ptr())
+                        })
+                    }))?,
+                )
+            }
+            214 => {
+                let (parse, bound_params) = (r.subject, r.input);
+                let st = custom_scan::query_has_extern_param(PgRef::from_raw(node_ptr(parse)))?;
+                let alt = if st.0 != 0 { run_exists_as_arrays(&S1SemiHost, parse)? } else { 0 };
+                r.out[0] = alt;
+                r.out[1] = u64::from(alt != 0 && bound_params == 0 && st.1 != 0);
+            }
+            215 => {
+                let (hyb_pt, std_pt) = (r.subject, r.input);
+                let take_hyb = if is_hybrid_plan_tree(hyb_pt)? {
+                    if std_pt == 0 {
+                        true
+                    } else {
+                        let cost = |tree: u64| {
+                            let plan = node_ptr(tree);
+                            planner_node::<pg_type::Plan>(&plan).map_or(0.0, |v| v.total_cost())
+                        };
+                        cost(hyb_pt) <= cost(std_pt)
+                    }
                 } else {
-                    let cost = |tree: u64| {
-                        let plan = node_ptr(tree);
-                        planner_node::<pg_type::Plan>(&plan).map_or(0.0, |v| v.total_cost())
-                    };
-                    cost(hyb_pt) <= cost(std_pt)
-                }
-            } else {
-                false
-            };
-            r.out[0] = u64::from(take_hyb);
+                    false
+                };
+                r.out[0] = u64::from(take_hyb);
+            }
+            _ => {
+                return Err(SiftError::invalid(format!("s1_hybrid_plan: unknown entry {entry}")));
+            }
         }
-        _ => {
-            return Err(SiftError::invalid(format!("s1_hybrid_plan: unknown entry {entry}")));
-        }
+        Ok(())
     }
-    Ok(())
 }
 use crate::pg::opt_abi;
 use crate::pg::planner_node;

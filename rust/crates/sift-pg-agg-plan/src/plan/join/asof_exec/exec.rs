@@ -5,6 +5,7 @@ use crate::plan::bridge::support::err_internal;
 use crate::plan::consts::{OID_DATE, OID_INT4, SIFT_AGG_MAX_COLS};
 use crate::plan::host::client;
 use crate::plan::host::join as join_host;
+use crate::plan::host::pg as host_pg;
 use crate::plan::join::asof::{
     CSiftAsofBatch, CSiftAsofSpec, CSiftAsofStream, SIFT_ASOF_ACT_DONE, SIFT_ASOF_ACT_ERR_DIM_ORDER,
     SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_RETAIN, sift_rs_asof_probe_step,
@@ -168,7 +169,7 @@ fn dim_retain(f: &mut DimFeed, tag: u64) -> Result<(), SiftError> {
 fn extract_kt(st: &AggAsofState, slot: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<(i64, bool, i64, bool), SiftError> {
     let kt = st.hdr[10] as u32;
     let tt = st.hdr[11] as u32;
-    let sl = crate::plan::host::pg::slot_info(slot.as_ptr().cast(), 1)?;
+    let sl = host_pg::slot_info(slot.as_ptr().cast(), 1)?;
     let vals = sl.values.cast::<usize>();
     let nulls = sl.nulls.cast::<bool>();
     let ki = (st.hdr[8] - 1) as usize;
@@ -193,84 +194,84 @@ fn extract_kt(st: &AggAsofState, slot: PgRef<'_, sift_pg_sys::pg::Node>) -> Resu
     Ok((k, kn, ts, tn))
 }
 fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<(), SiftError> {
-    let estate: *mut PgNode = estate_r.as_ptr().cast();
-    let mut inp: CSiftAggInput = FromZeros::new_zeroed();
-    let ioid = st.hdr[3] as u32;
-    let ist = st.hdr[5] != 0;
-    let rel = join_host::open_table_or_index(u64::from(ioid), u64::from(!ist))?.as_ptr().cast::<PgNode>();
-    let snap = join_host::structs::tail::executor(planner_node(&estate), 0)?.1.as_ptr();
     unsafe {
+        let estate: *mut PgNode = estate_r.as_ptr().cast();
+        let mut inp: CSiftAggInput = FromZeros::new_zeroed();
+        let ioid = st.hdr[3] as u32;
+        let ist = st.hdr[5] != 0;
+        let rel = join_host::open_table_or_index(u64::from(ioid), u64::from(!ist))?.as_ptr().cast::<PgNode>();
+        let snap = join_host::structs::tail::executor(planner_node(&estate), 0)?.1.as_ptr();
         crate::ile::keys_src::source_enter_impl(&*rel.cast(), ist, &*snap.cast())?;
         if ist {
             sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_init_table(&raw mut inp, rel.cast()))?;
         } else {
             sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_init_rel(&raw mut inp, rel.cast()))?;
         }
-        crate::plan::host::pg::relation_close(rel, sift_pg_base::pg::LockMode::NO_LOCK)?;
-    }
-    let make_dim_var = |att: i32, ty: i32| {
-        join_host::complex::make_var(1, att as u64, ty as u32 as u64, (-1i32) as u32 as u64, 0).map(|v| v[0])
-    };
-    let kv = make_dim_var(st.hdr[6], st.hdr[10])?;
-    let tv = make_dim_var(st.hdr[7], st.hdr[11])?;
-    let (kslot, tslot) = unsafe {
-        let ks = sift_pg_base::pg::pg_try_call(|| {
-            join_host::ext::sift_agg_input_add_var(&raw mut inp, node_ptr(kv).cast())
-        })?;
-        let ts = sift_pg_base::pg::pg_try_call(|| {
-            join_host::ext::sift_agg_input_add_var(&raw mut inp, node_ptr(tv).cast())
-        })?;
-        (ks, ts)
-    };
-    if kslot < 0 || tslot < 0 {
-        return Err(SiftError::invariant(format!("the asof join of relation {ioid} does not read its keys")));
-    }
-    let mut feed: Box<DimFeed> = Box::new(FromZeros::new_zeroed());
-    feed.kslot = kslot as usize;
-    feed.tslot = tslot as usize;
-    feed.nvalues = st.nfetch;
-    if st.nfetch > 0 {
-        let dim_oid = if ist { u64::from(ioid) } else { crate::plan::host::pg::index_relation(u64::from(ioid), 0)? };
-        let dim = crate::plan::host::pg::table_open(dim_oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
-        let desc_r = unsafe {
-            let desc = node_ptr(join_host::structs::tail::relation_info(PgRef::from_raw(dim.cast()))?[1]);
-            PgRef::from_raw(desc.cast())
+        host_pg::relation_close(rel, sift_pg_base::pg::LockMode::NO_LOCK)?;
+        let make_dim_var = |att: i32, ty: i32| {
+            join_host::complex::make_var(1, att as u64, ty as u32 as u64, (-1i32) as u32 as u64, 0).map(|v| v[0])
         };
-        for i in 0..st.nfetch {
-            let attno = st.fetch[i];
-            let a = join_host::structs::tail::attribute(desc_r, (attno - 1) as u64)?;
-            let fv = node_ptr(join_host::complex::make_var(1, i64::from(attno) as u64, a[0], a[1], a[2])?[0]);
-            let sl = unsafe {
-                sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_add_value(&raw mut inp, fv.cast()))?
+        let kv = make_dim_var(st.hdr[6], st.hdr[10])?;
+        let tv = make_dim_var(st.hdr[7], st.hdr[11])?;
+        let (kslot, tslot) = {
+            let ks = sift_pg_base::pg::pg_try_call(|| {
+                join_host::ext::sift_agg_input_add_var(&raw mut inp, node_ptr(kv).cast())
+            })?;
+            let ts = sift_pg_base::pg::pg_try_call(|| {
+                join_host::ext::sift_agg_input_add_var(&raw mut inp, node_ptr(tv).cast())
+            })?;
+            (ks, ts)
+        };
+        if kslot < 0 || tslot < 0 {
+            return Err(SiftError::invariant(format!("the asof join of relation {ioid} does not read its keys")));
+        }
+        let mut feed: Box<DimFeed> = Box::new(FromZeros::new_zeroed());
+        feed.kslot = kslot as usize;
+        feed.tslot = tslot as usize;
+        feed.nvalues = st.nfetch;
+        if st.nfetch > 0 {
+            let dim_oid = if ist { u64::from(ioid) } else { host_pg::index_relation(u64::from(ioid), 0)? };
+            let dim = host_pg::table_open(dim_oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+            let desc_r = {
+                let desc = node_ptr(join_host::structs::tail::relation_info(PgRef::from_raw(dim.cast()))?[1]);
+                PgRef::from_raw(desc.cast())
             };
-            if sl < 0 {
-                return Err(SiftError::invariant(format!(
-                    "the asof join of relation {dim_oid} does not read attribute {attno}"
-                )));
+            for i in 0..st.nfetch {
+                let attno = st.fetch[i];
+                let a = join_host::structs::tail::attribute(desc_r, (attno - 1) as u64)?;
+                let fv = node_ptr(join_host::complex::make_var(1, i64::from(attno) as u64, a[0], a[1], a[2])?[0]);
+                let sl = sift_pg_base::pg::pg_try_call(|| {
+                    join_host::ext::sift_agg_input_add_value(&raw mut inp, fv.cast())
+                })?;
+                if sl < 0 {
+                    return Err(SiftError::invariant(format!(
+                        "the asof join of relation {dim_oid} does not read attribute {attno}"
+                    )));
+                }
+                feed.at[i] = sl as usize;
+                feed.col[i] = inp.col[sl as usize];
             }
-            feed.at[i] = sl as usize;
-            feed.col[i] = inp.col[sl as usize];
+            host_pg::table_close(dim, sift_pg_base::pg::LockMode::NO_LOCK)?;
         }
-        crate::plan::host::pg::table_close(dim, sift_pg_base::pg::LockMode::NO_LOCK)?;
-    }
-    feed.ncols = inp.ncols as usize;
-    unsafe {
-        if st.nfetch > 0
-            && let Some(cx) = PgRef::from_raw(st.cx.cast())
+        feed.ncols = inp.ncols as usize;
         {
-            feed.retained = mcxt_create_small(cx, c"sift asof candidate")?.into_raw().cast();
+            if st.nfetch > 0
+                && let Some(cx) = PgRef::from_raw(st.cx.cast())
+            {
+                feed.retained = mcxt_create_small(cx, c"sift asof candidate")?.into_raw().cast();
+            }
+            let open = crate::ile::util::rel_open_impl(
+                sift_pg_base::pg::planner::live(estate)?,
+                &*ptr::from_ref(&inp).cast(),
+                None,
+                true,
+            )?;
+            feed.src = open.map_or(ptr::null_mut(), |src| src.as_ptr().cast());
         }
-        let open = crate::ile::util::rel_open_impl(
-            sift_pg_base::pg::planner::live(estate)?,
-            &*ptr::from_ref(&inp).cast(),
-            None,
-            true,
-        )?;
-        feed.src = open.map_or(ptr::null_mut(), |src| src.as_ptr().cast());
+        feed.stream.spec = CSiftAsofSpec { dir: st.hdr[0] as u32, strict: st.hdr[1] != 0 };
+        st.feed = Some(feed);
+        Ok(())
     }
-    feed.stream.spec = CSiftAsofSpec { dir: st.hdr[0] as u32, strict: st.hdr[1] != 0 };
-    st.feed = Some(feed);
-    Ok(())
 }
 fn sorted_rows(st: &AggAsofState) -> Result<&PairSort, SiftError> {
     st.rest.as_ref().ok_or_else(|| SiftError::invariant("the asof join sorted no rows"))
@@ -328,7 +329,7 @@ fn merge_row(
     let (k, kn, ts, tn) = extract_kt(st, slot_r)?;
     let feed = st.feed.as_mut().ok_or_else(|| SiftError::invariant("the asof join has no open feed"))?;
     let hit = asof_probe(feed, k, kn, ts, tn)?;
-    crate::plan::host::pg::ast_check_stack()?;
+    host_pg::ast_check_stack()?;
     let found = hit.found;
     if !found && st.hdr[2] == 0 {
         return Ok(false);
@@ -341,9 +342,9 @@ fn merge_row(
             dim_values(feed, hit.tag as u32, &mut st.dvals, &mut st.dnulls, false)?;
         }
     }
-    crate::plan::host::pg::clear_tuple(scan_slot)?;
-    let fsl = crate::plan::host::pg::slot_info(slot, 0)?;
-    let osl = crate::plan::host::pg::slot_info(scan_slot, 0)?;
+    host_pg::clear_tuple(scan_slot)?;
+    let fsl = host_pg::slot_info(slot, 0)?;
+    let osl = host_pg::slot_info(scan_slot, 0)?;
     let nfact = (fsl.natts) as usize;
     let nout = st.hdr[12].max(0) as usize;
     let (dvals, dnulls): (&[u64], &[bool]) = if use_saved {
@@ -371,7 +372,7 @@ fn merge_row(
             opt_slice_mut(osl.nulls.cast::<bool>(), nout),
         );
     }
-    Ok(!crate::plan::host::pg::store_virtual(scan_slot)?.is_null())
+    Ok(!host_pg::store_virtual(scan_slot)?.is_null())
 }
 fn asof_release(
     st: &mut AggAsofState,
@@ -382,9 +383,9 @@ fn asof_release(
     if let Some(sort) = st.rest.take() {
         sort.end()?;
     }
-    crate::plan::host::pg::clear_tuple(st.first)?;
+    host_pg::clear_tuple(st.first)?;
     if let Some(slot) = scan_slot {
-        crate::plan::host::pg::clear_tuple(slot.as_ptr().cast())?;
+        host_pg::clear_tuple(slot.as_ptr().cast())?;
     }
     if !st.cx.is_null() {
         mcxt_delete(unsafe { PgRef::from_raw(st.cx.cast()) })?;
@@ -394,9 +395,9 @@ fn asof_release(
     st.cur_slot = ptr::null_mut();
     st.drv.reset();
     if drop_slots {
-        crate::plan::host::pg::drop_slot(st.first)?;
-        crate::plan::host::pg::drop_slot(st.fslot)?;
-        crate::plan::host::pg::end_node(st.fps)?;
+        host_pg::drop_slot(st.first)?;
+        host_pg::drop_slot(st.fslot)?;
+        host_pg::end_node(st.fps)?;
     }
     Ok(())
 }
@@ -437,8 +438,8 @@ pub fn asof_cscan_exec<'pg>(
                 );
                 let nfetch = nfetch_i.max(0) as usize;
                 let rdesc = join_host::result_desc(PgRef::from_raw(fps))?;
-                let fslot = crate::plan::host::pg::single_slot(rdesc, 1)?;
-                let first = crate::plan::host::pg::single_slot(rdesc, 1)?;
+                let fslot = host_pg::single_slot(rdesc, 1)?;
+                let first = host_pg::single_slot(rdesc, 1)?;
                 let qcx = join_host::structs::tail::executor(PgRef::from_raw(a.cast()), 0)?.0.as_ptr().cast();
                 let (raw, slot) = pg_own_box(
                     qcx,
@@ -474,12 +475,12 @@ pub fn asof_cscan_exec<'pg>(
                 let st = &mut *cs[2].cast::<AggAsofState>();
                 let mut act = st.drv.next_action();
                 while act != 0 {
-                    crate::plan::host::pg::ast_check_stack()?;
+                    host_pg::ast_check_stack()?;
                     if (1..=3).contains(&act) {
                         if act == 3 {
-                            crate::plan::host::pg::clear_tuple(st.first)?;
+                            host_pg::clear_tuple(st.first)?;
                         }
-                        let sr = crate::plan::host::pg::proc_node(st.fps)?;
+                        let sr = host_pg::proc_node(st.fps)?;
                         st.cur_slot = sr.slot;
                         let eof = !sr.is_null.is_null();
                         let (mut k, mut kn, mut ts, mut tn) = (0i64, false, 0i64, false);
@@ -487,8 +488,7 @@ pub fn asof_cscan_exec<'pg>(
                             if act == 1 {
                                 let qcx =
                                     join_host::structs::tail::executor(PgRef::from_raw(estate.cast()), 0)?.0.as_ptr();
-                                st.cx =
-                                    crate::plan::host::pg::create_context(qcx, c"sift agg run".as_ptr().cast())?.cast();
+                                st.cx = host_pg::create_context(qcx, c"sift agg run".as_ptr().cast())?.cast();
                                 if let Some(cx) = PgRef::from_raw(st.cx.cast()) {
                                     st.row_cx = mcxt_create_small(cx, c"sift agg tuple")?.into_raw().cast();
                                 }
@@ -524,7 +524,7 @@ pub fn asof_cscan_exec<'pg>(
                         let src_slot = if act == 4 { st.first } else { st.cur_slot };
                         sorted_rows(st)?.put(PgRef::from_raw(src_slot))?;
                         if act == 4 {
-                            crate::plan::host::pg::clear_tuple(st.first)?;
+                            host_pg::clear_tuple(st.first)?;
                         }
                         act = st.drv.next_action();
                     } else if (6..=9).contains(&act) {

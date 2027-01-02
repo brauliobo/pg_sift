@@ -1,9 +1,11 @@
 use crate::ile::unique_key::UniqueIndexKey;
 use crate::pg::{PlanIndexOpt, node_ptr, planner_node, planner_operator, required_node};
 use crate::plan::host::client;
+use crate::plan::host::pg as host_pg;
 use crate::plan::host::pg::RelationPaths;
 use sift_abi::{HostIndexOptInfo, HostRelOptInfo, PgNode};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::planner as pg_planner;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 #[cfg(feature = "host-pg")]
@@ -70,14 +72,10 @@ fn join_vars(a_r: PgRef<'_, sys::Node>, b_r: PgRef<'_, sys::Node>, j: &mut PushJ
     }
     let (f_attno, f_type, d_ptr, d_type) = if dir == 1 { (va.1, va.2, b, vb.2) } else { (vb.1, vb.2, a, va.2) };
     let opf = key_family(f_type)?;
-    j.opno = crate::plan::host::pg::family_member(
-        u64::from(opf),
-        u64::from(f_type),
-        u64::from(d_type),
-        BTEQUAL_STRATEGY as i64,
-    )? as u32;
+    j.opno =
+        host_pg::family_member(u64::from(opf), u64::from(f_type), u64::from(d_type), BTEQUAL_STRATEGY as i64)? as u32;
     j.fact_attno = f_attno;
-    j.dim_var = crate::plan::host::pg::ast_copy(d_ptr)?;
+    j.dim_var = host_pg::ast_copy(d_ptr)?;
     Ok(j.opno != 0)
 }
 fn class_vars(ec: PgRef<'_, sys::Node>, j: &mut PushJoin) -> Result<bool, SiftError> {
@@ -172,7 +170,7 @@ fn find_join(root: PgRef<'_, sys::Node>, j: &mut PushJoin) -> Result<bool, SiftE
             {
                 return Ok(false);
             }
-            let strat = crate::plan::host::pg::operator_strategy(
+            let strat = host_pg::operator_strategy(
                 u64::from(opno),
                 u64::from(key_family(crate::plan::join::pg::pg_expr_type_mod_coll(planner_node(&a0))?.0)?),
             )? as i64;
@@ -195,68 +193,65 @@ fn compile_fact<'a>(
     ix_r: PlanIndexOpt<'_>,
     spec: &mut CSiftAggSpec,
 ) -> Result<Option<(i32, PgListRef<'a, sys::Node>)>, SiftError> {
-    let root: *mut PgNode = root_r.as_ptr().cast();
-    let out: *mut PgNode = out_r.as_ptr().cast();
-    let extra: *mut PgNode = extra_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
-    let (oid, col) = if let Some(ix_ref) = ix_r {
-        let ix: *mut PgNode = ix_ref.as_ptr().cast();
-        if !crate::plan::rewrites::plan::index_owned_impl(unsafe { PgRef::from_raw(ix.cast()) })? {
-            return Ok(None);
-        }
-        let ix63 = join_host::structs::tail::index(planner_node(&ix))?;
-        let ixoid = ix63[0];
-        let ncols = ((ix63[2] >> 16) & 0xffff) as usize;
-        let mut col = None;
-        for i in 0..ncols {
-            let att = join_host::structs::tail::index_size(planner_node(&ix), i as u64)?[2] as i64 as i16;
-            if att == j.fact_attno {
-                col = Some(i as i32 + 1);
-                break;
-            }
-        }
-        let Some(col) = col else {
-            return Ok(None);
-        };
-        (ixoid, col)
-    } else {
-        let fact_relid = (join_host::structs::relation(planner_node(&j.fact.cast()))?[0] >> 32) as u32;
-        let relid = join_host::complex::tail::planner_entry(Some(root_r), u64::from(fact_relid))
-            .map_or(0, |r| u64::from(r.relid()));
-        (relid, i32::from(j.fact_attno))
-    };
-    let table = u64::from(ix_r.is_none());
-    let ops = join_host::complex::tail::store_ops_for_oid(oid, table)?;
-    if ops.0 == 0
-        || ops.1 == 0
-        || !join_host::ext::tail::scope_route_explain_choice(
-            unsafe { &*crate::pg::u64_ptr(ops.0) },
-            oid,
-            ix_r.is_none(),
-            col,
-        )?
-    {
-        return Ok(None);
-    }
     unsafe {
-        use crate::plan::bridge::pg::planner;
-        let mut scan_tlist = ptr::null_mut::<sys::List>();
-        let mut a5 = ptr::from_mut(spec).cast();
-        let mut a6 = (&raw mut scan_tlist).cast();
-        let mut ok = 0;
-        planner::call_host(|e| {
-            planner::sift_pg_plan_agg_source_open(
-                root,
-                j.fact.cast(),
-                out,
-                ix_r.map_or(ptr::null_mut(), |ix| ix.as_ptr().cast()),
-                extra,
-                &mut a5,
-                &mut a6,
-                &mut ok,
-                e,
-            )
-        })?;
-        Ok((ok != 0).then(|| (col, PgListRef::from_raw(scan_tlist))))
+        let root: *mut PgNode = root_r.as_ptr().cast();
+        let out: *mut PgNode = out_r.as_ptr().cast();
+        let extra: *mut PgNode = extra_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
+        let (oid, col) = if let Some(ix_ref) = ix_r {
+            let ix: *mut PgNode = ix_ref.as_ptr().cast();
+            if !crate::plan::rewrites::plan::index_owned_impl(PgRef::from_raw(ix.cast()))? {
+                return Ok(None);
+            }
+            let ix63 = join_host::structs::tail::index(planner_node(&ix))?;
+            let ixoid = ix63[0];
+            let ncols = ((ix63[2] >> 16) & 0xffff) as usize;
+            let mut col = None;
+            for i in 0..ncols {
+                let att = join_host::structs::tail::index_size(planner_node(&ix), i as u64)?[2] as i64 as i16;
+                if att == j.fact_attno {
+                    col = Some(i as i32 + 1);
+                    break;
+                }
+            }
+            let Some(col) = col else {
+                return Ok(None);
+            };
+            (ixoid, col)
+        } else {
+            let fact_relid = (join_host::structs::relation(planner_node(&j.fact.cast()))?[0] >> 32) as u32;
+            let relid = join_host::complex::tail::planner_entry(Some(root_r), u64::from(fact_relid))
+                .map_or(0, |r| u64::from(r.relid()));
+            (relid, i32::from(j.fact_attno))
+        };
+        let table = u64::from(ix_r.is_none());
+        let ops = join_host::complex::tail::store_ops_for_oid(oid, table)?;
+        if ops.0 == 0
+            || ops.1 == 0
+            || !join_host::ext::tail::scope_route_explain_choice(&*crate::pg::u64_ptr(ops.0), oid, ix_r.is_none(), col)?
+        {
+            return Ok(None);
+        }
+        {
+            use crate::plan::bridge::pg::planner;
+            let mut scan_tlist = ptr::null_mut::<sys::List>();
+            let mut a5 = ptr::from_mut(spec).cast();
+            let mut a6 = (&raw mut scan_tlist).cast();
+            let mut ok = 0;
+            planner::call_host(|e| {
+                planner::sift_pg_plan_agg_source_open(
+                    root,
+                    j.fact.cast(),
+                    out,
+                    ix_r.map_or(ptr::null_mut(), |ix| ix.as_ptr().cast()),
+                    extra,
+                    &mut a5,
+                    &mut a6,
+                    &mut ok,
+                    e,
+                )
+            })?;
+            Ok((ok != 0).then(|| (col, PgListRef::from_raw(scan_tlist))))
+        }
     }
 }
 fn add_push_path(
@@ -325,9 +320,9 @@ fn add_push_path(
                 if let Some((ord, keys, summary_oid)) = join_host::ext::tail::scope_route_probe(
                     &*crate::pg::u64_ptr(ops.0),
                     root_r,
-                    sift_pg_base::pg::planner::live(j.fact)?,
-                    sift_pg_base::pg::planner::live(j.dim)?,
-                    sift_pg_base::pg::planner::live(ix)?,
+                    pg_planner::live(j.fact)?,
+                    pg_planner::live(j.dim)?,
+                    pg_planner::live(ix)?,
                     j.fact_attno,
                     dvar_att,
                 )? {
@@ -385,7 +380,7 @@ fn add_push_path(
         );
         let fact_att_ty = join_host::complex::array_or_attribute_type(fact_oid, j.fact_attno as i64 as u64)?.3;
         let dim_vtype = pg_var_info(planner_node(&j.dim_var))?.2;
-        let dim_arr_ty = crate::plan::host::pg::type_array(u64::from(dim_vtype) as u32)?;
+        let dim_arr_ty = host_pg::type_array(u64::from(dim_vtype) as u32)?;
         let lhs = node_ptr(
             join_host::complex::make_var(
                 u64::from(INDEX_VAR),
@@ -395,7 +390,7 @@ fn add_push_path(
                 0,
             )?[0],
         );
-        let rhs = crate::plan::host::pg::null_const(dim_arr_ty, -1, 0)?;
+        let rhs = host_pg::null_const(dim_arr_ty, -1, 0)?;
         let q = join_host::complex::make_or_copy(u64::from(j.opno), PgRef::from_raw(lhs), PgRef::from_raw(rhs))?
             .as_ptr()
             .cast::<PgNode>();
@@ -411,7 +406,7 @@ fn add_push_path(
         let cpaths = join_host::complex::make_list(&[u64_p(j.dim_path)])?.as_ptr().cast::<PgNode>();
         let cp = join_host::complex::tail::join_custom_path(
             3,
-            sift_pg_base::pg::planner::live(out)?,
+            pg_planner::live(out)?,
             [startup, total, est_rows],
             PgListRef::from_raw(cpriv.cast()),
             PgListRef::from_raw(cpaths.cast()),
@@ -639,7 +634,7 @@ pub fn charge_probes(
             p_r.startup_cost(),
             p_r.total_cost(),
         );
-        sift_pg_base::pg::planner::set_costs(p_r, ns, nt);
+        pg_planner::set_costs(p_r, ns, nt);
     }
     *charged = g;
     Ok(())
@@ -657,7 +652,7 @@ impl ExprMutate for StripNowCtx {
         let tag = join_host::jpg_node_tag(planner_node(&node_ptr(n).cast()))? as u32;
         let (fid, args) = if tag == 4 {
             let opno = join_host::structs::operator(planner_operator(&node_ptr(n)))?[0];
-            let fid = crate::plan::host::pg::operator_info(opno)?.function as u32;
+            let fid = host_pg::operator_info(opno)?.function as u32;
             (fid, crate::plan::host::client::read::op_args(node_ptr(n)).cast::<PgNode>())
         } else if tag == 5 {
             let f34 = join_host::structs::function(planner_node(&node_ptr(n)))?;
@@ -742,69 +737,69 @@ pub(crate) fn join_push_paths_impl(
     out: PgRef<'_, sys::RelOptInfo>,
     extra: Option<PgRef<'_, sys::Node>>,
 ) -> Result<(), SiftError> {
-    let (r, irel, orel): (*mut sift_abi::HostPlannerInfo, *mut HostRelOptInfo, *mut HostRelOptInfo) =
-        (root.as_ptr().cast(), input_rel.as_ptr().cast(), out.as_ptr().cast());
-    let parse = join_host::structs::planner(planner_node(&r.cast()))?[0];
-    let q42 = join_host::structs::query_flags(parse)?[0];
-    let gsets = join_host::structs::query_clauses(parse)?[3];
-    let r53_ptr = r.cast();
-    let r53 = join_host::structs::planner_relids_ptrs(planner_node(&r53_ptr));
-    let jinfo = r53[2].as_ptr();
-    let njinfo = client::list_length(jinfo.cast()) as i32;
-    let first_semi = njinfo > 0
-        && (join_host::structs::tail::special_join(planner_node(&client::list_node(jinfo.cast(), 0).cast()))?[0]
-            as u32)
-            == JOIN_SEMI_CODE;
-    let ir58 = join_host::structs::relation(planner_node(&irel.cast()))?;
-    let ir_relids = node_ptr(ir58[1]);
-    let nrels = client::bitmap(ir_relids.cast()).count() as i32;
-    let out_target = join_host::structs::relation_partitions(planner_node(&orel.cast()), 0)?[3];
-    let gucs = pg_cost_gucs()?;
-    let has_rls = crate::ile::safety::query_has_rls_root_impl(planner_node(&r.cast()))?;
-    if !push_query_eligible(
-        gucs.sift_enable_agg,
-        gucs.sift_planning_without_sift_agg,
-        ((q42 >> 8) & 1) != 0,
-        has_rls,
-        ((q42 >> 13) & 1) != 0,
-        ((q42 >> 10) & 1) != 0,
-        ((q42 >> 9) & 1) != 0,
-        gsets != 0,
-        nrels,
-        out_target != 0,
-        njinfo,
-        first_semi,
-    ) {
-        return Ok(());
-    }
-    let members = bms_members(client::bitmap(ir_relids.cast()));
-    if members.len() < 2 {
-        return Ok(());
-    }
-    let (a, b) = (members[0], members[1]);
-    let input_rows = f64::from_bits(join_host::structs::relation_size(planner_node(&irel.cast()))?[0]);
-    for swap in 0..2 {
-        let (fi, di) = if swap == 0 { (a, b) } else { (b, a) };
-        let fact = root.rel(fi).as_ptr().cast::<PgNode>();
-        let Some(dim_rel) = root.rel(di as u32) else { continue };
-        let dim = dim_rel.as_ptr().cast::<PgNode>();
-        if fact.is_null() {
-            continue;
+    unsafe {
+        let (r, irel, orel): (*mut sift_abi::HostPlannerInfo, *mut HostRelOptInfo, *mut HostRelOptInfo) =
+            (root.as_ptr().cast(), input_rel.as_ptr().cast(), out.as_ptr().cast());
+        let parse = join_host::structs::planner(planner_node(&r.cast()))?[0];
+        let q42 = join_host::structs::query_flags(parse)?[0];
+        let gsets = join_host::structs::query_clauses(parse)?[3];
+        let r53_ptr = r.cast();
+        let r53 = join_host::structs::planner_relids_ptrs(planner_node(&r53_ptr));
+        let jinfo = r53[2].as_ptr();
+        let njinfo = client::list_length(jinfo.cast()) as i32;
+        let first_semi = njinfo > 0
+            && (join_host::structs::tail::special_join(planner_node(&client::list_node(jinfo.cast(), 0).cast()))?[0]
+                as u32)
+                == JOIN_SEMI_CODE;
+        let ir58 = join_host::structs::relation(planner_node(&irel.cast()))?;
+        let ir_relids = node_ptr(ir58[1]);
+        let nrels = client::bitmap(ir_relids.cast()).count() as i32;
+        let out_target = join_host::structs::relation_partitions(planner_node(&orel.cast()), 0)?[3];
+        let gucs = pg_cost_gucs()?;
+        let has_rls = crate::ile::safety::query_has_rls_root_impl(planner_node(&r.cast()))?;
+        if !push_query_eligible(
+            gucs.sift_enable_agg,
+            gucs.sift_planning_without_sift_agg,
+            ((q42 >> 8) & 1) != 0,
+            has_rls,
+            ((q42 >> 13) & 1) != 0,
+            ((q42 >> 10) & 1) != 0,
+            ((q42 >> 9) & 1) != 0,
+            gsets != 0,
+            nrels,
+            out_target != 0,
+            njinfo,
+            first_semi,
+        ) {
+            return Ok(());
         }
-        let mut j = PushJoin {
-            fact: fact.cast(),
-            dim,
-            dim_path: ptr::null_mut(),
-            dim_var: ptr::null_mut(),
-            fact_attno: 0,
-            opno: 0,
-            semi: false,
-            semi_rhs: ptr::null_mut(),
-            rows: input_rows,
-        };
-        let fact_rinfos_ptr = node_ptr(join_host::structs::relation(planner_node(&fact))?[2]);
-        let (fact_rinfos, root_n, fact_r, dim_r, out_n, ixs_list) = unsafe {
-            (
+        let members = bms_members(client::bitmap(ir_relids.cast()));
+        if members.len() < 2 {
+            return Ok(());
+        }
+        let (a, b) = (members[0], members[1]);
+        let input_rows = f64::from_bits(join_host::structs::relation_size(planner_node(&irel.cast()))?[0]);
+        for swap in 0..2 {
+            let (fi, di) = if swap == 0 { (a, b) } else { (b, a) };
+            let fact = root.rel(fi).as_ptr().cast::<PgNode>();
+            let Some(dim_rel) = root.rel(di as u32) else { continue };
+            let dim = dim_rel.as_ptr().cast::<PgNode>();
+            if fact.is_null() {
+                continue;
+            }
+            let mut j = PushJoin {
+                fact: fact.cast(),
+                dim,
+                dim_path: ptr::null_mut(),
+                dim_var: ptr::null_mut(),
+                fact_attno: 0,
+                opno: 0,
+                semi: false,
+                semi_rhs: ptr::null_mut(),
+                rows: input_rows,
+            };
+            let fact_rinfos_ptr = node_ptr(join_host::structs::relation(planner_node(&fact))?[2]);
+            let (fact_rinfos, root_n, fact_r, dim_r, out_n, ixs_list) = (
                 PgListRef::from_raw(fact_rinfos_ptr.cast()),
                 PgRef::from_raw(r.cast()),
                 PgRef::from_raw(fact.cast()),
@@ -813,54 +808,57 @@ pub(crate) fn join_push_paths_impl(
                 PgListRef::<HostIndexOptInfo>::from_raw(
                     join_host::structs::relation_subquery_ptrs(PgRef::from_raw(fact.cast()))[2].as_ptr().cast(),
                 ),
-            )
-        };
-        let (Some(root_n), Some(fact_r), Some(dim_r), Some(out_n)) = (root_n, fact_r, dim_r, out_n) else {
-            return Ok(());
-        };
-        if !plain_table(root_n, fact_r)?
-            || crate::plan::pb::gsets::reads_other_score_rs(root_n.cast(), fi)?
-            || fact_rinfos_may_raise(root_n, fact_rinfos)?
-            || !push_small_side(root_n, dim_r)?
-            || !find_join(root_n, &mut j)?
-        {
-            continue;
-        }
-        let dim_ok = if j.semi {
-            client::bitmap(j.semi_rhs.cast()).member(di as i32)
-        } else {
-            let dcoll = pg_var_info(planner_node(&j.dim_var))?.5;
-            let key = UniqueIndexKey {
-                // SAFETY: the join keeps the dimension column.
-                expr: unsafe { PgRef::from_raw(j.dim_var.cast_const().cast()) },
-                opno: j.opno,
-                collid: dcoll,
-                null_safe: false,
+            );
+            let (Some(root_n), Some(fact_r), Some(dim_r), Some(out_n)) = (root_n, fact_r, dim_r, out_n) else {
+                return Ok(());
             };
-            crate::ile::unique_key::rel_unique_on_impl(dim_rel, &[key])?
-        };
-        if !dim_ok {
-            continue;
-        }
-        let mode = if j.semi { SAGG_J_SEMI_EQUI } else { SAGG_J_INNER_EQUI };
-        let (planner_root, fact_rel, lookup) = unsafe {
-            use sift_pg_base::pg::planner::live;
-            let (pr, fr, dr) = (live(r)?, live(fact)?, live(dim)?);
-            let keys = [(j.fact_attno, PgRef::from_raw(j.dim_var.cast()))];
-            crate::ile::dim_keys::sift_agg_dim_path(pr, fr, dr, mode, &keys, |path| j.dim_path = path.as_ptr().cast())?;
-            (PgRef::from_raw(r.cast()), PgRef::from_raw(fact.cast()), PgRef::from_raw(dim.cast()))
-        };
+            if !plain_table(root_n, fact_r)?
+                || crate::plan::pb::gsets::reads_other_score_rs(root_n.cast(), fi)?
+                || fact_rinfos_may_raise(root_n, fact_rinfos)?
+                || !push_small_side(root_n, dim_r)?
+                || !find_join(root_n, &mut j)?
+            {
+                continue;
+            }
+            let dim_ok = if j.semi {
+                client::bitmap(j.semi_rhs.cast()).member(di as i32)
+            } else {
+                let dcoll = pg_var_info(planner_node(&j.dim_var))?.5;
+                let key = UniqueIndexKey {
+                    // SAFETY: the join keeps the dimension column.
+                    expr: PgRef::from_raw(j.dim_var.cast_const().cast()),
+                    opno: j.opno,
+                    collid: dcoll,
+                    null_safe: false,
+                };
+                crate::ile::unique_key::rel_unique_on_impl(dim_rel, &[key])?
+            };
+            if !dim_ok {
+                continue;
+            }
+            let mode = if j.semi { SAGG_J_SEMI_EQUI } else { SAGG_J_INNER_EQUI };
+            let (planner_root, fact_rel, lookup) = {
+                use sift_pg_base::pg::planner::live;
+                let (pr, fr, dr) = (live(r)?, live(fact)?, live(dim)?);
+                let keys = [(j.fact_attno, PgRef::from_raw(j.dim_var.cast()))];
+                crate::ile::dim_keys::sift_agg_dim_path(pr, fr, dr, mode, &keys, |path| {
+                    j.dim_path = path.as_ptr().cast()
+                })?;
+                (PgRef::from_raw(r.cast()), PgRef::from_raw(fact.cast()), PgRef::from_raw(dim.cast()))
+            };
 
-        let mut charged = 1.0;
-        let guess = crate::plan::pb::cost::lookup_keys_guess_rs(planner_root, fact_rel, j.fact_attno as i16, lookup)?;
-        if guess <= 1.0 {
-            let g = skew_charge(root_n, fact_r, j.fact_attno, dim_r, input_rows)?;
-            charge_probes(fact_r, g, &mut charged, out_n)?;
+            let mut charged = 1.0;
+            let guess =
+                crate::plan::pb::cost::lookup_keys_guess_rs(planner_root, fact_rel, j.fact_attno as i16, lookup)?;
+            if guess <= 1.0 {
+                let g = skew_charge(root_n, fact_r, j.fact_attno, dim_r, input_rows)?;
+                charge_probes(fact_r, g, &mut charged, out_n)?;
+            }
+            add_push_path(root, &j, out_n, extra, None)?;
+            for ix in ixs_list.iter().flatten() {
+                add_push_path(root, &j, out_n, extra, Some(ix))?;
+            }
         }
-        add_push_path(root, &j, out_n, extra, None)?;
-        for ix in ixs_list.iter().flatten() {
-            add_push_path(root, &j, out_n, extra, Some(ix))?;
-        }
+        Ok(())
     }
-    Ok(())
 }

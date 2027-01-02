@@ -15,7 +15,9 @@ use crate::plan::bridge::pg::{
     pg_equal, tag_of, vec_to_list,
 };
 use crate::plan::fields::required;
+use crate::plan::host::pg as host_pg;
 use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
+use sift_pg_base::pg::planner as pg_planner;
 
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
@@ -87,26 +89,23 @@ fn emit_values_col(
     name: &[u8],
     exprs: &[NodeOpt<'_>],
 ) -> Result<u64, SiftError> {
-    let (typ, tm, coll) = expr_type_mod_coll(unsafe { PgRef::from_raw(exprs[0].as_ptr().cast()) })?;
-    let names = nodes::column_names(Some(vals_r));
-    let cn = lappend(
-        unsafe { PgListRef::from_raw((names.as_ptr().cast::<sift_abi::PgList>()).cast()) },
-        make_string_node(name)?,
-    )?;
-    let ct = lappend_oid(crate::pg::p2u(vals_r.coltypes().as_ptr()), typ)?;
-    let ctm = lappend_int(vals_r.coltypmods(), tm)?;
-    let cc = lappend_oid(crate::pg::p2u(vals_r.colcollations().as_ptr()), coll)?;
     unsafe {
+        let (typ, tm, coll) = expr_type_mod_coll(PgRef::from_raw(exprs[0].as_ptr().cast()))?;
+        let names = nodes::column_names(Some(vals_r));
+        let cn =
+            lappend(PgListRef::from_raw((names.as_ptr().cast::<sift_abi::PgList>()).cast()), make_string_node(name)?)?;
+        let ct = lappend_oid(crate::pg::p2u(vals_r.coltypes().as_ptr()), typ)?;
+        let ctm = lappend_int(vals_r.coltypmods(), tm)?;
+        let cc = lappend_oid(crate::pg::p2u(vals_r.colcollations().as_ptr()), coll)?;
         set::alias_columns(vals_r, PgListRef::from_raw(cn.as_ptr().cast()));
         set::column_types(vals_r, PgOidList::from_raw(node_ptr(ct).cast()), ctm);
         set::column_values(vals_r, PgOidList::from_raw(node_ptr(cc).cast()), vals_r.values_lists());
+        for (av, &ex) in arm_vals.iter_mut().zip(exprs.iter()) {
+            *av =
+                borrow_node((lappend(PgListRef::from_raw(av.as_ptr().cast()), ex.as_ptr() as usize as u64)?).as_ptr());
+        }
+        make_var(vals_rti, list_len(planner_node(&node_ptr(ct))) as i16, typ, tm, coll, 0)
     }
-    for (av, &ex) in arm_vals.iter_mut().zip(exprs.iter()) {
-        *av = unsafe {
-            borrow_node((lappend(PgListRef::from_raw(av.as_ptr().cast()), ex.as_ptr() as usize as u64)?).as_ptr())
-        };
-    }
-    make_var(vals_rti, list_len(planner_node(&node_ptr(ct))) as i16, typ, tm, coll, 0)
 }
 pub fn emit_collapsed_body_impl<'pg>(
     q: NodeOpt<'pg>,
@@ -130,7 +129,7 @@ pub fn emit_collapsed_body_impl<'pg>(
     let narms = arms.len();
     let mut arm_vals = vec![None; narms];
     let mut col_buf = vec![None; narms];
-    let vals = crate::plan::host::pg::make_or_copy(2, ptr::null_mut())?;
+    let vals = host_pg::make_or_copy(2, ptr::null_mut())?;
     unsafe {
         let (Some(vals_r), Some(su_r)) = (PgRef::from_raw(vals.cast()), PgRef::from_raw(su.cast())) else {
             return Ok(None);
@@ -207,10 +206,10 @@ pub fn emit_collapsed_body_impl<'pg>(
                         let r = if branches[i].range_qual_idx == 0 { arm_rhs[i].0 } else { arm_rhs[i].1 };
                         let empty_d = catalog::make_range(tc, 0, 0, 1 | 4 | 16)?;
                         let empty_c = make_const(key.range_type, -1, 0, -1, empty_d, false, false)?;
-                        let ce = crate::plan::host::pg::make_or_copy(13, ptr::null_mut())?;
-                        set::coalesce_type(sift_pg_base::pg::planner::live(ce)?, u64::from(key.range_type), 0);
+                        let ce = host_pg::make_or_copy(13, ptr::null_mut())?;
+                        set::coalesce_type(pg_planner::live(ce)?, u64::from(key.range_type), 0);
                         set::coalesce_args(
-                            sift_pg_base::pg::planner::live(ce)?,
+                            pg_planner::live(ce)?,
                             crate::pg::planner_list(
                                 &(list_make2(copy_object(PgRef::from_raw((r.as_ptr()).cast()))?, empty_c)?).as_ptr(),
                             ),
@@ -295,7 +294,7 @@ pub fn emit_collapsed_body_impl<'pg>(
                         col_buf[i] = borrow_node(if et == TAG_CONST || et == TAG_PARAM {
                             exprs[i]
                         } else {
-                            crate::plan::host::pg::ast_eval_const(exprs[i].cast(), ptr::null_mut())?
+                            host_pg::ast_eval_const(exprs[i].cast(), ptr::null_mut())?
                         });
                     }
                     node_ptr(emit_values_col(vals_r, vals_rti, &mut arm_vals, cname.as_bytes(), &col_buf)?).cast()
@@ -343,16 +342,16 @@ pub fn emit_collapsed_body_impl<'pg>(
                         bid_var = node_ptr(emit_values_col(vals_r, vals_rti, &mut arm_vals, b"_bid", &col_buf)?).cast();
                     }
                     let (et, etm, ec) = expr_type_mod_coll(PgRef::from_raw(exprs[0].cast()))?;
-                    let ce = crate::plan::host::pg::make_or_copy(11, ptr::null_mut())?;
+                    let ce = host_pg::make_or_copy(11, ptr::null_mut())?;
                     set::case_type(
-                        sift_pg_base::pg::planner::live(ce)?,
+                        pg_planner::live(ce)?,
                         u64::from(et),
                         u64::from(ec) | (((-1i32) as u32 as u64) << 32),
                     );
-                    set::case_results(sift_pg_base::pg::planner::live(ce)?, 0, make_null_const(et, etm, ec)?);
+                    set::case_results(pg_planner::live(ce)?, 0, make_null_const(et, etm, ec)?);
                     let mut cargs = ptr::null_mut::<PgNode>();
                     for (i, &ex) in exprs.iter().enumerate() {
-                        let w = crate::plan::host::pg::make_or_copy(12, ptr::null_mut::<PgNode>())?;
+                        let w = host_pg::make_or_copy(12, ptr::null_mut::<PgNode>())?;
                         let eq = make_opclause(
                             INT4_EQUAL_OP,
                             BOOLOID,
@@ -360,11 +359,11 @@ pub fn emit_collapsed_body_impl<'pg>(
                             make_int4_const(i as i32)?,
                             0,
                         )?;
-                        set::when_results(sift_pg_base::pg::planner::live(w)?, eq, ex as usize as u64);
+                        set::when_results(pg_planner::live(w)?, eq, ex as usize as u64);
                         set::when_location(required_node(&w)?, (-1i64) as u64);
                         cargs = (lappend(PgListRef::from_raw(cargs.cast()), w as usize as u64)?).as_ptr().cast();
                     }
-                    set::case_args(sift_pg_base::pg::planner::live(ce)?, crate::pg::planner_list(&cargs.cast()));
+                    set::case_args(pg_planner::live(ce)?, crate::pg::planner_list(&cargs.cast()));
                     ce.cast()
                 }
             };
@@ -382,10 +381,10 @@ pub fn emit_collapsed_body_impl<'pg>(
             vlists = (lappend(PgListRef::from_raw(vlists.cast()), av.as_ptr() as usize as u64)?).as_ptr().cast();
         }
         set::column_values(vals_r, vals_r.colcollations(), PgListRef::from_raw(vlists.cast()));
-        let body = crate::plan::host::pg::make_or_copy(1, qu.cast())?;
+        let body = host_pg::make_or_copy(1, qu.cast())?;
         let fq3 = nodes::dependencies(PgRef::from_raw(first.cast()));
         let fq4 = nodes::statement(PgRef::from_raw(first.cast()));
-        set::statement(sift_pg_base::pg::planner::live(body)?, fq3[3], (fq4[1] & 0xFFFF_FFFF) | (fq4[2] << 32));
+        set::statement(pg_planner::live(body)?, fq3[3], (fq4[1] & 0xFFFF_FFFF) | (fq4[2] << 32));
         set::set_operations(required_node(&body)?, 0);
         set::permissions(required_node(&body)?, fq3[2]);
         let rt = lappend(
@@ -419,7 +418,7 @@ pub fn emit_collapsed_body_impl<'pg>(
             )?),
         );
         let body = copy_object(PgRef::from_raw(body))?;
-        let _ = crate::plan::host::pg::ast_increment_levels(node_ptr(body), ((-1i64) as u64) as i64, 1)?;
+        let _ = host_pg::ast_increment_levels(node_ptr(body), ((-1i64) as u64) as i64, 1)?;
         Ok(pg_ptr(body))
     }
 }

@@ -9,52 +9,52 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::zero::FromZeros;
 pub fn star_try_scope_probe(r: &mut CSiftAggStarRun, d: i32, budget: u64) -> Result<bool, SiftError> {
-    let x = r.ext();
-    let xd = &x.dim[d as usize];
-    if xd.scope_summary_oid == 0
-        || xd.scope_keys.is_null()
-        || xd.nkeys != 1
-        || xd.npay != 0
-        || !x.on[d as usize].is_null()
-        || r.fact_src().is_null()
-    {
-        return Ok(false);
-    }
-    let mut src = -1i32;
-    for s in 0..(x.ndims as usize) {
-        let xs = &x.dim[s];
-        if s == (d as usize)
-            || !r.have[s]
-            || r.found(s).is_some()
-            || !star_shape_emptied_by_dim(xs.mode)
-            || xs.nkeys != 1
-            || xs.fsrc[0] != xd.fsrc[0]
-            || xs.fatt[0] != xd.fatt[0]
-            || r.dim[s].exact.is_null()
-            || r.dim[s].nexact == 0
-            || r.dim[s].shape.kcls[0] != SSC_INT
+    unsafe {
+        let x = r.ext();
+        let xd = &x.dim[d as usize];
+        if xd.scope_summary_oid == 0
+            || xd.scope_keys.is_null()
+            || xd.nkeys != 1
+            || xd.npay != 0
+            || !x.on[d as usize].is_null()
+            || r.fact_src().is_null()
         {
-            continue;
+            return Ok(false);
         }
-        if src < 0 || r.dim[s].nexact < r.dim[src as usize].nexact {
-            src = s as i32;
+        let mut src = -1i32;
+        for s in 0..(x.ndims as usize) {
+            let xs = &x.dim[s];
+            if s == (d as usize)
+                || !r.have[s]
+                || r.found(s).is_some()
+                || !star_shape_emptied_by_dim(xs.mode)
+                || xs.nkeys != 1
+                || xs.fsrc[0] != xd.fsrc[0]
+                || xs.fatt[0] != xd.fatt[0]
+                || r.dim[s].exact.is_null()
+                || r.dim[s].nexact == 0
+                || r.dim[s].shape.kcls[0] != SSC_INT
+            {
+                continue;
+            }
+            if src < 0 || r.dim[s].nexact < r.dim[src as usize].nexact {
+                src = s as i32;
+            }
         }
-    }
-    if src < 0 {
-        return Ok(false);
-    }
-    let kexpr = pg_fields::strip(planner_node(&xd.scope_keys.cast())).as_ptr().cast::<PgNode>();
-    if kexpr.is_null()
-        || pg_fields::tag(planner_node(&kexpr.cast())) != TAG_CONST
-        || (pg_fields::const_info(planner_node(&kexpr.cast())) >> 32) != 0
-    {
-        return Ok(false);
-    }
-    let members = StarDimView::new(&r.dim[src as usize]).exact().to_vec();
-    let nm = members.len();
-    let mut keep = vec![false; nm];
-    let ok = unsafe {
-        star_leaves::scope_probe_members(
+        if src < 0 {
+            return Ok(false);
+        }
+        let kexpr = pg_fields::strip(planner_node(&xd.scope_keys.cast())).as_ptr().cast::<PgNode>();
+        if kexpr.is_null()
+            || pg_fields::tag(planner_node(&kexpr.cast())) != TAG_CONST
+            || (pg_fields::const_info(planner_node(&kexpr.cast())) >> 32) != 0
+        {
+            return Ok(false);
+        }
+        let members = StarDimView::new(&r.dim[src as usize]).exact().to_vec();
+        let nm = members.len();
+        let mut keep = vec![false; nm];
+        let ok = star_leaves::scope_probe_members(
             PgRef::from_raw(r.fact_src() as *mut PgNode),
             u64::from(xd.scope_summary_oid),
             PgRef::from_raw(kexpr.cast()),
@@ -62,28 +62,28 @@ pub fn star_try_scope_probe(r: &mut CSiftAggStarRun, d: i32, budget: u64) -> Res
             nm as u64,
             PgRef::from_raw(keep.as_mut_ptr().cast()),
             i64::from(xd.scope_ord),
-        )? != 0
-    };
-    if !ok {
-        return Ok(false);
-    }
-    let sh = crate::plan::scope::scan_shell::star_shape(x, d as usize, budget)?;
-    unsafe { sift_star_dim_init(&mut r.dim[d as usize], &sh) };
-    let mut kept = 0u32;
-    for i in 0..nm {
-        if keep[i] {
-            let mut row: CSiftStarRow = FromZeros::new_zeroed();
-            row.key_i[0] = members[i];
-            crate::plan::star::exec::star_dim_add_key(&mut r.dim[d as usize], &row);
-            kept += 1;
+        )? != 0;
+        if !ok {
+            return Ok(false);
         }
+        let sh = crate::plan::scope::scan_shell::star_shape(x, d as usize, budget)?;
+        sift_star_dim_init(&mut r.dim[d as usize], &sh);
+        let mut kept = 0u32;
+        for i in 0..nm {
+            if keep[i] {
+                let mut row: CSiftStarRow = FromZeros::new_zeroed();
+                row.key_i[0] = members[i];
+                crate::plan::star::exec::star_dim_add_key(&mut r.dim[d as usize], &row);
+                kept += 1;
+            }
+        }
+        let _ = star_leaves::star_dim_finish((&raw mut r.dim[d as usize]).cast())?;
+        r.dim[d as usize].nnull = 0;
+        r.pass[d as usize].any_row = kept > 0;
+        r.have[d as usize] = true;
+        r.pass[d as usize].dirty = false;
+        Ok(true)
     }
-    let _ = star_leaves::star_dim_finish((&raw mut r.dim[d as usize]).cast())?;
-    r.dim[d as usize].nnull = 0;
-    r.pass[d as usize].any_row = kept > 0;
-    r.have[d as usize] = true;
-    r.pass[d as usize].dirty = false;
-    Ok(true)
 }
 pub fn star_map_impl(r: &mut CSiftAggStarRun, src: &[core::mem::MaybeUninit<u8>]) -> Result<(), SiftError> {
     unsafe {

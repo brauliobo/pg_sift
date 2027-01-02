@@ -1,5 +1,7 @@
 use crate::pg::{node_ptr, opt_abi, planner_ints, planner_list, planner_node, required_node};
+use crate::plan::bridge::pg as bpg;
 use crate::plan::host::client;
+use crate::plan::host::pg as host_pg;
 use crate::plan::join::pg::ScanOutput;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 mod remap;
@@ -76,20 +78,14 @@ pub fn join_plan_path<'pg>(
         ints = list_concat(ints, quad)?;
         let mut orm = JoinRemap { outer: otl, inner: PgListRef::NIL };
         let mut irm = JoinRemap { outer: PgListRef::NIL, inner: itl };
-        let oe = if ores == 0 {
-            orm.step(crate::plan::bridge::pg::copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&ok)))?)?
-        } else {
-            0
-        };
-        let ie = if ires == 0 {
-            irm.step(crate::plan::bridge::pg::copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&ik)))?)?
-        } else {
-            0
-        };
+        let oe =
+            if ores == 0 { orm.step(bpg::copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&ok)))?)? } else { 0 };
+        let ie =
+            if ires == 0 { irm.step(bpg::copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&ik)))?)? } else { 0 };
         oexprs = list_append(oexprs, oe)?;
         iexprs = list_append(iexprs, ie)?;
     }
-    ints = u64_p(crate::plan::host::pg::append_int(node_ptr(ints), tlist_r.len() as i64)?);
+    ints = u64_p(host_pg::append_int(node_ptr(ints), tlist_r.len() as i64)?);
     for te in tlist_r.iter().flatten() {
         let (rel, att, ..) = pg_var_info(planner_node(
             &join_host::structs::target_fields(planner_node(&te.as_ptr().cast())).0.as_ptr(),
@@ -102,7 +98,7 @@ pub fn join_plan_path<'pg>(
         let mut rm = JoinRemap { outer: otl, inner: itl };
         for (input, output) in [(resid_in, &mut resid_out), (post_in, &mut post_out)] {
             for item in client::list_ptrs(input.cast()) {
-                let q = crate::plan::bridge::pg::copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&item)))?;
+                let q = bpg::copy_object(opt_abi(planner_node::<sift_pg_sys::Node>(&item)))?;
                 *output = list_append(*output, rm.step(q)?)?;
             }
         }
@@ -193,7 +189,7 @@ impl TupleBuffer {
             if l > 0 {
                 sift_pg_base::guard::copy_opt(bytes.as_ptr(), self.data.cast::<u8>(), l);
             }
-            crate::plan::host::pg::store_minimal(PgRef::from_raw(self.data), opt_abi(Some(slot)))?;
+            host_pg::store_minimal(PgRef::from_raw(self.data), opt_abi(Some(slot)))?;
         }
         Ok(())
     }
@@ -246,7 +242,7 @@ fn join_eval_pair_qual(
             planner_node(&node_ptr(ecxt).cast()),
             PgRef::from_raw(inner.as_ptr().cast()),
         )?;
-        Ok(crate::plan::host::pg::exec_qual(qual_p, node_ptr(ecxt), core::ptr::null_mut())? != 0)
+        Ok(host_pg::exec_qual(qual_p, node_ptr(ecxt), core::ptr::null_mut())? != 0)
     }
 }
 fn project_pair_to_slot(
@@ -256,8 +252,8 @@ fn project_pair_to_slot(
 ) -> Result<(), SiftError> {
     let out_slot: *mut PgNode = out_slot_r.as_ptr().cast();
     let outer = load_pair_sides(st, pair, false)?.0.as_ptr();
-    crate::plan::host::pg::clear_tuple(out_slot)?;
-    let osl = crate::plan::host::pg::slot_info(out_slot, 0)?;
+    host_pg::clear_tuple(out_slot)?;
+    let osl = host_pg::slot_info(out_slot, 0)?;
     let (vals, nulls) = unsafe {
         (
             crate::guard::opt_slice_mut::<usize>(osl.values.cast(), st.nout),
@@ -269,19 +265,19 @@ fn project_pair_to_slot(
             if pair.build.is_null() {
                 (0usize, true)
             } else {
-                let g = crate::plan::host::pg::slot_attr(st.islot, i64::from(st.resno[i]) as u64 as i64)?;
+                let g = host_pg::slot_attr(st.islot, i64::from(st.resno[i]) as u64 as i64)?;
                 (g.value as usize, g.is_null != 0)
             }
         } else if outer.is_null() {
             (0usize, true)
         } else {
-            let g = crate::plan::host::pg::slot_attr(outer, i64::from(st.resno[i]) as u64 as i64)?;
+            let g = host_pg::slot_attr(outer, i64::from(st.resno[i]) as u64 as i64)?;
             (g.value as usize, g.is_null != 0)
         };
         vals[i] = v;
         nulls[i] = n;
     }
-    crate::plan::host::pg::store_virtual(out_slot)?;
+    host_pg::store_virtual(out_slot)?;
     Ok(())
 }
 fn gjoin_feed_rs(st: &mut AggJoinState, is_probe: bool, key_null: bool, pay: &[u8]) -> Result<(), SiftError> {
@@ -329,7 +325,7 @@ fn key_of_batch_row(
             } else {
                 crate::plan::fields::write_fields!(context, ecxt_innertuple = slot.cast())
             }
-            let ev = crate::plan::host::pg::eval_expr(st.kexpr[side][k], node_ptr(ecxt))?;
+            let ev = host_pg::eval_expr(st.kexpr[side][k], node_ptr(ecxt))?;
             (ev.value, ev.is_null != 0)
         };
         st.key_values[k] = val;
@@ -354,51 +350,52 @@ fn key_of_batch_row(
     Ok(any_null)
 }
 fn build_from_puller(st: &mut AggJoinState, to_dsm: bool, dsm_ok: &mut bool) -> Result<(), SiftError> {
-    let ecxt = st.ecxt;
-    let per_tuple = st.per_tuple;
-    while batch_pull(&mut st.ipuller, &mut st.ibatch)? {
-        crate::plan::host::pg::ast_check_stack()?;
-        let nrows = st.ibatch.nrows;
-        let (all_active, mask_copy) = st.batch_sel(false);
-        let nwords = usize::from(nrows).div_ceil(64);
-        let need_reset = st.has_kexpr[1];
-        let rows = core::iter::successors(
-            Some(next_active_row(all_active, &mask_copy[..nwords], nrows, 0)).filter(|&r| r < nrows),
-            |&r| Some(next_active_row(all_active, &mask_copy[..nwords], nrows, r + 1)).filter(|&n| n < nrows),
-        );
-        for (reset_n, r) in rows.enumerate() {
-            if need_reset || (reset_n & 63) == 0 {
-                join_host::reset_expr_context(ecxt)?;
-            }
-            let (key_null, mt) = {
-                let (_mcxt, slot_r) = unsafe {
-                    (sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()), PgRef::from_raw(st.vslot[1].cast()))
-                };
-                if let Some(slot_r) = slot_r {
-                    pipe_batch_slot_at(&st.ibatch, r, slot_r)?;
-                    let key_null = key_of_batch_row(st, r, 1, slot_r)?;
-                    let mt = crate::plan::host::pg::minimal_tuple(st.vslot[1])?;
-                    (key_null, mt)
-                } else {
-                    (true, Default::default())
+    unsafe {
+        let ecxt = st.ecxt;
+        let per_tuple = st.per_tuple;
+        while batch_pull(&mut st.ipuller, &mut st.ibatch)? {
+            host_pg::ast_check_stack()?;
+            let nrows = st.ibatch.nrows;
+            let (all_active, mask_copy) = st.batch_sel(false);
+            let nwords = usize::from(nrows).div_ceil(64);
+            let need_reset = st.has_kexpr[1];
+            let rows = core::iter::successors(
+                Some(next_active_row(all_active, &mask_copy[..nwords], nrows, 0)).filter(|&r| r < nrows),
+                |&r| Some(next_active_row(all_active, &mask_copy[..nwords], nrows, r + 1)).filter(|&n| n < nrows),
+            );
+            for (reset_n, r) in rows.enumerate() {
+                if need_reset || (reset_n & 63) == 0 {
+                    join_host::reset_expr_context(ecxt)?;
                 }
-            };
-            unsafe {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx.cast());
-                let pay = crate::guard::opt_slice(mt.tuple.cast::<u8>(), mt.len as usize);
-                gjoin_feed_rs(st, false, key_null, pay)?;
-                if to_dsm && *dsm_ok {
-                    *dsm_ok = join_host::ext::sift_jpar_buf_append(
-                        PgRef::from_raw(st.par_dsm.cast()),
-                        crate::plan::common::c_slice(st.kb.buf.cast(), st.kb.len as usize),
-                        key_null,
-                        pay,
-                    );
+                let (key_null, mt) = {
+                    let (_mcxt, slot_r) =
+                        (sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()), PgRef::from_raw(st.vslot[1].cast()));
+                    if let Some(slot_r) = slot_r {
+                        pipe_batch_slot_at(&st.ibatch, r, slot_r)?;
+                        let key_null = key_of_batch_row(st, r, 1, slot_r)?;
+                        let mt = host_pg::minimal_tuple(st.vslot[1])?;
+                        (key_null, mt)
+                    } else {
+                        (true, Default::default())
+                    }
+                };
+                {
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx.cast());
+                    let pay = crate::guard::opt_slice(mt.tuple.cast::<u8>(), mt.len as usize);
+                    gjoin_feed_rs(st, false, key_null, pay)?;
+                    if to_dsm && *dsm_ok {
+                        *dsm_ok = join_host::ext::sift_jpar_buf_append(
+                            PgRef::from_raw(st.par_dsm.cast()),
+                            crate::plan::common::c_slice(st.kb.buf.cast(), st.kb.len as usize),
+                            key_null,
+                            pay,
+                        );
+                    }
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 pub(crate) fn cb_jpar_build(st: &mut AggJoinState, to_dsm: bool, dsm_ok: &mut bool) -> Result<(), SiftError> {
     build_from_puller(st, to_dsm, dsm_ok)
@@ -423,9 +420,8 @@ fn join_start(st: &mut AggJoinState, estate: PgRef<'_, sift_pg_sys::pg::Node>) -
         let qcx = join_host::structs::tail::executor(PgRef::from_raw(estate.as_ptr().cast()), 0)?.0.as_ptr();
         st.ecxt = u64_p(join_host::structs::tail::plan_state(PgRef::from_raw(st.node.cast()))?.3.as_ptr());
         st.per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(st.ecxt)?.as_ptr().cast::<PgNode>();
-        st.cx = crate::plan::host::pg::create_context(qcx, c"sift agg join".as_ptr().cast())?.cast();
-        st.probe_cx =
-            crate::plan::host::pg::create_context(st.cx.cast(), c"sift agg join probe".as_ptr().cast())?.cast();
+        st.cx = host_pg::create_context(qcx, c"sift agg join".as_ptr().cast())?.cast();
+        st.probe_cx = host_pg::create_context(st.cx.cast(), c"sift agg join probe".as_ptr().cast())?.cast();
         sift_dkey_init(&mut st.kb, st.cx);
         st.gj = join_host::ext::sift_gjoin_create(
             <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(st.cx.cast()),
@@ -470,84 +466,88 @@ fn join_probe_done(st: &mut AggJoinState) -> Result<(), SiftError> {
     }
 }
 fn join_raw_next_pair(st: &mut AggJoinState, pair: &mut CSiftJoinPair) -> Result<bool, SiftError> {
-    let mut ev = 0i32;
-    loop {
-        let (nr, all, mask_copy) = if st.drv.have_obatch {
-            let (all, mask) = st.batch_sel(true);
-            (st.obatch.nrows, all, mask)
-        } else {
-            (0, true, [0u64; 32])
-        };
-        let nwords = usize::from(nr).div_ceil(64);
-        match st.drv.step(ev, nr, all, &mask_copy[..nwords]) {
-            1 => {
-                let estate = join_host::structs::tail::plan_state(planner_node(&st.node.cast()))?.2.as_ptr();
-                if let Some(er) = unsafe { PgRef::from_raw(estate.cast()) } {
-                    join_start(st, er)?;
-                }
-                ev = 1;
-            }
-            2 => {
-                if gjoin_drive_rs(st, false, pair)? {
-                    return Ok(true);
-                }
-                ev = 2;
-            }
-            3 => {
-                crate::plan::host::pg::ast_check_stack()?;
-                mcxt_reset(unsafe { PgRef::from_raw(st.probe_cx.cast()) })?;
-                st.probe_reset_n = 0;
-                st.drv.have_obatch = batch_pull(&mut st.opuller, &mut st.obatch)?;
-                ev = if st.drv.have_obatch { 3 } else { 4 };
-            }
-            4 => {
-                let ecxt = st.ecxt;
-                let per_tuple = st.per_tuple;
-                let need_reset = (st.probe_reset_n & 63) == 0;
-                if st.has_kexpr[0] || need_reset {
-                    join_host::reset_expr_context(ecxt)?;
-                }
-                st.probe_reset_n = st.probe_reset_n.wrapping_add(1);
-                let mt = {
-                    let (_mcxt, slot_r) = unsafe {
-                        if need_reset {
-                            mcxt_reset(PgRef::from_raw(st.probe_cx.cast()))?;
-                        }
-                        (sift_pg_base::pg::PgMcxtGuard::switch(st.probe_cx.cast()), PgRef::from_raw(st.vslot[0].cast()))
-                    };
-                    if let Some(slot_r) = slot_r {
-                        pipe_batch_slot_at(&st.obatch, st.drv.cur_row, slot_r)?;
+    unsafe {
+        let mut ev = 0i32;
+        loop {
+            let (nr, all, mask_copy) = if st.drv.have_obatch {
+                let (all, mask) = st.batch_sel(true);
+                (st.obatch.nrows, all, mask)
+            } else {
+                (0, true, [0u64; 32])
+            };
+            let nwords = usize::from(nr).div_ceil(64);
+            match st.drv.step(ev, nr, all, &mask_copy[..nwords]) {
+                1 => {
+                    let estate = join_host::structs::tail::plan_state(planner_node(&st.node.cast()))?.2.as_ptr();
+                    if let Some(er) = { PgRef::from_raw(estate.cast()) } {
+                        join_start(st, er)?;
                     }
-                    crate::plan::host::pg::minimal_tuple(st.vslot[0])?
-                };
-                let key_null = {
-                    let (_mcxt, slot_r) = unsafe {
-                        (sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()), PgRef::from_raw(st.vslot[0].cast()))
+                    ev = 1;
+                }
+                2 => {
+                    if gjoin_drive_rs(st, false, pair)? {
+                        return Ok(true);
+                    }
+                    ev = 2;
+                }
+                3 => {
+                    host_pg::ast_check_stack()?;
+                    mcxt_reset(PgRef::from_raw(st.probe_cx.cast()))?;
+                    st.probe_reset_n = 0;
+                    st.drv.have_obatch = batch_pull(&mut st.opuller, &mut st.obatch)?;
+                    ev = if st.drv.have_obatch { 3 } else { 4 };
+                }
+                4 => {
+                    let ecxt = st.ecxt;
+                    let per_tuple = st.per_tuple;
+                    let need_reset = (st.probe_reset_n & 63) == 0;
+                    if st.has_kexpr[0] || need_reset {
+                        join_host::reset_expr_context(ecxt)?;
+                    }
+                    st.probe_reset_n = st.probe_reset_n.wrapping_add(1);
+                    let mt = {
+                        let (_mcxt, slot_r) = {
+                            if need_reset {
+                                mcxt_reset(PgRef::from_raw(st.probe_cx.cast()))?;
+                            }
+                            (
+                                sift_pg_base::pg::PgMcxtGuard::switch(st.probe_cx.cast()),
+                                PgRef::from_raw(st.vslot[0].cast()),
+                            )
+                        };
+                        if let Some(slot_r) = slot_r {
+                            pipe_batch_slot_at(&st.obatch, st.drv.cur_row, slot_r)?;
+                        }
+                        host_pg::minimal_tuple(st.vslot[0])?
                     };
-                    if let Some(slot_r) = slot_r { key_of_batch_row(st, st.drv.cur_row, 0, slot_r)? } else { true }
-                };
-                {
-                    let (_mcxt, pay) = unsafe {
-                        (
+                    let key_null = {
+                        let (_mcxt, slot_r) = (
+                            sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()),
+                            PgRef::from_raw(st.vslot[0].cast()),
+                        );
+                        if let Some(slot_r) = slot_r { key_of_batch_row(st, st.drv.cur_row, 0, slot_r)? } else { true }
+                    };
+                    {
+                        let (_mcxt, pay) = (
                             sift_pg_base::pg::PgMcxtGuard::switch(st.cx.cast()),
                             crate::guard::opt_slice(mt.tuple.cast::<u8>(), mt.len as usize),
-                        )
-                    };
-                    gjoin_feed_rs(st, true, key_null, pay)?;
+                        );
+                        gjoin_feed_rs(st, true, key_null, pay)?;
+                    }
+                    ev = 5;
                 }
-                ev = 5;
-            }
-            5 => {
-                if gjoin_drive_rs(st, true, pair)? {
-                    return Ok(true);
+                5 => {
+                    if gjoin_drive_rs(st, true, pair)? {
+                        return Ok(true);
+                    }
+                    ev = 6;
                 }
-                ev = 6;
+                6 => {
+                    join_probe_done(st)?;
+                    return Ok(false);
+                }
+                _ => return Ok(false),
             }
-            6 => {
-                join_probe_done(st)?;
-                return Ok(false);
-            }
-            _ => return Ok(false),
         }
     }
 }
@@ -590,7 +590,7 @@ fn join_reset(st: &mut AggJoinState) -> Result<(), SiftError> {
         }
     }
     for &sl in &[st.oslot, st.islot, st.vslot[0], st.vslot[1]] {
-        crate::plan::host::pg::clear_tuple(sl)?;
+        host_pg::clear_tuple(sl)?;
     }
     let ecxt = u64_p(join_host::structs::tail::plan_state(planner_node(&st.node.cast()))?.3.as_ptr());
     join_host::reset_expr_context(ecxt)?;
@@ -636,12 +636,12 @@ pub fn join_cscan_exec<'pg>(
                 let resid = client::list_node(priv_l.cast(), 3).cast::<PgNode>();
                 let post = client::list_node(priv_l.cast(), 4).cast::<PgNode>();
                 let ia: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(ints.cast()).collect();
-                let ops = crate::plan::host::pg::init_node(
+                let ops = host_pg::init_node(
                     client::list_node(p2.2.as_ptr().cast(), 0).cast(),
                     a,
                     (i64::from(flags) as u64) as i64,
                 )?;
-                let ips = crate::plan::host::pg::init_node(
+                let ips = host_pg::init_node(
                     client::list_node(p2.2.as_ptr().cast(), 1).cast(),
                     a,
                     (i64::from(flags) as u64) as i64,
@@ -689,16 +689,9 @@ pub fn join_cscan_exec<'pg>(
                         ke1[k] = join_host::init_expr(ie, node)?.cast();
                     }
                 }
-                let resid_qual = if !resid.is_null() {
-                    crate::plan::host::pg::init_qual(resid.cast(), node)?
-                } else {
-                    ptr::null_mut()
-                };
-                let post_qual = if !post.is_null() {
-                    crate::plan::host::pg::init_qual(post.cast(), node)?
-                } else {
-                    ptr::null_mut()
-                };
+                let resid_qual =
+                    if !resid.is_null() { host_pg::init_qual(resid.cast(), node)? } else { ptr::null_mut() };
+                let post_qual = if !post.is_null() { host_pg::init_qual(post.cast(), node)? } else { ptr::null_mut() };
                 let odesc = join_host::result_desc(PgRef::from_raw(ops))?;
                 let idesc = join_host::result_desc(PgRef::from_raw(ips))?;
                 let qcx = join_host::structs::tail::executor(PgRef::from_raw(a.cast()), 0)?.0.as_ptr().cast();
@@ -730,12 +723,9 @@ pub fn join_cscan_exec<'pg>(
                         ibatch: FromZeros::new_zeroed(),
                         drv: JoinExecDriver::new(),
                         emitter: FromZeros::new_zeroed(),
-                        oslot: crate::plan::host::pg::single_slot(odesc, 1)?,
-                        islot: crate::plan::host::pg::single_slot(idesc, 1)?,
-                        vslot: [
-                            crate::plan::host::pg::single_slot(odesc, 0)?,
-                            crate::plan::host::pg::single_slot(idesc, 0)?,
-                        ],
+                        oslot: host_pg::single_slot(odesc, 1)?,
+                        islot: host_pg::single_slot(idesc, 1)?,
+                        vslot: [host_pg::single_slot(odesc, 0)?, host_pg::single_slot(idesc, 0)?],
                         cx: ptr::null_mut(),
                         probe_cx: ptr::null_mut(),
                         ecxt: 0,
@@ -807,10 +797,10 @@ pub fn join_cscan_exec<'pg>(
                     pipe_batch_free(&mut st.ibatch)?;
                     batch_emitter_free(&mut st.emitter)?;
                     for &sl in &[st.oslot, st.islot, st.vslot[0], st.vslot[1]] {
-                        crate::plan::host::pg::drop_slot(sl)?;
+                        host_pg::drop_slot(sl)?;
                     }
-                    crate::plan::host::pg::end_node(st.ops)?;
-                    crate::plan::host::pg::end_node(st.ips)?;
+                    host_pg::end_node(st.ops)?;
+                    host_pg::end_node(st.ips)?;
                     Ok({ PgRef::from_raw(st.own_slot) })
                 })
             }

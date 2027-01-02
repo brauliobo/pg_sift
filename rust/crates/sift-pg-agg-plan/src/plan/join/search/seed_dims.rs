@@ -171,72 +171,73 @@ fn probe_key(p: &mut CAggPlan, sh: &Shape, d: usize, k: usize, probe: Node<'_>) 
     Ok(true)
 }
 pub(crate) fn join_seed_dims(p: &mut CAggPlan, sh: &Shape, extra: Option<Node<'_>>, allow: bool) -> Found {
-    if !initialize(p, sh, extra, allow)? {
-        return Ok(false);
-    }
-    // SAFETY: the plan and join shape share one planner context.
-    let root = unsafe { planner::live::<sys::PlannerInfo, _>(p.root)? };
-    let budget = join::ext::budgets(sh.nd as u64)?[2];
-    let mut no_fanout = true;
-    let mut keeps = false;
-    for (d, dim) in sh.dim.iter().take(sh.nd as usize).enumerate() {
-        let (rel, ids) = (crate::plan::join::pg::dim_rel(dim)?, crate::plan::join::pg::dim_rels(dim));
-        let mut iter = ids.iter();
-        let single = iter.next().filter(|_| iter.next().is_none());
-        let unique = dim.key_relid != 0 && crate::plan::join::plan::unique_on_keys(root.node(), dim)?;
-        let one = if dim.lateral { !dim.ranked } else { unique };
-        no_fanout &= star_filters(dim.mode)
-            || (matches!(dim.mode, JM_INNER_EQUI | JM_LEFT_EQUI) && one && (dim.lateral || single.is_some()))
-            || match single {
-                Some(id) => values::unique(root, dim, id)?,
-                None => false,
-            };
-        keeps |= !dim.on.is_null() && star_keeps_fact(dim.mode);
-        let mut mask = 0;
-        let mut estimate = (0., false);
-        for k in 0..dim.nkeys as usize {
-            // SAFETY: shape construction fills exactly nkeys keys and probes.
-            let (key, probe) = unsafe {
-                (planner::live::<sys::Var, _>(dim.key[k].cast_mut())?, planner::live(dim.probe[k].cast_mut())?)
-            };
-            if (!star_period(dim.mode) && !key_type_ok(key.vartype())?)
-                || (dim.kexpr[k].is_null() && !dense::in_target(rel, key))
-                || !probe_key(p, sh, d, k, probe)?
-            {
-                return Ok(false);
-            }
-            let xd = &mut p.seed_mut()?.dim[d];
-            xd.ktype[k] = key.vartype();
-            xd.kres[k] = if dim.kexpr[k].is_null() { 0 } else { dim.kpos[k] };
-            xd.kcol[k] = key.varattno();
-            xd.kvarno[k] = if single.is_some() { 0 } else { key.varno() as u32 };
-            mask |= u32::from(dim.null_safe[k]) << k;
-            if k == 0 {
-                estimate = dense::estimate(root, rel, dim, key, xd.ftype[0], budget)?
-            }
-        }
-        let x = p.seed_mut()?;
-        let xd = &mut x.dim[d];
-        xd.mode = dim.mode;
-        xd.nkeys = dim.nkeys;
-        xd.first_row = dim.lateral && !dim.probed;
-        xd.probed = dim.probed;
-        xd.at_most_one = dim.mode == JM_LEFT_EQUI && one;
-        xd.sparse = estimate.1;
-        xd.null_safe = mask;
-        xd.span = estimate.0;
-        xd.plan_rows = rel.rows();
-        x.ndims = d as i32 + 1;
-        p.dim_rels = p_u64(list_append(u64_p(p.dim_rels), u64_p(rel.as_ptr()))?);
-    }
-    p.ext_no_fanout = no_fanout;
-    p.ext_on_keeps_fact |= keeps;
-    let mask = super::reads::mask(root, p.inputs().output, sh)?;
-    // SAFETY: test dimensions and the seed remain live during compilation.
     unsafe {
-        p.seed_mut()?.dim_null_skips_fact = mask;
-        Ok(p.test_dims.is_null()
-            || test_dim_plan::unnest_seed_test_dims_impl(p, PgRef::from_raw(ptr::from_ref(sh).cast_mut()))?)
+        if !initialize(p, sh, extra, allow)? {
+            return Ok(false);
+        }
+        // SAFETY: the plan and join shape share one planner context.
+        let root = planner::live::<sys::PlannerInfo, _>(p.root)?;
+        let budget = join::ext::budgets(sh.nd as u64)?[2];
+        let mut no_fanout = true;
+        let mut keeps = false;
+        for (d, dim) in sh.dim.iter().take(sh.nd as usize).enumerate() {
+            let (rel, ids) = (crate::plan::join::pg::dim_rel(dim)?, crate::plan::join::pg::dim_rels(dim));
+            let mut iter = ids.iter();
+            let single = iter.next().filter(|_| iter.next().is_none());
+            let unique = dim.key_relid != 0 && crate::plan::join::plan::unique_on_keys(root.node(), dim)?;
+            let one = if dim.lateral { !dim.ranked } else { unique };
+            no_fanout &= star_filters(dim.mode)
+                || (matches!(dim.mode, JM_INNER_EQUI | JM_LEFT_EQUI) && one && (dim.lateral || single.is_some()))
+                || match single {
+                    Some(id) => values::unique(root, dim, id)?,
+                    None => false,
+                };
+            keeps |= !dim.on.is_null() && star_keeps_fact(dim.mode);
+            let mut mask = 0;
+            let mut estimate = (0., false);
+            for k in 0..dim.nkeys as usize {
+                // SAFETY: shape construction fills exactly nkeys keys and probes.
+                let (key, probe) =
+                    (planner::live::<sys::Var, _>(dim.key[k].cast_mut())?, planner::live(dim.probe[k].cast_mut())?);
+                if (!star_period(dim.mode) && !key_type_ok(key.vartype())?)
+                    || (dim.kexpr[k].is_null() && !dense::in_target(rel, key))
+                    || !probe_key(p, sh, d, k, probe)?
+                {
+                    return Ok(false);
+                }
+                let xd = &mut p.seed_mut()?.dim[d];
+                xd.ktype[k] = key.vartype();
+                xd.kres[k] = if dim.kexpr[k].is_null() { 0 } else { dim.kpos[k] };
+                xd.kcol[k] = key.varattno();
+                xd.kvarno[k] = if single.is_some() { 0 } else { key.varno() as u32 };
+                mask |= u32::from(dim.null_safe[k]) << k;
+                if k == 0 {
+                    estimate = dense::estimate(root, rel, dim, key, xd.ftype[0], budget)?
+                }
+            }
+            let x = p.seed_mut()?;
+            let xd = &mut x.dim[d];
+            xd.mode = dim.mode;
+            xd.nkeys = dim.nkeys;
+            xd.first_row = dim.lateral && !dim.probed;
+            xd.probed = dim.probed;
+            xd.at_most_one = dim.mode == JM_LEFT_EQUI && one;
+            xd.sparse = estimate.1;
+            xd.null_safe = mask;
+            xd.span = estimate.0;
+            xd.plan_rows = rel.rows();
+            x.ndims = d as i32 + 1;
+            p.dim_rels = p_u64(list_append(u64_p(p.dim_rels), u64_p(rel.as_ptr()))?);
+        }
+        p.ext_no_fanout = no_fanout;
+        p.ext_on_keeps_fact |= keeps;
+        let mask = super::reads::mask(root, p.inputs().output, sh)?;
+        // SAFETY: test dimensions and the seed remain live during compilation.
+        {
+            p.seed_mut()?.dim_null_skips_fact = mask;
+            Ok(p.test_dims.is_null()
+                || test_dim_plan::unnest_seed_test_dims_impl(p, PgRef::from_raw(ptr::from_ref(sh).cast_mut()))?)
+        }
     }
 }
 

@@ -396,86 +396,81 @@ fn sip_key_input(
 }
 
 fn sip_run(st: &mut RsSipState, css: Scan<'_>, estate: Estate<'_>) -> Result<(), SiftError> {
-    let ints = st.parameters();
-    let pushed = list_nth(st.private(), SIFT_SIP_PRIV_FACT_QUALS).as_ptr().cast::<sift_abi::PgNode>();
-    let src_oid = list_nth_int(ints, 0) as u32;
-    let fact_rti = list_nth_int(ints, 1) as u32;
-    let covered_flag = list_nth_int(ints, 8) != 0;
-    let mut inp: SiftAggInputC = FromZeros::new_zeroed();
-    let slot = sip_key_input(st, css, estate, st.dsm.is_none(), &mut inp)?;
-    let esw = native::custom_state_raw(estate.as_ptr().cast(), 3, ptr::null_mut())?;
-    let cx = native::reset_ptr(0, esw[0], 0)?;
-    st.cx = NonNull::new(cx.cast());
-    if covered_flag {
-        let na = st.attnos.len();
-        st.slots = vec![0; na];
-        let cur_rel = u64_ptr::<c_void>(native::custom_state_raw(css.as_ptr().cast(), 0, ptr::null_mut())?[2]);
-        let cur_oid = native::close_raw(4, cur_rel, 0)?[0] as u32;
-        if !sip_covered_slice(&mut inp, fact_rti, cur_oid, &st.attnos, &mut st.slots)? {
-            return Err(SiftError::invariant(format!(
-                "relation {src_oid} does not give the columns its plan reads from it"
-            )));
+    unsafe {
+        let ints = st.parameters();
+        let pushed = list_nth(st.private(), SIFT_SIP_PRIV_FACT_QUALS).as_ptr().cast::<sift_abi::PgNode>();
+        let src_oid = list_nth_int(ints, 0) as u32;
+        let fact_rti = list_nth_int(ints, 1) as u32;
+        let covered_flag = list_nth_int(ints, 8) != 0;
+        let mut inp: SiftAggInputC = FromZeros::new_zeroed();
+        let slot = sip_key_input(st, css, estate, st.dsm.is_none(), &mut inp)?;
+        let esw = native::custom_state_raw(estate.as_ptr().cast(), 3, ptr::null_mut())?;
+        let cx = native::reset_ptr(0, esw[0], 0)?;
+        st.cx = NonNull::new(cx.cast());
+        if covered_flag {
+            let na = st.attnos.len();
+            st.slots = vec![0; na];
+            let cur_rel = u64_ptr::<c_void>(native::custom_state_raw(css.as_ptr().cast(), 0, ptr::null_mut())?[2]);
+            let cur_oid = native::close_raw(4, cur_rel, 0)?[0] as u32;
+            if !sip_covered_slice(&mut inp, fact_rti, cur_oid, &st.attnos, &mut st.slots)? {
+                return Err(SiftError::invariant(format!(
+                    "relation {src_oid} does not give the columns its plan reads from it"
+                )));
+            }
+            st.cols = st.slots.iter().map(|&sidx| inp.col[sidx as usize]).collect();
+        } else {
+            st.slots.clear();
+            st.cols.clear();
         }
-        st.cols = st.slots.iter().map(|&sidx| inp.col[sidx as usize]).collect();
-    } else {
-        st.slots.clear();
-        st.cols.clear();
+        let mut quals_buf = [0u64; 5202]; // >= sizeof(SiftAggVexpr) (41616 bytes)
+        let compiled = slot >= 0
+            && native::bind_bool(
+                4,
+                cx,
+                pushed,
+                u64::from(fact_rti),
+                esw[2],
+                (&raw mut inp).cast(),
+                quals_buf.as_mut_ptr().cast(),
+            )?;
+        if !compiled {
+            return Err(SiftError::invariant(format!("the filtered scan of relation {src_oid} is not compiled")));
+        }
+        if st.dsm.is_none() {
+            let budget = leaf::sip_budget()?;
+            // SAFETY: `css`, `estate`, and `st.cx` are live PG handles.
+            st.sip = NonNull::new(
+                sip_build(st, css, estate, McxtRef::from_raw(cx.cast()), inp.col[slot as usize].r#type as u32, budget)?
+                    .as_ptr(),
+            );
+        }
+        st.stats = CSiftSipStats::default();
+        st.stats_flushed = false;
+        st.ran = true;
+        let sip = st.sip.map_or(ptr::null_mut(), NonNull::as_ptr);
+        if native::explain_bool(4, sip, 0, 0, 0)? {
+            return Ok(());
+        }
+        inp.sip = sip.cast_const().cast();
+        inp.sip_slot = slot;
+        inp.sip_stats = (&raw mut st.stats).cast();
+        if st.dsm.is_some() {
+            inp.par = (&raw const st.par_state).cast();
+        }
+        let inner = rel_open_impl(
+            estate,
+            &inp,
+            if pushed.is_null() { None } else { PgRef::from_raw(quals_buf.as_ptr().cast()) },
+            false,
+        )?
+        .as_ptr()
+        .cast::<CSiftAggSource>();
+        // SAFETY: `st.cx`, `inner`, `st.sip`, and `st.stats` are live for the scan lifetime.
+        st.src = NonNull::new(sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_rs_agg_sip_wrap(cx.cast(), inner, sip.cast_const().cast(), slot, &mut st.stats, output, eb)
+        })?);
+        Ok(())
     }
-    let mut quals_buf = [0u64; 5202]; // >= sizeof(SiftAggVexpr) (41616 bytes)
-    let compiled = slot >= 0
-        && native::bind_bool(
-            4,
-            cx,
-            pushed,
-            u64::from(fact_rti),
-            esw[2],
-            (&raw mut inp).cast(),
-            quals_buf.as_mut_ptr().cast(),
-        )?;
-    if !compiled {
-        return Err(SiftError::invariant(format!("the filtered scan of relation {src_oid} is not compiled")));
-    }
-    if st.dsm.is_none() {
-        let budget = leaf::sip_budget()?;
-        // SAFETY: `css`, `estate`, and `st.cx` are live PG handles.
-        st.sip = NonNull::new(
-            sip_build(
-                st,
-                css,
-                estate,
-                unsafe { McxtRef::from_raw(cx.cast()) },
-                inp.col[slot as usize].r#type as u32,
-                budget,
-            )?
-            .as_ptr(),
-        );
-    }
-    st.stats = CSiftSipStats::default();
-    st.stats_flushed = false;
-    st.ran = true;
-    let sip = st.sip.map_or(ptr::null_mut(), NonNull::as_ptr);
-    if native::explain_bool(4, sip, 0, 0, 0)? {
-        return Ok(());
-    }
-    inp.sip = sip.cast_const().cast();
-    inp.sip_slot = slot;
-    inp.sip_stats = (&raw mut st.stats).cast();
-    if st.dsm.is_some() {
-        inp.par = (&raw const st.par_state).cast();
-    }
-    let inner = rel_open_impl(
-        estate,
-        &inp,
-        if pushed.is_null() { None } else { unsafe { PgRef::from_raw(quals_buf.as_ptr().cast()) } },
-        false,
-    )?
-    .as_ptr()
-    .cast::<CSiftAggSource>();
-    // SAFETY: `st.cx`, `inner`, `st.sip`, and `st.stats` are live for the scan lifetime.
-    st.src = NonNull::new(sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_rs_agg_sip_wrap(cx.cast(), inner, sip.cast_const().cast(), slot, &mut st.stats, output, eb)
-    })?);
-    Ok(())
 }
 
 fn sip_release(st: &mut RsSipState) -> Result<(), SiftError> {
