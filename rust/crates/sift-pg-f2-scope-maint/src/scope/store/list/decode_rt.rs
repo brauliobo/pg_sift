@@ -6,7 +6,6 @@ use crate::scope::store::cfg::structs::{
     CChunkRef, CGranuleView, CRowBuf, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_str_codes,
     sift_pg_granule_strs, sift_pg_part_dict_load, sift_pg_rowbuf_is_group,
 };
-use crate::scope::store::list::lineage::opt_some_slice;
 use crate::scope::store::list::lineage::{ListEnumLeafFfi, sift_rs_f2b_list_fold_granule, sift_rs_f2b_list_slab_row};
 use crate::scope::store::list::meas_exec::{
     CSiftScopeListMeasures, sift_rs_f2b_list_entry_mask, sift_rs_f2b_list_find_slot, sift_rs_f2b_list_plan_decode_enums,
@@ -17,6 +16,7 @@ use crate::scope::store::list::meas_rt::{
 use crate::scope::store::map_cells::{CSiftGranuleDict, CSiftStrCell};
 use crate::scope::store::map_rows::sift_scope_dict_code;
 use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::over::rowset::RowBufExt as _;
 use crate::scope::store::query_rt::sift_pg_over_slot_gdir;
 use crate::scope::store::slot_abi::SiftScopeRowsFullC;
 use crate::scope::store::state::CSiftScopeListMeasure;
@@ -249,8 +249,7 @@ crate::scope::store::pg::pg_safe_fns! {
         let mut row_ok = Vec::new();
         if !span.all && sc.time_leaf >= 0 && rb.n > 0 {
             let tl = sc.time_leaf as usize;
-            let isnull = sift_pg_base::guard::opt_slice(*rb.isnull.add(tl), rb.n.max(0) as usize);
-            let ivals = sift_pg_base::guard::opt_slice(*rb.i.add(tl), rb.n.max(0) as usize);
+            let (isnull, ivals) = (rb.col_null(tl), rb.col_i(tl));
             row_ok.reserve(rb.n as usize);
             for r in 0..rb.n as usize {
                 let t = scale_time(ivals[r], sc.time_unit);
@@ -258,10 +257,13 @@ crate::scope::store::pg::pg_safe_fns! {
             }
         }
         let store = p.f2_store();
-        let cols = (*store.schema).cols;
+        let cols = opt_slice((*store.schema).cols, store.ncols as usize);
         let nrows = rb.n.max(0) as usize;
         let tags = |leaf: usize, n: usize| {
-            if rb.tag.is_null() { None } else { opt_some_slice(sift_pg_base::guard::some_slice(*rb.tag.add(leaf), n)) }
+            (!rb.tag.is_null())
+                .then(|| opt_slice(rb.tag, leaf + 1)[leaf])
+                .filter(|p| !p.is_null())
+                .map(|p| opt_slice(p, n))
         };
         for i in 0..usize::from(lists.n).min(lists.entry.len()) {
             let m = &lists.entry[i];
@@ -271,7 +273,7 @@ crate::scope::store::pg::pg_safe_fns! {
             }
             let (pl, vl) = (usize::from(m.parent_leaf), usize::from(m.val_leaf));
             let grouped = sift_pg_rowbuf_is_group(core::ptr::from_ref(rb_ptr).cast(), pl as i32);
-            let estart = if grouped { opt_slice(*rb.estart.add(pl), nrows + 1) } else { &[] };
+            let estart = if grouped { rb.col_estart(pl) } else { &[] };
             let nelem = estart.last().map_or(0, |&end| end as usize);
             let mut etags: Vec<&[u8]> = Vec::new();
             for j in 0..usize::from(m.nenums).min(SIFT_SCOPE_LIST_ENUM_MAX) {
@@ -279,7 +281,7 @@ crate::scope::store::pg::pg_safe_fns! {
                     etags.extend(tags(usize::from(m.enums[j].leaf), nelem));
                 }
             }
-            let vstore = (*cols.add(vl)).store;
+            let vstore = cols[vl].store;
             let is_float = vstore == SIFT_COLS_F4 || vstore == SIFT_COLS_F8;
             let ok = grouped
                 && (estart.is_empty()
@@ -288,9 +290,9 @@ crate::scope::store::pg::pg_safe_fns! {
                         estart,
                         tags(pl, nrows),
                         tags(vl, nelem),
-                        opt_slice(*rb.isnull.add(vl), nelem),
+                        opt_slice(opt_slice(rb.isnull, vl + 1)[vl], nelem),
                         is_float,
-                        if is_float { opt_slice(*rb.f.add(vl), nelem) } else { &[] },
+                        if is_float { opt_slice(opt_slice(rb.f, vl + 1)[vl], nelem) } else { &[] },
                         |r| row_ok.is_empty() || row_ok[r],
                         |e| etags.iter().any(|tags| !path_tag_exact(tags[e])),
                     ));
@@ -318,46 +320,53 @@ pub(crate) fn sift_f2s_list_slab(p: &CScopeParts, rb: &CRowBuf, row: i32, m: i32
         let lm = &lists.entry[ei];
         let (pl, vl) = (usize::from(lm.parent_leaf), usize::from(lm.val_leaf));
         let r = row as usize;
-        let ptag_nz = !rb.tag.is_null() && {
-            let tp = *rb.tag.add(pl);
-            !tp.is_null() && *tp.add(r) != 0
-        };
-        if !sift_pg_rowbuf_is_group(ptr::from_ref(rb).cast(), pl as i32) || ptag_nz {
+        if !sift_pg_rowbuf_is_group(ptr::from_ref(rb).cast(), pl as i32) || rb.col_tag_at(pl, r).is_some_and(|t| t != 0)
+        {
             *isnull = SIFT_MEAS_ASIDE;
             return;
         }
         let store = p.f2_store();
-        let (vstore, es) = ((*(*store.schema).cols.add(vl)).store, *rb.estart.add(pl));
+        let vstore = opt_slice((*store.schema).cols, store.ncols as usize)[vl].store;
+        let es = rb.col_estart(pl);
+        let (e0, e1) = (es[r], es[r + 1]);
+        let end = e1 as usize;
+        let is_flt = vstore == SIFT_COLS_F4 || vstore == SIFT_COLS_F8;
         let en = if enum_idx >= 0 { Some(&lm.enums[enum_idx as usize]) } else { None };
-        let (etags, enull, es_p, eslen, eval, evlen) = if let Some(e) = en {
-            let el = usize::from(e.leaf);
-            let len = e.val.iter().position(|&b| b == 0).unwrap_or(e.val.len()) as u32;
-            (
-                if !rb.tag.is_null() { (*rb.tag.add(el)).cast_const() } else { ptr::null() },
-                (*rb.isnull.add(el)).cast_const(),
-                (*rb.s.add(el)).cast_const(),
-                (*rb.slen.add(el)).cast_const(),
-                e.val.as_ptr().cast::<c_char>(),
-                len,
-            )
-        } else {
-            (ptr::null(), ptr::null(), ptr::null(), ptr::null(), ptr::null(), 0)
-        };
+        let (etags, enull, es_p, eslen, eval): (Option<&[u8]>, &[bool], &[*const c_char], &[u32], &[u8]) =
+            if let Some(e) = en {
+                let el = usize::from(e.leaf);
+                let len = e.val.iter().position(|&b| b == 0).unwrap_or(e.val.len());
+                (
+                    (!rb.tag.is_null())
+                        .then(|| opt_slice(rb.tag, el + 1)[el])
+                        .filter(|p| !p.is_null())
+                        .map(|p| opt_slice(p, end)),
+                    opt_slice(opt_slice(rb.isnull, el + 1)[el], end),
+                    opt_slice(opt_slice(rb.s, el + 1)[el].cast(), end),
+                    opt_slice(opt_slice(rb.slen, el + 1)[el], end),
+                    opt_slice(e.val.as_ptr().cast(), len),
+                )
+            } else {
+                (None, &[], &[], &[], &[])
+            };
+        let vtags = (!rb.tag.is_null())
+            .then(|| opt_slice(rb.tag, vl + 1)[vl])
+            .filter(|p| !p.is_null())
+            .map(|p| opt_slice(p, end));
         sift_rs_f2b_list_slab_row(
-            *es.add(r),
-            *es.add(r + 1),
-            *rb.isnull.add(vl),
-            if !rb.tag.is_null() { *rb.tag.add(vl) } else { ptr::null() },
-            vstore == SIFT_COLS_F4 || vstore == SIFT_COLS_F8,
-            *rb.f.add(vl),
-            *rb.i.add(vl),
+            e0,
+            e1,
+            opt_slice(opt_slice(rb.isnull, vl + 1)[vl], end),
+            vtags,
+            is_flt,
+            if is_flt { opt_slice(opt_slice(rb.f, vl + 1)[vl], end) } else { &[] },
+            if !is_flt { opt_slice(opt_slice(rb.i, vl + 1)[vl], end) } else { &[] },
             kind,
             etags,
             enull,
             es_p,
             eslen,
-            opt_slice(eval, evlen as usize),
-            evlen,
+            eval,
             value,
             isnull,
         );

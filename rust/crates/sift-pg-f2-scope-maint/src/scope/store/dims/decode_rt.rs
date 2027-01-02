@@ -16,6 +16,7 @@ use crate::scope::store::dims::rt::{
 use crate::scope::store::slot_abi::SiftScopeRowsFullC;
 
 use crate::scope::store::map_cells::{CSiftGranuleDict, CSiftStrCell};
+use crate::scope::store::over::rowset::RowBufExt as _;
 use crate::scope::store::pg_leaf::sift_pg_invariant_fail;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use core::ffi::c_char;
@@ -243,59 +244,44 @@ crate::scope::store::pg::pg_safe_fns! {
     };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_f2s_dim_slab(p: &CScopeParts, rb_ptr: &CRowBuf, row: i32, d: i32) -> i64 => {
+    pub(crate) sift_f2s_dim_slab(p: &CScopeParts, rb: &CRowBuf, row: i32, d: i32) -> i64 => {
         let sc = p.cfg();
         let desc = &sc.dim_desc[d as usize];
-        let (leaf, rb, r) = (usize::from(desc.leaf as u16), &*rb_ptr, row as usize);
+        let (leaf, r) = (usize::from(desc.leaf as u16), row as usize);
         match desc.kind {
             SIFT_SDIM_INT => {
-                if *(*rb.isnull.add(leaf)).add(r) {
-                    SIFT_SCOPE_DIM_NULL
-                } else {
-                    *(*rb.i.add(leaf)).add(r)
-                }
+                if rb.col_null(leaf)[r] { SIFT_SCOPE_DIM_NULL } else { rb.col_i(leaf)[r] }
             }
             SIFT_SDIM_DICT => {
-                if *(*rb.isnull.add(leaf)).add(r) {
+                if rb.col_null(leaf)[r] {
                     SIFT_SCOPE_DIM_DICT_NULL
                 } else {
-                    let c = sift_f2s_dim_canon_str(
-                        p,
-                        opt_slice((*(*rb.s.add(leaf)).add(r)).cast(), *(*rb.slen.add(leaf)).add(r) as usize),
-                    );
+                    let c = sift_f2s_dim_canon_str(p, rb.col_str_at(leaf, r));
                     if c >= 0 { c } else { SIFT_SCOPE_DIM_DICT_UNSEEN }
                 }
             }
             SIFT_SDIM_KEY_EXISTS => {
-                let store = p.f2_store();
-                let pleaf = doc_present_leaf(store, leaf as i32);
-                if pleaf >= 0 && *(*rb.isnull.add(pleaf as usize)).add(r) {
+                let pleaf = doc_present_leaf(p.f2_store(), leaf as i32);
+                if pleaf >= 0 && rb.col_null(pleaf as usize)[r] {
                     return SIFT_SCOPE_DIM_NULL;
                 }
-                let isnull = *(*rb.isnull.add(leaf)).add(r);
-                let tag =
-                    if !rb.tag.is_null() && !(*rb.tag.add(leaf)).is_null() { *(*rb.tag.add(leaf)).add(r) } else { 0 };
-                i64::from(!isnull || tag != 0)
+                i64::from(!rb.col_null(leaf)[r] || rb.col_tag_at(leaf, r).unwrap_or(0) != 0)
             }
             SIFT_SDIM_ARR_FLAGS => {
                 let store = p.f2_store();
-                let parent = i32::from((*(*store.schema).cols.add(leaf)).parent);
+                let parent = i32::from(opt_slice((*store.schema).cols, store.ncols as usize)[leaf].parent);
                 if parent < 0
-                    || !sift_pg_rowbuf_is_group(core::ptr::from_ref(rb_ptr).cast(), parent)
+                    || !sift_pg_rowbuf_is_group(core::ptr::from_ref(rb).cast(), parent)
                     || desc.nflag_codes == 0
                 {
                     return 0;
                 }
                 let flags = flag_strings(p, desc);
-                let es = *rb.estart.add(parent as usize);
+                let es = rb.col_estart(parent as usize);
                 let mut mask = 0u8;
-                for e in *es.add(r)..*es.add(r + 1) {
-                    let eu = e as usize;
-                    if !*(*rb.isnull.add(leaf)).add(eu) {
-                        mask |= match_flag_bits(
-                            opt_slice((*(*rb.s.add(leaf)).add(eu)).cast(), *(*rb.slen.add(leaf)).add(eu) as usize),
-                            &flags,
-                        );
+                for e in es[r] as usize..es[r + 1] as usize {
+                    if !rb.col_null_at(leaf, e) {
+                        mask |= match_flag_bits(rb.col_str_at(leaf, e), &flags);
                     }
                 }
                 i64::from(mask)
@@ -305,8 +291,9 @@ crate::scope::store::pg::pg_safe_fns! {
     };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_f2s_dims_slab_exact(p: &CScopeParts, rb_ptr: &CRowBuf, want: u32) -> u32 => {
-        let (sc, store, rb) = (p.cfg(), p.f2_store(), &*rb_ptr);
+    pub(crate) sift_f2s_dims_slab_exact(p: &CScopeParts, rb: &CRowBuf, want: u32) -> u32 => {
+        let (sc, store) = (p.cfg(), p.f2_store());
+        let cols = opt_slice((*store.schema).cols, store.ncols as usize);
         let mut exact = want;
         for d in 0..usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
             if ((want >> d) & 1) == 0 {
@@ -314,28 +301,19 @@ crate::scope::store::pg::pg_safe_fns! {
             }
             let desc = &sc.dim_desc[d];
             let leaf = usize::from(desc.leaf as u16);
-            let col = &*(*store.schema).cols.add(leaf);
-            let ok = if desc.kind == SIFT_SDIM_DICT
-                && !col.path.is_null()
-                && *col.path != 0
-                && !rb.tag.is_null()
-                && !(*rb.tag.add(leaf)).is_null()
-            {
-                sift_rs_f2b_dim_slab_dict_exact(opt_slice(*rb.tag.add(leaf), (rb.n as u32) as usize))
+            let col = &cols[leaf];
+            let ok = if desc.kind == SIFT_SDIM_DICT && !col.path.is_null() && *col.path != 0 {
+                rb.col_tag(leaf).is_none_or(sift_rs_f2b_dim_slab_dict_exact)
             } else if desc.kind == SIFT_SDIM_ARR_FLAGS {
                 let parent = i32::from(col.parent);
-                parent >= 0 && sift_pg_rowbuf_is_group(core::ptr::from_ref(rb_ptr).cast(), parent) && {
+                parent >= 0 && sift_pg_rowbuf_is_group(core::ptr::from_ref(rb).cast(), parent) && {
                     let nr = rb.n as usize;
-                    let offsets = opt_slice(*rb.estart.add(parent as usize), nr + 1);
+                    let offsets = rb.col_estart(parent as usize);
                     let tags = |col: usize, n| {
-                        if rb.tag.is_null() {
-                            None
-                        } else {
-                            crate::scope::store::list::lineage::opt_some_slice(sift_pg_base::guard::some_slice(
-                                *rb.tag.add(col),
-                                n,
-                            ))
-                        }
+                        (!rb.tag.is_null())
+                            .then(|| opt_slice(rb.tag, col + 1)[col])
+                            .filter(|p| !p.is_null())
+                            .map(|p| opt_slice(p, n))
                     };
                     nr == 0
                         || slab_arr_flags_tags_exact(
@@ -360,12 +338,9 @@ crate::scope::store::pg::pg_safe_fns! {
 }
 fn map_dict_entries<T>(gd: &CSiftGranuleDict, mut f: impl FnMut(&[u8]) -> T) -> Vec<T> {
     unsafe {
-        (0..gd.n as usize)
-            .map(|c| {
-                let (o0, o1) = (*gd.off.add(c), *gd.off.add(c + 1));
-                f(opt_slice(gd.bytes.add(o0 as usize).cast(), (o1 - o0) as usize))
-            })
-            .collect()
+        let offs = opt_slice(gd.off, gd.n as usize + 1);
+        let bytes = opt_slice(gd.bytes.cast::<u8>(), offs.last().copied().unwrap_or(0) as usize);
+        (0..gd.n as usize).map(|c| f(&bytes[offs[c] as usize..offs[c + 1] as usize])).collect()
     }
 }
 crate::scope::store::pg::pg_safe_fns! {

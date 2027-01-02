@@ -12,6 +12,7 @@ use crate::f2::cube::abi::{SiftScopeMonthBucketC, SiftScopeNeedMaskC, SiftScopeR
 use crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord;
 use crate::f2::cube::topk::{sift_rs_f2a_scope_monthmap_buckets, sift_rs_f2a_scope_monthmap_nmonths};
 
+use super::over::rowset::{col_copy_elem, col_put};
 use core::ptr;
 
 impl CScopeParts {
@@ -34,10 +35,10 @@ impl CScopeParts {
 /* ---- DV entry / slot_dirty / gone orchestration ---- */
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_dv_entry_rows(e_ptr: &CScopeDvDeltaEntry, out_ptr: &mut SiftScopeRowsFullC) => { let e = &*e_ptr; let mut r = SiftScopeRowsFullC { n: e.nrows, member: e.member, time: e.time, time_null: e.time_null, ..Default::default() }; for d in 0..usize::from(e.ndims).min(SIFT_SCOPE_DIMS_CAP) { r.dim[d] = e.dim[d]; } for m in 0..usize::from(e.nmeas).min(SIFT_SCOPE_MEAS_CAP) { r.meas[m] = e.meas[m]; r.meas_null[m] = e.meas_null[m]; } ptr::write(out_ptr, r); };
-    pub(crate) copy_dims_meas_row(dst_dim: &[*mut i64], dst_meas: &[*mut i64], dst_meas_null: &[*mut u8], k: usize, src_dim: &[*const i64], src_meas: &[*const i64], src_meas_null: &[*const u8], i: usize, nd: usize, nm: usize,) => { for d in 0..nd { if !dst_dim[d].is_null() && !src_dim[d].is_null() { *dst_dim[d].add(k) = *src_dim[d].add(i); } } for m in 0..nm { if !dst_meas[m].is_null() && !src_meas[m].is_null() { *dst_meas[m].add(k) = *src_meas[m].add(i); *dst_meas_null[m].add(k) = *src_meas_null[m].add(i); } } };
+    pub(crate) copy_dims_meas_row(dst_dim: &[*mut i64], dst_meas: &[*mut i64], dst_meas_null: &[*mut u8], k: usize, src_dim: &[*const i64], src_meas: &[*const i64], src_meas_null: &[*const u8], i: usize, nd: usize, nm: usize,) => { for d in 0..nd { col_copy_elem(dst_dim[d], k, src_dim[d], i); } for m in 0..nm { col_copy_elem(dst_meas[m], k, src_meas[m], i); col_copy_elem(dst_meas_null[m], k, src_meas_null[m], i); } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    copy_dv_row(out: &mut CScopeDvDeltaEntry, rows: &SiftScopeRowsFullC, i: usize) => { let n = out.nrows as usize; out.nrows += 1; { *out.member.add(n) = *rows.member.add(i); if out.has_time { *out.time.add(n) = *rows.time.add(i); *out.time_null.add(n) = *rows.time_null.add(i); } copy_dims_meas_row( &out.dim, &out.meas, &out.meas_null, n, &rows.dim, &rows.meas, &rows.meas_null, i, usize::from(out.ndims), usize::from(out.nmeas), ); } };
+    copy_dv_row(out: &mut CScopeDvDeltaEntry, rows: &SiftScopeRowsFullC, i: usize) => { let n = out.nrows as usize; out.nrows += 1; col_copy_elem(out.member, n, rows.member, i); if out.has_time { col_copy_elem(out.time, n, rows.time, i); col_copy_elem(out.time_null, n, rows.time_null, i); } copy_dims_meas_row(&out.dim, &out.meas, &out.meas_null, n, &rows.dim, &rows.meas, &rows.meas_null, i, usize::from(out.ndims), usize::from(out.nmeas)); };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_dv_apply_granule(
@@ -68,14 +69,16 @@ crate::scope::store::pg::pg_safe_fns! {
             drop(_mcxt);
             st?;
         }
+        let mnull_s = sift_pg_base::guard::opt_slice(r.member_null, missing.len());
+        let excl_s = sift_pg_base::guard::opt_slice(r.excluded, missing.len());
         let mut j = 0usize;
         for (i, &mi) in matches.iter().enumerate() {
             let mut inc = mi >= 0;
             if mi >= 0 {
                 copy_dv_row(out, &prior, mi as usize);
             } else if mi == -1 {
-                let mnull = *r.member_null.add(j) != 0;
-                let excl = !r.excluded.is_null() && *r.excluded.add(j) != 0;
+                let mnull = mnull_s[j] != 0;
+                let excl = !excl_s.is_empty() && excl_s[j] != 0;
                 inc = !mnull && !excl;
                 if inc {
                     copy_dv_row(out, &r, j);
@@ -86,7 +89,7 @@ crate::scope::store::pg::pg_safe_fns! {
                 let rv = rows[i];
                 let idx = out.nselected as usize;
                 out.nselected += 1;
-                *out.selected.add(idx) = (((u64::from(g) << 16) | u64::from(rv)) << 1) | u64::from(inc);
+                col_put(out.selected, idx, (((u64::from(g) << 16) | u64::from(rv)) << 1) | u64::from(inc));
             }
         }
         Ok(())

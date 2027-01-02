@@ -139,62 +139,54 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_list_slab_row(
+pub(crate) fn sift_rs_f2b_list_slab_row(
     e0: u32,
     e1: u32,
-    vnull: *const bool,
-    vtags: *const u8,
+    vnull: &[bool],
+    vtags: Option<&[u8]>,
     is_float: bool,
-    fvals: *const f64,
-    ivals: *const i64,
+    fvals: &[f64],
+    ivals: &[i64],
     kind: u8,
-    enum_tags: *const u8,
-    enum_null: *const bool,
-    enum_s: *const *const c_char,
-    enum_slen: *const u32,
-    target_val: &[c_char],
-    target_len: u32,
+    enum_tags: Option<&[u8]>,
+    enum_null: &[bool],
+    enum_s: &[*const c_char],
+    enum_slen: &[u32],
+    target_val: &[u8],
     val_out: &mut i64,
     isnull_out: &mut u8,
 ) {
-    unsafe {
-        let end = e1 as usize;
-        let vn = opt_slice(vnull, end);
-        let vt = opt_some_slice(sift_pg_base::guard::some_slice(vtags, end));
-        let fv = if is_float { opt_slice(fvals, end) } else { &[] };
-        let iv = if !is_float { opt_slice(ivals, end) } else { &[] };
-        let tgt = opt_slice(target_val.as_ptr().cast::<u8>(), target_val.len());
-        let folded = fold_list_row_range(
-            e0 as usize,
-            end,
-            false,
-            vn,
-            vt,
-            is_float,
-            fv,
-            iv,
-            |e| kind == 2 && !enum_tags.is_null() && !sift_f2_scope_store::list_meas::path_tag_exact(*enum_tags.add(e)),
-            usize::from(kind == 2),
-            |_j, e| {
-                !*enum_null.add(e)
-                    && *enum_slen.add(e) == target_len
-                    && (target_len == 0 || opt_slice((*enum_s.add(e)).cast::<u8>(), target_len as usize) == tgt)
-            },
-        );
-        if folded.aside {
-            *val_out = 0;
-            *isnull_out = MEAS_ASIDE;
-        } else if folded.cnt == 0 {
-            *val_out = 0;
-            *isnull_out = 1;
-        } else {
-            *val_out = match kind {
-                0 => folded.avg_bits,
-                1 => folded.cnt as i64,
-                _ => folded.ecnt[0] as i64,
-            };
-            *isnull_out = 0;
-        }
+    let target_len = target_val.len() as u32;
+    let folded = fold_list_row_range(
+        e0 as usize,
+        e1 as usize,
+        false,
+        vnull,
+        vtags,
+        is_float,
+        fvals,
+        ivals,
+        |e| kind == 2 && enum_tags.is_some_and(|t| !sift_f2_scope_store::list_meas::path_tag_exact(t[e])),
+        usize::from(kind == 2),
+        |_j, e| {
+            !enum_null[e]
+                && enum_slen[e] == target_len
+                && (target_len == 0 || unsafe { opt_slice(enum_s[e].cast::<u8>(), target_len as usize) } == target_val)
+        },
+    );
+    if folded.aside {
+        *val_out = 0;
+        *isnull_out = MEAS_ASIDE;
+    } else if folded.cnt == 0 {
+        *val_out = 0;
+        *isnull_out = 1;
+    } else {
+        *val_out = match kind {
+            0 => folded.avg_bits,
+            1 => folded.cnt as i64,
+            _ => folded.ecnt[0] as i64,
+        };
+        *isnull_out = 0;
     }
 }
 /* ---- 2. lineage_handoff.c V3 pure run replay ---- */

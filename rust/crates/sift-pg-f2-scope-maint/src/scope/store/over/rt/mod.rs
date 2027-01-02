@@ -18,7 +18,7 @@ use crate::scope::store::over::core::{
 use crate::scope::store::over::delta_rt::sift_f2s_slab_meas_null;
 use crate::scope::store::over::exec::sift_rs_f2b_slab_row_in_span;
 use crate::scope::store::over::rowset::{
-    sift_rs_f2b_rowset_finish_cols, sift_rs_f2b_rowset_put_rows, sift_rs_f2b_rowset_room,
+    RowBufExt as _, col_put, sift_rs_f2b_rowset_finish_cols, sift_rs_f2b_rowset_put_rows, sift_rs_f2b_rowset_room,
 };
 use crate::scope::store::pg::pred::ScopePredicate;
 use crate::scope::store::query_rt::sift_pg_vis_snap_xmin;
@@ -245,8 +245,8 @@ crate::scope::store::pg::pg_safe_fns! {
             let in_span = sift_rs_f2b_slab_row_in_span(
                 p.added_span,
                 sc.time_leaf >= 0,
-                if sc.time_leaf >= 0 { *(*rb.isnull.add(sc.time_leaf as usize)).add(r) } else { false },
-                if sc.time_leaf >= 0 { *(*rb.i.add(sc.time_leaf as usize)).add(r) } else { 0 },
+                if sc.time_leaf >= 0 { rb.col_null(sc.time_leaf as usize)[r] } else { false },
+                if sc.time_leaf >= 0 { rb.col_i(sc.time_leaf as usize)[r] } else { 0 },
                 sc.time_unit,
             );
             if !in_span {
@@ -258,7 +258,7 @@ crate::scope::store::pg::pg_safe_fns! {
             if px.is_some_and(|index| sift_pg_w5a_pdel_idx_has(ptr::from_ref(index).cast(), rb_tid[r])) {
                 continue;
             }
-            if p.excl_leaf >= 0 && !*(*rb.isnull.add(p.excl_leaf as usize)).add(r) {
+            if p.excl_leaf >= 0 && !rb.col_null(p.excl_leaf as usize)[r] {
                 continue;
             }
             let (mut member, mut ok) = (0i64, false);
@@ -276,30 +276,28 @@ crate::scope::store::pg::pg_safe_fns! {
                 continue;
             }
             let k = a.n as usize;
-            *a.member.add(k) = member;
-            *a.src.add(k) = buf;
-            *a.g.add(k) = g;
-            *a.row.add(k) = r as u32;
-            if !a.tid.is_null() {
-                *a.tid.add(k) = rb_tid[r];
-            }
+            col_put(a.member, k, member);
+            col_put(a.src, k, buf);
+            col_put(a.g, k, g);
+            col_put(a.row, k, r as u32);
+            col_put(a.tid, k, rb_tid[r]);
             if !a.time.is_null() {
                 let tl = sc.time_leaf as usize;
-                *a.time.add(k) = scale_time_i64(*(*rb.i.add(tl)).add(r), sc.time_unit);
-                *a.time_null.add(k) = u8::from(*(*rb.isnull.add(tl)).add(r));
+                col_put(a.time, k, scale_time_i64(rb.col_i(tl)[r], sc.time_unit));
+                col_put(a.time_null, k, u8::from(rb.col_null(tl)[r]));
             }
             if a.want_rings {
                 for q in 1..(sc.nrings.max(0) as usize).min(4) {
                     if !a.ring[q - 1].is_null() {
                         let rl = sc.ring_leaf[q - 1] as usize;
-                        *a.ring[q - 1].add(k) = scale_time_i64(*(*rb.i.add(rl)).add(r), sc.ring_unit[q - 1]);
-                        *a.ring_null[q - 1].add(k) = u8::from(*(*rb.isnull.add(rl)).add(r));
+                        col_put(a.ring[q - 1], k, scale_time_i64(rb.col_i(rl)[r], sc.ring_unit[q - 1]));
+                        col_put(a.ring_null[q - 1], k, u8::from(rb.col_null(rl)[r]));
                     }
                 }
             }
             for d in 0..usize::from(sc.shape.ndims).min(8) {
                 if !a.dim[d].is_null() {
-                    *a.dim[d].add(k) = sift_f2s_dim_slab(p_ptr, rb, r as i32, d as i32);
+                    col_put(a.dim[d], k, sift_f2s_dim_slab(p_ptr, rb, r as i32, d as i32));
                 }
             }
             for m in 0..usize::from(sc.shape.nmeas).min(128) {
@@ -308,21 +306,21 @@ crate::scope::store::pg::pg_safe_fns! {
                 }
                 if m >= bm {
                     if sc.list_slot_mask.test(m as u32) {
-                        sift_f2s_list_slab(p_ptr, &*rb, r as i32, m as i32, &mut *a.meas[m].add(k), &mut *a.meas_null[m].add(k));
+                        let (mut mv, mut mn) = (0i64, 1u8);
+                        sift_f2s_list_slab(p_ptr, rb, r as i32, m as i32, &mut mv, &mut mn);
+                        col_put(a.meas[m], k, mv);
+                        col_put(a.meas_null[m], k, mn);
                     } else {
                         let value = sift_f2b_hook_map_slab_eval(p_ptr, rb, r as i32, m as i32);
-                        *a.meas[m].add(k) = value.unwrap_or_default();
-                        *a.meas_null[m].add(k) = u8::from(value.is_none());
+                        col_put(a.meas[m], k, value.unwrap_or_default());
+                        col_put(a.meas_null[m], k, u8::from(value.is_none()));
                     }
                     continue;
                 }
                 let leaf = sc.meas_leaf[m] as usize;
-                *a.meas[m].add(k) = if float_mm.test(m as u32) {
-                    (*(*rb.f.add(leaf)).add(r)).to_bits() as i64
-                } else {
-                    *(*rb.i.add(leaf)).add(r)
-                };
-                *a.meas_null[m].add(k) = sift_f2s_slab_meas_null(rb, leaf as i32, r as i32);
+                let mv = if float_mm.test(m as u32) { rb.col_f(leaf)[r].to_bits() as i64 } else { rb.col_i(leaf)[r] };
+                col_put(a.meas[m], k, mv);
+                col_put(a.meas_null[m], k, sift_f2s_slab_meas_null(rb, leaf as i32, r as i32));
             }
             a.n += 1;
         }

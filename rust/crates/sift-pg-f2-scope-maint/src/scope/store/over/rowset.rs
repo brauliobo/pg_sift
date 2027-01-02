@@ -125,6 +125,44 @@ pub(crate) fn sift_rs_f2b_rowset_room(
     let rs = &mut *a;
     grow_rowset_inner(rs, extra, has_time, nrings as usize, usize::from(ndims), usize::from(nmeas))
 }
+#[inline]
+pub(crate) unsafe fn col_put<T: Copy>(dst: *mut T, k: usize, val: T) {
+    if !dst.is_null() {
+        unsafe { opt_slice_mut(dst, k + 1)[k] = val };
+    }
+}
+#[inline]
+pub(crate) unsafe fn col_copy_elem<T: Copy>(dst: *mut T, k: usize, src: *const T, i: usize) {
+    if !dst.is_null() && !src.is_null() {
+        unsafe { opt_slice_mut(dst, k + 1)[k] = opt_slice(src, i + 1)[i] };
+    }
+}
+pub(crate) trait RowBufExt {
+    fn col_i(&self, col: usize) -> &[i64];
+    fn col_f(&self, col: usize) -> &[f64];
+    fn col_null(&self, col: usize) -> &[bool];
+    fn col_tag(&self, col: usize) -> Option<&[u8]>;
+    fn col_estart(&self, col: usize) -> &[u32];
+    fn col_i_at(&self, col: usize, idx: usize) -> i64;
+    fn col_f_at(&self, col: usize, idx: usize) -> f64;
+    fn col_null_at(&self, col: usize, idx: usize) -> bool;
+    fn col_tag_at(&self, col: usize, idx: usize) -> Option<u8>;
+    fn col_str_at(&self, col: usize, idx: usize) -> &[u8];
+}
+impl RowBufExt for crate::scope::store::cfg::structs::CRowBuf {
+    crate::scope::store::pg::pg_safe_methods! {
+        col_i(&self, col: usize) -> &[i64] => opt_slice(opt_slice(self.i, col + 1)[col], self.n.max(0) as usize);
+        col_f(&self, col: usize) -> &[f64] => opt_slice(opt_slice(self.f, col + 1)[col], self.n.max(0) as usize);
+        col_null(&self, col: usize) -> &[bool] => opt_slice(opt_slice(self.isnull, col + 1)[col], self.n.max(0) as usize);
+        col_tag(&self, col: usize) -> Option<&[u8]> => (!self.tag.is_null()).then(|| opt_slice(self.tag, col + 1)[col]).filter(|p| !p.is_null()).map(|p| opt_slice(p, self.n.max(0) as usize));
+        col_estart(&self, col: usize) -> &[u32] => opt_slice(opt_slice(self.estart, col + 1)[col], self.n.max(0) as usize + 1);
+        col_i_at(&self, col: usize, idx: usize) -> i64 => opt_slice(opt_slice(self.i, col + 1)[col], idx + 1)[idx];
+        col_f_at(&self, col: usize, idx: usize) -> f64 => opt_slice(opt_slice(self.f, col + 1)[col], idx + 1)[idx];
+        col_null_at(&self, col: usize, idx: usize) -> bool => opt_slice(opt_slice(self.isnull, col + 1)[col], idx + 1)[idx];
+        col_tag_at(&self, col: usize, idx: usize) -> Option<u8> => (!self.tag.is_null()).then(|| opt_slice(self.tag, col + 1)[col]).filter(|p| !p.is_null()).map(|p| opt_slice(p, idx + 1)[idx]);
+        col_str_at(&self, col: usize, idx: usize) -> &[u8] => opt_slice(opt_slice(opt_slice(self.s, col + 1)[col], idx + 1)[idx].cast(), opt_slice(opt_slice(self.slen, col + 1)[col], idx + 1)[idx] as usize);
+    }
+}
 pub(crate) fn sift_rs_f2b_rowset_put_rows(
     a: &mut CScopeRowSet,
     src_r: &SiftScopeRowsFullC,
@@ -142,21 +180,17 @@ pub(crate) fn sift_rs_f2b_rowset_put_rows(
         let nm = usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize);
         for (i, raw_row) in rows {
             let k = rs.n as usize;
-            *rs.member.add(k) = *src_r.member.add(i);
-            *rs.src.add(k) = src_tag;
-            *rs.g.add(k) = cur_g;
-            *rs.row.add(k) = raw_row;
-            if !rs.time.is_null() {
-                *rs.time.add(k) = *src_r.time.add(i);
-                *rs.time_null.add(k) = *src_r.time_null.add(i);
-            }
+            col_copy_elem(rs.member, k, src_r.member, i);
+            col_put(rs.src, k, src_tag);
+            col_put(rs.g, k, cur_g);
+            col_put(rs.row, k, raw_row);
+            col_copy_elem(rs.time, k, src_r.time, i);
+            col_copy_elem(rs.time_null, k, src_r.time_null, i);
             if rs.want_rings {
-                *rs.tid.add(k) = 0;
+                col_put(rs.tid, k, 0);
                 for q in 1..nr {
-                    if !rs.ring[q - 1].is_null() && !src_r.extra[q - 1].is_null() {
-                        *rs.ring[q - 1].add(k) = *src_r.extra[q - 1].add(i);
-                        *rs.ring_null[q - 1].add(k) = *src_r.extra_null[q - 1].add(i);
-                    }
+                    col_copy_elem(rs.ring[q - 1], k, src_r.extra[q - 1], i);
+                    col_copy_elem(rs.ring_null[q - 1], k, src_r.extra_null[q - 1], i);
                 }
             }
             crate::scope::store::dv_rt::copy_dims_meas_row(
@@ -273,49 +307,37 @@ crate::scope::store::pg::pg_safe_fns! {
         }
         let at = rs.n as usize;
         grow_rowset_inner(rs, ce.columns.nrows, has_time, nrings as usize, usize::from(ndims), usize::from(nmeas))?;
-        let copy_typed = |dst: *mut u8, src: *const u8, bytes: usize| {
+        let copy_typed = |dst: *mut u8, src: *const u8, w: usize| {
             if !dst.is_null() && !src.is_null() {
-                sift_pg_base::guard::copy_opt(src, dst, bytes);
+                opt_slice_mut(dst, (at + n) * w)[at * w..].copy_from_slice(opt_slice(src, n * w));
             }
         };
-        copy_typed(rs.member.add(at).cast(), ce.columns.member.cast(), n * size_of::<i64>());
-        copy_typed(rs.g.add(at).cast(), ce.granule.cast(), n * size_of::<u32>());
-        copy_typed(rs.row.add(at).cast(), ce.raw_row.cast(), n * size_of::<u32>());
-        if !rs.tid.is_null() {
-            copy_typed(rs.tid.add(at).cast(), ce.tid.cast(), n * size_of::<u64>());
-        }
-        if !rs.time.is_null() {
-            copy_typed(rs.time.add(at).cast(), ce.columns.time.cast(), n * size_of::<i64>());
-            copy_typed(rs.time_null.add(at), ce.columns.time_null, n);
-        }
+        copy_typed(rs.member.cast(), ce.columns.member.cast(), size_of::<i64>());
+        copy_typed(rs.g.cast(), ce.granule.cast(), size_of::<u32>());
+        copy_typed(rs.row.cast(), ce.raw_row.cast(), size_of::<u32>());
+        copy_typed(rs.tid.cast(), ce.tid.cast(), size_of::<u64>());
+        copy_typed(rs.time.cast(), ce.columns.time.cast(), size_of::<i64>());
+        copy_typed(rs.time_null, ce.columns.time_null, 1);
         for q in 1..usize::from(ce.nrings).min(SIFT_SCOPE_TOPK_EXTRA + 1) {
-            if !rs.ring[q - 1].is_null() {
-                copy_typed(rs.ring[q - 1].add(at).cast(), ce.ring[q - 1].cast(), n * size_of::<i64>());
-                copy_typed(rs.ring_null[q - 1].add(at), ce.ring_null[q - 1], n);
-            }
+            copy_typed(rs.ring[q - 1].cast(), ce.ring[q - 1].cast(), size_of::<i64>());
+            copy_typed(rs.ring_null[q - 1], ce.ring_null[q - 1], 1);
         }
         for d in 0..usize::from(ce.columns.ndims).min(SIFT_SCOPE_DIMS_CAP) {
-            if !rs.dim[d].is_null() {
-                copy_typed(rs.dim[d].add(at).cast(), ce.columns.dim[d].cast(), n * size_of::<i64>());
-            }
+            copy_typed(rs.dim[d].cast(), ce.columns.dim[d].cast(), size_of::<i64>());
         }
         for m in 0..usize::from(ce.columns.nmeas).min(SIFT_SCOPE_MEAS_CAP as usize) {
-            if !rs.meas[m].is_null() {
-                copy_typed(rs.meas[m].add(at).cast(), ce.columns.meas[m].cast(), n * size_of::<i64>());
-                copy_typed(rs.meas_null[m].add(at), ce.columns.meas_null[m], n);
-            }
+            copy_typed(rs.meas[m].cast(), ce.columns.meas[m].cast(), size_of::<i64>());
+            copy_typed(rs.meas_null[m], ce.columns.meas_null[m], 1);
         }
-        let src_val = SIFT_F2S_SRC_PART | (slot as u32);
-        for s in opt_slice_mut(rs.src.add(at), n) {
-            *s = src_val;
-        }
+        opt_slice_mut(rs.src, at + n)[at..].fill(SIFT_F2S_SRC_PART | (slot as u32));
         rs.n += ce.columns.nrows;
         Ok(())
     };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_rs_f2b_rowset_to_cache_entry(a: &CScopeRowSet, at: u32, nrings: u8, out: &mut CSiftSlabCacheEntry) => {
-        let (rs, off) = (a, at as usize);
+        let (rs, off, len) = (a, at as usize, a.n as usize);
+        let tail = |p: *mut u8, w: usize| if p.is_null() { p } else { opt_slice_mut(p, len * w)[off * w..].as_mut_ptr() };
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let v = &mut *out;
         v.columns.nrows = rs.n - at;
@@ -323,36 +345,22 @@ crate::scope::store::pg::pg_safe_fns! {
         v.columns.ndims = rs.shape.ndims;
         v.nrings = nrings;
         v.columns.has_time = !rs.time.is_null();
-        v.columns.member = rs.member.add(off);
-        v.raw_row = rs.row.add(off);
-        v.granule = rs.g.add(off);
-        if !rs.tid.is_null() {
-            v.tid = rs.tid.add(off);
-        }
-        if !rs.time.is_null() {
-            v.columns.time = rs.time.add(off);
-            v.columns.time_null = rs.time_null.add(off);
-        }
+        v.columns.member = tail(rs.member.cast(), size_of::<i64>()).cast();
+        v.raw_row = tail(rs.row.cast(), size_of::<u32>()).cast();
+        v.granule = tail(rs.g.cast(), size_of::<u32>()).cast();
+        v.tid = tail(rs.tid.cast(), size_of::<u64>()).cast();
+        v.columns.time = tail(rs.time.cast(), size_of::<i64>()).cast();
+        v.columns.time_null = tail(rs.time_null, 1);
         for q in 1..usize::from(nrings).min(SIFT_SCOPE_TOPK_EXTRA + 1) {
-            if !rs.ring[q - 1].is_null() {
-                v.ring[q - 1] = rs.ring[q - 1].add(off);
-            }
-            if !rs.ring_null[q - 1].is_null() {
-                v.ring_null[q - 1] = rs.ring_null[q - 1].add(off);
-            }
+            v.ring[q - 1] = tail(rs.ring[q - 1].cast(), size_of::<i64>()).cast();
+            v.ring_null[q - 1] = tail(rs.ring_null[q - 1], 1);
         }
         for d in 0..usize::from(rs.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
-            if !rs.dim[d].is_null() {
-                v.columns.dim[d] = rs.dim[d].add(off);
-            }
+            v.columns.dim[d] = tail(rs.dim[d].cast(), size_of::<i64>()).cast();
         }
         for m in 0..usize::from(rs.shape.nmeas).min(SIFT_SCOPE_MEAS_CAP as usize) {
-            if !rs.meas[m].is_null() {
-                v.columns.meas[m] = rs.meas[m].add(off);
-            }
-            if !rs.meas_null[m].is_null() {
-                v.columns.meas_null[m] = rs.meas_null[m].add(off);
-            }
+            v.columns.meas[m] = tail(rs.meas[m].cast(), size_of::<i64>()).cast();
+            v.columns.meas_null[m] = tail(rs.meas_null[m], 1);
         }
     };
 }
@@ -379,48 +387,40 @@ crate::scope::store::pg::pg_safe_fns! {
         let nm_sc = usize::from(nmeas).min(SIFT_SCOPE_MEAS_CAP as usize);
         let nm_c = usize::from(ce.columns.nmeas);
         let check_keys = !rs.only_keys.is_null();
-        let raw_row_s = sift_pg_base::guard::opt_slice(ce.raw_row, ce.columns.nrows as usize);
-        let tid_s = sift_pg_base::guard::opt_slice(ce.tid, ce.columns.nrows as usize);
-        for i in 0..(ce.columns.nrows as usize) {
-            if !sb.all && ce.columns.has_time {
-                let tn = *ce.columns.time_null.add(i);
-                let tv = *ce.columns.time.add(i);
-                if tn != 0 || !sb.has(tv, false) {
-                    continue;
-                }
+        let nrows = ce.columns.nrows as usize;
+        let raw_row_s = opt_slice(ce.raw_row, nrows);
+        let tid_s = opt_slice(ce.tid, nrows);
+        let mem_s = opt_slice(ce.columns.member, nrows);
+        let time_s = opt_slice(ce.columns.time, nrows);
+        let time_null_s = opt_slice(ce.columns.time_null, nrows);
+        for i in 0..nrows {
+            if !sb.all && ce.columns.has_time && (time_null_s[i] != 0 || !sb.has(time_s[i], false)) {
+                continue;
             }
-            let mem = *ce.columns.member.add(i);
+            let mem = mem_s[i];
             if check_keys && !crate::scope::store::ent_rt::sift_f2s_owns_any(p, mem) {
                 continue;
             }
             let k = rs.n as usize;
-            *rs.member.add(k) = mem;
-            *rs.src.add(k) = SIFT_F2S_SRC_CACHED_SLAB | cidx;
-            *rs.g.add(k) = 0;
-            *rs.row.add(k) = raw_row_s[i];
+            col_put(rs.member, k, mem);
+            col_put(rs.src, k, SIFT_F2S_SRC_CACHED_SLAB | cidx);
+            col_put(rs.g, k, 0);
+            col_put(rs.row, k, raw_row_s[i]);
             if !rs.tid.is_null() {
-                *rs.tid.add(k) = tid_s[i];
+                col_put(rs.tid, k, tid_s[i]);
             }
-            if !rs.time.is_null() && !ce.columns.time.is_null() {
-                *rs.time.add(k) = *ce.columns.time.add(i);
-                *rs.time_null.add(k) = *ce.columns.time_null.add(i);
+            col_copy_elem(rs.time, k, ce.columns.time, i);
+            col_copy_elem(rs.time_null, k, ce.columns.time_null, i);
+            for q in 1..nr_sc.min(nr_c) {
+                col_copy_elem(rs.ring[q - 1], k, ce.ring[q - 1], i);
+                col_copy_elem(rs.ring_null[q - 1], k, ce.ring_null[q - 1], i);
             }
-            for q in 1..nr_sc {
-                if !rs.ring[q - 1].is_null() && q < nr_c && !ce.ring[q - 1].is_null() {
-                    *rs.ring[q - 1].add(k) = *ce.ring[q - 1].add(i);
-                    *rs.ring_null[q - 1].add(k) = *ce.ring_null[q - 1].add(i);
-                }
+            for d in 0..nd_sc.min(nd_c) {
+                col_copy_elem(rs.dim[d], k, ce.columns.dim[d], i);
             }
-            for d in 0..nd_sc {
-                if !rs.dim[d].is_null() && d < nd_c && !ce.columns.dim[d].is_null() {
-                    *rs.dim[d].add(k) = *ce.columns.dim[d].add(i);
-                }
-            }
-            for m in 0..nm_sc {
-                if !rs.meas[m].is_null() && m < nm_c && !ce.columns.meas[m].is_null() {
-                    *rs.meas[m].add(k) = *ce.columns.meas[m].add(i);
-                    *rs.meas_null[m].add(k) = *ce.columns.meas_null[m].add(i);
-                }
+            for m in 0..nm_sc.min(nm_c) {
+                col_copy_elem(rs.meas[m], k, ce.columns.meas[m], i);
+                col_copy_elem(rs.meas_null[m], k, ce.columns.meas_null[m], i);
             }
             rs.n += 1;
         }

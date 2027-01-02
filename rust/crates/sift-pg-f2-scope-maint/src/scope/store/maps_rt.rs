@@ -23,6 +23,7 @@ use crate::scope::store::cfg::structs::{
     sift_pg_store_is_table,
 };
 use crate::scope::store::over::core::span_has;
+use crate::scope::store::over::rowset::RowBufExt as _;
 use core::ffi::CStr;
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_JNULL;
@@ -46,8 +47,11 @@ pub(crate) use crate::f2::scope::store::list::decode_rt::scale_time;
 fn tag_exact(t: u8) -> bool {
     t == 0 || t == SIFT_COLTAG_JNULL
 }
+#[inline]
+fn tag_clean(rb: &CRowBuf, lf: usize, i: usize) -> bool {
+    rb.col_tag_at(lf, i).is_none_or(|t| t == 0)
+}
 crate::scope::store::pg::pg_safe_fns! {
-    tag_clean(rb: &CRowBuf, lf: usize, i: usize) -> bool => { if rb.tag.is_null() { return true; } let col = *rb.tag.add(lf); col.is_null() || { *col.add(i) } == 0 };
     maps_have_key(maps: &CScopeMapMeasures, val_leaf: u16, needle: &[u8]) -> bool => { if needle.is_empty() { return false; } for i in 0..usize::from(maps.n) { let m = &maps.entry[i]; if m.val_leaf == val_leaf { let klen = { CStr::from_ptr(m.key.as_ptr().cast()).to_bytes() }; if klen == needle { return true; } } } false };
 }
 /* ---- 1. map_rows hooks ---- */
@@ -129,16 +133,17 @@ fn map_slab_check(
 ) -> bool {
     unsafe {
         let (st, sc) = (p.f2_store(), p.cfg());
-        let par = i32::from((*(*st.schema).cols.add(usize::from(m.val_leaf))).parent);
+        let par = i32::from(opt_slice((*st.schema).cols, st.ncols as usize)[usize::from(m.val_leaf)].parent);
         let tl = sc.time_leaf;
         if !sift_pg_rowbuf_is_group(core::ptr::from_ref(rb).cast(), par) {
             return false;
         }
         let (par_u, kl_u, vl_u) = (par as usize, usize::from(m.key_leaf), usize::from(m.val_leaf));
+        let estart = rb.col_estart(par_u);
         for r in 0..rb.n.max(0) as usize {
             if !span.all && tl >= 0 {
-                let t_nl = *(*rb.isnull.add(tl as usize)).add(r);
-                let t_v = scale_time(*(*rb.i.add(tl as usize)).add(r), sc.time_unit);
+                let t_nl = rb.col_null(tl as usize)[r];
+                let t_v = scale_time(rb.col_i(tl as usize)[r], sc.time_unit);
                 if t_nl || !span_has(span, t_v, false) {
                     continue;
                 }
@@ -146,9 +151,7 @@ fn map_slab_check(
             if !row_ok(par_u, r) {
                 return false;
             }
-            let e0 = (*(*rb.estart.add(par_u)).add(r)) as usize;
-            let e1 = (*(*rb.estart.add(par_u)).add(r + 1)) as usize;
-            for e in e0..e1 {
+            for e in estart[r] as usize..estart[r + 1] as usize {
                 if !elem_ok(kl_u, vl_u, e) {
                     return false;
                 }
@@ -157,8 +160,20 @@ fn map_slab_check(
         true
     }
 }
-crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_f2b_hook_map_slab_check_exact(p: &CScopeParts, rb: &CRowBuf, m: &CSiftScopeMapMeasure, span: &CSiftScopeSpan,) -> bool => { map_slab_check( p, rb, m, span, |par_u, r| tag_exact(*(*rb.tag.add(par_u)).add(r)), |kl_u, vl_u, e| tag_exact(*(*rb.tag.add(kl_u)).add(e)) && tag_exact(*(*rb.tag.add(vl_u)).add(e)), ) };
+pub(crate) fn sift_f2b_hook_map_slab_check_exact(
+    p: &CScopeParts,
+    rb: &CRowBuf,
+    m: &CSiftScopeMapMeasure,
+    span: &CSiftScopeSpan,
+) -> bool {
+    map_slab_check(
+        p,
+        rb,
+        m,
+        span,
+        |par_u, r| rb.col_tag_at(par_u, r).is_none_or(tag_exact),
+        |kl_u, vl_u, e| rb.col_tag_at(kl_u, e).is_none_or(tag_exact) && rb.col_tag_at(vl_u, e).is_none_or(tag_exact),
+    )
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2b_hook_map_slab_check_complete(p: &CScopeParts, rb: &CRowBuf, span: &CSiftScopeSpan) -> bool => {
@@ -185,16 +200,9 @@ crate::scope::store::pg::pg_safe_fns! {
                     |kl_u, vl_u, e| {
                         tag_clean(rb, kl_u, e)
                             && tag_clean(rb, vl_u, e)
-                            && !*(*rb.isnull.add(kl_u)).add(e)
-                            && !*(*rb.isnull.add(vl_u)).add(e)
-                            && maps_have_key(
-                                maps,
-                                m.val_leaf,
-                                opt_slice(
-                                    (*(*rb.s.add(kl_u)).add(e)).cast::<u8>(),
-                                    (*(*rb.slen.add(kl_u)).add(e)) as usize,
-                                ),
-                            )
+                            && !rb.col_null_at(kl_u, e)
+                            && !rb.col_null_at(vl_u, e)
+                            && maps_have_key(maps, m.val_leaf, rb.col_str_at(kl_u, e))
                     },
                 )
             {
@@ -205,38 +213,24 @@ crate::scope::store::pg::pg_safe_fns! {
     };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_f2b_hook_map_slab_eval(p: &CScopeParts, rb_ptr: &CRowBuf, row: i32, m_slot: i32) -> Option<i64> => {
-        let (st, sc, rb) = (p.f2_store(), p.cfg(), &*rb_ptr);
+    pub(crate) sift_f2b_hook_map_slab_eval(p: &CScopeParts, rb: &CRowBuf, row: i32, m_slot: i32) -> Option<i64> => {
+        let (st, sc) = (p.f2_store(), p.cfg());
         let idx = (m_slot - base_measures_of(sc)) as usize;
         let map = &(*sc.map_meas).entry[idx];
-        let par = i32::from((*(*st.schema).cols.add(usize::from(map.val_leaf))).parent) as usize;
+        let par = i32::from(opt_slice((*st.schema).cols, st.ncols as usize)[usize::from(map.val_leaf)].parent) as usize;
         let (kl_u, vl_u) = (usize::from(map.key_leaf), usize::from(map.val_leaf));
         let kbytes = CStr::from_ptr(map.key.as_ptr().cast()).to_bytes();
         if kbytes.is_empty() {
             return None;
         }
-        let e0 = (*(*rb.estart.add(par)).add(row as usize)) as usize;
-        let e1 = (*(*rb.estart.add(par)).add((row + 1) as usize)) as usize;
-        for e in e0..e1 {
-            if *(*rb.isnull.add(kl_u)).add(e) {
-                continue;
-            }
-            let slen = (*(*rb.slen.add(kl_u)).add(e)) as usize;
-            if slen == kbytes.len() {
-                let sp = *(*rb.s.add(kl_u)).add(e);
-                let cur = sift_pg_base::guard::opt_slice(sp.cast::<u8>(), slen);
-                if cur == kbytes {
-                    if *(*rb.isnull.add(vl_u)).add(e) {
-                        return None;
-                    }
-                    let is_flt =
-                        (sc.shape.float_meas.w[(m_slot as usize) >> 6] & (1u64 << ((m_slot as usize) & 63))) != 0;
-                    return Some(if is_flt {
-                        (*(*rb.f.add(vl_u)).add(e)).to_bits() as i64
-                    } else {
-                        *(*rb.i.add(vl_u)).add(e)
-                    });
+        let estart = rb.col_estart(par);
+        for e in estart[row as usize] as usize..estart[row as usize + 1] as usize {
+            if !rb.col_null_at(kl_u, e) && rb.col_str_at(kl_u, e) == kbytes {
+                if rb.col_null_at(vl_u, e) {
+                    return None;
                 }
+                let is_flt = (sc.shape.float_meas.w[(m_slot as usize) >> 6] & (1u64 << ((m_slot as usize) & 63))) != 0;
+                return Some(if is_flt { rb.col_f_at(vl_u, e).to_bits() as i64 } else { rb.col_i_at(vl_u, e) });
             }
         }
         None

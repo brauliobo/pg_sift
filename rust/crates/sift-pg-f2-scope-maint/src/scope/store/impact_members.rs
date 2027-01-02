@@ -81,19 +81,19 @@ pub(crate) fn sift_f2s_sorted_members(v: &mut [i64], n: u32) -> u32 {
     }
     dst as u32
 }
-pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
-    ocr: *const crate::scope::store::chunk::tree_types::CScopeChunkReader,
-    part_keys: *const i64,
-    edits: *const SiftScopeDirtyC,
-    nkeys: u32,
-    chunk_dirty: *mut bool,
-    est_bytes_out: *mut u64,
+pub(crate) fn sift_f2s_mark_dirty_chunks(
+    ocr: &crate::scope::store::chunk::tree_types::CScopeChunkReader,
+    part_keys: Option<&[i64]>,
+    edits: Option<&[SiftScopeDirtyC]>,
+    mut chunk_dirty: Option<&mut [bool]>,
+    mut est_bytes_out: Option<&mut u64>,
 ) -> u32 {
+    let nkeys = part_keys.map_or_else(|| edits.map_or(0, <[SiftScopeDirtyC]>::len), <[i64]>::len) as u32;
     unsafe {
         let (mut total_chunks, mut nkey_chunks, mut kc_ptr, mut max_hi_ptr, mut chunks_ptr) =
             (0u16, 0u16, ptr::null(), ptr::null(), ptr::null());
         sift_f2b_hook_ocr_key_chunks(
-            &*ocr.cast::<crate::scope::store::chunk::tree_types::CScopeChunkReader>(),
+            ocr,
             &mut total_chunks,
             &mut nkey_chunks,
             &mut kc_ptr,
@@ -111,7 +111,10 @@ pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
             sift_pg_base::guard::opt_slice(chunks_ptr, usize::from(total_chunks)),
         );
         let key_at = |idx: u32| -> i64 {
-            if !part_keys.is_null() { *part_keys.add(idx as usize) } else { (*edits.add(idx as usize)).key }
+            match part_keys {
+                Some(pk) => pk[idx as usize],
+                None => edits.unwrap_or(&[])[idx as usize].key,
+            }
         };
         let (mut dirty, mut visits) = (0u32, 0u32);
         if (nkeys as usize) < nkc {
@@ -137,16 +140,15 @@ pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
                     if ch.key_lo > key {
                         break;
                     }
-                    let already = if !chunk_dirty.is_null() { *chunk_dirty.add(c) } else { seen[c] };
-                    if ch.key_hi >= key && !already {
-                        if !chunk_dirty.is_null() {
-                            *chunk_dirty.add(c) = true;
-                        } else {
-                            seen[c] = true;
-                        }
+                    let slot = match chunk_dirty.as_deref_mut() {
+                        Some(cd) => &mut cd[c],
+                        None => &mut seen[c],
+                    };
+                    if ch.key_hi >= key && !*slot {
+                        *slot = true;
                         dirty += 1;
-                        if !est_bytes_out.is_null() {
-                            *est_bytes_out += u64::from(ch.hot_len) + u64::from(ch.cold_len);
+                        if let Some(eb) = est_bytes_out.as_deref_mut() {
+                            *eb += u64::from(ch.hot_len) + u64::from(ch.cold_len);
                         }
                     }
                 }
@@ -159,12 +161,12 @@ pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
                 let lo = sift_host::sort::partition_point_usize(0, nkeys as usize, |mid| key_at(mid as u32) < ch.key_lo)
                     as u32;
                 if lo < nkeys && key_at(lo) <= ch.key_hi {
-                    if !chunk_dirty.is_null() {
-                        *chunk_dirty.add(c) = true;
+                    if let Some(cd) = chunk_dirty.as_deref_mut() {
+                        cd[c] = true;
                     }
                     dirty += 1;
-                    if !est_bytes_out.is_null() {
-                        *est_bytes_out += u64::from(ch.hot_len) + u64::from(ch.cold_len);
+                    if let Some(eb) = est_bytes_out.as_deref_mut() {
+                        *eb += u64::from(ch.hot_len) + u64::from(ch.cold_len);
                     }
                 }
             }
@@ -174,7 +176,7 @@ pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_rs_f2b_am_plan_impact(heap: &HostRel, base: &sift_abi::HostRel, index: &HostRel, ledger: &crate::f2::preagg::derived::abi::SiftDerivedLedger, plan: &sift_pg_sys::pg::Plan, out: &mut CSiftScopeImpactPlan, ok_out: &mut bool,) -> Result<(), sift_host::SiftError> => { let ok = { let mut __ho_val = false; let output = &mut __ho_val; ({ sift_f2b_hook_impact_plan_run( heap, base.as_ptr().cast(), index, ptr::from_ref(ledger).cast(), &*ptr::from_ref(plan).cast(), out, output, ) }) .map(|()| __ho_val) }?; *ok_out = ok; Ok(()) };
+    pub(crate) sift_rs_f2b_am_plan_impact(heap: &HostRel, base: &sift_abi::HostRel, index: &HostRel, ledger: &crate::f2::preagg::derived::abi::SiftDerivedLedger, plan: &sift_pg_sys::pg::Plan, out: &mut CSiftScopeImpactPlan, ok_out: &mut bool,) -> Result<(), sift_host::SiftError> => { let ok = { let mut __ho_val = false; let output = &mut __ho_val; sift_f2b_hook_impact_plan_run(heap, base, index, ledger, &*ptr::from_ref(plan).cast(), out, output).map(|()| __ho_val) }?; *ok_out = ok; Ok(()) };
 }
 /* ---- members.c ---- */
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]

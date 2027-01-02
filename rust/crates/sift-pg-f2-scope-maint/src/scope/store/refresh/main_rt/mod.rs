@@ -70,8 +70,9 @@ unsafe extern "C" fn rebuild_smaller(arg: *mut c_void, keys: *const i64, nkeys: 
         if !sift_f2_scope_store::refresh_exec::rebuild_smaller_precheck(reread, live) {
             return false;
         }
-        let r = { &*arg.cast::<CScopeChunkReader>() };
-        let dc = { sift_f2s_mark_dirty_chunks(arg.cast(), keys, ptr::null(), nkeys, ptr::null_mut(), ptr::null_mut()) };
+        let r = &*arg.cast::<CScopeChunkReader>();
+        let dc =
+            sift_f2s_mark_dirty_chunks(r, Some(sift_pg_base::guard::opt_slice(keys, nkeys as usize)), None, None, None);
         scope_rebuild_cost(reread, live, dc, u32::from(r.nkey_chunks))
     }
 }
@@ -157,17 +158,15 @@ pub(crate) unsafe fn refresh_object(
         if !old.chunk_reader.is_null() && (!parts || !part_keys.is_null()) {
             let ocr = &*old.chunk_reader.cast::<CScopeChunkReader>();
             let nkeys = if parts { npart_keys } else { nd };
+            let nch = usize::from(ocr.hdr.nchunks).max(1);
             let mut eb = SiftErrBuf::default();
-            chunk_dirty =
-                sift_host_alloc(caller_cx, ptr::null_mut(), usize::from(ocr.hdr.nchunks).max(1), 1, true, &mut eb)
-                    .cast();
+            chunk_dirty = sift_host_alloc(caller_cx, ptr::null_mut(), nch, 1, true, &mut eb).cast();
             let _ = sift_f2s_mark_dirty_chunks(
-                old.chunk_reader.cast(),
-                part_keys,
-                dirty.cast(),
-                nkeys,
-                chunk_dirty,
-                ptr::null_mut(),
+                ocr,
+                (!part_keys.is_null()).then(|| sift_pg_base::guard::opt_slice(part_keys, nkeys as usize)),
+                (!dirty.is_null()).then(|| sift_pg_base::guard::opt_slice(dirty.cast(), nkeys as usize)),
+                Some(sift_pg_base::guard::opt_slice_mut(chunk_dirty, nch)),
+                None,
             );
         }
         drop(caller);
