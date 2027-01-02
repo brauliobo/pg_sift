@@ -454,25 +454,9 @@ pub(super) fn scan_read_part_dv(
                 .ok()
                 .map(crate::f2::storage::abi::PartViewRef::from)
                 .map_or(0, |pv| pv.ngranules() as usize);
-            let mut dv = ptr::null_mut();
-            if let Ok(rows_p) = crate::f2::storage::common::pg_alloc_in(
-                sift_pg_base::pg::externs::CurrentMemoryContext,
-                ng.max(1) * size_of::<u16>(),
-                false,
-            ) {
-                let rp = rows_p.cast::<u16>();
-                for gg in 0..ng {
-                    *rp.add(gg) = (*all_dir.add(gg)).nrows;
-                }
-                dv = crate::f2::storage::l0::delvec::api::sift_dv_read(
-                    rel,
-                    &*from_ref(desc).cast(),
-                    part_id,
-                    sift_pg_base::guard::opt_slice(rp, ng),
-                )
+            let rows: Vec<u16> = (0..ng).map(|gg| (*all_dir.add(gg)).nrows).collect();
+            let dv = crate::f2::storage::l0::delvec::api::sift_dv_read(rel, &*from_ref(desc).cast(), part_id, &rows)
                 .into_raw();
-                crate::c::sift_host_free(rp);
-            }
             crate::c::sift_host_free(all_dir);
             dv
         })

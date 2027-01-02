@@ -51,16 +51,21 @@ impl Drop for ScratchCx {
     }
 }
 /* ---- Dead bits walk ---- */
-unsafe fn w4b_without_row(mut bits: *mut u64, all: *const u64, rows: u16, row: u16) -> *mut u64 {
+unsafe fn w4b_without_row(
+    mut bits: *mut u64,
+    all: *const u64,
+    rows: u16,
+    row: u16,
+) -> Result<*mut u64, sift_host::SiftError> {
     unsafe {
         if bits as *const u64 == all {
             let words = usize::from(rows).div_ceil(64);
-            let Ok(cp) = alloc_typed::<u64>(words, false) else { return bits };
+            let cp = alloc_typed::<u64>(words, false)?;
             sift_pg_base::guard::copy_opt(all, cp, words);
             bits = cp;
         }
         *bits.add(usize::from(row >> 6)) &= !(1u64 << (row & 63));
-        bits
+        Ok(bits)
     }
 }
 
@@ -109,9 +114,9 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
                         dr.unsettled = true;
                     }
                     let row = *g.rows.add(i);
-                    settled = w4b_without_row(settled, all, grow_id, row);
+                    settled = w4b_without_row(settled, all, grow_id, row)?;
                     if hs != SIFT_H_COMMITTED_NEW {
-                        committed = w4b_without_row(committed, all, grow_id, row);
+                        committed = w4b_without_row(committed, all, grow_id, row)?;
                     }
                 }
                 *dr.settled.add(id) = settled;

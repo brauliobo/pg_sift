@@ -21,11 +21,11 @@ unsafe fn sift_f2a_test_probed_pairmap(
 ) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let mut cx = ptr::null_mut();
-        let _ = super::abi::sift_f2a_allocset_exact_create(
+        super::abi::sift_f2a_allocset_exact_create(
             sift_pg_base::pg::context(xact::current_context()),
             c"scope probe test".as_ptr(),
             &mut cx,
-        );
+        )?;
         let mut mem: sift_pg_base::abi::engine::CMemTracker = FromZeros::new_zeroed();
         crate::host::sift_mem_init_sub(&raw mut mem, c"scope probe test".as_ptr(), cx, true, 32 * 1024);
         let mut rows = SpoolMemory(core::cell::UnsafeCell::from_mut(&mut mem)).spool(Spooled::PairsAndKeys)?;
@@ -183,28 +183,28 @@ fn scenario_ceilings(t: &mut TCheck) {
         let sp = core::cell::RefCell::new(sp);
         m.monthmap.set(Section::stream(&sp, sparse_len));
         let mut nm = 0u32;
-        let _ = super::topk::monthmap::sift_rs_f2a_scope_monthmap_nmonths(&*(&raw const m), &recs[1].root, &mut nm);
-        t.chk(nm == 1, "64-bit monthmap nmonths");
+        let ok_nm = super::topk::monthmap::sift_rs_f2a_scope_monthmap_nmonths(&*(&raw const m), &recs[1].root, &mut nm);
+        t.chk(ok_nm.is_ok() && nm == 1, "64-bit monthmap nmonths");
         let mut got_bk: [SiftScopeMonthBucketC; 1] = FromZeros::new_zeroed();
         let mut nbk = 0u32;
-        let _ = super::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(
+        let ok_bk = super::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(
             &*(&raw const m),
             &recs[1].root,
             &mut got_bk,
             1,
             &mut nbk,
         );
-        t.chk(nbk == 1 && got_bk[0].month_id == 202_601, "64-bit monthmap bucket");
+        t.chk(ok_bk.is_ok() && nbk == 1 && got_bk[0].month_id == 202_601, "64-bit monthmap bucket");
         let mut got_ords = [0u32; 4];
         let mut ng = 0u32;
-        let _ = super::topk::rings::sift_rs_f2a_scope_monthmap_granules(
+        let ok_gr = super::topk::rings::sift_rs_f2a_scope_monthmap_granules(
             &*(&raw const m),
             &recs[1].root,
             202_601,
             &mut got_ords,
             &mut ng,
         );
-        t.chk(ng == 2 && got_ords[0] == 1 && got_ords[1] == 3, "64-bit monthmap granules");
+        t.chk(ok_gr.is_ok() && ng == 2 && got_ords[0] == 1 && got_ords[1] == 3, "64-bit monthmap granules");
         let mut pm = SiftScopePairMapC::default();
         let mut members = [10i64, 20i64];
         let mut offs = [u64::from(u32::MAX) + 5, u64::from(u32::MAX) + 7, u64::from(u32::MAX) + 8];
@@ -244,38 +244,42 @@ fn scenario_probed(t: &mut TCheck) {
         for member in -5i64..2200 {
             let (mut lo, mut hi, mut has) = (0u64, 0u64, false);
             let (mut plo, mut phi, mut phas) = (0u64, 0u64, false);
-            {
-                let _ = super::pairmap::diff::sift_rs_f2a_spm_find(&*held, member, &mut lo, &mut hi, &mut has);
-                let _ = super::pairmap::diff::sift_rs_f2a_spm_find(&*probed, member, &mut plo, &mut phi, &mut phas);
-            }
-            t.chk(has == phas && hi - lo == phi - plo, "probed find span mismatch");
+            let ok_find = (|| -> Result<(), sift_host::SiftError> {
+                super::pairmap::diff::sift_rs_f2a_spm_find(&*held, member, &mut lo, &mut hi, &mut has)?;
+                super::pairmap::diff::sift_rs_f2a_spm_find(&*probed, member, &mut plo, &mut phi, &mut phas)?;
+                Ok(())
+            })();
+            t.chk(ok_find.is_ok() && has == phas && hi - lo == phi - plo, "probed find span mismatch");
             if has && phas {
                 for q in 0..(hi - lo) {
                     let (mut hk, mut pord, mut pk) = (0i64, 0u32, 0i64);
-                    {
+                    let ok_key = (|| -> Result<(), sift_host::SiftError> {
                         let hord = *(&*held).key_ordinals.add((lo + q) as usize);
-                        let _ = super::pairmap::sift_rs_f2a_spm_key_of(&*held, hord, &mut hk);
-                        let _ = super::pairmap::sift_rs_f2a_spm_ordinal_at(&*probed, plo + q, &mut pord);
-                        let _ = super::pairmap::sift_rs_f2a_spm_key_of(&*probed, pord, &mut pk);
-                    }
-                    t.chk(hk == pk, "probed key mismatch");
+                        super::pairmap::sift_rs_f2a_spm_key_of(&*held, hord, &mut hk)?;
+                        super::pairmap::sift_rs_f2a_spm_ordinal_at(&*probed, plo + q, &mut pord)?;
+                        super::pairmap::sift_rs_f2a_spm_key_of(&*probed, pord, &mut pk)?;
+                        Ok(())
+                    })();
+                    t.chk(ok_key.is_ok() && hk == pk, "probed key mismatch");
                 }
             }
             let (mut hpk, mut ppk) = (0i64, 0i64);
-            {
-                let _ = super::pairmap::diff::sift_rs_f2a_spm_primary_key(&*held, member, None, &mut hpk);
-                let _ = super::pairmap::diff::sift_rs_f2a_spm_primary_key(&*probed, member, None, &mut ppk);
-            }
-            t.chk(hpk == ppk, "probed primary_key mismatch");
+            let ok_pk = (|| -> Result<(), sift_host::SiftError> {
+                super::pairmap::diff::sift_rs_f2a_spm_primary_key(&*held, member, None, &mut hpk)?;
+                super::pairmap::diff::sift_rs_f2a_spm_primary_key(&*probed, member, None, &mut ppk)?;
+                Ok(())
+            })();
+            t.chk(ok_pk.is_ok() && hpk == ppk, "probed primary_key mismatch");
         }
         for lo in (-10i64..2300).step_by(37) {
             for width in (0i64..40).step_by(13) {
                 let (mut hh, mut ph) = (false, false);
-                {
-                    let _ = super::pairmap::diff::sift_rs_f2a_spm_range_hits(&*held, lo, lo + width, &mut hh);
-                    let _ = super::pairmap::diff::sift_rs_f2a_spm_range_hits(&*probed, lo, lo + width, &mut ph);
-                }
-                t.chk(hh == ph, "probed range_hits mismatch");
+                let ok_rh = (|| -> Result<(), sift_host::SiftError> {
+                    super::pairmap::diff::sift_rs_f2a_spm_range_hits(&*held, lo, lo + width, &mut hh)?;
+                    super::pairmap::diff::sift_rs_f2a_spm_range_hits(&*probed, lo, lo + width, &mut ph)?;
+                    Ok(())
+                })();
+                t.chk(ok_rh.is_ok() && hh == ph, "probed range_hits mismatch");
             }
         }
         let mut first = 0i64;
@@ -298,32 +302,30 @@ fn scenario_probed(t: &mut TCheck) {
         t.chk(sub_nkeys <= 3, "probed subset nkeys");
         for member in -5i64..2200 {
             let mut it = super::empty_owners();
-            {
-                let _ = super::pairmap::diff::sift_rs_f2a_spm_owners(&*sub, member, &mut it);
-            }
+            let ok_own = super::pairmap::diff::sift_rs_f2a_spm_owners(&*sub, member, &mut it);
+            t.chk(ok_own.is_ok(), "probed subset owners");
             let (mut count, mut exp) = (0u32, 0u32);
             loop {
                 let (mut ord, mut has) = (0u32, false);
-                {
-                    let _ = super::pairmap::diff::sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has);
-                }
+                let ok_next = super::pairmap::diff::sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has);
+                t.chk(ok_next.is_ok(), "probed subset next");
                 if !has {
                     break;
                 }
                 let (mut sk, mut owns) = (0i64, false);
-                {
-                    let _ = super::pairmap::sift_rs_f2a_spm_key_of(&*sub, ord, &mut sk);
-                    let _ = super::pairmap::diff::sift_rs_f2a_spm_owns_key(&*held, member, sk, &mut owns);
-                }
-                t.chk(ord < sub_nkeys && owns, "probed subset owner mismatch");
+                let ok_ko = (|| -> Result<(), sift_host::SiftError> {
+                    super::pairmap::sift_rs_f2a_spm_key_of(&*sub, ord, &mut sk)?;
+                    super::pairmap::diff::sift_rs_f2a_spm_owns_key(&*held, member, sk, &mut owns)?;
+                    Ok(())
+                })();
+                t.chk(ok_ko.is_ok() && ord < sub_nkeys && owns, "probed subset owner mismatch");
                 count += 1;
             }
             for w in 0..sub_nkeys {
                 let mut owns = false;
-                {
-                    let sk = *(&*sub).scope_keys.add(w as usize);
-                    let _ = super::pairmap::diff::sift_rs_f2a_spm_owns_key(&*held, member, sk, &mut owns);
-                }
+                let sk = *(&*sub).scope_keys.add(w as usize);
+                let ok_w = super::pairmap::diff::sift_rs_f2a_spm_owns_key(&*held, member, sk, &mut owns);
+                t.chk(ok_w.is_ok(), "probed subset owns_key");
                 if owns {
                     exp += 1;
                 }
@@ -405,7 +407,6 @@ fn check_entity_month_merge(
 fn scenario_cube(t: &mut TCheck, rich: bool) {
     check_coalesced_members(t);
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let mut shape =
             SiftScopeShapeC { nmeas: 2, ndims: 2, float_meas: SiftMeasMaskC { w: [2, 0] }, ..Default::default() };
         if rich {
@@ -467,26 +468,26 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
                 SiftScopeCubeAccC,
                 SiftScopeCubeAccC,
             ) = (FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed(), FromZeros::new_zeroed());
-            let add_all = |dst: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, n: usize, _eb: &mut SiftErrBuf| {
-                let _ = super::cube::ops::sift_rs_f2a_scube_add_rows(dst, r, 0..n as u32, &[]);
-            };
-            {
-                let _ = super::cube::sift_rs_f2a_scube_init(&mut a, shape);
-                let _ = super::cube::sift_rs_f2a_scube_init(&mut b, shape);
-                let _ = super::cube::sift_rs_f2a_scube_init(&mut ab, shape);
-            }
-            add_all(&mut a, &r1, n1, &mut eb);
-            add_all(&mut b, &r2, n2, &mut eb);
-            add_all(&mut ab, &r1, n1, &mut eb);
-            add_all(&mut ab, &r2, n2, &mut eb);
+            let ok_init = (|| -> Result<(), sift_host::SiftError> {
+                super::cube::sift_rs_f2a_scube_init(&mut a, shape)?;
+                super::cube::sift_rs_f2a_scube_init(&mut b, shape)?;
+                super::cube::sift_rs_f2a_scube_init(&mut ab, shape)?;
+                super::cube::ops::sift_rs_f2a_scube_add_rows(&mut a, &r1, 0..n1 as u32, &[])?;
+                super::cube::ops::sift_rs_f2a_scube_add_rows(&mut b, &r2, 0..n2 as u32, &[])?;
+                super::cube::ops::sift_rs_f2a_scube_add_rows(&mut ab, &r1, 0..n1 as u32, &[])?;
+                super::cube::ops::sift_rs_f2a_scube_add_rows(&mut ab, &r2, 0..n2 as u32, &[])?;
+                Ok(())
+            })();
+            t.chk(ok_init.is_ok(), "cube init and add_rows");
             if round == 0 {
                 let result = check_entity_month_merge(t, &a, &b, &ab);
                 t.chk(result.is_ok(), "entity-month parallel merge");
             }
-            {
-                let _ = super::cube::ops::sift_rs_f2a_scube_merge(&mut a, &b);
-            }
-            t.chk(a.row_count == ab.row_count && a.row_count == (n1 + n2) as u64, "cube merge nrows");
+            let ok_merge = super::cube::ops::sift_rs_f2a_scube_merge(&mut a, &b);
+            t.chk(
+                ok_merge.is_ok() && a.row_count == ab.row_count && a.row_count == (n1 + n2) as u64,
+                "cube merge nrows",
+            );
             let same_l0 = (&*a.leaf).nnull == (&*ab.leaf).nnull && (&*a.leaf).sum.lo == (&*ab.leaf).sum.lo;
             t.chk(same_l0, "cube merge leaf0 count");
             let mut si = Vec::new();

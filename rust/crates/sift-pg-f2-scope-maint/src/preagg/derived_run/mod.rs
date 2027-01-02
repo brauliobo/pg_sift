@@ -187,8 +187,9 @@ pub(crate) fn sift_host_derived_alloc_build<'a>() -> *mut SiftDerivedBuild<'a> {
 #[inline]
 pub(crate) unsafe fn sift_host_derived_pstrdup(s: *const core::ffi::c_char) -> *mut core::ffi::c_char {
     unsafe {
-        crate::pg::pg_try_call(|| crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s))
-            .unwrap_or(ptr::null_mut())
+        callback_result(crate::pg::pg_try_call(|| {
+            crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s)
+        }))
     }
 }
 #[inline]
