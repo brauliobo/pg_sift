@@ -218,17 +218,19 @@ fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftErr
             if (vr.block & VISIBILITYMAP_ALL_VISIBLE as u32) == 0 || vr.index.is_null() {
                 return Ok(false);
             }
-            let map = vr.index.cast::<u8>();
+            let map_sl = sift_pg_base::guard::opt_slice(vr.index.cast::<u8>(), VISIBILITY_MAP_BYTES);
             while page_end >= b {
                 let at = b % VM_BLOCKS_PER_PAGE;
+                let off = (at / VM_BLOCKS_PER_BYTE) as usize;
                 if at % VM_WORD_BLOCKS == 0 && b + VM_WORD_BLOCKS - 1 <= page_end {
-                    let w = u64::from_ne_bytes(*(map.add((at / VM_BLOCKS_PER_BYTE) as usize).cast::<[u8; 8]>()));
-                    if (w & VM_VISIBLE_BITS) != VM_VISIBLE_BITS {
+                    let mut raw = [0u8; 8];
+                    raw.copy_from_slice(&map_sl[off..off + 8]);
+                    if (u64::from_ne_bytes(raw) & VM_VISIBLE_BITS) != VM_VISIBLE_BITS {
                         return Ok(false);
                     }
                     b += VM_WORD_BLOCKS - 1;
                 } else {
-                    let byte = *map.add((at / VM_BLOCKS_PER_BYTE) as usize);
+                    let byte = map_sl[off];
                     if ((u32::from(byte) >> (2 * (at % VM_BLOCKS_PER_BYTE))) & VISIBILITYMAP_ALL_VISIBLE as u32) == 0 {
                         return Ok(false);
                     }
@@ -547,8 +549,9 @@ pub fn sift_r3_gpu_admit_part_pg(
                 let text = q.columns[c].is_text();
                 o.phys[c] = l as u32;
                 if !map.is_null() {
-                    let (cur_nc, phys_arr, mode_arr) =
-                        (*map.cast::<c_int>(), *map.add(16).cast::<*const i16>(), *map.add(24).cast::<*const u8>());
+                    let cur_nc = *map.cast::<c_int>();
+                    let phys_arr = sift_pg_base::guard::opt_slice(map.cast::<*const i16>(), 3)[2];
+                    let mode_arr = sift_pg_base::guard::opt_slice(map.cast::<*const u8>(), 4)[3];
                     let nc_u = cur_nc.max(0) as usize;
                     let (modes, phys) = (
                         sift_pg_base::guard::opt_slice(mode_arr, nc_u),
@@ -569,12 +572,7 @@ pub fn sift_r3_gpu_admit_part_pg(
                         ok = false;
                         break;
                     };
-                    let pdu = core::ptr::from_ref(pd).cast::<u8>();
-                    o.dict[c] = CSiftGpuDictView {
-                        n: pdu.add(4).cast::<u32>().read_unaligned(),
-                        off: *pdu.add(8).cast::<*const u32>(),
-                        bytes: *pdu.add(16).cast::<*const c_char>(),
-                    };
+                    o.dict[c] = CSiftGpuDictView { n: pd.n, off: pd.off, bytes: pd.bytes };
                 }
             }
             let p_ncols = part_ncols(&*part.cast());

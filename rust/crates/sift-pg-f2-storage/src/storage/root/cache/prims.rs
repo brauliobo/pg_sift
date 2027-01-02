@@ -189,9 +189,9 @@ pub(super) fn sift_f2s3_cache_preagg_put_try(
         pa.cov_loaded = cov_loaded;
         let copy_bytes = (nc.max(0) as usize) * cube_sz;
         if copy_bytes > 0 && cubes.len() >= copy_bytes {
-            let dst = raw.cast::<u8>().add(size_of::<PlanPreaggHdr>());
-            sift_pg_base::guard::copy_opt(cubes.as_ptr(), dst, copy_bytes);
-            pa.cubes = dst;
+            let dst = &mut sift_pg_base::guard::opt_slice_mut(raw.cast::<u8>(), total)[size_of::<PlanPreaggHdr>()..];
+            dst[..copy_bytes].copy_from_slice(&cubes[..copy_bytes]);
+            pa.cubes = dst.as_mut_ptr();
         }
         if let Some(c) = cov {
             pa.cov = *c;

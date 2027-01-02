@@ -11,9 +11,12 @@ use sift_host::SiftError;
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use sift_pg_sys::pg::Tuplesortstate;
 pub(super) fn sift_f2s3_hp_vm_contains(ds: &crate::f2::storage::compact::vacuum_vm::CVmDirtySet, blk: u32) -> bool {
-    unsafe {
-        ds.all_dirty || blk >= ds.nheap_blocks || (*ds.blocks.add((blk / 64) as usize) & (1u64 << (blk % 64))) != 0
-    }
+    ds.all_dirty
+        || blk >= ds.nheap_blocks
+        || unsafe {
+            let words = sift_pg_base::guard::opt_slice(ds.blocks, ds.nheap_blocks.div_ceil(64) as usize);
+            (words[(blk / 64) as usize] & (1u64 << (blk % 64))) != 0
+        }
 }
 pub(super) fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
     (crate::host::bindings().maint.sift_maint_step_spent)(budget)

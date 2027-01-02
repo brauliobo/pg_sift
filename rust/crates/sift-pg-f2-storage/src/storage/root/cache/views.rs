@@ -66,7 +66,8 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
             return false;
         }
         let elem_sz = f2r_scope_map_size();
-        let m = crate::guard::opt_slice(s.scope_maps.cast::<u8>().add((i as usize) * elem_sz), elem_sz);
+        let start = (i as usize) * elem_sz;
+        let m = &crate::guard::opt_slice(s.scope_maps.cast::<u8>(), start + elem_sz)[start..];
         sift_f2s3_cache_scope_map_read(
             m,
             ord,
@@ -126,7 +127,8 @@ pub fn sift_plan_scope_map_put(
         }
         let i = scope_position(sr, ord);
         if i >= 0 {
-            let dst = crate::guard::opt_slice_mut(sr.scope_maps.cast::<u8>().add((i as usize) * elem_sz), elem_sz);
+            let start = (i as usize) * elem_sz;
+            let dst = &mut crate::guard::opt_slice_mut(sr.scope_maps.cast::<u8>(), start + elem_sz)[start..];
             sift_f2s3_cache_scope_map_write(
                 dst,
                 ord,

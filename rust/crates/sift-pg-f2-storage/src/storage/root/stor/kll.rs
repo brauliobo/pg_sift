@@ -286,9 +286,8 @@ pub fn sift_r3_kll_sql_resolve_target(relid: u32, col: &CStr, t: &mut CR3KllTarg
                     let mut lr = ColumnProjection { kind: 2, mode: 7, relation: rel.cast(), ..Default::default() };
                     lr.project_result()?;
                     let oids = lr.index.cast::<u32>();
-                    let n = lr.result_code as usize;
-                    for i in 0..n {
-                        if kll_f2_index_with_col(*oids.add(i), t)? {
+                    for &oid in sift_pg_base::guard::opt_slice(oids, lr.result_code.max(0) as usize) {
+                        if kll_f2_index_with_col(oid, t)? {
                             break;
                         }
                     }
@@ -506,19 +505,12 @@ fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut SiftKl
                             ..Default::default()
                         };
                         mr.project_result()?;
-                        let map = mr.columns.cast::<u8>();
-                        let mut patched = false;
-                        if !map.is_null() {
-                            let npatches = map.add(64).cast::<u32>().read_unaligned() as usize;
-                            let pool = *map.add(56).cast::<*const u8>();
-                            for pi in 0..npatches {
-                                let attnum = pool.add(pi * 16 + 2).cast::<i16>().read_unaligned();
-                                if i32::from(attnum) == leaf + 1 {
-                                    patched = true;
-                                    break;
-                                }
-                            }
-                        }
+                        let map = mr.columns.cast::<sift_pg_table::types::CSiftColDeltaPartMap>();
+                        let patched = map.as_ref().is_some_and(|pm| {
+                            sift_pg_base::guard::opt_slice(pm.patch_pool, pm.npatches as usize)
+                                .iter()
+                                .any(|patch| i32::from(patch.attnum) == leaf + 1)
+                        });
                         if !patched && let Some(section) = sift_f2_kll_load(idx, &*part_p.cast()) {
                             merged_ok = sift_f2_kll_merge_col(&section, leaf as u16, &mut *out)?;
                         }

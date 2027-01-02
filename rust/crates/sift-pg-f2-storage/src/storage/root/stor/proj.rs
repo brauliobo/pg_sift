@@ -330,16 +330,13 @@ pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(
 }
 pub fn sift_proj_host_fill_col(rel: &HostRel, store: &sift_pg_table::types::CSiftF2Store, l: c_int) -> SiftProjColumnC {
     unsafe {
-        let s0 = store;
-        let td_natts = rel.column_count() as i32;
-        let lu = l as usize;
-        let attno = i32::from(s0.leaf_attno.add(lu).read_unaligned());
+        let (s0, td_natts, lu) = (store, rel.column_count() as i32, l as usize);
+        let nc = s0.spec.ncols.max(0) as usize;
+        let attno = i32::from(sift_pg_base::guard::opt_slice(s0.leaf_attno, nc)[lu]);
         let own = attno >= 1 && attno <= td_natts;
-        let ai = { stor_rel_att(rel, if own { attno - 1 } else { 0 }) };
-        let key_leaf = s0.key_leaf;
-        let parent = s0.parent;
-        let keyed = !key_leaf.is_null() && { *key_leaf.add(lu) };
-        let grouped = !parent.is_null() && { *parent.add(lu) } >= 0;
+        let ai = stor_rel_att(rel, if own { attno - 1 } else { 0 });
+        let keyed = sift_pg_base::guard::opt_slice(s0.key_leaf, nc).get(lu).copied().unwrap_or(false);
+        let grouped = sift_pg_base::guard::opt_slice(s0.parent, nc).get(lu).is_some_and(|&p| p >= 0);
         let typid = ai.oid;
         let plain = own && !keyed && !grouped && typid != JSONBOID && ai.ordinal == 0;
         let name_bytes = if plain {
@@ -362,10 +359,10 @@ pub fn sift_proj_host_fill_col(rel: &HostRel, store: &sift_pg_table::types::CSif
         let numeric = plain && typid == NUMERICOID;
         SiftProjColumnC {
             name: name_ptr,
-            kind: s0.kinds.add(lu).read_unaligned(),
+            kind: sift_pg_base::guard::opt_slice(s0.kinds, nc)[lu],
             usable: plain,
             numeric,
-            scale: if numeric { *s0.scales.add(lu) } else { 0 },
+            scale: if numeric { sift_pg_base::guard::opt_slice(s0.scales, nc)[lu] } else { 0 },
             boolean: plain && typid == BOOLOID,
         }
     }

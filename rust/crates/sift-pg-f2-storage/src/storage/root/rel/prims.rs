@@ -260,17 +260,12 @@ pub(crate) fn rel_make_row(
                 err,
             )
         })?;
-        let row_vals: *const CColValueWire = c.vals.cast();
-        let row_elems: *const *const CColValueWire = c.elems.cast();
         let ncols = f.ncols();
-        let parents = f.parent();
-        let kinds = f.kinds();
+        let row_vals = sift_pg_base::guard::opt_slice(c.vals.cast::<CColValueWire>(), ncols);
+        let row_elems: *const *const CColValueWire = c.elems.cast();
+        let (parents, kinds) = (f.parent(), f.kinds());
         for k in 0..ncols {
-            if parents[k] < 0 {
-                cells[k] = rel_val_info(&*row_vals.add(k), kinds[k]);
-            } else {
-                cells[k] = CSiftCell::default();
-            }
+            cells[k] = if parents[k] < 0 { rel_val_info(&row_vals[k], kinds[k]) } else { CSiftCell::default() };
         }
         if f.has_keys {
             let no_roots = c.no_roots;

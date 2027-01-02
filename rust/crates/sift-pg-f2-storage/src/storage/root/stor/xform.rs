@@ -159,7 +159,7 @@ pub(crate) fn sift_f2d_uniq_filter_pg_init_try(
             info.leaf[k] = c;
             info.lanes[k] = nlanes;
             info.is_numeric[k] = d.r#type == SIFT_COLT_NUMERIC;
-            (*pgc).def[k] = schema.cols_ptr().add(c as usize);
+            (*pgc).def[k] = &schema.cols()[c as usize];
             (*pgc).typid[k] = typid;
             (*pgc).typlen[k] = col.len;
             (*pgc).typbyval[k] = col.by_value;

@@ -187,9 +187,9 @@ impl<'a> ProjectionWrite<'a> {
                 for i in 0..layout.nlay as usize {
                     lay_leaves[i] = layout.lay[i].leaf;
                 }
-                let leaf_attno = s0.leaf_attno;
-                for c in 0..s0.ncols as usize {
-                    let mut att = i32::from(*leaf_attno.add(c));
+                let leaf_attno = sift_pg_base::guard::opt_slice(s0.leaf_attno, s0.ncols as usize);
+                for (c, &raw_att) in leaf_attno.iter().enumerate() {
+                    let mut att = i32::from(raw_att);
                     if att > 0 {
                         att = (*base.rel).index_attno(att as usize - 1).map_or(att, i32::from);
                     }
@@ -260,7 +260,7 @@ impl<'a> ProjectionWrite<'a> {
                 *cell = sift_rowbuf_cell(rb, i32::from(col.leaf), row);
             }
             self.where_exc |= cells[..spec.nkeys as usize].iter().any(|cell| cell.tag != 0);
-            let tid = *rb.tid.add(row as usize);
+            let tid = sift_pg_base::guard::opt_slice(rb.tid, row as usize + 1)[row as usize];
             Ok(Some((tid, crate::storage::l0::rowbuf::buf::pack_row_key(&layout.spec, cells, Some(tid))?)))
         }
     }
@@ -296,10 +296,7 @@ fn proj_read_open_inner<'a>(rel: &'a HostRel, d: &CPartDesc, part_id: u32) -> Re
         let mut dv: *mut c_void = ptr::null_mut();
         if { d.dv_blk } != INVALID_BLOCK_NUMBER {
             let ng = part_ngranules(&*part);
-            let mut grows = vec![0u16; ng.max(1) as usize];
-            for g in 0..ng as usize {
-                grows[g] = (*dir.add(g)).nrows;
-            }
+            let grows: Vec<u16> = sift_pg_base::guard::opt_slice(dir, ng as usize).iter().map(|gd| gd.nrows).collect();
             dv = sift_r3_dv_read_stream(rel, &*d, &grows, &mut 0)?.into_raw().cast();
         }
         read.write(SiftProjRead {
@@ -394,7 +391,7 @@ pub(crate) fn sift_r3_proj_open_granule_try(
     g: u32,
 ) -> Result<u16, SiftError> {
     unsafe {
-        let gd = &*read.dir.add(g as usize);
+        let gd = &sift_pg_base::guard::opt_slice(read.dir, g as usize + 1)[g as usize];
         reset_mcxt(Some(gcx));
         io.rec = ptr::null_mut();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch_to(gcx);
@@ -446,6 +443,7 @@ fn proj_add_window(
             let mut cs: Vec<Vec<CStrCell>> = vec![Vec::new(); nc];
             let mut cn: Vec<Vec<bool>> = vec![Vec::new(); nc];
             let mut ct: Vec<Vec<u8>> = vec![Vec::new(); nc];
+            let spec_kinds = sift_pg_base::guard::opt_slice(spec.kinds, nc);
             for k in 0..nc {
                 if want.is_some_and(|mask| !mask[k]) {
                     continue;
@@ -453,7 +451,7 @@ fn proj_add_window(
                 cn[k] = vec![false; m];
                 ct[k] = vec![0u8; nrows_g];
                 sift_rs_granule_tags(&*v, k as c_int, &mut ct[k])?;
-                let kind = (*spec.kinds.add(k)) as u32;
+                let kind = spec_kinds[k] as u32;
                 let (col, rp, mp, np) = (k as c_int, rows.as_ptr(), m as u16, cn[k].as_mut_ptr());
                 if kind == SIFT_CELL_INT {
                     ci[k].resize(m, 0);
@@ -498,7 +496,7 @@ fn proj_add_window(
                         cells[k] = sift_pg_base::zero::FromZeros::new_zeroed();
                         cells[k].isnull = true;
                     } else {
-                        let kind = ({ *spec.kinds.add(k) }) as u32;
+                        let kind = spec_kinds[k] as u32;
                         let mut c = <CSiftCell as sift_pg_base::zero::FromZeros>::new_zeroed();
                         c.tag = ct[k][usize::from(rows[j])];
                         c.isnull = if kind == SIFT_CELL_STR { cs[k][j].isnull } else { cn[k][j] };

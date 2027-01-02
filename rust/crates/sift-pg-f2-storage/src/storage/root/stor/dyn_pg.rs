@@ -61,10 +61,8 @@ pub fn sift_r3_dyn_probe_rel_try(
         o.store = store.cast();
         o.has_wide_blob_reader = !s0.host.is_null() && (*s0.host).read_wide_blob.is_some();
         let td_natts = open.column_count() as i32;
-        let store_natts = s0.natts;
-        let store_ncols = s0.ncols;
-        let pin_ncols = i32::from(pin.ncols);
-        let kinds = s0.kinds;
+        let (store_natts, store_ncols, pin_ncols) = (s0.natts, s0.ncols, i32::from(pin.ncols));
+        let kinds = opt_slice(s0.kinds, store_ncols.max(0) as usize);
         if is_index {
             let ncols = store_ncols.min(pin_ncols);
             let schema_ptr = s0.schema.cast::<CSiftColSchema>();
@@ -89,7 +87,7 @@ pub fn sift_r3_dyn_probe_rel_try(
                         }
                     }
                 }
-                if gcol < 0 || { *kinds.add(gcol as usize) } != SIFT_CELL_INT as i32 {
+                if gcol < 0 || kinds[gcol as usize] != SIFT_CELL_INT as i32 {
                     continue;
                 }
                 let mut kcol = -1i32;
@@ -112,10 +110,10 @@ pub fn sift_r3_dyn_probe_rel_try(
                         nvals += 1;
                     }
                 }
-                if kcol < 0 || vcol < 0 || nvals != 1 || { *kinds.add(kcol as usize) } != SIFT_CELL_STR as i32 {
+                if kcol < 0 || vcol < 0 || nvals != 1 || kinds[kcol as usize] != SIFT_CELL_STR as i32 {
                     continue;
                 }
-                let vk = { *kinds.add(vcol as usize) } as u32;
+                let vk = kinds[vcol as usize] as u32;
                 if vk != SIFT_CELL_INT && vk != SIFT_CELL_F8 && vk != SIFT_CELL_STR {
                     continue;
                 }
@@ -129,12 +127,12 @@ pub fn sift_r3_dyn_probe_rel_try(
                 break;
             }
         } else {
-            let path_first = s0.path_first;
-            let att_first = s0.att_first;
+            let path_first = opt_slice(s0.path_first, store_natts.max(0) as usize + 1);
+            let att_first = opt_slice(s0.att_first, store_natts.max(0) as usize + 1);
             let mut jsonb_att = 0i32;
             for a in 1..=td_natts.min(store_natts) {
                 let is_jsonb = open.column(a as usize - 1).is_some_and(|c| !c.dropped && c.type_id == JSONBOID);
-                if is_jsonb && (path_first.is_null() || { *path_first.add(a as usize) } < 0) {
+                if is_jsonb && path_first.get(a as usize).is_none_or(|&v| v < 0) {
                     jsonb_att = a;
                     break;
                 }
@@ -142,7 +140,7 @@ pub fn sift_r3_dyn_probe_rel_try(
             if jsonb_att == 0 {
                 return Ok(());
             }
-            let mut jsonb_col = *att_first.add(jsonb_att as usize);
+            let mut jsonb_col = att_first[jsonb_att as usize];
             let mut schema_sec: Option<&CSecInput> = None;
             for s in secs {
                 if s.tag == SEC_SCHEMA {
@@ -169,9 +167,7 @@ pub fn sift_r3_dyn_probe_rel_try(
                         }
                     }
                 }
-            } else if jsonb_col < 0 || jsonb_col >= store_ncols || { *kinds.add(jsonb_col as usize) }
-                != SIFT_CELL_STR as i32
-            {
+            } else if jsonb_col < 0 || jsonb_col >= store_ncols || kinds[jsonb_col as usize] != SIFT_CELL_STR as i32 {
                 return Ok(());
             }
             if jsonb_col < 0 || jsonb_col >= pin_ncols {

@@ -160,11 +160,13 @@ fn load_snap(
                 let next = sift_pg_base::pg::mcxt::pg_alloc_in(scx.as_ptr(), ns * elem_sz, true)?.cast::<c_void>();
                 let nsm = usize::try_from(sr.nscope_maps).unwrap_or(0);
                 if nsm > 0 {
+                    let old_maps = opt_slice(sr.scope_maps.cast::<u8>(), nsm * elem_sz);
+                    let new_maps = sift_pg_base::guard::opt_slice_mut(next.cast::<u8>(), ns * elem_sz);
                     let mut old_loaded = vec![false; nsm];
                     let mut old_ords = vec![0u16; nsm];
                     let mut old_gens = vec![0u64; nsm];
-                    for k in 0..nsm {
-                        let c = cache_scope_map_key(opt_slice(sr.scope_maps.cast::<u8>().add(k * elem_sz), elem_sz));
+                    for (k, chunk) in old_maps.chunks_exact(elem_sz).enumerate() {
+                        let c = cache_scope_map_key(chunk);
                         old_loaded[k] = c.loaded;
                         old_ords[k] = c.ord;
                         old_gens[k] = c.meta_gen;
@@ -182,11 +184,8 @@ fn load_snap(
                     );
                     for (i, &k) in idx.iter().enumerate() {
                         if k >= 0 {
-                            sift_pg_base::guard::copy_opt(
-                                sr.scope_maps.cast::<u8>().add((k as usize) * elem_sz),
-                                next.cast::<u8>().add(i * elem_sz),
-                                elem_sz,
-                            );
+                            let (src_off, dst_off) = ((k as usize) * elem_sz, i * elem_sz);
+                            new_maps[dst_off..dst_off + elem_sz].copy_from_slice(&old_maps[src_off..src_off + elem_sz]);
                         }
                     }
                 }
@@ -209,10 +208,7 @@ fn load_snap(
                     crate::guard::opt_slice_mut(part_id_ht, sz as usize),
                 );
             }
-            let mut new_nparts = 0u32;
-            for i in 0..nn {
-                new_nparts += (*lists.add(i)).nparts.max(0) as u32;
-            }
+            let new_nparts: u32 = lists_sl.iter().map(|l| l.nparts.max(0) as u32).sum();
             let mut sampled = [F2RsPartKeyC { part_gen: 0, header_blk: 0 }; 16];
             let (nsam, km) = {
                 let src_ref = prev.as_deref().unwrap_or(sr);
@@ -315,12 +311,9 @@ fn load_snap(
                     }
                 }
             } else {
-                for k in 0..sr.npartitions() {
-                    if !reused[k] {
-                        let pp = (*sr.raw_partlists().add(k)).parts;
-                        if !pp.is_null() {
-                            pg_free(pp);
-                        }
+                for (pl, &is_reused) in opt_slice(sr.raw_partlists(), sr.npartitions()).iter().zip(&reused) {
+                    if !is_reused && !pl.parts.is_null() {
+                        pg_free(pl.parts);
                     }
                 }
                 if keep_card {

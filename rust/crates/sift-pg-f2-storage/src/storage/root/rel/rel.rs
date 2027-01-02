@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_f2_def_top_key(
     unsafe {
         let info = rel_def_info(&*d);
         if let Some((off, klen)) = def_top_key_info(&info) {
-            *key = info.path.add(off);
+            *key = sift_pg_base::cstr::cstr_bytes(info.path)[off..].as_ptr().cast();
             *len = klen as c_int;
             true
         } else {
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                 && let Some((off, klen)) = def_top_key_info(d)
             {
                 columns.key_leaf[i] = true;
-                columns.key[i] = d.path.add(off);
+                columns.key[i] = sift_pg_base::cstr::cstr_bytes(d.path)[off..].as_ptr().cast();
                 columns.key_len[i] = klen as u16;
                 columns.key_attno[i] = d.attno;
                 fr.has_keys = true;
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                 if map_key.is_null() {
                     map_key = alloc_typed_in::<bool>(cx, n.max(1), true)?;
                 }
-                *map_key.add(i) = true;
+                opt_slice_mut(map_key, n)[i] = true;
             }
             columns.kinds[i] = def_kind(d.store);
             columns.hints[i] = def_hint(d.store, d.col_type, d.lanes, d.flags, d.has_kinds, d.is_present);
@@ -324,14 +324,13 @@ pub unsafe extern "C" fn sift_f2_key_of(
 ) {
     crate::storage::root::root_global_call(|| unsafe {
         let nc = (*f).ncols();
-        for k in 0..nc {
-            cells.add(k).write(CSiftCell::default());
-        }
+        let cells_sl = opt_slice_mut(cells, nc);
+        cells_sl.fill(CSiftCell::default());
         let key = key
             .cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>()
             .as_mut()
             .ok_or_else(|| SiftError::invariant("missing key output"))?;
-        rel_key_of(&*f, opt_slice_mut(cells, nc), key.write([0; SIFT_BOUND_BYTES]), |vals| {
+        rel_key_of(&*f, cells_sl, key.write([0; SIFT_BOUND_BYTES]), |vals| {
             sift_pg_base::guard::host_out(0, |out, err| {
                 super::super::leaf::f2r_key_values(
                     r.cast(),
@@ -354,11 +353,11 @@ pub unsafe extern "C" fn sift_f2_overflow_large_groups(
 ) {
     unsafe {
         let nc = usize::try_from(ncols).unwrap_or(0);
-        for g in 0..nc {
+        let cells_sl = opt_slice_mut(cells, nc);
+        for (g, cell) in cells_sl.iter_mut().enumerate() {
             if rel_schema_col_info(&*schema, g as c_int).kind != SIFT_COLK_GROUP {
                 continue;
             }
-            let cell = &mut *cells.add(g);
             if cell.isnull || cell.i <= SIFT_GRANULE_ROWS as i64 {
                 continue;
             }
@@ -393,16 +392,15 @@ pub unsafe extern "C" fn sift_f2_row(
         let nc = (*f).ncols();
         let n = index.column_count();
         let row = IndexValues { values: opt_slice(values.cast(), n), isnull: opt_slice(isnull, n) };
-        for k in 0..nc {
-            cells.add(k).write(CSiftCell::default());
-        }
+        let cells_sl = opt_slice_mut(cells, nc);
+        cells_sl.fill(CSiftCell::default());
         rel_make_row(
             index,
             &*f,
             rowcxt.as_ref(),
             &*tid,
             row,
-            opt_slice_mut(cells, nc),
+            cells_sl,
             opt_slice_mut(elem.cast(), nc),
             key.cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>().as_mut().map(|dst| dst.write([0; SIFT_BOUND_BYTES])),
             false,

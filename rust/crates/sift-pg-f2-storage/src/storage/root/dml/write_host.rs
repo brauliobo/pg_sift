@@ -251,8 +251,8 @@ pub(super) fn wr_probe_index_parts_rs(
         let mr = read_range_guarded(rel, None, None, false, false)?.0;
         let mut scanned = 0u64;
         let nents = mr.n.max(0) as usize;
-        for i in 0..nents {
-            let e = mr.entries.add(i);
+        for e in opt_slice(mr.entries, nents) {
+            let e = ptr::from_ref(e).cast_mut();
             env.mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(p_cx));
             let mut rm = ptr::null_mut();
             host_result!(crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try())?;

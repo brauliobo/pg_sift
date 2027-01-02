@@ -36,11 +36,12 @@ use super::prims::{
 pub unsafe fn sift_f2s3_meta_validate_rs(page_data: *const u8, is_derived: bool, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let m = &*page_data.cast::<SiftColMetaPageData>();
+            let page = sift_pg_base::guard::opt_slice(page_data, SIFT_PAGE_PAYLOAD);
+            let m = &*page.as_ptr().cast::<SiftColMetaPageData>();
             let msz = meta_size(m);
             let allow_tail = (m.common.compat_flags & SIFT_META_TAIL_SYNOPSIS_MASK) != 0;
             if (m.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 {
-                let root = &*page_data.add(size_of::<SiftColMetaPageData>()).cast::<SiftOwnerRoot>();
+                let root = &*page[size_of::<SiftColMetaPageData>()..].as_ptr().cast::<SiftOwnerRoot>();
                 let base_end = msz + usize::from(m.inline_len);
                 let sz_bad = if allow_tail {
                     usize::from(m.common.struct_size) < base_end
@@ -69,7 +70,7 @@ pub unsafe fn sift_f2s3_meta_validate_rs(page_data: *const u8, is_derived: bool,
                 if usize::from(m.inline_off) != msz || usize::from(m.inline_len) < ih_sz {
                     return Err(corrupt_err("The inline summary offset or length is invalid."));
                 }
-                let h = &*page_data.add(usize::from(m.inline_off)).cast::<SiftMetaInlineHeader>();
+                let h = &*page[usize::from(m.inline_off)..].as_ptr().cast::<SiftMetaInlineHeader>();
                 let base_end = usize::from(m.inline_off) + usize::from(m.inline_len);
                 let sz_bad = if allow_tail {
                     usize::from(m.common.struct_size) < base_end
