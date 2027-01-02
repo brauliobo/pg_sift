@@ -109,22 +109,22 @@ pub(super) struct RangeQueue {
     message: Option<ptr::NonNull<[u8]>>,
 }
 pub(super) fn attach_queue(shared: &BuildShare, endpoint: QueueEndpoint<'_>) -> Result<RangeQueue, SiftError> {
-    let args = requests::AttachQueue::run_ok(|r| {
-        r.shared = core::ptr::from_ref(shared).cast_mut().cast();
-        match endpoint {
-            QueueEndpoint::Receiver { context, worker } => {
-                r.action = 0;
-                r.worker = i64::from(worker);
-                r.leader = context.as_ptr().cast();
+    unsafe {
+        let args = requests::AttachQueue::run_ok(|r| {
+            r.shared = core::ptr::from_ref(shared).cast_mut().cast();
+            match endpoint {
+                QueueEndpoint::Receiver { context, worker } => {
+                    r.action = 0;
+                    r.worker = i64::from(worker);
+                    r.leader = context.as_ptr().cast();
+                }
+                QueueEndpoint::Sender { segment } => {
+                    r.action = 1;
+                    r.leader = ptr::from_ref(segment).cast_mut().cast();
+                }
             }
-            QueueEndpoint::Sender { segment } => {
-                r.action = 1;
-                r.leader = ptr::from_ref(segment).cast_mut().cast();
-            }
-        }
-    })?;
-    let requests::AttachQueue { queue, process, segment, handle, .. } = args;
-    let handle = unsafe {
+        })?;
+        let requests::AttachQueue { queue, process, segment, handle, .. } = args;
         let mq = match endpoint {
             QueueEndpoint::Receiver { .. } => {
                 let mq = shm_mq_create(queue, args.size as usize);
@@ -137,10 +137,10 @@ pub(super) fn attach_queue(shared: &BuildShare, endpoint: QueueEndpoint<'_>) -> 
                 queue
             }
         };
-        ptr::NonNull::new(shm_mq_attach(mq, segment, handle))
-            .ok_or_else(|| SiftError::invariant("missing range queue"))?
-    };
-    Ok(RangeQueue { handle, message: None })
+        let handle = ptr::NonNull::new(shm_mq_attach(mq, segment, handle))
+            .ok_or_else(|| SiftError::invariant("missing range queue"))?;
+        Ok(RangeQueue { handle, message: None })
+    }
 }
 impl RangeQueue {
     pub(super) fn detach(self) -> Result<(), SiftError> {
@@ -295,47 +295,46 @@ pub(crate) fn call_quiet_check_rs<'a>(
     args: PlanList<'a>,
     query: Option<PlanQuery<'a>>,
 ) -> Result<QuietCheck<'a>, SiftError> {
-    guarded_call(|| {
-        let a = requests::QuietCheck::run_checked(|r| {
-            r.function = u64::from(fid);
-            r.args = args.as_ptr().cast();
-            r.query = query.map_or(ptr::null_mut(), |q| q.as_ptr().cast());
-        });
-        if a.kind == 1 {
-            let (relid, inh, is_max, varno) = (a.function as u32, a.valid, a.flag, a.count);
-            let quals = a.result;
-            let functions = [a.oid as u32, a.value as u32];
-            let mut ok = true;
-            if inh {
-                let rels = unsafe { find_all_inheritors(relid, ACCESS_SHARE_LOCK, ptr::null_mut()) };
-                if is_max && unsafe { list_len(rels.cast()) } > 1 {
-                    ok = false;
-                }
-                for oid in unsafe { list_iter_oid(rels.cast()) } {
-                    let rk = unsafe { get_rel_relkind(oid) } as u8;
+    unsafe {
+        guarded_call(|| {
+            let a = requests::QuietCheck::run_checked(|r| {
+                r.function = u64::from(fid);
+                r.args = args.as_ptr().cast();
+                r.query = query.map_or(ptr::null_mut(), |q| q.as_ptr().cast());
+            });
+            if a.kind == 1 {
+                let (relid, inh, is_max, varno) = (a.function as u32, a.valid, a.flag, a.count);
+                let quals = a.result;
+                let functions = [a.oid as u32, a.value as u32];
+                let mut ok = true;
+                if inh {
+                    let rels = find_all_inheritors(relid, ACCESS_SHARE_LOCK, ptr::null_mut());
+                    if is_max && list_len(rels.cast()) > 1 {
+                        ok = false;
+                    }
+                    for oid in list_iter_oid(rels.cast()) {
+                        let rk = get_rel_relkind(oid) as u8;
+                        if rk != b'r' && rk != b'm' && rk != b'p' {
+                            ok = false;
+                        }
+                    }
+                } else {
+                    let rk = get_rel_relkind(relid) as u8;
                     if rk != b'r' && rk != b'm' && rk != b'p' {
                         ok = false;
                     }
                 }
-            } else {
-                let rk = unsafe { get_rel_relkind(relid) } as u8;
-                if rk != b'r' && rk != b'm' && rk != b'p' {
-                    ok = false;
-                }
+                return QuietCheck::Known(
+                    ok && conjunct_matches_rs(PlanNode::from_raw(quals.cast()), varno, functions),
+                );
             }
-            return QuietCheck::Known(
-                ok && conjunct_matches_rs(unsafe { PlanNode::from_raw(quals.cast()) }, varno, functions),
-            );
-        }
-        if a.kind == 2 && !a.valid {
-            let bytes = unsafe {
+            if a.kind == 2 && !a.valid {
                 let text = pg_detoast_datum_packed(sift_pg_sys::pg::DatumGetPointer(a.function as usize));
-                crate::dispatch::pos_text_slice(&*text.cast())
-            };
-            return QuietCheck::Query(bytes, a.oid as u32);
-        }
-        QuietCheck::Known(a.kind == 2)
-    })
+                return QuietCheck::Query(crate::dispatch::pos_text_slice(&*text.cast()), a.oid as u32);
+            }
+            QuietCheck::Known(a.kind == 2)
+        })
+    }
 }
 pub(crate) struct ParallelBuild<'a> {
     pub leader: &'a sift_abi::HostParallelLeader,
@@ -351,43 +350,43 @@ pub(crate) fn build_par_enter_setup_rs<'a>(
     f21: bool,
     lay: &SiftBuildParLayoutC,
 ) -> Result<Option<ParallelBuild<'a>>, SiftError> {
-    guarded_call(|| {
-        let concurrent = crate::index_access::host::build::bm25a_build_index_info_concurrent(info);
-        let ldr = unsafe { sift_par_enter(concurrent) };
-        let part_sz = unwrap_or_raise(partition_size());
-        if !unsafe {
-            sift_par_setup(
+    unsafe {
+        guarded_call(|| {
+            let concurrent = crate::index_access::host::build::bm25a_build_index_info_concurrent(info);
+            let ldr = sift_par_enter(concurrent);
+            let part_sz = unwrap_or_raise(partition_size());
+            if !sift_par_setup(
                 ldr,
                 c"sift_build_worker".as_ptr(),
                 nworkers,
                 lay.shared_size,
                 part_sz * (nworkers.max(0) as usize),
                 ptr::null_mut(),
-            )
-        } {
-            return None;
-        }
-        let init_a = requests::InitParallel::run_checked(|r| {
-            r.heap = heap.as_ptr().cast();
-            r.index = index.as_ptr().cast();
-            r.leader = ldr.cast();
-            r.layout = core::ptr::from_ref(lay).cast_mut().cast();
-            r.budget = scan_budget as u64;
-            r.concurrent = f21;
-            r.leader_participates = concurrent;
-        });
-        unsafe { sift_spool_arena_init(init_a.fileset.cast(), lay.spool_budget) };
-        unwrap_or_raise(unsafe { requests::ParallelScan { heap: heap.as_ptr().cast(), scan: ldr.cast() }.invoke() });
-        if unsafe { sift_par_launch(ldr, c"sift".as_ptr(), index.as_ptr(), nworkers, ptr::null_mut()) } {
-            Some(ParallelBuild {
-                leader: unsafe { &*ldr },
-                shared: unwrap_or_raise(BuildShare::joined(unsafe { init_a.shared.cast::<BuildShare>().as_ref() })),
-                context: unwrap_or_raise(unsafe { plan_live(init_a.scan) }),
-            })
-        } else {
-            None
-        }
-    })
+            ) {
+                return None;
+            }
+            let init_a = requests::InitParallel::run_checked(|r| {
+                r.heap = heap.as_ptr().cast();
+                r.index = index.as_ptr().cast();
+                r.leader = ldr.cast();
+                r.layout = core::ptr::from_ref(lay).cast_mut().cast();
+                r.budget = scan_budget as u64;
+                r.concurrent = f21;
+                r.leader_participates = concurrent;
+            });
+            sift_spool_arena_init(init_a.fileset.cast(), lay.spool_budget);
+            unwrap_or_raise(requests::ParallelScan { heap: heap.as_ptr().cast(), scan: ldr.cast() }.invoke());
+            if sift_par_launch(ldr, c"sift".as_ptr(), index.as_ptr(), nworkers, ptr::null_mut()) {
+                Some(ParallelBuild {
+                    leader: &*ldr,
+                    shared: unwrap_or_raise(BuildShare::joined(init_a.shared.cast::<BuildShare>().as_ref())),
+                    context: unwrap_or_raise(plan_live(init_a.scan)),
+                })
+            } else {
+                None
+            }
+        })
+    }
 }
 pub(crate) fn build_par_scan_end_rs(heap: &HostRel, concurrent: bool) -> Result<(usize, usize), SiftError> {
     unsafe {

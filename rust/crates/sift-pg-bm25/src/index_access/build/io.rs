@@ -77,43 +77,46 @@ pub(crate) fn build_par_hand_over_rs(
     worker: c_int,
     runs: &[&mut CSiftRun],
 ) -> Result<(), SiftError> {
-    let spool = RunSpool::shared(shared.files(), &sift_run_file(worker, -1))?;
-    for r in runs {
-        let m = CBuildRun {
-            storage: r.storage,
-            id: r.id,
-            nfields: r.nfields,
-            ndocs: r.ndocs,
-            sum_dl: r.sum_dl,
-            trailer: r.trailer,
-            maxdf: r.maxdf,
-            maxblob: r.maxblob,
-            dict: r.dict,
-            sum_fdl: r.sum_fdl,
-        };
-        spool.write(unsafe { opt_slice((&raw const m).cast(), size_of::<CBuildRun>()) })?;
+    // SAFETY: the caller's.
+    unsafe {
+        let spool = RunSpool::shared(shared.files(), &sift_run_file(worker, -1))?;
+        for r in runs {
+            let m = CBuildRun {
+                storage: r.storage,
+                id: r.id,
+                nfields: r.nfields,
+                ndocs: r.ndocs,
+                sum_dl: r.sum_dl,
+                trailer: r.trailer,
+                maxdf: r.maxdf,
+                maxblob: r.maxblob,
+                dict: r.dict,
+                sum_fdl: r.sum_fdl,
+            };
+            spool.write(opt_slice((&raw const m).cast(), size_of::<CBuildRun>()))?;
+        }
+        *part = CBuildPart { nruns: runs.len() as c_int, runs: spool.export()? };
+        Ok(())
     }
-    *part = CBuildPart { nruns: runs.len() as c_int, runs: spool.export()? };
-    Ok(())
 }
 pub(crate) fn build_par_adopt_runs_rs<'a>(
     ldr: &sift_abi::HostParallelLeader,
     cxt: &'a sift_abi::HostMemCtx,
     runs: &mut Vec<&'a mut CSiftRun>,
 ) -> Result<(), SiftError> {
-    let a = unsafe { requests::AdoptRuns { leader: ldr.as_ptr().cast(), ..Default::default() }.invoke()? };
-    let sh = BuildShare::joined(unsafe { a.home.cast::<BuildShare>().as_ref() })?;
-    let parts = a.runs.cast::<CBuildPart>();
-    let nw = a.workers as c_int;
-    for (worker, &pt) in unsafe { opt_slice(parts, nw.max(0) as usize) }.iter().enumerate() {
-        let w = worker as c_int;
-        let name = sift_run_file(w, -1);
-        let spool = RunSpool::open(sh.files(), &name, pt.runs)?;
-        for _ in 0..pt.nruns {
-            let mut m = <CBuildRun as sift_pg_base::zero::FromZeros>::new_zeroed();
-            spool.read(unsafe { opt_slice_mut((&raw mut m).cast(), size_of::<CBuildRun>()) })?;
-            let r = pg_alloc_res(Some(cxt), size_of::<CSiftRun>(), true, false)?.as_mut_ptr().cast::<CSiftRun>();
-            let r_ref = unsafe {
+    unsafe {
+        let a = requests::AdoptRuns { leader: ldr.as_ptr().cast(), ..Default::default() }.invoke()?;
+        let sh = BuildShare::joined(a.home.cast::<BuildShare>().as_ref())?;
+        let parts = a.runs.cast::<CBuildPart>();
+        let nw = a.workers as c_int;
+        for (worker, &pt) in opt_slice(parts, nw.max(0) as usize).iter().enumerate() {
+            let w = worker as c_int;
+            let name = sift_run_file(w, -1);
+            let spool = RunSpool::open(sh.files(), &name, pt.runs)?;
+            for _ in 0..pt.nruns {
+                let mut m = <CBuildRun as sift_pg_base::zero::FromZeros>::new_zeroed();
+                spool.read(opt_slice_mut((&raw mut m).cast(), size_of::<CBuildRun>()))?;
+                let r = pg_alloc_res(Some(cxt), size_of::<CSiftRun>(), true, false)?.as_mut_ptr().cast::<CSiftRun>();
                 *r = CSiftRun {
                     spool: None,
                     files: sh.files(),
@@ -131,14 +134,13 @@ pub(crate) fn build_par_adopt_runs_rs<'a>(
                     nfields: m.nfields,
                     sum_fdl: m.sum_fdl,
                 };
-                &mut *r
-            };
-            runs.push(r_ref);
+                runs.push(&mut *r);
+            }
+            drop(spool);
+            sh.files().delete(&name, pt.runs)?;
         }
-        drop(spool);
-        sh.files().delete(&name, pt.runs)?;
+        sh.test_step(TestStep::MemoryPeak)
     }
-    sh.test_step(TestStep::MemoryPeak)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_unique_spool_write_rs(
@@ -183,19 +185,22 @@ pub(crate) fn read_unique_part(
     part: c_int,
     mut add: impl FnMut(u64, u32, u16) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    let href = shared.unique_keys(source, part)?;
-    let mut name = [0u8; 40];
-    let name = fmt_ufile(&mut name, source, part);
-    let spool = RunSpool::open(shared.files(), name, href)?;
-    for _ in (0..href.len).step_by(size_of::<KeyRow>()) {
-        let mut row = KeyRow { key: 0, blk: 0, off: 0, _pad: 0 };
-        spool.read(unsafe { opt_slice_mut((&raw mut row).cast(), size_of::<KeyRow>()) })?;
-        add(row.key, row.blk, row.off)?;
+    // SAFETY: the caller's, and every row was written from a `KeyRow`.
+    unsafe {
+        let href = shared.unique_keys(source, part)?;
+        let mut name = [0u8; 40];
+        let name = fmt_ufile(&mut name, source, part);
+        let spool = RunSpool::open(shared.files(), name, href)?;
+        for _ in (0..href.len).step_by(size_of::<KeyRow>()) {
+            let mut row = KeyRow { key: 0, blk: 0, off: 0, _pad: 0 };
+            spool.read(opt_slice_mut((&raw mut row).cast(), size_of::<KeyRow>()))?;
+            add(row.key, row.blk, row.off)?;
+        }
+        drop(spool);
+        #[cfg(feature = "testing")]
+        hold_at_unique_gate(UniqueGate::KeysRead)?;
+        shared.files().delete(name, href)
     }
-    drop(spool);
-    #[cfg(feature = "testing")]
-    hold_at_unique_gate(UniqueGate::KeysRead)?;
-    shared.files().delete(name, href)
 }
 /// Where a test holds a participant of a parallel build that checks keys, by the number of the phase.
 #[cfg(feature = "testing")]

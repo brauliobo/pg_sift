@@ -9,29 +9,28 @@ pub fn sift_rs_posctx_rank(
     widx_io: &mut u32,
     wrank_io: &mut u32,
 ) -> u32 {
-    let (pages, off_bytes, w, base) = (&group.pages, group.off, group.w, group.base);
-    if page < *wpage_io {
-        *wpage_io = 0;
-        *widx_io = 0;
-        *wrank_io = 0;
-    }
-    let page_u = page as usize;
-    let idx = sift_bm25::segment::masks::pages_before(pages, page_u) as u32;
-    let widx = *widx_io;
-    let pop = active_kernels().popcount;
-    if idx > widx {
-        let delta =
-            unsafe { pop(off_bytes.add((widx as usize) * (w as usize)), ((idx - widx) as usize) * (w as usize)) }
-                as u32;
-        *wrank_io += delta;
-    }
-    *widx_io = idx;
-    *wpage_io = page;
-    let off_u = off as usize;
-    let (full_bytes, last_byte) = unsafe {
+    unsafe {
+        let (pages, off_bytes, w, base) = (&group.pages, group.off, group.w, group.base);
+        if page < *wpage_io {
+            *wpage_io = 0;
+            *widx_io = 0;
+            *wrank_io = 0;
+        }
+        let page_u = page as usize;
+        let idx = sift_bm25::segment::masks::pages_before(pages, page_u) as u32;
+        let widx = *widx_io;
+        let pop = active_kernels().popcount;
+        if idx > widx {
+            let delta =
+                pop(off_bytes.add((widx as usize) * (w as usize)), ((idx - widx) as usize) * (w as usize)) as u32;
+            *wrank_io += delta;
+        }
+        *widx_io = idx;
+        *wpage_io = page;
         let m = off_bytes.add((idx as usize) * (w as usize));
-        (pop(m, off_u >> 3) as u32, *m.add(off_u >> 3))
-    };
-    let rem_bits = swar_pc64(u64::from(last_byte & ((1u8 << (off_u & 7)) - 1)));
-    base + *wrank_io + full_bytes + rem_bits
+        let off_u = off as usize;
+        let full_bytes = pop(m, off_u >> 3) as u32;
+        let rem_bits = swar_pc64(u64::from(*m.add(off_u >> 3) & ((1u8 << (off_u & 7)) - 1)));
+        base + *wrank_io + full_bytes + rem_bits
+    }
 }

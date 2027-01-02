@@ -72,51 +72,53 @@ fn allvisible(cc: &mut CountCtx, sb: u32) -> Result<PageMask, SiftError> {
 }
 pub(super) fn visible_offsets(cc: &mut CountCtx, blk: u32, offmask: &mut OffsetMask) -> Result<c_int, SiftError> {
     let page = (blk as usize) & (SIFT_SB_PAGES - 1);
-    let av = allvisible(cc, sift_block_sb(blk))?;
-    if ((av[page / 64] >> (page % 64)) & 1) != 0 {
-        return Ok(offmask_popcount(offmask));
+    unsafe {
+        let av = allvisible(cc, sift_block_sb(blk))?;
+        if ((av[page / 64] >> (page % 64)) & 1) != 0 {
+            return Ok(offmask_popcount(offmask));
+        }
+        eval_vis_filter_page(&mut *cc.vis.cast(), blk, offmask)
     }
-    unsafe { eval_vis_filter_page(&mut *cc.vis.cast(), blk, offmask) }
 }
 fn recheck_page(
     cc: &mut CountCtx,
     pm: &mut CSiftPageMatch,
     verify: &mut impl FnMut(&CSiftPlan, &mut CItemPointerData, bool) -> Result<bool, SiftError>,
 ) -> Result<c_int, SiftError> {
-    let attrs = unsafe { (&*cc.plan).nattrs > 0 };
-    let mut sure = OffsetMask::default();
-    let (mut any, mut n) = (0u64, 0);
-    for (wd, sw) in sure.iter_mut().enumerate() {
-        *sw = if pm.recheck { pm.sure[wd] } else { pm.offmask[wd] };
-        if attrs {
-            *sw &= pm.attr_sure[wd];
-        }
-        any |= *sw;
-        let mut m = pm.offmask[wd] & !*sw;
-        while m != 0 {
-            let low = m & m.wrapping_neg();
-            let mut tid = CItemPointerData::new(pm.blk, (wd * 64 + m.trailing_zeros() as usize + 1) as u16);
-            let doc_needed = pm.recheck && (pm.sure[wd] & low) == 0;
-            let ok = unsafe {
-                (&mut *cc.plan).stats.candidates += 1;
-                in_scratch(cc.tmpcx.as_ref(), || verify(&*cc.plan, &mut tid, doc_needed))?
-            };
-            if ok {
-                n += 1;
-            } else {
-                pm.offmask[wd] &= !low;
+    unsafe {
+        let attrs = (&*cc.plan).nattrs > 0;
+        let mut sure = OffsetMask::default();
+        let (mut any, mut n) = (0u64, 0);
+        for (wd, sw) in sure.iter_mut().enumerate() {
+            *sw = if pm.recheck { pm.sure[wd] } else { pm.offmask[wd] };
+            if attrs {
+                *sw &= pm.attr_sure[wd];
             }
-            m &= m - 1;
+            any |= *sw;
+            let mut m = pm.offmask[wd] & !*sw;
+            while m != 0 {
+                let low = m & m.wrapping_neg();
+                let mut tid = CItemPointerData::new(pm.blk, (wd * 64 + m.trailing_zeros() as usize + 1) as u16);
+                let doc_needed = pm.recheck && (pm.sure[wd] & low) == 0;
+                (&mut *cc.plan).stats.candidates += 1;
+                let ok = in_scratch(cc.tmpcx.as_ref(), || verify(&*cc.plan, &mut tid, doc_needed))?;
+                if ok {
+                    n += 1;
+                } else {
+                    pm.offmask[wd] &= !low;
+                }
+                m &= m - 1;
+            }
         }
-    }
-    if any != 0 {
-        let seen = sure;
-        n += visible_offsets(cc, pm.blk, &mut sure)?;
-        for wd in 0..SIFT_OFFMASK_WORDS {
-            pm.offmask[wd] &= !(seen[wd] & !sure[wd]);
+        if any != 0 {
+            let seen = sure;
+            n += visible_offsets(cc, pm.blk, &mut sure)?;
+            for wd in 0..SIFT_OFFMASK_WORDS {
+                pm.offmask[wd] &= !(seen[wd] & !sure[wd]);
+            }
         }
+        Ok(n)
     }
-    Ok(n)
 }
 fn eval_pages_rs(
     plan: &mut CSiftPlan,
@@ -125,33 +127,35 @@ fn eval_pages_rs(
     mut verify: impl FnMut(&CSiftPlan, &mut CItemPointerData, bool) -> Result<bool, SiftError>,
     mut emit: impl FnMut(u32, &OffsetMask) -> Result<bool, SiftError>,
 ) -> Result<i64, SiftError> {
-    let (mut cc, it) = CountCtx::open(c"sift count", plan, vis)?;
-    start(it);
-    let mut n = 0i64;
-    let mut pm = <CSiftPageMatch as FromZeros>::new_zeroed();
-    let res = (|| -> Result<(), SiftError> {
-        while iter_next_rs(it, &mut pm)? {
-            check_interrupts_err()?;
-            let left = if pm.recheck || plan.nattrs > 0 {
-                recheck_page(&mut cc, &mut pm, &mut verify)?
-            } else {
-                visible_offsets(&mut cc, pm.blk, &mut pm.offmask)?
-            };
-            if left == 0 {
-                continue;
+    unsafe {
+        let (mut cc, it) = CountCtx::open(c"sift count", plan, vis)?;
+        start(&mut *it);
+        let mut n = 0i64;
+        let mut pm = <CSiftPageMatch as FromZeros>::new_zeroed();
+        let res = (|| -> Result<(), SiftError> {
+            while iter_next_rs(&mut *it, &mut pm)? {
+                check_interrupts_err()?;
+                let left = if pm.recheck || (&*plan).nattrs > 0 {
+                    recheck_page(&mut cc, &mut pm, &mut verify)?
+                } else {
+                    visible_offsets(&mut cc, pm.blk, &mut pm.offmask)?
+                };
+                if left == 0 {
+                    continue;
+                }
+                n += i64::from(left);
+                if !emit(pm.blk, &pm.offmask)? {
+                    break;
+                }
             }
-            n += i64::from(left);
-            if !emit(pm.blk, &pm.offmask)? {
-                break;
-            }
-        }
-        Ok(())
-    })();
-    unsafe { sift_iter_end(it) };
-    pg_mcxt_delete(unsafe { cc.tmpcx.as_ref() });
-    res?;
-    plan.stats.verified = n;
-    Ok(n)
+            Ok(())
+        })();
+        sift_iter_end(it);
+        pg_mcxt_delete(cc.tmpcx.as_ref());
+        res?;
+        (&mut *plan).stats.verified = n;
+        Ok(n)
+    }
 }
 fn count_group_rs(
     cc: &mut CountCtx,
@@ -160,80 +164,87 @@ fn count_group_rs(
     fs: Option<&CSiftFilterSB>,
     delta: bool,
 ) -> Result<i64, SiftError> {
-    let av = allvisible(cc, g.gid)?;
-    let mut want = GroupPages::default();
-    let mut bulk = GroupPages::default();
-    let dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(seg, g.gid)?;
-    let fs_ref = fs;
-    for wd in 0..SIFT_PAGEMASK_WORDS {
-        want[wd] = match fs_ref {
-            Some(f) => g.pages[wd] & f.pages[wd],
-            None => g.pages[wd],
-        };
-        bulk[wd] = want[wd] & av[wd] & fs_ref.map_or(!0u64, |f| f.lossy[wd]);
-    }
-    let mut n = if delta {
-        0i64
-    } else if dirty {
-        seg_live_count_rs(seg, g, &bulk)? as i64
-    } else {
-        i64::from(crate::chunk::sift_grp_count_mask(g, &bulk) as u32)
-    };
-    if bulk != want {
-        let mut off = g.off;
+    unsafe {
+        let av = allvisible(cc, g.gid)?;
+        let mut want = GroupPages::default();
+        let mut bulk = GroupPages::default();
+        let dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(seg, g.gid)?;
+        let fs_ref = fs;
         for wd in 0..SIFT_PAGEMASK_WORDS {
-            let mut m = g.pages[wd];
-            while m != 0 {
-                let bit = m.trailing_zeros() as usize;
-                let page = wd * 64 + bit;
-                if ((bulk[wd] >> bit) & 1) == 0 && ((want[wd] >> bit) & 1) != 0 {
-                    let mut mask = OffsetMask::default();
-                    unsafe { sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize) };
-                    let keep = match fs_ref {
-                        None => true,
-                        Some(f) => filter_page_mask(unsafe { (&*cc.plan).filter.as_ref() }, f, page as i32, &mut mask),
-                    };
-                    if keep {
-                        let live_left = if dirty { seg_live_mask_rs(seg, g.gid, page as i32, &mut mask)? } else { 1 };
-                        if live_left != 0 {
-                            if delta {
-                                n -= i64::from(offmask_popcount(&mask));
+            want[wd] = match fs_ref {
+                Some(f) => g.pages[wd] & f.pages[wd],
+                None => g.pages[wd],
+            };
+            bulk[wd] = want[wd] & av[wd] & fs_ref.map_or(!0u64, |f| f.lossy[wd]);
+        }
+        let mut n = if delta {
+            0i64
+        } else if dirty {
+            seg_live_count_rs(seg, g, &bulk)? as i64
+        } else {
+            i64::from(crate::chunk::sift_grp_count_mask(g, &bulk) as u32)
+        };
+        if bulk != want {
+            let mut off = g.off;
+            for wd in 0..SIFT_PAGEMASK_WORDS {
+                let mut m = g.pages[wd];
+                while m != 0 {
+                    let bit = m.trailing_zeros() as usize;
+                    let page = wd * 64 + bit;
+                    if ((bulk[wd] >> bit) & 1) == 0 && ((want[wd] >> bit) & 1) != 0 {
+                        let mut mask = OffsetMask::default();
+                        sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
+                        let keep = match fs_ref {
+                            None => true,
+                            Some(f) => filter_page_mask((&*cc.plan).filter.as_ref(), f, page as i32, &mut mask),
+                        };
+                        if keep {
+                            let live_left =
+                                if dirty { seg_live_mask_rs(seg, g.gid, page as i32, &mut mask)? } else { 1 };
+                            if live_left != 0 {
+                                if delta {
+                                    n -= i64::from(offmask_popcount(&mask));
+                                }
+                                let blk = (g.gid << SIFT_SB_SHIFT) | (page as u32);
+                                n += i64::from(visible_offsets(cc, blk, &mut mask)?);
                             }
-                            let blk = (g.gid << SIFT_SB_SHIFT) | (page as u32);
-                            n += i64::from(visible_offsets(cc, blk, &mut mask)?);
                         }
                     }
+                    off = off.add(g.w as usize);
+                    m &= m - 1;
                 }
-                off = unsafe { off.add(g.w as usize) };
-                m &= m - 1;
             }
         }
+        seg_sr_release(&mut seg.sr);
+        Ok(n)
     }
-    seg_sr_release(&mut seg.sr);
-    Ok(n)
 }
 fn count_by_df(plan: &mut CSiftPlan) -> Result<i64, SiftError> {
-    let root = unsafe { &*plan.root };
-    if root.kind != EN_LEAF || !plan.filter.is_null() {
-        return Ok(-1);
-    }
-    let l = &unsafe { opt_slice(plan.leaves, plan.nleaves.max(0) as usize) }[root.leaf as usize];
-    if !l.m.is_null() || !l.phrase.is_null() {
-        return Ok(-1);
-    }
-    let nsegs = plan.segments.len();
-    let (nterms, terms) = unsafe { (opt_slice(l.nterms, nsegs), opt_slice(l.terms, nsegs)) };
-    let mut n = 0i64;
-    for ((seg, &nt), &ts) in plan.segments.iter_mut().zip(nterms.iter()).zip(terms.iter()) {
-        let stable = seg_live_stable_rs(seg)?;
-        if nt > 1 || !stable {
+    unsafe {
+        let root = &*plan.root;
+        if root.kind != EN_LEAF || !plan.filter.is_null() {
             return Ok(-1);
         }
-        if nt > 0 {
-            n += i64::from(unsafe { (&*ts).info.ldf });
+        let l = &opt_slice(plan.leaves, plan.nleaves.max(0) as usize)[root.leaf as usize];
+        if !l.m.is_null() || !l.phrase.is_null() {
+            return Ok(-1);
         }
+        let nsegs = plan.segments.len();
+
+        let nterms = opt_slice(l.nterms, nsegs);
+        let terms = opt_slice(l.terms, nsegs);
+        let mut n = 0i64;
+        for ((seg, &nt), &ts) in plan.segments.iter_mut().zip(nterms.iter()).zip(terms.iter()) {
+            let stable = seg_live_stable_rs(seg)?;
+            if nt > 1 || !stable {
+                return Ok(-1);
+            }
+            if nt > 0 {
+                n += i64::from((&*ts).info.ldf);
+            }
+        }
+        Ok(n)
     }
-    Ok(n)
 }
 fn count_visible_rs(
     plan: &mut CSiftPlan,
@@ -241,57 +252,58 @@ fn count_visible_rs(
     next: NextRangeFn,
     next_arg: &crate::parallel::CSiftPar,
 ) -> Result<i64, SiftError> {
-    eval_count_gate()?;
-    let mut cc = CountCtx {
-        plan: core::ptr::from_mut(plan),
-        vis: core::ptr::from_mut(vis).cast(),
-        tmpcx: ptr::null_mut(),
-        sb: u32::MAX,
-        allvis: PageMask::default(),
-    };
-    let mut df_n = if next.is_some() { -1 } else { count_by_df(plan)? };
-    let mut delta = df_n >= 0;
-    loop {
-        let it = iter_begin_rs(plan, false)?;
-        let mut n = if delta { df_n } else { 0 };
-        if next.is_some() {
-            unsafe { sift_iter_ranges(it, next, ptr::from_ref(next_arg).cast_mut().cast()) };
-        }
-        let mut sb = 0u32;
-        let nsegs = plan.segments.len();
-        let res = (|| -> Result<(), SiftError> {
-            while iter_find_sb_rs(it, &mut sb)? {
-                let flt_sb = iter_filter_sb(it);
-                let grps = unsafe { opt_slice(it.grp, nsegs) };
+    unsafe {
+        eval_count_gate()?;
+        let mut cc = CountCtx {
+            plan: core::ptr::from_mut(plan),
+            vis: core::ptr::from_mut(vis).cast(),
+            tmpcx: ptr::null_mut(),
+            sb: u32::MAX,
+            allvis: PageMask::default(),
+        };
+        let mut df_n = if next.is_some() { -1 } else { count_by_df(plan)? };
+        let mut delta = df_n >= 0;
+        loop {
+            let it_ptr = iter_begin_rs(plan, false)?;
+            let it = &mut *it_ptr;
+            let mut n = if delta { df_n } else { 0 };
+            if next.is_some() {
+                sift_iter_ranges(it, next, ptr::from_ref(next_arg).cast_mut().cast());
+            }
+            let mut sb = 0u32;
+            let nsegs = (&*plan).segments.len();
+            let res = (|| -> Result<(), SiftError> {
+                while iter_find_sb_rs(it, &mut sb)? {
+                    let flt_sb = iter_filter_sb(it);
+                    let grps = opt_slice(it.grp, nsegs);
 
-                for (&g, seg) in grps.iter().zip(plan.segments.iter_mut()) {
-                    if let Some(gr) = unsafe { g.as_ref() }
-                        && gr.gid == sb
-                    {
-                        n += count_group_rs(&mut cc, seg, gr, flt_sb, delta)?;
+                    for (&g, seg) in grps.iter().zip((&mut *plan).segments.iter_mut()) {
+                        if !g.is_null() && (&*g).gid == sb {
+                            n += count_group_rs(&mut cc, seg, &*g, flt_sb, delta)?;
+                        }
+                    }
+                    it.next_sb = sb + 1;
+                    (&mut *plan).stats.sb_scanned += 1;
+                }
+                Ok(())
+            })();
+            sift_iter_end(it_ptr);
+            res?;
+            let mut retry = false;
+            if delta {
+                for seg in (&mut *plan).segments.iter_mut() {
+                    if !seg_live_stable_rs(seg)? {
+                        delta = false;
+                        df_n = 0;
+                        retry = true;
+                        break;
                     }
                 }
-                it.next_sb = sb + 1;
-                plan.stats.sb_scanned += 1;
             }
-            Ok(())
-        })();
-        unsafe { sift_iter_end(it) };
-        res?;
-        let mut retry = false;
-        if delta {
-            for seg in plan.segments.iter_mut() {
-                if !seg_live_stable_rs(seg)? {
-                    delta = false;
-                    df_n = 0;
-                    retry = true;
-                    break;
-                }
+            if !retry {
+                (&mut *plan).stats.verified = n;
+                return Ok(n);
             }
-        }
-        if !retry {
-            plan.stats.verified = n;
-            return Ok(n);
         }
     }
 }
@@ -302,14 +314,15 @@ pub(crate) fn pages_from(
     verify: impl FnMut(&CSiftPlan, &mut CItemPointerData, bool) -> Result<bool, SiftError>,
     emit: impl FnMut(u32, &OffsetMask) -> Result<bool, SiftError>,
 ) -> Result<i64, SiftError> {
-    let mut range =
-        CSiftPlan { mcxt: unsafe { pg_mcxt_current() }, segments: core::mem::take(&mut plan.segments), ..*plan };
-    let res = eval_pages_rs(&mut range, vis, |it| crate::iter::iter_start_at(it, first), verify, emit);
-    plan.segments = range.segments;
-    if res.is_ok() {
-        plan.stats = range.stats;
+    unsafe {
+        let mut range = CSiftPlan { mcxt: pg_mcxt_current(), segments: core::mem::take(&mut plan.segments), ..*plan };
+        let res = eval_pages_rs(&mut range, vis, |it| crate::iter::iter_start_at(it, first), verify, emit);
+        plan.segments = range.segments;
+        if res.is_ok() {
+            (*plan).stats = range.stats;
+        }
+        res
     }
-    res
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn count_ranges(
@@ -319,21 +332,24 @@ pub(crate) fn count_ranges(
     next: NextRangeFn,
     next_arg: &crate::parallel::CSiftPar,
 ) -> Result<i64, SiftError> {
-    if !plan.heap && plan.bridge.is_null() && plan.npleaf == 0 && plan.nmhit == 0 && plan.nattrs == 0 {
-        count_visible_rs(plan, vis, next, next_arg)
-    } else {
-        eval_pages_rs(
-            plan,
-            vis,
-            |it| {
-                if next.is_some() {
-                    unsafe { sift_iter_ranges(it, next, ptr::from_ref(next_arg).cast_mut().cast()) }
-                }
-            },
-            |plan, tid, needs_doc| {
-                verify_candidate(verify, tid, needs_doc, |doc| crate::phrase_api::doc_pass(plan, doc, None))
-            },
-            |_, _| Ok(true),
-        )
+    unsafe {
+        let p = &*plan;
+        if !p.heap && p.bridge.is_null() && p.npleaf == 0 && p.nmhit == 0 && p.nattrs == 0 {
+            count_visible_rs(plan, vis, next, next_arg)
+        } else {
+            eval_pages_rs(
+                plan,
+                vis,
+                |it| {
+                    if next.is_some() {
+                        sift_iter_ranges(it, next, ptr::from_ref(next_arg).cast_mut().cast())
+                    }
+                },
+                |plan, tid, needs_doc| {
+                    verify_candidate(verify, tid, needs_doc, |doc| crate::phrase_api::doc_pass(plan, doc, None))
+                },
+                |_, _| Ok(true),
+            )
+        }
     }
 }

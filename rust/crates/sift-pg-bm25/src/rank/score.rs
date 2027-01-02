@@ -120,28 +120,30 @@ fn tighten_dirty_block(
     b: usize,
     wk: &mut RankWork,
 ) -> Result<(), SiftError> {
-    let seg = p.segments.get_mut(rs.s);
-    let leaves = unsafe { opt_slice(p.leaves, p.nleaves.max(0) as usize) };
-    for (l, &first) in leaves.iter().zip(&rs.first) {
-        if !l.scoring {
-            continue;
-        }
-        let nt = unsafe { *l.nterms.add(rs.s) } as usize;
-        for t in &mut rs.term[first..first + nt] {
-            if !t.act || t.post_off == u64::MAX || !t.present || t.eff_bb[b] == 0 {
+    unsafe {
+        let seg = p.segments.get_mut(rs.s);
+        let leaves = opt_slice(p.leaves, p.nleaves.max(0) as usize);
+        for (l, &first) in leaves.iter().zip(&rs.first) {
+            if !l.scoring {
                 continue;
             }
-            let Some(g) = term_group(t, b).copied() else { continue };
-            if !term_mask(&g, b, &mut wk.tm) {
-                continue;
+            let nt = *l.nterms.add(rs.s) as usize;
+            for t in &mut rs.term[first..first + nt] {
+                if !t.act || t.post_off == u64::MAX || !t.present || t.eff_bb[b] == 0 {
+                    continue;
+                }
+                let Some(g) = term_group(t, b).copied() else { continue };
+                if !term_mask(&g, b, &mut wk.tm) {
+                    continue;
+                }
+                let Some(pages) = deadkeys_live_block(seg, dc, b, &wk.tm, &mut wk.tmc)? else { continue };
+                let (post_off, bound) = (t.post_off, t.eff_bb[b]);
+                let tf = if pages == 0 { None } else { term_block_tf(t, &g, b, &mut wk.blk_tf)? };
+                t.eff_bb[b] = deadkeys_tighten_bound(
+                    seg, dc, b as i32, post_off, &p.bm, l.field, bound, &wk.tm, &wk.tmc, pages, tf, &wk.zero,
+                )?;
+                rs.has_live_bounds = true;
             }
-            let Some(pages) = deadkeys_live_block(seg, dc, b, &wk.tm, &mut wk.tmc)? else { continue };
-            let (post_off, bound) = (t.post_off, t.eff_bb[b]);
-            let tf = if pages == 0 { None } else { term_block_tf(t, &g, b, &mut wk.blk_tf)? };
-            t.eff_bb[b] = deadkeys_tighten_bound(
-                seg, dc, b as i32, post_off, &p.bm, l.field, bound, &wk.tm, &wk.tmc, pages, tf, &wk.zero,
-            )?;
-            rs.has_live_bounds = true;
         }
     }
     Ok(())
@@ -181,28 +183,27 @@ fn score_mask_and_select(
     use_cand: bool,
     wk: &mut RankWork,
 ) -> Result<c_int, SiftError> {
-    let kern = unsafe { &*sift_kern.load(AtomOrd::Acquire) };
-    zero_rows(&mut wk.scores, if use_cand { &wk.cand } else { &wk.res });
-    let leaves = unsafe { opt_slice(p.leaves, nl) };
-    for (i, l) in leaves.iter().enumerate() {
-        if l.scoring {
-            if (i & 63) == 0 {
-                check_interrupts_err()?;
+    unsafe {
+        let kern = &*sift_kern.load(AtomOrd::Acquire);
+        zero_rows(&mut wk.scores, if use_cand { &wk.cand } else { &wk.res });
+        for i in 0..nl {
+            if (*p.leaves.add(i)).scoring {
+                if (i & 63) == 0 {
+                    check_interrupts_err()?;
+                }
+                let pass = if use_cand { ScorePass::Candidates } else { ScorePass::Survivors };
+                leaf_accum(p, rs, i, b, pass, wk)?;
             }
-            let pass = if use_cand { ScorePass::Candidates } else { ScorePass::Survivors };
-            leaf_accum(p, rs, i, b, pass, wk)?;
         }
-    }
-    Ok(unsafe {
-        (kern.select_gt)(
+        Ok((kern.select_gt)(
             wk.slot.as_mut_ptr(),
             wk.vals.as_mut_ptr(),
             wk.scores.as_ptr(),
             if use_cand { &wk.cand } else { &wk.res }.as_flattened().as_ptr(),
             SIFT_BLK_PAGES as i32,
             theta,
-        )
-    })
+        ))
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn score_block_rs(
@@ -431,109 +432,110 @@ pub(crate) fn rank_seek_unit_pages_rs(
     gp: &mut Option<SiftGrp>,
     pages: &mut PageMask,
 ) -> bool {
-    // SAFETY: `r.plan` outlives `r`.
-    let p = unsafe { &mut *r.plan };
-    let seg = p.segments.get_mut(s);
-    let mut cand = PageMask::default();
-    let cmask = match (fs, bsb) {
-        (Some(filter), Some(bridge)) => {
-            if !rank_bridge_intersect_pages(bridge, &filter.pages, &mut cand) {
-                rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
-                *gp = None;
-                return false;
-            }
-            Some(&cand)
-        }
-        (Some(filter), None) => Some(&filter.pages),
-        (None, Some(bridge)) => Some(&bridge.page_mask),
-        (None, None) => None,
-    };
-    let rs = &mut r.seg[s];
-    let link = rs.root;
-    let Some(mut root) = link.get() else { return false };
-    let mut have;
-    if !rs.ug.is_empty() {
-        *gp = None;
-        pages.fill(0);
-        let kids = crate::bitmap_api::sift_cur_or_kids(root.read());
-        let (nl, mut all_kid) = (p.nleaves as usize, true);
-        r.leaf_has.resize(nl, false);
-        r.leaf_has.fill(false);
-        let leaves = unsafe { sift_pg_base::guard::opt_slice(p.leaves, nl) };
-        for (i, (has, l)) in r.leaf_has.iter_mut().zip(leaves).enumerate() {
-            r.leafub[i] = 0.0;
-            if !l.scoring {
-                continue;
-            }
-            if !rs.leaf_kid[i] {
-                all_kid = false;
-            }
-            let nt = unsafe { *l.nterms.add(s) } as usize;
-            let first = rs.first[i];
-            for j in 0..nt {
-                let t = &mut rs.term[first + j];
-                if !t.live {
-                    continue;
+    unsafe {
+        let p = &mut *r.plan;
+        let seg = p.segments.get_mut(s);
+        let mut cand = PageMask::default();
+        let cmask = match (fs, bsb) {
+            (Some(filter), Some(bridge)) => {
+                if !rank_bridge_intersect_pages(bridge, &filter.pages, &mut cand) {
+                    rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
+                    *gp = None;
+                    return false;
                 }
-                if !t.located {
-                    term_locate_bound(seg, rs.has_live_bounds, t, gid);
-                }
-                if !t.present {
-                    continue;
-                }
-                let mut m = blk_mask;
-                while m != 0 {
-                    let b = m.trailing_zeros() as usize;
-                    if t.eff_bb[b] > 0 {
-                        *has = true;
-                        let v = t.ubw * f32::from(t.eff_bb[b]);
-                        if v > r.leafub[i] {
-                            r.leafub[i] = v;
-                        }
-                    }
-                    m &= m - 1;
-                }
+                Some(&cand)
             }
-        }
-        let n = build_leaf_order_rest(r, nl);
+            (Some(filter), None) => Some(&filter.pages),
+            (None, Some(bridge)) => Some(&bridge.page_mask),
+            (None, None) => None,
+        };
         let rs = &mut r.seg[s];
-        kids_skip(rs, if all_kid { theta } else { f32::NEG_INFINITY }, n, &r.ord, &r.rest, &r.leafub, false);
-        for (i, &kid) in kids.iter().enumerate() {
-            let leaf = rs.kidleaf[i];
-            if leaf >= 0 && (!r.leaf_has[leaf as usize] || rs.kidskip[i]) {
-                rs.ug[i] = None;
-                rank_stat_inc(STAT_BMW_KID_SKIPS, 1);
-                continue;
-            }
-            let group = rank_seek_eq_cand(unsafe { &mut *kid.0.as_ptr() }, gid, cmask);
-            rs.ug[i] = group.copied();
-            if let Some(group) = group {
-                for (pw, bits) in pages.iter_mut().zip(group.pages) {
-                    *pw |= bits;
+        let link = rs.root;
+        let Some(mut root) = link.get() else { return false };
+        let mut have;
+        if !rs.ug.is_empty() {
+            *gp = None;
+            pages.fill(0);
+            let kids = crate::bitmap_api::sift_cur_or_kids(root.read());
+            let (nl, mut all_kid) = (p.nleaves as usize, true);
+            r.leaf_has.resize(nl, false);
+            r.leaf_has.fill(false);
+            for (i, has) in r.leaf_has.iter_mut().enumerate() {
+                r.leafub[i] = 0.0;
+                let l = &*p.leaves.add(i);
+                if !l.scoring {
+                    continue;
+                }
+                if !rs.leaf_kid[i] {
+                    all_kid = false;
+                }
+                let nt = *l.nterms.add(s) as usize;
+                let first = rs.first[i];
+                for j in 0..nt {
+                    let t = &mut rs.term[first + j];
+                    if !t.live {
+                        continue;
+                    }
+                    if !t.located {
+                        term_locate_bound(seg, rs.has_live_bounds, t, gid);
+                    }
+                    if !t.present {
+                        continue;
+                    }
+                    let mut m = blk_mask;
+                    while m != 0 {
+                        let b = m.trailing_zeros() as usize;
+                        if t.eff_bb[b] > 0 {
+                            *has = true;
+                            let v = t.ubw * f32::from(t.eff_bb[b]);
+                            if v > r.leafub[i] {
+                                r.leafub[i] = v;
+                            }
+                        }
+                        m &= m - 1;
+                    }
                 }
             }
+            let n = build_leaf_order_rest(r, nl);
+            let rs = &mut r.seg[s];
+            kids_skip(rs, if all_kid { theta } else { f32::NEG_INFINITY }, n, &r.ord, &r.rest, &r.leafub, false);
+            for (i, &kid) in kids.iter().enumerate() {
+                let leaf = rs.kidleaf[i];
+                if leaf >= 0 && (!r.leaf_has[leaf as usize] || rs.kidskip[i]) {
+                    rs.ug[i] = None;
+                    rank_stat_inc(STAT_BMW_KID_SKIPS, 1);
+                    continue;
+                }
+                let group = rank_seek_eq_cand(&mut *kid.0.as_ptr(), gid, cmask);
+                rs.ug[i] = group.copied();
+                if let Some(group) = group {
+                    for (pw, bits) in pages.iter_mut().zip(group.pages) {
+                        *pw |= bits;
+                    }
+                }
+            }
+            have = pages.iter().any(|&word| word != 0);
+        } else {
+            let group = rank_seek_eq_cand(root.write(), gid, cmask);
+            *gp = group.copied();
+            have = group.is_some();
+            if let Some(group) = group {
+                pages.copy_from_slice(&group.pages[..crate::seg_abi::SIFT_PAGEMASK_WORDS]);
+            }
         }
-        have = pages.iter().any(|&word| word != 0);
-    } else {
-        let group = rank_seek_eq_cand(root.write(), gid, cmask);
-        *gp = group.copied();
-        have = group.is_some();
-        if let Some(group) = group {
-            pages.copy_from_slice(&group.pages[..crate::seg_abi::SIFT_PAGEMASK_WORDS]);
+        if have && let Some(mask) = cmask {
+            let mut any = 0u64;
+            for (pw, &mask) in pages.iter_mut().zip(mask) {
+                *pw &= mask;
+                any |= *pw;
+            }
+            have = any != 0;
         }
-    }
-    if have && let Some(mask) = cmask {
-        let mut any = 0u64;
-        for (pw, &mask) in pages.iter_mut().zip(mask) {
-            *pw &= mask;
-            any |= *pw;
+        if !have && bsb.is_some() {
+            rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
         }
-        have = any != 0;
+        have
     }
-    if !have && bsb.is_some() {
-        rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
-    }
-    have
 }
 /// Ends a search before its context does.
 ///

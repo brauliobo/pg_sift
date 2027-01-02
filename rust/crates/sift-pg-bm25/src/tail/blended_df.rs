@@ -15,25 +15,25 @@ pub(crate) fn tail_wbuf_terms_rs(
     l: &CEvalLeaf,
     out: &mut [core::mem::MaybeUninit<&mut CLeafTerm>],
 ) -> Result<usize, SiftError> {
-    let Some(tab) = l.wbuf_terms().filter(|tab| !tab.is_empty()) else {
-        return Ok(0);
-    };
-    for (idx, e) in tab.values().enumerate() {
-        let raw_t = alloc_typed::<CLeafTerm>(None, 1, true, false)?.as_mut_ptr().cast::<CLeafTerm>();
-        let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
-        let raw_s = pg_alloc_res(None, tlen + 1, false, false)?.as_mut_ptr().cast::<u8>();
-        let lt = unsafe {
+    unsafe {
+        let Some(tab) = l.wbuf_terms().filter(|tab| !tab.is_empty()) else {
+            return Ok(0);
+        };
+        for (idx, e) in tab.values().enumerate() {
+            let raw_t = alloc_typed::<CLeafTerm>(None, 1, true, false)?.as_mut_ptr().cast::<CLeafTerm>();
+            let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
+            let raw_s = pg_alloc_res(None, tlen + 1, false, false)?.as_mut_ptr().cast::<u8>();
             sift_pg_base::guard::copy_opt(e.term.as_ptr(), raw_s, tlen);
             *raw_s.add(tlen) = 0;
-            &mut *raw_t
-        };
-        lt.term = raw_s.cast();
-        lt.len = tlen as i32;
-        lt.info.df = e.df;
-        lt.info.ldf = e.df;
-        out[idx].write(lt);
+            let lt = &mut *raw_t;
+            lt.term = raw_s.cast();
+            lt.len = tlen as i32;
+            lt.info.df = e.df;
+            lt.info.ldf = e.df;
+            out[idx].write(lt);
+        }
+        Ok(tab.len())
     }
-    Ok(tab.len())
 }
 struct TopItem {
     term: Vec<u8>,
@@ -130,25 +130,28 @@ fn stream_next(ts: &mut TermStream<'_>, l: &CEvalLeaf, hi: Option<&[u8]>) -> Res
         }
         return Ok(());
     };
-    let matcher = unsafe { &*l.m };
-    let dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
-    loop {
-        let Some((term, mut info)) = it.advance(seg.dict_mut(), hi, Some(matcher))? else {
+    unsafe {
+        let matcher = &*l.m;
+
+        let dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
+        loop {
+            let Some((term, mut info)) = it.advance(seg.dict_mut(), hi, Some(matcher))? else {
+                return Ok(());
+            };
+            if !matcher.matches(term)? {
+                continue;
+            }
+            if dirty && !seg_term_live_rs(seg, &info)? {
+                continue;
+            }
+            seg_term_stats_rs(seg, &mut info)?;
+            ts.term.clear();
+            ts.term.extend_from_slice(term);
+            ts.info = info;
+            ts.ldf = f64::from(info.ldf);
+            ts.more = true;
             return Ok(());
-        };
-        if !matcher.matches(term)? {
-            continue;
         }
-        if dirty && !seg_term_live_rs(seg, &info)? {
-            continue;
-        }
-        seg_term_stats_rs(seg, &mut info)?;
-        ts.term.clear();
-        ts.term.extend_from_slice(term);
-        ts.info = info;
-        ts.ldf = f64::from(info.ldf);
-        ts.more = true;
-        return Ok(());
     }
 }
 pub(crate) fn tail_wide_blended_df_rs(
@@ -332,45 +335,40 @@ pub(crate) fn tail_top_install_rs(
     tt: &mut CTopTerms,
     w: f32,
 ) -> Result<(), SiftError> {
-    let nt = tt.n.max(0) as usize;
-    let items = unsafe { sift_pg_base::guard::opt_slice_mut(tt.t, nt) };
-    sift_host::sort::sort_by(&mut items[..], &mut |a, b| {
-        let (sa, sb) = unsafe {
-            (
-                sift_pg_base::guard::opt_slice(a.term.cast::<u8>(), a.len.max(0) as usize),
-                sift_pg_base::guard::opt_slice(b.term.cast::<u8>(), b.len.max(0) as usize),
-            )
-        };
-        sa.cmp(sb)
-    });
-    let mcxt = unsafe { p.mcxt.as_ref() };
-    for s in 0..p.segments.len() {
-        let n = items.iter().filter(|it| unsafe { (*it.info.add(s)).ldf } > 0).count();
-        unsafe { *l.nterms.add(s) = n as i32 };
-        if n == 0 {
-            unsafe { *l.terms.add(s) = ptr::null_mut() };
-            continue;
-        }
-        let dst = alloc_typed::<CLeafTerm>(mcxt, n, true, false)?.as_mut_ptr().cast::<CLeafTerm>();
-        unsafe { *l.terms.add(s) = dst };
-        let dst_sl = unsafe { sift_pg_base::guard::opt_slice_mut(dst, n) };
-        let mut idx = 0usize;
-        for it in items.iter() {
-            let inf = unsafe { *it.info.add(s) };
-            if inf.ldf == 0 {
+    unsafe {
+        let nt = tt.n.max(0) as usize;
+        let items = sift_pg_base::guard::opt_slice_mut(tt.t, nt);
+        sift_host::sort::sort_by(&mut items[..], &mut |a, b| {
+            let sa = sift_pg_base::guard::opt_slice(a.term.cast::<u8>(), a.len.max(0) as usize);
+            let sb = sift_pg_base::guard::opt_slice(b.term.cast::<u8>(), b.len.max(0) as usize);
+            sa.cmp(sb)
+        });
+        for s in 0..p.segments.len() {
+            let n = items.iter().filter(|it| (*it.info.add(s)).ldf > 0).count();
+            *l.nterms.add(s) = n as i32;
+            if n == 0 {
+                *l.terms.add(s) = ptr::null_mut();
                 continue;
             }
-            let tbuf = pg_alloc_res(mcxt, (it.len as usize).max(1), false, false)?.as_mut_ptr().cast::<u8>();
-            unsafe { sift_pg_base::guard::copy_opt(it.term.cast::<u8>(), tbuf, it.len.max(0) as usize) };
-            let slot = &mut dst_sl[idx];
-            slot.term = tbuf.cast();
-            slot.len = it.len;
-            slot.info = inf;
-            slot.w = w;
-            idx += 1;
+            let dst = alloc_typed::<CLeafTerm>(p.mcxt.as_ref(), n, true, false)?.as_mut_ptr().cast::<CLeafTerm>();
+            *l.terms.add(s) = dst;
+            let mut idx = 0usize;
+            for it in items.iter() {
+                let inf = *it.info.add(s);
+                if inf.ldf == 0 {
+                    continue;
+                }
+                let tbuf =
+                    pg_alloc_res(p.mcxt.as_ref(), (it.len as usize).max(1), false, false)?.as_mut_ptr().cast::<u8>();
+                sift_pg_base::guard::copy_opt(it.term.cast::<u8>(), tbuf, it.len.max(0) as usize);
+                let slot = &mut *dst.add(idx);
+                slot.term = tbuf.cast();
+                slot.len = it.len;
+                slot.info = inf;
+                slot.w = w;
+                idx += 1;
+            }
         }
-    }
-    unsafe {
         for it in items.iter() {
             pg_pfree(it.info);
             pg_pfree(it.term);

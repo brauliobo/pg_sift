@@ -23,25 +23,27 @@ pub(crate) fn rank_post_block_tf(
     total_n: u32,
     dst: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
-    sift_post_block_tf(pc, rank, cnt, unsafe { crate::guard::opt_slice_mut(dst.as_mut_ptr().cast(), dst.len()) });
-    if pg_block_tf_check_on() {
-        let all = crate::host::pg_alloc_res(
-            unsafe { pg_mcxt_current().as_ref() },
-            (total_n as usize) + SIFT_KERN_PAD,
-            false,
-            false,
-        )?
-        .as_mut_ptr()
-        .cast::<u8>();
-        pg_post_stats_push();
-        unsafe { sift_post_group_tf(pc, all) };
-        pg_post_stats_pop();
-        let all_sl = unsafe { opt_slice(all, total_n as usize) };
-        let eq = &all_sl[rank as usize..(rank + cnt) as usize] == &dst[..cnt as usize];
-        unsafe { pg_pfree(all) };
-        if !eq {
-            let msg = format!("block tf differs from the group tf at rank {rank} of {cnt}");
-            return Err(sift_host::SiftError::invariant(msg));
+    unsafe {
+        sift_post_block_tf(pc, rank, cnt, crate::guard::opt_slice_mut(dst.as_mut_ptr().cast(), dst.len()));
+        if pg_block_tf_check_on() {
+            let all = crate::host::pg_alloc_res(
+                pg_mcxt_current().as_ref(),
+                (total_n as usize) + SIFT_KERN_PAD,
+                false,
+                false,
+            )?
+            .as_mut_ptr()
+            .cast::<u8>();
+            pg_post_stats_push();
+            sift_post_group_tf(pc, all);
+            pg_post_stats_pop();
+            let all_sl = opt_slice(all, total_n as usize);
+            let eq = &all_sl[rank as usize..(rank + cnt) as usize] == &dst[..cnt as usize];
+            pg_pfree(all);
+            if !eq {
+                let msg = format!("block tf differs from the group tf at rank {rank} of {cnt}");
+                return Err(sift_host::SiftError::invariant(msg));
+            }
         }
     }
     Ok(())

@@ -90,23 +90,24 @@ pub fn run_new(mcxt: Option<&HostMemCtx>, files: RunFiles, worker: c_int, id: c_
     }
 }
 pub fn run_new_home<'a>(mcxt: Option<&'a HostMemCtx>, home: &mut CRunHome, fields: c_int) -> &'a mut CSiftRun {
-    let id = home.nfiles;
-    home.nfiles += 1;
-    let run_ptr = run_new(
-        mcxt,
-        RunFiles { fileset: NonNull::new(home.fileset), arena: NonNull::new(home.arena.cast()) },
-        home.worker,
-        id,
-        fields,
-    );
-    if home.resident_budget != 0 {
-        let reserved = home.resident_budget.saturating_sub(home.resident_used.min(home.resident_budget));
-        run_ptr.resident_limit = reserved.max(
-            unsafe { sift_pg_core::sys::runtime::spool::SpoolArena::from_raw(home.arena.cast()) }
-                .map_or(0, |a| a.free()),
+    unsafe {
+        let id = home.nfiles;
+        home.nfiles += 1;
+        let run_ptr = run_new(
+            mcxt,
+            RunFiles { fileset: NonNull::new(home.fileset), arena: NonNull::new(home.arena.cast()) },
+            home.worker,
+            id,
+            fields,
         );
+        if home.resident_budget != 0 {
+            let reserved = home.resident_budget.saturating_sub(home.resident_used.min(home.resident_budget));
+            (&mut *run_ptr).resident_limit = reserved.max(
+                sift_pg_core::sys::runtime::spool::SpoolArena::from_raw(home.arena.cast()).map_or(0, |a| a.free()),
+            );
+        }
+        run_ptr
     }
-    run_ptr
 }
 pub(super) fn run_open_write(run: &CSiftRun) -> Result<RunSpool, SiftError> {
     if run.files.fileset.is_none() {
@@ -140,53 +141,55 @@ pub fn sift_merge_to_run<'cx>(
     budget: usize,
     home: &mut CRunHome,
 ) -> Result<&'cx mut CSiftRun, SiftError> {
-    let cur_mcxt = unsafe { pg_mcxt_current().as_ref() };
-    let out = run_new_home(cur_mcxt, home, runs[0].nfields);
-    let cxt = mcxt_create(cur_mcxt, c"sift run merge", true)?;
-    let _old_mcxt = crate::dispatch::switch_context(Some(cxt));
-    let res = (|| -> Result<(), SiftError> {
-        let mut io = super::CRunIO::default();
-        sift_rs_r3_io_init_write(&mut io, out, budget)?;
-        let (rd, positions, ndocs) = sift_rs_r3_runs_open_readers(&mut runs, budget)?;
-        let rd_ref = &rd[0];
-        let nf = rd_ref.nf as usize;
-        out.ndocs = ndocs;
-        io_varint_rs(&mut io, ndocs)?;
-        io_varint_rs(&mut io, u64::from(positions))?;
-        io_varint_rs(&mut io, rd_ref.nf as u64)?;
-        io_varint_rs(&mut io, u64::from(rd_ref.attr_layout))?;
-        let mut mo = MergeOutput::Run { run: out, home: &*home, io: &mut io, prev: 0 };
-        sift_rs_r3_runs_merge_readers(rd, positions, &mut mo, budget)?;
-        let home_ref = home;
-        home_ref.merge_done += out.ndocs;
-        if let Some(cb) = home_ref.progress
-            && home_ref.merge_total > 0
-        {
-            runs_report_progress(cb, home_ref.merge_done.min(home_ref.merge_total), home_ref.merge_total)?;
-        }
-        sift_rs_r3_run_finish(out, &mut io)?;
-        for r in runs {
-            out.sum_dl += r.sum_dl;
-            for (dst, &src) in out.sum_fdl[..nf].iter_mut().zip(&r.sum_fdl) {
-                *dst += src;
+    unsafe {
+        let out = &mut *run_new_home(pg_mcxt_current().as_ref(), home, runs[0].nfields);
+        let cxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift run merge", true)?;
+        let _old_mcxt = crate::dispatch::switch_context(Some(cxt));
+        let res = (|| -> Result<(), SiftError> {
+            let mut io = super::CRunIO::default();
+            sift_rs_r3_io_init_write(&mut io, out, budget)?;
+            let (rd, positions, ndocs) = sift_rs_r3_runs_open_readers(&mut runs, budget)?;
+            let rd_ref = &rd[0];
+            let nf = rd_ref.nf as usize;
+            out.ndocs = ndocs;
+            io_varint_rs(&mut io, ndocs)?;
+            io_varint_rs(&mut io, u64::from(positions))?;
+            io_varint_rs(&mut io, rd_ref.nf as u64)?;
+            io_varint_rs(&mut io, u64::from(rd_ref.attr_layout))?;
+            let mut mo = MergeOutput::Run { run: out, home: &*home, io: &mut io, prev: 0 };
+            sift_rs_r3_runs_merge_readers(rd, positions, &mut mo, budget)?;
+            let home_ref = home;
+            home_ref.merge_done += out.ndocs;
+            if let Some(cb) = home_ref.progress
+                && home_ref.merge_total > 0
+            {
+                runs_report_progress(cb, home_ref.merge_done.min(home_ref.merge_total), home_ref.merge_total)?;
             }
-            if home_ref.resident_budget != 0 && r.worker == home_ref.worker {
-                home_ref.resident_used = home_ref
-                    .resident_used
-                    .saturating_sub(sift_pg_core::sys::runtime::spool::sift_spool_resident(r.storage));
+            sift_rs_r3_run_finish(out, &mut io)?;
+            let out_ref = &mut *out;
+            for r in runs {
+                out_ref.sum_dl += r.sum_dl;
+                for (dst, &src) in out_ref.sum_fdl[..nf].iter_mut().zip(&r.sum_fdl) {
+                    *dst += src;
+                }
+                if home_ref.resident_budget != 0 && r.worker == home_ref.worker {
+                    home_ref.resident_used = home_ref
+                        .resident_used
+                        .saturating_sub(sift_pg_core::sys::runtime::spool::sift_spool_resident(r.storage));
+                }
+                run_close_local(r)?;
+                pg_pfree(r);
             }
-            run_close_local(r)?;
-            unsafe { pg_pfree(r) };
-        }
-        if home_ref.resident_budget != 0 {
-            home_ref.resident_used += sift_pg_core::sys::runtime::spool::sift_spool_resident(out.storage);
-        }
-        Ok(())
-    })();
-    drop(_old_mcxt);
-    pg_mcxt_delete(Some(cxt));
-    res?;
-    Ok(out)
+            if home_ref.resident_budget != 0 {
+                home_ref.resident_used += sift_pg_core::sys::runtime::spool::sift_spool_resident(out_ref.storage);
+            }
+            Ok(())
+        })();
+        drop(_old_mcxt);
+        pg_mcxt_delete(Some(cxt));
+        res?;
+        Ok(out)
+    }
 }
 pub fn sift_shrink_work(docs: &[u64], target: c_int, budget: usize) -> u64 {
     sift_bm25::seg_read_plan::sift_rs_shrink_work_docs(docs, docs.len() as i32, target, sift_merge_fanin(budget))

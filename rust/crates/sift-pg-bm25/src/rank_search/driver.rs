@@ -268,23 +268,25 @@ fn rank_search_once(r: &mut Ranker<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 fn rank_search_rs(r: &mut Ranker<'_>) -> Result<(), SiftError> {
-    unsafe { (*r.plan).stats.searches += 1 };
-    rank_search_once(r)?;
-    if r.deferred {
-        let theta = unsafe { (*r.plan).stats.theta };
-        if tail_settled(unsafe { &mut *r.plan }, theta)? {
-            rank_stat_inc(STAT_TAIL_SETTLED, 1);
-        } else {
-            rank_stat_inc(STAT_TAIL_WIDENED, 1);
-            rank_widen_rs(r, theta)?;
-            r.floor = if r.par.is_some() || unsafe { (*r.plan).rescore } { f32::NEG_INFINITY } else { theta };
-            rank_search_once(r)?;
-            r.floor = f32::NEG_INFINITY;
+    unsafe {
+        (*r.plan).stats.searches += 1;
+        rank_search_once(r)?;
+        if r.deferred {
+            let theta = (*r.plan).stats.theta;
+            if tail_settled(&mut *r.plan, theta)? {
+                rank_stat_inc(STAT_TAIL_SETTLED, 1);
+            } else {
+                rank_stat_inc(STAT_TAIL_WIDENED, 1);
+                rank_widen_rs(r, theta)?;
+                r.floor = if r.par.is_some() || (*r.plan).rescore { f32::NEG_INFINITY } else { theta };
+                rank_search_once(r)?;
+                r.floor = f32::NEG_INFINITY;
+            }
         }
-    }
-    if r.big_k == r.k && r.par.is_none() && r.group_floor.is_null() && !unsafe { (*r.plan).complement } {
-        let theta = unsafe { (*r.plan).stats.theta };
-        sift_plan_remember_theta(unsafe { &mut *r.plan }, r.big_k, theta);
+        if r.big_k == r.k && r.par.is_none() && r.group_floor.is_null() && !(*r.plan).complement {
+            let theta = (*r.plan).stats.theta;
+            sift_plan_remember_theta(&mut *r.plan, r.big_k, theta);
+        }
     }
     Ok(())
 }
@@ -328,21 +330,23 @@ pub(crate) fn rank_dead_tid(
     verification: &crate::rank_abi::Verification,
     tid: CItemPointerData,
 ) -> Result<(), SiftError> {
-    let key = sift_key_from_tid(tid);
-    let p = unsafe { &mut *verification.plan };
-    if let Ok(i) = usize::try_from(verification.segment.get()) {
-        let seg = p.segments.get_mut(i);
-        if seg_live_rank_rs(seg, key)? >= 0 {
-            crate::caches_api::sift_deadkeys_note(seg, key);
-            return Ok(());
+    unsafe {
+        let key = sift_key_from_tid(tid);
+        let p = &mut *verification.plan;
+        if let Ok(i) = usize::try_from(verification.segment.get()) {
+            let seg = p.segments.get_mut(i);
+            if seg_live_rank_rs(seg, key)? >= 0 {
+                crate::caches_api::sift_deadkeys_note(seg, key);
+                return Ok(());
+            }
         }
-    }
-    for seg in p.segments.iter_mut() {
-        if seg_live_rank_rs(seg, key)? >= 0 {
-            crate::caches_api::sift_deadkeys_note(seg, key);
+        for seg in p.segments.iter_mut() {
+            if seg_live_rank_rs(seg, key)? >= 0 {
+                crate::caches_api::sift_deadkeys_note(seg, key);
+            }
         }
+        Ok(())
     }
-    Ok(())
 }
 pub(crate) fn rank_next(rk: &mut Ranker<'_>) -> Result<Option<(CItemPointerData, f32)>, SiftError> {
     rank_ensure(rk)?;

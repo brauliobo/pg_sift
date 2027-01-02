@@ -77,118 +77,117 @@ pub(crate) fn csc_bind_queries_inner<'a>(
     mode: c_int,
     shared: Option<&crate::eval_abi::CSharedBind>,
 ) -> Option<&'a mut CSiftPlan> {
-    let init = requests::ScanAction::run_checked(|r| {
-        r.action = 1;
-        r.index = -1;
-        r.scan = pg_handles.0.as_ptr().cast();
-        r.state = ptr::from_mut(st).cast();
-    });
-    let n = init.count.max(0) as usize;
-    let qs = unsafe {
-        crate::pg::server::MemoryContextAlloc(
+    unsafe {
+        let init = requests::ScanAction::run_checked(|r| {
+            r.action = 1;
+            r.index = -1;
+            r.scan = pg_handles.0.as_ptr().cast();
+            r.state = ptr::from_mut(st).cast();
+        });
+        let n = init.count.max(0) as usize;
+        let qs = crate::pg::server::MemoryContextAlloc(
             crate::pg::externs::CurrentMemoryContext,
             n.max(1) * core::mem::size_of::<*mut CSiftQuery>(),
         )
-    }
-    .cast::<*mut CSiftQuery>();
-    let qs_sl = unsafe { opt_slice_mut(qs, n) };
-    for (i, q_slot) in qs_sl.iter_mut().enumerate() {
-        let ev = requests::ScanAction::run_checked(|r| {
-            r.action = 1;
-            r.index = i as i64;
-            r.scan = pg_handles.0.as_ptr().cast();
-        });
-        if ev.is_null {
-            return None;
-        }
-        let d = ev.value;
-        let q = if !ev.is_array {
-            let t = unsafe { pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(d as usize)) };
-            st.query(pos_text_slice(unsafe { &*t.cast() }))
-        } else {
-            let texts = query_array(d);
-            if texts.is_empty() {
+        .cast::<*mut CSiftQuery>();
+        let qs_sl = opt_slice_mut(qs, n);
+        for (i, q_slot) in qs_sl.iter_mut().enumerate() {
+            let ev = requests::ScanAction::run_checked(|r| {
+                r.action = 1;
+                r.index = i as i64;
+                r.scan = pg_handles.0.as_ptr().cast();
+            });
+            if ev.is_null {
                 return None;
             }
-            st.query_any(texts)
-        };
-        *q_slot = ptr::from_mut(q).cast();
+            let d = ev.value;
+            let q = if !ev.is_array {
+                let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(d as usize));
+                st.query(pos_text_slice(&*t.cast()))
+            } else {
+                let texts = query_array(d);
+                if texts.is_empty() {
+                    return None;
+                }
+                st.query_any(texts)
+            };
+            *q_slot = ptr::from_mut(q).cast();
+        }
+        let fl = if mode == SIFT_MODE_RANKED { SIFT_BIND_SCORE } else { 0 };
+        Some(crate::host::unwrap_or_raise(crate::eval::bind_plan(st, opt_slice(qs.cast(), n), fl, shared, None)))
     }
-    let fl = if mode == SIFT_MODE_RANKED { SIFT_BIND_SCORE } else { 0 };
-    Some(crate::host::unwrap_or_raise(crate::eval::bind_plan(st, unsafe { opt_slice(qs.cast(), n) }, fl, shared, None)))
 }
 /// # Safety
 /// `h.plan` and the slices pointed to by `kc` must be live for `h.nkeys` keys.
 fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
-    let blk = (key >> 16) as u32;
-    let sb = blk >> SIFT_SB_SHIFT;
-    let page = (blk as usize) % SIFT_SB_PAGES;
-    let pg = page % SIFT_BLK_PAGES;
-    let off = ((key & 0xFFFF) as usize).saturating_sub(1);
-    if kc.blk == blk && ((kc.live[off / 64] >> (off % 64)) & 1) != 0 {
-        return pg as c_int;
-    }
-    kc.blk = INVALID_BLOCK_NUMBER;
-    // SAFETY: the caller guarantees `h.plan` and `kc` buffers are live for `h.nkeys` keys.
-    let pl = unsafe { &mut *h.plan };
-    let nsegs = pl.segments.len();
-    let nkeys = h.nkeys.max(0) as usize;
-    let (attrs_sl, keyinclude_sl, rows_sl) = unsafe {
-        (
-            opt_slice_mut(kc.attrs, nkeys),
-            opt_slice(kc.keyinclude, nkeys),
-            opt_slice_mut(kc.rows, nkeys * KEYED_ROW_BYTES),
-        )
-    };
-    for i in 0..nsegs {
-        let s = ((kc.hint as usize) + i) % nsegs;
-        let seg = pl.segments.get_mut(s);
-        let hdr = seg.header();
-        if sb < hdr.sb_lo || sb > hdr.sb_hi {
-            continue;
-        }
-        let mut dc: CSiftDocChunk = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !crate::host::unwrap_or_raise(seg_docs_rs(seg, sb, &mut dc)) {
-            unsafe { sift_sr_release((&raw mut seg.sr).cast()) };
-            continue;
-        }
-        crate::host::unwrap_or_raise(seg_page_live_rs(seg, &dc, page, &mut kc.live));
-        if ((kc.live[off / 64] >> (off % 64)) & 1) != 0 {
-            let ncols = crate::host::unwrap_or_raise(attr_ncols(seg));
-            for (k, (ab, &col)) in attrs_sl.iter_mut().zip(keyinclude_sl.iter()).enumerate() {
-                ab.row[pg] = ptr::null();
-                if col < 0 || col >= ncols {
-                    continue;
-                }
-                crate::host::unwrap_or_raise(block_attr(
-                    seg,
-                    &dc,
-                    (page / SIFT_BLK_PAGES) as c_int,
-                    1u32 << pg,
-                    col,
-                    ab,
-                ));
-                if !ab.row[pg].is_null() {
-                    let row_chunk = &mut rows_sl[k * KEYED_ROW_BYTES..(k + 1) * KEYED_ROW_BYTES];
-                    let bs = if ab.width == c_int::from(SIFT_ATTR_RAW) {
-                        (ab.nslots[pg] as usize) * 9
-                    } else {
-                        ((ab.nslots[pg] as usize) * (ab.width as usize) + 7) / 8
-                    };
-                    unsafe { sift_pg_base::guard::copy_opt(ab.row[pg], row_chunk.as_mut_ptr(), bs) };
-                    row_chunk[bs..bs + 8].fill(0);
-                    ab.row[pg] = row_chunk.as_ptr();
-                }
-            }
-            kc.blk = blk;
-            kc.hint = s as c_int;
-        }
-        unsafe { sift_sr_release((&raw mut seg.sr).cast()) };
-        if kc.blk == blk {
+    // SAFETY: the caller guarantees `h.plan` and `kc` buffers are live.
+    unsafe {
+        let pl = &mut *h.plan;
+        let blk = (key >> 16) as u32;
+        let sb = blk >> SIFT_SB_SHIFT;
+        let page = (blk as usize) % SIFT_SB_PAGES;
+        let pg = page % SIFT_BLK_PAGES;
+        let off = ((key & 0xFFFF) as usize).saturating_sub(1);
+        if kc.blk == blk && ((kc.live[off / 64] >> (off % 64)) & 1) != 0 {
             return pg as c_int;
         }
+        kc.blk = INVALID_BLOCK_NUMBER;
+        let nsegs = pl.segments.len();
+
+        let nkeys = h.nkeys.max(0) as usize;
+        let attrs_sl = opt_slice_mut(kc.attrs, nkeys);
+        let keyinclude_sl = opt_slice(kc.keyinclude, nkeys);
+        let rows_sl = opt_slice_mut(kc.rows, nkeys * KEYED_ROW_BYTES);
+        for i in 0..nsegs {
+            let s = ((kc.hint as usize) + i) % nsegs;
+            let seg = pl.segments.get_mut(s);
+            let hdr = seg.header();
+            if sb < hdr.sb_lo || sb > hdr.sb_hi {
+                continue;
+            }
+            let mut dc: CSiftDocChunk = sift_pg_base::zero::FromZeros::new_zeroed();
+            if !crate::host::unwrap_or_raise(seg_docs_rs(seg, sb, &mut dc)) {
+                sift_sr_release((&raw mut seg.sr).cast());
+                continue;
+            }
+            crate::host::unwrap_or_raise(seg_page_live_rs(seg, &dc, page as usize, &mut kc.live));
+            if ((kc.live[off / 64] >> (off % 64)) & 1) != 0 {
+                let ncols = crate::host::unwrap_or_raise(attr_ncols(seg));
+                for (k, (ab, &col)) in attrs_sl.iter_mut().zip(keyinclude_sl.iter()).enumerate() {
+                    ab.row[pg] = ptr::null();
+                    if col < 0 || col >= ncols {
+                        continue;
+                    }
+                    crate::host::unwrap_or_raise(block_attr(
+                        seg,
+                        &dc,
+                        (page / SIFT_BLK_PAGES) as c_int,
+                        1u32 << pg,
+                        col,
+                        ab,
+                    ));
+                    if !ab.row[pg].is_null() {
+                        let row_chunk = &mut rows_sl[k * KEYED_ROW_BYTES..(k + 1) * KEYED_ROW_BYTES];
+                        let bs = if ab.width == c_int::from(SIFT_ATTR_RAW) {
+                            (ab.nslots[pg] as usize) * 9
+                        } else {
+                            ((ab.nslots[pg] as usize) * (ab.width as usize) + 7) / 8
+                        };
+                        sift_pg_base::guard::copy_opt(ab.row[pg], row_chunk.as_mut_ptr(), bs);
+                        row_chunk[bs..bs + 8].fill(0);
+                        ab.row[pg] = row_chunk.as_ptr();
+                    }
+                }
+                kc.blk = blk;
+                kc.hint = s as c_int;
+            }
+            sift_sr_release((&raw mut seg.sr).cast());
+            if kc.blk == blk {
+                return pg as c_int;
+            }
+        }
+        -1
     }
-    -1
 }
 pub(crate) fn cscan_keyed_sub_rs(
     op: c_int,
@@ -196,38 +195,36 @@ pub(crate) fn cscan_keyed_sub_rs(
     key: u64,
     out_bool: &mut bool,
 ) -> Result<(), SiftError> {
-    guarded_call(|| {
-        // SAFETY: `pg_handles` wraps a live scan state for this call.
-        let h = unsafe { &mut *pg_handles.0.as_ptr() };
-        if op == 0 {
-            if !h.kcx.is_null() {
-                let old_kcx = core::mem::replace(&mut h.kcx, ptr::null_mut());
-                unsafe { MemoryContextDelete(old_kcx) };
-            }
-            h.kcx = unsafe { sift_mem_allocset_create(h.cxt, c"sift keyed".as_ptr()) }.cast();
-            let _old_mcxt = crate::dispatch::switch_context(unsafe { h.kcx.as_ref() });
-            let a = requests::KeyAction::run_checked(|r| {
-                r.action = 0;
-                r.scan = pg_handles.0.as_ptr().cast();
-            });
-            h.kfilter = ptr::null_mut();
-            h.ktie_in = ptr::null_mut();
-            let kc_ptr = unsafe {
-                crate::pg::server::MemoryContextAllocZero(
+    unsafe {
+        guarded_call(|| {
+            let h = pg_handles.0.as_ptr();
+            if op == 0 {
+                if !(*h).kcx.is_null() {
+                    let old_kcx = (*h).kcx;
+                    (*h).kcx = ptr::null_mut();
+                    MemoryContextDelete(old_kcx);
+                }
+                (*h).kcx = sift_mem_allocset_create((*h).cxt, c"sift keyed".as_ptr()).cast();
+                let _old_mcxt = crate::dispatch::switch_context((*h).kcx.as_ref());
+                let a = requests::KeyAction::run_checked(|r| {
+                    r.action = 0;
+                    r.scan = pg_handles.0.as_ptr().cast();
+                });
+                (*h).kfilter = ptr::null_mut();
+                (*h).ktie_in = ptr::null_mut();
+                let kc_ptr = crate::pg::server::MemoryContextAllocZero(
                     crate::pg::externs::CurrentMemoryContext,
                     core::mem::size_of::<RsKeyedPage>(),
                 )
-            }
-            .cast::<RsKeyedPage>();
-            let kc = unsafe { &mut *kc_ptr };
-            kc.blk = INVALID_BLOCK_NUMBER;
-            kc.kkey = a.slot.cast();
-            kc.knull = a.key.cast();
-            kc.keyinclude = a.data.cast();
-            kc.keytype = a.output.cast();
-            if h.kincluded {
-                let nk = h.nkeys.max(0) as usize;
-                unsafe {
+                .cast::<RsKeyedPage>();
+                let kc = &mut *kc_ptr;
+                kc.blk = INVALID_BLOCK_NUMBER;
+                kc.kkey = a.slot.cast();
+                kc.knull = a.key.cast();
+                kc.keyinclude = a.data.cast();
+                kc.keytype = a.output.cast();
+                if (*h).kincluded {
+                    let nk = (*h).nkeys.max(0) as usize;
                     kc.attrs = crate::pg::server::MemoryContextAllocZero(
                         crate::pg::externs::CurrentMemoryContext,
                         nk * core::mem::size_of::<CSiftAttrBlock>(),
@@ -239,57 +236,51 @@ pub(crate) fn cscan_keyed_sub_rs(
                     )
                     .cast();
                 }
-            }
-            h.kcache_rs = kc_ptr.cast();
-            h.it = unsafe { sift_iter_begin(h.plan) };
-            drop(_old_mcxt);
-        } else if op == 1 {
-            let kc = unsafe { &mut *h.kcache_rs.cast::<RsKeyedPage>() };
-            let pg = if h.kincluded { keyed_page_rs(h, kc, key) } else { -1 };
-            let off = ((key & 0xFFFF) as usize).saturating_sub(1);
-            let nk = h.nkeys.max(0) as usize;
-            let (attrs_sl, rows_sl, knull_sl, kkey_sl, keytype_sl) = unsafe {
-                (
-                    opt_slice(kc.attrs, nk),
-                    opt_slice(kc.rows, nk * KEYED_ROW_BYTES),
-                    opt_slice_mut(kc.knull, nk),
-                    opt_slice_mut(kc.kkey, nk),
-                    opt_slice(kc.keytype, nk),
-                )
-            };
-            for i in 0..nk {
-                let mut v = 0i64;
-                let stv = if pg < 0 || rows_sl.is_empty() {
-                    SIFT_AV_UNKNOWN
-                } else {
-                    let row = &rows_sl[i * KEYED_ROW_BYTES..(i + 1) * KEYED_ROW_BYTES];
-                    attr_get_rs(&attrs_sl[i], row, pg as usize, off, &mut v)
-                };
-                if stv != SIFT_AV_UNKNOWN {
-                    let isn = stv == SIFT_AV_NULL;
-                    knull_sl[i] = isn;
-                    kkey_sl[i] = if isn { 0 } else { sift_abi::datum::from_int(keytype_sl[i], v) as u64 };
-                } else {
-                    requests::KeyAction::run_checked(|r| {
-                        r.action = 1;
-                        r.index = i as i64;
-                        r.scan = pg_handles.0.as_ptr().cast();
-                    });
+                (*h).kcache_rs = kc_ptr.cast();
+                (*h).it = sift_iter_begin((*h).plan);
+                drop(_old_mcxt);
+            } else if op == 1 {
+                let kc = &mut *(*h).kcache_rs.cast::<RsKeyedPage>();
+                let pg = if (*h).kincluded { keyed_page_rs(&*h, kc, key) } else { -1 };
+                let off = ((key & 0xFFFF) as usize).saturating_sub(1);
+                let nk = (*h).nkeys.max(0) as usize;
+                let attrs_sl = opt_slice(kc.attrs, nk);
+                let rows_sl = opt_slice(kc.rows, nk * KEYED_ROW_BYTES);
+                let knull_sl = opt_slice_mut(kc.knull, nk);
+                let kkey_sl = opt_slice_mut(kc.kkey, nk);
+                let keytype_sl = opt_slice(kc.keytype, nk);
+                for i in 0..nk {
+                    let mut v = 0i64;
+                    let stv = if pg < 0 || rows_sl.is_empty() {
+                        SIFT_AV_UNKNOWN
+                    } else {
+                        let row = &rows_sl[i * KEYED_ROW_BYTES..(i + 1) * KEYED_ROW_BYTES];
+                        attr_get_rs(&attrs_sl[i], row, pg as usize, off, &mut v)
+                    };
+                    if stv != SIFT_AV_UNKNOWN {
+                        let isn = stv == SIFT_AV_NULL;
+                        knull_sl[i] = isn;
+                        kkey_sl[i] = if isn { 0 } else { sift_abi::datum::from_int(keytype_sl[i], v) as u64 };
+                    } else {
+                        requests::KeyAction::run_checked(|r| {
+                            r.action = 1;
+                            r.index = i as i64;
+                            r.scan = pg_handles.0.as_ptr().cast();
+                        });
+                    }
                 }
-            }
-        } else if op == 14 && h.kincluded && !h.kcache_rs.is_null() {
-            let kc = unsafe { &mut *h.kcache_rs.cast::<RsKeyedPage>() };
-            unsafe {
+            } else if op == 14 && (*h).kincluded && !(*h).kcache_rs.is_null() {
+                let kc = &mut *(*h).kcache_rs.cast::<RsKeyedPage>();
                 pfree(kc.attrs.cast());
                 pfree(kc.rows.cast());
+                kc.attrs = ptr::null_mut();
+                kc.rows = ptr::null_mut();
+            } else if op == 15 {
+                let mut tid = CItemPointerData::new((key >> 16) as u32, (key & 0xFFFF) as u16);
+                *out_bool = bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid);
             }
-            kc.attrs = ptr::null_mut();
-            kc.rows = ptr::null_mut();
-        } else if op == 15 {
-            let mut tid = CItemPointerData::new((key >> 16) as u32, (key & 0xFFFF) as u16);
-            *out_bool = unsafe { bm25a_csc_ranked_vis(pg_handles.0.as_ptr().cast(), &mut tid) };
-        }
-    })
+        })
+    }
 }
 /// # Safety
 /// `node` and `estate` must be live PostgreSQL custom scan and executor state pointers.

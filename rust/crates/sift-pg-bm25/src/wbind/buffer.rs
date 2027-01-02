@@ -136,23 +136,26 @@ fn wbuf_tab_find(p: &CSiftPlan, tab: &WbufTab, hash: u32, t: &[u8]) -> i32 {
     -1
 }
 fn doc_matches(p: &CSiftPlan, node: &CEvalNode, hit: &[bool], ph_ok: Option<&[bool]>) -> bool {
-    let pv = Bm25PlanView::from_ref(p);
-    let nv = EvalNodeView::from_ref(node);
-    if nv.phrase() >= 0 {
-        if let Some(ok) = ph_ok {
-            return ok[nv.phrase() as usize];
+    // SAFETY: caller guarantees `p` and `node` tree pointers are valid.
+    unsafe {
+        let pv = Bm25PlanView::from_ref(p);
+        let nv = EvalNodeView::from_ref(node);
+        if nv.phrase() >= 0 {
+            if let Some(ok) = ph_ok {
+                return ok[nv.phrase() as usize];
+            }
+            if pv.phr[nv.phrase() as usize].exclude {
+                return false;
+            }
         }
-        if pv.phr[nv.phrase() as usize].exclude {
-            return false;
+        match nv.kind() {
+            EN_ALL => true,
+            EN_LEAF => hit[nv.leaf()],
+            EN_NOT => !doc_matches(p, &*nv.children[0], hit, ph_ok),
+            EN_AND => eval_bool_children(nv, true, |ch| doc_matches(p, ch, hit, ph_ok)),
+            EN_OR => eval_bool_children(nv, false, |ch| doc_matches(p, ch, hit, ph_ok)),
+            _ => false,
         }
-    }
-    match nv.kind() {
-        EN_ALL => true,
-        EN_LEAF => hit[nv.leaf()],
-        EN_NOT => !doc_matches(p, unsafe { &*nv.children[0] }, hit, ph_ok),
-        EN_AND => eval_bool_children(nv, true, |ch| doc_matches(p, ch, hit, ph_ok)),
-        EN_OR => eval_bool_children(nv, false, |ch| doc_matches(p, ch, hit, ph_ok)),
-        _ => false,
     }
 }
 fn get_varint64(bytes: &[u8], pos: &mut usize) -> Option<u64> {
@@ -207,31 +210,34 @@ fn wbuf_phrase_holds(
     pbs: &mut [Vec<u32>],
 ) -> bool {
     let nt = ph.nterms as usize;
-    let (ph_offs, ph_leaf) = unsafe { (opt_slice(ph.offs, nt), opt_slice(ph.leaf, nt)) };
-    let o0 = ph_offs.first().map_or(0, |&v| v as u32);
-    for (j, pb) in pbs.iter_mut().enumerate().take(nt) {
-        let lf = ph_leaf[j] as usize;
-        if !hit[lf] || !decode_wbuf_pos(&pos[pos_at[lf].clone()], pb) {
-            return false;
-        }
-    }
-    for &p0 in &pbs[0] {
-        if p0 < o0 {
-            continue;
-        }
-        let (base, mut all) = (p0 - o0, true);
-        for (j, pb) in pbs.iter().enumerate().take(nt).skip(1) {
-            let oj = ph_offs.get(j).map_or(j as u32, |&v| v as u32);
-            if pb.binary_search(&(base + oj)).is_err() {
-                all = false;
-                break;
+    unsafe {
+        let ph_offs = opt_slice(ph.offs, nt);
+        let ph_leaf = opt_slice(ph.leaf, nt);
+        let o0 = ph_offs.first().map_or(0, |&v| v as u32);
+        for (j, pb) in pbs.iter_mut().enumerate().take(nt) {
+            let lf = ph_leaf[j] as usize;
+            if !hit[lf] || !decode_wbuf_pos(&pos[pos_at[lf].clone()], pb) {
+                return false;
             }
         }
-        if all {
-            return true;
+        for &p0 in &pbs[0] {
+            if p0 < o0 {
+                continue;
+            }
+            let (base, mut all) = (p0 - o0, true);
+            for (j, pb) in pbs.iter().enumerate().take(nt).skip(1) {
+                let oj = ph_offs.get(j).map_or(j as u32, |&v| v as u32);
+                if pb.binary_search(&(base + oj)).is_err() {
+                    all = false;
+                    break;
+                }
+            }
+            if all {
+                return true;
+            }
         }
+        false
     }
-    false
 }
 pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
     let nl = p.nleaves.max(0) as usize;
@@ -391,28 +397,21 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                 let nt = touched.len();
                 let sz = size_of::<CWbufTfs>() + nf * size_of::<u16>() + nt * (size_of::<i32>() + 1);
                 touched.sort_unstable();
-                let r = pg_alloc_res(unsafe { p.mcxt.as_ref() }, sz, false, false)?.as_mut_ptr().cast::<CWbufTfs>();
-                let (leaf_dst, fdl_dst, tf_dst, leaf_sl, fdl_sl, tf_sl) = unsafe {
+                // SAFETY: `sz` reserves `CWbufTfs`, `nt` leaf ids, `nf` field lengths, and `nt` tf bytes.
+                unsafe {
+                    let r = pg_alloc_res(p.mcxt.as_ref(), sz, false, false)?.as_mut_ptr().cast::<CWbufTfs>();
                     let leaf_dst = r.add(1).cast::<i32>();
                     let fdl_dst = leaf_dst.add(nt).cast::<u16>();
                     let tf_dst = fdl_dst.add(nf).cast::<u8>();
-                    (
-                        leaf_dst,
-                        fdl_dst,
-                        tf_dst,
-                        opt_slice_mut(leaf_dst, nt),
-                        opt_slice_mut(fdl_dst, nf),
-                        opt_slice_mut(tf_dst, nt),
-                    )
-                };
-                for (idx, &ti) in touched.iter().enumerate() {
-                    leaf_sl[idx] = ti;
-                    tf_sl[idx] = best[ti as usize];
-                }
-                for (dst, dl) in fdl_sl.iter_mut().zip(doc.field_lens()) {
-                    *dst = dl;
-                }
-                unsafe {
+                    let leaf_sl = opt_slice_mut(leaf_dst, nt);
+                    let tf_sl = opt_slice_mut(tf_dst, nt);
+                    for (idx, &ti) in touched.iter().enumerate() {
+                        leaf_sl[idx] = ti;
+                        tf_sl[idx] = best[ti as usize];
+                    }
+                    for (dst, dl) in opt_slice_mut(fdl_dst, nf).iter_mut().zip(doc.field_lens()) {
+                        *dst = dl;
+                    }
                     *r = CWbufTfs {
                         dl: doc.dl,
                         nfields: nf as u8,
@@ -421,8 +420,8 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                         leaf: leaf_dst,
                         tf: tf_dst,
                     };
+                    r
                 }
-                r
             } else {
                 ptr::null_mut()
             };

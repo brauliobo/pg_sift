@@ -91,8 +91,10 @@ pub(super) fn window_grow<'a, T>(
 }
 pub fn sift_seg_init() {}
 pub fn sift_seg_release_sb(seg: &mut CSiftSegment) {
-    if let Some(dm) = unsafe { seg.docmap.as_mut() } {
-        unsafe {
+    unsafe {
+        let seg = &mut *seg;
+        if !seg.docmap.is_null() {
+            let dm = &mut *seg.docmap;
             crate::guard::free_opt(core::mem::take(&mut dm.ix));
             crate::guard::free_opt(core::mem::take(&mut dm.rec));
             crate::guard::free_opt(core::mem::take(&mut dm.om));
@@ -100,30 +102,31 @@ pub fn sift_seg_release_sb(seg: &mut CSiftSegment) {
             crate::guard::free_opt(core::mem::take(&mut dm.xdl));
             crate::guard::free_opt(core::mem::take(&mut dm.live_bits));
             crate::guard::free_opt(core::mem::take(&mut dm.frec));
+            dm.reccap = 0;
+            dm.live_cap = 0;
+            dm.xcap = 0;
+            dm.freccap = 0;
+            for f in 0..SIFT_MAX_FIELDS {
+                crate::guard::free_opt(core::mem::take(&mut dm.fxdl[f]));
+                dm.fxcap[f] = 0;
+                dm.fxsb[f] = -1;
+            }
+            for c in 0..SIFT_ATTR_MAXCOLS {
+                crate::guard::free_opt(core::mem::take(&mut dm.arec[c]));
+                dm.arecap[c] = 0;
+                dm.acur[c] = -1;
+            }
+            dm.cur = -1;
+            dm.indexed = false;
+            dm.live_ok = false;
+            dm.live_om_ok = false;
         }
-        dm.reccap = 0;
-        dm.live_cap = 0;
-        dm.xcap = 0;
-        dm.freccap = 0;
-        for f in 0..SIFT_MAX_FIELDS {
-            unsafe { crate::guard::free_opt(core::mem::take(&mut dm.fxdl[f])) };
-            dm.fxcap[f] = 0;
-            dm.fxsb[f] = -1;
+        if !seg.l2.is_null() {
+            let l2 = &mut *seg.l2;
+            crate::guard::free_opt(core::mem::take(&mut l2.rbuf));
+            l2.rcap = 0;
+            l2.rok = false;
         }
-        for c in 0..SIFT_ATTR_MAXCOLS {
-            unsafe { crate::guard::free_opt(core::mem::take(&mut dm.arec[c])) };
-            dm.arecap[c] = 0;
-            dm.acur[c] = -1;
-        }
-        dm.cur = -1;
-        dm.indexed = false;
-        dm.live_ok = false;
-        dm.live_om_ok = false;
-    }
-    if let Some(l2) = unsafe { seg.l2.as_mut() } {
-        unsafe { crate::guard::free_opt(core::mem::take(&mut l2.rbuf)) };
-        l2.rcap = 0;
-        l2.rok = false;
     }
 }
 pub fn sift_seg_close(seg: &mut CSiftSegment) {
@@ -140,56 +143,56 @@ pub(crate) fn open_segment<'cx>(
     mcxt: &'cx HostMemCtx,
     once: bool,
 ) -> Result<&'cx mut CSiftSegment, SiftError> {
-    let _old_mcxt = crate::dispatch::switch_context(Some(mcxt));
-    let mcxt = Some(mcxt);
-    let raw = alloc_typed::<CSiftSegment>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CSiftSegment>();
-    let seg = unsafe { &mut *raw };
-    let ent = *entry;
-    seg.index = index.as_ptr();
-    seg.entry = ent;
-    seg.mcxt = mcxt.map(ptr::NonNull::from);
-    seg.fmt = ent.format.max(SIFT_SEGFMT_RANKBITS);
-    if ent.kind != SIFT_SEG_IMMUTABLE {
-        return Err(seg_corrupt_err(seg, c"The segment is not immutable."));
-    }
-    if ent.format > SIFT_BM25_SEGFMT_MAX {
-        seg_bad_format_err(index, ent.format, SIFT_BM25_SEGFMT_MAX)?;
-    }
-    seg.hdr = unsafe { seg_read_header(index.as_ptr(), entry)? };
-    seg.uncached = once;
-    let h = unsafe { &*seg.hdr };
-    let avg_ok = h.avgdl_ref > 0.0 || (h.avgdl_ref == 0.0 && h.sum_dl == 0);
-    if h.seg_gen != ent.seg_gen
-        || h.ndocs != ent.ndocs
-        || h.sum_dl != ent.sum_dl
-        || h.ndocs == 0
-        || h.sb_lo != ent.sb_lo
-        || h.sb_hi != ent.sb_hi
-        || h.sb_lo > h.sb_hi
-        || !avg_ok
-        || h.live_npages == 0
-    {
-        seg_corrupt_hdr(index, seg.entry.seg_gen, h.seg_gen, h.ndocs, h.sb_lo, h.sb_hi, h.avgdl_ref)?;
-    }
     unsafe {
+        let _old_mcxt = crate::dispatch::switch_context(Some(mcxt));
+        let mcxt = Some(mcxt);
+        let raw = alloc_typed::<CSiftSegment>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CSiftSegment>();
+        let seg = &mut *raw;
+        let ent = *entry;
+        seg.index = index.as_ptr();
+        seg.entry = ent;
+        seg.mcxt = mcxt.map(ptr::NonNull::from);
+        seg.fmt = ent.format.max(SIFT_SEGFMT_RANKBITS);
+        if ent.kind != SIFT_SEG_IMMUTABLE {
+            return Err(seg_corrupt_err(seg, c"The segment is not immutable."));
+        }
+        if ent.format > SIFT_BM25_SEGFMT_MAX {
+            seg_bad_format_err(index, ent.format, SIFT_BM25_SEGFMT_MAX)?;
+        }
+        seg.hdr = seg_read_header(index.as_ptr(), entry)?;
+        seg.uncached = once;
+        let h = &*seg.hdr;
+        let avg_ok = h.avgdl_ref > 0.0 || (h.avgdl_ref == 0.0 && h.sum_dl == 0);
+        if h.seg_gen != ent.seg_gen
+            || h.ndocs != ent.ndocs
+            || h.sum_dl != ent.sum_dl
+            || h.ndocs == 0
+            || h.sb_lo != ent.sb_lo
+            || h.sb_hi != ent.sb_hi
+            || h.sb_lo > h.sb_hi
+            || !avg_ok
+            || h.live_npages == 0
+        {
+            seg_corrupt_hdr(index, seg.entry.seg_gen, h.seg_gen, h.ndocs, h.sb_lo, h.sb_hi, h.avgdl_ref)?;
+        }
         let ext_ptr = (&raw const (*seg.hdr).nextents).add(1).cast();
         seg_sr_init(&raw mut seg.sr, index.as_ptr(), ext_ptr, h.nextents as i32, ent.seg_gen)?;
+        let (size, s) = (u64::from(seg.sr.npages) * (SIFT_PAGE_PAYLOAD as u64), &h.sections);
+        if s[SIFT_SEC_DOCMAP].off != 0
+            || s[SIFT_SEC_DOCMAP].len < size_of::<u32>() as u64
+            || s[SIFT_SEC_POSTINGS].off != s[SIFT_SEC_DOCMAP].len
+            || s[SIFT_SEC_DICT].off != s[SIFT_SEC_POSTINGS].off + s[SIFT_SEC_POSTINGS].len
+            || h.dictroot_off + u64::from(h.dictroot_n) * (size_of::<u64>() as u64) > size
+        {
+            return Err(seg_corrupt_err(seg, sift_bm25::damage::SECTIONS));
+        }
+        let format = crate::dict::DictFormat {
+            fst: seg.fmt >= SIFT_SEGFMT_F21,
+            fmt11: seg.fmt >= SIFT_SEGFMT_FMT11,
+            slots: seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
+        };
+        seg.dict = crate::dict::SegDict::open(&mut seg.sr, h, format, mcxt)?;
+        seg_sr_release(&mut seg.sr);
+        Ok(seg)
     }
-    let (size, s) = (u64::from(seg.sr.npages) * (SIFT_PAGE_PAYLOAD as u64), &h.sections);
-    if s[SIFT_SEC_DOCMAP].off != 0
-        || s[SIFT_SEC_DOCMAP].len < size_of::<u32>() as u64
-        || s[SIFT_SEC_POSTINGS].off != s[SIFT_SEC_DOCMAP].len
-        || s[SIFT_SEC_DICT].off != s[SIFT_SEC_POSTINGS].off + s[SIFT_SEC_POSTINGS].len
-        || h.dictroot_off + u64::from(h.dictroot_n) * (size_of::<u64>() as u64) > size
-    {
-        return Err(seg_corrupt_err(seg, sift_bm25::damage::SECTIONS));
-    }
-    let format = crate::dict::DictFormat {
-        fst: seg.fmt >= SIFT_SEGFMT_F21,
-        fmt11: seg.fmt >= SIFT_SEGFMT_FMT11,
-        slots: seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
-    };
-    seg.dict = crate::dict::SegDict::open(&mut seg.sr, h, format, mcxt)?;
-    seg_sr_release(&mut seg.sr);
-    Ok(seg)
 }

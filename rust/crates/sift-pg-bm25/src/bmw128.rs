@@ -15,24 +15,26 @@ pub struct SiftLive2BoundEntryC {
     pub blk: [u8; LIVE2_BLKS_PER_SB],
 }
 pub unsafe extern "C" fn sift_live2_bounds_checksum(entries: *const SiftLive2BoundEntryC, nentries: u32) -> u32 {
-    if nentries == 0 || entries.is_null() {
-        return fnv1a_32(&[]);
-    }
-    let n = nentries as usize;
-    #[cfg(not(feature = "sb-shift-3"))]
-    {
-        let slice = unsafe { sift_pg_base::guard::opt_slice(entries, n) };
-        let mut owned = Vec::with_capacity(n);
-        for e in slice {
-            owned.push(Live2BoundEntry { post_off: e.post_off, sb: e.sb, pad: e.pad, blk: e.blk });
+    unsafe {
+        if nentries == 0 || entries.is_null() {
+            return fnv1a_32(&[]);
         }
-        live2_bounds_checksum(&owned)
-    }
-    #[cfg(feature = "sb-shift-3")]
-    {
-        let nbytes = n * core::mem::size_of::<SiftLive2BoundEntryC>();
-        let bytes = unsafe { sift_pg_base::guard::opt_slice(entries.cast::<u8>(), nbytes) };
-        fnv1a_32(bytes)
+        let n = nentries as usize;
+        #[cfg(not(feature = "sb-shift-3"))]
+        {
+            let slice = sift_pg_base::guard::opt_slice(entries, n);
+            let mut owned = Vec::with_capacity(n);
+            for e in slice {
+                owned.push(Live2BoundEntry { post_off: e.post_off, sb: e.sb, pad: e.pad, blk: e.blk });
+            }
+            live2_bounds_checksum(&owned)
+        }
+        #[cfg(feature = "sb-shift-3")]
+        {
+            let nbytes = n * core::mem::size_of::<SiftLive2BoundEntryC>();
+            let bytes = sift_pg_base::guard::opt_slice(entries.cast::<u8>(), nbytes);
+            fnv1a_32(bytes)
+        }
     }
 }
 pub fn sift_rs_live2_apply_bounds(

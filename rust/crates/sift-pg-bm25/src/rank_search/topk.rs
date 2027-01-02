@@ -187,121 +187,123 @@ fn rank_candidate(
     mut score: f32,
     seg: c_int,
 ) -> Result<(), SiftError> {
-    // SAFETY: `r.plan` outlives `r`, and `seg` is either `-1` or `< p.segments.len()`.
-    let heap = unsafe {
-        let p = &*r.plan;
-        if seg == -1 { p.recheck || p.wbuf_heap } else { seg >= 0 && p.nphr > 0 && *p.segheap.add(seg as usize) }
-    };
-    let min_key = (key & !0xFFFFu64) | 1;
-    if !topk_admits(&stg.tk, score, min_key) && !tie_hit(r, &stg.tk, score) {
-        return Ok(());
-    }
-    if seg >= 0 && r.posok {
-        let ok_ph = crate::phrase_api::phrases_hold(
-            unsafe { &mut *r.phrpos },
-            seg,
-            ((sift_key_block(key) as usize) & (SIFT_SB_PAGES - 1)) as i32,
-            ((key & 0xFFFF) as i32) - 1,
-        );
-        if !ok_ph {
+    unsafe {
+        let p = &mut *r.plan;
+        let heap =
+            if seg == -1 { p.recheck || p.wbuf_heap } else { seg >= 0 && p.nphr > 0 && *p.segheap.add(seg as usize) };
+        let min_key = (key & !0xFFFFu64) | 1;
+        if !topk_admits(&stg.tk, score, min_key) && !tie_hit(r, &stg.tk, score) {
             return Ok(());
         }
-    }
-    if !heap && r.ties && !topk_admits(&stg.tk, score, min_key) && r.spill.is_none() {
-        if stg.lazy.len() == stg.lazy.capacity() {
-            let cap = (stg.lazy.capacity() * 2).max(256);
-            let need_bytes =
-                ((stg.tk.cap as usize) + stg.ties.capacity()) * size_of::<SiftHit>() + cap * size_of::<SiftLazyHit>();
-            if r.spill_ok && !rank_fits(need_bytes) && tie_spill(r, stg)? {
+        if seg >= 0 && r.posok {
+            let ok_ph = crate::phrase_api::phrases_hold(
+                &mut *r.phrpos,
+                seg,
+                ((sift_key_block(key) as usize) & (SIFT_SB_PAGES - 1)) as i32,
+                ((key & 0xFFFF) as i32) - 1,
+            );
+            if !ok_ph {
+                return Ok(());
+            }
+        }
+        if !heap && r.ties && !topk_admits(&stg.tk, score, min_key) && r.spill.is_none() {
+            if stg.lazy.len() == stg.lazy.capacity() {
+                let cap = (stg.lazy.capacity() * 2).max(256);
+                let need_bytes = ((stg.tk.cap as usize) + stg.ties.capacity()) * size_of::<SiftHit>()
+                    + cap * size_of::<SiftLazyHit>();
+                if r.spill_ok && !rank_fits(need_bytes) && tie_spill(r, stg)? {
+                } else {
+                    stg.lazy.reserve(cap - stg.lazy.len());
+                    stg.sync_ptrs();
+                    rank_budget(stg, stg.tk.cap)?;
+                    stg.lazy.push(SiftLazyHit { key, score, seg });
+                    stg.sync_ptrs();
+                    return Ok(());
+                }
             } else {
-                stg.lazy.reserve(cap - stg.lazy.len());
-                stg.sync_ptrs();
-                rank_budget(stg, stg.tk.cap)?;
                 stg.lazy.push(SiftLazyHit { key, score, seg });
                 stg.sync_ptrs();
                 return Ok(());
             }
-        } else {
-            stg.lazy.push(SiftLazyHit { key, score, seg });
-            stg.sync_ptrs();
+        }
+        let mut tid = sift_key_to_tid(key);
+        p.stats.candidates += 1;
+        r.verification.segment.set(seg);
+        let verify_res = crate::count::in_scratch(r.tmpcx.as_ref(), || {
+            crate::count::verify_candidate(r.verify, &mut tid, heap, |doc| {
+                rank_doc_pass_score(&*r.plan, doc, &mut score)
+            })
+        });
+        r.verification.segment.set(-1);
+        if !verify_res? {
             return Ok(());
         }
-    }
-    let mut tid = sift_key_to_tid(key);
-    unsafe { (*r.plan).stats.candidates += 1 };
-    r.verification.segment.set(seg);
-    let verify_res = crate::count::in_scratch(unsafe { r.tmpcx.as_ref() }, || {
-        crate::count::verify_candidate(r.verify, &mut tid, heap, |doc| {
-            rank_doc_pass_score(unsafe { &*r.plan }, doc, &mut score)
-        })
-    });
-    r.verification.segment.set(-1);
-    if !verify_res? {
-        return Ok(());
-    }
-    unsafe { (*r.plan).stats.verified += 1 };
-    let vis = sift_key_from_tid(tid);
-    if topk_admits(&stg.tk, score, vis) {
-        let full = stg.tk.n == stg.tk.k;
-        let evicted = if full { stg.hits[0] } else { SiftHit { key: 0, score: 0.0 } };
-        if stg.tk.n == stg.tk.cap && stg.tk.n < stg.tk.k && !rank_spill_flush(r, stg)? {
-            let ncap = stg.tk.k.min(2 * stg.tk.cap);
-            rank_budget(stg, ncap)?;
-            stg.hits.resize(ncap as usize, SiftHit { key: 0, score: 0.0 });
-            stg.sync_ptrs();
-        }
-        unsafe { sift_kern_topk_push(&raw mut stg.tk, score, vis) };
-        if r.ties && full && stg.hits[0].score == evicted.score {
-            let root = hot_take(r, evicted.key);
-            if tie_add(r, stg, evicted.key, root, evicted.score)? && root != evicted.key {
-                r.hot.insert(evicted.key, root);
-            }
-        } else if full {
-            hot_take(r, evicted.key);
-            if r.ties {
-                for &h in &stg.ties {
-                    hot_take(r, h.key);
-                }
-                stg.ties.clear();
-                stg.lazy.clear();
+        (*r.plan).stats.verified += 1;
+        let vis = sift_key_from_tid(tid);
+        if topk_admits(&stg.tk, score, vis) {
+            let full = stg.tk.n == stg.tk.k;
+            let evicted = if full { stg.hits[0] } else { SiftHit { key: 0, score: 0.0 } };
+            if stg.tk.n == stg.tk.cap && stg.tk.n < stg.tk.k && !rank_spill_flush(r, stg)? {
+                let ncap = stg.tk.k.min(2 * stg.tk.cap);
+                rank_budget(stg, ncap)?;
+                stg.hits.resize(ncap as usize, SiftHit { key: 0, score: 0.0 });
                 stg.sync_ptrs();
-                if r.spill.is_some() {
-                    rank_spill_end_rs(r);
-                    r.nhit = 0;
+            }
+            sift_kern_topk_push(&raw mut stg.tk, score, vis);
+            if r.ties && full && stg.hits[0].score == evicted.score {
+                let root = hot_take(r, evicted.key);
+                if tie_add(r, stg, evicted.key, root, evicted.score)? && root != evicted.key {
+                    r.hot.insert(evicted.key, root);
+                }
+            } else if full {
+                hot_take(r, evicted.key);
+                if r.ties {
+                    for &h in &stg.ties {
+                        hot_take(r, h.key);
+                    }
+                    stg.ties.clear();
+                    stg.lazy.clear();
+                    stg.sync_ptrs();
+                    if r.spill.is_some() {
+                        rank_spill_end_rs(r);
+                        r.nhit = 0;
+                    }
                 }
             }
+        } else if !tie_hit(r, &stg.tk, score) || !tie_add(r, stg, vis, key, score)? {
+            return Ok(());
         }
-    } else if !tie_hit(r, &stg.tk, score) || !tie_add(r, stg, vis, key, score)? {
-        return Ok(());
-    }
-    if vis != key {
-        r.hot.insert(vis, key);
+        if vis != key {
+            r.hot.insert(vis, key);
+        }
     }
     Ok(())
 }
 fn term_seek_rs(p: &mut CSiftPlan, rs: &mut RankSeg<'_>, ti: usize, gid: u32) {
-    let seg = p.segments.get_mut(rs.s);
-    let (hlb, epoch) = (rs.has_live_bounds, rs.epoch);
-    let t = &mut rs.term[ti];
-    if !t.located {
-        term_locate_bound(seg, hlb, t, gid);
-    }
-    t.sought = true;
-    if !t.present {
-        return;
-    }
-    let primary = &t.pc.read().cur;
-    t.gc = if primary.state == 1 && primary.g.gid == gid {
-        t.pc
-    } else {
-        let sc = t.sc.get_or_insert_with(|| t.pc.fork(unsafe { p.mcxt.as_ref() }));
-        if t.sce != epoch {
-            crate::posting_tf_api::post_rewind(sc.write());
-            t.sce = epoch;
+    unsafe {
+        let seg = p.segments.get_mut(rs.s);
+        let (hlb, epoch) = (rs.has_live_bounds, rs.epoch);
+        let t = &mut rs.term[ti];
+        if !t.located {
+            term_locate_bound(seg, hlb, t, gid);
         }
-        *sc
-    };
-    t.g = cur_seek(&mut t.gc.write().cur, gid).copied();
+        t.sought = true;
+        if !t.present {
+            return;
+        }
+        let primary = &t.pc.read().cur;
+        t.gc = if primary.state == 1 && primary.g.gid == gid {
+            t.pc
+        } else {
+            let sc = t.sc.get_or_insert_with(|| t.pc.fork(p.mcxt.as_ref()));
+            if t.sce != epoch {
+                crate::posting_tf_api::post_rewind(sc.write());
+                t.sce = epoch;
+            }
+            *sc
+        };
+        t.g = cur_seek(&mut t.gc.write().cur, gid).copied();
+    }
 }
 pub(super) fn rank_unit_stg(r: &mut Ranker<'_>, u: &CUnit, stg: &mut TopKStorage) -> Result<(), SiftError> {
     let s = u.seg as usize;
@@ -509,126 +511,125 @@ pub(super) fn rank_wbuf_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<
     Ok(())
 }
 pub(super) fn rank_zero_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {
-    let has_score_root = !unsafe { &*r.plan }.score_root.is_null();
-    if has_score_root && unsafe { sift_kern_topk_theta(&raw const stg.tk) } > 0.0 {
-        return Ok(());
-    }
-    let it = iter_begin_rs(unsafe { &mut *r.plan }, has_score_root)?;
-    let mut pm = <CSiftPageMatch as FromZeros>::new_zeroed();
-    let res = (|| -> Result<(), SiftError> {
-        while iter_next_rs(it, &mut pm)? {
-            for w in 0..SIFT_OFFMASK_WORDS {
-                let mut m = pm.offmask[w];
-                while m != 0 {
-                    let off = w * 64 + m.trailing_zeros() as usize + 1;
-                    let key = (u64::from(pm.blk) << 16) | (off as u64);
-                    check_interrupts_err()?;
-                    let (flt_ok, br_ok) = unsafe {
+    unsafe {
+        let p = &*r.plan;
+        if !p.score_root.is_null() && sift_kern_topk_theta(&raw const stg.tk) > 0.0 {
+            return Ok(());
+        }
+        let it = iter_begin_rs(&mut *r.plan, !p.score_root.is_null())?;
+        let mut pm = <CSiftPageMatch as FromZeros>::new_zeroed();
+        let res = (|| -> Result<(), SiftError> {
+            while iter_next_rs(&mut *it, &mut pm)? {
+                for w in 0..SIFT_OFFMASK_WORDS {
+                    let mut m = pm.offmask[w];
+                    while m != 0 {
+                        let off = w * 64 + m.trailing_zeros() as usize + 1;
+                        let key = (u64::from(pm.blk) << 16) | (off as u64);
+                        check_interrupts_err()?;
                         let p2 = &*r.plan;
-                        (
-                            p2.filter.is_null() || FilterRows::borrow(&*p2.filter.cast()).has(key),
-                            p2.bridge.is_null() || eval_tidbridge_probe_tid(&*p2.bridge, key) != SIFT_TIDPROBE_NO,
-                        )
-                    };
-                    if flt_ok && br_ok {
-                        let sure = ((pm.sure[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0;
-                        let seg_tag = if pm.recheck && !sure { -1 } else { -2 };
-                        rank_candidate(r, stg, key, 0.0, seg_tag)?;
+                        let flt_ok = p2.filter.is_null() || FilterRows::borrow(&*p2.filter.cast()).has(key);
+                        let br_ok =
+                            p2.bridge.is_null() || eval_tidbridge_probe_tid(&*p2.bridge, key) != SIFT_TIDPROBE_NO;
+                        if flt_ok && br_ok {
+                            let sure = ((pm.sure[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0;
+                            let seg_tag = if pm.recheck && !sure { -1 } else { -2 };
+                            rank_candidate(r, stg, key, 0.0, seg_tag)?;
+                        }
+                        m &= m - 1;
                     }
-                    m &= m - 1;
+                }
+                if !r.ties && stg.tk.n == stg.tk.k && pm.blk >= sift_key_block(stg.hits[0].key) {
+                    break;
                 }
             }
-            if !r.ties && stg.tk.n == stg.tk.k && pm.blk >= sift_key_block(stg.hits[0].key) {
-                break;
-            }
-        }
-        Ok(())
-    })();
-    unsafe { sift_iter_end(it) };
-    res
+            Ok(())
+        })();
+        sift_iter_end(it);
+        res
+    }
 }
 pub(super) fn rank_ready_unit(r: &mut Ranker<'_>, stg: &mut TopKStorage, u: &CUnit) -> Result<(), SiftError> {
     check_interrupts_err()?;
-    if u.maxub > unsafe { sift_kern_topk_theta(&raw const stg.tk) } {
-        rank_unit_stg(r, u, stg)?;
-    } else {
-        unsafe { (*r.plan).stats.blocks_skipped += i64::from(u.nblk) };
+    unsafe {
+        if u.maxub > sift_kern_topk_theta(&raw const stg.tk) {
+            rank_unit_stg(r, u, stg)?;
+        } else {
+            (*r.plan).stats.blocks_skipped += i64::from(u.nblk);
+        }
     }
     Ok(())
 }
 pub(super) fn rank_units_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {
-    let (complement, no_score_root) = unsafe {
+    unsafe {
         let p = &*r.plan;
-        (p.complement, p.score_root.is_null())
-    };
-    if complement && no_score_root {
-        return rank_zero_rs(r, stg);
-    }
-    rank_wbuf_rs(r, stg)?;
-    if !r.windowed && (r.mode == SIFT_RM_BATCH_BMW || r.units.is_some()) {
-        if r.units.is_none() {
-            r.units = Some(Units::Own(rank_make_units(r)?));
+        if p.complement && p.score_root.is_null() {
+            return rank_zero_rs(r, stg);
         }
-        let (nunit, mut u, mut size) = (r.units().len(), 0usize, RANK_FIRST_BATCH);
-        if u < nunit {
-            let u0 = r.units()[u];
-            if u0.maxub > unsafe { sift_kern_topk_theta(&raw const stg.tk) } {
-                u += 1;
-                rank_ready_unit(r, stg, &u0)?;
+        rank_wbuf_rs(r, stg)?;
+        if !r.windowed && (r.mode == SIFT_RM_BATCH_BMW || r.units.is_some()) {
+            if r.units.is_none() {
+                r.units = Some(Units::Own(rank_make_units(r)?));
             }
-        }
-        loop {
-            if u >= nunit {
-                break;
-            }
-            let theta = unsafe { sift_kern_topk_theta(&raw const stg.tk) };
-            if r.units()[u].maxub <= theta {
-                break;
-            }
-            let end = (u + size).min(nunit);
-            let mut batch: Vec<CUnit> = Vec::with_capacity(end - u);
-            for idx in u..end {
-                let cur = r.units()[idx];
-                if cur.maxub > unsafe { sift_kern_topk_theta(&raw const stg.tk) } {
-                    batch.push(cur);
-                } else {
-                    unsafe { (*r.plan).stats.blocks_skipped += i64::from(cur.nblk) };
+            let (nunit, mut u, mut size) = (r.units().len(), 0usize, RANK_FIRST_BATCH);
+            if u < nunit {
+                let u0 = r.units()[u];
+                if u0.maxub > sift_kern_topk_theta(&raw const stg.tk) {
+                    u += 1;
+                    rank_ready_unit(r, stg, &u0)?;
                 }
-            }
-            u = end;
-            sift_host::sort::sort_by_key(&mut batch[..], |c| (c.seg, c.gid));
-            for cur in &batch {
-                rank_ready_unit(r, stg, cur)?;
-            }
-            size = RANK_BATCH;
-        }
-        let skipped: i64 = r.units()[u..].iter().map(|unit| i64::from(unit.nblk)).sum();
-        unsafe { (*r.plan).stats.blocks_skipped += skipped };
-    } else {
-        rank_visit_phase(PHASE_RANK_UNITS_STREAMED);
-        let seed = if r.k > 0 { rank_seed_units_rs(r) } else { Vec::new() };
-        let size = if r.mode == SIFT_RM_BATCH_BMW { RANK_FIRST_BATCH } else { 1 };
-        for u in &seed {
-            rank_ready_unit(r, stg, u)?;
-        }
-        let ns = unsafe { (&*r.plan).segments.len() };
-        for s in 0..ns {
-            if !unit_stream_open_range_rs(r, s, 0, u32::MAX, &seed) {
-                continue;
             }
             loop {
-                let batch = unit_stream_batch_rs(r, s, &stg.tk, size)?;
-                if batch.is_empty() {
+                if u >= nunit {
                     break;
                 }
-                for u in &batch {
-                    rank_ready_unit(r, stg, u)?;
+                let theta = sift_kern_topk_theta(&raw const stg.tk);
+                if r.units()[u].maxub <= theta {
+                    break;
+                }
+                let end = (u + size).min(nunit);
+                let mut batch: Vec<CUnit> = Vec::with_capacity(end - u);
+                for idx in u..end {
+                    let cur = r.units()[idx];
+                    if cur.maxub > sift_kern_topk_theta(&raw const stg.tk) {
+                        batch.push(cur);
+                    } else {
+                        (*r.plan).stats.blocks_skipped += i64::from(cur.nblk);
+                    }
+                }
+                u = end;
+                sift_host::sort::sort_by_key(&mut batch[..], |c| (c.seg, c.gid));
+                for cur in &batch {
+                    rank_ready_unit(r, stg, cur)?;
+                }
+                size = RANK_BATCH;
+            }
+            (*r.plan).stats.blocks_skipped += r.units()[u..].iter().map(|unit| i64::from(unit.nblk)).sum::<i64>();
+        } else {
+            rank_visit_phase(PHASE_RANK_UNITS_STREAMED);
+            let seed = if r.k > 0 { rank_seed_units_rs(r) } else { Vec::new() };
+            let size = if r.mode == SIFT_RM_BATCH_BMW { RANK_FIRST_BATCH } else { 1 };
+            for u in &seed {
+                rank_ready_unit(r, stg, u)?;
+            }
+            let ns = (&*r.plan).segments.len();
+            for s in 0..ns {
+                if !unit_stream_open_range_rs(r, s, 0, u32::MAX, &seed) {
+                    continue;
+                }
+                loop {
+                    let batch = unit_stream_batch_rs(r, s, &stg.tk, size)?;
+                    if batch.is_empty() {
+                        break;
+                    }
+                    for u in &batch {
+                        rank_ready_unit(r, stg, u)?;
+                    }
                 }
             }
         }
-    }
-    if !no_score_root {
-        rank_zero_rs(r, stg)?;
+        if !(*r.plan).score_root.is_null() {
+            rank_zero_rs(r, stg)?;
+        }
     }
     Ok(())
 }

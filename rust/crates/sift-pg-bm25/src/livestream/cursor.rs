@@ -34,182 +34,191 @@ fn term_open<'a>(
     c: &mut CSiftSegCursor<'a>,
     pool: &'a RefCell<Readers<'a>>,
 ) -> Result<&'a mut super::StreamWork<'a>, SiftError> {
-    let mut pool = pool.borrow_mut();
-    let w = if let Some(head) = pool.free.take() {
-        pool.free = head.next.take();
-        head
-    } else {
-        if pool.made >= pool.want {
-            return Err(SiftError::invariant("sift: merge inputs exceed their planned overlap depth"));
-        }
-        let nw = work_new_rs(pool.cxt)?;
-        pool.made += 1;
-        nw
-    };
-    c.pc = seg_post_open(unsafe { &mut *c.s.seg }, &c.found, Some(w.tcxt), true);
-    c.pr = ptr::null_mut();
-    c.s.n = 0;
-    c.ri = 0;
-    c.group_rank = 0;
-    c.w = STREAM_SLICES as i32;
-    c.rank = 0;
-    Ok(w)
+    unsafe {
+        let mut pool = pool.borrow_mut();
+        let w = if let Some(head) = pool.free.take() {
+            pool.free = head.next.take();
+            head
+        } else {
+            if pool.made >= pool.want {
+                return Err(SiftError::invariant("sift: merge inputs exceed their planned overlap depth"));
+            }
+            let nw = work_new_rs(pool.cxt)?;
+            pool.made += 1;
+            nw
+        };
+        c.pc = seg_post_open(&mut *c.s.seg, &c.found, Some(w.tcxt), true);
+        c.pr = ptr::null_mut();
+        c.s.n = 0;
+        c.ri = 0;
+        c.group_rank = 0;
+        c.w = STREAM_SLICES as i32;
+        c.rank = 0;
+        Ok(w)
+    }
 }
 pub(crate) fn open_cursor<'a>(
     seg: &'a mut CSiftSegment,
     pool: Option<&'a RefCell<Readers<'a>>>,
     lo: Option<&[u8]>,
 ) -> Result<&'a mut CSiftSegCursor<'a>, SiftError> {
-    let seg_ptr = core::ptr::from_mut(seg);
-    let cxt = unsafe { mcxt_create(pg_mcxt_current().as_ref(), c"sift cursor", true)? };
-    let _old_mcxt = crate::dispatch::switch_context(Some(cxt));
-    let res = (|| -> Result<&mut CSiftSegCursor<'_>, SiftError> {
-        let raw =
-            alloc_typed::<CSiftSegCursor<'_>>(Some(cxt), 1, true, false)?.as_mut_ptr().cast::<CSiftSegCursor<'_>>();
-        let c = unsafe { &mut *raw };
-        let seg_ref = unsafe { &mut *seg_ptr };
-        c.cxt = cxt.as_ptr();
-        c.pool = pool;
-        c.s.seg = seg_ptr;
-        c.s.dirty = (seg_ref.entry.flags & SIFT_SEG_DIRTY) != 0;
-        c.s.nf = sift_seg_index_nfields(seg_ref);
-        c.page = SIFT_SB_PAGES as i32;
-        c.wd = SIFT_OFFMASK_WORDS as i32;
-        c.next_sb = seg_ref.header().sb_lo;
-        if pool.is_some() {
-            c.dit = own_box(Some(cxt), seg_ref.dict_mut().iter(lo)?)?;
+    unsafe {
+        let seg = core::ptr::from_mut(seg);
+        let cxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift cursor", true)?;
+        let _old_mcxt = crate::dispatch::switch_context(Some(cxt));
+        let res = (|| -> Result<&mut CSiftSegCursor<'_>, SiftError> {
+            let raw =
+                alloc_typed::<CSiftSegCursor<'_>>(Some(cxt), 1, true, false)?.as_mut_ptr().cast::<CSiftSegCursor<'_>>();
+            let c = &mut *raw;
+            c.cxt = cxt.as_ptr();
+            c.pool = pool;
+            c.s.seg = seg;
+            c.s.dirty = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
+            c.s.nf = sift_seg_index_nfields(&mut *seg);
+            c.page = SIFT_SB_PAGES as i32;
+            c.wd = SIFT_OFFMASK_WORDS as i32;
+            c.next_sb = (*seg).header().sb_lo;
+            if pool.is_some() {
+                c.dit = own_box(Some(cxt), (*seg).dict_mut().iter(lo)?)?;
+            }
+            Ok(c)
+        })();
+        drop(_old_mcxt);
+        if res.is_err() {
+            pg_mcxt_delete(Some(cxt));
         }
-        Ok(c)
-    })();
-    drop(_old_mcxt);
-    if res.is_err() {
-        pg_mcxt_delete(Some(cxt));
+        res
     }
-    res
 }
 impl CSiftSegCursor<'_> {
     pub(crate) fn next_doc(&mut self) -> Result<Option<(u64, u16, &[u16])>, SiftError> {
-        let c = self;
-        let seg = unsafe { &mut *c.s.seg };
-        if c.s.nf > 0 && !c.s.legacy.bound() && seg.fmt < SIFT_SEGFMT_FIELDDL {
-            c.s.legacy = sift_seg_legacy_field_dl(seg, c.s.nf, unsafe { c.cxt.as_ref() });
-        }
-        while c.m == 0 {
-            c.wd += 1;
-            if (c.wd as usize) < SIFT_OFFMASK_WORDS {
-                c.m = c.live[c.wd as usize];
-                continue;
+        unsafe {
+            let c = self;
+            let seg = &mut *c.s.seg;
+            if c.s.nf > 0 && !c.s.legacy.bound() && seg.fmt < SIFT_SEGFMT_FIELDDL {
+                c.s.legacy = sift_seg_legacy_field_dl(seg, c.s.nf, c.cxt.as_ref());
             }
-            c.page += 1;
-            while (c.page as usize) < SIFT_SB_PAGES {
-                let p = c.page as usize;
-                if ((c.ch.pagemask[p / 64] >> (p % 64)) & 1) != 0 {
-                    break;
+            while c.m == 0 {
+                c.wd += 1;
+                if (c.wd as usize) < SIFT_OFFMASK_WORDS {
+                    c.m = c.live[c.wd as usize];
+                    continue;
                 }
                 c.page += 1;
-            }
-            if (c.page as usize) < SIFT_SB_PAGES {
-                c.row =
-                    seg_page_rs(seg, &c.ch, c.page as usize, Some(&mut c.live))?.map_or(ptr::null(), <[u16]>::as_ptr);
-                if c.ch.dirty {
-                    seg_page_live_rs(seg, &c.ch, c.page as usize, &mut c.live)?;
+                while (c.page as usize) < SIFT_SB_PAGES {
+                    let p = c.page as usize;
+                    if ((c.ch.pagemask[p / 64] >> (p % 64)) & 1) != 0 {
+                        break;
+                    }
+                    c.page += 1;
                 }
-                c.wd = 0;
-                c.m = c.live[0];
-                continue;
+                if (c.page as usize) < SIFT_SB_PAGES {
+                    c.row = seg_page_rs(seg, &c.ch, c.page as usize, Some(&mut c.live))?
+                        .map_or(ptr::null(), <[u16]>::as_ptr);
+                    if c.ch.dirty {
+                        seg_page_live_rs(seg, &c.ch, c.page as usize, &mut c.live)?;
+                    }
+                    c.wd = 0;
+                    c.m = c.live[0];
+                    continue;
+                }
+                if c.docs_started {
+                    c.next_sb = c.ch.sb + 1;
+                }
+                let sb_hi = seg.header().sb_hi;
+                let got = if c.next_sb > sb_hi { false } else { seg_docs_next_rs(seg, c.next_sb, &mut c.ch)? };
+                if !got {
+                    sift_seg_release_sb(&mut *seg);
+                    return Ok(None);
+                }
+                c.docs_started = true;
+                c.ch.dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
+                c.page = -1;
+                c.wd = SIFT_OFFMASK_WORDS as i32;
+                check_interrupts_err()?;
             }
-            if c.docs_started {
-                c.next_sb = c.ch.sb + 1;
+            let o = (c.wd as usize) * 64 + c.m.trailing_zeros() as usize;
+            c.m &= c.m - 1;
+            let k = (u64::from(c.ch.sb * (SIFT_SB_PAGES as u32) + (c.page as u32)) << 16) | ((o + 1) as u64);
+            if seg.first_live == 0 {
+                seg.first_live = k;
             }
-            let sb_hi = seg.header().sb_hi;
-            let got = if c.next_sb > sb_hi { false } else { seg_docs_next_rs(seg, c.next_sb, &mut c.ch)? };
-            if !got {
-                sift_seg_release_sb(seg);
-                return Ok(None);
+            let dl = *c.row.add(o);
+            if c.s.nf > 0 {
+                sift_seg_doc_fields(seg, &c.ch, c.page, o as i32, &c.s.legacy, &mut c.fdl[..c.s.nf as usize]);
             }
-            c.docs_started = true;
-            c.ch.dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
-            c.page = -1;
-            c.wd = SIFT_OFFMASK_WORDS as i32;
-            check_interrupts_err()?;
+            Ok(Some((k, dl, &c.fdl[..c.s.nf.max(0) as usize])))
         }
-        let o = (c.wd as usize) * 64 + c.m.trailing_zeros() as usize;
-        c.m &= c.m - 1;
-        let k = (u64::from(c.ch.sb * (SIFT_SB_PAGES as u32) + (c.page as u32)) << 16) | ((o + 1) as u64);
-        if seg.first_live == 0 {
-            seg.first_live = k;
-        }
-        let dl = unsafe { *c.row.add(o) };
-        if c.s.nf > 0 {
-            sift_seg_doc_fields(seg, &c.ch, c.page, o as i32, &c.s.legacy, &mut c.fdl[..c.s.nf as usize]);
-        }
-        Ok(Some((k, dl, &c.fdl[..c.s.nf.max(0) as usize])))
     }
     pub(crate) fn next_term(&mut self) -> Result<Option<(&[u8], u64, bool)>, SiftError> {
-        let c = self;
-        let pool = c.pool.ok_or_else(|| SiftError::invariant("sift: document reader has no terms"))?;
-        if c.work.is_some() {
-            return Err(SiftError::invariant("sift: a merge input left its postings unread"));
-        }
-        loop {
-            let (dict, dit) = unsafe { ((*c.s.seg).dict_mut(), &mut *c.dit) };
-            let Some((found, meta)) = dit.advance(dict, None, None)? else {
-                return Ok(None);
-            };
-            c.found = meta;
-            let b0 = found[0];
-            c.s.field =
-                if sift_field_term(b0, c.s.nf.max(0) as usize) { c_int::from(b0 - SIFT_FIELD_BASE) } else { -1 };
-            let mut live = true;
-            if c.s.dirty && (c.found.flags & SIFT_TERM_POS) == 0 {
-                c.work = Some(term_open(c, pool)?);
-                let cnt = stream_live_count(&mut c.s, unsafe { &mut *c.pc });
-                term_close(c);
-                live = cnt? != 0;
+        unsafe {
+            let c = self;
+            let pool = c.pool.ok_or_else(|| SiftError::invariant("sift: document reader has no terms"))?;
+            if c.work.is_some() {
+                return Err(SiftError::invariant("sift: a merge input left its postings unread"));
             }
-            if live {
-                return Ok(Some((found, u64::from(c.found.df), c.found.flags & SIFT_TERM_POS != 0)));
+            loop {
+                let dict = (*c.s.seg).dict_mut();
+                let Some((found, meta)) = (*c.dit).advance(dict, None, None)? else {
+                    return Ok(None);
+                };
+                c.found = meta;
+                let b0 = found[0];
+                c.s.field =
+                    if sift_field_term(b0, c.s.nf.max(0) as usize) { c_int::from(b0 - SIFT_FIELD_BASE) } else { -1 };
+                let mut live = true;
+                if c.s.dirty && (c.found.flags & SIFT_TERM_POS) == 0 {
+                    c.work = Some(term_open(c, pool)?);
+                    let cnt = stream_live_count(&mut c.s, &mut *c.pc);
+                    term_close(c);
+                    live = cnt? != 0;
+                }
+                if live {
+                    return Ok(Some((found, u64::from(c.found.df), c.found.flags & SIFT_TERM_POS != 0)));
+                }
             }
         }
     }
     pub(crate) fn next_posting(&mut self) -> Result<Option<(u64, u8, u16)>, SiftError> {
-        let c = self;
-        let pool = c.pool.ok_or_else(|| SiftError::invariant("sift: document reader has no postings"))?;
-        let sw = if let Some(ref mut sw) = c.work {
-            &mut **sw
-        } else {
-            if c.s.field >= 0 && !c.s.legacy.bound() && unsafe { (*c.s.seg).fmt } < SIFT_SEGFMT_FIELDDL {
-                c.s.legacy = sift_seg_legacy_field_dl(unsafe { &mut *c.s.seg }, c.s.nf, unsafe { c.cxt.as_ref() });
+        unsafe {
+            let c = self;
+            let pool = c.pool.ok_or_else(|| SiftError::invariant("sift: document reader has no postings"))?;
+            let sw = if let Some(ref mut sw) = c.work {
+                &mut **sw
+            } else {
+                if c.s.field >= 0 && !c.s.legacy.bound() && (*c.s.seg).fmt < SIFT_SEGFMT_FIELDDL {
+                    c.s.legacy = sift_seg_legacy_field_dl(&mut *c.s.seg, c.s.nf, c.cxt.as_ref());
+                }
+                let work = term_open(c, pool)?;
+                &mut **c.work.insert(work)
+            };
+            while c.ri == c.s.n {
+                c.s.n = 0;
+                c.ri = 0;
+                if c.w as usize == STREAM_SLICES {
+                    c.group_rank += c.rank;
+                    check_interrupts_err()?;
+                    let cur = crate::posting_api::sift_post_cursor(c.pc);
+                    let Some(group) = cur_next(&mut *cur) else {
+                        term_close(c);
+                        return Ok(None);
+                    };
+                    c.group = *group;
+                    stream_group_tf(sw, &mut *c.pc, &c.group)?;
+                    c.w = 0;
+                    c.rank = 0;
+                }
+                let mut pool = pool.borrow_mut();
+                let docs = pool.docs.get(&mut c.spare, &mut *c.s.seg, c.group.gid)?;
+                let w_idx = c.w as usize;
+                c.w += 1;
+                let added = stream_slice_add(&mut c.s, sw, &c.group, docs, w_idx, c.rank, c.group_rank, None, None)?;
+                c.rank += added;
             }
-            let work = term_open(c, pool)?;
-            &mut **c.work.insert(work)
-        };
-        while c.ri == c.s.n {
-            c.s.n = 0;
-            c.ri = 0;
-            if c.w as usize == STREAM_SLICES {
-                c.group_rank += c.rank;
-                check_interrupts_err()?;
-                let cur = unsafe { &mut *crate::posting_api::sift_post_cursor(c.pc) };
-                let Some(group) = cur_next(cur) else {
-                    term_close(c);
-                    return Ok(None);
-                };
-                c.group = *group;
-                stream_group_tf(sw, unsafe { &mut *c.pc }, &c.group)?;
-                c.w = 0;
-                c.rank = 0;
-            }
-            let mut pool = pool.borrow_mut();
-            let docs = pool.docs.get(&mut c.spare, unsafe { &mut *c.s.seg }, c.group.gid)?;
-            let w_idx = c.w as usize;
-            c.w += 1;
-            let added = stream_slice_add(&mut c.s, sw, &c.group, docs, w_idx, c.rank, c.group_rank, None, None)?;
-            c.rank += added;
+            let ri = c.ri as usize;
+            c.ri += 1;
+            Ok(Some((sw.keys[ri], sw.tf[ri], sw.dl[ri])))
         }
-        let ri = c.ri as usize;
-        c.ri += 1;
-        Ok(Some((sw.keys[ri], sw.tf[ri], sw.dl[ri])))
     }
     pub(crate) fn posting_positions(&mut self) -> Result<&[u8], SiftError> {
         unsafe {

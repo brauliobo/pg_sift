@@ -247,25 +247,25 @@ impl PlanSegments {
     }
     /// Each directory entry has a separate segment. Plans bound to one state must run sequentially.
     pub(crate) fn bind(st: &mut CSiftIndexState) -> Result<(Self, crate::host::CxSlice<i32>), sift_host::SiftError> {
-        let entries = crate::dispatch::live::pg_dir_segs(unsafe { &*st.dir });
-        let n = entries.len().max(1);
-        let cx = unsafe { st.mcxt.as_ref() };
-        let slots =
-            crate::host::alloc_typed::<PlanSegmentSlot>(cx, n, false, false)?.as_mut_ptr().cast::<PlanSegmentSlot>();
-        let buffers = crate::host::alloc_typed::<i32>(cx, n, false, false)?.as_mut_ptr().cast::<i32>();
-        let mut len = 0;
-        let mut nw = 0;
-        for (i, entry) in entries.iter().enumerate() {
-            if entry.kind == sift_abi::format::SIFT_SEG_IMMUTABLE {
-                let seg = NonNull::from(crate::eval::relax::state_segment(st, i)?);
-                unsafe { slots.add(len).write(PlanSegmentSlot(seg)) };
-                len += 1;
-            } else {
-                unsafe { buffers.add(nw).write(i as i32) };
-                nw += 1;
-            }
-        }
         unsafe {
+            let entries = crate::dispatch::live::pg_dir_segs(&*st.dir);
+            let n = entries.len().max(1);
+            let cx = st.mcxt.as_ref();
+            let slots = crate::host::alloc_typed::<PlanSegmentSlot>(cx, n, false, false)?
+                .as_mut_ptr()
+                .cast::<PlanSegmentSlot>();
+            let buffers = crate::host::alloc_typed::<i32>(cx, n, false, false)?.as_mut_ptr().cast::<i32>();
+            let mut len = 0;
+            let mut nw = 0;
+            for (i, entry) in entries.iter().enumerate() {
+                if entry.kind == sift_abi::format::SIFT_SEG_IMMUTABLE {
+                    slots.add(len).write(PlanSegmentSlot(NonNull::from(crate::eval::relax::state_segment(st, i)?)));
+                    len += 1;
+                } else {
+                    buffers.add(nw).write(i as i32);
+                    nw += 1;
+                }
+            }
             Ok((
                 Self(Some(NonNull::from(crate::guard::opt_slice_mut(slots, len)))),
                 crate::host::CxSlice::bind(crate::guard::opt_slice(buffers, nw)),

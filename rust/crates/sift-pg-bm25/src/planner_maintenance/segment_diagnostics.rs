@@ -47,115 +47,117 @@ impl Xoshiro {
 }
 use sift_abi::varint::put_varint;
 pub(super) fn position_blocks(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
-    let args = host::position_args(call);
-    let mut rng = Xoshiro::new(args.value);
-    let (n, mut bad) = (args.count as i32, 0i64);
-    let mcxt = unsafe { pg_mcxt_current() };
-    for b in 0..n {
-        let k = (1 + rng.range(0, (SIFT_POS_EVERY - 1) as u64)) as usize;
-        let mode = (b % 6) as u32;
-        let mut cnt = [0u32; SIFT_POS_EVERY];
-        let mut off = [0usize; SIFT_POS_EVERY + 1];
-        let mut exp = Vec::with_capacity(4096);
-        let mut rec = Vec::with_capacity(8192);
-        let mut lend = [0usize; SIFT_POS_EVERY];
-        for i in 0..k {
-            let first = if mode == 5 {
-                (1u32 << 30) + rng.range(0, 1000) as u32
-            } else if mode == 0 {
-                0
-            } else {
-                ((rng.next_u64() as u32) >> 1) >> (rng.range(0, 30) as u32)
-            };
-            cnt[i] = if mode == 0 {
-                1
-            } else if mode == 4 && i == 0 {
-                3000
-            } else if mode == 2 {
-                (1 + rng.range(0, 59)) as u32
-            } else {
-                (1 + rng.range(0, 3)) as u32
-            };
-            let mut pos = first;
-            exp.push(pos);
-            put_varint(&mut rec, (u64::from(first) << 1) | u64::from(cnt[i] > 1));
-            if cnt[i] > 1 {
-                put_varint(&mut rec, u64::from(cnt[i] - 2));
-            }
-            for _ in 1..cnt[i] {
-                let g = if mode == 3 {
-                    rng.range(0, 100_000) as u32
-                } else if mode == 4 {
+    unsafe {
+        let args = host::position_args(call);
+        let mut rng = Xoshiro::new(args.value);
+        let (n, mut bad) = (args.count as i32, 0i64);
+        let mcxt = pg_mcxt_current();
+        for b in 0..n {
+            let k = (1 + rng.range(0, (SIFT_POS_EVERY - 1) as u64)) as usize;
+            let mode = (b % 6) as u32;
+            let mut cnt = [0u32; SIFT_POS_EVERY];
+            let mut off = [0usize; SIFT_POS_EVERY + 1];
+            let mut exp = Vec::with_capacity(4096);
+            let mut rec = Vec::with_capacity(8192);
+            let mut lend = [0usize; SIFT_POS_EVERY];
+            for i in 0..k {
+                let first = if mode == 5 {
+                    (1u32 << 30) + rng.range(0, 1000) as u32
+                } else if mode == 0 {
                     0
                 } else {
-                    rng.range(0, 40) as u32
+                    ((rng.next_u64() as u32) >> 1) >> (rng.range(0, 30) as u32)
                 };
-                put_varint(&mut rec, u64::from(g));
-                pos = pos.wrapping_add(g + 1);
+                cnt[i] = if mode == 0 {
+                    1
+                } else if mode == 4 && i == 0 {
+                    3000
+                } else if mode == 2 {
+                    (1 + rng.range(0, 59)) as u32
+                } else {
+                    (1 + rng.range(0, 3)) as u32
+                };
+                let mut pos = first;
                 exp.push(pos);
+                put_varint(&mut rec, (u64::from(first) << 1) | u64::from(cnt[i] > 1));
+                if cnt[i] > 1 {
+                    put_varint(&mut rec, u64::from(cnt[i] - 2));
+                }
+                for _ in 1..cnt[i] {
+                    let g = if mode == 3 {
+                        rng.range(0, 100_000) as u32
+                    } else if mode == 4 {
+                        0
+                    } else {
+                        rng.range(0, 40) as u32
+                    };
+                    put_varint(&mut rec, u64::from(g));
+                    pos = pos.wrapping_add(g + 1);
+                    exp.push(pos);
+                }
+                off[i + 1] = off[i] + (cnt[i] as usize);
             }
-            off[i + 1] = off[i] + (cnt[i] as usize);
-        }
-        let mut blk = SiftPosBytes { data: ptr::null_mut(), len: 0, cap: 0, mcxt };
-        let mut back = SiftPosBytes { data: ptr::null_mut(), len: 0, cap: 0, mcxt };
-        sift_posblk_put(&rec, k as u32, &mut blk);
-        let mut buf = vec![0u8; blk.len + 8];
-        unsafe { sift_pg_base::guard::copy_opt(blk.data, buf.as_mut_ptr(), blk.len) };
-        let mut same = true;
-        let leb_ok = sift_posblk_leb(&buf[..blk.len], k as u32, &mut back, &mut lend);
-        let back_slice = unsafe { opt_slice(back.data, back.len) };
-        if !leb_ok || back.len != rec.len() || back_slice != rec.as_slice() || lend[k - 1] != back.len {
-            same = false;
-        }
-        let mut bk: SiftPosBlk = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !sift_posblk_open(&mut bk, &buf[..blk.len], k as u32) {
-            same = false;
-        }
-        let mut idx = 0usize;
-        for t in 0..(2 * k) {
-            if !same {
-                break;
-            }
-            let mut v = vec![0u32; bk.cnt[idx] as usize];
-            if bk.cnt[idx] != cnt[idx]
-                || !sift_posblk_get(&mut bk, idx as u32, &mut v)
-                || v.as_slice() != &exp[off[idx]..off[idx] + cnt[idx] as usize]
-            {
+            let mut blk = SiftPosBytes { data: ptr::null_mut(), len: 0, cap: 0, mcxt };
+            let mut back = SiftPosBytes { data: ptr::null_mut(), len: 0, cap: 0, mcxt };
+            sift_posblk_put(&rec, k as u32, &mut blk);
+            let mut buf = vec![0u8; blk.len + 8];
+            sift_pg_base::guard::copy_opt(blk.data, buf.as_mut_ptr(), blk.len);
+            let mut same = true;
+            let leb_ok = sift_posblk_leb(&buf[..blk.len], k as u32, &mut back, &mut lend);
+            let back_slice = opt_slice(back.data, back.len);
+            if !leb_ok || back.len != rec.len() || back_slice != rec.as_slice() || lend[k - 1] != back.len {
                 same = false;
             }
-            idx = (idx * 7 + 3 + t) % k;
-        }
-        if !same {
-            bad += 1;
-        }
-        if blk.len > 0 {
-            let mut dmg = vec![0u8; blk.len + 8];
-            for _ in 0..64 {
-                unsafe { sift_pg_base::guard::copy_opt(blk.data, dmg.as_mut_ptr(), blk.len) };
-                dmg[blk.len..].fill(0);
-                let pos = rng.range(0, (blk.len - 1) as u64) as usize;
-                dmg[pos] = rng.next_u64() as u8;
-                back.len = 0;
-                let _ = sift_posblk_leb(&dmg[..blk.len], k as u32, &mut back, &mut lend);
-                if sift_posblk_open(&mut bk, &dmg[..blk.len], k as u32) {
-                    for i in 0..k {
-                        let mut v = vec![0u32; bk.cnt[i] as usize];
-                        if !sift_posblk_get(&mut bk, i as u32, &mut v) {
-                            break;
+            let mut bk: SiftPosBlk = sift_pg_base::zero::FromZeros::new_zeroed();
+            if !sift_posblk_open(&mut bk, &buf[..blk.len], k as u32) {
+                same = false;
+            }
+            let mut idx = 0usize;
+            for t in 0..(2 * k) {
+                if !same {
+                    break;
+                }
+                let mut v = vec![0u32; bk.cnt[idx] as usize];
+                if bk.cnt[idx] != cnt[idx]
+                    || !sift_posblk_get(&mut bk, idx as u32, &mut v)
+                    || v.as_slice() != &exp[off[idx]..off[idx] + cnt[idx] as usize]
+                {
+                    same = false;
+                }
+                idx = (idx * 7 + 3 + t) % k;
+            }
+            if !same {
+                bad += 1;
+            }
+            if blk.len > 0 {
+                let mut dmg = vec![0u8; blk.len + 8];
+                for _ in 0..64 {
+                    sift_pg_base::guard::copy_opt(blk.data, dmg.as_mut_ptr(), blk.len);
+                    dmg[blk.len..].fill(0);
+                    let pos = rng.range(0, (blk.len - 1) as u64) as usize;
+                    dmg[pos] = rng.next_u64() as u8;
+                    back.len = 0;
+                    let _ = sift_posblk_leb(&dmg[..blk.len], k as u32, &mut back, &mut lend);
+                    if sift_posblk_open(&mut bk, &dmg[..blk.len], k as u32) {
+                        for i in 0..k {
+                            let mut v = vec![0u32; bk.cnt[i] as usize];
+                            if !sift_posblk_get(&mut bk, i as u32, &mut v) {
+                                break;
+                            }
                         }
                     }
                 }
             }
+            if !blk.data.is_null() {
+                pg_pfree(blk.data);
+            }
+            if !back.data.is_null() {
+                pg_pfree(back.data);
+            }
+            host_status!(pg_check_interrupts)?;
         }
-        if !blk.data.is_null() {
-            unsafe { pg_pfree(blk.data) };
-        }
-        if !back.data.is_null() {
-            unsafe { pg_pfree(back.data) };
-        }
-        unsafe { host_status!(pg_check_interrupts) }?;
+        Ok(Some(bad as u64))
     }
-    Ok(Some(bad as u64))
 }
 /* ---- Read stats, wbuf test hooks, bridge test, build mem_sample (`bm25_test.c`) ---- */
 pub(super) fn seal_buffer(call: &HostCallInfo) -> Result<Option<u64>, SiftError> {
@@ -326,27 +328,27 @@ fn search_listed(
 ) -> Result<(), SiftError> {
     let mut keys: Vec<u64> = tids.iter().copied().map(key_of).collect();
 
-    let bridge = unsafe {
+    // SAFETY: the index is open, and everything that is made here lives in `cx` until the end of the search.
+    unsafe {
         let bridge = sift_tidbridge_create(cx.as_ptr(), (args.flags as usize) * 1024, SIFT_TBR_EXACT);
         keys.iter().for_each(|&key| sift_tidbridge_add_tid(bridge, key));
         sift_tidbridge_finalize(bridge);
-        bridge
-    };
-    keys.sort_unstable();
-    let state = crate::dispatch::eval::eval_state_open_dir(index, Some(cx), None)?;
-    let found = (|| {
-        let query = ptr::from_mut(state.query(&args.query)).cast();
-        let plan = bind_plan(state, &[unsafe { &*query }], SIFT_BIND_SCORE, None, None)?;
-        sift_plan_set_tidbridge(plan, unsafe { bridge.cast::<CSiftTidBridge>().as_ref() });
-        let listed = ptr::from_ref(&keys).cast_mut().cast();
-        let mut rank =
-            rank_begin(plan, args.limit, crate::count::Verifier { callback: Some(row_is_listed), arg: listed })?;
-        let ranked = put_ranked(&mut rank, args.limit, rows);
-        rank_end(rank);
-        ranked
-    })();
-    unsafe { sift_state_close(state) };
-    found
+        keys.sort_unstable();
+        let state = crate::dispatch::eval::eval_state_open_dir(index, Some(cx), None)?;
+        let found = (|| {
+            let query = ptr::from_mut(state.query(&args.query)).cast();
+            let plan = bind_plan(state, &[&*query], SIFT_BIND_SCORE, None, None)?;
+            sift_plan_set_tidbridge(plan, bridge.cast::<CSiftTidBridge>().as_ref());
+            let listed = ptr::from_ref(&keys).cast_mut().cast();
+            let mut rank =
+                rank_begin(plan, args.limit, crate::count::Verifier { callback: Some(row_is_listed), arg: listed })?;
+            let ranked = put_ranked(&mut rank, args.limit, rows);
+            rank_end(rank);
+            ranked
+        })();
+        sift_state_close(state);
+        found
+    }
 }
 
 /// # Safety

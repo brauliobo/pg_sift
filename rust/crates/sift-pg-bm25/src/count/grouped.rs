@@ -31,93 +31,92 @@ fn group_hash(keys: &[i64], nullmask: u8) -> u64 {
 }
 fn group_counts_add(gc: &mut CSiftGroupCounts, keys: &[i64], nullmask: u8) -> Result<(), SiftError> {
     let nk = gc.nkeys as usize;
-    if gc.ngroups == gc.cap {
-        let new_cap = if gc.cap == 0 { 64 } else { gc.cap * 2 };
-        let new_htcap = if gc.htcap == 0 { 128 } else { gc.htcap * 2 };
-        let (ks, ns, cs) =
-            ((new_cap as usize) * nk * size_of::<i64>(), new_cap as usize, (new_cap as usize) * size_of::<i64>());
-        if gc.cap == 0 {
-            gc.keys = pg_alloc_res(None, ks, false, false)?.as_mut_ptr().cast();
-            gc.nulls = pg_alloc_res(None, ns, false, false)?.as_mut_ptr().cast();
-            gc.counts = pg_alloc_res(None, cs, false, false)?.as_mut_ptr().cast();
-        } else {
-            let (old_k, old_n, old_c) = unsafe {
-                (
-                    opt_slice_mut(gc.keys.cast(), gc.cap as usize * nk * size_of::<i64>()),
-                    opt_slice_mut(gc.nulls.cast(), gc.cap as usize),
-                    opt_slice_mut(gc.counts.cast(), gc.cap as usize * size_of::<i64>()),
-                )
-            };
-            gc.keys = repalloc_res(old_k, ks, false)?.as_mut_ptr().cast();
-            gc.nulls = repalloc_res(old_n, ns, false)?.as_mut_ptr().cast();
-            gc.counts = repalloc_res(old_c, cs, false)?.as_mut_ptr().cast();
-        }
-        let slots = alloc_typed::<u32>(None, new_htcap as usize, true, false)?.as_mut_ptr().cast::<u32>();
-        let ng = gc.ngroups as usize;
-        let (slots_sl, keys_sl, nulls_sl) =
-            unsafe { (opt_slice_mut(slots, new_htcap as usize), opt_slice(gc.keys, ng * nk), opt_slice(gc.nulls, ng)) };
-        let mask = new_htcap - 1;
-        for i in 0..ng {
-            let slice = &keys_sl[i * nk..(i + 1) * nk];
-            let mut h = (group_hash(slice, nulls_sl[i]) as u32) & mask;
-            while slots_sl[h as usize] != 0 {
-                h = (h + 1) & mask;
+    unsafe {
+        if gc.ngroups == gc.cap {
+            let new_cap = if gc.cap == 0 { 64 } else { gc.cap * 2 };
+            let new_htcap = if gc.htcap == 0 { 128 } else { gc.htcap * 2 };
+            let (ks, ns, cs) =
+                ((new_cap as usize) * nk * size_of::<i64>(), new_cap as usize, (new_cap as usize) * size_of::<i64>());
+            if gc.cap == 0 {
+                gc.keys = pg_alloc_res(None, ks, false, false)?.as_mut_ptr().cast();
+                gc.nulls = pg_alloc_res(None, ns, false, false)?.as_mut_ptr().cast();
+                gc.counts = pg_alloc_res(None, cs, false, false)?.as_mut_ptr().cast();
+            } else {
+                gc.keys =
+                    repalloc_res(opt_slice_mut(gc.keys.cast(), gc.cap as usize * nk * size_of::<i64>()), ks, false)?
+                        .as_mut_ptr()
+                        .cast();
+                gc.nulls =
+                    repalloc_res(opt_slice_mut(gc.nulls.cast(), gc.cap as usize), ns, false)?.as_mut_ptr().cast();
+                gc.counts =
+                    repalloc_res(opt_slice_mut(gc.counts.cast(), gc.cap as usize * size_of::<i64>()), cs, false)?
+                        .as_mut_ptr()
+                        .cast();
             }
-            slots_sl[h as usize] = (i + 1) as u32;
+            let slots = alloc_typed::<u32>(None, new_htcap as usize, true, false)?.as_mut_ptr().cast::<u32>();
+            let slots_sl = opt_slice_mut(slots, new_htcap as usize);
+            let ng = gc.ngroups as usize;
+            let keys_sl = opt_slice(gc.keys, ng * nk);
+            let nulls_sl = opt_slice(gc.nulls, ng);
+            let mask = new_htcap - 1;
+            for i in 0..ng {
+                let slice = &keys_sl[i * nk..(i + 1) * nk];
+                let mut h = (group_hash(slice, nulls_sl[i]) as u32) & mask;
+                while slots_sl[h as usize] != 0 {
+                    h = (h + 1) & mask;
+                }
+                slots_sl[h as usize] = (i + 1) as u32;
+            }
+            pg_pfree(gc.slots);
+            gc.slots = slots;
+            gc.cap = new_cap;
+            gc.htcap = new_htcap;
         }
-        unsafe { pg_pfree(gc.slots) };
-        gc.slots = slots;
-        gc.cap = new_cap;
-        gc.htcap = new_htcap;
-    }
-    let cap_u = gc.cap as usize;
-    let (slots_sl, keys_sl, nulls_sl, counts_sl) = unsafe {
-        (
-            opt_slice_mut(gc.slots, gc.htcap as usize),
-            opt_slice_mut(gc.keys, cap_u * nk),
-            opt_slice_mut(gc.nulls, cap_u),
-            opt_slice_mut(gc.counts, cap_u),
-        )
-    };
-    let mask = gc.htcap - 1;
-    let mut h = (group_hash(keys, nullmask) as u32) & mask;
-    while slots_sl[h as usize] != 0 {
-        let idx = (slots_sl[h as usize] - 1) as usize;
-        if nulls_sl[idx] == nullmask && &keys_sl[idx * nk..(idx + 1) * nk] == keys {
-            counts_sl[idx] += 1;
-            return Ok(());
+        let cap_u = gc.cap as usize;
+        let slots_sl = opt_slice_mut(gc.slots, gc.htcap as usize);
+        let keys_sl = opt_slice_mut(gc.keys, cap_u * nk);
+        let nulls_sl = opt_slice_mut(gc.nulls, cap_u);
+        let counts_sl = opt_slice_mut(gc.counts, cap_u);
+        let mask = gc.htcap - 1;
+        let mut h = (group_hash(keys, nullmask) as u32) & mask;
+        while slots_sl[h as usize] != 0 {
+            let idx = (slots_sl[h as usize] - 1) as usize;
+            if nulls_sl[idx] == nullmask && &keys_sl[idx * nk..(idx + 1) * nk] == keys {
+                counts_sl[idx] += 1;
+                return Ok(());
+            }
+            h = (h + 1) & mask;
         }
-        h = (h + 1) & mask;
+        let idx = gc.ngroups as usize;
+        gc.ngroups += 1;
+        keys_sl[idx * nk..(idx + 1) * nk].copy_from_slice(keys);
+        nulls_sl[idx] = nullmask;
+        counts_sl[idx] = 1;
+        slots_sl[h as usize] = (idx + 1) as u32;
     }
-    let idx = gc.ngroups as usize;
-    gc.ngroups += 1;
-    keys_sl[idx * nk..(idx + 1) * nk].copy_from_slice(keys);
-    nulls_sl[idx] = nullmask;
-    counts_sl[idx] = 1;
-    slots_sl[h as usize] = (idx + 1) as u32;
     Ok(())
 }
 fn attr_get_val(ab: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
     if ab.norows || ab.row[pg].is_null() || slot >= ab.nslots[pg] {
         return (SIFT_AV_UNKNOWN, 0);
     }
-    let row = ab.row[pg];
-    if ab.width == c_int::from(SIFT_ATTR_RAW) {
-        let s = slot as usize;
-        return unsafe {
+    unsafe {
+        let row = ab.row[pg];
+        if ab.width == c_int::from(SIFT_ATTR_RAW) {
+            let s = slot as usize;
             let v = ptr::read_unaligned(row.add(s * 8).cast::<i64>());
-            (*row.add((ab.nslots[pg] as usize) * 8 + s), v)
-        };
-    }
-    let bit = (slot as u64) * (ab.width as u64);
-    let raw = unsafe { ptr::read_unaligned(row.add((bit >> 3) as usize).cast::<u64>()) };
-    let code = (raw >> (bit & 7)) & ((1u64 << (ab.width as u32)) - 1);
-    if code == 0 {
-        (SIFT_AV_NULL, 0)
-    } else if code == ab.unk {
-        (SIFT_AV_UNKNOWN, 0)
-    } else {
-        (0, (ab.base as u64).wrapping_add(code).wrapping_sub(1) as i64)
+            return (*row.add((ab.nslots[pg] as usize) * 8 + s), v);
+        }
+        let bit = (slot as u64) * (ab.width as u64);
+        let raw = ptr::read_unaligned(row.add((bit >> 3) as usize).cast::<u64>());
+        let code = (raw >> (bit & 7)) & ((1u64 << (ab.width as u32)) - 1);
+        if code == 0 {
+            (SIFT_AV_NULL, 0)
+        } else if code == ab.unk {
+            (SIFT_AV_UNKNOWN, 0)
+        } else {
+            (0, (ab.base as u64).wrapping_add(code).wrapping_sub(1) as i64)
+        }
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -181,100 +180,102 @@ fn count_group_grouped(
     verify: &mut GroupVerify<'_>,
     gc: &mut CSiftGroupCounts,
 ) -> Result<i64, SiftError> {
-    // SAFETY: `cc.plan` outlives `cc`.
-    let (nattrs, attrs_sl, filter) = unsafe {
+    unsafe {
         let plan = &*cc.plan;
-        (plan.nattrs, opt_slice(plan.attrs, plan.nattrs.max(0) as usize), plan.filter.as_ref())
-    };
-    let seg_flags = seg.entry.flags;
-    let dirty = (seg_flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(seg, g.gid)?;
-    let seg_ncols = attr_ncols(seg)?;
-    if nattrs > 0 && seg_ncols > 0 && attr_excludes(seg, g.gid, attrs_sl)? {
+        let seg_flags = seg.entry.flags;
+        let dirty = (seg_flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(seg, g.gid)?;
+        let attrs_sl = opt_slice(plan.attrs, plan.nattrs.max(0) as usize);
+        let seg_ncols = attr_ncols(seg)?;
+        if plan.nattrs > 0 && seg_ncols > 0 {
+            if attr_excludes(seg, g.gid, attrs_sl)? {
+                seg_sr_release(&mut seg.sr);
+                return Ok(0);
+            }
+        }
+        let (mut all_gcols, mut need_cols) = (true, 0u8);
+        for &col in gcols {
+            if col < seg_ncols {
+                need_cols |= 1u8 << col;
+            } else {
+                all_gcols = false;
+            }
+        }
+        for at in attrs_sl {
+            if at.col < seg_ncols {
+                need_cols |= 1u8 << at.col;
+            }
+        }
+        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+        let has_dc = if need_cols != 0 { seg_docs_rs(seg, g.gid, &mut dc)? } else { false };
+        let mut attr_blk = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];
+        let (mut cur_block, mut total) = (-1i32, 0i64);
+        let mut off = g.off;
+        for wd in 0..SIFT_PAGEMASK_WORDS {
+            let mut m = g.pages[wd];
+            while m != 0 {
+                let page = wd * 64 + m.trailing_zeros() as usize;
+                let blk = (g.gid << SIFT_SB_SHIFT) | (page as u32);
+                let mut mask = OffsetMask::default();
+                let mut unknown = OffsetMask::default();
+                let mut known = OffsetMask::default();
+                sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
+                let mut keep = fs.is_none_or(|f| filter_page_mask(plan.filter.as_ref(), f, page as i32, &mut mask));
+                if keep && dirty {
+                    keep = seg_live_mask_rs(seg, g.gid, page as i32, &mut mask)? != 0;
+                }
+                if keep {
+                    let b = (page / SIFT_BLK_PAGES) as i32;
+                    let pg = page % SIFT_BLK_PAGES;
+                    if has_dc && b != cur_block {
+                        for col in 0..seg_ncols {
+                            if (need_cols & (1u8 << col)) != 0 {
+                                block_attr(seg, &dc, b, u32::MAX, col, &mut attr_blk[col as usize])?;
+                            }
+                        }
+                        cur_block = b;
+                    }
+                    for at in attrs_sl {
+                        let ab = (has_dc && at.col < seg_ncols).then(|| &attr_blk[at.col as usize]);
+                        sift_seg_attr_page_mask(ab, pg as i32, at, &mut mask, Some(&mut unknown));
+                    }
+                    if mask.iter().any(|&v| v != 0) {
+                        if !has_dc || !all_gcols {
+                            unknown = mask;
+                        }
+                        let mut any_known = 0u64;
+                        for k in 0..SIFT_OFFMASK_WORDS {
+                            known[k] = mask[k] & !unknown[k];
+                            any_known |= known[k];
+                        }
+                        if any_known != 0 && visible_offsets(cc, blk, &mut known)? > 0 {
+                            total +=
+                                attr_group_count_bits(&attr_blk, gcols, pg, &known, None, &mut unknown, false, gc)?;
+                        }
+                        for k in 0..SIFT_OFFMASK_WORDS {
+                            let mut bits = mask[k] & unknown[k];
+                            while bits != 0 {
+                                let mut tid =
+                                    CItemPointerData::new(blk, (k * 64 + bits.trailing_zeros() as usize + 1) as u16);
+                                verify_and_count_group_tid(
+                                    &mut *cc.plan,
+                                    verify,
+                                    &mut tid,
+                                    gcols.len(),
+                                    gc,
+                                    &mut total,
+                                )?;
+                                bits &= bits - 1;
+                            }
+                        }
+                    }
+                }
+                off = off.add(g.w as usize);
+                m &= m - 1;
+            }
+        }
         seg_sr_release(&mut seg.sr);
-        return Ok(0);
+        Ok(total)
     }
-    let (mut all_gcols, mut need_cols) = (true, 0u8);
-    for &col in gcols {
-        if col < seg_ncols {
-            need_cols |= 1u8 << col;
-        } else {
-            all_gcols = false;
-        }
-    }
-    for at in attrs_sl {
-        if at.col < seg_ncols {
-            need_cols |= 1u8 << at.col;
-        }
-    }
-    let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-    let has_dc = if need_cols != 0 { seg_docs_rs(seg, g.gid, &mut dc)? } else { false };
-    let mut attr_blk = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];
-    let (mut cur_block, mut total) = (-1i32, 0i64);
-    let mut off = g.off;
-    for wd in 0..SIFT_PAGEMASK_WORDS {
-        let mut m = g.pages[wd];
-        while m != 0 {
-            let page = wd * 64 + m.trailing_zeros() as usize;
-            let blk = (g.gid << SIFT_SB_SHIFT) | (page as u32);
-            let mut mask = OffsetMask::default();
-            let mut unknown = OffsetMask::default();
-            let mut known = OffsetMask::default();
-            unsafe { sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize) };
-            let mut keep = fs.is_none_or(|f| filter_page_mask(filter, f, page as i32, &mut mask));
-            if keep && dirty {
-                keep = seg_live_mask_rs(seg, g.gid, page as i32, &mut mask)? != 0;
-            }
-            if keep {
-                let b = (page / SIFT_BLK_PAGES) as i32;
-                let pg = page % SIFT_BLK_PAGES;
-                if has_dc && b != cur_block {
-                    for col in 0..seg_ncols {
-                        if (need_cols & (1u8 << col)) != 0 {
-                            block_attr(seg, &dc, b, u32::MAX, col, &mut attr_blk[col as usize])?;
-                        }
-                    }
-                    cur_block = b;
-                }
-                for at in attrs_sl {
-                    let ab = (has_dc && at.col < seg_ncols).then(|| &attr_blk[at.col as usize]);
-                    sift_seg_attr_page_mask(ab, pg as i32, at, &mut mask, Some(&mut unknown));
-                }
-                if mask.iter().any(|&v| v != 0) {
-                    if !has_dc || !all_gcols {
-                        unknown = mask;
-                    }
-                    let mut any_known = 0u64;
-                    for k in 0..SIFT_OFFMASK_WORDS {
-                        known[k] = mask[k] & !unknown[k];
-                        any_known |= known[k];
-                    }
-                    if any_known != 0 && visible_offsets(cc, blk, &mut known)? > 0 {
-                        total += attr_group_count_bits(&attr_blk, gcols, pg, &known, None, &mut unknown, false, gc)?;
-                    }
-                    for k in 0..SIFT_OFFMASK_WORDS {
-                        let mut bits = mask[k] & unknown[k];
-                        while bits != 0 {
-                            let mut tid =
-                                CItemPointerData::new(blk, (k * 64 + bits.trailing_zeros() as usize + 1) as u16);
-                            verify_and_count_group_tid(
-                                unsafe { &mut *cc.plan },
-                                verify,
-                                &mut tid,
-                                gcols.len(),
-                                gc,
-                                &mut total,
-                            )?;
-                            bits &= bits - 1;
-                        }
-                    }
-                }
-            }
-            off = unsafe { off.add(g.w as usize) };
-            m &= m - 1;
-        }
-    }
-    seg_sr_release(&mut seg.sr);
-    Ok(total)
 }
 #[allow(clippy::too_many_arguments)]
 fn verify_and_count_group_tid(

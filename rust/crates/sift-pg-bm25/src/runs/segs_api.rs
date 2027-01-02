@@ -55,20 +55,22 @@ pub fn sift_seg_read_plan_admit(
     }
     let mut ranges = [(0, 0); MAX_MERGE_FANIN];
     let cnt = segs.len().min(MAX_MERGE_FANIN);
-    for (range, seg) in ranges.iter_mut().zip(segs) {
-        *range = (seg.sb_lo, seg.sb_hi);
+    unsafe {
+        for (range, seg) in ranges.iter_mut().zip(segs) {
+            *range = (seg.sb_lo, seg.sb_hi);
+        }
+        let (count, workers, stream) = sift_rs_seg_read_plan_admit(
+            &ranges[..cnt],
+            max_workers,
+            sift_seg_input_bytes(),
+            sift_seg_term_bytes(),
+            sift_seg_sb_bytes(),
+            |n| budget_for(n),
+        );
+        *out_workers = workers;
+        *out_stream = stream;
+        count
     }
-    let (count, workers, stream) = sift_rs_seg_read_plan_admit(
-        &ranges[..cnt],
-        max_workers,
-        sift_seg_input_bytes(),
-        sift_seg_term_bytes(),
-        sift_seg_sb_bytes(),
-        |n| unsafe { budget_for(n) },
-    );
-    *out_workers = workers;
-    *out_stream = stream;
-    count
 }
 fn with_readers<T>(
     segs: &mut [&mut CSiftSegment],
@@ -77,43 +79,51 @@ fn with_readers<T>(
     lo: Option<&CSiftTermCut>,
     merge: impl FnOnce(&mut [CRunReader<'_>], bool) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let ns = segs.len();
-    let rd_ptr = alloc_typed::<CRunReader<'_>>(None, ns, true, false)?.as_mut_ptr().cast::<CRunReader<'_>>();
-    let rd = unsafe { opt_slice_mut(rd_ptr, ns) };
-    let mut readers = None;
-    if terms {
-        let mut plan = CSegReadPlan::default();
-        for seg in segs.iter() {
-            sift_seg_read_plan_add(&mut plan, &seg.entry);
-        }
-        let docs_b =
-            sift_rs_seg_read_plan_docs(&plan, merge_reader_bytes(budget), sift_seg_term_bytes(), sift_seg_sb_bytes());
-        readers = Some(crate::livestream::open_pool(unsafe { &*pg_mcxt_current() }, docs_b, plan.depth)?);
-    }
-    let mut positions = true;
-    let lower = lo.map(CSiftTermCut::bytes);
-    for (i, (r, seg_ref)) in rd.iter_mut().zip(segs.iter_mut()).enumerate() {
-        let hdr = seg_ref.header();
-        r.idx = i as i32;
-        r.klo = seg_ref.first_live.max((u64::from(hdr.sb_lo) * (SIFT_SB_PAGES as u64)) << 16);
-        r.khi = (((u64::from(hdr.sb_hi) + 1) * (SIFT_SB_PAGES as u64)) << 16) - 1;
-        r.haspos = (seg_ref.entry.flags & SIFT_SEG_POSITIONS) != 0;
-        let cursor = crate::livestream::open_cursor(seg_ref, readers.as_ref(), lower)?;
-        r.nf = sift_seg_cursor_nfields(cursor);
-        r.sc = Some(cursor);
-        positions &= r.haspos;
+    unsafe {
+        let ns = segs.len();
+        let rd = opt_slice_mut(
+            alloc_typed::<CRunReader<'_>>(None, ns, true, false)?.as_mut_ptr().cast::<CRunReader<'_>>(),
+            ns,
+        );
+        let mut readers = None;
         if terms {
-            super::reader::reader_next_term_rs(r)?;
+            let mut plan = CSegReadPlan::default();
+            for seg in segs.iter() {
+                sift_seg_read_plan_add(&mut plan, &seg.entry);
+            }
+            let docs_b = sift_rs_seg_read_plan_docs(
+                &plan,
+                merge_reader_bytes(budget),
+                sift_seg_term_bytes(),
+                sift_seg_sb_bytes(),
+            );
+            readers = Some(crate::livestream::open_pool(&*pg_mcxt_current(), docs_b, plan.depth)?);
         }
-    }
-    let result = merge(rd, positions);
-    pg_mem_sample();
-    for r in rd {
-        if let Some(cursor) = r.sc.take() {
-            sift_seg_cursor_close(cursor);
+        let mut positions = true;
+        let lower = lo.map(CSiftTermCut::bytes);
+        for (i, (r, seg_ref)) in rd.iter_mut().zip(segs.iter_mut()).enumerate() {
+            let hdr = seg_ref.header();
+            r.idx = i as i32;
+            r.klo = seg_ref.first_live.max((u64::from(hdr.sb_lo) * (SIFT_SB_PAGES as u64)) << 16);
+            r.khi = (((u64::from(hdr.sb_hi) + 1) * (SIFT_SB_PAGES as u64)) << 16) - 1;
+            r.haspos = (seg_ref.entry.flags & SIFT_SEG_POSITIONS) != 0;
+            let cursor = crate::livestream::open_cursor(seg_ref, readers.as_ref(), lower)?;
+            r.nf = sift_seg_cursor_nfields(cursor);
+            r.sc = Some(cursor);
+            positions &= r.haspos;
+            if terms {
+                super::reader::reader_next_term_rs(r)?;
+            }
         }
+        let result = merge(rd, positions);
+        pg_mem_sample();
+        for r in rd {
+            if let Some(cursor) = r.sc.take() {
+                sift_seg_cursor_close(cursor);
+            }
+        }
+        result
     }
-    result
 }
 pub fn sift_segs_cuts(
     segs: &mut [&mut CSiftSegment],
@@ -251,43 +261,46 @@ pub fn sift_run_from_segment<'cx>(
     seg: &mut CSiftSegment,
     mcxt: &'cx sift_abi::HostMemCtx,
 ) -> Option<&'cx mut CSiftRun> {
-    let ndocs = unwrap_or_raise(live_docs(seg));
-    if ndocs == 0 {
-        return None;
+    unsafe {
+        let ndocs = unwrap_or_raise(live_docs(seg));
+        if ndocs == 0 {
+            return None;
+        }
+        let nf = sift_seg_index_nfields(seg);
+        let budget = seg_maint_budget();
+        let mut _mcxt = Some(crate::dispatch::switch_context(Some(mcxt)));
+        let run_ptr = run_new(Some(mcxt), crate::runs::RunFiles::default(), 0, 0, nf);
+        let mut ds = DumpState { io: FromZeros::new_zeroed(), prev: 0, ndocs, nf, run: &mut *run_ptr };
+        ds.io.spool = Some(unwrap_or_raise(run_open_write(ds.run)));
+        ds.io.cap = IO_BUF.min(BLCKSZ.max(budget / 16)) as i32;
+        let buf_raw =
+            unwrap_or_raise(pg_alloc_res(Some(mcxt), ds.io.cap as usize, true, false)).as_mut_ptr().cast::<u8>();
+        ds.io.buf = buf_raw;
+        ds.run.ndocs = ndocs;
+        let seg_flags = (&*seg).entry.flags;
+        let seg_gen = (&*seg).entry.seg_gen;
+        unwrap_or_raise((|| -> Result<(), SiftError> {
+            io_varint_rs(&mut ds.io, ndocs)?;
+            io_varint_rs(&mut ds.io, u64::from((seg_flags & SIFT_SEG_POSITIONS) != 0))?;
+            io_varint_rs(&mut ds.io, nf as u64)?;
+            io_varint_rs(&mut ds.io, 0)
+        })());
+        unwrap_or_raise(crate::livestream::stream_segment(&mut *seg, budget / 2, &mut ds));
+        if ds.ndocs != 0 {
+            let err = SiftError::invariant(format!(
+                "sift: segment {seg_gen} lists {ndocs} live docs but streamed another number"
+            ));
+            _mcxt = None;
+            raise_sift_err(err);
+        }
+        unwrap_or_raise((|| -> Result<(), SiftError> {
+            io_varint_rs(&mut ds.io, 0)?;
+            super::io::io_flush_rs(&mut ds.io)?;
+            ds.io.storage()?.rewind()
+        })());
+        ds.run.spool = ds.io.spool.take();
+        pg_pfree(buf_raw);
+        drop(_mcxt);
+        Some(ds.run)
     }
-    let nf = sift_seg_index_nfields(seg);
-    let budget = seg_maint_budget();
-    let mut _mcxt = Some(crate::dispatch::switch_context(Some(mcxt)));
-    let run_ptr = run_new(Some(mcxt), crate::runs::RunFiles::default(), 0, 0, nf);
-    let mut ds = DumpState { io: FromZeros::new_zeroed(), prev: 0, ndocs, nf, run: run_ptr };
-    ds.io.spool = Some(unwrap_or_raise(run_open_write(ds.run)));
-    ds.io.cap = IO_BUF.min(BLCKSZ.max(budget / 16)) as i32;
-    let buf_raw = unwrap_or_raise(pg_alloc_res(Some(mcxt), ds.io.cap as usize, true, false)).as_mut_ptr().cast::<u8>();
-    ds.io.buf = buf_raw;
-    ds.run.ndocs = ndocs;
-    let seg_flags = seg.entry.flags;
-    let seg_gen = seg.entry.seg_gen;
-    unwrap_or_raise((|| -> Result<(), SiftError> {
-        io_varint_rs(&mut ds.io, ndocs)?;
-        io_varint_rs(&mut ds.io, u64::from((seg_flags & SIFT_SEG_POSITIONS) != 0))?;
-        io_varint_rs(&mut ds.io, nf as u64)?;
-        io_varint_rs(&mut ds.io, 0)
-    })());
-    unwrap_or_raise(crate::livestream::stream_segment(seg, budget / 2, &mut ds));
-    if ds.ndocs != 0 {
-        let err = SiftError::invariant(format!(
-            "sift: segment {seg_gen} lists {ndocs} live docs but streamed another number"
-        ));
-        _mcxt = None;
-        raise_sift_err(err);
-    }
-    unwrap_or_raise((|| -> Result<(), SiftError> {
-        io_varint_rs(&mut ds.io, 0)?;
-        super::io::io_flush_rs(&mut ds.io)?;
-        ds.io.storage()?.rewind()
-    })());
-    ds.run.spool = ds.io.spool.take();
-    unsafe { pg_pfree(buf_raw) };
-    drop(_mcxt);
-    Some(ds.run)
 }

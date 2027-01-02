@@ -74,24 +74,22 @@ pub(super) fn io_flush_rs(io: &mut CRunIO) -> Result<(), SiftError> {
         return Ok(());
     }
     let raw_len = io.len as usize;
-    if io.lz4 && pg_lz4_supported() {
-        let bound = pg_lz4_bound(io.cap);
-        let (src, dst) = unsafe {
-            (
-                crate::guard::opt_slice(io.buf, io.len.max(0) as usize),
-                crate::guard::opt_slice_mut(io.cbuf, bound.max(0) as usize),
-            )
-        };
-        let clen = pg_lz4_compress(src, dst);
-        let hdr: [u32; 2] = if clen > 0 && clen < io.len { [raw_len as u32, clen as u32] } else { [raw_len as u32, 0] };
-        io_write_rs(io, unsafe { crate::guard::opt_slice(hdr.as_ptr().cast(), size_of::<[u32; 2]>()) })?;
-        if hdr[1] != 0 {
-            io_write_rs(io, unsafe { crate::guard::opt_slice(io.cbuf, clen as usize) })?;
+    unsafe {
+        if io.lz4 && pg_lz4_supported() {
+            let bound = pg_lz4_bound(io.cap);
+            let src = crate::guard::opt_slice(io.buf, io.len.max(0) as usize);
+            let clen = pg_lz4_compress(src, crate::guard::opt_slice_mut(io.cbuf, bound.max(0) as usize));
+            let hdr: [u32; 2] =
+                if clen > 0 && clen < io.len { [raw_len as u32, clen as u32] } else { [raw_len as u32, 0] };
+            io_write_rs(io, crate::guard::opt_slice(hdr.as_ptr().cast(), size_of::<[u32; 2]>()))?;
+            if hdr[1] != 0 {
+                io_write_rs(io, crate::guard::opt_slice(io.cbuf, clen as usize))?;
+            } else {
+                io_write_rs(io, crate::guard::opt_slice(io.buf, raw_len))?;
+            }
         } else {
-            io_write_rs(io, unsafe { crate::guard::opt_slice(io.buf, raw_len) })?;
+            io_write_rs(io, crate::guard::opt_slice(io.buf, raw_len))?;
         }
-    } else {
-        io_write_rs(io, unsafe { crate::guard::opt_slice(io.buf, raw_len) })?;
     }
     io.off += raw_len as u64;
     io.len = 0;
@@ -140,50 +138,46 @@ pub(super) fn io_seek_phys_rs(io: &mut InputIo<'_>, phys_off: u64) -> Result<(),
     Ok(())
 }
 pub(super) fn io_refill_rs(io: &mut InputIo<'_>) -> Result<u8, SiftError> {
-    if io.lz4 && pg_lz4_supported() {
-        let mut hdr = [0u32; 2];
-        let got =
-            io_read_rs(io, unsafe { crate::guard::opt_slice_mut(hdr.as_mut_ptr().cast(), size_of::<[u32; 2]>()) })?;
-        if got != size_of::<[u32; 2]>() || hdr[0] == 0 || hdr[0] > io.cap as u32 {
-            return Err(SiftError::invariant("sift: unexpected end or corrupt chunk in compressed build run"));
+    unsafe {
+        if io.lz4 && pg_lz4_supported() {
+            let mut hdr = [0u32; 2];
+            let got = io_read_rs(io, crate::guard::opt_slice_mut(hdr.as_mut_ptr().cast(), size_of::<[u32; 2]>()))?;
+            if got != size_of::<[u32; 2]>() || hdr[0] == 0 || hdr[0] > io.cap as u32 {
+                return Err(SiftError::invariant("sift: unexpected end or corrupt chunk in compressed build run"));
+            }
+            if hdr[1] == 0 {
+                io_read_exact_rs(io, crate::guard::opt_slice_mut(io.buf, hdr[0] as usize))?;
+            } else {
+                let bound = pg_lz4_bound(io.cap).max(0) as u32;
+                if hdr[1] > bound {
+                    return Err(SiftError::invariant("sift: corrupt compressed build run chunk"));
+                }
+                io_read_exact_rs(io, crate::guard::opt_slice_mut(io.cbuf, hdr[1] as usize))?;
+                let src = crate::guard::opt_slice(io.cbuf, hdr[1] as usize);
+                let dec = pg_lz4_decompress(src, crate::guard::opt_slice_mut(io.buf, hdr[0] as usize));
+                if dec != hdr[0] as i32 {
+                    return Err(SiftError::invariant("sift: LZ4 decompression failed in build run"));
+                }
+            }
+            io.len = hdr[0] as i32;
+            io.pos = 1;
+            return Ok(*io.buf);
         }
-        if hdr[1] == 0 {
-            io_read_exact_rs(io, unsafe { crate::guard::opt_slice_mut(io.buf, hdr[0] as usize) })?;
+        if io.slice_end != 0 {
+            io.storage()?.seek(io.phys_off)?;
+            let want = (io.cap as u64).min(io.slice_end.saturating_sub(io.phys_off)) as usize;
+            io.len = io_read_rs(io, crate::guard::opt_slice_mut(io.buf, want))? as i32;
         } else {
-            let bound = pg_lz4_bound(io.cap).max(0) as u32;
-            if hdr[1] > bound {
-                return Err(SiftError::invariant("sift: corrupt compressed build run chunk"));
-            }
-            io_read_exact_rs(io, unsafe { crate::guard::opt_slice_mut(io.cbuf, hdr[1] as usize) })?;
-            let (src, dst) = unsafe {
-                (
-                    crate::guard::opt_slice(io.cbuf, hdr[1] as usize),
-                    crate::guard::opt_slice_mut(io.buf, hdr[0] as usize),
-                )
-            };
-            let dec = pg_lz4_decompress(src, dst);
-            if dec != hdr[0] as i32 {
-                return Err(SiftError::invariant("sift: LZ4 decompression failed in build run"));
-            }
+            io.len = io_read_rs(io, crate::guard::opt_slice_mut(io.buf, io.cap as usize))? as i32;
         }
-        io.len = hdr[0] as i32;
+        io.pos = 0;
+        if io.len == 0 {
+            return Err(SiftError::invariant("sift: unexpected end of a build run"));
+        }
+        let b = *io.buf;
         io.pos = 1;
-        return Ok(unsafe { *io.buf });
+        Ok(b)
     }
-    if io.slice_end != 0 {
-        io.storage()?.seek(io.phys_off)?;
-        let want = (io.cap as u64).min(io.slice_end.saturating_sub(io.phys_off)) as usize;
-        io.len = io_read_rs(io, unsafe { crate::guard::opt_slice_mut(io.buf, want) })? as i32;
-    } else {
-        io.len = io_read_rs(io, unsafe { crate::guard::opt_slice_mut(io.buf, io.cap as usize) })? as i32;
-    }
-    io.pos = 0;
-    if io.len == 0 {
-        return Err(SiftError::invariant("sift: unexpected end of a build run"));
-    }
-    let b = unsafe { *io.buf };
-    io.pos = 1;
-    Ok(b)
 }
 #[inline]
 pub(super) fn io_byte_rs(io: &mut InputIo<'_>) -> Result<u8, SiftError> {
@@ -209,19 +203,21 @@ pub(super) fn io_get_varint_rs(io: &mut InputIo<'_>) -> Result<u64, SiftError> {
     }
 }
 pub fn sift_rs_r3_io_init_write(io_ref: &mut CRunIO, run_ref: &mut CSiftRun, budget: usize) -> Result<(), SiftError> {
-    if run_ref.files.fileset.is_some() {
-        run_ref.resident_limit = runs_limit_resident(run_ref.resident_limit);
-    }
-    io_ref.spool = Some(crate::runs::entry::run_open_write(run_ref)?);
-    let cap = IO_BUF.min(BLCKSZ.max(budget / 16));
-    io_ref.cap = cap as i32;
-    io_ref.buf = pg_alloc_res(None, cap, true, false)?.as_mut_ptr().cast();
-    if pg_lz4_supported() {
-        let hdr: [u32; 2] = [RUN_LZ4_MAGIC, io_ref.cap as u32];
-        io_ref.lz4 = true;
-        let bound = pg_lz4_bound(io_ref.cap).max(1) as usize;
-        io_ref.cbuf = pg_alloc_res(None, bound, true, false)?.as_mut_ptr().cast();
-        io_write_rs(io_ref, unsafe { crate::guard::opt_slice(hdr.as_ptr().cast(), size_of::<[u32; 2]>()) })?;
+    unsafe {
+        if run_ref.files.fileset.is_some() {
+            run_ref.resident_limit = runs_limit_resident(run_ref.resident_limit);
+        }
+        io_ref.spool = Some(crate::runs::entry::run_open_write(run_ref)?);
+        let cap = IO_BUF.min(BLCKSZ.max(budget / 16));
+        io_ref.cap = cap as i32;
+        io_ref.buf = pg_alloc_res(None, cap, true, false)?.as_mut_ptr().cast();
+        if pg_lz4_supported() {
+            let hdr: [u32; 2] = [RUN_LZ4_MAGIC, io_ref.cap as u32];
+            io_ref.lz4 = true;
+            let bound = pg_lz4_bound(io_ref.cap).max(1) as usize;
+            io_ref.cbuf = pg_alloc_res(None, bound, true, false)?.as_mut_ptr().cast();
+            io_write_rs(io_ref, crate::guard::opt_slice(hdr.as_ptr().cast(), size_of::<[u32; 2]>()))?;
+        }
     }
     Ok(())
 }

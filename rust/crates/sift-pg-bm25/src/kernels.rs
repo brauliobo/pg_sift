@@ -138,21 +138,21 @@ pub unsafe extern "C" fn sift_kern_tf_encode(
     tf: *const u8,
     count: u32,
 ) {
-    if count == 0 {
-        return;
-    }
-    let (p, tf_s) = unsafe { (&mut *pos, sift_pg_base::guard::opt_slice(tf, count as usize)) };
-    let l1_len = ((p.rank as usize) + (count as usize)).div_ceil(8);
-    let nib_len = ((p.nib as usize) + (count as usize)).div_ceil(2);
-    let esc_len = (p.esc as usize) + (count as usize);
-    let (l1_s, nib_s, esc_s) = unsafe {
-        (
+    unsafe {
+        if count == 0 {
+            return;
+        }
+        let (p, tf_s) = (&mut *pos, sift_pg_base::guard::opt_slice(tf, count as usize));
+        let l1_len = ((p.rank as usize) + (count as usize)).div_ceil(8);
+        let nib_len = ((p.nib as usize) + (count as usize)).div_ceil(2);
+        let esc_len = (p.esc as usize) + (count as usize);
+        let (l1_s, nib_s, esc_s) = (
             sift_pg_base::guard::opt_slice_mut(l1, l1_len),
             crate::guard::opt_slice_mut(nib, nib_len),
             crate::guard::opt_slice_mut(esc, esc_len),
-        )
-    };
-    tf_encode_slice(l1_s, nib_s, esc_s, &mut p.rank, &mut p.nib, &mut p.esc, tf_s);
+        );
+        tf_encode_slice(l1_s, nib_s, esc_s, &mut p.rank, &mut p.nib, &mut p.esc, tf_s);
+    }
 }
 pub unsafe extern "C" fn sift_kern_topk_init(t: *mut SiftTopK, buf: *mut SiftHit, cap: i64, k: i64) {
     unsafe {

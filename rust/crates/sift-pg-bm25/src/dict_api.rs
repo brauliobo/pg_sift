@@ -87,22 +87,24 @@ impl TermDictionaryWriter {
         pool: &mut CSiftSpoolPool,
         arena: Option<NonNull<SiftSpoolArena>>,
     ) -> Result<Self, SiftError> {
-        if external && !fmt64 {
-            return Err(SiftError::invariant("sift: external FST requires a 64-bit dictionary"));
+        unsafe {
+            if external && !fmt64 {
+                return Err(SiftError::invariant("sift: external FST requires a 64-bit dictionary"));
+            }
+            let fst = if fmt64 && !external {
+                let spool = alloc_dict_spool(pool, arena)?;
+                Some(FstOutput::Local(FstStream::new()?, spool))
+            } else {
+                None
+            };
+            let entries = alloc_dict_spool(pool, arena)?;
+            let index = alloc_dict_spool(pool, arena)?;
+            let state = DictWriterState::new(packed, pos2, fmt64, seg_sw_tell(sw));
+            Ok(Self {
+                state: ContextBox::new(pg_mcxt_current().as_ref(), state)?,
+                output: DictionaryOutput { entries, index, fst },
+            })
         }
-        let fst = if fmt64 && !external {
-            let spool = alloc_dict_spool(pool, arena)?;
-            Some(FstOutput::Local(FstStream::new()?, spool))
-        } else {
-            None
-        };
-        let entries = alloc_dict_spool(pool, arena)?;
-        let index = alloc_dict_spool(pool, arena)?;
-        let state = DictWriterState::new(packed, pos2, fmt64, seg_sw_tell(sw));
-        Ok(Self {
-            state: ContextBox::new(unsafe { pg_mcxt_current().as_ref() }, state)?,
-            output: DictionaryOutput { entries, index, fst },
-        })
     }
     pub(crate) fn adopt(&mut self, spool: RunSpool, estimate: u64) {
         self.output.fst = Some(FstOutput::External(spool, estimate));

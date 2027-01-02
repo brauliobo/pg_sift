@@ -84,23 +84,25 @@ fn lbcur_ub(
     gid: u32,
 ) -> [f32; SIFT_BLKS_PER_SB] {
     let mut ub = [0.0f32; SIFT_BLKS_PER_SB];
-    let ub_accum = unsafe { (*sift_kern.load(AtomOrd::Acquire)).ub_accum };
-    for i in 0..c.nterms {
-        let t = &terms[c.first_term + i];
-        let pos = c.tpos[i];
-        if pos >= t.ngb {
-            continue;
+    unsafe {
+        let ub_accum = (*sift_kern.load(AtomOrd::Acquire)).ub_accum;
+        for i in 0..c.nterms {
+            let t = &terms[c.first_term + i];
+            let pos = c.tpos[i];
+            if pos >= t.ngb {
+                continue;
+            }
+            let b = rank_group_bound(t, pos);
+            if b.gid != gid {
+                continue;
+            }
+            let bb = term_blk_bounds(seg, has_live_bounds, t.post_off, gid, &b.blk_bound);
+            if c.nterms == 1 {
+                ub_accum(ub.as_mut_ptr(), bb.as_ptr(), t.ubw, SIFT_BLKS_PER_SB as i32);
+                return ub;
+            }
+            crate::rank_bounds::units::ub_accum_max(&mut ub, &bb, t.ubw);
         }
-        let b = rank_group_bound(t, pos);
-        if b.gid != gid {
-            continue;
-        }
-        let bb = term_blk_bounds(seg, has_live_bounds, t.post_off, gid, &b.blk_bound);
-        if c.nterms == 1 {
-            unsafe { ub_accum(ub.as_mut_ptr(), bb.as_ptr(), t.ubw, SIFT_BLKS_PER_SB as i32) };
-            return ub;
-        }
-        crate::rank_bounds::units::ub_accum_max(&mut ub, &bb, t.ubw);
     }
     ub
 }
@@ -147,56 +149,58 @@ fn leaf_required(p: &CSiftPlan, leaf: usize) -> bool {
 fn make_stream(p: &CSiftPlan, rs: &RankSeg<'_>, mode: c_int) -> UnitStream {
     let mut cur = Vec::new();
     let (mut seg_ub, mut seg_ub_d, mut dead) = (0.0f32, 0.0f64, false);
-    for (i, l) in unsafe { sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize) }.iter().enumerate() {
-        if !l.scoring {
-            continue;
+    unsafe {
+        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize).iter().enumerate() {
+            if !l.scoring {
+                continue;
+            }
+            seg_ub += rs.lmax[i];
+            seg_ub_d += f64::from(rs.lmax[i]);
+            let nt = *l.nterms.add(rs.s) as usize;
+            if nt == 0 {
+                dead |= mode == SIFT_RM_CONJUNCTIVE && leaf_required(p, i);
+                continue;
+            }
+            cur.push(LeafBoundCur {
+                leaf: i,
+                lmax: rs.lmax[i],
+                first_term: rs.first[i],
+                nterms: nt,
+                tpos: vec![0; nt],
+                cur_gid: u32::MAX,
+            });
         }
-        seg_ub += rs.lmax[i];
-        seg_ub_d += f64::from(rs.lmax[i]);
-        let nt = unsafe { *l.nterms.add(rs.s) } as usize;
-        if nt == 0 {
-            dead |= mode == SIFT_RM_CONJUNCTIVE && leaf_required(p, i);
-            continue;
-        }
-        cur.push(LeafBoundCur {
-            leaf: i,
-            lmax: rs.lmax[i],
-            first_term: rs.first[i],
-            nterms: nt,
-            tpos: vec![0; nt],
-            cur_gid: u32::MAX,
+        sift_host::sort::sort_by(&mut cur[..], &mut |a, b| {
+            if a.lmax != b.lmax {
+                if a.lmax < b.lmax { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater }
+            } else {
+                a.leaf.cmp(&b.leaf)
+            }
         });
-    }
-    sift_host::sort::sort_by(&mut cur[..], &mut |a, b| {
-        if a.lmax != b.lmax {
-            if a.lmax < b.lmax { core::cmp::Ordering::Less } else { core::cmp::Ordering::Greater }
-        } else {
-            a.leaf.cmp(&b.leaf)
-        }
-    });
-    let mut req = Vec::new();
-    if mode == SIFT_RM_CONJUNCTIVE {
-        for (k, c) in cur.iter().enumerate() {
-            if leaf_required(p, c.leaf) {
-                req.push(k);
+        let mut req = Vec::new();
+        if mode == SIFT_RM_CONJUNCTIVE {
+            for (k, c) in cur.iter().enumerate() {
+                if leaf_required(p, c.leaf) {
+                    req.push(k);
+                }
             }
         }
-    }
-    UnitStream {
-        _s: rs.s,
-        seed: Vec::new(),
-        seed_i: 0,
-        cur,
-        pivot: 0,
-        below: 0.0,
-        req,
-        exhausted: false,
-        dead,
-        seg_ub,
-        seg_ub_d,
-        sb_lo: 0,
-        sb_hi: u32::MAX,
-        cand: cand_iter_init_rs(None, None, 1, 0),
+        UnitStream {
+            _s: rs.s,
+            seed: Vec::new(),
+            seed_i: 0,
+            cur,
+            pivot: 0,
+            below: 0.0,
+            req,
+            exhausted: false,
+            dead,
+            seg_ub,
+            seg_ub_d,
+            sb_lo: 0,
+            sb_hi: u32::MAX,
+            cand: cand_iter_init_rs(None, None, 1, 0),
+        }
     }
 }
 fn unit_at(
@@ -524,118 +528,119 @@ pub(crate) fn unit_stream_open_range_rs(r: &mut Ranker<'_>, s: usize, sb_lo: u32
     if r.seg[s].root.get().is_none() {
         return false;
     }
-    let p = unsafe { &*r.plan };
-    let mut st = match r.seg[s].stream.take() {
-        Some(existing) => existing,
-        None => make_stream(p, &r.seg[s], r.mode),
-    };
-    st.seed.clear();
-    st.seed.extend(seed.iter().map(|u| (u.seg, u.gid)));
-    st.seed_i = 0;
-    st.sb_lo = sb_lo;
-    st.sb_hi = sb_hi;
-    st.exhausted = false;
-    st.pivot = 0;
-    st.below = 0.0;
-    if r.seg[s].inverted {
-        let h = p.segments.get(s).header();
-        st.cand = cand_iter_init_rs(
-            unsafe { p.filter.as_ref() },
-            unsafe { p.bridge.as_ref() },
-            sb_lo.max(h.sb_lo),
-            sb_hi.min(h.sb_hi),
-        );
-    } else {
-        let terms = &r.seg[s].term;
-        for c in &mut st.cur {
-            lbcur_settle(c, terms, sb_lo);
+    unsafe {
+        let p = &*r.plan;
+        let mut st = match r.seg[s].stream.take() {
+            Some(existing) => existing,
+            None => make_stream(p, &r.seg[s], r.mode),
+        };
+        st.seed.clear();
+        st.seed.extend(seed.iter().map(|u| (u.seg, u.gid)));
+        st.seed_i = 0;
+        st.sb_lo = sb_lo;
+        st.sb_hi = sb_hi;
+        st.exhausted = false;
+        st.pivot = 0;
+        st.below = 0.0;
+        if r.seg[s].inverted {
+            let h = p.segments.get(s).header();
+            st.cand = cand_iter_init_rs(p.filter.as_ref(), p.bridge.as_ref(), sb_lo.max(h.sb_lo), sb_hi.min(h.sb_hi));
+        } else {
+            let terms = &r.seg[s].term;
+            for c in &mut st.cur {
+                lbcur_settle(c, terms, sb_lo);
+            }
         }
+        let ok = !st.dead;
+        r.seg[s].stream = Some(st);
+        ok
     }
-    let ok = !st.dead;
-    r.seg[s].stream = Some(st);
-    ok
 }
 pub(crate) fn unit_stream_next_theta_rs(r: &mut Ranker<'_>, s: usize, theta: f32) -> Result<Option<CUnit>, SiftError> {
-    let Some(mut st) = r.seg[s].stream.take() else {
-        return Ok(None);
-    };
-    let p = unsafe { &mut *r.plan };
-    let hlb = r.seg[s].has_live_bounds;
-    let inv = r.seg[s].inverted;
-    let nl = p.nleaves as usize;
-    r.ubp.resize(nl, None);
-    let res = (|| -> Result<Option<CUnit>, SiftError> {
-        loop {
-            check_interrupts_err()?;
-            if st.exhausted || st.seg_ub <= theta {
-                return Ok(None);
-            }
-            let gid = if inv {
-                cand_iter_next_rs(&mut st.cand, p)
-            } else if !st.req.is_empty() {
-                stream_aligned_gid(&mut st, &r.seg[s].term, p.nleaves, theta)
-            } else {
-                stream_union_gid(&mut st, &r.seg[s].term, p.nleaves, theta)?
-            };
-            if gid == u32::MAX || gid > st.sb_hi {
-                return Ok(None);
-            }
-            while st.seed_i < st.seed.len()
-                && (st.seed[st.seed_i].0 < s as i32 || (st.seed[st.seed_i].0 == s as i32 && st.seed[st.seed_i].1 < gid))
-            {
-                st.seed_i += 1;
-            }
-            let seeded = st.seed_i < st.seed.len() && st.seed[st.seed_i].0 == s as i32 && st.seed[st.seed_i].1 == gid;
-            let made = if seeded {
-                None
-            } else if inv {
-                unit_at(p, &r.seg[s], gid, &mut r.ubp)
-            } else {
-                let terms = &r.seg[s].term;
-                r.ubp.fill(None);
-                let mut ub = st.below;
-                for k in st.pivot..st.cur.len() {
-                    let c = &mut st.cur[k];
-                    lbcur_advance_to(c, terms, gid);
-                    if c.cur_gid == gid {
-                        let arr = lbcur_ub(p.segments.get_mut(s), hlb, c, terms, gid);
-                        ub += f64::from(ub_max(&arr));
-                        r.ubp[c.leaf] = Some(arr);
-                    }
+    unsafe {
+        let Some(mut st) = r.seg[s].stream.take() else {
+            return Ok(None);
+        };
+        let p = &mut *r.plan;
+        let hlb = r.seg[s].has_live_bounds;
+        let inv = r.seg[s].inverted;
+        let nl = p.nleaves as usize;
+        r.ubp.resize(nl, None);
+        let res = (|| -> Result<Option<CUnit>, SiftError> {
+            loop {
+                check_interrupts_err()?;
+                if st.exhausted || st.seg_ub <= theta {
+                    return Ok(None);
                 }
-                if st.pivot > 0 && ub * sum_ub_slack(p.nleaves) <= f64::from(theta) {
-                    None
+                let gid = if inv {
+                    cand_iter_next_rs(&mut st.cand, p)
+                } else if !st.req.is_empty() {
+                    stream_aligned_gid(&mut st, &r.seg[s].term, p.nleaves, theta)
                 } else {
-                    for k in 0..st.pivot {
+                    stream_union_gid(&mut st, &r.seg[s].term, p.nleaves, theta)?
+                };
+                if gid == u32::MAX || gid > st.sb_hi {
+                    return Ok(None);
+                }
+                while st.seed_i < st.seed.len()
+                    && (st.seed[st.seed_i].0 < s as i32
+                        || (st.seed[st.seed_i].0 == s as i32 && st.seed[st.seed_i].1 < gid))
+                {
+                    st.seed_i += 1;
+                }
+                let seeded =
+                    st.seed_i < st.seed.len() && st.seed[st.seed_i].0 == s as i32 && st.seed[st.seed_i].1 == gid;
+                let made = if seeded {
+                    None
+                } else if inv {
+                    unit_at(p, &r.seg[s], gid, &mut r.ubp)
+                } else {
+                    let terms = &r.seg[s].term;
+                    r.ubp.fill(None);
+                    let mut ub = st.below;
+                    for k in st.pivot..st.cur.len() {
                         let c = &mut st.cur[k];
                         lbcur_advance_to(c, terms, gid);
                         if c.cur_gid == gid {
-                            r.ubp[c.leaf] = Some(lbcur_ub(p.segments.get_mut(s), hlb, c, terms, gid));
+                            let arr = lbcur_ub(p.segments.get_mut(s), hlb, c, terms, gid);
+                            ub += f64::from(ub_max(&arr));
+                            r.ubp[c.leaf] = Some(arr);
                         }
                     }
-                    unit_make_rs(p, s, gid, &r.ubp)
-                }
-            };
-            if gid == st.sb_hi {
-                st.exhausted = true;
-            } else if !inv {
-                let terms = &r.seg[s].term;
-                for k in st.pivot..st.cur.len() {
-                    if st.cur[k].cur_gid <= gid {
-                        lbcur_advance_to(&mut st.cur[k], terms, gid + 1);
+                    if st.pivot > 0 && ub * sum_ub_slack(p.nleaves) <= f64::from(theta) {
+                        None
+                    } else {
+                        for k in 0..st.pivot {
+                            let c = &mut st.cur[k];
+                            lbcur_advance_to(c, terms, gid);
+                            if c.cur_gid == gid {
+                                r.ubp[c.leaf] = Some(lbcur_ub(p.segments.get_mut(s), hlb, c, terms, gid));
+                            }
+                        }
+                        unit_make_rs(p, s, gid, &r.ubp)
+                    }
+                };
+                if gid == st.sb_hi {
+                    st.exhausted = true;
+                } else if !inv {
+                    let terms = &r.seg[s].term;
+                    for k in st.pivot..st.cur.len() {
+                        if st.cur[k].cur_gid <= gid {
+                            lbcur_advance_to(&mut st.cur[k], terms, gid + 1);
+                        }
                     }
                 }
-            }
-            if let Some(u) = made {
-                if u.maxub > theta {
-                    return Ok(Some(u));
+                if let Some(u) = made {
+                    if u.maxub > theta {
+                        return Ok(Some(u));
+                    }
+                    p.stats.blocks_skipped += i64::from(u.nblk);
                 }
-                p.stats.blocks_skipped += i64::from(u.nblk);
             }
-        }
-    })();
-    r.seg[s].stream = Some(st);
-    res
+        })();
+        r.seg[s].stream = Some(st);
+        res
+    }
 }
 pub(crate) fn unit_stream_batch_rs(
     r: &mut Ranker<'_>,

@@ -73,54 +73,57 @@ pub(crate) fn cand_iter_init_rs(
     }
 }
 pub(crate) fn cand_iter_next_rs(it: &mut CandIter, plan: &CSiftPlan) -> u32 {
-    let (filter, bridge) = unsafe { (plan.filter.as_ref(), plan.bridge.as_ref()) };
-    if let (Some(f), Some(b)) = (filter, bridge) {
-        let (fsbs, bsbs) = unsafe { (opt_slice(f.sb, f.nsb.max(0) as usize), opt_slice(b.sbs, b.nsbs as usize)) };
-        while (it.fi as usize) < fsbs.len() && (it.bi as usize) < bsbs.len() {
-            let fs = &fsbs[it.fi as usize];
-            let bs = &bsbs[it.bi as usize];
-            if fs.sb > it.sb_hi || bs.sb > it.sb_hi {
-                return u32::MAX;
-            }
-            if fs.sb < bs.sb {
-                it.fi += 1;
-            } else if bs.sb < fs.sb {
-                it.bi += 1;
-            } else {
-                it.fi += 1;
-                it.bi += 1;
-                if (0..SIFT_PAGEMASK_WORDS).any(|w| (fs.pages[w] & bs.page_mask[w]) != 0) {
-                    return fs.sb;
+    unsafe {
+        let (filter, bridge) = (plan.filter.as_ref(), plan.bridge.as_ref());
+        if let (Some(f), Some(b)) = (filter, bridge) {
+            let fsbs = opt_slice(f.sb, f.nsb.max(0) as usize);
+            let bsbs = opt_slice(b.sbs, b.nsbs as usize);
+            while (it.fi as usize) < fsbs.len() && (it.bi as usize) < bsbs.len() {
+                let fs = &fsbs[it.fi as usize];
+                let bs = &bsbs[it.bi as usize];
+                if fs.sb > it.sb_hi || bs.sb > it.sb_hi {
+                    return u32::MAX;
+                }
+                if fs.sb < bs.sb {
+                    it.fi += 1;
+                } else if bs.sb < fs.sb {
+                    it.bi += 1;
+                } else {
+                    it.fi += 1;
+                    it.bi += 1;
+                    if (0..SIFT_PAGEMASK_WORDS).any(|w| (fs.pages[w] & bs.page_mask[w]) != 0) {
+                        return fs.sb;
+                    }
                 }
             }
+            return u32::MAX;
         }
-        return u32::MAX;
-    }
-    let next_single = |idx: &mut usize, len: usize, sb_hi: u32, sb_at: &dyn Fn(usize) -> u32| -> u32 {
-        if *idx < len {
-            let sb = sb_at(*idx);
-            if sb <= sb_hi {
-                *idx += 1;
-                return sb;
+        let next_single = |idx: &mut usize, len: usize, sb_hi: u32, sb_at: &dyn Fn(usize) -> u32| -> u32 {
+            if *idx < len {
+                let sb = sb_at(*idx);
+                if sb <= sb_hi {
+                    *idx += 1;
+                    return sb;
+                }
             }
+            u32::MAX
+        };
+        if let Some(f) = filter {
+            let mut idx = it.fi as usize;
+            let fsbs = opt_slice(f.sb, f.nsb.max(0) as usize);
+            let sb = next_single(&mut idx, fsbs.len(), it.sb_hi, &|i| fsbs[i].sb);
+            it.fi = idx as i64;
+            return sb;
+        }
+        if let Some(b) = bridge {
+            let mut idx = it.bi as usize;
+            let bsbs = opt_slice(b.sbs, b.nsbs as usize);
+            let sb = next_single(&mut idx, bsbs.len(), it.sb_hi, &|i| bsbs[i].sb);
+            it.bi = idx as u32;
+            return sb;
         }
         u32::MAX
-    };
-    if let Some(f) = filter {
-        let mut idx = it.fi as usize;
-        let fsbs = unsafe { opt_slice(f.sb, f.nsb.max(0) as usize) };
-        let sb = next_single(&mut idx, fsbs.len(), it.sb_hi, &|i| fsbs[i].sb);
-        it.fi = idx as i64;
-        return sb;
     }
-    if let Some(b) = bridge {
-        let mut idx = it.bi as usize;
-        let bsbs = unsafe { opt_slice(b.sbs, b.nsbs as usize) };
-        let sb = next_single(&mut idx, bsbs.len(), it.sb_hi, &|i| bsbs[i].sb);
-        it.bi = idx as u32;
-        return sb;
-    }
-    u32::MAX
 }
 pub(crate) fn term_bound_find_rs(t: &RkTerm<'_>, gid: u32) -> Option<CSiftGroupBounds> {
     let i = crate::rank_stream::gb_lower(t, 0, gid);
@@ -128,14 +131,14 @@ pub(crate) fn term_bound_find_rs(t: &RkTerm<'_>, gid: u32) -> Option<CSiftGroupB
 }
 #[inline]
 pub(crate) fn ub_accum_max(ub: &mut [f32; SIFT_BLKS_PER_SB], bb: &[u8; SIFT_BLKS_PER_SB], ubw: f32) {
-    let mut v = [0.0f32; SIFT_BLKS_PER_SB];
     unsafe {
         let ub_accum = (&*sift_kern.load(AtomOrd::Acquire)).ub_accum;
+        let mut v = [0.0f32; SIFT_BLKS_PER_SB];
         ub_accum(v.as_mut_ptr(), bb.as_ptr(), ubw, SIFT_BLKS_PER_SB as i32);
-    }
-    for k in 0..SIFT_BLKS_PER_SB {
-        if v[k] > ub[k] {
-            ub[k] = v[k];
+        for k in 0..SIFT_BLKS_PER_SB {
+            if v[k] > ub[k] {
+                ub[k] = v[k];
+            }
         }
     }
 }
@@ -147,46 +150,48 @@ pub(crate) fn leaf_bound_at_rs(
     ub: &mut [f32; SIFT_BLKS_PER_SB],
 ) -> bool {
     ub.fill(0.0);
-    let first = rs.first[leaf];
-    let nt = unsafe {
+    unsafe {
+        let first = rs.first[leaf];
         let lf = &opt_slice(p.leaves, p.nleaves.max(0) as usize)[leaf];
-        opt_slice(lf.nterms, rs.s + 1)[rs.s] as usize
-    };
-    let seg = p.segments.get_mut(rs.s);
-    let mut any = false;
-    for j in 0..nt {
-        let t = &rs.term[first + j];
-        let Some(gb) = term_bound_find_rs(t, gid) else { continue };
-        any = true;
-        let bb = term_blk_bounds(seg, rs.has_live_bounds, t.post_off, gid, &gb.blk_bound);
-        ub_accum_max(ub, &bb, t.ubw);
+        let nt = opt_slice(lf.nterms, rs.s + 1)[rs.s] as usize;
+        let seg = p.segments.get_mut(rs.s);
+        let mut any = false;
+        for j in 0..nt {
+            let t = &rs.term[first + j];
+            let Some(gb) = term_bound_find_rs(t, gid) else { continue };
+            any = true;
+            let bb = term_blk_bounds(seg, rs.has_live_bounds, t.post_off, gid, &gb.blk_bound);
+            ub_accum_max(ub, &bb, t.ubw);
+        }
+        any
     }
-    any
 }
 fn tree_present(p: &CSiftPlan, node: &CEvalNode, ubp: &[Option<[f32; SIFT_BLKS_PER_SB]>]) -> bool {
-    match node.kind {
-        EN_LEAF => {
-            !unsafe { opt_slice(p.leaves, p.nleaves.max(0) as usize)[node.leaf as usize].scoring }
-                || ubp[node.leaf as usize].is_some()
-        }
-        EN_AND => {
-            for &ch in unsafe { opt_slice(node.child, node.nchild.max(0) as usize) } {
-                let ch = unsafe { &*ch };
-                if ch.kind != EN_NOT && !tree_present(p, ch, ubp) {
-                    return false;
-                }
+    unsafe {
+        match node.kind {
+            EN_LEAF => {
+                !opt_slice(p.leaves, p.nleaves.max(0) as usize)[node.leaf as usize].scoring
+                    || ubp[node.leaf as usize].is_some()
             }
-            true
-        }
-        EN_OR => {
-            for &ch in unsafe { opt_slice(node.child, node.nchild.max(0) as usize) } {
-                if tree_present(p, unsafe { &*ch }, ubp) {
-                    return true;
+            EN_AND => {
+                for &ch in opt_slice(node.child, node.nchild.max(0) as usize) {
+                    let ch = &*ch;
+                    if ch.kind != EN_NOT && !tree_present(p, ch, ubp) {
+                        return false;
+                    }
                 }
+                true
             }
-            false
+            EN_OR => {
+                for &ch in opt_slice(node.child, node.nchild.max(0) as usize) {
+                    if tree_present(p, &*ch, ubp) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
         }
-        _ => false,
     }
 }
 pub(crate) fn unit_make_rs(
@@ -195,212 +200,215 @@ pub(crate) fn unit_make_rs(
     gid: u32,
     ubp: &[Option<[f32; SIFT_BLKS_PER_SB]>],
 ) -> Option<CUnit> {
-    let fs: *const crate::eval_abi::CSiftFilterSB = if !p.filter.is_null() {
-        unsafe { sift_pg_core::sys::root::filter::sift_filter_sb(p.filter.cast(), gid).cast() }
-    } else {
-        ptr::null()
-    };
-    let bsb: *const crate::eval_abi::CSiftTidBridgeSB = if !p.bridge.is_null() {
-        unsafe { sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(p.bridge.cast(), gid).cast() }
-    } else {
-        ptr::null()
-    };
-    if (!p.filter.is_null() && fs.is_null())
-        || (!p.bridge.is_null() && bsb.is_null())
-        || !tree_present(p, unsafe { &*p.root }, ubp)
-    {
-        return None;
-    }
-    let fs_ref = unsafe { fs.as_ref() };
-    let bsb_ref = unsafe { bsb.as_ref() };
-    if let (Some(fr), Some(br)) = (fs_ref, bsb_ref)
-        && !(0..SIFT_PAGEMASK_WORDS).any(|w| (fr.pages[w] & br.page_mask[w]) != 0)
-    {
-        return None;
-    }
-    let mut u = CUnit { seg: s as i32, gid, ..CUnit::default() };
-    for arr in ubp.iter().take(p.nleaves as usize).flatten() {
-        for (dst, &val) in u.ub.iter_mut().zip(arr.iter()) {
-            *dst += val;
+    unsafe {
+        let fs: *const crate::eval_abi::CSiftFilterSB = if !p.filter.is_null() {
+            sift_pg_core::sys::root::filter::sift_filter_sb(p.filter.cast(), gid).cast()
+        } else {
+            ptr::null()
+        };
+        let bsb: *const crate::eval_abi::CSiftTidBridgeSB = if !p.bridge.is_null() {
+            sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(p.bridge.cast(), gid).cast()
+        } else {
+            ptr::null()
+        };
+        if (!p.filter.is_null() && fs.is_null())
+            || (!p.bridge.is_null() && bsb.is_null())
+            || !tree_present(p, &*p.root, ubp)
+        {
+            return None;
         }
+        let fs_ref = (!fs.is_null()).then(|| &*fs);
+        let bsb_ref = (!bsb.is_null()).then(|| &*bsb);
+        if let (Some(fr), Some(br)) = (fs_ref, bsb_ref)
+            && !(0..SIFT_PAGEMASK_WORDS).any(|w| (fr.pages[w] & br.page_mask[w]) != 0)
+        {
+            return None;
+        }
+        let mut u = CUnit { seg: s as i32, gid, ..CUnit::default() };
+        for arr in ubp.iter().take(p.nleaves as usize).flatten() {
+            for (dst, &val) in u.ub.iter_mut().zip(arr.iter()) {
+                *dst += val;
+            }
+        }
+        for k in 0..SIFT_BLKS_PER_SB {
+            let filtered = fs_ref.map_or(u64::MAX, |fr| block_pages(&fr.pages, k));
+            let bridged = bsb_ref.map_or(u64::MAX, |br| block_pages(&br.page_mask, k));
+            if filtered & bridged == 0 {
+                u.ub[k] = 0.0;
+            }
+            if u.ub[k] > u.maxub {
+                u.maxub = u.ub[k];
+            }
+            if u.ub[k] > 0.0 {
+                u.nblk += 1;
+            }
+        }
+        Some(u)
     }
-    for k in 0..SIFT_BLKS_PER_SB {
-        let filtered = fs_ref.map_or(u64::MAX, |fr| block_pages(&fr.pages, k));
-        let bridged = bsb_ref.map_or(u64::MAX, |br| block_pages(&br.page_mask, k));
-        if filtered & bridged == 0 {
-            u.ub[k] = 0.0;
-        }
-        if u.ub[k] > u.maxub {
-            u.maxub = u.ub[k];
-        }
-        if u.ub[k] > 0.0 {
-            u.nblk += 1;
-        }
-    }
-    Some(u)
 }
 fn leaf_bounds_list(
     p: &mut CSiftPlan,
     rs: &RankSeg<'_>,
     leaf: usize,
 ) -> Result<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>, SiftError> {
-    let nt = unsafe {
+    unsafe {
         let l = &opt_slice(p.leaves, p.nleaves.max(0) as usize)[leaf];
-        opt_slice(l.nterms, rs.s + 1)[rs.s] as usize
-    };
-    if nt == 0 {
-        return Ok(Vec::new());
-    }
-    let seg = p.segments.get_mut(rs.s);
-    let terms = &rs.term[rs.first[leaf]..][..nt];
-    let groups =
-        |i: usize| terms[i].gb.as_deref().ok_or_else(|| SiftError::invariant("batch ranking requires resident bounds"));
-    let ub_accum = unsafe { (&*sift_kern.load(AtomOrd::Acquire)).ub_accum };
-    if nt == 1 {
-        let g_sl = groups(0)?;
-        let wt = terms[0].ubw;
-        let post_off = terms[0].post_off;
-        let mut out = Vec::with_capacity(g_sl.len());
-        for (j, gb) in g_sl.iter().enumerate() {
-            if (j & 1023) == 0 {
+        let nt = opt_slice(l.nterms, rs.s + 1)[rs.s] as usize;
+        if nt == 0 {
+            return Ok(Vec::new());
+        }
+        let seg = p.segments.get_mut(rs.s);
+        let terms = &rs.term[rs.first[leaf]..][..nt];
+        let groups = |i: usize| {
+            terms[i].gb.as_deref().ok_or_else(|| SiftError::invariant("batch ranking requires resident bounds"))
+        };
+        let ub_accum = (&*sift_kern.load(AtomOrd::Acquire)).ub_accum;
+        if nt == 1 {
+            let g_sl = groups(0)?;
+            let wt = terms[0].ubw;
+            let post_off = terms[0].post_off;
+            let mut out = Vec::with_capacity(g_sl.len());
+            for (j, gb) in g_sl.iter().enumerate() {
+                if (j & 1023) == 0 {
+                    check_interrupts_err()?;
+                }
+                let bb = term_blk_bounds(seg, rs.has_live_bounds, post_off, gb.gid, &gb.blk_bound);
+                let mut ub = [0.0f32; SIFT_BLKS_PER_SB];
+                ub_accum(ub.as_mut_ptr(), bb.as_ptr(), wt, SIFT_BLKS_PER_SB as i32);
+                out.push((gb.gid, ub));
+            }
+            return Ok(out);
+        }
+        let mut gbs: Vec<&[CSiftGroupBounds]> = Vec::with_capacity(nt);
+        let mut pos = vec![0usize; nt];
+        let mut heap: BinaryHeap<MinGid> = BinaryHeap::with_capacity(nt);
+        for i in 0..nt {
+            let sl = groups(i)?;
+            if !sl.is_empty() {
+                heap.push(MinGid { gid: sl[0].gid, idx: i });
+            }
+            gbs.push(sl);
+        }
+        let mut out = Vec::new();
+        let mut hit = Vec::with_capacity(nt);
+        while let Some(top) = heap.peek().copied() {
+            if (out.len() & 1023) == 0 {
                 check_interrupts_err()?;
             }
-            let bb = term_blk_bounds(seg, rs.has_live_bounds, post_off, gb.gid, &gb.blk_bound);
+            let gid = top.gid;
+            hit.clear();
             let mut ub = [0.0f32; SIFT_BLKS_PER_SB];
-            unsafe { ub_accum(ub.as_mut_ptr(), bb.as_ptr(), wt, SIFT_BLKS_PER_SB as i32) };
-            out.push((gb.gid, ub));
-        }
-        return Ok(out);
-    }
-    let mut gbs: Vec<&[CSiftGroupBounds]> = Vec::with_capacity(nt);
-    let mut pos = vec![0usize; nt];
-    let mut heap: BinaryHeap<MinGid> = BinaryHeap::with_capacity(nt);
-    for i in 0..nt {
-        let sl = groups(i)?;
-        if !sl.is_empty() {
-            heap.push(MinGid { gid: sl[0].gid, idx: i });
-        }
-        gbs.push(sl);
-    }
-    let mut out = Vec::new();
-    let mut hit = Vec::with_capacity(nt);
-    while let Some(top) = heap.peek().copied() {
-        if (out.len() & 1023) == 0 {
-            check_interrupts_err()?;
-        }
-        let gid = top.gid;
-        hit.clear();
-        let mut ub = [0.0f32; SIFT_BLKS_PER_SB];
-        while let Some(cur) = heap.peek().copied() {
-            if cur.gid != gid {
-                break;
+            while let Some(cur) = heap.peek().copied() {
+                if cur.gid != gid {
+                    break;
+                }
+                heap.pop();
+                let i = cur.idx;
+                hit.push(i);
+                let t = &terms[i];
+                let gb = &gbs[i][pos[i]];
+                let bb = term_blk_bounds(seg, rs.has_live_bounds, t.post_off, gid, &gb.blk_bound);
+                ub_accum_max(&mut ub, &bb, t.ubw);
             }
-            heap.pop();
-            let i = cur.idx;
-            hit.push(i);
-            let t = &terms[i];
-            let gb = &gbs[i][pos[i]];
-            let bb = term_blk_bounds(seg, rs.has_live_bounds, t.post_off, gid, &gb.blk_bound);
-            ub_accum_max(&mut ub, &bb, t.ubw);
-        }
-        out.push((gid, ub));
-        for &i in &hit {
-            pos[i] += 1;
-            if pos[i] < gbs[i].len() {
-                heap.push(MinGid { gid: gbs[i][pos[i]].gid, idx: i });
+            out.push((gid, ub));
+            for &i in &hit {
+                pos[i] += 1;
+                if pos[i] < gbs[i].len() {
+                    heap.push(MinGid { gid: gbs[i][pos[i]].gid, idx: i });
+                }
             }
         }
+        Ok(out)
     }
-    Ok(out)
 }
 /// The units of all segments, the best first.
 pub(crate) fn rank_make_units(r: &mut Ranker<'_>) -> Result<Vec<CUnit>, SiftError> {
-    // SAFETY: `r.plan` outlives `r`.
-    let p = unsafe { &mut *r.plan };
-    let nl = p.nleaves as usize;
-    let nsegs = p.segments.len();
+    unsafe {
+        let p = &mut *r.plan;
+        let nl = p.nleaves as usize;
+        let nsegs = p.segments.len();
 
-    let mut collected: Vec<CUnit> = Vec::new();
-    let mut ubp: Vec<Option<[f32; SIFT_BLKS_PER_SB]>> = vec![None; nl];
-    for s in 0..nsegs {
-        if r.seg[s].root.get().is_none() {
-            continue;
-        }
-        if r.seg[s].inverted {
-            let h = p.segments.get(s).header();
-            let mut ci =
-                cand_iter_init_rs(unsafe { p.filter.as_ref() }, unsafe { p.bridge.as_ref() }, h.sb_lo, h.sb_hi);
-            let mut steps = 0u32;
-            loop {
-                let gid = cand_iter_next_rs(&mut ci, p);
-                if gid == u32::MAX {
-                    break;
-                }
-                if (steps & 1023) == 0 {
-                    check_interrupts_err()?;
-                }
-                steps = steps.wrapping_add(1);
-                for (l, slot) in ubp.iter_mut().enumerate() {
-                    if unsafe { (*p.leaves.add(l)).scoring } {
-                        let mut buf = [0.0f32; SIFT_BLKS_PER_SB];
-                        *slot = if leaf_bound_at_rs(p, &r.seg[s], l, gid, &mut buf) { Some(buf) } else { None };
-                    } else {
-                        *slot = None;
-                    }
-                }
-                if let Some(u) = unit_make_rs(p, s, gid, &ubp) {
-                    collected.push(u);
-                }
+        let mut collected: Vec<CUnit> = Vec::new();
+        let mut ubp: Vec<Option<[f32; SIFT_BLKS_PER_SB]>> = vec![None; nl];
+        for s in 0..nsegs {
+            if r.seg[s].root.get().is_none() {
+                continue;
             }
-        } else {
-            let mut lubs: Vec<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>> = Vec::with_capacity(nl);
-            for l in 0..nl {
-                if unsafe { (*p.leaves.add(l)).scoring } {
-                    check_interrupts_err()?;
-                    lubs.push(leaf_bounds_list(p, &r.seg[s], l)?);
-                } else {
-                    lubs.push(Vec::new());
-                }
-            }
-            let mut pos = vec![0usize; nl];
-            let mut heap: BinaryHeap<MinGid> = BinaryHeap::with_capacity(nl);
-            for (l, list) in lubs.iter().enumerate() {
-                if !list.is_empty() {
-                    heap.push(MinGid { gid: list[0].0, idx: l });
-                }
-            }
-            let mut hit = Vec::with_capacity(nl);
-            let mut steps = 0u32;
-            while let Some(top) = heap.peek().copied() {
-                if (steps & 1023) == 0 {
-                    check_interrupts_err()?;
-                }
-                steps = steps.wrapping_add(1);
-                let gid = top.gid;
-                hit.clear();
-                while let Some(cur) = heap.peek().copied() {
-                    if cur.gid != gid {
+            if r.seg[s].inverted {
+                let h = p.segments.get(s).header();
+                let mut ci = cand_iter_init_rs(p.filter.as_ref(), p.bridge.as_ref(), h.sb_lo, h.sb_hi);
+                let mut steps = 0u32;
+                loop {
+                    let gid = cand_iter_next_rs(&mut ci, p);
+                    if gid == u32::MAX {
                         break;
                     }
-                    heap.pop();
-                    let l = cur.idx;
-                    hit.push(l);
-                    ubp[l] = Some(lubs[l][pos[l]].1);
+                    if (steps & 1023) == 0 {
+                        check_interrupts_err()?;
+                    }
+                    steps = steps.wrapping_add(1);
+                    for (l, slot) in ubp.iter_mut().enumerate() {
+                        if (*p.leaves.add(l)).scoring {
+                            let mut buf = [0.0f32; SIFT_BLKS_PER_SB];
+                            *slot = if leaf_bound_at_rs(p, &r.seg[s], l, gid, &mut buf) { Some(buf) } else { None };
+                        } else {
+                            *slot = None;
+                        }
+                    }
+                    if let Some(u) = unit_make_rs(p, s, gid, &ubp) {
+                        collected.push(u);
+                    }
                 }
-                if let Some(u) = unit_make_rs(p, s, gid, &ubp) {
-                    collected.push(u);
+            } else {
+                let mut lubs: Vec<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>> = Vec::with_capacity(nl);
+                for l in 0..nl {
+                    if (*p.leaves.add(l)).scoring {
+                        check_interrupts_err()?;
+                        lubs.push(leaf_bounds_list(p, &r.seg[s], l)?);
+                    } else {
+                        lubs.push(Vec::new());
+                    }
                 }
-                for &l in &hit {
-                    ubp[l] = None;
-                    pos[l] += 1;
-                    if pos[l] < lubs[l].len() {
-                        heap.push(MinGid { gid: lubs[l][pos[l]].0, idx: l });
+                let mut pos = vec![0usize; nl];
+                let mut heap: BinaryHeap<MinGid> = BinaryHeap::with_capacity(nl);
+                for (l, list) in lubs.iter().enumerate() {
+                    if !list.is_empty() {
+                        heap.push(MinGid { gid: list[0].0, idx: l });
+                    }
+                }
+                let mut hit = Vec::with_capacity(nl);
+                let mut steps = 0u32;
+                while let Some(top) = heap.peek().copied() {
+                    if (steps & 1023) == 0 {
+                        check_interrupts_err()?;
+                    }
+                    steps = steps.wrapping_add(1);
+                    let gid = top.gid;
+                    hit.clear();
+                    while let Some(cur) = heap.peek().copied() {
+                        if cur.gid != gid {
+                            break;
+                        }
+                        heap.pop();
+                        let l = cur.idx;
+                        hit.push(l);
+                        ubp[l] = Some(lubs[l][pos[l]].1);
+                    }
+                    if let Some(u) = unit_make_rs(p, s, gid, &ubp) {
+                        collected.push(u);
+                    }
+                    for &l in &hit {
+                        ubp[l] = None;
+                        pos[l] += 1;
+                        if pos[l] < lubs[l].len() {
+                            heap.push(MinGid { gid: lubs[l][pos[l]].0, idx: l });
+                        }
                     }
                 }
             }
+            seg_sr_release(&mut p.segments.get_mut(s).sr);
         }
-        seg_sr_release(&mut p.segments.get_mut(s).sr);
+        sift_host::sort::sort_by(&mut collected[..], &mut |a, b| unit_cmp_rs(a, b));
+        Ok(collected)
     }
-    sift_host::sort::sort_by(&mut collected[..], &mut |a, b| unit_cmp_rs(a, b));
-    Ok(collected)
 }

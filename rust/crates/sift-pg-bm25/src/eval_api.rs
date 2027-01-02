@@ -190,28 +190,30 @@ pub fn sift_leaf_ub_weight(p: &mut CSiftPlan, l: &CEvalLeaf, s: c_int, weight: f
     sift_kern_ub_weight(weight, avg, if ref_v > 0.0 { ref_v } else { 1.0 }, p.nleaves)
 }
 fn node_prob(p: &crate::views::Bm25PlanView<'_>, node: &CEvalNode, est: &mut CEstimate) -> f64 {
-    crate::host::unwrap_or_raise(crate::host::check_stack_err());
-    let n = crate::views::EvalNodeView::from_ref(node);
-    let children = n.children.iter().map(|&child| node_prob(p, unsafe { &*child }, est));
-    match n.kind() {
-        EN_ALL => 1.0,
-        EN_LEAF => {
-            let count = p.raw.segments.len();
-            let leaf = crate::views::EvalLeafView::from_ref(&p.leaves[n.leaf()], count);
-            let segments = (0..count).map(|i| leaf.seg_terms(i).iter().map(|t| t.info.ldf));
-            sift_rs_eval_leaf_prob(
-                p.raw.stats.ndocs,
-                segments,
-                leaf.raw.tail_none,
-                leaf.raw.tail_postings,
-                leaf.raw.tail_terms,
-                est,
-            )
+    unsafe {
+        crate::host::unwrap_or_raise(crate::host::check_stack_err());
+        let n = crate::views::EvalNodeView::from_ref(node);
+        let children = n.children.iter().map(|&child| node_prob(p, &*child, est));
+        match n.kind() {
+            EN_ALL => 1.0,
+            EN_LEAF => {
+                let count = p.raw.segments.len();
+                let leaf = crate::views::EvalLeafView::from_ref(&p.leaves[n.leaf()], count);
+                let segments = (0..count).map(|i| leaf.seg_terms(i).iter().map(|t| t.info.ldf));
+                sift_rs_eval_leaf_prob(
+                    p.raw.stats.ndocs,
+                    segments,
+                    leaf.raw.tail_none,
+                    leaf.raw.tail_postings,
+                    leaf.raw.tail_terms,
+                    est,
+                )
+            }
+            EN_NOT => 1.0 - node_prob(p, &*n.children[0], est),
+            EN_AND => children.product(),
+            EN_OR => children.fold(0.0, |prob, next| 1.0 - (1.0 - prob) * (1.0 - next)),
+            _ => 0.0,
         }
-        EN_NOT => 1.0 - node_prob(p, unsafe { &*n.children[0] }, est),
-        EN_AND => children.product(),
-        EN_OR => children.fold(0.0, |prob, next| 1.0 - (1.0 - prob) * (1.0 - next)),
-        _ => 0.0,
     }
 }
 #[unsafe(no_mangle)]
@@ -244,29 +246,30 @@ pub(crate) fn sift_eval_estimate_src(
     use crate::host::{host_alloc_arr_checked, host_in_temp_mcxt};
     use sift_bm25::estimate_cache::EstimateVal;
     use sift_pg_base::guard::opt_slice_mut;
-    host_in_temp_mcxt(c"sift estimate", false, |cx| {
-        let st = unsafe { sift_state_open(index.as_ptr(), cx.as_ptr()) };
-        let q = host_alloc_arr_checked::<*mut CSiftQuery>(Some(cx), sources.len(), false, false)
-            .as_mut_ptr()
-            .cast::<*mut CSiftQuery>();
-        let st_ref = unsafe { &mut *st };
-        for (slot, src) in unsafe { opt_slice_mut(q, sources.len()) }.iter_mut().zip(sources) {
-            *slot = match src {
-                QuerySource::Any(texts) => ptr::from_mut(st_ref.query_any(texts)).cast(),
-                QuerySource::One(text) => ptr::from_mut(st_ref.query(text)).cast(),
+    unsafe {
+        host_in_temp_mcxt(c"sift estimate", false, |cx| {
+            let st = sift_state_open(index.as_ptr(), cx.as_ptr());
+            let q = host_alloc_arr_checked::<*mut CSiftQuery>(Some(cx), sources.len(), false, false)
+                .as_mut_ptr()
+                .cast::<*mut CSiftQuery>();
+            for (slot, src) in opt_slice_mut(q, sources.len()).iter_mut().zip(sources) {
+                *slot = match src {
+                    QuerySource::Any(texts) => ptr::from_mut((*st).query_any(texts)).cast(),
+                    QuerySource::One(text) => ptr::from_mut((*st).query(text)).cast(),
+                };
+            }
+            let p = &*sift_plan_bind(st, q, sources.len() as c_int, SIFT_BIND_CAPPED);
+            let mut e = CEstimate { postings: 0.0, terms: 0.0, range_terms: 0.0 };
+            let docs = node_prob(&crate::views::Bm25PlanView::from_ref(p), &*p.root, &mut e) * p.stats.ndocs;
+            let estimate = EstimateVal {
+                docs,
+                postings: e.postings,
+                terms: e.terms,
+                range_terms: e.range_terms,
+                ndocs: p.stats.ndocs,
             };
-        }
-        let p = unsafe { &*sift_plan_bind(st, q, sources.len() as c_int, SIFT_BIND_CAPPED) };
-        let mut e = CEstimate { postings: 0.0, terms: 0.0, range_terms: 0.0 };
-        let docs = node_prob(&crate::views::Bm25PlanView::from_ref(p), unsafe { &*p.root }, &mut e) * p.stats.ndocs;
-        let estimate = EstimateVal {
-            docs,
-            postings: e.postings,
-            terms: e.terms,
-            range_terms: e.range_terms,
-            ndocs: p.stats.ndocs,
-        };
-        unsafe { sift_state_close(st) };
-        estimate
-    })
+            sift_state_close(st);
+            estimate
+        })
+    }
 }

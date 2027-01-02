@@ -109,46 +109,50 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
     seen_slot: *mut *mut sift_abi::PgList,
     tlist: *mut sift_abi::PgList,
 ) -> *mut sift_abi::PgNode {
-    let mut seen = unsafe { *seen_slot };
-    let idx = match unsafe { PlanList::from_raw(seen.cast()) }
-        .iter()
-        .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-        .position(|s| unsafe { equal(s, node.cast()) })
-    {
-        Some(i) => i,
-        None => {
-            let nseen = unsafe { PlanList::from_raw(seen.cast()) }.len();
-            seen = unsafe { lappend(seen, node.cast()) };
-            unsafe { *seen_slot = seen };
-            nseen
+    unsafe {
+        let mut seen = *seen_slot;
+        let idx = match PlanList::from_raw(seen.cast())
+            .iter()
+            .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
+            .position(|s| equal(s, node.cast()))
+        {
+            Some(i) => i,
+            None => {
+                let nseen = PlanList::from_raw(seen.cast()).len();
+                seen = lappend(seen, node.cast());
+                *seen_slot = seen;
+                nseen
+            }
+        };
+        let want = format!("sift_returning_score_{idx}");
+        for te in PlanList::from_raw(tlist.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
+            let ti = host::node_info(te);
+            if ti.junk && opt_cstr_bytes(ti.detail.cast()) == want.as_bytes() {
+                return makeVar(-2, ti.kind as i16, 700, -1, 0, 0).cast();
+            }
         }
-    };
-    let want = format!("sift_returning_score_{idx}");
-    for te in unsafe { PlanList::from_raw(tlist.cast()) }.iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>()) {
-        let ti = host::node_info(te);
-        if ti.junk && unsafe { opt_cstr_bytes(ti.detail.cast()) } == want.as_bytes() {
-            return unsafe { makeVar(-2, ti.kind as i16, 700, -1, 0, 0).cast() };
-        }
+        ptr::null_mut()
     }
-    ptr::null_mut()
 }
 /// `kind`: 1 before a commit, 2 at the end of a transaction, 3 around a statement. The guard is entered to flush staged rows or to raise an
 /// error that a callback without a guard kept.
 pub unsafe extern "C" fn sift_rs_bm25_stage_event(kind: c_int, speculating: *mut c_int) {
     use crate::planner_maintenance::wbuf_stage::{flush_all_stages, free_stages, staged_any};
-    if kind == 2 {
-        free_stages();
-        unsafe { *speculating = 0 };
-    } else if kind != 0 && (staged_any() || sift_pg_base::kept::any()) {
-        crate::index_access::pg_call(None, || {
-            if kind == 3 {
-                return flush_all_stages();
-            }
-            pg_try(|| unsafe { PushActiveSnapshot(GetTransactionSnapshot()) })?;
-            let res = flush_all_stages();
-            pg_try(|| unsafe { PopActiveSnapshot() })?;
-            res
-        });
+    unsafe {
+        if kind == 2 {
+            free_stages();
+            *speculating = 0;
+        } else if kind != 0 && (staged_any() || sift_pg_base::kept::any()) {
+            crate::index_access::pg_call(None, || {
+                if kind == 3 {
+                    return flush_all_stages();
+                }
+                pg_try(|| PushActiveSnapshot(GetTransactionSnapshot()))?;
+                let res = flush_all_stages();
+                pg_try(|| PopActiveSnapshot())?;
+                res
+            });
+        }
     }
 }
 pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
@@ -254,47 +258,48 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
     }
     let group_agg = pg_layout().upperrel_group_agg;
     crate::index_access::pg_call(None, || {
-        let run = |query: sift_pg_base::pg::planning::Planning<'_>| -> Result<(), SiftError> {
-            let Some(in_ref) = (unsafe { query.given(in_rel.cast()) }) else {
-                return Ok(());
-            };
-            let r_ref = query.root();
-            let touches = sift_query_touches_sift(r_ref);
-            if !touches && st != group_agg && st != UPPERREL_ORDERED_STAGE {
-                return Ok(());
-            }
-            let out_ref = unsafe { query.required(out_rel.cast()) }?;
-            let ex = unsafe { PlanNode::from_raw(ex.cast()) };
-            let done = pg_try(|| {
-                let prev_level = sift_agg_refuse_enter_level(qlevel);
-                let abranch = unsafe { sift_agg_adaptive_branch(r.cast()) };
-                if abranch == SIFT_ADAPTIVE_SMALL as u32 {
-                    sift_agg_refuse_leave_level(prev_level);
-                    return true;
-                }
-                if abranch == SIFT_ADAPTIVE_LARGE as u32 {
-                    let mut ctx = UpperCtx { root: r_ref, stage: st, input: in_ref, output: out_ref, extra: ex };
-                    unsafe { bm25_run_with_agg_force(arms_cb, (&raw mut ctx).cast()) };
-                    sift_agg_refuse_leave_level(prev_level);
-                    return true;
-                }
-                if touches {
-                    run_upper_arms_rs(r_ref, st, in_ref, out_ref, ex, true);
-                } else if st == group_agg {
-                    if is_base_rel {
-                        sift_agg_refuse("single", AGG_REFUSE_NO_SOURCE, None, 0.0, -1.0);
-                    }
-                    sift_agg_live_paths(r_ref, st, in_ref, out_ref, ex, true);
-                }
-                sift_agg_refuse_leave_level(prev_level);
-                false
-            })?;
-            if !done && (st == group_agg || st == UPPERREL_ORDERED_STAGE) {
-                super::plan::upper_paths_post(r_ref, i64::from(st), in_ref, out_ref)?;
-            }
-            Ok(())
-        };
         // SAFETY: PostgreSQL passes live planner objects for the duration of the hook.
-        unsafe { sift_pg_base::pg::planning::planning(r.cast(), run) }
+        unsafe {
+            sift_pg_base::pg::planning::planning(r.cast(), |query| {
+                let Some(in_ref) = query.given(in_rel.cast()) else {
+                    return Ok(());
+                };
+                let r_ref = query.root();
+                let touches = sift_query_touches_sift(r_ref);
+                if !touches && st != group_agg && st != UPPERREL_ORDERED_STAGE {
+                    return Ok(());
+                }
+                let out_ref = query.required(out_rel.cast())?;
+                let ex = PlanNode::from_raw(ex.cast());
+                let done = pg_try(|| {
+                    let prev_level = sift_agg_refuse_enter_level(qlevel);
+                    let abranch = sift_agg_adaptive_branch(r.cast());
+                    if abranch == SIFT_ADAPTIVE_SMALL as u32 {
+                        sift_agg_refuse_leave_level(prev_level);
+                        return true;
+                    }
+                    if abranch == SIFT_ADAPTIVE_LARGE as u32 {
+                        let mut ctx = UpperCtx { root: r_ref, stage: st, input: in_ref, output: out_ref, extra: ex };
+                        bm25_run_with_agg_force(arms_cb, (&raw mut ctx).cast());
+                        sift_agg_refuse_leave_level(prev_level);
+                        return true;
+                    }
+                    if touches {
+                        run_upper_arms_rs(r_ref, st, in_ref, out_ref, ex, true);
+                    } else if st == group_agg {
+                        if is_base_rel {
+                            sift_agg_refuse("single", AGG_REFUSE_NO_SOURCE, None, 0.0, -1.0);
+                        }
+                        sift_agg_live_paths(r_ref, st, in_ref, out_ref, ex, true);
+                    }
+                    sift_agg_refuse_leave_level(prev_level);
+                    false
+                })?;
+                if !done && (st == group_agg || st == UPPERREL_ORDERED_STAGE) {
+                    super::plan::upper_paths_post(r_ref, i64::from(st), in_ref, out_ref)?;
+                }
+                Ok(())
+            })
+        }
     });
 }

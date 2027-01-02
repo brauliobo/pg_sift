@@ -15,101 +15,99 @@ use sift_bm25::rank::leaf_blended_df;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
-    // SAFETY: `leaf_idx < p.nleaves` and `p.leaves` lives for the duration of `p`.
-    let l = unsafe { &mut *p.leaves.add(leaf_idx) };
-    let mcxt = unsafe { p.mcxt.as_ref() };
-    let mut tt = CTopTerms { e: 0, n: 0, t: ptr::null_mut() };
-    let mut all_ptr: *mut *mut CLeafTerm = ptr::null_mut();
-    let mut n_all = 0usize;
-    let df_blend = if !l.wide.is_null() {
-        if !l.deferred {
-            tail_wide_blended_df_rs(p, l, None, None)?
-        } else {
-            let mut warm_df = 0.0f64;
-            if crate::wmemo_prefix_api::sift_wide_memo_warm(p, l, &mut warm_df) {
-                warm_df
+    unsafe {
+        let l_ptr = p.leaves.add(leaf_idx);
+        let l = &mut *l_ptr;
+        let mut tt = CTopTerms { e: 0, n: 0, t: ptr::null_mut() };
+        let mut all_ptr: *mut *mut CLeafTerm = ptr::null_mut();
+        let mut n_all = 0usize;
+        let df_blend = if !l.wide.is_null() {
+            if !l.deferred {
+                tail_wide_blended_df_rs(p, l, None, None)?
             } else {
-                let mut nterms = 0u64;
-                let df = tail_weigh_top_rs(p, l, &mut tt, Some(&mut nterms))?;
-                crate::wmemo_prefix_api::sift_wide_memo_store(
-                    p,
-                    l,
-                    df,
-                    unsafe { opt_slice(l.all_mb, p.segments.len()) },
-                    nterms,
-                );
-                df
+                let mut warm_df = 0.0f64;
+                if crate::wmemo_prefix_api::sift_wide_memo_warm(p, l, &mut warm_df) {
+                    warm_df
+                } else {
+                    let mut nterms = 0u64;
+                    let df = tail_weigh_top_rs(p, l, &mut tt, Some(&mut nterms))?;
+                    crate::wmemo_prefix_api::sift_wide_memo_store(
+                        p,
+                        l,
+                        df,
+                        opt_slice(l.all_mb, p.segments.len()),
+                        nterms,
+                    );
+                    df
+                }
             }
-        }
-    } else {
-        let nsegs = p.segments.len();
-        let lv = EvalLeafView::from_ref(l, nsegs);
-        let seg_n = lv.total_seg_terms();
-        let wb_n = l.wbuf_terms().map_or(0, std::collections::HashMap::len);
-        let total = (seg_n + wb_n).max(1);
-        all_ptr = alloc_typed::<*mut CLeafTerm>(mcxt, total, false, true)?.as_mut_ptr().cast::<*mut CLeafTerm>();
-        let all_buf = unsafe { opt_slice_mut(all_ptr, total) };
-        let mut idx = 0usize;
-        for (&nt_raw, &ts) in lv.nterms.iter().zip(lv.terms.iter()) {
-            let nt = nt_raw.max(0) as usize;
-            for j in 0..nt {
-                all_buf[idx] = unsafe { ts.add(j) };
-                idx += 1;
+        } else {
+            let nsegs = p.segments.len();
+            let lv = EvalLeafView::from_ref(l, nsegs);
+            let seg_n = lv.total_seg_terms();
+            let wb_n = l.wbuf_terms().map_or(0, std::collections::HashMap::len);
+            let total = (seg_n + wb_n).max(1);
+            all_ptr = alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), total, false, true)?
+                .as_mut_ptr()
+                .cast::<*mut CLeafTerm>();
+            let mut idx = 0usize;
+            for (&nt_raw, &ts) in lv.nterms.iter().zip(lv.terms.iter()) {
+                let nt = nt_raw.max(0) as usize;
+                for j in 0..nt {
+                    *all_ptr.add(idx) = ts.add(j);
+                    idx += 1;
+                }
             }
-        }
-        idx += tail_wbuf_terms_rs(l, unsafe { crate::guard::opt_slice_mut(all_ptr.add(idx).cast(), total - idx) })?;
-        n_all = idx;
-        let all_slice = unsafe { opt_slice_mut(all_ptr, n_all) };
-        sift_host::sort::sort_by(all_slice, &mut |&a, &b| unsafe { leaf_term_bytes(&*a).cmp(leaf_term_bytes(&*b)) });
-        let ldf: Vec<f64> = all_slice
-            .chunk_by(|&a, &b| unsafe { leaf_term_bytes(&*a) == leaf_term_bytes(&*b) })
-            .filter_map(|grp| {
-                let df: f64 = grp.iter().map(|&t| f64::from(unsafe { (*t).info.ldf })).sum();
-                (df > 0.0).then_some(df)
-            })
-            .collect();
-        leaf_blended_df(p.stats.ndocs, &ldf)
-    };
-    let w = sift_kern_term_weight(unsafe { (*l.node).boost }, sift_kern_idf(p.stats.ndocs, df_blend), p.bm.k1);
-    if !l.wide.is_null() {
-        let t = alloc_typed::<CLeafTerm>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CLeafTerm>();
-        unsafe {
+            idx += tail_wbuf_terms_rs(l, crate::guard::opt_slice_mut(all_ptr.add(idx).cast(), total - idx))?;
+            n_all = idx;
+            let all_slice = opt_slice_mut(all_ptr, n_all);
+            sift_host::sort::sort_by(&mut all_slice[..], &mut |&a, &b| leaf_term_bytes(&*a).cmp(leaf_term_bytes(&*b)));
+            let ldf: Vec<f64> = all_slice
+                .chunk_by(|&a, &b| leaf_term_bytes(&*a) == leaf_term_bytes(&*b))
+                .filter_map(|grp| {
+                    let df: f64 = grp.iter().map(|&t| f64::from((*t).info.ldf)).sum();
+                    (df > 0.0).then_some(df)
+                })
+                .collect();
+            leaf_blended_df(p.stats.ndocs, &ldf)
+        };
+        let w = sift_kern_term_weight((*l.node).boost, sift_kern_idf(p.stats.ndocs, df_blend), p.bm.k1);
+        if !l.wide.is_null() {
+            let t = alloc_typed::<CLeafTerm>(p.mcxt.as_ref(), 1, true, false)?.as_mut_ptr().cast::<CLeafTerm>();
             (*t).term = l.wide;
             (*t).len = l.widelen;
             (*t).w = w;
-        }
-        l.wide_w = w;
-        if l.deferred {
-            if !l.warm {
-                tail_top_install_rs(p, l, &mut tt, w)?;
-            }
-        } else {
-            for s in 0..p.segments.len() {
-                unsafe {
+            l.wide_w = w;
+            if l.deferred {
+                if !l.warm {
+                    tail_top_install_rs(p, l, &mut tt, w)?;
+                }
+            } else {
+                for s in 0..p.segments.len() {
                     if *l.nterms.add(s) > 0 {
                         (*(*l.terms.add(s))).w = w;
                     }
                 }
             }
+            l.uniq =
+                alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), 1, false, false)?.as_mut_ptr().cast::<*mut CLeafTerm>();
+            *l.uniq = t;
+            l.nuniq = 1;
+            return Ok(());
         }
-        l.uniq = alloc_typed::<*mut CLeafTerm>(mcxt, 1, false, false)?.as_mut_ptr().cast::<*mut CLeafTerm>();
-        unsafe { *l.uniq = t };
-        l.nuniq = 1;
-        return Ok(());
-    }
-    l.uniq = all_ptr;
-    let term_bytes =
-        |t: *mut CLeafTerm| unsafe { sift_pg_base::guard::opt_slice((*t).term.cast::<u8>(), (*t).len as usize) };
-    let mut nuniq = 0usize;
-    let slice = unsafe { sift_pg_base::guard::opt_slice(all_ptr, n_all) };
-    for group in slice.chunk_by(|&a, &b| term_bytes(a) == term_bytes(b)) {
-        for &tj in group {
-            unsafe { (*tj).w = w };
+        l.uniq = all_ptr;
+        let term_bytes = |t: *mut CLeafTerm| sift_pg_base::guard::opt_slice((*t).term.cast::<u8>(), (*t).len as usize);
+        let mut nuniq = 0usize;
+        let slice = sift_pg_base::guard::opt_slice(all_ptr, n_all);
+        for group in slice.chunk_by(|&a, &b| term_bytes(a) == term_bytes(b)) {
+            for &tj in group {
+                (*tj).w = w;
+            }
+            *all_ptr.add(nuniq) = group[0];
+            nuniq += 1;
         }
-        unsafe { *all_ptr.add(nuniq) = group[0] };
-        nuniq += 1;
+        l.nuniq = nuniq as i32;
     }
-    l.nuniq = nuniq as i32;
     Ok(())
 }
 pub(crate) fn bind_scoring_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
@@ -127,25 +125,28 @@ pub(crate) fn bind_scoring_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
-    let (leaves, hits) =
-        unsafe { (opt_slice(p.leaves, p.nleaves.max(0) as usize), opt_slice_mut(p.mhit, p.nmhit.max(0) as usize)) };
-    for h in hits {
-        let tfs = WbufTfsView::from_ref(unsafe { &*h.tfs });
-        let knorm = p.bm.c0 + p.bm.c1 * f32::from(tfs.dl);
-        let mut score = 0.0f32;
-        for (&leaf_idx, &tf_raw) in tfs.leaf.iter().zip(tfs.tf.iter()) {
-            let l = &leaves[leaf_idx as usize];
-            let w = if l.nuniq > 0 { unsafe { (*(*l.uniq)).w } } else { 0.0f32 };
-            let tf = f32::from(tf_raw);
-            let k = if l.field != 0 && usize::from(l.field) <= tfs.field_dl.len() {
-                let f = usize::from(l.field - 1);
-                p.bmf[f].c0 + p.bmf[f].c1 * f32::from(tfs.field_dl[f])
-            } else {
-                knorm
-            };
-            score += w * (tf / (tf + k));
+    // SAFETY: `p.leaves` and `p.mhit` are valid for `p.nleaves` and `p.nmhit` entries.
+    unsafe {
+        let leaves = opt_slice(p.leaves, p.nleaves.max(0) as usize);
+        let hits = opt_slice_mut(p.mhit, p.nmhit.max(0) as usize);
+        for h in hits {
+            let tfs = WbufTfsView::from_ref(&*h.tfs);
+            let knorm = p.bm.c0 + p.bm.c1 * f32::from(tfs.dl);
+            let mut score = 0.0f32;
+            for (&leaf_idx, &tf_raw) in tfs.leaf.iter().zip(tfs.tf.iter()) {
+                let l = &leaves[leaf_idx as usize];
+                let w = if l.nuniq > 0 { (*(*l.uniq)).w } else { 0.0f32 };
+                let tf = f32::from(tf_raw);
+                let k = if l.field != 0 && usize::from(l.field) <= tfs.field_dl.len() {
+                    let f = usize::from(l.field - 1);
+                    p.bmf[f].c0 + p.bmf[f].c1 * f32::from(tfs.field_dl[f])
+                } else {
+                    knorm
+                };
+                score += w * (tf / (tf + k));
+            }
+            h.score = score;
         }
-        h.score = score;
     }
 }
 /* ---- Direct infallible C-ABI exports ---- */
@@ -166,63 +167,57 @@ pub(crate) fn export_bind<'a>(
     plan: Option<&CSiftPlan>,
     context: &'a sift_abi::HostMemCtx,
 ) -> Result<&'a mut [core::mem::MaybeUninit<u8>], SiftError> {
-    let dir_len = eval_dir_bytes(dir)?;
-    let pv = plan.map(Bm25PlanView::from_ref);
-    let h = if let Some(plan) = plan {
-        CSharedBind {
-            dir_len,
-            seg_ndocs: plan.seg_ndocs,
-            seg_sum_dl: plan.seg_sum_dl,
-            wbuf_ndocs: plan.wbuf_ndocs,
-            wbuf_sum_dl: plan.wbuf_sum_dl,
-            seg_fdocs: plan.seg_fdocs,
-            seg_fsum: plan.seg_fsum,
-            wbuf_fdocs: plan.wbuf_fdocs,
-            wbuf_fsum: plan.wbuf_fsum,
-            nmhit: plan.nmhit,
-            nleaves: plan.nleaves,
-        }
-    } else {
-        CSharedBind { dir_len, ..sift_pg_base::zero::FromZeros::new_zeroed() }
-    };
-    let mut total = size_of::<CSharedBind>() + dir_len;
-    if let Some(pv) = &pv {
-        total += pv.mhit.len() * size_of::<CSharedHit>();
-        for leaf in pv.leaves {
-            let n = leaf.wbuf_terms().map_or(0, std::collections::HashMap::len);
-            total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
-        }
-    }
-    let raw = crate::host::pg_alloc_res(Some(context), total, false, pv.is_some())?.as_mut_ptr().cast::<u8>();
-    let bytes = unsafe { opt_slice_mut(raw.cast::<core::mem::MaybeUninit<u8>>(), total) };
-    let mut at = bytes.as_mut_ptr().cast::<u8>();
     unsafe {
+        let dir_len = eval_dir_bytes(dir)?;
+        let pv = plan.map(|p| Bm25PlanView::from_ref(p));
+        let h = if let Some(plan) = plan {
+            CSharedBind {
+                dir_len,
+                seg_ndocs: plan.seg_ndocs,
+                seg_sum_dl: plan.seg_sum_dl,
+                wbuf_ndocs: plan.wbuf_ndocs,
+                wbuf_sum_dl: plan.wbuf_sum_dl,
+                seg_fdocs: plan.seg_fdocs,
+                seg_fsum: plan.seg_fsum,
+                wbuf_fdocs: plan.wbuf_fdocs,
+                wbuf_fsum: plan.wbuf_fsum,
+                nmhit: plan.nmhit,
+                nleaves: plan.nleaves,
+            }
+        } else {
+            CSharedBind { dir_len, ..sift_pg_base::zero::FromZeros::new_zeroed() }
+        };
+        let mut total = size_of::<CSharedBind>() + dir_len;
+        if let Some(pv) = &pv {
+            total += pv.mhit.len() * size_of::<CSharedHit>();
+            for leaf in pv.leaves {
+                let n = leaf.wbuf_terms().map_or(0, std::collections::HashMap::len);
+                total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
+            }
+        }
+        let raw = crate::host::pg_alloc_res(Some(context), total, false, pv.is_some())?.as_mut_ptr().cast::<u8>();
+        let bytes = opt_slice_mut(raw.cast::<core::mem::MaybeUninit<u8>>(), total);
+        let mut at = bytes.as_mut_ptr().cast::<u8>();
         sift_pg_base::guard::copy_opt((&raw const h).cast(), at, size_of::<CSharedBind>());
         at = at.add(size_of::<CSharedBind>());
         sift_pg_base::guard::copy_opt(ptr::from_ref(dir).cast::<u8>(), at, dir_len);
         at = at.add(dir_len);
-    }
-    let Some(pv) = pv else { return Ok(bytes) };
-    for mh in pv.mhit {
-        let sh = CSharedHit { key: mh.key, score: mh.score, needs_heap: mh.needs_heap };
-        unsafe {
+        let Some(pv) = pv else { return Ok(bytes) };
+        for mh in pv.mhit {
+            let sh = CSharedHit { key: mh.key, score: mh.score, needs_heap: mh.needs_heap };
             sift_pg_base::guard::copy_opt((&raw const sh).cast(), at, size_of::<CSharedHit>());
             at = at.add(size_of::<CSharedHit>());
         }
-    }
-    for leaf in pv.leaves {
-        let tab = leaf.wbuf_terms();
-        let n = tab.map_or(0, std::collections::HashMap::len) as c_int;
-        unsafe {
+        for leaf in pv.leaves {
+            let tab = leaf.wbuf_terms();
+            let n = tab.map_or(0, std::collections::HashMap::len) as c_int;
             sift_pg_base::guard::copy_opt((&raw const n).cast(), at, size_of::<i32>());
             at = at.add(size_of::<i32>());
-        }
-        for ent in tab.into_iter().flat_map(std::collections::HashMap::values) {
-            unsafe {
+            for ent in tab.into_iter().flat_map(std::collections::HashMap::values) {
                 sift_pg_base::guard::copy_opt(ptr::from_ref(ent).cast::<u8>(), at, size_of::<CWbufTermEnt>());
                 at = at.add(size_of::<CWbufTermEnt>());
             }
         }
+        Ok(bytes)
     }
-    Ok(bytes)
 }
