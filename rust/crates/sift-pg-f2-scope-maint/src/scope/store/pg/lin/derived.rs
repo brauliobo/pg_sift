@@ -234,7 +234,7 @@ pub(crate) fn sift_pg_key_members_run(
                     &mut sc,
                 );
                 let mem = crate::scope::store::ops_api::sift_f2s_mem_open(heap, &*owner, store, &sc, false);
-                r.map = crate::scope::store::mem_replace::sift_f2s_mem_map(mem);
+                r.map = crate::scope::store::mem_replace::sift_f2s_mem_map(mem.as_ref());
             })?;
             if nkeys > 0 {
                 let mut scratch = ptr::null_mut();

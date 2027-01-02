@@ -56,10 +56,10 @@ impl Default for MemStrCache {
 
 pub(crate) use super::mem_repl_rt::sift_f2b_hook_mem_leaf as sift_f2s_mem_leaf;
 /// Replaces `sift_f2s_mem_open` (`src/col/f2/scope/mem.c`).
-pub(crate) unsafe fn sift_rs_f2b_mem_open(
+pub(crate) fn sift_rs_f2b_mem_open(
     heap: &HostRel,
     index: &HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
+    store: Option<&sift_pg_table::types::CSiftF2Store>,
     sc: &CScopeCfgFull,
     write: bool,
     out: &mut *mut CSiftF2Mem,
@@ -68,7 +68,8 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
         let mut map = ptr::null_mut();
         let mut store_oid = 0u32;
         let mut ok = false;
-        sift_f2b_hook_mem_open_init(heap, index, store.cast(), sc, write, &raw mut map, &raw mut store_oid, &mut ok)?;
+        let store_p = store.map_or(ptr::null(), |s| ptr::from_ref(s).cast());
+        sift_f2b_hook_mem_open_init(heap, index, store_p, sc, write, &raw mut map, &raw mut store_oid, &mut ok)?;
         if !ok {
             *out = ptr::null_mut();
             return Ok(());
@@ -108,23 +109,23 @@ pub(crate) fn sift_rs_f2b_mem_release(m: &mut CSiftF2Mem) -> Result<(), SiftErro
 }
 
 /// Replaces `sift_f2s_mem_map` (`src/col/f2/scope/mem.c`).
-pub(crate) unsafe fn sift_f2s_mem_map(mem: *const CSiftF2Mem) -> *mut sift_pg_base::abi::engine::CSiftKeyMap {
-    if mem.is_null() { ptr::null_mut() } else { unsafe { (*mem).map } }
+pub(crate) fn sift_f2s_mem_map(mem: Option<&CSiftF2Mem>) -> *mut sift_pg_base::abi::engine::CSiftKeyMap {
+    mem.map_or(ptr::null_mut(), |m| m.map)
 }
 
 /// Replaces `sift_f2s_mem_transient` (`src/col/f2/scope/mem.c`).
-pub(crate) unsafe fn sift_f2s_mem_transient(mem: *const CSiftF2Mem) -> bool {
-    if mem.is_null() { false } else { unsafe { sift_keymap_transient_n(&*(*mem).map) > 0 } }
+pub(crate) fn sift_f2s_mem_transient(mem: Option<&CSiftF2Mem>) -> bool {
+    mem.is_some_and(|m| unsafe { sift_keymap_transient_n(&*m.map) > 0 })
 }
 
 pub(crate) use super::mem_repl_rt::sift_f2b_hook_mem_bytes_run as sift_rs_f2b_mem_bytes;
 
 /// Replaces `sift_f2s_mem_ints` (`src/col/f2/scope/mem.c`).
-pub(crate) unsafe fn sift_rs_f2b_mem_ints(
-    mem: *mut CSiftF2Mem,
-    v: *const c_void,
+pub(crate) fn sift_rs_f2b_mem_ints(
+    mem: &mut CSiftF2Mem,
+    v: &crate::scope::store::cfg::structs::CGranuleView,
     leaf: i32,
-    at: *const u16,
+    at: Option<&[u16]>,
     n: u32,
     nulls_out: &mut *const u8,
     codes_out: &mut *const i64,
@@ -142,9 +143,8 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
             heap_cells.resize(alloc_n, CSiftStrCell::default());
             &mut heap_cells
         };
-        let at_s = (!at.is_null()).then(|| sift_pg_base::guard::opt_slice(at, n as usize));
-        sift_f2b_hook_mem_read_strs(&*v.cast(), leaf, at_s, cells)?;
-        sift_rs_f2b_mem_hold(&mut *mem)?;
+        sift_f2b_hook_mem_read_strs(v, leaf, at, cells)?;
+        sift_rs_f2b_mem_hold(mem)?;
         let use_cache = count > 2;
         let mut cache = [MemStrCache::default(); MEM_STR_CACHE_SIZE];
         let mut last_p: *const u8 = ptr::null();

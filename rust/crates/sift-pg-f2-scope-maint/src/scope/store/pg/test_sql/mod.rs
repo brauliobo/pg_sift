@@ -318,7 +318,7 @@ pub extern "C" fn sift_rs_f2b_test_sql(fcinfo: Option<&sift_abi::HostCallInfo>, 
                 {
                     crate::scope::store::prebuilt_lineage::sift_rs_f2b_fast_flip_stats_get(
                         arg_bool(fcinfo, 0),
-                        st.as_mut_ptr(),
+                        &mut st,
                     );
                     for i in 0..3 {
                         v[i] = st[i] as usize;
@@ -488,7 +488,7 @@ pub extern "C" fn sift_rs_f2b_test_sql(fcinfo: Option<&sift_abi::HostCallInfo>, 
                 }
                 let mut hex = [0; 33];
                 {
-                    sift_rs_f2b_test_digest(sc.meta(), hex.as_mut_ptr());
+                    sift_rs_f2b_test_digest(sc.meta(), &mut hex);
                     crate::pg_result(rel.cast(), || sc.close());
                     sift_pg_w4_index_close_nolock(&*rel.cast());
                     text_datum(hex.as_ptr().cast())

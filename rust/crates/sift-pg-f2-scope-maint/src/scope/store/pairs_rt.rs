@@ -266,7 +266,7 @@ pub(crate) fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, si
             }
             let live_has_probe = !(*pm_live).probe.is_null();
             let skip_cache = (live_has_probe && (pr || p.keys.is_empty()))
-                || sift_f2s_mem_transient(sc.mem.cast())
+                || sift_f2s_mem_transient(sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref())
                 || (!p.km.is_null() && sift_keymap_transient_n(&*p.km) > 0);
             if !skip_cache {
                 let mut ach = ptr::null_mut();

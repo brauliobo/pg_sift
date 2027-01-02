@@ -79,9 +79,9 @@ pub(crate) fn sift_rs_f2b_route_reader_open(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_route_reader_bind(handle: *mut RouteReaderHandle, rel: Option<&HostRel>) {
-    if !handle.is_null() {
-        unsafe { (*handle.cast::<RouteReaderHandle>()).rel = rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()) };
+pub(crate) fn sift_rs_f2b_route_reader_bind(handle: Option<&mut RouteReaderHandle>, rel: Option<&HostRel>) {
+    if let Some(handle) = handle {
+        handle.rel = rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr());
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_route_reader_free(handle: *mut RouteReaderHandle) {
@@ -112,12 +112,11 @@ impl SectionRead for RouteReaderHandle {
         })
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_route_sort_parts(parts: *mut CSiftScopeRoutePart, n: u32) {
-    if parts.is_null() || n <= 1 {
+pub(crate) fn sift_rs_f2b_route_sort_parts(parts: &mut [CSiftScopeRoutePart]) {
+    if parts.len() <= 1 {
         return;
     }
-    let sl = unsafe { sift_pg_base::guard::opt_slice_mut(parts, n as usize) };
-    sort_route_parts(sl, |p| (p.part_gen, p.phys_first));
+    sort_route_parts(parts, |p| (p.part_gen, p.phys_first));
 }
 pub(crate) fn sift_rs_f2b_route_mask_worth(kept: u64, n: u32) -> bool {
     route_mask_worth(kept, n)

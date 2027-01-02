@@ -503,7 +503,10 @@ impl PairJournal<'_> {
             if (old.hdr.flags & SIFT_SMETA_CODED_MEM) != 0 {
                 cfg.mem =
                     sift_f2s_mem_open(&*heap, &*owner.cast::<sift_abi::HostRel>(), ptr::null_mut(), &cfg, false).cast();
-                if cfg.mem.is_null() || sift_f2s_mem_map(cfg.mem.cast()).is_null() {
+                if cfg.mem.is_null()
+                    || sift_f2s_mem_map(cfg.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref())
+                        .is_null()
+                {
                     return Err(c"coded_member_no_store");
                 }
                 let words = crate::pg_result_val(owner.cast::<sift_abi::HostRel>().as_ref(), || {

@@ -57,7 +57,7 @@ pub(crate) fn sift_f2s_snap_cacheable(p: &CScopeParts) -> bool {
             Some(c"not_mvcc")
         } else if sift_pg_w5a_in_xact_xid() {
             Some(c"in_xact_xid")
-        } else if sift_f2s_mem_transient(sc.mem.cast()) {
+        } else if sift_f2s_mem_transient(sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref()) {
             Some(c"transient_codes")
         } else {
             None

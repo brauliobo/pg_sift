@@ -197,7 +197,7 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
         put_month_granules(d, m, r);
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *mut c_char) {
+pub(crate) fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: &mut [c_char; 33]) {
     unsafe {
         let m = &*m_ptr;
         let mut d: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -221,7 +221,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
             }
         }
         let bytes = sift_pg_base::guard::opt_slice(d.data.cast::<u8>(), d.len as usize);
-        crate::pg_try_fn(core::ptr::null_mut(), || sift_pg_w6a_md5_hex(bytes, &mut *hex_out.cast::<[c_char; 33]>()));
+        crate::pg_try_fn(core::ptr::null_mut(), || sift_pg_w6a_md5_hex(bytes, hex_out));
     }
 }
 pub(crate) fn sift_rs_f2b_test_info_fmt(sc: &ScopeHandle, out: &mut StringInfoDataC) {

@@ -98,7 +98,11 @@ pub fn sift_f2s_lineage_attach_run(
     }
 }
 pub unsafe fn sift_f2s_lineage_abort(rel: *mut sift_abi::HostRel, prep: *mut c_void) {
-    unsafe { crate::pg_result(rel, || sift_rs_f2b_lineage_abort(&*rel, prep.cast())) };
+    unsafe {
+        crate::pg_result(rel, || {
+            sift_rs_f2b_lineage_abort(&*rel, prep.cast::<crate::scope::store::pg::lin::ScopeLineagePrepared>().as_mut())
+        })
+    };
 }
 pub unsafe fn sift_f2s_scope_dependents(rel: *mut sift_abi::HostRel) -> *mut sift_abi::PgList {
     let mut ret_val = ptr::null_mut();

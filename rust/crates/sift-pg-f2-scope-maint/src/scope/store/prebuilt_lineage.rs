@@ -86,18 +86,13 @@ pub(crate) fn sift_rs_f2b_fast_flip_note(spans: i64, bytes: i64) {
     FAST_FLIP_STATS[2].fetch_add(bytes, Relaxed);
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_rs_f2b_fast_flip_stats_get(reset: bool, out: *mut i64) {
+pub(crate) fn sift_rs_f2b_fast_flip_stats_get(reset: bool, out: &mut [i64; 3]) {
     use core::sync::atomic::Ordering::Relaxed;
-    let vals = if reset {
+    *out = if reset {
         [FAST_FLIP_STATS[0].swap(0, Relaxed), FAST_FLIP_STATS[1].swap(0, Relaxed), FAST_FLIP_STATS[2].swap(0, Relaxed)]
     } else {
         [FAST_FLIP_STATS[0].load(Relaxed), FAST_FLIP_STATS[1].load(Relaxed), FAST_FLIP_STATS[2].load(Relaxed)]
     };
-    unsafe {
-        *out = vals[0];
-        *out.add(1) = vals[1];
-        *out.add(2) = vals[2];
-    }
 }
 pub(crate) use super::prebuilt_refresh::sift_f2b_hook_prebuildable_run as sift_rs_f2b_prebuildable;
 /* ---- 2. lineage.c ---- */
@@ -260,14 +255,14 @@ pub(crate) use crate::scope::store::lineage::rt::{
     sift_f2b_hook_lineage_attach_run as sift_rs_f2b_lineage_attach_run,
     sift_f2b_hook_lineage_prepare_run as sift_rs_f2b_lineage_prepare,
 };
-pub(crate) unsafe fn sift_rs_f2b_lineage_abort(
+pub(crate) fn sift_rs_f2b_lineage_abort(
     rel: &HostRel,
-    prep: *mut crate::scope::store::pg::lin::ScopeLineagePrepared,
+    prep: Option<&mut crate::scope::store::pg::lin::ScopeLineagePrepared>,
 ) -> Result<(), sift_host::SiftError> {
-    if prep.is_null() {
+    let Some(prep) = prep else {
         return Ok(());
-    }
-    unsafe { sift_f2b_hook_lineage_abort_run(rel, &mut *prep) }
+    };
+    sift_f2b_hook_lineage_abort_run(rel, prep)
 }
 pub(crate) use crate::scope::store::lineage::rt::{
     sift_f2b_hook_commit_lineage_cas_run as sift_rs_f2b_commit_lineage_cas,

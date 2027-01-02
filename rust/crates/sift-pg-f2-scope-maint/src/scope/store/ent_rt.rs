@@ -267,15 +267,7 @@ fn decode_member_col(
             let mut out = ptr::null();
             let mut nulls = ptr::null();
             crate::pg_try_fn(core::ptr::null_mut(), || {
-                sift_rs_f2b_mem_ints(
-                    sc.mem.cast(),
-                    core::ptr::from_ref(v).cast(),
-                    sc.member_leaf,
-                    sel.rows.map_or(ptr::null(), <[u16]>::as_ptr),
-                    sel.n,
-                    &mut nulls,
-                    &mut out,
-                )
+                sift_rs_f2b_mem_ints(&mut *sc.mem.cast(), v, sc.member_leaf, sel.rows, sel.n, &mut nulls, &mut out)
             });
             (out, nulls)
         } else {

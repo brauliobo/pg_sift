@@ -25,7 +25,9 @@ pub(crate) unsafe fn reread_changed(
     };
     // SAFETY: as above, for the key maps and the declaration.
     let (pairs, members, keys) = unsafe {
-        let members = KeyMapRef::from_raw(sift_f2s_mem_map(sc.mem.cast()));
+        let members = KeyMapRef::from_raw(sift_f2s_mem_map(
+            sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref(),
+        ));
         (PairRel::open(heap, owner, sc.spec, 0)?, members, KeyMapRef::from_raw(p.km))
     };
     let index = pairs.index()?;

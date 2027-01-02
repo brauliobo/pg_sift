@@ -17,8 +17,7 @@ use crate::scope::store::cfg::structs::{
 use crate::scope::store::list::meas_rt::sift_f2s_lists_possible;
 use crate::scope::store::over::core::SIFT_SCOPE_MEAS_CAP;
 use crate::scope::store::pg::pred::map_slots_match;
-use crate::scope::store::types::CSiftPart;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2,
@@ -228,41 +227,36 @@ pub(crate) fn finalize_pick(
         bind_maps_inner(c_ptr, &*core::ptr::from_ref(st_ptr).cast(), ms_ptr);
     }
 }
-pub(crate) unsafe fn put_key_to_sink(
+pub(crate) fn put_key_to_sink(
     sink: &mut impl FnMut(&CSiftScopeMapMeasure, u64) -> Result<(), sift_host::SiftError>,
     m: &CSiftScopeMapMeasure,
-    k: *const c_char,
-    l: u32,
+    kbytes: &[u8],
     cnt: u64,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let kbytes = sift_pg_base::guard::opt_slice(k.cast::<u8>(), l as usize);
-        if l == 0 || (l as usize) >= SIFT_SCOPE_MAP_KEY_BYTES || k.is_null() || !sift_pg_utf8_valid(kbytes) {
-            return Ok(false);
-        }
-        let mut e = *m;
-        sift_pg_base::guard::copy_opt(k.cast::<u8>(), e.key.as_mut_ptr(), l as usize);
-        sink(&e, cnt)?;
-        Ok(true)
+    if kbytes.is_empty() || kbytes.len() >= SIFT_SCOPE_MAP_KEY_BYTES || !sift_pg_utf8_valid(kbytes) {
+        return Ok(false);
     }
+    let mut e = *m;
+    e.key[..kbytes.len()].copy_from_slice(kbytes);
+    sink(&e, cnt)?;
+    Ok(true)
 }
-pub(crate) unsafe fn for_each_map_granule(
+pub(crate) fn for_each_map_granule(
     s: &CScopeSlot,
-    part_ptr: *mut CSiftPart,
+    ncols: usize,
     pr: i32,
     k: i32,
-    cx_name: *const c_char,
+    cx_name: &'static core::ffi::CStr,
     mut body: impl FnMut(u32, &[bool]) -> Result<bool, sift_host::SiftError>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let part = &*part_ptr;
-        let mut want = vec![false; usize::from(part.hdr().ncols).max(1)];
+        let mut want = vec![false; ncols.max(1)];
         want[pr as usize] = true;
         want[k as usize] = true;
         let parent_cx = sift_host_current_mcxt();
         let mut cx = ptr::null_mut();
         sift_pg_base::guard::call_host(|err| {
-            sift_pg_mcxt_create(sift_pg_base::pg::context(parent_cx), cx_name, false, &mut cx, err)
+            sift_pg_mcxt_create(sift_pg_base::pg::context(parent_cx), cx_name.as_ptr(), false, &mut cx, err)
         })?;
         let mut ok = true;
         let mut res = Ok(());
@@ -300,7 +294,8 @@ pub(crate) fn scan_map_granules(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let rel = p_ptr.relation().as_ptr();
-        for_each_map_granule(s, part_ptr, pr, k, c"sift map complete granule".as_ptr(), |g, want| {
+        let ncols = usize::from((*part_ptr).hdr().ncols);
+        for_each_map_granule(s, ncols, pr, k, c"sift map complete granule", |g, want| {
             let (mut ne, mut ks) = (0u32, ptr::null_mut());
             sift_f2b_hook_mm_granule_elems(
                 sift_pg_base::pg::held(rel),

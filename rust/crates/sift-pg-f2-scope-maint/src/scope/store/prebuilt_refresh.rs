@@ -393,7 +393,7 @@ impl super::build_rt::ScopeBuild<'_> {
             if let Err(e) = sift_rs_f2b_mem_open(
                 sift_pg_base::pg::held(heap),
                 &*rel,
-                ptr::from_ref(store).cast(),
+                Some(&*ptr::from_ref(store).cast()),
                 &cfg,
                 true,
                 &mut mem_p,

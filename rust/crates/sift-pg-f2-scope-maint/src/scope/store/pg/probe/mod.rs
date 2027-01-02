@@ -217,7 +217,8 @@ pub(crate) fn pairs_lead(
     // SAFETY: the caller answers for the configuration.
     unsafe {
         let pairs = PairRel::open(heap, index, sc.spec, 0)?;
-        let native = (*sc.spec).joined.is_null() && mem_replace::sift_f2s_mem_map(sc.mem.cast()).is_null();
+        let native = (*sc.spec).joined.is_null()
+            && mem_replace::sift_f2s_mem_map(sc.mem.cast::<mem_replace::CSiftF2Mem>().as_ref()).is_null();
         let integer = pairs_probe::sift_f2s_int_type(AttrMeta::of(&pairs.rel, pairs.a)?.typid);
         let leads = key_index::leading_column(&*pairs.index()?).is_some_and(|(column, _)| column == pairs.a);
         let rows = sift_pg_sys::pg_pg_class_tuples(sift_pg_sys::pg_relation_class(pairs.rel.as_ptr().cast()));

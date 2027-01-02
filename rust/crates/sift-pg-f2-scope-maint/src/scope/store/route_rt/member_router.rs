@@ -75,7 +75,7 @@ pub(super) fn router_of(
                 };
             }
         }
-        sift_rs_f2b_route_sort_parts(r.parts, r.nparts);
+        sift_rs_f2b_route_sort_parts(sift_pg_base::guard::opt_slice_mut(r.parts, r.nparts as usize));
         let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(plan);
         let partitions = plan_v.partitions();
         for (i, pe) in partitions.iter().enumerate() {

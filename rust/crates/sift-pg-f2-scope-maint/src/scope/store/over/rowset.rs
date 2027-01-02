@@ -56,23 +56,26 @@ pub struct CSiftSlabCacheEntry {
     pub ring: [*mut i64; SIFT_SCOPE_TOPK_EXTRA],
     pub ring_null: [*mut u8; SIFT_SCOPE_TOPK_EXTRA],
 }
-unsafe fn host_repalloc(p: *mut u8, bytes: usize) -> Result<*mut u8, SiftError> {
+fn host_repalloc<T>(slot: &mut *mut T, bytes: usize) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::uninit_header();
-        let next = sift_host_realloc(p, ptr::null_mut(), bytes.max(1), eb.as_mut_ptr());
+        let next = sift_host_realloc((*slot).cast(), ptr::null_mut(), bytes.max(1), eb.as_mut_ptr());
         if next.is_null() {
             return Err(err_from_buf(SiftStatus::ErrOom, &eb));
         }
-        Ok(next)
+        *slot = next.cast::<T>();
+        Ok(())
     }
 }
 fn regrow_col<T>(slot: &mut *mut T, cap: usize) -> Result<(), SiftError> {
     let bytes = cap
         .checked_mul(size_of::<T>())
         .ok_or_else(|| SiftError::limit("rowset column size overflow", "Select fewer rows of the scope."))?;
-    let next =
-        if slot.is_null() { host_palloc(bytes, false)? } else { unsafe { host_repalloc((*slot).cast(), bytes)? } };
-    *slot = next.cast::<T>();
+    if slot.is_null() {
+        *slot = host_palloc(bytes, false)?.cast::<T>();
+    } else {
+        host_repalloc(slot, bytes)?;
+    }
     Ok(())
 }
 fn grow_rowset_inner(
@@ -241,8 +244,7 @@ pub(crate) fn sift_rs_f2b_rowset_finish_cols(
         rs.nruns = rf.len().saturating_sub(1) as u32;
         let shrink_n = n.max(1);
         for &(ptr_slot, width) in &cols {
-            let p = host_repalloc((*ptr_slot).cast(), shrink_n * width)?;
-            *ptr_slot = p.cast::<u8>();
+            host_repalloc(&mut *ptr_slot, shrink_n * width)?;
         }
         rs.cap = rs.n;
         rs.rows = sift_pg_base::zero::FromZeros::new_zeroed();

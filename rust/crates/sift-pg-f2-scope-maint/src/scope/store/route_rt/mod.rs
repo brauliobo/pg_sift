@@ -168,7 +168,7 @@ pub(super) fn with_route_cache<R>(f: impl FnOnce(&mut RouteCacheState) -> R) -> 
 }
 pub(super) fn route_bind(slot: &mut RouteMetaSlot, rel: Option<&HostRel>) {
     if !slot.reader.is_null() {
-        unsafe { sift_rs_f2b_route_reader_bind(slot.reader.cast(), rel) };
+        unsafe { sift_rs_f2b_route_reader_bind(slot.reader.cast::<RouteReaderHandle>().as_mut(), rel) };
     }
     if !slot.meta.chunk_rebind.is_null() && !slot.meta.chunk_reader.is_null() {
         let f: unsafe extern "C" fn(*mut c_void, *mut c_void) = unsafe { *(&raw const slot.meta.chunk_rebind).cast() };

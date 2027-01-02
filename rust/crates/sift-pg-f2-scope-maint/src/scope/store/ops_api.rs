@@ -24,7 +24,7 @@ pub(crate) unsafe fn sift_f2s_mem_open(
     let mut ret_val = ptr::null_mut();
     unsafe {
         sift_pg_base::pg::frame::pg_result(index.as_ptr(), || {
-            sift_rs_f2b_mem_open(heap, index, store, sc, write, &mut ret_val)
+            sift_rs_f2b_mem_open(heap, index, store.as_ref(), sc, write, &mut ret_val)
         });
     }
     ret_val

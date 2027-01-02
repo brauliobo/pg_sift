@@ -330,7 +330,16 @@ pub(crate) unsafe fn load_pairs(
     intern: bool,
 ) -> Result<*mut SiftScopePairMapC, SiftError> {
     // SAFETY: the caller answers for all of them.
-    let reader = unsafe { PairReader::new(heap, index, &*sc.spec, &*snap, sift_f2s_mem_map(sc.mem.cast()), keys) };
+    let reader = unsafe {
+        PairReader::new(
+            heap,
+            index,
+            &*sc.spec,
+            &*snap,
+            sift_f2s_mem_map(sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref()),
+            keys,
+        )
+    };
     let direct = reader.direct()?;
     // SAFETY: the declaration has a name.
     unsafe { direct.check_types(reader.spec.key_name) }?;
@@ -369,7 +378,16 @@ pub(crate) unsafe fn probe_pairs(
         return Ok(ptr::null_mut());
     }
     // SAFETY: the caller answers for all of them.
-    let reader = unsafe { PairReader::new(heap, index, &*sc.spec, &*snap, sift_f2s_mem_map(sc.mem.cast()), key_map) };
+    let reader = unsafe {
+        PairReader::new(
+            heap,
+            index,
+            &*sc.spec,
+            &*snap,
+            sift_f2s_mem_map(sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref()),
+            key_map,
+        )
+    };
     let direct = reader.direct()?;
     // SAFETY: the declaration has a name.
     unsafe { direct.check_types(reader.spec.key_name) }?;
@@ -396,7 +414,7 @@ pub(crate) fn probe_edited(p: &CScopeParts) -> Result<*mut SiftScopePairMapC, Si
     let (reader, changed, wanted) = unsafe {
         let sc = p.cfg();
         let owner = p.owner();
-        let members = sift_f2s_mem_map(sc.mem.cast());
+        let members = sift_f2s_mem_map(sc.mem.cast::<crate::scope::store::mem_replace::CSiftF2Mem>().as_ref());
         let reader = PairReader::new(&*p.heap, owner, &*sc.spec, &*p.snap, members, p.km);
         let wanted = (!p.keys.is_empty()).then(|| &*p.keys);
         (reader, &*p.pair_changed, wanted)

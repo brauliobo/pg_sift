@@ -94,16 +94,18 @@ pub extern "C" fn sift_scope_relocate_tail(
     }
     ret_val
 }
-pub unsafe extern "C" fn sift_scope_root_read(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const sift_abi::ffi::CSiftSecDirEntry,
-    out: *mut *mut CScopeChunkExtent,
-    count: *mut u32,
+pub extern "C" fn sift_scope_root_read(
+    rel: Option<&sift_abi::HostRel>,
+    part: Option<&sift_pg_col::host::types::CSiftPart>,
+    sec: Option<&sift_abi::ffi::CSiftSecDirEntry>,
+    out: Option<&mut *mut CScopeChunkExtent>,
+    count: Option<&mut u32>,
 ) -> u32 {
+    let (Some(part), Some(sec), Some(out), Some(count)) = (part, sec, out, count) else {
+        return 0;
+    };
     unsafe {
-        let root =
-            crate::pg_result_val(rel.as_ref(), || super::cow::packed_rt::read_root_hdr(rel.as_ref(), &*part, &*sec));
+        let root = crate::pg_result_val(rel, || super::cow::packed_rt::read_root_hdr(rel, part, sec));
         let prefix = root.prefix();
         *count = root.hdr.nextents;
         *out = root.extents.into_raw().cast();

@@ -195,14 +195,7 @@ pub(crate) fn checkpoint_pairs(
 ) -> Result<CheckpointDiff, sift_host::SiftError> {
     unsafe {
         let mut mem = ptr::null_mut();
-        sift_rs_f2b_mem_open(
-            &*heap.as_ptr(),
-            &*owner.as_ptr(),
-            store.map_or(ptr::null(), ptr::from_ref),
-            cfg,
-            true,
-            &mut mem,
-        )?;
+        sift_rs_f2b_mem_open(&*heap.as_ptr(), &*owner.as_ptr(), store, cfg, true, &mut mem)?;
         cfg.mem = mem.cast();
         let journal = PairJournal::new(owner, cfg.ord, old, snap);
         let Some(mut d) = journal.checkpoint_changes(heap, cfg)? else {

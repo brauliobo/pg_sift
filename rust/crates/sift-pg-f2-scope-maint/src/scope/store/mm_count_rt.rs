@@ -79,7 +79,7 @@ pub(crate) fn sift_f2b_hook_mm_count(
                         if !ok {
                             break;
                         }
-                        ok = put_key_to_sink(&mut sink, &m, mk[i].as_ptr().cast(), ml[i], mc[i])?;
+                        ok = put_key_to_sink(&mut sink, &m, &mk[i][..ml[i] as usize], mc[i])?;
                     }
                 }
                 if !ok {
@@ -119,8 +119,13 @@ pub(crate) fn sift_f2b_hook_mm_count(
                 cov = true;
             }
             if !cov && d.n > 0 && ppp >= 0 {
-                cov =
-                    for_each_map_granule(s, &mut *part_ptr, ppp, k, c"sift map count granule".as_ptr(), |g, want| {
+                cov = for_each_map_granule(
+                    s,
+                    usize::from((*part_ptr).hdr().ncols),
+                    ppp,
+                    k,
+                    c"sift map count granule",
+                    |g, want| {
                         let mut gd = CSiftGranuleDesc::default();
                         let mut gv: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
                         sift_pg_granule_read_open(p.relation(), &mut *part_ptr, g, want, &mut gd, &mut gv)?;
@@ -147,7 +152,8 @@ pub(crate) fn sift_f2b_hook_mm_count(
                             }
                         }
                         Ok(true)
-                    })?;
+                    },
+                )?;
             }
             if !cov && d.n > 0 {
                 inex = true;
@@ -155,7 +161,8 @@ pub(crate) fn sift_f2b_hook_mm_count(
             for c_i in 0..(d.n as usize) {
                 let (o0, o1) = (*d.off.add(c_i), *d.off.add(c_i + 1));
                 let cnt = if cov { cnts[c_i] } else { 1 };
-                if !put_key_to_sink(&mut sink, &m, d.bytes.add(o0 as usize), o1 - o0, cnt)? {
+                let kbytes = opt_slice(d.bytes.add(o0 as usize).cast::<u8>(), (o1 - o0) as usize);
+                if !put_key_to_sink(&mut sink, &m, kbytes, cnt)? {
                     inex = true;
                 }
             }
