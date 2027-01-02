@@ -272,7 +272,7 @@ crate::scope::store::pg::pg_safe_fns! {
             sift_pg_deltas_unread_part(rel, e, mr.version, a.seen, hz, bloom, &mut unread)?;
             if unread {
                 d.delta_partitions += 1;
-                *d.absorbing.add(d.nabsorbing as usize) = e.part_id;
+                sift_pg_base::guard::opt_slice_mut(d.absorbing, d.nabsorbing as usize + 1)[d.nabsorbing as usize] = e.part_id;
                 d.nabsorbing += 1;
             }
         }

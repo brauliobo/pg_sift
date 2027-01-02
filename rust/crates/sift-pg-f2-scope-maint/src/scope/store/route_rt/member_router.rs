@@ -218,7 +218,7 @@ crate::scope::store::pg::pg_safe_fns! {
     };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    edited_owns(edits: Option<&SiftScopePairMapC>, mem: i64, keys: &[i64]) -> Result<bool, sift_host::SiftError> => { let edits = edits.ok_or_else(|| sift_host::SiftError::invariant("changed member without pair edits"))?; let mut it = SiftScopeOwnersC::default(); { sift_rs_f2a_spm_owners(edits, mem, &mut it)?; loop { let (mut ord, mut has) = (0, false); sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has)?; if !has { return Ok(false); } if sift_rs_f2b_i64_in_sorted(keys, *edits.scope_keys.add(ord as usize)) { return Ok(true); } } } };
+    edited_owns(edits: Option<&SiftScopePairMapC>, mem: i64, keys: &[i64]) -> Result<bool, sift_host::SiftError> => { let edits = edits.ok_or_else(|| sift_host::SiftError::invariant("changed member without pair edits"))?; let skeys = sift_pg_base::guard::opt_slice(edits.scope_keys, edits.nkeys as usize); let mut it = SiftScopeOwnersC::default(); sift_rs_f2a_spm_owners(edits, mem, &mut it)?; loop { let (mut ord, mut has) = (0, false); sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has)?; if !has { return Ok(false); } if sift_rs_f2b_i64_in_sorted(keys, skeys[ord as usize]) { return Ok(true); } } };
 }
 #[derive(Debug)]
 pub struct SiftF2ScopeProbeMembersArgs {

@@ -13,7 +13,7 @@ use crate::scope::store::refresh::rt::part_shape;
 use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_limit_exceeded_err};
 use core::ptr;
 crate::scope::store::pg::pg_safe_fns! {
-    attach_lazy(p: &mut CScopeParts, old: &SiftScopeMetaC, mr: &CManifestRead, plan: &V3ScanPlan, scap: i32,) -> Result<(), SiftError> => { p.lazy_v3 = true; p.lazy_old = old; p.lazy_extra_rows = plan.skipped_rows; p.mr = *mr; p.lazy_loaded = super::super::state::alloc_copy_min1(&plan.mr_dirty)?; let so = (crate::f2::scope::store::common::host_palloc((scap.max(1) as usize) * 4, false)?).cast::<i32>(); p.slot_order = so; for i in 0..p.n.get().max(0) { p.slot_order.add(i as usize).write(i); } p.part_id_map = CGenMap::from_manifest(mr)?; Ok(()) };
+    attach_lazy(p: &mut CScopeParts, old: &SiftScopeMetaC, mr: &CManifestRead, plan: &V3ScanPlan, scap: i32,) -> Result<(), SiftError> => { p.lazy_v3 = true; p.lazy_old = old; p.lazy_extra_rows = plan.skipped_rows; p.mr = *mr; p.lazy_loaded = super::super::state::alloc_copy_min1(&plan.mr_dirty)?; let so = (crate::f2::scope::store::common::host_palloc((scap.max(1) as usize) * 4, false)?).cast::<i32>(); p.slot_order = so; for (i, dst) in sift_pg_base::guard::opt_slice_mut(so, p.n.get().max(0) as usize).iter_mut().enumerate() { *dst = i as i32; } p.part_id_map = CGenMap::from_manifest(mr)?; Ok(()) };
 }
 pub(crate) fn refresh_parts<'a>(
     input: &'a crate::scope::store::refresh::main_rt::RefreshInput<'_>,
@@ -91,7 +91,7 @@ pub(crate) fn refresh_parts<'a>(
             anext.resize(nadded as usize, u32::MAX);
             ahead = CGenMap::new(nadded)?;
             for i in 0..(nadded as usize) {
-                let np = *df.added.add(i);
+                let np = sift_pg_base::guard::opt_slice(df.added, df.nadded as usize)[i];
                 if nxt > u64::from(u32::MAX) - u64::from(np.ngranules) {
                     return sift_pg_limit_exceeded_err(
                         c"scope summary granule index exceeds limit".as_ptr(),
@@ -103,7 +103,7 @@ pub(crate) fn refresh_parts<'a>(
                 nxt += u64::from(np.ngranules);
             }
             for i in (0..(nadded as usize)).rev() {
-                let pg = (*df.added.add(i)).part_gen;
+                let pg = sift_pg_base::guard::opt_slice(df.added, df.nadded as usize)[i].part_gen;
                 anext[i] = ahead.find(pg).unwrap_or(u32::MAX);
                 ahead.insert(pg, i as u32);
             }
@@ -153,7 +153,7 @@ pub(crate) fn refresh_parts<'a>(
                 if has_add && let Some(at) = ahead.find(pd.part_gen) {
                     let mut i = at;
                     while i != u32::MAX {
-                        let ad = *df.added.add(i as usize);
+                        let ad = sift_pg_base::guard::opt_slice(df.added, df.nadded as usize)[i as usize];
                         let base = abase[i as usize] as u32;
                         p.add_slot(CScopeSlot::new(pd, e.part_id, base, ad.ngranules, ad.phys_first))?;
                         i = anext[i as usize];

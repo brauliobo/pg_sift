@@ -392,7 +392,7 @@ crate::scope::store::pg::pg_safe_fns! {
     };
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_f2s_leaf_shape(p_ptr: &CScopeParts, leaf: i32, sh: *mut [u64; 4]) -> () => { let (p, mut acc) = (p_ptr, CLeafShapeAcc::default()); for i in 0..p.n.get().max(0) as usize { let s = &p.slots()[i]; let gdir = sift_f2s_slot_gdir(p_ptr, s); let (pf, ng) = (s.phys_first, s.ng); for off in 0..ng { let g = pf + off; let z = sift_f2s_slot_zone(p_ptr, s, leaf, g); sift_rs_f2b_leaf_shape_step( &mut acc, u32::from((*gdir.add(g as usize)).nrows), z.nnull, z.flags, z.lo_bits as i64, z.hi_bits as i64, ); } } *sh = [acc.nrows, acc.nnull, acc.nzones, acc.nrise]; };
+    pub(crate) sift_f2s_leaf_shape(p_ptr: &CScopeParts, leaf: i32, sh: *mut [u64; 4]) -> () => { let (p, mut acc) = (p_ptr, CLeafShapeAcc::default()); for i in 0..p.n.get().max(0) as usize { let s = &p.slots()[i]; let (pf, ng) = (s.phys_first, s.ng); let gds = opt_slice(sift_f2s_slot_gdir(p_ptr, s), (pf + ng) as usize); for off in 0..ng { let g = pf + off; let z = sift_f2s_slot_zone(p_ptr, s, leaf, g); sift_rs_f2b_leaf_shape_step( &mut acc, u32::from(gds[g as usize].nrows), z.nnull, z.flags, z.lo_bits as i64, z.hi_bits as i64, ); } } *sh = [acc.nrows, acc.nnull, acc.nzones, acc.nrise]; };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_f2s_leaf_direct(p: &CScopeParts, leaf: i32) -> bool => { if !sift_pg_store_is_table(p.store_ptr()) { return true; } for i in 0..p.n.get().max(0) as usize { let s = &p.slots()[i]; let phys = crate::pg_result_val(Some(p.relation()), || s.column(p, leaf)).direct_leaf(); if !crate::pg_result_val(Some(p.relation()), || s.leaf_exact(p, phys)) { return false; } } true };

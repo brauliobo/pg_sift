@@ -65,7 +65,7 @@ pub(crate) struct RowBufWritable {
 }
 /* ---- Absorb / Horizon / DV / Col-Delta Orchestration ---- */
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_pg_xid_horizon_settled_batch(hz_u64: u64, g: &CScopeDvGran, settled_out: &mut [bool],) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { let mut hc: CXidHorizonCache = FromZeros::new_zeroed(); crate::host::sift_xid_horizon_init( &mut hc, sift_pg_core::sys::common::CFullTransactionId { value: hz_u64 }, ); let xmax = g.xmax.cast::<DvXmaxEntry>(); let n = (g.ndead.max(0) as usize).min(settled_out.len()); for (i, dst) in settled_out[..n].iter_mut().enumerate() { *dst = xmax.is_null() || (*xmax.add(i)).xmax == 0 || crate::host::sift_xid_horizon_status(&mut hc, (*xmax.add(i)).xmax) == 1; } }) };
+    pub(crate) sift_pg_xid_horizon_settled_batch(hz_u64: u64, g: &CScopeDvGran, settled_out: &mut [bool],) -> Result<(), sift_host::SiftError> => { crate::scope::store::pg::pg_try_copy(|| { let mut hc: CXidHorizonCache = FromZeros::new_zeroed(); crate::host::sift_xid_horizon_init( &mut hc, sift_pg_core::sys::common::CFullTransactionId { value: hz_u64 }, ); let n = (g.ndead.max(0) as usize).min(settled_out.len()); let xmax_s = sift_pg_base::guard::opt_slice(g.xmax.cast::<DvXmaxEntry>(), n); for (i, dst) in settled_out[..n].iter_mut().enumerate() { *dst = xmax_s.is_empty() || xmax_s[i].xmax == 0 || crate::host::sift_xid_horizon_status(&mut hc, xmax_s[i].xmax) == 1; } }) };
 }
 pub extern "C" fn sift_rs_f2b_abs_find_cb(
     base: Option<&sift_abi::HostRel>,
@@ -118,7 +118,7 @@ crate::scope::store::pg::pg_safe_fns! {
         let ng = part.hdr().ngranules as usize;
         let mut grows = vec![0u16; ng.max(1)];
         for (g, slot) in grows.iter_mut().enumerate().take(ng) {
-            *slot = (*dir.add(g)).nrows;
+            *slot = sift_pg_base::guard::opt_slice(dir, g + 1)[g].nrows;
         }
         let st2 = crate::scope::store::pg::pg_try_copy(|| {
             *dv_out = crate::host::sift_dv_read(base, &*ptr::from_ref(d).cast(), part_id, &grows).into_raw().cast()

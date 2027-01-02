@@ -140,7 +140,7 @@ crate::scope::store::pg::pg_safe_fns! {
     };
 }
 sift_pg_base::pg_plain_fns! {
-    pub sift_rs_f2b_journal_order_start(rel_oids: *const u32, jidx_oids: *const u32, n: u32, out_idx: *mut u32, out_n: *mut u32,) -> Result<(), sift_host::SiftError> => { let entries: Vec<(u32, u32, i32)> = { let rels = opt_slice(rel_oids, n as usize); let jidxs = opt_slice(jidx_oids, n as usize); (0..n as usize).map(|i| (rels[i], jidxs[i], i as i32)).collect() }; let ordered = order_dedup_start_journals(&entries); for (i, &idx) in ordered.iter().enumerate() { *out_idx.add(i) = idx as u32; } *out_n = ordered.len() as u32; Ok(()) };
+    pub sift_rs_f2b_journal_order_start(rel_oids: *const u32, jidx_oids: *const u32, n: u32, out_idx: *mut u32, out_n: *mut u32,) -> Result<(), sift_host::SiftError> => { let entries: Vec<(u32, u32, i32)> = { let rels = opt_slice(rel_oids, n as usize); let jidxs = opt_slice(jidx_oids, n as usize); (0..n as usize).map(|i| (rels[i], jidxs[i], i as i32)).collect() }; let ordered = order_dedup_start_journals(&entries); for (dst, &idx) in sift_pg_base::guard::opt_slice_mut(out_idx, ordered.len()).iter_mut().zip(&ordered) { *dst = idx as u32; } *out_n = ordered.len() as u32; Ok(()) };
     pub sift_rs_f2b_journal_floor_changed(stored: *const u64, nstored: u32, live: *const u64, nlive: u32,) -> bool => { let (s, l) = { (opt_slice(stored, nstored as usize), opt_slice(live, nlive as usize)) }; scope_floor_lineage_changed(s, l) };
 }
 /* ---- 3. col/scope/make.c & col/scope/journal_fill.c FFI ---- */
@@ -169,7 +169,7 @@ pub fn sift_rs_f2b_pending_journal_clear() {
 }
 sift_pg_base::pg_plain_fns! {
     pub sift_rs_f2b_pending_journal_list(oids_out: *mut *mut u32, n_out: *mut u32,) -> Result<(), sift_host::SiftError> => { let oids = PENDING_JOURNALS.with(|p| p.borrow().active_oids()); if oids.is_empty() { *oids_out = ptr::null_mut(); *n_out = 0; return Ok(()); } let buf = host_palloc(oids.len() * size_of::<u32>(), false)?.cast::<u32>(); sift_pg_base::guard::write_slice(buf, oids.as_ref()); *oids_out = buf; *n_out = oids.len() as u32; Ok(()) };
-    pub sift_rs_f2b_group_journals_by_heap(joids: *const u32, heaps: *const u32, n: u32, sorted_joids_out: *mut u32, group_heaps_out: *mut u32, group_starts_out: *mut u32,) -> u32 => { let nu = n as usize; let (js, hs) = (opt_slice(joids, nu), opt_slice(heaps, nu)); let pairs: Vec<(u32, u32)> = js.iter().copied().zip(hs.iter().copied()).collect(); let (sj, gh, gs) = order_and_group_journals_by_heap(&pairs); sift_pg_base::guard::write_slice(sorted_joids_out, sj.as_ref()); sift_pg_base::guard::write_slice(group_heaps_out, gh.as_ref()); for (i, &st) in gs.iter().enumerate() { *group_starts_out.add(i) = st as u32; } gh.len() as u32 };
+    pub sift_rs_f2b_group_journals_by_heap(joids: *const u32, heaps: *const u32, n: u32, sorted_joids_out: *mut u32, group_heaps_out: *mut u32, group_starts_out: *mut u32,) -> u32 => { let nu = n as usize; let (js, hs) = (opt_slice(joids, nu), opt_slice(heaps, nu)); let pairs: Vec<(u32, u32)> = js.iter().copied().zip(hs.iter().copied()).collect(); let (sj, gh, gs) = order_and_group_journals_by_heap(&pairs); sift_pg_base::guard::write_slice(sorted_joids_out, sj.as_ref()); sift_pg_base::guard::write_slice(group_heaps_out, gh.as_ref()); for (dst, &st) in sift_pg_base::guard::opt_slice_mut(group_starts_out, gs.len()).iter_mut().zip(&gs) { *dst = st as u32; } gh.len() as u32 };
 }
 pub extern "C" fn sift_rs_f2b_plan_journal_fill(
     indkeys: Option<&[i16; 2]>,

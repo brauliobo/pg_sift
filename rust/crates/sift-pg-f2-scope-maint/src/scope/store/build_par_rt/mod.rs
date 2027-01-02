@@ -526,7 +526,7 @@ pub(super) unsafe fn participate(
         }
         let finished = { (*out).finish()? };
         {
-            *out_len.add(who as usize) = finished;
+            sift_pg_base::guard::opt_slice_mut(out_len, who as usize + 1)[who as usize] = finished;
             #[cfg(feature = "testing")]
             {
                 if (*sh).mode == MODE_BUILD {

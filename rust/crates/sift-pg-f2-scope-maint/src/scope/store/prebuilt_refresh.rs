@@ -241,7 +241,7 @@ crate::scope::store::pg::pg_safe_fns! {
         };
         let mut mh = SiftScopeMetaHeaderC::default();
         sift_pg_base::guard::copy_opt(
-            hraw.as_ptr().add(hdr_at),
+            hraw[hdr_at..].as_ptr(),
             (&raw mut mh).cast::<u8>(),
             size_of::<SiftScopeMetaHeaderC>(),
         );
@@ -249,7 +249,7 @@ crate::scope::store::pg::pg_safe_fns! {
         mh.stamps = spec.stamps.map(|stamp| stamp.raw);
         sift_pg_base::guard::copy_opt(
             (&raw const mh).cast::<u8>(),
-            hraw.as_mut_ptr().add(hdr_at),
+            hraw[hdr_at..].as_mut_ptr(),
             size_of::<SiftScopeMetaHeaderC>(),
         );
         let mut cth = r.hdr;

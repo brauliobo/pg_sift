@@ -242,14 +242,13 @@ pub(crate) fn sift_f2s_decide(
 impl ShapeSource for CScopeCursor {
     fn direct(&self, leaf: i32) -> bool {
         unsafe {
-            let stats = self.stats.cast::<CScopeLeafStats>();
-            !sift_pg_store_is_table(self.store) || !((*stats.add(leaf as usize)).inexact)
+            let stats = sift_pg_base::guard::opt_slice(self.stats.cast::<CScopeLeafStats>(), leaf as usize + 1);
+            !sift_pg_store_is_table(self.store) || !stats[leaf as usize].inexact
         }
     }
     fn shape(&self, leaf: i32) -> CScopeLeafShape {
         unsafe {
-            let stats = self.stats.cast::<CScopeLeafStats>();
-            (*stats.add(leaf as usize)).shape
+            sift_pg_base::guard::opt_slice(self.stats.cast::<CScopeLeafStats>(), leaf as usize + 1)[leaf as usize].shape
         }
     }
 }

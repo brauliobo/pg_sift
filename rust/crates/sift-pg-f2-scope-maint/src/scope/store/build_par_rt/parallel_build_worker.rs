@@ -273,7 +273,7 @@ pub(crate) fn sift_f2s_par_maps(
             crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_maps_sort(&*core::ptr::from_ref(cfg).cast(), &mut sort));
             for who in 0..(*sh).nparticipants {
                 let mut r: CSiftHandoffReader = FromZeros::new_zeroed();
-                let len = *parts.add(who as usize);
+                let len = sift_pg_base::guard::opt_slice(parts, who as usize + 1)[who as usize];
                 crate::pg_result(ptr::null_mut(), || handoff_open(&mut *sh, who, MODE_MAPS, len, &mut r));
                 let step = size_of::<CSiftScopeMapMeasure>() + size_of::<u64>();
                 for off in (0..len.raw_len).step_by(step) {

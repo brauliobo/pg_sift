@@ -124,36 +124,33 @@ crate::scope::store::pg::pg_safe_fns! {
         let mut last_has = false;
         let mut lookups = 0u32;
         let mut hits = 0u32;
+        let codes_s = sift_pg_base::guard::opt_slice_mut(codes, count);
+        let none_s = sift_pg_base::guard::opt_slice_mut(none, count);
         let loop_res = (|| -> Result<(), SiftError> {
             for (i, cell) in cells.iter().take(count).enumerate() {
                 if cell.isnull {
-                    *none.add(i) = 1;
+                    none_s[i] = 1;
                     continue;
                 }
+                let cell_bytes = sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize);
                 let same_last = !last_p.is_null()
                     && last_len == cell.len
-                    && sift_pg_base::guard::opt_slice(last_p, last_len as usize)
-                        == sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize);
+                    && sift_pg_base::guard::opt_slice(last_p, last_len as usize) == cell_bytes;
                 if same_last {
                     hits += 1;
                 } else if use_cache {
-                    let h =
-                        sift_member_hash_bytes(sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize));
+                    let h = sift_member_hash_bytes(cell_bytes);
                     let slot = &mut cache[(h as usize) & MEM_STR_CACHE_MASK];
                     let hit = !slot.p.is_null()
                         && slot.hash == h
                         && slot.len == cell.len
-                        && sift_pg_base::guard::opt_slice(slot.p, slot.len as usize)
-                            == sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize);
+                        && sift_pg_base::guard::opt_slice(slot.p, slot.len as usize) == cell_bytes;
                     if hit {
                         last_code = slot.code;
                         last_has = slot.has;
                         hits += 1;
                     } else {
-                        let (has, code) = sift_f2b_hook_mem_code_lookup(
-                            &*mem,
-                            sift_pg_base::guard::opt_slice(cell.p.cast(), cell.len as usize),
-                        )?;
+                        let (has, code) = sift_f2b_hook_mem_code_lookup(&*mem, cell_bytes)?;
                         last_has = has;
                         last_code = code;
                         *slot = MemStrCache { p: cell.p.cast(), len: cell.len, hash: h, code, has };
@@ -162,18 +159,15 @@ crate::scope::store::pg::pg_safe_fns! {
                     last_p = cell.p.cast();
                     last_len = cell.len;
                 } else {
-                    let (has, code) = sift_f2b_hook_mem_code_lookup(
-                        &*mem,
-                        sift_pg_base::guard::opt_slice(cell.p.cast(), cell.len as usize),
-                    )?;
+                    let (has, code) = sift_f2b_hook_mem_code_lookup(&*mem, cell_bytes)?;
                     last_has = has;
                     last_code = code;
                     last_p = cell.p.cast();
                     last_len = cell.len;
                     lookups += 1;
                 }
-                *codes.add(i) = last_code;
-                *none.add(i) = u8::from(!last_has);
+                codes_s[i] = last_code;
+                none_s[i] = u8::from(!last_has);
             }
             Ok(())
         })();
@@ -333,7 +327,7 @@ crate::scope::store::pg::pg_safe_fns! {
         let new_m = host_palloc(total.max(1) * size_of::<i64>(), false)? as *mut i64;
         sift_pg_base::guard::write_slice(new_m, hits_mut.as_ref());
         if !old_slice.is_empty() {
-            sift_pg_base::guard::copy_opt(old_slice.as_ptr(), new_m.add(hits_mut.len()), old_slice.len());
+            sift_pg_base::guard::opt_slice_mut(new_m, hits_mut.len() + old_slice.len())[hits_mut.len()..].copy_from_slice(old_slice);
         }
         super::host_pfree(old_m as *mut u8);
         changed.keys = new_m;

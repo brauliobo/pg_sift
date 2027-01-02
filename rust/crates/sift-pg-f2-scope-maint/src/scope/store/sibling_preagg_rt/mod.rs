@@ -110,7 +110,7 @@ crate::scope::store::pg::pg_safe_fns! {
     map_slot_mask: CSiftMeasMask,
     cand: &mut SiblingPreaggCand,
 ) -> Result<bool, sift_host::SiftError> => {
-        let cols = (*store.schema).cols;
+        let cols = crate::scope::store::cfg::rt::store_cols(store);
         let nd = usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP);
         let nm = usize::from(sc.shape.nmeas).min(SIFT_SCOPE_MEAS_CAP);
         let mut dim_leaves = [0i16; SIFT_SCOPE_DIMS_CAP];
@@ -119,7 +119,7 @@ crate::scope::store::pg::pg_safe_fns! {
         for d in 0..nd {
             dim_leaves[d] = sc.dim_desc[d].leaf;
             dim_kinds[d] = sc.dim_desc[d].kind;
-            dim_is_date[d] = { (*cols.add(sc.dim_desc[d].leaf as usize)).r#type } == SIFT_COLT_DATE;
+            dim_is_date[d] = cols[sc.dim_desc[d].leaf as usize].r#type == SIFT_COLT_DATE;
         }
         let mut meas_leaves = [0i16; SIFT_SCOPE_MEAS_CAP];
         for m in 0..nm {
@@ -151,7 +151,7 @@ crate::scope::store::pg::pg_safe_fns! {
             cd_bin_cut: cd.bin_cut,
             member_leaf: sc.member_leaf,
             time_leaf: sc.time_leaf,
-            time_is_date: sc.time_leaf >= 0 && { (*cols.add(sc.time_leaf as usize)).r#type } == SIFT_COLT_DATE,
+            time_is_date: sc.time_leaf >= 0 && cols[sc.time_leaf as usize].r#type == SIFT_COLT_DATE,
             has_maps,
             map_first_slot,
             map_key_leaf,
@@ -213,8 +213,8 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
             map_slots[i] = e.slot;
         }
         let ncols = store.ncols.max(0) as usize;
-        let cols = (*store.schema).cols;
-        let col_parents: Vec<i32> = (0..ncols).map(|c| i32::from((*cols.add(c)).parent)).collect();
+        let col_parents: Vec<i32> =
+            crate::scope::store::cfg::rt::store_cols(store).iter().take(ncols).map(|c| i32::from(c.parent)).collect();
         let nlist = if !sc.list_meas.is_null() { (*sc.list_meas.cast::<CSiftScopeListMeasures>()).n } else { 0 };
         let (ndims, nmaps) =
             (usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP), usize::from(nmaps).min(SIFT_SCOPE_MEAS_CAP));
@@ -348,7 +348,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                         continue;
                     }
                     cand.cube = matched_cube;
-                    *sp.cands.add(sp.ncands as usize) = cand;
+                    sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands as usize + 1)[sp.ncands as usize] = cand;
                     sp.ncands += 1;
                 }
                 Ok(())

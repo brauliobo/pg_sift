@@ -111,8 +111,8 @@ crate::scope::store::pg::pg_safe_fns! {
         if st.schema.is_null() || cfg.time_leaf < 0 || !cfg.mem.is_null() {
             return 0;
         }
-        let cols = (*st.schema).cols;
-        if (*cols.add(cfg.member_leaf as usize)).store != SIFT_COLS_INT {
+        let cols = crate::scope::store::cfg::rt::store_cols(st);
+        if cols[cfg.member_leaf as usize].store != SIFT_COLS_INT {
             return 0;
         }
         let list_meas = if !cfg.list_meas.is_null() {
@@ -126,7 +126,7 @@ crate::scope::store::pg::pg_safe_fns! {
             if usize::from(ng) >= SIFT_SLC_MAX_GROUPS {
                 break;
             }
-            let pd = &*cols.add(p as usize);
+            let pd = &cols[p as usize];
             if pd.kind != SIFT_COLK_GROUP || pd.parent >= 0 || !sift_f2b_hook_cfg_kept(st, cfg.spec.as_ref(), p) {
                 continue;
             }
@@ -136,16 +136,13 @@ crate::scope::store::pg::pg_safe_fns! {
                     continue;
                 }
             }
-            let has_mk = (0..st.ncols).any(|k| {
-                let kd = &*cols.add(k as usize);
-                i32::from(kd.parent) == p && sift_pg_def_map_key(kd)
-            });
+            let has_mk = cols.iter().take(st.ncols as usize).any(|kd| i32::from(kd.parent) == p && sift_pg_def_map_key(kd));
             if has_mk {
                 continue;
             }
             let mut g =
                 CSiftScopeListCubeGroup { parent_leaf: p as u16, complete: 1, ..CSiftScopeListCubeGroup::default() };
-            let cols_s = sift_pg_base::guard::opt_slice(cols, (st.ncols) as usize);
+            let cols_s = &cols[..st.ncols as usize];
             for c in 0..st.ncols {
                 let cd = &cols_s[c as usize];
                 if i32::from(cd.parent) != p
@@ -255,9 +252,10 @@ unsafe fn slc_scan_grp(
         let mut elem_strs: Vec<[Option<&[u8]>; SIFT_SLC_MAX_STR]> = Vec::new();
         let mut elem_vals: Vec<[Option<f64>; SIFT_SLC_MAX_VAL]> = Vec::new();
         let mut mapped_arena: Vec<Vec<u8>> = Vec::new();
+        let ex_s = sift_pg_base::guard::opt_slice(ex, nr);
         for r in 0..nr {
             let (e0, e1) = (eoff[r] as usize, eoff[r + 1] as usize);
-            if e0 == e1 || mn[r] || tn[r] || (!ex.is_null() && *ex.add(r) != 0) {
+            if e0 == e1 || mn[r] || tn[r] || (!ex_s.is_empty() && ex_s[r] != 0) {
                 continue;
             }
             let time_b = if day_bucketed {

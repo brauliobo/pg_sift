@@ -73,7 +73,7 @@ impl crate::scope::store::build_rt::ShapeSource for CodecShapes<'_> {
     crate::scope::store::pg::pg_safe_methods! {
         shape(&self, leaf: i32) -> CScopeLeafShape => {
             let total = self.codecs.total_rows;
-            let nn = (*self.codecs.non_null.add(leaf as usize)).min(total);
+            let nn = sift_pg_base::guard::opt_slice(self.codecs.non_null, leaf as usize + 1)[leaf as usize].min(total);
             let rise = u64::from(self.store.nkey > 0 && i32::from(self.store.key_cols[0]) == leaf);
             CScopeLeafShape { nrows: total, nnull: total - nn, nzones: 1, nrise: rise }
         };

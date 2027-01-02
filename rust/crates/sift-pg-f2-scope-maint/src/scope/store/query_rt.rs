@@ -29,7 +29,7 @@ crate::scope::store::pg::pg_safe_fns! {
 pub(crate) use crate::scope::store::over::delta_rt::sift_f2s_snap_cacheable as sift_pg_over_snap_cacheable;
 pub(crate) use crate::scope::store::over::rt::sift_f2s_overlay_cap as sift_pg_over_overlay_cap;
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) rmask_want(m: &SiftScopeReadMaskC, g: u32) -> bool => { if m.want.is_null() { return true; } if g >= m.n { return false; } ({ *m.want.add((g >> 6) as usize) } & (1u64 << (g & 63))) != 0 };
+    pub(crate) rmask_want(m: &SiftScopeReadMaskC, g: u32) -> bool => { if m.want.is_null() { return true; } if g >= m.n { return false; } (sift_pg_base::guard::opt_slice(m.want, (m.n as usize).div_ceil(64))[(g >> 6) as usize] & (1u64 << (g & 63))) != 0 };
 }
 #[inline]
 pub(crate) fn rmask_want_span(m: &SiftScopeReadMaskC, first: u32, ng: u32) -> bool {

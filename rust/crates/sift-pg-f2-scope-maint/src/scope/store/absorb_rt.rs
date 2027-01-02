@@ -78,7 +78,7 @@ pub(crate) fn absorbed_rows<'a>(p: &'a CScopeParts, s: &CScopeSlot, g: u32) -> &
 }
 
 crate::scope::store::pg::pg_safe_fns! {
-    add_hit(h: &mut CSiftScopeRowHits, member: i64, g: u32, err: &mut SiftErrBuf) -> SiftStatus => { Phase::AddHit.visit(); if h.n == h.cap { let new_cap = (h.cap * 2).max(16); let bytes = (new_cap as usize) * size_of::<CSiftScopeRowHit>(); let np = if h.v.is_null() { crate::f2::scope::store::common::host_alloc_cur(bytes, false, err) } else { sift_host_realloc(h.v.cast(), ptr::null_mut(), bytes, err) }; if np.is_null() { return SiftStatus::ErrOom; } h.v = np.cast(); h.cap = new_cap; } *h.v.add(h.n as usize) = CSiftScopeRowHit { member, granule: g, pad: 0 }; h.n += 1; SiftStatus::Ok };
+    add_hit(h: &mut CSiftScopeRowHits, member: i64, g: u32, err: &mut SiftErrBuf) -> SiftStatus => { Phase::AddHit.visit(); if h.n == h.cap { let new_cap = (h.cap * 2).max(16); let bytes = (new_cap as usize) * size_of::<CSiftScopeRowHit>(); let np = if h.v.is_null() { crate::f2::scope::store::common::host_alloc_cur(bytes, false, err) } else { sift_host_realloc(h.v.cast(), ptr::null_mut(), bytes, err) }; if np.is_null() { return SiftStatus::ErrOom; } h.v = np.cast(); h.cap = new_cap; } sift_pg_base::guard::opt_slice_mut(h.v, h.cap as usize)[h.n as usize] = CSiftScopeRowHit { member, granule: g, pad: 0 }; h.n += 1; SiftStatus::Ok };
 }
 
 sift_pg_base::pg_plain_fns! {
@@ -249,9 +249,11 @@ crate::scope::store::pg::pg_safe_fns! {
         // SAFETY: decodes rows for granule `g` via `SIFT_HOST_TRY` and records non-null member hits.
         let mut r = SiftScopeRowsFullC::default();
         sift_pg_decode_rows_abs(p_ptr, s, g, rows, &mut r)?;
+        let m_s = sift_pg_base::guard::opt_slice(r.member, r.n as usize);
+        let mn_s = sift_pg_base::guard::opt_slice(r.member_null, r.n as usize);
         for k in 0..(r.n as usize) {
-            if r.member_null.is_null() || { *r.member_null.add(k) } == 0 {
-                crate::call_host_ptr(|err| add_hit(hits, *r.member.add(k), s.base + (g - s.phys_first), &mut *err))?;
+            if mn_s.is_empty() || mn_s[k] == 0 {
+                crate::call_host_ptr(|err| add_hit(hits, m_s[k], s.base + (g - s.phys_first), &mut *err))?;
             }
         }
         Ok(())

@@ -159,11 +159,8 @@ crate::scope::store::pg::pg_safe_fns! {
                         sift_pg_w5a_cdi_read_tids(p.relation().as_ptr(), part, dir, g, gm, &mut tids)?;
                     }
                 }
-                if !sift_pg_w5a_vis_granule_inserts_settled(
-                    &*(&raw const s.d).cast(),
-                    &*dir.add(g as usize).cast(),
-                    xmin,
-                ) {
+                let gd = &opt_slice(dir, g as usize + 1)[g as usize];
+                if !sift_pg_w5a_vis_granule_inserts_settled(&*(&raw const s.d).cast(), &*ptr::from_ref(gd).cast(), xmin) {
                     return sift_pg_w5a_part_read_vers(p.base_relation(), &mut *part, dir.as_ref(), g, &mut vers);
                 }
                 Ok(())
@@ -172,16 +169,14 @@ crate::scope::store::pg::pg_safe_fns! {
         if tids.is_null() && vers.is_null() {
             return n;
         }
-        let nr = u32::from({ (*dir.add(g as usize)).nrows });
+        let nr = u32::from(opt_slice(dir, g as usize + 1)[g as usize].nrows);
+        let tids_s = opt_slice(tids, nr as usize);
+        let vers_s = opt_slice(vers, nr as usize);
         let xc = p_ptr.xc.as_ptr().cast::<c_void>();
         let mut own = Vec::with_capacity(nr as usize);
         for r in 0..nr as usize {
-            let hit_del = !tids.is_null() && { sift_pg_w5a_pdel_idx_has(px, *tids.add(r)) };
-            let unseen_ins = !vers.is_null()
-                && !{
-                    let v = *vers.add(r);
-                    sift_pg_w5a_vis_inserted_cached(xc.cast(), v[0], v[1])
-                };
+            let hit_del = !tids_s.is_empty() && sift_pg_w5a_pdel_idx_has(px, tids_s[r]);
+            let unseen_ins = !vers_s.is_empty() && !sift_pg_w5a_vis_inserted_cached(xc.cast(), vers_s[r][0], vers_s[r][1]);
             if hit_del || unseen_ins {
                 own.push(r as u16);
             }

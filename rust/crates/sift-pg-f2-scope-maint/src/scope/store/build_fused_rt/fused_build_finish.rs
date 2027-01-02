@@ -68,7 +68,10 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             }
             sift_pg_w6b_mcxt_set_parent(sift_pg_base::pg::context(cx.cast()), sift_pg_base::pg::context(fz.bcx));
             for s in 0..(*fz.h).nscopes {
-                let (fs, wb) = (&*fuse_scope_ptr(&mut *fz.h, s), &mut *fz.wb.add(s as usize));
+                let (fs, wb) = (
+                    &*fuse_scope_ptr(&mut *fz.h, s),
+                    &mut sift_pg_base::guard::opt_slice_mut(fz.wb, (*fz.h).nscopes.max(0) as usize)[s as usize],
+                );
                 let p_raw = parts_new(
                     &*fz.index,
                     &mut *store,
@@ -114,7 +117,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(super) builders_close(fz: &mut CF2ScopeFuse, unwind: bool) => { let (bcx, wb) = (fz.bcx, fz.wb); if bcx.is_null() { return; } fz.bcx = ptr::null_mut(); fz.wb = ptr::null_mut(); fz.flush_order = ptr::null_mut(); if unwind && !wb.is_null() { for s in 0..(*fz.h).nscopes { sift_scope_build_abort((*wb.add(s as usize)).b.cast()); } } sift_pg_w6b_mem_end(&mut fz.mem); crate::pg_result(fz.index, || host_mcxt_delete(bcx)); };
+    pub(super) builders_close(fz: &mut CF2ScopeFuse, unwind: bool) => { let (bcx, wb) = (fz.bcx, fz.wb); if bcx.is_null() { return; } fz.bcx = ptr::null_mut(); fz.wb = ptr::null_mut(); fz.flush_order = ptr::null_mut(); if unwind && !wb.is_null() { for w in opt_slice(wb, (*fz.h).nscopes.max(0) as usize) { sift_scope_build_abort(w.b.cast()); } } sift_pg_w6b_mem_end(&mut fz.mem); crate::pg_result(fz.index, || host_mcxt_delete(bcx)); };
 }
 pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
     unsafe {
@@ -122,8 +125,9 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
         if fz.wb.is_null() {
             return;
         }
-        for &s in opt_slice(fz.flush_order, (*fz.h).nscopes.max(0) as usize) {
-            if !(*fz.wb.add(s as usize)).b.is_null() {
+        let ns = (*fz.h).nscopes.max(0) as usize;
+        for &s in opt_slice(fz.flush_order, ns) {
+            if !opt_slice(fz.wb, ns)[s as usize].b.is_null() {
                 crate::pg_result(fz.index, || flush_scope(fz, s));
             }
         }
@@ -145,10 +149,12 @@ crate::scope::store::pg::pg_safe_fns! {
             *local_file(fz, s, who) = file;
             len
         };
-        close_probe(&(*fz.wb.add(s as usize)).pm);
+        let ns = (*fz.h).nscopes.max(0) as usize;
+        close_probe(&opt_slice(fz.wb, ns)[s as usize].pm);
         drop(old);
         sift_pg_w6b_write_barrier();
-        *fuse_lens(&*fz.h).add((s * (*fz.h).max_participants + who) as usize) = disk_len;
+        let stride = (*fz.h).max_participants as usize;
+        sift_pg_base::guard::opt_slice_mut(fuse_lens(&*fz.h), ns * stride)[(s as usize) * stride + who as usize] = disk_len;
         host_mcxt_delete(cx.cast())
     };
 }
@@ -161,7 +167,7 @@ fn end_build<F: Borrow<SpillFile> + 'static>(
 ) -> Result<(u64, Option<F>), sift_host::SiftError> {
     unsafe {
         let mut spill = Spill::for_file(file, cx);
-        let wb = &mut *fz.wb.add(s as usize);
+        let wb = &mut sift_pg_base::guard::opt_slice_mut(fz.wb, (*fz.h).nscopes.max(0) as usize)[s as usize];
         let build = wb.b.cast::<crate::cube::abi::RustScopeBuild>();
         (*build).spec.output = OutRef::new(&mut spill);
         sift_rs_f2a_scope_build_end(&mut *build, ptr::null_mut())?;
@@ -171,7 +177,8 @@ fn end_build<F: Borrow<SpillFile> + 'static>(
 }
 crate::scope::store::pg::pg_safe_fns! {
     parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result<bool, sift_host::SiftError> => {
-        let (np, stride) = ((*fz.h).nparticipants, (*fz.h).max_participants);
+        let (np, stride, ns) = ((*fz.h).nparticipants, (*fz.h).max_participants, (*fz.h).nscopes.max(0) as usize);
+        let lens = opt_slice(fuse_lens(&*fz.h), ns * (stride as usize));
         let pn = p.n.get().max(0) as usize;
         let mut mg = vec![0u64; pn.max(1)];
         let mut mn = vec![0u32; pn.max(1)];
@@ -184,7 +191,7 @@ crate::scope::store::pg::pg_safe_fns! {
             if !ok {
                 break;
             }
-            let disk_len = *fuse_lens(&*fz.h).add((s * stride + who) as usize);
+            let disk_len = lens[(s * stride + who) as usize];
             if disk_len == 0 {
                 continue;
             }
@@ -515,7 +522,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
     fused
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(super) fuse_close(fz: &mut CF2ScopeFuse, unwind: bool) => { Phase::FuseClose.visit(); sift_pg_w6b_par_barrier_leave(fz.phase3.as_mut_ptr().cast()); builders_close(fz, unwind); if fz.fs.is_null() { for s in 0..(*fz.h).nscopes { for who in 0..(*fz.h).max_participants { *local_file(fz, s, who) = None; } } } for i in 0..fz.nowned.max(0) as usize { spm_free(*fz.owned.add(i)); } sift_pg_w6b_unreg_snap_owner(&*fz.snap, fz.snap_owner.cast()); };
+    pub(super) fuse_close(fz: &mut CF2ScopeFuse, unwind: bool) => { Phase::FuseClose.visit(); sift_pg_w6b_par_barrier_leave(fz.phase3.as_mut_ptr().cast()); builders_close(fz, unwind); if fz.fs.is_null() { for s in 0..(*fz.h).nscopes { for who in 0..(*fz.h).max_participants { *local_file(fz, s, who) = None; } } } for &own in opt_slice(fz.owned, fz.nowned.max(0) as usize) { spm_free(own); } sift_pg_w6b_unreg_snap_owner(&*fz.snap, fz.snap_owner.cast()); };
 }
 pub unsafe extern "C" fn sift_f2_scope_fuse_end(fz: *mut CF2ScopeFuse) {
     unsafe { fuse_close(&mut *fz, false) };

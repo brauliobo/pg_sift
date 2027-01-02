@@ -131,7 +131,7 @@ pub(crate) fn sift_rs_f2b_pack_small_run(
                     bytes[p.off as usize..][..rlen as usize].as_ptr()
                 } else {
                     raw_obj.read_into(p.off, &mut slab[off_b..off_b + rlen as usize])?;
-                    let rp = slab.as_ptr().add(off_b);
+                    let rp = slab[off_b..].as_ptr();
                     off_b += stride;
                     rp
                 };
@@ -148,14 +148,14 @@ pub(crate) fn sift_rs_f2b_pack_small_run(
                     have_crc = true;
                 }
                 let scratch_ptr = if nspans > 0 {
-                    let sp = slab.as_mut_ptr().add(off_b);
+                    let sp = slab[off_b..].as_mut_ptr();
                     off_b += stride;
                     sp
                 } else {
                     ptr::null_mut()
                 };
                 let l1_ptr = if delta {
-                    let lp = slab.as_mut_ptr().add(off_b);
+                    let lp = slab[off_b..].as_mut_ptr();
                     if sift_scope_l1_exact_delta(
                         lp,
                         raw_ptr,
