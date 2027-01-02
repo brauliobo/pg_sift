@@ -160,7 +160,7 @@ fn heap_next_chunk(
             })?;
         }
         let mut n = 0u32;
-        u_pg_heap_next(u, h, ev.as_mut_ptr(), &mut n)?;
+        u_pg_heap_next(u, h, &mut ev[0], &mut n)?;
         h.done = (n as usize) < VEC_LEN;
         Ok(n)
     }

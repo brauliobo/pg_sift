@@ -58,12 +58,14 @@ impl<'a> Codes<'a> {
             return Ok(Some(keys));
         }
         // SAFETY: `keys` of this struct lives for `'a`.
-        let bytes = || unsafe { sift_agg_genkeys_bytes(&*self.keys.cast()) };
-        let Some(left) = budget.checked_sub(bytes()).filter(|&left| left > 0) else {
-            return Ok(None);
-        };
-        let (mut coded, mut ok) = (keys.as_ptr(), false);
-        unsafe { t_pg_genkeys_slice_apply(self.keys.cast(), left, rows, keys.as_ptr(), &mut coded, &mut ok) }?;
-        Ok((ok && bytes() <= budget).then(|| unsafe { opt_slice(coded, keys.len()) }))
+        unsafe {
+            let bytes = || sift_agg_genkeys_bytes(&*self.keys.cast());
+            let Some(left) = budget.checked_sub(bytes()).filter(|&left| left > 0) else {
+                return Ok(None);
+            };
+            let (mut coded, mut ok) = (keys.as_ptr(), false);
+            t_pg_genkeys_slice_apply(self.keys.cast(), left, rows, keys.as_ptr(), &mut coded, &mut ok)?;
+            Ok((ok && bytes() <= budget).then(|| opt_slice(coded, keys.len())))
+        }
     }
 }

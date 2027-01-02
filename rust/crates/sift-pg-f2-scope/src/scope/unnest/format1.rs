@@ -321,7 +321,7 @@ pub(crate) fn restrict_source(u: &mut CUnRun, keys: ScanKeys, counts: bool) -> R
     }
 }
 /// The clauses of `u` that a scan of its relation can test by itself.
-unsafe fn stored_clauses(u: &CUnRun, keys: ScanKeys) -> Result<*mut PgList, SiftError> {
+fn stored_clauses(u: &CUnRun, keys: ScanKeys) -> Result<*mut PgList, SiftError> {
     // SAFETY: the run is open, its lists and keys belong to its plan, and a node tagged as a `Var` is one.
     unsafe {
         let natts = (*(*u.host.cast::<RelationData>()).rd_att).natts;

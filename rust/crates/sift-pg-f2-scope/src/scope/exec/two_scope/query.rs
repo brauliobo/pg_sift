@@ -112,9 +112,13 @@ impl<'p> Inner<'p> {
     /// # Safety
     /// `s` is a planned aggregate that nothing changes for `'p`.
     pub(super) fn new(s: &'p CSiftAggSpec) -> Option<Self> {
-        let route = unsafe { s.route.cast::<CSiftAggScopeRoute>().as_ref() }?;
-        let x = unsafe { s.ext.as_ref() }?;
-        let key_expr = unsafe { route.keys.cast::<PgNode>().as_ref() }?;
+        let (route, x, key_expr) = unsafe {
+            (
+                s.route.cast::<CSiftAggScopeRoute>().as_ref()?,
+                s.ext.as_ref()?,
+                (*s.route.cast::<CSiftAggScopeRoute>()).keys.cast::<PgNode>().as_ref()?,
+            )
+        };
         let plain = x.unnest
             && s.par_strategy == 0
             && !s.rows
@@ -153,11 +157,9 @@ impl<'p> Inner<'p> {
         if !plain {
             return None;
         }
-        let conditions = unsafe { x.elem_where.cast::<PgList>().as_ref() };
-        let condition = if unsafe { list_len(conditions) } == 1 {
-            unsafe { list_nth(conditions, 0).as_ptr().cast::<PgNode>().as_ref() }
-        } else {
-            None
+        let condition = unsafe {
+            let conditions = x.elem_where.cast::<PgList>().as_ref();
+            if list_len(conditions) == 1 { list_nth(conditions, 0).as_ptr().cast::<PgNode>().as_ref() } else { None }
         };
         Some(Self { spec: s, ext: x, route, key_expr, condition })
     }
@@ -180,11 +182,8 @@ impl<'p> Inner<'p> {
     }
     /// The scope keys when the plan already has them.
     pub(super) fn planned_keys(&self) -> Result<Option<AskedKeys>, SiftError> {
-        // SAFETY: the expression and its value belong to the plan.
-        unsafe {
-            let (is_const, typid, value, null) = constant_fields(self.key_expr.as_ptr().cast());
-            is_const.then(|| AskedKeys::of(typid, (!null).then_some(value))).transpose()
-        }
+        let (is_const, typid, value, null) = constant_fields(Some(self.key_expr));
+        is_const.then(|| AskedKeys::of(typid, (!null).then_some(value))).transpose()
     }
 }
 
@@ -284,9 +283,9 @@ impl<'p> Query<'p> {
     where
         'p: 'c,
     {
-        // SAFETY: the constants of a plan are nodes that hold a value of their type.
-        cx.switch(|| unsafe {
-            let (_, typid, value, null) = constant_fields(self.ext.consts[i as usize].cast_mut().cast());
+        cx.switch(|| {
+            let (_, typid, value, null) =
+                constant_fields(unsafe { self.ext.consts[i as usize].cast::<sift_abi::PgNode>().as_ref() });
             match typ {
                 _ if null => Ok(CellValue::Null),
                 Some(typ) => typ.value(value),
@@ -365,7 +364,7 @@ impl<'p> Query<'p> {
         })
     }
     /// The conditions on rows without those that `predicate` implies.
-    unsafe fn remaining(&self, predicate: Option<&PgList>) -> Result<*const PgList, SiftError> {
+    fn remaining(&self, predicate: Option<&PgList>) -> Result<*const PgList, SiftError> {
         let conditions = self.inner.ext.r#where.cast::<PgList>();
         let Some(predicate) = predicate else { return Ok(conditions) };
         // SAFETY: the lists hold expressions over the columns of the index and its table.
@@ -396,9 +395,11 @@ impl<'p> Query<'p> {
         offer.rel = self.index.as_ptr().cast();
         offer.schema = ptr::from_ref(schema).cast_mut().cast();
         // SAFETY: the plan and the offer are borrowed for the call.
-        let compiled =
-            unsafe { vqual_compile_inner(spec, &crate::shared::GranuleOffer::new(offer)) }?.ok_or(Refusal::Unserved)?;
-        let days = unsafe { compiled.as_ref() };
+        let Some(days) =
+            (unsafe { vqual_compile_inner(spec, &crate::shared::GranuleOffer::new(offer))?.map(|c| c.as_ref()) })
+        else {
+            return Err(Refusal::Unserved);
+        };
         needs(days.nexcl == 0 && days.ndpred == 0)?;
         if days.always_true {
             return Ok(None);

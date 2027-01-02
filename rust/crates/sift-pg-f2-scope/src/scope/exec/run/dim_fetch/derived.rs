@@ -43,9 +43,9 @@ pub(super) fn derived_dimension(
     let query = node.executor()?;
     query.memory().switch(|| {
         let inputs = query.memory().alloc_slice(&found)?;
-        // SAFETY: the descriptor has `columns` columns, and each input names one of them.
-        let desc = guard(|| unsafe {
-            pg::tuple_desc(columns, |desc| {
+        // SAFETY: the descriptor has `columns` columns, and the node/query/descriptor live as long as the state.
+        let (slot, context, state) = guard(|| unsafe {
+            let desc = pg::tuple_desc(columns, |desc| {
                 for column in 1..=columns as i16 {
                     pg::TupleDescInitEntry(desc, column, ptr::null(), INT4OID, -1, 0);
                 }
@@ -56,10 +56,7 @@ pub(super) fn derived_dimension(
                         pg::TupleDescInitEntryCollation(desc, column, input.in_collid);
                     }
                 }
-            })
-        })?;
-        // SAFETY: the node, its query and the descriptor live as long as the slot, the context and the expression.
-        let (slot, context, state) = guard(|| unsafe {
+            });
             let slot = pg::MakeSingleTupleTableSlot(desc, &raw const pg::TTSOpsVirtual);
             let context = pg::CreateExprContext(query.as_ptr().cast());
             (*context).ecxt_scantuple = slot;

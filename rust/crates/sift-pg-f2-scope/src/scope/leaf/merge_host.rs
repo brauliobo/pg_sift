@@ -40,10 +40,13 @@ pub(crate) struct MergeHost {
 impl MergeHost {
     /// `key_type` is the type of the keys, when the rows have one.
     pub(crate) fn new(key_type: Option<Oid>) -> Result<Self, SiftError> {
-        // SAFETY: asks for the memory budget of a query.
-        let budget = unsafe { prim::MemBudgetBytes::new(SIFT_BUDGET_WORK_MEM, 1, 2).query() }.value0 as usize;
-        // SAFETY: a merge is made and dropped within the run of its scope, whose context is current here.
-        let run = unsafe { McxtRef::from_raw(ptr::null_mut()) };
+        // SAFETY: asks for the memory budget of a query, and uses the current context of this scope run.
+        let (budget, run) = unsafe {
+            (
+                prim::MemBudgetBytes::new(SIFT_BUDGET_WORK_MEM, 1, 2).query().value0 as usize,
+                McxtRef::from_raw(ptr::null_mut()),
+            )
+        };
         let mut host = Self {
             memory: PgMemCtx::growing(run, c"sift scope merge")?,
             row_keys: PgMemCtx::growing(run, c"sift scope buffered rows")?,
@@ -58,9 +61,12 @@ impl MergeHost {
         };
         if let Some(oid) = key_type {
             // SAFETY: both look up a type of the catalog by its id.
-            let order = call_host_init(prim::LookupTypeCache306::new(6, oid), |r, e| unsafe { r.call(e) })?;
-            // SAFETY: as above.
-            let layout = call_host_init(prim::GetTyplenbyval::new(oid), |r, e| unsafe { r.call(e) })?;
+            let (order, layout) = unsafe {
+                (
+                    call_host_init(prim::LookupTypeCache306::new(6, oid), |r, e| r.call(e))?,
+                    call_host_init(prim::GetTyplenbyval::new(oid), |r, e| r.call(e))?,
+                )
+            };
             (host.key_cmp, host.key_lt) = (order.arg0.cast(), order.oid0);
             (host.key_len, host.key_byval) = (layout.index0 as i16, layout.flag0);
         }

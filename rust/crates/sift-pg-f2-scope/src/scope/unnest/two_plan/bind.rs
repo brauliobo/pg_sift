@@ -26,50 +26,49 @@ unsafe extern "C" fn same_col_cb(arg: *mut c_void, a: *const CSiftAggCol, b: *co
 }
 unsafe fn same_resid(arm: &StreamArm, base: &CSiftAggSpec, l: *mut sift_abi::PgList, r: *mut sift_abi::PgList) -> bool {
     let mut ctx = SameColCtx { arm, base };
-    unsafe { t_pg_same_resid(arm.state, base.ext, l, r, same_col_cb, (&raw mut ctx).cast()) }
+    unsafe { t_pg_same_resid(&*arm.state, base.ext, l, r, same_col_cb, (&raw mut ctx).cast()) }
 }
 fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
-    let spec = unsafe { &*(&*arm.state).spec };
     if a.src != b.src || a.typid != b.typid || a.scale != b.scale {
         return false;
     }
-    if a.src == UN_SRC_DIM {
-        return if a.dim == UN_JOINED_DIM {
-            b.dim == UN_JOINED_DIM
-                && unsafe {
+    unsafe {
+        let spec = &*(*arm.state).spec;
+        if a.src == UN_SRC_DIM {
+            return if a.dim == UN_JOINED_DIM {
+                b.dim == UN_JOINED_DIM && {
                     let jl =
-                        sift_r3_pg_list_nth((&*spec.ext).jexpr.cast::<sift_abi::PgList>().as_ref(), a.slot).as_ptr();
+                        sift_r3_pg_list_nth((*spec.ext).jexpr.cast::<sift_abi::PgList>().as_ref(), a.slot).as_ptr();
                     let jr =
-                        sift_r3_pg_list_nth((&*base.ext).jexpr.cast::<sift_abi::PgList>().as_ref(), b.slot).as_ptr();
+                        sift_r3_pg_list_nth((*base.ext).jexpr.cast::<sift_abi::PgList>().as_ref(), b.slot).as_ptr();
                     same_resid(arm, base, jl.cast(), jr.cast())
                 }
-        } else {
-            arm.dim[a.dim as usize] == b.dim && arm.pay[a.dim as usize][a.slot as usize] == b.slot
-        };
-    }
-    if a.derive == 0 || b.derive == 0 {
-        return agg_col_same(a, b);
-    }
-    let da = &spec.derive[(a.derive - 1) as usize];
-    let db = &base.derive[(b.derive - 1) as usize];
-    if da.kind != UN_SVD_PG_EXPR || db.kind != UN_SVD_PG_EXPR {
-        return false;
-    }
-    let mut ix: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
-    let mut iy: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
-    unsafe {
-        sift_agg_pgexpr_item(spec, da, &mut *ix);
-        sift_agg_pgexpr_item(base, db, &mut *iy);
-    }
-    if ix.nin != iy.nin || !unsafe { same_expr_nodes(arm.state, ix.expr.cast(), iy.expr.cast()) } {
-        return false;
-    }
-    for i in 0..(ix.nin.max(0) as usize) {
-        if !same_col(arm, base, &ix.col[i], &iy.col[i]) {
+            } else {
+                arm.dim[a.dim as usize] == b.dim && arm.pay[a.dim as usize][a.slot as usize] == b.slot
+            };
+        }
+        if a.derive == 0 || b.derive == 0 {
+            return agg_col_same(a, b);
+        }
+        let da = &spec.derive[(a.derive - 1) as usize];
+        let db = &base.derive[(b.derive - 1) as usize];
+        if da.kind != UN_SVD_PG_EXPR || db.kind != UN_SVD_PG_EXPR {
             return false;
         }
+        let mut ix: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
+        let mut iy: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
+        sift_agg_pgexpr_item(spec, da, &mut *ix);
+        sift_agg_pgexpr_item(base, db, &mut *iy);
+        if ix.nin != iy.nin || !same_expr_nodes(arm.state, ix.expr.cast(), iy.expr.cast()) {
+            return false;
+        }
+        for i in 0..(ix.nin.max(0) as usize) {
+            if !same_col(arm, base, &ix.col[i], &iy.col[i]) {
+                return false;
+            }
+        }
+        true
     }
-    true
 }
 fn same_pay(a: StarDimView<'_>, ap: usize, b: StarDimView<'_>, bp: usize) -> bool {
     if a.pay_class(ap) != b.pay_class(bp) {
@@ -239,9 +238,10 @@ fn flt_dim(x: &CSiftAggExt, d: &CSiftStarDim, i: usize) -> bool {
         && xd.fsrc[0] == UN_SRC_ATTR
         && (xd.mode == UN_J_SEMI_EQUI || (xd.mode == UN_J_INNER_EQUI && d.unique_keys))
 }
-unsafe fn in_isect(ds: &[*const CSiftStarDim], s: *const CSiftStarDim, r: u32) -> bool {
+fn in_isect(ds: &[*const CSiftStarDim], s: &CSiftStarDim, r: u32) -> bool {
+    let sp = ptr::from_ref(s);
     for &di in ds {
-        if di != s && unsafe { sift_star_probe_key(&*di, &*s, r) } == 0 {
+        if di != sp && unsafe { sift_star_probe_key(&*di, s, r) } == 0 {
             return false;
         }
     }
@@ -333,7 +333,7 @@ fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> Result<
                     }
                     if let Some(smd) = sm_p.filter(|s| s.nrows <= 4096) {
                         let (av, sm) = (StarDimView::new(a), StarDimView::new(smd));
-                        let eq = av.rows().all(|r| av.row_null_key(r) || in_isect(&ds, a_p, r))
+                        let eq = av.rows().all(|r| av.row_null_key(r) || in_isect(&ds, a, r))
                             && sm.rows().all(|r| {
                                 sm.row_null_key(r) || sift_star_probe_key(a, smd, r) != 0 || !in_isect(&ds, smd, r)
                             });

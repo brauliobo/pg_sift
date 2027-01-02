@@ -52,17 +52,19 @@ pub(crate) unsafe fn u_pg_const_extract(
     it: &mut i64,
     fin: &mut bool,
 ) {
-    let nu = unsafe { node_view(c.cast::<sift_abi::PgNode>().as_ref(), false) };
-    if kind == 0 {
-        let text = unsafe { leaf::primitives::AggJsonTextUnambiguous::new(4, nu.value, false).query() };
-        *sp = text.arg0.cast();
-        *slen = text.oid0;
-    } else {
-        let interval = unsafe { leaf::primitives::ReadInterval::new(nu.value).query() };
-        *fin = interval.finite;
-        *im = interval.months;
-        *id = interval.days;
-        *it = interval.time;
+    unsafe {
+        let nu = node_view(c.cast::<sift_abi::PgNode>().as_ref(), false);
+        if kind == 0 {
+            let text = leaf::primitives::AggJsonTextUnambiguous::new(4, nu.value, false).query();
+            *sp = text.arg0.cast();
+            *slen = text.oid0;
+        } else {
+            let interval = leaf::primitives::ReadInterval::new(nu.value).query();
+            *fin = interval.finite;
+            *im = interval.months;
+            *id = interval.days;
+            *it = interval.time;
+        }
     }
 }
 #[inline]
@@ -100,10 +102,10 @@ pub(crate) unsafe fn u_pg_datum_copy(
     typlen: i16,
     out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let _mcxt = (!cx.is_null()).then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
+    sift_pg_base::guard::call_host(|err| unsafe {
+        let _mcxt = (!cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(cx));
         let mut a = leaf::primitives::DatumGetSize::new(d as u64, byval, i32::from(typlen));
-        let st = unsafe { a.call(err) };
+        let st = a.call(err);
         drop(_mcxt);
         if st == SiftStatus::Ok {
             *out = a.value0 as usize;
@@ -113,13 +115,10 @@ pub(crate) unsafe fn u_pg_datum_copy(
 }
 #[inline]
 pub(crate) unsafe fn u_pg_heap_attno(host: *mut c_void, table: bool, att: c_int) -> i16 {
-    unsafe {
-        if table {
-            return att as i16;
-        }
-        let a = leaf::primitives::RdIndex::new(att, host.cast()).query();
-        a.index1 as i16
+    if table {
+        return att as i16;
     }
+    unsafe { leaf::primitives::RdIndex::new(att, host.cast()).query() }.index1 as i16
 }
 #[inline]
 pub(crate) unsafe fn u_pg_spec_vatt_col(
@@ -137,7 +136,7 @@ pub(crate) unsafe fn u_pg_spec_vatt_col(
 }
 #[inline]
 /// The index of the rows that `lookup` lists as deleted. No row is when it is `None`.
-pub(crate) unsafe fn u_pg_pdel_lookup(
+pub(crate) fn u_pg_pdel_lookup(
     lookup: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
     arg: *mut c_void,
 ) -> Result<Option<NonNull<HostPendingIndex>>, sift_host::SiftError> {
@@ -152,9 +151,9 @@ pub(crate) fn u_pg_phase_visit(which: c_int) {
         let _a = unsafe { leaf::primitives::LeafAPhaseVisit::new(60 + which).query() };
     }
 }
-pub(crate) unsafe fn u_pg_host_leaves(host: *mut HostRel, table: bool) -> Result<CUnLeaves, sift_host::SiftError> {
+pub(crate) fn u_pg_host_leaves(host: *mut HostRel, table: bool) -> Result<CUnLeaves, sift_host::SiftError> {
     let req = leaf::primitives::F2StoreOpen { arg0: host.cast(), flag0: table, flag1: !table, ..Default::default() };
-    let a = super::call_host_init(req, |r, e| unsafe { r.call(e) })?;
+    let a = unsafe { host_call!(req) }?;
     Ok(CUnLeaves { schema: a.arg1.cast(), first: a.arg2.cast(), key_leaf: a.arg4.cast() })
 }
 pub(crate) unsafe fn u_pg_map_begin(u: *mut CUnRun) -> Result<*mut c_void, sift_host::SiftError> {
@@ -214,26 +213,21 @@ pub(crate) unsafe fn u_pg_vet_begin(
     unsafe { host_run!(leaf::custom_scan::AggVetBegin::new(v.cast(), heap.cast(), snap.cast(), stats.cast())) }
 }
 pub(crate) unsafe fn u_pg_bq_open(
-    u: *mut CUnRun,
+    ur: &mut CUnRun,
     cb: unsafe extern "C" fn(*mut c_void, *const CSiftAggInCol) -> *const CSiftVec,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let ur = unsafe { &mut *u };
     let mut inp = [0u64; 1400];
-    crate::scope::leaf::call_host_init(
-        leaf::custom_scan::AggInputInitRel::new(!ur.table, inp.as_mut_ptr().cast(), ur.host.cast()),
-        |r, e| unsafe { r.call(e) },
-    )?;
-    let a = crate::scope::leaf::call_host_init(
-        leaf::custom_scan::AggBqOpen::new(
-            u.cast(),
+    unsafe {
+        host_run!(leaf::custom_scan::AggInputInitRel::new(!ur.table, inp.as_mut_ptr().cast(), ur.host.cast()))?;
+        let a = host_call!(leaf::custom_scan::AggBqOpen::new(
+            ptr::from_mut(ur).cast(),
             inp.as_mut_ptr().cast(),
             core::ptr::with_exposed_provenance_mut(cb as usize),
             arg,
-        ),
-        |r, e| unsafe { r.call(e) },
-    )?;
-    ur.bq = a.arg0;
+        ))?;
+        ur.bq = a.arg0;
+    }
     Ok(())
 }
 #[inline]
@@ -243,12 +237,10 @@ pub(crate) unsafe fn u_pg_bq_filter(bq: *mut c_void, bs: *mut CSiftBatchSel) -> 
 #[inline]
 pub(crate) unsafe fn u_pg_elem_eval_open(
     ew: *mut c_void,
-    out: *mut *mut sift_abi::handles::SiftAggElemEval,
+    out: &mut *mut sift_abi::handles::SiftAggElemEval,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = host_call!(leaf::preaggregate::AggElemEvalOpen::new(ew.cast()))?.arg0.cast();
-        Ok(())
-    }
+    *out = unsafe { host_call!(leaf::preaggregate::AggElemEvalOpen::new(ew.cast())) }?.arg0.cast();
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn u_pg_elem_eval(

@@ -109,13 +109,15 @@ pub(crate) fn grand_record_cube(c: &SiftScopeCubeAccC) -> Result<(), SiftError> 
         let Some(acc) = guard.as_mut() else {
             return Ok(());
         };
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(acc.alloc_cx) };
-        if acc.has_cube {
-            scube_merge(&mut acc.cube, c)
-        } else {
-            acc.cube = unsafe { scube_copy(c) }?;
-            acc.has_cube = true;
-            Ok(())
+        unsafe {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(acc.alloc_cx);
+            if acc.has_cube {
+                scube_merge(&mut acc.cube, c)
+            } else {
+                acc.cube = scube_copy(c)?;
+                acc.has_cube = true;
+                Ok(())
+            }
         }
     })
 }

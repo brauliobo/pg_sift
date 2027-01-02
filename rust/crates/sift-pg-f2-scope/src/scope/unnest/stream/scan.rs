@@ -144,28 +144,32 @@ impl Sink<'_> {
         args: *const *mut CSiftVec,
     ) -> Result<(), Halt> {
         let (nkeys, naggs, len) = (self.shape.nkeys, self.shape.folding.count, usize::from(rows.n_raw));
-        let keys = unsafe { self.codes.apply(rows, opt_slice(keys, nkeys), self.code_bytes) }?.ok_or(Halt::Rejected)?;
-        let keys = keys.iter().map(|&key| unsafe { column(&*key, len) }).collect::<Result<_, _>>()?;
+        let (keys, args_of) = unsafe {
+            let keys = self.codes.apply(rows, opt_slice(keys, nkeys), self.code_bytes)?.ok_or(Halt::Rejected)?;
+            let keys = keys.iter().map(|&key| column(&*key, len)).collect::<Result<Vec<_>, _>>()?;
+            (keys, opt_slice(args, naggs))
+        };
         let mut active = [0; VEC_WORDS];
         active[..len.div_ceil(64)].copy_from_slice(&rows.mask[..len.div_ceil(64)]);
         let (mut takes, mut scores) = ([[0; VEC_WORDS]; MAX_AGGS], vec![[].as_slice(); naggs]);
-        let args_of = unsafe { opt_slice(args, naggs) };
         for (agg, (takes, arg)) in takes.iter_mut().zip(args_of).enumerate() {
             let filter = &self.plan.filter[agg];
-            if filter.npred > 0 {
-                let columns = unsafe { args.add(2 * naggs) };
-                unsafe { sift_clause_eval(filter, columns, len as u32, active.as_ptr(), takes.as_mut_ptr()) };
-            } else {
-                *takes = active;
-            }
-            let Some(arg) = (unsafe { arg.as_ref() }) else {
+            let arg = unsafe {
+                if filter.npred > 0 {
+                    sift_clause_eval(filter, args.add(2 * naggs), len as u32, active.as_ptr(), takes.as_mut_ptr());
+                } else {
+                    *takes = active;
+                }
+                arg.as_ref()
+            };
+            let Some(arg) = arg else {
                 continue;
             };
-            if let Validity::Bitmap(valid) = { validity(arg, len) } {
+            if let Validity::Bitmap(valid) = validity(arg, len) {
                 takes.iter_mut().zip(valid).for_each(|(takes, valid)| *takes &= valid);
             }
             if self.shape.folding.is_average(agg) {
-                let ColData::F64(values) = *{ column(arg, len) }?.data() else {
+                let ColData::F64(values) = *column(arg, len)?.data() else {
                     return Err(SiftError::invariant("a stream averages only float8").into());
                 };
                 scores[agg] = values;
@@ -199,14 +203,16 @@ unsafe extern "C" fn push_slice(
     args: *const *mut CSiftVec,
 ) {
     // SAFETY: the scan passes the `ScanShared` it was given, and the columns that the plan of the widest arm asks for.
-    let (shared, rows) = unsafe { (&*shared.cast::<ScanShared<'_>>(), &*rows.cast::<CSiftBatchSel>()) };
-    if shared.rejected.get() {
-        return;
-    }
-    if let Some(sink) = shared.sink.borrow_mut().as_mut()
-        && let Err(halt) = unsafe { sink.push(rows, keys, args) }
-    {
-        shared.halt(halt);
+    unsafe {
+        let (shared, rows) = (&*shared.cast::<ScanShared<'_>>(), &*rows.cast::<CSiftBatchSel>());
+        if shared.rejected.get() {
+            return;
+        }
+        if let Some(sink) = shared.sink.borrow_mut().as_mut()
+            && let Err(halt) = sink.push(rows, keys, args)
+        {
+            shared.halt(halt);
+        }
     }
 }
 
@@ -235,7 +241,7 @@ impl<'a> StreamScan<'a> {
             ext.resid = self.plan.resid.cast();
             spec.ext = &raw mut ext;
             let (mut keys, mut nkeys, mut in_keys) = (source.keys, source.nkeys, 0);
-            let snapshot = t_pg_ast_meta(state, ptr::null_mut(), ptr::null_mut(), &mut in_keys);
+            let snapshot = t_pg_ast_meta(state, None, None, Some(&mut in_keys));
             if !state.star.is_null() && !source.index.is_null() {
                 u_pg_star_scan_keys(state.star, source.index, keys, 0, in_keys, &mut keys, &mut nkeys)?;
             }

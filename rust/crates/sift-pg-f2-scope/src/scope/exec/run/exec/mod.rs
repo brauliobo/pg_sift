@@ -32,8 +32,9 @@ pub(crate) const fn mm_test(m: SiftMeasMaskC, slot: u32) -> bool {
 #[inline]
 fn nested_const(list: Option<&sift_abi::PgList>, row: i32, col: i32) -> (Datum, bool) {
     let Some(list) = list.filter(|_| row >= 0) else { return (0, true) };
-    let inner = unsafe { list_nth(Some(list), row).as_ptr() };
-    let Some(values) = (unsafe { inner.cast::<sift_abi::PgList>().as_ref() }) else { return (0, true) };
+    let Some(values) = (unsafe { list_nth(Some(list), row).as_ptr().cast::<sift_abi::PgList>().as_ref() }) else {
+        return (0, true);
+    };
     list_const(values, col)
 }
 
@@ -99,10 +100,9 @@ fn current_key_group<'a>(ext: Option<&'a CSiftScopeDimExt>, sp: &CScopeSpec) -> 
     if count == 0 || ex.cur_kr_vals.is_null() {
         return None;
     }
-    Some(super::core::KrRow {
-        vals: unsafe { opt_slice(ex.cur_kr_vals, count) },
-        nulls: unsafe { opt_slice(ex.cur_kr_nulls, count) },
-    })
+    unsafe {
+        Some(super::core::KrRow { vals: opt_slice(ex.cur_kr_vals, count), nulls: opt_slice(ex.cur_kr_nulls, count) })
+    }
 }
 
 #[derive(Default)]

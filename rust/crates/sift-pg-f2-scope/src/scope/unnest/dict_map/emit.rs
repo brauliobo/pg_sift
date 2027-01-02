@@ -65,7 +65,7 @@ pub(crate) fn dict_elem_keep(
         let dm = &mut *u.dict_map.cast::<UnDictMapState>();
         let dict = es.child_dict[0];
         let dref = &*dict;
-        if !dict_cache_valid(dict, dm.keep_gen) || dm.dict_keep.is_null() {
+        if !dict_cache_valid(Some(dref), dm.keep_gen) || dm.dict_keep.is_null() {
             if !use_dict_inner(u, dm, &*dict)? {
                 return Ok(());
             }
@@ -257,17 +257,12 @@ unsafe fn resolve_2key_matches(
     }
 }
 #[inline]
-unsafe fn gather_fact_col(
-    u: &CUnRun,
-    fact: *const CSiftVec,
-    slot: usize,
-    m: u32,
-) -> Result<*mut CSiftVec, sift_host::SiftError> {
+fn gather_fact_col(u: &CUnRun, fact: &[CSiftVec], slot: usize, m: u32) -> Result<*mut CSiftVec, sift_host::SiftError> {
     unsafe {
         let view = UnnestPipeView::new(&u.em);
         let nc = u.ncols as usize;
         let dst = view.out(nc)[slot].as_ptr();
-        let src = &opt_slice(fact, nc)[slot];
+        let src = &fact[slot];
         let rows = view.pidx(sift_pg_agg_exec::gather::gather_len(m)?);
         gather_rows(
             dst.as_mut(),
@@ -331,7 +326,7 @@ pub(crate) fn dict_emit_pairs_inner(
         let nan_refused = UnnestPipeView::new(&u.em).nan_refused();
         for i in 0..em_ncols {
             if dm.fact_need[i] {
-                let out_i = gather_fact_col(u, fact.as_ptr(), i, m)?;
+                let out_i = gather_fact_col(u, fact, i, m)?;
                 if nan_refused[i]
                     && sift_rs_mask_has_nan(
                         opt_slice((&*out_i).nan_ptr(), usize::from(u.obs.n_raw).div_ceil(64).min(VEC_WORDS)),
@@ -493,7 +488,7 @@ pub(crate) fn dict_emit_pairs_inner(
                 if !dm.dims[d].dim_1key {
                     let asl = dm.dims[d].attr_slot as usize;
                     if !dm.fact_need[asl] {
-                        gather_fact_col(u, fact.as_ptr(), asl, m)?;
+                        gather_fact_col(u, fact, asl, m)?;
                     }
                 }
                 any_multi = true;

@@ -40,13 +40,11 @@ pub fn count_index_scan(index: &HostRel) -> Result<(), SiftError> {
 
 /// Whether a query of a transaction with one snapshot comes after changes of that transaction.
 pub fn reads_own_changes(query: &PgExecutorState) -> bool {
-    let changed = |snap: &HostSnap| {
-        // SAFETY: a `&HostSnap` is a live snapshot.
-        unsafe { (*snap.as_ptr().cast::<pg::SnapshotData>()).curcid > 0 }
-    };
-    // SAFETY: a setting of this backend.
-    let one_snapshot = unsafe { pg::XactIsoLevel >= pg::XACT_REPEATABLE_READ as i32 };
-    one_snapshot && query.snapshot().is_some_and(changed)
+    // SAFETY: a setting of this backend, and `&HostSnap` is a live snapshot.
+    unsafe {
+        pg::XactIsoLevel >= pg::XACT_REPEATABLE_READ as i32
+            && query.snapshot().is_some_and(|snap| (*snap.as_ptr().cast::<pg::SnapshotData>()).curcid > 0)
+    }
 }
 
 /// The codes of the keys of scope `ord`, null for keys that are their own codes.
@@ -61,20 +59,25 @@ pub(crate) fn with_array<T>(
     arr: Datum,
     read: impl FnOnce(u32, &mut dyn ExactSizeIterator<Item = Option<Datum>>) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let array = call_host_init(
-        sift_pg_f2_storage::storage::leaf::primitives::DatumGetArrayTypeP { value0: arr as u64, ..Default::default() },
-        |r, err| unsafe { r.call(err) },
-    )?;
-    let n = array.index0 as usize;
-    let nulls = unsafe { crate::guard::opt_slice(array.arg1, n) };
+    let (oid, datums, nulls) = unsafe {
+        let array = call_host_init(
+            sift_pg_f2_storage::storage::leaf::primitives::DatumGetArrayTypeP {
+                value0: arr as u64,
+                ..Default::default()
+            },
+            |r, err| r.call(err),
+        )?;
+        let n = array.index0 as usize;
+        (array.oid0, crate::guard::opt_slice(array.arg0, n), crate::guard::opt_slice(array.arg1, n))
+    };
     // deconstruct_array supplies a datum for each non-null position.
-    let mut values = nulls.iter().enumerate().map(|(i, &null)| (!null).then(|| unsafe { *array.arg0.add(i) as Datum }));
-    read(array.oid0, &mut values)
+    let mut values = datums.iter().zip(nulls).map(|(&d, &null)| (!null).then_some(d as Datum));
+    read(oid, &mut values)
 }
 
 #[inline]
 pub fn push_row_raw(st: &mut PgCustomScanState, v: &mut [Datum], n: &mut [bool]) -> Result<(), SiftError> {
-    unsafe { store_result_row(st, v.as_mut_ptr(), n.as_mut_ptr()) }
+    store_result_row(st, v, n)
 }
 
 /// Owned PostgreSQL btree probe cursor, closed automatically on drop.
@@ -91,9 +94,7 @@ impl BtreeCursor {
         snap: Option<&HostSnap>,
         rel: Option<&HostRel>,
     ) -> Result<Option<Self>, SiftError> {
-        let snap_p = snap.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut());
-        let rel_p = rel.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut());
-        let (raw, key_type) = unsafe { btree_cursor_open(oid, is_table, snap_p, rel_p.cast()) }?;
+        let (raw, key_type) = btree_cursor_open(oid, is_table, snap, rel)?;
         Ok(raw.map(|raw| Self { raw, key_type }))
     }
 
@@ -110,7 +111,7 @@ impl BtreeCursor {
 
     #[inline]
     pub fn eval(&mut self, use_slot: bool, ec: &PgExprContext, es: &mut ExprState) -> Result<(Datum, bool), SiftError> {
-        unsafe { btree_cursor_eval(self.raw.as_ref(), use_slot, ec.as_ptr().cast(), ptr::from_mut(es).cast()) }
+        btree_cursor_eval(unsafe { self.raw.as_ref() }, use_slot, ec, es)
     }
 }
 

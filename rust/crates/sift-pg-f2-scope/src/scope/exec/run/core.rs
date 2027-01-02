@@ -74,9 +74,12 @@ pub fn scope_key_datum(typid: Oid, km: Option<&mut CSiftKeyMap>, code: i64) -> R
 /// # Safety
 /// The non-null varlena must remain live while its bytes are read.
 pub(crate) fn with_varlena<T>(datum: Datum, read: impl FnOnce(&[u8]) -> T) -> T {
-    let mut len = 0;
-    let ptr = unsafe { super::pg::sift_f2e_pg_varlena_bytes(datum as *const _, &mut len) };
-    read(unsafe { crate::guard::opt_slice(ptr.cast(), len as usize) })
+    let slice = unsafe {
+        let mut len = 0;
+        let ptr = super::pg::sift_f2e_pg_varlena_bytes(datum as *const _, &mut len);
+        crate::guard::opt_slice(ptr.cast(), len as usize)
+    };
+    read(slice)
 }
 
 fn prepare_set(
@@ -195,30 +198,30 @@ pub fn meta_topk_in_reach_impl(meta: &SiftScopeMetaC, keys: &[i64], hi: i64, wan
         if (rr.flags & SIFT_L2_HAS_TOPK) == 0 {
             return Ok(false);
         }
-        let mut ring = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
-        let mut rk = 0u32;
-        unsafe { crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring(meta, &rr, 0, ring.as_mut_ptr(), &mut rk) }?;
-        if rk == 0
-            || ring[(rk - 1) as usize].time <= hi
-            || ((rk as usize) < SIFT_SCOPE_TOPK_CAP && (rr.flags & SIFT_L2_TOPK_PARTIAL) == 0)
-        {
-            continue;
-        }
-        let mut nb = 0u32;
-        unsafe { crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_nmonths(meta, &rr, &mut nb) }?;
-        if nb == 0 {
-            continue;
-        }
-        let mut bk = vec![SiftScopeMonthBucketC::default(); nb as usize];
-        let mut got_nb = 0u32;
-        unsafe { crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_buckets(meta, &rr, &mut bk, nb, &mut got_nb) }?;
-        let mut rows_above = 0u64;
-        for b in &bk[..(got_nb as usize)] {
-            if b.month_id < hi_month {
-                break;
+        unsafe {
+            let mut ring = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
+            let mut rk = 0u32;
+            crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring(meta, &rr, 0, ring.as_mut_ptr(), &mut rk)?;
+            if rk == 0
+                || ring[(rk - 1) as usize].time <= hi
+                || ((rk as usize) < SIFT_SCOPE_TOPK_CAP && (rr.flags & SIFT_L2_TOPK_PARTIAL) == 0)
+            {
+                continue;
             }
-            let (mut mc, mut has) = (SiftScopeCubeAccC::default(), false);
-            unsafe {
+            let mut nb = 0u32;
+            crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_nmonths(meta, &rr, &mut nb)?;
+            if nb == 0 {
+                continue;
+            }
+            let mut bk = vec![SiftScopeMonthBucketC::default(); nb as usize];
+            let mut got_nb = 0u32;
+            crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_buckets(meta, &rr, &mut bk, nb, &mut got_nb)?;
+            let mut rows_above = 0u64;
+            for b in &bk[..(got_nb as usize)] {
+                if b.month_id < hi_month {
+                    break;
+                }
+                let (mut mc, mut has) = (SiftScopeCubeAccC::default(), false);
                 crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
                     meta,
                     &rr,
@@ -226,26 +229,24 @@ pub fn meta_topk_in_reach_impl(meta: &SiftScopeMetaC, keys: &[i64], hi: i64, wan
                     SiftScopeNeedMaskC::default(),
                     &mut mc,
                     &mut has,
-                )
-            }?;
-            if !has {
-                continue;
+                )?;
+                if !has {
+                    continue;
+                }
+                rows_above = rows_above.wrapping_add(topk_month_rows_above(
+                    b.month_id,
+                    hi_month,
+                    hi,
+                    mc.row_count,
+                    mc.has_time,
+                    mc.time_min,
+                    mc.time_max,
+                ));
+                scube_free(&mut mc);
             }
-            rows_above = rows_above.wrapping_add(topk_month_rows_above(
-                b.month_id,
-                hi_month,
-                hi,
-                mc.row_count,
-                mc.has_time,
-                mc.time_min,
-                mc.time_max,
-            ));
-            {
-                scube_free(&mut mc)
-            };
-        }
-        if rows_above.saturating_add(want.max(1) as u64) > u64::from(max_req) {
-            return Ok(false);
+            if rows_above.saturating_add(want.max(1) as u64) > u64::from(max_req) {
+                return Ok(false);
+            }
         }
     }
     Ok(true)

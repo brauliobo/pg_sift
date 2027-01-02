@@ -85,9 +85,11 @@ impl<'a> StreamCoverage<'a> {
 
 unsafe extern "C" fn skip_granule(coverage: *mut c_void, offer: *const SiftF2GranOffer) -> bool {
     // SAFETY: `bind` gave the coverage to the scan that calls this with the granule it offers.
-    let (covered, offer) = unsafe { (StreamCoverage(&*coverage.cast()), &*offer.cast::<CSiftF2GranOffer>()) };
-    let part = unsafe { crate::shared::GranuleOffer::new(*offer) }.read_gen();
-    covered.find(part, offer.g).is_some_and(|entry| covered.skips(entry))
+    let (covered, part, g) = unsafe {
+        let offer = &*offer.cast::<CSiftF2GranOffer>();
+        (StreamCoverage(&*coverage.cast()), crate::shared::GranuleOffer::new(*offer).read_gen(), offer.g)
+    };
+    covered.find(part, g).is_some_and(|entry| covered.skips(entry))
 }
 
 /// Takes the covered rows out of the active rows of a run. `false` when no row is left for sure.
@@ -95,31 +97,31 @@ unsafe extern "C" fn skip_granule(coverage: *mut c_void, offer: *const SiftF2Gra
 /// # Safety
 /// The run belongs to the scan that delivered the batch.
 pub(crate) fn leave_out_covered(run: &mut CUnRun, batch: &CSiftF2ExtBatch, words: usize) -> bool {
-    let (Some(coverage), Some(part)) = (unsafe { run.two_cov.as_ref() }, unsafe { batch.part.as_ref() }) else {
-        return true;
-    };
-    if run.cov_date_col < 0 {
-        return true;
-    }
-    let covered = StreamCoverage(coverage);
-    let known = run.cov_cache_valid && run.cov_cache_gen == part.part_gen && run.cov_cache_g == batch.granule;
-    if !known {
-        let entry = covered.find(part.part_gen, batch.granule);
-        (run.cov_cache_gen, run.cov_cache_g, run.cov_cache_valid) = (part.part_gen, batch.granule, true);
-        run.cov_cache_entry = entry.map_or(core::ptr::null(), core::ptr::from_ref);
-    }
-    let Some(entry) = (unsafe { run.cov_cache_entry.as_ref() }) else {
-        return true;
-    };
-    if entry.whole_granule || entry.nmonths == 0 {
-        return !covered.skips(entry);
-    }
-    let (at, months) = (run.cov_date_col as usize, entry.nmonths as usize);
-    let column = unsafe { opt_slice(run.pcol, at + 1) }[at] as usize;
-    let dates: &CSiftVec = &unsafe { opt_slice(batch.col, column + 1) }[column];
-    let (rows, is_i32) = (words * 64, dates.ty() == SVEC_I32);
-    let valid = !dates.all_valid && !dates.valid_mut_ptr().is_null();
     unsafe {
+        let (Some(coverage), Some(part)) = (run.two_cov.as_ref(), batch.part.as_ref()) else {
+            return true;
+        };
+        if run.cov_date_col < 0 {
+            return true;
+        }
+        let covered = StreamCoverage(coverage);
+        let known = run.cov_cache_valid && run.cov_cache_gen == part.part_gen && run.cov_cache_g == batch.granule;
+        if !known {
+            let entry = covered.find(part.part_gen, batch.granule);
+            (run.cov_cache_gen, run.cov_cache_g, run.cov_cache_valid) = (part.part_gen, batch.granule, true);
+            run.cov_cache_entry = entry.map_or(core::ptr::null(), core::ptr::from_ref);
+        }
+        let Some(entry) = run.cov_cache_entry.as_ref() else {
+            return true;
+        };
+        if entry.whole_granule || entry.nmonths == 0 {
+            return !covered.skips(entry);
+        }
+        let (at, months) = (run.cov_date_col as usize, entry.nmonths as usize);
+        let column = opt_slice(run.pcol, at + 1)[at] as usize;
+        let dates: &CSiftVec = &opt_slice(batch.col, column + 1)[column];
+        let (rows, is_i32) = (words * 64, dates.ty() == SVEC_I32);
+        let valid = !dates.all_valid && !dates.valid_mut_ptr().is_null();
         apply_two_cov_dates(ApplyTwoCovDatesArgs {
             mask: &mut run.bs.mask[..words],
             words,

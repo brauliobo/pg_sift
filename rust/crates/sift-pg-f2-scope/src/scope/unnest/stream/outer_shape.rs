@@ -42,19 +42,21 @@ impl StreamArm {
     /// # Safety
     /// The state and the constants of the arm are alive.
     pub(crate) fn outputs(&self) -> Vec<ArmOutput> {
-        let nkeys = unsafe { (*(*self.state).spec).keys.count() };
-        let output = |out: &StreamOutput| {
-            if !out.constant.is_null() {
-                let mut node = CUNodeInfo::default();
-                unsafe { u_pg_node_unpack(out.constant.cast(), false, &mut node) };
-                ArmOutput::Constant { typid: node.oid, value: (!node.b1).then_some(node.val) }
-            } else if out.slot < nkeys {
-                ArmOutput::Key(self.key[out.slot as usize] as u8)
-            } else {
-                ArmOutput::Agg((out.slot - nkeys) as u8)
-            }
-        };
-        self.out.iter().map(output).collect()
+        unsafe {
+            let nkeys = (*(*self.state).spec).keys.count();
+            let output = |out: &StreamOutput| {
+                if !out.constant.is_null() {
+                    let mut node = CUNodeInfo::default();
+                    u_pg_node_unpack(out.constant.cast(), false, &mut node);
+                    ArmOutput::Constant { typid: node.oid, value: (!node.b1).then_some(node.val) }
+                } else if out.slot < nkeys {
+                    ArmOutput::Key(self.key[out.slot as usize] as u8)
+                } else {
+                    ArmOutput::Agg((out.slot - nkeys) as u8)
+                }
+            };
+            self.out.iter().map(output).collect()
+        }
     }
 }
 
@@ -93,7 +95,7 @@ impl Literals {
         let mut text = None;
         if is_text(typid) {
             let (mut bytes, mut len) = (ptr::null(), 0);
-            unsafe { t_pg_detoast_str(datum, &mut bytes, &mut len) }?;
+            t_pg_detoast_str(datum, &mut bytes, &mut len)?;
             let bytes = unsafe { opt_slice(bytes.cast::<u8>(), len as usize) };
             if let Some(at) = self.texts.iter().position(|known| known.as_deref() == Some(bytes)) {
                 return Ok(!(at as i64));
@@ -128,12 +130,14 @@ impl SpineTable {
     /// # Safety
     /// The keys are columns of the arms, and the table is alive.
     pub(crate) unsafe fn new(hash: *mut CTwoHash, keys: *const PgList) -> Self {
-        let key = |column: *mut c_void| {
-            let mut node = CUNodeInfo::default();
-            unsafe { u_pg_node_unpack(column, false, &mut node) };
-            (node.i2 as usize - 1, node.oid)
-        };
-        Self { hash, keys: unsafe { list_iter_ptr(keys.cast()) }.map(key).collect() }
+        unsafe {
+            let key = |column: *mut c_void| {
+                let mut node = CUNodeInfo::default();
+                u_pg_node_unpack(column, false, &mut node);
+                (node.i2 as usize - 1, node.oid)
+            };
+            Self { hash, keys: list_iter_ptr(keys.cast()).map(key).collect() }
+        }
     }
 }
 
@@ -274,14 +278,18 @@ impl<'a> OuterBuilder<'a> {
 
     fn spine(&mut self, table: &SpineTable) -> Result<Option<Spine>, SiftError> {
         let hash = table.hash;
-        let (rows, nkeys) = unsafe { (sift_two_hash_nrows(&*hash), table.keys.len()) };
-        if unsafe {
-            sift_two_hash_spilled(&*hash) || !sift_two_hash_unique_keys(&*hash) || sift_two_hash_has_match(&*hash)
-        } || nkeys == 0
-            || nkeys > 32
-            || nkeys as i32 != unsafe { sift_two_hash_nkeys(&*hash) }
-            || rows > i64::from(u32::MAX / 2)
-        {
+        let nkeys = table.keys.len();
+        let (rows, invalid) = unsafe {
+            let h = &*hash;
+            (
+                sift_two_hash_nrows(h),
+                sift_two_hash_spilled(h)
+                    || !sift_two_hash_unique_keys(h)
+                    || sift_two_hash_has_match(h)
+                    || nkeys as i32 != sift_two_hash_nkeys(h),
+            )
+        };
+        if invalid || nkeys == 0 || nkeys > 32 || rows > i64::from(u32::MAX / 2) {
             return Ok(None);
         }
         let (mut null_safe, mut coded) = (0, Vec::with_capacity(nkeys));
@@ -294,16 +302,18 @@ impl<'a> OuterBuilder<'a> {
         }
         let mut spine = Spine::new(nkeys, null_safe, rows as usize);
         for row in 0..rows {
-            let (mut keys, mut nulls) = (ptr::null(), ptr::null());
-            let slot = unsafe { sift_two_hash_row_at(&mut *hash, row, &mut keys, &mut nulls) };
-            let (keys, nulls) = unsafe { (opt_slice(keys, nkeys), opt_slice(nulls, nkeys)) };
+            let (slot, keys, nulls) = unsafe {
+                let (mut keys, mut nulls) = (ptr::null(), ptr::null());
+                let slot = sift_two_hash_row_at(&mut *hash, row, &mut keys, &mut nulls);
+                (&*slot.cast::<sift_abi::HostSlot>(), opt_slice(keys, nkeys), opt_slice(nulls, nkeys))
+            };
             let mut words = Vec::with_capacity(nkeys);
             for (at, (&datum, &null)) in keys.iter().zip(nulls).enumerate() {
                 let typid = unsafe { sift_two_hash_spine_typid(&*hash, at as c_int) };
                 let word = || self.join_word(coded[at], typid, datum as usize);
                 words.push((!null).then(word).transpose()?);
             }
-            let columns = (0..self.columns.len()).map(|at| self.spine_column(at, slot.cast()));
+            let columns = (0..self.columns.len()).map(|at| self.spine_column(at, slot));
             let columns = columns.collect::<Result<_, _>>()?;
             spine.push(&words, columns);
         }
@@ -368,12 +378,20 @@ impl<'a> OuterBuilder<'a> {
         }
     }
 
-    fn spine_column(&mut self, at: usize, slot: *mut c_void) -> Result<Option<i64>, SiftError> {
+    fn spine_column(&mut self, at: usize, slot: &sift_abi::HostSlot) -> Result<Option<i64>, SiftError> {
         let column = &self.spec.keys[self.columns[at]];
         let (mut datum, mut valid) = (0, false);
         sift_pg_base::guard::call_host(|err| unsafe {
             let inputs = self.inputs.as_ptr();
-            sift_rs_two_fold_eval_spine(&mut *self.fold, inputs, column.attno - 1, slot, &mut datum, &mut valid, err)
+            sift_rs_two_fold_eval_spine(
+                &mut *self.fold,
+                inputs,
+                column.attno - 1,
+                slot.as_ptr().cast(),
+                &mut datum,
+                &mut valid,
+                err,
+            )
         })?;
         valid.then(|| self.literals.word(column.typid, datum)).transpose()
     }

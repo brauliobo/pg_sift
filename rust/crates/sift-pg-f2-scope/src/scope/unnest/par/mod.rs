@@ -85,77 +85,79 @@ impl UnParState {
     }
     fn next_chunk(&mut self, chunk: &mut UnChunk) -> bool {
         // SAFETY: `self.cursor.batch` and its element stream stay live for this batch.
-        let (b, es) = unsafe {
+        unsafe {
             let b = &*self.cursor.batch;
-            (b, &*b.elem.cast::<CSiftF2ElemStream>())
-        };
-        let n = u32::from(b.n);
-        let mut bytes = 0usize;
-        let mut progress = false;
-        *chunk = UnChunk { first: self.cursor.elem, end: self.cursor.elem, mask: [0u64; VEC_WORDS] };
-        while self.cursor.parent < n {
-            let row = self.cursor.parent;
-            let end = unsafe { *es.layout.offsets.add((row + 1) as usize) };
-            let selected = bit_ptr(self.cursor.mask.as_ptr(), row);
-            let valid = bit_ptr(es.doc_valid, row);
-            let mut row_bytes = 0usize;
-            let mut hit = false;
-            if selected {
-                for c in 0..self.ncols {
-                    row_bytes += string_bytes(unsafe { &*self.cursor.cols.add(c) }, row);
+            let es = &*b.elem.cast::<CSiftF2ElemStream>();
+            let n = u32::from(b.n);
+            let mut bytes = 0usize;
+            let mut progress = false;
+            *chunk = UnChunk { first: self.cursor.elem, end: self.cursor.elem, mask: [0u64; VEC_WORDS] };
+            while self.cursor.parent < n {
+                let row = self.cursor.parent;
+                let end = *es.layout.offsets.add((row + 1) as usize);
+                let selected = bit_ptr(self.cursor.mask.as_ptr(), row);
+                let valid = bit_ptr(es.doc_valid, row);
+                let mut row_bytes = 0usize;
+                let mut hit = false;
+                if selected {
+                    for c in 0..self.ncols {
+                        row_bytes += string_bytes(&*self.cursor.cols.add(c), row);
+                    }
                 }
-            }
-            if progress && bytes + row_bytes > CHUNK_STR_BYTES {
-                break;
-            }
-            bytes += row_bytes;
-            while self.cursor.elem < end && self.cursor.elem - chunk.first < SIFT_UN_CHUNK_ELEMS {
-                let len = self.element_bytes(es, self.cursor.elem);
-                if progress && bytes + len > CHUNK_STR_BYTES {
+                if progress && bytes + row_bytes > CHUNK_STR_BYTES {
                     break;
                 }
-                bytes += len;
-                hit |= selected && valid && bit_ptr(self.cursor.keep, self.cursor.elem);
-                self.cursor.elem += 1;
+                bytes += row_bytes;
+                while self.cursor.elem < end && self.cursor.elem - chunk.first < SIFT_UN_CHUNK_ELEMS {
+                    let len = self.element_bytes(es, self.cursor.elem);
+                    if progress && bytes + len > CHUNK_STR_BYTES {
+                        break;
+                    }
+                    bytes += len;
+                    hit |= selected && valid && bit_ptr(self.cursor.keep, self.cursor.elem);
+                    self.cursor.elem += 1;
+                    progress = true;
+                }
+                self.cursor.hit |= hit;
+                if hit || (selected && self.left && self.cursor.elem == end && !self.cursor.hit) {
+                    chunk.mask[(row / 64) as usize] |= 1u64 << (row % 64);
+                }
+                if self.cursor.elem != end {
+                    break;
+                }
+                self.cursor.hit = false;
                 progress = true;
+                self.cursor.parent += 1;
             }
-            self.cursor.hit |= hit;
-            if hit || (selected && self.left && self.cursor.elem == end && !self.cursor.hit) {
-                chunk.mask[(row / 64) as usize] |= 1u64 << (row % 64);
-            }
-            if self.cursor.elem != end {
-                break;
-            }
-            self.cursor.hit = false;
-            progress = true;
-            self.cursor.parent += 1;
+            chunk.end = self.cursor.elem;
+            progress
         }
-        chunk.end = self.cursor.elem;
-        progress
     }
     fn read_chunk(&mut self, chunk: &mut UnChunk) -> bool {
-        while self.cursor.batch.is_null() || !self.next_chunk(chunk) {
-            let u = unsafe { &mut *self.u };
-            match { par_next_batch(u, &mut self.cursor.mask) } {
-                Ok(Some(batch)) => (self.cursor.batch, self.cursor.cols) = (batch.as_ptr(), u.fv),
-                Ok(None) => return false,
-                Err(e) => {
-                    self.cb_err = Some(e);
-                    return false;
+        unsafe {
+            while self.cursor.batch.is_null() || !self.next_chunk(chunk) {
+                let u = &mut *self.u;
+                match par_next_batch(u, &mut self.cursor.mask) {
+                    Ok(Some(batch)) => (self.cursor.batch, self.cursor.cols) = (batch.as_ptr(), u.fv),
+                    Ok(None) => return false,
+                    Err(e) => {
+                        self.cb_err = Some(e);
+                        return false;
+                    }
                 }
-            }
-            let b = unsafe { &*self.cursor.batch };
-            match unsafe { par_elem_keep(u, b) } {
-                Ok(kp) => self.cursor.keep = kp,
-                Err(e) => {
-                    self.cb_err = Some(e);
-                    return false;
+                let b = &*self.cursor.batch;
+                match par_elem_keep(u, b) {
+                    Ok(kp) => self.cursor.keep = kp,
+                    Err(e) => {
+                        self.cb_err = Some(e);
+                        return false;
+                    }
                 }
+                let es = &*b.elem.cast::<CSiftF2ElemStream>();
+                self.cursor.parent = 0;
+                self.cursor.elem = *es.layout.offsets;
+                self.cursor.hit = false;
             }
-            let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
-            self.cursor.parent = 0;
-            self.cursor.elem = unsafe { *es.layout.offsets };
-            self.cursor.hit = false;
         }
         true
     }
@@ -492,7 +494,7 @@ pub(crate) unsafe fn agg_unnest_par_inner(
         let (plan, sh_nk, sh_nsum, sh_strs) = if plain_ok {
             (None, i32::from(sh.gs.nk), sh.nsum, u64::from(sh.gs.strs))
         } else {
-            match build_par_plan(u as *const CUnRun, &mut sh) {
+            match build_par_plan(u, &mut sh) {
                 Some(p) => (Some(p.clone()), p.nk.max(1) as i32, p.nsum as i32, p.strs_mask),
                 None => return Ok(()),
             }

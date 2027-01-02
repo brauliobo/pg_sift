@@ -40,7 +40,7 @@ pub use crate::pg::externs::{sift_f2agg_mcxt_create, sift_f2e_pg_collation_deter
 
 #[inline]
 pub fn state_tail(st: &mut PgCustomScanState) -> &mut CScopeStateTail {
-    unsafe { &mut *f2s_pg_state_tail(st) }
+    f2s_pg_state_tail(st)
 }
 
 pub(crate) fn child_context<'p>(parent: McxtRef<'p>, name: &'static CStr) -> Result<PgMemCtx<'p>, SiftError> {
@@ -53,16 +53,18 @@ pub fn pg_mcxt_create<'a>(
     name: &'static core::ffi::CStr,
 ) -> Result<sift_pg_base::pg::PgMemCtx<'a>, SiftError> {
     let parent = parent.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut());
-    let raw = call_host_init(ptr::null_mut(), |out, err| {
-        let cx = unsafe { sift_f2agg_mcxt_create(parent, name.as_ptr(), err) };
-        if cx.is_null() {
-            SiftStatus::ErrHostPropagate
-        } else {
-            *out = cx;
-            SiftStatus::Ok
-        }
-    })?;
-    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(raw) }.ok_or_else(|| SiftError::invariant("missing scope context"))
+    unsafe {
+        let raw = call_host_init(ptr::null_mut(), |out, err| {
+            let cx = sift_f2agg_mcxt_create(parent, name.as_ptr(), err);
+            if cx.is_null() {
+                SiftStatus::ErrHostPropagate
+            } else {
+                *out = cx;
+                SiftStatus::Ok
+            }
+        })?;
+        sift_pg_base::pg::PgMemCtx::from_owned(raw).ok_or_else(|| SiftError::invariant("missing scope context"))
+    }
 }
 
 /// Frees a host-allocated pointer via `pfree` when dropped.
@@ -86,8 +88,10 @@ pub fn list_const(l: &PgList, idx: i32) -> (Datum, bool) {
 }
 
 pub fn list_str<'a>(l: &'a PgList, idx: i32) -> &'a [u8] {
-    let text = unsafe { primitive::StrVal::new(list_nth(Some(l), idx).as_ptr().cast()).query().arg0.cast::<c_char>() };
-    unsafe { sift_pg_base::cstr::cstr_bytes(text) }
+    unsafe {
+        let text = primitive::StrVal::new(list_nth(Some(l), idx).as_ptr().cast()).query().arg0.cast::<c_char>();
+        sift_pg_base::cstr::cstr_bytes(text)
+    }
 }
 
 pub fn list_int_pair(l: &PgList, idx: i32) -> (i32, i32) {
@@ -115,8 +119,10 @@ pub fn const_lists_equal(l: &PgList, i: i32, j: i32) -> Result<bool, SiftError> 
 }
 
 pub fn tlist_varattno(tlist: &PgList, idx: i32) -> i32 {
-    let expr = unsafe { *list_nth(Some(tlist), idx).as_ptr().cast::<*mut c_void>().add(1) };
-    unsafe { node_view(expr.cast::<sift_abi::PgNode>().as_ref(), false).attno }
+    unsafe {
+        let expr = *list_nth(Some(tlist), idx).as_ptr().cast::<*mut c_void>().add(1);
+        node_view(expr.cast::<sift_abi::PgNode>().as_ref(), false).attno
+    }
 }
 
 #[derive(Debug)]
@@ -141,8 +147,7 @@ impl CssMeta<'_> {
             return None;
         }
         let list = self.ps_list?;
-        let child = unsafe { list_nth(Some(list), idx).as_ptr() };
-        unsafe { child.cast::<PlanState>().as_mut() }
+        unsafe { list_nth(Some(list), idx).as_ptr().cast::<PlanState>().as_mut() }
     }
 
     pub fn eval(&mut self, idx: i32) -> Result<(Datum, bool, u32), SiftError> {
@@ -150,23 +155,30 @@ impl CssMeta<'_> {
             .expr_list
             .filter(|_| (0..self.nexprs).contains(&idx))
             .ok_or_else(|| SiftError::invariant("missing scope expression"))?;
-        let node = unsafe { list_nth(Some(list), idx).as_ptr() };
-        let expr = unsafe { node.cast::<sift_abi::PgNode>().as_ref() }
-            .ok_or_else(|| SiftError::invariant("missing scope expression node"))?;
-        unsafe { init_and_eval_expr(self.ps.as_mut(), expr, self.ec) }
+        let (ps, expr) = unsafe {
+            let expr = list_nth(Some(list), idx)
+                .as_ptr()
+                .cast::<sift_abi::PgNode>()
+                .as_ref()
+                .ok_or_else(|| SiftError::invariant("missing scope expression node"))?;
+            (self.ps.as_mut(), expr)
+        };
+        init_and_eval_expr(ps, expr, self.ec)
     }
 }
 
 #[inline]
 pub fn css_meta(css: &mut PgCustomScanState) -> CssMeta<'_> {
-    { scan_parts(css) }.1
+    scan_parts(css).1
 }
 
 pub fn scan_parts(css: &mut PgCustomScanState) -> (&mut CScopeStateTail, CssMeta<'_>) {
-    let meta = unsafe { leaf::custom_scan::Spec::new(css.as_ptr().cast()).query() };
-    let tail = unsafe { &mut *meta.arg0.cast::<CScopeStateTail>() };
-    let leaf::custom_scan::Spec { arg1: ps_list, arg2: expr_list, arg3: tlist, arg6: ps, .. } = meta;
-    let [ps_list, expr_list, tlist] = [ps_list, expr_list, tlist].map(|list| unsafe { list.as_ref() });
+    let (tail, meta, [ps_list, expr_list, tlist]) = unsafe {
+        let meta = leaf::custom_scan::Spec::new(css.as_ptr().cast()).query();
+        let tail = &mut *meta.arg0.cast::<CScopeStateTail>();
+        let lists = [meta.arg1, meta.arg2, meta.arg3].map(|list| list.as_ref());
+        (tail, meta, lists)
+    };
     let inputs = CssMeta {
         nps: meta.index0,
         nexprs: meta.index1,
@@ -175,7 +187,7 @@ pub fn scan_parts(css: &mut PgCustomScanState) -> (&mut CScopeStateTail, CssMeta
         tlist,
         ec: css.expressions().ok(),
         snap: css.executor().ok().and_then(Executor::snapshot),
-        ps: ps.cast(),
+        ps: meta.arg6.cast(),
     };
     (tail, inputs)
 }
@@ -211,22 +223,23 @@ pub(super) fn output_attrs(
     lengths: &mut [i16],
     byval: &mut [bool],
 ) -> Result<i32, SiftError> {
-    let desc =
-        call_host_init(leaf::custom_scan::ExecGetResultType::new(ptr::from_mut(plan).cast()), |r, err| unsafe {
+    unsafe {
+        let desc = call_host_init(leaf::custom_scan::ExecGetResultType::new(ptr::from_mut(plan).cast()), |r, err| {
             r.call(err)
         })?;
-    let natts = desc.index1;
-    if !desc.arg0.is_null() && natts >= skip + lengths.len() as i32 {
-        for (i, (len, byval)) in lengths.iter_mut().zip(byval).enumerate() {
-            let attr = call_host_init(
-                leaf::primitives::TupleDescAttr::new(9, skip + i as i32 + 1, desc.arg0.cast()),
-                |r, err| unsafe { r.call(err) },
-            )?;
-            *len = attr.index1 as i16;
-            *byval = attr.flag0;
+        let natts = desc.index1;
+        if !desc.arg0.is_null() && natts >= skip + lengths.len() as i32 {
+            for (i, (len, byval)) in lengths.iter_mut().zip(byval).enumerate() {
+                let attr = call_host_init(
+                    leaf::primitives::TupleDescAttr::new(9, skip + i as i32 + 1, desc.arg0.cast()),
+                    |r, err| r.call(err),
+                )?;
+                *len = attr.index1 as i16;
+                *byval = attr.flag0;
+            }
         }
+        Ok(natts)
     }
-    Ok(natts)
 }
 
 /// A copy of the value of column `index`, counted from 0, in the current memory.
@@ -263,13 +276,14 @@ pub fn eval_expr(es: &mut ExprState, ec: &PgExprContext) -> Result<(Datum, bool)
     eval_in_plan(es, Some(ec), None)
 }
 
-pub unsafe fn init_expr(ps: Option<&mut PlanState>, expr: &sift_abi::PgNode) -> Result<(*mut c_void, u32), SiftError> {
+pub fn init_expr(ps: Option<&mut PlanState>, expr: &sift_abi::PgNode) -> Result<(*mut c_void, u32), SiftError> {
     let expr = ptr::from_ref(expr).cast_mut();
     let ps = ps.map_or(ptr::null_mut(), ptr::from_mut);
-    let typ = call_host_init(leaf::primitives::ExprType::new(3, expr.cast()), |r, err| unsafe { r.call(err) })?;
-    let state =
-        call_host_init(leaf::custom_scan::ExecInitExpr::new(expr.cast(), ps.cast()), |r, err| unsafe { r.call(err) })?;
-    Ok((state.arg0.cast(), typ.oid0))
+    unsafe {
+        let typ = call_host_init(leaf::primitives::ExprType::new(3, expr.cast()), |r, err| r.call(err))?;
+        let state = call_host_init(leaf::custom_scan::ExecInitExpr::new(expr.cast(), ps.cast()), |r, err| r.call(err))?;
+        Ok((state.arg0.cast(), typ.oid0))
+    }
 }
 
 pub fn init_and_eval_expr(
@@ -277,10 +291,10 @@ pub fn init_and_eval_expr(
     expr: &sift_abi::PgNode,
     ec: Option<&PgExprContext>,
 ) -> Result<(Datum, bool, u32), SiftError> {
-    let (es, oid) = unsafe { init_expr(ps.as_deref_mut(), expr) }?;
+    let (es, oid) = init_expr(ps.as_deref_mut(), expr)?;
     let state =
         unsafe { es.cast::<ExprState>().as_mut() }.ok_or_else(|| SiftError::invariant("missing expression state"))?;
-    let (value, null) = { eval_in_plan(state, ec, ps) }?;
+    let (value, null) = eval_in_plan(state, ec, ps)?;
     Ok((value, null, oid))
 }
 
@@ -307,8 +321,12 @@ impl GroupOps {
 }
 
 pub(crate) fn type_ops(typid: u32) -> Result<(Option<GroupOps>, i16, bool), SiftError> {
-    let ops = call_host_init(leaf::primitives::LookupTypeCache::new(5, typid), |r, err| unsafe { r.call(err) })?;
-    let ty = call_host_init(leaf::primitives::GetTyplenbyval::new(typid), |r, err| unsafe { r.call(err) })?;
+    let (ops, ty) = unsafe {
+        (
+            call_host_init(leaf::primitives::LookupTypeCache::new(5, typid), |r, err| r.call(err))?,
+            call_host_init(leaf::primitives::GetTyplenbyval::new(typid), |r, err| r.call(err))?,
+        )
+    };
     let pair = match (ops.flag0, ptr::NonNull::new(ops.arg0.cast()), ptr::NonNull::new(ops.arg1.cast())) {
         (true, Some(eq), Some(hash)) => Some(GroupOps { eq, hash }),
         _ => None,

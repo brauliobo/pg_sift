@@ -274,15 +274,17 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
     }
 }
 pub(crate) fn xtest_close_inner(u: &mut CUnRun) {
-    if let Some(xt) = unsafe { sift_pg_base::guard::take_raw_box(u.xtest.cast::<UnXTestState>()) } {
-        u.xtest = ptr::null_mut();
-        let nact = unsafe { sift_rs_xtest_nactive(xt.rs.cast::<XTestEngine>().as_ref()) };
-        let msg = format!(
-            "sift agg xtest: active={}/{} dict_grans={} str_grans={}",
-            nact, xt.ntests, xt.dict_grans, xt.str_grans
-        );
-        unsafe { crate::c::sift_host_log(sift_abi::SIFT_LOG_DEBUG1, msg.as_ptr(), msg.len()) };
-        drop(xt);
+    unsafe {
+        if let Some(xt) = sift_pg_base::guard::take_raw_box(u.xtest.cast::<UnXTestState>()) {
+            u.xtest = ptr::null_mut();
+            let nact = sift_rs_xtest_nactive(xt.rs.cast::<XTestEngine>().as_ref());
+            let msg = format!(
+                "sift agg xtest: active={}/{} dict_grans={} str_grans={}",
+                nact, xt.ntests, xt.dict_grans, xt.str_grans
+            );
+            crate::c::sift_host_log(sift_abi::SIFT_LOG_DEBUG1, msg.as_ptr(), msg.len());
+            drop(xt);
+        }
     }
 }
 pub(crate) fn xtest_eval_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch, in_arr: &[CSiftAggStreamIn; UN_XSTREAMS]) -> u32 {

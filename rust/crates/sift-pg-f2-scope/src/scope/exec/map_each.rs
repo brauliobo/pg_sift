@@ -59,14 +59,15 @@ pub(crate) fn dim_rec_at<'a>(
 ) -> DimRecSlices<'a> {
     let nmeas = usize::from(shape.nmeas);
     let nbins: usize = shape.bin_meas.w.iter().map(|w| w.count_ones() as usize).sum();
-    let rv =
-        unsafe { crate::f2::scope::common::scope_rec_view(shape, sd.groups.cast::<u8>().add(idx as usize * rsz), nk) };
-    DimRecSlices {
-        cnt: rv.cnt,
-        keys: unsafe { crate::guard::opt_slice(rv.keys, nk as usize) },
-        gm: unsafe { crate::guard::opt_slice(rv.gm, nmeas) },
-        ge: unsafe { crate::guard::opt_slice(rv.ge, nmeas) },
-        gb: unsafe { crate::guard::opt_slice(rv.gb, nbins) },
+    unsafe {
+        let rv = crate::f2::scope::common::scope_rec_view(shape, sd.groups.cast::<u8>().add(idx as usize * rsz), nk);
+        DimRecSlices {
+            cnt: rv.cnt,
+            keys: crate::guard::opt_slice(rv.keys, nk as usize),
+            gm: crate::guard::opt_slice(rv.gm, nmeas),
+            ge: crate::guard::opt_slice(rv.ge, nmeas),
+            gb: crate::guard::opt_slice(rv.gb, nbins),
+        }
     }
 }
 #[derive(Copy, Clone, Debug)]
@@ -274,12 +275,16 @@ pub(crate) fn resolve_dist_member_ids<'a>(
     if !sp_ref.key_given || sp_ref.key_rel {
         return Ok(None);
     }
-    let (st, cm) = { scan_parts(arg) };
-    let Some(expr) = (unsafe { st.key.cast::<sift_pg_sys::pg::ExprState>().as_mut() }) else {
+    let (st, cm) = scan_parts(arg);
+    let (Some(expr), codes, mut km) = (unsafe {
+        (
+            st.key.cast::<sift_pg_sys::pg::ExprState>().as_mut(),
+            KeyCodes::from_raw(st.km.cast()),
+            st.km.cast::<CSiftKeyMap>().as_mut(),
+        )
+    }) else {
         return Ok(None);
     };
-    let codes = unsafe { KeyCodes::from_raw(st.km.cast()) };
-    let mut km = unsafe { st.km.cast::<CSiftKeyMap>().as_mut() };
     if !sp_ref.key_array {
         let (kd, isnull) = { eval_expr(expr, cm.context()?) }?;
         if isnull {

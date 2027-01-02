@@ -1,16 +1,17 @@
 use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::run::abi::CScopeStateTail;
-use crate::scope::leaf::call_host_init;
+use crate::scope::leaf::host_call;
 use core::ffi::c_char;
-use sift_abi::SiftStatus;
+use sift_abi::{PgCustomScanState, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_f2_storage::storage::leaf;
+
 #[inline]
-pub(crate) unsafe fn f2s_pg_state_tail(st: *mut sift_abi::PgCustomScanState) -> *mut CScopeStateTail {
+pub(crate) fn f2s_pg_state_tail(st: &mut PgCustomScanState) -> &mut CScopeStateTail {
     unsafe {
-        let a = leaf::custom_scan::Spec::new(st.cast()).query();
-        a.arg0.cast()
+        let a = leaf::custom_scan::Spec::new(st.as_ptr().cast()).query();
+        &mut *a.arg0.cast()
     }
 }
 pub(crate) fn f2s_pg_phase_visit(id: u32) {
@@ -18,44 +19,41 @@ pub(crate) fn f2s_pg_phase_visit(id: u32) {
         let _a = unsafe { leaf::primitives::LeafAPhaseVisit::new(50 + (id as i32)).query() };
     }
 }
-pub(crate) unsafe fn store_result_row(
-    st: *mut sift_abi::PgCustomScanState,
-    v: *mut Datum,
-    n: *mut bool,
+pub(crate) fn store_result_row(
+    st: &mut PgCustomScanState,
+    v: &mut [Datum],
+    n: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut m = leaf::custom_scan::Spec::new(st.cast());
-        unsafe { m.call(err) };
-        let tail: *mut CScopeStateTail = m.arg0.cast();
-        let scan_slot = m.arg8;
-
-        let tr = unsafe { &mut *tail };
-
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(tr.rcx) };
-        let mut sl = leaf::custom_scan::TtsValues::new(21, scan_slot);
-        unsafe { sl.call(err) };
+    sift_pg_base::guard::call_host(|err| unsafe {
+        let mut m = leaf::custom_scan::Spec::new(st.as_ptr().cast());
+        m.call(err);
+        let tr = &mut *m.arg0.cast::<CScopeStateTail>();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tr.rcx);
+        let mut sl = leaf::custom_scan::TtsValues::new(21, m.arg8);
+        sl.call(err);
         let td = sl.arg2;
         if tr.ts.is_null() {
             let mut ts = leaf::custom_scan::TuplestoreBeginHeap::default();
-            let st1 = unsafe { ts.call(err) };
+            let st1 = ts.call(err);
             if st1 != SiftStatus::Ok {
                 return st1;
             }
             tr.ts = ts.arg0.cast();
             let mut mk = leaf::custom_scan::MakeSingleTupleTableSlot { flag0: true, arg0: td };
-            let st2 = unsafe { mk.call(err) };
+            let st2 = mk.call(err);
             if st2 != SiftStatus::Ok {
                 return st2;
             }
             tr.ts_slot = mk.arg0.cast();
         }
-        let mut pv = leaf::custom_scan::TuplestorePutvalues::new(tr.ts.cast(), td, v.cast(), n.cast());
-        let st3 = unsafe { pv.call(err) };
+        let mut pv =
+            leaf::custom_scan::TuplestorePutvalues::new(tr.ts.cast(), td, v.as_mut_ptr().cast(), n.as_mut_ptr().cast());
+        let st3 = pv.call(err);
         if st3 == SiftStatus::Ok {
             tr.nrows += 1;
             if (tr.nrows & 255) == 0 && tr.mt_init {
                 let mut mu = leaf::primitives::MemUsed::new((&raw mut tr.mt).cast());
-                unsafe { mu.call(err) };
+                mu.call(err);
             }
         }
         drop(_mcxt);
@@ -63,18 +61,18 @@ pub(crate) unsafe fn store_result_row(
     })
 }
 #[inline]
-pub(crate) unsafe fn fallback_reason(st: *mut sift_abi::PgCustomScanState, f0: bool, f1: bool) -> *const c_char {
+pub(crate) fn fallback_reason(st: &PgCustomScanState, f0: bool, f1: bool) -> *const c_char {
     unsafe {
-        let _ = leaf::custom_scan::Spec::new(st.cast()).query();
+        let _ = leaf::custom_scan::Spec::new(st.as_ptr().cast()).query();
         leaf::custom_scan::AggScopeRepairReason::new(f0, f1).query().arg0.cast()
     }
 }
-pub(crate) unsafe fn start_memory_tracking(st: *mut sift_abi::PgCustomScanState) -> Result<(), SiftError> {
-    let m = unsafe { leaf::custom_scan::Spec::new(st.cast()).query() };
-    let tr = unsafe { &mut *m.arg0.cast::<CScopeStateTail>() };
-    if !tr.mt_init {
-        call_host_init(
-            leaf::primitives::MemInit {
+pub(crate) fn start_memory_tracking(st: &mut PgCustomScanState) -> Result<(), SiftError> {
+    unsafe {
+        let m = leaf::custom_scan::Spec::new(st.as_ptr().cast()).query();
+        let tr = &mut *m.arg0.cast::<CScopeStateTail>();
+        if !tr.mt_init {
+            host_call!(leaf::primitives::MemInit {
                 arg0: (&raw mut tr.mt).cast(),
                 arg1: (c"agg_scope_summary".as_ptr().cast_mut()).cast(),
                 arg2: tr.rcx.cast(),
@@ -82,10 +80,9 @@ pub(crate) unsafe fn start_memory_tracking(st: *mut sift_abi::PgCustomScanState)
                 index1: 1,
                 index2: 1,
                 ..Default::default()
-            },
-            |r, e| unsafe { r.call(e) },
-        )?;
-        tr.mt_init = true;
+            })?;
+            tr.mt_init = true;
+        }
     }
     Ok(())
 }

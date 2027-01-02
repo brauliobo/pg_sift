@@ -36,7 +36,7 @@ unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_v
         true
     }
 }
-unsafe fn close_stars(opened: &mut [*mut c_void; 32]) {
+fn close_stars(opened: &mut [*mut c_void; 32]) {
     for star in opened.iter_mut().filter(|s| !s.is_null()) {
         unsafe { sift_agg_star_close(&mut *core::mem::replace(star, ptr::null_mut()).cast()) };
     }
@@ -59,8 +59,8 @@ pub(crate) unsafe fn ts_can_add_inner(
             return Ok(());
         }
         let a0 = sift_r3_pg_list_nth(arms.as_ref(), 0).as_ptr();
-        let natts = t_pg_node_natts(a0.cast(), ptr::null_mut());
-        if natts > (MAX_KEYS + MAX_AGGS) as i32 || t_pg_node_natts(cand.cast(), ptr::null_mut()) != natts {
+        let natts = t_pg_node_natts(a0.cast(), None);
+        if natts > (MAX_KEYS + MAX_AGGS) as i32 || t_pg_node_natts(cand.cast(), None) != natts {
             return Ok(());
         }
         let pcx = u_pg_mcxt_create_rs(cx, c"sift two stream probe")?;
@@ -129,7 +129,7 @@ pub(crate) unsafe fn ts_cov_inner(
         }
         let a0 = sift_r3_pg_list_nth(arms.as_ref(), 0).as_ptr();
         let mut ad = ptr::null_mut();
-        let natts = t_pg_node_natts(a0.cast(), &mut ad);
+        let natts = t_pg_node_natts(a0.cast(), Some(&mut ad));
         let mut spine_keys = ptr::null_mut();
         if natts > (MAX_KEYS + MAX_AGGS) as i32 || (!dim.is_null() && !spine_supported(dim, natts, &mut spine_keys)) {
             return Ok(());

@@ -219,7 +219,7 @@ pub(crate) fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bool {
         mask_and_any(&mut u.bs.mask, &keep, usize::from(b.n).div_ceil(64))
     }
 }
-unsafe fn ensure_parent_match(u: &mut CUnRun, d: usize) -> Result<*mut u32, SiftError> {
+fn ensure_parent_match(u: &mut CUnRun, d: usize) -> Result<*mut u32, SiftError> {
     unsafe {
         if u.parent_match[d].is_null() {
             let parent = u_pg_mcxt_ctx(u.bcx, 0);

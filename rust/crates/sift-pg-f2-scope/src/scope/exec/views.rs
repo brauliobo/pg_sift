@@ -174,23 +174,24 @@ impl<'a> ExecScopeSpecView<'a> {
         let dims = self.dimensions();
         let flt = dims.filters.get(f)?;
         let dx = dx?;
-        // SAFETY: dim_prepare_common initializes one entry per plan filter and join.
-        let fe = unsafe { opt_slice(dx.filters, dims.filters.len()) }.get(f)?;
-        let join_keys = if flt.op == SDFLT_JOIN_KEYS {
-            let joins = unsafe { opt_slice(dx.joins, dims.joins.len()) };
-            let jk = usize::try_from(flt.ival).ok().and_then(|idx| joins.get(idx));
-            // SAFETY: prepare_one_dim_join stores the sorted prefix for the lifetime of dx.
-            jk.map_or(&[][..], |jk| unsafe { opt_slice(jk.keys, jk.nkeys.max(0) as usize) })
-        } else {
-            &[]
-        };
-        let set = if flt.op == SDFLT_IN_SET {
-            let set = &fe.set;
-            // SAFETY: prepare_set copies the initialized values into the same scan context.
-            let vals = unsafe { opt_slice(set.vals, usize::try_from(set.n).ok()?) };
-            Some(DimSetSpec { vals: vals.into(), has_null: set.has_null, missing: set.missing, empty: set.empty })
-        } else {
-            None
+        // SAFETY: dim_prepare_common initializes one entry per plan filter, join, and set.
+        let (fe, join_keys, set) = unsafe {
+            let fe = opt_slice(dx.filters, dims.filters.len()).get(f)?;
+            let join_keys = if flt.op == SDFLT_JOIN_KEYS {
+                let joins = opt_slice(dx.joins, dims.joins.len());
+                let jk = usize::try_from(flt.ival).ok().and_then(|idx| joins.get(idx));
+                jk.map_or(&[][..], |jk| opt_slice(jk.keys, jk.nkeys.max(0) as usize))
+            } else {
+                &[]
+            };
+            let set = if flt.op == SDFLT_IN_SET {
+                let set = &fe.set;
+                let vals = opt_slice(set.vals, usize::try_from(set.n).ok()?);
+                Some(DimSetSpec { vals: vals.into(), has_null: set.has_null, missing: set.missing, empty: set.empty })
+            } else {
+                None
+            };
+            (fe, join_keys, set)
         };
         let kind = sc.meta().dim_desc.get(flt.dim as usize).map_or(0, |d| u32::from(d.kind));
         Some(ScopeDimFilterDesc {

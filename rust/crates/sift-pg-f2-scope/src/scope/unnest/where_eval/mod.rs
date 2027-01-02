@@ -30,18 +30,14 @@ pub unsafe fn sift_f2_unnest_in_dim_keys(in_pred: Option<&SiftColPred>, dim: *co
     if ip.nvals <= 0 || ip.vals.is_null() {
         return false;
     }
-    let push = unsafe { sift_star_push(dim.cast(), 0) };
-    if push.kind != SSP_EXACT || push.nkeys == 0 || push.keys.is_null() {
-        return false;
-    }
-    let psl = unsafe { crate::guard::opt_slice(push.keys, push.nkeys as usize) };
-    for i in 0..(ip.nvals as usize) {
-        let v = unsafe { (*ip.vals.add(i)).v.i };
-        if !sorted_has_i64(psl, v) {
+    unsafe {
+        let push = sift_star_push(dim.cast(), 0);
+        if push.kind != SSP_EXACT || push.nkeys == 0 || push.keys.is_null() {
             return false;
         }
+        let psl = crate::guard::opt_slice(push.keys, push.nkeys as usize);
+        (0..(ip.nvals as usize)).all(|i| sorted_has_i64(psl, (*ip.vals.add(i)).v.i))
     }
-    true
 }
 
 pub unsafe fn sift_f2_unnest_nn_elem(q: *const PgNode, ecol: i32) -> bool {

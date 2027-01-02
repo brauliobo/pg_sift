@@ -353,52 +353,62 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
     if spec.ext.is_null() {
         return false;
     }
-    let x = unsafe { &*spec.ext };
-    if !x.unnest
-        || x.elem.semi
-        || x.elem.r#fn != UN_E_RECORDSET
-        || x.row_tests
-        || x.series.lo != 0
-        || x.quals_first
-        || x.key_raises
-        || x.jexpr_row
-        || x.late_joined
-        || !x.late_where.is_null()
-        || spec.par_strategy != 0
-        || spec.rows
-        || spec.topk != 0
-        || spec.sets.count() != 0
-        || !spec.funcs.is_empty()
-        || spec.affine
-        || !spec.scope_weights.is_null()
-        || spec.tid_range
-        || spec.text_indexoid != 0
-        || spec.calls.count() < 1
-        || spec.calls.count() > MAX_AGGS as c_int
-        || !x.test_inits.is_null()
-        || unsafe { t_pg_node_pred(x.stream_arrays.cast(), ptr::null(), 3) }
-        || !unsafe { t_pg_node_pred(x.stream_arrays.cast(), ptr::null(), 1) }
-    {
-        return false;
-    }
-    for (i, tq) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.test_quals.cast()) }.enumerate() {
-        let t = &x.test[i];
-        let (l0, l1, l2) = unsafe {
-            (
-                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr(),
-                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr(),
-                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 2).as_ptr(),
-            )
-        };
-        if t.joined
-            || t.dim >= 0
-            || unsafe { t_pg_node_pred(tq, ptr::null(), 3) }
-            || (l1.is_null() && ext_stream(x, t.stream as usize).r#fn != UN_E_UNNEST)
-            || !test_parts_quiet(unsafe { l0.cast::<sift_abi::PgList>().as_ref() })
-            || !unsafe { t_pg_node_pred(l1, ptr::null(), 1) }
-            || !test_parts_quiet(unsafe { l2.cast::<sift_abi::PgList>().as_ref() })
+    unsafe {
+        let x = &*spec.ext;
+        if !x.unnest
+            || x.elem.semi
+            || x.elem.r#fn != UN_E_RECORDSET
+            || x.row_tests
+            || x.series.lo != 0
+            || x.quals_first
+            || x.key_raises
+            || x.jexpr_row
+            || x.late_joined
+            || !x.late_where.is_null()
+            || spec.par_strategy != 0
+            || spec.rows
+            || spec.topk != 0
+            || spec.sets.count() != 0
+            || !spec.funcs.is_empty()
+            || spec.affine
+            || !spec.scope_weights.is_null()
+            || spec.tid_range
+            || spec.text_indexoid != 0
+            || spec.calls.count() < 1
+            || spec.calls.count() > MAX_AGGS as c_int
+            || !x.test_inits.is_null()
+            || t_pg_node_pred(x.stream_arrays.cast(), ptr::null(), 3)
+            || !t_pg_node_pred(x.stream_arrays.cast(), ptr::null(), 1)
         {
             return false;
+        }
+        for (i, tq) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.test_quals.cast()).enumerate() {
+            let t = &x.test[i];
+            let l0 = sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
+            let l1 = sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
+            let l2 = sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 2).as_ptr();
+            if t.joined
+                || t.dim >= 0
+                || t_pg_node_pred(tq, ptr::null(), 3)
+                || (l1.is_null() && ext_stream(x, t.stream as usize).r#fn != UN_E_UNNEST)
+                || !test_parts_quiet(l0.cast::<sift_abi::PgList>().as_ref())
+                || !t_pg_node_pred(l1, ptr::null(), 1)
+                || !test_parts_quiet(l2.cast::<sift_abi::PgList>().as_ref())
+            {
+                return false;
+            }
+            for d in 0..(x.ndims.max(0) as usize) {
+                let xd = &x.dim[d];
+                if star_preserves_dim(xd.mode) || xd.guard_dims != 0 || (star_keeps_fact(xd.mode) && !x.on[d].is_null())
+                {
+                    return false;
+                }
+            }
+        }
+        for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.elem_where.cast()) {
+            if t_pg_node_pred(q, ptr::null(), 2) {
+                return false;
+            }
         }
         for d in 0..(x.ndims.max(0) as usize) {
             let xd = &x.dim[d];
@@ -406,56 +416,45 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
                 return false;
             }
         }
-    }
-    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.elem_where.cast()) } {
-        if unsafe { t_pg_node_pred(q, ptr::null(), 2) } {
-            return false;
-        }
-    }
-    for d in 0..(x.ndims.max(0) as usize) {
-        let xd = &x.dim[d];
-        if star_preserves_dim(xd.mode) || xd.guard_dims != 0 || (star_keeps_fact(xd.mode) && !x.on[d].is_null()) {
-            return false;
-        }
-    }
-    for ag in &*spec.calls {
-        let ok = ag.kind == sift_abi::agg::SAGG_COUNT
-            || ag.kind == sift_abi::agg::SAGG_COUNT_STAR
-            || (ag.kind == sift_abi::agg::SAGG_AVG && ag.arg.typid == UN_OID_FLOAT8 && ag.restype == UN_OID_FLOAT8);
-        if !ok {
-            return false;
-        }
-    }
-    for c in &*spec.keys {
-        let t = c.typid;
-        let det = unsafe { t_pg_node_pred(core::ptr::with_exposed_provenance(c.collid as usize), ptr::null(), 8) };
-        if !det
-            || (t != UN_OID_TEXT
-                && t != UN_OID_VARCHAR
-                && t != UN_OID_INT2
-                && t != UN_OID_INT4
-                && t != UN_OID_INT8
-                && t != UN_OID_DATE
-                && t != UN_OID_BOOL
-                && t != UN_OID_TIMESTAMP
-                && t != UN_OID_TIMESTAMPTZ
-                && t != UN_OID_JSONB)
-        {
-            return false;
-        }
-        if !col_is_flag(c) && c.derive > 0 {
-            let dr = &spec.derive[(c.derive - 1) as usize];
-            if dr.kind != UN_SVD_PG_EXPR {
-                return false;
-            }
-            let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
-            unsafe { sift_agg_pgexpr_item(spec, dr, &mut *it) };
-            if !unsafe { t_pg_node_pred(it.expr.cast(), ptr::null(), 5) } {
+        for ag in &*spec.calls {
+            let ok = ag.kind == sift_abi::agg::SAGG_COUNT
+                || ag.kind == sift_abi::agg::SAGG_COUNT_STAR
+                || (ag.kind == sift_abi::agg::SAGG_AVG && ag.arg.typid == UN_OID_FLOAT8 && ag.restype == UN_OID_FLOAT8);
+            if !ok {
                 return false;
             }
         }
+        for c in &*spec.keys {
+            let t = c.typid;
+            let det = t_pg_node_pred(core::ptr::with_exposed_provenance(c.collid as usize), ptr::null(), 8);
+            if !det
+                || (t != UN_OID_TEXT
+                    && t != UN_OID_VARCHAR
+                    && t != UN_OID_INT2
+                    && t != UN_OID_INT4
+                    && t != UN_OID_INT8
+                    && t != UN_OID_DATE
+                    && t != UN_OID_BOOL
+                    && t != UN_OID_TIMESTAMP
+                    && t != UN_OID_TIMESTAMPTZ
+                    && t != UN_OID_JSONB)
+            {
+                return false;
+            }
+            if !col_is_flag(c) && c.derive > 0 {
+                let dr = &spec.derive[(c.derive - 1) as usize];
+                if dr.kind != UN_SVD_PG_EXPR {
+                    return false;
+                }
+                let mut it: Box<CSiftAggPgItem> = Box::new(FromZeros::new_zeroed());
+                sift_agg_pgexpr_item(spec, dr, &mut *it);
+                if !t_pg_node_pred(it.expr.cast(), ptr::null(), 5) {
+                    return false;
+                }
+            }
+        }
+        true
     }
-    true
 }
 pub(crate) fn same_spec_rows(p: &CSiftAggSpec, bp: &CSiftAggSpec) -> bool {
     unsafe {
@@ -570,7 +569,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
     unsafe {
         u_pg_phase_visit(4);
         *ok_out = false;
-        if id_attno <= 0 || id_attno > nout || t_pg_node_natts(node.cast(), ptr::null_mut()) != nout {
+        if id_attno <= 0 || id_attno > nout || t_pg_node_natts(node.cast(), None) != nout {
             return Ok(());
         }
         let mut ast_p = ptr::null_mut();
@@ -585,7 +584,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
         let ast = &*ast_p;
         let spec = &*ast.spec;
         let mut started = false;
-        t_pg_ast_meta(ast_p, ptr::null_mut(), &mut started, ptr::null_mut());
+        t_pg_ast_meta(ast, None, Some(&mut started), None);
         if ast.ran || started || !stream_spec_ok(spec) || ast.nsources != 1 || !is_unnest {
             return Ok(());
         }

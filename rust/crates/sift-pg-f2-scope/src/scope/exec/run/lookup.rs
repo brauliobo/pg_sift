@@ -76,8 +76,12 @@ impl LookupHost {
         let meta = { css_meta(css) };
         let layout = { super::abi::scope_input_layout(spec, meta.nps, meta.nexprs) };
         let (text, _, _) = type_ops(TEXTOID)?;
-        let memory = unsafe { PgMemCtx::growing(McxtRef::from_raw(ptr::null_mut()), c"sift agg scope lookup")? };
-        let budget = unsafe { crate::c::sift_host_mem_budget_bytes(0, 1, 2) };
+        let (memory, budget) = unsafe {
+            (
+                PgMemCtx::growing(McxtRef::from_raw(ptr::null_mut()), c"sift agg scope lookup")?,
+                crate::c::sift_host_mem_budget_bytes(0, 1, 2),
+            )
+        };
         Ok((
             Self { memory, text, groups: Vec::new(), budget },
             LookupInputs { meta, spec, first_plan: layout.ps_lookups.0, next_expr: layout.expr_lookup_nulls.0 },

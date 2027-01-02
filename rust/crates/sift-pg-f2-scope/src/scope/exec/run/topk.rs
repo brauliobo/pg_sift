@@ -33,14 +33,14 @@ use sift_pg_f2_storage::storage::leaf;
 const TOPN_WINDOW_READ_MAX: u32 = 4096;
 
 #[inline]
-pub(super) unsafe fn rel_schema_first(
+pub(super) fn rel_schema_first(
     rel: &HostRel,
     is_table: bool,
 ) -> Result<(*const crate::shared::CColDef, *const i32, *const i16), SiftError> {
-    let store =
-        call_host_init(leaf::primitives::F2StoreOpen::new(rel.as_ptr().cast(), is_table), |r, e| unsafe { r.call(e) })?;
     // SAFETY: the relation cache keeps the store and the columns of an open relation.
     unsafe {
+        let store =
+            call_host_init(leaf::primitives::F2StoreOpen::new(rel.as_ptr().cast(), is_table), |r, e| r.call(e))?;
         let columns = (*store.arg1.cast::<crate::shared::SiftColSchema>()).cols().as_ptr();
         let indexed = if is_table {
             ptr::null()

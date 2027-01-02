@@ -8,7 +8,7 @@ use crate::scope::leaf::unnest_pairs::t_pg_detoast_str;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use sift_abi::pg::{BOOLOID, DATEOID, FLOAT4OID, INT2OID, INT4OID};
-use sift_abi::{HostSlot, PgNode, PgTupleDesc};
+use sift_abi::{HostSlot, PgExprContext, PgNode, PgTupleDesc};
 use sift_host::SiftError;
 use sift_pg_agg_exec::two::hash::{CTwoHash, two_hash_next, two_hash_probe};
 use sift_pg_agg_plan::plan::node::datum::sift_agg_vec_type_of;
@@ -70,16 +70,16 @@ struct AskedSlot(NonNull<HostSlot>);
 impl Drop for AskedSlot {
     fn drop(&mut self) {
         // SAFETY: this owner is unique. An error while a slot is dropped leaves it to its context.
-        let _ = unsafe { drop_tuple_slot(self.0.as_ptr().cast()) };
+        let _ = drop_tuple_slot(unsafe { self.0.as_ref() });
     }
 }
 
-struct ExprContext(NonNull<u8>);
+struct ExprContext(NonNull<PgExprContext>);
 
 impl Drop for ExprContext {
     fn drop(&mut self) {
         // SAFETY: this owner is unique.
-        unsafe { free_expression_context(self.0.as_ptr()) };
+        free_expression_context(unsafe { self.0.as_ref() });
     }
 }
 
@@ -108,24 +108,21 @@ impl<'h> Spine<'h> {
         keys: impl Iterator<Item = (Option<&'h PgNode>, u32)>,
         cx: McxtRef<'h>,
     ) -> Result<Self, SiftError> {
-        // SAFETY: the caller's promise; every state made here goes to its owner before the next one is made.
-        unsafe {
-            let asked = AskedSlot(made(make_tuple_slot(arm.as_ptr().cast())?.cast())?);
-            let exprs = ExprContext(made(make_expression_context()?)?);
-            let key = |(expr, typid): (Option<&'h PgNode>, u32)| {
-                let expr = expr.ok_or_else(|| SiftError::invariant("missing spine key expression"))?;
-                Ok((made(init_expr(None, expr)?.0)?, KeyType::of(typid)?))
-            };
-            Ok(Self {
-                hash,
-                row: None,
-                keys: keys.map(key).collect::<Result<_, SiftError>>()?,
-                asked,
-                exprs,
-                asked_cx: child_context(cx, c"sift two scope probe")?,
-                row_cx: child_context(cx, c"sift two scope emit")?,
-            })
-        }
+        let asked = AskedSlot(made(make_tuple_slot(arm)?)?);
+        let exprs = ExprContext(made(make_expression_context()?)?);
+        let key = |(expr, typid): (Option<&'h PgNode>, u32)| {
+            let expr = expr.ok_or_else(|| SiftError::invariant("missing spine key expression"))?;
+            Ok((made(init_expr(None, expr)?.0)?, KeyType::of(typid)?))
+        };
+        Ok(Self {
+            hash,
+            row: None,
+            keys: keys.map(key).collect::<Result<_, SiftError>>()?,
+            asked,
+            exprs,
+            asked_cx: child_context(cx, c"sift two scope probe")?,
+            row_cx: child_context(cx, c"sift two scope emit")?,
+        })
     }
     /// Asks for the outer rows of a group, given as columns of the inner row: number, type and value.
     pub(super) fn ask<'v>(
@@ -134,9 +131,9 @@ impl<'h> Spine<'h> {
     ) -> Result<(), SiftError> {
         self.row = None;
         self.asked_cx.reset()?;
-        let slot = unsafe { self.asked.0.as_ref() };
         // SAFETY: the slot is owned, and every value put in it lives in `asked_cx` until it is filled again.
         unsafe {
+            let slot = self.asked.0.as_ref();
             let mut row = Vec::new();
             let width = slot.column_count();
             for column in columns {
@@ -158,7 +155,7 @@ impl<'h> Spine<'h> {
         self.row_cx.reset()?;
         // SAFETY: the hash was asked, and no value of the row before is borrowed.
         unsafe {
-            reset_expression_context(self.exprs.0.as_ptr());
+            reset_expression_context(self.exprs.0.as_ref());
             self.row = NonNull::new(two_hash_next(self.hash)?);
         }
         Ok(self.row.is_some())
@@ -170,7 +167,7 @@ impl<'h> Spine<'h> {
         };
         // SAFETY: the row and `row_cx` stay as they are while `self` is borrowed.
         self.row_cx.mcxt().switch(|| unsafe {
-            match eval_outer(self.exprs.0.as_ptr(), row.as_ptr().cast(), expr.as_ptr().cast())? {
+            match eval_outer(self.exprs.0.as_ref(), row.as_ref(), expr.as_ref())? {
                 Some(datum) => typ.value(datum),
                 None => Ok(CellValue::Null),
             }

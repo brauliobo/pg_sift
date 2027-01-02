@@ -117,11 +117,8 @@ pub struct UnDictMapState {
     pub batch_keep_cap: u32,
 }
 #[inline]
-pub(crate) fn dict_cache_valid(dict: *const CSiftGranuleDict, cached_gen: u64) -> bool {
-    if dict.is_null() || cached_gen == 0 {
-        return false;
-    }
-    unsafe { (*dict).gcx_gen == cached_gen }
+pub(crate) fn dict_cache_valid(dict: Option<&CSiftGranuleDict>, cached_gen: u64) -> bool {
+    cached_gen != 0 && dict.is_some_and(|d| d.gcx_gen == cached_gen)
 }
 pub(super) unsafe fn copy_cell(
     cx: *mut sift_abi::HostMemCtx,
@@ -423,7 +420,7 @@ pub(crate) fn use_dict_inner(
     dref: &CSiftGranuleDict,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        if dict_cache_valid(dref, dm.dict_gen) {
+        if dict_cache_valid(Some(dref), dm.dict_gen) {
             return Ok(true);
         }
         let nd = (*u.spec).nderive.max(0) as usize;
@@ -533,26 +530,25 @@ pub(crate) unsafe fn eval_expr_on_todo(
     dst_valid: *mut u64,
     out: *mut CSiftVxOutHdr,
 ) -> Result<(), sift_host::SiftError> {
-    let todo_sl = unsafe { sift_pg_base::guard::opt_slice(todo, ntodo as usize) };
-    let dict_sv_s = unsafe { sift_pg_base::guard::opt_slice(dict_sv, dict_n as usize) };
-    let dst_valid_s = unsafe { sift_pg_base::guard::opt_slice_mut(dst_valid, (dict_n as usize + 1).div_ceil(64) + 1) };
-    for batch in todo_sl.chunks(VEC_LEN) {
-        let cnt = batch.len();
-        let mut in_sv = [CSiftStrView::empty(); VEC_LEN];
-        let mut in_valid = [0u64; VEC_WORDS];
-        let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
-        bs.n_raw = cnt as u16;
-        bs.n_active = cnt as u16;
-        bs.all_active = true;
-        for (i, &code) in batch.iter().enumerate() {
-            bs.mask[i >> 6] |= 1u64 << (i & 63);
-            if code < dict_n {
-                in_sv[i] = dict_sv_s[code as usize];
-                in_valid[i >> 6] |= 1u64 << (i & 63);
+    unsafe {
+        let todo_sl = sift_pg_base::guard::opt_slice(todo, ntodo as usize);
+        let dict_sv_s = sift_pg_base::guard::opt_slice(dict_sv, dict_n as usize);
+        let dst_valid_s = sift_pg_base::guard::opt_slice_mut(dst_valid, (dict_n as usize + 1).div_ceil(64) + 1);
+        for batch in todo_sl.chunks(VEC_LEN) {
+            let cnt = batch.len();
+            let mut in_sv = [CSiftStrView::empty(); VEC_LEN];
+            let mut in_valid = [0u64; VEC_WORDS];
+            let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
+            bs.n_raw = cnt as u16;
+            bs.n_active = cnt as u16;
+            bs.all_active = true;
+            for (i, &code) in batch.iter().enumerate() {
+                bs.mask[i >> 6] |= 1u64 << (i & 63);
+                if code < dict_n {
+                    in_sv[i] = dict_sv_s[code as usize];
+                    in_valid[i >> 6] |= 1u64 << (i & 63);
+                }
             }
-        }
-        // SAFETY: `in_sv`/`in_valid` cover `cnt` rows and `out`/`dst_data` are valid for the batch.
-        unsafe {
             let in_v = CSiftVec::from_parts(CSiftVecParts {
                 r#type: SVEC_STRVIEW,
                 data: in_sv.as_mut_ptr().cast(),
@@ -563,7 +559,7 @@ pub(crate) unsafe fn eval_expr_on_todo(
             })?;
             let in_p: *const CSiftVec = &in_v;
             u_pg_pgexpr_derive(pg, &in_p, &bs, out.cast())?;
-            let ovec = &(&*out).vec;
+            let ovec = &(*out).vec;
             let ov_valid = sift_pg_base::guard::opt_slice(ovec.valid_mut_ptr(), cnt.div_ceil(64));
             for (i, &code) in batch.iter().enumerate() {
                 let ok = ovec.all_valid || ov_valid.is_empty() || ((ov_valid[i >> 6] >> (i & 63)) & 1) != 0;

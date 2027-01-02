@@ -19,77 +19,75 @@ pub(super) unsafe fn where_key(
     q: *const c_void,
     bq: bool,
 ) -> Result<Option<ScanKeyData>, SiftError> {
-    let mut k: ScanKeyData = FromZeros::new_zeroed();
-    let mut qi = CUNodeInfo::default();
-    unsafe { u_pg_node_unpack(q, false, &mut qi) };
-    if qi.kind == UN_NODE_NULLTEST {
-        if qi.b1 {
+    unsafe {
+        let mut k: ScanKeyData = FromZeros::new_zeroed();
+        let mut qi = CUNodeInfo::default();
+        u_pg_node_unpack(q, false, &mut qi);
+        if qi.kind == UN_NODE_NULLTEST {
+            if qi.b1 {
+                return Ok(None);
+            }
+            let att = u_pg_att_map(host, store, qi.p1, bq);
+            if att == 0 {
+                return Ok(None);
+            }
+            k.sk_attno = att;
+            k.sk_flags = UN_SK_ISNULL | if qi.i1 == UN_NT_IS_NULL { UN_SK_SEARCHNULL } else { UN_SK_SEARCHNOTNULL };
+            return Ok(Some(k));
+        }
+        let saop = qi.kind == UN_NODE_SAOP;
+        if !saop && qi.kind != UN_NODE_OPEXPR {
             return Ok(None);
         }
-        let att = unsafe { u_pg_att_map(host, store, qi.p1, bq) };
+        if (saop && !qi.b1) || qi.i1 != 2 {
+            return Ok(None);
+        }
+        let mut opno = qi.oid;
+        let coll = if saop { qi.oid2 } else { qi.i2 as u32 };
+        let a0 = sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
+        let a1 = sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
+        let mut rhs = a1;
+        let mut att = u_pg_att_map(host, store, a0, bq);
+        if !saop && att == 0 {
+            att = u_pg_att_map(host, store, a1, bq);
+            if att != 0 {
+                let comm = u_pg_commutator(opno)?;
+                u_pg_op_strategy(host, store, att, opno)?;
+                if comm == 0 {
+                    return Ok(None);
+                }
+                opno = comm;
+                rhs = a0;
+            }
+        }
         if att == 0 {
             return Ok(None);
         }
-        k.sk_attno = att;
-        k.sk_flags = UN_SK_ISNULL | if qi.i1 == UN_NT_IS_NULL { UN_SK_SEARCHNULL } else { UN_SK_SEARCHNOTNULL };
-        return Ok(Some(k));
-    }
-    let saop = qi.kind == UN_NODE_SAOP;
-    if !saop && qi.kind != UN_NODE_OPEXPR {
-        return Ok(None);
-    }
-    if (saop && !qi.b1) || qi.i1 != 2 {
-        return Ok(None);
-    }
-    let mut opno = qi.oid;
-    let coll = if saop { qi.oid2 } else { qi.i2 as u32 };
-    let (a0, a1) = unsafe {
-        (
-            sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr(),
-            sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr(),
-        )
-    };
-    let mut rhs = a1;
-    let mut att = unsafe { u_pg_att_map(host, store, a0, bq) };
-    if !saop && att == 0 {
-        att = unsafe { u_pg_att_map(host, store, a1, bq) };
-        if att != 0 {
-            let comm = u_pg_commutator(opno)?;
-            unsafe { u_pg_op_strategy(host, store, att, opno) }?;
-            if comm == 0 {
-                return Ok(None);
-            }
-            opno = comm;
-            rhs = a0;
-        }
-    }
-    if att == 0 {
-        return Ok(None);
-    }
-    let Some((rt, rv, rn)) = (unsafe { u_pg_eval_rhs(es, rhs) })? else {
-        return Ok(None);
-    };
-    let strat = unsafe { u_pg_op_strategy(host, store, att, opno) }?;
-    if strat == 0 {
-        return Ok(None);
-    }
-    k.sk_attno = att;
-    k.sk_strategy = strat as u16;
-    k.sk_subtype = rt;
-    k.sk_collation = coll;
-    k.sk_argument = rv;
-    k.sk_flags = (if saop { UN_SK_SEARCHARRAY } else { 0 }) | (if rn { UN_SK_ISNULL } else { 0 });
-    if bq && (k.sk_flags & UN_SK_SEARCHARRAY) != 0 && (k.sk_flags & UN_SK_ISNULL) == 0 {
-        let nitems = { u_pg_array_len(rv) }?;
-        let (mut wm_kb, mut hm, mut ef) = (0, 0, false);
-        u_pg_globals(&mut wm_kb, &mut hm, &mut ef);
-        let pv_lim = unsafe { crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES) } as usize;
-        let mem_lim = ((wm_kb as usize) * 1024 / 4) / size_of::<SiftColValue>();
-        if nitems > pv_lim.min(mem_lim) {
+        let Some((rt, rv, rn)) = u_pg_eval_rhs(es, rhs)? else {
+            return Ok(None);
+        };
+        let strat = u_pg_op_strategy(host, store, att, opno)?;
+        if strat == 0 {
             return Ok(None);
         }
+        k.sk_attno = att;
+        k.sk_strategy = strat as u16;
+        k.sk_subtype = rt;
+        k.sk_collation = coll;
+        k.sk_argument = rv;
+        k.sk_flags = (if saop { UN_SK_SEARCHARRAY } else { 0 }) | (if rn { UN_SK_ISNULL } else { 0 });
+        if bq && (k.sk_flags & UN_SK_SEARCHARRAY) != 0 && (k.sk_flags & UN_SK_ISNULL) == 0 {
+            let nitems = u_pg_array_len(rv)?;
+            let (mut wm_kb, mut hm, mut ef) = (0, 0, false);
+            u_pg_globals(&mut wm_kb, &mut hm, &mut ef);
+            let pv_lim = crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES) as usize;
+            let mem_lim = ((wm_kb as usize) * 1024 / 4) / size_of::<SiftColValue>();
+            if nitems > pv_lim.min(mem_lim) {
+                return Ok(None);
+            }
+        }
+        Ok(Some(k))
     }
-    Ok(Some(k))
 }
 unsafe fn flatten_bool(n: *const c_void, want_op: c_int, out: &mut Vec<*const c_void>, lim: usize) -> bool {
     unsafe {

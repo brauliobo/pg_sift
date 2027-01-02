@@ -131,53 +131,49 @@ fn same_pred_val(t: u8, op: u32, a: &SiftColValue, b: &SiftColValue) -> bool {
     if a.isnull {
         return true;
     }
-    if op == SIFT_COL_CMP_JSON_TYPE || op == SIFT_COL_CMP_KEY_EXISTS {
-        return unsafe { a.v.i == b.v.i };
-    }
-    if t == UN_COLT_TEXT || t == UN_COLT_BYTEA {
-        if a.len != b.len {
-            return false;
+    unsafe {
+        if op == SIFT_COL_CMP_JSON_TYPE || op == SIFT_COL_CMP_KEY_EXISTS {
+            return a.v.i == b.v.i;
         }
-        if a.len == 0 {
-            return true;
+        if t == UN_COLT_TEXT || t == UN_COLT_BYTEA {
+            if a.len != b.len {
+                return false;
+            }
+            if a.len == 0 {
+                return true;
+            }
+            return crate::guard::opt_slice(a.v.s.cast::<u8>(), a.len as usize)
+                == crate::guard::opt_slice(b.v.s.cast::<u8>(), b.len as usize);
         }
-        let sa = unsafe { crate::guard::opt_slice(a.v.s.cast::<u8>(), a.len as usize) };
-        let sb = unsafe { crate::guard::opt_slice(b.v.s.cast::<u8>(), b.len as usize) };
-        return sa == sb;
+        if t == UN_COLT_FLOAT4 || t == UN_COLT_FLOAT8 {
+            return a.v.f.to_bits() == b.v.f.to_bits();
+        }
+        a.v.i == b.v.i && a.lo == b.lo
     }
-    if t == UN_COLT_FLOAT4 || t == UN_COLT_FLOAT8 {
-        return unsafe { a.v.f.to_bits() == b.v.f.to_bits() };
-    }
-    unsafe { a.v.i == b.v.i && a.lo == b.lo }
 }
-unsafe fn same_pred(sch: *const CSiftColSchema, a: &SiftColPred, b: &SiftColPred) -> bool {
+fn same_pred(sch: Option<&CSiftColSchema>, a: &SiftColPred, b: &SiftColPred) -> bool {
     if a.col != b.col || a.op != b.op || a.nvals != b.nvals || a.collid != b.collid || a.exc_pass != b.exc_pass {
         return false;
     }
     if a.nvals == 0 {
         return true;
     }
+    let Some(sch_ref) = sch else {
+        return a.vals == b.vals;
+    };
     if a.op == SIFT_COL_CMP_SHAPE
         || a.op == SIFT_COL_CMP_ARR_OVERLAP
         || a.op == SIFT_COL_CMP_ARR_CONTAINS
-        || sch.is_null()
         || a.col < 0
-        || a.col >= unsafe { (&*sch).ncols_raw() }
+        || a.col >= sch_ref.ncols_raw()
     {
         return a.vals == b.vals;
     }
-    let sch_ref = unsafe { &*sch };
     let t = sch_ref.cols()[a.col as usize].r#type;
-    let av = unsafe { opt_slice(a.vals, a.nvals as usize) };
-    let bv = unsafe { opt_slice(b.vals, a.nvals as usize) };
-    for (va, vb) in av.iter().zip(bv) {
-        if !same_pred_val(t, a.op, va, vb) {
-            return false;
-        }
-    }
-    true
+    let (av, bv) = unsafe { (opt_slice(a.vals, a.nvals as usize), opt_slice(b.vals, a.nvals as usize)) };
+    av.iter().zip(bv).all(|(va, vb)| same_pred_val(t, a.op, va, vb))
 }
-unsafe fn same_prune(sch: *const CSiftColSchema, a: &CSiftColPrune, b: &CSiftColPrune) -> bool {
+fn same_prune(sch: Option<&CSiftColSchema>, a: &CSiftColPrune, b: &CSiftColPrune) -> bool {
     unsafe {
         if a.npreds != b.npreds
             || a.any != b.any
@@ -221,7 +217,7 @@ unsafe fn same_prune(sch: *const CSiftColSchema, a: &CSiftColPrune, b: &CSiftCol
         true
     }
 }
-unsafe fn union_arm(sh: &mut SharedSpec, u: &mut CUnRun, m: &mut ArmMap, sch: *const CSiftColSchema) -> bool {
+fn union_arm(sh: &mut SharedSpec, u: &mut CUnRun, m: &mut ArmMap, sch: Option<&CSiftColSchema>) -> bool {
     unsafe {
         if !groups_fit(sh, &u.ps) {
             return false;
@@ -393,7 +389,8 @@ unsafe fn agg_unnest_run_arms_impl<const FORMAT1: bool>(
             if first_shared < 0 && ui.ps.nzones > 0 && !ui.ps.zones.is_null() {
                 sh.zones = opt_slice(ui.ps.zones, ui.ps.nzones as usize).to_vec();
             }
-            let ok = (!FORMAT1 || shares_format1(&sh, &*ui.spec, ui)) && union_arm(&mut sh, ui, &mut m_arr[i], sch);
+            let ok =
+                (!FORMAT1 || shares_format1(&sh, &*ui.spec, ui)) && union_arm(&mut sh, ui, &mut m_arr[i], sch.as_ref());
             if FORMAT1 {
                 match shared_source {
                     Some(source) if ok => share_columns(

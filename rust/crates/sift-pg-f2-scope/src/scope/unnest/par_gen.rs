@@ -72,17 +72,22 @@ fn slot_to_src(u: &CUnRun, ps: c_int, typid: u32) -> Option<CUnParSrc> {
         None
     }
 }
-pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -> Option<UnParPlan> {
-    if u_ptr.is_null() {
-        return None;
-    }
-    let u = unsafe { &*u_ptr };
+pub(super) fn build_par_plan(u: &CUnRun, sh: &mut CSiftParWordShape) -> Option<UnParPlan> {
     if u.pipe.is_null() {
         return None;
     }
-    let (sp, p, x) = unsafe { (&*u.spec, &*u.pipe, &*u.x) };
-    let max_keys =
-        unsafe { crate::c::sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) } as c_int;
+    let (sp, p, x, max_keys, max_sums, key_slots, arg_slots) = unsafe {
+        let (sp, p, x) = (&*u.spec, &*u.pipe, &*u.x);
+        (
+            sp,
+            p,
+            x,
+            crate::c::sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as c_int,
+            crate::c::sift_host_limit_get(c"par_group_sums".as_ptr(), GROUP_SUM_SLOTS as i64) as i32,
+            opt_slice(p.key_slot, sp.keys.len()),
+            opt_slice(p.arg_slot, sp.calls.len()),
+        )
+    };
     if sp.is_table
         || !sp.parts.is_empty()
         || sp.rows
@@ -175,10 +180,9 @@ pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -
             plan.parent_dim_mask |= 1u32 << d;
         }
     }
-    let key_slots = unsafe { opt_slice(p.key_slot, sp.keys.len()) };
     for (i, c) in sp.keys.iter().enumerate() {
         let cls = agg_class_of_oid(c.typid);
-        if unsafe { sift_agg_key_generic(&*u.spec, c) } {
+        if sift_agg_key_generic(sp, c) {
             return None;
         }
         plan.key[i] = slot_to_src(u, key_slots[i], c.typid)?;
@@ -190,8 +194,6 @@ pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -
     }
     let (mut wm, mut hm, mut exact_f) = (0, 0, false);
     u_pg_globals(&mut wm, &mut hm, &mut exact_f);
-    let max_sums = unsafe { crate::c::sift_host_limit_get(c"par_group_sums".as_ptr(), GROUP_SUM_SLOTS as i64) } as i32;
-    let arg_slots = unsafe { opt_slice(p.arg_slot, sp.calls.len()) };
     for (j, a) in sp.calls.iter().enumerate() {
         sh.n_slot[j] = -1;
         sh.v_slot[j] = -1;
@@ -272,7 +274,10 @@ pub(crate) unsafe fn sift_f2_unnest_par_ok(u_ptr: *const CUnRun) -> bool {
     if unsafe { sift_par_unnest_shape(u.spec, &raw mut sh) } {
         return true;
     }
-    build_par_plan(u_ptr.cast(), &mut sh).is_some()
+    let Some(u) = (unsafe { u_ptr.as_ref() }) else {
+        return false;
+    };
+    build_par_plan(u, &mut sh).is_some()
 }
 #[inline]
 fn read_typed_cell(data: *const u8, vtype: u32, idx: usize) -> (bool, i64, f64, CSiftStrRef) {

@@ -15,14 +15,16 @@ unsafe fn alloc_vbuf(
 ) -> Result<*mut c_void, sift_host::SiftError> {
     let total =
         nb.checked_add(UN_VEC_PAD).ok_or_else(|| sift_host::SiftError::oom("vector buffer size overflow", ""))?;
-    let p = unsafe { pg_alloc_rs(cx, ptr::null_mut(), 0, total, UN_VEC_ALIGN, true) }?;
-    if !old.is_null() {
-        if ob > 0 {
-            unsafe { sift_pg_base::guard::copy_opt(old.cast::<u8>(), p.cast::<u8>(), ob) };
+    unsafe {
+        let p = pg_alloc_rs(cx, ptr::null_mut(), 0, total, UN_VEC_ALIGN, true)?;
+        if !old.is_null() {
+            if ob > 0 {
+                sift_pg_base::guard::copy_opt(old.cast::<u8>(), p.cast::<u8>(), ob);
+            }
+            crate::c::sift_host_free(old);
         }
-        unsafe { crate::c::sift_host_free(old) };
+        Ok(p.cast())
     }
-    Ok(p.cast())
 }
 /// Gives `sl` what a worker needs for each key of the dictionary. A slot that does not get it is for the scan.
 ///

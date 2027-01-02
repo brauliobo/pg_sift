@@ -85,8 +85,7 @@ impl MergeColumn {
                     let slot = &mut recent[word as usize % RECENT];
                     if slot.0 != word {
                         let (mut text, mut len) = (ptr::null(), 0);
-                        // SAFETY: the dictionary of a text key holds texts.
-                        unsafe { t_pg_detoast_str(coded(word)?, &mut text, &mut len) }?;
+                        t_pg_detoast_str(coded(word)?, &mut text, &mut len)?;
                         *slot = (word, make_str_view(text.cast(), len));
                     }
                     Ok(slot.1)

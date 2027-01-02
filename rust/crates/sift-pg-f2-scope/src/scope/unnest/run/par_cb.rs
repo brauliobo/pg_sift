@@ -82,7 +82,7 @@ pub(crate) fn par_next_batch(
     }
 }
 
-pub(crate) unsafe fn par_elem_keep(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<*const u64, SiftError> {
+pub(crate) fn par_elem_keep(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<*const u64, SiftError> {
     unsafe {
         if u.eev.is_null() {
             return Ok(ptr::null());

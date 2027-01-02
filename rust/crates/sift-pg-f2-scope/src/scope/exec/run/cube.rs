@@ -183,16 +183,14 @@ pub fn scope_excl_cube_checked(
     out: &mut SiftScopeCubeAccC,
 ) -> Result<bool, SiftError> {
     let mut got = false;
-    if is_year {
-        unsafe {
+    unsafe {
+        if is_year {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube(
                 meta, key_ord, mo_or_yr, false, out, &mut got,
-            )
-        }?;
-    } else {
-        unsafe {
-            crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube(meta, key_ord, mo_or_yr, false, out, &mut got)
-        }?;
+            )?;
+        } else {
+            crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube(meta, key_ord, mo_or_yr, false, out, &mut got)?;
+        }
     }
     Ok(got)
 }
@@ -251,13 +249,11 @@ pub fn scope_entity_months_vec(meta: &SiftScopeMetaC, eid: i64, incl_excl: bool)
             mbuf.len() as u32,
             &mut ngot,
         )?;
-    }
-    if (ngot as usize) <= mbuf.len() {
-        return Ok(mbuf[..ngot as usize].to_vec());
-    }
-    let mut big = vec![0i32; ngot as usize];
-    let mut g2 = 0u32;
-    unsafe {
+        if (ngot as usize) <= mbuf.len() {
+            return Ok(mbuf[..ngot as usize].to_vec());
+        }
+        let mut big = vec![0i32; ngot as usize];
+        let mut g2 = 0u32;
         crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_months(
             meta,
             eid,
@@ -267,9 +263,9 @@ pub fn scope_entity_months_vec(meta: &SiftScopeMetaC, eid: i64, incl_excl: bool)
             ngot,
             &mut g2,
         )?;
+        big.truncate(g2 as usize);
+        Ok(big)
     }
-    big.truncate(g2 as usize);
-    Ok(big)
 }
 
 pub fn scope_l2_find(meta: &SiftScopeMetaC, key: i64) -> Result<Option<SiftScopeL2RootC>, SiftError> {

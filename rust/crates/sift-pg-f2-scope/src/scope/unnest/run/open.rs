@@ -172,14 +172,9 @@ pub(crate) unsafe fn unnest_open_run_inner(
                     ptr::null_mut()
                 };
                 if !arr_expr.is_null() {
-                    u_pg_prep_in_estate(
-                        u.estate.cast(),
-                        1,
-                        arr_expr,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        core::ptr::from_mut(&mut u.st[s].arr).cast(),
-                    )?;
+                    let mut arr = ptr::null_mut();
+                    u_pg_prep_in_estate(u.estate.cast(), 1, arr_expr, ptr::null_mut(), ptr::null_mut(), &mut arr)?;
+                    u.st[s].arr = arr.cast();
                 }
             }
             if !u.st[0].rec.is_null() {

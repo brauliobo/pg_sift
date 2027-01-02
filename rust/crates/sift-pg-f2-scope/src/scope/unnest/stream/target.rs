@@ -266,10 +266,12 @@ impl StreamTarget for FoldTarget<'_> {
     }
 
     fn merge(&mut self, batch: &OuterBatch) -> Result<(), SiftError> {
-        if let Some(SpineProbe { table, .. }) = &self.spine
-            && unsafe { sift_two_hash_left(&*table.hash) }
-        {
-            batch.spine_rows().for_each(|row| unsafe { sift_two_hash_mark_matched(&mut *table.hash, row as i64) });
+        if let Some(SpineProbe { table, .. }) = &self.spine {
+            unsafe {
+                if sift_two_hash_left(&*table.hash) {
+                    batch.spine_rows().for_each(|row| sift_two_hash_mark_matched(&mut *table.hash, row as i64));
+                }
+            }
         }
         let (fold, codes) = (self.fold, self.codes);
         let merger = self.merger.as_mut().ok_or_else(|| SiftError::invariant("a stream merges without a plan"))?;

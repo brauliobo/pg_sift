@@ -400,26 +400,22 @@ fn heap_member(u: &mut CUnRun, i: usize, tid: u64, r: u32) -> Result<(), sift_ho
     Ok(())
 }
 fn number_member(u: &mut CUnRun, i: usize, tid: u64, r: u32, f: f64) -> Result<(), sift_host::SiftError> {
-    let c = unsafe { opt_slice(u.cols, u.ncols.max(0) as usize)[i] };
-    if !c.numeric_match.is_null() {
-        let mut ni = CUNodeInfo::default();
-        unsafe { u_pg_node_unpack(c.numeric_match.cast(), false, &mut ni) };
-        let wanted = ni.val as i64;
-        if f == (wanted as f64) && !f8_exact_int(f) {
-            return heap_member(u, i, tid, r);
+    unsafe {
+        let c = opt_slice(u.cols, u.ncols.max(0) as usize)[i];
+        if !c.numeric_match.is_null() {
+            let mut ni = CUNodeInfo::default();
+            u_pg_node_unpack(c.numeric_match.cast(), false, &mut ni);
+            let wanted = ni.val as i64;
+            if f == (wanted as f64) && !f8_exact_int(f) {
+                return heap_member(u, i, tid, r);
+            }
+            put_match(u, i, r, f == (wanted as f64));
+            return Ok(());
         }
-        put_match(u, i, r, f == (wanted as f64));
-        return Ok(());
-    }
-    if c.cls != UN_CLS_F64 {
-        let mut need_heap = !c.jsonb_cast;
-        if !need_heap {
-            let mut res = UN_JX_RAISES;
-            let mut iv = 0;
-            let mut fv = 0.0;
-            let mut tp = ptr::null();
-            let mut tl = 0;
-            unsafe {
+        if c.cls != UN_CLS_F64 {
+            let mut need_heap = !c.jsonb_cast;
+            if !need_heap {
+                let (mut res, mut iv, mut fv, mut tp, mut tl) = (UN_JX_RAISES, 0, 0.0, ptr::null(), 0);
                 u_json_exc(
                     (c.typid, false),
                     (ptr::null(), 0),
@@ -427,17 +423,17 @@ fn number_member(u: &mut CUnRun, i: usize, tid: u64, r: u32, f: f64) -> Result<(
                     (3, 0),
                     f,
                     (&mut res, &mut iv, &mut fv, &mut tp, &mut tl),
-                )
-            }?;
-            need_heap = res == UN_JX_INEXACT;
+                )?;
+                need_heap = res == UN_JX_INEXACT;
+            }
+            if need_heap {
+                return heap_member(u, i, tid, r);
+            }
         }
-        if need_heap {
-            return heap_member(u, i, tid, r);
+        let ok = put_member_val(u, i, r, true, f, ptr::null(), 0)?;
+        if !ok {
+            u.raised[(r >> 6) as usize] |= 1u64 << (r & 63);
         }
-    }
-    let ok = unsafe { put_member_val(u, i, r, true, f, ptr::null(), 0) }?;
-    if !ok {
-        u.raised[(r >> 6) as usize] |= 1u64 << (r & 63);
     }
     Ok(())
 }

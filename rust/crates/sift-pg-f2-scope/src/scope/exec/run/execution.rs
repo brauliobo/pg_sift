@@ -35,13 +35,15 @@ impl<'a> DimInputs<'a> {
         let Some(ex) = ext else { return Self::default() };
         let naggs = sp.naggs.max(0) as usize;
         let ngroups = sp.ngroup_dims.max(0) as usize;
-        Self {
-            present: true,
-            codes: unsafe { opt_slice(ex.fclause_code, naggs) },
-            missing: unsafe { opt_slice(ex.fclause_missing, naggs) },
-            joins: unsafe { opt_slice(ex.joins, sp.ndim_joins.max(0) as usize) },
-            groups: unsafe { opt_slice(ex.groups, ngroups) },
-            derived: unsafe { opt_slice(ex.derived, ngroups) },
+        unsafe {
+            Self {
+                present: true,
+                codes: opt_slice(ex.fclause_code, naggs),
+                missing: opt_slice(ex.fclause_missing, naggs),
+                joins: opt_slice(ex.joins, sp.ndim_joins.max(0) as usize),
+                groups: opt_slice(ex.groups, ngroups),
+                derived: opt_slice(ex.derived, ngroups),
+            }
         }
     }
 
@@ -80,19 +82,21 @@ pub(crate) fn pg_scope_join_filter_match(
     let (jk, slot) = { list_int_pair(refs, idx) };
     let (j, slot) = (jk as usize, slot as usize);
     let joins = spec.dimensions().joins;
-    let keys = unsafe { opt_slice(dx.joins, joins.len()) };
-    let (Some(join), Some(ext), Some(plan)) = (keys.get(j), inputs.joins.get(j), joins.get(j)) else {
-        return false;
-    };
-    let n = plan.nfilters.max(0) as usize;
-    let members = unsafe { opt_slice(join.keys, join.nkeys.max(0) as usize) };
-    if v == i64::MIN || members.binary_search(&v).is_err() {
-        return plan.left && unsafe { opt_slice(ext.filter_nulls, n) }.get(slot) == Some(&true);
+    unsafe {
+        let keys = opt_slice(dx.joins, joins.len());
+        let (Some(join), Some(ext), Some(plan)) = (keys.get(j), inputs.joins.get(j), joins.get(j)) else {
+            return false;
+        };
+        let n = plan.nfilters.max(0) as usize;
+        let members = opt_slice(join.keys, join.nkeys.max(0) as usize);
+        if v == i64::MIN || members.binary_search(&v).is_err() {
+            return plan.left && opt_slice(ext.filter_nulls, n).get(slot) == Some(&true);
+        }
+        let filters = opt_slice(ext.filter_keys, n);
+        let lengths = opt_slice(ext.filter_nkeys, n);
+        let Some((&ptr, &len)) = filters.get(slot).zip(lengths.get(slot)) else { return false };
+        opt_slice(ptr, len.max(0) as usize).binary_search(&v).is_ok()
     }
-    let filters = unsafe { opt_slice(ext.filter_keys, n) };
-    let lengths = unsafe { opt_slice(ext.filter_nkeys, n) };
-    let Some((&ptr, &len)) = filters.get(slot).zip(lengths.get(slot)) else { return false };
-    unsafe { opt_slice(ptr, len.max(0) as usize) }.binary_search(&v).is_ok()
 }
 
 #[inline]
@@ -166,8 +170,10 @@ impl<'a> DerivedDim<'a> {
         mut input: impl FnMut(&CSiftScopeDerivedInput) -> Result<Option<(Datum, bool)>, SiftError>,
     ) -> Result<(Datum, bool), SiftError> {
         let dd = self.expr;
-        let slot = unsafe { dd.slot.as_ref() }.ok_or_else(|| SiftError::invariant("missing dimension slot"))?;
-        let inputs = unsafe { opt_slice(dd.inputs, dd.ninputs.max(0) as usize) };
+        let (slot, inputs) = unsafe {
+            let slot = dd.slot.as_ref().ok_or_else(|| SiftError::invariant("missing dimension slot"))?;
+            (slot, opt_slice(dd.inputs, dd.ninputs.max(0) as usize))
+        };
         let mut row = Vec::with_capacity(inputs.len());
         for inp in inputs {
             let Some((value, null)) = input(inp)? else { return Ok((0, true)) };
@@ -175,12 +181,14 @@ impl<'a> DerivedDim<'a> {
                 row.push((inp.dim as usize, value));
             }
         }
-        unsafe { slot.store_values(&row)? };
-        let (mut result, null) = unsafe { eval_expr(&mut *dd.state, &*dd.ectx)? };
+        let (mut result, null) = unsafe {
+            slot.store_values(&row)?;
+            eval_expr(&mut *dd.state, &*dd.ectx)?
+        };
         if !null && !self.group.typbyval {
             result = datum_copy(result, false, self.group.typlen)?.0;
         }
-        unsafe { reset_expression_context(dd.ectx.cast()) };
+        reset_expression_context(unsafe { &*dd.ectx });
         Ok((result, null))
     }
 }
