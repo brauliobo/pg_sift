@@ -59,60 +59,52 @@ pub(crate) fn sift_agg_map_ldim_distinct_ok(mr: &CMapPreagg<'_>) -> bool {
     !pays.is_empty() && dim.head().iter().all(|&head| dim.next_row(head) == 0 || chain_distinct_ok(dim, &pays, head))
 }
 pub(crate) fn sift_agg_map_dim_kdim_first(mr: &CMapPreagg<'_>, cell: StoredCell<'_>) -> u32 {
-    unsafe {
-        let (dc, pb) = (&mr.dim_ctx, &mr.pb);
-        let dim = mr.run.dim(dc.kdim);
-        let kd = pb.key_dim;
-        if dim.nrows() == 0 || kd < 0 || ((cell.dim_null_mask >> (kd as u32)) & 1) != 0 {
-            return 0;
-        }
-        let dict = &pb.dict[kd as usize].d;
-        let code = sift_granule_dict_code(cell.keys[kd as usize], dict) as usize;
-        let doffs = opt_slice(dict.off, code + 2);
-        let (eoff0, eoff1) = (doffs[code] as usize, doffs[code + 1] as usize);
-        let elen = eoff1 - eoff0;
-        let ep = if elen == 0 { &[] } else { &opt_slice(dict.bytes.cast::<u8>(), eoff0 + elen)[eoff0..] };
-        let (mut attr_str, mut attr_i) = (false, 0i64);
-        let mut ap: &[u8] = &[];
-        if dc.kdim_attr_key >= 0 {
-            let kr = dc.kdim_req as usize;
-            let rb = &pb.db.req[kr];
-            attr_str = dc.req[kr].is_str;
-            if rb.dim < 0 {
-                if mr.req_const_null[kr] {
-                    return 0;
-                }
-                attr_i = mr.req_const_val[kr];
+    let (dc, pb) = (&mr.dim_ctx, &mr.pb);
+    let dim = mr.run.dim(dc.kdim);
+    let kd = pb.key_dim;
+    if dim.nrows() == 0 || kd < 0 || ((cell.dim_null_mask >> (kd as u32)) & 1) != 0 {
+        return 0;
+    }
+    let dict = &pb.dict[kd as usize].d;
+    let code = sift_granule_dict_code(cell.keys[kd as usize], dict) as usize;
+    let ep = sift_pg_agg_exec::views::DictView::new(dict).entry(code);
+    let (mut attr_str, mut attr_i) = (false, 0i64);
+    let mut ap: &[u8] = &[];
+    if dc.kdim_attr_key >= 0 {
+        let kr = dc.kdim_req as usize;
+        let rb = &pb.db.req[kr];
+        attr_str = dc.req[kr].is_str;
+        if rb.dim < 0 {
+            if mr.req_const_null[kr] {
+                return 0;
+            }
+            attr_i = mr.req_const_val[kr];
+        } else {
+            let rd = rb.dim as usize;
+            if ((cell.dim_null_mask >> (rd as u32)) & 1) != 0 {
+                return 0;
+            }
+            if attr_str {
+                let adict = &pb.dict[rd].d;
+                let acode = sift_granule_dict_code(cell.keys[rd], adict) as usize;
+                ap = sift_pg_agg_exec::views::DictView::new(adict).entry(acode);
             } else {
-                let rd = rb.dim as usize;
-                if ((cell.dim_null_mask >> (rd as u32)) & 1) != 0 {
-                    return 0;
-                }
-                if attr_str {
-                    let adict = &pb.dict[rd].d;
-                    let acode = sift_granule_dict_code(cell.keys[rd], adict) as usize;
-                    let aoffs = opt_slice(adict.off, acode + 2);
-                    let (aoff0, aoff1) = (aoffs[acode] as usize, aoffs[acode + 1] as usize);
-                    let alen = aoff1 - aoff0;
-                    ap = if alen == 0 { &[] } else { &opt_slice(adict.bytes.cast::<u8>(), aoff0 + alen)[aoff0..] };
-                } else {
-                    attr_i = cell.keys[rd];
-                }
+                attr_i = cell.keys[rd];
             }
         }
-        let keys = 0..dim.nkeys();
-        let wanted = |key: usize| if key as i32 == dc.kdim_elem_key { Some(ep) } else { attr_str.then_some(ap) };
-        let hashes = keys.clone().map(|key| wanted(key).map_or_else(|| star_mix64(attr_i as u64), star_hash_bytes64));
-        star_probe(dim.head(), hashes, |row| {
-            keys.clone().all(|key| {
-                dim.nulls(key)[row] == 0
-                    && match wanted(key) {
-                        Some(text) => dim.str_bytes(key, row) == text,
-                        None => dim.cols(key)[row] == attr_i as u64,
-                    }
-            })
-        })
     }
+    let keys = 0..dim.nkeys();
+    let wanted = |key: usize| if key as i32 == dc.kdim_elem_key { Some(ep) } else { attr_str.then_some(ap) };
+    let hashes = keys.clone().map(|key| wanted(key).map_or_else(|| star_mix64(attr_i as u64), star_hash_bytes64));
+    star_probe(dim.head(), hashes, |row| {
+        keys.clone().all(|key| {
+            dim.nulls(key)[row] == 0
+                && match wanted(key) {
+                    Some(text) => dim.str_bytes(key, row) == text,
+                    None => dim.cols(key)[row] == attr_i as u64,
+                }
+        })
+    })
 }
 pub(crate) fn sift_agg_map_dim_kdim_next(mr: &CMapPreagg<'_>, dr: u32) -> u32 {
     mr.run.dim(mr.dim_ctx.kdim).next_row(dr)

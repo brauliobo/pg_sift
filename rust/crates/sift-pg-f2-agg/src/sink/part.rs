@@ -341,7 +341,7 @@ impl Pull {
                 if schema.is_null() {
                     return Ok(0);
                 }
-                let cols = (*schema).cols_ptr();
+                let cols = (*schema).cols();
                 let ahead_sl = &self.place.ahead[..self.place.ahead_n];
                 let mut have_narrow = false;
                 let np = npred as usize;
@@ -349,7 +349,7 @@ impl Pull {
                 let mut all_pred = vec![true; np];
                 for k in 0..np {
                     let col = preds_sl[k].col;
-                    let st = opt_slice(cols, (col as usize) + 1)[col as usize].store;
+                    let st = cols[col as usize].store;
                     let mut all = true;
                     for &g in ahead_sl {
                         if !sift_rs_f2_pull_prune_pred_all(&self.prune, g, k as c_int)? {
@@ -364,7 +364,7 @@ impl Pull {
                 }
                 for k in 0..np {
                     let col = preds_sl[k].col;
-                    let st = opt_slice(cols, (col as usize) + 1)[col as usize].store;
+                    let st = cols[col as usize].store;
                     let is_narrow = st == SIFT_COLS_INT || st == SIFT_COLS_F4 || st == SIFT_COLS_F8;
                     if (have_narrow && !is_narrow) || all_pred[k] {
                         continue;

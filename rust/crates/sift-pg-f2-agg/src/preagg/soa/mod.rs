@@ -77,21 +77,11 @@ pub fn sift_agg_preagg_tighten_bound(
 }
 pub(crate) fn dict_lookup_code(kd: &CSiftKeyDict, needle: &[u8]) -> Option<u32> {
     let d = &kd.d;
-    unsafe {
-        if d.n == 0 || d.off.is_null() || d.bytes.is_null() {
-            return None;
-        }
-        let slen = needle.len();
-        let offs = opt_slice(d.off, d.n as usize + 1);
-        let bytes = opt_slice(d.bytes.cast::<u8>(), offs[d.n as usize] as usize);
-        for i in 0..d.n as usize {
-            let (off, end) = (offs[i] as usize, offs[i + 1] as usize);
-            if end - off == slen && (slen == 0 || &bytes[off..end] == needle) {
-                return Some(i as u32);
-            }
-        }
-        None
+    if d.n == 0 || d.off.is_null() || d.bytes.is_null() {
+        return None;
     }
+    let dict = sift_pg_agg_exec::views::DictView::new(d);
+    (0..dict.len()).find(|&i| dict.entry(i) == needle).map(|i| i as u32)
 }
 pub fn sift_agg_preagg_apply_pred_bound(
     cd: &CSiftPreaggCubeDesc,

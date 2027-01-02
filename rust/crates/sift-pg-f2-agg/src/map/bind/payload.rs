@@ -25,7 +25,6 @@ use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 use sift_f2_agg::bound_agg::{BoundAgg, dist_score};
 use sift_f2_agg::map_preagg::contract_emit::{SIFT_PDIM_DICT32, map_key_eq_dict_bound};
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -197,19 +196,18 @@ pub(crate) fn map_key_eq_dict_bound_for_dim(
     kd: i32,
     needle: &[u8],
 ) -> Option<(i64, i64)> {
-    unsafe {
-        let dict = &mr.pb.dict[kd as usize].d;
-        let nd = dict.n as usize;
-        let (offs, bytes, loaded) = if nd > 0 {
-            let offs = opt_slice(dict.off, nd + 1);
-            let blen = offs.get(nd).copied().unwrap_or(0) as usize;
-            let bytes = opt_slice(dict.bytes.cast::<u8>(), blen);
-            if offs.len() == nd + 1 && bytes.len() == blen { (offs, bytes, true) } else { (&[][..], &[][..], false) }
-        } else {
-            (&[][..], &[][..], dict.part)
-        };
-        map_key_eq_dict_bound(kd, dim_kind, loaded, offs, bytes, needle)
-    }
+    let dict = &mr.pb.dict[kd as usize].d;
+    let nd = dict.n as usize;
+    let dv = sift_pg_agg_exec::views::DictView::new(dict);
+    let (offs, bytes, loaded) = if nd > 0 {
+        let offs = dv.offsets();
+        let blen = offs.get(nd).copied().unwrap_or(0) as usize;
+        let bytes = dv.bytes();
+        if offs.len() == nd + 1 && bytes.len() == blen { (offs, bytes, true) } else { (&[][..], &[][..], false) }
+    } else {
+        (&[][..], &[][..], dict.part)
+    };
+    map_key_eq_dict_bound(kd, dim_kind, loaded, offs, bytes, needle)
 }
 fn resolve_key_eq_rs(mr: &mut CMapPreagg<'_>, pp: &CPreaggPart) -> Result<(), sift_host::SiftError> {
     mr.pb.key_eq_exact = false;
@@ -380,10 +378,8 @@ pub(crate) fn map_bind_payload_rs(
             let npred = u.npred();
             sift_agg_preagg_pred_bind_alloc(&mut mr.pb.pbind, npred, true)?;
             sift_agg_map_dim_part_init(mr)?;
-            let n_nf_preds = opt_slice(u.preds().as_ptr(), npred.max(0) as usize)
-                .iter()
-                .filter(|p| p.op == SIFT_COL_CMP_ISNULL || p.op == SIFT_COL_CMP_NOTNULL)
-                .count() as i32;
+            let n_nf_preds =
+                u.preds().iter().filter(|p| p.op == SIFT_COL_CMP_ISNULL || p.op == SIFT_COL_CMP_NOTNULL).count() as i32;
             let schema_ok = bind_cubes_rs(
                 mr,
                 or,

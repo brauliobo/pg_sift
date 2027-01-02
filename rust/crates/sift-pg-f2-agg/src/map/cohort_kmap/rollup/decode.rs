@@ -81,21 +81,13 @@ pub(super) fn build_col_plan(dim: usize, leaf: c_int, dk: u8, store: u8) -> Opti
 
 fn dict_entry_bytes<'a>(kd: &'a CSiftKeyDict, code: i64) -> Option<&'a [u8]> {
     let idx = usize::try_from(code).ok()?;
-    let n = usize::try_from(kd.d.n).ok()?;
-    if idx >= n || kd.d.off.is_null() || kd.d.bytes.is_null() {
+    if idx >= kd.d.n as usize || kd.d.off.is_null() || kd.d.bytes.is_null() {
         return None;
     }
-    unsafe {
-        let offs = opt_slice(kd.d.off, n + 1);
-        let lo = offs[idx] as usize;
-        let hi = offs[idx + 1] as usize;
-        let total = offs[n] as usize;
-        if lo > hi || hi > total {
-            return None;
-        }
-        let bytes = opt_slice(kd.d.bytes.cast::<u8>(), total);
-        Some(&bytes[lo..hi])
-    }
+    let dict = sift_pg_agg_exec::views::DictView::new(&kd.d);
+    let offs = dict.offsets();
+    let (lo, hi) = (offs[idx] as usize, offs[idx + 1] as usize);
+    (lo <= hi).then(|| dict.bytes().get(lo..hi)).flatten()
 }
 
 pub(super) fn str_cell_bytes(sc: CSiftStrCell) -> Option<&'static [u8]> {

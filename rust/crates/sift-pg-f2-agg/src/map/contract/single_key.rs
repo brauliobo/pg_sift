@@ -10,7 +10,6 @@ use sift_pg_base::abi::consts::{SPO_IS_NULL, SPO_NOT_NULL};
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 
 pub(crate) struct SingleKeyMapSpec {
     pub(crate) group_leaf: c_int,
@@ -49,22 +48,15 @@ pub(super) fn jmember_single_key(spec: &CSiftAggSpec, jmember: c_int) -> Option<
 }
 
 fn find_map_key_leaf(schema: &CSiftColSchema, parent: c_int) -> c_int {
-    unsafe {
-        let ncols = schema.ncols();
-        let cols = {
-            let ptr: *const SiftColDef = schema.cols_ptr().cast();
-            sift_pg_base::guard::opt_slice(ptr, ncols)
-        };
-        for (c, d) in cols.iter().enumerate() {
-            if i32::from(d.parent) == parent {
-                let bytes = d.path_bytes();
-                if bytes.len() > 4 && bytes.ends_with(b"#key") {
-                    return c as c_int;
-                }
+    for (c, d) in schema.cols().iter().enumerate() {
+        if i32::from(d.parent) == parent {
+            let bytes = unsafe { sift_pg_base::guard::opt_cstr_bytes(d.path) };
+            if bytes.len() > 4 && bytes.ends_with(b"#key") {
+                return c as c_int;
             }
         }
-        -1
     }
+    -1
 }
 
 pub(super) fn clause_implies_val_notnull(
@@ -116,11 +108,8 @@ pub(crate) fn detect_single_key_map_spec(
         if sr.jmembers.is_null() || sr.calls.count() <= 0 || (!sr.ext.is_null() && (*sr.ext).unnest) {
             return Ok(None);
         }
-        let ncols = sch.ncols();
-        let cols = {
-            let ptr: *const SiftColDef = sch.cols_ptr().cast();
-            sift_pg_base::guard::opt_slice(ptr, ncols)
-        };
+        let cols = sch.cols();
+        let ncols = cols.len();
         let mut raw_refs: Vec<(i32, i32, i32, Vec<u8>)> = Vec::new();
         let mut collect_col = |c: &CSiftAggCol| -> bool {
             if c.jleaf <= 0 && c.jmember <= 0 {

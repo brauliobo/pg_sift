@@ -6,9 +6,11 @@ use crate::leaf::pg::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_f2_agg::map_preagg::kmap::canonical_f64_distinct_bits as distinct_f64_bits;
 use sift_f2_agg::two_preagg::{InjKeyCell, InjKeySet, common_grouping_key_mask};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::CSiftAggPipe;
+use sift_pg_agg_exec::abi::vec::make_strview as vstr_make_inline;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_agg_exec::unnest::plan::CSiftUnEmit;
 use sift_pg_agg_exec::{
@@ -21,20 +23,6 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
 use sift_vec::{VEC_LEN, VEC_WORDS};
-#[inline]
-fn vstr_make_inline(bytes: &[u8]) -> CSiftStrView {
-    let len = bytes.len() as u32;
-    let mut raw = [0u8; 16];
-    raw[0..4].copy_from_slice(&len.to_ne_bytes());
-    if len > 12 {
-        raw[4..8].copy_from_slice(&bytes[..4]);
-        raw[8..16].copy_from_slice(&(bytes.as_ptr() as usize as u64).to_ne_bytes());
-    } else if len > 0 {
-        raw[4..4 + bytes.len()].copy_from_slice(bytes);
-    }
-    unsafe { ptr::read_unaligned(raw.as_ptr().cast::<CSiftStrView>()) }
-}
-use sift_f2_agg::map_preagg::kmap::canonical_f64_distinct_bits as distinct_f64_bits;
 fn mark_slot0_derives(
     spec: &sift_abi::handles::SiftAggSpec,
     col: &CSiftAggCol,
@@ -133,8 +121,7 @@ pub(crate) fn sift_r3_rs_agg_preagg_map_injective<E, V, P>(
                 (emit.out, emit.outv, emit.out_data, emit.out_valid, emit.obs);
             let key_slot_arr = (&*pipe.cast::<CSiftAggPipe>()).key_slot;
             let nderive = agg_spec.nderive as usize;
-            let dict_offs = opt_slice(dict.off, dict_n as usize + 1);
-            let dict_bytes = opt_slice(dict.bytes.cast::<u8>(), dict_offs[dict_n as usize] as usize);
+            let dv = sift_pg_agg_exec::views::DictView::new(dict);
             for base in (0..dict_n).step_by(VEC_LEN) {
                 if !inj {
                     break;
@@ -147,8 +134,7 @@ pub(crate) fn sift_r3_rs_agg_preagg_map_injective<E, V, P>(
                 opt_slice_mut(out_arr, slot0 + 1)[slot0] = ptr::from_mut(outv_slot);
                 opt_slice_mut(valid0, VEC_WORDS).fill(u64::MAX);
                 for (r, slot) in opt_slice_mut(sv0, cnt_u).iter_mut().enumerate() {
-                    let idx = base as usize + r;
-                    *slot = vstr_make_inline(&dict_bytes[dict_offs[idx] as usize..dict_offs[idx + 1] as usize]);
+                    *slot = vstr_make_inline(dv.entry(base as usize + r));
                 }
                 let v0 = CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
                     data: sv0.cast(),

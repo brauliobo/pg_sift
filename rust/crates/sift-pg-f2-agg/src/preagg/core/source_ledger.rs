@@ -160,15 +160,15 @@ fn stored_cov_misses(
                 opt_slice(rr.preds, rr.npred as usize),
             )?;
         }
-        let cols = sc.cols_ptr();
+        let cols = sc.cols();
+        let preds = opt_slice(rr.preds, rr.npred.max(0) as usize);
         for c in 0..(s.plan_layout.ncubes as usize) {
             let cd = &s.plan_layout.cube[c];
             let nd = usize::from(cd.ndims);
             let g = cube_time_grain(&cd.dim_leaf[..nd], &cd.dim_kind[..nd], col_types);
             let mut miss: c_int = 0;
-            for k in 0..(rr.npred.max(0) as usize) {
+            for (k, p) in preds.iter().enumerate() {
                 let mut covered = sift_f2e_pg_bms_is_member(k as c_int, implied);
-                let p = &opt_slice(rr.preds, k + 1)[k];
                 let pcol = p.col;
                 for d in 0..nd {
                     if covered {
@@ -176,7 +176,7 @@ fn stored_cov_misses(
                     }
                     if c_int::from(cd.dim_leaf[d]) == pcol
                         && sift_agg_preagg_pred_on_dim(
-                            &opt_slice(cols, pcol as usize + 1)[pcol as usize],
+                            &cols[pcol as usize],
                             super::views::PredView::new(p),
                             u32::from(cd.dim_kind[d]),
                         )
@@ -241,16 +241,7 @@ pub(crate) fn stored_sort(
             return Ok(());
         }
         let schema = if let Some(base) = base { rel_schema(heap, base)?.schema } else { None };
-        let mut col_types = Vec::new();
-        if let Some(sc) = schema
-            && sc.ncols_raw() > 0
-        {
-            let ncols = sc.ncols();
-            col_types.reserve(ncols);
-            for col in opt_slice(sc.cols_ptr(), ncols) {
-                col_types.push(col.col_type);
-            }
-        }
+        let col_types: Vec<u8> = schema.map_or(&[][..], SiftColSchema::cols).iter().map(|c| c.col_type).collect();
         let mut orig = Vec::with_capacity(n);
         let mut arr = Vec::with_capacity(n);
         for (i, entry) in stored.iter().enumerate() {

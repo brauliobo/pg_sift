@@ -73,10 +73,10 @@ pub fn sift_agg_preagg_fcols_put(
             opt_slice_mut(vp.valid_mut_ptr(), VEC_WORDS)[ru >> 6] |= 1u64 << (ru & 63);
             let du = d as usize;
             if vp.ty() == SVEC_UUID {
-                let gd = &pb.dict[du].d;
-                let code = dict_code(gr.keys[du], gd)? as usize;
-                let off = opt_slice(gd.off, code + 1)[code] as usize;
-                let bytes = &opt_slice(gd.bytes.cast::<u8>(), off + 16)[off..off + 16];
+                let dv = sift_pg_agg_exec::views::DictView::new(&pb.dict[du].d);
+                let code = dict_code(gr.keys[du], &pb.dict[du].d)? as usize;
+                let off = dv.offsets()[code] as usize;
+                let bytes = &dv.bytes()[off..off + 16];
                 let mut dst = sift_pg_agg_abi::svec_typed::SvecMut::from_raw(vp.ty(), vp.data_mut_ptr(), ru + 1)?;
                 dst.write_key(ru, sift_f2_agg::preagg::uuid_be_words(bytes))?;
             } else if cd.dim_kind[du] == SIFT_PDIM_DATE_DAY {

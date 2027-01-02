@@ -56,16 +56,12 @@ pub(crate) const fn preagg_trunc_stride(kind: u8) -> i64 {
 }
 #[inline]
 pub(crate) fn dict_lookup_str(dict: &sift_pg_agg_exec::CSiftGranuleDict, key: i64) -> Option<(*const c_char, u32)> {
-    if key < 0 || (key as u64) >= u64::from(dict.n) || dict.off.is_null() || dict.bytes.is_null() {
+    let code = usize::try_from(key).ok()?;
+    if code >= dict.n as usize || dict.off.is_null() || dict.bytes.is_null() {
         return None;
     }
-    let code = key as usize;
-    unsafe {
-        let offs = sift_pg_base::guard::opt_slice(dict.off, code + 2);
-        let (off, end) = (offs[code], offs[code + 1]);
-        let bytes = &sift_pg_base::guard::opt_slice(dict.bytes, end as usize)[off as usize..];
-        Some((bytes.as_ptr(), end - off))
-    }
+    let entry = sift_pg_agg_exec::views::DictView::new(dict).entry(code);
+    Some((entry.as_ptr().cast(), entry.len() as u32))
 }
 pub(crate) use sift_pg_base::pg::externs::{RecoveryInProgress, bms_is_subset};
 sift_pg_base::pg_extern! {

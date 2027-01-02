@@ -19,7 +19,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::abi::vec::make_strview;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, CSiftVecParts, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::alloc_typed;
 use sift_pg_core::sys::hll::{SiftHll, sift_hll_check, sift_hll_init, sift_hll_merge_blob};
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
@@ -185,10 +185,7 @@ pub(crate) fn put_image(v: &mut CSiftVec, dict: &CSiftGranuleDict, code: u32, ro
     }
     unsafe {
         let mut dst = SvecMut::from_raw(v.ty(), v.data_mut_ptr(), row + 1)?;
-        let i = code as usize;
-        let offsets = opt_slice(dict.off, i + 2);
-        let (start, end) = (offsets[i], offsets[i + 1]);
-        let bytes = &opt_slice(dict.bytes.cast::<u8>(), end as usize)[start as usize..end as usize];
+        let bytes = sift_pg_agg_exec::views::DictView::new(dict).entry(code as usize);
         match dst {
             SvecMut::Uuid(_) => {
                 dst.write_key(row, uuid_be_words(bytes))?;

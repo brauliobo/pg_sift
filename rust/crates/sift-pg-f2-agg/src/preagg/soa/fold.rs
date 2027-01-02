@@ -234,16 +234,14 @@ fn soa_eval_dim_pred(
             let dict = &dicts[d].d;
             let codes = &opt_slice(soa.dim_u32[d], end)[base..end];
             if !dict.off.is_null() && !dict.bytes.is_null() {
-                let dict_off = opt_slice(dict.off, (dict.n as usize) + 1);
-                let dict_bytes = opt_slice(dict.bytes.cast::<u8>(), dict_off[dict.n as usize] as usize);
+                let dv = sift_pg_agg_exec::views::DictView::new(dict);
                 if dict.n > 0 && dict.n <= 256 {
                     let mut lut = [0u8; 256];
                     for (c, slot) in lut.iter_mut().enumerate().take(dict.n as usize) {
-                        let (off, end) = (dict_off[c] as usize, dict_off[c + 1] as usize);
                         *slot = u8::from(sift_f2_str_pred_in(
                             ps.as_mut().map(PredSetView::reborrow),
                             Some(p),
-                            &dict_bytes[off..end],
+                            dv.entry(c),
                         )?);
                     }
                     for (j, &code) in codes.iter().enumerate() {
@@ -259,10 +257,11 @@ fn soa_eval_dim_pred(
                         if code >= dict.n {
                             continue;
                         }
-                        let cu = code as usize;
-                        let (off, end) = (dict_off[cu] as usize, dict_off[cu + 1] as usize);
-                        if sift_f2_str_pred_in(ps.as_mut().map(PredSetView::reborrow), Some(p), &dict_bytes[off..end])?
-                        {
+                        if sift_f2_str_pred_in(
+                            ps.as_mut().map(PredSetView::reborrow),
+                            Some(p),
+                            dv.entry(code as usize),
+                        )? {
                             out_bits[j >> 6] |= 1u64 << (j & 63);
                         }
                     }

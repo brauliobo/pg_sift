@@ -312,11 +312,12 @@ pub(super) fn bindable_quals(
                     let np = npreds as usize;
                     let kept = pg_alloc_cur(np * size_of::<SiftColPred>(), false)?.cast::<SiftColPred>();
                     let mut nkept = 0usize;
-                    let cols = (*schema).cols_ptr();
+                    let cols = (*schema).cols();
+                    let kept_sl = opt_slice_mut(kept, np);
                     for (k, &p) in opt_slice(preds, np).iter().enumerate() {
-                        let att = c_int::from(opt_slice(cols, p.col as usize + 1)[p.col as usize].attno);
+                        let att = c_int::from(cols[p.col as usize].attno);
                         if !sift_f2e_pg_bms_is_member(k as c_int, implied) || (att > 0 && param_atts.contains(&att)) {
-                            opt_slice_mut(kept, nkept + 1)[nkept] = p;
+                            kept_sl[nkept] = p;
                             nkept += 1;
                         }
                     }

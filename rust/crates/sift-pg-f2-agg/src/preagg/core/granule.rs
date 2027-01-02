@@ -107,7 +107,7 @@ pub(super) fn preagg_matches_inner(
             let mut best_rfrac = 0.0;
             let schema = &*store.schema.cast::<sift_pg_table::col::api::SiftColSchema>();
             let ncols = schema.ncols_raw();
-            let cols = schema.cols_ptr();
+            let cols = schema.cols();
             let gran_rows = f64::from(pg_env().gran_rows.max(1));
             for k in 0..(dr.plan.ncubes.max(0) as usize) {
                 let cd = &dr.plan.cube[k];
@@ -117,8 +117,9 @@ pub(super) fn preagg_matches_inner(
                 let mut rfrac = 0.0;
                 if !ok && hybrid_range && score > c_int::from(cd.ndims) {
                     let mut all_h = true;
+                    let pred_dims = opt_slice(pb.pred_dim, preds.len());
                     for (p, pr) in preds.iter().enumerate() {
-                        if opt_slice(pb.pred_dim, p + 1)[p] < 0 {
+                        if pred_dims[p] < 0 {
                             let ok_p = pr.col >= 0 && pr.col < ncols && pr.nvals == 1 && !pr.vals.is_null() && {
                                 let v0 = &*pr.vals;
                                 hybrid_range_pred_ok(
@@ -127,7 +128,7 @@ pub(super) fn preagg_matches_inner(
                                     v0.isnull,
                                     v0.overflow,
                                     v0.v.f,
-                                    col_def_info(&opt_slice(cols, pr.col as usize + 1)[pr.col as usize]),
+                                    col_def_info(&cols[pr.col as usize]),
                                 )
                             };
                             if !ok_p {
