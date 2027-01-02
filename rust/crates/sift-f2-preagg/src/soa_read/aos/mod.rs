@@ -628,13 +628,13 @@ where
     }
     const MAX_RETAIN_SCRATCH_ELEMS: usize = 16384;
     thread_local! {
-        static AOS_SCRATCH: std::cell::RefCell<DecodeScratch> =
-            std::cell::RefCell::new(DecodeScratch::with_capacity(0));
+        static AOS_SCRATCH: std::cell::RefCell<Option<Box<DecodeScratch>>> = const { std::cell::RefCell::new(None) };
     }
     let mut scratch = AOS_SCRATCH.with(|cell| {
         cell.try_borrow_mut()
-            .map(|mut s| core::mem::replace(&mut *s, DecodeScratch::with_capacity(0)))
-            .unwrap_or_else(|_| DecodeScratch::with_capacity(max_blk_cells))
+            .ok()
+            .and_then(|mut s| s.take())
+            .unwrap_or_else(|| Box::new(DecodeScratch::with_capacity(max_blk_cells)))
     });
     let mut entries_buf = [DecodedStreamEntry::default(); SIFT_SOA_MAX_STREAMS];
     let mut id_to_idx = [u8::MAX; 256];
@@ -676,7 +676,7 @@ where
         }
         AOS_SCRATCH.with(|cell| {
             if let Ok(mut slot) = cell.try_borrow_mut() {
-                *slot = scratch;
+                *slot = Some(scratch);
             }
         });
     }

@@ -76,7 +76,7 @@ struct BtreeOpCache {
     opfamily: u32,
 }
 
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TYPE_LAYOUT_CACHE: RefCell<[TypeLayoutCache; 256]> = RefCell::new([TypeLayoutCache::default(); 256]);
     static EQ_IMG_CACHE: RefCell<[EqImgCache; 256]> = RefCell::new([EqImgCache::default(); 256]);
     static BTREE_OP_CACHE: RefCell<[BtreeOpCache; 256]> = RefCell::new([BtreeOpCache::default(); 256]);

@@ -15,7 +15,6 @@
 use core::cell::{Cell, OnceCell, RefCell, UnsafeCell};
 use core::convert::Infallible;
 use core::fmt;
-use core::ops::Deref;
 use std::thread::LocalKey;
 
 /// Direct static cell for `const`-initialized single-threaded PG backend state.
@@ -202,13 +201,13 @@ impl<T> PgBackendTls<StateCell<T>> {
     #[inline]
     #[track_caller]
     pub fn with_data<R>(&'static self, f: impl FnOnce(&mut T) -> R) -> R {
-        LocalKey::with(self, |state| state.with_data(f))
+        self.with(|state| state.with_data(f))
     }
 
     #[inline]
     #[track_caller]
     pub fn replace(&'static self, value: T) -> T {
-        LocalKey::with(self, |state| state.replace(value))
+        self.with(|state| state.replace(value))
     }
 
     #[inline]
@@ -217,7 +216,7 @@ impl<T> PgBackendTls<StateCell<T>> {
     where
         T: Default,
     {
-        LocalKey::with(self, StateCell::take)
+        self.with(StateCell::take)
     }
 }
 
@@ -425,25 +424,111 @@ pub fn assert_backend_thread() {
 }
 
 /// Per-thread backend state of test builds, where production has one static.
+/// Stores `Box<T>` lazily in TLS so static `PT_TLS` stays small regardless of `size_of::<T>()`.
 pub struct PgBackendTls<T: 'static> {
-    slot: &'static LocalKey<T>,
+    slot: &'static LocalKey<OnceCell<Box<T>>>,
+    init: fn() -> T,
     name: &'static str,
 }
 
 impl<T> PgBackendTls<T> {
     /// Wraps the thread-local slot behind a [`crate::pg_backend_local!`] static.
-    pub const fn new(slot: &'static LocalKey<T>, name: &'static str) -> Self {
-        Self { slot, name }
+    pub const fn new(slot: &'static LocalKey<OnceCell<Box<T>>>, init: fn() -> T, name: &'static str) -> Self {
+        Self { slot, init, name }
+    }
+
+    /// Passes a shared reference to the initialized value to `f`.
+    #[inline]
+    #[track_caller]
+    pub fn with<F, R>(&'static self, f: F) -> R
+    where
+        F: FnOnce(&T) -> R,
+    {
+        assert_owner_thread(self.name);
+        self.slot.with(|cell| f(cell.get_or_init(|| Box::new((self.init)()))))
+    }
+
+    /// Mirror of `std::thread::LocalKey::try_with`.
+    #[inline]
+    #[track_caller]
+    pub fn try_with<F, R>(&'static self, f: F) -> Result<R, std::thread::AccessError>
+    where
+        F: FnOnce(&T) -> R,
+    {
+        assert_owner_thread(self.name);
+        self.slot.try_with(|cell| f(cell.get_or_init(|| Box::new((self.init)()))))
     }
 }
 
-impl<T> Deref for PgBackendTls<T> {
-    type Target = LocalKey<T>;
-
+impl<T: Copy> PgBackendTls<Cell<T>> {
+    #[inline]
     #[track_caller]
-    fn deref(&self) -> &LocalKey<T> {
-        assert_owner_thread(self.name);
-        self.slot
+    pub fn get(&'static self) -> T {
+        self.with(Cell::get)
+    }
+}
+
+impl<T> PgBackendTls<Cell<T>> {
+    #[inline]
+    #[track_caller]
+    pub fn set(&'static self, value: T) {
+        self.with(|c| c.set(value));
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn replace(&'static self, value: T) -> T {
+        self.with(|c| c.replace(value))
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn take(&'static self) -> T
+    where
+        T: Default,
+    {
+        self.with(Cell::take)
+    }
+}
+
+impl<T> PgBackendTls<RefCell<T>> {
+    #[inline]
+    #[track_caller]
+    pub fn with_borrow<F, R>(&'static self, f: F) -> R
+    where
+        F: FnOnce(&T) -> R,
+    {
+        self.with(|c| f(&c.borrow()))
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn with_borrow_mut<F, R>(&'static self, f: F) -> R
+    where
+        F: FnOnce(&mut T) -> R,
+    {
+        self.with(|c| f(&mut c.borrow_mut()))
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn set(&'static self, value: T) {
+        self.with(|c| *c.borrow_mut() = value);
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn replace(&'static self, value: T) -> T {
+        self.with(|c| c.replace(value))
+    }
+
+    #[inline]
+    #[track_caller]
+    pub fn take(&'static self) -> T
+    where
+        T: Default,
+    {
+        self.with(RefCell::take)
     }
 }
 
@@ -464,7 +549,7 @@ pub type PgBackendStatic<T> = PgBackendCell<T>;
 pub type PgBackendStatic<T> = PgBackendTls<T>;
 
 /// Declares single-threaded PostgreSQL backend statics without TLS overhead in
-/// production `host-pg` builds, while falling back to `std::thread_local!` in
+/// production `host-pg` builds, while falling back to heap-backed `std::thread_local!` in
 /// `testing`, `host-embed` and debug builds.
 ///
 /// Only use for state strictly accessed on the PostgreSQL backend main thread;
@@ -485,8 +570,10 @@ macro_rules! pg_backend_local {
         #[cfg(any(not(feature = "host-pg"), feature = "testing", debug_assertions))]
         $(#[$attr])*
         $vis static $name: $crate::backend_cell::PgBackendTls<$ty> = {
-            ::std::thread_local! { static SLOT: $ty = const { $init }; }
-            $crate::backend_cell::PgBackendTls::new(&SLOT, stringify!($name))
+            ::std::thread_local! {
+                static SLOT: ::core::cell::OnceCell<::std::boxed::Box<$ty>> = const { ::core::cell::OnceCell::new() };
+            }
+            $crate::backend_cell::PgBackendTls::new(&SLOT, || $init, stringify!($name))
         };
         $crate::pg_backend_local!($($rest)*);
     };
@@ -511,8 +598,10 @@ macro_rules! pg_backend_local {
         #[cfg(any(not(feature = "host-pg"), feature = "testing", debug_assertions))]
         $(#[$attr])*
         $vis static $name: $crate::backend_cell::PgBackendTls<$ty> = {
-            ::std::thread_local! { static SLOT: $ty = $init; }
-            $crate::backend_cell::PgBackendTls::new(&SLOT, stringify!($name))
+            ::std::thread_local! {
+                static SLOT: ::core::cell::OnceCell<::std::boxed::Box<$ty>> = const { ::core::cell::OnceCell::new() };
+            }
+            $crate::backend_cell::PgBackendTls::new(&SLOT, || $init, stringify!($name))
         };
         $crate::pg_backend_local!($($rest)*);
     };
