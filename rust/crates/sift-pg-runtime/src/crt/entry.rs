@@ -247,15 +247,11 @@ pub(super) fn relopt_real(
         })
     };
 }
-pub(super) unsafe fn relopt_str(
-    kind: u32,
-    name: &'static CStr,
-    desc: &'static CStr,
-    validator: *mut c_void,
-    lock: i32,
-) {
+pub(super) fn relopt_str(kind: u32, name: &'static CStr, desc: &'static CStr, validator: usize, lock: i32) {
     unsafe {
-        pg_global::call(|err| sift_register_relopt_str(kind, name.as_ptr(), desc.as_ptr(), validator, lock, err))
+        pg_global::call(|err| {
+            sift_register_relopt_str(kind, name.as_ptr(), desc.as_ptr(), validator as *mut c_void, lock, err)
+        })
     };
 }
 pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {

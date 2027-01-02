@@ -251,8 +251,8 @@ impl CSiftWriteTarget {
     }
     /// # Safety
     /// `page` came from `bulk_page` and is not written yet.
-    pub(crate) unsafe fn put_bulk(&self, page: *mut u8, blk: u32) -> Result<(), SiftError> {
-        unsafe { pg::sift_crt_pg_bulk_write(self.bulk.cast(), page.cast(), u64::from(blk)) }?;
+    pub(crate) fn put_bulk(&self, page: &mut sift_page::PageBytes, blk: u32) -> Result<(), SiftError> {
+        unsafe { pg::sift_crt_pg_bulk_write(self.bulk.cast(), page.as_mut_ptr().cast(), u64::from(blk)) }?;
         progress_ops::sift_progress_build_pages(1);
         Ok(())
     }
@@ -267,7 +267,7 @@ impl CSiftWriteTarget {
             }
             let dst = self.bulk_page()?;
             sift_pg_base::guard::copy_opt(page.as_ptr(), dst, page.len());
-            self.put_bulk(dst, blk)
+            self.put_bulk(&mut *dst.cast(), blk)
         }
     }
     pub(crate) fn finish_layout(&mut self) -> Result<(), SiftError> {
@@ -301,7 +301,7 @@ impl CSiftWriteTarget {
                     page.add(32 + j * 16).cast::<[[u32; 2]; 2]>().write_unaligned(record);
                 }
                 sift_page_set_used(&mut *page.cast(), (8 + part.len() * 16) as u16);
-                self.put_bulk(page, blk)?;
+                self.put_bulk(&mut *page.cast(), blk)?;
             }
         }
         self.set_meta(48, first.to_ne_bytes());
@@ -315,8 +315,8 @@ impl CSiftWriteTarget {
         // SAFETY: two buffers of the bulk write, each a page that is not written yet.
         unsafe {
             wt_fill_layout_pages(self, &mut *meta.cast(), &mut *dir.cast());
-            self.put_bulk(meta, 0)?;
-            self.put_bulk(dir, 1)?;
+            self.put_bulk(&mut *meta.cast(), 0)?;
+            self.put_bulk(&mut *dir.cast(), 1)?;
             pg::sift_crt_pg_bulk_finish(self.bulk.cast())?;
         }
         self.bulk = ptr::null_mut();

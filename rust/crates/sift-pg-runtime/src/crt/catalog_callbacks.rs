@@ -537,7 +537,9 @@ pub unsafe fn cache_create_context(name: *const c_char) -> Result<*mut HostMemCt
     Ok(out)
 }
 pub(crate) unsafe fn cache_destroy_hash(htab: *mut u8) {
-    let _ = unsafe { sift_rs_r3_cache_destroy_hash(htab) };
+    if let Some(htab) = core::ptr::NonNull::new(htab) {
+        let _ = sift_rs_r3_cache_destroy_hash(htab);
+    }
 }
 pub unsafe fn mcxt_register_cb(
     cx: *mut HostMemCtx,
@@ -584,7 +586,7 @@ pub(super) fn define_reloptions() {
         sift_maint_register_options(k);
         relopt_real(k, c"k1", c"BM25 term frequency saturation", 1.2, 0.0, 1000, LOCK_ACCESS_EXCL);
         relopt_real(k, c"b", c"BM25 document length normalization", 0.75, 0.0, 1, LOCK_ACCESS_EXCL);
-        relopt_str(k, c"stemmer", c"Stemmer: none, en (Snowball English) or the name of a text search configuration (german, simple, ...; psql \\dF lists them)", crate::ffi_ptr(sift_analyze_validate_stemmer as *const ()), LOCK_ACCESS_EXCL);
+        relopt_str(k, c"stemmer", c"Stemmer: none, en (Snowball English) or the name of a text search configuration (german, simple, ...; psql \\dF lists them)", sift_analyze_validate_stemmer as *const () as usize, LOCK_ACCESS_EXCL);
         relopt_bool(k, c"case_folding", c"Fold case", true, LOCK_ACCESS_EXCL);
         relopt_bool(k, c"accent_folding", c"Strip accents", true, LOCK_ACCESS_EXCL);
         relopt_int(
@@ -617,7 +619,7 @@ pub(super) fn define_reloptions() {
             LOCK_ACCESS_EXCL,
         );
         relopt_bool(k, c"positions", c"Store word positions, so phrase queries are decided by the index instead of rechecked in the heap (REINDEX to apply)", true, LOCK_ACCESS_EXCL);
-        relopt_str(k, c"fields", c"Names of the first sections of the indexed text (split at chr(29)) that queries can search apart: lowercase names separated by commas, as in 'title,body'", crate::ffi_ptr(crate::bm25::analyze_api::sift_analyze_validate_fields as *const ()), LOCK_ACCESS_EXCL);
+        relopt_str(k, c"fields", c"Names of the first sections of the indexed text (split at chr(29)) that queries can search apart: lowercase names separated by commas, as in 'title,body'", crate::bm25::analyze_api::sift_analyze_validate_fields as *const () as usize, LOCK_ACCESS_EXCL);
         relopt_int(k, c"prefix_index", c"Index the first 1..n characters of every word, so prefix queries of up to n characters need no expansion (0 = off, REINDEX to apply)", 0, 0, 15, LOCK_ACCESS_EXCL);
         pg_global::call(|err| {
             crate::crt::entry::sift_register_relopt_enum(

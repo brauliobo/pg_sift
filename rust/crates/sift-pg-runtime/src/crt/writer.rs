@@ -172,7 +172,7 @@ fn sw_flush(sw: &mut CStreamWriter) -> Result<(), SiftError> {
     unsafe {
         sift_page_set_used(&mut *page.cast(), sw.used as u16);
         if target(sw).is_bulk() {
-            target(sw).put_bulk(page, blk)?;
+            target(sw).put_bulk(&mut *page.cast(), blk)?;
         } else {
             if sw.nlocal as usize >= SW_BATCH_PAGES {
                 sw_log_local(sw)?;
@@ -244,12 +244,6 @@ pub(crate) fn sw_finish(sw: &mut CStreamWriter) -> Result<(), SiftError> {
     sw.run_next = end;
     Ok(())
 }
-fn status(res: Result<(), SiftError>, err: Option<&mut SiftErrBuf>) -> SiftStatus {
-    match res {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => unsafe { write_error(err.map_or(core::ptr::null_mut(), core::ptr::from_mut), &e) },
-    }
-}
 pub unsafe fn sift_rs_r3_sw_write(
     sw: *mut CStreamWriter,
     data: *const u8,
@@ -259,7 +253,7 @@ pub unsafe fn sift_rs_r3_sw_write(
     let Some(sw) = (unsafe { sw.as_mut() }) else {
         return SiftStatus::Ok;
     };
-    status(unsafe { sw_write(sw, opt_slice(data, len)) }, unsafe { err.as_mut() })
+    crate::crt::host::write_res(unsafe { err.as_mut() }, unsafe { sw_write(sw, opt_slice(data, len)) })
 }
 pub unsafe fn sift_rs_r3_sw_finish(
     sw: *mut CStreamWriter,
@@ -274,6 +268,6 @@ pub unsafe fn sift_rs_r3_sw_finish(
             *out_nextents = sw.ext.n;
             *out_ext = sw.ext.ext;
         }
-        status(res, err.as_mut())
+        crate::crt::host::write_res(err.as_mut(), res)
     }
 }

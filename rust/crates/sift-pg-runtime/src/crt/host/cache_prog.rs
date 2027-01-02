@@ -369,7 +369,9 @@ pub unsafe extern "C" fn sift_cache_resync_context(cx: *mut HostMemCtx) {
     unsafe { pg_global::call(|eb| sift_rs_r3_cache_resync_context(cx, eb)) };
 }
 pub unsafe extern "C" fn sift_cache_free(ptr: *mut c_void) {
-    unsafe { pg_global::result(|| sift_rs_r3_cache_free(ptr.cast())) };
+    if let Some(p) = core::ptr::NonNull::new(ptr.cast()) {
+        unsafe { pg_global::result(|| sift_rs_r3_cache_free(p)) };
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_total_bytes() -> usize {

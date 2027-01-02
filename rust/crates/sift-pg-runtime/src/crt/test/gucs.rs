@@ -27,26 +27,8 @@ static ARMED_CRASH_POINT: AtomicI32 = AtomicI32::new(-1);
 pub(crate) fn crash_point_armed() -> i32 {
     ARMED_CRASH_POINT.load(Ordering::Relaxed)
 }
-use crate::maint::pg::guc_malloc;
-pub(crate) unsafe fn crash_point_check_cb(newval: *mut *mut c_char, extra: *mut *mut c_void) -> bool {
-    unsafe {
-        let val = sift_pg_base::guard::cstr_or_empty(*newval);
-        let id = if val.is_empty() {
-            -1i32
-        } else {
-            match CRASH_POINT_NAMES.iter().position(|&t| t == val) {
-                Some(i) => i as i32,
-                None => return false,
-            }
-        };
-        let p = guc_malloc(15, 4).cast::<i32>();
-        if p.is_null() {
-            return false;
-        }
-        *p = id;
-        *extra = p.cast();
-        true
-    }
+pub(crate) fn crash_point_check_cb(val: &str) -> Option<i32> {
+    if val.is_empty() { Some(-1) } else { CRASH_POINT_NAMES.iter().position(|&t| t == val).map(|i| i as i32) }
 }
 pub(crate) fn guc_assign_cb(which: u32, extra_id: Option<i32>) {
     unsafe {

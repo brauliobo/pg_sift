@@ -329,15 +329,15 @@ pub fn sift_mem_sort_kb(want_kb: i32) -> i32 {
         want_kb.max(SIFT_MEM_MIN_SORT_KB)
     }
 }
-pub(crate) unsafe fn sift_rs_r3_mem_alloc(
-    t: *mut CMemTracker,
-    cx: *mut sift_abi::HostMemCtx,
+pub(crate) fn sift_rs_r3_mem_alloc(
+    tr: &mut CMemTracker,
+    cx: Option<&sift_abi::HostMemCtx>,
     bytes: usize,
-    out_ptr: *mut *mut c_void,
+    out_ptr: &mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    let cx = cx.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
     unsafe {
-        let tr = &mut *t;
         let max_srv = sift_r3_host_guc_max_server_mem_kb();
         let hint_guc = if tr.cls != SIFT_BUDGET_MAINT_MEM {
             "work_mem"

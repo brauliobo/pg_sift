@@ -107,8 +107,12 @@ pub unsafe extern "C" fn sift_mem_alloc(
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
 ) -> *mut c_void {
-    let cx: *mut u8 = cx.cast();
-    unsafe { pg_global::call_out(ptr::null_mut(), |out, eb| sift_rs_r3_mem_alloc(t, cx.cast(), bytes, out, eb)) }
+    let Some(tr) = (unsafe { t.as_mut() }) else {
+        return ptr::null_mut();
+    };
+    unsafe {
+        pg_global::call_out(ptr::null_mut(), |out, eb| sift_rs_r3_mem_alloc(tr, cx.as_ref(), bytes, &mut *out, eb))
+    }
 }
 #[inline]
 pub(crate) fn sift_r3_host_errctx_can_lookup() -> bool {
