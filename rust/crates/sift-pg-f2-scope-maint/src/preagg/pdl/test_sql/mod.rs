@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(
             let part = crate::host::sift_part_open_desc(rel, desc.cast(), part_id as u32).cast::<CPart>();
             if v.mode == 0 {
                 let sn = sift_pdl_pg_get_active_snapshot()?;
-                sift_rs_test_derived_list_report_part(&*rel, part, v.rsi, sift_pg_base::pg::held(sn), v.paired);
+                sift_rs_test_derived_list_report_part(&*rel, &*part, &mut *v.rsi, sift_pg_base::pg::held(sn), v.paired);
             } else if v.mode == 1 {
                 sift_rs_test_derived_list_report_cubes(&*rel, part, v.rsi);
             } else {

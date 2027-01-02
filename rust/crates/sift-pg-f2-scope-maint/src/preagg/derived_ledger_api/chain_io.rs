@@ -164,15 +164,11 @@ unsafe extern "C" fn legacy_read_page(index: *mut sift_abi::HostRel, blk: u32, p
             );
         }
         let cx = McxtRef::from_raw(r.cx);
-        let recs_base = p.cast::<u8>().add(LINK_HEADER_SIZE);
-        for i in 0..usize::from(ph.n) {
+        let recs_s = &(&*page.cast::<[u8; BLCKSZ]>())[SIFT_PAGE_DATA_OFFSET + LINK_HEADER_SIZE..];
+        for chunk in recs_s.chunks_exact(LEGACY_RECORD_BYTES).take(usize::from(ph.n)) {
             let prev = if l.n > 0 { &raw const r.last } else { ptr::null() };
             let mut item = SiftDerivedRecord::default();
-            sift_pg_base::guard::copy_opt(
-                recs_base.add(i * LEGACY_RECORD_BYTES),
-                (&raw mut item).cast::<u8>(),
-                LEGACY_RECORD_BYTES,
-            );
+            sift_pg_base::guard::copy_opt(chunk.as_ptr(), (&raw mut item).cast::<u8>(), LEGACY_RECORD_BYTES);
             let bad_order = !prev.is_null()
                 && (sift_derived_record_cmp(l, &*prev, &item) >= 0
                     || ((*prev).link.src_gen == item.link.src_gen
@@ -227,11 +223,11 @@ unsafe extern "C" fn legacy_fill_page(img: *mut u8, from: c_int, count: c_int, n
         p_ref.crc32c = 0;
         p_ref.next = next;
         p_ref.header = l.header;
-        let dst = p.cast::<u8>().add(LINK_HEADER_SIZE);
-        for i in 0..usize::from(n) {
+        let dst_s = &mut page[SIFT_PAGE_DATA_OFFSET + LINK_HEADER_SIZE..];
+        for (i, chunk) in dst_s.chunks_exact_mut(LEGACY_RECORD_BYTES).take(usize::from(n)).enumerate() {
             sift_pg_base::guard::copy_opt(
                 ptr::from_ref(&l.records[(from as usize) + i]).cast::<u8>(),
-                dst.add(i * LEGACY_RECORD_BYTES),
+                chunk.as_mut_ptr(),
                 LEGACY_RECORD_BYTES,
             );
         }
@@ -248,8 +244,8 @@ fn ledger_has_flag(l: &SiftDerivedLedger, flag: u32) -> bool {
     }
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn ledger_write_body(
-    index: *mut sift_abi::HostRel,
+fn ledger_write_body(
+    index: &sift_abi::HostRel,
     ledger: &SiftDerivedLedger,
     previous: Option<&SiftDerivedLedger>,
     parts: &mut UncommittedGuard,
@@ -259,6 +255,7 @@ unsafe fn ledger_write_body(
     publish: &mut CManifestPublish,
     diff: &mut *mut c_void,
 ) {
+    let index = index.as_ptr();
     unsafe {
         let pgen = sift_manifest_new_gen(index, 1);
         let mut blocks: *mut u32 = ptr::null_mut();
@@ -436,5 +433,5 @@ unsafe fn ledger_write_body(
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(super) sift_host_derived_ledger_write_below_pg(index: &sift_abi::HostRel, ledger: &SiftDerivedLedger, previous: Option<&SiftDerivedLedger>, parts: &mut UncommittedGuard, below: u32, reuse_syn: bool,) => { { let track = if sift_maint_step_active() && sift_host_derived_check_kind(Some(index)) == SIFT_AM_SCOPE { index.as_ptr() } else { ptr::null_mut() }; let old_track = sift_f2_track_metadata(track.as_ref()); let mut state = (CManifestPublish::default(), ptr::null_mut::<c_void>(), UncommittedGuard::new(index), parts); run_with_try_with( &mut state, |(publish, diff, guard, parts)| { ledger_write_body(index.as_ptr(), ledger, previous, parts, below, reuse_syn, guard, publish, diff); }, |(publish, diff, guard, _)| { sift_manifest_publish_unlock(*publish); old_track.restore(); let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(guard.context().as_ptr()); if !diff.is_null() { sift_bsort_end((*diff).cast()); *diff = ptr::null_mut(); } guard.finish(false); }, ); old_track.restore(); } };
+    pub(super) sift_host_derived_ledger_write_below_pg(index: &sift_abi::HostRel, ledger: &SiftDerivedLedger, previous: Option<&SiftDerivedLedger>, parts: &mut UncommittedGuard, below: u32, reuse_syn: bool,) => { { let track = if sift_maint_step_active() && sift_host_derived_check_kind(Some(index)) == SIFT_AM_SCOPE { index.as_ptr() } else { ptr::null_mut() }; let old_track = sift_f2_track_metadata(track.as_ref()); let mut state = (CManifestPublish::default(), ptr::null_mut::<c_void>(), UncommittedGuard::new(index), parts); run_with_try_with( &mut state, |(publish, diff, guard, parts)| { ledger_write_body(index, ledger, previous, parts, below, reuse_syn, guard, publish, diff); }, |(publish, diff, guard, _)| { sift_manifest_publish_unlock(*publish); old_track.restore(); let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(guard.context().as_ptr()); if !diff.is_null() { sift_bsort_end((*diff).cast()); *diff = ptr::null_mut(); } guard.finish(false); }, ); old_track.restore(); } };
 }

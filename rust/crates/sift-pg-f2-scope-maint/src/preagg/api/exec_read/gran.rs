@@ -203,14 +203,13 @@ pub(crate) unsafe fn read_granule_exec(
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) image_cd_watch_exec(store: &CF2Store, local_dicts: Option<&sift_abi::PgBitmapset>, pred_attrs: Option<&sift_abi::PgBitmapset>, base: &CDerivedBase,) -> u64 => { { let mut watch = 0u64; for leaf in sift_pg_base::pg::ast::bms_iter(local_dicts.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast()) { let att = f2_delta_attnum(store, leaf); if att > 0 { watch |= cd_att_bit(att); } } for bit in sift_pg_base::pg::ast::bms_iter(pred_attrs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast()) { let first = c_int::from(*(*base).leaf.offset((bit + FIRST_LOW_INVALID_HEAP_ATTNUM) as isize)); let attno = c_int::from(*store.leaf_attno.add(first as usize)); let end = first + sift_f2_store_attr_leaves(ptr::from_ref(store).cast(), attno); for lf in first..end { let att = f2_delta_attnum(store, lf); if att > 0 { watch |= cd_att_bit(att); } } } watch } };
 }
-pub(crate) unsafe fn delta_elem_layout_exec(
+pub(crate) fn delta_elem_layout_exec(
     cd: &crate::shared::SiftPreaggCubeDesc,
     v: &CGranuleView,
-    rows: *const u16,
-    nrows: u16,
-    edim: *mut bool,
-    emeas: *mut bool,
-    edist: *mut bool,
+    rows: &[u16],
+    edim: &mut [bool],
+    emeas: &mut [bool],
+    edist: &mut [bool],
     eenum: &mut bool,
     erows_out: &mut *mut u32,
     nerows_out: &mut u32,
@@ -218,8 +217,7 @@ pub(crate) unsafe fn delta_elem_layout_exec(
     offsets_len_out: &mut u32,
 ) -> bool {
     unsafe {
-        let cd = &*cd;
-        let hdr = (*v).hdr;
+        let hdr = v.hdr;
         let nchunks = (*hdr).nchunks;
         let leaves_ok = |arr: &[u16], n: usize| -> bool { arr[..n].iter().all(|&lf| lf + 1 < nchunks) };
         if !leaves_ok(&cd.dim_leaf, usize::from(cd.ndims))
@@ -240,10 +238,9 @@ pub(crate) unsafe fn delta_elem_layout_exec(
             }
         }
         let len_col = (*granule_hdr_chunk(hdr, usize::from(group_leaf) + 1)).flags >> SIFT_CHUNK_GROUP_SHIFT;
-        let mark_elems = |arr: &[u16], n: usize, out: *mut bool| {
-            let out_s = sift_pg_base::guard::opt_slice_mut(out, n);
+        let mark_elems = |arr: &[u16], n: usize, out: &mut [bool]| {
             for i in 0..n {
-                out_s[i] = is_elem(arr[i]);
+                out[i] = is_elem(arr[i]);
             }
         };
         mark_elems(&cd.dim_leaf, usize::from(cd.ndims), edim);
@@ -254,84 +251,63 @@ pub(crate) unsafe fn delta_elem_layout_exec(
         }
         let mut lay = CArrayLayout::default();
         let has_lay = sift_granule_array_layout(v, c_int::from(len_col), &mut lay);
-        let mut total = 0u32;
-        if has_lay {
-            let rows_s = sift_pg_base::guard::opt_slice(rows, nrows as usize);
-            for i in 0..(nrows as usize) {
-                let r = rows_s[i] as usize;
-                total += *lay.offsets.add(r + 1) - *lay.offsets.add(r);
-            }
-        }
+        let offsets_len = if has_lay { usize::from((*hdr).nrows) + 1 } else { 0 };
+        let offsets_s = if has_lay { sift_pg_base::guard::opt_slice(lay.offsets, offsets_len) } else { &[] };
+        let total: u32 =
+            if has_lay { rows.iter().map(|&r| offsets_s[r as usize + 1] - offsets_s[r as usize]).sum() } else { 0 };
         *nerows_out = total;
         *erows_out = ptr::null_mut();
         if total > 0 {
             let erows = host_alloc_array::<u32>(total as usize, false);
+            let erows_s = sift_pg_base::guard::opt_slice_mut(erows, total as usize);
             let mut k = 0usize;
-            for i in 0..(nrows as usize) {
-                let r = *rows.add(i) as usize;
-                for e in *lay.offsets.add(r)..*lay.offsets.add(r + 1) {
-                    *erows.add(k) = e;
+            for &row in rows {
+                let r = row as usize;
+                for e in offsets_s[r]..offsets_s[r + 1] {
+                    erows_s[k] = e;
                     k += 1;
                 }
             }
             *erows_out = erows;
         }
         *offsets_out = if has_lay { lay.offsets } else { ptr::null() };
-        *offsets_len_out = if has_lay { u32::from((*hdr).nrows) + 1 } else { 0 };
+        *offsets_len_out = offsets_len as u32;
         true
     }
 }
-pub(crate) unsafe fn gran_open_and_subtract_exec(
+pub(crate) fn gran_open_and_subtract_exec(
     base_rel: &sift_abi::HostRel,
     bpart: &CPart,
     gd: &CSiftGranuleDesc,
     g: u32,
-    want: *const bool,
-    cd: *const crate::shared::SiftPreaggCubeDesc,
-    grans: *mut CPreaggGran,
-    reads: *const c_void,
-    ncubes: c_int,
-    rows: *const u16,
-    nrows: u16,
+    want: &[bool],
+    cd: &[crate::shared::SiftPreaggCubeDesc],
+    grans: &mut [CPreaggGran],
+    reads: &[crate::preagg::delta::SiftPreaggReadsC],
+    rows: &[u16],
 ) -> bool {
     unsafe {
         let mut eb = sift_abi::SiftErrBuf::uninit_header();
-        let gd_ref = &*gd;
         let bytes = crate::host::sift_host_alloc_huge(
             sift_f2c_current_mem_ctx(),
-            gd_ref.data_len as usize,
+            gd.data_len as usize,
             0,
             false,
             eb.as_mut_ptr(),
         )
         .cast::<c_char>();
-        sift_part_read_granule_into(<*mut sift_abi::HostRel>::as_ref(base_rel.as_ptr()), bpart, g, want, gd, bytes);
+        sift_part_read_granule_into(Some(base_rel), bpart, g, want.as_ptr(), gd, bytes);
         #[cfg(feature = "testing")]
         {
             sift_preagg_refresh_stats.base_granules_decoded += 1;
         }
-        let v = sift_granule_open_part(
-            <*mut sift_abi::HostRel>::as_ref(base_rel.as_ptr()),
-            bpart,
-            bytes,
-            gd_ref.data_len,
-            gd,
-        );
-        let mut ok = true;
-        for k in 0..(ncubes as usize) {
-            if !ok {
-                break;
+        let v = sift_granule_open_part(Some(base_rel), bpart, bytes, gd.data_len, gd);
+        for ((cube, gran), read) in cd.iter().zip(grans.iter_mut()).zip(reads.iter()) {
+            if !sift_preagg_v2_subtract(cube, gran, &raw const v, rows.as_ptr(), rows.len() as u16, read) {
+                return false;
             }
-            ok = sift_preagg_v2_subtract(
-                cd.add(k),
-                grans.add(k),
-                (&raw const v),
-                rows,
-                nrows,
-                reads.byte_add(k * 48).cast(),
-            );
         }
-        ok
+        true
     }
 }
 pub(crate) unsafe fn cd_fold_collect_corrs_exec(

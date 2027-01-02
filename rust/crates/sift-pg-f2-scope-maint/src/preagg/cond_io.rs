@@ -114,7 +114,7 @@ fn cond_entry_merge(dst: &mut SiftPreaggCondEntry, src: &SiftPreaggCondEntry, sd
     dst.meas = SiftPreaggMeasure::from(dm);
 }
 crate::scope::store::pg::pg_safe_fns! {
-    cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) -> Result<(), sift_host::SiftError> => { { if cb.nentries == cb.cap { let max_cap = (MAX_ALLOC_SIZE / size_of::<SiftPreaggCondEntry>()) as u32; let next_cap = if cb.cap == 0 { 64 } else { cb.cap.saturating_mul(2).min(max_cap) }; let bytes = (next_cap as usize) * size_of::<SiftPreaggCondEntry>(); let dst = sift_pg_base::pg::mcxt::pg_alloc_in(cb.cx, bytes, false)?.cast::<SiftPreaggCondEntry>(); if !cb.entries.is_null() && cb.nentries > 0 { sift_pg_base::guard::copy_opt(cb.entries, dst, cb.nentries as usize); host_free_ptr(cb.entries); } cb.entries = dst; cb.cap = next_cap; } *cb.entries.add(cb.nentries as usize) = e; cb.nentries += 1; } Ok(()) };
+    cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) -> Result<(), sift_host::SiftError> => { { if cb.nentries == cb.cap { let max_cap = (MAX_ALLOC_SIZE / size_of::<SiftPreaggCondEntry>()) as u32; let next_cap = if cb.cap == 0 { 64 } else { cb.cap.saturating_mul(2).min(max_cap) }; let bytes = (next_cap as usize) * size_of::<SiftPreaggCondEntry>(); let dst = sift_pg_base::pg::mcxt::pg_alloc_in(cb.cx, bytes, false)?.cast::<SiftPreaggCondEntry>(); if !cb.entries.is_null() && cb.nentries > 0 { sift_pg_base::guard::copy_opt(cb.entries, dst, cb.nentries as usize); host_free_ptr(cb.entries); } cb.entries = dst; cb.cap = next_cap; } sift_pg_base::guard::opt_slice_mut(cb.entries, cb.cap as usize)[cb.nentries as usize] = e; cb.nentries += 1; } Ok(()) };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_preagg_cond_build_begin(plan: &SiftPreaggPlan, streams: &[SiftPreaggCondStreamDesc], ngranules: u32,) -> *mut SiftPreaggCondBuild => { { let cb = host_alloc_array::<SiftPreaggCondBuild>(1, true); if cb.is_null() { return ptr::null_mut(); } let b = &mut *cb; b.ncubes = (*plan).ncubes as u16; b.nstreams = streams.len() as u16; b.ngranules = ngranules; b.cx = sift_f2c_current_mem_ctx(); let ns = streams.len().min(SIFT_PREAGG_COND_MAX_STREAMS); b.streams[..ns].copy_from_slice(&streams[..ns]); cb } };
@@ -170,9 +170,11 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
             return Ok(());
         }
         let nc_total = ncubes.max(0) as usize;
+        let gran_ncells_s = sift_pg_base::guard::opt_slice(gran_ncells, nc_total);
+        let gran_cells_s = sift_pg_base::guard::opt_slice(gran_cells, nc_total);
         for (k, cd) in sift_pg_base::guard::opt_slice(cubes, nc_total).iter().enumerate() {
-            let nc = (*gran_ncells.add(k)) as usize;
-            let gcells = *gran_cells.add(k);
+            let nc = gran_ncells_s[k] as usize;
+            let gcells = gran_cells_s[k];
             if nc == 0 || gcells.is_null() {
                 continue;
             }

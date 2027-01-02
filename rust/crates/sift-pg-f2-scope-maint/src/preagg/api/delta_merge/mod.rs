@@ -184,13 +184,12 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             let (mut offsets, mut offsets_len) = (ptr::null(), 0u32);
             if elements && (cdr.ndims > 0 || cdr.nmeasures > 0) {
                 if !super::exec_read::delta_elem_layout_exec(
-                    &*cd,
+                    cdr,
                     &*v,
-                    rows,
-                    nrows,
-                    edim.as_mut_ptr(),
-                    emeas.as_mut_ptr(),
-                    edist.as_mut_ptr(),
+                    opt_slice(rows, usize::from(nrows)),
+                    &mut edim,
+                    &mut emeas,
+                    &mut edist,
                     &mut eenum,
                     &mut erows,
                     &mut nerows,
@@ -346,10 +345,14 @@ pub(crate) fn sift_preagg_dv_subtract_section<'a>(
             let first_data = host_alloc_array::<u32>(ncu * 2, true);
             let first_ptrs = host_alloc_array::<*mut u32>(ncu, true);
             let offsets = sift_pg_base::guard::opt_slice_mut(first_data, ncu * 2);
+            let cd_s = opt_slice_mut(cd, ncu);
+            let grans_s = opt_slice_mut(grans, ncu);
+            let reads_s = opt_slice_mut(reads, ncu);
+            let cells_buf_s = opt_slice_mut(cells_buf, ncu);
             let mut max_live = 0u32;
             for k in 0..ncu {
                 let dicts = opt_slice_mut(cell_dicts.add(k * SIFT_PREAGG_MAX_DIMS), SIFT_PREAGG_MAX_DIMS);
-                let ck = &sift_pg_base::guard::opt_slice(cd, ncu)[k];
+                let ck = &cd_s[k];
                 if ck.nsketches != 0 || cube_keeps_fact_lists(ck) {
                     return None;
                 }
@@ -369,8 +372,8 @@ pub(crate) fn sift_preagg_dv_subtract_section<'a>(
                         }
                     }
                 }
-                sift_preagg_gran_read(index, pp, k as c_int, 0, grans.add(k));
-                if (*grans.add(k)).ncells == 0 {
+                sift_preagg_gran_read(index, pp, k as c_int, 0, &mut grans_s[k]);
+                if grans_s[k].ncells == 0 {
                     return None;
                 }
                 let m_mask = if ck.nmeasures >= 32 { u32::MAX } else { (1u32 << ck.nmeasures) - 1 };
@@ -381,7 +384,7 @@ pub(crate) fn sift_preagg_dv_subtract_section<'a>(
                         fsum |= 1u32 << (m as u32);
                     }
                 }
-                let r = &mut opt_slice_mut(reads, ncu)[k];
+                let r = &mut reads_s[k];
                 r.meas = m_mask;
                 r.minmax = m_mask;
                 r.dist = d_mask;
@@ -394,14 +397,11 @@ pub(crate) fn sift_preagg_dv_subtract_section<'a>(
                 let bcols =
                     if !bpart.is_null() { c_int::from((*bpart.cast::<super::abi::CPart>()).hdr().ncols) } else { 0 };
                 let want = sift_pg_base::pg::error::callback_result(alloc_typed::<bool>(bcols.max(1) as usize, true));
+                let want_s = opt_slice_mut(want, bcols.max(0) as usize);
                 for k in 0..ncu {
-                    sift_preagg_v2_subtract_cols(
-                        &*cd.add(k),
-                        &*reads.add(k),
-                        opt_slice_mut(want, bcols.max(0) as usize),
-                    );
-                    if ((*cd.add(k)).flags & SIFT_PCUBE_ELEMENTS) != 0 && group_leaf >= 0 && group_leaf < bcols {
-                        opt_slice_mut(want, bcols as usize)[group_leaf as usize] = true;
+                    sift_preagg_v2_subtract_cols(&cd_s[k], &reads_s[k], want_s);
+                    if (cd_s[k].flags & SIFT_PCUBE_ELEMENTS) != 0 && group_leaf >= 0 && group_leaf < bcols {
+                        want_s[group_leaf as usize] = true;
                     }
                 }
                 for gr in dp.granules.iter() {
@@ -411,13 +411,11 @@ pub(crate) fn sift_preagg_dv_subtract_section<'a>(
                         &*bpart.cast(),
                         &*bdir.add(gr.granule as usize),
                         gr.granule,
-                        want,
-                        cd,
-                        grans,
-                        reads.cast(),
-                        ncubes,
-                        gr.rows.as_ptr(),
-                        gr.rows.len() as u16,
+                        want_s,
+                        cd_s,
+                        grans_s,
+                        reads_s,
+                        &gr.rows,
                     );
                     drop(_gran_mcxt);
                     MemoryContextReset(gran_cx.cast());
@@ -427,10 +425,10 @@ pub(crate) fn sift_preagg_dv_subtract_section<'a>(
                 }
             }
             for k in 0..ncu {
-                let gran = &*grans.add(k);
+                let gran = &grans_s[k];
                 let mut packed = None;
                 crate::pg_result(index, || {
-                    let (cube, sidecars) = (&mut *cd.add(k), SidecarReader::new(index, gran));
+                    let (cube, sidecars) = (&mut cd_s[k], SidecarReader::new(index, gran));
                     let (mut cells, mut dist) = (Vec::new(), Vec::new());
                     let live = pack_subtracted_cells(
                         cube,
@@ -442,7 +440,7 @@ pub(crate) fn sift_preagg_dv_subtract_section<'a>(
                         &mut dist,
                     )?;
                     if let Some((nlive, flags)) = live
-                        && append_sections(&mut *cells_buf.add(k), &cells, &mut dist_buf, &dist)?
+                        && append_sections(&mut cells_buf_s[k], &cells, &mut dist_buf, &dist)?
                     {
                         cube.flags = flags;
                         cube.max_groups_per_gran = nlive;
