@@ -1,4 +1,4 @@
-34336
+34338
 +19	bug fix: a panic in a callback that yields rows fails the query
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
 +4	bug fix: a panic of a pool worker stops the job and becomes an error
