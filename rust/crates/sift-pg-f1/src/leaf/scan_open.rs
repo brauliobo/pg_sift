@@ -56,10 +56,10 @@ pub(crate) fn cseg_decode_unit_leaves_try(
     }
 }
 pub(crate) fn gkept_fail_hook_try(err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::test_order_fail(err) }.0
+    unsafe { crate::guard::run_ffi(err, pg::test_order_fail) }
 }
 pub(crate) fn check_access_try(heap: &HostRel, flags: u32, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::pg_class_aclcheck(heap, u64::from(flags), err) }.0
+    unsafe { crate::guard::run_ffi(err, || pg::pg_class_aclcheck(heap, u64::from(flags))) }
 }
 pub(crate) fn apply_deletions(seg: Segment<'_>, u: u32, live: Option<&mut [u64]>) -> bool {
     unsafe {

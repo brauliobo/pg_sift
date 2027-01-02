@@ -214,7 +214,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                     continue;
                 }
                 let dict = self.0.rd[c].ok_or_else(|| SiftError::invariant("missing spool dictionary"))?.as_ptr();
-                if sift_cbatch_str_inline(b, c as i32, dict, p.dict_cap) {
+                if sift_cbatch_str_inline(b.as_ref(), c as i32, dict.as_mut(), p.dict_cap) {
                     inl[c] = true;
                     continue;
                 }

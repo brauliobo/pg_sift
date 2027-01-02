@@ -299,17 +299,18 @@ pub(crate) fn live_clear_rs(
             let pos = bit0 + bit;
             e.at(pos / 8)[0] &= !(1u8 << (pos % 8));
         }
-        let h0 = e.at(0).as_mut_ptr();
-        let nd_p = h0.add(4).cast::<u32>();
-        ptr::write_unaligned(nd_p, ptr::read_unaligned(nd_p) + bits.len() as u32);
+        let h0 = e.at(0);
+        let nd = sift_abi::bytes::u32_at(h0, 4) + bits.len() as u32;
+        h0[4..8].copy_from_slice(&nd.to_ne_bytes());
         if let Some(d) = dead {
-            let h = &mut *(h0.cast::<SiftLive2HeaderDataC>());
+            let h = &mut *(h0.as_mut_ptr().cast::<SiftLive2HeaderDataC>());
             h.dead_dl += d.dl;
-            if region_dirty_start(h) != size_of::<SiftLive2HeaderDataC>() as u64 {
-                let fp = h0.add(size_of::<SiftLive2HeaderDataC>()).cast::<u64>();
-                for f in 0..SIFT_MAX_FIELDS {
-                    let cur = ptr::read_unaligned(fp.add(f));
-                    ptr::write_unaligned(fp.add(f), cur + d.fdl[f]);
+            let hdr_sz = size_of::<SiftLive2HeaderDataC>();
+            if region_dirty_start(h) != hdr_sz as u64 {
+                let fp = &mut h0[hdr_sz..];
+                for (f, &fdl) in d.fdl.iter().enumerate().take(SIFT_MAX_FIELDS) {
+                    let cur = sift_abi::bytes::u64_at(fp, f * 8);
+                    fp[f * 8..f * 8 + 8].copy_from_slice(&(cur + fdl).to_ne_bytes());
                 }
             }
         }

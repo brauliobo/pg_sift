@@ -1,6 +1,5 @@
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_mcxt_current;
-use crate::guard::call_host;
 use crate::keycols::report::{sift_rs_col_auto_keys_merge, sift_rs_col_auto_keys_report};
 use crate::keycols::{sift_rs_col_auto_redecide, sift_rs_col_redecide_busy};
 use crate::leaf::pg;
@@ -113,25 +112,14 @@ pub(crate) fn pick(
     selection: &mut [SiftSegEntry],
     dead: bool,
 ) -> Result<i64, SiftError> {
-    let index_p = index.as_ptr();
-    let pc = pg::run(|eb| unsafe {
+    let pc = unsafe {
+        let hdr = &mut *ptr::from_mut(snapshot.header_mut()).cast();
         if !dead {
-            pg::raw::merge_pick(
-                index_p.cast(),
-                ptr::from_mut(snapshot.header_mut()).cast(),
-                force,
-                selection.as_mut_ptr().cast(),
-                eb,
-            )
+            pg::merge_pick(index, hdr, force, selection.as_mut_ptr().cast())?
         } else {
-            pg::raw::merge_pick_dead(
-                index_p.cast(),
-                ptr::from_mut(snapshot.header_mut()).cast(),
-                selection.as_mut_ptr().cast(),
-                eb,
-            )
+            pg::merge_pick_dead(index, hdr, selection.as_mut_ptr().cast())?
         }
-    })?;
+    };
     Ok(pc as i64)
 }
 pub(crate) fn columns_mut(dir: &mut Directory) -> &mut [SiftSegEntry] {
@@ -149,9 +137,9 @@ pub(crate) fn commit_inputs(
     parts: i64,
     low: &[[u8; SIFT_BOUND_BYTES]],
 ) -> Result<(), SiftError> {
-    call_host(|eb| unsafe {
-        pg::raw::maint_inputs(
-            index.as_ptr().cast(),
+    unsafe {
+        pg::maint_inputs(
+            index,
             inputs.as_ptr().cast(),
             inputs.len() as i64,
             outputs.as_ptr().cast(),
@@ -161,10 +149,8 @@ pub(crate) fn commit_inputs(
             first,
             parts,
             low.as_ptr().cast(),
-            eb,
         )
-        .0
-    })
+    }
 }
 pub(crate) fn redecide(index: &HostRel, busy: bool) -> Result<bool, SiftError> {
     if busy {

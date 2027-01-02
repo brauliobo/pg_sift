@@ -116,12 +116,9 @@ pub(crate) fn store_free_profile_rs(index: &HostRel, min_run: u32) -> Result<Fre
 }
 /* ---- `sift_f1c_*` compatibility ops ---- */
 pub(crate) fn f1c_meta_hwm_head(metabuf: i32) -> (u32, u32) {
-    unsafe {
-        let m = buf_page_info(metabuf).pinned_bytes().as_ptr().add(SIFT_PAGE_DATA_OFFSET);
-        let hwm = ptr::read_unaligned(m.add(SIFT_META_OFF_HWM).cast::<u32>());
-        let fl_head = ptr::read_unaligned(m.add(SIFT_META_OFF_FL_HEAD).cast::<u32>());
-        (hwm, fl_head)
-    }
+    let info = buf_page_info(metabuf);
+    let m = &info.pinned_bytes()[SIFT_PAGE_DATA_OFFSET..];
+    (sift_abi::bytes::u32_at(m, SIFT_META_OFF_HWM), sift_abi::bytes::u32_at(m, SIFT_META_OFF_FL_HEAD))
 }
 pub(crate) fn f1c_lock_meta_rs(index: &HostRel, mode: i32) -> Result<(i32, u32, u32), SiftError> {
     let b = try_lock_meta(index, mode)?;

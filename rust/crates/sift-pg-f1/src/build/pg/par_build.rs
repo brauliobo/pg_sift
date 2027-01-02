@@ -550,21 +550,22 @@ pub(crate) fn colb_btree_build_par(
         let mut rinit = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0:build.state.as_ptr(), u32s_0: heap.oid(), u32s_1: index.oid(), u32s_2: plan.btree, b0: true, b1: is_conc, u64s_0: ( sift_rs_colb_budget(nworkers + 1) ) as u64, i32s_3: segcap, i32s_4: nworkers + 1, i32s_5: (nb + 2) as i32, u64s_1: nb as u64);
         rinit.try_call()?;
         let (next_p, scan_p, gate) = (rinit.p1, rinit.p2, BuildGate::from_worker(&rinit)?);
-        let ubase = rinit.p4.cast::<u32>();
+        let ubase_ptr: *mut u32 = rinit.p4.cast();
+        let ubase = crate::guard::opt_slice_mut(ubase_ptr, nb + 3);
         let mut kp = rinit.p5;
         {
             gate.init()?;
 
             pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 0, p0: next_p, u32s_0: 0).try_run()?;
-            *ubase = 0;
+            ubase[0] = 0;
             for k in 0..nb {
                 let bd = &plan.bound[(k + 1) * plan.bound.len() / (nb + 1)];
                 let rser = pg::datum_serialize(kp, bd.key as u64, attbyval, attlen)?;
                 kp = rser.cast();
-                *ubase.add(k + 1) = (bd.before / 32) as u32 + ((k + 1) as u32) * 1024;
+                ubase[k + 1] = (bd.before / 32) as u32 + ((k + 1) as u32) * 1024;
             }
-            *ubase.add(nb + 1) = (plan.entries / 32) as u32 + ((nb + 1) as u32) * 1024;
-            *ubase.add(nb + 2) = 0;
+            ubase[nb + 1] = (plan.entries / 32) as u32 + ((nb + 1) as u32) * 1024;
+            ubase[nb + 2] = 0;
         }
         let _ = pg::ii_broken_hot_chain(&*info.as_ptr(), false, true);
         let Some(nlaunched) = launch_build(ldr, index, nworkers)? else {

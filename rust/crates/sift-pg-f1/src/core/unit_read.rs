@@ -108,7 +108,7 @@ fn unit_parse_inner(raw: &[u8], len: u32, schema: &SiftColSchema, vr: &mut SiftC
             }
             vr.keyed = true;
             vr.npages = np;
-            vr.kdir = rec.add(24);
+            vr.kdir = raw[24..].as_ptr();
             vr.kwidths = head[3];
             vr.kblk0 = head[4];
             vr.kblk1 = head[5];
@@ -156,11 +156,11 @@ fn unit_parse_inner(raw: &[u8], len: u32, schema: &SiftColSchema, vr: &mut SiftC
         if pos + u64::from(np + 1) * 4 + u64::from(np) * 2 > u64::from(avail) {
             return false;
         }
-        vr.rowstart = rec.add(pos as usize).cast::<u32>();
+        vr.rowstart = raw[pos as usize..].as_ptr().cast::<u32>();
         pos += u64::from(np + 1) * 4;
-        vr.maxoff = rec.add(pos as usize).cast::<u16>();
+        vr.maxoff = raw[pos as usize..].as_ptr().cast::<u16>();
         pos += u64::from(np) * 2;
-        vr.sparse = rec.add(pos as usize);
+        vr.sparse = raw[pos as usize..].as_ptr();
         let (rs, mo) =
             (crate::guard::opt_slice(vr.rowstart, (np as usize) + 1), crate::guard::opt_slice(vr.maxoff, np as usize));
         if rs[0] != 0 || rs[np as usize] != nrows {
@@ -230,10 +230,11 @@ pub(crate) fn unit_chunk_span(view: &UnitView<'_>, col: usize) -> Result<(u32, u
     // SAFETY: the parsed directory has one pair per schema column.
     let (at, len) = unsafe {
         let schema = view.schema.as_ref().ok_or_else(|| SiftError::invariant("unit has no column directory"))?;
-        if col >= schema.ncols() || view.chunk_off.is_null() || view.chunk_len.is_null() {
+        let ncols = schema.ncols();
+        if col >= ncols || view.chunk_off.is_null() || view.chunk_len.is_null() {
             return Err(SiftError::corrupt_data(format!("invalid unit directory for leaf {col}")));
         }
-        (*view.chunk_off.add(col), *view.chunk_len.add(col))
+        (opt_slice(view.chunk_off, ncols)[col], opt_slice(view.chunk_len, ncols)[col])
     };
     if len > 0 && u64::from(at) + u64::from(len) > u64::from(view.len) {
         return Err(SiftError::corrupt_data(format!("invalid unit directory span for leaf {col}")));
@@ -252,7 +253,7 @@ pub(crate) fn unit_chunk<'u>(view: &SiftCUnitViewC, col: usize) -> Result<Option
         if len == 0 {
             return Ok(None);
         }
-        opt_slice(view.rec.add(at as usize), len as usize)
+        &opt_slice(view.rec, view.len as usize)[at as usize..][..len as usize]
     };
     let refused = || SiftError::corrupt_data(format!("invalid column unit: the chunk of leaf {col} does not parse"));
     Chunk::parse(raw).map(Some).ok_or_else(refused)

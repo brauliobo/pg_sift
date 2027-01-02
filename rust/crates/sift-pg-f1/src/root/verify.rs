@@ -96,17 +96,20 @@ fn hash_one_value(rh: &mut RowHashC, def: &SiftColDef, v: &crate::table::col::di
 pub(crate) fn vfy_row_hash_impl(sc: &SiftColSchema, row: &SiftColRowC, key: u64, kept: Option<&[bool]>) -> RowHashC {
     unsafe {
         let mut rh = RowHashC { key, known: true, sleaf: -1, ..RowHashC::default() };
-        for (c, def) in sc.cols().iter().enumerate() {
+        let cols = sc.cols();
+        let (vals, elems) =
+            (crate::guard::opt_slice(row.val, cols.len()), crate::guard::opt_slice(row.elem, cols.len()));
+        for (c, def) in cols.iter().enumerate() {
             if (def.flags & SIFT_COLD_DERIVED) != 0 || kept.is_some_and(|cols| !cols[c]) {
                 continue;
             }
             if def.parent < 0 {
-                hash_one_value(&mut rh, def, &*row.val.add(c));
+                hash_one_value(&mut rh, def, &vals[c]);
             } else {
-                let pv = &*row.val.add(def.parent as usize);
-                let n = if pv.isnull { 0 } else { pv.v as i64 };
-                for i in 0..n {
-                    hash_one_value(&mut rh, def, &*(*row.elem.add(c)).add(i as usize));
+                let pv = &vals[def.parent as usize];
+                let n = if pv.isnull { 0usize } else { pv.v };
+                for ev in crate::guard::opt_slice(elems[c], n) {
+                    hash_one_value(&mut rh, def, ev);
                 }
             }
         }

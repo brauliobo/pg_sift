@@ -107,7 +107,7 @@ leaves! {
     result wt_write_seghdr = sift_pg_f1_wt_write_seghdr(wt: *mut HostWriteTarget, hdr: *const SiftSegHeaderData, ext: *const CSiftExtent, value: u64, extra: *const c_void, extralen: u64) -> (out_result: u64);
     safe_result scope_info = sift_pg_f1_scope_info(ptr: Option<&HostRel>, mcxt: &HostMemCtx) -> (out_result: u64, out_num: i64, out_ptr2: *mut SiftScopeSpecs, out_ptr3: *mut SiftColRel, out_value: u64);
     safe_result scope_relation = sift_pg_f1_scope_relation(ptr: Option<&HostRel>, specs: &SiftScopeSpecs, num: i64, src0: &mut ScopeSrcC, num2: i64, rel_p: Option<&SiftColRel>, heap: &HostRel, mcxt: Option<&HostMemCtx>) -> (out_result: u64, out_num: i64);
-    status scope_config = sift_pg_f1_scope_config(ptr: *mut HostRel, nj_out: *mut i32) -> (out_result: u64);
+    safe_result scope_config = sift_pg_f1_scope_config(ptr: &HostRel, nj_out: &mut [i32; sift_host::pg_consts_shared::SIFT_SCOPE_MAX]) -> (out_result: u64);
     safe_result scope_count = sift_pg_f1_scope_count(ptr: Option<&HostRel>, heap: Option<&HostRel>) -> (out_result: u64, out_num: i64);
     safe_result scope_attribute = sift_pg_f1_scope_attribute(ptr: Option<&HostRel>, heap: Option<&HostRel>, scope: i64) -> (out_result: u64, out_num: i64);
     safe_result scope_journal = sift_pg_f1_scope_journal(ptr: &HostRel, scope: i64, value: u64, value2: u64, ratio: f64, se: f64, num: i64, run_blocks: u64, nblocks: u64) -> (out_value: u64, out_value2: u64);
@@ -142,7 +142,7 @@ leaves! {
     safe_result lock_release = sift_pg_f1_lock_release() -> (out_result: u64);
     safe_result wal_snapshot_conflict = sift_pg_f1_wal_snapshot_conflict(ptr: &HostRel, newest: u64) -> (out_result: u64);
     result maint_promote_n = sift_pg_f1_maint_promote_n(ps: *mut HostRel, value: u64, value2: u64, ptr: *const SiftSegEntry, num: i64, pages: *mut CSiftExtent, npages: i64, num2: i64, value3: u64) -> ();
-    status maint_inputs = sift_pg_f1_maint_inputs(ptr: *mut HostRel, ptr2: *const SiftSegEntry, num: i64, ptr3: *const SiftSegEntry, num2: i64, num3: i64, value: u64, num4: i64, num5: i64, ptr4: *const c_void) -> ();
+    result maint_inputs = sift_pg_f1_maint_inputs(ptr: &HostRel, ptr2: *const SiftSegEntry, num: i64, ptr3: *const SiftSegEntry, num2: i64, num3: i64, value: u64, num4: i64, num5: i64, ptr4: *const c_void) -> ();
     result maint_inputs_read = sift_pg_f1_maint_inputs_read(ptr: *mut c_void, ptr2: *const c_void, num: i64) -> (out_result: u64, out_ptr: *mut c_void, out_ptr2: *mut c_void, out_num2: i64);
     safe_result maint_request_worker = sift_pg_f1_maint_request_worker(ptr: &HostRel, work_kind: i64) -> (out_result: u64);
     safe_result maint_register_worker = sift_pg_f1_maint_register_worker(ptr: &HostRel, num: i64) -> (out_result: u64);
@@ -173,8 +173,8 @@ leaves! {
     status inspect_expect = sift_pg_f1_inspect_expect(relid: u64, bm25_use: *const c_char) -> (out_result: *mut HostRel);
     status require_writable = sift_pg_f1_require_writable(ptr: *const c_char) -> ();
     status pgstat_fetch_stat_tabentry = sift_pg_f1_pgstat_fetch_stat_tabentry(ptr: *mut HostRel) -> (out_result: u64, out_num: i64, out_num2: i64, out_num3: i64);
-    status merge_pick = sift_pg_f1_merge_pick(ptr: *mut HostRel, ptr2: *mut SiftDirSnapshot, flag: bool, ptr3: *mut SiftSegEntry) -> (out_result: u64);
-    status merge_pick_dead = sift_pg_f1_merge_pick_dead(ptr: *mut HostRel, ptr2: *mut SiftDirSnapshot, ptr3: *mut SiftSegEntry) -> (out_result: u64);
+    result merge_pick = sift_pg_f1_merge_pick(ptr: &HostRel, ptr2: &mut SiftDirSnapshot, flag: bool, ptr3: *mut SiftSegEntry) -> (out_result: u64);
+    result merge_pick_dead = sift_pg_f1_merge_pick_dead(ptr: &HostRel, ptr2: &mut SiftDirSnapshot, ptr3: *mut SiftSegEntry) -> (out_result: u64);
     safe_result merge_policy = sift_pg_f1_merge_policy(ptr: &HostRel) -> (out_result: *mut SiftMergePolicy);
     status cwbuf_decoded = sift_pg_f1_cwbuf_decoded(idx: *mut HostRel, meta: *const SiftMetaPageData, seg_gen: u64) -> (out_result: u64);
     safe_result scans_paid = sift_pg_f1_scans_paid(ptr: &HostRel, ptr2: &SiftMetaPageData) -> (out_result: u64);
@@ -263,9 +263,9 @@ leaves! {
     status counters = sift_pg_f1_counters(ptr: *const SiftColVisibility, hp: *mut i64) -> (out_result: u64);
     safe_result vis_end = sift_pg_f1_vis_end(vis: &mut CSiftVis) -> ();
     result cache_create_context_in = sift_pg_f1_cache_create_context_in(parent: *mut HostMemCtx, name: *const c_char) -> (out_result: *mut HostMemCtx);
-    status pg_class_aclcheck = sift_pg_f1_pg_class_aclcheck(ptr: &HostRel, flags: u64) -> ();
+    safe_result pg_class_aclcheck = sift_pg_f1_pg_class_aclcheck(ptr: &HostRel, flags: u64) -> ();
     safe_result test_read_fail = sift_pg_f1_test_read_fail(col: i64) -> ();
-    status test_order_fail = sift_pg_f1_test_order_fail() -> ();
+    safe_result test_order_fail = sift_pg_f1_test_order_fail() -> ();
     #[cfg(feature = "testing")]
     safe_result open_gate = sift_pg_f1_open_gate() -> ();
     #[cfg(feature = "testing")]

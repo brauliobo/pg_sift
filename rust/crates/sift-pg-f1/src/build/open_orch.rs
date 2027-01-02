@@ -64,12 +64,13 @@ pub(crate) fn sift_rs_colb_range_of_val(g: &ColRangesC, v: &SiftColValueC) -> c_
 }
 pub(crate) fn sift_rs_colb_range_of_row(gr: &ColRangesC, batch: &SiftColBatchC, r: u32) -> c_int {
     unsafe {
-        let kv = &*batch.col.add(gr.leaf as usize);
+        let leaf = gr.leaf as usize;
+        let kv = &crate::guard::opt_slice(batch.col, leaf + 1)[leaf];
         if kv.nulls.get(r) || kv.ovf.get(r) {
             gr.bounds.len() as i32
         } else {
-            let (d, k) = (&gr.def, *kv.key.add(r as usize));
-            sift_rs_colb_range_of_key(gr, crun_key(d, k))
+            let k = crate::guard::opt_slice(kv.key, r as usize + 1)[r as usize];
+            sift_rs_colb_range_of_key(gr, crun_key(&gr.def, k))
         }
     }
 }
@@ -421,7 +422,8 @@ fn open_append(env: &mut ColBuild<'_>, o: &mut ColOpenRs, i: usize) -> Result<()
 }
 pub(crate) fn open_take_inner(env: &mut ColBuild<'_>, o: &mut ColOpenRs, row: &SiftColRowC) -> Result<(), SiftError> {
     unsafe {
-        let mut i = sift_rs_colb_range_of_val(&o.g, &*(*row).val.add(o.g.leaf as usize)).max(0) as usize;
+        let leaf = o.g.leaf as usize;
+        let mut i = sift_rs_colb_range_of_val(&o.g, &crate::guard::opt_slice(row.val, leaf + 1)[leaf]).max(0) as usize;
         if open_mut(1) && (o.rows & 1) != 0 {
             i = 0;
             while !o.g.single[i] {

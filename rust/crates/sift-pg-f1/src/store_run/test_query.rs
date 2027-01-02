@@ -352,16 +352,21 @@ pub fn sift_rs_test_col_pagg_fold(
             }
             answered += 1;
             let slot = if meas >= 0 { sift_cpagg_meas_slot(&d, meas) } else { -1 };
-            for g in 0..(d.ngroups as usize) {
-                let id = if d.has_null && g == (d.ngroups as usize) - 1 {
+            let ng = d.ngroups as usize;
+            let (keys, counts) = (crate::guard::opt_slice(d.key, ng), crate::guard::opt_slice(d.count, ng));
+            let sums = (slot >= 0)
+                .then(|| d.sum[slot as usize])
+                .filter(|p| !p.is_null())
+                .map(|p| crate::guard::opt_slice(p, ng));
+            for g in 0..ng {
+                let id = if d.has_null && g == ng - 1 {
                     u64::MAX
                 } else if is_str {
-                    let code = (*d.key.add(g)) as u32;
-                    (cb.dict_str_hash)(&dict, code)
+                    (cb.dict_str_hash)(&dict, keys[g] as u32)
                 } else {
-                    (*d.key.add(g)) as u64
+                    keys[g] as u64
                 };
-                let cnt = i64::from(*d.count.add(g));
+                let cnt = i64::from(counts[g]);
                 let idx = match grps.iter().position(|x| x.0 == id) {
                     Some(k) => k,
                     None => {
@@ -371,14 +376,11 @@ pub fn sift_rs_test_col_pagg_fold(
                 };
                 grps[idx].1 += cnt;
                 rows += cnt;
-                if slot >= 0 {
-                    let sp = d.sum[slot as usize];
-                    if !sp.is_null() {
-                        let sv = *sp.add(g);
-                        let sv128 = (i128::from(sv.hi) << 64) | i128::from(sv.lo);
-                        grps[idx].2 += sv128;
-                        total += sv128;
-                    }
+                if let Some(sums) = sums {
+                    let sv = sums[g];
+                    let sv128 = (i128::from(sv.hi) << 64) | i128::from(sv.lo);
+                    grps[idx].2 += sv128;
+                    total += sv128;
                 }
             }
         }

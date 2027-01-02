@@ -276,7 +276,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
         let dict_max = f1_limit(c"dict_bytes", SIFT_COL_DICT_MAX_BYTES).max(0) as usize;
         let inl_sl = w.inl.as_mut_slice();
         for (c, &dptr) in w.dict.as_slice().iter().enumerate() {
-            inl_sl[c] = dptr.is_some_and(|p| sift_cbatch_str_inline(b, c as i32, p.as_ptr(), dict_max));
+            inl_sl[c] = dptr.is_some_and(|mut p| sift_cbatch_str_inline(Some(b), c as i32, Some(p.as_mut()), dict_max));
         }
         map_dicts(w, b)?;
         count_rows(w, b)?;

@@ -404,10 +404,6 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) safe superuser() -> u64 => u64::from(sift_pg_sys::pg::superuser());
     pub(crate) safe table_close(heap: &HostRel) -> () => pg_externs::table_close(heap.as_ptr(), 0);
     pub(crate) safe command_counter_increment() -> () => sift_pg_sys::pg::CommandCounterIncrement();
-    pub(crate) tuplesort_performsort(ts: *mut sift_pg_sys::pg::Tuplesortstate) -> () => sift_pg_sys::pg::tuplesort_performsort(ts);
-    pub(crate) tuplesort_end(ts: *mut sift_pg_sys::pg::Tuplesortstate) -> () => sift_pg_sys::pg::tuplesort_end(ts);
-    pub(crate) ord_sort_perform(sort: *mut sift_pg_sys::pg::Tuplesortstate) -> () => sift_pg_sys::pg::tuplesort_performsort(sort);
-    pub(crate) ord_sort_end(sort: *mut sift_pg_sys::pg::Tuplesortstate) -> () => sift_pg_sys::pg::tuplesort_end(sort);
     pub(crate) safe pop_snapshot() -> () => sift_pg_sys::pg::PopActiveSnapshot();
     pub(crate) safe unregister_snapshot(src: &HostSnap) -> () => pg_externs::UnregisterSnapshot(src.as_ptr());
     pub(crate) safe commit_transaction_command() -> () => sift_pg_sys::pg::CommitTransactionCommand();

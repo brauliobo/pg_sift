@@ -62,8 +62,8 @@ fn lane_entry(p: &SiftColPredC, out: &mut SiftSrcPruneC) -> Result<bool, SiftErr
                     return Ok(false);
                 }
                 let sl = McxtRef::from_raw(ptr::null_mut()).alloc_zeroed_slice::<i64>(n)?;
-                for (i, dst) in sl.iter_mut().enumerate() {
-                    *dst = (*p.vals.add(i)).v as i64;
+                for (dst, src) in sl.iter_mut().zip(crate::guard::opt_slice(p.vals, n)) {
+                    *dst = src.v as i64;
                 }
                 sl.sort_unstable();
                 out.lo = sl[0];
@@ -132,9 +132,9 @@ fn shape_ways(
             return Ok(false);
         }
         let cur_cx = sift_cpg_mcxt_current();
-        for i in 0..(nvals as usize) {
+        for &v in crate::guard::opt_slice(vals, nvals as usize) {
             let mut t = SiftColWTestC::default();
-            shape_test_try(def, vartype, shop, *vals.add(i), sift_pg_base::pg::context(cur_cx), &mut t)?;
+            shape_test_try(def, vartype, shop, v, sift_pg_base::pg::context(cur_cx), &mut t)?;
             for alternative in shape_alternatives(&t)? {
                 let np = alternative.len();
                 let ands = McxtRef::from_raw(ptr::null_mut()).alloc_zeroed_slice::<SiftSrcPruneC>(np)?;

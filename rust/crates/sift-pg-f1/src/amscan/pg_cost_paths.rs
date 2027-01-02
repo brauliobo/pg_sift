@@ -140,21 +140,21 @@ fn sorted_keys<'p>(const_datum: u64, et: u32) -> Result<&'p [i64], SiftError> {
         let vals_res = palloc_cur(n.max(1) * size_of::<i64>(), false);
         drop(_old_mcxt);
         let vals = vals_res?.as_mut_ptr().cast::<i64>();
+        let val_sl = crate::guard::opt_slice_mut(vals, n);
+        let (nl_sl, el_sl) = (crate::guard::opt_slice(nl, n), crate::guard::opt_slice(el, n));
         let mut m = 0usize;
-        for j in 0..n {
-            if !*nl.add(j) {
-                let d = *el.add(j);
-                let v = match et {
+        for (&is_null, &d) in nl_sl.iter().zip(el_sl) {
+            if !is_null {
+                val_sl[m] = match et {
                     INT2OID => (d as i16) as i64,
                     INT4OID | DATEOID => (d as i32) as i64,
                     _ => d as i64,
                 };
-                *vals.add(m) = v;
                 m += 1;
             }
         }
         if m > 1 {
-            crate::guard::opt_slice_mut(vals, m).sort_unstable();
+            val_sl[..m].sort_unstable();
         }
         let _ = pg::count_sorts();
         if !cx.is_null() {
@@ -430,7 +430,10 @@ fn cost_qual<'p>(
             q.arr_len = pg::array_length(root, values.cast::<sift_abi::PgNode>().as_ref())?;
         }
         let Some(zones) = input.z else { return Ok(q) };
-        if leaf < 0 || leaf >= zones.ncols || (*zones.lo.add(leaf as usize)).is_null() {
+        if leaf < 0
+            || leaf >= zones.ncols
+            || crate::guard::opt_slice(zones.lo, zones.ncols as usize)[leaf as usize].is_null()
+        {
             return Ok(q);
         }
         (q.lo, q.hi) = (i64::MIN, i64::MAX);

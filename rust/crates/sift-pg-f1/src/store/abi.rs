@@ -187,14 +187,11 @@ pub(crate) fn f1c_dir_has_page_rs(
         } else {
             unsafe {
                 let cx = sift_pg_base::pg::context(crate::pg::mcxt::mcxt_current());
-                let hdr_ptr = seg_read_header_used_rs(index, s, cx)?.as_mut_ptr();
-                let live_first = ptr::read_unaligned(hdr_ptr.add(44).cast::<u32>());
-                let live_npages = ptr::read_unaligned(hdr_ptr.add(48).cast::<u32>());
-                let nextents = ptr::read_unaligned(hdr_ptr.add(128).cast::<u32>()) as usize;
-                let exts_bytes = crate::guard::opt_slice(
-                    hdr_ptr.add(132).cast::<u8>(),
-                    nextents.saturating_mul(size_of::<CSiftExtent>()),
-                );
+                let hdr = seg_read_header_used_rs(index, s, cx)?;
+                let live_first = sift_abi::bytes::u32_at(&hdr, 44);
+                let live_npages = sift_abi::bytes::u32_at(&hdr, 48);
+                let nextents = sift_abi::bytes::u32_at(&hdr, 128) as usize;
+                let exts_bytes = &hdr[132..][..nextents.saturating_mul(size_of::<CSiftExtent>())];
                 if u32::from(ptype) == SIFT_PT_LIVE {
                     found = blk >= live_first && blk - live_first < live_npages;
                 } else {
@@ -204,7 +201,7 @@ pub(crate) fn f1c_dir_has_page_rs(
                         blk >= start && blk - start < nblocks
                     });
                 }
-                sift_host_free(hdr_ptr);
+                sift_host_free(hdr.as_mut_ptr());
             }
         }
         if found {

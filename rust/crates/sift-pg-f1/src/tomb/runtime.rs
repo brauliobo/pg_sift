@@ -27,7 +27,6 @@ use sift_maint::tomb_alg::{
     drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop, tomb_radix_sort, tomb_run_in_range,
 };
 use sift_pg_base::guard::free_opt;
-use sift_pg_base::guard::write_slice;
 use sift_pg_base::pg::{McxtRef, PgMemCtx, PgVec, context, mcxt_current};
 use sift_pg_base::pg_leaf;
 pub(crate) fn tomb_corrupt(rel: &HostRel, detail: &str) -> SiftError {
@@ -121,8 +120,8 @@ impl TombArray {
             }
             if !batch.is_empty() {
                 let buf = self.ptr.ok_or_else(|| SiftError::invariant("missing tombstone array"))?.as_ptr();
-                write_slice(buf.add(self.len as usize), batch);
                 let dst = opt_slice_mut(buf, total as usize);
+                dst[self.len as usize..].copy_from_slice(batch);
                 merge_tombs_in_place(as_tomb_slice_mut(dst), self.len as usize, as_tomb_slice(batch));
                 self.len = total;
             }
@@ -369,9 +368,10 @@ impl CSiftTombLog {
                 self.caprun = cap;
             }
             let run = self.run.ok_or_else(|| SiftError::invariant("missing tombstone scratch"))?.as_ptr();
-            write_slice(run, main);
-            write_slice(run.add(main.len()), recent);
-            Ok(opt_slice(run, total))
+            let dst = opt_slice_mut(run, total);
+            dst[..main.len()].copy_from_slice(main);
+            dst[main.len()..].copy_from_slice(recent);
+            Ok(&*dst)
         }
     }
     /// The entries in memory: the main array and the recent one, each sorted.

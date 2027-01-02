@@ -71,12 +71,18 @@ impl FoundColumns {
         unsafe {
             let own = self.batch.as_mut();
             let ncols = (*src.schema).ncols();
+            let (src_cols, src_dicts) =
+                (crate::guard::opt_slice(src.col, ncols), crate::guard::opt_slice(src.dict, ncols));
+            let (cols, dicts) =
+                (crate::guard::opt_slice_mut(own.col, ncols), crate::guard::opt_slice_mut(own.dict, ncols));
             for range in [0..self.range.start, self.range.end..ncols] {
-                sift_pg_base::guard::copy_opt(src.col.add(range.start), own.col.add(range.start), range.len());
-                sift_pg_base::guard::copy_opt(src.dict.add(range.start), own.dict.add(range.start), range.len());
+                sift_pg_base::guard::copy_opt(
+                    src_cols[range.clone()].as_ptr(),
+                    cols[range.clone()].as_mut_ptr(),
+                    range.len(),
+                );
+                dicts[range.clone()].copy_from_slice(&src_dicts[range.clone()]);
             }
-            let cols = crate::guard::opt_slice_mut(own.col, ncols);
-            let dicts = crate::guard::opt_slice_mut(own.dict, ncols);
             for i in self.range.clone() {
                 let col = &mut cols[i];
                 super::reset_cvals_bitmaps(col, col.cap, false, true);

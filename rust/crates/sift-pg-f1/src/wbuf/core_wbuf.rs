@@ -170,17 +170,16 @@ fn put_piece(page: &mut [u8; BLCKSZ], tid: CItemPointerData, flags: u16, payload
     let size = recsize(len);
     // SAFETY: the page has room for `size` more bytes after its `used` ones.
     unsafe {
-        let data = page.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET);
+        let data = &mut page[SIFT_PAGE_DATA_OFFSET..];
         if let Some(k) = key {
-            page_note_key(&mut *data.cast::<SiftColPageHeadC>(), k);
+            page_note_key(&mut *data.as_mut_ptr().cast::<SiftColPageHeadC>(), k);
         }
-        let h = data.add(used).cast::<SiftColRecHeadC>();
-        *h = SiftColRecHeadC { tid, flags, len: len as u32 };
-        let dst = h.add(1).cast::<u8>();
-        sift_pg_base::guard::copy_opt(payload.as_ptr(), dst, len);
-        sift_pg_base::zero::zero_slice(dst.add(len), size - size_of::<SiftColRecHeadC>() - len);
+        *data[used..].as_mut_ptr().cast::<SiftColRecHeadC>() = SiftColRecHeadC { tid, flags, len: len as u32 };
+        let body = used + size_of::<SiftColRecHeadC>();
+        data[body..body + len].copy_from_slice(payload);
+        data[body + len..used + size].fill(0);
         if (flags & SIFT_COLR_CONT) == 0 {
-            (*data.cast::<SiftLanePageHeadC>()).nrecs += 1;
+            (*data.as_mut_ptr().cast::<SiftLanePageHeadC>()).nrecs += 1;
         }
     }
     page_set_used(page, used + size);

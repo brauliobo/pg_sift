@@ -187,8 +187,10 @@ impl VfyHost for ColVerifyRs<'_> {
         col: c_int,
     ) -> Result<(), SiftError> {
         unsafe {
-            let v = &*row.val.add(col as usize);
+            let base = col as usize;
             let lanes = def.lanes as usize;
+            let rvals = crate::guard::opt_slice(row.val, base + lanes.max(1));
+            let v = &rvals[base];
             if !v.isnull {
                 let mut lane = [<SiftColValueC as FromZeros>::new_zeroed(); SIFT_COL_MAX_LANES];
                 let mut r = RootVerify {
@@ -200,8 +202,8 @@ impl VfyHost for ColVerifyRs<'_> {
                     ..Default::default()
                 };
                 r.try_call()?;
-                for j in 1..lanes {
-                    let (rv, lj) = (&*row.val.add(col as usize + j), lane[j]);
+                for (j, &lj) in lane.iter().enumerate().take(lanes).skip(1) {
+                    let rv = &rvals[base + j];
                     if rv.isnull != lj.isnull
                         || rv.overflow != lj.overflow
                         || (!lj.isnull && (rv.v as i64) != (lj.v as i64))
@@ -211,8 +213,7 @@ impl VfyHost for ColVerifyRs<'_> {
                     }
                 }
             } else {
-                for j in 1..lanes {
-                    let rv = &*row.val.add(col as usize + j);
+                for (j, rv) in rvals[base..base + lanes].iter().enumerate().skip(1) {
                     if !rv.isnull {
                         let msg = format!("Lane {j} of leaf {col} holds a value for a NULL.");
                         return pg_corrupt(idx, &msg);

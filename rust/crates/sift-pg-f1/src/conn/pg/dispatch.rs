@@ -163,8 +163,7 @@ pub(crate) fn sift_r3_scope_carry_info(
     index: &HostRel,
     nj_out: &mut [c_int; SIFT_SCOPE_MAX],
 ) -> Result<c_int, SiftError> {
-    let c = pg::run(|err| unsafe { pg::raw::scope_config(index.as_ptr().cast(), nj_out.as_mut_ptr().cast(), err) })?;
-    Ok(c as c_int)
+    Ok(pg::scope_config(index, nj_out)? as c_int)
 }
 pub(crate) fn sift_r3_scope_parent_rows(rel: &HostRel) -> Result<f64, SiftError> {
     Ok(pg::table_relation_estimate_size(rel, true)?.2)

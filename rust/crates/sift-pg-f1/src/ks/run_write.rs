@@ -281,14 +281,19 @@ pub unsafe extern "C" fn sift_rs_ks_dir_edit_apply(
     unsafe {
         let ed = &*ed_ptr.cast::<CDirEditArg>();
         let (nsegs, mut k) = (*nsegs_io as usize, 0usize);
+        let seg_sl = crate::guard::opt_slice_mut(segs, nsegs + 1);
         for i in 0..nsegs {
-            let entry = *segs.add(i);
-            if !ed.old.iter().take(ed.nold as usize).any(|&old| old == entry.generation) {
-                *segs.add(k) = entry;
+            if let Some(&e) = seg_sl.get(i)
+                && !ed.old.iter().take(ed.nold as usize).any(|&o| o == e.generation)
+                && let Some(dst) = seg_sl.get_mut(k)
+            {
+                *dst = e;
                 k += 1;
             }
         }
-        *segs.add(k) = ed.neu;
+        if let Some(dst) = seg_sl.get_mut(k) {
+            *dst = ed.neu;
+        }
         *nsegs_io = (k + 1) as i32;
         if *next_gen_io < ed.neu.generation + 1 {
             *next_gen_io = ed.neu.generation + 1;

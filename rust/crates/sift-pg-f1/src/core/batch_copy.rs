@@ -382,19 +382,19 @@ fn batch_copy_run(dst: &mut SiftColBatchC, src: &SiftColBatchC, r: u32, len: u32
     unsafe {
         let mcxt = dst.mcxt.as_ref();
         batch_reserve_rows_inner(dst, len);
-        let keys = crate::guard::opt_slice(src.keys.add(r as usize), len as usize);
+        let keys = &opt_slice(src.keys, (r + len) as usize)[r as usize..];
         let mut prev = opt_slice(dst.keys, dst.nrows as usize).last().copied();
         for &key in keys {
             batch_check_key_inner(dst, key, prev.is_none(), prev.unwrap_or_default())?;
             prev = Some(key);
         }
-        sift_pg_base::guard::write_slice(dst.keys.add(dst.nrows as usize), keys);
+        opt_slice_mut(dst.keys, (dst.nrows + len) as usize)[dst.nrows as usize..].copy_from_slice(keys);
         let ncols = (*dst.schema).ncols();
         let (source, target) = (opt_slice(src.col, ncols), opt_slice_mut(dst.col, ncols));
         for (sv, dv) in source.iter().zip(target) {
             vals_reserve_inner(mcxt, dv, len)?;
-            let values = crate::guard::opt_slice(sv.key.add(r as usize), len as usize);
-            sift_pg_base::guard::write_slice(dv.key.add(dv.n as usize), values);
+            let values = &opt_slice(sv.key, (r + len) as usize)[r as usize..];
+            opt_slice_mut(dv.key, (dv.n + len) as usize)[dv.n as usize..].copy_from_slice(values);
             let sv_otag = opt_slice(sv.otag, (r + len) as usize);
             for k in 0..len {
                 let ovf = sv.ovf.get(r + k);

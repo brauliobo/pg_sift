@@ -269,13 +269,14 @@ fn chunk_encode_istr_vec(
         off.push(0u32);
         let vkeys = opt_slice(v.key, n);
         let bd_off = opt_slice(bd.off, (bd.n as usize) + 1);
+        let bd_bytes = opt_slice(bd.bytes, bd.nbytes);
         for (i, &k) in vkeys.iter().enumerate() {
             if !v.nulls.get(i as u32) {
                 let code = k as u32 as usize;
                 let s0 = bd_off[code] as usize;
                 let s1 = bd_off[code + 1] as usize;
                 if s1 > s0 {
-                    bytes.extend_from_slice(opt_slice(bd.bytes.add(s0), s1 - s0));
+                    bytes.extend_from_slice(&bd_bytes[s0..s1]);
                 }
             }
             off.push(bytes.len() as u32);
@@ -300,17 +301,14 @@ fn chunk_encode_istr_vec(
         Ok(z)
     }
 }
-pub unsafe extern "C" fn sift_cbatch_str_inline(
-    b: *const SiftColBatchC,
+pub extern "C" fn sift_cbatch_str_inline(
+    b: Option<&SiftColBatchC>,
     col: c_int,
-    seg: *mut SiftCDictC,
+    seg: Option<&mut SiftCDictC>,
     maxbytes: usize,
 ) -> bool {
+    let (Some(br), Some(segr), true) = (b, seg, col >= 0) else { return false };
     unsafe {
-        if b.is_null() || seg.is_null() || col < 0 {
-            return false;
-        }
-        let br = &*b;
         let ncols = (&*br.schema).ncols();
         let cv = &opt_slice(br.col, ncols)[col as usize];
         if cv.n == 0 {
@@ -322,15 +320,16 @@ pub unsafe extern "C" fn sift_cbatch_str_inline(
                 return true;
             }
         }
-        let segr = &*seg;
         if segr.nbytes + bd.nbytes <= maxbytes {
             return false;
         }
+        let seg = core::ptr::from_mut(segr);
         let bd_off = opt_slice(bd.off, (bd.n as usize) + 1);
+        let bd_bytes = opt_slice(bd.bytes, bd.nbytes);
         let mut add = 0usize;
         for c in 0..bd.n {
             let len = cdict_len(bd, c);
-            let s = bd.bytes.add(bd_off[c as usize] as usize).cast::<c_char>();
+            let s = bd_bytes[bd_off[c as usize] as usize..].as_ptr().cast::<c_char>();
             if sift_cdict_find(seg, s, len) < 0 {
                 add += len as usize;
             }
