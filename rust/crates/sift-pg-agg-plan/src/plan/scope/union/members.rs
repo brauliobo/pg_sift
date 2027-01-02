@@ -85,9 +85,9 @@ impl KeyMembers {
             let mut changed: CSiftConnKeys = FromZeros::new_zeroed();
             let raw = memo.as_ptr();
             // SAFETY: the backend owns this memo and the scratch context owns the changed keys.
-            let status = unsafe {
+            unsafe {
                 (*raw).used = cachebudget_evict_sift_cache_tick();
-                pg_try_call(|| {
+                let status = pg_try_call(|| {
                     sift_scope_changed(
                         scope_ix.as_ptr().cast(),
                         probe.scope_ord,
@@ -99,16 +99,15 @@ impl KeyMembers {
                         core::ptr::null_mut(),
                         (&raw mut changed).cast(),
                     )
-                })?
-            };
-            // SAFETY: a filled memo keeps `n` members, and the changed keys lie in the scratch memory.
-            Ok((status == 0).then(|| unsafe {
-                let memo = memo.as_ref();
-                Self {
-                    members: crate::guard::opt_slice(memo.members, memo.n as usize).to_vec(),
-                    changed: crate::guard::opt_slice(changed.keys, changed.n as usize).to_vec(),
-                }
-            }))
+                })?;
+                Ok((status == 0).then(|| {
+                    let memo = memo.as_ref();
+                    Self {
+                        members: crate::guard::opt_slice(memo.members, memo.n as usize).to_vec(),
+                        changed: crate::guard::opt_slice(changed.keys, changed.n as usize).to_vec(),
+                    }
+                }))
+            }
         })
     }
 
@@ -130,16 +129,13 @@ impl KeyMembers {
             let key_name = summary::spec_key_name(scope_ix, probe.scope_ord as u64)?.as_ptr().cast::<PgNode>();
             let mut stamp = [CSiftConnStamp::default(); SIFT_SCOPE_JOURNALS];
             let wrote = (cat::tail::catalog_state()?.3 >> 33) & 1 != 0;
-            // SAFETY: the relation and snapshot are live during both reads.
-            let keep = !wrote
-                && unsafe {
-                    pg_try_call(|| {
+            // SAFETY: the relation and snapshot are live during both reads; PostgreSQL returns count members in scratch.
+            let (keep, members) = unsafe {
+                let keep = !wrote
+                    && pg_try_call(|| {
                         sift_scope_take(scope_ix.as_ptr().cast(), probe.scope_ord, snapshot.cast(), stamp.as_mut_ptr())
-                    })?
-                } == 0;
-            let mut count = 0;
-            // SAFETY: PostgreSQL returns count members in the scratch context.
-            let members = unsafe {
+                    })? == 0;
+                let mut count = 0;
                 let values = pg_try_call(|| {
                     sift_scope_members(
                         heap.cast(),
@@ -152,7 +148,7 @@ impl KeyMembers {
                         &mut count,
                     )
                 })?;
-                crate::guard::opt_slice(values, count as usize).to_vec()
+                (keep, crate::guard::opt_slice(values, count as usize).to_vec())
             };
             if keep {
                 remember(probe, &members, stamp)?;
@@ -174,16 +170,18 @@ unsafe extern "C" {
 
 fn find_memo(probe: &CSiftScopeUnionProbe) -> Option<NonNull<CUnionMemberMemo>> {
     for slot in 0..UNION_MEMBER_SLOTS {
-        // SAFETY: C keeps `UNION_MEMBER_SLOTS` memos.
-        let memo = NonNull::new(unsafe { sift_ap_union_memo_slot(slot as c_int) });
-        // SAFETY: the slots are static, and only this backend changes them.
-        if memo.is_some_and(|memo| unsafe {
-            let memo = memo.as_ref();
-            !memo.cx.is_null()
-                && (memo.index, memo.ord, memo.key) == (probe.scope_ix, probe.scope_ord, probe.target_key)
-                && same_legs(&memo.legs, &probe.legs)
-        }) {
-            return memo;
+        // SAFETY: C keeps `UNION_MEMBER_SLOTS` static memos, and only this backend changes them.
+        let found = unsafe {
+            let memo = NonNull::new(sift_ap_union_memo_slot(slot as c_int));
+            memo.filter(|memo| {
+                let memo = memo.as_ref();
+                !memo.cx.is_null()
+                    && (memo.index, memo.ord, memo.key) == (probe.scope_ix, probe.scope_ord, probe.target_key)
+                    && same_legs(&memo.legs, &probe.legs)
+            })
+        };
+        if found.is_some() {
+            return found;
         }
     }
     None
@@ -196,10 +194,9 @@ fn remember(
 ) -> Result<(), SiftError> {
     let slot = find_memo(probe).map_or(core::ptr::null_mut(), NonNull::as_ptr);
     let (mut memo, mut memory) = (core::ptr::null_mut::<CUnionMemberMemo>(), core::ptr::null_mut::<HostMemCtx>());
-    // SAFETY: `slot` is null or a static slot that the publish empties.
-    unsafe { host_result!(sift_ap_union_memo_publish(slot, &mut memo, &mut memory)) }?;
-    // SAFETY: the memo is null or a static slot that was just emptied, and its memory lives until it is emptied again.
+    // SAFETY: `slot` is null or a static slot that publish empties; its memory lives until emptied again.
     unsafe {
+        host_result!(sift_ap_union_memo_publish(slot, &mut memo, &mut memory))?;
         let Some(memo) = memo.as_mut() else {
             return Ok(());
         };

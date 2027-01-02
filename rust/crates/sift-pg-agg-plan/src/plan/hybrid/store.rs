@@ -149,6 +149,7 @@ pub fn hybrid_bind(sh: HybShell<'_>) -> Result<bool, SiftError> {
         if pays && nhrt > 0 {
             let _ = exec::runtime_keys(rt_ec, hint_rtkeys, nhrt as u32 as u64)?;
         }
+        let scan_keys_ref = unsafe { PgRef::from_raw(scan_keys) };
         let mut hints_taken = 0i32;
         for k in 0..nhint {
             let cap = sh.with_state(|st| st.hint_caps[k as usize])?;
@@ -160,8 +161,7 @@ pub fn hybrid_bind(sh: HybShell<'_>) -> Result<bool, SiftError> {
             };
             key_scale *= hybrid_key_set_scale(est_rows, n, cap, SIFT_HYB_ARRAY_GUESS);
             if n <= cap {
-                let _ =
-                    exec::copy_scan_key(sh, unsafe { PgRef::from_raw(scan_keys) }, nscan as u64, hint_keys, k as u64)?;
+                let _ = exec::copy_scan_key(sh, scan_keys_ref, nscan as u64, hint_keys, k as u64)?;
                 nscan += 1;
                 hints_taken += 1;
             }

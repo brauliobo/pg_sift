@@ -69,11 +69,10 @@ impl ScopeScanSource {
         if input.unnest.is_some() {
             return input.read(&mut run.stats);
         }
-        let mut serial_because: *const c_char = ptr::null();
-        let workers = if serial_why.is_none() {
-            // SAFETY: the source, the group, the members and the statistics live through the run.
+        let (workers, reason) = if serial_why.is_none() {
             unsafe {
-                pg_try_call(|| {
+                let mut why: *const c_char = ptr::null();
+                let w = pg_try_call(|| {
                     sift_agg_par_run(
                         source,
                         &mut *input.group.as_ptr().cast(),
@@ -81,19 +80,20 @@ impl ScopeScanSource {
                         spec.member_col as i16,
                         input.snapshot.as_ptr(),
                         (&raw mut run.stats).cast(),
-                        (&raw mut serial_because).cast(),
+                        (&raw mut why).cast(),
                     )
-                })
-            }?
+                })?;
+                (w, (!why.is_null()).then(|| CStr::from_ptr(why).to_owned()))
+            }
         } else {
-            0
+            (0, None)
         };
         if workers == 0 {
             input.read(&mut run.stats)?;
         }
         run.workers = workers;
-        if !serial_because.is_null() {
-            run.serial_because = Some(unsafe { CStr::from_ptr(serial_because) }.to_owned());
+        if let Some(reason) = reason {
+            run.serial_because = Some(reason);
         }
         Ok(())
     }

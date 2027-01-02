@@ -97,20 +97,19 @@ impl SourcePlan {
         let state = node.as_ptr().cast::<PgNode>();
         let missing = || SiftError::invariant("a scope scan has no source");
         let spec = crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?;
-        let plan = unsafe { PgRef::<pg::PlanState>::from_raw(state.cast()) };
-        let params =
-            plan.and_then(|p| p.state()).and_then(|s| unsafe { PgRef::from_raw(s.es_param_list_info().cast()) });
-        let scan = crate::ile::host_spec::unpack_spec(
-            unsafe { PgListRef::from_raw(crate::pg::node_ptr(scan).cast()) },
-            params,
-        )?
-        .as_ptr();
-        let scan = NonNull::new(scan).ok_or_else(missing)?;
-        unsafe { pg_try_call(|| sift_agg_exec_begin(scan.as_ptr(), state.cast())) }?;
+        let (scan, ops) = unsafe {
+            let plan = PgRef::<pg::PlanState>::from_raw(state.cast());
+            let params = plan.and_then(|p| p.state()).and_then(|s| PgRef::from_raw(s.es_param_list_info().cast()));
+            let scan =
+                crate::ile::host_spec::unpack_spec(PgListRef::from_raw(crate::pg::node_ptr(scan).cast()), params)?
+                    .as_ptr();
+            let scan = NonNull::new(scan).ok_or_else(missing)?;
+            pg_try_call(|| sift_agg_exec_begin(scan.as_ptr(), state.cast()))?;
+            let ops = crate::plan::host::pg::store_ops(spec.relid.into(), spec.is_table)?;
+            let ops = ops.cast::<CSiftStoreOps>().as_ref().ok_or_else(missing)?;
+            (scan, ops)
+        };
         let prices = Prices::read(prices)?;
-        let ops = crate::plan::host::pg::store_ops(spec.relid.into(), spec.is_table)?;
-        // SAFETY: the registered store owns its static operation table.
-        let ops = unsafe { ops.cast::<CSiftStoreOps>().as_ref() }.ok_or_else(missing)?;
         Ok(Self { spec, scan, prices, ops })
     }
 
@@ -619,12 +618,13 @@ impl ScopeScan {
 
     fn stop(&mut self) -> Result<(), SiftError> {
         if let Some(run) = self.run.take() {
-            for group in run.groups {
-                // SAFETY: the run made the group, and only it holds it.
-                unsafe { group_free_run(&mut *group.as_ptr()) }?;
+            // SAFETY: the run made every group and is the sole owner of its memory context.
+            unsafe {
+                for group in run.groups {
+                    group_free_run(&mut *group.as_ptr())?;
+                }
+                host_mcxt_delete(run.memory.as_ptr())?;
             }
-            // SAFETY: the run was the only user of its memory.
-            unsafe { host_mcxt_delete(run.memory.as_ptr()) }?;
         }
         self.sources.iter().try_for_each(|source| exec_reset_res(Some(source.plan.scan())))
     }
@@ -682,14 +682,20 @@ impl CustomNode for ScopeScan {
         let state = node.as_ptr().cast::<PgNode>();
         let private = p2u(node.plan().custom_private);
         let (scans, prices) = (list_nth(private, 1)?, list_nth(private, 2)?);
-        let scopes = unsafe { PgListRef::<pg::Node>::from_raw(node.plan().custom_private) }
-            .get(0)
-            .and_then(|node| node.list())
-            .unwrap_or_default();
+        let (scopes, kept, key) = unsafe {
+            let scopes = PgListRef::<pg::Node>::from_raw(node.plan().custom_private)
+                .get(0)
+                .and_then(|node| node.list())
+                .unwrap_or_default();
+            let kept = parts_kept(node.plan(), PgRef::from_raw(state.cast()), flags)?;
+            let key = PgListRef::<pg::Node>::from_raw(node.plan().custom_exprs)
+                .get(0)
+                .ok_or_else(|| SiftError::invariant("scope scan has no key"))?;
+            (scopes, kept, key)
+        };
         let packed =
             |at| scopes.get(at).and_then(|node| node.list()).ok_or_else(|| SiftError::invariant("missing scope spec"));
         let first_price = list_first(prices)?;
-        let kept = unsafe { parts_kept(node.plan(), PgRef::from_raw(state.cast()), flags)? };
         let mut sources = Vec::new();
         for at in 0..scopes.len() as i32 {
             if !kept.contains(at as u32) {
@@ -714,9 +720,6 @@ impl CustomNode for ScopeScan {
         let child = node.start_child(0, flags)?;
         (1..list_len(p2u(node.plan().custom_plans))? as usize)
             .try_for_each(|at| node.start_child(at, flags).map(drop))?;
-        let key = unsafe { sift_pg_base::pg::borrow::PgListRef::<pg::Node>::from_raw(node.plan().custom_exprs) }
-            .get(0)
-            .ok_or_else(|| SiftError::invariant("scope scan has no key"))?;
         let key_type = expr_type_mod_coll(p2u(key.as_ptr()))?.0;
         let array = first.spec.key_array;
         Ok(Self {

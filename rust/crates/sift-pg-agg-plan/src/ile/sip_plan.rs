@@ -119,11 +119,14 @@ fn sip_path(
     }
     let heap = native::close_ptr(0, u64::from(heapoid), NO_LOCK as u64)?;
     let actual_br = native::clauses_ptr(clauses.as_ptr().cast())?;
-    let read_l = unsafe {
-        list_append(list_append(PgListRef::NIL, PgRef::from_raw(rt_exprs.cast()))?, PgRef::from_raw(actual_br.cast()))?
-    };
     // SAFETY: the table remains open while we read the freshly built list.
-    let atts = unsafe { sip_read_attrs_vec(planner::live(heap)?, read_l, rel_relid)? };
+    let atts = unsafe {
+        let read_l = list_append(
+            list_append(PgListRef::NIL, PgRef::from_raw(rt_exprs.cast()))?,
+            PgRef::from_raw(actual_br.cast()),
+        )?;
+        sip_read_attrs_vec(planner::live(heap)?, read_l, rel_relid)?
+    };
     leaf::close_table(heap, NO_LOCK as u64)?;
     let mut cslots = vec![0i32; atts.len()];
     let mut cin = source.input;

@@ -64,10 +64,12 @@ impl<'p> PathItem<'p> {
     }
 
     pub(super) fn args(&self) -> Result<(Self, Self), SiftError> {
-        Ok((
-            self.child(|parent, out| unsafe { sys::jspGetLeftArg(parent, out) })?,
-            self.child(|parent, out| unsafe { sys::jspGetRightArg(parent, out) })?,
-        ))
+        unsafe {
+            Ok((
+                self.child(|parent, out| sys::jspGetLeftArg(parent, out))?,
+                self.child(|parent, out| sys::jspGetRightArg(parent, out))?,
+            ))
+        }
     }
 
     pub(super) fn bytes(&self) -> Result<&[u8], SiftError> {

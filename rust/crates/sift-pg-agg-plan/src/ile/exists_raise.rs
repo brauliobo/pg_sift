@@ -41,11 +41,13 @@ fn returns_same_elements(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Re
     let columns = |rte: &CSiftAggElemRte| unsafe {
         list_iter_ptr::<PgNode>(rte.names.cast()).zip(list_iter_oid(rte.types.cast()))
     };
+    let str_val =
+        |p| -> Result<_, SiftError> { Ok(unsafe { crate::guard::opt_cstr(native::string_value_ptr(p)?.cast()) }) };
     for (name, kind) in columns(inner).filter(|&(_, kind)| kind != TEXTOID && kind != JSONBOID) {
-        let name = unsafe { crate::guard::opt_cstr(native::string_value_ptr(name)?.cast()) };
+        let name = str_val(name)?;
         let mut found = false;
         for (other, _) in columns(outer).filter(|&(_, other)| other == kind) {
-            found = found || unsafe { crate::guard::opt_cstr(native::string_value_ptr(other)?.cast()) } == name;
+            found = found || str_val(other)? == name;
         }
         if !found {
             return Ok(false);

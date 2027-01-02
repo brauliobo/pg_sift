@@ -643,7 +643,7 @@ pub(crate) fn main_dims_meta(root: Root<'_>, s: &CSiftAggJoinShape) -> Result<Ex
         let jd = &s.dim[d];
         let mode = jd.mode as i32;
         // SAFETY: the dimension references its planner bitmap and optional first key.
-        let rels = unsafe { PgSet::from_raw(jd.rels.cast()) };
+        let (rels, first_key) = unsafe { (PgSet::from_raw(jd.rels.cast()), PgRef::<Node>::from_raw(jd.key[0].cast())) };
         let mut members = rels.iter();
         let singleton = members.next().filter(|_| members.next().is_none());
         let rte = singleton.and_then(|rti| root.rte(rti));
@@ -651,7 +651,7 @@ pub(crate) fn main_dims_meta(root: Root<'_>, s: &CSiftAggJoinShape) -> Result<Ex
         if mode == EX_J_RANGE_SMALL
             && jd.nkeys == 1
             && let Some(entry) = rte
-            && let Some(key) = unsafe { PgRef::<Node>::from_raw(jd.key[0].cast()) }.and_then(PgRef::cast::<sys::Var>)
+            && let Some(key) = first_key.and_then(PgRef::cast::<sys::Var>)
             && let Some(column) = date_column(entry, key)
         {
             ranges = column.into_iter().map(date_range).collect::<Result<_, _>>()?;

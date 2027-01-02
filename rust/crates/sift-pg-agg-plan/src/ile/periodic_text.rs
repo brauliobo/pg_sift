@@ -49,33 +49,35 @@ fn calendar_year(value: i64) -> Result<Option<i32>, SiftError> {
 }
 
 fn backward_transitions(min: i64, max: i64) -> Result<Option<Vec<i64>>, SiftError> {
-    let (mut time, end) = guard(|| unsafe { (sys::timestamptz_to_time_t(min), sys::timestamptz_to_time_t(max)) })?;
-    let mut cuts = Vec::new();
-    while time <= end {
-        let (mut before, mut after, mut boundary, mut was_dst, mut is_dst) = (0, 0, 0, 0, 0);
-        let found = guard(|| unsafe {
-            sys::pg_next_dst_boundary(
-                &time,
-                &mut before,
-                &mut was_dst,
-                &mut boundary,
-                &mut after,
-                &mut is_dst,
-                sys::session_timezone,
-            )
-        })?;
-        if found != 1 || boundary > end {
-            break;
-        }
-        if after < before {
-            if cuts.len() == 4096 {
-                return Ok(None);
+    unsafe {
+        let (mut time, end) = guard(|| (sys::timestamptz_to_time_t(min), sys::timestamptz_to_time_t(max)))?;
+        let mut cuts = Vec::new();
+        while time <= end {
+            let (mut before, mut after, mut boundary, mut was_dst, mut is_dst) = (0, 0, 0, 0, 0);
+            let found = guard(|| {
+                sys::pg_next_dst_boundary(
+                    &time,
+                    &mut before,
+                    &mut was_dst,
+                    &mut boundary,
+                    &mut after,
+                    &mut is_dst,
+                    sys::session_timezone,
+                )
+            })?;
+            if found != 1 || boundary > end {
+                break;
             }
-            cuts.push(guard(|| unsafe { sys::time_t_to_timestamptz(boundary) })?);
+            if after < before {
+                if cuts.len() == 4096 {
+                    return Ok(None);
+                }
+                cuts.push(guard(|| sys::time_t_to_timestamptz(boundary))?);
+            }
+            time = boundary;
         }
-        time = boundary;
+        Ok(Some(cuts))
     }
-    Ok(Some(cuts))
 }
 
 struct PeriodicStep<'p> {
@@ -125,17 +127,18 @@ impl PeriodicStep<'_> {
             (Some(sys::timestamptz_trunc), Some(sys::timestamptz_pl_interval))
         };
         let interval = sys::Interval { time, day, month };
-        let step = if next {
-            guard(|| unsafe { sys::DirectFunctionCall2Coll(add, 0, value as usize, (&raw const interval) as usize) })?
-                as i64
-        } else {
-            value
-        };
-        let start = guard(|| unsafe {
-            let field = sys::cstring_to_text(unit.as_ptr());
-            sys::DirectFunctionCall2Coll(trunc, 0, field as usize, step as usize)
-        })? as i64;
-        Ok(if next && start <= value { step } else { start })
+        unsafe {
+            let step = if next {
+                guard(|| sys::DirectFunctionCall2Coll(add, 0, value as usize, (&raw const interval) as usize))? as i64
+            } else {
+                value
+            };
+            let start = guard(|| {
+                let field = sys::cstring_to_text(unit.as_ptr());
+                sys::DirectFunctionCall2Coll(trunc, 0, field as usize, step as usize)
+            })? as i64;
+            Ok(if next && start <= value { step } else { start })
+        }
     }
 }
 

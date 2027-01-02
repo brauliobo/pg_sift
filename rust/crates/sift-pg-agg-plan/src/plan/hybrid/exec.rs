@@ -276,10 +276,11 @@ fn pull_or_match_row(sh: HybShell<'_>) -> Result<Option<u64>, SiftError> {
 fn fill_point_row(st: &mut RustHybState, r: usize) -> Result<(), SiftError> {
     let (batch_cx, heapslot): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) =
         (super::state::nn_ptr!(st.batch_cx), super::state::nn_ptr!(st.heapslot));
-    // SAFETY: `batch_cx` is a live PostgreSQL `MemoryContext` owned by `st`.
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(batch_cx.cast()) };
+    // SAFETY: `batch_cx` and `heapslot` are live PostgreSQL handles owned by `st`.
+    let (_mcxt, heapslot_ref) =
+        unsafe { (sift_pg_base::pg::PgMcxtGuard::switch(batch_cx.cast()), PgRef::from_raw(heapslot)) };
     for c in &mut st.point_cols {
-        let got = executor::slot_value(unsafe { PgRef::from_raw(heapslot) }, i64::from(c.attno))?;
+        let got = executor::slot_value(heapslot_ref, i64::from(c.attno))?;
         let d = got.0;
         let isnull = got.1 != 0;
         if isnull {

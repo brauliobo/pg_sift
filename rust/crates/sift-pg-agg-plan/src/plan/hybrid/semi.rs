@@ -163,9 +163,10 @@ impl HybridQualsHost for S1HybQualsHost {
         Ok((((p >> 32) & 0xffff) == 0).then_some(((p >> 16) & 0xffff) as i16))
     }
     fn store_column(&self, attno: i16) -> Result<i32, SiftError> {
-        let ix = hybrid::store_ops_may_own(unsafe { PgRef::from_raw(node_ptr(self.ix)) })?;
-        let nkey = (ix.1 >> 32) as usize;
-        let keys = unsafe { opt_slice(crate::pg::u64_const::<c_int>(ix.2), nkey) };
+        let keys = unsafe {
+            let ix = hybrid::store_ops_may_own(PgRef::from_raw(node_ptr(self.ix)))?;
+            opt_slice(crate::pg::u64_const::<c_int>(ix.2), (ix.1 >> 32) as usize)
+        };
         for (i, &k) in keys.iter().enumerate() {
             if k == c_int::from(attno) {
                 return Ok(i as i32);
@@ -174,8 +175,10 @@ impl HybridQualsHost for S1HybQualsHost {
         Ok(-1)
     }
     fn op_strat_for_col(&self, opno: u32, col: i32) -> Result<i32, SiftError> {
-        let opf = node_ptr(hybrid::store_ops_may_own(unsafe { PgRef::from_raw(node_ptr(self.ix)) })?.3);
-        Ok(hybrid::operator_strategy(unsafe { PgRef::from_raw(opf) }, u64::from(opno), col as u32 as u64)? as i32)
+        unsafe {
+            let opf = node_ptr(hybrid::store_ops_may_own(PgRef::from_raw(node_ptr(self.ix)))?.3);
+            Ok(hybrid::operator_strategy(PgRef::from_raw(opf), u64::from(opno), col as u32 as u64)? as i32)
+        }
     }
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
         Ok(pg_fields::tag(planner_node(&node_ptr(n))))

@@ -518,12 +518,10 @@ impl LatPlanHost for IleLatHost<'_> {
         let mut ld = self.dims[0];
         ld.ranked = strat == 1;
         ld.gates = self.t.gates.as_ptr().cast();
-        ld.rel = build_dim_rel(self, plan.sub, &mut ld)?.as_ptr().cast();
+        let Some(rel) = build_dim_rel(self, plan.sub, &mut ld)? else { return Ok(false) };
+        ld.rel = rel.as_ptr().cast();
         self.dims[0] = ld;
-        if ld.rel.is_null() {
-            return Ok(false);
-        }
-        attach_dim_path(unsafe { planner::live(ld.rel)? }, path)?;
+        attach_dim_path(rel, path)?;
         Ok(true)
     }
     fn dim_rel_ok(&mut self, keyed: bool) -> Result<bool, SiftError> {
@@ -601,12 +599,10 @@ impl LatPlanHost for IleLatHost<'_> {
             return Ok(None);
         };
         let mut kld = self.dims[1];
-        kld.rel = build_dim_rel(self, kp.planned, &mut kld)?.as_ptr().cast();
+        let Some(rel) = build_dim_rel(self, kp.planned, &mut kld)? else { return Ok(None) };
+        kld.rel = rel.as_ptr().cast();
         self.dims[1] = kld;
-        if kld.rel.is_null() {
-            return Ok(None);
-        }
-        attach_dim_path(unsafe { planner::live(kld.rel)? }, kp.final_path)?;
+        attach_dim_path(rel, kp.final_path)?;
         let krows = key_rows(root, &among, columns)?;
         self.krels = among;
         let orows = f64::from_bits(native::path_facts_raw(kp.outerjoinpath.as_ptr())?[5]);
@@ -664,10 +660,12 @@ impl LatPlanHost for IleLatHost<'_> {
         let n = u.nkeys.clamp(0, 8) as usize;
         let (mut roles, mut iv, mut po) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
         for k in 0..n {
-            roles.push(expr_role_impl(self.sh, planner_node(&u.probe[k].cast_mut().cast()), false)?);
-            let is_v = node_tag(planner_node(&u.probe[k].cast_mut().cast())) == TAG_VAR;
+            let probe_ptr = u.probe[k].cast_mut().cast();
+            let probe = planner_node(&probe_ptr);
+            roles.push(expr_role_impl(self.sh, probe, false)?);
+            let is_v = node_tag(probe) == TAG_VAR;
             iv.push(is_v);
-            po.push(is_v || pgexpr_plan_ok(None, unsafe { PgRef::from_raw(u.probe[k].cast()) })?);
+            po.push(is_v || pgexpr_plan_ok(None, crate::pg::opt_abi(probe))?);
         }
         Ok((roles, iv, po))
     }
