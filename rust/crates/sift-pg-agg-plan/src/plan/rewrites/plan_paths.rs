@@ -533,15 +533,12 @@ pub fn upper_paths_impl(
                     extra_r,
                     group_exprs,
                 )?;
-                // SAFETY: caller provides live PG planner handles for `root`, `input_rel`, `output_rel`, and `extra`.
-                unsafe {
-                    unnest_upper_paths_impl(
-                        PgRef::from_raw(root.cast()),
-                        input_rel_r,
-                        output_rel_r,
-                        PgRef::from_raw(extra),
-                    )?
-                };
+                unnest_upper_paths_impl(
+                    crate::plan::join::pg::ref_cast(root_r),
+                    input_rel_r,
+                    output_rel_r,
+                    crate::pg::opt_abi(extra_r),
+                )?;
                 join_push_paths_impl(root_r, input_rel_r, output_rel_r, extra_r)
             })?;
         }

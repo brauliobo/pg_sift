@@ -69,7 +69,7 @@ fn describe(outerrel: NodeOpt<'_>, sub: u64, id: &mut Idiom) -> Result<bool, Sif
         return Ok(true);
     }
     let rte = client::list_node(rtable, 0);
-    let entry = unsafe { PgRef::from_raw(rte.cast()) };
+    let entry = crate::plan::join::pg::u64_node::<sift_pg_sys::pg::RangeTblEntry>(u64_p(rte));
     id.shape.single_table = crate::plan::host::inlines::sift_agg_rte_stored(entry)
         && join_host::complex::transaction_info(entry.map_or(0, |r| u64::from(r.relid())))?.0 == 0
         && entry.is_none_or(|r| r.tablesample().is_none());
@@ -89,7 +89,8 @@ fn describe(outerrel: NodeOpt<'_>, sub: u64, id: &mut Idiom) -> Result<bool, Sif
             if (oe[1] & 0xffff_ffff) == 2 {
                 l = node_ptr(oe[2]);
                 r = node_ptr(oe[3]);
-                let (mut l_r, mut r_r) = unsafe { (PgRef::from_raw(l.cast()), PgRef::from_raw(r.cast())) };
+                let (mut l_r, mut r_r) =
+                    (crate::plan::join::pg::u64_node(oe[2]), crate::plan::join::pg::u64_node(oe[3]));
                 let mut opno = oe[0] as u32;
                 if (join_host::jpg_node_tag(planner_node(&l.cast()))? as u32) == 1 {
                     let lv = pg_var_info(planner_node(&l))?;
@@ -194,14 +195,12 @@ pub fn sift_agg_asof_paths(
     jointype: c_int,
     extra: Option<PgRef<'_, sift_pg_sys::pg::JoinPathExtraData>>,
 ) {
-    let extra: *mut PgNode = extra.map_or(ptr::null_mut(), |e| e.as_ptr().cast());
     pg_call(|| {
-        let (r, jr, or, ir, ex) = (
+        let (r, jr, or, ir) = (
             root.as_ptr().cast::<c_void>(),
             joinrel.as_ptr().cast::<c_void>(),
             outerrel.as_ptr().cast::<c_void>(),
             innerrel.as_ptr().cast::<c_void>(),
-            extra,
         );
         let gucs = pg_cost_gucs()?;
         let r0 = join_host::structs::planner(planner_node(&r.cast()))?;
@@ -249,7 +248,7 @@ pub fn sift_agg_asof_paths(
             _ => SSJ_FULL,
         };
         let (ex_r, subroot_r, or_r) =
-            unsafe { (PgRef::from_raw(ex.cast()), PgRef::from_raw(subroot.cast()), PgRef::from_raw(or.cast())) };
+            (extra, crate::plan::join::pg::u64_node(u64_p(subroot)), crate::pg::opt_abi(Some(outerrel)));
         id.shape.on_true = join_host::structs::tail::join_extra(ex_r)?[0] == 0 && ir0[2] == 0;
         let dim_entry = join_host::complex::tail::planner_entry(subroot_r, 1);
         let dim_oid = dim_entry.map_or(0, |r| u64::from(r.relid()));

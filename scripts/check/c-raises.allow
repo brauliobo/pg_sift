@@ -193,7 +193,6 @@ sift_f2s_pg_xact_touch_unnamed_xact_touch
 sift_f2s_pg_xact_touch_w6a_bridge_register_xact
 sift_ffi_frame_run
 sift_host_approx_ensure_acc
-sift_host_codec_context
 sift_host_limit_get
 sift_host_log
 sift_host_mem_budget_bytes
@@ -220,7 +219,6 @@ sift_proj_test_reloptions
 sift_quarantine_main
 sift_quarantine_plan_init
 sift_r3_pg_explain_init
-sift_result_row
 sift_scan_pg_attrs
 sift_scan_pg_clause
 sift_scan_pg_fallback
@@ -239,7 +237,6 @@ sift_tbl_f2_pg_log
 sift_tbl_init
 sift_tbl_leaf_q
 sift_tbl_ops
-sift_test_wait
 sift_util_scope_longjmp
 sift_vector_arithmetic
 sift_vector_cast

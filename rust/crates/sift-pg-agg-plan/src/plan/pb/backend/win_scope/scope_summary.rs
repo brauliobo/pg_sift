@@ -227,8 +227,7 @@ pub(crate) fn explain_scope_marker(
         exp_txt(c"Scope Index", mp)?;
         pg::index_close(ix, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         let ck = i64::from(
-            unsafe { PgRef::<sys::Const>::from_raw(ks.cast()) }
-                .map_or(Ok(0), sift_pg_base::pg::exprs::distinct_items)?,
+            crate::pg::planner_node::<sys::Const>(&ks.cast()).map_or(Ok(0), sift_pg_base::pg::exprs::distinct_items)?,
         );
         exp_int(c"Scope Key Count", ck)?;
         exp_txt(c"Scope Row Matching", c"Once per member".as_ptr() as *mut PgNode)?;

@@ -142,14 +142,14 @@ pub fn init_dim_query<'a>(
     SiftError,
 > {
     let mut query = PgBox::copy_of(sub)?;
-    let (vis, junk) = visible_outputs(attrs, unsafe { PgListRef::from_raw(query.targetList) }, fl_low)?;
+    let (vis, junk) = visible_outputs(attrs, crate::plan::join::pg::u64_list(u64_p(query.targetList)), fl_low)?;
     let mut tl = vis;
     let rq = if t.rest.is_empty() {
         ptr::null_mut()
     } else {
         u64_ptr::<c_void>(native_ast::explicit(crate::plan::pb::pg_copy_ref(t.rest.node())?.as_ptr().cast())?)
     };
-    set_join_quals(query.view(), unsafe { PgRef::from_raw(rq.cast()) })?;
+    set_join_quals(query.view(), planner_node(&rq.cast()))?;
     query.limitCount = ptr::null_mut();
     let mut keys = Vec::with_capacity(t.keys.len());
     for (i, tie) in t.keys.iter().enumerate() {
@@ -279,7 +279,7 @@ pub fn ranked_query<'a>(
         6,
         inn,
         11,
-        list_append(PgListRef::NIL, unsafe { PgRef::from_raw(wc2.cast()) })?.as_ptr(),
+        list_append(PgListRef::NIL, planner_node(&wc2.cast()))?.as_ptr(),
         1,
         0,
         ptr::null_mut(),
@@ -331,8 +331,7 @@ pub fn ranked_query<'a>(
     let b1 = native::operand_ptr(21, gt_op, 16, crate::plan::host::pg::ast_copy(rv)?, c_from as *mut _)?;
     let b2 = native::operand_ptr(21, le_op, 16, crate::plan::host::pg::ast_copy(rv)?, c_to as *mut _)?;
     let qual = u64_ptr::<PgNode>(native_ast::conjunction(b1.cast(), b2.cast())?);
-    let ranked =
-        single_rel_query_impl(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rte) }, None, u64_p(qual), tlist)?;
+    let ranked = single_rel_query_impl(crate::plan::join::pg::u64_node(u64_p(rte)), None, u64_p(qual), tlist)?;
     // SAFETY: the builder made this query in the planner context.
     Ok(Some(ranked))
 }
@@ -482,8 +481,8 @@ pub fn ungated_sub<'a>(
         }
     }
     let qn = u64_ptr::<PgNode>(native_ast::explicit(quals.as_ptr().cast())?);
-    set_join_quals(query.view(), unsafe { PgRef::from_raw(qn.cast()) })?;
-    let (vis, junk) = visible_outputs(attrs, unsafe { PgListRef::from_raw(query.targetList) }, fl_low)?;
+    set_join_quals(query.view(), planner_node(&qn.cast()))?;
+    let (vis, junk) = visible_outputs(attrs, crate::plan::join::pg::u64_list(u64_p(query.targetList)), fl_low)?;
     query.targetList = list_concat(vis, junk)?.as_ptr();
     let query = query.share();
     map.map_or(Ok(Some(query)), |map| lift_outer_cols_impl(query, map))

@@ -256,10 +256,10 @@ pub fn win_compat_order_rs(
         }
     }
     let (_, best_ord, best_part, _) = get_wc(wcs.get(best).as_ptr().cast());
-    let best_ord_l = unsafe { PgListRef::from_raw(best_ord.cast()) };
+    let best_ord_l = crate::pg::planner_list(&best_ord);
     for wc in wcs.iter().flatten() {
         let (fopts, ord, part, winref) = get_wc(wc.as_ptr().cast());
-        let ord_l = unsafe { PgListRef::from_raw(ord.cast()) };
+        let ord_l = crate::pg::planner_list(&ord);
         if !pg_equal(planner_node(&part), planner_node(&best_part))? || !win_clause_prefix_of(ord_l, best_ord_l)? {
             return Ok(None);
         }

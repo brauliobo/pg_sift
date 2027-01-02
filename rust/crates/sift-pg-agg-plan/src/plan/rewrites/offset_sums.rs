@@ -99,7 +99,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         }))
     }
     fn strip_relabel(&self, node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-        Ok(unsafe { PgRef::from_raw(crate::plan::host::pg::ast_strip_relabel(node.as_ptr())) })
+        Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(crate::plan::host::pg::ast_strip_relabel(node.as_ptr()))))
     }
     fn copy(&self, node: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
         Ok(crate::plan::expr::analyze::nref(copy_object(node)?))
@@ -140,7 +140,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         set::case_type(node, u64::from(INT8OID), ((-1i32) as u32 as u64) << 32);
         set::case_args(node, crate::pg::planner_list(&list_make1(w)?));
         set::case_results(node, 0, add);
-        Ok(unsafe { PgRef::from_raw(cx) })
+        Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(cx)))
     }
 
     fn plain_relation(&self, planner: Planner<'pg>, relid: u32) -> Result<Option<(Rel<'pg>, bool)>, SiftError> {
@@ -240,7 +240,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
             }
             if kept {
                 let expr = crate::plan::host::pg::sort_expression(clause.as_ptr().cast(), targets)?;
-                grouped.push((unsafe { PgRef::from_raw(expr) }, clause.eqop()));
+                grouped.push((crate::plan::join::pg::u64_node(crate::pg::p2u(expr)), clause.eqop()));
             }
         }
         Ok(grouped)
@@ -258,7 +258,7 @@ impl<'pg> RewriteHost for PgCteHost<'pg> {
         set::var_source(copy as u64, old_no, i64::from(att) as u64);
         let (typid, typmod, collation) = catalog::attribute_layout(u64::from(table), i64::from(att) as u64)?;
         set::var_type(required_node(&copy)?, typid, (typmod & 0xFFFF_FFFF) | (collation << 32));
-        Ok(unsafe { PgRef::from_raw(copy) })
+        Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(copy)))
     }
 
     fn strict(&self, opno: u32) -> Result<bool, SiftError> {

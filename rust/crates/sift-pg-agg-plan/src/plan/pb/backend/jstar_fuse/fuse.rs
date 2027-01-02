@@ -149,7 +149,6 @@ pub(crate) fn arm_quals<'a>(
     );
     let cp = pg::copy_list(base_q.as_ptr().cast())?;
     let out = pg::append(cp, sa)?;
-    // SAFETY: `pg::append` returns a live PG `List`.
-    Ok(unsafe { PgListRef::from_raw(out.cast()) })
+    Ok(crate::plan::join::pg::u64_list(crate::pg::p2u(out)))
 }
 use crate::plan::fields::set_fields;

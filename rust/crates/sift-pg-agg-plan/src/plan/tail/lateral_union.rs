@@ -215,7 +215,7 @@ fn lp_ext_dispatch(
         301 => {
             let ge =
                 crate::plan::host::pg::sort_expression(node_ptr(b), read::query_target_list(planner_node(&ap)).cast())?;
-            out[0] = u64_p(ungroup_expr_impl(node, unsafe { PgRef::from_raw(ge) })?.as_ptr());
+            out[0] = u64_p(ungroup_expr_impl(node, opt_abi(planner_node::<sift_pg_sys::Node>(&ge)))?.as_ptr());
         }
         302 => {
             let table = planner_node(&ap).map(|q: PgRef<'_, sift_pg_sys::pg::Query>| q.rtable()).unwrap_or_default();
@@ -350,7 +350,7 @@ fn lp_ext_dispatch(
                     if rk == RELKIND_RELATION && inh { catalog::attribute_type(r0[1], 0)?.1 != 0 } else { false };
                 if (rk == RELKIND_RELATION || rk == RELKIND_PARTITIONED_TABLE) && !has_sub {
                     let key = UniqueIndexKey {
-                        expr: unsafe { PgRef::from_raw(lv.cast_const().cast()) },
+                        expr: crate::plan::join::pg::u64_node(u64_p(lv)),
                         opno: eo[0] as u32,
                         collid: (eo[2] >> 32) as u32,
                         null_safe: false,

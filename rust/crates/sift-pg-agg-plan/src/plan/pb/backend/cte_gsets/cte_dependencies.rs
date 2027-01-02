@@ -86,7 +86,8 @@ pub(crate) fn join_order(
 }
 pub(crate) fn union_safe(query: NodeOpt<'_>, walk: &CCteWalk, plain: bool) -> bool {
     let qr = crate::plan::fields::typed(query);
-    let rels = unsafe { PgOidList::from_raw(walk.union_raising_rels.cast()) };
+    let raw = walk.union_raising_rels.cast();
+    let rels = crate::pg::planner_oids(&raw);
     crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe(qr, rels, plain)
 }
 pub(crate) fn tag_inputs(query: NodeOpt<'_>, walk: &CCteWalk) -> Result<(), sift_host::SiftError> {
@@ -173,7 +174,7 @@ pub(crate) fn local_walk(
     })
 }
 pub(crate) fn store_cost(query: NodeOpt<'_>, walk: &CCteWalk) -> Result<f64, sift_host::SiftError> {
-    let names = unsafe { PgListRef::from_raw(walk.shared_lateral_names.cast()) };
+    let names = crate::plan::join::pg::u64_list(crate::pg::p2u(walk.shared_lateral_names));
     sift_cte_tuplestore_cost(query, names)
 }
 pub(crate) fn union_budget(query: NodeOpt<'_>) -> Result<(bool, i32), sift_host::SiftError> {

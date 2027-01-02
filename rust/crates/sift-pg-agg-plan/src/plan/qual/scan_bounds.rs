@@ -294,7 +294,7 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
             return Ok(());
         }
         let mut first = (0u32, 0i16, 0u32);
-        for item in unsafe { PgListRef::<pg_sys::Node>::from_raw(vars) } {
+        for item in crate::plan::join::pg::u64_list::<pg_sys::Node>(vars_u64) {
             let Some(var) = item.and_then(PgRef::cast::<pg_sys::Var>) else {
                 ref_var = ptr::null();
                 break;

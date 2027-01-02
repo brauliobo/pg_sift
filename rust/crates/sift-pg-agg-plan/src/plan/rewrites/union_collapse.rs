@@ -77,7 +77,7 @@ pub fn with_shift<'pg>(
         planner_list(&list_make2(base.as_ptr() as usize as u64, shift)?.as_ptr()),
         0,
     );
-    Ok(unsafe { PgRef::from_raw(cast) })
+    Ok(crate::plan::join::pg::u64_node(crate::pg::p2u(cast)))
 }
 pub fn column_type_matches(e: PgRef<'_, sys::Node>, setop: PgRef<'_, sys::Node>, col: i32) -> Result<bool, SiftError> {
     let (et, etm, ec) = expr_type_mod_coll(opt_abi(Some(e)))?;
@@ -121,7 +121,7 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
         for r in list_to_vec(refs)? {
             let rti = read::range_index(planner_node(&node_ptr(r))) as u32;
             let sub = node_ptr(nodes::rte_source(rt_fetch(rti, rtable))[0]);
-            let sub_opt = unsafe { PgRef::from_raw(sub) };
+            let sub_opt = crate::plan::join::pg::u64_node(crate::pg::p2u(sub));
             if read::query_jointree(planner_node(&sub)).is_null()
                 || !query_is_simple_arm_impl(sub_opt, false, true)
                 || has_outer_vars_impl(sub_opt, 0)?
@@ -266,7 +266,7 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
             };
             out_q.eq_op_match = opno == key.eq_op;
         }
-        Ok((out_q, unsafe { PgRef::from_raw(out_rhs) }))
+        Ok((out_q, crate::plan::join::pg::u64_node(crate::pg::p2u(out_rhs))))
     }
     fn build_range_val(
         &mut self,

@@ -316,14 +316,13 @@ pub(crate) fn parts_kept<'a>(
     let private = unsafe { PgListRef::<Node>::from_raw(plan.custom_private) };
     let count = private.get(0).and_then(PgRef::list).map_or(0, |l| l.len() as i32);
     if count > 1 {
-        let packed = private.get(private.len() - 1).map_or(ptr::null_mut(), |item| item.as_ptr().cast());
-        let packed = unsafe { PgListRef::from_raw(packed) };
-        if let Some(kept) = sift_agg_part_prune_packed(packed, count, state, flags)? {
+        let packed = private.get(private.len() - 1).and_then(PgRef::list).unwrap_or_default();
+        if let Some(kept) = sift_agg_part_prune_packed(crate::plan::join::pg::list_cast(packed), count, state, flags)? {
             return Ok(kept);
         }
     }
     let all = crate::plan::host::pg::bms_add_range(ptr::null_mut(), 0, i64::from(count - 1))?;
-    Ok(unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(all.cast()) })
+    Ok(crate::plan::join::pg::u64_set(p2u(all)))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_scope_parts_kept(

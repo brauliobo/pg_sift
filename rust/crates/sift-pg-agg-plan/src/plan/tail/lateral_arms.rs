@@ -181,7 +181,7 @@ fn lu_ext_dispatch(
                         ))[0],
                     );
                     let jt = nodes::from(planner_node(&read::query_jointree(planner_node(&sub)).cast()));
-                    if !query_is_simple_arm_impl(unsafe { PgRef::from_raw(sub) }, false, false)
+                    if !query_is_simple_arm_impl(opt_abi(planner_node::<sift_pg_sys::Node>(&sub)), false, false)
                         || jt[0] != 0
                         || jt[1] != 0
                         || throwing::volatile(read::query_target_list(planner_node(&sub)).cast())? != 0

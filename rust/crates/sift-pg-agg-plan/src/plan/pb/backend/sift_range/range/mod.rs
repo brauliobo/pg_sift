@@ -69,7 +69,7 @@ pub(crate) fn range_dimension<'a>(
                         && read::var_attno(v) == rn_att
                         && (eq || sb)
                     {
-                        return Ok(Some(constant_list(unsafe { sift_pg_base::pg::planner::live(c)? })?));
+                        return Ok(Some(constant_list(crate::plan::join::pg::u64_live(crate::pg::p2u(c))?)?));
                     }
                 }
             } else if tg == 14 {

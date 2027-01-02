@@ -476,14 +476,8 @@ pub fn hybrid_open(sh: HybShell<'_>, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode
 
     let total_exprs = planner_list(&cexprs.cast()).len() as i64;
 
-    // SAFETY: the shell holds the scan plan and its targets throughout setup.
-    let (targets, expressions, first_p) = unsafe {
-        (
-            PgListRef::<sift_pg_sys::Node>::from_raw(scan_tlist.cast()),
-            PgListRef::<sift_pg_sys::Node>::from_raw(cexprs.cast()),
-            if !is_table { exec::col_rel(store_index)?.as_ptr().cast::<c_int>() } else { ptr::null() },
-        )
-    };
+    let (targets, expressions) = (crate::plan::join::pg::u64_list(p[6]), crate::plan::join::pg::u64_list(p[5]));
+    let first_p = if !is_table { exec::col_rel(store_index)?.as_ptr().cast::<c_int>() } else { ptr::null() };
     let map_q = |q: u64, target_varno: u64, use_idx_map: bool| -> Result<u64, SiftError> {
         let ctx = VarMapCtx {
             att_map: if use_idx_map && !is_table { Some(&idx_map) } else { None },
@@ -560,8 +554,10 @@ pub fn hybrid_open(sh: HybShell<'_>, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode
         .cast::<PgNode>();
         (tq, 0, 0, 0, 0, 0, 0, 0, 0, 0)
     } else {
-        let sk0 = exec::init_scan_keys(sh, store_index, unsafe { PgRef::from_raw(std_l) })?;
-        let hk0 = exec::init_scan_keys(sh, store_index, unsafe { PgRef::from_raw(hint_l) })?;
+        let (sk0, hk0) = (
+            exec::init_scan_keys(sh, store_index, opt_abi(planner_node::<sift_pg_sys::Node>(&std_l)))?,
+            exec::init_scan_keys(sh, store_index, opt_abi(planner_node::<sift_pg_sys::Node>(&hint_l)))?,
+        );
         (
             core::ptr::null_mut(),
             sk0.0,
