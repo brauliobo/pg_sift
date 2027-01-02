@@ -147,7 +147,7 @@ impl CSiftWriteTarget {
                 let bytes = ncap as u64 * mem::size_of::<CSiftExtent>() as u64;
                 *list = match list.is_null() {
                     true => pg::sift_crt_pg_alloc_owner(owner, bytes)?.cast(),
-                    false => pg::sift_crt_pg_resize(list.cast(), bytes)?.cast(),
+                    false => pg::sift_crt_pg_resize(core::ptr::NonNull::new_unchecked(list.cast()), bytes)?.cast(),
                 };
                 *cap = ncap;
             }

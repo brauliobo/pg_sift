@@ -51,9 +51,9 @@ struct CR3ParLeader {
     pushed_active: bool,
 }
 /// A leader that C or a caller of ours made with `sift_par_enter`.
-unsafe fn leader<'a>(ldr: *mut HostParallelLeader) -> &'a mut CSiftParLeader {
+fn leader<'a>(ldr: Option<&'a mut HostParallelLeader>) -> Option<&'a mut CSiftParLeader> {
     // SAFETY: the caller passes a live leader, and uses it from one thread.
-    unsafe { &mut *ldr.cast() }
+    ldr.map(|ldr| unsafe { &mut *ptr::from_mut(ldr).cast() })
 }
 fn register_worker(
     job_name: &CStr,
@@ -214,7 +214,8 @@ fn par_end(ldr: &mut CSiftParLeader) {
         }
     }
 }
-unsafe fn worker_begin(w: &mut CSiftParWorker, toc: *mut c_void) -> Result<(), SiftError> {
+fn worker_begin(w: &mut CSiftParWorker, toc: core::ptr::NonNull<c_void>) -> Result<(), SiftError> {
+    let toc = toc.as_ptr();
     // SAFETY: PostgreSQL gives the table of contents that `par_setup` filled in the leader.
     unsafe {
         pg::sift_crt_pg_worker_activity(toc.cast())?;
@@ -491,7 +492,8 @@ pub unsafe extern "C" fn sift_par_setup(
             let worker = crate::csys::sql_api::opt_cstr(worker)
                 .ok_or_else(|| SiftError::invariant("a parallel run without its worker function"))?;
             let setup = ParSetup { worker, snapshot, shared_size, parts_size, nworkers };
-            *out = par_setup(leader(ldr), &setup)?;
+            let Some(ldr) = leader(ldr.as_mut()) else { return Ok(()) };
+            *out = par_setup(ldr, &setup)?;
             Ok(())
         })
     }
@@ -499,7 +501,8 @@ pub unsafe extern "C" fn sift_par_setup(
 pub unsafe extern "C" fn sift_par_launch_workers(ldr: *mut HostParallelLeader) -> c_int {
     unsafe {
         pg_global::result_out(0, |out| {
-            *out = launch_workers(leader(ldr))?;
+            let Some(ldr) = leader(ldr.as_mut()) else { return Ok(()) };
+            *out = launch_workers(ldr)?;
             Ok(())
         })
     }
@@ -522,26 +525,35 @@ pub unsafe extern "C" fn sift_par_launch(
     }
 }
 pub unsafe extern "C" fn sift_par_wait(ldr: *mut HostParallelLeader) {
-    unsafe { pg_global::result(|| par_wait(leader(ldr))) };
+    let Some(ldr) = leader(unsafe { ldr.as_mut() }) else { return };
+    unsafe { pg_global::result(|| par_wait(ldr)) };
 }
 pub unsafe fn sift_par_terminate(ldr: *mut HostParallelLeader) {
-    unsafe { terminate_workers(leader(ldr), false) };
+    if let Some(ldr) = leader(unsafe { ldr.as_mut() }) {
+        terminate_workers(ldr, false);
+    }
 }
 pub unsafe fn sift_par_stop(ldr: *mut HostParallelLeader) {
-    unsafe {
-        super::pg::sift_crt_pg_hold_interrupts();
-        terminate_workers(leader(ldr), true);
-        super::pg::sift_crt_pg_resume_interrupts();
+    if let Some(ldr) = leader(unsafe { ldr.as_mut() }) {
+        unsafe {
+            super::pg::sift_crt_pg_hold_interrupts();
+            terminate_workers(ldr, true);
+            super::pg::sift_crt_pg_resume_interrupts();
+        }
     }
 }
 pub unsafe extern "C" fn sift_par_end(ldr: *mut HostParallelLeader) {
-    unsafe { par_end(leader(ldr)) };
+    if let Some(ldr) = leader(unsafe { ldr.as_mut() }) {
+        par_end(ldr);
+    }
 }
 pub unsafe extern "C" fn sift_par_worker_begin(w: *mut sift_abi::handles::SiftParWorker, toc: *mut c_void) {
     // SAFETY: C passes the record of this worker and the table of contents PostgreSQL gave it.
     unsafe {
         crate::crt::host::misc::sift_parallel_check_build();
-        pg_global::result(|| worker_begin(&mut *w.cast(), toc));
+        if let (Some(w), Some(toc)) = (w.cast::<CSiftParWorker>().as_mut(), core::ptr::NonNull::new(toc)) {
+            pg_global::result(|| worker_begin(w, toc));
+        }
     }
 }
 pub unsafe extern "C" fn sift_par_worker_end(w: *mut sift_abi::handles::SiftParWorker) {
@@ -695,7 +707,7 @@ super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_par_barrier_arrive_wait(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => pg::sift_crt_pg_arrive_wait(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event));
     pub(crate) fn sift_r3_host_par_cv_sleep(b: &SiftParBarrier, wait_event: u32) -> Result<(), SiftError> => pg::sift_crt_pg_sleep_joined(ptr::from_ref(b).cast_mut().cast(), u64::from(wait_event));
     pub(crate) fn sift_r3_host_par_launch_core(ldr: &mut HostParallelLeader, what: &CStr, index: &HostRel, _nworkers: i32) -> Result<bool, SiftError> => {
-        let ldr = leader(ldr);
+        let Some(ldr) = leader(Some(ldr)) else { return Ok(false) };
         if launch_workers(ldr)? == 0 {
             return Ok(false);
         }

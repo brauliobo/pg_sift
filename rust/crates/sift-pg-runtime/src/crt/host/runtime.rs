@@ -71,7 +71,9 @@ fn mc_layout() -> CMcLayout {
 }
 pub unsafe fn sift_mc_init(mc: *mut u8, tranche_id: c_int) {
     let l = mc_layout();
-    unsafe { sift_rs_r3_mc_init(mc, tranche_id, l.total, l.qoff, l.qstride) };
+    if let Some(mc) = core::ptr::NonNull::new(mc) {
+        sift_rs_r3_mc_init(mc, tranche_id, l.total, l.qoff, l.qstride);
+    }
 }
 pub unsafe extern "C" fn sift_mc_commit(
     mc: *mut sift_abi::handles::SiftManifestCommitCombiner,
@@ -83,7 +85,11 @@ pub unsafe extern "C" fn sift_mc_commit(
     let l = mc_layout();
     unsafe {
         pg_global::result_out(0u64, |out| {
-            *out = sift_rs_r3_mc_commit(mc.cast(), l.qoff, l.qstride, l.soff, rel, delta, CMcAdapter { publish, ctx });
+            if let (Some(mc), Some(rel), Some(delta)) =
+                (core::ptr::NonNull::new(mc.cast()), rel.as_ref(), delta.as_ref())
+            {
+                *out = sift_rs_r3_mc_commit(mc, l.qoff, l.qstride, l.soff, rel, delta, CMcAdapter { publish, ctx });
+            }
             Ok(())
         })
     }

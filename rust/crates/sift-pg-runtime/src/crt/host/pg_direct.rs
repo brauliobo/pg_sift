@@ -134,10 +134,10 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_wait_workers(p0: *mut ParallelContext) -> () => sift_pg_agg_exec::abi::pg_sys::WaitForParallelWorkersToFinish(p0);
 }
 #[inline]
-pub(crate) unsafe fn sift_crt_pg_resize(p0: *mut HostWriteTarget, u0: u64) -> Result<*mut u8, SiftError> {
+pub(crate) fn sift_crt_pg_resize(p0: core::ptr::NonNull<HostWriteTarget>, u0: u64) -> Result<*mut u8, SiftError> {
     let mut p = ptr::null_mut();
     sift_pg_base::pg::pg_try(|eb| unsafe {
-        p = sift_pg_base::c::sift_host_realloc(p0.cast(), core::ptr::null_mut(), (u0 as usize).max(1), eb);
+        p = sift_pg_base::c::sift_host_realloc(p0.as_ptr().cast(), core::ptr::null_mut(), (u0 as usize).max(1), eb);
         if p.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
     })?;
     Ok(p.cast())

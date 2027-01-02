@@ -76,13 +76,14 @@ pub(crate) fn publish_batch(adapter: &CMcAdapter, batch: &[*mut CCombHdr]) {
         }
     }
 }
-pub(crate) unsafe fn sift_rs_r3_mc_init(
-    mc: *mut u8,
+pub(crate) fn sift_rs_r3_mc_init(
+    mc: core::ptr::NonNull<u8>,
     tranche_id: i32,
     mc_total_bytes: usize,
     queues_offset: usize,
     queue_stride: usize,
 ) {
+    let mc = mc.as_ptr();
     unsafe {
         sift_pg_base::zero::zero_slice(mc, mc_total_bytes);
         sift_comb_pool_init(mc.cast());
@@ -93,17 +94,18 @@ pub(crate) unsafe fn sift_rs_r3_mc_init(
     }
 }
 
-pub(crate) unsafe fn sift_rs_r3_mc_commit(
-    mc: *mut u8,
+pub(crate) fn sift_rs_r3_mc_commit(
+    mc: core::ptr::NonNull<u8>,
     queues_offset: usize,
     queue_stride: usize,
     slots_offset: usize,
-    rel: *const CRelFileLocator,
-    delta: *const CManifestEntryDelta,
+    rel: &CRelFileLocator,
+    delta: &CManifestEntryDelta,
     mut adapter: CMcAdapter,
 ) -> u64 {
+    let mc = mc.as_ptr();
     unsafe {
-        let queue_idx = mc_queue_index(&*rel);
+        let queue_idx = mc_queue_index(rel);
         let mut local: CMcSlot = FromZeros::new_zeroed();
         local.h.locator = *rel;
         local.delta = *delta;
