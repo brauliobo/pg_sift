@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
             let list = list_lookup_option_ptr(sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()));
             if !lp.deps_loaded() {
                 sift_pg_base::pg::pg_try_call(|| {
-                    sift_derived_list_load_deps(lookup);
+                    sift_derived_list_load_deps(lookup.as_ref());
                 })?;
             }
             if lp.is_bypass_only() || lp.list_deps().none_dependent() {
@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                 bv.header = cache_ref.h;
                 bv.where_str = cache_ref.r.where_str.cast_mut();
                 let res = sift_pg_base::pg::pg_try_call(|| {
-                    sift_derived_list_matches_view(lookup, &raw const bv)
+                    sift_derived_list_matches_view(lp, &bv)
                         && sift_derived_list_refs_current(
                             lp,
                             first_slot,

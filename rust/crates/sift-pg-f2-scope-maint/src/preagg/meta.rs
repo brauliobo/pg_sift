@@ -475,14 +475,11 @@ pub unsafe fn sift_preagg_family_meta_synth(
         }
     }
 }
-pub unsafe extern "C" fn sift_preagg_family_meta_accum(
-    dst: *mut SiftPreaggFamilyMeta,
-    src: *const SiftPreaggFamilyMeta,
+pub extern "C" fn sift_preagg_family_meta_accum(
+    dst: Option<&mut SiftPreaggFamilyMeta>,
+    src: Option<&SiftPreaggFamilyMeta>,
 ) {
-    if dst.is_null() || src.is_null() {
-        return;
-    }
-    let (d, s) = unsafe { (&mut *dst, &*src) };
+    let (Some(d), Some(s)) = (dst, src) else { return };
     if s.hdr.ncubes == 0 {
         return;
     }
@@ -508,11 +505,8 @@ pub unsafe extern "C" fn sift_preagg_family_meta_accum(
         }
     }
 }
-pub unsafe extern "C" fn sift_preagg_family_meta_scale(fm: *mut SiftPreaggFamilyMeta, factor: f64) {
-    if fm.is_null() {
-        return;
-    }
-    let m = unsafe { &mut *fm };
+pub extern "C" fn sift_preagg_family_meta_scale(fm: Option<&mut SiftPreaggFamilyMeta>, factor: f64) {
+    let Some(m) = fm else { return };
     m.hdr.total_stream_bytes = ((m.hdr.total_stream_bytes as f64) * factor) as u64;
     for k in 0..usize::from(m.hdr.ncubes) {
         m.cube[k].cell_count = ((m.cube[k].cell_count as f64) * factor) as u64;

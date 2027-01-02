@@ -353,7 +353,7 @@ pub(crate) fn sift_preagg_cost_synopsis_build(
             &mut total_parts,
             &mut is_global,
         ) {
-            let part_id = sift_derived_part_id(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()));
+            let part_id = index.map_or(0, |r| sift_derived_part_id(r));
             let mut fm = <SiftPreaggFamilyMeta as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut fm_sampled = 0u32;
             let mut has_fm = false;
@@ -416,14 +416,14 @@ pub(crate) fn sift_preagg_cost_synopsis_build(
                     }
                 }
                 if got_pm {
-                    sift_preagg_family_meta_scale(&mut pm, sift_derived_part_share(&samples[i]));
-                    sift_preagg_family_meta_accum(&mut fm, &pm);
+                    sift_preagg_family_meta_scale(Some(&mut pm), sift_derived_part_share(&samples[i]));
+                    sift_preagg_family_meta_accum(Some(&mut fm), Some(&pm));
                     has_fm = true;
                     fm_sampled += 1;
                 }
             }
             if has_fm && !is_global && fm_sampled > 0 && total_parts > fm_sampled {
-                sift_preagg_family_meta_scale(&mut fm, f64::from(total_parts) / f64::from(fm_sampled));
+                sift_preagg_family_meta_scale(Some(&mut fm), f64::from(total_parts) / f64::from(fm_sampled));
             }
             if has_fm {
                 out.set_family_meta(&fm, is_global);

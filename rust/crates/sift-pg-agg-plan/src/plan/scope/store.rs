@@ -171,8 +171,7 @@ impl<'p> ScopePlan<'p> {
             return refused(summary, AGG_REFUSE_PREDICATE);
         }
         let table = OpenRel::<TableRel>::open(table_oid, READ)?;
-        // SAFETY: the table is open.
-        let base = guard(|| unsafe { sift_derived_plan_base_oid(table.as_ptr(), summary.indexoid()) })?;
+        let base = guard(|| sift_derived_plan_base_oid(&table, summary.indexoid()))?;
         table.keep_lock();
         if base == 0 {
             return refused(summary, AGG_REFUSE_DETACHED);

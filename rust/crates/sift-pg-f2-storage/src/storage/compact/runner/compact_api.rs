@@ -356,7 +356,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                         }
                         let _ = (crate::host::bindings().crt.sift_mem_used)(_outer_mem.mem);
                         (crate::host::bindings().agg.sift_col_plan_synopsis_refresh)(rel, (*rel).kind() != b'i', true);
-                        (crate::host::bindings().preagg.sift_derived_request_for_base)(rel.cast());
+                        (crate::host::bindings().preagg.sift_derived_request_for_base)(&*rel);
                     })?;
                 }
                 Ok(failed == SIFT_COMPACT_FAIL_NONE)

@@ -29,7 +29,7 @@ crate::scope::store::pg::pg_safe_fns! {
 ) -> Result<(), SiftError> => {
 let mut ledger = read_whole(index, meta)?;
     // SAFETY: the relation is open.
-    let part_id = guard(|| { sift_derived_part_id(index.as_ptr()) })?;
+    let part_id = guard(|| { sift_derived_part_id(index) })?;
     ledger.blocks.iter().try_for_each(|&block| visit(DerivedEntry::DirectoryPage(block)))?;
     let mut seen = HashSet::with_capacity(ledger.records.len());
     for part in ledger.records.iter().map(|record| &record.part) {

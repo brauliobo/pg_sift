@@ -69,7 +69,7 @@ pub(in crate::storage::lookup) fn remember_ref(
         if !added {
             return;
         }
-        (crate::host::bindings().preagg.sift_gran_deps_add_fk)(&raw mut refs.deps, fk);
+        (crate::host::bindings().preagg.sift_gran_deps_add_fk)(&mut refs.deps, fk);
         sift_rdep_add_i64(Some(&mut b.rdep), SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, b.spec64, fk, g);
         if !key.attribute.is_null() {
             let mh = (crate::host::bindings().preagg.sift_map_key_hash)(
@@ -81,7 +81,7 @@ pub(in crate::storage::lookup) fn remember_ref(
                 key.keys[1],
                 key.lengths[1],
             );
-            (crate::host::bindings().preagg.sift_gran_deps_add_map)(&raw mut refs.deps, mh as i64);
+            (crate::host::bindings().preagg.sift_gran_deps_add_map)(&mut refs.deps, mh as i64);
             sift_rdep_add_composite(
                 &mut b.rdep,
                 SIFT_RDEP_DOMAIN_LOOKUP_MAP,

@@ -38,7 +38,7 @@ pub(super) fn plan_payload_range(
                 &list.hdr,
             );
             let changes = entry.changes(stamps, || {
-                (crate::host::bindings().preagg.sift_derived_list_load_deps)(list);
+                (crate::host::bindings().preagg.sift_derived_list_load_deps)(Some(list));
                 charge_deps(budget, list);
                 if list.is_bypass_only() {
                     return GranuleChanges::Clean;
@@ -65,7 +65,7 @@ pub(super) fn plan_payload_range(
                 return;
             }
             if !list.deps_loaded() {
-                (crate::host::bindings().preagg.sift_derived_list_load_deps)(list);
+                (crate::host::bindings().preagg.sift_derived_list_load_deps)(Some(list));
                 charge_deps(budget, list);
             }
             for k in 0..check_len {

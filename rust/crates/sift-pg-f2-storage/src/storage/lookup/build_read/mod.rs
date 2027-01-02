@@ -425,7 +425,7 @@ pub(super) fn commit_granule_refs(b: &mut SiftDerivedListBuild, g: u32, refs: &m
             *dependent = false;
         } else {
             let mut deps_hdr = SiftDerivedGranDeps::default();
-            let _ = (crate::host::bindings().preagg.sift_gran_deps_finish)(&raw mut refs.deps, &mut deps_hdr);
+            let _ = (crate::host::bindings().preagg.sift_gran_deps_finish)(&mut refs.deps, &mut deps_hdr);
             *dependent = true;
             let (bytes, len) = (buf.as_ptr().cast(), buf.len() as u32);
             sift_deps_writer_add(b.deps_writer.as_mut(), g, &deps_hdr, refs.deps.fks, refs.deps.maps, bytes, len);

@@ -157,7 +157,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
                 let list = guard(|| {
                     sift_derived_list_open(index.as_ptr(), part)
                         .as_ref()
-                        .filter(|list| !list.preagg.is_null() && sift_derived_list_matches_view(*list, view))
+                        .filter(|list| !list.preagg.is_null() && sift_derived_list_matches_view(*list, &*view))
                 })?;
                 (part, list)
             };

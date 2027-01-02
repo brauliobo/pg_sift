@@ -376,7 +376,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
         sift_pg_base::guard::free_opt(parts);
         let build_ref = &mut *build;
         if step.busy {
-            sift_derived_list_view_end(build_ref.lookup_view.take().map(|v| v.handle).as_ptr());
+            sift_derived_list_view_end(build_ref.lookup_view.take().map(|v| v.handle).as_ptr().as_mut());
             return SIFT_MSTEP_BUSY;
         }
         if info.is_null() {
@@ -410,7 +410,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
             build_ref.ledger.certified_lookup = stamps;
             build_ref.ledger.lookup_certified = true;
         }
-        sift_derived_list_view_end(lookup.map(|v| v.handle).as_ptr());
+        sift_derived_list_view_end(lookup.map(|v| v.handle).as_ptr().as_mut());
         #[cfg(feature = "testing")]
         if !info.is_null() {
             crate::host::sift_f2_build_set_derived_parts(n, (*build).guard.part_count());

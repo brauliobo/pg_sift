@@ -307,13 +307,10 @@ impl<'r> Build<'r> {
 
     /// Frees what PostgreSQL would keep until the end of the statement.
     pub fn end(mut self) {
-        // SAFETY: nobody uses the contexts of the build any more.
-        unsafe {
-            (crate::host::bindings().preagg.sift_derived_list_view_end)(ptr::from_mut(&mut *self.derived).cast());
-            let held = self.budget + self.rows.mem_bytes() + sift_r3_p1_ctx_mem_allocated(self.run_cx.mcxt());
-            drop(self);
-            (crate::host::bindings().crt.sift_mem_release_os)(held);
-        }
+        (crate::host::bindings().preagg.sift_derived_list_view_end)(Some(&mut self.derived));
+        let held = self.budget + self.rows.mem_bytes() + sift_r3_p1_ctx_mem_allocated(self.run_cx.mcxt());
+        drop(self);
+        (crate::host::bindings().crt.sift_mem_release_os)(held);
     }
 }
 

@@ -252,26 +252,24 @@ impl VacSweepHost for PgVacMainHost<'_, '_> {
         let vr = &*self.0;
         let (rel, has_preagg, mode_is_cleanup, vac_hold, nentries) =
             (vr.rel, vr.spec.preagg, vr.vmode == SIFT_F2_VACUUM_CLEANUP, vr.vac_hold, vr.mr.n);
-        unsafe {
-            pg_try(move || {
-                let (pw, ip, lb, vw, pws, mws) = sweep_env(rel);
-                SweepInputs {
-                    has_preagg,
-                    has_list_lookup: !(crate::host::bindings().preagg.sift_list_lookup_option)(rel.as_ptr()).is_null(),
-                    snapshot_blocked: (crate::host::bindings().maint.sift_vacuum_snapshot_blocked)(),
-                    is_autovac: sift_f2v_is_autovac(),
-                    is_par_worker: pw,
-                    mode_is_cleanup,
-                    in_par_mode: ip,
-                    uses_local_bufs: lb,
-                    vac_hold,
-                    vac_par_workers: vw,
-                    max_par_workers: pws,
-                    max_par_maint_workers: mws,
-                    nentries,
-                }
-            })
-        }
+        pg_try(move || {
+            let (pw, ip, lb, vw, pws, mws) = sweep_env(rel);
+            SweepInputs {
+                has_preagg,
+                has_list_lookup: !(crate::host::bindings().preagg.sift_list_lookup_option)(rel).is_null(),
+                snapshot_blocked: (crate::host::bindings().maint.sift_vacuum_snapshot_blocked)(),
+                is_autovac: sift_f2v_is_autovac(),
+                is_par_worker: pw,
+                mode_is_cleanup,
+                in_par_mode: ip,
+                uses_local_bufs: lb,
+                vac_hold,
+                vac_par_workers: vw,
+                max_par_workers: pws,
+                max_par_maint_workers: mws,
+                nentries,
+            }
+        })
     }
 
     fn owe_compactions(&mut self) -> Result<(), SiftError> {

@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    read_list_hdr(index: &HostRel, desc: &SiftPartDesc, hdr: &mut CDerivedListHdr, part_out: Option<&mut *mut sift_pg_col::host::types::CSiftPart>,) -> *mut c_char => { { let index_p = index.as_ptr(); let part = sift_part_open_desc(index_p, desc, sift_derived_part_id(index_p)); let sec = sift_part_section(part, sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16); if sec.is_null() { sift_host_derived_corrupt(index_p, c"A lookup preaggregate part has no list header.".as_ptr()); } sift_part_read_section_prefix( index, &*part, &*sec, sift_pg_base::guard::opt_slice_mut(ptr::from_mut(hdr).cast(), size_of::<CDerivedListHdr>()), ); let mut where_str: *mut c_char = ptr::null_mut(); if hdr.where_str_len > 0 { let wlen = hdr.where_str_len as usize; where_str = callback_result(alloc_typed::<c_char>(wlen + 1, false)); sift_part_read_section_bytes( index_p, part, sec, u64::from(hdr.where_str_off), u64::from(hdr.where_str_len), where_str.cast(), ); *where_str.add(wlen) = 0; } if let Some(out) = part_out { *out = part; } where_str } };
+    read_list_hdr(index: &HostRel, desc: &SiftPartDesc, hdr: &mut CDerivedListHdr, part_out: Option<&mut *mut sift_pg_col::host::types::CSiftPart>,) -> *mut c_char => { { let index_p = index.as_ptr(); let part = sift_part_open_desc(index_p, desc, sift_derived_part_id(index)); let sec = sift_part_section(part, sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16); if sec.is_null() { sift_host_derived_corrupt(index_p, c"A lookup preaggregate part has no list header.".as_ptr()); } sift_part_read_section_prefix( index, &*part, &*sec, sift_pg_base::guard::opt_slice_mut(ptr::from_mut(hdr).cast(), size_of::<CDerivedListHdr>()), ); let mut where_str: *mut c_char = ptr::null_mut(); if hdr.where_str_len > 0 { let wlen = hdr.where_str_len as usize; where_str = callback_result(alloc_typed::<c_char>(wlen + 1, false)); sift_part_read_section_bytes( index_p, part, sec, u64::from(hdr.where_str_off), u64::from(hdr.where_str_len), where_str.cast(), ); *where_str.add(wlen) = 0; } if let Some(out) = part_out { *out = part; } where_str } };
 }
 pub(crate) fn sift_preagg_certified_lookup_current(
     index: Option<&HostRel>,
@@ -189,7 +189,7 @@ pub(crate) fn sift_preagg_certified_lookup_current(
             if !sift_host_preagg_is_parallel_worker() {
                 sift_f2_journal_flush();
             }
-            current = sift_derived_list_mvcc_ok(&lookup, snap);
+            current = sift_derived_list_mvcc_ok(&lookup, &*snap);
             if current {
                 sift_derived_list_unlock(&lookup);
             }
@@ -269,7 +269,7 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
             let rlen = (*old).granule_span();
             let pstart = (*old).slice_offset();
             let nslots = if rlen > 0 { rlen } else { (*part.cast::<crate::preagg::api::abi::CPart>()).hdr().ngranules };
-            if sift_derived_list_mvcc_bypass(dlp, snap) {
+            if sift_derived_list_mvcc_bypass(&*dlp, &*snap) {
                 let cbase = base.cast::<crate::preagg::api::abi::CDerivedBase>();
                 let brel = (*cbase).rel;
                 let schema = (*(*cbase).store).schema;
@@ -285,9 +285,9 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
                 if current {
                     sift_preagg_refresh_stats.lookup_exact_matches += i64::from(nslots);
                 }
-                sift_derived_list_unlock(dlp);
+                sift_derived_list_unlock(&*dlp);
             }
-            sift_derived_list_close(dlp);
+            sift_derived_list_close(&mut *dlp);
         }
         drop(_mcxt);
         MemoryContextDelete(cx.cast());

@@ -71,7 +71,7 @@ fn derived_needs_refresh_impl(index: &sift_abi::HostRel, heap: &sift_abi::HostRe
         if let Some(owed) = needs_refresh_by_state(state, async_b, async_r, check_refresh_mode) {
             return owed;
         }
-        let mut base_buf = sift_derived_bind(heap.as_ptr(), index.as_ptr());
+        let mut base_buf = sift_derived_bind(heap, index);
         let base_rel = base_buf.rel;
         let bound = !base_rel.is_null();
         let (mut same, mut identity_ok) = (false, false);
@@ -201,7 +201,7 @@ fn derived_step_impl(indexoid: u32, mut res: Option<&mut CManifestMaintainResult
         }
         sift_host_derived_step_watch_rel(open.heapoid);
         sift_host_derived_step_watch_rel(indexoid);
-        let mut base_buf = sift_derived_bind(open.heap, open.index);
+        let mut base_buf = sift_derived_bind(&*open.heap, &*open.index);
         let base_rel = base_buf.rel;
         if !base_rel.is_null() {
             sift_host_derived_step_watch_rel(sift_host_derived_rel_oid(base_rel.cast::<sift_abi::HostRel>().as_ref()));

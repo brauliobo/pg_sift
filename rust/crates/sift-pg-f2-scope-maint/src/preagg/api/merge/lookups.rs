@@ -146,7 +146,7 @@ impl<'a> LookupCheck<'a> {
             } else if record.link.flags & SIFT_DERIVED_LOOKUP_STAMPS != 0 {
                 open.hdr.set_stamps(&record.lookup_stamp);
             }
-            if !sift_derived_list_matches_view(list, view) {
+            if !sift_derived_list_matches_view(&*list, &*view) {
                 return PayloadState::Unusable;
             }
             let ngranules = (*part).hdr().ngranules;
@@ -206,7 +206,7 @@ crate::scope::store::pg::pg_safe_fns! {
     changed_keys(list: &mut SiftDerivedListPart, ngranules: u32, cache: Option<&sift_abi::HostLookupCache>,) -> ChangedKeys => {
 // SAFETY: the caller has the list open, and the cache is that of the view.
     {
-        sift_derived_list_load_deps(list);
+        sift_derived_list_load_deps(Some(list));
         let list = &*list;
         if list.is_bypass_only() {
             return ChangedKeys { bypass_only: true, count: None, bits: Vec::new() };

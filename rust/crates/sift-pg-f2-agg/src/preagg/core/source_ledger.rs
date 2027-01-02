@@ -421,7 +421,7 @@ pub(crate) fn open_derived_part(
     desc: &SiftPartDesc,
 ) -> Result<Option<NonNull<sift_pg_f2_storage::host::CPart>>, SiftError> {
     unsafe {
-        let pid = sift_derived_part_id(index.as_ptr());
+        let pid = sift_derived_part_id(index);
         let part = sift_r3_part_open_desc(index, &*ptr::from_ref(desc).cast(), pid)?.into_raw();
         Ok(NonNull::new(part.cast()))
     }

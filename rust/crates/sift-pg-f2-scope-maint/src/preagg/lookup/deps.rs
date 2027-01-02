@@ -182,39 +182,32 @@ impl<'a> GranuleReads<'a> {
 ///
 /// # Safety
 /// `sec` is null or has `len` bytes, `changed` is null or valid.
-pub unsafe extern "C" fn sift_lookup_deps_pruned(
-    sec: *const c_void,
+pub extern "C" fn sift_lookup_deps_pruned(
+    sec: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     len: u64,
     ngranules: u32,
     spec: u64,
     g: u32,
     listed: bool,
-    changed: *const SiftLookupDirtyView,
+    changed: Option<&SiftLookupDirtyView>,
 ) -> c_int {
-    let bytes = unsafe { opt_slice(sec.cast(), len as usize) };
+    let bytes = unsafe { opt_slice(sec.map_or(core::ptr::null(), |p| p.as_ptr().cast_const()).cast(), len as usize) };
     let section = open_deps_section(bytes, ngranules, spec);
     let granule = section.ok().and_then(|section| GranuleReads::of_section(&section, g, listed));
-    granule.map_or(-1, |granule| granule.is_untouched(unsafe { changed.as_ref() }).into())
+    granule.map_or(-1, |granule| granule.is_untouched(changed).into())
 }
 crate::scope::store::pg::pg_safe_fns! {
     deps_vec_push(arr: &mut *mut i64, n: &mut u32, cap: &mut u32, val: i64) => { { f2c_phase_visit(F2C_PV_LDEP_VEC_PUSH); if *n == *cap { let next = if *cap == 0 { 16 } else { *cap * 2 }; let dst = host_alloc_array::<i64>(next as usize, false); if !(*arr).is_null() && *n > 0 { sift_pg_base::guard::copy_opt(*arr, dst, (*n).max(0) as usize); host_free_ptr(*arr); } *arr = dst; *cap = next; } *(*arr).add(*n as usize) = val; *n += 1; } };
 }
-pub unsafe extern "C" fn sift_gran_deps_add_fk(buf: *mut SiftGranDepsBuf, fk: i64) {
-    unsafe {
-        let b = &mut *buf;
-        deps_vec_push(&mut b.fks, &mut b.n_fks, &mut b.cap_fks, fk);
-    }
+pub extern "C" fn sift_gran_deps_add_fk(b: &mut SiftGranDepsBuf, fk: i64) {
+    deps_vec_push(&mut b.fks, &mut b.n_fks, &mut b.cap_fks, fk);
 }
-pub unsafe extern "C" fn sift_gran_deps_add_map(buf: *mut SiftGranDepsBuf, map_hash: i64) {
-    unsafe {
-        let b = &mut *buf;
-        deps_vec_push(&mut b.maps, &mut b.n_maps, &mut b.cap_maps, map_hash);
-    }
+pub extern "C" fn sift_gran_deps_add_map(b: &mut SiftGranDepsBuf, map_hash: i64) {
+    deps_vec_push(&mut b.maps, &mut b.n_maps, &mut b.cap_maps, map_hash);
 }
-pub unsafe extern "C" fn sift_gran_deps_finish(buf: *mut SiftGranDepsBuf, hdr: *mut SiftDerivedGranDeps) -> u64 {
+pub extern "C" fn sift_gran_deps_finish(b: &mut SiftGranDepsBuf, h: &mut SiftDerivedGranDeps) -> u64 {
     unsafe {
         f2c_phase_visit(F2C_PV_LDEP_GRAN_FINISH);
-        let (b, h) = (&mut *buf, &mut *hdr);
         *h = SiftDerivedGranDeps::default();
         if b.n_fks > 1 && !b.fks.is_null() {
             f2c_phase_visit(F2C_PV_LDEP_SORT_UNIQUE);

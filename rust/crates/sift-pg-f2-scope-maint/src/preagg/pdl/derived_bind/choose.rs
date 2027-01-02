@@ -299,25 +299,23 @@ pub fn is_derived_am(am: u32) -> bool {
 pub extern "C" fn sift_am_oid_is_derived(am: u32) -> bool {
     is_derived_am(am)
 }
-pub unsafe extern "C" fn sift_derived_base_oid(heap: *mut sift_abi::HostRel, indexoid: u32) -> u32 {
-    pg_call_val(|| derived_base_oid_rs(unsafe { &*heap }, indexoid))
+pub extern "C" fn sift_derived_base_oid(heap: &sift_abi::HostRel, indexoid: u32) -> u32 {
+    pg_call_val(|| derived_base_oid_rs(heap, indexoid))
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub sift_derived_has_preagg(base: *mut u8) -> bool => { pg_call_val(|| { let am = sift_pdl_preagg_am(); let baseoid = rel_oid(base.cast()); let heap = sift_pdl_pg_table_open(u64::from(rel_indrelid(base.cast())), PDL_ACCESS_SHARE_LOCK, u64::from(true))?; let il = sift_pdl_pg_relation_get_index_list(heap)?; let (indexes, mut found) = (il, false); for oid in { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } { let am_a = sift_pdl_pg_relid_relam(u64::from(oid))?; if am_a as u32 == am && derived_base_oid_rs({ sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()) }, oid)? == baseoid { found = true; break; } } sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?; Ok(found) }) };
 }
-pub unsafe extern "C" fn sift_derived_plan_base_oid(heap: *mut sift_abi::HostRel, indexoid: u32) -> u32 {
+pub extern "C" fn sift_derived_plan_base_oid(heap: &sift_abi::HostRel, indexoid: u32) -> u32 {
     pg_call_val(|| {
-        let heapoid = rel_oid(heap.cast());
+        let heapoid = rel_oid(heap.as_ptr().cast());
         let inval = sift_pdl_invalidations();
         let cid = sift_pdl_command_id();
         let mut base = 0u32;
         if sift_derived_plan_base_get(indexoid, heapoid, inval, cid, &mut base) {
             return Ok(base);
         }
-        base = derived_base_oid_rs(unsafe { &*heap }, indexoid)?;
-        {
-            sift_derived_plan_base_put(indexoid, heapoid, inval, cid, base)
-        };
+        base = derived_base_oid_rs(heap, indexoid)?;
+        sift_derived_plan_base_put(indexoid, heapoid, inval, cid, base);
         Ok(base)
     })
 }
@@ -330,35 +328,23 @@ fn call_derived_base(f: impl FnOnce() -> Result<CDerivedBase, SiftError>) -> CDe
     });
     out
 }
-pub unsafe extern "C" fn sift_derived_base_of(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    rel: *mut sift_abi::HostRel,
-    store: *mut SiftF2Store,
+pub extern "C" fn sift_derived_base_of(
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
+    store: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftF2Store>>,
 ) -> CDerivedBase {
-    call_derived_base(|| {
-        let (h, i, r) = unsafe { (&*heap, &*index, &*rel) };
-        derived_base_of_rs(h, i, r, store.cast())
-    })
+    call_derived_base(|| derived_base_of_rs(heap, index, rel, store.map_or(ptr::null_mut(), |p| p.as_ptr().cast())))
 }
-pub unsafe extern "C" fn sift_derived_bound(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    rel: *mut sift_abi::HostRel,
+pub extern "C" fn sift_derived_bound(
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
+    rel: Option<&sift_abi::HostRel>,
 ) -> CDerivedBase {
-    call_derived_base(|| {
-        let (h, i, r) = unsafe { (&*heap, &*index, rel.as_ref()) };
-        derived_bound_rs(h, i, r)
-    })
+    call_derived_base(|| derived_bound_rs(heap, index, rel))
 }
-pub unsafe extern "C" fn sift_derived_bind(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-) -> CDerivedBase {
-    call_derived_base(|| {
-        let (h, i) = unsafe { (&*heap, &*index) };
-        derived_bind_rs(h, i)
-    })
+pub extern "C" fn sift_derived_bind(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> CDerivedBase {
+    call_derived_base(|| derived_bind_rs(heap, index))
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_derived_base_quarantined(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> bool => { pg_call_val(|| { let oid = derived_base_oid_rs(heap, rel_oid(index.as_ptr().cast()))?; if oid == 0 || oid == rel_oid(heap.as_ptr().cast()) { return Ok(false); } let rel = sift_pdl_pg_try_index_open_nowait(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?; if rel.is_null() { return Ok(false); } let mut peek = CPdlMetaPeek::default(); sift_pdl_pg_meta_peek_format(rel, (&raw mut peek).cast())?; let quar = (peek.flags & PDL_META_QUARANTINED) != 0 || { crate::host::sift_index_quarantined(rel.cast()) }; sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?; Ok(quar) }) };

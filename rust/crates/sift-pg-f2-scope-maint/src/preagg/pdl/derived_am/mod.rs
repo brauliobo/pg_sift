@@ -118,7 +118,7 @@ pub(crate) fn call_ops_covers(
     Ok(a != 0)
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(super) derived_validate_spec(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, base: &CDerivedBase, creating: bool, async_build: bool,) -> Result<bool, SiftError> => { let ops = derived_ops_rs(Some(index))?; if !ops.validate.is_null() { return call_ops_validate(ops, index, base, creating); } let Some(spec) = call_ops_prepare(ops, heap, index, base, creating)? else { return Ok(false) }; if async_build && ops.kind == PDL_AM_PREAGG { let lookup = { &spec.cast::<CPreaggIndexSpec>().as_ref().lookup }; if !lookup.decl.is_null() { let mut v = { sift_pg_base::pg::pg_try_call(|| sift_derived_list_prepare_on(lookup, false)) }?; { sift_derived_list_view_end(&mut v) }; } } Ok(true) };
+    pub(super) derived_validate_spec(heap: &sift_abi::HostRel, index: &sift_abi::HostRel, base: &CDerivedBase, creating: bool, async_build: bool,) -> Result<bool, SiftError> => { let ops = derived_ops_rs(Some(index))?; if !ops.validate.is_null() { return call_ops_validate(ops, index, base, creating); } let Some(spec) = call_ops_prepare(ops, heap, index, base, creating)? else { return Ok(false) }; if async_build && ops.kind == PDL_AM_PREAGG { let lookup = { &spec.cast::<CPreaggIndexSpec>().as_ref().lookup }; if !lookup.decl.is_null() { let mut v = { sift_pg_base::pg::pg_try_call(|| sift_derived_list_prepare_on(lookup, false)) }?; { sift_derived_list_view_end(Some(&mut v)) }; } } Ok(true) };
 }
 pub(super) fn derived_building_flag(index: &sift_abi::HostRel) -> u8 {
     if derived_kind_rs(rel_am(index.as_ptr())) == PDL_AM_SCOPE {

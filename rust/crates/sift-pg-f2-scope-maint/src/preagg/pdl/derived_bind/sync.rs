@@ -33,23 +33,25 @@ pub unsafe extern "C" fn sift_derived_identity(
         })
     }
 }
-pub unsafe extern "C" fn sift_derived_set_options(index: *mut sift_abi::HostRel, cmds: *const sift_abi::PgList) {
-    pg_call(|| derived_set_options_rs(unsafe { &*index }, cmds.cast()));
+pub extern "C" fn sift_derived_set_options(
+    index: &sift_abi::HostRel,
+    cmds: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgList>>,
+) {
+    pg_call(|| derived_set_options_rs(index, cmds.map_or(ptr::null(), |p| p.as_ptr().cast_const()).cast()));
 }
-pub unsafe extern "C" fn sift_derived_localize_base(index: *mut sift_abi::HostRel) {
-    pg_call(|| derived_localize_base_rs(unsafe { &*index }));
+pub extern "C" fn sift_derived_localize_base(index: &sift_abi::HostRel) {
+    pg_call(|| derived_localize_base_rs(index));
 }
-pub unsafe extern "C" fn sift_derived_sync_parent_depend(index: *mut sift_abi::HostRel) {
+pub extern "C" fn sift_derived_sync_parent_depend(index: &sift_abi::HostRel) {
     pg_call(|| {
-        let heap = sift_pdl_pg_table_open(u64::from(rel_indrelid(index.cast())), PDL_NO_LOCK, u64::from(true))?;
-        let old = derived_base_oid_rs(
-            unsafe { sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()) },
-            rel_oid(index.cast()),
-        )?;
-        let baseoid = pinned_base(unsafe { &*heap.cast::<sift_abi::HostRel>() }, unsafe { &*index })?;
+        let heap =
+            sift_pdl_pg_table_open(u64::from(rel_indrelid(index.as_ptr().cast())), PDL_NO_LOCK, u64::from(true))?;
+        let heap_r = unsafe { sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()) };
+        let old = derived_base_oid_rs(heap_r, rel_oid(index.as_ptr().cast()))?;
+        let baseoid = pinned_base(heap_r, index)?;
         if baseoid != 0 {
             let base = sift_pdl_pg_index_open(u64::from(baseoid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
-            derived_depend_rs(unsafe { &*index }, old, base.cast())?;
+            derived_depend_rs(index, old, base.cast())?;
             sift_pdl_pg_index_close(base, PDL_ACCESS_SHARE_LOCK)?;
         }
         sift_pdl_pg_table_close(heap, PDL_NO_LOCK)
@@ -59,17 +61,18 @@ pub extern "C" fn sift_derived_sync_index_partitions(oid: u32) {
     pg_call(|| {
         let parent = sift_pdl_pg_index_open(u64::from(oid), PDL_NO_LOCK, u64::from(false))?;
         let ch = sift_pdl_pg_find_inheritance_children(u64::from(oid), PDL_NO_LOCK)?;
-        let children = ch;
-        unsafe { sift_derived_sync_parent_depend(parent.cast()) };
-        for child in unsafe { sift_pg_base::pg::ast::list_iter_oid(children.cast()) } {
-            sync_attached(unsafe { sift_pg_base::pg::held(parent.cast::<sift_abi::HostRel>()) }, child, false)?;
+        let parent_r = unsafe { sift_pg_base::pg::held(parent.cast::<sift_abi::HostRel>()) };
+        sift_derived_sync_parent_depend(parent_r);
+        for child in unsafe { sift_pg_base::pg::ast::list_iter_oid(ch.cast()) } {
+            sync_attached(parent_r, child, false)?;
         }
-        list_free_pg(children.cast())?;
+        list_free_pg(ch.cast())?;
         sift_pdl_pg_index_close(parent, PDL_NO_LOCK)
     });
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_partition_ddl(stmt: *mut sift_abi::PgNode) {
+pub extern "C" fn sift_derived_partition_ddl(stmt: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>) {
+    let stmt = stmt.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
     pg_call(|| {
         let mut out = [0u64; 3];
         let kind = sift_pdl_ddl_stmt(stmt.cast(), out.as_mut_ptr().cast());

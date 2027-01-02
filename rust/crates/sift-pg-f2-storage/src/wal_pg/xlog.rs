@@ -678,7 +678,7 @@ fn du_op_del1_inner(r: &mut WriteDeletes) -> Result<(), SiftError> {
             }
             15 => guard(|| {
                 (crate::host::bindings().preagg.sift_derived_request_for_base_part)(
-                    r.relation,
+                    &*r.relation,
                     if r.mode != 0 { 4 } else { 1 },
                     r.result_code as u64,
                 )

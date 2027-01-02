@@ -72,7 +72,7 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
 ) -> c_int {
     unsafe {
         let mut ledger = SiftDerivedLedger::default();
-        let part_id = sift_derived_part_id(index);
+        let part_id = sift_derived_part_id(&*index);
         let scratch = if visit.is_some() {
             sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift derived part".as_ptr())
         } else {
@@ -232,7 +232,7 @@ pub(crate) fn status_read(
         let mut ledger = SiftDerivedLedger::default();
         let mut scope_root = SiftDerivedRecord::default();
         let rel = base.map_or(ptr::null_mut(), sift_abi::HostRel::as_ptr);
-        let binding = sift_derived_bound(heap.as_ptr(), index.as_ptr(), rel);
+        let binding = sift_derived_bound(heap, index, rel.as_ref());
         sift_derived_ledger_read(index.as_ptr(), ptr::from_ref(meta).cast(), &mut ledger, true);
         let mut mi = CInspectMetaInfo::default();
         sift_host_derived_inspect_meta_info(index, meta, &binding, &ledger, 0, &mut mi);

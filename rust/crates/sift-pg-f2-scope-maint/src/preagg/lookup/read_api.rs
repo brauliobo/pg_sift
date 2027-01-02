@@ -152,21 +152,16 @@ fn derived_list_open_impl(rel: &sift_abi::HostRel, part: &CSiftPart, load_deps: 
 crate::scope::store::pg::pg_safe_fns! {
     pub sift_derived_list_open(rel: *mut sift_abi::HostRel, part: *const CSiftPart) -> *mut SiftDerivedListPart => { { derived_list_open_impl(&*rel, &*part, true) } };
 }
-pub unsafe extern "C" fn sift_derived_list_open_query(
-    rel: *mut sift_abi::HostRel,
-    part: *const CSiftPart,
-) -> *mut SiftDerivedListPart {
-    unsafe { derived_list_open_impl(&*rel, &*part, false) }
+pub extern "C" fn sift_derived_list_open_query(rel: &sift_abi::HostRel, part: &CSiftPart) -> *mut SiftDerivedListPart {
+    derived_list_open_impl(rel, part, false)
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub sift_derived_list_open_plan(rel: *mut sift_abi::HostRel, part: *const CSiftPart,) -> *mut SiftDerivedListPart => { crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIST_OPEN_PLAN); { let part_ref = &*part; let sec = sift_part_section(part, SEC_DERIVED_LIST); if sec.is_null() { return ptr::null_mut(); } let (hdr, len) = read_dl_hdr_checked(&*rel, &*part, sec, true); let ncols = i32::from(part_ref.hdr().ncols); let rc = validate_list_header(&hdr, len, ncols); if rc == 1 || rc == 2 { let msg = if rc == 1 { c"the derived list header has invalid fields".as_ptr() } else { c"the embedded pre-aggregate lies outside the derived list".as_ptr() }; sift_host_lookup_seg_corrupt( rel, part_ref.hdr().part_gen, c"The derived list section is damaged: %s.".as_ptr(), msg, ); } let (dlp, old) = new_list(&*rel, &*part, hdr, c"sift derived list plan"); if hdr.where_str_len != 0 { if !span_ok(hdr.where_str_off, hdr.where_str_len, u64::from(hdr.preagg_off)) { sift_host_lookup_seg_corrupt( rel, part_ref.hdr().part_gen, c"The derived list predicate is invalid.".as_ptr(), ptr::null(), ); } let wlen = hdr.where_str_len as usize; let wbuf = callback_result(alloc_typed::<u8>(wlen + 1, false)); sift_part_read_section_bytes( rel, part, sec, u64::from(hdr.where_str_off), u64::from(hdr.where_str_len), wbuf.cast(), ); if opt_slice(wbuf, wlen).contains(&0) { sift_host_lookup_seg_corrupt( rel, part_ref.hdr().part_gen, c"The derived list predicate is invalid.".as_ptr(), ptr::null(), ); } wbuf.add(wlen).write(0); (*dlp).where_str = wbuf.cast(); } drop(old); dlp } };
 }
-pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPart) {
+pub extern "C" fn sift_derived_list_load_deps(dlp: Option<&SiftDerivedListPart>) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIST_LOAD_DEPS);
-    unsafe {
-        if let Some(list) = dlp.as_ref() {
-            load_deps(list);
-        }
+    if let Some(list) = dlp {
+        load_deps(list);
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
@@ -175,23 +170,18 @@ crate::scope::store::pg::pg_safe_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub sift_derived_list_raw_cube(dlp: *const SiftDerivedListPart) -> *mut CLookupRawCubePart => { { let Some(list) = dlp.as_ref().filter(|list| list.has_raw_cube) else { return ptr::null_mut() }; *list.raw_cube.get_or_init(|| { sift_lookup_raw_open( &*list.source, &*list.part, <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(list.cx.cast()), ) .map_or(ptr::null_mut(), ptr::from_mut) }) } };
 }
-pub unsafe extern "C" fn sift_derived_list_close(dlp: *mut SiftDerivedListPart) {
-    unsafe { MemoryContextDelete((*dlp).cx.cast()) };
+pub extern "C" fn sift_derived_list_close(dlp: &mut SiftDerivedListPart) {
+    unsafe { MemoryContextDelete(dlp.cx.cast()) };
 }
 pub fn sift_derived_list_granule_dependent(list: &SiftDerivedListPart, g: u32) -> bool {
     load_deps(list);
     list.is_dependent(g)
 }
-pub unsafe extern "C" fn sift_derived_list_matches_view(
-    part: *const SiftDerivedListPart,
-    view: *const CDerivedListBuildView,
-) -> bool {
+pub extern "C" fn sift_derived_list_matches_view(part: &SiftDerivedListPart, view: &CDerivedListBuildView) -> bool {
+    if view.snapshot.is_null() {
+        return false;
+    }
     unsafe {
-        let view = &*view;
-        let part = &*part;
-        if view.snapshot.is_null() {
-            return false;
-        }
         let ha = &*(&raw const part.hdr).cast::<[u8; 168]>();
         let hb = &*(&raw const view.header).cast::<[u8; 168]>();
         let wa = if part.where_str.is_null() { None } else { Some(CStr::from_ptr(part.where_str).to_bytes()) };

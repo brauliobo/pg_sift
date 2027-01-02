@@ -70,7 +70,8 @@ impl SlcLookupState {
             );
             let from_scope = !scope_opt.is_null();
             let source = if from_scope {
-                let decl = sift_list_lookup_parse(scope_opt, ptr::null());
+                let decl =
+                    sift_list_lookup_parse(sift_pg_base::pg::borrow::PgRef::from_raw(scope_opt.cast_mut()), None);
                 if decl.is_null() {
                     return None;
                 }
@@ -80,8 +81,8 @@ impl SlcLookupState {
                     schema: st.schema.cast::<CColSchema>(),
                     decl: decl.cast(),
                 }
-            } else if !sift_list_lookup_option(base_rel).is_null() {
-                sift_list_lookup_source(base_rel)
+            } else if !sift_list_lookup_option(&*base_rel).is_null() {
+                sift_list_lookup_source(&*base_rel)
             } else {
                 return None;
             };

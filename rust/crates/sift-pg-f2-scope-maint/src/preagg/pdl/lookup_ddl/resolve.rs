@@ -381,36 +381,35 @@ pub(crate) fn list_lookup_resolve_rs(
 }
 /* ---- C-ABI Exports ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pdl_validate_list_lookup(value: *const c_char) {
-    if !value.is_null() {
-        pg_call(|| {
-            let _ = list_lookup_parse_rs(value, c"".as_ptr())?;
-            Ok(())
-        });
+pub extern "C" fn sift_rs_pdl_validate_list_lookup(value: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) {
+    if let Some(value) = value {
+        pg_call(|| list_lookup_parse_rs(value.as_ptr().cast_const(), c"".as_ptr()).map(drop));
     }
 }
-pub unsafe extern "C" fn sift_list_lookup_option(index: *mut sift_abi::HostRel) -> *const c_char {
-    list_lookup_option_ptr(unsafe { &*index.cast::<sift_abi::HostRel>() })
+pub extern "C" fn sift_list_lookup_option(index: &sift_abi::HostRel) -> *const c_char {
+    list_lookup_option_ptr(index)
 }
-pub unsafe extern "C" fn sift_list_lookup_source(index: *mut sift_abi::HostRel) -> CListLookupSource {
+pub extern "C" fn sift_list_lookup_source(index: &sift_abi::HostRel) -> CListLookupSource {
     let mut out =
         CListLookupSource { index: ptr::null_mut(), base: ptr::null_mut(), schema: ptr::null(), decl: ptr::null() };
     pg_call(|| {
-        out = list_lookup_source_rs(unsafe { &*index })?;
+        out = list_lookup_source_rs(index)?;
         Ok(())
     });
     out
 }
-pub unsafe extern "C" fn sift_list_lookup_parse(p: *const c_char, unnest: *const c_char) -> *mut SiftListLookupDecl {
+pub extern "C" fn sift_list_lookup_parse(
+    p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+    unnest: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>,
+) -> *mut SiftListLookupDecl {
+    let (p, unnest) =
+        (p.map_or(ptr::null(), |x| x.as_ptr().cast_const()), unnest.map_or(ptr::null(), |x| x.as_ptr().cast_const()));
     pg_call_val(|| list_lookup_parse_rs(p, unnest)).cast()
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_list_lookup_validate(value: *const c_char) {
-    if !value.is_null() {
-        pg_call(|| {
-            let _ = list_lookup_parse_rs(value, ptr::null())?;
-            Ok(())
-        });
+pub extern "C" fn sift_list_lookup_validate(value: Option<sift_pg_base::pg::borrow::PgRef<'_, c_char>>) {
+    if let Some(value) = value {
+        pg_call(|| list_lookup_parse_rs(value.as_ptr().cast_const(), ptr::null()).map(drop));
     }
 }
 pub extern "C" fn sift_list_lookup_prepare_error(code: c_int) -> bool {

@@ -438,7 +438,7 @@ fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    refresh_try_catch(c: &mut RefreshTryCtx<'_>) => { { let build = &mut *c.build; sift_derived_list_view_end(build.lookup_view.take().map(|v| v.handle).as_ptr()); sift_f2s_bridge_build_end(c.bridge_pin, false); sift_f2s_lineage_consumer_end(c.lineage_consumer); c.lineage_consumer = -1; sift_horizon_read_unguard(c.base_rel.cast(), c.guarded); if c.scope_snapshot { sift_host_derived_scope_snapshot_end(build); } if build.ledger.output.open { sift_derived_output_end(build); } if let Some(input) = c.previous.input { input.close(); } (*c.build).guard.finish(false); } };
+    refresh_try_catch(c: &mut RefreshTryCtx<'_>) => { { let build = &mut *c.build; sift_derived_list_view_end(build.lookup_view.take().map(|v| v.handle).as_ptr().as_mut()); sift_f2s_bridge_build_end(c.bridge_pin, false); sift_f2s_lineage_consumer_end(c.lineage_consumer); c.lineage_consumer = -1; sift_horizon_read_unguard(c.base_rel.cast(), c.guarded); if c.scope_snapshot { sift_host_derived_scope_snapshot_end(build); } if build.ledger.output.open { sift_derived_output_end(build); } if let Some(input) = c.previous.input { input.close(); } (*c.build).guard.finish(false); } };
 }
 pub(crate) unsafe fn sift_derived_refresh(
     heap: &sift_abi::HostRel,

@@ -194,7 +194,7 @@ pub fn sift_transform_preagg_caps(rel: &HostRel) -> PreaggCaps {
         let mut found = false;
         for &oid in sift_pg_base::guard::opt_slice(oids_p, n) {
             if crate::storage::compact::runner::f2cv_op::sift_f2c_index_am(oid) != preagg_am
-                || (is_index && (crate::host::bindings().preagg.sift_derived_base_oid)(heap.cast(), oid) != baseoid)
+                || (is_index && (crate::host::bindings().preagg.sift_derived_base_oid)(&*heap, oid) != baseoid)
             {
                 continue;
             }

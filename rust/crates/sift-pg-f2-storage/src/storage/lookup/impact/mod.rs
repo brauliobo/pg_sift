@@ -142,7 +142,7 @@ fn verify_first_payload_identity(
             let ok = if !dlp.is_null() {
                 let dh = &(*dlp).hdr;
                 let vh = view.header();
-                (crate::host::bindings().preagg.sift_derived_list_matches_view)(dlp, view.handle.as_ptr())
+                (crate::host::bindings().preagg.sift_derived_list_matches_view)(&*dlp, &*view.handle.as_ptr())
                     && dh.entity_rel_loc == vh.entity_rel_loc
                     && dh.entity_jrnl_loc == vh.entity_jrnl_loc
                     && dh.lookup_rel_loc == vh.lookup_rel_loc
@@ -497,7 +497,7 @@ pub fn sift_lookup_plan_part(
             };
             let entry = pc_ref.entry(range.payload_id).or_insert_with(|| {
                 let view_ok =
-                    (crate::host::bindings().preagg.sift_derived_list_matches_view)(list, view.handle.as_ptr());
+                    (crate::host::bindings().preagg.sift_derived_list_matches_view)(list, &*view.handle.as_ptr());
                 PlanPayloadEntry::new((*part).hdr().ngranules, view_ok, hdr_stamp_bytes(&list.hdr))
             });
             {

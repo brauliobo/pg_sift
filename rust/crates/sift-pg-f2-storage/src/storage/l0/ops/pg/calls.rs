@@ -213,26 +213,14 @@ impl BaseChange {
 
 /// Asks for what is derived from the relation to follow.
 pub fn request_derived(rel: &HostRel, change: BaseChange) -> Result<(), SiftError> {
-    // SAFETY: the relation is open.
-    Ok(guard(|| unsafe {
-        (crate::host::bindings().preagg.sift_derived_request_for_base_part)(rel.as_ptr(), change.0, 0)
-    })?)
+    Ok(guard(|| (crate::host::bindings().preagg.sift_derived_request_for_base_part)(rel, change.0, 0))?)
 }
 /// Counts rows of a subtransaction that what is derived from the relation has to take in.
 pub fn queue_derived(rel: &HostRel, change: BaseChange, runs: &[(u32, usize)]) -> Result<(), SiftError> {
     sift_l0_phase_visit(3, 0);
-    // SAFETY: the relation is open.
     Ok(guard(|| {
         for &(subxid, count) in runs {
-            unsafe {
-                (crate::host::bindings().preagg.sift_derived_queue_change)(
-                    rel.as_ptr(),
-                    change.0,
-                    subxid,
-                    count as u64,
-                    false,
-                )
-            };
+            (crate::host::bindings().preagg.sift_derived_queue_change)(rel, change.0, subxid, count as u64, false);
         }
     })?)
 }

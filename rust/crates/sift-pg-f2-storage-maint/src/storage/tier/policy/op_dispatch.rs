@@ -144,7 +144,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     };
                     let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit(a.rel, &ed);
                     if a.b2 {
-                        (crate::host::bindings().preagg.sift_derived_request_for_base)(a.rel.cast());
+                        (crate::host::bindings().preagg.sift_derived_request_for_base)(&*a.rel);
                     }
                 }
                 16 => {

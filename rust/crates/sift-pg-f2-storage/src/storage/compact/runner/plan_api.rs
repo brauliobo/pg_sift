@@ -105,15 +105,13 @@ pub fn sift_hybrid_lookup_open(h: &CSiftHybridCtx<'_>, inp: &mut HybridInput<'_>
             return;
         }
 
-        if !(crate::host::bindings().preagg.sift_derived_list_matches_view)(
-            part.cast(),
-            ptr::from_ref(view).cast_mut().cast(),
-        ) || !(crate::host::bindings().preagg.sift_derived_list_mvcc_ok)(part.cast(), view.snapshot)
+        if !(crate::host::bindings().preagg.sift_derived_list_matches_view)(&*part, view)
+            || !(crate::host::bindings().preagg.sift_derived_list_mvcc_ok)(&*part, &*view.snapshot)
         {
-            (crate::host::bindings().preagg.sift_derived_list_close)(part);
+            (crate::host::bindings().preagg.sift_derived_list_close)(&mut *part);
             return;
         }
-        (crate::host::bindings().preagg.sift_derived_list_unlock)(part);
+        (crate::host::bindings().preagg.sift_derived_list_unlock)(&*part);
         inp.derived = part.as_ref();
         let mut len = 0u64;
         let raw = sift_part_read_section(h.rel.as_ptr(), inp.part.open().raw().as_ptr(), SEC_DERIVED_LIST, &mut len)

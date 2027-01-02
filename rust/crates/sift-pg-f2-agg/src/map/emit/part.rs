@@ -37,11 +37,11 @@ pub(crate) use crate::leaf::pg_context::bms_free as sift_pg_map_bms_free;
 pub(crate) use sift_pg_base::pg::externs::{MemoryContextDelete, MemoryContextReset};
 #[inline]
 pub(crate) fn sift_derived_list_unlock(derived: &mut SiftDerivedListPart) {
-    unsafe { sift_pg_f2_scope::preagg::lookup::orch::sift_derived_list_unlock(ptr::from_mut(derived).cast()) };
+    sift_pg_f2_scope::preagg::lookup::orch::sift_derived_list_unlock(derived);
 }
 #[inline]
 pub(crate) fn sift_derived_list_close(derived: &mut SiftDerivedListPart) {
-    unsafe { sift_pg_f2_scope::preagg::lookup::read_api::sift_derived_list_close(ptr::from_mut(derived).cast()) };
+    sift_pg_f2_scope::preagg::lookup::read_api::sift_derived_list_close(derived);
 }
 #[inline]
 pub(crate) fn sift_pg_map_mcxt_reset(cx: Option<&mut sift_abi::HostMemCtx>, delete_children: bool) {

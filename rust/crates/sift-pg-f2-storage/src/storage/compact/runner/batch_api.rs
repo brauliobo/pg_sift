@@ -42,7 +42,7 @@ use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::pg::{LockMode, PartLock, xact};
 #[inline]
 pub fn sift_derived_list_view_end(view: &mut crate::storage::lookup::route::CDerivedListBuildView) {
-    unsafe { (crate::host::bindings().preagg.sift_derived_list_view_end)(ptr::from_mut(view).cast()) };
+    (crate::host::bindings().preagg.sift_derived_list_view_end)(Some(view));
 }
 use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2c_bridge_slot_push, sift_f2c_bridge_slots_finish, sift_f2c_compact_note,
@@ -279,7 +279,7 @@ pub fn sift_compact_batch_publish_try(b: &mut CSiftCompactBatch) -> Result<bool,
         if !ok {
             return Ok(false);
         }
-        pg_try_void(move || (crate::host::bindings().preagg.sift_derived_request_for_base)(rel.cast()))?;
+        pg_try_void(move || (crate::host::bindings().preagg.sift_derived_request_for_base)(&*rel))?;
         Ok(true)
     }
 }

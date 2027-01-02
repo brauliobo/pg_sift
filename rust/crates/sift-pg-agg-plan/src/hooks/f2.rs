@@ -7,7 +7,7 @@ crate::agg_plan_hooks! {
     [] safe fn projection_of_scan(plan: &sift_pg_sys::pg::CustomScan) -> Result<sift_pg_sys::pg::Oid, sift_host::SiftError>;
     [unsafe ] unsafe fn sift_agg_preagg_granule_cells(view: Option<&sift_abi::handles::SiftCardStatsView>, ix: Option<&sift_abi::HostIndexOptInfo>, spec: &sift_abi::handles::SiftAggSpec, g_rows: f64) -> Result<f64, sift_host::SiftError>;
     [unsafe extern "C" ] unsafe fn sift_agg_preagg_has_elem_distinct(rel: *mut sift_abi::HostRel) -> bool;
-    [unsafe extern "C" ] unsafe fn sift_derived_plan_base_oid(heap: *mut sift_abi::HostRel, indexoid: u32) -> u32;
+    [extern "C" ] safe fn sift_derived_plan_base_oid(heap: &sift_abi::HostRel, indexoid: u32) -> u32;
     [unsafe extern "C" ] unsafe fn sift_derived_predicate_ok(predicate: *mut sift_abi::PgList, require_leakproof: bool) -> bool;
     [] safe fn scope_spec_ints(s: &crate::plan::abi::scope::CScopeSpec) -> Vec<i32>;
     [] safe fn scope_spec_extra_ints(s: &crate::plan::abi::scope::CScopeSpec) -> Vec<i32>;

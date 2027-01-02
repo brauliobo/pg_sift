@@ -145,49 +145,34 @@ crate::scope::store::pg::pg_safe_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub sift_derived_list_dirty_view(cache: *mut sift_abi::HostLookupCache, h: *const CDerivedListHdr,) -> *const SiftLookupDirtyView => { { let c = cache.cast::<CDerivedListCache>(); let hdr = h; let hdr_ref = &*hdr; sift_host_lookup_phase_visit(1); let c_ref = &*c; let r = &c_ref.r; if !sift_host_lookup_locators_match(&*((&raw const *r).cast()), hdr.cast()) { return ptr::null(); } let dkey = [ SiftConnStamp { lineage: hdr_ref.entity_stamp.lineage, xmin: hdr_ref.entity_stamp.xmin, reserved: 0 }, SiftConnStamp { lineage: hdr_ref.lookup_stamp.lineage, xmin: hdr_ref.lookup_stamp.xmin, reserved: 0 }, ]; let kind = if !c_ref.validation.is_null() { SIFT_BUDGET_WORK_MEM } else { SIFT_BUDGET_MAINT_MEM }; let budget = (sift_mem_budget_bytes(kind, 1, 1) / 8).max(128 * 1024).min(8 * 1024 * 1024); let (found, need_reset) = sift_rs_dirty_view_probe(&mut *c_ref.rs_cache.cast(), &*ptr::from_ref(&dkey).cast(), budget); if let Some(view) = found { return view.as_ptr().cast(); } if !sift_host_lookup_validation_room(c.cast(), SIFT_MEM_MAX_BLOCK as usize) { return ptr::null(); } if (*c).dirty_cx.is_null() { (*c).dirty_cx = sift_mem_allocset_create((*c).cx.cast(), c"sift lookup dirty views".as_ptr()).cast(); } else if need_reset { MemoryContextReset((*c).dirty_cx); } let c_ref = &*c; let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(c_ref.dirty_cx); let entry = host_alloc_array::<CLookupDirtyView>(1, true); (*entry).key = dkey; let _ = sift_host_lookup_fill_dirty_view( entry, &*((&raw const *r).cast()), c_ref.snap.cast::<sift_abi::HostSnap>().as_ref(), hdr.cast(), ); drop(_mcxt); let ebytes = size_of::<CLookupDirtyView>() + (((*entry).entity_ids.n + (*entry).map_hashes.n) as usize) * size_of::<i64>(); pg_global::result(|| sift_rs_dirty_view_insert(&mut *c_ref.rs_cache.cast(), &*entry.cast(), ebytes)); entry.cast() } };
 }
-pub unsafe extern "C" fn sift_derived_list_mvcc_ok(
-    dlp: *const SiftDerivedListPart,
-    snap: *mut sift_abi::HostSnap,
-) -> bool {
-    unsafe {
-        let flags = (*dlp).hdr.flags;
-        sift_host_lookup_mvcc_lock(dlp, &*snap, (flags & SIFT_DERIVED_LIST_BYPASS_ONLY) == 0)
-    }
+pub extern "C" fn sift_derived_list_mvcc_ok(dlp: &SiftDerivedListPart, snap: &sift_abi::HostSnap) -> bool {
+    sift_host_lookup_mvcc_lock(dlp, snap, (dlp.hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) == 0)
 }
-pub unsafe extern "C" fn sift_derived_list_mvcc_bypass(
-    dlp: *const SiftDerivedListPart,
-    snap: *mut sift_abi::HostSnap,
-) -> bool {
-    unsafe {
-        let list = &*dlp;
-        let by_granule = if list.deps_loaded() {
-            list.granule_section().is_some()
-        } else {
-            (list.hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) == 0
-                && !sift_part_section(list.part, sift_f2_wire::tags::SiftSectionTag::SecLookupDeps as u16).is_null()
-        };
-        (by_granule || list.list_deps().lists_dependents()) && sift_host_lookup_mvcc_lock(dlp, &*snap, false)
-    }
+pub extern "C" fn sift_derived_list_mvcc_bypass(list: &SiftDerivedListPart, snap: &sift_abi::HostSnap) -> bool {
+    let by_granule = if list.deps_loaded() {
+        list.granule_section().is_some()
+    } else {
+        (list.hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) == 0
+            && !unsafe { sift_part_section(list.part, sift_f2_wire::tags::SiftSectionTag::SecLookupDeps as u16) }
+                .is_null()
+    };
+    (by_granule || list.list_deps().lists_dependents()) && sift_host_lookup_mvcc_lock(list, snap, false)
 }
-pub unsafe extern "C" fn sift_derived_list_unlock(dlp: *const SiftDerivedListPart) {
+pub extern "C" fn sift_derived_list_unlock(dlp: &SiftDerivedListPart) {
+    if dlp.mvcc_cached.get() {
+        return;
+    }
+    let h = &dlp.hdr;
     unsafe {
-        let dlp = &*dlp;
-        if dlp.mvcc_cached.get() {
-            return;
-        }
-        let h = &dlp.hdr;
         UnlockRelationOid(h.lookup_jrnl_oid, ACCESS_SHARE_LOCK);
         UnlockRelationOid(h.lookup_relid, ACCESS_SHARE_LOCK);
         UnlockRelationOid(h.entity_jrnl_oid, ACCESS_SHARE_LOCK);
         UnlockRelationOid(h.entity_relid, ACCESS_SHARE_LOCK);
     }
 }
-pub unsafe extern "C" fn sift_derived_list_view_end(view: *mut CDerivedListBuildView) {
-    if view.is_null() {
-        return;
-    }
+pub extern "C" fn sift_derived_list_view_end(view: Option<&mut CDerivedListBuildView>) {
+    let Some(v) = view else { return };
     unsafe {
-        let v = &mut *view;
         if !v.cache.is_null() {
             let c = v.cache.cast::<CDerivedListCache>();
             let lock = if (*c).published { NO_LOCK } else { ACCESS_SHARE_LOCK };
@@ -210,13 +195,13 @@ pub unsafe extern "C" fn sift_derived_list_view_end(view: *mut CDerivedListBuild
     }
 }
 crate::scope::store::pg::pg_safe_fns! {
-    prepare_view(index: &sift_abi::HostRel, binding: Option<&CListLookupSource>) -> CDerivedListBuildView => { { let mut view = <CDerivedListBuildView as FromZeros>::new_zeroed(); let enabled = if let Some(binding) = binding { !(*binding).decl.is_null() } else { !sift_list_lookup_option(index.as_ptr()).is_null() && !sift_preagg_decl_disabled(crate::host::sift_col_options_preagg(index.as_ptr()).cast()) }; if !enabled { return view; } let parent = sift_f2c_current_mem_ctx().cast::<u8>(); let cx = sift_mem_allocset_create(parent.cast(), c"sift derived list snapshot".as_ptr()); let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()); let source = if let Some(binding) = binding { *binding } else { sift_list_lookup_source(index.as_ptr()) }; let mut r = CListLookupResolved::default(); view.status = sift_list_lookup_resolve(&source, &mut *((&raw mut r).cast()), false, ptr::null()); if view.status == SIFT_LOOKUP_OK { view = sift_derived_cache_prepare_view(&*((&raw const r).cast()), sift_pg_base::pg::context(parent.cast())); if !view.snapshot.is_null() && !r.where_str.is_null() { view.where_str = MemoryContextStrdup(parent.cast(), r.where_str); } } sift_list_lookup_resolved_close( (&raw mut r).cast(), if !view.probe.is_null() { NO_LOCK } else { ACCESS_SHARE_LOCK }, ); drop(_mcxt); MemoryContextDelete(cx.cast()); if !view.snapshot.is_null() { view.cx = parent.cast(); } view } };
+    prepare_view(index: &sift_abi::HostRel, binding: Option<&CListLookupSource>) -> CDerivedListBuildView => { { let mut view = <CDerivedListBuildView as FromZeros>::new_zeroed(); let enabled = if let Some(binding) = binding { !(*binding).decl.is_null() } else { !sift_list_lookup_option(index).is_null() && !sift_preagg_decl_disabled(crate::host::sift_col_options_preagg(index.as_ptr()).cast()) }; if !enabled { return view; } let parent = sift_f2c_current_mem_ctx().cast::<u8>(); let cx = sift_mem_allocset_create(parent.cast(), c"sift derived list snapshot".as_ptr()); let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()); let source = if let Some(binding) = binding { *binding } else { sift_list_lookup_source(index) }; let mut r = CListLookupResolved::default(); view.status = sift_list_lookup_resolve(&source, &mut *((&raw mut r).cast()), false, ptr::null()); if view.status == SIFT_LOOKUP_OK { view = sift_derived_cache_prepare_view(&*((&raw const r).cast()), sift_pg_base::pg::context(parent.cast())); if !view.snapshot.is_null() && !r.where_str.is_null() { view.where_str = MemoryContextStrdup(parent.cast(), r.where_str); } } sift_list_lookup_resolved_close( (&raw mut r).cast(), if !view.probe.is_null() { NO_LOCK } else { ACCESS_SHARE_LOCK }, ); drop(_mcxt); MemoryContextDelete(cx.cast()); if !view.snapshot.is_null() { view.cx = parent.cast(); } view } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub sift_derived_list_prepare(index: *mut sift_abi::HostRel) -> CDerivedListBuildView => { { prepare_view(&*index, None) } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_derived_list_prepare_on(source: &CListLookupSource, defer_busy: bool) -> CDerivedListBuildView => { { let src = source; let mut view = prepare_view(sift_pg_base::pg::held((*src).index), Some(src)); if view.status != SIFT_LOOKUP_OK { sift_derived_list_view_end(&mut view); if !defer_busy || (view.status != SIFT_LOOKUP_BUSY && view.status != SIFT_LOOKUP_SNAPSHOT) { sift_host_lookup_unavailable_status(src, view.status); } } view } };
+    pub(crate) sift_derived_list_prepare_on(source: &CListLookupSource, defer_busy: bool) -> CDerivedListBuildView => { { let src = source; let mut view = prepare_view(sift_pg_base::pg::held((*src).index), Some(src)); if view.status != SIFT_LOOKUP_OK { sift_derived_list_view_end(Some(&mut view)); if !defer_busy || (view.status != SIFT_LOOKUP_BUSY && view.status != SIFT_LOOKUP_SNAPSHOT) { sift_host_lookup_unavailable_status(src, view.status); } } view } };
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) sift_derived_list_view_cache(source: *const c_void, ncols: c_int, view: *mut CDerivedListBuildView,) -> *mut sift_abi::HostLookupCache => { { if view.is_null() || (*view).snapshot.is_null() || (*view).cache_failed { return ptr::null_mut(); } let view_ref = &*view; if !view_ref.cache.is_null() { let cur = view_ref.cache.cast::<CDerivedListCache>(); if (*cur).ncols == ncols { return cur.cast(); } } let cx = if !view_ref.cx.is_null() { view_ref.cx } else { sift_f2c_current_mem_ctx().cast() }; let cache = sift_derived_cache_open(source.cast(), ncols, view, ptr::null_mut(), cx.cast(), ptr::null_mut()); if cache.is_null() { (*view).cache_failed = true; return ptr::null_mut(); } let view_ref = &mut *view; if view_ref.cache.is_null() { view_ref.cache = cache.cast(); } cache.cast() } };
@@ -225,10 +210,10 @@ crate::scope::store::pg::pg_safe_fns! {
     pub sift_host_lookup_begin_open(source: *const c_void, ncols: c_int, view: *mut CDerivedListBuildView, cx: *mut sift_abi::HostMemCtx, owns_cache_out: *mut bool, schema_out: *mut *const c_void,) -> *mut sift_abi::HostLookupCache => { { let src = source.cast::<CListLookupSource>(); let v = view; *owns_cache_out = false; *schema_out = (*src).schema.cast(); if !v.is_null() { if (*v).snapshot.is_null() || (*v).cache_failed { return ptr::null_mut(); } return sift_derived_list_view_cache(source, ncols, v); } if (*src).decl.is_null() { return ptr::null_mut(); } let cache = sift_derived_cache_open(src, ncols, ptr::null(), ptr::null_mut(), cx, ptr::null_mut()); if !cache.is_null() { *owns_cache_out = true; } cache.cast() } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_lookup_planner_open(index: &sift_abi::HostRel, source: &CListLookupSource, p: &mut CLookupPlannerFull,) => { { *p = sift_pg_base::zero::FromZeros::new_zeroed(); p.view = sift_derived_list_prepare_on(source, true); if p.view.status != SIFT_LOOKUP_OK || p.view.snapshot.is_null() { sift_derived_list_view_end(&mut p.view); return; } p.view.cx = sift_f2c_current_mem_ctx().cast(); p.verdict = sift_preagg_verdict(Some(index)).cast(); p.ready = true; p.owns_locks = !p.view.probe.is_null(); } };
+    pub(crate) sift_lookup_planner_open(index: &sift_abi::HostRel, source: &CListLookupSource, p: &mut CLookupPlannerFull,) => { { *p = sift_pg_base::zero::FromZeros::new_zeroed(); p.view = sift_derived_list_prepare_on(source, true); if p.view.status != SIFT_LOOKUP_OK || p.view.snapshot.is_null() { sift_derived_list_view_end(Some(&mut p.view)); return; } p.view.cx = sift_f2c_current_mem_ctx().cast(); p.verdict = sift_preagg_verdict(Some(index)).cast(); p.ready = true; p.owns_locks = !p.view.probe.is_null(); } };
 }
 crate::scope::store::pg::pg_safe_fns! {
-    pub(crate) sift_lookup_planner_close(p: &mut CLookupPlannerFull) => { if !p.ready { return; } { let (mut entity_rel, mut entity_jrnl, mut lookup_rel) = (0u32, 0u32, 0u32); let (mut lookup_jrnl, mut entity_idx, mut unlock) = (0u32, 0u32, false); if p.owns_locks { entity_rel = p.view.header.entity_relid; entity_jrnl = p.view.header.entity_jrnl_oid; lookup_rel = p.view.header.lookup_relid; lookup_jrnl = p.view.header.lookup_jrnl_oid; entity_idx = p.view.stamps.entity; unlock = true; } sift_derived_list_view_end(&mut p.view); if unlock { if entity_idx != 0 { UnlockRelationOid(entity_idx, ACCESS_SHARE_LOCK); } if lookup_jrnl != 0 { UnlockRelationOid(lookup_jrnl, ACCESS_SHARE_LOCK); } if lookup_rel != 0 { UnlockRelationOid(lookup_rel, ACCESS_SHARE_LOCK); } if entity_jrnl != 0 { UnlockRelationOid(entity_jrnl, ACCESS_SHARE_LOCK); } if entity_rel != 0 { UnlockRelationOid(entity_rel, ACCESS_SHARE_LOCK); } } *p = sift_pg_base::zero::FromZeros::new_zeroed(); } };
+    pub(crate) sift_lookup_planner_close(p: &mut CLookupPlannerFull) => { if !p.ready { return; } { let (mut entity_rel, mut entity_jrnl, mut lookup_rel) = (0u32, 0u32, 0u32); let (mut lookup_jrnl, mut entity_idx, mut unlock) = (0u32, 0u32, false); if p.owns_locks { entity_rel = p.view.header.entity_relid; entity_jrnl = p.view.header.entity_jrnl_oid; lookup_rel = p.view.header.lookup_relid; lookup_jrnl = p.view.header.lookup_jrnl_oid; entity_idx = p.view.stamps.entity; unlock = true; } sift_derived_list_view_end(Some(&mut p.view)); if unlock { if entity_idx != 0 { UnlockRelationOid(entity_idx, ACCESS_SHARE_LOCK); } if lookup_jrnl != 0 { UnlockRelationOid(lookup_jrnl, ACCESS_SHARE_LOCK); } if lookup_rel != 0 { UnlockRelationOid(lookup_rel, ACCESS_SHARE_LOCK); } if entity_jrnl != 0 { UnlockRelationOid(entity_jrnl, ACCESS_SHARE_LOCK); } if entity_rel != 0 { UnlockRelationOid(entity_rel, ACCESS_SHARE_LOCK); } } *p = sift_pg_base::zero::FromZeros::new_zeroed(); } };
 }
 
 sift_pg_base::from_zeros!(CLookupPlannerFull);
