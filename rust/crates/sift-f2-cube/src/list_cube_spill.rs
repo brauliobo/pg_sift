@@ -197,16 +197,12 @@ impl SlcSpillState {
                 for _ in 0..nc {
                     cur.read_exact(&mut cbuf)?;
                     let cell = SiftScopeListCubeCell::decode(&cbuf)?;
-                    let gi = usize::from(cell.group_idx);
-                    if gi >= groups.len() || !groups[gi].is_complete() {
-                        continue;
-                    }
-                    let Some(mapped) = remap_str_ids(&cell.str_id, &group_smap[gi]) else {
+                    let Some((mapped, nval)) = remap_complete_group(groups, group_smap, cell.group_idx, &cell.str_id)
+                    else {
                         continue;
                     };
                     let key =
                         SlcCellKey { scope_key: min_sk, group_idx: cell.group_idx, month: cell.month, str_id: mapped };
-                    let nval = usize::from(groups[gi].nval).min(SIFT_SLC_MAX_VAL);
                     fold_slc_cell(key_cells.entry(key).or_default(), nval, &cell);
                 }
                 Ok(())
@@ -244,11 +240,8 @@ impl SlcSpillState {
                 off = mem_end;
                 for _ in 0..nc {
                     let cell = SiftScopeListCubePfCell::decode(&blob, &mut off)?;
-                    let gi = usize::from(cell.group_idx);
-                    if gi >= groups.len() || !groups[gi].is_complete() {
-                        continue;
-                    }
-                    let Some(mapped) = remap_str_ids(&cell.str_id, &group_smap[gi]) else {
+                    let Some((mapped, nval)) = remap_complete_group(groups, group_smap, cell.group_idx, &cell.str_id)
+                    else {
                         continue;
                     };
                     let key = SlcPfCellKey {
@@ -258,7 +251,6 @@ impl SlcSpillState {
                         day: cell.day,
                         str_id: mapped,
                     };
-                    let nval = usize::from(groups[gi].nval).min(SIFT_SLC_MAX_VAL);
                     fold_pf_cell(key_cells.entry(key).or_default(), nval, &members, &cell);
                 }
                 Ok(())
@@ -266,6 +258,20 @@ impl SlcSpillState {
             encode_pf_key_cells,
         )
     }
+}
+
+fn remap_complete_group(
+    groups: &[SiftScopeListCubeGroup],
+    group_smap: &[Vec<i32>],
+    group_idx: u8,
+    str_id: &[i32; crate::list_cube::SIFT_SLC_MAX_STR],
+) -> Option<([i32; crate::list_cube::SIFT_SLC_MAX_STR], usize)> {
+    let gi = usize::from(group_idx);
+    if gi >= groups.len() || !groups[gi].is_complete() {
+        return None;
+    }
+    let mapped = remap_str_ids(str_id, &group_smap[gi])?;
+    Some((mapped, usize::from(groups[gi].nval).min(SIFT_SLC_MAX_VAL)))
 }
 
 pub(crate) struct SpillCursor<'a> {

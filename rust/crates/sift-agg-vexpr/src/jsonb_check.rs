@@ -369,6 +369,18 @@ fn srf_arg_checked_for<H: JsonbCheckHost>(
     Ok(checked)
 }
 
+fn single_jsonb_srf<H: JsonbCheckHost>(
+    h: &mut H,
+    functions: PgPtr,
+) -> Result<Option<(&'static str, crate::ast::OpOrFuncInfo)>, H::Err> {
+    let fe = h.rtf_single_funcexpr(functions)?;
+    if fe == 0 {
+        return Ok(None);
+    }
+    let fi = h.op_or_func_info(fe)?;
+    Ok(jsonb_srf_want_type(fi.funcid).map(|want| (want, fi)))
+}
+
 /// Implements `sift_agg_has_jsonb_srf`.
 pub fn query_has_jsonb_srf<H: JsonbCheckHost>(h: &mut H, q: PgPtr) -> Result<bool, H::Err> {
     if q == 0 {
@@ -380,14 +392,8 @@ pub fn query_has_jsonb_srf<H: JsonbCheckHost>(h: &mut H, q: PgPtr) -> Result<boo
         if info.kind == RTEK_SUBQUERY && info.subquery != 0 && query_has_jsonb_srf(h, info.subquery)? {
             return Ok(true);
         }
-        if info.kind == RTEK_FUNCTION {
-            let fe = h.rtf_single_funcexpr(info.functions)?;
-            if fe != 0 {
-                let fi = h.op_or_func_info(fe)?;
-                if jsonb_srf_want_type(fi.funcid).is_some() {
-                    return Ok(true);
-                }
-            }
+        if info.kind == RTEK_FUNCTION && single_jsonb_srf(h, info.functions)?.is_some() {
+            return Ok(true);
         }
     }
     if h.query_has_sublinks(q)? {
@@ -417,18 +423,13 @@ pub fn strip_checked_srfs_query<H: JsonbCheckHost>(
         let info = h.rte_info(rte)?;
         if info.kind == RTEK_SUBQUERY && info.subquery != 0 {
             strip_checked_srfs_query(h, info.subquery, cur_stack, cx)?;
-        } else if info.kind == RTEK_FUNCTION {
-            let fe = h.rtf_single_funcexpr(info.functions)?;
-            if fe != 0 {
-                let fi = h.op_or_func_info(fe)?;
-                if let Some(want) = jsonb_srf_want_type(fi.funcid)
-                    && fi.nargs == 1
-                {
-                    let arg0 = h.list_nth(fi.args, 0)?;
-                    if srf_arg_checked_for(h, arg0, want, cur_stack, cx)? {
-                        h.rte_clear_functions(rte)?;
-                    }
-                }
+        } else if info.kind == RTEK_FUNCTION
+            && let Some((want, fi)) = single_jsonb_srf(h, info.functions)?
+            && fi.nargs == 1
+        {
+            let arg0 = h.list_nth(fi.args, 0)?;
+            if srf_arg_checked_for(h, arg0, want, cur_stack, cx)? {
+                h.rte_clear_functions(rte)?;
             }
         }
     }

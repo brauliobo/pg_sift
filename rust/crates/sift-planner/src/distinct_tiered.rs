@@ -229,8 +229,18 @@ impl TieredSetCore {
         true
     }
 
-    fn promote_slab_to_bitset(&mut self, acc: &mut Acc, h_slab: u32, mn: i64, mx: i64, val: u64) -> bool {
+    fn finish_bitset_acc(acc: &mut Acc, base: u64, bcls: usize, bh: u32, aux: i64) {
         let nan_bit = (acc.n as u64) & SIFT_TIER_NAN_BIT;
+        acc.v0 = base;
+        acc.v1 = (512u64 << bcls) as i64;
+        acc.aux = aux;
+        acc.n = (SIFT_TIER_BITSET
+            | nan_bit
+            | ((bcls as u64) << SIFT_TIER_CNT_SHIFT)
+            | (u64::from(bh) << SIFT_TIER_HANDLE_SHIFT)) as i64;
+    }
+
+    fn promote_slab_to_bitset(&mut self, acc: &mut Acc, h_slab: u32, mn: i64, mx: i64, val: u64) -> bool {
         let span = (mx as u64).wrapping_sub(mn as u64).wrapping_add(1);
         let bcls = bitset_class_for(span);
         let nbits = 512u64 << bcls;
@@ -251,13 +261,7 @@ impl TieredSetCore {
         }
         bitset_set(bits, val.wrapping_sub(base));
         self.pool_free(2, h_slab);
-        acc.v0 = base;
-        acc.v1 = nbits as i64;
-        acc.aux = 33;
-        acc.n = (SIFT_TIER_BITSET
-            | nan_bit
-            | ((bcls as u64) << SIFT_TIER_CNT_SHIFT)
-            | (u64::from(bh) << SIFT_TIER_HANDLE_SHIFT)) as i64;
+        Self::finish_bitset_acc(acc, base, bcls, bh, 33);
         true
     }
 
@@ -367,7 +371,6 @@ impl TieredSetCore {
         nbcls: usize,
         val: u64,
     ) -> bool {
-        let nan_bit = (acc.n as u64) & SIFT_TIER_NAN_BIT;
         let shift = old_base.wrapping_sub(new_base);
         let nwords = (old_nbits >> 6) as usize;
         let nh;
@@ -391,13 +394,7 @@ impl TieredSetCore {
             bitset_set(dst, val.wrapping_sub(new_base));
             self.pool_free(bcls, h);
         }
-        acc.v0 = new_base;
-        acc.v1 = (512u64 << nbcls) as i64;
-        acc.aux += 1;
-        acc.n = (SIFT_TIER_BITSET
-            | nan_bit
-            | ((nbcls as u64) << SIFT_TIER_CNT_SHIFT)
-            | (u64::from(nh) << SIFT_TIER_HANDLE_SHIFT)) as i64;
+        Self::finish_bitset_acc(acc, new_base, nbcls, nh, acc.aux + 1);
         true
     }
 

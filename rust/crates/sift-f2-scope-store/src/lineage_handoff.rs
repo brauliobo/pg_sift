@@ -188,6 +188,22 @@ fn event_handoff_valid(ev: &HandoffEventInput, read_bloom: u64) -> bool {
         && ev.maps_hold
 }
 
+fn record_handoff_event(
+    by_gen: &mut HashMap<u64, usize>,
+    produced_set: &mut HashSet<u64>,
+    gen_swaps: &mut Vec<(u64, u64)>,
+    max_gen: &mut u64,
+    ev: &HandoffEventInput,
+    dest_slot: usize,
+) {
+    by_gen.insert(ev.new_gen, dest_slot);
+    *max_gen = (*max_gen).max(ev.new_gen);
+    produced_set.insert(ev.new_gen);
+    for &og in &ev.old_gens {
+        gen_swaps.push((og, ev.new_gen));
+    }
+}
+
 /// Plans a metadata-only partmap handoff over `old_parts` and `events`.
 ///
 /// Mirrors `plan_handoff_map` in `src/col/f2/scope/lineage_handoff.c`.
@@ -291,19 +307,12 @@ pub fn plan_handoff_map_core(
             parts.len() - 1
         };
 
-        by_gen.insert(ev.new_gen, dest_slot);
-        max_gen = max_gen.max(ev.new_gen);
-        produced_set.insert(ev.new_gen);
-        for &og in &ev.old_gens {
-            gen_swaps.push((og, ev.new_gen));
-        }
+        record_handoff_event(&mut by_gen, &mut produced_set, &mut gen_swaps, &mut max_gen, ev, dest_slot);
     }
 
     let (nprod, extra_indices) = split_handoff_added(added_gens, &produced_set, allow_extra)?;
-    for p in &parts {
-        if handoff_gen_stale(&retired_set, &produced_set, &added_set, p.part_gen) {
-            return None;
-        }
+    if parts.iter().any(|p| handoff_gen_stale(&retired_set, &produced_set, &added_set, p.part_gen)) {
+        return None;
     }
 
     Some(HandoffMapPlanOutput {
@@ -479,24 +488,14 @@ pub fn plan_handoff_v3_runs(
                 consumed_retired.insert(og);
             }
         }
-        by_gen.insert(ev.new_gen, head);
-        max_gen = max_gen.max(ev.new_gen);
-        produced_set.insert(ev.new_gen);
-        for &og in &ev.old_gens {
-            gen_swaps.push((og, ev.new_gen));
-        }
+        record_handoff_event(&mut by_gen, &mut produced_set, &mut gen_swaps, &mut max_gen, ev, head);
     }
 
     let (nprod, extra_indices) = split_handoff_added(added_gens, &produced_set, allow_extra)?;
-    for &rg in retired {
-        if !consumed_retired.contains(&rg) {
-            return None;
-        }
-    }
-    for run in &work {
-        if handoff_gen_stale(&retired_set, &produced_set, &added_set, run.part_gen) {
-            return None;
-        }
+    if retired.iter().any(|rg| !consumed_retired.contains(rg))
+        || work.iter().any(|run| handoff_gen_stale(&retired_set, &produced_set, &added_set, run.part_gen))
+    {
+        return None;
     }
 
     runs.copy_from_slice(&work);

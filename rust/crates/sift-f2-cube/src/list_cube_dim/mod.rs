@@ -285,15 +285,14 @@ fn flush_dim_run<K: Copy + Eq + Hash + Ord, V>(
     dims: &[SiftScopeListCubeDimDesc],
     sp: &mut SlcSpillState,
     with_byte_len: bool,
-    group_of: impl Fn(&K) -> u8,
-    dim_of: impl Fn(&K) -> u8,
-    key_of: impl Fn(&K) -> i64,
+    meta_of: impl Fn(&K) -> (u8, u8, i64),
     encode: impl FnMut(&[(K, V)], &mut Vec<u8>),
 ) -> Result<(), SiftError> {
     let mut kept: Vec<(K, V)> = cells
         .drain()
         .filter(|(k, _)| {
-            groups.get(usize::from(group_of(k))).is_some_and(|g| g.is_complete()) && dim_is_complete(dims, dim_of(k))
+            let (gi, di, _) = meta_of(k);
+            groups.get(usize::from(gi)).is_some_and(|g| g.is_complete()) && dim_is_complete(dims, di)
         })
         .collect();
     cells.shrink_to_fit();
@@ -301,7 +300,7 @@ fn flush_dim_run<K: Copy + Eq + Hash + Ord, V>(
         return Ok(());
     }
     sift_host::sort::sort_by_key(&mut kept[..], |a| a.0);
-    let span = sp.write_grouped_run(&kept, key_of, with_byte_len, encode)?;
+    let span = sp.write_grouped_run(&kept, |k| meta_of(k).2, with_byte_len, encode)?;
     if with_byte_len {
         sp.pf_runs.push(span);
     } else {
@@ -404,9 +403,7 @@ impl ListDimCubeBuilder {
                     &self.dims,
                     sp,
                     false,
-                    |k| k.group_idx,
-                    |k| k.dim_idx,
-                    |k| k.scope_key,
+                    |k| (k.group_idx, k.dim_idx, k.scope_key),
                     encode_dim_elem_key_cells,
                 )
                 .is_ok()
@@ -429,9 +426,7 @@ impl ListDimCubeBuilder {
                     &self.dims,
                     sp,
                     true,
-                    |k| k.group_idx,
-                    |k| k.dim_idx,
-                    |k| k.scope_key,
+                    |k| (k.group_idx, k.dim_idx, k.scope_key),
                     encode_dim_pf_key_cells,
                 )
                 .is_ok()
@@ -545,9 +540,7 @@ impl ListDimCubeBuilder {
                 &self.dims,
                 &mut sp,
                 false,
-                |k| k.group_idx,
-                |k| k.dim_idx,
-                |k| k.scope_key,
+                |k| (k.group_idx, k.dim_idx, k.scope_key),
                 encode_dim_elem_key_cells,
             )?;
             flush_dim_run(
@@ -556,9 +549,7 @@ impl ListDimCubeBuilder {
                 &self.dims,
                 &mut sp,
                 true,
-                |k| k.group_idx,
-                |k| k.dim_idx,
-                |k| k.scope_key,
+                |k| (k.group_idx, k.dim_idx, k.scope_key),
                 encode_dim_pf_key_cells,
             )?;
             let dims = &self.dims;

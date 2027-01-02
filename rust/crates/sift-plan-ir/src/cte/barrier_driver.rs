@@ -712,6 +712,9 @@ fn barrier_outer_quals_ok<H: CteBarrierHost>(h: &mut H, quals: Node<H>) -> AstRe
     Ok(Some(folded))
 }
 
+const BARRIER_BASE_BAD_FLAGS: u32 =
+    PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET | PG_Q_HAS_HAVING | PG_Q_HAS_SETOPS | PG_Q_HAS_ROWMARKS | PG_Q_HAS_SRFS;
+
 /// Public entry for `sift_cte_mat_barrier_props`.
 pub fn run_mat_barrier_props<H: CteBarrierHost>(
     h: &mut H,
@@ -725,10 +728,12 @@ pub fn run_mat_barrier_props<H: CteBarrierHost>(
 ) -> AstResult<H, BarrierPropsResult<Node<H>>> {
     let qi = h.query_info(q);
     let fqi = h.query_info(f);
-    const BAD: u32 =
-        PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET | PG_Q_HAS_HAVING | PG_Q_HAS_SETOPS | PG_Q_HAS_ROWMARKS | PG_Q_HAS_SRFS;
     let raw_quals = if fqi.jointree.is_none() { None } else { h.join_info(fqi.jointree).quals };
-    if (qi.flags & PG_Q_SELECT) == 0 || (qi.flags & BAD) != 0 || fqi.having.is_some() || raw_quals.is_none() {
+    if (qi.flags & PG_Q_SELECT) == 0
+        || (qi.flags & BARRIER_BASE_BAD_FLAGS) != 0
+        || fqi.having.is_some()
+        || raw_quals.is_none()
+    {
         return Ok(BarrierPropsResult::default());
     }
     let Some(quals) = barrier_outer_quals_ok(h, raw_quals)? else {
@@ -771,15 +776,8 @@ pub fn run_query_mat_barrier<H: CteBarrierHost>(
 ) -> AstResult<H, Node<H>> {
     let qi = h.query_info(q);
     let fqi = h.query_info(f);
-    const BAD: u32 = PG_Q_HAS_LIMIT
-        | PG_Q_HAS_OFFSET
-        | PG_Q_HAS_HAVING
-        | PG_Q_HAS_SETOPS
-        | PG_Q_HAS_ROWMARKS
-        | PG_Q_HAS_SRFS
-        | PG_Q_HAS_SUBLINKS;
     if (qi.flags & PG_Q_SELECT) == 0
-        || (qi.flags & BAD) != 0
+        || (qi.flags & (BARRIER_BASE_BAD_FLAGS | PG_Q_HAS_SUBLINKS)) != 0
         || fqi.having.is_some()
         || h.contain_volatile(q)?
         || fqi.jointree.is_none()

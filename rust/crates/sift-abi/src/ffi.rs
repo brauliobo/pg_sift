@@ -430,3 +430,49 @@ impl Default for CSiftColDef {
         Self::EMPTY
     }
 }
+
+/// C-ABI mirror of `SiftF2PullStats` (`src/col/f2/part/ffi.h`, 224 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftF2PullStats {
+    pub partitions_skipped: i64,
+    pub parts_skipped: i64,
+    pub granules_key_skipped: i64,
+    pub granules_router_skipped: i64,
+    pub cache: [u64; 8],
+    pub granules_zone_skipped: i64,
+    pub granules_dict_skipped: i64,
+    pub granules_bloom_skipped: i64,
+    pub granules_skip_skipped: i64,
+    pub granules_elem_skipped: i64,
+    pub granules_elem_dict_skipped: i64,
+    pub granules_elem_elided: i64,
+    pub granules_read: i64,
+    pub child_chunks: i64,
+    pub child_streams_skipped: i64,
+    pub child_dict_granules: i64,
+    pub child_dict_sparse: i64,
+    pub child_str_granules: i64,
+    pub dirty_rows: i64,
+    pub aio_batches: i64,
+    pub aio_blocks: i64,
+}
+no_padding!(
+    CSiftF2PullStats,
+    224,
+    align 8: i64, i64, i64, i64, [u64; 8], i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64
+);
+
+/// C-ABI mirror of `SiftSampleGranule` (`src/agg/ext.h`, 32 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftSampleGranule {
+    pub part_idx: u32,
+    pub nrows: u16,
+    pub pad: u16,
+    pub weight: f32,
+    pub pad2: u32,
+    pub tid_min: u64,
+    pub tid_max: u64,
+}
+no_padding!(CSiftSampleGranule, 32, align 8: u32, u16, u16, f32, u32, u64, u64);
