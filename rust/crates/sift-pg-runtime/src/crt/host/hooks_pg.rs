@@ -1,12 +1,12 @@
 //! Runtime, reloption, cache, and PG entry leaf helpers ported from `postgres/rt/hooks.c`.
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::shared_types::CCacheKind;
-use sift_pg_base::guard::{copy_opt, write_error};
+use sift_pg_base::guard::{opt_cstr_bytes, opt_slice_mut, write_error};
 use sift_pg_base::pg::error::pg_ereport;
 use sift_pg_base::pg::{SqlState, pg_try_call};
 use sift_pg_sys::pg as pg_sys;
@@ -50,25 +50,17 @@ fn write_err_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftSta
     }
 }
 
-fn cstr_or_empty(p: *const c_char) -> &'static [u8] {
-    if p.is_null() {
-        b""
-    } else {
-        // SAFETY: caller passes a NUL-terminated C string.
-        unsafe { CStr::from_ptr(p).to_bytes() }
-    }
-}
-
-unsafe fn copy_cstr_trunc(dst: *mut c_char, cap: usize, src: *const c_char) {
+fn copy_cstr_trunc(dst: *mut c_char, cap: usize, src: *const c_char) {
     if dst.is_null() || cap == 0 {
         return;
     }
-    let bytes = cstr_or_empty(src);
-    let n = bytes.len().min(cap - 1);
-    // SAFETY: `dst` has at least `cap` writable bytes.
+    // SAFETY: `dst` has at least `cap` writable bytes; `src` is null or NUL-terminated.
     unsafe {
-        copy_opt(bytes.as_ptr(), dst.cast::<u8>(), n);
-        *dst.add(n) = 0;
+        let bytes = opt_cstr_bytes(src);
+        let n = bytes.len().min(cap - 1);
+        let out = opt_slice_mut(dst.cast::<u8>(), cap);
+        out[..n].copy_from_slice(&bytes[..n]);
+        out[n] = 0;
     }
 }
 
@@ -259,7 +251,7 @@ pub unsafe extern "C" fn sift_entry_pg_snapshot(
 pub unsafe extern "C" fn sift_entry_pg_vacuum_error(arg_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let msg = format!(
         "{} writes a catalog row in a VACUUM or a parallel operation",
-        String::from_utf8_lossy(cstr_or_empty(arg_p0.cast()))
+        String::from_utf8_lossy(unsafe { opt_cstr_bytes(arg_p0.cast()) })
     );
     write_err_status(Err(SiftError::host_sqlstate(ERRCODE_INTERNAL_ERROR.0 as u32, msg)), err)
 }

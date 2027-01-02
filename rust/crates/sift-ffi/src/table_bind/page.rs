@@ -174,7 +174,7 @@ pub(super) static TABLE: PageHost = PageHost {
     },
     unit_sb: |s, n| unsafe {
         let seg = &*s.cast::<sift_pg_f1::seg::SiftColSegmentC>();
-        (*seg.sbdir.add(n as usize)).id
+        sift_pg_base::guard::opt_slice(seg.sbdir, seg.nsb as usize)[n as usize].id
     },
     zone_preds: |z, p, i, c, pr, cp, n| unsafe {
         sift_pg_f1::core::src_zone::sift_srczone_preds(z.cast(), p, i, c.cast(), pr.cast(), n, cp.cast())

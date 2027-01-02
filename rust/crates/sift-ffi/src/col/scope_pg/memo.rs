@@ -12,8 +12,8 @@ use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::abi::shared_types::CSiftColSchema;
 use sift_pg_base::cstr::cstr_lossy;
-use sift_pg_base::guard::write_error;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_error};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::mcxt::PgMcxtGuard;
 use sift_pg_base::pg::pg_try_eb;
 use sift_pg_base::sys::pg::{
@@ -48,14 +48,10 @@ unsafe extern "C" {
 fn option_holds(options: Datum, name: *const c_char, value: *const c_char) -> bool {
     // SAFETY: `options` is 0 or a PG `text[]` reloptions datum; `name`/`value` are NUL-terminated.
     unsafe {
-        let list = untransformRelOptions(options);
         let want_name = CStr::from_ptr(name);
-        if !list.is_null() {
-            for i in 0..(*list).length {
-                let d = (*(*list).elements.add(i as usize)).ptr_value.cast::<DefElem>();
-                if CStr::from_ptr((*d).defname) == want_name {
-                    return !value.is_null() && CStr::from_ptr(defGetString(d)) == CStr::from_ptr(value);
-                }
+        for d in PgListRef::<DefElem>::from_raw(untransformRelOptions(options)).iter().flatten() {
+            if CStr::from_ptr((*d.as_ptr()).defname) == want_name {
+                return !value.is_null() && CStr::from_ptr(defGetString(d.as_ptr())) == CStr::from_ptr(value);
             }
         }
         value.is_null()
@@ -87,13 +83,10 @@ fn write_options(index: Relation, defs: *mut List, reset: bool, validate: bool) 
         );
         let old_d = if isnull { 0 } else { old };
         let mut todo: *mut List = ptr::null_mut();
-        if !defs.is_null() {
-            for i in 0..(*defs).length {
-                let def = (*(*defs).elements.add(i as usize)).ptr_value.cast::<DefElem>();
-                let want = if reset { ptr::null() } else { defGetString(def) };
-                if !option_holds(old_d, (*def).defname, want) {
-                    todo = lappend(todo, def.cast());
-                }
+        for def in PgListRef::<DefElem>::from_raw(defs).iter().flatten() {
+            let want = if reset { ptr::null() } else { defGetString(def.as_ptr()) };
+            if !option_holds(old_d, (*def.as_ptr()).defname, want) {
+                todo = lappend(todo, def.as_ptr().cast());
             }
         }
         if !todo.is_null() {
@@ -235,7 +228,7 @@ memo_c_exports! {
                 let schema = &*r.schema.cast::<CSiftColSchema<CSiftColDef>>();
                 let leaf = r.scope_leaf[num as usize] as usize;
                 let attno = schema.cols()[leaf].attno as usize;
-                *out_num = i64::from(*r.first.add(attno));
+                *out_num = i64::from(opt_slice(r.first, r.natts.max(0) as usize + 1)[attno]);
                 *out_result = if !(*sp).joined.is_null() { 3 } else { 1 };
             } else {
                 src.btree = sift_pg_col::scope::tramps::sift_scope_hop_index(
@@ -254,9 +247,9 @@ memo_c_exports! {
     sift_pg_f1_scope_config(p: *mut c_void, nj_out: *mut c_void, out_result: *mut u64, err: *mut SiftErrBuf) -> SiftStatus => {
         pg_try_eb(&mut *err, || {
             let sp = &*sift_pg_agg_plan::plan::pb::exports::sift_scope_specs(&*p.cast::<HostRel>()).cast::<ScopeSpecsRaw>();
-            let out = nj_out.cast::<c_int>();
-            for i in 0..sp.n as usize {
-                *out.add(i) = if !(*sp.s[i]).joined.is_null() { SIFT_SCOPE_JOURNALS as c_int } else { 1 };
+            let n = sp.n.max(0) as usize;
+            for (dst, &s) in opt_slice_mut(nj_out.cast::<c_int>(), n).iter_mut().zip(&sp.s[..n]) {
+                *dst = if !(*s).joined.is_null() { SIFT_SCOPE_JOURNALS as c_int } else { 1 };
             }
             *out_result = sp.n as u64;
         })
@@ -414,7 +407,7 @@ memo_c_exports! {
             );
             *out_ptr3 = parent.cast();
             *out_num2 = i64::from((*r.f1.cast::<F1RelHead>()).conn_found[num as usize]);
-            *out_num = i64::from(*r.first.add(a));
+            *out_num = i64::from(opt_slice(r.first, r.natts.max(0) as usize + 1)[a]);
             if pidx != INVALID_OID {
                 *out_num3 = i64::from(get_attnum((*parent.cast::<RelationData>()).rd_id, s.parent_key));
                 *out_value = sift_pg_f1::conn::pg::fill::sift_conn_rows_of(parent.as_ref());

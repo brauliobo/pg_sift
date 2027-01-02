@@ -7,6 +7,7 @@ use sift_abi::col::{
     SIFT_COLT_VARLENA,
 };
 use sift_abi::pg::{DATEOID, INT4OID};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{PgInterval, SiftColSel, SiftColValue, SiftColVec, def_arrlen_head};
@@ -330,20 +331,26 @@ sift_pg_base::pg_try_status_fns! {
         col_read(p0, i1 as c_int, rows, &mut v);
         crate::host::f1::sift_col_sel_idx(ptr::from_ref(rows).cast(), idx);
         let dict = &*v.dict.cast::<crate::host::types::SiftCDictC>();
-        for k in 0..rows.count as usize {
-            let code = *v.codes.add(k) as usize;
-            let off = *dict.off.add(code) as usize;
-            let len = *dict.off.add(code + 1) as usize - off;
+        let count = rows.count as usize;
+        let (codes, idxs, bits) = (
+            opt_slice(v.codes, count),
+            opt_slice(idx, count),
+            opt_slice_mut(rows.bits, rows.nwords as usize),
+        );
+        let (offs, dbytes) = (opt_slice(dict.off, dict.n as usize + 1), opt_slice(dict.bytes, dict.nbytes));
+        for (&code_raw, &pos) in codes.iter().zip(idxs) {
+            let code = code_raw as usize;
+            let (off, end) = (offs[code] as usize, offs[code + 1] as usize);
+            let len = end - off;
             let img = pg::palloc(len).cast::<u8>();
-            sift_pg_base::guard::copy_opt(dict.bytes.add(off), img, len);
+            opt_slice_mut(img, len).copy_from_slice(&dbytes[off..end]);
             let matched = if unary {
                 pg::FunctionCall1Coll(fn_info.cast(), 0, pg::PointerGetDatum(img)) != 0
             } else {
                 pg::FunctionCall2Coll(fn_info.cast(), 0, pg::PointerGetDatum(img), operand as usize) != 0
             };
             if matched == negate {
-                let pos = *idx.add(k);
-                *rows.bits.add((pos >> 6) as usize) &= !(1u64 << (pos & 63));
+                bits[(pos >> 6) as usize] &= !(1u64 << (pos & 63));
             }
             pg::pfree(img.cast());
         }
@@ -361,13 +368,13 @@ sift_pg_base::pg_try_status_fns! {
     };
     pub sift_cm_shape_inet_info(u0: u64, out_b0: *mut bool, out_i1: *mut i64, out_u1: *mut u64) => {
         let ip = pg::pg_detoast_datum_packed(pg::DatumGetPointer(u0 as usize));
-        let data = pg::VARDATA_ANY(ip.cast()).cast::<u8>();
-        let is_v4 = u32::from(*data) == pg::PGSQL_AF_INET as u32;
+        let data = opt_slice(pg::VARDATA_ANY(ip.cast()).cast::<u8>(), pg::VARSIZE_ANY_EXHDR(ip.cast()));
+        let is_v4 = u32::from(data[0]) == pg::PGSQL_AF_INET as u32;
         *out_b0 = is_v4;
-        *out_i1 = i64::from(*data.add(1));
+        *out_i1 = i64::from(data[1]);
         let mut raw = [0u8; 8];
         let n = if is_v4 { 4 } else { 8 };
-        sift_pg_base::guard::copy_opt(data.add(2), raw.as_mut_ptr(), n);
+        raw[..n].copy_from_slice(&data[2..2 + n]);
         *out_u1 = u64::from_ne_bytes(raw);
     };
     pub sift_cm_shape_range_deser(
@@ -431,7 +438,7 @@ sift_pg_base::pg_try_status_fns! {
         };
     };
     pub sift_cm_types_datum_to_values(def: &SiftColDef, p1: Handle, u0: u64, attlen: i64, attbyval: bool) => {
-        let v = p1.cast::<SiftColValue>();
+        let vs = opt_slice_mut(p1.cast::<SiftColValue>(), 3);
         let d = u0 as usize;
         let al = attlen as i16;
         if def.col_type == SIFT_COLT_BYTEA
@@ -439,33 +446,34 @@ sift_pg_base::pg_try_status_fns! {
             || (def.col_type != SIFT_COLT_INTERVAL && !attbyval && al == -1)
         {
             let img = pg::pg_detoast_datum(pg::DatumGetPointer(d));
-            (*v).v.s = img.cast();
-            (*v).len = pg::VARSIZE(img.cast()) as u32;
+            vs[0].v.s = img.cast();
+            vs[0].len = pg::VARSIZE(img.cast()) as u32;
             if (def.col_type == SIFT_COLT_BYTEA || def.col_type == SIFT_COLT_VARLENA) && def_arrlen_head(def) {
                 let a = img.cast::<pg::ArrayType>();
                 let ndim = (*a).ndim;
-                let dims = a.add(1).cast::<c_int>();
-                let lbound = dims.add(ndim.max(0) as usize);
-                (*v.add(1)).v.i = i64::from(pg::ArrayGetNItems(ndim, dims));
-                (*v.add(2)).v.i = if ndim > 0 && (*v.add(1)).v.i > 0 { i64::from(*dims) } else { 0 };
-                (*v.add(2)).isnull = (*v.add(2)).v.i == 0;
-                (*v).isnull |= (def.flags & SIFT_COLD_NOIMAGE) != 0 && (ndim == 0 || (ndim == 1 && *lbound == 1));
+                let nd = ndim.max(0) as usize;
+                let hdr_sz = size_of::<pg::ArrayType>();
+                let arr_b = opt_slice(img.cast::<u8>(), hdr_sz + nd * 2 * size_of::<c_int>());
+                let dims = arr_b[hdr_sz..].as_ptr().cast::<c_int>();
+                let lbound = arr_b[hdr_sz + nd * size_of::<c_int>()..].as_ptr().cast::<c_int>();
+                vs[1].v.i = i64::from(pg::ArrayGetNItems(ndim, dims.cast_mut()));
+                vs[2].v.i = if ndim > 0 && vs[1].v.i > 0 { i64::from(*dims) } else { 0 };
+                vs[2].isnull = vs[2].v.i == 0;
+                vs[0].isnull |= (def.flags & SIFT_COLD_NOIMAGE) != 0 && (ndim == 0 || (ndim == 1 && *lbound == 1));
             }
         } else if def.col_type == SIFT_COLT_INTERVAL {
             let lanes = crate::types::sift_flip7_types_interval_to_lanes(&*pg::DatumGetPointer::<PgInterval>(d));
-            (*v).v.i = lanes[0];
-            (*v.add(1)).v.i = lanes[1];
-            (*v.add(2)).v.i = lanes[2];
+            (vs[0].v.i, vs[1].v.i, vs[2].v.i) = (lanes[0], lanes[1], lanes[2]);
         } else if attbyval {
             let buf = pg::palloc(al as usize).cast::<u8>();
             let bytes = (d as u64).to_ne_bytes();
             sift_pg_base::guard::copy_opt(bytes.as_ptr(), buf, (al as usize).min(8));
-            (*v).v.s = buf.cast();
-            (*v).len = al as u32;
+            vs[0].v.s = buf.cast();
+            vs[0].len = al as u32;
         } else {
             let s = pg::DatumGetPointer::<c_char>(d);
-            (*v).v.s = s;
-            (*v).len = if al > 0 { al as u32 } else { (sift_pg_base::cstr::cstr_bytes(s).len() + 1) as u32 };
+            vs[0].v.s = s;
+            vs[0].len = if al > 0 { al as u32 } else { (sift_pg_base::cstr::cstr_bytes(s).len() + 1) as u32 };
         }
     };
     pub sift_cm_types_format_type(typid: u64, out: *mut Handle) => *out = pg::format_type_be(typid as u32).cast();
@@ -498,27 +506,28 @@ sift_pg_base::pg_try_status_fns! {
     };
     pub sift_cm_types_values_to_datum(p0: *const SiftColDef, p1: *const SiftColValue, cx: Handle, typlen: i64, out: *mut u64) => {
         let def = &*p0;
-        let v = p1;
+        let vs = opt_slice(p1, 3);
         *out = McxtRef::from_raw(cx.cast()).switch(|| {
             if def.col_type == SIFT_COLT_NUMERIC || def.col_type == SIFT_COLT_INTERVAL {
                 if def.col_type == SIFT_COLT_INTERVAL {
                     let iv = pg::palloc(size_of::<PgInterval>()).cast::<PgInterval>();
-                    iv.write(crate::types::sift_flip7_types_lanes_to_interval([(*v).v.i, (*v.add(1)).v.i, (*v.add(2)).v.i]));
+                    iv.write(crate::types::sift_flip7_types_lanes_to_interval([vs[0].v.i, vs[1].v.i, vs[2].v.i]));
                     pg::PointerGetDatum(iv) as u64
-                } else if (*v).isnull {
-                    sift_col_numeric_exception((*v).xp, (*v).xplen) as u64
+                } else if vs[0].isnull {
+                    sift_col_numeric_exception(vs[0].xp, vs[0].xplen) as u64
                 } else if def.store == SIFT_COLS_STR {
-                    crate::types::sift_col_image_numeric((*v).v.s.cast(), (*v).len, (*v.add(1)).v.i as i32) as u64
+                    crate::types::sift_col_image_numeric(vs[0].v.s.cast(), vs[0].len, vs[1].v.i as i32) as u64
                 } else if def.lanes == 2 {
-                    let w128_num: extern "C" fn(crate::host::types::SiftW128C, c_int) -> usize = *sift_vtbl_runtime_root_col.as_ptr().add(24).cast();
-                    w128_num(crate::host::types::SiftW128C { lo: ((*v.add(1)).v.i as u64) ^ (1u64 << 63), hi: (*v).v.i }, c_int::from(def.scale)) as u64
+                    let w128_num: extern "C" fn(crate::host::types::SiftW128C, c_int) -> usize =
+                        *(&raw const sift_vtbl_runtime_root_col[24]).cast();
+                    w128_num(crate::host::types::SiftW128C { lo: (vs[1].v.i as u64) ^ (1u64 << 63), hi: vs[0].v.i }, c_int::from(def.scale)) as u64
                 } else {
-                    pg::PointerGetDatum(pg::int64_div_fast_to_numeric((*v).v.i, c_int::from(def.scale))) as u64
+                    pg::PointerGetDatum(pg::int64_div_fast_to_numeric(vs[0].v.i, c_int::from(def.scale))) as u64
                 }
             } else {
                 let mut word = 0u64;
                 let len = typlen as i16;
-                sift_pg_base::guard::copy_opt((*v).v.s.cast::<u8>(), (&raw mut word).cast::<u8>(), len as usize);
+                sift_pg_base::guard::copy_opt(vs[0].v.s.cast::<u8>(), (&raw mut word).cast::<u8>(), len as usize);
                 match len {
                     1 => u64::from(word as u8 as i8 as i64 as u64),
                     2 => word as u16 as i16 as i64 as u64,
