@@ -212,7 +212,7 @@ fn gpu_dim_cache_and_lateral_memo_registries() {
     query.push_keyed(KeyedMemoEntry {
         kq: 10,
         attrs: 11,
-        cte_roots: vec![12],
+        cte_plans: vec![12],
         ok: true,
         plan: LatKeyedPlanSnap { planned: 13, final_path: 14, outerjoinpath: 15, run_cost: 2.5 },
     });
