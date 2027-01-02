@@ -126,6 +126,8 @@ RUST_EMITTER_SPECS = (
      'NOTICE', 'sift_table "%s" is already on Format 2.0', '', ''),
     ('rust/crates/sift-pg-table/src/f2/leaf_fast.rs', 'is an option of Format 1 that Format 2.0 ignores',
      'NOTICE', 'option "%s" of sift_table "%s" is an option of Format 1 that Format 2.0 ignores', '', '?'),
+    ('rust/crates/sift-pg-table/src/col_am/router.rs', 'will stay in Format 1',
+     'NOTICE', 'sift_col index "%s" will stay in Format 1', '', ''),
     ('rust/crates/sift-pg-f2-storage-maint/src/storage/tier/step.rs', 'sift: {what}: {msg}',
      'WARNING', 'sift: %s: %s', '', ''),
     ('rust/crates/sift-pg-f2-storage-maint/src/storage/tier/step_run.rs', 'is not a time column of the table: the TTL does not run',

@@ -421,6 +421,36 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     sift_rs_cwbuf_summary: crate::f1::wbuf::lookup::sift_rs_cwbuf_summary,
     #[cfg(feature = "host-pg")]
     sift_rs_cwbuf_seal: crate::f1::wbuf::pending::sift_rs_cwbuf_seal,
+    #[cfg(feature = "host-pg")]
+    sift_col_open_index: |oid, mode| {
+        let ops = (&raw const crate::f1::leaf::ops_vtables::sift_maint_col_ops).cast::<sift_abi::HostMaintOps>();
+        unsafe { sift_pg_runtime::maint::core_ops_req::sift_mops_open(ops.as_ref(), oid, mode).cast() }
+    },
+    #[cfg(feature = "host-pg")]
+    sift_tomb_append: |rel, log, key, xid, cid, kind, flags, val| unsafe {
+        crate::f1::tomb::page_access::sift_tomb_append(
+            rel,
+            &mut *core::ptr::from_mut(log).cast(),
+            key,
+            xid,
+            cid,
+            u32::from(kind),
+            flags,
+            u64::from(val),
+        );
+    },
+    #[cfg(feature = "host-pg")]
+    sift_tomb_set_chan: |rel, log, ch| unsafe {
+        crate::f1::tomb::page_access::sift_tomb_set_chan(
+            rel,
+            &mut *core::ptr::from_mut(log).cast(),
+            &*core::ptr::from_ref(ch).cast(),
+        );
+    },
+    #[cfg(feature = "host-pg")]
+    sift_conn_specs: crate::f1::conn::pg::io::sift_conn_specs,
+    #[cfg(feature = "host-pg")]
+    sift_col_final_name: crate::f1::build::pg::choices_par::sift_col_final_name,
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     sift_rs_test_wbuf_append: crate::f1::wbuf::test_sql::sift_rs_test_wbuf_append,
     #[cfg(all(feature = "host-pg", feature = "testing"))]

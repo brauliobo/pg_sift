@@ -61,7 +61,7 @@ macro_rules! pg_services {
 // SAFETY: each binding passes on what its entry borrows; where the runtime keeps one, the entry is unsafe.
 pg_services! {
     crate::agg::plan::bridge::support => [sift_agg_class],
-    crate::agg::plan::maint::orch => [sift_rs_mops_promote_locked],
+    crate::agg::plan::maint::orch => [sift_rs_mops_promote_locked, sift_mops_register],
     crate::agg::plan::maint::entry => [sift_index_quarantined, sift_mops_of, sift_mops_rewrite_ex, sift_quarantine_skips],
     crate::agg::plan::quarantine::orch => [sift_index_known_out],
     crate::agg::plan::scope::col_keys => [sift_keymap_type],
@@ -71,7 +71,21 @@ pg_services! {
         sift_cache_limit_bytes, sift_cache_scan_bytes, sift_cache_tick, sift_cache_used_in_xact,
     ],
     sift_pg_runtime::crt::cachebudget_ops => [sift_cache_delete_context],
-    sift_pg_runtime::crt::dispatch => [sift_xact_touch],
+    sift_pg_runtime::crt::dispatch => [sift_xact_touch, sift_xact_keep_for_statement, sift_syscache_register],
+    sift_pg_runtime::crt::host::misc => [sift_wal_snapshot_conflict],
+    sift_pg_runtime::crt::host::worker_par => [sift_worker_ok],
+    sift_pg_runtime::crt::host::io_stream => [sift_wt_publish, sift_wt_pace_worker],
+    sift_pg_runtime::crt::host::io_meta => [sift_store_extent_map],
+    sift_pg_runtime::crt::host::sql_inspect => [sift_inspect_expect, sift_check_inspect, sift_require_writable],
+    sift_pg_runtime::csys::dsmreg_entry => [sift_dsm_try],
+    sift_pg_runtime::maint::core_ops_req => [
+        sift_maint_promote_n, sift_maint_replace_partitions, sift_maint_request_worker,
+        sift_maint_register_worker, sift_maint_worker_connect, sift_maint_stay_begin,
+        sift_maint_worker_stay, sift_mops_open, sift_mops_open_maintain,
+        sift_mops_cut_free_end, sift_try_open_index,
+    ],
+    sift_pg_runtime::maint::vacuum => [sift_mops_bulkdelete, sift_mops_vacuumcleanup],
+    sift_pg_bm25::planner_maintenance::exports => [bm25_run_step],
     sift_pg_runtime::crt::errctx_extlock => [sift_extension_any_held, sift_extension_unlock],
     sift_pg_runtime::crt::host::cache_prog => [
         sift_cache_adopt, sift_cache_adopt_in, sift_cache_commit, sift_cache_create_context_in,
@@ -89,7 +103,7 @@ pg_services! {
     sift_pg_runtime::crt::memtrack => [sift_mem_budget_bytes, sift_mem_maint_kb, sift_mem_trim_os],
     sift_pg_runtime::crt::ops_inspect => [sift_warn_due],
     sift_pg_runtime::crt::reads => [
-        sift_col_marks_note, sift_col_marks_take, sift_cwbuf_decoded_note, sift_reads_pending,
+        sift_col_marks_note, sift_col_marks_take, sift_cwbuf_decoded_note, sift_reads_pending, sift_scans_note,
     ],
     sift_pg_runtime::crt::small => [sift_wait_event],
     sift_pg_runtime::maint::core => [sift_maint_unlock],
@@ -97,7 +111,7 @@ pg_services! {
     sift_pg_runtime::maint::vacuum => [sift_vacuum_rewrite_cap],
     sift_pg_runtime::root::col::dictcache_api => [sift_cdict_cache_budget, sift_cdict_parsed_bytes],
     sift_pg_runtime::root::col::jsonb => [sift_col_shred_leaf],
-    sift_pg_runtime::root::col::types => [sift_col_key_numeric, sift_col_leaf_store, sift_col_type_of_oid],
+    sift_pg_runtime::root::col::types => [sift_col_key_numeric, sift_col_leaf_store, sift_col_type_of_oid, sift_col_leaf_path, sift_col_leaf_type],
     crate::f1_store_pg => [
         store_pg_interrupts, store_pg_blocks, store_pg_buffer, store_pg_wal, store_pg_lock, store_pg_tomb,
         store_pg_transaction, store_pg_callback, store_pg_report, store_pg_gate, store_pg_bitmap,
@@ -327,6 +341,37 @@ pg_services! {
     sift_meta_peek_format: |r| sift_pg_runtime::crt::host::io_meta::sift_meta_peek_format(r),
     sift_scope_specs: |ix| sift_pg_agg_plan::plan::pb::exports::sift_scope_specs(ix),
     sift_wt_release: |wt, ext, n| sift_pg_runtime::crt::host::io_stream::sift_wt_release(wt, ext.cast(), n),
+    sift_maint_enqueue_here: |req| sift_pg_runtime::maint::runtime::sift_maint_enqueue_here((!req.is_null()).then(|| &*req.cast())),
+    sift_merge_pick: |index, pol, snap, force, sel| {
+        sift_pg_bm25::merge::sift_merge_pick(index, pol.cast(), snap.cast(), force, sel.cast())
+    },
+    sift_merge_pick_dead: |index, pol, snap, sel| {
+        sift_pg_bm25::merge::sift_merge_pick_dead(index, pol.cast(), snap.cast(), sel.cast())
+    },
+    sift_reads_flush: |index, wbuf_met, marks_met| {
+        sift_pg_runtime::crt::host::runtime::sift_reads_flush(index, wbuf_met, marks_met, None)
+    },
+    sift_maint_worker_failed_err: |kind, oid, name, cx, err| {
+        sift_pg_bm25::planner_maintenance::hook_callbacks::report_worker_sift_error(kind, oid, name, cx, err)
+    },
+    sift_col_datum_values: |def, d, name, v| {
+        sift_pg_runtime::root::col::types::sift_col_datum_values(def.cast(), d, name, v.cast())
+    },
+    sift_mops_make_room: |ops, index| {
+        sift_pg_base::pg::pg_try_call(|| crate::agg::plan::maint::entry::sift_mops_make_room(ops, index.as_ptr().cast()))
+    },
+    sift_mops_after_seal: |ops, index, allow| {
+        sift_pg_base::pg::pg_try_call(|| crate::agg::plan::maint::entry::sift_mops_after_seal(ops, index.as_ptr().cast(), allow))
+    },
+    sift_mops_promote: |ops, index, wait, limit| {
+        sift_pg_base::pg::pg_try_call(|| crate::agg::plan::maint::entry::sift_mops_promote(ops, index.as_ptr().cast(), wait, limit))
+    },
+    sift_mops_merge_step: |ops, index, wait| {
+        sift_pg_base::pg::pg_try_call(|| crate::agg::plan::maint::entry::sift_mops_merge_step(ops, index.as_ptr().cast(), wait))
+    },
+    sift_mops_rewrite: |ops, index| {
+        sift_pg_base::pg::pg_try_call(|| crate::agg::plan::maint::entry::sift_mops_rewrite(ops, index.as_ptr().cast()))
+    },
 }
 pub fn register() {
     register_host(&TABLE);

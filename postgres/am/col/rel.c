@@ -46,8 +46,6 @@ void sift_col_rel_poison(SiftColRel *r) {
 	memset(r, 0x7f, sizeof(*r));
 }
 #endif
-static SiftRing made_ring;
-uint32_t sift_r3_f1_made_ring_slot(void) { return SIFT_RING_SLOT(made_ring, 8); }
 typedef struct VfyShell {
 	SiftErrCtx	errctx;
 	Relation	index;
@@ -844,15 +842,6 @@ SiftStatus sift_cm_foreign_probe(SiftErrBuf *eb) {
 }
 void sift_pg_f1_col_jitter(void) {
 	SIFT_COL_JITTER();
-}
-void sift_pg_f1_cgord_free_cap(bool is_str, uint64 *out_result) {
-	*out_result = SIFT_CGORD_FREE_CAP(is_str);
-}
-void sift_pg_f1_cgord_mem_cap(bool non_c_str, uint64 rows, uint64 *out_result) {
-	*out_result = SIFT_CGORD_MEM_CAP(non_c_str, rows);
-}
-void sift_pg_f1_lane_room(int64 buf, uint64 *out_result) {
-	*out_result = SiftLaneRoom(BufferGetPage((Buffer)buf));
 }
 SiftStatus sift_cpg_store_new_gen(Relation index, uint64 *out, SiftErrBuf *err) {
 	CF_TRY(err, *out = sift_store_new_gen(index));

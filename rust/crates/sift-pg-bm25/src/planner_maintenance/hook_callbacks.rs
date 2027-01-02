@@ -89,19 +89,50 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
     name: *const c_char,
     cx: *mut sift_abi::HostMemCtx,
 ) {
+    // SAFETY: `kind` and `name` are live NUL-terminated C strings.
+    let (k, n) = unsafe {
+        (sift_pg_base::cstr::opt_c_str(kind).unwrap_or(c""), sift_pg_base::cstr::opt_c_str(name).unwrap_or(c""))
+    };
+    report_worker_with_error(k, oid, n, cx, || unsafe {
+        let e = CopyErrorData();
+        FlushErrorState();
+        e.cast()
+    });
+}
+fn report_worker_with_error(
+    kind: &CStr,
+    oid: u32,
+    name: &CStr,
+    cx: *mut sift_abi::HostMemCtx,
+    make_err: impl FnOnce() -> *mut sift_pg_sys::pg::ErrorData,
+) {
     crate::index_access::pg_call(None, || {
         let err = crate::bm25_try! {
-            let e = McxtRef::from_raw(cx).switch(|| {
-                let e = CopyErrorData();
-                FlushErrorState();
-                e
-            });
+            let e = McxtRef::from_raw(cx).switch(make_err);
             AbortCurrentTransaction();
             e
         }?;
         let error = NonNull::new(err).ok_or_else(|| SiftError::invariant("a worker failed without an error"))?;
         // SAFETY: the copy lives in the context of the worker, and the names as long as the call.
-        unsafe { StepError::from_raw(error.cast()).report_worker(CStr::from_ptr(kind), CStr::from_ptr(name), oid) }
+        unsafe { StepError::from_raw(error.cast()).report_worker(kind, name, oid) }
+    });
+}
+pub fn report_worker_sift_error(kind: &CStr, oid: u32, name: &CStr, cx: *mut sift_abi::HostMemCtx, err: &SiftError) {
+    report_worker_with_error(kind, oid, name, cx, || unsafe {
+        let p = sift_pg_sys::pg::palloc0(size_of::<sift_pg_sys::pg::ErrorData>()).cast::<sift_pg_sys::pg::ErrorData>();
+        (*p).elevel = sift_pg_sys::pg::ERROR;
+        (*p).sqlerrcode = err.sqlstate().0;
+        let msg = sift_pg_base::cstr::cstring_lossy(err.to_string());
+        (*p).message = sift_pg_sys::pg::pstrdup(msg.as_ptr());
+        if !err.detail().is_empty() {
+            let cs = sift_pg_base::cstr::cstring_lossy(err.detail());
+            (*p).detail = sift_pg_sys::pg::pstrdup(cs.as_ptr());
+        }
+        if !err.hint().is_empty() {
+            let cs = sift_pg_base::cstr::cstring_lossy(err.hint());
+            (*p).hint = sift_pg_sys::pg::pstrdup(cs.as_ptr());
+        }
+        p
     });
 }
 pub(crate) fn bm25_returning_lookup_rs<'a>(

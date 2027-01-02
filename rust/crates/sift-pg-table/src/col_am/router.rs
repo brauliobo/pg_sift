@@ -10,15 +10,15 @@ use sift_pg_base::sys::pg::IndexBulkDeleteResult;
 static DEFAULT_CLASS_PRESENT: AtomicI8 = AtomicI8::new(-1);
 use crate::host::{sift_new_relation_format_major, sift_tbl_pop_new_format, sift_tbl_push_new_format};
 use sift_host::pg_consts::{SIFT_SKIP_VACUUM, SIFT_SKIP_WRITE};
+use sift_pg_base::pg::RelFields;
 use sift_pg_col::am::index_maintenance::{
     sift_r3_col_ambeginscan_run_try, sift_r3_col_ambulkdelete_run_try, sift_r3_col_amcanreturn_run_try,
     sift_r3_col_aminsert_run_try, sift_r3_col_amvacuumcleanup_run_try, sift_r3_col_default_opclass_present_try,
     sift_r3_col_ops_buildphasename_try, sift_r3_col_ops_first_build_phase, sift_r3_col_vacuum_stats_try,
 };
 use sift_pg_col::am::relation_access::{
-    sift_r3_col_ambuild_run_try, sift_r3_col_ambuildempty_run_try, sift_r3_col_format1_only_try,
-    sift_r3_col_ops_check_build_try, sift_r3_col_ops_flush_held_try, sift_r3_col_quarantine_skips_try,
-    sift_r3_col_reset_test_workers,
+    sift_r3_col_ambuildempty_run_try, sift_r3_col_format1_only_try, sift_r3_col_ops_check_build_try,
+    sift_r3_col_ops_flush_held_try, sift_r3_col_quarantine_skips_try, sift_r3_col_reset_test_workers,
 };
 unsafe extern "C" {
     static sift_col_f1_ops: c_void;
@@ -94,11 +94,38 @@ pub unsafe fn sift_rs_col_route_ambuild(
         let major = sift_new_relation_format_major();
         let ops = ops_ptr_for_major(major)?;
         host_result!(sift_r3_col_ops_check_build_try(ops.cast(), heap.as_ptr(), index.as_ptr()))?;
-        let res = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_col_ambuild_run_try(ops.cast(), heap.as_ptr(), index.as_ptr(), info, output, eb)
-        })?;
+        let res = run_ambuild(ops.cast(), heap, index, info)?;
         *out_res = res.cast();
         Ok(())
+    }
+}
+unsafe fn run_ambuild(
+    ops: *const sift_pg_col::am::relation_access::ColFormatOpsVtbl,
+    heap: &HostRel,
+    index: &HostRel,
+    info: *mut sift_abi::PgIndexInfo,
+) -> Result<*mut sift_pg_sys::pg::IndexBuildResult, sift_host::SiftError> {
+    // SAFETY: caller passes valid format ops vtable, open relations, and PG IndexInfo.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let vtbl = &*ops;
+            let ii = &*info.cast::<sift_pg_sys::pg::IndexInfo>();
+            if ii.ii_Concurrent
+                && vtbl.major == sift_pg_col::am::relation_access::SIFT_FORMAT_MAJOR as u16
+                && sift_pg_col::track::swap::sift_col_ric_origin(index.as_ptr()) != 0
+            {
+                let nm = sift_pg_base::cstr::cstr_lossy(sift_pg_col::host::f1::sift_col_final_name(index));
+                let msg =
+                    sift_pg_base::cstr::cstring_lossy(std::format!("sift_col index \"{nm}\" will stay in Format 1",));
+                if sift_pg_sys::pg::errstart(sift_pg_base::abi::consts::PG_NOTICE, ptr::null()) {
+                    sift_pg_sys::pg::errmsg_internal(c"%s".as_ptr(), msg.as_ptr());
+                    sift_pg_sys::pg::errfinish(ptr::null(), 0, ptr::null());
+                }
+            }
+            let out = (vtbl.ambuild)(heap.as_ptr(), index.as_ptr(), info);
+            crate::am::utility::sift_tbl_track_reindex_build(index.oid(), ii.ii_Concurrent);
+            out
+        })
     }
 }
 pub fn sift_rs_col_route_ambuildempty(index: &HostRel) -> Result<(), sift_host::SiftError> {

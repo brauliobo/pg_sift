@@ -234,11 +234,22 @@ sift_pg_base::pg_try_status_fns! {
             ok
         };
     };
+    pub sift_r3_lock_log_waiting_try(relid: u32, count: c_int, detail: *const c_char) => {
+        if sift_pg_sys::pg::errstart(sift_pg_sys::pg::LOG, ptr::null()) {
+            let lbl = crate::host::sys::sift_rel_label(relid);
+            let msg = sift_pg_base::cstr::cstring_lossy(std::format!(
+                "waiting for {count} active writer(s) on {}: {}",
+                sift_pg_base::cstr::cstr_lossy(lbl),
+                sift_pg_base::cstr::cstr_lossy(detail),
+            ));
+            sift_pg_sys::pg::errmsg_internal(c"%s".as_ptr(), msg.as_ptr());
+            sift_pg_sys::pg::errfinish(ptr::null(), 0, ptr::null());
+        }
+    };
 }
 sift_pg_base::pg_status! {
     pub fn sift_r3_col_ambeginscan_run_try(index: *mut HostRel, nkeys: c_int, norderbys: c_int, quar_flag: u32, out: *mut *mut sift_abi::HostIndexScan);
     pub fn sift_r3_col_amcanreturn_run_try(index: *mut HostRel, attno: c_int, out: *mut bool);
-    pub fn sift_r3_lock_log_waiting_try(relid: u32, count: c_int, detail: *const c_char);
     pub fn sift_r3_lock_db_has_extension_try(out: *mut bool);
     pub fn sift_r3_lock_build_option_try(stmt: *const IndexStmt, name: *const c_char, out: *mut *const c_char);
 }

@@ -430,6 +430,29 @@ host_group! { f1: F1Host {
     safe sift_rs_cwbuf_summary(index: &sift_abi::HostRel, entry: &crate::host::types::SiftSegEntryC) -> Result<(u64, u64), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     safe sift_rs_cwbuf_seal(index: &sift_abi::HostRel, force: bool) -> Result<u64, sift_host::SiftError>;
+    #[cfg(feature = "host-pg")]
+    raw sift_col_open_index(oid: u32, mode: i32) -> *mut sift_abi::HostRel;
+    #[cfg(feature = "host-pg")]
+    raw sift_tomb_append(
+        rel: &sift_abi::HostRel,
+        log: &mut sift_abi::handles::SiftTombLog,
+        key: u64,
+        xid: u32,
+        cid: u32,
+        kind: u8,
+        flags: u16,
+        val: u32
+    );
+    #[cfg(feature = "host-pg")]
+    raw sift_tomb_set_chan(
+        rel: &sift_abi::HostRel,
+        log: &mut sift_abi::handles::SiftTombLog,
+        ch: &sift_abi::handles::SiftTombChan
+    );
+    #[cfg(feature = "host-pg")]
+    raw_c sift_conn_specs(index: Option<&sift_abi::HostRel>) -> *mut crate::host::types::SiftConnSpecsC;
+    #[cfg(feature = "host-pg")]
+    raw_c sift_col_final_name(index: &sift_abi::HostRel) -> *const c_char;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     safe sift_rs_test_wbuf_append(index: &sift_abi::HostRel, sc: &crate::host::types::SiftColSchema, seed: u64, first: i64, n: i64, busy: bool, cb: &crate::host::types::WbufTestCbs) -> Result<i64, sift_host::SiftError>;
     #[cfg(all(feature = "host-pg", feature = "testing"))]

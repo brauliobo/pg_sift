@@ -81,7 +81,6 @@ unsafe extern "C" {
 pub use sift_pg_base::pg::mcxt::{mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch};
 
 unsafe extern "C" {
-    pub fn sift_cpg_col_open_index(oid: u32, mode: c_int, out: *mut *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_mem_assert(tag: *const c_char, cx: &HostMemCtx, budget: usize, err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_store_new_gen(index: &HostRel, out: &mut u64, err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_store_imm_extents(
@@ -123,23 +122,6 @@ unsafe extern "C" {
     pub fn sift_cpg_tomb_find_seg(
         snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     ) -> *const crate::host::types::agg::SiftSegEntry;
-    pub fn sift_cpg_tomb_append(
-        rel: &HostRel,
-        log: &mut sift_abi::handles::SiftTombLog,
-        key: u64,
-        xid: u32,
-        cid: u32,
-        kind: u8,
-        flags: u16,
-        val: u32,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_cpg_tomb_set_chan(
-        rel: &HostRel,
-        log: &mut sift_abi::handles::SiftTombLog,
-        ch: &sift_abi::handles::SiftTombChan,
-        err: &mut SiftErrBuf,
-    ) -> SiftStatus;
     pub fn sift_mem_allocset_create(parent: *mut HostMemCtx, name: *const c_char) -> *mut HostMemCtx;
     pub fn sift_entry_pg_report(
         elevel: i32,
@@ -155,6 +137,9 @@ unsafe extern "C" {
 }
 
 sift_pg_base::pg_try_status_fns! {
+    pub sift_cpg_col_open_index(oid: u32, mode: c_int, out: *mut *mut HostRel) => *out = crate::host::f1::sift_col_open_index(oid, mode);
+    pub sift_cpg_tomb_append(rel: &HostRel, log: &mut sift_abi::handles::SiftTombLog, key: u64, xid: u32, cid: u32, kind: u8, flags: u16, val: u32) => crate::host::f1::sift_tomb_append(rel, log, key, xid, cid, kind, flags, val);
+    pub sift_cpg_tomb_set_chan(rel: &HostRel, log: &mut sift_abi::handles::SiftTombLog, ch: &sift_abi::handles::SiftTombChan) => crate::host::f1::sift_tomb_set_chan(rel, log, ch);
     pub sift_cpg_mcxt_create(parent: Option<&HostMemCtx>, name: *const c_char, small: bool, out: *mut *mut HostMemCtx) => {
         let p = parent.map_or(pg_externs::CurrentMemoryContext, HostMemCtx::as_ptr);
         *out = if small { sys::AllocSetContextCreateInternal(p.cast(), name, sys::ALLOCSET_SMALL_MINSIZE as usize, sys::ALLOCSET_SMALL_INITSIZE as usize, sys::ALLOCSET_SMALL_MAXSIZE as usize).cast() } else { sift_mem_allocset_create(p, name) };

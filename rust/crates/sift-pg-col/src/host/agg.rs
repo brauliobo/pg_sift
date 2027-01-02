@@ -31,6 +31,16 @@ host_group! { agg: AggHost {
     #[cfg(feature = "host-pg")]
     raw_c sift_quarantine_skips(index: *mut sift_abi::HostRel, kind: u32) -> bool;
     #[cfg(feature = "host-pg")]
+    raw_c sift_quarantine_cost(
+        index: *mut sift_abi::HostRel,
+        pages: f64,
+        st: *mut f64,
+        tot: *mut f64,
+        sel: *mut f64,
+        cor: *mut f64,
+        ind_pages: *mut f64
+    ) -> bool;
+    #[cfg(feature = "host-pg")]
     raw_c sift_member_hash(typid: u32, d: usize) -> u64;
     #[cfg(feature = "host-pg")]
     raw_c sift_srcfold_joins_none(f: *const sift_abi::handles::SiftSrcFold) -> bool;

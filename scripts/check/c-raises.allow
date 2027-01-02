@@ -68,7 +68,6 @@ sift_cm_auto_parents
 sift_cm_check_acl
 sift_cm_derived_am
 sift_cm_diagnostic_major
-sift_cm_estimate_cost
 sift_cm_file_view
 sift_cm_foreign_key
 sift_cm_foreign_probe
@@ -77,12 +76,7 @@ sift_cm_index_column
 sift_cm_journal_state
 sift_cm_lock_conflicts
 sift_cm_major
-sift_cm_names_table_options
-sift_cm_names_update_oid_text_text
-sift_cm_names_update_text_oid_text
-sift_cm_names_update_text_text
 sift_cm_not_null
-sift_cm_option_notice
 sift_cm_proj_quote_ident
 sift_cm_test_clear_floor
 sift_cm_test_damage_switch
@@ -126,7 +120,6 @@ sift_cm_test_wait
 sift_cm_test_wait_scan
 sift_cm_test_walk_end
 sift_cm_test_walk_next
-sift_col_options
 sift_col_test_inval
 sift_cpg_xid_state
 sift_crt_pg_backoff
@@ -142,7 +135,6 @@ sift_explain_aggregates
 sift_explain_group_stats
 sift_explain_member
 sift_explain_sources
-sift_f1_maint_vac_trunc
 sift_f2_pg_epq_arm_xact
 sift_f2_pg_maint_step_budget_spent
 sift_f2_pg_pr_init_hook

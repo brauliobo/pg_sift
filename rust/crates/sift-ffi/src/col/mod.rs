@@ -16,6 +16,8 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_quarantine_skips: sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_skips,
         #[cfg(feature = "host-pg")]
+        sift_quarantine_cost: sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_cost,
+        #[cfg(feature = "host-pg")]
         sift_member_hash: sift_pg_agg_plan::plan::scope::keymap::sift_member_hash,
         #[cfg(feature = "host-pg")]
         sift_srcfold_joins_none: sift_pg_agg_plan::plan::host::srcfold::sift_srcfold_joins_none,
@@ -232,6 +234,13 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         sift_errctx_pop: |ctx| unsafe {
             sift_pg_runtime::crt::errctx_extlock::sift_errctx_pop(ctx.cast());
         },
+        sift_require_stats_reader: sift_pg_runtime::crt::host::sql_inspect::sift_require_stats_reader,
+        #[cfg(feature = "host-pg")]
+        sift_rel_label: sift_pg_runtime::crt::catalog_callbacks::sift_rel_label,
+        #[cfg(feature = "host-pg")]
+        sift_relopt_alias_notice: sift_pg_runtime::crt::catalog_callbacks::sift_relopt_alias_notice,
+        #[cfg(feature = "host-pg")]
+        sift_relopt_removed_notice: sift_pg_runtime::crt::catalog_callbacks::sift_relopt_removed_notice,
         sift_shred_spec_parse: sift_pg_runtime::runtime::codec_bridge_worker::sift_shred_spec_parse,
     },
     table: sift_pg_col::host::table::TableHost {

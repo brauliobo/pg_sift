@@ -193,7 +193,6 @@ extern int sift_test_wbuf_key_leaf;
 #endif
 extern PGDLLIMPORT bool sift_col_wbuf_ref;
 extern PGDLLIMPORT bool sift_col_wbuf_key_range;
-extern bool sift_col_maint_make_room(Relation index);
 extern bool sift_cwbuf_arena_gc_wanted(void);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_cwbuf_fail_grow;

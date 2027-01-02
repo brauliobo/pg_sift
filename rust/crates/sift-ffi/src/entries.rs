@@ -366,3 +366,14 @@ bm25_sql_entries! {
     #[cfg(feature = "testing")] sift_test_wbuf_reads => 22;
     #[cfg(feature = "testing")] sift_test_bm25_wbuf_seal => 23;
 }
+#[pg_entry(sql)]
+pub fn sift_col_repair(call: SqlCall<'_>) -> Result<i64, PgError> {
+    let mut out = 0usize;
+    sift_pg_base::guard::call_host(|eb| sift_pg_f1::maint::ops::sift_rs_col_maint_sql(3, call.host(), &mut out, eb))?;
+    Ok(out as i64)
+}
+#[cfg(feature = "testing")]
+#[pg_entry(sql)]
+pub fn sift_test_col_drop_stats(call: SqlCall<'_>) -> Result<i64, PgError> {
+    Ok(sift_pg_f1::leaf::pg_track::test_col_drop_stats_sql(call.host())? as i64)
+}

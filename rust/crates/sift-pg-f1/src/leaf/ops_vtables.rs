@@ -268,9 +268,18 @@ pub static sift_col_f1_ops: F1ColFormatOpsC = F1ColFormatOpsC {
     check: (crate::root::pg_verify::sift_col_f1_check as *const u8).cast(),
 };
 
-unsafe extern "C" {
-    fn sift_f1_maint_vac_trunc(rel: *mut c_void) -> bool;
-    fn sift_f1_maint_dv_switched(rel: *mut c_void);
+unsafe extern "C" fn sift_f1_maint_vac_trunc(rel: *mut c_void) -> bool {
+    // SAFETY: `rel` is an open index relation passed by the maintenance vtable.
+    unsafe {
+        (*sift_pg_col::am::relation_access::sift_col_options(rel.cast())
+            .cast::<sift_pg_col::am::relation_access::SiftColOptionsC>())
+        .vacuum_truncate
+    }
+}
+
+unsafe extern "C" fn sift_f1_maint_dv_switched(rel: *mut c_void) {
+    // SAFETY: `rel` is an open index relation holding the exclusive tombstone page lock.
+    unsafe { sift_pg_sys::pg::UnlockPage(rel.cast(), 4, 7) };
 }
 
 const SIFT_WK_COL_MAINT: u32 = 2;

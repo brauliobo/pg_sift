@@ -18,6 +18,30 @@ use sift_pg_sys::pg;
 
 unsafe extern "C" {
     fn index_can_return(ix: *mut sift_abi::HostRel, attno: c_int) -> bool;
+    fn SPI_getvalue(tuple: *mut pg::HeapTupleData, tupdesc: pg::TupleDesc, fnumber: c_int) -> *mut core::ffi::c_char;
+}
+
+unsafe fn names_spi_update(sql: Handle, at: &mut [u32], vs: &mut [usize]) {
+    let rc = unsafe {
+        pg::SPI_execute_with_args(
+            sql.cast(),
+            at.len() as c_int,
+            at.as_mut_ptr(),
+            vs.as_mut_ptr(),
+            core::ptr::null(),
+            false,
+            0,
+        )
+    };
+    if rc < 0 {
+        // SAFETY: raises a PostgreSQL error on SPI failure.
+        unsafe {
+            if pg::errstart(pg::ERROR, core::ptr::null()) {
+                pg::errmsg_internal(c"sift: the update of a name failed".as_ptr());
+                pg::errfinish(core::ptr::null(), 0, core::ptr::null());
+            }
+        }
+    }
 }
 
 sift_pg_base::pg_plain_fns! {
@@ -147,6 +171,82 @@ sift_pg_base::pg_try_status_fns! {
         pg_externs::list_free(lst.cast());
         (*out_p0, *out_i1) = (arr.cast(), n as i64);
     };
+    pub sift_cm_names_table_options(out_p0: *mut Handle, out_p1: *mut Handle, out_p2: *mut Handle, out_i0: *mut i64) => {
+        let rc = pg::SPI_execute(
+            c"SELECT rel::pg_catalog.oid, name, value FROM sift.table_option_values WHERE name IN ('connect', 'scope') ORDER BY 1, 2".as_ptr(),
+            true,
+            0,
+        );
+        if rc != pg::SPI_OK_SELECT && pg::errstart(pg::ERROR, core::ptr::null()) {
+            pg::errmsg_internal(c"sift: table options failed".as_ptr());
+            pg::errfinish(core::ptr::null(), 0, core::ptr::null());
+        }
+        let n = pg::SPI_processed as usize;
+        let rels = if n > 0 { pg::palloc(n * size_of::<u32>()).cast::<u32>() } else { core::ptr::null_mut() };
+        let names = if n > 0 { pg::palloc(n * size_of::<*mut core::ffi::c_char>()).cast::<*mut core::ffi::c_char>() } else { core::ptr::null_mut() };
+        let vals = if n > 0 { pg::palloc(n * size_of::<*mut core::ffi::c_char>()).cast::<*mut core::ffi::c_char>() } else { core::ptr::null_mut() };
+        let tt = pg::SPI_tuptable;
+        for i in 0..n {
+            let mut nl = false;
+            let tup = *(*tt).vals.add(i);
+            *rels.add(i) = pg::SPI_getbinval(tup, (*tt).tupdesc, 1, &mut nl) as u32;
+            *names.add(i) = SPI_getvalue(tup, (*tt).tupdesc, 2);
+            *vals.add(i) = SPI_getvalue(tup, (*tt).tupdesc, 3);
+        }
+        (*out_p0, *out_p1, *out_p2, *out_i0) = (rels.cast(), names.cast(), vals.cast(), n as i64);
+    };
+    pub sift_cm_names_update_oid_text_text(relid: u64, p1: Handle, p2: Handle, sql: Handle) => {
+        let mut at = [sift_abi::pg::OIDOID, sift_abi::pg::TEXTOID, sift_abi::pg::TEXTOID];
+        let mut vs = [relid as usize, pg::cstring_to_text(p1.cast()).addr(), pg::cstring_to_text(p2.cast()).addr()];
+        names_spi_update(sql, &mut at, &mut vs);
+    };
+    pub sift_cm_names_update_text_oid_text(p1: Handle, relid: u64, p2: Handle, sql: Handle) => {
+        let mut at = [sift_abi::pg::TEXTOID, sift_abi::pg::OIDOID, sift_abi::pg::TEXTOID];
+        let mut vs = [pg::cstring_to_text(p1.cast()).addr(), relid as usize, pg::cstring_to_text(p2.cast()).addr()];
+        names_spi_update(sql, &mut at, &mut vs);
+    };
+    pub sift_cm_names_update_text_text(p1: Handle, p2: Handle, sql: Handle) => {
+        let mut at = [sift_abi::pg::TEXTOID, sift_abi::pg::TEXTOID];
+        let mut vs = [pg::cstring_to_text(p1.cast()).addr(), pg::cstring_to_text(p2.cast()).addr()];
+        names_spi_update(sql, &mut at, &mut vs);
+    };
+    pub sift_cm_option_notice(new_name: *const core::ffi::c_char, old_name: *const core::ffi::c_char) => {
+        if !new_name.is_null() {
+            crate::host::sys::sift_relopt_alias_notice(old_name, new_name);
+        } else {
+            crate::host::sys::sift_relopt_removed_notice(old_name);
+        }
+    };
+    pub sift_cm_estimate_cost(p1: Handle, st: Handle, tot: Handle, sel: Handle, cor: Handle, u0: u64, root: Handle, lc: f64) => {
+        let path = p1.cast::<pg::IndexPath>();
+        let idx = pg::index_open((*(*path).indexinfo).indexoid, 1);
+        let q = crate::host::agg::sift_quarantine_cost(
+            idx.cast(),
+            f64::from((*(*path).indexinfo).pages),
+            st.cast(),
+            tot.cast(),
+            sel.cast(),
+            cor.cast(),
+            u0 as usize as *mut f64,
+        );
+        let iops = if q { core::ptr::null() } else { crate::am::index_api::sift_col_ops(idx.cast::<sift_abi::HostRel>().as_ref()) };
+        pg::index_close(idx, 0);
+        if !q {
+            ((*iops.cast::<ColOps>()).amcostestimate)(
+                root.cast(),
+                path,
+                lc,
+                st.cast(),
+                tot.cast(),
+                sel.cast(),
+                cor.cast(),
+                u0 as usize as *mut f64,
+            );
+            if (*path).path.pathkeys.is_null() {
+                *cor.cast::<f64>() = 0.0;
+            }
+        }
+    };
 }
 
 pub use crate::am::pg_port::{
@@ -161,7 +261,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_auto_parents(u0: u64, stmt: *const sift_pg_sys::pg::IndexStmt, out_p1: *mut Handle, out_i1: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_check_acl(u0: u64, sift_rs_col_sql_requires_maintain: bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_derived_am(indexoid: u64, out_u1: *mut u64, out_b0: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_estimate_cost(p1: Handle, startup: Handle, total: Handle, selectivity: Handle, correlation: Handle, u0: u64, root: Handle, loop_count: f64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_file_view(idx: Handle, p1: &sift_abi::ffi::CRelFileLocator, out: &mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_foreign_key(heap: Handle, attno: i64, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_foreign_probe(eb: ErrorBuf) -> Status;
@@ -171,12 +270,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_lock_conflicts(relid: u64, ROW_EXCLUSIVE_LOCK: i64, out_p0: *mut Handle, out_i2: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_diagnostic_major(idx: Handle, major: *mut u16, eb: ErrorBuf) -> Status;
     pub fn sift_cm_major(p0: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_table_options(out_p0: *mut Handle, out_p1: *mut Handle, out_p2: *mut Handle, out_i0: *mut i64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_update_oid_text_text(relid: u64, p1: Handle, p2: Handle, sql: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_update_text_oid_text(p1: Handle, relid: u64, p2: Handle, sql: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_names_update_text_text(p1: Handle, p2: Handle, sql: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_not_null(u0: u64, key: i64, out: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_option_notice(new_name: *const core::ffi::c_char, old_name: *const core::ffi::c_char, eb: ErrorBuf) -> Status;
     pub fn sift_cm_proj_quote_ident(b0: bool, source: u64, p0: *const core::ffi::c_char, out: *mut Handle, eb: ErrorBuf) -> Status;
 }
 pub use sift_col_api::leaves_access_wire_types::{CmFormatFlags, CmIndexFlags, CmSnapshot};

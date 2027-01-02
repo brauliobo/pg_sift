@@ -195,5 +195,12 @@ host_group! { sys: SysHost {
     raw sift_errctx_push_diagnostic(ctx: *mut u8, relid: u32);
     #[cfg(feature = "host-pg")]
     raw sift_errctx_pop(ctx: *mut u8);
+    raw_c sift_require_stats_reader(what: *const c_char);
+    #[cfg(feature = "host-pg")]
+    safe_c sift_rel_label(relid: u32) -> *const c_char;
+    #[cfg(feature = "host-pg")]
+    raw_c sift_relopt_alias_notice(old: *const c_char, new_nm: *const c_char);
+    #[cfg(feature = "host-pg")]
+    raw_c sift_relopt_removed_notice(name: *const c_char);
     raw_c sift_shred_spec_parse(text: *const c_char) -> *mut crate::host::types::CSiftShredSpec;
 } }

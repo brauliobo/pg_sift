@@ -13,6 +13,14 @@ pub static SIFT_CSEG_DICT_BLOCKS: AtomicU64 = AtomicU64::new(0);
 pub static sift_test_col_workers: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
 pub static sift_test_col_del_fold_gate: AtomicI32 = AtomicI32::new(0);
+#[unsafe(no_mangle)]
+pub static sift_test_no_track: AtomicBool = AtomicBool::new(false);
+#[unsafe(no_mangle)]
+pub static sift_test_no_chain_root: AtomicBool = AtomicBool::new(false);
+#[unsafe(no_mangle)]
+pub static sift_test_col_track_gate: AtomicI32 = AtomicI32::new(0);
+#[unsafe(no_mangle)]
+pub static sift_test_col_track_decided_gate: AtomicI32 = AtomicI32::new(0);
 pub static SIFT_TEST_COL_SPOOL_LAYER: AtomicI32 = AtomicI32::new(0);
 pub static SIFT_TEST_COL_SPOOL_CHUNK_ROWS: AtomicI32 = AtomicI32::new(0);
 pub static SIFT_TEST_COL_SPOOL_SHARE_KB: AtomicI32 = AtomicI32::new(0);
@@ -101,8 +109,6 @@ unsafe extern "C" {
     static mut sift_test_col_jitter_us: c_int;
     static mut sift_test_col_read_fail: c_int;
     static mut sift_test_col_open_gate: c_int;
-    static mut sift_test_col_track_gate: c_int;
-    static mut sift_test_col_track_decided_gate: c_int;
     static mut sift_test_col_cut_record: c_int;
     static mut sift_test_col_gorder_ends: c_int;
     static mut sift_test_col_gorder_choice: c_int;
@@ -176,8 +182,8 @@ pub fn define_test_settings() {
         (c"sift.test_col_scan_jitter_us", c"Testing: a column scan sleeps up to this many microseconds at the points where VACUUM or DML can interleave (0 = no).", &raw mut sift_test_col_jitter_us, 0, 0, 1_000_000, false, false),
         (c"sift.test_col_read_fail", c"Testing: the read of the values of a column this many reads from now fails, in Format 1 once it began (0 = none).", &raw mut sift_test_col_read_fail, 0, 0, 0, false, false),
         (c"sift.test_col_open_gate", c"Testing: a column scan waits, right after it read the directory, for the advisory lock of this number (0 = no gate).", &raw mut sift_test_col_open_gate, 0, 0, 0, false, false),
-        (c"sift.test_col_track_gate", c"Testing: the install of the change-tracking triggers of a log waits for the advisory lock of this number before it asks for anything of the table (0 = no gate).", &raw mut sift_test_col_track_gate, 0, 0, 0, false, false),
-        (c"sift.test_col_track_decided_gate", c"Testing: the install of the change-tracking triggers of a log waits for the advisory lock of this number after it decided whether the table may be asked for the stronger lock, and before it acts on that (0 = no gate).", &raw mut sift_test_col_track_decided_gate, 0, 0, 0, false, false),
+        (c"sift.test_col_track_gate", c"Testing: the install of the change-tracking triggers of a log waits for the advisory lock of this number before it asks for anything of the table (0 = no gate).", sift_test_col_track_gate.as_ptr(), 0, 0, 0, false, false),
+        (c"sift.test_col_track_decided_gate", c"Testing: the install of the change-tracking triggers of a log waits for the advisory lock of this number after it decided whether the table may be asked for the stronger lock, and before it acts on that (0 = no gate).", sift_test_col_track_decided_gate.as_ptr(), 0, 0, 0, false, false),
         (c"sift.test_col_del_fold_gate", c"Testing: a locked fold of the pending deletes of a sift_col index waits for the advisory lock of this number after it located their rows, before it decides which deletes found none wait (0 = no gate).", sift_test_col_del_fold_gate.as_ptr(), 0, 0, 0, false, false),
         (c"sift.test_col_cut_record", c"Testing: a segment cut by a key is written without the record of its cut (1: with the flag of the cut, as before SIFT_SEG_CUTREC; 2: without it, as 4.3 and older).", &raw mut sift_test_col_cut_record, 0, 0, 2, false, false),
         (c"sift.test_col_gorder_ends", c"Testing: the entries a block of the ends only keeps at each end (0: 4096).", &raw mut sift_test_col_gorder_ends, 0, 0, 4096, false, false),

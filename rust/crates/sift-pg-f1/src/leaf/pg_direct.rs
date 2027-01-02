@@ -441,6 +441,50 @@ pub(crate) mod raw {
     }
 }
 
+unsafe extern "C" fn dir_mut_cb(
+    m: *mut sift_abi::handles::SiftMetaPageData,
+    d: *mut sift_abi::handles::SiftDirectoryData,
+    _e: *mut core::ffi::c_void,
+    a: *mut core::ffi::c_void,
+) {
+    // SAFETY: `m`, `d`, and `a` are valid pointers passed by `sift_dir_update`.
+    unsafe {
+        crate::leaf::maintenance_callbacks::sift_rs_b2_cb_void(
+            0,
+            PgRef::from_raw(m.cast()),
+            PgRef::from_raw(d.cast()),
+            PgRef::from_raw(a),
+            0,
+            0,
+        );
+    }
+}
+
+pub(crate) unsafe fn directory_change(
+    ptr: &HostRel,
+    ma: *mut core::ffi::c_void,
+    ic: *mut sift_abi::ffi::CSiftExtent,
+    num: i64,
+    num2: i64,
+    flag: bool,
+) -> Result<(), SiftError> {
+    // SAFETY: caller passes an open index, optional callback state, and extent release array.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let chg = crate::store::ops::CSiftDirChange {
+                fn_cb: (!ma.is_null()).then_some(dir_mut_cb),
+                arg: core::ptr::NonNull::new(ma),
+                release: core::ptr::NonNull::new(ic.cast()),
+                nrelease: num as c_int,
+                nadd: num2 as c_int,
+                immediate: flag,
+                ..Default::default()
+            };
+            crate::store::abi::sift_dir_update(ptr.as_ptr(), &chg);
+        })
+    }
+}
+
 #[repr(C)]
 struct SiftColOptionsHeadC {
     vl_len_: i32,
@@ -631,4 +675,208 @@ pub(crate) fn reader_check_for_interrupts() -> Result<(), SiftError> {
 #[inline]
 pub(crate) fn scan_check_for_interrupts() -> Result<(), SiftError> {
     pg_externs::check_interrupts()
+}
+
+sift_pg_base::pg_backend_local! {
+    static WORKER_TAG: core::cell::Cell<sift_pg_sys::pg::LOCKTAG> = const {
+        core::cell::Cell::new(sift_pg_sys::pg::LOCKTAG {
+            locktag_field1: 0,
+            locktag_field2: 0,
+            locktag_field3: 0,
+            locktag_field4: 0,
+            locktag_type: 0,
+            locktag_lockmethodid: 0,
+        })
+    };
+    static TRACK_MEMO: core::cell::Cell<(u64, u64, u32, u32, u32, u32)> = const { core::cell::Cell::new((0, 0, 0, 0, 0, 0)) };
+}
+
+fn track_memo_gen() -> u64 {
+    let (mut memo_gen, mut seen_inval, mut seen_xid, mut seen_sub, mut seen_cid, slot) = TRACK_MEMO.get();
+    // SAFETY: reads backend-local transaction/invalidation counters.
+    let (inval, xid, sub, cid) = unsafe {
+        let xid = sift_pg_sys::pg::GetTopTransactionIdIfAny();
+        let own = xid != 0;
+        let sub = if own { sift_pg_sys::pg::GetCurrentSubTransactionId() } else { 0 };
+        let cid = if own { sift_pg_sys::pg::GetCurrentCommandId(false) } else { 0 };
+        (sift_pg_sys::pg::SharedInvalidMessageCounter, xid, sub, cid)
+    };
+    if seen_inval != inval || seen_xid != xid || seen_sub != sub || seen_cid != cid {
+        memo_gen = memo_gen.wrapping_add(1);
+        seen_inval = inval;
+        seen_xid = xid;
+        seen_sub = sub;
+        seen_cid = cid;
+        TRACK_MEMO.set((memo_gen, seen_inval, seen_xid, seen_sub, seen_cid, slot));
+    }
+    memo_gen + 1
+}
+
+pub(crate) fn catmemo_begin() -> u64 {
+    if sift_pg_sys::pg::IsTransactionState() {
+        // SAFETY: safe to accept pending invalidation messages inside a transaction.
+        unsafe { sift_pg_sys::pg::AcceptInvalidationMessages() };
+    }
+    track_memo_gen()
+}
+
+pub(crate) fn catmemo_valid(memo_gen: u64) -> u64 {
+    u64::from(track_memo_gen() == memo_gen)
+}
+
+pub(crate) fn catmemo_slot() -> u64 {
+    let (memo_gen, si, sx, ss, sc, slot) = TRACK_MEMO.get();
+    TRACK_MEMO.set((memo_gen, si, sx, ss, sc, slot.wrapping_add(1)));
+    u64::from(slot & 7)
+}
+
+pub(crate) fn test_mutant() -> bool {
+    #[cfg(feature = "testing")]
+    {
+        unsafe extern "C" {
+            static sift_test_mutant: c_int;
+        }
+        // SAFETY: backend-local test GUC.
+        unsafe { sift_test_mutant == 3 }
+    }
+    #[cfg(not(feature = "testing"))]
+    false
+}
+
+pub(crate) fn cgord_free_cap(is_str: bool) -> u64 {
+    const SIFT_CGORD_FREE_MAX: i64 = 65_536;
+    let lim = crate::c::limit_of(c"gord_free_rows", SIFT_CGORD_FREE_MAX) as u64;
+    lim >> if is_str { 4 } else { 0 }
+}
+
+pub(crate) fn cgord_mem_cap(non_c_str: bool, rows: u64) -> u64 {
+    const SIFT_CGORD_MEM_ROWS: u64 = 16_384;
+    const SIFT_CGORD_MEM_MAX: i64 = 2_097_152;
+    if non_c_str {
+        SIFT_CGORD_MEM_ROWS.max(rows.saturating_mul(8))
+    } else {
+        crate::c::limit_of(c"gord_mem_rows", SIFT_CGORD_MEM_MAX) as u64
+    }
+}
+
+pub(crate) fn lane_room(buf: i64) -> u64 {
+    // SAFETY: `buf` is a pinned buffer holding a Sift lane page.
+    unsafe {
+        let page = sift_pg_sys::pg::BufferGetPage(buf as c_int).cast::<sift_pg_sys::pg::PageHeaderData>();
+        let used = u32::from((*page).pd_lower).saturating_sub(crate::consts::SIFT_PAGE_DATA_OFFSET as u32);
+        u64::from((crate::consts::SIFT_PAGE_PAYLOAD as u32).saturating_sub(used))
+    }
+}
+
+pub(crate) fn set_locktag_advisory(flag: bool) -> Result<u64, SiftError> {
+    // SAFETY: acquires backend-session advisory lock via PostgreSQL LockAcquire.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let mut tag = sift_pg_sys::pg::LOCKTAG {
+                locktag_field1: sift_pg_sys::pg::MyDatabaseId,
+                locktag_field2: 0x51F8,
+                locktag_field3: 1,
+                locktag_field4: 2,
+                locktag_type: sift_pg_sys::pg::LOCKTAG_ADVISORY as u8,
+                locktag_lockmethodid: 1,
+            };
+            let res = sift_pg_sys::pg::LockAcquire(&raw mut tag, 7, true, flag);
+            WORKER_TAG.set(tag);
+            u64::from(res != sift_pg_sys::pg::LockAcquireResult::LOCKACQUIRE_NOT_AVAIL)
+        })
+    }
+}
+
+pub(crate) fn lock_release() -> Result<u64, SiftError> {
+    // SAFETY: releases the advisory lock tag saved by `set_locktag_advisory`.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let tag = WORKER_TAG.get();
+            u64::from(sift_pg_sys::pg::LockRelease(&raw const tag, 7, true))
+        })
+    }
+}
+
+pub(crate) unsafe fn dir_parts_read(
+    ptr: *mut core::ffi::c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
+) -> Result<(u64, *mut core::ffi::c_void, *mut core::ffi::c_void), SiftError> {
+    // SAFETY: caller passes an open `HostRel` and valid `CSiftDirSnapshot`.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let (mut e, mut p) = (ptr::null_mut(), ptr::null_mut());
+            let n = crate::store::eng::sift_dir_parts_read(&*ptr.cast(), &*snap, &mut e, &mut p);
+            (n as u64, e.cast(), p.cast())
+        })
+    }
+}
+
+pub(crate) fn col_marks_paid(ptr: &HostRel, snap: &HostSnap, value: u64) -> Result<u64, SiftError> {
+    // SAFETY: `ptr` is an open index and `snap` is a live metadata pointer.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_col::host::sys::sift_col_marks_paid(ptr.as_ptr(), snap.as_ptr().cast(), value)
+        })
+    }
+}
+
+pub(crate) unsafe fn maint_bulkdelete_tomb(
+    ptr: *mut HostRel,
+    ptr2: *mut sift_abi::handles::SiftSegEntry,
+    ptr3: *mut core::ffi::c_void,
+    ptr4: *mut sift_pg_sys::pg::IndexBulkDeleteResult,
+) -> Result<(), SiftError> {
+    // SAFETY: caller passes an open index, optional segment entry, callback state, and stats.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let cb = (!ptr3.is_null())
+                .then(|| {
+                    PgRef::from_raw(
+                        crate::leaf::maintenance_callbacks::sift_rs_b2_fold_dead_cb as *const core::ffi::c_void,
+                    )
+                })
+                .flatten();
+            crate::root::tomblog::maint_bulkdelete_tomb(
+                &*ptr,
+                ptr2.as_ref(),
+                cb,
+                PgRef::from_raw(ptr3.cast_const()),
+                ptr4.as_mut(),
+            );
+        })
+    }
+}
+
+pub(crate) fn col_leaf_stats(ptr: &HostRel) -> Result<u64, SiftError> {
+    // SAFETY: `ptr` is an open index relation; `sift_col_leaf_stats` returns `ncols` entries.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let ls = crate::root::rel_cache_api::sift_col_leaf_stats(ptr, false);
+            let ncols = (*sift_pg_col::am::index_api::sift_col_index_defs(ptr.as_ptr())).ncols.max(0) as usize;
+            let stats = sift_pg_base::guard::opt_slice(ls, ncols);
+            u64::from(stats.iter().any(|s| s.has_ovf))
+        })
+    }
+}
+
+pub(crate) fn col_track_made_before(
+    snap: &HostSnap,
+    own: bool,
+    indexoid: u64,
+    base_xid: u64,
+) -> Result<u64, SiftError> {
+    // SAFETY: `snap` is a live PostgreSQL Snapshot.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let layout = pg_sys::pg_layout();
+            let is_mvcc = snap.as_ptr().byte_add(layout.snap_type).cast::<i32>().read() == layout.snapshot_mvcc;
+            let ok = is_mvcc
+                && if own {
+                    crate::store::eng_tbl::sift_col_track_made_before(indexoid as u32, snap)
+                } else {
+                    !sift_pg_sys::pg::XidInMVCCSnapshot(base_xid as u32, snap.as_ptr().cast())
+                };
+            u64::from(ok)
+        })
+    }
 }

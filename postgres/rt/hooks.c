@@ -73,7 +73,6 @@ PG_FUNCTION_INFO_V1(sift_col_segments);
 PG_FUNCTION_INFO_V1(sift_col_leaves);
 PG_FUNCTION_INFO_V1(sift_col_sections);
 PG_FUNCTION_INFO_V1(sift_col_verify);
-PG_FUNCTION_INFO_V1(sift_col_repair);
 PG_FUNCTION_INFO_V1(sift_col_maintain);
 PG_FUNCTION_INFO_V1(sift_col_maintenance_due);
 PG_FUNCTION_INFO_V1(sift_col_maintenance_status);

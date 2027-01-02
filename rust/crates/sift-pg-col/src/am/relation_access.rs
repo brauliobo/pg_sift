@@ -46,8 +46,151 @@ pub(crate) fn create_cur_mcxt(name: &core::ffi::CStr) -> Result<*mut HostMemCtx,
     })
 }
 pub use sift_pg_base::pg::mcxt::{mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch};
-unsafe extern "C" {
-    pub fn sift_col_options(index: *mut HostRel) -> *const SiftColOptions;
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftColOptionsC {
+    pub maintenance: sift_pg_base::abi::sift_types::CSiftMaintOptions,
+    pub compact_l0_threshold: c_int,
+    pub dead_scale_factor: f64,
+    pub write_buffer_limit: c_int,
+    pub paths: c_int,
+    pub compression: c_int,
+    pub preagg: c_int,
+    pub buckets: c_int,
+    pub rollup: c_int,
+    pub rollup_leaves: c_int,
+    pub calendar_columns: c_int,
+    pub rollup_dims: c_int,
+    pub rollup_columns: c_int,
+    pub rollup_on_demand: bool,
+    pub return_columns: c_int,
+    pub key_columns: c_int,
+    pub key_cut: c_int,
+    pub key_cut_rows: c_int,
+    pub order_columns: c_int,
+    pub hll_columns: c_int,
+    pub sketches: c_int,
+    pub skip_index: c_int,
+    pub time_slice: c_int,
+    pub point_columns: c_int,
+    pub count_columns: c_int,
+    pub point_tid_columns: c_int,
+    pub track_changes: c_int,
+    pub connect: c_int,
+    pub scope: c_int,
+    pub list_lookup: c_int,
+    pub projection: c_int,
+    pub array_lengths: c_int,
+    pub dict_lookup: c_int,
+    pub order_layout: c_int,
+    pub order_array_group: c_int,
+    pub order_array_columns: c_int,
+    pub key_order: c_int,
+    pub ko_lead: c_int,
+    pub ko_last: c_int,
+    pub ko_group: c_int,
+    pub ko_auto: bool,
+    pub ko_n: c_int,
+    pub ko_name: [c_int; sift_abi::format::SIFT_KEY_ORDER_MAX],
+    pub ko_flags: [u8; sift_abi::format::SIFT_KEY_ORDER_MAX],
+    pub ko_key: c_int,
+    pub cube_minmax: bool,
+    pub key_table: bool,
+    pub superunit: c_int,
+    pub dead_rewrite_pct: c_int,
+    pub vacuum_truncate: bool,
+    pub cluster_advice: bool,
+}
+
+thread_local! {
+    static DEFAULT_COL_OPTS: core::cell::UnsafeCell<SiftColOptionsC> = const {
+        core::cell::UnsafeCell::new(SiftColOptionsC {
+            maintenance: sift_pg_base::abi::sift_types::CSiftMaintOptions {
+                vl_len: 0,
+                enabled: false,
+                delay: 0,
+                wal_rate: 0,
+            },
+            compact_l0_threshold: -1,
+            dead_scale_factor: -1.0,
+            write_buffer_limit: sift_col_am::SIFT_DEFAULT_WRITE_BUFFER_LIMIT,
+            paths: 0,
+            compression: 0,
+            preagg: 0,
+            buckets: 0,
+            rollup: 0,
+            rollup_leaves: 0,
+            calendar_columns: 0,
+            rollup_dims: 0,
+            rollup_columns: 0,
+            rollup_on_demand: true,
+            return_columns: 0,
+            key_columns: 0,
+            key_cut: 0,
+            key_cut_rows: 0,
+            order_columns: 0,
+            hll_columns: 0,
+            sketches: 0,
+            skip_index: 0,
+            time_slice: 0,
+            point_columns: 0,
+            count_columns: 0,
+            point_tid_columns: 0,
+            track_changes: 0,
+            connect: 0,
+            scope: 0,
+            list_lookup: 0,
+            projection: 0,
+            array_lengths: 0,
+            dict_lookup: 0,
+            order_layout: 0,
+            order_array_group: 0,
+            order_array_columns: 0,
+            key_order: 0,
+            ko_lead: 0,
+            ko_last: 0,
+            ko_group: 0,
+            ko_auto: false,
+            ko_n: 0,
+            ko_name: [0; sift_abi::format::SIFT_KEY_ORDER_MAX],
+            ko_flags: [0; sift_abi::format::SIFT_KEY_ORDER_MAX],
+            ko_key: 0,
+            cube_minmax: true,
+            key_table: true,
+            superunit: sift_col_am::SIFT_SUPER_DEFAULT_FAN,
+            dead_rewrite_pct: sift_col_am::SIFT_COL_DEAD_AUTO,
+            vacuum_truncate: true,
+            cluster_advice: true,
+        })
+    };
+}
+
+/// Returns the parsed `SiftColOptions` attached to `index`, or backend-local defaults.
+///
+/// # Safety
+/// `index` must be a live open PostgreSQL `Relation`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_col_options(index: *mut HostRel) -> *const SiftColOptions {
+    // SAFETY: `index` is a valid PostgreSQL `RelationData` pointer.
+    unsafe {
+        let rel = index.cast::<sift_pg_sys::pg::RelationData>();
+        if !(*rel).rd_options.is_null() && (*(*rel).rd_rel).relam == crate::am::index_api::sift_col_am_oid() {
+            return (*rel).rd_options.cast();
+        }
+        DEFAULT_COL_OPTS.with(|cell| {
+            (*cell.get()).write_buffer_limit =
+                sift_pg_base::c::limit_of(c"write_buffer_kb", i64::from(sift_col_am::SIFT_DEFAULT_WRITE_BUFFER_LIMIT))
+                    as c_int;
+            cell.get().cast()
+        })
+    }
+}
+
+/// Safe typed accessor for `SiftColOptionsC` on an open `HostRel`.
+#[inline]
+pub fn sift_col_options_c(index: &HostRel) -> &SiftColOptionsC {
+    // SAFETY: `sift_col_options` always returns a valid `SiftColOptionsC` pointer for a live `HostRel`.
+    unsafe { &*sift_col_options(index.as_ptr()).cast::<SiftColOptionsC>() }
 }
 #[repr(C)]
 pub(crate) struct RelationInfo {
@@ -351,11 +494,9 @@ sift_pg_base::pg_try_status_fns! {
         if let Some(f) = (*ops.cast::<ColFormatOpsVtbl>()).check_build_features { f(heap, index); }
     };
     pub sift_r3_col_ambuildempty_run_try(ops: *const SiftColFormatOps, index: *mut HostRel) => ((*ops.cast::<ColFormatOpsVtbl>()).ambuildempty)(index);
+    pub sift_r3_require_stats_reader(what: *const c_char) => crate::host::sys::sift_require_stats_reader(what);
 }
-sift_pg_base::pg_status! {
-    pub fn sift_r3_require_stats_reader(what: *const c_char);
-    pub fn sift_r3_col_ambuild_run_try(ops: *const SiftColFormatOps, heap: *mut HostRel, index: *mut HostRel, info: *mut sift_abi::PgIndexInfo, out_res: *mut *mut IndexBuildResult);
-}
+sift_pg_base::pg_status! {}
 sift_pg_base::pg_status! {
     pub fn sift_r3_ixscan_open_and_rescan(s: *mut CSiftIxScan, keys: *mut ScanKeyData);
     pub fn sift_r3_ixscan_index_row(s: *mut CSiftIxScan, blk: u32, slot_out: *mut *mut HostSlot);

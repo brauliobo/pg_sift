@@ -7,6 +7,13 @@ unsafe extern "C" {
     fn sift_test_hold_try(key: i64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
 }
 
+/// Waits on the advisory lock gate `key` when `key > 0`.
+pub fn test_hold(key: i64) -> Result<(), crate::pg::PgError> {
+    // SAFETY: `sift_test_hold_try` is the test advisory-lock gate hook.
+    crate::guard::call_host(|eb| unsafe { sift_test_hold_try(key, eb) })?;
+    Ok(())
+}
+
 /// Waits at a test phase gate when `sift.test_phase_gate > 0`.
 #[crate::pg::pg_entry(export, abi = "C", entry = sift_test_phase_wait)]
 pub fn test_phase_wait(phase: c_int) -> Result<(), crate::pg::PgError> {

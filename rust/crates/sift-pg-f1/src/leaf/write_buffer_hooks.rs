@@ -1,7 +1,6 @@
 use crate::core::batch::SiftColRowC;
 use crate::lane::write::{OpenLanes, f1lt_lane_refresh_rs};
 use crate::leaf::pg;
-use crate::store::host::StoreCallback;
 use crate::store::ops::Directory;
 use crate::table::col::api::SiftColSchema;
 pub(crate) use crate::table::col::api::def_has_kinds;
@@ -20,7 +19,6 @@ use sift_abi::HostRel;
 pub(crate) use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields;
-use sift_pg_base::pg_leaf;
 pub(crate) const WBUF_SEG_ROOTS_NOW: u16 = 0x0004;
 #[repr(C)]
 pub(crate) struct OvfArgC {
@@ -30,9 +28,6 @@ pub(crate) struct OvfArgC {
 }
 pub(crate) use crate::host::sift_dsm_unmap;
 pub(crate) use crate::pg::externs::{MemoryContextMemAllocated, MemoryContextSetParent};
-unsafe extern "C" {
-    pub(crate) fn sift_col_maint_make_room(index: *mut HostRel) -> bool;
-}
 pub(crate) fn wbuf_or_ovf_cb_rs(segs: &mut [crate::bm25::SiftSegEntry], a: &OvfArgC) {
     for e in segs {
         if e.seg_gen == a.seg_gen {
@@ -133,10 +128,10 @@ pub(crate) fn lane_refresh_try(
 ) -> Result<(), SiftError> {
     let flags = if crate::leaf::scan_visibility::test_no_roots() { 0 } else { WBUF_SEG_ROOTS_NOW };
     let room = || {
-        let call = (sift_col_maint_make_room as *const u8).cast_mut().cast::<core::ffi::c_void>();
-        // SAFETY: the callback takes the open index that it is called with.
-        let ask = pg_leaf!(StoreCallback; n0: 6, p0: call, p1: index.as_ptr()).try_run();
-        ask.map(|answer| answer.b0)
+        // SAFETY: `sift_maint_col_ops` is the static Format 1 maintenance ops vtable.
+        let ops =
+            unsafe { &*(&raw const crate::leaf::ops_vtables::sift_maint_col_ops).cast::<sift_abi::HostMaintOps>() };
+        crate::host::sift_mops_make_room(ops, index)
     };
     let mut open = OpenLanes::default();
     f1lt_lane_refresh_rs(index, schema_hash, "column definitions", hs, format, flags, &room, &mut open)?;

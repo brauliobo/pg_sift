@@ -54,10 +54,10 @@ pub struct TrackTriggerEventC {
     pub trig_blk: u32,
     pub trig_off: u16,
     _pad0: u16,
-    tg_relation: *mut HostRel,
-    tg_trigtuple: *mut HeapTupleData,
-    tg_oldtable: *mut c_void,
-    tg_updatedcols: *mut PgBitmapset,
+    pub(crate) tg_relation: *mut HostRel,
+    pub(crate) tg_trigtuple: *mut HeapTupleData,
+    pub(crate) tg_oldtable: *mut c_void,
+    pub(crate) tg_updatedcols: *mut PgBitmapset,
 }
 impl Default for TrackTriggerEventC {
     fn default() -> Self {
@@ -85,9 +85,7 @@ impl Default for TrackTriggerEventC {
 impl TrackTriggerEventC {
     /// Unpacks a PostgreSQL trigger `FunctionCallInfo` into a `TrackTriggerEventC`.
     pub(super) fn unpack(fcinfo: &HostCallInfo) -> Self {
-        let mut ev = Self::default();
-        unsafe { sift_col_f1_unpack_trigger(fcinfo, &mut ev) };
-        ev
+        crate::leaf::pg_track::unpack_trigger(fcinfo)
     }
     pub(super) fn tg_relation(&self) -> Option<&HostRel> {
         unsafe { self.tg_relation.as_ref() }
@@ -125,9 +123,6 @@ pub const fn tid_to_key(blk: u32, off: u16) -> u64 {
 }
 pub use crate::col::am::tramps_c::sift_col_track_ctid;
 pub use crate::root::rowkey::sift_col_track_on;
-unsafe extern "C" {
-    fn sift_col_f1_unpack_trigger(fcinfo: &HostCallInfo, ev: &mut TrackTriggerEventC);
-}
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f1_track: sift_pg_base::FnTable<11> = sift_pg_base::FnTable([
     drop::sift_rs_col_track_concurrent_valid as *const (),
