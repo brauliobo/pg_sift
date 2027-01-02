@@ -199,8 +199,10 @@ pub(crate) fn colb_spill_price(
             }
             Ok(pr)
         })();
-        let _ = crate::pg::mcxt::host_mcxt_delete(cx);
-        res
+        let del = crate::pg::mcxt::host_mcxt_delete(cx);
+        let pr = res?;
+        del?;
+        Ok(pr)
     }
 }
 pub(crate) fn colb_open_finish(b: &mut ColBuild<'_>) -> Result<(), SiftError> {

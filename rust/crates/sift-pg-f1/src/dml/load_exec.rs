@@ -152,7 +152,7 @@ fn load_publish_all_rs(rel: &HostRel, st: &F1TblRel, segs: &[CSiftSegEntry]) -> 
         }
         if room < 1 {
             let nsegs2 = st.dir_nsegs();
-            let _ = active_unlock(rel);
+            active_unlock(rel)?;
             let rname = crate::table::f2::leaf_fast::relation_name(rel);
             return Err(raise_pg_err(
                 TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
@@ -282,12 +282,12 @@ fn load_reserve_run_rs(ld: &mut LoadState, rel: &HostRel, st: &F1TblRel, lg: c_i
     let end = ld.run.first + (ld.maxunits as u64) * align;
     let max_vb = sift_pg_base::c::limit_of(c"table_vblocks", i64::from(u32::MAX - 1)) as u64;
     if end > max_vb {
-        let _ = active_unlock(rel);
+        active_unlock(rel)?;
         return Err(crate::dml::core::tid_exhausted(rel));
     }
     let upd = update_dir(rel, 0, |dir| dir.meta.sum_dl = dir.meta.sum_dl.max(end));
-    let _ = active_unlock(rel);
-    upd?;
+    let un = active_unlock(rel);
+    upd.and(un)?;
     ld.open = true;
     ld.run.units = 0;
     ld.run.uoff[0] = 0;
@@ -410,8 +410,8 @@ fn flush_and_drop_relid_rs(relid: u32) -> Result<(), SiftError> {
         let _ = crate::table::f2::pg::close_table(rel, 0);
         result
     });
-    let _ = ld.close();
-    res
+    let close_r = ld.close();
+    res.and(close_r)
 }
 fn drain_load_relids(subxact: Option<u32>, flush: bool) {
     // SAFETY: PostgreSQL transaction/subtransaction callback.
@@ -607,8 +607,8 @@ pub(crate) fn load_finish_rs(rel: &HostRel) -> Result<(), SiftError> {
     };
     let active_snap = sift_pg_sys::pg::ActiveSnapshotSet();
     let res = if ld.refused { Ok(()) } else { flush_load_rs(&mut ld, rel, active_snap) };
-    let _ = ld.close();
-    res
+    let close_r = ld.close();
+    res.and(close_r)
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_tbl_load_worker_rs(

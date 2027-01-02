@@ -29,8 +29,10 @@ pub(crate) fn col_gorder_chunks_impl(
             }
             Ok(total)
         })();
-        let _ = crate::pg::mcxt::host_mcxt_delete(cx.as_ptr());
-        res
+        let del = crate::pg::mcxt::host_mcxt_delete(cx.as_ptr());
+        let total = res?;
+        del?;
+        Ok(total)
     }
 }
 pub fn col_pre_stats_impl(index: &HostRel, scope: bool) -> Result<&SiftColPreStatsC, SiftError> {

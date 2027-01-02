@@ -54,8 +54,8 @@ pub(crate) fn write_overflow_rs(rel: &HostRel, st: &F1TblRel, gen_id: u64, mtup:
             } else {
                 Ok(())
             };
-            let _ = active_unlock(rel);
-            res?;
+            let un = active_unlock(rel);
+            res.and(un)?;
             if !open {
                 return Ok(INVALID_BLOCK_NUMBER);
             }

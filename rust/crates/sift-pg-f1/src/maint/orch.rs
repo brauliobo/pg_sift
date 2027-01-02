@@ -190,9 +190,10 @@ pub(super) fn clean_apart(
             Ok(spans)
         })
         .collect();
-    let apart = spans.map(|spans| sift_rs_maint_spans_apart(&spans, 1));
+    let mut apart = spans.map(|spans| sift_rs_maint_spans_apart(&spans, 1));
     for seg in open {
-        let _ = cseg_close_impl(seg);
+        let close_r = cseg_close_impl(seg);
+        apart = apart.and_then(|v| close_r.map(|()| v));
     }
     apart
 }

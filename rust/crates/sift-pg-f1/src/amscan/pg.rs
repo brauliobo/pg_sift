@@ -403,9 +403,10 @@ pub(crate) fn amendscan_finish_pg_try(scan: &HostIndexScan, so: &mut AmScan, dir
         {
             let (scx, cxt) = (so.scx, so.cxt);
             so.close_heap();
-            let _ = crate::pg::mcxt::host_mcxt_delete(scx);
-            let _ = crate::pg::mcxt::host_mcxt_delete(cxt);
+            let r1 = crate::pg::mcxt::host_mcxt_delete(scx);
+            let r2 = crate::pg::mcxt::host_mcxt_delete(cxt);
             sift_col_maint_tick(rm.oid, dirty_rows);
+            r1.and(r2)?;
         }
         Ok(())
     }

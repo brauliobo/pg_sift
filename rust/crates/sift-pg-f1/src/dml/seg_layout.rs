@@ -85,10 +85,10 @@ pub(crate) fn declared_paths_rs(
             }
             Ok(())
         })();
-        let _ = crate::table::f2::pg::end_scan(scan);
+        let end_r = crate::table::f2::pg::end_scan(scan);
         let _ = crate::table::f2::pg::unregister_snapshot(snap.cast());
         let _ = crate::table::f2::pg::close_table(pr, 1);
-        res?;
+        res.and(end_r)?;
     }
     if let Some(es) = extra {
         if !es.is_empty() && skip >= 1 && (skip as usize) <= natts {

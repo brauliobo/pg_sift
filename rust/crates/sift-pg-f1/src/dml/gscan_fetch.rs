@@ -89,8 +89,10 @@ pub(crate) fn group_locate_rs(
             unit_load_rs(gs, k, sb)?;
             Ok(Some((gs.token, pos)))
         })();
-        let _ = gscan_park_rs(gs);
-        Ok(res?.map(|(tok, pos)| (scan.pin(), tok, pos)))
+        let park = gscan_park_rs(gs);
+        let found = res?;
+        park?;
+        Ok(found.map(|(tok, pos)| (scan.pin(), tok, pos)))
     })?
 }
 pub(crate) fn group_fetch_rs(
@@ -123,7 +125,9 @@ pub(crate) fn group_fetch_rs(
             }
             Ok(true)
         })();
-        let _ = gscan_park_rs(gs);
-        res
+        let park = gscan_park_rs(gs);
+        let found = res?;
+        park?;
+        Ok(found)
     })?
 }

@@ -98,29 +98,23 @@ crate::scope::store::pg::pg_safe_fns! {
             oc.checked = false;
         }
         let mut buf = vec![0u8; SIFT_SCOPE_CHUNK_BYTES];
-        for off in (0..r.rawlen).step_by(SIFT_SCOPE_CHUNK_BYTES) {
-            let st = sift_pg_base::pg::check_interrupts();
-            if st.is_err() {
-                let _ = sift_rs_f2a_scope_meta_close(&mut m);
-                return st;
+        let body = (|| -> Result<bool, sift_host::SiftError> {
+            for off in (0..r.rawlen).step_by(SIFT_SCOPE_CHUNK_BYTES) {
+                sift_pg_base::pg::check_interrupts()?;
+                let n = (SIFT_SCOPE_CHUNK_BYTES as u64).min(r.rawlen - off);
+                sift_rs_f2b_ctree_read(r, off, &mut buf[..n as usize])?;
             }
-            let n = (SIFT_SCOPE_CHUNK_BYTES as u64).min(r.rawlen - off);
-            let st = sift_rs_f2b_ctree_read(r, off, &mut buf[..n as usize]);
-            if st.is_err() {
-                let _ = sift_rs_f2a_scope_meta_close(&mut m);
-                return st;
-            }
-        }
-        let verified =
             opt_stream_verify(m.dset_streams.get(), m.opt_dir.get(), SIFT_OPT_STREAM_MAGIC_DSET).and_then(|ok| {
                 Ok(ok & opt_stream_verify(m.lazy_groups.get(), m.opt_dir.get(), SIFT_OPT_STREAM_MAGIC_GROUP)?)
-            });
-        if !matches!(verified, Ok(true)) {
-            let _ = sift_rs_f2a_scope_meta_close(&mut m);
-            verified?;
+            })
+        })();
+        let close_r = sift_rs_f2a_scope_meta_close(&mut m);
+        let ok = body?;
+        close_r?;
+        if !ok {
             return sift_pg_seg_corrupt(rel.as_ptr(), part_gen, c"Invalid scope optional stream directory.".as_ptr());
         }
-        sift_rs_f2a_scope_meta_close(&mut m)
+        Ok(())
     };
 }
 crate::scope::store::pg::pg_safe_fns! {

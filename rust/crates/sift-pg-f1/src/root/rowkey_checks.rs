@@ -240,9 +240,9 @@ pub(crate) fn dead_keys_write_rs(dk: &DeadKeysReq<'_>) -> Result<(), SiftError> 
                 })();
                 let mut r_ds = pg_leaf!(RootPage; i32s_0: 7, p0: old_slot, b1: true);
 
-                let _ = r_ds.try_call();
+                let drop_r = r_ds.try_call();
 
-                jres?;
+                jres.and(drop_r)?;
             }
             let r_db =
                 pg_leaf!(RootCache; i32s_0: 8, i32s_2: 4, p0: dk.index.as_ptr(), p1: handle.as_ptr(), p2: dk.old_rel.as_ptr())
@@ -374,7 +374,7 @@ pub(crate) fn dead_keys_write_rs(dk: &DeadKeysReq<'_>) -> Result<(), SiftError> 
                         }
                     }
                 }
-                let _ = crate::pg::mcxt::host_mcxt_reset(chunk_cxt);
+                crate::pg::mcxt::host_mcxt_reset(chunk_cxt)?;
             }
             if keep {
                 dead_share_finish_impl(true, hmeta.oid, uoid, dk.old_rows, dk.cid, dk.sub);
@@ -386,9 +386,13 @@ pub(crate) fn dead_keys_write_rs(dk: &DeadKeysReq<'_>) -> Result<(), SiftError> 
             }
             Ok(())
         })();
-        let _ = crate::pg::mcxt::host_mcxt_delete(chunk_cxt);
-        let release = |mut page: RootPage| {
-            let _ = page.try_call();
+        let mut loop_res = loop_res;
+        loop_res = loop_res.and(crate::pg::mcxt::host_mcxt_delete(chunk_cxt));
+        let mut release = |mut page: RootPage| {
+            let r = page.try_call();
+            if loop_res.is_ok() {
+                loop_res = r;
+            }
         };
         for slot in [seen_slot, old_slot] {
             release(pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true));

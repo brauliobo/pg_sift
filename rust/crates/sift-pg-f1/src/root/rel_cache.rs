@@ -184,8 +184,10 @@ pub(super) fn rc_fold_begin_ctx(index: &HostRel, init_limit: c_int) -> Result<Rc
         let cx = mcxt_create(None, c"sift_col leaf statistics", true)?.into_raw();
         let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr(), p1: cx, b0: true);
         if let Err(e) = r_rel.try_call() {
-            let _ = crate::pg::mcxt::host_mcxt_delete(cx);
-            return Err(e);
+            let del = crate::pg::mcxt::host_mcxt_delete(cx);
+            return match del {
+                Ok(()) | Err(_) => Err(e),
+            };
         }
         let lim = if init_limit > 0 { f1_limit_get(c"pre_census_units", i64::from(init_limit)) as c_int } else { 0 };
         Ok(RcFoldCtx {
@@ -268,8 +270,10 @@ pub(super) fn fold_segments(
             }
             Ok(nfold)
         })();
-        let _ = crate::pg::mcxt::host_mcxt_delete(cx.as_ptr());
-        res
+        let del = crate::pg::mcxt::host_mcxt_delete(cx.as_ptr());
+        let nfold = res?;
+        del?;
+        Ok(nfold)
     }
 }
 pub(super) type LeafPtrs = (*const SiftColLeafStatsC, *const c_void, *const SiftColLeafStatsC, *const c_void);

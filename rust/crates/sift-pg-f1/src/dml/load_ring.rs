@@ -469,7 +469,7 @@ pub(crate) fn ring_start(
                     };
                     return Ok(Some(rl));
                 }
-                let _ = crate::table::f2::pg::parallel_end(ldr);
+                crate::table::f2::pg::parallel_end(ldr)?;
             }
             Ok(None)
         })();

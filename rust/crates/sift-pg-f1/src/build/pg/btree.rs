@@ -305,8 +305,9 @@ pub(crate) fn colb_btree_best(
                                 bound: out_bounds,
                             }))
                         })();
-                        let _ = crate::pg::mcxt::host_mcxt_delete(cx);
+                        let del = crate::pg::mcxt::host_mcxt_delete(cx);
                         let c = pick_res?;
+                        del?;
                         let bnm = &c.name;
                         if !names.is_empty() {
                             names.push_str(", ");
@@ -342,8 +343,10 @@ pub(crate) fn colb_btree_best(
             pg_mem_assert_within(&mut mt)?;
             Ok(best)
         })();
-        let _ = crate::pg::mcxt::host_mcxt_delete(pcx);
-        res
+        let del = crate::pg::mcxt::host_mcxt_delete(pcx);
+        let best = res?;
+        del?;
+        Ok(best)
     }
 }
 pub(crate) fn colb_btree_candidates(
@@ -573,7 +576,7 @@ pub(crate) fn colb_btree_scan(
                         crate::core::batch_copy::batch_add_row(&mut *b.batch.as_ptr(), &row, [0, 0])?;
                         b.tmpcxt.reset()?;
 
-                        let _ = pg::reset_expr_context(ec);
+                        pg::reset_expr_context(ec)?;
 
                         b.indexed += 1.0;
                         if b.indexed - b.reported >= 1024.0 {
@@ -605,16 +608,18 @@ pub(crate) fn colb_btree_scan(
             })();
             let mut rend_sc = pg_leaf!(RootPage; i32s_0: 7, p0:feed.scan.as_ptr());
             let mut rdrp_sl = pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true);
+            let mut res = loop_res;
             {
                 let _ = pg::read_stream_end(false, false, 0, stream, core::ptr::null_mut());
 
-                let _ = rend_sc.try_call();
-                let _ = rdrp_sl.try_call();
+                res = res.and(rend_sc.try_call());
+                res = res.and(rdrp_sl.try_call());
 
-                let _ = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::FreeExecutorState(estate.cast()));
+                res = res
+                    .and(sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::FreeExecutorState(estate.cast())));
                 (*info.as_ptr().cast::<sift_pg_sys::pg::IndexInfo>()).ii_ExpressionsState = ptr::null_mut();
             }
-            loop_res?;
+            res?;
             if let Some(r) = rg {
                 colb_flush_batch(b)?;
                 if !b.held.is_empty() {

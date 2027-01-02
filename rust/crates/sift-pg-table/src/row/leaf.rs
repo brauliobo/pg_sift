@@ -406,8 +406,8 @@ pub(crate) fn index_delete_tuples_inner(
             Ok(())
         })();
         sift_horizon_read_unguard(rel.as_ptr(), guarded);
-        let _ = host_mcxt_delete(cx.cast());
-        scan_res?;
+        let del = host_mcxt_delete(cx.cast());
+        scan_res.and(del)?;
 
         let (mut horizon, mut final_n) = (0u32, 0i32);
         for i in 0..ndeltids {
@@ -462,9 +462,9 @@ pub extern "C" fn sift_test_f2_row_pack_parts_rs(
             }
             Ok(())
         })();
-        let _ = host_mcxt_delete(cx);
+        let del = host_mcxt_delete(cx);
         let _ = crate::f2::pg::close_relation(rel, 1);
-        res?;
+        res.and(del)?;
         pg_strdup_in(ptr::null_mut(), out.as_bytes())
     })
 }

@@ -105,17 +105,17 @@ pub(super) fn expand_scope_pairs(
         }
         Ok(())
     })();
+    let mut res = res;
     if let Some((pv, pg, run_v, run_g)) = via {
         // SAFETY: matches `sift_r3_scope_probe_open_run` above.
         unsafe {
-            let _ = sift_r3_scope_probe_close_run(run_g, PgRef::from_raw(pg.km));
-            let _ = sift_r3_scope_probe_close_run(run_v, PgRef::from_raw(pv.km));
+            res = res.and(sift_r3_scope_probe_close_run(run_g, PgRef::from_raw(pg.km)));
+            res = res.and(sift_r3_scope_probe_close_run(run_v, PgRef::from_raw(pv.km)));
         }
     }
     // SAFETY: matches `sift_r3_scope_probe_open_run` above.
     let close_res = unsafe { sift_r3_scope_probe_close_run(run_d, PgRef::from_raw(pd.km)) };
-    res?;
-    close_res
+    res.and(close_res)
 }
 pub(crate) fn for_each_scope_entry(
     st: &mut ScopeFillState,

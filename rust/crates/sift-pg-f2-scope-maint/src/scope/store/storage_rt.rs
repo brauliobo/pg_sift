@@ -149,7 +149,7 @@ crate::scope::store::pg::pg_safe_fns! {
         let mut m: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let status =
             super::ctree_open_rt::open_summary_ref(sum, &sref, &mut m, SIFT_SMETA_OPEN_LAZY_TOPK).and_then(|()| {
-                let ready = (|| {
+                let ready: Result<bool, sift_host::SiftError> = (|| {
                     if m.hdr.nparts == 0 {
                         return Ok(true);
                     }
@@ -170,8 +170,10 @@ crate::scope::store::pg::pg_safe_fns! {
                     Ok(super::bridge_rt::bridge_coverage(base, &retired, &live, named.into_iter().filter(|&g| g != 0))?
                         .is_some())
                 })();
-                let _ = sift_rs_f2a_scope_meta_close(&mut m);
-                ready
+                let close_r = sift_rs_f2a_scope_meta_close(&mut m);
+                let ok = ready?;
+                close_r?;
+                Ok(ok)
             });
         sift_pg_horizon_vac_end(sum.as_ptr());
         drop(old);

@@ -224,10 +224,11 @@ pub(crate) fn tl_vacuum_exec_rs(
             }
             Ok(())
         })();
+        let mut body_res = body_res;
         if !settle.is_null() {
             let mut r_se = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 3, p0: settle);
 
-            let _ = r_se.try_call();
+            body_res = body_res.and(r_se.try_call());
         }
         body_res?;
         let r_l2 = pg_leaf!(RootCache; i32s_0: 2, p0: log_p).try_run()?;
@@ -413,14 +414,14 @@ pub(crate) fn sup_probe_rs(
                 })();
                 let mut r_es = pg_leaf!(RootPage; i32s_0: 7, p0: scan);
 
-                let _ = r_es.try_call();
+                let es_r = r_es.try_call();
 
                 let mut r_ds = pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true);
 
-                let _ = r_ds.try_call();
+                let ds_r = r_ds.try_call();
 
                 drop(uidx);
-                scan_res?;
+                scan_res.and(es_r).and(ds_r)?;
             } else {
                 let r_bs = pg_leaf!(RootPage; i32s_0: 4, p0: heap.as_ptr(), p1: index.as_ptr(), p2: snap, i32s_2: 1)
                     .try_run()?;
@@ -439,9 +440,9 @@ pub(crate) fn sup_probe_rs(
                 })();
                 let mut r_es = pg_leaf!(RootPage; i32s_0: 7, p0: scan);
 
-                let _ = r_es.try_call();
+                let es_r = r_es.try_call();
 
-                sres?;
+                sres.and(es_r)?;
                 if !cands.is_empty() {
                     let r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr(), b1: true).try_run()?;
                     let slot = r_sl.p1;
@@ -467,21 +468,22 @@ pub(crate) fn sup_probe_rs(
                     })();
                     let mut r_fe = pg_leaf!(RootPage; i32s_0: 7, p0: fetch, b0: true);
 
-                    let _ = r_fe.try_call();
+                    let fe_r = r_fe.try_call();
 
                     let mut r_ds = pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true);
 
-                    let _ = r_ds.try_call();
+                    let ds_r = r_ds.try_call();
 
-                    fres?;
+                    fres.and(fe_r).and(ds_r)?;
                 }
             }
             Ok(())
         })();
+        let mut res = res;
         if reg_snap {
             let mut r_un = pg_leaf!(RootPage; i32s_0: 3, p0: snap, b1: true);
 
-            let _ = r_un.try_call();
+            res = res.and(r_un.try_call());
         }
         res?;
         Ok((found, old_blk, old_off))

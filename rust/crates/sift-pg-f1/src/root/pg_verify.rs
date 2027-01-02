@@ -529,8 +529,8 @@ pub(super) fn vfy_cleanup(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
         keys_end(cv);
         if cv.rows.is_some() {
             let mut r = pg_leaf!(RootOwner; i32s_0: 2, p0: cv.owner.as_ptr(), p1: cv.rows.as_ptr(), b1: true);
-            let _ = r.try_call();
             cv.rows = None;
+            r.try_call()?;
         }
         Ok(())
     }

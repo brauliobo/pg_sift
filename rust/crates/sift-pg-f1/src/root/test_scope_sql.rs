@@ -126,8 +126,8 @@ fn scope_entries(
                 }
                 Ok(())
             })();
-            let _ = cseg_close_impl(seg);
-            res?;
+            let close_r = cseg_close_impl(seg);
+            res.and(close_r)?;
         }
         Ok(())
     }

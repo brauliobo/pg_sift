@@ -104,8 +104,8 @@ impl<'a> Fold<'a> {
             let log = match crate::root::tomblog::col_log_impl(relation, true) {
                 Ok(lc) => lc,
                 Err(e) => {
-                    let _ = host_result!(sift_cpg_maint_unlock(&*index));
-                    return Err(e);
+                    let un = host_result!(sift_cpg_maint_unlock(&*index));
+                    return Err::<Option<(Box<Self>, u32, u32)>, _>(e).and(un.map(|()| None));
                 }
             };
             let Some(log) = log else {

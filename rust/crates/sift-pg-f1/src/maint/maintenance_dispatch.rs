@@ -97,8 +97,10 @@ impl<'a> DvWalkState<'a> {
             match TombWalk::new(log_p.cast::<crate::tomb::abi::CSiftTombLog>().as_mut()) {
                 Ok(walk) => Ok(Self { index, log, st, walk, cur: Vec::new(), hz }),
                 Err(e) => {
-                    let _ = dv_settle_end_rs(st);
-                    Err(e)
+                    let end_r = dv_settle_end_rs(st);
+                    match end_r {
+                        Ok(()) | Err(_) => Err(e),
+                    }
                 }
             }
         }

@@ -583,8 +583,9 @@ pub(crate) fn gscan_fill_rs(
         }
         Ok(())
     })();
+    let mut res = res;
     if gs.point {
-        let _ = gscan_park_rs(gs);
+        res = res.and(gscan_park_rs(gs));
     }
     res?;
     Ok(true)
