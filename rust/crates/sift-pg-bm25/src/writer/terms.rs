@@ -15,53 +15,50 @@ use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
-pub(crate) unsafe fn begin_term<'a>(
+pub(crate) fn begin_term<'a>(
     w: &'a mut CSiftSegmentWriter<'_>,
     term: &[u8],
 ) -> Result<&'a mut crate::postw_api::CSiftPostingWriter, SiftError> {
-    unsafe {
-        if w.postings_writer.is_none() {
-            if w.range.is_some() {
-                postw_open(w)?;
-            } else {
-                start_terms(w)?;
-            }
+    if w.postings_writer.is_none() {
+        if w.range.is_some() {
+            postw_open(w)?;
+        } else {
+            start_terms(w)?;
         }
-        if term.is_empty() || term.len() > SIFT_MAX_TERM_BYTES {
-            return Err(SiftError::invariant("sift: invalid term length"));
-        }
-        let b0 = term[0];
-        let field = if sift_field_term(b0, SIFT_MAX_FIELDS) { c_int::from(b0 - SIFT_FIELD_BASE) } else { -1 };
-        let writer = w.postings_writer.as_deref_mut().ok_or_else(missing_postings)?;
-        writer.field(field);
-        w.term[..term.len()].copy_from_slice(term);
-        w.termlen = term.len() as i32;
-        Ok(writer)
     }
+    if term.is_empty() || term.len() > SIFT_MAX_TERM_BYTES {
+        return Err(SiftError::invariant("sift: invalid term length"));
+    }
+    let b0 = term[0];
+    let field = if sift_field_term(b0, SIFT_MAX_FIELDS) { c_int::from(b0 - SIFT_FIELD_BASE) } else { -1 };
+    let writer = w.postings_writer.as_deref_mut().ok_or_else(missing_postings)?;
+    writer.field(field);
+    w.term[..term.len()].copy_from_slice(term);
+    w.termlen = term.len() as i32;
+    Ok(writer)
 }
-pub(crate) unsafe fn end_term(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
-    unsafe {
-        let writer = w.postings_writer.as_deref_mut().ok_or_else(missing_postings)?;
-        if let Some(range) = w.range {
-            let term = &w.term[..w.termlen as usize];
-            if range.streaming() {
-                writer.end_term(Some(&mut |info| write_entry(range, term, info)))?;
-            } else {
-                let info = writer.end_term(None)?;
-                w.postings += u64::from(info.df);
-                write_entry(range, term, &info)?;
-                w.nterms += 1;
-            }
-            return Ok(());
+pub(crate) fn end_term(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
+    let writer = w.postings_writer.as_deref_mut().ok_or_else(missing_postings)?;
+    if let Some(range) = w.range {
+        let term = &w.term[..w.termlen as usize];
+        if range.streaming() {
+            writer.end_term(Some(&mut |info| write_entry(range, term, info)))?;
+        } else {
+            let info = writer.end_term(None)?;
+            w.postings += u64::from(info.df);
+            write_entry(range, term, &info)?;
+            w.nterms += 1;
         }
-        let info = writer.end_term(None)?;
-        w.postings += u64::from(info.df);
-        w.dictionary.as_mut().ok_or_else(missing_dictionary)?.add(&w.term[..w.termlen as usize], &info)?;
-        w.nterms += 1;
-        if (w.nterms & 1023) == 0 {
-            report_write(w)?;
-        }
+        return Ok(());
     }
+    let info = writer.end_term(None)?;
+    w.postings += u64::from(info.df);
+    w.dictionary.as_mut().ok_or_else(missing_dictionary)?.add(&w.term[..w.termlen as usize], &info)?;
+    w.nterms += 1;
+    if (w.nterms & 1023) == 0 {
+        report_write(w)?;
+    }
+
     Ok(())
 }
 pub trait RangeSink: core::fmt::Debug {
@@ -77,7 +74,7 @@ impl RangeSink for RunSpool {
     }
 }
 
-unsafe fn write_entry(sink: &dyn RangeSink, term: &[u8], info: &SiftTermInfo) -> Result<(), SiftError> {
+fn write_entry(sink: &dyn RangeSink, term: &[u8], info: &SiftTermInfo) -> Result<(), SiftError> {
     sink.write_bytes(&[term.len() as u8])?;
     sink.write_bytes(term)?;
     sink.write_bytes(&info.range_bytes())?;
@@ -87,26 +84,24 @@ unsafe fn write_entry(sink: &dyn RangeSink, term: &[u8], info: &SiftTermInfo) ->
     Ok(())
 }
 
-pub unsafe fn sift_segw_begin_range<'cx>(
+pub fn sift_segw_begin_range<'cx>(
     post: &'cx mut sift_pg_base::abi::engine::CStreamWriter,
     range: &'cx dyn RangeSink,
     score: &CSiftScoreRef,
     mcxt: &'cx sift_abi::HostMemCtx,
     f21: bool,
 ) -> Result<&'cx mut CSiftSegmentWriter<'cx>, SiftError> {
-    unsafe {
-        let w = CSiftSegmentWriter::allocate(Some(mcxt))?;
-        w.fmt = write_segfmt(f21);
-        w.mcxt = Some(mcxt);
-        w.rf = *score;
-        w.termlen = -1;
-        w.sw = post;
-        w.range = Some(range);
-        Ok(w)
-    }
+    let w = CSiftSegmentWriter::allocate(Some(mcxt))?;
+    w.fmt = write_segfmt(f21);
+    w.mcxt = Some(mcxt);
+    w.rf = *score;
+    w.termlen = -1;
+    w.sw = post;
+    w.range = Some(range);
+    Ok(w)
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn receive_term(
+pub(crate) fn receive_term(
     w: &mut CSiftSegmentWriter<'_>,
     term: &[u8],
     mut info: SiftTermInfo,
@@ -168,7 +163,7 @@ pub fn sift_segw_range_entry(
     Ok((c_int::from(len[0]), SiftTermInfo::from_range_bytes(bytes)))
 }
 
-pub unsafe fn sift_segw_adopt_range(
+pub fn sift_segw_adopt_range(
     w: &mut CSiftSegmentWriter<'_>,
     post: RunSpool,
     ent: &RunSpool,
@@ -215,10 +210,7 @@ pub unsafe fn sift_segw_adopt_range(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_r3_segw_finish(
-    w: &mut CSiftSegmentWriter<'_>,
-    entry: &mut SiftSegEntry,
-) -> Result<(), SiftError> {
+pub fn sift_rs_r3_segw_finish(w: &mut CSiftSegmentWriter<'_>, entry: &mut SiftSegEntry) -> Result<(), SiftError> {
     unsafe {
         if w.postings_writer.is_none() {
             start_terms(w)?;

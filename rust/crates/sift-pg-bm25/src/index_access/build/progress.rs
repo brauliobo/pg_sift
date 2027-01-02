@@ -78,7 +78,7 @@ pub(crate) fn begin_merge(runs: u64, work: u64, reset: bool) -> Result<(), SiftE
         })
     }
 }
-pub(crate) unsafe fn build_progress_merge_rs(done: u64, total: u64, is_worker: bool) -> Result<(), SiftError> {
+pub(crate) fn build_progress_merge_rs(done: u64, total: u64, is_worker: bool) -> Result<(), SiftError> {
     if is_worker || total == 0 {
         return Ok(());
     }
@@ -96,7 +96,7 @@ pub(crate) unsafe fn build_progress_merge_rs(done: u64, total: u64, is_worker: b
     })
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn build_progress_write_rs(
+pub(crate) fn build_progress_write_rs(
     scanned: bool,
     is_worker: bool,
     write_docs: u64,
@@ -148,11 +148,11 @@ pub(crate) fn build_progress_end_rs(index: &HostRel, docs: u64, segments: usize,
         index.name()
     ))
 }
-unsafe extern "C" fn drop_fileset(arg: *mut c_void) {
+extern "C" fn drop_fileset(arg: *mut c_void) {
     // SAFETY: build_home_init_rs registers this callback for the initialized file set.
     unsafe { FileSetDeleteAll(arg.cast()) }
 }
-pub(crate) unsafe fn build_home_init_rs<'a>(
+pub(crate) fn build_home_init_rs<'a>(
     cxt: &'a sift_abi::HostMemCtx,
     shared: Option<&BuildShare>,
     worker: c_int,
@@ -175,7 +175,7 @@ pub(crate) unsafe fn build_home_init_rs<'a>(
         &mut *a.home.cast()
     })
 }
-pub(crate) unsafe fn build_par_wait_end_rs(ldr: &sift_abi::HostParallelLeader) -> Result<(), SiftError> {
+pub(crate) fn build_par_wait_end_rs(ldr: &sift_abi::HostParallelLeader) -> Result<(), SiftError> {
     let ldr = ldr.as_ptr();
     unsafe {
         guarded_call(|| {
@@ -220,7 +220,7 @@ pub(crate) fn unique_wait_rs(heap: &HostRel, xid: u32, spec_token: u32, blk: u32
         })
     }
 }
-pub(crate) unsafe fn unique_raise_dup_rs(
+pub(crate) fn unique_raise_dup_rs(
     heap: &HostRel,
     index: &HostRel,
     values: &[u64],

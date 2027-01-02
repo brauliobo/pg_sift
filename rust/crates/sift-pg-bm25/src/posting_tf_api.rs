@@ -73,7 +73,7 @@ pub(super) fn post_rewind(c: &mut CSiftPostingCursor<'_>) {
         c.next = CTfPos { rank: 0, nib: 0, esc: 0 };
     }
 }
-pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor<'_>) {
+pub extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor<'_>) {
     unsafe { post_rewind(&mut *c) }
 }
 fn uniform_bounds(c: &mut CSiftPostingCursor<'_>, gids: Option<&[u32]>, lo: u32, count: usize) {
@@ -85,7 +85,7 @@ fn uniform_bounds(c: &mut CSiftPostingCursor<'_>, gids: Option<&[u32]>, lo: u32,
         c.bounds = PostingSlice::new(bounds);
     }
 }
-pub unsafe extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor<'_>, n: *mut c_int) -> *const CGroupBounds {
+pub extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor<'_>, n: *mut c_int) -> *const CGroupBounds {
     unsafe {
         let c = &mut *c;
         match post_bounds(c) {
@@ -171,7 +171,7 @@ pub(super) fn post_bounds<'p>(c: &mut CSiftPostingCursor<'p>) -> Option<PostingS
         Some(c.bounds)
     }
 }
-pub unsafe fn sift_post_group_all_tf1(c_ref: &mut CSiftPostingCursor<'_>) -> bool {
+pub fn sift_post_group_all_tf1(c_ref: &mut CSiftPostingCursor<'_>) -> bool {
     unsafe {
         if (c_ref.info.flags & SIFT_TERM_INLINE) != 0 {
             return false;
@@ -298,7 +298,7 @@ fn decode_frequencies(
         }
     }
 }
-pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor<'_>, tf: *mut u8) {
+pub extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor<'_>, tf: *mut u8) {
     unsafe {
         let n = sift_grp_count(&(*c).cur.g) as u32;
         let output = opt_slice_mut(tf.cast(), (n as usize).next_multiple_of(TF_BLOCK));
@@ -317,7 +317,7 @@ pub(crate) fn sift_post_block_tf(c: &mut CSiftPostingCursor<'_>, rank: u32, cnt:
         decode_frequencies(c, n, rank, cnt, &mut tf[..(cnt as usize).next_multiple_of(TF_BLOCK)], true);
     }
 }
-pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor<'_>) {
+pub extern "C" fn sift_post_check(c: *mut CSiftPostingCursor<'_>) {
     unsafe {
         let c = &*c;
         if !c.resident.check(&c.info) {

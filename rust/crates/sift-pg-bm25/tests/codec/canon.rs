@@ -57,7 +57,7 @@ fn count(a: &[(u32, Vec<u8>)], b: &[(u32, Vec<u8>)], canonical: bool) -> u64 {
             } else {
                 let ga = bitmap_group(*id, left);
                 let gb = bitmap_group(*id, right);
-                total += unsafe { crate::chunk::sift_grp_and_count(&ga, &gb) };
+                total += crate::chunk::sift_grp_and_count(&ga, &gb);
             }
         }
         i += usize::from(id <= other);

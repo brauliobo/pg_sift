@@ -8,7 +8,7 @@ pub(crate) fn bm25a_attr_datum(typid: u32, d: u64) -> i64 {
     unsafe { crate::planner_maintenance::pg_syms::sift_attr_datum(typid, d as usize) }
 }
 #[cfg(not(feature = "host-embed"))]
-pub(crate) unsafe fn bm25a_doc_slot_values_try(
+pub(crate) fn bm25a_doc_slot_values_try(
     heap: &HostRel,
     info: &sift_abi::PgIndexInfo,
     slot: &HostSlot,

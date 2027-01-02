@@ -32,19 +32,17 @@ pub(crate) fn build_unique_partition(
     index: &HostRel,
     partition: c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let sinfo = shared.info()?;
-        let res = in_context(c"sift unique build partition", true, |cx| {
-            let mut keys = UniqueBuilder::begin(heap, index, cx, sinfo.budget)?;
-            for source in 0..sinfo.nparticipants {
-                read_unique_part(shared, source, partition, |key, blk, off| keys.add(blk, off, key))?;
-                bm25a_mem_sample();
-            }
-            keys.finish()
-        });
-        bm25a_mem_sample();
-        res
-    }
+    let sinfo = shared.info()?;
+    let res = in_context(c"sift unique build partition", true, |cx| {
+        let mut keys = UniqueBuilder::begin(heap, index, cx, sinfo.budget)?;
+        for source in 0..sinfo.nparticipants {
+            read_unique_part(shared, source, partition, |key, blk, off| keys.add(blk, off, key))?;
+            bm25a_mem_sample();
+        }
+        keys.finish()
+    });
+    bm25a_mem_sample();
+    res
 }
 fn shrink_by_group(bs: &mut BuildCtx<'_>, target: usize) -> Result<(), SiftError> {
     let (mut df, mut blob, mut dict, mut _f) = (0u64, 0u64, 0u64, 0);
@@ -81,7 +79,7 @@ fn hand_over_runs(
             let target = ((fanin.max(1) as usize) / bs.nparticipants.max(1)).max(1);
             shrink_by_group(bs, target)?;
         }
-        unsafe { build_par_hand_over_rs(shared, part, bs.worker, &bs.runs) }
+        build_par_hand_over_rs(shared, part, bs.worker, &bs.runs)
     })
 }
 pub(crate) fn build_worker_impl(
@@ -93,51 +91,49 @@ pub(crate) fn build_worker_impl(
     info: &sift_abi::PgIndexInfo,
     worker_num: c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let sinfo = shared.info()?;
-        let idx_info = index_info(index)?;
-        in_context(c"sift build participant", true, |_root| {
-            let storage = crate::index_access::build::RunStorage {
-                shared,
-                worker: worker_num,
-                resident_budget: sinfo.resident_budget,
-            };
-            let mut bs = build_begin(
-                index,
-                &idx_info,
-                sinfo.budget,
-                sinfo.budget,
-                sinfo.scan_budget,
-                sinfo.f21,
-                true,
-                Some(storage),
-            )?;
-            bs.shared_budget = sinfo.budget;
-            bs.nparticipants = sinfo.nparticipants.max(1) as usize;
-            bs.unique_partitions = sinfo.unique_partitions.max(0) as usize;
+    let sinfo = shared.info()?;
+    let idx_info = index_info(index)?;
+    in_context(c"sift build participant", true, |_root| {
+        let storage = crate::index_access::build::RunStorage {
+            shared,
+            worker: worker_num,
+            resident_budget: sinfo.resident_budget,
+        };
+        let mut bs = build_begin(
+            index,
+            &idx_info,
+            sinfo.budget,
+            sinfo.budget,
+            sinfo.scan_budget,
+            sinfo.f21,
+            true,
+            Some(storage),
+        )?;
+        bs.shared_budget = sinfo.budget;
+        bs.nparticipants = sinfo.nparticipants.max(1) as usize;
+        bs.unique_partitions = sinfo.unique_partitions.max(0) as usize;
+        #[cfg(feature = "testing")]
+        if test_setting(KNOB_TESTING_ENABLED) != 0 {
+            crate::planner_maintenance::exports_plan::mem_track(shared, worker_num);
+        }
+        let tracker = crate::planner_maintenance::Budget::build(c"bm25_build_worker", bs.cxt, sinfo.scan_budget)?;
+        let reltuples = build_scan(&mut bs, heap, info, true, false)?;
+        tracker.check()?;
+        hand_over_runs(&mut bs, shared, part)?;
+        export_keys(&mut bs)?;
+        shared.add_counts(reltuples, bs.indexed)?;
+        bm25a_mem_sample();
+        let bcxt = bs.cxt;
+        drop(bs);
+        bm25a_mcxt_delete(Some(bcxt));
+        if test_setting(KNOB_TESTING_ENABLED) != 0 {
             #[cfg(feature = "testing")]
-            if test_setting(KNOB_TESTING_ENABLED) != 0 {
-                crate::planner_maintenance::exports_plan::mem_track(shared, worker_num);
-            }
-            let tracker = crate::planner_maintenance::Budget::build(c"bm25_build_worker", bs.cxt, sinfo.scan_budget)?;
-            let reltuples = build_scan(&mut bs, heap, info, true, false)?;
-            tracker.check()?;
-            hand_over_runs(&mut bs, shared, part)?;
-            export_keys(&mut bs)?;
-            shared.add_counts(reltuples, bs.indexed)?;
+            crate::planner_maintenance::watch_memory(_root)?;
             bm25a_mem_sample();
-            let bcxt = bs.cxt;
-            drop(bs);
-            bm25a_mcxt_delete(Some(bcxt));
-            if test_setting(KNOB_TESTING_ENABLED) != 0 {
-                #[cfg(feature = "testing")]
-                crate::planner_maintenance::watch_memory(_root)?;
-                bm25a_mem_sample();
-            }
-            build_worker_signal_scanned_rs(shared)?;
-            ranges_worker_impl(shared, Some(heap), index, seg)?;
-            bm25a_mem_sample();
-            Ok(())
-        })
-    }
+        }
+        build_worker_signal_scanned_rs(shared)?;
+        ranges_worker_impl(shared, Some(heap), index, seg)?;
+        bm25a_mem_sample();
+        Ok(())
+    })
 }

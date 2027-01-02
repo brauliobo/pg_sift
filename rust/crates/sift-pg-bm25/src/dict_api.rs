@@ -71,11 +71,9 @@ pub(crate) fn dict_block_bytes_limit() -> u32 {
     unsafe { sift_host_limit_get(c"dict_block_bytes".as_ptr(), SIFT_DICT_BLOCK_MAX_BYTES) as u32 }
 }
 fn alloc_dict_spool(pool: &mut CSiftSpoolPool, arena: Option<NonNull<SiftSpoolArena>>) -> Result<RunSpool, SiftError> {
-    unsafe {
-        match arena {
-            Some(arena) => RunSpool::in_arena(arena),
-            None => RunSpool::pooled(pool),
-        }
+    match arena {
+        Some(arena) => RunSpool::in_arena(arena),
+        None => RunSpool::pooled(pool),
     }
 }
 
@@ -126,7 +124,7 @@ impl TermDictionaryWriter {
         {
             hdr.sections[sec].off = seg_sw_tell(sw);
             hdr.sections[sec].len = len;
-            unsafe { spool.drain_into(sw) }?;
+            spool.drain_into(sw)?;
         }
         hdr.dictroot_off = seg_sw_tell(sw);
         hdr.dictroot_n = state.root_count();
@@ -156,7 +154,7 @@ impl TermDictionaryWriter {
             };
             seg_sw_write(sw, &header.to_le_bytes())?;
             if let Some(spool) = spool {
-                unsafe { spool.drain_into(sw) }?;
+                spool.drain_into(sw)?;
             }
         }
         let slots = state.nslots;

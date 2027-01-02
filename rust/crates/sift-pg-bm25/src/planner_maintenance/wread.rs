@@ -205,7 +205,7 @@ fn flag_deleted(page: &mut PageBytes, doc: usize) {
 }
 /// # Safety
 /// `dead` can be called with its state, and `stats` is null or valid.
-pub(crate) unsafe fn wbuf_bulkdelete(
+pub(crate) fn wbuf_bulkdelete(
     index: &TextIndex,
     entry: &SiftSegEntry,
     dead: DeadRows,

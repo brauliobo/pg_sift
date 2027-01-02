@@ -13,7 +13,7 @@ const LENGTH_PREFIX: usize = size_of::<u32>();
 ///
 /// # Safety
 /// `value` must hold its bytes itself, uncompressed or read as they are stored, while borrowed.
-pub(crate) unsafe fn payload(value: &Varlena) -> &[u8] {
+pub(crate) fn payload(value: &Varlena) -> &[u8] {
     // SAFETY: the header holds the size of the value.
     unsafe {
         let ptr = value.as_ptr().cast();
@@ -49,7 +49,7 @@ impl<'r> Stored<'r> {
     ///
     /// # Safety
     /// `value` must be a value of a type of variable length that lives for the lifetime of the result.
-    pub(crate) unsafe fn of(value: &'r Varlena) -> Option<Self> {
+    pub(crate) fn of(value: &'r Varlena) -> Option<Self> {
         // SAFETY: the caller passes a live value, and its header tells which of the forms it has.
         unsafe {
             let ptr = value.as_ptr().cast::<core::ffi::c_void>();
@@ -77,9 +77,9 @@ impl<'r> Stored<'r> {
 
     /// # Safety
     /// As for `of`, and the value must not be external.
-    unsafe fn inline(value: &'r Varlena) -> Self {
+    fn inline(value: &'r Varlena) -> Self {
         // SAFETY: the value holds its bytes itself, and a compressed one has its length before them.
-        unsafe {
+        {
             let bytes = payload(value);
             match Packing::of(value) {
                 Some(packing) => Self::Packed(&bytes[LENGTH_PREFIX..], packing),
@@ -122,7 +122,7 @@ impl<'r> Stored<'r> {
 impl Packing {
     /// # Safety
     /// `value` must be a live value of variable length.
-    unsafe fn of(value: &Varlena) -> Option<Self> {
+    fn of(value: &Varlena) -> Option<Self> {
         // SAFETY: both functions read only the header of the value.
         unsafe {
             let compression = match pg::toast_get_compression_id(value.as_ptr().cast()) {

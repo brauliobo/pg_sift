@@ -87,7 +87,7 @@ pub(crate) struct RowTerms<'t> {
 fn row_analyzer(index: &TextIndex) -> Result<Option<(SiftAnalyzerConfig, u32)>, SiftError> {
     let info = index_info(index)?;
     // SAFETY: the index is open.
-    let config = unsafe { index_analyzer_config(index) }?;
+    let config = index_analyzer_config(index)?;
     let reads = test_setting(KNOB_NO_HEAP_POSITIONS) == 0 && info.positions && !config.keyword;
     Ok(reads.then_some((config, info.heap_relid)))
 }
@@ -175,7 +175,7 @@ impl<'a> RowTexts<'a> {
         // SAFETY: the slot is one of the table of the index, and is dropped after the values.
         let fetch = unsafe { PgRef::from_raw(fetch) }.ok_or_else(|| SiftError::invariant("missing fetch state"))?;
         let slot = unsafe { PgRef::from_raw(slot) }.ok_or_else(|| SiftError::invariant("missing table slot"))?;
-        let keys = unsafe { RowKeys::open(index, slot, cx) }?;
+        let keys = RowKeys::open(index, slot, cx)?;
         let mut analyzer = RsAnalyzer::open(config)?;
         analyzer.set_positions(true);
         let one_key = keys.keys().len() == 1;

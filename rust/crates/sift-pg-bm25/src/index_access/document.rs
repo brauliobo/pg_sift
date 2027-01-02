@@ -78,7 +78,7 @@ pub(super) fn function(fill: impl FnOnce(&mut FmgrInfo)) -> UnsafeCell<FmgrInfo>
 impl IndexedColumn {
     /// # Safety
     /// `index` must be open with a key column at `position`. Can raise an error.
-    unsafe fn open(index: Relation, position: usize, unique: bool, cx: McxtRef<'_>) -> Self {
+    fn open(index: Relation, position: usize, unique: bool, cx: McxtRef<'_>) -> Self {
         let cx = cx.as_ptr().cast();
         // SAFETY: the caller names a key column of an open index, and the lookups fill what they are given.
         unsafe {
@@ -127,7 +127,7 @@ impl<'a> KeyColumns<'a> {
         };
         let mut columns = PgVec::with_capacity_in(cx, count)?;
         // SAFETY: the positions are validated key columns of the open index.
-        guard(|| (0..count).try_for_each(|k| columns.push(unsafe { IndexedColumn::open(rel, k, unique, cx) })))??;
+        guard(|| (0..count).try_for_each(|k| columns.push(IndexedColumn::open(rel, k, unique, cx))))??;
         Ok(Self { index, columns: columns.into_slice()?.leak(), unique, nulls_equal })
     }
 
@@ -138,7 +138,7 @@ impl<'a> KeyColumns<'a> {
     /// # Safety
     /// `values` and `nulls` must hold one entry for each key column, and a value that is not null must
     /// be a value of the type of its column. All of it must live for `'r`.
-    pub(crate) unsafe fn row<'r>(self, values: &'r [u64], nulls: &'r [bool]) -> BuildRow<'r>
+    pub(crate) fn row<'r>(self, values: &'r [u64], nulls: &'r [bool]) -> BuildRow<'r>
     where
         'a: 'r,
     {
@@ -214,7 +214,7 @@ impl<'r> BuildRow<'r> {
         }
         let text = cx.switch(|| match self.only_key() {
             // SAFETY: the guard catches what the conversion raises.
-            Some(key) => guard(|| unsafe { key.text(cx) }),
+            Some(key) => guard(|| key.text(cx)),
             None => self.joined(cx),
         })?;
         Ok(Some(Document { text, context: cx }))
@@ -282,7 +282,7 @@ impl<'r> BuildRow<'r> {
             self.keys().try_fold(0u64, |seed, key| match key {
                 None => Ok(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1)),
                 // SAFETY: the guard catches what the hash function raises.
-                Some(key) => unsafe { key.hash(seed) }.ok_or(key.column.type_id),
+                Some(key) => key.hash(seed).ok_or(key.column.type_id),
             })
         })?;
         hashed.map(Some).map_err(no_hash)
@@ -319,7 +319,7 @@ impl<'r> IndexedValue<'r> {
     ///
     /// # Safety
     /// Can raise an error.
-    unsafe fn text<'c>(self, _cx: McxtRef<'c>) -> &'c Varlena
+    fn text<'c>(self, _cx: McxtRef<'c>) -> &'c Varlena
     where
         'r: 'c,
     {
@@ -351,7 +351,7 @@ impl<'r> IndexedValue<'r> {
 
     /// # Safety
     /// Can raise an error.
-    unsafe fn hash(self, seed: u64) -> Option<u64> {
+    fn hash(self, seed: u64) -> Option<u64> {
         let hash = self.column.hash.as_ref()?;
         // SAFETY: `row` promised a value of the column.
         Some(unsafe { pg::FunctionCall2Coll(hash.get(), self.column.collation, self.value, seed as Datum) } as u64)
@@ -361,7 +361,7 @@ impl<'r> IndexedValue<'r> {
 impl<'c> Document<'c> {
     pub(crate) fn bytes(self) -> &'c [u8] {
         // SAFETY: the text is detoasted and lives for `'c`.
-        unsafe { payload(self.text) }
+        payload(self.text)
     }
 
     pub(crate) fn context(self) -> McxtRef<'c> {

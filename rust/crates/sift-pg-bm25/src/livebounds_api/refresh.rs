@@ -54,7 +54,7 @@ struct BoundScan<'a> {
     blk_tf: &'a mut Vec<u8>,
     dl: [*const u16; SIFT_BLK_PAGES],
 }
-unsafe fn sb_dirty_blocks_res(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Result<u32, SiftError> {
+fn sb_dirty_blocks_res(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Result<u32, SiftError> {
     unsafe {
         let r = docref_rs(&mut *seg, dm, i as u32)?;
         let sb = r.sb;
@@ -105,7 +105,7 @@ impl DirtyBlocks for DirtyScan<'_> {
 }
 impl LiveBoundsHost for BoundScan<'_> {
     fn peek_gid(&mut self, target_sb: u32) -> Result<u32, SiftError> {
-        Ok(unsafe { sift_cur_peek_gid(&mut self.pc.cur, target_sb) })
+        Ok(sift_cur_peek_gid(&mut self.pc.cur, target_sb))
     }
 
     fn lookup_disk_bounds(
@@ -115,7 +115,7 @@ impl LiveBoundsHost for BoundScan<'_> {
         out: &mut [u8; SIFT_BLKS_PER_SB],
     ) -> Result<bool, SiftError> {
         // SAFETY: `self.gb` or `self.pc` is valid during term tightening.
-        unsafe {
+        {
             if let Some(gbs) = &self.gb {
                 if let Ok(idx) = gbs.binary_search_by_key(&gid, |g| g.gid) {
                     out.copy_from_slice(&gbs[idx].blk_bound);
@@ -136,15 +136,13 @@ impl LiveBoundsHost for BoundScan<'_> {
     }
 
     fn seek_and_load_docs(&mut self, gid: u32) -> Result<bool, SiftError> {
-        unsafe {
-            let found = sift_seek(&mut self.pc.cur, gid).is_some();
-            seg_sr_unlock(&mut self.seg.sr);
-            if !found {
-                return Ok(false);
-            }
-            let has = seg_docs_next_rs(self.seg, gid, &mut self.dc)?;
-            Ok(has && self.dc.sb == gid)
+        let found = sift_seek(&mut self.pc.cur, gid).is_some();
+        seg_sr_unlock(&mut self.seg.sr);
+        if !found {
+            return Ok(false);
         }
+        let has = seg_docs_next_rs(self.seg, gid, &mut self.dc)?;
+        Ok(has && self.dc.sb == gid)
     }
 
     fn grp_data(&self) -> (GroupPages, usize, &[u8]) {
@@ -156,13 +154,13 @@ impl LiveBoundsHost for BoundScan<'_> {
     }
 
     fn page_mask_live(&mut self, page: i32, mask: &mut OffsetMask) -> Result<bool, SiftError> {
-        let cnt = unsafe { seg_page_mask_live_rs(self.seg, &self.dc, page as usize, mask)? };
+        let cnt = seg_page_mask_live_rs(self.seg, &self.dc, page as usize, mask)?;
         Ok(cnt != 0)
     }
 
     fn group_all_tf1(&mut self) -> Result<bool, SiftError> {
         // SAFETY: `self.pc` is valid.
-        Ok(unsafe { sift_post_group_all_tf1(self.pc) })
+        Ok(sift_post_group_all_tf1(self.pc))
     }
 
     fn read_block_tf(&mut self, base: u32, cnt: u32) -> Result<(), SiftError> {
@@ -175,17 +173,15 @@ impl LiveBoundsHost for BoundScan<'_> {
     }
 
     fn load_block_dl(&mut self, blk: i32, live_pages: u32, field: i32) -> Result<(), SiftError> {
-        unsafe {
-            let rows = if field >= 0 {
-                field_block(self.seg, &self.dc, blk as usize, live_pages, field as usize)?
-            } else {
-                seg_block_dl_rs(self.seg, &self.dc, blk as usize, live_pages)?
-            };
-            for (dst, row) in self.dl.iter_mut().zip(rows) {
-                *dst = row.map_or(ptr::null(), <[u16]>::as_ptr);
-            }
-            Ok(())
+        let rows = if field >= 0 {
+            field_block(self.seg, &self.dc, blk as usize, live_pages, field as usize)?
+        } else {
+            seg_block_dl_rs(self.seg, &self.dc, blk as usize, live_pages)?
+        };
+        for (dst, row) in self.dl.iter_mut().zip(rows) {
+            *dst = row.map_or(ptr::null(), <[u16]>::as_ptr);
         }
+        Ok(())
     }
 
     fn row_max_bound(
@@ -206,10 +202,10 @@ impl LiveBoundsHost for BoundScan<'_> {
         };
         let tf = (!all_tf1).then_some(self.blk_tf.as_slice());
         // SAFETY: `self.bm`, `tm`, `tmc`, `tf`, `drow`, and `rank` are valid.
-        unsafe { sift_bm25_row_max_bound(&self.bm, tm, tmc, tf, drow, max_q, cur_bound, rank) }
+        sift_bm25_row_max_bound(&self.bm, tm, tmc, tf, drow, max_q, cur_bound, rank)
     }
 }
-pub(crate) unsafe fn sift_seg_refresh_bounds(seg: &mut CSiftSegment, score: &CSiftScoreRef) -> Result<(), SiftError> {
+pub(crate) fn sift_seg_refresh_bounds(seg: &mut CSiftSegment, score: &CSiftScoreRef) -> Result<(), SiftError> {
     unsafe {
         let live = seg_live_of(seg);
         let h = seg_live2_header(&live)?;

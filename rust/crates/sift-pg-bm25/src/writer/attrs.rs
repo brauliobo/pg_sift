@@ -109,45 +109,37 @@ pub(super) fn flush_fields(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftErr
     }
     Ok(())
 }
-pub(super) unsafe fn attr_spool(w: &mut CSiftSegmentWriter<'_>) -> Result<RunSpool, SiftError> {
-    unsafe {
-        match w.arena {
-            Some(arena) => RunSpool::in_arena(arena),
-            None => RunSpool::pooled(&mut w.pool),
-        }
+pub(super) fn attr_spool(w: &mut CSiftSegmentWriter<'_>) -> Result<RunSpool, SiftError> {
+    match w.arena {
+        Some(arena) => RunSpool::in_arena(arena),
+        None => RunSpool::pooled(&mut w.pool),
     }
 }
-pub(super) unsafe fn take_attr(
-    w: &mut CSiftSegmentWriter<'_>,
-    col: usize,
-    value: i64,
-    state: u8,
-) -> Result<(), SiftError> {
-    unsafe {
-        if w.ain[col].rows.is_none() {
-            let _old_mcxt = crate::dispatch::switch_context(w.mcxt);
-            let sp = attr_spool(w);
-            drop(_old_mcxt);
-            w.ain[col].rows = Some(sp?);
-            w.ain[col].lo = i64::MAX;
-            w.ain[col].hi = i64::MIN;
-            w.ain[col].unknown = false;
-        }
-        let inp = &mut w.ain[col];
-        if state == SIFT_AV_VALUE {
-            inp.lo = inp.lo.min(value);
-            inp.hi = inp.hi.max(value);
-        }
-        inp.unknown |= state == SIFT_AV_UNKNOWN;
-        let mut row = [0u8; 9];
-        row[..8].copy_from_slice(&value.to_ne_bytes());
-        row[8] = state;
-        opened(&inp.rows)?.write(&row)?;
+pub(super) fn take_attr(w: &mut CSiftSegmentWriter<'_>, col: usize, value: i64, state: u8) -> Result<(), SiftError> {
+    if w.ain[col].rows.is_none() {
+        let _old_mcxt = crate::dispatch::switch_context(w.mcxt);
+        let sp = attr_spool(w);
+        drop(_old_mcxt);
+        w.ain[col].rows = Some(sp?);
+        w.ain[col].lo = i64::MAX;
+        w.ain[col].hi = i64::MIN;
+        w.ain[col].unknown = false;
     }
+    let inp = &mut w.ain[col];
+    if state == SIFT_AV_VALUE {
+        inp.lo = inp.lo.min(value);
+        inp.hi = inp.hi.max(value);
+    }
+    inp.unknown |= state == SIFT_AV_UNKNOWN;
+    let mut row = [0u8; 9];
+    row[..8].copy_from_slice(&value.to_ne_bytes());
+    row[8] = state;
+    opened(&inp.rows)?.write(&row)?;
+
     Ok(())
 }
 #[cfg(feature = "host-pg")]
-unsafe fn fetch_attrs(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
+fn fetch_attrs(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     use crate::seg_abi::{SIFT_ATTR_MAXCOLS, SIFT_SB_SHIFT};
     use sift_bm25::segment::attributes::AttributeState;
     if w.columns.is_none() {
@@ -156,42 +148,37 @@ unsafe fn fetch_attrs(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     let mut offs = [0u16; SIFT_MAX_OFFSET];
     let mut vals = [0i64; SIFT_ATTR_MAXCOLS * SIFT_MAX_OFFSET];
     let mut states = [AttributeState::Unknown; SIFT_ATTR_MAXCOLS * SIFT_MAX_OFFSET];
-    unsafe {
-        for p in 0..SIFT_SB_PAGES {
-            if ((w.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
+
+    for p in 0..SIFT_SB_PAGES {
+        if ((w.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
+            continue;
+        }
+        let mut n = 0usize;
+        let offmask = &w.slots.as_ref().ok_or_else(docs_finished)?.offmask;
+        for k in 0..SIFT_OFFMASK_WORDS {
+            let mut m = offmask[p * SIFT_OFFMASK_WORDS + k];
+            while m != 0 {
+                offs[n] = (k * 64 + m.trailing_zeros() as usize + 1) as u16;
+                n += 1;
+                m &= m - 1;
+            }
+        }
+        let ncols = w.attr.columns();
+        let cells = n * ncols;
+        states[..cells].fill(AttributeState::Unknown);
+        if let Some(columns) = &w.columns {
+            columns.read((w.sb << SIFT_SB_SHIFT) + p as u32, &offs[..n], &mut vals[..cells], &mut states[..cells])?;
+        }
+        for c in 0..ncols {
+            if !w.attr.is_integer(c) {
                 continue;
             }
-            let mut n = 0usize;
-            let offmask = &w.slots.as_ref().ok_or_else(docs_finished)?.offmask;
-            for k in 0..SIFT_OFFMASK_WORDS {
-                let mut m = offmask[p * SIFT_OFFMASK_WORDS + k];
-                while m != 0 {
-                    offs[n] = (k * 64 + m.trailing_zeros() as usize + 1) as u16;
-                    n += 1;
-                    m &= m - 1;
-                }
-            }
-            let ncols = w.attr.columns();
-            let cells = n * ncols;
-            states[..cells].fill(AttributeState::Unknown);
-            if let Some(columns) = &w.columns {
-                columns.read(
-                    (w.sb << SIFT_SB_SHIFT) + p as u32,
-                    &offs[..n],
-                    &mut vals[..cells],
-                    &mut states[..cells],
-                )?;
-            }
-            for c in 0..ncols {
-                if !w.attr.is_integer(c) {
-                    continue;
-                }
-                for i in 0..n {
-                    take_attr(w, c, vals[c * n + i], states[c * n + i] as u8)?;
-                }
+            for i in 0..n {
+                take_attr(w, c, vals[c * n + i], states[c * n + i] as u8)?;
             }
         }
     }
+
     Ok(())
 }
 fn attr_header(inp: &CSiftAttrInput) -> CSiftAttrColHdr {
@@ -259,9 +246,9 @@ fn write_attr_page(
     out.write(&row[..len])?;
     Ok(())
 }
-pub(super) unsafe fn flush_attr(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
+pub(super) fn flush_attr(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     #[cfg(feature = "host-pg")]
-    unsafe {
+    {
         fetch_attrs(w)?
     };
     for c in 0..w.attr.columns() {

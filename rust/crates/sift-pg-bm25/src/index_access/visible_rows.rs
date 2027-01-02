@@ -61,7 +61,7 @@ impl<'a> VisibleRows<'a> {
         })?;
         // SAFETY: the index is open, and the slot is one of its table.
         let slot = unsafe { PgRef::from_raw(slot) }.ok_or_else(|| SiftError::invariant("missing table slot"))?;
-        let keys = documents_of.map(|index| unsafe { RowKeys::open(index, slot, cx) }).transpose()?;
+        let keys = documents_of.map(|index| RowKeys::open(index, slot, cx)).transpose()?;
         Ok(Self { visibility, slot, keys })
     }
 
@@ -89,7 +89,7 @@ impl<'a> VisibleRows<'a> {
             return Ok(None);
         };
         // SAFETY: the slot keeps the row until the next `fetch`, which needs this value for itself.
-        guard(|| unsafe { keys.form() })?;
+        guard(|| keys.form())?;
         keys.document()
     }
 

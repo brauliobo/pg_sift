@@ -31,10 +31,7 @@ pub(crate) fn type_outfn_setup_rs(typid: u32, mcxt: McxtRef<'_>) -> Result<sift_
         super::document::function(|fi| fmgr_info_cxt(of, ptr::from_mut(fi).cast(), mcxt.as_ptr().cast())).into_inner()
     })
 }
-pub(crate) unsafe fn outfn_call_rs(
-    finfo: &mut sift_pg_sys::pg::FmgrInfo,
-    val: u64,
-) -> Result<&core::ffi::CStr, SiftError> {
+pub(crate) fn outfn_call_rs(finfo: &mut sift_pg_sys::pg::FmgrInfo, val: u64) -> Result<&core::ffi::CStr, SiftError> {
     guarded_call(|| unsafe { core::ffi::CStr::from_ptr(OutputFunctionCall(ptr::from_mut(finfo).cast(), val as usize)) })
 }
 /// Tells if one of the indexes answers queries of `analyzer`.
@@ -47,7 +44,7 @@ pub(crate) fn match_selectivity_rs(
     named_oid: Option<u32>,
 ) -> Result<f64, SiftError> {
     let mut oids = [0u32; 64];
-    let a = unsafe {
+    let a = {
         requests::Selectivity::run_ok(|r| {
             r.capacity = oids.len() as i64;
             r.root = root.as_ptr().cast();
@@ -74,8 +71,7 @@ pub(crate) fn match_selectivity_rs(
             if index.kind() != RELKIND_HAS_STORAGE_I as u8 {
                 continue;
             }
-            let estimate =
-                unsafe { sift_estimate_cached_src(&index, &[crate::eval_api::QuerySource::One(stats.query)]) }?;
+            let estimate = sift_estimate_cached_src(&index, &[crate::eval_api::QuerySource::One(stats.query)])?;
             sel = estimate.docs / if rel_tuples > 0.0 { rel_tuples } else { estimate.ndocs }.max(1.0);
             break;
         }
@@ -83,7 +79,7 @@ pub(crate) fn match_selectivity_rs(
     Ok(sel.clamp(0.0, 1.0))
 }
 pub(crate) fn build_info_srf_rs(fcinfo: &sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    let a = unsafe { requests::BuildInfoRows::run_ok(|r| r.call = fcinfo.as_ptr().cast()) }?;
+    let a = requests::BuildInfoRows::run_ok(|r| r.call = fcinfo.as_ptr().cast())?;
     let (res, desc, ver, pg, lz4, zstd, asserts) = (
         a.store,
         a.descriptor,
@@ -112,7 +108,7 @@ pub(super) struct RangeQueue {
     handle: ptr::NonNull<sift_abi::handles::ShmMqHandle>,
     message: Option<ptr::NonNull<[u8]>>,
 }
-pub(super) unsafe fn attach_queue(shared: &BuildShare, endpoint: QueueEndpoint<'_>) -> Result<RangeQueue, SiftError> {
+pub(super) fn attach_queue(shared: &BuildShare, endpoint: QueueEndpoint<'_>) -> Result<RangeQueue, SiftError> {
     unsafe {
         let args = requests::AttachQueue::run_ok(|r| {
             r.shared = core::ptr::from_ref(shared).cast_mut().cast();
@@ -179,7 +175,7 @@ impl RangeQueue {
         Ok(())
     }
 }
-pub(crate) unsafe fn build_wt_begin_rs<'a>(
+pub(crate) fn build_wt_begin_rs<'a>(
     index: &'a HostRel,
     init_only: bool,
     bulk_pages_bytes: usize,
@@ -225,7 +221,7 @@ pub(crate) fn keyed_indexes_rs(
 ) -> Result<usize, SiftError> {
     let expr_p = expr.as_ptr().cast::<sift_abi::PgNode>();
     // SAFETY: `root` and `expr` are live nodes of the query being planned.
-    let relation = guarded_call(|| unsafe {
+    let relation = guarded_call(|| {
         requests::KeyedRelation::run_checked(|r| {
             r.root = root.as_ptr().cast();
             r.expression = expr_p.cast();
@@ -270,14 +266,14 @@ fn conjunct_matches_rs(n: Option<PlanNode<'_>>, varno: i64, functions: [sift_pg_
         return false;
     };
     let n_p = n.as_ptr().cast();
-    let mut a = unsafe { requests::Conjunction::run_checked(|r| r.node = n_p) };
+    let mut a = requests::Conjunction::run_checked(|r| r.node = n_p);
     match a.kind {
         1 => unsafe { list_iter_ptr::<PgNode>(a.args.cast()) }
             .any(|elem| conjunct_matches_rs(unsafe { PlanNode::from_raw(elem.cast()) }, varno, functions)),
         2 => {
             if a.count == 1 {
                 unsafe { set_opfuncid(n_p.cast()) };
-                a.oid = unsafe { requests::Conjunction::run_checked(|r| r.node = n_p) }.oid;
+                a.oid = requests::Conjunction::run_checked(|r| r.node = n_p).oid;
             }
             if !functions.contains(&(a.oid as u32)) {
                 return false;
@@ -345,7 +341,7 @@ pub(crate) struct ParallelBuild<'a> {
     pub shared: &'a BuildShare,
     pub context: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::ParallelContext>,
 }
-pub(crate) unsafe fn build_par_enter_setup_rs<'a>(
+pub(crate) fn build_par_enter_setup_rs<'a>(
     heap: &'a HostRel,
     index: &HostRel,
     info: &sift_abi::PgIndexInfo,

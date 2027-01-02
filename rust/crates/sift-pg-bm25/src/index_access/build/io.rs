@@ -63,17 +63,15 @@ fn fmt_ufile(buf: &mut [u8; 40], s: c_int, p: c_int) -> &CStr {
     fmt_cstr_buf(buf, format_args!("sift-unique-{s}-{p}"))
 }
 pub(crate) fn build_forget_file_rs(index: &HostRel) {
-    unsafe {
-        if let Some(loc) = crate::dispatch::live::relation_locator(index) {
-            crate::entry::cache_api::sift_segcache_drop_file(loc);
-            crate::prefix_cache::sift_prefix_drop_file(loc);
-            crate::deadkeys::sift_deadkeys_drop_file(loc);
-            crate::wmemo::sift_wide_memo_drop_file(loc);
-            crate::entry::misc_api::sift_estimate_drop_file(loc);
-        }
+    if let Some(loc) = crate::dispatch::live::relation_locator(index) {
+        crate::entry::cache_api::sift_segcache_drop_file(loc);
+        crate::prefix_cache::sift_prefix_drop_file(loc);
+        crate::deadkeys::sift_deadkeys_drop_file(loc);
+        crate::wmemo::sift_wide_memo_drop_file(loc);
+        crate::entry::misc_api::sift_estimate_drop_file(loc);
     }
 }
-pub(crate) unsafe fn build_par_hand_over_rs(
+pub(crate) fn build_par_hand_over_rs(
     shared: &BuildShare,
     part: &mut CBuildPart,
     worker: c_int,
@@ -101,7 +99,7 @@ pub(crate) unsafe fn build_par_hand_over_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn build_par_adopt_runs_rs<'a>(
+pub(crate) fn build_par_adopt_runs_rs<'a>(
     ldr: &sift_abi::HostParallelLeader,
     cxt: &'a sift_abi::HostMemCtx,
     runs: &mut Vec<&'a mut CSiftRun>,
@@ -145,7 +143,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs<'a>(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn build_unique_spool_write_rs(
+pub(crate) fn build_unique_spool_write_rs(
     shared: &BuildShare,
     cxt: &sift_abi::HostMemCtx,
     worker: c_int,
@@ -181,7 +179,7 @@ pub(crate) fn build_unique_spool_export_rs(
 ///
 /// # Safety
 /// `shared` must be the live state of a parallel build, whose workers have written their keys.
-pub(crate) unsafe fn read_unique_part(
+pub(crate) fn read_unique_part(
     shared: &BuildShare,
     source: c_int,
     part: c_int,

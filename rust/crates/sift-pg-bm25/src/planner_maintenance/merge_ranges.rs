@@ -82,7 +82,7 @@ fn merge_runs(
             let run = in_context(c"sift segment dump", false, |seg_cx| {
                 let mut seg = TextSegment::open(index, entry, seg_cx, true)?;
                 // SAFETY: the segment is open, and the run is made in the context of the merge.
-                cx.switch(|| pg_try(|| unsafe { sift_run_from_segment(seg.segment(), cx) }))
+                cx.switch(|| pg_try(|| sift_run_from_segment(seg.segment(), cx)))
             })?;
             if let Some(run) = run {
                 runs.push(run);
@@ -123,7 +123,7 @@ fn merge_alone(
     })
 }
 
-unsafe fn budget_for(participants: c_int) -> usize {
+fn budget_for(participants: c_int) -> usize {
     sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, participants, 1)
 }
 
@@ -141,7 +141,7 @@ pub(super) fn admit(inputs: &[SiftSegEntry]) -> Result<Admission, SiftError> {
     let most = if limits.restricted { 0 } else { limits.workers.min(MAX_RANGES as i64 - 1) as c_int };
     let mut admission = Admission { inputs: 0, workers: most, in_runs: false };
     // SAFETY: the function reads the entries of `inputs`.
-    let admitted = pg_try(|| unsafe {
+    let admitted = pg_try(|| {
         let (workers, in_runs) = (&mut admission.workers, &mut admission.in_runs);
         sift_seg_read_plan_admit(inputs, most, budget_for, workers, in_runs)
     })?;
@@ -152,7 +152,7 @@ pub(super) fn admit(inputs: &[SiftSegEntry]) -> Result<Admission, SiftError> {
 /// The terms that part the postings of `live` into ranges of about `bytes`.
 fn term_cuts(live: &mut Live<'_>, bytes: u64, ranges: usize) -> Result<Vec<CSiftTermCut>, SiftError> {
     let mut segs = live.readers();
-    pg_try(|| unsafe { sift_segs_cuts(&mut segs, bytes, ranges) })?
+    pg_try(|| sift_segs_cuts(&mut segs, bytes, ranges))?
 }
 
 /// Workers that merge ranges of terms for this backend, which writes the segment.
@@ -219,7 +219,7 @@ impl<'a> ParallelMerge<'a> {
         let mut segs = live.readers();
         let (shared, count) = (self.shared, segs.len() as c_int);
         // SAFETY: the segments can be read, and the workers wait for the score before they start.
-        let docs = pg_try(|| unsafe {
+        let docs = pg_try(|| {
             let publish = |score: &CSiftScoreRef| {
                 unwrap_or_raise(shared.plan(0, count as usize, 0, score));
                 unwrap_or_raise(shared.publish_ranges(self.cuts, self.workers, false));
@@ -349,7 +349,7 @@ fn merge_as_worker(shared: &BuildShare, index: &HostRel, seg: &DsmSegment) -> Re
 ///
 /// # Safety
 /// Called by PostgreSQL with the shared memory of `ParallelMerge`.
-pub(crate) unsafe extern "C" fn sift_rs_bm25_merge_worker(seg: *mut DsmSegment, toc: *mut c_void) {
+pub(crate) extern "C" fn sift_rs_bm25_merge_worker(seg: *mut DsmSegment, toc: *mut c_void) {
     pg_call(None, || {
         let mut worker = [0usize; 16];
         let worker = worker.as_mut_ptr().cast::<c_void>();

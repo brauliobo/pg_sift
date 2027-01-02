@@ -17,7 +17,7 @@ use crate::seg_abi::{
 };
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
-pub(super) unsafe fn flush_sb(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
+pub(super) fn flush_sb(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     if w.sb_ndocs == 0 {
         return Ok(());
     }
@@ -77,7 +77,7 @@ pub(super) unsafe fn flush_sb(w: &mut CSiftSegmentWriter<'_>) -> Result<(), Sift
     }
     Ok(())
 }
-pub(super) unsafe fn reserve_slots(w: &mut CSiftSegmentWriter<'_>, need: u32) -> Result<(), SiftError> {
+pub(super) fn reserve_slots(w: &mut CSiftSegmentWriter<'_>, need: u32) -> Result<(), SiftError> {
     if need <= w.slotcap {
         return Ok(());
     }
@@ -100,14 +100,14 @@ pub(super) unsafe fn reserve_slots(w: &mut CSiftSegmentWriter<'_>, need: u32) ->
     }
     Ok(())
 }
-pub(super) unsafe fn postw_open(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
+pub(super) fn postw_open(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     let cx = w.mcxt.ok_or_else(|| SiftError::invariant("sift: missing segment writer context"))?;
     let mut writer = unsafe { CSiftPostingWriter::begin(w.sw.as_mut(), &w.rf, cx) }?;
     writer.configure(w.spool_bytes, SegFormat(w.fmt));
     w.postings_writer = Some(writer);
     Ok(())
 }
-unsafe fn write_trailer(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
+fn write_trailer(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     unsafe {
         let recs_end = seg_sw_tell(&*w.sw);
         let mut astart = [0u64; SIFT_ATTR_MAXCOLS];
@@ -165,7 +165,7 @@ pub(super) fn score_ref_of(w: &CSiftSegmentWriter<'_>) -> CSiftScoreRef {
     }
     rf
 }
-pub(super) unsafe fn finish_docs_rs(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
+pub(super) fn finish_docs_rs(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     unsafe {
         let _old_mcxt = crate::dispatch::switch_context(w.mcxt);
         let res = (|| -> Result<(), SiftError> {
@@ -199,7 +199,7 @@ pub(super) unsafe fn finish_docs_rs(w: &mut CSiftSegmentWriter<'_>) -> Result<()
         res
     }
 }
-pub(super) unsafe fn start_terms(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
+pub(super) fn start_terms(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     unsafe {
         let _old_mcxt = crate::dispatch::switch_context(w.mcxt);
         let res = (|| -> Result<(), SiftError> {

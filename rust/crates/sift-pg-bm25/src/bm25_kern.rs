@@ -265,7 +265,7 @@ pub(crate) fn bm25_one(w: f32, tf: u8, knorm: f32) -> f32 {
     let tf_f = f32::from(tf);
     w * (tf_f / (tf_f + knorm))
 }
-pub(crate) unsafe extern "C" fn expand_scalar_rs(
+pub(crate) extern "C" fn expand_scalar_rs(
     out: *mut u64,
     mask: *const u64,
     base: *const u64,
@@ -287,7 +287,7 @@ pub(crate) unsafe extern "C" fn expand_scalar_rs(
         )
     }
 }
-pub(crate) unsafe extern "C" fn knorm_scalar_rs(
+pub(crate) extern "C" fn knorm_scalar_rs(
     knorm: *mut f32,
     dl: *const *const u16,
     mask: *const u64,
@@ -320,7 +320,7 @@ fn for_each_mask_bit(mask: &[u64], mut f: impl FnMut(usize, usize, usize)) {
         }
     }
 }
-pub(crate) unsafe extern "C" fn bm25_sel_scalar_rs(
+pub(crate) extern "C" fn bm25_sel_scalar_rs(
     scores: *mut f32,
     mask: *const u64,
     cand: *const u64,
@@ -342,12 +342,7 @@ pub(crate) unsafe extern "C" fn bm25_sel_scalar_rs(
     }
     r as i32
 }
-pub(crate) unsafe extern "C" fn prune_gt_scalar_rs(
-    cand: *mut u64,
-    scores: *const f32,
-    npages: c_int,
-    thr: f32,
-) -> c_int {
+pub(crate) extern "C" fn prune_gt_scalar_rs(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
     let mut n = 0i32;
     let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
     unsafe {
@@ -368,12 +363,7 @@ pub(crate) unsafe extern "C" fn prune_gt_scalar_rs(
     }
     n
 }
-pub(crate) unsafe extern "C" fn max_merge_scalar_rs(
-    scores: *mut f32,
-    other: *const f32,
-    mask: *const u64,
-    npages: c_int,
-) {
+pub(crate) extern "C" fn max_merge_scalar_rs(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
     let nwords = (npages.max(0) as usize) * SIFT_OFFMASK_WORDS;
     unsafe {
         for_each_mask_bit(sift_pg_base::guard::opt_slice(mask, nwords), |_, _, s| {
@@ -383,7 +373,7 @@ pub(crate) unsafe extern "C" fn max_merge_scalar_rs(
     }
 }
 ub_accum_slot!(pub(crate) ub_accum_scalar_rs = sift_simd::bm25::ub_accum_scalar);
-pub(crate) unsafe extern "C" fn select_gt_scalar_rs(
+pub(crate) extern "C" fn select_gt_scalar_rs(
     slot: *mut u16,
     vals: *mut f32,
     scores: *const f32,
@@ -405,7 +395,7 @@ pub(crate) unsafe extern "C" fn select_gt_scalar_rs(
     }
     n as i32
 }
-pub(crate) unsafe extern "C" fn attr_mask_scalar_rs(
+pub(crate) extern "C" fn attr_mask_scalar_rs(
     mask: *mut u64,
     row: *const u8,
     width: c_int,

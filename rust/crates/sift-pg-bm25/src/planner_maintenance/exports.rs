@@ -13,15 +13,11 @@ use sift_abi::bytes::PageBytes;
 use sift_host::SiftError;
 use sift_pg_base::sys::pg;
 #[inline]
-pub(super) unsafe fn call_void(rel: Option<&sift_abi::HostRel>, f: impl FnOnce() -> Result<(), SiftError>) {
+pub(super) fn call_void(rel: Option<&sift_abi::HostRel>, f: impl FnOnce() -> Result<(), SiftError>) {
     unsafe { pg_rs_call(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), |eb| run_ffi(eb, f)) };
 }
 #[inline]
-pub(super) unsafe fn call_val<T>(
-    rel: Option<&sift_abi::HostRel>,
-    init: T,
-    f: impl FnOnce() -> Result<T, SiftError>,
-) -> T {
+pub(super) fn call_val<T>(rel: Option<&sift_abi::HostRel>, init: T, f: impl FnOnce() -> Result<T, SiftError>) -> T {
     unsafe {
         pg_rs_call_out(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), init, |out, eb| {
             run_ffi(eb, || {
@@ -34,7 +30,7 @@ pub(super) unsafe fn call_val<T>(
 /* ---- Wbuf & Wread C-ABI exports ---- */
 pub fn sift_wbuf_init() {}
 /* ---- Wbuf PG callback adapters ---- */
-pub unsafe extern "C" fn bm25_wbuf_dsm_init_cb(ptr_dsm: *mut c_void, bytes: usize) {
+pub extern "C" fn bm25_wbuf_dsm_init_cb(ptr_dsm: *mut c_void, bytes: usize) {
     unsafe {
         wbuf_open::init_open_table(
             crate::guard::opt_slice_mut(ptr_dsm.cast(), bytes * sift_bm25::wbuf_open_table::WBUF_OPEN_SLOTS),
@@ -44,7 +40,7 @@ pub unsafe extern "C" fn bm25_wbuf_dsm_init_cb(ptr_dsm: *mut c_void, bytes: usiz
 }
 /* ---- Maint & Step C-ABI exports + callbacks ---- */
 #[unsafe(no_mangle)]
-unsafe extern "C" fn bm25_stamp_failure(flags: *mut u32, total: *mut u32) {
+extern "C" fn bm25_stamp_failure(flags: *mut u32, total: *mut u32) {
     unsafe { (*flags, *total) = sift_bm25::planner_rules::step_stamp_failure_meta(*flags, *total) }
 }
 #[cfg(not(feature = "host-embed"))]

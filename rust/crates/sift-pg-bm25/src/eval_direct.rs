@@ -87,7 +87,7 @@ pub(crate) fn eval_op_cursor<'a>(
     if let [only] = kids {
         return Ok(*only);
     }
-    unsafe {
+    {
         let (raw, buf) = alloc_cur_pair::<SiftCur<'a>>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN)?;
         let cur = &mut *raw;
         cur.buf = CursorScratch::new(buf);
@@ -109,9 +109,7 @@ pub(crate) fn eval_andnot_cursor<'a>(
     keep: PostingCursorRef<'a>,
     exclude: PostingCursorRef<'a>,
 ) -> Result<PostingCursorRef<'a>, SiftError> {
-    unsafe {
-        let kids = alloc_typed::<[PostingCursorRef<'a>; 2]>(cx, 1, false, false)?;
-        let kids = kids[0].write([keep, exclude]);
-        eval_op_cursor(cs, cx, Op::AndNot, kids)
-    }
+    let kids = alloc_typed::<[PostingCursorRef<'a>; 2]>(cx, 1, false, false)?;
+    let kids = kids[0].write([keep, exclude]);
+    eval_op_cursor(cs, cx, Op::AndNot, kids)
 }

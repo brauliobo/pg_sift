@@ -18,7 +18,7 @@ impl Overflow {
     fn open(arena: Option<&SiftSpoolArena>) -> Result<Self, SiftError> {
         let Some(arena) = arena else { return SpillFile::for_query().map(Self::Local) };
         // SAFETY: the segment merge owns this spool and finishes before the build detaches its arena.
-        unsafe { RunSpool::in_arena(arena.into()).map(Self::Shared) }
+        RunSpool::in_arena(arena.into()).map(Self::Shared)
     }
 
     fn write(&self, bytes: &[u8]) -> Result<(), SiftError> {

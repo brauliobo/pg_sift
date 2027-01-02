@@ -22,7 +22,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
-pub unsafe fn iter_filter_sb<'c>(it: &'c CSiftMatchIter<'_>) -> Option<&'c CSiftFilterSB> {
+pub fn iter_filter_sb<'c>(it: &'c CSiftMatchIter<'_>) -> Option<&'c CSiftFilterSB> {
     // SAFETY: caller guarantees `it` and its `plan` are valid.
     unsafe {
         let Some(fv) = FilterView::from_raw((&*it.plan).filter.as_ref()) else {
@@ -31,14 +31,9 @@ pub unsafe fn iter_filter_sb<'c>(it: &'c CSiftMatchIter<'_>) -> Option<&'c CSift
         fv.sbs.get(it.flt_pos as usize)
     }
 }
-pub unsafe fn filter_page_mask(
-    f: Option<&CSiftFilter>,
-    fs_ref: &CSiftFilterSB,
-    page: c_int,
-    mask: &mut OffsetMask,
-) -> bool {
+pub fn filter_page_mask(f: Option<&CSiftFilter>, fs_ref: &CSiftFilterSB, page: c_int, mask: &mut OffsetMask) -> bool {
     // SAFETY: caller guarantees `f` is valid.
-    unsafe {
+    {
         let Some(fv) = FilterView::from_raw(f) else {
             return false;
         };
@@ -89,7 +84,7 @@ struct BridgeMask {
     block: c_int,
     offsets: [OffsetMask; SIFT_BLK_PAGES],
 }
-unsafe fn iter_merge(
+fn iter_merge(
     it: &mut CSiftMatchIter<'_>,
     s: usize,
     g: &SiftGrp,
@@ -242,7 +237,7 @@ fn iter_filter_seek(it: &mut CSiftMatchIter<'_>, sb: u32) -> bool {
         lo < sbs.len()
     }
 }
-pub(crate) unsafe fn iter_find_sb_rs(it: &mut CSiftMatchIter<'_>, sbp: &mut u32) -> Result<bool, SiftError> {
+pub(crate) fn iter_find_sb_rs(it: &mut CSiftMatchIter<'_>, sbp: &mut u32) -> Result<bool, SiftError> {
     unsafe {
         loop {
             let mut sb = u32::MAX;
@@ -330,10 +325,7 @@ fn iter_next_page(it: &CSiftMatchIter<'_>) -> usize {
     }
     SIFT_SB_PAGES
 }
-pub(crate) unsafe fn iter_begin_rs<'cx>(
-    p: &mut CSiftPlan,
-    zero: bool,
-) -> Result<&'cx mut CSiftMatchIter<'cx>, SiftError> {
+pub(crate) fn iter_begin_rs<'cx>(p: &mut CSiftPlan, zero: bool) -> Result<&'cx mut CSiftMatchIter<'cx>, SiftError> {
     unsafe {
         crate::tail::widen(p, f32::NEG_INFINITY)?;
         let cx = p.mcxt.as_ref();
@@ -404,7 +396,7 @@ pub(crate) unsafe fn iter_begin_rs<'cx>(
         Ok(it)
     }
 }
-pub(crate) unsafe fn iter_next_rs(it: &mut CSiftMatchIter<'_>, out: &mut CSiftPageMatch) -> Result<bool, SiftError> {
+pub(crate) fn iter_next_rs(it: &mut CSiftMatchIter<'_>, out: &mut CSiftPageMatch) -> Result<bool, SiftError> {
     unsafe {
         let mut page = iter_next_page(it);
         if page == SIFT_SB_PAGES {

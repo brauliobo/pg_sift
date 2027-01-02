@@ -195,11 +195,11 @@ pub(super) enum Prepared<'s> {
     Write(Insertion<'s>),
 }
 /// Tells if an index that takes no writes may skip the row.
-unsafe fn skip_insert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
+fn skip_insert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
     let indexed = with_current(|cx| {
         let keys = KeyColumns::open(call.index, cx)?;
         // SAFETY: `call` holds values and nulls for every key column of `call.index`.
-        let row = unsafe { keys.row(call.values, call.nulls) };
+        let row = keys.row(call.values, call.nulls);
         Ok::<_, SiftError>(row.is_indexed())
     })?;
     if indexed {
@@ -211,10 +211,7 @@ unsafe fn skip_insert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
     }
     Ok(!indexed)
 }
-unsafe fn begin_inserts<'a>(
-    call: &InsertCall<'_>,
-    info: &host::InsertInfo,
-) -> Result<PgOwned<'a, InsertState>, SiftError> {
+fn begin_inserts<'a>(call: &InsertCall<'_>, info: &host::InsertInfo) -> Result<PgOwned<'a, InsertState>, SiftError> {
     // SAFETY: `call` holds the arguments of `aminsert`, and `info` the contexts of its index.
     unsafe {
         let mut config = index_analyzer_config(call.index)?;
@@ -250,7 +247,7 @@ unsafe fn begin_inserts<'a>(
 ///
 /// # Safety
 /// `call` must hold the arguments of `aminsert`, and the state is borrowed once at a time.
-pub(super) unsafe fn insert_state<'a>(
+pub(super) fn insert_state<'a>(
     call: &InsertCall<'_>,
 ) -> Result<Result<(PgOwned<'a, InsertState>, host::InsertInfo), bool>, SiftError> {
     // SAFETY: the caller passes the arguments of `aminsert`.
@@ -271,7 +268,7 @@ pub(super) unsafe fn insert_state<'a>(
 ///
 /// # Safety
 /// `call` must hold the arguments of `aminsert`, and `state` belong to its index.
-pub(super) unsafe fn prepare_insert<'s>(
+pub(super) fn prepare_insert<'s>(
     state: &'s mut InsertState,
     info: &host::InsertInfo,
     call: &InsertCall<'_>,
@@ -279,7 +276,7 @@ pub(super) unsafe fn prepare_insert<'s>(
     let InsertCall { index, heap, values, nulls, tid, check, .. } = *call;
     let InsertState { analyzer, prober, lengths, .. } = state;
     // SAFETY: the caller passes the arguments of `aminsert`.
-    let row = unsafe { state.keys.row(values, nulls) };
+    let row = state.keys.row(values, nulls);
     let unique_key = row.unique_key()?;
     let layout = state.layout;
     let tid_key = pack_tid(tid.block(), tid.ip_posid);
@@ -333,7 +330,7 @@ pub(super) unsafe fn prepare_insert<'s>(
 }
 /// # Safety
 /// `call` must hold the arguments of `aminsert`.
-pub(super) unsafe fn finish_insert(
+pub(super) fn finish_insert(
     state: &mut InsertState,
     call: &InsertCall<'_>,
     unique_key: Option<u64>,

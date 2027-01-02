@@ -297,7 +297,7 @@ const fn key_of(tid: CItemPointerData) -> u64 {
     ((tid.bi_hi as u64) << 32) | ((tid.bi_lo as u64) << 16) | tid.ip_posid as u64
 }
 
-unsafe extern "C" fn row_is_listed(
+extern "C" fn row_is_listed(
     keys: *mut c_void,
     tid: *mut CItemPointerData,
     _want_doc: bool,
@@ -314,7 +314,7 @@ pub(super) fn bridge_search(call: &HostCallInfo) -> Result<Option<u64>, SiftErro
     let args = host::bridge_args(call)?;
     let index = text_index::open_named(args.oid as u32, LockMode::ACCESS_SHARE)?;
     // SAFETY: the third argument is an array of `tid`.
-    let tids = unsafe { hook_dispatch::array_tids(args.array) }?;
+    let tids = hook_dispatch::array_tids(args.array)?;
     in_context(c"sift bridge test", false, |cx| search_listed(&index, &args, &tids, cx, &rows))?;
     Ok(Some(0))
 }
@@ -353,11 +353,11 @@ fn search_listed(
 
 /// # Safety
 /// `rank` must be a search that has begun.
-unsafe fn put_ranked(rank: &mut Ranker<'_>, limit: i64, rows: &ResultSet<'_>) -> Result<(), SiftError> {
+fn put_ranked(rank: &mut Ranker<'_>, limit: i64, rows: &ResultSet<'_>) -> Result<(), SiftError> {
     let mut count = 0;
     while limit <= 0 || count < limit {
         // SAFETY: the caller's.
-        let Some((tid, score)) = unsafe { rank_next(rank) }? else { break };
+        let Some((tid, score)) = rank_next(rank)? else { break };
         rows.put([Value::Tid(&tid), Value::Float4(score)])?;
         count += 1;
     }
@@ -380,7 +380,7 @@ impl Default for MemWatchState {
 thread_local! {
     static MEM_WATCH: RefCell<MemWatchState> = RefCell::new(MemWatchState::default());
 }
-pub(crate) unsafe fn mem_track_rs(shared: &BuildShare, slot: c_int) {
+pub(crate) fn mem_track_rs(shared: &BuildShare, slot: c_int) {
     MEM_WATCH.with(|m| {
         let mut st = m.borrow_mut();
         st.shared = Some(NonNull::from(shared));
@@ -401,7 +401,7 @@ pub(crate) fn mem_sample_rs() -> Result<(), SiftError> {
         )
     }
 }
-pub(crate) unsafe fn mem_watch_rs(root: &HostMemCtx, tracker: Option<&CMemTracker>) -> Result<(), SiftError> {
+pub(crate) fn mem_watch_rs(root: &HostMemCtx, tracker: Option<&CMemTracker>) -> Result<(), SiftError> {
     MEM_WATCH.with(|m| {
         let mut st = m.borrow_mut();
         st.root = Some(NonNull::from(root));

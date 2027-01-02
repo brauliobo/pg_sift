@@ -47,7 +47,7 @@ fn encode(tids: &[u64], tf: &[u8], bounds: &[u8], opts: SiftEncOpts) -> Vec<u8> 
     assert_eq!(tids.len(), tf.len());
     assert_eq!(tids.len(), bounds.len());
     let n = tids.len() as u32;
-    let write = |out| unsafe { sift_encode(tids.as_ptr(), tf.as_ptr(), bounds.as_ptr(), n, &opts, out) };
+    let write = |out| sift_encode(tids.as_ptr(), tf.as_ptr(), bounds.as_ptr(), n, &opts, out);
     let size = write(ptr::null_mut());
     assert!(size <= sift_encode_bound(n));
     let mut blob = vec![0; size];
@@ -92,12 +92,12 @@ impl<'a> Cursor<'a> {
     fn open(input: Input<'a>) -> Self {
         let mut c = Self::empty();
         let buf = c.scratch.0.as_mut_ptr();
-        unsafe {
-            match input {
-                Input::Raw(tids) => sift_cur_tids(&mut c.raw, tids.as_ptr(), tids.len() as u32, buf),
-                Input::Blob(bytes) => sift_cur_blob(&mut c.raw, bytes.as_ptr(), bytes.len(), buf),
-            }
+
+        match input {
+            Input::Raw(tids) => sift_cur_tids(&mut c.raw, tids.as_ptr(), tids.len() as u32, buf),
+            Input::Blob(bytes) => sift_cur_blob(&mut c.raw, bytes.as_ptr(), bytes.len(), buf),
         }
+
         c
     }
     fn join(op: Op, children: Vec<Self>) -> Self {
@@ -107,26 +107,26 @@ impl<'a> Cursor<'a> {
         let n = c.pointers.len() as i32;
         let kids = c.pointers.as_mut_ptr();
         let buf = c.scratch.0.as_mut_ptr();
-        unsafe {
-            match op {
-                Op::And => sift_cur_and(&mut c.raw, kids, n, buf),
-                Op::Or => sift_cur_or(&mut c.raw, kids, n, buf),
-                Op::Except => {
-                    assert_eq!(n, 2);
-                    sift_cur_andnot(&mut c.raw, kids, buf);
-                }
+
+        match op {
+            Op::And => sift_cur_and(&mut c.raw, kids, n, buf),
+            Op::Or => sift_cur_or(&mut c.raw, kids, n, buf),
+            Op::Except => {
+                assert_eq!(n, 2);
+                sift_cur_andnot(&mut c.raw, kids, buf);
             }
         }
+
         c
     }
     fn count(mut self) -> usize {
-        unsafe { sift_cur_count(&mut self.raw) as usize }
+        sift_cur_count(&mut self.raw) as usize
     }
     fn seek(&mut self, target: u32) -> Option<SiftGrp> {
-        unsafe { cur_seek(&mut self.raw, target).copied() }
+        cur_seek(&mut self.raw, target).copied()
     }
     fn next(&mut self) -> Option<SiftGrp> {
-        unsafe { cur_next(&mut self.raw).copied() }
+        cur_next(&mut self.raw).copied()
     }
 }
 

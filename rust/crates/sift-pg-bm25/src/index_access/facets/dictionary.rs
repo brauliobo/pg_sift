@@ -53,7 +53,7 @@ type View = (Option<LiveView>, bool, usize);
 impl Drop for DictionarySegment<'_> {
     fn drop(&mut self) {
         // SAFETY: this value owns the segment.
-        unsafe { sift_seg_close(self.segment) };
+        sift_seg_close(self.segment);
     }
 }
 
@@ -66,7 +66,7 @@ impl DictionarySegment<'_> {
     /// Tells if the superblock has deleted rows, or `None` when the segment has no rows there.
     fn has_deleted(&mut self, superblock: u32) -> Result<Option<bool>, SiftError> {
         // SAFETY: this value owns the segment.
-        let found = unsafe { seg_docs_next_rs(self.segment, superblock, &mut self.docs) }?;
+        let found = seg_docs_next_rs(self.segment, superblock, &mut self.docs)?;
         Ok((found && self.docs.sb == superblock).then_some(self.docs.dirty))
     }
 
@@ -74,14 +74,14 @@ impl DictionarySegment<'_> {
     fn live_rows(&mut self, page: usize) -> Result<PageRows, SiftError> {
         let mut live = PageRows::default();
         // SAFETY: this value owns the segment, and the rows of a page fit.
-        unsafe { seg_page_live_rs(self.segment, &self.docs, page, &mut live) }?;
+        seg_page_live_rs(self.segment, &self.docs, page, &mut live)?;
         Ok(live)
     }
 
     /// Moves to the next term.
     fn next_term(&mut self) -> Result<Option<Vec<u8>>, SiftError> {
         // SAFETY: this value owns the segment, and no other borrow of its dictionary is live.
-        let dictionary = unsafe { self.segment.dict_mut() };
+        let dictionary = self.segment.dict_mut();
         let terms = match &mut self.terms {
             Some(terms) => terms,
             None => self.terms.insert(dictionary.iter(None)?),
@@ -147,9 +147,8 @@ impl<'a> Segments<'a> {
     fn count_postings(&mut self, rows: &mut FacetChunkState, at: usize) -> Result<i64, SiftError> {
         let (segment, scratch) = (&mut self.open[at], self.scratch.mcxt().as_ptr());
         // SAFETY: the segment stays open, and the cursor lives until the scratch context is reset.
-        let cursor: *mut SiftCur<'_> = guard(|| unsafe {
-            sift_post_cursor(sift_post_open(&raw mut segment.segment.sr, &raw const segment.info, scratch))
-        })?;
+        let cursor: *mut SiftCur<'_> =
+            guard(|| sift_post_cursor(sift_post_open(&raw mut segment.segment.sr, &raw const segment.info, scratch)))?;
         // SAFETY: as above, and the groups live until the cursor moves.
         let count = guard(|| unsafe {
             let (mut count, mut i) = (0, 0);

@@ -202,11 +202,7 @@ pub(super) fn io_get_varint_rs(io: &mut InputIo<'_>) -> Result<u64, SiftError> {
         s += 7;
     }
 }
-pub unsafe fn sift_rs_r3_io_init_write(
-    io_ref: &mut CRunIO,
-    run_ref: &mut CSiftRun,
-    budget: usize,
-) -> Result<(), SiftError> {
+pub fn sift_rs_r3_io_init_write(io_ref: &mut CRunIO, run_ref: &mut CSiftRun, budget: usize) -> Result<(), SiftError> {
     unsafe {
         if run_ref.files.fileset.is_some() {
             run_ref.resident_limit = runs_limit_resident(run_ref.resident_limit);

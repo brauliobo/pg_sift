@@ -64,8 +64,8 @@ enum DetoastedText<'a> {
 impl DetoastedText<'_> {
     /// # Safety
     /// The text datum and its context must live for the borrow.
-    unsafe fn from_datum(d: u64) -> Result<Self, SiftError> {
-        let text = unsafe { bm25a_datum_detoast_text_try(d) }?;
+    fn from_datum(d: u64) -> Result<Self, SiftError> {
+        let text = bm25a_datum_detoast_text_try(d)?;
         if text.as_ptr().addr() == d as usize {
             Ok(Self::Borrowed(text))
         } else {
@@ -79,7 +79,7 @@ impl DetoastedText<'_> {
             Self::Borrowed(t) => *t,
             Self::Copy(t) => t,
         };
-        unsafe { crate::dispatch::pos_text_slice(text) }
+        crate::dispatch::pos_text_slice(text)
     }
 }
 struct MatchCache {
@@ -96,7 +96,7 @@ struct MatchSlot<'a> {
 }
 /// # Safety
 /// The function manager reserves its extra slot for this match call.
-unsafe fn with_match_cache<R>(
+fn with_match_cache<R>(
     fcinfo: &HostCallInfo,
     q_bytes: &[u8],
     index: u32,
@@ -126,10 +126,10 @@ unsafe fn with_match_cache<R>(
         _ => {
             slot.query = None;
             c.hl = None;
-            unsafe { bm25a_mcxt_reset(Some(slot.mcxt)) };
+            bm25a_mcxt_reset(Some(slot.mcxt));
             let query = slot.mcxt.switch(|| {
                 c.analyzer = RsAnalyzer::open(analyzer_config(index)?)?;
-                unsafe { bm25a_query_parse_analyze_try(q_bytes, &mut c.analyzer) }
+                bm25a_query_parse_analyze_try(q_bytes, &mut c.analyzer)
             })?;
 
             c.qtext.clear();
@@ -193,8 +193,8 @@ fn parse_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError
     let idx = args.value::<u32>(1);
     let mut analyzer = RsAnalyzer::open(analyzer_config(idx)?)?;
     // SAFETY: argument 0 of `sift_parse_query` is a non-null text Datum.
-    let q_text = unsafe { DetoastedText::from_datum(args.value::<i64>(0) as u64) }?;
-    let q = unsafe { bm25a_query_parse_analyze_try(q_text.bytes(), &mut analyzer)? };
+    let q_text = DetoastedText::from_datum(args.value::<i64>(0) as u64)?;
+    let q = bm25a_query_parse_analyze_try(q_text.bytes(), &mut analyzer)?;
     // SAFETY: `q` was just returned by `bm25a_query_parse_analyze_try`.
     let dep = bm25a_query_deparse_try(q)?;
     bm25a_cstring_to_text_try(&dep, unsafe { McxtRef::from_raw(ptr::null_mut()) }).map(Some)
@@ -208,7 +208,7 @@ fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError
         return Err(PgError::new(NULL_VALUE_NOT_ALLOWED, "the fields to weigh are required").into());
     }
     // SAFETY: argument 1 of `sift_field_query` is a non-null text Datum.
-    let f_text = unsafe { DetoastedText::from_datum(args.value::<i64>(1) as u64) }?;
+    let f_text = DetoastedText::from_datum(args.value::<i64>(1) as u64)?;
     let spec = core::str::from_utf8(f_text.bytes()).map_err(|_| {
         PgError::new(INVALID_PARAMETER_VALUE, "invalid UTF-8 in field weights")
             .hint("Write the fields with their weights: \"title^3, body\".")
@@ -226,18 +226,18 @@ fn field_query_impl(fcinfo: &HostCallInfo) -> Result<Option<&Varlena>, SiftError
     let name_cs: Vec<std::ffi::CString> =
         names.iter().map(|s| std::ffi::CString::new(s.as_str()).unwrap_or_default()).collect();
     // SAFETY: argument 0 of `sift_field_query` is a non-null text Datum.
-    let q_text = unsafe { DetoastedText::from_datum(args.value::<i64>(0) as u64) }?;
+    let q_text = DetoastedText::from_datum(args.value::<i64>(0) as u64)?;
     let dep_bytes = bm25a_query_weigh_try(q_text.bytes(), &name_cs, &weights)?;
     if !args.is_null(2) {
         let idx_oid = args.value::<u32>(2);
         let cfg = analyzer_config(idx_oid)?;
         if cfg.nfields == 0 {
-            let rname = unsafe { bm25a_rel_oid_name_try(idx_oid)? }.unwrap_or("");
+            let rname = bm25a_rel_oid_name_try(idx_oid)?.unwrap_or("");
             return Err(PgError::new(INVALID_PARAMETER_VALUE, format!("index \"{rname}\" has no fields"))
                 .hint("Create it with WITH (fields = 'title,body') on a key made by sift.sections(title, body).")
                 .into());
         }
-        unsafe { bm25a_query_parse_analyze_try(&dep_bytes, &mut RsAnalyzer::open(cfg)?)? };
+        bm25a_query_parse_analyze_try(&dep_bytes, &mut RsAnalyzer::open(cfg)?)?;
     }
     bm25a_cstring_to_text_try(&dep_bytes, unsafe { McxtRef::from_raw(ptr::null_mut()) }).map(Some)
 }
@@ -245,7 +245,7 @@ fn match_text_impl(fcinfo: &HostCallInfo, with_index: bool) -> Result<bool, Sift
     let args = fcinfo.args();
     let idx = if with_index { args.value::<u32>(2) } else { 0 };
     // SAFETY: arguments 0 and 1 are non-null text Datums of `sift_match`.
-    unsafe {
+    {
         let doc = DetoastedText::from_datum(args.value::<i64>(0) as u64)?;
         let q = DetoastedText::from_datum(args.value::<i64>(1) as u64)?;
         with_match_cache(fcinfo, q.bytes(), idx, |c, query, _| {
@@ -320,7 +320,7 @@ struct QuietSubxactCtx<'a> {
     idx_oid: u32,
     quiet: bool,
 }
-unsafe extern "C" fn quiet_subxact_cb(arg: *mut c_void) {
+extern "C" fn quiet_subxact_cb(arg: *mut c_void) {
     pg_call(None, || {
         // SAFETY: `call_quiet_impl` passes `&mut QuietSubxactCtx` with a detoasted `q_text`.
         unsafe {
@@ -420,7 +420,7 @@ macro_rules! text_entry {
 text_entry!(sift_rs_bm25a_parse_query, parse_query_impl);
 text_entry!(sift_rs_bm25a_field_query, field_query_impl);
 text_entry!(sift_rs_bm25a_highlight, highlight_impl);
-pub unsafe extern "C" fn sift_rs_bm25a_match(
+pub extern "C" fn sift_rs_bm25a_match(
     fcinfo: *mut HostCallInfo,
     with_index: bool,
     hit_out: *mut bool,
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_match(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_rs_bm25a_match_any(
+pub extern "C" fn sift_rs_bm25a_match_any(
     fcinfo: *mut HostCallInfo,
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -443,7 +443,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_match_any(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
+pub extern "C" fn sift_rs_bm25a_key_equal(
     fcinfo: *mut HostCallInfo,
     eq_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -465,7 +465,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_bm25a_score_only(
+pub extern "C" fn sift_rs_bm25a_score_only(
     fcinfo: *mut HostCallInfo,
     is_max: bool,
     err: *mut SiftErrBuf,
@@ -484,7 +484,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_score_only(
         Err(PgError::new(SqlState::FEATURE_NOT_SUPPORTED, format!("sift.{name}() must be computed by a sift scan of the same relation")).detail("The score exists only inside the scan of the relation the ctid belongs to: it is not computed above a join, in a sublink, or for the ctid of a subquery.").hint("Call it on the ctid of a table in the FROM clause of the query level that scans the table.").into())
     })
 }
-pub unsafe extern "C" fn sift_bm25_call_quiet(fid: u32, args: *mut sift_abi::PgList, query: *const Query) -> bool {
+pub extern "C" fn sift_bm25_call_quiet(fid: u32, args: *mut sift_abi::PgList, query: *const Query) -> bool {
     // SAFETY: caller supplies live planner pointers.
     pg_call(None, || unsafe {
         call_quiet_impl(fid, PlanList::from_raw(args.cast()), PlanQuery::from_raw(query.cast()))
@@ -493,7 +493,7 @@ pub unsafe extern "C" fn sift_bm25_call_quiet(fid: u32, args: *mut sift_abi::PgL
 pub fn sift_index_serves(indexoid: u32, analyzer: u32) -> bool {
     pg_call(None, || index_serves_impl(indexoid, analyzer))
 }
-pub unsafe extern "C" fn sift_rs_bm25a_match_support(
+pub extern "C" fn sift_rs_bm25a_match_support(
     req: *mut sift_abi::PgNode,
     out_node: *mut *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
@@ -506,7 +506,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_match_support(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
+pub extern "C" fn sift_rs_bm25a_matchsel(
     fcinfo: *mut HostCallInfo,
     sel_out: *mut f64,
     err: *mut SiftErrBuf,
@@ -524,7 +524,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_rs_bm25a_build_info(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
+pub extern "C" fn sift_rs_bm25a_build_info(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `fcinfo` is the active PostgreSQL SRF call.
     sift_pg_base::ffi_guard!(err, { build_info_srf_rs(unsafe { &*fcinfo }) })
 }

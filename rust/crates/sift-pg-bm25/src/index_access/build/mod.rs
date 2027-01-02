@@ -269,9 +269,8 @@ pub(crate) fn build_begin<'a>(
 fn build_key(bs: &mut BuildCtx<'_>, blk: u32, off: u16, key: u64) -> Result<(), SiftError> {
     if let Some(shared) = bs.shared {
         let p = (key as usize) % bs.unique_partitions;
-        unsafe {
-            build_unique_spool_write_rs(shared, bs.cxt, bs.worker, p as i32, &mut bs.unique_keys[p], key, blk, off)
-        }
+
+        build_unique_spool_write_rs(shared, bs.cxt, bs.worker, p as i32, &mut bs.unique_keys[p], key, blk, off)
     } else if let Some(ub) = bs.uniq.as_mut() {
         ub.add(blk, off, key)
     } else {
@@ -364,7 +363,7 @@ fn build_cb_impl(
         }
         Ok(())
     });
-    unsafe { bm25a_mcxt_reset(Some(cx)) };
+    bm25a_mcxt_reset(Some(cx));
     tmp_res?;
     progress_docs(bs, false)?;
     if test_setting(KNOB_PAGE_TEXT) > 0 {
@@ -372,14 +371,7 @@ fn build_cb_impl(
     }
     Ok(())
 }
-unsafe extern "C" fn table_scan_cb(
-    ctx: *mut c_void,
-    blk: u32,
-    off: u16,
-    values: *mut u64,
-    isnull: *mut bool,
-    alive: bool,
-) {
+extern "C" fn table_scan_cb(ctx: *mut c_void, blk: u32, off: u16, values: *mut u64, isnull: *mut bool, alive: bool) {
     unsafe {
         let bs = &mut *(ctx.cast::<BuildCtx<'_>>());
         let keys = crate::host::unwrap_or_raise(bs.scan()).keys;
@@ -422,17 +414,15 @@ pub(crate) fn build_scan(
     }
 }
 fn build_participant_minimum(index: &HostRel, unique: bool) -> Result<usize, SiftError> {
-    unsafe {
-        let mut types = [0u32; SIFT_ATTR_MAXCOLS];
-        let attrs = build_attr_layout(index, &mut types)?;
-        let cfg = index_analyzer_config(index)?;
-        let inv_sp = sift_bm25::inv_buf::build_space(c_int::from(cfg.nfields), c_int::from(attrs & 0xff));
-        let doc_sp = build_document_space();
-        let key_sp = bm25a_build_key_space(index);
-        let blcksz = bm25a_blcksz();
-        let small_max = bm25a_alloc_small_max();
-        Ok(build_participant_min(unique, inv_sp, doc_sp, key_sp, blcksz, small_max))
-    }
+    let mut types = [0u32; SIFT_ATTR_MAXCOLS];
+    let attrs = build_attr_layout(index, &mut types)?;
+    let cfg = index_analyzer_config(index)?;
+    let inv_sp = sift_bm25::inv_buf::build_space(c_int::from(cfg.nfields), c_int::from(attrs & 0xff));
+    let doc_sp = build_document_space();
+    let key_sp = bm25a_build_key_space(index);
+    let blcksz = bm25a_blcksz();
+    let small_max = bm25a_alloc_small_max();
+    Ok(build_participant_min(unique, inv_sp, doc_sp, key_sp, blcksz, small_max))
 }
 fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -> Result<(f64, f64), SiftError> {
     unsafe {
@@ -615,7 +605,7 @@ pub unsafe extern "C-unwind" fn sift_ambuild(
 #[pg_entry(relation = index)]
 pub fn sift_ambuildempty(index: &HostRel) -> Result<(), SiftError> {
     // SAFETY: PostgreSQL keeps the index open for the call, and the write target is finished before it ends.
-    unsafe {
+    {
         let cfg = index_analyzer_config(index)?;
         let wt = build_wt_begin_rs(index, true, 0, &cfg)?;
         bm25a_build_wt_finish_try(wt)
@@ -632,7 +622,7 @@ pub fn sift_ambuildphasename(phase: i64) -> Result<Option<&'static CStr>, SiftEr
         _ => None,
     })
 }
-pub unsafe extern "C" fn sift_rs_bm25a_build_worker(
+pub extern "C" fn sift_rs_bm25a_build_worker(
     seg: *mut sift_abi::handles::DsmSegment,
     toc: *mut c_void,
     err: *mut SiftErrBuf,

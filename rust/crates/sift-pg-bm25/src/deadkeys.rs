@@ -206,7 +206,7 @@ pub fn sift_deadkeys_drop_file(loc: &CRelFileLocator) {
     lock_unpoison(&DEADKEYS).retain_entries(|k, _| k.rel != target);
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_bm25_row_max_bound(
+pub(crate) fn sift_bm25_row_max_bound(
     bm: &SiftBm25,
     all_row: &OffsetMask,
     live_row: &OffsetMask,
@@ -216,37 +216,35 @@ pub(crate) unsafe fn sift_bm25_row_max_bound(
     cur_bound: u8,
     rankp: &mut u32,
 ) -> u8 {
-    unsafe {
-        let mut rank = *rankp;
-        for w in 0..SIFT_OFFMASK_WORDS {
-            let (mut all, live) = (all_row[w], live_row[w]);
-            if all == 0 {
-                continue;
-            }
-            if live == 0 {
-                rank += swar_pc64(all);
-                continue;
-            }
-            while all != 0 {
-                let bit = all.trailing_zeros() as usize;
-                let m = 1u64 << bit;
-                if (live & m) != 0 {
-                    let tf_val = tf.map_or(1, |values| u32::from(values[rank as usize]));
-                    let dl_val = u32::from(drow[w * 64 + bit]);
-                    let q = sift_kern_bound_u8(bm, tf_val, dl_val);
-                    if q > max_q {
-                        max_q = q;
-                        if max_q >= cur_bound {
-                            *rankp = rank;
-                            return cur_bound;
-                        }
+    let mut rank = *rankp;
+    for w in 0..SIFT_OFFMASK_WORDS {
+        let (mut all, live) = (all_row[w], live_row[w]);
+        if all == 0 {
+            continue;
+        }
+        if live == 0 {
+            rank += swar_pc64(all);
+            continue;
+        }
+        while all != 0 {
+            let bit = all.trailing_zeros() as usize;
+            let m = 1u64 << bit;
+            if (live & m) != 0 {
+                let tf_val = tf.map_or(1, |values| u32::from(values[rank as usize]));
+                let dl_val = u32::from(drow[w * 64 + bit]);
+                let q = sift_kern_bound_u8(bm, tf_val, dl_val);
+                if q > max_q {
+                    max_q = q;
+                    if max_q >= cur_bound {
+                        *rankp = rank;
+                        return cur_bound;
                     }
                 }
-                rank += 1;
-                all &= all - 1;
             }
+            rank += 1;
+            all &= all - 1;
         }
-        *rankp = rank;
-        max_q
     }
+    *rankp = rank;
+    max_q
 }

@@ -41,7 +41,7 @@ pub(crate) fn bm25a_build_index_info_concurrent(info: &sift_abi::PgIndexInfo) ->
 pub(crate) fn bm25a_build_progress_mem(scan_bytes: usize, budget: usize, spills: u64) {
     crate::bm25::sift_progress_build_mem(scan_bytes as u64, budget as u64, spills);
 }
-pub(crate) unsafe fn bm25a_build_key_space(index: &HostRel) -> usize {
+pub(crate) fn bm25a_build_key_space(index: &HostRel) -> usize {
     // SAFETY: `index` is a live index `Relation` with valid `rd_index` and `rd_att`.
     unsafe {
         let rel = index.as_ptr().cast::<sift_pg_base::sys::RelationData>();
@@ -59,7 +59,7 @@ pub(crate) unsafe fn bm25a_build_key_space(index: &HostRel) -> usize {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn bm25a_build_wt_finish_try(wt: &HostWriteTarget) -> Result<(), SiftError> {
+pub(crate) fn bm25a_build_wt_finish_try(wt: &HostWriteTarget) -> Result<(), SiftError> {
     guarded_call(|| unsafe { crate::bm25::sift_wt_finish(wt.as_ptr()) })
 }
 pub(crate) fn bm25a_build_result_alloc_try(

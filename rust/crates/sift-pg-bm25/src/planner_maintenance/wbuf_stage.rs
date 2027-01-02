@@ -84,8 +84,7 @@ fn flush_stage_slot(index: &TextIndex, s: &mut WbufStageSlot) -> Result<bool, Si
         }
         let lim = limit_pages(index)?;
 
-        crossed =
-            unsafe { tail.link(index, super::wbuf::Fill::Stage(&mut f), &hint, hdr_size(hint.format), lim, crossed) }?;
+        crossed = tail.link(index, super::wbuf::Fill::Stage(&mut f), &hint, hdr_size(hint.format), lim, crossed)?;
         wbuf_open_add(&loc, hint.seg_gen, u64::from(f.ndocs), u64::from(f.sum_dl))?;
         stage_clear(&mut s.page)?;
     }
@@ -288,15 +287,15 @@ fn stage_append(
 }
 /// # Safety
 /// `call` must hold the arguments of `aminsert`.
-pub(super) unsafe fn aminsert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
+pub(super) fn aminsert(call: &InsertCall<'_>) -> Result<bool, SiftError> {
     // SAFETY: the caller passes the arguments of `aminsert`, and nothing else uses the state meanwhile.
-    let (mut state, info) = match unsafe { write_buffer::insert_state(call) }? {
+    let (mut state, info) = match write_buffer::insert_state(call)? {
         Ok(state) => state,
         Err(skipped) => return Ok(skipped),
     };
     let state = state.get().ok_or_else(|| SiftError::invariant("the inserts have ended"))?;
     // SAFETY: as above.
-    let row = match unsafe { write_buffer::prepare_insert(state, &info, call) }? {
+    let row = match write_buffer::prepare_insert(state, &info, call)? {
         Prepared::Write(row) => row,
         Prepared::Answer(answer) => return Ok(answer),
     };
@@ -311,7 +310,7 @@ pub(super) unsafe fn aminsert(call: &InsertCall<'_>) -> Result<bool, SiftError> 
         stage_append(index, row.relid, loc, row.subid, tid, terms, dl, lengths, row.positions, stmt_docs, &mut defer)?
     };
     // SAFETY: as above.
-    unsafe { write_buffer::finish_insert(state, call, unique_key) }?;
+    write_buffer::finish_insert(state, call, unique_key)?;
     if crossed {
         write_buffer::after_seal(index, stmt_docs >= SELF_PROMOTE_MIN_DOCS)?;
         if stmt_docs < SELF_PROMOTE_MIN_DOCS && defer < SELF_PROMOTE_SEALED {

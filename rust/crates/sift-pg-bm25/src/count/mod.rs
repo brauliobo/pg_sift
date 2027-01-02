@@ -16,7 +16,7 @@ pub(crate) struct Verifier {
     pub callback: crate::rank_abi::VerifyFn,
     pub arg: *mut c_void,
 }
-pub(crate) unsafe fn in_scratch(
+pub(crate) fn in_scratch(
     tmpcx: Option<&sift_abi::HostMemCtx>,
     run: impl FnOnce() -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
@@ -29,7 +29,7 @@ pub(crate) unsafe fn in_scratch(
         result
     }
 }
-pub(crate) unsafe fn verify_candidate(
+pub(crate) fn verify_candidate(
     verifier: Verifier,
     tid: &mut CItemPointerData,
     needs_doc: bool,

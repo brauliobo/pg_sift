@@ -113,7 +113,7 @@ fn res_pages(res: &BlockMask) -> u32 {
     }
     want
 }
-unsafe fn tighten_dirty_block(
+fn tighten_dirty_block(
     p: &mut CSiftPlan,
     rs: &mut RankSeg<'_>,
     dc: &CSiftDocChunk,
@@ -174,7 +174,7 @@ fn build_leaf_order_rest(r: &mut Ranker<'_>, nl: usize) -> usize {
     n
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn score_mask_and_select(
+fn score_mask_and_select(
     p: &CSiftPlan,
     rs: &mut RankSeg<'_>,
     nl: usize,
@@ -206,7 +206,7 @@ unsafe fn score_mask_and_select(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn score_block_rs(
+pub(crate) fn score_block_rs(
     r: &mut Ranker<'_>,
     s: usize,
     g: Option<&SiftGrp>,
@@ -417,7 +417,7 @@ pub(crate) unsafe fn score_block_rs(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn rank_seek_unit_pages_rs(
+pub(crate) fn rank_seek_unit_pages_rs(
     r: &mut Ranker<'_>,
     s: usize,
     gid: u32,
@@ -537,7 +537,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
 ///
 /// # Safety
 /// `rank` came from `rank_begin` and has not ended yet.
-pub(crate) unsafe fn rank_end(mut rank: ContextBox<Ranker<'_>>) {
+pub(crate) fn rank_end(mut rank: ContextBox<Ranker<'_>>) {
     unsafe {
         let rk = &mut *rank;
         let p = &mut *rk.plan;

@@ -16,7 +16,7 @@ use core::mem::size_of;
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
-unsafe fn open_samples<'s>(
+fn open_samples<'s>(
     io: &mut InputIo<'s>,
     win: &mut [u8],
     run: &'s mut CSiftRun,
@@ -24,7 +24,7 @@ unsafe fn open_samples<'s>(
     _plan: &mut CSiftRunPlan,
 ) -> Result<(), SiftError> {
     let (trailer, storage_len) = (run.trailer, run.storage.len);
-    let sp = unsafe { run_open_read(run) }?;
+    let sp = run_open_read(run)?;
     io.buf = win.as_mut_ptr();
     io.cap = win.len() as i32;
     sp.seek(trailer)?;
@@ -52,7 +52,7 @@ unsafe fn open_samples<'s>(
     }
     Ok(())
 }
-pub unsafe fn sift_runs_cuts(
+pub fn sift_runs_cuts(
     runs: &mut [&mut CSiftRun],
     min_bytes: u64,
     target: c_int,
@@ -124,7 +124,7 @@ pub unsafe fn sift_runs_cuts(
 }
 #[allow(clippy::too_many_arguments)]
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_runs_write_docs<'cx>(
+pub(crate) fn sift_runs_write_docs<'cx>(
     runs: &mut [&mut CSiftRun],
     budget: usize,
     wt: &sift_abi::HostWriteTarget,
@@ -133,19 +133,17 @@ pub(crate) unsafe fn sift_runs_write_docs<'cx>(
     mcxt: &'cx sift_abi::HostMemCtx,
     progress: Option<crate::index_access::build::WriteProgress>,
 ) -> Result<&'cx mut CSiftSegmentWriter<'cx>, SiftError> {
-    unsafe {
-        host_in_temp_mcxt(c"sift run docs", false, |_| {
-            let (rd, _, sw) = super::entry::runs_open_and_begin(runs, budget, wt, seg_gen, score, mcxt)?;
-            sw.progress = progress;
-            let result = super::merge_docs::runs_merge_docs_rs(&mut MergeOutput::Segment(sw), rd);
-            for run in runs {
-                drop(run.spool.take());
-            }
-            result.map(|()| sw)
-        })
-    }
+    host_in_temp_mcxt(c"sift run docs", false, |_| {
+        let (rd, _, sw) = super::entry::runs_open_and_begin(runs, budget, wt, seg_gen, score, mcxt)?;
+        sw.progress = progress;
+        let result = super::merge_docs::runs_merge_docs_rs(&mut MergeOutput::Segment(sw), rd);
+        for run in runs {
+            drop(run.spool.take());
+        }
+        result.map(|()| sw)
+    })
 }
-pub unsafe fn sift_runs_write_range(
+pub fn sift_runs_write_range(
     runs: &mut [&mut CSiftRun],
     budget: usize,
     starts: &[u64],
@@ -153,17 +151,15 @@ pub unsafe fn sift_runs_write_range(
     hi: Option<&CSiftTermCut>,
     rw: &mut CSiftSegmentWriter<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        host_in_temp_mcxt(c"sift run range", false, |_| {
-            let result = (|| {
-                let (rd, positions, _) = sift_rs_r3_runs_open_readers(runs, budget)?;
-                super::cuts_shrink::seek_range(rd, starts, lo)?;
-                sift_rs_r3_runs_merge_terms(rd, positions, &mut MergeOutput::Segment(rw), hi, budget)
-            })();
-            for run in runs {
-                drop(run.spool.take());
-            }
-            result
-        })
-    }
+    host_in_temp_mcxt(c"sift run range", false, |_| {
+        let result = (|| {
+            let (rd, positions, _) = sift_rs_r3_runs_open_readers(runs, budget)?;
+            super::cuts_shrink::seek_range(rd, starts, lo)?;
+            sift_rs_r3_runs_merge_terms(rd, positions, &mut MergeOutput::Segment(rw), hi, budget)
+        })();
+        for run in runs {
+            drop(run.spool.take());
+        }
+        result
+    })
 }

@@ -187,7 +187,7 @@ impl JsonbWalkHost for ValueText<'_, '_> {
 
 fn output_too_large(bs: &BuildCtx<'_>) -> SiftError {
     // SAFETY: the index is open during its build.
-    let name = unsafe { bm25a_rel_name(bs.index) };
+    let name = bm25a_rel_name(bs.index);
     PgError::new(INSUFFICIENT_RESOURCES, format!("a converted key of index \"{name}\" exceeds its build memory budget"))
         .hint("Increase maintenance_work_mem.")
         .into()

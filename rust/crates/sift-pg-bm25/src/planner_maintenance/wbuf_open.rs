@@ -42,7 +42,7 @@ fn open_table() -> Result<OpenTablePtr, SiftError> {
 fn slot_ref(t: OpenTablePtr, idx: usize) -> &'static WbufOpenSlot {
     unsafe { &*(t.base.add((idx & (WBUF_OPEN_SLOTS - 1)) * t.stride).cast::<WbufOpenSlot>()) }
 }
-pub(crate) unsafe fn init_open_table(base: &mut [core::mem::MaybeUninit<u8>], stride: usize) {
+pub(crate) fn init_open_table(base: &mut [core::mem::MaybeUninit<u8>], stride: usize) {
     let t = OpenTablePtr { base: base.as_mut_ptr().cast(), stride };
     init_open_slots(|i| slot_ref(t, i));
 }

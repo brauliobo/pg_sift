@@ -33,7 +33,7 @@ pub(super) struct ValueAnalyzer(RsAnalyzer);
 
 impl<'a> IndexState<'a> {
     fn open(index: &'a HostRel, cx: McxtRef<'a>) -> Result<Self, SiftError> {
-        let state = guard(|| unsafe { crate::dispatch::eval::eval_state_open_dir(index, Some(cx), None) })??;
+        let state = guard(|| crate::dispatch::eval::eval_state_open_dir(index, Some(cx), None))??;
         Ok(Self { state })
     }
     pub(super) fn of_searched(relations: &'a Relations, cx: McxtRef<'a>) -> Result<Self, SiftError> {
@@ -73,7 +73,7 @@ impl Drop for IndexState<'_> {
 impl ValueAnalyzer {
     pub(super) fn of_values(relations: &Relations) -> Result<Self, SiftError> {
         // SAFETY: the relations are open.
-        let config = unsafe { index_analyzer_config(relations.values()) }?;
+        let config = index_analyzer_config(relations.values())?;
         RsAnalyzer::open(config).map(Self)
     }
 
@@ -96,7 +96,7 @@ impl SearchPlan<'_> {
     ) -> Result<i64, SiftError> {
         let (index, table) = (relations.index(), relations.table());
         // SAFETY: this value keeps the plan.
-        let directory = ReadDirectory { index, version: unsafe { sift_plan_dir_version(self.plan) } };
+        let directory = ReadDirectory { index, version: sift_plan_dir_version(self.plan) };
         let mut rows = VisibleRows::open(table, Some(index), Some(directory), cx)?;
         let mut readable = ReadableRows::open(relations, cx)?;
         let visibility = core::ptr::from_mut(rows.visibility());

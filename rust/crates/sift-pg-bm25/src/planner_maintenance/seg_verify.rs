@@ -146,12 +146,12 @@ impl VerifyCtx {
     ///
     /// # Safety
     /// `snap` must be a live snapshot of `index`.
-    pub(super) unsafe fn begin(index: &TextIndex, snap: &CSiftDirSnapshot) -> Result<Self, SiftError> {
+    pub(super) fn begin(index: &TextIndex, snap: &CSiftDirSnapshot) -> Result<Self, SiftError> {
         // SAFETY: the index is open.
-        let config = unsafe { index_analyzer_config(index) }?;
+        let config = index_analyzer_config(index)?;
         host::check_options(index, snap, config.tsconfig.as_ptr(), u64::from(config.hash))?;
         // SAFETY: the caller's.
-        let dir = unsafe { IndexDirectory::copy_of(snap) };
+        let dir = IndexDirectory::copy_of(snap);
         let shared = compute_shared_ranges(&dir.segs);
         Ok(Self { dir, seen: None, ndocs: 0, sum_dl: 0, nelems: 0, shared, seg_idx: 0 })
     }
@@ -230,7 +230,7 @@ impl VerifyCtx {
     /// Looks up each live row of the table in what the index holds.
     pub(super) fn heap(&self, index: &TextIndex, snapshot: &HostSnap) -> Result<(), SiftError> {
         // SAFETY: the index is open.
-        let config = unsafe { index_analyzer_config(index) }?;
+        let config = index_analyzer_config(index)?;
         let mut held = HeldRows {
             bf: VerifyBloom::new(self.nelems, seg_maint_budget() / 1024),
             th: 0,
@@ -364,7 +364,7 @@ fn verify_heap(index: &TextIndex, snapshot: &HostSnap, held: HeldRows) -> Result
     })
 }
 
-unsafe extern "C" fn check_row(
+extern "C" fn check_row(
     index: *mut HostRel,
     tid: *mut c_void,
     values: *mut usize,
@@ -390,7 +390,7 @@ unsafe extern "C" fn check_row(
 ///
 /// # Safety
 /// `check` must be null or the running check of `sift.check`.
-pub(super) unsafe fn verify_index(
+pub(super) fn verify_index(
     check: Option<&sift_abi::handles::SiftCheck>,
     oid: u32,
     heap: bool,

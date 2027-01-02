@@ -11,7 +11,7 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
 /* ---- Wide blended DF & top-term selection ---- */
-pub(crate) unsafe fn tail_wbuf_terms_rs(
+pub(crate) fn tail_wbuf_terms_rs(
     l: &CEvalLeaf,
     out: &mut [core::mem::MaybeUninit<&mut CLeafTerm>],
 ) -> Result<usize, SiftError> {
@@ -118,7 +118,7 @@ struct TermStream<'a> {
     ldf: f64,
     info: SiftTermInfo,
 }
-unsafe fn stream_next(ts: &mut TermStream<'_>, l: &CEvalLeaf, hi: Option<&[u8]>) -> Result<(), SiftError> {
+fn stream_next(ts: &mut TermStream<'_>, l: &CEvalLeaf, hi: Option<&[u8]>) -> Result<(), SiftError> {
     ts.more = false;
     let Some((seg, it)) = ts.reader.as_mut() else {
         if ts.iwb < ts.wb.len() {
@@ -154,7 +154,7 @@ unsafe fn stream_next(ts: &mut TermStream<'_>, l: &CEvalLeaf, hi: Option<&[u8]>)
         }
     }
 }
-pub(crate) unsafe fn tail_wide_blended_df_rs(
+pub(crate) fn tail_wide_blended_df_rs(
     p: &mut CSiftPlan,
     l: &mut CEvalLeaf,
     tt_opt: Option<&mut CTopTerms>,
@@ -305,7 +305,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
         Ok(acc.result())
     }
 }
-pub(crate) unsafe fn tail_weigh_top_rs(
+pub(crate) fn tail_weigh_top_rs(
     p: &mut CSiftPlan,
     l: &mut CEvalLeaf,
     tt: &mut CTopTerms,
@@ -321,7 +321,7 @@ pub(crate) unsafe fn tail_weigh_top_rs(
         tail_wide_blended_df_rs(p, l, Some(tt), nterms)
     }
 }
-pub(crate) unsafe fn tail_top_install_rs(
+pub(crate) fn tail_top_install_rs(
     p: &CSiftPlan,
     l: &mut CEvalLeaf,
     tt: &mut CTopTerms,

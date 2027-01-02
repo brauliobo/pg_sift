@@ -75,16 +75,16 @@ impl TsMemoCache {
 static MEMO_REG: AtomicBool = AtomicBool::new(false);
 static MEMO_GEN: AtomicU64 = AtomicU64::new(1);
 static TS_CACHE: LazyLock<Mutex<TsMemoCache>> = LazyLock::new(|| Mutex::new(TsMemoCache::default()));
-unsafe extern "C" fn ts_memo_invalidate(_arg: u64, _cacheid: c_int, _hashvalue: u32) {
+extern "C" fn ts_memo_invalidate(_arg: u64, _cacheid: c_int, _hashvalue: u32) {
     MEMO_GEN.fetch_add(1, Ordering::Relaxed);
 }
-unsafe extern "C" fn ts_slots_oldest(_ctx: *mut c_void) -> u64 {
+extern "C" fn ts_slots_oldest(_ctx: *mut c_void) -> u64 {
     lock_unpoison(&TS_CACHE).oldest_tick()
 }
-unsafe extern "C" fn ts_slots_evict_one(_ctx: *mut c_void) -> bool {
+extern "C" fn ts_slots_evict_one(_ctx: *mut c_void) -> bool {
     lock_unpoison(&TS_CACHE).evict_one()
 }
-unsafe extern "C" fn ts_slots_bytes(_ctx: *mut c_void) -> usize {
+extern "C" fn ts_slots_bytes(_ctx: *mut c_void) -> usize {
     lock_unpoison(&TS_CACHE).total_bytes()
 }
 fn ensure_memo_init() {
@@ -240,7 +240,7 @@ impl Lexemes {
         Ok(lexeme.len() as i32)
     }
 }
-pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
+pub extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
     unsafe {
         pg_call(None, || {
             let s = sift_pg_base::guard::cstr_or_empty(name);
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
         });
     }
 }
-pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
+pub extern "C" fn sift_rs_bm25a_test_syn_lookup(
     map: *const c_char,
     input: *const c_char,
     len: c_int,

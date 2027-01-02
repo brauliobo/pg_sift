@@ -34,18 +34,18 @@ enum Hits {
 use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
 use sift_pg_sys::pg::MCXT_ALLOC_NO_OOM;
 #[inline]
-unsafe fn pg_cache_free(buf: SegmentBytes) {
+fn pg_cache_free(buf: SegmentBytes) {
     unsafe { crate::bm25::sift_cache_free(buf.0.as_ptr().cast()) }
 }
 #[inline]
-unsafe fn pg_cache_alloc_aligned_no_oom(cx: McxtRef<'_>, size: usize, align: usize) -> Option<SegmentBytes> {
+fn pg_cache_alloc_aligned_no_oom(cx: McxtRef<'_>, size: usize, align: usize) -> Option<SegmentBytes> {
     let raw = unsafe {
         crate::pg::server::MemoryContextAllocAligned(cx.as_ptr(), size, align, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM)
     };
     Some(SegmentBytes(NonNull::slice_from_raw_parts(NonNull::new(raw)?.cast(), size)))
 }
 #[inline]
-unsafe fn pg_semi_snapshot_ok(snap: &sift_abi::HostSnap, xmax_out: &mut u64) -> bool {
+fn pg_semi_snapshot_ok(snap: &sift_abi::HostSnap, xmax_out: &mut u64) -> bool {
     let mut a = crate::index_access::requests::CacheAction::default();
     a.action = 1;
     a.context = snap.as_ptr().cast();
@@ -65,7 +65,7 @@ sift_pg_base::pg_backend_local! {
     static SETS: RefCell<SemiCache<CachedSet>> = RefCell::default();
     static SEGMENTS: RefCell<SegCacheState<SegmentBytes>> = RefCell::default();
 }
-unsafe fn pg_semi_vis_copy(snap: &sift_abi::HostSnap, cx: McxtRef<'_>, xbytes: usize) -> SiftSnapVisKey {
+fn pg_semi_vis_copy(snap: &sift_abi::HostSnap, cx: McxtRef<'_>, xbytes: usize) -> SiftSnapVisKey {
     unsafe {
         let xids = unwrap_or_raise(cx.alloc_zeroed_slice::<u32>(xbytes / size_of::<u32>()));
         crate::bm25::sift_snap_vis_copy(snap, xids.as_mut_ptr())
@@ -83,16 +83,12 @@ pub(crate) fn pg_misc_stat_inc(kind: c_int) {
  * ========================================================================= */
 /// # Safety
 /// The context must outlive the spill.
-pub(crate) unsafe fn hitspill_begin(
-    mcxt: McxtRef<'_>,
-    work_mem_kb: c_int,
-    ordered: bool,
-) -> Result<HitSpill, SiftError> {
+pub(crate) fn hitspill_begin(mcxt: McxtRef<'_>, work_mem_kb: c_int, ordered: bool) -> Result<HitSpill, SiftError> {
     // SAFETY: the caller's.
     let cx = unsafe { McxtRef::<'static>::from_raw(mcxt.as_ptr()) };
     let hits = if ordered {
         // SAFETY: the spool belongs to this value until the end.
-        let spool = cx.switch(|| unsafe { RunSpool::local((work_mem_kb.max(0) as usize) * 1024) })?;
+        let spool = cx.switch(|| RunSpool::local((work_mem_kb.max(0) as usize) * 1024))?;
         Hits::InOrder { spool, remaining: 0 }
     } else {
         Hits::Unsorted(ByteSort::begin(work_mem_kb, Reads::Once, cx)?)
@@ -144,17 +140,17 @@ impl HitSpill {
         Ok(Some(CSiftParHit { key, root, score }))
     }
 }
-unsafe extern "C" fn semi_oldest_cb(_ctx: *mut c_void) -> u64 {
+extern "C" fn semi_oldest_cb(_ctx: *mut c_void) -> u64 {
     SETS.with(|sets| sets.borrow().oldest())
 }
-unsafe extern "C" fn semi_evict_cb(_ctx: *mut c_void) -> bool {
+extern "C" fn semi_evict_cb(_ctx: *mut c_void) -> bool {
     let Some(set) = SETS.with(|sets| sets.borrow_mut().evict_one()) else { return false };
     let cx = set.cx.as_ptr();
     drop(set);
     unsafe { crate::bm25::sift_cache_delete_context(cx) };
     true
 }
-pub(crate) unsafe fn sift_semi_cache_get<'a>(
+pub(crate) fn sift_semi_cache_get<'a>(
     dim: u32,
     attno: i16,
     quals: &[u8],
@@ -182,13 +178,7 @@ pub(crate) unsafe fn sift_semi_cache_get<'a>(
         Ok(found)
     }
 }
-pub(crate) unsafe fn sift_semi_cache_put(
-    dim: u32,
-    attno: i16,
-    quals: &[u8],
-    snapshot: &sift_abi::HostSnap,
-    set: &[i64],
-) {
+pub(crate) fn sift_semi_cache_put(dim: u32, attno: i16, quals: &[u8], snapshot: &sift_abi::HostSnap, set: &[i64]) {
     let mut xmax = 0;
     unsafe {
         if !pg_semi_snapshot_ok(snapshot, &mut xmax) {
@@ -232,23 +222,22 @@ pub(crate) unsafe fn sift_semi_cache_put(
  * 5. Segment byte cache & docdir (`bm25/tbc_pg_host.c` part 3)
  * ========================================================================= */
 static SEGCACHE_CX: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
-unsafe extern "C" fn seg_unpin_void(handle_ptr: *mut c_void) {
+extern "C" fn seg_unpin_void(handle_ptr: *mut c_void) {
     let h = handle_ptr as usize as u64;
-    unsafe {
-        if let Some(obj) = SEGMENTS.with(|cache| cache.borrow_mut().unpin(h, pg_cache_tick())) {
-            pg_cache_free(obj);
-        }
+
+    if let Some(obj) = SEGMENTS.with(|cache| cache.borrow_mut().unpin(h, pg_cache_tick())) {
+        pg_cache_free(obj);
     }
 }
-unsafe extern "C" fn seg_oldest_cb(_ctx: *mut c_void) -> u64 {
+extern "C" fn seg_oldest_cb(_ctx: *mut c_void) -> u64 {
     SEGMENTS.with(|cache| cache.borrow().oldest())
 }
-unsafe extern "C" fn seg_evict_cb(_ctx: *mut c_void) -> bool {
+extern "C" fn seg_evict_cb(_ctx: *mut c_void) -> bool {
     let Some(obj) = SEGMENTS.with(|cache| cache.borrow_mut().evict_one()) else { return false };
-    unsafe {
-        pg_cache_free(obj);
-        pg_misc_stat_inc(1);
-    }
+
+    pg_cache_free(obj);
+    pg_misc_stat_inc(1);
+
     true
 }
 #[unsafe(no_mangle)]
@@ -259,7 +248,7 @@ fn seg_key(file: RelFileLocator, sr: &CSiftStreamReader, kind: c_int, id: u64, s
     SegKey { file, generation: sr.seg_gen, id, size, kind }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segcache_get(
+pub extern "C" fn sift_segcache_get(
     sr: *const CSiftStreamReader,
     kind: c_int,
     id: u64,
@@ -308,7 +297,7 @@ pub unsafe extern "C" fn sift_segcache_get(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
+pub extern "C" fn sift_segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
     unsafe {
         let sr = &*sr;
         SEGMENTS.with(|cache| {
@@ -316,13 +305,11 @@ pub unsafe extern "C" fn sift_segcache_has(sr: *const CSiftStreamReader, kind: c
         })
     }
 }
-pub unsafe fn sift_segcache_drop_file(loc: &CRelFileLocator) {
-    unsafe {
-        for unused in SEGMENTS
-            .with(|cache| cache.borrow_mut().drop_file(RelFileLocator::new(loc.spc_oid, loc.db_oid, loc.rel_number)))
-        {
-            pg_cache_free(unused);
-        }
+pub fn sift_segcache_drop_file(loc: &CRelFileLocator) {
+    for unused in SEGMENTS
+        .with(|cache| cache.borrow_mut().drop_file(RelFileLocator::new(loc.spc_oid, loc.db_oid, loc.rel_number)))
+    {
+        pg_cache_free(unused);
     }
 }
 #[unsafe(no_mangle)]

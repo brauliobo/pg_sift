@@ -54,7 +54,7 @@ impl CSiftPar {
     ///
     /// # Safety
     /// `sift_par_init` prepared `sh`, which stays mapped with its area for `'a`.
-    pub unsafe fn participant<'a>(&self) -> Option<Searcher<'a>> {
+    pub fn participant<'a>(&self) -> Option<Searcher<'a>> {
         // SAFETY: the caller vouches for the memory, and participants change it through atomics only.
         let share = unsafe { self.sh.cast::<SearchShare>().as_ref() }?;
         let (behind, planned) = (self.sh.cast::<SearchShare>().wrapping_add(1).cast::<Slot>(), share.board.planned());
@@ -87,7 +87,7 @@ impl<'a> Searcher<'a> {
     fn shared<T: Copy>(&self, values: &'a Published<T>) -> Result<&'a [T], SiftError> {
         let at = self.share.changed.wait_for(|| values.get())?;
         // SAFETY: published values were stored in the area of this search and are never written again.
-        unsafe { self.area.read(at) }
+        self.area.read(at)
     }
 
     /// The statistics and the directory the leader exported.
@@ -157,7 +157,7 @@ impl<'a> Searcher<'a> {
             return Ok(&[]);
         }
         // SAFETY: a participant that does not stream stores its hits once, before it finishes.
-        unsafe { self.area.read(slot.hits()) }
+        self.area.read(slot.hits())
     }
 
     fn attached(&self) -> &'a [Slot] {
@@ -208,7 +208,7 @@ impl<'a> Searcher<'a> {
                 break;
             }
             // SAFETY: the emitter reads the room only between `offer` and `take`.
-            slot.offer(unsafe { self.area.overwrite(room, &chunk) }?);
+            slot.offer(self.area.overwrite(room, &chunk)?);
             self.share.changed.notify();
             self.share.changed.wait_for(|| (!slot.waits_for_emitter() || self.board().drained()).then_some(()))?;
         }
@@ -219,7 +219,7 @@ impl<'a> Searcher<'a> {
     fn next_chunk(&self, slot: &Slot, chunk: &mut Vec<CSiftParHit>) -> Result<(), SiftError> {
         if let Some(at) = self.share.changed.wait_for(|| slot.offered())? {
             // SAFETY: the participant leaves an offered chunk alone until `take`.
-            chunk.extend_from_slice(unsafe { self.area.read(at) }?);
+            chunk.extend_from_slice(self.area.read(at)?);
             slot.take();
             self.share.changed.notify();
         }
@@ -298,7 +298,7 @@ impl<'a> Searcher<'a> {
     fn free(&self) -> Result<(), SiftError> {
         let board = self.board();
         // SAFETY: the caller's; each value has room of its own.
-        unsafe {
+        {
             self.slots.iter().try_for_each(|slot| self.area.free(slot.hits()))?;
             self.area.free(board.bind.get().unwrap_or_default())?;
             self.area.free(board.filter.get().unwrap_or_default())?;
@@ -343,7 +343,7 @@ fn planned(nworkers: c_int) -> u32 {
 
 /// # Safety
 /// `sh` has `sift_par_estimate(nworkers)` bytes for this call alone.
-pub unsafe extern "C" fn sift_par_init(sh: *mut SiftParShared, nworkers: c_int, nsb: u32) {
+pub extern "C" fn sift_par_init(sh: *mut SiftParShared, nworkers: c_int, nsb: u32) {
     let (share, planned) = (sh.cast::<SearchShare>(), planned(nworkers));
     // SAFETY: the caller lends the memory of the share and its slots.
     unsafe {
@@ -354,17 +354,17 @@ pub unsafe extern "C" fn sift_par_init(sh: *mut SiftParShared, nworkers: c_int, 
 
 /// # Safety
 /// `sift_par_init` prepared `sh`, `area` is its area, and nobody uses the search any more.
-pub unsafe extern "C" fn sift_par_free(sh: *mut SiftParShared, area: *mut PgDsaArea) {
+pub extern "C" fn sift_par_free(sh: *mut SiftParShared, area: *mut PgDsaArea) {
     // SAFETY: the caller's.
-    let freed = unsafe { CSiftPar { sh, area }.participant().map_or(Ok(()), |search| search.free()) };
+    let freed = CSiftPar { sh, area }.participant().map_or(Ok(()), |search| search.free());
     unwrap_or_raise(freed);
 }
 
 /// # Safety
 /// As for `sift_par_free`, and `sh` has room for `nworkers`.
-pub unsafe extern "C" fn sift_par_reinit(sh: *mut SiftParShared, area: *mut PgDsaArea, nworkers: c_int, nsb: u32) {
+pub extern "C" fn sift_par_reinit(sh: *mut SiftParShared, area: *mut PgDsaArea, nworkers: c_int, nsb: u32) {
     // SAFETY: the caller's.
-    unsafe {
+    {
         sift_par_free(sh, area);
         sift_par_init(sh, nworkers, nsb);
     }
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_par_reinit(sh: *mut SiftParShared, area: *mut PgDs
 
 /// # Safety
 /// `sift_par_init` prepared `sh`, `area` is its area, and `data` has `len` readable bytes.
-pub unsafe extern "C" fn sift_par_set_bind(sh: *mut SiftParShared, area: *mut PgDsaArea, data: *const u8, len: usize) {
+pub extern "C" fn sift_par_set_bind(sh: *mut SiftParShared, area: *mut PgDsaArea, data: *const u8, len: usize) {
     // SAFETY: the caller's.
     let (search, data) = unsafe { (CSiftPar { sh, area }.participant(), opt_slice(data, len)) };
     unwrap_or_raise(search.map_or(Ok(()), |search| search.set_bind(data)));
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sift_par_get_bind(par: *const CSiftPar, len: *mut usize
 /// # Safety
 /// `par` is a `CSiftPar` as for `CSiftPar::participant`; `lo` and `hi` are writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_next_range(par: *mut c_void, lo: *mut u32, hi: *mut u32) -> bool {
+pub extern "C" fn sift_par_next_range(par: *mut c_void, lo: *mut u32, hi: *mut u32) -> bool {
     // SAFETY: the caller's.
     let range = unsafe { (*par.cast::<CSiftPar>()).participant() }.and_then(|search| search.board().next_range());
     // SAFETY: the caller's.

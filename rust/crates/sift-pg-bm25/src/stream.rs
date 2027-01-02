@@ -14,7 +14,7 @@ pub(crate) struct StreamRef(NonNull<CSiftStreamReader>);
 impl StreamRef {
     /// # Safety
     /// `sr` must be an open reader that outlives the result, and no reference to it may be live during a method call.
-    pub(crate) unsafe fn new(sr: &mut CSiftStreamReader) -> Self {
+    pub(crate) fn new(sr: &mut CSiftStreamReader) -> Self {
         Self(NonNull::from(sr))
     }
 

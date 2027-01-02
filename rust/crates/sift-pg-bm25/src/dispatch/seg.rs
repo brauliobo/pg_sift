@@ -47,7 +47,7 @@ unsafe extern "C" {
 }
 /* ---- Segment error reporters (op 30) ---- */
 #[inline]
-pub(crate) unsafe fn seg_corrupt_msg(index: &HostRel, seg_gen: u64, msg: &core::ffi::CStr) -> Result<(), SiftError> {
+pub(crate) fn seg_corrupt_msg(index: &HostRel, seg_gen: u64, msg: &core::ffi::CStr) -> Result<(), SiftError> {
     unsafe {
         pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 0, p0: index.as_ptr(), u0: seg_gen, p1: msg.as_ptr().cast_mut())
             .try_call()
@@ -55,7 +55,7 @@ pub(crate) unsafe fn seg_corrupt_msg(index: &HostRel, seg_gen: u64, msg: &core::
 }
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn seg_corrupt_hdr(
+pub(crate) fn seg_corrupt_hdr(
     index: &HostRel,
     seg_gen: u64,
     h_gen: u64,
@@ -70,7 +70,7 @@ pub(crate) unsafe fn seg_corrupt_hdr(
     }
 }
 #[inline]
-pub(crate) unsafe fn seg_bad_format_err(index: &HostRel, fmt: u8, max_fmt: u8) -> Result<(), SiftError> {
+pub(crate) fn seg_bad_format_err(index: &HostRel, fmt: u8, max_fmt: u8) -> Result<(), SiftError> {
     unsafe {
         pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 2, p0: index.as_ptr(), u0: u64::from(fmt), u1: u64::from(max_fmt))
             .try_call()
@@ -78,7 +78,7 @@ pub(crate) unsafe fn seg_bad_format_err(index: &HostRel, fmt: u8, max_fmt: u8) -
 }
 /* ---- Stream writer & reader (direct under pg_try) ---- */
 #[inline]
-pub(crate) unsafe fn seg_wt_bm25_f21(wt: Option<&sift_abi::HostWriteTarget>) -> bool {
+pub(crate) fn seg_wt_bm25_f21(wt: Option<&sift_abi::HostWriteTarget>) -> bool {
     let Some(wt) = wt else { return false };
     #[cfg(feature = "host-pg")]
     {
@@ -142,7 +142,7 @@ pub(crate) fn seg_sw_tell(sw: &CStreamWriter) -> u64 {
 /// # Safety
 /// `wt` must be an open write target.
 #[inline]
-pub(crate) unsafe fn seg_wt_write_seghdr(
+pub(crate) fn seg_wt_write_seghdr(
     wt: &sift_abi::HostWriteTarget,
     hdr: &CSiftSegHeaderData,
     ext: &[CSiftExtent],

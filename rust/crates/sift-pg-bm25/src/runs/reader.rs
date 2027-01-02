@@ -19,7 +19,7 @@ pub(crate) fn run_sample_rs(io: &mut CRunIO, term: &[u8]) -> Result<(), SiftErro
     }
     let samples = match &mut io.samples {
         Some(samples) => samples,
-        empty => empty.insert(unsafe { RunSpool::local(io.cap as usize)? }),
+        empty => empty.insert(RunSpool::local(io.cap as usize)?),
     };
     use sift_abi::varint::write_varint;
     let mut record = [0u8; SIFT_MAX_TERM_BYTES + 30];
@@ -65,65 +65,63 @@ pub fn sift_rs_r3_run_finish(run: &mut CSiftRun, io: &mut CRunIO) -> Result<(), 
     Ok(())
 }
 pub(super) fn reader_next_term_rs(rd: &mut CRunReader<'_>) -> Result<(), SiftError> {
-    unsafe {
-        if let Some(cursor) = rd.sc.as_deref_mut() {
-            let Some((term, df, haspos)) = cursor.next_term()? else {
-                rd.len = 0;
-                return Ok(());
-            };
-            rd.len = term.len() as i32;
-            rd.term[..term.len()].copy_from_slice(term);
-            rd.df = df;
-            rd.thaspos = haspos;
+    if let Some(cursor) = rd.sc.as_deref_mut() {
+        let Some((term, df, haspos)) = cursor.next_term()? else {
+            rd.len = 0;
             return Ok(());
-        }
-        let tlen = io_get_varint_rs(&mut rd.io)? as i32;
-        rd.len = tlen;
-        if tlen == 0 {
-            return Ok(());
-        }
-        if tlen < 0 || (tlen as usize) > SIFT_MAX_TERM_BYTES {
-            return Err(SiftError::invariant("sift: corrupt build run term length"));
-        }
-        for i in 0..(tlen as usize) {
-            rd.term[i] = io_byte_rs(&mut rd.io)?;
-        }
-        rd.df = io_get_varint_rs(&mut rd.io)?;
-        rd.thaspos = io_get_varint_rs(&mut rd.io)? != 0;
-        if rd.thaspos && !rd.haspos {
-            return Err(SiftError::invariant("sift: corrupt build run (positions in a run without)"));
-        }
+        };
+        rd.len = term.len() as i32;
+        rd.term[..term.len()].copy_from_slice(term);
+        rd.df = df;
+        rd.thaspos = haspos;
+        return Ok(());
     }
+    let tlen = io_get_varint_rs(&mut rd.io)? as i32;
+    rd.len = tlen;
+    if tlen == 0 {
+        return Ok(());
+    }
+    if tlen < 0 || (tlen as usize) > SIFT_MAX_TERM_BYTES {
+        return Err(SiftError::invariant("sift: corrupt build run term length"));
+    }
+    for i in 0..(tlen as usize) {
+        rd.term[i] = io_byte_rs(&mut rd.io)?;
+    }
+    rd.df = io_get_varint_rs(&mut rd.io)?;
+    rd.thaspos = io_get_varint_rs(&mut rd.io)? != 0;
+    if rd.thaspos && !rd.haspos {
+        return Err(SiftError::invariant("sift: corrupt build run (positions in a run without)"));
+    }
+
     Ok(())
 }
 pub(super) fn reader_next_doc_rs(rd: &mut CRunReader<'_>) -> Result<bool, SiftError> {
-    unsafe {
-        if let Some(cursor) = rd.sc.as_deref_mut() {
-            let Some((key, dl, fdl)) = cursor.next_doc()? else { return Ok(false) };
-            rd.dkey = key;
-            rd.ddl = dl;
-            rd.dfdl[..fdl.len()].copy_from_slice(fdl);
-            return Ok(true);
-        }
-        if rd.dleft == 0 {
-            return Ok(false);
-        }
-        rd.dkey = rd.dkey.wrapping_add(io_get_varint_rs(&mut rd.io)?);
-        rd.ddl = io_get_varint_rs(&mut rd.io)? as u16;
-        for f in 0..(rd.nf.max(0) as usize) {
-            rd.dfdl[f] = io_get_varint_rs(&mut rd.io)? as u16;
-        }
-        if rd.attr_layout != 0 {
-            rd.nulls = io_get_varint_rs(&mut rd.io)? as u8;
-            let mut present = attr_intlike(rd.attr_layout) & !rd.nulls;
-            while present != 0 {
-                let idx = present.trailing_zeros() as usize;
-                rd.attrs[idx] = unzigzag(io_get_varint_rs(&mut rd.io)?);
-                present &= present - 1;
-            }
-        }
-        rd.dleft -= 1;
+    if let Some(cursor) = rd.sc.as_deref_mut() {
+        let Some((key, dl, fdl)) = cursor.next_doc()? else { return Ok(false) };
+        rd.dkey = key;
+        rd.ddl = dl;
+        rd.dfdl[..fdl.len()].copy_from_slice(fdl);
+        return Ok(true);
     }
+    if rd.dleft == 0 {
+        return Ok(false);
+    }
+    rd.dkey = rd.dkey.wrapping_add(io_get_varint_rs(&mut rd.io)?);
+    rd.ddl = io_get_varint_rs(&mut rd.io)? as u16;
+    for f in 0..(rd.nf.max(0) as usize) {
+        rd.dfdl[f] = io_get_varint_rs(&mut rd.io)? as u16;
+    }
+    if rd.attr_layout != 0 {
+        rd.nulls = io_get_varint_rs(&mut rd.io)? as u8;
+        let mut present = attr_intlike(rd.attr_layout) & !rd.nulls;
+        while present != 0 {
+            let idx = present.trailing_zeros() as usize;
+            rd.attrs[idx] = unzigzag(io_get_varint_rs(&mut rd.io)?);
+            present &= present - 1;
+        }
+    }
+    rd.dleft -= 1;
+
     Ok(true)
 }
 pub(super) fn post_read_rs(rd: &mut CRunReader<'_>, mut dst: Option<&mut [u8]>) -> Result<usize, SiftError> {
@@ -160,32 +158,31 @@ pub(super) fn post_read_rs(rd: &mut CRunReader<'_>, mut dst: Option<&mut [u8]>) 
     Ok(n)
 }
 pub(super) fn post_next_rs(rd: &mut CRunReader<'_>) -> Result<bool, SiftError> {
-    unsafe {
-        if let Some(cursor) = rd.sc.as_deref_mut() {
-            let Some((key, tf, dl)) = cursor.next_posting()? else { return Ok(false) };
-            rd.pkey = key;
-            rd.ptf = tf;
-            rd.pdl = dl;
-            return Ok(true);
-        }
-        while rd.pos_left != 0 {
-            post_read_rs(rd, None)?;
-            check_interrupts_err()?;
-        }
-        if rd.pleft == 0 {
-            return Ok(false);
-        }
-        let v = io_get_varint_rs(&mut rd.io)?;
-        rd.ptf = if (v & 1) != 0 { io_byte_rs(&mut rd.io)? } else { 1 };
-        rd.pkey = rd.pkey.wrapping_add(v >> 1);
-        rd.pdl = io_get_varint_rs(&mut rd.io)? as u16;
-        rd.pos_header = rd.thaspos;
-        rd.pos_left = u64::from(rd.thaspos);
-        rd.pleft -= 1;
+    if let Some(cursor) = rd.sc.as_deref_mut() {
+        let Some((key, tf, dl)) = cursor.next_posting()? else { return Ok(false) };
+        rd.pkey = key;
+        rd.ptf = tf;
+        rd.pdl = dl;
+        return Ok(true);
     }
+    while rd.pos_left != 0 {
+        post_read_rs(rd, None)?;
+        check_interrupts_err()?;
+    }
+    if rd.pleft == 0 {
+        return Ok(false);
+    }
+    let v = io_get_varint_rs(&mut rd.io)?;
+    rd.ptf = if (v & 1) != 0 { io_byte_rs(&mut rd.io)? } else { 1 };
+    rd.pkey = rd.pkey.wrapping_add(v >> 1);
+    rd.pdl = io_get_varint_rs(&mut rd.io)? as u16;
+    rd.pos_header = rd.thaspos;
+    rd.pos_left = u64::from(rd.thaspos);
+    rd.pleft -= 1;
+
     Ok(true)
 }
-pub unsafe fn sift_rs_r3_runs_open_readers<'a>(
+pub fn sift_rs_r3_runs_open_readers<'a>(
     runs: &'a mut [&mut CSiftRun],
     budget: usize,
 ) -> Result<(&'a mut [CRunReader<'a>], bool, u64), SiftError> {

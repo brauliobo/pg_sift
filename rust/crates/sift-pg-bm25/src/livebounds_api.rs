@@ -25,12 +25,10 @@ pub(crate) fn seg_post_open<'a>(
     mcxt: Option<&'a sift_abi::HostMemCtx>,
     stream: bool,
 ) -> &'a mut CSiftPostingCursor<'a> {
-    unsafe {
-        if stream {
-            crate::posting_api::sift_post_open_stream(&mut seg.sr, info, mcxt)
-        } else {
-            seg_post_open_local(seg, info, mcxt)
-        }
+    if stream {
+        crate::posting_api::sift_post_open_stream(&mut seg.sr, info, mcxt)
+    } else {
+        seg_post_open_local(seg, info, mcxt)
     }
 }
 pub(crate) fn seg_post_open_local<'a>(

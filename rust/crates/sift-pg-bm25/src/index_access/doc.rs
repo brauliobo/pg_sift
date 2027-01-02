@@ -26,7 +26,7 @@ pub(crate) struct AttrSet {
 
 /// # Safety
 /// The array datum must be live in the current context for the borrow.
-pub(crate) unsafe fn array<'a>(datum: usize) -> Result<PgRef<'a, pg::ArrayType>, SiftError> {
+pub(crate) fn array<'a>(datum: usize) -> Result<PgRef<'a, pg::ArrayType>, SiftError> {
     let raw = super::guarded_call(|| unsafe { pg::pg_detoast_datum(pg::DatumGetPointer(datum)) })?;
     unsafe { planner::live(raw) }
 }
@@ -80,7 +80,7 @@ fn text_of<'a>(
     }
 }
 #[cfg(not(feature = "host-embed"))]
-pub unsafe extern "C" fn sift_bm25_assemble_doc(
+pub extern "C" fn sift_bm25_assemble_doc(
     index: *mut HostRel,
     values: *const u64,
     isnull: *const bool,
@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
     })
 }
 #[cfg(not(feature = "host-embed"))]
-pub unsafe extern "C" fn sift_bm25_slot_doc(
+pub extern "C" fn sift_bm25_slot_doc(
     heap: *mut HostRel,
     index: *mut HostRel,
     info: *mut sift_abi::PgIndexInfo,
@@ -112,8 +112,8 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
 pub static sift_vtbl_bm25_index_access_doc: sift_pg_base::FnTable<2> =
     sift_pg_base::FnTable([sift_bm25_assemble_doc as *const (), sift_bm25_slot_doc as *const ()]);
 
-pub(crate) unsafe fn query_texts<'a>(datum: usize) -> Result<Vec<&'a [u8]>, SiftError> {
-    with_elements(unsafe { array(datum)? }, |values, nulls| {
+pub(crate) fn query_texts<'a>(datum: usize) -> Result<Vec<&'a [u8]>, SiftError> {
+    with_elements(array(datum)?, |values, nulls| {
         values
             .iter()
             .zip(nulls)

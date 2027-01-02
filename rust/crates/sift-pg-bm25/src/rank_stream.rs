@@ -16,58 +16,56 @@ const SEED_CONJ_SAMPLES: usize = 256;
 const RANK_STREAM_SEED_WINS: usize = 2;
 const STAT_BMW_WINDOW_SKIPS: c_int = 9;
 const PHASE_UNIT_STREAM_BATCH: c_int = 1;
-pub(crate) unsafe fn gb_lower(t: &RkTerm<'_>, pos: c_int, target: u32) -> c_int {
-    unsafe {
-        let Some(groups) = &t.gb else {
-            return t.pc.window_seek(pos as u32, target) as i32;
-        };
-        let n = t.ngb;
-        if pos >= n || groups[pos as usize].gid >= target {
-            return pos;
-        }
-        let mut lo = pos;
-        let mut step: c_int = 1;
-        while lo + step < n && groups[(lo + step) as usize].gid < target {
-            lo += step;
-            step *= 2;
-        }
-        let mut hi = (lo + step).min(n);
-        while lo + 1 < hi {
-            let mid = lo + (hi - lo) / 2;
-            if groups[mid as usize].gid < target {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        hi
+pub(crate) fn gb_lower(t: &RkTerm<'_>, pos: c_int, target: u32) -> c_int {
+    let Some(groups) = &t.gb else {
+        return t.pc.window_seek(pos as u32, target) as i32;
+    };
+    let n = t.ngb;
+    if pos >= n || groups[pos as usize].gid >= target {
+        return pos;
     }
+    let mut lo = pos;
+    let mut step: c_int = 1;
+    while lo + step < n && groups[(lo + step) as usize].gid < target {
+        lo += step;
+        step *= 2;
+    }
+    let mut hi = (lo + step).min(n);
+    while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2;
+        if groups[mid as usize].gid < target {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    hi
 }
 fn lbcur_seek_terms(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], target: u32, reset: bool) {
     let mut min_g = u32::MAX;
-    unsafe {
-        for i in 0..c.nterms {
-            let t = &terms[c.first_term + i];
-            let mut pos = if reset {
-                let p = if target != 0 { gb_lower(t, 0, target) } else { 0 };
-                c.tpos[i] = p;
-                p
-            } else {
-                c.tpos[i]
-            };
-            if pos < t.ngb {
-                let mut g = rank_group_bound(t, pos).gid;
-                if !reset && g < target {
-                    pos = gb_lower(t, pos, target);
-                    c.tpos[i] = pos;
-                    g = if pos < t.ngb { rank_group_bound(t, pos).gid } else { u32::MAX };
-                }
-                if g < min_g {
-                    min_g = g;
-                }
+
+    for i in 0..c.nterms {
+        let t = &terms[c.first_term + i];
+        let mut pos = if reset {
+            let p = if target != 0 { gb_lower(t, 0, target) } else { 0 };
+            c.tpos[i] = p;
+            p
+        } else {
+            c.tpos[i]
+        };
+        if pos < t.ngb {
+            let mut g = rank_group_bound(t, pos).gid;
+            if !reset && g < target {
+                pos = gb_lower(t, pos, target);
+                c.tpos[i] = pos;
+                g = if pos < t.ngb { rank_group_bound(t, pos).gid } else { u32::MAX };
+            }
+            if g < min_g {
+                min_g = g;
             }
         }
     }
+
     c.cur_gid = min_g;
 }
 fn lbcur_settle(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], start: u32) {
@@ -228,7 +226,7 @@ fn unit_at(
 }
 fn term_win_max_bound(t: &RkTerm<'_>, wi: u32) -> c_int {
     if t.gb.is_none() {
-        return unsafe { crate::posting_api::sift_post_window_max_bound(t.pc.read(), wi) };
+        return crate::posting_api::sift_post_window_max_bound(t.pc.read(), wi);
     }
     if (wi as usize) < t.win_max.len() { c_int::from(t.win_max[wi as usize]) } else { -1 }
 }
@@ -238,36 +236,36 @@ fn lbcur_skip_windows(c: &mut LeafBoundCur, terms: &[RkTerm<'_>], other_max: f64
     }
     let mut skipped = 0u64;
     let mut min_g = u32::MAX;
-    unsafe {
-        for i in 0..c.nterms {
-            let t = &terms[c.first_term + i];
-            let mut pos = c.tpos[i];
-            if pos < t.ngb {
-                let g = rank_group_bound(t, pos).gid;
-                if g == c.cur_gid {
-                    loop {
-                        if pos >= t.ngb {
-                            break;
-                        }
-                        let wi = (pos as u32) / SIFT_POST_WINDOW as u32;
-                        let wm = term_win_max_bound(t, wi);
-                        if wm < 0 || (other_max + f64::from(t.ubw * (wm as f32))) * slack > f64::from(theta) {
-                            break;
-                        }
-                        pos = (((wi + 1) * SIFT_POST_WINDOW as u32) as i32).min(t.ngb);
-                        skipped += 1;
+
+    for i in 0..c.nterms {
+        let t = &terms[c.first_term + i];
+        let mut pos = c.tpos[i];
+        if pos < t.ngb {
+            let g = rank_group_bound(t, pos).gid;
+            if g == c.cur_gid {
+                loop {
+                    if pos >= t.ngb {
+                        break;
                     }
-                    c.tpos[i] = pos;
+                    let wi = (pos as u32) / SIFT_POST_WINDOW as u32;
+                    let wm = term_win_max_bound(t, wi);
+                    if wm < 0 || (other_max + f64::from(t.ubw * (wm as f32))) * slack > f64::from(theta) {
+                        break;
+                    }
+                    pos = (((wi + 1) * SIFT_POST_WINDOW as u32) as i32).min(t.ngb);
+                    skipped += 1;
                 }
-                if pos < t.ngb {
-                    let ng = rank_group_bound(t, pos).gid;
-                    if ng < min_g {
-                        min_g = ng;
-                    }
+                c.tpos[i] = pos;
+            }
+            if pos < t.ngb {
+                let ng = rank_group_bound(t, pos).gid;
+                if ng < min_g {
+                    min_g = ng;
                 }
             }
         }
     }
+
     if skipped > 0 {
         c.cur_gid = min_g;
         rank_stat_inc(STAT_BMW_WINDOW_SKIPS, skipped);
@@ -650,19 +648,17 @@ pub(crate) fn unit_stream_batch_rs(
     tk: &SiftTopK,
     size: usize,
 ) -> Result<Vec<CUnit>, SiftError> {
-    unsafe {
-        rank_visit_phase(PHASE_UNIT_STREAM_BATCH);
-        let theta = sift_kern_topk_theta(tk);
-        let mut batch = Vec::with_capacity(size);
-        while batch.len() < size {
-            let Some(u) = unit_stream_next_theta_rs(r, s, theta)? else {
-                break;
-            };
-            batch.push(u);
-        }
-        sift_host::sort::sort_by(&mut batch[..], &mut |a, b| unit_cmp_rs(a, b));
-        Ok(batch)
+    rank_visit_phase(PHASE_UNIT_STREAM_BATCH);
+    let theta = sift_kern_topk_theta(tk);
+    let mut batch = Vec::with_capacity(size);
+    while batch.len() < size {
+        let Some(u) = unit_stream_next_theta_rs(r, s, theta)? else {
+            break;
+        };
+        batch.push(u);
     }
+    sift_host::sort::sort_by(&mut batch[..], &mut |a, b| unit_cmp_rs(a, b));
+    Ok(batch)
 }
 pub(crate) fn rank_par_seg_plan_rs(r: &Ranker<'_>) -> (i64, c_int) {
     unsafe {

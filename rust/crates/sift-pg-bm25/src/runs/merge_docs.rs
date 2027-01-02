@@ -27,7 +27,7 @@ impl MergedDocs {
         };
         let (io, prev) = match mo {
             MergeOutput::Segment(writer) => {
-                return unsafe { crate::writer::add_docs(writer, docs) };
+                return crate::writer::add_docs(writer, docs);
             }
             MergeOutput::Run { io, prev, .. } => (io, prev),
         };
@@ -54,7 +54,7 @@ fn report_merge_docs_rs(mo: &MergeOutput<'_, '_>, done: u64) -> Result<(), SiftE
             if at >= home.merge_total {
                 at = home.merge_total - 1;
             }
-            unsafe {
+            {
                 runs_report_progress(cb, at, home.merge_total)?;
             }
         }

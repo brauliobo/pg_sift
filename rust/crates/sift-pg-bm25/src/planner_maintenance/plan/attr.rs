@@ -197,7 +197,7 @@ fn qual_test<'a>(
                 if !attr_type_compat(ty, elem_ty) {
                     return Ok(false);
                 }
-                let array = unsafe { crate::index_access::doc::array(ri.value as usize)? };
+                let array = crate::index_access::doc::array(ri.value as usize)?;
                 if sift_pg_base::pg::planner::array_len(array)? > 65536 {
                     return Ok(false);
                 }

@@ -17,7 +17,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 /// The query of `text`, in the current context.
-pub(crate) unsafe fn bm25a_query_parse_analyze_try<'a>(
+pub(crate) fn bm25a_query_parse_analyze_try<'a>(
     text: &[u8],
     analyzer: &mut RsAnalyzer,
 ) -> Result<&'a SiftQuery, SiftError> {
@@ -60,7 +60,7 @@ pub(crate) fn bm25a_query_match_doc_try(
     // SAFETY: `query` is a live analyzed query.
     guarded_call(|| unsafe { crate::query_api::sift_query_match_doc(query, analyzer, text, length) })
 }
-pub(crate) unsafe fn bm25a_key_equal_try(typid: u32, collation: u32, va: u64, vb: u64) -> Result<bool, SiftError> {
+pub(crate) fn bm25a_key_equal_try(typid: u32, collation: u32, va: u64, vb: u64) -> Result<bool, SiftError> {
     let a = unsafe {
         requests::KeyEqual {
             type_id: typid.into(),

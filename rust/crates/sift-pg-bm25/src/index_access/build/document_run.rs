@@ -248,12 +248,12 @@ impl<'a> DocumentRun<'a> {
     fn begin(bs: &mut BuildCtx<'a>, doc: &PageDoc, length: u32, field_lengths: &[u16]) -> Result<Self, SiftError> {
         let fields = field_lengths.len();
         // SAFETY: the build owns the home of its runs, and a run lives in the context of the build.
-        let run = guard(|| unsafe { &mut *run_new_home(Some(bs.cxt), bs.home, fields as c_int) })?;
+        let run = guard(|| &mut *run_new_home(Some(bs.cxt), bs.home, fields as c_int))?;
         let mut writer = Self { io: CRunIO::new_zeroed(), run, key: pack_tid(doc.blk, doc.off_num) };
         let io = &mut writer.io;
         let run = &mut *writer.run;
         // SAFETY: the build owns the new run.
-        unsafe {
+        {
             sift_rs_r3_io_init_write(io, &mut *run, bs.budget)?;
             run.ndocs = 1;
             run.sum_dl = u64::from(length);

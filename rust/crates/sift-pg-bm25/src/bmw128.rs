@@ -14,7 +14,7 @@ pub struct SiftLive2BoundEntryC {
     pub pad: u32,
     pub blk: [u8; LIVE2_BLKS_PER_SB],
 }
-pub unsafe extern "C" fn sift_live2_bounds_checksum(entries: *const SiftLive2BoundEntryC, nentries: u32) -> u32 {
+pub extern "C" fn sift_live2_bounds_checksum(entries: *const SiftLive2BoundEntryC, nentries: u32) -> u32 {
     unsafe {
         if nentries == 0 || entries.is_null() {
             return fnv1a_32(&[]);

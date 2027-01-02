@@ -20,7 +20,7 @@ use crate::seg_abi::{CSiftAttrTest, pc64};
 /// # Safety
 /// `term.term` must be null or valid for `term.len.max(0)` bytes for lifetime `'a`.
 #[inline]
-pub unsafe fn leaf_term_bytes<'a>(term: &'a CLeafTerm) -> &'a [u8] {
+pub fn leaf_term_bytes<'a>(term: &'a CLeafTerm) -> &'a [u8] {
     let len = term.len.max(0) as usize;
     // SAFETY: caller guarantees `term.term` is valid for `len` bytes when non-null.
     unsafe { opt_slice(term.term.cast::<u8>(), len) }
@@ -40,7 +40,7 @@ impl<'a> FilterView<'a> {
     /// If non-null, `f` must point to an initialized `CSiftFilter` whose `sb` and `row`
     /// arrays remain valid for `nsb` and `nrow` elements respectively for `'a`.
     #[inline]
-    pub unsafe fn from_raw(f: Option<&CSiftFilter>) -> Option<Self> {
+    pub fn from_raw(f: Option<&CSiftFilter>) -> Option<Self> {
         let r = f?;
         Some(Self {
             // SAFETY: caller guarantees `sb` is valid for `nsb` elements for `'a`.
@@ -91,7 +91,7 @@ impl<'a> EvalNodeView<'a> {
     /// # Safety
     /// `node.child` must be null or valid for `node.nchild.max(0)` pointers for `'a`.
     #[inline]
-    pub unsafe fn from_ref(node: &'a CEvalNode) -> Self {
+    pub fn from_ref(node: &'a CEvalNode) -> Self {
         Self {
             raw: node,
             // SAFETY: caller guarantees `node.child` is valid for `node.nchild` elements.
@@ -104,8 +104,8 @@ impl<'a> EvalNodeView<'a> {
     /// # Safety
     /// If non-null, `node` must be initialized and its `child` slice valid for `'a`.
     #[inline]
-    pub unsafe fn from_raw(node: Option<&'a CEvalNode>) -> Option<Self> {
-        node.map(|n| unsafe { Self::from_ref(n) })
+    pub fn from_raw(node: Option<&'a CEvalNode>) -> Option<Self> {
+        node.map(|n| Self::from_ref(n))
     }
 
     #[inline]
@@ -142,7 +142,7 @@ impl<'a> QNodeView<'a> {
     /// # Safety
     /// All array pointers in `node` must be null or valid for their declared lengths for `'a`.
     #[inline]
-    pub unsafe fn from_ref(node: &'a CSiftQNode) -> Self {
+    pub fn from_ref(node: &'a CSiftQNode) -> Self {
         let nterms = node.nterms.max(0) as usize;
         Self {
             raw: node,
@@ -182,7 +182,7 @@ impl<'a> EvalLeafView<'a> {
     /// All pointer arrays on `leaf` must be null or valid for `nsegs` / `nuniq` / `widelen` /
     /// `wide_keylen` for `'a`.
     #[inline]
-    pub unsafe fn from_ref(leaf: &'a CEvalLeaf, nsegs: usize) -> Self {
+    pub fn from_ref(leaf: &'a CEvalLeaf, nsegs: usize) -> Self {
         let wide = if leaf.wide.is_null() {
             None
         } else {
@@ -217,7 +217,7 @@ impl<'a> EvalLeafView<'a> {
     /// # Safety
     /// `self.terms[seg_idx]` must be null or valid for `self.nterms[seg_idx].max(0)` items.
     #[inline]
-    pub unsafe fn seg_terms(&self, seg_idx: usize) -> &'a [CLeafTerm] {
+    pub fn seg_terms(&self, seg_idx: usize) -> &'a [CLeafTerm] {
         let nt = self.nterms.get(seg_idx).copied().unwrap_or(0).max(0) as usize;
         let ptr = self.terms.get(seg_idx).copied().unwrap_or(core::ptr::null_mut());
         // SAFETY: caller guarantees `terms[seg_idx]` is valid for `nt` entries.
@@ -247,7 +247,7 @@ impl<'a> WbufTfsView<'a> {
     /// `tfs.field_dl` must be null or valid for `tfs.nfields` items; `tfs.leaf` and `tfs.tf`
     /// must be null or valid for `tfs.n.max(0)` items for `'a`.
     #[inline]
-    pub unsafe fn from_ref(tfs: &'a CWbufTfs) -> Self {
+    pub fn from_ref(tfs: &'a CWbufTfs) -> Self {
         let n = tfs.n.max(0) as usize;
         Self {
             dl: tfs.dl,
@@ -285,7 +285,7 @@ impl<'a> Bm25PlanView<'a> {
     /// # Safety
     /// All slice pointers on `plan` must be null or valid for their declared counts for `'a`.
     #[inline]
-    pub unsafe fn from_ref(plan: &'a CSiftPlan) -> Self {
+    pub fn from_ref(plan: &'a CSiftPlan) -> Self {
         let nsegs = plan.segments.len();
 
         let nleaves = plan.nleaves.max(0) as usize;
@@ -323,9 +323,9 @@ impl<'a> Bm25PlanView<'a> {
     /// # Safety
     /// The leaf's per-segment term tables must be valid for `self.raw.segments.len()`.
     #[inline]
-    pub unsafe fn leaf_view(&self, leaf_idx: usize) -> Option<EvalLeafView<'a>> {
+    pub fn leaf_view(&self, leaf_idx: usize) -> Option<EvalLeafView<'a>> {
         let leaf = self.leaves.get(leaf_idx)?;
         // SAFETY: caller guarantees `leaf`'s segment arrays match `self.raw.segments.len()`.
-        Some(unsafe { EvalLeafView::from_ref(leaf, self.raw.segments.len()) })
+        Some(EvalLeafView::from_ref(leaf, self.raw.segments.len()))
     }
 }

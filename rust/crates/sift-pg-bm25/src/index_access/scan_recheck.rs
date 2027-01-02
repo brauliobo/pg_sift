@@ -48,7 +48,7 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::explain::{Explain, ExplainLine, Show};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
 use sift_pg_base::sys::pg_layout;
-pub(crate) unsafe fn cscan_end_rs(pg_handles: ScanHandles, node: &sift_abi::PgNode) -> Result<(), SiftError> {
+pub(crate) fn cscan_end_rs(pg_handles: ScanHandles, node: &sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
             let a = requests::InspectScan::run_checked(|r| {
@@ -77,7 +77,7 @@ pub(crate) unsafe fn cscan_end_rs(pg_handles: ScanHandles, node: &sift_abi::PgNo
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn cscan_explain_rs(
+pub(crate) fn cscan_explain_rs(
     node: &sift_abi::PgNode,
     pg_handles: &ScanHandles,
     ancestors: Option<PgRef<'_, PgList>>,
@@ -186,7 +186,7 @@ pub(crate) enum SemiSet<'a> {
     Set { column: c_int, values: PgSlice<'a, i64> },
     OverLimit,
 }
-pub(crate) unsafe fn cscan_semi_scan_rs(
+pub(crate) fn cscan_semi_scan_rs(
     pg_handles: &ScanHandles,
     semi_idx: c_int,
     max_set: usize,
@@ -263,7 +263,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
         })
     }
 }
-pub(crate) unsafe fn fb_bind_clause_rs<'a>(
+pub(crate) fn fb_bind_clause_rs<'a>(
     pg_handles: &ScanHandles,
     idx: c_int,
 ) -> Result<Option<(Option<&'a crate::SiftQNode>, f32, f32)>, SiftError> {
@@ -314,7 +314,7 @@ pub(crate) unsafe fn fb_bind_clause_rs<'a>(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn fb_clause_doc(
+pub(crate) fn fb_clause_doc(
     pg_handles: &ScanHandles,
     idx: usize,
 ) -> Result<Option<&mut crate::query_match::RsDoc>, SiftError> {
@@ -337,7 +337,7 @@ pub(crate) unsafe fn fb_clause_doc(
         })
     }
 }
-pub(crate) unsafe fn fb_scan_op_rs(
+pub(crate) fn fb_scan_op_rs(
     op: c_int,
     pg_handles: &ScanHandles,
     idx: c_int,
@@ -387,7 +387,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn fb_plan_build_rs<'a>(
+pub(crate) fn fb_plan_build_rs<'a>(
     root: &'a sift_abi::HostPlannerInfo,
     rel: &sift_abi::HostRelOptInfo,
     best: PgRef<'_, sift_pg_sys::pg::CustomPath>,
@@ -489,7 +489,7 @@ pub(crate) unsafe fn fb_plan_build_rs<'a>(
         })
     }
 }
-pub(crate) unsafe fn cscan_unordered_fetch_rs(
+pub(crate) fn cscan_unordered_fetch_rs(
     pg_handles: &ScanHandles,
     blk: u32,
     off: u16,
@@ -528,7 +528,7 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn cscan_rank_check_hit_rs(
+pub(crate) fn cscan_rank_check_hit_rs(
     pg_handles: &ScanHandles,
     blk: u32,
     off: u16,
@@ -558,7 +558,7 @@ pub(crate) unsafe fn cscan_rank_check_hit_rs(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn cscan_verify_leaf_rs<'a>(
+pub(crate) fn cscan_verify_leaf_rs<'a>(
     pg_handles: &'a ScanHandles,
     blk_io: &mut u32,
     off_io: &mut u16,
@@ -624,7 +624,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs<'a>(
         })
     }
 }
-pub(crate) unsafe fn cscan_epq_finish_rs(
+pub(crate) fn cscan_epq_finish_rs(
     pg_handles: &ScanHandles,
     score: f32,
     max_score: f32,
@@ -640,7 +640,7 @@ pub(crate) unsafe fn cscan_epq_finish_rs(
         Ok(PgRef::from_raw(q.invoke()?.result.cast()))
     }
 }
-pub(crate) unsafe fn param_attrs<'a>(pg_handles: &ScanHandles, cx: McxtRef<'a>) -> Option<&'a [CSiftAttrTest]> {
+pub(crate) fn param_attrs<'a>(pg_handles: &ScanHandles, cx: McxtRef<'a>) -> Option<&'a [CSiftAttrTest]> {
     unsafe {
         let h = pg_handles.0.as_ptr();
         let base = (*h).nattr_base;

@@ -40,7 +40,7 @@ fn lanes_avx2(k: u32) -> __m256 {
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn bm25_sel_avx2(
+extern "C" fn bm25_sel_avx2(
     scores: *mut f32,
     mask: *const u64,
     cand: *const u64,
@@ -85,7 +85,7 @@ unsafe extern "C" fn bm25_sel_avx2(
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn prune_gt_avx2(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
+extern "C" fn prune_gt_avx2(cand: *mut u64, scores: *const f32, npages: c_int, thr: f32) -> c_int {
     let np = npages.max(0) as usize;
     let (c_pages, sc_pages) = unsafe {
         prune_gt_slices(opt_slice_mut(cand, np * SIFT_OFFMASK_WORDS), opt_slice(scores, np * SIFT_KERN_SLOTS))
@@ -127,13 +127,7 @@ fn dl8_avx2(row: &[u16], b: usize, mut k: u32) -> __m128i {
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn knorm_avx2(
-    knorm: *mut f32,
-    dl: *const *const u16,
-    mask: *const u64,
-    npages: c_int,
-    bm: *const SiftBm25,
-) {
+extern "C" fn knorm_avx2(knorm: *mut f32, dl: *const *const u16, mask: *const u64, npages: c_int, bm: *const SiftBm25) {
     unsafe {
         let np = npages.max(0) as usize;
         let (scores, masks, rows) = kernel_pages!(norm knorm, mask, dl, np);
@@ -154,7 +148,7 @@ unsafe extern "C" fn knorm_avx2(
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn max_merge_avx2(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
+extern "C" fn max_merge_avx2(scores: *mut f32, other: *const f32, mask: *const u64, npages: c_int) {
     let np = npages.max(0) as usize;
     let (sc_pages, oth_pages, m_pages) = unsafe { kernel_pages!(merge scores, other, mask, np) };
     for ((sc_pg, oth_pg), m_pg) in sc_pages.iter_mut().zip(oth_pages).zip(m_pages) {
@@ -175,7 +169,7 @@ ub_accum_slot!(
 );
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-unsafe extern "C" fn select_gt_avx2(
+extern "C" fn select_gt_avx2(
     slot: *mut u16,
     vals: *mut f32,
     scores: *const f32,
@@ -213,7 +207,7 @@ unsafe extern "C" fn select_gt_avx2(
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub(crate) unsafe extern "C" fn expand_pdep_avx2(
+pub(crate) extern "C" fn expand_pdep_avx2(
     out: *mut u64,
     mask: *const u64,
     base: *const u64,
@@ -237,7 +231,7 @@ pub(crate) unsafe extern "C" fn expand_pdep_avx2(
 }
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub(crate) unsafe extern "C" fn attr_mask_avx2(
+pub(crate) extern "C" fn attr_mask_avx2(
     mask: *mut u64,
     row: *const u8,
     width: c_int,

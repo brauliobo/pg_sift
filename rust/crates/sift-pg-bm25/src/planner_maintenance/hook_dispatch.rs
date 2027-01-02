@@ -46,7 +46,7 @@ struct JoinSourcesCache {
 sift_pg_base::pg_backend_local! {
     static JS_CACHE: RefCell<Option<JoinSourcesCache>> = const { RefCell::new(None) };
 }
-unsafe extern "C" fn clear_js_cache(root: *mut c_void) {
+extern "C" fn clear_js_cache(root: *mut c_void) {
     JS_CACHE.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_some_and(|cur| cur.root == root.cast()) {
@@ -404,9 +404,7 @@ pub(super) fn sample(
 /// # Safety
 /// `array` must be such an array.
 #[cfg(feature = "testing")]
-pub(super) unsafe fn array_tids(
-    array: PgRef<'_, sift_pg_sys::pg::ArrayType>,
-) -> Result<Vec<CItemPointerData>, SiftError> {
+pub(super) fn array_tids(array: PgRef<'_, sift_pg_sys::pg::ArrayType>) -> Result<Vec<CItemPointerData>, SiftError> {
     crate::index_access::doc::with_elements(array, |values, nulls| {
         if nulls.contains(&true) {
             return Err(sift_pg_base::pg::PgError::new(

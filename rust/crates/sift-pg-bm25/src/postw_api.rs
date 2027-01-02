@@ -387,6 +387,6 @@ impl CSiftPostingWriter {
             mcxt: mcxt.as_ptr(),
             ..PostingWriterOutput::default()
         };
-        unsafe { ContextBox::new(Some(mcxt), Self { driver, output }) }
+        ContextBox::new(Some(mcxt), Self { driver, output })
     }
 }

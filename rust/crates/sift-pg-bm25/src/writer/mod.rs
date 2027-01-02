@@ -106,7 +106,7 @@ pub struct CSiftSegmentWriter<'cx> {
     pub(super) hdr: CSiftSegHeaderData,
 }
 impl<'cx> CSiftSegmentWriter<'cx> {
-    unsafe fn allocate(mcxt: Option<&'cx sift_abi::HostMemCtx>) -> Result<&'cx mut Self, SiftError> {
+    fn allocate(mcxt: Option<&'cx sift_abi::HostMemCtx>) -> Result<&'cx mut Self, SiftError> {
         unsafe {
             let raw = crate::host::alloc_typed::<Self>(mcxt, 1, true, false)?.as_mut_ptr().cast::<Self>();
             (&raw mut (*raw).postings_writer).write(None);
@@ -118,7 +118,7 @@ impl<'cx> CSiftSegmentWriter<'cx> {
 pub fn sift_segw_spool(w: &mut CSiftSegmentWriter<'_>, term_bytes: usize) {
     w.spool_bytes = term_bytes;
 }
-pub unsafe fn sift_segw_use_arena(w: &mut CSiftSegmentWriter<'_>, arena: Option<NonNull<SiftSpoolArena>>) {
+pub fn sift_segw_use_arena(w: &mut CSiftSegmentWriter<'_>, arena: Option<NonNull<SiftSpoolArena>>) {
     w.arena = arena;
 }
 pub fn sift_segw_score_ref(w: &CSiftSegmentWriter<'_>) -> CSiftScoreRef {

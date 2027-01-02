@@ -40,7 +40,7 @@ pub(crate) fn pg_call<T>(rel: Option<&HostRel>, f: impl FnOnce() -> Result<T, Si
 }
 #[inline]
 pub(crate) fn guarded_call<T, F: FnMut() -> T>(f: F) -> Result<T, SiftError> {
-    unsafe { crate::dispatch::host_try(f) }
+    crate::dispatch::host_try(f)
 }
 #[inline]
 pub(crate) fn pack_tid(blk: u32, off: u16) -> u64 {
@@ -67,7 +67,7 @@ fn create_child_mcxt<'a>(
     name: &'static core::ffi::CStr,
     tracked: bool,
 ) -> Result<&'a HostMemCtx, SiftError> {
-    unsafe { host_a::bm25a_mcxt_create_try(parent, name, tracked) }
+    host_a::bm25a_mcxt_create_try(parent, name, tracked)
 }
 pub(crate) fn child_context<'p>(
     parent: McxtRef<'p>,

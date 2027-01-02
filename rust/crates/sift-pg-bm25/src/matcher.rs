@@ -21,7 +21,7 @@ pub struct TermMatcher {
 impl TermMatcher {
     /// # Safety
     /// `leaf` must be an analyzed query node that stays unchanged for the life of the matcher.
-    pub(crate) unsafe fn new(leaf: &SiftQNode) -> Result<Self, SiftError> {
+    pub(crate) fn new(leaf: &SiftQNode) -> Result<Self, SiftError> {
         // SAFETY: the node's text and the returned prefix are readable for their lengths.
         let state = unsafe {
             let text = opt_slice(leaf.text.cast::<u8>(), leaf.textlen.max(0) as usize);

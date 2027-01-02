@@ -20,11 +20,7 @@ pub(crate) struct RowKeys<'a> {
 impl<'a> RowKeys<'a> {
     /// # Safety
     /// `index` must be an index and `slot` a slot of its table. Both must live for `'a`.
-    pub(crate) unsafe fn open(
-        index: &'a HostRel,
-        slot: PgRef<'a, TupleTableSlot>,
-        cx: McxtRef<'a>,
-    ) -> Result<Self, PgError> {
+    pub(crate) fn open(index: &'a HostRel, slot: PgRef<'a, TupleTableSlot>, cx: McxtRef<'a>) -> Result<Self, PgError> {
         // SAFETY: the caller holds the index open for `'a`.
         let keys = KeyColumns::open(index, cx)?;
         let (info, executor, expressions) = cx.switch(|| {
@@ -49,7 +45,7 @@ impl<'a> RowKeys<'a> {
     ///
     /// # Safety
     /// The slot must hold a row, which must stay in it while the values are used. Can raise an error.
-    pub(crate) unsafe fn form(&mut self) {
+    pub(crate) fn form(&mut self) {
         // SAFETY: the parts belong together, and the values live until the next row is formed.
         unsafe {
             pg::MemoryContextReset((*self.expressions.as_ptr()).ecxt_per_tuple_memory);
@@ -64,7 +60,7 @@ impl<'a> RowKeys<'a> {
 
     pub(crate) fn row(&self) -> BuildRow<'_> {
         // SAFETY: every value is null or was formed for its key column.
-        unsafe { self.keys.row(&self.values, &self.nulls) }
+        self.keys.row(&self.values, &self.nulls)
     }
 
     /// The context of the values of one row.

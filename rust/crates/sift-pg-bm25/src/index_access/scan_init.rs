@@ -71,7 +71,7 @@ struct RsKeyedPage {
     keyinclude: *const c_int,
     keytype: *const u32,
 }
-pub(crate) unsafe fn csc_bind_queries_inner<'a>(
+pub(crate) fn csc_bind_queries_inner<'a>(
     pg_handles: &ScanHandles,
     st: &'a mut CSiftIndexState,
     mode: c_int,
@@ -119,7 +119,7 @@ pub(crate) unsafe fn csc_bind_queries_inner<'a>(
 }
 /// # Safety
 /// `h.plan` and the slices pointed to by `kc` must be live for `h.nkeys` keys.
-unsafe fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
+fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
     // SAFETY: the caller guarantees `h.plan` and `kc` buffers are live.
     unsafe {
         let pl = &mut *h.plan;
@@ -189,7 +189,7 @@ unsafe fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int 
         -1
     }
 }
-pub(crate) unsafe fn cscan_keyed_sub_rs(
+pub(crate) fn cscan_keyed_sub_rs(
     op: c_int,
     pg_handles: &ScanHandles,
     key: u64,
@@ -284,7 +284,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
 }
 /// # Safety
 /// `node` and `estate` must be live PostgreSQL custom scan and executor state pointers.
-pub(crate) unsafe fn fb_begin_rs(
+pub(crate) fn fb_begin_rs(
     node: &sift_abi::PgNode,
     estate: &sift_abi::PgExecutorState,
     eflags: c_int,
@@ -324,10 +324,10 @@ pub(crate) unsafe fn fb_begin_rs(
         ScanHandles(core::ptr::NonNull::new(raw).ok_or_else(|| SiftError::invariant("scan returned no handles"))?);
     Ok((nclause, need_max, handles))
 }
-pub(super) unsafe fn query_array<'a>(datum: u64) -> &'a [&'a [u8]] {
+pub(super) fn query_array<'a>(datum: u64) -> &'a [&'a [u8]] {
     use sift_pg_base::pg::{McxtOps, McxtRef};
     let cx = unsafe { McxtRef::from_raw(ptr::null_mut()) };
     crate::host::unwrap_or_raise::<&mut [&[u8]], _>(
-        unsafe { super::doc::query_texts(datum as usize) }.and_then(|texts| cx.alloc_slice(&texts)),
+        super::doc::query_texts(datum as usize).and_then(|texts| cx.alloc_slice(&texts)),
     )
 }

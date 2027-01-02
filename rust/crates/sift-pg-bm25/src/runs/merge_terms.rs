@@ -74,7 +74,7 @@ impl<'a> TermOutput<'a> {
     fn begin(output: &'a mut MergeOutput<'_, '_>, term: &[u8], df: u64, positions: bool) -> Result<Self, SiftError> {
         match output {
             MergeOutput::Segment(sw) => {
-                let writer = unsafe { crate::writer::begin_term(sw, term)? };
+                let writer = crate::writer::begin_term(sw, term)?;
                 writer.expect_df(df);
                 Ok(Self::Segment(writer))
             }
@@ -103,7 +103,7 @@ impl<'a> TermOutput<'a> {
             let n = post_read_rs(r, Some(buf))?;
             Some(&buf[..n])
         } else {
-            r.sc.as_deref_mut().map(|cursor| unsafe { cursor.posting_positions() }).transpose()?
+            r.sc.as_deref_mut().map(|cursor| cursor.posting_positions()).transpose()?
         };
         match self {
             Self::Run { io, previous, bytes } => {
@@ -207,7 +207,7 @@ impl PostingMerge {
             TermOutput::Run { bytes, .. } => bytes,
         };
         match output {
-            MergeOutput::Segment(sw) => unsafe { crate::writer::end_term(sw)? },
+            MergeOutput::Segment(sw) => crate::writer::end_term(sw)?,
             MergeOutput::Run { run, .. } => {
                 crate::runs::entry::runs_run_note_term(run, term.len() as i32, df, pos_bytes)
             }
@@ -282,9 +282,9 @@ pub(crate) fn sift_rs_r3_runs_merge_terms(
             }
         }
         nterms = nterms.wrapping_add(1);
-        unsafe {
-            runs_test_merge_term(nterms, df)?;
-        }
+
+        runs_test_merge_term(nterms, df)?;
+
         if nterms.is_multiple_of(1024) {
             check_interrupts_err()?;
         }

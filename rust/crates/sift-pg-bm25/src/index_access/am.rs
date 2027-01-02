@@ -178,7 +178,7 @@ impl<'a> SearchState<'a> {
 
 /// # Safety
 /// The plan of the iterator is alive.
-unsafe fn add_pages(
+fn add_pages(
     pg: Pg<'_>,
     matches: &mut CSiftMatchIter<'_>,
     recheck: bool,
@@ -194,7 +194,7 @@ unsafe fn add_pages(
     let mut rows = [NO_ROW; SIFT_OFFMASK_WORDS * 64];
     let mut added = 0;
     // SAFETY: the plan is alive, and the token shows a guard.
-    while unsafe { iter_next_rs(matches, &mut page) }? {
+    while iter_next_rs(matches, &mut page)? {
         let mut count = 0;
         for (word, &bits) in page.offmask.iter().enumerate() {
             let mut bits = bits;

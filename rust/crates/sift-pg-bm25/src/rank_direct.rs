@@ -52,7 +52,7 @@ fn cur_pages_match(c: &mut SiftCur<'_>, gid: u32, mask: &PageMask) -> bool {
     if c.cur_kind != 1 {
         return true;
     }
-    if unsafe { sift_cur_peek_gid(c, gid) } != gid {
+    if sift_cur_peek_gid(c, gid) != gid {
         return false;
     }
     let pages = if c.state == 1 && c.g.gid == gid { Some(c.g.pages) } else { sift_cur_peek_pages(c) };

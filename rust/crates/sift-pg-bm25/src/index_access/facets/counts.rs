@@ -69,7 +69,7 @@ pub(super) struct Sums<'a> {
 impl CountSpool {
     fn new(memory: usize, cx: McxtRef<'_>) -> Result<Self, SiftError> {
         // SAFETY: the spool lives in the context, which outlives this value.
-        let spool = cx.switch(|| unsafe { RunSpool::local(memory) })?;
+        let spool = cx.switch(|| RunSpool::local(memory))?;
         Ok(Self { spool, bytes: 0, record: Vec::new() })
     }
 

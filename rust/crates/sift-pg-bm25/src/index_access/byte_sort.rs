@@ -93,7 +93,7 @@ impl SortedBytes<'_> {
     ///
     /// # Safety
     /// The sort must be performed, must hold bytea values and must not move for `'d`. Can raise an error.
-    unsafe fn next_record<'d>(&mut self) -> Option<&'d [u8]> {
+    fn next_record<'d>(&mut self) -> Option<&'d [u8]> {
         let (mut value, mut null) = (0, false);
         // SAFETY: the caller upholds the contract, and `ByteSort` puts only plain bytea values.
         unsafe {
@@ -109,7 +109,7 @@ impl SortedBytes<'_> {
     /// The next record that `wanted` accepts.
     pub(crate) fn next_where(&mut self, mut wanted: impl FnMut(&[u8]) -> bool) -> Result<Option<&[u8]>, PgError> {
         // SAFETY: the result borrows this value, so the sort cannot move under it.
-        guard(|| unsafe {
+        guard(|| {
             loop {
                 match self.next_record() {
                     Some(record) if !wanted(record) => {}
@@ -133,7 +133,7 @@ impl SortedBytes<'_> {
     /// Passes the next `limit` records to `visit`, which can raise an error.
     pub(crate) fn visit(&mut self, limit: usize, mut visit: impl FnMut(&[u8])) -> Result<(), PgError> {
         // SAFETY: no record of the sort is borrowed.
-        guard(|| unsafe {
+        guard(|| {
             for _ in 0..limit {
                 unwrap_or_raise(check_interrupts());
                 let Some(record) = self.next_record() else { break };

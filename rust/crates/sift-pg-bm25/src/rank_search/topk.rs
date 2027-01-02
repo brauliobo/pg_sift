@@ -61,7 +61,7 @@ impl TopKStorage {
             lazycap: 0,
             floor,
         };
-        unsafe { sift_kern_topk_init(&raw mut tk, hits.as_mut_ptr(), cap as i64, k) };
+        sift_kern_topk_init(&raw mut tk, hits.as_mut_ptr(), cap as i64, k);
         tk.floor = floor;
         Self { tk, hits, ties: Vec::new(), lazy: Vec::new() }
     }
@@ -95,10 +95,10 @@ pub(super) fn rank_fits(bytes: usize) -> bool {
     let wm = rank_work_mem_kb().max(1) as usize;
     bytes <= wm * 1024 / 2
 }
-pub(super) unsafe fn rank_budget(st: &TopKStorage, hits: i64) -> Result<(), SiftError> {
+pub(super) fn rank_budget(st: &TopKStorage, hits: i64) -> Result<(), SiftError> {
     let bytes = ((hits.max(0) as usize) + st.ties.capacity()) * size_of::<SiftHit>()
         + st.lazy.capacity() * size_of::<SiftLazyHit>();
-    unsafe { rank_budget_check(bytes) }
+    rank_budget_check(bytes)
 }
 pub(super) fn hot_take(r: &mut Ranker<'_>, vis: u64) -> u64 {
     r.hot.remove(&vis).unwrap_or(vis)
@@ -117,7 +117,7 @@ pub(super) fn rank_spill_head(r: &mut Ranker<'_>) -> Result<SiftHit, SiftError> 
     r.spill_head = Some(head);
     Ok(head)
 }
-unsafe fn spill_hits_slice(r: &mut Ranker<'_>, hits: &[SiftHit]) -> Result<bool, SiftError> {
+fn spill_hits_slice(r: &mut Ranker<'_>, hits: &[SiftHit]) -> Result<bool, SiftError> {
     if r.spill.is_none() {
         r.spill = unsafe { rank_hitspill_begin(&*(*r.plan).mcxt, rank_work_mem_kb() / 2, false) }?;
     }
@@ -131,12 +131,12 @@ unsafe fn spill_hits_slice(r: &mut Ranker<'_>, hits: &[SiftHit]) -> Result<bool,
     }
     Ok(true)
 }
-unsafe fn rank_spill_flush(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<bool, SiftError> {
+fn rank_spill_flush(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<bool, SiftError> {
     let next_cap = stg.tk.k.min(2 * stg.tk.cap) as usize;
     if !r.spill_ok || rank_fits(next_cap * size_of::<SiftHit>()) {
         return Ok(false);
     }
-    if !unsafe { spill_hits_slice(r, &stg.hits[..(stg.tk.n as usize)])? } {
+    if !spill_hits_slice(r, &stg.hits[..(stg.tk.n as usize)])? {
         return Ok(false);
     }
     r.nhit += stg.tk.n;
@@ -144,8 +144,8 @@ unsafe fn rank_spill_flush(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<
     stg.tk.k = i64::MAX;
     Ok(true)
 }
-pub(super) unsafe fn tie_spill(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<bool, SiftError> {
-    if !unsafe { spill_hits_slice(r, &stg.ties)? } {
+pub(super) fn tie_spill(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<bool, SiftError> {
+    if !spill_hits_slice(r, &stg.ties)? {
         return Ok(false);
     }
     r.nhit = stg.ties.len() as i64;
@@ -153,35 +153,34 @@ pub(super) unsafe fn tie_spill(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Res
     stg.sync_ptrs();
     Ok(true)
 }
-pub(super) unsafe fn tie_add(
+pub(super) fn tie_add(
     r: &mut Ranker<'_>,
     stg: &mut TopKStorage,
     key: u64,
     root: u64,
     score: f32,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        if r.spill.is_none() && stg.ties.len() == stg.ties.capacity() {
-            let cap = (stg.ties.capacity() * 2).max(256);
-            let need_bytes =
-                ((stg.tk.cap as usize) + cap) * size_of::<SiftHit>() + stg.lazy.capacity() * size_of::<SiftLazyHit>();
-            if !r.spill_ok || rank_fits(need_bytes) || !tie_spill(r, stg)? {
-                stg.ties.reserve(cap - stg.ties.len());
-                stg.sync_ptrs();
-                rank_budget(stg, stg.tk.cap)?;
-            }
+    if r.spill.is_none() && stg.ties.len() == stg.ties.capacity() {
+        let cap = (stg.ties.capacity() * 2).max(256);
+        let need_bytes =
+            ((stg.tk.cap as usize) + cap) * size_of::<SiftHit>() + stg.lazy.capacity() * size_of::<SiftLazyHit>();
+        if !r.spill_ok || rank_fits(need_bytes) || !tie_spill(r, stg)? {
+            stg.ties.reserve(cap - stg.ties.len());
+            stg.sync_ptrs();
+            rank_budget(stg, stg.tk.cap)?;
         }
-        if let Some(spill) = &mut r.spill {
-            spill.put(key, root, score)?;
-            r.nhit += 1;
-            return Ok(false);
-        }
-        stg.ties.push(SiftHit { key, score });
-        stg.sync_ptrs();
     }
+    if let Some(spill) = &mut r.spill {
+        spill.put(key, root, score)?;
+        r.nhit += 1;
+        return Ok(false);
+    }
+    stg.ties.push(SiftHit { key, score });
+    stg.sync_ptrs();
+
     Ok(true)
 }
-unsafe fn rank_candidate(
+fn rank_candidate(
     r: &mut Ranker<'_>,
     stg: &mut TopKStorage,
     key: u64,
@@ -280,7 +279,7 @@ unsafe fn rank_candidate(
     }
     Ok(())
 }
-unsafe fn term_seek_rs(p: &mut CSiftPlan, rs: &mut RankSeg<'_>, ti: usize, gid: u32) {
+fn term_seek_rs(p: &mut CSiftPlan, rs: &mut RankSeg<'_>, ti: usize, gid: u32) {
     unsafe {
         let seg = p.segments.get_mut(rs.s);
         let (hlb, epoch) = (rs.has_live_bounds, rs.epoch);
@@ -306,7 +305,7 @@ unsafe fn term_seek_rs(p: &mut CSiftPlan, rs: &mut RankSeg<'_>, ti: usize, gid: 
         t.g = cur_seek(&mut t.gc.write().cur, gid).copied();
     }
 }
-pub(super) unsafe fn rank_unit_stg(r: &mut Ranker<'_>, u: &CUnit, stg: &mut TopKStorage) -> Result<(), SiftError> {
+pub(super) fn rank_unit_stg(r: &mut Ranker<'_>, u: &CUnit, stg: &mut TopKStorage) -> Result<(), SiftError> {
     let s = u.seg as usize;
     unsafe {
         let p = &mut *r.plan;
@@ -489,7 +488,7 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker<'_>, u: &CUnit, stg: &mut TopK
         res
     }
 }
-pub(super) unsafe fn rank_wbuf_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {
+pub(super) fn rank_wbuf_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {
     unsafe {
         let p = &*r.plan;
         for &h in sift_pg_base::guard::opt_slice(p.mhit, p.nmhit.max(0) as usize) {
@@ -504,7 +503,7 @@ pub(super) unsafe fn rank_wbuf_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> 
     }
     Ok(())
 }
-pub(super) unsafe fn rank_zero_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {
+pub(super) fn rank_zero_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {
     unsafe {
         let p = &*r.plan;
         if !p.score_root.is_null() && sift_kern_topk_theta(&raw const stg.tk) > 0.0 {
@@ -542,7 +541,7 @@ pub(super) unsafe fn rank_zero_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> 
         res
     }
 }
-pub(super) unsafe fn rank_ready_unit(r: &mut Ranker<'_>, stg: &mut TopKStorage, u: &CUnit) -> Result<(), SiftError> {
+pub(super) fn rank_ready_unit(r: &mut Ranker<'_>, stg: &mut TopKStorage, u: &CUnit) -> Result<(), SiftError> {
     check_interrupts_err()?;
     unsafe {
         if u.maxub > sift_kern_topk_theta(&raw const stg.tk) {
@@ -553,7 +552,7 @@ pub(super) unsafe fn rank_ready_unit(r: &mut Ranker<'_>, stg: &mut TopKStorage, 
     }
     Ok(())
 }
-pub(super) unsafe fn rank_units_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {
+pub(super) fn rank_units_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) -> Result<(), SiftError> {
     unsafe {
         let p = &*r.plan;
         if p.complement && p.score_root.is_null() {
@@ -628,16 +627,10 @@ pub(super) unsafe fn rank_units_rs(r: &mut Ranker<'_>, stg: &mut TopKStorage) ->
     Ok(())
 }
 
-unsafe fn add_posting<'p>(
-    kids: &mut crate::cursor_ops::CursorSlots<'p>,
-    t: &mut crate::rank_abi::RkTerm<'p>,
-    epoch: u32,
-) {
-    unsafe {
-        if t.pce != epoch {
-            crate::posting_tf_api::post_rewind(t.pc.write());
-            t.pce = epoch;
-        }
-        kids.push(t.pc.cursor());
+fn add_posting<'p>(kids: &mut crate::cursor_ops::CursorSlots<'p>, t: &mut crate::rank_abi::RkTerm<'p>, epoch: u32) {
+    if t.pce != epoch {
+        crate::posting_tf_api::post_rewind(t.pc.write());
+        t.pce = epoch;
     }
+    kids.push(t.pc.cursor());
 }

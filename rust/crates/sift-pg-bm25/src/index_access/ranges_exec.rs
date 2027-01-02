@@ -51,7 +51,7 @@ fn fmt_rfile(buf: &mut [u8; 48], g: c_int, r: c_int, k: char) -> &CStr {
     fmt_cstr_buf(buf, format_args!("sift-range-{g}-{r}-{k}"))
 }
 #[inline]
-pub(crate) unsafe fn mcxt_enter_small<'a>(
+pub(crate) fn mcxt_enter_small<'a>(
     name: &'static core::ffi::CStr,
 ) -> Result<(&'a sift_abi::HostMemCtx, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
     unsafe {
@@ -91,20 +91,19 @@ impl RangeSink for RefCell<RangeSend> {
         Ok(())
     }
 }
-unsafe extern "C" fn rsend_bytes_entry(arg: *mut c_void, data: *const c_void, len: usize) {
+extern "C" fn rsend_bytes_entry(arg: *mut c_void, data: *const c_void, len: usize) {
     super::pg_call(None, || unsafe { (&*arg.cast::<RefCell<RangeSend>>()).write_bytes(opt_slice(data.cast(), len)) })
 }
-unsafe fn rclose_ent(sh: &BuildShare, g: c_int, i: c_int, ent: RunSpool) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        drop(ent);
-        if sh.finish_entries(i)? {
-            let er = sh.range(i)?.entries;
-            sh.files().delete(fmt_rfile(&mut [0; 48], g, i, 'e'), er)?;
-        }
+fn rclose_ent(sh: &BuildShare, g: c_int, i: c_int, ent: RunSpool) -> Result<(), sift_host::SiftError> {
+    drop(ent);
+    if sh.finish_entries(i)? {
+        let er = sh.range(i)?.entries;
+        sh.files().delete(fmt_rfile(&mut [0; 48], g, i, 'e'), er)?;
     }
+
     Ok(())
 }
-unsafe fn rwrite_terms(
+fn rwrite_terms(
     sh: &BuildShare,
     idx: &HostRel,
     i: c_int,
@@ -313,26 +312,24 @@ pub(crate) fn ranges_stitch_finish_rs(
     external_fst: bool,
     entry_out: &mut SiftSegEntry,
 ) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let files = sh.files();
-            let mut fref = CSiftSpoolRef::default();
-            let mut fnm = [0u8; 48];
-            if external_fst {
-                unwrap_or_raise(sh.wait(Wait::Dictionary));
-                let estimate;
-                (fref, estimate) = unwrap_or_raise(sh.dictionary());
-                let fst = unwrap_or_raise(RunSpool::open(files, fmt_rfile(&mut fnm, g, 0, 'f'), fref));
-                unwrap_or_raise(sift_segw_adopt_fst(writer, fst, estimate));
-            }
-            sift_segw_finish(writer, entry_out);
-            if external_fst {
-                unwrap_or_raise(files.delete(fmt_rfile(&mut fnm, g, 0, 'f'), fref));
-            }
-        })
-    }
+    guarded_call(|| {
+        let files = sh.files();
+        let mut fref = CSiftSpoolRef::default();
+        let mut fnm = [0u8; 48];
+        if external_fst {
+            unwrap_or_raise(sh.wait(Wait::Dictionary));
+            let estimate;
+            (fref, estimate) = unwrap_or_raise(sh.dictionary());
+            let fst = unwrap_or_raise(RunSpool::open(files, fmt_rfile(&mut fnm, g, 0, 'f'), fref));
+            unwrap_or_raise(sift_segw_adopt_fst(writer, fst, estimate));
+        }
+        sift_segw_finish(writer, entry_out);
+        if external_fst {
+            unwrap_or_raise(files.delete(fmt_rfile(&mut fnm, g, 0, 'f'), fref));
+        }
+    })
 }
-pub(crate) unsafe fn ranges_prepare_write_rs(
+pub(crate) fn ranges_prepare_write_rs(
     sh: &BuildShare,
     rs: &mut [&mut CSiftRun],
     spool: bool,
@@ -373,7 +370,7 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn ranges_exec_write_rs(
+pub(crate) fn ranges_exec_write_rs(
     sh: &BuildShare,
     pcxt: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::ParallelContext>,
     idx: &HostRel,

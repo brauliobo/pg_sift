@@ -95,7 +95,7 @@ fn test_function(id: i32, call: &HostCallInfo) -> Result<Option<u64>, SiftError>
 
 /// # Safety
 /// `call` must be the running call, and the other pointers valid.
-pub unsafe extern "C" fn sift_rs_bm25_sql_entry(
+pub extern "C" fn sift_rs_bm25_sql_entry(
     id: i32,
     call: *mut HostCallInfo,
     out: *mut u64,

@@ -92,9 +92,10 @@ impl UnionCtx<'_> {
         let (sb_lo, sb_hi) = (self.seg.header().sb_lo, self.seg.header().sb_hi);
         let off = (key & 0xFFFF) as u32;
         if gid < sb_lo || gid > sb_hi || off == 0 || off > SLOT_OFFS {
-            return Err(unsafe {
-                seg_corrupt_err(self.seg, c"a posting lies outside the segment's superblocks or has no offset")
-            });
+            return Err(seg_corrupt_err(
+                self.seg,
+                c"a posting lies outside the segment's superblocks or has no offset",
+            ));
         }
         Ok(())
     }
@@ -266,37 +267,36 @@ fn union_term(u: &mut UnionCtx<'_>, info: &SiftTermInfo) -> Result<bool, SiftErr
     Ok(true)
 }
 fn union_dl(u: &mut UnionCtx<'_>, gid: u32, n: usize) -> Result<(), SiftError> {
-    unsafe {
-        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        if !seg_docs_rs(u.seg, gid, &mut dc)? {
-            return Err(seg_corrupt_err(u.seg, c"a posting lies in a superblock without documents"));
+    let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+    if !seg_docs_rs(u.seg, gid, &mut dc)? {
+        return Err(seg_corrupt_err(u.seg, c"a posting lies in a superblock without documents"));
+    }
+    let mut j = 0usize;
+    for group in u.keys[..n].chunk_by(|a, b| sift_key_block(*a) == sift_key_block(*b)) {
+        let blk = sift_key_block(group[0]);
+        let mut present = OffsetMask::default();
+        let page = (blk as usize) & (SIFT_SB_PAGES - 1);
+        let mut row = seg_page_rs(u.seg, &dc, page, Some(&mut present))?;
+        if u.field > 0 {
+            let pg = page % SIFT_BLK_PAGES;
+            row = field_block(u.seg, &dc, page / SIFT_BLK_PAGES, 1u32 << pg, (u.field - 1) as usize)?[pg];
         }
-        let mut j = 0usize;
-        for group in u.keys[..n].chunk_by(|a, b| sift_key_block(*a) == sift_key_block(*b)) {
-            let blk = sift_key_block(group[0]);
-            let mut present = OffsetMask::default();
-            let page = (blk as usize) & (SIFT_SB_PAGES - 1);
-            let mut row = seg_page_rs(u.seg, &dc, page, Some(&mut present))?;
-            if u.field > 0 {
-                let pg = page % SIFT_BLK_PAGES;
-                row = field_block(u.seg, &dc, page / SIFT_BLK_PAGES, 1u32 << pg, (u.field - 1) as usize)?[pg];
+        for &key in group {
+            let off = (key & 0xFFFF) as i32 - 1;
+            let Some(row) = row else {
+                return Err(seg_corrupt_err(u.seg, c"a posting is not a document of the segment"));
+            };
+            if off < 0
+                || (off as usize) >= row.len()
+                || ((present[(off as usize) / 64] >> ((off as usize) % 64)) & 1) == 0
+            {
+                return Err(seg_corrupt_err(u.seg, c"a posting is not a document of the segment"));
             }
-            for &key in group {
-                let off = (key & 0xFFFF) as i32 - 1;
-                let Some(row) = row else {
-                    return Err(seg_corrupt_err(u.seg, c"a posting is not a document of the segment"));
-                };
-                if off < 0
-                    || (off as usize) >= row.len()
-                    || ((present[(off as usize) / 64] >> ((off as usize) % 64)) & 1) == 0
-                {
-                    return Err(seg_corrupt_err(u.seg, c"a posting is not a document of the segment"));
-                }
-                u.dl[j] = row[off as usize];
-                j += 1;
-            }
+            u.dl[j] = row[off as usize];
+            j += 1;
         }
     }
+
     Ok(())
 }
 fn union_emit(u: &mut UnionCtx<'_>, gid: u32) -> Result<(), SiftError> {
@@ -326,7 +326,7 @@ fn union_emit(u: &mut UnionCtx<'_>, gid: u32) -> Result<(), SiftError> {
     } else if !u.acc.is_empty() {
         drain_acc(u, base);
     }
-    unsafe {
+    {
         if seg_sb_dirty_rs(u.seg, gid)? {
             let mut k = 0usize;
             for i in 0..u.keys.len() {

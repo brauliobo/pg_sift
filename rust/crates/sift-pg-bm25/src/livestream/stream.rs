@@ -37,7 +37,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
-pub(super) unsafe fn work_new_rs(parent: &HostMemCtx) -> Result<&mut StreamWork<'_>, SiftError> {
+pub(super) fn work_new_rs(parent: &HostMemCtx) -> Result<&mut StreamWork<'_>, SiftError> {
     unsafe {
         let cxt = mcxt_create(Some(parent), c"sift stream work", true)?;
         let res = (|| {
@@ -63,7 +63,7 @@ pub(super) unsafe fn work_new_rs(parent: &HostMemCtx) -> Result<&mut StreamWork<
     }
 }
 /// The slice is empty or owns its whole allocation in the work context.
-unsafe fn grow<'a, T: Copy>(
+fn grow<'a, T: Copy>(
     cx: &'a HostMemCtx,
     values: &mut &'a mut [T],
     cap: usize,
@@ -93,7 +93,7 @@ fn grown(len: usize, need: usize) -> usize {
     need.max(256.max(len * 2)).min(STREAM_POSTINGS as usize)
 }
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn stream_slice_add(
+pub(super) fn stream_slice_add(
     s: &mut CStream,
     sw: &mut StreamWork<'_>,
     g: &SiftGrp,
@@ -202,22 +202,21 @@ fn flush_postings(
     }
     Ok(())
 }
-pub(super) unsafe fn stream_group_tf(
+pub(super) fn stream_group_tf(
     sw: &mut StreamWork<'_>,
     pc: &mut CSiftPostingCursor<'_>,
     g: &SiftGrp,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let k = crate::chunk::sift_grp_count(g) as usize;
-        if k + SIFT_KERN_PAD > sw.gtf.len() {
-            let cap = grown(sw.gtf.len().saturating_sub(SIFT_KERN_PAD), k) + SIFT_KERN_PAD;
-            grow(sw.cxt, &mut sw.gtf, cap, 0, false)?;
-        }
-        sift_post_group_tf(pc, sw.gtf.as_mut_ptr());
+    let k = crate::chunk::sift_grp_count(g) as usize;
+    if k + SIFT_KERN_PAD > sw.gtf.len() {
+        let cap = grown(sw.gtf.len().saturating_sub(SIFT_KERN_PAD), k) + SIFT_KERN_PAD;
+        grow(sw.cxt, &mut sw.gtf, cap, 0, false)?;
     }
+    sift_post_group_tf(pc, sw.gtf.as_mut_ptr());
+
     Ok(())
 }
-pub(super) unsafe fn stream_live_count(s: &mut CStream, pc: &mut CSiftPostingCursor<'_>) -> Result<u64, SiftError> {
+pub(super) fn stream_live_count(s: &mut CStream, pc: &mut CSiftPostingCursor<'_>) -> Result<u64, SiftError> {
     let mut live = 0u64;
     unsafe {
         let cur = crate::posting_api::sift_post_cursor(pc);
@@ -232,7 +231,7 @@ pub(super) unsafe fn stream_live_count(s: &mut CStream, pc: &mut CSiftPostingCur
     }
     Ok(live)
 }
-unsafe fn stream_term(
+fn stream_term(
     s: &mut CStream,
     sw: &mut StreamWork<'_>,
     set: &mut DocSet,
@@ -297,18 +296,12 @@ fn flush_docs(
         attributes: None,
     })
 }
-pub(crate) unsafe fn open_pool(
-    cx: &HostMemCtx,
-    budget: usize,
-    depth: c_int,
-) -> Result<RefCell<Readers<'_>>, SiftError> {
-    unsafe {
-        let dcxt = mcxt_create(Some(cx), c"sift doc cache", true)?;
-        let docs = DocSet::new(dcxt, budget, true)?;
-        Ok(RefCell::new(Readers { cxt: cx, docs, free: None, made: 0, want: depth }))
-    }
+pub(crate) fn open_pool(cx: &HostMemCtx, budget: usize, depth: c_int) -> Result<RefCell<Readers<'_>>, SiftError> {
+    let dcxt = mcxt_create(Some(cx), c"sift doc cache", true)?;
+    let docs = DocSet::new(dcxt, budget, true)?;
+    Ok(RefCell::new(Readers { cxt: cx, docs, free: None, made: 0, want: depth }))
 }
-pub(crate) unsafe fn stream_segment(
+pub(crate) fn stream_segment(
     segment: &mut CSiftSegment,
     budget: usize,
     sink: &mut dyn SegmentSink,

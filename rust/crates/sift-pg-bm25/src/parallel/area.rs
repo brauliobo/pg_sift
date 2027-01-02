@@ -16,7 +16,7 @@ impl<'a> Area<'a> {
             return Ok(Stored::default());
         }
         // SAFETY: Only this participant knows the new room.
-        unsafe {
+        {
             let room = Stored::new(host::allocate(self.0, size_of_val(values))?, values.len());
             self.overwrite(room, values)
         }
@@ -26,7 +26,7 @@ impl<'a> Area<'a> {
     ///
     /// # Safety
     /// `store` made the room for at least as many values, and nobody reads it during the call.
-    pub(super) unsafe fn overwrite<T: Copy>(self, room: Stored<T>, values: &[T]) -> Result<Stored<T>, SiftError> {
+    pub(super) fn overwrite<T: Copy>(self, room: Stored<T>, values: &[T]) -> Result<Stored<T>, SiftError> {
         // SAFETY: the caller's.
         unsafe {
             copy_opt(
@@ -40,7 +40,7 @@ impl<'a> Area<'a> {
 
     /// # Safety
     /// `store` or `overwrite` returned `at`, and its room is neither written nor freed while the values are in use.
-    pub(super) unsafe fn read<T: Copy>(self, at: Stored<T>) -> Result<&'a [T], SiftError> {
+    pub(super) fn read<T: Copy>(self, at: Stored<T>) -> Result<&'a [T], SiftError> {
         if at.len == 0 {
             return Ok(&[]);
         }
@@ -50,9 +50,9 @@ impl<'a> Area<'a> {
 
     /// # Safety
     /// Nobody uses the room of `at` any more.
-    pub(super) unsafe fn free<T>(self, at: Stored<T>) -> Result<(), SiftError> {
+    pub(super) fn free<T>(self, at: Stored<T>) -> Result<(), SiftError> {
         // SAFETY: the caller's.
-        if at.at == 0 { Ok(()) } else { unsafe { host::free(self.0, at.at) } }
+        if at.at == 0 { Ok(()) } else { host::free(self.0, at.at) }
     }
 }
 
@@ -62,13 +62,13 @@ mod host {
     use sift_pg_base::pg::guard;
     use sift_pg_sys::pg;
 
-    pub(super) unsafe fn allocate(area: Option<&PgDsaArea>, bytes: usize) -> Result<u64, SiftError> {
+    pub(super) fn allocate(area: Option<&PgDsaArea>, bytes: usize) -> Result<u64, SiftError> {
         let area = area.ok_or_else(|| SiftError::invariant("missing parallel search area"))?;
         // SAFETY: the caller's.
         Ok(guard(|| unsafe { pg::dsa_allocate_extended(area.as_ptr().cast(), bytes, pg::DSA_ALLOC_HUGE as _) })?)
     }
 
-    pub(super) unsafe fn address(
+    pub(super) fn address(
         area: Option<&PgDsaArea>,
         at: u64,
         len: usize,
@@ -79,7 +79,7 @@ mod host {
         Ok(unsafe { crate::guard::opt_slice(ptr.cast(), len) })
     }
 
-    pub(super) unsafe fn free(area: Option<&PgDsaArea>, at: u64) -> Result<(), SiftError> {
+    pub(super) fn free(area: Option<&PgDsaArea>, at: u64) -> Result<(), SiftError> {
         let area = area.ok_or_else(|| SiftError::invariant("missing parallel search area"))?;
         // SAFETY: the caller's.
         Ok(guard(|| unsafe { pg::dsa_free(area.as_ptr().cast(), at) })?)
@@ -101,7 +101,7 @@ mod host {
         Layout::array::<u64>(words).map_err(|_| out_of_memory())
     }
 
-    pub(super) unsafe fn allocate(_: Option<&PgDsaArea>, bytes: usize) -> Result<u64, SiftError> {
+    pub(super) fn allocate(_: Option<&PgDsaArea>, bytes: usize) -> Result<u64, SiftError> {
         let words = 1 + bytes.div_ceil(size_of::<u64>());
         // SAFETY: the size is not zero, and the word before the room keeps how many there are.
         unsafe {
@@ -114,7 +114,7 @@ mod host {
         }
     }
 
-    pub(super) unsafe fn address(
+    pub(super) fn address(
         _: Option<&PgDsaArea>,
         at: u64,
         len: usize,
@@ -122,7 +122,7 @@ mod host {
         Ok(unsafe { crate::guard::opt_slice(ptr::with_exposed_provenance(at as usize), len) })
     }
 
-    pub(super) unsafe fn free(_: Option<&PgDsaArea>, at: u64) -> Result<(), SiftError> {
+    pub(super) fn free(_: Option<&PgDsaArea>, at: u64) -> Result<(), SiftError> {
         // SAFETY: the caller's, and `allocate` wrote the word before the room.
         unsafe {
             let head = ptr::with_exposed_provenance_mut::<u64>(at as usize).sub(1);

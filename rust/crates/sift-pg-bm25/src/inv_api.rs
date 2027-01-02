@@ -94,7 +94,7 @@ pub(crate) fn build_buffer(
     if nfields > 0 {
         driver.set_fields(nfields)?;
     }
-    unsafe { ContextBox::new(Some(parent), driver) }
+    ContextBox::new(Some(parent), driver)
 }
 
 pub(crate) fn add_document(
@@ -132,7 +132,7 @@ fn with_temp_mcxt<T>(
     body: impl FnOnce(&HostMemCtx) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
     // SAFETY: creates a temporary child memory context, switches to it, runs `body`, and restores/deletes it.
-    unsafe {
+    {
         let cx = mcxt_create(parent, name, false)?;
         let _old_mcxt = crate::dispatch::switch_context(Some(cx));
         let res = body(cx);
@@ -142,27 +142,25 @@ fn with_temp_mcxt<T>(
     }
 }
 
-pub(crate) unsafe fn spill_buffer<'a>(
+pub(crate) fn spill_buffer<'a>(
     driver: &mut InvDriver,
     parent: &'a HostMemCtx,
     home: &mut crate::runs::CRunHome,
 ) -> Result<&'a mut CSiftRun, SiftError> {
-    unsafe {
-        let run = run_new_home(Some(parent), home, driver.nf);
-        with_temp_mcxt(Some(parent), c"sift inv spill", |_| {
-            let mut io = CRunIO::default();
-            let run = &mut *run;
-            sift_rs_r3_io_init_write(&mut io, run, driver.budget)?;
-            let meta = driver.spill_run(&mut io)?;
-            run.ndocs = u64::from(meta.ndocs);
-            run.sum_dl = meta.sum_dl;
-            run.sum_fdl = meta.sum_fdl;
-            sift_rs_r3_run_finish(run, &mut io)?;
-            run.maxdf = meta.maxdf;
-            run.maxblob = meta.maxblob;
-            run.dict = meta.dict_bytes;
-            Ok(())
-        })?;
-        Ok(&mut *run)
-    }
+    let run = run_new_home(Some(parent), home, driver.nf);
+    with_temp_mcxt(Some(parent), c"sift inv spill", |_| {
+        let mut io = CRunIO::default();
+        let run = &mut *run;
+        sift_rs_r3_io_init_write(&mut io, run, driver.budget)?;
+        let meta = driver.spill_run(&mut io)?;
+        run.ndocs = u64::from(meta.ndocs);
+        run.sum_dl = meta.sum_dl;
+        run.sum_fdl = meta.sum_fdl;
+        sift_rs_r3_run_finish(run, &mut io)?;
+        run.maxdf = meta.maxdf;
+        run.maxblob = meta.maxblob;
+        run.dict = meta.dict_bytes;
+        Ok(())
+    })?;
+    Ok(&mut *run)
 }

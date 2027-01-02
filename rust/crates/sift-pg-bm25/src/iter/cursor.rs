@@ -11,7 +11,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-unsafe fn leaf_cursor_rs<'a>(
+fn leaf_cursor_rs<'a>(
     p: &mut CSiftPlan,
     s: usize,
     leaf_idx: usize,
@@ -59,23 +59,21 @@ unsafe fn leaf_cursor_rs<'a>(
         Ok(orc)
     }
 }
-unsafe fn all_cursor_rs<'a>(
+fn all_cursor_rs<'a>(
     p: &mut CSiftPlan,
     s: usize,
     cs: Option<&mut CSegCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<PostingCursorRef<'a>, SiftError> {
-    unsafe {
-        let seg = p.segments.get_mut(s);
-        let c = crate::seg_live_api::seg_live_cursor_new_rs(seg, cx)?;
-        if let Some(cs) = cs {
-            cs.track(c);
-        }
-        Ok(CurRef(core::cell::Cell::from_mut(c)))
+    let seg = p.segments.get_mut(s);
+    let c = crate::seg_live_api::seg_live_cursor_new_rs(seg, cx)?;
+    if let Some(cs) = cs {
+        cs.track(c);
     }
+    Ok(CurRef(core::cell::Cell::from_mut(c)))
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn make_phrase_cursor_rs<'a>(
+fn make_phrase_cursor_rs<'a>(
     p: &mut CSiftPlan,
     s: c_int,
     ph: c_int,
@@ -84,17 +82,15 @@ unsafe fn make_phrase_cursor_rs<'a>(
     ic: Option<&CIterCurs<'a>>,
     cx: Option<&'a HostMemCtx>,
 ) -> Result<Option<PostingCursorRef<'a>>, SiftError> {
-    unsafe {
-        let mut c = crate::phrase_api::phrase_cursor(p, s, ph, kid, ic, cx);
-        if let (Some(cs), Some(cur)) = (cs, c.as_mut())
-            && kid.is_none_or(|k| !ptr::eq(cur.0, k.0))
-        {
-            cs.track(cur.write());
-        }
-        Ok(c)
+    let mut c = crate::phrase_api::phrase_cursor(p, s, ph, kid, ic, cx);
+    if let (Some(cs), Some(cur)) = (cs, c.as_mut())
+        && kid.is_none_or(|k| !ptr::eq(cur.0, k.0))
+    {
+        cs.track(cur.write());
     }
+    Ok(c)
 }
-pub(crate) unsafe fn seg_cursor_rs<'a>(
+pub(crate) fn seg_cursor_rs<'a>(
     p: &mut CSiftPlan,
     s: usize,
     n: Option<&CEvalNode>,
@@ -177,7 +173,7 @@ pub(crate) unsafe fn seg_cursor_rs<'a>(
         Ok(c)
     }
 }
-pub(crate) unsafe fn rank_cursor<'a>(
+pub(crate) fn rank_cursor<'a>(
     plan: &mut CSiftPlan,
     s: usize,
     cs: &mut CSegCurs<'a>,

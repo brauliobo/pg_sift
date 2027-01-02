@@ -17,72 +17,64 @@ use core::ffi::c_int;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-pub(crate) unsafe fn seg_live_mask_rs(
+pub(crate) fn seg_live_mask_rs(
     s: &mut CSiftSegment,
     sb: u32,
     page: c_int,
     mask: &mut OffsetMask,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        if s.fmt >= SIFT_SEGFMT_LIVEROWS {
-            return live2_mask(s, sb, page as usize, mask);
-        }
-        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        if seg_docs_rs(s, sb, &mut dc)? { seg_page_mask_live_rs(s, &dc, page as usize, mask) } else { Ok(0) }
+    if s.fmt >= SIFT_SEGFMT_LIVEROWS {
+        return live2_mask(s, sb, page as usize, mask);
     }
+    let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+    if seg_docs_rs(s, sb, &mut dc)? { seg_page_mask_live_rs(s, &dc, page as usize, mask) } else { Ok(0) }
 }
-pub(crate) unsafe fn seg_lookup_rs(s: &mut CSiftSegment, term: &[u8]) -> Result<Option<SiftTermInfo>, SiftError> {
-    unsafe {
-        let Some(mut info) = s.dict_mut().lookup(term)? else {
-            return Ok(None);
-        };
-        if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {
-            seg_term_stats_rs(s, &mut info)?;
-        }
-        Ok(Some(info))
+pub(crate) fn seg_lookup_rs(s: &mut CSiftSegment, term: &[u8]) -> Result<Option<SiftTermInfo>, SiftError> {
+    let Some(mut info) = s.dict_mut().lookup(term)? else {
+        return Ok(None);
+    };
+    if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {
+        seg_term_stats_rs(s, &mut info)?;
     }
+    Ok(Some(info))
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn seg_live_stable_rs(s: &mut CSiftSegment) -> Result<bool, SiftError> {
-    unsafe {
-        if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
-            return Ok(true);
-        }
-        if s.fmt < SIFT_SEGFMT_LIVEROWS {
-            return Ok(false);
-        }
-        let l = seg_live_of(s);
-        let h = seg_live2_header(&l)?;
-        let kept = (*live2_rs(s)?).h;
-        Ok(kept.tbl_ndead == kept.ndead && h.ndead == kept.ndead)
+pub(crate) fn seg_live_stable_rs(s: &mut CSiftSegment) -> Result<bool, SiftError> {
+    if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
+        return Ok(true);
     }
-}
-pub(crate) unsafe fn seg_key_live_rs(s: &mut CSiftSegment, key: u64) -> Result<bool, SiftError> {
-    unsafe {
-        if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
-            return Ok(true);
-        }
-        if s.fmt >= SIFT_SEGFMT_LIVEROWS {
-            return live2_key(s, key);
-        }
-        let blk = sift_key_block(key);
-        let sb = sift_block_sb(blk);
-        if !seg_sb_dirty_rs(s, sb)? {
-            return Ok(true);
-        }
-        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        if !seg_docs_rs(s, sb, &mut dc)? {
-            return Ok(true);
-        }
-        let mut live = OffsetMask::default();
-        seg_page_live_rs(s, &dc, (blk as usize) & (SIFT_SB_PAGES - 1), &mut live)?;
-        let off = (key & 0xFFFF) as i32 - 1;
-        Ok(off >= 0
-            && (off as usize) < SIFT_OFFMASK_WORDS * 64
-            && ((live[(off as usize) / 64] >> ((off as usize) % 64)) & 1) != 0)
+    if s.fmt < SIFT_SEGFMT_LIVEROWS {
+        return Ok(false);
     }
+    let l = seg_live_of(s);
+    let h = seg_live2_header(&l)?;
+    let kept = (*live2_rs(s)?).h;
+    Ok(kept.tbl_ndead == kept.ndead && h.ndead == kept.ndead)
 }
-pub(crate) unsafe fn seg_term_live_rs(s: &mut CSiftSegment, info: &SiftTermInfo) -> Result<bool, SiftError> {
+pub(crate) fn seg_key_live_rs(s: &mut CSiftSegment, key: u64) -> Result<bool, SiftError> {
+    if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
+        return Ok(true);
+    }
+    if s.fmt >= SIFT_SEGFMT_LIVEROWS {
+        return live2_key(s, key);
+    }
+    let blk = sift_key_block(key);
+    let sb = sift_block_sb(blk);
+    if !seg_sb_dirty_rs(s, sb)? {
+        return Ok(true);
+    }
+    let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+    if !seg_docs_rs(s, sb, &mut dc)? {
+        return Ok(true);
+    }
+    let mut live = OffsetMask::default();
+    seg_page_live_rs(s, &dc, (blk as usize) & (SIFT_SB_PAGES - 1), &mut live)?;
+    let off = (key & 0xFFFF) as i32 - 1;
+    Ok(off >= 0
+        && (off as usize) < SIFT_OFFMASK_WORDS * 64
+        && ((live[(off as usize) / 64] >> ((off as usize) % 64)) & 1) != 0)
+}
+pub(crate) fn seg_term_live_rs(s: &mut CSiftSegment, info: &SiftTermInfo) -> Result<bool, SiftError> {
     unsafe {
         if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
             return Ok(true);
@@ -127,7 +119,7 @@ pub(crate) unsafe fn seg_term_live_rs(s: &mut CSiftSegment, info: &SiftTermInfo)
         res
     }
 }
-pub(crate) unsafe fn seg_live_rank_rs(s: &mut CSiftSegment, key: u64) -> Result<i64, SiftError> {
+pub(crate) fn seg_live_rank_rs(s: &mut CSiftSegment, key: u64) -> Result<i64, SiftError> {
     unsafe {
         let blk = sift_key_block(key);
         let page = (blk as usize) & (SIFT_SB_PAGES - 1);

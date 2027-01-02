@@ -172,7 +172,7 @@ pub(crate) fn write_c_array(dst: &mut [c_char], src: &[u8]) {
     }
 }
 pub(crate) use sift_pg_base::guard::opt_cstr_bytes as c_str_bytes;
-pub(crate) unsafe fn host_alloc_checked(
+pub(crate) fn host_alloc_checked(
     cx: Option<&HostMemCtx>,
     bytes: usize,
     zero: bool,
@@ -186,7 +186,7 @@ pub(crate) unsafe fn host_alloc_checked(
     }
     Ok(unsafe { crate::guard::opt_slice_mut(ptr.cast(), req) })
 }
-pub(crate) unsafe fn host_pnstrdup<'a>(bytes: &[u8]) -> Result<&'a mut [c_char], SiftError> {
+pub(crate) fn host_pnstrdup<'a>(bytes: &[u8]) -> Result<&'a mut [c_char], SiftError> {
     unsafe {
         let dst = host_alloc_checked(None, bytes.len() + 1, false)?;
         dst[..bytes.len()].write_copy_of_slice(bytes);

@@ -158,7 +158,7 @@ pub(super) fn amcost_est(
     let mut other = false;
     if !out && ii_inf.nkeys > 1 {
         // SAFETY: `idx` is open.
-        let mut config = unsafe { index_analyzer_config(&idx) }?;
+        let mut config = index_analyzer_config(&idx)?;
         config.clear_fields();
         other = !config.agrees(&SiftAnalyzerConfig::default());
     }

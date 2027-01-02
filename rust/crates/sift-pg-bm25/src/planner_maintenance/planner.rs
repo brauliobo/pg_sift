@@ -67,7 +67,7 @@ pub(super) fn estimate_src(queries: PlanList<'_>, index: u64, tablespace: u64) -
         let val = ni.value as usize;
         let is_arr = pg_try(|| unsafe { get_element_type(exprType(arg)) != 0 })?;
         if is_arr {
-            let texts = unsafe { crate::index_access::doc::query_texts(val)? };
+            let texts = crate::index_access::doc::query_texts(val)?;
             if texts.is_empty() {
                 return Ok(EstimateSrc::default());
             }

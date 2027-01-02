@@ -124,7 +124,7 @@ pub(crate) fn range_bytes() -> i64 {
 #[cfg(feature = "testing")]
 pub(crate) fn watch_memory(context: pg::McxtRef<'_>) -> Result<(), SiftError> {
     // SAFETY: the context lives until it takes itself out of the watch.
-    pg::guard(|| unsafe { super::exports_plan::mem_watch(context.as_ptr()) })?;
+    pg::guard(|| super::exports_plan::mem_watch(context.as_ptr()))?;
     Ok(())
 }
 record!(WorkerBegin, shared: *mut c_void, index: *mut HostRel);
@@ -248,7 +248,7 @@ pub(crate) fn settings() -> Settings {
 }
 pub(crate) fn semi_bad(node: PlanNode<'_>) -> Result<bool, SiftError> {
     let node = node.as_ptr().cast();
-    unsafe extern "C" fn walker(n: *mut sift_pg_base::sys::Node, ctx: *mut u8) -> bool {
+    extern "C" fn walker(n: *mut sift_pg_base::sys::Node, ctx: *mut u8) -> bool {
         if n.is_null() {
             return false;
         }
@@ -492,7 +492,7 @@ guarded!(check_options(index: &HostRel, snapshot: *const CSiftDirSnapshot, confi
 record!(RawBytesArg, data: *mut c_void, len: u64);
 #[cfg(feature = "testing")]
 impl RawBytesArg {
-    unsafe fn bytes(self, _call: &HostCallInfo) -> &[u8] {
+    fn bytes(self, _call: &HostCallInfo) -> &[u8] {
         unsafe { sift_pg_base::guard::opt_slice(self.data.cast(), self.len as usize) }
     }
 }
@@ -501,14 +501,14 @@ pub(crate) fn blob_arg(call_info: &HostCallInfo) -> Result<&[u8], SiftError> {
     guarded!(blob_arg(call_info: &HostCallInfo) -> RawBytesArg);
     let r = blob_arg(call_info)?;
     // SAFETY: detoasted argument bytes stay alive for `call_info`.
-    Ok(unsafe { r.bytes(call_info) })
+    Ok(r.bytes(call_info))
 }
 #[cfg(feature = "testing")]
 pub(crate) fn text_arg(call_info: &HostCallInfo) -> Result<&[u8], SiftError> {
     guarded!(text_arg(call_info: &HostCallInfo) -> RawBytesArg);
     let r = text_arg(call_info)?;
     // SAFETY: detoasted argument bytes stay alive for `call_info`.
-    Ok(unsafe { r.bytes(call_info) })
+    Ok(r.bytes(call_info))
 }
 #[cfg(feature = "testing")]
 record!(PositionArgs, count: i64, value: u64);
@@ -525,7 +525,7 @@ pub(crate) fn walk_args(call_info: &HostCallInfo) -> Result<(&[u8], i64, i64, i6
     guarded!(walk_args(call_info: &HostCallInfo) -> RawWalkArgs);
     let r = walk_args(call_info)?;
     // SAFETY: detoasted argument bytes stay alive for `call_info`.
-    Ok((unsafe { RawBytesArg { data: r.data, len: r.len }.bytes(call_info) }, r.a, r.b, r.c, r.d))
+    Ok((RawBytesArg { data: r.data, len: r.len }.bytes(call_info), r.a, r.b, r.c, r.d))
 }
 #[cfg(feature = "testing")]
 #[derive(Clone, Copy, Debug)]
@@ -543,7 +543,7 @@ pub(crate) fn bridge_args(call_info: &HostCallInfo) -> Result<BridgeSearchInput<
     let r = bridge_args(call_info)?;
     // SAFETY: detoasted query text stays alive for `call_info`.
     Ok(BridgeSearchInput {
-        query: unsafe { RawBytesArg { data: r.query, len: r.len }.bytes(call_info) },
+        query: RawBytesArg { data: r.query, len: r.len }.bytes(call_info),
         array: unsafe { sift_pg_base::pg::planner::live(r.array)? },
         limit: r.limit,
         oid: r.oid,

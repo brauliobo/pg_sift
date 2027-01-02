@@ -24,7 +24,7 @@ const SIFT_SEGCACHE_DOCDIR: c_int = 0;
 unsafe extern "C" {
     static sift_docdir_min_sb: c_int;
 }
-unsafe fn read_docrefs(seg: &mut CSiftSegment, dm: &mut CDocMap, start: u32, n: u32) -> Result<(), SiftError> {
+fn read_docrefs(seg: &mut CSiftSegment, dm: &mut CDocMap, start: u32, n: u32) -> Result<(), SiftError> {
     let bytes = (n as usize) * size_of::<CSiftDocSBRef>();
     unsafe {
         seg_read_rs(
@@ -37,7 +37,7 @@ unsafe fn read_docrefs(seg: &mut CSiftSegment, dm: &mut CDocMap, start: u32, n: 
     }
     Ok(())
 }
-pub(crate) unsafe fn docref_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32) -> Result<CSiftDocSBRef, SiftError> {
+pub(crate) fn docref_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32) -> Result<CSiftDocSBRef, SiftError> {
     unsafe {
         if !seg.uncached {
             return Ok(*dm.dir.add(i as usize));
@@ -50,7 +50,7 @@ pub(crate) unsafe fn docref_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32)
         Ok(*dm.dir.add((i - dm.dir_first) as usize))
     }
 }
-unsafe fn docmap_read(seg: &mut CSiftSegment, dm: &mut CDocMap, handle: Option<CachePin>) -> Result<(), SiftError> {
+fn docmap_read(seg: &mut CSiftSegment, dm: &mut CDocMap, handle: Option<CachePin>) -> Result<(), SiftError> {
     let (mut prev, mut rank) = (CSiftDocSBRef::default(), 0u64);
     unsafe {
         let h = seg.header();
@@ -91,11 +91,7 @@ unsafe fn docmap_read(seg: &mut CSiftSegment, dm: &mut CDocMap, handle: Option<C
     Ok(())
 }
 /// Points the document directory at the shared cache, or at private memory when the segment is small.
-unsafe fn docdir_cached(
-    seg: &mut CSiftSegment,
-    dm: &mut CDocMap,
-    nsb: u32,
-) -> Result<(bool, Option<CachePin>), SiftError> {
+fn docdir_cached(seg: &mut CSiftSegment, dm: &mut CDocMap, nsb: u32) -> Result<(bool, Option<CachePin>), SiftError> {
     let n = nsb as usize;
     unsafe {
         if (nsb as c_int) < sift_docdir_min_sb {
@@ -119,7 +115,7 @@ unsafe fn docdir_cached(
         Ok((cached, handle))
     }
 }
-pub(super) unsafe fn docdir_rank(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32) -> Result<u64, SiftError> {
+pub(super) fn docdir_rank(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32) -> Result<u64, SiftError> {
     unsafe {
         let base = i / dm.rank_step;
         let mut at = base * dm.rank_step;
@@ -139,7 +135,7 @@ pub(super) unsafe fn docdir_rank(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u3
         Ok(rank)
     }
 }
-pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<&mut CDocMap, SiftError> {
+pub(crate) fn docmap_rs(seg: &mut CSiftSegment) -> Result<&mut CDocMap, SiftError> {
     if !seg.docmap.is_null() {
         return Ok(unsafe { &mut *seg.docmap });
     }
@@ -243,7 +239,7 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<&mut CDocMap, S
         Ok(&mut *seg.docmap)
     }
 }
-pub(crate) unsafe fn index_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap) -> Result<(), SiftError> {
+pub(crate) fn index_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap) -> Result<(), SiftError> {
     if dm.indexed {
         return Ok(());
     }
@@ -294,7 +290,7 @@ pub(crate) unsafe fn index_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap) -> Re
     }
     Ok(())
 }
-pub(crate) unsafe fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Result<(), SiftError> {
+pub(crate) fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Result<(), SiftError> {
     if dm.cur == i {
         return Ok(());
     }
@@ -367,7 +363,7 @@ pub(crate) fn note_sb_dirty(seg: &mut CSiftSegment, sb: u32) {
         }
     }
 }
-pub(super) unsafe fn sb_bit_dirty(seg: &mut CSiftSegment, sb: u32) -> Result<bool, SiftError> {
+pub(super) fn sb_bit_dirty(seg: &mut CSiftSegment, sb: u32) -> Result<bool, SiftError> {
     if (seg.entry.flags & SIFT_SEG_DIRTY) == 0 {
         return Ok(false);
     }

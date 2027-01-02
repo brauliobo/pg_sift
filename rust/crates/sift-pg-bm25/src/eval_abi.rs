@@ -367,8 +367,8 @@ impl<'p> CSegCurs<'p> {
         self.ops = other.ops;
         self.posting = other.posting;
     }
-    pub(crate) unsafe fn track(&mut self, c: &mut crate::SiftCur<'p>) {
-        self.ops.push(unsafe { crate::cursor_ops::CursorLink::bind(Some(c)) });
+    pub(crate) fn track(&mut self, c: &mut crate::SiftCur<'p>) {
+        self.ops.push(crate::cursor_ops::CursorLink::bind(Some(c)));
     }
 }
 

@@ -189,14 +189,14 @@ impl RsDoc {
         match kind {
             QKind::And | QKind::Or => {
                 let all = kind == QKind::And;
-                for child in unsafe { n.children() } {
+                for child in n.children() {
                     if self.eval_node(child, max_term_bytes)? != all {
                         return Ok(!all);
                     }
                 }
                 Ok(all)
             }
-            QKind::Not => match unsafe { n.children() }.next() {
+            QKind::Not => match n.children().next() {
                 Some(child) => Ok(!self.eval_node(child, max_term_bytes)?),
                 None => Ok(true),
             },
@@ -223,7 +223,7 @@ impl RsDoc {
         }
     }
     fn has_phrase(n: &SiftQNode) -> bool {
-        u32_to_qkind(n.kind) == QKind::Phrase || unsafe { n.children() }.any(Self::has_phrase)
+        u32_to_qkind(n.kind) == QKind::Phrase || n.children().any(Self::has_phrase)
     }
     fn recheck(&mut self, q: &SiftQuery, max_term_bytes: usize) -> Result<bool, SiftError> {
         if !q.needs_recheck || q.root.is_null() {
@@ -233,7 +233,7 @@ impl RsDoc {
         if u32_to_qkind(r.kind) != QKind::And {
             return self.eval_node(r, max_term_bytes);
         }
-        for ch in unsafe { r.children() } {
+        for ch in r.children() {
             if Self::has_phrase(ch) && !self.eval_node(ch, max_term_bytes)? {
                 return Ok(false);
             }
@@ -245,7 +245,7 @@ pub fn sift_rs_doc_open(a: Option<&RsAnalyzer>, text: &[u8]) -> Result<RsDoc, si
     let an = a.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
     RsDoc::open(an, text)
 }
-pub unsafe extern "C" fn sift_rs_doc_drop(d: *mut c_void) {
+pub extern "C" fn sift_rs_doc_drop(d: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(d.cast::<RsDoc>()) };
 }
 pub fn sift_doc_ntokens(d: Option<&RsDoc>) -> c_int {
@@ -313,11 +313,7 @@ pub fn sift_rs_doc_term_tf(doc: &mut RsDoc, mut bytes: &[u8], max_term_bytes: c_
     }
     0
 }
-pub unsafe fn sift_rs_doc_leaf_tf(
-    doc: &mut RsDoc,
-    node: &SiftQNode,
-    max_term_bytes: c_int,
-) -> Result<c_int, SiftError> {
+pub unsafe fn sift_rs_doc_leaf_tf(doc: &mut RsDoc, node: &SiftQNode, max_term_bytes: c_int) -> Result<c_int, SiftError> {
     let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
     doc.ensure_grouped();
     let mut best = 0usize;

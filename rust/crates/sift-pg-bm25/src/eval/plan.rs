@@ -20,7 +20,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
     // SAFETY: `l.nterms` and `l.terms` are valid for `p.segments.len()` segments.
-    unsafe {
+    {
         let nsegs = p.segments.len();
         let lv = EvalLeafView::from_ref(l, nsegs);
         let n = lv.total_seg_terms() as i64;
@@ -278,11 +278,11 @@ pub fn sift_plan_set_filter(plan: &mut CSiftPlan, filter: Option<&crate::eval_ab
 pub fn sift_plan_set_tidbridge(plan: &mut CSiftPlan, bridge: Option<&CSiftTidBridge>) {
     plan.bridge = bridge.map_or(core::ptr::null(), core::ptr::from_ref);
 }
-pub unsafe fn sift_plan_set_attrs(plan: &mut CSiftPlan, tests: &[CSiftAttrTest]) {
+pub fn sift_plan_set_attrs(plan: &mut CSiftPlan, tests: &[CSiftAttrTest]) {
     plan.attrs = tests.as_ptr();
     plan.nattrs = tests.len() as c_int;
 }
-pub(crate) unsafe fn bind_plan<'a>(
+pub(crate) fn bind_plan<'a>(
     st: &'a mut CSiftIndexState,
     queries_sl: &[&CSiftQuery],
     flags: c_int,
@@ -411,7 +411,7 @@ pub(crate) unsafe fn bind_plan<'a>(
         Ok(p)
     }
 }
-pub(crate) unsafe fn prefetch_blobs(p: &CSiftPlan) -> Result<(), SiftError> {
+pub(crate) fn prefetch_blobs(p: &CSiftPlan) -> Result<(), SiftError> {
     unsafe {
         let mut ranges = Vec::new();
         let nsegs = p.segments.len();

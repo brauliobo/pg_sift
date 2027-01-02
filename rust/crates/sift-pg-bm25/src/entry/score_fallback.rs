@@ -21,31 +21,29 @@ fn collect_qnode<'a>(
     max_term_bytes: usize,
     depth: usize,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if depth >= MAX_COLLECT_DEPTH {
-            return Err(SiftError::limit("sift query exceeds maximum nesting depth", "Nest fewer groups."));
-        }
-        match u32_to_qkind(node.kind) {
-            QKind::And | QKind::Or => {
-                for ch in node.children() {
-                    collect_qnode(cl, ch, utf8, max_term_bytes, depth + 1)?;
-                }
-            }
-            QKind::Not | QKind::Nothing | QKind::All => {}
-            QKind::Phrase => {
-                let terms: Vec<_> = node.phrase_terms().collect();
-                let gate_id = cl.nodes.len();
-                cl.nodes.push(node);
-                cl.state.add_phrase_terms(gate_id, &terms, node.field, node.boost, utf8, max_term_bytes);
-            }
-            _ => {
-                let node_id = cl.nodes.len();
-                cl.nodes.push(node);
-                cl.state.add_node_leaf(node_id, node.field, node.boost);
-            }
-        }
-        Ok(())
+    if depth >= MAX_COLLECT_DEPTH {
+        return Err(SiftError::limit("sift query exceeds maximum nesting depth", "Nest fewer groups."));
     }
+    match u32_to_qkind(node.kind) {
+        QKind::And | QKind::Or => {
+            for ch in node.children() {
+                collect_qnode(cl, ch, utf8, max_term_bytes, depth + 1)?;
+            }
+        }
+        QKind::Not | QKind::Nothing | QKind::All => {}
+        QKind::Phrase => {
+            let terms: Vec<_> = node.phrase_terms().collect();
+            let gate_id = cl.nodes.len();
+            cl.nodes.push(node);
+            cl.state.add_phrase_terms(gate_id, &terms, node.field, node.boost, utf8, max_term_bytes);
+        }
+        _ => {
+            let node_id = cl.nodes.len();
+            cl.nodes.push(node);
+            cl.state.add_node_leaf(node_id, node.field, node.boost);
+        }
+    }
+    Ok(())
 }
 struct DocAdapter<'a> {
     doc: &'a mut RsDoc,

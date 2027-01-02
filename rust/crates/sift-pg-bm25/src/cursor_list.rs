@@ -63,7 +63,7 @@ impl super::SiftCurLs<'_> {
         Ok(())
     }
 }
-unsafe fn ef_rank(b: EfBlock, bytes: &[u8], h: u64) -> (u32, u64) {
+fn ef_rank(b: EfBlock, bytes: &[u8], h: u64) -> (u32, u64) {
     unsafe {
         let (_, highs) = b.streams(bytes);
         let mut pos = 0u64;
@@ -74,32 +74,31 @@ unsafe fn ef_rank(b: EfBlock, bytes: &[u8], h: u64) -> (u32, u64) {
     }
 }
 fn ls_slice(ls: &mut super::SiftCurLs<'_>, bytes: &[u8], target: u32) -> Result<(), &'static CStr> {
-    unsafe {
-        let (b, mut k, mut pos) = (ls.cb, ls.ck, ls.cpos);
-        let tk = (u64::from(target) << SIFT_GROUP_SHIFT) << ls.ob;
-        if tk > b.first_key + (1u64 << b.low_bits) && (k == 0 || tid_gid(ls.blk[(ls.bn - 1) as usize]) < target) {
-            let (rk, rp) = ef_rank(b, bytes, (tk - b.first_key) >> b.low_bits);
-            if rk > k {
-                k = rk;
-                pos = rp;
-            }
-        }
-        ls.bi = ls.cstart + k;
-        let take = ls.cw.min(b.count - k);
-        let mut slots = ls.blk.iter_mut();
-        ls.cpos = b
-            .decode_slice(bytes, ls.ob, k, pos, take, |tid| {
-                if let Some(slot) = slots.next() {
-                    *slot = tid;
-                }
-            })
-            .map_err(|e| bitmap_err_cstr(&e))?;
-        ls.bn = (SIFT_LIST_BLOCK - slots.len()) as u32;
-        ls.ck = k + ls.bn;
-        if ls.cw < SIFT_LIST_BLOCK as u32 {
-            ls.cw *= 2;
+    let (b, mut k, mut pos) = (ls.cb, ls.ck, ls.cpos);
+    let tk = (u64::from(target) << SIFT_GROUP_SHIFT) << ls.ob;
+    if tk > b.first_key + (1u64 << b.low_bits) && (k == 0 || tid_gid(ls.blk[(ls.bn - 1) as usize]) < target) {
+        let (rk, rp) = ef_rank(b, bytes, (tk - b.first_key) >> b.low_bits);
+        if rk > k {
+            k = rk;
+            pos = rp;
         }
     }
+    ls.bi = ls.cstart + k;
+    let take = ls.cw.min(b.count - k);
+    let mut slots = ls.blk.iter_mut();
+    ls.cpos = b
+        .decode_slice(bytes, ls.ob, k, pos, take, |tid| {
+            if let Some(slot) = slots.next() {
+                *slot = tid;
+            }
+        })
+        .map_err(|e| bitmap_err_cstr(&e))?;
+    ls.bn = (SIFT_LIST_BLOCK - slots.len()) as u32;
+    ls.ck = k + ls.bn;
+    if ls.cw < SIFT_LIST_BLOCK as u32 {
+        ls.cw *= 2;
+    }
+
     Ok(())
 }
 /// Where the bytes of a LIST are: pinned by the cursor itself, or the spans that a stream holds.
@@ -180,7 +179,7 @@ impl SiftCur<'_> {
         self.seek = Some(ls_seek);
         self.u.ls = super::SiftCurLs::new(n, ob, w);
     }
-    pub(super) unsafe fn seek_list(&mut self, target: u32) -> Result<bool, sift_host::SiftError> {
+    pub(super) fn seek_list(&mut self, target: u32) -> Result<bool, sift_host::SiftError> {
         if self.state == 2 {
             return Ok(false);
         }
@@ -201,7 +200,7 @@ impl SiftCur<'_> {
         }
     }
 }
-pub(super) unsafe fn sift_rs_ls_seek<'s>(
+pub(super) fn sift_rs_ls_seek<'s>(
     c: &mut SiftCur<'_>,
     bytes: impl ListBytes<'s>,
     target: u32,
@@ -249,7 +248,7 @@ pub(super) unsafe fn sift_rs_ls_seek<'s>(
         Ok(cur_found(c, SiftGrp { gid, w, base, n: i - base, pages, off: buf }))
     }
 }
-pub(super) unsafe fn sift_rs_cur_gids(c: &SiftCur<'_>, capacity: usize) -> Result<Vec<u32>, &'static CStr> {
+pub(super) fn sift_rs_cur_gids(c: &SiftCur<'_>, capacity: usize) -> Result<Vec<u32>, &'static CStr> {
     unsafe {
         let ls = &c.u.ls;
         let mut groups = Vec::with_capacity(capacity);
@@ -287,7 +286,7 @@ fn list_extent(ls: &super::SiftCurLs<'_>) -> Result<(u64, u64, usize), &'static 
     Ok((first, prev, at))
 }
 
-pub(super) unsafe fn sift_rs_cur_gid_span(c: &SiftCur<'_>) -> Result<(u32, u32), &'static CStr> {
+pub(super) fn sift_rs_cur_gid_span(c: &SiftCur<'_>) -> Result<(u32, u32), &'static CStr> {
     unsafe {
         let ls = &c.u.ls;
         if !ls.tids.is_empty() {
@@ -301,7 +300,7 @@ pub(super) unsafe fn sift_rs_cur_gid_span(c: &SiftCur<'_>) -> Result<(u32, u32),
 }
 /// # Safety
 /// `SIFT_KERN_PAD` bytes past `blob_sl` are readable: the kernels read group rows in place.
-pub(super) unsafe fn sift_rs_cur_grouped_init<'p>(c: &mut SiftCur<'p>, blob_sl: &'p [u8]) -> Result<(), &'static CStr> {
+pub(super) fn sift_rs_cur_grouped_init<'p>(c: &mut SiftCur<'p>, blob_sl: &'p [u8]) -> Result<(), &'static CStr> {
     let len = blob_sl.len();
     let b0 = blob_sl[0];
     let wtf = ((b0 >> 4) & SIFT_F_TF) != 0;
@@ -338,7 +337,7 @@ pub(super) unsafe fn sift_rs_cur_grouped_init<'p>(c: &mut SiftCur<'p>, blob_sl: 
 }
 /// # Safety
 /// `SIFT_KERN_PAD` bytes past `blob_sl` are readable: the kernels read group rows in place.
-pub(super) unsafe fn sift_rs_cur_blob_init<'p>(c: &mut SiftCur<'p>, blob_sl: &'p [u8]) -> Result<(), &'static CStr> {
+pub(super) fn sift_rs_cur_blob_init<'p>(c: &mut SiftCur<'p>, blob_sl: &'p [u8]) -> Result<(), &'static CStr> {
     unsafe {
         let len = blob_sl.len();
         if len < 3 {
@@ -405,23 +404,23 @@ fn or_cur_gid(k: &SiftCur<'_>) -> i64 {
     }
 }
 fn or_cur_before(a: &PostingCursorRef<'_>, b: &PostingCursorRef<'_>) -> bool {
-    unsafe { or_cur_gid(a.read()) < or_cur_gid(b.read()) }
+    or_cur_gid(a.read()) < or_cur_gid(b.read())
 }
 pub(super) fn sift_rs_or_sift_down(heap: &mut [PostingCursorRef<'_>], i: usize) {
     sift_down(heap, i, or_cur_before);
 }
-pub(super) unsafe fn sift_rs_or_heap_build(op: &mut super::SiftCurOp<'_>) -> usize {
+pub(super) fn sift_rs_or_heap_build(op: &mut super::SiftCurOp<'_>) -> usize {
     op.heap.clear();
     for kid in op.kids.entries() {
-        if unsafe { kid.read().state } != 2 {
-            unsafe { op.heap.push(kid.0) };
+        if kid.read().state != 2 {
+            op.heap.push(kid.0);
         }
     }
     let heap = op.heap.entries_mut();
     heapify(heap, or_cur_before);
     heap.len()
 }
-pub unsafe fn sift_rs_or_merge_at(c: &mut SiftCur<'_>, mg: u32, hlen: c_int) {
+pub fn sift_rs_or_merge_at(c: &mut SiftCur<'_>, mg: u32, hlen: c_int) {
     unsafe {
         let c = &mut *c;
         let hlen_u = hlen.max(0) as usize;

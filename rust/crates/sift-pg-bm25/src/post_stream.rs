@@ -40,7 +40,7 @@ impl<'p> StreamSlot<'p> {
 }
 
 impl PostingStream {
-    pub(super) unsafe fn new(state: PostStreamState, reader: &mut CSiftStreamReader, bytes: usize) -> Self {
+    pub(super) fn new(state: PostStreamState, reader: &mut CSiftStreamReader, bytes: usize) -> Self {
         Self { state, reader: NonNull::from(Cell::from_mut(reader)), bytes }
     }
     pub(super) fn host(&self) -> PostCursorHost<'_> {

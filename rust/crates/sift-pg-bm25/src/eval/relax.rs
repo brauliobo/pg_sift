@@ -36,7 +36,7 @@ pub(crate) fn state_segment(st: &mut CSiftIndexState, i: usize) -> Result<&mut C
         Ok(&mut **slot)
     }
 }
-pub(super) unsafe fn en_make<'a>(
+pub(super) fn en_make<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
     kind: c_int,
     kids: &[&'a CEvalNode],
@@ -57,9 +57,9 @@ pub(super) unsafe fn en_make<'a>(
         let child = if kids.is_empty() { ptr::null_mut() } else { kids.as_ptr().cast_mut().cast() };
         CEvalNode { kind, leaf, nchild: kids.len() as c_int, child, phrase }
     };
-    Ok(unsafe { alloc_typed::<CEvalNode>(cx, 1, false, false)? }[0].write(node))
+    Ok(alloc_typed::<CEvalNode>(cx, 1, false, false)?[0].write(node))
 }
-unsafe fn en_leaf<'a>(
+fn en_leaf<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
     p: &mut CSiftPlan,
     node: &CSiftQNode,
@@ -92,7 +92,7 @@ unsafe fn en_leaf<'a>(
         Ok(n)
     }
 }
-unsafe fn term_leaf<'a>(
+fn term_leaf<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
     p: &mut CSiftPlan,
     n: &CSiftQNode,
@@ -109,7 +109,7 @@ unsafe fn term_leaf<'a>(
         en_leaf(cx, p, t, at, phrase, n.field)
     }
 }
-unsafe fn indexed_leaf<'a>(
+fn indexed_leaf<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
     p: &mut CSiftPlan,
     n: &CSiftQNode,
@@ -138,7 +138,7 @@ unsafe fn indexed_leaf<'a>(
         Ok(e)
     }
 }
-unsafe fn relax_phrase<'a>(
+fn relax_phrase<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
     p: &mut CSiftPlan,
     n: &CSiftQNode,
@@ -208,7 +208,7 @@ unsafe fn relax_phrase<'a>(
         Ok(and)
     }
 }
-pub(super) unsafe fn relax<'a>(
+pub(super) fn relax<'a>(
     cx: Option<&'a sift_abi::HostMemCtx>,
     p: &mut CSiftPlan,
     n: &CSiftQNode,
@@ -285,7 +285,7 @@ pub(super) unsafe fn relax<'a>(
         }
     }
 }
-pub(super) unsafe fn complement_branch(node: &CEvalNode) -> Result<bool, SiftError> {
+pub(super) fn complement_branch(node: &CEvalNode) -> Result<bool, SiftError> {
     unsafe {
         check_stack_err()?;
 
@@ -323,7 +323,7 @@ struct ExpandCtx {
     tail_postings: f64,
     tail_terms: f64,
 }
-unsafe fn expand_add(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> Result<(), SiftError> {
+fn expand_add(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> Result<(), SiftError> {
     unsafe {
         let mcxt = e.mcxt;
         if e.n == e.cap {
@@ -349,7 +349,7 @@ unsafe fn expand_add(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> Res
     }
     Ok(())
 }
-unsafe fn expand_visit(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> Result<bool, SiftError> {
+fn expand_visit(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> Result<bool, SiftError> {
     unsafe {
         if (e.n & 1023) == 0 {
             check_interrupts_err()?;
@@ -379,7 +379,7 @@ unsafe fn expand_visit(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> R
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn expand_bounded_rs(
+pub(crate) fn expand_bounded_rs(
     p: &mut CSiftPlan,
     l: &mut CEvalLeaf,
     s: usize,

@@ -275,10 +275,10 @@ pub(crate) use crate::dispatch::stats::rank_note_stream;
 pub(crate) use crate::dispatch::stats::rank_stat_inc;
 pub(crate) use crate::rank_direct::*;
 #[inline]
-pub(crate) unsafe fn rank_group_bound(t: &RkTerm<'_>, i: c_int) -> CSiftGroupBounds {
+pub(crate) fn rank_group_bound(t: &RkTerm<'_>, i: c_int) -> CSiftGroupBounds {
     match &t.gb {
         Some(groups) => groups[i as usize],
-        None => unsafe { t.pc.window_bound(i as u32) },
+        None => t.pc.window_bound(i as u32),
     }
 }
 #[inline]
@@ -296,7 +296,7 @@ pub(crate) fn term_blk_bounds(
 }
 pub(crate) fn rank_theta_rs(r: &Ranker<'_>, tk: &SiftTopK) -> f32 {
     // SAFETY: `tk` is a live reference.
-    let theta = unsafe { super::kernels::sift_kern_topk_theta(tk) };
+    let theta = super::kernels::sift_kern_topk_theta(tk);
     match r.par {
         Some(par) if r.par_active && par.board().theta() > theta => par.board().theta(),
         _ => theta,

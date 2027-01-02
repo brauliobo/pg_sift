@@ -38,7 +38,7 @@ pub(crate) struct DocSet {
 #[derive(Debug, Default)]
 pub(crate) struct Spare(*mut CSBDocs);
 impl Spare {
-    pub(super) unsafe fn release(&mut self) {
+    pub(super) fn release(&mut self) {
         if !self.0.is_null() {
             unsafe { pg_pfree(core::mem::replace(&mut self.0, ptr::null_mut())) };
         }
@@ -64,7 +64,7 @@ fn sbdocs_layout(dm: &CDocMap, bits: usize, slots: &mut CSBDocSlots) -> u32 {
     }
     start
 }
-unsafe fn sbdocs_mark_dead(
+fn sbdocs_mark_dead(
     seg: &mut CSiftSegment,
     dm: &CDocMap,
     sb: u32,
@@ -101,7 +101,7 @@ unsafe fn sbdocs_mark_dead(
     }
 }
 impl DocSet {
-    pub(crate) unsafe fn new(mcxt: &HostMemCtx, budget: usize, shared: bool) -> Result<Self, SiftError> {
+    pub(crate) fn new(mcxt: &HostMemCtx, budget: usize, shared: bool) -> Result<Self, SiftError> {
         let n = (budget / size_of::<CSBDocs>()).clamp(1, 4096);
         let used = align8(n * size_of::<*mut CSBDocs>());
         let (share, buckets) = unsafe {
@@ -115,7 +115,7 @@ impl DocSet {
         };
         Ok(Self { used, budget, shared, entries: mcxt.as_ptr(), share, buckets, nbuckets: n })
     }
-    pub(crate) unsafe fn get<'a>(
+    pub(crate) fn get<'a>(
         &'a mut self,
         spare: &'a mut Spare,
         seg: &mut CSiftSegment,
@@ -206,6 +206,6 @@ impl CSBDocs {
                 return Ok(if dead { 0 } else { dl });
             }
         }
-        Err(unsafe { seg_corrupt_err(seg, c"Posting is not a doc of the segment.") })
+        Err(seg_corrupt_err(seg, c"Posting is not a doc of the segment."))
     }
 }

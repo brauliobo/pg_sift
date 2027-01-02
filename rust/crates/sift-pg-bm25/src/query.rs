@@ -34,20 +34,20 @@ pub(crate) fn qkind_to_u32(k: QKind) -> u32 {
 }
 #[cfg(feature = "host-pg")]
 impl SiftQuery {
-    pub(crate) unsafe fn root_mut(&mut self) -> &mut SiftQNode {
+    pub(crate) fn root_mut(&mut self) -> &mut SiftQNode {
         unsafe { &mut *self.root }
     }
 }
 impl SiftQNode {
-    pub(crate) unsafe fn children(&self) -> impl Iterator<Item = &Self> {
+    pub(crate) fn children(&self) -> impl Iterator<Item = &Self> {
         unsafe { opt_slice(self.child, self.nchild.max(0) as usize).iter().map(|&p| &*p) }
     }
     #[cfg(feature = "host-pg")]
-    pub(crate) unsafe fn children_mut(&mut self) -> impl Iterator<Item = &mut Self> {
+    pub(crate) fn children_mut(&mut self) -> impl Iterator<Item = &mut Self> {
         unsafe { opt_slice(self.child, self.nchild.max(0) as usize).iter().map(|&p| &mut *p) }
     }
     #[cfg(feature = "host-pg")]
-    pub(crate) unsafe fn phrase_terms(&self) -> impl Iterator<Item = &[u8]> {
+    pub(crate) fn phrase_terms(&self) -> impl Iterator<Item = &[u8]> {
         let count = self.nterms.max(0) as usize;
         unsafe {
             opt_slice(self.terms, count)
@@ -101,7 +101,7 @@ pub(crate) fn c_node_to_rust(n: Option<&SiftQNode>) -> Result<QNode, SiftError> 
     Ok(out)
 }
 fn alloc_c_slice<'a, T>(n: usize) -> Result<&'a mut [T], SiftError> {
-    let p = unsafe { host_alloc_checked(None, n * core::mem::size_of::<T>(), true)?.as_mut_ptr() }.cast::<T>();
+    let p = host_alloc_checked(None, n * core::mem::size_of::<T>(), true)?.as_mut_ptr().cast::<T>();
     Ok(unsafe { crate::guard::opt_slice_mut(p, n) })
 }
 fn query_lim_from_ptr(lim: Option<&SiftBm25Limits>) -> sift_bm25::query::QueryLimits {
@@ -235,7 +235,7 @@ impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
         self.an.fold(text)
     }
     fn validate_regex(&mut self, pat: &[u8], loc: usize) -> Result<bool, SiftError> {
-        let Some(re) = (unsafe { compile_regex(pat, loc as i32)? }) else { return Ok(false) };
+        let Some(re) = compile_regex(pat, loc as i32)? else { return Ok(false) };
         self.compiled_res.push((pat.to_vec(), re));
         Ok(true)
     }
@@ -253,7 +253,7 @@ pub fn sift_rs_query_parse<'a>(
     let q = parse_query_bytes_with_limits(src, 0, lim.to_query_limits(), utf8)?;
     let mut res = Vec::new();
     let query = rust_query_to_c(&q, utf8, &mut res)?;
-    Ok(unsafe { crate::host::in_context(cx, query) })
+    Ok(crate::host::in_context(cx, query))
 }
 pub fn sift_rs_query_parse_any<'a>(
     cx: &'a HostMemCtx,
@@ -302,7 +302,7 @@ pub fn sift_rs_query_parse_any<'a>(
     let combined = Query { root, nleaves: total_leaves, analyzed: false, needs_recheck: false };
     let mut res = Vec::new();
     let query = rust_query_to_c(&combined, utf8, &mut res)?;
-    Ok(unsafe { crate::host::in_context(cx, query) })
+    Ok(crate::host::in_context(cx, query))
 }
 pub fn sift_rs_query_analyze<'a>(
     cx: &'a HostMemCtx,
@@ -319,7 +319,7 @@ pub fn sift_rs_query_analyze<'a>(
     let mut hooks = FfiAnalyzeHooks { an, compiled_res: Vec::new() };
     let analyzed = analyze_query_with_hooks(&rust_raw, &an.inner, &lim.to_query_limits(), &mut hooks)?;
     let query = rust_query_to_c(&analyzed, an.inner.utf8(), &mut hooks.compiled_res)?;
-    Ok(unsafe { crate::host::in_context(cx, query) })
+    Ok(crate::host::in_context(cx, query))
 }
 pub fn sift_rs_query_weigh(
     raw: &mut SiftQuery,

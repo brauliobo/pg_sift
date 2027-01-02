@@ -137,17 +137,15 @@ pub(crate) fn bind_leaf<'p>(
     pc: &mut CSiftPostingCursor<'p>,
     gid: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let posting = RankPosting::bind(pc);
-        let cursor = &posting.read().cur;
-        if cursor.state != 1 || cursor.g.gid != gid {
-            return Err(sift_host::SiftError::invariant(format!(
-                "sift: a phrase term is not positioned at superblock {gid}"
-            )));
-        }
-        posctx_group(ctx, leaf, posting, &cursor.g);
-        Ok(())
+    let posting = RankPosting::bind(pc);
+    let cursor = &posting.read().cur;
+    if cursor.state != 1 || cursor.g.gid != gid {
+        return Err(sift_host::SiftError::invariant(format!(
+            "sift: a phrase term is not positioned at superblock {gid}"
+        )));
     }
+    posctx_group(ctx, leaf, posting, &cursor.g);
+    Ok(())
 }
 fn phrase_group(pc: &mut PhraseCur<'_>, g: &SiftGrp) -> bool {
     unsafe {
@@ -172,7 +170,7 @@ fn phrase_group(pc: &mut PhraseCur<'_>, g: &SiftGrp) -> bool {
         ))
     }
 }
-unsafe extern "C" fn phrase_seek(c: *mut SiftCur<'_>, mut target: u32) -> *const SiftGrp {
+extern "C" fn phrase_seek(c: *mut SiftCur<'_>, mut target: u32) -> *const SiftGrp {
     sift_pg_base::ffi_catch_keep!(core::ptr::null(), {
         unsafe {
             let pc = &mut *c.cast::<PhraseCur<'_>>();

@@ -125,9 +125,9 @@ pub(crate) fn cand_iter_next_rs(it: &mut CandIter, plan: &CSiftPlan) -> u32 {
         u32::MAX
     }
 }
-pub(crate) unsafe fn term_bound_find_rs(t: &RkTerm<'_>, gid: u32) -> Option<CSiftGroupBounds> {
-    let i = unsafe { crate::rank_stream::gb_lower(t, 0, gid) };
-    (i < t.ngb).then(|| unsafe { rank_group_bound(t, i) }).filter(|g| g.gid == gid)
+pub(crate) fn term_bound_find_rs(t: &RkTerm<'_>, gid: u32) -> Option<CSiftGroupBounds> {
+    let i = crate::rank_stream::gb_lower(t, 0, gid);
+    (i < t.ngb).then(|| rank_group_bound(t, i)).filter(|g| g.gid == gid)
 }
 #[inline]
 pub(crate) fn ub_accum_max(ub: &mut [f32; SIFT_BLKS_PER_SB], bb: &[u8; SIFT_BLKS_PER_SB], ubw: f32) {
@@ -142,7 +142,7 @@ pub(crate) fn ub_accum_max(ub: &mut [f32; SIFT_BLKS_PER_SB], bb: &[u8; SIFT_BLKS
         }
     }
 }
-pub(crate) unsafe fn leaf_bound_at_rs(
+pub(crate) fn leaf_bound_at_rs(
     p: &mut CSiftPlan,
     rs: &RankSeg<'_>,
     leaf: usize,
@@ -166,7 +166,7 @@ pub(crate) unsafe fn leaf_bound_at_rs(
         any
     }
 }
-unsafe fn tree_present(p: &CSiftPlan, node: &CEvalNode, ubp: &[Option<[f32; SIFT_BLKS_PER_SB]>]) -> bool {
+fn tree_present(p: &CSiftPlan, node: &CEvalNode, ubp: &[Option<[f32; SIFT_BLKS_PER_SB]>]) -> bool {
     unsafe {
         match node.kind {
             EN_LEAF => {
@@ -246,7 +246,7 @@ pub(crate) fn unit_make_rs(
         Some(u)
     }
 }
-unsafe fn leaf_bounds_list(
+fn leaf_bounds_list(
     p: &mut CSiftPlan,
     rs: &RankSeg<'_>,
     leaf: usize,
@@ -322,7 +322,7 @@ unsafe fn leaf_bounds_list(
     }
 }
 /// The units of all segments, the best first.
-pub(crate) unsafe fn rank_make_units(r: &mut Ranker<'_>) -> Result<Vec<CUnit>, SiftError> {
+pub(crate) fn rank_make_units(r: &mut Ranker<'_>) -> Result<Vec<CUnit>, SiftError> {
     unsafe {
         let p = &mut *r.plan;
         let nl = p.nleaves as usize;

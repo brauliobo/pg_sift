@@ -44,13 +44,11 @@ pub fn sift_seg_index_nfields(seg: &mut CSiftSegment) -> c_int {
     }
     #[cfg(feature = "host-pg")]
     {
-        unsafe {
-            let seg_ref = &*seg;
-            if seg_ref.fmt >= SIFT_SEGFMT_FIELDDL {
-                unwrap_or_raise(seg_nfields_rs(seg))
-            } else {
-                unwrap_or_raise(pg_seg_index_nfields_pg(seg_ref.index()))
-            }
+        let seg_ref = &*seg;
+        if seg_ref.fmt >= SIFT_SEGFMT_FIELDDL {
+            unwrap_or_raise(seg_nfields_rs(seg))
+        } else {
+            unwrap_or_raise(pg_seg_index_nfields_pg(seg_ref.index()))
         }
     }
 }
@@ -76,16 +74,16 @@ pub(crate) fn doc_rank_local(dc: &CSiftDocChunk, dm: &CDocMap, page: c_int, off:
 impl FieldDlHost<SIFT_BLK_PAGES> for FdlCtx<'_> {
     const SUPERBLOCK_PAGES: usize = SIFT_SB_PAGES;
     fn docs_next(&mut self, sb: u32) -> Result<Option<(u32, bool)>, SiftError> {
-        let ok = unsafe { seg_docs_next_rs(self.seg, sb, &mut self.dc)? };
+        let ok = seg_docs_next_rs(self.seg, sb, &mut self.dc)?;
         Ok(ok.then_some((self.dc.sb, self.dc.dirty)))
     }
 
     fn page_present(&mut self, p: i32, out: &mut OffsetMask) -> Result<bool, SiftError> {
-        unsafe { Ok(seg_page_rs(self.seg, &self.dc, p as usize, Some(out))?.is_some()) }
+        Ok(seg_page_rs(self.seg, &self.dc, p as usize, Some(out))?.is_some())
     }
 
     fn page_live(&mut self, p: i32, out: &mut OffsetMask) -> Result<(), SiftError> {
-        unsafe { seg_page_live_rs(self.seg, &self.dc, p as usize, out) }
+        seg_page_live_rs(self.seg, &self.dc, p as usize, out)
     }
 
     fn field_block(
@@ -94,11 +92,11 @@ impl FieldDlHost<SIFT_BLK_PAGES> for FdlCtx<'_> {
         want: u32,
         field: usize,
     ) -> Result<[Option<&[u16]>; SIFT_BLK_PAGES], SiftError> {
-        unsafe { field_block(self.seg, &self.dc, block, want, field) }
+        field_block(self.seg, &self.dc, block, want, field)
     }
 
     fn doc_rank(&mut self, p: i32, off: i32) -> Result<u64, SiftError> {
-        let dm = unsafe { indexed_rs(self.seg, &self.dc)? };
+        let dm = indexed_rs(self.seg, &self.dc)?;
         Ok(doc_rank_local(&self.dc, dm, p, off))
     }
 
@@ -270,7 +268,7 @@ pub(crate) fn sift_seg_doc_field_dl(
 ) -> u16 {
     let page = page as usize;
     let (blk, pg) = (page / SIFT_BLK_PAGES, page % SIFT_BLK_PAGES);
-    let rows = unwrap_or_raise(unsafe { field_block(seg, dc, blk, 1u32 << pg, field as usize) });
+    let rows = unwrap_or_raise(field_block(seg, dc, blk, 1u32 << pg, field as usize));
     let Some(row) = rows[pg] else {
         crate::host::raise_sift_err(SiftError::invariant("a field length is missing for a document"))
     };
@@ -284,7 +282,7 @@ pub(crate) fn legacy_row<'a>(
     legacy: &'a [u16],
     nf: usize,
 ) -> &'a [u16] {
-    let dm = unwrap_or_raise(unsafe { indexed_rs(seg, dc) });
+    let dm = unwrap_or_raise(indexed_rs(seg, dc));
     let base = doc_rank_local(dc, dm, page, off) as usize * nf;
     &legacy[base..base + nf]
 }

@@ -40,7 +40,7 @@ pub struct CBm25VerifyWrap {
     pub seen: *mut Option<VerifyCtx>,
 }
 /* ---- Planner C-ABI exports + callbacks ---- */
-pub unsafe extern "C" fn score_walker(node: *mut sift_abi::PgNode, refs: *mut CScoreRefs) -> bool {
+pub extern "C" fn score_walker(node: *mut sift_abi::PgNode, refs: *mut CScoreRefs) -> bool {
     unsafe {
         call_void(None, || {
             let r = &mut *refs;
@@ -61,7 +61,7 @@ pub unsafe extern "C" fn score_walker(node: *mut sift_abi::PgNode, refs: *mut CS
 ///
 /// # Safety
 /// `check` must belong to a running check, after its first step.
-unsafe fn verify_step(
+fn verify_step(
     check: &CBm25VerifyWrap,
     step: impl FnOnce(&CBm25VerifyWrap, &TextIndex, &mut VerifyCtx) -> Result<(), SiftError>,
 ) -> Result<(), sift_host::SiftError> {
@@ -78,7 +78,7 @@ unsafe fn verify_step(
 }
 #[unsafe(no_mangle)]
 #[sift_pg_base::pg::pg_entry(entry = bm25_v_step_store_rs_entry)]
-pub unsafe fn bm25_v_step_store_rs(check: &mut CBm25VerifyWrap) -> Result<(), sift_host::SiftError> {
+pub fn bm25_v_step_store_rs(check: &mut CBm25VerifyWrap) -> Result<(), sift_host::SiftError> {
     // SAFETY: as in `verify_step`; the snapshot lives as long as the check.
     unsafe {
         sift_pg_base::pg::OnRelation::on_relation(
@@ -97,21 +97,21 @@ pub unsafe fn bm25_v_step_store_rs(check: &mut CBm25VerifyWrap) -> Result<(), si
 }
 #[unsafe(no_mangle)]
 #[sift_pg_base::pg::pg_entry(entry = bm25_v_step_seg_entry)]
-pub unsafe fn bm25_v_step_seg(check: &mut CBm25VerifyWrap) -> Result<(), sift_host::SiftError> {
+pub fn bm25_v_step_seg(check: &mut CBm25VerifyWrap) -> Result<(), sift_host::SiftError> {
     // SAFETY: as in `verify_step`; the check sets the segment of the step.
     unsafe { verify_step(check, |check, index, seen| seen.segment(index, &*check.seg, &*check.cxt))? }
     Ok(())
 }
 #[unsafe(no_mangle)]
 #[sift_pg_base::pg::pg_entry(entry = bm25_v_step_totals_entry)]
-pub unsafe fn bm25_v_step_totals(check: &mut CBm25VerifyWrap) -> Result<(), sift_host::SiftError> {
+pub fn bm25_v_step_totals(check: &mut CBm25VerifyWrap) -> Result<(), sift_host::SiftError> {
     // SAFETY: as in `verify_step`.
-    unsafe { verify_step(check, |_, _, seen| seen.totals())? }
+    verify_step(check, |_, _, seen| seen.totals())?;
     Ok(())
 }
 #[unsafe(no_mangle)]
 #[sift_pg_base::pg::pg_entry(entry = bm25_v_step_heap_entry)]
-pub unsafe fn bm25_v_step_heap(check: &mut CBm25VerifyWrap) -> Result<(), sift_host::SiftError> {
+pub fn bm25_v_step_heap(check: &mut CBm25VerifyWrap) -> Result<(), sift_host::SiftError> {
     // SAFETY: as in `verify_step`; the check has a snapshot of the table.
     unsafe { verify_step(check, |check, index, seen| seen.heap(index, &*check.snapshot))? }
     Ok(())
@@ -123,28 +123,28 @@ pub(crate) use segment_diagnostics::mem_track_rs as mem_track;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 #[sift_pg_base::pg::pg_entry(entry = mem_sample_entry)]
-pub unsafe fn mem_sample() -> Result<(), sift_host::SiftError> {
+pub fn mem_sample() -> Result<(), sift_host::SiftError> {
     (segment_diagnostics::mem_sample_rs)()?;
     Ok(())
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn mem_watch(cx: *mut sift_abi::HostMemCtx) {
+pub extern "C" fn mem_watch(cx: *mut sift_abi::HostMemCtx) {
     unsafe { call_void(None, || segment_diagnostics::mem_watch_rs(&*cx, None)) };
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn mem_watch_tracker(tracker: *mut sift_pg_base::abi::engine::CMemTracker) {
+pub extern "C" fn mem_watch_tracker(tracker: *mut sift_pg_base::abi::engine::CMemTracker) {
     unsafe {
         let cx = (*tracker).root_cx;
         call_void(None, || segment_diagnostics::mem_watch_rs(&*cx, Some(&*tracker)));
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn bm25_mem_watch_gone_cb(arg: *mut c_void) -> bool {
+pub extern "C" fn bm25_mem_watch_gone_cb(arg: *mut c_void) -> bool {
     unsafe { segment_diagnostics::mem_watch_gone_rs(&*arg.cast()) }
 }
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn bm25_test_merge_term_cb(nterms: u32, df: u64) {
-    unsafe { call_void(None, || segment_diagnostics::test_merge_term_rs(nterms, df)) };
+pub extern "C" fn bm25_test_merge_term_cb(nterms: u32, df: u64) {
+    call_void(None, || segment_diagnostics::test_merge_term_rs(nterms, df));
 }
 #[cfg(not(feature = "host-embed"))]
 #[unsafe(no_mangle)]

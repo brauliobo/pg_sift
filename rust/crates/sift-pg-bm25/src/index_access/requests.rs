@@ -3,13 +3,13 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub(crate) trait Request: Default {
     unsafe fn invoke(self) -> Result<Self, SiftError>;
-    unsafe fn run_ok(init: impl FnOnce(&mut Self)) -> Result<Self, SiftError> {
+    fn run_ok(init: impl FnOnce(&mut Self)) -> Result<Self, SiftError> {
         let mut r = Self::default();
         init(&mut r);
         unsafe { r.invoke() }
     }
-    unsafe fn run_checked(init: impl FnOnce(&mut Self)) -> Self {
-        crate::host::unwrap_or_raise(unsafe { Self::run_ok(init) })
+    fn run_checked(init: impl FnOnce(&mut Self)) -> Self {
+        crate::host::unwrap_or_raise(Self::run_ok(init))
     }
 }
 macro_rules! request {

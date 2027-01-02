@@ -60,10 +60,7 @@ fn build_estimate_key(index: &HostRel, sources: &[QuerySource<'_>]) -> Option<Ve
     }
     Some(buf)
 }
-pub(crate) unsafe fn sift_estimate_cached_src(
-    index: &HostRel,
-    sources: &[QuerySource<'_>],
-) -> Result<EstimateVal, SiftError> {
+pub(crate) fn sift_estimate_cached_src(index: &HostRel, sources: &[QuerySource<'_>]) -> Result<EstimateVal, SiftError> {
     let key = build_estimate_key(index, sources);
     if let Some(hit) = key.as_ref().and_then(|k| sift_rs_est_cache_find(k, pg_cache_tick())) {
         return Ok(hit);
@@ -96,10 +93,10 @@ pub fn sift_estimate_drop_file(loc: &CRelFileLocator) {
 ///
 /// # Safety
 /// `index` must be a text index that is open.
-pub unsafe fn index_analyzer_config(index: &HostRel) -> Result<SiftAnalyzerConfig, SiftError> {
+pub fn index_analyzer_config(index: &HostRel) -> Result<SiftAnalyzerConfig, SiftError> {
     let mut names = [ptr::null::<c_char>(); INDEX_MAX_KEYS];
     // SAFETY: the caller holds the index open, and the request writes at most `names.len()` names.
-    let info = unsafe {
+    let info = {
         CacheAction::run_ok(|request| {
             request.action = 4;
             request.kind = names.len() as i64;
@@ -129,20 +126,18 @@ pub unsafe fn index_analyzer_config(index: &HostRel) -> Result<SiftAnalyzerConfi
 /* =========================================================================
  * 6. AmScan query field scoping (`bm25/amscan.c`)
  * ========================================================================= */
-unsafe fn scope_to_field(n: &mut SiftQNode, field: u8) -> bool {
-    unsafe {
-        match n.kind {
-            SQ_TERM | SQ_PREFIX | SQ_WILDCARD | SQ_FUZZY | SQ_PHRASE => {
-                n.field = field;
-                true
-            }
-            SQ_REGEX => false,
-            SQ_AND | SQ_OR | SQ_NOT => n.children_mut().all(|child| scope_to_field(child, field)),
-            _ => true,
+fn scope_to_field(n: &mut SiftQNode, field: u8) -> bool {
+    match n.kind {
+        SQ_TERM | SQ_PREFIX | SQ_WILDCARD | SQ_FUZZY | SQ_PHRASE => {
+            n.field = field;
+            true
         }
+        SQ_REGEX => false,
+        SQ_AND | SQ_OR | SQ_NOT => n.children_mut().all(|child| scope_to_field(child, field)),
+        _ => true,
     }
 }
-pub(crate) unsafe fn sift_am_column_query<'a>(
+pub(crate) fn sift_am_column_query<'a>(
     state: &'a mut crate::eval_abi::CSiftIndexState,
     attno: c_int,
     q: &[u8],

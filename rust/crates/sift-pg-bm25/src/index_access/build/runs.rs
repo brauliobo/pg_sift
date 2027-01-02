@@ -52,7 +52,7 @@ pub(crate) fn build_scan_left(bs: &mut BuildCtx<'_>) -> usize {
 }
 fn next_seg_gen(bs: &mut BuildCtx<'_>) -> Result<u64, SiftError> {
     if bs.segs.len() >= SIFT_DIR_WIDE_MAX {
-        let rname = unsafe { bm25a_rel_name(bs.index) };
+        let rname = bm25a_rel_name(bs.index);
         return Err(SiftError::invariant(format!("sift: build of \"{rname}\" ran out of directory entries")));
     }
     let seg_gen = (bs.segs.len() + 1) as u64;
@@ -70,7 +70,7 @@ pub(crate) struct WriteProgress {
 impl WriteProgress {
     pub(crate) fn report(self, docs: u64) -> Result<(), SiftError> {
         // SAFETY: only the leader reports writes after its scan.
-        unsafe { build_progress_write_rs(true, false, self.total, self.written, self.blocks, docs, false) }
+        build_progress_write_rs(true, false, self.total, self.written, self.blocks, docs, false)
     }
 }
 
@@ -116,7 +116,7 @@ impl RunHost for CompactionHost<'_, '_> {
         if count > 1 {
             let bs = &mut *self.bs;
             let inputs = bs.runs.drain(slot..slot + count).collect();
-            let merged = bs.cxt.switch(|| unsafe {
+            let merged = bs.cxt.switch(|| {
                 crate::dispatch::host_try(|| crate::runs::entry::sift_merge_to_run(inputs, self.budget, bs.home))?
             })?;
             bs.runs.insert(slot, merged);
@@ -147,20 +147,17 @@ pub(crate) fn spill(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
     let phase = bs.phase;
     bm25a_mem_sample();
     progress_phase(bs, PHASE_SPILL)?;
-    let run = crate::host::guarded(|| unsafe {
-        spill_buffer(bs.inv.as_deref_mut().ok_or_else(closed_buffer)?, bs.cxt, bs.home)
-    })?;
+    let run = crate::host::guarded(|| spill_buffer(bs.inv.as_deref_mut().ok_or_else(closed_buffer)?, bs.cxt, bs.home))?;
     build_add_run(bs, run)?;
     progress_phase(bs, phase)
 }
 #[sift_pg_base::pg::pg_entry(entry = progress_merge_cb_entry, abi = "C")]
-unsafe fn progress_merge_cb(done: u64, total: u64) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if total == 0 {
-            return Ok(());
-        }
-        build_progress_merge_rs(done, total, false)?;
+fn progress_merge_cb(done: u64, total: u64) -> Result<(), sift_host::SiftError> {
+    if total == 0 {
+        return Ok(());
     }
+    build_progress_merge_rs(done, total, false)?;
+
     Ok(())
 }
 fn spool_ranges(bs: &BuildCtx<'_>, runs: &[&mut CSiftRun]) -> bool {
@@ -178,7 +175,7 @@ pub(crate) fn shrink_group<'a>(
     budget: usize,
     home: &mut crate::runs::CRunHome,
 ) -> Result<Vec<&'a mut CSiftRun>, SiftError> {
-    unsafe { crate::dispatch::host_try(|| crate::runs::entry::sift_shrink_runs(runs, target as i32, budget, home))? }
+    crate::dispatch::host_try(|| crate::runs::entry::sift_shrink_runs(runs, target as i32, budget, home))?
 }
 fn group_fanin(bs: &BuildCtx<'_>, spool: bool) -> c_int {
     let b = if spool { bs.shared_budget } else { bs.budget };
@@ -188,15 +185,13 @@ fn group_fanin(bs: &BuildCtx<'_>, spool: bool) -> c_int {
 }
 fn progress_write(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
     if bs.scanned && !bs.is_worker {
-        unsafe { build_progress_write_rs(true, false, bs.write_docs, bs.written, bs.write_blocks, 0, true) }?;
+        build_progress_write_rs(true, false, bs.write_docs, bs.written, bs.write_blocks, 0, true)?;
     }
     progress_phase(bs, PHASE_WRITE)
 }
 fn progress_written(bs: &mut BuildCtx<'_>, entry: &SiftSegEntry) -> Result<(), SiftError> {
     if bs.scanned && !bs.is_worker {
-        unsafe {
-            build_progress_write_rs(true, false, bs.write_docs, bs.written, bs.write_blocks, entry.ndocs, false)
-        }?;
+        build_progress_write_rs(true, false, bs.write_docs, bs.written, bs.write_blocks, entry.ndocs, false)?;
     }
     bs.written += entry.ndocs;
     Ok(())
@@ -213,7 +208,7 @@ impl BuildCtx<'_> {
     fn segment_spec(&self, generation: u64) -> Result<sift_bm25::write::SegmentSpec, SiftError> {
         use sift_bm25::segment::attributes::AttributeLayout;
         let attributes = AttributeLayout::new(usize::from(self.attr_layout & 255), (self.attr_layout >> 8) as u8)?;
-        let large = unsafe { crate::seg_abi::seg_wt_bm25_f21(self.wt) };
+        let large = crate::seg_abi::seg_wt_bm25_f21(self.wt);
         Ok(crate::write::segment_spec(
             generation,
             large,
@@ -405,7 +400,7 @@ pub(crate) fn build_stream_doc(
     // SAFETY: the context is reset after everything in it has been dropped.
     let cx = bs.scan()?.stream;
     let run = cx.switch(|| build_document_run(bs, doc, source, cx));
-    unsafe { bm25a_mcxt_reset(Some(cx)) };
+    bm25a_mcxt_reset(Some(cx));
     let unparked = bs.unpark_inv();
     let run = run?;
     unparked?;

@@ -85,7 +85,7 @@ fn drain(mut cursor: Cursor<'_>, out: &mut [u64]) -> usize {
         assert!(last.is_none_or(|id| g.gid > id));
         last = Some(g.gid);
         let got = group_tids(&g, None, &mut out[n..]);
-        assert_eq!(got, unsafe { crate::chunk::sift_grp_count(&g) } as usize);
+        assert_eq!(got, crate::chunk::sift_grp_count(&g) as usize);
         assert_eq!(got, unsafe { (active_kernels().count_mask)(&g, [u64::MAX; 4].as_ptr()) } as usize);
         n += got;
     }

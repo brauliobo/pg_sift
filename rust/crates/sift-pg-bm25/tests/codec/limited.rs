@@ -24,9 +24,9 @@ pub extern "C" fn sift_codec_limited_seeks() {
                 let mut kids = vec![cursor];
                 kids.extend((0..SIFT_OR_HEAP_MIN).map(|_| Cursor::open(Input::Blob(&filler))));
                 cursor = Cursor::join(Op::Or, kids);
-                cursor.raw.u.op.heap = unsafe { CursorSlots::bind(&mut heap) };
+                cursor.raw.u.op.heap = CursorSlots::bind(&mut heap);
             }
-            let mut seek = |gid| unsafe { cur_seek_eq(&mut cursor.raw, gid).copied() };
+            let mut seek = |gid| cur_seek_eq(&mut cursor.raw, gid).copied();
             assert!(seek(0).is_some());
             assert!(seek(1).is_none());
             assert!(seek(1).is_none());

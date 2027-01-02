@@ -35,11 +35,11 @@ fn scan_seg_candidates(
     cx: McxtRef<'_>,
     found: &mut Vec<u64>,
 ) -> Result<(), SiftError> {
-    let Some(info) = (unsafe { crate::liveness::seg_lookup_rs(seg, term) })? else {
+    let Some(info) = (crate::liveness::seg_lookup_rs(seg, term))? else {
         return Ok(());
     };
     // SAFETY: `seg` is open and `cx` outlives the posting cursor.
-    let (cur, mut sb) = guarded_call(|| unsafe {
+    let (cur, mut sb) = guarded_call(|| {
         let sr = &raw mut seg.sr;
         let pc = crate::posting_api::sift_post_open(sr, &info, cx.as_ptr());
         (crate::posting_api::sift_post_cursor(pc), seg.header().sb_lo)
@@ -68,7 +68,7 @@ fn scan_seg_candidates(
                         *word_out = sift_abi::bytes::word_at_le(chunk);
                     }
                 }
-                unsafe { crate::liveness::seg_live_mask_rs(seg, gid, page as c_int, &mut mask) }?;
+                crate::liveness::seg_live_mask_rs(seg, gid, page as c_int, &mut mask)?;
                 let base = (u64::from(gid) * (1u64 << sift_bm25::SIFT_SB_SHIFT) + page as u64) << 16;
                 for (j, &mw) in mask.iter().enumerate() {
                     let mut m = mw;
@@ -217,7 +217,7 @@ fn scan_candidates(
     let dir = bm25a_unique_dir_read_try(cx, p.index(), layout, &mut meta)?;
     let mut segcx = child_context(cx, c"sift unique key probe")?;
     // SAFETY: `dir` was returned by `bm25a_unique_dir_read_try` in `cx`.
-    let entries = unsafe { crate::dispatch::live::pg_dir_segs(dir) };
+    let entries = crate::dispatch::live::pg_dir_segs(dir);
     let nsegs = (meta.nsegs.max(0) as usize).min(entries.len());
     let budget = (bm25a_work_mem_kb().max(0) as usize) * 1024;
     if seen.is_some_and(|s| s.version != meta.version) {
@@ -256,16 +256,13 @@ fn scan_candidates(
             } else {
                 let once = !(p.segs_valid && p.held < budget);
                 let parent = segcx.mcxt();
-                let cx = if once {
-                    parent
-                } else {
-                    unsafe { &*crate::host::mcxt_create(Some(parent), c"sift unique reader", false)? }
-                };
-                let seg = unsafe { open_segment(p.index(), e, cx, once)? };
+                let cx =
+                    if once { parent } else { &*crate::host::mcxt_create(Some(parent), c"sift unique reader", false)? };
+                let seg = open_segment(p.index(), e, cx, once)?;
                 (seg, (!once).then(|| NonNull::from(cx)))
             };
             // SAFETY: `seg` is a live open segment and `segcx` stays alive for the scan.
-            let scan_res = unsafe {
+            let scan_res = {
                 let res = scan_seg_candidates(seg, &term, segcx.mcxt(), &mut found);
                 sift_seg_close(seg);
                 res
@@ -411,7 +408,7 @@ fn unique_check_impl(
     }
     if duplicated && (check == UNIQUE_CHECK_YES || check == UNIQUE_CHECK_EXISTING) {
         // SAFETY: `values` and `isnull` hold entries for every key column of `p.index`.
-        unsafe { unique_raise_dup_rs(p.heap(), p.index(), values, isnull, false) }?;
+        unique_raise_dup_rs(p.heap(), p.index(), values, isnull, false)?;
     }
     Ok(!duplicated)
 }
@@ -430,12 +427,12 @@ pub(crate) fn rows_with_key(scan: &IndexScan<'_>) -> Result<Vec<u64>, PgError> {
     with_current(|cur_cx| {
         let keys = KeyColumns::open(index_ref, cur_cx)?;
         // SAFETY: the scan passes values for the key columns of `index`.
-        let key = unsafe { keys.row(&values, &isnull) }.unique_key()?;
+        let key = keys.row(&values, &isnull).unique_key()?;
         let Some(key) = key else {
             return Ok(Vec::new());
         };
         // SAFETY: `index_ref` is open for the scan.
-        let cfg = unsafe { index_analyzer_config(index_ref) }?;
+        let cfg = index_analyzer_config(index_ref)?;
         let mut p = Prober::open(heap_ref, index_ref, None)?;
         let (cands, _) = scan_candidates(&mut p, key, cfg.hash, true, None, cur_cx)?;
         let mut twins = Vec::new();
@@ -492,7 +489,7 @@ impl<'a> UniqueBuilder<'a> {
                         let (blk, off) = unpack_tid(twin);
                         if p.probe_row(blk, off, &values, &isnull)?.status != 0 {
                             // SAFETY: `values` and `isnull` hold values fetched from `row`.
-                            unsafe { unique_raise_dup_rs(p.heap(), p.index(), &values, &isnull, true) }?;
+                            unique_raise_dup_rs(p.heap(), p.index(), &values, &isnull, true)?;
                         }
                     }
                 }

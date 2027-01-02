@@ -62,7 +62,7 @@ impl<'t> GatheredDocs<'t> {
         score: &CSiftScoreRef,
     ) -> Result<Self, SiftError> {
         // SAFETY: the index is open.
-        let fields = unsafe { index_analyzer_config(index) }?.nfields.max(0) as usize;
+        let fields = index_analyzer_config(index)?.nfields.max(0) as usize;
         // SAFETY: the index is open.
         let large = guard(|| unsafe { sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) })?;
         let work = IndexWorkspace { budget, arena: None, columns: TableColumns::open(index, cx)?, progress: None };
@@ -150,7 +150,7 @@ fn gather<'t>(
 ) -> Result<GatheredDocs<'t>, SiftError> {
     let mut prefixes = if stored || texts.is_none() {
         // SAFETY: the index is open.
-        let config = unsafe { index_analyzer_config(index) }?;
+        let config = index_analyzer_config(index)?;
         (config.prefix_len > 0).then(|| RsAnalyzer::open(config)).transpose()?
     } else {
         None

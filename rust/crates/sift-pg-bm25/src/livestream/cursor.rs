@@ -20,19 +20,17 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use sift_host::SiftError;
 pub(super) fn term_close(c: &mut CSiftSegCursor<'_>) {
-    unsafe {
-        if let (Some(work), Some(pool)) = (c.work.take(), c.pool) {
-            pg_mcxt_reset(Some(work.tcxt));
-            let mut pool = pool.borrow_mut();
-            work.next = pool.free.take();
-            pool.free = Some(work);
-        }
-        c.spare.release();
-        c.pc = ptr::null_mut();
-        c.pr = ptr::null_mut();
+    if let (Some(work), Some(pool)) = (c.work.take(), c.pool) {
+        pg_mcxt_reset(Some(work.tcxt));
+        let mut pool = pool.borrow_mut();
+        work.next = pool.free.take();
+        pool.free = Some(work);
     }
+    c.spare.release();
+    c.pc = ptr::null_mut();
+    c.pr = ptr::null_mut();
 }
-unsafe fn term_open<'a>(
+fn term_open<'a>(
     c: &mut CSiftSegCursor<'a>,
     pool: &'a RefCell<Readers<'a>>,
 ) -> Result<&'a mut super::StreamWork<'a>, SiftError> {
@@ -59,7 +57,7 @@ unsafe fn term_open<'a>(
         Ok(w)
     }
 }
-pub(crate) unsafe fn open_cursor<'a>(
+pub(crate) fn open_cursor<'a>(
     seg: &'a mut CSiftSegment,
     pool: Option<&'a RefCell<Readers<'a>>>,
     lo: Option<&[u8]>,
@@ -93,7 +91,7 @@ pub(crate) unsafe fn open_cursor<'a>(
     }
 }
 impl CSiftSegCursor<'_> {
-    pub(crate) unsafe fn next_doc(&mut self) -> Result<Option<(u64, u16, &[u16])>, SiftError> {
+    pub(crate) fn next_doc(&mut self) -> Result<Option<(u64, u16, &[u16])>, SiftError> {
         unsafe {
             let c = self;
             let seg = &mut *c.s.seg;
@@ -152,7 +150,7 @@ impl CSiftSegCursor<'_> {
             Ok(Some((k, dl, &c.fdl[..c.s.nf.max(0) as usize])))
         }
     }
-    pub(crate) unsafe fn next_term(&mut self) -> Result<Option<(&[u8], u64, bool)>, SiftError> {
+    pub(crate) fn next_term(&mut self) -> Result<Option<(&[u8], u64, bool)>, SiftError> {
         unsafe {
             let c = self;
             let pool = c.pool.ok_or_else(|| SiftError::invariant("sift: document reader has no terms"))?;
@@ -181,7 +179,7 @@ impl CSiftSegCursor<'_> {
             }
         }
     }
-    pub(crate) unsafe fn next_posting(&mut self) -> Result<Option<(u64, u8, u16)>, SiftError> {
+    pub(crate) fn next_posting(&mut self) -> Result<Option<(u64, u8, u16)>, SiftError> {
         unsafe {
             let c = self;
             let pool = c.pool.ok_or_else(|| SiftError::invariant("sift: document reader has no postings"))?;
@@ -222,7 +220,7 @@ impl CSiftSegCursor<'_> {
             Ok(Some((sw.keys[ri], sw.tf[ri], sw.dl[ri])))
         }
     }
-    pub(crate) unsafe fn posting_positions(&mut self) -> Result<&[u8], SiftError> {
+    pub(crate) fn posting_positions(&mut self) -> Result<&[u8], SiftError> {
         unsafe {
             let c = self;
             let sw = c.work.as_deref().ok_or_else(|| SiftError::invariant("sift: no active posting for positions"))?;
@@ -238,21 +236,19 @@ impl CSiftSegCursor<'_> {
         }
     }
 }
-pub unsafe fn sift_rs_r3_seg_live_stats(s: &mut CSiftSegment) -> Result<(u64, u64), SiftError> {
-    unsafe {
-        if (s.entry.flags & SIFT_SEG_DIRTY) == 0 || s.fmt >= SIFT_SEGFMT_LIVEROWS {
-            return seg_live_totals_rs(s);
-        }
-        let c = open_cursor(s, None, None)?;
-        let result = (|| {
-            let (mut n, mut sum) = (0u64, 0u64);
-            while let Some((_, dl, _)) = c.next_doc()? {
-                n += 1;
-                sum += u64::from(dl);
-            }
-            Ok((n, sum))
-        })();
-        sift_seg_cursor_close(c);
-        result
+pub fn sift_rs_r3_seg_live_stats(s: &mut CSiftSegment) -> Result<(u64, u64), SiftError> {
+    if (s.entry.flags & SIFT_SEG_DIRTY) == 0 || s.fmt >= SIFT_SEGFMT_LIVEROWS {
+        return seg_live_totals_rs(s);
     }
+    let c = open_cursor(s, None, None)?;
+    let result = (|| {
+        let (mut n, mut sum) = (0u64, 0u64);
+        while let Some((_, dl, _)) = c.next_doc()? {
+            n += 1;
+            sum += u64::from(dl);
+        }
+        Ok((n, sum))
+    })();
+    sift_seg_cursor_close(c);
+    result
 }

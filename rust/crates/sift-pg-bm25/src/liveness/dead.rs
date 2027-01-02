@@ -52,7 +52,7 @@ struct DeadScanCtx<'a> {
     nslots: u32,
     put: &'a mut dyn FnMut(u32, u32) -> Result<(), SiftError>,
 }
-unsafe fn dead_term(seg: &mut CSiftSegment, ds: &mut DeadScanCtx<'_>, info: &SiftTermInfo) -> Result<bool, SiftError> {
+fn dead_term(seg: &mut CSiftSegment, ds: &mut DeadScanCtx<'_>, info: &SiftTermInfo) -> Result<bool, SiftError> {
     unsafe {
         if info.slot < 0 {
             return Ok(true);
@@ -126,7 +126,7 @@ fn dead_window_rs(seg: &mut CSiftSegment, ds: &mut DeadScanCtx<'_>, last: bool) 
     }
     Ok(())
 }
-pub(crate) unsafe fn scan_dead_rs(
+pub(crate) fn scan_dead_rs(
     seg: &mut CSiftSegment,
     h: &CSiftLive2HeaderData,
     mut put: impl FnMut(u32, u32) -> Result<(), SiftError>,
@@ -211,7 +211,7 @@ pub(crate) unsafe fn scan_dead_rs(
     }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn refresh_dead(s: &mut CSiftSegment, score: &CSiftScoreRef) -> Result<(), SiftError> {
+pub(crate) fn refresh_dead(s: &mut CSiftSegment, score: &CSiftScoreRef) -> Result<(), SiftError> {
     unsafe {
         if s.fmt < SIFT_SEGFMT_LIVEROWS {
             return Ok(());
@@ -257,7 +257,7 @@ impl VacuumCounts {
     }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn bulkdelete(
+pub(crate) fn bulkdelete(
     s: &mut CSiftSegment,
     mut is_dead: impl FnMut(&mut CItemPointerData) -> Result<bool, SiftError>,
 ) -> Result<VacuumCounts, SiftError> {

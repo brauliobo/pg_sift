@@ -173,7 +173,7 @@ pub(crate) fn sift_wide_memo_warm(p: &mut CSiftPlan, l: &mut CEvalLeaf, df_blend
 /* =========================================================================
  * 4. bm25/prefix.h cache
  * ========================================================================= */
-unsafe extern "C" fn prefix_unpin_void(id_ptr: *mut c_void) {
+extern "C" fn prefix_unpin_void(id_ptr: *mut c_void) {
     let id = id_ptr as usize as u64;
     if id != 0 {
         sift_rs_prefix_cache_unpin(id, pg_cache_tick());
@@ -212,26 +212,24 @@ fn make_prefix_probe(
     min_bound: c_int,
     key: &[u8],
 ) -> PrefixProbe {
-    unsafe {
-        let h = seg.header();
-        PrefixProbe {
-            rel: pg_rel_locator(seg.index()),
-            seg_gen: seg.entry.seg_gen,
-            header_blk: seg.entry.header_blk,
-            live_ndocs,
-            seg_sb_lo: h.sb_lo,
-            seg_sb_hi: h.sb_hi,
-            sb_lo,
-            sb_hi,
-            scoring,
-            min_bound,
-            key: key.as_ptr().cast(),
-            keylen: key.len() as c_int,
-        }
+    let h = seg.header();
+    PrefixProbe {
+        rel: pg_rel_locator(seg.index()),
+        seg_gen: seg.entry.seg_gen,
+        header_blk: seg.entry.header_blk,
+        live_ndocs,
+        seg_sb_lo: h.sb_lo,
+        seg_sb_hi: h.sb_hi,
+        sb_lo,
+        sb_hi,
+        scoring,
+        min_bound,
+        key: key.as_ptr().cast(),
+        keylen: key.len() as c_int,
     }
 }
 fn seg_live_ndocs(seg: &mut CSiftSegment) -> Result<u64, SiftError> {
-    unsafe { seg_live_totals_rs(seg) }.map(|(docs, _)| docs)
+    seg_live_totals_rs(seg).map(|(docs, _)| docs)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prefix_union<'a>(

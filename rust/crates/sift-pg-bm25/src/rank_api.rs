@@ -28,7 +28,7 @@ pub unsafe extern "C" fn sift_rank_begin<'a>(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rank_end(r: *mut RankHandle<'_>) {
     if let Some(rank) = unsafe { (*r).search.take() } {
-        unsafe { rank_end(rank) };
+        rank_end(rank);
     }
 }
 fn ended() -> SiftError {
@@ -39,7 +39,7 @@ fn active<'c, 'p>(
 ) -> &'c mut crate::rank_abi::Ranker<'p> {
     unwrap_or_raise(search.as_deref_mut().ok_or_else(ended))
 }
-pub unsafe extern "C" fn sift_rank_parallel(r: *mut RankHandle<'_>, par: *const CSiftPar) {
+pub extern "C" fn sift_rank_parallel(r: *mut RankHandle<'_>, par: *const CSiftPar) {
     unwrap_or_raise(unsafe { rank_parallel(active(&mut (*r).search), &*par) });
 }
 pub fn sift_rank_ties(r: &mut RankHandle<'_>) {
@@ -57,7 +57,7 @@ pub fn sift_rank_reopen(r: &mut RankHandle<'_>) {
 pub fn sift_rank_feedback(r: &mut RankHandle<'_>, read: i64, kept: i64, want: i64) {
     rank_feedback(active(&mut r.search), read, kept, want);
 }
-pub unsafe extern "C" fn sift_rank_dead_tid(r: *mut RankHandle<'_>, tid: *mut CItemPointerData) {
+pub extern "C" fn sift_rank_dead_tid(r: *mut RankHandle<'_>, tid: *mut CItemPointerData) {
     unwrap_or_raise(unsafe { rank_dead_tid(&(*r).verification, *tid) });
 }
 #[unsafe(no_mangle)]
@@ -72,5 +72,5 @@ pub unsafe extern "C" fn sift_rank_next(r: *mut RankHandle<'_>, tid: *mut CItemP
     true
 }
 pub fn sift_rank_max_score(r: &mut RankHandle<'_>) -> f32 {
-    unwrap_or_raise(unsafe { rank_max_score(active(&mut r.search)) })
+    unwrap_or_raise(rank_max_score(active(&mut r.search)))
 }

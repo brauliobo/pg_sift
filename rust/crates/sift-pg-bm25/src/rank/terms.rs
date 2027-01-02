@@ -20,18 +20,16 @@ pub(super) const STAT_BRIDGE_DOCMAP_SKIPS: c_int = 1;
 pub(super) const STAT_BMW_KID_SKIPS: c_int = 11;
 pub(crate) fn seg_rewind_rs(rs: &mut RankSeg<'_>) {
     for pc in &mut rs.cs.posting {
-        crate::posting_tf_api::post_rewind(unsafe { pc.write() });
+        crate::posting_tf_api::post_rewind(pc.write());
     }
     rs.epoch = rs.epoch.wrapping_add(1);
 }
-pub(crate) unsafe fn term_locate_bound(seg: &mut CSiftSegment, has_live_bounds: bool, t: &mut RkTerm<'_>, gid: u32) {
-    unsafe {
-        let bound = term_bound_find_rs(t, gid);
-        t.located = true;
-        t.present = bound.is_some();
-        if let Some(g) = bound {
-            t.eff_bb = term_blk_bounds(seg, has_live_bounds, t.post_off, gid, &g.blk_bound);
-        }
+pub(crate) fn term_locate_bound(seg: &mut CSiftSegment, has_live_bounds: bool, t: &mut RkTerm<'_>, gid: u32) {
+    let bound = term_bound_find_rs(t, gid);
+    t.located = true;
+    t.present = bound.is_some();
+    if let Some(g) = bound {
+        t.eff_bb = term_blk_bounds(seg, has_live_bounds, t.post_off, gid, &g.blk_bound);
     }
 }
 pub(super) fn term_mask(g: &SiftGrp, b: usize, out: &mut BlockMask) -> bool {
@@ -155,43 +153,41 @@ fn term_bases(t: &mut RkTerm<'_>, g: &SiftGrp) {
         t.base[SIFT_BLKS_PER_SB] = n;
     }
 }
-pub(super) unsafe fn term_block_tf<'a>(
+pub(super) fn term_block_tf<'a>(
     t: &'a mut RkTerm<'_>,
     g: &SiftGrp,
     b: usize,
     blk_tf: &'a mut [u8; crate::rank_abi::BLK_SLOTS + SIFT_KERN_PAD],
 ) -> Result<Option<&'a [u8]>, SiftError> {
-    unsafe {
-        if !t.based {
-            term_bases(t, g);
-        }
-        if t.all_tf1 {
-            return Ok(None);
-        }
-        let rank = t.base[b];
-        let cnt = t.base[b + 1] - rank;
-        let total_n = t.base[SIFT_BLKS_PER_SB];
-        if !t.tf_whole && (t.nblk_tf >= BLK_TF_LAZY_MAX || cnt * 3 >= total_n) {
-            let need = (total_n as usize) + SIFT_KERN_PAD;
-            if t.tf.len() < need {
-                t.tf.resize(need.max(t.tf.len() * 2), 0);
-            }
-            sift_post_group_tf(t.gc.write(), t.tf.as_mut_ptr());
-            t.tf_whole = true;
-        }
-        if t.tf_whole {
-            return Ok(Some(&t.tf[rank as usize..]));
-        }
-        rank_post_block_tf(t.gc.write(), rank, cnt, total_n, blk_tf)?;
-        t.nblk_tf += 1;
-        Ok(Some(blk_tf))
+    if !t.based {
+        term_bases(t, g);
     }
+    if t.all_tf1 {
+        return Ok(None);
+    }
+    let rank = t.base[b];
+    let cnt = t.base[b + 1] - rank;
+    let total_n = t.base[SIFT_BLKS_PER_SB];
+    if !t.tf_whole && (t.nblk_tf >= BLK_TF_LAZY_MAX || cnt * 3 >= total_n) {
+        let need = (total_n as usize) + SIFT_KERN_PAD;
+        if t.tf.len() < need {
+            t.tf.resize(need.max(t.tf.len() * 2), 0);
+        }
+        sift_post_group_tf(t.gc.write(), t.tf.as_mut_ptr());
+        t.tf_whole = true;
+    }
+    if t.tf_whole {
+        return Ok(Some(&t.tf[rank as usize..]));
+    }
+    rank_post_block_tf(t.gc.write(), rank, cnt, total_n, blk_tf)?;
+    t.nblk_tf += 1;
+    Ok(Some(blk_tf))
 }
 #[inline]
 pub(super) fn term_group<'c>(t: &'c RkTerm<'_>, b: usize) -> Option<&'c SiftGrp> {
     t.g.as_ref().filter(|g| block_pages(&g.pages, b) != 0)
 }
-pub(crate) unsafe fn block_terms_rs(
+pub(crate) fn block_terms_rs(
     p: &mut CSiftPlan,
     rs: &mut RankSeg<'_>,
     b: usize,
@@ -357,7 +353,7 @@ fn combine(dst: &mut BlockMask, a: Option<&BlockMask>, b: &BlockMask, op: c_int)
     unsafe { (crate::active_kernels().vop)(target, left, b.as_flattened().as_ptr(), dst.len(), op) }
 }
 
-pub(super) unsafe fn leaf_accum(
+pub(super) fn leaf_accum(
     p: &CSiftPlan,
     rs: &mut RankSeg<'_>,
     leaf: usize,

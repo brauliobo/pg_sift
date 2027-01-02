@@ -14,7 +14,7 @@ struct LiveCur<'p> {
     c: SiftCur<'p>,
     seg: *mut CSiftSegment,
 }
-unsafe extern "C" fn live_seek(c: *mut SiftCur<'_>, target: u32) -> *const SiftGrp {
+extern "C" fn live_seek(c: *mut SiftCur<'_>, target: u32) -> *const SiftGrp {
     sift_pg_base::ffi_catch_keep!(core::ptr::null(), {
         unsafe {
             let lc = &mut *c.cast::<LiveCur<'_>>();
@@ -48,14 +48,12 @@ pub(crate) fn seg_live_cursor_new_rs<'a>(
     seg: &mut CSiftSegment,
     cx: Option<&'a sift_abi::HostMemCtx>,
 ) -> Result<&'a mut SiftCur<'a>, sift_host::SiftError> {
-    unsafe {
-        let (lc, buf) = alloc_cur_pair::<LiveCur<'a>>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN)?;
-        let lc = &mut *lc;
-        lc.c.seek = Some(live_seek);
-        lc.c.buf = crate::cursor_ops::CursorScratch::new(buf);
-        lc.c.ub1 = 255;
-        lc.c.u.op.est = seg.header().ndocs;
-        lc.seg = seg;
-        Ok(&mut lc.c)
-    }
+    let (lc, buf) = alloc_cur_pair::<LiveCur<'a>>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN)?;
+    let lc = &mut *lc;
+    lc.c.seek = Some(live_seek);
+    lc.c.buf = crate::cursor_ops::CursorScratch::new(buf);
+    lc.c.ub1 = 255;
+    lc.c.u.op.est = seg.header().ndocs;
+    lc.seg = seg;
+    Ok(&mut lc.c)
 }

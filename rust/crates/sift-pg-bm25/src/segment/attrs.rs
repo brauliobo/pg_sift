@@ -18,12 +18,7 @@ use core::ptr;
 
 use sift_abi::sorted::set_meets_i64;
 use sift_host::SiftError;
-unsafe fn attr_dir_ref<'a>(
-    seg: &mut CSiftSegment,
-    dm: &'a mut CDocMap,
-    i: i64,
-    col: usize,
-) -> Result<&'a [u8], SiftError> {
+fn attr_dir_ref<'a>(seg: &mut CSiftSegment, dm: &'a mut CDocMap, i: i64, col: usize) -> Result<&'a [u8], SiftError> {
     let stride = if dm.azones { size_of::<CSiftAttrDirEntry>() } else { size_of::<CSiftAttrRef>() };
     let bytes = (dm.nsb as usize) * (dm.ncols as usize) * stride;
     let pos = ((i as usize) * (dm.ncols as usize) + col) * stride;
@@ -52,7 +47,7 @@ unsafe fn attr_dir_ref<'a>(
         Ok(opt_slice(dm.adir.add(pos), stride))
     }
 }
-unsafe fn attr_ref(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64, col: usize) -> Result<CSiftAttrRef, SiftError> {
+fn attr_ref(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64, col: usize) -> Result<CSiftAttrRef, SiftError> {
     unsafe {
         let p = attr_dir_ref(seg, dm, i, col)?;
         let a = ptr::read_unaligned(p.as_ptr().cast::<CSiftAttrRef>());
@@ -66,7 +61,7 @@ unsafe fn attr_ref(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64, col: usize)
         Ok(a)
     }
 }
-unsafe fn attr_load(seg: &mut CSiftSegment, dm: &mut CDocMap, col: usize) -> Result<CSiftAttrColHdr, SiftError> {
+fn attr_load(seg: &mut CSiftSegment, dm: &mut CDocMap, col: usize) -> Result<CSiftAttrColHdr, SiftError> {
     let i = dm.cur;
     if dm.acur[col] == i {
         return Ok(dm.ahdr[col]);
@@ -210,13 +205,13 @@ pub fn sift_seg_attr_page_mask(
         }
     }
 }
-pub(crate) unsafe fn attr_ncols(seg: &mut CSiftSegment) -> Result<c_int, SiftError> {
+pub(crate) fn attr_ncols(seg: &mut CSiftSegment) -> Result<c_int, SiftError> {
     if seg.fmt < SIFT_SEGFMT_ATTR {
         return Ok(0);
     }
-    unsafe { Ok(docmap_rs(seg)?.ncols as i32) }
+    Ok(docmap_rs(seg)?.ncols as i32)
 }
-pub(crate) unsafe fn attr_excludes(s: &mut CSiftSegment, sb: u32, tests: &[CSiftAttrTest]) -> Result<bool, SiftError> {
+pub(crate) fn attr_excludes(s: &mut CSiftSegment, sb: u32, tests: &[CSiftAttrTest]) -> Result<bool, SiftError> {
     unsafe {
         if s.fmt < SIFT_SEGFMT_ATTR {
             return Ok(false);
@@ -260,7 +255,7 @@ pub(crate) unsafe fn attr_excludes(s: &mut CSiftSegment, sb: u32, tests: &[CSift
         Ok(false)
     }
 }
-pub(crate) unsafe fn block_attr(
+pub(crate) fn block_attr(
     s: &mut CSiftSegment,
     dc: &CSiftDocChunk,
     block: c_int,

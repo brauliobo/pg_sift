@@ -181,7 +181,7 @@ impl LockedTail {
         body(unsafe { &mut *ed.page.cast::<PageBytes>() }, ed.used as usize)?;
         write_buffer::end_edit(index, ed.edit)
     }
-    pub(super) unsafe fn link(
+    pub(super) fn link(
         &mut self,
         index: &TextIndex,
         fill: Fill<'_, '_>,
@@ -223,7 +223,7 @@ pub(super) fn lock_open_tail(index: &TextIndex, h: &mut WbufHint) -> Result<Lock
         check_interrupts()?;
         if h.seg_gen == 0 {
             // SAFETY: the caller holds the index open.
-            let cfg = unsafe { index_analyzer_config(index) }?;
+            let cfg = index_analyzer_config(index)?;
             let fmt = new_format(index)?;
             let r = write_buffer::open_lane(index, cfg.hash, fmt)?;
             h.seg_gen = r.generation;
@@ -480,7 +480,7 @@ fn write_doc(
                 });
             }
 
-            crossed = unsafe { tail.link(index, Fill::Piece(&mut pa), h, hs, lim, crossed) }?;
+            crossed = tail.link(index, Fill::Piece(&mut pa), h, hs, lim, crossed)?;
             if place {
                 first = false;
                 i += n_u;

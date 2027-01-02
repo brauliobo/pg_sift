@@ -14,7 +14,7 @@ pub(crate) const fn ctype_from_c(ctype: c_int) -> ContainerType {
         _ => ContainerType::Bitmap,
     }
 }
-pub unsafe fn sift_grp_count(g: &SiftGrp) -> u64 {
+pub fn sift_grp_count(g: &SiftGrp) -> u64 {
     if g.n != 0 { u64::from(g.n) } else { unsafe { (active_kernels().count_mask)(g, ptr::null()) } }
 }
 pub fn sift_grp_count_mask(g: &SiftGrp, mask: &GroupPages) -> u64 {
@@ -24,7 +24,7 @@ pub fn sift_grp_tids(g: &SiftGrp, mask: Option<&GroupPages>, tids: &mut [core::m
     let pages = mask.unwrap_or(&g.pages).as_ptr();
     unsafe { (active_kernels().tids)(g, pages, tids.as_mut_ptr().cast()) }
 }
-pub unsafe fn sift_grp_and_count(a: &SiftGrp, b: &SiftGrp) -> u64 {
+pub fn sift_grp_and_count(a: &SiftGrp, b: &SiftGrp) -> u64 {
     unsafe { (active_kernels().and_count)(a, b) }
 }
 /// The chunk of the pages in `pm`, whose offset masks are `om`, in the smallest container.

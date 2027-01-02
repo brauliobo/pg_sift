@@ -29,7 +29,7 @@ fn group_hash(keys: &[i64], nullmask: u8) -> u64 {
     }
     h
 }
-unsafe fn group_counts_add(gc: &mut CSiftGroupCounts, keys: &[i64], nullmask: u8) -> Result<(), SiftError> {
+fn group_counts_add(gc: &mut CSiftGroupCounts, keys: &[i64], nullmask: u8) -> Result<(), SiftError> {
     let nk = gc.nkeys as usize;
     unsafe {
         if gc.ngroups == gc.cap {
@@ -120,7 +120,7 @@ fn attr_get_val(ab: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
     }
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn attr_group_count_bits(
+fn attr_group_count_bits(
     attr_blk: &[CSiftAttrBlock; SIFT_ATTR_MAXCOLS],
     gcols: &[c_int],
     pg: usize,
@@ -132,46 +132,46 @@ unsafe fn attr_group_count_bits(
 ) -> Result<i64, SiftError> {
     let mut added = 0i64;
     let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
-    unsafe {
-        for k in 0..SIFT_OFFMASK_WORDS {
-            let mut bits = match src2 {
-                Some(s2) => src[k] & s2[k],
-                None => src[k],
-            };
-            while bits != 0 {
-                let bit = bits.trailing_zeros() as usize;
-                let slot = (k * 64 + bit) as i32;
-                let (mut nm, mut known) = (0u8, true);
-                for (i, &col) in gcols.iter().enumerate() {
-                    let (st, v) = attr_get_val(&attr_blk[col as usize], pg, slot);
-                    if st == SIFT_AV_UNKNOWN {
-                        known = false;
-                        break;
-                    }
-                    if st == SIFT_AV_NULL {
-                        keys[i] = 0;
-                        nm |= 1u8 << i;
-                    } else {
-                        keys[i] = v;
-                    }
+
+    for k in 0..SIFT_OFFMASK_WORDS {
+        let mut bits = match src2 {
+            Some(s2) => src[k] & s2[k],
+            None => src[k],
+        };
+        while bits != 0 {
+            let bit = bits.trailing_zeros() as usize;
+            let slot = (k * 64 + bit) as i32;
+            let (mut nm, mut known) = (0u8, true);
+            for (i, &col) in gcols.iter().enumerate() {
+                let (st, v) = attr_get_val(&attr_blk[col as usize], pg, slot);
+                if st == SIFT_AV_UNKNOWN {
+                    known = false;
+                    break;
                 }
-                if known {
-                    group_counts_add(gc, &keys[..gcols.len()], nm)?;
-                    added += 1;
-                    if clear_matched {
-                        out_mask[k] &= !(1u64 << bit);
-                    }
-                } else if !clear_matched {
-                    out_mask[k] |= 1u64 << bit;
+                if st == SIFT_AV_NULL {
+                    keys[i] = 0;
+                    nm |= 1u8 << i;
+                } else {
+                    keys[i] = v;
                 }
-                bits &= bits - 1;
             }
+            if known {
+                group_counts_add(gc, &keys[..gcols.len()], nm)?;
+                added += 1;
+                if clear_matched {
+                    out_mask[k] &= !(1u64 << bit);
+                }
+            } else if !clear_matched {
+                out_mask[k] |= 1u64 << bit;
+            }
+            bits &= bits - 1;
         }
     }
+
     Ok(added)
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn count_group_grouped(
+fn count_group_grouped(
     cc: &mut CountCtx,
     seg: &mut CSiftSegment,
     g: &SiftGrp,
@@ -278,7 +278,7 @@ unsafe fn count_group_grouped(
     }
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn verify_and_count_group_tid(
+fn verify_and_count_group_tid(
     plan: &mut CSiftPlan,
     verify: &mut GroupVerify<'_>,
     tid: &mut CItemPointerData,
@@ -288,17 +288,17 @@ unsafe fn verify_and_count_group_tid(
 ) -> Result<(), SiftError> {
     let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
     let mut nm = 0u8;
-    unsafe {
-        plan.stats.candidates += 1;
-        let ok = verify(tid, false, &mut keys, &mut nm)?;
-        if ok {
-            group_counts_add(gc, &keys[..ngcols], nm)?;
-            *total += 1;
-        }
+
+    plan.stats.candidates += 1;
+    let ok = verify(tid, false, &mut keys, &mut nm)?;
+    if ok {
+        group_counts_add(gc, &keys[..ngcols], nm)?;
+        *total += 1;
     }
+
     Ok(())
 }
-pub(crate) unsafe fn count_grouped(
+pub(crate) fn count_grouped(
     plan: &mut CSiftPlan,
     vis: &mut sift_pg_base::abi::engine::CSiftVis,
     gcols: &[c_int],

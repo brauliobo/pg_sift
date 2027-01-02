@@ -47,12 +47,12 @@ struct FbScanState<'a> {
 impl FbScanState<'_> {
     fn op(&self, op: FallbackOp, idx: usize, keep: bool, score: f32) -> Result<(bool, ScanSlot<'_>), SiftError> {
         // SAFETY: `self` owns live `pg_handles` until `end` consumes `self`.
-        unsafe { fb_scan_op_rs(op as c_int, &self.pg_handles, idx as c_int, keep, score, self.max_score) }
+        fb_scan_op_rs(op as c_int, &self.pg_handles, idx as c_int, keep, score, self.max_score)
     }
     fn count_row(&mut self) -> Result<(), SiftError> {
         let lim = limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         for i in 0..self.nclause {
-            if let Some(doc) = unsafe { fb_clause_doc(&self.pg_handles, i)? } {
+            if let Some(doc) = fb_clause_doc(&self.pg_handles, i)? {
                 fb_clause_count_rs(&mut self.clauses[i], doc, lim)?;
             }
         }
@@ -62,7 +62,7 @@ impl FbScanState<'_> {
         let lim = limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         let mut total = 0.0f32;
         for i in 0..self.nclause {
-            if let Some(doc) = unsafe { fb_clause_doc(&self.pg_handles, i)? } {
+            if let Some(doc) = fb_clause_doc(&self.pg_handles, i)? {
                 total += fb_clause_score_rs(&self.clauses[i], doc, lim)?;
             }
         }
@@ -75,7 +75,7 @@ impl FbScanState<'_> {
         let utf8 = bm25a_is_utf8();
         let lim = limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         for i in 0..self.nclause {
-            let Some((root, k1, b)) = unsafe { fb_bind_clause_rs(&self.pg_handles, i as c_int) }? else {
+            let Some((root, k1, b)) = fb_bind_clause_rs(&self.pg_handles, i as c_int)? else {
                 self.empty = true;
                 return Ok(());
             };
@@ -134,7 +134,7 @@ impl FbScanState<'_> {
     }
     fn epq_next(&mut self) -> Result<ScanSlot<'_>, SiftError> {
         // SAFETY: `self.pg_handles` is live.
-        let fetched = unsafe { bm25a_cscan_epq_fetch_try(&self.pg_handles) }?;
+        let fetched = bm25a_cscan_epq_fetch_try(&self.pg_handles)?;
         if !fetched {
             return Ok(None);
         }
@@ -147,7 +147,7 @@ impl FbScanState<'_> {
         self.op(FallbackOp::EpqFill, 0, false, 0.0)?;
         let score = self.row_score()?;
         // SAFETY: `self.pg_handles` is live.
-        unsafe { cscan_epq_finish_rs(&self.pg_handles, score, self.max_score) }
+        cscan_epq_finish_rs(&self.pg_handles, score, self.max_score)
     }
     fn release(&mut self) -> Result<(), SiftError> {
         self.clauses.clear();
@@ -165,16 +165,16 @@ impl FbScanState<'_> {
         Ok(())
     }
 }
-unsafe extern "C" fn fb_next_trampoline(arg: *mut c_void) -> *mut c_void {
+extern "C" fn fb_next_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the `FbScanState` stored by `sift_rs_bm25a_fb_begin`.
     pg_call(None, || unsafe { Ok((*arg.cast::<FbScanState<'_>>()).next_slot()?.as_ptr().cast()) })
 }
-unsafe extern "C" fn fb_epq_trampoline(arg: *mut c_void) -> *mut c_void {
+extern "C" fn fb_epq_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the `FbScanState` stored by `sift_rs_bm25a_fb_begin`.
     pg_call(None, || unsafe { Ok((*arg.cast::<FbScanState<'_>>()).epq_next()?.as_ptr().cast()) })
 }
 /* ---- C-ABI entrypoints called by bm25_pg_query.c ---- */
-pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
+pub extern "C" fn sift_rs_bm25a_fb_begin(
     node: *mut sift_abi::PgCustomScanState,
     estate: *mut sift_abi::PgExecutorState,
     eflags: c_int,
@@ -199,7 +199,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
+pub extern "C" fn sift_rs_bm25a_fb_exec(
     node: *mut sift_abi::PgCustomScanState,
     rs_ptr: *mut c_void,
     slot_out: *mut *mut sift_abi::HostSlot,
@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_rs_bm25a_fb_end(rs_ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub extern "C" fn sift_rs_bm25a_fb_end(rs_ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
         // SAFETY: `rs_ptr` is null or the box created by `sift_rs_bm25a_fb_begin`.
         let Some(fb) = (unsafe { sift_pg_base::guard::take_raw_box(rs_ptr.cast::<FbScanState<'_>>()) }) else {
@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_end(rs_ptr: *mut c_void, err: *mut Sif
         fb.end()
     })
 }
-pub unsafe extern "C" fn sift_rs_bm25a_fb_rescan(
+pub extern "C" fn sift_rs_bm25a_fb_rescan(
     node: *mut sift_abi::PgCustomScanState,
     rs_ptr: *mut c_void,
     err: *mut SiftErrBuf,
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_rescan(
         Ok(())
     })
 }
-pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
+pub extern "C" fn sift_rs_bm25a_fb_plan(
     root: *mut HostPlannerInfo,
     rel: *mut HostRelOptInfo,
     best: *mut CustomPath,

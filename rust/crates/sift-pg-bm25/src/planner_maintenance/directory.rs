@@ -36,7 +36,7 @@ impl IndexDirectory {
 
     /// # Safety
     /// `snap` must be a live snapshot.
-    pub(crate) unsafe fn copy_of(snap: &CSiftDirSnapshot) -> Self {
+    pub(crate) fn copy_of(snap: &CSiftDirSnapshot) -> Self {
         // SAFETY: the caller's; `CSiftF1MetaPage` is the layout of `meta`.
         unsafe {
             Self {

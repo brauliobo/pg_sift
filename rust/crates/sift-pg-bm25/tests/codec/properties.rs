@@ -75,11 +75,11 @@ impl Set {
     fn keylist(&self, out: &mut [u64]) {
         let n = self.tids.len() as u32;
         let mut bytes = vec![0; sift_encode_bound(n)];
-        unsafe {
-            let len = sift_keylist_encode(self.tids.as_ptr(), n, bytes.as_mut_ptr());
-            assert!(len > 0 && len <= bytes.len());
-            assert_eq!(sift_keylist_decode(bytes.as_ptr(), len, out.as_mut_ptr()), n);
-        }
+
+        let len = sift_keylist_encode(self.tids.as_ptr(), n, bytes.as_mut_ptr());
+        assert!(len > 0 && len <= bytes.len());
+        assert_eq!(sift_keylist_decode(bytes.as_ptr(), len, out.as_mut_ptr()), n);
+
         assert_eq!(&out[..n as usize], self.tids);
     }
     fn seeks(&self, rng: &mut Random, out: &mut [u64]) {
@@ -101,7 +101,7 @@ impl Set {
             let expected = &tail[..tail.partition_point(|&t| gid(t) == target)];
             let n = group_tids(&g, None, out);
             assert_eq!(&out[..n], expected);
-            assert_eq!(unsafe { crate::chunk::sift_grp_count(&g) } as usize, n);
+            assert_eq!(crate::chunk::sift_grp_count(&g) as usize, n);
             let mask = [rng.next() & rng.next(), rng.next(), rng.next() | rng.next(), rng.pick(&[0, u64::MAX])];
             let n = group_tids(&g, Some(&mask), out);
             assert!(out[..n].iter().eq(expected.iter().filter(|&&t| {
@@ -113,7 +113,7 @@ impl Set {
     }
 }
 fn verify(mut cursor: Cursor<'_>, expected: &[u64], out: &mut [u64]) {
-    let n = unsafe { sift_tids(&mut cursor.raw, out.as_mut_ptr()) };
+    let n = sift_tids(&mut cursor.raw, out.as_mut_ptr());
     assert_eq!(&out[..n], expected);
 }
 fn check_groups(sets: &[Set; 3], out: &mut [u64], rank: &mut [u32]) {

@@ -171,34 +171,47 @@ impl CachePin {
         };
     }
 }
-pub(crate) unsafe fn pg_segcache_get_sr(
+pub(crate) fn pg_segcache_get_sr(
     sr: &CSiftStreamReader,
     kind: c_int,
     id: u64,
     size: usize,
     mcxt: Option<&sift_abi::HostMemCtx>,
 ) -> Result<Cached, SiftError> {
-    #[cfg(feature = "host-pg")]
-    use crate::entry::cache_api::sift_segcache_get as get;
-    #[cfg(not(feature = "host-pg"))]
-    use embed_segcache_get as get;
     let (mut obj, mut pin) = (ptr::null_mut(), ptr::null_mut());
-    let hit = unsafe { host_try(|| get(sr, kind, id, size, crate::host::context_ptr(mcxt), &mut obj, &mut pin))? };
+    #[cfg(feature = "host-pg")]
+    let hit = host_try(|| {
+        crate::entry::cache_api::sift_segcache_get(
+            sr,
+            kind,
+            id,
+            size,
+            crate::host::context_ptr(mcxt),
+            &mut obj,
+            &mut pin,
+        )
+    })?;
+    #[cfg(not(feature = "host-pg"))]
+    let hit = host_try(|| unsafe {
+        embed_segcache_get(sr, kind, id, size, crate::host::context_ptr(mcxt), &mut obj, &mut pin)
+    })?;
     Ok(Cached { hit, obj, handle: core::ptr::NonNull::new(pin).map(CachePin) })
 }
 #[inline]
 pub(crate) fn segcache_has(sr: &CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
     #[cfg(feature = "host-pg")]
-    use crate::entry::cache_api::sift_segcache_has as has;
+    {
+        crate::entry::cache_api::sift_segcache_has(sr, kind, id, size)
+    }
     #[cfg(not(feature = "host-pg"))]
-    use embed_segcache_has as has;
-    // SAFETY: the reader is live.
-    unsafe { has(sr, kind, id, size) }
+    unsafe {
+        embed_segcache_has(sr, kind, id, size)
+    }
 }
 #[inline]
 pub(crate) fn segcache_get(seg: &mut CSiftSegment, kind: c_int, id: u64, size: usize) -> Result<Cached, SiftError> {
     // SAFETY: the context of a segment is the one of its reader.
-    unsafe { pg_segcache_get_sr(&seg.sr, kind, id, size, seg.context()) }
+    pg_segcache_get_sr(&seg.sr, kind, id, size, seg.context())
 }
 #[inline]
 pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
@@ -212,12 +225,10 @@ pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
     }
 }
 #[inline]
-pub(crate) unsafe fn pg_rel_locator(rel: &HostRel) -> &CRelFileLocator {
-    unwrap_or_raise(
-        unsafe { relation_locator(rel) }.ok_or_else(|| sift_host::SiftError::invariant("missing index locator")),
-    )
+pub(crate) fn pg_rel_locator(rel: &HostRel) -> &CRelFileLocator {
+    unwrap_or_raise(relation_locator(rel).ok_or_else(|| sift_host::SiftError::invariant("missing index locator")))
 }
-pub(crate) unsafe fn relation_locator(rel: &HostRel) -> Option<&CRelFileLocator> {
+pub(crate) fn relation_locator(rel: &HostRel) -> Option<&CRelFileLocator> {
     unsafe {
         unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; p0: rel.as_ptr()).try_run())
             .p1
@@ -254,7 +265,7 @@ pub(crate) fn pg_cache_unlock() {
 /// # Safety
 /// `snap` must be a directory snapshot that outlives the segments.
 #[inline]
-pub(crate) unsafe fn pg_dir_segs(snap: &sift_abi::handles::SiftDirSnapshot) -> &[SiftSegEntry] {
+pub(crate) fn pg_dir_segs(snap: &sift_abi::handles::SiftDirSnapshot) -> &[SiftSegEntry] {
     // SAFETY: the caller upholds the contract.
     unsafe {
         #[cfg(feature = "host-pg")]
@@ -277,14 +288,14 @@ pub(crate) use crate::entry::misc_api::index_analyzer_config;
 /// # Safety
 /// `index` must be an index of the host.
 #[cfg(not(feature = "host-pg"))]
-pub(crate) unsafe fn index_analyzer_config(index: &HostRel) -> Result<SiftAnalyzerConfig, SiftError> {
+pub(crate) fn index_analyzer_config(index: &HostRel) -> Result<SiftAnalyzerConfig, SiftError> {
     let mut config = SiftAnalyzerConfig::default();
     // SAFETY: the host fills in the options of its index.
     unsafe { host_try(|| embed_analyzer_config_from_index(index.as_ptr(), &raw mut config)) }?;
     Ok(config)
 }
 #[inline]
-pub(crate) unsafe fn pg_dir_version(dir: &sift_abi::handles::SiftDirSnapshot) -> u32 {
+pub(crate) fn pg_dir_version(dir: &sift_abi::handles::SiftDirSnapshot) -> u32 {
     #[cfg(feature = "host-pg")]
     {
         unsafe { (*core::ptr::from_ref(dir).cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version }
@@ -301,11 +312,11 @@ pub(crate) unsafe fn pg_dir_version(dir: &sift_abi::handles::SiftDirSnapshot) ->
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn pg_seg_index_nfields_pg(index: &HostRel) -> Result<c_int, SiftError> {
-    unsafe { Ok(c_int::from(index_analyzer_config(index)?.nfields)) }
+pub(crate) fn pg_seg_index_nfields_pg(index: &HostRel) -> Result<c_int, SiftError> {
+    Ok(c_int::from(index_analyzer_config(index)?.nfields))
 }
 #[inline]
-pub(crate) unsafe fn pg_budget_check_label(
+pub(crate) fn pg_budget_check_label(
     bytes: usize,
     limit_kb: c_int,
     what: &core::ffi::CStr,

@@ -402,7 +402,7 @@ fn walk_term(
         Ok(true)
     }
 }
-pub unsafe fn sift_seg_walk<T>(
+pub fn sift_seg_walk<T>(
     seg: &mut CSiftSegment,
     ref_p: &CSiftScoreRef,
     verify: bool,

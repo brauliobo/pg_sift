@@ -46,7 +46,7 @@ impl<'cx> TextSegment<'cx> {
         cx: McxtRef<'cx>,
         once: bool,
     ) -> Result<Self, SiftError> {
-        let seg = NonNull::from(unsafe { open_segment(index, entry, cx, once)? });
+        let seg = NonNull::from(open_segment(index, entry, cx, once)?);
         Ok(Self { seg, home: PhantomData })
     }
 
@@ -68,7 +68,7 @@ impl<'cx> TextSegment<'cx> {
     ///
     /// # Safety
     /// `strategy` must be null or live as long as the segment.
-    pub(crate) unsafe fn read_through(
+    pub(crate) fn read_through(
         &mut self,
         strategy: Option<sift_pg_base::pg::borrow::PgRef<'_, BufferAccessStrategyData>>,
     ) {
@@ -188,14 +188,14 @@ impl<'cx> TextSegment<'cx> {
     /// Measures the segment; `verify` checks everything that it reads.
     pub(crate) fn measure(&mut self, score: &CSiftScoreRef, verify: bool) -> Result<CSiftSegStats, SiftError> {
         // SAFETY: nothing is called for the terms.
-        unsafe { self.walk(score, verify, None, &mut ()) }
+        self.walk(score, verify, None, &mut ())
     }
 
     /// As [`Self::measure`], and shows the postings of each term to `visit`.
     ///
     /// # Safety
     /// `visit` must accept `state`.
-    pub(crate) unsafe fn walk<T>(
+    pub(crate) fn walk<T>(
         &mut self,
         score: &CSiftScoreRef,
         verify: bool,
@@ -204,7 +204,7 @@ impl<'cx> TextSegment<'cx> {
     ) -> Result<CSiftSegStats, SiftError> {
         let mut stats = CSiftSegStats::new_zeroed();
         // SAFETY: as in `release`, and the caller's.
-        pg_try(|| unsafe { sift_seg_walk(self.segment(), score, verify, &mut stats, visit, state) })?;
+        pg_try(|| sift_seg_walk(self.segment(), score, verify, &mut stats, visit, state))?;
         Ok(stats)
     }
 

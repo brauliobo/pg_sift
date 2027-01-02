@@ -60,7 +60,7 @@ pub static sift_kernels_scalar: SiftBm25Kernels = SiftBm25Kernels {
 };
 #[unsafe(no_mangle)]
 pub static sift_kern: AtomicPtr<SiftBm25Kernels> = AtomicPtr::new((&raw const sift_kernels_scalar).cast_mut());
-pub unsafe extern "C" fn sift_kern_ub_accum(ub: *mut f32, bounds: *const u8, w: f32, n: c_int) {
+pub extern "C" fn sift_kern_ub_accum(ub: *mut f32, bounds: *const u8, w: f32, n: c_int) {
     unsafe { ub_accum_scalar_rs(ub, bounds, w, n) }
 }
 pub extern "C" fn sift_kernels_for(level: u32) -> *const SiftBm25Kernels {
@@ -98,7 +98,7 @@ pub extern "C" fn sift_kernels_for(level: u32) -> *const SiftBm25Kernels {
     );
     &raw const sift_kernels_scalar
 }
-unsafe extern "C" fn kernels_rebind(cpu: *const CSiftCpu) {
+extern "C" fn kernels_rebind(cpu: *const CSiftCpu) {
     let active = if cpu.is_null() { SIFT_SIMD_SCALAR } else { unsafe { (*cpu).active as u32 } };
     let tbl = sift_kernels_for(active);
     let chosen = if tbl.is_null() { &raw const sift_kernels_scalar } else { tbl };
@@ -107,7 +107,7 @@ unsafe extern "C" fn kernels_rebind(cpu: *const CSiftCpu) {
 pub extern "C" fn sift_kernels_init() {
     unsafe { sift_cpu_register(kernels_rebind) };
 }
-pub unsafe extern "C" fn sift_kern_bm25_init(bm: *mut SiftBm25, k1: f32, b: f32, avgdl: f32) {
+pub extern "C" fn sift_kern_bm25_init(bm: *mut SiftBm25, k1: f32, b: f32, avgdl: f32) {
     unsafe {
         (*bm).k1 = k1;
         (*bm).b = b;
@@ -122,7 +122,7 @@ pub extern "C" fn sift_kern_idf(ndocs: f64, df: f64) -> f32 {
 pub extern "C" fn sift_kern_term_weight(boost: f32, idf: f32, k1: f32) -> f32 {
     bm25_term_weight(boost, idf, k1)
 }
-pub unsafe extern "C" fn sift_kern_bound_u8(ref_bm: *const SiftBm25, tf: u32, dl: u32) -> u8 {
+pub extern "C" fn sift_kern_bound_u8(ref_bm: *const SiftBm25, tf: u32, dl: u32) -> u8 {
     let r = unsafe { &*ref_bm };
     let params = Bm25Params { k1: r.k1, b: r.b, avgdl: r.avgdl, c0: r.c0, c1: r.c1 };
     bound_u8(&params, tf, dl)
@@ -130,7 +130,7 @@ pub unsafe extern "C" fn sift_kern_bound_u8(ref_bm: *const SiftBm25, tf: u32, dl
 pub extern "C" fn sift_kern_ub_weight(w: f32, avgdl_now: f64, avgdl_ref: f64, nterms: c_int) -> f32 {
     ub_weight(w, avgdl_now, avgdl_ref, nterms.max(0) as usize)
 }
-pub unsafe extern "C" fn sift_kern_tf_encode(
+pub extern "C" fn sift_kern_tf_encode(
     l1: *mut u8,
     nib: *mut u8,
     esc: *mut u8,
@@ -154,7 +154,7 @@ pub unsafe extern "C" fn sift_kern_tf_encode(
         tf_encode_slice(l1_s, nib_s, esc_s, &mut p.rank, &mut p.nib, &mut p.esc, tf_s);
     }
 }
-pub unsafe extern "C" fn sift_kern_topk_init(t: *mut SiftTopK, buf: *mut SiftHit, cap: i64, k: i64) {
+pub extern "C" fn sift_kern_topk_init(t: *mut SiftTopK, buf: *mut SiftHit, cap: i64, k: i64) {
     unsafe {
         (*t).hit = buf;
         (*t).cap = cap;
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn sift_kern_topk_init(t: *mut SiftTopK, buf: *mut SiftHit
         (*t).floor = f32::NEG_INFINITY;
     }
 }
-pub unsafe extern "C" fn sift_kern_topk_theta(t: *const SiftTopK) -> f32 {
+pub extern "C" fn sift_kern_topk_theta(t: *const SiftTopK) -> f32 {
     unsafe {
         let tk = &*t;
         if tk.n < tk.k {
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_kern_topk_theta(t: *const SiftTopK) -> f32 {
 fn hit_better(a: &SiftHit, b: &SiftHit) -> bool {
     a.score > b.score || (a.score == b.score && a.key < b.key)
 }
-pub unsafe extern "C" fn sift_kern_topk_push(t: *mut SiftTopK, s: f32, key: u64) {
+pub extern "C" fn sift_kern_topk_push(t: *mut SiftTopK, s: f32, key: u64) {
     unsafe {
         let tk = &mut *t;
         let k = tk.k.max(0) as usize;
@@ -194,7 +194,7 @@ pub unsafe extern "C" fn sift_kern_topk_push(t: *mut SiftTopK, s: f32, key: u64)
         tk.n = n as i64;
     }
 }
-pub unsafe extern "C" fn sift_kern_topk_sort(t: *mut SiftTopK) -> i64 {
+pub extern "C" fn sift_kern_topk_sort(t: *mut SiftTopK) -> i64 {
     unsafe {
         let tk = &mut *t;
         let n = tk.n.max(0) as usize;

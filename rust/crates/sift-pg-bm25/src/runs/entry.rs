@@ -76,13 +76,7 @@ pub fn sift_merge_term_bytes(budget: usize) -> usize {
     sift_rs_merge_term_bytes(budget, knob)
 }
 pub use sift_pg_core::sys::shm::bm25_runs::sift_rs_run_file_fmt as sift_run_file;
-pub unsafe fn run_new(
-    mcxt: Option<&HostMemCtx>,
-    files: RunFiles,
-    worker: c_int,
-    id: c_int,
-    nfields: c_int,
-) -> &mut CSiftRun {
+pub fn run_new(mcxt: Option<&HostMemCtx>, files: RunFiles, worker: c_int, id: c_int, nfields: c_int) -> &mut CSiftRun {
     unsafe {
         let total = size_of::<CSiftRun>();
         let run_ptr = unwrap_or_raise(pg_alloc_res(mcxt, total, true, false)).as_mut_ptr().cast::<CSiftRun>();
@@ -95,7 +89,7 @@ pub unsafe fn run_new(
         run
     }
 }
-pub unsafe fn run_new_home<'a>(mcxt: Option<&'a HostMemCtx>, home: &mut CRunHome, fields: c_int) -> &'a mut CSiftRun {
+pub fn run_new_home<'a>(mcxt: Option<&'a HostMemCtx>, home: &mut CRunHome, fields: c_int) -> &'a mut CSiftRun {
     unsafe {
         let id = home.nfiles;
         home.nfiles += 1;
@@ -115,37 +109,34 @@ pub unsafe fn run_new_home<'a>(mcxt: Option<&'a HostMemCtx>, home: &mut CRunHome
         run_ptr
     }
 }
-pub(super) unsafe fn run_open_write(run: &CSiftRun) -> Result<RunSpool, SiftError> {
-    unsafe {
-        if run.files.fileset.is_none() {
-            let _context = crate::dispatch::switch_context(pg_chunk_mcxt(run));
-            return RunSpool::local(0);
-        }
-        let name = sift_run_file(run.worker, run.id);
-        let mut sp = RunSpool::shared(run.files, &name)?;
-        sp.limit(run.resident_limit)?;
-        Ok(sp)
+pub(super) fn run_open_write(run: &CSiftRun) -> Result<RunSpool, SiftError> {
+    if run.files.fileset.is_none() {
+        let _context = crate::dispatch::switch_context(pg_chunk_mcxt(run));
+        return RunSpool::local(0);
     }
+    let name = sift_run_file(run.worker, run.id);
+    let mut sp = RunSpool::shared(run.files, &name)?;
+    sp.limit(run.resident_limit)?;
+    Ok(sp)
 }
-pub(super) unsafe fn run_open_read(run: &mut CSiftRun) -> Result<&RunSpool, SiftError> {
+pub(super) fn run_open_read(run: &mut CSiftRun) -> Result<&RunSpool, SiftError> {
     if run.spool.is_none() {
         let name = sift_run_file(run.worker, run.id);
-        let sp = unsafe { RunSpool::open(run.files, &name, run.storage) }?;
+        let sp = RunSpool::open(run.files, &name, run.storage)?;
         run.spool = Some(sp);
     }
     run.spool.as_ref().ok_or_else(|| SiftError::invariant("sift: missing build run storage"))
 }
 fn run_close_local(run: &mut CSiftRun) -> Result<(), SiftError> {
     drop(run.spool.take());
-    unsafe {
-        if run.files.fileset.is_some() {
-            let name = sift_run_file(run.worker, run.id);
-            run.files.delete(&name, run.storage)?;
-        }
-        Ok(())
+
+    if run.files.fileset.is_some() {
+        let name = sift_run_file(run.worker, run.id);
+        run.files.delete(&name, run.storage)?;
     }
+    Ok(())
 }
-pub unsafe fn sift_merge_to_run<'cx>(
+pub fn sift_merge_to_run<'cx>(
     mut runs: Vec<&'cx mut CSiftRun>,
     budget: usize,
     home: &mut CRunHome,
@@ -203,18 +194,18 @@ pub unsafe fn sift_merge_to_run<'cx>(
 pub fn sift_shrink_work(docs: &[u64], target: c_int, budget: usize) -> u64 {
     sift_bm25::seg_read_plan::sift_rs_shrink_work_docs(docs, docs.len() as i32, target, sift_merge_fanin(budget))
 }
-pub unsafe fn sift_shrink_runs<'cx>(
+pub fn sift_shrink_runs<'cx>(
     runs: Vec<&'cx mut CSiftRun>,
     target: c_int,
     budget: usize,
     home: &mut CRunHome,
 ) -> Result<Vec<&'cx mut CSiftRun>, SiftError> {
-    super::cuts_shrink::shrink_runs(runs, target.max(0) as usize, sift_merge_fanin(budget) as usize, |inputs| unsafe {
+    super::cuts_shrink::shrink_runs(runs, target.max(0) as usize, sift_merge_fanin(budget) as usize, |inputs| {
         sift_merge_to_run(inputs, budget, home)
     })
 }
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn runs_segw_begin<'cx>(
+pub(super) fn runs_segw_begin<'cx>(
     wt: &HostWriteTarget,
     seg_gen: u64,
     score: &CSiftScoreRef,
@@ -225,17 +216,15 @@ pub(super) unsafe fn runs_segw_begin<'cx>(
     budget: usize,
     files: RunFiles,
 ) -> Result<&'cx mut CSiftSegmentWriter<'cx>, SiftError> {
-    unsafe {
-        let sw = crate::writer::sift_rs_r3_segw_begin(wt, seg_gen, score, mcxt, positions, budget)?;
-        sift_segw_use_arena(sw, files.arena);
-        crate::writer::configure_columns(sw, attr_layout)?;
-        if nfields > 0 {
-            sift_segw_fields(sw, nfields);
-        }
-        Ok(sw)
+    let sw = crate::writer::sift_rs_r3_segw_begin(wt, seg_gen, score, mcxt, positions, budget)?;
+    sift_segw_use_arena(sw, files.arena);
+    crate::writer::configure_columns(sw, attr_layout)?;
+    if nfields > 0 {
+        sift_segw_fields(sw, nfields);
     }
+    Ok(sw)
 }
-pub(super) unsafe fn runs_open_and_begin<'a, 'cx>(
+pub(super) fn runs_open_and_begin<'a, 'cx>(
     runs: &'a mut [&mut CSiftRun],
     budget: usize,
     wt: &HostWriteTarget,
@@ -243,32 +232,28 @@ pub(super) unsafe fn runs_open_and_begin<'a, 'cx>(
     score: &CSiftScoreRef,
     mcxt: &'cx HostMemCtx,
 ) -> Result<(&'a mut [CRunReader<'a>], bool, &'cx mut CSiftSegmentWriter<'cx>), SiftError> {
-    unsafe {
-        let files = runs[0].files;
-        let (rd, positions, _) = sift_rs_r3_runs_open_readers(runs, budget)?;
-        let sw = runs_segw_begin(wt, seg_gen, score, mcxt, positions, rd[0].nf, rd[0].attr_layout, budget, files)?;
-        Ok((rd, positions, sw))
-    }
+    let files = runs[0].files;
+    let (rd, positions, _) = sift_rs_r3_runs_open_readers(runs, budget)?;
+    let sw = runs_segw_begin(wt, seg_gen, score, mcxt, positions, rd[0].nf, rd[0].attr_layout, budget, files)?;
+    Ok((rd, positions, sw))
 }
-pub unsafe fn sift_runs_write(
+pub fn sift_runs_write(
     runs: Vec<&mut CSiftRun>,
     wt: &HostWriteTarget,
     seg_gen: u64,
     score: &CSiftScoreRef,
     entry: &mut SiftSegEntry,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut tmp = CRunHome::new_zeroed();
-        let budget = seg_maint_budget();
-        let mut runs = sift_shrink_runs(runs, sift_merge_fanin(budget), budget, &mut tmp)?;
-        host_in_temp_mcxt(c"sift run merge", true, |cxt| {
-            let (rd, positions, sw) = runs_open_and_begin(&mut runs, budget, wt, seg_gen, score, cxt)?;
-            sift_segw_spool(sw, sift_merge_term_bytes(budget));
-            sift_rs_r3_runs_merge_readers(rd, positions, &mut MergeOutput::Segment(sw), budget)?;
-            sift_segw_finish(sw, entry);
-            sift_runs_close(&mut runs)
-        })
-    }
+    let mut tmp = CRunHome::new_zeroed();
+    let budget = seg_maint_budget();
+    let mut runs = sift_shrink_runs(runs, sift_merge_fanin(budget), budget, &mut tmp)?;
+    host_in_temp_mcxt(c"sift run merge", true, |cxt| {
+        let (rd, positions, sw) = runs_open_and_begin(&mut runs, budget, wt, seg_gen, score, cxt)?;
+        sift_segw_spool(sw, sift_merge_term_bytes(budget));
+        sift_rs_r3_runs_merge_readers(rd, positions, &mut MergeOutput::Segment(sw), budget)?;
+        sift_segw_finish(sw, entry);
+        sift_runs_close(&mut runs)
+    })
 }
 pub fn sift_runs_close(runs: &mut [&mut CSiftRun]) -> Result<(), SiftError> {
     runs.iter_mut().try_for_each(|run| run_close_local(run))

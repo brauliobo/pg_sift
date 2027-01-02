@@ -47,17 +47,17 @@ impl CSiftPostingCursor<'_> {
     }
 }
 
-pub unsafe extern "C" fn sift_post_has_positions(c: *const SiftPostingCursor) -> bool {
+pub extern "C" fn sift_post_has_positions(c: *const SiftPostingCursor) -> bool {
     // SAFETY: `c` is a valid posting cursor.
     unsafe { (*c.cast::<CSiftPostingCursor<'_>>()).poslen > 0 }
 }
 
-unsafe extern "C" fn pos_cache_drop_void(p: *mut c_void) {
+extern "C" fn pos_cache_drop_void(p: *mut c_void) {
     // SAFETY: registered via `rs_register_drop`.
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsPosCache>()) };
 }
 
-unsafe extern "C" fn pr_drop_void(p: *mut c_void) {
+extern "C" fn pr_drop_void(p: *mut c_void) {
     // SAFETY: registered via `rs_register_drop`.
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsPosReader>()) };
 }
@@ -92,11 +92,11 @@ pub(super) fn post_positions_rs(
     }
 }
 
-pub unsafe extern "C" fn sift_post_positions(c: *mut SiftPostingCursor, rank: u32, out: *mut SiftPosBuf) {
+pub extern "C" fn sift_post_positions(c: *mut SiftPostingCursor, rank: u32, out: *mut SiftPosBuf) {
     unwrap_or_raise(post_positions_rs(unsafe { &mut *c.cast::<CSiftPostingCursor<'_>>() }, rank, unsafe { &mut *out }));
 }
 
-pub unsafe extern "C" fn sift_post_pos_reader(c: *mut SiftPostingCursor, mcxt: *mut HostMemCtx) -> *mut CSiftPosReader {
+pub extern "C" fn sift_post_pos_reader(c: *mut SiftPostingCursor, mcxt: *mut HostMemCtx) -> *mut CSiftPosReader {
     // SAFETY: allocates `CSiftPosReader` in `mcxt` and registers drop callback for `RsPosReader`.
     unsafe {
         let r_ptr = unwrap_or_raise(alloc_typed::<CSiftPosReader>(mcxt.as_ref(), 1, true, false))
@@ -114,7 +114,7 @@ pub unsafe extern "C" fn sift_post_pos_reader(c: *mut SiftPostingCursor, mcxt: *
     }
 }
 
-pub unsafe extern "C" fn sift_post_pos_next(r: *mut CSiftPosReader, len: *mut u32) -> *const u8 {
+pub extern "C" fn sift_post_pos_next(r: *mut CSiftPosReader, len: *mut u32) -> *const u8 {
     unsafe {
         let bytes = unwrap_or_raise(next_record(&mut *r));
         *len = bytes.len() as u32;

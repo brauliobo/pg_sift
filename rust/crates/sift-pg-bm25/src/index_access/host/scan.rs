@@ -24,7 +24,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
+pub(crate) fn bm25a_cscan_begin_leaf_try(
     node: &sift_abi::PgNode,
     estate: &sift_abi::PgExecutorState,
     eflags: c_int,
@@ -33,7 +33,7 @@ pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
     limits: &mut [i64; 2],
     nulls: &mut [bool; 2],
 ) -> Result<(ScanHandles, usize), SiftError> {
-    let a = unsafe {
+    let a = {
         requests::InitScan::run_ok(|r| {
             r.flags = i64::from(eflags);
             r.count = cols.len() as i64;
@@ -52,13 +52,10 @@ pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
         a.limit.max(0) as usize,
     ))
 }
-pub(crate) unsafe fn bm25a_cscan_rescan_leaf(
-    pg_handles: &ScanHandles,
-    node: &sift_abi::PgNode,
-) -> Result<(), SiftError> {
+pub(crate) fn bm25a_cscan_rescan_leaf(pg_handles: &ScanHandles, node: &sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe { requests::Rescan { scan: pg_handles.0.as_ptr().cast(), state: node.as_ptr().cast() }.invoke() }.map(drop)
 }
-pub(crate) unsafe fn bm25a_cscan_fill_slot_try(
+pub(crate) fn bm25a_cscan_fill_slot_try(
     pg_handles: &ScanHandles,
     score: f32,
     max_score: f32,
@@ -68,7 +65,7 @@ pub(crate) unsafe fn bm25a_cscan_fill_slot_try(
         PgRef::from_raw(bm25a_csc_fill_slot(pg_handles.0.as_ptr().cast(), score, max_score))
     })
 }
-pub(crate) unsafe fn bm25a_cscan_count_slot_try<'a>(
+pub(crate) fn bm25a_cscan_count_slot_try<'a>(
     pg_handles: &'a ScanHandles,
     grouped: bool,
     gcounts: &CSiftGroupCounts,
@@ -88,15 +85,15 @@ pub(crate) unsafe fn bm25a_cscan_count_slot_try<'a>(
     }?;
     Ok(unsafe { PgRef::from_raw(a.slot.cast()) })
 }
-pub(crate) unsafe fn bm25a_cscan_count_tuples(pg_handles: &ScanHandles, n: i64) -> Result<(), SiftError> {
+pub(crate) fn bm25a_cscan_count_tuples(pg_handles: &ScanHandles, n: i64) -> Result<(), SiftError> {
     let a = requests::CountTuples { count: n, scan: pg_handles.0.as_ptr().cast() };
     unsafe { a.invoke() }.map(drop)
 }
-pub(crate) unsafe fn bm25a_cscan_epq_fetch_try(pg_handles: &ScanHandles) -> Result<bool, SiftError> {
+pub(crate) fn bm25a_cscan_epq_fetch_try(pg_handles: &ScanHandles) -> Result<bool, SiftError> {
     let a = unsafe { requests::FetchEpq { scan: pg_handles.0.as_ptr().cast(), ..Default::default() }.invoke() }?;
     Ok(a.found)
 }
-pub(crate) unsafe fn bm25a_cscan_attr_append(
+pub(crate) fn bm25a_cscan_attr_append(
     pg_handles: &ScanHandles,
     col: c_int,
     set: sift_pg_base::pg::PgSlice<'_, i64>,
@@ -111,7 +108,7 @@ pub(crate) unsafe fn bm25a_cscan_attr_append(
 }
 pub(crate) use crate::index_access::scan_exec::cscan_keyed_row_bytes_rs as bm25a_cscan_keyed_row_bytes;
 pub(crate) use crate::rank_search::sift_rank_next_k as bm25a_cscan_rank_next_k;
-pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
+pub(crate) fn bm25a_fb_plan_leaf_try(
     root: &HostPlannerInfo,
     rel: &HostRelOptInfo,
     clauses: Option<&sift_abi::PgList>,

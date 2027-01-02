@@ -101,15 +101,13 @@ unsafe extern "C" {
 }
 #[inline]
 fn csc_op20(sub: i64, fill: impl FnOnce(&mut requests::ScanAction)) -> requests::ScanAction {
-    unsafe {
-        requests::ScanAction::run_checked(|a| {
-            a.action = sub;
-            fill(a);
-        })
-    }
+    requests::ScanAction::run_checked(|a| {
+        a.action = sub;
+        fill(a);
+    })
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn cscan_start_op_rs(
+pub(crate) fn cscan_start_op_rs(
     op: c_int,
     pg_handles: &ScanHandles,
     mode: c_int,
@@ -274,7 +272,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
         })
     }
 }
-pub(crate) unsafe fn cscan_dsm_op_rs(
+pub(crate) fn cscan_dsm_op_rs(
     op: c_int,
     node: &sift_abi::PgNode,
     pg_handles: &ScanHandles,
@@ -338,7 +336,7 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
         })
     }
 }
-pub(crate) unsafe fn cscan_iter_next_rs(
+pub(crate) fn cscan_iter_next_rs(
     pg_handles: &ScanHandles,
     need_heap: bool,
     pm_out: &mut CSiftPageMatch,
@@ -382,7 +380,7 @@ pub(crate) unsafe fn cscan_iter_next_rs(
         })
     }
 }
-pub(crate) unsafe fn cscan_vis_filter_page_rs(
+pub(crate) fn cscan_vis_filter_page_rs(
     pg_handles: &ScanHandles,
     blk: u32,
     offmask: &mut OffsetMask,
@@ -404,7 +402,7 @@ pub(crate) unsafe fn cscan_vis_filter_page_rs(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn cscan_rank_next_rs(
+pub(crate) fn cscan_rank_next_rs(
     pg_handles: &ScanHandles,
     late: bool,
     nread: i64,
@@ -433,13 +431,13 @@ pub(crate) unsafe fn cscan_rank_next_rs(
         })
     }
 }
-pub(crate) unsafe fn cscan_rank_reopen_rs(pg_handles: &ScanHandles) {
+pub(crate) fn cscan_rank_reopen_rs(pg_handles: &ScanHandles) {
     unsafe {
         let h = pg_handles.0.as_ptr();
         sift_rank_reopen(&mut *(*h).rank);
     }
 }
-pub(crate) unsafe fn cscan_count_rs(
+pub(crate) fn cscan_count_rs(
     pg_handles: &ScanHandles,
     empty: bool,
     grouped: bool,
@@ -485,7 +483,7 @@ pub(crate) unsafe fn cscan_count_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn cscan_epq_eval_doc_rs(
+pub(crate) fn cscan_epq_eval_doc_rs(
     pg_handles: &ScanHandles,
     score_out: &mut f32,
     ok_out: &mut bool,
@@ -506,7 +504,7 @@ pub(crate) unsafe fn cscan_epq_eval_doc_rs(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn cscan_keyed_op_rs(
+pub(crate) fn cscan_keyed_op_rs(
     op: c_int,
     pg_handles: &ScanHandles,
     pa: Option<super::keyed_scan::KeyedRow>,

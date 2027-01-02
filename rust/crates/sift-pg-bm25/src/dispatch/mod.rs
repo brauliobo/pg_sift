@@ -27,7 +27,7 @@ unsafe extern "C" {
     pub fn rs_drop_handle_now(handle: *mut c_void);
 }
 #[inline]
-pub unsafe fn host_try<T, F: FnOnce() -> T>(f: F) -> Result<T, sift_host::SiftError> {
+pub fn host_try<T, F: FnOnce() -> T>(f: F) -> Result<T, sift_host::SiftError> {
     unsafe { sift_pg_base::guard::try_result(pg_try, f) }
 }
 macro_rules! bm25_dual_try {
@@ -110,7 +110,7 @@ sift_pg_base::pg_leaf!(Bm25Cache, sift_bm25_pg_cache, call(err: *mut SiftErrBuf)
 sift_pg_base::pg_leaf!(Bm25Directory, sift_bm25_pg_directory, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut c_void, out p1: *mut c_void, out i1: i64, out u0: u64, out u1: u64, out f0: f64, out f1: f64);
 sift_pg_base::pg_leaf!(Bm25Query, sift_bm25_pg_query, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, in p2: *mut c_void, out p0: *mut c_void, out p1: *mut c_void, out b0: bool);
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn switch_context(cx: Option<&HostMemCtx>) -> sift_pg_base::pg::PgMcxtGuard {
+pub(crate) fn switch_context(cx: Option<&HostMemCtx>) -> sift_pg_base::pg::PgMcxtGuard {
     unsafe { sift_pg_base::pg::PgMcxtGuard::switch(crate::host::context_ptr(cx)) }
 }
 #[cfg(feature = "host-pg")]
@@ -128,7 +128,7 @@ pub(crate) struct Bm25EmbedMcxtGuard {
     prev: Option<core::ptr::NonNull<HostMemCtx>>,
 }
 #[cfg(not(feature = "host-pg"))]
-pub(crate) unsafe fn switch_context(cx: Option<&HostMemCtx>) -> Bm25EmbedMcxtGuard {
+pub(crate) fn switch_context(cx: Option<&HostMemCtx>) -> Bm25EmbedMcxtGuard {
     let prev = unsafe { sift_bm25_switch_cx(crate::host::context_ptr(cx)) };
     Bm25EmbedMcxtGuard { prev: core::ptr::NonNull::new(prev) }
 }
@@ -172,7 +172,7 @@ sift_pg_base::pg_extern! {
     pub(crate) fn sift_bm25_repalloc(ptr: *mut u8, bytes: usize, huge: bool, out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 }
 #[inline]
-pub(crate) unsafe fn pg_mcxt_reset(cx: Option<&HostMemCtx>) {
+pub(crate) fn pg_mcxt_reset(cx: Option<&HostMemCtx>) {
     let Some(cx) = cx else { return };
     let cx = cx.as_ptr();
     #[cfg(feature = "host-pg")]
@@ -186,7 +186,7 @@ pub(crate) unsafe fn pg_mcxt_reset(cx: Option<&HostMemCtx>) {
     };
 }
 #[inline]
-pub(crate) unsafe fn pg_mcxt_delete(cx: Option<&HostMemCtx>) {
+pub(crate) fn pg_mcxt_delete(cx: Option<&HostMemCtx>) {
     let Some(cx) = cx else { return };
     let cx = cx.as_ptr();
     #[cfg(feature = "host-pg")]
@@ -200,7 +200,7 @@ pub(crate) unsafe fn pg_mcxt_delete(cx: Option<&HostMemCtx>) {
     };
 }
 #[inline]
-pub(crate) unsafe fn pg_chunk_mcxt<T>(value: &T) -> Option<&HostMemCtx> {
+pub(crate) fn pg_chunk_mcxt<T>(value: &T) -> Option<&HostMemCtx> {
     let ptr = core::ptr::from_ref(value).cast_mut().cast::<u8>();
     #[cfg(feature = "host-pg")]
     // SAFETY: `ptr` is a palloc'd chunk.
@@ -214,7 +214,7 @@ pub(crate) unsafe fn pg_chunk_mcxt<T>(value: &T) -> Option<&HostMemCtx> {
 }
 #[cfg(feature = "testing")]
 #[inline]
-pub(crate) unsafe fn pg_mcxt_allocated(cx: &HostMemCtx) -> usize {
+pub(crate) fn pg_mcxt_allocated(cx: &HostMemCtx) -> usize {
     #[cfg(feature = "host-pg")]
     // SAFETY: `cx` is a live `MemoryContext` or null.
     unsafe {
@@ -226,7 +226,7 @@ pub(crate) unsafe fn pg_mcxt_allocated(cx: &HostMemCtx) -> usize {
     }
 }
 #[inline]
-pub(crate) unsafe fn pg_mem_chunk_space<T>(value: &T) -> usize {
+pub(crate) fn pg_mem_chunk_space<T>(value: &T) -> usize {
     let ptr = core::ptr::from_ref(value).cast_mut();
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     // SAFETY: `ptr` is a palloc'd chunk.
@@ -249,9 +249,9 @@ pub(crate) fn pg_mem_sample() {
 }
 /* ---- Text, float, regex, encoding, TS, options, callback wrappers (op 10..14) ---- */
 #[inline]
-pub(crate) unsafe fn pos_text_slice(doc: &sift_abi::handles::Varlena) -> &[u8] {
+pub(crate) fn pos_text_slice(doc: &sift_abi::handles::Varlena) -> &[u8] {
     #[cfg(feature = "host-pg")]
-    unsafe {
+    {
         crate::index_access::stored::payload(doc)
     }
     #[cfg(not(feature = "host-pg"))]
@@ -268,7 +268,7 @@ pub(crate) fn float_shortest(f: f32) -> String {
     unsafe { unwrap_or_raise(crate::dispatch::Bm25Float { f0: f64::from(f), p0: buf.as_mut_ptr().cast() }.try_run()) };
     String::from_utf8_lossy(CStr::from_bytes_until_nul(&buf).map_or(&[], CStr::to_bytes)).into_owned()
 }
-unsafe fn compile_one_regex<'a>(pat: &[u8], loc: c_int) -> Result<(&'a HostRegex, bool), sift_host::SiftError> {
+fn compile_one_regex<'a>(pat: &[u8], loc: c_int) -> Result<(&'a HostRegex, bool), sift_host::SiftError> {
     let mut rmsg = [0u8; 128];
     let c = unsafe {
         pg_leaf!(crate::dispatch::Bm25Regex; i0: 0, p0: pat.as_ptr().cast_mut(), i1: pat.len() as i64, p2: rmsg.as_mut_ptr(), u0: rmsg.len() as u64)
@@ -282,11 +282,8 @@ unsafe fn compile_one_regex<'a>(pat: &[u8], loc: c_int) -> Result<(&'a HostRegex
     }
     Ok((unsafe { &*c.p1.cast() }, c.b1))
 }
-pub(crate) unsafe fn compile_regex<'a>(
-    slice: &[u8],
-    loc: c_int,
-) -> Result<Option<&'a HostRegex>, sift_host::SiftError> {
-    let (raw_re, backref) = unsafe { compile_one_regex(slice, loc)? };
+pub(crate) fn compile_regex<'a>(slice: &[u8], loc: c_int) -> Result<Option<&'a HostRegex>, sift_host::SiftError> {
+    let (raw_re, backref) = compile_one_regex(slice, loc)?;
     unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Regex; i0: 3, p0: raw_re.as_ptr()).try_run()) };
     if backref {
         return Err(sift_host::SiftError::syntax(format!(
@@ -305,7 +302,7 @@ pub(crate) unsafe fn compile_regex<'a>(
     anchored.extend_from_slice(b"^(?:");
     anchored.extend_from_slice(&slice[opt..]);
     anchored.extend_from_slice(b")$");
-    let (re, _) = unsafe { compile_one_regex(&anchored, loc)? };
+    let (re, _) = compile_one_regex(&anchored, loc)?;
     let pc = match unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 1, p0: re.as_ptr()).try_run() } {
         Ok(pc) => pc,
         Err(e) => {
@@ -326,7 +323,7 @@ pub(crate) unsafe fn compile_regex<'a>(
     }
     Ok(Some(re))
 }
-pub(crate) unsafe fn regex_matches(re: Option<&HostRegex>, text: &[u8]) -> Result<bool, sift_host::SiftError> {
+pub(crate) fn regex_matches(re: Option<&HostRegex>, text: &[u8]) -> Result<bool, sift_host::SiftError> {
     let Some(re) = re else { return Ok(false) };
     let mut rmsg = [0u8; 128];
     let c = unsafe {
@@ -341,7 +338,7 @@ pub(crate) unsafe fn regex_matches(re: Option<&HostRegex>, text: &[u8]) -> Resul
     }
     Ok(c.i2 == 0)
 }
-pub(crate) unsafe fn with_regex_prefix<T>(
+pub(crate) fn with_regex_prefix<T>(
     re: &HostRegex,
     use_prefix: impl FnOnce(&[u8]) -> T,
 ) -> Result<T, sift_host::SiftError> {

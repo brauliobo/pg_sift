@@ -44,7 +44,7 @@ impl CSiftSegment {
 
     /// # Safety
     /// The segment must be open and no other borrow of its dictionary may be live.
-    pub(crate) unsafe fn dict_mut(&mut self) -> &mut crate::dict::SegDict {
+    pub(crate) fn dict_mut(&mut self) -> &mut crate::dict::SegDict {
         // SAFETY: an open segment owns an initialized dictionary.
         unsafe { &mut *self.dict }
     }
@@ -68,34 +68,29 @@ pub(super) const ATTR_POINT_READS: c_int = 16;
 pub(super) const ATTR_POINT_MIN: usize = 8192;
 #[cold]
 #[inline(never)]
-pub(crate) unsafe fn seg_corrupt_err(seg: &CSiftSegment, msg: &core::ffi::CStr) -> SiftError {
-    match unsafe { seg_corrupt_msg(seg.index(), seg.entry.seg_gen, msg) } {
+pub(crate) fn seg_corrupt_err(seg: &CSiftSegment, msg: &core::ffi::CStr) -> SiftError {
+    match seg_corrupt_msg(seg.index(), seg.entry.seg_gen, msg) {
         Err(e) => e,
         Ok(()) => SiftError::corrupt_index(msg.to_string_lossy()),
     }
 }
-pub(super) unsafe fn seg_read_rs(
-    seg: &mut CSiftSegment,
-    off: u64,
-    _len: usize,
-    dst: &mut [u8],
-) -> Result<(), SiftError> {
+pub(super) fn seg_read_rs(seg: &mut CSiftSegment, off: u64, _len: usize, dst: &mut [u8]) -> Result<(), SiftError> {
     seg_sr_read(&mut seg.sr, off, dst)
 }
-pub(super) unsafe fn window_grow<'a, T>(
+pub(super) fn window_grow<'a, T>(
     mcxt: Option<&'a sift_abi::HostMemCtx>,
     old: &mut [core::mem::MaybeUninit<T>],
     need: usize,
     pad: usize,
 ) -> Result<&'a mut [core::mem::MaybeUninit<T>], SiftError> {
-    let new = unsafe { alloc_aligned::<T>(mcxt, need.saturating_add(pad), SIFT_SIMD_ALIGN, false)? };
+    let new = alloc_aligned::<T>(mcxt, need.saturating_add(pad), SIFT_SIMD_ALIGN, false)?;
     if !old.is_empty() {
         unsafe { pg_pfree(old.as_mut_ptr()) };
     }
     Ok(new)
 }
 pub fn sift_seg_init() {}
-pub unsafe fn sift_seg_release_sb(seg: &mut CSiftSegment) {
+pub fn sift_seg_release_sb(seg: &mut CSiftSegment) {
     unsafe {
         let seg = &mut *seg;
         if !seg.docmap.is_null() {
@@ -134,17 +129,15 @@ pub unsafe fn sift_seg_release_sb(seg: &mut CSiftSegment) {
         }
     }
 }
-pub unsafe fn sift_seg_close(seg: &mut CSiftSegment) {
-    unsafe {
-        seg_sr_release(&mut seg.sr);
-        if seg.uncached {
-            sift_seg_release_sb(seg);
-        }
+pub fn sift_seg_close(seg: &mut CSiftSegment) {
+    seg_sr_release(&mut seg.sr);
+    if seg.uncached {
+        sift_seg_release_sb(seg);
     }
 }
 /// # Safety
 /// The context must remain live without resets for the lifetime of the segment.
-pub(crate) unsafe fn open_segment<'cx>(
+pub(crate) fn open_segment<'cx>(
     index: &'cx HostRel,
     entry: &SiftSegEntry,
     mcxt: &'cx HostMemCtx,

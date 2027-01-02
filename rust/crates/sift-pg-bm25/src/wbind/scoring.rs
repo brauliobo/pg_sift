@@ -150,10 +150,10 @@ pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
     }
 }
 /* ---- Direct infallible C-ABI exports ---- */
-pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const SiftDirSnapshot {
+pub extern "C" fn sift_shared_dir(shared: *const c_void) -> *const SiftDirSnapshot {
     unsafe { shared.byte_add(size_of::<CSharedBind>()).cast() }
 }
-pub unsafe fn leaf_weighed<'a>(leaf: &'a CEvalLeaf, term: &[c_char]) -> Option<&'a CLeafTerm> {
+pub fn leaf_weighed<'a>(leaf: &'a CEvalLeaf, term: &[c_char]) -> Option<&'a CLeafTerm> {
     // SAFETY: caller guarantees `leaf.uniq` entries and their term pointers are valid.
     unsafe {
         let uniq = opt_slice(leaf.uniq, leaf.nuniq.max(0) as usize);
@@ -162,7 +162,7 @@ pub unsafe fn leaf_weighed<'a>(leaf: &'a CEvalLeaf, term: &[c_char]) -> Option<&
         uniq.get(idx).map(|&lt| &*lt)
     }
 }
-pub(crate) unsafe fn export_bind<'a>(
+pub(crate) fn export_bind<'a>(
     dir: &SiftDirSnapshot,
     plan: Option<&CSiftPlan>,
     context: &'a sift_abi::HostMemCtx,

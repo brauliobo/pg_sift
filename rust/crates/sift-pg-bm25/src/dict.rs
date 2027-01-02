@@ -68,14 +68,14 @@ fn guarded_visit(
 impl SegDict {
     /// # Safety
     /// `sr` must be open and live as long as `mcxt`, which owns the returned dictionary.
-    pub(crate) unsafe fn open<'a>(
+    pub(crate) fn open<'a>(
         sr: &mut CSiftStreamReader,
         hdr: &CSiftSegHeaderData,
         format: DictFormat,
         mcxt: Option<&'a HostMemCtx>,
     ) -> Result<&'a mut Self, SiftError> {
         // SAFETY: the caller keeps `sr` open for the life of the dictionary.
-        let mut stream = unsafe { StreamRef::new(sr) };
+        let mut stream = StreamRef::new(sr);
         let (dict, idx, end) = (&hdr.sections[SIFT_SEC_DICT], &hdr.sections[SIFT_SEC_DICTIDX], stream.len());
         let mut state = DictReaderState::open(
             &mut stream,
@@ -92,7 +92,7 @@ impl SegDict {
         state.fmt11 = format.fmt11;
         state.slots = format.slots;
         // SAFETY: `mcxt` is a live context.
-        unsafe { own_box(mcxt, Self { stream, mcxt: crate::host::context_ptr(mcxt), state, fst: None }) }
+        own_box(mcxt, Self { stream, mcxt: crate::host::context_ptr(mcxt), state, fst: None })
     }
 
     pub(crate) fn lookup(&mut self, term: &[u8]) -> Result<Option<SiftTermInfo>, SiftError> {

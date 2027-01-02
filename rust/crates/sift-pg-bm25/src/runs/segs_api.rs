@@ -41,7 +41,7 @@ pub fn sift_seg_read_plan_add(plan: &mut CSegReadPlan, seg: &SiftSegEntry) {
 pub fn sift_seg_read_plan_fits(plan: &CSegReadPlan, budget: usize) -> bool {
     sift_rs_seg_read_plan_fits(plan, budget, sift_seg_term_bytes(), sift_seg_sb_bytes())
 }
-pub unsafe fn sift_seg_read_plan_admit(
+pub fn sift_seg_read_plan_admit(
     segs: &[SiftSegEntry],
     max_workers: c_int,
     budget_for: unsafe fn(c_int) -> usize,
@@ -72,7 +72,7 @@ pub unsafe fn sift_seg_read_plan_admit(
         count
     }
 }
-unsafe fn with_readers<T>(
+fn with_readers<T>(
     segs: &mut [&mut CSiftSegment],
     budget: usize,
     terms: bool,
@@ -125,38 +125,37 @@ unsafe fn with_readers<T>(
         result
     }
 }
-pub unsafe fn sift_segs_cuts(
+pub fn sift_segs_cuts(
     segs: &mut [&mut CSiftSegment],
     min_bytes: u64,
     target: usize,
 ) -> Result<Vec<CSiftTermCut>, SiftError> {
     use sift_bm25::seg_read_plan::{SegmentSample, choose_cuts};
-    unsafe {
-        host_in_temp_mcxt(c"sift segment cuts", false, |_| {
-            let mut samples: Vec<SegmentSample> = Vec::new();
-            for seg_ref in segs {
-                let post = seg_ref.header().sections[SIFT_SEC_POSTINGS];
-                let first = samples.len();
-                let mut previous = 0;
-                seg_ref.dict_mut().samples(SEG_SAMPLES as usize, |term, off, nterms| {
-                    if let Some(last) = samples[first..].last_mut() {
-                        last.volume += off - previous;
-                    }
-                    samples.push(SegmentSample { term: term.into(), volume: nterms * TERM_COST });
-                    previous = off;
-                    Ok(())
-                })?;
+
+    host_in_temp_mcxt(c"sift segment cuts", false, |_| {
+        let mut samples: Vec<SegmentSample> = Vec::new();
+        for seg_ref in segs {
+            let post = seg_ref.header().sections[SIFT_SEC_POSTINGS];
+            let first = samples.len();
+            let mut previous = 0;
+            seg_ref.dict_mut().samples(SEG_SAMPLES as usize, |term, off, nterms| {
                 if let Some(last) = samples[first..].last_mut() {
-                    last.volume += (post.off + post.len).saturating_sub(previous);
+                    last.volume += off - previous;
                 }
+                samples.push(SegmentSample { term: term.into(), volume: nterms * TERM_COST });
+                previous = off;
+                Ok(())
+            })?;
+            if let Some(last) = samples[first..].last_mut() {
+                last.volume += (post.off + post.len).saturating_sub(previous);
             }
-            let cuts = choose_cuts(&mut samples, min_bytes, target);
-            pg_mem_sample();
-            Ok(cuts)
-        })
-    }
+        }
+        let cuts = choose_cuts(&mut samples, min_bytes, target);
+        pg_mem_sample();
+        Ok(cuts)
+    })
 }
-pub unsafe fn sift_segs_write_docs<'cx>(
+pub fn sift_segs_write_docs<'cx>(
     segs: &mut [&mut CSiftSegment],
     budget: usize,
     wt: &sift_abi::HostWriteTarget,
@@ -164,44 +163,31 @@ pub unsafe fn sift_segs_write_docs<'cx>(
     score: &CSiftScoreRef,
     mcxt: &'cx sift_abi::HostMemCtx,
 ) -> Result<&'cx mut CSiftSegmentWriter<'cx>, SiftError> {
-    unsafe {
-        let sw = host_in_temp_mcxt(c"sift segment docs", false, |_| {
-            with_readers(segs, budget, false, None, |rd, positions| {
-                let sw = runs_segw_begin(
-                    wt,
-                    seg_gen,
-                    score,
-                    mcxt,
-                    positions,
-                    rd[0].nf,
-                    0,
-                    budget,
-                    super::RunFiles::default(),
-                )?;
-                super::merge_docs::runs_merge_docs_rs(&mut MergeOutput::Segment(sw), rd)?;
-                Ok(sw)
-            })
-        })?;
-        sift_segw_finish_docs(sw);
-        Ok(sw)
-    }
+    let sw = host_in_temp_mcxt(c"sift segment docs", false, |_| {
+        with_readers(segs, budget, false, None, |rd, positions| {
+            let sw =
+                runs_segw_begin(wt, seg_gen, score, mcxt, positions, rd[0].nf, 0, budget, super::RunFiles::default())?;
+            super::merge_docs::runs_merge_docs_rs(&mut MergeOutput::Segment(sw), rd)?;
+            Ok(sw)
+        })
+    })?;
+    sift_segw_finish_docs(sw);
+    Ok(sw)
 }
-pub unsafe fn sift_segs_write_range(
+pub fn sift_segs_write_range(
     segs: &mut [&mut CSiftSegment],
     budget: usize,
     lo: Option<&CSiftTermCut>,
     hi: Option<&CSiftTermCut>,
     writer: &mut CSiftSegmentWriter<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        host_in_temp_mcxt(c"sift segment range", true, |_| {
-            with_readers(segs, budget, true, lo, |rd, positions| {
-                sift_rs_r3_runs_merge_terms(rd, positions, &mut MergeOutput::Segment(writer), hi, budget)
-            })
+    host_in_temp_mcxt(c"sift segment range", true, |_| {
+        with_readers(segs, budget, true, lo, |rd, positions| {
+            sift_rs_r3_runs_merge_terms(rd, positions, &mut MergeOutput::Segment(writer), hi, budget)
         })
-    }
+    })
 }
-pub unsafe fn sift_segs_write(
+pub fn sift_segs_write(
     segs: &mut [&mut CSiftSegment],
     budget: usize,
     wt: &sift_abi::HostWriteTarget,
@@ -271,7 +257,7 @@ impl crate::livestream::SegmentSink for DumpState<'_> {
         self.append(&buf)
     }
 }
-pub unsafe fn sift_run_from_segment<'cx>(
+pub fn sift_run_from_segment<'cx>(
     seg: &mut CSiftSegment,
     mcxt: &'cx sift_abi::HostMemCtx,
 ) -> Option<&'cx mut CSiftRun> {

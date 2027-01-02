@@ -89,8 +89,8 @@ impl KeySpoolHost for KsCtx<'_> {
 
 impl KeySpool {
     // The active context must remain live through close.
-    pub(crate) unsafe fn open(budget: usize) -> Result<Self, SiftError> {
-        let sp = ManuallyDrop::new(unsafe { RunSpool::local(budget)? });
+    pub(crate) fn open(budget: usize) -> Result<Self, SiftError> {
+        let sp = ManuallyDrop::new(RunSpool::local(budget)?);
         Ok(Self { sp, maxoff: 1, last: 0, n: 0, reader: None })
     }
 
