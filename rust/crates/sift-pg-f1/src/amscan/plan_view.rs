@@ -48,7 +48,7 @@ pub(super) unsafe fn plan_rel<'a>(rel: NonNull<Node>) -> PlanRel<'a> {
 ///
 /// # Safety
 /// `rel` stands for a `RelOptInfo` that lives as long as the borrow.
-pub(super) unsafe fn hook_rel(rel: &HostRel) -> PlanRel<'_> {
+pub(super) fn hook_rel(rel: &HostRel) -> PlanRel<'_> {
     // SAFETY: forwarded from the caller.
     unsafe { plan_rel(NonNull::new_unchecked(rel.as_ptr().cast())) }
 }
@@ -73,7 +73,7 @@ pub(crate) struct PlanIndex<'a> {
 }
 /// # Safety
 /// `node` is an `IndexOptInfo` of the planner that lives for `'a`.
-pub(super) unsafe fn plan_index<'a>(node: PgRef<'a, Node>) -> Result<PlanIndex<'a>, SiftError> {
+pub(super) fn plan_index<'a>(node: PgRef<'a, Node>) -> Result<PlanIndex<'a>, SiftError> {
     // SAFETY: the arrays of an index have one entry for each key or column.
     unsafe {
         let r = pg::index_info(node.as_ptr().cast(), false, false);

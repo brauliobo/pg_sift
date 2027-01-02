@@ -43,7 +43,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::types::{sift_flip7_types_key_numeric, sift_flip7_types_nan_numeric};
-unsafe fn am_scan_source(
+fn am_scan_source(
     so: &mut AmScan,
     idx: &HostRel,
     snap: &sift_abi::HostSnap,
@@ -61,12 +61,12 @@ unsafe fn am_scan_source(
         Ok(())
     }
 }
-pub(crate) unsafe fn scan_begin_pg_try(scan: &HostIndexScan, so: &mut AmScan, lazy: bool) -> Result<(), SiftError> {
+pub(crate) fn scan_begin_pg_try(scan: &HostIndexScan, so: &mut AmScan, lazy: bool) -> Result<(), SiftError> {
     let fields = scan_fields(scan);
     let snap = fields.snapshot()?;
     let crate::amscan::pg::ScanFields { idx, nkeys, want_itup, is_mvcc, .. } = fields;
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(so.cxt) };
-    let info = unsafe { col_rel_scan_info(idx)? };
+    let info = col_rel_scan_info(idx)?;
     let (natts, ncols, rowkey) = (info.natts, info.defs.len() as c_int, info.rowkey);
     let rm = rel_meta_info(idx)?;
     unsafe {
@@ -148,11 +148,14 @@ pub(crate) unsafe fn scan_begin_pg_try(scan: &HostIndexScan, so: &mut AmScan, la
     unsafe { pg::pgstat_count_index_scan(idx.as_ptr(), core::ptr::from_mut(so.source.get()?).cast(), scan.as_ptr()) }?;
     Ok(())
 }
-pub(crate) unsafe fn tomb_hides_pg_try(
+pub(crate) fn tomb_hides_pg_try(
     so: &AmScan,
     snap: &sift_abi::HostSnap,
     tid: &CItemPointerData,
 ) -> Result<bool, SiftError> {
+    if so.log.is_null() {
+        return Ok(false);
+    }
     unsafe {
         for e in (*so.log.cast::<CSiftTombLog>()).find(tid_to_key_d(tid))? {
             if e.kind != SIFT_TOMB_LOCK && tomb_verdict(&*snap.as_ptr(), e)? == SIFT_TOMB_DELETES {
@@ -163,17 +166,18 @@ pub(crate) unsafe fn tomb_hides_pg_try(
         Ok(false)
     }
 }
-pub(crate) unsafe fn tbm_add_tuples_try(
+pub(crate) fn tbm_add_tuples_try(
     tbm: &mut sift_pg_base::sys::pg::TIDBitmap,
     tids: &[CItemPointerData],
     recheck: bool,
 ) -> Result<(), SiftError> {
+    let n = c_int::try_from(tids.len()).map_err(|_| SiftError::invariant("too many TIDs for TIDBitmap"))?;
     let tbm = ptr::from_mut(tbm).cast();
-    let (tids, n) = (tids.as_ptr().cast_mut(), tids.len() as c_int);
+    let tids = tids.as_ptr().cast_mut();
     unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::tbm_add_tuples(tbm, tids.cast(), n, recheck)) }
 }
-pub(crate) unsafe fn returns_str_pg(desc: &sift_abi::PgTupleDesc, a: c_int, nleaves: c_int, json: bool) -> bool {
-    let (t, _, _, _) = unsafe { tdesc_attr(desc, a - 1, 0) };
+pub(crate) fn returns_str_pg(desc: &sift_abi::PgTupleDesc, a: c_int, nleaves: c_int, json: bool) -> bool {
+    let (t, _, _, _) = tdesc_attr(desc, a - 1, 0);
     !json && nleaves == 1 && (t == TEXTOID || t == VARCHAROID || t == UUIDOID)
 }
 fn fixed(def: &SiftColDef) -> bool {
@@ -190,11 +194,11 @@ fn fixed(def: &SiftColDef) -> bool {
             | SIFT_COLT_FLOAT8
     )
 }
-pub(crate) unsafe fn amcanreturn_pg_try(index: &HostRel, attno: c_int) -> Result<bool, SiftError> {
+pub(crate) fn amcanreturn_pg_try(index: &HostRel, attno: c_int) -> Result<bool, SiftError> {
     if unsafe { sift_index_known_out(index.as_ptr()) } {
         return Ok(false);
     }
-    let info = unsafe { col_rel_scan_info(index)? };
+    let info = col_rel_scan_info(index)?;
     let a = attno as usize;
     let Some([def]) = info.leaves(a) else { return Ok(false) };
     Ok(!info.name[a]
@@ -274,7 +278,7 @@ impl<'a> IndexTupleValues<'a> {
         }
     }
 }
-unsafe fn am_heap_str(
+fn am_heap_str(
     scan: &HostIndexScan,
     so: &mut AmScan,
     attno: c_int,
@@ -302,7 +306,7 @@ unsafe fn am_heap_str(
         Ok((v, isn))
     }
 }
-unsafe fn am_fast_init(scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> {
+fn am_fast_init(scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> {
     let crate::amscan::pg::ScanFields { idx, desc, .. } = scan_fields(scan);
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(so.cxt) };
     let vals = [0usize; INDEX_MAX_KEYS];
@@ -406,7 +410,7 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
     }
     Ok(())
 }
-pub(crate) unsafe fn emit_tuple_pg_try(scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> {
+pub(crate) fn emit_tuple_pg_try(scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> {
     let crate::amscan::pg::ScanFields { desc, want_itup, .. } = scan_fields(scan);
     unsafe {
         let tid = so.tids[so.pos];

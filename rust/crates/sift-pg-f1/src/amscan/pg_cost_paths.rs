@@ -78,7 +78,7 @@ pub(super) fn cost_env() -> CostEnv {
         col_am_oid: r.7,
     }
 }
-pub(super) unsafe fn is_scope_journal_rel(rel: &HostRel) -> Result<bool, SiftError> {
+pub(super) fn is_scope_journal_rel(rel: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         let rk = opt_cstr(rel, 0).map_or(core::ptr::null(), core::ffi::CStr::as_ptr);
         let rc = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel.as_ptr()).try_run()?;
@@ -182,7 +182,7 @@ struct ClauseRange<'p> {
     hi: i64,
     set: Option<&'p [i64]>,
 }
-unsafe fn clause_range<'p>(
+fn clause_range<'p>(
     root: &HostPlannerInfo,
     opfamily: u32,
     clause: Option<PgRef<'p, Node>>,
@@ -263,7 +263,7 @@ fn ios_var_columns(index: &PlanIndex<'_>, rel: &PlanRel<'_>) -> Result<c_int, Si
     Ok(text.count() as c_int)
 }
 /// The selectivity of the restrictions of `path` taken together.
-pub(crate) unsafe fn sift_cpg_amcost_range_sel(
+pub(crate) fn sift_cpg_amcost_range_sel(
     root: &HostPlannerInfo,
     path: PgRef<'_, Node>,
     clauses: &[PgRef<'_, Node>],
@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_cpg_amcost_range_sel(
     }
 }
 /// What the cost of a scan of `path` is computed from.
-pub(crate) unsafe fn sift_cpg_amcost_extract<'p>(
+pub(crate) fn sift_cpg_amcost_extract<'p>(
     root: &'p HostPlannerInfo,
     path: PgRef<'p, Node>,
     loop_count: f64,
@@ -385,7 +385,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract<'p>(
     }
 }
 /// One restriction `ri` on the column `col`.
-unsafe fn cost_qual<'p>(
+fn cost_qual<'p>(
     root: &HostPlannerInfo,
     rel: &PlanRel<'_>,
     input: &CostInput<'p>,

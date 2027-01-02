@@ -43,7 +43,7 @@ impl<'a> ScanFields<'a> {
     pub fn snapshot(&self) -> Result<&'a sift_abi::HostSnap, SiftError> {
         self.snap.ok_or_else(|| inv_err("missing index scan snapshot"))
     }
-    pub unsafe fn owner(&self) -> Result<sift_pg_base::pg::PgOwned<'a, AmScan>, SiftError> {
+    pub fn owner(&self) -> Result<sift_pg_base::pg::PgOwned<'a, AmScan>, SiftError> {
         unsafe { sift_pg_base::pg::PgOwned::from_opaque(self.state) }
     }
 }
@@ -61,30 +61,27 @@ pub(super) fn scan_fields(scan: &HostIndexScan) -> ScanFields<'_> {
         }
     }
 }
-pub(super) unsafe fn scan_opaque(scan: &HostIndexScan) -> Result<&mut AmScan, SiftError> {
-    unsafe { scan_fields(scan).owner()? }.into_mut().ok_or_else(|| inv_err("index scan has ended"))
+pub(super) fn scan_opaque(scan: &HostIndexScan) -> Result<&mut AmScan, SiftError> {
+    scan_fields(scan).owner()?.into_mut().ok_or_else(|| inv_err("index scan has ended"))
 }
 #[inline]
-pub(super) unsafe fn tdesc_attr(
-    desc: &sift_abi::PgTupleDesc,
-    att_idx: i32,
-    align_off: usize,
-) -> (u32, i32, bool, usize) {
-    // SAFETY: the caller names an attribute of the descriptor.
+pub(super) fn tdesc_attr(desc: &sift_abi::PgTupleDesc, att_idx: i32, align_off: usize) -> (u32, i32, bool, usize) {
+    let natts = unsafe { sift_pg_base::sys::pg_tupdesc_natts(ptr::from_ref(desc).cast()) };
+    assert!(att_idx >= 0 && att_idx < natts, "attribute index {att_idx} out of range (natts={natts})");
     let r = unsafe { pg::att_align_nominal(desc.as_ptr().cast(), att_idx, align_off as u64) };
     (r.0, r.1, r.2, r.3 as usize)
 }
 /// Forms an index tuple in the current context: its bytes, and the offset of the values in it.
-///
-/// # Safety
-/// `vals` and `nulls` cover every attribute of `desc`, and the tuple is not used past its context.
 #[inline]
-pub(super) unsafe fn form_index_tuple<'a>(
+pub(super) fn form_index_tuple<'a>(
     desc: &sift_abi::PgTupleDesc,
     vals: &[usize],
     nulls: &[bool],
 ) -> Result<(&'a mut [u8], usize), SiftError> {
-    // SAFETY: forwarded from the caller; PostgreSQL returns a new chunk of the size it names.
+    let natts = unsafe { sift_pg_base::sys::pg_tupdesc_natts(ptr::from_ref(desc).cast()) }.max(0) as usize;
+    if vals.len() < natts || nulls.len() < natts {
+        return Err(SiftError::invariant("index tuple values/nulls shorter than tuple descriptor"));
+    }
     unsafe {
         let r = pg::index_form_tuple(desc.as_ptr().cast(), vals.as_ptr().cast(), nulls.as_ptr())?;
         Ok((opt_slice_mut(r.0.cast(), r.2 as usize), r.1 as usize))
@@ -122,7 +119,7 @@ impl RelScanInfo<'_> {
     }
 }
 #[inline]
-pub(super) unsafe fn col_rel_scan_info(index: &HostRel) -> Result<RelScanInfo<'_>, SiftError> {
+pub(super) fn col_rel_scan_info(index: &HostRel) -> Result<RelScanInfo<'_>, SiftError> {
     unsafe {
         let r = pg_leaf!(RootOptions; i32s_0: 4, p0: index.as_ptr()).try_run()?;
         let n = r.i32s_2.max(0) as usize + 1;
@@ -168,31 +165,31 @@ pub(super) struct OrdTuples {
 impl OrdTuples {
     /// # Safety
     /// The context current now outlives the tuples.
-    pub(super) unsafe fn form(scan: &HostIndexScan, pair: bool) -> Result<Self, SiftError> {
+    pub(super) fn form(scan: &HostIndexScan, pair: bool) -> Result<Self, SiftError> {
         let desc = scan_fields(scan).desc;
         // SAFETY: an ordered scan has these attributes.
-        let (otype, attlen, _, _) = unsafe { tdesc_attr(desc, i32::from(pair), 0) };
+        let (otype, attlen, _, _) = tdesc_attr(desc, i32::from(pair), 0);
         let mut vals = [0usize; INDEX_MAX_KEYS];
         let mut nulls = [true; INDEX_MAX_KEYS];
         let probe: i64 = 0x0102_0304_0506_0708;
         let gprobe: i64 = 0x1112_1314_1516_1718;
         let group = pair.then(|| {
             // SAFETY: a pair scan has two attributes.
-            let (gtype, gattlen, _, _) = unsafe { tdesc_attr(desc, 0, 0) };
+            let (gtype, gattlen, _, _) = tdesc_attr(desc, 0, 0);
             nulls[0] = false;
             vals[0] = sift_abi::datum::from_int(gtype, gprobe);
             (gtype, gattlen)
         });
         // SAFETY: the arrays cover every key, and the caller keeps the context.
-        let (ntup, goffn) = unsafe { form_index_tuple(desc, &vals, &nulls)? };
+        let (ntup, goffn) = form_index_tuple(desc, &vals, &nulls)?;
         let key = usize::from(pair);
         nulls[key] = false;
         vals[key] = sift_abi::datum::from_int(otype, probe);
         // SAFETY: as above.
-        let (ktup, start) = unsafe { form_index_tuple(desc, &vals, &nulls)? };
+        let (ktup, start) = form_index_tuple(desc, &vals, &nulls)?;
         let koff = match group {
             // SAFETY: the second attribute follows the first.
-            Some((_, len)) => unsafe { tdesc_attr(desc, 1, start + len as usize).3 },
+            Some((_, len)) => tdesc_attr(desc, 1, start + len as usize).3,
             None => start,
         };
         let mut chk = ktup.to_vec();
@@ -251,8 +248,8 @@ impl OrdTuples {
         Ok(PairKey::Value(int_key_pg(self.gtype, arg as usize)?))
     }
 }
-pub(crate) unsafe fn ord_open_heap_first_pg_try(scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> {
-    unsafe {
+pub(crate) fn ord_open_heap_first_pg_try(scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> {
+    {
         let idx = scan_fields(scan).idx;
         let rm = rel_meta_info(idx)?;
         so.open_heap(rm.indrelid)?;
@@ -262,7 +259,7 @@ pub(crate) unsafe fn ord_open_heap_first_pg_try(scan: &HostIndexScan, so: &mut A
         Ok(())
     }
 }
-pub(super) unsafe fn fetch_heap_tuple(
+pub(super) fn fetch_heap_tuple(
     so: &mut AmScan,
     snap: &sift_abi::HostSnap,
     tid: &CItemPointerData,
@@ -286,7 +283,7 @@ pub(super) unsafe fn fetch_heap_tuple(
     }
 }
 /// The key the heap has at `tid`, `Some(None)` for NULL, or `None` when the row is not visible in the group `gcur`.
-pub(super) unsafe fn ord_heap_key_pg_try(
+pub(super) fn ord_heap_key_pg_try(
     scan: &HostIndexScan,
     so: &mut AmScan,
     tuples: &OrdTuples,
@@ -364,9 +361,9 @@ impl OrdSort {
         }
     }
 }
-pub(crate) unsafe fn ord_check_open_pg_try(scan: &HostIndexScan, ordpair: bool) -> Result<(), SiftError> {
+pub(crate) fn ord_check_open_pg_try(scan: &HostIndexScan, ordpair: bool) -> Result<(), SiftError> {
     let crate::amscan::pg::ScanFields { desc, nkeys, .. } = scan_fields(scan);
-    let (typid, _, _, _) = unsafe { tdesc_attr(desc, 0, 0) };
+    let (typid, _, _, _) = tdesc_attr(desc, 0, 0);
     if !((nkeys == 0 || (ordpair && nkeys == 1)) && sift_col_ordered_type(typid)) {
         return Err(inv_err("an ordered scan with an index condition or a column it cannot order"));
     }
@@ -381,7 +378,7 @@ pub(crate) fn ord_index_rel(scan: &HostIndexScan) -> &HostRel {
 pub(crate) fn ord_snapshot(scan: &HostIndexScan) -> Result<&sift_abi::HostSnap, SiftError> {
     scan_fields(scan).snapshot()
 }
-pub(crate) unsafe fn fetch_end_pg(so: &mut AmScan) {
+pub(crate) fn fetch_end_pg(so: &mut AmScan) {
     unsafe {
         if !so.slot.is_null() {
             let mut r = pg_leaf!(RootPage; i32s_0: 7, p0: so.slot, b1: true);
@@ -395,17 +392,13 @@ pub(crate) unsafe fn fetch_end_pg(so: &mut AmScan) {
         }
     }
 }
-pub(crate) unsafe fn amrescan_copy_keys(scan: &HostIndexScan, keys: &[sift_pg_base::sys::pg::ScanKeyData]) {
+pub(crate) fn amrescan_copy_keys(scan: &HostIndexScan, keys: &[sift_pg_base::sys::pg::ScanKeyData]) {
     let keys = if keys.is_empty() { ptr::null_mut() } else { keys.as_ptr().cast_mut().cast() };
     unsafe {
         let _ = pg::scan_keys(scan.as_ptr(), keys);
     };
 }
-pub(crate) unsafe fn amendscan_finish_pg_try(
-    scan: &HostIndexScan,
-    so: &mut AmScan,
-    dirty_rows: i64,
-) -> Result<(), SiftError> {
+pub(crate) fn amendscan_finish_pg_try(scan: &HostIndexScan, so: &mut AmScan, dirty_rows: i64) -> Result<(), SiftError> {
     unsafe {
         let idx = scan_fields(scan).idx;
         let rm = rel_meta_info(idx)?;

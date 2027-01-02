@@ -256,9 +256,9 @@ impl OrdScan {
         Ok(())
     }
     /// Reads every row of the sources and sorts them.
-    unsafe fn sort_all(&mut self, scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> {
+    fn sort_all(&mut self, scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> {
         // SAFETY: the batch is read before the next one replaces it.
-        while let Some(batch) = unsafe { unordered_batch_impl(scan, so, self.pair)? } {
+        while let Some(batch) = unordered_batch_impl(scan, so, self.pair)? {
             for (r, tid) in batch.tids.iter().enumerate() {
                 let tid = tid_to_key_d(tid);
                 let (values, isnull) = batch.second.unwrap_or((batch.vals, batch.nulls));
@@ -309,7 +309,7 @@ impl OrdScan {
         }
         Ok(GroupStep::Unordered)
     }
-    unsafe fn open_pair(&mut self, scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> {
+    fn open_pair(&mut self, scan: &HostIndexScan, so: &mut AmScan) -> Result<(), SiftError> {
         let only = match self.tuples.pair_key(scan)? {
             PairKey::Null => {
                 self.bygroup = true;
@@ -332,19 +332,19 @@ impl OrdScan {
             self.groups = None;
         }
         // SAFETY: forwarded from the caller.
-        unsafe { self.sort_all(scan, so) }
+        self.sort_all(scan, so)
     }
     /// Opens the scan and hangs it on `so`.
-    unsafe fn open(scan: &HostIndexScan, so: &mut AmScan, desc: bool) -> Result<(), SiftError> {
+    fn open(scan: &HostIndexScan, so: &mut AmScan, desc: bool) -> Result<(), SiftError> {
         // SAFETY: `so` is the state of `scan`.
-        unsafe { ord_open_heap_first_pg_try(scan, so)? };
+        ord_open_heap_first_pg_try(scan, so)?;
         let cx = allocset_create(unsafe { so.cxt.as_ref() }, c"sift_col ordered scan")?.into_raw();
         // SAFETY: the context is deleted by `ordered_end_impl`, after the scan that borrows it.
         let cx = unsafe { sift_pg_base::pg::context(cx) };
         // SAFETY: the tuples and the source stay in this context.
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
         // SAFETY: the context is current.
-        let tuples = unsafe { OrdTuples::form(scan, so.ordpair)? };
+        let tuples = OrdTuples::form(scan, so.ordpair)?;
         let src = unsafe {
             ColumnScanSource::open(
                 so.heap()?,
@@ -385,7 +385,7 @@ impl OrdScan {
         if o.pair {
             (o.gleaf, o.kleaf) = (leaf(1), leaf(2));
             // SAFETY: forwarded from the caller.
-            return unsafe { o.open_pair(scan, so) };
+            return o.open_pair(scan, so);
         }
         let spec = OrdSpec { leaf: leaf(1), rows: ORD_ROWS, desc, nulls_first: desc, collid: 0 };
         // SAFETY: the source closes after the scan drops its merge.
@@ -420,7 +420,7 @@ impl OrdScan {
             }
         }
     }
-    unsafe fn next(&mut self, scan: &HostIndexScan, so: &mut AmScan) -> Result<bool, SiftError> {
+    fn next(&mut self, scan: &HostIndexScan, so: &mut AmScan) -> Result<bool, SiftError> {
         if let Some(sort) = &mut self.sort {
             let Some(row) = sort.next()? else { return Ok(false) };
             self.gcur = row.g;
@@ -482,7 +482,7 @@ impl OrdScan {
             }
             if state == SIFT_GORD_UNKNOWN || (want_itup && state == SIFT_GORD_CHECK) {
                 // SAFETY: `so` is the state of `scan`.
-                let held = unsafe { ord_heap_key_pg_try(scan, so, &self.tuples, self.gcur, &tid)? };
+                let held = ord_heap_key_pg_try(scan, so, &self.tuples, self.gcur, &tid)?;
                 if held != Some((!isnull).then_some(key)) {
                     continue;
                 }
@@ -492,11 +492,11 @@ impl OrdScan {
         }
     }
 }
-pub(crate) unsafe fn ordered_next_impl(scan: &HostIndexScan, so: &mut AmScan, dir: c_int) -> Result<bool, SiftError> {
+pub(crate) fn ordered_next_impl(scan: &HostIndexScan, so: &mut AmScan, dir: c_int) -> Result<bool, SiftError> {
     let first = so.ord.is_none();
     if first {
         // SAFETY: `so` is the state of `scan`.
-        unsafe {
+        {
             ord_check_open_pg_try(scan, so.ordpair)?;
             OrdScan::open(scan, so, dir < 0)?;
         }
@@ -506,7 +506,7 @@ pub(crate) unsafe fn ordered_next_impl(scan: &HostIndexScan, so: &mut AmScan, di
     let o = unsafe { held.as_mut() };
     if first && o.merge.is_none() && !o.pair {
         // SAFETY: `so` is the state of `scan`.
-        unsafe { o.sort_all(scan, so)? };
+        o.sort_all(scan, so)?;
     }
     if let Some(marks) = &mut o.marks
         && let Some(m) = marks.again()?
@@ -515,9 +515,9 @@ pub(crate) unsafe fn ordered_next_impl(scan: &HostIndexScan, so: &mut AmScan, di
         return Ok(true);
     }
     // SAFETY: as above.
-    unsafe { o.next(scan, so) }
+    o.next(scan, so)
 }
-pub(crate) unsafe fn ordered_end_impl(so: &mut AmScan) -> Result<(), SiftError> {
+pub(crate) fn ordered_end_impl(so: &mut AmScan) -> Result<(), SiftError> {
     let Some(held) = so.ord.take() else { return Ok(()) };
     // SAFETY: `open` made the box in `so.cxt`, and `so.ord` no longer holds it.
     let Some(mut o) = (unsafe { PgBox::from_raw(held.as_ptr()) }) else { return Ok(()) };

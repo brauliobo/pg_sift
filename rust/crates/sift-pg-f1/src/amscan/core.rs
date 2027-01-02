@@ -21,7 +21,7 @@ use sift_abi::bits::{bit_clear, bit_test};
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-unsafe fn col_scan_end_impl(so: &mut AmScan) -> Result<(), SiftError> {
+fn col_scan_end_impl(so: &mut AmScan) -> Result<(), SiftError> {
     unsafe {
         ordered_end_impl(so)?;
         fetch_end_pg(so);
@@ -46,7 +46,7 @@ unsafe fn col_scan_end_impl(so: &mut AmScan) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn add_bitmap(
+fn add_bitmap(
     so: &mut AmScan,
     snap: &sift_abi::HostSnap,
     tbm: &mut sift_pg_base::sys::pg::TIDBitmap,
@@ -56,14 +56,14 @@ unsafe fn add_bitmap(
     if !so.log.is_null() {
         kept = 0;
         for i in 0..so.tids.len() {
-            if !unsafe { tomb_hides_pg_try(so, snap, &so.tids[i])? } {
+            if !tomb_hides_pg_try(so, snap, &so.tids[i])? {
                 so.tids[kept] = so.tids[i];
                 kept += 1;
             }
         }
     }
     if kept > 0 {
-        unsafe { tbm_add_tuples_try(tbm, &so.tids[..kept], recheck)? };
+        tbm_add_tuples_try(tbm, &so.tids[..kept], recheck)?;
     }
     Ok(kept as i64)
 }
@@ -89,11 +89,7 @@ unsafe fn keep_unit(
         Ok(kept)
     }
 }
-unsafe fn col_scan_unit(
-    so: &mut AmScan,
-    snap: &sift_abi::HostSnap,
-    tuple: Option<&HostIndexScan>,
-) -> Result<bool, SiftError> {
+fn col_scan_unit(so: &mut AmScan, snap: &sift_abi::HostSnap, tuple: Option<&HostIndexScan>) -> Result<bool, SiftError> {
     unsafe {
         let mut unit = SiftColUnitC::default();
         let mut sel = SiftColSelC::default();
@@ -142,7 +138,7 @@ pub(crate) struct FastBatch<'a> {
     pub second: Option<(&'a [i64], Option<&'a [u64]>)>,
 }
 /// The next unit of an ordered scan that sorts. The batch is the one of `so` until the next call.
-pub(crate) unsafe fn unordered_batch_impl<'a>(
+pub(crate) fn unordered_batch_impl<'a>(
     scan: &HostIndexScan,
     so: &'a mut AmScan,
     pair: bool,
@@ -169,8 +165,8 @@ pub(crate) unsafe fn unordered_batch_impl<'a>(
         Ok(Some(FastBatch { tids: &so.tids, vals, nulls, second }))
     }
 }
-unsafe fn col_unordered_next(scan: &HostIndexScan, so: &mut AmScan) -> Result<bool, SiftError> {
-    unsafe {
+fn col_unordered_next(scan: &HostIndexScan, so: &mut AmScan) -> Result<bool, SiftError> {
+    {
         if !so.started {
             scan_begin_pg_try(scan, so, true)?;
         }
@@ -205,10 +201,7 @@ unsafe fn col_unordered_next(scan: &HostIndexScan, so: &mut AmScan) -> Result<bo
         Ok(true)
     }
 }
-pub(super) unsafe fn bitmap(
-    scan: &HostIndexScan,
-    tbm: &mut sift_pg_base::sys::pg::TIDBitmap,
-) -> Result<i64, SiftError> {
+pub(super) fn bitmap(scan: &HostIndexScan, tbm: &mut sift_pg_base::sys::pg::TIDBitmap) -> Result<i64, SiftError> {
     unsafe {
         let so = scan_opaque(scan)?;
         let snap = ord_snapshot(scan)?;
@@ -223,24 +216,21 @@ pub(super) unsafe fn bitmap(
         Ok(ntids)
     }
 }
-pub(super) unsafe fn next_tuple(scan: &HostIndexScan, dir: c_int) -> Result<bool, SiftError> {
-    unsafe {
+pub(super) fn next_tuple(scan: &HostIndexScan, dir: c_int) -> Result<bool, SiftError> {
+    {
         let so = scan_opaque(scan)?;
         if so.ordered { ordered_next_impl(scan, so, dir) } else { col_unordered_next(scan, so) }
     }
 }
-pub(super) unsafe fn rescan(
-    scan: &HostIndexScan,
-    keys: &[sift_pg_base::sys::pg::ScanKeyData],
-) -> Result<(), SiftError> {
-    unsafe {
+pub(super) fn rescan(scan: &HostIndexScan, keys: &[sift_pg_base::sys::pg::ScanKeyData]) -> Result<(), SiftError> {
+    {
         col_scan_end_impl(scan_opaque(scan)?)?;
         amrescan_copy_keys(scan, keys);
     }
     Ok(())
 }
-pub(super) unsafe fn end_scan(scan: &HostIndexScan) -> Result<(), SiftError> {
-    unsafe {
+pub(super) fn end_scan(scan: &HostIndexScan) -> Result<(), SiftError> {
+    {
         let owner = scan_fields(scan).owner()?;
         let mut so = owner.take().ok_or_else(|| SiftError::invariant("index scan has ended"))?;
         ordered_end_impl(&mut so)?;
@@ -250,11 +240,11 @@ pub(super) unsafe fn end_scan(scan: &HostIndexScan) -> Result<(), SiftError> {
         amendscan_finish_pg_try(scan, &mut so, dirty)
     }
 }
-pub unsafe fn sift_col_returns_str(desc: &sift_abi::PgTupleDesc, a: c_int, nleaves: c_int, json: bool) -> bool {
-    unsafe { returns_str_pg(desc, a, nleaves, json) }
+pub fn sift_col_returns_str(desc: &sift_abi::PgTupleDesc, a: c_int, nleaves: c_int, json: bool) -> bool {
+    returns_str_pg(desc, a, nleaves, json)
 }
-pub(super) unsafe fn position(scan: &HostIndexScan, restore: bool) -> Result<(), SiftError> {
-    let so = unsafe { scan_opaque(scan)? };
+pub(super) fn position(scan: &HostIndexScan, restore: bool) -> Result<(), SiftError> {
+    let so = scan_opaque(scan)?;
     if !so.ordered {
         let message =
             if restore { c"only ordered scan restores position" } else { c"only ordered scan marks position" };

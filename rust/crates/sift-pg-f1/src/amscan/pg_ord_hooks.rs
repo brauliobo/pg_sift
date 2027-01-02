@@ -50,7 +50,7 @@ fn ordered_pair_mode(indexoid: u32, tuples: f64) -> Result<bool, SiftError> {
     }
 }
 /// The restriction `gvar = value` of a relation, which fixes the group of a pair scan.
-unsafe fn group_equality<'a>(
+fn group_equality<'a>(
     rel: &PlanRel<'a>,
     gvar: PgRef<'_, Node>,
     gvtype: u32,
@@ -100,7 +100,7 @@ struct Paths<'p> {
 }
 impl Paths<'_> {
     /// An index path of `index` in the order of `keys`, in direction `dir`.
-    unsafe fn push_ordered(
+    fn push_ordered(
         &mut self,
         index: PgRef<'_, Node>,
         clauses: Option<PgRef<'_, Node>>,
@@ -115,7 +115,7 @@ impl Paths<'_> {
         self.added.push(path.cast());
         Ok(())
     }
-    unsafe fn add_pairs(
+    fn add_pairs(
         &mut self,
         index: &PlanIndex<'_>,
         gvar: PgRef<'_, Node>,
@@ -184,7 +184,7 @@ impl Paths<'_> {
             Ok(())
         }
     }
-    unsafe fn add_ordered(&mut self, index: &PlanIndex<'_>) -> Result<(), SiftError> {
+    fn add_ordered(&mut self, index: &PlanIndex<'_>) -> Result<(), SiftError> {
         unsafe {
             let env = cost_env();
             let k0 = index.keys[0];
@@ -229,14 +229,14 @@ impl Paths<'_> {
     }
 }
 /// The variable an index returns as its `at`-th column and its type, when an ordered scan can order it.
-unsafe fn ordered_var<'a>(index: &PlanIndex<'a>, at: usize) -> Option<(PgRef<'a, Node>, u32)> {
+fn ordered_var<'a>(index: &PlanIndex<'a>, at: usize) -> Option<(PgRef<'a, Node>, u32)> {
     let te = index.targets.get(at)?;
     let (expr, _) = unsafe { pg::resname(&*te.as_ptr().cast()) };
     let var = expr.and_then(|n| unsafe { PgRef::from_raw(n.as_ptr().cast::<Node>()) })?;
     let info = node_inspect(Some(var));
     (info.0 == TAG_VAR && sift_col_ordered_type(info.1)).then_some((var, info.1))
 }
-unsafe fn add_ordered_paths_pg_try(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
+fn add_ordered_paths_pg_try(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let plan = hook_rel(rel);
         let root_ptr = root.as_ptr();
@@ -254,7 +254,7 @@ unsafe fn add_ordered_paths_pg_try(root: &HostPlannerInfo, rel: &HostRel) -> Res
         Ok(())
     }
 }
-unsafe fn probe_loops(root: &HostPlannerInfo, outer: PgSet<'_>) -> f64 {
+fn probe_loops(root: &HostPlannerInfo, outer: PgSet<'_>) -> f64 {
     let mut loops = 0.0f64;
     let rels = unsafe { sift_pg_base::sys::pg_planner_rels(ptr::from_ref(root).cast()).cast::<*mut Node>() };
     for x in outer.iter() {
@@ -267,9 +267,9 @@ unsafe fn probe_loops(root: &HostPlannerInfo, outer: PgSet<'_>) -> f64 {
     }
     loops.max(1.0)
 }
-unsafe fn add_address_paths(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
+fn add_address_paths(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
     let env = cost_env();
-    let plan = unsafe { hook_rel(rel) };
+    let plan = hook_rel(rel);
     let root_ptr = root.as_ptr();
     let mut added = Vec::new();
     for p in plan.paths.iter().flatten() {
@@ -283,7 +283,7 @@ unsafe fn add_address_paths(root: &HostPlannerInfo, rel: &HostRel) -> Result<(),
         if unsafe { pg::index_info(path.index.as_ptr(), false, false) }.8 != env.col_am_oid {
             continue;
         }
-        let loops = unsafe { probe_loops(root, path.outer) };
+        let loops = probe_loops(root, path.outer);
         let bitmap = unsafe {
             pg::index_path(
                 root_ptr,
@@ -330,7 +330,7 @@ fn index_holds_columns_read(
     used.pull(query.having, relid)?;
     Ok(used.iter().all(|attno| index.keys.contains(&attno)))
 }
-unsafe fn point_lookup_qual(
+fn point_lookup_qual(
     qual: PgRef<'_, Node>,
     index: &PlanIndex<'_>,
     rel: &PlanRel<'_>,
@@ -387,7 +387,7 @@ unsafe fn point_lookup_qual(
     let per_key = if distinct < 0.0 { 1.0 / -distinct } else { rel.tuples / distinct.max(1.0) };
     Ok(per_key <= 16.0 && keys * per_key <= 1024.0)
 }
-unsafe fn point_lookup_only(
+fn point_lookup_only(
     root: &HostPlannerInfo,
     query: &pg::F1PlannerInfo<'_>,
     index: &PlanIndex<'_>,
@@ -428,7 +428,7 @@ unsafe fn point_lookup_only(
         Ok(true)
     }
 }
-unsafe fn plain_index_for_rows_only(
+fn plain_index_for_rows_only(
     root: &HostPlannerInfo,
     query: &pg::F1PlannerInfo<'_>,
     index: &PlanIndex<'_>,
@@ -445,8 +445,7 @@ unsafe fn plain_index_for_rows_only(
         if (!agg_query && !query.topn) || index.types.iter().any(|&t| t != ANYELEMENTOID) {
             return Ok(());
         }
-        if !index_holds_columns_read(query, index, rel.relid)? || unsafe { point_lookup_only(root, query, index, rel)? }
-        {
+        if !index_holds_columns_read(query, index, rel.relid)? || point_lookup_only(root, query, index, rel)? {
             return Ok(());
         }
         unsafe { pg::index_info(node, true, true) };
@@ -469,18 +468,18 @@ unsafe fn plain_index_for_rows_only(
     }
     Ok(())
 }
-pub(crate) unsafe fn adjust_indexes_impl(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
+pub(crate) fn adjust_indexes_impl(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
     let env = cost_env();
     let query = pg::query_info(root);
-    let mut plan = unsafe { hook_rel(rel) };
+    let mut plan = hook_rel(rel);
     let mut list = plan.indexes;
     let mut i = 0;
     while let Some(node) = list.get(i) {
-        let index = unsafe { plan_index(node)? };
+        let index = plan_index(node)?;
         if index.am == env.col_am_oid {
             if !index.partial {
                 let idx = OpenRel::<IndexRel>::open(index.oid, LockMode::NO_LOCK)?;
-                let journal = unsafe { is_scope_journal_rel(&idx) };
+                let journal = is_scope_journal_rel(&idx);
                 drop(idx);
                 if journal? {
                     let shorter = unsafe {
@@ -494,7 +493,7 @@ pub(crate) unsafe fn adjust_indexes_impl(root: &HostPlannerInfo, rel: &HostRel) 
                     continue;
                 }
             }
-            unsafe { plain_index_for_rows_only(root, &query, &index, &plan, &env)? };
+            plain_index_for_rows_only(root, &query, &index, &plan, &env)?;
             if !env.enable_col_scan {
                 unsafe { pg::index_info(node.as_ptr().cast(), true, true) };
             }
@@ -503,8 +502,8 @@ pub(crate) unsafe fn adjust_indexes_impl(root: &HostPlannerInfo, rel: &HostRel) 
     }
     Ok(())
 }
-pub(crate) unsafe fn set_rel_pathlist_impl(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
-    unsafe {
+pub(crate) fn set_rel_pathlist_impl(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
+    {
         add_address_paths(root, rel)?;
         add_ordered_paths_pg_try(root, rel)
     }

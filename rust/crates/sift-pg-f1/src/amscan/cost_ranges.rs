@@ -204,7 +204,7 @@ fn compute_point_kept(
     inp: &CostInput<'_>,
     units: f64,
 ) -> Result<(f64, c_int, f64, f64), sift_host::SiftError> {
-    unsafe {
+    {
         let (quals, ls) = (&inp.quals, inp.ls);
         let mut kept = 1.0f64;
         let mut nprobes: c_int = 0;
@@ -295,12 +295,12 @@ fn compute_point_kept(
         Ok((kept, nprobes, tid, extra))
     }
 }
-pub(crate) unsafe fn sift_rs_col_amcostestimate(
+pub(crate) fn sift_rs_col_amcostestimate(
     root: &HostPlannerInfo,
     path: PgRef<'_, Node>,
     loop_count: f64,
 ) -> Result<CostOut, sift_host::SiftError> {
-    unsafe {
+    {
         let inp = sift_cpg_amcost_extract(root, path, loop_count)?;
         if inp.skip_stale {
             return Ok(CostOut { startup: 1.0e10, total: 1.0e10, selectivity: 1.0, correlation: 0.0, pages: 1.0 });
