@@ -139,7 +139,7 @@ pub(crate) fn sift_col_shape_of(typid: u32) -> c_int {
 /// `d` is a range datum.
 unsafe fn range_bounds(d: usize) -> Result<RangeBounds, SiftError> {
     let mut b = RangeBounds::default();
-    unsafe {
+    {
         sift_flip7_shape_range_deser(SiftFlip7ShapeRangeDeserArgs {
             d,
             empty: &mut b.empty,

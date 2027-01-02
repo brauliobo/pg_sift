@@ -87,7 +87,7 @@ unsafe extern "C" {
     pub(crate) fn attribute_info(desc: *mut sift_abi::PgTupleDesc, attno: i16) -> AttributeInfo;
 }
 #[inline]
-pub unsafe fn cm_opt_str_raw(index: &HostRel, field_id: i64) -> (*const c_char, i64) {
+pub fn cm_opt_str_raw(index: &HostRel, field_id: i64) -> (*const c_char, i64) {
     unsafe {
         let o = sift_col_options(index.as_ptr());
         let option_string = access::sift_cm_option_string((o as *mut u8).cast(), field_id);
@@ -96,7 +96,7 @@ pub unsafe fn cm_opt_str_raw(index: &HostRel, field_id: i64) -> (*const c_char, 
 }
 /// The field must name a string and the index options must stay unchanged while borrowed.
 pub(crate) fn option_text(index: &HostRel, field: i64) -> (Option<&core::ffi::CStr>, i64) {
-    let (p, off) = unsafe { cm_opt_str_raw(index, field) };
+    let (p, off) = cm_opt_str_raw(index, field);
     ((!p.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(p) }), off)
 }
 #[inline]

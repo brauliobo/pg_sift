@@ -131,10 +131,7 @@ pub fn sift_r3_opt_register_one_try(kind: u32, d: &CReloptDesc) -> Result<(), Si
         ))
     }
 }
-pub unsafe fn sift_r3_opt_check_syntax_try(
-    validator_id: c_int,
-    text: Option<&CStr>,
-) -> Result<*const c_char, SiftError> {
+pub fn sift_r3_opt_check_syntax_try(validator_id: c_int, text: Option<&CStr>) -> Result<*const c_char, SiftError> {
     unsafe {
         let v = text.map_or(ptr::null(), CStr::as_ptr);
         let mut e: *const c_char = ptr::null();
@@ -265,7 +262,7 @@ pub fn sift_r3_opt_key_order_parse_try(
         Err(why) => (0, why.as_ptr()),
     })
 }
-pub unsafe fn sift_r3_opt_read_fields(o: &mut SiftColOptions) -> (c_int, f64, c_int, *const c_char, *mut c_char) {
+pub fn sift_r3_opt_read_fields(o: &mut SiftColOptions) -> (c_int, f64, c_int, *const c_char, *mut c_char) {
     let fields = unsafe { access::sift_cm_option_fields(ptr::from_mut(o).cast()) };
     (fields.threshold as i32, fields.scale, fields.superunit as i32, fields.order.cast(), fields.changes.cast())
 }

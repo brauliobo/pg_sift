@@ -363,7 +363,7 @@ pub fn sift_r3_rel_cache_snap_state() -> access::CmSnapshot {
 }
 /// # Safety
 /// The open index must use the column access method.
-pub unsafe fn sift_r3_rel_private_try(index: &HostRel, mcxt: McxtRef<'_>) -> Result<*mut c_void, SiftError> {
+pub fn sift_r3_rel_private_try(index: &HostRel, mcxt: McxtRef<'_>) -> Result<*mut c_void, SiftError> {
     unsafe {
         let rel = host_out(ptr::null_mut(), |o, eb| crate::host::table::sift_rs_col_build_rel(index, mcxt, o, eb))?;
         #[cfg(feature = "testing")]

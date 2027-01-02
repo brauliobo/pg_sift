@@ -135,7 +135,7 @@ fn in_scope_eval_rs(fcinfo: &sift_abi::HostCallInfo, keys: &[i64]) -> Result<usi
             let idx = open_col(indexoid, ACCESS_SHARE, 1)?;
             let hoid = unsafe { (*idx.cast::<sift_abi::HostRel>()).indexed_table().unwrap_or_default() };
             let heap = unsafe { guard(|| table_open(hoid, ACCESS_SHARE)) }?;
-            let kname = unsafe { cstr_arg(fcinfo, 1) }?;
+            let kname = cstr_arg(fcinfo, 1)?;
             let mut mc_p4 = ptr::null_mut();
             let mut mc_u0: u64 = 0;
             let mr = unsafe {
@@ -574,7 +574,7 @@ pub(crate) fn sift_cm_scope_journals(
             let index = unsafe { &*idx.cast::<sift_abi::HostRel>() };
             let (ns, _, _) = scope_spec(index, -1)?;
             if w == 3 {
-                let name_p = unsafe { cstr_arg(fcinfo, 1) }?;
+                let name_p = cstr_arg(fcinfo, 1)?;
                 let name = name_p.to_bytes();
                 let mut filled = false;
                 for i in 0..ns {

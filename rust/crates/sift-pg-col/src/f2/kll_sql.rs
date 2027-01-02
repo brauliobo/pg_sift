@@ -41,7 +41,7 @@ pub enum QuantileResult {
     Exact(usize),
 }
 /// The original probability datum must match the SQL call and remain live for the exact fallback.
-pub unsafe fn sift_rs_approx_quantile(
+pub fn sift_rs_approx_quantile(
     relid: u32,
     col: &CStr,
     ps: &[f64],

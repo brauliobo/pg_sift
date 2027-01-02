@@ -49,7 +49,7 @@ pub fn sift_f2d_gran_xid_to_fxid(xid: u32) -> u64 {
     let c_res = unsafe { granules::sift_cm_gran_xid_to_fxid(c_b0, u64::from(xid)) };
     c_res
 }
-pub unsafe fn sift_f2d_gran_range_zone_types(
+pub fn sift_f2d_gran_range_zone_types(
     rel: &sift_abi::HostRel,
     ids: &[crate::host::types::CPartColIdentity],
 ) -> *mut u32 {
@@ -105,7 +105,7 @@ pub fn sift_r3_part_buf_append<T>(b: &mut CPartBuf, data: &[T], err: &mut SiftEr
     }
 }
 #[inline]
-pub unsafe fn sift_r3_alloc_aligned(bytes: usize, align: usize, err: &mut SiftErrBuf) -> *mut c_void {
+pub fn sift_r3_alloc_aligned(bytes: usize, align: usize, err: &mut SiftErrBuf) -> *mut c_void {
     let mut c_res = ptr::null_mut();
     if unsafe { granules::sift_cm_alloc_aligned(bytes as u64, align as u64, &mut c_res, err) } == SiftStatus::Ok {
         c_res
@@ -114,7 +114,7 @@ pub unsafe fn sift_r3_alloc_aligned(bytes: usize, align: usize, err: &mut SiftEr
     }
 }
 #[inline]
-pub unsafe fn sift_r3_cc_decode_strs_dict_try(
+pub fn sift_r3_cc_decode_strs_dict_try(
     blob: &[u8],
     count: i64,
     dict: Option<&sift_abi::handles::ZstdDDict>,

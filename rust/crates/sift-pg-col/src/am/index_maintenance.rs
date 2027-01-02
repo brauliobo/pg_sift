@@ -210,7 +210,7 @@ pub fn sift_r3_lock_get_conflicts_try(relid: u32, mode: c_int) -> Result<Vec<CVx
             .collect())
     }
 }
-pub unsafe fn sift_r3_lock_evtrig_parsetree(fcinfo: &sift_abi::HostCallInfo, out_ok: &mut bool) -> *mut c_void {
+pub fn sift_r3_lock_evtrig_parsetree(fcinfo: &sift_abi::HostCallInfo, out_ok: &mut bool) -> *mut c_void {
     unsafe {
         let trigger_info = access::sift_cm_trigger_info(fcinfo.as_ptr().cast());
         *out_ok = trigger_info.event_trigger;

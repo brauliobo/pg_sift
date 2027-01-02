@@ -58,7 +58,7 @@ pub fn sift_cpg_srf_put(rsi: &sys::ReturnSetInfo, vals: &[usize], nulls: &[bool]
 
 /// # Safety
 /// Argument `i` is a `text` value.
-pub unsafe fn sift_cpg_arg_cstr(fcinfo: &HostCallInfo, i: usize) -> Result<CString, SiftError> {
+pub fn sift_cpg_arg_cstr(fcinfo: &HostCallInfo, i: usize) -> Result<CString, SiftError> {
     let datum = fcinfo.args().arg::<i64>(i).ok_or_else(|| SiftError::invalid("missing text argument"))?;
     // SAFETY: the caller upholds the contract.
     let text = guard(|| unsafe { sys::text_to_cstring(datum as *const _) })?;

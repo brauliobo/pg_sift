@@ -114,7 +114,7 @@ pub unsafe extern "C" fn sift_col_index_stale(oid: u32) -> bool {
         })
     }
 }
-pub unsafe fn sift_col_rel_file_view(idx: &HostRel, loc: &sift_abi::ffi::CRelFileLocator) -> *mut sift_abi::HostRel {
+pub fn sift_col_rel_file_view(idx: &HostRel, loc: &sift_abi::ffi::CRelFileLocator) -> *mut sift_abi::HostRel {
     unsafe {
         pg_rs_call_out(idx.as_ptr(), ptr::null_mut(), |out, eb| {
             let mut c_res = ptr::null_mut();
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sift_col_leaf_name(idx: *mut HostRel, def: *const SiftC
         aq.name
     }
 }
-pub unsafe fn sift_col_att_expr(idx: &HostRel, attno: c_int) -> *mut sift_abi::PgNode {
+pub fn sift_col_att_expr(idx: &HostRel, attno: c_int) -> *mut sift_abi::PgNode {
     let info = unsafe { cm_rel_info(idx.as_ptr()) };
     let indkeys = info.keys;
     let ha = unsafe { *indkeys.add((attno - 1) as usize) };

@@ -176,7 +176,7 @@ fn scope_item(s: ScopeDecl) -> ScopeItem {
     }
 }
 
-pub unsafe fn sift_flip7_names_renamed_options_walk(index: &HostRel, chg: &SiftNameChange) -> *mut sift_abi::PgList {
+pub fn sift_flip7_names_renamed_options_walk(index: &HostRel, chg: &SiftNameChange) -> *mut sift_abi::PgList {
     // SAFETY: `index` is an open relation; caller guarantees `chg` is valid.
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -217,7 +217,7 @@ pub unsafe fn sift_flip7_names_renamed_options_walk(index: &HostRel, chg: &SiftN
     }
 }
 
-unsafe fn rewrite_expr_try(text: &CStr, from: &CStr, to: &CStr) -> Result<*mut c_char, SiftError> {
+fn rewrite_expr_try(text: &CStr, from: &CStr, to: &CStr) -> Result<*mut c_char, SiftError> {
     let (mut c_i0, mut c_p2, mut c_p3) = (0i64, ptr::null_mut(), ptr::null_mut());
     // SAFETY: caller guarantees `text`, `from`, and `to` are valid C strings.
     unsafe {
@@ -294,9 +294,8 @@ fn raise_err_msg(code: c_int, msg: &str) -> Result<(), SiftError> {
 
 pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnull: &mut bool) -> Result<(), SiftError> {
     // SAFETY: the SQL declarations of these functions give `text` for each argument that is read.
-    let arg_cstr = |i| {
-        unsafe { crate::common::arg_cstr_opt(fcinfo, i) }?.ok_or_else(|| SiftError::invariant("missing name argument"))
-    };
+    let arg_cstr =
+        |i| crate::common::arg_cstr_opt(fcinfo, i)?.ok_or_else(|| SiftError::invariant("missing name argument"));
     // SAFETY: `fcinfo` is a valid SQL call; returned C strings live in the current context.
     unsafe {
         match id {

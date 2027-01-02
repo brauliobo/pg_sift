@@ -54,7 +54,7 @@ pub fn init_strinfo() -> Result<sift_pg_core::abi::CStringInfoData, SiftError> {
 /// Must be called on a PostgreSQL backend thread.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn palloc_array<T>(count: usize, zero: bool) -> Result<*mut T, SiftError> {
+pub fn palloc_array<T>(count: usize, zero: bool) -> Result<*mut T, SiftError> {
     let bytes =
         count.checked_mul(core::mem::size_of::<T>()).ok_or_else(|| SiftError::oom("allocation size overflow", ""))?;
     Ok(crate::pg_prim::sift_cpg_palloc(None, bytes, zero)?.cast::<T>())
@@ -115,15 +115,12 @@ pub fn col_ops_for_index(index: &sift_abi::HostRel) -> Result<*const c_void, Sif
 /// Argument `argno` is a `text` value.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn arg_cstr_opt(
-    fcinfo: &sift_abi::HostCallInfo,
-    argno: usize,
-) -> Result<Option<std::ffi::CString>, SiftError> {
+pub fn arg_cstr_opt(fcinfo: &sift_abi::HostCallInfo, argno: usize) -> Result<Option<std::ffi::CString>, SiftError> {
     if fcinfo.args().is_null(argno) {
         return Ok(None);
     }
     // SAFETY: the caller upholds the contract.
-    unsafe { crate::pg_prim::sift_cpg_arg_cstr(fcinfo, argno) }.map(Some)
+    crate::pg_prim::sift_cpg_arg_cstr(fcinfo, argno).map(Some)
 }
 
 /// Reads an optional `i32` PG function argument (`NULL` -> `0`).

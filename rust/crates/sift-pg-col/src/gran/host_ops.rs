@@ -111,7 +111,7 @@ pub fn sift_r3_gpw_phase_visit(which: c_int) {
     unsafe { granules::sift_cm_gpw_phase_visit(i64::from(which != 0)) };
 }
 #[inline]
-pub unsafe fn sift_r3_gpw_join_fill_fn() -> unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char) {
+pub fn sift_r3_gpw_join_fill_fn() -> unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char) {
     unsafe {
         let c_res = granules::sift_cm_gpw_join_fill_fn();
         *(&raw const c_res).cast()

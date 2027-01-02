@@ -124,8 +124,8 @@ pub(super) fn run_store_alloc_cache(
                     }
                     unsafe { relation_close(idx, ACCESS_SHARE) };
                 } else {
-                    let opt_p = unsafe { cstr_arg(fcinfo, 0) }?;
-                    let val_p = unsafe { cstr_arg(fcinfo, 1) }?;
+                    let opt_p = cstr_arg(fcinfo, 0)?;
+                    let val_p = cstr_arg(fcinfo, 1)?;
                     let n = fcinfo.args().value::<i32>(2);
                     let opt = opt_p.to_str().unwrap_or("");
                     let f: unsafe fn(Option<&str>) -> Result<(), String> = match opt {
@@ -284,7 +284,7 @@ pub(super) fn run_part_op(sub: i64, fcinfo: &sift_abi::HostCallInfo) -> Result<u
         2 => {
             let idx = crate::test::scope::open_col(fcinfo.args().value::<u32>(0), ROW_EXCL, 0)?;
             let k = fcinfo.args().value::<i32>(1);
-            let how_p = unsafe { cstr_arg(fcinfo, 2) }?;
+            let how_p = cstr_arg(fcinfo, 2)?;
             let how = how_p.to_str().unwrap_or("");
             let r = (|| -> Result<(), SiftError> {
                 let (pc_i1, pc_p2, pc_p3) = unsafe {

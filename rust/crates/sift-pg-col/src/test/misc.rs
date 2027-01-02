@@ -127,8 +127,8 @@ pub(super) fn wbuf_test_schema() -> Result<&'static SiftColSchema, SiftError> {
 }
 /// # Safety
 /// Argument `i` is a `text` value.
-pub(super) unsafe fn cstr_arg(fcinfo: &sift_abi::HostCallInfo, i: usize) -> Result<CString, SiftError> {
-    unsafe { sift_cpg_arg_cstr(fcinfo, i) }
+pub(super) fn cstr_arg(fcinfo: &sift_abi::HostCallInfo, i: usize) -> Result<CString, SiftError> {
+    sift_cpg_arg_cstr(fcinfo, i)
 }
 use crate::pg_prim::text_datum_bytes;
 pub(super) fn simd_text(level: c_int) -> Result<usize, SiftError> {

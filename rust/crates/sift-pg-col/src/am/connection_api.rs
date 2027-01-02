@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_col_track_index_live(indexoid: u32) -> bool {
         })
     }
 }
-pub unsafe fn col_track_entry_try(trigger: u32) -> Result<*mut CColTrackEntry, SiftError> {
+pub fn col_track_entry_try(trigger: u32) -> Result<*mut CColTrackEntry, SiftError> {
     unsafe {
         let served_cx = host_out(ptr::null_mut(), |o, eb| access::sift_cm_track_context(o, eb))?;
         let sq_snapshot = access::sift_cm_snapshot(ptr::null_mut());

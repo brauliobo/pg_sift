@@ -148,7 +148,7 @@ fn begin_batch(b: &mut CSiftBatchSel, mask: Option<&[u64]>, n_raw: u16) -> u16 {
     b.has_sel = false;
     active
 }
-unsafe fn srcfold_new_driver(args: &SiftSrcFoldArgs, cx: McxtRef<'_>) -> Result<*mut SiftSrcFold, SiftError> {
+fn srcfold_new_driver(args: &SiftSrcFoldArgs, cx: McxtRef<'_>) -> Result<*mut SiftSrcFold, SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let (rs, own) = sift_pg_base::pg::mcxt::pg_own_box(cx.as_ptr(), SrcFoldState::new())?;
@@ -233,7 +233,7 @@ fn srcfold_batch_driver(fold: &SiftSrcFold, batch: &SiftAggBatch) -> Result<(), 
         host_result!(granules::sift_cm_fold_emit(f, u64::from(n)))
     }
 }
-unsafe fn srcfold_open_driver(
+fn srcfold_open_driver(
     f: &SiftSrcFold,
     open_fn: SiftSrcOpen,
     open_arg: Option<&SiftSrcOpenArg>,

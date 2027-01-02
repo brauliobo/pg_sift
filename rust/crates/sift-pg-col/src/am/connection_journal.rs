@@ -33,7 +33,7 @@ pub fn cm_in_service_major(idx: &HostRel) -> Result<u16, SiftError> {
     }
 }
 
-pub unsafe fn cm_col_ops(idx: &HostRel) -> Result<*const c_void, SiftError> {
+pub fn cm_col_ops(idx: &HostRel) -> Result<*const c_void, SiftError> {
     unsafe {
         let info = cm_rel_info(idx.as_ptr());
         if !info.cache.is_null() {
@@ -173,7 +173,7 @@ pub fn sift_r3_conn_jrnl_unchanged_try(
     }
 }
 
-pub unsafe fn sift_r3_conn_collect_serving_cands_try(
+pub fn sift_r3_conn_collect_serving_cands_try(
     parent: &HostRel,
     key: i16,
 ) -> Result<(*mut CServingCandInfo, c_int), SiftError> {

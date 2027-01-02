@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u
     }
 }
 
-pub unsafe fn sift_keystore_need(
+pub fn sift_keystore_need(
     needs: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
     heap: &HostRel,
     attno: i16,
