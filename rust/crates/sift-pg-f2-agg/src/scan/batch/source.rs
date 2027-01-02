@@ -229,14 +229,10 @@ unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
 }
 crate::scan::pg_safe_fns! {
     leaf_of(st: &CSiftF2Store, attno: i16) -> c_int => {
-    {
-        let _n = if attno >= 1 && c_int::from(attno) <= st.natts {
-            sift_f2_store_attr_leaves(ptr::from_ref(st).cast(), c_int::from(attno))
-        } else {
-            0
-        };
-        *st.att_first.add(attno as usize)
-    }
+        if attno >= 1 && c_int::from(attno) <= st.natts {
+            let _ = sift_f2_store_attr_leaves(ptr::from_ref(st).cast(), c_int::from(attno));
+        }
+        sift_pg_base::guard::opt_slice(st.att_first, st.natts.max(0) as usize + 1)[attno as usize]
     };
 }
 pub extern "C" fn sift_f2_agg_source_open(
@@ -286,21 +282,24 @@ pub extern "C" fn sift_f2_agg_source_open(
                 s.opts.snap = s.snap;
                 let nk = if sorted { st.nkey.max(0) as usize } else { 0 };
                 let leaves = alloc_typed_in::<c_int>(cx, (nc + nm + nk).max(1), false)?;
+                let (s_leaves, s_mleaves, out_leaves) = (
+                    sift_pg_base::guard::opt_slice_mut(s.leaf, nc),
+                    sift_pg_base::guard::opt_slice_mut(s.mask_leaf, nm),
+                    sift_pg_base::guard::opt_slice_mut(leaves, nc + nm + nk),
+                );
                 let mut nl = 0usize;
-                let mut push_leaf = |dst: *mut c_int, idx: usize, attno: i16| {
-                    let lf = leaf_of(st, attno);
-                    *dst.add(idx) = lf;
-                    *leaves.add(nl) = lf;
+                for (dst, col) in s_leaves.iter_mut().zip(&inp.col[..nc]) {
+                    let lf = leaf_of(st, col.attno);
+                    (*dst, out_leaves[nl]) = (lf, lf);
                     nl += 1;
-                };
-                for i in 0..nc {
-                    push_leaf(s.leaf, i, inp.col[i].attno);
                 }
-                for m in 0..nm {
-                    push_leaf(s.mask_leaf, m, inp.mask[m].attno);
+                for (dst, mask) in s_mleaves.iter_mut().zip(&inp.mask[..nm]) {
+                    let lf = leaf_of(st, mask.attno);
+                    (*dst, out_leaves[nl]) = (lf, lf);
+                    nl += 1;
                 }
-                for k in 0..nk {
-                    *leaves.add(nl) = c_int::from(st.key_cols[k]);
+                for &kc in &st.key_cols[..nk] {
+                    out_leaves[nl] = c_int::from(kc);
                     nl += 1;
                 }
                 s.opts.leaves = leaves;
@@ -311,14 +310,15 @@ pub extern "C" fn sift_f2_agg_source_open(
                     s.bare[i] = st.headerless && f2_type_bare_bytes(typid);
                 }
                 let nan_leaves = palloc_aligned_in_checked(cx, st.ncols.max(1) as usize, 1, true)?.cast::<bool>();
-                for i in 0..nc {
-                    *nan_leaves.add(*s.leaf.add(i) as usize) = inp.col[i].typid == NUMERICOID;
+                let nan_sl = sift_pg_base::guard::opt_slice_mut(nan_leaves, st.ncols.max(0) as usize);
+                for (&lf, col) in s_leaves.iter().zip(&inp.col[..nc]) {
+                    nan_sl[lf as usize] = col.typid == NUMERICOID;
                 }
                 s.opts.nan_leaves = nan_leaves;
                 if !inp.sip.is_null() && inp.sip_slot >= 0 && (inp.sip_slot as usize) < nc {
                     s.sip_zone = sift_pg_base::zero::FromZeros::new_zeroed();
                     s.sip_zone.sip = inp.sip;
-                    s.sip_zone.key_col = *s.leaf.add(inp.sip_slot as usize);
+                    s.sip_zone.key_col = s_leaves[inp.sip_slot as usize];
                     s.sip_zone.sip_stats = inp.sip_stats;
                     s.opts.zones = ptr::addr_of!(s.sip_zone).cast();
                     s.opts.nzones = 1;

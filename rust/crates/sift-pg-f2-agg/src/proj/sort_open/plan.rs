@@ -76,17 +76,10 @@ pub(crate) struct CPgSortShape {
     pub tablespace: u32,
     pub relid: c_int,
 }
-crate::scan::pg_safe_fns! {
-    pub(super) store_fields(store: &sift_pg_table::types::CSiftF2Store,) -> (c_int, *const c_int, bool, *const sift_pg_table::col::api::SiftColSchema) => {
-    {
-        let p = ptr::from_ref(store).cast::<u8>();
-        let schema = *p.add(136).cast::<*const sift_pg_table::col::api::SiftColSchema>();
-        let natts = *p.add(184).cast::<c_int>();
-        let att_first = *p.add(192).cast::<*const c_int>();
-        let headerless = *p.add(275).cast::<bool>();
-        (natts, att_first, headerless, schema)
-    }
-    };
+pub(super) fn store_fields(
+    store: &sift_pg_table::types::CSiftF2Store,
+) -> (c_int, *const c_int, bool, *const sift_pg_table::col::api::SiftColSchema) {
+    (store.natts, store.att_first, store.headerless, store.schema.cast())
 }
 crate::scan::pg_safe_fns! {
     refuse_proj_cand(cand: &CSiftRefusalCandidate, why: u32, relname: Option<&core::ffi::CStr>, is_shape: bool,) -> Result<(), SiftError> => {
@@ -113,12 +106,13 @@ crate::scan::pg_safe_fns! {
     let mut query: CSiftAggProjQuery = sift_pg_base::zero::FromZeros::new_zeroed();
     // SAFETY: the caller upholds it, and the planner checked the columns against the store.
     {
-        let (_, att_first, _, _) = store_fields(store);
+        let (natts, att_first, _, _) = store_fields(store);
+        let att_first_sl = opt_slice(att_first, natts.max(0) as usize + 1);
         query.limit = i64::from(limit);
         query.norder = spec.order.len() as c_int;
         query.npred = spec.keys.len() as c_int;
         for (to, key) in query.order.iter_mut().zip(&spec.order) {
-            let leaf = *att_first.add(key.att as usize) as i16;
+            let leaf = att_first_sl[key.att as usize] as i16;
             *to = CSiftProjKey { leaf, desc: key.desc, nulls_first: key.nulls_first, notnull: key.notnull };
         }
         for (to, pred) in query.pred.iter_mut().zip(preds) {
@@ -221,13 +215,13 @@ impl SortPlanCtx<'_> {
                 return Ok(false);
             };
             let att = self.store_att(ok.att);
-            let (_, att_first, headerless, _) = store_fields(&*self.store);
-            let leaf = if att > 0 { *att_first.add(att as usize) } else { -1 };
+            let (natts, att_first, headerless, _) = store_fields(&*self.store);
+            let leaf = if att > 0 { opt_slice(att_first, natts.max(0) as usize + 1)[att as usize] } else { -1 };
             let ord_ok = sift_derived_proj_orderable(ok.ty, ok.coll);
             if leaf < 0 || self.spec.order.len() == SAGG_P_MAX {
                 return Ok(false);
             }
-            let col = &*self.cols.col.add(leaf as usize);
+            let col = &opt_slice(self.cols.col, self.cols.n.max(0) as usize)[leaf as usize];
             if !col.usable
                 || !ord_ok
                 || (ok.ty == NUMERICOID && col.kind != SIFT_CELL_INT)

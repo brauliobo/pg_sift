@@ -161,7 +161,8 @@ pub(crate) fn sift_r3_pg_sort_ctx_alloc_open(
             base_parts: ctx.base.part.cast(),
             nbase: ctx.base.n,
         };
-        let source = ctx.src.add(choice.cand as usize);
+        let source =
+            ptr::from_ref(&sift_pg_base::guard::opt_slice(ctx.src, ctx.nsrc.max(0) as usize)[choice.cand as usize]);
         let src = &*source;
         let view = CProjSrcView {
             rel: src.rel,
@@ -215,8 +216,10 @@ crate::scan::pg_safe_fns! {
         let d = &mut *d_ptr;
         let h = &*proj_ctx.h;
         let base = &proj_ctx.base;
-        let seg = (*base.part_seg.add(i as usize)) as usize;
-        let (px, part_i) = (*base.seg_pdel.add(seg), base.part.add(i as usize));
+        let (nb, nseg) = (base.n.max(0) as usize, base.nseg.max(0) as usize);
+        let seg = sift_pg_base::guard::opt_slice(base.part_seg, nb)[i as usize] as usize;
+        let px = sift_pg_base::guard::opt_slice(base.seg_pdel, nseg)[seg];
+        let part_i = ptr::from_ref(&sift_pg_base::guard::opt_slice(base.part, nb)[i as usize]);
         let mver = (*proj_ctx.plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).manifest_version;
         sift_vis_f2_begin(&mut d.guard, h.rel.as_ref(), mver);
         sift_vis_f2_desc(

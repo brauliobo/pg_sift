@@ -57,21 +57,19 @@ crate::scan::pg_safe_fns! {
 }
 crate::scan::pg_safe_fns! {
     heap_prime(ordered: &mut OrderedScan) -> Result<(), SiftError> => {
-    {
-        let (ncur, fwd, heap_ptr) = (ordered.ncur, ordered.fwd, ordered.heap);
+        let (ncur, fwd, heap_ptr) = (ordered.ncur as usize, ordered.fwd, ordered.heap);
         let mut nheap = 0usize;
-        for i in 0..ncur as usize {
+        for i in 0..ncur {
             let h = ord_cur_head_impl(ordered, i, fwd)?;
             ordered.cursors_mut()[i].head = h;
             if h >= 0 {
-                *heap_ptr.add(nheap) = i as i32;
+                sift_pg_base::guard::opt_slice_mut(heap_ptr, ncur)[nheap] = i as i32;
                 nheap += 1;
             }
         }
         ordered.nheap = nheap as i32;
         heapify(sift_pg_base::guard::opt_slice_mut(heap_ptr, nheap), |&a, &b| heap_before(ordered, a, b));
         Ok(())
-    }
     };
 }
 crate::scan::pg_safe_fns! {
@@ -118,14 +116,14 @@ fn ord_next(scan: &HostF2Scan, ordered: &mut OrderedScan) -> Result<bool, SiftEr
         }
         let next_head = ord_cur_head_impl(ordered, top_u, fwd)?;
         ordered.cursors_mut()[top_u].head = next_head;
-        let mut nheap = ordered.nheap;
+        let mut nheap = ordered.nheap as usize;
+        let heap = sift_pg_base::guard::opt_slice_mut(heap_ptr, nheap);
         if next_head < 0 {
             nheap -= 1;
-            *heap_ptr = *heap_ptr.add(nheap as usize);
-            ordered.nheap = nheap;
+            heap[0] = heap[nheap];
+            ordered.nheap = nheap as i32;
         }
-        let heap = sift_pg_base::guard::opt_slice_mut(heap_ptr, nheap as usize);
-        sift_down(heap, 0, |&a, &b| heap_before(ordered, a, b));
+        sift_down(&mut heap[..nheap], 0, |&a, &b| heap_before(ordered, a, b));
         Ok(true)
     }
 }
@@ -252,22 +250,21 @@ pub(crate) fn sift_r3_rs_f2_ord_markpos(state: &ScanState) -> Result<(), SiftErr
             ncur,
             pos: pos_ptr,
         };
-        for (i, cursor) in ordered.cursors().iter().enumerate() {
+        for (dst, cursor) in
+            sift_pg_base::guard::opt_slice_mut(pos_ptr, ncur as usize).iter_mut().zip(ordered.cursors())
+        {
             let marked = !cursor.slab_sort.is_null();
             if marked && cursor.slab_cursor >= 0 {
                 call_eb(|eb| sift_f2as_pg_tuplesort_op(cursor.slab_sort, 2, eb))?;
             }
-            ptr::write(
-                pos_ptr.add(i),
-                COrdPos {
-                    loaded: cursor.loaded,
-                    win: cursor.win,
-                    pos: cursor.pos,
-                    slab_pos: cursor.slab_pos,
-                    slab_cursor: cursor.slab_cursor,
-                    slab_marked: marked,
-                },
-            );
+            *dst = COrdPos {
+                loaded: cursor.loaded,
+                win: cursor.win,
+                pos: cursor.pos,
+                slab_pos: cursor.slab_pos,
+                slab_cursor: cursor.slab_cursor,
+                slab_marked: marked,
+            };
         }
         Ok(())
     }
@@ -321,8 +318,8 @@ pub(crate) fn sift_r3_rs_f2_ord_restrpos(scan: &HostF2Scan, state: &ScanState) -
                     );
                 });
             }
-            for i in 0..ordered.ncur as usize {
-                ord_cur_restore_impl(ordered, i, &*mark.pos.add(i), same_part)?;
+            for (i, pos) in sift_pg_base::guard::opt_slice(mark.pos, ordered.ncur as usize).iter().enumerate() {
+                ord_cur_restore_impl(ordered, i, pos, same_part)?;
             }
             ordered.last = mark.last;
             heap_prime(ordered)

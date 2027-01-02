@@ -91,7 +91,7 @@ pub(crate) struct TwoSharedScanState {
 }
 impl TwoSharedScanState {
     #[inline]
-    pub(super) fn ctxs(&self) -> &[CTwoPreaggCtx] {
+    pub(crate) fn ctxs(&self) -> &[CTwoPreaggCtx] {
         // SAFETY: `ctxs` holds `narms` initialized preagg contexts.
         unsafe { opt_slice(self.ctxs, self.narms) }
     }

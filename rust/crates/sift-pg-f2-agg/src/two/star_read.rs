@@ -32,12 +32,11 @@ crate::scan::pg_safe_fns! {
     /// # Safety
     /// `cr` is a prepared run and `list` lives as long as it.
     in_values(cr: &mut CTwoPreaggCtx, k: usize, list: &[SiftColValue]) -> Result<Option<CTwoStarIn>, SiftError> => {
-    {
+        let npred = (&*cr.u).ps.npred.max(1) as usize;
         if cr.star_in.is_null() {
-            let npred = (&*cr.u).ps.npred.max(1) as usize;
             cr.star_in = sift_pg_base::pg::mem::alloc_typed_in(cr.gcx, npred, true)?;
         }
-        let slot = &mut *cr.star_in.add(k);
+        let slot = &mut opt_slice_mut(cr.star_in, npred)[k];
         if slot.src != list.as_ptr() || slot.nsrc as usize != list.len() {
             let (mem, bytes) = ((&raw mut cr.validation_mem).cast(), (list.len() * size_of::<i64>()) as u64);
             let mut full = leaf::primitives::MemWouldExceed::new(mem, bytes);
@@ -54,7 +53,6 @@ crate::scan::pg_safe_fns! {
             *slot = CTwoStarIn { src: list.as_ptr(), nsrc: list.len() as c_int, vals, n };
         }
         Ok(Some(*slot))
-    }
     };
 }
 #[derive(Default)]
@@ -107,15 +105,11 @@ pub(crate) fn compute_arm_proj_masks(ctx: &CTwoPreaggCtx, cd: &CSiftPreaggCubeDe
         let mut m = ProjMasks::default();
         if !rows_pass && !ctx.u.is_null() {
             let npred = (*ctx.u).ps.npred.max(0) as usize;
-            if !ctx.pb.eb.pred_dim.is_null() {
-                for k in 0..npred {
-                    mark_dim(&mut m.dim_mask, *ctx.pb.eb.pred_dim.add(k), ndims);
-                }
+            for &d in opt_slice(ctx.pb.eb.pred_dim, npred) {
+                mark_dim(&mut m.dim_mask, d, ndims);
             }
-            if !ctx.pb.pbind.pred_nf_dim.is_null() {
-                for k in 0..npred {
-                    mark_dim(&mut m.dim_mask, *ctx.pb.pbind.pred_nf_dim.add(k), ndims);
-                }
+            for &d in opt_slice(ctx.pb.pbind.pred_nf_dim, npred) {
+                mark_dim(&mut m.dim_mask, d, ndims);
             }
         }
         mark_dim(&mut m.dim_mask, ctx.pb.key_dim, ndims);
@@ -218,15 +212,8 @@ crate::scan::pg_safe_fns! {
     {
         let sh = &*ctx.shared.cast::<TwoSharedScanState>();
         let ctx_p = ptr::from_ref(ctx);
-        for i in 0..sh.narms {
-            if !sh.active[i] {
-                continue;
-            }
-            let ci = &*sh.ctxs.add(i);
-            if ptr::from_ref(ci) == ctx_p {
-                continue;
-            }
-            if ci.pb.pp == target_pp && ci.pb.cube == target_cube {
+        for (&act, ci) in sh.active.iter().zip(sh.ctxs()) {
+            if act && ptr::from_ref(ci) != ctx_p && ci.pb.pp == target_pp && ci.pb.cube == target_cube {
                 masks.merge(compute_arm_proj_masks(ci, cd, rows_pass));
             }
         }
@@ -367,8 +354,8 @@ pub(crate) fn two_preagg_star_read_spec(
         let rows_pass = o.rows_pass();
         let ps = &(&*ctx.u).ps;
         if !rows_pass && !ctx.pb.eb.pred_dim.is_null() {
-            for (k, p) in opt_slice(ps.pred, ps.npred.max(0) as usize).iter().enumerate() {
-                let d = *ctx.pb.eb.pred_dim.add(k);
+            let npred = ps.npred.max(0) as usize;
+            for (k, (p, &d)) in opt_slice(ps.pred, npred).iter().zip(opt_slice(ctx.pb.eb.pred_dim, npred)).enumerate() {
                 if d < 0 {
                     continue;
                 }

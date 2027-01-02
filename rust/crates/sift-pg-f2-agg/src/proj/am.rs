@@ -291,49 +291,48 @@ pub(crate) fn open_projection_source(proj_ctx: &mut crate::proj::ctx_key::CSiftA
         let copy_n = name_bytes.len().min(63);
         sift_pg_base::guard::copy_opt(name_bytes.as_ptr(), src_ref.name.as_mut_ptr().cast(), copy_n);
         src_ref.name[copy_n] = 0;
-        let mut nparts = 0;
-        for (i, r) in ledger.records.iter().enumerate() {
+        let links_sl = sift_pg_base::guard::opt_slice_mut(links_arr, ledger.records.len());
+        let parts_sl = sift_pg_base::guard::opt_slice_mut(parts_arr, ledger.records.len());
+        let mut nparts = 0usize;
+        for (dst_link, r) in links_sl.iter_mut().zip(ledger.records.iter()) {
             let link = r.link;
-            links_arr.add(i).write(CSiftProjLink {
+            *dst_link = CSiftProjLink {
                 src_gen: link.src_gen,
                 proj_gen: link.derived_gen,
                 src_dv_gen: link.src_dv_gen,
                 src_ndead: link.src_ndead,
                 flags: if link.flags & SIFT_DERIVED_HAS_WHERE_EXC != 0 { SIFT_PROJLINK_HAS_WHERE_EXC } else { 0 },
-            });
+            };
             if link.derived_gen != 0 {
-                parts_arr.add(nparts as usize).write((&raw const r.part).cast::<CSiftPartDesc>().read());
+                parts_sl[nparts] = (&raw const r.part).cast::<CSiftPartDesc>().read();
                 nparts += 1;
             }
         }
-        src_ref.parts.nparts = nparts;
+        src_ref.parts.nparts = nparts as c_int;
         src_ref.parts.nlinks = ln.max(0);
         if nparts > 1 {
-            sift_host::sort::sort_by_key(sift_pg_base::guard::opt_slice_mut(parts_arr, nparts as usize), |d| {
-                d.part_gen
-            });
+            sift_host::sort::sort_by_key(&mut parts_sl[..nparts], |d| d.part_gen);
         }
         let mut pr = ptr::null_mut::<PgBitmapset>();
         let mut pv = expr::F2AsVarattnos { expression: rfr.predicate.cast(), attributes: (&raw mut pr).cast() };
         pg_try(|eb| sift_f2as_varattnos(&mut pv, eb))?;
-        let base_leaf: *const i16 = base.leaf;
-        let leaf_attno: *const i16 = (*base.store.cast::<sift_pg_table::types::CSiftF2Store>()).leaf_attno;
+        let store_ref = &*base.store.cast::<sift_pg_table::types::CSiftF2Store>();
+        let base_leaf = sift_pg_base::guard::opt_slice(base.leaf, store_ref.natts.max(0) as usize + 1);
+        let leaf_attno = sift_pg_base::guard::opt_slice(store_ref.leaf_attno, store_ref.ncols.max(0) as usize);
         let mut pbl = 0u64;
         for bit in sift_pg_base::pg::ast::bms_iter(pr.cast()) {
-            let att_idx = (bit + FIRST_LOW_INVALID_HEAP_ATTNO) as usize;
-            let lf = (*base_leaf.add(att_idx)) as usize;
-            pbl |= sift_cd_att_bit(*leaf_attno.add(lf));
+            let lf = base_leaf[(bit + FIRST_LOW_INVALID_HEAP_ATTNO) as usize] as usize;
+            pbl |= sift_cd_att_bit(leaf_attno[lf]);
         }
         let mut abl = pbl;
         for (i, used) in sift_proj_spec_uses(&src_ref.spec, &proj_ctx.cols).into_iter().enumerate() {
             if used {
-                abl |= sift_cd_att_bit(*leaf_attno.add(i));
+                abl |= sift_cd_att_bit(leaf_attno[i]);
             }
         }
         let mut kbl = pbl;
         for k in 0..src_ref.spec.nkeys.max(0) as usize {
-            let kl: i16 = src_ref.spec.key[k].leaf;
-            kbl |= sift_cd_att_bit(*leaf_attno.add(kl as usize));
+            kbl |= sift_cd_att_bit(leaf_attno[src_ref.spec.key[k].leaf as usize]);
         }
         src_ref.att_bloom = abl;
         src_ref.key_bloom = kbl;
@@ -380,11 +379,9 @@ crate::scan::pg_safe_fns! {
                 continue;
             }
             let mut at = ptr::null_mut();
-            let keys = ir.keys.cast::<i16>();
-            for k in 0..ir.columns.max(0) as usize {
-                let kv = i32::from(*keys.add(k));
+            for &kv in sift_pg_base::guard::opt_slice(ir.keys.cast::<i16>(), ir.columns.max(0) as usize) {
                 if kv > 0 {
-                    at = call_eb(|eb| sift_r3_pg_bms_add(ptr::null_mut(), at, kv, eb))?;
+                    at = call_eb(|eb| sift_r3_pg_bms_add(ptr::null_mut(), at, i32::from(kv), eb))?;
                 }
             }
             if bms_is_subset(req, at) {

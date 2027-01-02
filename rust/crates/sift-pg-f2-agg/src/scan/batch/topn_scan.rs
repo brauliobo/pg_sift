@@ -172,7 +172,7 @@ fn offer_rows(
                 let mut row = SiftTopNWinRow {
                     pad: [0; 7],
                     key: [0; SIFT_TOURN_MAX_KEYS],
-                    tid: *g.tid.add(r),
+                    tid: opt_slice(g.tid, r + 1)[r],
                     part_slot: slot,
                     local_g: granule as u16,
                     row_ord: r as u16,
@@ -180,10 +180,11 @@ fn offer_rows(
                 };
                 for k in 0..(s.spec.nkeys.max(0) as usize) {
                     let v = &*g.views.add(s.key_leaf[k] as usize);
-                    if *v.isnull.add(r) {
+                    let cell = crate::scan::fill::ColRow::at(v, r, 0);
+                    if cell.isnull {
                         row.nulls |= 1u8 << k;
                     } else {
-                        row.key[k] = if v.kind == SIFT_CELL_F8 { f64_order_i64(*v.f.add(r)) } else { *v.i.add(r) };
+                        row.key[k] = if v.kind == SIFT_CELL_F8 { f64_order_i64(cell.f) } else { cell.i };
                     }
                 }
                 pg_try_call(|| pg_tourn::sift_tourn_offer(t, &row))?;
