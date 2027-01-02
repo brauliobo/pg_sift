@@ -3399,3 +3399,10 @@ postgres/plan/rescan.c
 postgres/plan/path/table.c
 postgres/plan/maint/worker.c
 postgres/plan/qual/prune.c
+postgres/am/col/buffile.c
+postgres/am/col/ixscan.c
+postgres/am/col/maint.c
+postgres/am/col/names.c
+postgres/am/col/segments.c
+postgres/am/table/catalog.c
+postgres/am/table/keystore.c

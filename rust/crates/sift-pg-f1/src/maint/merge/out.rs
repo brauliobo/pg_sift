@@ -176,7 +176,10 @@ impl MergeOutRs<'_> {
                         e.pad = self.scope as u32;
                     }
                     seg_set_xstamp(&mut e, self.xstamp);
-                    host_result!(sift_cpg_wt_finish(self.wt.map_or(ptr::null_mut(), NonNull::as_ptr)))
+                    if let Some(wt) = self.wt {
+                        host_result!(sift_cpg_wt_finish(wt.as_ptr()))?;
+                    }
+                    Ok(())
                 })()
             };
             fr?;

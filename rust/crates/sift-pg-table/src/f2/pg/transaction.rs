@@ -21,7 +21,6 @@ unsafe extern "C" {
     fn sift_cache_create_context(name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;
 }
 sift_pg_base::pg_extern! {
-    pub fn sift_table_pg_buffer_page(in_buffer: i32, out_page: *mut *mut core::ffi::c_char, out_block: *mut u32);
     pub fn sift_table_pg_page_init(page: *mut core::ffi::c_char, kind: u16, generation: u64);
 }
 sift_pg_base::pg_try_status_fns! {
@@ -75,10 +74,13 @@ pub struct BufferPage {
 }
 #[inline]
 pub fn buffer_page(in_buffer: i32) -> Result<BufferPage, SiftError> {
-    let mut output: BufferPage = Default::default();
-    // SAFETY: `sift_table_pg_buffer_page` initializes `output.page` and `output.block`.
-    unsafe { sift_table_pg_buffer_page(in_buffer, (&raw mut output.page).cast(), &mut output.block) };
-    Ok(output)
+    // SAFETY: `in_buffer` is a valid pinned PG buffer.
+    unsafe {
+        Ok(BufferPage {
+            page: sift_pg_sys::pg::BufferGetPage(in_buffer).cast(),
+            block: sift_pg_sys::pg::BufferGetBlockNumber(in_buffer),
+        })
+    }
 }
 pg_call!(#[link_name = "sift_pg_rel_nblocks"] blocks(in_relation: *mut sift_abi::HostRel) -> u32 => sift_table_pg_blocks);
 pg_call!(edit_begin(pageedit: *mut SiftPageEdit, in_size: usize, in_buffer: i32) => sift_table_pg_edit_begin);

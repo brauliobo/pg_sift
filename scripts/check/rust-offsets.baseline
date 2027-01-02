@@ -8,11 +8,11 @@
 1	mariadb/bridge.c	Search	629652b44c53	C mirror
 1	postgres/am/col/granule.c	CR3ArrElem	4a66921ba20a	C mirror
 1	postgres/am/col/granule.c	CR3JsonbVal	e0d1fa1c8614	C mirror
-1	postgres/am/scope/memo.c	TrackTriggerEventC	8f2dd5f66416	C mirror
+1	postgres/am/col/f1_maint.c	TrackTriggerEventC	8f2dd5f66416	C mirror
 1	postgres/am/col/predicates.c	CScanKeyView	563f22aa4d9b	C mirror
 1	postgres/am/col/predicates.c	CmIndexFlags	53eae393323f	C mirror
 1	postgres/am/col/predicates.c	ListLookupItem	9c0d0448e0c5	C mirror
-1	postgres/am/col/jitter.c	ScopeSrcC	7f4d12013994	C mirror
+1	postgres/am/scope/memo.c	ScopeSrcC	7f4d12013994	C mirror
 1	postgres/am/scope/memo.c	HotLink	d028003d7e2f	C mirror
 1	postgres/am/scope/memo.c	ScopeColumn	878ec6249cbb	C mirror
 1	postgres/am/scope/memo.c	SpecView	9bac10b697cb	C mirror

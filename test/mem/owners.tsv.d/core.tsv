@@ -51,18 +51,9 @@ postgres/am/scope/journal.c	allocate*7 loop*6	sift_scope_journal_fill
 postgres/am/scope/journal.c	callback	jphase_ctx
 postgres/am/scope/journal.c	loop	jprog_restore row_desc
 postgres/am/scope/journal.c	loop*2	fill_row scan_journal_rows
-postgres/am/table/keystore.c		sift_ks_drop_page_events sift_ks_visit
-postgres/am/table/keystore.c	allocate	sift_ks_repalloc_try
-postgres/am/table/keystore.c	allocate callback	vs_scan_begin
-postgres/am/table/keystore.c	allocate*2	sift_ks_read_run_try
-postgres/am/table/keystore.c	callback	f1_cluster_wrap ks_dir_edit_cb vs_cluster vs_est vs_getnext vs_new_loc vs_scan_end
-postgres/am/table/keystore.c	loop*2 read*2	sift_table_pg_copy_storage
-postgres/am/table/keystore.c	read	ks_hdr_extents sift_ks_drop_file_read_try
-postgres/am/table/keystore.c	sql	sift_col_value_store_drop_unused sift_values_handler
-postgres/am/table/keystore.c	write	sift_ks_drop_file_write_try sift_table_pg_xlog_register
-postgres/am/table/page.c	allocate loop	sift_root_pg_query
-postgres/am/table/page.c	allocate*3	sift_root_pg_column
-postgres/am/table/page.c	allocate*3 loop	sift_root_pg_owner
+postgres/am/table/f1_store.c	allocate loop	sift_root_pg_query
+postgres/am/table/f1_store.c	allocate*3	sift_root_pg_column
+postgres/am/table/f1_store.c	allocate*3 loop	sift_root_pg_owner
 postgres/ast/walk.c	loop*3	sift_pgexpr_eval_mask
 postgres/ast/node.c		sift_tourn_note_add sift_tourn_note_frontier sift_tourn_note_push sift_tourn_note_tokens sift_tourn_note_winners
 postgres/ast/alloc_fast.c	allocate*2	sift_ap_make_or_copy

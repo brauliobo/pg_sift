@@ -333,8 +333,7 @@ pub(crate) fn seg_set_xstamp_entry(e: &mut SiftSegEntry, st: SiftXStampC) {
         e.sum_dl = 0;
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_col_stamps_sql(fcinfo: &sift_abi::HostCallInfo, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_rs_col_stamps_sql(fcinfo: &sift_abi::HostCallInfo, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             let rsi = init_srf(fcinfo)?;

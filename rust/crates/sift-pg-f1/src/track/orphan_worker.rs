@@ -56,7 +56,7 @@ pub(super) fn drop_worker_leave() -> Result<(), SiftError> {
     unsafe { pg::lock_release().map(|_| ()) }
 }
 
-pub(super) fn drop_convert_impl() -> Result<c_int, SiftError> {
+pub(crate) fn drop_convert_impl() -> Result<c_int, SiftError> {
     unsafe {
         pg::run(|eb| pg::raw::require_writable(c"sift.col_track_convert()".as_ptr().cast(), eb))?;
         if pg::superuser()? == 0 {

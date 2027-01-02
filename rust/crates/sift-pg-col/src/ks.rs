@@ -39,13 +39,9 @@ unsafe extern "C" {
     pub fn sift_ks_cache_resync_commit(mcxt: *mut HostMemCtx) -> bool;
     pub fn sift_ks_visit(which: i32);
     pub fn sift_ks_cdict_info(dict: &SiftCDict, out: &mut CDictInfo);
-    pub fn sift_ks_member_hash_bits() -> i32;
     pub fn sift_ks_limit_dict_entry(def: i64) -> i64;
     pub fn sift_ks_limit_codes(def: i64) -> i64;
     pub fn sift_ks_drop_page_events() -> i32;
-    pub fn sift_ks_drop_file_close(fd: i32);
-    pub fn sift_ks_top_xid_valid() -> bool;
-    pub fn sift_ks_binary_upgrade() -> bool;
     pub fn sift_ks_xact_is_end(event: i32) -> bool;
     pub fn sift_ks_xact_is_pre_end(event: i32) -> bool;
     pub fn sift_ks_register_callbacks();
@@ -65,15 +61,11 @@ sift_pg_base::pg_extern! {
     pub fn sift_ks_publish_segment(rel: &HostRel, release: *mut CSiftExtent, nrelease: i32, old: *const u64, nold: i32, generation: u64, blk: u32, format: u8, n: u32, lo: u32, bytes: u32, err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_abort_segment(wt: *mut sift_abi::HostWriteTarget, err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_lock_extend_try(rel: &HostRel, err: &mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_try_merge_lock_try(rel: &HostRel, got: &mut bool, err: &mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_test_intern_gate_try(err: &mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_repalloc_try(ptr_v: *mut c_void, bytes: usize, out: *mut *mut c_void, err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_drop_file_open_try(fd: &mut i32, err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_drop_file_write_try(fd: i32, data: *const u64, n: usize, offset_elems: u64, err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_drop_file_read_try(fd: i32, data: *mut u64, n: usize, offset_elems: u64, err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_note_drop_xid_try(xid: &mut u32, err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_finish_drops_begin_try(err: &mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_finish_drops_end_try(err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_scan_dependencies(cid: u32, oid: u32, rev: bool, deptype: u8, zsub: bool, zrsub: bool, arr: *mut *mut u32, n: &mut i32, err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_drop_relation(oid: u32, err: &mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_depend(oid: u32, parent: u32, kind: u8, err: &mut SiftErrBuf) -> SiftStatus;
@@ -325,6 +317,29 @@ pub fn write_run(
 pub fn sift_ks_unlock_merge_lock(rel: &HostRel) {
     // SAFETY: `rel` is a valid open relation.
     unsafe { UnlockPage(rel.as_ptr(), SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK) };
+}
+sift_pg_base::pg_plain_fns! {
+    pub sift_ks_drop_file_close(fd: i32) -> () => sift_pg_sys::pg::FileClose(fd);
+    pub sift_ks_top_xid_valid() -> bool => sift_pg_sys::pg::GetTopTransactionIdIfAny() != 0;
+    pub sift_ks_binary_upgrade() -> bool => sift_pg_sys::pg::IsBinaryUpgrade;
+    pub sift_ks_member_hash_bits() -> i32 => {
+        #[cfg(feature = "testing")]
+        { unsafe extern "C" { static sift_test_member_hash_bits: i32; } sift_test_member_hash_bits }
+        #[cfg(not(feature = "testing"))]
+        { 0 }
+    };
+}
+sift_pg_base::pg_try_status_fns! {
+    pub sift_ks_try_merge_lock_try(rel: &HostRel, got: &mut bool) => *got = sift_pg_base::pg::externs::ConditionalLockPage(rel.as_ptr(), SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK);
+    pub sift_ks_test_intern_gate_try() => {
+        #[cfg(feature = "testing")]
+        { unsafe extern "C" { static sift_test_intern_gate: bool; fn sift_test_wait(key: i32); } if sift_test_intern_gate { sift_test_wait(12); } }
+    };
+    pub sift_ks_repalloc_try(ptr_v: *mut c_void, bytes: usize, out: *mut *mut c_void) => *out = sift_pg_sys::pg::repalloc(ptr_v, bytes);
+    pub sift_ks_finish_drops_end_try() => {
+        sift_pg_sys::pg::PopActiveSnapshot();
+        sift_pg_sys::pg::CommandCounterIncrement();
+    };
 }
 
 pub(super) fn vs_refuse_rel(rel: &HostRel) {

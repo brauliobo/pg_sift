@@ -104,3 +104,11 @@ pub fn sift_col_rollup_queue(call: SqlCall<'_>) -> Result<(), PgError> {
 pub fn sift_col_arena_status(call: SqlCall<'_>) -> Result<i64, PgError> {
     Ok(sift_pg_f1::leaf::pg_direct::col_arena_status_sql(&call)?)
 }
+#[pg_entry(sql)]
+pub fn sift_col_stamps(call: SqlCall<'_>) -> Result<(), PgError> {
+    Ok(sift_pg_f1::leaf::pg_direct::col_stamps_sql(&call)?)
+}
+#[pg_entry(sql)]
+pub fn sift_col_track_convert(_call: SqlCall<'_>) -> Result<i32, PgError> {
+    Ok(sift_pg_f1::leaf::pg_direct::col_track_convert_sql()?)
+}

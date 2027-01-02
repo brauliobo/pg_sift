@@ -1,14 +1,21 @@
 #include "postgres.h"
 #include "access/detoast.h"
+#include "access/multixact.h"
 #include "access/relation.h"
 #include "access/subtrans.h"
 #include "access/table.h"
 #include "access/tsmapi.h"
 #include "access/visibilitymap.h"
 #include "access/xlogutils.h"
+#include "catalog/index.h"
 #include "catalog/namespace.h"
+#include "catalog/pg_am_d.h"
+#include "catalog/pg_proc.h"
 #include "catalog/storage.h"
 #include "catalog/storage_xlog.h"
+#include "storage/read_stream.h"
+#include "utils/snapmgr.h"
+#include "table/f1/ffi.h"
 #if PG_VERSION_NUM >= 190000
 #include "commands/repack.h"
 #else
@@ -846,3 +853,122 @@ F2_LEAF(SiftStatus, sift_table_pg_flush_close, (F2CdFbCtx *in_ctx, SiftErrBuf *e
 		ExecCloseIndices(in_ctx->rri);
 		FreeExecutorState(in_ctx->es);
 	); }
+typedef struct SiftTblSlot {
+	VirtualTupleTableSlot base;
+	uint64 state[3];
+} SiftTblSlot;
+StaticAssertDecl(sizeof(SiftTblSlot) - offsetof(SiftTblSlot, state) == 24, "SiftTblSlot tail layout must match Rust");
+StaticAssertDecl(sizeof(SiftTblScan) - offsetof(SiftTblScan, ops) == 4392, "SiftTblScan tail layout must match Rust");
+char *sift_tbl_compression_spec = "";
+extern void sift_rs_f1_slot_release(TupleTableSlot *sl);
+extern void sift_rs_f1_slot_clear(TupleTableSlot *sl);
+extern void sift_rs_f1_slot_getsomeattrs(TupleTableSlot *sl, int natts);
+extern Datum sift_rs_f1_slot_getsysattr(TupleTableSlot *sl, int attnum, bool *isnull);
+extern bool sift_rs_f1_slot_is_curr(TupleTableSlot *sl);
+extern void sift_rs_f1_slot_mat(TupleTableSlot *sl);
+extern void sift_rs_f1_slot_cpy(TupleTableSlot *dst, TupleTableSlot *src);
+extern HeapTuple sift_rs_f1_slot_htup(TupleTableSlot *sl);
+extern MinimalTuple sift_rs_f1_slot_mtup(TupleTableSlot *sl, uint32 extra);
+extern void sift_rs_f1_tbl_ins(Relation r, TupleTableSlot *sl, CommandId c, SiftTamOptions o, BulkInsertState b);
+extern void sift_rs_f1_tbl_ins_spec(Relation r, TupleTableSlot *sl, CommandId c, SiftTamOptions o, BulkInsertState b, uint32 t);
+extern void sift_rs_f1_tbl_multi_ins(Relation r, TupleTableSlot **sl, int n, CommandId c, SiftTamOptions o, BulkInsertState b);
+extern void sift_rs_f1_tbl_finish_bulk(Relation r, SiftTamOptions o);
+extern void sift_rs_f1_tbl_new_loc(Relation r, const RelFileLocator *n, char p, TransactionId *fx, MultiXactId *mm);
+extern void sift_rs_f1_tbl_trunc(Relation r);
+extern void sift_rs_f1_tbl_copy_data(Relation r, const RelFileLocator *n);
+extern void sift_rs_f1_tbl_est_size(Relation r, int32 *aw, BlockNumber *p, double *t, double *av);
+extern IndexFetchTableData *sift_rs_f1_index_fetch_begin(Relation r);
+extern bool sift_tbl_scan_analyze_next_tuple_rs(TableScanDesc scan, double *lr, double *dr, TupleTableSlot *sl);
+extern void sift_tbl_relation_copy_for_cluster_rs(Relation o, Relation n, Relation oi, TransactionId ox, TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *trd);
+extern uint64 sift_f1_tbl_cache_oldest_cb(void *arg);
+extern bool sift_f1_tbl_cache_evict_cb(void *arg);
+extern const SiftCacheKind sift_f1_tbl_cache_kind;
+extern void sift_tbl_f1_complete_spec_rs(Relation r, TupleTableSlot *sl, uint32 st, bool ok);
+extern TM_Result sift_tbl_f1_tuple_delete_rs(Relation r, ItemPointer t, CommandId c, Snapshot s, Snapshot cc, bool w, TM_FailureData *f, bool cp);
+extern TM_Result sift_tbl_f1_tuple_update_rs(Relation r, ItemPointer t, TupleTableSlot *sl, CommandId c, Snapshot s, Snapshot cc, bool w, TM_FailureData *f, LockTupleMode *lm, TU_UpdateIndexes *ui);
+extern TM_Result sift_tbl_f1_tuple_lock_rs(Relation r, ItemPointer t, Snapshot s, TupleTableSlot *sl, CommandId c, LockTupleMode m, LockWaitPolicy wp, uint8 fl, TM_FailureData *f);
+SIFT_TAM_DELETE_ADAPTER(sift_tbl_f1_tuple_delete_rs)
+SIFT_TAM_UPDATE_ADAPTER(sift_tbl_f1_tuple_update_rs)
+static TupleTableSlotOps sift_slot_ops;
+const SiftCacheKind sift_f1_tbl_cache_kind = {"table_f1_store", sift_f1_tbl_cache_oldest_cb, sift_f1_tbl_cache_evict_cb, NULL};
+const TupleTableSlotOps *sift_tbl_slot_ops(void) {
+	return &sift_slot_ops;
+}
+static MinimalTuple slot_mtup_wrap(TupleTableSlot *sl SIFT_SLOT_COPY_EXTRA_PARAM) {
+#if PG_VERSION_NUM >= 180000
+	return sift_rs_f1_slot_mtup(sl, extra);
+#else
+	return sift_rs_f1_slot_mtup(sl, 0);
+#endif
+}
+void sift_tbl_slot_init(void) {
+	sift_slot_ops = TTSOpsVirtual;
+	sift_slot_ops.base_slot_size = sizeof(SiftTblSlot);
+	sift_slot_ops.release = sift_rs_f1_slot_release;
+	sift_slot_ops.clear = sift_rs_f1_slot_clear;
+	sift_slot_ops.getsomeattrs = sift_rs_f1_slot_getsomeattrs;
+	sift_slot_ops.getsysattr = sift_rs_f1_slot_getsysattr;
+	sift_slot_ops.is_current_xact_tuple = sift_rs_f1_slot_is_curr;
+	sift_slot_ops.materialize = sift_rs_f1_slot_mat;
+	sift_slot_ops.copyslot = sift_rs_f1_slot_cpy;
+	sift_slot_ops.copy_heap_tuple = sift_rs_f1_slot_htup;
+	sift_slot_ops.copy_minimal_tuple = slot_mtup_wrap;
+}
+static const TupleTableSlotOps *f1_slot_cbs(Relation rel pg_attribute_unused()) {
+	return &sift_slot_ops;
+}
+static IndexFetchTableData *f1_fetch_begin(Relation r SIFT_TAM_FLAGS_PARAM) {
+	return sift_rs_f1_index_fetch_begin(r);
+}
+static bool f1_ana_tup(TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *lr, double *dr, TupleTableSlot *sl) {
+	return sift_tbl_scan_analyze_next_tuple_rs(scan, lr, dr, sl);
+}
+static void f1_cluster_wrap(Relation o, Relation n, Relation oi, bool us pg_attribute_unused(), TransactionId ox, SIFT_TAM_CLUSTER_SNAPSHOT TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *trd) {
+	sift_tbl_relation_copy_for_cluster_rs(o, n, oi, ox, xc, mc, nt, tv, trd);
+}
+void sift_tbl_f1_init(void) {
+	sift_tbl_slot_init();
+	sift_tbl_f1_cost_init();
+}
+const TableAmRoutine sift_tbl_f1_methods = {
+	.type = T_TableAmRoutine,
+	.slot_callbacks = f1_slot_cbs,
+	.scan_begin = sift_tbl_scan_begin,
+	.scan_end = sift_tbl_scan_end,
+	.scan_rescan = sift_tbl_scan_rescan,
+	.scan_getnextslot = sift_tbl_scan_getnextslot,
+	.scan_set_tidrange = sift_tbl_scan_set_tidrange,
+	.scan_getnextslot_tidrange = sift_tbl_scan_getnextslot,
+	.parallelscan_estimate = sift_tbl_parallelscan_estimate,
+	.parallelscan_initialize = sift_tbl_parallelscan_initialize,
+	.parallelscan_reinitialize = sift_tbl_parallelscan_reinitialize,
+	.index_fetch_begin = f1_fetch_begin,
+	.index_fetch_reset = sift_tbl_index_fetch_reset,
+	.index_fetch_end = sift_tbl_index_fetch_end,
+	.index_fetch_tuple = sift_tbl_index_fetch_tuple,
+	.tuple_fetch_row_version = sift_tbl_tuple_fetch_row_version,
+	.tuple_tid_valid = sift_tbl_tuple_tid_valid,
+	.tuple_get_latest_tid = sift_tbl_tuple_get_latest_tid,
+	.tuple_satisfies_snapshot = sift_tbl_tuple_satisfies_snapshot,
+	.index_delete_tuples = sift_tbl_index_delete_tuples,
+	.tuple_insert = sift_rs_f1_tbl_ins,
+	.tuple_insert_speculative = sift_rs_f1_tbl_ins_spec,
+	.tuple_complete_speculative = sift_tbl_f1_complete_spec_rs,
+	.multi_insert = sift_rs_f1_tbl_multi_ins,
+	.tuple_delete = SIFT_TAM(sift_tbl_f1_tuple_delete_rs),
+	.tuple_update = SIFT_TAM(sift_tbl_f1_tuple_update_rs),
+	.tuple_lock = sift_tbl_f1_tuple_lock_rs,
+	.finish_bulk_insert = sift_rs_f1_tbl_finish_bulk,
+	.relation_set_new_filelocator = sift_rs_f1_tbl_new_loc,
+	.relation_nontransactional_truncate = sift_rs_f1_tbl_trunc,
+	.relation_copy_data = sift_rs_f1_tbl_copy_data,
+	.relation_copy_for_cluster = f1_cluster_wrap,
+	.relation_vacuum = sift_tbl_relation_vacuum,
+	.scan_analyze_next_block = sift_tbl_scan_analyze_next_block,
+	.scan_analyze_next_tuple = f1_ana_tup,
+	.index_build_range_scan = sift_tbl_index_build_range_scan,
+	.index_validate_scan = sift_tbl_index_validate_scan,
+	.relation_estimate_size = sift_rs_f1_tbl_est_size,
+	SIFT_TAM_BITMAP_TUPLE(sift_tbl_scan_bitmap_next_tuple).scan_sample_next_block = sift_tbl_scan_sample_next_block,
+	.scan_sample_next_tuple = sift_tbl_scan_sample_next_tuple,
+};

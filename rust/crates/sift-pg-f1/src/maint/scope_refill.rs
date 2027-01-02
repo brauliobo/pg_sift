@@ -176,7 +176,9 @@ impl ScopeOutRs<'_> {
             e.flags |= SIFT_SEG_SCOPE | if self.roots { SIFT_SEG_ROOTS } else { 0 };
             e.pad = self.scope as u32;
             self.out.push(e);
-            host_result!(sift_cpg_wt_finish(self.wt.map_or(ptr::null_mut(), NonNull::as_ptr)))?;
+            if let Some(wt) = self.wt {
+                host_result!(sift_cpg_wt_finish(wt.as_ptr()))?;
+            }
             self.w = None;
             self.wt = None;
             self.pcx = None;
