@@ -11,11 +11,9 @@ use sift_pg_base::sys as pg_sys;
 use sift_pg_sys::pg::{Expr, IndexPath, Node, RestrictInfo, TargetEntry};
 pub(crate) fn reader_attname(desc: &PgTupleDesc, attno: i32) -> &CStr {
     unsafe {
-        let natts = pg_sys::pg_tupdesc_natts(ptr::from_ref(desc).cast());
-        assert!(attno >= 1 && attno <= natts, "attribute number {attno} out of range (natts={natts})");
-        let attr = pg_sys::pg_tupdesc_full_attr(ptr::from_ref(desc).cast(), (attno - 1) as usize);
-        let name = &*attr.byte_add(pg_sys::pg_layout().att_name).cast::<sift_pg_sys::pg::NameData>();
-        CStr::from_ptr(name.data.as_ptr())
+        let td = ptr::from_ref(desc).cast::<sift_pg_sys::pg::TupleDescData>().cast_mut();
+        assert!(attno >= 1 && attno <= (*td).natts, "attribute number {attno} out of range (natts={})", (*td).natts);
+        CStr::from_ptr((*sift_pg_sys::pg::TupleDescAttr(td, (attno - 1) as usize)).attname.data.as_ptr())
     }
 }
 pub(crate) fn attname(rel: &HostRel, attno: i16) -> &CStr {
@@ -57,7 +55,10 @@ pub(crate) fn tomb_append_many(
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) safe a_inval_counter() -> u64 => sift_pg_sys::pg::SharedInvalidMessageCounter;
-    pub(crate) safe reader_xmin(src: &HostSnap) -> (u32, i64) => (pg_sys::pg_snap_xmin(src.as_ptr().cast()), src.as_ptr().byte_add(pg_sys::pg_layout().snap_type).cast::<i32>().read() as i64);
+    pub(crate) safe reader_xmin(src: &HostSnap) -> (u32, i64) => {
+        let snap = &*src.as_ptr().cast::<sift_pg_sys::pg::SnapshotData>();
+        (snap.xmin, i64::from(snap.snapshot_type.0))
+    };
     pub(crate) safe relation_uses_local_buffers(rel: &HostRel) -> bool => pg_sys::pg_pg_class_persistence(pg_sys::pg_relation_class(rel.as_ptr().cast())) == b't';
     #[cfg(feature = "testing")]
     pub(crate) safe scan_get_current_statement_start_timestamp() -> (i64, usize) => { let top = pg_externs::TopMemoryContext; (sift_pg_sys::pg::GetCurrentStatementStartTimestamp(), pg_externs::MemoryContextMemAllocated(top, true)) };
@@ -272,7 +273,10 @@ sift_pg_base::pg_try_res_fns! {
         let (n, hdr) = (len as usize, sift_pg_sys::pg::VARHDRSZ as usize);
         let d = sift_pg_sys::pg::palloc(hdr + n);
         sift_pg_sys::pg::SET_VARSIZE(d, hdr + n);
-        if n > 0 && !rec.is_null() { sift_pg_base::guard::copy_opt(rec.cast::<u8>(), d.cast::<u8>().add(hdr), n); }
+        if n > 0 && !rec.is_null() {
+            sift_pg_base::guard::opt_slice_mut(d.cast::<u8>(), hdr + n)[hdr..hdr + n]
+                .copy_from_slice(sift_pg_base::guard::opt_slice(rec.cast::<u8>(), n));
+        }
         sift_pg_sys::pg::tuplesort_putdatum(ts, d as usize, false);
         sift_pg_sys::pg::pfree(d);
     };
@@ -295,13 +299,15 @@ sift_pg_base::pg_try_res_fns! {
         let buf = sift_pg_sys::pg::ReadBufferExtended(heap.as_ptr().cast(), sift_pg_sys::pg::ForkNumber::MAIN_FORKNUM, blkno as u32, sift_pg_sys::pg::ReadBufferMode::RBM_NORMAL, strat.map_or(ptr::null_mut(), ptr::from_mut));
         sift_pg_sys::pg::LockBuffer(buf, sift_pg_sys::pg::BufferLockMode::BUFFER_LOCK_SHARE);
         let page = sift_pg_sys::pg::BufferGetPage(buf);
+        let bytes = sift_pg_base::guard::opt_slice(page.cast::<u8>(), sift_abi::pg::BLCKSZ);
         let hdr = page.cast::<sift_pg_sys::pg::PageHeaderData>();
         let mut rows = 0u64;
         if (*hdr).pd_upper != 0 {
-            let maxoff = if usize::from((*hdr).pd_lower) <= 24 { 0u16 } else { ((usize::from((*hdr).pd_lower) - 24) / 4) as u16 };
+            let maxoff = (usize::from((*hdr).pd_lower).saturating_sub(24) / 4) as u16;
             for off in 1..=maxoff {
-                let lp = sift_pg_sys::pg::PageGetItemId(page, off);
-                if (*lp).lp_flags() == 1 && ((*page.add((*lp).lp_off() as usize).cast::<sift_pg_sys::pg::HeapTupleHeaderData>()).t_infomask & 0x0800) != 0 { rows += 1; }
+                let lp = *sift_pg_sys::pg::PageGetItemId(page, off);
+                let lo = lp.lp_off() as usize;
+                if lp.lp_flags() == 1 && lo + size_of::<sift_pg_sys::pg::HeapTupleHeaderData>() <= bytes.len() && ((*bytes[lo..].as_ptr().cast::<sift_pg_sys::pg::HeapTupleHeaderData>()).t_infomask & 0x0800) != 0 { rows += 1; }
             }
         }
         sift_pg_sys::pg::UnlockReleaseBuffer(buf);
@@ -342,8 +348,8 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) safe seg_index_open(ptr: &HostRel, btree: u64, key: i64) -> (u64, i64, u64) => {
         let idx = sift_pg_sys::pg::index_open(btree as u32, sift_pg_sys::pg::AccessShareLock as c_int);
         let ind = &*(*idx).rd_index;
-        let mut pos = 0i64;
-        for j in 0..(ind.indnkeyatts as usize) { if *ind.indkey.values.as_ptr().add(j) == key as i16 { pos = (j + 1) as i64; } }
+        let keys = sift_pg_base::guard::opt_slice(ind.indkey.values.as_ptr(), ind.indnkeyatts.max(0) as usize);
+        let pos = keys.iter().rposition(|&k| k == key as i16).map_or(0i64, |j| (j + 1) as i64);
         sift_pg_sys::pg::index_close(idx, sift_pg_sys::pg::NoLock as c_int);
         let parent = ptr.as_ptr().cast::<sift_pg_sys::pg::RelationData>();
         let typid = (*sift_pg_sys::pg::TupleDescAttr((*parent).rd_att, (key - 1) as usize)).atttypid;
@@ -543,7 +549,10 @@ sift_pg_base::pg_plain_fns! {
     };
     pub(crate) safe agg_in_vec(ptr: &mut sift_abi::handles::SiftF1Src, num: i64, value: u64) -> () => (*ptr::from_mut(ptr).cast::<crate::abi::src::SiftF1SrcC<'_>>()).set_agg_in_vec(num as usize, value as u16);
     pub(crate) safe str_val(path: Option<&sift_abi::PgList>) -> *mut core::ffi::c_char => PgListRef::<sift_pg_sys::pg::String>::from_raw(path.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()).cast()).iter().last().flatten().map_or(ptr::null_mut(), |l| (*l.as_ptr()).sval);
-    pub(crate) safe reader_col_rel(ptr: &HostRel, attno: i64) -> u64 => i64::from(*(*sift_pg_col::am::index_api::sift_col_rel(ptr.as_ptr()).cast::<sift_pg_col::am::index_options::CSiftColRel>()).first.offset(attno as isize)) as u64;
+    pub(crate) safe reader_col_rel(ptr: &HostRel, attno: i64) -> u64 => {
+        let rel = &*sift_pg_col::am::index_api::sift_col_rel(ptr.as_ptr()).cast::<sift_pg_col::am::index_options::CSiftColRel>();
+        i64::from(sift_pg_base::guard::opt_slice(rel.first, rel.natts.max(0) as usize + 1)[attno as usize]) as u64
+    };
     pub(crate) safe ecxt_estate(ptr: &mut sift_abi::handles::SiftStoreQuals, ec: &sift_abi::PgExprContext) -> () => (*ptr::from_mut(ptr).cast::<crate::engine::pg::gorder::SiftStoreQualsC>()).estate = core::ptr::NonNull::new((*ptr::from_ref(ec).cast::<sift_pg_sys::pg::ExprContext>()).ecxt_estate.cast());
     pub(crate) safe estate(ptr2: &sift_abi::handles::SiftStoreQuals) -> (u64, *mut sift_abi::PgList, *mut sift_abi::PgExecutorState) => {
         let q = &*ptr::from_ref(ptr2).cast::<crate::engine::pg::gorder::SiftStoreQualsC>();
@@ -639,9 +648,8 @@ sift_pg_base::pg_try_res_fns! {
     };
     pub(crate) safe get_collation_isdeterministic(collid: u64) -> u64 => u64::from(sift_pg_sys::pg::get_collation_isdeterministic(collid as u32));
     pub(crate) safe datum_get_text_pp(value: u64) -> (*mut core::ffi::c_char, u64) => {
-        let t = sift_pg_sys::pg::pg_detoast_datum_packed(sift_pg_sys::pg::DatumGetPointer(value as usize)).cast::<u8>();
-        let (hdr, total) = if (*t & 1) != 0 { (1usize, usize::from(*t >> 1)) } else { (4usize, (t.cast::<u32>().read() >> 2) as usize) };
-        (t.add(hdr).cast(), total.saturating_sub(hdr) as u64)
+        let t = sift_pg_sys::pg::pg_detoast_datum_packed(sift_pg_sys::pg::DatumGetPointer(value as usize)).cast();
+        (sift_pg_sys::pg::VARDATA_ANY(t).cast_mut(), sift_pg_sys::pg::VARSIZE_ANY_EXHDR(t) as u64)
     };
     pub(crate) safe text_datum_get_cstring(value: u64) -> *mut core::ffi::c_char =>
         sift_pg_sys::pg::text_to_cstring(sift_pg_sys::pg::DatumGetPointer(value as usize));
@@ -657,7 +665,9 @@ sift_pg_base::pg_try_res_fns! {
         (v.addr() as u64, u64::from(opno), vals.cast(), i64::from(nvals), attno, vtype)
     };
     pub(crate) safe col_shape_op(def: &sift_abi::ffi::CSiftColDef, opno: u64, ptr: &HostRel, col: i64) -> u64 => {
-        let opf = *(*ptr.as_ptr().cast::<sift_pg_sys::pg::RelationData>()).rd_opfamily.add(col as usize);
+        let rel = &*ptr.as_ptr().cast::<sift_pg_sys::pg::RelationData>();
+        let nkey = (*rel.rd_index).indnkeyatts.max(0) as usize;
+        let opf = sift_pg_base::guard::opt_slice(rel.rd_opfamily, nkey)[col as usize];
         let strat = pg_externs::get_op_opfamily_strategy(opno as u32, opf) as u16;
         i64::from(sift_pg_table::col_am::preds::sift_col_shape_op(ptr::from_ref(def).cast(), strat)) as u64
     };

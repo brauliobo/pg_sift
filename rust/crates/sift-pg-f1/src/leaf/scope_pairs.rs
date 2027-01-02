@@ -18,6 +18,13 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use std::ffi::CString;
 #[repr(C)]
+struct SiftScopeSpecHead {
+    key_name: *const c_char,
+    _fk: *const c_char,
+    _rel_ptrs: [usize; 5],
+    joined: *mut c_void,
+}
+#[repr(C)]
 struct SiftScopeSpecsC<'a> {
     n: c_int,
     _pad: u32,
@@ -47,7 +54,7 @@ impl SiftScopeSpecsC<'_> {
     fn ordinal(&self, want: &CStr) -> Option<usize> {
         self.s.iter().take(self.n.max(0) as usize).position(|&spec| unsafe {
             spec.is_some_and(|spec| {
-                let name = *spec.as_ptr().cast::<*const c_char>();
+                let name = (*spec.as_ptr().cast::<SiftScopeSpecHead>()).key_name;
                 !name.is_null() && CStr::from_ptr(name) == want
             })
         })
@@ -172,7 +179,7 @@ pub(crate) fn scope_key_pairs(
         }
         let mut ps = PairScanRs { snap, keys: sorted.as_deref(), ..Default::default() };
         sc_hop(heap, idx, spec, 0, &mut ps, km, None)?;
-        let joined = *spec.as_ptr().byte_add(SCOPE_SPEC_JOINED_OFF).cast::<*mut c_void>();
+        let joined = (*spec.as_ptr().cast::<SiftScopeSpecHead>()).joined;
         if !joined.is_null() {
             let mut g = PairScanRs { snap, keys: sorted.as_deref(), ..Default::default() };
             sc_hop(heap, idx, spec, 1, &mut g, km, ps.kma)?;
@@ -191,7 +198,6 @@ pub(crate) fn scope_key_pairs(
         Ok(ps.out)
     }
 }
-const SCOPE_SPEC_JOINED_OFF: usize = 56;
 pub(crate) fn scope_columns(index: &HostRel, name: Option<&CStr>) -> Result<(c_int, c_int), SiftError> {
     unsafe {
         let scope = specs(index)?.and_then(|sp| name.and_then(|n| sp.ordinal(n)));

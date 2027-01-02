@@ -101,7 +101,6 @@ pub(crate) fn cache_register_sets() {
     pg::register_sets();
 }
 pub(crate) fn cache_commit_try() -> Result<bool, SiftError> {
-    // SAFETY: queries PG cache commit state.
     Ok(pg::cache_commit()? != 0)
 }
 pub(crate) fn allocset_cache_try<'a>(parent: McxtRef<'a>, name: &'static CStr) -> Result<McxtRef<'a>, SiftError> {
@@ -200,11 +199,9 @@ pub(crate) fn lane_seal_try(
     limit: u32,
     quarter: bool,
 ) -> Result<u64, SiftError> {
-    // SAFETY: caller passes valid index relation.
     pg::lane_seal(index, force, hs as u64, u64::from(format), u64::from(limit), quarter)
 }
 pub(crate) fn lane_rotate_try(index: &HostRel, hs: usize, format: u16) -> Result<u64, SiftError> {
-    // SAFETY: caller passes valid index relation.
     pg::lane_rotate(index, hs as u64, u64::from(format))
 }
 pub(crate) fn lane_flag_sealed_try(index: &HostRel, entry: &SiftSegEntryC) -> Result<(), SiftError> {
@@ -263,7 +260,6 @@ pub(crate) fn arena_slot_alive_try(indexoid: u32, relnum: u32, seg_gen: u64) -> 
         .any(|e| e.seg_gen == seg_gen && matches!(e.kind, SIFT_SEG_WBUF_OPEN | SIFT_SEG_WBUF_SEALED)))
 }
 pub(crate) fn db_exists_try(db: u32) -> Result<bool, SiftError> {
-    // SAFETY: checks whether database `db` exists in syscache.
     Ok(pg::reader_search_sys_cache_exists1(u64::from(db))? != 0)
 }
 pub(crate) fn arena_gc_seal_try(indexoid: u32) -> Result<(), sift_host::SiftError> {

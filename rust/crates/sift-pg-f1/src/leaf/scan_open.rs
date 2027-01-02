@@ -213,9 +213,8 @@ pub(crate) trait BlockStream {
     /// The next page, or `u32::MAX` after the last.
     fn next_block(&mut self) -> u32;
 }
-unsafe extern "C" fn next_block<T: BlockStream>(stream: *mut c_void) -> u32 {
-    // SAFETY: the reader was started with this stream.
-    unsafe { &mut *stream.cast::<T>() }.next_block()
+extern "C" fn next_block<T: BlockStream>(stream: Option<&mut T>) -> u32 {
+    stream.map_or(u32::MAX, T::next_block)
 }
 /// Starts reading ahead the pages that `ahead` names, or stops when there is none.
 ///

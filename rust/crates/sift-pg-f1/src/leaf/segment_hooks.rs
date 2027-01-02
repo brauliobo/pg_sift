@@ -102,12 +102,14 @@ pub(crate) fn sift_r3_sr_get_copy<const OPEN: bool>(
     }
 }
 pub(crate) fn sift_r3_sr_init(s: &SiftColSegmentC) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid segment with initialized header.
+    // SAFETY: caller passes valid segment with initialized header followed by `nextents` extents.
     unsafe {
         let hdr = s.hdr;
-        let exts = hdr.cast::<u8>().add(crate::abi::bm::SEG_HDR_EXTENTS_OFF);
-        let exts = crate::guard::opt_slice(exts.cast(), (&*hdr).nextents as usize);
-        sift_rs_r3_sr_init(&mut *s.sr.get().cast(), &*s.index, exts, s.entry.seg_gen)
+        let off = crate::abi::bm::SEG_HDR_EXTENTS_OFF;
+        let n = (*hdr).nextents as usize;
+        let len = off + n * core::mem::size_of::<crate::store::types::CSiftExtent>();
+        let exts = crate::guard::opt_slice(hdr.cast::<u8>(), len)[off..].as_ptr().cast();
+        sift_rs_r3_sr_init(&mut *s.sr.get().cast(), &*s.index, crate::guard::opt_slice(exts, n), s.entry.seg_gen)
     }
 }
 pub(crate) fn sift_r3_sr_release(seg: &SiftColSegmentC) {
@@ -115,7 +117,7 @@ pub(crate) fn sift_r3_sr_release(seg: &SiftColSegmentC) {
     unsafe { sift_sr_release(&mut *seg.sr.get().cast()) };
 }
 pub(crate) fn sift_r3_sr_read_ranges(seg: Segment<'_>, r: &[SiftSrRangeC]) -> Result<u64, sift_host::SiftError> {
-    // SAFETY: caller passes valid segment and `n` ranges.
+    // SAFETY: caller passes valid segment and `SiftSrRangeC` layout-matches `CSiftSectionRef`.
     unsafe {
         let r = crate::guard::opt_slice(r.as_ptr().cast(), r.len());
         sift_rs_r3_sr_read_ranges(&mut *seg.sr.get().cast(), r)

@@ -30,7 +30,6 @@ const CMD_MERGE: pg_sys::CmdType = pg_sys::CmdType(5);
 const ONCONFLICT_NONE: pg_sys::OnConflictAction = pg_sys::OnConflictAction(0);
 const ONCONFLICT_UPDATE: pg_sys::OnConflictAction = pg_sys::OnConflictAction(2);
 const RVR_MISSING_OK: u32 = 1;
-const PORTAL_STMTS_OFF: usize = 88;
 
 pub(crate) unsafe fn run_root_column(r: &mut RootColumn, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
@@ -77,7 +76,7 @@ pub(crate) unsafe fn run_root_column(r: &mut RootColumn, err: *mut SiftErrBuf) -
                     buf.cast::<c_void>()
                 })?;
                 r.p1 = out_ptr;
-                r.p0 = p.add(consumed).cast();
+                r.p0 = opt_slice(p.cast::<u8>(), input.len() + 1)[consumed..].as_ptr().cast_mut().cast();
             } else if k == 4 || k == 5 {
                 if k == 4 {
                     guard(|| {
@@ -160,9 +159,9 @@ pub(crate) unsafe fn run_root_query(r: &mut RootQuery, err: *mut SiftErrBuf) -> 
                 r.u32s_0 =
                     if !mt.is_null() && (*mt).operation == CMD_INSERT && (*mt).onConflictAction == ONCONFLICT_UPDATE {
                         let ps = r.p1.cast::<pg_sys::PlannedStmt>();
-                        let rte = (*(*(*ps).rtable).elements.add(((*mt).nominalRelation as usize) - 1))
-                            .ptr_value
-                            .cast::<pg_sys::RangeTblEntry>();
+                        let idx = ((*mt).nominalRelation as usize) - 1;
+                        let rte =
+                            opt_slice((*(*ps).rtable).elements, idx + 1)[idx].ptr_value.cast::<pg_sys::RangeTblEntry>();
                         (*rte).relid
                     } else {
                         0
@@ -186,11 +185,7 @@ pub(crate) unsafe fn run_root_query(r: &mut RootQuery, err: *mut SiftErrBuf) -> 
                 let active = pg_sys::ActivePortal;
                 r.b0 = pg_sys::IsTransactionState() && !active.is_null();
                 let err_stk = pg_sys::error_context_stack;
-                let stmts = if r.b0 {
-                    ptr::read_unaligned(active.cast::<u8>().add(PORTAL_STMTS_OFF).cast::<*mut pg_sys::List>())
-                } else {
-                    ptr::null_mut()
-                };
+                let stmts = if r.b0 { (*active).stmts } else { ptr::null_mut() };
                 r.b1 =
                     r.b0 && pg_sys::list_length(stmts) == 1 && !(!err_stk.is_null() && !(*err_stk).previous.is_null());
                 r.u32s_0 = 0;
@@ -322,8 +317,9 @@ pub(crate) unsafe fn run_root_owner(r: &mut RootOwner, err: *mut SiftErrBuf) -> 
                     let put = r.p2.cast::<pg_sys::TupleTableSlot>();
                     let nbytes = r.u64s_0 as usize;
                     if nbytes > 0 && !r.p4.is_null() {
-                        let dst = opt_slice_mut(r.p3.cast::<u8>().add(pg_sys::VARHDRSZ as usize), nbytes);
-                        dst.copy_from_slice(opt_slice(r.p4.cast::<u8>(), nbytes));
+                        let hdr = pg_sys::VARHDRSZ as usize;
+                        opt_slice_mut(r.p3.cast::<u8>(), hdr + nbytes)[hdr..hdr + nbytes]
+                            .copy_from_slice(opt_slice(r.p4.cast::<u8>(), nbytes));
                     }
                     pg_sys::ExecClearTuple(put);
                     let vals = opt_slice_mut((*put).tts_values, 4);

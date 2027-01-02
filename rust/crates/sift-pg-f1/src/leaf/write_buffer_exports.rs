@@ -11,6 +11,21 @@ use crate::wbuf::{SiftCWbufHintC, SiftSegEntryC};
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::borrow::PgRef;
+#[inline]
+fn wbuf_args<'a>(
+    index: Option<&'a HostRel>,
+    h: Option<&'a mut SiftCWbufHintC>,
+    schema: Option<&'a SiftColSchema>,
+    row: Option<&'a SiftColRowC>,
+) -> Result<(&'a HostRel, &'a mut SiftCWbufHintC, &'a SiftColSchema, &'a SiftColRowC), sift_host::SiftError> {
+    let err = |m| sift_host::SiftError::invalid(m);
+    Ok((
+        index.ok_or(err("null index"))?,
+        h.ok_or(err("null hint"))?,
+        schema.ok_or(err("null schema"))?,
+        row.ok_or(err("null row"))?,
+    ))
+}
 pub extern "C" fn sift_cwbuf_append(
     index: Option<&HostRel>,
     h: Option<&mut SiftCWbufHintC>,
@@ -20,12 +35,7 @@ pub extern "C" fn sift_cwbuf_append(
     is_ref: bool,
 ) -> bool {
     crate::common::rel_result_out(index, false, |o| {
-        let (idx, href, sref, rref) = (
-            index.ok_or_else(|| sift_host::SiftError::invalid("null index"))?,
-            h.ok_or_else(|| sift_host::SiftError::invalid("null hint"))?,
-            schema.ok_or_else(|| sift_host::SiftError::invalid("null schema"))?,
-            row.ok_or_else(|| sift_host::SiftError::invalid("null row"))?,
-        );
+        let (idx, href, sref, rref) = wbuf_args(index, h, schema, row)?;
         *o = sift_rs_cwbuf_append(idx, href, sref, rref, xmin, is_ref)?;
         Ok(())
     })
@@ -60,10 +70,7 @@ pub extern "C" fn sift_cwbuf_pending(index: Option<&mut u32>) -> bool {
 }
 pub extern "C" fn sift_cwbuf_flush(index: Option<&HostRel>) -> bool {
     let Some(index) = index else { return false };
-    crate::common::rel_result_out(Some(index), false, |o| {
-        *o = sift_rs_cwbuf_flush(index)?;
-        Ok(())
-    })
+    crate::common::rel_result_out(Some(index), false, |o| sift_rs_cwbuf_flush(index).map(|v| *o = v))
 }
 pub extern "C" fn sift_cwbuf_pend(
     index: Option<&HostRel>,
@@ -75,12 +82,7 @@ pub extern "C" fn sift_cwbuf_pend(
     crossed: Option<&mut bool>,
 ) -> bool {
     crate::common::rel_result_out(index, false, |o| {
-        let (idx, href, sref, rref) = (
-            index.ok_or_else(|| sift_host::SiftError::invalid("null index"))?,
-            h.ok_or_else(|| sift_host::SiftError::invalid("null hint"))?,
-            schema.ok_or_else(|| sift_host::SiftError::invalid("null schema"))?,
-            row.ok_or_else(|| sift_host::SiftError::invalid("null row"))?,
-        );
+        let (idx, href, sref, rref) = wbuf_args(index, h, schema, row)?;
         let (pended, did_cross) = sift_rs_cwbuf_pend(idx, href, sref, rref, xmin, is_ref)?;
         if let Some(c) = crossed {
             *c = did_cross;
@@ -91,24 +93,15 @@ pub extern "C" fn sift_cwbuf_pend(
 }
 pub extern "C" fn sift_cwbuf_seal(index: Option<&HostRel>, force: bool) -> u64 {
     let Some(index) = index else { return 0 };
-    crate::common::rel_result_out(Some(index), 0u64, |o| {
-        *o = sift_rs_cwbuf_seal(index, force)?;
-        Ok(())
-    })
+    crate::common::rel_result_out(Some(index), 0u64, |o| sift_rs_cwbuf_seal(index, force).map(|v| *o = v))
 }
 pub extern "C" fn sift_cwbuf_rotate(index: Option<&HostRel>) -> u64 {
     let Some(index) = index else { return 0 };
-    crate::common::rel_result_out(Some(index), 0u64, |o| {
-        *o = sift_rs_cwbuf_rotate(index)?;
-        Ok(())
-    })
+    crate::common::rel_result_out(Some(index), 0u64, |o| sift_rs_cwbuf_rotate(index).map(|v| *o = v))
 }
 pub extern "C" fn sift_cwbuf_seal_vacuum(index: Option<&HostRel>) -> u64 {
     let Some(index) = index else { return 0 };
-    crate::common::rel_result_out(Some(index), 0u64, |o| {
-        *o = sift_rs_cwbuf_seal_vacuum(index)?;
-        Ok(())
-    })
+    crate::common::rel_result_out(Some(index), 0u64, |o| sift_rs_cwbuf_seal_vacuum(index).map(|v| *o = v))
 }
 pub extern "C" fn sift_cwbuf_arena_gc() {
     crate::common::global_result(|| sift_rs_cwbuf_arena_gc());
@@ -120,22 +113,23 @@ use crate::leaf::reader_vtables::{
     sift_b3_zone_scan_table,
 };
 use crate::store_run::zone::{sift_rs_f1_dict_has_dict32, sift_rs_f1_zone_bind_quals, sift_rs_f1_zone_quals_keys};
+type OptRef<'a, T> = Option<PgRef<'a, T>>;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftStoreParOpsC {
-    pub begin: unsafe extern "C" fn(
-        *const sift_abi::handles::SiftAggSpec,
-        *mut HostRel,
-        *mut HostRel,
-        *const c_void,
+    pub begin: extern "C" fn(
+        OptRef<'_, sift_abi::handles::SiftAggSpec>,
+        Option<&HostRel>,
+        Option<&HostRel>,
+        OptRef<'_, c_void>,
         c_int,
-        *const sift_abi::PgList,
-        *mut sift_abi::HostSnap,
-        *mut c_void,
-        *mut c_void,
-        *mut c_void,
-        *const c_void,
-        *mut c_void,
+        OptRef<'_, sift_abi::PgList>,
+        Option<&sift_abi::HostSnap>,
+        OptRef<'_, c_void>,
+        OptRef<'_, c_void>,
+        OptRef<'_, c_void>,
+        OptRef<'_, c_void>,
+        OptRef<'_, c_void>,
     ) -> *mut c_void,
     pub plan: extern "C" fn(PgRef<'_, sift_abi::handles::SiftAggScan>, Option<PgRef<'_, c_void>>, &mut SiftParPlanC),
     pub morsel_begin: extern "C" fn(PgRef<'_, sift_abi::handles::SiftAggScan>, Option<PgRef<'_, u64>>, u32),
@@ -196,43 +190,43 @@ pub struct SiftZoneOpsC {
         extern "C" fn(Option<&HostRel>, Option<PgRef<'_, c_void>>, Option<PgRef<'_, sift_abi::PgExprContext>>),
     pub quals_keys:
         unsafe extern "C" fn(*const c_void, *mut *mut sift_pg_base::sys::pg::ScanKeyData, *mut c_int) -> bool,
-    pub scan_table: unsafe extern "C" fn(
-        *const sift_abi::handles::SiftAggSpec,
-        *mut c_void,
-        *mut HostRel,
-        *const sift_abi::PgList,
-        *mut sift_abi::HostSnap,
-        *const u64,
+    pub scan_table: extern "C" fn(
+        OptRef<'_, sift_abi::handles::SiftAggSpec>,
+        OptRef<'_, c_void>,
+        Option<&HostRel>,
+        OptRef<'_, sift_abi::PgList>,
+        OptRef<'_, sift_abi::HostSnap>,
+        OptRef<'_, u64>,
         c_int,
-        *mut c_void,
-        *mut c_void,
-        *const c_void,
-        *mut c_void,
+        OptRef<'_, c_void>,
+        OptRef<'_, c_void>,
+        OptRef<'_, c_void>,
+        OptRef<'_, c_void>,
     ),
-    pub scan_run: unsafe extern "C" fn(
-        *const sift_abi::handles::SiftAggSpec,
-        *mut c_void,
-        *mut HostRel,
-        *mut HostRel,
-        *const c_void,
+    pub scan_run: extern "C" fn(
+        OptRef<'_, sift_abi::handles::SiftAggSpec>,
+        OptRef<'_, c_void>,
+        Option<&HostRel>,
+        Option<&HostRel>,
+        OptRef<'_, c_void>,
         c_int,
-        *mut sift_abi::HostSnap,
-        *const u64,
+        OptRef<'_, sift_abi::HostSnap>,
+        OptRef<'_, u64>,
         c_int,
-        *const c_void,
-        *mut c_void,
-        *mut c_void,
-        *const c_void,
-        *mut c_void,
+        OptRef<'_, c_void>,
+        OptRef<'_, c_void>,
+        OptRef<'_, c_void>,
+        OptRef<'_, c_void>,
+        OptRef<'_, c_void>,
     ),
-    pub scan_arms: unsafe extern "C" fn(
-        *mut c_void,
-        *const c_void,
-        *mut HostRel,
-        *mut HostRel,
-        *const c_void,
+    pub scan_arms: extern "C" fn(
+        OptRef<'_, c_void>,
+        OptRef<'_, c_void>,
+        Option<&HostRel>,
+        Option<&HostRel>,
+        OptRef<'_, c_void>,
         c_int,
-        *mut sift_abi::HostSnap,
+        OptRef<'_, sift_abi::HostSnap>,
     ),
 }
 unsafe impl Sync for SiftZoneOpsC {}

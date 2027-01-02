@@ -13,49 +13,50 @@ unsafe extern "C-unwind" {
     fn sift_worker_history_dir(fcinfo: *mut c_void) -> u64;
 }
 
-unsafe extern "C-unwind" fn f1_sql(fn_id: c_int, fcinfo: *mut c_void) -> u64 {
-    unsafe {
-        let fc = &*fcinfo.cast::<sift_abi::HostCallInfo>();
-        match fn_id {
-            0 => crate::maint::maintenance_exports::sift_col_f1_space(fc) as u64,
-            1 => crate::maint::maintenance_exports::sift_col_f1_extents(fc) as u64,
-            2 => crate::maint::maintenance_exports::sift_col_f1_shrink_history(fc) as u64,
-            3 => crate::maint::maintenance_exports::sift_col_f1_index_info(fc) as u64,
-            4 => crate::maint::maintenance_exports::sift_col_f1_segments(fc) as u64,
-            5 => crate::maint::maintenance_exports::sift_col_f1_leaves(fc) as u64,
-            6 => crate::root::acct::sift_col_f1_sections(fc),
-            7 => crate::root::pg_verify::sift_col_f1_verify(fc),
-            8 => crate::maint::maintenance_exports::sift_col_f1_maintain(fc) as u64,
-            9 => crate::maint::maintenance_exports::sift_col_f1_maintenance_due(fc) as u64,
-            10 => crate::maint::maintenance_exports::sift_col_f1_maintenance_status(fc) as u64,
-            11 => crate::track::orphan_worker::sift_col_f1_tracking(fc) as u64,
-            12 => sift_worker_state_dir(fcinfo),
-            13 => sift_worker_history_dir(fcinfo),
-            14 => crate::leaf::rollup_callbacks::sift_col_f1_refresh(fc) as u64,
-            15 => crate::root::cluster::sift_col_f1_clustering(fc),
-            16 => crate::build::pg::choices_par::sift_rs_f1a2_col_index_choices(fc) as u64,
-            _ => 0,
-        }
+extern "C-unwind" fn f1_sql(fn_id: c_int, fc: &sift_abi::HostCallInfo) -> u64 {
+    match fn_id {
+        0 => crate::maint::maintenance_exports::sift_col_f1_space(fc) as u64,
+        1 => crate::maint::maintenance_exports::sift_col_f1_extents(fc) as u64,
+        2 => crate::maint::maintenance_exports::sift_col_f1_shrink_history(fc) as u64,
+        3 => crate::maint::maintenance_exports::sift_col_f1_index_info(fc) as u64,
+        4 => crate::maint::maintenance_exports::sift_col_f1_segments(fc) as u64,
+        5 => crate::maint::maintenance_exports::sift_col_f1_leaves(fc) as u64,
+        6 => crate::root::acct::sift_col_f1_sections(fc),
+        7 => crate::root::pg_verify::sift_col_f1_verify(fc),
+        8 => crate::maint::maintenance_exports::sift_col_f1_maintain(fc) as u64,
+        9 => crate::maint::maintenance_exports::sift_col_f1_maintenance_due(fc) as u64,
+        10 => crate::maint::maintenance_exports::sift_col_f1_maintenance_status(fc) as u64,
+        11 => crate::track::orphan_worker::sift_col_f1_tracking(fc) as u64,
+        // SAFETY: `sift_worker_*_dir` expect the live `fcinfo` pointer passed by PostgreSQL.
+        12 | 13 => unsafe {
+            let p = ptr::from_ref(fc).cast_mut().cast();
+            if fn_id == 12 { sift_worker_state_dir(p) } else { sift_worker_history_dir(p) }
+        },
+        14 => crate::leaf::rollup_callbacks::sift_col_f1_refresh(fc) as u64,
+        15 => crate::root::cluster::sift_col_f1_clustering(fc),
+        16 => crate::build::pg::choices_par::sift_rs_f1a2_col_index_choices(fc) as u64,
+        _ => 0,
     }
 }
 
-unsafe extern "C" fn f1a2_scope_upper_paths(
-    root: *mut c_void,
-    input: *mut c_void,
-    output: *mut c_void,
-    extra: *mut c_void,
+extern "C" fn f1a2_scope_upper_paths(
+    root: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+    input: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+    output: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+    extra: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
 ) {
+    let raw = |p: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>| p.map_or(ptr::null_mut(), |r| r.as_ptr());
     // SAFETY: PostgreSQL gives the relations of the query that it plans, and the frame holds only plain values.
     unsafe {
         entry::run(ptr::null_mut(), || {
             let ops = (&raw const sift_f1_scope_ops).cast();
-            Ok(sift_pg_base::pg::planning::planning(root.cast(), |query| {
+            Ok(sift_pg_base::pg::planning::planning(raw(root).cast(), |query| {
                 scope_upper_paths(
                     &*ops,
                     query,
-                    query.given(input.cast()),
-                    query.given(output.cast()),
-                    query.given(extra.cast()),
+                    query.given(raw(input).cast()),
+                    query.given(raw(output).cast()),
+                    query.given(raw(extra).cast()),
                 )
             })?)
         });

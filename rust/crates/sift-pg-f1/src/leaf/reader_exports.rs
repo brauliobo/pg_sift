@@ -47,8 +47,8 @@ pub unsafe extern "C" fn sift_scope_columns(
 ) {
     let (Some(i), Some(k), Some(a)) = (i, k, a) else { return };
     crate::common::global_result(|| {
-        (*k, *a) = scope_pairs::scope_columns(i, (!kn.is_null()).then(|| unsafe { CStr::from_ptr(kn) }))?;
-        Ok(())
+        scope_pairs::scope_columns(i, (!kn.is_null()).then(|| unsafe { CStr::from_ptr(kn) }))
+            .map(|(kv, av)| (*k, *a) = (kv, av))
     });
 }
 fn scope_values<'a>(
@@ -122,10 +122,7 @@ pub fn sift_col_filter(u: &SiftColUnitC, p: &[SiftColPredC], s: &mut SiftColSelC
 }
 pub extern "C" fn sift_col_rescan(s: Option<&mut crate::abi::src::SiftColSourceC>) -> bool {
     let Some(s) = s else { return false };
-    crate::common::global_result_out(false, |o| {
-        *o = sift_rs_col_rescan(s)?;
-        Ok(())
-    })
+    crate::common::global_result_out(false, |o| sift_rs_col_rescan(s).map(|v| *o = v))
 }
 pub extern "C" fn sift_f1_source_range(
     base: Option<PgRef<'_, sift_abi::handles::SiftAggSource>>,

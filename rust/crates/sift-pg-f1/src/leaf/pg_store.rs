@@ -147,33 +147,28 @@ pub(crate) unsafe fn maint_relation_get_index_list(
     num: i64,
 ) -> Result<u64, SiftError> {
     unsafe {
-        let n = guard(|| {
+        guard(|| {
             let list = if flag {
                 pg_sys::RelationGetIndexList(heap.cast())
             } else {
                 pg_sys::find_all_inheritors(relid as u32, pg_sys::NoLock as i32, ptr::null_mut())
             };
-            let len = pg_sys::list_length(list).max(0) as usize;
-            let cap = num.max(0) as usize;
-            let count = len.min(cap);
+            let count = (pg_sys::list_length(list).max(0) as usize).min(num.max(0) as usize);
             let elems = sift_pg_base::guard::opt_slice(if count > 0 { (*list).elements } else { ptr::null() }, count);
             for (d, e) in sift_pg_base::guard::opt_slice_mut(tbls, count).iter_mut().zip(elems) {
                 *d = e.oid_value;
             }
             count as u64
-        })?;
-        Ok(n)
+        })
+        .map_err(Into::into)
     }
 }
 
 pub(crate) fn object_address_set(trigger: u64) -> Result<(), SiftError> {
     unsafe {
-        guard(|| {
-            let obj =
-                pg_sys::ObjectAddress { classId: pg_sys::TriggerRelationId, objectId: trigger as u32, objectSubId: 0 };
-            sift_drop_object((&raw const obj).cast());
-        })?;
-        Ok(())
+        let obj =
+            pg_sys::ObjectAddress { classId: pg_sys::TriggerRelationId, objectId: trigger as u32, objectSubId: 0 };
+        guard(|| sift_drop_object((&raw const obj).cast())).map_err(Into::into)
     }
 }
 
@@ -181,37 +176,38 @@ pub(crate) fn note_drop(heapoid: u64) -> Result<(), SiftError> {
     guard(|| {
         sift_xact_touch();
         sift_keystore_note_drop(heapoid as u32);
-    })?;
-    Ok(())
+    })
+    .map_err(Into::into)
 }
 
 pub(crate) fn worker_register(xid: u64) -> Result<u64, SiftError> {
-    unsafe {
-        let ok = guard(|| {
-            let db = sift_worker_subject_db();
-            sift_worker_register(SIFT_WK_COL_ORPHANS, db, xid as u32 as usize)
-        })?;
-        Ok(u64::from(ok))
-    }
+    unsafe { guard(|| sift_worker_register(SIFT_WK_COL_ORPHANS, sift_worker_subject_db(), xid as u32 as usize)) }
+        .map(u64::from)
+        .map_err(Into::into)
 }
 
 pub(crate) fn worker_nap(nap_ms: i64) -> Result<(), SiftError> {
-    guard(|| sift_worker_nap(nap_ms))?;
-    Ok(())
+    guard(|| sift_worker_nap(nap_ms)).map_err(Into::into)
 }
 
 pub(crate) fn shm_wake(wake_procno: i64) -> Result<(), SiftError> {
+    if wake_procno < 0 {
+        return Err(SiftError::invariant("negative backend procno"));
+    }
     unsafe {
         guard(|| {
-            let proc_ptr = (*pg_sys::ProcGlobal).allProcs.offset(wake_procno as isize);
-            pg_sys::SetLatch(&raw mut (*proc_ptr).procLatch);
-        })?;
-        Ok(())
+            let hdr = &*pg_sys::ProcGlobal;
+            let procs = sift_pg_base::guard::opt_slice_mut(hdr.allProcs, hdr.allProcCount as usize);
+            pg_sys::SetLatch(&raw mut procs[wake_procno as usize].procLatch);
+        })
+        .map_err(Into::into)
     }
 }
 
 pub(crate) fn undepend(value: u64, idx: u64) -> Result<(), SiftError> {
     unsafe {
+        let trig = pg_sys::ObjectAddress { classId: pg_sys::TriggerRelationId, objectId: value as u32, objectSubId: 0 };
+        let idxa = pg_sys::ObjectAddress { classId: pg_sys::RelationRelationId, objectId: idx as u32, objectSubId: 0 };
         guard(|| {
             sift_undepend(
                 pg_sys::TriggerRelationId,
@@ -220,13 +216,9 @@ pub(crate) fn undepend(value: u64, idx: u64) -> Result<(), SiftError> {
                 pg_sys::RelationRelationId,
                 idx as u32,
             );
-            let trig =
-                pg_sys::ObjectAddress { classId: pg_sys::TriggerRelationId, objectId: value as u32, objectSubId: 0 };
-            let idxa =
-                pg_sys::ObjectAddress { classId: pg_sys::RelationRelationId, objectId: idx as u32, objectSubId: 0 };
             sift_depend((&raw const idxa).cast(), (&raw const trig).cast(), pg_sys::DEPENDENCY_NORMAL);
-        })?;
-        Ok(())
+        })
+        .map_err(Into::into)
     }
 }
 
@@ -280,21 +272,18 @@ pub(crate) fn worker_env() -> (u64, i64, i64, bool, bool, bool, bool) {
 pub(crate) fn index_state(ptr_rel: &HostRel) -> (u64, bool, bool, *mut c_char) {
     unsafe {
         let rel_ptr = ptr_rel.as_ptr();
-        let idx = rel_ptr.cast::<pg_sys::RelationData>();
-        let is_col = sift_col_is_index(rel_ptr);
-        let quar = sift_index_quarantined(rel_ptr);
+        let rd_rel = &mut *(*rel_ptr.cast::<pg_sys::RelationData>()).rd_rel;
+        let (is_col, quar) = (sift_col_is_index(rel_ptr), sift_index_quarantined(rel_ptr));
         let f1 = is_col
             && sift_maint_worker_options(rel_ptr)
             && !quar
             && sift_meta_peek_format_major(rel_ptr) == F1_FORMAT_MAJOR;
-        let relkind = (*(*idx).rd_rel).relkind;
-        let f2 = relkind == pg_sys::RELKIND_INDEX as c_char
+        let f2 = rd_rel.relkind == pg_sys::RELKIND_INDEX as c_char
             && is_col
             && !quar
             && sift_col_format_major(Some(ptr_rel)) == F1_FORMAT_MAJOR
             && sift_col_track_on(rel_ptr);
-        let name = (*(*idx).rd_rel).relname.data.as_mut_ptr();
-        (relkind as u8 as u64, f1, f2, name)
+        (rd_rel.relkind as u8 as u64, f1, f2, rd_rel.relname.data.as_mut_ptr())
     }
 }
 
@@ -308,31 +297,29 @@ pub(crate) fn maintenance_settings(
         let v2 = sift_host_limit_get(c"merge_fanin".as_ptr(), F1_MERGE_MAX_FANIN) as u64;
         let v3 = sift_host_limit_get(c"unit_rows".as_ptr(), i64::from(SIFT_COL_UNIT_MAX_ROWS)) as u64;
         let n1 = i64::from(sift_vacuum_rewrite_limit);
-        let n2 = i64::from(pg_sys::max_wal_size_mb);
-        let n3 = i64::from(pg_sys::max_parallel_maintenance_workers);
+        let (n2, n3) = (i64::from(pg_sys::max_wal_size_mb), i64::from(pg_sys::max_parallel_maintenance_workers));
         let (n4, f1, f2) = if let Some(rel) = ptr_rel {
             let idx = rel.as_ptr();
             let opts = sift_col_options(idx).cast::<u8>();
             let drp = if opts.is_null() {
                 0
             } else {
-                let b = sift_pg_base::guard::opt_slice(opts, SIFT_COL_OPTIONS_DEAD_REWRITE_PCT_OFF + 4);
-                sift_abi::bytes::u32_at(b, SIFT_COL_OPTIONS_DEAD_REWRITE_PCT_OFF) as i32
+                sift_abi::bytes::u32_at(
+                    sift_pg_base::guard::opt_slice(opts, SIFT_COL_OPTIONS_DEAD_REWRITE_PCT_OFF + 4),
+                    SIFT_COL_OPTIONS_DEAD_REWRITE_PCT_OFF,
+                ) as i32
             };
             let is_col = sift_col_is_index(idx);
-            let kcut = if is_col {
-                let cr = sift_col_rel(idx).cast::<CSiftColRel>();
-                sift_col_key_cut_rel(cr)
-            } else {
-                false
-            };
+            let kcut = is_col && sift_col_key_cut_rel(sift_col_rel(idx).cast::<CSiftColRel>());
             (i64::from(drp), is_col, kcut)
         } else {
             (0, false, false)
         };
-        let p5 = if num5 > 0 { num5 as i32 } else { 1 };
-        let p6 = if num6 > 0 { num6 as i32 } else { 1 };
-        let out = sift_mem_budget_bytes(F1_BUDGET_MAINT_MEM, p5, p6) as u64;
+        let out = sift_mem_budget_bytes(
+            F1_BUDGET_MAINT_MEM,
+            if num5 > 0 { num5 as i32 } else { 1 },
+            if num6 > 0 { num6 as i32 } else { 1 },
+        ) as u64;
         (out, v1, v2, v3, n1, n2, n3, n4, f1, f2)
     }
 }

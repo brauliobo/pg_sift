@@ -153,21 +153,15 @@ pub extern "C" fn sift_rs_b3_cb_u64(
     a: u64,
     _b: u64,
 ) -> u64 {
-    let (p0, p1) = (p0.map_or(ptr::null_mut(), PgRef::as_ptr), p1.map_or(ptr::null_mut(), PgRef::as_ptr));
-    unsafe {
-        match id {
-            8 => {
-                let first_only = a != 0;
-                let mut rows = 0u64;
-                pg_result(p0.cast(), || {
-                    rows = sift_rs_wbuf_count_rows(&*p0.cast(), &*p1.cast(), first_only)?;
-                    Ok(())
-                });
-                if first_only { u64::from(rows > 0) } else { u64::from(rows >= 74496 / 4) }
-            }
-            _ => 0,
-        }
+    if id != 8 {
+        return 0;
     }
+    let (p0, p1) = (p0.map_or(ptr::null_mut(), PgRef::as_ptr), p1.map_or(ptr::null_mut(), PgRef::as_ptr));
+    let first_only = a != 0;
+    let mut rows = 0u64;
+    // SAFETY: caller passes live relation and wbuf entry pointers for callback id 8.
+    unsafe { pg_result(p0.cast(), || sift_rs_wbuf_count_rows(&*p0.cast(), &*p1.cast(), first_only).map(|n| rows = n)) };
+    u64::from(if first_only { rows > 0 } else { rows >= 74496 / 4 })
 }
 pub(crate) fn register_rollup() -> Result<Option<u32>, SiftError> {
     let rc = pg::rollup_register(size_of::<RollupSharedC>() as u64)?;
@@ -229,9 +223,8 @@ pub(crate) fn begin_refresh(
             return Ok(None);
         }
         let start = GetCurrentTimestamp();
-        let name = pg::index_state(&index).3;
         let sc = sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::externs::MemoryContextStrdup(rcx.as_ptr().cast(), name)
+            sift_pg_base::pg::externs::MemoryContextStrdup(rcx.as_ptr().cast(), state.3)
         })?;
         let copy = core::ptr::NonNull::new(sc.cast()).ok_or_else(|| SiftError::invariant("no index name"))?;
         Ok(Some((index, start, copy)))
@@ -305,9 +298,7 @@ pub(crate) fn open_index_for_rollup(
 ) -> Result<(OpenRel, u32, u32, u32), SiftError> {
     unsafe {
         pg::require_writable(fn_name.as_ptr().cast())?;
-        if let Some(lim) = check_limit
-            && lim < 0
-        {
+        if check_limit.is_some_and(|lim| lim < 0) {
             pg::run(|eb| {
                 pg::raw::report(
                     21,
@@ -440,12 +431,12 @@ pub extern "C" fn sift_col_caps(
 pub extern "C" fn sift_col_f1_refresh(fcinfo: &HostCallInfo) -> usize {
     unsafe {
         crate::common::global_result_out(0usize, |out| {
-            let oid = (*fcinfo).args().value::<u32>(0);
-            let max_s = if (*fcinfo).args().is_null(1) { i32::MAX } else { (*fcinfo).args().value::<i32>(1) };
+            let oid = fcinfo.args().value::<u32>(0);
+            let max_s = if fcinfo.args().is_null(1) { i32::MAX } else { fcinfo.args().value::<i32>(1) };
             let (done, left) = sift_rs_col_f1_refresh(oid, max_s)?;
             let v: [usize; 2] = [sift_abi::datum::from_i32(done), sift_abi::datum::from_i32(left)];
             let nulls = [false; 2];
-            *out = host_out(0usize, |d, eb| sift_cpg_result_row(&*fcinfo, v.as_ptr(), nulls.as_ptr(), d, eb))?;
+            *out = host_out(0usize, |d, eb| sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), d, eb))?;
             Ok(())
         })
     }
