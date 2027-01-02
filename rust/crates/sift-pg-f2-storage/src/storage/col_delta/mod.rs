@@ -119,7 +119,7 @@ pub use crate::host::CXidCache;
 pub use sift_pg_table::leaf::CMetaCommon;
 pub use sift_pg_table::types::CF2KeyRange;
 impl CCdOps {
-    pub(super) unsafe fn visibility(ctx: Option<&mut CXidCache>) -> Self {
+    pub(super) fn visibility(ctx: Option<&mut CXidCache>) -> Self {
         let visible = if ctx.is_some() { srv_scan::snapshot_sees_cb } else { remap::committed_or_current_cb };
         let mut ops = <Self as sift_pg_base::zero::FromZeros>::new_zeroed();
         unsafe {

@@ -33,7 +33,7 @@ pub struct CDerivedLookupKey {
     pub _pad: u32,
 }
 impl CDerivedLookupKey {
-    pub unsafe fn components(&self) -> impl Iterator<Item = &[u8]> {
+    pub fn components(&self) -> impl Iterator<Item = &[u8]> {
         core::iter::once((self.attribute, self.attribute_len))
             .chain(self.keys.into_iter().zip(self.lengths))
             .map_while(|(data, len)| unsafe { sift_pg_base::guard::some_slice(data.cast(), len as usize) })
@@ -51,7 +51,7 @@ struct RemapGroupKey {
     null_mask: u16,
     keys: [i64; SIFT_PREAGG_MAX_DIMS],
 }
-pub(super) unsafe fn sift_lookup_raw_remap_granule(
+pub(super) fn sift_lookup_raw_remap_granule(
     b: &mut SiftDerivedListBuild,
     src: &SiftDerivedListPart,
     g: u32,
@@ -83,7 +83,7 @@ pub(super) unsafe fn sift_lookup_raw_remap_granule(
     }
 }
 
-unsafe fn lookup_raw_remap_inner(
+fn lookup_raw_remap_inner(
     b: &mut SiftDerivedListBuild,
     rcp: &CLookupRawCubePart,
     rpa: &CPreaggPart,

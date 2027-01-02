@@ -17,11 +17,7 @@ use sift_f2_derived::rdep::{SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOO
 use sift_f2_part::lookup::cache::{GranuleRefDeduper, derive_granule_tags_ok};
 use sift_f2_scope_store::dims_decode::key_row_present;
 use sift_pg_base::pg::McxtRef;
-pub(in crate::storage::lookup) unsafe fn dict_intern(
-    b: &mut SiftDerivedListBuild,
-    i: usize,
-    bytes: &[u8],
-) -> Option<u32> {
+pub(in crate::storage::lookup) fn dict_intern(b: &mut SiftDerivedListBuild, i: usize, bytes: &[u8]) -> Option<u32> {
     match unsafe { &mut *b.dict[i] }.intern(bytes) {
         Some(c) => Some(c),
         None => {
@@ -41,7 +37,7 @@ pub(super) fn refs_init(refs: &mut LookupRefs, cx: McxtRef<'_>) {
     };
     refs.deduper = d;
 }
-pub(in crate::storage::lookup) unsafe fn remember_ref(
+pub(in crate::storage::lookup) fn remember_ref(
     b: &mut SiftDerivedListBuild,
     g: u32,
     refs: &mut LookupRefs,
@@ -100,7 +96,7 @@ pub(in crate::storage::lookup) unsafe fn remember_ref(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn derive_granule(
+pub(super) fn derive_granule(
     b: &mut SiftDerivedListBuild,
     meta: &CLookupCacheMeta,
     g: u32,
@@ -246,7 +242,7 @@ pub(super) unsafe fn derive_granule(
     }
     true
 }
-pub(super) unsafe fn derive_granule_ok(
+pub(super) fn derive_granule_ok(
     meta: &CLookupCacheMeta,
     cols: &[SiftColIn],
     nrows: c_int,

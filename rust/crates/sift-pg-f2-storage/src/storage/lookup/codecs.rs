@@ -40,7 +40,7 @@ use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn copy_hdr_and_dicts<H, T>(
+pub fn copy_hdr_and_dicts<H, T>(
     bytes: &[u8],
     dicts: &[T],
     n: usize,
@@ -163,7 +163,7 @@ pub(crate) fn sift_lookup_raw_eligible(pr: &SiftPreaggPlan, hr: &CDerivedListHdr
     true
 }
 sift_pg_base::from_zeros!(SiftLookupRawCubeBuild);
-pub(crate) unsafe fn sift_lookup_raw_begin<'a>(
+pub(crate) fn sift_lookup_raw_begin<'a>(
     cx: McxtRef<'a>,
     opr: &SiftPreaggPlan,
     hr: &CDerivedListHdr,
@@ -246,11 +246,7 @@ pub(crate) unsafe fn sift_lookup_raw_begin<'a>(
         Some(rc)
     }
 }
-pub(crate) unsafe fn sift_lookup_elem_str<'a>(
-    cr: &'a SiftColIn,
-    dict: Option<&'a SiftDictEnc>,
-    e: u32,
-) -> Option<&'a [u8]> {
+pub(crate) fn sift_lookup_elem_str<'a>(cr: &'a SiftColIn, dict: Option<&'a SiftDictEnc>, e: u32) -> Option<&'a [u8]> {
     unsafe {
         let idx = e as usize;
         if (!cr.isnull.is_null() && *cr.isnull.add(idx)) || (!cr.tag.is_null() && *cr.tag.add(idx) == SIFT_COLTAG_JNULL)
@@ -265,7 +261,7 @@ pub(crate) unsafe fn sift_lookup_elem_str<'a>(
         sift_pg_base::guard::some_slice((*cr.s.add(idx)).cast(), *cr.slen.add(idx) as usize)
     }
 }
-pub(crate) unsafe fn sift_lookup_raw_add(
+pub(crate) fn sift_lookup_raw_add(
     rc: Option<&mut SiftLookupRawCubeBuild>,
     g: u32,
     cols_s: &[SiftColIn],
@@ -373,7 +369,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
         ok
     }
 }
-pub(crate) unsafe fn sift_lookup_raw_skip_granule(rc: Option<&SiftLookupRawCubeBuild>, g: u32) {
+pub(crate) fn sift_lookup_raw_skip_granule(rc: Option<&SiftLookupRawCubeBuild>, g: u32) {
     let Some(rc) = rc else {
         return;
     };
@@ -397,7 +393,7 @@ pub(crate) fn sift_lookup_raw_used(rc: Option<&SiftLookupRawCubeBuild>) -> u64 {
     rc.budget.used_bytes() + unsafe { lookup_dicts_used_bytes(rc.dict.map(|p| p.as_ref())) }
 }
 /// Maps a code of a stored cube of lookup rows to the dictionaries of the one that is built.
-unsafe fn map_raw_key(
+fn map_raw_key(
     dicts: &mut [Option<&mut LookupDictBuilder>],
     source: &CLookupRawCubePart,
     leaf: c_int,
@@ -416,7 +412,7 @@ unsafe fn map_raw_key(
         builder.intern(opt_slice(dict.bytes.add(off as usize).cast(), len as usize)).map(i64::from)
     }
 }
-pub(crate) unsafe fn sift_lookup_raw_copy_granule(
+pub(crate) fn sift_lookup_raw_copy_granule(
     rc: Option<&mut SiftLookupRawCubeBuild>,
     src: &SiftDerivedListPart,
     g: u32,
@@ -482,7 +478,7 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
         true
     }
 }
-pub(crate) unsafe fn sift_lookup_raw_finish(
+pub(crate) fn sift_lookup_raw_finish(
     rc: &SiftLookupRawCubeBuild,
     ng: u32,
     images: Option<&[Option<&SiftDictEnc>]>,
@@ -516,7 +512,7 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
         })
     }
 }
-pub unsafe fn decode_raw_cube(
+pub fn decode_raw_cube(
     bytes: &[u8],
     dict: &mut [core::mem::MaybeUninit<SiftPartDictC>],
 ) -> Result<CLookupRawHdr, &'static core::ffi::CStr> {
@@ -535,11 +531,9 @@ pub unsafe fn decode_raw_cube(
             return Err(c"a lookup raw cube dictionary is invalid");
         }
     };
-    unsafe {
-        Ok(copy_hdr_and_dicts(bytes, &dec.dicts, usize::from(dec.n_raw), |d| (d.n, d.off_pos, d.bytes_pos), dict))
-    }
+    Ok(copy_hdr_and_dicts(bytes, &dec.dicts, usize::from(dec.n_raw), |d| (d.n, d.off_pos, d.bytes_pos), dict))
 }
-pub unsafe fn sift_lookup_raw_open<'a>(
+pub fn sift_lookup_raw_open<'a>(
     rel: &sift_abi::HostRel,
     part: &CSiftPart,
     cx: McxtRef<'a>,

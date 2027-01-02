@@ -2,7 +2,7 @@ use sift_abi::handles::SiftPreaggDecl;
 use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::mem::alloc_typed;
 #[inline]
-pub unsafe fn sift_derived_cache_probe<'a>(
+pub fn sift_derived_cache_probe<'a>(
     cache: &'a sift_abi::HostLookupCache,
     key: &CDerivedLookupKey,
     scratch: &'a mut CDerivedLookupEntry,
@@ -135,7 +135,7 @@ pub(super) fn dep_bytes(ng: u32) -> u64 {
     (u64::from(ng) + 7) / 8
 }
 sift_pg_base::from_zeros!(SiftDerivedListBuild);
-unsafe fn init_build_struct<'a>(
+fn init_build_struct<'a>(
     cx: sift_pg_base::pg::McxtRef<'a>,
     cache: &sift_abi::HostLookupCache,
     owns_cache: bool,
@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_derived_list_begin(
         b
     }
 }
-pub unsafe fn sift_derived_list_begin_on_view<'a>(
+pub fn sift_derived_list_begin_on_view<'a>(
     source: &'a crate::host::CListLookupSource,
     plan: &'a SiftPreaggPlan,
     ng: u32,
@@ -281,7 +281,7 @@ pub unsafe fn sift_derived_list_begin_on_view<'a>(
 mod derive;
 use derive::refs_init;
 pub(super) use derive::{dict_intern, remember_ref};
-pub unsafe fn sift_derived_list_use_cubes(b: Option<&mut SiftDerivedListBuild>, pp: &CPreaggPart) {
+pub fn sift_derived_list_use_cubes(b: Option<&mut SiftDerivedListBuild>, pp: &CPreaggPart) {
     let Some(b) = b else {
         return;
     };
@@ -301,7 +301,7 @@ pub unsafe fn sift_derived_list_use_cubes(b: Option<&mut SiftDerivedListBuild>, 
         drop(_mcxt_old);
     }
 }
-pub(super) unsafe fn mark_dependent(b: &mut SiftDerivedListBuild, g: u32) {
+pub(super) fn mark_dependent(b: &mut SiftDerivedListBuild, g: u32) {
     unsafe {
         b.h.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
         if !b.dependent.is_null() {
@@ -311,7 +311,7 @@ pub(super) unsafe fn mark_dependent(b: &mut SiftDerivedListBuild, g: u32) {
     }
 }
 /// Maps a code of a stored list to the dictionaries of the list that is built.
-unsafe fn map_list_key(
+fn map_list_key(
     build: &mut SiftDerivedListBuild,
     source: &SiftDerivedListPart,
     base_code: impl Fn(usize, usize) -> Option<u32>,
@@ -343,23 +343,19 @@ unsafe fn map_list_key(
             .map(i64::from))
     }
 }
-pub unsafe fn sift_derived_list_build_granule_current(
-    b: &SiftDerivedListBuild,
-    src: &SiftDerivedListPart,
-    g: u32,
-) -> bool {
+pub fn sift_derived_list_build_granule_current(b: &SiftDerivedListBuild, src: &SiftDerivedListPart, g: u32) -> bool {
     unsafe {
         let unchanged = (crate::host::bindings().preagg.sift_lookup_granule_current_rdep)(src, g, b.cache);
         (crate::host::bindings().preagg.sift_host_lookup_cache_reset_scratch)(b.cache);
         unchanged
     }
 }
-pub unsafe fn sift_derived_list_used(b: &SiftDerivedListBuild) -> u64 {
+pub fn sift_derived_list_used(b: &SiftDerivedListBuild) -> u64 {
     unsafe {
         b.budget.used_exempt + b.budget.used[0] + b.budget.used[1] + lookup_dicts_used_bytes(b.dict.map(|p| p.as_ref()))
     }
 }
-pub unsafe fn sift_derived_list_copy_granule_remap(
+pub fn sift_derived_list_copy_granule_remap(
     b: &mut SiftDerivedListBuild,
     src: &SiftDerivedListPart,
     section: &[u8],
@@ -413,12 +409,7 @@ pub unsafe fn sift_derived_list_copy_granule_remap(
         })
     }
 }
-pub(super) unsafe fn commit_granule_refs(
-    b: &mut SiftDerivedListBuild,
-    g: u32,
-    refs: &mut LookupRefs,
-    dependent: &mut bool,
-) {
+pub(super) fn commit_granule_refs(b: &mut SiftDerivedListBuild, g: u32, refs: &mut LookupRefs, dependent: &mut bool) {
     unsafe {
         if b.deps_writer.is_null() {
             return;
@@ -437,11 +428,11 @@ pub(super) unsafe fn commit_granule_refs(
             let _ = (crate::host::bindings().preagg.sift_gran_deps_finish)(&raw mut refs.deps, &mut deps_hdr);
             *dependent = true;
             let (bytes, len) = (buf.as_ptr().cast(), buf.len() as u32);
-            sift_deps_writer_add(b.deps_writer, g, &deps_hdr, refs.deps.fks, refs.deps.maps, bytes, len);
+            sift_deps_writer_add(b.deps_writer.as_mut(), g, &deps_hdr, refs.deps.fks, refs.deps.maps, bytes, len);
         }
     }
 }
-pub unsafe fn sift_derived_list_remap_granule(
+pub fn sift_derived_list_remap_granule(
     b: &mut SiftDerivedListBuild,
     src: &SiftDerivedListPart,
     g: u32,
@@ -480,7 +471,7 @@ pub unsafe fn sift_derived_list_remap_granule(
         ok
     }
 }
-pub unsafe fn sift_derived_list_skip_granule(b: &SiftDerivedListBuild, g: u32) {
+pub fn sift_derived_list_skip_granule(b: &SiftDerivedListBuild, g: u32) {
     unsafe {
         if !b.pa.is_null() {
             let pa = b.pa;

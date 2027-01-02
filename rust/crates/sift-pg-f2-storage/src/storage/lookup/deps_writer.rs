@@ -70,7 +70,7 @@ fn emit_slot_append(
 }
 
 /// Looks up the routes of a granule's lookup rows again. False when a row is damaged.
-unsafe fn deps_replay_refs(
+fn deps_replay_refs(
     refs: DepRefs<'_>,
     spec64: u64,
     cache: Option<&sift_abi::HostLookupCache>,
@@ -156,7 +156,7 @@ pub(crate) fn sift_deps_writer_mark_candidate(w: Option<&mut SiftLookupDepsWrite
     }
 }
 
-unsafe fn add_granule(
+fn add_granule(
     writer: &mut SiftLookupDepsWriter,
     g: u32,
     gd: &SiftDerivedGranDeps,
@@ -182,7 +182,7 @@ unsafe fn add_granule(
 }
 /// `refs` is what `LookupRefs` collected of the granule, with the strings in place.
 pub unsafe extern "C" fn sift_deps_writer_add(
-    w: *mut SiftLookupDepsWriter,
+    w: Option<&mut SiftLookupDepsWriter>,
     g: u32,
     gd: &SiftDerivedGranDeps,
     fks: *const i64,
@@ -190,10 +190,10 @@ pub unsafe extern "C" fn sift_deps_writer_add(
     refs: *const c_char,
     refs_len: u32,
 ) {
+    let Some(w) = w else { return };
+    let n_out = w.n_out;
     unsafe {
         let refs = opt_slice(refs.cast::<u8>(), refs_len as usize);
-        let Some(w) = w.as_mut() else { return };
-        let n_out = w.n_out;
         add_granule(
             w,
             g,
@@ -215,7 +215,7 @@ pub struct SiftDepsWriterCopySlotArgs<'a> {
     pub rdep: &'a mut SiftRdepBuilder,
     pub recompute_routes: bool,
 }
-pub unsafe fn sift_deps_writer_copy_slot(
+pub fn sift_deps_writer_copy_slot(
     SiftDepsWriterCopySlotArgs {
         w,
         dst_g,

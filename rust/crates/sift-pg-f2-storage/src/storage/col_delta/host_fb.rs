@@ -40,7 +40,7 @@ pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
 pub unsafe extern "C" fn sift_rs_cd_host_needs_vet(_store: *const CSiftF2Store, meta: *const CMetaCommon) -> bool {
     unsafe { ((*meta).compat_flags & CD_COMPAT_NATIVE_MVCC) == 0 }
 }
-unsafe fn host_load_options_impl(rel: &HostRel, st_ref: &mut CSiftF2Store, cx: McxtRef<'_>) -> Result<(), SiftError> {
+fn host_load_options_impl(rel: &HostRel, st_ref: &mut CSiftF2Store, cx: McxtRef<'_>) -> Result<(), SiftError> {
     unsafe {
         let (r_raw, f_raw, skip_s, tslice_s, track) = pg_try_call(|| {
             (
@@ -242,7 +242,7 @@ pub fn sift_cdi_restore_updates(index: &HostRel, st: &mut CTxnStage) {
         }
     });
 }
-pub unsafe fn sift_cdi_fallback(
+pub fn sift_cdi_fallback(
     index: &HostRel,
     st: Option<&mut CTxnStage>,
     cd: &CSiftColDeltaStage,

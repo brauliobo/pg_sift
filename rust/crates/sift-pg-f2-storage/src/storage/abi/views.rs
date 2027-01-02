@@ -481,7 +481,7 @@ pub struct Deletes<'a> {
 impl<'a> Deletes<'a> {
     /// # Safety
     /// The granule and row arrays must remain readable for the lifetime of the view.
-    pub unsafe fn from_ref(raw: &'a crate::f2::storage::l0::delvec::CDv) -> Self {
+    pub fn from_ref(raw: &'a crate::f2::storage::l0::delvec::CDv) -> Self {
         Self { raw }
     }
     #[inline]

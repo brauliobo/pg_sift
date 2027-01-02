@@ -254,7 +254,7 @@ fn indexed_point_lookup(
 ) -> Result<CSiftCdRemap, SiftError> {
     let mut target = CSiftColDeltaTarget { part_gen: 0, granule_id: 0, row_ordinal: 0, tid };
     // SAFETY: `None` passes no xid cache context, using `committed_or_current_cb`.
-    let ops = unsafe { CCdOps::visibility(None) };
+    let ops = CCdOps::visibility(None);
     point_lookup_raw(rel, entry.part_id, tv, ver, &mut target, &ops)?;
     if target.part_gen == 0 {
         return Ok(CSiftCdRemap::default());

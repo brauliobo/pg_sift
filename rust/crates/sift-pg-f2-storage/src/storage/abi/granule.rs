@@ -80,7 +80,7 @@ pub(crate) const fn exc_block_len(h: CExcHeader) -> u64 {
 #[inline]
 /// # Safety
 /// The header is that of a complete exception block.
-pub unsafe fn exc_entries(h: &CExcHeader) -> &[CVariantExcEntry] {
+pub fn exc_entries(h: &CExcHeader) -> &[CVariantExcEntry] {
     let off = if h.flags & SIFT_EXC_MASKED != 0 { 8 + 1024 } else { 8 };
     unsafe { crate::guard::opt_slice(core::ptr::from_ref(h).byte_add(off).cast(), usize::from(h.n_entries) + 1) }
 }
@@ -119,7 +119,7 @@ pub(crate) use crate::storage::granule::dec::{
     chunk_fixed16_sel_impl as sift_f2d_gran_chunk_fixed16_sel_try, chunk_strs_own_impl as sift_f2d_gran_chunk_strs_try,
 };
 #[inline]
-pub unsafe fn sift_f2d_gran_chunk_put_spliced_try(
+pub fn sift_f2d_gran_chunk_put_spliced_try(
     body: &mut CPartBuf,
     col: &CColIn,
     n: c_int,

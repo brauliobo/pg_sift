@@ -62,7 +62,7 @@ pub fn lookup_decl(cx: McxtRef<'_>, d: &ParsedLookupDecl) -> Result<CListLookupD
         bypass: optional(d.bypass.as_deref())?,
     })
 }
-pub unsafe fn sift_rs_lookup_match_leaf(cols: &[CSchemaLeafMeta], name: &CStr, parent: c_int) -> c_int {
+pub fn sift_rs_lookup_match_leaf(cols: &[CSchemaLeafMeta], name: &CStr, parent: c_int) -> c_int {
     unsafe {
         let metas: Vec<SchemaLeafMeta<'_>> = cols
             .iter()
@@ -158,7 +158,7 @@ pub fn sift_rs_entity_filter_missing_fks(
     Ok(())
 }
 impl CDerivedLookupKey {
-    unsafe fn cache_key(&self) -> LookupCacheKey {
+    fn cache_key(&self) -> LookupCacheKey {
         let part = |p: *const c_char, len: u32| (!p.is_null()).then(|| unsafe { opt_slice(p.cast(), len as usize) });
         LookupCacheKey::from_slices(
             part(self.attribute, self.attribute_len),
@@ -167,19 +167,19 @@ impl CDerivedLookupKey {
         )
     }
 }
-pub unsafe fn sift_rs_lookup_lru_find<'a>(
+pub fn sift_rs_lookup_lru_find<'a>(
     host: &'a mut LookupCacheHost,
     key: &CDerivedLookupKey,
     touch_lru: bool,
 ) -> Option<PgRef<'a, CDerivedLookupEntry>> {
     unsafe { PgRef::from_raw(host.lookup.find(&key.cache_key(), touch_lru) as *const CDerivedLookupEntry) }
 }
-pub unsafe fn sift_rs_lookup_lru_insert(
+pub fn sift_rs_lookup_lru_insert(
     host: &mut LookupCacheHost,
     e: &mut CDerivedLookupEntry,
     track_lru: bool,
 ) -> Result<(), sift_host::SiftError> {
-    host.lookup.insert(unsafe { e.key.cache_key() }, ptr::from_mut(e) as usize, e.charge, track_lru);
+    host.lookup.insert(e.key.cache_key(), ptr::from_mut(e) as usize, e.charge, track_lru);
     Ok(())
 }
 pub fn sift_rs_lookup_lru_evict(host: &mut LookupCacheHost) -> bool {

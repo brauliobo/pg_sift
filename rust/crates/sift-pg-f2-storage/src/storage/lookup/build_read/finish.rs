@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
         complete
     }
 }
-unsafe fn close_build(b: Option<&mut SiftDerivedListBuild>, lock: c_int) {
+fn close_build(b: Option<&mut SiftDerivedListBuild>, lock: c_int) {
     let Some(b) = b else {
         return;
     };
@@ -168,8 +168,8 @@ unsafe fn close_build(b: Option<&mut SiftDerivedListBuild>, lock: c_int) {
         MemoryContextDelete(cx);
     }
 }
-pub unsafe fn sift_derived_list_abort(b: Option<&mut SiftDerivedListBuild>) {
-    unsafe { close_build(b, ACCESS_SHARE_LOCK) };
+pub fn sift_derived_list_abort(b: Option<&mut SiftDerivedListBuild>) {
+    close_build(b, ACCESS_SHARE_LOCK);
 }
 pub fn sift_derived_list_set_deps_out(
     b: Option<&mut SiftDerivedListBuild>,

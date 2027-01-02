@@ -52,7 +52,7 @@ struct StageCache {
     visit_cx: *mut sift_abi::HostMemCtx,
 }
 
-unsafe fn stage_cache(st: &mut CTxnStage) -> Result<&mut StageCache, SiftError> {
+fn stage_cache(st: &mut CTxnStage) -> Result<&mut StageCache, SiftError> {
     unsafe {
         if let Some(cache) = st.cd_cache.cast::<StageCache>().as_mut() {
             return Ok(cache);
@@ -74,7 +74,7 @@ unsafe fn stage_cache(st: &mut CTxnStage) -> Result<&mut StageCache, SiftError> 
     }
 }
 
-pub(crate) unsafe fn sift_cdi_cache_staged_changed(st: &mut CTxnStage) {
+pub(crate) fn sift_cdi_cache_staged_changed(st: &mut CTxnStage) {
     if let Some(cache) = unsafe { st.cd_cache.cast::<StageCache>().as_mut() } {
         cache.moves.invalidate_staged();
     }
@@ -84,11 +84,11 @@ pub(crate) fn sift_cdi_cache_sub_aborted() {
     remap_own_end(false);
 }
 
-unsafe fn host_stage_of(st: &CTxnStage) -> Option<&CSiftColDeltaStage> {
+fn host_stage_of(st: &CTxnStage) -> Option<&CSiftColDeltaStage> {
     unsafe { st.host_stage.cast::<CSiftColDeltaStage>().as_ref() }
 }
 
-unsafe fn staged_move_find(st: &mut CTxnStage, tid: u64) -> Result<Option<u64>, SiftError> {
+fn staged_move_find(st: &mut CTxnStage, tid: u64) -> Result<Option<u64>, SiftError> {
     unsafe {
         let Some(cd) = host_stage_of(st).filter(|cd| cd.n != 0) else { return Ok(None) };
         let items = sift_pg_base::guard::opt_slice(cd.items, cd.n as usize);
@@ -118,7 +118,7 @@ pub(crate) struct LocateCurrent<'a> {
     range: Option<&'a CF2KeyRange>,
 }
 impl LocateCurrent<'_> {
-    pub(crate) unsafe fn accepts(
+    pub(crate) fn accepts(
         &self,
         gb: &CSiftF2GranuleBufPrefix,
         entry: &CSiftPartitionEntry,
@@ -147,12 +147,7 @@ impl LocateCurrent<'_> {
             ok
         }
     }
-    pub(crate) unsafe fn remap(
-        &self,
-        view: &CPlanSnapshotPrefix,
-        tid: u64,
-        loc: &mut CSiftF2Loc,
-    ) -> Result<bool, SiftError> {
+    pub(crate) fn remap(&self, view: &CPlanSnapshotPrefix, tid: u64, loc: &mut CSiftF2Loc) -> Result<bool, SiftError> {
         unsafe {
             REMAP_MISSES.fetch_add(1, Ordering::Relaxed);
 
@@ -205,7 +200,7 @@ impl LocateCurrent<'_> {
         }
     }
 }
-unsafe fn locate_published_impl(
+fn locate_published_impl(
     index: &HostRel,
     store: &CSiftF2Store,
     tid: u64,
@@ -222,7 +217,7 @@ unsafe fn locate_published_impl(
         locate_published(pins, index, store, tid, range, Some(current), loc)
     }
 }
-pub unsafe fn sift_cdi_locate_published(
+pub fn sift_cdi_locate_published(
     index: &HostRel,
     store: &CSiftF2Store,
     st: Option<&mut CTxnStage>,
@@ -239,20 +234,17 @@ pub unsafe fn sift_cdi_locate_published(
         locate_published_impl(index, store, tid, loc, tail, range, pins)
     })
 }
-pub unsafe extern "C" fn sift_cdi_flush_remapped_delete(index: *mut HostRel, st: *mut CTxnStage, tid: u64) {
-    unsafe {
-        let open = sift_pg_base::pg::held(index);
-
-        run_pg(Some(open), || {
-            if staged_move_find(&mut *st, tid)?.is_none() {
-                return Ok(());
-            }
-            stage_event(open, &mut *st, SIFT_STAGE_FLUSH)
-        });
-    }
+pub extern "C" fn sift_cdi_flush_remapped_delete(index: Option<&HostRel>, st: Option<&mut CTxnStage>, tid: u64) {
+    let (Some(open), Some(st)) = (index, st) else { return };
+    run_pg(Some(open), || {
+        if staged_move_find(st, tid)?.is_none() {
+            return Ok(());
+        }
+        stage_event(open, st, SIFT_STAGE_FLUSH)
+    });
 }
 use sift_table_f2::col_delta::chain::index_max_pages;
-unsafe fn stage_event(index: &HostRel, st: &mut CTxnStage, event: u64) -> Result<(), SiftError> {
+fn stage_event(index: &HostRel, st: &mut CTxnStage, event: u64) -> Result<(), SiftError> {
     unsafe {
         pg_try_call(|| crate::host::sift_col_delta_stage_event(index.as_ptr(), st, event as c_int, 0, 0))?;
         sift_cdi_cache_staged_changed(st);
@@ -272,7 +264,7 @@ struct RowUpdate<'a> {
     is_sub: bool,
     queued: bool,
 }
-unsafe fn stage_update_impl(st: &mut CTxnStage, update: RowUpdate<'_>) -> Result<bool, SiftError> {
+fn stage_update_impl(st: &mut CTxnStage, update: RowUpdate<'_>) -> Result<bool, SiftError> {
     let RowUpdate { index, range, relation: f, store, diff: res, old_tid, new_tid, xid, cmax, is_sub, queued } = update;
     unsafe {
         let mut schema = ptr::null();
@@ -420,15 +412,17 @@ unsafe fn stage_update_impl(st: &mut CTxnStage, update: RowUpdate<'_>) -> Result
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_cdi_stage_update(
+pub extern "C" fn sift_cdi_stage_update(
     queued: bool,
-    env: *const sift_abi::handles::SiftF2DiffEnv,
-    st: *mut CTxnStage,
-    oldt: *mut sift_pg_sys::pg::HeapTupleData,
-    newt: *mut sift_pg_sys::pg::HeapTupleData,
+    env: Option<&sift_abi::handles::SiftF2DiffEnv>,
+    st: Option<&mut CTxnStage>,
+    oldt: Option<&mut sift_pg_sys::pg::HeapTupleData>,
+    newt: Option<&mut sift_pg_sys::pg::HeapTupleData>,
     old_tid: u64,
     index_unchanged: bool,
 ) -> bool {
+    let (Some(env), Some(st), Some(oldt), Some(newt)) = (env, st, oldt, newt) else { return false };
+    let (env, st, oldt, newt) = (ptr::from_ref(env), ptr::from_mut(st), ptr::from_mut(oldt), ptr::from_mut(newt));
     unsafe {
         let (mut index, mut range) = (ptr::null_mut(), ptr::null());
         let f = sift_cd_pg_diff_env_info(env, &mut index, &mut range);

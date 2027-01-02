@@ -155,7 +155,7 @@ pub const S3_PART_MIN: u64 = 16 << 20;
 pub(crate) use crate::pg::externs::{MemoryContextDelete as mcxt_delete_raw, MemoryContextReset as mcxt_reset_raw};
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn mcxt_register_cb(cx: &sift_abi::HostMemCtx, cb: &mut PgMcxtCallback) {
+pub(crate) fn mcxt_register_cb(cx: &sift_abi::HostMemCtx, cb: &mut PgMcxtCallback) {
     unsafe { crate::pg::externs::MemoryContextRegisterResetCallback(cx.as_ptr(), core::ptr::from_mut(cb).cast()) };
 }
 #[cfg(feature = "host-pg")]

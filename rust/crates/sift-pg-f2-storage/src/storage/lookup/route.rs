@@ -66,7 +66,7 @@ pub struct LookupView<'a> {
 impl<'a> LookupView<'a> {
     /// # Safety
     /// The view is open for `'a`, and it is reached only through copies of this value.
-    pub unsafe fn new(view: NonNull<CDerivedListBuildView>) -> Self {
+    pub fn new(view: NonNull<CDerivedListBuildView>) -> Self {
         Self { handle: unsafe { PgRef::from_non_null(view) } }
     }
 

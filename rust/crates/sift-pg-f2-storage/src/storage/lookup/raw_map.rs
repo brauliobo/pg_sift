@@ -191,11 +191,7 @@ pub(crate) fn sort_cells_vec(cells: &mut [u8], nc: usize, csize: usize) {
     sort_preagg_group_cells(cells, nc, csize);
 }
 /* ---- Direct Pure Exports ---- */
-pub unsafe fn sift_derived_list_matches_plan(
-    src: &SiftDerivedListPart,
-    pl: &SiftPreaggPlan,
-    base_ncols: c_int,
-) -> bool {
+pub fn sift_derived_list_matches_plan(src: &SiftDerivedListPart, pl: &SiftPreaggPlan, base_ncols: c_int) -> bool {
     unsafe {
         let Some(pp) = src.preagg.as_ref() else {
             return false;

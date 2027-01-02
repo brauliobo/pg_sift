@@ -73,9 +73,11 @@ pub(crate) fn remap_load_ops_impl<'a>(
         return Ok(None);
     }
     // SAFETY: `chain` was loaded above and is freed immediately after building the remap.
-    let result = unsafe { sift_rs_cd_remap_build(cx, &chain, visible) };
-    unsafe { sift_col_delta_chain_free(&mut chain) };
-    result
+    unsafe {
+        let result = sift_rs_cd_remap_build(cx, &chain, visible);
+        sift_col_delta_chain_free(&mut chain);
+        result
+    }
 }
 pub(crate) fn cdi_remap_load_inner<'a>(
     cx: McxtRef<'a>,
@@ -92,26 +94,23 @@ pub(crate) fn cdi_remap_load_inner<'a>(
         unsafe { pg_try_call(|| committed_or_current_cb(ptr::null_mut(), xmin, cid)) }
     })
 }
-pub unsafe extern "C" fn sift_cdi_remap_load(
-    rel: *mut HostRel,
-    entry: *const CSiftPartitionEntry,
-    tv: *const CSiftPartTailView,
+pub extern "C" fn sift_cdi_remap_load(
+    rel: Option<&HostRel>,
+    entry: Option<&CSiftPartitionEntry>,
+    tv: Option<&CSiftPartTailView>,
     snap_manifest_ver: u64,
 ) -> *mut CSiftCdRemapMap {
-    unsafe {
-        let open = sift_pg_base::pg::held(rel);
-
-        run_pg_out(Some(open), ptr::null_mut(), || {
-            cdi_remap_load_inner(
-                McxtRef::from_raw(sift_pg_base::pg::xact::current_context()),
-                open,
-                &*entry,
-                tv.as_ref(),
-                snap_manifest_ver,
-            )
-            .map(|map| map.map_or(ptr::null_mut(), |m| m.leak()))
-        })
-    }
+    let (Some(open), Some(entry)) = (rel, entry) else { return ptr::null_mut() };
+    run_pg_out(Some(open), ptr::null_mut(), || {
+        cdi_remap_load_inner(
+            unsafe { McxtRef::from_raw(sift_pg_base::pg::xact::current_context()) },
+            open,
+            entry,
+            tv,
+            snap_manifest_ver,
+        )
+        .map(|map| map.map_or(ptr::null_mut(), |m| m.leak()))
+    })
 }
 
 #[derive(Copy, Clone)]
@@ -415,7 +414,7 @@ impl<'a> CdRemapBatch<'a> {
 /// # Safety
 /// The index, partition and part belong to one snapshot. The map
 /// is allocated in the current context.
-pub unsafe fn part_deltas<'a>(
+pub fn part_deltas<'a>(
     cx: McxtRef<'a>,
     rel: &HostRel,
     e: &CSiftPartitionEntry,
@@ -445,7 +444,7 @@ pub unsafe fn part_deltas<'a>(
         Ok(map)
     }
 }
-unsafe fn scan_state_impl<'a>(
+fn scan_state_impl<'a>(
     s: &'a sift_abi::HostF2Scan,
     schema: &CSiftColSchema,
     snap: Option<&sift_abi::HostSnap>,
@@ -477,7 +476,7 @@ unsafe fn scan_state_impl<'a>(
         Ok(cd.leak())
     }
 }
-unsafe fn slot_drop(sl: &mut CSiftCdiMapSlot) -> Result<(), SiftError> {
+fn slot_drop(sl: &mut CSiftCdiMapSlot) -> Result<(), SiftError> {
     unsafe {
         if !sl.map.is_null() {
             sift_pg_base::host_result!(sift_rs_col_delta_part_map_free(sl.map))?;
@@ -487,13 +486,7 @@ unsafe fn slot_drop(sl: &mut CSiftCdiMapSlot) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn point_row_impl(
-    rel: &HostRel,
-    pin: &CSiftF2PartPin,
-    g: u32,
-    leaf: c_int,
-    value: i64,
-) -> Result<c_int, SiftError> {
+fn point_row_impl(rel: &HostRel, pin: &CSiftF2PartPin, g: u32, leaf: c_int, value: i64) -> Result<c_int, SiftError> {
     unsafe {
         super::pg_op::cd_phase(90);
         let n = pin.granules()[g as usize].nrows as usize;
@@ -515,7 +508,7 @@ unsafe fn point_row_impl(
 fn is_integer_leaf(d: &CColDef) -> bool {
     d.store == SIFT_COLS_INT && d.lane == 0 && d.parent < 0
 }
-pub(crate) unsafe fn sift_cdi_point_pred<'a>(rel: &HostRel, s: &'a sift_abi::HostF2Scan) -> Option<&'a CColPred> {
+pub(crate) fn sift_cdi_point_pred<'a>(rel: &HostRel, s: &'a sift_abi::HostF2Scan) -> Option<&'a CColPred> {
     unsafe {
         super::pg_op::cd_phase(91);
         let mut f_ptr = ptr::null();
@@ -551,7 +544,7 @@ pub(crate) unsafe fn sift_cdi_point_pred<'a>(rel: &HostRel, s: &'a sift_abi::Hos
     }
 }
 
-unsafe fn point_map_impl<'a>(
+fn point_map_impl<'a>(
     s: &'a sift_abi::HostF2Scan,
     slot: Option<&mut CSiftCdiMapSlot>,
     rel: &HostRel,
@@ -637,7 +630,7 @@ pub(crate) unsafe fn scan_begin_part_impl<'a>(
     }
 }
 
-pub(crate) unsafe fn sift_cdi_scan_begin_part<'a>(
+pub(crate) fn sift_cdi_scan_begin_part<'a>(
     s: &'a sift_abi::HostF2Scan,
     slot: Option<&mut CSiftCdiMapSlot>,
     rel: &HostRel,
@@ -652,7 +645,7 @@ pub(crate) unsafe fn sift_cdi_scan_begin_part<'a>(
         scan_begin_part_impl(s, slot, rel, schema, e, tv, snap_manifest_ver, part, snap)
     })
 }
-pub(crate) unsafe fn sift_cdi_map_exceptions<'a>(
+pub(crate) fn sift_cdi_map_exceptions<'a>(
     s: &sift_abi::HostF2Scan,
     map: Option<&CSiftColDeltaPartMap>,
     schema: &CSiftColSchema,
@@ -667,7 +660,7 @@ pub(crate) unsafe fn sift_cdi_map_exceptions<'a>(
         sift_rs_cdi_exceptions(Some(map), exc, pruned, McxtRef::from_raw(info.cx))
     }
 }
-pub(crate) unsafe fn sift_cdi_pin_exceptions<'a>(
+pub(crate) fn sift_cdi_pin_exceptions<'a>(
     s: &'a sift_abi::HostF2Scan,
     mut slot: Option<&mut CSiftCdiMapSlot>,
     rel: &HostRel,
@@ -700,10 +693,10 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions<'a>(
 pub unsafe extern "C" fn sift_cdi_map_granule(map: *const CSiftColDeltaPartMap, g: u32) -> *const CSiftColDeltaGranMap {
     unsafe { map.as_ref().and_then(|m| PartDeltas::new(m).granule(g)).map_or(ptr::null(), |g| g.0) }
 }
-pub unsafe fn sift_cdi_map_remaps(map: Option<&CSiftColDeltaPartMap>, g: u32) -> bool {
-    unsafe { map.and_then(|m| PartDeltas::new(m).granule(g)).is_some_and(GranuleDeltas::moves_rows) }
+pub fn sift_cdi_map_remaps(map: Option<&CSiftColDeltaPartMap>, g: u32) -> bool {
+    map.and_then(|m| PartDeltas::new(m).granule(g)).is_some_and(GranuleDeltas::moves_rows)
 }
-pub unsafe fn sift_cdi_map_patch(
+pub fn sift_cdi_map_patch(
     map: Option<&CSiftColDeltaPartMap>,
     schema: &CSiftColSchema,
     g: u32,
@@ -711,7 +704,7 @@ pub unsafe fn sift_cdi_map_patch(
     n: c_int,
     cx: &sift_abi::HostMemCtx,
 ) -> bool {
-    run_pg_out(None, false, || unsafe {
+    run_pg_out(None, false, || {
         let Some(granule) = map.and_then(|m| PartDeltas::new(m).granule(g)) else { return Ok(false) };
         let parent = sift_rs_cdi_schema_parent(schema, cx)?;
         let views = &mut views[..schema.ncols()];
@@ -719,7 +712,8 @@ pub unsafe fn sift_cdi_map_patch(
         Ok(granule.moves_rows())
     })
 }
-pub unsafe extern "C" fn sift_cdi_map_remap_tids(map: *const CSiftColDeltaPartMap, g: u32, tids: *mut u64, n: c_int) {
+pub unsafe extern "C" fn sift_cdi_map_remap_tids(map: Option<&CSiftColDeltaPartMap>, g: u32, tids: *mut u64, n: c_int) {
+    let Some(map) = map else { return };
     run_pg(None, || unsafe {
         let gm = sift_cdi_map_granule(map, g);
         if let Some(gm) = gm.as_ref().filter(|_| !tids.is_null()) {

@@ -33,7 +33,7 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_cd_pg_corrupt_try(rel: *mut HostRel, msg: *const c_char, part_id: u64, has_part: bool);
 }
 use crate::pg::externs::sift_f2_invalidator_register;
-pub(super) unsafe fn cd_gate(gate: unsafe extern "C" fn()) -> Result<(), sift_host::SiftError> {
+pub(super) fn cd_gate(gate: unsafe extern "C" fn()) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(move || gate()) }
 }
 pub(super) fn cd_debug(msg: &CStr) {

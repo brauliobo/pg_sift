@@ -152,7 +152,7 @@ pub(crate) fn sift_cd_pg_chain_load_try(
         Ok(loaded)
     }
 }
-pub(crate) unsafe fn sift_cd_pg_point_row_read_try(
+pub(crate) fn sift_cd_pg_point_row_read_try(
     rel: &HostRel,
     pin: &CSiftF2PartPin,
     g: u32,
@@ -267,7 +267,7 @@ pub(crate) fn sift_cd_pg_move_deleted_try(
 ///
 /// # Safety
 /// `spec` must be the spec of the parts of `index`.
-pub(crate) unsafe fn visit_slab_tids(
+pub(crate) fn visit_slab_tids(
     index: &HostRel,
     blk: u32,
     page: &[u8; SIFT_RS_BLCKSZ],

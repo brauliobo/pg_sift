@@ -13,7 +13,7 @@ pub struct SiftRsLookupCollectPrefetchFksArgs {
     pub out_fks: *mut i64,
     pub out_n: *mut c_int,
 }
-pub unsafe fn sift_rs_lookup_collect_prefetch_fks(
+pub fn sift_rs_lookup_collect_prefetch_fks(
     SiftRsLookupCollectPrefetchFksArgs {
         fks,
         fk_nulls,

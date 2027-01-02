@@ -14,7 +14,7 @@ fn charge_deps(budget: Option<&PlanBudget>, list: &SiftDerivedListPart) {
     charge(budget, bytes as u64);
 }
 
-pub(super) unsafe fn plan_payload_range(
+pub(super) fn plan_payload_range(
     entry: &mut PlanPayloadEntry,
     list: &mut SiftDerivedListPart,
     range: &crate::host::DerivedPayloadRange,

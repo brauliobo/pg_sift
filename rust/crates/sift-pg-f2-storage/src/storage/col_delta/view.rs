@@ -15,7 +15,7 @@ pub struct PartDeltas<'a>(&'a CSiftColDeltaPartMap);
 impl<'a> PartDeltas<'a> {
     /// # Safety
     /// All patches of the finished map stay allocated and unchanged for `'a`.
-    pub unsafe fn new(map: &'a CSiftColDeltaPartMap) -> Self {
+    pub fn new(map: &'a CSiftColDeltaPartMap) -> Self {
         Self(map)
     }
     pub fn npatches(self) -> u64 {
@@ -29,12 +29,12 @@ impl<'a> PartDeltas<'a> {
         })
     }
     pub fn granule(self, g: u32) -> Option<GranuleDeltas<'a>> {
-        unsafe { granule_changes(Some(self.0), g) }.map(GranuleDeltas)
+        granule_changes(Some(self.0), g).map(GranuleDeltas)
     }
 }
 /// # Safety
 /// The map and its granules stay allocated and unchanged through the borrow.
-pub unsafe fn granule_changes(map: Option<&CSiftColDeltaPartMap>, g: u32) -> Option<&CSiftColDeltaGranMap> {
+pub fn granule_changes(map: Option<&CSiftColDeltaPartMap>, g: u32) -> Option<&CSiftColDeltaGranMap> {
     (crate::host::bindings().preagg.f2c_phase_visit)(PHASE_PATCH_CHANGES);
     unsafe { sift_col_delta_gran_map(map?, g).as_ref() }
 }
