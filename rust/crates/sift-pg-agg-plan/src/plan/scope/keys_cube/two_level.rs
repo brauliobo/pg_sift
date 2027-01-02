@@ -290,6 +290,119 @@ pub(super) fn emit_two_level_cand<'p>(
     }
 }
 
+pub(super) struct InnerGroupByInfo {
+    pub(super) id_attno: i16,
+    pub(super) id_notnull: bool,
+    pub(super) inner_mask: u8,
+    pub(super) fact_dim: Option<super::two_level_dim::FactDimMatch>,
+}
+
+pub(super) fn inspect_inner_group_by<'a>(
+    pl: &mut ScopePlan<'a>,
+    root: PgRef<'a, sift_pg_sys::PlannerInfo>,
+    periods: &mut Periods<'a>,
+    lmap_rti: Option<u32>,
+    fact_ids: (u64, u32),
+    mut on_extra: impl FnMut(Option<PgRef<'_, Node>>) -> Result<bool, SiftError>,
+) -> Result<Option<(u64, InnerGroupByInfo)>, SiftError> {
+    let (fid, fact_relid) = fact_ids;
+    let r6 = scope_pg::planner_query(Some(root));
+    let tlist = scope_pg::query_shape(r6.0)[3];
+    let ng = list_len(ptr_addr(r6.2.as_ptr().cast::<sift_abi::PgNode>()))?;
+    if ng == 0 {
+        return Ok(None);
+    }
+    let fnn = scope_pg::relation_paths(Some(pl.fact)).2;
+    let mut id_attno = 0i16;
+    let mut id_notnull = false;
+    let mut inner_mask = 0u8;
+    let mut fact_dim: Option<super::two_level_dim::FactDimMatch> = None;
+    for i in 0..ng {
+        let expr = cat::sort_expression(list_nth(ptr_addr(r6.2.as_ptr().cast::<sift_abi::PgNode>()), i)?, r6.0)?;
+        if let Some(rti) = lmap_rti {
+            if let Some(sidx) = mapped_text_column(pl, expr, rti) {
+                inner_mask |= 1u8 << sidx;
+                continue;
+            }
+        } else if let Some(sidx) = text_column(pl, expr) {
+            inner_mask |= 1u8 << (sidx as u8);
+            continue;
+        }
+        if (pl.period_rel.is_some() && periods.label(pl, expr)?.is_some()) || periods.time_group(pl, expr)? {
+            continue;
+        }
+        if match_fact_id_or_member_var(
+            pl,
+            ptr_addr(expr.as_ptr()),
+            fid,
+            fact_relid,
+            fnn,
+            &mut id_attno,
+            &mut id_notnull,
+        )? {
+            continue;
+        }
+        if on_extra(expr)? {
+            continue;
+        }
+        if let Some(fd) = super::two_level_dim::match_fact_dim_expr(pl, ptr_addr(expr.as_ptr()))? {
+            if fact_dim.is_none() {
+                fact_dim = Some(fd);
+                continue;
+            }
+            if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
+                continue;
+            }
+        }
+        return Ok(None);
+    }
+    if id_attno <= 0 || !matches!(inner_mask, 0b000 | 0b001 | 0b011 | 0b111) {
+        return Ok(None);
+    }
+    Ok(Some((tlist, InnerGroupByInfo { id_attno, id_notnull, inner_mask, fact_dim })))
+}
+
+pub(super) fn classify_inner_expr_tail(
+    pl: &mut ScopePlan<'_>,
+    e: u64,
+    fid: u64,
+    grp: &mut InnerGroupByInfo,
+    val_nn_mask: u8,
+) -> Result<Option<InnerCol>, SiftError> {
+    let (t, bare) = strip_relabel(e)?;
+    if t == ST_VAR {
+        let v0 = scope_pg::variable(bare, 0)?;
+        let att = v0[1] as i16;
+        if v0[0] == fid && v0[2] == 0 {
+            if att == grp.id_attno {
+                return Ok(Some(InnerCol::FactId));
+            } else if index_col(pl, crate::pg::planner_node(&crate::pg::node_ptr(bare)))? == pl.layout.member_col
+                || att == fact_attno(pl, pl.layout.member_col)?
+            {
+                return Ok(Some(InnerCol::MemberId));
+            }
+        }
+    }
+    if t != ST_AGGREF
+        && let Some(fd) = super::two_level_dim::match_fact_dim_expr(pl, e)?
+    {
+        if grp.fact_dim.is_none() {
+            grp.fact_dim = Some(fd);
+            return Ok(Some(InnerCol::FactDim(fd.dim_idx)));
+        }
+        if super::two_level_dim::fact_dim_compatible(grp.fact_dim.as_ref(), Some(&fd))? {
+            return Ok(Some(InnerCol::FactDim(fd.dim_idx)));
+        }
+    }
+    if t == ST_AGGREF
+        && let Some(call) = crate::pg::planner_node(&crate::pg::node_ptr(bare))
+        && let Some(ic) = classify_inner_aggregate(pl, call, grp.id_notnull.then_some(grp.id_attno), val_nn_mask)?
+    {
+        return Ok(Some(ic));
+    }
+    Ok(None)
+}
+
 fn compile_inner_spec<'a>(
     pl: &mut ScopePlan<'a>,
     subroot: PlanRootOpt<'_>,
@@ -317,58 +430,14 @@ fn compile_inner_spec<'a>(
         pl.spec.lc_group_idx = matched as u8;
 
         // Inspect inner GROUP BY: require unique fact ID + optional member_id + lc string cols.
-        let r6 = scope_pg::planner_query(Some(pl.root));
-        let tlist = scope_pg::query_shape(r6.0)[3];
-        let ng = list_len(ptr_addr(r6.2.as_ptr().cast::<sift_abi::PgNode>()))?;
-        if ng == 0 {
-            return Ok(false);
-        }
         let fact_relid = sys_ref(subroot).and_then(|root| root.rte(fid as u32)).map_or(0, |rte| rte.relid());
-        let fnn = scope_pg::relation_paths(Some(pl.fact)).2;
-        let mut id_attno = 0i16;
-        let mut id_notnull = false;
-        let mut inner_mask = 0u8;
-        let mut fact_dim: Option<super::two_level_dim::FactDimMatch> = None;
-        for i in 0..ng {
-            let expr = cat::sort_expression(list_nth(ptr_addr(r6.2.as_ptr().cast::<sift_abi::PgNode>()), i)?, r6.0)?;
-            if let Some(lk) = lookup {
-                if let Some(sidx) = mapped_text_column(pl, expr, lk.lmap_rti as u32) {
-                    inner_mask |= 1u8 << sidx;
-                    continue;
-                }
-            } else if let Some(sidx) = text_column(pl, expr) {
-                inner_mask |= 1u8 << (sidx as u8);
-                continue;
-            }
-            let node = expr;
-            if (pl.period_rel.is_some() && periods.label(pl, node)?.is_some()) || periods.time_group(pl, node)? {
-                continue;
-            }
-            if match_fact_id_or_member_var(
-                pl,
-                ptr_addr(expr.as_ptr()),
-                fid,
-                fact_relid,
-                fnn,
-                &mut id_attno,
-                &mut id_notnull,
-            )? {
-                continue;
-            }
-            if let Some(fd) = super::two_level_dim::match_fact_dim_expr(pl, ptr_addr(expr.as_ptr()))? {
-                if fact_dim.is_none() {
-                    fact_dim = Some(fd);
-                    continue;
-                }
-                if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
-                    continue;
-                }
-            }
+        let lmap_rti = lookup.map(|lk| lk.lmap_rti as u32);
+        let root = pl.root;
+        let Some((tlist, mut grp)) =
+            inspect_inner_group_by(pl, root, periods, lmap_rti, (fid, fact_relid), |_| Ok(false))?
+        else {
             return Ok(false);
-        }
-        if id_attno <= 0 || !matches!(inner_mask, 0b000 | 0b001 | 0b011 | 0b111) {
-            return Ok(false);
-        }
+        };
 
         // Classify inner targetList entries.
         let nt = list_len(tlist)?;
@@ -401,47 +470,14 @@ fn compile_inner_spec<'a>(
                 cols_out[resno - 1] = InnerCol::Month;
                 continue;
             }
-            let (t, bare) = strip_relabel(e)?;
-            if t == 1 {
-                let v0 = scope_pg::variable(bare, 0)?;
-                let att = v0[1] as i16;
-                if v0[0] == fid && v0[2] == 0 {
-                    if att == id_attno {
-                        cols_out[resno - 1] = InnerCol::FactId;
-                        continue;
-                    } else if index_col(pl, crate::pg::planner_node(&crate::pg::node_ptr(bare)))?
-                        == pl.layout.member_col
-                        || att == fact_attno(pl, pl.layout.member_col)?
-                    {
-                        cols_out[resno - 1] = InnerCol::MemberId;
-                        continue;
-                    }
-                }
-            }
-            if t != ST_AGGREF
-                && let Some(fd) = super::two_level_dim::match_fact_dim_expr(pl, e)?
-            {
-                if fact_dim.is_none() {
-                    fact_dim = Some(fd);
-                    cols_out[resno - 1] = InnerCol::FactDim(fd.dim_idx);
-                    continue;
-                }
-                if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
-                    cols_out[resno - 1] = InnerCol::FactDim(fd.dim_idx);
-                    continue;
-                }
-            }
-            if t == ST_AGGREF
-                && let Some(call) = PgRef::from_raw(addr_ptr(bare))
-                && let Some(ic) = classify_inner_aggregate(pl, call, id_notnull.then_some(id_attno), val_nn_mask)?
-            {
+            if let Some(ic) = classify_inner_expr_tail(pl, e, fid, &mut grp, val_nn_mask)? {
                 cols_out[resno - 1] = ic;
             }
         }
-        *id_attno_out = id_attno;
-        *inner_mask_out = inner_mask;
+        *id_attno_out = grp.id_attno;
+        *inner_mask_out = grp.inner_mask;
         *val_nn_mask_out = val_nn_mask;
-        *fact_dim_out = fact_dim;
+        *fact_dim_out = grp.fact_dim;
         Ok(true)
     }
 }

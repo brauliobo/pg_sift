@@ -145,7 +145,6 @@
 4	fn	sift_agg_elem_ord_slot
 10	fn	sift_agg_key_expr_new
 3	fn	sift_agg_par_dist_add
-19	fn	sift_agg_par_fold_stats
 3	fn	sift_agg_pipe_finish
 4	fn	sift_agg_rows_put
 16	fn	sift_agg_tseries_begin

@@ -52,15 +52,15 @@ fn star_build_op(sub: u64, ptrs: &[NodeOpt<'_>], u: &[u64], i: &[i64]) -> Result
         },
     )
 }
-pub(super) fn star_exec_op(
+pub(super) fn star_exec_call(
     sub: u64,
     ptrs: &[NodeOpt<'_>],
     u: &[u64],
-    i: &[i64],
+    (kind, index, rows): (i64, i64, f64),
 ) -> Result<operations::ApStarExec, SiftError> {
-    let [state, input, context, output] = core::array::from_fn(|n| ptrs.get(n).copied().flatten().as_ptr());
+    let [state, input, context, output, slot, plan, keys] =
+        core::array::from_fn(|n| ptrs.get(n).copied().flatten().as_ptr());
     let [value, flags, count, size, limit] = core::array::from_fn(|n| u.get(n).copied().unwrap_or(0));
-    let [kind, index] = core::array::from_fn(|n| i.get(n).copied().unwrap_or(0));
     op_e(
         operations::star_exec,
         sub,
@@ -69,6 +69,9 @@ pub(super) fn star_exec_op(
             input: input.cast(),
             context: context.cast(),
             output: output.cast(),
+            slot: slot.cast(),
+            plan: plan.cast(),
+            keys: keys.cast(),
             value,
             flags,
             count,
@@ -76,9 +79,19 @@ pub(super) fn star_exec_op(
             limit,
             kind,
             index,
+            rows,
             ..Default::default()
         },
     )
+}
+pub(super) fn star_exec_op(
+    sub: u64,
+    ptrs: &[NodeOpt<'_>],
+    u: &[u64],
+    i: &[i64],
+) -> Result<operations::ApStarExec, SiftError> {
+    let [kind, index] = core::array::from_fn(|n| i.get(n).copied().unwrap_or(0));
+    star_exec_call(sub, ptrs, u, (kind, index, 0.0))
 }
 pub fn fake_agg_state(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(star_build_op(6, &[a0], &[], &[1])?.aggregate as usize as u64)

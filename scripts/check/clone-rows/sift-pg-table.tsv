@@ -113,7 +113,6 @@
 5	fn	sift_rs_util_reindex_end
 8	fn	sift_rs_util_reindex_remove
 6	fn	sift_rs_util_reindex_track
-21	fn	sift_tbl_cd_fo_prepare
 10	fn	sift_tbl_f2_scan_analyze_next_block
 14	fn	sift_tbl_f2_scan_analyze_next_tuple_rs
 10	fn	sift_tbl_f2_scan_sample_next_block

@@ -86,8 +86,6 @@
 4	fn	clear_all
 6	fn	clip_span
 11	fn	collect_base_part_cb
-22	fn	cow_decode_block
-11	fn	cube_has_ext_top2
 10	fn	days_from_civil
 12	fn	decode_c_aos_cells_into
 9	fn	derived_ledger_should_spool
@@ -103,8 +101,6 @@
 3	fn	ext_fields
 3	fn	ext_fields
 3	fn	ext_fields_mut
-24	fn	ext_merge2_leaf
-20	fn	ext_sub2_rec
 4	fn	f8_nan_kept
 5	fn	fast_get_cnt_p2
 5	fn	fill
@@ -138,15 +134,12 @@
 7	fn	merge_excl_into
 9	fn	merge_leaf_bounds
 3	fn	mm_clear
-23	fn	mpost_validate_block
 6	fn	new
 11	fn	new
 4	fn	payload_pages
-48	fn	plan_dirty_key
 2	fn	preagg_part_delta_ok
 8	fn	prior_deletes
 6	fn	put_hops
-13	fn	put_leaf_ext_counts
 7	fn	query_need_mask
 2	fn	rec_bins_mut
 4	fn	rollups
@@ -336,7 +329,6 @@
 1	text	dayblock: day outside month
 1	text	entity_month: rewind failed
 1	text	invalid number of preagg measures
-1	text	invalid pair checkpoint block
 1	text	invalid preagg schema
 1	text	lazy v3 scope partition already loaded
 1	text	list_lookup entity key must be unique

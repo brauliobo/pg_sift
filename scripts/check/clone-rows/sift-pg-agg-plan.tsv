@@ -116,7 +116,6 @@
 10	fn	arm_priced_spill
 9	fn	arms_restore_rs
 8	fn	array_query_finish
-29	fn	asof_plan_path
 4	fn	ast_type_layout
 8	fn	attr_col_ok
 4	fn	attribute_layout
@@ -135,7 +134,6 @@
 8	fn	col_to_rs
 4	fn	cols_read
 3	fn	common_query
-72	fn	compile_inner_spec
 6	fn	compile_quals_in
 3	fn	conn_stamp_to_c
 4	fn	constant
@@ -156,7 +154,6 @@
 4	fn	evaluate
 9	fn	execute
 8	fn	export_refusals_begin
-27	fn	expr_has_jsonb_iter
 3	fn	expr_key_equality
 10	fn	expression
 3	fn	expression_info
@@ -312,10 +309,8 @@
 4	fn	size_hint
 3	fn	sort_operators
 4	fn	special_join
-19	fn	star_build_op
 4	fn	star_dim
 1	fn	star_dim_split
-21	fn	star_exec_op
 9	fn	star_filters_fact_impl
 7	fn	star_hash_bytes64
 9	fn	starlazy_idx_col_fields

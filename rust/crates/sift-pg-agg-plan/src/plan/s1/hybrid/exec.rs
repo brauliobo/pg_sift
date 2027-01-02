@@ -25,27 +25,11 @@ fn hyb_op_rows(
     ptrs: &[NodeOpt<'_>],
     u: &[u64],
 ) -> Result<operations::ApStarExec, SiftError> {
-    let [input, context, output, slot, plan, keys] = core::array::from_fn(|n| ptrs.get(n).copied().flatten().as_ptr());
-    let [value, flags, count, size, limit] = core::array::from_fn(|n| u.get(n).copied().unwrap_or(0));
-    let ap = operations::ApStarExec {
-        state: state.as_ptr().cast(),
-        input: input.cast(),
-        context: context.cast(),
-        output: output.cast(),
-        slot: slot.cast(),
-        plan: plan.cast(),
-        keys: keys.cast(),
-        value,
-        flags,
-        count,
-        size,
-        limit,
-        kind,
-        index,
-        rows,
-        ..Default::default()
-    };
-    op_e(operations::star_exec, 4, ap)
+    let mut all_ptrs = [None; 7];
+    all_ptrs[0] = state;
+    let n = ptrs.len().min(6);
+    all_ptrs[1..1 + n].copy_from_slice(&ptrs[..n]);
+    super::super::exec::star_exec_call(4, &all_ptrs, u, (kind, index, rows))
 }
 fn hyb_op(
     shell: HybShell<'_>,

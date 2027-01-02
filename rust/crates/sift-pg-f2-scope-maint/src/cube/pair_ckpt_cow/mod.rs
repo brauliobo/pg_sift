@@ -1,9 +1,9 @@
 use crate::cube::abi::Section;
 use crate::f2::cube::abi::{
-    SIFT_PAIR_CKPT_V2_BLOCK, SIFT_PAIR_CKPT_V2_MAGIC, SIFT_PAIR_CKPT_V2_VER, SIFT_PCK2_BLK_HAS_MULT,
-    SIFT_PCK2_BLK_SINGLETON, SIFT_PCK2_EXACT, SIFT_PCK2_MULT, SiftPairBlockV2C, SiftPairCkptV2HdrC, SiftPck2StageC,
-    SiftScopeL1NodeC, SiftScopeMemberSpanC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePoolC, SiftScopeSectionC,
-    sift_f2a_cow_init_probe, sift_f2a_scope_stream_range,
+    SIFT_PAIR_CKPT_V2_BLOCK, SIFT_PAIR_CKPT_V2_MAGIC, SIFT_PAIR_CKPT_V2_VER, SIFT_PCK2_BLK_HAS_MULT, SIFT_PCK2_EXACT,
+    SIFT_PCK2_MULT, SiftPairBlockV2C, SiftPairCkptV2HdrC, SiftPck2StageC, SiftScopeL1NodeC, SiftScopeMemberSpanC,
+    SiftScopeMetaC, SiftScopePairMapC, SiftScopePoolC, SiftScopeSectionC, sift_f2a_cow_init_probe,
+    sift_f2a_scope_stream_range,
 };
 use crate::f2::cube::object::sift_rs_f2a_scope_node_has_member;
 use crate::f2::cube::pair_ckpt::{
@@ -15,11 +15,10 @@ use crate::f2::cube::pairmap::{
     spm_member_lower_bound_res, spm_ordinal_at_res,
 };
 use crate::f2::cube::pool::{sift_rs_f2a_scpool_append_section, sift_scpool_close};
-use crate::f2::cube::wire::WireCursor;
 use crate::host::sift_host_current_mcxt;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftStatus};
+use sift_abi::HostMemCtx;
 pub(super) fn for_each_member_span_in_range(
     pmr: &SiftScopePairMapC,
     lo: i64,

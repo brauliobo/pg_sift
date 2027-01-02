@@ -1,7 +1,7 @@
 use super::list_cube::{bind_lists, text_column};
 use super::two_level::{
-    AP_RTE_RELATION, InnerCol, NotNullColumns, ST_AGGREF, ST_VAR, add_list_clauses, addr_ptr, classify_inner_aggregate,
-    init_base_scope_plan, match_fact_id_or_member_var, open_scope_candidate, ptr_addr, strip_oj_relids,
+    AP_RTE_RELATION, InnerCol, NotNullColumns, ST_VAR, add_list_clauses, addr_ptr, init_base_scope_plan,
+    open_scope_candidate, ptr_addr, strip_oj_relids,
 };
 use super::two_level_lookup::{
     LookupRels, find_lmap_subquery, mapped_text_column, not_null_texts, outer_join_ok_for_lookup,
@@ -21,13 +21,12 @@ use crate::plan::scope::matching::pairs::{join_pairs, readable_pairs};
 use crate::plan::scope::periods::cover::{folded_rel, semi_ok};
 use crate::plan::scope::periods::{ConstRows, Periods, constant, find_period_rel};
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::{cat, nodes};
+use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_is_subset, bms_members, expr_eq, list_len, list_nth,
-    strip_relabel,
+    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_is_subset, bms_members, expr_eq, strip_relabel,
 };
 use crate::plan::scope::plan_driver::reset_plan_spec;
-use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, plan_pairs_groups_ok};
+use crate::plan::scope::plan_path::{fact_ok, plan_pairs_groups_ok};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::JOIN_SEMI;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
@@ -325,75 +324,36 @@ pub(super) fn compile_arm_body<'p>(
         cand.spec.list_cube = true;
         cand.spec.lc_group_idx = matched_gi as u8;
 
-        let r6 = scope_pg::planner_query(Some(arm.root));
-        let tlist = scope_pg::query_shape(r6.0)[3];
-        let ng = list_len(ptr_addr(r6.2.as_ptr().cast::<sift_abi::PgNode>()))?;
-        if ng == 0 {
-            return Ok(None);
-        }
         let fact_relid = arm.root.rte(f_rti as u32).map_or(0, |rte| rte.relid());
-        let fnn = scope_pg::relation_paths(Some(cand.fact)).2;
-        let mut id_attno = 0i16;
-        let mut id_notnull = false;
-        let mut inner_mask = 0u8;
-        let mut fact_dim: Option<super::two_level_dim::FactDimMatch> = None;
         let mut dim_exprs: Vec<u64> = Vec::new();
         let member_relids = member_ctx.as_ref().map_or(0, |(_, r, _)| *r);
-        let mut grp_ok = true;
-        for gi in 0..ng {
-            let expr = cat::sort_expression(list_nth(ptr_addr(r6.2.as_ptr().cast::<sift_abi::PgNode>()), gi)?, r6.0)?;
-            if let Some((_, lmap_rti, _)) = lmap.filter(|_| arm_uses_lookup) {
-                if let Some(sidx) = mapped_text_column(cand, expr, lmap_rti as u32) {
-                    inner_mask |= 1u8 << sidx;
-                    continue;
-                }
-            } else if let Some(sidx) = text_column(cand, expr) {
-                inner_mask |= 1u8 << (sidx as u8);
-                continue;
-            }
-            if constant(ptr_addr(expr.as_ptr()))?.is_some() {
-                continue;
-            }
-            let node = expr;
-            if periods.time_group(cand, node)? || (cand.period_rel.is_some() && periods.label(cand, node)?.is_some()) {
-                continue;
-            }
-            if match_fact_id_or_member_var(
-                cand,
-                ptr_addr(expr.as_ptr()),
-                fid,
-                fact_relid,
-                fnn,
-                &mut id_attno,
-                &mut id_notnull,
-            )? {
-                continue;
-            }
-            if is_member {
+        let lmap_rti = lmap.filter(|_| arm_uses_lookup).map(|(_, rti, _)| rti as u32);
+        let Some((tlist, mut grp)) = super::two_level::inspect_inner_group_by(
+            cand,
+            arm.root,
+            &mut periods,
+            lmap_rti,
+            (fid, fact_relid),
+            |expr| {
                 let ga = ptr_addr(expr.as_ptr());
-                let vnos = strip_oj_relids(arm.root, nodes::varnos(crate::pg::planner_node(&subroot.cast()), ga)?)?;
-                if vnos != 0 && bms_is_subset(vnos, member_relids)? && nodes::volatile(expr.as_ptr().cast())? == 0 {
-                    if dimension_position(&dim_exprs, expr)?.is_none() {
-                        dim_exprs.push(ga);
+                if constant(ga)?.is_some() {
+                    return Ok(true);
+                }
+                if is_member {
+                    let vnos = strip_oj_relids(arm.root, nodes::varnos(crate::pg::planner_node(&subroot.cast()), ga)?)?;
+                    if vnos != 0 && bms_is_subset(vnos, member_relids)? && nodes::volatile(expr.as_ptr().cast())? == 0 {
+                        if dimension_position(&dim_exprs, expr)?.is_none() {
+                            dim_exprs.push(ga);
+                        }
+                        return Ok(true);
                     }
-                    continue;
                 }
-            }
-            if let Some(fd) = super::two_level_dim::match_fact_dim_expr(cand, ptr_addr(expr.as_ptr()))? {
-                if fact_dim.is_none() {
-                    fact_dim = Some(fd);
-                    continue;
-                }
-                if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
-                    continue;
-                }
-            }
-            grp_ok = false;
-            break;
-        }
-        if !grp_ok || id_attno <= 0 || !matches!(inner_mask, 0b000 | 0b001 | 0b011 | 0b111) {
+                Ok(false)
+            },
+        )?
+        else {
             return Ok(None);
-        }
+        };
 
         let arm_exprs = non_resjunk_tlist(tlist)?;
         let mut cols = vec![InnerCol::Other; sub_ncols];
@@ -444,40 +404,7 @@ pub(super) fn compile_arm_body<'p>(
                 }
                 continue;
             }
-            let (t, bare) = strip_relabel(e)?;
-            if t == ST_VAR {
-                let v0 = scope_pg::variable(bare, 0)?;
-                let att = v0[1] as i16;
-                if v0[0] == fid && v0[2] == 0 {
-                    if att == id_attno {
-                        cols[sub_i] = InnerCol::FactId;
-                        continue;
-                    } else if index_col(cand, crate::pg::planner_node(&crate::pg::node_ptr(bare)))?
-                        == cand.layout.member_col
-                        || att == fact_attno(cand, cand.layout.member_col)?
-                    {
-                        cols[sub_i] = InnerCol::MemberId;
-                        continue;
-                    }
-                }
-            }
-            if t != ST_AGGREF
-                && let Some(fd) = super::two_level_dim::match_fact_dim_expr(cand, e)?
-            {
-                if fact_dim.is_none() {
-                    fact_dim = Some(fd);
-                    cols[sub_i] = InnerCol::FactDim(fd.dim_idx);
-                    continue;
-                }
-                if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
-                    cols[sub_i] = InnerCol::FactDim(fd.dim_idx);
-                    continue;
-                }
-            }
-            if t == ST_AGGREF
-                && let Some(call) = PgRef::from_raw(addr_ptr(bare))
-                && let Some(ic) = classify_inner_aggregate(cand, call, id_notnull.then_some(id_attno), val_nn_mask)?
-            {
+            if let Some(ic) = super::two_level::classify_inner_expr_tail(cand, e, fid, &mut grp, val_nn_mask)? {
                 cols[sub_i] = ic;
             }
         }
@@ -501,14 +428,14 @@ pub(super) fn compile_arm_body<'p>(
         Ok(Some(DirectArmResult {
             cand: cand.boxed_copy(),
             gi: matched_gi as u8,
-            inner_mask,
+            inner_mask: grp.inner_mask,
             val_nn_mask,
             arm_str_nn_mask,
             cols,
             period_col_atts,
             period_rows,
             period_rel_rti,
-            fact_dim,
+            fact_dim: grp.fact_dim,
             member_meta,
         }))
     }

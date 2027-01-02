@@ -1,4 +1,4 @@
-use crate::pg::{NodeOpt, node_ptr, planner_ints, planner_list, planner_node, planner_operator, required_node};
+use crate::pg::{NodeOpt, node_ptr, planner_ints, planner_node, planner_operator, required_node};
 use crate::plan::host::client;
 use crate::plan::host::pg::RelationPaths;
 use sift_abi::{PgList, PgNode};

@@ -39,10 +39,7 @@ fn plan_combined_key(
         pr.old = if r.is_some() { &pr.old_root } else { ptr::null() };
         pr.old_ord = if r.is_some() { r_ord } else { u32::MAX };
         let l1c = if r.is_some() { pr.old_root.l1_count } else { 0 };
-        pr.dirty_node = palloc((l1c as usize).max(1), true).cast::<bool>();
-        if meas_only && r.is_some() {
-            pr.dirty_refs = palloc((l1c as usize).max(1) * 8, true).cast::<u64>();
-        }
+        super::alloc_plan_dirty_arrays!(pr, l1c, meas_only && r.is_some());
         if meas_only
             && r.is_some()
             && retired.is_empty()
@@ -56,38 +53,11 @@ fn plan_combined_key(
                 return Ok(());
             }
         }
-        let mut any = false;
-        if r.is_some() && (!retired.is_empty() || d.is_some()) {
-            let dirty_node_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_node, (l1c) as usize);
-            for i in 0..l1c {
-                let (nd, hits_node) = load_node_and_hits(key_old, pr.old_root.l1_first + i, d)?;
-                let mut nt = 0u32;
-                if !retired.is_empty() || h.is_some_and(|s| !s.is_empty()) {
-                    let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-                    let mut _nr = 0u32;
-                    sift_rs_f2a_scope_node_refs(key_old, &nd, refs.as_mut_ptr(), &mut _nr)?;
-                    for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
-                        let g = r.global_granule_idx;
-                        if in_ranges(retired, g) || h.is_some_and(|s| s.binary_search(&g).is_ok()) {
-                            if meas_only {
-                                sift_pg_base::guard::opt_slice_mut(pr.dirty_refs, (l1c) as usize)[i as usize] |=
-                                    1u64 << q;
-                            }
-                            nt += 1;
-                        }
-                    }
-                }
-                if nt > 0 || (!meas_only && hits_node) {
-                    any = true;
-                    if !meas_only || nt == u32::from(nd.nrefs) {
-                        dirty_node_s[i as usize] = true;
-                        if !pr.dirty_refs.is_null() {
-                            pr.dirty_refs.add(i as usize).write(0);
-                        }
-                    }
-                }
-            }
-        }
+        let any = if r.is_some() && (!retired.is_empty() || d.is_some()) {
+            super::mark_dirty_l1_nodes!(key_old, pr, l1c, d, meas_only, retired, h)
+        } else {
+            false
+        };
         if !any && !takes_new && d.is_none() {
             pfree(pr.dirty_refs);
             pfree(pr.dirty_node);
@@ -105,9 +75,7 @@ fn plan_combined_key(
             Some(hs) if !hs.is_empty() => union_sorted(&kept, hs),
             _ => kept,
         };
-        pr.mask = palloc(mask_v.len().max(1) * 4, false).cast::<u32>();
-        sift_pg_base::guard::write_slice(pr.mask, mask_v.as_ref());
-        pr.nmask = mask_v.len() as u32;
+        super::store_plan_mask!(pr, mask_v);
         *planned_out = true;
         Ok(())
     }
