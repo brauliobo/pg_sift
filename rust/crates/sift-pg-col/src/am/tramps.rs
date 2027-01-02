@@ -229,13 +229,7 @@ pub unsafe extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {
     unsafe { pg_global::call(|eb| sift_rs_col_drain_writers(relid, mode, eb)) };
 }
 pub extern "C" fn sift_ix_att_pos(ix: Option<&sift_abi::HostRel>, att: i16) -> c_int {
-    let Some(ix) = ix else { return 0 };
-    unsafe {
-        pg_result_out(ix.as_ptr(), 0, |out| {
-            *out = sift_rs_ix_att_pos(ix, att)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_entry_out(ix, 0, |ix| sift_rs_ix_att_pos(ix, att))
 }
 pub fn sift_ixscan_init(
     rel: &sift_abi::HostRel,

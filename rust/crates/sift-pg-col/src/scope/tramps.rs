@@ -88,13 +88,7 @@ pub unsafe extern "C" fn sift_scope_resolve(heap: *mut HostRel, index: *mut Host
     unsafe { pg_result(index, || sift_rs_scope_resolve(&*heap, &*index, sticky, make)) };
 }
 pub extern "C" fn sift_scope_stamp_key_of(index: Option<&HostRel>, ord: c_int) -> bool {
-    let Some(index) = index else { return false };
-    unsafe {
-        pg_result_out(index.as_ptr(), false, |out| {
-            *out = super::host_a3::stamp_key_of(index, ord.into())?;
-            Ok(())
-        })
-    }
+    crate::common::rel_entry_out(index, false, |index| unsafe { super::host_a3::stamp_key_of(index, ord.into()) })
 }
 pub fn sift_scope_stamp_key(index: &HostRel) -> bool {
     unsafe {
@@ -113,13 +107,7 @@ pub fn sift_scope_legs_find(index: &HostRel, scope: c_int) -> ([SiftScopeLegC; 2
     }
 }
 pub extern "C" fn sift_scope_has_journal(index: Option<&HostRel>, scope: c_int) -> bool {
-    let Some(index) = index else { return false };
-    unsafe {
-        pg_result_out(index.as_ptr(), false, |out| {
-            *out = sift_rs_scope_has_journal(index, scope)?;
-            Ok(())
-        })
-    }
+    crate::common::rel_entry_out(index, false, |index| sift_rs_scope_has_journal(index, scope))
 }
 pub unsafe extern "C" fn sift_scope_take(
     index: *mut HostRel,

@@ -35,6 +35,24 @@ pub const WJB_ELEM: c_int = 3;
 #[cfg(feature = "host-pg")]
 pub const WJB_KEY: c_int = 1;
 
+/// Runs a fallible relation-scoped entrypoint body, returning `default` if `rel` is `None`.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn rel_entry_out<T>(
+    rel: Option<&sift_abi::HostRel>,
+    default: T,
+    f: impl FnOnce(&sift_abi::HostRel) -> Result<T, SiftError>,
+) -> T {
+    let Some(rel) = rel else { return default };
+    // SAFETY: caller enters from a PostgreSQL backend with a live relation handle.
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), default, |out| {
+            *out = f(rel)?;
+            Ok(())
+        })
+    }
+}
+
 /// Initializes a PostgreSQL `StringInfoData` buffer.
 ///
 /// # Safety

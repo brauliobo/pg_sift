@@ -252,26 +252,17 @@ pub extern "C" fn sift_col_hear_may_make(
     index: Option<&HostRel>,
     concurrent: bool,
 ) -> bool {
-    let (Some(heap), Some(index)) = (heap, index) else { return false };
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index.as_ptr(), false, |out| {
-            *out = sift_rs_col_hear_may_make(heap, index, concurrent)?;
-            Ok(())
-        })
-    }
+    let Some(heap) = heap else { return false };
+    crate::common::rel_entry_out(index, false, |index| sift_rs_col_hear_may_make(heap, index, concurrent))
 }
 pub extern "C" fn sift_col_hear_remove(index: Option<&HostRel>) {
     let Some(index) = index else { return };
     unsafe { sift_pg_base::pg::frame::pg_result(index.as_ptr(), || sift_rs_col_hear_remove(index)) };
 }
 pub extern "C" fn sift_col_track_deaf(heap: Option<&HostRel>) -> *const c_char {
-    let Some(heap) = heap else { return ptr::null() };
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(heap.as_ptr(), ptr::null(), |out| {
-            *out = sift_rs_col_track_deaf(heap)?.map_or(ptr::null(), CStr::as_ptr);
-            Ok(())
-        })
-    }
+    crate::common::rel_entry_out(heap, ptr::null(), |heap| {
+        Ok(sift_rs_col_track_deaf(heap)?.map_or(ptr::null(), CStr::as_ptr))
+    })
 }
 pub extern "C" fn sift_col_track_trigger_index(trigger: u32) -> u32 {
     unsafe {
