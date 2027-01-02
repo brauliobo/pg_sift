@@ -2,7 +2,7 @@ use crate::pg::{NodeOpt, PlanIndexOpt, planner_node};
 
 use crate::plan::host::{inspect, pg};
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::{exprs, pg_try_call};
 #[cfg(feature = "host-pg")]
 pub mod memos;

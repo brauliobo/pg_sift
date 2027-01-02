@@ -7,7 +7,6 @@ use crate::f2::storage::l0::gbuf::{
     CSiftF2GranuleBuf, CSiftF2PartPin, sift_cache_adopt_in_raw, sift_cache_delete_cx_raw,
 };
 use crate::f2::storage::l0::uniq::sift_r3_uniq_top_xact_cx;
-use crate::guard::opt_slice_mut;
 
 use core::ffi::{c_char, c_void};
 use core::ptr;

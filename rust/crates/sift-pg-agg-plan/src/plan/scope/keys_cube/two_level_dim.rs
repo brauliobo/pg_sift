@@ -11,7 +11,6 @@ use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{expr_eq, expr_type_mod_coll, strip_relabel, tag};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
 
 const SLC_GRP_HAS_DIM: u8 = 8;
 

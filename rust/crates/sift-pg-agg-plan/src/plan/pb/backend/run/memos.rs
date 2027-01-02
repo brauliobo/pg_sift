@@ -10,7 +10,6 @@ use crate::pg::NodeOpt;
 use crate::plan::abi::scope::CSiftScopeLeg;
 use crate::plan::host::scope::run::sift_scope_legs_find;
 use crate::plan::host::{pg, snapshot};
-use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::handles::SiftScopeSpecs;

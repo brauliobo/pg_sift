@@ -21,8 +21,7 @@ use crate::f2::storage::abi::granule_gp::{
     sift_r3_arena_leave, sift_r3_cc_open_rows_try, sift_r3_granule_part_dict_try,
 };
 use crate::f2::storage::common::{
-    corrupt_err, invalid_err, maxalign, maxalign_u64, range_within, scope_alloc, scope_alloc_t, scope_free,
-    unsupported_err,
+    corrupt_err, invalid_err, maxalign, maxalign_u64, range_within, scope_alloc, scope_free, unsupported_err,
 };
 use crate::f2::storage::granule::codes::{
     SiftRsGranulePointStrCodesArgs, sift_rs_cc_blob_u32, sift_rs_granule_point_str, sift_rs_granule_point_str_codes,

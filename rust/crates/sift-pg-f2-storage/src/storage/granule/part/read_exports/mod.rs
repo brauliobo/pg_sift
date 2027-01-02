@@ -21,7 +21,7 @@ use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
+use sift_pg_base::guard::{opt_slice, write_slice};
 use sift_pg_base::pg::{PgBox, PgSlice};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::PartReader;
