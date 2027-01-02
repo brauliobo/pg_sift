@@ -82,115 +82,111 @@ fn conj_selective_sibling(p: &CSiftPlan, l_ptr: &CEvalLeaf) -> bool {
     }
 }
 fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
-    unsafe {
-        let l_ptr: *mut CEvalLeaf = &raw mut opt_slice_mut(p.leaves, p.nleaves.max(0) as usize)[leaf_idx];
-        let node = (&*l_ptr).node;
-        let node_ref = &*node;
-        let rem = (p.exp_budget - p.exp_used).max(0);
-        let max_exp = eval_max_expansions();
-        let (has_m, leaf_scoring, leaf_phrase_null) = {
-            let l = &mut *l_ptr;
-            if node_ref.kind == SQ_TERM as i32 {
-                l.m = ptr::null_mut();
-                l.hash = term_hash(opt_slice(node_ref.text.cast(), node_ref.textlen.max(0) as usize));
-            } else {
-                l.m = crate::host::own_box(
-                    crate::host::pg_mcxt_current().as_ref(),
-                    crate::matcher::TermMatcher::new(&*node.cast())?,
-                )?;
-            }
-            (!l.m.is_null(), l.scoring, l.phrase.is_null())
-        };
-        let conj_narrow = has_m && !p.capped && leaf_phrase_null && conj_selective_sibling(p, &*l_ptr);
-        let leaf_lim = if conj_narrow { max_exp.min(WIDE_MAX_MAX) } else { max_exp };
-        let lim = if !has_m { max_exp } else { leaf_lim.min(rem) };
-        let mut over = has_m && !p.capped && lim == 0 && p.segments.len() > 0;
-        let mut hit_plan = over;
-        let ns = p.segments.len();
-        {
-            let l = &mut *l_ptr;
-            l.nterms = alloc_typed::<c_int>(p.mcxt.as_ref(), ns.max(1), true, false)?.as_mut_ptr().cast::<c_int>();
-            l.terms = alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), ns.max(1), true, false)?
-                .as_mut_ptr()
-                .cast::<*mut CLeafTerm>();
-            l.tail_none = 1.0;
+    // SAFETY: `leaf_idx < p.nleaves` and `p.leaves` lives for the duration of `p`.
+    let l_ptr: *mut CEvalLeaf = &raw mut unsafe { opt_slice_mut(p.leaves, p.nleaves.max(0) as usize) }[leaf_idx];
+    let node = unsafe { (*l_ptr).node };
+    let node_ref = unsafe { &*node };
+    let rem = (p.exp_budget - p.exp_used).max(0);
+    let max_exp = eval_max_expansions();
+    let (has_m, leaf_scoring, leaf_phrase_null) = {
+        let l = unsafe { &mut *l_ptr };
+        if node_ref.kind == SQ_TERM as i32 {
+            l.m = ptr::null_mut();
+            l.hash = term_hash(unsafe { opt_slice(node_ref.text.cast(), node_ref.textlen.max(0) as usize) });
+        } else {
+            l.m = crate::host::own_box(
+                unsafe { crate::host::pg_mcxt_current().as_ref() },
+                crate::matcher::TermMatcher::new(unsafe { &*node.cast() })?,
+            )?;
         }
-        if has_m && !p.capped && leaf_phrase_null && !over && p.segments.len() > 0 {
-            let mut key = [0u8; SIFT_PREFIX_KEY_MAX];
-            let keylen = tail_wide_key_rs(node_ref, &mut key);
-            if keylen > 0 {
-                if p.scoring && !p.recheck && leaf_scoring {
-                    if crate::wmemo_prefix_api::sift_wide_memo_check(p, &key[..keylen as usize], lim) {
-                        tail_defer_leaf_rs(p, &mut *l_ptr)?;
-                        return Ok(());
+        (!l.m.is_null(), l.scoring, l.phrase.is_null())
+    };
+    let conj_narrow = has_m && !p.capped && leaf_phrase_null && conj_selective_sibling(p, unsafe { &*l_ptr });
+    let leaf_lim = if conj_narrow { max_exp.min(WIDE_MAX_MAX) } else { max_exp };
+    let lim = if !has_m { max_exp } else { leaf_lim.min(rem) };
+    let mut over = has_m && !p.capped && lim == 0 && p.segments.len() > 0;
+    let mut hit_plan = over;
+    let ns = p.segments.len();
+    {
+        let l = unsafe { &mut *l_ptr };
+        let mcxt = unsafe { p.mcxt.as_ref() };
+        l.nterms = alloc_typed::<c_int>(mcxt, ns.max(1), true, false)?.as_mut_ptr().cast::<c_int>();
+        l.terms = alloc_typed::<*mut CLeafTerm>(mcxt, ns.max(1), true, false)?.as_mut_ptr().cast::<*mut CLeafTerm>();
+        l.tail_none = 1.0;
+    }
+    if has_m && !p.capped && leaf_phrase_null && !over && p.segments.len() > 0 {
+        let mut key = [0u8; SIFT_PREFIX_KEY_MAX];
+        let keylen = tail_wide_key_rs(node_ref, &mut key);
+        if keylen > 0 {
+            if p.scoring && !p.recheck && leaf_scoring {
+                if crate::wmemo_prefix_api::sift_wide_memo_check(p, &key[..keylen as usize], lim) {
+                    tail_defer_leaf_rs(p, unsafe { &mut *l_ptr })?;
+                    return Ok(());
+                }
+            } else {
+                let mut all_cached = true;
+                for s in 0..ns {
+                    let (sb_lo, sb_hi) = tail_conj_sb_span_rs(p, unsafe { &*l_ptr }, s)?;
+                    let seg = p.segments.get_mut(s);
+                    if sb_lo <= sb_hi
+                        && !crate::wmemo_prefix_api::sift_prefix_cache_has(
+                            seg,
+                            &key[..keylen as usize],
+                            p.scoring && leaf_scoring,
+                            0,
+                            sb_lo,
+                            sb_hi,
+                            lim,
+                        )
+                    {
+                        all_cached = false;
+                        break;
                     }
-                } else {
-                    let mut all_cached = true;
-                    for s in 0..ns {
-                        let (sb_lo, sb_hi) = tail_conj_sb_span_rs(p, &*l_ptr, s)?;
-                        let seg = p.segments.get_mut(s);
-                        if sb_lo <= sb_hi
-                            && !crate::wmemo_prefix_api::sift_prefix_cache_has(
-                                seg,
-                                &key[..keylen as usize],
-                                p.scoring && leaf_scoring,
-                                0,
-                                sb_lo,
-                                sb_hi,
-                                lim,
-                            )
-                        {
-                            all_cached = false;
-                            break;
-                        }
-                    }
-                    if all_cached {
-                        tail_widen_leaf_rs(p, &mut *l_ptr)?;
-                        return Ok(());
-                    }
+                }
+                if all_cached {
+                    tail_widen_leaf_rs(p, unsafe { &mut *l_ptr })?;
+                    return Ok(());
                 }
             }
         }
+    }
+    for s in 0..ns {
+        if over {
+            break;
+        }
+        check_interrupts_err()?;
+        let first_over = expand_bounded_rs(p, unsafe { &mut *l_ptr }, s, false, lim, 0, None)?;
+        if first_over && has_m && !p.capped {
+            let dirty = (p.segments.get(s).entry.flags & SIFT_SEG_DIRTY) != 0;
+            over = !dirty || expand_bounded_rs(p, unsafe { &mut *l_ptr }, s, true, lim, 0, None)?;
+        }
+    }
+    if has_m && !p.capped && !over && distinct_terms(p, unsafe { &*l_ptr }) > i64::from(lim) {
+        let mut any_dirty = false;
         for s in 0..ns {
-            if over {
-                break;
-            }
-            check_interrupts_err()?;
-            let first_over = expand_bounded_rs(p, &mut *l_ptr, s, false, lim, 0, None)?;
-            if first_over && has_m && !p.capped {
-                let seg = p.segments.get(s);
-                let dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
-                over = !dirty || expand_bounded_rs(p, &mut *l_ptr, s, true, lim, 0, None)?;
+            if (p.segments.get(s).entry.flags & SIFT_SEG_DIRTY) != 0 {
+                expand_bounded_rs(p, unsafe { &mut *l_ptr }, s, true, lim, 0, None)?;
+                any_dirty = true;
             }
         }
-        if has_m && !p.capped && !over && distinct_terms(p, &*l_ptr) > i64::from(lim) {
-            let mut any_dirty = false;
-            for s in 0..ns {
-                let seg = p.segments.get(s);
-                if (seg.entry.flags & SIFT_SEG_DIRTY) != 0 {
-                    expand_bounded_rs(p, &mut *l_ptr, s, true, lim, 0, None)?;
-                    any_dirty = true;
-                }
-            }
-            over = !any_dirty || distinct_terms(p, &*l_ptr) > i64::from(lim);
-        }
-        if over && lim < leaf_lim {
+        over = !any_dirty || distinct_terms(p, unsafe { &*l_ptr }) > i64::from(lim);
+    }
+    if over && lim < leaf_lim {
+        hit_plan = true;
+    }
+    if has_m && !over {
+        let added: i64 = unsafe { opt_slice((*l_ptr).nterms, ns) }.iter().map(|&nt| i64::from(nt)).sum();
+        if !p.capped && added > i64::from(rem) {
+            over = true;
             hit_plan = true;
+        } else {
+            p.exp_used += added.min(i64::from(rem)) as c_int;
         }
-        if has_m && !over {
-            let added: i64 = opt_slice((&*l_ptr).nterms, ns).iter().map(|&nt| i64::from(nt)).sum();
-            if !p.capped && added > i64::from(rem) {
-                over = true;
-                hit_plan = true;
-            } else {
-                p.exp_used += added.min(i64::from(rem)) as c_int;
-            }
-        }
-        if over && p.scoring && !p.recheck && leaf_scoring && leaf_phrase_null && !hit_plan {
-            tail_defer_leaf_rs(p, &mut *l_ptr)?;
-        } else if over {
-            tail_widen_leaf_rs(p, &mut *l_ptr)?;
-        }
+    }
+    if over && p.scoring && !p.recheck && leaf_scoring && leaf_phrase_null && !hit_plan {
+        tail_defer_leaf_rs(p, unsafe { &mut *l_ptr })?;
+    } else if over {
+        tail_widen_leaf_rs(p, unsafe { &mut *l_ptr })?;
     }
     Ok(())
 }
@@ -289,127 +285,124 @@ pub(crate) fn bind_plan<'a>(
     shared: Option<&CSharedBind>,
     bridge: Option<&CSiftTidBridge>,
 ) -> Result<&'a mut CSiftPlan, SiftError> {
-    unsafe {
-        let max_leaves = eval_limit_query_leaves();
-        let nq = queries_sl.len();
-        let nqueries = nq as i32;
-        let mut total_q_leaves = 0;
-        for &q_ptr in queries_sl {
-            total_q_leaves += q_ptr.nleaves;
-            if total_q_leaves > max_leaves {
-                eval_query_leaves_err(max_leaves)?;
-            }
+    let max_leaves = eval_limit_query_leaves();
+    let nq = queries_sl.len();
+    let nqueries = nq as i32;
+    let mut total_q_leaves = 0;
+    for &q_ptr in queries_sl {
+        total_q_leaves += q_ptr.nleaves;
+        if total_q_leaves > max_leaves {
+            eval_query_leaves_err(max_leaves)?;
         }
+    }
 
-        let mcxt = st.mcxt.as_ref();
-        let p = &mut *alloc_typed::<CSiftPlan>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CSiftPlan>();
-        let roots = alloc_typed::<*mut CEvalNode>(mcxt, nqueries.max(1) as usize, false, false)?
+    let mcxt = unsafe { st.mcxt.as_ref() };
+    let p = unsafe { &mut *alloc_typed::<CSiftPlan>(mcxt, 1, true, false)?.as_mut_ptr().cast::<CSiftPlan>() };
+    let roots = alloc_typed::<*mut CEvalNode>(mcxt, nqueries.max(1) as usize, false, false)?
+        .as_mut_ptr()
+        .cast::<*mut CEvalNode>();
+    let roots_sl = unsafe { opt_slice_mut(roots, nq) };
+    p.st = st;
+    p.exp_budget = eval_limit_plan_expansions();
+    p.bridge = bridge.map_or(ptr::null(), ptr::from_ref);
+    p.queries = alloc_typed::<*mut CSiftQuery>(mcxt, nq.max(1), false, false)?.as_mut_ptr().cast::<*mut CSiftQuery>();
+    unsafe { copy_opt(queries_sl.as_ptr().cast(), p.queries, nq) };
+    p.nqueries = nqueries;
+    p.mcxt = st.mcxt;
+    p.nfields = st.nfields;
+    (p.segments, p.wbufno) = crate::eval_abi::PlanSegments::bind(st)?;
+    p.stats.nwbuf = p.wbufno.len() as i32;
+    p.capped = (flags & SIFT_BIND_CAPPED) != 0;
+    p.no_reads = (flags & SIFT_BIND_NO_READS) != 0;
+    p.scoring = (flags & SIFT_BIND_SCORE) != 0;
+    if let Some(h) = shared {
+        p.seg_ndocs = h.seg_ndocs;
+        p.seg_sum_dl = h.seg_sum_dl;
+    } else {
+        for seg in p.segments.iter_mut() {
+            let (n, sum) = seg_live_totals_rs(seg)?;
+            p.seg_ndocs += n;
+            p.seg_sum_dl += sum;
+            seg_sr_release(&mut seg.sr);
+        }
+    }
+    p.stats.ndocs = p.seg_ndocs as f64;
+    p.stats.avgdl = p.seg_sum_dl as f64;
+    for (slot, &q_ptr) in roots_sl.iter_mut().zip(queries_sl.iter()) {
+        let r = relax(mcxt, p, unsafe { &*q_ptr.root }, true, Place { positive: true, required: true }, false)?;
+        *slot = ptr::from_ref(r).cast_mut();
+        p.recheck |= p.rescore;
+        if r.kind == EN_NOTHING {
+            p.root = ptr::from_ref(r).cast_mut();
+            p.stats.ndocs = p.seg_ndocs as f64;
+            p.stats.avgdl = if p.stats.ndocs > 0.0 { (p.seg_sum_dl as f64) / p.stats.ndocs } else { 0.0 };
+            return Ok(p);
+        }
+    }
+    p.root = ptr::from_ref(en_make(mcxt, EN_AND, unsafe { opt_slice(roots.cast(), nq) }, -1, -1)?).cast_mut();
+    p.complement = complement_branch(unsafe { &*p.root })?;
+    if p.recheck && !p.scoring {
+        let saved_rescore = p.rescore;
+        let sroots = alloc_typed::<*mut CEvalNode>(mcxt, nqueries.max(1) as usize, false, false)?
             .as_mut_ptr()
             .cast::<*mut CEvalNode>();
-        let roots_sl = opt_slice_mut(roots, nq);
-        p.st = st;
-        p.exp_budget = eval_limit_plan_expansions();
-        p.bridge = bridge.map_or(ptr::null(), ptr::from_ref);
-        p.queries =
-            alloc_typed::<*mut CSiftQuery>(mcxt, nq.max(1), false, false)?.as_mut_ptr().cast::<*mut CSiftQuery>();
-        copy_opt(queries_sl.as_ptr().cast(), p.queries, nq);
-        p.nqueries = nqueries;
-        p.mcxt = st.mcxt;
-        p.nfields = st.nfields;
-        (p.segments, p.wbufno) = crate::eval_abi::PlanSegments::bind(&mut *st)?;
-        p.stats.nwbuf = p.wbufno.len() as i32;
-        p.capped = (flags & SIFT_BIND_CAPPED) != 0;
-        p.no_reads = (flags & SIFT_BIND_NO_READS) != 0;
-        p.scoring = (flags & SIFT_BIND_SCORE) != 0;
-        if let Some(h) = shared {
-            p.seg_ndocs = h.seg_ndocs;
-            p.seg_sum_dl = h.seg_sum_dl;
-        } else {
-            for seg in p.segments.iter_mut() {
-                let (n, sum) = seg_live_totals_rs(seg)?;
-                p.seg_ndocs += n;
-                p.seg_sum_dl += sum;
-                seg_sr_release(&mut seg.sr);
-            }
-        }
-        p.stats.ndocs = p.seg_ndocs as f64;
-        p.stats.avgdl = p.seg_sum_dl as f64;
-        for (slot, &q_ptr) in roots_sl.iter_mut().zip(queries_sl.iter()) {
-            let r = relax(mcxt, p, &*q_ptr.root, true, Place { positive: true, required: true }, false)?;
+        let sroots_sl = unsafe { opt_slice_mut(sroots, nq) };
+        let mut any = true;
+        for (slot, &q_ptr) in sroots_sl.iter_mut().zip(queries_sl.iter()) {
+            let r = relax(mcxt, p, unsafe { &*q_ptr.root }, false, Place { positive: true, required: true }, true)?;
             *slot = ptr::from_ref(r).cast_mut();
-            p.recheck |= p.rescore;
-            if r.kind == EN_NOTHING {
-                p.root = ptr::from_ref(r).cast_mut();
-                p.stats.ndocs = p.seg_ndocs as f64;
-                p.stats.avgdl = if p.stats.ndocs > 0.0 { (p.seg_sum_dl as f64) / p.stats.ndocs } else { 0.0 };
-                return Ok(p);
-            }
+            any &= r.kind != EN_NOTHING;
         }
-        p.root = ptr::from_ref(en_make(mcxt, EN_AND, opt_slice(roots.cast(), nq), -1, -1)?).cast_mut();
-        p.complement = complement_branch(&*p.root)?;
-        if p.recheck && !p.scoring {
-            let saved_rescore = p.rescore;
-            let sroots = alloc_typed::<*mut CEvalNode>(mcxt, nqueries.max(1) as usize, false, false)?
-                .as_mut_ptr()
-                .cast::<*mut CEvalNode>();
-            let sroots_sl = opt_slice_mut(sroots, nq);
-            let mut any = true;
-            for (slot, &q_ptr) in sroots_sl.iter_mut().zip(queries_sl.iter()) {
-                let r = relax(mcxt, p, &*q_ptr.root, false, Place { positive: true, required: true }, true)?;
-                *slot = ptr::from_ref(r).cast_mut();
-                any &= r.kind != EN_NOTHING;
-            }
-            p.rescore = saved_rescore;
-            if any {
-                p.sure = ptr::from_ref(en_make(mcxt, EN_AND, opt_slice(sroots.cast(), nq), -1, -1)?).cast_mut();
-            }
+        p.rescore = saved_rescore;
+        if any {
+            p.sure = ptr::from_ref(en_make(mcxt, EN_AND, unsafe { opt_slice(sroots.cast(), nq) }, -1, -1)?).cast_mut();
         }
-        let nleaves_u = p.nleaves.max(0) as usize;
-        for i in 0..nleaves_u {
-            let node_kind = (&*opt_slice(p.leaves, nleaves_u)[i].node).kind;
-            if node_kind == SQ_TERM as i32 {
-                resolve_leaf(p, i)?;
-            }
-        }
-        for i in 0..nleaves_u {
-            let node_kind = (&*opt_slice(p.leaves, nleaves_u)[i].node).kind;
-            if node_kind != SQ_TERM as i32 {
-                resolve_leaf(p, i)?;
-            }
-        }
-        crate::eval_api::bind_field_totals_rs(&mut *p, shared)?;
-        if let Some(shared) = shared {
-            import_wbuf_rs(p, shared)?;
-        } else {
-            bind_wbuf_rs(p)?;
-        }
-        phrase_prepare(p)?;
-        if p.scoring && p.complement {
-            let pos = alloc_typed::<*mut CEvalNode>(mcxt, p.nleaves.max(1) as usize, false, false)?
-                .as_mut_ptr()
-                .cast::<*mut CEvalNode>();
-            let pos_sl = opt_slice_mut(pos, nleaves_u);
-            let mut n = 0usize;
-            for i in 0..nleaves_u {
-                let l = &opt_slice(p.leaves, nleaves_u)[i];
-                if l.scoring && (&*l.node).boost > 0.0 {
-                    let node = en_make(mcxt, EN_LEAF, &[], i as c_int, -1)?;
-                    pos_sl[n] = ptr::from_ref(node).cast_mut();
-                    n += 1;
-                }
-            }
-            if n > 0 {
-                p.score_root = ptr::from_ref(en_make(mcxt, EN_OR, opt_slice(pos.cast(), n), -1, -1)?).cast_mut();
-            }
-        }
-        if p.scoring {
-            bind_scoring_rs(p)?;
-            if shared.is_none() {
-                score_wbuf_rs(p);
-            }
-        }
-        Ok(p)
     }
+    let nleaves_u = p.nleaves.max(0) as usize;
+    for i in 0..nleaves_u {
+        let node_kind = unsafe { (*opt_slice(p.leaves, nleaves_u)[i].node).kind };
+        if node_kind == SQ_TERM as i32 {
+            resolve_leaf(p, i)?;
+        }
+    }
+    for i in 0..nleaves_u {
+        let node_kind = unsafe { (*opt_slice(p.leaves, nleaves_u)[i].node).kind };
+        if node_kind != SQ_TERM as i32 {
+            resolve_leaf(p, i)?;
+        }
+    }
+    crate::eval_api::bind_field_totals_rs(p, shared)?;
+    if let Some(shared) = shared {
+        import_wbuf_rs(p, shared)?;
+    } else {
+        bind_wbuf_rs(p)?;
+    }
+    phrase_prepare(p)?;
+    if p.scoring && p.complement {
+        let pos = alloc_typed::<*mut CEvalNode>(mcxt, p.nleaves.max(1) as usize, false, false)?
+            .as_mut_ptr()
+            .cast::<*mut CEvalNode>();
+        let pos_sl = unsafe { opt_slice_mut(pos, nleaves_u) };
+        let leaves = unsafe { opt_slice(p.leaves, nleaves_u) };
+        let mut n = 0usize;
+        for (i, l) in leaves.iter().enumerate() {
+            if l.scoring && unsafe { (*l.node).boost } > 0.0 {
+                let node = en_make(mcxt, EN_LEAF, &[], i as c_int, -1)?;
+                pos_sl[n] = ptr::from_ref(node).cast_mut();
+                n += 1;
+            }
+        }
+        if n > 0 {
+            p.score_root = ptr::from_ref(en_make(mcxt, EN_OR, unsafe { opt_slice(pos.cast(), n) }, -1, -1)?).cast_mut();
+        }
+    }
+    if p.scoring {
+        bind_scoring_rs(p)?;
+        if shared.is_none() {
+            score_wbuf_rs(p);
+        }
+    }
+    Ok(p)
 }
 pub(crate) fn prefetch_blobs(p: &CSiftPlan) -> Result<(), SiftError> {
     unsafe {

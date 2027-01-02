@@ -305,140 +305,138 @@ pub(crate) fn count_grouped(
     verify: &mut GroupVerify<'_>,
     gc_ref: &mut CSiftGroupCounts,
 ) -> Result<i64, SiftError> {
-    unsafe {
-        *gc_ref = CSiftGroupCounts { nkeys: gcols.len() as i32, ..Default::default() };
-        let p = &*plan;
-        if !p.heap && p.bridge.is_null() && p.npleaf == 0 {
-            let mut cc = CountCtx {
-                plan: core::ptr::from_mut(plan),
-                vis: core::ptr::from_mut(vis).cast(),
-                tmpcx: ptr::null_mut(),
-                sb: u32::MAX,
-                allvis: PageMask::default(),
-            };
-            let it_ptr = iter_begin_rs(plan, false)?;
-            let it = &mut *it_ptr;
-            let (mut sb, mut total) = (0u32, 0i64);
-            let res = (|| -> Result<(), SiftError> {
-                while iter_find_sb_rs(it, &mut sb)? {
-                    let nsegs = (&*plan).segments.len();
-                    for s in 0..nsegs {
-                        let g = opt_slice(it.grp, nsegs)[s];
-                        if !g.is_null() && (&*g).gid == sb {
-                            let seg = (&mut *plan).segments.get_mut(s);
-                            total += count_group_grouped(&mut cc, seg, &*g, iter_filter_sb(it), gcols, verify, gc_ref)?;
-                            // iter_filter_sb now returns Option
-                        }
-                    }
-                    let nmhit = (&*plan).nmhit.max(0) as usize;
-                    let mhits = opt_slice((&*plan).mhit, nmhit);
-                    while (it.mpos as usize) < mhits.len() {
-                        let key = mhits[it.mpos as usize].key;
-                        if sift_block_sb(sift_key_block(key)) != sb {
-                            break;
-                        }
-                        it.mpos += 1;
-                        let mut tid = sift_key_to_tid(key);
-                        verify_and_count_group_tid(&mut *plan, verify, &mut tid, gcols.len(), gc_ref, &mut total)?;
-                    }
-                    it.next_sb = sb + 1;
-                    (&mut *plan).stats.sb_scanned += 1;
-                }
-                Ok(())
-            })();
-            sift_iter_end(it_ptr);
-            res?;
-            (&mut *plan).stats.verified = total;
-            return Ok(total);
-        }
-        let (mut cc, it) = CountCtx::open(c"sift group count", plan, vis)?;
-        let mut pm = <CSiftPageMatch as FromZeros>::new_zeroed();
-        let mut total = 0i64;
+    *gc_ref = CSiftGroupCounts { nkeys: gcols.len() as i32, ..Default::default() };
+    if !plan.heap && plan.bridge.is_null() && plan.npleaf == 0 {
+        let mut cc = CountCtx {
+            plan: core::ptr::from_mut(plan),
+            vis: core::ptr::from_mut(vis).cast(),
+            tmpcx: ptr::null_mut(),
+            sb: u32::MAX,
+            allvis: PageMask::default(),
+        };
+        let it = iter_begin_rs(plan, false)?;
+        let (mut sb, mut total) = (0u32, 0i64);
         let res = (|| -> Result<(), SiftError> {
-            while iter_next_rs(&mut *it, &mut pm)? {
-                check_interrupts_err()?;
-                let mut sure = OffsetMask::default();
-                let mut any = 0u64;
-                let nattrs = (&*plan).nattrs;
-                for (wd, sw) in sure.iter_mut().enumerate() {
-                    *sw = if pm.recheck { pm.sure[wd] } else { pm.offmask[wd] };
-                    if nattrs > 0 {
-                        *sw &= pm.attr_sure[wd];
-                    }
-                    any |= *sw;
-                    let mut m = pm.offmask[wd] & !*sw;
-                    while m != 0 {
-                        let low = m & m.wrapping_neg();
-                        let doc_needed = pm.recheck && (pm.sure[wd] & low) == 0;
-                        let mut tid = CItemPointerData::new(pm.blk, (wd * 64 + m.trailing_zeros() as usize + 1) as u16);
-
-                        let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
-                        let mut nm = 0u8;
-                        (&mut *plan).stats.candidates += 1;
-                        let ok =
-                            super::in_scratch(cc.tmpcx.as_ref(), || verify(&mut tid, doc_needed, &mut keys, &mut nm));
-                        if ok? {
-                            group_counts_add(gc_ref, &keys[..gcols.len()], nm)?;
-                            total += 1;
-                        }
-                        m &= m - 1;
+            while iter_find_sb_rs(it, &mut sb)? {
+                let nsegs = plan.segments.len();
+                for s in 0..nsegs {
+                    let g = unsafe { opt_slice(it.grp, nsegs)[s].as_ref() };
+                    if let Some(g) = g
+                        && g.gid == sb
+                    {
+                        let seg = plan.segments.get_mut(s);
+                        total += count_group_grouped(&mut cc, seg, g, iter_filter_sb(it), gcols, verify, gc_ref)?;
                     }
                 }
-                if any != 0 && visible_offsets(&mut cc, pm.blk, &mut sure)? > 0 {
-                    let sb = sift_block_sb(pm.blk);
-                    let page = (pm.blk as usize) & (SIFT_SB_PAGES - 1);
-                    let b = (page / SIFT_BLK_PAGES) as i32;
-                    let pg = page % SIFT_BLK_PAGES;
-                    for seg in (&mut *plan).segments.iter_mut() {
-                        let hdr = seg.header();
-                        if sb < hdr.sb_lo || sb > hdr.sb_hi {
-                            continue;
-                        }
-                        let seg_ncols = attr_ncols(seg)?;
-                        let all_in = gcols.iter().all(|&c| c < seg_ncols);
-                        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-                        if !all_in || !seg_docs_rs(seg, sb, &mut dc)? {
-                            seg_sr_release(&mut seg.sr);
-                            continue;
-                        }
-                        let mut live = OffsetMask::default();
-                        seg_page_live_rs(seg, &dc, page, &mut live)?;
-                        if (0..SIFT_OFFMASK_WORDS).any(|k| (sure[k] & live[k]) != 0) {
-                            let mut attr_blk = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];
-                            for &col in gcols {
-                                block_attr(seg, &dc, b, 1u32 << pg, col, &mut attr_blk[col as usize])?;
-                            }
-                            let sure_copy = sure;
-                            total += attr_group_count_bits(
-                                &attr_blk,
-                                gcols,
-                                pg,
-                                &sure_copy,
-                                Some(&live),
-                                &mut sure,
-                                true,
-                                gc_ref,
-                            )?;
-                        }
-                        seg_sr_release(&mut seg.sr);
+                let nmhit = plan.nmhit.max(0) as usize;
+                let mhits = unsafe { opt_slice(plan.mhit, nmhit) };
+                while (it.mpos as usize) < mhits.len() {
+                    let key = mhits[it.mpos as usize].key;
+                    if sift_block_sb(sift_key_block(key)) != sb {
+                        break;
                     }
-                    for (k, &word) in sure.iter().enumerate() {
-                        let mut bits = word;
-                        while bits != 0 {
-                            let mut tid =
-                                CItemPointerData::new(pm.blk, (k * 64 + bits.trailing_zeros() as usize + 1) as u16);
-                            verify_and_count_group_tid(&mut *plan, verify, &mut tid, gcols.len(), gc_ref, &mut total)?;
-                            bits &= bits - 1;
-                        }
-                    }
+                    it.mpos += 1;
+                    let mut tid = sift_key_to_tid(key);
+                    verify_and_count_group_tid(plan, verify, &mut tid, gcols.len(), gc_ref, &mut total)?;
                 }
+                it.next_sb = sb + 1;
+                plan.stats.sb_scanned += 1;
             }
             Ok(())
         })();
-        sift_iter_end(it);
-        pg_mcxt_delete(cc.tmpcx.as_ref());
+        unsafe { sift_iter_end(it) };
         res?;
-        (*plan).stats.verified = total;
-        Ok(total)
+        plan.stats.verified = total;
+        return Ok(total);
     }
+    let (mut cc, it) = CountCtx::open(c"sift group count", plan, vis)?;
+    let mut pm = <CSiftPageMatch as FromZeros>::new_zeroed();
+    let mut total = 0i64;
+    let res = (|| -> Result<(), SiftError> {
+        while iter_next_rs(it, &mut pm)? {
+            check_interrupts_err()?;
+            let mut sure = OffsetMask::default();
+            let mut any = 0u64;
+            let nattrs = plan.nattrs;
+            for (wd, sw) in sure.iter_mut().enumerate() {
+                *sw = if pm.recheck { pm.sure[wd] } else { pm.offmask[wd] };
+                if nattrs > 0 {
+                    *sw &= pm.attr_sure[wd];
+                }
+                any |= *sw;
+                let mut m = pm.offmask[wd] & !*sw;
+                while m != 0 {
+                    let low = m & m.wrapping_neg();
+                    let doc_needed = pm.recheck && (pm.sure[wd] & low) == 0;
+                    let mut tid = CItemPointerData::new(pm.blk, (wd * 64 + m.trailing_zeros() as usize + 1) as u16);
+
+                    let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
+                    let mut nm = 0u8;
+                    plan.stats.candidates += 1;
+                    let ok = super::in_scratch(unsafe { cc.tmpcx.as_ref() }, || {
+                        verify(&mut tid, doc_needed, &mut keys, &mut nm)
+                    });
+                    if ok? {
+                        group_counts_add(gc_ref, &keys[..gcols.len()], nm)?;
+                        total += 1;
+                    }
+                    m &= m - 1;
+                }
+            }
+            if any != 0 && visible_offsets(&mut cc, pm.blk, &mut sure)? > 0 {
+                let sb = sift_block_sb(pm.blk);
+                let page = (pm.blk as usize) & (SIFT_SB_PAGES - 1);
+                let b = (page / SIFT_BLK_PAGES) as i32;
+                let pg = page % SIFT_BLK_PAGES;
+                for seg in plan.segments.iter_mut() {
+                    let hdr = seg.header();
+                    if sb < hdr.sb_lo || sb > hdr.sb_hi {
+                        continue;
+                    }
+                    let seg_ncols = attr_ncols(seg)?;
+                    let all_in = gcols.iter().all(|&c| c < seg_ncols);
+                    let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+                    if !all_in || !seg_docs_rs(seg, sb, &mut dc)? {
+                        seg_sr_release(&mut seg.sr);
+                        continue;
+                    }
+                    let mut live = OffsetMask::default();
+                    seg_page_live_rs(seg, &dc, page, &mut live)?;
+                    if (0..SIFT_OFFMASK_WORDS).any(|k| (sure[k] & live[k]) != 0) {
+                        let mut attr_blk = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];
+                        for &col in gcols {
+                            block_attr(seg, &dc, b, 1u32 << pg, col, &mut attr_blk[col as usize])?;
+                        }
+                        let sure_copy = sure;
+                        total += attr_group_count_bits(
+                            &attr_blk,
+                            gcols,
+                            pg,
+                            &sure_copy,
+                            Some(&live),
+                            &mut sure,
+                            true,
+                            gc_ref,
+                        )?;
+                    }
+                    seg_sr_release(&mut seg.sr);
+                }
+                for (k, &word) in sure.iter().enumerate() {
+                    let mut bits = word;
+                    while bits != 0 {
+                        let mut tid =
+                            CItemPointerData::new(pm.blk, (k * 64 + bits.trailing_zeros() as usize + 1) as u16);
+                        verify_and_count_group_tid(plan, verify, &mut tid, gcols.len(), gc_ref, &mut total)?;
+                        bits &= bits - 1;
+                    }
+                }
+            }
+        }
+        Ok(())
+    })();
+    unsafe { sift_iter_end(it) };
+    pg_mcxt_delete(unsafe { cc.tmpcx.as_ref() });
+    res?;
+    plan.stats.verified = total;
+    Ok(total)
 }
