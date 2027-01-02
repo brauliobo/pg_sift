@@ -6,6 +6,8 @@ pub mod hybrid_driver;
 pub mod io_meta;
 pub mod io_reader;
 pub mod io_stream;
+#[cfg(feature = "host-pg")]
+pub(crate) mod json_build;
 pub(crate) mod leaf;
 pub mod memory_transactions;
 pub mod misc;

@@ -56,7 +56,7 @@ pub fn integer(expr: Option<Expr<'_>>) -> Option<i64> {
     }
 }
 
-pub(super) fn text_bytes(value: sys::Datum) -> Result<Vec<u8>, SiftError> {
+pub fn text_bytes(value: sys::Datum) -> Result<Vec<u8>, SiftError> {
     // SAFETY: a text value is a varlena, and its packed bytes live in the current memory context.
     unsafe {
         let packed = guard(|| super::server::pg_detoast_datum_packed(value as *mut _))?;

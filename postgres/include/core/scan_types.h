@@ -605,5 +605,4 @@ extern Datum sift_worker_state_dir(PG_FUNCTION_ARGS);
 extern Datum sift_worker_history_dir(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_quarantine_rows(PG_FUNCTION_ARGS);	/* () setof record: the index files recorded as damaged in this database */
 extern PGDLLEXPORT Datum sift_worker_history(PG_FUNCTION_ARGS);	/* (regclass) record: when the last step ended well, its job and time, the failures noted */
-extern PGDLLEXPORT Datum sift_json_build_object(PG_FUNCTION_ARGS);	/* (VARIADIC "any") json */
 #endif /* SIFT_CORE_SCAN_TYPES_H */

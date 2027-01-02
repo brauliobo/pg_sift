@@ -1,10 +1,11 @@
 use super::{
     AclMode, AclResult, ArrayType, AttrNumber, BackendState, BlockNumber, BufFile, Buffer, BufferUsage,
-    BulkWriteBuffer, BulkWriteState, Datum, ExplainState, ForkNumber, FunctionCallInfo, HeapTuple, HeapTupleHeader,
-    ItemPointer, JsonbContainer, JsonbValue, LOCKMODE, LOCKTAG, LWLockPadded, List, ListCell, LockData, NameData, Node,
-    NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc, ProcNumber, RangeVar, ReadBufferMode, RelFileLocator,
-    Relation, SMgrRelation, ScanDirection, ScanKeyData, SharedInvalidationMessage, Sharedsort, Size, Snapshot,
-    TableScanDesc, TransactionId, Trigger, TupleDesc, WalUsage, XLogRecPtr, XactCallback, dsm_handle, dsm_segment,
+    BulkWriteBuffer, BulkWriteState, Datum, ExplainState, FmgrInfo, ForkNumber, FunctionCallInfo, HeapTuple,
+    HeapTupleHeader, ItemPointer, JsonTypeCategory, JsonbContainer, JsonbValue, LOCKMODE, LOCKTAG, LWLockPadded, List,
+    ListCell, LockData, NameData, Node, NodeTag, Numeric, Oid, PGPROC, ParallelTableScanDesc, ProcNumber, RangeVar,
+    ReadBufferMode, RelFileLocator, Relation, SMgrRelation, ScanDirection, ScanKeyData, SharedInvalidationMessage,
+    Sharedsort, Size, Snapshot, TableScanDesc, TransactionId, Trigger, TupleDesc, WalUsage, XLogRecPtr, XactCallback,
+    dsm_handle, dsm_segment,
 };
 use core::cell::UnsafeCell;
 use core::ffi::{c_char, c_int};
@@ -161,6 +162,7 @@ unsafe extern "C-unwind" {
     pub static pgaio_my_backend: *mut PgAioBackend;
     pub static mut debug_query_string: *const c_char;
     pub static mut GUC_check_errdetail_string: *mut c_char;
+    pub static mut extra_float_digits: c_int;
 
     pub fn pre_format_elog_string(errnumber: c_int, domain: *const c_char);
     pub fn format_elog_string(fmt: *const c_char, ...) -> *mut c_char;
@@ -289,6 +291,16 @@ unsafe extern "C-unwind" {
         all_dead: *mut bool,
         first_call: bool,
     ) -> bool;
+    pub fn json_categorize_type(typoid: Oid, is_jsonb: bool, tcategory: *mut JsonTypeCategory, outfuncoid: *mut Oid);
+    pub fn get_fn_expr_variadic(flinfo: *mut FmgrInfo) -> bool;
+    pub fn extract_variadic_args(
+        fcinfo: FunctionCallInfo,
+        variadic_start: c_int,
+        convert_unknown: bool,
+        args: *mut *mut Datum,
+        types: *mut *mut Oid,
+        nulls: *mut *mut bool,
+    ) -> c_int;
 }
 
 /// # Safety
