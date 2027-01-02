@@ -155,8 +155,8 @@ pub extern "C" fn sift_rs_f2b_xs_add(into: Option<&mut CSiftScopeExecStats>, x: 
     let (Some(dst), Some(src)) = (into, x) else {
         return;
     };
-    unsafe {
-        sift_f2b_hook_delta_stats_merge(dst.delta.as_mut_ptr().cast::<u8>(), src.delta.as_ptr().cast());
+    {
+        sift_f2b_hook_delta_stats_merge(&mut dst.delta, &src.delta);
         dst.years += src.years;
         dst.months += src.months;
         dst.dayblocks += src.dayblocks;

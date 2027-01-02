@@ -420,7 +420,7 @@ pub(crate) unsafe fn sift_f2s_preagg_measures_to_leaves(
 ) {
     unsafe {
         let sh = &*shape;
-        let csz = sift_pg_w4_pag_cell_size(cd);
+        let csz = sift_pg_w4_pag_cell_size(&*cd);
         pg_global::result(|| {
             sift_rs_f2b_preagg_measures_to_leaves(
                 opt_slice(grp, csz as usize),

@@ -26,7 +26,8 @@ unsafe fn emit_cube_row<const N: usize>(
         sql_try(rel, || f2t_srf_put(rsi.cast(), values.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()));
     }
 }
-pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
+pub(super) fn test_scope_totals(fcinfo: &HostCallInfo) -> usize {
+    let fcinfo = fcinfo.as_ptr();
     unsafe {
         let base = open_column_index(fcinfo, 0);
         let soid = rel_must_exist(arg_oid(fcinfo, 1));
@@ -85,7 +86,8 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
         0
     }
 }
-pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
+pub(super) fn test_stale_chunk_move(fcinfo: &HostCallInfo) -> usize {
+    let fcinfo = fcinfo.as_ptr();
     unsafe {
         let oid = rel_must_exist(arg_oid(fcinfo, 0));
         let mut index = ptr::null_mut();
@@ -148,7 +150,8 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
         usize::from(!moved && released)
     }
 }
-pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
+pub(super) fn test_scope_storage(fcinfo: &HostCallInfo) -> usize {
+    let fcinfo = fcinfo.as_ptr();
     unsafe {
         let base_oid = rel_must_exist(arg_oid(fcinfo, 0));
         let base = open_rel_by_oid(base_oid);
@@ -237,7 +240,8 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
         jsonb_datum(out.data.cast())
     }
 }
-pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
+pub(super) fn test_scope_keys(fcinfo: &HostCallInfo) -> usize {
+    let fcinfo = fcinfo.as_ptr();
     unsafe {
         let rel = test_open_scoped_rel(fcinfo);
         let rsi = sql_try(rel.cast::<sift_abi::HostRel>().as_ref(), || f2t_srf_begin(fcinfo));
@@ -295,7 +299,8 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
         0
     }
 }
-pub(super) unsafe fn test_scope_latest(fcinfo: *mut HostCallInfo) -> usize {
+pub(super) fn test_scope_latest(fcinfo: &HostCallInfo) -> usize {
+    let fcinfo = fcinfo.as_ptr();
     unsafe {
         let rel = test_open_scoped_rel(fcinfo);
         let ord = arg_int32(fcinfo, 1);
@@ -348,7 +353,8 @@ pub(super) unsafe fn test_scope_latest(fcinfo: *mut HostCallInfo) -> usize {
         }
     }
 }
-pub(super) unsafe fn test_scope_info(fcinfo: *mut HostCallInfo) -> usize {
+pub(super) fn test_scope_info(fcinfo: &HostCallInfo) -> usize {
+    let fcinfo = fcinfo.as_ptr();
     unsafe {
         let rel = test_open_scoped_rel(fcinfo);
         let ord = arg_int32(fcinfo, 1);
@@ -364,7 +370,8 @@ pub(super) unsafe fn test_scope_info(fcinfo: *mut HostCallInfo) -> usize {
         }
     }
 }
-pub(super) unsafe fn test_scope_map_keys(fcinfo: *mut HostCallInfo) -> usize {
+pub(super) fn test_scope_map_keys(fcinfo: &HostCallInfo) -> usize {
+    let fcinfo = fcinfo.as_ptr();
     unsafe {
         let rel = test_open_scoped_rel(fcinfo);
         let ord = arg_int32(fcinfo, 1);

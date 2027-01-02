@@ -53,7 +53,7 @@ pub(crate) fn max_fxid(a: u64, b: u64) -> u64 {
 pub(crate) fn sift_f2s_snap_cacheable(p: &CScopeParts) -> bool {
     unsafe {
         let sc = p.cfg();
-        let why = if !sift_pg_w5a_snap_is_mvcc(p.snap) {
+        let why = if p.snap.is_null() || !sift_pg_w5a_snap_is_mvcc(&*p.snap) {
             Some(c"not_mvcc")
         } else if sift_pg_w5a_in_xact_xid() {
             Some(c"in_xact_xid")

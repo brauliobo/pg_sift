@@ -166,7 +166,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_prepare(
     let mut workers = 0i32;
     let mut concurrent = false;
     unsafe {
-        sift_pg_w6a_index_info_read(info, &mut workers, &mut concurrent);
+        sift_pg_w6a_index_info_read(&*info, &mut workers, &mut concurrent);
         crate::pg_result(index, || start_scope_build(&*heap, &*index, concurrent));
         if !concurrent && sift_pg_w6a_rel_is_tbl_am(heap) {
             sift_f2s_prepare_table_build(&*heap, &*index);

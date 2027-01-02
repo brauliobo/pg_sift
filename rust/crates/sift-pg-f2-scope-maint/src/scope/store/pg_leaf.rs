@@ -72,7 +72,7 @@ pub(crate) fn report_participant(label: &str, granules: u64, mem: &sift_pg_base:
 pub(crate) fn span(msg: &str) {
     debug2_str(&format!("scope span {msg}"));
 }
-fn with_stack_cstr(msg: &str, f: unsafe fn(*const c_char)) {
+fn with_stack_cstr(msg: &str, f: fn(&core::ffi::CStr)) {
     let bytes = msg.as_bytes();
     if bytes.contains(&0) {
         return;
@@ -80,9 +80,11 @@ fn with_stack_cstr(msg: &str, f: unsafe fn(*const c_char)) {
     if bytes.len() < 1024 {
         let mut buf = [0u8; 1024];
         buf[..bytes.len()].copy_from_slice(bytes);
-        unsafe { f(buf.as_ptr().cast()) };
+        if let Ok(c) = core::ffi::CStr::from_bytes_until_nul(&buf) {
+            f(c);
+        }
     } else if let Ok(c) = CString::new(bytes) {
-        unsafe { f(c.as_ptr()) };
+        f(c.as_c_str());
     }
 }
 pub fn debug1_str(msg: &str) {

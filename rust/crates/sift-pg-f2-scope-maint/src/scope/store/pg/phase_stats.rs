@@ -249,15 +249,15 @@ pub(crate) unsafe fn sift_pg_bms_add_member(
 }
 /* ---- Fast Non-Throwing Query Leaves ---- */
 #[inline]
-pub(crate) unsafe fn sift_pg_debug1(msg: *const c_char) {
+pub(crate) fn sift_pg_debug1(msg: &core::ffi::CStr) {
     unsafe {
-        let _ = reads::sift_f2s_pg_debug1(msg.cast());
+        let _ = reads::sift_f2s_pg_debug1(msg.as_ptr().cast());
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_debug2(msg: *const c_char) {
+pub(crate) fn sift_pg_debug2(msg: &core::ffi::CStr) {
     unsafe {
-        let _ = reads::sift_f2s_pg_debug2(msg.cast());
+        let _ = reads::sift_f2s_pg_debug2(msg.as_ptr().cast());
     }
 }
 pub(crate) fn sift_pg_debug2_enabled() -> bool {
@@ -383,14 +383,11 @@ pub(crate) unsafe fn sift_pg_w6b_unreg_snap_owner(snap: &sift_abi::HostSnap, own
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w5a_snap_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
+pub(crate) fn sift_pg_w5a_snap_is_mvcc(snap: &sift_abi::HostSnap) -> bool {
     unsafe {
-        if snap.is_null() {
-            return false;
-        }
         let layout = sift_pg_sys::pg_layout();
 
-        snap.cast::<u8>().byte_add(layout.snap_type).cast::<i32>().read()
+        snap.as_ptr().cast::<u8>().byte_add(layout.snap_type).cast::<i32>().read()
             == sift_pg_base::abi::consts_shared::SNAPSHOT_MVCC
     }
 }

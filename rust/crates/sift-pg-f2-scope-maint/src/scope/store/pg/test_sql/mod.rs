@@ -434,13 +434,13 @@ pub extern "C" fn sift_rs_f2b_test_sql(fcinfo: Option<&sift_abi::HostCallInfo>, 
                     ],
                 )
             }
-            12 => test_scope_totals(fcinfo),
-            13 => test_stale_chunk_move(fcinfo),
-            14 => test_scope_storage(fcinfo),
-            15 => test_scope_keys(fcinfo),
-            16 => test_scope_latest(fcinfo),
-            17 => test_scope_info(fcinfo),
-            18 => test_scope_map_keys(fcinfo),
+            12 => test_scope_totals(&*fcinfo),
+            13 => test_stale_chunk_move(&*fcinfo),
+            14 => test_scope_storage(&*fcinfo),
+            15 => test_scope_keys(&*fcinfo),
+            16 => test_scope_latest(&*fcinfo),
+            17 => test_scope_info(&*fcinfo),
+            18 => test_scope_map_keys(&*fcinfo),
             19 => {
                 let rel = test_open_scoped_rel(fcinfo);
                 let ord = arg_int32(fcinfo, 1);

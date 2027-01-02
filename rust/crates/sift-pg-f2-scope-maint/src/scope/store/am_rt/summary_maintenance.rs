@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         parts.version = build.ledger.header.synced_base_manifest_version;
         let run = if !info.is_null() {
             let (mut workers, mut concurrent) = (0i32, false);
-            sift_pg_w6a_index_info_read(info, &mut workers, &mut concurrent);
+            sift_pg_w6a_index_info_read(&*info, &mut workers, &mut concurrent);
             CF2ScopeRun { workers, concurrent, sort_resident: false, maintenance: false, _pad: 0 }
         } else {
             let workers = sift_f2s_par_bg_workers((&raw const storage).cast(), &*heap);

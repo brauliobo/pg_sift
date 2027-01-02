@@ -85,7 +85,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
         let out = out.finish()?;
         *partial_out = true;
         #[cfg(feature = "testing")]
-        sift_pg_debug1(c"scope quantum slice".as_ptr());
+        sift_pg_debug1(c"scope quantum slice");
         Ok(out)
     }
 }

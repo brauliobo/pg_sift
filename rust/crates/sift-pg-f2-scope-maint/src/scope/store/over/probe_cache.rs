@@ -440,7 +440,9 @@ impl<'a> ProbedPairs<'a> {
     pub(crate) fn new(rel: &HostRel, index: &HostRel, snap: &'a HostSnap, code: i16, key: i16) -> Option<Self> {
         let mut env = CProbeEnv::default();
         // SAFETY: the relations and the snapshot are live.
-        unsafe { sift_f2b_hook_probe_env(rel, index, &*snap, &mut env) };
+        {
+            sift_f2b_hook_probe_env(rel, index, &*snap, &mut env)
+        };
         let kept = env.is_mvcc
             && !env.is_serializable
             && (sift_pg_f2_storage::host::bindings().crt.sift_cache_limit_bytes)() > 0;

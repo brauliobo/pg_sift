@@ -104,9 +104,9 @@ fn release_made_inner(rel: &HostRel, refs: &mut [CSiftManifestScopeRef]) -> Resu
     }
 }
 pub(crate) fn release_made_quiet(rel: &HostRel, refs: &mut [CSiftManifestScopeRef]) {
-    unsafe {
+    {
         if release_made_inner(rel, refs).is_err() {
-            sift_pg_fsm_note_orphans(rel.as_ptr());
+            sift_pg_fsm_note_orphans(rel);
         }
     }
 }
@@ -159,13 +159,13 @@ pub(crate) fn commit_scopes_cas(
     if refs.is_empty() {
         return Ok(true);
     }
-    unsafe {
+    {
         let (mut applied, mut committed) = (false, false);
         if let Err(error) = commit_scopes_cas_inner(rel, refs, expect, &mut applied, &mut committed) {
             sift_pg_hold_interrupts(true);
             if !(committed && applied) {
                 release_made_quiet(rel, refs);
-                sift_pg_fsm_note_orphans(rel.as_ptr());
+                sift_pg_fsm_note_orphans(rel);
             }
             sift_pg_hold_interrupts(false);
             return Err(error);

@@ -32,11 +32,12 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_preagg_ngranules(pp: *const c_void) -> u32 => crate::scope::store::pg::reads::sift_f2s_pg_preagg_ngranules(pp.cast()) as u32;
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6a_index_info_read(
-    info: *const sift_abi::PgIndexInfo,
+pub(crate) fn sift_pg_w6a_index_info_read(
+    info: &sift_abi::PgIndexInfo,
     workers_out: &mut i32,
     concurrent_out: &mut bool,
 ) {
+    let info = core::ptr::from_ref(info);
     unsafe {
         *workers_out = sift_pg_sys::pg_iinfo_parallel_workers(info.cast());
         *concurrent_out = info.cast::<u8>().byte_add(sift_pg_sys::pg_layout().index_concurrent).cast::<bool>().read();
@@ -58,20 +59,30 @@ sift_pg_base::pg_plain_fns! {
 pub(crate) fn sift_pg_w4_pair_types(member: u32, key: u32) -> bool {
     unsafe { crate::scope::store::pg::reads::sift_f2s_pg_f2s_int_type(u64::from(member), u64::from(key)) != 0 }
 }
-pub(crate) unsafe fn sift_pg_w4_preagg_dv_current<R>(rec: *const R, d: *const CSiftPartDesc) -> bool {
-    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_preagg_dv_current(rec.cast(), d.cast()) != 0 }
+pub(crate) fn sift_pg_w4_preagg_dv_current<R>(rec: &R, d: &CSiftPartDesc) -> bool {
+    unsafe {
+        crate::scope::store::pg::reads::sift_f2s_pg_preagg_dv_current(
+            core::ptr::from_ref(rec).cast(),
+            core::ptr::from_ref(d).cast(),
+        ) != 0
+    }
 }
-pub(crate) unsafe fn sift_pg_w4_derived_is_slice<R>(rec: *const R) -> bool {
-    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_derived_is_slice(rec.cast()) != 0 }
+pub(crate) fn sift_pg_w4_derived_is_slice<R>(rec: &R) -> bool {
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_derived_is_slice(core::ptr::from_ref(rec).cast()) != 0 }
 }
-pub(crate) unsafe fn sift_pg_w4_derived_granule_span<R>(rec: *const R) -> u32 {
-    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_derived_granule_span(rec.cast()) as u32 }
+pub(crate) fn sift_pg_w4_derived_granule_span<R>(rec: &R) -> u32 {
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_derived_granule_span(core::ptr::from_ref(rec).cast()) as u32 }
 }
-pub(crate) unsafe fn sift_pg_w4_derived_payload_slot<R>(rec: *const R, phys_g: u32) -> u32 {
-    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_derived_payload_slot(rec.cast(), u64::from(phys_g)) as u32 }
+pub(crate) fn sift_pg_w4_derived_payload_slot<R>(rec: &R, phys_g: u32) -> u32 {
+    unsafe {
+        crate::scope::store::pg::reads::sift_f2s_pg_derived_payload_slot(
+            core::ptr::from_ref(rec).cast(),
+            u64::from(phys_g),
+        ) as u32
+    }
 }
-pub(crate) unsafe fn sift_pg_w4_pag_cell_size<C>(cd: *const C) -> u32 {
-    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_pag_cell_size(cd.cast()) as u32 }
+pub(crate) fn sift_pg_w4_pag_cell_size<C>(cd: &C) -> u32 {
+    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_pag_cell_size(core::ptr::from_ref(cd).cast()) as u32 }
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_pdel_idx_has(px: *const c_void, tid: u64) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_pdel_idx_has(px.cast(), tid) != 0;
@@ -80,8 +91,11 @@ sift_pg_base::pg_plain_fns! {
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_l0_bounds_wanted(store: *const CF2Store, tail: *const CSiftPartTailView, ks: *const c_void) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_f2_l0_bounds_wanted(store.cast(), tail.cast(), ks.cast(),) != 0;
 }
-pub(crate) unsafe fn sift_pg_reconcile_should_rebuild<C>(cost: *const C) -> bool {
-    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_scope_reconcile_should_rebuild(cost.cast()) != 0 }
+pub(crate) fn sift_pg_reconcile_should_rebuild<C>(cost: &C) -> bool {
+    unsafe {
+        crate::scope::store::pg::reads::sift_f2s_pg_scope_reconcile_should_rebuild(core::ptr::from_ref(cost).cast())
+            != 0
+    }
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_par_maint_ok(storage: *const c_void, heap: *mut HostRel) -> bool => crate::scope::store::refresh::main_rt::sift_f2s_par_maint_ok(&*storage.cast(), sift_pg_base::pg::held(heap));
@@ -124,21 +138,18 @@ pub(crate) unsafe fn sift_pg_mc_spans_release(sp_buf: *mut c_void) {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_fsm_note_orphans(rel: *mut HostRel) {
+pub(crate) fn sift_pg_fsm_note_orphans(rel: &HostRel) {
     unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_fsm_note_orphans(rel);
+        crate::scope::store::pg::reads::sift_f2s_pg_fsm_note_orphans(rel.as_ptr());
     }
 }
-pub(crate) unsafe fn sift_pg_delta_stats_merge<D>(into: *mut D, x: *const D) {
-    unsafe { crate::scope::store::pg::reads::sift_f2s_pg_delta_stats_merge(into.cast(), x.cast()) };
+pub(crate) fn sift_pg_delta_stats_merge(into: &mut [u64; 16], x: &[u64; 16]) {
+    unsafe {
+        crate::scope::store::pg::reads::sift_f2s_pg_delta_stats_merge(into.as_mut_ptr().cast(), x.as_ptr().cast())
+    };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_probe_env(
-    rel: &HostRel,
-    ix: &sift_abi::HostRel,
-    snap: &sift_abi::HostSnap,
-    out: *mut CProbeEnv,
-) {
+pub(crate) fn sift_pg_probe_env(rel: &HostRel, ix: &sift_abi::HostRel, snap: &sift_abi::HostSnap, out: &mut CProbeEnv) {
     unsafe {
         let _ = crate::scope::store::pg::reads::sift_f2s_pg_f2_rel_hash(rel.as_ptr(), ix.as_ptr(), snap.as_ptr(), out);
     }

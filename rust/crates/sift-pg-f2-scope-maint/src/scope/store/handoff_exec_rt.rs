@@ -208,7 +208,7 @@ pub(crate) fn sift_f2s_lineage_plan_handoff(
                 handoff_plan_fill(plan, &out);
             }
             #[cfg(feature = "testing")]
-            sift_pg_debug1(c"scope handoff v3 complete".as_ptr());
+            sift_pg_debug1(c"scope handoff v3 complete");
             out.ok
         } else {
             sift_rs_f2b_lineage_plan_map_exec(

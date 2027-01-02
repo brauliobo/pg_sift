@@ -255,7 +255,7 @@ unsafe extern "C" fn pcls_cb(a: *mut u8) {
         let p = &*a.cast::<PPages>();
         Phase::ClosePages.visit();
         #[cfg(feature = "testing")]
-        sift_pg_debug1(c"scope pair view close".as_ptr());
+        sift_pg_debug1(c"scope pair view close");
         if !p.packed {
             sift_pg_file_close(p.mem.file);
             sift_pg_file_close(p.keys.file);

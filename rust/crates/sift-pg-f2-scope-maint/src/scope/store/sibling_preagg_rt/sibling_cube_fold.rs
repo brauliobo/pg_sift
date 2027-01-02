@@ -183,7 +183,7 @@ pub(super) fn collect_part_records(
             }
             let rec = *rec_p;
             let usable = rec.link.derived_gen != 0
-                && sift_pg_w4_preagg_dv_current(rec_p, desc)
+                && sift_pg_w4_preagg_dv_current(&rec, desc)
                 && rec.link.src_dv_gen == 0
                 && rec.link.src_ndead == 0
                 && (rec.link.flags & (SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_SRC_PATCHED)) == 0
@@ -196,7 +196,7 @@ pub(super) fn collect_part_records(
                 phys_hi,
                 desc.ngranules,
                 rec.granule,
-                sift_pg_w4_derived_granule_span(rec_p),
+                sift_pg_w4_derived_granule_span(&rec),
                 rec.part.nbytes,
                 rec.part.ngranules,
             );
