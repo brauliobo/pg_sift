@@ -207,7 +207,7 @@ fn ttl_commit(s: &Step<'_>, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -
                 crash_or_gate(1);
             }
             let rname = crate::f2::storage::tier::policy::sql::rel_name(s.rel);
-            let _ = pg_ereport(
+            pg_ereport(
                 PG_DEBUG1,
                 0,
                 &format!(
@@ -218,7 +218,7 @@ fn ttl_commit(s: &Step<'_>, slot: c_int, cutoff: i64, e: &CSiftPartitionEntry) -
                     plan.unmark_gens.len()
                 ),
                 None,
-            );
+            )?;
         }
         Ok(())
     }

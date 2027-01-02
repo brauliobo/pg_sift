@@ -211,14 +211,14 @@ pub fn par_guarded_run<F: FnOnce(&mut CSiftAggParRun) -> Result<(), SiftError>>(
     unsafe {
         c_try(|| sift_pwt_guard_hook(Some(guarded_abort_cb)))?;
         GUARDED_RUNS.with(|cell| cell.borrow_mut().push(ptr::from_mut(r)));
-        let res = body(r);
+        let mut res = body(r);
         GUARDED_RUNS.with(|cell| {
             let _ = cell.borrow_mut().pop();
         });
         if res.is_err() {
             r.header().abort();
-            let _ = par_leave_inner(r);
-            let _ = release_slot_inner(r);
+            res = res.and(par_leave_inner(r));
+            res = res.and(release_slot_inner(r));
         }
         res
     }

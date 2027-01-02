@@ -296,11 +296,9 @@ crate::scope::store::pg::pg_safe_fns! {
                     None,
                 )?;
                 if !app {
-                    if let Ok(up_ptr) = sift_pg_part_open(rel, w.upd.header_blk, w.upd.meta_gen) {
-                        if let Ok(blocks) = sift_pg_part_blocks(up_ptr.as_ref()) {
-                            let _ = sift_pg_fsm_release(rel, &blocks, 0);
-                        }
-                    }
+                    let up_ptr = sift_pg_part_open(rel, w.upd.header_blk, w.upd.meta_gen)?;
+                    let blocks = sift_pg_part_blocks(up_ptr.as_ref())?;
+                    let _ = sift_pg_fsm_release(rel, &blocks, 0);
                     let _ = sift_pg_fsm_release(rel, opt_slice(mv.made, mv.nmade as usize), 0);
                 }
                 mark_published(rel);

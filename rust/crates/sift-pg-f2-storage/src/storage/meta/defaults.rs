@@ -88,7 +88,7 @@ fn is_dropped(d: &CSchemaDefaults, attnum: i16) -> bool {
     dropped_attnums(d).binary_search(&attnum).is_ok()
 }
 pub fn sift_defaults_new() -> Option<PgBox<'static, CSchemaDefaults>> {
-    unsafe { PgBox::from_raw(alloc_typed::<CSchemaDefaults>(1, true).unwrap_or_else(|e| raise_sift_err(e))) }
+    unsafe { PgBox::from_raw(crate::storage::common::or_raise(alloc_typed::<CSchemaDefaults>(1, true))) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_defaults_free(d: *mut CSchemaDefaults) {
@@ -140,7 +140,7 @@ pub fn sift_defaults_add(dr: &mut CSchemaDefaults, vr: &CDefaultVal) -> c_int {
         }
         if dr.n == dr.cap {
             let cap = (dr.cap * 2).max(8);
-            dr.e = sift_pg_base::pg::mem::grow_typed(dr.e, cap as usize).unwrap_or_else(|e| raise_sift_err(e));
+            dr.e = crate::storage::common::or_raise(sift_pg_base::pg::mem::grow_typed(dr.e, cap as usize));
             dr.cap = cap;
         }
         let mut entry = *vr;
@@ -174,8 +174,7 @@ pub fn sift_defaults_add_dropped(dr: &mut CSchemaDefaults, attnum: i16) -> c_int
         }
         if dr.ndropped == dr.dropcap {
             let cap = (dr.dropcap * 2).max(8);
-            dr.dropped =
-                sift_pg_base::pg::mem::grow_typed(dr.dropped, cap as usize).unwrap_or_else(|e| raise_sift_err(e));
+            dr.dropped = crate::storage::common::or_raise(sift_pg_base::pg::mem::grow_typed(dr.dropped, cap as usize));
             dr.dropcap = cap;
         }
         *dr.dropped.add(dr.ndropped as usize) = attnum;
@@ -202,7 +201,7 @@ pub fn sift_defaults_encode(dr: &mut CSchemaDefaults) -> Result<PgSlice<'static,
             return Err(SIFT_DEFAULTS_TOO_BIG);
         }
         let total = at + values;
-        let mut bytes = crate::host::HostBytes::zeroed(total as usize).unwrap_or_else(|e| raise_sift_err(e));
+        let mut bytes = crate::storage::common::or_raise(crate::host::HostBytes::zeroed(total as usize));
         let buf = bytes.as_mut_ptr();
         let (ent_ptr, vals_ptr) = (buf.add(hdr_sz as usize).cast::<CDefaultsEnt>(), buf.add(at as usize));
         let mut off = 0u64;

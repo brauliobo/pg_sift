@@ -407,7 +407,7 @@ crate::scope::store::pg::pg_safe_fns! {
                         });
                     }
                     if !edits.is_null() {
-                        let _ = sift_rs_f2a_spm_free(edits);
+                        crate::pg_result(rel.cast(), || sift_rs_f2a_spm_free(edits));
                     }
                     ok = true;
                 },

@@ -539,8 +539,7 @@ pub(crate) fn sift_key_plan_build_in(
     if pl.state == SIFT_KEY_PLAN_RANGES {
         // SAFETY: allocates and initializes one `SiftKeyLeadPlan` in the current PG memory context.
         let lp = unsafe {
-            let lp =
-                alloc_typed::<SiftKeyLeadPlan>(1, true).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+            let lp = crate::storage::common::or_raise(alloc_typed::<SiftKeyLeadPlan>(1, true));
             ptr::write(
                 lp,
                 SiftKeyLeadPlan {

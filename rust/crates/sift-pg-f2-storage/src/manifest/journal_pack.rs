@@ -23,7 +23,7 @@ pub fn sift_f2_journal_init_page(buf: &mut [u8; sift_abi::SIFT_RS_BLCKSZ], hdr: 
     if header {
         if pw.set_used(SIFT_KJ_HEADER_SIZE).is_ok() {
             let _ = hdr.encode(&mut pw.payload_area_mut()[..SIFT_KJ_HEADER_SIZE]);
-            let _ = pw.seal();
+            crate::storage::common::or_raise(pw.seal());
         }
     } else if pw.set_used(SIFT_KJ_PAGE_HDR_SIZE).is_ok() {
         let slot_hdr = SiftKeyJrnlPageHdr {
@@ -35,7 +35,7 @@ pub fn sift_f2_journal_init_page(buf: &mut [u8; sift_abi::SIFT_RS_BLCKSZ], hdr: 
             lineage: hdr.lineage,
         };
         slot_hdr.encode(&mut pw.payload_area_mut()[..SIFT_KJ_PAGE_HDR_SIZE]);
-        let _ = pw.seal();
+        crate::storage::common::or_raise(pw.seal());
     }
 }
 pub(crate) fn sift_rs_journal_read_header(

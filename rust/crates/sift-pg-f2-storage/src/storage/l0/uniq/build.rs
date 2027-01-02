@@ -224,7 +224,9 @@ pub fn order_is_unique(index: &HostRel, f: &CSiftF2Rel) -> Result<bool, SiftErro
 
 /// The error for two rows with the key `encoded`: for each column its length, or `u32::MAX` for a null, and its bytes.
 pub fn order_violation(table: &HostRel, index: &HostRel, f: &CSiftF2Rel, encoded: &[u8]) -> SiftError {
-    decoded(index, f, encoded, |key| violation(index, table, key, true)).unwrap_or_else(|error| error)
+    match decoded(index, f, encoded, |key| violation(index, table, key, true)) {
+        Ok(error) | Err(error) => error,
+    }
 }
 
 fn decoded<R>(

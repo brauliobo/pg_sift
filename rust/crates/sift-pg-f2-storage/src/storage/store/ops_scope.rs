@@ -76,8 +76,8 @@ where
     let res = match super::op_dispatch_meta::open_scope(owner, &base, &mut meta, ord) {
         Ok(opened) => {
             let out = if opened { f(owner, &meta) } else { Ok(false) };
-            let _ = super::op_dispatch_meta::close_scope(owner, &mut meta, opened);
-            out
+            let close_r = super::op_dispatch_meta::close_scope(owner, &mut meta, opened);
+            out.and_then(|v| close_r.map(|()| v))
         }
         Err(e) => Err(e),
     };

@@ -41,6 +41,13 @@ pub(crate) unsafe fn host_grow_copy<'a, T: Copy>(
 pub(crate) fn corrupt_data(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_data(msg)
 }
+#[inline]
+pub(crate) fn or_raise<T>(res: Result<T, SiftError>) -> T {
+    match res {
+        Ok(v) => v,
+        Err(e) => unsafe { raise_sift_err(e) },
+    }
+}
 #[cfg(feature = "host-pg")]
 pub use sift_abi::bytes::{read_u32_le, read_u64_le};
 #[cfg(feature = "host-pg")]
@@ -58,8 +65,7 @@ pub unsafe fn part_buf_reserve(buf: &mut SiftPartBuf, extra: u64) -> bool {
         return false;
     };
     unsafe {
-        let new_data =
-            sift_pg_base::pg::mem::alloc_typed::<u8>(new_cap_usize, false).unwrap_or_else(|e| raise_sift_err(e));
+        let new_data = or_raise(sift_pg_base::pg::mem::alloc_typed::<u8>(new_cap_usize, false));
         if !buf.data.is_null() {
             if buf.len > 0 {
                 sift_pg_base::guard::copy_opt(buf.data, new_data, buf.len as usize);

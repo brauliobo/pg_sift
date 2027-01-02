@@ -490,13 +490,13 @@ pub(super) fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
                     if !armed {
                         Ok(2)
                     } else {
-                        let _ = host_result!(sift_cpg_log_maint(
+                        host_result!(sift_cpg_log_maint(
                             &*index,
                             c"column track triggers enabled again".as_ptr(),
                             start,
                             -1,
                             -1
-                        ));
+                        ))?;
                         pg::run(|eb| pg::raw::worker_ok(index.cast(), 3, start, eb))?;
                         Ok(1) // SIFT_MSTEP_MORE
                     }

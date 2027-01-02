@@ -39,7 +39,7 @@ pub unsafe extern "C" fn sift_dvd_base_crc(bytes: *const c_char, base_len: u32) 
     }
     unsafe {
         let buf = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), base_len as usize);
-        dv_base_crc(buf, base_len as usize).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e))
+        crate::storage::common::or_raise(dv_base_crc(buf, base_len as usize))
     }
 }
 pub fn sift_dvd_check_stream(buf: &[u8], part_gen: u64, dv_gen: u64) -> Result<(usize, usize), &'static CStr> {

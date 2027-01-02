@@ -137,8 +137,8 @@ pub(crate) fn part_read_streamed(
     })();
     let mut end = PartitionTier { data: (&raw mut ios).cast(), ..PartitionTier::op(9, 2) };
     // SAFETY: the stream was started. An error at its end does not replace the result of the read.
-    let _ = unsafe { end.partition_result() };
-    read
+    let end_r = unsafe { end.partition_result() };
+    read.and(end_r)
 }
 /// Copies the slices of one page into `dst`.
 pub(crate) fn part_read_page_slices(

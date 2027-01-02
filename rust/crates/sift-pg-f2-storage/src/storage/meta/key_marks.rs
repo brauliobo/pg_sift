@@ -98,11 +98,8 @@ fn key_marks_err_cstr(msg: &str) -> &'static core::ffi::CStr {
     }
 }
 pub fn sift_key_marks_begin(spec: &SiftKeySpec, has_hi: bool) -> Option<PgBox<'_, SiftKeyMarksBuilder>> {
-    let mut b = unsafe {
-        PgBox::from_raw(
-            alloc_typed::<SiftKeyMarksBuilder>(1, true).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e)),
-        )?
-    };
+    let mut b =
+        unsafe { PgBox::from_raw(crate::storage::common::or_raise(alloc_typed::<SiftKeyMarksBuilder>(1, true)))? };
     b.spec = *spec;
     b.has_hi = has_hi;
     b.exact = true;
@@ -145,8 +142,7 @@ pub fn sift_key_marks_add_sub(
         if br.nsub == br.sub_cap {
             let ncap = if br.sub_cap != 0 { br.sub_cap * 2 } else { 256 };
             let bytes = (ncap as usize) * (br.sub_stride as usize);
-            br.sub_bytes =
-                grow_typed(br.sub_bytes, bytes).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+            br.sub_bytes = crate::storage::common::or_raise(grow_typed(br.sub_bytes, bytes));
             br.sub_cap = ncap;
         }
         let mut cut = false;
@@ -175,12 +171,12 @@ pub fn sift_key_marks_add(b: Option<&mut SiftKeyMarksBuilder>, first: &[SiftKeyV
                 ncap = (PG_MAX_ALLOC_SIZE / stride) as u32;
             }
             let bytes = (ncap as usize) * stride;
-            br.bytes = grow_typed(br.bytes, bytes).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+            br.bytes = crate::storage::common::or_raise(grow_typed(br.bytes, bytes));
             if br.has_sub {
                 let count = ncap as usize + 1;
                 let offsets =
                     if br.sub_off.is_null() { alloc_typed(count, true) } else { grow_typed(br.sub_off, count) };
-                br.sub_off = offsets.unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+                br.sub_off = crate::storage::common::or_raise(offsets);
             }
             br.cap = ncap;
         }
@@ -226,7 +222,7 @@ pub fn sift_key_marks_finish(br: PgBox<'_, SiftKeyMarksBuilder>) -> Option<HostB
             ngranules: br.n,
             flags,
         };
-        let mut bytes = HostBytes::zeroed(total as usize).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+        let mut bytes = crate::storage::common::or_raise(HostBytes::zeroed(total as usize));
         let _ = hdr.encode(&mut bytes[..SiftKeyMarksHdr::WIRE_SIZE]);
         let dst = bytes.as_mut_ptr();
         if body > 0 && !br.bytes.is_null() {

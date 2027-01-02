@@ -91,7 +91,7 @@ fn swap_open_wbuf(
             format!("sift index \"{rname}\": it has {} segments and its write buffer stays open", dir.header().nsegs);
         let det = why.map(|w| format!("The last maintenance step failed: {w}"));
         let hint = format!("Run SELECT sift.merge({qident}); and inspect SELECT * FROM sift.health({qident});");
-        let _ = try_raise_ereport(PG_ELEVEL_WARNING, 0, &msg, det.as_deref(), Some(&hint));
+        try_raise_ereport(PG_ELEVEL_WARNING, 0, &msg, det.as_deref(), Some(&hint))?;
     }
     Ok(open)
 }

@@ -206,8 +206,9 @@ pub fn sift_f2d_daymask_open_into(bytes: &[u8], ngranules: u32, cx: Option<&Host
     *out_ptr = ptr::null_mut();
     if let Ok(dm) = crate::storage::meta::daymask::sift_daymask_open(bytes, ngranules) {
         unsafe {
-            let copy = alloc_typed_in::<crate::f2::storage::meta::daymask::SiftDaymaskC>(context_ptr(cx), 1, false)
-                .unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+            let copy = crate::storage::common::or_raise(alloc_typed_in::<
+                crate::f2::storage::meta::daymask::SiftDaymaskC,
+            >(context_ptr(cx), 1, false));
             *copy = dm;
             *out_ptr = copy.cast();
         }

@@ -370,8 +370,9 @@ pub fn radix_scan_part_inner(
                         break;
                     }
                     if n != size_of::<u32>() {
-                        let _ = c_try(|| BufFileClose(f));
-                        return Err(ereport_err(1, "could not read parallel spill block header", None, None));
+                        let close_r = c_try(|| BufFileClose(f));
+                        return Err::<(), _>(ereport_err(1, "could not read parallel spill block header", None, None))
+                            .and(close_r);
                     }
                     if len > sr.cap {
                         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.cx);

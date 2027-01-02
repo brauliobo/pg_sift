@@ -374,8 +374,8 @@ pub(super) fn scan_prefetch_pages(rel: &HostRel, part: &CSiftPart, pages: &[u64]
             }
         }
     }
-    let _ = unsafe { pg_try(move || crate::f2::manifest::rt::io_meta::sift_ios_end(ios_p)) };
-    res
+    let end_r = unsafe { pg_try(move || crate::f2::manifest::rt::io_meta::sift_ios_end(ios_p)) };
+    res.and(end_r)
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn scan_sparse_preload_zones(

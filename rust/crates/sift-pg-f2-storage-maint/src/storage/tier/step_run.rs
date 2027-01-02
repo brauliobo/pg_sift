@@ -185,12 +185,12 @@ fn tier_step(s: &Step<'_>, t: &mut TierRun) -> Result<bool, SiftError> {
     unsafe {
         if t.pol.db_oid != my_db_oid() {
             let rname = crate::f2::storage::tier::policy::sql::rel_name(s.rel);
-            let _ = pg_ereport(
+            pg_ereport(
                 PG_WARNING,
                 0,
                 &format!("sift: \"{rname}\" has the tier policy of the database it was copied from: no part moves"),
                 Some("Once no part is in object storage, sift.clear_tier_policy and set the policy again."),
-            );
+            )?;
             delete_due(s)?;
             return Ok(false);
         }
@@ -260,25 +260,25 @@ pub fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: &CSiftF2Store, hori
             let rname = crate::f2::storage::tier::policy::sql::rel_name(rel);
             if has_ttl && ttl_slot < 0 {
                 let cs = sift_pg_base::cstr::cstr_lossy(ttl.col);
-                let _ = pg_ereport(
+                pg_ereport(
                     PG_WARNING,
                     0,
                     &format!(
                         "sift: the TTL column \"{cs}\" of \"{rname}\" is not a time column of the table: the TTL does not run"
                     ),
                     None,
-                );
+                )?;
             }
             if ttl_slot >= 0 {
                 let mut dop = CTierPgOp { rel: rel.as_ptr(), ..Default::default() };
                 tier_op(20, &mut dop)?;
                 if dop.b0 {
-                    let _ = pg_ereport(
+                    pg_ereport(
                         PG_WARNING,
                         0,
                         &format!("sift: \"{rname}\" is in a logical publication: its TTL does not run"),
                         None,
-                    );
+                    )?;
                 } else {
                     let cut = sift_tier_cutoff(store, ttl_slot, s.now, ttl.retention_us);
                     let mut runner = TtlRunner { s, slot: ttl_slot, cutoff: cut, walk: TierManifestWalk::begin(rel)? };
@@ -308,7 +308,7 @@ pub fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: &CSiftF2Store, hori
                         if sweep_store(&s, &t, &mut tally, &mut err)? != SIFT_TIER_OK {
                             warn_store("cannot sweep the object store", &err);
                         } else if tally.deleted > 0 || tally.marked > 0 {
-                            let _ = pg_ereport(
+                            pg_ereport(
                                 PG_LOG,
                                 0,
                                 &format!(
@@ -317,7 +317,7 @@ pub fn sift_f2_tier_maintain(rel: &sift_abi::HostRel, store: &CSiftF2Store, hori
                                     tally.marked + tally.waiting
                                 ),
                                 None,
-                            );
+                            )?;
                         }
                     }
                 }

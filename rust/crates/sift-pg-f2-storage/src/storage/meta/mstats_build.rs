@@ -121,8 +121,7 @@ fn assemble_mstats(
         total_rows,
     };
     unsafe {
-        let mut bytes =
-            crate::host::HostBytes::zeroed(total_bytes).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+        let mut bytes = crate::storage::common::or_raise(crate::host::HostBytes::zeroed(total_bytes));
         let out = bytes.as_mut_ptr();
         ptr::write_unaligned(out.cast::<SiftMStatsHdr>(), hdr);
         let mut at = core::mem::size_of::<SiftMStatsHdr>();

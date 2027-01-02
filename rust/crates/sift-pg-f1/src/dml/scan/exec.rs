@@ -200,14 +200,14 @@ fn scan_close_state_rs(s: &mut SiftTblScan<'_>, rescan: bool) -> Result<(), Sift
     drop(state);
     let CSiftTblCursor { requests: reqs, comparisons: cmps, transitions: trs, .. } = s.cursor;
     let map_sz = size_of::<CSiftTblSeg>() + (s.nseg.max(0) as usize) * size_of::<CSiftTblScanSeg>();
-    let _ = emit_pg_msg(
+    emit_pg_msg(
         PG_DEBUG1,
         &format!(
             "sift_table buffer walk pages={reqs} comparisons={cmps} transitions={trs} reversals={rev} map={map_sz}"
         ),
         None,
         None,
-    );
+    )?;
     s.nseg = 0;
     if let Some(g) = s.g.take() {
         let _ = g.end()?;

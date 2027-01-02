@@ -77,8 +77,7 @@ fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
 }
 pub extern "C" fn sift_daymask_begin(col: u16, is_usec: bool) -> *mut SiftDaymaskBuilder {
     unsafe {
-        let b =
-            alloc_typed::<SiftDaymaskBuilder>(1, true).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+        let b = crate::storage::common::or_raise(alloc_typed::<SiftDaymaskBuilder>(1, true));
         (*b).col = col;
         (*b).is_usec = is_usec;
         b
@@ -93,8 +92,7 @@ pub unsafe extern "C" fn sift_daymask_add_granule(b: *mut SiftDaymaskBuilder, co
         let br = &mut *b;
         if br.ng == br.gcap {
             let ncap = if br.gcap != 0 { br.gcap * 2 } else { 64 };
-            br.grans =
-                grow_typed(br.grans, ncap as usize).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+            br.grans = crate::storage::common::or_raise(grow_typed(br.grans, ncap as usize));
             br.gcap = ncap;
         }
         let mut single = DaymaskBuilder::new(br.col, br.is_usec);
@@ -112,7 +110,7 @@ pub unsafe extern "C" fn sift_daymask_add_granule(b: *mut SiftDaymaskBuilder, co
                 single.add_granule_slices(vals, isnull, tags);
             }
         }
-        let blob = single.finish().unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+        let blob = crate::storage::common::or_raise(single.finish());
         let Some(gran_tail) = blob.get(SiftDaymaskHdr::WIRE_SIZE..) else {
             return;
         };
@@ -153,8 +151,7 @@ pub fn sift_daymask_finish(b: PgBox<'_, SiftDaymaskBuilder>) -> Option<HostBytes
     };
     let end = SiftDaymaskHdr::WIRE_SIZE + b.ng as usize * SiftDaymaskGran::WIRE_SIZE;
     unsafe {
-        let mut bytes =
-            HostBytes::zeroed(end + b.plen as usize).unwrap_or_else(|e| crate::storage::common::raise_sift_err(e));
+        let mut bytes = crate::storage::common::or_raise(HostBytes::zeroed(end + b.plen as usize));
         let _ = hdr.encode(&mut bytes[..SiftDaymaskHdr::WIRE_SIZE]);
         bytes[SiftDaymaskHdr::WIRE_SIZE..end]
             .copy_from_slice(sift_pg_base::guard::opt_slice(b.grans.cast(), end - SiftDaymaskHdr::WIRE_SIZE));

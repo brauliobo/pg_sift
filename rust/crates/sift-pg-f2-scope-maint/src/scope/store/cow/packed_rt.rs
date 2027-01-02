@@ -540,9 +540,8 @@ pub(crate) unsafe fn write_root_object(
         #[cfg(feature = "testing")]
         {
             count_root_payload(sec_len);
-            if let Ok(op) = sift_pg_part_open(rel, rf.header_blk, rf.meta_gen) {
-                note_part_blocks(op.as_ref());
-            }
+            let op = sift_pg_part_open(rel, rf.header_blk, rf.meta_gen)?;
+            note_part_blocks(op.as_ref());
         }
         *ref_out = rf;
         Ok(())

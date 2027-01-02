@@ -109,7 +109,7 @@ fn path_granule_exact_impl(
         st?;
         let entries = crate::guard::opt_slice(reader.entries, reader.n_entries as usize);
         let exact = entries.iter().all(|e| path_tag_exact(e.reserved));
-        let _ = super::op_dispatch::close_reader(&mut reader);
+        super::op_dispatch::close_reader(&mut reader)?;
 
         Ok(exact)
     }

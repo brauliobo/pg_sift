@@ -189,7 +189,7 @@ pub unsafe fn pg_list_concat(a: *mut u8, b: *const u8) -> Result<*mut PgList, Si
 }
 pub unsafe fn pg_list_free(l: *mut PgList) {
     if !l.is_null() {
-        let _ = root_call(AstBridgeOp::ListFree as u32, l as usize as u64, 0, 0);
+        pg_bms_call(AstBridgeOp::ListFree, l as usize as u64, 0, 0, 0);
     }
 }
 pub unsafe fn pg_list_member(l: *const PgList, datum: *const u8) -> Result<bool, SiftError> {
@@ -249,7 +249,7 @@ pub unsafe fn pg_bms_is_subset(a: *const PgBitmapset, b: *const PgBitmapset) -> 
 }
 pub unsafe fn pg_bms_free(a: *mut PgBitmapset) {
     if !a.is_null() {
-        let _ = root_call(AstBridgeOp::BmsOp as u32, a as usize as u64, 0, crate::shared::plan::bridge_ast::BMS_FREE);
+        pg_bms_call(AstBridgeOp::BmsOp, a as usize as u64, 0, crate::shared::plan::bridge_ast::BMS_FREE, 0);
     }
 }
 pub unsafe fn pg_equal(a: *const u8, b: *const u8) -> Result<bool, SiftError> {
