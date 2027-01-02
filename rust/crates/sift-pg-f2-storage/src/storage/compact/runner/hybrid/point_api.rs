@@ -27,7 +27,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::PartReader;
-unsafe fn build_point_rew_dicts(
+fn build_point_rew_dicts(
     h: &CSiftHybridCtx<'_>,
     pd: &CPointDir,
     cx: &HostMemCtx,
@@ -67,7 +67,7 @@ unsafe fn build_point_rew_dicts(
     }
 }
 
-pub(crate) unsafe fn hyb_point_col_collect_try(
+pub(crate) fn hyb_point_col_collect_try(
     hx: &CSiftHybridCtx<'_>,
     grans: &[CSiftHybridOutGran],
     rew_dicts: Option<&CSiftPartDicts>,
@@ -84,11 +84,8 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
             let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx.as_ptr());
             {
                 let record;
-                let view = if !og.rec.is_null() {
-                    let mut view = sift_rs_granule_open(
-                        opt_slice(og.rec.cast(), og.gd.data_len as usize),
-                        Some(&*ptr::from_ref(&og.gd).cast()),
-                    )?;
+                let view = if let Some(rec_bytes) = og.rec_bytes() {
+                    let mut view = sift_rs_granule_open(rec_bytes, Some(&*ptr::from_ref(&og.gd).cast()))?;
                     view.dicts = rew_dicts.map_or(ptr::null(), |d| ptr::from_ref(d).cast());
                     view
                 } else {
@@ -135,7 +132,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
         Ok(())
     }
 }
-pub unsafe fn sift_hybrid_rebuild_point_dir(
+pub fn sift_hybrid_rebuild_point_dir(
     h: &CSiftHybridCtx<'_>,
     grans: &[CSiftHybridOutGran],
     nrows: u64,

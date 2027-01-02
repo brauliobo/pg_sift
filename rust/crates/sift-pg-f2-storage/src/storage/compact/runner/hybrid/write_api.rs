@@ -42,7 +42,7 @@ use crate::f2::storage::compact::sink::sift_granule_open_part;
 use crate::host::sift_part_read_granule_cols;
 use crate::storage::compact::runner::rust_deps::sift_f2_kll_begin;
 #[inline]
-pub(crate) unsafe fn spec_int_keys(spec: &CSiftPartSpec) -> c_int {
+pub(crate) fn spec_int_keys(spec: &CSiftPartSpec) -> c_int {
     unsafe {
         let sp = &*spec;
         (0..sp.nsort)
@@ -55,7 +55,7 @@ pub(crate) fn part_inline_sec_bytes(secs: &[CCrcSecInput]) -> u64 {
     secs.iter().map(|s| if s.tag == SEC_GRANULES || s.tag == SEC_DICTS { 0 } else { s.len }).sum()
 }
 impl<'a> HybFill<'a> {
-    unsafe fn load(&mut self, og: &CSiftHybridOutGran) -> Result<PgSlice<'a, u8>, sift_host::SiftError> {
+    fn load(&mut self, og: &CSiftHybridOutGran) -> Result<PgSlice<'a, u8>, sift_host::SiftError> {
         let hx = self.hx;
         unsafe {
             if og.spilled {
@@ -119,7 +119,7 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
         }
     }
 }
-pub unsafe fn sift_hybrid_pass_freeze_gd(
+pub fn sift_hybrid_pass_freeze_gd(
     hc: &mut crate::host::CXidHorizonCache,
     g: &mut CGranuleDesc,
     res: &mut CSiftCompactResult,
@@ -141,7 +141,7 @@ pub unsafe fn sift_hybrid_pass_freeze_gd(
         }
     }
 }
-unsafe fn granule_range(h: &CSiftHybridCtx<'_>, ogr: &CSiftHybridOutGran) -> CGranuleKeyRange {
+fn granule_range(h: &CSiftHybridCtx<'_>, ogr: &CSiftHybridOutGran) -> CGranuleKeyRange {
     unsafe {
         let sp = h.spec;
         let nint = spec_int_keys(h.spec);
@@ -176,38 +176,36 @@ unsafe fn granule_range(h: &CSiftHybridCtx<'_>, ogr: &CSiftHybridOutGran) -> CGr
         kr
     }
 }
-pub(crate) unsafe fn part_key_bounds(
+pub(crate) fn part_key_bounds(
     hx: &CSiftHybridCtx<'_>,
     grans: &[CSiftHybridOutGran],
 ) -> ([u8; SIFT_BOUND_BYTES], [u8; SIFT_BOUND_BYTES]) {
-    unsafe {
-        if spec_int_keys(hx.spec) == 0 || grans.is_empty() {
-            return ([0; SIFT_BOUND_BYTES], [0; SIFT_BOUND_BYTES]);
-        }
-        let first = granule_range(hx, &grans[0]);
-        let mut lo = first.lo;
-        let mut kr = first;
-        for g in grans.iter().skip(1) {
-            if kr.phi != first.plo {
-                break;
-            }
-            kr = granule_range(hx, g);
-            lo = lo.min(kr.lo);
-        }
-        let last = granule_range(hx, &grans[grans.len() - 1]);
-        let mut hi = last.hi;
-        kr = last;
-        for g in grans.iter().rev().skip(1) {
-            if kr.plo != last.phi {
-                break;
-            }
-            kr = granule_range(hx, g);
-            hi = hi.max(kr.hi);
-        }
-        (lo, hi)
+    if spec_int_keys(hx.spec) == 0 || grans.is_empty() {
+        return ([0; SIFT_BOUND_BYTES], [0; SIFT_BOUND_BYTES]);
     }
+    let first = granule_range(hx, &grans[0]);
+    let mut lo = first.lo;
+    let mut kr = first;
+    for g in grans.iter().skip(1) {
+        if kr.phi != first.plo {
+            break;
+        }
+        kr = granule_range(hx, g);
+        lo = lo.min(kr.lo);
+    }
+    let last = granule_range(hx, &grans[grans.len() - 1]);
+    let mut hi = last.hi;
+    kr = last;
+    for g in grans.iter().rev().skip(1) {
+        if kr.plo != last.phi {
+            break;
+        }
+        kr = granule_range(hx, g);
+        hi = hi.max(kr.hi);
+    }
+    (lo, hi)
 }
-pub unsafe fn sift_hybrid_granule_key_bounds(
+pub fn sift_hybrid_granule_key_bounds(
     h: &CSiftHybridCtx<'_>,
     inp: &HybridInput<'_>,
     g: u32,
@@ -259,7 +257,7 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
         (lo, hi)
     }
 }
-pub(crate) unsafe fn add_kll_section(
+pub(crate) fn add_kll_section(
     h: &CSiftHybridCtx<'_>,
     grans: &[CSiftHybridOutGran],
     part_gen: u64,

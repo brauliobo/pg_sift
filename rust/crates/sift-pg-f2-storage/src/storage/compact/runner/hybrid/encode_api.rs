@@ -46,7 +46,7 @@ struct CSiftAuxBudget {
 const _: () = assert!(size_of::<CGranuleIn>() == 96);
 const _: () = assert!(size_of::<CSiftAuxBudget>() == 48);
 use crate::host::sift_granule_encode_buf;
-pub unsafe fn sift_hybrid_row_key_bytes(h: &CSiftHybridCtx<'_>, rbr: &CSiftRowBuf, r: c_int, out: &mut [u8]) -> bool {
+pub fn sift_hybrid_row_key_bytes(h: &CSiftHybridCtx<'_>, rbr: &CSiftRowBuf, r: c_int, out: &mut [u8]) -> bool {
     unsafe {
         let km_ncols = usize::from(h.km.ncols);
         let mut vals: [SiftKeyValC; SIFT_KEY_COLS_MAX] = FromZeros::new_zeroed();
@@ -77,7 +77,7 @@ pub unsafe fn sift_hybrid_row_key_bytes(h: &CSiftHybridCtx<'_>, rbr: &CSiftRowBu
         cut
     }
 }
-pub unsafe fn sift_hybrid_encode_slice(
+pub fn sift_hybrid_encode_slice(
     h: &CSiftHybridCtx<'_>,
     rb: &mut CSiftRowBuf,
     from: c_int,
@@ -205,7 +205,7 @@ pub unsafe fn sift_hybrid_encode_slice(
         pg_free(encs);
         ogr.key_cut |= sift_hybrid_row_key_bytes(h, rb, from, &mut ogr.key_lo);
         ogr.key_cut |= sift_hybrid_row_key_bytes(h, rb, to - 1, &mut ogr.key_hi);
-        if !h.range_types.is_null() {
+        if let Some(range_types) = h.range_types() {
             let mut rzb: CPartBuf = FromZeros::new_zeroed();
             sift_pg_col::gran::tramps::gran_result(None, || {
                 crate::storage::granule::put::sift_rs_range_zone_build(
@@ -213,7 +213,7 @@ pub unsafe fn sift_hybrid_encode_slice(
                     0,
                     cnt,
                     sift_pg_base::guard::opt_slice(gcols.cast(), nc.max(0) as usize),
-                    sift_pg_base::guard::opt_slice(h.range_types, nc.max(0) as usize),
+                    range_types,
                 )
             });
             ogr.rz = rzb.data.cast();

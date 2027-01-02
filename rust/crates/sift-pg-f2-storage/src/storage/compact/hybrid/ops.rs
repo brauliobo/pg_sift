@@ -74,7 +74,7 @@ pub(crate) fn sift_rs_hyb_classify_xids(
     }
     Ok(summary)
 }
-pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
+pub(crate) fn sift_rs_hyb_encode_zones_and_strides(
     gcols: &[CColIn],
     cnt: c_int,
     chunk_encs: &[u16],
@@ -152,7 +152,7 @@ pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_hyb_pack_str_dict_flat(
+pub(crate) fn sift_rs_hyb_pack_str_dict_flat(
     d: &CDictEnc,
     dict: &mut CPartDict,
 ) -> Result<(), sift_host::SiftError> {

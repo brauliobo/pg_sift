@@ -1,6 +1,6 @@
 use crate::storage::lookup::raw_map::CDerivedListHdr;
 use sift_pg_base::pg::PgSlice;
-pub unsafe fn sift_derived_list_decode(
+pub fn sift_derived_list_decode(
     section: &[u8],
     ncols: c_int,
     h: &mut CDerivedListHdr,
@@ -55,7 +55,7 @@ fn fx_hash_slice(bytes: &[u8]) -> usize {
 }
 
 #[inline]
-unsafe fn encode_dcode_loop<'a>(
+fn encode_dcode_loop<'a>(
     col: &CColIn,
     codes: &mut [u32],
     mut lookup: impl FnMut(&'a [u8]) -> Option<u32>,
@@ -87,7 +87,7 @@ unsafe fn encode_dcode_loop<'a>(
     true
 }
 
-pub unsafe fn sift_hybrid_encode_col_dcodes<'a>(
+pub fn sift_hybrid_encode_col_dcodes<'a>(
     d: &CDictEnc,
     col: &CColIn,
     n: usize,
@@ -261,7 +261,7 @@ fn free_preagg_bufs(cells: &mut [SiftPartBuf], dist: &mut SiftPartBuf) {
         }
     }
 }
-unsafe fn assemble_preagg_bufs<'a>(
+fn assemble_preagg_bufs<'a>(
     cubes: &[SiftPreaggCubeDesc],
     sketches: &[[SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES]],
     ng: u32,
@@ -287,7 +287,7 @@ unsafe fn assemble_preagg_bufs<'a>(
     };
     unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(out.cast(), plen as usize)) }
 }
-pub unsafe fn sift_hybrid_splice_preagg<'a>(
+pub fn sift_hybrid_splice_preagg<'a>(
     h: &crate::f2::storage::abi::structs::CSiftHybridCtx<'_>,
     grans: &[CSiftHybridOutGran],
     dirs: &mut [CGranuleDesc],
@@ -321,8 +321,8 @@ pub unsafe fn sift_hybrid_splice_preagg<'a>(
                     if let Some(pp) = cins[usize::from(og.src_part)].pp {
                         flags |= (*pp).hdr.flags;
                     }
-                } else if !og.rew_pa_sec.is_null() {
-                    flags |= (*og.rew_pa_sec.cast::<SiftPreaggSecHdr>()).flags;
+                } else if let Some(hdr) = og.rew_pa_hdr() {
+                    flags |= hdr.flags;
                 }
             }
             let (mut cells, mut dist, mut first_vecs) = init_preagg_bufs(nc, ng_u);
@@ -352,12 +352,11 @@ pub unsafe fn sift_hybrid_splice_preagg<'a>(
                                 &mut dist,
                                 Some(&SpliceRemapCtx { maps: h.dp.source(sp), derived_codes: [None, None] }),
                             )?;
-                        } else if !og.rew_pa_sec.is_null() {
-                            let rh = &*og.rew_pa_sec.cast::<SiftPreaggSecHdr>();
+                        } else if let (Some(rh), Some(pa_bytes)) = (og.rew_pa_hdr(), og.rew_pa_bytes()) {
                             let rcd = og.rew_pa_sec.byte_add(rh.cubes_off as usize).cast::<SiftPreaggCubeDesc>();
                             cubes[k].flags |= (*rcd.add(k)).flags;
                             splice_one_gran_cells(
-                                opt_slice(og.rew_pa_sec.cast(), og.rew_pa_len as usize),
+                                pa_bytes,
                                 opt_slice(rcd, nc),
                                 k,
                                 0,
@@ -397,7 +396,7 @@ pub unsafe fn sift_hybrid_splice_preagg<'a>(
         })
     }
 }
-pub(crate) unsafe fn sift_hybrid_lookup_splice<'a>(
+pub(crate) fn sift_hybrid_lookup_splice<'a>(
     h: &crate::storage::abi::structs::CSiftHybridCtx<'_>,
     grans: &[CSiftHybridOutGran],
     dict_budget: u64,
@@ -436,10 +435,11 @@ pub(crate) unsafe fn sift_hybrid_lookup_splice<'a>(
                     sources[sidx].cube = &(*list.preagg).cube;
                     sources[sidx].dicts = list.dict;
                 }
-            } else if !og.is_pass && !og.derived_sec.is_null() {
+            } else if !og.is_pass
+                && let Some(bytes) = og.derived_bytes()
+            {
                 let mut dhdr = CDerivedListHdr::default();
                 let mut dds = sift_pg_base::zero::FromZeros::new_zeroed();
-                let bytes = opt_slice(og.derived_sec.cast(), og.derived_len as usize);
                 sift_derived_list_decode(bytes, ncols as c_int, &mut dhdr, &mut dds)
                     .map_err(|_| corrupt_err("the rewritten derived list section is invalid"))?;
                 let pa = &bytes[dhdr.preagg_off as usize..][..dhdr.preagg_len as usize];
@@ -540,7 +540,7 @@ fn assemble_list<'a>(
     };
     pg_dup_slice(&wire)
 }
-pub unsafe fn sift_derived_list_assemble<'a>(
+pub fn sift_derived_list_assemble<'a>(
     hdr: &CDerivedListHdr,
     condition: Option<&CStr>,
     dicts: [Option<&CDictEnc>; 2],

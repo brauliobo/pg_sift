@@ -28,7 +28,7 @@ use sift_pg_base::zero::FromZeros;
 use std::borrow::Cow;
 const SIFT_DICT_KIND_SHIFT: u16 = 12;
 /// The granules of the source parts in key order, each marked as copied or rewritten.
-pub(crate) unsafe fn classify_granules(hx: &mut CSiftHybridCtx<'_>) -> Result<Vec<HybClassItem>, sift_host::SiftError> {
+pub(crate) fn classify_granules(hx: &mut CSiftHybridCtx<'_>) -> Result<Vec<HybClassItem>, sift_host::SiftError> {
     unsafe {
         let (rel, sp, kb) = (hx.rel, hx.spec, usize::from(hx.km.key_bytes));
         let cins = hx.in_parts.as_slice();
@@ -112,7 +112,7 @@ pub(crate) fn mark_copied(
     usize::try_from(dom).is_ok_and(|dom| part_has_pass[dom])
 }
 
-pub(crate) unsafe fn sift_hybrid_remap_pass_granule<'a>(
+pub(crate) fn sift_hybrid_remap_pass_granule<'a>(
     hx: &CSiftHybridCtx<'_>,
     p: usize,
     g: u32,
@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_hybrid_remap_pass_granule<'a>(
         Ok(Some((gd, laid.tid_end, record)))
     }
 }
-pub unsafe fn sift_hybrid_tid_hash_single_pass<'a>(
+pub fn sift_hybrid_tid_hash_single_pass<'a>(
     h: &CSiftHybridCtx<'_>,
     grans: &[CSiftHybridOutGran],
     dir: &[CGranuleDesc],
@@ -220,7 +220,7 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass<'a>(
             for (og, gd) in grans.iter().zip(dir) {
                 let held;
                 let tids = if !og.tids.is_null() {
-                    og.tids.cast_const()
+                    og.tids().as_ptr()
                 } else {
                     let hin = &h.in_parts[usize::from(og.src_part)];
                     let reader = sift_pg_col::host::types::GranuleReader {
@@ -237,7 +237,7 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass<'a>(
         })
     }
 }
-pub unsafe fn sift_dicts_section(ds: &[Option<&CDictEnc>], compress_alg: c_int, plan: &HybridDicts) -> CPartBuf {
+pub fn sift_dicts_section(ds: &[Option<&CDictEnc>], compress_alg: c_int, plan: &HybridDicts) -> CPartBuf {
     unsafe {
         let encode = |sec_out: &mut CPartBuf, err: &mut sift_abi::SiftErrBuf| {
             crate::guard::run_ffi(err, || {

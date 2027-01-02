@@ -53,7 +53,7 @@ unsafe extern "C" fn hyb_cdict_free(arg: *mut core::ffi::c_void) {
 }
 
 /// Takes over the trained compression tables of the dominant part for the columns without a union dictionary.
-pub(crate) unsafe fn hyb_adopt_codecs(
+pub(crate) fn hyb_adopt_codecs(
     rel: &HostRel,
     part: PartViewRef<'_>,
     dicts: &mut HybridDicts,
@@ -105,7 +105,7 @@ pub(crate) unsafe fn hyb_adopt_codecs(
     }
 }
 
-pub unsafe fn remap_dict_chunk<'a>(
+pub fn remap_dict_chunk<'a>(
     v: &CGranuleView,
     k: c_int,
     compress_alg: c_int,

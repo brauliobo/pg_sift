@@ -25,7 +25,7 @@ use sift_f2_compact::hybrid_codecs::{
     HybColStatsBuilder, PassPartColStat, hyb_granule_codec_bad, splice_key_marks_bytes,
 };
 use sift_f2_compact::hybrid_emit::{
-    EmitInPartMeta, EmitOutGranMeta, ExcRaw, RangeZoneRaw, RowVerRaw, TStrideRaw, ZoneRaw, assemble_emit_granule_meta,
+    EmitInPartMeta, EmitOutGranMeta, ExcRaw, RangeZoneRaw, ZoneRaw, assemble_emit_granule_meta,
 };
 use sift_f2_compact::skip_splice::{SkipInPart, SkipOutGran, splice_skip_index_section};
 use sift_f2_wire::tags::SiftSectionTag;
@@ -53,7 +53,7 @@ pub struct HybridInput<'a> {
     pub force_rewrite: bool,
 }
 
-pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta<'a>(
+pub(crate) fn sift_rs_hyb_emit_assemble_meta<'a>(
     in_parts: &[HybridInput<'_>],
     grans: &[CSiftHybridOutGran],
     ncols: c_int,
@@ -65,65 +65,35 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta<'a>(
     tstrides_buf: &mut CPartBuf,
     vers_buf: &mut CPartBuf,
 ) -> Result<(&'a [crate::storage::abi::granule::CZone], &'a mut [u32]), sift_host::SiftError> {
+    let (nc, ngr) = (ncols.max(0) as usize, grans.len());
+    let ins_meta: Vec<_> = in_parts
+        .iter()
+        .map(|input| EmitInPartMeta {
+            ngranules: input.part.ngranules(),
+            zones: input.zones,
+            excs: input.excs,
+            rzs: input.rz,
+            tstride_sec: input.tstride_sec,
+        })
+        .collect();
+    let mut outs_meta = Vec::with_capacity(ngr);
+    for og in grans {
+        let view = og.view();
+        outs_meta.push(EmitOutGranMeta {
+            is_pass: og.is_pass,
+            src_part: og.src_part,
+            src_g: og.src_g,
+            gd_flags: u32::from(og.gd.flags),
+            gd_nrows: og.gd.nrows,
+            zones: og.zones(nc),
+            excs: view.excs,
+            rzs: view.range_zones,
+            tstrides: view.tstrides,
+            vers: view.vers,
+        });
+    }
+    let asm = assemble_emit_granule_meta(&ins_meta, &outs_meta, nc, has_tstride);
     unsafe {
-        let (nc, ngr) = (ncols.max(0) as usize, grans.len());
-        let cgrs = grans;
-        let ins_meta: Vec<_> = in_parts
-            .iter()
-            .map(|input| EmitInPartMeta {
-                ngranules: input.part.ngranules(),
-                zones: input.zones,
-                excs: input.excs,
-                rzs: input.rz,
-                tstride_sec: input.tstride_sec,
-            })
-            .collect();
-        let mut outs_meta = Vec::with_capacity(ngr);
-        for og in cgrs {
-            let zones = if og.is_pass || og.zones.is_null() {
-                &[][..]
-            } else {
-                {
-                    let ptr: *const ZoneRaw = og.zones.cast();
-                    opt_slice(ptr, nc)
-                }
-            };
-            let (excs, rzs) = (
-                {
-                    let ptr: *const ExcRaw = og.excs.cast();
-                    opt_slice(ptr, og.nexcs.max(0) as usize)
-                },
-                {
-                    let ptr: *const RangeZoneRaw = og.rz.cast();
-                    opt_slice(ptr, og.nrz.max(0) as usize)
-                },
-            );
-            let tstrides = {
-                let ptr: *const TStrideRaw = og.tstrides.cast();
-                opt_slice(ptr, og.ntstrides as usize)
-            };
-            let vers = if og.vers.is_null() {
-                &[][..]
-            } else {
-                {
-                    let ptr: *const RowVerRaw = og.vers.cast();
-                    opt_slice(ptr, usize::from(og.gd.nrows))
-                }
-            };
-            outs_meta.push(EmitOutGranMeta {
-                is_pass: og.is_pass,
-                src_part: og.src_part,
-                src_g: og.src_g,
-                gd_flags: u32::from(og.gd.flags),
-                gd_nrows: og.gd.nrows,
-                zones,
-                excs,
-                rzs,
-                tstrides,
-                vers,
-            });
-        }
-        let asm = assemble_emit_granule_meta(&ins_meta, &outs_meta, nc, has_tstride);
         let append_buf = |buf: &mut CPartBuf, ptr: *const u8, len: usize| -> Result<(), sift_host::SiftError> {
             if len == 0 {
                 return Ok(());
@@ -190,7 +160,7 @@ fn splice_marks(
     splice_key_marks_bytes(nkey_cols, key_bytes, &key_los, &key_his, exact)
 }
 
-unsafe fn splice_skip(
+fn splice_skip(
     in_parts: &[HybridInput<'_>],
     grans: &[CSiftHybridOutGran],
     dicts: &HybridDicts,
@@ -199,93 +169,82 @@ unsafe fn splice_skip(
     auto_cap: u64,
     exp_cap: u64,
 ) -> Result<Option<Vec<u8>>, sift_host::SiftError> {
-    unsafe {
-        let (cins, cgrs) = (in_parts, grans);
-        let ips: Vec<SkipInPart<'_>> =
-            cins.iter().map(|h| SkipInPart { skip_blob: h.skip_blob, ngranules: h.part.ngranules() }).collect();
-        let ogs: Vec<SkipOutGran<'_>> = cgrs
-            .iter()
-            .map(|og| SkipOutGran {
-                is_pass: og.is_pass,
-                src_part: og.src_part,
-                src_g: og.src_g,
-                rew_skip_sec: if og.rew_skip_sec.is_null() {
-                    &[]
-                } else {
-                    opt_slice(og.rew_skip_sec.cast::<u8>(), og.rew_skip_len as usize)
-                },
-            })
-            .collect();
-        splice_skip_index_section(
-            &ips,
-            dicts.dominant as usize,
-            &ogs,
-            &dicts.lens(),
-            dicts.maps(),
-            decl,
-            off_max,
-            auto_cap,
-            exp_cap,
-        )
-        .map_err(|e| {
-            corrupt_err(match e.kind {
-                1 => "An entry of the skipping indexes lies outside its section.",
-                2 => "A payload of the skipping indexes lies outside its section.",
-                _ => "A dictionary bitset of the skipping indexes holds a code the dictionary of the part does not.",
-            })
+    let ips: Vec<SkipInPart<'_>> =
+        in_parts.iter().map(|h| SkipInPart { skip_blob: h.skip_blob, ngranules: h.part.ngranules() }).collect();
+    let ogs: Vec<SkipOutGran<'_>> = grans
+        .iter()
+        .map(|og| SkipOutGran {
+            is_pass: og.is_pass,
+            src_part: og.src_part,
+            src_g: og.src_g,
+            rew_skip_sec: og.rew_skip_bytes().unwrap_or(&[]),
         })
-    }
+        .collect();
+    splice_skip_index_section(
+        &ips,
+        dicts.dominant as usize,
+        &ogs,
+        &dicts.lens(),
+        dicts.maps(),
+        decl,
+        off_max,
+        auto_cap,
+        exp_cap,
+    )
+    .map_err(|e| {
+        corrupt_err(match e.kind {
+            1 => "An entry of the skipping indexes lies outside its section.",
+            2 => "A payload of the skipping indexes lies outside its section.",
+            _ => "A dictionary bitset of the skipping indexes holds a code the dictionary of the part does not.",
+        })
+    })
 }
-unsafe fn splice_col_stats(
+fn splice_col_stats(
     cins: &[HybridInput<'_>],
     cgrs: &[CSiftHybridOutGran],
     ncols: u16,
     dicts: &HybridDicts,
 ) -> Vec<u8> {
-    unsafe {
-        let np = cins.len();
-        let ng = cgrs.len() as u32;
-        let nc = usize::from(ncols);
-        let mut b = HybColStatsBuilder::new(nc, ng);
-        let mut pass_g = vec![0u32; np];
-        for og in cgrs {
-            b.add_rows(u64::from(og.gd.nrows));
-            if og.is_pass {
-                let sp = usize::from(og.src_part);
-                pass_g[sp] += 1;
-                let hin = &cins[sp];
-                let zslice = hin.zones;
-                let in_ng = hin.part.ngranules() as usize;
-                let sg = og.src_g as usize;
-                for c in 0..nc {
-                    let z = &zslice[c * in_ng + sg];
-                    let nn = u64::from(u32::from_le_bytes([z[16], z[17], z[18], z[19]]));
-                    b.add_pass_nulls(c, nn);
-                }
-            } else {
-                let (zslice, gh) = (
-                    {
-                        let ptr: *const ZoneRaw = og.zones.cast();
-                        opt_slice(ptr, nc)
-                    },
-                    opt_slice(og.rec.cast::<u8>(), 16 + (nc + 1) * 16),
-                );
-                for (c, z) in zslice.iter().enumerate() {
-                    let nn = u64::from(u32::from_le_bytes([z[16], z[17], z[18], z[19]]));
-                    let off = 16 + (c + 1) * 16;
-                    let clen = u64::from(u32::from_le_bytes([gh[off + 4], gh[off + 5], gh[off + 6], gh[off + 7]]));
-                    let enc = u16::from_le_bytes([gh[off + 8], gh[off + 9]]);
-                    b.add_rew_chunk(c, nn, clen, enc);
-                }
+    let np = cins.len();
+    let ng = cgrs.len() as u32;
+    let nc = usize::from(ncols);
+    let mut b = HybColStatsBuilder::new(nc, ng);
+    let mut pass_g = vec![0u32; np];
+    for og in cgrs {
+        b.add_rows(u64::from(og.gd.nrows));
+        if og.is_pass {
+            let sp = usize::from(og.src_part);
+            pass_g[sp] += 1;
+            let hin = &cins[sp];
+            let zslice = hin.zones;
+            let in_ng = hin.part.ngranules() as usize;
+            let sg = og.src_g as usize;
+            for c in 0..nc {
+                let z = &zslice[c * in_ng + sg];
+                let nn = u64::from(u32::from_le_bytes([z[16], z[17], z[18], z[19]]));
+                b.add_pass_nulls(c, nn);
+            }
+        } else {
+            let zslice = og.zones_raw(nc);
+            let gh = og.rec_prefix(16 + (nc + 1) * 16).unwrap_or(&[]);
+            for (c, z) in zslice.iter().enumerate() {
+                let nn = u64::from(u32::from_le_bytes([z[16], z[17], z[18], z[19]]));
+                let off = 16 + (c + 1) * 16;
+                let clen = u64::from(u32::from_le_bytes([gh[off + 4], gh[off + 5], gh[off + 6], gh[off + 7]]));
+                let enc = u16::from_le_bytes([gh[off + 8], gh[off + 9]]);
+                b.add_rew_chunk(c, nn, clen, enc);
             }
         }
-        let mut mndv: Vec<SiftMStatsNdv> = (0..nc).map(|_| SiftMStatsNdv::default()).collect();
-        let mut has_mndv = vec![false; nc];
-        for (p, hin) in cins.iter().enumerate() {
-            if pass_g[p] == 0 || hin.cs_blob.is_empty() || hin.part.ngranules() == 0 {
-                continue;
-            }
-            let Ok(cs) = sift_col_stats_open(&hin.cs_blob, ncols, hin.part.ngranules()) else { continue };
+    }
+    let mut mndv: Vec<SiftMStatsNdv> = (0..nc).map(|_| SiftMStatsNdv::default()).collect();
+    let mut has_mndv = vec![false; nc];
+    for (p, hin) in cins.iter().enumerate() {
+        if pass_g[p] == 0 || hin.cs_blob.is_empty() || hin.part.ngranules() == 0 {
+            continue;
+        }
+        let Ok(cs) = sift_col_stats_open(&hin.cs_blob, ncols, hin.part.ngranules()) else { continue };
+        // SAFETY: `cs` and `ms` borrow valid stats buffers opened from `hin.cs_blob`/`hin.ms_blob`.
+        unsafe {
             for c in 0..nc {
                 let st = sift_col_stats_get(&cs, c as i32);
                 let pstat = PassPartColStat {
@@ -317,17 +276,17 @@ unsafe fn splice_col_stats(
                 }
             }
         }
-        for c in 0..nc {
-            if has_mndv[c] {
-                let est = sift_mstats_ndv_estimate(&mndv[c]);
-                b.raise_ndv(c, est);
-            }
-        }
-        b.finish(&dicts.lens())
     }
+    for c in 0..nc {
+        if has_mndv[c] {
+            let est = sift_mstats_ndv_estimate(&mndv[c]);
+            b.raise_ndv(c, est);
+        }
+    }
+    b.finish(&dicts.lens())
 }
 
-pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
+pub(crate) fn sift_rs_hyb_emit_aux_secs(
     h: &crate::storage::abi::structs::CSiftHybridCtx<'_>,
     grans: &[CSiftHybridOutGran],
     nrows: u64,

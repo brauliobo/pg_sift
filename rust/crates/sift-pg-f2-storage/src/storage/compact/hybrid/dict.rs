@@ -122,10 +122,7 @@ use crate::f2::storage::build::delta_hooks::sift_f2d_rowbuf_values;
 use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
 
 /// The strings of column `c` in the rewritten rows; `None` when one is too long for a dictionary that has to have it.
-///
-/// # Safety
-/// The row buffer of every epoch is null or live.
-unsafe fn rewritten_strings(epochs: &HybridEpochs, c: usize, need_codes: bool) -> Option<Vec<&[u8]>> {
+fn rewritten_strings(epochs: &HybridEpochs, c: usize, need_codes: bool) -> Option<Vec<&[u8]>> {
     let mut out: Vec<&[u8]> = Vec::new();
     // SAFETY: a row buffer is null or has its strings, their lengths and null flags for each value of the column.
     for rb in epochs.values().filter_map(|e| e.rows.as_deref()) {
@@ -150,10 +147,7 @@ unsafe fn rewritten_strings(epochs: &HybridEpochs, c: usize, need_codes: bool) -
 
 impl HybridDicts {
     /// Builds the dictionary of column `c`; false when the compaction cannot copy granules without one.
-    ///
-    /// # Safety
-    /// As for `rewritten_strings`.
-    unsafe fn add_union(
+    fn add_union(
         &mut self,
         loaded: &[Option<StrDict<'_>>],
         c: usize,
@@ -164,7 +158,7 @@ impl HybridDicts {
         has_pass: &[bool],
     ) -> Result<bool, SiftError> {
         let inputs: Vec<Option<Vec<&[u8]>>> = loaded.iter().map(|d| d.map(|d| d.iter().collect())).collect();
-        let Some(rewritten) = (unsafe { rewritten_strings(epochs, c, need_codes) }) else {
+        let Some(rewritten) = rewritten_strings(epochs, c, need_codes) else {
             return Ok(false);
         };
         let dmax = sift_f2d_part_dict_max(est_nn.max(1).min(u64::from(u32::MAX)) as u32);
@@ -211,7 +205,7 @@ fn preagg_cubes_need_col(
     cubes_read_str_codes(&flags, &enum_leaves, &dims_r, &dists_r, &sks_r, col)
 }
 
-pub(crate) unsafe fn sift_hybrid_build_dict_plan(
+pub(crate) fn sift_hybrid_build_dict_plan(
     h: &mut CSiftHybridCtx<'_>,
     epochs: &HybridEpochs,
     dom_has_pass: bool,
@@ -273,7 +267,7 @@ pub(crate) unsafe fn sift_hybrid_build_dict_plan(
     }
 }
 
-pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
+pub(crate) fn sift_rs_hyb_rebuild_point_dir_full(
     hx: &crate::storage::abi::structs::CSiftHybridCtx<'_>,
     pd: &CPointDir,
     grans: &[CSiftHybridOutGran],
@@ -297,16 +291,8 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
         let nc = sp.ncols.max(0) as usize;
         let (kinds, pdr, cins, cgrs) = (opt_slice(sp.kinds, nc), &*pd, hx.in_parts.as_slice(), grans);
         let in_excs: Vec<&[ExcRaw]> = cins.iter().map(|h| h.excs).collect();
-        let out_excs: Vec<(bool, u16, u32, &[ExcRaw])> = cgrs
-            .iter()
-            .map(|og| {
-                let ex = {
-                    let ptr: *const ExcRaw = og.excs.cast();
-                    opt_slice(ptr, og.nexcs.max(0) as usize)
-                };
-                (og.is_pass, og.src_part, og.src_g, ex)
-            })
-            .collect();
+        let out_excs: Vec<(bool, u16, u32, &[ExcRaw])> =
+            cgrs.iter().map(|og| (og.is_pass, og.src_part, og.src_g, og.excs())).collect();
         let mut kept: Vec<[u8; 32]> = Vec::new();
         let mut spent = 8u64;
         let mut want = vec![false; nc.max(1)];

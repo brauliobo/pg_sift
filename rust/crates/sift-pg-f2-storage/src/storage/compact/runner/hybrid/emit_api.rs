@@ -44,7 +44,7 @@ use sift_f2_wire::transform_log::SIFT_XFORM_F_COL_LINEAGE;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
-unsafe fn emit_subpart(
+fn emit_subpart(
     h: &CSiftHybridCtx<'_>,
     grans: &[CSiftHybridOutGran],
     epoch_id: i64,
@@ -383,7 +383,7 @@ unsafe fn emit_subpart(
         d
     }
 }
-pub(crate) unsafe fn sift_hybrid_emit_side(
+pub(crate) fn sift_hybrid_emit_side(
     h: &CSiftHybridCtx<'_>,
     grans: &[CSiftHybridOutGran],
     epoch_id: i64,
@@ -391,17 +391,15 @@ pub(crate) unsafe fn sift_hybrid_emit_side(
     out: &mut Vec<CSiftPartDesc>,
     mut draft: Option<&mut crate::storage::compact::xform::draft::CSiftTransformDraft>,
 ) {
-    unsafe {
-        let (km_ncols, km_bytes) = (h.km.ncols, h.km.key_bytes);
-        let lead_kind = if km_ncols > 0 { h.km.cols[0].kind } else { 0 };
-        let mut cuts = [0u32; 64];
-        let ncuts = sift_rs_hyb_choose_splits(km_ncols, lead_kind, km_bytes, grans, &mut cuts);
-        let mut from = 0;
-        for to in cuts[..ncuts].iter().map(|&c| c as usize).chain(core::iter::once(grans.len())) {
-            if from < to {
-                out.push(emit_subpart(h, &grans[from..to], epoch_id, res, draft.as_deref_mut()));
-            }
-            from = to;
+    let (km_ncols, km_bytes) = (h.km.ncols, h.km.key_bytes);
+    let lead_kind = if km_ncols > 0 { h.km.cols[0].kind } else { 0 };
+    let mut cuts = [0u32; 64];
+    let ncuts = sift_rs_hyb_choose_splits(km_ncols, lead_kind, km_bytes, grans, &mut cuts);
+    let mut from = 0;
+    for to in cuts[..ncuts].iter().map(|&c| c as usize).chain(core::iter::once(grans.len())) {
+        if from < to {
+            out.push(emit_subpart(h, &grans[from..to], epoch_id, res, draft.as_deref_mut()));
         }
+        from = to;
     }
 }

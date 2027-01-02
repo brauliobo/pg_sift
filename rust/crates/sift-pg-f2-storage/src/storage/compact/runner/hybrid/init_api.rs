@@ -40,7 +40,7 @@ use crate::storage::compact::runner::pg_leaves::{sift_f2c_hyb_fold_granule, sift
 use crate::storage::compact::runner::rust_deps::sift_col_meta_preagg_extrema;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-unsafe fn dict_range(ds: Option<&CSiftPartDicts>, col: c_int, kind: u8) -> Option<(u64, u64)> {
+fn dict_range(ds: Option<&CSiftPartDicts>, col: c_int, kind: u8) -> Option<(u64, u64)> {
     unsafe {
         let ds = ds?;
         let entries = sift_pg_base::guard::opt_slice(ds.d, ds.n.max(0) as usize);
@@ -49,7 +49,7 @@ unsafe fn dict_range(ds: Option<&CSiftPartDicts>, col: c_int, kind: u8) -> Optio
         Some((entry.off, entry.len))
     }
 }
-unsafe fn part_codec_entry_matches(
+fn part_codec_entry_matches(
     rel: &HostRel,
     a: PartViewRef<'_>,
     b: PartViewRef<'_>,
@@ -94,7 +94,7 @@ unsafe fn part_codec_entry_matches(
     }
 }
 /// The epoch of a granule, and whether all its rows are known to fall in it.
-pub(crate) unsafe fn granule_epoch(h: &CSiftHybridCtx<'_>, p: usize, g: u32) -> Result<(i64, bool), SiftError> {
+pub(crate) fn granule_epoch(h: &CSiftHybridCtx<'_>, p: usize, g: u32) -> Result<(i64, bool), SiftError> {
     unsafe {
         if !h.split {
             return Ok((0, true));
@@ -111,7 +111,7 @@ pub(crate) unsafe fn granule_epoch(h: &CSiftHybridCtx<'_>, p: usize, g: u32) -> 
 }
 
 /// How the codecs of string column `c` differ from those of the dominant part, as `check_granule_codec_bad` reads it.
-pub(crate) unsafe fn codec_differences(h: &CSiftHybridCtx<'_>, p: usize, c: c_int) -> Result<u8, SiftError> {
+pub(crate) fn codec_differences(h: &CSiftHybridCtx<'_>, p: usize, c: c_int) -> Result<u8, SiftError> {
     unsafe {
         pg_try(move || {
             let (dom, part) = (h.in_parts[h.dp.dominant as usize].part, h.in_parts[p].part);
@@ -131,7 +131,7 @@ pub(crate) unsafe fn codec_differences(h: &CSiftHybridCtx<'_>, p: usize, c: c_in
 }
 
 /// Whether part `p` stores the summaries that the output stores.
-pub(crate) unsafe fn same_cubes(h: &CSiftHybridCtx<'_>, p: usize) -> Result<bool, SiftError> {
+pub(crate) fn same_cubes(h: &CSiftHybridCtx<'_>, p: usize) -> Result<bool, SiftError> {
     unsafe {
         pg_try(move || {
             let (dom, inp) = (&h.in_parts[h.dp.dominant as usize], &h.in_parts[p]);
@@ -146,17 +146,17 @@ pub(crate) unsafe fn same_cubes(h: &CSiftHybridCtx<'_>, p: usize) -> Result<bool
 }
 
 /// Whether the rows of a granule have column updates to fold in.
-pub(crate) unsafe fn folds_granule(hx: &CSiftHybridCtx<'_>, p: usize, g: u32) -> Result<bool, SiftError> {
+pub(crate) fn folds_granule(hx: &CSiftHybridCtx<'_>, p: usize, g: u32) -> Result<bool, SiftError> {
     unsafe { pg_try(move || sift_f2c_hyb_fold_granule(hx.fold, hx.in_parts[p].d.part_gen, g)) }
 }
 
 /// The lowest and highest key of a granule, read from its rows.
-pub(crate) unsafe fn granule_key_bounds(
+pub(crate) fn granule_key_bounds(
     hx: &CSiftHybridCtx<'_>,
     p: usize,
     g: u32,
 ) -> Result<([u8; SIFT_KEY_BYTES_MAX], [u8; SIFT_KEY_BYTES_MAX]), SiftError> {
-    unsafe { pg_try(move || sift_hybrid_granule_key_bounds(hx, &hx.in_parts[p], g)) }
+    pg_try(move || sift_hybrid_granule_key_bounds(hx, &hx.in_parts[p], g))
 }
 
 fn check_tstride_bytes(sec: &[u8], ngranules: u32) -> Option<&'static str> {
@@ -187,13 +187,13 @@ fn same_optional_section(rel: &HostRel, a: PartViewRef<'_>, b: PartViewRef<'_>, 
         _ => Ok(false),
     }
 }
-unsafe fn input_section<'a>(rel: &HostRel, part: PartViewRef<'a>, tag: u16) -> Result<Option<&'a [u8]>, SiftError> {
+fn input_section<'a>(rel: &HostRel, part: PartViewRef<'a>, tag: u16) -> Result<Option<&'a [u8]>, SiftError> {
     let Some(section) = part.section(tag) else { return Ok(None) };
     let bytes = section.read(rel)?;
     Ok(Some(unsafe { bytes.leak() }))
 }
 
-pub(crate) unsafe fn init_inputs<'a>(
+pub(crate) fn init_inputs<'a>(
     h: &mut CSiftHybridCtx<'a>,
     inputs: &crate::storage::compact::job::Inputs<'a>,
 ) -> Result<bool, SiftError> {

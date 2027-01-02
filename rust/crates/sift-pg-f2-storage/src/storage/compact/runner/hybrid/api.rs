@@ -56,7 +56,7 @@ use sift_pg_base::pg::PgSlice;
 use sift_pg_base::pg::xact;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::SiftExtVec;
-unsafe fn decode_rewrites(
+fn decode_rewrites(
     h: &mut CSiftHybridCtx<'_>,
     items: &mut [HybClassItem],
     res: &mut CSiftCompactResult,
@@ -217,7 +217,7 @@ unsafe fn decode_rewrites(
         Ok(true)
     }
 }
-unsafe fn close_hybrid_spill(hx: &mut CSiftHybridCtx<'_>) {
+fn close_hybrid_spill(hx: &mut CSiftHybridCtx<'_>) {
     unsafe {
         let f = hx.spill_file;
         if !f.is_null() {
@@ -228,7 +228,7 @@ unsafe fn close_hybrid_spill(hx: &mut CSiftHybridCtx<'_>) {
     }
 }
 
-unsafe fn emit_rew_range(
+fn emit_rew_range(
     hx: &CSiftHybridCtx<'_>,
     rb: &mut CSiftRowBuf,
     rows: &mut CSiftRows,
@@ -251,7 +251,7 @@ unsafe fn emit_rew_range(
     }
 }
 
-unsafe fn interleave_side<'a>(
+fn interleave_side<'a>(
     hx: &mut CSiftHybridCtx<'_>,
     items: &[HybClassItem],
     mut rb: Option<&mut CSiftRowBuf>,
@@ -400,7 +400,7 @@ unsafe fn interleave_side<'a>(
     }
 }
 
-pub(crate) unsafe fn sift_compact_hybrid_write(
+pub(crate) fn sift_compact_hybrid_write(
     rel: &sift_abi::HostRel,
     part_id: u64,
     inputs: &crate::storage::compact::job::Inputs<'_>,
