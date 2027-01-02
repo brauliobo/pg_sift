@@ -197,8 +197,8 @@ impl ProbeCell {
     pub fn null() -> Self {
         Self { isnull: true, ..Self::default() }
     }
-    pub fn str_ref(p: *const c_char, len: u32) -> Self {
-        Self { p, len, ..Self::default() }
+    pub fn str_ref(bytes: &[u8]) -> Self {
+        Self { p: bytes.as_ptr().cast(), len: bytes.len() as u32, ..Self::default() }
     }
 }
 

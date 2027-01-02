@@ -510,7 +510,7 @@ fn probe_dict_single(
                     if cache.row_slot.row_ids[code] == u32::MAX {
                         let off = (*gd.off.add(code)) as usize;
                         let len = ((*gd.off.add(code + 1)) as usize) - off;
-                        let c = ProbeCell::str_ref(gd.bytes.add(off), len as u32);
+                        let c = ProbeCell::str_ref(crate::guard::opt_slice(gd.bytes.add(off).cast(), len));
                         let h = dict_hash_in_cache(cache, gd, code as u32, off, len);
                         let sl = (star_mix64(h) as u32) & mask;
                         cache.row_slot.row_ids[code] = slot_first(d, sl, slice::from_ref(&c));
