@@ -1,4 +1,4 @@
-use sift_maint::horizon_holds::{HorizonHoldTable, MAX_VACUUM_READ_HOLDS, VacuumHoldFrame, VacuumHoldKey};
+use sift_maint::horizon_holds::{HorizonHoldTable, MAX_VACUUM_READ_HOLDS, VacuumHoldKey};
 use sift_maint::progress_abi_types::{CBoundValue, CProgressHandle, CProgressRow, same_operation};
 use sift_maint::shm_defer::{
     SIFT_MK_PEND_DEL_FOLD, SIFT_TIER_P0_UINT, SIFT_TIER_P1_UINT, fast_reserve, is_l0_drain, part_parallel, pool_of_tier,
@@ -19,7 +19,6 @@ fn horizon_hold_table_keeps_the_first_fence_and_hides_it_behind_a_pin() {
 
     assert_eq!(tbl.slot_for(k, true), Some((slot, false)));
     tbl.enter(slot, 2, true, 0);
-    assert_eq!((tbl.holds[slot].depth, tbl.holds[slot].pin_depth), (3, 1));
     assert_eq!(tbl.own_fence(k), None);
     tbl.on_subxact(true, 2, 1);
     assert_eq!(tbl.own_fence(k), Some(100));
@@ -42,28 +41,55 @@ fn horizon_hold_table_has_no_slot_when_full() {
 fn horizon_hold_table_subxact_commit_abort_and_release() {
     let mut tbl = HorizonHoldTable::new();
     let k = VacuumHoldKey { rel_id: 42, db_id: 7 };
-    let idx = tbl.find(k, true);
-    assert_eq!(idx, Some(0));
-    tbl.holds[0].depth = 2;
-    tbl.holds[0].pin_depth = 1;
-    tbl.holds[0].fence = 1234;
-    tbl.holds[0].nframes = 2;
-    tbl.holds[0].frames[0] = VacuumHoldFrame { subxid: 1, is_pin: false };
-    tbl.holds[0].frames[1] = VacuumHoldFrame { subxid: 2, is_pin: true };
-
-    // Abort subxid 2 removes the pin frame and decrements depth & pin_depth.
+    let (slot, _) = tbl.slot_for(k, false).unwrap();
+    tbl.enter(slot, 1, false, 1234);
+    tbl.enter(slot, 2, true, 0);
     tbl.on_subxact(true, 2, 1);
-    assert_eq!(tbl.holds[0].depth, 1);
-    assert_eq!(tbl.holds[0].pin_depth, 0);
-    assert_eq!(tbl.holds[0].nframes, 1);
-
-    // Commit subxid 1 reparents to 0.
+    assert_eq!(tbl.own_fence(k), Some(1234));
     tbl.on_subxact(false, 1, 0);
-    assert_eq!(tbl.holds[0].frames[0].subxid, 0);
-
-    // Release drops depth to 0 and clears slot.
-    tbl.release(k, false);
+    tbl.on_subxact(true, 1, 0);
+    assert_eq!(tbl.own_fence(k), Some(1234));
+    tbl.on_subxact(true, 0, 0);
     assert_eq!(tbl.find(k, false), None);
+}
+
+#[test]
+fn aborting_a_deep_pin_restores_the_outer_fence() {
+    for depth in [32, 64, 257] {
+        let mut table = HorizonHoldTable::new();
+        let key = VacuumHoldKey { rel_id: 42, db_id: 7 };
+        for _ in 0..depth {
+            let (slot, _) = table.slot_for(key, false).unwrap();
+            table.enter(slot, 1, false, 101);
+        }
+        let (slot, _) = table.slot_for(key, true).unwrap();
+        table.enter(slot, 2, true, 0);
+        assert_eq!(table.own_fence(key), None);
+        table.on_subxact(true, 2, 1);
+        assert_eq!(table.own_fence(key), Some(101));
+        table.on_subxact(true, 1, 0);
+        assert_eq!(table.find(key, false), None);
+    }
+}
+
+#[test]
+fn releasing_a_deep_read_preserves_the_pin_below_it() {
+    let mut table = HorizonHoldTable::new();
+    let key = VacuumHoldKey { rel_id: 42, db_id: 7 };
+    for depth in 1..=33 {
+        let pin = depth == 32;
+        let (slot, _) = table.slot_for(key, pin).unwrap();
+        table.enter(slot, 1, pin, 101);
+    }
+    table.release(key, false);
+    assert_eq!(table.own_fence(key), None);
+    table.release(key, true);
+    assert_eq!(table.own_fence(key), Some(101));
+    for _ in 1..32 {
+        table.release(key, false);
+    }
+    assert_eq!(table.find(key, false), None);
+    assert_eq!(table.own_fence(key), None);
 }
 
 #[test]

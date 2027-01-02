@@ -2,7 +2,6 @@
 //! machine (`#![forbid(unsafe_code)]`).
 
 pub const MAX_VACUUM_READ_HOLDS: usize = 32;
-pub const MAX_VACUUM_HOLD_FRAMES: usize = 32;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct VacuumHoldKey {
@@ -10,25 +9,22 @@ pub struct VacuumHoldKey {
     pub db_id: u32,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct VacuumHoldFrame {
-    pub subxid: u32,
-    pub is_pin: bool,
+#[derive(Debug)]
+struct VacuumHoldFrame {
+    subxid: u32,
+    is_pin: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct VacuumReadHold {
-    pub lock_rel: VacuumHoldKey,
-    pub depth: u32,
-    pub pin_depth: u32,
-    pub fence: u64,
-    pub nframes: usize,
-    pub frames: [VacuumHoldFrame; MAX_VACUUM_HOLD_FRAMES],
+#[derive(Debug, Default)]
+struct RelationReads {
+    lock_rel: VacuumHoldKey,
+    fence: u64,
+    frames: Vec<VacuumHoldFrame>,
 }
 
 #[derive(Debug)]
 pub struct HorizonHoldTable {
-    pub holds: [VacuumReadHold; MAX_VACUUM_READ_HOLDS],
+    holds: [RelationReads; MAX_VACUUM_READ_HOLDS],
     pub callbacks_registered: bool,
 }
 
@@ -41,14 +37,8 @@ impl Default for HorizonHoldTable {
 impl HorizonHoldTable {
     pub const fn new() -> Self {
         Self {
-            holds: [VacuumReadHold {
-                lock_rel: VacuumHoldKey { rel_id: 0, db_id: 0 },
-                depth: 0,
-                pin_depth: 0,
-                fence: 0,
-                nframes: 0,
-                frames: [VacuumHoldFrame { subxid: 0, is_pin: false }; MAX_VACUUM_HOLD_FRAMES],
-            }; MAX_VACUUM_READ_HOLDS],
+            holds: [const { RelationReads { lock_rel: VacuumHoldKey { rel_id: 0, db_id: 0 }, fence: 0, frames: Vec::new() } };
+                MAX_VACUUM_READ_HOLDS],
             callbacks_registered: false,
         }
     }
@@ -56,10 +46,10 @@ impl HorizonHoldTable {
     pub fn find(&mut self, lr: VacuumHoldKey, create: bool) -> Option<usize> {
         let mut free_slot = None;
         for i in 0..MAX_VACUUM_READ_HOLDS {
-            if self.holds[i].depth > 0 && self.holds[i].lock_rel == lr {
+            if !self.holds[i].frames.is_empty() && self.holds[i].lock_rel == lr {
                 return Some(i);
             }
-            if self.holds[i].depth == 0 && free_slot.is_none() {
+            if self.holds[i].frames.is_empty() && free_slot.is_none() {
                 free_slot = Some(i);
             }
         }
@@ -67,14 +57,15 @@ impl HorizonHoldTable {
             return None;
         }
         let idx = free_slot?;
-        self.holds[idx] = VacuumReadHold { lock_rel: lr, ..Default::default() };
+        self.holds[idx].lock_rel = lr;
+        self.holds[idx].fence = 0;
         Some(idx)
     }
 
     /// Drops what the table still says about a relation whose lock is gone.
     pub fn forget(&mut self, lr: VacuumHoldKey) {
         if let Some(slot) = self.find(lr, false) {
-            self.holds[slot] = VacuumReadHold::default();
+            self.holds[slot].frames.clear();
         }
     }
 
@@ -90,60 +81,30 @@ impl HorizonHoldTable {
         if h.fence == 0 {
             h.fence = fence;
         }
-        h.depth += 1;
-        h.pin_depth += u32::from(is_pin);
-        if h.nframes < MAX_VACUUM_HOLD_FRAMES {
-            h.frames[h.nframes] = VacuumHoldFrame { subxid, is_pin };
-            h.nframes += 1;
-        }
+        h.frames.push(VacuumHoldFrame { subxid, is_pin });
     }
 
     /// The fence when every read of the relation here has one.
     pub fn own_fence(&mut self, lr: VacuumHoldKey) -> Option<u64> {
-        let h = &self.holds[self.find(lr, false)?];
-        (h.pin_depth == 0 && h.fence != 0).then_some(h.fence)
+        let slot = self.find(lr, false)?;
+        let h = &self.holds[slot];
+        (h.fence != 0 && !h.frames.iter().any(|frame| frame.is_pin)).then_some(h.fence)
     }
 
     pub fn clear_all(&mut self) {
         for h in &mut self.holds {
-            *h = VacuumReadHold::default();
+            *h = RelationReads::default();
         }
     }
 
     pub fn on_subxact(&mut self, is_abort: bool, my_subid: u32, parent_subid: u32) {
-        if is_abort {
-            for h in &mut self.holds {
-                if h.depth == 0 {
-                    continue;
-                }
-                let mut kept = 0usize;
-                let limit = h.nframes.min(MAX_VACUUM_HOLD_FRAMES);
-                for k in 0..limit {
-                    if h.frames[k].subxid == my_subid {
-                        if h.depth > 0 {
-                            h.depth -= 1;
-                        }
-                        if h.frames[k].is_pin && h.pin_depth > 0 {
-                            h.pin_depth -= 1;
-                        }
-                    } else if kept < MAX_VACUUM_HOLD_FRAMES {
-                        h.frames[kept] = h.frames[k];
-                        kept += 1;
-                    }
-                }
-                h.nframes = kept;
-                if h.depth == 0 {
-                    *h = VacuumReadHold::default();
-                }
-            }
-        } else {
-            for h in &mut self.holds {
-                if h.depth == 0 {
-                    continue;
-                }
-                for k in 0..h.nframes.min(MAX_VACUUM_HOLD_FRAMES) {
-                    if h.frames[k].subxid == my_subid {
-                        h.frames[k].subxid = parent_subid;
+        for h in &mut self.holds {
+            if is_abort {
+                h.frames.retain(|frame| frame.subxid != my_subid);
+            } else {
+                for frame in &mut h.frames {
+                    if frame.subxid == my_subid {
+                        frame.subxid = parent_subid;
                     }
                 }
             }
@@ -154,33 +115,11 @@ impl HorizonHoldTable {
         let Some(slot) = self.find(lr, false) else {
             return;
         };
-        let h = &mut self.holds[slot];
-        if h.depth == 0 {
-            return;
-        }
-        h.depth -= 1;
-        if h.nframes > 0 {
-            let mut idx = h.nframes - 1;
-            if prefer_pin && h.pin_depth > 0 {
-                for k in (1..=h.nframes).rev() {
-                    if h.frames[k - 1].is_pin {
-                        idx = k - 1;
-                        break;
-                    }
-                }
-            }
-            if h.frames[idx].is_pin && h.pin_depth > 0 {
-                h.pin_depth -= 1;
-            }
-            if idx + 1 < h.nframes {
-                h.frames.copy_within((idx + 1)..h.nframes, idx);
-            }
-            h.nframes -= 1;
-        } else if h.pin_depth > h.depth {
-            h.pin_depth = h.depth;
-        }
-        if h.depth == 0 {
-            *h = VacuumReadHold::default();
+        let frames = &mut self.holds[slot].frames;
+        if prefer_pin && let Some(pin) = frames.iter().rposition(|frame| frame.is_pin) {
+            frames.remove(pin);
+        } else {
+            frames.pop();
         }
     }
 }
