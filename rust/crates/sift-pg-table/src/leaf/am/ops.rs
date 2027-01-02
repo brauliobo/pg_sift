@@ -33,71 +33,72 @@ pub unsafe fn am_index_build_try(
     let mut rt = 0i64;
     let mut rep = 0i64;
     let mut saw_cd = false;
-    let res = (|| -> Result<(), SiftError> {
-        if own {
-            if conc {
-                let ts = crate::f2::pg::transaction_snapshot()?;
-                reg_snap = crate::f2::pg::register_snapshot(ts)?;
-            }
-            sift_f2_pg_point(c"sift-tbl-index-build-snapshot")?;
-            let sc_io = crate::f2::pg::begin_table_scan(tr, reg_snap, if conc { 0 } else { 2 }, true, allow_sync)?;
-            sc = sc_io.scan.cast();
-            owned_any = sc_io.owned;
-            if sb != 0 || nb != INVALID_BLOCK_NUMBER {
-                let lo_u64 = (u64::from(sb) << 16) | 1;
-                let hi_b = if nb == INVALID_BLOCK_NUMBER { INVALID_BLOCK_NUMBER - 1 } else { sb + nb - 1 };
-                let hi_u64 = (u64::from(hi_b) << 16) | 0xFFFF;
-                unsafe { crate::leaf::scan::sc_set_tidrange_try(&mut *sc, lo_u64, hi_u64) }?;
-            }
-        } else {
-            let snap = unsafe {
-                crate::types::rd_at::<*mut sift_abi::HostSnap>(sc, sift_pg_base::sys::pg_layout().scan_snapshot)
-            };
-            let par: *mut crate::leaf::scan_prune::CSiftTblF2Parallel =
-                unsafe { crate::types::rd_at(sc, sift_pg_base::sys::pg_layout().scan_rs_parallel) };
-            if crate::leaf::snap_type_of(unsafe { &*snap }) == SNAPSHOT_ANY {
-                let sc_io = crate::f2::pg::begin_table_scan(tr, ptr::null_mut(), 2, false, false)?;
+    unsafe {
+        let res = (|| -> Result<(), SiftError> {
+            if own {
+                if conc {
+                    let ts = crate::f2::pg::transaction_snapshot()?;
+                    reg_snap = crate::f2::pg::register_snapshot(ts)?;
+                }
+                sift_f2_pg_point(c"sift-tbl-index-build-snapshot")?;
+                let sc_io = crate::f2::pg::begin_table_scan(tr, reg_snap, if conc { 0 } else { 2 }, true, allow_sync)?;
+                sc = sc_io.scan.cast();
                 owned_any = sc_io.owned;
-                let _ = crate::f2::pg::end_table_scan(sc_io.scan);
-                unsafe { crate::leaf::scan::sc_set_snapshot_try(&mut *sc, &*owned_any.cast()) }?;
+                if sb != 0 || nb != INVALID_BLOCK_NUMBER {
+                    let lo_u64 = (u64::from(sb) << 16) | 1;
+                    let hi_b = if nb == INVALID_BLOCK_NUMBER { INVALID_BLOCK_NUMBER - 1 } else { sb + nb - 1 };
+                    let hi_u64 = (u64::from(hi_b) << 16) | 0xFFFF;
+                    crate::leaf::scan::sc_set_tidrange_try(&mut *sc, lo_u64, hi_u64)?;
+                }
+            } else {
+                let snap =
+                    crate::types::rd_at::<*mut sift_abi::HostSnap>(sc, sift_pg_base::sys::pg_layout().scan_snapshot);
+                let par: *mut crate::leaf::scan_prune::CSiftTblF2Parallel =
+                    crate::types::rd_at(sc, sift_pg_base::sys::pg_layout().scan_rs_parallel);
+                if crate::leaf::snap_type_of(&*snap) == SNAPSHOT_ANY {
+                    let sc_io = crate::f2::pg::begin_table_scan(tr, ptr::null_mut(), 2, false, false)?;
+                    owned_any = sc_io.owned;
+                    let _ = crate::f2::pg::end_table_scan(sc_io.scan);
+                    crate::leaf::scan::sc_set_snapshot_try(&mut *sc, &*owned_any.cast())?;
+                }
+                let _ = par;
             }
-            let _ = par;
-        }
-        if ja {
-            let ss = crate::leaf::snapshot_self()?;
-            unsafe { sift_tbl_f2_scan_judge_alive(&mut *sc, ss) }?;
-        }
-        let par: *mut crate::leaf::scan_prune::CSiftTblF2Parallel =
-            unsafe { crate::types::rd_at(sc, sift_pg_base::sys::pg_layout().scan_rs_parallel) };
-        let pr = (progress || !par.is_null()) && report_ok;
-        let (scan, slot) = unsafe { (&*sc, &*sl) };
-        while scan_next_slot(scan, slot)? {
-            rt += 1;
-            if pr && rt - rep == SIFT_TBL_PROGRESS_ROWS {
+            if ja {
+                let ss = crate::leaf::snapshot_self()?;
+                sift_tbl_f2_scan_judge_alive(&mut *sc, ss)?;
+            }
+            let par: *mut crate::leaf::scan_prune::CSiftTblF2Parallel =
+                crate::types::rd_at(sc, sift_pg_base::sys::pg_layout().scan_rs_parallel);
+            let pr = (progress || !par.is_null()) && report_ok;
+            let (scan, slot) = (&*sc, &*sl);
+            while scan_next_slot(scan, slot)? {
+                rt += 1;
+                if pr && rt - rep == SIFT_TBL_PROGRESS_ROWS {
+                    crate::f2::pg::index_progress(rt - rep)?;
+                    rep = rt;
+                }
+                let alive = !ja || sift_tbl_f2_scan_row_alive(scan);
+                let _ = crate::f2::pg::index_row(tr, es, pred, ii, sl, callback, ir, state, 0, alive)?;
+            }
+            if pr && rt > rep {
                 crate::f2::pg::index_progress(rt - rep)?;
-                rep = rt;
             }
-            let alive = !ja || sift_tbl_f2_scan_row_alive(scan);
-            let _ = crate::f2::pg::index_row(tr, es, pred, ii, sl, callback, ir, state, 0, alive)?;
+            saw_cd = !conc && sift_tbl_f2_scan_saw_col_delta(scan);
+            Ok(())
+        })();
+        if !sc.is_null() {
+            let _ = crate::f2::pg::end_table_scan(sc.cast());
         }
-        if pr && rt > rep {
-            crate::f2::pg::index_progress(rt - rep)?;
+        if !reg_snap.is_null() {
+            let _ = crate::f2::pg::unregister_snapshot(reg_snap);
         }
-        saw_cd = !conc && sift_tbl_f2_scan_saw_col_delta(scan);
-        Ok(())
-    })();
-    if !sc.is_null() {
-        let _ = crate::f2::pg::end_table_scan(sc.cast());
+        if !owned_any.is_null() {
+            sift_host_free(owned_any);
+        }
+        let _ = crate::f2::pg::index_teardown(ii, es, saw_cd);
+        let _ = crate::f2::pg::drop_slot(sl);
+        res?;
     }
-    if !reg_snap.is_null() {
-        let _ = crate::f2::pg::unregister_snapshot(reg_snap);
-    }
-    if !owned_any.is_null() {
-        unsafe { sift_host_free(owned_any) };
-    }
-    let _ = crate::f2::pg::index_teardown(ii, es, saw_cd);
-    let _ = crate::f2::pg::drop_slot(sl);
-    res?;
     Ok(rt as f64)
 }
 pub unsafe fn am_index_validate_try(

@@ -320,43 +320,41 @@ fn fill_atts(slot: &sift_abi::HostSlot, ss: &mut SlotStateRs, from: c_int, to: c
     if ss.frames.len() < natts {
         ss.frames.resize_with(natts, || None);
     }
-    let pin = if !ss.pin.is_null() { ss.pin } else { unsafe { (&*ss.gb).pin } };
-    let mut ctx = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe { crate::host::sift_errctx_push(&mut ctx, crate::leaf::rel_id(&*ss.rel)) };
-    let mut dec = false;
-    let res = (|| -> Result<(), SiftError> {
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ss.rowcx) };
-        let mut src = CellSource {
-            gb: &mut ss.gb,
-            held: true,
-            pin,
-            granule_id: ss.granule_id,
-            row: ss.row,
-            rp: ss.rp,
-            frames: Some(KeptFrames { slots: &mut ss.frames, cx: unsafe { &*si.mcxt } }),
-        };
-        let gm = unsafe { ss.gm.cast::<crate::types::CSiftColDeltaGranMap>().as_ref() };
-        for a in from..=to {
-            let au = (a - 1) as usize;
-            if ss.has_want && (ss.want_mask[au / 64] & (1u64 << (au % 64))) == 0 {
-                unsafe {
+    unsafe {
+        let pin = if !ss.pin.is_null() { ss.pin } else { (&*ss.gb).pin };
+        let mut ctx = sift_pg_base::zero::FromZeros::new_zeroed();
+        crate::host::sift_errctx_push(&mut ctx, crate::leaf::rel_id(&*ss.rel));
+        let mut dec = false;
+        let res = (|| -> Result<(), SiftError> {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ss.rowcx);
+            let mut src = CellSource {
+                gb: &mut ss.gb,
+                held: true,
+                pin,
+                granule_id: ss.granule_id,
+                row: ss.row,
+                rp: ss.rp,
+                frames: Some(KeptFrames { slots: &mut ss.frames, cx: &*si.mcxt }),
+            };
+            let gm = ss.gm.cast::<crate::types::CSiftColDeltaGranMap>().as_ref();
+            for a in from..=to {
+                let au = (a - 1) as usize;
+                if ss.has_want && (ss.want_mask[au / 64] & (1u64 << (au % 64))) == 0 {
                     sift_pg_base::guard::opt_slice_mut(si.isnull, natts)[au] = true;
                     sift_pg_base::guard::opt_slice_mut(si.values, natts)[au] = 0;
+                    continue;
                 }
-                continue;
+                if (ss.decoded_ahead[au / 64] & (1u64 << (au % 64))) == 0 {
+                    dec |= fill_att(&*ss.rel, &*ss.store, &mut src, gm, slot, a, &*ss.rowcx)?;
+                }
             }
-            if (ss.decoded_ahead[au / 64] & (1u64 << (au % 64))) == 0 {
-                dec |= unsafe { fill_att(&*ss.rel, &*ss.store, &mut src, gm, slot, a, &*ss.rowcx) }?;
-            }
-        }
-        Ok(())
-    })();
-    unsafe {
+            Ok(())
+        })();
         crate::common::tbl_pg_void(ss.rel, || res);
         crate::host::sift_errctx_pop(&mut ctx);
-    }
-    if dec && unsafe { sift_pg_base::view::opt_ref(ss.gb) }.is_some_and(|g| g.cached) {
-        let _ = unsafe { sift_cache_commit() };
+        if dec && sift_pg_base::view::opt_ref(ss.gb).is_some_and(|g| g.cached) {
+            let _ = sift_cache_commit();
+        }
     }
     Ok(())
 }

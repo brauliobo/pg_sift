@@ -362,27 +362,25 @@ fn half_moved_error(name: &str) -> SiftError {
 }
 pub fn cdf_flush_rs(rel: &HostRel, txn: PgRef<'_, CTxnStage>, pr: bool, at_end: bool) -> Result<(), SiftError> {
     crate::leaf::cd_visit_n(21, 1);
-    let stage = unsafe { (*txn.as_ptr()).host_stage.cast::<CSiftColDeltaStage>() };
-    if unsafe { (*stage).flushing } {
-        return Ok(());
-    }
-    if unsafe { (*stage).half_moved } != 0 {
-        let name = unsafe { crate::common::cstr_str(sift_pg_base::pg::externs::sift_r3_host_rel_name(rel.as_ptr())) };
-        return Err(half_moved_error(name));
-    }
-    if at_end {
-        let top_xid = crate::leaf::lock_top_xid()? as u32;
-        unsafe {
+    unsafe {
+        let stage = (*txn.as_ptr()).host_stage.cast::<CSiftColDeltaStage>();
+        if (*stage).flushing {
+            return Ok(());
+        }
+        if (*stage).half_moved != 0 {
+            let name = crate::common::cstr_str(sift_pg_base::pg::externs::sift_r3_host_rel_name(rel.as_ptr()));
+            return Err(half_moved_error(name));
+        }
+        if at_end {
+            let top_xid = crate::leaf::lock_top_xid()? as u32;
             sift_col_delta_stage_normalize_top(&mut *stage, top_xid);
             sift_col_delta_stage_coalesce(stage)?;
         }
-    }
-    let top = sift_f2_pg_top_xact_cx()?;
-    let sc = crate::leaf::alloc_mcxt(top, c"sift column delta flush")?;
-    let _cal_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.as_ptr().cast()) };
-    unsafe { (*stage).flushing = true };
-    let res = unsafe {
-        sift_pg_base::pg::pg_try_call(|| -> Result<(), SiftError> {
+        let top = sift_f2_pg_top_xact_cx()?;
+        let sc = crate::leaf::alloc_mcxt(top, c"sift column delta flush")?;
+        let _cal_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc.as_ptr().cast());
+        (*stage).flushing = true;
+        let res = sift_pg_base::pg::pg_try_call(|| -> Result<(), SiftError> {
             let st = store_open_impl(rel)?.as_ptr();
             let next = sift_f2d_read_next_fxid();
             sift_rs_col_delta_flush_stage_loop(
@@ -393,16 +391,14 @@ pub fn cdf_flush_rs(rel: &HostRel, txn: PgRef<'_, CTxnStage>, pr: bool, at_end: 
                 pr,
                 next,
             )
-        })
-    };
-    unsafe { (*stage).flushing = false };
-    drop(_cal_mcxt);
-    unsafe { crate::host::sift_mem_delete_release(sc.as_ptr().cast()) };
-    res.flatten()?;
-    unsafe {
+        });
+        (*stage).flushing = false;
+        drop(_cal_mcxt);
+        crate::host::sift_mem_delete_release(sc.as_ptr().cast());
+        res.flatten()?;
         (*txn.as_ptr()).host_pending = (*stage).n as u32;
-        sift_stage_host_dropped(&mut *txn.as_ptr(), (*stage).bytes)
-    };
+        sift_stage_host_dropped(&mut *txn.as_ptr(), (*stage).bytes);
+    }
     Ok(())
 }
 pub unsafe fn cdf_stage_event_try(

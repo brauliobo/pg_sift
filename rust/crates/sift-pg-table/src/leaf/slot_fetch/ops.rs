@@ -249,70 +249,69 @@ pub unsafe fn sl_store_source_try(
 ) -> Result<(), sift_host::SiftError> {
     slot.clear()?;
     let si = slot_inspect(slot);
-    if !si.is_f2 {
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(rcx.as_ptr()) };
-        let rp = if let Some(block) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(blk.cast()) } {
-            unsafe { sift_rs_row_pack_row(rcx, crate::row::pack_read::RowPackBlock::cached(block), br)? }
-                .into_raw()
-                .cast()
-        } else {
-            ptr::null()
-        };
-        let mut cur_gb = gb.cast::<CSiftF2GranuleBuf>();
-        let res = (|| -> Result<(), SiftError> {
-            let mut src =
-                CellSource { gb: &mut cur_gb, held: false, pin: pin.cast(), granule_id: gid, row: rw, rp, frames };
-            let gm = unsafe { gm.cast::<crate::types::CSiftColDeltaGranMap>().as_ref() };
-            for a in 1..=si.natts as c_int {
-                let _ = unsafe { fill_att(rel, &*store, &mut src, gm, slot, a, rcx) }?;
+    unsafe {
+        if !si.is_f2 {
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rcx.as_ptr());
+            let rp = if let Some(block) = sift_pg_base::pg::borrow::PgRef::from_raw(blk.cast()) {
+                sift_rs_row_pack_row(rcx, crate::row::pack_read::RowPackBlock::cached(block), br)?.into_raw().cast()
+            } else {
+                ptr::null()
+            };
+            let mut cur_gb = gb.cast::<CSiftF2GranuleBuf>();
+            let res = (|| -> Result<(), SiftError> {
+                let mut src =
+                    CellSource { gb: &mut cur_gb, held: false, pin: pin.cast(), granule_id: gid, row: rw, rp, frames };
+                let gm = gm.cast::<crate::types::CSiftColDeltaGranMap>().as_ref();
+                for a in 1..=si.natts as c_int {
+                    let _ = fill_att(rel, &*store, &mut src, gm, slot, a, rcx)?;
+                }
+                Ok(())
+            })();
+            if cur_gb.cast::<u8>() != gb.cast::<u8>() && !cur_gb.is_null() {
+                sift_f2_gbuf_unref(&*cur_gb.cast());
             }
-            Ok(())
-        })();
-        if cur_gb.cast::<u8>() != gb.cast::<u8>() && !cur_gb.is_null() {
-            unsafe { sift_f2_gbuf_unref(&*cur_gb.cast()) };
-        }
-        drop(_old_mcxt);
-        res?;
-        slot_store_virtual_tuple(slot)?;
-    } else {
-        let ss = unsafe { &mut *si.f2_rs.cast::<SlotStateRs>() };
-        ss.rel = rel.as_ptr();
-        ss.store = store;
-        ss.rp = if let Some(block) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(blk.cast()) } {
-            let _o_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ss.rowcx) };
-            let r =
-                unsafe { sift_rs_row_pack_row(&*ss.rowcx, crate::row::pack_read::RowPackBlock::cached(block), br)? }
+            drop(_old_mcxt);
+            res?;
+            slot_store_virtual_tuple(slot)?;
+        } else {
+            let ss = &mut *si.f2_rs.cast::<SlotStateRs>();
+            ss.rel = rel.as_ptr();
+            ss.store = store;
+            ss.rp = if let Some(block) = sift_pg_base::pg::borrow::PgRef::from_raw(blk.cast()) {
+                let _o_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ss.rowcx);
+                let r = sift_rs_row_pack_row(&*ss.rowcx, crate::row::pack_read::RowPackBlock::cached(block), br)?
                     .into_raw()
                     .cast();
-            drop(_o_mcxt);
-            r
-        } else {
-            ptr::null()
-        };
-        ss.gb = if let Some(buffer) = unsafe { PgRef::from_raw(gb.cast()) } {
-            crate::leaf::hold(crate::leaf::Hold::SharedGranule(buffer))?;
-            buffer.as_ptr()
-        } else {
-            ptr::null_mut()
-        };
-        ss.pin = if !blk.is_null() {
-            unsafe { sift_f2_pin_hold_ref(&*pin.cast()) };
-            pin.cast()
-        } else {
-            ptr::null_mut()
-        };
-        ss.granule_id = gid;
-        ss.row = rw;
-        ss.gm = gm;
-        if !gm.is_null() && ss.part_map != map {
-            let old_m = ss.part_map;
-            crate::leaf::col_delta_part_map_ref(unsafe { PgRef::from_raw(map.cast()) });
-            ss.part_map = map.cast();
-            if !old_m.is_null() {
-                unsafe { sift_col_delta_part_map_unref(old_m.cast()) };
+                drop(_o_mcxt);
+                r
+            } else {
+                ptr::null()
+            };
+            ss.gb = if let Some(buffer) = PgRef::from_raw(gb.cast()) {
+                crate::leaf::hold(crate::leaf::Hold::SharedGranule(buffer))?;
+                buffer.as_ptr()
+            } else {
+                ptr::null_mut()
+            };
+            ss.pin = if !blk.is_null() {
+                sift_f2_pin_hold_ref(&*pin.cast());
+                pin.cast()
+            } else {
+                ptr::null_mut()
+            };
+            ss.granule_id = gid;
+            ss.row = rw;
+            ss.gm = gm;
+            if !gm.is_null() && ss.part_map != map {
+                let old_m = ss.part_map;
+                crate::leaf::col_delta_part_map_ref(PgRef::from_raw(map.cast()));
+                ss.part_map = map.cast();
+                if !old_m.is_null() {
+                    sift_col_delta_part_map_unref(old_m.cast());
+                }
             }
+            slot_mark_nonempty(slot);
         }
-        slot_mark_nonempty(slot);
     }
     let rid = crate::leaf::rel_id(rel);
     slot_set_tid(slot, tid, rid);

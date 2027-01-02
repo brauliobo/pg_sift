@@ -26,47 +26,49 @@ pub unsafe fn vis_deletes_try(
     pdel: Option<&CSiftPendDelIndex>,
     sel: &mut [u64; SIFT_DV_MASK_WORDS],
 ) -> Result<u16, sift_host::SiftError> {
-    let nrows = usize::from(g.nrows);
-    let stype = unsafe { snap_type_of(&*vr.snap) };
-    let fast = stype == SNAPSHOT_MVCC && !vr.serializable;
-    let dirty = stype == SNAPSHOT_DIRTY;
-    let ds = if dirty { unsafe { dsave(&*vr.snap) } } else { (0, 0, 0) };
-    let res = (|| -> Result<u16, SiftError> {
-        if let Some(dvg) = unsafe { pin_dv_granule_res(&*vr.rel, g)? } {
-            if fast {
-                let mut del = [0u64; SIFT_DV_MASK_WORDS];
-                if unsafe { sift_dv_mask64(dvg, vr.snap, del.as_mut_ptr()) } > 0 {
-                    for (word, deleted) in sel.iter_mut().zip(del) {
-                        *word &= !deleted;
+    unsafe {
+        let nrows = usize::from(g.nrows);
+        let stype = snap_type_of(&*vr.snap);
+        let fast = stype == SNAPSHOT_MVCC && !vr.serializable;
+        let dirty = stype == SNAPSHOT_DIRTY;
+        let ds = if dirty { dsave(&*vr.snap) } else { (0, 0, 0) };
+        let res = (|| -> Result<u16, SiftError> {
+            if let Some(dvg) = pin_dv_granule_res(&*vr.rel, g)? {
+                if fast {
+                    let mut del = [0u64; SIFT_DV_MASK_WORDS];
+                    if sift_dv_mask64(dvg, vr.snap, del.as_mut_ptr()) > 0 {
+                        for (word, deleted) in sel.iter_mut().zip(del) {
+                            *word &= !deleted;
+                        }
                     }
-                }
-            } else {
-                for r in 0..nrows {
-                    if (sel[r / 64] & (1u64 << (r % 64))) != 0 && dv_dead_res(vr, dvg, r as u16)? {
-                        sel[r / 64] &= !(1u64 << (r % 64));
-                    }
-                }
-            }
-        }
-        if let Some(px) = pdel
-            && !g.pin.is_null()
-        {
-            let ti = unsafe { pin_tidx_res(&*vr.rel, g)? };
-            if pdel_idx_may_hit_granule(px, ti) {
-                let tids = unsafe { sift_r3_gbuf_tids(g)? };
-                for (r, &tid) in tids.iter().enumerate() {
-                    if (sel[r / 64] & (1u64 << (r % 64))) != 0 && pdel_idx_has(px, tid) {
-                        sel[r / 64] &= !(1u64 << (r % 64));
+                } else {
+                    for r in 0..nrows {
+                        if (sel[r / 64] & (1u64 << (r % 64))) != 0 && dv_dead_res(vr, dvg, r as u16)? {
+                            sel[r / 64] &= !(1u64 << (r % 64));
+                        }
                     }
                 }
             }
+            if let Some(px) = pdel
+                && !g.pin.is_null()
+            {
+                let ti = pin_tidx_res(&*vr.rel, g)?;
+                if pdel_idx_may_hit_granule(px, ti) {
+                    let tids = sift_r3_gbuf_tids(g)?;
+                    for (r, &tid) in tids.iter().enumerate() {
+                        if (sel[r / 64] & (1u64 << (r % 64))) != 0 && pdel_idx_has(px, tid) {
+                            sel[r / 64] &= !(1u64 << (r % 64));
+                        }
+                    }
+                }
+            }
+            Ok(cnt_sel(sel))
+        })();
+        if dirty {
+            drest(&*vr.snap, ds);
         }
-        Ok(cnt_sel(sel))
-    })();
-    if dirty {
-        unsafe { drest(&*vr.snap, ds) };
+        res
     }
-    res
 }
 struct HorizonGuard {
     rel: *mut sift_abi::HostRel,

@@ -117,41 +117,39 @@ pub fn pth_add_leaves_try(
     a: c_int,
     n: c_int,
 ) -> Result<c_int, SiftError> {
-    let k = unsafe { sift_col_shred_nleaves(&*store.paths.cast(), a) };
-    let (_, name) = crate::leaf::def_att_info(rel, a)?;
-    unsafe { *store.path_first.add(a as usize) = if k > 0 { n } else { -1 } };
-    for i in 0..k {
-        let idx = (n + i) as usize;
-        let d = unsafe { &mut *store.path_def.add(idx) };
-        unsafe { sift_col_shred_leaf(&*store.paths.cast(), a, i, &mut *ptr::from_mut(d).cast()) };
-        let _old_cx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(store.cx) };
-        let mut eb = SiftErrBuf::default();
-        let dup_name = unsafe { sift_r3_host_pstrdup_in_cur(name.as_ptr(), &mut eb) };
-        drop(_old_cx_mcxt);
-        if dup_name.is_null() {
-            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-        }
-        d.id = (n + i) as i16;
-        d.attno = a as i16;
-        d.name = dup_name;
-        d.parent = if d.parent < 0 { -1 } else { (n as i16) + d.parent };
-        unsafe {
+    unsafe {
+        let k = sift_col_shred_nleaves(&*store.paths.cast(), a);
+        let (_, name) = crate::leaf::def_att_info(rel, a)?;
+        *store.path_first.add(a as usize) = if k > 0 { n } else { -1 };
+        for i in 0..k {
+            let idx = (n + i) as usize;
+            let d = &mut *store.path_def.add(idx);
+            sift_col_shred_leaf(&*store.paths.cast(), a, i, &mut *ptr::from_mut(d).cast());
+            let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(store.cx);
+            let mut eb = SiftErrBuf::default();
+            let dup_name = sift_r3_host_pstrdup_in_cur(name.as_ptr(), &mut eb);
+            drop(_old_cx_mcxt);
+            if dup_name.is_null() {
+                return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+            }
+            d.id = (n + i) as i16;
+            d.attno = a as i16;
+            d.name = dup_name;
+            d.parent = if d.parent < 0 { -1 } else { (n as i16) + d.parent };
             *store.leaf_attno.add(idx) = a as i16;
             (*store.kinds.add(idx), *store.hints.add(idx)) = column_encoding(&*ptr::from_ref(d).cast());
             *store.scales.add(idx) = d.scale;
             *store.parent.add(idx) = d.parent;
+            if d.kind == SIFT_COLK_GROUP {
+                store.has_groups = true;
+            }
         }
-        if d.kind == SIFT_COLK_GROUP {
-            store.has_groups = true;
-        }
-    }
-    if k > 0 {
-        unsafe {
+        if k > 0 {
             let defs = opt_slice(store.path_def.add(n as usize), k as usize);
             sift_rs_tbl_f2_paths_distinct(rel, defs, Some(name))?;
         }
+        Ok(n + k)
     }
-    Ok(n + k)
 }
 pub unsafe fn pth_ready_try(rel: &HostRel, store: &CSiftF2Store) -> Result<bool, SiftError> {
     unsafe {

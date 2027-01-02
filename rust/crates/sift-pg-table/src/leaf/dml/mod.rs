@@ -480,54 +480,56 @@ pub unsafe fn dml_multi_insert_try(
     cid: u32,
     opts: c_int,
 ) -> Result<(), SiftError> {
-    let s = store_open_impl(rel)?.as_ptr();
-    let n = slots.len() as c_int;
-    let pub_on = unsafe { sift_tbl_check_publication(rel.as_ptr()) };
-    let fr = (opts & TABLE_INSERT_FROZEN) != 0;
-    let (cur_x, cur_sub, has_tr) = cur_xid_sub_trigs(Some(rel))?;
-    crate::leaf::ser_insert_check(rel)?;
-    if sift_batch_route(n, pub_on, has_tr) == SIFT_BATCH_DIRECT {
-        unsafe { bi_bulk_insert_try(rel, &*s, slots, cid, fr) }?;
-        let x = unsafe { &*tbl_extra(&*s).get() };
-        if x.has_exclusion {
-            unsafe { sift_r3_stage_flush(rel) }?;
-        }
-        if x.has_unique {
-            if unsafe { sift_stage_rows(rel.as_ptr()) } == 0 {
-                unsafe { sift_tbl_rowlock_staged_written(rel.as_ptr()) };
-            } else {
-                let ts: Vec<_> = slots.iter().map(|slot| slot.address().to_u64()).collect();
-                let mut lo = vec![0u64; slots.len()];
-                let mut hi = vec![0u64; slots.len()];
-                let nr = sift_rs_f2_dml_coalesce_tids(&ts, n, &mut lo, &mut hi);
-                for i in 0..nr.max(0) as usize {
-                    if !sift_tbl_rowlock_set_staged_range(rel, lo[i], hi[i], cur_x, cur_sub) {
-                        unsafe { sift_r3_stage_flush(rel) }?;
-                        unsafe { sift_tbl_rowlock_staged_written(rel.as_ptr()) };
-                        break;
+    unsafe {
+        let s = store_open_impl(rel)?.as_ptr();
+        let n = slots.len() as c_int;
+        let pub_on = sift_tbl_check_publication(rel.as_ptr());
+        let fr = (opts & TABLE_INSERT_FROZEN) != 0;
+        let (cur_x, cur_sub, has_tr) = cur_xid_sub_trigs(Some(rel))?;
+        crate::leaf::ser_insert_check(rel)?;
+        if sift_batch_route(n, pub_on, has_tr) == SIFT_BATCH_DIRECT {
+            bi_bulk_insert_try(rel, &*s, slots, cid, fr)?;
+            let x = &*tbl_extra(&*s).get();
+            if x.has_exclusion {
+                sift_r3_stage_flush(rel)?;
+            }
+            if x.has_unique {
+                if sift_stage_rows(rel.as_ptr()) == 0 {
+                    sift_tbl_rowlock_staged_written(rel.as_ptr());
+                } else {
+                    let ts: Vec<_> = slots.iter().map(|slot| slot.address().to_u64()).collect();
+                    let mut lo = vec![0u64; slots.len()];
+                    let mut hi = vec![0u64; slots.len()];
+                    let nr = sift_rs_f2_dml_coalesce_tids(&ts, n, &mut lo, &mut hi);
+                    for i in 0..nr.max(0) as usize {
+                        if !sift_tbl_rowlock_set_staged_range(rel, lo[i], hi[i], cur_x, cur_sub) {
+                            sift_r3_stage_flush(rel)?;
+                            sift_tbl_rowlock_staged_written(rel.as_ptr());
+                            break;
+                        }
                     }
                 }
             }
-        }
-    } else {
-        let by0 = stage_by(cur_x, 0)?;
-        for &slot in slots {
-            let mut k = [0u8; SIFT_BOUND_BYTES];
-            let t = dml_stage_ver(
-                rel,
-                unsafe { &*s },
-                slot,
-                if fr { FROZEN_XID } else { cur_x },
-                if fr { 0 } else { cid },
-                &mut k,
-            )?;
-            unsafe { crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, &by0, 0) }?;
-            if pub_on {
-                tbl_log_key(rel, RowChange::Insert(slot))?;
+        } else {
+            let by0 = stage_by(cur_x, 0)?;
+            for &slot in slots {
+                let mut k = [0u8; SIFT_BOUND_BYTES];
+                let t = dml_stage_ver(
+                    rel,
+                    &*s,
+                    slot,
+                    if fr { FROZEN_XID } else { cur_x },
+                    if fr { 0 } else { cid },
+                    &mut k,
+                )?;
+                crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, &by0, 0)?;
+                if pub_on {
+                    tbl_log_key(rel, RowChange::Insert(slot))?;
+                }
+                crate::leaf::check_interrupts()?;
             }
-            crate::leaf::check_interrupts()?;
         }
+        pgstat_count_insert(rel, n as u64)?;
+        Ok(())
     }
-    pgstat_count_insert(rel, n as u64)?;
-    Ok(())
 }

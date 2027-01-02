@@ -73,42 +73,44 @@ fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> Option<CSiftColDeltaPatch
     if n == 0 {
         return None;
     }
-    if n == 1 {
-        if it.at[0] == it.end[0] {
-            return None;
-        }
-        let p = it.at[0];
-        it.at[0] = unsafe { p.add(1) };
-        return Some(unsafe { *p });
-    }
-    let mut best: Option<usize> = None;
-    for i in 0..n {
-        if it.at[i] == it.end[i] {
-            continue;
-        }
-        let cur = unsafe { &*it.at[i] };
-        best = match best {
-            None => Some(i),
-            Some(bi) => {
-                let bp = unsafe { &*it.at[bi] };
-                if (cur.attnum, cur.row_ordinal) < (bp.attnum, bp.row_ordinal) { Some(i) } else { Some(bi) }
+    unsafe {
+        if n == 1 {
+            if it.at[0] == it.end[0] {
+                return None;
             }
-        };
-    }
-    let bi = best?;
-    let winner = it.at[bi];
-    let wk = unsafe { ((*winner).attnum, (*winner).row_ordinal) };
-    it.at[bi] = unsafe { it.at[bi].add(1) };
-    for i in 0..n {
-        while it.at[i] != it.end[i] {
-            let p = unsafe { &*it.at[i] };
-            if (p.attnum, p.row_ordinal) != wk {
-                break;
-            }
-            it.at[i] = unsafe { it.at[i].add(1) };
+            let p = it.at[0];
+            it.at[0] = p.add(1);
+            return Some(*p);
         }
+        let mut best: Option<usize> = None;
+        for i in 0..n {
+            if it.at[i] == it.end[i] {
+                continue;
+            }
+            let cur = &*it.at[i];
+            best = match best {
+                None => Some(i),
+                Some(bi) => {
+                    let bp = &*it.at[bi];
+                    if (cur.attnum, cur.row_ordinal) < (bp.attnum, bp.row_ordinal) { Some(i) } else { Some(bi) }
+                }
+            };
+        }
+        let bi = best?;
+        let winner = it.at[bi];
+        let wk = ((*winner).attnum, (*winner).row_ordinal);
+        it.at[bi] = it.at[bi].add(1);
+        for i in 0..n {
+            while it.at[i] != it.end[i] {
+                let p = &*it.at[i];
+                if (p.attnum, p.row_ordinal) != wk {
+                    break;
+                }
+                it.at[i] = it.at[i].add(1);
+            }
+        }
+        Some(*winner)
     }
-    Some(unsafe { *winner })
 }
 sift_pg_base::pg_backend_local! {
     static FOREIGN_REGISTERED: Cell<bool> = const { Cell::new(false) };
@@ -205,42 +207,44 @@ pub struct CdFoApplyGranReq<'a> {
 pub unsafe fn cd_fo_apply_gran(
     CdFoApplyGranReq { rel, store, cx, parts, part_id, pg, r0, it, rows, rel_ext, nrel, scales }: CdFoApplyGranReq<'_>,
 ) -> Result<(), SiftError> {
-    while let Some(mut pt) = patch_iter_next(it) {
-        let lf = cd_fo_leaf(store, pt.attnum);
-        if u32::from(pt.row_ordinal) < r0 || u32::from(pt.row_ordinal) - r0 >= rows.count() as u32 {
-            continue;
-        }
-        pt.row_ordinal -= r0 as u16;
-        if pt.attnum == SIFT_CD_ATT_TID_REMAP {
-            rows.set_tid(pt.row_ordinal.into(), pt.val_bits);
-        } else if (pt.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
-            let payload = unsafe { opt_slice(pt.val_bits as *const u8, pt.vlen.into()) };
-            fold_group(rows.grouped()?, pt.row_ordinal.into(), payload, |_| true)?;
-        } else if lf >= 0 {
-            if c_int::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1) != kind_code(rows.kind(lf as usize)) {
-                let values = match scales {
-                    Some((generation, values)) if *generation == pg => values,
-                    _ => {
-                        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-                        let header_blk = parts.iter().find(|p| p.part_gen == pg).map_or(0, |p| p.header_blk);
-                        let part = unsafe { sift_part_open(rel, header_blk, pg, part_id as u32) };
-                        let build = unsafe { (*store.host).build_col_remap }
-                            .ok_or_else(|| SiftError::invariant("column remapping unavailable during numeric fold"))?;
-                        let remap = unsafe { build(store, rel, part, cx).as_ref() }
-                            .ok_or_else(|| SiftError::invariant("missing column remap during numeric fold"))?;
-                        let values = unsafe { opt_slice(remap.num64_scale, remap.ncols as usize) };
-                        &mut scales.insert((pg, values.to_vec())).1
-                    }
-                };
-                let sc = values
-                    .get(lf as usize)
-                    .and_then(|&s| u8::try_from(s).ok())
-                    .ok_or_else(|| SiftError::invariant("missing numeric scale for widened column"))?;
-                sift_col_delta_patch_widen(&mut pt, sc)?;
+    unsafe {
+        while let Some(mut pt) = patch_iter_next(it) {
+            let lf = cd_fo_leaf(store, pt.attnum);
+            if u32::from(pt.row_ordinal) < r0 || u32::from(pt.row_ordinal) - r0 >= rows.count() as u32 {
+                continue;
             }
-            if let Some(old) = fold_value(rows, lf as usize, &pt)? {
-                let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
-                unsafe {
+            pt.row_ordinal -= r0 as u16;
+            if pt.attnum == SIFT_CD_ATT_TID_REMAP {
+                rows.set_tid(pt.row_ordinal.into(), pt.val_bits);
+            } else if (pt.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
+                let payload = opt_slice(pt.val_bits as *const u8, pt.vlen.into());
+                fold_group(rows.grouped()?, pt.row_ordinal.into(), payload, |_| true)?;
+            } else if lf >= 0 {
+                if c_int::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1) != kind_code(rows.kind(lf as usize)) {
+                    let values = match scales {
+                        Some((generation, values)) if *generation == pg => values,
+                        _ => {
+                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+                            let header_blk = parts.iter().find(|p| p.part_gen == pg).map_or(0, |p| p.header_blk);
+                            let part = sift_part_open(rel, header_blk, pg, part_id as u32);
+                            let build = (*store.host).build_col_remap.ok_or_else(|| {
+                                SiftError::invariant("column remapping unavailable during numeric fold")
+                            })?;
+                            let remap = build(store, rel, part, cx)
+                                .as_ref()
+                                .ok_or_else(|| SiftError::invariant("missing column remap during numeric fold"))?;
+                            let values = opt_slice(remap.num64_scale, remap.ncols as usize);
+                            &mut scales.insert((pg, values.to_vec())).1
+                        }
+                    };
+                    let sc = values
+                        .get(lf as usize)
+                        .and_then(|&s| u8::try_from(s).ok())
+                        .ok_or_else(|| SiftError::invariant("missing numeric scale for widened column"))?;
+                    sift_col_delta_patch_widen(&mut pt, sc)?;
+                }
+                if let Some(old) = fold_value(rows, lf as usize, &pt)? {
+                    let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };
                     sift_tbl_blob_release_ref(rel, old.as_ptr().cast(), old.len() as u32, (&raw mut wide).cast());
                     let appended =
                         ReleaseExtents::from_raw(rel_ext.cast(), nrel).map(|mut dst| dst.drain(wide.release_list()));
@@ -266,72 +270,70 @@ pub unsafe fn cd_fo_place_leaf(
     if want.is_empty() {
         return Ok((0, false));
     }
-    let (mut pcx, mut gcx) = (ptr::null_mut(), ptr::null_mut());
-    unsafe { host_result!(sift_f2s3_chk_mcxt_create_try(c"sift column delta fold part".as_ptr(), &mut pcx)) }?;
-    let _pcx_own = unsafe { sift_pg_base::pg::PgMemCtx::from_owned(pcx) };
-    unsafe { host_result!(sift_f2s3_chk_mcxt_create_try(c"sift column delta fold granule".as_ptr(), &mut gcx)) }?;
-    let _gcx_own = unsafe { sift_pg_base::pg::PgMemCtx::from_owned(gcx) };
-    let mut twice = false;
-    for d in out_parts {
-        if twice {
-            break;
-        }
-        let _pcx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx) };
-        let (pt, dir, ngrans, has_hash) = unsafe {
+    unsafe {
+        let (mut pcx, mut gcx) = (ptr::null_mut(), ptr::null_mut());
+        host_result!(sift_f2s3_chk_mcxt_create_try(c"sift column delta fold part".as_ptr(), &mut pcx))?;
+        let _pcx_own = sift_pg_base::pg::PgMemCtx::from_owned(pcx);
+        host_result!(sift_f2s3_chk_mcxt_create_try(c"sift column delta fold granule".as_ptr(), &mut gcx))?;
+        let _gcx_own = sift_pg_base::pg::PgMemCtx::from_owned(gcx);
+        let mut twice = false;
+        for d in out_parts {
+            if twice {
+                break;
+            }
+            let _pcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
             let pt =
                 sift_part_open(rel.as_ptr(), d.header_blk, d.part_gen, pid as u32).cast::<crate::types::CSiftPart>();
             let dir = sift_part_granule_dir(rel.as_ptr(), pt).cast::<CGranuleDesc>();
             let ngrans = (*pt).hdr().ngranules;
             let has_hash = !sift_part_section(pt, SEC_TID_HASH).is_null();
-            (pt, dir, ngrans, has_hash)
-        };
-        if has_hash && want.len() <= (ngrans as usize * 4).max(16) {
-            let input = unsafe { sift_pg_col::host::types::GranuleReader::borrow(rel, pt, dir)? };
-            twice = unsafe { place_hashed_rows(input, d, want, &mut slots) }?;
-        } else {
-            let mut len = 0u64;
-            let (tix_slice, dir_slice) = unsafe {
+            if has_hash && want.len() <= (ngrans as usize * 4).max(16) {
+                let input = sift_pg_col::host::types::GranuleReader::borrow(rel, pt, dir)?;
+                twice = place_hashed_rows(input, d, want, &mut slots)?;
+            } else {
+                let mut len = 0u64;
                 let tix =
                     sift_part_read_section(rel.as_ptr(), pt, SEC_TID_INDEX, &mut len).cast::<CSiftTidIndexEntry>();
-                (opt_slice(tix, ngrans as usize), opt_slice(dir, ngrans as usize))
-            };
-            for (g_idx, (te, gd)) in tix_slice.iter().zip(dir_slice.iter()).enumerate() {
-                if twice {
-                    break;
-                }
-                let at = want.partition_point(|&x| x < te.tid_min);
-                sift_pg_base::pg::check_interrupts()?;
-                if at >= want.len() || want[at] > te.tid_max {
-                    continue;
-                }
-                {
-                    let _gcx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
-                    let tids = unsafe {
+                let (tix_slice, dir_slice) = (opt_slice(tix, ngrans as usize), opt_slice(dir, ngrans as usize));
+                for (g_idx, (te, gd)) in tix_slice.iter().zip(dir_slice.iter()).enumerate() {
+                    if twice {
+                        break;
+                    }
+                    let at = want.partition_point(|&x| x < te.tid_min);
+                    sift_pg_base::pg::check_interrupts()?;
+                    if at >= want.len() || want[at] > te.tid_max {
+                        continue;
+                    }
+                    {
+                        let _gcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                         let ptr = sift_part_read_tids(rel.as_ptr(), pt.cast(), dir.cast(), g_idx as u32);
-                        opt_slice(ptr, usize::from(gd.nrows))
-                    };
-                    for (r, &t) in tids.iter().enumerate() {
-                        if twice {
-                            break;
-                        }
-                        let pos = want.partition_point(|&x| x < t);
-                        if pos < want.len() && want[pos] == t {
-                            if let Some(slot) = slots.next() {
-                                *slot =
-                                    CPlaced { tid: t, part_gen: d.part_gen, granule_id: g_idx as u32, row: r as u16 };
-                            } else {
-                                twice = true;
+                        for (r, &t) in opt_slice(ptr, usize::from(gd.nrows)).iter().enumerate() {
+                            if twice {
+                                break;
+                            }
+                            let pos = want.partition_point(|&x| x < t);
+                            if pos < want.len() && want[pos] == t {
+                                if let Some(slot) = slots.next() {
+                                    *slot = CPlaced {
+                                        tid: t,
+                                        part_gen: d.part_gen,
+                                        granule_id: g_idx as u32,
+                                        row: r as u16,
+                                    };
+                                } else {
+                                    twice = true;
+                                }
                             }
                         }
                     }
+                    pg_mcxt_reset(gcx);
                 }
-                unsafe { pg_mcxt_reset(gcx) };
             }
+            drop(_pcx_mcxt);
+            pg_mcxt_reset(pcx);
         }
-        drop(_pcx_mcxt);
-        unsafe { pg_mcxt_reset(pcx) };
+        Ok((cap - slots.len(), twice))
     }
-    Ok((cap - slots.len(), twice))
 }
 pub unsafe fn cd_fo_finish_disk(d: &mut DiskChainRs, ho: u32) {
     unsafe { crate::host::sift_xlog_catch_release(&mut d.new_pages.x, ho, 0) };
