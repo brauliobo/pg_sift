@@ -16,11 +16,11 @@ use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::RelFields;
 
 /// The context of the exact rows of units.
-unsafe fn gexact_cx_impl(src: &mut SiftColSourceC) -> Result<McxtRef<'_>, SiftError> {
+fn gexact_cx_impl(src: &mut SiftColSourceC) -> Result<McxtRef<'_>, SiftError> {
     src.ensure_gxcx()
 }
-unsafe fn gorder_clean_impl(src: &mut SiftColSourceC, seg: Segment<'_>) -> Result<bool, SiftError> {
-    unsafe {
+fn gorder_clean_impl(src: &mut SiftColSourceC, seg: Segment<'_>) -> Result<bool, SiftError> {
+    {
         let nsb = seg.nsb;
         if cseg_keyed(&seg) || nsb == 0 || !segments_current_impl(src)? {
             return Ok(false);

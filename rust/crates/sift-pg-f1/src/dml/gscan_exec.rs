@@ -238,8 +238,7 @@ pub(crate) fn row_tuple_rs(
     crate::dml::heap_tuple::HeapTuple::from_owned(Some(tup))
 }
 fn stored_segment(unit: &mut crate::abi::ws::SiftColUnitC) -> Option<(crate::seg::segment::Segment<'_>, u32)> {
-    // SAFETY: the scan keeps this unit and its segment live until advancing to the next unit.
-    unsafe { sift_col_unit_ref(unit) }
+    sift_col_unit_ref(unit)
 }
 fn cache_sb_rs(g: &mut GscanState<'_>, sb: u32) -> Result<(), SiftError> {
     if g.cache_sb == sb {

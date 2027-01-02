@@ -247,7 +247,7 @@ impl ScanUnit<'_, '_> {
         cur.groups[group as usize].elements = Some(GroupElements { counts, starts, nelems, nulls, ovf });
         Ok(())
     }
-    pub(crate) unsafe fn load_stored(&mut self, index: usize, u: u32, next_kept: u32) -> Result<(), SiftError> {
+    pub(crate) fn load_stored(&mut self, index: usize, u: u32, next_kept: u32) -> Result<(), SiftError> {
         unsafe {
             let arena = self.arena;
             let (src, cur) = self.parts_mut();
@@ -282,7 +282,7 @@ impl ScanUnit<'_, '_> {
             Ok(())
         }
     }
-    pub(crate) unsafe fn load_memory(&mut self, mr: &ScanBatch) -> Result<(), SiftError> {
+    pub(crate) fn load_memory(&mut self, mr: &ScanBatch) -> Result<(), SiftError> {
         unsafe {
             let arena = self.arena;
             let cur = self.cu_mut();

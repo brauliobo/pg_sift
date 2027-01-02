@@ -65,14 +65,8 @@ pub(crate) fn sift_rs_colw_sel_copy(unit: &SiftColUnitC, base: &SiftColSelC) -> 
     sel.count = base.count;
     Ok(sel)
 }
-fn lane_filter(
-    unit: &SiftColUnitC,
-    leaf: c_int,
-    op: c_int,
-    key: i64,
-    sel: &mut SiftColSelC,
-) -> Result<(), SiftError> {
-    unsafe {
+fn lane_filter(unit: &SiftColUnitC, leaf: c_int, op: c_int, key: i64, sel: &mut SiftColSelC) -> Result<(), SiftError> {
+    {
         if sel.count == 0 {
             return Ok(());
         }
@@ -197,7 +191,7 @@ fn colw_apply(unit: &SiftColUnitC, t: &SiftColWTestC, sel: &mut SiftColSelC) -> 
         Ok(sift_col_sel_count(sel) > 0)
     }
 }
-pub(crate) unsafe fn colw_filter_impl(
+pub(crate) fn colw_filter_impl(
     unit: &SiftColUnitC,
     p: &SiftColPredC,
     sel: &mut SiftColSelC,
@@ -252,7 +246,7 @@ pub(crate) unsafe fn colw_filter_impl(
         Ok(sel.count > 0)
     }
 }
-pub(crate) unsafe fn sift_rs_colw_prune(seg: Segment<'_>, p: &SiftColPredC, keep: &mut [u64]) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_colw_prune(seg: Segment<'_>, p: &SiftColPredC, keep: &mut [u64]) -> Result<(), SiftError> {
     unsafe {
         if (p.op as u32) == SIFT_COL_CMP_NE || (p.op as u32) == SIFT_COL_CMP_NOTIN {
             return Ok(());

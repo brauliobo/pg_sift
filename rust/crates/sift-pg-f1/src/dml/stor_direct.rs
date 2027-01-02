@@ -90,6 +90,18 @@ macro_rules! stor_fns {
         )*
     };
 }
+macro_rules! safe_stor_fns {
+    ($($vis:vis $name:ident $(<$lt:lifetime>)?($($arg:ident: $ty:ty $(=> $raw:expr)?),* $(,)?)
+        -> $ret:ty => $body:expr;)*) => {
+        $(
+            #[allow(clippy::too_many_arguments)]
+            $vis fn $name $(<$lt>)?($($arg: $ty),*) -> Result<$ret, SiftError> {
+                $($(let $arg = $raw;)? )*
+                $body
+            }
+        )*
+    };
+}
 
 pub(super) fn cseg_ver_unit(seg: Segment<'_>, xmin: &mut [u32], cmin: &mut [u32], u: u32) -> Result<(), SiftError> {
     let rows = unit_rows(seg, u)?;
@@ -163,20 +175,6 @@ stor_fns! {
     pub(super) col_close(src: &F1Source<'_> => src.raw.as_ptr()) -> () => call_host(|eb| sift_rs_col_close(src.cast(), eb));
     pub(super) col_next(src: &F1Source<'_> => src.raw.as_ptr(), unit: &mut SiftColUnitC) -> bool =>
         sift_rs_col_next(&mut *src.cast(), unit);
-    pub(super) col_sel_all(unit: &SiftColUnitC, sel: &mut SiftColSelC) -> () =>
-        sift_rs_col_sel_all(unit, sel);
-    pub(super) col_tids(unit: &SiftColUnitC, sel: &SiftColSelC, tids: &mut [CItemPointerData]) -> () =>
-        sift_rs_col_tids(unit, sel, tids);
-    pub(super) col_unit_index<'a>(unit: &SiftColUnitC, context: &'a HostMemCtx) -> Option<&'a SiftColUnitIndexC> => {
-        sift_rs_col_unit_index(unit,context)
-    };
-    pub(super) col_leaf_windowed(col: i64, unit: &SiftColUnitC) -> bool =>
-        sift_rs_col_leaf_windowed(unit,col as c_int);
-    pub(super) col_read(col: i64, unit: &SiftColUnitC, vec: &mut SiftColVecC) -> () =>
-        sift_rs_col_read(unit, col as c_int, None, vec);
-    pub(super) col_read_rows(
-        col: i64, unit: &SiftColUnitC, vec: &mut SiftColVecC, cx: &HostMemCtx, lo: u64, m: u64,
-    ) -> () => sift_rs_col_read_rows(unit,col as c_int,lo as u32,m as u32,vec,cx);
     pub(super) col_unit_filter_inline_text(
         col: i64, unit: &SiftColUnitC, c: &SiftColValueC,
         bits: &mut [u64] => checked_words(bits, unit.nrows)?, op: u64, negate: u64,
@@ -200,22 +198,12 @@ stor_fns! {
         let ords = srcsel_ords(a, rows)?;
         for (dst,tid) in tids.iter_mut().zip(sift_rs_col_row_tids(unit,&ords)?){*dst=tid;}Ok(())
     };
-    pub(super) srcsel_live(
-        a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC,
-        bits: &mut [core::mem::MaybeUninit<u64>] => selection_words(bits, a, cu)?,
-    ) -> () => srcsel_live_impl(a, cu, bits);
-    pub(super) srcsel_vet(
-        a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC,
-        bits: &mut [u64] => selection_words(bits, a, cu)?,
-    ) -> () => srcsel_vet_impl(a, cu, bits);
     pub(super) srcsel_filter_types(
         col: i64, a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC,
         bits: &mut [u64] => selection_words(bits, a, cu)?, typid: u64, astext: u64, types: u64,
     ) -> bool => {
         srcsel_filter_types_impl(a, cu, col as c_int, typid as u32, astext != 0, types as u32, bits)
     };
-    pub(super) srcsel_read(col: i64, a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC, vec: &mut SiftColVecC) -> () =>
-        srcsel_read_impl(a, cu, col as c_int, vec);
     pub(super) f1_unit_head(
         col: i64, unit: &SiftColUnitC, ent: &mut [crate::abi::ws::SiftCHeadEntC], desc: bool,
     ) -> bool => {
@@ -248,16 +236,6 @@ stor_fns! {
         }
         src_def_leaf_impl(cols, i, desc, l)
     };
-    pub(super) srcsel_read_lane(
-        col: i64, a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC, l: &SiftSrcLeafC, buf: &SiftSrcBufC,
-        dict: &mut SiftSrcDictC, vec: &mut SiftSrcVecC,
-    ) -> () => srcsel_read_lane_impl(a, cu, col as c_int, l, buf, dict, vec);
-    pub(super) srcsel_fill(
-        a: &mut SiftSrcSelC<'_>, l: &SiftSrcLeafC, v: &SiftColVecC, buf: &SiftSrcBufC,
-        dict: &mut SiftSrcDictC, vec: &mut SiftSrcVecC,
-    ) -> () => srcsel_fill_impl(a, l, v, buf, dict, vec);
-    pub(super) col_lane_n(col: i64, unit: &SiftColUnitC) -> u64 =>
-        sift_rs_col_lane_n(unit,col as c_int).map(u64::from);
     pub(super) srcsel_vet_needed(cu: &SiftColUnitC) -> bool =>
         srcsel_vet_needed_impl(cu);
     pub(super) cbatch_reset(b: &mut SiftColBatchC, sb: u64) -> () => {
@@ -272,6 +250,42 @@ stor_fns! {
         f1_unit_rows_impl(unit)
             .map(|out| i64::from(out) as u64)
     };
+}
+safe_stor_fns! {
+    pub(super) col_sel_all(unit: &SiftColUnitC, sel: &mut SiftColSelC) -> () =>
+        sift_rs_col_sel_all(unit, sel);
+    pub(super) col_tids(unit: &SiftColUnitC, sel: &SiftColSelC, tids: &mut [CItemPointerData]) -> () =>
+        sift_rs_col_tids(unit, sel, tids);
+    pub(super) col_unit_index<'a>(unit: &SiftColUnitC, context: &'a HostMemCtx) -> Option<&'a SiftColUnitIndexC> => {
+        sift_rs_col_unit_index(unit,context)
+    };
+    pub(super) col_leaf_windowed(col: i64, unit: &SiftColUnitC) -> bool =>
+        sift_rs_col_leaf_windowed(unit,col as c_int);
+    pub(super) col_read(col: i64, unit: &SiftColUnitC, vec: &mut SiftColVecC) -> () =>
+        sift_rs_col_read(unit, col as c_int, None, vec);
+    pub(super) col_read_rows(
+        col: i64, unit: &SiftColUnitC, vec: &mut SiftColVecC, cx: &HostMemCtx, lo: u64, m: u64,
+    ) -> () => sift_rs_col_read_rows(unit,col as c_int,lo as u32,m as u32,vec,cx);
+    pub(super) srcsel_live(
+        a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC,
+        bits: &mut [core::mem::MaybeUninit<u64>] => selection_words(bits, a, cu)?,
+    ) -> () => srcsel_live_impl(a, cu, bits);
+    pub(super) srcsel_vet(
+        a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC,
+        bits: &mut [u64] => selection_words(bits, a, cu)?,
+    ) -> () => srcsel_vet_impl(a, cu, bits);
+    pub(super) srcsel_read(col: i64, a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC, vec: &mut SiftColVecC) -> () =>
+        srcsel_read_impl(a, cu, col as c_int, vec);
+    pub(super) srcsel_read_lane(
+        col: i64, a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC, l: &SiftSrcLeafC, buf: &SiftSrcBufC,
+        dict: &mut SiftSrcDictC, vec: &mut SiftSrcVecC,
+    ) -> () => srcsel_read_lane_impl(a, cu, col as c_int, l, buf, dict, vec);
+    pub(super) srcsel_fill(
+        a: &mut SiftSrcSelC<'_>, l: &SiftSrcLeafC, v: &SiftColVecC, buf: &SiftSrcBufC,
+        dict: &mut SiftSrcDictC, vec: &mut SiftSrcVecC,
+    ) -> () => srcsel_fill_impl(a, l, v, buf, dict, vec);
+    pub(super) col_lane_n(col: i64, unit: &SiftColUnitC) -> u64 =>
+        sift_rs_col_lane_n(unit,col as c_int).map(u64::from);
 }
 pub(super) fn cseg_close(seg: Segment<'_>) -> Result<(), SiftError> {
     cseg_close_impl(seg)
@@ -295,7 +309,7 @@ pub(super) fn zone_point(c: i64, segs: &[Segment<'_>], units: u64) -> Result<Opt
 }
 
 pub fn selection_unit(a: &mut SiftSrcSelC<'_>, cu: &mut SiftColUnitC) -> Result<Option<u32>, SiftError> {
-    unsafe { srcsel_unit_impl(a, cu) }
+    srcsel_unit_impl(a, cu)
 }
 
 pub(super) fn leaf_stats(

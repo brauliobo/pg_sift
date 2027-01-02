@@ -172,7 +172,7 @@ fn gfree_loaded(src: &SiftColSourceC, leaf: c_int, gleaf: c_int) -> bool {
     let n = src.gf_n as usize;
     gleaf < 0 || (src.gf_n == src.gpin_n && src.gf_vals[..n] == src.gpin_vals[..n])
 }
-unsafe fn gfree_open(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Result<bool, SiftError> {
+fn gfree_open(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Result<bool, SiftError> {
     unsafe {
         let mut tok = Vec::new();
         for c in &src.cursors {
@@ -249,7 +249,7 @@ unsafe fn gfree_open(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Res
         Ok(true)
     }
 }
-pub(crate) unsafe fn gord_mem_load_impl(
+pub(crate) fn gord_mem_load_impl(
     src: &mut SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,

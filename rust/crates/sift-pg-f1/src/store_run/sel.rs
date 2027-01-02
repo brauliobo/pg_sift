@@ -60,7 +60,7 @@ fn src_dict_from_col(d: &SiftColDictC) -> SiftSrcDictC {
         }
     }
 }
-unsafe fn nan_values(l: &SiftSrcLeafC, buf: &SiftSrcBufC, vec: &SiftSrcVecC) {
+fn nan_values(l: &SiftSrcLeafC, buf: &SiftSrcBufC, vec: &SiftSrcVecC) {
     if vec.ovf.is_null() || !src_nan_leaf(l) {
         return;
     }
@@ -98,8 +98,8 @@ fn compact_idx(a: &mut SiftSrcSelC<'_>) -> Result<(), SiftError> {
     unsafe { sift_col_sel_idx(&sel, idx.as_mut_ptr()) };
     Ok(())
 }
-pub(crate) unsafe fn srcsel_unit_impl(a: &mut SiftSrcSelC<'_>, cu: &SiftColUnitC) -> Result<Option<u32>, SiftError> {
-    unsafe {
+pub(crate) fn srcsel_unit_impl(a: &mut SiftSrcSelC<'_>, cu: &SiftColUnitC) -> Result<Option<u32>, SiftError> {
+    {
         let Some(filter) = a.keep() else {
             a.nrow = cu.nrows;
             a.compact = false;
@@ -119,15 +119,13 @@ pub(crate) unsafe fn srcsel_unit_impl(a: &mut SiftSrcSelC<'_>, cu: &SiftColUnitC
         Ok(Some(if a.compact { a.sel.count } else { a.nrow }))
     }
 }
-pub(crate) unsafe fn srcsel_read_impl(
+pub(crate) fn srcsel_read_impl(
     a: &SiftSrcSelC<'_>,
     cu: &SiftColUnitC,
     col: c_int,
     vec: &mut SiftColVecC,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if a.compact { sift_rs_col_read_idx(cu, col, a.idx(), vec) } else { sift_rs_col_read(cu, col, None, vec) }
-    }
+    if a.compact { sift_rs_col_read_idx(cu, col, a.idx(), vec) } else { sift_rs_col_read(cu, col, None, vec) }
 }
 fn stored_rows(a: &SiftSrcSelC<'_>, cu: &SiftColUnitC) -> u32 {
     if a.compact || a.has_keep() { a.nrow } else { cu.nrows }
@@ -142,7 +140,7 @@ fn compact_live(bits: &mut [MaybeUninit<u64>], count: usize) {
         last.write(u64::MAX >> (count.wrapping_neg() & 63));
     }
 }
-pub(crate) unsafe fn srcsel_live_impl(
+pub(crate) fn srcsel_live_impl(
     a: &SiftSrcSelC<'_>,
     cu: &SiftColUnitC,
     bits: &mut [MaybeUninit<u64>],
@@ -179,7 +177,7 @@ fn retain(bits: &mut [u64], idx: &[u32], stored: &[u64]) {
         }
     }
 }
-unsafe fn srcsel_stored(
+fn srcsel_stored(
     a: &SiftSrcSelC<'_>,
     cu: &SiftColUnitC,
     bits: &mut [u64],
@@ -214,11 +212,7 @@ pub(crate) unsafe fn srcsel_vet_needed_impl(cu: &SiftColUnitC) -> Result<bool, S
     let av = unsafe { sift_rs_col_unit_allvisible(cu) }?;
     Ok(!av)
 }
-pub(crate) unsafe fn srcsel_vet_impl(
-    a: &SiftSrcSelC<'_>,
-    cu: &SiftColUnitC,
-    bits: &mut [u64],
-) -> Result<(), SiftError> {
+pub(crate) fn srcsel_vet_impl(a: &SiftSrcSelC<'_>, cu: &SiftColUnitC, bits: &mut [u64]) -> Result<(), SiftError> {
     unsafe {
         if srcsel_vet_needed_impl(cu)? {
             srcsel_stored(a, cu, bits, |vs| crate::scan::filter::sift_rs_col_vet(cu, vs).map(|_| ()))?;
@@ -226,11 +220,7 @@ pub(crate) unsafe fn srcsel_vet_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn srcsel_leaf_buf_impl(
-    cxt: McxtRef<'_>,
-    b: &mut SiftSrcLeafBufC,
-    n: usize,
-) -> Result<(), SiftError> {
+pub(crate) fn srcsel_leaf_buf_impl(cxt: McxtRef<'_>, b: &mut SiftSrcLeafBufC, n: usize) -> Result<(), SiftError> {
     unsafe {
         let need = n + SIFT_SRC_PAD;
         if b.cap >= need {
@@ -251,7 +241,7 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn srcsel_fill_impl(
+pub(crate) fn srcsel_fill_impl(
     a: &SiftSrcSelC<'_>,
     l: &SiftSrcLeafC,
     v: &SiftColVecC,
@@ -322,7 +312,7 @@ pub(crate) fn srcsel_ords<'a>(a: &'a SiftSrcSelC<'_>, rows: &[u32]) -> Result<Pg
     }
     Ok(ords)
 }
-pub(crate) unsafe fn srcsel_read_lane_impl(
+pub(crate) fn srcsel_read_lane_impl(
     a: &SiftSrcSelC<'_>,
     cu: &SiftColUnitC,
     col: c_int,
@@ -400,11 +390,9 @@ pub(crate) unsafe fn srcsel_filter_types_impl(
     let mask = (types & SIFT_SRC_JT_ALL) << 1;
     let deftag = stored_tag(typid);
     let mut known = true;
-    unsafe {
-        srcsel_stored(a, cu, bits, |vs| {
-            known = sift_rs_col_filter_types(cu, col, mask, deftag, astext, vs)?;
-            Ok(())
-        })?;
-    }
+    srcsel_stored(a, cu, bits, |vs| {
+        known = sift_rs_col_filter_types(cu, col, mask, deftag, astext, vs)?;
+        Ok(())
+    })?;
     Ok(known)
 }

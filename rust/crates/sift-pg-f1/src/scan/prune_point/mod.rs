@@ -39,7 +39,7 @@ pub fn scan_window_empty(keep: &[u64], p: &PruneRange<'_>) -> bool {
     }
     true
 }
-unsafe fn scan_point_keys(t: &SiftCTestC) -> Option<Vec<i64>> {
+fn scan_point_keys(t: &SiftCTestC) -> Option<Vec<i64>> {
     unsafe {
         match t.kind {
             COL_TEST_SET => {
@@ -146,7 +146,7 @@ fn emit_tids(
 impl ColCursor {
     /// # Safety
     /// This cursor belongs to the source and releases its stream before the arena resets.
-    unsafe fn start_lazy(
+    fn start_lazy(
         &mut self,
         src: &SiftColSourceC,
         pred: c_int,
@@ -170,7 +170,7 @@ impl ColCursor {
         Ok(true)
     }
 }
-unsafe fn prune_point_tids(
+fn prune_point_tids(
     src: &mut SiftColSourceC,
     c: &mut ColCursor,
     i: c_int,
@@ -191,7 +191,7 @@ unsafe fn prune_point_tids(
             }
         }
     }
-    if emit && unsafe { c.start_lazy(src, i, keep, |s, cx| point_stream_open(s, col, keys, cx))? } {
+    if emit && { c.start_lazy(src, i, keep, |s, cx| point_stream_open(s, col, keys, cx))? } {
         return Ok(true);
     }
     let tids = if let Some(hit) = &c.points

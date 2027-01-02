@@ -287,7 +287,7 @@ pub struct SiftRsTestTakeOrGenTupleArgs<'a> {
     pub why: c_int,
     pub out: &'a mut usize,
 }
-pub fn sift_rs_test_take_or_gen_tuple(
+pub unsafe fn sift_rs_test_take_or_gen_tuple(
     SiftRsTestTakeOrGenTupleArgs {
         fcinfo,
         mode,

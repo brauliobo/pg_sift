@@ -82,7 +82,7 @@ fn prune_groups(
     }
     Ok(done)
 }
-pub(super) unsafe fn prune_test(
+pub(super) fn prune_test(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
     p: &SiftColPredC,
@@ -118,7 +118,7 @@ fn is_key_test(t: &SiftCTestC) -> bool {
             COL_TEST_NONE | COL_TEST_NON_NULL | COL_TEST_RANGE | COL_TEST_NOT_RANGE | COL_TEST_SET | COL_TEST_NOT_SET
         )
 }
-unsafe fn prune_set_meets(
+fn prune_set_meets(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
     preds: &[SiftColPredC],
@@ -174,7 +174,7 @@ unsafe fn prune_set_meets(
         Ok(())
     }
 }
-unsafe fn prune_preds(
+fn prune_preds(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
     preds: &[SiftColPredC],
@@ -313,7 +313,7 @@ pub(in crate::scan) struct Pruning<'a> {
 impl<'a> Pruning<'a> {
     /// # Safety
     /// All nested predicates, values and child arrays remain readable for the scan.
-    pub(in crate::scan) unsafe fn new(preds: &'a [SiftColPredC], kids: &'a [SiftColPruneC]) -> Self {
+    pub(in crate::scan) fn new(preds: &'a [SiftColPredC], kids: &'a [SiftColPruneC]) -> Self {
         Self { preds, kids, any: false }
     }
     fn children(self) -> impl Iterator<Item = Self> {
@@ -328,7 +328,7 @@ impl<'a> Pruning<'a> {
     }
     /// # Safety
     /// The cursor and segment belong to this source, with its scan arena active.
-    unsafe fn apply(
+    fn apply(
         self,
         src: &mut SiftColSourceC,
         seg: Segment<'_>,
@@ -338,13 +338,17 @@ impl<'a> Pruning<'a> {
         cached: bool,
     ) -> Result<(), SiftError> {
         // SAFETY: the tree holds the scan predicates for every segment.
-        unsafe { prune_preds(src, seg, self.preds, keep, pr, top, cached)? };
+        {
+            prune_preds(src, seg, self.preds, keep, pr, top, cached)?
+        };
         if self.any {
             let mut any = vec![0; keep.len()];
             let mut kid = vec![0; keep.len()];
             for child in self.children() {
                 kid.copy_from_slice(keep);
-                unsafe { child.apply(src, seg, &mut kid, pr, None, false)? };
+                {
+                    child.apply(src, seg, &mut kid, pr, None, false)?
+                };
                 for (dst, word) in any.iter_mut().zip(&kid) {
                     *dst |= word;
                 }
@@ -352,7 +356,9 @@ impl<'a> Pruning<'a> {
             keep.copy_from_slice(&any);
         } else {
             for child in self.children() {
-                unsafe { child.apply(src, seg, keep, pr, None, false)? };
+                {
+                    child.apply(src, seg, keep, pr, None, false)?
+                };
             }
         }
         Ok(())
@@ -369,13 +375,13 @@ pub(crate) struct PredicateKey {
     test: Option<SiftCTestC>,
 }
 impl PredicateKey {
-    pub(super) unsafe fn capture(p: &SiftColPredC, store: u8) -> Self {
+    pub(super) fn capture(p: &SiftColPredC, store: u8) -> Self {
         let values = unsafe { crate::guard::opt_slice(p.vals, p.nvals.max(0) as usize) };
         let text = (!matches!(store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8))
             .then(|| values.iter().map(|v| Box::from(v.str_bytes())).collect());
         Self { col: p.col, op: p.op, collid: p.collid, exc_pass: p.exc_pass, values: values.to_vec(), text, test: None }
     }
-    pub(super) unsafe fn matches(&self, p: &SiftColPredC) -> bool {
+    pub(super) fn matches(&self, p: &SiftColPredC) -> bool {
         if self.col != p.col
             || self.op != p.op
             || self.collid != p.collid
@@ -409,7 +415,7 @@ impl ZoneKey {
     fn capture(z: Pruning<'_>, cols: &[SiftColDef]) -> Self {
         Self {
             any: z.any,
-            preds: z.preds.iter().map(|p| unsafe { PredicateKey::capture(p, cols[p.col as usize].store) }).collect(),
+            preds: z.preds.iter().map(|p| PredicateKey::capture(p, cols[p.col as usize].store)).collect(),
             kids: z.children().map(|kid| Self::capture(kid, cols)).collect(),
         }
     }
@@ -417,7 +423,7 @@ impl ZoneKey {
         self.any == z.any
             && self.preds.len() == z.preds.len()
             && self.kids.len() == z.kids.len()
-            && self.preds.iter().zip(z.preds).all(|(key, p)| unsafe { key.matches(p) })
+            && self.preds.iter().zip(z.preds).all(|(key, p)| key.matches(p))
             && self.kids.iter().zip(z.children()).all(|(key, kid)| key.matches(kid))
     }
 }

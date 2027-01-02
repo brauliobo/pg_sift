@@ -32,7 +32,7 @@ fn range_any(bits: &[u64], lo: u32, hi: u32) -> bool {
     }
     false
 }
-pub(crate) unsafe fn make_test_impl(
+pub(crate) fn make_test_impl(
     tests_made: &mut u64,
     def: &SiftColDef,
     dict: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftCDictC>>,
@@ -70,7 +70,7 @@ impl ScanUnit<'_, '_> {
                 || !(nulls_in != 0 && none_bit != jnull_bit)
                     && !(mixed && vals_in != 0 && (mask & TYPES_VALS) != 0 && (mask & TYPES_VALS) != TYPES_VALS))
     }
-    unsafe fn chunk_filter(
+    fn chunk_filter(
         &mut self,
         p: &SiftColPredC,
         p2: Option<&SiftColPredC>,
@@ -183,7 +183,7 @@ impl ScanUnit<'_, '_> {
         Ok(true)
     }
 }
-unsafe fn filter_impl(
+fn filter_impl(
     unit: &SiftColUnitC,
     preds: &[SiftColPredC],
     sel: &mut SiftColSelC,
@@ -248,9 +248,9 @@ pub(crate) unsafe fn sift_rs_col_filter(
     preds: &[SiftColPredC],
     sel: &mut SiftColSelC,
 ) -> Result<bool, SiftError> {
-    unsafe { filter_impl(unit, preds, sel, None) }
+    filter_impl(unit, preds, sel, None)
 }
-pub unsafe fn sift_rs_col_filter_points(
+pub fn sift_rs_col_filter_points(
     unit: &SiftColUnitC,
     preds: &[SiftColPredC],
     sel: &mut SiftColSelC,
@@ -266,15 +266,15 @@ pub unsafe fn sift_rs_col_filter_points(
         Ok((filter_impl(unit, preds, sel, skip)?, skip.is_some()))
     }
 }
-pub(crate) unsafe fn sift_rs_col_filter_lane(
+pub(crate) fn sift_rs_col_filter_lane(
     unit: &SiftColUnitC,
     p: &SiftColPredC,
     sel: &mut SiftColSelC,
 ) -> Result<bool, SiftError> {
-    unsafe { ScanUnit::from_unit(unit).chunk_filter(p, None, sel, None, &mut false) }
+    ScanUnit::from_unit(unit).chunk_filter(p, None, sel, None, &mut false)
 }
 /// Keeps the selected rows whose value has a type in `tagmask`; false when the types of the leaf are unknown.
-pub(crate) unsafe fn sift_rs_col_filter_types(
+pub(crate) fn sift_rs_col_filter_types(
     unit: &SiftColUnitC,
     col: c_int,
     tagmask: u32,
@@ -292,13 +292,13 @@ pub(crate) unsafe fn sift_rs_col_filter_types(
     }
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_rs_col_ovf_bits(unit: &SiftColUnitC, col: c_int, bits: &mut [u64]) -> Result<(), SiftError> {
-    unsafe {
+pub(crate) fn sift_rs_col_ovf_bits(unit: &SiftColUnitC, col: c_int, bits: &mut [u64]) -> Result<(), SiftError> {
+    {
         let mut r = ScanUnit::from_unit(unit);
         r.ovf_bits(col, bits, unit.nrows).map(|_| ())
     }
 }
-pub unsafe fn sift_rs_col_filter_group(
+pub fn sift_rs_col_filter_group(
     unit: &SiftColUnitC,
     gp: &SiftColGroupPredC,
     sel: &mut SiftColSelC,
@@ -347,15 +347,15 @@ pub unsafe fn sift_rs_col_filter_group(
         Ok(sel.count > 0)
     }
 }
-pub unsafe fn sift_rs_col_filter_tids(
+pub fn sift_rs_col_filter_tids(
     unit: &SiftColUnitC,
     filter: &sift_pg_core::sys::root::filter::SiftFilter,
     sel: &mut SiftColSelC,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe { crate::scan::filter_tids_pg_try(unit, filter, sel) }
+    crate::scan::filter_tids_pg_try(unit, filter, sel)
 }
 pub use crate::scan::tid_visibility::vet_pg_try as sift_rs_col_vet;
-pub unsafe fn sift_col_unit_bridge_may(unit: &SiftColUnitC, bridge: Option<&SiftTidBridge>) -> bool {
+pub fn sift_col_unit_bridge_may(unit: &SiftColUnitC, bridge: Option<&SiftTidBridge>) -> bool {
     unsafe {
         let cu = ColUnit::borrow(unit);
         cu.v.keyed()

@@ -41,7 +41,7 @@ pub struct SiftRsTestSegInspectArgs<'a> {
     pub op_code: c_int,
 }
 /// `which`: 0=segment_keys, 1=cuts, 2=mirror, 3=dict_tsig, 4=dict_count,
-pub fn sift_rs_test_seg_inspect(
+pub unsafe fn sift_rs_test_seg_inspect(
     SiftRsTestSegInspectArgs {
         which,
         rsi,

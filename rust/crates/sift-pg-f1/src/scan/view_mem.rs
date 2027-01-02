@@ -32,7 +32,7 @@ pub struct ColViewHdrC {
     ends: bool,
 }
 
-pub(crate) unsafe fn scan_view_load_impl(
+pub(crate) fn scan_view_load_impl(
     src: &mut SiftColSourceC,
     heap: &HostRel,
     view: Option<PgRef<'_, ColViewHdrC>>,
@@ -63,14 +63,14 @@ pub(crate) unsafe fn scan_view_load_impl(
 pub fn sift_col_view_size(src: &SiftColSourceC) -> usize {
     COLVIEW_DIR_OFF + dir_bytes(src.directory())
 }
-pub(crate) unsafe fn sift_col_view_export(src: &SiftColSourceC, buf: &mut [core::mem::MaybeUninit<u8>]) {
+pub(crate) fn sift_col_view_export(src: &SiftColSourceC, buf: &mut [core::mem::MaybeUninit<u8>]) {
     let (header, dir) = buf.split_at_mut(COLVIEW_DIR_OFF);
     unsafe {
         header.as_mut_ptr().cast::<ColViewHdrC>().write_unaligned(ColViewHdrC { heap_sbs: src.heap_sbs, ends: true });
         dir.copy_from_slice(opt_slice(src.dir.cast(), dir_bytes(src.directory())));
     }
 }
-pub(crate) unsafe fn scan_load_wbuf_keys_impl(
+pub(crate) fn scan_load_wbuf_keys_impl(
     src: &mut SiftColSourceC,
     keys: Option<&SiftCWbufKeysC>,
 ) -> Result<(), SiftError> {
@@ -107,10 +107,10 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_scan_load_wbuf(src: &mut SiftColSourceC) -> Result<(), sift_host::SiftError> {
-    unsafe { scan_load_wbuf_keys_impl(src, None) }
+pub fn sift_rs_scan_load_wbuf(src: &mut SiftColSourceC) -> Result<(), sift_host::SiftError> {
+    scan_load_wbuf_keys_impl(src, None)
 }
-pub unsafe fn scan_load_mem_impl(src: &mut SiftColSourceC, preds: &[SiftColPredC]) -> Result<(), SiftError> {
+pub fn scan_load_mem_impl(src: &mut SiftColSourceC, preds: &[SiftColPredC]) -> Result<(), SiftError> {
     unsafe {
         let (flags, index, mem_partial, mem_loaded, mem_keys) =
             { (src.flags, src.storage(), src.mem_partial, src.mem_loaded, src.mem_keys) };
@@ -182,7 +182,7 @@ pub unsafe fn scan_load_mem_impl(src: &mut SiftColSourceC, preds: &[SiftColPredC
     }
 }
 pub use self::scan_load_mem_impl as sift_rs_scan_load_mem;
-pub(crate) unsafe fn col_hf_block_any_impl(src: &mut SiftColSourceC, blk: u32) -> Result<bool, SiftError> {
+pub(crate) fn col_hf_block_any_impl(src: &mut SiftColSourceC, blk: u32) -> Result<bool, SiftError> {
     {
         let Some(slot) = src.hfblocks.slot(src.hfgen, blk) else { return col_hf_deleted_impl(src, blk, 1, None) };
         if let Some(any) = src.hfblocks.entry(slot).any {
@@ -194,7 +194,7 @@ pub(crate) unsafe fn col_hf_block_any_impl(src: &mut SiftColSourceC, blk: u32) -
         Ok(any)
     }
 }
-pub(crate) unsafe fn col_hf_block_gone_impl(
+pub(crate) fn col_hf_block_gone_impl(
     src: &mut SiftColSourceC,
     blk: u32,
     gone: &mut [u64; SIFT_OFFMASK_WORDS],
@@ -215,6 +215,6 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
         Ok(ok)
     }
 }
-pub unsafe fn sift_rs_col_dv_open(src: &mut SiftColSourceC) -> Result<(), SiftError> {
+pub fn sift_rs_col_dv_open(src: &mut SiftColSourceC) -> Result<(), SiftError> {
     call_host(|eb| dvec_open_try(src, eb))
 }

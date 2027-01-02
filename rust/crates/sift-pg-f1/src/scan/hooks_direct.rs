@@ -6,7 +6,7 @@ use crate::seg::sets::prune_sets;
 
 use sift_host::SiftError;
 
-pub(crate) unsafe fn cseg_prune_full_try(
+pub(crate) fn cseg_prune_full_try(
     seg: Segment<'_>,
     col: c_int,
     t: &SiftCTestC,
@@ -16,11 +16,9 @@ pub(crate) unsafe fn cseg_prune_full_try(
 ) -> Result<(), SiftError> {
     let words = (pr.uhi.min(seg.nsb) as usize).div_ceil(64);
     let cut = &mut pr.setcut[..words];
-    seg_checked(seg, |s| {
-        crate::seg::prune::prune_units(s, col, t, &mut keep[..words], pr.ulo..pr.uhi, cut, sets)
-    })
+    seg_checked(seg, |s| crate::seg::prune::prune_units(s, col, t, &mut keep[..words], pr.ulo..pr.uhi, cut, sets))
 }
-pub(crate) unsafe fn cseg_prune_sets_try(
+pub(crate) fn cseg_prune_sets_try(
     seg: Segment<'_>,
     col: c_int,
     t: &SiftCTestC,

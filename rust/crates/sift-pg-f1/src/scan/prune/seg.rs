@@ -1,10 +1,7 @@
 use super::*;
 use crate::seg::segment::Segment;
 use sift_abi::bits::{bit_set, bit_test, words_for};
-pub(in crate::scan) unsafe fn scan_keep_cached_impl(
-    src: &mut SiftColSourceC,
-    tree: Pruning<'_>,
-) -> Result<bool, SiftError> {
+pub(in crate::scan) fn scan_keep_cached_impl(src: &mut SiftColSourceC, tree: Pruning<'_>) -> Result<bool, SiftError> {
     {
         let (cols, flags) = (src.schema().cols(), src.flags);
         if !tree.preds.is_empty() && flags & SIFT_COLO_POINTS != 0 && flags & SIFT_COLO_POINT_ROWS == 0
@@ -22,7 +19,7 @@ pub(in crate::scan) unsafe fn scan_keep_cached_impl(
         Ok(true)
     }
 }
-unsafe fn prune_points_once(
+fn prune_points_once(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
     c: &mut ColCursor,
@@ -64,7 +61,7 @@ unsafe fn prune_points_once(
         res
     }
 }
-unsafe fn prune_new_words(
+fn prune_new_words(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
     c: &mut ColCursor,
@@ -91,12 +88,14 @@ unsafe fn prune_new_words(
             e = k + 1;
         }
         let mut br = PruneRange { ulo: w * 64, uhi: (e * 64).min(nsb), setcut: &mut c.cache.setcut };
-        unsafe { tree.apply(src, seg, &mut c.cache.keep, &mut br, None, true)? };
+        {
+            tree.apply(src, seg, &mut c.cache.keep, &mut br, None, true)?
+        };
         w = e;
     }
     Ok(())
 }
-pub(in crate::scan) unsafe fn scan_prune_segment_impl(
+pub(in crate::scan) fn scan_prune_segment_impl(
     src: &mut SiftColSourceC,
     c: &mut ColCursor,
     tree: Pruning<'_>,

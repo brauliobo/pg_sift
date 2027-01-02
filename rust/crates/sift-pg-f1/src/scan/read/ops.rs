@@ -6,19 +6,19 @@ use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::ffi::CItemPointerData;
 
 use sift_pg_base::zero::FromZeros;
-pub(crate) unsafe fn sift_rs_col_read_idx(
+pub(crate) fn sift_rs_col_read_idx(
     unit: &SiftColUnitC,
     col: c_int,
     rows: &[u32],
     vec: &mut SiftColVecC,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let mut r = ScanUnit::from_unit(unit);
         let arena = r.arena;
         r.read_idx(col, Some(rows), rows.len() as u32, arena, false, vec)
     }
 }
-pub unsafe fn sift_rs_col_read(
+pub fn sift_rs_col_read(
     unit: &SiftColUnitC,
     col: c_int,
     sel: Option<&SiftColSelC>,
@@ -31,10 +31,12 @@ pub unsafe fn sift_rs_col_read(
         r.read_sel(col, sel, arena, false, vec)
     }
 }
-pub unsafe fn sift_col_unit_lazy_dict(unit: &SiftColUnitC, on: bool) {
-    unsafe { ScanUnit::from_unit(unit).cu_mut().dict_lazy = on };
+pub fn sift_col_unit_lazy_dict(unit: &SiftColUnitC, on: bool) {
+    {
+        ScanUnit::from_unit(unit).cu_mut().dict_lazy = on
+    };
 }
-pub unsafe fn sift_rs_col_unit_dict_match<'a>(
+pub fn sift_rs_col_unit_dict_match<'a>(
     unit: &SiftColUnitC,
     col: c_int,
     op: c_int,
@@ -90,7 +92,7 @@ pub unsafe fn sift_rs_col_unit_filter_inline_text(
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_col_read_text(
+pub fn sift_rs_col_read_text(
     unit: &SiftColUnitC,
     col: c_int,
     sel: &SiftColSelC,
@@ -133,8 +135,8 @@ pub unsafe fn sift_rs_col_read_text(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_leaf_windowed(unit: &SiftColUnitC, col: c_int) -> Result<bool, SiftError> {
-    unsafe {
+pub fn sift_rs_col_leaf_windowed(unit: &SiftColUnitC, col: c_int) -> Result<bool, SiftError> {
+    {
         let r = ScanUnit::from_unit(unit);
         let def = &r.src().schema().cols()[col as usize];
         if r.cu().seg.is_none() || def.parent >= 0 {
@@ -147,7 +149,7 @@ pub unsafe fn sift_rs_col_leaf_windowed(unit: &SiftColUnitC, col: c_int) -> Resu
         }
     }
 }
-pub unsafe fn sift_rs_col_read_rows(
+pub fn sift_rs_col_read_rows(
     unit: &SiftColUnitC,
     col: c_int,
     lo: u32,
@@ -155,7 +157,7 @@ pub unsafe fn sift_rs_col_read_rows(
     vec: &mut SiftColVecC,
     cx: McxtRef<'_>,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let mut r = ScanUnit::from_unit(unit);
         let idx: Vec<_> = (0..m).map(|k| lo + k).collect();
         let rows = Some(idx.as_slice());
@@ -167,14 +169,14 @@ pub unsafe fn sift_rs_col_read_rows(
         }
     }
 }
-pub unsafe fn sift_rs_col_lane_n(unit: &SiftColUnitC, col: c_int) -> Result<u32, SiftError> {
-    unsafe {
+pub fn sift_rs_col_lane_n(unit: &SiftColUnitC, col: c_int) -> Result<u32, SiftError> {
+    {
         let mut r = ScanUnit::from_unit(unit);
         let parent = r.src().schema().cols()[col as usize].parent;
         Ok(if parent < 0 { r.cu().v.nrows() } else { r.ensure_group(i32::from(parent))?.1.nelems })
     }
 }
-pub(crate) unsafe fn sift_rs_col_read_lane(
+pub(crate) fn sift_rs_col_read_lane(
     unit: &SiftColUnitC,
     col: c_int,
     lane: c_int,
@@ -253,8 +255,8 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_group_offsets(unit: &SiftColUnitC, col: c_int) -> Result<Option<&[u32]>, SiftError> {
-    unsafe {
+pub fn sift_rs_col_group_offsets(unit: &SiftColUnitC, col: c_int) -> Result<Option<&[u32]>, SiftError> {
+    {
         let mut r = ScanUnit::from_unit(unit);
         if r.src().schema().cols()[col as usize].kind != SIFT_COLK_GROUP {
             return Ok(None);
@@ -262,8 +264,8 @@ pub unsafe fn sift_rs_col_group_offsets(unit: &SiftColUnitC, col: c_int) -> Resu
         Ok(Some(r.ensure_group(col)?.1.starts))
     }
 }
-pub(crate) unsafe fn sift_col_unit_ref(unit: &SiftColUnitC) -> Option<(Segment<'_>, u32)> {
-    unsafe {
+pub(crate) fn sift_col_unit_ref(unit: &SiftColUnitC) -> Option<(Segment<'_>, u32)> {
+    {
         let cu = ColUnit::borrow(unit);
         Some((cu.seg?, cu.u))
     }
@@ -272,19 +274,19 @@ pub(crate) unsafe fn sift_rs_col_row_tids(
     unit: &SiftColUnitC,
     ords: &[u32],
 ) -> Result<impl Iterator<Item = CItemPointerData> + use<>, SiftError> {
-    row_tids(unsafe { ScanUnit::from_unit(unit) }.cu_mut(), ords)
+    row_tids({ ScanUnit::from_unit(unit) }.cu_mut(), ords)
 }
 fn row_tids(cu: &mut ColUnit<'_>, ords: &[u32]) -> Result<impl Iterator<Item = CItemPointerData> + use<>, SiftError> {
     let mut keys = vec![0; ords.len()];
     cu.v.row_keys(cu.sb, ords, &mut keys)?;
     Ok(keys.into_iter().map(key_to_tid))
 }
-pub unsafe fn sift_rs_col_tids(
+pub fn sift_rs_col_tids(
     unit: &SiftColUnitC,
     sel: &SiftColSelC,
     tids: &mut [CItemPointerData],
 ) -> Result<(), SiftError> {
-    let mut r = unsafe { ScanUnit::from_unit(unit) };
+    let mut r = { ScanUnit::from_unit(unit) };
     let (n, count) = (sel.n, sel.count);
     let dst = tids.get_mut(..count as usize).ok_or_else(|| SiftError::invariant("short TID buffer"))?;
     let bits = unsafe { opt_slice(sel.bits, n.div_ceil(64) as usize) };
@@ -311,11 +313,11 @@ pub unsafe fn sift_rs_col_tids(
     Ok(())
 }
 pub use crate::core::unit_view::PlainIndex as SiftColUnitIndexC;
-pub(crate) unsafe fn sift_rs_col_unit_index<'a>(
+pub(crate) fn sift_rs_col_unit_index<'a>(
     unit: &SiftColUnitC,
     cx: McxtRef<'a>,
 ) -> Result<Option<&'a SiftColUnitIndexC>, SiftError> {
-    let cu = unsafe { ColUnit::borrow(unit) };
+    let cu = { ColUnit::borrow(unit) };
     let Some(v) = cu.v.clone_plain_in(cx)? else {
         return Ok(None);
     };

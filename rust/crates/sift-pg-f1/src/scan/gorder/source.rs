@@ -39,12 +39,12 @@ impl<'a> OrdSource<'a> {
                 let mut leaf = leaf.borrow_mut();
                 let bytes = sub::leaf_str(seg, &mut leaf, slot, key as u32)?;
                 // SAFETY: the open segment retains its string dictionary for the scan.
-                Ok(unsafe { Str::from_dictionary(bytes).for_scan() })
+                Ok({ Str::from_dictionary(bytes).for_scan() })
             }),
             Self::Mem(order) => {
                 let order = order.borrow();
                 let text = order.text.as_ref().ok_or_else(|| SiftError::invariant("a string of a number order"))?;
-                Ok(unsafe { text.strs[key as usize].for_scan() })
+                Ok({ text.strs[key as usize].for_scan() })
             }
         }
     }

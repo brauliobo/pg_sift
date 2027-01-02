@@ -49,7 +49,7 @@ fn sel_next(bits: &[u64], from: u32) -> u32 {
     w * 64 + m.trailing_zeros()
 }
 /// Narrows the selection to the rows whose address the filter holds, and says whether any is left.
-pub(crate) unsafe fn filter_tids_pg_try(
+pub(crate) fn filter_tids_pg_try(
     unit: &SiftColUnitC,
     filter: &SiftFilter,
     sel: &mut SiftColSelC,
@@ -364,7 +364,7 @@ impl ScanUnit<'_, '_> {
                 n += 1;
             }
             src.cnt.rows_vetted += n;
-            if hf && unsafe { col_hf_filter_page_impl(src, blk, &mut offmask)? } {
+            if hf && { col_hf_filter_page_impl(src, blk, &mut offmask)? } {
                 src.cnt.rows_log += n;
                 hf_taken_add(n as i64);
             } else {
@@ -395,7 +395,7 @@ impl ScanUnit<'_, '_> {
         Ok(sel_bits.iter().map(|w| w.count_ones()).sum())
     }
 }
-pub unsafe fn vet_pg_try(unit: &SiftColUnitC, sel: &mut SiftColSelC) -> Result<bool, SiftError> {
+pub fn vet_pg_try(unit: &SiftColUnitC, sel: &mut SiftColSelC) -> Result<bool, SiftError> {
     unsafe {
         let mut r = ScanUnit::from_unit(unit);
         let bits =

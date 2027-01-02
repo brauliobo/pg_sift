@@ -4,7 +4,7 @@ use crate::scan::gorder::ColGOrdMemC;
 use sift_pg_base::pg::PgBox;
 use sift_pg_base::pg::RelFields;
 use std::hash::{DefaultHasher, Hash, Hasher};
-unsafe fn gkept_current(src: &mut SiftColSourceC, of: MemKey, collid: u32) -> Result<Option<OrderPin>, SiftError> {
+fn gkept_current(src: &mut SiftColSourceC, of: MemKey, collid: u32) -> Result<Option<OrderPin>, SiftError> {
     unsafe {
         let Some(mut handle) = gkept_find(src, of, collid).and_then(|i| GKEPT.with(|slots| slots[i].get())) else {
             return Ok(None);
@@ -24,7 +24,7 @@ unsafe fn gkept_current(src: &mut SiftColSourceC, of: MemKey, collid: u32) -> Re
         Ok(Some(pin))
     }
 }
-unsafe fn gkept_keep(mut k: PgBox<'static, GOrdKept>) -> Result<OrderPin, SiftError> {
+fn gkept_keep(mut k: PgBox<'static, GOrdKept>) -> Result<OrderPin, SiftError> {
     unsafe {
         let parent = gkept_context()?;
         crate::leaf::write_buffer_hooks::MemoryContextSetParent(k.cx, parent.as_ptr());
@@ -55,7 +55,7 @@ unsafe fn gkept_keep(mut k: PgBox<'static, GOrdKept>) -> Result<OrderPin, SiftEr
     }
 }
 /// A record of the order `g`, which the context `cx` holds, that later statements can use.
-unsafe fn gkept_new(
+fn gkept_new(
     src: &SiftColSourceC,
     cx: McxtRef<'static>,
     g: NonNull<core::cell::RefCell<ColGOrdMemC>>,
@@ -85,7 +85,7 @@ unsafe fn gkept_new(
         cx.boxed(kept)
     }
 }
-pub(in crate::scan) unsafe fn store_order(
+pub(in crate::scan) fn store_order(
     src: &SiftColSourceC,
     cx: McxtRef<'static>,
     order: BuiltOrder,
@@ -97,7 +97,7 @@ pub(in crate::scan) unsafe fn store_order(
     if !cache || mcxt_mem_allocated(cx) as usize > GKEPT_BYTES {
         return Ok(OrderPin::local(order));
     }
-    unsafe {
+    {
         let mut k = gkept_new(src, cx, NonNull::from(order.leak()), of, collid)?;
         if let Some(tok) = free {
             k.free = Some(cx.copy_slice(tok)?);
@@ -235,11 +235,7 @@ fn gpart_fill(
     let part = GOrdPart { cx: cx_ptr, used, db, rel, tok, leaf, gleaf, mask, gval, gid, vs, ns, pv, pn };
     Ok(Some(cx.boxed(part)?))
 }
-unsafe fn gpart_build(
-    src: &SiftColSourceC,
-    leaf: c_int,
-    gleaf: c_int,
-) -> Result<Option<PgBox<'static, GOrdPart>>, SiftError> {
+fn gpart_build(src: &SiftColSourceC, leaf: c_int, gleaf: c_int) -> Result<Option<PgBox<'static, GOrdPart>>, SiftError> {
     unsafe {
         let cx = pg::cache_create_context_in(sift_host_current_mcxt(), c"sift cache write buffer groups".as_ptr())?;
         let built = gpart_fill(src, sift_pg_base::pg::context(cx), leaf, gleaf).and_then(|part| {
@@ -255,7 +251,7 @@ unsafe fn gpart_build(
     }
 }
 /// The partition of the buffered rows by group, built when the same pair is asked often enough.
-unsafe fn gpart_order(src: &SiftColSourceC, of: MemKey, cx: McxtRef<'static>) -> Result<Option<BuiltOrder>, SiftError> {
+fn gpart_order(src: &SiftColSourceC, of: MemKey, cx: McxtRef<'static>) -> Result<Option<BuiltOrder>, SiftError> {
     unsafe {
         if !gkept_named(src) {
             return Ok(None);
@@ -298,7 +294,7 @@ fn gord_mem_part(p: &GOrdPart, of: MemKey, cx: McxtRef<'static>) -> Result<Built
     sorted.sort_unstable();
     ColGOrdMemC::build(cx, of, values, sorted.iter().copied(), None)
 }
-pub(crate) unsafe fn gord_mem_impl(
+pub(crate) fn gord_mem_impl(
     src: &mut SiftColSourceC,
     of: MemKey,
     rows: u64,

@@ -187,7 +187,7 @@ fn select_unit(
     flags: c_int,
     sel: &mut SiftColSelC,
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         sift_rs_col_sel_all(unit, sel)?;
         let (ok, _) = sift_rs_col_filter_points(unit, top, sel)?;
         if !ok {
@@ -205,7 +205,7 @@ fn select_unit(
         sift_rs_col_vet(unit, sel)
     }
 }
-pub unsafe fn sift_rs_test_col_tids(
+pub fn sift_rs_test_col_tids(
     rsi: PgRef<'_, ReturnSetInfo>,
     src: &mut SiftColSourceC,
     top: &[SiftColPredC],
@@ -214,7 +214,7 @@ pub unsafe fn sift_rs_test_col_tids(
     sb_shift: u32,
     cb: &QueryTestCbs,
 ) -> Result<(), SiftError> {
-    unsafe {
+    {
         let chunk = if (flags >> 8) != 0 { (flags >> 8) as u32 } else { 128 };
         let keys = sift_col_point_tids(src);
         let emit_keys = |ks: &[u64]| -> Result<(), SiftError> {
@@ -285,7 +285,7 @@ pub fn sift_rs_test_col_zones(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_test_col_types(
+pub fn sift_rs_test_col_types(
     rsi: PgRef<'_, ReturnSetInfo>,
     src: &mut SiftColSourceC,
     ncols: c_int,
@@ -326,7 +326,7 @@ pub unsafe fn sift_rs_test_col_types(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_test_col_pagg_fold(
+pub fn sift_rs_test_col_pagg_fold(
     src: &mut SiftColSourceC,
     sc: &SiftColSchema,
     dim: c_int,

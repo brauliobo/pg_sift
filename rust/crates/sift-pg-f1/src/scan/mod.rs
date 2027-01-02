@@ -134,7 +134,7 @@ pub(crate) struct PointCache {
 impl ColCursor {
     /// # Safety
     /// The open segment must outlive the source that stores this cursor.
-    pub(crate) unsafe fn new(seg: crate::seg::segment::Segment<'_>) -> Self {
+    pub(crate) fn new(seg: crate::seg::segment::Segment<'_>) -> Self {
         Self {
             segment: core::ptr::NonNull::from(seg.record()),
             cached: false,

@@ -133,11 +133,7 @@ fn gord_collect(
     Ok(true)
 }
 /// What a kept order remembers of the buffered rows it was built over.
-unsafe fn copy_wbuf_cov_and_tokens(
-    k: &mut GOrdKept,
-    src: &SiftColSourceC,
-    cx: McxtRef<'static>,
-) -> Result<(), SiftError> {
+fn copy_wbuf_cov_and_tokens(k: &mut GOrdKept, src: &SiftColSourceC, cx: McxtRef<'static>) -> Result<(), SiftError> {
     unsafe {
         let mems = &src.mem;
         let mut batches = ctx_slice(cx, mems.len(), ptr::null())?;
@@ -186,7 +182,7 @@ fn gkept_unslot(k: &GOrdKept) {
 fn gpart_used() -> u64 {
     GPART.with(Cell::get).map_or(u64::MAX, |p| unsafe { p.as_ref().used })
 }
-unsafe fn gkept_drop(k: &mut GOrdKept) {
+fn gkept_drop(k: &mut GOrdKept) {
     gkept_unslot(k);
     k.kept = false;
     gkept_stat_bump(3);
@@ -195,7 +191,7 @@ unsafe fn gkept_drop(k: &mut GOrdKept) {
         unsafe { sift_cache_delete_context(k.cx) };
     }
 }
-unsafe fn gpart_free() {
+fn gpart_free() {
     if let Some(p) = GPART.with(Cell::take) {
         unsafe { sift_cache_delete_context(p.as_ref().cx) };
     }
@@ -286,11 +282,7 @@ fn gkept_find(src: &SiftColSourceC, of: MemKey, collid: u32) -> Option<usize> {
             && k.tok.as_deref().is_some_and(|t| t.iter().map(|t| t.serial).eq(wtok.iter().map(|t| t.serial)))
     })
 }
-unsafe fn gkept_extend_in(
-    src: &mut SiftColSourceC,
-    k: &mut GOrdKept,
-    ncx: McxtRef<'static>,
-) -> Result<bool, SiftError> {
+fn gkept_extend_in(src: &mut SiftColSourceC, k: &mut GOrdKept, ncx: McxtRef<'static>) -> Result<bool, SiftError> {
     unsafe {
         let handle = k.g;
         let g = &mut *handle.as_ref().borrow_mut();
@@ -372,7 +364,7 @@ unsafe fn gkept_extend_in(
         Ok(true)
     }
 }
-unsafe fn gkept_extend(src: &mut SiftColSourceC, k: &mut GOrdKept) -> Result<bool, SiftError> {
+fn gkept_extend(src: &mut SiftColSourceC, k: &mut GOrdKept) -> Result<bool, SiftError> {
     unsafe {
         let cur = sift_host_current_mcxt();
         let ncx = pg::cache_create_context_in(cur, c"sift cache write buffer order extension".as_ptr())?;

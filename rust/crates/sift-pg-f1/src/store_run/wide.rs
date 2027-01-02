@@ -202,7 +202,7 @@ fn numeric_entry(
         text_numeric_try(txt, out)
     }
 }
-pub(crate) unsafe fn srcwide_build_impl(
+pub(crate) fn srcwide_build_impl(
     w: &mut SiftSrcWideC,
     def: &SiftColDef,
     lanes: &[SiftColVecC],

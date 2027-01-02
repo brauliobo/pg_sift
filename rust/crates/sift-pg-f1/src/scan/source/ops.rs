@@ -14,7 +14,7 @@ pub unsafe extern "C" fn sift_rs_col_close(src: *mut sift_abi::HostColSource, er
 pub fn sift_col_unit_bytes(src: &SiftColSourceC) -> usize {
     src.cursors.iter().map(|c| crate::seg::unitbuf::sift_cseg_unit_bytes(c.segment().record())).sum()
 }
-pub unsafe fn sift_col_covers(src: &SiftColSourceC, keys: Option<&SiftKeyRangeC>) -> bool {
+pub fn sift_col_covers(src: &SiftColSourceC, keys: Option<&SiftKeyRangeC>) -> bool {
     unsafe {
         if !src.directory().partial {
             return true;
@@ -25,10 +25,10 @@ pub unsafe fn sift_col_covers(src: &SiftColSourceC, keys: Option<&SiftKeyRangeC>
         })
     }
 }
-pub(crate) unsafe fn sift_rs_col_current(src: &mut SiftColSourceC) -> Result<bool, SiftError> {
-    Ok(src.flags & COLO_TABLE == 0 && unsafe { segments_current_impl(src)? })
+pub(crate) fn sift_rs_col_current(src: &mut SiftColSourceC) -> Result<bool, SiftError> {
+    Ok(src.flags & COLO_TABLE == 0 && { segments_current_impl(src)? })
 }
-pub(crate) unsafe fn sift_rs_col_rescan(src: &mut SiftColSourceC) -> Result<bool, SiftError> {
+pub(crate) fn sift_rs_col_rescan(src: &mut SiftColSourceC) -> Result<bool, SiftError> {
     unsafe {
         if src.begun || src.super_flag || (src.flags & COLO_TABLE) != 0 || !segments_current_impl(src)? {
             return Ok(false);
@@ -52,7 +52,7 @@ pub(crate) unsafe fn sift_rs_col_rescan(src: &mut SiftColSourceC) -> Result<bool
         Ok(true)
     }
 }
-pub unsafe fn sift_col_ncols(src: &sift_abi::HostColSource) -> c_int {
+pub fn sift_col_ncols(src: &sift_abi::HostColSource) -> c_int {
     unsafe { (*(*ptr::from_ref(src).cast::<SiftColSourceC>()).schema).ncols_raw() }
 }
 #[unsafe(no_mangle)]
@@ -66,20 +66,22 @@ pub fn sift_col_heap_sbs(src: &SiftColSourceC) -> u32 {
 pub unsafe extern "C" fn sift_col_source_meta(src: *const SiftColSourceC) -> *const SiftMetaPageData {
     unsafe { (&raw const (*(*src).dir).meta).cast() }
 }
-pub unsafe fn sift_col_counters(src: &sift_abi::HostColSource) -> SiftColCountersC {
+pub fn sift_col_counters(src: &sift_abi::HostColSource) -> SiftColCountersC {
     let mut counters = unsafe { (*ptr::from_ref(src).cast::<SiftColSourceC>()).cnt };
     counters.simd = sift_pg_base::cpu::active();
     counters
 }
-pub unsafe fn sift_col_drop_batches(src: &mut SiftColSourceC, sb_lo: u32, sb_hi: u32) {
+pub fn sift_col_drop_batches(src: &mut SiftColSourceC, sb_lo: u32, sb_hi: u32) {
     src.mem.retain(|m| (sb_lo..sb_hi).contains(&unsafe { m.b.as_ref() }.sb));
 }
-pub(crate) unsafe fn add_batch(src: &mut SiftColSourceC, batch: &SiftColBatchC) -> Result<(), SiftError> {
+pub(crate) fn add_batch(src: &mut SiftColSourceC, batch: &SiftColBatchC) -> Result<(), SiftError> {
     src.wtok = None;
-    unsafe { scan_add_mem_impl(src, batch, false, 0) };
+    {
+        scan_add_mem_impl(src, batch, false, 0)
+    };
     Ok(())
 }
-pub unsafe fn sift_col_set_bound(src: &mut SiftColSourceC, col: c_int, bound: &SiftF2BoundC) {
+pub fn sift_col_set_bound(src: &mut SiftColSourceC, col: c_int, bound: &SiftF2BoundC) {
     src.bound = Some((col, core::ptr::NonNull::from(bound)));
 }
 pub unsafe fn sift_rs_col_begin_zones(
@@ -222,7 +224,7 @@ pub fn sift_col_super(src: &mut SiftColSourceC, on: bool) {
     src.super_flag = on && (src.flags & COLO_TABLE) == 0;
 }
 pub unsafe fn sift_col_unit_split(src: &mut SiftColSourceC, unit: &SiftColUnitC) {
-    unsafe {
+    {
         let cu = ColUnit::borrow(unit);
         for cursor in &mut src.cursors {
             if cu.seg.is_some_and(|seg| core::ptr::eq(seg.record(), cursor.segment().record())) {
@@ -234,7 +236,7 @@ pub unsafe fn sift_col_unit_split(src: &mut SiftColSourceC, unit: &SiftColUnitC)
         src.cnt.units -= cu.nsu as u64;
     }
 }
-pub unsafe fn sift_rs_col_sel_all(unit: &SiftColUnitC, sel: &mut SiftColSelC) -> Result<(), SiftError> {
+pub fn sift_rs_col_sel_all(unit: &SiftColUnitC, sel: &mut SiftColSelC) -> Result<(), SiftError> {
     unsafe {
         let mut r = ScanUnit::from_unit(unit);
         *sel = sift_rs_col_sel_alloc(r.src(), r.cu().v.nrows())?;

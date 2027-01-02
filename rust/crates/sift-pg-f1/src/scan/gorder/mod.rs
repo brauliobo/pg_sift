@@ -19,7 +19,7 @@ use sift_pg_base::pg::{McxtRef, PgVec};
 pub(crate) use source::OrdSource;
 use source::slot_of;
 /// Orders the buffered rows of a text leaf by its strings, or returns None when a row cannot be ordered.
-pub(super) unsafe fn gord_mem_text_impl(
+pub(super) fn gord_mem_text_impl(
     src: &SiftColSourceC,
     leaf: c_int,
     collid: u32,
@@ -78,7 +78,7 @@ pub(super) unsafe fn gord_mem_text_impl(
     }
 }
 /// The context of the orders of buffered rows.
-pub(crate) unsafe fn gorder_cx_impl(src: &mut SiftColSourceC) -> Result<McxtRef<'static>, SiftError> {
+pub(crate) fn gorder_cx_impl(src: &mut SiftColSourceC) -> Result<McxtRef<'static>, SiftError> {
     let cx = src.ensure_gcx()?.as_ptr();
     Ok(unsafe { sift_pg_base::pg::context(cx) })
 }
@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_rs_col_gorder_open(
     collid: u32,
     want: Option<&SiftCGOrdWantC>,
 ) -> Result<Option<(c_int, c_int)>, SiftError> {
-    unsafe {
+    {
         src.galeaf1 = 0;
         let flags: u32 = src.flags;
         if (flags & (COLO_TABLE | SIFT_COLO_NOWBUF)) != 0 || src.schema().cols()[col as usize].kind != SIFT_COLK_SCALAR

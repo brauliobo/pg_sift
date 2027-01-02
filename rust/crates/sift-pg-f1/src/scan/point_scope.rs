@@ -162,11 +162,8 @@ impl ScanUnit<'_, '_> {
         Some(cnt)
     }
 }
-pub(crate) unsafe fn sift_rs_col_point_narrow(
-    unit: &SiftColUnitC,
-    sel: &mut SiftColSelC,
-) -> Result<(), sift_host::SiftError> {
-    let mut r = unsafe { ScanUnit::from_unit(unit) };
+pub(crate) fn sift_rs_col_point_narrow(unit: &SiftColUnitC, sel: &mut SiftColSelC) -> Result<(), sift_host::SiftError> {
+    let mut r = { ScanUnit::from_unit(unit) };
     let mut bits =
         unsafe { crate::common::row_mask(crate::guard::opt_slice_mut(sel.bits, sel.nwords as usize), sel.n as usize)? };
     if let Some(cnt) = r.point_narrow(&mut bits, sel.n) {

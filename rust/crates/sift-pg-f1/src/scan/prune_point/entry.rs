@@ -45,7 +45,7 @@ pub(crate) fn scan_prune_set_tids_impl(
     };
     gorder_tids_adopt(src, c, i, keep, &tids)
 }
-unsafe fn prune_keys(
+fn prune_keys(
     src: &mut SiftColSourceC,
     c: &mut ColCursor,
     i: c_int,
@@ -55,7 +55,7 @@ unsafe fn prune_keys(
 ) -> Result<bool, SiftError> {
     let seg = c.segment();
     if cseg_point_is_tid(seg, col) {
-        return unsafe { prune_point_tids(src, c, i, col, keys, keep) };
+        return prune_point_tids(src, c, i, col, keys, keep);
     }
     let Some(mut rows) = seg_checked(seg, |s| point_rows(s, col, keys))? else { return Ok(false) };
     if let Some(prev) = &c.prow {
@@ -88,7 +88,7 @@ unsafe fn prune_keys(
     c.ppred = i;
     Ok(true)
 }
-pub(crate) unsafe fn scan_prune_places_impl(
+pub(crate) fn scan_prune_places_impl(
     src: &mut SiftColSourceC,
     c: &mut ColCursor,
     i: c_int,
@@ -138,7 +138,7 @@ fn kept_units(nsb: u32, keep: &[u64]) -> u32 {
     }
     n
 }
-pub(crate) unsafe fn scan_prune_point_impl(
+pub(crate) fn scan_prune_point_impl(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
     c: &mut ColCursor,
@@ -147,7 +147,7 @@ pub(crate) unsafe fn scan_prune_point_impl(
     t: &SiftCTestC,
     keep: &mut [u64],
 ) -> Result<bool, SiftError> {
-    unsafe {
+    {
         let (nsb, flags) = (seg.nsb, src.flags);
         let parent = seg.columns()[col as usize].parent;
         if (c.prow.is_some() && parent < 0) || c.ptids {
@@ -180,12 +180,12 @@ pub(crate) unsafe fn scan_prune_point_impl(
         prune_keys(src, c, i, col, &keys, keep)
     }
 }
-pub(crate) unsafe fn scan_point_count_impl(
+pub(crate) fn scan_point_count_impl(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
     p: &SiftColPredC,
 ) -> Result<Option<u64>, SiftError> {
-    unsafe {
+    {
         if cseg_point_count(seg, p.col) == 0 || cseg_point_is_tid(seg, p.col) {
             return Ok(None);
         }

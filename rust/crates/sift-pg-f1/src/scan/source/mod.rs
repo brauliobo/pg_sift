@@ -38,11 +38,11 @@ pub struct SiftF2BoundC {
 }
 /// # Safety
 /// The source retains the batch until its scan ends.
-pub(crate) unsafe fn scan_add_mem_impl(src: &mut SiftColSourceC, batch: &SiftColBatchC, lane: bool, xstamp: u32) {
+pub(crate) fn scan_add_mem_impl(src: &mut SiftColSourceC, batch: &SiftColBatchC, lane: bool, xstamp: u32) {
     src.memseq += 1;
     src.mem.push(ScanBatch { b: core::ptr::NonNull::from(batch), id: src.memseq, lane, xstamp });
 }
-pub(crate) unsafe fn seg_test_impl(
+pub(crate) fn seg_test_impl(
     src: &mut SiftColSourceC,
     seg: Segment<'_>,
     def: &SiftColDef,
@@ -205,7 +205,7 @@ fn cursor_next_kept(back: bool, c: &ColCursor, u: u32) -> u32 {
     let kept = |&x: &u32| sift_abi::bits::bit_test(&c.masks().keep, x as usize);
     if back { (c.cur..u).rev().find(kept) } else { (u + 1..c.end).find(kept) }.unwrap_or(u32::MAX)
 }
-pub(crate) unsafe fn sift_rs_col_sel_alloc(src: &SiftColSourceC, n: u32) -> Result<SiftColSelC, SiftError> {
+pub(crate) fn sift_rs_col_sel_alloc(src: &SiftColSourceC, n: u32) -> Result<SiftColSelC, SiftError> {
     use sift_pg_base::pg::McxtOps;
     let nwords = mask_words(n as usize);
     let bits = src.unit.arena().alloc_zeroed_slice::<u64>(nwords + 1)?;
@@ -252,7 +252,7 @@ impl ColumnScanSource {
         let open = self.0.as_mut().ok_or_else(|| SiftError::invariant("scan source is not open"))?;
         Ok(unsafe { open.handle.as_mut() })
     }
-    pub(crate) unsafe fn reuse(
+    pub(crate) fn reuse(
         &mut self,
         snap: &sift_abi::HostSnap,
         flags: u32,

@@ -10,14 +10,14 @@ use sift_pg_base::pg::{McxtRef, PgBox, PgSlice, PgVec};
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct Str(*const [u8]);
 impl Str {
-    pub(super) unsafe fn from_dictionary(bytes: &[u8]) -> Self {
+    pub(super) fn from_dictionary(bytes: &[u8]) -> Self {
         Self(bytes)
     }
     pub(super) fn bytes(&self) -> &[u8] {
         // SAFETY: the buffered dictionaries outlive their orders.
         unsafe { &*self.0 }
     }
-    pub(super) unsafe fn for_scan<'a>(self) -> &'a [u8] {
+    pub(super) fn for_scan<'a>(self) -> &'a [u8] {
         unsafe { &*self.0 }
     }
 }
