@@ -30,7 +30,7 @@ pub(crate) fn sift_r3_kc_leaf_name(index: &sift_abi::HostRel, attno: i16) -> &st
     unsafe { cstr_or_empty(pg::attname(index, attno).as_ptr()) }
 }
 pub(crate) fn sift_r3_kc_heap_attno(index: &sift_abi::HostRel, d: &SiftColDef) -> i16 {
-    unsafe { pg::attno(ptr::from_ref(d).cast(), index) as i64 as i16 }
+    pg::attno(unsafe { &*ptr::from_ref(d).cast() }, index) as i64 as i16
 }
 pub(crate) fn sift_r3_kc_attr_type(index: &sift_abi::HostRel, attno: i16) -> u32 {
     unsafe {
@@ -60,7 +60,7 @@ fn sampled_density(heap: &HostRel, nblocks: u32) -> Result<f64, SiftError> {
             }
             Ok(())
         })();
-        pg::release_strategy(strat);
+        pg::release_strategy(strat.as_mut());
         res?;
         Ok(if pages > 0 { rows / f64::from(pages) } else { 0.0 })
     }

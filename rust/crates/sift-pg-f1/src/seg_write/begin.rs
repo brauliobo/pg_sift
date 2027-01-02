@@ -49,10 +49,8 @@ pub fn sift_rs_colw_begin<'p>(
             ] {
                 *dst = sift_pg_base::pg::mcxt::mcxt_create_small(mcxt, name)?;
             }
-            let sw = NonNull::new(
-                pg::sw_begin(wt.map_or(ptr::null_mut(), sift_abi::HostWriteTarget::as_ptr), seg_gen)?.cast(),
-            )
-            .ok_or_else(|| SiftError::invariant("missing segment stream"))?;
+            let sw = NonNull::new(pg::sw_begin(wt, seg_gen)?.cast())
+                .ok_or_else(|| SiftError::invariant("missing segment stream"))?;
             let found = FoundColumns::new(sift_pg_base::pg::context(mcxt), s)?;
             let mut dict = vec![None; ncols];
             for (slot, col) in dict.iter_mut().zip(s.cols()) {

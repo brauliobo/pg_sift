@@ -86,7 +86,7 @@ fn unit_next(sp: &mut SiftF1SrcC<'_>) -> Result<bool, SiftError> {
                 continue;
             }
             let nw = (unit.nrow as usize).div_ceil(64);
-            let bits = pg::delta_changes(ptr::from_mut(sp).cast(), u64::from(unit.sb))? as *mut u64;
+            let bits = pg::delta_changes(&mut *ptr::from_mut(sp).cast(), u64::from(unit.sb))? as *mut u64;
             let vet_unit = rd_vet_needed_try(rd, src, &sp.unit)?;
             sp.set_bits(core::ptr::NonNull::new(bits));
             sp.vet_unit = vet_unit;
@@ -552,7 +552,8 @@ pub extern "C" fn sift_rs_f1_next(
                     })?;
                 }
                 if quals {
-                    let kept = pg::agg_vexpr_cover(ptr::from_mut(sp).cast(), ptr::from_mut(out).cast())? as i64;
+                    let kept =
+                        pg::agg_vexpr_cover(&mut *ptr::from_mut(sp).cast(), &mut *ptr::from_mut(out).cast())? as i64;
                     if kept == 0 {
                         continue;
                     }

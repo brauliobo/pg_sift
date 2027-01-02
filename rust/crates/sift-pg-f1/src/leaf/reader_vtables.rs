@@ -165,7 +165,7 @@ b3_idx_tramp! { val
         if r.sel.compact { Ok(false) } else {
             *read = ptr::null_mut();
             sift_rs_col_unit_seg_range(&r.unit, leaf, range, |sb| {
-                *read = crate::leaf::pg::bitmap_insert(cx.as_ptr(), (*read).cast(), i64::from(sb))?.cast();
+                *read = crate::leaf::pg::bitmap_insert(&*cx.as_ptr(), (*read).cast::<sift_abi::PgBitmapset>().as_mut(), i64::from(sb))?.cast();
                 Ok(())
             }).map(|count| if let Some(n) = count { *rows = n; true } else { false })
         }
@@ -202,7 +202,7 @@ b3_idx_tramp! {
 b3_misc_tramp! { rel
     sift_b3_zone_scan_table(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, rel: *mut HostRel, quals: *const sift_abi::PgList, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = rel] => {
         check_zone_scan(&*rel, true, nskip, false)?;
-        let (_, clauses, estate) = pg::estate(quals.cast());
+        let (_, clauses, estate) = pg::estate(&*quals.cast());
         let mut args: [*mut c_void; 11] = [spec.cast_mut().cast(), g, rel.cast(), clauses.cast(), estate.cast(),
             stats, star, snap.cast(), ptr::null_mut(), next_chunk.cast_mut(), chunk_arg];
         pg::parallel_context(args.as_mut_ptr().cast(), true)
@@ -357,17 +357,10 @@ pub(crate) extern "C" fn sift_b3_zone_compile(
     _jsonqual: Option<PgRef<'_, c_void>>,
     cx: &HostMemCtx,
 ) -> *mut c_void {
-    unsafe {
-        crate::common::rel_result_out(Some(heap), ptr::null_mut(), |out| {
-            *out = pg::parallel_open(
-                cx.as_ptr().cast(),
-                heap.as_ptr(),
-                indexqual.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
-            )?
-            .cast();
-            Ok(())
-        })
-    }
+    crate::common::rel_result_out(Some(heap), ptr::null_mut(), |out| {
+        *out = pg::parallel_open(cx, heap, indexqual.map(|q| unsafe { &*q.as_ptr().cast() }))?.cast();
+        Ok(())
+    })
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_b3_f1_granules(base: PgRef<'_, SiftAggSource>, out: &mut SiftAggGranCountsC) {

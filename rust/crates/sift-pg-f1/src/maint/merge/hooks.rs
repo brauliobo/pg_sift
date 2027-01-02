@@ -116,18 +116,16 @@ pub(crate) fn mrg_mostly_dead_rs(index: &HostRel, e: &SiftSegEntry) -> Result<bo
     sift_rs_maint_mostly_dead_idx(index, e)
 }
 pub(crate) fn maint_buffer_request_rs(index: &HostRel) -> Result<(), SiftError> {
-    unsafe {
-        let env = pg::worker_env();
-        if !env.5 || pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(index) {
-            return Ok(());
-        }
-        let mut due = false;
-        sift_rs_maint_wbuf_share_due_idx(index, &mut due)?;
-        if !due {
-            return Ok(());
-        }
-        pg::maint_register_worker(index, 3).map(|_| ())
+    let env = pg::worker_env();
+    if !env.5 || pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(index) {
+        return Ok(());
     }
+    let mut due = false;
+    sift_rs_maint_wbuf_share_due_idx(index, &mut due)?;
+    if !due {
+        return Ok(());
+    }
+    pg::maint_register_worker(index, 3).map(|_| ())
 }
 pub(crate) fn same_leaves(old: &SiftColSchema, cur: &SiftColSchema, index: &HostRel) -> Result<bool, SiftError> {
     // SAFETY: both schemas are live, and the index is open, so its descriptor is.
@@ -278,7 +276,7 @@ pub(crate) fn allocate_trackers<'a>(
         let m3 = sift_cpg_palloc(None, sz, true)?;
         pg_mem_init_sub(&mut *m1.cast(), c"col_merge", sift_pg_base::pg::context(cx), budget)?;
         pg_mem_init_sub(&mut *m2.cast(), c"col_merge_inputs", sift_pg_base::pg::context(icx), budget * 2 / 5)?;
-        pg::parent(m2.cast(), m1.cast());
+        pg::parent(&mut *m2.cast(), &mut *m1.cast());
         pg_mem_init_sub(&mut *m3.cast(), c"col_merge_window", sift_pg_base::pg::context(wcx), budget / 5)?;
         Ok((
             PgRef::from_raw(m2.cast()).ok_or_else(|| SiftError::invariant("missing input tracker"))?,

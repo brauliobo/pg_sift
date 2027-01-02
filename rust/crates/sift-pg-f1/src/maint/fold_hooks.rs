@@ -79,7 +79,7 @@ pub(crate) fn fold_dead_cb_rs(tid: &CItemPointerData, dead: &DeadKeys<'_>) -> bo
     dead.binary_search(&crate::common::tid_to_key(tid)).is_ok()
 }
 fn oldest_visible_xid() -> Result<u32, SiftError> {
-    Ok(unsafe { pg::get_oldest_non_removable_transaction_id() }? as u32)
+    Ok(pg::get_oldest_non_removable_transaction_id()? as u32)
 }
 /// The marks of a log that has row vectors, or none.
 pub(super) fn dv_marks(log: &sift_abi::HostF1Log) -> Result<Option<LogMarks<TombEach<'_>>>, SiftError> {
@@ -323,7 +323,7 @@ pub(super) fn fold_due_probe(relation: &HostRel) -> Result<FoldDue, SiftError> {
         let mut snap = column_directory(relation, false, false)?;
         let segments = snap.columns();
         let rows = segments.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).map(|e| e.ndocs).sum();
-        let paid = pg::col_marks_paid(index.cast(), core::ptr::from_mut(snap.header_mut()).cast(), q.2);
+        let paid = pg::col_marks_paid(&*index.cast(), &*core::ptr::from_mut(snap.header_mut()).cast(), q.2);
 
         Ok(FoldDue::Maybe { log: ptr::NonNull::from(log), foldable: q.3, foldable_dv: q.4, rows, paid: paid? })
     }

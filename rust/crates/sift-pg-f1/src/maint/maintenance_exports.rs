@@ -89,7 +89,7 @@ pub extern "C" fn sift_col_amvacuumcleanup(
     unsafe {
         let stats = stats.map_or(ptr::null_mut(), ptr::from_mut);
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = pg::mops_vacuumcleanup(ptr::from_mut(info), stats)?;
+            *out = pg::mops_vacuumcleanup(info, stats.as_mut())?;
             Ok(())
         })
     }

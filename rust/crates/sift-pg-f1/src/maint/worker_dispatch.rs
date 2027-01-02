@@ -173,7 +173,7 @@ impl InspectedIndex {
                     name: name_of(PgRef::from_raw(name.cast())).unwrap_or_default(),
                     heap: heapoid,
                     table: (table.0 != 0).then_some([table.1, table.2, table.3]),
-                    requested_at: pg::maint_requested_at(dir.header().meta.as_ptr().cast_mut().cast()).4,
+                    requested_at: pg::maint_requested_at(&*dir.header().meta.as_ptr().cast()).4,
                     async_on: pg::worker_env().5,
                     recovery: pg::recovery_in_progress() != 0,
                     temporary: pg::relation_uses_local_buffers(&*self.index.as_ptr()),
@@ -187,7 +187,7 @@ impl InspectedIndex {
         let (index, segments) = (self.index.as_ptr(), dir.segments());
         unsafe {
             let plain = sift_pg_base::pg::pg_try_call(|| crate::store::directory_exports::sift_dir_alloc(dir.nsegs))?;
-            let free = pg::store_free_stats(index.cast())?;
+            let free = pg::store_free_stats(&*index.cast())?;
             let recovery = pg::recovery_in_progress() != 0;
             let busy = if recovery {
                 None
@@ -274,8 +274,8 @@ impl InspectedIndex {
             )?;
             let leaves = schema.cols();
             for (leaf, (path, kind)) in leaves.iter().zip(paths.iter_mut().zip(&mut types)) {
-                let leaf = ptr::from_ref(leaf).cast::<sift_abi::ffi::CSiftColDef>().cast_mut();
-                let names = pg::col_leaf_path(self.index.as_ptr().cast(), leaf)?;
+                let leaf = ptr::from_ref(leaf).cast::<sift_abi::ffi::CSiftColDef>();
+                let names = pg::col_leaf_path(self.index.as_ref(), &*leaf)?;
                 (*path, *kind) = (
                     name_of(PgRef::from_raw(names.0.cast_const().cast())),
                     name_of(PgRef::from_raw(names.1.cast_const().cast())),
@@ -407,13 +407,13 @@ pub(super) fn build_merge(index: &HostRel, gap: u32, gapn: u32, workers: c_int) 
                 pg::raw::directory_change(index.cast(), core::ptr::null_mut(), (&raw mut ext).cast(), 1, 0, true, eb)
             })?;
         }
-        let mc = pg::merge_transaction(i64::from(workers), index.cast())?;
+        let mc = pg::merge_transaction(i64::from(workers), &*index.cast())?;
         if mc != 0 || gapn > 0 {
             host_result!(sift_cpg_maint_lock(&*index, true, &mut false))?;
             let work = (|| -> Result<(), SiftError> {
                 sift_pg_base::pg::pg_try_call(|| crate::store::entry::sift_recycle(index.cast()))?;
                 sift_pg_base::pg::pg_try_call(|| crate::store::entry::sift_maint_orphan_sweep(index.cast()) as u64)?;
-                let _ = pg::col_options(index.cast());
+                let _ = pg::col_options(&*index.cast());
                 Ok(())
             })();
             return work.and(host_result!(sift_cpg_maint_unlock(&*index)));
@@ -443,7 +443,7 @@ pub(super) fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
         let mut step = 0; // SIFT_MSTEP_DONE
         let in_rec = pg::recovery_in_progress() != 0;
         let q = pg::index_state(&*index.cast());
-        let ready = q.1 && pg::index_ready(index.cast()) != 0 && pg::indisvalid(&*index);
+        let ready = q.1 && pg::index_ready(&*index) != 0 && pg::indisvalid(&*index);
         let heapoid = (*index).indexed_table().unwrap_or_default();
         if !in_rec && ready && heapoid != 0 {
             let heap = guard(|| table_open(heapoid, ACCESS_SHARE_LOCK))?;
@@ -524,7 +524,7 @@ pub(super) fn run_worker(main_arg: usize, kind: c_int) -> Result<(), SiftError> 
             callback: None,
             arg: core::ptr::null_mut(),
         };
-        let cc = pg::maint_worker_connect(main_arg as u64, (&raw mut errctx).cast())?;
+        let cc = pg::maint_worker_connect(main_arg as u64, &mut errctx)?;
         let indexoid = cc as u32;
         let cx = sift_cpg_mcxt_current();
         let oid_s = CString::new(format!("{indexoid}")).unwrap_or_default();
@@ -602,7 +602,7 @@ pub(super) fn read_directory(index: &HostRel, col_dir: bool) -> Result<WorkerDir
                 )
             }
         })?;
-        let mq = pg::maint_requested_at(snap.cast());
+        let mq = pg::maint_requested_at(&*snap.cast());
         let (hw, sb_blk, last_sh) = (mq.1 as u32, mq.2 as u32, mq.3);
         let sbc = sift_pg_core::sys::crt::misc::sift_shrink_block_name(sb_blk);
         let blocked_name = if sbc.is_null() { c"" } else { CStr::from_ptr(sbc) };
@@ -625,7 +625,7 @@ pub(super) fn sql_maintain_run(relid: u32) -> Result<bool, sift_host::SiftError>
     unsafe {
         pg::prevent_command_if_read_only(c"sift.col_maintain()".as_ptr().cast())?;
         let idx = pg::mops_open_maintain(u64::from(relid))?;
-        let res = pg::mops_rewrite(idx);
+        let res = pg::mops_rewrite(&*idx);
         index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
         Ok(res? != 0)
     }

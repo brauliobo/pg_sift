@@ -31,7 +31,8 @@ fn open_scan(
 }
 fn conn_ix_each_slot(ix: &mut CSiftIxScan, each: SlotFn<'_>) -> Result<(), SiftError> {
     loop {
-        let Some(slot) = (unsafe { pg::ixscan_next_slot(ptr::from_mut(ix).cast())?.cast::<TupleTableSlot>().as_mut() })
+        let Some(slot) =
+            (unsafe { pg::ixscan_next_slot(&mut *ptr::from_mut(ix).cast())?.cast::<TupleTableSlot>().as_mut() })
         else {
             break;
         };
@@ -150,7 +151,7 @@ pub(crate) fn conn_probe_begin_on_rs<'a>(
     snap: &sift_abi::HostSnap,
 ) -> Result<&'a mut SiftConnProbeC, SiftError> {
     unsafe {
-        let c = pg::seg_index_open(parent.as_ptr().cast(), u64::from(btree), i64::from(key))?;
+        let c = pg::seg_index_open(&*parent.as_ptr().cast(), u64::from(btree), i64::from(key))?;
         let seen = crate::pg::mcxt::pg_own_box(cx.as_ptr(), crate::conn::keys_probe::SeenKeys::with_capacity(1024))?.0;
         cx.alloc(SiftConnProbeC {
             parent: c.2 as u32,
@@ -177,7 +178,7 @@ pub(crate) fn conn_probe_reads_rs(p: &mut SiftConnProbeC, a: i16, b: i16) {
 pub(crate) fn conn_probe_codec_rs(p: &mut SiftConnProbeC, km: PgRef<'_, CSiftKeyMap>) {
     unsafe {
         p.km = ptr::NonNull::new(km.as_ptr());
-        p.keytype = if pg::keymap_typid(km.as_ptr()) as u32 == UUIDOID { UUIDOID } else { TEXTOID };
+        p.keytype = if pg::keymap_typid(&*km.as_ptr()) as u32 == UUIDOID { UUIDOID } else { TEXTOID };
     }
 }
 pub(crate) fn conn_probe_open_rs(pr: &SiftConnProbeC) -> Result<SiftConnProbeScanC, SiftError> {
@@ -224,7 +225,7 @@ fn scan_probe_keys(
 ) -> Result<(), SiftError> {
     let ix = ptr::from_mut(&mut scan.ix).cast();
     unsafe {
-        let collation = pr.km.map_or(0, |km| pg::keymap_collation(km.as_ptr()));
+        let collation = pr.km.map_or(0, |km| pg::keymap_collation(&*km.as_ptr()));
         pg::scan_key_entry_initialize(
             !values.is_empty(),
             i64::from(pr.pos),

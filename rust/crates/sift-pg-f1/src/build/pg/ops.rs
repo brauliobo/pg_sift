@@ -144,10 +144,10 @@ pub(crate) fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
     pg::wait_phase(phase).map(drop)
 }
 pub(crate) fn pg_progress_update(param: i32, val: i64) -> Result<(), SiftError> {
-    unsafe { pg::progress_update(param, val) }
+    pg::progress_update(param, val)
 }
 pub(crate) fn pg_progress_incr(param: i32, delta: i64) -> Result<(), SiftError> {
-    unsafe { pg::progress_increment(param, delta) }
+    pg::progress_increment(param, delta)
 }
 pub(crate) use pg::build_heap_total as pg_build_heap_total;
 pub(crate) fn pg_wt_begin(index: &HostRel, mode: i32) -> Result<&sift_abi::HostWriteTarget, SiftError> {
@@ -250,7 +250,7 @@ pub(crate) fn sift_r3_bld_publish_dir(
         if stamped {
             let next = xid_op(3)?;
             for s in segs.iter_mut() {
-                pg::seg_set_xstamp(ptr::from_mut(s).cast(), next)?;
+                pg::seg_set_xstamp(&mut *ptr::from_mut(s).cast(), next)?;
             }
         }
         pg::publish_segments(segs.as_mut_ptr().cast(), segs.len() as c_int, index.as_ptr().cast())
@@ -259,11 +259,9 @@ pub(crate) fn sift_r3_bld_publish_dir(
 pub(crate) fn sift_r3_bld_init_meta(index: &HostRel, is_empty: bool) -> Result<(), SiftError> {
     let wt = pg_wt_begin(index, if is_empty { SIFT_WRITE_INIT } else { SIFT_WRITE_BULK })?;
     let cr = col_rel_info(index, None)?;
-    unsafe {
-        let hash = cr.schema().hash;
-        pg::store_init_meta_ex(wt.as_ptr().cast(), hash)?;
-        pg_wt_finish(wt.as_ptr().cast())
-    }
+    let hash = cr.schema().hash;
+    pg::store_init_meta_ex(wt, hash)?;
+    pg_wt_finish(wt)
 }
 pub(crate) fn sift_r3_bld_segs_bound(index: &HostRel, nsbs: u32) -> Result<c_int, SiftError> {
     let cr = col_rel_info(index, None)?;
@@ -273,7 +271,7 @@ pub(crate) fn sift_r3_bld_segs_bound(index: &HostRel, nsbs: u32) -> Result<c_int
 }
 pub(crate) fn colb_scan_watch(acc: Option<&sift_abi::handles::ColScanAcc>) {
     unsafe {
-        let _ = pg::colb_scan_watch(acc.map_or(ptr::null_mut(), |a| a.as_ptr()).cast());
+        let _ = pg::colb_scan_watch(acc.map(|a| &mut *a.as_ptr().cast()));
     };
 }
 pub(crate) fn colb_scan_report(index: &HostRel, acc: &sift_abi::handles::ColScanAcc) -> Result<(), SiftError> {

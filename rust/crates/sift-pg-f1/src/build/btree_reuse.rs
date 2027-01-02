@@ -82,7 +82,7 @@ pub(super) fn open_old_index(heap: &HostRel, index: &HostRel, info: &PgIndexInfo
         }
     }
     unsafe {
-        if pg::ii_broken_hot_chain(info.as_ptr(), false, false).0 {
+        if pg::ii_broken_hot_chain(&*info.as_ptr(), false, false).0 {
             return Ok(None);
         }
         if !pg::reindex_is_processing_index(index.as_ptr().cast(), false, core::ptr::null_mut())?.0 {
@@ -113,7 +113,7 @@ pub(super) fn open_old_index(heap: &HostRel, index: &HostRel, info: &PgIndexInfo
         let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
         o.why = sift_rs_bld_new_layout_refusal(minor, cr.nscope, cr.nconn);
         if o.why.is_none() {
-            let rpk = pg::meta_peek_format(view)?;
+            let rpk = pg::meta_peek_format(&*view)?;
             if sift_index_quarantined(view.cast()) {
                 o.why = Some("the index is out of service");
             } else if rpk.0 != SIFT_FMT_KNOWN as i32 || rpk.1 != u32::from(SIFT_FORMAT_MAJOR) {
@@ -175,10 +175,9 @@ pub(super) fn colb_old_build(
         };
         let mut out_segs =
             crate::maint::maintenance_exports::sift_col_merge_from(index, o.view.as_ref(), &in_arr, n_base as i32)?;
-        if let Some((wt, mut extents)) = pending {
-            let rel = if extents.is_empty() { ptr::null_mut() } else { extents.as_mut_ptr().cast() };
-            pg::wt_release(wt.as_ptr(), rel, extents.len() as i32)?;
-            pg_wt_finish(wt.as_ptr())?;
+        if let Some((wt, extents)) = pending {
+            pg::wt_release(&*wt.as_ptr(), extents.first().map(|e| &*ptr::from_ref(e).cast()), extents.len() as i32)?;
+            pg_wt_finish(&*wt.as_ptr())?;
         }
         let rows = in_arr.iter().map(|e| e.ndocs as f64).sum::<f64>();
         sift_rs_colb_publish(index, &mut out_segs, false)?;
@@ -212,7 +211,7 @@ pub(crate) fn begin_rebuild(
     unsafe {
         let caller = sift_pg_base::pg::context(crate::pg::mcxt_current());
         let pcx = sift_pg_base::pg::PgMemCtx::small(caller, c"sift_col build choose")?;
-        let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
+        let rii = pg::ii_broken_hot_chain(&*info.as_ptr(), false, false);
         let rsp = pg::scan_scope_specs(index)?;
         let par = rii.2 > 0 && rsp.is_null();
         let env = build_env_info();

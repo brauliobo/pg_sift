@@ -115,7 +115,7 @@ fn sc_hop<'a>(
     mm: Option<PgRef<'a, CSiftKeyMap>>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let c = pg::scope_relation_index(i64::from(hop), heap, idx, spec.as_ptr())?;
+        let c = pg::scope_relation_index(i64::from(hop), heap, idx, &mut *spec.as_ptr())?;
         ps.btree = c.0 as u32;
         let rel = sift_pg_base::pg::OpenRel::from_open(c.1.cast())
             .ok_or_else(|| SiftError::invariant("scope scan did not open its relation"))?;

@@ -106,49 +106,47 @@ fn text_constant(datum: u64) -> Result<Vec<u8>, SiftError> {
     }
 }
 fn leaf_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) -> Result<Option<Pred>, SiftError> {
-    unsafe {
-        let ni = pg::inspect_node(Some(clause))?;
-        if ni.0 == TAG_NULL_TEST {
-            if ni.4 {
-                return Ok(None);
-            }
-            let vi = pg::inspect_node(ni.3)?;
-            if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
-                return Ok(None);
-            }
-            let leaf = pred_null_leaf(host, lay, vi.8)?.filter(|l| !l.wide && !l.lossy);
-            let kind = if ni.5 { F1P_NULL } else { F1P_NOTNULL };
-            return Ok(leaf.map(|l| Pred { kind, leaf: l.id, ..Pred::default() }));
-        }
-        let args = ni.args();
-        if (ni.0 != TAG_OPER_EXPR && ni.0 != TAG_SAO_EXPR) || args.len() != 2 {
+    let ni = pg::inspect_node(Some(clause))?;
+    if ni.0 == TAG_NULL_TEST {
+        if ni.4 {
             return Ok(None);
         }
-        let of_array = ni.0 == TAG_SAO_EXPR;
-        if of_array && (!ni.4 || pred_cmp_op(ni.1)? != SF1O_EQ) {
+        let vi = pg::inspect_node(ni.3)?;
+        if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
             return Ok(None);
         }
-        let Some((vi, ki)) = comparison_args(args)? else { return Ok(None) };
-        let op = if of_array { 0 } else { pred_cmp_op(ni.1)? };
-        let Some(lr) = pred_qual_leaf(host, lay, vi.8)?.filter(|_| of_array || op != 0) else { return Ok(None) };
-        let kind = if of_array { F1P_ANY } else { SF1P_CMP };
-        let pred = Pred { kind, leaf: lr.id, op, ..Pred::default() };
-        let typid = if of_array { pg::get_element_type(ki.1)? } else { ki.1 };
-        if pred_str_test(lr, vi.1, typid, ni.2, ni.5, if of_array { SF1O_EQ } else { op }) {
-            let datums = if of_array { array_elements(ki.6)? } else { vec![ki.6] };
-            let texts = datums.into_iter().map(|datum| text_constant(datum)).collect::<Result<_, _>>()?;
-            return Ok(Some(Pred { texts: Some(texts), collation: if of_array { 0 } else { ni.2 }, ..pred }));
-        }
-        if !pred_comparable(vi.1, typid) || !leaf_int(lr) {
-            return Ok(None);
-        }
-        if !of_array {
-            return Ok(Some(Pred { val: pg::int_key(typid, ki.6)?, ..pred }));
-        }
-        let elements = array_elements(ki.6)?.into_iter();
-        let set = elements.map(|datum| pg::int_key(typid, datum)).collect::<Result<_, _>>()?;
-        Ok(Some(Pred { set, ..pred }))
+        let leaf = pred_null_leaf(host, lay, vi.8)?.filter(|l| !l.wide && !l.lossy);
+        let kind = if ni.5 { F1P_NULL } else { F1P_NOTNULL };
+        return Ok(leaf.map(|l| Pred { kind, leaf: l.id, ..Pred::default() }));
     }
+    let args = ni.args();
+    if (ni.0 != TAG_OPER_EXPR && ni.0 != TAG_SAO_EXPR) || args.len() != 2 {
+        return Ok(None);
+    }
+    let of_array = ni.0 == TAG_SAO_EXPR;
+    if of_array && (!ni.4 || pred_cmp_op(ni.1)? != SF1O_EQ) {
+        return Ok(None);
+    }
+    let Some((vi, ki)) = comparison_args(args)? else { return Ok(None) };
+    let op = if of_array { 0 } else { pred_cmp_op(ni.1)? };
+    let Some(lr) = pred_qual_leaf(host, lay, vi.8)?.filter(|_| of_array || op != 0) else { return Ok(None) };
+    let kind = if of_array { F1P_ANY } else { SF1P_CMP };
+    let pred = Pred { kind, leaf: lr.id, op, ..Pred::default() };
+    let typid = if of_array { pg::get_element_type(ki.1)? } else { ki.1 };
+    if pred_str_test(lr, vi.1, typid, ni.2, ni.5, if of_array { SF1O_EQ } else { op }) {
+        let datums = if of_array { array_elements(ki.6)? } else { vec![ki.6] };
+        let texts = datums.into_iter().map(|datum| text_constant(datum)).collect::<Result<_, _>>()?;
+        return Ok(Some(Pred { texts: Some(texts), collation: if of_array { 0 } else { ni.2 }, ..pred }));
+    }
+    if !pred_comparable(vi.1, typid) || !leaf_int(lr) {
+        return Ok(None);
+    }
+    if !of_array {
+        return Ok(Some(Pred { val: pg::int_key(typid, ki.6)?, ..pred }));
+    }
+    let elements = array_elements(ki.6)?.into_iter();
+    let set = elements.map(|datum| pg::int_key(typid, datum)).collect::<Result<_, _>>()?;
+    Ok(Some(Pred { set, ..pred }))
 }
 fn cal_pred_of(host: &HostRel, lay: &SiftSrcLayoutC, clause: PgRef<'_, Node>) -> Result<Option<Pred>, SiftError> {
     unsafe {

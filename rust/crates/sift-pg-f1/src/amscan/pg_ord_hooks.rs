@@ -64,7 +64,10 @@ fn group_equality<'a>(
             let ci = node_inspect(clause);
             if ci.0 != TAG_OPER_EXPR
                 || pseudo
-                || !pg::bms_equal(required.as_ptr().cast(), rel.relids.as_ptr().cast())
+                || !pg::bms_equal(
+                    required.as_ptr().cast::<sift_abi::PgBitmapset>().as_ref(),
+                    rel.relids.as_ptr().cast::<sift_abi::PgBitmapset>().as_ref(),
+                )
                 || ci.args().len() != 2
                 || ci.1 != eq_op
             {
@@ -106,11 +109,20 @@ impl Paths<'_> {
         keys: PgListRef<'_, Node>,
         dir: i32,
     ) -> Result<(), SiftError> {
-        let root = self.root.as_ptr();
-        let clauses = clauses.map_or(ptr::null_mut(), |n| n.as_ptr()).cast();
-        let (index, keys) = (index.as_ptr().cast(), keys.as_ptr().cast());
-        let (none, outer) = (ptr::null_mut(), ptr::null_mut());
-        let path = unsafe { pg::index_path(root, index, clauses, none, none, keys, dir, true, outer, 1.0) }?;
+        let path = unsafe {
+            pg::index_path(
+                self.root,
+                &*index.as_ptr().cast(),
+                clauses.map(|n| &*n.as_ptr().cast()),
+                None,
+                None,
+                keys.as_ptr().cast::<sift_abi::PgList>().as_ref(),
+                dir,
+                true,
+                None,
+                1.0,
+            )
+        }?;
         self.added.push(path.cast());
         Ok(())
     }
@@ -141,11 +153,9 @@ impl Paths<'_> {
             let (gfam, kfam) = (pg::get_opclass_family(gcls)?, pg::get_opclass_family(kcls)?);
             let eq = group_equality(&self.plan, gvar, gvtype, gfam)?;
             let clauses = match eq {
-                Some(eq) => PgRef::from_raw(pg::create_path(eq.as_ptr().cast())?.cast::<Node>()),
+                Some(eq) => PgRef::from_raw(pg::create_path(&*eq.as_ptr().cast())?.cast::<Node>()),
                 None => None,
             };
-            let root = self.root.as_ptr();
-            let relids = self.plan.relids.as_ptr().cast();
             let mut pair_index = None;
             for (dir, strategy) in [(1, BT_LESS), (-1, BT_GREATER)] {
                 let gop = pg::get_opfamily_member(gfam, gvtype, strategy)?;
@@ -153,23 +163,24 @@ impl Paths<'_> {
                 if gop == 0 || kop == 0 {
                     continue;
                 }
+                let relids = self.plan.relids.as_ptr().cast::<sift_abi::PgBitmapset>().as_ref();
                 let keys = if eq.is_some() {
-                    pg::build_expression_pathkey(root, kvar.as_ptr().cast(), kop, relids)?
+                    pg::build_expression_pathkey(self.root, &*kvar.as_ptr().cast(), kop, relids)?
                 } else {
-                    let first = pg::build_expression_pathkey(root, gvar.as_ptr().cast(), gop, relids)?;
+                    let first = pg::build_expression_pathkey(self.root, &*gvar.as_ptr().cast(), gop, relids)?;
                     if first.is_null() {
                         first
                     } else {
-                        let second = pg::build_expression_pathkey(root, kvar.as_ptr().cast(), kop, relids)?;
+                        let second = pg::build_expression_pathkey(self.root, &*kvar.as_ptr().cast(), kop, relids)?;
                         sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::list_concat(first, second))?
                     }
                 };
-                let keys = pg::truncate_pathkeys(root, self.rel.as_ptr(), keys.cast())?;
+                let keys = pg::truncate_pathkeys(self.root, self.rel, keys.cast::<sift_abi::PgList>().as_ref())?;
                 if keys.is_null() {
                     continue;
                 }
                 if pair_index.is_none() {
-                    let rte = pg::planner_rt_fetch(self.plan.relid, root);
+                    let rte = pg::planner_rt_fetch(self.plan.relid, self.root);
                     if !column_not_null(rte.0, k0)? || !ordered_pair_mode(index.oid, self.plan.tuples)? {
                         return Ok(());
                     }
@@ -210,15 +221,14 @@ impl Paths<'_> {
             let name = c"sift_ordered_scan".as_ptr().cast();
             let ordered = PgRef::from_raw(pg::copy_index(index.node.as_ptr().cast(), name)?.cast::<Node>());
             let ordered = ordered.ok_or_else(|| SiftError::invariant("an index was not copied"))?;
-            let root = self.root.as_ptr();
             for (dir, strategy) in [(1, BT_LESS), (-1, BT_GREATER)] {
                 let opno = pg::get_opfamily_member(opfamily, vtype, strategy)?;
                 if opno == 0 {
                     continue;
                 }
-                let relids = self.plan.relids.as_ptr().cast();
-                let keys = pg::build_expression_pathkey(root, var.as_ptr().cast(), opno, relids)?;
-                let keys = pg::truncate_pathkeys(root, self.rel.as_ptr(), keys.cast())?;
+                let relids = self.plan.relids.as_ptr().cast::<sift_abi::PgBitmapset>().as_ref();
+                let keys = pg::build_expression_pathkey(self.root, &*var.as_ptr().cast(), opno, relids)?;
+                let keys = pg::truncate_pathkeys(self.root, self.rel, keys.cast::<sift_abi::PgList>().as_ref())?;
                 if !keys.is_null() {
                     self.push_ordered(ordered, None, PgListRef::from_raw(keys.cast()), dir)?;
                 }
@@ -240,8 +250,7 @@ fn ordered_var<'a>(index: &PlanIndex<'a>, at: usize) -> Option<(PgRef<'a, Node>,
 fn add_ordered_paths_pg_try(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let plan = hook_rel(rel);
-        let root_ptr = root.as_ptr();
-        if pg::planner_rt_fetch(plan.relid, root_ptr).1 || !pg::has_useful_pathkeys(root_ptr, rel.as_ptr().cast())? {
+        if pg::planner_rt_fetch(plan.relid, root).1 || !pg::has_useful_pathkeys(root, &*rel.as_ptr().cast())? {
             return Ok(());
         }
         let mut paths = Paths { root, rel, plan, added: Vec::new() };
@@ -273,7 +282,6 @@ fn probe_loops(root: &HostPlannerInfo, outer: PgSet<'_>) -> f64 {
 fn add_address_paths(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftError> {
     let env = cost_env();
     let plan = hook_rel(rel);
-    let root_ptr = root.as_ptr();
     let mut added = Vec::new();
     unsafe {
         for p in plan.paths.iter().flatten() {
@@ -284,21 +292,21 @@ fn add_address_paths(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftEr
             if !path.only
                 || path.clauses.is_empty()
                 || !path.order.is_empty()
-                || pg::index_info(path.index.as_ptr(), false, false).8 != env.col_am_oid
+                || pg::index_info(path.index, false, false).8 != env.col_am_oid
             {
                 continue;
             }
             let loops = probe_loops(root, path.outer);
             let bitmap = pg::index_path(
-                root_ptr,
-                path.index.as_ptr(),
-                path.clauses.as_ptr().cast(),
-                path.order.as_ptr().cast(),
-                path.columns.as_ptr().cast(),
-                path.keys.as_ptr().cast(),
+                root,
+                path.index,
+                path.clauses.as_ptr().cast::<sift_abi::PgList>().as_ref(),
+                path.order.as_ptr().cast::<sift_abi::PgList>().as_ref(),
+                path.columns.as_ptr().cast::<sift_abi::PgList>().as_ref(),
+                path.keys.as_ptr().cast::<sift_abi::PgList>().as_ref(),
                 path.direction,
                 false,
-                path.outer.as_ptr().cast(),
+                path.outer.as_ptr().cast::<sift_abi::PgBitmapset>().as_ref(),
                 loops,
             )?;
             let bitmapped = pg::path_info(&*bitmap);
@@ -309,7 +317,8 @@ fn add_address_paths(root: &HostPlannerInfo, rel: &HostRel) -> Result<(), SiftEr
             let outer = sift_pg_base::pg::pg_try_call(|| {
                 sift_pg_base::pg::externs::bms_union(plan.lateral.as_ptr().cast(), bitmapped.outer.as_ptr().cast())
             })?;
-            let heap = pg::bitmap_heap_path(root_ptr, rel.as_ptr(), bitmap.cast(), outer.cast())?;
+            let heap =
+                pg::bitmap_heap_path(root, rel, &*bitmap.cast(), outer.cast::<sift_abi::PgBitmapset>().as_ref())?;
             added.push(heap.cast());
         }
         for path in added {
@@ -420,7 +429,7 @@ fn point_lookup_only(
                 sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(ptr::null_mut(), whole.cast()))?;
             PgListRef::from_raw(list.cast())
         };
-        let heapid = pg::planner_rt_fetch(rel.relid, root.as_ptr()).0;
+        let heapid = pg::planner_rt_fetch(rel.relid, root).0;
         for qual in quals.iter().flatten() {
             if !point_lookup_qual(qual, index, rel, heapid, columns)? {
                 return Ok(false);
@@ -439,7 +448,7 @@ fn plain_index_for_rows_only(
     if index.am != env.col_am_oid {
         return Ok(());
     }
-    let engine = unsafe { pg::col_index_oid_engine(index.oid) }?;
+    let engine = pg::col_index_oid_engine(index.oid)?;
     let agg_query = query.aggregates;
     let node = index.node.as_ptr().cast();
     if engine == u32::from(SIFT_FORMAT_MAJOR) {
@@ -449,23 +458,22 @@ fn plain_index_for_rows_only(
         if !index_holds_columns_read(query, index, rel.relid)? || point_lookup_only(root, query, index, rel)? {
             return Ok(());
         }
-        unsafe { pg::index_info(node, true, true) };
+        pg::index_info(unsafe { &*node }, true, true);
         return Ok(());
     }
     if engine != SIFT_FORMAT2_MAJOR as u32 || !env.enable_agg || !agg_query || query.subquery_or_rls {
         return Ok(());
     }
-    let root_ptr = root.as_ptr();
     let quals = query.quals.map_or(ptr::null_mut(), |n| n.as_ptr()).cast::<sift_abi::PgNode>();
     let join = query.join.map_or(ptr::null_mut(), |n| n.as_ptr()).cast::<sift_abi::PgNode>();
-    let raises = |node| unsafe { pg::agg_unplanned_node_may_raise(node) };
-    if unsafe { pg::agg_rel_security_ok(root_ptr, index.rel.as_ptr()) }?
+    let raises = |node: *mut sift_abi::PgNode| pg::agg_unplanned_node_may_raise(unsafe { node.as_ref() });
+    if pg::agg_rel_security_ok(root, unsafe { &*index.rel.as_ptr() })?
         && !unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::contain_volatile_functions(quals)) }?
         && !raises(join.cast())?
         && !raises(query.targets.as_ptr().cast())?
         && index_holds_columns_read(query, index, rel.relid)?
     {
-        unsafe { pg::index_info(node, true, false) };
+        pg::index_info(unsafe { &*node }, true, false);
     }
     Ok(())
 }
@@ -488,7 +496,9 @@ pub(crate) fn adjust_indexes_impl(root: &HostPlannerInfo, rel: &HostRel) -> Resu
                             sift_pg_base::pg::externs::list_delete_nth_cell(list.as_ptr().cast(), i as i32)
                         })
                     }?;
-                    let _ = unsafe { pg::scan_relation_info(rel.as_ptr().cast(), true, shorter.cast()) };
+                    let _ = pg::scan_relation_info(unsafe { &*rel.as_ptr().cast() }, true, unsafe {
+                        shorter.cast::<sift_abi::PgList>().as_ref()
+                    });
                     list = unsafe { PgListRef::from_raw(shorter.cast()) };
                     plan.indexes = list;
                     continue;
@@ -496,7 +506,7 @@ pub(crate) fn adjust_indexes_impl(root: &HostPlannerInfo, rel: &HostRel) -> Resu
             }
             plain_index_for_rows_only(root, &query, &index, &plan, &env)?;
             if !env.enable_col_scan {
-                unsafe { pg::index_info(node.as_ptr().cast(), true, true) };
+                pg::index_info(unsafe { &*node.as_ptr().cast() }, true, true);
             }
         }
         i += 1;
@@ -526,7 +536,7 @@ pub unsafe extern "C" fn sift_col_amcostestimate(
 ) {
     unsafe {
         let rp = pg::path_info(&*path.cast());
-        let rii = pg::index_info(rp.index.as_ptr(), false, false);
+        let rii = pg::index_info(rp.index, false, false);
         let mut ctx: CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_errctx_push(&mut ctx, rii.7);
         pg_global::result(|| {

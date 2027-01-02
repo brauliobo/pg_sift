@@ -49,7 +49,7 @@ impl<'a> ScanFields<'a> {
 }
 pub(super) fn scan_fields(scan: &HostIndexScan) -> ScanFields<'_> {
     unsafe {
-        let r = pg::scan_fields(scan.as_ptr());
+        let r = pg::scan_fields(scan);
         ScanFields {
             state: (*r.0.cast::<super::ColScanOpaqueC>()).state,
             idx: &*r.1,
@@ -68,7 +68,7 @@ pub(super) fn scan_opaque(scan: &HostIndexScan) -> Result<&mut AmScan, SiftError
 pub(super) fn tdesc_attr(desc: &sift_abi::PgTupleDesc, att_idx: i32, align_off: usize) -> (u32, i32, bool, usize) {
     let natts = unsafe { sift_pg_base::sys::pg_tupdesc_natts(ptr::from_ref(desc).cast()) };
     assert!(att_idx >= 0 && att_idx < natts, "attribute index {att_idx} out of range (natts={natts})");
-    let r = unsafe { pg::att_align_nominal(desc.as_ptr().cast(), att_idx, align_off as u64) };
+    let r = pg::att_align_nominal(desc, att_idx, align_off as u64);
     (r.0, r.1, r.2, r.3 as usize)
 }
 /// Forms an index tuple in the current context: its bytes, and the offset of the values in it.
@@ -229,7 +229,14 @@ impl OrdTuples {
         let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
         // SAFETY: the tuple matches the descriptor of the scan.
         unsafe {
-            let _ = pg::scan_tuple(scan.as_ptr(), blk, u32::from(tid.ip_posid), false, true, t.as_mut_ptr().cast());
+            let _ = pg::scan_tuple(
+                scan,
+                blk,
+                u32::from(tid.ip_posid),
+                false,
+                true,
+                t.as_mut_ptr().cast::<sift_pg_sys::pg::IndexTupleData>().as_mut(),
+            );
         }
     }
     pub(super) fn pair_key(&self, scan: &HostIndexScan) -> Result<PairKey, SiftError> {
@@ -238,7 +245,7 @@ impl OrdTuples {
             return Ok(PairKey::All);
         }
         // SAFETY: the scan has a first key.
-        let (attno, strat, flags, arg) = unsafe { pg::sk_argument(scan.as_ptr(), 0) };
+        let (attno, strat, flags, arg) = pg::sk_argument(scan, 0);
         if nkeys != 1 || attno != 1 || strat != BT_EQUAL_STRATEGY as i32 || (flags & !SK_ISNULL as i32) != 0 {
             return Err(inv_err("an ordered pair scan with a condition that is not g = value"));
         }
@@ -330,7 +337,7 @@ pub(super) struct OrdSort {
 impl OrdSort {
     pub(super) fn begin(cx: &HostMemCtx, desc: bool, pair: bool, mem_kb: usize) -> Result<Self, SiftError> {
         // SAFETY: the context is live, and the sort and its slots are new.
-        let r = unsafe { pg::ord_sort_create(desc, pair, cx.as_ptr().cast(), mem_kb as u64)? };
+        let r = pg::ord_sort_create(desc, pair, cx, mem_kb as u64)?;
         match (NonNull::new(r.2.cast()), NonNull::new(r.0.cast()), NonNull::new(r.1.cast())) {
             (Some(state), Some(put), Some(get)) => Ok(Self { state, put, get }),
             _ => Err(inv_err("an ordered scan sort without its slots")),
@@ -339,7 +346,7 @@ impl OrdSort {
     pub(super) fn put(&mut self, row: OrdRow) -> Result<(), SiftError> {
         let (put, state) = (self.put.as_ptr().cast(), self.state.as_ptr().cast());
         // SAFETY: the sort takes rows through its slot.
-        unsafe { pg::ord_sort_put(put, row.g, row.k, row.tid, row.knull, state) }
+        unsafe { pg::ord_sort_put(&*put, row.g, row.k, row.tid, row.knull, &mut *state) }
     }
     pub(super) fn perform(&mut self) -> Result<(), SiftError> {
         // SAFETY: the sort is open.
@@ -347,7 +354,7 @@ impl OrdSort {
     }
     pub(super) fn next(&mut self) -> Result<Option<OrdRow>, SiftError> {
         // SAFETY: the sort is performed.
-        let r = unsafe { pg::ord_sort_next(self.get.as_ptr().cast(), self.state.as_ptr().cast())? };
+        let r = unsafe { pg::ord_sort_next(self.get.as_ref(), self.state.as_mut())? };
         Ok(r.0.then_some(OrdRow { g: r.1, knull: r.2, k: r.3, tid: r.4 }))
     }
     pub(super) fn end(self) -> Result<(), SiftError> {

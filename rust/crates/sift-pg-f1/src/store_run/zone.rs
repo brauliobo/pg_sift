@@ -50,9 +50,9 @@ pub(crate) extern "C" fn sift_rs_f1_zone_bind_quals(
     q: Option<PgRef<'_, c_void>>,
     econtext: Option<PgRef<'_, sift_abi::PgExprContext>>,
 ) {
-    let q = q.map_or(ptr::null_mut(), PgRef::as_ptr);
-    let econtext = econtext.map_or(ptr::null_mut(), PgRef::as_ptr);
-    unsafe { pg::ecxt_estate(q.cast(), econtext) };
+    if let (Some(q), Some(ec)) = (q, econtext) {
+        unsafe { pg::ecxt_estate(&mut *q.as_ptr().cast(), &*ec.as_ptr()) };
+    }
 }
 fn str_key(
     cx: McxtRef<'_>,

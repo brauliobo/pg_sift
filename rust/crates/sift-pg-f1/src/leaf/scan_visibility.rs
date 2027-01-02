@@ -194,7 +194,7 @@ pub(crate) fn hf_stamped_pg(src: &SiftColSourceC, stamp: u32) -> bool {
         return true;
     }
     let Some(snap) = src.snapshot() else { return false };
-    let xmin = unsafe { pg::reader_xmin(snap) }.0;
+    let xmin = pg::reader_xmin(snap).0;
     xid_is_normal(stamp) && xid_precedes_or_eq(stamp, xmin)
 }
 pub(crate) fn vis_sb_mask_try(

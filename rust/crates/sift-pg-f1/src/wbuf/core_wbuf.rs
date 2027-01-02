@@ -28,7 +28,7 @@ pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(msg)
 }
 pub(crate) fn wbuf_limit_pages(index: &HostRel) -> u32 {
-    let kb = unsafe { crate::leaf::pg::write_buffer_limit(index) };
+    let kb = crate::leaf::pg::write_buffer_limit(index);
     ((kb * 1024) / (BLCKSZ as u64)).max((2 * SIFT_LANES) as u64) as u32
 }
 fn put_value(out: &mut Vec<u8>, def: &SiftColDef, v: &SiftColValueC) {

@@ -68,13 +68,13 @@ pub(crate) fn sift_r3_scope_cut_info(
     time_leaf_out: &mut c_int,
 ) {
     assert!(scope >= 0 && (scope as usize) < SIFT_SCOPE_MAX, "scope index {scope} out of range");
-    let c = unsafe { pg::scope_time_leaf(ptr::from_ref(r).cast(), i64::from(scope)) };
+    let c = pg::scope_time_leaf(unsafe { &*ptr::from_ref(r).cast() }, i64::from(scope));
     let tl = c.0 as i64 as c_int;
     *scope_leaf_out = c.1 as c_int;
     *time_leaf_out = tl;
 }
 pub(crate) fn sift_r3_scope_fill_init_hook(head: &mut SiftScopeFillHeadC) {
-    unsafe { pg::hook(ptr::from_mut(head).cast()) };
+    pg::hook(unsafe { &mut *ptr::from_mut(head).cast() });
 }
 /// What a scope fill reads with.
 pub(crate) fn sift_r3_scope_snap_begin() -> Result<RegisteredSnap, SiftError> {

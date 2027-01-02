@@ -74,7 +74,7 @@ impl F1IndexBuild {
                 );
             }
             pg::list_lookup_format1(index)?;
-            let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
+            let rii = pg::ii_broken_hot_chain(&*info.as_ptr(), false, false);
             let is_conc = rii.0;
             sift_rs_conn_auto(heap, index)?;
             sift_rs_conn_route_check_parents(heap, index, 1)?;
@@ -102,9 +102,9 @@ impl F1IndexBuild {
                 pg::push_latest()?;
             }
             if pg_rel_nblocks(heap)? == 0 {
-                let _ = pg::ii_broken_hot_chain(info.as_ptr(), true, false);
+                let _ = pg::ii_broken_hot_chain(&*info.as_ptr(), true, false);
             }
-            let rii2 = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
+            let rii2 = pg::ii_broken_hot_chain(&*info.as_ptr(), false, false);
             let env = build_env_info();
             self.chosen = chosen;
             self.scoped = scoped;

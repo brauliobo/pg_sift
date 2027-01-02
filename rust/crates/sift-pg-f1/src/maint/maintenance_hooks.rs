@@ -282,7 +282,7 @@ pub(crate) fn col_net_write_rs(
         let keep_pages = sr_npages - net_pages;
         net_finish(&mut *net, at)?;
         let wt = wt.as_ptr();
-        let sw = pg::sw_begin(wt.cast(), er.seg_gen)?.cast::<c_void>();
+        let sw = pg::sw_begin(wt.cast::<sift_abi::HostWriteTarget>().as_ref(), er.seg_gen)?.cast::<c_void>();
         let net_r = &*net;
         let writer = &mut *sw.cast();
         crate::leaf::segment_callbacks::sift_r3_sw_write(writer, opt_slice(net_r.data.cast(), net_r.len as usize))?;
@@ -457,7 +457,7 @@ pub(super) fn rebaseline_step_rs(
                     });
                     *name = dup as *const c_char;
                     let ready = qc.1
-                        && pg::index_ready(index) != 0
+                        && pg::index_ready(&*index) != 0
                         && pg::indisvalid(&*index)
                         && (*index.cast::<HostRel>()).indexed_table().unwrap_or_default() == heapoid;
                     if ready {

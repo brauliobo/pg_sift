@@ -104,7 +104,7 @@ impl MergeOutRs<'_> {
             if !self.build {
                 sift_cpg_wt_expect(wt, self.expect);
             }
-            crate::leaf::pg::wt_pace_worker(wt.cast())?;
+            crate::leaf::pg::wt_pace_worker(&*wt.cast())?;
             let w = begin_colw_with_fill(
                 self.index,
                 sift_pg_base::pg::borrow::PgRef::from_raw(wt),
@@ -197,7 +197,7 @@ impl UnitWriters for MergeOutRs<'_> {
     fn next_writer(&mut self, open: bool) -> Result<&mut ColSegWriter, SiftError> {
         unsafe {
             #[cfg(feature = "testing")]
-            crate::leaf::pg::test_inval(self.index.as_ptr().cast())?;
+            crate::leaf::pg::test_inval(self.index)?;
             if let Some(mut wp) = self.w {
                 let wr = wp.as_mut();
                 let wb = sift_colw_bytes(wr);

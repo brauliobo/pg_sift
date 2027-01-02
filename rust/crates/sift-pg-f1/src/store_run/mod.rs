@@ -118,7 +118,7 @@ pub fn sift_f1_store_ops_init() {
 /// The type and typmod of an expression of a layout.
 fn expr_type(e: PgRef<'_, Expr>) -> Result<(u32, i32), SiftError> {
     // SAFETY: the expression is live.
-    let c = unsafe { crate::leaf::pg::expr_type_info(e.as_ptr().cast()) }?;
+    let c = crate::leaf::pg::expr_type_info(unsafe { &*e.as_ptr().cast() })?;
     Ok((c.0 as u32, c.1 as i32))
 }
 pub(crate) fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftError> {

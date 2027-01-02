@@ -34,7 +34,7 @@ fn fold_due(index: &HostRel) -> Result<bool, SiftError> {
         let (mut marks, horizon) = due_marks(log.as_ref())?;
         let (foldable, foldable_dv) = count_foldable(&mut marks, horizon)?;
         let due = foldable + foldable_dv > 0 && fold_pays(paid, foldable, foldable_dv, rows);
-        crate::leaf::pg::fold_due(log.as_ptr(), foldable, foldable_dv, due);
+        crate::leaf::pg::fold_due(&mut *log.as_ptr(), foldable, foldable_dv, due);
         Ok(due)
     }
 }

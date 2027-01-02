@@ -126,7 +126,7 @@ impl Drop for ArenaLock {
 struct ArenaWait(ArenaHandle);
 impl ArenaWait {
     fn sleep(&self) -> Result<(), SiftError> {
-        unsafe { pg::arena_sleep(self.0.0.as_ptr().cast()) }
+        pg::arena_sleep(unsafe { &*self.0.0.as_ptr().cast() })
     }
 }
 impl Drop for ArenaWait {

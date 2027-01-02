@@ -70,7 +70,7 @@ pub(crate) fn rel_needs_wal(index: &sift_abi::HostRel) -> bool {
     }
 }
 pub(crate) fn rel_uses_local_bufs(index: &sift_abi::HostRel) -> bool {
-    unsafe { pg::relation_uses_local_buffers(index) }
+    pg::relation_uses_local_buffers(index)
 }
 pub(crate) fn rel_schema_and_hint<'a>(
     index: &'a HostRel,
@@ -105,7 +105,7 @@ pub(crate) fn flag_overflow_try(
                 crate::common::host_out((), |_, err| sift_rs_cwbuf_invalidate_plans(heapoid, err))?;
                 #[cfg(feature = "testing")]
                 {
-                    let _ = unsafe { pg::test_inval(index.as_ptr().cast()) };
+                    let _ = pg::test_inval(index);
                 }
             }
             *ovf_known = e.reserved | mask;

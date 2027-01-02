@@ -232,7 +232,7 @@ fn seg_look_alloc(seg: Segment<'_>, col: c_int, kind: c_int) -> Result<&DictLook
     unsafe {
         let look = owner.cast::<DictLookC<'_>>();
         (*look).seg = seg.record();
-        crate::leaf::pg::look(look.cast(), i64::from(kind));
+        crate::leaf::pg::look(&mut *look.cast(), i64::from(kind));
         (*look).col = col;
         (*look).stub.look = owner.cast();
         (&raw mut (*owner).access).write(RefCell::new(()));

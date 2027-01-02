@@ -145,7 +145,7 @@ pub(crate) fn scan_begin_pg_try(scan: &HostIndexScan, so: &mut AmScan, lazy: boo
         so.started = true;
     }
     drop(_old_mcxt);
-    unsafe { pg::pgstat_count_index_scan(idx.as_ptr(), core::ptr::from_mut(so.source.get()?).cast(), scan.as_ptr()) }?;
+    pg::pgstat_count_index_scan(idx, unsafe { &mut *core::ptr::from_mut(so.source.get()?).cast() }, scan)?;
     Ok(())
 }
 pub(crate) fn tomb_hides_pg_try(
@@ -302,7 +302,7 @@ fn am_heap_str(
             let rc = pg::f4_datum(v as u64, false, 0.0, false, core::ptr::null_mut(), 0, attbyval, attlen)?;
             v = rc as usize;
         }
-        pg::exec_clear_tuple(so.slot.cast())?;
+        pg::exec_clear_tuple(&*so.slot.cast())?;
         Ok((v, isn))
     }
 }
@@ -448,7 +448,14 @@ pub(crate) fn emit_tuple_pg_try(scan: &HostIndexScan, so: &mut AmScan) -> Result
             so.itup = t.as_mut_ptr().cast();
             so.itup
         };
-        pg::scan_tuple(scan.as_ptr(), blk, u32::from(tid.ip_posid), so.recheck, want_itup, itup.cast());
+        pg::scan_tuple(
+            scan,
+            blk,
+            u32::from(tid.ip_posid),
+            so.recheck,
+            want_itup,
+            itup.cast::<sift_pg_sys::pg::IndexTupleData>().as_mut(),
+        );
     }
     Ok(())
 }
@@ -456,7 +463,7 @@ pub extern "C" fn sift_col_ambeginscan(index: &HostRel, nkeys: c_int, norderbys:
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             let scan = pg::scan_begin(index.as_ptr().cast(), nkeys, norderbys)?;
-            let header = &mut *pg::scan_fields(scan).0.cast::<super::ColScanOpaqueC>();
+            let header = &mut *pg::scan_fields(&*scan).0.cast::<super::ColScanOpaqueC>();
             let cx = McxtRef::from_raw(ptr::null_mut());
             header.state = cx.own(AmScan::new(header, cx))?.as_opaque();
             *out = scan;

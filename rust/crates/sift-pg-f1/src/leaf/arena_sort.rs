@@ -82,7 +82,7 @@ pub(crate) fn cbatch_create_try<'a>(
     }
 }
 pub(crate) fn cbatch_reset_try(b: &mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
-    unsafe { pg::cbatch_reset(ptr::from_mut(b).cast(), u64::from(sb)) }
+    pg::cbatch_reset(unsafe { &mut *ptr::from_mut(b).cast() }, u64::from(sb))
 }
 pub(crate) fn cbatch_add_try(b: &mut SiftColBatchC, row: &SiftColRowC) -> Result<(), SiftError> {
     unsafe { pg::cbatch_add(ptr::from_mut(b).cast(), ptr::from_ref(row).cast()) }

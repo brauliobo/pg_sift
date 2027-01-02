@@ -77,7 +77,7 @@ impl OrphanSlotHandle {
     }
 
     pub(super) fn check_done(&self, seen_seq: u64, all: bool, expired: bool) -> Result<(bool, bool), SiftError> {
-        unsafe { pg::reset_latch()? };
+        pg::reset_latch()?;
         let _lock = self.shm.lock();
         let sr = unsafe { &mut *self.slot.as_ptr() };
         let rerun = sr.seq != seen_seq;
@@ -100,8 +100,7 @@ pub(super) fn scan_triggers(
     mcxt: Option<&HostMemCtx>,
 ) -> Result<Vec<TrackTriggerC>, SiftError> {
     unsafe {
-        let raw_cx = mcxt.map_or(ptr::null_mut(), |c| c.as_ptr().cast());
-        let (n, raw) = pg::host_oid_scan_begin(u64::from(funcoid), u64::from(heapoid), only_orphan, raw_cx)?;
+        let (n, raw) = pg::host_oid_scan_begin(u64::from(funcoid), u64::from(heapoid), only_orphan, mcxt)?;
         let typed: *const TrackTriggerC = raw.cast();
         let out = opt_slice(typed, n.max(0) as usize).to_vec();
         crate::c::sift_host_free(raw);
@@ -291,7 +290,7 @@ pub(super) fn drop_init_callbacks() -> Result<(bool, i64), SiftError> {
 pub(super) fn drop_worker_enter(xid: u32) -> Result<Option<(u32, Option<OrphanSlotHandle>)>, SiftError> {
     unsafe {
         let cur_cx = crate::col::pg_prim::sift_cpg_mcxt_current();
-        pg::worker_context(cur_cx);
+        pg::worker_context(&*cur_cx);
         let env = pg::worker_env();
         let (mydb, mypid, myprocno) = (env.0 as u32, env.1 as i32, env.2 as i32);
         let shm = OrphanTable::attach();

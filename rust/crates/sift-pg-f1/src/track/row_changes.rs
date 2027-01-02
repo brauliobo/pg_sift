@@ -262,15 +262,13 @@ pub(super) fn dv_slot_cut_val(
     cut_def: Option<&crate::table::col::api::SiftColDef>,
     cut_name: bool,
 ) -> Result<Option<i64>, SiftError> {
-    let c = unsafe {
-        pg::slot_getsomeattrs(
-            slot,
-            i64::from(upto),
-            i64::from(cut_att),
-            cut_def.map_or(ptr::null(), |r| ptr::from_ref(r).cast()),
-            cut_name,
-        )?
-    };
+    let c = pg::slot_getsomeattrs(
+        slot,
+        i64::from(upto),
+        i64::from(cut_att),
+        cut_def.map(|r| unsafe { &*ptr::from_ref(r).cast() }),
+        cut_name,
+    )?;
     Ok((!c.0).then_some(c.1))
 }
 
@@ -363,7 +361,7 @@ pub(super) fn rows_orphan_fired() -> Result<(), SiftError> {
 }
 
 pub(super) fn rows_index_live(indexoid: u32) -> Result<bool, SiftError> {
-    Ok(unsafe { pg::col_track_index_live(u64::from(indexoid))? } != 0)
+    Ok(pg::col_track_index_live(u64::from(indexoid))? != 0)
 }
 
 pub(super) fn rows_quarantine_skips(index: &HostRel) -> bool {
@@ -379,9 +377,7 @@ pub(super) fn rows_finish_row_trigger(
     blk: u32,
     off: u16,
 ) -> Result<(), SiftError> {
-    let tup_p = tg_tuple.map_or(ptr::null_mut(), |t| ptr::from_ref(t).cast_mut());
-    unsafe { pg::item_pointer_set(index, tg_rel, hot, u64::from(blk), u64::from(off), trig_is_heap_only, tup_p.cast()) }
-        .map(|_| ())
+    pg::item_pointer_set(index, tg_rel, hot, u64::from(blk), u64::from(off), trig_is_heap_only, tg_tuple).map(|_| ())
 }
 
 pub(super) fn rows_stmt_superseded(
@@ -391,8 +387,7 @@ pub(super) fn rows_stmt_superseded(
     updatedcols: Option<&PgBitmapset>,
     fired_by_update: bool,
 ) -> Result<bool, SiftError> {
-    let ucols_p = updatedcols.map_or(ptr::null_mut(), PgBitmapset::as_ptr);
-    let c = unsafe { pg::col_row_key_attno(index, heap, old_rel, ucols_p.cast(), fired_by_update)? };
+    let c = pg::col_row_key_attno(index, heap, old_rel, updatedcols, fired_by_update)?;
     Ok(c != 0)
 }
 

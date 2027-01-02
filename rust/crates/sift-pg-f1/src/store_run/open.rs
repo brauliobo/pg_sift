@@ -7,8 +7,9 @@ use sift_pg_base::pg::{McxtOps, McxtRef, PgBox};
 pub(crate) fn sift_rs_f1_close(src: PgBox<'_, SiftF1SrcC<'_>>) -> Result<(), SiftError> {
     let base = src.into_raw();
     unsafe {
-        delta_close_try(base.cast())?;
-        f1_close_pg_try(base.cast())
+        let base = &mut *base.cast();
+        delta_close_try(base)?;
+        f1_close_pg_try(base)
     }
 }
 pub(crate) fn sift_rs_f1_open_reader(sp: &mut SiftF1SrcC<'_>, range: Option<&SiftF1RangeC>) -> Result<(), SiftError> {

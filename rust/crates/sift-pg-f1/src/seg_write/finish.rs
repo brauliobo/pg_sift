@@ -427,12 +427,8 @@ pub fn sift_rs_colw_finish(w: &mut ColSegWriter, entry: &mut SiftSegEntry) -> Re
             w.lst.release();
         }
         let ext = sift_r3_sw_finish(&mut *w.sw.as_ptr())?;
-        let (first, npages) = pg::live_write(
-            w.wt.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr).cast(),
-            w.seg_gen,
-            u64::from(w.sb_hi - w.sb_lo + 1),
-            w.rows,
-        )?;
+        let (first, npages) =
+            pg::live_write(w.wt.map(|p| &*p.as_ptr().cast()), w.seg_gen, u64::from(w.sb_hi - w.sb_lo + 1), w.rows)?;
         h.live_first = first as u32;
         h.live_npages = npages as u32;
         h.seg_gen = w.seg_gen;

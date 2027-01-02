@@ -353,7 +353,7 @@ impl WalkHost<'_> {
                 }
             }
             if !rest.is_null() {
-                let atts = pg::pull_varattnos(core::ptr::null_mut(), rest.cast(), sh.relid)?;
+                let atts = pg::pull_varattnos(None, rest.cast::<sift_abi::PgNode>().as_ref(), sh.relid)?;
                 for a in sift_pg_base::pg::ast::bms_iter(atts.cast()) {
                     let att = (a + FIRST_LOW_INVALID_ATTNO) as i16;
                     if att != self.heap_att {

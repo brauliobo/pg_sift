@@ -6,10 +6,10 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 pub(crate) fn get_base_type_try(typid: u32) -> Result<u32, sift_host::SiftError> {
-    Ok(unsafe { pg::get_base_type(u64::from(typid)) }? as u32)
+    Ok(pg::get_base_type(u64::from(typid))? as u32)
 }
 pub(crate) fn get_typtype_try(typid: u32) -> Result<c_char, sift_host::SiftError> {
-    Ok(unsafe { pg::get_typtype(u64::from(typid))? } as u8 as c_char)
+    Ok(pg::get_typtype(u64::from(typid))? as u8 as c_char)
 }
 pub(crate) fn get_typlenbyval_try(typid: u32) -> Result<(i16, bool), sift_host::SiftError> {
     let (mut typlen, mut typbyval) = (0, false);
@@ -29,7 +29,7 @@ pub(crate) fn table_relation_size_try(heap: &HostRel) -> Result<u64, sift_host::
     pg::table_relation_size(heap)
 }
 pub(crate) fn delta_next_try(s: &mut SiftF1SrcC<'_>) -> Result<bool, sift_host::SiftError> {
-    Ok(unsafe { pg::delta_next(ptr::from_mut(s).cast()) }? != 0)
+    Ok(pg::delta_next(unsafe { &mut *ptr::from_mut(s).cast() })? != 0)
 }
 pub(crate) use crate::engine::pg::src_docs::sift_f1_src_read_types as src_read_types_try;
 pub(crate) use crate::engine::pg::src_jsonb::sift_f1_src_read_presence as src_read_presence_try;
@@ -53,7 +53,7 @@ pub(crate) fn f8_datum(f: f64) -> usize {
     f.to_bits() as usize
 }
 pub(crate) fn agg_in_vec_fill(s: &mut SiftF1SrcC<'_>, i: c_int, n: u16) {
-    unsafe { pg::agg_in_vec(ptr::from_mut(s).cast(), i64::from(i), u64::from(n)) };
+    pg::agg_in_vec(unsafe { &mut *ptr::from_mut(s).cast() }, i64::from(i), u64::from(n));
 }
 pub(crate) fn src_fetch_row_try(
     s: &mut SiftF1SrcC<'_>,
@@ -76,13 +76,13 @@ pub(crate) fn src_open_mid_try(
     s: &mut SiftF1SrcC<'_>,
     quals: Option<&sift_pg_agg_exec::abi::agg::CSiftAggVexpr>,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::agg_vexpr_dup(ptr::from_mut(s).cast(), quals) }.map(|_| ())
+    pg::agg_vexpr_dup(unsafe { &mut *ptr::from_mut(s).cast() }, quals).map(|_| ())
 }
 pub(crate) fn src_open_post_try(s: &mut SiftF1SrcC<'_>, scan: &SiftF1ScanC) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::source_bind(ptr::from_mut(s).cast(), scan) }
+    pg::source_bind(unsafe { &mut *ptr::from_mut(s).cast() }, scan)
 }
 pub(crate) fn f1_init_source_base(s: &mut SiftF1SrcC<'_>) {
-    unsafe { pg::base(ptr::from_mut(s).cast()) };
+    pg::base(unsafe { &mut *ptr::from_mut(s).cast() });
 }
 pub(crate) fn store_ops_register() {
     pg::store_ops_register();

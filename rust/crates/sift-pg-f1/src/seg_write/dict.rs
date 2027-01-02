@@ -130,7 +130,7 @@ impl DictSpool {
     fn flush(self, sw: &mut CStreamWriter) -> Result<(), SiftError> {
         unsafe {
             if let Some(file) = self.file {
-                let st = crate::leaf::pg::sw_write_file(ptr::from_mut(sw).cast(), file.as_ptr(), self.total);
+                let st = crate::leaf::pg::sw_write_file(&mut *ptr::from_mut(sw).cast(), file.as_ref(), self.total);
                 st?;
             } else if !self.mem.is_empty() {
                 sift_r3_sw_write(sw, &self.mem)?;

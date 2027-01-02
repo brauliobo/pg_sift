@@ -24,7 +24,7 @@ pub(crate) struct PlanRel<'a> {
 }
 pub(super) fn plan_rel<'a>(rel: PgRef<'a, Node>) -> PlanRel<'a> {
     unsafe {
-        let r = pg::scan_relation_info(rel.as_ptr().cast(), false, ptr::null_mut());
+        let r = pg::scan_relation_info(&*rel.as_ptr().cast(), false, None);
         let list = |l: *mut sift_abi::PgList| PgListRef::from_raw(l.cast());
         PlanRel {
             targets: list(r.0),
@@ -72,7 +72,7 @@ pub(crate) struct PlanIndex<'a> {
 pub(super) fn plan_index<'a>(node: PgRef<'a, Node>) -> Result<PlanIndex<'a>, SiftError> {
     // SAFETY: the arrays of an index have one entry for each key or column.
     unsafe {
-        let r = pg::index_info(node.as_ptr().cast(), false, false);
+        let r = pg::index_info(&*node.as_ptr().cast(), false, false);
         let (nkeys, ncolumns) = (r.9.max(0) as usize, r.10.max(0) as usize);
         let rel = NonNull::new(r.0).ok_or_else(|| SiftError::invariant("an index without its table"))?;
         Ok(PlanIndex {
@@ -99,9 +99,14 @@ pub(crate) struct Attnos(Option<NonNull<PgBitmapset>>);
 impl Attnos {
     /// Adds the attributes of `relid` that an expression or a list of them reads.
     pub(super) fn pull<T>(&mut self, node: Option<PgRef<'_, T>>, relid: u32) -> Result<(), SiftError> {
-        let node = node.map_or(ptr::null_mut(), |n| n.as_ptr().cast());
         // SAFETY: the node is live, and the set is grown in the planner's context.
-        let grown = unsafe { pg::pull_varattnos(self.set().as_ptr().cast(), node, relid) }?;
+        let grown = unsafe {
+            pg::pull_varattnos(
+                self.set().as_ptr().cast::<sift_abi::PgBitmapset>().as_ref(),
+                node.map(|n| &*n.as_ptr().cast()),
+                relid,
+            )
+        }?;
         self.0 = NonNull::new(grown.cast());
         Ok(())
     }

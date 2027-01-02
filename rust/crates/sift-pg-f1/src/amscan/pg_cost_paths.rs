@@ -201,7 +201,7 @@ fn clause_range<'p>(
     let (left, right) = list_pair(ni.args());
     let (strat, ctype, cval, ltype, rtype) = unsafe {
         let strat = pg::get_op_opfamily_strategy(opno, opfamily)? as i32;
-        let right = pg::estimate_expression_value(ptr::from_ref(root).cast_mut(), right.as_ptr().cast())?;
+        let right = pg::estimate_expression_value(root, right.as_ptr().cast::<sift_abi::PgNode>().as_ref())?;
         let ri = node_inspect(PgRef::from_raw(right.cast()));
         if ri.0 != TAG_CONST || ri.4 {
             return Ok(None);
@@ -278,8 +278,8 @@ pub(crate) fn sift_cpg_amcost_range_sel(
 ) -> Result<f64, SiftError> {
     unsafe {
         let info = pg::path_info(&*path.as_ptr().cast());
-        let index = pg::index_info(info.index.as_ptr(), false, false);
-        let relid = pg::scan_relation_info(index.0, false, ptr::null_mut()).6;
+        let index = pg::index_info(info.index, false, false);
+        let relid = pg::scan_relation_info(&*index.0, false, None).6;
         let mut list = ptr::null_mut();
         for &clause in clauses {
             list = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(list, clause.as_ptr().cast()))?;
@@ -318,7 +318,7 @@ pub(crate) fn sift_cpg_amcost_extract<'p>(
             out.skip_stale = true;
             return Ok(out);
         }
-        let generic = pg::genericcostestimate(root_ptr, path.as_ptr().cast(), loop_count)?;
+        let generic = pg::genericcostestimate(root, &mut *path.as_ptr().cast(), loop_count)?;
         let (mut num_index_tuples, mut index_sel, num_sa_scans) = generic;
         let mut handed = 0.0f64;
         let mut eb = SiftErrBuf::default();
@@ -358,7 +358,8 @@ pub(crate) fn sift_cpg_amcost_extract<'p>(
             out.ordered_groups = if pair && !info.clauses.is_empty() {
                 1.0
             } else if pair {
-                pg::group_count(root_ptr, first_expr.cast(), rel.tuples.max(1.0))?.min(num_index_tuples)
+                pg::group_count(root, first_expr.cast::<sift_abi::PgNode>().as_ref(), rel.tuples.max(1.0))?
+                    .min(num_index_tuples)
             } else {
                 0.0
             };
@@ -373,18 +374,18 @@ pub(crate) fn sift_cpg_amcost_extract<'p>(
         let query = pg::query_info(root);
         if query.unplanned_parent {
             for ic in info.clauses.iter().flatten() {
-                let (_, quals) = pg::indexquals(ic.as_ptr().cast());
+                let (_, quals) = pg::indexquals(&*ic.as_ptr().cast());
                 for ri in PgListRef::<Node>::from_raw(quals.cast()).iter().flatten() {
                     let (clause, ..) = pg::pseudoconstant(&*ri.as_ptr().cast());
                     let clause = clause.map_or(ptr::null_mut(), |n| n.as_ptr());
-                    if pg::f1a1_exec_param_of_parent(clause.cast(), root_ptr)? {
+                    if pg::f1a1_exec_param_of_parent(clause.cast::<sift_abi::PgNode>().as_ref(), root)? {
                         out.rescan = 0.9 * (rel.pages * env.seq_page_cost + rel.tuples * env.cpu_tuple_cost);
                     }
                 }
             }
         }
         for ic in info.clauses.iter().flatten() {
-            let (col, quals) = pg::indexquals(ic.as_ptr().cast());
+            let (col, quals) = pg::indexquals(&*ic.as_ptr().cast());
             let (leaf, opfamily) = (out.first[(col + 1) as usize], index.opfamilies[col as usize]);
             for ri in PgListRef::<Node>::from_raw(quals.cast()).iter().flatten() {
                 out.quals.push(cost_qual(root, &rel, &out, ri, col, leaf, opfamily)?);
@@ -404,7 +405,6 @@ fn cost_qual<'p>(
     opfamily: u32,
 ) -> Result<CostQual<'p>, SiftError> {
     unsafe {
-        let root_ptr = ptr::from_ref(root).cast_mut();
         let (clause, ..) = pg::pseudoconstant(&*ri.as_ptr().cast());
         let clause = clause.and_then(|n| PgRef::from_raw(n.as_ptr().cast::<Node>()));
         let ci = node_inspect(clause);
@@ -422,14 +422,14 @@ fn cost_qual<'p>(
             is_nulltest: tag == TAG_NULL_TEST,
             use_or: is_sao && ci.4,
             is_prefix: is_op && prefix_clause(ci.args(), strategy)?,
-            sel: pg::clause_selectivity(root_ptr, ri.as_ptr().cast(), rel.relid)?,
+            sel: pg::clause_selectivity(root, &*ri.as_ptr().cast(), rel.relid)?,
             arr_len: 1.0,
             ri: Some(ri),
             ..Default::default()
         };
         if is_sao {
             let values = ci.args().get(1).map_or(ptr::null_mut(), |n| n.as_ptr());
-            q.arr_len = pg::array_length(root_ptr, values.cast())?;
+            q.arr_len = pg::array_length(root, values.cast::<sift_abi::PgNode>().as_ref())?;
         }
         let Some(zones) = input.z else { return Ok(q) };
         if leaf < 0 || leaf >= zones.ncols || (*zones.lo.add(leaf as usize)).is_null() {

@@ -42,7 +42,7 @@ pub(crate) fn scan_view_load_impl(
         if let Some(view) = view {
             let view = view.as_ptr();
             let hdr = &*view;
-            let dir_copy = crate::leaf::pg::dir_copy(view.add(1).cast())?;
+            let dir_copy = crate::leaf::pg::dir_copy(&*view.add(1).cast())?;
             src.dir = dir_copy.cast::<SiftDirSnapshotC>();
             src.heap_sbs = hdr.heap_sbs;
             return Ok(hdr.ends);

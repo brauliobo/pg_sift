@@ -72,7 +72,7 @@ pub(super) fn trk_xid_state(xid: u32) -> c_int {
 }
 #[inline]
 pub(super) fn sift_r3_trk_recovery_in_progress() -> bool {
-    unsafe { pg::recovery_in_progress() != 0 }
+    pg::recovery_in_progress() != 0
 }
 #[inline]
 pub(super) fn trk_is_heap_am(rel: &HostRel) -> bool {
@@ -80,14 +80,14 @@ pub(super) fn trk_is_heap_am(rel: &HostRel) -> bool {
 }
 #[inline]
 pub(super) fn trk_index_is_valid(index: &HostRel) -> bool {
-    unsafe { pg::indisvalid(index) }
+    pg::indisvalid(index)
 }
 #[inline]
 pub(super) fn trk_index_ready(index: &HostRel) -> bool {
-    unsafe { pg::index_ready(index.as_ptr().cast()) != 0 }
+    pg::index_ready(index) != 0
 }
 pub(super) fn sift_r3_trk_index_get_relation(indexoid: u32) -> Result<u32, SiftError> {
-    Ok(unsafe { pg::index_get_relation(u64::from(indexoid), false)? } as u32)
+    Ok(pg::index_get_relation(u64::from(indexoid), false)? as u32)
 }
 #[inline]
 pub(super) fn sift_r3_trk_now_us() -> i64 {
@@ -213,7 +213,7 @@ pub(super) fn trk_install_triggers(heap: &HostRel, index: &HostRel, concurrent: 
             let fname = sift_pg_base::cstr::cstr_lossy(fc as *const c_char);
             let rc = sift_pg_base::pg::pg_try_call(|| crate::build::pg::choices_par::sift_col_index_ref(index))?;
             let iref = sift_pg_base::cstr::cstr_lossy(rc as *const c_char);
-            let qc = pg::quote_literal_cstr(idx_p.cast())?;
+            let qc = pg::quote_literal_cstr(&*idx_p.cast())?;
             let rk = sift_pg_base::cstr::cstr_lossy(qc as *const c_char);
             let msg = format!(
                 "sift_col index \"{fname}\": its track_changes triggers were not made, so its log is not complete"

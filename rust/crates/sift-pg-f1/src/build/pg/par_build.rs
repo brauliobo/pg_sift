@@ -145,7 +145,7 @@ fn colp_finish_part(
     });
     colb_scan_watch(None);
     let reltuples = result?;
-    unsafe { pg_wt_finish(wt.as_ptr().cast())? };
+    pg_wt_finish(wt)?;
     gate.publish(reltuples, b.indexed)?;
     drop(b);
     Ok(())
@@ -286,7 +286,7 @@ pub(crate) fn sift_colp_build_impl(
 ) -> Result<Option<BuildResult>, SiftError> {
     unsafe {
         let max_w = f1_limit_get(c"par_build_workers", PAR_MAX_WORKERS) as i32;
-        let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
+        let rii = pg::ii_broken_hot_chain(&*info.as_ptr(), false, false);
         let is_conc = rii.0;
         let mut nworkers = rii.2.min(max_w);
         let cr = col_rel_info(index, None)?;
@@ -359,7 +359,7 @@ pub(crate) fn sift_colp_build_impl(
             pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 1, p0: next_p, u32s_0: (nlaunched + 1) as u32)
                 .try_run()?;
         gate.open()?;
-        pg_build_heap_total(heap.as_ptr())?;
+        pg_build_heap_total(heap)?;
         pg_progress_update(PROGRESS_SCAN_BLOCKS_TOTAL, i64::from(nblocks))?;
         pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN)?;
         participate(&build, nlaunched, heap, index, info)?;
@@ -530,7 +530,7 @@ pub(crate) fn colb_btree_build_par(
         let nblks = pg_rel_nblocks(heap)?;
         let nsbs = ((u64::from(nblks) + u64::from(SIFT_SB_PAGES) - 1) >> SIFT_SB_SHIFT) as u32;
         let segcap = sift_r3_bld_segs_bound(index, nsbs)?;
-        let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
+        let rii = pg::ii_broken_hot_chain(&*info.as_ptr(), false, false);
         let is_conc = rii.0;
         let snap = if is_conc { ptr::null_mut() } else { pg::scan_register_snapshot(false)? };
         let rent = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 0, b0: is_conc).try_run()?;
@@ -566,14 +566,14 @@ pub(crate) fn colb_btree_build_par(
             *ubase.add(nb + 1) = (plan.entries / 32) as u32 + ((nb + 1) as u32) * 1024;
             *ubase.add(nb + 2) = 0;
         }
-        let _ = pg::ii_broken_hot_chain(info.as_ptr(), false, true);
+        let _ = pg::ii_broken_hot_chain(&*info.as_ptr(), false, true);
         let Some(nlaunched) = launch_build(ldr, index, nworkers)? else {
             return Ok(None);
         };
         let mut rset = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0:build.state.as_ptr(), i32s_3: nlaunched, b2: true);
         rset.try_call()?;
         gate.open()?;
-        pg_build_heap_total(heap.as_ptr())?;
+        pg_build_heap_total(heap)?;
         pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN)?;
         bt_participate(&build, nlaunched, heap, index, info)?;
         let (heap_tuples, index_tuples) = finish_parallel_build(

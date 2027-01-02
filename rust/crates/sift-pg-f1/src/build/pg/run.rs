@@ -412,9 +412,9 @@ pub(crate) fn colb_scan(b: &mut ColBuild<'_>, heap: &HostRel, info: &sift_abi::P
         if b.btree != 0 {
             use sift_pg_base::pg::RegisteredSnap;
             let snap = unsafe {
-                let is_conc = pg::ii_broken_hot_chain(info.as_ptr(), false, false).0;
+                let is_conc = pg::ii_broken_hot_chain(&*info.as_ptr(), false, false).0;
                 let snap = if is_conc { RegisteredSnap::transaction()? } else { RegisteredSnap::latest()? };
-                pg::ii_broken_hot_chain(info.as_ptr(), false, true);
+                pg::ii_broken_hot_chain(&*info.as_ptr(), false, true);
                 snap
             };
             colb_btree_scan(b, heap, info, &snap, b.btree, None)
@@ -443,7 +443,7 @@ pub(crate) fn colb_scan_sb(
     let st = sb << SIFT_SB_SHIFT;
     let cnt = SIFT_SB_PAGES.min(nblocks - st);
     let res = (|| -> Result<f64, SiftError> {
-        let rsc = unsafe { pg::table_beginscan_strat(heap.as_ptr(), snapshot.as_ptr(), st, cnt) }?;
+        let rsc = pg::table_beginscan_strat(heap, snapshot, st, cnt)?;
         let index = b.index;
         index_build_scan(heap, index, info, b, ScanRange::Shared(rsc.cast()))
     })();
@@ -505,7 +505,7 @@ pub(crate) fn serial_build(
         if key_cut {
             sift_r3_bld_init_meta(index, false)?;
         }
-        let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
+        let rii = pg::ii_broken_hot_chain(&*info.as_ptr(), false, false);
         let is_conc = rii.0;
         let wt = pg_wt_begin(index, if key_cut { SIFT_WRITE_SHARED } else { SIFT_WRITE_BULK })?;
         let mut b = colb_begin(index, wt, sift_rs_colb_budget(1), 0, false, 1, !is_conc)?;
@@ -526,7 +526,7 @@ pub(crate) fn serial_build(
         let env = build_env_info();
         let run_res = (|| -> Result<(f64, c_int), SiftError> {
             colb_scan_watch(acc.cast::<sift_abi::handles::ColScanAcc>().as_ref());
-            pg_build_heap_total(heap.as_ptr())?;
+            pg_build_heap_total(heap)?;
             pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_SCAN)?;
             pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN)?;
             let heap_tuples = if env.journal_empty { 0.0 } else { colb_scan(&mut b, heap, info)? };
@@ -547,9 +547,9 @@ pub(crate) fn serial_build(
         let index_tuples = b.indexed;
         if !key_cut {
             let hash = b.r.schema().hash;
-            pg::store_init_meta_ex(wt.as_ptr().cast(), hash)?;
+            pg::store_init_meta_ex(wt, hash)?;
         }
-        pg_wt_finish(wt.as_ptr().cast())?;
+        pg_wt_finish(wt)?;
         let stamped = !is_conc && sift_col_track_on(index.as_ptr());
         sift_rs_colb_publish(index, &mut b.segs, stamped)?;
         drop(b);

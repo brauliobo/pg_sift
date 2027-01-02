@@ -142,41 +142,38 @@ pub(crate) fn sift_r3_live_dirty_scan(
     n: u32,
     bits_sl: &mut [u64],
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: caller passes valid segment and optional output bitset buffer.
-    unsafe {
-        let (mut buf, mut any) = (0i32, false);
-        bits_sl.fill(0);
-        let (sbdir, sb_lo, live) = (seg.units(), seg.header().sb_lo, seg.live_pages());
-        for u in first..first + n {
-            if bits_sl.is_empty() && any {
-                break;
-            }
-            let i = sbdir[u as usize].id - sb_lo;
-            let mut d = crate::leaf::scan_visibility::apply_deletions(seg, u, None);
-            if !d {
-                let byte = match live_byte_rs(&live, SIFT_LIVE_HDR_BYTES + u64::from(i / 8), &mut buf) {
-                    Ok(b) => b,
-                    Err(e) => {
-                        if buf != 0 {
-                            let _ = pg::unlock_release_buffer(i64::from(buf));
-                        }
-                        return Err(e);
+    let (mut buf, mut any) = (0i32, false);
+    bits_sl.fill(0);
+    let (sbdir, sb_lo, live) = (seg.units(), seg.header().sb_lo, seg.live_pages());
+    for u in first..first + n {
+        if bits_sl.is_empty() && any {
+            break;
+        }
+        let i = sbdir[u as usize].id - sb_lo;
+        let mut d = crate::leaf::scan_visibility::apply_deletions(seg, u, None);
+        if !d {
+            let byte = match live_byte_rs(&live, SIFT_LIVE_HDR_BYTES + u64::from(i / 8), &mut buf) {
+                Ok(b) => b,
+                Err(e) => {
+                    if buf != 0 {
+                        let _ = pg::unlock_release_buffer(i64::from(buf));
                     }
-                };
-                d = ((byte >> (i % 8)) & 1) != 0;
-            }
-            if d {
-                any = true;
-                if !bits_sl.is_empty() {
-                    bits_sl[(u / 64) as usize] |= 1u64 << (u % 64);
+                    return Err(e);
                 }
+            };
+            d = ((byte >> (i % 8)) & 1) != 0;
+        }
+        if d {
+            any = true;
+            if !bits_sl.is_empty() {
+                bits_sl[(u / 64) as usize] |= 1u64 << (u % 64);
             }
         }
-        if buf != 0 {
-            pg::unlock_release_buffer(i64::from(buf))?;
-        }
-        Ok(any)
     }
+    if buf != 0 {
+        pg::unlock_release_buffer(i64::from(buf))?;
+    }
+    Ok(any)
 }
 pub(crate) fn sift_r3_live_bits(
     seg: Segment<'_>,

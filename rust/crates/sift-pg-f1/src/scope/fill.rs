@@ -297,7 +297,7 @@ pub fn sift_rs_scope_fill_begin<'a>(
             let m = map_begin(mcxt, sslice, &snap, rows, tslice, fk_leaves[i])?;
             probing |= m.d.is_some();
             for src in sslice {
-                sift_r3_scope_close_rel(src.rel)?;
+                sift_r3_scope_close_rel(&*src.rel)?;
             }
             maps.push(m);
         }

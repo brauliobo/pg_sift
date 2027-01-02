@@ -75,16 +75,16 @@ fn probe_read_us(rel: &HostRel, blk: &[u32]) -> Result<f64, SiftError> {
         let (bef_reads, t0, _) = pg::instr_time_set_current(0, false, 0);
         let loop_res = (|| -> Result<(), SiftError> {
             loop {
-                let rn = pg::read_stream_next_buffer(st, false)?;
+                let rn = pg::read_stream_next_buffer(&mut *st, false)?;
                 if !rn.1 {
                     break;
                 }
-                pg::read_stream_end(true, false, rn.0, core::ptr::null_mut(), core::ptr::null_mut())?;
+                pg::read_stream_end(true, false, rn.0, None, None)?;
             }
             Ok(())
         })();
         let rt1 = pg::instr_time_set_current(0, false, 0);
-        let _ = pg::read_stream_end(false, false, 0, st, strat);
+        let _ = pg::read_stream_end(false, false, 0, st.as_mut(), strat.as_mut());
         loop_res?;
         let reads = rt1.0.saturating_sub(bef_reads);
         let dt = (rt1.1 - t0).max(0.0);
@@ -201,7 +201,7 @@ pub(crate) fn colb_btree_best(
                             let mut bound: Vec<BtBound> = Vec::with_capacity(512);
                             let rstr = pg::bulk_strategy()?;
                             let strat = rstr;
-                            let rbuf = pg::bt_get_endpoint(true, bt.as_ptr().cast(), 0, core::ptr::null_mut())?;
+                            let rbuf = pg::bt_get_endpoint(true, &bt, 0, None)?;
                             let (mut cur_buf, mut valid, mut pg) = (rbuf.0, rbuf.1, rbuf.2);
                             let (mut next_blk, mut is_leaf) = (rbuf.3, rbuf.4);
                             let (mut first_off, mut max_off) = (rbuf.5, rbuf.6);
@@ -235,7 +235,7 @@ pub(crate) fn colb_btree_best(
                                         if rit.2 {
                                             let np = rit.3;
                                             for pi in 0..np {
-                                                let rp = pg::item_pointer_get_block_number(rit.1, pi);
+                                                let rp = pg::item_pointer_get_block_number(&*rit.1, pi);
                                                 sim.entry(rp);
                                             }
                                         } else {
@@ -244,18 +244,12 @@ pub(crate) fn colb_btree_best(
                                     }
                                 }
                                 {
-                                    let _ = pg::read_stream_end(
-                                        false,
-                                        true,
-                                        cur_buf,
-                                        core::ptr::null_mut(),
-                                        core::ptr::null_mut(),
-                                    );
+                                    let _ = pg::read_stream_end(false, true, cur_buf, None, None);
                                 };
                                 if next_blk == 0 {
                                     break;
                                 }
-                                let rnx = pg::bt_get_endpoint(false, bt.as_ptr().cast(), next_blk, strat)?;
+                                let rnx = pg::bt_get_endpoint(false, &bt, next_blk, strat.as_mut())?;
                                 cur_buf = rnx.0;
                                 valid = rnx.1;
                                 pg = rnx.2;
@@ -265,7 +259,7 @@ pub(crate) fn colb_btree_best(
                                 max_off = rnx.6;
                                 pg::scan_check_for_interrupts()?;
                             }
-                            pg::release_strategy(strat);
+                            pg::release_strategy(strat.as_mut());
                             #[cfg(feature = "testing")]
                             {
                                 let wb = (crate::pg::mcxt::mcxt_allocated(cx, true) as i64) as usize + sim.mem_bytes();
@@ -357,7 +351,7 @@ pub(crate) fn colb_btree_candidates(
     unsafe {
         let cr = col_rel_info(index, None)?;
         let leaf = sift_rs_colb_key_leaf(cr.schema(), cr.cut());
-        let rii = pg::ii_broken_hot_chain(info.as_ptr(), false, false);
+        let rii = pg::ii_broken_hot_chain(&*info.as_ptr(), false, false);
         if leaf < 0 || rii.1 {
             return Ok(Vec::new());
         }
@@ -469,17 +463,17 @@ pub(crate) fn colb_btree_scan(
             let kdef = b.r.schema().cols_ptr().add(kleaf as usize);
             let rsl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr(), b1: true).try_run()?;
             let slot = rsl.p1;
-            let res_st = pg::create_executor_state(slot.cast())?;
+            let res_st = pg::create_executor_state(slot.cast::<sift_abi::HostSlot>().as_ref())?;
             let (estate, ec) = (res_st.0, res_st.1);
             let rsc = pg::scan_scan_key_entry_initialize(
-                bt.as_ptr().cast(),
+                &bt,
                 rg.is_some_and(|r| r.nulls),
                 rg.is_some_and(|r| r.has_lo),
                 rg.map_or(0, |r| r.lo as u64),
                 rg.is_some_and(|r| r.has_hi),
                 rg.map_or(0, |r| r.hi as u64),
-                heap.as_ptr(),
-                snap.as_ptr(),
+                heap,
+                &*snap.as_ptr(),
             )?;
             let mut feed = BtFeed {
                 scan: ptr::NonNull::new(rsc.cast()).ok_or_else(|| SiftError::invariant("missing B-tree scan"))?,
@@ -519,7 +513,7 @@ pub(crate) fn colb_btree_scan(
             let mut blocks = 0i32;
             let loop_res = (|| -> Result<(), SiftError> {
                 loop {
-                    let rnx = pg::read_stream_next_buffer(stream, true)?;
+                    let rnx = pg::read_stream_next_buffer(&mut *stream, true)?;
                     if !rnx.1 {
                         break;
                     }
@@ -576,7 +570,7 @@ pub(crate) fn colb_btree_scan(
                         crate::core::batch_copy::batch_add_row(&mut *b.batch.as_ptr(), &row, [0, 0])?;
                         b.tmpcxt.reset()?;
 
-                        pg::reset_expr_context(ec)?;
+                        pg::reset_expr_context(&*ec)?;
 
                         b.indexed += 1.0;
                         if b.indexed - b.reported >= 1024.0 {
@@ -585,9 +579,9 @@ pub(crate) fn colb_btree_scan(
                         tuples += 1.0;
                     }
                     {
-                        let _ = pg::exec_clear_tuple(slot.cast());
+                        let _ = pg::exec_clear_tuple(&*slot.cast());
 
-                        let _ = pg::read_stream_end(true, false, buf, core::ptr::null_mut(), core::ptr::null_mut());
+                        let _ = pg::read_stream_end(true, false, buf, None, None);
                     }
                     if let Some(r) = rg {
                         if r.unit_limit > 0 && b.unit_base > r.unit_limit {
@@ -610,7 +604,7 @@ pub(crate) fn colb_btree_scan(
             let mut rdrp_sl = pg_leaf!(RootPage; i32s_0: 7, p0: slot, b1: true);
             let mut res = loop_res;
             {
-                let _ = pg::read_stream_end(false, false, 0, stream, core::ptr::null_mut());
+                let _ = pg::read_stream_end(false, false, 0, stream.as_mut(), None);
 
                 res = res.and(rend_sc.try_call());
                 res = res.and(rdrp_sl.try_call());

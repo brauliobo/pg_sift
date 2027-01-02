@@ -71,7 +71,7 @@ pub(crate) fn rd_tbl_open_try<'a>(
     }
 }
 pub(crate) fn collation_is_det_try(collid: u32) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::get_collation_isdeterministic(u64::from(collid))? };
+    let c = pg::get_collation_isdeterministic(u64::from(collid))?;
     Ok(c != 0)
 }
 pub(crate) use crate::leaf::expression_hooks::*;

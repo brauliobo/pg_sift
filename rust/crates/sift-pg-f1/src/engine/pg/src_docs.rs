@@ -125,7 +125,7 @@ pub(super) fn fetch_doc(s: &mut SiftF1SrcC<'_>, tag: u64, att: c_int) -> Result<
         if s.doc_estate().is_none() {
             let _old_mcxt = crate::common::switch_mcxt(s.memory());
             let res = (|| -> Result<(), SiftError> {
-                let re = pg::create_executor_state(s.fslot().as_ptr().cast())?;
+                let re = pg::create_executor_state(s.fslot().as_ptr().cast::<sift_abi::HostSlot>().as_ref())?;
                 s.set_doc_estate(PgRef::from_raw(re.0.cast()));
                 s.allocate_doc_exprs()?;
                 Ok(())
@@ -149,7 +149,7 @@ pub(super) fn fetch_doc(s: &mut SiftF1SrcC<'_>, tag: u64, att: c_int) -> Result<
         let res_es =
             pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate().as_ptr()).try_run()?;
         let ec = res_es.p3;
-        pg::reset_expr_context(ec.cast())?;
+        pg::reset_expr_context(&*ec.cast())?;
         let rev = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 4, p0: s.doc_exprs()?[idx].map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), p1: ec, p2: s.fslot().as_ptr()).try_run()?;
         Ok(if rev.b0 { Document::Null } else { Document::Value(rev.u64s_0 as usize) })
     }

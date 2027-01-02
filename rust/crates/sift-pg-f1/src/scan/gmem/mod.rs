@@ -373,7 +373,7 @@ fn gkept_extend(src: &mut SiftColSourceC, k: &mut GOrdKept) -> Result<bool, Sift
         let res = gkept_extend_in(src, k, sift_pg_base::pg::context(ncx));
         drop(_old_mcxt);
         sift_r3_mcxt_delete(tmp);
-        if pg::reader_parent(ncx.cast()) as *mut HostMemCtx != k.cx {
+        if pg::reader_parent(&*ncx.cast()) as *mut HostMemCtx != k.cx {
             sift_cache_delete_context(ncx);
         }
         res

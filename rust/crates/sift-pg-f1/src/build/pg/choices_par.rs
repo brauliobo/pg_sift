@@ -481,7 +481,7 @@ thread_local! {
 #[cfg(feature = "testing")]
 fn peak_walk(cx: &sift_abi::HostMemCtx, top: &mut [(CString, usize); 8]) {
     unsafe {
-        let r = pg::memory_context_mem_allocated(cx.as_ptr().cast());
+        let r = pg::memory_context_mem_allocated(Some(cx));
         let self_b = r.3 as usize;
         if let Some(i) = top.iter().position(|slot| self_b > slot.1) {
             top[i..].rotate_right(1);
@@ -490,14 +490,14 @@ fn peak_walk(cx: &sift_abi::HostMemCtx, top: &mut [(CString, usize); 8]) {
         let mut k = r.1;
         while !k.is_null() {
             peak_walk(sift_pg_base::pg::context(k.cast()), top);
-            k = pg::memory_context_mem_allocated(k).2;
+            k = pg::memory_context_mem_allocated(k.as_ref()).2;
         }
     }
 }
 
 #[cfg(feature = "testing")]
 pub(crate) fn peak_begin() {
-    let r = unsafe { pg::scan_get_current_statement_start_timestamp() };
+    let r = pg::scan_get_current_statement_start_timestamp();
     let stmt = r.0;
     let now = r.1;
     let same = PEAK_STMT.with(|s| {

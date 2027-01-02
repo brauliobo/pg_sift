@@ -197,16 +197,14 @@ impl<'a> DvWalkState<'a> {
     }
 }
 pub fn sift_rs_maint_net_refresh(index: &HostRel) -> Result<(), SiftError> {
-    unsafe {
-        if pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(index) || !pg::rows_test_no_track().4 {
-            return Ok(());
-        }
-        super::dv_net_orch::sift_rs_maint_net_refresh_scan(
-            index,
-            &mut segment_context()?,
-            Directory::read(index)?.columns(),
-        )
+    if pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(index) || !pg::rows_test_no_track().4 {
+        return Ok(());
     }
+    super::dv_net_orch::sift_rs_maint_net_refresh_scan(
+        index,
+        &mut segment_context()?,
+        Directory::read(index)?.columns(),
+    )
 }
 pub fn sift_rs_maint_reap_overflow(index: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
     unsafe {
@@ -222,7 +220,7 @@ pub fn sift_rs_maint_reap_overflow(index: &HostRel, heap: &HostRel) -> Result<()
         let mut scx = segment_context()?;
         let heap = heap.as_ptr();
         let nblocks = guard(|| RelationGetNumberOfBlocksInFork(heap, 0))?;
-        let fc = pg::table_index_fetch_begin(heap.cast())?;
+        let fc = pg::table_index_fetch_begin(&*heap.cast())?;
         let scan = PgRef::from_raw(ptr::with_exposed_provenance_mut(fc.0 as usize))
             .ok_or_else(|| SiftError::invariant("missing heap scan"))?;
         let result = (|| {
@@ -243,7 +241,7 @@ pub fn sift_rs_maint_reap_overflow(index: &HostRel, heap: &HostRel) -> Result<()
             ExecDropSingleTupleTableSlot(slot.as_ptr());
             res
         })();
-        let end = pg::table_index_fetch_end(scan.as_ptr().cast());
+        let end = pg::table_index_fetch_end(&mut *scan.as_ptr().cast());
         result.and(end.map(|_| ()))
     }
 }
@@ -251,7 +249,7 @@ pub(crate) fn roots_check_commit(index: &HostRel, heap: &HostRel, gens: &mut [u6
     let (index, heap) = (index.as_ptr(), heap.as_ptr());
     unsafe {
         let st_ts = GetCurrentTimestamp();
-        let found = pg::maint_atttypid(index.cast()) != 0 && pg::run_in_subxact(index.cast(), heap.cast())? != 0;
+        let found = pg::maint_atttypid(&*index.cast()) != 0 && pg::run_in_subxact(&*index.cast(), &*heap.cast())? != 0;
         if !found {
             let mut ma = DirMutArg::Roots(&gens);
             host_result!(ma.apply(&*index))?;

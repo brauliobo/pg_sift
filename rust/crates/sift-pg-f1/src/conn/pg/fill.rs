@@ -149,7 +149,7 @@ pub(crate) fn conn_fill_begin_rs<'a>(
             let parent = parent.as_deref().ok_or_else(|| SiftError::invariant("serving index has no parent"))?;
             let (key, parent_rows) = (rc.4 as i16, rc.5);
             let pindex = OpenRel::<IndexRel>::open(pidx, LockMode::ACCESS_SHARE)?.locked_to_commit();
-            let no_hz = pg::col_test_inval(index.as_ptr())? != 0;
+            let no_hz = pg::col_test_inval(index)? != 0;
             let filled = fill_connection(mcxt, rows, parent, &pindex, Some(&snap), key, parent_rows, no_hz)?;
             let Some((stamp, keys)) = filled else { continue };
             fc.stamp = stamp;

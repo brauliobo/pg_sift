@@ -69,7 +69,7 @@ pub(crate) struct RewriteStatsResult {
 }
 pub(crate) fn rewrite_stats(index: &HostRel, snapshot: &mut Directory) -> Result<RewriteStatsResult, SiftError> {
     unsafe {
-        let scans_paid = pg::scans_paid(index.as_ptr().cast(), ptr::from_mut(snapshot.header_mut()).cast())?;
+        let scans_paid = pg::scans_paid(index, &*ptr::from_mut(snapshot.header_mut()).cast())?;
         let segs = snapshot.segments();
         let covered = crate::seg::core_exports::sift_cseg_dir_units(segs);
         let (shared_listed, shared) = crate::store::store::shared_sbs(segs);
