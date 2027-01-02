@@ -251,10 +251,7 @@ impl BuildSegment {
 ///
 /// # Safety
 /// `heap` must be open, and `info` that of an index of it.
-pub fn sift_r3_f2_build_workers(
-    heap: &HostRel,
-    info: &mut sift_pg_sys::pg::IndexInfo,
-) -> Result<c_int, SiftError> {
+pub fn sift_r3_f2_build_workers(heap: &HostRel, info: &mut sift_pg_sys::pg::IndexInfo) -> Result<c_int, SiftError> {
     let (mut asked, mut blocks, mut rows) = (0, 0, 0.0);
     sift_r3_par_workers_info_try(heap, info, &mut asked, &mut blocks, &mut rows)?;
     if asked < 1 || blocks == 0 {
@@ -424,7 +421,12 @@ impl Leader {
             at.write_bytes(0, 1);
             let (common, participants, derived) = (BuildSegment(at), flags.workers + 1, &*build.derived);
             let header = &mut *at;
-            sift_r3_par_common_init(&mut *header.common.get_mut().as_mut_ptr().cast(), build.heap, build.index, flags.is_concurrent);
+            sift_r3_par_common_init(
+                &mut *header.common.get_mut().as_mut_ptr().cast(),
+                build.heap,
+                build.index,
+                flags.is_concurrent,
+            );
             header.participants = participants;
             header.has_private_file = sift_r3_par_bulk_file_private(build.index);
             header.places = places;
@@ -611,12 +613,7 @@ impl Leader {
 }
 
 impl Places {
-    fn new(
-        build: &Build<'_>,
-        snapshot: &HostSnap,
-        participants: c_int,
-        is_staged: bool,
-    ) -> Result<Self, SiftError> {
+    fn new(build: &Build<'_>, snapshot: &HostSnap, participants: c_int, is_staged: bool) -> Result<Self, SiftError> {
         let ranges = if is_staged { build.ranges.len() } else { 0 };
         let scan_bytes = sift_r3_par_scan_est_try(build.heap, snapshot)?;
         let scan_end = bufferalign(bufferalign(size_of::<BuildHeader>()) + scan_bytes);

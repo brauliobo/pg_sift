@@ -194,12 +194,10 @@ pub(crate) fn fits_inl(l: u64) -> bool {
 }
 #[inline]
 pub(crate) unsafe fn part_cost(rel: &HostRel, l: u64, inl: bool) -> u64 {
-    unsafe {
-        let np = if inl { 0 } else { payload_pages(l) };
-        let ninline = ((SIFT_PAGE_PAYLOAD - size_of::<CPartHeaderData>() - size_of::<CSiftSecDirEntry>())
-            / size_of::<CSiftExtent>()) as u32;
-        sift_pg_part_write_cost(rel, np, ninline)
-    }
+    let np = if inl { 0 } else { payload_pages(l) };
+    let ninline = ((SIFT_PAGE_PAYLOAD - size_of::<CPartHeaderData>() - size_of::<CSiftSecDirEntry>())
+        / size_of::<CSiftExtent>()) as u32;
+    sift_pg_part_write_cost(rel, np, ninline)
 }
 #[inline]
 unsafe fn ne_cost(rel: &HostRel, off: u64, len: u64) -> u64 {

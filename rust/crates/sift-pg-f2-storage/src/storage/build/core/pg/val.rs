@@ -47,8 +47,8 @@ pub fn sift_r3_val_capture_try(
     Ok(guard(|| unsafe {
         let snapshot = (*scan).rs_snapshot;
         let bytes = pg::EstimateSnapshotSpace(snapshot);
-        let copy = pg::MemoryContextAlloc(ctx.as_ptr().cast(), size_of::<CBuildSnapshot>() + bytes)
-            .cast::<CBuildSnapshot>();
+        let copy =
+            pg::MemoryContextAlloc(ctx.as_ptr().cast(), size_of::<CBuildSnapshot>() + bytes).cast::<CBuildSnapshot>();
         copy.write(CBuildSnapshot { bytes });
         pg::SerializeSnapshot(snapshot, copy.add(1).cast());
         copy

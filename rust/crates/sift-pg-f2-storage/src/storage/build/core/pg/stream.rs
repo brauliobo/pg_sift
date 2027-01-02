@@ -83,18 +83,12 @@ pub unsafe fn sift_r3_bs_fuse_attach_try(
     })?
     .cast())
 }
-pub fn sift_r3_bs_fuse_finish_try(
-    fuse: &sift_abi::handles::SiftF2ScopeFuse,
-    mode: c_int,
-) -> Result<u32, SiftError> {
+pub fn sift_r3_bs_fuse_finish_try(fuse: &sift_abi::handles::SiftF2ScopeFuse, mode: c_int) -> Result<u32, SiftError> {
     Ok(guard(|| unsafe {
         (crate::host::bindings().scope.sift_f2_scope_fuse_finish)(fuse.as_ptr().cast(), mode as u8)
     })?)
 }
-pub fn sift_r3_bs_fuse_end_try(
-    fuse: &sift_abi::handles::SiftF2ScopeFuse,
-    unwind: bool,
-) -> Result<(), SiftError> {
+pub fn sift_r3_bs_fuse_end_try(fuse: &sift_abi::handles::SiftF2ScopeFuse, unwind: bool) -> Result<(), SiftError> {
     Ok(guard(|| unsafe {
         if unwind {
             (crate::host::bindings().scope.sift_f2_scope_fuse_abort)(fuse.as_ptr().cast());

@@ -54,12 +54,7 @@ pub fn sift_tid_hash_slot_bytes(version: u16) -> u64 {
         core::mem::size_of::<TidHashSlotV2>() as u64
     }
 }
-fn sift_tid_hash_alloc<'a>(
-    nrows: u64,
-    ng: u32,
-    rpack: bool,
-    len: Option<&mut u64>,
-) -> Option<PgBox<'a, TidHashHdr>> {
+fn sift_tid_hash_alloc<'a>(nrows: u64, ng: u32, rpack: bool, len: Option<&mut u64>) -> Option<PgBox<'a, TidHashHdr>> {
     unsafe {
         let log2_buckets = tid_hash_log2(nrows, SIFT_TID_HASH_V2_LOAD).min(30);
         let nb = 1u64 << log2_buckets;

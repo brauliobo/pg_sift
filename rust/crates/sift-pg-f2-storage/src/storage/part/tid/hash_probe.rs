@@ -59,11 +59,7 @@ impl<'a> TidProbe<'a> {
         Self { input, nrows, header, loaded: None }
     }
 
-    pub(crate) fn visit(
-        &mut self,
-        tid: u64,
-        mut matched: impl FnMut(u32, u16),
-    ) -> Result<(), sift_host::SiftError> {
+    pub(crate) fn visit(&mut self, tid: u64, mut matched: impl FnMut(u32, u16)) -> Result<(), sift_host::SiftError> {
         let reader = self.input.reader;
         let hits = sift_rs_tid_hash_find(reader.rel, reader.part.into(), self.nrows, tid, Some(&mut self.header))?;
         for h in hits.iter() {

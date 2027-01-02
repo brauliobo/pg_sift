@@ -225,12 +225,7 @@ pub fn sift_r3_bld_ambuild_epilogue_try(
 
 /// Builds the scope summaries that the build has not written with the parts, and says whether the index has any and
 /// whether a standby holds back the blocks at the end of the relation.
-fn build_scopes(
-    heap: &HostRel,
-    index: &HostRel,
-    concurrent: bool,
-    fused: u32,
-) -> Result<(bool, bool), SiftError> {
+fn build_scopes(heap: &HostRel, index: &HostRel, concurrent: bool, fused: u32) -> Result<(bool, bool), SiftError> {
     Ok(guard(|| unsafe {
         let pending = (crate::host::bindings().scope.sift_f2_scoped)(index.as_ptr())
             && !pg::IsBinaryUpgrade

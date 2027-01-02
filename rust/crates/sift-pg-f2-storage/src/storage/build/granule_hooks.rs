@@ -255,11 +255,7 @@ fn w5_extract_cell(
     }
 }
 impl<'a> UniqFilterBuild<'a> {
-    pub(crate) fn begin(
-        rel: Option<&HostRel>,
-        est_rows: u64,
-        cx: McxtRef<'a>,
-    ) -> Result<Option<Box<Self>>, SiftError> {
+    pub(crate) fn begin(rel: Option<&HostRel>, est_rows: u64, cx: McxtRef<'a>) -> Result<Option<Box<Self>>, SiftError> {
         unsafe {
             let Some(rel) = rel else { return Ok(None) };
             if est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS {

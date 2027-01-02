@@ -100,7 +100,7 @@ pub unsafe fn sift_rs_preagg_spec_add_dim(s: &mut CPreaggIndexSpec, leaf: c_int,
 pub unsafe fn sift_rs_preagg_spec_measure_kind(d: &CColDef) -> u8 {
     unsafe {
         let d = &*d;
-        if crate::host::sift_f2d_col_def_is_wide(core::ptr::from_ref(d).cast()) || (d.flags & SIFT_COLD_LOSSY) != 0 {
+        if crate::host::sift_f2d_col_def_is_wide(&*core::ptr::from_ref(d).cast()) || (d.flags & SIFT_COLD_LOSSY) != 0 {
             return 0;
         }
         match d.store {

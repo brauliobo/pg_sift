@@ -83,13 +83,9 @@ pub fn sift_r3_par_bulk_file_private(index: &HostRel) -> bool {
 }
 pub fn sift_r3_par_common_init(common: &mut [u8; 44], heap: &HostRel, index: &HostRel, concurrent: bool) {
     const { assert!(core::mem::size_of::<CSiftParCommon>() == 44) };
-    let val = CSiftParCommon {
-        heaprelid: heap.oid(),
-        indexrelid: index.oid(),
-        isconcurrent: concurrent,
-        _rest: [0; 35],
-    };
-    unsafe { core::ptr::copy_nonoverlapping(core::ptr::from_ref(&val).cast::<u8>(), common.as_mut_ptr(), 44) };
+    let val =
+        CSiftParCommon { heaprelid: heap.oid(), indexrelid: index.oid(), isconcurrent: concurrent, _rest: [0; 35] };
+    unsafe { sift_pg_base::guard::copy_opt(core::ptr::from_ref(&val).cast::<u8>(), common.as_mut_ptr(), 44) };
 }
 pub unsafe fn sift_r3_par_barrier_init(bar: *mut u8) {
     unsafe { (crate::host::bindings().crt.sift_par_barrier_init)(bar.cast()) };
@@ -247,12 +243,7 @@ pub unsafe fn sift_r3_par_fuse_par_cleanup_try(area: SharedArea, chunk: u64) -> 
 pub unsafe fn sift_r3_par_worker_begin_try(w: *mut CParWorker, toc: *mut c_void) -> Result<(), SiftError> {
     Ok(guard(|| unsafe { (crate::host::bindings().crt.sift_par_worker_begin)(w.cast(), toc) })?)
 }
-pub fn sift_r3_par_worker_enter_globals(
-    index: &HostRel,
-    file_private: bool,
-    outer_b: &mut u32,
-    outer_bulk: &mut u32,
-) {
+pub fn sift_r3_par_worker_enter_globals(index: &HostRel, file_private: bool, outer_b: &mut u32, outer_bulk: &mut u32) {
     let oid = index.oid();
     unsafe {
         *outer_b = sift_bl_set_col_building(oid);
