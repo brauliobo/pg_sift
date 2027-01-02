@@ -23,7 +23,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
-pub(super) unsafe fn src_int(v: &SiftSrcVecC, vtype: c_int, r: u32) -> i64 {
+pub(super) fn src_int(v: &SiftSrcVecC, vtype: c_int, r: u32) -> i64 {
     unsafe {
         if vtype == SCV_I32 {
             i64::from(ptr::read_unaligned(v.data.cast::<i32>().add(r as usize)))
@@ -32,7 +32,7 @@ pub(super) unsafe fn src_int(v: &SiftSrcVecC, vtype: c_int, r: u32) -> i64 {
         }
     }
 }
-unsafe fn types_pass(sp: &mut SiftF1SrcC<'_>) -> Result<bool, SiftError> {
+fn types_pass(sp: &mut SiftF1SrcC<'_>) -> Result<bool, SiftError> {
     unsafe {
         let (ntypes, lay) = (sp.ntypes as usize, sp.layout());
         let rows = sp.unit.nrow as usize;
@@ -55,7 +55,7 @@ unsafe fn types_pass(sp: &mut SiftF1SrcC<'_>) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-unsafe fn unit_next(sp: &mut SiftF1SrcC<'_>) -> Result<bool, SiftError> {
+fn unit_next(sp: &mut SiftF1SrcC<'_>) -> Result<bool, SiftError> {
     unsafe {
         let (unit_cx, cube, rd, src, ncols, nread, nelem) = (
             sp.unit_cx().as_ptr(),
@@ -116,7 +116,7 @@ unsafe fn unit_next(sp: &mut SiftF1SrcC<'_>) -> Result<bool, SiftError> {
                 }
             }
             for a in 0..nelem {
-                let el = sp.elem[a].elems as *mut SiftF1ElemsC;
+                let el = sp.elem[a].elems as *mut SiftF1ElemsC<'_>;
                 let rows = unit.nrow as usize;
                 f1_elems_unit_impl(
                     &mut *el,
@@ -177,7 +177,7 @@ pub(crate) fn srcdict_lookup<'a>(
         Ok(opt_slice(text as *const u8, l as usize))
     }
 }
-unsafe fn src_vet_batch(sp: &mut SiftF1SrcC<'_>, out: &mut SiftAggBatchC) -> Result<bool, SiftError> {
+fn src_vet_batch(sp: &mut SiftF1SrcC<'_>, out: &mut SiftAggBatchC) -> Result<bool, SiftError> {
     unsafe {
         let n = usize::from(out.n);
         let words = n.div_ceil(64);
@@ -207,7 +207,7 @@ unsafe fn src_vet_batch(sp: &mut SiftF1SrcC<'_>, out: &mut SiftAggBatchC) -> Res
         Ok(sp.mask[..words].iter().any(|&word| word != 0))
     }
 }
-unsafe fn bridge_batch(
+fn bridge_batch(
     sp: &mut SiftF1SrcC<'_>,
     n: usize,
     bridge: &sift_abi::handles::SiftTidBridge,
@@ -240,7 +240,7 @@ unsafe fn bridge_batch(
         Ok(true)
     }
 }
-unsafe fn code_datum(
+fn code_datum(
     batch_cx: McxtRef<'_>,
     typid: u32,
     v: &SiftSrcVecC,
@@ -305,7 +305,7 @@ fn datum_of(sp: &mut SiftF1SrcC<'_>, i: usize, l: &SiftSrcLeafC, v: &SiftSrcVecC
         }
     }
 }
-unsafe fn put_col(sp: &mut SiftF1SrcC<'_>, i: usize, r: u32, n: usize) -> Result<(), SiftError> {
+fn put_col(sp: &mut SiftF1SrcC<'_>, i: usize, r: u32, n: usize) -> Result<(), SiftError> {
     unsafe {
         let (read_slot, l_ptr, col_type, jkind, is_table, indexoid) = (
             sp.col_read[i] as usize,
@@ -427,7 +427,7 @@ fn batch_start(sp: &mut SiftF1SrcC<'_>) {
         }
     }
 }
-unsafe fn batch_fill(sp: &mut SiftF1SrcC<'_>) -> Result<usize, SiftError> {
+fn batch_fill(sp: &mut SiftF1SrcC<'_>) -> Result<usize, SiftError> {
     unsafe {
         batch_start(sp);
         sp.vet_from = -1;
@@ -582,7 +582,7 @@ pub unsafe extern "C" fn sift_rs_f1_next(
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
-pub(crate) unsafe fn sift_rs_f1_granules(sp: &SiftF1SrcC<'_>, o: &mut SiftAggGranCountsC) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_f1_granules(sp: &SiftF1SrcC<'_>, o: &mut SiftAggGranCountsC) -> Result<(), SiftError> {
     unsafe {
         o.read += sp.units_read;
         o.pruned_search += sp.units_search;

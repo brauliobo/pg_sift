@@ -19,10 +19,10 @@ use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[repr(C)]
 #[derive(Debug)]
-pub struct SiftF1ElemsC {
+pub struct SiftF1ElemsC<'a> {
     spec: SiftF1ElemSpecC,
     group_id: c_int,
-    absent: Option<ptr::NonNull<[u64]>>,
+    absent: Option<&'a [u64]>,
     vtype: [c_int; SIFT_F1_MAX_ELEM_COLS],
     out: SiftF1ElemBatchC,
     offsets: [u32; SIFT_VEC_LEN + 1],
@@ -55,8 +55,7 @@ fn child_holds(l: &SiftSrcLeafC, typ: c_int, kind: bool) -> bool {
     }
 }
 pub(crate) fn elements_in_layout(lay: &SiftSrcLayoutC, spec: &SiftF1ElemSpecC) -> bool {
-    // SAFETY: a layout holds `nleaves` leaves.
-    let leaves = unsafe { lay.leaves() };
+    let leaves = lay.leaves();
     let leaf_at = |leaf: c_int| usize::try_from(leaf).ok().and_then(|at| leaves.get(at));
     let Some(group) = leaf_at(spec.group_leaf).filter(|g| g.parent < 0) else {
         return false;
@@ -83,13 +82,13 @@ pub unsafe extern "C" fn sift_f1_source_elems(base: *mut c_void) -> *const *cons
     }
     unsafe { (*base.cast::<SiftF1SrcC<'_>>()).elem_batches().as_ptr().cast() }
 }
-pub(crate) unsafe fn f1_elems_new_impl<'a>(
+pub(crate) fn f1_elems_new_impl<'a>(
     cx: McxtRef<'a>,
     spec: &SiftF1ElemSpecC,
     lay: &SiftSrcLayoutC,
-) -> Result<&'a mut SiftF1ElemsC, SiftError> {
+) -> Result<&'a mut SiftF1ElemsC<'a>, SiftError> {
     unsafe {
-        let e_ptr = alloc_typed_in::<SiftF1ElemsC>(cx.as_ptr(), 1, true)?;
+        let e_ptr = alloc_typed_in::<SiftF1ElemsC<'a>>(cx.as_ptr(), 1, true)?;
         let e = &mut *e_ptr;
         let leaves = lay.leaves();
         e.spec = *spec;
@@ -100,9 +99,9 @@ pub(crate) unsafe fn f1_elems_new_impl<'a>(
         Ok(e)
     }
 }
-pub(crate) unsafe fn f1_elems_unit_impl(
-    e: &mut SiftF1ElemsC,
-    sp: &SiftF1SrcC<'_>,
+pub(crate) fn f1_elems_unit_impl<'a>(
+    e: &mut SiftF1ElemsC<'a>,
+    sp: &SiftF1SrcC<'a>,
     live: &RowMask<'_>,
 ) -> Result<(), SiftError> {
     if e.spec.none_is_null {
@@ -120,7 +119,7 @@ pub(crate) unsafe fn f1_elems_unit_impl(
                 &mut absent,
                 &mut known,
             )?;
-            e.absent = known.then(|| ptr::NonNull::from(&*absent));
+            e.absent = known.then_some(copy);
         }
     }
     Ok(())
@@ -152,7 +151,7 @@ fn range_int_inexact(v: &SiftSrcVecC, bits: u8, from: u32, to: u32) -> bool {
     }
     false
 }
-unsafe fn row_held(e: &SiftF1ElemsC, group: &SiftSrcVecC, child: &[&SiftSrcVecC], o: u32) -> bool {
+fn row_held(e: &SiftF1ElemsC<'_>, group: &SiftSrcVecC, child: &[&SiftSrcVecC], o: u32) -> bool {
     unsafe {
         let oi = o as usize;
         if !group.isnull.is_null() && opt_slice(group.isnull, oi + 1)[oi] != 0 {
@@ -219,7 +218,7 @@ impl<'a> ChildOutput<'a> {
     }
     fn put_value(
         &mut self,
-        e: &SiftF1ElemsC,
+        e: &SiftF1ElemsC<'_>,
         c: usize,
         v: &SiftSrcVecC,
         src: u32,
@@ -278,8 +277,8 @@ fn with_image<T>(
         SiftArrImg::open(image, bytes).filter(|_| !head.overflow_at(o)).map(read).transpose()
     }
 }
-unsafe fn elems_batch<'a>(
-    e: &'a mut SiftF1ElemsC,
+fn elems_batch<'a>(
+    e: &'a mut SiftF1ElemsC<'_>,
     group: &SiftSrcVecC,
     child: &[&SiftSrcVecC],
     ords: &[u32],
@@ -328,7 +327,7 @@ unsafe fn elems_batch<'a>(
                     continue;
                 }
                 if group.eoff.is_null() || !row_held(e, group, child, ord) {
-                    if e.absent.is_none_or(|words| words.as_ref()[ord as usize / 64] & (1 << (ord % 64)) == 0) {
+                    if e.absent.is_none_or(|words| words[ord as usize / 64] & (1 << (ord % 64)) == 0) {
                         bit_set(&mut e.poison, j as usize);
                     }
                     continue;
@@ -377,7 +376,7 @@ unsafe fn elems_batch<'a>(
         Ok(&e.out)
     }
 }
-pub(crate) unsafe fn f1_src_fill_elems_impl(sp: &mut SiftF1SrcC<'_>, b: &SiftAggBatchC) -> Result<(), SiftError> {
+pub(crate) fn f1_src_fill_elems_impl(sp: &mut SiftF1SrcC<'_>, b: &SiftAggBatchC) -> Result<(), SiftError> {
     unsafe {
         let (nelem, batch_cx) = (sp.nelem as usize, McxtRef::from_raw(sp.batch_cx().as_ptr()));
         for a in 0..nelem {
@@ -385,7 +384,7 @@ pub(crate) unsafe fn f1_src_fill_elems_impl(sp: &mut SiftF1SrcC<'_>, b: &SiftAgg
             let nchild = se.nchild as usize;
             let child = se.child.map(|slot| &sp.read_vec[slot as usize]);
             let batch_ptr = elems_batch(
-                &mut *(se.elems as *mut SiftF1ElemsC),
+                &mut *(se.elems as *mut SiftF1ElemsC<'_>),
                 &sp.read_vec[se.group as usize],
                 &child[..nchild],
                 &sp.ords[..usize::from(b.n)],

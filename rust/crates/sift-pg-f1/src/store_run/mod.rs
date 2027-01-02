@@ -51,9 +51,8 @@ const fn vec_class(vt: c_int) -> c_int {
     }) as i32
 }
 impl SiftSrcLayoutC {
-    /// # Safety
-    /// The layout must own a live array of nleaves records for this borrow.
-    unsafe fn leaves(&self) -> &[SiftSrcLeafC] {
+    pub(crate) fn leaves(&self) -> &[SiftSrcLeafC] {
+        // SAFETY: the layout owns a live array of `nleaves` records for this borrow.
         unsafe { sift_pg_base::guard::opt_slice(self.leaf, self.nleaves.max(0) as usize) }
     }
 }
@@ -63,14 +62,13 @@ fn doc_leaf(lay: &SiftSrcLayoutC, att: c_int) -> Option<(c_int, &SiftSrcLeafC)> 
         return None;
     }
     let idx = att - JSON_LEAF_ATTR_BASE;
-    let leaves = unsafe { lay.leaves() };
-    leaves.get(idx as usize).map(|l| (idx, l))
+    lay.leaves().get(idx as usize).map(|l| (idx, l))
 }
 pub(crate) fn indexed_leaf(lay: &SiftSrcLayoutC, att: c_int, datum: bool) -> Option<(c_int, &SiftSrcLeafC)> {
     if !datum && att >= JSON_LEAF_ATTR_BASE {
         return doc_leaf(lay, att).filter(|(_, l)| l.parent < 0);
     }
-    let leaves = unsafe { lay.leaves() };
+    let leaves = lay.leaves();
     let mut matches = leaves
         .iter()
         .enumerate()
@@ -176,7 +174,7 @@ fn leaf_serves(l: &SiftSrcLeafC, typid: u32, cls: c_int) -> Result<bool, SiftErr
     })
 }
 use crate::store::eng::ReaderRelations;
-pub(crate) unsafe fn sift_rs_f1_schema(relid: u32, is_table: bool) -> Result<SiftStoreSchemaC, SiftError> {
+pub(crate) fn sift_rs_f1_schema(relid: u32, is_table: bool) -> Result<SiftStoreSchemaC, SiftError> {
     unsafe {
         let r = ReaderRelations::open(relid, is_table)?;
         let rd = reader_for(is_table);
@@ -375,7 +373,8 @@ pub mod widescan;
 pub mod zone;
 
 impl crate::abi::ws::SiftSrcVecC {
-    unsafe fn overflow_at(&self, row: u32) -> bool {
+    fn overflow_at(&self, row: u32) -> bool {
+        // SAFETY: `ovf` is null or holds at least `(row >> 6) + 1` words for the vector's rows.
         let bits = unsafe { crate::guard::opt_slice(self.ovf, (row as usize >> 6) + 1) };
         crate::common::bit_test(bits, row)
     }

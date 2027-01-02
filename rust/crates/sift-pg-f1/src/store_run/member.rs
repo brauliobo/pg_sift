@@ -61,7 +61,7 @@ pub fn sift_f1_num_match(f: f64, wanted: i64) -> (i64, bool) {
     let eq = f == (wanted as f64);
     (i64::from(eq), !eq || f8_exact_int(f))
 }
-pub unsafe fn sift_f1_put_f8_int(
+pub fn sift_f1_put_f8_int(
     s: &mut SiftF1SrcC<'_>,
     i: usize,
     n: usize,
@@ -97,7 +97,7 @@ pub fn sift_f1_num_match_payload(wanted: i64, payload: &[u8]) -> Result<i64, Sif
     let held = crate::col::shred::exports::kept_jsonb_int(Some(payload))?;
     Ok(i64::from(held == Some(wanted)))
 }
-pub unsafe fn sift_rs_f1_member_value_leaf(
+pub fn sift_rs_f1_member_value_leaf(
     lay: &SiftSrcLayoutC,
     att: c_int,
     path: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
@@ -132,7 +132,7 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
         Ok(-1)
     }
 }
-pub(super) unsafe fn open_member<'a>(
+pub(super) fn open_member<'a>(
     sp: &mut SiftF1SrcC<'a>,
     i: usize,
     leaves: &[SiftSrcLeafC],
@@ -172,7 +172,7 @@ pub(super) unsafe fn open_member<'a>(
     );
     Ok(if text { size_of::<SiftStrViewC>() } else { size_of::<i64>() })
 }
-pub(crate) unsafe fn f1_member_unit_impl(m: &mut SiftF1MemberC<'_>, read: &[SiftSrcVecC]) -> Result<(), SiftError> {
+pub(crate) fn f1_member_unit_impl(m: &mut SiftF1MemberC<'_>, read: &[SiftSrcVecC]) -> Result<(), SiftError> {
     unsafe {
         let dict = &*read[m.slot[1]].dict;
         let id = ptr::NonNull::new(dict.id.cast_mut());
@@ -197,7 +197,7 @@ enum MemberValue {
     Null,
     Value(usize),
 }
-unsafe fn row_element(m: &SiftF1MemberC<'_>, read: &[SiftSrcVecC], o: u32) -> MemberValue {
+fn row_element(m: &SiftF1MemberC<'_>, read: &[SiftSrcVecC], o: u32) -> MemberValue {
     unsafe {
         let [group, key, val] = m.slot.map(|slot| &read[slot]);
         if group.overflow_at(o) {
@@ -230,7 +230,7 @@ unsafe fn row_element(m: &SiftF1MemberC<'_>, read: &[SiftSrcVecC], o: u32) -> Me
         MemberValue::Absent
     }
 }
-pub(crate) unsafe fn f1_member_put_impl(
+pub(crate) fn f1_member_put_impl(
     sp: &mut SiftF1SrcC<'_>,
     i: usize,
     cx: McxtRef<'_>,
@@ -285,7 +285,7 @@ pub(crate) unsafe fn f1_member_put_impl(
         Ok(())
     }
 }
-unsafe fn fetch_member_payload<'a>(
+fn fetch_member_payload<'a>(
     doc: usize,
     member: &SiftF1MemberC<'_>,
     cx: McxtRef<'a>,
@@ -298,7 +298,7 @@ unsafe fn fetch_member_payload<'a>(
         Ok((found != 0).then(|| opt_slice(pay.cast(), plen as usize)))
     }
 }
-pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC<'_>, i: usize, doc: usize, n: usize) -> Result<bool, SiftError> {
+pub fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC<'_>, i: usize, doc: usize, n: usize) -> Result<bool, SiftError> {
     unsafe {
         let mr = s.member(i).ok_or_else(|| SiftError::invariant("missing column member"))?.as_ref();
         let cx = McxtRef::from_raw(s.batch_cx().as_ptr());

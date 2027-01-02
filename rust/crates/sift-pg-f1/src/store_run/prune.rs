@@ -37,7 +37,7 @@ fn bound_entry(cx: McxtRef<'_>, leaf: c_int, b: &SiftSrcBoundC, in_set: bool) ->
     }
     Ok(entry)
 }
-unsafe fn set_entry(s: &SiftF1SrcC<'_>, cx: McxtRef<'_>, set: c_int) -> Result<Option<SiftSrcPruneC>, SiftError> {
+fn set_entry(s: &SiftF1SrcC<'_>, cx: McxtRef<'_>, set: c_int) -> Result<Option<SiftSrcPruneC>, SiftError> {
     let nranges = unsafe { sift_srcfold_nranges(s.quals().as_ptr().cast(), set) };
     if nranges <= 0 {
         return Ok(None);
@@ -65,7 +65,7 @@ unsafe fn set_entry(s: &SiftF1SrcC<'_>, cx: McxtRef<'_>, set: c_int) -> Result<O
     }
     Ok(Some(SiftSrcPruneC { any: true, nkids: nranges, kids: kids.as_ptr(), ..Default::default() }))
 }
-unsafe fn bind_bound(s: &SiftF1SrcC<'_>, scan: &SiftF1ScanC) {
+fn bind_bound(s: &SiftF1SrcC<'_>, scan: &SiftF1ScanC) {
     unsafe {
         let lay = s.layout();
         for l in lay.leaves() {
@@ -83,7 +83,7 @@ unsafe fn bind_bound(s: &SiftF1SrcC<'_>, scan: &SiftF1ScanC) {
         }
     }
 }
-pub(crate) unsafe fn f1_src_prune_begin_impl(sp: &mut SiftF1SrcC<'_>, scan: &SiftF1ScanC) -> Result<(), SiftError> {
+pub(crate) fn f1_src_prune_begin_impl(sp: &mut SiftF1SrcC<'_>, scan: &SiftF1ScanC) -> Result<(), SiftError> {
     unsafe {
         let cx = sp.memory();
         let src = sp.reader_source()?;
@@ -125,7 +125,7 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(sp: &mut SiftF1SrcC<'_>, scan: &Sif
         rd_begin_try(sp.reader(), src, sb_lo, sb_hi, sp.pruning())
     }
 }
-pub(crate) unsafe fn f1_source_range_impl(
+pub(crate) fn f1_source_range_impl(
     sp: &SiftF1SrcC<'_>,
     range: &SiftF1RangeC,
     cube: Option<&sift_abi::handles::SiftF1UnitSink>,

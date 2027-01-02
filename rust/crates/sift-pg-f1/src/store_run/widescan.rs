@@ -65,7 +65,7 @@ pub(crate) fn sift_rs_colw_sel_copy(unit: &SiftColUnitC, base: &SiftColSelC) -> 
     sel.count = base.count;
     Ok(sel)
 }
-unsafe fn lane_filter(
+fn lane_filter(
     unit: &SiftColUnitC,
     leaf: c_int,
     op: c_int,
@@ -91,7 +91,7 @@ unsafe fn lane_filter(
         Ok(())
     }
 }
-unsafe fn pair_cmp(
+fn pair_cmp(
     unit: &SiftColUnitC,
     col: c_int,
     op: c_int,
@@ -120,7 +120,7 @@ unsafe fn pair_cmp(
         Ok(a)
     }
 }
-unsafe fn sel_assign(dst: &mut SiftColSelC, src: &SiftColSelC) {
+fn sel_assign(dst: &mut SiftColSelC, src: &SiftColSelC) {
     unsafe {
         sift_pg_base::guard::copy_opt(src.bits, dst.bits, dst.nwords as usize);
         sift_col_sel_count(dst);
@@ -148,7 +148,7 @@ pub(crate) unsafe fn colw_ovf_rows_impl(
         Ok(())
     }
 }
-unsafe fn colw_apply(unit: &SiftColUnitC, t: &SiftColWTestC, sel: &mut SiftColSelC) -> Result<bool, SiftError> {
+fn colw_apply(unit: &SiftColUnitC, t: &SiftColWTestC, sel: &mut SiftColSelC) -> Result<bool, SiftError> {
     unsafe {
         let col = t.pred.col;
         let src = unit
@@ -361,7 +361,7 @@ fn set_test_pred(t: &mut SiftColWTestC, def: &SiftColDef, op: c_int, vals: &[Sif
     };
     t.nan_passes = nan_passes;
 }
-unsafe fn numeric_cmp_test(
+fn numeric_cmp_test(
     t: &mut SiftColWTestC,
     def: &SiftColDef,
     op: c_int,
@@ -410,7 +410,7 @@ unsafe fn numeric_cmp_test(
         Ok(())
     }
 }
-unsafe fn list_test(
+fn list_test(
     t: &mut SiftColWTestC,
     def: &SiftColDef,
     notin: bool,
@@ -464,7 +464,7 @@ unsafe fn list_test(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_colw_test(
+pub fn sift_rs_colw_test(
     def_ref: &SiftColDef,
     typid: u32,
     op: c_int,

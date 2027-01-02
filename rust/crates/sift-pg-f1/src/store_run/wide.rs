@@ -77,7 +77,7 @@ fn find_entry(w: &SiftSrcWideC, k: [u64; 3]) -> Result<u32, u32> {
         }
     }
 }
-unsafe fn add_entry(w: &mut SiftSrcWideC, k: [u64; 3], at: u32, bytes: &[u8]) -> Result<u32, SiftError> {
+fn add_entry(w: &mut SiftSrcWideC, k: [u64; 3], at: u32, bytes: &[u8]) -> Result<u32, SiftError> {
     unsafe {
         let len = bytes.len();
         if w.nd == w.dcap {

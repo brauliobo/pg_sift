@@ -33,7 +33,7 @@ pub struct F1ParScanC<'a> {
     pub key_scan: SiftF1ScanC,
     pub cube: Option<NonNull<sift_abi::handles::SiftF1UnitSink>>,
 }
-pub unsafe fn sift_rs_f1_par_plan(
+pub fn sift_rs_f1_par_plan(
     heap: Option<&HostRel>,
     index: Option<&HostRel>,
     snap: Option<&HostSnap>,
@@ -70,11 +70,11 @@ pub unsafe fn sift_rs_f1_par_plan(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f1_par_plan_cb(
+pub(crate) fn sift_rs_f1_par_plan_cb(
     s: &F1ParScanC<'_>,
     out: &mut MaybeUninit<SiftParPlanC>,
 ) -> Result<(), SiftError> {
-    unsafe { sift_rs_f1_par_plan(s.heap, s.index, s.snap, s.cx, out) }
+    sift_rs_f1_par_plan(s.heap, s.index, s.snap, s.cx, out)
 }
 fn merge_zone(zone: &mut SiftUnitZoneC, part: &SiftSrcZoneC) {
     zone.exact &= !part.inexact;
@@ -91,7 +91,7 @@ fn merge_zone(zone: &mut SiftUnitZoneC, part: &SiftSrcZoneC) {
     zone.rows += part.nvals;
     zone.nnull += part.nnull;
 }
-pub(crate) unsafe fn sift_rs_f1_par_zones(
+pub(crate) fn sift_rs_f1_par_zones(
     s: &F1ParScanC<'_>,
     plan: &SiftParPlanC,
     attno: i16,

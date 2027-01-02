@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::Node;
-unsafe fn lane_entry(p: &SiftColPredC, out: &mut SiftSrcPruneC) -> Result<bool, SiftError> {
+fn lane_entry(p: &SiftColPredC, out: &mut SiftSrcPruneC) -> Result<bool, SiftError> {
     unsafe {
         let v = if p.nvals > 0 { (*p.vals).v as i64 } else { 0 };
         *out = SiftSrcPruneC {
@@ -76,7 +76,7 @@ unsafe fn lane_entry(p: &SiftColPredC, out: &mut SiftSrcPruneC) -> Result<bool, 
         }
     }
 }
-unsafe fn shape_ways(
+fn shape_ways(
     index: &HostRel,
     lay: &SiftSrcLayoutC,
     q: PgRef<'_, Node>,
@@ -172,7 +172,7 @@ unsafe fn shape_ways(
     }
 }
 /// The prune of a shape test over a qualifier, or `None` when the index cannot answer it by shapes.
-pub(super) unsafe fn shape_prune(
+pub(super) fn shape_prune(
     index: &HostRel,
     lay: &SiftSrcLayoutC,
     q: PgRef<'_, Node>,

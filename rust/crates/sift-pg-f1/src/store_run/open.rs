@@ -9,7 +9,7 @@ pub(crate) fn sift_rs_f1_close(src: PgBox<'_, SiftF1SrcC<'_>>) -> Result<(), Sif
     { unsafe { delta_close_try(base.cast()) } }?;
     unsafe { f1_close_pg_try(base.cast()) }
 }
-pub(crate) unsafe fn sift_rs_f1_open_reader(
+pub(crate) fn sift_rs_f1_open_reader(
     sp: &mut SiftF1SrcC<'_>,
     range: Option<&SiftF1RangeC>,
 ) -> Result<(), SiftError> {
@@ -112,7 +112,7 @@ fn input_leaf(lay: &SiftSrcLayoutC, indexoid: u32, att: c_int, cls: c_int) -> Re
     }
     Err(invariant_err(format!("attribute {att} of relation {indexoid} is not a leaf Format 1 decodes as class {cls}")))
 }
-unsafe fn bind_columns(sp: &mut SiftF1SrcC<'_>) -> Result<(), SiftError> {
+fn bind_columns(sp: &mut SiftF1SrcC<'_>) -> Result<(), SiftError> {
     unsafe {
         sp.score_col = -1;
         let (ncols, nmasks, indexoid, is_table, lay, rels, rd, cx) = (
@@ -259,25 +259,23 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC<'_>) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn bind_elems(sp: &mut SiftF1SrcC<'_>, spec: &[SiftF1ElemSpecC], n: c_int) -> Result<(), SiftError> {
-    unsafe {
-        sp.nelem = n;
-        let (cx, lay) = (sp.memory(), sp.layout());
-        let leaves = lay.leaves();
-        for (a, esp) in spec.iter().enumerate() {
-            let elems = f1_elems_new_impl(cx, esp, lay)?;
-            let group = read_slot(sp, &leaves[esp.group_leaf as usize]);
-            let mut se =
-                SiftF1SrcElemsC { elems: core::ptr::from_mut(elems).cast(), group, nchild: esp.nchild, child: [0; 16] };
-            for c in 0..(esp.nchild as usize) {
-                se.child[c] = read_slot(sp, &leaves[esp.child_leaf[c] as usize]);
-            }
-            sp.elem[a] = se;
+fn bind_elems(sp: &mut SiftF1SrcC<'_>, spec: &[SiftF1ElemSpecC], n: c_int) -> Result<(), SiftError> {
+    sp.nelem = n;
+    let (cx, lay) = (sp.memory(), sp.layout());
+    let leaves = lay.leaves();
+    for (a, esp) in spec.iter().enumerate() {
+        let elems = f1_elems_new_impl(cx, esp, lay)?;
+        let group = read_slot(sp, &leaves[esp.group_leaf as usize]);
+        let mut se =
+            SiftF1SrcElemsC { elems: core::ptr::from_mut(elems).cast(), group, nchild: esp.nchild, child: [0; 16] };
+        for c in 0..(esp.nchild as usize) {
+            se.child[c] = read_slot(sp, &leaves[esp.child_leaf[c] as usize]);
         }
-        Ok(())
+        sp.elem[a] = se;
     }
+    Ok(())
 }
-pub(crate) unsafe fn f1_source_open_impl<'a>(
+pub(crate) fn f1_source_open_impl<'a>(
     parent: McxtRef<'a>,
     snap: Option<&sift_abi::HostSnap>,
     input: &SiftAggInputC,

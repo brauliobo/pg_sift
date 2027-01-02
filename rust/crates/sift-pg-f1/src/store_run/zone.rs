@@ -56,7 +56,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_bind_quals(
 ) {
     unsafe { pg::ecxt_estate(q.cast(), econtext) };
 }
-unsafe fn str_key(
+fn str_key(
     cx: McxtRef<'_>,
     lay: &SiftSrcLayoutC,
     k: &ScanKeyDataC,
@@ -170,7 +170,7 @@ pub(crate) unsafe fn f1_key_scan_impl(
         Ok(scan)
     }
 }
-unsafe fn star_prunes(
+fn star_prunes(
     cx: McxtRef<'_>,
     lay: &SiftSrcLayoutC,
     star: &SiftAggStarRun,
