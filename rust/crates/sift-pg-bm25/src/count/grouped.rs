@@ -188,16 +188,16 @@ fn count_group_grouped(
         let has_dc = if need_cols != 0 { seg_docs_rs(seg, g.gid, &mut dc)? } else { false };
         let mut attr_blk = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];
         let (mut cur_block, mut total) = (-1i32, 0i64);
-        let mut off = g.off;
+        let mut off = crate::seg_abi::grp_offsets(g);
         for wd in 0..SIFT_PAGEMASK_WORDS {
             let mut m = g.pages[wd];
             while m != 0 {
                 let page = wd * 64 + m.trailing_zeros() as usize;
+                let (row, rest) = off.split_at(g.w as usize);
+                off = rest;
                 let blk = (g.gid << SIFT_SB_SHIFT) | (page as u32);
-                let mut mask = OffsetMask::default();
-                let mut unknown = OffsetMask::default();
-                let mut known = OffsetMask::default();
-                sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
+                let (mut mask, mut unknown, mut known) =
+                    (crate::seg_abi::copy_grp_mask(row), OffsetMask::default(), OffsetMask::default());
                 let mut keep = fs.is_none_or(|f| filter_page_mask(plan.filter.as_ref(), f, page as i32, &mut mask));
                 if keep && dirty {
                     keep = seg_live_mask_rs(seg, g.gid, page as i32, &mut mask)? != 0;
@@ -248,7 +248,6 @@ fn count_group_grouped(
                         }
                     }
                 }
-                off = off.add(g.w as usize);
                 m &= m - 1;
             }
         }

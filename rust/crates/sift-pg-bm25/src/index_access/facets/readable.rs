@@ -49,8 +49,9 @@ fn select_readable(query: &CStr, versions: &mut [u64]) -> Result<usize, PgError>
             return Err("sift.facets: the row-level security read failed");
         }
         let (count, table, mut null) = (pg::SPI_processed as usize, pg::SPI_tuptable, false);
+        let vals = sift_pg_base::guard::opt_slice((*table).vals, count);
         for (row, version) in versions.iter_mut().enumerate().take(count) {
-            let tid = pg::SPI_getbinval(*(*table).vals.add(row), (*table).tupdesc, 1, &raw mut null);
+            let tid = pg::SPI_getbinval(vals[row], (*table).tupdesc, 1, &raw mut null);
             *version = item_key(*pg::DatumGetPointer::<ItemPointerData>(tid));
         }
         pg::SPI_finish();

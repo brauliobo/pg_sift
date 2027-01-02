@@ -37,19 +37,14 @@ pub(super) fn term_mask(g: &SiftGrp, b: usize, out: &mut BlockMask) -> bool {
     if pm == 0 {
         return false;
     }
-    let mut idx = sift_bm25::segment::masks::pages_before(&g.pages, b * SIFT_BLK_PAGES) as u32;
+    let mut idx = sift_bm25::segment::masks::pages_before(&g.pages, b * SIFT_BLK_PAGES);
+    let (offs, w) = (crate::seg_abi::grp_offsets(g), g.w as usize);
     *out = [OffsetMask::default(); SIFT_BLK_PAGES];
-    unsafe {
-        while pm != 0 {
-            let pg = pm.trailing_zeros() as usize;
-            sift_pg_base::guard::copy_opt(
-                g.off.add((idx as usize) * (g.w as usize)),
-                out[pg].as_mut_ptr().cast(),
-                g.w as usize,
-            );
-            idx += 1;
-            pm &= pm - 1;
-        }
+    while pm != 0 {
+        let pg = pm.trailing_zeros() as usize;
+        out[pg] = crate::seg_abi::copy_grp_mask(&offs[idx * w..][..w]);
+        idx += 1;
+        pm &= pm - 1;
     }
     true
 }
@@ -102,31 +97,24 @@ pub(super) fn kids_skip(
 }
 pub(super) fn kids_mask(rs: &RankSeg<'_>, b: usize, live: u32, wk: &mut RankWork) {
     wk.res = [OffsetMask::default(); SIFT_BLK_PAGES];
-    unsafe {
-        for i in 0..rs.ug.len() {
-            let Some(g) = rs.ug[i].as_ref().filter(|_| !rs.kidskip[i]) else { continue };
-            let mut pm = block_pages(&g.pages, b);
-            if pm == 0 {
-                continue;
-            }
-            let mut idx = sift_bm25::segment::masks::pages_before(&g.pages, b * SIFT_BLK_PAGES) as u32;
-            while pm != 0 {
-                let pg = pm.trailing_zeros() as usize;
-                if ((live >> pg) & 1) != 0 {
-                    let mut tmp = OffsetMask::default();
-                    sift_pg_base::guard::copy_opt(
-                        g.off.add((idx as usize) * (g.w as usize)),
-                        tmp.as_mut_ptr().cast(),
-                        g.w as usize,
-                    );
-                    let nw = (g.w as usize).div_ceil(8);
-                    for (dst, &src) in wk.res[pg].iter_mut().zip(tmp.iter()).take(nw) {
-                        *dst |= src;
-                    }
+    for i in 0..rs.ug.len() {
+        let Some(g) = rs.ug[i].as_ref().filter(|_| !rs.kidskip[i]) else { continue };
+        let mut pm = block_pages(&g.pages, b);
+        if pm == 0 {
+            continue;
+        }
+        let mut idx = sift_bm25::segment::masks::pages_before(&g.pages, b * SIFT_BLK_PAGES);
+        let (offs, w) = (crate::seg_abi::grp_offsets(g), g.w as usize);
+        while pm != 0 {
+            let pg = pm.trailing_zeros() as usize;
+            if ((live >> pg) & 1) != 0 {
+                let tmp = crate::seg_abi::copy_grp_mask(&offs[idx * w..][..w]);
+                for (dst, &src) in wk.res[pg].iter_mut().zip(tmp.iter()).take(w.div_ceil(8)) {
+                    *dst |= src;
                 }
-                idx += 1;
-                pm &= pm - 1;
             }
+            idx += 1;
+            pm &= pm - 1;
         }
     }
 }
@@ -140,8 +128,7 @@ fn term_bases(t: &mut RkTerm<'_>, g: &SiftGrp) {
         if t.all_tf1 && !crate::posting_api::sift_post_has_bmw128(t.gc.read()) {
             return;
         }
-        let size = sift_bm25::bitmap::pages_count(&g.pages) as usize * g.w as usize;
-        let mut offsets = sift_pg_base::guard::opt_slice(g.off, size);
+        let mut offsets = crate::seg_abi::grp_offsets(g);
         for b in 0..SIFT_BLKS_PER_SB {
             let np = pc64(block_pages(&g.pages, b)) as usize;
             let len = np * (g.w as usize);

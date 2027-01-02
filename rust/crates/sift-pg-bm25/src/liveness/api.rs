@@ -94,21 +94,21 @@ pub(crate) fn seg_term_live_rs(s: &mut CSiftSegment, info: &SiftTermInfo) -> Res
                 if !seg_docs_rs(s, g.gid, &mut dc)? || !dc.dirty {
                     return Ok(true);
                 }
-                let mut off = g.off;
+                let mut off = crate::seg_abi::grp_offsets(g);
                 for wd in 0..SIFT_PAGEMASK_WORDS {
                     let mut m = g.pages[wd];
                     while m != 0 {
                         let bit = m.trailing_zeros() as usize;
-                        let mut mask = OffsetMask::default();
+                        let (row, rest) = off.split_at(g.w as usize);
+                        off = rest;
+                        let mask = crate::seg_abi::copy_grp_mask(row);
                         let mut plive = OffsetMask::default();
-                        sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
                         seg_page_live_rs(s, &dc, wd * 64 + bit, &mut plive)?;
                         for k in 0..SIFT_OFFMASK_WORDS {
                             if (mask[k] & plive[k]) != 0 {
                                 return Ok(true);
                             }
                         }
-                        off = off.add(g.w as usize);
                         m &= m - 1;
                     }
                 }

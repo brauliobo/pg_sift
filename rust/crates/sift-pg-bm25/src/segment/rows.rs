@@ -6,7 +6,6 @@ use crate::seg_abi::{
 };
 use core::ffi::c_int;
 use core::mem::size_of;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 pub(crate) fn sb_search_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, sb: u32) -> Result<i64, SiftError> {
     let (mut lo, mut hi) = (0i64, i64::from(dm.nsb));
@@ -128,8 +127,7 @@ pub(crate) fn seg_page_rs<'a>(
             return Ok(None);
         }
         if let Some(present) = present {
-            let idx = usize::from((*(*dm).ix).maskidx[page]);
-            present.copy_from_slice(&crate::guard::opt_slice((*dm).om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS)[idx * SIFT_OFFMASK_WORDS..][..SIFT_OFFMASK_WORDS]);
+            *present = *(*dm).page_om(page);
         }
         Ok(Some(dl_row_rs(&mut *dm, page)?))
     }

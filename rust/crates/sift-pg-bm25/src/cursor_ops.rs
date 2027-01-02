@@ -43,11 +43,9 @@ impl<'p> CursorScratch<'p> {
     // In-place intersection still reads the old group, so keep the kernel output a raw write.
     pub(super) fn combine(&mut self, index: usize, a: &SiftGrp, b: &SiftGrp, out: &mut SiftGrp, op: Combine) {
         let at = (index & 1) * SIFT_GRP_BYTES;
-        let data = self.data.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
-        assert!(!data.is_null() && at + SIFT_GRP_BYTES <= self.len);
+        let dst = self.bytes()[at..at + SIFT_GRP_BYTES].as_mut_ptr().cast();
         let kernels = active_kernels();
         unsafe {
-            let dst = data.add(at).cast();
             match op {
                 Combine::And(mask) => (kernels.and2)(a, b, mask.as_ptr(), out, dst),
                 Combine::Or => (kernels.or2)(a, b, out, dst),

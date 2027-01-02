@@ -81,7 +81,7 @@ fn grow<'a, T: Copy>(
             .as_mut_ptr()
             .cast()
         };
-        opt_slice_mut(p.add(len).cast::<MaybeUninit<T>>(), cap - len).fill(MaybeUninit::new(init));
+        opt_slice_mut(p.cast::<MaybeUninit<T>>(), cap)[len..].fill(MaybeUninit::new(init));
         *values = opt_slice_mut(p, cap);
         Ok(())
     }

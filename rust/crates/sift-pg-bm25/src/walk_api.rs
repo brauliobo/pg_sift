@@ -26,7 +26,6 @@ use crate::walk_verify_api::{verify_dead2, verify_live, verify_live2};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::walk_verify::{verify_group_bounds, walk_check_dl_row, walk_finalize_parts, walk_term_prefix};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -135,14 +134,13 @@ fn walk_docs(w: &mut Walk) {
                 let ix = &*dm.ix;
                 let blk = dm.current.sb * (SIFT_SB_PAGES as u32) + (p as u32);
                 if !ix.rows[p].is_null() {
-                    let om = dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
+                    let offsets = *dm.page_om(p);
                     let code = dm.dlcode;
                     let row = unwrap_or_raise(dl_row_rs(dm, p));
                     let rb = sift_bm25::segment::dl_row_bytes(code, row.len()) as u64;
                     st.parts.docmap_dl += rb;
                     st.parts.docmap_presence -= rb;
-                    let offsets = &*om.cast();
-                    if let Err((bad_off, bad_dl)) = walk_check_dl_row(offsets, row, w.verify, &mut w.ndocs, &mut sum) {
+                    if let Err((bad_off, bad_dl)) = walk_check_dl_row(&offsets, row, w.verify, &mut w.ndocs, &mut sum) {
                         walk_corrupt_fmt(&*seg, format_args!("Absent slot ({blk},{}) has dl {bad_dl}.", bad_off + 1));
                     }
                 }

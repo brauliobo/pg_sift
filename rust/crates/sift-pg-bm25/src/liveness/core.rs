@@ -53,7 +53,7 @@ fn grp_row(g: &SiftGrp, page: usize) -> &[[u8; 8]] {
     }
     let idx = sift_bm25::segment::masks::pages_before(&g.pages, page);
     let width = g.w as usize;
-    unsafe { opt_slice(g.off.add(idx * width), width) }.as_chunks::<8>().0
+    crate::seg_abi::grp_offsets(g)[idx * width..][..width].as_chunks::<8>().0
 }
 pub(crate) fn live_rows_for(seg: &mut CSiftSegment, sb: u32, pages: &PageMask) -> Result<SiftGrp, SiftError> {
     live2_rows_rs(seg, sb)?
@@ -138,20 +138,18 @@ fn sum_grp_page_masks(
     pages: &GroupPages,
     mut count_page: impl FnMut(usize, &mut OffsetMask) -> Result<c_int, SiftError>,
 ) -> Result<u64, SiftError> {
-    let (mut off, mut n) = (g.off, 0u64);
-    unsafe {
-        for (wd, &selected) in pages[..SIFT_PAGEMASK_WORDS].iter().enumerate() {
-            let mut m = g.pages[wd];
-            while m != 0 {
-                let bit = m.trailing_zeros() as usize;
-                if ((selected >> bit) & 1) != 0 {
-                    let mut mask = OffsetMask::default();
-                    sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
-                    n += count_page(wd * 64 + bit, &mut mask)? as u64;
-                }
-                off = off.add(g.w as usize);
-                m &= m - 1;
+    let (mut off, mut n) = (crate::seg_abi::grp_offsets(g), 0u64);
+    for (wd, &selected) in pages[..SIFT_PAGEMASK_WORDS].iter().enumerate() {
+        let mut m = g.pages[wd];
+        while m != 0 {
+            let bit = m.trailing_zeros() as usize;
+            let (row, rest) = off.split_at(g.w as usize);
+            off = rest;
+            if ((selected >> bit) & 1) != 0 {
+                let mut mask = crate::seg_abi::copy_grp_mask(row);
+                n += count_page(wd * 64 + bit, &mut mask)? as u64;
             }
+            m &= m - 1;
         }
     }
     Ok(n)
@@ -206,7 +204,7 @@ pub(crate) fn seg_page_mask_live_rs(
         let left = expand(
             mask.as_mut_ptr(),
             mask.as_ptr(),
-            (*dm).om.add(usize::from(ix.maskidx[page]) * SIFT_OFFMASK_WORDS),
+            (*dm).page_om(page).as_ptr(),
             bits,
             ((dc.rank_base % 8) as u32) + ix.before[page],
             nw as i32,

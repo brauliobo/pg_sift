@@ -10,7 +10,8 @@ pub fn sift_rs_posctx_rank(
     widx_io: &mut u32,
     wrank_io: &mut u32,
 ) -> u32 {
-        let (pages, off_bytes, w, base) = (&group.pages, group.off, group.w, group.base);
+        let off_bytes = crate::seg_abi::grp_offsets(group);
+        let (pages, w, base) = (&group.pages, group.w as usize, group.base);
         if page < *wpage_io {
             *wpage_io = 0;
             *widx_io = 0;
@@ -21,16 +22,15 @@ pub fn sift_rs_posctx_rank(
         let widx = *widx_io;
         let pop = active_kernels().popcount;
         if idx > widx {
-            let delta =
-                pop(off_bytes.add((widx as usize) * (w as usize)), ((idx - widx) as usize) * (w as usize)) as u32;
-            *wrank_io += delta;
+            let span = &off_bytes[(widx as usize) * w..(idx as usize) * w];
+            *wrank_io += pop(span.as_ptr(), span.len()) as u32;
         }
         *widx_io = idx;
         *wpage_io = page;
-        let m = off_bytes.add((idx as usize) * (w as usize));
+        let m = &off_bytes[(idx as usize) * w..][..w];
         let off_u = off as usize;
-        let full_bytes = pop(m, off_u >> 3) as u32;
-        let rem_bits = swar_pc64(u64::from(*m.add(off_u >> 3) & ((1u8 << (off_u & 7)) - 1)));
+        let full_bytes = pop(m.as_ptr(), off_u >> 3) as u32;
+        let rem_bits = swar_pc64(u64::from(m[off_u >> 3] & ((1u8 << (off_u & 7)) - 1)));
         base + *wrank_io + full_bytes + rem_bits
     }
 }

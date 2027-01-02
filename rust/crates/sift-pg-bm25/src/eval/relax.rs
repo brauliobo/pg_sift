@@ -415,8 +415,9 @@ pub(crate) fn expand_bounded_rs(
             scanned?;
         }
         seg_sr_release(&mut (*seg).sr);
-        *l.nterms.add(s) = e.n;
-        *l.terms.add(s) = e.terms;
+        let nsegs = p.segments.len();
+        opt_slice_mut(l.nterms, nsegs)[s] = e.n;
+        opt_slice_mut(l.terms, nsegs)[s] = e.terms;
         l.tail_none *= e.tail_none;
         l.tail_postings += e.tail_postings;
         l.tail_terms += e.tail_terms;

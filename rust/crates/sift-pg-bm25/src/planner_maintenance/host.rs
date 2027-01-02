@@ -242,7 +242,7 @@ pub(super) fn set_private<C: sift_pg_base::pg::borrow::PgCell>(
     value: C::Item,
 ) {
     if index < list.len() {
-        unsafe { (*list.as_ptr()).elements.add(index).write(C::cell(value)) };
+        unsafe { sift_pg_base::guard::opt_slice_mut((*list.as_ptr()).elements, list.len())[index] = C::cell(value) };
     }
 }
 pub(crate) fn make_set<'a>(set: &[i64]) -> Result<super::plan::ast::PlanNode<'a>, SiftError> {

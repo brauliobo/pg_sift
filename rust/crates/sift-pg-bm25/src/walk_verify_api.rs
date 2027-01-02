@@ -14,7 +14,6 @@ use crate::walk_api::{
 use core::ffi::c_int;
 use core::mem::size_of;
 
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::walk_verify::{verify_live_legacy, verify_live2_page};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 crate::pg_safe_fns! {
@@ -100,10 +99,10 @@ pub(super) fn verify_live2(w: &mut Walk) {
                 if ix.rows[p].is_null() {
                     continue;
                 }
-                let om = (*dm).om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
+                let om = *(*dm).page_om(p);
                 let dl = unwrap_or_raise(dl_row_rs(&mut *dm, p));
                 let live_row = &rows_off[k * rw..(k + 1) * rw];
-                if let Err(bad_wd) = verify_live2_page(&*om.cast(), live_row, dl, &mut sbdead, &mut dead_dl) {
+                if let Err(bad_wd) = verify_live2_page(&om, live_row, dl, &mut sbdead, &mut dead_dl) {
                     walk_corrupt_fmt(
                         &*seg,
                         format_args!(

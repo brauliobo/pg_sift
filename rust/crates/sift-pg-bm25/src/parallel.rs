@@ -348,7 +348,11 @@ pub extern "C" fn sift_par_init(sh: *mut SiftParShared, nworkers: c_int, nsb: u3
     // SAFETY: the caller lends the memory of the share and its slots.
     unsafe {
         share.write(SearchShare { board: Board::new(planned, nsb), changed: Wakeup::new() });
-        (0..planned as usize).for_each(|i| share.add(1).cast::<Slot>().add(i).write(Slot::default()));
+        for slot in
+            sift_pg_base::guard::opt_slice_mut(share.add(1).cast::<core::mem::MaybeUninit<Slot>>(), planned as usize)
+        {
+            slot.write(Slot::default());
+        }
     }
 }
 

@@ -181,32 +181,26 @@ fn count_group_rs(
             i64::from(crate::chunk::sift_grp_count_mask(g, &bulk) as u32)
         };
         if bulk != want {
-            let mut off = g.off;
+            let mut off = crate::seg_abi::grp_offsets(g);
             for wd in 0..SIFT_PAGEMASK_WORDS {
                 let mut m = g.pages[wd];
                 while m != 0 {
                     let bit = m.trailing_zeros() as usize;
                     let page = wd * 64 + bit;
+                    let (row, rest) = off.split_at(g.w as usize);
+                    off = rest;
                     if ((bulk[wd] >> bit) & 1) == 0 && ((want[wd] >> bit) & 1) != 0 {
-                        let mut mask = OffsetMask::default();
-                        sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
-                        let keep = match fs_ref {
-                            None => true,
-                            Some(f) => filter_page_mask((&*cc.plan).filter.as_ref(), f, page as i32, &mut mask),
-                        };
-                        if keep {
-                            let live_left =
-                                if dirty { seg_live_mask_rs(seg, g.gid, page as i32, &mut mask)? } else { 1 };
-                            if live_left != 0 {
-                                if delta {
-                                    n -= i64::from(offmask_popcount(&mask));
-                                }
-                                let blk = (g.gid << SIFT_SB_SHIFT) | (page as u32);
-                                n += i64::from(visible_offsets(cc, blk, &mut mask)?);
+                        let mut mask = crate::seg_abi::copy_grp_mask(row);
+                        if fs_ref.is_none_or(|f| filter_page_mask((&*cc.plan).filter.as_ref(), f, page as i32, &mut mask))
+                            && (!dirty || seg_live_mask_rs(seg, g.gid, page as i32, &mut mask)? != 0)
+                        {
+                            if delta {
+                                n -= i64::from(offmask_popcount(&mask));
                             }
+                            let blk = (g.gid << SIFT_SB_SHIFT) | (page as u32);
+                            n += i64::from(visible_offsets(cc, blk, &mut mask)?);
                         }
                     }
-                    off = off.add(g.w as usize);
                     m &= m - 1;
                 }
             }

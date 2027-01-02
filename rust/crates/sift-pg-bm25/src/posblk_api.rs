@@ -45,7 +45,7 @@ fn append_vec_to_posbytes(out: &mut SiftPosBytes, bytes: &[u8]) -> Result<(), Si
     let need = need.ok_or_else(|| SiftError::oom("posbytes overflow", "reduce document position count"))?;
     posbytes_grow(out, need)?;
     if !bytes.is_empty() {
-        unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), out.data.add(out.len), bytes.len()) };
+        unsafe { crate::guard::opt_slice_mut(out.data, out.cap)[out.len..need].copy_from_slice(bytes) };
     }
     out.len = need;
     Ok(())

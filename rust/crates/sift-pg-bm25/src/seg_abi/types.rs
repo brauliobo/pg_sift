@@ -146,6 +146,28 @@ pub struct CDocMap {
     pub live_om_ok: bool,
     pub live_om: *mut u64,
 }
+impl CDocMap {
+    #[inline]
+    pub(crate) fn page_om(&self, page: usize) -> &super::OffsetMask {
+        use sift_abi::format::SIFT_OFFMASK_WORDS;
+        unsafe {
+            let idx = usize::from((*self.ix).maskidx[page]);
+            &sift_pg_base::guard::opt_slice(self.om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS)
+                .as_chunks::<SIFT_OFFMASK_WORDS>()
+                .0[idx]
+        }
+    }
+}
+#[inline]
+pub(crate) fn grp_offsets(g: &sift_pg_core::bm25::simd::SiftGrp) -> &[u8] {
+    unsafe { sift_pg_base::guard::opt_slice(g.off, sift_bm25::bitmap::pages_count(&g.pages) as usize * g.w as usize) }
+}
+#[inline]
+pub(crate) fn copy_grp_mask(row: &[u8]) -> super::OffsetMask {
+    let mut bytes = [0u8; core::mem::size_of::<super::OffsetMask>()];
+    bytes[..row.len()].copy_from_slice(row);
+    core::array::from_fn(|i| u64::from_ne_bytes(bytes.as_chunks::<8>().0[i]))
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLive2RegionData {

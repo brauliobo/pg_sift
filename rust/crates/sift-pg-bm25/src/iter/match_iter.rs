@@ -119,20 +119,20 @@ fn iter_merge(
                 crate::phrase_api::bind_leaf(&mut *it.pos, lf, &mut *(*leafpc[lf as usize]).cast(), g.gid)?;
             }
         }
-        let mut off = g.off;
+        let (offs, w) = (crate::seg_abi::grp_offsets(g), g.w as usize);
+        let mut word_base = 0usize;
         for wd in 0..SIFT_PAGEMASK_WORDS {
             let pages = g.pages[wd];
             let selected = if let Some(ref b) = bridge { pages & (&*b.sb).page_mask[wd] } else { pages };
-            let (mut page_data, mut m) = (off, selected);
+            let (mut slot_idx, mut m) = (word_base, selected);
             while m != 0 {
                 let bit = m.trailing_zeros() as usize;
                 let page = wd * 64 + bit;
-                let mut mask = OffsetMask::default();
-                let mut unknown = OffsetMask::default();
                 if bridge.is_some() {
-                    page_data = off.add((pc64(pages & ((1u64 << bit) - 1)) as usize) * (g.w as usize));
+                    slot_idx = word_base + pc64(pages & ((1u64 << bit) - 1)) as usize;
                 }
-                sift_pg_base::guard::copy_opt(page_data, mask.as_mut_ptr().cast(), g.w as usize);
+                let mut mask = crate::seg_abi::copy_grp_mask(&offs[slot_idx * w..][..w]);
+                let mut unknown = OffsetMask::default();
                 if let Some(ref mut b) = bridge {
                     let blk = (page / SIFT_BLK_PAGES) as i32;
                     let in_blk = page % SIFT_BLK_PAGES;
@@ -145,7 +145,7 @@ fn iter_merge(
                     }
                 }
                 if fs.is_some_and(|f| !filter_page_mask(p.filter.as_ref(), &*f, page as i32, &mut mask)) {
-                    page_data = page_data.add(g.w as usize);
+                    slot_idx += 1;
                     m &= m - 1;
                     continue;
                 }
@@ -200,10 +200,10 @@ fn iter_merge(
                         }
                     }
                 }
-                page_data = page_data.add(g.w as usize);
+                slot_idx += 1;
                 m &= m - 1;
             }
-            off = if bridge.is_some() { off.add((pc64(pages) as usize) * (g.w as usize)) } else { page_data };
+            word_base += pc64(pages) as usize;
         }
         seg_sr_release(&mut seg.sr);
     }

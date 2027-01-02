@@ -11,7 +11,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::align::align8;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
@@ -74,18 +73,20 @@ fn sbdocs_mark_dead(
 ) -> Result<bool, SiftError> {
         let group = seg_live_rows_rs(seg, sb)?;
         let g_ref = group.as_ref();
-        let mut row = g_ref.map_or(ptr::null(), |g| g.off);
+        let mut row = g_ref.map_or(&[][..], crate::seg_abi::grp_offsets);
         let gw = g_ref.map_or(0, |g| g.w as usize);
         let (ix, mut any) = (&*dm.ix, 0u64);
         for p in 0..SIFT_SB_PAGES {
-            let present = opt_slice(dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS), SIFT_OFFMASK_WORDS);
-            let mut live = OffsetMask::default();
-            if let Some(g) = g_ref
+            let present = dm.page_om(p);
+            let live = if let Some(g) = g_ref
                 && ((g.pages[p / 64] >> (p % 64)) & 1) != 0
             {
-                sift_pg_base::guard::copy_opt(row, live.as_mut_ptr().cast(), gw);
-                row = row.add(gw);
-            }
+                let (head, rest) = row.split_at(gw);
+                row = rest;
+                crate::seg_abi::copy_grp_mask(head)
+            } else {
+                OffsetMask::default()
+            };
             if ix.rows[p].is_null() {
                 continue;
             }

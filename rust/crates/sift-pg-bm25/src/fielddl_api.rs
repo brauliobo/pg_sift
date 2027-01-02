@@ -30,7 +30,6 @@ use crate::segment::{
 
 use core::ffi::c_int;
 use core::mem::size_of;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::walk_driver::{FieldDlHost, compute_dead_field_sums, verify_segment_fields};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
@@ -62,14 +61,10 @@ impl<'a> FdlCtx<'a> {
         Self { seg, nf, dc: FromZeros::new_zeroed() }
     }
 }
-crate::pg_safe_fns! {
 #[inline]
 pub(crate) fn doc_rank_local(dc: &CSiftDocChunk, dm: &CDocMap, page: c_int, off: c_int) -> u64 {
-        let p = page as usize;
-        let ix = &*dm.ix;
-        let mask = dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
-        sift_bm25::walk_verify::doc_rank(dc.rank_base, ix.before[p], &*mask.cast(), off as usize)
-    }
+    let p = page as usize;
+    sift_bm25::walk_verify::doc_rank(dc.rank_base, unsafe { (*dm.ix).before[p] }, dm.page_om(p), off as usize)
 }
 impl FieldDlHost<SIFT_BLK_PAGES> for FdlCtx<'_> {
     const SUPERBLOCK_PAGES: usize = SIFT_SB_PAGES;

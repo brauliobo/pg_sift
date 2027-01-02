@@ -116,7 +116,8 @@ crate::pg_safe_fns! {
 pub(super) fn docdir_rank(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32) -> Result<u64, SiftError> {
         let base = i / dm.rank_step;
         let mut at = base * dm.rank_step;
-        let mut rank = *dm.rank_base.add(base as usize);
+        let ranks_len = if seg.uncached { SIFT_DOCDIR_RANKS as usize } else { dm.nsb as usize + 1 };
+        let mut rank = crate::guard::opt_slice(dm.rank_base, ranks_len)[base as usize];
         if dm.rank_step == 1 {
             return Ok(rank);
         }
@@ -303,9 +304,9 @@ pub(crate) fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Re
             dm.rec = window_grow::<u8>(seg.context(), old, cap, 16)?.as_mut_ptr().cast();
             dm.reccap = cap;
         }
-        seg_read_rs(seg, r.off, len as usize, crate::guard::opt_slice_mut(dm.rec, len as usize))?;
-        sift_pg_base::guard::opt_slice_mut(dm.rec.add(len as usize), 16).fill(0);
-        let rec_bytes = crate::guard::opt_slice_mut(dm.rec, len as usize);
+        let rec_bytes = crate::guard::opt_slice_mut(dm.rec, len as usize + 16);
+        seg_read_rs(seg, r.off, len as usize, &mut rec_bytes[..len as usize])?;
+        rec_bytes[len as usize..].fill(0);
         let h0_raw = u32::from_ne_bytes(rec_bytes[0..4].try_into().unwrap_or([0; 4]));
         let h1 = u32::from_ne_bytes(rec_bytes[4..8].try_into().unwrap_or([0; 4]));
         dm.dlcode = (h0_raw >> SIFT_DL_CODE_SHIFT) as i32;
