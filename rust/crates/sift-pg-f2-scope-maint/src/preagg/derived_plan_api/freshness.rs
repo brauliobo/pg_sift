@@ -38,7 +38,7 @@ impl<'a> SourceCheck<'a> {
     ///
     /// # Safety
     /// What the records point to is valid for `'a`.
-    pub(crate) const unsafe fn new(
+    pub(crate) const fn new(
         index: &'a HostRel,
         ops: &'a CDerivedOps,
         base: &'a CDerivedBase,

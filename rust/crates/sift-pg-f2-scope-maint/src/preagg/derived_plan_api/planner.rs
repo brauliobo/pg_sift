@@ -386,7 +386,7 @@ impl<'a> Planner<'a> {
             (Some(ledger), Some(old)) if covered && self.may_reuse => {
                 let DerivedPlanInputs { index, base, ops, spec, snapshot, lookup, .. } = self.inputs;
                 // SAFETY: `DirtyPlan::build` promises that the inputs are valid.
-                let check = unsafe { SourceCheck::new(index, ops, base, snapshot, spec, ledger, lookup.is_none()) };
+                let check = SourceCheck::new(index, ops, base, snapshot, spec, ledger, lookup.is_none());
                 check.checked(source, old)?
             }
             _ => false,

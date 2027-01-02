@@ -266,8 +266,8 @@ pub(crate) unsafe fn f2r_reconcile(rel: *mut HostRel, before: usize, err: *mut S
         unsafe {
             sift_pg_col::am::tramps::sift_col_warn_f2_deprecated_relopts(rel.as_ref(), before);
             let preagg = &crate::host::bindings().preagg;
-            (preagg.sift_list_lookup_journal_alter)(rel, before as u64);
-            (preagg.sift_list_lookup_reset)(rel, before as u64);
+            (preagg.sift_list_lookup_journal_alter)(&*rel, before as u64);
+            (preagg.sift_list_lookup_reset)(&*rel, before as u64);
             sift_pg_col::am::connection_api::sift_col_alter_reconcile(rel.as_ref());
         }
     })

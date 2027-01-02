@@ -253,34 +253,37 @@ fn read_cursor_node(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_derived_cursor_open(
-    index: *mut sift_abi::HostRel,
-    meta: *const SiftColMetaPageData,
-    ledger: *mut SiftDerivedLedger,
+pub extern "C" fn sift_derived_cursor_open(
+    index: &sift_abi::HostRel,
+    meta: &SiftColMetaPageData,
+    ledger: &mut SiftDerivedLedger,
 ) -> *mut CSiftDerivedCursor {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_CURSOR_OPEN);
     unsafe {
         let mut mi = CDerivedMetaInfo::default();
-        sift_host_derived_meta_info(index.cast::<sift_abi::HostRel>().as_ref(), &*meta.cast(), &mut mi);
+        sift_host_derived_meta_info(Some(index), &*ptr::from_ref(meta).cast(), &mut mi);
         let v4 = (mi.compat_flags & SIFT_F25_DERIVED_EPOCH_TREE) != 0;
         let leaf_cap = leaf_capacity(v4);
         let alloc_sz = size_of::<CSiftDerivedCursor>() + leaf_cap * size_of::<SiftDerivedRecord>();
         let cursor = callback_result(alloc_typed::<u8>(alloc_sz, true)).cast::<CSiftDerivedCursor>();
         *ledger = sift_pg_base::zero::FromZeros::new_zeroed();
         let cursor_ref = &mut *cursor;
-        cursor_ref.index = index;
+        cursor_ref.index = index.as_ptr();
         cursor_ref.generation = mi.derived_link_gen;
         cursor_ref.packed = (mi.compat_flags & SIFT_F21_PREAGG_GRANULE_RANGES) != 0;
         cursor_ref.slices = (mi.compat_flags & SIFT_F24_DERIVED_PAYLOAD_SLICES) != 0;
         if (mi.derived_links as usize) > PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>() {
-            sift_host_derived_corrupt(index, c"The preaggregate granule directory has too many records.".as_ptr());
+            sift_host_derived_corrupt(
+                index.as_ptr(),
+                c"The preaggregate granule directory has too many records.".as_ptr(),
+            );
         }
         cursor_ref.shape.nrecords = mi.derived_links as i32;
         cursor_ref.shape.v4 = v4;
         cursor_ref.shape.v3 = v4 || (mi.compat_flags & SIFT_F23_DERIVED_DIR_V3) != 0;
         cursor_ref.ordinal = [-1; GRANULE_DIR_LEVELS];
         let leaves = opt_slice_mut((&raw mut (*cursor).leaves).cast(), leaf_cap);
-        read_cursor_node(cursor_ref, leaves, &mut *ledger, mi.derived_link_blk, -1, 0);
+        read_cursor_node(cursor_ref, leaves, ledger, mi.derived_link_blk, -1, 0);
         cursor
     }
 }

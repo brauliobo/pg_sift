@@ -291,16 +291,14 @@ pub(crate) fn status_read(
         sift_horizon_read_unguard(index.as_ptr(), guarded);
     }
 }
-pub unsafe extern "C" fn sift_derived_status(
-    row: *mut sift_abi::handles::StatusRow,
-    heap: *mut sift_abi::HostRel,
-    base: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+pub extern "C" fn sift_derived_status(
+    row: &mut sift_abi::handles::StatusRow,
+    heap: &sift_abi::HostRel,
+    base: Option<&sift_abi::HostRel>,
+    index: &sift_abi::HostRel,
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_STATUS);
-    unsafe {
-        sift_host_derived_status_run_pg(row.cast(), &*heap, base.as_ref(), &*index);
-    }
+    sift_host_derived_status_run_pg(row, heap, base, index);
 }
 
 sift_pg_base::from_zeros!(CInspectMetaInfo, CDerivedStatusReadOut);

@@ -419,9 +419,8 @@ pub unsafe extern "C" fn sift_derived_cache_open(
         )
     })
 }
-pub unsafe extern "C" fn sift_list_lookup_ddl(source: *const CListLookupSource) {
+pub extern "C" fn sift_list_lookup_ddl(s: &CListLookupSource) {
     pg_call(|| {
-        let s = unsafe { &*source };
         let mut r = CPdlListLookupResolved::default();
         if !s.decl.is_null() && list_lookup_resolve_rs(s, &mut r, true, None)? == PDL_LOOKUP_OK {
             clear_lookup_columns(unsafe { &*s.index.cast() }, None)?;
@@ -430,7 +429,7 @@ pub unsafe extern "C" fn sift_list_lookup_ddl(source: *const CListLookupSource) 
         list_lookup_resolved_close_rs(&mut r, PDL_NO_LOCK)
     });
 }
-pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut sift_abi::HostRel, before: u64) {
+pub extern "C" fn sift_list_lookup_reset(index: &sift_abi::HostRel, before: u64) {
     unsafe {
         pg_call(|| {
             f2c_phase_visit(164);
@@ -440,20 +439,20 @@ pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut sift_abi::HostRel, b
             if lookup.is_null() {
                 return Ok(());
             }
-            let current = list_lookup_option_ptr(&*index.cast::<sift_abi::HostRel>());
+            let current = list_lookup_option_ptr(index);
             if !current.is_null() && cstr_to_str(lookup) == cstr_to_str(current) {
                 return Ok(());
             }
             let d = &*(list_lookup_parse_rs(lookup, unnest)?.cast::<crate::shared::CListLookupDecl>());
-            let e1 = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRED, index.cast())?;
-            let e2 = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRS, index.cast())?;
-            let fact = rel_indrelid(index.cast());
+            let e1 = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRED, index.as_ptr().cast())?;
+            let e2 = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRS, index.as_ptr().cast())?;
+            let fact = rel_indrelid(index.as_ptr().cast());
             let mut deps = OldLookupDeps {
                 table: [0; 2],
                 fact,
                 predicate: e1.cast(),
                 expressions: e2.cast(),
-                standalone: rel_am(index.cast()) == sift_pdl_preagg_am(),
+                standalone: rel_am(index.as_ptr().cast()) == sift_pdl_preagg_am(),
             };
             for i in 0..2 {
                 let cr = sift_pdl_pg_conn_relation_oid(
@@ -465,7 +464,7 @@ pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut sift_abi::HostRel, b
                 )?;
                 deps.table[i] = cr as u32;
             }
-            clear_lookup_columns(&*index, Some(&deps))
+            clear_lookup_columns(index, Some(&deps))
         });
     }
 }

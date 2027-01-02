@@ -345,7 +345,7 @@ fn map_list_key(
 }
 pub fn sift_derived_list_build_granule_current(b: &SiftDerivedListBuild, src: &SiftDerivedListPart, g: u32) -> bool {
     unsafe {
-        let unchanged = (crate::host::bindings().preagg.sift_lookup_granule_current_rdep)(src, g, b.cache);
+        let unchanged = (crate::host::bindings().preagg.sift_lookup_granule_current_rdep)(src, g, &*b.cache);
         (crate::host::bindings().preagg.sift_host_lookup_cache_reset_scratch)(b.cache);
         unchanged
     }

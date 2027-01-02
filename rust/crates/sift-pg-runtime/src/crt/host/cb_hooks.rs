@@ -298,7 +298,7 @@ fn index_altered(relid: u32, before: &ClassRow, cat: &CSiftCatalog) -> Result<()
         if am == cat.col_am {
             guard(|| sift_col_alter_check(&*index, before.options as usize))?;
         } else if am == cat.preagg_am {
-            guard(|| sift_list_lookup_reset(index, before.options as u64))?;
+            guard(|| sift_list_lookup_reset(&*index, before.options as u64))?;
         } else if am == cat.am {
             let (wanted, mut stored, mut flags) = (index_analyzer_config(&open)?.hash, 0u32, 0u32);
             guard(|| {

@@ -38,7 +38,7 @@ pub struct ScopeHost {
     pub sift_f2_scope_prebuild:
         sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, *mut sift_abi::HostRel, u32), ()),
     pub sift_list_lookup_source: sift_pg_base::host_type!(c_safe, (&sift_abi::HostRel), super::CListLookupSource),
-    pub sift_list_lookup_ddl: sift_pg_base::host_type!(c_unsafe, (*const super::CListLookupSource), ()),
+    pub sift_list_lookup_ddl: sift_pg_base::host_type!(c_safe, (&super::CListLookupSource), ()),
     pub sift_scope_hot_cache_forget: sift_pg_base::host_type!(c_unsafe, (*const sift_abi::ffi::CRelFileLocator), ()),
     pub sift_f2_scope_prebuildable: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel), bool),
     pub sift_f2_scope_fuse_begin: sift_pg_base::host_type!(

@@ -168,7 +168,7 @@ fn resolve_options(
             }
             let pending = sift_f2_resolve_auto(heap, index, &*ptr::from_ref(plan).cast());
             let lookup = (crate::host::bindings().scope.sift_list_lookup_source)(index);
-            (crate::host::bindings().scope.sift_list_lookup_ddl)(&raw const lookup);
+            (crate::host::bindings().scope.sift_list_lookup_ddl)(&lookup);
             pending
         })?)
     }

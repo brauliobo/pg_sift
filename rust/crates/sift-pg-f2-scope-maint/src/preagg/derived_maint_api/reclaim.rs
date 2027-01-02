@@ -70,6 +70,6 @@ crate::scope::store::pg::pg_safe_fns! {
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) derived_reclaim_after(index: &sift_abi::HostRel, claim: Option<&SiftMaintClaim>, skip_gen_from: u64,) -> c_int => { { if let Some(claim) = claim && sift_host_derived_reclaim_pacer_defer(index.as_ptr().cast::<sift_abi::HostRel>().as_ref(), claim) { return SIFT_MSTEP_DEFERRED; } if !derived_reclaim_due(index) { return SIFT_MSTEP_DONE; } let (mut standby_skipped, mut lock_skipped) = (false, false); let _ = sift_host_derived_tail_shrink(index, false, &mut standby_skipped, &mut lock_skipped); if standby_skipped { sift_fsm_reclaim_maintenance(&*index.as_ptr()); } let mut has_relocate = false; if lock_skipped || standby_skipped || sift_host_derived_step_budget_spent() { return SIFT_MSTEP_DONE; } let moved = sift_host_derived_move_ready_tail(index, skip_gen_from, &mut has_relocate); if !has_relocate { return SIFT_MSTEP_DONE; } let mut truncated = 0u64; if moved { truncated += sift_host_derived_tail_shrink(index, true, &mut standby_skipped, &mut lock_skipped); } if rehome_tail_meta_slabs(index) { truncated += sift_host_derived_tail_shrink(index, true, &mut standby_skipped, &mut lock_skipped); } if !moved && truncated == 0 { return SIFT_MSTEP_DONE; } if !sift_host_derived_step_budget_spent() && derived_reclaim_due(index) { SIFT_MSTEP_MORE } else { SIFT_MSTEP_DONE } } };
 }
-pub unsafe extern "C" fn sift_derived_reclaim(index: *mut sift_abi::HostRel, claim: *const SiftMaintClaim) -> c_int {
-    unsafe { derived_reclaim_after(&*index, claim.as_ref(), 0) }
+pub extern "C" fn sift_derived_reclaim(index: &sift_abi::HostRel, claim: Option<&SiftMaintClaim>) -> c_int {
+    derived_reclaim_after(index, claim, 0)
 }

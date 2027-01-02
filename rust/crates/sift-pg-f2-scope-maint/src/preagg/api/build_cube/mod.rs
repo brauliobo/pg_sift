@@ -218,7 +218,7 @@ crate::scope::store::pg::pg_safe_fns! {
             if !input.cd_map.is_null() {
                 sift_col_delta_part_map_free(input.cd_map.cast());
             }
-            sift_derived_predicate_end(input.predicate.cast_mut().cast());
+            sift_derived_predicate_end(&mut *input.predicate.cast_mut().cast());
         })?;
     }
     Ok(())

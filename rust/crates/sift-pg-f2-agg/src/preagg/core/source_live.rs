@@ -56,7 +56,12 @@ pub(crate) fn cd_granule_digest(
     let (bloom, inputs) = selection.map_or((stored.att_bloom, stored.inputs), |(b, i)| (b, ptr::from_ref(i)));
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            sift_preagg_cd_granule_digest(o.record().patch.cast(), bloom, inputs, stored.binding.store.cast())
+            sift_preagg_cd_granule_digest(
+                o.record().patch.cast::<sift_abi::handles::SiftColDeltaGranMap>().as_ref(),
+                bloom,
+                inputs.as_ref(),
+                stored.binding.store.cast::<sift_abi::handles::SiftF2Store>().as_ref(),
+            )
         })
     }
 }

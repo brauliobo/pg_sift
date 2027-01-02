@@ -402,7 +402,7 @@ pub(super) fn sift_pdl_pg_predicate_eval(
                                 (leaf + l) as c_int,
                                 r,
                             );
-                            let v = sift_derived_cell_value((&raw const lc).cast(), *st.kinds.add(leaf + l));
+                            let v = sift_derived_cell_value(&*(&raw const lc).cast(), *st.kinds.add(leaf + l));
                             vals[l] = ptr::read((&raw const v).cast::<SiftColValue>());
                         }
                         crate::host::sift_col_values_datum(

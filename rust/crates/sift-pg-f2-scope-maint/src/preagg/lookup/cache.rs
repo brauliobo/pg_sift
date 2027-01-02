@@ -115,9 +115,9 @@ pub unsafe extern "C" fn sift_derived_cache_close(c: *mut sift_abi::HostLookupCa
         MemoryContextDelete(cache.cx.cast());
     }
 }
-pub unsafe extern "C" fn sift_rs_lookup_cache_reset_cb(arg: *mut sift_abi::HostLookupCache) {
+pub extern "C" fn sift_rs_lookup_cache_reset_cb(arg: &mut sift_abi::HostLookupCache) {
     unsafe {
-        let cache = &mut *arg.cast::<CDerivedListCache>();
+        let cache = &mut *ptr::from_mut(arg).cast::<CDerivedListCache>();
         let rs_cache = cache.rs_cache;
         if !rs_cache.is_null() {
             sift_pg_base::guard::drop_raw_box(rs_cache.cast::<crate::host::LookupCacheHost>());

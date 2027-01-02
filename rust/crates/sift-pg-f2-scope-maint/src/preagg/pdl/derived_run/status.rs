@@ -3,12 +3,13 @@ use crate::scope::store::pg::probe::input_locks::InputLocks;
 use core::ffi::CStr;
 use sift_f2_derived::status::{DueInput, maint_due, state_label};
 use sift_pg_base::pg::subxact_read;
-pub(crate) unsafe fn sift_host_derived_status_run_pg(
-    row: *mut c_void,
+pub(crate) fn sift_host_derived_status_run_pg(
+    row: &mut sift_abi::handles::StatusRow,
     heap: &sift_abi::HostRel,
     base: Option<&sift_abi::HostRel>,
     index: &sift_abi::HostRel,
 ) {
+    let row = ptr::from_mut(row).cast::<c_void>();
     unsafe {
         pg_call(|| {
             let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();

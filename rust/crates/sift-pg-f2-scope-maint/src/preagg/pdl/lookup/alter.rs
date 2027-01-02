@@ -23,18 +23,18 @@ fn each_foreign_lookup_index(
     })
 }
 
-pub unsafe extern "C" fn sift_list_lookup_journal_alter(index: *mut sift_abi::HostRel, before: u64) {
+pub extern "C" fn sift_list_lookup_journal_alter(index: &sift_abi::HostRel, before: u64) {
     unsafe {
         pg_call(|| {
             f2c_phase_visit(165);
             let ok_a = sift_pdl_pg_am_col_amoptions(before)?;
             let old_key = cstr_to_str(ok_a.cast());
-            let rk = sift_pdl_pg_col_options_row_key(index.cast())?;
+            let rk = sift_pdl_pg_col_options_row_key(index.as_ptr().cast())?;
             if old_key == cstr_to_str(rk) {
                 return Ok(());
             }
-            let my_heap = rel_indrelid(index.cast());
-            each_foreign_lookup_index(rel_oid(index.cast()), 0, my_heap, |dep_rel| {
+            let my_heap = rel_indrelid(index.as_ptr().cast());
+            each_foreign_lookup_index(rel_oid(index.as_ptr().cast()), 0, my_heap, |dep_rel| {
                 let (ok, user) = list_lookup_open_index_rs(dep_rel, false)?;
                 if !ok {
                     let rn = sift_pdl_pg_get_rel_name(u64::from(dep_rel))?;
@@ -50,7 +50,7 @@ pub unsafe extern "C" fn sift_list_lookup_journal_alter(index: *mut sift_abi::Ho
                 }
                 if !list_lookup_option_ptr(sift_pg_base::pg::held(user.cast::<sift_abi::HostRel>())).is_null() {
                     let uname = rel_name(user.cast());
-                    let iname = rel_name(index.cast());
+                    let iname = rel_name(index.as_ptr().cast());
                     sift_pdl_pg_index_close(user.cast(), PDL_ACCESS_SHARE_LOCK)?;
                     ereport_err(
                         PDL_ERR_DEP_OBJECTS,
@@ -65,10 +65,11 @@ pub unsafe extern "C" fn sift_list_lookup_journal_alter(index: *mut sift_abi::Ho
     }
 }
 
-pub unsafe extern "C" fn sift_list_lookup_check_type(heap: u32, col: *const c_char) {
+pub extern "C" fn sift_list_lookup_check_type(heap: u32, col: sift_pg_base::pg::borrow::PgRef<'_, c_char>) {
     unsafe {
         pg_call(|| {
             f2c_phase_visit(166);
+            let col = col.as_ptr().cast_const();
             let an = sift_pdl_pg_get_attnum(col.cast(), u64::from(heap))?;
             let att = an as i16;
             if att <= 0 {

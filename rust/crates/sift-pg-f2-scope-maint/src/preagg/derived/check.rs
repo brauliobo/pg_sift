@@ -48,8 +48,7 @@ pub(crate) fn sift_derived_refresh_label(refresh: c_int) -> &'static str {
     }
 }
 pub use sift_pg_base::abi::sift_types::CSiftCell as SiftCell;
-pub unsafe extern "C" fn sift_derived_cell_value(cell: *const SiftCell, kind: c_int) -> SiftColValue {
-    let cell = unsafe { &*cell };
+pub extern "C" fn sift_derived_cell_value(cell: &SiftCell, kind: c_int) -> SiftColValue {
     let mut value = SiftColValue::zero();
     value.isnull = cell.isnull;
     value.tag = cell.tag;

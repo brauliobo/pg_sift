@@ -270,8 +270,6 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         sift_horizon_read_unguard(index, guarded);
     }
 }
-pub unsafe extern "C" fn sift_derived_check(ck: *mut SiftCheck, indexoid: u32) {
-    {
-        sift_host_derived_check_run_steps(ck.cast(), indexoid, check_storage_cb)
-    };
+pub extern "C" fn sift_derived_check(ck: Option<&mut SiftCheck>, indexoid: u32) {
+    sift_host_derived_check_run_steps(ck.map_or(ptr::null_mut(), ptr::from_mut).cast(), indexoid, check_storage_cb);
 }

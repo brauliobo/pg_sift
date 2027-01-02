@@ -77,27 +77,34 @@ struct CPreaggVisibleParts {
 const _: () = assert!(size_of::<CPreaggVisibleParts>() == 24);
 /* ---- 1. Cost synopsis replacing col/f2/preagg/cost_synopsis.c ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_preagg_summary_open(
-    rel: *mut sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
+pub extern "C" fn sift_preagg_summary_open(
+    rel: &sift_abi::HostRel,
+    part: &sift_pg_col::host::types::CSiftPart,
 ) -> *const CPreaggPart {
     unsafe {
         let sec = sift_part_section(part, sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16);
         if sec.is_null() {
-            return sift_preagg_part_open(rel, part);
+            return sift_preagg_part_open(rel.as_ptr(), part);
         }
-        if sift_part_section_length(&*rel, &*part, (*sec).tag) < size_of::<CDerivedListHdr>() as u64 {
+        if sift_part_section_length(rel, part, (*sec).tag) < size_of::<CDerivedListHdr>() as u64 {
             sift_host_derived_seg_corrupt(
-                rel,
-                sift_part_gen_of(&*part),
+                rel.as_ptr(),
+                sift_part_gen_of(part),
                 c"The derived list header is truncated.".as_ptr(),
             );
         }
         let mut hdr = <CDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
-        sift_part_read_section_bytes(rel, part, sec, 0, size_of::<CDerivedListHdr>() as u64, (&raw mut hdr).cast());
+        sift_part_read_section_bytes(
+            rel.as_ptr(),
+            part,
+            sec,
+            0,
+            size_of::<CDerivedListHdr>() as u64,
+            (&raw mut hdr).cast(),
+        );
         sift_preagg_part_open_embedded(
-            &*rel,
-            &*part,
+            rel,
+            part,
             sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16,
             u64::from(hdr.preagg_off),
             u64::from(hdr.preagg_len),
@@ -366,8 +373,10 @@ pub(crate) fn sift_preagg_cost_synopsis_build(
                 if part.is_null() {
                     continue;
                 }
-                if i == 0 {
-                    let pp = sift_preagg_summary_open(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), part);
+                if i == 0
+                    && let Some(index) = index
+                {
+                    let pp = sift_preagg_summary_open(index, &*part);
                     if !pp.is_null() && (*pp).hdr.ncubes > 0 && ((*pp).hdr.ncubes as usize) <= SIFT_PREAGG_MAX_CUBES {
                         let out_ref = &mut *out;
                         out_ref.hdr.ncubes = (*pp).hdr.ncubes;
@@ -375,12 +384,7 @@ pub(crate) fn sift_preagg_cost_synopsis_build(
                         out_ref.hdr.flags |= u32::from(SIFT_PSYN_HAS_CUBE_STATS);
                         for k in 0..((*pp).hdr.ncubes as usize) {
                             let (st_bytes, st_est_cells) = sift_preagg_part_cube_stats(&*pp, k as c_int);
-                            let sample = sift_preagg_sample_soa_cube(
-                                index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                                pp,
-                                k as c_int,
-                                st_est_cells,
-                            );
+                            let sample = sift_preagg_sample_soa_cube(index.as_ptr(), pp, k as c_int, st_est_cells);
                             out_ref.cube[k].cube_bytes = st_bytes;
                             out_ref.cube[k].cube_cells = (sample.cells + 0.5).max(0.0) as u64;
                             out_ref.cube[k].soa_blocks = sample.blocks;
@@ -484,37 +488,39 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_preagg_cost_synopsis_read_meta(
-    index: *mut sift_abi::HostRel,
-    syn_out: *mut SiftPreaggCostSynopsisC,
-    has_syn_out: *mut bool,
+pub extern "C" fn sift_preagg_cost_synopsis_read_meta(
+    index: &sift_abi::HostRel,
+    syn_out: Option<&mut SiftPreaggCostSynopsisC>,
+    has_syn_out: Option<&mut bool>,
 ) -> super::abi::CColMetaPageData {
     unsafe {
         let mut raw_syn = <SiftPreaggCostSynopsisC as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut tlen = 0usize;
         let meta: super::abi::CColMetaPageData = pod_cast(crate::host::sift_col_meta_read_tail(
-            index,
+            index.as_ptr(),
             (&raw mut raw_syn).cast(),
             size_of::<SiftPreaggCostSynopsisC>(),
             &mut tlen,
         ));
-        let mut ok = false;
-        if !syn_out.is_null() && tlen > 0 {
-            ok = sift_preagg_cost_synopsis_decode((&raw const meta).cast(), (&raw const raw_syn).cast(), tlen, syn_out);
+        let ok = if let Some(syn_out) = syn_out
+            && tlen > 0
+        {
+            sift_preagg_cost_synopsis_decode((&raw const meta).cast(), (&raw const raw_syn).cast(), tlen, syn_out)
+        } else {
+            false
+        };
+        if let Some(has_syn) = has_syn_out {
+            *has_syn = ok;
         }
-        sift_pg_base::guard::write_opt(has_syn_out, ok);
         meta
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_preagg_cost_synopsis_to_family_meta(
-    syn: *const SiftPreaggCostSynopsisC,
-    out: *mut SiftPreaggFamilyMeta,
+pub extern "C" fn sift_preagg_cost_synopsis_to_family_meta(
+    syn: Option<&SiftPreaggCostSynopsisC>,
+    out: &mut SiftPreaggFamilyMeta,
 ) {
-    unsafe {
-        *out =
-            syn.as_ref().map_or_else(sift_pg_base::zero::FromZeros::new_zeroed, SiftPreaggCostSynopsisC::family_meta);
-    }
+    *out = syn.map_or_else(sift_pg_base::zero::FromZeros::new_zeroed, SiftPreaggCostSynopsisC::family_meta);
 }
 /* ---- 2. Quantile KLL sketch folding replacing col/f2/preagg/quantile.c ---- */
 crate::scope::store::pg::pg_safe_fns! {
@@ -610,35 +616,27 @@ fn fold_quantile(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_preagg_index_kll(
-    heap: *mut sift_abi::HostRel,
+pub extern "C" fn sift_preagg_index_kll(
+    heap: &sift_abi::HostRel,
     indexoid: u32,
     att: i16,
-    snap: *mut sift_abi::HostSnap,
-    sketch: *mut SiftKll,
+    snap: &sift_abi::HostSnap,
+    sketch: Option<&mut SiftKll>,
 ) -> bool {
     unsafe {
-        let Some((base, index, binding, leaf)) = sift_host_preagg_kll_open(&*heap, indexoid, att) else {
+        let Some((base, index, binding, leaf)) = sift_host_preagg_kll_open(heap, indexoid, att) else {
             return false;
         };
         let mut covered = false;
+        let sketch = sketch.map(|s| &mut *ptr::from_mut(s).cast::<sift_pg_core::kll::SiftKll>());
         let read = crate::pg_result_val(index.cast::<sift_abi::HostRel>().as_ref(), || {
             read_or_skip(&*index, "could not be read for quantile", || {
-                covered = guard(|| {
-                    fold_quantile(
-                        &*heap,
-                        &*index,
-                        &binding,
-                        leaf,
-                        &*snap,
-                        sketch.cast::<sift_pg_core::kll::SiftKll>().as_mut(),
-                    )
-                })?;
+                covered = guard(|| fold_quantile(heap, &*index, &binding, leaf, snap, sketch))?;
                 Ok(())
             })
         });
         let ok = read && covered;
-        sift_host_preagg_kll_close(&*heap, &*base, &*index, ok);
+        sift_host_preagg_kll_close(heap, &*base, &*index, ok);
         ok
     }
 }

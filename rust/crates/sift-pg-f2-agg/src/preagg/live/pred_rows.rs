@@ -146,7 +146,7 @@ fn eval_predicate_rows(
             }
             Ok(true)
         })();
-        sift_derived_predicate_end(ptr::addr_of_mut!(pred).cast());
+        sift_derived_predicate_end(&mut *ptr::addr_of_mut!(pred).cast());
         res
     }
 }
@@ -459,7 +459,7 @@ pub(super) fn live_filter_pred_dead(
             }
             Ok(Some(kept))
         })();
-        sift_derived_predicate_end(ptr::addr_of_mut!(pred).cast());
+        sift_derived_predicate_end(&mut *ptr::addr_of_mut!(pred).cast());
         if let Some(kept) = res? {
             *np = kept;
             Ok(true)

@@ -51,18 +51,18 @@ pub(super) fn sift_preagg_cd_begin<'a>(
     let cx = unsafe { McxtRef::from_raw(ptr::null_mut()) };
     cx.alloc_slice(&vec![CdDigest::default(); ngranules as usize]).map(Some)
 }
-pub unsafe extern "C" fn sift_preagg_cd_granule_digest(
-    gm: *const SiftColDeltaGranMap,
+pub extern "C" fn sift_preagg_cd_granule_digest(
+    gm: Option<&SiftColDeltaGranMap>,
     att_bloom: u64,
-    inputs: *const sift_abi::PgBitmapset,
-    store: *const SiftF2Store,
+    inputs: Option<&sift_abi::PgBitmapset>,
+    store: Option<&SiftF2Store>,
 ) -> CdDigest {
     unsafe {
         super::exec_read::cd_granule_digest_exec(
-            gm.cast::<super::abi::CColDeltaGranMap>().as_ref(),
+            gm.map(|g| &*ptr::from_ref(g).cast::<super::abi::CColDeltaGranMap>()),
             att_bloom,
-            inputs.as_ref(),
-            store.cast::<super::abi::CF2Store>().as_ref(),
+            inputs,
+            store.map(|s| &*ptr::from_ref(s).cast::<super::abi::CF2Store>()),
         )
     }
 }
@@ -83,11 +83,11 @@ impl SourceDeltas<'_> {
     if self.map.is_null() {
                 return CdDigest::default();
             }
-            let (spec, store) = (self.spec, self.base.store.cast());
+            let (spec, store) = (self.spec, self.base.store.cast::<SiftF2Store>());
             // SAFETY: the caller upholds the same contract.
             {
-                let changes = sift_col_delta_gran_map(self.map.cast(), granule).cast();
-                sift_preagg_cd_granule_digest(changes, spec.att_bloom, spec.input_leaves, store)
+                let changes = sift_col_delta_gran_map(self.map.cast(), granule).cast::<SiftColDeltaGranMap>().as_ref();
+                sift_preagg_cd_granule_digest(changes, spec.att_bloom, spec.input_leaves.as_ref(), store.as_ref())
             }
             };
         }
@@ -101,17 +101,15 @@ crate::scope::store::pg::pg_safe_fns! {
     pub(super) read_stamps(index: &HostRel, record: &SiftDerivedRecord, part: &CSiftPart,) -> Result<*mut c_void, SiftError> => { f2c_phase_visit(F2C_PV_CD_READ); if record.link.flags & SIFT_DERIVED_BATCH_CD == 0 { return Ok(ptr::null_mut()); } if let Some(section) = read_granule_states(index, Some(part))? { return Ok(section.into_raw().cast()); } let mut len = 0; let old = guard(|| { sift_part_read_section(index.as_ptr(), part, SiftSectionTag::SecPreaggCdStamps as u16, &mut len).cast::<u8>() })?; if old.is_null() { return Ok(ptr::null_mut()); } let states: Option<Vec<_>> = { let states = legacy_cd_states(opt_slice(old, len as usize)).map(Iterator::collect); sift_host_free(old); states }; if let Some(states) = states { return Ok({ write_granule_states(&states, &[], SIFT_GSTATE_HDR_APPLIED)?.leak().as_mut_ptr().cast() }); } let detail = c"The pre-aggregate column delta stamp section is invalid."; Ok(guard(|| { sift_host_derived_seg_corrupt( index.as_ptr(), (*ptr::from_ref(part).cast::<CPart>()).hdr().part_gen, detail.as_ptr(), ) })?) };
 }
 
-pub unsafe extern "C" fn sift_preagg_cd_read(
-    index: *mut HostRel,
-    record: *const SiftDerivedRecord,
-    part: *const CSiftPart,
+pub extern "C" fn sift_preagg_cd_read(
+    index: &HostRel,
+    record: Option<&SiftDerivedRecord>,
+    part: Option<&CSiftPart>,
 ) -> *mut SiftGranuleStateSec {
-    unsafe {
-        let (Some(record), Some(part)) = (record.as_ref(), part.as_ref()) else {
-            return ptr::null_mut();
-        };
-        crate::pg_result_val(index.cast::<sift_abi::HostRel>().as_ref(), || read_stamps(&*index, record, part)).cast()
-    }
+    let (Some(record), Some(part)) = (record, part) else {
+        return ptr::null_mut();
+    };
+    crate::pg_result_val(Some(index), || read_stamps(index, record, part)).cast()
 }
 
 /// The digest of the changes that the summary of a granule was made with.
@@ -153,37 +151,35 @@ pub(super) fn stamp_section<'a>(
     Ok(Some((PayloadSection::new(SiftSectionTag::SecGranuleState, bytes), changed)))
 }
 
-pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
-    base: *mut HostRel,
-    entry: *const SiftPartitionEntry,
-    tail: *const SiftPartTailView,
+pub extern "C" fn sift_preagg_cd_prior_granule(
+    base: &HostRel,
+    entry: Option<&SiftPartitionEntry>,
+    tail: Option<&SiftPartTailView>,
     version: u64,
     part_gen: u64,
     ngranules: u32,
     g: u32,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     att_bloom: u64,
-    inputs: *const sift_abi::PgBitmapset,
-    store: *const SiftF2Store,
+    inputs: Option<&sift_abi::PgBitmapset>,
+    store: Option<&SiftF2Store>,
     applied: CdDigest,
 ) -> *mut SiftColDeltaPartMap {
-    unsafe {
-        crate::f2::preagg::pdl::preagg::sift_host_preagg_cd_prior_granule(
-            base.cast(),
-            entry.cast(),
-            tail.cast(),
-            version,
-            part_gen,
-            ngranules,
-            g,
-            snap.cast::<sift_abi::HostSnap>().as_ref(),
-            att_bloom,
-            inputs.cast(),
-            store,
-            crate::f2::preagg::common::pod_cast(applied),
-        )
-        .cast()
-    }
+    crate::f2::preagg::pdl::preagg::sift_host_preagg_cd_prior_granule(
+        base.as_ptr().cast(),
+        entry.map_or(ptr::null(), ptr::from_ref).cast(),
+        tail.map_or(ptr::null(), ptr::from_ref).cast(),
+        version,
+        part_gen,
+        ngranules,
+        g,
+        snap,
+        att_bloom,
+        inputs.map_or(ptr::null(), ptr::from_ref).cast(),
+        store.map_or(ptr::null(), ptr::from_ref),
+        crate::f2::preagg::common::pod_cast(applied),
+    )
+    .cast()
 }
 crate::scope::store::pg::pg_safe_fns! {
     pub(crate) read_derived_part_section(index: &HostRel, rec: &SiftDerivedRecord, tag: u16, len_out: &mut u64,) -> (*mut CSiftPart, *mut c_void) => { { let part = sift_part_open_desc(index.as_ptr(), &(*rec).part, SIFT_DERIVED_PART_ID); let data = sift_part_read_section(index.as_ptr(), part, tag, len_out); (part, data) } };

@@ -90,6 +90,6 @@ impl RowFilter<'_> {
 
     pub(crate) fn close(self) -> Result<(), SiftError> {
         // SAFETY: the predicate was opened with the filter.
-        Ok(guard(|| unsafe { sift_derived_predicate_end(self.input.predicate.cast_mut().cast()) })?)
+        Ok(guard(|| unsafe { sift_derived_predicate_end(&mut *self.input.predicate.cast_mut().cast()) })?)
     }
 }

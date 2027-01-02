@@ -130,13 +130,12 @@ fn find_changed<'a>(
 crate::scope::store::pg::pg_safe_fns! {
     count_exact_match() => { #[cfg(feature = "testing")] { sift_preagg_refresh_stats.lookup_exact_matches += 1; } };
 }
-pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
-    src: *const SiftDerivedListPart,
+pub extern "C" fn sift_lookup_granule_current_rdep(
+    list: &SiftDerivedListPart,
     g: u32,
-    cache: *mut sift_abi::HostLookupCache,
+    cache: &sift_abi::HostLookupCache,
 ) -> bool {
     unsafe {
-        let list = &*src;
         let is_current = || {
             if !sift_derived_list_granule_dependent(list, g) {
                 return true;
@@ -147,12 +146,12 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
                 let bytes = ng.div_ceil(8) as usize;
                 find_changed(
                     list,
-                    cache.as_ref(),
+                    Some(cache),
                     ng,
                     opt_slice_mut(callback_result(alloc_typed::<u8>(bytes, true)), bytes),
                 )
             });
-            is_unmarked(changed, g) || sift_derived_list_refs_match(list, g, &*cache, None)
+            is_unmarked(changed, g) || sift_derived_list_refs_match(list, g, cache, None)
         };
         let current = is_current();
         if current {

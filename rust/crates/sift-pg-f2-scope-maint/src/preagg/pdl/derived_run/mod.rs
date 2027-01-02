@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_derived_scalar_datum(
     pg_call_val(|| {
         let kinds = unsafe { (*store.cast::<StoreKindsPrefix>()).kinds };
         let kind = unsafe { *kinds.add(leaf as usize) };
-        let val = unsafe { sift_derived_cell_value((&raw const cell).cast(), kind) };
+        let val = sift_derived_cell_value(&cell, kind);
         let a = sift_pdl_pg_f2_slot_patch_datum(
             i64::from(leaf),
             store.cast(),

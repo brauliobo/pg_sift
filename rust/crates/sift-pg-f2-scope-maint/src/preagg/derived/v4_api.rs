@@ -43,10 +43,9 @@ pub unsafe extern "C" fn sift_derived_quarantine_guard(
         crate::pg_result_val(index.cast::<sift_abi::HostRel>().as_ref(), || read_or_skip(&*index, what, body))
     }
 }
-pub unsafe extern "C" fn sift_derived_predicate_end(p: *mut SiftDerivedPredicateC) {
-    unsafe {
-        let p = &*p;
-        if !p.estate.is_null() {
+pub extern "C" fn sift_derived_predicate_end(p: &mut SiftDerivedPredicateC) {
+    if !p.estate.is_null() {
+        unsafe {
             ExecDropSingleTupleTableSlot(p.slot.cast());
             FreeExecutorState(p.estate);
         }

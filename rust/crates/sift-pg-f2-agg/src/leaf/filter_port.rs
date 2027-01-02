@@ -675,7 +675,10 @@ agg_leaf_req!(ParPartEntry(arg0, arg1, arg2, arg3, arg4, arg5), [
 });
 
 agg_leaf_req!(PreaggCostSynopsisToFamilyMeta(arg0, arg1), [arg0: *mut sift_abi::handles::SiftPreaggCostSynopsis, arg1: *mut sift_abi::handles::SiftPreaggFamilyMeta], |r| {
-    sift_preagg_cost_synopsis_to_family_meta(r.arg0.cast(), r.arg1.cast());
+    sift_preagg_cost_synopsis_to_family_meta(
+        r.arg0.cast::<sift_pg_f2_scope::preagg::corr::SiftPreaggCostSynopsisC>().as_ref(),
+        &mut *r.arg1.cast(),
+    );
 });
 
 agg_leaf_req!(DerivedLedgerRead(arg0, arg1, arg2), [arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftColMetaPageData, arg2: *mut sift_abi::handles::SiftDerivedLedger, flag0: bool], |r| {
@@ -695,7 +698,7 @@ agg_leaf_req!(LedgerRecord(ledger, item, index), [record: *mut sift_abi::handles
 });
 
 agg_leaf_req!(DerivedCursorFind(value0, arg0, arg1, arg2), [arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftColMetaPageData, arg2: *mut sift_abi::handles::SiftDerivedLedger, value0: u64, oid1: u32, flag0: bool], |r| {
-    let cur = sift_derived_cursor_open(r.arg0, r.arg1.cast(), r.arg2.cast());
+    let cur = sift_derived_cursor_open(&*r.arg0, &*r.arg1.cast(), &mut *r.arg2.cast());
     r.arg0 = sift_derived_cursor_find(cur, r.arg2.cast(), r.value0, r.oid1, r.flag0).cast_mut().cast();
 });
 
@@ -709,7 +712,7 @@ agg_leaf_req!(HorizonReadUnguard(flag0, arg0), [arg0: *mut HostRel, flag0: bool]
 
 agg_leaf_req!(PreaggSummaryOpen(arg0, arg1), [arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftPart], |r| {
     let rel = r.arg0;
-    r.arg0 = sift_preagg_summary_open(rel, r.arg1.cast()).cast_mut().cast();
+    r.arg0 = sift_preagg_summary_open(&*rel, &*r.arg1.cast()).cast_mut().cast();
 });
 
 agg_leaf_req!(PreaggSampleSoaCube(oid0, index1, cost0, arg0, arg1), [arg0: *mut HostRel, arg1: *mut sift_abi::handles::SiftPreaggPart, oid0: u32, oid1: u32, index1: i32, cost0: f64], |r| {

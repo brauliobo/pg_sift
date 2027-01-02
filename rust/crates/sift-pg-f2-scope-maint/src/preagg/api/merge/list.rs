@@ -314,7 +314,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
                 }
             }
             if let Some(reader) = reader {
-                guard(|| sift_derived_predicate_end(reader.input.predicate.cast_mut().cast()))?;
+                guard(|| sift_derived_predicate_end(&mut *reader.input.predicate.cast_mut().cast()))?;
             }
         }
         Ok(true)

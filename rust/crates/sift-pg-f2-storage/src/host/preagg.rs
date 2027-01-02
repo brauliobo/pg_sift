@@ -189,7 +189,7 @@ pub struct PreaggHost {
     ),
     pub sift_lookup_deps_note_written: sift_pg_base::host_type!(rs_unsafe, (*mut sift_abi::HostRel, bool), ()),
     pub sift_lookup_granule_current_rdep:
-        sift_pg_base::host_type!(c_unsafe, (*const SiftDerivedListPart, u32, *mut sift_abi::HostLookupCache), bool),
+        sift_pg_base::host_type!(c_safe, (&SiftDerivedListPart, u32, &sift_abi::HostLookupCache), bool),
     pub sift_lookup_rdep_dirty_granules: sift_pg_base::host_type!(
         rs_unsafe,
         (&SiftDerivedListPart, u32, *const SiftLookupDirtyView, &mut [u8]),
@@ -262,8 +262,8 @@ pub struct PreaggHost {
         *mut CDerivedListCache
     ),
     pub sift_list_lookup_option: sift_pg_base::host_type!(c_safe, (&sift_abi::HostRel), *const c_char),
-    pub sift_list_lookup_journal_alter: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, u64), ()),
-    pub sift_list_lookup_reset: sift_pg_base::host_type!(c_unsafe, (*mut sift_abi::HostRel, u64), ()),
+    pub sift_list_lookup_journal_alter: sift_pg_base::host_type!(c_safe, (&sift_abi::HostRel, u64), ()),
+    pub sift_list_lookup_reset: sift_pg_base::host_type!(c_safe, (&sift_abi::HostRel, u64), ()),
     pub sift_preagg_decl_parse: sift_pg_base::host_type!(
         c_safe,
         (
