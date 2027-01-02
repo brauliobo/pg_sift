@@ -578,61 +578,6 @@ SiftStatus sift_fuse_exact(const FuseCtx *cx, const void **out_p, int64 *out_i, 
 														 s->is_table, x->elem.group_leaf, paths);
 		bms_free(paths);
 	); }
-SiftStatus sift_fuse_root(const FuseCtx *cx, const void **out_p) {
-	SIFT_OUT2(out_p, cx->estate->es_plannedstmt->planTree, cx->arm_plan->extParam);
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_fuse_children(const void **out_p, int64 *out_i) {
-	const Plan *p = (const Plan *)out_p[0];
-	const List *kids = IsA(p, Append)		 ? ((const Append *)p)->appendplans
-					   : IsA(p, MergeAppend) ? ((const MergeAppend *)p)->mergeplans
-					   : IsA(p, CustomScan)	 ? ((const CustomScan *)p)->custom_plans
-											 : NIL;
-	SIFT_OUT4(out_p, IsA(p, SubqueryScan) ? ((const SubqueryScan *)p)->subplan : p->lefttree,
-			  IsA(p, SubqueryScan) ? p->lefttree
-			  : IsA(p, NestLoop)   ? NULL
-								   : p->righttree,
-			  kids, p->initPlan);
-	SIFT_OUT2(out_i, list_length(p->initPlan), list_length(kids));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_fuse_params(const void **out_p, int64 *out_i, bool *out_b)
-{
-	uint32 *dst = (uint32 *)unconstify(void *, out_p[1]);
-	int skip = (int)out_i[0], cap = (int)out_i[1], got = 0, seen = 0, m = -1;
-	if (out_b[0]) {
-		foreach_int(pid, (const List *)out_p[0]) if (seen++ >= skip && got < cap) dst[got++] = (uint32)pid;
-	} else
-		while ((m = bms_next_member((const Bitmapset *)out_p[0], m)) >= 0)
-			if (seen++ >= skip && got < cap)
-				dst[got++] = (uint32)m;
-	out_b[0] = seen > skip + got;
-	out_i[0] = got;
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_fuse_subplan(const FuseCtx *cx, const void **out_p, int64 *out_i, bool *out_b) {
-	const SubPlan *sp = list_nth_node(SubPlan, (const List *)out_p[0], (int)out_i[0]);
-	const PlannedStmt *pl = cx->estate->es_plannedstmt;
-	const Plan *sub =
-		!sp->parParam && !sp->args && sp->plan_id >= 1 && sp->plan_id <= list_length(pl->subplans)
-			? list_nth(pl->subplans, sp->plan_id - 1)
-			: NULL;
-	out_b[0] = sub != NULL;
-	SIFT_OUT2(out_p, sub ? sub->extParam : NULL, sub ? sp->setParam : NIL);
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_fuse_source(const void **out_p) {
-	out_p[0] = ((const SiftAggScanSrc *)out_p[0])->spec;
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_fuse_flags(const FuseCtx *cx, bool *out_b) {
-	SIFT_OUT2(out_b, cx->arm_plan && cx->arm_plan->extParam, cx->estate && cx->estate->es_plannedstmt);
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_fuse_item(const void **out_p, int64 *out_i) {
-	out_p[0] = list_nth((const List *)out_p[0], (int)out_i[0]);
-	return SIFT_STATUS_OK;
-}
 typedef struct CohortPrepReq {
 	TwoState *st;
 	SiftTwoSharedArm *sarms;

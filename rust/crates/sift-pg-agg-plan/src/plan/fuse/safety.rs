@@ -1,8 +1,6 @@
 use super::api;
-use crate::guard::call_host;
 use crate::plan::abi::join::visit_spec_base_cols;
 use core::ffi::{CStr, c_int};
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_ht::fuse_safety::{
     FS_AGG_AVG, FS_AGG_AVG_DISTINCT, FS_AGG_STDDEV_POP, FS_AGG_SUM, FS_AGG_SUM_DISTINCT, FS_AGG_VAR_SAMP,
@@ -399,76 +397,59 @@ impl FuseSafetyHost for PgFuseHost<'_> {
         Ok(exact)
     }
     fn const_param_sets(&mut self) -> Result<(Vec<u32>, Vec<Vec<u32>>, Vec<Vec<u32>>), SiftError> {
+        use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgSet};
+        use sift_pg_sys::pg::{self as sys, NodeTag};
         let mut arm_ext = Vec::new();
         let mut init_ext = Vec::new();
         let mut init_set = Vec::new();
+        // SAFETY: `self.ctx` has live `estate.es_plannedstmt` and `arm_plan` for the duration of this check.
         unsafe {
-            let mut roots = [core::ptr::null(); 2];
-            call_host(|_| api::sift_fuse_root(self.ctx, roots.as_mut_ptr()))?;
-            let [root_plan, ext] = roots;
-            let mut buf = [0u32; 64];
-            let mut read_bms = |bms_ptr: *const PgNode, is_list: bool| -> Result<Vec<u32>, SiftError> {
-                if bms_ptr.is_null() {
-                    return Ok(Vec::new());
-                }
-                let mut out = Vec::new();
-                let mut off = 0i64;
-                loop {
-                    let mut range = [off, 64];
-                    let mut more = is_list;
-                    call_host(|_| {
-                        api::sift_fuse_params(
-                            [bms_ptr, buf.as_mut_ptr().cast()].as_mut_ptr().cast(),
-                            range.as_mut_ptr(),
-                            &mut more,
-                        )
-                    })?;
-                    let [count, _] = range;
-                    let got = count.clamp(0, 64) as usize;
-                    out.extend_from_slice(&buf[..got]);
-                    if !more {
-                        break;
-                    }
-                    off += got as i64;
-                }
-                Ok(out)
+            let cx = &*self.ctx;
+            let pl = &*(*cx.estate().cast::<sys::EState>()).es_plannedstmt;
+            let root_plan: *const sys::Plan = pl.planTree;
+            let read_set =
+                |bms: *const sys::Bitmapset| -> Vec<u32> { PgSet::from_raw(bms).iter().map(|m| m as u32).collect() };
+            let read_ints = |list: *const sys::List| -> Vec<u32> {
+                PgIntList::from_raw(list.cast_mut().cast()).iter().map(|id| id as u32).collect()
             };
-            arm_ext.extend(read_bms(ext.cast(), false)?);
+            arm_ext.extend(read_set((*cx.arm_plan()).extParam));
+            let subplans = PgListRef::<sys::Plan>::from_raw(pl.subplans.cast());
             let mut stack = vec![root_plan];
             while let Some(p) = stack.pop() {
                 if p.is_null() {
                     continue;
                 }
-                let mut children = [p, core::ptr::null(), core::ptr::null(), core::ptr::null()];
-                let mut counts = [0; 2];
-                call_host(|_| api::sift_fuse_children(children.as_mut_ptr(), counts.as_mut_ptr()))?;
-                let [left, right, kids_list, inits_list] = children;
-                let [inits, kids] = counts;
-                let n_inits = inits.max(0) as usize;
-                let n_kids = kids.max(0) as usize;
+                let plan = &*p;
+                let tag = plan.type_;
+                let kids = match tag {
+                    NodeTag::T_Append => (*p.cast::<sys::Append>()).appendplans,
+                    NodeTag::T_MergeAppend => (*p.cast::<sys::MergeAppend>()).mergeplans,
+                    NodeTag::T_CustomScan => (*p.cast::<sys::CustomScan>()).custom_plans,
+                    _ => core::ptr::null_mut(),
+                };
+                let (left, right) = match tag {
+                    NodeTag::T_SubqueryScan => {
+                        ((*p.cast::<sys::SubqueryScan>()).subplan.cast_const(), plan.lefttree.cast_const())
+                    }
+                    NodeTag::T_NestLoop => (plan.lefttree.cast_const(), core::ptr::null()),
+                    _ => (plan.lefttree.cast_const(), plan.righttree.cast_const()),
+                };
                 if !right.is_null() {
                     stack.push(right);
                 }
                 if !left.is_null() {
                     stack.push(left);
                 }
-                for ki in 0..n_kids {
-                    let mut child = kids_list;
-                    call_host(|_| api::sift_fuse_item((&raw mut child).cast(), &mut (ki as i64)))?;
-                    if !child.is_null() {
-                        stack.push(child);
-                    }
+                for child in PgListRef::<sys::Plan>::from_raw(kids.cast()).iter().flatten() {
+                    stack.push(child.as_ptr());
                 }
-                for ii in 0..n_inits {
-                    let mut params = [inits_list, core::ptr::null()];
-                    let mut found = true;
-                    call_host(|_| {
-                        api::sift_fuse_subplan(self.ctx, params.as_mut_ptr().cast(), &mut (ii as i64), &mut found)
-                    })?;
-                    let [external, set] = params;
-                    if found {
-                        init_ext.push(read_bms(external.cast(), false)?);
-                        init_set.push(read_bms(set.cast(), true)?);
+                for sp in PgListRef::<sys::SubPlan>::from_raw(plan.initPlan.cast()).iter().flatten() {
+                    let sp = &*sp.as_ptr();
+                    if sp.parParam.is_null() && sp.args.is_null() && sp.plan_id >= 1 {
+                        if let Some(sub) = subplans.iter().nth((sp.plan_id - 1) as usize).flatten() {
+                            init_ext.push(read_set((*sub.as_ptr()).extParam));
+                            init_set.push(read_ints(sp.setParam));
+                        }
                     }
                 }
             }
