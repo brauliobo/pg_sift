@@ -61,8 +61,8 @@ fn over_budget(ps: &CPartSort) -> bool {
 fn same_partition(ps: &CPartSort, r: usize) -> Result<bool, SiftError> {
     let np = ps.spec.n_part as usize;
     unsafe {
-        let part_slots = sift_pg_base::guard::opt_slice(ps.spec.part_slot, np);
-        let cols = sift_pg_base::guard::opt_slice(ps.ib.col, ps.spec.ncols as usize);
+        let part_slots = opt_slice(ps.spec.part_slot, np);
+        let cols = opt_slice(ps.ib.col, ps.spec.ncols as usize);
         for &slot_i in part_slots {
             let slot = slot_i as usize;
             let vv = VecView::with_len(&cols[slot], r + 1);
@@ -140,13 +140,13 @@ fn put_spill_row<'a>(
 
 fn put_batch_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
     unsafe {
-        let tag = if !ps.ib.tag.is_null() { *ps.ib.tag.add(r) } else { 0 };
+        let tag = opt_slice(ps.ib.tag, r + 1).get(r).copied().unwrap_or(0);
         put_spill_row(ps, tag, |ps, c| {
-            let v = &*ps.ib.col.add(c);
+            let v = &opt_slice(ps.ib.col, ps.spec.ncols as usize)[c];
             let st = vec_state_at(&VecView::with_len(v, r + 1), r);
             let bytes = if st == SIFT_CELL_STATE_VALUE {
                 let width = ps.col[c].esz;
-                sift_pg_base::guard::opt_slice(v.data_mut_ptr().cast::<u8>().add(r * width), width)
+                &opt_slice(v.data_mut_ptr().cast::<u8>(), (r + 1) * width)[r * width..]
             } else {
                 &[]
             };
@@ -157,10 +157,10 @@ fn put_batch_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
 
 fn put_held_row(ps: &mut CPartSort, i: usize) -> Result<(), SiftError> {
     put_spill_row(ps, ps.tag[i], |ps, c| unsafe {
-        let st = *ps.col[c].valid.add(i);
+        let st = opt_slice(ps.col[c].valid, i + 1)[i];
         let bytes = if st == SIFT_CELL_STATE_VALUE {
             let width = ps.col[c].esz;
-            sift_pg_base::guard::opt_slice(ps.col[c].data.add(i * width), width)
+            &opt_slice(ps.col[c].data, (i + 1) * width)[i * width..]
         } else {
             &[]
         };
@@ -170,7 +170,7 @@ fn put_held_row(ps: &mut CPartSort, i: usize) -> Result<(), SiftError> {
 
 fn retain(ps: &mut CPartSort, take: &[u8]) -> Result<(), SiftError> {
     unsafe {
-        let (old, nc) = (ps.chunks, ps.spec.ncols as usize);
+        let (old, nc, cap) = (ps.chunks, ps.spec.ncols as usize, ps.cap as usize);
         let (mut o, mut strings) = (0usize, 0u64);
         ps.chunks = ptr::null_mut();
         let res = (|| -> Result<(), SiftError> {
@@ -183,17 +183,19 @@ fn retain(ps: &mut CPartSort, take: &[u8]) -> Result<(), SiftError> {
                         let pc = &ps.col[c];
                         (pc.r#type, pc.esz, pc.typbyval, pc.typlen, pc.data, pc.valid)
                     };
-                    ptr::copy(data.add(i * esz), data.add(o * esz), esz);
-                    let vstate = *valid.add(i);
-                    *valid.add(o) = vstate;
+                    let data_s = opt_slice_mut(data, cap * esz);
+                    data_s.copy_within(i * esz..(i + 1) * esz, o * esz);
+                    let valid_s = opt_slice_mut(valid, cap);
+                    let vstate = valid_s[i];
+                    valid_s[o] = vstate;
                     if ct == SVEC_STRVIEW && vstate == SIFT_CELL_STATE_VALUE {
-                        let sv = &mut *data.cast::<CSiftStrView>().add(o);
+                        let sv = &mut *data_s[o * 16..].as_mut_ptr().cast::<CSiftStrView>();
                         if sv.len as usize > STRVIEW_INLINE_MAX {
                             sv.u.ptr = arena_copy(ps, sv.as_bytes())?.as_ptr().cast();
                             strings += u64::from(sv.len);
                         }
                     } else if ct == SVEC_DATUM && !byval && vstate == SIFT_CELL_STATE_VALUE {
-                        let d = ptr::read_unaligned(data.cast::<u64>().add(o));
+                        let d = u64::from_ne_bytes(data_s[o * 8..(o + 1) * 8].try_into().unwrap_or([0; 8]));
                         strings += sift_r3_datum_size(d, byval, typlen)? as u64;
                     }
                 }
@@ -243,36 +245,38 @@ fn add_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
             let cap = ps.cap.max(PS_MIN_CAP).max((i + 1).next_power_of_two());
             resize(ps, cap)?;
         }
-        let (idx, nc) = (i as usize, ps.spec.ncols as usize);
-        for (c, v) in sift_pg_base::guard::opt_slice(ps.ib.col, nc).iter().enumerate() {
+        let (idx, nc, cap) = (i as usize, ps.spec.ncols as usize, ps.cap as usize);
+        for (c, v) in opt_slice(ps.ib.col, nc).iter().enumerate() {
             let (ct, esz, byval, typlen, data, valid) = {
                 let pc = &ps.col[c];
                 (pc.r#type, pc.esz, pc.typbyval, pc.typlen, pc.data, pc.valid)
             };
             let vv = VecView::with_len(v, r + 1);
             let state = vec_state_at(&vv, r);
-            *valid.add(idx) = state;
-            sift_pg_base::guard::opt_slice_mut(data.add(idx * esz), esz).fill(0);
+            opt_slice_mut(valid, cap)[idx] = state;
+            let dst_all = opt_slice_mut(data, cap * esz);
+            dst_all[idx * esz..(idx + 1) * esz].fill(0);
             if state != SIFT_CELL_STATE_VALUE {
                 continue;
             }
             if ct == SVEC_DATUM && !byval {
                 let d_in = vv.u64s()[r];
                 let copied = sift_r3_datum_copy_in(McxtRef::from_raw(ps.part_mem), d_in, byval, typlen)?;
-                ptr::write_unaligned(data.cast::<u64>().add(idx), copied);
+                dst_all[idx * 8..(idx + 1) * 8].copy_from_slice(&copied.to_ne_bytes());
                 ps.bytes += sift_r3_datum_size(copied, byval, typlen)? as u64;
                 continue;
             }
-            sift_pg_base::guard::copy_opt(v.data_mut_ptr().cast::<u8>().add(r * esz), data.add(idx * esz), esz);
+            let src_all = opt_slice(v.data_mut_ptr().cast::<u8>(), (r + 1) * esz);
+            dst_all[idx * esz..(idx + 1) * esz].copy_from_slice(&src_all[r * esz..(r + 1) * esz]);
             if ct == SVEC_STRVIEW {
-                let sv = &mut *data.cast::<CSiftStrView>().add(idx);
+                let sv = &mut *dst_all[idx * 16..].as_mut_ptr().cast::<CSiftStrView>();
                 if sv.len as usize > STRVIEW_INLINE_MAX {
                     sv.u.ptr = arena_copy(ps, sv.as_bytes())?.as_ptr().cast();
                     ps.bytes += u64::from(sv.len);
                 }
             }
         }
-        ps.tag[idx] = if !ps.ib.tag.is_null() { *ps.ib.tag.add(r) } else { 0 };
+        ps.tag[idx] = opt_slice(ps.ib.tag, r + 1).get(r).copied().unwrap_or(0);
         ps.bytes += ps.row_bytes;
         ps.n += 1;
         Ok(())

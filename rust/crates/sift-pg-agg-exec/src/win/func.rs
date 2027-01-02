@@ -20,6 +20,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::planner::live;
 use sift_pg_base::zero::FromZeros;
@@ -136,11 +137,16 @@ pub fn sift_agg_win_func_spec(
 ) -> bool {
     unsafe {
         pwt_pg_entry(|| {
-            let fu = f as usize;
-            let fs = &mut *s.win.funcs.add(fu);
+            let (fu, nf) = (f as usize, s.win.n_funcs.max(f + 1) as usize);
+            let fs = &mut opt_slice_mut(s.win.funcs, nf)[fu];
             *fs = FromZeros::new_zeroed();
-            *s.arg_slot.add(fu) = -1;
-            *s.arg2_slot.add(fu) = -1;
+            let arg_slot = &mut opt_slice_mut(s.arg_slot, nf)[fu];
+            let arg2_slot = &mut opt_slice_mut(s.arg2_slot, nf)[fu];
+            let arg_typid = &mut opt_slice_mut(s.arg_typid, nf)[fu];
+            let arg_scale = &mut opt_slice_mut(s.arg_scale, nf)[fu];
+            let res_typid = &mut opt_slice_mut(s.res_typid, nf)[fu];
+            *arg_slot = -1;
+            *arg2_slot = -1;
             let wff = node_fields::window(live(wf.as_ptr())?);
             let wintype = wff[1] as u32;
             let winstar = wff[3] != 0;
@@ -164,15 +170,15 @@ pub fn sift_agg_win_func_spec(
             }
             if kind == SWIN_NTILE {
                 let Some(a0) = PgRef::from_raw(list_nth_ptr(args.as_ref(), 0).cast()) else { return Ok(false) };
-                if nargs != 1 || !int4_arg(inp, a0, fs, &mut *s.arg_slot.add(fu))? {
+                if nargs != 1 || !int4_arg(inp, a0, fs, arg_slot)? {
                     return Ok(false);
                 }
                 if !fs.nth_const {
-                    *s.arg_typid.add(fu) = INT4OID;
+                    *arg_typid = INT4OID;
                     fs.arg_type = SVEC_I32;
                     fs.arg_typid = INT4OID;
                 }
-                *s.res_typid.add(fu) = INT4OID;
+                *res_typid = INT4OID;
                 return Ok(wintype == INT4OID);
             }
             let no_arg_kind = nargs == 0 || winstar;
@@ -184,7 +190,7 @@ pub fn sift_agg_win_func_spec(
                     return Ok(false);
                 }
                 let rt = sift_rs_win_func_result_oid(kind, 0);
-                *s.res_typid.add(fu) = rt;
+                *res_typid = rt;
                 return Ok(wintype == rt);
             }
             let expected_bad =
@@ -203,9 +209,9 @@ pub fn sift_agg_win_func_spec(
                 return Ok(false);
             }
             let col = &inp.col[slot as usize];
-            *s.arg_slot.add(fu) = slot;
-            *s.arg_typid.add(fu) = col.typid;
-            *s.arg_scale.add(fu) = col.scale;
+            *arg_slot = slot;
+            *arg_typid = col.typid;
+            *arg_scale = col.scale;
             fs.arg_type = col.r#type;
             fs.arg_typid = col.typid;
             fs.arg_scale = col.scale;
@@ -214,7 +220,7 @@ pub fn sift_agg_win_func_spec(
             }
             if kind == SWIN_NTH_VALUE {
                 let Some(a1) = PgRef::from_raw(list_nth_ptr(args.as_ref(), 1).cast()) else { return Ok(false) };
-                if !int4_arg(inp, a1, fs, &mut *s.arg2_slot.add(fu))? {
+                if !int4_arg(inp, a1, fs, arg2_slot)? {
                     return Ok(false);
                 }
             }
@@ -235,13 +241,13 @@ pub fn sift_agg_win_func_spec(
                 }
                 if nargs > 2 {
                     let Some(a2) = PgRef::from_raw(list_nth_ptr(args.as_ref(), 2).cast()) else { return Ok(false) };
-                    if !lag_value(a2, *s.arg_typid.add(fu), fs.arg_type, fs)? {
+                    if !lag_value(a2, *arg_typid, fs.arg_type, fs)? {
                         return Ok(false);
                     }
                 }
             }
-            let rt = sift_rs_win_func_result_oid(kind, *s.arg_typid.add(fu));
-            *s.res_typid.add(fu) = rt;
+            let rt = sift_rs_win_func_result_oid(kind, *arg_typid);
+            *res_typid = rt;
             Ok(wintype == rt)
         })
     }

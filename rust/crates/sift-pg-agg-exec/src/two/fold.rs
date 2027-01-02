@@ -11,6 +11,7 @@ use sift_abi::float::f8_cmp;
 use sift_abi::handles::SiftAggGroup;
 use sift_abi::pg::{FLOAT4OID, INT2OID};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::sys::pg_layout;
 const STWO_AGG_FACT_COUNT_INT: i32 = sift_abi::agg::FACT_COUNT as i32;
@@ -136,27 +137,28 @@ fn direct_keeps(inp: &TwoDirectInput, values: *const usize, nulls: *const bool) 
     !inp.any
 }
 fn put_val(inp: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftError> {
+    let ru = usize::from(r);
     unsafe {
+        let write = |bytes: &[u8]| {
+            let w = bytes.len();
+            opt_slice_mut(inp.data.cast::<u8>(), SIFT_VEC_LEN * w)[ru * w..(ru + 1) * w].copy_from_slice(bytes);
+        };
         match inp.vtype as u32 {
             SVEC_I32 => {
                 let v = if inp.typid == INT2OID { (d as i16) as i32 } else { d as i32 };
-                core::ptr::write_unaligned(inp.data.cast::<i32>().add(r as usize), v);
+                write(&v.to_ne_bytes());
             }
             SVEC_F64 => {
                 let v = if inp.typid == FLOAT4OID { sift_r3_tf_f4_wide(d) } else { f64::from_bits(d as u64) };
-                core::ptr::write_unaligned(inp.data.cast::<f64>().add(r as usize), v);
+                write(&v.to_ne_bytes());
             }
-            SVEC_BOOL => {
-                *inp.data.cast::<u8>().add(r as usize) = u8::from((d & 0xff) != 0);
-            }
+            SVEC_BOOL => write(&[u8::from((d & 0xff) != 0)]),
             SVEC_STRVIEW => return sift_r3_tf_put_strview(inp, r, d),
             SVEC_DATUM => {
                 let copied = sift_r3_tf_datum_copy(d, inp.typbyval, inp.typlen)?;
-                core::ptr::write_unaligned(inp.data.cast::<usize>().add(r as usize), copied);
+                write(&copied.to_ne_bytes());
             }
-            _ => {
-                core::ptr::write_unaligned(inp.data.cast::<i64>().add(r as usize), d as i64);
-            }
+            _ => write(&(d as i64).to_ne_bytes()),
         }
         Ok(())
     }
@@ -179,10 +181,11 @@ fn flush_fold(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
         if n == 0 {
             return Ok(());
         }
-        for i in 0..f.ninputs as usize {
-            let inp = &mut *f.inp.add(i);
+        let ninputs = f.ninputs as usize;
+        let (inps, vecs) = (opt_slice_mut(f.inp, ninputs), opt_slice_mut(f.vec, ninputs));
+        for (inp, vec) in inps.iter_mut().zip(vecs.iter_mut()) {
             let datum = inp.vtype == (SVEC_DATUM as i32);
-            *f.vec.add(i) = SiftVec {
+            *vec = SiftVec {
                 data: inp.data,
                 valid: if inp.all_valid { ptr::null_mut() } else { inp.valid.as_mut_ptr() },
                 len: n,
@@ -259,13 +262,9 @@ fn eval_spine_slot(
     unsafe {
         let (mut d, mut isnull) = (0usize, true);
         if inp.spine_expr {
-            (d, isnull) = eval_fold_expr(
-                &*f.econtext,
-                None,
-                reset_ecxt.then_some(spine),
-                &mut *(*f.inp.add(idx)).expr.cast(),
-                reset_ecxt,
-            )?;
+            let expr = opt_slice(f.inp, f.ninputs as usize)[idx].expr;
+            (d, isnull) =
+                eval_fold_expr(&*f.econtext, None, reset_ecxt.then_some(spine), &mut *expr.cast(), reset_ecxt)?;
         } else if inp.has_var && inp.varno == pg_layout().outer_var {
             (d, isnull) = sift_r3_tf_slot_getattr(spine, inp.varattno)?;
         }
@@ -284,7 +283,7 @@ pub unsafe fn sift_rs_two_fold_eval_spine(
     unsafe {
         crate::common::status(
             (|| -> Result<(), sift_host::SiftError> {
-                let inp = &*inputs.add(input as usize);
+                let inp = &opt_slice(inputs, f.ninputs as usize)[input as usize];
                 let (mut d, mut nonnull) =
                     eval_spine_slot(&mut *f, inp, input as usize, spine.cast::<sift_abi::HostSlot>().as_ref(), true)?;
                 if !nonnull && !inp.otherwise_node.is_null() {
@@ -330,9 +329,10 @@ fn fold_row_in_bcx(
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(f.bcx.cast());
         let res = (|| -> Result<(), sift_host::SiftError> {
-            for i in 0..f.ninputs as usize {
+            let ninputs = f.ninputs as usize;
+            for i in 0..ninputs {
                 let (d, isnull) = eval_input(f, i)?;
-                put_input(&mut *f.inp.add(i), f.n, d, isnull)?;
+                put_input(&mut opt_slice_mut(f.inp, ninputs)[i], f.n, d, isnull)?;
             }
             Ok(())
         })();
@@ -356,9 +356,11 @@ pub unsafe fn sift_rs_two_fold_values(
 ) -> SiftStatus {
     unsafe {
         sift_r3_tf_set_outer_tuple(&*(f.econtext), spine.cast::<sift_abi::HostSlot>().as_ref());
+        let ninputs = f.ninputs as usize;
+        let inputs_s = opt_slice(inputs, ninputs);
         crate::common::status(
             fold_row_in_bcx(f, |f, i| {
-                let inp = &*inputs.add(i);
+                let inp = &inputs_s[i];
                 let (mut d, nonnull) =
                     eval_spine_slot(&mut *f, inp, i, spine.cast::<sift_abi::HostSlot>().as_ref(), false)?;
                 let mut isnull = !nonnull;
@@ -388,7 +390,8 @@ pub(crate) fn two_fold_cell(
     spine: Option<&sift_abi::HostSlot>,
 ) -> Result<(), sift_host::SiftError> {
     fold_row_in_bcx(f, |f, i| unsafe {
-        eval_fold_expr(&*f.econtext, cell, spine, &mut *(*f.inp.add(i)).expr.cast(), false)
+        let expr = opt_slice(f.inp, f.ninputs as usize)[i].expr;
+        eval_fold_expr(&*f.econtext, cell, spine, &mut *expr.cast(), false)
     })
 }
 pub fn sift_rs_two_fold_cell(
@@ -425,11 +428,13 @@ pub fn sift_rs_two_fold_outer_spec(
     unsafe {
         let cx = sift_pg_base::pg::McxtRef::from_raw(ptr::from_mut(cx));
         let calls = cx.alloc_slice(&spec.calls)?;
-        let rewrite_dist_id: u64 = ptr::read(plan.byte_add(PLAN_REWRITE_DIST_ID).cast());
-        let plan_aggs = plan.add(PLAN_AGG);
+        let plan_b = opt_slice(plan, PLAN_AGG + calls.len() * SIZEOF_TWO_PLAN_AGG);
+        let rewrite_dist_id =
+            u64::from_ne_bytes(plan_b[PLAN_REWRITE_DIST_ID..PLAN_REWRITE_DIST_ID + 8].try_into().unwrap_or([0; 8]));
         for (j, call) in calls.iter_mut().enumerate() {
             if ((rewrite_dist_id >> j) & 1) != 0 {
-                let src: i32 = ptr::read(plan_aggs.add(j * SIZEOF_TWO_PLAN_AGG).cast());
+                let off = PLAN_AGG + j * SIZEOF_TWO_PLAN_AGG;
+                let src = i32::from_ne_bytes(plan_b[off..off + 4].try_into().unwrap_or([0; 4]));
                 call.kind = if src == STWO_AGG_FACT_COUNT_INT && !left_spine { SAGG_COUNT_STAR } else { SAGG_COUNT };
             }
         }

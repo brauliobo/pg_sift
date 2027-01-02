@@ -13,7 +13,7 @@ use sift_agg_exec::par::derive::{
     gather_active_i64,
 };
 use sift_agg_exec::win::carry::pg_varlena_header;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 /// C-ABI mirror of `ParSrc` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -72,24 +72,26 @@ impl CSiftStrRef {
 }
 #[inline]
 pub fn par_str_at(ld: &CParLoad, cv: &CColView, r: usize) -> CSiftStrRef {
+    let n = ld.n as usize;
     unsafe {
         let (p, len) = if !cv.dcode.is_null() {
             let dict = &*cv.dict;
-            let code = *cv.dcode.add(r) as usize;
-            let off0 = *dict.off.add(code) as usize;
-            let off1 = *dict.off.add(code + 1) as usize;
-            (dict.bytes.cast::<u8>().add(off0), (off1 - off0) as u32)
+            let code = opt_slice(cv.dcode, n)[r] as usize;
+            let offs = opt_slice(dict.off, code + 2);
+            let (off0, off1) = (offs[code] as usize, offs[code + 1] as usize);
+            (opt_slice(dict.bytes.cast::<u8>(), off1)[off0..].as_ptr(), (off1 - off0) as u32)
         } else {
-            (*cv.s.add(r), *cv.slen.add(r))
+            (opt_slice(cv.s, n)[r], opt_slice(cv.slen, n)[r])
         };
-        if ld.table && !cv.tag.is_null() && *cv.tag.add(r) == SIFT_COLTAG_WIDE_BLOB {
-            let b0 = *p;
+        if ld.table && opt_slice(cv.tag, n).get(r).is_some_and(|&t| t == SIFT_COLTAG_WIDE_BLOB) {
+            let raw = opt_slice(p, len as usize);
+            let b0 = raw[0];
             let (hdr_len, total) = if (b0 & 1) != 0 {
                 pg_varlena_header([b0, 0, 0, 0])
             } else {
-                pg_varlena_header(*(p.cast::<[u8; 4]>()))
+                pg_varlena_header([raw[0], raw[1], raw[2], raw[3]])
             };
-            return CSiftStrRef { p: p.add(hdr_len), len: total.saturating_sub(hdr_len) as u32 };
+            return CSiftStrRef { p: raw[hdr_len..].as_ptr(), len: total.saturating_sub(hdr_len) as u32 };
         }
         CSiftStrRef { p, len }
     }
@@ -104,15 +106,15 @@ pub unsafe extern "C" fn par_src_ints(
         let (s, ld, cv, active, out_s) = {
             let s = &*s_raw.cast::<CParSrc>();
             let ld = &*ld_raw.cast::<CParLoad>();
-            let cv = &*ld.cv.add(s.at as usize);
+            let cv = &opt_slice(ld.cv, (s.at + 1) as usize)[s.at as usize];
             let words = (ld.n as usize).div_ceil(64);
-            let active = crate::guard::opt_slice(ld.active, words);
-            let out_s = crate::guard::opt_slice_mut(out, ld.nact as usize);
+            let active = opt_slice(ld.active, words);
+            let out_s = opt_slice_mut(out, ld.nact as usize);
             (s, ld, cv, active, out_s)
         };
         let n = ld.n as usize;
         if s.d.is_null() {
-            let src = crate::guard::opt_slice(cv.i, n);
+            let src = opt_slice(cv.i, n);
             gather_active_i64(active, src, xor_mask, out_s);
             return true;
         }
@@ -126,7 +128,7 @@ pub unsafe extern "C" fn par_src_ints(
             });
             return true;
         }
-        let src = crate::guard::opt_slice(cv.i, n);
+        let src = opt_slice(cv.i, n);
         extract_active_ts(active, src, d.aux, xor_mask, out_s)
     }
 }
@@ -144,9 +146,9 @@ pub(super) fn fill_strs_impl(
         let n = ld.n as usize;
         let words = n.div_ceil(64);
         let (cv, active, isnull_s) = {
-            let cv = &*ld.cv.add(s.at as usize);
-            let active = crate::guard::opt_slice(ld.active, words);
-            let isnull_s = if null_aware && !cv.isnull.is_null() { crate::guard::opt_slice(cv.isnull, n) } else { &[] };
+            let cv = &opt_slice(ld.cv, (s.at + 1) as usize)[s.at as usize];
+            let active = opt_slice(ld.active, words);
+            let isnull_s = if null_aware && !cv.isnull.is_null() { opt_slice(cv.isnull, n) } else { &[] };
             (cv, active, isnull_s)
         };
         let nullref = CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL };
@@ -163,7 +165,7 @@ pub(super) fn fill_strs_impl(
                     dest[i].write(nullref);
                 } else {
                     let v = par_str_at(ld, cv, r);
-                    let (host, matched) = sift_agg_vexpr::url_host(crate::guard::opt_slice(v.p, v.len as usize));
+                    let (host, matched) = sift_agg_vexpr::url_host(opt_slice(v.p, v.len as usize));
                     dest[i].write(CSiftStrRef { p: if matched { host.as_ptr() } else { v.p }, len: host.len() as u32 });
                 }
             });
@@ -173,9 +175,9 @@ pub(super) fn fill_strs_impl(
         let ncond = d.ncond as usize;
         let mut conds: [(Option<&[u8]>, &[i64], i64); 16] = [(None, &[], 0); 16];
         for (i, slot) in conds.iter_mut().enumerate().take(ncond) {
-            let ccv = &*ld.cv.add(s.cond[i] as usize);
-            let cnull = (!ccv.isnull.is_null()).then(|| crate::guard::opt_slice(ccv.isnull, n));
-            *slot = (cnull, crate::guard::opt_slice(ccv.i, n), d.cval[i]);
+            let ccv = &opt_slice(ld.cv, (s.cond[i] + 1) as usize)[s.cond[i] as usize];
+            let cnull = (!ccv.isnull.is_null()).then(|| opt_slice(ccv.isnull, n));
+            *slot = (cnull, opt_slice(ccv.i, n), d.cval[i]);
         }
         let conds = &conds[..ncond];
         for_each_active_bit(active, |i, r| {
@@ -192,7 +194,7 @@ pub unsafe extern "C" fn par_src_strs(s_raw: *const c_void, ld_raw: *const c_voi
     unsafe {
         let ld = &*ld_raw.cast::<CParLoad>();
         let slots = out.cast::<core::mem::MaybeUninit<CSiftStrRef>>();
-        let dest = crate::guard::opt_slice_mut(slots, ld.nact as usize);
+        let dest = opt_slice_mut(slots, ld.nact as usize);
         fill_strs_impl(&*s_raw.cast::<CParSrc>(), ld, dest, false);
     }
 }
@@ -208,10 +210,10 @@ pub fn par_fill_int_src(
     unsafe {
         let cv = &*ld.cv.add(s.at as usize);
         let n = ld.n as usize;
-        let active = crate::guard::opt_slice(ld.active, n.div_ceil(64));
-        let isnull_s = crate::guard::opt_slice(cv.isnull, n);
+        let active = opt_slice(ld.active, n.div_ceil(64));
+        let isnull_s = opt_slice(cv.isnull, n);
         let (all_ok, had_null) = if s.d.is_null() {
-            let src = crate::guard::opt_slice(cv.i, n);
+            let src = opt_slice(cv.i, n);
             (true, fill_active_int_plain(active, src, isnull_s, xor_mask, out_s, kn_s, kbit, nc_s))
         } else {
             let d = &*s.d;
@@ -222,7 +224,7 @@ pub fn par_fill_int_src(
                 });
                 (true, had_n)
             } else {
-                let src = crate::guard::opt_slice(cv.i, n);
+                let src = opt_slice(cv.i, n);
                 fill_active_int_extract(active, src, isnull_s, d.aux, xor_mask, out_s, kn_s, kbit, nc_s)
             }
         };

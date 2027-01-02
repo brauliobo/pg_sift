@@ -80,9 +80,8 @@ pub unsafe extern "C" fn sift_par_distinct_each(
             {
                 let (ew, mut o) = (w.keys.ew as usize, r.out);
                 while !o.is_null() {
-                    let (on, base) = ((*o).n as usize, (*o).ent.as_ptr());
-                    for i in 0..on {
-                        let e = crate::guard::opt_slice(base.add(i * ew), ew);
+                    let entries = crate::guard::opt_slice((*o).ent.as_ptr(), ((*o).n as usize) * ew);
+                    for e in entries.chunks_exact(ew) {
                         let k = keytab_key(e);
                         let mut row: CSiftParDistinctRow = FromZeros::new_zeroed();
                         row.str_p = k.p;
@@ -169,14 +168,16 @@ pub unsafe extern "C" fn sift_par_distinct_bits_or(
     unsafe {
         let lo = (u64::from(nwords) * (t as u64) / (nthreads as u64)) as usize;
         let hi = (u64::from(nwords) * ((t + 1) as u64) / (nthreads as u64)) as usize;
+        let srcs = crate::guard::opt_slice(bits, nbits.max(0) as usize);
+        let out_s = crate::guard::opt_slice_mut(out, nwords as usize);
         let mut set = 0u64;
         for i in lo..hi {
             let mut x = 0u64;
-            for b in 0..(nbits as usize) {
-                x |= *(*bits.add(b)).add(i);
+            for &src in srcs {
+                x |= crate::guard::opt_slice(src, nwords as usize)[i];
             }
-            if !out.is_null() {
-                *out.add(i) = x;
+            if let Some(dst) = out_s.get_mut(i) {
+                *dst = x;
             }
             set += u64::from(x.count_ones());
         }

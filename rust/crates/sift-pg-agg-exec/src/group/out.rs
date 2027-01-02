@@ -10,6 +10,7 @@ use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_STDDEV_POP, SAGG_VAR_SAMP};
 use sift_host::pg_consts_shared::FSUM_HI_SHIFT as SIFT_AGG_FSUM_HI_SHIFT;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const SIFT_AGG_FSUM_F8_SAFE_TOP: i32 = 79;
 const SIFT_AGG_FSUM_F4_SAFE_TOP: i32 = 44;
 #[inline]
@@ -59,13 +60,8 @@ pub unsafe extern "C" fn group_acc_may_overflow(
 ) -> bool {
     unsafe {
         let spec = &*(*g_raw.cast::<CSiftAggGroup>()).spec;
-        let naggs = spec.calls.len();
-        for j in 0..naggs {
-            if state_may_overflow(&spec.calls[j], &*acc.add(j)) {
-                return true;
-            }
-        }
-        false
+        let accs = opt_slice(acc, spec.calls.len());
+        spec.calls.iter().zip(accs).any(|(c, a)| state_may_overflow(c, a))
     }
 }
 #[unsafe(no_mangle)]
@@ -99,22 +95,26 @@ pub unsafe extern "C" fn sift_rs_wide_acc_decimal(acc: *const Acc, scale: c_int,
                 break;
             }
         }
+        let out = opt_slice_mut(out_buf, 76);
         let mut len = 0usize;
+        let mut push = |ch: u8| {
+            if let Some(slot) = out.get_mut(len) {
+                *slot = ch as c_char;
+                len += 1;
+            }
+        };
         if neg {
-            *out_buf.add(len) = b'-' as c_char;
-            len += 1;
+            push(b'-');
         }
         for i in (0..n).rev() {
             if let Some(&ch) = rev.get(i) {
-                *out_buf.add(len) = ch as c_char;
-                len += 1;
+                push(ch);
             }
             if (i as i32) == scale && scale > 0 {
-                *out_buf.add(len) = b'.' as c_char;
-                len += 1;
+                push(b'.');
             }
         }
-        *out_buf.add(len) = 0;
+        push(0);
     }
 }
 pub fn sift_rs_grouping_value(spec_raw: &CSiftAggSpec, func_idx: c_int, mask: u32) -> i32 {
@@ -183,12 +183,11 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
 ) -> usize {
     unsafe {
         let spec = &*g.spec;
-
-        let (keys, packed, wide, nk) = (spec.keys.as_ptr(), set.packed, set.wide, set.nk as usize);
+        let (packed, wide, nk) = (set.packed, set.wide, set.nk as usize);
         let nkeys = spec.keys.count() as usize;
-        let val_s = sift_pg_base::guard::opt_slice_mut(values, nkeys);
-        let null_s = sift_pg_base::guard::opt_slice_mut(isnull, nkeys);
-        let pg_s = sift_pg_base::guard::opt_slice_mut(pg_cols_out, nkeys);
+        let val_s = opt_slice_mut(values, nkeys);
+        let null_s = opt_slice_mut(isnull, nkeys);
+        let pg_s = opt_slice_mut(pg_cols_out, nkeys);
         let mut pg_n = 0usize;
         if packed {
             for (i, &k) in set.kidx[..nk].iter().enumerate() {
@@ -197,8 +196,7 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
                 }
                 let ku = k as usize;
                 if let Some(x) = set.pack.unpack(s.key, i) {
-                    let typid = (*keys.add(ku)).typid;
-                    write_int_or_numeric_key(k, typid, x, val_s, null_s, pg_s, &mut pg_n);
+                    write_int_or_numeric_key(k, spec.keys[ku].typid, x, val_s, null_s, pg_s, &mut pg_n);
                 } else {
                     null_s[ku] = true;
                     val_s[ku] = 0;
@@ -209,33 +207,29 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
         if !wide {
             let k = set.kidx[0];
             let ku = k as usize;
-            let is_null = s.key[1] != 0;
-            if is_null {
+            if s.key[1] != 0 {
                 null_s[ku] = true;
                 val_s[ku] = 0;
             } else {
-                let typid = (*keys.add(ku)).typid;
-                write_int_or_numeric_key(k, typid, s.key[0] as i64, val_s, null_s, pg_s, &mut pg_n);
+                write_int_or_numeric_key(k, spec.keys[ku].typid, s.key[0] as i64, val_s, null_s, pg_s, &mut pg_n);
             }
             return pg_n;
         }
         if want == 0 {
             return 0;
         }
-        let mut p = crate::abi::pg_leaves::u64_p::<u8>(s.key[0]).cast_const().add(4);
+        let hdr = crate::abi::pg_leaves::u64_p::<u32>(s.key[0]).cast_const();
+        let mut bytes = &opt_slice(hdr.cast::<u8>(), 4 + (*hdr as usize))[4..];
         let key_nulls = s.key[1];
-        let kidx_ptr = set.kidx.as_ptr();
         let mut rem_want = want;
-        for i in 0..nk {
-            let k = *kidx_ptr.add(i);
+        for (i, &k) in set.kidx[..nk].iter().enumerate() {
             let ku = k as usize;
             let kbit = 1u32 << (k as u32);
             let wanted = (rem_want & kbit) != 0;
-            let is_null = ((key_nulls >> i) & 1) != 0;
-            if is_null {
+            if ((key_nulls >> i) & 1) != 0 {
                 if wanted {
-                    *isnull.add(ku) = true;
-                    *values.add(ku) = 0;
+                    null_s[ku] = true;
+                    val_s[ku] = 0;
                     rem_want &= !kbit;
                     if rem_want == 0 {
                         break;
@@ -243,14 +237,14 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
                 }
                 continue;
             }
-            let typid = (*keys.add(ku)).typid;
+            let typid = spec.keys[ku].typid;
             if agg_class_of_oid(typid) == SAGG_C_TEXT {
-                let slen = p.cast::<u32>().read_unaligned();
-                let sptr = p.add(4);
-                p = p.add(4 + slen as usize);
+                let slen = u32::from_ne_bytes(bytes[..4].try_into().unwrap_or([0; 4]));
+                let sptr = bytes[4..].as_ptr();
+                bytes = &bytes[4 + slen as usize..];
                 if wanted {
-                    *isnull.add(ku) = false;
-                    *pg_cols_out.add(pg_n) = CGroupKeyCol {
+                    null_s[ku] = false;
+                    pg_s[pg_n] = CGroupKeyCol {
                         kidx: k,
                         is_null: false,
                         is_text: true,
@@ -267,8 +261,8 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
                     }
                 }
             } else {
-                let x = p.cast::<i64>().read_unaligned();
-                p = p.add(8);
+                let x = i64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8]));
+                bytes = &bytes[8..];
                 if wanted {
                     write_int_or_numeric_key(k, typid, x, val_s, null_s, pg_s, &mut pg_n);
                     rem_want &= !kbit;

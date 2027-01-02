@@ -155,7 +155,7 @@ crate::pg_safe_fns! {
             let ncap = (t.tiecap * 2).max(64).min(max_cap);
             grow_pg_array(t.cx, &mut t.tie, &mut t.tiecap, ncap)?;
         }
-        *t.tie.add(t.ntie as usize) = r;
+        opt_slice_mut(t.tie, t.tiecap as usize)[t.ntie as usize] = r;
         t.ntie += 1;
         t.vbytes += tie_bytes(t);
     }
@@ -196,8 +196,8 @@ crate::pg_safe_fns! {
             t.sorted += 1;
             Ok(())
         };
-        for i in 0..(t.ntie as usize) {
-            put_to_sort(t, *t.tie.add(i))?;
+        for &r in opt_slice(t.tie, t.ntie as usize) {
+            put_to_sort(t, r)?;
         }
         ties_clear(t);
         for (i, &r) in sift_pg_base::guard::opt_slice(t.rows, t.n as usize).iter().enumerate() {
@@ -250,10 +250,11 @@ fn gtopk_wants_with(
     let Some(worst) = worst_row(t) else {
         return Ok(true);
     };
+    let (vals, nulls) =
+        unsafe { (opt_slice(worst.values, t.natts as usize), opt_slice(worst.isnull, t.natts as usize)) };
     for i in 0..t.nitems {
         let pos = t.items[i as usize].pos as usize;
-        let (wv, wn) = unsafe { (*worst.values.add(pos), *worst.isnull.add(pos)) };
-        let cmp = cmp_col(i, pos, wv, wn)?;
+        let cmp = cmp_col(i, pos, vals[pos], nulls[pos])?;
         if cmp != 0 {
             return Ok(cmp < 0);
         }
@@ -278,8 +279,9 @@ pub fn sift_rs_gtopk_wants_compare(
         sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::SortSupportData>,
     ) -> Result<i32, SiftError>,
 ) -> Result<bool, SiftError> {
+    let ssup = unsafe { opt_slice_mut(t.ssup, t.nitems.max(0) as usize) };
     gtopk_wants_with(t, |i, _, worst, worst_null| {
-        let ord = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(t.ssup.add(i as usize)) }
+        let ord = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(&raw mut ssup[i as usize]) }
             .ok_or_else(|| SiftError::invariant("missing sort support"))?;
         compare(i, worst, worst_null, ord)
     })
@@ -316,9 +318,10 @@ pub fn sift_rs_gtopk_put(t: &mut CSiftGTopK, vals: &[u64], nulls: &[bool]) -> Re
             }
             let mut row = TopRow::default();
             fill_row(t, &mut row, vals, nulls, total)?;
-            *t.rows.add(t.n as usize) = row;
             t.n += 1;
-            return try_sift_up(opt_slice_mut(t.rows, t.n as usize), |a, b| row_after(t, a, b));
+            let rows = opt_slice_mut(t.rows, t.n as usize);
+            rows[(t.n - 1) as usize] = row;
+            return try_sift_up(rows, |a, b| row_after(t, a, b));
         }
         if t.ties {
             return ties_put(t, vals, nulls, total);
@@ -338,7 +341,7 @@ crate::pg_safe_fns! {
         let mut n = t.n as usize;
         while n > 1 {
             check_interrupts()?;
-            ptr::swap(t.rows, t.rows.add(n - 1));
+            opt_slice_mut(t.rows, n).swap(0, n - 1);
             restore_top(t, n - 1)?;
             n -= 1;
         }
@@ -350,8 +353,8 @@ crate::pg_safe_fns! {
             return false;
         };
         let pos = t.items[item as usize].pos as usize;
-        *value = *worst.values.add(pos);
-        *isnull = *worst.isnull.add(pos);
+        *value = opt_slice(worst.values, t.natts as usize)[pos];
+        *isnull = opt_slice(worst.isnull, t.natts as usize)[pos];
         true
     };
 }
@@ -371,8 +374,11 @@ pub fn sift_rs_gtopk_next(t: &mut CSiftGTopK) -> Result<Option<(*const u64, *con
         }
         t.at += 1;
         if t.sort.is_null() {
-            let r =
-                if t.at <= t.n { &*t.rows.add((t.at - 1) as usize) } else { &*t.tie.add((t.at - 1 - t.n) as usize) };
+            let r = if t.at <= t.n {
+                &opt_slice(t.rows, t.n as usize)[(t.at - 1) as usize]
+            } else {
+                &opt_slice(t.tie, t.ntie as usize)[(t.at - 1 - t.n) as usize]
+            };
             return Ok(Some((r.values, r.isnull)));
         }
         let (values, flags) = sift_r3_gtopk_sort_next(t)?;

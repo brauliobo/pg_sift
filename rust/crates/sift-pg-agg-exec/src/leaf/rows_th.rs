@@ -6,6 +6,7 @@ use crate::two::hash::{CTwoHash, HashRow};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSlot};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg::{MinimalTupleData, Node, PlanState};
 
@@ -42,15 +43,10 @@ fn simd_key0_op(base: u32, op: u32) -> (bool, bool) {
         (pg::FLOAT4OID, 289, 291),
         (pg::FLOAT8OID, 295, 297),
     ];
-    for (t, lt, gt) in OPS {
-        if t == base {
-            return if op == lt || op == gt { (true, op == gt) } else { (false, false) };
-        }
-    }
-    (false, false)
+    OPS.iter().find(|&&(t, _, _)| t == base).map_or((false, false), |&(_, lt, gt)| (op == lt || op == gt, op == gt))
 }
 
-unsafe fn text_datum_raw(bytes: &[u8], sbuf: &mut [u8; 127]) -> usize {
+fn text_datum_raw(bytes: &[u8], sbuf: &mut [u8; 127]) -> usize {
     // SAFETY: `sbuf` has 127 bytes (1-byte short varlena header + up to 126 payload bytes).
     unsafe {
         if bytes.len() > SHORT_TEXT_MAX {
@@ -65,7 +61,7 @@ unsafe fn text_datum_raw(bytes: &[u8], sbuf: &mut [u8; 127]) -> usize {
     }
 }
 
-unsafe fn key_datum_raw(
+fn key_datum_raw(
     spec: &CSiftAggSpec,
     base_typid: u32,
     k: usize,
@@ -85,7 +81,7 @@ unsafe fn key_datum_raw(
             }
             let (mut p, mut len) = (ptr::null::<u8>(), 0u32);
             crate::topn::rows::sift_rs_rows_text_at(Some(v), row, Some(&mut p), Some(&mut len));
-            let bytes = sift_pg_base::guard::opt_slice(p, len as usize);
+            let bytes = opt_slice(p, len as usize);
             return (text_datum_raw(bytes, sbuf), false);
         }
         let mut isnull = false;
@@ -196,7 +192,6 @@ pub fn sift_r3_rows_init_pg<'a>(
     Ok(th_plain!(PgRef::from_raw(res)))
 }
 pub fn sift_r3_rows_sort_put(r: &CSiftAggRows) -> Result<(), sift_host::SiftError> {
-    use core::mem::size_of;
     use sift_pg_sys::pg;
     th_try!({
         let n = ((*r.spec).keys.count() + 1).max(0) as usize;
@@ -204,18 +199,10 @@ pub fn sift_r3_rows_sort_put(r: &CSiftAggRows) -> Result<(), sift_host::SiftErro
         if let Some(clear) = (*(*sl).tts_ops).clear {
             clear(sl);
         }
-        if n > 0 {
-            sift_pg_base::guard::copy_opt(
-                r.values.as_ptr().cast::<u8>(),
-                (*sl).tts_values.cast::<u8>(),
-                n * size_of::<usize>(),
-            );
-            sift_pg_base::guard::copy_opt(
-                r.isnull.as_ptr().cast::<u8>(),
-                (*sl).tts_isnull.cast::<u8>(),
-                n * size_of::<bool>(),
-            );
+        for (dst, &src) in opt_slice_mut((*sl).tts_values, n).iter_mut().zip(&r.values[..n]) {
+            *dst = src as usize;
         }
+        opt_slice_mut((*sl).tts_isnull, n).copy_from_slice(&r.isnull[..n]);
         (*sl).tts_flags &= !(pg::TTS_FLAG_EMPTY as u16);
         (*sl).tts_nvalid = (*(*sl).tts_tupleDescriptor).natts as i16;
         crate::host::sift_bsort_put_slot(r.sort.cast(), sl.cast());
@@ -225,7 +212,6 @@ pub fn sift_r3_rows_sort_finish(r: &CSiftAggRows) -> Result<(), sift_host::SiftE
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::host::sift_bsort_finish(r.sort.cast())) }
 }
 pub fn sift_r3_rows_sort_next(r: &mut CSiftAggRows) -> Result<bool, sift_host::SiftError> {
-    use core::mem::size_of;
     use sift_pg_sys::pg;
     th_try!({
         let n = ((*r.spec).keys.count() + 1).max(0) as usize;
@@ -233,18 +219,10 @@ pub fn sift_r3_rows_sort_next(r: &mut CSiftAggRows) -> Result<bool, sift_host::S
         let got = crate::host::sift_bsort_get_slot(r.sort.cast(), true, sl.cast());
         if got {
             pg::slot_getsomeattrs(sl, (*(*sl).tts_tupleDescriptor).natts);
-            if n > 0 {
-                sift_pg_base::guard::copy_opt(
-                    (*sl).tts_values.cast::<u8>(),
-                    r.values.as_mut_ptr().cast::<u8>(),
-                    n * size_of::<usize>(),
-                );
-                sift_pg_base::guard::copy_opt(
-                    (*sl).tts_isnull.cast::<u8>(),
-                    r.isnull.as_mut_ptr().cast::<u8>(),
-                    n * size_of::<bool>(),
-                );
+            for (dst, &src) in r.values[..n].iter_mut().zip(opt_slice((*sl).tts_values, n)) {
+                *dst = src as u64;
             }
+            r.isnull[..n].copy_from_slice(opt_slice((*sl).tts_isnull, n));
         }
         got
     })
@@ -268,7 +246,7 @@ pub fn sift_r3_rows_sort_end(r: &mut CSiftAggRows) {
     }
 }
 pub fn sift_r3_rows_text_datum(text: &[u8], sbuf: &mut [u8; 127]) -> Result<u64, sift_host::SiftError> {
-    th_try!(text_datum_raw(text, sbuf) as u64)
+    sift_pg_base::pg::guard(|| text_datum_raw(text, sbuf) as u64).map_err(sift_host::SiftError::from)
 }
 pub fn sift_r3_rows_key_datum(
     spec: &CSiftAggSpec,
@@ -278,7 +256,8 @@ pub fn sift_r3_rows_key_datum(
     row: u16,
     sbuf: &mut [u8; 127],
 ) -> Result<(u64, bool), sift_host::SiftError> {
-    let (d, isnull) = th_try!(key_datum_raw(spec, base_typid, k as usize, v, row, sbuf))?;
+    let (d, isnull) = sift_pg_base::pg::guard(|| key_datum_raw(spec, base_typid, k as usize, v, row, sbuf))
+        .map_err(sift_host::SiftError::from)?;
     Ok((d as u64, isnull))
 }
 pub fn sift_r3_rows_int_key_datum(typid: u32, val: i64) -> u64 {
@@ -303,7 +282,7 @@ struct R3TwoHashPg {
 #[inline]
 fn th_can_match(h: &CTwoHash, isnull: &[bool]) -> bool {
     let n = h.nkeys.max(0) as usize;
-    let ns = th_plain!(sift_pg_base::guard::opt_slice(h.null_safe, n));
+    let ns = th_plain!(opt_slice(h.null_safe, n));
     !isnull.iter().zip(ns.iter()).any(|(&null, &safe)| null && !safe)
 }
 
@@ -312,14 +291,16 @@ fn th_keys_hash(h: &CTwoHash, for_spine: bool) -> u64 {
     let n = h.nkeys.max(0) as usize;
     th_plain!({
         let pg = &*h.pg_keys.cast::<R3TwoHashPg>();
-        let (keys, fns, dst, isnull) = if for_spine {
-            (pg.spine_key, pg.spine_hash, h.keys, h.key_nulls)
-        } else {
-            (pg.cell_key, pg.cell_hash, h.probe, h.probe_null)
-        };
+        let (keys, fns, dst, isnull, coll) = (
+            opt_slice(if for_spine { pg.spine_key } else { pg.cell_key }, n),
+            opt_slice_mut(if for_spine { pg.spine_hash } else { pg.cell_hash }, n),
+            opt_slice_mut(if for_spine { h.keys } else { h.probe }, n),
+            opt_slice_mut(if for_spine { h.key_nulls } else { h.probe_null }, n),
+            opt_slice(h.coll, n),
+        );
         for k in 0..n {
             let mut nu = false;
-            let state = *keys.add(k);
+            let state = keys[k];
             let d = match (*state).evalfunc {
                 Some(f) => f(state, pg.econtext, &mut nu),
                 None => {
@@ -327,13 +308,10 @@ fn th_keys_hash(h: &CTwoHash, for_spine: bool) -> u64 {
                     0
                 }
             };
-            *isnull.add(k) = nu;
-            *dst.add(k) = d as u64;
-            let hv = if nu {
-                0u64
-            } else {
-                u64::from(sift_pg_sys::pg::FunctionCall1Coll(fns.add(k), *h.coll.add(k), d) as u32)
-            };
+            isnull[k] = nu;
+            dst[k] = d as u64;
+            let hv =
+                if nu { 0u64 } else { u64::from(sift_pg_sys::pg::FunctionCall1Coll(&mut fns[k], coll[k], d) as u32) };
             hash = sift_abi::hash::fold64(hash, hv);
         }
     });
@@ -357,22 +335,26 @@ fn th_keys_equal(h: &CTwoHash, left: Option<&HashRow>, right: &HashRow) -> Resul
     th_try!({
         let p = &*h.pg_keys.cast::<R3TwoHashPg>();
         let n = h.nkeys.max(0) as usize;
-        let (lk, ln, fns, check_oid) = match left {
+        let (lk_p, ln_p, fns_p, check_oid) = match left {
             Some(l) => (l.key, l.isnull, p.spine_eq, true),
             None => (h.probe, h.probe_null, p.eq, false),
         };
+        let (lk, ln, rk, rn, ns, coll, fns) = (
+            opt_slice(lk_p, n),
+            opt_slice(ln_p, n),
+            opt_slice(right.key, n),
+            opt_slice(right.isnull, n),
+            opt_slice(h.null_safe, n),
+            opt_slice(h.coll, n),
+            opt_slice_mut(fns_p, n),
+        );
         for k in 0..n {
-            if *ln.add(k) || *right.isnull.add(k) {
-                if !(*h.null_safe.add(k) && *ln.add(k) && *right.isnull.add(k)) {
+            if ln[k] || rn[k] {
+                if !(ns[k] && ln[k] && rn[k]) {
                     return false;
                 }
-            } else if (!check_oid || (*fns.add(k)).fn_oid != 0)
-                && sift_pg_sys::pg::FunctionCall2Coll(
-                    fns.add(k),
-                    *h.coll.add(k),
-                    *lk.add(k) as usize,
-                    *right.key.add(k) as usize,
-                ) == 0
+            } else if (!check_oid || fns[k].fn_oid != 0)
+                && sift_pg_sys::pg::FunctionCall2Coll(&mut fns[k], coll[k], lk[k] as usize, rk[k] as usize) == 0
             {
                 return false;
             }
@@ -393,14 +375,16 @@ pub fn sift_r3_th_init_pg(
     th_try!({
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast());
         let dl = dim.as_ptr().cast::<pg::List>();
-        let d0 = (*(*dl).elements.add(0)).ptr_value.cast::<pg::Integer>();
-        let ck = (*(*dl).elements.add(1)).ptr_value.cast::<pg::List>();
-        let sk = (*(*dl).elements.add(2)).ptr_value.cast::<pg::List>();
-        let ol = (*(*dl).elements.add(3)).ptr_value.cast::<pg::List>();
-        let ops = (*(*ol).elements.add(0)).ptr_value.cast::<pg::List>();
-        let colls = (*(*ol).elements.add(1)).ptr_value.cast::<pg::List>();
-        let ns = (*(*ol).elements.add(2)).ptr_value.cast::<pg::List>();
-        let match_expr = (*(*ol).elements.add(3)).ptr_value.cast::<pg::List>();
+        let dl_el = opt_slice((*dl).elements, (*dl).length.max(0) as usize);
+        let d0 = dl_el[0].ptr_value.cast::<pg::Integer>();
+        let ck = dl_el[1].ptr_value.cast::<pg::List>();
+        let sk = dl_el[2].ptr_value.cast::<pg::List>();
+        let ol = dl_el[3].ptr_value.cast::<pg::List>();
+        let ol_el = opt_slice((*ol).elements, (*ol).length.max(0) as usize);
+        let ops = ol_el[0].ptr_value.cast::<pg::List>();
+        let colls = ol_el[1].ptr_value.cast::<pg::List>();
+        let ns = ol_el[2].ptr_value.cast::<pg::List>();
+        let match_expr = ol_el[3].ptr_value.cast::<pg::List>();
         let nk = if ck.is_null() { 0 } else { (*ck).length };
         let nku = nk.max(0) as usize;
 
@@ -408,22 +392,18 @@ pub fn sift_r3_th_init_pg(
         h.left = (*d0).ival == crate::two::abi::TWO_DIM_SPINE_LEFT;
         h.budget = crate::host::sift_hash_budget();
         h.rows_cx = crate::host::sift_mem_allocset_create(cx.as_ptr().cast(), c"sift spine rows".as_ptr());
-        h.eval_cx = pg::AllocSetContextCreateInternal(
-            cx.as_ptr().cast(),
-            c"sift spine keys".as_ptr(),
-            pg::ALLOCSET_SMALL_MINSIZE as usize,
-            pg::ALLOCSET_SMALL_INITSIZE as usize,
-            pg::ALLOCSET_SMALL_MAXSIZE as usize,
-        )
-        .cast();
-        h.probe_cx = pg::AllocSetContextCreateInternal(
-            cx.as_ptr().cast(),
-            c"sift spine probe".as_ptr(),
-            pg::ALLOCSET_SMALL_MINSIZE as usize,
-            pg::ALLOCSET_SMALL_INITSIZE as usize,
-            pg::ALLOCSET_SMALL_MAXSIZE as usize,
-        )
-        .cast();
+        let small_cx = |name: &core::ffi::CStr| {
+            pg::AllocSetContextCreateInternal(
+                cx.as_ptr().cast(),
+                name.as_ptr(),
+                pg::ALLOCSET_SMALL_MINSIZE as usize,
+                pg::ALLOCSET_SMALL_INITSIZE as usize,
+                pg::ALLOCSET_SMALL_MAXSIZE as usize,
+            )
+            .cast()
+        };
+        h.eval_cx = small_cx(c"sift spine keys");
+        h.probe_cx = small_cx(c"sift spine probe");
 
         h.nkeys = nk;
         h.pg_keys = p.cast();
@@ -449,20 +429,44 @@ pub fn sift_r3_th_init_pg(
         h.keys = alloc0_n(size_of::<u64>()).cast();
         h.key_nulls = alloc_n(size_of::<bool>()).cast();
 
+        let (ops_el, ck_el, sk_el, colls_el, ns_el) = (
+            opt_slice((*ops).elements, nku),
+            opt_slice(if ck.is_null() { ptr::null() } else { (*ck).elements }, nku),
+            opt_slice(if sk.is_null() { ptr::null() } else { (*sk).elements }, nku),
+            opt_slice((*colls).elements, nku),
+            opt_slice((*ns).elements, nku),
+        );
+        let (p_ck, p_sk, p_eq, p_seq, p_ch, p_sh) = (
+            opt_slice_mut((*p).cell_key, nku),
+            opt_slice_mut((*p).spine_key, nku),
+            opt_slice_mut((*p).eq, nku),
+            opt_slice_mut((*p).spine_eq, nku),
+            opt_slice_mut((*p).cell_hash, nku),
+            opt_slice_mut((*p).spine_hash, nku),
+        );
+        let (h_styp, h_klen, h_kbv, h_clen, h_cbv, h_coll, h_ns) = (
+            opt_slice_mut(h.spine_typid, nku),
+            opt_slice_mut(h.key_len, nku),
+            opt_slice_mut(h.key_byval, nku),
+            opt_slice_mut(h.cell_len, nku),
+            opt_slice_mut(h.cell_byval, nku),
+            opt_slice_mut(h.coll, nku),
+            opt_slice_mut(h.null_safe, nku),
+        );
         for k in 0..nku {
-            let o = (*(*ops).elements.add(k)).oid_value;
-            let ck_e = (*(*ck).elements.add(k)).ptr_value.cast::<pg::Expr>();
-            let sk_e = (*(*sk).elements.add(k)).ptr_value.cast::<pg::Expr>();
-            *(*p).cell_key.add(k) = pg::ExecInitExpr(ck_e, ptr::null_mut());
-            *(*p).spine_key.add(k) = pg::ExecInitExpr(sk_e, ptr::null_mut());
+            let o = ops_el[k].oid_value;
+            let ck_e = ck_el[k].ptr_value.cast::<pg::Expr>();
+            let sk_e = sk_el[k].ptr_value.cast::<pg::Expr>();
+            p_ck[k] = pg::ExecInitExpr(ck_e, ptr::null_mut());
+            p_sk[k] = pg::ExecInitExpr(sk_e, ptr::null_mut());
             let styp = pg::exprType(sk_e.cast());
-            *h.spine_typid.add(k) = styp;
-            pg::get_typlenbyval(styp, h.key_len.add(k), h.key_byval.add(k));
-            pg::get_typlenbyval(pg::exprType(ck_e.cast()), h.cell_len.add(k), h.cell_byval.add(k));
-            pg::fmgr_info(pg::get_opcode(o), (*p).eq.add(k));
+            h_styp[k] = styp;
+            pg::get_typlenbyval(styp, &mut h_klen[k], &mut h_kbv[k]);
+            pg::get_typlenbyval(pg::exprType(ck_e.cast()), &mut h_clen[k], &mut h_cbv[k]);
+            pg::fmgr_info(pg::get_opcode(o), &mut p_eq[k]);
             let mut req = 0u32;
             if pg::get_compatible_hash_operators(o, ptr::null_mut(), &mut req) {
-                pg::fmgr_info(pg::get_opcode(req), (*p).spine_eq.add(k));
+                pg::fmgr_info(pg::get_opcode(req), &mut p_seq[k]);
             }
             let (mut l, mut r) = (0u32, 0u32);
             if !pg::get_op_hash_functions(o, &mut l, &mut r) {
@@ -470,10 +474,10 @@ pub fn sift_r3_th_init_pg(
                     "an equality of the spine of a two-level aggregate has no hash function",
                 ));
             }
-            pg::fmgr_info(l, (*p).cell_hash.add(k));
-            pg::fmgr_info(r, (*p).spine_hash.add(k));
-            *h.coll.add(k) = (*(*colls).elements.add(k)).oid_value;
-            *h.null_safe.add(k) = (*(*ns).elements.add(k)).int_value != 0;
+            pg::fmgr_info(l, &mut p_ch[k]);
+            pg::fmgr_info(r, &mut p_sh[k]);
+            h_coll[k] = colls_el[k].oid_value;
+            h_ns[k] = ns_el[k].int_value != 0;
         }
         (*p).match_qual = pg::ExecInitQual(match_expr, ptr::null_mut());
         h.has_match = !(*p).match_qual.is_null();
@@ -505,7 +509,7 @@ pub fn sift_r3_th_eval_spine_row(
         (*p.econtext).ecxt_outertuple = slot.as_ptr().cast();
         let row_hash = th_keys_hash(h, true);
         let n = h.nkeys.max(0) as usize;
-        let keep = h.left || th_can_match(h, sift_pg_base::guard::opt_slice(h.key_nulls, n));
+        let keep = h.left || th_can_match(h, opt_slice(h.key_nulls, n));
         if !keep {
             return Ok(None);
         }
@@ -513,9 +517,11 @@ pub fn sift_r3_th_eval_spine_row(
         let tlen = (*mt).t_len;
         let mut b =
             size_of::<HashRow>() + (tlen as usize) + n * (size_of::<u64>() + size_of::<bool>()) + 4 * size_of::<i64>();
+        let (kn, kbv, ks, klen) =
+            (opt_slice(h.key_nulls, n), opt_slice(h.key_byval, n), opt_slice(h.keys, n), opt_slice(h.key_len, n));
         for k in 0..n {
-            if !*h.key_nulls.add(k) && !*h.key_byval.add(k) {
-                b = b.saturating_add(pg::datumGetSize(*h.keys.add(k) as usize, false, i32::from(*h.key_len.add(k))));
+            if !kn[k] && !kbv[k] {
+                b = b.saturating_add(pg::datumGetSize(ks[k] as usize, false, i32::from(klen[k])));
             }
         }
         let tuple = ptr::NonNull::new(mt).ok_or_else(|| sift_host::SiftError::invariant("missing hash tuple"))?;
@@ -540,12 +546,15 @@ pub fn sift_r3_th_save_row_in_rows_cx(
         (*dst).key = pg::palloc(n.max(1) * size_of::<u64>()).cast();
         (*dst).isnull = pg::palloc(n.max(1) * size_of::<bool>()).cast();
         sift_pg_base::guard::copy_opt(h.key_nulls.cast::<u8>(), (*dst).isnull.cast::<u8>(), n * size_of::<bool>());
+        let (dst_k, kn, ks, kbv, klen) = (
+            opt_slice_mut((*dst).key, n),
+            opt_slice(h.key_nulls, n),
+            opt_slice(h.keys, n),
+            opt_slice(h.key_byval, n),
+            opt_slice(h.key_len, n),
+        );
         for k in 0..n {
-            *(*dst).key.add(k) = if *h.key_nulls.add(k) {
-                0
-            } else {
-                pg::datumCopy(*h.keys.add(k) as usize, *h.key_byval.add(k), i32::from(*h.key_len.add(k))) as u64
-            };
+            dst_k[k] = if kn[k] { 0 } else { pg::datumCopy(ks[k] as usize, kbv[k], i32::from(klen[k])) as u64 };
         }
     })
 }
@@ -579,13 +588,18 @@ pub fn sift_r3_th_probe_eval(h: &mut CTwoHash, cell: &HostSlot) -> Result<bool, 
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(h.probe_cx.cast());
         th_prepare_probe(h, cell);
         let n = h.nkeys.max(0) as usize;
+        let (pn, cbv, pr, clen) = (
+            opt_slice(h.probe_null, n),
+            opt_slice(h.cell_byval, n),
+            opt_slice_mut(h.probe, n),
+            opt_slice(h.cell_len, n),
+        );
         for k in 0..n {
-            if !*h.probe_null.add(k) && !*h.cell_byval.add(k) {
-                *h.probe.add(k) =
-                    sift_pg_sys::pg::datumCopy(*h.probe.add(k) as usize, false, i32::from(*h.cell_len.add(k))) as u64;
+            if !pn[k] && !cbv[k] {
+                pr[k] = sift_pg_sys::pg::datumCopy(pr[k] as usize, false, i32::from(clen[k])) as u64;
             }
         }
-        let ok = th_can_match(h, sift_pg_base::guard::opt_slice(h.probe_null, n));
+        let ok = th_can_match(h, opt_slice(h.probe_null, n));
         let p = &*h.pg_keys.cast::<R3TwoHashPg>();
         sift_pg_sys::pg::MemoryContextReset((*p.econtext).ecxt_per_tuple_memory);
         ok
@@ -596,14 +610,11 @@ pub fn sift_r3_th_spill_row(h: &mut CTwoHash, r: &HashRow) -> Result<(), sift_ho
     let sz = th_try!({
         let n = h.nkeys.max(0) as usize;
         let tlen = (*r.tuple).t_len as usize;
+        let (rk, rn, kbv, klen) =
+            (opt_slice(r.key, n), opt_slice(r.isnull, n), opt_slice(h.key_byval, n), opt_slice(h.key_len, n));
         let mut sz = tlen;
         for k in 0..n {
-            sz = sz.saturating_add(pg::datumEstimateSpace(
-                *r.key.add(k) as usize,
-                *r.isnull.add(k),
-                *h.key_byval.add(k),
-                i32::from(*h.key_len.add(k)),
-            ));
+            sz = sz.saturating_add(pg::datumEstimateSpace(rk[k] as usize, rn[k], kbv[k], i32::from(klen[k])));
         }
         if sz > h.record_cap {
             h.record = if h.record.is_null() {
@@ -615,19 +626,13 @@ pub fn sift_r3_th_spill_row(h: &mut CTwoHash, r: &HashRow) -> Result<(), sift_ho
             h.record_cap = sz;
         }
         sift_pg_base::guard::copy_opt(r.tuple.cast::<u8>(), h.record, tlen);
-        let mut at = h.record.add(tlen).cast::<core::ffi::c_char>();
+        let mut at = opt_slice_mut(h.record, sz)[tlen..].as_mut_ptr().cast::<core::ffi::c_char>();
         for k in 0..n {
-            pg::datumSerialize(
-                *r.key.add(k) as usize,
-                *r.isnull.add(k),
-                *h.key_byval.add(k),
-                i32::from(*h.key_len.add(k)),
-                &mut at,
-            );
+            pg::datumSerialize(rk[k] as usize, rn[k], kbv[k], i32::from(klen[k]), &mut at);
         }
         Ok::<usize, sift_host::SiftError>(sz)
     })??;
-    let rec = th_plain!(sift_pg_base::guard::opt_slice(h.record, sz));
+    let rec = th_plain!(opt_slice(h.record, sz));
     crate::two::hash::two_hash_spill(h, false, r.hash, rec)
 }
 pub fn sift_r3_th_put_cell_pg(h: &mut CTwoHash, cell: &HostSlot) -> Result<(), sift_host::SiftError> {
@@ -636,7 +641,7 @@ pub fn sift_r3_th_put_cell_pg(h: &mut CTwoHash, cell: &HostSlot) -> Result<(), s
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(h.probe_cx.cast());
         th_prepare_probe(h, cell);
         let n = h.nkeys.max(0) as usize;
-        let out = if th_can_match(h, sift_pg_base::guard::opt_slice(h.probe_null, n)) {
+        let out = if th_can_match(h, opt_slice(h.probe_null, n)) {
             let slot = cell.as_ptr().cast::<pg::TupleTableSlot>();
             let (mt, sf) = match (*(*slot).tts_ops).get_minimal_tuple {
                 Some(f) => (f(slot), false),
@@ -651,7 +656,7 @@ pub fn sift_r3_th_put_cell_pg(h: &mut CTwoHash, cell: &HostSlot) -> Result<(), s
         out
     })?;
     if let Some((mt, len, sf)) = fetched {
-        let rec = th_plain!(sift_pg_base::guard::opt_slice(mt.cast::<u8>(), len));
+        let rec = th_plain!(opt_slice(mt.cast::<u8>(), len));
         let res = crate::two::hash::two_hash_spill(h, true, h.probe_hash, rec);
         if sf {
             th_try!(pg::pfree(mt.cast()))?;
@@ -695,7 +700,7 @@ pub fn sift_r3_th_restore_spilled_row(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(h.rows_cx.cast());
         let off = offset_of!(MinimalTupleData, t_len);
         let tlen = u32::from_ne_bytes([record[off], record[off + 1], record[off + 2], record[off + 3]]) as usize;
-        let mut at = record.as_ptr().add(tlen).cast_mut().cast::<core::ffi::c_char>();
+        let mut at = record[tlen..].as_ptr().cast_mut().cast::<core::ffi::c_char>();
         let dst = dst_row.as_mut_ptr();
         let n = h.nkeys.max(0) as usize;
         let tup = pg::palloc(tlen);
@@ -706,8 +711,9 @@ pub fn sift_r3_th_restore_spilled_row(
         (*dst).hash = hash;
         (*dst).matched = false;
         (*dst).next = -1;
+        let (dk, dn) = (opt_slice_mut((*dst).key, n), opt_slice_mut((*dst).isnull, n));
         for k in 0..n {
-            *(*dst).key.add(k) = pg::datumRestore(&mut at, (*dst).isnull.add(k)) as u64;
+            dk[k] = pg::datumRestore(&mut at, &mut dn[k]) as u64;
         }
     })
 }

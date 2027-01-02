@@ -142,8 +142,9 @@ fn scalar_at(col: &Col<'_>, r: usize) -> Result<i64, SiftError> {
 }
 fn part_key_value(g: &mut Regroup, k: usize, col: &Col<'_>, r: usize, is_null: &mut bool) -> Result<i64, SiftError> {
     unsafe {
+        let np = g.spec.n_part.max(0) as usize;
         let v = col.0.raw();
-        let gk = *g.genkeys.add(k);
+        let gk = opt_slice(g.genkeys, np)[k];
         if gk.is_null() {
             let valid = vec_valid_at(v, r);
             *is_null = !valid;
@@ -151,7 +152,7 @@ fn part_key_value(g: &mut Regroup, k: usize, col: &Col<'_>, r: usize, is_null: &
         }
         if vec_nan_at(v, r) {
             *is_null = false;
-            let nc = g.nan_code.add(k);
+            let nc = &mut opt_slice_mut(g.nan_code, np)[k];
             if *nc == 0 {
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.tmp_cx);
                 let res = (|| -> Result<u32, SiftError> {
@@ -174,7 +175,7 @@ fn part_key_value(g: &mut Regroup, k: usize, col: &Col<'_>, r: usize, is_null: &
         *is_null = false;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.tmp_cx);
         let res = (|| -> Result<i64, SiftError> {
-            let slot = *g.spec.part_slot.add(k) as usize;
+            let slot = opt_slice(g.spec.part_slot, np)[k] as usize;
             let gt = genkey_type(v.ty(), g.spec.typid[slot])?;
             let d = c_try(|| sift_agg_native_datum(v, r as u16, gt, i32::from(v.scale)))?;
             let code = c_try(|| sift_genkey_intern(&mut *gk, d))?;
@@ -186,14 +187,11 @@ fn part_key_value(g: &mut Regroup, k: usize, col: &Col<'_>, r: usize, is_null: &
 }
 fn genkey_total_bytes(g: &Regroup) -> u64 {
     unsafe {
-        let mut b = 0u64;
-        for k in 0..(g.spec.n_part as usize) {
-            let gk = *g.genkeys.add(k);
-            if !gk.is_null() {
-                b += sift_genkey_bytes(sift_pg_base::pg::borrow::PgRef::from_raw(gk.cast()));
-            }
-        }
-        b
+        opt_slice(g.genkeys, g.spec.n_part.max(0) as usize)
+            .iter()
+            .filter(|gk| !gk.is_null())
+            .map(|&gk| sift_genkey_bytes(sift_pg_base::pg::borrow::PgRef::from_raw(gk.cast())))
+            .sum()
     }
 }
 fn ensure_room(g: &mut Regroup, bytes: u64) -> Result<bool, SiftError> {
@@ -202,17 +200,20 @@ fn ensure_room(g: &mut Regroup, bytes: u64) -> Result<bool, SiftError> {
         if rg.has_row_room(bytes) {
             return Ok(true);
         }
+        let no = g.spec.n_ord.max(0) as usize;
+        let ords = opt_slice(g.spec.ord, no);
+        let ord_cmp = opt_slice_mut(g.ord_cmp, no * FMGR_INFO_SIZE);
         rg.keep_best(
             bytes,
             |k, a, b| {
-                let coll = (*g.spec.ord.add(k)).collid;
+                let coll = ords[k].collid;
                 let r =
                     c_try(|| varstr_cmp(a.as_ptr().cast(), a.len() as i32, b.as_ptr().cast(), b.len() as i32, coll))?;
                 Ok(r.signum())
             },
             |k, a, b| {
-                let fl = g.ord_cmp.add(k * FMGR_INFO_SIZE).cast();
-                let coll = (*g.spec.ord.add(k)).collid;
+                let fl = ord_cmp[k * FMGR_INFO_SIZE..].as_mut_ptr().cast();
+                let coll = ords[k].collid;
                 Ok((c_try(|| FunctionCall2Coll(fl, coll, a, b))? as i32).signum())
             },
             |col, datum| {
@@ -227,11 +228,9 @@ fn ensure_room(g: &mut Regroup, bytes: u64) -> Result<bool, SiftError> {
 }
 fn free_genkeys(g: &mut Regroup) -> Result<(), SiftError> {
     unsafe {
-        for k in 0..(g.spec.n_part as usize) {
-            let gkp = g.genkeys.add(k);
-            if !(*gkp).is_null() {
-                let gk = *gkp;
-                *gkp = ptr::null_mut();
+        for gkp in opt_slice_mut(g.genkeys, g.spec.n_part.max(0) as usize) {
+            if !gkp.is_null() {
+                let gk = core::mem::replace(gkp, ptr::null_mut());
                 c_try(|| sift_genkey_free(gk))?;
             }
         }
@@ -288,10 +287,11 @@ fn spill_row(g: &mut Regroup, b: &CSiftAggBatch, cols: &[Col<'_>], r: usize) -> 
         for (c, (view, _)) in cols.iter().enumerate() {
             state[c] = vec_state_at(view, r);
             if state[c] == SIFT_CELL_STATE_VALUE {
-                cell[c] = opt_slice(view.raw().data_mut_ptr().cast::<u8>().add(r * g.esz[c]), g.esz[c]);
+                let w = g.esz[c];
+                cell[c] = &opt_slice(view.raw().data_mut_ptr().cast::<u8>(), (r + 1) * w)[r * w..];
             }
         }
-        let tag = if b.tag.is_null() { 0 } else { *b.tag.add(r) };
+        let tag = opt_slice(b.tag, r + 1).get(r).copied().unwrap_or(0);
         sift_win_spill_put(&mut *g.sp, tag, &state, &cell)
     }
 }
@@ -325,7 +325,7 @@ fn append_row(g: &mut Regroup, b: &CSiftAggBatch, cols: &[Col<'_>], r: usize) ->
             if g.spec.vtype[c] == SVEC_STRVIEW {
                 strings[c] = view.str_at(r);
             } else if g.spec.vtype[c] == SVEC_DATUM && !g.typbyval[c] {
-                let d_in = ptr::read_unaligned(v.data_mut_ptr().cast::<u64>().add(r));
+                let d_in = view.u64s()[r];
                 let tl = i32::from(g.typlen[c]);
                 let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.data_cx);
                 let cp = datum_copy_try(d_in, false, tl);
@@ -335,7 +335,8 @@ fn append_row(g: &mut Regroup, b: &CSiftAggBatch, cols: &[Col<'_>], r: usize) ->
                 cells[c] = dst;
                 extra_datum += c_try(|| datumGetSize(datum, false, tl))? as u64;
             } else {
-                cells[c] = opt_slice(v.data_mut_ptr().cast::<u8>().add(r * g.esz[c]), g.esz[c]);
+                let w = g.esz[c];
+                cells[c] = &opt_slice(v.data_mut_ptr().cast::<u8>(), (r + 1) * w)[r * w..];
             }
         }
         let rg = &mut *g.rs;
@@ -343,7 +344,7 @@ fn append_row(g: &mut Regroup, b: &CSiftAggBatch, cols: &[Col<'_>], r: usize) ->
             start_spill(g)?;
             return spill_row(g, b, cols, r);
         };
-        let tag = if b.tag.is_null() { 0 } else { *b.tag.add(r) };
+        let tag = opt_slice(b.tag, r + 1).get(r).copied().unwrap_or(0);
         rg.push_row(tag, gid, &states[..nc], &cells[..nc], &strings[..nc], extra_datum);
     }
     Ok(())
@@ -362,9 +363,9 @@ fn drain_regroup(g: &mut Regroup) -> Result<(), SiftError> {
                     (view, view.typed())
                 })
                 .collect();
+            let mask = opt_slice(b.mask, usize::from(b.n).div_ceil(64));
             for r in 0..(b.n as usize) {
-                let act = b.mask.is_null() || ((*b.mask.add(r >> 6) >> (r & 63)) & 1) != 0;
-                if act {
+                if mask.get(r >> 6).is_none_or(|&w| ((w >> (r & 63)) & 1) != 0) {
                     append_row(g, &b, &cols, r)?;
                 }
             }
@@ -410,21 +411,23 @@ fn memory_batch(g: &mut Regroup) -> u32 {
         for c in 0..rg.ncols {
             let states = opt_slice_mut(g.ostate[c], m);
             if rg.types[c] == SVEC_STRVIEW {
-                let dst = g.obuf[c].cast::<CSiftStrView>();
+                let dst = opt_slice_mut(g.obuf[c].cast::<core::mem::MaybeUninit<CSiftStrView>>(), m);
                 for (i, &row) in rows.iter().enumerate() {
                     let row = row as usize;
                     states[i] = rg.valid[c][row];
-                    dst.add(i).write(if states[i] == SIFT_CELL_STATE_VALUE {
+                    dst[i].write(if states[i] == SIFT_CELL_STATE_VALUE {
                         make_strview(rg.str_bytes_at(c, row))
                     } else {
                         CSiftStrView::empty()
                     });
                 }
             } else {
+                let w = rg.esz[c];
+                let dst = opt_slice_mut(g.obuf[c], m * w);
                 for (i, &row) in rows.iter().enumerate() {
                     let row = row as usize;
                     states[i] = rg.valid[c][row];
-                    sift_pg_base::guard::write_slice(g.obuf[c].add(i * rg.esz[c]), rg.raw_cell_at(c, row));
+                    dst[i * w..(i + 1) * w].copy_from_slice(rg.raw_cell_at(c, row));
                 }
             }
         }
