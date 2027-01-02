@@ -166,9 +166,7 @@ pub(crate) fn live_verify(seg: Segment<'_>) -> Result<(), SiftError> {
     };
     if let Some(m) = msg {
         // SAFETY: `seg` is an open segment, and `m` is NUL-terminated.
-        unsafe {
-            crate::leaf::pg::damage_index(core::ptr::from_ref(seg.record()).cast_mut().cast(), m.as_ptr().cast())?
-        };
+        unsafe { crate::leaf::pg::damage_index(core::ptr::from_ref(seg.record()).cast(), m.as_ptr().cast())? };
     }
     Ok(())
 }

@@ -219,12 +219,11 @@ static bool r3_update_may_move_rows(Relation rel, const Bitmapset *updated) {
 			return true;
 	return false;
 }
-SiftStatus sift_pg_f1_dir_parts_read(void *ptr, void *snap, uint64 *out_result, void **out_ptr, void **out_snap, SiftErrBuf *err) {
+SiftStatus sift_pg_f1_dir_parts_read(void *ptr, const void *snap, uint64 *out_result, void **out_ptr, void **out_snap, SiftErrBuf *err) {
 	CF_TRY(err, *out_ptr = ptr;
-	*out_snap = snap;
 	SiftSegEntry *e = NULL;
 	SiftDirPart *p = NULL;
-		   int n = sift_dir_parts_read(*out_ptr, *out_snap, &e, &p);
+		   int n = sift_dir_parts_read(*out_ptr, snap, &e, &p);
 		   *out_result = (*out_ptr = e, *out_snap = p, (uint64) n));
 }
 SiftStatus sift_pg_f1_directory_change(void *ptr, void *ma, void *ic, int64 num, int64 num2, bool flag, SiftErrBuf *err) {
@@ -255,7 +254,7 @@ SiftStatus sift_pg_f1_maint_promote_n(void *ps, uint64 value, uint64 value2, voi
 	CF_TRY(err, sift_maint_promote_n(ps, value, (uint32) value2, ptr, (int) num, pages, (int) npages,
 									 "promoted a sealed column segment of", (TimestampTz) num2, value3));
 }
-SiftStatus sift_pg_f1_maint_inputs(void *ptr, void *ptr2, int64 num, void *ptr3, int64 num2, int64 num3, uint64 value, int64 num4, int64 num5, void *ptr4, SiftErrBuf *err) {
+SiftStatus sift_pg_f1_maint_inputs(void *ptr, void *ptr2, int64 num, void *ptr3, int64 num2, int64 num3, uint64 value, int64 num4, int64 num5, const void *ptr4, SiftErrBuf *err) {
 	CF_TRY(err, SiftMaintInputs mi = sift_maint_inputs(ptr, ptr2, (int) num);
 	sift_maint_replace_partitions(ptr, mi.gens, (int) num, ptr3, (int) num2, mi.release, mi.nrelease, psprintf("merged %d column segments into %d of", (int) num, (int) num2), (TimestampTz) num3, (int64) value, (int) num4, (int) num5, ptr4));
 }

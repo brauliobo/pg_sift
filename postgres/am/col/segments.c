@@ -414,8 +414,8 @@ SiftStatus sift_pg_f1_col_test_inval(void *ptr, uint64 *out_result, SiftErrBuf *
 	SIFT_HOST_CATCH();
 	return status;
 }
-SiftStatus sift_pg_f1_damage_index(void *ptr, void *detail, SiftErrBuf *err) {
-	CF_TRY(err, SiftColSegment *seg = ptr;
+SiftStatus sift_pg_f1_damage_index(const void *ptr, void *detail, SiftErrBuf *err) {
+	CF_TRY(err, const SiftColSegment *seg = ptr;
 	SIFT_DAMAGE_INDEX(seg->index, errmsg("sift index \"%s\" segment %llu is corrupted", RelationGetRelationName(seg->index), ULL(seg->entry.gen)), errdetail("%s", (const char *) detail), errhint("A VACUUM of pg_sift 4.2.1 to 4.3.5 could damage the liveness pages of a segment of more than 65,152 superblocks: SELECT * FROM sift.col_repair('%s') restores them, REINDEX rebuilds the index.", RelationGetRelationName(seg->index))));
 }
 SiftStatus sift_pg_f1_seg_mark_dirty(void *ptr, SiftErrBuf *err) {

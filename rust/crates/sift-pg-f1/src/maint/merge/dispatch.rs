@@ -160,7 +160,7 @@ pub(crate) fn commit_inputs(
             docs as u64,
             first,
             parts,
-            low.as_ptr().cast_mut().cast(),
+            low.as_ptr().cast(),
             eb,
         )
         .0

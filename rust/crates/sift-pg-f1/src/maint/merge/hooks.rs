@@ -78,7 +78,7 @@ pub(crate) unsafe fn view_open_rs<'a>(
     let (mut entries, mut part, mut nrec) = (ptr::null_mut(), ptr::null_mut(), 0);
     if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && kc {
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-        let pc = unsafe { pg::dir_parts_read(index.cast(), snap.cast_mut()) }?;
+        let pc = unsafe { pg::dir_parts_read(index.cast(), snap) }?;
         nrec = pc.0 as i32;
         entries = pc.1;
         part = pc.2;
@@ -221,7 +221,7 @@ pub(crate) unsafe fn update_scope(
         let mut stamps = SiftScopeStampsC::default();
         sift_scope_fill_stamps(ScopeFillState::borrow(&*sf.as_ptr().cast()), &mut stamps);
         sift_conn_fill_end(fill.and_then(|f| f.as_ptr().cast::<crate::abi::bm::SiftColFillC>().as_mut()));
-        let ic = pg::maint_inputs_read(index.cast(), scopes.as_ptr().cast_mut().cast(), scopes.len() as i64)?;
+        let ic = pg::maint_inputs_read(index.cast(), scopes.as_ptr().cast(), scopes.len() as i64)?;
         let mut ma = DirMutArg::Refill(RefillArg {
             old: sift_pg_base::guard::opt_slice(ic.1.cast(), scopes.len()),
             neu,

@@ -138,7 +138,7 @@ leaves! {
     status conn_index_column = sift_pg_f1_conn_index_column(ptr: *mut HostRel, ptr2: *mut HostRel, rel_p: *mut SiftColRel, specs: *mut SiftConnSpecs, num: i64) -> (out_result: u64, out_ptr3: *mut HostRel, out_num2: i64, out_num: i64, out_num3: i64, out_value: f64);
     status conn_route_serving = sift_pg_f1_conn_route_serving(ptr: *mut HostRel, heap: *mut HostRel, specs: *mut SiftConnSpecs, num: i64, snap: *mut HostSnap) -> (out_result: u64, out_ptr2: *mut HostRel, out_ptr3: *mut HostRel, out_value: u64, out_value2: u64, out_value3: f64);
     status col_test_inval = sift_pg_f1_col_test_inval(ptr: *mut HostRel) -> (out_result: u64);
-    result damage_index = sift_pg_f1_damage_index(ptr: *mut SiftColSegment, detail: *const c_char) -> ();
+    result damage_index = sift_pg_f1_damage_index(ptr: *const SiftColSegment, detail: *const c_char) -> ();
     result seg_mark_dirty = sift_pg_f1_seg_mark_dirty(ptr: *mut SiftColSegment) -> ();
     safe_result make_string_info = sift_pg_f1_make_string_info() -> (out_result: *mut CStringInfoData);
     safe_result unit_cache_create = sift_pg_f1_unit_cache_create() -> (out_result: *mut HostMemCtx);
@@ -150,7 +150,7 @@ leaves! {
     result segment_error = sift_pg_f1_segment_error(ptr: &HostRel, fmt: i64) -> ();
     result dir_copy = sift_pg_f1_dir_copy(dir: *const SiftDirSnapshot) -> (out_result: *mut SiftDirSnapshot);
     result key_to_tid = sift_pg_f1_key_to_tid(key: u64, fn_ptr: *mut c_void, arg: *mut c_void) -> (out_result: u64);
-    result dir_parts_read = sift_pg_f1_dir_parts_read(ptr: *mut c_void, snap: *mut CSiftDirSnapshot) -> (out_result: u64, out_ptr: *mut c_void, out_snap: *mut c_void);
+    result dir_parts_read = sift_pg_f1_dir_parts_read(ptr: *mut c_void, snap: *const CSiftDirSnapshot) -> (out_result: u64, out_ptr: *mut c_void, out_snap: *mut c_void);
     status directory_change = sift_pg_f1_directory_change(ptr: *mut HostRel, ma: *mut c_void, ic: *mut CSiftExtent, num: i64, num2: i64, flag: bool) -> ();
     result col_marks_paid = sift_pg_f1_col_marks_paid(ptr: *mut HostRel, snap: *mut HostSnap, value: u64) -> (out_result: u64);
     result maint_bulkdelete_tomb = sift_pg_f1_maint_bulkdelete_tomb(ptr: *mut HostRel, ptr2: *mut SiftSegEntry, ptr3: *mut c_void, ptr4: *mut IndexBulkDeleteResult) -> ();
@@ -161,7 +161,7 @@ leaves! {
     result get_oldest_non_removable_transaction_id = sift_pg_f1_get_oldest_non_removable_transaction_id() -> (out_result: u64);
     safe_result get_top_transaction_id = sift_pg_f1_get_top_transaction_id() -> (out_result: u64);
     result maint_promote_n = sift_pg_f1_maint_promote_n(ps: *mut HostRel, value: u64, value2: u64, ptr: *const SiftSegEntry, num: i64, pages: *mut CSiftExtent, npages: i64, num2: i64, value3: u64) -> ();
-    status maint_inputs = sift_pg_f1_maint_inputs(ptr: *mut HostRel, ptr2: *const SiftSegEntry, num: i64, ptr3: *const SiftSegEntry, num2: i64, num3: i64, value: u64, num4: i64, num5: i64, ptr4: *mut c_void) -> ();
+    status maint_inputs = sift_pg_f1_maint_inputs(ptr: *mut HostRel, ptr2: *const SiftSegEntry, num: i64, ptr3: *const SiftSegEntry, num2: i64, num3: i64, value: u64, num4: i64, num5: i64, ptr4: *const c_void) -> ();
     result maint_inputs_read = sift_pg_f1_maint_inputs_read(ptr: *mut c_void, ptr2: *const c_void, num: i64) -> (out_result: u64, out_ptr: *mut c_void, out_ptr2: *mut c_void, out_num2: i64);
     result maint_request_worker = sift_pg_f1_maint_request_worker(ptr: *mut HostRel, work_kind: i64) -> (out_result: u64);
     result maint_register_worker = sift_pg_f1_maint_register_worker(ptr: *mut HostRel, num: i64) -> (out_result: u64);
