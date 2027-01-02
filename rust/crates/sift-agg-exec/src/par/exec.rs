@@ -135,22 +135,31 @@ pub fn radix_test_verify(
     bad + i64::from(total_rows_scanned != nrows as u64)
 }
 
-/// Extracts active row indices from bitset `active` into `out[..]` (`u16` indices).
-pub fn extract_active_u16(n: u32, active: &[u64], out: &mut [u16]) -> u32 {
-    let words = (n as usize).div_ceil(64).min(active.len());
-    let mut count = 0usize;
+#[inline]
+fn for_each_active_bit(n: usize, active: &[u64], mut f: impl FnMut(usize, u32, usize)) {
+    let words = n.div_ceil(64).min(active.len());
     for (w, &word) in active.iter().enumerate().take(words) {
         let mut bits = word;
         while bits != 0 {
             let tz = bits.trailing_zeros();
-            let r = (w as u32) * 64 + tz;
-            if r < n && count < out.len() {
-                out[count] = r as u16;
-                count += 1;
-            }
+            let r = w * 64 + (tz as usize);
             bits &= bits - 1;
+            if r < n {
+                f(w, tz, r);
+            }
         }
     }
+}
+
+/// Extracts active row indices from bitset `active` into `out[..]` (`u16` indices).
+pub fn extract_active_u16(n: u32, active: &[u64], out: &mut [u16]) -> u32 {
+    let mut count = 0usize;
+    for_each_active_bit(n as usize, active, |_, _, r| {
+        if count < out.len() {
+            out[count] = r as u16;
+            count += 1;
+        }
+    });
     count as u32
 }
 
@@ -324,36 +333,20 @@ pub fn split_batch_mask_half(
     half_a: &mut [u64],
     half_b: &mut [u64],
 ) -> (u16, u16) {
-    for w in half_a.iter_mut() {
-        *w = 0;
-    }
-    for w in half_b.iter_mut() {
-        *w = 0;
-    }
+    half_a.fill(0);
+    half_b.fill(0);
     let split_at = (n_active as u32).div_ceil(2);
-    let words = (n_raw as usize).div_ceil(64).min(mask.len());
-    let mut seen = 0u32;
-    let mut na = 0u16;
-    let mut nb = 0u16;
-    for (w, &bits_in) in mask.iter().enumerate().take(words) {
-        let mut bits = bits_in;
-        while bits != 0 {
-            let tz = bits.trailing_zeros();
-            let r = w * 64 + (tz as usize);
-            bits &= bits - 1;
-            if r >= n_raw as usize {
-                continue;
-            }
-            if seen < split_at {
-                half_a[w] |= 1u64 << tz;
-                na += 1;
-            } else {
-                half_b[w] |= 1u64 << tz;
-                nb += 1;
-            }
-            seen += 1;
+    let (mut seen, mut na, mut nb) = (0u32, 0u16, 0u16);
+    for_each_active_bit(n_raw as usize, mask, |w, tz, _| {
+        if seen < split_at {
+            half_a[w] |= 1u64 << tz;
+            na += 1;
+        } else {
+            half_b[w] |= 1u64 << tz;
+            nb += 1;
         }
-    }
+        seen += 1;
+    });
     (na, nb)
 }
 

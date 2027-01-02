@@ -49,26 +49,12 @@ pub struct SiftScopeListCubePfGroup {
     pub bin_cut: [[f64; 2]; SIFT_SLC_MAX_VAL],
 }
 
-impl SiftScopeListCubePfGroup {
-    pub fn encode(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.val_has_null);
-        out.extend_from_slice(&self.has_bins);
-        out.extend_from_slice(&[0u8; 4]);
-        for pair in self.bin_cut {
-            out.extend_from_slice(&pair[0].to_le_bytes());
-            out.extend_from_slice(&pair[1].to_le_bytes());
-        }
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let b = le::check_len(bytes, SLPF_GROUP_SIZE, "SiftScopeListCubePfGroup")?;
-        Ok(Self {
-            val_has_null: [b[0], b[1]],
-            has_bins: [b[2], b[3]],
-            bin_cut: [[le::f64_at(b, 8), le::f64_at(b, 16)], [le::f64_at(b, 24), le::f64_at(b, 32)]],
-        })
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(vec_encode SiftScopeListCubePfGroup, SLPF_GROUP_SIZE, {
+    val_has_null,
+    has_bins,
+    pad(4),
+    bin_cut,
+});
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SiftScopeListCubePfCell {

@@ -261,6 +261,32 @@ impl TieredSetCore {
         true
     }
 
+    fn finish_promote_to_gflat(
+        &mut self,
+        budget: u64,
+        gflat: Option<&mut Du64GCore>,
+        acc: &mut Acc,
+        (cls, h, gid, val): (usize, u32, u32, u64),
+        mut stats: Option<&mut SiftDuStats>,
+        insert_existing: impl FnOnce(&Self, &mut Du64GCore, &mut Option<&mut SiftDuStats>) -> bool,
+    ) -> i32 {
+        let gb = budget.saturating_sub(self.bytes);
+        let Some(d) = gflat else {
+            return if gb < 2048 { 0 } else { -1 };
+        };
+        d.set_budget(gb);
+        if !insert_existing(self, d, &mut stats) || !d.put_one(gid, val, du64_pair_hash(val, gid), stats) {
+            return 0;
+        }
+        let nan_bit = (acc.n as u64) & SIFT_TIER_NAN_BIT;
+        self.pool_free(cls, h);
+        acc.n = (SIFT_TIER_SPILLABLE | nan_bit) as i64;
+        acc.v0 = 0;
+        acc.v1 = 0;
+        acc.aux = 0;
+        1
+    }
+
     fn promote_slab_to_gflat(
         &mut self,
         budget: u64,
@@ -269,30 +295,13 @@ impl TieredSetCore {
         gid: u32,
         h_slab: u32,
         val: u64,
-        mut stats: Option<&mut SiftDuStats>,
+        stats: Option<&mut SiftDuStats>,
     ) -> i32 {
-        let gb = budget.saturating_sub(self.bytes);
-        let Some(d) = gflat else {
-            return if gb < 2048 { 0 } else { -1 };
-        };
-        d.set_budget(gb);
-        let mut slab_vals = [0u64; 32];
-        slab_vals.copy_from_slice(&self.block_slice(2, h_slab)[..32]);
-        for &v in &slab_vals {
-            if !d.put_one(gid, v, du64_pair_hash(v, gid), stats.as_deref_mut()) {
-                return 0;
-            }
-        }
-        if !d.put_one(gid, val, du64_pair_hash(val, gid), stats) {
-            return 0;
-        }
-        let nan_bit = (acc.n as u64) & SIFT_TIER_NAN_BIT;
-        self.pool_free(2, h_slab);
-        acc.n = (SIFT_TIER_SPILLABLE | nan_bit) as i64;
-        acc.v0 = 0;
-        acc.v1 = 0;
-        acc.aux = 0;
-        1
+        self.finish_promote_to_gflat(budget, gflat, acc, (2, h_slab, gid, val), stats, |this, d, stats| {
+            this.block_slice(2, h_slab)[..32]
+                .iter()
+                .all(|&v| d.put_one(gid, v, du64_pair_hash(v, gid), stats.as_deref_mut()))
+        })
     }
 
     fn add_slab(
@@ -403,36 +412,23 @@ impl TieredSetCore {
         base: u64,
         nbits: u64,
         val: u64,
-        mut stats: Option<&mut SiftDuStats>,
+        stats: Option<&mut SiftDuStats>,
     ) -> i32 {
-        let gb = budget.saturating_sub(self.bytes);
-        let Some(d) = gflat else {
-            return if gb < 2048 { 0 } else { -1 };
-        };
-        d.set_budget(gb);
-        let nwords = (nbits >> 6) as usize;
-        let bits_copy: Vec<u64> = self.block_slice(bcls, h)[..nwords].to_vec();
-        for (w, &word) in bits_copy.iter().enumerate() {
-            let mut m = word;
-            while m != 0 {
-                let bit = ((w as u64) << 6) + u64::from(m.trailing_zeros());
-                let v = base.wrapping_add(bit);
-                if !d.put_one(gid, v, du64_pair_hash(v, gid), stats.as_deref_mut()) {
-                    return 0;
+        self.finish_promote_to_gflat(budget, gflat, acc, (bcls, h, gid, val), stats, |this, d, stats| {
+            let nwords = (nbits >> 6) as usize;
+            for (w, &word) in this.block_slice(bcls, h)[..nwords].iter().enumerate() {
+                let mut m = word;
+                while m != 0 {
+                    let bit = ((w as u64) << 6) + u64::from(m.trailing_zeros());
+                    let v = base.wrapping_add(bit);
+                    if !d.put_one(gid, v, du64_pair_hash(v, gid), stats.as_deref_mut()) {
+                        return false;
+                    }
+                    m &= m - 1;
                 }
-                m &= m - 1;
             }
-        }
-        if !d.put_one(gid, val, du64_pair_hash(val, gid), stats) {
-            return 0;
-        }
-        let nan_bit = (acc.n as u64) & SIFT_TIER_NAN_BIT;
-        self.pool_free(bcls, h);
-        acc.n = (SIFT_TIER_SPILLABLE | nan_bit) as i64;
-        acc.v0 = 0;
-        acc.v1 = 0;
-        acc.aux = 0;
-        1
+            true
+        })
     }
 
     fn add_bitset(
