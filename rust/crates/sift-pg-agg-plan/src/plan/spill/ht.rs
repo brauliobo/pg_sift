@@ -202,38 +202,29 @@ pub fn rec_flush_ht<F: FnMut(u64, &[u8]) -> Result<(), SiftError>>(
     sink.result
 }
 pub fn rec_table_init(ht: &mut CSiftSaltedHT, slots: u32, shape: &CSiftRadixShape) -> Result<(), SiftError> {
-    crate::plan::node::direct::ht_init_radix(
-        (ht as *mut CSiftSaltedHT).cast(),
-        (shape as *const CSiftRadixShape).cast_mut().cast(),
-        slots,
-    )
+    crate::plan::node::direct::ht_init_radix(ht, shape, slots)
 }
 pub fn rec_merge(m: &mut CSiftRecMerge, rec: &[u8]) -> Result<(), SiftError> {
-    crate::plan::node::direct::rec_merge((m as *mut CSiftRecMerge).cast(), rec.as_ptr().cast_mut().cast())
+    crate::plan::node::direct::rec_merge(m, rec)
+}
+pub fn rec_merge_state<'a>(
+    m: &'a mut CSiftRecMerge,
+    rec: &[u8],
+) -> Result<Option<PgRef<'a, CSiftAggSlot64>>, SiftError> {
+    crate::plan::node::direct::rec_merge_state(m, rec)
 }
 pg_safe_fns! {
-    pub fn rec_merge_state<'a>(
-        m: &'a mut CSiftRecMerge,
-        rec: &[u8],
-    ) -> Result<Option<PgRef<'a, CSiftAggSlot64>>, SiftError> => {
-        let slot = crate::plan::node::direct::rec_merge_state(core::ptr::from_mut(m).cast(), rec.as_ptr().cast_mut().cast())?;
-        Ok(PgRef::from_raw(slot.cast()))
-    };
     fn switch_spill_cx(cxt: SpillContext<'_>) -> sift_pg_base::pg::PgMcxtGuard =>
         sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr());
 }
 pub fn rec_distinct_count(m: &mut CSiftRecMerge, slot: &mut CSiftAggSlot64, count: u64) -> Result<(), SiftError> {
-    crate::plan::node::direct::rec_distinct_count(
-        (m as *mut CSiftRecMerge).cast(),
-        (slot as *mut CSiftAggSlot64).cast(),
-        count,
-    )
+    crate::plan::node::direct::rec_distinct_count(m, slot, count)
 }
 pub fn shape_part_begin(sh: &CSiftRadixShape) -> Result<(), SiftError> {
-    crate::plan::node::direct::radix_part_begin((sh as *const CSiftRadixShape).cast_mut().cast())
+    crate::plan::node::direct::radix_part_begin(sh)
 }
 pub fn shape_held(sh: &CSiftRadixShape) -> Result<u64, SiftError> {
-    crate::plan::node::direct::radix_held((sh as *const CSiftRadixShape).cast_mut().cast())
+    crate::plan::node::direct::radix_held(sh)
 }
 pub fn spill_phase_visit(is_read: bool) -> Result<(), SiftError> {
     ca::phase(if is_read { 1 } else { 2 })

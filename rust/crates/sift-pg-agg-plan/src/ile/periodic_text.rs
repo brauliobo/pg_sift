@@ -262,18 +262,20 @@ pub extern "C" fn sift_agg_periodic_ranges(
             let ranges_ptr = sift_pg_base::pg::alloc_typed_in::<CSiftAggRange>(keep, 256 + 2, false)?;
             *out = CSiftAggRangeSet { nranges: 0, range: ranges_ptr, periodic: true };
             let step = PeriodicStep { function, format, ttype, operand };
-            let mut calls = PgMemCtx::small(McxtRef::from_raw(ptr::null_mut()), c"sift periodic calendar")?;
-            let _guard = PgMcxtGuard::switch(calls.mcxt().as_ptr());
-            let (kept, ranges) = sift_rs_periodic_windows_ranges(
-                |value| step.compare(value),
-                |value, next| step.window(win, value, next),
-                || calls.reset(),
-                win,
-                slot,
-                min_i64,
-                max_i64,
-                &cuts,
-            )?;
+            let (kept, ranges) = sift_pg_base::pg::mcxt::with_current(|cx| {
+                let mut calls = PgMemCtx::small(cx, c"sift periodic calendar")?;
+                let _guard = PgMcxtGuard::switch(calls.mcxt().as_ptr());
+                sift_rs_periodic_windows_ranges(
+                    |value| step.compare(value),
+                    |value, next| step.window(win, value, next),
+                    || calls.reset(),
+                    win,
+                    slot,
+                    min_i64,
+                    max_i64,
+                    &cuts,
+                )
+            })?;
             ranges_ptr.copy_from_nonoverlapping(ranges.as_ptr(), ranges.len());
             (*out).nranges = ranges.len() as i32;
             Ok(kept)

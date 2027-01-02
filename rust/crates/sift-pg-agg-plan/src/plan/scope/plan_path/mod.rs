@@ -3,8 +3,8 @@ use crate::plan::host::pg::RelationPaths;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::build::PgListBuf;
+use sift_pg_base::pg::exprs;
 use sift_pg_base::pg::planning::Planning;
-use sift_pg_base::pg::{McxtOps, exprs};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{Const, IndexOptInfo};
@@ -540,7 +540,6 @@ fn topk_output(pl: &mut ScopePlan<'_>, target: NodeOpt<'_>) -> Result<bool, Sift
         pl.scan_spec = FromZeros::new_zeroed();
         pl.scan_spec.relid = pl.spec.relid;
         pl.scan_spec.is_table = pl.index.is_none();
-        let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
         for e in exprs_iter {
             let is_key = PgRef::from_raw(u2p(e)).is_some_and(|expr| is_key(pl, expr));
             let is_var = tag(e)? == 1;
@@ -570,7 +569,9 @@ fn topk_output(pl: &mut ScopePlan<'_>, target: NodeOpt<'_>) -> Result<bool, Sift
                 return Ok(false);
             }
             let ety = expr_type_mod_coll(e)?.0;
-            pl.scan_spec.keys.push(planner, plain_agg_col(what, ety, 0))?;
+            sift_pg_base::pg::mcxt::with_current(|planner| {
+                pl.scan_spec.keys.push(planner, plain_agg_col(what, ety, 0))
+            })?;
             tail::target_list_add(&mut pl.fact_tlist, copy_obj(e)?)?;
         }
         pl.spec.ntopk_dims = pl.dim_rels.len() as i32;

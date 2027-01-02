@@ -9,7 +9,7 @@ pub use crate::plan::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM};
 use crate::plan::star::push::{push_hash_col_with, star_push};
 use core::ffi::c_int;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::McxtRef;
 pub use sift_planner::star_intersect::CSiftStarXDimMeta;
 use sift_planner::star_intersect::{
     INTERSECT_MAX_KEEP as SIFT_INTERSECT_MAX_KEEP, StarDimSummary, StarIntersectPlan, SubsetFilter, overlap_ht_capacity,
@@ -375,52 +375,44 @@ pub(in crate::plan) fn sift_rs_star_intersect_pushes(
     fit: bool,
     out: &mut [CSiftStarIntersectOut],
 ) -> c_int {
-    unsafe {
-        sift_pg_base::pg::frame::global::result_out(0, |count| {
-            let nd = inp.dim.len();
-            if nd == 0 {
-                return Ok(());
+    sift_pg_base::pg::frame::global::result_out(0, |count| {
+        let nd = inp.dim.len();
+        if nd == 0 {
+            return Ok(());
+        }
+        let (ctx, dominated, mut subs) = build_intersect_ctx(inp);
+        let mut n = 0usize;
+        for (d, &d_dom) in dominated.iter().enumerate().take(nd) {
+            if !ctx.pushes[d] || d_dom {
+                continue;
             }
-            let (ctx, dominated, mut subs) = build_intersect_ctx(inp);
-            let mut n = 0usize;
-            for (d, &d_dom) in dominated.iter().enumerate().take(nd) {
-                if !ctx.pushes[d] || d_dom {
+            let xd = &ctx.xdim[d];
+            let dm = &ctx.dim[d];
+            let mut nsubs = 0usize;
+            let (keep, any, used) = if ctx.eligible[d] && dm.shape.nkeys >= 2 && !dm.dense {
+                nsubs = ctx.collect_subsets(d, &mut subs);
+                build_keep_bits(&ctx, d, &subs[..nsubs])
+            } else {
+                (None, true, false)
+            };
+            for k in 0..(xd.nkeys as usize) {
+                if xd.fsrc[k] != src || xd.kx[k] != 0 {
                     continue;
                 }
-                let xd = &ctx.xdim[d];
-                let dm = &ctx.dim[d];
-                let mut nsubs = 0usize;
-                let (keep, any, used) = if ctx.eligible[d] && dm.shape.nkeys >= 2 && !dm.dense {
-                    nsubs = ctx.collect_subsets(d, &mut subs);
-                    build_keep_bits(&ctx, d, &subs[..nsubs])
+                let raw = if !used && fit {
+                    CSiftStarPush::default()
+                } else if !used {
+                    star_push(dm, k as i32)?
                 } else {
-                    (None, true, false)
+                    sift_pg_base::pg::mcxt::with_current(|cx| {
+                        project_hash_col(cx, &ctx, d, k, keep.as_deref(), &subs[..nsubs], !any)
+                    })?
                 };
-                for k in 0..(xd.nkeys as usize) {
-                    if xd.fsrc[k] != src || xd.kx[k] != 0 {
-                        continue;
-                    }
-                    let raw = if !used && fit {
-                        CSiftStarPush::default()
-                    } else if !used {
-                        star_push(dm, k as i32)?
-                    } else {
-                        project_hash_col(
-                            McxtRef::from_raw(core::ptr::null_mut()),
-                            &ctx,
-                            d,
-                            k,
-                            keep.as_deref(),
-                            &subs[..nsubs],
-                            !any,
-                        )?
-                    };
-                    out[n] = CSiftStarIntersectOut { dim_idx: d as i32, key_idx: k as i32, used, push: raw };
-                    n += 1;
-                }
+                out[n] = CSiftStarIntersectOut { dim_idx: d as i32, key_idx: k as i32, used, push: raw };
+                n += 1;
             }
-            *count = n as i32;
-            Ok(())
-        })
-    }
+        }
+        *count = n as i32;
+        Ok(())
+    })
 }

@@ -418,7 +418,7 @@ fn emit_arm(
             let mut name_c = Vec::with_capacity(name.len() + 1);
             name_c.extend_from_slice(name.as_bytes());
             name_c.push(0);
-            let cand_lbl = sift_rs_refuse_candidate_label(core::ffi::CStr::from_ptr(name_c.as_ptr().cast())).as_ptr();
+            let cand_lbl = sift_rs_refuse_candidate_label(CStr::from_bytes_until_nul(&name_c).unwrap_or(c"")).as_ptr();
             let new_list = backend::run::path_properties::RefusalNote {
                 context: sift_pg_base::pg::context(explain_cx),
                 list: PgListRef::from_raw(REFUSE.with(|r| r.borrow().explained).cast()),

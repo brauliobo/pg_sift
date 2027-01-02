@@ -11,7 +11,6 @@ use crate::plan::host::pg::RelationPaths;
 use crate::plan::pb::core::plan_fact_ok_rs;
 use crate::plan::star::push::star_push;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_agg_exec::star_lazy_index::lazy_const_op_matches;
@@ -113,22 +112,23 @@ pub(super) fn write_star_push(
             None => star_push(d, k)?,
         };
         if is_int {
-            let cx = McxtRef::from_raw(ptr::null_mut());
             let nk = push.nkeys as usize;
             let ranges = if push.kind == SSP_RANGE_LIST {
                 crate::guard::opt_slice_mut(push.ranges, push.nranges.max(0) as usize)
             } else {
                 &mut []
             };
-            if nk == 0 || !push.keys.is_null() {
-                let keys = crate::guard::opt_slice(push.keys, nk);
-                fit_integer_push(cx, &mut push, typid, keys.iter().copied(), ranges)?;
-            } else {
-                let rows = crate::guard::opt_slice(push.rows, nk);
-                let col = crate::guard::opt_slice(d.col[ku], d.nrows as usize);
-                let keys = rows.iter().map(|&r| col[r as usize] as i64);
-                fit_integer_push(cx, &mut push, typid, keys, ranges)?;
-            }
+            sift_pg_base::pg::mcxt::with_current(|cx| {
+                if nk == 0 || !push.keys.is_null() {
+                    let keys = crate::guard::opt_slice(push.keys, nk);
+                    fit_integer_push(cx, &mut push, typid, keys.iter().copied(), ranges)
+                } else {
+                    let rows = crate::guard::opt_slice(push.rows, nk);
+                    let col = crate::guard::opt_slice(d.col[ku], d.nrows as usize);
+                    let keys = rows.iter().map(|&r| col[r as usize] as i64);
+                    fit_integer_push(cx, &mut push, typid, keys, ranges)
+                }
+            })?;
         }
         if push.empty {
             push = CSiftStarPush {

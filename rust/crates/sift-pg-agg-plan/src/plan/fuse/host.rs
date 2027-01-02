@@ -342,7 +342,7 @@ pub(super) fn fuse_paths(
 
         let jsonb = if !ops.is_null() { (*ops).jsonb } else { ptr::null() };
         let not_cheap = if src_idx < 0 && !jsonb.is_null() && !(*jsonb).paths_plan_cheap.is_null() {
-            let f: CheapFn = core::mem::transmute((*jsonb).paths_plan_cheap);
+            let f: CheapFn = sift_pg_agg_exec::abi::pg_leaves::fn_ptr((*jsonb).paths_plan_cheap.cast());
             !pg_try_call(|| f(host_rel, is_tbl))?
         } else {
             false
@@ -361,12 +361,12 @@ pub(super) fn fuse_paths(
             let _plan_guard = PlanEndGuard(cp);
             pg_try_call(|| {
                 if !f8b.is_null() && has_f8 {
-                    let f: BoundedFn = core::mem::transmute((*jsonb).float8_paths_bounded);
+                    let f: BoundedFn = sift_pg_agg_exec::abi::pg_leaves::fn_ptr((*jsonb).float8_paths_bounded.cast());
                     f8_ok = f(host_rel, is_tbl, f8b, f64::from_bits(0x58F0_0000_0000_0000));
                 }
                 if !exb.is_null() && (f8b.is_null() || (has_f8 && f8_ok)) {
                     ex_ok = !jsonb.is_null() && !(*jsonb).paths_exact.is_null() && {
-                        let f: ExactFn = core::mem::transmute((*jsonb).paths_exact);
+                        let f: ExactFn = sift_pg_agg_exec::abi::pg_leaves::fn_ptr((*jsonb).paths_exact.cast());
                         f(host_rel, is_tbl, exb)
                     };
                 }
@@ -436,7 +436,7 @@ pub(super) fn fuse_exact(ctx: &CFuseCtx, leaves: &[i32]) -> Result<bool, SiftErr
         let _guard = ints_to_bms(leaves)?;
         let paths = _guard.0;
         let rel = if !fact.index.is_null() { fact.index } else { fact.heap };
-        let f: RecordsetExactFn = core::mem::transmute((*(*fact.ops).jsonb).recordset_exact);
+        let f: RecordsetExactFn = sift_pg_agg_exec::abi::pg_leaves::fn_ptr((*(*fact.ops).jsonb).recordset_exact.cast());
         pg_try_call(|| f(rel, s.is_table, x.elem.group_leaf, paths))
     }
 }

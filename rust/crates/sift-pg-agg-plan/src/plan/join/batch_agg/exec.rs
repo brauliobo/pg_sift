@@ -25,7 +25,6 @@ use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::f1_abi_ws::SIFT_VEC_PAD;
 use sift_pg_agg_abi::vector::{CSiftVec, CSiftVecParts};
-use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_planner::join::batch_agg::{
@@ -225,7 +224,7 @@ fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<&CSift
                         let cols = sift_pg_base::pg::borrow::PgSet::from_raw(ce.expr_cols.cast());
                         pipe_batch_slot_cols(&st.in_batch, r, cols, slot_r)?;
                     }
-                    join_host::set_exprcontext_ecxt_outertuple(ecxt, { PgRef::from_raw(st.in_slot.cast()) })?;
+                    join_host::set_exprcontext_ecxt_outertuple(ecxt, PgRef::from_raw(st.in_slot.cast()))?;
                     let ev = host_pg::eval_expr(ce.expr, node_ptr(ecxt))?;
                     (ev.value, ev.is_null != 0)
                 } else {
@@ -411,7 +410,6 @@ pub fn bagg_cscan_exec<'pg>(
                     batch_puller_init(&mut st.puller, er, cr, qcx_r)?;
                 }
                 st.spec.groups_est = groups_est;
-                let executor = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
                 for (k, item) in client::list_ptrs(keys_in.cast()).map(|p| p.cast::<PgList>()).take(nkeys).enumerate() {
                     let expr = client::list_node(item, 2);
                     let typid = crate::plan::join::pg::pg_expr_type_mod_coll(planner_node(&expr.cast()))?.0;
@@ -427,16 +425,18 @@ pub fn bagg_cscan_exec<'pg>(
                     {
                         let (scale, attno) =
                             setup_col(st, false, k, cx, 0, typid, dres, PgRef::from_raw(expr.cast()), None, false)?;
-                        st.spec.keys.push(
-                            executor,
-                            CSiftAggCol {
-                                attno: i32::from(attno),
-                                typid,
-                                scale: i32::from(scale),
-                                collid: coll,
-                                ..FromZeros::new_zeroed()
-                            },
-                        )?;
+                        sift_pg_base::pg::mcxt::with_current(|executor| {
+                            st.spec.keys.push(
+                                executor,
+                                CSiftAggCol {
+                                    attno: i32::from(attno),
+                                    typid,
+                                    scale: i32::from(scale),
+                                    collid: coll,
+                                    ..FromZeros::new_zeroed()
+                                },
+                            )
+                        })?;
                     }
                 }
                 for (j, item) in client::list_ptrs(aggs_in.cast()).map(|p| p.cast::<PgList>()).take(naggs).enumerate() {
@@ -456,20 +456,22 @@ pub fn bagg_cscan_exec<'pg>(
                     {
                         let (arg_r, filt_r) = (PgRef::from_raw(arg.cast()), PgRef::from_raw(filt.cast()));
                         let (scale, attno) = setup_col(st, true, j, cx, kind, atyp, dres, arg_r, filt_r, is_gen)?;
-                        st.spec.calls.push(
-                            executor,
-                            CSiftAggCall {
-                                kind,
-                                arg: CSiftAggCol {
-                                    attno: i32::from(attno),
-                                    typid: atyp,
-                                    scale: i32::from(scale),
+                        sift_pg_base::pg::mcxt::with_current(|executor| {
+                            st.spec.calls.push(
+                                executor,
+                                CSiftAggCall {
+                                    kind,
+                                    arg: CSiftAggCol {
+                                        attno: i32::from(attno),
+                                        typid: atyp,
+                                        scale: i32::from(scale),
+                                        ..FromZeros::new_zeroed()
+                                    },
+                                    restype: rtyp,
                                     ..FromZeros::new_zeroed()
                                 },
-                                restype: rtyp,
-                                ..FromZeros::new_zeroed()
-                            },
-                        )?;
+                            )
+                        })?;
                     }
                     if is_gen {
                         st.spec.genref =

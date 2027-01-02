@@ -365,7 +365,7 @@ pub fn exec_rescan(st: &SiftAggState) -> Result<(), SiftError> {
     let _ = agg_run_end(st)?;
     let snap = ca::execution(st)?;
     if snap.star.is_some() {
-        super::direct::star_close(st.as_ptr().cast())?;
+        super::direct::star_close(st)?;
     }
     if snap.pg_fallback.is_some() {
         ca::node_op(NodeOp::RescanFallback(st))?;

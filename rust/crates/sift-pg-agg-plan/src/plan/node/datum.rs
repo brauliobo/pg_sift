@@ -1,5 +1,4 @@
 //! Live C-ABI cutover for `src/agg/ffi.h` (replaces `src/host_pg/agg_exec_datum.c`).
-use sift_pg_base::pg::McxtOps as _;
 
 use crate::plan::node::ca;
 use core::ffi::{c_int, c_void};
@@ -90,6 +89,11 @@ pub(crate) fn integer_datum(x: i64, typid: u32, scale: i32) -> Result<usize, Sif
     Ok(sift_abi::datum::from_int(typid, x))
 }
 
+#[inline]
+fn alloc_cur(bytes: usize, align: usize) -> Result<*mut u8, SiftError> {
+    sift_pg_base::pg::mcxt::with_current(|cx| Ok(pg_alloc_cx(cx, bytes, align, false)?.into_raw().cast::<u8>()))
+}
+
 pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<usize, SiftError> {
     let idx = usize::from(r);
     // SAFETY: `v` holds at least `idx + 1` initialized slots matching `v.ty()`, and allocations live in current PG context.
@@ -113,9 +117,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 let bytes = view.strviews()[idx].as_bytes();
                 if typid == BYTEAOID {
                     let total = 4 + bytes.len();
-                    let dst = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), total, 4, false)?
-                        .into_raw()
-                        .cast::<u8>();
+                    let dst = alloc_cur(total, 4)?;
                     let slice = sift_pg_base::guard::opt_slice_mut(dst, total);
                     slice[..4].copy_from_slice(&((total as u32) << 2).to_ne_bytes());
                     slice[4..].copy_from_slice(&bytes);
@@ -126,9 +128,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
             }
             SVEC_UUID => {
                 let u = sift_pg_base::guard::opt_slice(v.data_mut_ptr().cast::<CSiftUuid16>(), idx + 1)[idx];
-                let out = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), 16, 4, false)?
-                    .into_raw()
-                    .cast::<u8>();
+                let out = alloc_cur(16, 4)?;
                 let dst = sift_pg_base::guard::opt_slice_mut(out, 16);
                 dst[..8].copy_from_slice(&u.hi.to_be_bytes());
                 dst[8..].copy_from_slice(&u.lo.to_be_bytes());
@@ -136,9 +136,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
             }
             SVEC_INTERVAL => {
                 let iv = sift_pg_base::guard::opt_slice(v.data_mut_ptr().cast::<CSiftInterval16>(), idx + 1)[idx];
-                let out = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), 16, 8, false)?
-                    .into_raw()
-                    .cast::<CSiftInterval16>();
+                let out = alloc_cur(16, 8)?.cast::<CSiftInterval16>();
                 ptr::write_unaligned(out, iv);
                 Ok(out as usize)
             }

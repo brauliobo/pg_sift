@@ -10,10 +10,8 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::build::PgSetBuf;
 
-pub(crate) fn cohort_owner<'a>(cohort: &'a SiftAggFuseCohort, idx: i32) -> Result<&'a SiftAggState, SiftError> {
-    let raw = direct::cohort_arm_owner(unsafe { PgRef::from_raw(cohort.as_ptr().cast()) }, idx).cast::<SiftAggState>();
-    // SAFETY: each arm owner in a live cohort is a live `SiftAggState`.
-    unsafe { raw.as_ref() }.ok_or_else(|| SiftError::invariant("missing cohort arm owner"))
+pub(crate) fn cohort_owner(cohort: &SiftAggFuseCohort, idx: i32) -> Result<&SiftAggState, SiftError> {
+    direct::cohort_arm_owner(cohort, idx).ok_or_else(|| SiftError::invariant("missing cohort arm owner"))
 }
 
 fn cohort_keep(st: &SiftAggState, cohort: &SiftAggFuseCohort, flags: &[bool], invert: bool) -> Result<bool, SiftError> {
@@ -31,7 +29,7 @@ fn cohort_keep(st: &SiftAggState, cohort: &SiftAggFuseCohort, flags: &[bool], in
 
 fn star_abort_owner(owner: &SiftAggState) -> Result<(), SiftError> {
     ca::bind_star(false, owner, None)?;
-    direct::star_close(owner.as_ptr().cast())
+    direct::star_close(owner)
 }
 
 pub fn fused_cohort_info(st: &SiftAggState, cohort: &SiftAggFuseCohort) -> Result<(i32, u64, bool), SiftError> {
@@ -63,12 +61,9 @@ pub fn fused_try_arm<'a>(
             star_ok = false;
         }
     }
-    let same_parts = if star_ok { direct::fuse_same_parts(st.as_ptr().cast(), owner.as_ptr().cast())? } else { false };
-    let routers_ok = if same_parts && let Some(lead) = lead_kept {
-        direct::scope_routers_equal(owner.as_ptr().cast(), lead.as_ptr().cast())?
-    } else {
-        same_parts
-    };
+    let same_parts = if star_ok { direct::fuse_same_parts(st, owner)? } else { false };
+    let routers_ok =
+        if same_parts && let Some(lead) = lead_kept { direct::scope_routers_equal(owner, lead)? } else { same_parts };
     if routers_ok {
         return Ok((true, Some(lead_kept.unwrap_or(owner))));
     }
@@ -89,7 +84,7 @@ pub fn fused_run_alone(owner: &SiftAggState, estate: &PgExecutorState) -> Result
     } else {
         ptr::null_mut()
     };
-    direct::state_attach_cohort(owner.as_ptr().cast(), gcx.cast(), None, None);
+    direct::state_attach_cohort(owner, gcx.cast(), None, None);
     ca::finish_scan(false, owner, Some(estate))
 }
 
@@ -128,7 +123,7 @@ fn begin_arms<'a>(
                 group_new_run(&*spec.as_ptr(), &*gcx, PgRef::from_raw(desc.as_ptr().cast()), share, false)?.as_ptr();
             crate::hooks::sift_agg_group_set_budget(&mut *grp.cast(), shared_budget.cast());
             direct::state_attach_cohort(
-                owner.as_ptr().cast(),
+                owner,
                 gcx.cast(),
                 PgRef::from_raw(shared_budget.cast()),
                 PgRef::from_raw(grp.cast()),
