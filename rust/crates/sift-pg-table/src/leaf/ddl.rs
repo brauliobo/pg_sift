@@ -25,7 +25,6 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_FMT_EMPTY, SIFT_FORMAT_MAJOR};
 use sift_pg_base::abi::consts_shared::{SEC_SCHEMA, SIFT_MANIFEST_TIME_COLS};
 use sift_pg_base::abi::consts_shared::{SIFT_CHINT_F4, SIFT_CHINT_NUM64, SIFT_CHINT_UUID};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;

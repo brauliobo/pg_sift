@@ -1,4 +1,3 @@
-use crate::host_helpers::host_alloc;
 use crate::row::pack::{
     BLOCKS_READ, EXTERNAL_CELLS, ROWS_READ, RPACK_NO_VALUE, SiftF2CellC, SiftRowPackBlkC, SiftRowPackBlockEntryV2C,
     SiftRowPackCellC, SiftRowPackColC, SiftRowPackRowC, SiftStrCellC, block_crc, column_valid, null_bytes, raw_len_max,

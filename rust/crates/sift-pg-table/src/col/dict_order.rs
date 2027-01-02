@@ -1,4 +1,4 @@
-use crate::col::dict::{SiftCDictC, SiftCSortedC, SiftColValueC, cdict_len, cdict_slice};
+use crate::col::dict::{SiftCDictC, SiftCSortedC, SiftColValueC, cdict_slice};
 use crate::host_helpers::host_alloc;
 use crate::views::CDictView;
 use core::cmp::Ordering;

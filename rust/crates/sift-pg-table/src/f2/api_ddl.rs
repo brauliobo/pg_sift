@@ -1,5 +1,4 @@
 use crate::common::rs_void;
-use crate::leaf::aux::scan_rel as sift_pg_tbl_scan_rel;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_pg_base::pg::McxtOps;
