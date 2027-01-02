@@ -91,6 +91,7 @@ const fn elem_bytes(tag: u8) -> usize {
     }
 }
 
+#[inline]
 fn put_be(dst: &mut [u8], v: u64, n: usize) {
     for (i, slot) in dst.iter_mut().take(n).enumerate() {
         *slot = (v >> (8 * (n - 1 - i))) as u8;
@@ -109,6 +110,7 @@ impl SiftBound {
         self.ncomp = 0;
     }
 
+    #[inline]
     pub fn has_tid(&self) -> bool {
         let mut rest = &self.bytes[..self.len as usize];
         while let Some(&tag) = rest.first() {
@@ -120,6 +122,7 @@ impl SiftBound {
         false
     }
 
+    #[inline]
     fn push_tagged(&mut self, tag: u8, payload: Option<(u64, usize)>) -> bool {
         let len = self.len as usize;
         self.bytes[len] = tag;

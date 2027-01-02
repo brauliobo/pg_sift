@@ -191,12 +191,13 @@ impl CRowBuf {
     }
 
     /// Makes room for `extra` more rows.
+    #[inline]
     pub(super) fn reserve(&mut self, extra: usize) -> Result<(), SiftError> {
-        let most = sift_r3_rb_row_cap() as u64;
         let (kept, need) = (self.0.max.max(0) as usize, self.rows() as u64 + extra as u64);
         if need <= kept as u64 {
             return Ok(());
         }
+        let most = sift_r3_rb_row_cap() as u64;
         if need > most {
             return Err(over_capacity("rows", most));
         }
@@ -232,13 +233,14 @@ impl CRowBuf {
     }
 
     /// Makes room for `need` elements in column `c` of a group.
+    #[inline]
     pub(crate) fn reserve_elems(&mut self, c: usize, need: u64) -> Result<(), SiftError> {
-        let (most, nc) = (sift_r3_rb_elem_cap(), self.columns());
         // SAFETY: a buffer with groups has a room per column.
-        let kept = unsafe { opt_slice(self.0.ecap, nc)[c] } as usize;
+        let kept = unsafe { *self.0.ecap.add(c) } as usize;
         if need <= kept as u64 {
             return Ok(());
         }
+        let most = sift_r3_rb_elem_cap();
         if need > most {
             return Err(over_capacity("elements of a group", most));
         }
@@ -246,7 +248,7 @@ impl CRowBuf {
         self.grow_column(c, kept, room)?;
         self.0.mem_bytes += (room - kept) as u64 * u64::from(value_slot_bytes(self.kinds()[c]));
         // SAFETY: as above.
-        unsafe { opt_slice_mut(self.0.ecap, nc)[c] = room as u32 };
+        unsafe { *self.0.ecap.add(c) = room as u32 };
         Ok(())
     }
 
@@ -347,6 +349,7 @@ impl CRowBuf {
     }
 
     /// Begins a row after the last one; it counts when `end_row` ends it.
+    #[inline]
     fn begin_row(&mut self, head: RowHead, key: &Key) -> Result<usize, SiftError> {
         self.reserve(1)?;
         let (room, at) = (self.0.max as usize, self.rows());
@@ -363,6 +366,7 @@ impl CRowBuf {
 
     /// Makes room for `count` elements of the row that is being added in the group at place `at`, and returns the place
     /// of the first one.
+    #[inline]
     fn begin_elems(&mut self, at: usize, count: usize) -> Result<usize, SiftError> {
         let first = self.elems(self.groups()[at] as usize);
         for place in 0..self.members(at).len() {
@@ -372,6 +376,7 @@ impl CRowBuf {
     }
 
     /// Ends the elements of row `row` in group `g`, which are `count`.
+    #[inline]
     fn end_elems(&mut self, g: usize, row: usize, count: usize) -> Result<(), SiftError> {
         let (first, room) = (self.elems(g), self.0.max as usize + 1);
         // SAFETY: a group has a start more than there is room for rows, and a number of elements.
@@ -491,32 +496,55 @@ impl CRowBuf {
                     let src_null_p = from.entry_at(NonNull::new(from.0.isnull), c).unwrap_or(ptr::null_mut());
                     let dst_null_p = self.entry_at(NonNull::new(self.0.isnull), c).unwrap_or(ptr::null_mut());
                     let dst_tag_p = self.entry_at(NonNull::new(self.0.tag), c).unwrap_or(ptr::null_mut());
-                    if is_num
-                        && !from_xpay
+                    if !from_xpay
                         && !self_xpay
                         && !src_null_p.is_null()
                         && !dst_null_p.is_null()
                         && !dst_tag_p.is_null()
                     {
                         let src_tag_p = from.entry_at(NonNull::new(from.0.tag), c).unwrap_or(ptr::null_mut());
-                        let is_int = kind == SIFT_CELL_INT as c_int;
-                        let src_i = from.entry_at(NonNull::new(from.0.i), c).unwrap_or(ptr::null_mut());
-                        let dst_i = self.entry_at(NonNull::new(self.0.i), c).unwrap_or(ptr::null_mut());
-                        let src_f = from.entry_at(NonNull::new(from.0.f), c).unwrap_or(ptr::null_mut());
-                        let dst_f = self.entry_at(NonNull::new(self.0.f), c).unwrap_or(ptr::null_mut());
                         for elem in 0..count {
-                            let isnull = *src_null_p.add(begin + elem);
-                            dst_null_p.add(first + elem).write(isnull);
+                            dst_null_p.add(first + elem).write(*src_null_p.add(begin + elem));
                             dst_tag_p.add(first + elem).write(if src_tag_p.is_null() {
                                 0
                             } else {
                                 *src_tag_p.add(begin + elem)
                             });
-                            if is_int {
-                                dst_i.add(first + elem).write(if isnull { 0 } else { *src_i.add(begin + elem) });
-                            } else {
-                                dst_f.add(first + elem).write(if isnull { 0.0 } else { *src_f.add(begin + elem) });
+                        }
+                        if is_num {
+                            let is_int = kind == SIFT_CELL_INT as c_int;
+                            let src_i = from.entry_at(NonNull::new(from.0.i), c).unwrap_or(ptr::null_mut());
+                            let dst_i = self.entry_at(NonNull::new(self.0.i), c).unwrap_or(ptr::null_mut());
+                            let src_f = from.entry_at(NonNull::new(from.0.f), c).unwrap_or(ptr::null_mut());
+                            let dst_f = self.entry_at(NonNull::new(self.0.f), c).unwrap_or(ptr::null_mut());
+                            for elem in 0..count {
+                                let isnull = *src_null_p.add(begin + elem);
+                                if is_int {
+                                    dst_i.add(first + elem).write(if isnull { 0 } else { *src_i.add(begin + elem) });
+                                } else {
+                                    dst_f.add(first + elem).write(if isnull { 0.0 } else { *src_f.add(begin + elem) });
+                                }
                             }
+                        } else {
+                            let src_s = from.entry_at(NonNull::new(from.0.s), c).unwrap_or(ptr::null_mut());
+                            let src_len = from.entry_at(NonNull::new(from.0.slen), c).unwrap_or(ptr::null_mut());
+                            let dst_s = self.entry_at(NonNull::new(self.0.s), c).unwrap_or(ptr::null_mut());
+                            let dst_len = self.entry_at(NonNull::new(self.0.slen), c).unwrap_or(ptr::null_mut());
+                            let arena = &mut *self.0.strs.as_mut_ptr().cast();
+                            let mut added = 0u64;
+                            for elem in 0..count {
+                                if *src_null_p.add(begin + elem) {
+                                    dst_s.add(first + elem).write(ptr::null());
+                                    dst_len.add(first + elem).write(0);
+                                } else {
+                                    let len = *src_len.add(begin + elem);
+                                    let bytes = opt_slice((*src_s.add(begin + elem)).cast(), len as usize);
+                                    dst_s.add(first + elem).write(sift_str_arena_copy(arena, bytes).as_ptr().cast());
+                                    dst_len.add(first + elem).write(len);
+                                    added += u64::from(len) + 1;
+                                }
+                            }
+                            self.0.mem_bytes += added;
                         }
                     } else {
                         for elem in 0..count {

@@ -44,6 +44,7 @@ impl Arena {
         self.open = 0;
     }
 
+    #[inline]
     pub fn copy(&mut self, bytes: &[u8]) -> Result<Span, Full> {
         if bytes.is_empty() {
             return Ok(Span::default());
@@ -55,6 +56,7 @@ impl Arena {
         Ok(Span { chunk: chunk as u32, at, len: bytes.len() as u32 })
     }
 
+    #[inline]
     fn room_for(&mut self, need: usize) -> Result<usize, Full> {
         let last = self.chunks.len();
         if need > CHUNK / 4 {
@@ -68,6 +70,8 @@ impl Arena {
         Ok(self.open)
     }
 
+    #[cold]
+    #[inline(never)]
     fn add_chunk(&mut self, room: usize) -> Result<(), Full> {
         self.chunks.push(BudgetVec::collect(&self.budget, room, [])?);
         Ok(())

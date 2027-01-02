@@ -119,39 +119,6 @@ fn part_put_strides(out: &mut CPartBuf, time: &CColIn, cnt: c_int) -> Result<(),
     }
 }
 #[inline]
-fn value_string_bytes(col: &CColIn, v: u32) -> u64 {
-    unsafe {
-        let n = v as usize + 1;
-        let sl = opt_slice(col.slen, n).last().copied().unwrap_or_default() as u64;
-        let xl = col_in_xplen(col, n).last().copied().unwrap_or_default() as u64;
-        sl + xl
-    }
-}
-fn row_string_bytes(rows: &CRows, r: c_int) -> u64 {
-    unsafe {
-        let cols = opt_slice(rows.cols, rows.ncols as usize);
-        let mut bytes = 0u64;
-        for col in cols {
-            if !col.eoff.is_null() {
-                continue;
-            }
-            if col.group1 > 0 {
-                let eoff = cols[col.group1 as usize - 1].eoff;
-                if !eoff.is_null() {
-                    let offsets = opt_slice(eoff, rows.nrows as usize + 1);
-                    let (e0, e1) = (offsets[r as usize], offsets[r as usize + 1]);
-                    for e in e0..e1 {
-                        bytes += value_string_bytes(col, e);
-                    }
-                    continue;
-                }
-            }
-            bytes += value_string_bytes(col, r as u32);
-        }
-        bytes
-    }
-}
-#[inline]
 fn slice_len(cols: &[CColIn], c: usize, cnt: c_int) -> c_int {
     let group = cols[c].group1;
     if group <= 0 {
@@ -205,14 +172,26 @@ pub fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, SiftErr
         let mut flat_inline: [&[u32]; 8] = [&[]; 8];
         let mut flat_inline_n = 0usize;
         let mut flat_spill: Vec<&[u32]> = Vec::new();
+        let mut group_eoffs: Vec<&[u32]> = Vec::new();
+        let mut elem_lens: Vec<(&[u32], &[u32])> = Vec::new();
         let mut has_groups = false;
         for col in cols {
             if !col.eoff.is_null() {
                 has_groups = true;
+                group_eoffs.push(opt_slice(col.eoff, nrows + 1));
                 continue;
             }
             if col.group1 > 0 && !cols[col.group1 as usize - 1].eoff.is_null() {
                 has_groups = true;
+                let offsets = opt_slice(cols[col.group1 as usize - 1].eoff, nrows + 1);
+                let nelems = offsets[nrows] as usize;
+                if !col.slen.is_null() {
+                    elem_lens.push((offsets, opt_slice(col.slen, nelems)));
+                }
+                let xplen = col_in_xplen(col, nelems);
+                if !xplen.is_empty() {
+                    elem_lens.push((offsets, xplen));
+                }
                 continue;
             }
             if !col.slen.is_null() {
@@ -223,8 +202,8 @@ pub fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, SiftErr
                 push_lens(&mut flat_inline, &mut flat_inline_n, &mut flat_spill, xplen);
             }
         }
+        let flat_lens: &[&[u32]] = if flat_spill.is_empty() { &flat_inline[..flat_inline_n] } else { &flat_spill };
         if !has_groups {
-            let flat_lens: &[&[u32]] = if flat_spill.is_empty() { &flat_inline[..flat_inline_n] } else { &flat_spill };
             if flat_lens.is_empty() {
                 to = lim;
             } else if let [only] = flat_lens {
@@ -250,14 +229,25 @@ pub fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, SiftErr
                 }
             }
         } else {
+            let from_u = from as usize;
             for cur in from..lim {
-                let fits = cols.iter().all(|col| {
-                    let offsets = opt_slice(col.eoff, nrows + 1);
-                    offsets.is_empty()
-                        || u64::from(offsets[cur as usize + 1] - offsets[from as usize]) <= SIFT_GRANULE_ROWS as u64
-                });
-                bytes += row_string_bytes(rows, cur);
-                if !fits || (cur > from && bytes > max_bytes) {
+                let cu = cur as usize;
+                let fits = group_eoffs
+                    .iter()
+                    .all(|offsets| u64::from(offsets[cu + 1] - offsets[from_u]) <= SIFT_GRANULE_ROWS as u64);
+                if !fits {
+                    break;
+                }
+                for lens in flat_lens {
+                    bytes += u64::from(lens[cu]);
+                }
+                for &(offsets, lens) in &elem_lens {
+                    let (e0, e1) = (offsets[cu] as usize, offsets[cu + 1] as usize);
+                    for &len in &lens[e0..e1] {
+                        bytes += u64::from(len);
+                    }
+                }
+                if cur > from && bytes > max_bytes {
                     break;
                 }
                 to = cur + 1;
