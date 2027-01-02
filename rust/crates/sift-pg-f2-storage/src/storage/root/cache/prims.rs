@@ -30,7 +30,7 @@ pub struct PlanPreaggView<'a> {
     pub cov_loaded: u64,
     pub cov: &'a [f64; SIFT_PREAGG_MAX_CUBES],
 }
-pub(super) unsafe fn cache_env(rel: &HostRel) -> F2CacheEnv {
+pub(super) fn cache_env(rel: &HostRel) -> F2CacheEnv {
     let mut c = leaf::RootCacheEnv::default();
     unsafe {
         crate::f2::storage::common::pg_rs_call(rel.as_ptr(), |eb| leaf::f2r_cache_env(rel.as_ptr(), &mut c, eb));
@@ -51,7 +51,7 @@ pub(super) unsafe fn cache_env(rel: &HostRel) -> F2CacheEnv {
 }
 pub(super) use leaf::f2r_cache_init as sift_f2s3_cache_init_cx_try;
 pub(super) use leaf::f2r_cache_note;
-pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
+pub(super) fn sift_f2s3_cache_read_dir_try(
     rel: &HostRel,
     meta: &mut CShmIndexMeta,
     mr: &mut CSiftManifestRead,
@@ -76,13 +76,13 @@ pub(crate) fn cache_meta_shm(rel: &HostRel) -> Result<CShmIndexMeta, sift_host::
     }
 }
 pub(super) use leaf::f2r_scope_map_size;
-pub(super) unsafe fn cache_scope_map_key(m: &[u8]) -> leaf::RootScopeMapKey {
+pub(super) fn cache_scope_map_key(m: &[u8]) -> leaf::RootScopeMapKey {
     let mut c = leaf::RootScopeMapKey::default();
     unsafe { leaf::f2r_scope_map_key(m.as_ptr().cast(), &mut c) };
     c
 }
 
-pub(super) unsafe fn sift_f2s3_cache_scope_map_read(
+pub(super) fn sift_f2s3_cache_scope_map_read(
     m: &[u8],
     ord: c_int,
     meta_gen: u64,
@@ -117,7 +117,7 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_read(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_cache_scope_map_write(
+pub(super) fn sift_f2s3_cache_scope_map_write(
     dst: &mut [u8],
     ord: c_int,
     meta_gen: u64,
@@ -141,7 +141,7 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_write(
     };
 }
 
-pub(super) unsafe fn sift_f2s3_cache_preagg_get<'a>(
+pub(super) fn sift_f2s3_cache_preagg_get<'a>(
     pa: Option<&'a PlanPreaggHdr>,
     part_gen: u64,
     header_blk: u32,
@@ -168,7 +168,7 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_get<'a>(
     })
 }
 
-pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
+pub(super) fn sift_f2s3_cache_preagg_put_try(
     sr: &mut CSiftPlanSnapshot,
     part_gen: u64,
     header_blk: u32,
@@ -181,10 +181,10 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cube_sz = leaf::f2r_cube_size();
-        let old = sr.preagg.cast::<PlanPreaggHdr>();
+        let old = sr.preagg_ptr().cast::<PlanPreaggHdr>();
         let nc = ncubes.clamp(0, SIFT_PREAGG_MAX_CUBES as c_int);
         let total = size_of::<PlanPreaggHdr>() + (nc as usize) * cube_sz;
-        let raw = sift_pg_base::pg::mcxt::pg_alloc_in(sr.cx.cast(), total, true)?.cast::<core::ffi::c_void>();
+        let raw = sift_pg_base::pg::mcxt::pg_alloc_in(sr.cx().cast(), total, true)?.cast::<core::ffi::c_void>();
         let pa = &mut *raw.cast::<PlanPreaggHdr>();
         pa.part_gen = part_gen;
         pa.header_blk = header_blk;
@@ -201,12 +201,12 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
             pa.cov = *c;
         }
         if !phys.is_empty() {
-            let prow = alloc_typed_in::<i16>(sr.cx.cast(), phys.len(), false).inspect_err(|_| pg_free(raw))?;
+            let prow = alloc_typed_in::<i16>(sr.cx().cast(), phys.len(), false).inspect_err(|_| pg_free(raw))?;
             sift_pg_base::guard::copy_opt(phys.as_ptr(), prow.cast::<i16>(), phys.len());
             pa.nphys = phys.len() as c_int;
             pa.phys = prow.cast();
         }
-        sr.preagg = raw;
+        sr.set_preagg_ptr(raw);
         if let Some(old_ref) = old.as_mut() {
             sift_f2s3_cache_preagg_free(old_ref);
         }
@@ -234,7 +234,7 @@ pub(super) fn sift_f2s3_cache_preagg_set_cov(
         p.cov_loaded |= 1u64 << (cube as u32);
     }
 }
-pub(super) unsafe fn sift_f2s3_cache_preagg_free(p: &mut PlanPreaggHdr) {
+pub(super) fn sift_f2s3_cache_preagg_free(p: &mut PlanPreaggHdr) {
     unsafe {
         if !p.phys.is_null() {
             pg_free(p.phys);

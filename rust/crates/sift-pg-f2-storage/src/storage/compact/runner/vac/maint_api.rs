@@ -76,7 +76,7 @@ pub fn l0_threshold(rel: &HostRel) -> u32 {
 }
 pub fn sift_f2_l0_crowded(rel: &HostRel) -> bool {
     let mut n = 0u32;
-    let l0 = unsafe { sift_plan_cache_l0_count(rel, &mut n) };
+    let l0 = sift_plan_cache_l0_count(rel, &mut n);
     sift_compact_l0_crowded_count(l0, n)
 }
 pub fn single_dead_l0(rel: &HostRel, e: &CSiftPartitionEntry) -> bool {

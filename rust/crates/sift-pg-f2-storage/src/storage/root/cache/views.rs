@@ -28,26 +28,24 @@ pub fn sift_plan_card_get(s: &CSiftPlanSnapshot) -> Option<&SiftCardStatsView> {
     // SAFETY: `card_view` is null or the view that `sift_plan_card_put` stored with the snapshot.
     unsafe { s.card_view.cast::<SiftCardStatsView>().as_ref() }
 }
-pub unsafe fn sift_plan_card_put(
+pub fn sift_plan_card_put(
     sr: &mut CSiftPlanSnapshot,
     view: Option<&SiftCardStatsView>,
     card_cx: Option<McxtRef<'_>>,
     schema_hash: u32,
     sampled: &[CPlanCardPart],
 ) {
-    unsafe {
-        sift_plan_card_replace(sr, card_cx);
-        sr.card_view = view.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut().cast());
-        sr.card_built = true;
-        sr.card_schema_hash = schema_hash;
-        sr.card_version = sr.manifest_version;
-        sr.card_live_rows = sr.total_rows.saturating_sub(sr.total_dead);
-        sr.card_nparts = sr.total_nparts() as u32;
-        let ns = sampled.len().min(sr.card_sampled.len());
-        sr.card_nsampled = ns as c_int;
-        sr.card_sampled[..ns].copy_from_slice(&sampled[..ns]);
-        sift_plan_snapshot_account(sr);
-    }
+    sift_plan_card_replace(sr, card_cx);
+    sr.card_view = view.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut().cast());
+    sr.card_built = true;
+    sr.card_schema_hash = schema_hash;
+    sr.card_version = sr.manifest_version;
+    sr.card_live_rows = sr.total_rows.saturating_sub(sr.total_dead);
+    sr.card_nparts = sr.total_nparts() as u32;
+    let ns = sampled.len().min(sr.card_sampled.len());
+    sr.card_nsampled = ns as c_int;
+    sr.card_sampled[..ns].copy_from_slice(&sampled[..ns]);
+    sift_plan_snapshot_account(sr);
 }
 pub unsafe extern "C" fn sift_plan_scope_map_get(
     snap: *const CSiftPlanSnapshot,
@@ -62,7 +60,7 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
     unsafe {
         leaf::f2r_visit_plan_scope_map_get();
         let s = &*snap;
-        if s.scope_maps.is_null() {
+        if s.scope_maps_ptr().is_null() {
             return false;
         }
         let i = scope_position(s, ord);
@@ -70,7 +68,7 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
             return false;
         }
         let elem_sz = f2r_scope_map_size();
-        let m = crate::guard::opt_slice(s.scope_maps.cast::<u8>().add((i as usize) * elem_sz), elem_sz);
+        let m = crate::guard::opt_slice(s.scope_maps_ptr().cast::<u8>().add((i as usize) * elem_sz), elem_sz);
         sift_f2s3_cache_scope_map_read(
             m,
             ord,
@@ -120,12 +118,11 @@ pub unsafe fn sift_plan_scope_map_put(
             return;
         }
         let elem_sz = f2r_scope_map_size();
-        if sr.scope_maps.is_null() {
+        if sr.scope_maps_ptr().is_null() {
             pg_rs_call(ptr::null_mut(), |eb| {
                 run_ffi(eb, || {
-                    sr.scope_maps =
-                        sift_pg_base::pg::mcxt::pg_alloc_in(sr.cx.cast(), n as usize * elem_sz, true)?.cast();
-                    sr.nscope_maps = n;
+                    let ptr = sift_pg_base::pg::mcxt::pg_alloc_in(sr.cx().cast(), n as usize * elem_sz, true)?.cast();
+                    sr.set_scope_maps(ptr, n);
                     Ok(())
                 })
             });
@@ -133,7 +130,7 @@ pub unsafe fn sift_plan_scope_map_put(
         }
         let i = scope_position(sr, ord);
         if i >= 0 {
-            let dst = crate::guard::opt_slice_mut(sr.scope_maps.cast::<u8>().add((i as usize) * elem_sz), elem_sz);
+            let dst = crate::guard::opt_slice_mut(sr.scope_maps_ptr().cast::<u8>().add((i as usize) * elem_sz), elem_sz);
             sift_f2s3_cache_scope_map_write(
                 dst,
                 ord,
@@ -148,25 +145,18 @@ pub unsafe fn sift_plan_scope_map_put(
     }
 }
 
-pub unsafe fn sift_plan_preagg_get<'a>(
+pub fn sift_plan_preagg_get<'a>(
     snap: &'a CSiftPlanSnapshot,
     part_gen: u64,
     header_blk: u32,
     schema_hash: u32,
     nphys: c_int,
 ) -> Option<PlanPreaggView<'a>> {
-    unsafe {
-        sift_f2s3_cache_preagg_get(
-            snap.preagg.cast::<super::prims::PlanPreaggHdr>().as_ref(),
-            part_gen,
-            header_blk,
-            schema_hash,
-            nphys,
-        )
-    }
+    let hdr = unsafe { snap.preagg_ptr().cast::<super::prims::PlanPreaggHdr>().as_ref() };
+    sift_f2s3_cache_preagg_get(hdr, part_gen, header_blk, schema_hash, nphys)
 }
 
-pub unsafe fn sift_plan_preagg_put(
+pub fn sift_plan_preagg_put(
     sr: &mut CSiftPlanSnapshot,
     part_gen: u64,
     header_blk: u32,
@@ -181,10 +171,10 @@ pub unsafe fn sift_plan_preagg_put(
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_f2s3_cache_preagg_put_try(sr, part_gen, header_blk, schema_hash, ncubes, cubes, phys, cov_loaded, cov)
         });
-        sift_plan_snapshot_account(sr);
     }
+    sift_plan_snapshot_account(sr);
 }
-pub unsafe fn sift_plan_preagg_set_cov(
+pub fn sift_plan_preagg_set_cov(
     sr: &mut CSiftPlanSnapshot,
     part_gen: u64,
     header_blk: u32,
@@ -192,14 +182,6 @@ pub unsafe fn sift_plan_preagg_set_cov(
     cube: c_int,
     cov: f64,
 ) {
-    unsafe {
-        sift_f2s3_cache_preagg_set_cov(
-            sr.preagg.cast::<super::prims::PlanPreaggHdr>().as_mut(),
-            part_gen,
-            header_blk,
-            schema_hash,
-            cube,
-            cov,
-        );
-    }
+    let hdr = unsafe { sr.preagg_ptr().cast::<super::prims::PlanPreaggHdr>().as_mut() };
+    sift_f2s3_cache_preagg_set_cov(hdr, part_gen, header_blk, schema_hash, cube, cov);
 }

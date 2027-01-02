@@ -62,14 +62,14 @@ pub struct CSiftPlanSnapshot {
     pub part_id_mask: u32,
     pub nscopes: c_int,
     pub scopes: *mut CSiftManifestScopeRef,
-    pub scope_maps: *mut c_void,
-    pub nscope_maps: c_int,
-    pub preagg: *mut c_void,
+    scope_maps: *mut c_void,
+    nscope_maps: c_int,
+    preagg: *mut c_void,
     pub card_view: *mut c_void,
-    pub card_cx: *mut sift_abi::HostMemCtx,
+    card_cx: *mut sift_abi::HostMemCtx,
     pub lifecycle_id: u64,
-    pub card_cb: [usize; 3],
-    pub card_old: *mut sift_abi::HostMemCtx,
+    card_cb: [usize; 3],
+    card_old: *mut sift_abi::HostMemCtx,
     pub card_built: bool,
     pub card_schema_hash: u32,
     pub card_version: u64,
@@ -79,7 +79,7 @@ pub struct CSiftPlanSnapshot {
     pub card_sampled: [crate::types::CPlanCardPart; 16],
     pub checked_plan: u64,
     pub slabs_in_memory: bool,
-    pub cx: *mut sift_abi::HostMemCtx,
+    cx: *mut sift_abi::HostMemCtx,
     pub size: usize,
     pub pins: c_int,
     pub retired: bool,
@@ -186,6 +186,56 @@ impl CSiftPlanSnapshot {
     #[inline]
     pub fn partition_manifest_gen(&self, pi: usize) -> u64 {
         self.list(pi).map_or(0, |list| list.manifest_gen)
+    }
+
+    #[inline]
+    pub const fn cx(&self) -> *mut sift_abi::HostMemCtx {
+        self.cx
+    }
+
+    #[inline]
+    pub fn set_cx(&mut self, cx: *mut sift_abi::HostMemCtx) {
+        self.cx = cx;
+    }
+
+    #[inline]
+    pub const fn preagg_ptr(&self) -> *mut c_void {
+        self.preagg
+    }
+
+    #[inline]
+    pub fn set_preagg_ptr(&mut self, p: *mut c_void) {
+        self.preagg = p;
+    }
+
+    #[inline]
+    pub const fn scope_maps_ptr(&self) -> *mut c_void {
+        self.scope_maps
+    }
+
+    #[inline]
+    pub const fn nscope_maps(&self) -> c_int {
+        self.nscope_maps
+    }
+
+    #[inline]
+    pub fn set_scope_maps(&mut self, ptr: *mut c_void, n: c_int) {
+        self.scope_maps = ptr;
+        self.nscope_maps = n;
+    }
+
+    #[inline]
+    pub fn set_lifecycle_state(
+        &mut self,
+        pins: c_int,
+        retired: bool,
+        card_cx: *mut sift_abi::HostMemCtx,
+        card_old: *mut sift_abi::HostMemCtx,
+    ) {
+        self.pins = pins;
+        self.retired = retired;
+        self.card_cx = card_cx;
+        self.card_old = card_old;
     }
 
     /// Visits the part descriptors of partition `pi` in order.
