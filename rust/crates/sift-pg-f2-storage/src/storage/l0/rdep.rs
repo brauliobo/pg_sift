@@ -97,8 +97,9 @@ pub fn sift_rdep_add_hash(b: Option<&mut SiftRdepBuilder>, domain: u8, binding_i
     let idx = builder.nrecs as usize;
     builder.nrecs += 1;
     unsafe {
-        *builder.recs.add(idx) = SiftRdepRec { binding_id, key_hash, key_off: 0, slice_id, key_len: 0, domain, pad: 0 }
-    };
+        crate::f2::storage::common::raw_slice_mut(builder.recs, idx + 1)[idx] =
+            SiftRdepRec { binding_id, key_hash, key_off: 0, slice_id, key_len: 0, domain, pad: 0 };
+    }
 }
 pub fn sift_rdep_add_i64(b: Option<&mut SiftRdepBuilder>, domain: u8, binding_id: u64, key: i64, slice_id: u32) {
     {
@@ -146,11 +147,13 @@ pub fn sift_rdep_add_composite(
             builder.overflow = true;
             return;
         };
-        sift_pg_base::guard::write_slice(builder.keys.add(off as usize).cast(), &bytes);
+        crate::f2::storage::common::raw_slice_mut(builder.keys.cast::<u8>(), builder.keys_cap as usize)
+            [off as usize..off as usize + bytes.len()]
+            .copy_from_slice(&bytes);
         builder.keys_len += need;
         let idx = builder.nrecs as usize;
         builder.nrecs += 1;
-        *builder.recs.add(idx) =
+        crate::f2::storage::common::raw_slice_mut(builder.recs, idx + 1)[idx] =
             SiftRdepRec { binding_id, key_hash, key_off: off, slice_id, key_len: need as u16, domain, pad: 0 };
     }
 }

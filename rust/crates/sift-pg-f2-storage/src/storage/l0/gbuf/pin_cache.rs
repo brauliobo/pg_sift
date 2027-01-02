@@ -292,13 +292,14 @@ pub fn sift_r3_gbuf_single_row<'a>(
         let (tid, xmin, cmin) = (rows.tids()[row], rows.xmins()[row], rows.cmins()[row]);
         let (gb, _mcxt) = sift_r3_gb_single_row_init_try(rel, part_id, l0_head, tid, ncols as u16)?;
         let res: Result<(), SiftError> = (|| {
+            let nc = ncols.max(1);
             let tids_p = scope_alloc(8, false)?.leak().as_mut_ptr().cast::<u64>();
-            let col_dec = scope_alloc(ncols.max(1), true)?.leak().as_mut_ptr().cast::<bool>();
-            let col_i = scope_alloc(ncols.max(1) * 8, true)?.leak().as_mut_ptr().cast::<*mut i64>();
-            let col_f = scope_alloc(ncols.max(1) * 8, true)?.leak().as_mut_ptr().cast::<*mut f64>();
-            let col_s = scope_alloc(ncols.max(1) * 8, true)?.leak().as_mut_ptr().cast::<*mut CStrCell>();
-            let col_tag = scope_alloc(ncols.max(1) * 8, true)?.leak().as_mut_ptr().cast::<*mut u8>();
-            let col_isnull = scope_alloc(ncols.max(1) * 8, true)?.leak().as_mut_ptr().cast::<*mut bool>();
+            let col_dec = crate::storage::granule::ScopeSlice::<bool>::zeroed(nc)?.leak();
+            let col_i = crate::storage::granule::ScopeSlice::<*mut i64>::zeroed(nc)?.leak();
+            let col_f = crate::storage::granule::ScopeSlice::<*mut f64>::zeroed(nc)?.leak();
+            let col_s = crate::storage::granule::ScopeSlice::<*mut CStrCell>::zeroed(nc)?.leak();
+            let col_tag = crate::storage::granule::ScopeSlice::<*mut u8>::zeroed(nc)?.leak();
+            let col_isnull = crate::storage::granule::ScopeSlice::<*mut bool>::zeroed(nc)?.leak();
             *tids_p = tid;
             gb.tids.set(tids_p);
             gb.tids_sorted.set(true);
@@ -309,34 +310,34 @@ pub fn sift_r3_gbuf_single_row<'a>(
                 gb.single_xmin = xmin;
                 gb.single_cmin = cmin;
             }
-            gb.col_decoded = col_dec;
-            gb.col_i = col_i;
-            gb.col_f = col_f;
-            gb.col_s = col_s;
-            gb.col_tag = col_tag;
-            gb.col_isnull = col_isnull;
+            gb.col_decoded = col_dec.as_mut_ptr();
+            gb.col_i = col_i.as_mut_ptr();
+            gb.col_f = col_f.as_mut_ptr();
+            gb.col_s = col_s.as_mut_ptr();
+            gb.col_tag = col_tag.as_mut_ptr();
+            gb.col_isnull = col_isnull.as_mut_ptr();
             let mut exc_payloads: Vec<Option<&[u8]>> = vec![None; ncols];
             for &c in layout.top() {
                 let cell = rows.cell(c, row);
-                *col_dec.add(c) = true;
+                col_dec[c] = true;
                 let isnull = scope_alloc(1, false)?.leak().as_mut_ptr().cast::<bool>();
                 *isnull = cell.value.is_none();
-                *col_isnull.add(c) = isnull;
+                col_isnull[c] = isnull;
                 if cell.tag != 0 {
                     let tag = scope_alloc(1, false)?.leak().as_mut_ptr().cast::<u8>();
                     *tag = cell.tag;
-                    *col_tag.add(c) = tag;
+                    col_tag[c] = tag;
                 }
                 match layout.kinds()[c] {
                     Kind::Int => {
                         let value = scope_alloc(8, false)?.leak().as_mut_ptr().cast::<i64>();
                         *value = cell.int().unwrap_or(0);
-                        *col_i.add(c) = value;
+                        col_i[c] = value;
                     }
                     Kind::Float => {
                         let value = scope_alloc(8, false)?.leak().as_mut_ptr().cast::<f64>();
                         *value = if let Some(Value::Float(value)) = cell.value { value } else { 0.0 };
-                        *col_f.add(c) = value;
+                        col_f[c] = value;
                     }
                     Kind::Text => {
                         let value = scope_alloc(size_of::<CStrCell>(), false)?.leak().as_mut_ptr().cast::<CStrCell>();
@@ -347,7 +348,7 @@ pub fn sift_r3_gbuf_single_row<'a>(
                             (*value).p = bytes;
                             (*value).len = text.len() as u32;
                         }
-                        *col_s.add(c) = value;
+                        col_s[c] = value;
                     }
                 }
                 if !cell.payload.is_empty() {
@@ -355,8 +356,9 @@ pub fn sift_r3_gbuf_single_row<'a>(
                 }
             }
             let rec_bytes = encode_single_row_granule_rec(ncols, &exc_payloads);
-            let rec_ptr = scope_alloc(rec_bytes.len(), false)?.leak().as_mut_ptr().cast::<c_char>();
-            opt_slice_mut(rec_ptr.cast::<u8>(), rec_bytes.len()).copy_from_slice(&rec_bytes);
+            let rec_sl = crate::storage::granule::ScopeSlice::<u8>::zeroed(rec_bytes.len())?.leak();
+            rec_sl.copy_from_slice(&rec_bytes);
+            let rec_ptr = rec_sl.as_mut_ptr().cast::<c_char>();
             gb.rec.set(rec_ptr);
             gb.view = sift_pg_base::zero::FromZeros::new_zeroed();
             let v = &mut gb.view;

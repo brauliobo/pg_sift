@@ -300,23 +300,27 @@ pub(crate) fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows: &CRows
                     cnt
                 ))?;
             }
-            let rec = w.gdata.data.add(data_off as usize);
+            let gu = g as usize;
+            let nc = w.nc as usize;
+            let gcap = w.gcap as usize;
+            let rec = &crate::f2::storage::common::raw_slice(w.gdata.data, w.gdata.len as usize)
+                [data_off as usize..data_off as usize + gran_len as usize];
             granule_summarize_impl(
                 g as u32,
                 cnt,
                 &gi,
-                sift_pg_base::guard::opt_slice(gcols, w.nc as usize),
-                sift_pg_base::guard::opt_slice(rec.cast(), gran_len as usize),
-                &mut *w.dir.add(g as usize),
-                &mut *w.tix.add(g as usize),
-                &mut *w.tid_end.add(g as usize),
-                sift_pg_base::guard::opt_slice_mut(w.zones_rm.add((g as usize) * (w.nc as usize)), w.nc as usize),
-                sift_pg_base::guard::opt_slice(w.range_types, w.nc as usize),
+                sift_pg_base::guard::opt_slice(gcols, nc),
+                rec,
+                &mut dir_sl[gu],
+                &mut crate::f2::storage::common::raw_slice_mut(w.tix, gcap)[gu],
+                &mut crate::f2::storage::common::raw_slice_mut(w.tid_end, gcap)[gu],
+                &mut crate::f2::storage::common::raw_slice_mut(w.zones_rm, gcap * nc)[gu * nc..(gu + 1) * nc],
+                sift_pg_base::guard::opt_slice(w.range_types, nc),
                 w.time_col,
-                &mut *w.tstride_off.add(g as usize),
+                &mut crate::f2::storage::common::raw_slice_mut(w.tstride_off, gcap + 1)[gu],
                 sift_pg_base::guard::opt_slice(rows.xmin.wrapping_add(from as usize), cnt as usize),
                 sift_pg_base::guard::opt_slice(rows.cmin.wrapping_add(from as usize), cnt as usize),
-                sift_pg_base::guard::opt_slice(w.dicts.cast(), w.nc as usize),
+                sift_pg_base::guard::opt_slice(w.dicts.cast(), nc),
                 &mut w.sum,
             )?;
             w.ng += 1;

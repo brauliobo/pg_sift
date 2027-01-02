@@ -188,7 +188,8 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
             (core::mem::size_of::<AggTotalsHdr>() as u64) + nc * (core::mem::size_of::<AggTotalsCol>() as u64);
         let total_bytes = hdr_bytes + nc * col_bytes;
         let buf = crate::storage::common::or_raise(sift_f2d_alloc_huge(None, total_bytes as usize, false));
-        let buf = buf.into_raw().cast::<u8>();
+        let buf_p = buf.into_raw().cast::<u8>();
+        let buf_sl = crate::f2::storage::common::raw_slice_mut(buf_p, total_bytes as usize);
         let hdr = AggTotalsHdr {
             magic: SIFT_AGG_TOTALS_MAGIC,
             version: SIFT_AGG_TOTALS_VERSION,
@@ -196,14 +197,15 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
             ngranules,
             flags: 0,
         };
-        ptr::write_unaligned(buf.cast::<AggTotalsHdr>(), hdr);
-        let cols_ptr = buf.add(core::mem::size_of::<AggTotalsHdr>()).cast::<AggTotalsCol>();
+        ptr::write_unaligned(buf_sl.as_mut_ptr().cast::<AggTotalsHdr>(), hdr);
+        let hdr_sz = core::mem::size_of::<AggTotalsHdr>();
+        let col_sz = core::mem::size_of::<AggTotalsCol>();
         for (k, tc) in br.cols.iter().enumerate() {
             let off = hdr_bytes + (k as u64) * col_bytes;
-            let dst = sift_pg_base::guard::opt_slice_mut(buf.add(off as usize), col_bytes as usize);
+            let dst = &mut buf_sl[off as usize..off as usize + col_bytes as usize];
             let copy_n = tc.sums.len().min(ngranules as usize) * core::mem::size_of::<GranSum>();
             sift_pg_base::guard::copy_opt(tc.sums.as_ptr().cast::<u8>(), dst.as_mut_ptr(), copy_n);
-            dst.split_at_mut(copy_n).1.fill(0);
+            dst[copy_n..].fill(0);
             let crc = crc32c(dst);
             let has_mm = (tc.flags & SIFT_AGGTOT_F_HAS_MINMAX) != 0;
             let col = AggTotalsCol {
@@ -220,10 +222,10 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
                 sums_crc: crc,
                 reserved: 0,
             };
-            ptr::write(cols_ptr.add(k), col);
+            ptr::write_unaligned(buf_sl[hdr_sz + k * col_sz..].as_mut_ptr().cast::<AggTotalsCol>(), col);
         }
         sift_pg_base::guard::write_opt(len_out, total_bytes);
-        buf.cast()
+        buf_p.cast()
     }
 }
 use crate::f2::storage::abi::plain::Plain;
@@ -347,6 +349,7 @@ pub fn sift_rs_part_agg_totals_join<'a>(
         let col_bytes = u64::from(total_ng) * (core::mem::size_of::<GranSum>() as u64);
         let total_bytes = hdr_bytes + u64::from(ncols) * col_bytes;
         let out = sift_f2d_alloc_huge(None, total_bytes as usize, false)?.into_raw().cast::<u8>();
+        let out_sl = crate::f2::storage::common::raw_slice_mut(out, total_bytes as usize);
         let ohdr = AggTotalsHdr {
             magic: SIFT_AGG_TOTALS_MAGIC,
             version: SIFT_AGG_TOTALS_VERSION,
@@ -354,12 +357,14 @@ pub fn sift_rs_part_agg_totals_join<'a>(
             ngranules: total_ng,
             flags: 0,
         };
-        ptr::write_unaligned(out.cast::<AggTotalsHdr>(), ohdr);
-        let ocols = out.add(core::mem::size_of::<AggTotalsHdr>()).cast::<AggTotalsCol>();
+        ptr::write_unaligned(out_sl.as_mut_ptr().cast::<AggTotalsHdr>(), ohdr);
+        let hdr_sz = core::mem::size_of::<AggTotalsHdr>();
+        let col_sz = core::mem::size_of::<AggTotalsCol>();
+        let gsum_sz = core::mem::size_of::<GranSum>();
         for k in 0..usize::from(ncols) {
             let c0k = &cols_arr[0][k];
             let off = hdr_bytes + (k as u64) * col_bytes;
-            let dst = out.add(off as usize).cast::<GranSum>();
+            let dst = &mut out_sl[off as usize..off as usize + col_bytes as usize];
             let mut acc = AggTotalsCol {
                 leaf: c0k.leaf,
                 kind: c0k.kind,
@@ -380,7 +385,8 @@ pub fn sift_rs_part_agg_totals_join<'a>(
                 let Some(ss) = sift_agg_totals_col_sums(&secs[i], hdrs[i], sc) else {
                     return Ok(None);
                 };
-                sift_pg_base::guard::write_slice(dst.add(goff), ss);
+                let nbytes = ss.len() * gsum_sz;
+                sift_pg_base::guard::copy_opt(ss.as_ptr().cast::<u8>(), dst[goff * gsum_sz..].as_mut_ptr(), nbytes);
                 goff += ss.len();
                 acc.flags |= sc.flags & (SIFT_AGGTOT_F_HAS_EXC | SIFT_AGGTOT_F_OVERFLOW);
                 acc.nn += sc.nn;
@@ -393,12 +399,8 @@ pub fn sift_rs_part_agg_totals_join<'a>(
                         acc.max = sc.max;
                         acc.flags |= SIFT_AGGTOT_F_HAS_MINMAX;
                     } else {
-                        if sc.min < acc.min {
-                            acc.min = sc.min;
-                        }
-                        if sc.max > acc.max {
-                            acc.max = sc.max;
-                        }
+                        acc.min = acc.min.min(sc.min);
+                        acc.max = acc.max.max(sc.max);
                     }
                 }
             }
@@ -406,8 +408,8 @@ pub fn sift_rs_part_agg_totals_join<'a>(
                 acc.min = 0;
                 acc.max = 0;
             }
-            acc.sums_crc = crc32c(sift_pg_base::guard::opt_slice(dst.cast::<u8>(), col_bytes as usize));
-            ptr::write(ocols.add(k), acc);
+            acc.sums_crc = crc32c(dst);
+            ptr::write_unaligned(out_sl[hdr_sz + k * col_sz..].as_mut_ptr().cast::<AggTotalsCol>(), acc);
         }
         let bytes = ptr::slice_from_raw_parts_mut(out, total_bytes as usize);
         Ok(sift_pg_base::pg::PgBox::from_raw(bytes))

@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
         }
         let mut dependent = false;
         let adict_sl = opt_slice(adict.cast::<Option<&SiftDictEnc>>(), n);
-        let out_sl = sift_pg_base::guard::opt_slice_mut(all.add(ncols), n_out);
+        let out_sl = &mut crate::f2::storage::common::raw_slice_mut(all, n)[ncols..ncols + n_out];
         let derived = derive_granule(b, &meta, g, cols_sl, adict_sl, nrows, sel_opt, out_sl, &mut dependent, &mut refs);
         (crate::host::bindings().preagg.sift_host_lookup_cache_reset_scratch)(b.cache);
         if derived {
@@ -119,8 +119,8 @@ pub unsafe extern "C" fn sift_derived_list_add(
         }
         let mut complete = false;
         if !b.pa.is_null() && !b.skip {
-            let off = (*cols.add(meta.group as usize)).eoff;
-            let nelems = (*off.add(nrows as usize) - *off) as u64;
+            let offs = sift_pg_base::guard::some_slice(cols_sl[meta.group as usize].eoff, nrows as usize + 1).unwrap();
+            let nelems = (offs[nrows as usize] - offs[0]) as u64;
             let gbytes = bytes.max(nelems * DERIVED_ELEMENT_BYTES);
             b.base_bytes += bytes;
             let pa = b.pa;

@@ -36,7 +36,7 @@ fn splice_add(s: &CStringInfoData, sp: &mut CChunkSplices, bytes: Option<&[u8]>,
     let (p, len) = bytes.map_or((ptr::null(), pad_len), |b| (b.as_ptr().cast(), b.len() as u32));
     unsafe {
         let idx = sp.n as usize;
-        *sp.v.add(idx) = CChunkSplice { at: s.len as u32, len, p };
+        crate::f2::storage::common::raw_slice_mut(sp.v, idx + 1)[idx] = CChunkSplice { at: s.len as u32, len, p };
         sp.n += 1;
         sp.bytes += len as u64;
     }
@@ -190,14 +190,12 @@ fn chunk_put_spliced_impl(
                     "Keep fewer or smaller values per row.",
                 ));
             }
+            let s_bytes = raw_slice(s.data.cast::<u8>(), s.len as usize);
             let mut at = 0u32;
             for &entry in splices.iter().take(sp.n as usize) {
-                let chunk_len = (entry.at - at) as u64;
+                let chunk_len = (entry.at - at) as usize;
                 if chunk_len > 0 {
-                    sift_pg_col::gran::host::part_buf_append(
-                        body,
-                        sift_pg_base::guard::opt_slice(s.data.add(at as usize), chunk_len as usize),
-                    )?;
+                    sift_pg_col::gran::host::part_buf_append(body, &s_bytes[at as usize..at as usize + chunk_len])?;
                 }
                 if !entry.p.is_null() {
                     if entry.len > 0 {
@@ -211,12 +209,8 @@ fn chunk_put_spliced_impl(
                 }
                 at = entry.at;
             }
-            let rem = (s.len as u32 - at) as u64;
-            if rem > 0 {
-                sift_pg_col::gran::host::part_buf_append(
-                    body,
-                    sift_pg_base::guard::opt_slice(s.data.add(at as usize), rem as usize),
-                )?;
+            if (at as usize) < s_bytes.len() {
+                sift_pg_col::gran::host::part_buf_append(body, &s_bytes[at as usize..])?;
             }
             Ok(())
         })();

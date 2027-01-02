@@ -345,38 +345,27 @@ pub unsafe extern "C" fn sift_skip_decl_take(pp: *mut *const c_char) -> u8 {
         if pp.is_null() {
             return 0;
         }
-        let mut p = (*pp).cast::<u8>();
+        let p = (*pp).cast::<u8>();
         if p.is_null() {
             return 0;
         }
+        let raw = core::ffi::CStr::from_ptr(p.cast()).to_bytes();
+        let trimmed = raw.trim_ascii_start();
         let mut flag = 0u8;
-        while (*p).is_ascii_whitespace() {
-            p = p.add(1);
-        }
-        if *p == b':' {
-            p = p.add(1);
-            while (*p).is_ascii_whitespace() {
-                p = p.add(1);
-            }
-            let match_kw = |ptr: *const u8, kw: &[u8]| -> bool {
-                for (i, &ch) in kw.iter().enumerate() {
-                    if *ptr.add(i) != ch {
-                        return false;
-                    }
-                }
-                let next = *ptr.add(kw.len());
-                next == 0 || next == b',' || next.is_ascii_whitespace()
+        if let Some(after_colon) = trimmed.strip_prefix(b":") {
+            let kw = after_colon.trim_ascii_start();
+            let is_kw = |name: &[u8]| {
+                kw.strip_prefix(name)
+                    .is_some_and(|rest| rest.first().is_none_or(|&b| b == b',' || b.is_ascii_whitespace()))
             };
-            if match_kw(p, b"bloom") {
+            if is_kw(b"bloom") {
                 flag = SKIP_DECL_BLOOM;
-            } else if match_kw(p, b"trigram") {
+            } else if is_kw(b"trigram") {
                 flag = SKIP_DECL_TRIGRAM;
             }
         }
-        while *p != 0 && *p != b',' {
-            p = p.add(1);
-        }
-        *pp = p.cast::<c_char>();
+        let end = raw.iter().position(|&b| b == b',').unwrap_or(raw.len());
+        *pp = raw[end..].as_ptr().cast::<c_char>();
         flag
     }
 }
@@ -401,14 +390,8 @@ pub fn sift_rs_skip_build(
         let off_max = sift_f2d_limit_skip_off_max();
         let (mut auto_cap, mut exp_cap) = (0u64, 0u64);
         sift_f2d_aux_skip_caps(budget, off_max, &mut auto_cap, &mut exp_cap);
-        let mut has_explicit = false;
-        if !skip_decl.is_null() {
-            for c in 0..ncols {
-                if *skip_decl.add(c) != 0 {
-                    has_explicit = true;
-                }
-            }
-        }
+        let decls = sift_pg_base::guard::some_slice(skip_decl, ncols).unwrap_or(&[]);
+        let has_explicit = decls.iter().any(|&d| d != 0);
         if budget == 0 && !has_explicit {
             return Ok(false);
         }
@@ -432,7 +415,7 @@ pub fn sift_rs_skip_build(
         let mut cands: Vec<Candidate> = Vec::new();
         for c in 0..ncols {
             let col = &cols[c];
-            let decl = if skip_decl.is_null() { 0 } else { *skip_decl.add(c) };
+            let decl = decls.get(c).copied().unwrap_or(0);
             let exp_bloom = (decl & SKIP_DECL_BLOOM) != 0;
             let exp_trigram = (decl & SKIP_DECL_TRIGRAM) != 0;
             if !col_eligible(col) || (budget == 0 && !exp_bloom && !exp_trigram) {

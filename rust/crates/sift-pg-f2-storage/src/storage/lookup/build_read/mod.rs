@@ -305,7 +305,8 @@ pub(super) fn mark_dependent(b: &mut SiftDerivedListBuild, g: u32) {
     unsafe {
         b.h.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
         if !b.dependent.is_null() {
-            *b.dependent.add((g / 8) as usize) |= 1u8 << (g % 8);
+            let byte_idx = (g / 8) as usize;
+            crate::f2::storage::common::raw_slice_mut(b.dependent, byte_idx + 1)[byte_idx] |= 1u8 << (g % 8);
             b.ndependent += 1;
         }
     }
@@ -337,10 +338,9 @@ fn map_list_key(
                 )
             })?;
         }
-        let off = *dict.off.add(key as usize);
-        let len = *dict.off.add(key as usize + 1) - off;
-        Ok(dict_intern(build, at, crate::guard::opt_slice(dict.bytes.add(off as usize).cast(), len as usize))
-            .map(i64::from))
+        let offs = sift_pg_base::guard::some_slice(dict.off, dict.n as usize + 1).unwrap_or(&[]);
+        let (off, end) = (offs[key as usize] as usize, offs[key as usize + 1] as usize);
+        Ok(dict_intern(build, at, &crate::guard::opt_slice(dict.bytes.cast::<u8>(), end)[off..]).map(i64::from))
     }
 }
 pub fn sift_derived_list_build_granule_current(b: &SiftDerivedListBuild, src: &SiftDerivedListPart, g: u32) -> bool {

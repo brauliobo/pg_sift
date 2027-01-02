@@ -68,13 +68,17 @@ pub fn sift_rs_f2_pull_prune_begin(
         prr.cf = cf;
         prr.cf_ok = cf_ok;
         let schema = schema_of(index)?;
-        let cols = schema.cols_ptr();
-        for k in 0..(npred as usize) {
-            let pk = pred.add(k);
-            let cdef = cols.add((&*pk).col as usize).cast();
-            let ok = sift_f2d_cfilt_compile(&mut *cf.add(k).cast(), &*cdef, &*pk)?;
-            *cf_ok.add(k) = ok;
+        let cols = schema.cols();
+        let np = npred as usize;
+        let preds = sift_pg_base::guard::some_slice(pred, np).unwrap_or(&[]);
+        let cf_sl = crate::f2::storage::common::raw_slice_mut(cf, np);
+        let cf_ok_sl = crate::f2::storage::common::raw_slice_mut(cf_ok, np);
+        for k in 0..np {
+            let pk = &preds[k];
+            let cdef = &*ptr::from_ref(&cols[pk.col as usize]).cast();
+            cf_ok_sl[k] = sift_f2d_cfilt_compile(&mut *ptr::from_mut(&mut cf_sl[k]).cast(), cdef, pk)?;
         }
+        let cols = schema.cols_ptr();
         let f = sift_f2_rel(index.as_ptr());
         let ks_ok = sift_rs_f2_key_set(index, &*f.cast(), sift_pg_base::view::slice_i32(pred, npred), &mut prr.keys)?;
         let keys_ptr = ptr::from_mut(&mut prr.keys);

@@ -359,7 +359,8 @@ fn put_dicts(
         if entries.len() != nd {
             return Err(invalid_err("dictionary count does not match the section header"));
         }
-        sift_pg_base::guard::copy_opt(entries.as_ptr().cast::<u8>(), sec.data.add(8), size);
+        let sec_sl = crate::f2::storage::common::raw_slice_mut(sec.data, sec.len as usize);
+        sift_pg_base::guard::copy_opt(entries.as_ptr().cast::<u8>(), sec_sl[8..].as_mut_ptr(), size);
         Ok(())
     }
 }
@@ -400,9 +401,11 @@ pub(crate) fn granule_summarize_impl(
         for (c, col) in columns.iter().enumerate() {
             let z = &mut zones[c];
             let nv = slice_len(columns, c, cnt);
-            let cref_ptr = rec.as_ptr().add(16 + (c + 1) * 16);
-            let (enc, cref_len) =
-                (cref_ptr.add(8).cast::<u16>().read_unaligned(), cref_ptr.add(4).cast::<u32>().read_unaligned());
+            let cref_sl = &rec[16 + (c + 1) * 16..];
+            let (enc, cref_len) = (
+                u16::from_ne_bytes(cref_sl[8..10].try_into().unwrap()),
+                u32::from_ne_bytes(cref_sl[4..8].try_into().unwrap()),
+            );
             zone_of_values(z, col, nv);
             let promo = (*ptr::from_ref(col).cast::<crate::f2::storage::abi::structs::CSiftColIn>()).promo;
             if let Some(promotion) = promo.as_ref() {
@@ -430,7 +433,7 @@ pub(crate) fn granule_summarize_impl(
                     col,
                     nv,
                     z.nnull,
-                    cref_ptr.cast(),
+                    cref_sl.as_ptr().cast(),
                     d.cast()
                 ))?;
             }

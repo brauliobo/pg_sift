@@ -50,7 +50,7 @@ pub fn sift_rs_point_dir_open<'a>(
         pdr.sec = ser;
         pdr.hdr = hdr;
         sift_pg_base::guard::copy_opt(
-            head.as_ptr().add(8),
+            head[8..].as_ptr(),
             pdr.cols.as_mut_ptr().cast::<u8>(),
             ncols * core::mem::size_of::<CPointCol>(),
         );
@@ -169,8 +169,8 @@ pub fn sift_point_dir_cands(
             let Some(col) = best_col else {
                 return Ok(());
             };
-            let scols = sch.cols_ptr();
-            let is_str = (*scols.add(usize::from(col.leaves[0]))).store == SIFT_COLS_STR;
+            let scols = sch.cols();
+            let is_str = scols[usize::from(col.leaves[0])].store == SIFT_COLS_STR;
             let p0 = best_preds[0];
             let pred_idx = ptr::from_ref(p0).offset_from(pslice.as_ptr()) as c_int;
             let mut vals_vec: Vec<CColValue> = Vec::with_capacity(p0.nvals.max(0) as usize);
@@ -191,12 +191,12 @@ pub fn sift_point_dir_cands(
                         ok = false;
                         break;
                     }
-                    let v = *pr.vals.add(digit[i]);
+                    let v = sift_pg_base::guard::some_slice(pr.vals, pr.nvals as usize).unwrap()[digit[i]];
                     if v.is_null() {
                         ok = false;
                         break;
                     }
-                    let store = (*scols.add(usize::from(col.leaves[i]))).store;
+                    let store = scols[usize::from(col.leaves[i])].store;
                     let x = if store == SIFT_COLS_INT {
                         point_hash_i64(v.i64_val())
                     } else {

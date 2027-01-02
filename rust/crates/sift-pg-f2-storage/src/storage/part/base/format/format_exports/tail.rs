@@ -148,19 +148,25 @@ pub fn sift_r3_part_move_tail_guarded(
         let bytes = &mut *page.cast::<[u8; BLCKSZ]>();
         bytes.copy_from_slice(&*f2_pages(rel).pin(header)?.read()?);
         let mut writer = PageWriter::from_existing(bytes)?;
-        let pdata = writer.payload_area_mut().as_mut_ptr();
-        let h = &mut *pdata.cast::<CPartHeaderData>();
-        let sdir = pdata.add(h.secdir_off as usize).cast::<CSecDirEntry>();
-        let fixed = h.extents_off;
-        let old_meta = h.inline_meta_off;
-        let ninline = (((SIFT_PAGE_PAYLOAD as u32) - fixed - h.inline_meta_len)
-            / core::mem::size_of::<CExtent>() as u32)
+        let pdata = writer.payload_area_mut();
+        let h_copy = *pdata.as_ptr().cast::<CPartHeaderData>();
+        let (secdir_off, nsec, fixed, old_meta, inline_meta_len) = (
+            h_copy.secdir_off as usize,
+            h_copy.nsec as usize,
+            h_copy.extents_off,
+            h_copy.inline_meta_off,
+            h_copy.inline_meta_len,
+        );
+        let ninline = (((SIFT_PAGE_PAYLOAD as u32) - fixed - inline_meta_len) / core::mem::size_of::<CExtent>() as u32)
             .min(next as u32);
-        let meta = if h.inline_meta_len > 0 { fixed + ninline * core::mem::size_of::<CExtent>() as u32 } else { 0 };
-        if h.inline_meta_len > 0 {
-            ptr::copy(pdata.add(old_meta as usize), pdata.add(meta as usize), h.inline_meta_len as usize);
-            for i in 0..h.nsec as usize {
-                let s = &mut *sdir.add(i);
+        let meta = if inline_meta_len > 0 { fixed + ninline * core::mem::size_of::<CExtent>() as u32 } else { 0 };
+        if inline_meta_len > 0 {
+            pdata.copy_within(old_meta as usize..old_meta as usize + inline_meta_len as usize, meta as usize);
+            let sdir = crate::f2::storage::common::raw_slice_mut(
+                pdata[secdir_off..].as_mut_ptr().cast::<CSecDirEntry>(),
+                nsec,
+            );
+            for s in sdir {
                 if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
                     s.off = s.off - old_meta as u64 + meta as u64;
                 }
@@ -168,28 +174,26 @@ pub fn sift_r3_part_move_tail_guarded(
         }
         sift_pg_base::guard::copy_opt(
             ext.as_ptr().cast::<u8>(),
-            pdata.add(fixed as usize).cast::<u8>(),
+            pdata[fixed as usize..].as_mut_ptr(),
             (ninline as usize) * core::mem::size_of::<CExtent>(),
         );
         let mut extlist = INVALID_BLOCK_NUMBER;
         if (ninline as i32) < next {
             sift_r3_pf_extlist_write_try(
                 rel,
-                h.part_gen,
-                h.part_id,
-                sift_pg_base::guard::opt_slice(
-                    ext.as_mut_ptr().add(ninline as usize),
-                    (next - ninline as i32) as usize,
-                ),
+                h_copy.part_gen,
+                h_copy.part_id,
+                &ext[ninline as usize..next as usize],
                 guard.cast::<crate::manifest::fsm::release_guard::UncommittedGuard>().as_mut(),
                 &mut extlist,
             )?;
         }
+        let h = &mut *pdata.as_mut_ptr().cast::<CPartHeaderData>();
         h.total_extents = next as u32;
         h.ninline_extents = ninline;
         h.extlist_blk = extlist;
         h.inline_meta_off = meta;
-        let used = fixed + ninline * size_of::<CExtent>() as u32 + h.inline_meta_len;
+        let used = fixed + ninline * size_of::<CExtent>() as u32 + inline_meta_len;
         writer.set_used(used as usize)?;
         writer.seal()?;
         let hdr_blk =

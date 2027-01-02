@@ -55,7 +55,8 @@ impl<T> RowArray<'_, T> {
             }
             .cast();
             if (zero || kept == 0) && room > kept {
-                sift_pg_base::zero::fill_bytes(array.add(kept), 0, room - kept);
+                crate::f2::storage::common::raw_slice_mut((*array).cast::<u8>(), bytes)[kept * size_of::<T>()..]
+                    .fill(0);
             }
         }
         Ok(())
@@ -68,7 +69,7 @@ pub(super) fn cap_exceeded() -> SiftError {
 #[inline]
 fn put<T>(array: Option<NonNull<T>>, room: usize, at: usize, value: T) -> Result<(), SiftError> {
     let slot = array.filter(|_| at < room).ok_or_else(cap_exceeded)?;
-    unsafe { slot.add(at).write(value) };
+    unsafe { crate::f2::storage::common::raw_slice_mut(slot.as_ptr(), room)[at] = value };
     Ok(())
 }
 fn over_capacity(what: &str, max: u64) -> SiftError {

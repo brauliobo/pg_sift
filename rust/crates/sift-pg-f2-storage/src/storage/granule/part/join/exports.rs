@@ -71,7 +71,7 @@ pub fn sift_r3_part_write_joined(
             let pe_bytes = read_sec(rel, p, SEC_VARIANT_EXC)?;
             let pe = pe_bytes.map_or(ptr::null(), |b| b.as_ptr().cast::<CVariantExcSummary>());
             let nexc = pe_bytes.map_or(0, |b| b.len() as u64 / core::mem::size_of::<CVariantExcSummary>() as u64);
-            let pts = if has_tstride { Some(join_tstride(&*rel, p)?.as_ptr().cast::<c_char>()) } else { None };
+            let pts = if has_tstride { Some(join_tstride(&*rel, p)?) } else { None };
             let pdir = part_granule_dir(&*rel, p)?;
             crate::f2::storage::granule::put::sift_rs_range_zone_join(
                 &mut range_zones,
@@ -83,8 +83,13 @@ pub fn sift_r3_part_write_joined(
             let fx_frozen = sift_r3_gpw_xid_to_fxid(FROZEN_XID);
             let start = goff as usize;
             let end = start + pg as usize;
-            copy_opt(ptix, tix.add(start), pg as usize);
-            copy_opt(ptid_end, tid_end.add(start), pg as usize);
+            let (tix_sl, tid_end_sl, dir_sl) = (
+                crate::f2::storage::common::raw_slice_mut(tix, ng1),
+                crate::f2::storage::common::raw_slice_mut(tid_end, ng1),
+                crate::f2::storage::common::raw_slice_mut(dir, ng1),
+            );
+            copy_opt(ptix, tix_sl[start..].as_mut_ptr(), pg as usize);
+            copy_opt(ptid_end, tid_end_sl[start..].as_mut_ptr(), pg as usize);
             let src_zones = opt_slice(pz, nc as usize * pg as usize);
             let dst_zones = opt_slice_mut(zones, nc as usize * ng as usize);
             for c in 0..nc as usize {
@@ -92,9 +97,8 @@ pub fn sift_r3_part_write_joined(
                 dst_zones[at + start..at + end].copy_from_slice(&src_zones[c * pg as usize..(c + 1) * pg as usize]);
             }
             for (g, src_gd) in (&*pdir).iter().enumerate() {
-                let dst_gd = dir.add(start + g);
-                dst_gd.write(*src_gd);
-                let dst_gd = &mut *dst_gd;
+                dir_sl[start + g] = *src_gd;
+                let dst_gd = &mut dir_sl[start + g];
                 dst_gd.data_off = gtotal;
                 dst_gd.row_base = nrows;
                 if freeze {
@@ -111,8 +115,8 @@ pub fn sift_r3_part_write_joined(
                 sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut excs, core::slice::from_ref(&es)))?;
             }
             if let Some(pts) = pts {
-                let h = &*pts.cast::<CTStrideHeader>();
-                let off_arr = pts.add(core::mem::size_of::<CTStrideHeader>()).cast::<u32>();
+                let h = &*pts.as_ptr().cast::<CTStrideHeader>();
+                let off_arr = pts[core::mem::size_of::<CTStrideHeader>()..].as_ptr().cast::<u32>();
                 let first_off =
                     typealign8(core::mem::size_of::<CTStrideHeader>() as u64 + (h.ngranules as u64 + 1) * 4);
                 if (tstride_total as u64) + (h.total_strides as u64) > u32::MAX as u64 {
@@ -125,14 +129,13 @@ pub fn sift_r3_part_write_joined(
                 for (dst, &offset) in offsets[start..end].iter_mut().zip(opt_slice(off_arr, pg as usize)) {
                     dst.write(tstride_total + offset);
                 }
+                let stride_bytes = h.total_strides as usize * core::mem::size_of::<CTimeStride>();
                 sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
                     &mut tstrides,
-                    opt_slice(
-                        pts.add(first_off as usize).cast::<u8>(),
-                        h.total_strides as usize * core::mem::size_of::<CTimeStride>()
-                    )
+                    &pts[first_off as usize..first_off as usize + stride_bytes]
                 ))?;
                 tstride_total += h.total_strides;
+                scope_free(pts.as_ptr().cast_mut().cast());
             }
             pmin = fxid_older(pmin, p.hdr().min_xid);
             let mx = p.hdr().max_xid;
@@ -144,9 +147,6 @@ pub fn sift_r3_part_write_joined(
             scope_free(pz.cast_mut().cast());
             if !pe.is_null() {
                 scope_free(pe.cast_mut().cast());
-            }
-            if let Some(pts) = pts {
-                scope_free(pts.cast_mut().cast());
             }
 
             goff += pg;

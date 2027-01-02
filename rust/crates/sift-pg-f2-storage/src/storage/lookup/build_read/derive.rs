@@ -213,9 +213,10 @@ pub(super) fn derive_granule(
                     }
                     for i in 0..n_out {
                         let o = ent.out[i];
-                        null_arr[i].add(e as usize).write(o.is_null());
+                        crate::f2::storage::common::raw_slice_mut(null_arr[i], n as usize)[e as usize] = o.is_null();
                         if !o.is_null() {
-                            code_arr[i].add(e as usize).write(ent.dict_code[i]);
+                            crate::f2::storage::common::raw_slice_mut(code_arr[i], n as usize)[e as usize] =
+                                ent.dict_code[i];
                         }
                     }
                     continue;
@@ -228,14 +229,14 @@ pub(super) fn derive_granule(
                     } else {
                         (ptr::null(), 0)
                     };
-                    null_arr[i].add(e as usize).write(p.is_null());
+                    crate::f2::storage::common::raw_slice_mut(null_arr[i], n as usize)[e as usize] = p.is_null();
                     if p.is_null() {
                         continue;
                     }
                     let Some(cval) = dict_intern(b, i, opt_slice(p.cast::<u8>(), len as usize)) else {
                         return false;
                     };
-                    code_arr[i].add(e as usize).write(cval);
+                    crate::f2::storage::common::raw_slice_mut(code_arr[i], n as usize)[e as usize] = cval;
                 }
             }
         }

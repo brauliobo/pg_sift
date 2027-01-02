@@ -247,7 +247,11 @@ fn checkpoint_offsets(f: &CFsstChunk, base: u32, n: u32, off: &mut [u32]) -> Res
     unsafe {
         let mut len = [0i64; SIFT_FSST_CHECKPOINT_ROWS as usize];
         let frame = base / SIFT_FSST_CHECKPOINT_ROWS;
-        off[0] = if frame == 0 { 0 } else { *f.checkpoint.add(frame as usize) };
+        off[0] = if frame == 0 {
+            0
+        } else {
+            sift_pg_base::guard::some_slice(f.checkpoint, frame as usize + 1).unwrap()[frame as usize]
+        };
         sift_pg_base::host_result!(sift_f2d_gran_cc_decode_range_try(f.lens.cast(), base, n, len.as_mut_ptr()))?;
         bump_fsst_len_decoded(u64::from(n));
         for j in 0..(n as usize) {
@@ -317,16 +321,17 @@ pub(crate) fn sift_rs_fsst_chunk_select(
             }
             cap = cap.min(u64::from(fr.raw_bytes)) + SIFT_FSST_SLACK;
             let mut bytes = ScopeSlice::<u8>::zeroed(cap as usize)?;
+            let coded = sift_pg_base::guard::some_slice(fr.coded, fr.coded_bytes as usize).unwrap_or(&[]);
             let mut at = 0u64;
             for i in 0..cnt {
                 let stored = [0u32, len_slice[i]];
                 let mut decoded = [0u32; 2];
                 if !sift_fsst_decode_strs(
                     fr.t.cast(),
-                    fr.coded.add(start[i] as usize),
+                    coded[start[i] as usize..].as_ptr(),
                     stored.as_ptr(),
                     1,
-                    bytes.as_mut_ptr().add(at as usize),
+                    bytes[at as usize..].as_mut_ptr(),
                     cap - at,
                     decoded.as_mut_ptr(),
                 ) {
@@ -381,9 +386,10 @@ pub fn sift_rs_fsst_chunk_range<'a>(
             }
             let cap = (u64::from(off[cnt]) * 8).min(u64::from(fr.raw_bytes)) + SIFT_FSST_SLACK;
             let mut bytes = ScopeSlice::<u8>::zeroed(cap as usize)?;
+            let coded = sift_pg_base::guard::some_slice(fr.coded, fr.coded_bytes as usize).unwrap_or(&[]);
             if !sift_fsst_decode_strs(
                 fr.t.cast(),
-                fr.coded.add(start[0] as usize),
+                coded[start[0] as usize..].as_ptr(),
                 off.as_ptr(),
                 cnt as u32,
                 bytes.as_mut_ptr(),

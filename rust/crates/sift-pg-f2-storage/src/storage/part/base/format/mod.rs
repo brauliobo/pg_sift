@@ -164,10 +164,8 @@ fn write_stream_impl(
                                 sift_r3_pf_call_fill_try(&secs[i], offset, dst)?;
                                 crc[i].update(dst);
                             } else {
-                                dst.copy_from_slice(sift_pg_base::guard::opt_slice(
-                                    secs[i].data.add(offset as usize),
-                                    dst.len(),
-                                ));
+                                let src = sift_pg_base::guard::opt_slice(secs[i].data, secs[i].len as usize);
+                                dst.copy_from_slice(&src[offset as usize..offset as usize + dst.len()]);
                             }
                         }
                         page.set_used(n as usize)
@@ -226,10 +224,11 @@ fn part_write_header_page_impl(
             inline_bytes,
             inline_stream,
         );
+        let pdata_sl = crate::f2::storage::common::raw_slice_mut(pdata.cast::<u8>(), SIFT_PAGE_PAYLOAD);
         if ninline > 0 {
             sift_pg_base::guard::copy_opt(
                 ext.as_ptr().cast::<u8>(),
-                pdata.add(h.extents_off as usize).cast::<u8>(),
+                pdata_sl[h.extents_off as usize..].as_mut_ptr(),
                 (ninline as usize) * core::mem::size_of::<CExtent>(),
             );
         }
@@ -239,19 +238,19 @@ fn part_write_header_page_impl(
             }
             let d = &mut dir[i];
             d.off += h.inline_meta_off as u64;
-            let dst = pdata.add(d.off as usize);
+            let dst = &mut pdata_sl[d.off as usize..d.off as usize + s.len as usize];
             if s.fill.is_some() {
-                sift_r3_pf_call_fill_try(s, 0, sift_pg_base::guard::opt_slice_mut(dst.cast(), s.len as usize))?;
+                sift_r3_pf_call_fill_try(s, 0, dst)?;
                 if (s.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
-                    d.crc32c = sift_simd::agg::crc32c(sift_pg_base::guard::opt_slice(dst.cast(), s.len as usize));
+                    d.crc32c = sift_simd::agg::crc32c(dst);
                 }
             } else if s.len > 0 {
-                sift_pg_base::guard::copy_opt(s.data.cast::<u8>(), dst.cast::<u8>(), s.len as usize);
+                sift_pg_base::guard::copy_opt(s.data.cast::<u8>(), dst.as_mut_ptr(), s.len as usize);
             }
         }
         sift_pg_base::guard::copy_opt(
             dir.as_ptr().cast::<u8>(),
-            pdata.add(h.secdir_off as usize).cast::<u8>(),
+            pdata_sl[h.secdir_off as usize..].as_mut_ptr(),
             core::mem::size_of_val(dir),
         );
         writer.set_used(fixed as usize + core::mem::size_of_val(ext) + inline_bytes as usize)?;

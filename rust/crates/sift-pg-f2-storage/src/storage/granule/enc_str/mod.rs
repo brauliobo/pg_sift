@@ -66,10 +66,12 @@ impl<'a> Strings<'a> {
     fn get(self, i: usize) -> Option<&'a [u8]> {
         assert!(i < self.n);
         unsafe {
-            if !self.col.isnull.is_null() && *self.col.isnull.add(i) {
+            if sift_pg_base::guard::some_slice(self.col.isnull, self.n).is_some_and(|n| n[i]) {
                 return None;
             }
-            Some(opt_slice((*self.col.s.add(i)).cast(), *self.col.slen.add(i) as usize))
+            let s = sift_pg_base::guard::some_slice(self.col.s, self.n)?[i];
+            let len = sift_pg_base::guard::some_slice(self.col.slen, self.n)?[i] as usize;
+            Some(opt_slice(s.cast(), len))
         }
     }
     fn values(self) -> impl Iterator<Item = &'a [u8]> {
@@ -216,10 +218,10 @@ fn put_block(s: &mut CStringInfoData, strings: Strings<'_>, nn: c_int, opt: &CCh
         } else {
             scope_alloc(alloc_sz, false)?.leak().as_mut_ptr().cast::<c_char>()
         };
+        let data = crate::f2::storage::common::raw_slice_mut(bytes.cast::<u8>(), total as usize);
         for (&start, value) in off.iter().zip(strings.values()) {
-            sift_pg_base::guard::copy_opt(value.as_ptr(), bytes.cast::<u8>().add(start as usize), value.len());
+            data[start as usize..start as usize + value.len()].copy_from_slice(value);
         }
-        let data = opt_slice(bytes.cast::<u8>(), total as usize);
         let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
         cc_policy_tier_impl(&mut pol, opt.tier, opt.alg);
         let res: Result<u16, SiftError> = (|| {

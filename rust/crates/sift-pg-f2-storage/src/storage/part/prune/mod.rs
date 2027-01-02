@@ -265,10 +265,10 @@ pub unsafe extern "C" fn sift_f2_key_set_union(
         };
         kr.n = rr.n;
         kr.n_in_vals = 0;
-        for i in 0..n {
+        for (i, slot) in crate::f2::storage::common::raw_slice_mut(encoded, n).iter_mut().enumerate() {
             let sp = &rr.span[if desc { n - i - 1 } else { i }];
             let lr = LeadRange { lo: sp.lo, hi: sp.hi - 1, ints_only: true, null_only: false, nan: false };
-            *encoded.add(i) = range_of(&lr, flags);
+            *slot = range_of(&lr, flags);
         }
         if kr.trusted_gen == 0 && n > 0 {
             let lr = LeadRange {
@@ -284,7 +284,11 @@ pub unsafe extern "C" fn sift_f2_key_set_union(
 }
 #[inline]
 fn key_range_at(ks: &CF2KeySet, i: usize) -> &CF2KeyRange {
-    if (ks.n as usize) > SIFT_F2_MAX_RANGES { unsafe { &*ks.extra.overflow.add(i) } } else { &ks.range[i] }
+    if (ks.n as usize) > SIFT_F2_MAX_RANGES {
+        unsafe { &sift_pg_base::guard::some_slice(ks.extra.overflow, ks.n as usize).unwrap()[i] }
+    } else {
+        &ks.range[i]
+    }
 }
 pub fn sift_rs_f2_row_key_range(
     spec: &crate::abi::sift_types::CSiftPartSpec,
@@ -361,16 +365,18 @@ pub fn sift_f2_key_range_plan(f: &CSiftF2Rel, range: Option<&CF2KeyRange>, plan:
         *plan = sift_pg_base::zero::FromZeros::new_zeroed();
         plan.state = SIFT_KEY_PLAN_RANGES;
         plan.n = 1;
-        let r0 = ptr::from_mut(plan).cast::<u8>().add(8);
+        let pbytes =
+            crate::f2::storage::common::raw_slice_mut(ptr::from_mut(plan).cast::<u8>(), size_of::<CSiftKeyPlan>());
+        let r0 = &mut pbytes[8..];
         let sflags = &f.spec.sort_flags[..nbound.max(0) as usize];
         if rr.has_lo {
-            sift_f2d_key_bound_image(&rr.lo, sflags, false, &mut *r0.cast());
-            *r0.add(80) = 1;
+            sift_f2d_key_bound_image(&rr.lo, sflags, false, &mut *r0.as_mut_ptr().cast());
+            r0[80] = 1;
         }
         if rr.has_hi {
-            sift_f2d_key_bound_image(&rr.hi, sflags, true, &mut *r0.add(40).cast());
-            *r0.add(81) = 1;
-            *r0.add(82) = 0;
+            sift_f2d_key_bound_image(&rr.hi, sflags, true, &mut *r0[40..].as_mut_ptr().cast());
+            r0[81] = 1;
+            r0[82] = 0;
         }
         true
     }

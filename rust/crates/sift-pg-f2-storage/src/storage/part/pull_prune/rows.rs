@@ -17,7 +17,7 @@ fn prune_rows_zone(
         };
         let schema = schema_of(index)?;
         let sc_ncols = schema.ncols_raw();
-        let sc_cols = schema.cols_ptr();
+        let sc_cols = schema.cols();
         let z_preds = z.preds();
         if let [p0] = z_preds
             && p0.op == (SIFT_COL_CMP_IN as i32)
@@ -44,7 +44,8 @@ fn prune_rows_zone(
                     return Ok(true);
                 }
                 let mut cp_buf: CCfiltPred = sift_pg_base::zero::FromZeros::new_zeroed();
-                if !sift_f2d_cfilt_compile(&mut cp_buf, &*sc_cols.add(p.col as usize).cast(), p)? {
+                let cdef = &*ptr::from_ref(&sc_cols[p.col as usize]).cast();
+                if !sift_f2d_cfilt_compile(&mut cp_buf, cdef, p)? {
                     return Ok(true);
                 }
                 if sat && !subgran::push_fused_cfilt(&mut fused, cp_buf) {
@@ -197,14 +198,18 @@ pub fn sift_rs_f2_pull_prune_pred_all(prr: &CSiftF2PullPrune, g: u32, k: c_int) 
         else {
             return Ok(false);
         };
-        let cols = schema_of(index)?.cols_ptr();
+        let cols = schema_of(index)?.cols();
         let nrows = u32::from(gd.nrows);
-        let pset = (prr.psets.cast::<u8>().add((k as usize) * SIFT_PRED_SET_SIZE))
+        let psets =
+            crate::f2::storage::common::raw_slice_mut(prr.psets.cast::<u8>(), (k as usize + 1) * SIFT_PRED_SET_SIZE);
+        let pset = psets
+            .get_mut((k as usize) * SIFT_PRED_SET_SIZE..)
+            .map_or(ptr::null_mut(), <[u8]>::as_mut_ptr)
             .cast::<sift_abi::handles::SiftPredSet>()
             .as_mut();
         let exc = prr.has_exc(g, pr_ref.col, pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
         let mut verdict: c_int = 0;
-        sift_f2d_zone_verdict_try(&*cols.add(pr_ref.col as usize), pr_ref, zone, nrows, exc, pset, &mut verdict)?;
+        sift_f2d_zone_verdict_try(&cols[pr_ref.col as usize], pr_ref, zone, nrows, exc, pset, &mut verdict)?;
         Ok(verdict == Z_ALL)
     }
 }

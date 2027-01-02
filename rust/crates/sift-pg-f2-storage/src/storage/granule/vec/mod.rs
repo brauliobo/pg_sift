@@ -238,7 +238,7 @@ fn cursor_dict_codes(cur: &mut CGranVecCursor, k0: c_int, n: usize) -> Result<&[
             }
             cur.prepared = true;
         }
-        Ok(if !cur.dict_codes.is_null() { opt_slice(cur.dict_codes.add(k0 as usize), n) } else { &[] })
+        Ok(if !cur.dict_codes.is_null() { &opt_slice(cur.dict_codes, k0 as usize + n)[k0 as usize..] } else { &[] })
     }
 }
 fn cursor_f8(cur: &mut CGranVecCursor, k0: c_int, k1: c_int) -> Result<&[f64], SiftError> {
@@ -260,7 +260,7 @@ fn cursor_f8(cur: &mut CGranVecCursor, k0: c_int, k1: c_int) -> Result<&[f64], S
                 opt_slice_mut(cur.alp_all, cur.chunk.nnonnull.max(0) as usize),
             )?;
         }
-        Ok(opt_slice(cur.alp_all.add(k0 as usize).cast_const(), n))
+        Ok(&opt_slice(cur.alp_all.cast_const(), k0 as usize + n)[k0 as usize..])
     }
 }
 use core::mem::MaybeUninit;

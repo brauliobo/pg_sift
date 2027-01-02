@@ -166,55 +166,52 @@ pub fn sift_r3_lazy_granule_open_batch(
     granules: &[u32],
     batch: &mut [CLazyGranule],
 ) -> Result<(), SiftError> {
-    // SAFETY: `lazy_granule_init` and the reads below give each granule its own record.
-    unsafe {
-        let (rel, part) = (reader.rel, PartViewRef::from(reader.part));
-        let nu = granules.len();
-        for (&g, lg) in granules.iter().zip(batch.iter_mut()) {
-            lazy_granule_init(part, g, &dir[g as usize], lg)?;
-        }
-        let mut from = 0usize;
-        while nu > from {
-            let g0 = granules[from];
-            let first_sz = maxalign_u64(u64::from(batch[from].gd.data_len)) as usize;
-            if first_sz > GRANULE_BATCH_BYTES {
-                let b = &mut batch[from];
-                b.rec = alloc_bytes(None, b.gd.data_len as usize)?.into_raw().cast();
-                let r = CByteRange { off: b.base, len: b.prefix_len, dst_off: 0 };
-                let rec = lazy_rec(b);
-                part.read_ranges(rel, &[r], rec, SIFT_IOS_SELECTIVE)?;
-                if !granule_head_ok(part, rec, &b.gd) {
-                    return Err(corrupt_err(format!("Granule {g0} of the part does not start with its header.")));
-                }
-                from += 1;
-            } else {
-                let (mut total, mut to) = (0usize, from);
-                let mut prefixes = Vec::with_capacity(nu - from);
-                for idx in from..nu {
-                    let sz = maxalign_u64(u64::from(batch[idx].gd.data_len)) as usize;
-                    if (idx > from && total + sz > GRANULE_BATCH_BYTES) || sz > GRANULE_BATCH_BYTES {
-                        break;
-                    }
-                    let b = &batch[idx];
-                    prefixes.push(CByteRange { off: b.base, len: b.prefix_len, dst_off: total as u32 });
-                    total += sz;
-                    to = idx + 1;
-                }
-                let records = scope_alloc(total.max(1), false)?.leak().as_mut_ptr().cast::<c_char>();
-                part.read_ranges(rel, &prefixes, opt_slice_mut(records.cast(), total), SIFT_IOS_SELECTIVE)?;
-                for j in from..to {
-                    let b = &mut batch[j];
-                    b.rec = records.add(prefixes[j - from].dst_off as usize);
-                    if !granule_head_ok(part, lazy_rec(b), &b.gd) {
-                        let g = granules[j];
-                        return Err(corrupt_err(format!("Granule {g} of the part does not start with its header.")));
-                    }
-                }
-                from = to;
-            }
-        }
-        Ok(())
+    let (rel, part) = (reader.rel, PartViewRef::from(reader.part));
+    let nu = granules.len();
+    for (&g, lg) in granules.iter().zip(batch.iter_mut()) {
+        lazy_granule_init(part, g, &dir[g as usize], lg)?;
     }
+    let mut from = 0usize;
+    while nu > from {
+        let g0 = granules[from];
+        let first_sz = maxalign_u64(u64::from(batch[from].gd.data_len)) as usize;
+        if first_sz > GRANULE_BATCH_BYTES {
+            let b = &mut batch[from];
+            b.rec = alloc_bytes(None, b.gd.data_len as usize)?.into_raw().cast();
+            let r = CByteRange { off: b.base, len: b.prefix_len, dst_off: 0 };
+            let rec = lazy_rec(b);
+            part.read_ranges(rel, &[r], rec, SIFT_IOS_SELECTIVE)?;
+            if !granule_head_ok(part, rec, &b.gd) {
+                return Err(corrupt_err(format!("Granule {g0} of the part does not start with its header.")));
+            }
+            from += 1;
+        } else {
+            let (mut total, mut to) = (0usize, from);
+            let mut prefixes = Vec::with_capacity(nu - from);
+            for idx in from..nu {
+                let sz = maxalign_u64(u64::from(batch[idx].gd.data_len)) as usize;
+                if (idx > from && total + sz > GRANULE_BATCH_BYTES) || sz > GRANULE_BATCH_BYTES {
+                    break;
+                }
+                let b = &batch[idx];
+                prefixes.push(CByteRange { off: b.base, len: b.prefix_len, dst_off: total as u32 });
+                total += sz;
+                to = idx + 1;
+            }
+            let records = crate::storage::granule::ScopeSlice::<u8>::zeroed(total.max(1))?.leak();
+            part.read_ranges(rel, &prefixes, &mut records[..total], SIFT_IOS_SELECTIVE)?;
+            for j in from..to {
+                let b = &mut batch[j];
+                b.rec = records[prefixes[j - from].dst_off as usize..].as_mut_ptr().cast::<c_char>();
+                if !granule_head_ok(part, lazy_rec(b), &b.gd) {
+                    let g = granules[j];
+                    return Err(corrupt_err(format!("Granule {g} of the part does not start with its header.")));
+                }
+            }
+            from = to;
+        }
+    }
+    Ok(())
 }
 #[derive(Debug)]
 pub struct SiftR3LazyGranuleLoadFramedArgs {
@@ -259,8 +256,8 @@ pub fn sift_r3_lazy_granule_load_framed(
                 let table = table_sz as u32;
                 let mut need = [0u64; 4];
                 let mut nf_need = 0u32;
-                for j in 0..nrows as usize {
-                    let f = ((*rows.add(j)) as u32) / GRANULE_FRAME_ROWS;
+                for &row in sift_pg_base::guard::some_slice(rows, nrows as usize).unwrap_or(&[]) {
+                    let f = u32::from(row) / GRANULE_FRAME_ROWS;
                     if f < nframes && ((need[(f >> 6) as usize] >> (f & 63)) & 1) == 0 {
                         need[(f >> 6) as usize] |= 1u64 << (f & 63);
                         nf_need += 1;
@@ -281,14 +278,14 @@ pub fn sift_r3_lazy_granule_load_framed(
                         )?;
                         bytes += tr.len as u64;
                     }
+                    let chunk_bytes = &lazy_rec(lg)[r.off as usize..];
                     let mut fhdr = CChunkFrameHdr::default();
-                    sift_pg_base::guard::copy_opt(
-                        lg.rec.add(r.off as usize).cast::<u8>(),
-                        (&raw mut fhdr).cast::<u8>(),
-                        8,
-                    );
+                    sift_pg_base::guard::copy_opt(chunk_bytes.as_ptr(), (&raw mut fhdr).cast::<u8>(), 8);
                     if fhdr.frame_rows == GRANULE_FRAME_ROWS && fhdr.nframes == nframes {
-                        let foff = lg.rec.add(r.off as usize + 8).cast::<u32>();
+                        let foff_bytes = &chunk_bytes[8..];
+                        let foff_at = |idx: u32| -> u32 {
+                            u32::from_ne_bytes(foff_bytes[idx as usize * 4..][..4].try_into().unwrap())
+                        };
                         let mut run_start = nframes;
                         for f in 0..=nframes {
                             let w = f < nframes && ((need[(f >> 6) as usize] >> (f & 63)) & 1) != 0;
@@ -297,10 +294,7 @@ pub fn sift_r3_lazy_granule_load_framed(
                                     run_start = f;
                                 }
                             } else if run_start < nframes {
-                                let (lo, hi) = (
-                                    foff.add(run_start as usize).read_unaligned(),
-                                    foff.add(f as usize).read_unaligned(),
-                                );
+                                let (lo, hi) = (foff_at(run_start), foff_at(f));
                                 if lo <= hi && hi <= r.len - table {
                                     let abs_lo = r.off + table + lo;
                                     let abs_hi = r.off + table + hi;

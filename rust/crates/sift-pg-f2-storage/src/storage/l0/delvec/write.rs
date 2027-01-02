@@ -268,14 +268,13 @@ pub(crate) fn dvb_finish_impl(
         let size = total + dir.len() as u64 * 2;
         check_stream_limit(size)?;
         let mut data = crate::host::HostBytes::huge_zeroed(size as usize)?;
-        let buf = data.as_mut_ptr();
-        let dirty = buf.add((hdr_sz + cov_sz) as usize).cast::<u64>();
+        let buf = crate::f2::storage::common::raw_slice_mut(data.as_mut_ptr(), size as usize);
         let adj = (base - PAY_LEAD as u64) as u32;
+        let dirty_off = (hdr_sz + cov_sz) as usize;
         for e in &mut b.ent {
             if e.granule_id < b.ngranules {
-                let w = (e.granule_id >> 6) as usize;
-                let bit = e.granule_id & 63;
-                *dirty.add(w) |= 1u64 << bit;
+                let b_idx = (e.granule_id >> 3) as usize;
+                buf[dirty_off + b_idx] |= 1u8 << (e.granule_id & 7);
             }
             if e.payload_off != 0 {
                 e.payload_off += adj;
@@ -285,9 +284,13 @@ pub(crate) fn dvb_finish_impl(
             }
         }
         let bitmap_crc =
-            if nwords > 0 { sift_f2d_gran_part_desc_crc(dirty.cast::<u8>(), (nwords as usize) * 8) } else { 0 };
+            if nwords > 0 { sift_f2d_gran_part_desc_crc(buf[dirty_off..].as_ptr(), (nwords as usize) * 8) } else { 0 };
         let cov = CDvCoverage { nwords, bitmap_crc, entries_off: entries_off as u32, coverage_flags: 0 };
-        sift_pg_base::guard::copy_opt((&raw const cov).cast::<u8>(), buf.add(hdr_sz as usize), cov_sz as usize);
+        sift_pg_base::guard::copy_opt(
+            (&raw const cov).cast::<u8>(),
+            buf[hdr_sz as usize..].as_mut_ptr(),
+            cov_sz as usize,
+        );
         let mut h = CDvHeaderData {
             magic: SIFT_DV_MAGIC,
             version: SIFT_DV_VERSION_V2,
@@ -304,21 +307,21 @@ pub(crate) fn dvb_finish_impl(
             nextents: 1,
             pad: 0,
         };
-        sift_pg_base::guard::copy_opt((&raw const h).cast::<u8>(), buf, hdr_sz as usize);
+        sift_pg_base::guard::copy_opt((&raw const h).cast::<u8>(), buf.as_mut_ptr(), hdr_sz as usize);
         if !b.ent.is_empty() {
             sift_pg_base::guard::copy_opt(
                 b.ent.as_ptr().cast::<u8>(),
-                buf.add(entries_off as usize),
+                buf[entries_off as usize..].as_mut_ptr(),
                 b.ent.len() * core::mem::size_of::<CDvGranuleEntry>(),
             );
         }
         if pay_body > 0 {
-            sift_pg_base::guard::copy_opt(b.pay.as_ptr().add(PAY_LEAD), buf.add(base as usize), pay_body as usize);
+            buf[base as usize..base as usize + pay_body as usize].copy_from_slice(&b.pay[PAY_LEAD..]);
         }
-        h.crc32c = sift_f2d_gran_part_desc_crc(buf.add(12), (total - 12) as usize);
-        sift_pg_base::guard::copy_opt(h.crc32c.to_ne_bytes().as_ptr(), buf.add(8), 4);
+        h.crc32c = sift_f2d_gran_part_desc_crc(buf[12..].as_ptr(), (total - 12) as usize);
+        buf[8..12].copy_from_slice(&h.crc32c.to_ne_bytes());
         for (g, entry) in dir.iter().enumerate() {
-            buf.add(total as usize + g * 2).cast::<u16>().write_unaligned(entry.nrows);
+            buf[total as usize + g * 2..][..2].copy_from_slice(&entry.nrows.to_ne_bytes());
         }
         Ok(data)
     }
@@ -386,7 +389,7 @@ fn dv_write_streams_body_impl<'a>(
                 let esz = size_of_val(exts);
                 let mut dir_pay = vec![0u8; hsz + esz];
                 sift_pg_base::guard::copy_opt((&raw const hdir).cast::<u8>(), dir_pay.as_mut_ptr(), hsz);
-                sift_pg_base::guard::copy_opt(exts.as_ptr().cast::<u8>(), dir_pay.as_mut_ptr().add(hsz), esz);
+                sift_pg_base::guard::copy_opt(exts.as_ptr().cast::<u8>(), dir_pay[hsz..].as_mut_ptr(), esz);
                 q[0] = CDvQPage {
                     blk: dir_blk,
                     _pad0: 0,

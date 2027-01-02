@@ -27,7 +27,7 @@ pub fn sift_r3_dvd_deserialize(
         let mut error = None;
         let h = &*bytes.cast::<CDvHeaderData>();
         let (base, tail) = stream.split_at(base_len);
-        let entries = raw_slice(bytes.add(entries_off).cast::<CDvGranuleEntry>(), h.ndirty_granules as usize);
+        let entries = raw_slice(stream[entries_off..].as_ptr().cast::<CDvGranuleEntry>(), h.ndirty_granules as usize);
         if granule_rows.len() < h.ngranules as usize {
             return Ok(Err(ERR_PACKED_ROWS));
         }
@@ -49,13 +49,13 @@ pub fn sift_r3_dvd_deserialize(
         (*dv).stream_flags = h.flags;
         (*dv).stream_xid_max = h.xid_max;
         (*dv).gran = gran.cast();
+        let gran_sl = crate::f2::storage::common::raw_slice_mut((*dv).gran, gcap);
         for (i, entry) in entries.iter().enumerate() {
             if error.is_some() {
                 break;
             }
             let prev = entries[..i].last();
-            let dst = &mut *(*dv).gran.add((*dv).ndirty as usize);
-            error = dvd_read_granule_impl(dst, entry, prev, h, base, granule_rows)?;
+            error = dvd_read_granule_impl(&mut gran_sl[(*dv).ndirty as usize], entry, prev, h, base, granule_rows)?;
             if error.is_none() {
                 (*dv).ndirty += 1;
             }
@@ -64,8 +64,7 @@ pub fn sift_r3_dvd_deserialize(
             error = dvd_read_tail_impl(&mut *dv, tail, granule_rows, ops)?;
         }
         if let Some(error) = error {
-            for i in 0..(*dv).ndirty as usize {
-                let g = &*(*dv).gran.add(i);
+            for g in raw_slice((*dv).gran, (*dv).ndirty as usize) {
                 scope_free(g.rows.cast());
                 scope_free(g.xmax.cast());
             }
@@ -190,8 +189,7 @@ pub fn sift_r3_dv_dirty_granules(
             let dv = dv_read_stream_impl(rel, d, granule_rows, &mut slen)?;
 
             let nd = (*dv).ndirty;
-            for i in 0..nd as usize {
-                let g = &mut *(*dv).gran.add(i);
+            for g in raw_slice((*dv).gran, nd as usize) {
                 if let Some(bits) = dirty_bits.as_deref_mut()
                     && g.granule_id < ngranules
                 {
@@ -219,9 +217,8 @@ pub fn sift_r3_dv_dirty_granules(
                 "Block {dv_blk}: the deletion vector of part {part_gen} lists more granules than it holds."
             )));
         }
-        let ent = page.as_ptr().add(hsz as usize).cast::<CDvGranuleEntry>();
-        for i in 0..h.ndirty_granules as usize {
-            let gid = ent.add(i).read_unaligned().granule_id;
+        for chunk in page[hsz as usize..].chunks_exact(esz as usize).take(h.ndirty_granules as usize) {
+            let gid = chunk.as_ptr().cast::<CDvGranuleEntry>().read_unaligned().granule_id;
             if gid < ngranules {
                 bits[(gid >> 6) as usize] |= 1u64 << (gid & 63);
             }

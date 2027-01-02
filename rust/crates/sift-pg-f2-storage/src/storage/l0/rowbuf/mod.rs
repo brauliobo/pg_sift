@@ -93,14 +93,12 @@ const _: () = assert!(core::mem::size_of::<CGranuleKeyRange>() == 160);
 const _: () = assert!(core::mem::size_of::<CRows>() == 320);
 #[inline]
 pub(crate) fn spec_int_keys(spec: &CSiftPartSpec) -> c_int {
-    unsafe {
-        (0..spec.nsort)
-            .take_while(|&n| {
-                let col = (*spec.sort_cols.add(n as usize)) as usize;
-                *spec.kinds.add(col) == crate::f2::storage::abi::granule_gp::SIFT_CELL_INT as i32
-            })
-            .count() as c_int
-    }
+    let scols = crate::storage::l0::spec_sort_cols(spec);
+    let kinds = unsafe { sift_pg_base::guard::some_slice(spec.kinds, spec.ncols.max(0) as usize).unwrap_or(&[]) };
+    scols
+        .iter()
+        .take_while(|&&col| kinds[usize::from(col)] == crate::f2::storage::abi::granule_gp::SIFT_CELL_INT as i32)
+        .count() as c_int
 }
 use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 #[inline]
@@ -134,12 +132,11 @@ pub fn sift_r3_rb_num64_datum_try<'a>(v: i64, scale: u8) -> Result<&'a [u8], sif
         let d = (crate::host::bindings().agg.sift_r3_rs_num64_datum)(v, scale)?;
         let p = core::ptr::with_exposed_provenance::<u8>(d as usize);
         let len = {
-            let b0 = *p;
-            if (b0 & 1) != 0 {
-                u32::from(b0 >> 1)
+            let hdr = sift_pg_base::guard::some_slice(p, 4).unwrap_or(&[0; 4]);
+            if (hdr[0] & 1) != 0 {
+                u32::from(hdr[0] >> 1)
             } else {
-                let hdr = u32::from_ne_bytes([*p, *p.add(1), *p.add(2), *p.add(3)]);
-                (hdr >> 2) & 0x3FFF_FFFF
+                (u32::from_ne_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) >> 2) & 0x3FFF_FFFF
             }
         };
         Ok(sift_pg_base::guard::opt_slice(p, len as usize))

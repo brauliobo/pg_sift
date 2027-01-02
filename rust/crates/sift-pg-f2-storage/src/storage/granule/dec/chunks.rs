@@ -199,13 +199,16 @@ pub fn chunk_exc_mask_impl(c: &CChunk) -> Result<&[u64], SiftError> {
         if (h.flags & SIFT_EXC_MASKED) != 0 {
             return Ok(opt_slice(core::ptr::from_ref(h).add(1).cast(), SIFT_EXC_MASK_WORDS));
         }
-        let mask = scope_alloc_t::<u64>(SIFT_EXC_MASK_WORDS, true)?.leak().as_mut_ptr().cast::<u64>();
-        let entries = (h as *const CExcHeader).add(1).cast::<CVariantExcEntry>();
-        for i in 0..h.n_entries as usize {
-            let row = (*entries.add(i)).row_idx as usize;
-            *mask.add(row >> 6) |= 1u64 << (row & 63);
+        let mask = crate::storage::granule::ScopeSlice::<u64>::zeroed(SIFT_EXC_MASK_WORDS)?.leak();
+        let entries = crate::f2::storage::common::raw_slice(
+            (h as *const CExcHeader).add(1).cast::<CVariantExcEntry>(),
+            h.n_entries as usize,
+        );
+        for e in entries {
+            let row = e.row_idx as usize;
+            mask[row >> 6] |= 1u64 << (row & 63);
         }
-        Ok(sift_pg_base::guard::opt_slice(mask, SIFT_EXC_MASK_WORDS))
+        Ok(mask)
     }
 }
 pub(super) fn unsupported_enc(enc: u16) -> SiftError {

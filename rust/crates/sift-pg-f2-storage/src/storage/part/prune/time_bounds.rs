@@ -151,6 +151,7 @@ pub fn sift_rs_f2_granule_spans(
             }
             let lead_col = c_int::from(*fr.spec.sort_cols);
             let lead_flags = u32::from(fr.spec.sort_flags[0]);
+            let spans_sl = crate::f2::storage::common::raw_slice_mut(spans, (cap as usize).max(SIFT_F2_MAX_RANGES));
             if ksr.n_in_vals > 0 {
                 let mut zones = vec![CZone::default(); ng as usize];
                 let zbytes = (ng as u64) * (core::mem::size_of::<CZone>() as u64);
@@ -177,11 +178,11 @@ pub fn sift_rs_f2_granule_spans(
                     if if desc { vals[at] < z.min } else { vals[at] > z.max } {
                         continue;
                     }
-                    if n == 0 || (*spans.add(n - 1))[1] != g {
-                        (*spans.add(n))[0] = g;
+                    if n == 0 || spans_sl[n - 1][1] != g {
+                        spans_sl[n][0] = g;
                         n += 1;
                     }
-                    (*spans.add(n - 1))[1] = g + 1;
+                    spans_sl[n - 1][1] = g + 1;
                 }
                 *n_out = n as c_int;
                 return Ok(());
@@ -206,10 +207,10 @@ pub fn sift_rs_f2_granule_spans(
                 if g0 >= g1 {
                     continue;
                 }
-                if n > 0 && g0 <= (*spans.add(n - 1))[1] {
-                    (*spans.add(n - 1))[1] = (*spans.add(n - 1))[1].max(g1);
+                if n > 0 && g0 <= spans_sl[n - 1][1] {
+                    spans_sl[n - 1][1] = spans_sl[n - 1][1].max(g1);
                 } else {
-                    *spans.add(n) = [g0, g1];
+                    spans_sl[n] = [g0, g1];
                     n += 1;
                 }
             }

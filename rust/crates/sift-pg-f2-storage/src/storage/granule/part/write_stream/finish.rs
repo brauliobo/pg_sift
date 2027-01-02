@@ -24,11 +24,12 @@ pub(crate) fn part_rows_writer_finish_impl(mut writer: PartRowsWriter<'_>) -> Re
                     .into_raw()
                     .cast::<core::ffi::c_void>();
                 let zones = zraw.cast::<CZone>();
-                for g in 0..w.ng as usize {
-                    for c in 0..w.nc as usize {
-                        {
-                            *zones.add(c * (w.ng as usize) + g) = *w.zones_rm.add(g * (w.nc as usize) + c);
-                        }
+                let (ng, nc) = (w.ng as usize, w.nc as usize);
+                let zones_sl = crate::f2::storage::common::raw_slice_mut(zones, nc * ng);
+                let zones_rm = crate::f2::storage::common::raw_slice(w.zones_rm, nc * ng);
+                for g in 0..ng {
+                    for c in 0..nc {
+                        zones_sl[c * ng + g] = zones_rm[g * nc + c];
                     }
                 }
                 let mut schema = sift_pg_col::common::init_strinfo()?;
@@ -238,16 +239,8 @@ pub(crate) fn part_rows_writer_finish_impl(mut writer: PartRowsWriter<'_>) -> Re
                 let mut skipsec = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
                 if let Some(input) = batch {
                     let starts = opt_slice(w.gstart, w.ng as usize + 1);
-                    let mut explicit_skip = false;
-                    let sdecl = input.skip_decl;
-                    if !sdecl.is_null() {
-                        for c in 0..w.nc as usize {
-                            if *sdecl.add(c) != 0 {
-                                explicit_skip = true;
-                                break;
-                            }
-                        }
-                    }
+                    let explicit_skip = sift_pg_base::guard::some_slice(input.skip_decl, w.nc as usize)
+                        .is_some_and(|s| s.iter().any(|&d| d != 0));
                     if w.tier >= SIFT_TIER_WARM_L1 || (w.level > 0 && explicit_skip) {
                         let ok = crate::f2::storage::part::skip_build::sift_rs_skip_build(
                             &*rows.cast(),
@@ -434,7 +427,7 @@ pub(crate) fn part_rows_writer_finish_impl(mut writer: PartRowsWriter<'_>) -> Re
                 }
                 if !w.dicts.is_null() {
                     for (c, &d) in sift_pg_base::guard::opt_slice(w.dicts, w.nc.max(0) as usize).iter().enumerate() {
-                        let keep = batch.is_some_and(|r| !(*r.cols.add(c)).pdict.is_null());
+                        let keep = batch.is_some_and(|_| !cols[c].pdict.is_null());
                         if !keep && let Some(dict) = d.cast::<CR3DictEnc>().as_mut() {
                             scope_free(core::mem::replace(&mut dict.row_codes, ptr::null_mut()).cast());
                         }

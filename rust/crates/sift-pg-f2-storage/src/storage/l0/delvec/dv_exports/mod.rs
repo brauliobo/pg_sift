@@ -117,17 +117,19 @@ pub fn sift_r3_dv_settle<'a>(
             .leak()
             .as_mut_ptr()
             .cast();
+        let out_grans = crate::f2::storage::common::raw_slice_mut((*out).gran, dv.ndirty.max(1) as usize);
         for g in sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) {
-            let o = &mut *(*out).gran.add((*out).ndirty as usize);
+            let o = &mut out_grans[(*out).ndirty as usize];
             *o = *g;
             o.ndead = 0;
-            o.rows = scope_alloc((g.ndead as usize) * 2, false)?.leak().as_mut_ptr().cast();
-            o.xmax = scope_alloc((g.ndead as usize) * core::mem::size_of::<CDvXmaxEntry>(), false)?
-                .leak()
-                .as_mut_ptr()
-                .cast();
-            for r in 0..g.ndead as usize {
-                let mut x = *g.xmax.add(r);
+            let gn = g.ndead as usize;
+            o.rows = scope_alloc(gn * 2, false)?.leak().as_mut_ptr().cast();
+            o.xmax = scope_alloc(gn * core::mem::size_of::<CDvXmaxEntry>(), false)?.leak().as_mut_ptr().cast();
+            let (o_rows, o_xmax) = (
+                crate::f2::storage::common::raw_slice_mut(o.rows, gn),
+                crate::f2::storage::common::raw_slice_mut(o.xmax, gn),
+            );
+            for (&row, &(mut x)) in gran_rows(g).iter().zip(gran_xmaxs(g)) {
                 if xid_is_valid(x.xmax) && sift_r3_dv_horizon_older(&hc, x.xmax) {
                     let hst = sift_r3_dv_horizon_status_try(&mut hc, x.xmax);
                     if hst == SIFT_H_COMMITTED_OLD {
@@ -140,8 +142,9 @@ pub fn sift_r3_dv_settle<'a>(
                         continue;
                     }
                 }
-                *o.rows.add(o.ndead as usize) = *g.rows.add(r);
-                *o.xmax.add(o.ndead as usize) = x;
+                let at = o.ndead as usize;
+                o_rows[at] = row;
+                o_xmax[at] = x;
                 o.ndead += 1;
             }
             if o.ndead > 0 {
