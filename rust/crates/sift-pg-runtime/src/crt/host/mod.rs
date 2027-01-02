@@ -2,6 +2,8 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub mod cache_prog;
 pub(crate) mod cb_hooks;
 pub(crate) mod cb_sql;
+#[cfg(feature = "host-pg")]
+pub(crate) mod hooks_pg;
 pub mod hybrid_driver;
 pub mod io_meta;
 pub mod io_reader;
