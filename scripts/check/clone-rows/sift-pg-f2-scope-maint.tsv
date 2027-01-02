@@ -96,7 +96,7 @@
 4	fn	clear_all
 6	fn	clip_span
 11	fn	collect_base_part_cb
-23	fn	cow_decode_block
+22	fn	cow_decode_block
 12	fn	cow_spans_mut
 21	fn	cow_stage_emit_member
 6	fn	create_temp_mcxt
@@ -195,7 +195,7 @@
 10	fn	sift_f2_scope_fuse_finish
 4	fn	sift_f2a_handoff_finish
 12	fn	sift_f2a_map_meas_write
-15	fn	sift_f2a_probe_key_at
+11	fn	sift_f2a_probe_key_at
 6	fn	sift_f2b_hook_dv_delta_copy_in
 10	fn	sift_f2b_hook_dv_entry_rows
 21	fn	sift_f2b_hook_map_slab_check_exact
@@ -239,10 +239,10 @@
 16	fn	sift_rs_f2a_emit_stream_stitch_root
 14	fn	sift_rs_f2a_sbld_cut_excl_l1_meas
 16	fn	sift_rs_f2a_scope_excl_days_cubes_stored
-17	fn	sift_rs_f2a_scope_excl_year_cube_mask_stored
-10	fn	sift_rs_f2a_scope_rmask_members
+15	fn	sift_rs_f2a_scope_excl_year_cube_mask_stored
+9	fn	sift_rs_f2a_scope_rmask_members
 26	fn	sift_rs_f2a_scope_take_rows
-15	fn	sift_rs_f2a_scube_read_bytes
+13	fn	sift_rs_f2a_scube_read_bytes
 9	fn	sift_rs_f2b_am_covers
 4	fn	sift_rs_f2b_lineage_eval_folded
 4	fn	sift_rs_f2b_mm_key_known

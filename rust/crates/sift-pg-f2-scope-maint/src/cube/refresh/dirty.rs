@@ -296,7 +296,9 @@ pub(super) fn prepare_part_swap(
             }
         }
         if !dirty_part_ids.is_null() {
-            ndirty_part_ids = sift_u64_sort_dedup(dirty_part_ids, ndirty_part_ids);
+            ndirty_part_ids =
+                sift_u64_sort_dedup(sift_pg_base::guard::opt_slice_mut(dirty_part_ids, ndirty_part_ids as usize))
+                    as u32;
         }
         let mut live_granules = 0u64;
         for pe in opt_slice(parts, nparts as usize) {

@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_scope_dirty_rows(
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_inline_pool_cap(maint_eighth: u64) -> u64 {
+pub extern "C" fn sift_scope_inline_pool_cap(maint_eighth: u64) -> u64 {
     crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap(maint_eighth)
 }
 pub(crate) unsafe fn sift_scope_par_merge_finish(

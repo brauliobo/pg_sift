@@ -299,7 +299,6 @@
 7	fn	par_est_work
 7	fn	part_buf_append
 5	fn	part_buf_free
-7	fn	part_buf_reserve_cur
 8	fn	part_pd_head
 2	fn	partentry_disk_tail_blk
 22	fn	pdel_has
@@ -341,7 +340,7 @@
 9	fn	rust_dir_to_c
 3	fn	rust_out_to_c
 11	fn	rust_src_to_c
-3	fn	scan_init_read_page
+5	fn	scan_init_read_page
 8	fn	scan_lazy_granule_load
 22	fn	scan_part_dicts_answer
 8	fn	scan_seed_filter
@@ -357,6 +356,7 @@
 6	fn	sift_compact_candidates
 16	fn	sift_compact_plan_cut
 16	fn	sift_compact_plan_rewrites_cut
+5	fn	sift_daymask_begin
 14	fn	sift_derived_proj_spec
 12	fn	sift_dv_consolidate
 11	fn	sift_dv_dirty_granules
@@ -933,6 +933,7 @@
 1	text	the cells of a granule
 1	text	the cells of a granule
 1	text	the cells of a granule
+1	text	the deletion vector has the wrong checksum
 1	text	the deletion vector has the wrong magic or size
 1	text	the key marks are for another number of granules than the pa
 1	text	the key marks are for another number of granules than the pa

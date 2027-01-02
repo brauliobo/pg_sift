@@ -126,12 +126,6 @@ pub unsafe fn sift_f2a_scope_excl_year_cube_mask(
         f2a_fit_cube_if_ok(meta, out, ok_out, st)
     }
 }
-pub fn sift_f2a_scope_index_check(i: u32, n: u32) -> Result<(), sift_host::SiftError> {
-    if i >= n {
-        return Err(crate::err_of(SiftStatus::ErrCorruptIndex, "corrupt scope object: entry index out of range"));
-    }
-    Ok(())
-}
 sift_pg_base::pg_plain_fns! {}
 #[inline]
 pub unsafe fn sift_f2a_allocset_create(

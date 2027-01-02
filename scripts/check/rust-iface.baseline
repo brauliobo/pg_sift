@@ -111,10 +111,10 @@ sift-pg-f2-scope many_args 89
 sift-pg-f2-scope out_param 76
 sift-pg-f2-scope raw_ptr 270
 sift-pg-f2-scope rust_raw 223
-sift-pg-f2-scope-maint extern_c 376
+sift-pg-f2-scope-maint extern_c 375
 sift-pg-f2-scope-maint many_args 276
 sift-pg-f2-scope-maint out_param 975
-sift-pg-f2-scope-maint raw_ptr 1895
+sift-pg-f2-scope-maint raw_ptr 1892
 sift-pg-f2-scope-maint rust_raw 1225
 sift-pg-f2-storage extern_c 726
 sift-pg-f2-storage many_args 236

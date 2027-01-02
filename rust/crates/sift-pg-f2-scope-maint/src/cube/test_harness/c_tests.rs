@@ -15,8 +15,8 @@ use sift_pg_base::zero::FromZeros;
 
 const MAX_WALK: u32 = 64;
 
-unsafe extern "C" fn sift_scpool_close(p: *mut SiftScopePoolC) {
-    if let Some(pool) = unsafe { p.as_mut() } {
+extern "C" fn sift_scpool_close(p: Option<&mut SiftScopePoolC>) {
+    if let Some(pool) = p {
         crate::cube::pool::sort::sift_scpool_close(pool);
     }
 }
@@ -238,7 +238,7 @@ fn one_measure() -> SiftScopeShapeC {
     SiftScopeShapeC { nmeas: 1, ndims: 1, ..SiftScopeShapeC::default() }
 }
 
-unsafe extern "C" fn sift_test_months(n: i32) -> bool {
+extern "C" fn sift_test_months(n: i32) -> bool {
     let mut months = SiftScopeMonthTableC::default();
     unsafe {
         rs_void(|| (0..n).try_for_each(|i| sift_rs_f2a_smonth_get(&mut months, i, one_measure()).map(|_| ())));
@@ -315,7 +315,7 @@ unsafe extern "C" fn sift_test_mpost_build(
     }
 }
 
-unsafe extern "C" fn sift_test_mpost_check(section: &SiftScopeSectionC) -> bool {
+extern "C" fn sift_test_mpost_check(section: &SiftScopeSectionC) -> bool {
     unsafe {
         rs_out(false, |ok| {
             *ok = crate::cube::mpost_read::sift_rs_f2a_mpost_check(section.get())?;

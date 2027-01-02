@@ -20,8 +20,10 @@ pub unsafe fn sift_scube_add_rows(
 pub unsafe fn sift_scube_init(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {
     unsafe { rs_void(|| crate::f2::cube::cube::sift_rs_f2a_scube_init(a, shape)) };
 }
-pub unsafe extern "C" fn sift_scube_widen(a: *mut SiftScopeCubeAccC, to: *const SiftScopeShapeC) {
-    unsafe { rs_void(|| crate::f2::cube::dim::idix_widen::sift_rs_f2a_scube_widen(&mut *a, &*to)) };
+pub unsafe extern "C" fn sift_scube_widen(a: Option<&mut SiftScopeCubeAccC>, to: Option<&SiftScopeShapeC>) {
+    if let (Some(a), Some(to)) = (a, to) {
+        unsafe { rs_void(|| crate::f2::cube::dim::idix_widen::sift_rs_f2a_scube_widen(a, to)) };
+    }
 }
 pub unsafe fn sift_scube_write(out: *mut sift_abi::ffi::CStringInfoData, a: *const SiftScopeCubeAccC) {
     unsafe { rs_void(|| crate::f2::cube::cubewire::sift_rs_f2a_scube_write(PgBytes::from_mut(out.cast()), &*a)) };

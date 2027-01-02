@@ -133,31 +133,21 @@ pub fn sift_u64_in_sorted(v: &[u64], n: u32, x: u64) -> bool {
     let s = v;
     s.binary_search(&x).is_ok()
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_u64_sort_dedup(v: *mut u64, n: u32) -> u32 {
-    if v.is_null() {
-        return 0;
-    }
-    if n <= 1 {
-        return n;
+pub fn sift_u64_sort_dedup(s: &mut [u64]) -> usize {
+    if s.len() <= 1 {
+        return s.len();
     }
     sift_f2a_phase_visit_pcontrib(3);
-    let s = unsafe { sift_pg_base::guard::opt_slice_mut(v, n as usize) };
     s.sort_unstable();
     let mut u = 0usize;
     for i in 0..s.len() {
-        let Some(&val) = s.get(i) else {
-            break;
-        };
-        let prev_eq = u > 0 && s.get(u - 1).copied() == Some(val);
-        if !prev_eq {
-            if let Some(dst) = s.get_mut(u) {
-                *dst = val;
-                u += 1;
-            }
+        let val = s[i];
+        if u == 0 || s[u - 1] != val {
+            s[u] = val;
+            u += 1;
         }
     }
-    u as u32
+    u
 }
 impl crate::cube::pool::sort::SortRecord for SiftScopePartContribEntryC {
     fn key(&self) -> impl Ord {
